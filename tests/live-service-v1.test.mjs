@@ -85,9 +85,9 @@ test("wearing a pen improves the weighted score only while equipped and leaves t
   const worn = step();
   unequipInventoryItem(db, registry, account, pen);
   const stored = step();
-  assert.deepEqual(worn.gearStats, { intellect: 8 });
+  assert.deepEqual(worn.gearStats, { intellect: 7.5 });
   // One Intellect and four Dexterity points contribute 5.25. The pen adds
-  // 0.4 before the single final round, so +5 becomes +6 while equipped.
+  // 0.375 before the single final round, so +5 becomes +6 while equipped.
   assert.equal(bare.attributeBonus, 5);
   assert.equal(worn.attributeBonus, 6);
   assert.equal(stored.attributeBonus, 5);
@@ -126,7 +126,7 @@ test("queued consumables follow the task role, survive rollback, and spend once 
   const step = live.handleCommand(account, cover);
   // The pen stays in the unused Server outfit. Only the queued mints
   // follow this worker from Cook to a Server task.
-  assert.deepEqual(step.gearStats, { charisma: 8 });
+  assert.deepEqual(step.gearStats, { charisma: 7.5 });
   assert.equal(step.attributeBonus, 0);
   assert.equal(queued(), 1);
   live.handleCommand(account, cover);

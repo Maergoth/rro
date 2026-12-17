@@ -13,8 +13,6 @@ var shift_id:=""
 var offset:=0
 var until:=0
 var seconds:=-1
-var single_hour:=false
-var monthly:=false
 var eligible:=false
 var closed:=false
 var asking:=false
@@ -39,6 +37,7 @@ var expanded:=false
 var stock_button: Button
 var alert: Dictionary={}
 var no_stock:=false
+var in_cooler:=false
 var has_whole:=false
 var pending:=false
 var error:=""
@@ -134,8 +133,6 @@ func refresh(snapshot: Dictionary) -> void:
 	until=int(shift.prepUntil) if shift.get("prepUntil") else 0
 	offset=int(snapshot.serverTime)-Time.get_ticks_msec()
 	manual=shift.get("manualClose",false)
-	single_hour=manual or int(shift.get("closesAt",0))-int(shift.get("openedAt",0))==3600000
-	monthly=shift.get("trainingAvailable",false)
 	eligible=not npc_house and snapshot.get("canDeclareTraining",false)
 	limit=int(shift.get("seatingLimit",8))
 	last_minutes=int(shift.get("lastSeatingMinutes",0))
@@ -149,6 +146,7 @@ func refresh(snapshot: Dictionary) -> void:
 	circulation=snapshot.get("parties",[]).size()
 	alert={} if npc_house else snapshot.get("stockAlert",{})
 	no_stock=snapshot.has("proteinDrawer") and not snapshot.proteinDrawer.any(func(p):return p.portions>0)
+	in_cooler=snapshot.get("drawers",[]).any(func(d):return d.kind=="protein" and d.items.any(func(p):return p.reserve>0))
 	has_whole=snapshot.get("wholeStock",[]).any(func(p):return p.units>0)
 	if not eligible:asking=false
 	_render()
@@ -198,7 +196,7 @@ func _render() -> void:
 	confirm.visible=eligible and not closed and asking and not pending
 	cancel.visible=confirm.visible
 	if closed:
-		notice.text="No guests this hour. Choose Training to practice at an available table."
+		notice.text="No guests this hour."
 	elif pending:
 		notice.text="Confirming the training hour…"
 	elif asking:
@@ -209,8 +207,10 @@ func _render() -> void:
 		notice.text="No new arrivals. Finish current tables and cleanup." if circulation else "No new arrivals. Finish cleanup before clocking out."
 	elif reached:
 		notice.text="Seating stopped early." + (" Choose Open to resume until %d min before close."%seating_lead if can_seat and seating_lead else " Finish current tables.")
+	elif seconds and no_stock and in_cooler and not alert:
+		notice.text="Refill the protein drawer from the walk-in."
 	elif npc_house:
-		notice.text="Equip your gear or practice before the doors open." if seconds else "The first parties are coming in."
+		notice.text="Prep time" if seconds else "Doors open"
 	elif alert.has("alternative"):
 		var dish: Dictionary=alert.alternative
 		var remaining: String="%d main%s left"%[alert.free,"s" if alert.free!=1 else ""] if alert.free else "Sold out"
@@ -218,40 +218,34 @@ func _render() -> void:
 		notice.text="%s  ·  %s × %d in stock  ·  %s"%[remaining,dish.label,dish.portions,"Edit menu" if can_edit_menu else "Ask the chef"]
 	elif alert.get("minutesLeft"):
 		notice.text="%d mains left. About %d min at this pace. "%[alert.free,alert.minutesLeft]
-		if alert.canPrep:notice.text+="Use Prep ahead to portion whole cuts."
+		if alert.canPrep:notice.text+="Portion whole cuts at prep."
 		elif can_seat and limit==8:notice.text+="Limit seating to stretch supplies."
 		elif can_seat:notice.text+="Pause seating to slow demand."
 		else:notice.text+="Ask the manager to slow seating."
 	elif alert:
 		if alert.free:
-			notice.text="%d more main%s available for new orders. "%[alert.free,"s" if alert.free!=1 else ""]
+			notice.text="%d main%s left. "%[alert.free,"s" if alert.free!=1 else ""]
 		else:
-			notice.text="The kitchen needs a main before guests can sit down. " if seconds else "No unreserved mains left. "
-		if alert.canPrep:notice.text+="Choose Prep ahead to portion your whole cuts."
+			notice.text="No mains for new orders. "
+		if alert.canPrep:notice.text+="Portion whole cuts at prep."
 		elif not alert.canOrder:notice.text+="Ask the owner or a chef to stock the kitchen."
 		elif alert.instant:notice.text+="The first delivery is instant."
 		else:notice.text+="Check deliveries or change the menu."
 	elif limit==0:
-		notice.text="New arrivals paused. Finish current tables while costs continue."
+		notice.text="New arrivals paused. Operating costs continue."
 	elif not seconds:
 		notice.text=("%d parties seated   ·   "%circulation if circulation!=1 else "1 party seated   ·   ")+("Last seating %d min before close."%(seating_lead+last_minutes) if seating_lead else "Slow arrivals to give the kitchen time to catch up.")
 	elif limit==3:
-		notice.text="Up to three parties at once. Change the limit anytime."
+		notice.text="Up to three parties at once."
 	elif no_stock and has_whole:
-		notice.text="The drawer is empty. Choose Prep ahead to portion meat before opening."
+		notice.text="Empty protein drawer. Portion whole cuts at prep."
 	elif no_stock:
-		notice.text="Empty protein drawer. The owner or chef can order in Kitchen stock before opening."
-	elif eligible:
-		notice.text="Prep time"
-	elif not single_hour:
-		notice.text="Guests can enter after prep."
-	elif not monthly:
-		notice.text="Guests can enter after prep."
+		notice.text="Order cuts from the office computer." if can_edit_menu else "Out of protein. Ask the chef to restock."
 	else:
-		notice.text="Guests can enter after prep."
+		notice.text="Prep time"
 	if lobby_size and not closed and not asking and not pending and not error:
 		var waiting:="%d guest%s outside"%[lobby_size,"" if lobby_size==1 else "s"]
-		notice.text=waiting+"   ·   "+notice.text
+		notice.text=waiting if notice.text in ["Prep time","Doors open"] else waiting+"   ·   "+notice.text
 	notice.tooltip_text=notice.text
 	notice.add_theme_color_override("font_color",Color("ffb8a5") if error and not closed else Color("e5f5fc"))
 

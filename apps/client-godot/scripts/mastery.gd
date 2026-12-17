@@ -47,6 +47,9 @@ func setup(parent) -> void:
 			root_id=node.key
 	render()
 
+func go_back() -> void:
+	if not busy:ui.game.load_bootstrap()
+
 func choose_role(id: String) -> void:
 	if busy:return
 	role_id=id
@@ -89,15 +92,15 @@ func render() -> void:
 	spend=null
 	base=ui.panel(self,Rect2(56,43,1488,812),WHITE,46,true)
 	base.mouse_filter=Control.MOUSE_FILTER_STOP
-	ui.label(base,Rect2(44,21,476,58),"Skill tree",37,BLUE,900)
-	ui.label(base,Rect2(272,23,887,58),"Every 100 XP in a skill earns 1 point to spend in that tree.",20,MID,660)
-	ui.button(base,Rect2(1396,24,53,53),"",ui.game.load_bootstrap,PALE,BLUE,16,"close")
+	Atlas.back_button(base,Rect2(37,24,120,53),go_back)
+	ui.label(base,Rect2(180,21,197,58),"Skill tree",37,BLUE,900)
+	ui.label(base,Rect2(388,23,1050,58),"Every 100 XP in one skill earns a point in its tree and raises your character level by 1.",20,MID,660)
 	var roles: Array=ui.data.character.training.roles.filter(func(r):return r.id!="owner")
 	for i in roles.size():
 		var role: Dictionary=roles[i]
-		var tab: Button=ui.button(base,Rect2(37+237*i,94,225,49),role.label,choose_role.bind(role.id),LIME if role_id==role.id else PALE,BLUE,17)
+		var tab: Button=ui.button(base,Rect2(37+203*i,94,191,49),role.label,choose_role.bind(role.id),LIME if role_id==role.id else PALE,BLUE,17)
 		if web.any(func(node):return node.role==role.id and node.points>0):
-			ui.panel(tab,Rect2(201,19,11,11),SEA,6)
+			ui.panel(tab,Rect2(170,19,11,11),SEA,6)
 		tab.set_meta("skill_key",role.id)
 		role_buttons[role.id]=tab
 	var group:=web.filter(func(a):return a.role==role_id)
@@ -106,9 +109,14 @@ func render() -> void:
 		add_column(group[i],i)
 	var tree: Panel=ui.panel(base,Rect2(37,295,848,476),PALE,32)
 	var stat: String=current.statId.capitalize()
-	var tip: String="Learn any skill here and %s will help more with this work."%stat
+	var tip: String="Learn a skill here for +1 per step for each point of %s above 5."%stat
 	if current.perks.any(func(perk):return perk.level>0):
-		tip="You’ve learned a skill here. Extra %s improves your work in this tree."%stat
+		for attribute in ui.data.character.get("attributes",[]):
+			if attribute.attributeId==current.statId:
+				var extra:=maxi(0,roundi(float(attribute.value)-float(attribute.get("homeBonus",0)))-5)
+				tip="%s adds %d to each step’s score in this tree."%[stat,extra] if extra else "Each point of %s above 5 adds 1 to each step’s score."%stat
+				break
+	if current.role=="bartender":tip=tip.replace("step’s score","completed task’s score").replace("per step","per completed task")
 	ui.label(tree,Rect2(29,12,794,49),tip,18,BLUE,730)
 	add_paths(tree,current)
 	var details: Panel=ui.panel(base,Rect2(905,295,546,476),NAVY,32)

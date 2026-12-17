@@ -8,10 +8,14 @@ import { createDatabase } from "./database.js";
 import { createHttpServer } from "./http-server.js";
 import { LiveService } from "./live-service.js";
 import { attachRealtime } from "./realtime.js";
+import {reportFailure} from "./server-errors.js";
+import {serverTiming} from "./server-timing.js";
+import {capacity} from "./capacity.js";
 
 const config = loadConfig();
 const logPath = resolve(process.cwd(), "logs/server.log");
 mkdirSync(dirname(logPath), { recursive: true });
+serverTiming.enable(resolve(dirname(logPath),"server-hitches.jsonl"));
 const originalLog = console.log.bind(console);
 const originalError = console.error.bind(console);
 const writeLog = (level: "INFO" | "ERROR", values: unknown[]): void => {
@@ -19,7 +23,10 @@ const writeLog = (level: "INFO" | "ERROR", values: unknown[]): void => {
   appendFileSync(logPath, `${new Date().toISOString()} ${level} ${message}\n`, "utf8");
 };
 console.log = (...values: unknown[]): void => { writeLog("INFO", values); originalLog(...values); };
-console.error = (...values: unknown[]): void => { writeLog("ERROR", values); originalError(...values); };
+console.error = (...values: unknown[]): void => {
+  originalError(...values);
+  try { writeLog("ERROR", values); } catch { /* Keep stderr usable if the file system is full. */ }
+};
 const registry = loadContent();
 const databasePath = config.database === ":memory:" ? ":memory:" : resolve(process.cwd(), config.database);
 const db = createDatabase(databasePath, registry);
@@ -37,7 +44,9 @@ async function shutdown(signal: string): Promise<void> {
   live.stop();
   await realtime.close().catch(() => undefined);
   await new Promise<void>((resolveClose) => server.close(() => resolveClose()));
+  await capacity.stop();
   db.close();
+  await serverTiming.drain();
   if (existsSync(pidPath)) unlinkSync(pidPath);
   if (existsSync(controlTokenPath)) unlinkSync(controlTokenPath);
 }
@@ -48,11 +57,11 @@ const realtime = attachRealtime(server, db, live);
 process.on("SIGINT", () => { void shutdown("SIGINT").then(() => process.exit(0)); });
 process.on("SIGTERM", () => { void shutdown("SIGTERM").then(() => process.exit(0)); });
 process.on("uncaughtException", (error) => {
-  console.error("Uncaught server exception", error);
+  reportFailure("server.uncaughtException",error);
   void shutdown("uncaughtException").then(() => process.exit(1));
 });
 process.on("unhandledRejection", (error) => {
-  console.error("Unhandled server rejection", error);
+  reportFailure("server.unhandledRejection",error);
   void shutdown("unhandledRejection").then(() => process.exit(1));
 });
 
@@ -60,6 +69,7 @@ server.listen(config.port, config.host, () => {
   writeFileSync(pidPath, String(process.pid), "utf8");
   writeFileSync(controlTokenPath, controlToken, { encoding: "utf8", mode: 0o600 });
   live.start(config.estimateNpcRivals);
+  capacity.start(db,config.tickRate,resolve(dirname(logPath),"server-capacity.jsonl"));
   console.log(`Rush & Revenue Online V1 server listening at http://${config.host}:${config.port}`);
-  console.log(`Protocol ${registry.manifest.protocol}; content ${registry.manifest.contentHash.slice(0, 12)}; database ${databasePath}`);
+  console.log(`Protocol ${registry.manifest.protocol}; content ${registry.manifest.contentHash.slice(0, 12)}; database ${databasePath===":memory:"?"in memory":"on disk"}`);
 });

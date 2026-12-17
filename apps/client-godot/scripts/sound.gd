@@ -1,16 +1,21 @@
 extends Node
+signal track_changed(title:String,genre:String)
 ## One local mix per game window. Neither UI sounds nor music wait for the host.
 const FILE := "user://sound.cfg"
 const ROOT := "res://assets/sound/"
+const Records=preload("res://scripts/soundtrack.gd")
 const MUSIC := ["awning","blueprint","service"]
 const EFFECTS := ["tap","back","page","select","credit","complete","miss","door","alert","rank",
 	"chop","build","ceramic","glass","paper","sponge","splash","sizzle","pour","wrench","bin",
+	"scour","sweep","vacuum",
 	"bump","fall","slip","tray_drop","drink_drop","plate_load","glass_load","rack_slide",
 	"bucket","tool","handwash","door_leaf","chair","deadbolt","timer","wind","panel_slide","ticket_print"]
 const LEVEL := {"tap":.32,"alert":.68,"back":.58,"select":.57,"page":.58,"sizzle":.82,
+	"scour":.44,"sweep":.50,"vacuum":.36,
 	"fall":1.32,"slip":1.25,"bump":.99,"drink_drop":.96,"tray_drop":1.02,"rack_slide":.83,
 	"handwash":.54,"bucket":.93,"wind":.25,"timer":.47,"sponge":.72,"splash":.68}
 const COOLDOWN := {"alert":600,"wind":100,"tap":50,"chop":50,"sponge":128,"splash":140,"ceramic":55,
+	"scour":135,"sweep":185,"vacuum":610,
 	"handwash":4500,"chair":1600,"door_leaf":1800,"panel_slide":1000,"deadbolt":500,"timer":1500,"sizzle":450,
 	"plate_load":390,"glass_load":390,"rack_slide":550,"fall":900,"slip":900,"bump":520,"ticket_print":1350}
 var settings := {"music":43,"effects":72,"muted":false}
@@ -21,6 +26,11 @@ var last_fx := {}
 var active := 0
 var voice := 0
 var current := ""
+var car_radio_active:=false
+var background:=""
+var station:=-1
+var station_epoch_ms:=0
+var check_broadcast:=0.
 var mix := 0.
 var gain := 0.
 var last_warning := ""
@@ -33,11 +43,11 @@ func _ready() -> void:
 	add_to_group("rro_audio")
 	load_settings()
 	for key in MUSIC+EFFECTS:
-		var stream:=AudioStreamOggVorbis.load_from_file(ROOT+key+".ogg")
+		var path:String=ROOT+key+".ogg"
+		var stream:=Records.clip(path,key in MUSIC)
 		if not stream:
 			push_warning("Missing sound "+key)
 			continue
-		stream.loop=key in MUSIC
 		library[key]=stream
 	for i in 14:
 		var track:=AudioStreamPlayer.new()
@@ -75,23 +85,61 @@ func level(key: String,amount: float) -> float:
 	return linear_to_db(maxf(.0001,float(settings[key])*.01*amount))
 
 func music(key: String) -> void:
-	if key==current or not library.has(key):return
+	if not library.has(key):return
+	background=key
+	if station<0 and key!=current:_cue(key,library[key])
+
+func set_playlist(key:String,clock_offset:=0) -> void:
+	# Align restaurant speakers to the existing realtime handshake. System
+	# clock skew and timezone differences cannot select different records.
+	if station_epoch_ms!=clock_offset:
+		station_epoch_ms=clock_offset
+		check_broadcast=0.
+	# An empty key means we've left the restaurant. Off is a deliberate
+	# silent room, including when a new shift HUD requests the service theme.
+	var selected:=-1
+	if key!="":
+		selected=Records.STATIONS.find_custom(func(label):return label.to_lower()==key)
+		if selected<0:selected=Records.MIX
+	if station==selected:return
+	station=selected
+	if station>0:_broadcast()
+	elif station<0 and background!="":_cue(background,library[background])
+	else:_cue("off",null)
+
+func _broadcast() -> void:
+	var now:=(Time.get_ticks_msec()+station_epoch_ms)*.001 if station_epoch_ms else Time.get_unix_time_from_system()
+	var live:=Records.on_air(station,now)
+	check_broadcast=minf(15.,live.remaining)
+	var key:="station/%d/%d"%[station,live.index]
+	if current!=key or not decks[active].playing:
+		var track:=Records.track(station,live.index)
+		_cue(key,track.stream,live.position)
+		if track.stream:track_changed.emit(track.title,track.genre)
+	elif absf(decks[active].get_playback_position()-live.position)>.45:
+		decks[active].seek(live.position)
+
+func _cue(key:String,stream:AudioStream,position:=0.) -> void:
 	current=key
 	active=1-active
-	decks[active].stream=library[key]
+	decks[active].stop()
+	decks[active].stream=stream
 	decks[active].volume_db=-80
-	decks[active].play()
+	if stream:decks[active].play(position)
 	mix=0.
 	last_warning=""
 
 func _process(delta: float) -> void:
+	if station>0:
+		check_broadcast-=delta
+		if check_broadcast<=0.:_broadcast()
 	var talking:=is_instance_valid(get_tree().get_first_node_in_group("guest_dialogue"))
 	duck=move_toward(duck,.28 if talking else 1.,delta*(7. if talking else 1.5))
 	_update_effects()
 	if current.is_empty():return
 	mix=minf(mix+delta*1.16,1.)
 	var busy:=is_instance_valid(get_parent().activity_window)
-	gain=move_toward(gain,.245 if busy else .47,delta*1.1)
+	gain=move_toward(gain,0. if car_radio_active else .245 if busy else .47,delta*1.1)
 	decks[active].volume_db=level("music",gain*mix*duck)
 	var old:=decks[1-active]
 	if old.playing:
@@ -112,6 +160,8 @@ func _update_effects() -> void:
 
 func _allow(key:String,room:=false) -> bool:
 	if settings.muted or not settings.effects or not library.has(key):return false
+	# Each appliance already rings once per grip. Simultaneous alarms are distinct.
+	if room and key=="timer":return true
 	var now:=Time.get_ticks_msec()
 	# A creator choice can also call celebrate() on release. Keep one click.
 	if key=="select" and now-last_fx.get("tap",-1000)<150:return false
@@ -122,7 +172,7 @@ func _allow(key:String,room:=false) -> bool:
 	return true
 
 func spatial(key:String,room:Node3D,point:Vector3,amount:float) -> void:
-	var urgent:=key in ["fall","slip","bump","tray_drop","drink_drop"]
+	var urgent:=key in ["fall","slip","bump","tray_drop","drink_drop","timer"]
 	if room_sources.size()>=6 and not urgent:return
 	if not _allow(key,true):return
 	if room_sources.size()>=6:
@@ -205,7 +255,9 @@ func warnings(snapshot: Dictionary,id: String) -> void:
 
 func watch(node: Node) -> void:
 	if node is BaseButton and get_parent().is_ancestor_of(node):
-		node.button_down.connect(button.bind(node))
+		# Moving existing controls onto a handheld screen re-enters the tree.
+		var callback:=button.bind(node)
+		if not node.button_down.is_connected(callback):node.button_down.connect(callback)
 
 func button(control: BaseButton) -> void:
 	if control.disabled:return

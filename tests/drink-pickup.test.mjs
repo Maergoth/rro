@@ -22,9 +22,13 @@ test("Only the sole carrier can serve the prepared glass. Releasing it returns t
   for(const person of [left,right])live.join(person,id,{kind:"employee",roleId:"server"});
   const read=()=>live.snapshot(id),data=read();
   const send=(person,type,payload,key=randomUUID())=>live.handleCommand(person,{id:key,type,shiftId:id,payload});
-  const place=(a,p)=>db.prepare("UPDATE shift_presences SET position_x=?,position_y=? WHERE service_shift_id=? AND character_id=?")
-    .run(p.x,p.y,id,a.characterId);
+  const place=(a,stop)=>{
+    const p=data.layout.interactionPoints[stop.objectId][0];
+    db.prepare("UPDATE shift_presences SET position_x=?,position_y=? WHERE service_shift_id=? AND character_id=?")
+      .run(p.x,p.y,id,a.characterId);
+  };
   for(const party of data.parties){
+    db.prepare("UPDATE parties SET size=MAX(size,2) WHERE id=?").run(party.id);
     live.advanceParty(party.id,"server-beverage-discovery",{deliverGlass:true,drinkId:"soda",part:"drink"});
   }
   const [a,b]=read().tasks.filter(t=>t.context.drinkOnly);
@@ -39,21 +43,39 @@ test("Only the sole carrier can serve the prepared glass. Releasing it returns t
   assert.equal(serve.label,"the table");
   const request={taskId:a.id},claim={...request,visual:true};
   place(left,serve);
-  assert.throws(()=>send(left,"task.claim",claim),/Pick up/);
-  assert.throws(()=>send(left,"floor.pickup",request),/drinks station/);
+  assert.throws(()=>send(left,"task.claim",claim),/drinks station/);
+  assert.throws(()=>send(left,"floor.pickup",request),/tray/);
   place(left,pickup);place(right,pickup);
   const key=randomUUID();
-  const result=send(left,"floor.pickup",request,key);
-  assert.deepEqual(result,{taskId:a.id,drinkCarried:true});
-  assert.deepEqual(send(left,"floor.pickup",request,key),result);
+  const load=(worker,task)=>{
+    const {challenge}=send(worker,"task.claim",{taskId:task.id,visual:true});
+    assert.ok(challenge.balance && !challenge.recipe.serving);
+    assert.equal(challenge.parts.length,atTable(task.partyId).size);
+    assert.ok(challenge.parts.every(p=>p.kind==="drink"));
+    assert.throws(()=>send(worker,"task.action",{taskId:task.id,phase:0,inputs:[]}),/tray/);
+    const payload={taskId:task.id,phase:0,inputs:visualAnswer(challenge)};
+    const requestId=randomUUID();
+    const result=send(worker,"task.action",payload,requestId);
+    assert.equal(result.completed,false);
+    assert.deepEqual(send(worker,"task.action",payload,requestId),result);
+  };
+  assert.throws(()=>send(left,"floor.pickup",request,key),/tray/);
+  load(left,a);
   assert.equal(waiting().claimedByCharacterId,left.characterId);
   assert.equal(waiting().context.drinkCarried,true);
   assert.equal(atTable(a.partyId).drinksServed,false);
-  assert.equal(waiting().challenge,undefined);
+  assert.equal(waiting().phaseIndex,1);
   assert.throws(()=>send(right,"floor.pickup",request),/coworker/);
-  assert.throws(()=>send(left,"floor.pickup",{taskId:b.id}),/current tray/);
+  assert.throws(()=>send(left,"task.claim",{taskId:b.id,visual:true}),/carrying/);
   assert.throws(()=>send(left,"task.claim",claim),/the table/);
-  assert.throws(()=>send(left,"task.action",{taskId:a.id,phase:0,inputs:[1]}),/table/);
+  assert.throws(()=>send(left,"task.action",{taskId:a.id,phase:1,inputs:[1]}),/table/);
+  const greeting=live.createTask(id,"server-contextual-greeting",a.partyId,null,{});
+  place(left,serve);
+  assert.ok(send(left,"task.claim",{taskId:greeting,visual:true}).claimed);
+  assert.equal(waiting().claimedByCharacterId,left.characterId);
+  assert.ok(waiting().context.drinkCarried);
+  send(left,"task.release",{taskId:greeting});
+  place(left,pickup);
   send(left,"task.release",request);
   assert.equal(waiting().context.drinkCarried,undefined);
   assert.equal(waiting().state,"open");
@@ -61,14 +83,32 @@ test("Only the sole carrier can serve the prepared glass. Releasing it returns t
   place(right,serve);
   const {challenge}=send(right,"task.claim",claim);
   assert.ok(challenge.recipe.serving);
-  const action=send(right,"task.action",{...request,phase:0,inputs:visualAnswer(waiting().challenge)});
+  const inputs=visualAnswer(waiting().challenge);
+  const partial={...request,phase:1,inputs:inputs.map((seat,i)=>i?0:seat),continueServing:true};
+  const history=()=>db.prepare("SELECT score_total,action_count,history_json FROM service_tasks WHERE id=?").get(a.id);
+  const before=history();
+  const saved=send(right,"task.action",partial);
+  assert.deepEqual(saved,{taskId:a.id,completed:false,servingSaved:true,served:1,accuracy:100});
+  assert.deepEqual(send(right,"task.action",partial),saved);
+  assert.deepEqual(history(),before);
+  assert.equal(atTable(a.partyId).drinksServed,false);
+  assert.equal(waiting().claimedByCharacterId,right.characterId);
+  assert.deepEqual(waiting().context.handedOut,partial.inputs);
+  assert.equal(waiting().context.handoffAccuracy,100);
+  assert.deepEqual(waiting().context.seatPlan.targets,[]);
+  assert.throws(()=>send(right,"task.action",{...partial,inputs:inputs.toReversed(),continueServing:false}),/already received/);
+  assert.throws(()=>send(right,"task.action",{...partial,continueServing:false}),/every item/);
+  assert.throws(()=>send(right,"task.action",{...partial,inputs}),/partial tray/);
+  assert.ok(send(right,"task.claim",claim).claimed);
+  assert.deepEqual(waiting().context.handedOut,partial.inputs);
+  const action=send(right,"task.action",{...request,phase:1,inputs});
   assert.equal(action.completed,true);
   assert.equal(atTable(a.partyId).drinksServed,true);
   assert.equal(atTable(a.partyId).servedDrinkId,a.context.servingDetails?.id??a.context.drinkId);
   assert.equal(waiting(),undefined);
   assert.throws(()=>send(left,"floor.pickup",request),{status:404});
   // A clean replacement must never inherit a discarded drink's food risk.
-  send(left,"floor.pickup",{taskId:b.id});
+  load(left,b);
   db.prepare("INSERT INTO exposed_orders(party_id,course) VALUES(?, 'drink'),(?, 'course-1')").run(b.partyId,b.partyId);
   live.onImpact(id,left.characterId,{force:1,fall:true},{});
   const remakes=read().tasks.filter(t=>t.context.spilledFrom===b.id);

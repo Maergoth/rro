@@ -46,21 +46,21 @@ export function startCooking(db:Database,seat:string,example:string,challenge:Ch
 export function finishCooking(db:Database,example:string,challenge:Challenge,reported:unknown,now:number,safety:number){
   const pan=db.prepare("SELECT started_at FROM practice_pans WHERE example=?").get(example);
   if(pan?.started_at==null)throw new ApiError(409,"Start the practice pan before finishing this step.");
-  if(!Array.isArray(reported) || reported.length!==2 || reported[1]===undefined)
+  if(!Array.isArray(reported) || ![2,3].includes(reported.length) || reported[1]===undefined)
     throw new ApiError(400,"Send the turn angle or butter strokes with this pan.");
   const motion=panRotation(reported[1]),method=challenge.recipe?.action;
   if(method==="baste" && motion>4)throw new ApiError(400,"Use zero to four butter strokes.");
   const start=Number(pan.started_at);
   const failure=panFailure(challenge,start,start,now);
   if(failure)return {success:false,modifier:-88,softened:false,outcome:failure,matchPercent:0};
-  const inputs=[panHeat(challenge,start,now),motion];
+  const inputs=[panHeat(challenge,start,now),motion,reported[2]??1];
   const verdict=judgeStep(challenge,inputs,now-start,safety,true);
   const match=matchPercent(challenge,inputs,verdict);
   // Timing can salvage a rushed plate on the line. In training the worker
   // must also demonstrate the exact motion being taught.
-  const correct=method==="baste"?motion===3:method==="onion"?motion>=164:Math.abs(90-motion)<=8;
+  const correct=method==="baste"?motion===3:method==="onion"?motion>=164:true;
   if(verdict.success && !correct){
-    const goal=method==="baste"?"Sweep the butter three times.":method==="onion"?"Stir through 180°.":"Turn the food to 90°.";
+    const goal=method==="baste"?"Sweep the butter three times.":"Stir the onions through half a turn.";
     return {...verdict,success:false,modifier:Math.min(-1,verdict.modifier),outcome:goal,matchPercent:match};
   }
   return {...verdict,matchPercent:match};

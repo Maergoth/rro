@@ -17,7 +17,9 @@ function world(t){
   live.start();
   t.after(()=>{live.stop();db.close()});
   const {account}=signup(db,reg,{username:"ClockCrew",displayName:"ClockCrew",email:"demo@example.invalid",password:randomUUID()});
-  const venue=live.listRestaurants(region).find(r=>r.jobOpenings?.includes("server"));
+  // These fixtures cover the original nine-person crew, including the
+  // same room converted into a player-owned operation without NPC cover.
+  const venue=live.listRestaurants(region).find(r=>r.buildWidth===24 && r.jobOpenings?.includes("server"));
   db.prepare("INSERT INTO employments(id,character_id,restaurant_id,region_id,role_id,hired_at) VALUES(?,?,?,?,'server',?)")
     .run(randomUUID(),account.characterId,venue.id,region,Date.now());
   const step=ms=>{t.mock.timers.tick(ms);live.tick()};

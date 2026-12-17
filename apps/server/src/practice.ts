@@ -13,19 +13,40 @@ import {freeTables} from "./floor-visits.js";
 import {getLayout} from "./layout-service.js";
 import {restedXp,restedClaimed,rewardTraining} from "./rested-xp.js";
 import {cancelCooking,finishCooking,grillOffer,practiceCapacity,startCooking} from "./practice-grill.js";
+import {barIds,barRecipe,judgePour,type Recipe} from "./bar-stock.js";
 
 // Training uses one actual dining table until the worker returns to service.
 // A passing exercise can bank rested XP. Drills create no mock party,
 // invoice, equipment wear, skill ranks or immediate character XP.
 type Ticket = Parameters<typeof visualChallenge>[0];
 const menuKinds=new Set(["order","tray","pour","prep","sear","inspect"]);
+const barKinds=["draw","mix","blend"] as const;
+type BarKind=typeof barKinds[number];
+
+function barDrill(kind:BarKind,key:string) {
+  const choices=barIds.map(id=>barRecipe(id)!).filter(r=>(r.blendMs?"blend":r.ingredients.length===1?"draw":"mix")===kind);
+  const recipe=choices[parseInt(key.slice(0,4),16)%choices.length]!;
+  return {kind,recipe};
+}
+
+function scoreDrink(recipe:Recipe,inputs:unknown,elapsed:number){
+  if(!inputs || typeof inputs!=="object" || Array.isArray(inputs))throw new ApiError(400,"Finish the drink first.");
+  const mix=inputs as Record<string,unknown>;
+  const grade=judgePour(recipe,mix,elapsed);
+  const success=grade.score>=85;
+  const outcome=recipe.garnish!==mix.garnish?"Check the garnish.":
+    Math.abs(recipe.blendMs-Number(mix.blendMs))>350?"Check the blend time.":
+    grade.score<95?"Check the measures.":"Ready to serve.";
+  return {success,modifier:success?1:-1,matchPercent:grade.score,outcome};
+}
 
 function rest(db:Database,id:string,shift:string){
   return {restedXp:restedXp(db,id),restedClaimed:restedClaimed(db,id,shift)};
 }
-function stepKey(role:unknown,challenge:ReturnType<typeof visualChallenge>,phase:number,count:number){
+function stepKey(role:unknown,challenge:ReturnType<typeof visualChallenge>|ReturnType<typeof barDrill>,phase:number,count:number){
   const recipe=challenge.recipe;
-  return JSON.stringify([role,challenge.kind,recipe?.id,recipe?.drinkIndex,recipe?.course,phase,count]);
+  return JSON.stringify([role,challenge.kind,recipe?.id,recipe && "drinkIndex" in recipe?recipe.drinkIndex:null,
+    recipe && "course" in recipe?recipe.course:null,phase,count]);
 }
 
 function submit(db:Database,id:string,shift:string,body:Record<string,unknown>,now:number,changed:()=>void,limit:number){
@@ -38,6 +59,7 @@ function submit(db:Database,id:string,shift:string,body:Record<string,unknown>,n
   const {challenge,wash,started,phaseCount:count}=JSON.parse(String(entry.sample_json));
   if(body.kind!==challenge.kind || body.roleId!==entry.role_id)throw new ApiError(409,"Choose the current drill.");
   const sear=challenge.kind==="sear";
+  const bar=barKinds.includes(challenge.kind);
   if(body.startCooking===true){
     if(!sear || body.inputs!==undefined)throw new ApiError(400,"Choose an unsubmitted grill step to start cooking.");
     if(entry.result_json)throw new ApiError(409,"This pan is finished. Start a new drill.");
@@ -46,7 +68,8 @@ function submit(db:Database,id:string,shift:string,body:Record<string,unknown>,n
   if(entry.result_json)return JSON.parse(String(entry.result_json));
   const washed=wash?judgeStep(wash,body.strokes,now-started,0):null;
   const failedWash=washed && !washed.success;
-  const verdict=failedWash?washed:sear?finishCooking(db,body.example,challenge,body.inputs,now,Number(entry.safety)):
+  const verdict=bar?scoreDrink(challenge.recipe,body.inputs,now-started):
+    failedWash?washed:sear?finishCooking(db,body.example,challenge,body.inputs,now,Number(entry.safety)):
     judgeStep(challenge,body.inputs,now-started,Number(entry.safety));
   let restedGranted=0;
   if(verdict.success && verdict.modifier>=0){
@@ -68,7 +91,7 @@ function submit(db:Database,id:string,shift:string,body:Record<string,unknown>,n
       changed();
     }
   }
-  const result={...verdict,...(sear?{}:{matchPercent:failedWash?matchPercent(wash,body.strokes,verdict):
+  const result={...verdict,...(sear || bar?{}:{matchPercent:failedWash?matchPercent(wash,body.strokes,verdict):
     matchPercent(challenge,body.inputs,verdict)}),restedGranted,...rest(db,id,shift)};
   db.prepare("UPDATE practice_drills SET result_json=? WHERE example=?").run(JSON.stringify(result),body.example);
   return result;
@@ -119,10 +142,15 @@ function drill(db:Database,reg:ContentRegistry,id:string,shift:string,body:Recor
   if(!role)throw new ApiError(400,"Select a role.");
   const choices=new Map<string,Ticket>();
   for(const activity of reg.content.activities){
+    if(activity.roleId==="bartender")continue;
     if(role.id==="manager"?!["host-busser","server","dishwasher","cook","chef"].includes(activity.roleId):activity.roleId!==role.id)continue;
     const ticket:Ticket={id:"",activity_id:activity.id,owner_role_id:activity.roleId as Ticket["owner_role_id"],phase_index:0};
     choices.set(challengeKind(ticket),ticket);
   }
+  // Practice uses a self-contained well at the reserved table. It never
+  // requests a real ticket, charges a guest or touches restaurant stock.
+  if(role.id==="bartender" || role.id==="manager")for(const key of barKinds)
+    choices.set(key,{id:"",activity_id:"bartender-"+key,owner_role_id:"bartender",phase_index:0});
   const menu=restaurantMenu(db,restaurantId);
   const table=db.prepare("SELECT * FROM training_tables WHERE character_id=?").get(id);
   if(body.kind===undefined)return {kinds:[...choices.keys()],menu,restaurantId,shiftId:shift,...rest(db,id,shift),
@@ -201,7 +229,9 @@ function drill(db:Database,reg:ContentRegistry,id:string,shift:string,body:Recor
       throw new ApiError(400,"That recipe has no such step.");
   }
   const wash=body.kind==="rack"?visualChallenge(task,{...selection,...perks}):undefined;
-  const challenge=visualChallenge(wash?{...task,phase_index:1}:task,{...selection,...perks,visualSenseRank:kitchenRank(ranks(db,id),role.id)});
+  const bar=barKinds.find(k=>k===body.kind);
+  const challenge=bar?barDrill(bar,task.id):
+    visualChallenge(wash?{...task,phase_index:1}:task,{...selection,...perks,visualSenseRank:kitchenRank(ranks(db,id),role.id)});
   let held=table;
   if(!held){
     const [seat]=freeTables(db,shift,getLayout(db,reg,restaurantId,false),reg.furnitureById);

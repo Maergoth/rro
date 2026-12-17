@@ -1,0 +1,249 @@
+import assert from "node:assert/strict";
+import {once} from "node:events";
+import {mkdtempSync,rmSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import test from "node:test";
+import {addCharacter,signup} from "../dist/server/auth.js";
+import {loadContent} from "../dist/server/content.js";
+import {createDatabase} from "../dist/server/database.js";
+import {train,training} from "../dist/server/training.js";
+import {buyStartingCar} from "../dist/server/starting-car.js";
+import {changeHousing,housing,housingSummary,settleHousing} from "../dist/server/housing.js";
+import {prepareHome,storageLimit} from "../dist/server/home-layout.js";
+import {attributeBonus,characterAttributes} from "../dist/server/attributes.js";
+import {midnight,worldDate} from "../dist/server/calendar.js";
+import {careerStatus,startOver} from "../dist/server/career.js";
+import {createHttpServer} from "../dist/server/http-server.js";
+import {LiveService} from "../dist/server/live-service.js";
+import {editLot,foundRestaurant,getLayout,placeObject} from "../dist/server/layout-service.js";
+import {wallet} from "../dist/server/wallet.js";
+
+const reg=loadContent(),regionId="us-mid-atlantic";
+function prepare(db,id){
+  train(db,reg,id,{starter:true,points:1,strengths:["dexterity","dexterity","luck","stamina","intellect"],skills:["cook-fundamental-1"]});
+  buyStartingCar(db,reg,id,{bike:true});
+}
+function fixture(t,file=":memory:"){
+  const db=createDatabase(file,reg);
+  t.after(()=>{if(db.isOpen)db.close()});
+  const {account,sessionToken}=signup(db,reg,{username:"home_tester",password:"OnlyInTests123!",email:"house@example.invalid",displayName:"Piper"});
+  const id=account.characterId;
+  prepare(db,id);
+  const funds=cents=>db.prepare("UPDATE characters SET cash_cents=? WHERE id=?").run(cents,id);
+  const act=(action,extra={},at=Date.now())=>changeHousing(db,id,{action,regionId,version:housing(db,id).version,...extra},at);
+  return {db,id,account,sessionToken,funds,act};
+}
+const piece=(definitionId,x,y,rotation=0)=>({id:"new-"+x+"-"+y,definitionId,x,y,rotation});
+const stat=(db,id,key)=>characterAttributes(db,id).find(a=>a.attributeId===key);
+
+test("world map listings, private tours, authenticated purchases and conflicting requests",async t=>{
+  const {db,account,id,sessionToken,funds}=fixture(t);
+  funds(2000000);
+  const live=new LiveService(db,reg,10,5);
+  const server=createHttpServer(db,reg,live);
+  server.listen(0,"127.0.0.1");
+  await once(server,"listening");
+  t.after(()=>{server.close();live.stop()});
+  const url="http://127.0.0.1:"+server.address().port;
+  const call=async(path,body)=>fetch(url+"/v1/"+path,{headers:{authorization:"Bearer "+sessionToken,"content-type":"application/json"},
+    ...(body?{method:"POST",body:JSON.stringify(body)}:{})});
+  assert.equal((await fetch(url+"/v1/housing")).status,401);
+  assert.equal((await call("housing?regionId=bogus")).status,404);
+  const market=await (await call("housing?regionId="+regionId)).json();
+  assert.equal(market.listings.length,6);
+  const region=db.prepare("SELECT id FROM regions WHERE id<>? LIMIT 1").get(regionId).id;
+  assert.equal(housing(db,id,region).listings[0].regionId,region);
+  for(const listing of market.listings){
+    const tour=await (await call("housing?preview="+listing.id)).json();
+    assert.ok(tour.preview);
+    assert.equal(tour.home.layout.cells.length,listing.width*listing.height);
+    assert.ok(prepareHome(tour.home,tour.home.layout,[],false,tour.home.layout));
+  }
+  assert.equal(housingSummary(db,id),null);
+  assert.equal(db.prepare("SELECT count(*) n FROM player_housing").get().n,0);
+  const other=addCharacter(db,reg,account,"Juniper").characterId;
+  const order={action:"buy",version:0,regionId,listingId:"studio",characterId:other,priceCents:0};
+  const results=await Promise.all([call("housing",order),call("housing",order)]);
+  assert.deepEqual(results.map(r=>r.status).sort(),[200,409]);
+  assert.equal(housing(db,id).cashCents,market.cashCents-market.listings[0].priceCents);
+  assert.equal(housingSummary(db,other),null);
+  assert.equal(wallet(db,other).cashCents,wallet(db,id).cashCents);
+  const bootstrap=await (await call("bootstrap")).json();
+  assert.equal(bootstrap.housing.name,market.listings[0].name);
+  assert.equal(bootstrap.housing.layout,undefined);
+  assert.equal(db.prepare("SELECT count(*) n FROM service_shifts").get().n,0);
+  const before=housing(db,id);
+  const preview=await (await call("housing?preview=plot")).json();
+  assert.equal(preview.home.listingId,"plot");
+  assert.deepEqual(housing(db,id),before);
+});
+
+test("placing, moving and packing affect only the resident and never inflate the base stat",t=>{
+  const {db,id,act,account,funds}=fixture(t);
+  const other=addCharacter(db,reg,account,"Wren").characterId;
+  prepare(db,other);
+  funds(4000000);
+  const prior=characterAttributes(db,id),base=stat(db,id,"stamina").value;
+  const trained=training(db,reg,id);
+  const studio=act("rent",{listingId:"studio"});
+  const layout=studio.home.layout;
+  layout.objects=[piece("bed",0,0),piece("bed",3,0),piece("chair",6,0)];
+  const first=act("save",{layout,bonuses:{stamina:100000}});
+  assert.deepEqual(first.bonuses,{stamina:.5});
+  assert.equal(first.cashCents,studio.cashCents-61000);
+  assert.equal(stat(db,id,"stamina").value,base+.5);
+  assert.deepEqual(training(db,reg,id),trained);
+  assert.ok(reg.content.roles.some(role=>attributeBonus(role,characterAttributes(db,id),{})>attributeBonus(role,prior,{})));
+  assert.deepEqual(characterAttributes(db,other),prior);
+  const owned=act("buy",{listingId:"studio"});
+  assert.equal(owned.home.nextRentAt,null);
+  assert.deepEqual(owned.home.layout,first.home.layout);
+  const moved=structuredClone(owned.home.layout);
+  moved.objects[0].y=1;
+  assert.equal(act("save",{layout:moved}).cashCents,owned.cashCents);
+  const sold=act("sell");
+  assert.equal(sold.cashCents,owned.cashCents+owned.home.saleCents);
+  assert.equal(sold.inventory.length,3);
+  assert.deepEqual(characterAttributes(db,id),prior);
+  assert.throws(()=>act("sell"),{status:409});
+  const bigger=act("buy",{listingId:"cottage"});
+  const restored=act("save",{layout:{...bigger.home.layout,objects:moved.objects}});
+  assert.equal(restored.cashCents,bigger.cashCents);
+  assert.deepEqual(restored.bonuses,{stamina:.9});
+  const packed=act("save",{layout:bigger.home.layout});
+  assert.deepEqual(packed.bonuses,{});
+  const itemId=packed.inventory.find(o=>o.definitionId==="chair").id;
+  const sale=act("sell-item",{itemId});
+  assert.equal(sale.cashCents,packed.cashCents+2500);
+  assert.throws(()=>act("sell-item",{itemId}),{status:409});
+  assert.equal(housing(db,other).inventory.length,0);
+});
+
+test("rent renews once per week over DST and while offline, a shortfall preserves every piece",t=>{
+  const {db,act,id,funds}=fixture(t);
+  const day=worldDate(Date.parse("2027-03-12T20:00:00Z")).ordinal;
+  const start=midnight(day)+1;
+  const home=act("rent",{listingId:"studio"},start).home;
+  assert.equal(home.nextRentAt,midnight(day+7));
+  assert.equal(home.nextRentAt-midnight(day),167*3600000);
+  home.layout.objects=[piece("chair",0,0)];
+  const placed=act("save",{layout:home.layout},start);
+  funds(2*home.rentCents+45);
+  settleHousing(db,home.nextRentAt-1);
+  assert.equal(housing(db,id).version,placed.version);
+  settleHousing(db,midnight(day+14));
+  settleHousing(db,midnight(day+14));
+  const renewed=housing(db,id);
+  assert.equal(renewed.cashCents,45);
+  assert.equal(renewed.version,placed.version+2);
+  assert.equal(renewed.home.nextRentAt,midnight(day+21));
+  settleHousing(db,midnight(day+30));
+  const ended=housing(db,id);
+  assert.equal(ended.home,null);
+  assert.equal(ended.inventory[0].id,placed.home.layout.objects[0].id);
+  assert.equal(ended.cashCents,45);
+  assert.deepEqual(ended.bonuses,{});
+  assert.match(ended.notice,/lease ended/);
+});
+
+test("calendar catches missed renewals after reopening, manual move out and career reset cancel billing",t=>{
+  const dir=mkdtempSync(join(tmpdir(),"rro-housing-"));
+  const path=join(dir,"world.sqlite");
+  const {db,id,act}=fixture(t,path);
+  let reopened;
+  t.after(()=>{
+    if(reopened?.isOpen)reopened.close();
+    rmSync(dir,{force:true,recursive:true});
+  });
+  const home=act("rent",{listingId:"studio"}).home;
+  home.layout.objects=[piece("desk",0,0)];
+  const saved=act("save",{layout:home.layout});
+  db.close();
+  reopened=createDatabase(path,reg);
+  assert.deepEqual(housing(reopened,id),saved);
+  assert.equal(stat(reopened,id,"intellect").homeBonus,.3);
+  const live=new LiveService(reopened,reg,10,5);
+  live.updateCalendar(home.nextRentAt);
+  const renewal=housing(reopened,id);
+  assert.equal(renewal.history.filter(r=>r.description.includes("weekly rent")).length,1);
+  const moved=changeHousing(reopened,id,{regionId,action:"move-out",version:renewal.version});
+  settleHousing(reopened,home.nextRentAt+20*86400000);
+  assert.deepEqual(housing(reopened,id),moved);
+  assert.equal(moved.inventory.length,1);
+  startOver(reopened,reg,id,{generation:careerStatus(reopened,id).generation,confirm:"START OVER"});
+  assert.equal(housing(reopened,id).inventory.length,0);
+  assert.deepEqual(housing(reopened,id).history,[]);
+});
+
+test("server rejects invalid geometry, object cap bypass, fabricated ownership and excess spending atomically",t=>{
+  const {db,id,act,funds}=fixture(t);
+  assert.throws(()=>act("buy",{listingId:"studio",expectedCents:-1}),/price changed/);
+  assert.throws(()=>act("rent",{listingId:"plot"}),{status:400});
+  assert.throws(()=>act("buy",{listingId:"estate"}),{status:409});
+  const rental=act("rent",{listingId:"studio"});
+  const plan=rental.home.layout;
+  assert.throws(()=>act("buy",{listingId:"cottage"}),{status:409});
+  assert.throws(()=>act("save",{layout:{...plan,walls:[...plan.walls,{x:1,y:1,edge:"south",openingType:"solid",wallStyleId:"oak-panel"}]}}),/Rental/);
+  act("move-out");
+  funds(2000000);
+  const owner=act("buy",{listingId:"studio"});
+  const bad=patch=>assert.throws(()=>act("save",{layout:{...plan,...patch}}),{status:400});
+  for(const objects of [
+    [piece("chair",5,7)], [piece("sofa",9,0,90)], [piece("bed",0,0),piece("chair",2,1)],
+    [piece("chair",1.5,2)], [piece("chair",1,1,45)], [piece("made-up",1,1)],
+    [{...piece("chair",0,0),id:"stolen"}], [piece("chair",0,0),{...piece("chair",0,0),x:1}],
+    Array.from({length:owner.home.objectLimit+1},(_,i)=>piece("chair",i%10,Math.floor(i/10)))
+  ])bad({objects});
+  bad({cells:plan.cells.slice(1)});
+  bad({walls:plan.walls.slice(1)});
+  bad({walls:[...plan.walls,plan.walls[0]]});
+  const divider=Array.from({length:8},(_,y)=>({x:2,y,edge:"east",openingType:"solid",wallStyleId:"oak-panel"}));
+  bad({walls:plan.walls.concat(divider)});
+  divider[3].openingType="door";
+  bad({walls:plan.walls.concat(divider),objects:[piece("sofa",0,0)]});
+  bad({walls:plan.walls.concat(divider),objects:[piece("chair",3,3)]});
+  assert.deepEqual(housing(db,id),owner);
+  const fake=Array.from({length:storageLimit},(_,i)=>({id:"stored"+i,definitionId:"desk"}));
+  assert.throws(()=>prepareHome(owner.home,plan,fake,false,{...plan,objects:[piece("desk",0,0)]}),/Sell/);
+  funds(1);
+  assert.throws(()=>act("save",{layout:{...plan,objects:[piece("tv",0,0)]}}),{status:409});
+  assert.deepEqual(housing(db,id),{...owner,cashCents:1});
+  const ok=act("save",{layout:{...plan,walls:plan.walls.concat(divider)}});
+  assert.equal(ok.home.layout.walls.length,plan.walls.length+8);
+});
+
+test("a full estate fits 80 pieces, pays only five matching bonuses and caps activity history",t=>{
+  const {db,id,act,funds}=fixture(t);
+  funds(9000000);
+  const state=act("buy",{listingId:"estate"});
+  const layout=state.home.layout;
+  for(let y=0;y<8;y++)for(let x=0;x<10;x++)layout.objects.push(piece("floor-lamp",x,y));
+  const full=act("save",{layout,expectedCents:-80*7500});
+  assert.equal(full.home.layout.objects.length,full.home.objectLimit);
+  assert.deepEqual(full.bonuses,{dexterity:.5});
+  const over=structuredClone(full.home.layout);
+  over.objects.push(piece("floor-lamp",10,0));
+  assert.throws(()=>act("save",{layout:over}),/80 pieces/);
+  assert.deepEqual(housing(db,id),full);
+  const packed=act("sell");
+  for(const o of packed.inventory.slice(0,13))act("sell-item",{itemId:o.id});
+  assert.equal(housing(db,id).history.length,12);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM housing_receipts").get().n,12);
+});
+
+test("restaurant indoor and patio limits apply at purchase, before charging or reserving stock",t=>{
+  const {db,account,funds}=fixture(t);
+  funds(2000000);
+  const {id}=foundRestaurant(db,reg,account,{name:"Willow Lane",regionId,finance:true});
+  const plan=getLayout(db,reg,id);
+  assert.equal(plan.objectLimit,64);
+  assert.equal(plan.outdoorLimit,40);
+  const insert=db.prepare("INSERT INTO object_instances(id,restaurant_id,definition_id,grid_x,grid_y,placed_at,updated_at) VALUES(?,?,'chair',0,0,0,0)");
+  for(let i=plan.objects.length;i<plan.objectLimit;i++)insert.run("filler_"+i,id);
+  const outside=db.prepare("INSERT INTO lot_props VALUES(?,?,'prop',0,0,0)");
+  for(let i=0;i<plan.outdoorLimit;i++)outside.run("garden_"+i,id);
+  assert.throws(()=>placeObject(db,reg,account,id,{definitionId:"table-two",x:0,y:0}),/indoor pieces/);
+  assert.throws(()=>editLot(db,reg,account,id,{action:"place",sku:"thing",x:0,z:0}),/outdoor pieces/);
+  assert.equal(db.prepare("SELECT treasury_cents AS n FROM restaurants WHERE id=?").get(id).n,plan.treasuryCents);
+});

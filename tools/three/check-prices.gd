@@ -3,7 +3,15 @@ var menu_window
 var current_floor
 var api
 var house:=OS.get_environment("RRO_MENU_ID")
+var saved_menu:Dictionary
 var limit:int
+
+# Exercise the full training layout with the menu the editor just saved.
+class TrainingPreview:
+	extends "res://scripts/menu_training.gd"
+	func refresh_menu() -> void:
+		loaded(true,{"menu":catalog},200)
+
 func _initialize() -> void:
 	run.call_deferred()
 
@@ -20,6 +28,7 @@ func until(test:Callable) -> bool:
 func fetch() -> void:
 	api.get_json("/v1/restaurants/"+house+"/menu",func(ok:bool,data:Dictionary,_code:int):
 		if not ok:push_error(str(data));quit(1);return
+		saved_menu=data
 		menu_window=load("res://scripts/menu_editor.gd").new()
 		root.add_child(menu_window)
 		menu_window.setup(self,house,data))
@@ -104,7 +113,91 @@ func run() -> void:
 	menu_window.price_book.matches.house.pressed.emit()
 	menu_window.close()
 	assert(menu_window.item_for("house").id=="smash")
+	# New entrées live alongside compatible recipes in the original slots.
+	e=menu_window
+	await click(e.add_main)
+	page=e.price_book
+	assert(not page.matches.has("smash") and page.matches.has("salmon"))
+	page.search.text="salmon"
+	page.search.text_changed.emit("salmon")
+	await process_frame
+	await click(page.matches.salmon)
+	page.price.text="6.35"
+	page.price.text_changed.emit("6.35")
+	await click(page.accept)
+	assert(e.mains.has("salmon") and e.prices.salmon==635 and not e.variations.has("salmon"))
+	assert(e.options.salmon.visible and not e.options.house.visible)
+	await click(e.previous_mains)
+	assert(e.options.house.visible and not e.options.salmon.visible)
+	await click(e.next_mains)
+	await click(e.add_main)
+	page=e.price_book
+	assert(not page.matches.has("salmon"))
+	page.matches.trout.pressed.emit()
+	await click(page.accept)
+	await click(e.target_button)
+	var field:LineEdit=e.target_book.fields.salmon
+	field.text="47"
+	field.text_changed.emit("47")
+	await click(e.target_book.apply)
+	if not await until(ready):return
+	assert(e.daily_sales.salmon==47 and e.options.trout.visible and e.mains.size()==5)
+	await shot("menu-entrees")
+	await click(e.save)
+	if not await until(func():return not is_instance_valid(menu_window)):return
+	fetch()
+	if not await until(ready):return
+	e=menu_window
+	assert(e.mains.has("trout") and e.mains.has("salmon") and e.charge("salmon")==635 and e.daily_sales.salmon==47)
+	await click(e.edit_button)
+	page=e.price_book
+	page.slots.salmon.pressed.emit()
+	assert(page.cents==635 and page.matches.has("salmon") and not page.matches.has("trout"))
+	await click(page.accept)
+	assert(e.options.salmon.visible)
+	# Each add offers only distinct recipes, even across all six pages.
+	for i in 13:
+		await click(e.add_main)
+		page=e.price_book
+		assert(not page.matches.has("salmon") and not page.matches.has("smash"))
+		await click(page.accept)
+		assert(e.mains.size()==6+i)
+	if not await until(ready):return
+	assert(e.add_main.disabled and e.next_mains.disabled and e.main_page==5)
+	assert(e.options.values().filter(func(card):return card.visible).size()==3)
+	await click(e.save)
+	if not await until(func():return not is_instance_valid(menu_window)):return
+	fetch()
+	if not await until(ready):return
+	e=menu_window
+	assert(e.options.size()==18 and e.mains.size()==18 and e.add_main.disabled)
+	for i in 5:await click(e.next_mains)
+	assert(e.next_mains.disabled and e.main_page==5)
+	await click(e.target_button)
+	for id in e.mains:assert(e.target_book.fields.has(id))
 	menu_window.close()
+	menu_window.close()
+	await process_frame
+	var hub=load("res://scripts/shift_hub.gd").new()
+	hub.info=Label.new()
+	hub.info.hide()
+	hub.add_child(hub.info)
+	hub.set_process(false)
+	root.add_child(hub)
+	var drill:=TrainingPreview.new()
+	root.add_child(drill)
+	drill.catalog=saved_menu
+	drill.setup_menu(hub,house,"Training")
+	assert(drill.main_cards.size()==18)
+	for i in 5:await click(drill.following)
+	assert(drill.main_page==5 and drill.following.disabled)
+	await click(drill.main_cards.back())
+	assert(drill.selection.menuId==saved_menu.choices.back().id)
+	drill.menu()
+	assert(drill.main_page==5 and drill.main_cards.back().visible)
+	await shot("menu-training-full")
+	drill.queue_free()
+	hub.queue_free()
 	await process_frame
 	print("Price book verified. 52 covers, profit ",result.profitCents," cents.")
 	quit()

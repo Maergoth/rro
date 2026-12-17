@@ -5,7 +5,9 @@ import {newId,transaction} from "./database.js";
 import {worldDate,dateLabel,midnight,activeEvents} from "./calendar.js";
 import {marketTerms} from "./market.js";
 import {localDraw,neighborhood,pressure} from "./market-sites.js";
-import {closeMonths} from "./career.js";
+import {closeMonths,settleWeeks} from "./career.js";
+import {settleTablets} from "./pos.js";
+import {settleHousing} from "./housing.js";
 import {property,impact} from "./plots.js";
 import {getFurnitureEffects} from "./layout-service.js";
 import {restaurantMenu} from "./menu.js";
@@ -25,7 +27,9 @@ export function schedule(db:Database,id:string,now=Date.now()){
   const today=worldDate(now).ordinal;
   const changes=db.prepare("SELECT day,is_open FROM opening_exceptions WHERE restaurant_id=? AND day>=? ORDER BY day").all(id,today);
   const recent=db.prepare(`SELECT day,source,covers,revenue,expenses,passive FROM operating_days
-    WHERE restaurant_id=? ORDER BY day DESC LIMIT 7`).all(id);
+    WHERE restaurant_id=? ORDER BY day DESC LIMIT 7`).all(id) as {
+      day:number,source:string,covers:number,revenue:number,expenses:number,passive:number
+    }[];
   return {week:openingMask(db,id),exceptions:Object.fromEntries(changes.map(d=>[String(d.day),Boolean(d.is_open)])),
     today,open:isOpen(db,id,today),recent:recent.map(row=>({...row,date:dateLabel(Number(row.day))}))};
 }
@@ -146,17 +150,21 @@ function resolveDay(db:Database,reg:ContentRegistry,day:number){
 // start resumes that statement before processing another day.
 export function catchUp(db:Database,reg:ContentRegistry,now=Date.now(),settle?:(start:number,end:number)=>void){
   const today=worldDate(now).ordinal;
-  const closed:string[]=[];
   let day=Number(db.prepare("SELECT value FROM application_meta WHERE key='accounting_day'").get()!.value);
   for(;day<today;day++){
     const time=midnight(day);
-    if(worldDate(time).day===1)closed.push(...closeMonths(db,reg,time));
+    if(worldDate(time).day===1)closeMonths(db,reg,time);
+    settleTablets(db,time);
+    settleHousing(db,time);
+    settleWeeks(db,time);
     settle?.(time,midnight(day+1));
     transaction(db,()=>{
       const moved=db.prepare("UPDATE application_meta SET value=? WHERE key='accounting_day' AND value=?").run(String(day+1),String(day));
       if(moved.changes)resolveDay(db,reg,day);
     });
   }
-  closed.push(...closeMonths(db,reg,now));
-  return closed;
+  closeMonths(db,reg,now);
+  settleTablets(db,now);
+  settleHousing(db,now);
+  settleWeeks(db,now);
 }

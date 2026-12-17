@@ -14,11 +14,14 @@ const CREAM := "fff0c4"
 const WOOD := "926244"
 
 var _seed:=-1
+var curb_view:RefCounted
 var _rng:=RandomNumberGenerator.new()
 var _width:=0.
 var _depth:=0.
 var _area:=""
 var _paint: ShaderMaterial
+var _paving:Dictionary={}
+var _exterior_materials:Array[ShaderMaterial]=[]
 var _boxes:=[]
 var _foliage:=[]
 var _skyline: Node3D
@@ -26,6 +29,47 @@ var _traffic:=[]
 var _walkers:=[]
 var _cows:=[]
 var _time:=0.
+var _preview:=false
+
+func _ready() -> void:
+	if not _preview:set_process(false)
+
+func paving(tone:Color) -> StandardMaterial3D:
+	if not _paving.has(tone):
+		var mat:=StandardMaterial3D.new()
+		mat.albedo_color=tone
+		mat.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+		_paving[tone]=mat
+	return _paving[tone]
+
+func track_frontage(host) -> void:
+	# Cars, pedestrians and outdoor fittings use the cel shader. Collect
+	# their overrides only when the parcel changes, never during sky updates.
+	_exterior_materials.clear()
+	for parent:Node3D in [self,host.lot]:
+		for model:MeshInstance3D in parent.find_children("*","MeshInstance3D",true,false):
+			for i in model.get_surface_override_material_count():
+				var paint:=model.get_surface_override_material(i) as ShaderMaterial
+				if paint and paint.shader==host.renderer.fills:
+					paint.set_shader_parameter("outside",true)
+					_exterior_materials.append(paint)
+
+func illuminate(weather) -> void:
+	var day:float=weather.daylight
+	var gray:float=weather.cloud
+	var fill:=Color("354773").lerp(Color("becbe2"),day)
+	fill=fill.lerp(weather.horizon,.30).darkened(weather.rain*.2)
+	var key:=Color("fff1cc").lerp(weather.horizon,.52)
+	var beam:Color=key*(day*(1.-gray)*.45)
+	if _paint:
+		_paint.set_shader_parameter("fill",fill)
+		_paint.set_shader_parameter("direct",beam)
+		_paint.set_shader_parameter("sun",weather.sun)
+		_paint.set_shader_parameter("lamps",1.-smoothstep(.05,.78,day))
+		_paint.set_shader_parameter("wet",weather.rain)
+	var exposure:=Color(fill+beam*.74,1.)
+	for tone:Color in _paving:_paving[tone].albedo_color=tone*exposure
+	for paint in _exterior_materials:paint.set_shader_parameter("outdoor_tint",exposure)
 
 func rebuild(host,site: Dictionary,span: Vector2) -> void:
 	var key:=hash([site.get("id",""),site.get("area",""),span])
@@ -35,6 +79,8 @@ func rebuild(host,site: Dictionary,span: Vector2) -> void:
 	_traffic.clear()
 	_walkers.clear()
 	_cows.clear()
+	set_process(false)
+	_preview=not host.playable and site.has("area")
 	_skyline=null
 	if site.is_empty() or span.x<=0. or span.y<=0.:return
 	_rng.seed=key
@@ -42,9 +88,7 @@ func rebuild(host,site: Dictionary,span: Vector2) -> void:
 	_depth=span.y
 	_area=site.get("area","Suburbs")
 	_paint=ShaderMaterial.new()
-	_paint.shader=host.renderer.fills
-	_paint.set_shader_parameter("use_vertex",true)
-	_paint.set_shader_parameter("supply",true)
+	_paint.shader=preload("res://scripts/streetscape.gdshader")
 	_street()
 	if _area==RURAL:_farmland()
 	else:_neighborhood()
@@ -58,9 +102,21 @@ func rebuild(host,site: Dictionary,span: Vector2) -> void:
 			_building(x,-10.,_area==CITY)
 			if _area==CITY:_building(x,-26.,true)
 	_bake(_skyline)
-	_cars(host)
-	if _area==CITY:_pedestrians(host)
+	if curb_view:curb_view.mount(self,host,_width,_depth)
+	# Traffic belongs to the overhead property preview. A shift gets no
+	# second fleet or pedestrian rigs, even while looking out the window.
+	if _preview:
+		_cars(host)
+		if _area==CITY:_pedestrians(host)
+		preview_activity(not host.eye_view)
 	host.renderer.contours.clear()
+
+func preview_activity(overhead:bool) -> void:
+	if not _preview:return
+	set_process(overhead)
+	for car in _traffic:car[0].visible=overhead
+	for walker in _walkers:walker[0].visible=overhead
+	for head in _cows:head.rotation.z=-.87
 
 func view(back: Vector3) -> void:
 	# A rotated view must never put the tall row between chef and camera.
@@ -72,9 +128,8 @@ func preview_street(host) -> void:
 	if get_child_count():return
 	_rng.seed=713
 	_paint=ShaderMaterial.new()
-	_paint.shader=host.renderer.fills
-	_paint.set_shader_parameter("use_vertex",true)
-	_paint.set_shader_parameter("supply",true)
+	_paint.shader=preload("res://scripts/streetscape.gdshader")
+	illuminate(host.weather)
 	rotation.y=PI*.5
 	_box(1.,-.11,-5.,80.,.15,10.,"c8bda4")
 	_box(1.,-.01,-4.,80.,.04,3.2,"59616a")
@@ -93,6 +148,12 @@ func _box(x: float,y: float,z: float,w: float,h: float,d: float,tone: String,til
 func _crown(x: float,y: float,z: float,w: float,h: float,d: float,tone: String) -> void:
 	_foliage.append([Transform3D(Basis.from_scale(Vector3(w,h,d)),Vector3(x,y,z)),tone])
 
+func _foliage_mesh() -> Mesh:
+	var sphere:=SphereMesh.new()
+	sphere.radial_segments=8
+	sphere.rings=4
+	return sphere
+
 # Each group costs at most two draw calls, regardless of street length.
 func _bake(root: Node3D) -> void:
 	for rows in [_boxes,_foliage]:
@@ -101,15 +162,14 @@ func _bake(root: Node3D) -> void:
 		batch.transform_format=MultiMesh.TRANSFORM_3D
 		batch.use_colors=true
 		if is_same(rows,_boxes):batch.mesh=BoxMesh.new()
-		else:
-			var sphere:=SphereMesh.new()
-			sphere.radial_segments=8
-			sphere.rings=4
-			batch.mesh=sphere
+		else:batch.mesh=_foliage_mesh()
 		batch.instance_count=rows.size()
 		for i in rows.size():
 			batch.set_instance_transform(i,rows[i][0])
-			batch.set_instance_color(i,Color(rows[i][1]).srgb_to_linear())
+			var tone:=Color(rows[i][1]).srgb_to_linear()
+			if rows[i][1]=="ffda81" or (rows[i][1] in ["4d7181","557987","4c626e"] and i%5<3):
+				tone.a=0.
+			batch.set_instance_color(i,tone)
 		var display:=MultiMeshInstance3D.new()
 		display.multimesh=batch
 		display.material_override=_paint
@@ -182,7 +242,8 @@ func _neighborhood() -> void:
 				if urban and z>0 and z<_depth:_building(x+side*5.8,z,false)
 	for i in range(-14,14):
 		var x: float=i*7.+1.2
-		_tree(x,_depth+13.,_rng.randf_range(.72,1.08))
+		if not curb_view or curb_view.row.is_empty() or absf(x-_width*.5)>65.:
+			_tree(x,_depth+13.,_rng.randf_range(.72,1.08))
 		if i%2==0:_building(x,_depth+24.,false)
 		_tree(x,_depth+33.,_rng.randf_range(1.,1.7))
 		_tree(x,_depth+48.,_rng.randf_range(1.,1.7))
@@ -296,7 +357,8 @@ func _cow(x: float,z: float,yaw: float) -> void:
 		_box(.49,.12,side*.253,.092,.095,.03,"ffefc8")
 		_box(.81,-.14,side*.12,.024,.065,.075,INK)
 	_bake(head)
-	_cows.append(head)
+	head.rotation.z=-.87
+	if _preview:_cows.append(head)
 
 func _cars(host) -> void:
 	var count:=4 if _area==CITY else (1 if _area==RURAL else 2)
@@ -328,7 +390,7 @@ func _pedestrians(host) -> void:
 		_walkers.append([walker,direction*(.94 if direction<0 else 1.14),_rng.randf(),host.wardrobe.STRIDE*host.ACTOR_SCALE])
 
 func _process(delta: float) -> void:
-	if not is_visible_in_tree():return
+	if not is_processing() or not is_visible_in_tree():return
 	_time+=delta
 	for car in _traffic:
 		car[0].position.x=fposmod(car[0].position.x+car[1]*delta+90.-_width*.5,180.)-90.+_width*.5

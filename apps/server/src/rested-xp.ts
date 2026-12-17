@@ -1,6 +1,6 @@
 import type {Database} from "./types.js";
 
-// A level is 1,000 personal XP. Only ordinary ticket XP uses this pool.
+// Only ordinary ticket XP uses this pool. Skill XP is awarded separately.
 // Keep redemptions across reconnects, including a return to an earlier shift.
 export const RESTED_XP_LIMIT=1000;
 export function restedXp(db:Database,id:string){

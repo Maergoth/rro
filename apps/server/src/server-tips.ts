@@ -1,8 +1,9 @@
 import {transaction} from "./database.js";
+import {creditShiftIncome} from "./housing.js";
 import type {Database,Snapshot} from "./types.js";
 
-// The last step on the opening conversation is the drink order. Its
-// accepted author owns the check, even across handoffs and duty changes.
+// The first greeting owns the tip immediately, including while the guests
+// are reading menus. The planned section and later helpers are independent.
 type Lead={workerId:string;name:string};
 export function tipRecipient(db:Database,party:string){
   return leadServers(db,[party]).get(party);
@@ -11,15 +12,18 @@ export function tipRecipient(db:Database,party:string){
 function leadServers(db:Database,ids:string[]) {
   const results=new Map<string,Lead>();
   if(!ids.length)return results;
-  // Older visits without an opening drink ticket start with a seat order.
-  // Pick the order before checking the author. An NPC or a diner's own
-  // account cannot pass the gratuity on to a worker who came along later.
+  // Old saves without a greeting receipt retain their original order credit.
+  // A self-visit or deleted greeter must never fall through to a later helper.
   const rows=db.prepare(`
-    WITH orders AS (
+    WITH greeted AS (
+      SELECT h.party_id,h.greeter_id,h.greeter_name FROM host_rotation h
+      WHERE h.party_id IN (SELECT value FROM json_each(?)) AND h.greeter_id IS NOT NULL
+    ), orders AS (
       SELECT party_id, json_extract(history_json,'$[#-1]') step,
         ROW_NUMBER() OVER (PARTITION BY party_id ORDER BY activity_id='server-contextual-greeting' DESC,created_at,rowid) seq
       FROM service_tasks
       WHERE party_id IN (SELECT value FROM json_each(?)) AND state='completed'
+        AND party_id NOT IN (SELECT party_id FROM greeted)
         AND activity_id IN ('server-contextual-greeting','server-seat-order')
         AND NOT coalesce(json_extract(context_json,'$.practice'),0)
         AND coalesce(json_extract(context_json,'$.guestChallenge'),0)=0
@@ -27,14 +31,21 @@ function leadServers(db:Database,ids:string[]) {
         AND coalesce(json_extract(context_json,'$.part'),'')<>'refill'
         AND (activity_id<>'server-contextual-greeting' OR json_array_length(history_json)>=2)
     )
+    SELECT g.party_id AS party,g.greeter_id workerId,coalesce(worker.name,g.greeter_name) name
+    FROM greeted g JOIN parties p ON p.id=g.party_id
+    LEFT JOIN characters worker ON worker.id=g.greeter_id
+    LEFT JOIN characters guest ON guest.id=p.guest_character_id
+    WHERE g.greeter_id LIKE 'npc/%' OR (worker.id IS NOT NULL AND worker.account_id IS NOT guest.account_id)
+    UNION ALL
     SELECT o.party_id AS party,coalesce(worker.id,json_extract(step,'$.npcId')) workerId,
       coalesce(worker.name,json_extract(step,'$.npcName')) name
     FROM orders o JOIN parties p ON p.id=o.party_id
-    LEFT JOIN characters worker ON worker.id=json_extract(step,'$.characterId')
+    LEFT JOIN characters worker ON worker.id=coalesce(json_extract(step,'$.order.takenBy'),json_extract(step,'$.characterId'))
     LEFT JOIN characters guest ON guest.id=p.guest_character_id
-    WHERE seq=1 AND (json_extract(step,'$.npcId') IS NOT NULL OR
-      (worker.id IS NOT NULL AND worker.account_id IS NOT guest.account_id AND NOT coalesce(json_extract(step,'$.npc'),0)))
-    `).all(JSON.stringify(ids));
+    WHERE seq=1 AND ((json_extract(step,'$.npcId') IS NOT NULL AND json_extract(step,'$.order.takenBy') IS NULL) OR
+      (worker.id IS NOT NULL AND worker.account_id IS NOT guest.account_id AND
+        (json_extract(step,'$.order.takenBy') IS NOT NULL OR NOT coalesce(json_extract(step,'$.npc'),0))))
+    `).all(JSON.stringify(ids),JSON.stringify(ids));
   for(const row of rows){
     const party=String(row.party);
     if(!results.has(party))results.set(party,{workerId:String(row.workerId),name:String(row.name)});
@@ -86,29 +97,8 @@ export function tipReceipts(db:Database,shift:string,worker:string,ids:string[])
   return receipts;
 }
 
-// The check uses the same regional base price per diner as settlement.
-// A paid plate or extra course contributes once, only when actually sold.
-// Difficulty fees never count. Use the same total on the check presenter
-// and at departure, after outstanding extra courses have been resolved.
-export function checkCents(db:Database,partyId:string) {
-  // Guests who stop after a starter owe no automatic dinner cover.
-  const v=db.prepare(`SELECT p.size,o.quantity,v.lines_json FROM dining_visits v JOIN parties p ON p.id=v.party_id
-    JOIN party_orders o ON o.party_id=p.id WHERE v.party_id=?`).get(partyId);
-  if(v && (v.size===1 || v.quantity===0)){
-    const lines=JSON.parse(String(v.lines_json)) as {priceCents:number,delivered:boolean}[];
-    return lines.reduce((n,line)=>n+(line.delivered?line.priceCents:0),0);
-  }
-  const party=db.prepare(`
-    SELECT p.size,r.demand,
-      COALESCE((SELECT price_delta FROM party_orders WHERE party_id=p.id),0) AS priceChange,
-      COALESCE((SELECT SUM(json_extract(t.context_json,'$.orderCents'))
-        FROM service_tasks t WHERE t.party_id=p.id AND t.state='completed'
-        AND json_extract(t.context_json,'$.servedOrder')=1),0) AS extras
-    FROM parties p JOIN service_shifts s ON s.id=p.service_shift_id
-      JOIN restaurants h ON h.id=s.restaurant_id JOIN regions r ON r.id=h.region_id
-    WHERE p.id=?`).get(partyId)!;
-  return Math.round(Number(party.size)*(1700+11*Number(party.demand)+Number(party.priceChange))+Number(party.extras));
-}
+import {checkCents} from "./pos-checks.js";
+export {checkCents};
 
 export function gratuity(check:number,service:number,food:number,friendly=false){
   const experience=.75*service+.25*food;
@@ -143,7 +133,7 @@ export function payServerTip(db:Database,partyId:string) {
       ON CONFLICT(shift_id,character_id) DO UPDATE SET pending_tips=pending_tips+excluded.pending_tips`)
       .run(party.shiftId!,worker,amount);
     // A visit may finish after the server has gone home.
-    else db.prepare("UPDATE characters SET cash_cents=cash_cents+? WHERE id=?").run(amount,worker);
+    else creditShiftIncome(db,worker,amount);
   });
 }
 

@@ -1,68 +1,102 @@
 import { FloorRounds } from "./floor-rounds.js";
+import {playerError,reportFailure,type PlayerError} from "./server-errors.js";
+import {serverTiming} from "./server-timing.js";
 import {tableContact,tableWork} from "./table-contact.js";
 import {managerFloor} from "./manager-floor.js";
 import {checkIn,labelCheckIns} from "./table-checkin.js";
+import {missedRequest,resolveRequest} from "./checkin-requests.js";
+import {writeTicket,routeTicket,redirectDelivery,ticketMistake} from "./written-ticket.js";
+import {drinkMenu,startDrink,drinkDestination,discardDrinks,requests as drinkRequests,retireDrinkTrays,
+  planDrinkLoad,otherDrinks,type DrinkLoad} from "./drink-service.js";
+import {orderLine,posHistory} from "./pos-history.js";
+import {grillScore} from "./grill-cooking.js";
+import {tendPan} from "./pans.js";
 import {condition,spend,toll,fatiguePenalty,requireFit} from "./vitals.js";
-import {tableParty,type SeatPlan} from "./seat-service.js";
+import {judgeSeats,tableParty,type SeatPlan} from "./seat-service.js";
 import {clockInHands,dirtyHands,handleFood,hands,hygieneStep,departureIllness,illnessComplaint,interruptWash,servedExposure,washHands} from "./hygiene.js";
-import {menuPrice,menuVariety,supplementCost,type Board} from "./menu-board.js";
+import {menuPrice,menuVariety,supplementCost,recipeItem,type Board} from "./menu-board.js";
+import {barRecipe} from "./bar-stock.js";
+import {barWells,houseBarWells} from "./bar-access.js";
+import {allAdults,checkRoundIds,barCleanup,barCommand,barSnapshot,barJobs,npcMix,barPickup,serveBar,barGrade,routeBarRound,remakeGlass} from "./bar-service.js";
 import {walkAreas} from "./sanitation.js";
 import {privateInbox,socialCommand} from "./social.js";
 import {createHash,randomInt} from "node:crypto";
-import { Movement,collisionMap, type Body, type Impact } from "./movement.js";
+import { Movement,collisionMap, type Collision, type Body, type Impact } from "./movement.js";
 import { CrewPaths } from "./crew-paths.js";
-import {toolsOnFloor,handleTool,requireWorkPosition,workStop,burnersInReach} from "./floor-work.js";
+import { CrewRequests } from "./crew-requests.js";
+import {toolsOnFloor,handleTool,markWorkPoints,requireWorkPosition,workStop,burnersInReach,setLighting,near} from "./floor-work.js";
+import {ticketSides,makeSide,sideStatus,sidesReady,pullSides,clearSides} from "./side-batches.js";
+import {kitchenTickets} from "./kitchen-tickets.js";
+import {expireItems,refundNotes} from "./order-refusals.js";
+import {entreeStarter,pairedPlates} from "./entree-starters.js";
 import {carriedDishes,dropDishes} from "./host-service.js";
-import {plateSettings,readyDishes,washLoad} from "./dishware.js";
+import {plateSettings,rackSpace,readyDishes,washLoad} from "./dishware.js";
 import {addWaste,trashCans,trashCounts} from "./trash-cans.js";
-import {exteriorDoors,nearExteriorDoor} from "./trash-bags.js";
+import {discardTray} from "./tray-discard.js";
+import {exteriorDoors} from "./trash-bags.js";
+import {atDumpster,recoverySpot} from "./recovery-spots.js";
+import {ensureDrawers,drawerView,stockCarry,pickStock,dropStock,returnStock} from "./drawers.js";
+import {totalCuts} from "./protein-stock.js";
+import {missingProduce} from "./pantry.js";
 import {dishMachineWear,dishPitCapacity,serviceDishMachine,wornDishMachine} from "./dish-machine.js";
-import {availableMains,drawerStock,proteinFor,wholeStock,receive,prepForCourse,stockAlert} from "./protein-stock.js";
-import {pantry,meatDates,prepIngredient} from "./pantry.js";
+import {availableMains,drawerStock,proteinFor,proteinCatalog,wholeStock,receive,prepForCourse,stockAlert} from "./protein-stock.js";
+import {prepTargets} from "./prep-targets.js";
+import {pantry,meatDates,prepIngredient,prepToOrder,prepOpeningPack} from "./pantry.js";
 import {dutyBonus} from "./duty-xp.js";
 import {portionWhole} from "./protein-prep.js";
 import { takeCut, startPan, leavePan, panScale, panHeat, panFailure, panRotation, type PanFailure } from "./pans.js";
-import { freeBurner, kitchenStatus } from "./burners.js";
-import { districtOverview, marketTerms, regionalMarket, recordEstimate } from "./market.js";
+import { checkOperator, freeBurner, grillOperators, kitchenCapacity, kitchenStatus } from "./burners.js";
+import { districtOverview, marketTerms, regionalMarket, recordEstimate, MAX_EXISTING_VISIT_MS } from "./market.js";
 import { checkPremium, regionalTime } from "./regional-time.js";
+import { restaurantWeather } from "./restaurant-weather.js";
 import { neighborhood } from "./market-sites.js";
 import { addCovers, busTable, cleanupState, clockOut, finishWork, kitchenPenalty, parallelLoads, quickRackReady, queues, workload } from "./cleanup.js";
 import { editionBonus, gearForAction, spendBoost } from "./gear-stats.js";
-import {checkOpening,openings,promotion,jobReview} from "./npc-jobs.js";
-import {Coworkers,coworkerQuality,visitWindow,needsRelief} from "./coworkers.js";
-import {beginVisit,closeVisit,closeVisits,diningHandoff,orderCourse,visitFor} from "./dining-visit.js";
+import {checkOpening,closeNpcJobs,openings,promotion,jobReview,requireLocalJob} from "./npc-jobs.js";
+import {Coworkers,coworkerQuality,visitWindow,needsRelief,sideWork} from "./coworkers.js";
+import {npcSeating,panLimit} from "./npc-seating.js";
+import {approachVisitors,beginVisit,closeVisit,closeVisits,defaultsForVisit,DiningTurns,diningHandoff,orderCourse,sipDrink,visitFor,visitServer} from "./dining-visit.js";
 import {npcStaffEnabled} from "./npc-staff.js";
 import { regionalEmployees, staffDirectory } from "./staff.js";
 import { isTomato, restaurantMenu, drawOrder, drawDrink, drinkById } from "./menu.js";
 import {audience,bands,chooseMeal} from "./menu-demand.js";
 import { servicePass, servedCovers, servedDrinks, servedMeals, trayContents } from "./service-pass.js";
+import {checkbackNeeds} from "./checkback.js";
 import {settleAuctions} from "./world-shop.js";
 import {carryMeal,deliverMeal,mealDeadline,recordHeat,startMeal} from "./meal-delivery.js";
 import { callDetails, pendingOrder, orderStatus, nextOrderStep, answerCall } from "./reorders.js";
 import { tableCue, forObserver, kitchenRank, recipeForClient } from "./perception.js";
-import {applyPreferences,chooseTone,dinnerTrays,newPreferences,planTopping,talk,tomatoSlices,saveTone,type ServingDetails} from "./table-conversation.js";
+import {applyPreferences,chooseTone,dinnerTrays,eyeContactBonus,newPreferences,planTopping,remainingDinnerSeats,talk,timedLaugh,tomatoSlices,saveTone,type ServingDetails} from "./table-conversation.js";
 import {planVisit,nextCourse,TABLE_PAUSE_MS,VISIT_LIMIT_MS} from "./meal-sequence.js";
 import {trayDirt} from "./tray.js";
 import { ranks } from "./mastery.js";
 import {operatingResult,supplyPressureFor} from "./settlement.js";
-import {restaurantRates,shiftPayroll} from "./payroll.js";
+import {DEFAULT_RATES,restaurantRates,shiftPayroll} from "./payroll.js";
 import {ticketReaction,lateness,orderTotals} from "./guest-experience.js";
 import {friendChanceBp,drawSpecialGuest,guestRating,reputationAfterVisit,growFriendNetwork,
   arriveGuests,seatGuests,guestReview,chairComplaint,tableComplaint} from "./guest-standards.js";
-import {adjustTimer,kitchenTimer} from "./egg-timer.js";
+import {adjustTimer,stationTimers} from "./egg-timer.js";
 import {PREP_MS,changeSeating,declareTraining,prepState,seatingNow,trainingLead,canCloseStore,storeDoor} from "./shift-prep.js";
+import {ranked} from "./equipment-ranks.js";
+import {clearHeld,heldMains,holdMain} from "./held-mains.js";
+import {rollEquipmentReward} from "./equipment.js";
+import type {openingChecklist} from "./opening.js";
 import {suggestCover} from "./support.js";
 import {applyPaidCleaning,inUse,inspectionDraw,inspectionCleaning,inspectionTick,reopenSurfaces,sanitationState,useStation,wipeStation} from "./sanitation.js";
 import {restedClaimed,restedXp,useRestedXp} from "./rested-xp.js";
 import {startCommute,commuteBonus} from "./commute-xp.js";
 import {earnShiftLoot,rollShiftLoot,rewardProgress} from "./shift-loot.js";
-import {checkCents,payServerTip,labelServerTickets} from "./server-tips.js";
-import {hostStand,npcServerId,recordGreeting,registerSeating} from "./host-rotation.js";
+import {payServerTip,labelServerTickets} from "./server-tips.js";
+import {hostStand,npcServerId,recordGreeting,registerSeating,serviceCoverage} from "./host-rotation.js";
+import {serverSections,tableSection} from "./server-sections.js";
+import {blockedTables,setTableBlock} from "./table-blocks.js";
+import {canUsePos} from "./pos.js";
+import {changeCheck,openChecks,paymentContext,posAdjustment} from "./pos-checks.js";
 import {assessAction,assessVisit,matchPercent,scorecard} from "./work-assessment.js";
 import { recoverService, recoveryStatus } from "./service-recovery.js";
-import { batchChallenge, challengeKind, isCleaning, judgeStep, phaseCount, visualChallenge, visualPerks } from "./visual-tasks.js";
+import { batchChallenge, challengeKind, isCleaning, judgeStep, missedStep, phaseCount, visualChallenge, visualPerks } from "./visual-tasks.js";
 import { styleRatings } from "./style-shop.js";
-import {activeEvents as eventsAt,worldDate} from "./calendar.js";
+import {activeEvents as eventsAt,auctionWindow,worldDate} from "./calendar.js";
 import { catchUp,isOpen } from "./operations.js";
 import {houseChallenge,opposition,placeHouse,protectedHouse,recordOpponent,settleOpponent} from "./opponents.js";
 import { debt, impact, property } from "./plots.js";
@@ -71,10 +105,10 @@ import { EventEmitter } from "node:events";
 import type { ContentRegistry } from "./content.js";
 import { newId, transaction } from "./database.js";
 import type { FurnitureEffectsSummary } from "./furniture-effects.js";
-import { ensureLayout, getFurnitureEffects, getLayout } from "./layout-service.js";
-import { freeTables,restroomAccessible } from "./floor-visits.js";
-import {planRestroom,restroomTick,restroomTrip} from "./guest-restroom.js";
-import {PREBUS,joinRows,finishedPlaces,partyTables,reserveGroup,tableGroups,tableLabel,turnTables,prebusOffer,refreshTables,seatParty,tableChoices,takeFinished,giveMenu,sitDown,type Escort,type Seating,type Turnover} from "./host-service.js";
+import { ensureLayout, getFurnitureEffects, getLayout, upgradeVenueLayouts } from "./layout-service.js";
+import { accessibleStalls,diningTables,freeTables,hostFloorTables } from "./floor-visits.js";
+import {planRestroom,restroomTick,restroomTrips} from "./guest-restroom.js";
+import {PREBUS,joinRows,finishedPlaces,partyTables,reserveGroup,hostGroups,npcReservation,tableLabel,turnTables,prebusOffer,refreshTables,seatParty,tableChoices,takeFinished,giveMenu,sitDown,walkInPartySize,type Escort,type Seating,type Turnover} from "./host-service.js";
 import { practice } from "./practice.js";
 import {
   RIVALRY_LIMITS,
@@ -93,6 +127,8 @@ import { ApiError, type AuthenticatedAccount, type CommandEnvelope, type Databas
 const TASK_DUE_MS = 75_000;
 export const GUEST_SEATS=2;
 import {ROLE_SLOT_COUNTS,reserved} from "./crew.js";
+import {barSeats,installedWells,replaceFlagship,venueFormat} from "./npc-venues.js";
+import {roomPlan} from "./room-plans.js";
 export {ROLE_SLOT_COUNTS} from "./crew.js";
 import {training} from "./training.js";
 import {attributeBonus as scoreAttributes, characterAttributes} from "./attributes.js";
@@ -147,6 +183,7 @@ function chainHandoff(task:any,context:Record<string,unknown>,timed:boolean) {
 
 const DIMENSION_BY_ROLE: Record<string, string> = {
   manager: "service",
+  bartender: "service",
   server: "service",
   dishwasher: "cleanliness",
   chef: "food",
@@ -281,7 +318,7 @@ function publicRestaurantRow(row: any, furnitureEffects: FurnitureEffectsSummary
 
 // The short rehearsal uses a server clock. No timing result comes from the client.
 export function timingBand(task:{owner_role_id:string;phase_index:number;updated_at:number},rank:number) {
-  const job=Object.keys(ROLE_SLOT_COUNTS).indexOf(task.owner_role_id);
+  const job=[...Object.keys(ROLE_SLOT_COUNTS),"bartender"].indexOf(task.owner_role_id);
   return {start:task.updated_at,period:2400+200*(job%3),center:[.31,.68,.47][(job+task.phase_index)%3]??.5,
     radius:.18-.025*rank};
 }
@@ -294,7 +331,8 @@ export type TimedPacket={
   account:AuthenticatedAccount;
   commands:(CommandEnvelope&{issuedAt:number;ageMs:number})[];
 };
-type Receipt={commandId:string;result?:Record<string,unknown>;error?:{status:number;message:string}};
+type Receipt={commandId:string;result?:Record<string,unknown>;error?:PlayerError};
+type FrameReads={floors:Map<string,Collision>;waiters:()=>Snapshot;workLayout?:ReturnType<typeof getLayout>};
 
 export class LiveService extends EventEmitter {
   // Local and hosted careers have the same clocks, movement and dining rules.
@@ -307,6 +345,8 @@ export class LiveService extends EventEmitter {
   private readonly moveIntents = new Map<string, MoveIntent>();
   private readonly motion: Movement;
   private readonly paths=new CrewPaths();
+  private readonly diningTurns=new DiningTurns();
+  private readonly crewRequests=new CrewRequests();
   private readonly coworkers:Coworkers;
   // An attended flip keeps the cook at the grill until they move or start other work.
   private readonly atGrill=new Set<string>();
@@ -336,23 +376,26 @@ export class LiveService extends EventEmitter {
   ) {
     super();
     this.coworkers=new Coworkers(db);
-    this.motion=new Movement(db,registry);
+    this.motion=new Movement(db,registry,this.walkToWork && !this.rehearsal);
     this.rounds=new FloorRounds(db,registry,this.canTraverse.bind(this),this.checkDrinks.bind(this));
   }
 
   private lastPeriod=-1;
+  private lastAuction=-1;
   updateCalendar(now=Date.now()):void {
+    if(this.rehearsal)return;
     const period=worldDate(now).ordinal;
-    if(this.lastPeriod>=period || this.rehearsal)return;
-    const closed=catchUp(this.db,this.registry,now,(start,end)=>{
+    const {round}=auctionWindow(now);
+    if(this.lastPeriod>=period && this.lastAuction>=round)return;
+    if(this.lastPeriod<period)catchUp(this.db,this.registry,now,(start,end)=>{
       // Backfill in close-time order, even when an overnight shift crossed a statement boundary.
       const pending=this.db.prepare(`SELECT id FROM service_shifts WHERE state IN ('crew-call','open','closing')
         AND closes_at<=? ORDER BY closes_at,id`).all(end);
       for(const s of pending)this.advanceClosing(String(s.id),end);
     });
-    settleAuctions(this.db,this.registry,now);
+    if(this.lastAuction<round)settleAuctions(this.db,this.registry,now);
+    this.lastAuction=round;
     this.lastPeriod=period;
-    for(const id of closed)this.emit("shift-closed",id);
   }
 
   start(estimateNpcRivals = true): void {
@@ -363,13 +406,20 @@ export class LiveService extends EventEmitter {
     // A process restart invalidates the previous server's sockets. Release
     // their claims and charge through the last persisted heartbeat only.
     transaction(this.db,()=>{
+      if(this.walkToWork && !this.rehearsal)
+        for(const row of this.db.prepare("SELECT id,restaurant_id FROM service_shifts WHERE state IN ('open','closing')").all()){
+          returnStock(this.db,String(row.id));
+          this.prepareDrawers(String(row.restaurant_id));
+        }
       for(const p of this.db.prepare("SELECT * FROM shift_presences WHERE left_at IS NULL").all())
         this.releasePresence(p,Number(p.last_seen_at));
+      retireDrinkTrays(this.db,Date.now());
     });
     this.checkStores(Date.now(),true);
     this.updateCalendar();
     this.estimateRivals=estimateNpcRivals && !this.rehearsal;
     if(this.estimateRivals)this.retireEmptyNpcShifts(Date.now());
+    if(!this.rehearsal)upgradeVenueLayouts(this.db,this.registry);
     this.lastTick = Date.now();
     if(this.tickRate===1)this.armTick();
     else {
@@ -390,7 +440,7 @@ export class LiveService extends EventEmitter {
         this.timer.unref();
         return;
       }
-      this.tick();
+      this.tick(-remaining);
       if(this.timer)this.armTick();
     };
     this.timer=setTimeout(run,deadline-now);
@@ -457,8 +507,9 @@ export class LiveService extends EventEmitter {
 
   listRestaurants(regionId: string): Array<Record<string, unknown>> {
     const rows = this.db.prepare(`
-      SELECT r.*, site.cell,
-        s.id AS live_shift_id, s.state AS shift_state, s.opened_at AS shift_opened_at, s.closes_at AS shift_closes_at,
+      SELECT r.*, site.cell, ${installedWells} AS wells,
+        (SELECT json_group_object(role_id,cents) FROM restaurant_wages WHERE restaurant_id=r.id) AS posted_rates,
+        s.id AS live_shift_id, s.state AS shift_state, COALESCE(s.dining_since,s.opened_at) AS shift_opened_at, s.closes_at AS shift_closes_at,
         (SELECT COUNT(*) FROM duty_slots d WHERE d.service_shift_id = s.id AND d.staffing = 'npc') AS open_duty_slots,
         (SELECT COUNT(*) FROM restaurant_reviews rv WHERE rv.restaurant_id = r.id) AS review_count
       FROM restaurants r
@@ -475,14 +526,34 @@ export class LiveService extends EventEmitter {
       const place=market.places.find(p=>p.id===row.id);
       const furnitureEffects = getFurnitureEffects(this.db, this.registry, row.id);
       const { ownerCharacterId, treasuryCents, ...summary } = publicRestaurantRow(row, furnitureEffects);
+      // Count both capacities from an unopened NPC's plan in one pass.
+      // A built kitchen uses the same working burners as the live grill.
+      let wells=Number(row.wells);
+      // Only custom layouts may obstruct a service side. Reuse the
+      // cached floor graph there and leave the seeded directory cheap.
+      if(wells && !row.is_npc)wells=houseBarWells(this.db,this.registry,row.id).length;
+      let seats=furnitureEffects.serviceModifiers.seats, burners=0;
+      if(row.is_npc && !furnitureEffects.inventory.placedCount){
+        const plan=roomPlan(row.concept,row.style,venueFormat(row.id,row.build_width));
+        for(const [sku] of plan.objects){
+          const def=this.registry.furnitureById.get(sku);
+          seats+=def?.stats.seats??0;
+          burners+=def?.burners??0;
+          if(sku==="bar-well")wells++;
+        }
+      }else burners=kitchenCapacity(this.db,this.registry,row.id).capacity;
+      const jobs=row.is_npc?openings(row.id,(employees.get(row.id)??[]).map(m=>m.roleId),wells):null;
+      const rates:Record<string,number>={...DEFAULT_RATES,...json(row.posted_rates,{})};
+      const available=jobs??Object.keys(DEFAULT_RATES).filter(id=>id!=="bartender" || wells>0);
       return {
         ...summary,
+        seats,burners,areaSqFt:Math.round(row.build_width*row.build_height*this.registry.content.construction.grid.cellMeters**2*10.76391),
         cell: row.cell,
         location: cells[row.cell],
         serving: Boolean(place?.shift),
         lastSeatingReached: place?.lastSeatingReached??false,
-        staff: staffDirectory(row, employees.get(row.id)),
-        jobOpenings:row.is_npc?openings(row.id,(employees.get(row.id)??[]).map(m=>m.roleId)):null,
+        barWells:wells,staff: staffDirectory(row, employees.get(row.id),wells),
+        jobOpenings:jobs,hourlyCents:Object.fromEntries(available.map(role=>[role,rates[role]])),
         market:{budget:market.budget,remaining:market.remaining,resetsAt:market.resetsAt,share:place?.share??0,covers:(market.served.get(row.id)??0)-(market.estimated.get(row.id)??0),estimatedCovers:market.estimated.get(row.id)??0},
         reviewCount: row.review_count,
         liveShift: row.live_shift_id ? { id: row.live_shift_id, state: row.shift_state, openedAt: row.shift_opened_at, closesAt: row.shift_closes_at, openDutySlots: row.open_duty_slots } : null,
@@ -493,7 +564,7 @@ export class LiveService extends EventEmitter {
   getRestaurant(restaurantId: string): Record<string, unknown> {
     const row = this.db.prepare(`
       SELECT r.*, rg.name AS region_name, c.name AS country_name,
-        s.id AS live_shift_id, s.state AS shift_state, s.opened_at AS shift_opened_at, s.closes_at AS shift_closes_at
+        s.id AS live_shift_id, s.state AS shift_state, COALESCE(s.dining_since,s.opened_at) AS shift_opened_at, s.closes_at AS shift_closes_at
       FROM restaurants r JOIN regions rg ON rg.id = r.region_id JOIN countries c ON c.id = rg.country_id
       LEFT JOIN service_shifts s ON s.restaurant_id = r.id AND s.state IN ('crew-call','open','closing')
       WHERE r.id = ? AND r.status = 'active'
@@ -502,13 +573,15 @@ export class LiveService extends EventEmitter {
     const applications = this.db.prepare("SELECT role_id, status, COUNT(*) AS count FROM employment_applications WHERE restaurant_id = ? GROUP BY role_id, status").all(restaurantId);
     const reviews = this.db.prepare("SELECT id, rating, dimensions_json AS dimensions, summary, created_at AS createdAt FROM restaurant_reviews WHERE restaurant_id = ? ORDER BY created_at DESC LIMIT 10").all(restaurantId) as any[];
     const furnitureEffects = getFurnitureEffects(this.db, this.registry, row.id);
+    const wells=row.is_npc?barSeats(this.db,row.id):houseBarWells(this.db,this.registry,row.id).length;
     return {
       ...publicRestaurantRow(row, furnitureEffects),
       regionName: row.region_name,
       countryName: row.country_name,
       liveShift: row.live_shift_id ? { id: row.live_shift_id, state: row.shift_state, openedAt: row.shift_opened_at, closesAt: row.shift_closes_at } : null,
       applications,
-      jobOpenings:row.is_npc?openings(row.id,this.db.prepare("SELECT role_id FROM employments WHERE restaurant_id=? AND status='active'").all(row.id).map(e=>String(e.role_id))):null,
+      barWells:wells,
+      jobOpenings:row.is_npc?openings(row.id,this.db.prepare("SELECT role_id FROM employments WHERE restaurant_id=? AND status='active'").all(row.id).map(e=>String(e.role_id)),wells):null,
       reviews: reviews.map((review) => ({ ...review, dimensions: json(review.dimensions, {}) })),
     };
   }
@@ -517,9 +590,12 @@ export class LiveService extends EventEmitter {
     const roleId = String(body.roleId ?? "");
     const role = this.registry.roleById.get(roleId);
     if (!role || role.employmentMode !== "job") throw new ApiError(400, "Choose an employable role.");
-    if (!this.db.prepare("SELECT 1 FROM restaurants WHERE id = ? AND status = 'active'").get(restaurantId)) throw new ApiError(404, "Restaurant not found.");
-    if(this.db.prepare("SELECT 1 FROM restaurants WHERE id=? AND is_npc=1").get(restaurantId))
-      checkOpening(this.db,restaurantId,roleId,account.characterId);
+    const restaurant=this.db.prepare("SELECT region_id,is_npc FROM restaurants WHERE id=? AND status='active'").get(restaurantId);
+    if(!restaurant)throw new ApiError(404,"Restaurant not found.");
+    requireLocalJob(this.db,account.characterId,String(restaurant.region_id));
+    if(roleId==="bartender" && !restaurant.is_npc && !houseBarWells(this.db,this.registry,restaurantId).length)
+      throw new ApiError(409,"This restaurant needs a working bar with clear access on both sides.");
+    if(restaurant.is_npc)checkOpening(this.db,restaurantId,roleId,account.characterId);
     const id = newId("application");
     const now = Date.now();
     this.db.prepare(`INSERT INTO employment_applications (id, restaurant_id, character_id, role_id, note, status, submitted_at)
@@ -530,7 +606,7 @@ export class LiveService extends EventEmitter {
   }
 
   crewBoard(account:AuthenticatedAccount, restaurantId:string) {
-    const house=this.db.prepare(`SELECT r.name,r.region_id,r.owner_character_id,c.name AS owner,c.active_role_id AS owner_role
+    const house=this.db.prepare(`SELECT r.name,r.region_id,r.owner_character_id,r.is_npc,r.build_width,c.name AS owner,c.active_role_id AS owner_role
       FROM restaurants r LEFT JOIN characters c ON c.id=r.owner_character_id
       WHERE r.id=? AND r.status='active'`).get(restaurantId);
     if(!house)throw new ApiError(404,"Restaurant not found.");
@@ -546,7 +622,10 @@ export class LiveService extends EventEmitter {
     const here=market.places.find(place=>place.id===restaurantId && !place.estimated);
     const duty=here?this.db.prepare(`SELECT d.role_id AS role,c.name FROM duty_slots d
       JOIN characters c ON c.id=d.occupant_character_id WHERE d.service_shift_id=? ORDER BY d.slot_index`).all(here.shift):[];
-    const roles=Object.entries(ROLE_SLOT_COUNTS).map(([role,capacity])=>({
+    const staff=house.is_npc?venueFormat(restaurantId,Number(house.build_width))?.staff:undefined;
+    const wells=house.is_npc?barSeats(this.db,restaurantId):houseBarWells(this.db,this.registry,restaurantId).length;
+    const roles=Object.entries({...(staff??ROLE_SLOT_COUNTS),bartender:wells})
+      .filter(([,capacity])=>capacity>0).map(([role,capacity])=>({
       label:this.registry.roleById.get(role)?.label??role, capacity,
       team:members.filter(m=>{
         const job=this.registry.roleById.get(String(m.role));
@@ -566,7 +645,7 @@ export class LiveService extends EventEmitter {
       WHERE r.id=? AND r.status='active' AND r.is_npc=1 AND e.status='active' AND e.character_id=?`)
       .get(restaurantId,account.characterId);
     if(!venue)throw new ApiError(403,"Visit an NPC restaurant in your employed region.");
-    const shift=this.openShift(restaurantId,null);
+    const shift=this.openShift(restaurantId,null,1,1,true);
     if(shift.prepUntil || shift.closedTraining || shift.state!=="open")
       throw new ApiError(409,"This restaurant isn’t seating guests yet.");
     if(shift.lastSeatingReached)throw new ApiError(409,"Last seating has passed. This restaurant is finishing its current tables.");
@@ -620,7 +699,14 @@ export class LiveService extends EventEmitter {
     for(const s of empty)this.closeShift(String(s.id),now);
   }
 
-  openShift(restaurantId: string, account: AuthenticatedAccount | null, workers=1,hours:unknown=1): Record<string, unknown> {
+  private prepareDrawers(house:string){
+    if(!this.walkToWork || this.rehearsal || !this.timedService)return;
+    if(!getLayout(this.db,this.registry,house,false).walkIn)return;
+    receive(this.db,house,Date.now());
+    ensureDrawers(this.db,house);
+  }
+
+  openShift(restaurantId: string, account: AuthenticatedAccount | null, workers=1,hours:unknown=1,walkIn=false): Record<string, unknown> {
     const restaurant = this.db.prepare("SELECT * FROM restaurants WHERE id = ? AND status = 'active'").get(restaurantId) as any;
     if (!restaurant) throw new ApiError(404, "Restaurant not found.");
     if(!restaurant.build_width)throw new ApiError(409,"Build the first room before starting service.");
@@ -648,6 +734,11 @@ export class LiveService extends EventEmitter {
         if(!isOpen(this.db,restaurantId,day))throw new ApiError(409,"Closed on the owner’s calendar. Choose an open date or shorten the shift.");
       }
     }
+    if(!restaurant.is_npc && this.walkToWork && !this.rehearsal && restaurant.owner_character_id){
+      const checklist=getLayout(this.db,this.registry,restaurantId).openingChecklist as ReturnType<typeof openingChecklist>;
+      const missing=checklist.items.filter(i=>i.level==="required" && i.have<i.need);
+      if(missing.length)throw new ApiError(409,"Opening checklist · "+missing.map(i=>i.label).join(", "));
+    }
     const prep=!this.rehearsal && (!restaurant.is_npc || !!account);
     if(existing)this.closeShift(existing.id);
     const now = Date.now();
@@ -656,6 +747,7 @@ export class LiveService extends EventEmitter {
         .run(id, restaurantId, account?.characterId ?? null, now, now + duration,Number(manual));
       if(!this.rehearsal)this.db.prepare("INSERT INTO shift_cleanup (shift_id) VALUES (?)").run(id);
       if(this.walkToWork && !this.rehearsal){
+        this.prepareDrawers(restaurantId);
         const worn=wornDishMachine(this.db,id);
         if(worn)this.scheduleFilter(id,worn);
       }
@@ -667,13 +759,18 @@ export class LiveService extends EventEmitter {
         wait.run(id,newId("party"),3,now+180000,now+PREP_MS+10000);
       }
       const rates=restaurantRates(this.db,restaurantId);
+      // ensureLayout can upgrade a previously visited restaurant between
+      // shifts. Read its final footprint when staffing the first new shift.
+      const staff:Record<string,number>|undefined=restaurant.is_npc && !this.rehearsal
+        ?venueFormat(restaurantId,Number(this.db.prepare("SELECT build_width FROM restaurants WHERE id=?").get(restaurantId)?.build_width))?.staff
+        :undefined;
       const insertSlot = this.db.prepare("INSERT INTO duty_slots (id, service_shift_id, role_id, slot_index, label, staffing, handoff_state, workload, updated_at, hourly_cents) VALUES (?, ?, ?, ?, ?, 'npc', 'steady', 50, ?, ?)");
       for (const role of this.registry.content.roles.filter((entry) => entry.kind === "base")) {
-        const count = ROLE_SLOT_COUNTS[role.id] ?? 1;
+        const count = role.id==="bartender" ? (this.rehearsal?0:houseBarWells(this.db,this.registry,restaurantId).length) : (staff??ROLE_SLOT_COUNTS)[role.id] ?? 1;
         for (let index = 0; index < count; index += 1) insertSlot.run(newId("duty"), id, role.id, index, `${role.label} ${index + 1}`, now,this.rehearsal?0:rates[role.id]!);
       }
     });
-    if(!prep)this.openDiningRoom(id,workers);
+    if(!prep)this.openDiningRoom(id,workers,false,walkIn && !!restaurant.is_npc && !account && !this.rehearsal && this.timedService);
     return this.shiftSummary(id);
   }
 
@@ -694,13 +791,16 @@ export class LiveService extends EventEmitter {
       JOIN service_shifts s ON s.id=q.shift_id JOIN restaurants r ON r.id=s.restaurant_id
       WHERE q.admitted_at IS NULL AND s.state='open' AND s.service_mode='open' AND s.door_locked=0 AND s.closes_at>?
         AND q.admit_at<=? AND q.admit_at+60000>? ORDER BY q.admit_at`).all(now,now,now);
+    const markets=new Map<string,ReturnType<typeof regionalMarket>>();
     for(const row of due)transaction(this.db,()=>{
       const shift=String(row.shift_id),size=Number(row.size);
       // Pausing at opening or resuming a late tick must not release a batch.
       if(this.db.prepare(`SELECT 1 FROM opening_line WHERE shift_id=? AND
         (admitted_at>? OR (admitted_at IS NULL AND admit_at<? AND admit_at+60000>?))`)
         .get(shift,now-10000,row.admit_at!,now))return;
-      const market=this.market(String(row.region_id));
+      const region=String(row.region_id);
+      const market=markets.get(region)??this.market(region);
+      markets.set(region,market);
       const place=market.places.find(p=>p.shift===shift);
       if(!place?.eligible || market.remaining<size || place.covers+size>Math.ceil(market.budget*place.share/100))return;
       // Opening parties use the same appeal limit as immediate starts.
@@ -712,14 +812,18 @@ export class LiveService extends EventEmitter {
         this.bump(shift);
         return;
       }
+      // The opening line already has a cadence. Keep a group outside the
+      // visit clock if the kitchen can't cover both opening tables.
+      if(!this.roomForWalkIn(shift,place.id,size,now,true))return;
       if(this.createParty(shift,"npc",null,size,undefined,String(row.id))){
+        markets.delete(region);
         this.db.prepare("UPDATE opening_line SET admitted_at=? WHERE id=?").run(now,row.id!);
         this.bump(shift);
       }
     });
   }
 
-  private openDiningRoom(id:string,workers:number,afterPrep=false){
+  private openDiningRoom(id:string,workers:number,afterPrep=false,walkIn=false){
     const nearby=transaction(this.db,()=>{
       if(afterPrep && !this.db.prepare(`UPDATE service_shifts SET service_mode='open',version=version+1
         WHERE id=? AND state='open' AND service_mode='prep'`).run(id).changes)return [];
@@ -732,11 +836,14 @@ export class LiveService extends EventEmitter {
       // The first two tables are charged to the region just like later arrivals.
       const market=this.market(restaurant.region_id);
       const opening=market.places.find(p=>p.shift===id);
-      if(opening && !opening.covers && !this.db.prepare("SELECT 1 FROM opening_line WHERE shift_id=?").get(id)){
+      if(walkIn && opening?.eligible){
+        const remaining=Math.min(market.remaining,Math.ceil(market.budget*opening.share/100)-opening.covers);
+        this.resumeDining(id,restaurant.id,remaining,market.service.rush,opening.attraction);
+      }else if(opening && !opening.covers && !this.db.prepare("SELECT 1 FROM opening_line WHERE shift_id=?").get(id)){
         let available=Math.min(Math.floor(5*opening.attraction),market.remaining,Math.ceil(market.budget*opening.share/100));
         for(const requested of [2,3]){
           const n=Math.min(available,requested);
-          if(n>0)this.createParty(id,"npc",null,n);
+          if(n>0 && this.roomForWalkIn(id,restaurant.id,n,Date.now(),true))this.createParty(id,"npc",null,n);
           available-=n;
         }
       }
@@ -744,6 +851,77 @@ export class LiveService extends EventEmitter {
       return plan?.nearby??[];
     });
     if(this.fixtureRivals)for(const neighbor of nearby)this.openShift(String(neighbor.id),null);
+  }
+
+  // An idle venue has no live tickets to replay. Reconstruct a handful of
+  // tables once, in the admission transaction. Don't tick the district,
+  // backdate wages or run an unattended kitchen while the room is unloaded.
+  private resumeDining(shift:string,house:string,remaining:number,rush:boolean,attraction:number){
+    // Only the public service clock predates activation. Payroll, last
+    // seating, expiry of unjoined previews and shift loot use opened_at.
+    const now=Date.now();
+    const quarter=15*60_000;
+    this.db.prepare("UPDATE service_shifts SET dining_since=? WHERE id=?").run((Math.floor(now/quarter)-1)*quarter,shift);
+    if(remaining<1)return;
+    const layout=getLayout(this.db,this.registry,house,false);
+    const tables=freeTables(this.db,shift,layout,this.registry.furnitureById);
+    const sizes=[2,3,1,2,4,2];
+    const count=Math.min(sizes.length,Math.floor(tables.length/2),Math.ceil((rush?2:1)*(1+tables.length/20)*attraction));
+    const servers=new Map(this.coworkers.roster(shift,house,this.crewSlots(shift))
+      .filter(person=>person.roleId==="server").map(person=>[npcServerId(person.slot),person.name]));
+    for(let i=0;i<count && remaining>0;i++){
+      const size=Math.min(remaining,sizes[i]!);
+      if(!this.roomForWalkIn(shift,house,size,now,true))break;
+      const age=Math.min(MAX_EXISTING_VISIT_MS,30_000+(count-i-1)*90_000);
+      const party=this.createParty(shift,"npc",null,size,undefined,undefined,{at:now-age,section:(i+.5)/count});
+      if(!party)break;
+      remaining-=size;
+      this.resumeTable(party,now-age,now,servers);
+    }
+  }
+
+  private resumeTable(party:string,seated:number,now:number,servers:Map<string,string>){
+    // Record prior milestones without grading work, granting XP, soiling
+    // equipment or faking a paid check. New jobs use the actual live clock.
+    const host=this.db.prepare(`UPDATE service_tasks SET state='completed',created_at=?,updated_at=?,completed_at=?
+      WHERE party_id=? AND activity_id=? AND state='open'`).run(seated,seated,seated,party,PARTY_CHAIN[0]!);
+    if(!host.changes)return;
+    this.advanceParty(party,PARTY_CHAIN[0]!);
+    const npcId=String(this.db.prepare("SELECT server_id FROM host_rotation WHERE party_id=?").get(party)?.server_id);
+    const npcName=servers.get(npcId);
+    if(!npcName)return;
+    const ready=seated+90_000;
+    const complete=(activity:string,from:number,at:number)=>{
+      const task=this.db.prepare(`SELECT * FROM service_tasks WHERE party_id=? AND activity_id=? AND state='open'`)
+        .get(party,activity) as any;
+      if(!task)return false;
+      const context=JSON.parse(task.context_json);
+      if(context.barRound)return false;
+      if(activity==="server-contextual-greeting"){
+        recordGreeting(this.db,party,npcId,npcName,seated);
+        context.drinkReadyAt=ready;
+        if(ready>now){
+          this.pauseForMenus(task,context,seated,0,[]);
+          return false;
+        }
+      }
+      if(activity===BEVERAGE)Object.assign(context,{servedOrder:1,drinkOrderedAt:ready});
+      // Preserve the actual menu, orders and assigned server for the POS.
+      const history=context.conversation?Array.from({length:phaseCount(task,context)},(_,phase_index)=>({
+        npc:true,npcId,npcName,at,order:orderLine(visualChallenge({...task,phase_index},context),context)
+      })):[];
+      this.db.prepare(`UPDATE service_tasks SET state='completed',created_at=?,updated_at=?,completed_at=?,
+        history_json=?,context_json=? WHERE id=?`)
+        .run(from,at,at,JSON.stringify(history),JSON.stringify(context),task.id);
+      this.advanceParty(party,activity,context);
+      return true;
+    };
+    if(!complete("server-contextual-greeting",seated,ready) || !this.walkToWork || now-ready<60_000)return;
+    // Prepared soft drinks can already be on the table. Bar orders must
+    // still go through the live stock, ID checks and pickup workflow.
+    if(!complete(BEVERAGE,ready,ready+30_000))return;
+    complete("server-delivery-seat-match",ready+30_000,ready+60_000);
+    if(now-ready>=180_000)complete("server-seat-order",ready+60_000,now);
   }
 
   listShifts(regionId?: string): Array<Record<string, unknown>> {
@@ -771,7 +949,7 @@ export class LiveService extends EventEmitter {
         state: row.state,
         ...prepState(this.db,row),
         ...seatingNow(row),
-        openedAt: row.opened_at,
+        openedAt: row.dining_since??row.opened_at,
         closesAt: row.closes_at,
         rating: effectiveRestaurantRating(Number(row.rating), furnitureEffects.restaurantRating),
         reviewRating: Number(row.rating),
@@ -796,7 +974,7 @@ export class LiveService extends EventEmitter {
       state: row.state,
       ...prepState(this.db,row),
       ...seatingNow(row),
-      openedAt: row.opened_at,
+      openedAt: row.dining_since??row.opened_at,
       closesAt: row.closes_at,
       version: row.version,
       dutySlots: this.liveDutySlots(shiftId),
@@ -871,6 +1049,8 @@ export class LiveService extends EventEmitter {
             throw new ApiError(409,"That seat is reserved by a ready teammate.");
           this.db.prepare("UPDATE crew_members SET ready_until=0 WHERE character_id=? AND leader_id=?").run(account.characterId,restaurant.owner_character_id);
         }
+        if (!slot && roleId==="bartender" && !houseBarWells(this.db,this.registry,String(restaurant.id)).length)
+          throw new ApiError(409,"This restaurant needs a working bar with clear access on both sides.");
         if (!slot) throw new ApiError(409, "Every slot for that role is currently player-staffed.");
         if(body.expectedHourlyCents!==undefined && !this.rehearsal && body.expectedHourlyCents!==slot.hourly_cents)
           throw new ApiError(409,"Hourly pay changed. Review the rate before clocking in.");
@@ -900,13 +1080,16 @@ export class LiveService extends EventEmitter {
       }
       this.bump(shiftId);
     });
-    this.emitSnapshot(shiftId);
+    // The joining client gets an immediate view below. Everyone else can
+    // receive all arrivals and departures together on the next room tick.
+    if(!this.clockedTicks)this.emitSnapshot(shiftId);
     const guestRestriction=kind==="guest"?this.assessVisit(account,kind,restaurant).restriction:"";
     return { timedService:this.timedService,shiftId, carXp, uses:uses(this.db,account.characterId,shiftId), restaurantId: shift.restaurant_id, kind, roleId, dutySlotId, partyId, guestRestriction, snapshot: this.view(this.snapshot(shiftId),account.characterId) };
   }
 
   private releasePresence(current:any,now:number): void {
     const shiftId=current.service_shift_id;
+    if(this.walkToWork)returnStock(this.db,shiftId,current.character_id);
     if(this.managerCalls.get(shiftId)?.by===current.character_id)this.managerCalls.delete(shiftId);
     this.motion.leave(shiftId,current.character_id);
     interruptWash(this.db,shiftId,current.character_id,now);
@@ -925,6 +1108,8 @@ export class LiveService extends EventEmitter {
     if (current.duty_slot_id) this.releaseDutySlot(current.duty_slot_id);
     this.db.prepare("UPDATE shift_presences SET left_at = ?, last_seen_at = ? WHERE service_shift_id = ? AND character_id = ?")
       .run(now,now,shiftId,current.character_id);
+    this.db.prepare("UPDATE bar_glasses SET status='waiting',well=NULL,mixer=NULL,started=NULL WHERE shift_id=? AND mixer=? AND status='mixing'")
+      .run(shiftId,current.character_id);
     this.unclaim(shiftId,current.character_id);
     this.bump(shiftId);
   }
@@ -953,7 +1138,7 @@ export class LiveService extends EventEmitter {
         .get(shiftId,account.characterId);
       if(open){
         this.expireVisits(Date.now(),shiftId,String(open.id));
-        this.emitSnapshot(shiftId);
+        if(!this.clockedTicks)this.emitSnapshot(shiftId);
         if(this.estimateRivals && this.db.prepare(`SELECT 1 FROM service_shifts s JOIN restaurants r ON s.restaurant_id=r.id
           WHERE s.id=? AND r.is_npc=1 AND s.manual_close=0 AND NOT EXISTS(SELECT 1 FROM shift_presences
             WHERE service_shift_id=s.id AND left_at IS NULL)`).get(shiftId))this.closeShift(shiftId);
@@ -985,7 +1170,7 @@ export class LiveService extends EventEmitter {
       this.closeShift(shiftId);
       return;
     }
-    if(!this.advanceClosing(shiftId))this.emitSnapshot(shiftId);
+    if(!this.advanceClosing(shiftId) && !this.clockedTicks)this.emitSnapshot(shiftId);
   }
 
   // A batch is ordered, not atomic. If a coworker wins a claim we must still
@@ -1009,6 +1194,10 @@ export class LiveService extends EventEmitter {
   // same frame. Ties preserve receipt order and each sender's own click order.
   resolveFrame(shiftId:string,packets:TimedPacket[],publish=true) {
     const replies:Receipt[][]=packets.map(()=>[]);
+    // Consecutive diners see the same waiter positions. Every order still
+    // re-reads its own revision, cash, stock and bill in its transaction.
+    let waiters:Snapshot|undefined;
+    const reads:FrameReads={floors:new Map(),waiters:()=>waiters??=this.snapshot(shiftId)};
     const timeline=packets.flatMap(({account,commands},packet)=>
       commands.map((command,index)=>({account,command,packet,index})));
     timeline.sort((a,b)=>a.command.issuedAt-b.command.issuedAt);
@@ -1016,11 +1205,20 @@ export class LiveService extends EventEmitter {
     try {
       for(const {account,command,packet,index} of timeline){
         try {
-          const result=this.handleCommand(account,command,command.issuedAt);
+          if(command.shiftId!==shiftId)throw new ApiError(400,"Invalid shift for this input.");
+          if(command.type!=="move")reads.floors.clear();
+          // Only claims and initial greetings can retain a layout. A direct
+          // task action checks its actual activity and phase below.
+          const direct=command.type==="task.action" && command.payload?.courseLines===undefined && command.payload?.pours===undefined;
+          if(command.type!=="task.claim" && !direct)delete reads.workLayout;
+          if(command.type!=="guest.course")waiters=undefined;
+          const result=serverTiming.input(command.type,()=>this.handleCommand(account,command,command.issuedAt,reads));
           replies[packet]![index]={commandId:command.id,result};
         } catch (error) {
-          const status=error instanceof ApiError ? error.status : 400;
-          replies[packet]![index]={commandId:command.id,error:{status,message:error instanceof Error?error.message:"Invalid input."}};
+          waiters=undefined;
+          delete reads.workLayout;
+          // Command IDs, types and payloads all originate with the sender.
+          replies[packet]![index]={commandId:command.id,error:playerError("live.command",error)};
         }
       }
       return replies;
@@ -1030,7 +1228,7 @@ export class LiveService extends EventEmitter {
     }
   }
 
-  handleCommand(account: AuthenticatedAccount, command: CommandEnvelope, inputAt=Date.now()): Record<string, unknown> {
+  handleCommand(account: AuthenticatedAccount, command: CommandEnvelope, inputAt=Date.now(),reads?:FrameReads): Record<string, unknown> {
     // A click just before last call still belongs to service even if the
     // collection window ends after close. Never reopen an already closed shift.
     this.updateCalendar(inputAt);
@@ -1051,48 +1249,69 @@ export class LiveService extends EventEmitter {
       return response;
     }
     if (this.cookingShifts.has(shiftId)) this.expirePans(shiftId,Date.now(),undefined,inputAt);
-    const prepping=(command.type==="kitchen.portion" || command.type==="kitchen.prep") && shift.service_mode==="prep";
-    const planning=["shift.seating","manager.assign","floor.tool","hygiene.wash","shift.door","shift.close"].includes(command.type) && shift.service_mode==="prep";
+    const prepping=(command.type==="kitchen.portion" || command.type==="kitchen.prep" ||
+      command.type==="kitchen.side" && command.payload?.action) && shift.service_mode==="prep";
+    const planning=["bar.restock","shift.seating","host.block","manager.assign","floor.tool","floor.stock","hygiene.wash","shift.door","shift.close","lighting.set"].includes(command.type) && shift.service_mode==="prep";
     if(shift.service_mode!=="open" && !prepping && !planning && command.type!=="move" && !command.type.startsWith("timer."))
       throw new ApiError(409,"Service is closed. Use Training or the supply closet.");
     if(shift.state==="closing" && command.type.startsWith("guest."))throw new ApiError(409,"Service has ended.");
     if(current.kind==="guest" && ["guest.challenge","guest.reorder"].includes(command.type) &&
       this.db.prepare("SELECT 1 FROM dining_visits v JOIN parties p ON p.id=v.party_id WHERE p.service_shift_id=? AND p.guest_character_id=?").get(shiftId,account.characterId))
       throw new ApiError(409,"Order from your table’s menu.");
-    if((command.type.startsWith("task.") || command.type.startsWith("kitchen.") ||
-      command.type.startsWith("manager.") || command.type.startsWith("floor.") || command.type==="table.checkin" || command.type==="hygiene.wash") &&
+    if((command.type.startsWith("task.") || command.type.startsWith("bar.") || command.type.startsWith("kitchen.") ||
+      command.type.startsWith("manager.") || command.type.startsWith("floor.") || command.type.startsWith("table.") || command.type==="hygiene.wash" || command.type==="lighting.set" || command.type==="host.block") &&
       this.db.prepare("SELECT 1 FROM training_tables WHERE character_id=?").get(account.characterId))
       throw new ApiError(409,"Leave training before returning to live work.");
     const payload = command.payload ?? {};
     let result: Record<string, unknown>;
     const cookKey=shiftId+":"+account.characterId;
     if(this.timedService && !this.rehearsal && current.kind==="employee" &&
-      !["move","task.release","kitchen.leave","shift.door","shift.close"].includes(command.type) &&
+      !["move","bar.release","task.release","kitchen.leave","shift.door","shift.close"].includes(command.type) &&
       !(command.type==="floor.tool" && payload.operation==="return"))
       requireFit(this.db,shiftId,account.characterId,inputAt);
     if(this.motion.recent(shiftId,account.characterId,inputAt) &&
-      ["task.action","task.claim","floor.check","floor.pickup","floor.unload","table.checkin"].includes(command.type))
+      ["task.action","task.claim","floor.check","floor.pickup","floor.discard","floor.stock","floor.unload","floor.pour","table.serve","table.checkin","table.resolve","table.redirect","lighting.set","host.block"].includes(command.type))
       throw new ApiError(409,"Regain your footing first.");
     if(this.timedService && !this.rehearsal && current.kind==="employee" &&
       (command.type.startsWith("kitchen.") || command.type.startsWith("task.") ||
-       command.type.startsWith("floor.") || command.type==="manager.visit" || command.type==="table.checkin") &&
+       command.type.startsWith("floor.") || command.type==="lighting.set" || command.type==="host.block" || command.type==="manager.visit" || command.type.startsWith("table.")) &&
       hands(this.db,shiftId,account.characterId,inputAt).washingUntil)
       throw new ApiError(409,"Finish washing or move to cancel.");
+    if(this.walkToWork && current.kind==="employee" &&
+      (["task.action","task.claim","floor.pickup","floor.pour","floor.tool","table.serve","hygiene.wash"].includes(command.type)
+        || (command.type.startsWith("kitchen.") && command.type!=="kitchen.leave")) && stockCarry(this.db,shiftId,account.characterId))
+      throw new ApiError(409,"Stock the drawer or return the crate to the walk-in first.");
     if(["move","floor.check","task.claim","kitchen.leave"].includes(command.type))this.atGrill.delete(cookKey);
     // Starting heat, switching pans and quick turns are separate commands
     // from a claim. Validate the current position again, even with a live UI.
     let nearbyRanges:Set<string>|undefined;
     if(this.walkToWork && !this.rehearsal && current.kind==="employee" &&
-      ["kitchen.start","kitchen.focus","kitchen.turn","kitchen.portion","kitchen.prep"].includes(command.type)){
+      ["kitchen.start","kitchen.focus","kitchen.turn","kitchen.flip","kitchen.check","kitchen.side","kitchen.portion","kitchen.prep"].includes(command.type)){
       const layout=getLayout(this.db,this.registry,shift.restaurant_id,false);
-      const prep=command.type==="kitchen.portion" || command.type==="kitchen.prep";
-      if(!prep)nearbyRanges=burnersInReach(this.registry,current,layout);
-      // Focus and turn follow the persisted pan, never client coordinates.
-      const pan=command.type==="kitchen.focus" || command.type==="kitchen.turn" ?
+      const side=command.type==="kitchen.side"?payload.action:undefined;
+      const prep=command.type==="kitchen.portion" || command.type==="kitchen.prep" || side==="prep";
+      // A pickup belongs to the appliance that holds the pan, even if a
+      // second cook opens a different oven after the batch was started.
+      const pan=side==="finish"?
+        this.db.prepare(`SELECT b.grill_id AS burnerObjectId,o.definition_id AS station FROM side_batches b
+          JOIN object_instances o ON o.id=b.grill_id WHERE b.shift_id=? AND b.id=?`)
+          .get(shiftId,String(payload.id??"")):
+        ["kitchen.focus","kitchen.turn","kitchen.flip","kitchen.check","kitchen.side"].includes(command.type) ?
         this.db.prepare(`SELECT json_extract(context_json,'$.burnerObjectId') AS burnerObjectId FROM service_tasks
-          WHERE service_shift_id=? AND id=? AND claimed_by_character_id=? AND state='claimed'`)
-          .get(shiftId,String(payload.taskId??""),account.characterId):undefined;
-      requireWorkPosition(this.db,this.registry,current,layout,{},pan??{},prep?"prep":"sear",true,nearbyRanges);
+          WHERE service_shift_id=? AND id=? AND state='claimed'`)
+          .get(shiftId,String(payload.taskId??"")):undefined;
+      const ovenId=side==="bake"?payload.applianceId:side==="finish"?pan?.burnerObjectId:undefined;
+      if(side==="store"){
+        markWorkPoints(layout,this.registry);
+        const stop=workStop(layout,this.registry,"",{},0,String(payload.applianceId??""));
+        if(!stop || !near(current,stop,layout))throw new ApiError(409,"Walk to the bain-marie.");
+      }else if(side==="bake" || pan?.station==="convection-oven"){
+        requireWorkPosition(this.db,this.registry,current,layout,{},{burnerObjectId:ovenId},"bake",true);
+        nearbyRanges=new Set([String(ovenId)]);
+      }else{
+        if(!prep)nearbyRanges=burnersInReach(this.registry,current,layout);
+        requireWorkPosition(this.db,this.registry,current,layout,{},pan??{},prep?"prep":"sear",true,nearbyRanges);
+      }
     }
     switch (command.type) {
       case "hygiene.wash": {
@@ -1100,6 +1319,7 @@ export class LiveService extends EventEmitter {
         if(carriedDishes(this.db,shiftId).some(t=>t.workerId===account.characterId))
           throw new ApiError(409,"Drop the bus tub at the dish pit first.");
         const layout=getLayout(this.db,this.registry,shift.restaurant_id,false);
+        if(this.walkToWork)markWorkPoints(layout,this.registry);
         result=washHands(this.db,this.registry,current,layout,Math.max(current.joined_at,inputAt));
         this.rounds.cancel(shiftId,account.characterId,true);
         this.moveIntents.delete(cookKey);
@@ -1111,8 +1331,8 @@ export class LiveService extends EventEmitter {
         if(current.kind!=="employee")throw new ApiError(403,"Staff only.");
         const layout=getLayout(this.db,this.registry,shift.restaurant_id,false);
         if(payload.bagTaskId){
-          const exit={x:Number(payload.x),y:Number(payload.y)};
-          if(!nearExteriorDoor(current,layout,exit))throw new ApiError(409,"Walk to an outside door with the bag.");
+          if(payload.target!=="dumpster" || !atDumpster(current,layout))
+            throw new ApiError(409,"Take the bag outside to the dumpster.");
           const done=this.db.prepare(`UPDATE service_tasks SET state='completed',updated_at=?,completed_at=?
             WHERE id=? AND service_shift_id=? AND state='claimed' AND claimed_by_character_id=?
             AND activity_id='dishwasher-scrape-waste' AND json_extract(context_json,'$.bagCarried')=1`)
@@ -1138,8 +1358,55 @@ export class LiveService extends EventEmitter {
         if(carriedDishes(this.db,shiftId).some(t=>t.workerId===account.characterId) && payload.operation==="take")
           throw new ApiError(409,"Drop the bus tub at the dish pit first.");
         const layout=getLayout(this.db,this.registry,shift.restaurant_id,false);
+        if(this.walkToWork)markWorkPoints(layout,this.registry);
         result=handleTool(this.db,current,layout,payload.tool,payload.operation);
         this.rounds.cancel(shiftId,account.characterId,true);
+        break;
+      }
+      case "floor.stock": {
+        if(current.kind!=="employee" || !this.walkToWork || this.rehearsal || !this.timedService || shift.state!=="open")
+          throw new ApiError(403,"Restock during prep or service.");
+        const house=String(shift.restaurant_id),worker=account.characterId;
+        const layout=getLayout(this.db,this.registry,house,false);
+        result=transaction(this.db,()=>{
+          receive(this.db,house,Date.now());
+          if(payload.action==="drop"){
+            const carry=stockCarry(this.db,shiftId,worker);
+            if(!carry)throw new ApiError(409,"Pick up a crate in the walk-in.");
+            const kind=carry.kind==="protein"?"sear":"prep";
+            if(kind==="prep" && !workStop(layout,this.registry,kind,{},0))throw new ApiError(409,"No prep counter is available.");
+            requireWorkPosition(this.db,this.registry,current,layout,{phase_index:0},{},kind,true);
+            const stocked=dropStock(this.db,house,shiftId,worker);
+            this.bump(shiftId);
+            return {stocked};
+          }
+          if(recoverySpot(layout,Number(current.position_x),Number(current.position_y))!=="walkIn")
+            throw new ApiError(409,"Move closer to the walk-in.");
+          if(payload.action==="return"){
+            returnStock(this.db,shiftId,worker);
+            this.bump(shiftId);
+            return {returned:true};
+          }
+          if(payload.action!=="pick" || (payload.kind!=="protein" && payload.kind!=="produce") ||
+            typeof payload.item!=="string" || typeof payload.count!=="number" || !Number.isSafeInteger(payload.count) || payload.count<1)
+            throw new ApiError(400,"Choose an item and a quantity.");
+          if(carriedDishes(this.db,shiftId).some(t=>t.workerId===worker) ||
+             this.db.prepare("SELECT 1 FROM floor_tools WHERE shift_id=? AND worker=?").get(shiftId,worker) ||
+             this.db.prepare(`SELECT 1 FROM service_tasks WHERE service_shift_id=? AND claimed_by_character_id=? AND state='claimed'
+               AND (activity_id<>'cook-heat-control' OR json_extract(context_json,'$.panAt') IS NULL)`).get(shiftId,worker))
+            throw new ApiError(409,"Set down what you’re carrying first.");
+          const carried=pickStock(this.db,house,shiftId,worker,payload.kind,payload.item,payload.count);
+          this.bump(shiftId);
+          return {stockCarry:carried};
+        });
+        this.emitSnapshot(shiftId);
+        break;
+      }
+      case "lighting.set": {
+        const layout=getLayout(this.db,this.registry,shift.restaurant_id,false);
+        result=setLighting(this.db,this.registry,shift.restaurant_id,current,layout,payload.level);
+        this.bump(shiftId);
+        this.emitSnapshot(shiftId);
         break;
       }
       case "shift.door":
@@ -1155,6 +1422,20 @@ export class LiveService extends EventEmitter {
           const closed=this.endStore(shiftId,Math.max(current.joined_at,inputAt));
           result={doorLocked:true,state:closed?"closed":"closing"};
         }
+        this.emitSnapshot(shiftId);
+        break;
+      }
+      case "host.block": {
+        if(current.kind!=="employee" || this.rehearsal)throw new ApiError(403,"Staff only.");
+        const layout=getLayout(this.db,this.registry,shift.restaurant_id,false);
+        markWorkPoints(layout,this.registry);
+        if(this.walkToWork && !(layout.objects as {id:string;definitionId:string}[]).some(obj=>{
+          if(obj.definitionId!=="host-stand")return false;
+          const station=workStop(layout,this.registry,"",{},0,obj.id);
+          return station && near(current,station,layout);
+        }))throw new ApiError(409,"Move closer to the host stand.");
+        result=setTableBlock(this.db,shiftId,diningTables(layout,this.registry.furnitureById),payload);
+        this.bump(shiftId);
         this.emitSnapshot(shiftId);
         break;
       }
@@ -1195,6 +1476,20 @@ export class LiveService extends EventEmitter {
         result=adjustTimer(this.db,this.registry,shiftId,account.characterId,command.type,payload,inputAt);
         this.emitSnapshot(shiftId);
         break;
+      case "kitchen.flip":
+      case "kitchen.side":
+      case "kitchen.check":
+        if(current.kind!=="employee" || shift.state!=="open")throw new ApiError(409,"Use an active pan.");
+        if(command.type==="kitchen.side" && payload.action!==undefined){
+          if(!this.timedService || !this.walkToWork || this.rehearsal)throw new ApiError(409,"Prepare sides during a live shift.");
+          result={sidePan:makeSide(this.db,this.registry,shiftId,account.characterId,payload,inputAt,nearbyRanges)};
+          if(payload.action==="store")this.refillCleanup(shiftId);
+          if(payload.action==="start" || payload.action==="prep")
+            useStation(this.db,String(shift.restaurant_id),payload.action==="prep"?"prep":"grill",this.offerWipe(shiftId));
+        }else result=tendPan(this.db,shiftId,account.characterId,payload,inputAt,command.type);
+        this.bump(shiftId);
+        this.emitSnapshot(shiftId);
+        break;
       case "floor.check":
       case "kitchen.start":
       case "kitchen.leave":
@@ -1205,6 +1500,7 @@ export class LiveService extends EventEmitter {
         if (command.type==="floor.check") {
           this.moveIntents.delete(shiftId+":"+account.characterId);
           result=this.rounds.go(this.snapshot(shiftId),current,String(payload.spotId??""),payload.applianceId);
+          if(this.leavePans(shiftId,account.characterId))this.bump(shiftId);
         } else if (command.type==="kitchen.focus") {
           // Editing focus is atomic. Both slots keep their original stove,
           // claim clock, heating rate and sensing roll, even across retries.
@@ -1212,10 +1508,11 @@ export class LiveService extends EventEmitter {
             const owned=this.db.prepare(`SELECT * FROM service_tasks WHERE id=? AND service_shift_id=?
               AND owner_role_id='cook' AND state='claimed' AND claimed_by_character_id=?`);
             const source=owned.get(String(payload.from??""),shiftId,account.characterId);
-            const target=owned.get(String(payload.taskId??""),shiftId,account.characterId);
+            const target=this.db.prepare(`SELECT * FROM service_tasks WHERE id=? AND service_shift_id=?
+              AND owner_role_id='cook' AND state='claimed'`).get(String(payload.taskId??""),shiftId);
             if(!target || target.phase_index!==payload.phase || source?.id===target.id ||
               (payload.from!==undefined && (!source || source.phase_index!==payload.fromPhase)))
-              throw new ApiError(409,"Choose another cut you are cooking.");
+              throw new ApiError(409,"Choose another unattended pan.");
             const ctx=JSON.parse(String(target.context_json));
             if(!ctx.visual||ctx.panAt==null||ctx.panAttended)
               throw new ApiError(409,"That grill position is no longer available.");
@@ -1230,14 +1527,16 @@ export class LiveService extends EventEmitter {
             }else if(!this.rounds.atStove(this.snapshot(shiftId),current,this.atGrill.has(cookKey))){
               throw new ApiError(409,"Visit the kitchen to resume cooking.");
             }
+            this.switchWork(shiftId,account.characterId,String(target.id));
+            this.takePan(target,ctx,current,true);
             const challenge=visualChallenge(target as any,ctx);
-            this.db.prepare(`UPDATE service_tasks SET context_json=json_set(context_json,'$.panAttended',json('true'))
-              WHERE id=?`).run(target.id!);
             return {taskId:target.id,focused:true,panActive:true,challenge:recipeForClient(challenge),
               applianceId:ctx.burnerObjectId,position:ctx.burnerPosition,
               ...(challenge.recipe?.portion?{portion:challenge.recipe.portion}:{}),
               panScale:panScale(challenge),panLabel:ctx.panLabel,rotation:ctx.panRotation??0,heatedMs:Math.max(0,Date.now()-ctx.panAt)};
           });
+          this.cookingShifts.add(shiftId);
+          if(this.batchShift)this.bufferedCooks.add(cookKey);
           this.bump(shiftId);
         } else if (command.type==="kitchen.start") {
           // Claiming a recipe does not reserve hardware. Check availability
@@ -1250,7 +1549,19 @@ export class LiveService extends EventEmitter {
           result=leavePan(this.db,shiftId,account.characterId,payload);
           this.bump(shiftId);
         } else {
-          result=this.actOnTask(account,current,shiftId,payload,true,undefined,inputAt);
+          // A quick turn can collect another cook's idle pan. Roll back the
+          // transfer too if the click, position or timing is invalid.
+          result=transaction(this.db,()=>{
+            const pan=this.db.prepare(`SELECT * FROM service_tasks WHERE id=? AND service_shift_id=?
+              AND owner_role_id='cook' AND state='claimed' AND json_extract(context_json,'$.panAt') IS NOT NULL`)
+              .get(String(payload.taskId??""),shiftId);
+            if(pan){
+              const ctx=JSON.parse(String(pan.context_json));
+              if(!ctx.panAttended)this.switchWork(shiftId,account.characterId,String(pan.id));
+              this.takePan(pan,ctx,current,false);
+            }
+            return this.actOnTask(account,current,shiftId,payload,true,undefined,inputAt);
+          });
           this.rounds.cancel(shiftId,account.characterId);
           break;
         }
@@ -1262,7 +1573,7 @@ export class LiveService extends EventEmitter {
           throw new ApiError(409,"You’re at your table.");
         if (payload.runs) {
           const nearby=this.walkToWork?this.people(shiftId).filter(p=>p.id!==account.characterId).concat(this.paths.get(shiftId)):undefined;
-          result=this.motion.apply(current,String(shift.restaurant_id),payload,inputAt,nearby);
+          result=this.motion.apply(current,String(shift.restaurant_id),payload,inputAt,nearby,reads?.floors);
           if(result.impact)this.onImpact(shiftId,account.characterId,result.impact as Impact,result);
           if(result.exhausted)this.leaveWorkForBreak(shiftId,account.characterId);
           this.moveIntents.delete(shiftId+":"+account.characterId);
@@ -1276,11 +1587,66 @@ export class LiveService extends EventEmitter {
           interruptWash(this.db,shiftId,account.characterId,inputAt);
         break;
       }
+      case "table.redirect": {
+        if(current.kind!=="employee" || shift.state!=="open" || !this.walkToWork || this.rehearsal)
+          throw new ApiError(403,"Live staff only.");
+        const layout=getLayout(this.db,this.registry,shift.restaurant_id,false);
+        markWorkPoints(layout,this.registry);
+        result=redirectDelivery(this.db,this.registry,layout,current,String(payload.taskId??""),inputAt);
+        this.bump(shiftId);
+        this.emitSnapshot(shiftId);
+        break;
+      }
+      case "bar.id":case "bar.order":case "bar.claim":case "bar.keep":case "bar.release":case "bar.restock":{
+        if(current.kind!=="employee" || !this.walkToWork || this.rehearsal || shift.state!=="open")
+          throw new ApiError(403,"Live staff only.");
+        if(command.type!=="bar.release" && (this.motion.recent(shiftId,account.characterId,inputAt) ||
+          hands(this.db,shiftId,account.characterId,inputAt).washingUntil || stockCarry(this.db,shiftId,account.characterId)))
+          throw new ApiError(409,"Finish what you’re carrying first.");
+        const layout=getLayout(this.db,this.registry,shift.restaurant_id,false);
+        result=transaction(this.db,()=>barCommand(this.db,this.registry,layout,current,shift.restaurant_id,
+          command.type,payload,inputAt,(party,c)=>this.barTray(shiftId,party,c)));
+        this.bump(shiftId);
+        this.emitSnapshot(shiftId);
+        break;
+      }
+      case "table.receipt": {
+        if(current.kind!=="employee" || !this.walkToWork || this.rehearsal)throw new ApiError(403,"Live staff only.");
+        if(this.motion.recent(shiftId,account.characterId,inputAt))throw new ApiError(409,"Regain your footing first.");
+        const layout=getLayout(this.db,this.registry,shift.restaurant_id,false);
+        if(!canUsePos(layout,this.registry,current,payload.objectId))throw new ApiError(409,"Use a POS terminal.");
+        result=changeCheck(this.db,shiftId,account.characterId,payload,inputAt);
+        this.bump(shiftId);
+        this.emitSnapshot(shiftId);
+        break;
+      }
+      case "table.resolve": {
+        if(current.kind!=="employee" || shift.state!=="open" || this.rehearsal)throw new ApiError(403,"Live staff only.");
+        const layout=getLayout(this.db,this.registry,shift.restaurant_id,false);
+        result=resolveRequest(this.db,this.registry,layout,current,payload,inputAt,c=>{
+          // Treat it as one independent replacement. The original meal and
+          // its payment may still be in progress, especially on joined tables.
+          const party=String(payload.partyId);
+          this.remake({party_id:party,service_shift_id:shiftId},{
+            ...startMeal(c.menuId,c.course,inputAt,false),menuId:c.menuId,course:c.course??1,tomato:false,
+            originalOrderedAt:c.originalOrderedAt??c.orderedAt??inputAt,sourceDinnerTray:c.dinnerTray,
+            reorderStage:"call",calledAt:inputAt,answeredAt:inputAt,unitCents:0,requestSeat:c.requestSeat,
+            orderedTemperature:c.orderedTemperature,servingRequest:c.servingRequest,
+            board:c.board,servingDetails:c.servingDetails,orderSide:c.orderSide,omitTomato:c.omitTomato
+          },[Number(c.requestPlate)],0);
+          this.refillCleanup(shiftId,party);
+        });
+        this.bump(shiftId);
+        this.emitSnapshot(shiftId);
+        break;
+      }
       case "table.checkin": {
         if(current.kind!=="employee")throw new ApiError(403,"Staff only.");
         if(shift.state!=="open" || this.rehearsal)throw new ApiError(409,"Check in during live service.");
         const layout=getLayout(this.db,this.registry,shift.restaurant_id,false);
+        if(this.walkToWork)markWorkPoints(layout,this.registry);
         result=checkIn(this.db,this.registry,layout,current,String(payload.partyId??""),inputAt);
+        this.leavePans(shiftId,account.characterId);
         this.rounds.cancel(shiftId,account.characterId,true);
         this.moveIntents.delete(cookKey);
         this.atGrill.delete(cookKey);
@@ -1297,7 +1663,9 @@ export class LiveService extends EventEmitter {
         if(command.type==="manager.assign"){
           if(shift.state==="closing" || !npcStaffEnabled(this.db,house))
             throw new ApiError(409,"No NPC crew available for service.");
-          result=this.coworkers.assign(shiftId,house,String(payload.slot),String(payload.roleId));
+          const hasBar=payload.roleId==="bartender" && this.walkToWork && !this.rehearsal &&
+            houseBarWells(this.db,this.registry,house).length>0;
+          result=this.coworkers.assign(shiftId,house,String(payload.slot),String(payload.roleId),hasBar);
         }else if(command.type==="manager.visit"){
           if(shift.state!=="open")throw new ApiError(409,"Service has ended.");
           const snapshot=this.snapshot(shiftId);
@@ -1340,14 +1708,111 @@ export class LiveService extends EventEmitter {
         break;
       case "task.perk":
         if(current.kind!=="employee")throw new ApiError(403,"Only working crew can activate a perk.");
-        result=activate(this.db,account.characterId,shiftId,payload,party=>this.advanceParty(party,BEVERAGE));
+        result=activate(this.db,account.characterId,shiftId,payload,party=>{
+          retireDrinkTrays(this.db,inputAt,party);
+          this.advanceParty(party,BEVERAGE);
+        });
         this.bump(shiftId);
         this.emitSnapshot(shiftId);
         break;
+      case "floor.pour": {
+        if(current.kind!=="employee" || !this.walkToWork || !this.timedService || this.rehearsal)
+          throw new ApiError(403,"Use the drinks station on shift.");
+        result=transaction(this.db,()=>{
+          const context=startDrink(this.db,shiftId,shift.restaurant_id,payload.drink,account.characterId);
+          if(context.roundId)this.coworkers.takeOver(shiftId,String(context.roundId));
+          const id=this.createTask(shiftId,BEVERAGE,null,null,context);
+          return {...this.claimTask(account,current,shiftId,{taskId:id,visual:true},inputAt),openDrink:true};
+        });
+        break;
+      }
+      case "table.serve": {
+        if(current.kind!=="employee")throw new ApiError(403,"Staff only.");
+        const layout=getLayout(this.db,this.registry,shift.restaurant_id,false);
+        result=transaction(this.db,()=>{
+          const id=String(payload.taskId??"");
+          const {tray,ctx,party,match}=drinkDestination(this.db,this.registry,layout,current,id,String(payload.objectId??""));
+          if(!match){
+            discardDrinks(this.db,id,inputAt);
+            ticketMistake(this.db,shiftId,party,id,inputAt,"Brought the wrong drinks",5);
+            this.bump(shiftId);
+            return {taskId:id,remake:true,guestMistake:{partyId:party,seat:1,kind:"order"},
+              message:"Wrong drinks for this table. Pour a fresh round."};
+          }
+          const {row,c,count}=match;
+          const ticket={...ctx,roundId:row.id,part:c.part,after:c.after,mainServedAt:c.mainServedAt,
+            drinkOrderedAt:c.drinkOrderedAt??row.created_at,drinkSeats:c.drinkSeats,mealHandoff:c.mealHandoff,
+            earlyRefill:c.earlyRefill,refillSeat:c.refillSeat,servingDetails:c.servingDetails};
+          delete ticket.seatPlan;
+          this.ensureDelivery(party,Number(row.size),ticket);
+          if(c.drinkSeats)ticket.seatPlan.targets=c.drinkSeats;
+          else if(count>1)ticket.seatPlan.targets=ticket.seatPlan.seats.map((s:{seat:number})=>s.seat);
+          this.coworkers.takeOver(shiftId,String(row.id));
+          this.db.prepare("UPDATE service_tasks SET party_id=?,context_json=?,updated_at=? WHERE id=?")
+            .run(party,JSON.stringify(ticket),inputAt,tray.id!);
+          this.bump(shiftId);
+          return {taskId:tray.id,openDrink:true};
+        });
+        this.emitSnapshot(shiftId);
+        break;
+      }
+      case "floor.discard": {
+        if(current.kind!=="employee" || !this.walkToWork || !this.timedService || this.rehearsal)
+          throw new ApiError(403,"Live staff only.");
+        const layout=getLayout(this.db,this.registry,shift.restaurant_id,false);
+        const bin=trashCans(this.db,shiftId,layout,this.registry).find(b=>b.id===payload.canId);
+        if(!bin || !near(current,{...bin,reach:2.35,label:"Trash can"},layout))
+          throw new ApiError(409,"Approach a trash can.");
+        result=transaction(this.db,()=>{
+          const {task,c,plates,glasses,discarded}=discardTray(this.db,shiftId,account.characterId,String(payload.taskId??""),bin.id,inputAt);
+          let total=discarded;
+          for(const other of otherDrinks(this.db,shiftId,account.characterId,task.id,c.drinkRun))
+            total+=discardTray(this.db,shiftId,account.characterId,String(other.id),bin.id,inputAt).discarded;
+          const party=task.party_id;
+          if(c.barGlass)remakeGlass(this.db,task.id,inputAt,glasses);
+          else if(party && !c.freePour){
+            if(c.includeDrink && !glasses.length){
+              this.db.prepare("UPDATE drink_orders SET served=1 WHERE party_id=? AND perk='drink-forgiveness'").run(party);
+              this.db.prepare("UPDATE service_tasks SET state='served-with-food',completed_at=? WHERE party_id=? AND state='deferred'").run(inputAt,party);
+            }
+            if(plates.length){
+              c.orderedAt??=task.created_at;
+              c.originalOrderedAt??=c.calledAt??c.orderedAt;
+              if(c.extra){
+                const next="chef-plate-inspection";
+                if(!c.withEntree)this.db.prepare("UPDATE parties SET service_phase=? WHERE id=?").run(next,party);
+                const missing=plates.map(n=>c.replacing?c.replacing.indexOf(n):n-1);
+                this.createTask(shiftId,next,party,null,{...carryMeal(c),menuId:c.menuId,extra:c.extra,
+                  withEntree:c.withEntree,bundled:c.bundled,part:c.part,quantity:plates.length,course:c.course,
+                  returnSeats:missing.map(i=>c.seatPlan.targets[i]),returnSides:missing.map(i=>c.seatPlan.sides[i]),
+                  tomato:false,stakesCents:c.stakesCents,replacing:plates,chainIndex:PARTY_CHAIN.indexOf(next),recook:true},116);
+              }else this.remake(task,c,plates,Number(c.priorWaitPenalty??0));
+            }else if(glasses.length){
+              // A drink deferred to the meal still has its original ticket.
+              // Reopen it so a single request owns both the wait and refund.
+              const reopened=c.includeDrink && this.db.prepare(`UPDATE service_tasks SET state='open',updated_at=?,
+                context_json=json_set(context_json,'$.drinkSeats',json(?),'$.mealHandoff',?,'$.deliverGlass',1,
+                  '$.drinkOrderedAt',coalesce(json_extract(context_json,'$.drinkOrderedAt'),created_at),
+                  '$.orderCents',0,'$.recook',1,'$.spilledFrom',?)
+                WHERE party_id=? AND activity_id=? AND state='deferred'`)
+                .run(inputAt,JSON.stringify(glasses),task.id,task.id,party,BEVERAGE).changes;
+              if(!reopened)this.createTask(shiftId,BEVERAGE,party,null,{drinkId:c.drinkId,part:c.part,after:c.after,
+                mainServedAt:c.mainServedAt,earlyRefill:c.earlyRefill,refillSeat:c.refillSeat,
+                drinkOrderedAt:c.drinkOrderedAt??task.created_at,drinkSeats:glasses,mealHandoff:c.includeDrink?task.id:c.mealHandoff,
+                deliverGlass:true,recook:true,orderCents:0,spilledFrom:task.id},115);
+            }
+          }
+          this.refillCleanup(shiftId);
+          this.bump(shiftId);
+          return {taskId:task.id,canId:bin.id,discarded:total,message:"Tray emptied."};
+        });
+        this.emitSnapshot(shiftId);
+        break;
+      }
       case "floor.pickup":
         result=this.claimTask(account,current,shiftId,{taskId:payload.taskId,visual:true},inputAt,true);
         break;
-      case "task.claim": result = this.claimTask(account, current, shiftId, payload,inputAt); break;
+      case "task.claim": result = this.claimTask(account, current, shiftId, payload,inputAt,false,reads); break;
       case "task.release": {
         if (current.kind !== "employee") throw new ApiError(403, "Guests cannot release a task.");
         const taskId = String(payload.taskId ?? "");
@@ -1361,18 +1826,24 @@ export class LiveService extends EventEmitter {
         result = { taskId, released: true };
         break;
       }
-      case "task.action": result = this.actOnTask(account, current, shiftId, payload,false,undefined,inputAt); break;
+      case "task.action":
+        result=payload.courseLines!==undefined ? this.sendCourse(account,current,shiftId,payload,inputAt)
+          :payload.pours===undefined ? this.actOnTask(account,current,shiftId,payload,false,undefined,inputAt,undefined,reads)
+          : this.keepDrink(account,current,shiftId,payload,inputAt);
+        break;
+      case "guest.sip": {
+        if(current.kind!=="guest")throw new ApiError(403,"Drink from your own seat.");
+        result=transaction(this.db,()=>{
+          const sip=sipDrink(this.db,shiftId,account.characterId,payload,inputAt);
+          if(sip.drank)this.bump(shiftId);
+          return sip;
+        });
+        if(result.drank)this.emitSnapshot(shiftId);
+        break;
+      }
       case "guest.course": {
         if(current.kind!=="guest")throw new ApiError(403,"Order from a guest seat.");
-        result=transaction(this.db,()=>{
-          const ordered=orderCourse(this.db,shiftId,account.characterId,payload,(activity,data)=>{
-            const party=String(payload.partyId);
-            this.db.prepare("UPDATE parties SET state='ordering',service_phase=? WHERE id=?").run(activity,party);
-            return this.createTask(shiftId,activity,party,null,{chainIndex:PARTY_CHAIN.indexOf(activity),...data},105);
-          });
-          this.bump(shiftId);
-          return ordered;
-        });
+        result=this.placeCourse(shiftId,account.characterId,payload,reads?.waiters);
         this.emitSnapshot(shiftId);
         break;
       }
@@ -1381,7 +1852,7 @@ export class LiveService extends EventEmitter {
         result = this.requestMore(account.characterId,shiftId,payload);
         break;
       case "guest.challenge": result = this.guestChallenge(account, current, shiftId, payload); break;
-      default: throw new ApiError(400, `Unknown command type ${command.type}.`);
+      default: throw new ApiError(400, "Unknown command type.");
     }
     if (command.type !== "move") {
       this.db.prepare("INSERT INTO command_log (service_shift_id, character_id, command_id, command_type, payload_json, result_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
@@ -1390,23 +1861,71 @@ export class LiveService extends EventEmitter {
     return result;
   }
 
-  view(snapshot: Snapshot, characterId:string) {
-    const state=this.rounds.view(forObserver(this.db,snapshot,characterId),characterId);
+  private placeCourse(shift:string,character:string,payload:Record<string,unknown>,frame=()=>this.snapshot(shift)){
+    return transaction(this.db,()=>{
+      const ordered=orderCourse(this.db,shift,character,payload,(activity,data)=>{
+        const party=String(payload.partyId);
+        this.db.prepare("UPDATE parties SET state='ordering',service_phase=? WHERE id=?").run(activity,party);
+        return this.createTask(shift,activity,party,null,{chainIndex:PARTY_CHAIN.indexOf(activity),...data},105);
+      },this.walkToWork?table=>visitServer(frame(),table,(slot,stop)=>this.paths.at(shift,slot,stop)):undefined);
+      this.bump(shift);
+      return ordered;
+    });
+  }
+
+  private automaticOrders(shift:string,now:number){
+    for(const turn of this.diningTurns.expired(shift,now)){
+      const frame=this.snapshot(shift);
+      const {partyId,revision,character}=turn;
+      // A manual order, departing waiter, disconnect or course change wins.
+      if(this.diningTurns.deadline(shift,partyId,revision)!==turn.until)continue;
+      const v=visitFor(this.db,shift,character);
+      if(!v || v.partyId!==partyId || v.revision!==revision)continue;
+      for(const choice of defaultsForVisit(v)){
+        try{
+          this.placeCourse(shift,character,{partyId,revision,...choice},()=>frame);
+          break;
+        }catch(e){
+          // A main can be available for one but insufficient for the group.
+          if(!(e instanceof ApiError && e.status===409 && choice.course==="main"))throw e;
+        }
+      }
+    }
+  }
+
+  view(snapshot: Snapshot, characterId:string, stage:"view"|"dinerView"="view") {
+    return serverTiming.measure(stage,()=>this.buildView(snapshot,characterId));
+  }
+
+  // Only share queries with identical inputs during one synchronous broadcast.
+  // Outside that stack a new view must see all intervening transactions.
+  private publishing?:{frame:Snapshot;cache:Map<string,unknown>}|undefined;
+  private buildView(snapshot: Snapshot, characterId:string) {
+    const cache=this.publishing?.frame===snapshot?this.publishing.cache:undefined;
+    function shared<T>(key:string,read:()=>T):T{
+      if(!cache)return read();
+      if(!cache.has(key))cache.set(key,read());
+      return cache.get(key) as T;
+    }
+    const state=this.rounds.view(forObserver(this.db,snapshot,characterId),characterId,read=>shared("checkSpots",read));
     const inTransit=(id:string)=>this.coworkers.carrying(String(state.shift.id),id);
-    state.tasks=state.tasks.filter(t=>!inTransit(String(t.id)));
+    state.tasks=state.tasks.filter(t=>!inTransit(String(t.id)) && !(t.context as any).barRound && !(t.context as any).loadingFor);
     if(state.presences.some(p=>p.characterId===characterId))
       state.social=privateInbox(this.db,String(state.shift.id),characterId);
     else delete state.social;
     // Prepare only visible ticket steps, after sensing and privacy filters.
     // Burners and timing checks remain exclusive to the actual cook.
-    if(!state.presences.some(p=>p.characterId===characterId && p.kind==="employee")){
+    const employee=state.presences.find(p=>p.characterId===characterId && p.kind==="employee");
+    if(!employee){
       const visit=visitFor(this.db,String(state.shift.id),characterId);
-      if(visit)state.visit=visit;
+      if(visit)state.visit={...visit,orderUntil:this.diningTurns.deadline(String(state.shift.id),visit.partyId,visit.revision),...visitServer(state,visit.tableObjectId,
+        (slot,table)=>this.paths.at(String(state.shift.id),slot,table))};
       return state;
     }
     if(state.presences.some(p=>p.characterId===characterId && p.kind==="employee" && p.roleId==="manager"))
       state.managerFloor=managerFloor(this.db,this.coworkers,npcStaffEnabled(this.db,String(state.shift.restaurantId)),state);
-    state.vitals=condition(this.db,String(state.shift.id),characterId,state.serverTime,state.serverTime,state.layout);
+    const attributes=characterAttributes(this.db,characterId);
+    state.vitals=condition(this.db,String(state.shift.id),characterId,state.serverTime,state.serverTime,state.layout,attributes);
     if(state.shift.manualClose)
       state.shift={...state.shift,canClose:canCloseStore(this.db,String(state.shift.id),characterId)};
     if(this.timedService && !this.rehearsal && state.shift.state==="open" && (state.shift.serviceMode==="open" || state.shift.serviceMode==="prep"))
@@ -1418,8 +1937,23 @@ export class LiveService extends EventEmitter {
       state.managerCallId=call.id;
     const suggestion=suggestCover(state,characterId);
     if(suggestion)state.support=suggestion;
-    state.proteinDrawer=drawerStock(this.db,String(state.shift.restaurantId));
-    state.wholeStock=wholeStock(this.db,String(state.shift.restaurantId));
+    state.proteinDrawer=shared("proteinDrawer",()=>drawerStock(this.db,String(state.shift.restaurantId)));
+    const houseId=String(state.shift.restaurantId);
+    if(this.walkToWork && !this.rehearsal && state.layout.walkIn){
+      state.drawers=shared("drawers",()=>drawerView(this.db,houseId));
+      const carry=stockCarry(this.db,String(state.shift.id),characterId);
+      if(carry)state.stockCarry=carry;
+    }
+    const allCuts=shared("allCuts",()=>state.drawers?.length?totalCuts(this.db,houseId):state.proteinDrawer!);
+    if(this.walkToWork && !this.rehearsal && shared("hasBar",()=>barWells(state.layout,this.registry).length))
+      state.bar=shared("bar",()=>barSnapshot(this.db,String(state.shift.id),houseId,Date.now()));
+    const prepMenu=shared("prepMenu",()=>restaurantMenu(this.db,houseId,!!state.bar));
+    if(this.walkToWork && this.timedService && !this.rehearsal && state.shift.serviceMode==="open"){
+      const rounds=state.tasks.filter(t=>t.activityId===BEVERAGE && t.partyId).map(t=>t.context as Record<string,unknown>);
+      state.pourMenu=[...drinkMenu(prepMenu,rounds).values()].filter(d=>!barRecipe(d.id)).map(({id,label})=>({id,label}));
+    }
+    state.proteinCatalog=shared("proteinCatalog",()=>proteinCatalog(prepMenu));
+    state.wholeStock=shared("wholeStock",()=>wholeStock(this.db,String(state.shift.restaurantId)));
     if(!this.rehearsal && !state.restaurant.isNpc && state.shift.state==="open" && !state.shift.closedTraining
       && trainingLead(this.db,String(state.shift.id),characterId)){
       const id=String(state.shift.id),at=Date.now(),cached=this.balances.get(id);
@@ -1433,41 +1967,67 @@ export class LiveService extends EventEmitter {
       }
     }
     if(this.timedService && !this.rehearsal && !state.restaurant.isNpc && state.shift.state==="open" && !state.shift.closedTraining && !state.shift.lastSeatingReached)
-      state.stockAlert=stockAlert(this.db,String(state.shift.restaurantId),String(state.shift.id),characterId,state.proteinDrawer,state.wholeStock);
-    state.meatDates=meatDates(this.db,String(state.shift.restaurantId));
-    state.pantry=pantry(this.db,String(state.shift.restaurantId)).map(row=>({...row,
-      ...(row.whole?{board:batchChallenge(String(state.shift.id),row.label)}:{})}));
-    if(state.kitchen.timerSource)state.eggTimer=kitchenTimer(this.db,String(state.shift.id),state.serverTime);
+      state.stockAlert=stockAlert(this.db,houseId,String(state.shift.id),characterId,allCuts,state.wholeStock);
+    state.meatDates=shared("meatDates",()=>meatDates(this.db,String(state.shift.restaurantId)));
+    state.pantry=shared("pantry",()=>pantry(this.db,String(state.shift.restaurantId)).map(row=>({...row,
+      ...(row.whole?{board:batchChallenge(String(state.shift.id),row.label)}:{})})));
+    state.prepTargets=shared("prepTargets",()=>prepTargets(this.db,houseId,prepMenu,allCuts,state.drawers?.length?pantry(this.db,houseId,true):state.pantry!));
+    state.kitchen={...state.kitchen,timers:shared("stationTimers",()=>stationTimers(this.db,this.registry,houseId,String(state.shift.id),state.serverTime))};
     state.restedXp=restedXp(this.db,characterId);
     state.restedClaimed=restedClaimed(this.db,characterId,String(state.shift.id));
     state.canDeclareTraining=Boolean(state.shift.trainingAvailable) && Date.now()<Number(state.shift.prepUntil)
       && trainingLead(this.db,String(state.shift.id),characterId);
     if(state.shift.prepUntil || state.shift.closedTraining)state.checkSpots=[];
     else state.rewardProgress=rewardProgress(this.db,String(state.shift.id),characterId);
-    state.pass=servicePass(this.db,String(state.shift.id)).filter(t=>!inTransit(t.taskId));
+    state.pass=shared("pass",()=>servicePass(this.db,String(state.shift.id)).filter(t=>!inTransit(t.taskId)));
     state.scorecard=scorecard(this.db,String(state.shift.id),characterId);
     if(!this.rehearsal){
-      state.hostStand=hostStand(this.db,String(state.shift.id),state.dutySlots);
+      state.hostStand=shared("hostStand",()=>{
+        const floor=hostFloorTables(snapshot,this.registry.furnitureById);
+        const plan=serverSections(this.db,String(state.shift.id),state.dutySlots,state.layout,floor);
+        const stand=hostStand(this.db,String(state.shift.id),plan);
+        const blocks=blockedTables(this.db,String(state.shift.id));
+        // Every member of a joined party shares its actual seating status.
+        // The lobby's provisional reservation is internal, as is the greeting.
+        const seated=new Set(stand.tables.map(t=>t.partyId));
+        return {...stand,floorTables:floor.map(t=>({...t,...tableSection(plan,t.tableObjectId),
+          sat:t.partyId!==null && seated.has(t.partyId),blocked:blocks.has(t.tableObjectId)}))};
+      });
+      if(this.walkToWork && this.timedService)
+        state.kitchen={...state.kitchen,tickets:shared("kitchenTickets",()=>kitchenTickets(this.db,snapshot,state.hostStand!))};
+      if(this.walkToWork && canUsePos(state.layout,this.registry,{position_x:employee.x,position_y:employee.y})){
+        state.posHistory=shared("posHistory",()=>posHistory(this.db,String(state.shift.id)));
+        state.posChecks=shared("posChecks",()=>openChecks(this.db,String(state.shift.id)));
+      }
       labelServerTickets(this.db,snapshot,state);
       labelCheckIns(this.db,snapshot,state,characterId);
+      if(this.walkToWork && this.timedService){
+        const request=this.crewRequests.view(state,characterId,String(employee.roleId));
+        if(request)state.crewRequest=request;
+      }
     }
-    const roles=training(this.db,this.registry,characterId).roles;
-    const power=this.spongePower(characterId);
+    let roles:ReturnType<typeof training>["roles"]|undefined;
+    const power=this.spongePower(characterId,attributes);
     const held=(state.layout.tools as any[])?.find(r=>r.worker===characterId)?.tool;
     for(const t of state.tasks) {
-      if(this.walkToWork){
+      if(this.walkToWork)t.stop=shared("workStop/"+t.id,()=>{
         const p=state.parties.find(p=>p.id===(t.partyId??(t.context as any).prebus?.party));
         const burner=t.challengeKind==="sear"?state.kitchen.burners.find(b=>b.taskId===t.id):undefined;
         const target=burner?{...t.context as object,burnerObjectId:burner.applianceId}:t.context;
-        t.stop=workStop(state.layout,this.registry,String(t.challengeKind),target,Number(t.phaseIndex),p?.tableObjectId as string|undefined);
-      }
+        const stop=workStop(state.layout,this.registry,String(t.challengeKind),target,Number(t.phaseIndex),p?.tableObjectId as string|undefined);
+        return stop && stop.objectId===p?.tableObjectId && Array.isArray(p?.tables) && !(t.context as any).surface
+          ?{...stop,tableIds:p.tables.map(member=>member.tableObjectId)}:stop;
+      });
       if((t.context as any).conversation)continue;
       // Build seat challenges from the private plan, then strip the correct seats.
       // The snapshot itself contains only the diners, sides and public tray.
       if((t.context as any).seatPlan && t.claimedByCharacterId!==characterId)delete t.challenge;
       if((t.context as any).panActive || (t.claimedByCharacterId && t.claimedByCharacterId!==characterId))continue;
       const activity=this.registry.activityById.get(String(t.activityId));
-      const context={spongePower:power,...(t.context as object),floorTool:held,...visualPerks(roles.find(r=>r.id===t.ownerRoleId))};
+      roles??=training(this.db,this.registry,characterId,attributes).roles;
+      const context={spongePower:power,...(t.context as object),floorTool:held,
+        floorToolRank:(state.layout.toolBays as Record<string,{rank:number}>|undefined)?.[held]?.rank??1,
+        ...visualPerks(roles.find(r=>r.id===t.ownerRoleId))};
       // The mixing board needs drink quantities only. Compose its recipe
       // against a neutral base rather than revealing the next food order.
       if(t.activityId==="server-beverage-discovery" && (t.context as any).drinkId)Object.assign(context,{menuId:"house"});
@@ -1481,7 +2041,7 @@ export class LiveService extends EventEmitter {
       // method feels immediate even if the next input batch is a second away.
       if(t.activityId==="dishwasher-soil-treatment" && t.state==="open" && !t.actionCount && !t.rivalry
           && (t.context as any).cleanup==="dishes" && !(t.context as any).ability && !(t.context as any).washRemaining &&
-          quickRackReady(this.db,String(state.shift.id))){
+          !(t.context as any).visual && quickRackReady(this.db,String(state.shift.id),Number((t.context as any).rackPieces??2))){
         const rack=this.registry.activityById.get("dishwasher-rack-geometry")!;
         const opts=t.context as Record<string,unknown>;
         const quick={...context,quickRack:true,washPieces:washLoad(this.db,String(state.shift.id),String(t.id),true,opts,Date.now())};
@@ -1499,7 +2059,7 @@ export class LiveService extends EventEmitter {
       .get(shiftId, characterId);
     if (!party) throw new ApiError(409,"Your table has left.");
     const details = callDetails(this.db,party,payload.main,payload.quantity);
-    const supply=availableMains(this.db,String(activeShift(this.db,shiftId).restaurant_id),shiftId,this.timedService && !this.rehearsal);
+    const supply=availableMains(this.db,String(activeShift(this.db,shiftId).restaurant_id),shiftId,this.timedService && !this.rehearsal,details.board);
     if(supply && (supply.get(details.menuId)??0)<details.quantity)throw new ApiError(409,"Not enough portions left for that order.");
     const costCents = details.unitCents * details.quantity;
     const taskId = transaction(this.db, () => {
@@ -1524,7 +2084,7 @@ export class LiveService extends EventEmitter {
       case "call": {
         const batch=prepForCourse(this.db,shift,context.menuId,1,Number(context.quantity));
         const prep={...nextOrderStep(context,"prep"),...batch,
-          ...(this.timedService && !this.rehearsal ? startMeal(context.menuId,1,Date.now()):{})};
+          ...(this.timedService && !this.rehearsal ? startMeal(context.menuId,1,Number(context.orderedAt??Date.now())):{})};
         if(batch.prepNeeds.length)this.createTask(shift,"cook-knife-prep",party,null,prep,96);
         else this.advanceReorder(task,prep);
         break;
@@ -1566,13 +2126,25 @@ export class LiveService extends EventEmitter {
     const ctx=json<Record<string,unknown>>(String(tray.context_json),{});
     const drink=Boolean(ctx.drinkOnly);
     transaction(this.db,()=>{
-      this.maybeCreateIncident(shift,String(tray.party_id),String(tray.id),drink?"Spilled drink":"Dropped tray",35);
+      this.maybeCreateIncident(shift,tray.party_id?String(tray.party_id):null,String(tray.id),drink?"Spilled drink":"Dropped tray",35);
+      if(ctx.freePour){
+        // Glasses already handed out stay on the table. The remaining
+        // glasses go to dish, and only their seats need another pour.
+        const at=Date.now();
+        for(const row of [tray,...otherDrinks(this.db,shift,worker,String(tray.id),ctx.drinkRun)])
+          discardTray(this.db,shift,worker,String(row.id),undefined,at);
+        this.refillCleanup(shift);
+        this.bump(shift);
+        return;
+      }
       this.db.prepare("UPDATE parties SET satisfaction=MAX(0,satisfaction-4) WHERE id=?").run(tray.party_id!);
       if(drink){
         // The spilled glass cannot be served again. Keep its original request.
         this.db.prepare("DELETE FROM exposed_orders WHERE party_id=? AND course='drink'").run(tray.party_id!);
         this.db.prepare("UPDATE service_tasks SET state='expired',claimed_by_character_id=NULL,updated_at=? WHERE id=?").run(Date.now(),tray.id!);
+        if(ctx.barGlass){remakeGlass(this.db,String(tray.id),Date.now());return;}
         this.createTask(shift,BEVERAGE,String(tray.party_id),null,{drinkId:ctx.drinkId,part:ctx.part,after:ctx.after,
+          drinkOrderedAt:ctx.drinkOrderedAt??tray.created_at,drinkSeats:ctx.drinkSeats,mealHandoff:ctx.mealHandoff,
           mainServedAt:ctx.mainServedAt,earlyRefill:ctx.earlyRefill,refillSeat:ctx.refillSeat,
           deliverGlass:true,recook:true,orderCents:0,spilledFrom:tray.id},115);
       }else{
@@ -1589,19 +2161,20 @@ export class LiveService extends EventEmitter {
         plateSettings(this.db,shift,party,ctx,quantity,Number(tray.created_at??Date.now()),true);
         this.refillCleanup(shift,party);
         if(ctx.extra){
-          // Cold starters and desserts skip heat. Their price is recorded
-          // only on the successful handoff, never on the expired tray.
+          // A dropped soup or salad needs another portion, never a second
+          // entree. The companion runner must not rewind the table's phase.
           const next="chef-plate-inspection";
-          this.db.prepare("UPDATE parties SET service_phase=? WHERE id=?").run(next,party);
+          if(!ctx.withEntree)this.db.prepare("UPDATE parties SET service_phase=? WHERE id=?").run(next,party);
           this.createTask(shift,next,party,null,{...carryMeal(ctx),menuId:ctx.menuId,extra:ctx.extra,
+            ...(ctx.withEntree?{withEntree:true,bundled:ctx.bundled}:{}),
             part:ctx.part,quantity,course:ctx.course,tomato:false,stakesCents:ctx.stakesCents,
             chainIndex:PARTY_CHAIN.indexOf(next),recook:true,spilledFrom:tray.id},116);
         }else{
           // A second spill of a partial remake must keep the original guest
           // index. Never borrow a cut already held for another ticket.
           const places=(ctx.replacing as number[]|undefined)??Array.from({length:quantity},(_,i)=>i+1);
-          const stock=proteinFor(ctx.menuId,ctx.course,ctx.tomato)
-            ? availableMains(this.db,String(activeShift(this.db,shift).restaurant_id),shift,true):null;
+          const stock=proteinFor(ctx.menuId,ctx.course,ctx.tomato,ctx.board as Board|undefined)
+            ? availableMains(this.db,String(activeShift(this.db,shift).restaurant_id),shift,true,ctx.board as Board|undefined):null;
           const replacing=places.slice(0,stock?.get(String(ctx.menuId))??(stock?0:places.length));
           if(replacing.length<quantity){
             this.db.prepare("UPDATE parties SET satisfaction=MAX(0,satisfaction-16) WHERE id=?").run(party);
@@ -1623,29 +2196,50 @@ export class LiveService extends EventEmitter {
   }
 
   snapshot(shiftId: string): Snapshot {
+    return serverTiming.measure("snapshot",()=>{
+      const frame=this.buildSnapshot(shiftId);
+      if(this.walkToWork)this.diningTurns.sync(this.db,shiftId,frame,(slot,table)=>this.paths.at(shiftId,slot,table));
+      serverTiming.snapshot(frame);
+      return frame;
+    });
+  }
+
+  private buildSnapshot(shiftId:string):Snapshot{
     const shift = this.db.prepare("SELECT * FROM service_shifts WHERE id = ?").get(shiftId) as any;
     if (!shift) throw new ApiError(404, "Shift not found.");
     const restaurant = this.db.prepare("SELECT * FROM restaurants WHERE id = ?").get(shift.restaurant_id) as any;
+    serverTiming.stage("layout");
     const layout = getLayout(this.db, this.registry, shift.restaurant_id, false);
+    if(this.walkToWork && !this.rehearsal)markWorkPoints(layout,this.registry);
     // Old saves numbered parties before there was a physical table binding.
     if(this.db.prepare(`SELECT 1 FROM parties p LEFT JOIN party_tables pt ON pt.party_id=p.id
       WHERE p.service_shift_id=? AND p.departed_at IS NULL AND p.state<>'walked-out' AND pt.party_id IS NULL LIMIT 1`).get(shiftId))
       freeTables(this.db,shiftId,layout,this.registry.furnitureById);
-    layout.collision=collisionMap(layout,this.registry);
     layout.tools=toolsOnFloor(this.db,shiftId);
     layout.walkToWork=this.walkToWork;
     if(this.walkToWork)layout.exits=exteriorDoors(layout);
     const cleanup=cleanupState(this.db,shift).snapshot;
     if(this.walkToWork && !this.rehearsal)cleanup.cans=trashCans(this.db,shiftId,layout,this.registry);
     else delete cleanup.pit;
-    if(layout.restroom)layout.restroomTrip=restroomTrip(this.db,shiftId,Date.now());
+    layout.collision=collisionMap(layout,this.registry,cleanup.cans);
+    if(layout.restroom){
+      const trips=restroomTrips(this.db,shiftId,Date.now());
+      layout.restroomTrips=trips;
+      layout.restroomTrip=trips[0];
+    }
     const furnitureEffects = layout.furnitureEffects as FurnitureEffectsSummary;
+    serverTiming.stage("snapshot");
     const dutySlots=this.liveDutySlots(shiftId,furnitureEffects);
     const plated=servedMeals(this.db,shiftId);
     const glasses=servedDrinks(this.db,shiftId);
+    const refusals=refundNotes(this.db,shiftId);
     if(this.walkToWork){
       const people=this.people(shiftId);
-      layout.crewPositions=this.paths.update(shiftId,layout,dutySlots,people,Date.now());
+      const now=Date.now();
+      if(shift.service_mode==="open")approachVisitors(this.db,shiftId,dutySlots,layout);
+      layout.crewPositions=serverTiming.measure("paths",()=>this.paths.update(shiftId,layout,dutySlots,people,now,{
+        mode:shift.service_mode,requests:this.crewRequests.routes(shiftId,people,now)
+      }));
       layout.impacts=people.flatMap(p=>{
         const hit=this.motion.audible(shiftId,p.id,Date.now());
         return hit?[hit]:[];
@@ -1665,9 +2259,11 @@ export class LiveService extends EventEmitter {
       list.push(item);
       worn.set(person, list);
     }
+    const now=Date.now();
     return {
       protocol: "rro.v1",
-      kitchen: kitchenStatus(this.db,this.registry,shiftId,shift.restaurant_id),
+      kitchen: {...kitchenStatus(this.db,this.registry,shiftId,shift.restaurant_id),heldMains:heldMains(this.db,shiftId),
+        ...(this.walkToWork && this.timedService && !this.rehearsal?sideStatus(this.db,shiftId):{})},
       cleanup,
       busTubs:carriedDishes(this.db,shiftId),
       ...(this.timedService && !this.rehearsal && shift.service_mode==="open"
@@ -1684,9 +2280,10 @@ export class LiveService extends EventEmitter {
         ON s.service_shift_id=p.service_shift_id AND s.character_id=p.guest_character_id
         WHERE p.service_shift_id=? AND s.kind='guest' AND (s.left_at IS NULL OR s.left_at=p.departed_at)
         AND p.departed_at IS NOT NULL ORDER BY v.created_at DESC LIMIT 8`).all(shiftId),
-      shift: { id: shift.id, restaurantId: shift.restaurant_id, state: shift.state, serviceMode: shift.service_mode, ...seatingNow(shift), openedAt: shift.opened_at, closesAt: shift.closes_at, version: shift.version,
-        ...prepState(this.db,shift),service:regionalTime(restaurant.region_id) },
-      restaurant: { ...publicRestaurantRow(restaurant, furnitureEffects), npcStaffEnabled:npcStaffEnabled(this.db,shift.restaurant_id), frontage: frontage(this.db,shift.restaurant_id) },
+      shift: { id: shift.id, restaurantId: shift.restaurant_id, state: shift.state, serviceMode: shift.service_mode, ...seatingNow(shift), openedAt: shift.dining_since??shift.opened_at, closesAt: shift.closes_at, version: shift.version,
+        ...prepState(this.db,shift),service:{...regionalTime(restaurant.region_id,now),
+          weather:restaurantWeather(restaurant.region_id,now)},lightLevel:restaurant.light_level },
+      restaurant: { ...publicRestaurantRow(restaurant, furnitureEffects), playlist:restaurant.playlist, npcStaffEnabled:npcStaffEnabled(this.db,shift.restaurant_id), frontage: frontage(this.db,shift.restaurant_id) },
       layout,
       dutySlots,
       trainingTables: this.db.prepare(`SELECT t.table_label AS tableLabel,t.object_id AS tableObjectId,
@@ -1703,16 +2300,16 @@ export class LiveService extends EventEmitter {
       // Only friends identify themselves during service. Critic status stays private
       // until the completed review appears in specialReviews, including on reconnect.
       parties: (this.db.prepare(`SELECT p.*,EXISTS(SELECT 1 FROM opening_line q WHERE q.id=p.id) AS from_queue,pt.object_id AS tableObjectId,o.offered_json,o.bulk,o.quantity,o.menu_id,
-        d.perk AS drinks
+        CASE WHEN p.guest_character_id IS NOT NULL THEN json_extract(o.guest_voice,'$.board') END AS guest_board,d.perk AS drinks
         FROM parties p LEFT JOIN party_tables pt ON pt.party_id=p.id LEFT JOIN party_orders o ON o.party_id=p.id
         LEFT JOIN drink_orders d ON d.party_id=p.id
         WHERE p.service_shift_id=? AND p.departed_at IS NULL AND p.state<>'walked-out'
-        ORDER BY p.created_at`).all(shiftId) as any[]).map((row) => ({ id: row.id, admittedAt:row.created_at, fromQueue:!!row.from_queue, order:{...orderStatus(this.db,row),bulk:Boolean(row.bulk),mains:json(row.offered_json,["house","special","tasting"]),main:row.menu_id??"house",quantity:row.quantity??1}, recovery: recoveryStatus(this.db,shiftId,row.id), drinks: row.drinks, drinksServed: glasses.has(row.id), ...(glasses.has(row.id)?{servedDrinkId:glasses.get(row.id)?.find(g=>g)?.id,servedDrinks:glasses.get(row.id)}:{}), platesOnTable: Number(row.unbussed_covers), ...(plated.has(row.id)?{servedMeals:plated.get(row.id)}:{}), guestCharacterId: row.guest_character_id, kind: row.party_kind, specialGuest: row.special_guest==="friend"?"friend":"regular", size: row.size, state: row.state, servicePhase: row.service_phase, tableLabel:row.tableObjectId?row.table_label:null, tableObjectId:row.tableObjectId, ...(String(row.table_label).includes("+")?{tables:partyTables(this.db,row.id)}:{}), satisfaction: row.satisfaction, patience: row.patience, occasion: row.occasion, traits: json(row.traits_json, []) })),
+        ORDER BY p.created_at`).all(shiftId) as any[]).map((row) => ({ id: row.id, admittedAt:row.created_at, fromQueue:!!row.from_queue, order:{...orderStatus(this.db,row),bulk:Boolean(row.bulk),mains:json(row.offered_json,["house","special","tasting"]),main:row.menu_id??"house",quantity:row.quantity??1}, recovery: recoveryStatus(this.db,shiftId,row.id), drinks: row.drinks, drinksServed: glasses.has(row.id), ...(glasses.has(row.id)?{servedDrinkId:glasses.get(row.id)?.find(g=>g)?.id,servedDrinks:glasses.get(row.id)}:{}), platesOnTable: Number(row.unbussed_covers), ...(plated.has(row.id)?{servedMeals:plated.get(row.id)}:{}), guestCharacterId: row.guest_character_id, kind: row.party_kind, specialGuest: row.special_guest==="friend"?"friend":"regular", size: row.size, state: row.state, servicePhase: row.service_phase, tableLabel:row.tableObjectId?row.table_label:null, tableObjectId:row.tableObjectId, ...(String(row.table_label).includes("+")?{tables:partyTables(this.db,row.id)}:{}), ...(refusals.has(row.id)?{refunds:refusals.get(row.id)!.notes}:{}), satisfaction: round(row.satisfaction*(1-(refusals.get(row.id)?.seats.size??0)/row.size),2), patience: row.patience, occasion: row.occasion, traits: json(row.traits_json, []) })),
       tasks: (this.db.prepare("SELECT * FROM service_tasks WHERE service_shift_id = ? AND state IN ('open','claimed') ORDER BY priority DESC, due_at").all(shiftId) as any[]).filter(row=>
         row.activity_id!=="dishwasher-clean-inspection" || !inUse(this.db,shiftId,JSON.parse(row.context_json).surface)
       ).map((row) => this.publicTask(row)),
       incidents: (this.db.prepare("SELECT * FROM incidents WHERE service_shift_id = ? AND state <> 'resolved' ORDER BY severity DESC, created_at").all(shiftId) as any[]).map((row) => ({ id: row.id, partyId: row.party_id, type: row.incident_type, state: row.state, severity: row.severity, x: row.position_x, y: row.position_y, cause: json(row.cause_json, {}), createdAt: row.created_at })),
-      serverTime: Date.now(),
+      serverTime: now,
       version: shift.version,
     };
   }
@@ -1756,10 +2353,19 @@ export class LiveService extends EventEmitter {
     const { replacing, priorLateSeconds, priorWaitPenalty, visualSenseRank, visualStartedAt, visualSafety, visualPourMs, visualScrubRank, proteinCostCents, ingredientCredits, ingredientQuality, freshness, ingredientCents, thicknessPct, assignedServerId, ...context } = stored;
     if(stored.drinkReadyAt)context.drinkReady=Date.now()>=Number(stored.drinkReadyAt);
     if(row.activity_id==="server-delivery-seat-match")Object.assign(context,trayContents(stored));
-    for(const key of ["guestVoice","voiceReplay","voicePhase","toneEffect","modifierCost","mainEatingMs","drinkReadyAt"])delete context[key];
+    delete context.noteTaker;
+    delete context.noteAttention;
+    delete context.sharedLaugh;
+    delete context.posRefundCents;
+    delete context.noteStart;
+    delete context.notedNext;
+    delete context.roundId;
+    delete context.requestSeat;
+    delete context.sourceDinnerTray;
+    for(const key of ["guestVoice","voiceReplay","voicePhase","toneEffect","modifierCost","mainEatingMs","drinkReadyAt","returnSeats","returnSides","drinkSeats","mealHandoff"])delete context[key];
     if(context.seatPlan){
       const plan=context.seatPlan as SeatPlan;
-      if(row.phase_index===0 && !context.drinkOnly)context.loadSeats=plan.targets;
+      if(row.phase_index===0 && (!context.drinkOnly || context.drinkTray))context.loadSeats=plan.targets;
       context.seatPlan={...plan,targets:[]};
     }
     const kind=challengeKind(row);
@@ -1782,7 +2388,7 @@ export class LiveService extends EventEmitter {
       phaseIndex: row.phase_index,
       challengeKind: kind,
       ...this.handoff(row,context),
-      ...(row.state==="claimed" && context.visual ? {
+      ...(row.state==="claimed" && context.visual && !(context.freePour && context.drinkCarried && !row.party_id) ? {
         challenge:visualChallenge(row,stored),
         ...(cleaning ? {} : {elapsedMs:Math.max(0,Date.now()-Number(visualStartedAt))}),
       } : !cleaning && this.timedService && row.state==="claimed" ? {timing:timingBand(row,isRivalryMetadata(context.rivalry)?context.rivalry.intensityRank:0)}:{}),
@@ -1852,11 +2458,31 @@ export class LiveService extends EventEmitter {
     return chainHandoff(task,context,this.timedService && !this.rehearsal);
   }
 
-  private leaveWorkForBreak(shift:string,worker:string){
-    // Preserve the heat and original start time on every unattended pan.
-    this.db.prepare(`UPDATE service_tasks SET context_json=json_set(context_json,'$.panAttended',json('false'))
+  private leavePans(shift:string,worker:string){
+    return this.db.prepare(`UPDATE service_tasks SET context_json=json_set(context_json,'$.panAttended',json('false'))
       WHERE service_shift_id=? AND claimed_by_character_id=? AND state='claimed'
-      AND json_extract(context_json,'$.panAt') IS NOT NULL`).run(shift,worker);
+      AND json_extract(context_json,'$.panAt') IS NOT NULL AND json_extract(context_json,'$.panAttended')=1`).run(shift,worker).changes;
+  }
+
+  private switchWork(shift:string,worker:string,next:string){
+    // Hand back ordinary unfinished steps with their score and deadline.
+    // A pan keeps heating, and a physical load or a noted order still
+    // belongs to its handler while they speak to another table.
+    this.leavePans(shift,worker);
+    const previous=this.db.prepare(`SELECT id,activity_id,phase_index,context_json FROM service_tasks
+      WHERE service_shift_id=? AND claimed_by_character_id=? AND state='claimed' AND id<>?
+      AND json_extract(context_json,'$.visual')=1 AND json_extract(context_json,'$.panAt') IS NULL`)
+      .all(shift,worker,next);
+    for(const task of previous){
+      const ctx=JSON.parse(String(task.context_json));
+      if(ctx.escort || ctx.deferredOrder || ctx.drinkCarried || ctx.cleanCarried || ctx.bagCarried ||
+          (this.walkToWork && task.activity_id==="server-delivery-seat-match" && Number(task.phase_index)>0))continue;
+      this.unclaim(shift,worker,String(task.id));
+    }
+  }
+
+  private leaveWorkForBreak(shift:string,worker:string){
+    this.leavePans(shift,worker);
     for(const task of this.db.prepare(`SELECT id FROM service_tasks WHERE service_shift_id=? AND claimed_by_character_id=?
       AND state='claimed' AND json_extract(context_json,'$.panAt') IS NULL`).all(shift,worker))
       this.unclaim(shift,worker,String(task.id));
@@ -1865,30 +2491,89 @@ export class LiveService extends EventEmitter {
   }
 
   private unclaim(shiftId: string, characterId: string, taskId: string | null = null): boolean {
+    // A runner leaving with a tray cannot leave the next worker a delivery
+    // at the table with no pickup. Keep completed handoffs and the original bill.
+    let lostTray=false;
+    if(this.walkToWork){
+      const carried=this.db.prepare(`SELECT id FROM service_tasks WHERE service_shift_id=? AND claimed_by_character_id=?
+        AND state='claimed' AND activity_id='server-delivery-seat-match' AND phase_index>0
+        AND (? IS NULL OR id=?) AND json_extract(context_json,'$.barGlass') IS NOT NULL`)
+        .all(shiftId,characterId,taskId,taskId);
+      for(const row of carried){
+        const now=Date.now();
+        const {task,glasses}=discardTray(this.db,shiftId,characterId,String(row.id),undefined,now);
+        remakeGlass(this.db,task.id,now,glasses);
+        lostTray=true;
+      }
+      if(lostTray)this.refillCleanup(shiftId);
+    }
     if(this.timedService && !this.rehearsal)this.db.prepare(`UPDATE parties SET satisfaction=MAX(0,satisfaction-4)
       WHERE departed_at IS NULL AND id IN (SELECT party_id FROM service_tasks
         WHERE service_shift_id=? AND claimed_by_character_id=? AND state='claimed' AND (? IS NULL OR id=?)
           AND (activity_id='server-seat-order' OR (activity_id='server-contextual-greeting' AND phase_index>0))
           AND json_extract(context_json,'$.conversation') IS NOT NULL
+          AND NOT COALESCE(json_extract(context_json,'$.deferredOrder'),0)
           AND NOT COALESCE(json_extract(context_json,'$.guestChallenge'),0)
           AND NOT COALESCE(json_extract(context_json,'$.practice'),0))`).run(shiftId,characterId,taskId,taskId);
     // Keep visual mode, earned scores, due time and phase. The next worker
     // brings their own training and starts a new clock for the unfinished step.
-    return !!this.db.prepare(`UPDATE service_tasks SET claimed_by_character_id=NULL, state='open', updated_at=?,
+    // Cancel an unfinished fountain pour outright. Its real table request
+    // remains open, and a finished pour on a delivery ticket can be reloaded.
+    return !!this.db.prepare(`UPDATE service_tasks SET claimed_by_character_id=NULL, updated_at=?,
+      state=CASE WHEN activity_id=? AND json_extract(context_json,'$.freePour')=1 THEN 'expired' ELSE 'open' END,
+      phase_index=coalesce(json_extract(context_json,'$.noteStart'),phase_index),
       context_json=json_remove(context_json,'$.claimedRoleId','$.offRole','$.rolePenalty',
+        '$.noteStart','$.notingOrder','$.drinkLoad','$.loadingFor','$.drinkRun',
         '$.panAt','$.panAttended','$.panRotation','$.burner','$.burnerObjectId','$.burnerPosition','$.panLabel',
         '$.visualSenseRank','$.visualMastery','$.visualResist','$.visualStartedAt',
         '$.visualSafety','$.visualPourMs','$.visualScrubMs','$.visualScrubRank','$.spongePower','$.floorTool','$.drinkCarried','$.cleanCarried','$.bagCarried')
-      WHERE service_shift_id=? AND claimed_by_character_id=? AND state='claimed' AND (? IS NULL OR id=?)`)
-      .run(Date.now(),shiftId,characterId,taskId,taskId).changes;
+      WHERE service_shift_id=? AND claimed_by_character_id=? AND state='claimed' AND (? IS NULL OR
+        (id=? AND json_extract(context_json,'$.loadingFor') IS NULL) OR json_extract(context_json,'$.loadingFor')=? OR
+        (json_extract(context_json,'$.deferredOrder')=1 AND json_extract(context_json,'$.courseGroup')=
+          (SELECT json_extract(context_json,'$.courseGroup') FROM service_tasks WHERE id=?)))`)
+      .run(Date.now(),BEVERAGE,shiftId,characterId,taskId,taskId,taskId,taskId).changes || lostTray;
   }
 
-  private spongePower(id:string){
-    const points=characterAttributes(this.db,id).filter(a=>a.attributeId==="stamina" || a.attributeId==="dexterity")
+  private takePan(task:any,ctx:any,current:any,focus:boolean){
+    const shift=task.service_shift_id,worker=current.character_id;
+    checkOperator(this.db,shift,ctx.burnerObjectId,worker);
+    if(task.claimed_by_character_id!==worker){
+      if(ctx.panAttended || ctx.practice || !ctx.visual || ctx.panAt==null || challengeKind(task)!=="sear")
+        throw new ApiError(409,"Choose an unattended pan.");
+      if(carriedDishes(this.db,shift).some(t=>t.workerId===worker))
+        throw new ApiError(409,"Drop the bus tub at the dish pit first.");
+      // Transfer the work, never the previous handler's skills. Keep the
+      // original cut, stage, heat, rotation, deadline and completed actions.
+      delete ctx.npcPan;
+      delete ctx.npcSlot;
+      delete ctx.npcLevel;
+      const role=training(this.db,this.registry,worker).roles.find(r=>r.id===task.owner_role_id);
+      ctx.claimedRoleId=current.role_id;
+      ctx.offRole=current.role_id!==task.owner_role_id;
+      ctx.rolePenalty=ctx.offRole?(role?.cover??18):0;
+      ctx.visualSenseRank=kitchenRank(ranks(this.db,worker),task.owner_role_id);
+      Object.assign(ctx,visualPerks(role));
+    }else if(!focus)return;
+    ctx.panAttended=focus;
+    this.db.prepare("UPDATE service_tasks SET claimed_by_character_id=?,context_json=? WHERE id=?")
+      .run(worker,JSON.stringify(ctx),task.id);
+  }
+
+  private spongePower(id:string,attributes=characterAttributes(this.db,id)){
+    const points=attributes.filter(a=>a.attributeId==="stamina" || a.attributeId==="dexterity")
       .reduce((n,a)=>n+Math.max(0,a.value-5),0);
     return 100+Math.min(60,points*7);
   }
-  private claimTask(account: AuthenticatedAccount, current: any, shiftId: string, payload: Record<string, unknown>, inputAt:number,pickup=false): Record<string, unknown> {
+  private workLayout(shiftId:string,reads?:FrameReads) {
+    // Membership, worker positions and tools still come from the current
+    // command. Only the geometry and station locations can be shared.
+    if(reads?.workLayout)return reads.workLayout;
+    const layout=getLayout(this.db,this.registry,String(activeShift(this.db,shiftId).restaurant_id),false);
+    if(reads)reads.workLayout=layout;
+    return layout;
+  }
+
+  private claimTask(account: AuthenticatedAccount, current: any, shiftId: string, payload: Record<string, unknown>, inputAt:number,pickup=false,reads?:FrameReads): Record<string, unknown> {
     if (current.kind !== "employee") throw new ApiError(403, "Guests cannot claim employee work.");
     const correcting=this.db.prepare(`SELECT json_extract(context_json,'$.passingUntil') AS until FROM service_tasks
       WHERE service_shift_id=? AND claimed_by_character_id=? AND activity_id='server-delivery-seat-match'
@@ -1903,6 +2588,10 @@ export class LiveService extends EventEmitter {
     if(this.coworkers.carrying(shiftId,task.id))throw new ApiError(409,task.activity_id===PARTY_CHAIN[0]?"A coworker is already leading this party.":"A coworker is already carrying that.");
     if (task.claimed_by_character_id && task.claimed_by_character_id !== account.characterId) throw new ApiError(409, "A coworker already owns this task.");
     const stored = this.ticketContext(task);
+    if(stored.loadingFor)throw new ApiError(409,"That drink is already being loaded.");
+    if(stored.barRound)throw new ApiError(409,"Mix that drink at the bar.");
+    if(task.activity_id==="chef-plate-inspection" && !sidesReady(this.db,shiftId,stored,inputAt))
+      throw new ApiError(409,"The sides are not ready to plate.");
     if(stored.escortRequired && this.db.prepare(`SELECT 1 FROM service_tasks WHERE service_shift_id=?
       AND claimed_by_character_id=? AND state='claimed' AND id<>? AND json_extract(context_json,'$.escort') IS NOT NULL`)
       .get(shiftId,account.characterId,task.id))throw new ApiError(409,"Seat the party you're leading first.");
@@ -1912,22 +2601,36 @@ export class LiveService extends EventEmitter {
     const carryBag=!!stored.trashBag;
     if(pickup && ((!carryDrink && !carryClean && !carryBag) || task.state!=="open"))
       throw new ApiError(409,"Choose a load waiting at the station.");
+    if(pickup && stored.freePour && task.party_id &&
+        !drinkRequests(this.db,shiftId,[task.id]).some(r=>r.row.id===stored.roundId && r.row.party_id===task.party_id))
+      throw new ApiError(409,"Someone else is handling this round.");
     if(!pickup && carryClean && !stored.cleanCarried)throw new ApiError(409,"Collect the clean dishes at the pit first.");
-    if(!pickup && carryBag)throw new ApiError(409,"Take the bag to an open door.");
-    if(!pickup && carryDrink && !stored.drinkCarried)
+    if(!pickup && carryBag)throw new ApiError(409,"Take the bag outside to the dumpster.");
+    const loadingDrinks=carryDrink && stored.drinkTray && task.phase_index===0;
+    if(loadingDrinks && (pickup || !payload.visual))throw new ApiError(409,"Load the drinks onto the tray first.");
+    if(payload.drinkLoads!==undefined){
+      if(!loadingDrinks || !stored.freePour)throw new ApiError(409,"Choose drinks waiting at the fountain.");
+      stored.drinkLoad=planDrinkLoad(this.db,shiftId,account.characterId,task.id,payload.drinkLoads);
+    }
+    if(!pickup && carryDrink && !stored.drinkCarried && !loadingDrinks)
       throw new ApiError(409,"Pick up this order at the drinks station first.");
     let nearbyRanges:Set<string>|undefined;
-    if(this.walkToWork && this.db.prepare(`SELECT 1 FROM service_tasks WHERE service_shift_id=? AND state='claimed'
+    const talking=task.activity_id==="server-contextual-greeting" || task.activity_id==="server-seat-order";
+    if(this.walkToWork && !talking && !stored.drinkCarried && this.db.prepare(`SELECT 1 FROM service_tasks WHERE service_shift_id=? AND state='claimed'
         AND claimed_by_character_id=? AND id<>? AND
         ((activity_id='server-delivery-seat-match' AND (phase_index>0 OR json_extract(context_json,'$.drinkCarried')=1))
         OR json_extract(context_json,'$.cleanCarried')=1 OR json_extract(context_json,'$.bagCarried')=1)`).get(shiftId,account.characterId,task.id))
       throw new ApiError(409,"Set down what you're carrying first.");
     if(this.timedService && !this.rehearsal){
-      const layout=getLayout(this.db,this.registry,String(activeShift(this.db,shiftId).restaurant_id),false);
-      if(![PREBUS,"host-busser-reset-sequence"].includes(task.activity_id) &&
+      const layout=this.workLayout(shiftId,reads);
+      if(!talking && ![PREBUS,"host-busser-reset-sequence"].includes(task.activity_id) &&
         carriedDishes(this.db,shiftId).some(t=>t.workerId===account.characterId))throw new ApiError(409,"Drop the bus tub at the dish pit first.");
       if(this.walkToWork && challengeKind(task)==="sear")nearbyRanges=burnersInReach(this.registry,current,layout);
       stored.floorTool=requireWorkPosition(this.db,this.registry,current,layout,task,stored,challengeKind(task),this.walkToWork,nearbyRanges);
+      if(this.walkToWork && task.activity_id==="cook-knife-prep" && task.party_id){
+        const need=missingProduce(this.db,String(layout.restaurantId??activeShift(this.db,shiftId).restaurant_id),stored);
+        if(need)throw new ApiError(409,"Restock "+need+" from the walk-in first.");
+      }
     }
     if(inUse(this.db,shiftId,stored.surface))throw new ApiError(409,"Those seats are in use.");
     if(stored.drinkReadyAt && task.phase_index===1 && inputAt<Number(stored.drinkReadyAt))
@@ -1938,17 +2641,13 @@ export class LiveService extends EventEmitter {
         !tableCue(stored,account.characterId,ranks(this.db,account.characterId),inputAt))
       throw new ApiError(404,"Available task not found.");
     if ((stored.visual || stored.prebus || stored.surface || isCleaning(challengeKind(task)) || (this.timedService && !this.rehearsal && challengeKind(task)==="sear") || stored.reorderStage || (!this.rehearsal && (stored.rivalry || stored.orderCents))) && payload.visual !== true) throw new ApiError(409, "Start this activity in visual mode.");
-    if (payload.visual === true && this.db.prepare(`SELECT 1 FROM service_tasks WHERE service_shift_id=?
-      AND claimed_by_character_id=? AND state='claimed' AND id<>? AND json_extract(context_json,'$.visual')=1
-      AND (json_extract(context_json,'$.panAt') IS NULL OR json_extract(context_json,'$.panAttended')=1)`)
-      .get(shiftId,account.characterId,task.id)) throw new ApiError(409, "Finish or release your current activity first.");
     if (challengeKind(task)==="sear") freeBurner(this.db,this.registry,shiftId,{reachable:nearbyRanges});
     // A rack and a sponge are alternatives for the same small load. Change
     // the existing ticket only on a successful claim, never on preview.
     if(payload.dishMethod!==undefined){
       if(payload.dishMethod!=="rack" || payload.visual!==true || task.activity_id!=="dishwasher-soil-treatment"
           || stored.cleanup!=="dishes" || task.action_count || task.state!=="open" || stored.ability || stored.rivalry || stored.washRemaining
-          || !quickRackReady(this.db,shiftId))
+          || stored.visual || !quickRackReady(this.db,shiftId,Number(stored.rackPieces??2)))
         throw new ApiError(409,"This load changed. Check the dish station for available racks.");
       task.activity_id="dishwasher-rack-geometry";
       stored.event="Wash a rack";
@@ -1959,8 +2658,12 @@ export class LiveService extends EventEmitter {
     const ability=roles.find(r=>r.id===task.owner_role_id);
     const rolePenalty=offRole?(ability?.cover??18):0;
     const context: Record<string, unknown> = { ...stored, offRole, claimedRoleId: current.role_id, rolePenalty };
-    if(stored.seating && !stored.escort)context.seating=refreshTables(this.db,this.registry,shiftId,
-      String(activeShift(this.db,shiftId).restaurant_id),stored.seating as Seating);
+    if(stored.seating && !stored.escort){
+      const plan=refreshTables(this.db,this.registry,shiftId,String(activeShift(this.db,shiftId).restaurant_id),stored.seating as Seating);
+      if(this.timedService && !this.rehearsal && task.party_id && task.activity_id===PARTY_CHAIN[0] &&
+          !stored.practice && !stored.guestChallenge)plan.canDecline=true;
+      context.seating=plan;
+    }
     if(pickup){
       // Reserve delivery rights without starting seat recall at the bar.
       // The same worker claims the visual step once they reach the table.
@@ -1975,6 +2678,8 @@ export class LiveService extends EventEmitter {
       if(carryDrink)handleFood(this.db,task,context,account.characterId,inputAt);
     }else if (payload.visual === true && typeof stored.visualStartedAt !== "number") {
       context.visual = true;
+      if(task.activity_id==="server-two-bite-check" && task.party_id && !stored.guestChallenge && !stored.practice && !this.rehearsal)
+        context.checkback=checkbackNeeds(this.db,shiftId,task.party_id,Number(stored.partySize),inputAt);
       if(context.conversation){
         context.voiceReplay=context.voicePhase===task.phase_index;
         context.voicePhase=task.phase_index;
@@ -1987,10 +2692,44 @@ export class LiveService extends EventEmitter {
       Object.assign(context,visualPerks(ability));
       context.visualStartedAt = Math.max(inputAt,task.created_at,current.joined_at);
     }
+    // A course may be split into a number of two-plate kitchen tickets.
+    // On interruption the notes travel together, including a handoff to
+    // another employee. Never let a POS claim split an unfinished visit.
+    const siblings=talking && stored.courseGroup && task.party_id?this.db.prepare(`SELECT * FROM service_tasks
+      WHERE party_id=? AND activity_id=? AND id<>? AND state IN ('open','claimed')
+        AND json_extract(context_json,'$.courseGroup')=?`)
+      .all(task.party_id,task.activity_id,task.id,String(stored.courseGroup)):[];
+    for(const row of siblings){
+      if(row.claimed_by_character_id && row.claimed_by_character_id!==account.characterId)
+        throw new ApiError(409,"A coworker is taking this order.");
+      if(!JSON.parse(String(row.context_json)).deferredOrder)
+        throw new ApiError(409,"Finish listening at the table first.");
+    }
+    if(talking && task.party_id)remainingDinnerSeats(this.db,task.party_id,context);
     this.rounds.cancel(shiftId,account.characterId,true);
     const dueAt = answerCall(context, Math.max(inputAt,task.created_at,current.joined_at), task.due_at);
-    this.db.prepare("UPDATE service_tasks SET state = 'claimed', claimed_by_character_id = ?, context_json = ?, updated_at = ?, due_at = ?, activity_id = ? WHERE id = ?")
+    if(payload.visual===true)this.switchWork(shiftId,account.characterId,task.id);
+    for(const row of siblings){
+      if(row.state==="claimed")continue;
+      const sibling=this.ticketContext(row);
+      Object.assign(sibling,visualPerks(ability),{claimedRoleId:current.role_id,offRole,rolePenalty,visualStartedAt:inputAt});
+      remainingDinnerSeats(this.db,task.party_id,sibling);
+      this.db.prepare("UPDATE service_tasks SET state='claimed',claimed_by_character_id=?,context_json=?,updated_at=? WHERE id=?")
+        .run(account.characterId,JSON.stringify(sibling),Date.now(),row.id!);
+      this.coworkers.takeOver(shiftId,String(row.id));
+    }
+    const claim=()=>this.db.prepare("UPDATE service_tasks SET state = 'claimed', claimed_by_character_id = ?, context_json = ?, updated_at = ?, due_at = ?, activity_id = ? WHERE id = ?")
       .run(account.characterId, JSON.stringify(context), Date.now(), dueAt, task.activity_id, task.id);
+    if(payload.drinkLoads!==undefined)transaction(this.db,()=>{
+      const reserve=this.db.prepare(`UPDATE service_tasks SET state='claimed',claimed_by_character_id=?,updated_at=?,
+        context_json=json_set(context_json,'$.loadingFor',?) WHERE id=? AND service_shift_id=? AND state='open'`);
+      for(const drink of (context.drinkLoad as DrinkLoad).slice(1)){
+        if(!reserve.run(account.characterId,inputAt,task.id,drink.taskId,shiftId).changes)
+          throw new ApiError(409,"That drink is no longer available.");
+      }
+      claim();
+    });
+    else claim();
     this.coworkers.takeOver(shiftId,task.id);
     if(this.managerCalls.get(shiftId)?.id===task.id)this.managerCalls.delete(shiftId);
     this.bump(shiftId);
@@ -2037,23 +2776,201 @@ export class LiveService extends EventEmitter {
       .run(total,history.length,JSON.stringify(history),JSON.stringify(context),ready,ready+(task.due_at-task.created_at),now,task.id);
   }
 
+  // The player can empty the glass and start again right up to Keep. Only
+  // the accepted recipe spends effort, rolls for spills or creates a tray.
+  private keepDrink(account:Pick<AuthenticatedAccount,"characterId">,current:any,shiftId:string,
+    payload:Record<string,unknown>,at:number){
+    const result=transaction(this.db,()=>{
+      const task=this.db.prepare(`SELECT * FROM service_tasks WHERE id=? AND service_shift_id=?
+        AND activity_id=? AND state='claimed' AND claimed_by_character_id=?`)
+        .get(String(payload.taskId??""),shiftId,BEVERAGE,account.characterId) as any;
+      if(!task)throw new ApiError(409,"Start pouring this drink first.");
+      const context=this.ticketContext(task),parts=payload.pours;
+      if(!context.visual || !Array.isArray(parts) || !parts.length || payload.phase!==task.phase_index ||
+          parts.length!==phaseCount(task,context)-task.phase_index)
+        throw new ApiError(400,"Finish the whole drink before keeping it.");
+      let elapsed=0;
+      for(const part of parts){
+        const duration=Array.isArray(part?.inputs)?part.inputs.at(-1):null;
+        if(!Number.isSafeInteger(duration) || duration<0 || !Number.isSafeInteger(part.elapsedMs) || part.elapsedMs<duration)
+          throw new ApiError(400,"Invalid pour duration.");
+        elapsed+=part.elapsedMs;
+      }
+      if(elapsed>at-Number(context.visualStartedAt)+250)throw new ApiError(400,"Pour exceeds elapsed time.");
+      let receipt:Record<string,unknown>={};
+      for(const [i,part] of parts.entries()){
+        receipt=this.actOnTask(account,current,shiftId,{taskId:task.id,phase:task.phase_index+i,
+          action:part.action,inputs:part.inputs},false,undefined,at,part.elapsedMs);
+        if(receipt.exhausted)break;
+      }
+      return receipt;
+    });
+    this.emitSnapshot(shiftId);
+    return result;
+  }
+
+  // A single Send commits all the seats. Reuse the normal scoring, stock,
+  // payment and kitchen paths inside one transaction. An invalid last seat
+  // must never leave the first seat on a bill or the grill.
+  private sendCourse(account:AuthenticatedAccount,current:any,shift:string,payload:Record<string,unknown>,at:number){
+    if(!this.walkToWork || this.rehearsal || !Number.isInteger(payload.tableNumber))
+      throw new ApiError(400,"Select a table.");
+    const lines=payload.courseLines;
+    if(!Array.isArray(lines) || !lines.length || lines.length>16 ||
+        lines.some(l=>!Number.isInteger(l?.seat) || !Array.isArray(l.inputs) || typeof l.inputs[0]!=="string"))
+      throw new ApiError(400,"Choose an item for each seat.");
+    const bySeat=new Map(lines.map(l=>[l.seat,l]));
+    if(bySeat.size!==lines.length)throw new ApiError(400,"Choose each seat once.");
+    const previous=this.batchShift;
+    this.batchShift=shift;
+    try{
+      const result=transaction(this.db,()=>{
+        const origin=this.db.prepare(`SELECT * FROM service_tasks WHERE id=? AND service_shift_id=?
+          AND state='claimed' AND claimed_by_character_id=? AND activity_id IN ('server-contextual-greeting','server-seat-order')`)
+          .get(String(payload.taskId),shift,account.characterId) as any;
+        if(!origin || origin.phase_index!==payload.phase || !origin.party_id)
+          throw new ApiError(409,"This order changed. Reopen the table.");
+        const ctx=this.ticketContext(origin);
+        if(!ctx.conversation || ctx.practice || ctx.guestChallenge || !ctx.visual)
+          throw new ApiError(409,"Open the order first.");
+        const spoken=talk(origin,ctx).conversation;
+        if(!spoken.courseSeats || spoken.part==="tone" || !ctx.deferredOrder && !spoken.courseLast)
+          throw new ApiError(409,"Wait for the rest of the table.");
+        if(spoken.courseSeats.length!==lines.length || spoken.courseSeats.some(seat=>!bySeat.has(seat)))
+          throw new ApiError(400,"Complete each seat's order.");
+        if(!ctx.deferredOrder){
+          const layout=getLayout(this.db,this.registry,String(activeShift(this.db,shift).restaurant_id),false);
+          if(!(layout.pos as {tablets:boolean}).tablets)throw new ApiError(409,"Send from a POS terminal.");
+          // Move the last speaker to the same unbilled state as the previous
+          // speakers. This records attention only. No player notes are created.
+          if(!ctx.withEntree)this.actOnTask(account,current,shift,{taskId:origin.id,phase:origin.phase_index,
+            deferOrder:true,eyeContactMs:payload.eyeContactMs,
+            laughMs:bySeat.get(spoken.speaker?.seat)?.inputs[2]},false,undefined,at);
+        }
+        const group=ctx.courseGroup??origin.id;
+        const tickets=this.db.prepare(`SELECT * FROM service_tasks WHERE service_shift_id=? AND party_id=?
+          AND activity_id=? AND state='claimed' AND claimed_by_character_id=?
+          AND coalesce(context_json->>'courseGroup',id)=? ORDER BY rowid`)
+          .all(shift,origin.party_id,origin.activity_id,account.characterId,String(group)) as any[];
+        let receipt:Record<string,unknown>={};
+        for(const task of tickets){
+          const c=this.ticketContext(task);
+          if(!c.deferredOrder && !(task.id===origin.id && c.withEntree))throw new ApiError(409,"Finish listening first.");
+          const count=phaseCount(task,c);
+          for(let phase=task.phase_index;phase<count;phase++){
+            const line=talk({...task,phase_index:phase},c).conversation;
+            const seat=line.speaker?.seat;
+            const entry=seat && bySeat.get(seat);
+            if(!entry || !bySeat.delete(seat!))throw new ApiError(400,"Complete each seat's order.");
+            const inputs=[...entry.inputs];
+            const category=line.part==="main"?"entrees":line.part==="starter"?"appetizers":line.part==="dessert"?"desserts":"drinks";
+            const row=line.menu.find(r=>r.id===inputs[0] && r.category===category);
+            if(!row)throw new ApiError(400,"Choose an item from the current course.");
+            if(typeof entry.modifier==="string")inputs[1]=row.modifiers.indexOf(entry.modifier);
+            if(line.withSide && typeof entry.sideModifier==="string")
+              inputs[4]=line.menu.find(r=>r.category==="sides" && r.id===inputs[3])?.modifiers.indexOf(entry.sideModifier);
+            receipt=this.actOnTask(account,current,shift,{taskId:task.id,phase,inputs,
+              tableNumber:payload.tableNumber,eyeContactMs:payload.eyeContactMs},false,undefined,at);
+          }
+        }
+        if(bySeat.size || !receipt.completed)throw new ApiError(409,"Check the seats on this course.");
+        return {...receipt,taskId:origin.id,courseSent:true,tableNumber:payload.tableNumber};
+      });
+      this.batchShift=previous;
+      this.emitSnapshot(shift);
+      return result;
+    }finally{this.batchShift=previous;}
+  }
+
+  // Listening advances the speaker without ringing in food. When a ticket
+  // is fully heard, rewind to its first unwritten line for POS entry. The
+  // worker can then hear the next pair without going back to the terminal.
+  private noteOrder(task:any,c:Record<string,unknown>,worker:string,now:number){
+    const shift=task.service_shift_id,party=task.party_id;
+    const result=transaction(this.db,()=>{
+      tableWork(this.db,task,c,worker,now,false);
+      c.noteTaker??=worker;
+      c.courseGroup??=task.id;
+      remainingDinnerSeats(this.db,party,c);
+      c.noteStart??=task.phase_index;
+      c.orderedAt??=now;
+      c.visualStartedAt=now;
+      const more=task.phase_index+1<phaseCount(task,c);
+      const phase=more?task.phase_index+1:Number(c.noteStart);
+      c.voicePhase=phase;
+      c.voiceReplay=!more;
+      let nextTaskId:string|undefined;
+      let challenge;
+      if(more){
+        c.notingOrder=true;
+        challenge=recipeForClient(visualChallenge({...task,phase_index:phase},c));
+      }else{
+        delete c.noteStart;
+        delete c.notingOrder;
+        c.deferredOrder=true;
+        if(task.activity_id==="server-seat-order" && (c.withEntree || Number(c.dinnerTray)<Number(c.dinnerTrays))){
+          const next={chainIndex:PARTY_CHAIN.indexOf(task.activity_id),part:"main",tomato:false,pauseMs:0,
+            ...(c.withEntree?{course:2,courses:2,pairedStarter:c.item,
+              quantity:Number(this.db.prepare("SELECT quantity FROM party_orders WHERE party_id=?").get(party)?.quantity??1)}
+              :{course:c.course??1,courses:c.courses??1,dinnerTray:Number(c.dinnerTray)+1}),
+            ...(!c.withEntree?{courseGroup:c.courseGroup}:{}),
+            visual:true,visualStartedAt:now,visualSafety:c.visualSafety,claimedRoleId:c.claimedRoleId,
+            offRole:c.offRole,rolePenalty:c.rolePenalty,voicePhase:0,notingOrder:true};
+          nextTaskId=this.createTask(shift,task.activity_id,party,null,next);
+          c.notedNext=nextTaskId;
+          this.db.prepare("UPDATE service_tasks SET state='claimed',claimed_by_character_id=? WHERE id=?")
+            .run(worker,nextTaskId);
+          challenge=recipeForClient(visualChallenge({...task,id:nextTaskId,phase_index:0},next));
+        }
+      }
+      this.db.prepare("UPDATE service_tasks SET context_json=?,phase_index=?,updated_at=? WHERE id=?")
+        .run(JSON.stringify(c),phase,now,task.id);
+      this.bump(shift);
+      return {taskId:task.id,noted:true,completed:false,...(nextTaskId?{nextTaskId}:{}),
+        ...(challenge?{challenge,nextPhaseIndex:nextTaskId?0:phase}:{deferredOrder:true,nextPhaseIndex:null})};
+    });
+    this.emitSnapshot(shift);
+    return result;
+  }
+
   private actOnTask(account: Pick<AuthenticatedAccount,"characterId">, current: any, shiftId: string,
-    payload: Record<string, unknown>, turnPan=false, failure?:PanFailure, inputAt=Date.now()): Record<string, unknown> {
+    payload: Record<string, unknown>, turnPan=false, failure?:PanFailure, inputAt=Date.now(),pourElapsed?:number,reads?:FrameReads): Record<string, unknown> {
     if (current.kind !== "employee") throw new ApiError(403, "Guests influence service through guest challenges, not employee task controls.");
     const task = this.db.prepare("SELECT * FROM service_tasks WHERE id = ? AND service_shift_id = ? AND state IN ('open','claimed')").get(String(payload.taskId ?? ""), shiftId) as any;
     if (!task) throw new ApiError(404, "Available task not found.");
     if (task.claimed_by_character_id && task.claimed_by_character_id !== account.characterId) throw new ApiError(409, "A coworker owns this task.");
     const context = this.ticketContext(task);
     const visual = context.visual === true;
-    if(this.walkToWork && !this.rehearsal && context.drinkOnly && (!visual || !context.drinkCarried))
+    if(context.loadingFor)throw new ApiError(409,"Finish loading the tray first.");
+    if(context.freePour && context.drinkCarried && !task.party_id)throw new ApiError(409,"Bring the drinks to a table.");
+    const loadingDrinks=context.drinkTray && task.phase_index===0;
+    if(this.walkToWork && !this.rehearsal && context.drinkOnly && (!visual || (!context.drinkCarried && !loadingDrinks)))
       throw new ApiError(409,"Carry the drinks to the table and start serving there.");
     if(context.trashBag || (context.cleanLoad && (!context.cleanCarried || !visual)))
       throw new ApiError(409,"Pick up the load and take it to its destination.");
     const cleaning = isCleaning(challengeKind(task)) || challengeKind(task)==="restock";
     if (cleaning && !visual) throw new ApiError(409, "Start cleaning before submitting a wipe.");
+    const firstGreeting=task.activity_id==="server-contextual-greeting" && task.phase_index===0;
+    if(reads && !firstGreeting)delete reads.workLayout;
+    let writtenTableId:string|undefined;
     if(!this.rehearsal && !turnPan && (this.walkToWork || context.cleanup==="spills")){
-      const layout=getLayout(this.db,this.registry,String(activeShift(this.db,shiftId).restaurant_id),false);
+      const layout=this.workLayout(shiftId,firstGreeting?reads:undefined);
       requireWorkPosition(this.db,this.registry,current,layout,task,context,challengeKind(task),this.walkToWork);
+      // Accept transcription mistakes for real destinations. A made-up number
+      // would otherwise silently send the runner back to the correct table.
+      if(context.conversation && payload.tableNumber!==undefined){
+        writtenTableId=diningTables(layout,this.registry.furnitureById).find(t=>t.label==="T"+payload.tableNumber)?.tableObjectId;
+        if(!writtenTableId)throw new ApiError(400,"That table isn't in this restaurant. Check the table number.");
+      }
+      if(this.walkToWork && !context.practice && !context.guestChallenge && context.conversation && task.party_id &&
+          (task.activity_id==="server-seat-order" || task.phase_index>0)){
+        const pos=layout.pos as {tablets:boolean,terminalIds:string[]};
+        if(payload.deferOrder===true){
+          if(!pos.tablets && !pos.terminalIds.some(id=>(layout.interactionPoints as any)?.[id]?.length))
+            throw new ApiError(409,"No POS terminal is available.");
+        }else if(payload.repeatOrder!==true && payload.checkIds!==true && !context.deferredOrder && (!pos.tablets || context.notingOrder))
+          throw new ApiError(409,"Use N to type in your notepad. Send from a POS terminal.");
+      }
     }
     const now=Math.max(inputAt,Number(context.visualStartedAt??0),Number(context.panAt??0),Number(task.created_at));
     const attended=context.panAttended===true;
@@ -2070,14 +2987,22 @@ export class LiveService extends EventEmitter {
       const challenge=visualChallenge(task,context);
       const start=Number(context.panAt);
       failure ??= panFailure(challenge,start,Number(context.visualStartedAt),now) ?? undefined;
+      const side=challenge.recipe?.sideCooking;
+      if(!failure && side && this.walkToWork && !this.rehearsal && task.phase_index+1>=phaseCount(task,context)){
+        if(!side.startedAt)throw new ApiError(409,"Start the side first.");
+        if(now<side.startedAt+side.seconds*1000)throw new ApiError(409,side.label+" still cooking.");
+      }
       // A premature pull can miss the finish, but a raw order cannot
       // skip an entire live stage and go straight to the pass.
       if(!failure && this.timedService && !this.rehearsal && challenge.recipe?.stageSeconds &&
           panHeat(challenge,start,now)<challenge.target*.70)
         throw new ApiError(409,"Still cooking. Leave it on the heat a little longer.");
       // Ignore any duration supplied by the player.
+      const flips=Number(context.flipCount??(payload.finish===true?0:1));
       payload={taskId:task.id,phase:payload.phase,action:payload.action,
-        inputs:[panHeat(challenge,start,now),panRotation(payload.rotation===undefined?context.panRotation:payload.rotation)]};
+        inputs:[panHeat(challenge,start,now),panRotation(payload.rotation===undefined?context.panRotation:payload.rotation),flips]};
+      delete context.flipCount;
+      delete context.checkReadyAt;
       delete context.panAt;
       delete context.panRotation;
       delete context.panLabel;
@@ -2100,6 +3025,83 @@ export class LiveService extends EventEmitter {
     const actionIndex = phase.actions.indexOf(action);
     if (actionIndex < 0) throw new ApiError(400, "Choose one of the current phase actions.");
     const played=visual?visualChallenge(task,context):null;
+    const drinksStep=played?.conversation?.part==="drink" || played?.conversation?.part==="refill";
+    if(payload.checkIds===true){
+      if(!drinksStep || !context.verifyIds || !task.party_id || context.deferredOrder)
+        throw new ApiError(409,"Check IDs while taking the drink order.");
+      transaction(this.db,()=>{
+        checkRoundIds(this.db,task.party_id,account.characterId);
+        this.db.prepare("UPDATE service_tasks SET context_json=json_remove(context_json,'$.verifyIds'),updated_at=? WHERE id=?")
+          .run(now,task.id);
+      });
+      this.bump(shiftId);
+      this.emitSnapshot(shiftId);
+      return {taskId:task.id,idsChecked:true};
+    }
+    if(drinksStep && context.verifyIds && payload.repeatOrder!==true)
+      throw new ApiError(409,"Check IDs first.");
+    if(payload.escort==="decline"){
+      if(!this.timedService || this.rehearsal || task.activity_id!==PARTY_CHAIN[0] || !task.party_id ||
+          !played?.seating?.canDecline || context.escort || context.practice || context.guestChallenge ||
+          this.coworkers.carrying(shiftId,task.id) || !this.turnAway(shiftId,task.party_id,task.id,now))
+        throw new ApiError(409,"Only a party still waiting at the host stand can be turned away.");
+      this.emitSnapshot(shiftId);
+      return {taskId:task.id,completed:true,turnedAway:true,message:"Party turned away."};
+    }
+    if(turnPan)delete context.firstFlipHeat;
+    if(payload.continueServing===true || context.handedOut){
+      if(!played?.recipe?.serving || played.kind!=="tray" || !task.party_id || !played.parts || !Array.isArray(payload.inputs))
+        throw new ApiError(409,"Start serving at the table first.");
+      const inputs=payload.inputs,prior=context.handedOut as number[]|undefined;
+      if(prior?.some((seat,i)=>seat && inputs[i]!==seat))
+        throw new ApiError(409,"A guest already received that item.");
+      if(payload.continueServing===true){
+        // Count the items already handed out without settling the ticket,
+        // revealing the correct seats or awarding another action per plate.
+        const {accuracy}=judgeSeats(played.recipe.serving.seats,played.sequence,played.parts,inputs,true);
+        if(!prior || prior.some((seat,i)=>inputs[i]!==seat)){
+          context.handedOut=inputs;
+          context.handoffAccuracy=accuracy;
+          this.db.prepare("UPDATE service_tasks SET context_json=?,updated_at=? WHERE id=?")
+            .run(JSON.stringify(context),now,task.id);
+          this.bump(shiftId);
+          this.emitSnapshot(shiftId);
+        }
+        return {taskId:task.id,completed:false,servingSaved:true,served:inputs.filter(Boolean).length,accuracy};
+      }
+      delete context.handedOut;
+      delete context.handoffAccuracy;
+    }
+    const attention=eyeContactBonus(played?.conversation,payload.eyeContactMs,now-Number(context.visualStartedAt??now));
+    if(payload.deferOrder===true){
+      if(!this.walkToWork || this.rehearsal || !played?.conversation || played.conversation.part==="tone" ||
+        context.deferredOrder || !task.party_id || payload.inputs!==undefined || payload.repeatOrder)
+        throw new ApiError(409,"Listen while the guest is ordering. Use N for notes.");
+      const noted=(context.noteAttention??={}) as Record<number,number>;
+      noted[task.phase_index]=attention;
+      // The course may be sent minutes later. Only the original speaker's
+      // live window can earn the bonus, just as with eye contact.
+      if(timedLaugh(played.conversation,payload.laughMs,now-Number(context.visualStartedAt??now))){
+        const laughs=(context.sharedLaugh??={}) as Record<number,string>;
+        laughs[task.phase_index]=account.characterId;
+      }
+      return this.noteOrder(task,context,account.characterId,now);
+    }
+    if(payload.repeatOrder===true){
+      if(!played?.conversation || played.conversation.part==="tone" || context.deferredOrder || !task.party_id)
+        throw new ApiError(409,"Ask while the guest is placing an order.");
+      const {conversation}=talk(task,{...context,voiceReplay:false});
+      if(!this.rehearsal && !context.practice){
+        this.db.prepare("UPDATE parties SET satisfaction=MAX(0,satisfaction-2) WHERE id=?").run(task.party_id);
+        this.db.prepare(`INSERT INTO review_evidence(id,service_shift_id,party_id,dimension,delta,fact,created_at)
+          VALUES(?,?,?,'service',-2,'Had to repeat an order',?)`).run(newId("evidence"),shiftId,task.party_id,now);
+      }
+      // Repeating speech grants neither a second laugh cue nor a new deadline.
+      this.bump(shiftId);
+      this.emitSnapshot(shiftId);
+      return {taskId:task.id,phase:task.phase_index,repeatedOrder:true,conversation:{...conversation,laughAtMs:0}};
+    }
+    const visualSafety=Number(context.visualSafety??0);
     let placement:ReturnType<typeof giveMenu>;
     if(!failure && context.escortRequired && task.party_id){
       const plan=context.seating as Seating;
@@ -2117,6 +3119,7 @@ export class LiveService extends EventEmitter {
         const result=transaction(this.db,()=>{
           seatParty(this.db,this.registry,shiftId,String(activeShift(this.db,shiftId).restaurant_id),task.party_id,
             plan,plan.choices?[payload.tableCode,...seats]:seats);
+          delete plan.canDecline;
           context.escort={ledAt:now,table:plan.table,menus:[]};
           if(plan.table.includes("+"))joinRows(this.db,this.registry,task.party_id,shiftId);
           return checkpoint({leading:true,table:plan.table});
@@ -2138,10 +3141,12 @@ export class LiveService extends EventEmitter {
         this.emitSnapshot(shiftId);
         return result;
       }
+      // A live escort bypasses judgeStep. Roll once on the party's final penalty.
+      if(!placement.success)placement=missedStep(-placement.modifier,placement.outcome,visualSafety);
     }
     const step = placement ?? (failure ? {success:false,modifier:-88,softened:false,outcome:failure}
       : played ? judgeStep(played, payload.inputs,
-      now - Number(context.visualStartedAt), Number(context.visualSafety ?? 0), turnPan) : null);
+      pourElapsed ?? now - Number(context.visualStartedAt), visualSafety, turnPan) : null);
     // Releasing both pads commits one wash. A failed wash spends machine
     // life but cannot earn XP, advance the tray or mint another clean piece.
     const wash=step && "rewash" in step
@@ -2176,9 +3181,17 @@ export class LiveService extends EventEmitter {
       context.misplacedLoss=correction.loss;
     }
     const greeting=played?.conversation?.part==="tone";
+    const deferredOrder=context.deferredOrder===true;
+    const eyeContactPercent=deferredOrder?
+      ((context.noteAttention as Record<number,number>|undefined)?.[task.phase_index]??0):attention;
+    if(task.phase_index+1>=phaseCount(task,context))delete context.deferredOrder;
     const waitingForDrinks=greeting && now<Number(context.drinkReadyAt);
-    if(greeting)chooseTone(context,(payload.inputs as number[])[0]!);
+    const welcome=step && "rapport" in step && "tone" in step && typeof step.rapport==="number" && typeof step.tone==="number"
+      ?{tone:step.tone,rapport:step.rapport}:undefined;
+    let greetingSatisfaction:number|undefined;
+    if(greeting)chooseTone(context,welcome?.tone??(payload.inputs as number[])[0]!,welcome?.rapport);
     if(played?.conversation){
+      if(!greeting)writeTicket(context,payload);
       context.voicePhase=task.phase_index+1;
       context.voiceReplay=false;
     }
@@ -2194,6 +3207,12 @@ export class LiveService extends EventEmitter {
     for (const [stat,value] of Object.entries(styleRatings(this.db,account.characterId)))gear.stats[stat]=(gear.stats[stat]??0)+value;
     const strain=toll(challengeKind(task),!!failure || step?.success===false,
       !!(step && "traySpilled" in step && step.traySpilled),attributeValues,gear.stats,context);
+    // A round still costs one trip. Splitting the conversation by diner
+    // shouldn't exhaust the server before the tray reaches a large party.
+    if(played?.conversation?.part==="drink" && Number(context.drinkLines)>1){
+      strain.physical/=Number(context.drinkLines);
+      strain.mental/=Number(context.drinkLines);
+    }
     const fatigue=!this.timedService || this.rehearsal?0:fatiguePenalty(energy,strain);
     const exhausted=this.timedService && !this.rehearsal && !energy.exhausted &&
       (energy.physical-strain.physical<1e-8 || energy.mental-strain.mental<1e-8);
@@ -2222,7 +3241,8 @@ export class LiveService extends EventEmitter {
     const band=timingBand(task,activeRivalry?.intensityRank??0);
     const marker=1-Math.abs(2*((now-band.start)%band.period)/band.period-1);
     const gap=Math.abs(marker-band.center);
-    const timing=step?.modifier ?? (this.timedService && actionIndex===0 ? (gap<=band.radius?8:-Math.min(58,Math.round(22+(gap-band.radius)*86))) : 0);
+    const sharedLaugh=deferredOrder && (context.sharedLaugh as Record<number,string>|undefined)?.[task.phase_index]===account.characterId;
+    const timing=step ? step.modifier+(sharedLaugh?5:0) : (this.timedService ? (gap<=band.radius?8:-Math.min(58,Math.round(22+(gap-band.radius)*86))) : 0);
     const finalPhase = task.phase_index + 1 >= phaseCount(task,context);
     const treeBonus=ability?.treeBonus[actionNode.get(task.activity_id)??""]??0;
     const proficiency=ability?ability.score+treeBonus+(actionIndex===0?ability.controlled:ability.risk)
@@ -2235,13 +3255,23 @@ export class LiveService extends EventEmitter {
       timing:timing+(ability?(ability.miss+(context.ability==="steady-heat"?22:0)):0),
     },shiftId);
     // The previous neutral stat adjustment of −1 is in the action base now.
-    const focusBonus=context.rush===false && task.party_id && step?.success && actionIndex===0 && now<=(mealDue??task.due_at) ? 2 : 0;
-    const score = failure ? 5 : Math.max(5, Math.min(100, (actionIndex === 0 ? 87 : 42) + timing + attributeBonus + furnitureModifier + accessoryBonus + focusBonus
+    const focusBonus=context.rush===false && task.party_id && step?.success && now<=(mealDue??task.due_at) ? 2 : 0;
+    // Roll once after validating the action. A critical changes quality
+    // only. The actual inputs still determine accuracy, spills and mistakes.
+    const roll=actionIndex>0 && !failure?Math.random():1;
+    const critical=roll<.15?"success":roll<.30?"failure":undefined;
+    const actionScore = failure || critical==="failure" ? 5 : critical==="success" ? 100 :
+      Math.max(5, Math.min(100, 87 + timing + attributeBonus + furnitureModifier + accessoryBonus + focusBonus
       + proficiency + edition - latePenalty - rolePenalty - pressure - fatigue + (greeting?0:Number(context.toneEffect??0))));
+    const score=eyeContactPercent && !failure && !critical?Math.min(100,Math.round(actionScore*(1+eyeContactPercent/100))):
+      grillScore(actionScore,played,step && "accuracy" in step?Number(step.accuracy):undefined);
     const history = json<any[]>(task.history_json, []);
     history.push({
       phaseId: phase.id,
       action,
+      order:orderLine(played,context,writtenTableId,this.walkToWork && !this.rehearsal),
+      ...(eyeContactPercent?{eyeContactPercent}:{}),
+      ...(critical?{critical}:{}),
       score,
       at: now,
       characterId: account.characterId,
@@ -2265,6 +3295,7 @@ export class LiveService extends EventEmitter {
     const match=failure?0:played&&step?matchPercent(played,payload.inputs,step):null;
     const assessment=assessAction(this.db,task,account.characterId,context,history,challengeKind(task),match);
     history[history.length-1].assessment=assessment;
+    let producePrep:ReturnType<typeof prepToOrder>=[];
     let growth:ReturnType<typeof earn>|undefined;
     let rewards:Record<string,number>={};
     if (finalPhase && activeRivalry) {
@@ -2278,6 +3309,12 @@ export class LiveService extends EventEmitter {
       } satisfies RivalryMetadata;
     }
     const saveStep=() => {
+      if(finalPhase && task.activity_id==="cook-knife-prep" && task.party_id && !this.rehearsal){
+        const coverage=step && "coverage" in step?Number(step.coverage):100;
+        const accuracy=step && "accuracy" in step?Math.round(Number(step.accuracy)*coverage/100):score;
+        const quality=coverage<75 || accuracy<40 ? 0 : accuracy+edition;
+        producePrep=prepToOrder(this.db,String(taskShift.restaurant_id),context,now,quality,task.service_shift_id);
+      }
       if(wash && played){
         this.washWear(shiftId,wash.machineHp,played.sequence.length,now);
         if(!finalPhase)context.washPieces=washLoad(this.db,shiftId,task.id,challengeKind(task)==="rack",context,now);
@@ -2286,10 +3323,31 @@ export class LiveService extends EventEmitter {
         recordGreeting(this.db,task.party_id,account.characterId);
       if(!context.escort && played?.seating && step?.success && task.party_id)
         seatParty(this.db,this.registry,shiftId,String(taskShift.restaurant_id),task.party_id,played.seating,payload.inputs);
-      if(greeting)saveTone(this.db,task.party_id,context);
+      if(greeting)greetingSatisfaction=saveTone(this.db,task.party_id,context);
       if(this.timedService && !this.rehearsal)spend(this.db,shiftId,account.characterId,now,strain.physical,strain.mental);
       if(this.timedService && !this.rehearsal && !failure){
-        tableWork(this.db,task,context,account.characterId,now,finalPhase);
+        if(loadingDrinks && played?.balance){
+          context.drinkCarried=true;
+          if(context.drinkLoad){
+            // Share the balance step, keeping pour scores, recipes, orders
+            // and subsequent seat handoffs on their original tickets.
+            const carry={...visualPerks(ability),offRole,rolePenalty,claimedRoleId:current.role_id,
+              visual:true,visualStartedAt:now,drinkCarried:true,drinkRun:task.id,loadingFor:null};
+            const load=this.db.prepare(`UPDATE service_tasks SET phase_index=1,updated_at=?,score_total=score_total+?,
+              action_count=action_count+1,history_json=?,context_json=json_patch(context_json,?)
+              WHERE id=? AND service_shift_id=? AND state='claimed' AND claimed_by_character_id=? AND phase_index=0
+                AND json_extract(context_json,'$.loadingFor')=?`);
+            for(const drink of (context.drinkLoad as DrinkLoad).slice(1)){
+              if(!load.run(now,score,JSON.stringify(history),JSON.stringify(carry),drink.taskId,shiftId,account.characterId,task.id).changes)
+                throw new ApiError(409,"The drinks on this tray changed.");
+            }
+            delete context.drinkLoad;
+            context.drinkRun=task.id;
+          }
+          if(context.barGlass)barPickup(this.db,this.registry,task.id,shiftId,account.characterId,now);
+          handleFood(this.db,task,context,account.characterId,now);
+        }
+        if(!deferredOrder)tableWork(this.db,task,context,account.characterId,now,finalPhase);
         hygieneStep(this.db,task,context,account.characterId,now,finalPhase);
       }
       if(step && "traySpilled" in step && step.traySpilled)
@@ -2300,7 +3358,7 @@ export class LiveService extends EventEmitter {
       if(!turnPan && task.phase_index===0 && challengeKind(task)==="sear")
         takeCut(this.db,String(taskShift.restaurant_id),context,undefined,
           this.timedService && !this.rehearsal?{shift:shiftId,worker:account.characterId,at:now}:undefined);
-      if(!this.rehearsal)earnShiftLoot(this.db,shiftId,account.characterId,task.owner_role_id,current.role_id,score,!!failure);
+      if(!this.rehearsal && !context.freePour)earnShiftLoot(this.db,shiftId,account.characterId,task.owner_role_id,current.role_id,score,!!failure);
       if (!failure && gear.boost) spendBoost(this.db, gear.boost);
       if (!failure && gear.consume)this.db.prepare("DELETE FROM house_stock WHERE id=? AND shift_id=? AND borrower=?")
         .run(gear.consume,shiftId,account.characterId);
@@ -2311,10 +3369,33 @@ export class LiveService extends EventEmitter {
       if(waitingForDrinks)this.pauseForMenus(task,context,now,task.score_total+score,history);
       else this.db.prepare(`UPDATE service_tasks SET state = ?, phase_index = ?, claimed_by_character_id = ?, score_total = score_total + ?,
         action_count = action_count + 1, context_json = ?, history_json = ?, updated_at = ?, completed_at = ?, due_at = ? WHERE id = ?`)
-        .run(finalPhase ? "completed" : "claimed", finalPhase ? task.phase_index : task.phase_index + 1, account.characterId, score, JSON.stringify({ ...context, offRole, rolePenalty }), JSON.stringify(history), now, finalPhase ? now : null, nextDue, task.id);
+        .run(finalPhase ? "completed" : "claimed", finalPhase ? task.phase_index : task.phase_index + 1,
+          account.characterId, score, JSON.stringify({ ...context, offRole, rolePenalty }), JSON.stringify(history), now, finalPhase ? now : null, nextDue, task.id);
       if (turnPan && !finalPhase && (failure || !attended)) this.unclaim(shiftId,account.characterId,task.id);
-      if (finalPhase) rewards=this.finishTask({ ...task, context_json: JSON.stringify(context), history_json: JSON.stringify(history) }, activity, failure ? null : account.characterId, Math.round((task.score_total + score) / (task.action_count + 1)), actionIndex > 0,now);
-      if(finalPhase && !failure){
+      if(finalPhase && context.freePour && task.activity_id===BEVERAGE){
+        const pourScore=Math.round((task.score_total+score)/(task.action_count+1));
+        this.db.prepare("UPDATE service_tasks SET state='poured' WHERE id=?").run(task.id);
+        this.createTask(shiftId,"server-delivery-seat-match",null,null,{freePour:true,drinkOnly:true,menuId:"house",
+          roundId:context.roundId,drinkId:context.drinkId,drinkLabel:context.drinkLabel,board:context.board,
+          pouredBy:account.characterId,pourScore,pourId:task.id,drinkTray:context.roundSize,seatPlan:{seats:[],targets:[],sides:[]}},115);
+        useStation(this.db,String(taskShift.restaurant_id),"drinks",this.offerWipe(shiftId));
+        rewards.pourScore=pourScore;
+      }else if(finalPhase && context.barGlass && correction){
+        this.db.prepare("UPDATE service_tasks SET state='expired',claimed_by_character_id=NULL WHERE id=?").run(task.id);
+        remakeGlass(this.db,task.id,now);
+        ticketMistake(this.db,shiftId,task.party_id,task.id,now,"Brought the wrong guest a drink",correction.loss);
+      }else if(finalPhase && context.freePour && correction){
+        discardDrinks(this.db,task.id,now);
+        ticketMistake(this.db,shiftId,task.party_id,task.id,now,"Brought the wrong guest a drink",correction.loss);
+      }else if(finalPhase){
+        if(context.freePour){
+          this.collectPour(task,context,now);
+          rewards.pourScore=Number(context.pourScore);
+          earnShiftLoot(this.db,shiftId,account.characterId,task.owner_role_id,current.role_id,score,false);
+        }
+        Object.assign(rewards,this.finishTask({ ...task, context_json: JSON.stringify(context), history_json: JSON.stringify(history) }, activity, failure ? null : account.characterId, Math.round((task.score_total + score) / (task.action_count + 1)), actionIndex > 0,now));
+      }
+      if(finalPhase && !failure && !(context.barGlass && correction) && !(context.freePour && (task.activity_id===BEVERAGE || correction))){
         growth=earn(this.db,account.characterId,task.activity_id,!!task.party_id);
         resolvePerk(this.db,task,account.characterId);
       }
@@ -2329,11 +3410,11 @@ export class LiveService extends EventEmitter {
     if (turnPan) this.rounds.panFinished(shiftId,account.characterId,task.id,failure ? {
       at:now,message:panLabel+" · "+failure,outcome:failure,taskId:task.id,phase:task.phase_index,
     } : undefined);
-    if (!failure) this.emitSnapshot(shiftId);
+    if (!failure && pourElapsed===undefined) this.emitSnapshot(shiftId);
     // Only an actual mistake in front of a diner merits a reaction. Numeric
     // score modifiers, missed optional jokes and behind-the-counter work do not.
     let guestMistake:{partyId:string,seat:number,kind:string}|undefined;
-    if(task.party_id && played && step?.success===false && !context.practice && !this.rehearsal){
+    if(task.party_id && played && (step?.success===false || (welcome && welcome.rapport<=35)) && !context.practice && !this.rehearsal){
       const partyId=String(task.party_id);
       const choices=Array.isArray(payload.inputs)?payload.inputs:[];
       if(correction){
@@ -2352,13 +3433,17 @@ export class LiveService extends EventEmitter {
       taskId: task.id,
       phaseId: phase.id,
       ...(wash?{washed:true}:{}),
+      ...(eyeContactPercent?{eyeContactPercent}:{}),
+      ...(producePrep.length?{producePrep}:{}),
       ...(exhausted?{exhausted:true}:{}),
       assessment,
       ...(guestMistake?{guestMistake}:{}),
+      ...(welcome?{rapport:welcome.rapport,greetingSatisfaction}:{}),
       ...(step && "traySpilled" in step?{traySpilled:step.traySpilled}:{}),
-      ...(correction?{servingCorrection:correction}:{}),
+      ...(correction?context.barGlass?{remake:true,message:"Wrong guest. Sent back to the bar."}:context.freePour?{remake:true,message:"Wrong guest. Pour a fresh drink."}:{servingCorrection:correction}:{}),
       ...(this.timedService && !this.rehearsal?{strain,fatigue}:{}),
       score,
+      ...(critical?{critical}:{}),
       pressure,
       outcome: step?.outcome ?? (actionIndex!==0?"risky":timing>0?"on target":timing<0?"outside the band":"controlled"),
       ...(step ? { success: step.success, softened: step.softened, challengeModifier: step.modifier } : {}),
@@ -2480,7 +3565,8 @@ export class LiveService extends EventEmitter {
     }
 
     if(!explicitTarget && selected.challenge.activityId==="cook-heat-control"){
-      const supply=availableMains(this.db,String(targetRestaurant.id),shiftId,this.timedService && !this.rehearsal);
+      // These two challenge recipes always request the standard steak or medallion.
+      const supply=availableMains(this.db,String(targetRestaurant.id),shiftId,this.timedService && !this.rehearsal,{variations:{},prices:{}});
       const main=selected.challenge.id==="special-request"?"special":selected.challenge.id==="tasting-menu"?"tasting":null;
       if(supply && main && (supply.get(main)??0)<quantity)throw new ApiError(409,"Not enough portions left for that request.");
     }
@@ -2606,9 +3692,16 @@ export class LiveService extends EventEmitter {
     const {party_id:party,service_shift_id:shift}=task;
     const course=Number(c.course??1),quantity=replacing.length;
     const batch=prepForCourse(this.db,shift,c.menuId,course,quantity,c.tomato,tomatoSlices(c));
+    // Plate numbers are relative to the original tray, not seat numbers.
+    // A partial remake (and a subsequent spill) must keep the same target.
+    const plan=c.seatPlan as SeatPlan|undefined;
+    const indices=replacing.map(n=>(c.replacing as number[]|undefined)?.indexOf(n)??n-1);
+    const targets=indices.map(i=>plan?.targets[i]);
+    const sides=indices.map(i=>plan?.sides?.[i] || (i===1?c.secondSide:c.orderSide) || "");
     // Only returned plates need fresh ingredients. No new guest order or sale.
     const prep={...carryMeal(c),...batch,course,courses:c.courses??1,
       ...(c.reorderStage?nextOrderStep({...c,quantity},"prep"):{chainIndex:PARTY_CHAIN.indexOf("cook-knife-prep")}),
+      ...(targets.every(n=>Number(n)>0)?{returnSeats:targets,returnSides:sides}:{}),
       menuId:c.menuId,part:c.part,tomato:isTomato(c.menuId,course,c.tomato),quantity,recook:true,replacing,priorWaitPenalty};
     if(!c.reorderStage)this.db.prepare("UPDATE parties SET service_phase='cook-knife-prep' WHERE id=?").run(party);
     if(batch.prepNeeds.length)this.createTask(shift,"cook-knife-prep",party,null,prep,116);
@@ -2616,10 +3709,39 @@ export class LiveService extends EventEmitter {
     else this.advanceParty(party,"cook-knife-prep",prep);
   }
 
+  private collectPour(task:any,context:Record<string,unknown>,at:number){
+    // Move the saved execution to the actual guest ticket exactly once.
+    // The delivery advances service, even if another employee mixed it.
+    const ticket=this.db.prepare(`UPDATE service_tasks SET state='completed',completed_at=?,updated_at=?,claimed_by_character_id=?,
+      (score_total,action_count,history_json)=(SELECT score_total,action_count,history_json FROM service_tasks WHERE id=? AND state='poured'),
+      context_json=json_set(context_json,'$.pourCredit',1)
+      WHERE id=? AND party_id=? AND service_shift_id=? AND activity_id=? AND state='open' RETURNING *`)
+      .get(at,at,String(context.pouredBy),String(context.pourId),String(context.roundId),task.party_id,task.service_shift_id,BEVERAGE);
+    if(!ticket)throw new ApiError(409,"This round was already served.");
+    this.finishTask(ticket,this.registry.activityById.get(BEVERAGE),String(context.pouredBy),Number(context.pourScore),false,at);
+    earn(this.db,String(context.pouredBy),BEVERAGE,true);
+    this.db.prepare("UPDATE service_tasks SET state='credited' WHERE id=?").run(String(context.pourId));
+  }
+
   private finishTask(task: any, activity: any, characterId: string | null, score: number, risky: boolean, at=Date.now(),handler=characterId): Record<string,number> {
     const rewards:Record<string,number>={};
     const dimension = DIMENSION_BY_ROLE[task.owner_role_id] ?? "service";
     const context = json<Record<string, unknown>>(task.context_json, {});
+    if(context.barGlass)score=barGrade(this.db,task.id,score);
+    if(task.activity_id==="chef-plate-inspection" && context.sideOrders){
+      const sides=pullSides(this.db,task.service_shift_id,context,at);
+      if(sides){
+        // Sides account for a quarter of the plate. Preserve the same
+        // adjustment for delivery assessment and the cook's task outcome.
+        const factor=.75+sides.quality/400;
+        score=Math.round(score*factor);
+        this.db.prepare("UPDATE service_tasks SET score_total=ROUND(score_total*?) WHERE id=?").run(factor,task.id);
+        rewards.sidePortions=sides.portions;
+        this.refillCleanup(task.service_shift_id);
+      }
+    }
+    if(task.activity_id===BEVERAGE && task.party_id && context.deliverGlass)
+      retireDrinkTrays(this.db,at,task.party_id);
     if(task.activity_id===PREBUS && context.prebus){
       const {party}=context.prebus as {party:string};
       rewards.bussed=takeFinished(this.db,task.service_shift_id,party,(context.turnover as Turnover).covers,this.walkToWork?characterId:null);
@@ -2639,7 +3761,7 @@ export class LiveService extends EventEmitter {
     const friend=task.party_id && this.db.prepare("SELECT 1 FROM parties WHERE id=? AND special_guest='friend'").get(task.party_id);
     if(!friend && this.timedService && !this.rehearsal && task.service_shift_id && !context.practice){
       const area=task.activity_id==="cook-knife-prep"?"prep":task.activity_id==="cook-heat-control"?"grill":
-        task.activity_id==="chef-plate-inspection"?"pass":task.activity_id===BEVERAGE?"drinks":
+        task.activity_id==="chef-plate-inspection"?"pass":task.activity_id===BEVERAGE && !context.pourCredit?"drinks":
         task.activity_id==="host-busser-arrival-dialogue"?"host":context.cleanup==="dishes"?"sink":null;
       const seated=task.party_id && !context.guestChallenge && !context.reorderStage &&
         ["server-contextual-greeting","host-busser-reset-sequence"].includes(task.activity_id);
@@ -2672,7 +3794,7 @@ export class LiveService extends EventEmitter {
       if(!this.rehearsal)
         this.db.prepare("UPDATE parties SET unbussed_covers=unbussed_covers+? WHERE id=?").run(Math.max(0,served-returned.length),task.party_id);
       if(!this.rehearsal && !friend){
-        plateSettings(this.db,task.service_shift_id,task.party_id,context,served,Number(task.created_at??at),false,returned);
+        plateSettings(this.db,task.service_shift_id,task.party_id,context,served,Number(task.created_at??at),false,returned,task.id);
         if(returned.length)addCovers(this.db,task.service_shift_id,Math.min(served,returned.length));
         if(this.walkToWork){
           this.db.prepare("UPDATE shift_cleanup SET trash=trash+? WHERE shift_id=?").run(served,task.service_shift_id);
@@ -2689,14 +3811,25 @@ export class LiveService extends EventEmitter {
     }
     const washed=task.activity_id==="dishwasher-rack-geometry"?context.rackPieces:context.dishPieces;
     if(context.filterId)serviceDishMachine(this.db,task.service_shift_id,String(context.filterId),at);
-    if(!friend && task.service_shift_id && finishWork(this.db,task.service_shift_id,task.activity_id,context.cleanup,score,rewards,Number(washed??3),task.id,at,context.canId as string|undefined)){
+    // Only a plated main releases its pan. A finished pan no longer accrues
+    // heat or reserves an operator. Cleanup also handles abandoned meals.
+    const kitchenWork=challengeKind(task)==="sear"?"cook-heat-control":task.activity_id;
+    const holding=this.walkToWork && timedMeal && !context.practice && task.activity_id==="cook-heat-control" && !friend;
+    if(holding)holdMain(this.db,task.id,context,visualChallenge(task,context).recipe?.name??"Main",score);
+    if(task.activity_id==="chef-plate-inspection" && timedMeal && this.walkToWork && !context.extra &&
+        clearHeld(this.db,task.service_shift_id,at,task.party_id,context))this.refillCleanup(task.service_shift_id);
+    if(!holding && !friend && !context.practice && task.service_shift_id && finishWork(this.db,task.service_shift_id,kitchenWork,context.cleanup,score,rewards,Number(washed??3),task.id,at,context.canId as string|undefined)){
       if(context.cleanup==="trash" && context.canId && rewards.cleared){
         this.createTask(task.service_shift_id,"dishwasher-scrape-waste",null,null,
           {cleanup:"haul",trashBag:true,canId:context.canId,worldPosition:context.bagPoint??context.worldPosition,event:"Pick up trash bag"},87);
       }
       if(context.cleanup==="dishes" && context.separateStorage && rewards.cleared){
+        // Rack tickets already show their shapes. Hand-scrubbed pans keep
+        // their handles through pickup, handoff and sorting at the pass.
         const shapes=visualChallenge({...task,phase_index:0},context).washLoad;
-        const cleanLoad=shapes?.slice(0,rewards.cleared)??Array(rewards.cleared).fill(0);
+        const pieces=Array.isArray(context.washPieces)?context.washPieces:null;
+        const cleanLoad=shapes?.slice(0,rewards.cleared)??Array.from({length:rewards.cleared},(_,i)=>
+          (pieces?pieces[i]?.residue==="pan":i<Number(rewards.pansCleared))?3:0);
         this.createTask(task.service_shift_id,"dishwasher-clean-distribution",null,null,
           {cleanup:"storage",cleanLoad,event:"Store clean dishes"},90);
       }
@@ -2736,7 +3869,7 @@ export class LiveService extends EventEmitter {
       // Reward fulfilling a real preference once. A large catalog alone
       // never changes the grade of a missed, returned or late order.
       if(context.varietyHappiness && task.activity_id==="server-delivery-seat-match" && !context.recook &&
-          score>=80 && delta>=0 && !delivery?.result.lampLoss && !delivery?.result.returnedPlates && !delivery?.result.unavailablePlates){
+          score>=80 && delta>=0 && !delivery?.result.lampLoss && !delivery?.result.thinCuts && !delivery?.result.returnedPlates && !delivery?.result.unavailablePlates){
         const bonus=Number(context.varietyHappiness),reason="Enjoyed a custom order";
         const applied=this.db.prepare(`INSERT INTO review_evidence (id,service_shift_id,party_id,dimension,delta,fact,created_at)
           SELECT ?,?,id,'value',?,?,? FROM parties WHERE id=? AND party_kind='npc'
@@ -2751,8 +3884,16 @@ export class LiveService extends EventEmitter {
           this.db.prepare("UPDATE service_tasks SET state='served-with-food',completed_at=? WHERE party_id=? AND state='deferred'").run(at,task.party_id);
         }
         this.remake(task,context,delivery.replacing,delivery.result.mealWaitPenalty);
+      }else if(context.barGlass){
+        const source=serveBar(this.db,task.id,context.barSource,at);
+        if(source && !context.barExtra){
+          const order=JSON.parse(String(source.context_json));
+          if(order.reorderStage)this.advanceReorder(task,order);
+          else this.advanceParty(task.party_id,"server-delivery-seat-match",{...order,deliverGlass:false,drinkOnly:true});
+        }else if(context.barExtra && this.db.prepare("SELECT service_phase FROM parties WHERE id=?").get(task.party_id)?.service_phase==="awaiting-delivery")
+          this.advanceParty(task.party_id,"server-dessert-check-read");
       }else if (context.reorderStage) this.advanceReorder(task,context);
-      else if (!context.guestChallenge) this.advanceParty(task.party_id,task.activity_id,context);
+      else if (!context.guestChallenge && !context.pourCredit) this.advanceParty(task.party_id,task.activity_id,context);
       else if(this.db.prepare("SELECT 1 FROM parties WHERE id=? AND service_phase='last-request'").get(task.party_id))
         this.advanceParty(task.party_id,PARTY_CHAIN[PARTY_CHAIN.length-1]!);
     }
@@ -2768,9 +3909,8 @@ export class LiveService extends EventEmitter {
       rewards.dutyBonus=task.service_shift_id?dutyBonus(this.db,task.service_shift_id,characterId,task.owner_role_id,baseXp):0;
       const personalXp=xp+carBonus+rewards.dutyBonus+useRestedXp(this.db,characterId,baseXp);
       rewards.personalXp=personalXp;
-      this.db.prepare(`UPDATE characters SET
-        xp=xp+?,level=MIN(100,1+CAST((xp+?)/1000 AS INTEGER)),cash_cents=cash_cents+? WHERE id=?`)
-        .run(personalXp, personalXp, rivalryResolution?.bonusCashCents??0, characterId);
+      this.db.prepare("UPDATE characters SET xp=xp+?,cash_cents=cash_cents+? WHERE id=?")
+        .run(personalXp, rivalryResolution?.bonusCashCents??0, characterId);
     }
     if (task.incident_id) {
       this.db.prepare("UPDATE incidents SET state = 'resolved', resolved_at = ? WHERE id = ?").run(Date.now(), task.incident_id);
@@ -2789,10 +3929,10 @@ export class LiveService extends EventEmitter {
   private refillSeat(shift:string,party:string,plan:ReturnType<typeof planVisit>,now:number){
     const glasses=servedDrinks(this.db,shift).get(party);
     if(!glasses)return -1;
-    const away=restroomTrip(this.db,shift,now);
+    const away=new Set(restroomTrips(this.db,shift,now).filter(t=>t.partyId===party).map(t=>t.seat));
     let seat=-1,lowest=0.5;
     for(const [i,glass] of glasses.entries()){
-      if(!glass || (away?.partyId===party && away.seat===i))continue;
+      if(!glass || away.has(i) || barRecipe(glass.id)?.alcoholic)continue;
       if(plan.refillSeats && !plan.refillSeats.includes(i))continue;
       const remaining=(glass.emptyAt-now)/(glass.emptyAt-glass.servedAt);
       if(remaining<=lowest){seat=i;lowest=remaining;}
@@ -2838,8 +3978,10 @@ export class LiveService extends EventEmitter {
   }
 
   private waitForExtras(party:string){
-    return pendingOrder(this.db,party) || this.db.prepare(`SELECT 1 FROM service_tasks WHERE party_id=?
-      AND state IN ('open','claimed') AND json_extract(context_json,'$.earlyRefill')=1`).get(party);
+    return pendingOrder(this.db,party) || this.db.prepare("SELECT 1 FROM bar_glasses WHERE party_id=? AND status NOT IN ('served','void')").get(party)
+      || this.db.prepare(`SELECT 1 FROM service_tasks WHERE party_id=?
+      AND state IN ('open','claimed') AND (json_extract(context_json,'$.earlyRefill')=1
+        OR json_extract(context_json,'$.withEntree')=1)`).get(party);
   }
 
   private advanceParty(partyId: string, completedActivityId: string, completed:Record<string,unknown>={}): void {
@@ -2847,15 +3989,16 @@ export class LiveService extends EventEmitter {
     if (!party || party.departed_at || party.state==="walked-out") return;
     if(completedActivityId===PARTY_CHAIN[0] && !this.rehearsal){
       registerSeating(this.db,party.service_shift_id,partyId);
-      hostStand(this.db,party.service_shift_id,this.liveDutySlots(party.service_shift_id));
+      this.seatingPlan(party.service_shift_id);
     }
     if(completed.earlyRefill){
       const carry={part:"refill",quantity:1,earlyRefill:true,refillSeat:completed.refillSeat};
       if(completedActivityId==="server-seat-order"){
-        this.createTask(party.service_shift_id,BEVERAGE,partyId,null,{...carry,drinkId:completed.item,deliverGlass:true},115);
+        this.createTask(party.service_shift_id,BEVERAGE,partyId,null,
+          {...carry,drinkId:completed.item,drinkOrderedAt:completed.orderedAt,deliverGlass:true},115);
       }else if(completedActivityId===BEVERAGE){
         this.createTask(party.service_shift_id,"server-delivery-seat-match",partyId,null,
-          {...carry,drinkOnly:true,drinkId:completed.drinkId},115);
+          {...carry,drinkOnly:true,drinkId:completed.drinkId,drinkOrderedAt:completed.drinkOrderedAt},115);
       }else if(party.service_phase==="awaiting-delivery")this.advanceParty(partyId,"server-dessert-check-read");
       return;
     }
@@ -2863,10 +4006,23 @@ export class LiveService extends EventEmitter {
       const next="server-delivery-seat-match";
       this.db.prepare("UPDATE parties SET service_phase=? WHERE id=?").run(next,partyId);
       this.createTask(party.service_shift_id,next,partyId,null,{drinkOnly:true,drinkId:completed.drinkId,
+        drinkOrderedAt:completed.drinkOrderedAt,drinkSeats:completed.drinkSeats,mealHandoff:completed.mealHandoff,
         part:completed.part,after:completed.after,refillSeat:completed.refillSeat,mainServedAt:completed.mainServedAt,quantity:1},115);
       return;
     }
+    if(completed.drinkOnly && completed.mealHandoff){
+      // Only the drink was discarded from a meal tray. Resume this course
+      // once its replacement arrives, without ordering the plates again.
+      const original=this.db.prepare("SELECT context_json FROM service_tasks WHERE id=? AND party_id=? AND state='expired'")
+        .get(String(completed.mealHandoff),partyId);
+      if(original)return this.advanceParty(partyId,"server-delivery-seat-match",JSON.parse(String(original.context_json)));
+    }
     if(completed.drinkOnly)completedActivityId=BEVERAGE;
+    if(completedActivityId==="server-delivery-seat-match" && completed.withEntree){
+      if(party.party_kind==="player")diningHandoff(this.db,partyId,completedActivityId,completed);
+      if(party.service_phase==="awaiting-delivery")this.advanceParty(partyId,"server-dessert-check-read");
+      return;
+    }
     if(completedActivityId==="server-delivery-seat-match"){
       if(!completed.dinnerTray || completed.includeDrink){
         this.db.prepare("UPDATE drink_orders SET served=1 WHERE party_id=? AND perk='drink-forgiveness'").run(partyId);
@@ -2896,10 +4052,27 @@ export class LiveService extends EventEmitter {
     if (index + 1 < PARTY_CHAIN.length) {
       const order=this.db.prepare("SELECT * FROM party_orders WHERE party_id=?").get(partyId);
       const plan=order?.guest_voice?JSON.parse(String(order.guest_voice)).plan as ReturnType<typeof planVisit>|undefined:undefined;
+      if(plan && completedActivityId==="chef-plate-inspection" && (completed.withEntree || completed.pairedStarter && !completed.recook)){
+        // A dropped companion travels alone. The original entree may
+        // already be in front of its diner, or still waiting at the pass.
+        const pair=completed.recook?undefined:pairedPlates(this.db,partyId,completed);
+        if(!completed.recook && !pair)return;
+        const runner=nextCourse(plan,completedActivityId,pair?.starter??completed,0)!;
+        this.createTask(party.service_shift_id,runner.next,partyId,null,
+          {...runner.data,chainIndex:PARTY_CHAIN.indexOf(runner.next)});
+        if(!pair)return;
+        completed=pair.main;
+      }
       // A refill may finish after dessert. Resume the pending check without
       // asking about dessert again or advancing before the last delivery.
       let visit=plan && party.service_phase!=="awaiting-delivery"
         ?nextCourse(plan,completedActivityId,completed,Date.now()-Number(party.created_at)):undefined;
+      // On a walking shift the initial greeting has already waited for the
+      // party's 60–120 second menu clock. The drink handoff must not start
+      // a second browse timer. A refill keeps its own course timing.
+      const firstOrder=this.walkToWork && completedActivityId===BEVERAGE && !!completed.drinkOnly &&
+        completed.part!=="refill" && party.party_kind==="npc";
+      if(completed.refused && visit?.data.part==="refill")visit=undefined;
       if(plan && party.party_kind==="npc" && visit?.next==="server-seat-order" && visit.data.part==="refill" && !visit.data.after){
         const seat=this.refillSeat(party.service_shift_id,partyId,plan,Date.now());
         if(seat<0)visit=undefined;
@@ -2909,15 +4082,22 @@ export class LiveService extends EventEmitter {
         }
       }
       if(visit){
+        if(completed.notedNext && completed.withEntree && visit.next==="server-seat-order")return;
         if(visit.next==="server-split-payment" && this.waitForExtras(partyId)){
           this.db.prepare("UPDATE parties SET service_phase='awaiting-delivery' WHERE id=?").run(partyId);
           return;
         }
         const context={chainIndex:PARTY_CHAIN.indexOf(visit.next),menuId:order!.menu_id,quantity:Number(order!.quantity),
-          ...visit.data};
+          ...visit.data,
+          ...(firstOrder && visit.next==="server-seat-order"?{pauseMs:0}:{}),
+          ...(completedActivityId==="server-seat-order" && completed.orderedAt && visit.next===BEVERAGE
+            ?{drinkOrderedAt:completed.orderedAt}:{}),
+          ...(completedActivityId==="server-seat-order" && completed.orderedAt && visit.data.extra
+            ?{orderedAt:completed.orderedAt}:{})};
         this.db.prepare("UPDATE parties SET service_phase=?,state=? WHERE id=?")
           .run(visit.next,visit.next==="server-seat-order"?"ordering":"dining",partyId);
-        this.createTask(party.service_shift_id,visit.next,partyId,null,context,visit.next===BEVERAGE?115:undefined);
+        this.createTask(party.service_shift_id,visit.next,partyId,null,context,
+          visit.next===BEVERAGE || firstOrder && visit.next==="server-seat-order"?115:undefined);
         return;
       }
       // Only delivery advances a set meal to its next course. Additional
@@ -2926,7 +4106,7 @@ export class LiveService extends EventEmitter {
       const next = more?"cook-knife-prep":PARTY_CHAIN[index + 1]!;
       // Keep one conversation open. Cook, plate and run earlier tickets
       // while the server takes the next pair's order at the same table.
-      if(completedActivityId==="server-seat-order" && Number(completed.dinnerTray)<Number(completed.dinnerTrays)){
+      if(completedActivityId==="server-seat-order" && !completed.notedNext && Number(completed.dinnerTray)<Number(completed.dinnerTrays)){
         this.createTask(party.service_shift_id,completedActivityId,partyId,null,{
           chainIndex:index,part:"main",course:completed.course??1,courses:completed.courses??1,
           tomato:false,dinnerTray:Number(completed.dinnerTray)+1,pauseMs:0,
@@ -2957,9 +4137,19 @@ export class LiveService extends EventEmitter {
       const dinner=completed.dinnerTray && ["cook-knife-prep","cook-heat-control","chef-plate-inspection","server-delivery-seat-match"].includes(next);
       const menuId=dinner?completed.menuId:tomato?"tasting":order?.menu_id??"house";
       const meal:Record<string,unknown>=next==="cook-knife-prep" && this.timedService && !this.rehearsal
-        ? startMeal(menuId,course,Date.now(),tomato)
+        ? startMeal(menuId,course,completedActivityId==="server-seat-order"?Number(completed.orderedAt??Date.now()):Date.now(),tomato)
         : ["cook-heat-control","chef-plate-inspection","server-delivery-seat-match"].includes(next)?carryMeal(completed):{};
+      if(next==="server-delivery-seat-match")delete meal.pairedStarter;
+      if(next==="cook-knife-prep" && completed.pairedStarter && plan){
+        this.createTask(party.service_shift_id,"chef-plate-inspection",partyId,null,{
+          ...meal,part:"starter",course:1,extra:completed.pairedStarter,tomato:false,
+          quantity:1,withEntree:true,bundled:plan.pair,stakesCents:plan.pair?0:menuPrice(String(completed.pairedStarter),completed.board as Board)
+        });
+        meal.pairedStarter=completed.pairedStarter;
+      }
       const details={...meal,chainIndex:PARTY_CHAIN.indexOf(next),
+        ...(firstOrder && next==="server-seat-order"?{pauseMs:0}:{}),
+        ...(next===BEVERAGE && completed.orderedAt?{drinkOrderedAt:completed.orderedAt}:{}),
         ...(next==="server-two-bite-check"?{mainServedAt:Date.now()}:
           next==="server-dessert-check-read"?{mainServedAt:completed.mainServedAt}:{}),
         menuId,...(dinner?{dinnerTray:completed.dinnerTray,dinnerTrays:completed.dinnerTrays}:{}),
@@ -2969,12 +4159,12 @@ export class LiveService extends EventEmitter {
         ...(turnover?{turnover}:{})};
       // A high-touch diner asks for another plate once the original course
       // reaches the table. The dining room can exercise this without a PvP visitor.
-      if (!this.rehearsal && next==="server-two-bite-check" && order && party.party_kind==="npc"
+      if (!this.rehearsal && !completed.refused && next==="server-two-bite-check" && order && party.party_kind==="npc"
           && json<string[]>(party.traits_json,[]).includes("high-touch")) {
         // A spontaneous extra plate cannot take the last cut promised to
         // another table. Use the same reservations as a player reorder.
         const remaining=availableMains(this.db,String(activeShift(this.db,party.service_shift_id).restaurant_id),
-          party.service_shift_id,this.timedService);
+          party.service_shift_id,this.timedService,completed.board as Board|undefined);
         if(!remaining || (remaining.get(String(details.menuId))??0)>0){
           const call = callDetails(this.db,{...party,service_phase:next},details.menuId,1);
           this.createTask(party.service_shift_id,"server-seat-order",partyId,null,call,110);
@@ -2991,7 +4181,8 @@ export class LiveService extends EventEmitter {
             freshness:(completed.ingredientQuality as number[]|undefined)?.[plate-1]??100,
             preparedUsed:completed.preparedUsed,
             orderCents:meal.recook?0:tomato?(plan && !plan.pair?500:0):Math.max(plate===1?0:800,Number(order?.order_cents??0))});
-      }else this.createTask(party.service_shift_id, next, partyId, null, details, next===BEVERAGE?115:undefined);
+      }else this.createTask(party.service_shift_id, next, partyId, null, details,
+        next===BEVERAGE || firstOrder && next==="server-seat-order"?115:undefined);
     } else {
       // A supplemental paid request cannot be evaded by rushing the final reset.
       if(this.db.prepare(`SELECT 1 FROM service_tasks WHERE party_id=? AND state IN ('open','claimed')
@@ -3009,6 +4200,7 @@ export class LiveService extends EventEmitter {
     if (this.db.prepare("SELECT 1 FROM restaurant_reviews WHERE party_id = ?").get(partyId)) return;
     const party = this.db.prepare("SELECT * FROM parties WHERE id = ?").get(partyId) as any;
     if (!party) return;
+    missedRequest(this.db,partyId,Date.now());
     if(this.timedService && !this.rehearsal)departureIllness(this.db,party,Date.now());
     const evidence = this.db.prepare("SELECT dimension, SUM(delta) AS delta,MAX(fact=?) AS illness,MAX(fact=?) AS dirty_table FROM review_evidence WHERE party_id = ? GROUP BY dimension").all(illnessComplaint,tableComplaint,partyId) as any[];
     const restaurantId = (this.db.prepare("SELECT restaurant_id FROM service_shifts WHERE id = ?").get(party.service_shift_id) as any).restaurant_id;
@@ -3031,14 +4223,20 @@ export class LiveService extends EventEmitter {
     }
     const kind=guests?party.special_guest:"regular";
     const sick=evidence.some(e=>e.illness);
-    const rating=sick?Math.min(1.5,guestRating(kind,dimensions)):guestRating(kind,dimensions);
+    const refused=Number(this.db.prepare("SELECT COUNT(DISTINCT seat) n FROM order_refusals WHERE party_id=?").get(partyId)?.n??0);
+    const ordinary=sick?Math.min(1.5,guestRating(kind,dimensions)):guestRating(kind,dimensions);
+    // Each refused guest gives the minimum review. Keep the existing
+    // one-star floor and apply the same blend to the gratuity dimensions.
+    const blend=(stars:number)=>1+(stars-1)*(1-refused/party.size);
+    const rating=refused?round(blend(ordinary),2):ordinary;
+    if(refused)for(const name of Object.keys(dimensions))dimensions[name]=round(blend(dimensions[name]!),2);
     const house=this.db.prepare("SELECT rating,region_id FROM restaurants WHERE id=?").get(restaurantId)!;
     const rush=!this.rehearsal && regionalTime(String(house.region_id),party.created_at).rush;
     const after=reputationAfterVisit(kind,Number(house.rating),rating,rush);
     const delta=after-Number(house.rating);
     const strongest = Object.entries(dimensions).sort((a, b) => b[1] - a[1])[0]?.[0] ?? "hospitality";
     const weakest = Object.entries(dimensions).sort((a, b) => a[1] - b[1])[0]?.[0] ?? "service";
-    const summary = kind==="friend"?"Friends left the table spotless.":
+    const summary = refused?"We waited 30 minutes and asked for a refund.":kind==="friend"?"Friends left the table spotless.":
       kind==="critic"?`Food ${dimensions.food!.toFixed(1)}/5   ·   Rating ${delta>=0?"+":""}${delta.toFixed(2)}`:
       rating >= 4.2 ? `A confident service with standout ${strongest}.` : rating >= 3.2 ? `A solid visit. The team could improve ${weakest}.` : `The team struggled to recover ${weakest} during this visit.`;
     this.db.prepare("INSERT INTO restaurant_reviews (id, restaurant_id, party_id, rating, dimensions_json, summary, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
@@ -3069,6 +4267,24 @@ export class LiveService extends EventEmitter {
     this.db.prepare("UPDATE restaurants SET sanitation = MAX(0, sanitation - 2) WHERE id = ?").run(shift.restaurant_id);
   }
 
+  private crewSlots(shift:string){
+    return this.db.prepare(`SELECT id,role_id roleId,slot_index slotIndex,staffing FROM duty_slots
+      WHERE service_shift_id=? ORDER BY role_id,slot_index`).all(shift) as Parameters<Coworkers["roster"]>[2];
+  }
+
+  private roomForWalkIn(shift:string,house:string,size:number,now:number,opening=false){
+    if(!this.timedService || this.rehearsal || !npcStaffEnabled(this.db,house))return true;
+    const slots=this.crewSlots(shift);
+    const crew=this.coworkers.roster(shift,house,slots);
+    const human=(role:string)=>slots.filter(s=>s.roleId===role && s.staffing==="player").length;
+    const permanent=!!this.db.prepare("SELECT is_npc FROM restaurants WHERE id=?").get(house)?.is_npc;
+    const pace=npcSeating(this.db,this.registry,shift,house,now,crew,permanent,human("cook"),
+      id=>this.coworkers.carrying(shift,id));
+    // A human host can keep seating above the target by taking the next
+    // party. Don't reserve the whole room or start dozens of visit clocks.
+    return pace.accepts(size,opening) || (human("host-busser")>0 && !pace.waiting);
+  }
+
   allocateCustomers(region:string,partySize:number,automatic=false){
     return transaction(this.db,()=>{
       const market=this.market(region);
@@ -3088,6 +4304,7 @@ export class LiveService extends EventEmitter {
           continue;
         }
         if(this.db.prepare("SELECT 1 FROM opening_line WHERE shift_id=? AND admit_at+10000>?").get(place.shift,Date.now()))continue;
+        if(automatic && !this.roomForWalkIn(place.shift,place.id,size,Date.now()))continue;
         const party=this.createParty(place.shift,"npc",null,size,prospect);
         if(party)return {restaurant:place.id,party,size};
       }
@@ -3095,11 +4312,12 @@ export class LiveService extends EventEmitter {
     });
   }
 
-  private createParty(shiftId: string, partyKind: "npc" | "player", guestCharacterId: string | null, size: number, prospect?:number,waitingId?:string): string|null {
+  private createParty(shiftId: string, partyKind: "npc" | "player", guestCharacterId: string | null, size: number, prospect?:number,waitingId?:string,
+      existing?:{at:number,section:number}): string|null {
     const id = waitingId??newId("party");
     const occasions = ["quick meal", "business dinner", "birthday", "date night", "regular visit"];
     const traits = ["patient", "menu-curious", "time-sensitive", "quiet", "high-touch"];
-    const now = Date.now();
+    const now=existing?.at??Date.now();
     const shift = activeShift(this.db, shiftId);
     if(shift.state==="closing")throw new ApiError(409,"Service has ended.");
     if(shift.service_mode!=="open")return null;
@@ -3108,23 +4326,38 @@ export class LiveService extends EventEmitter {
     const seated=this.db.prepare(`SELECT COUNT(*) n FROM parties p LEFT JOIN party_group_tables g ON g.party_id=p.id
       WHERE p.service_shift_id=? AND p.departed_at IS NULL AND p.state<>'walked-out'`).get(shiftId)!;
     const {seatingLimit}=seatingNow(shift,now);
-    if(Number(seated.n)>=seatingLimit){
+    // 8 is the saved "open" selection. Physical tables set its ceiling.
+    const unrestricted=seatingLimit===8;
+    if(!unrestricted && Number(seated.n)>=seatingLimit){
       if(partyKind==="player")throw new ApiError(409,seatingLimit?"No available table at the current seating limit.":"The restaurant is finishing its current tables.");
       return null;
     }
     size=Math.max(1,Math.round(size));
     const layout=getLayout(this.db,this.registry,shift.restaurant_id,false);
     const available=freeTables(this.db,shiftId,layout,this.registry.furnitureById);
-    const groups=tableGroups(layout,this.registry.furnitureById,available,size,seatingLimit-Number(seated.n));
-    const booked=groups[0];
+    const blocked=blockedTables(this.db,shiftId);
+    const groups=hostGroups(layout,this.registry.furnitureById,available,size,
+      unrestricted?available.length:seatingLimit-Number(seated.n),blocked);
+    // Spread existing parties around the room instead of filling one
+    // server's section. Leave combinations of tables for actual arrivals.
+    const options=existing?groups.filter(g=>g.length===1 && !blocked.has(g[0]!.tableObjectId)):groups;
+    const booked=options[existing?Math.floor(options.length*existing.section):0];
     if(!booked){
       if(partyKind==="player")throw new ApiError(409,"No available table fits your party. Try another restaurant or a smaller group.");
       return null;
     }
     const furnitureEffects = getFurnitureEffects(this.db, this.registry, shift.restaurant_id);
     const house=String(shift.restaurant_id);
-    const menu=restaurantMenu(this.db,house);
-    const portions=availableMains(this.db,house,shiftId,this.timedService && !this.rehearsal);
+    const hasBar=this.walkToWork && !this.rehearsal && barWells(layout,this.registry).length>0;
+    let menu=restaurantMenu(this.db,house,!this.walkToWork || this.rehearsal || hasBar);
+    if(hasBar && !allAdults(id,size)){
+      // A spoken first round is shared by the table. Individual additions
+      // use the ID and remaining allowance for the selected guest instead.
+      const options=menu.drinks.filter(slot=>!barRecipe(recipeItem(slot,menu)?.id??"")?.alcoholic);
+      if(options.length)menu.drinks=options;
+      else menu=restaurantMenu(this.db,house,false);
+    }
+    const portions=availableMains(this.db,house,shiftId,this.timedService && !this.rehearsal,menu);
     if(portions){
       menu.mains=menu.mains.filter(id=>(portions.get(id)??0)>0);
       if(!menu.mains.length){
@@ -3147,13 +4380,17 @@ export class LiveService extends EventEmitter {
     if(portions && (portions.get(order.menuId)??0)<2)order.quantity=1;
     const drink=meal?.drinkId??drawDrink(menu.drinks).id;
     const voice=this.timedService && !this.rehearsal?newPreferences(id,tableLabel(booked),menu.sides,canPair,size):null;
-    if(voice)voice.board={variations:menu.variations,prices:menu.prices,dressings:menu.dressings};
+    if(voice){
+      voice.board={variations:menu.variations,prices:menu.prices,dressings:menu.dressings};
+      voice.starters=menu.starters;
+      voice.desserts=menu.desserts;
+    }
     if(voice && banquet){
       // Preserve a group's first choice, allowing other enabled mains to
       // fill the remaining seats only within the actual per-person budget.
       const choices=[order.menuId,...menu.mains.filter(m=>m!==order.menuId && (!meal || !market ||
         menuPrice(m,voice.board)+menuPrice(drink,voice.board)<=meal.budget-market.base-meal.price))];
-      const trays=dinnerTrays(id,size,choices,portions!,menu.sides,market?.npc);
+      const trays=dinnerTrays(id,size,choices,portions!,menu.sides,market?.npc,voice.board);
       if(!trays){
         if(partyKind==="player")throw new ApiError(409,"The kitchen cannot serve that many mains. Try a smaller party.");
         return null;
@@ -3186,7 +4423,7 @@ export class LiveService extends EventEmitter {
     this.createTask(shiftId, PARTY_CHAIN[0]!, id, null, {
       chainIndex: 0,
       ...(this.walkToWork && this.timedService && !this.rehearsal && partyKind==="npc"?{escortRequired:true}:{}),
-      seating:this.timedService && !this.rehearsal?tableChoices(this.db,house,size,groups.filter(g=>g.length<=booked.length))
+      seating:this.timedService && !this.rehearsal?{...tableChoices(this.db,house,size,groups.filter(g=>g.length<=booked.length)),canDecline:true}
         :{guests:size,capacity:booked.reduce((n,t)=>n+t.seats,0),table:tableLabel(booked)},
       arrivalFurnitureHappiness: initialSatisfaction,
       arrivalFurnitureRating: furnitureEffects.restaurantRating,
@@ -3233,17 +4470,20 @@ export class LiveService extends EventEmitter {
         }
         if(cans.length)continue;
       }
-      const slots=queue==="dishes"?parallelLoads(work.dishes):1;
+      // A live scrubber handles up to three items, not the commercial
+      // closing crew's 24. Release another lane when a full load is waiting.
+      const slots=queue==="dishes"?parallelLoads(work.dishes,storage):1;
+      const rackable=queue==="dishes" && work.dishes>work.pans?rackSpace(this.db,shiftId):0;
       // Replace a cleared rack even when the other two scrubbers are busy.
       let rack=matches.some(t=>t.activity_id==="dishwasher-rack-geometry");
       for(let i=matches.length;i<slots;i++){
         if(queue==="dishes" && free<=0)break;
-        const activity=queue==="dishes" && i>0 && !rack && work.dishes>work.pans?"rack-geometry":actions[queue];
+        const activity=queue==="dishes" && i>0 && !rack && rackable?"rack-geometry":actions[queue];
         if(activity==="rack-geometry")rack=true;
         const reporter=fromParty ? this.db.prepare("SELECT table_label FROM parties WHERE id=?").get(fromParty)?.table_label : undefined;
         const event={dishes:activity==="rack-geometry"?"Wash a rack":"Scrub dishes",trash:"Sort waste",
           spills:"Spill at the pass",maintenance:reporter?"Host reports a clog":"Check the drain"}[queue];
-        const pieces:{rackPieces?:number;dishPieces?:number;separateStorage?:boolean}=queue==="dishes"?{rackPieces:Math.min(3,free,Math.max(1,work.dishes-work.pans)),
+        const pieces:{rackPieces?:number;dishPieces?:number;separateStorage?:boolean}=queue==="dishes"?{rackPieces:Math.min(3,free,Math.max(1,rackable)),
           dishPieces:Math.min(3,free,Math.max(1,work.dishes)),...(storage?{separateStorage:true}:{})}:{};
         this.createTask(shiftId,"dishwasher-"+activity,null,null,{cleanup:queue,event,reporter,...pieces},queue==="spills"?98:84);
         if(queue==="dishes")free-=Number(activity==="rack-geometry"?pieces.rackPieces:pieces.dishPieces);
@@ -3251,10 +4491,33 @@ export class LiveService extends EventEmitter {
     }
   }
 
+  // Identical drinks for the same party can share a tray until a runner
+  // begins loading. Never add a glass to an NPC's tray on the way out.
+  private barTray(shift:string,party:string,c:Record<string,any>){
+    const ready=this.db.prepare(`SELECT t.id,t.context_json FROM service_tasks t JOIN bar_glasses b ON b.tray=t.id
+      WHERE t.party_id=? AND t.state='open' AND t.phase_index=0 AND b.status='ready' AND b.well=?
+      AND b.source IS ? AND json_extract(b.recipe,'$.id')=? LIMIT 1`).get(party,c.barWell,c.barSource,c.drinkId);
+    if(ready && !this.coworkers.carrying(shift,String(ready.id))){
+      const ticket=JSON.parse(String(ready.context_json));
+      if(ticket.drinkSeats.length<4){
+        ticket.drinkSeats.push(...c.drinkSeats);
+        ticket.seatPlan.targets=ticket.drinkSeats;
+        ticket.drinkTray=ticket.drinkSeats.length;
+        this.db.prepare("UPDATE service_tasks SET context_json=? WHERE id=?").run(JSON.stringify(ticket),ready.id!);
+        this.coworkers.takeOver(shift,String(ready.id));
+        return String(ready.id);
+      }
+    }
+    return this.createTask(shift,"server-delivery-seat-match",party,null,c,118);
+  }
+
   private createTask(shiftId: string, activityId: string, partyId: string | null, incidentId: string | null, context: Record<string, unknown>, priorityOverride?: number): string {
     const activity = this.registry.activityById.get(activityId);
     if (!activity) throw new ApiError(409, `Activity ${activityId} is unavailable.`);
     if ((partyId || context.proactive) && ["cook","chef","server"].includes(activity.roleId)) {
+      // Remakes are due on receipt. Keep the original dining deadline for
+      // guest patience, and carry a separate rush time through the kitchen.
+      if(context.recook)context.recookAt??=Date.now();
       // A guest keeps the order they placed, even if the chef edits the menu.
       // Independent prep and service tickets use the currently stocked menu.
       const order=partyId ? this.db.prepare("SELECT menu_id,drink_id,order_cents,offered_json,offered_drinks_json,guest_voice FROM party_orders WHERE party_id=?").get(partyId) : null;
@@ -3263,6 +4526,7 @@ export class LiveService extends EventEmitter {
       if (order) {
         context.menuId ??= order.menu_id;
         context.drinkId??=order.drink_id;
+        if(activityId===BEVERAGE && !context.guestChallenge && !context.practice)context.drinkOrderedAt??=Date.now();
         if(activity.roleId==="server"){
           context.offeredMains=json(String(order.offered_json),[]);
           context.offeredDrinks=json(String(order.offered_drinks_json),[]);
@@ -3274,12 +4538,30 @@ export class LiveService extends EventEmitter {
         if(activityId===BEVERAGE && !context.guestChallenge && !context.spilledFrom)
           context.orderCents=drinkById(context.drinkId).cents;
         if(["cook-heat-control","chef-plate-inspection","server-delivery-seat-match"].includes(activityId))
-          context.includeDrink=!context.reorderStage && context.course!==2 && Number(context.dinnerTray??1)===1 && Boolean(this.db.prepare(
+          context.includeDrink=!context.reorderStage && !context.withEntree && context.course!==2 && Number(context.dinnerTray??1)===1 && Boolean(this.db.prepare(
             "SELECT 1 FROM drink_orders WHERE party_id=? AND perk='drink-forgiveness' AND served=0").get(partyId));
         // Even a single diner needs someone to bring their drink over.
         if(this.walkToWork && this.timedService && !this.rehearsal && activityId===BEVERAGE &&
            !context.guestChallenge && !context.reorderStage && !context.practice)context.deliverGlass=true;
-        applyPreferences(context,activityId,order.guest_voice,partyId);
+        const details=context.servingDetails;
+        applyPreferences(context,activityId,order.guest_voice,partyId,this.walkToWork && !this.rehearsal);
+        if(activityId==="server-seat-order" && Number(context.dinnerTray)>1 && partyId)
+          remainingDinnerSeats(this.db,partyId,context);
+        if(this.walkToWork && !this.rehearsal && context.conversation && activityId==="server-contextual-greeting" &&
+            barRecipe(recipeItem(context.drinkId,context.board as Board)?.id??"")?.alcoholic && houseBarWells(this.db,this.registry,activeShift(this.db,shiftId).restaurant_id).length)
+          context.verifyIds=true;
+        if(context.barGlass){
+          context.servingDetails=details;
+          context.drinkLabel=recipeItem(context.drinkId)?.label;
+        }
+        if(context.recook && Array.isArray(context.returnSides)){
+          const sides=context.returnSides;
+          if(sides[Number(context.plate??1)-1])context.orderSide=sides[Number(context.plate??1)-1];
+          if(sides[1])context.secondSide=sides[1];
+        }
+        if(this.walkToWork && this.timedService && !this.rehearsal && activityId==="server-seat-order" &&
+          context.part==="starter" && entreeStarter(context.item,context.board as Board|undefined))
+          context.withEntree=true;
         if(context.dinnerTray)context.stakesCents=menuPrice(String(context.menuId),context.board as Board);
         if(context.drinkOnly){context.includeDrink=false;context.stakesCents=0;}
         if(activityId==="server-delivery-seat-match" && context.includeDrink && !context.guestChallenge)
@@ -3290,7 +4572,7 @@ export class LiveService extends EventEmitter {
           const pricedExtra=context.extra && activityId==="server-delivery-seat-match";
           const slot=beverage?context.drinkId:pricedExtra?context.extra:
             activityId==="cook-heat-control"?context.tomato?context.orderCents?"tomato":null:context.menuId:null;
-          if(slot){
+          if(slot && !context.bundled){
             const price=menuPrice(String(slot),board),cost=supplementCost(String(slot),board);
             const repeat=activityId==="cook-heat-control" && !context.dinnerTray && Number(context.plate)>1;
             context.orderCents=repeat?Math.max(800,price):price;
@@ -3307,6 +4589,7 @@ export class LiveService extends EventEmitter {
         const menu=restaurantMenu(this.db,String(restaurant.restaurant_id));
         const slot=Number(context.queueSlot??0);
         context.menuId ??= menu.mains[slot%menu.mains.length];
+        if(!context.practice)context.board??={variations:menu.variations,prices:menu.prices,dressings:menu.dressings};
         context.drinkId=menu.drinks[slot%menu.drinks.length];
         context.offeredMains=menu.mains;
         context.offeredDrinks=menu.drinks;
@@ -3320,14 +4603,41 @@ export class LiveService extends EventEmitter {
         JOIN service_shifts s ON s.id=p.service_shift_id JOIN restaurants r ON r.id=s.restaurant_id
         WHERE p.id=?`).get(partyId);
       if(party && activityId==="server-delivery-seat-match")this.ensureDelivery(partyId,Number(party.size),context);
+      if(context.seatPlan && Array.isArray(context.returnSeats)){
+        const plan=context.seatPlan as SeatPlan;
+        plan.targets.splice(0,context.returnSeats.length,...context.returnSeats);
+        plan.sides=context.returnSides as string[];
+      }
+      if(party && this.walkToWork && this.timedService && !this.rehearsal &&
+        (activityId==="cook-heat-control" || activityId==="chef-plate-inspection")){
+        const lines=ticketSides(context,Number(party.size),activityId==="cook-heat-control");
+        if(lines.length)context.sideOrders=lines;
+      }
+      if(party && this.walkToWork && !this.rehearsal && activityId==="server-delivery-seat-match" &&
+          context.drinkOnly && context.seatPlan && !context.practice && !context.guestChallenge){
+        const plan=context.seatPlan as SeatPlan;
+        const refill=context.part==="refill" || context.refillSeat!=null || context.reorderStage;
+        if(Array.isArray(context.drinkSeats)){
+          context.drinkTray=context.drinkSeats.length;
+          plan.targets=context.drinkSeats;
+        }else{
+          context.drinkTray=refill?1:plan.seats.length;
+          if(!refill)plan.targets=plan.seats.map(s=>s.seat);
+        }
+      }
+      if(party && this.walkToWork && !this.rehearsal && activityId==="server-delivery-seat-match")
+        routeTicket(this.db,this.registry,partyId,context,()=>getLayout(this.db,this.registry,activeShift(this.db,shiftId).restaurant_id,false));
+      if(context.requestSeat && context.seatPlan)(context.seatPlan as SeatPlan).targets=[Number(context.requestSeat)];
       if(party && !context.guestChallenge && ["server-two-bite-check","server-dessert-check-read","server-split-payment"].includes(activityId)){
         context.partySize=Number(party.size);
+        if(activityId==="server-dessert-check-read" && party.party_kind==="player" &&
+           this.db.prepare("SELECT 1 FROM dining_visits WHERE party_id=? AND stage='settling'").get(partyId))context.pauseMs=0;
         // When the kitchen runs late, leave room to clear and collect payment.
         // Never start this clock at check-back or extend admission for a refill.
         if(party.party_kind==="npc" && context.mainEatingMs && context.mainServedAt)
           context.mainEatingMs=Math.min(Number(context.mainEatingMs),
             Math.max(0,Number(party.created_at)+VISIT_LIMIT_MS-3*60_000-Number(context.mainServedAt)));
-        if(activityId==="server-split-payment")context.checkCents=checkCents(this.db,partyId);
+        if(activityId==="server-split-payment")Object.assign(context,paymentContext(this.db,partyId));
       }
       if(party && !this.rehearsal)context.rush=regionalTime(String(party.region_id),Number(party.created_at)).rush;
       if(party?.party_kind==="npc"){
@@ -3359,6 +4669,10 @@ export class LiveService extends EventEmitter {
       }
     }
     const id = newId("task");
+    const recipe=partyId && activityId===BEVERAGE && context.deliverGlass && !context.practice && !context.guestChallenge &&
+      this.walkToWork && !this.rehearsal ? barRecipe(recipeItem(context.drinkId,context.board as Board)?.id??""):undefined;
+    const toBar=recipe && houseBarWells(this.db,this.registry,activeShift(this.db,shiftId).restaurant_id).length;
+    if(toBar)context.barRound=true;
     if(context.conversation && context.guestVoice && partyId){
       // Longer spoken requests must still leave time to answer each line.
       const ticket={id,party_id:partyId,activity_id:activityId,owner_role_id:"server" as const,phase_index:0};
@@ -3374,7 +4688,24 @@ export class LiveService extends EventEmitter {
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?, ?)`)
       .run(id, shiftId, partyId, incidentId, activity.id, activity.roleId, activity.lane, priorityOverride ?? activity.priority,
         delay?"dining":"open",JSON.stringify(context),ready,context.reorderStage==="call" ? Number(context.respondBy) : (mealDeadline(context)??ready + windowMs),now);
+    if(toBar && recipe && partyId)routeBarRound(this.db,shiftId,partyId,id,context,recipe,ready);
     return id;
+  }
+
+  private seatingPlan(shiftId:string,layout?:Snapshot["layout"],effects?:FurnitureEffectsSummary) {
+    layout??=getLayout(this.db,this.registry,String(activeShift(this.db,shiftId).restaurant_id),false);
+    const tables=diningTables({...layout,walkToWork:true},this.registry.furnitureById);
+    return hostStand(this.db,shiftId,serverSections(this.db,shiftId,this.liveDutySlots(shiftId,effects),layout,tables));
+  }
+
+  sectionsChanged(shiftId:string) {
+    this.seatingPlan(shiftId);
+    this.venueChanged(shiftId);
+  }
+
+  venueChanged(shiftId:string) {
+    this.bump(shiftId);
+    this.emitSnapshot(shiftId);
   }
 
   private liveDutySlots(shiftId: string, suppliedEffects?: FurnitureEffectsSummary): any[] {
@@ -3428,6 +4759,8 @@ export class LiveService extends EventEmitter {
       return;
     }
     for (const role of this.registry.content.roles.filter((entry) => entry.kind === "base")) {
+      // Bar work starts with actual rounds at a well, never generic practice tickets.
+      if(role.id==="bartender")continue;
       const count = (this.db.prepare("SELECT COUNT(*) AS count FROM service_tasks WHERE service_shift_id = ? AND owner_role_id = ? AND state IN ('open','claimed')").get(shiftId, role.id) as any).count as number;
       const target = roleQueueTarget(furnitureEffects, role.id);
       const rotation=role.activityIds;
@@ -3460,7 +4793,12 @@ export class LiveService extends EventEmitter {
       case "prep":return 2000+1500*(Array.isArray(ctx.prepNeeds)?ctx.prepNeeds.length:count);
       case "inspect":return 1500+count*plates*1500;
       case "tray":return 1500+count*1000+plates*500;
-      case "scrub":return ctx.surface?12_000:4000+6000*count;
+      case "scrub":{
+        if(ctx.surface)return 12_000;
+        const load=ctx.cleanup==="dishes"?washLoad(this.db,task.service_shift_id,task.id,false,ctx,Date.now()):[];
+        const pans=load.slice(task.phase_index).filter(p=>p.residue==="pan").length;
+        return 4000+6000*(count+pans);
+      }
       case "rack":return 12_000+3000*count;
       case "trash":return 12_000;
       case "restock":return 15_000;
@@ -3470,26 +4808,113 @@ export class LiveService extends EventEmitter {
     }
   }
 
+  private turnAway(shift:string,party:string,task:string,now:number){
+    const waiting=this.db.prepare(`SELECT 1 FROM parties WHERE service_shift_id=? AND id=?
+      AND state='waiting' AND service_phase=? AND departed_at IS NULL`).get(shift,party,PARTY_CHAIN[0]!);
+    if(!waiting)return false;
+    // The same exit as leaving voluntarily releases tables, reserved cuts
+    // and any visit prepayment without completing a scored seating task.
+    this.expireVisits(now,shift,party);
+    this.coworkers.takeOver(shift,task);
+    return true;
+  }
+
+  // Make this call once at the stand, before an NPC starts the escort.
+  // Players can take the same party regardless of the line's current load.
+  private admitAtStand(shift:string,house:string,task:{id:string;party_id:string|null;context_json:string},now:number){
+    if(!task.party_id || this.rehearsal || !this.timedService)return true;
+    const {seating,escort,guestChallenge,practice}=JSON.parse(task.context_json);
+    if(escort || practice || guestChallenge || !seating || seating.guests<=4)return true;
+    const {capacity}=kitchenCapacity(this.db,this.registry,house);
+    const queued=Number(this.db.prepare(`SELECT COUNT(*) n FROM service_tasks WHERE service_shift_id=?
+      AND state IN ('open','claimed') AND activity_id='cook-heat-control'`).get(shift)!.n);
+    // Budget two rounds of mains. A hot side needs one pan per four
+    // portions, after setting aside any batches promised to other tables.
+    const {sideOrders,sidePans}=sideStatus(this.db,shift,now);
+    const hot=sideOrders.filter(s=>s.hot);
+    const ready=hot.reduce((n,s)=>n+Math.max(0,s.ready-s.needed),0);
+    const portions=Math.ceil(seating.guests*hot.length/Math.max(1,sideOrders.length));
+    const pans=sidePans.filter(p=>p.state==="cooking" && p.hot && !p.oven).length+Math.ceil(Math.max(0,portions-ready)/4);
+    if(queued+pans+seating.guests<=2*capacity)return true;
+    return !this.turnAway(shift,task.party_id,task.id,now);
+  }
+
+  // During setup there are no guest tickets. Reuse the normal carry, handwash
+  // and board timers, keeping the first batch available to a human on the line.
+  private openingKitchen(shift:string,house:string,opened:number,now:number){
+    // Owners decide how far to prep ahead and may still declare training.
+    if(!npcStaffEnabled(this.db,house) || !this.db.prepare("SELECT 1 FROM restaurants WHERE id=? AND is_npc=1").get(house))return;
+    const slots=this.crewSlots(shift);
+    const cooks=this.coworkers.roster(shift,house,slots).filter(p=>p.roleId==="cook");
+    if(!cooks.length)return;
+    const staffed=slots.some(s=>s.staffing!=="npc" && (s.roleId==="cook" || s.roleId==="chef"));
+    // Look for new deliveries periodically. Already-started jobs keep ticking.
+    const check=!staffed && Math.floor((now-opened)/1000)%10===1 && opened+PREP_MS-now>25_000;
+    let floor:ReturnType<typeof getLayout>|undefined;
+    const destination=(kind:"protein"|"produce")=>{
+      floor??=getLayout(this.db,this.registry,house,false);
+      if(!floor.walkIn)return;
+      return workStop(floor,this.registry,kind==="protein"?"sear":"prep",{},0)?.objectId;
+    };
+    // NPC kitchens open one pan of each garnish their menu will need.
+    const nextPack=()=>{
+      if(!destination("produce"))return;
+      const stock=pantry(this.db,house,true);
+      const {ingredients}=prepTargets(this.db,house,restaurantMenu(this.db,house),[],stock,now);
+      return stock.find(p=>p.whole && !p.portions && (ingredients[p.ingredient]?.needed??0)>=p.yieldCount)?.ingredient;
+    };
+    for(const [index,cook] of cooks.entries()){
+      const current=this.coworkers.working(shift,cook.slot);
+      if(!current && !check)continue;
+      const at=(stop:string)=>this.paths.at(shift,cook.slot,stop);
+      if(this.coworkers.washIfNeeded(shift,cook,now,()=>at("dish-machine")))continue;
+      const pack=!staffed && (current?.startsWith("opening/")?current.slice(8):!current && index===0?nextPack():undefined);
+      if(!current && !pack && this.coworkers.restock(shift,house,cook,now,new Set(),true,destination,true))continue;
+      const jobs=pack?[{id:"opening/"+pack,activity_id:"cook-knife-prep",party_id:null,priority:1,
+        created_at:opened,updated_at:opened,due_at:opened+PREP_MS,context_json:"{}"}]:[];
+      const done=this.coworkers.plan(shift,cook,jobs,now,()=>9000,at);
+      // Re-check the day's target after the walk in case a player got there first.
+      if(done && pack && pack===nextPack() &&
+          prepOpeningPack(this.db,house,shift,npcServerId(cook.slot),pack,now,cook.level)){
+        useStation(this.db,house,"prep",this.offerWipe(shift));
+        this.bump(shift);
+      }
+    }
+  }
+
   private simulateNpc(shiftId: string,readyBefore?:number): void {
     const shift = activeShift(this.db, shiftId);
     if(shift.state==="closing" || shift.service_mode!=="open" || !npcStaffEnabled(this.db,String(shift.restaurant_id)))return;
     const now=Date.now();
+    const mixing=new Set(this.db.prepare(`SELECT json_extract(context_json,'$.roundId') id FROM service_tasks
+      WHERE service_shift_id=? AND state IN ('open','claimed') AND json_extract(context_json,'$.freePour')=1
+      AND (state='claimed' OR updated_at>?)`).all(shiftId,now-60_000).map(r=>r.id));
     // The live tick supplies its input cutoff. Immediate service and
     // explicit single-step simulations retain their original fast-forward.
     const paced=this.timedService && !this.rehearsal && readyBefore!==undefined;
     const furnitureEffects = getFurnitureEffects(this.db, this.registry, shift.restaurant_id);
     // Finish pans already on the stove, even if a second human has just
     // clocked in or the server restarted. Ownership lives on the ticket.
-    const slots=this.db.prepare(`SELECT id,role_id roleId,slot_index slotIndex,staffing FROM duty_slots
-      WHERE service_shift_id=? ORDER BY role_id,slot_index`).all(shiftId) as any[];
+    const slots=this.crewSlots(shiftId);
     const team=this.coworkers.roster(shiftId,String(shift.restaurant_id),slots);
+    const mayServe=paced?serviceCoverage(this.db,shiftId,now,new Set(team.map(p=>npcServerId(p.slot)))):undefined;
+    // Leave an approaching server free to hear the guest's choice. After
+    // submission the visit leaves its ordering stage and work resumes.
+    const takingOrders=new Set<string>();
+    if(paced && this.walkToWork && this.db.prepare("SELECT 1 FROM shift_presences WHERE service_shift_id=? AND kind='guest' AND left_at IS NULL").get(shiftId)){
+      const servers=team.filter(p=>p.roleId==="server" || p.roleId==="manager")
+        .map(p=>({id:p.slot,staffing:"npc",npc:this.coworkers.display(shiftId,p)}));
+      approachVisitors(this.db,shiftId,servers);
+      for(const slot of servers)if("visitOrder" in slot.npc)takingOrders.add(slot.id);
+    }
     // A staffed NPC restaurant has a permanent line crew. Give each one
     // another pan to tend, shared fairly across every ticket. Hardware and
     // live players still occupy their actual burners.
     const permanentLine=paced && !!this.db.prepare("SELECT is_npc FROM restaurants WHERE id=?").get(shift.restaurant_id)?.is_npc;
-    const panLimit=(level:number)=>(level>=3?2:1)+Number(permanentLine);
+    let seating:ReturnType<typeof npcSeating>|undefined;
     const busy=new Map<string,number>();
     const watch=new Map<string,{applianceId:string;turning:boolean;due:number}>();
+    const operators=grillOperators(this.db,shiftId);
     let npcPans=0;
     const hot=this.db.prepare(`SELECT * FROM service_tasks WHERE service_shift_id=? AND owner_role_id='cook'
       AND state='claimed' AND claimed_by_character_id IS NULL AND json_extract(context_json,'$.npcPan')=1`)
@@ -3511,7 +4936,9 @@ export class LiveService extends EventEmitter {
           && !panFailure(step,ctx.panAt,ctx.panAt,now);
         if(!returning && now>=due && watch.get(chef.slot)?.due===due)watch.delete(chef.slot);
       }
-      if(now<due || returning){
+      // The NPC must also wait for the controls. An unattended pan keeps
+      // heating in the meantime and can still burn.
+      if(now<due || returning || (operators.has(ctx.burnerObjectId) && !panFailure(step,ctx.panAt,ctx.panAt,now))){
         if(chef)busy.set(chef.slot,(busy.get(chef.slot)??0)+1);
         npcPans++;
         continue;
@@ -3525,47 +4952,139 @@ export class LiveService extends EventEmitter {
     this.coworkers.watch(shiftId,watch);
     const coverage=new Map(this.db.prepare(`SELECT role_id,COUNT(*) AS n FROM shift_presences
       WHERE service_shift_id=? AND kind='employee' AND left_at IS NULL GROUP BY role_id`).all(shiftId).map(r=>[String(r.role_id),Number(r.n)]));
-    let floor:ReturnType<typeof getLayout>|undefined;
+    const pendingBar=paced && this.walkToWork && this.db.prepare("SELECT 1 FROM bar_glasses WHERE shift_id=? AND status='waiting'").get(shiftId);
+    // Bar, stock and cleaning routes read one physical floor per crew tick.
+    let floor=pendingBar?getLayout(this.db,this.registry,shift.restaurant_id,false):undefined;
+    const drinkJobs=floor?barJobs(this.db,shiftId,shift.restaurant_id,
+      barWells(floor,this.registry).map(w=>w.id),now,!!coverage.get("bartender")):[];
+    const stockDestination=(kind:"protein"|"produce")=>{
+      floor??=getLayout(this.db,this.registry,shift.restaurant_id,false);
+      if(!floor.walkIn)return;
+      return workStop(floor,this.registry,kind==="protein"?"sear":"prep",{},0)?.objectId;
+    };
     const station=(task:any,context:Record<string,unknown>)=>{
-      if(challengeKind(task)==="sear")return freeBurner(this.db,this.registry,shiftId).burnerObjectId;
+      if(task.barJob)return task.barJob.well;
+      if(task.sideJob)return task.sideJob.applianceId;
+      if(challengeKind(task)==="sear")return freeBurner(this.db,this.registry,shiftId,{operator:"npc"}).burnerObjectId;
       if(task.owner_role_id!=="dishwasher" && !context.surface)return;
       floor??=getLayout(this.db,this.registry,shift.restaurant_id,false);
       return workStop(floor,this.registry,challengeKind(task),context,task.phase_index);
     };
+    // One shared set of routes per tick. Only a change to the stove,
+    // the plating queue or the sides invalidates another cook's choice.
+    let sides:ReturnType<typeof sideWork>|undefined;
+    const sideRoutes=()=>{
+      if(!sides){
+        const allowStarts=!(coverage.has("cook") || coverage.has("chef")) ||
+          !!this.db.prepare(`SELECT 1 FROM service_tasks WHERE service_shift_id=? AND state IN ('open','claimed')
+            AND activity_id IN ('cook-heat-control','chef-plate-inspection') AND created_at<=?
+            AND json_array_length(context_json,'$.sideOrders')>0 LIMIT 1`).get(shiftId,now-15_000);
+        sides=sideWork(sideStatus(this.db,shiftId,now),now,operators,
+          ()=>freeBurner(this.db,this.registry,shiftId,{operator:"npc"}),allowStarts);
+      }
+      return sides;
+    };
+    const hasLineCrew=team.some(p=>p.roleId==="cook" || p.roleId==="chef");
+    // Keep someone at the door. Other idle bussers can collect clean
+    // loads or tied bags, leaving the wash crew on dirty work.
+    const runners=paced && this.walkToWork?team.filter(p=>p.roleId==="host-busser").slice(1,3):[];
+    let bins:ReturnType<typeof trashCounts>|undefined;
+    // Coworkers choose from the same ordered queue until one of them
+    // changes the database. Read once per role instead of copying every
+    // party's private order for each server. Manager relief also depends
+    // on the specific ticket already in that manager's hands.
+    const revision=this.db.prepare("SELECT total_changes() AS n");
+    const blocked=blockedTables(this.db,shiftId);
+    const waitingForHost=new Set<string>();
+    const open=this.db.prepare(`SELECT * FROM service_tasks WHERE service_shift_id = ?
+      AND (owner_role_id = ? OR (?=1 AND (id=? OR updated_at<=?))
+        OR (?=1 AND owner_role_id='dishwasher' AND (activity_id='dishwasher-clean-distribution'
+          OR (activity_id='dishwasher-scrape-waste' AND json_extract(context_json,'$.trashBag')=1))))
+      AND state = 'open' AND json_extract(context_json,'$.freePour') IS NOT 1
+      AND created_at<=? AND updated_at<=? AND (?=0 OR json_extract(context_json,'$.reorderStage') IS NOT 'call'
+        OR json_extract(context_json,'$.answeredAt')>0 OR created_at<=?)
+      ORDER BY priority DESC, due_at LIMIT ?`);
     for (const role of this.registry.content.roles.filter((entry) => entry.kind === "base")) {
       const working=coverage.get(role.id)??0;
       const peers=team.filter(person=>person.roleId===role.id);
       if(!peers.length)continue;
-      const capacity=peers.reduce((n,person)=>n+panLimit(person.level),0);
+      const capacity=peers.reduce((n,person)=>n+panLimit(person.level,permanentLine),0);
       // Let the assigned server approach first. A teammate can still cover
       // an unattended greeting before the two-minute target.
       const stand=paced && role.id==="server"
-        ? hostStand(this.db,shiftId,this.liveDutySlots(shiftId,furnitureEffects)):undefined;
+        ? this.seatingPlan(shiftId,floor??=getLayout(this.db,this.registry,shift.restaurant_id,false),furnitureEffects):undefined;
       const section=new Map(stand?.tables.map(row=>[row.partyId,
         stand.rotation.find(server=>server.id===row.greeterId)?.id??row.serverId]));
+      const includeHauls=role.id==="host-busser" && (runners.length>0 || peers.some(p=>this.coworkers.loaded(shiftId,p.slot)));
+      let queue:{revision:number,assignment:string|null,rows:any[]}|undefined;
       for(const person of paced?peers:peers.slice(0,1)){
+        if(takingOrders.has(person.slot))continue;
         if(watch.get(person.slot)?.turning && !this.coworkers.working(shiftId,person.slot))continue;
         // Query again after a colleague acts to respect actual stock and capacity.
         let hotLineBlocked:boolean|undefined;
         const current=this.coworkers.working(shiftId,person.slot);
         const relief=paced && this.walkToWork && role.id==="manager";
-        const candidates = this.db.prepare(`SELECT * FROM service_tasks WHERE service_shift_id = ?
-          AND (owner_role_id = ? OR (?=1 AND (id=? OR updated_at<=?)))
-          AND state = 'open' AND created_at<=? AND updated_at<=? AND (?=0 OR json_extract(context_json,'$.reorderStage') IS NOT 'call'
-            OR json_extract(context_json,'$.answeredAt')>0 OR created_at<=?)
-          ORDER BY priority DESC, due_at LIMIT ?`).all(shiftId,role.id,Number(relief),current??null,now-15_000,
-            paced?now:now-(working?15000:0),readyBefore??now,working,now-105000,paced||role.id==="cook"?-1:1) as any[];
+        const n=Number(revision.get()!.n),assignment=relief?current??null:null;
+        const runner=includeHauls && (runners.includes(person) || this.coworkers.loaded(shiftId,person.slot));
+        if(!queue || queue.revision!==n || queue.assignment!==assignment){
+          queue={revision:n,assignment,rows:open.all(shiftId,role.id,Number(relief),assignment,now-15_000,Number(includeHauls),
+            paced?now:now-(working?15000:0),readyBefore??now,working,now-105000,
+            paced || role.id==="cook" || role.id==="host-busser" && blocked.size?-1:1)};
+        }
+        const candidates=queue.rows;
         let stock:ReturnType<typeof drawerStock>|undefined;
-        const possible=candidates.filter(candidate=>{
-          if(relief && candidate.owner_role_id!==role.id)
-            return current===candidate.id || needsRelief(candidate,now,coverage.has(candidate.owner_role_id));
+        const shortages=new Set<string>();
+        const reservations={};
+        let possible=candidates.filter(candidate=>{
+          if(mixing.has(candidate.id) || candidate.context_json.includes('"barRound":true'))return false;
+          if(paced && candidate.activity_id===PARTY_CHAIN[0] && candidate.party_id &&
+              !this.coworkers.carrying(shiftId,candidate.id)){
+            seating??=npcSeating(this.db,this.registry,shiftId,shift.restaurant_id,now,team,permanentLine,
+              coverage.get("cook")??0,id=>this.coworkers.carrying(shiftId,id));
+            if(seating.held.has(candidate.id))return false;
+          }
+          if(blocked.size && candidate.activity_id===PARTY_CHAIN[0] && candidate.party_id &&
+              !this.coworkers.carrying(shiftId,candidate.id)){
+            if(waitingForHost.has(candidate.id))return false;
+            const decision=npcReservation(this.db,this.registry,shiftId,shift.restaurant_id,candidate,blocked,reservations);
+            // Drop stale walking destinations before the planner reads the
+            // new table. A party already following its host is committed.
+            if(decision!=="ready")this.coworkers.takeOver(shiftId,candidate.id);
+            if(decision==="wait"){
+              waitingForHost.add(candidate.id);
+              return false;
+            }
+            if(decision==="moved")this.bump(shiftId);
+          }
+          if(includeHauls && candidate.owner_role_id==="dishwasher")
+            return runner && (current===candidate.id || (!current && (!coverage.has("dishwasher") || now-candidate.updated_at>=15_000)));
+          if(paced && this.walkToWork && candidate.activity_id==="dishwasher-scrape-waste" &&
+            !candidate.action_count && current!==candidate.id && now-candidate.created_at<150_000){
+            const c=JSON.parse(candidate.context_json);
+            if(c.cleanup==="trash" && c.canId){
+              bins??=trashCounts(this.db,shiftId);
+              // A single scrap should not send a worker across the
+              // restaurant. Players can still sort at any fill level.
+              if((bins[c.canId as keyof typeof bins]??0)<8)return false;
+            }
+          }
+          if(candidate.owner_role_id==="dishwasher" && runners.length && current!==candidate.id && now-candidate.updated_at<8_000 &&
+            (candidate.activity_id==="dishwasher-clean-distribution" || candidate.context_json.includes('"trashBag":true')))return false;
+          const covering=relief && candidate.owner_role_id!==role.id;
+          if(covering && current!==candidate.id && !needsRelief(candidate,now,coverage.has(candidate.owner_role_id)))return false;
+          // The same grace applies to relief managers. Keep a tray already
+          // picked up in its carrier's hands. No restriction on player help.
+          if(mayServe && candidate.owner_role_id==="server" && candidate.party_id &&
+            !(current===candidate.id && this.coworkers.loaded(shiftId,person.slot)) &&
+            !mayServe(npcServerId(person.slot),candidate.party_id,Math.max(candidate.created_at,candidate.updated_at)))return false;
           // First refusal applies to new and released work, never a tray
           // that's already moving when a player comes back to the shift.
-          if(paced && current!==candidate.id){
+          if(paced && !covering && current!==candidate.id){
             const age=now-Math.max(candidate.created_at,candidate.updated_at);
             if(working && age<15_000)return false;
             const assigned=section.get(candidate.party_id);
-            if(assigned && assigned!==npcServerId(person.slot)){
+            if(assigned && assigned!==npcServerId(person.slot) &&
+              !(assigned.startsWith("npc/") && this.coworkers.continues(shiftId,person.slot,candidate,now))){
               // Call for help sooner on a hot plate than a fresh order.
               const grace=candidate.activity_id==="server-contextual-greeting"?60_000:
                 candidate.activity_id==="server-delivery-seat-match"?10_000:
@@ -3575,33 +5094,82 @@ export class LiveService extends EventEmitter {
           }
           if((candidate.activity_id==="dishwasher-clean-inspection" || candidate.activity_id==="host-busser-restroom-entry-standard") &&
              ((paced && now-candidate.created_at<60000) || inUse(this.db,shiftId,JSON.parse(candidate.context_json).surface)))return false;
+          if(paced && this.walkToWork && candidate.activity_id==="cook-knife-prep"){
+            const ingredient=missingProduce(this.db,String(shift.restaurant_id),JSON.parse(candidate.context_json));
+            if(ingredient){shortages.add(ingredient);return false;}
+          }
+          if(candidate.activity_id==="chef-plate-inspection" && !sidesReady(this.db,shiftId,JSON.parse(candidate.context_json),now))return false;
           if(challengeKind(candidate)!=="sear")return true;
-          if((busy.get(person.slot)??0)>=panLimit(person.level))return false;
-          hotLineBlocked??=npcPans>=capacity ||
-            !kitchenStatus(this.db,this.registry,shiftId,shift.restaurant_id).available;
+          if((busy.get(person.slot)??0)>=panLimit(person.level,permanentLine))return false;
+          if(hotLineBlocked===undefined){
+            const kitchen=kitchenStatus(this.db,this.registry,shiftId,shift.restaurant_id);
+            hotLineBlocked=npcPans>=capacity || !kitchen.appliances.some(a=>!operators.has(a.id) &&
+              kitchen.burners.filter(b=>b.applianceId===a.id).length<a.count);
+          }
           if(hotLineBlocked)return false;
           if(candidate.phase_index!==0)return true;
           const context=JSON.parse(candidate.context_json);
-          const protein=proteinFor(context.menuId,context.course,context.tomato);
+          const protein=proteinFor(context.menuId,context.course,context.tomato,context.board);
           if(!protein || context.proteinUsed)return true;
           stock??=drawerStock(this.db,String(shift.restaurant_id));
-          return stock.some(row=>row.protein===protein && row.portions>0);
+          if(stock.some(row=>row.protein===protein && row.portions>0))return true;
+          shortages.add(protein);
+          return false;
         });
-        const helper=relief?{...person,level:Math.max(1,person.level-1)}:person;
+        if(paced && this.walkToWork && (role.id==="cook" || role.id==="chef" || relief && !hasLineCrew)){
+          const {routes,preparing}=sideRoutes();
+          if(preparing.has("npc:"+person.slot)){
+            this.coworkers.stayAtPrep(shiftId,person.slot,now);
+            continue;
+          }
+          for(const route of routes)
+            if(route.sideJob.action!=="prep" || !busy.has(person.slot))possible.push(route);
+        }
+        if(role.id==="bartender" || (role.id==="server" && !team.some(p=>p.roleId==="bartender")))
+          possible.push(...drinkJobs);
+        if(runner && !current && possible.some(t=>t.owner_role_id==="host-busser"))
+          possible=possible.filter(t=>t.owner_role_id==="host-busser");
+        const helping=runner && possible.some(t=>t.owner_role_id==="dishwasher");
+        const helper=relief || helping?{...person,level:Math.max(1,person.level-1)}:person;
         // Stay on dirty work through a backlog, then rinse before switching
         // back to service. A cook can still break off to rescue a hot pan.
         const dirtyWork=possible.length && possible.every(t=>t.owner_role_id==="dishwasher" && t.activity_id!=="dishwasher-clean-distribution" || t.activity_id===PREBUS);
         if(paced && (!dirtyWork || current==="wash/"+person.slot) &&
           this.coworkers.washIfNeeded(shiftId,person,now,this.walkToWork?()=>this.paths.at(shiftId,person.slot,"dish-machine"):undefined))continue;
-        const task=paced?this.coworkers.plan(shiftId,helper,possible,now,t=>this.npcWorkMs(t),
-          this.walkToWork?stop=>this.paths.at(shiftId,person.slot,stop):undefined,station):possible[0];
+        // Keep hot pans and existing hauls with their operators. Idle cooks
+        // can stock the line between orders. Relief follows the same route
+        // if a ticket is blocked and no cook can bring the ingredients.
+        if(paced && this.walkToWork && !current && !busy.has(person.slot) &&
+            (shortages.size || (role.id==="cook" && !possible.length)) &&
+            this.coworkers.restock(shiftId,String(shift.restaurant_id),person,now,shortages,!shortages.size,stockDestination))continue;
+        const task=paced?this.coworkers.plan(shiftId,helper,possible,now,t=>t.barJob?.ms??(t.sideJob?3000:this.npcWorkMs(t)),
+          this.walkToWork?stop=>this.paths.at(shiftId,person.slot,stop):undefined,station,
+          t=>this.admitAtStand(shiftId,shift.restaurant_id,t,now)):possible[0];
         if(!task)continue;
+        if((!paced || !this.walkToWork) && task.activity_id===PARTY_CHAIN[0] &&
+            !this.admitAtStand(shiftId,shift.restaurant_id,task,now))continue;
+        if(task.barJob){
+          transaction(this.db,()=>npcMix(this.db,shiftId,shift.restaurant_id,npcServerId(person.slot),
+            helper.level,task.barJob,now,(party,c)=>this.barTray(shiftId,party,c)));
+          this.bump(shiftId);
+          continue;
+        }
+        if(task.sideJob){
+          const pan=makeSide(this.db,this.registry,shiftId,"npc:"+person.slot,task.sideJob,now);
+          if(!pan.hot)this.coworkers.stayAtPrep(shiftId,person.slot,now);
+          this.bump(shiftId);
+          sides=undefined;
+          continue;
+        }
+        if(task.owner_role_id==="cook" || task.owner_role_id==="chef")sides=undefined;
         if(paced && challengeKind(task)==="sear"){
           npcPans++;
           transaction(this.db,()=>{
             const context=JSON.parse(task.context_json);
-            const place=freeBurner(this.db,this.registry,shiftId);
-            if(visualChallenge(task,context).recipe?.portion)takeCut(this.db,shift.restaurant_id,context,undefined,
+            const place=freeBurner(this.db,this.registry,shiftId,{operator:"npc"});
+            const meal=visualChallenge(task,context).recipe;
+            if(meal?.sideCooking)context.sideStartedAt??=now;
+            if(meal?.portion)takeCut(this.db,shift.restaurant_id,context,undefined,
               {shift:shiftId,worker:npcServerId(person.slot),at:now});
             const table=task.party_id && this.db.prepare("SELECT table_label FROM parties WHERE id=?").get(task.party_id)?.table_label;
             Object.assign(context,place,{npcPan:true,npcSlot:person.slot,npcLevel:person.level,panAt:now,visualStartedAt:now,visual:true,
@@ -3612,15 +5180,19 @@ export class LiveService extends EventEmitter {
               watch.set(person.slot,{applianceId:place.burnerObjectId,turning:false,due:Infinity});
             this.bump(shiftId);
           });
-        }else this.finishNpcWork(task,shift.restaurant_id,furnitureEffects,paced?helper.level:3,person);
+        }else this.finishNpcWork(task,shift.restaurant_id,furnitureEffects,paced?helper.level:3,person,true);
       }
     }
   }
 
-  private finishNpcWork(task:any,restaurant:string,furnitureEffects:FurnitureEffectsSummary,level:number,person?:{slot:string;name:string}):void {
+  private finishNpcWork(task:any,restaurant:string,furnitureEffects:FurnitureEffectsSummary,level:number,person?:{slot:string;name:string},arrivalChecked=false):void {
     const activity = this.registry.activityById.get(task.activity_id);
     if (!activity) return;
     const shiftId=String(task.service_shift_id),now=Date.now();
+    if(!arrivalChecked && task.activity_id===PARTY_CHAIN[0] && task.party_id){
+      const blocked=blockedTables(this.db,shiftId);
+      if(blocked.size && npcReservation(this.db,this.registry,shiftId,restaurant,task,blocked)==="wait")return;
+    }
     const context = { ...json<Record<string, unknown>>(task.context_json, {}) };
     const rivalry = isRivalryMetadata(context.rivalry) && context.rivalry.status === "active" ? context.rivalry : null;
     const rivalryAction = rivalry ? calculateRivalryActionEffect(rivalry, { controlled: true, offRole: false }) : null;
@@ -3651,9 +5223,10 @@ export class LiveService extends EventEmitter {
     const waitingForDrinks=greeting && now<Number(context.drinkReadyAt);
     const end=context.npcPan || waitingForDrinks?task.phase_index+1:count;
     const remaining = Array.from({length:end-task.phase_index},(_,i)=>
-      activity.phases[Math.min(task.phase_index+i,activity.phases.length-1)]!).map((phase) => ({
+      activity.phases[Math.min(task.phase_index+i,activity.phases.length-1)]!).map((phase,i) => ({
       phaseId: phase.id,
       action: phase.actions[0],
+      order:challenge.conversation?orderLine(i?visualChallenge({...task,phase_index:task.phase_index+i},context):challenge,context):undefined,
       score,
       npc: true, npcLevel:level,
       ...(person && task.activity_id==="server-contextual-greeting"?{npcId:npcServerId(person.slot),npcName:person.name}:{}),
@@ -3709,20 +5282,28 @@ export class LiveService extends EventEmitter {
       const handler=this.timedService && !this.rehearsal && (person || context.npcSlot)
         ?npcServerId(person?.slot??String(context.npcSlot)):null;
       if(handler){
-        tableWork(this.db,task,context,handler,now,true);
+        if(!context.deferredOrder)tableWork(this.db,task,context,handler,now,true);
         hygieneStep(this.db,task,context,handler,now,true);
       }
+      delete context.deferredOrder;
       if(context.cleanup==="dishes" && context.separateStorage){
         context.washPieces=washLoad(this.db,shiftId,task.id,challengeKind(task)==="rack",context,now,true);
         for(let phase_index=task.phase_index;phase_index<count;phase_index++){
           const board=visualChallenge({...task,phase_index},context);
           if(board.stains){
-            const power=board.stains.power+level*8;
-            const hp=board.stains.hp.reduce((sum,h)=>sum+Math.min(65,Math.max(0,h-power)),0);
+            const power=(board.stains.pan?board.stains.scour:board.stains.power)+level*8;
+            const rinse=board.stains.machine??0;
+            // The coworker scrubs until the remaining soil can be rinsed off.
+            const hp=board.stains.hp.reduce((sum,h)=>{
+              const passes=Math.max(1,Math.ceil((h-rinse)/power));
+              return sum+Math.max(0,h-passes*power);
+            },0);
             this.washWear(shiftId,hp,board.sequence.length,now);
           }
         }
       }
+      if(task.activity_id==="cook-knife-prep" && task.party_id && !this.rehearsal)
+        prepToOrder(this.db,restaurant,context,now,score,shiftId);
       if(context.npcPan){
         for(const key of ["npcPan","npcSlot","npcLevel","visual","visualStartedAt","panAt","panLabel","burner","burnerObjectId","burnerPosition"])
           delete context[key];
@@ -3809,29 +5390,36 @@ export class LiveService extends EventEmitter {
       FROM shift_presences p JOIN service_shifts s ON s.id = p.service_shift_id
       WHERE s.restaurant_id = ? AND p.character_id <> ? AND p.left_at IS NULL`)
       .all(restaurantId, characterId) as any[];
+    // Score each walkable cell once. A full house can have several thousand
+    // cells and dozens of doors. Resolve the live furniture positions once
+    // per arrival, even if every doorway is occupied.
     const candidates = this.db.prepare(`SELECT grid_x AS x, grid_y AS y
-      FROM floor_cells WHERE restaurant_id = ? AND walkable = 1`).all(restaurantId) as any[];
-    candidates.sort((left, right) => {
-      const distance = (candidate: any): number => Math.min(...preferred.map((target) => (
-        Math.abs(Number(candidate.x) + 0.5 - target.x) + Math.abs(Number(candidate.y) + 0.5 - target.y)
-      )));
-      return distance(left) - distance(right) || Number(left.y) - Number(right.y) || Number(left.x) - Number(right.x);
-    });
+      FROM floor_cells WHERE restaurant_id = ? AND walkable = 1`).all(restaurantId);
+    const objects=this.obstacles(restaurantId);
+    let best:{x:number;y:number}|undefined,nearest=Infinity;
     for (const candidate of candidates) {
       const x = Number(candidate.x) + 0.5;
       const y = Number(candidate.y) + 0.5;
-      if (this.collides(restaurantId, x, y)) continue;
+      let distance=Infinity;
+      for(const target of preferred)distance=Math.min(distance,Math.abs(x-target.x)+Math.abs(y-target.y));
+      if(distance>nearest || (distance===nearest && best && (y>best.y || (y===best.y && x>=best.x))))continue;
       if (occupied.some((other) => Math.hypot(x - Number(other.x), y - Number(other.y)) < 0.8)) continue;
-      return { x, y };
+      if (this.collides(restaurantId,x,y,objects)) continue;
+      best={x,y};
+      nearest=distance;
     }
+    if(best)return best;
     throw new ApiError(409, "This restaurant has no safe, walkable entry point. Move furniture away from a door before opening the shift.");
   }
 
-  private collides(restaurantId: string, x: number, y: number): boolean {
-    const objects = this.db.prepare(`SELECT o.definition_id,o.rotation,COALESCE(t.x,o.grid_x) AS grid_x,COALESCE(t.y,o.grid_y) AS grid_y
+  private obstacles(restaurantId:string) {
+    return this.db.prepare(`SELECT o.definition_id,o.equipment_rank,o.rotation,COALESCE(t.x,o.grid_x) AS grid_x,COALESCE(t.y,o.grid_y) AS grid_y
       FROM object_instances o LEFT JOIN active_table_slides t ON t.object_id=o.id WHERE o.restaurant_id=?`).all(restaurantId) as any[];
+  }
+
+  private collides(restaurantId: string, x: number, y: number,objects=this.obstacles(restaurantId)): boolean {
     for (const object of objects) {
-      const definition = this.registry.furnitureById.get(object.definition_id);
+      const definition = ranked(this.registry.furnitureById.get(object.definition_id),object.equipment_rank);
       if (!definition) continue;
       const width = object.rotation === 90 || object.rotation === 270 ? definition.height : definition.width;
       const height = object.rotation === 90 || object.rotation === 270 ? definition.width : definition.height;
@@ -3840,9 +5428,15 @@ export class LiveService extends EventEmitter {
     return false;
   }
 
-  private tick(): void {
+  private tick(lateMs=0): void {
+    serverTiming.measure("tick",()=>this.advanceTick(),lateMs);
+  }
+
+  private advanceTick():void{
     const now = Date.now();
+    serverTiming.stage("inputs");
     if(this.clockedTicks)this.emit("input-tick",now);
+    serverTiming.stage("stores");
     this.checkStores(now);
     this.expireVisits(now);
     // The next batch can still contain a click within the 150 ms grace
@@ -3855,8 +5449,10 @@ export class LiveService extends EventEmitter {
     this.snapshotAccumulator += delta;
     this.spawnAccumulator += delta;
     this.ecologyAccumulator += delta;
+    serverTiming.stage("movement");
     for (const shiftId of this.cookingShifts) this.expirePans(shiftId,now);
     this.applyMovement(delta);
+    serverTiming.stage("shifts");
     const expired = this.db.prepare("SELECT id FROM service_shifts WHERE state IN ('crew-call','open','closing') AND closes_at <= ?").all(settledThrough) as any[];
     for (const row of expired) this.advanceClosing(row.id,now);
     if(this.estimateRivals)this.retireEmptyNpcShifts(now);
@@ -3865,31 +5461,38 @@ export class LiveService extends EventEmitter {
     // Carry the full service window through a late tick or host restart.
     for(const row of shifts){
       if(row.closes_at<=now || row.state!=="open" || row.service_mode!=="open")continue;
+      if(this.walkToWork && !this.rehearsal)barCleanup(this.db,row.id,now);
       if(this.db.prepare(`UPDATE service_tasks SET state='open',due_at=?+(due_at-created_at),created_at=?,updated_at=?
         WHERE service_shift_id=? AND state='dining' AND created_at<=?`).run(now,now,now,row.id,now).changes)this.bump(row.id);
     }
     if (this.simulationAccumulator >= .99) {
+      serverTiming.stage("service");
       this.simulationAccumulator = Math.max(0,this.simulationAccumulator-1);
       // An HTTP join without a live socket must not monopolize a duty slot.
       for (const p of this.db.prepare(`SELECT p.* FROM shift_presences p JOIN service_shifts s ON s.id=p.service_shift_id
         WHERE p.left_at IS NULL AND s.closes_at>? AND p.last_seen_at<=?`).all(now,now-90000))
         transaction(this.db,()=>this.releasePresence(p,Number(p.last_seen_at)+90000));
       for (const row of shifts) {
+        if(row.state==="open" && row.service_mode==="prep" && row.closes_at>now &&
+            this.walkToWork && this.timedService && !this.rehearsal)
+          serverTiming.measure("npc",()=>this.openingKitchen(row.id,row.restaurant_id,row.opened_at,now));
         if(row.closes_at<=now || row.state==="closing" || row.service_mode!=="open")continue;
         if(row.state==="open" && this.timedService && !this.rehearsal &&
            restroomTick(this.db,row.id,row.restaurant_id,now,
-             ()=>restroomAccessible(getLayout(this.db,this.registry,row.restaurant_id,false),this.registry.furnitureById),
+             ()=>accessibleStalls(getLayout(this.db,this.registry,row.restaurant_id,false),this.registry.furnitureById),
              this.offerWipe(row.id),party=>this.refillCleanup(row.id,party)))this.bump(row.id);
         if(row.state==="open" && this.timedService && !this.rehearsal && inspectionTick(this.db,row,now)){
           this.balances.delete(row.id);
           this.bump(row.id);
         }
+        this.automaticOrders(row.id,now);
         // Give the crew one input interval before NPCs take new or returned work.
-        this.simulateNpc(row.id,now-1000);
+        serverTiming.measure("npc",()=>this.simulateNpc(row.id,now-1000));
         this.db.prepare("UPDATE parties SET patience = MAX(0, patience - 0.5) WHERE service_shift_id = ? AND departed_at IS NULL AND EXISTS (SELECT 1 FROM service_tasks t WHERE t.party_id = parties.id AND t.state IN ('open','claimed') AND t.due_at < ?)").run(row.id, now);
         this.db.prepare("UPDATE duty_slots SET handoff_state = 'steady', updated_at = ? WHERE service_shift_id = ? AND handoff_state IN ('joining','leaving') AND updated_at < ?").run(now, row.id, now - 3000);
       }
     }
+    serverTiming.stage("arrivals");
     if (this.spawnAccumulator >= 8) {
       this.spawnAccumulator = 0;
       for (const row of shifts) if(row.closes_at>now && row.state!=="closing" && row.service_mode==="open")this.fillRoleQueues(row.id);
@@ -3904,24 +5507,63 @@ export class LiveService extends EventEmitter {
       for(const region of regions){
         const id=String(region.id);
         if(pulse*6%regionalTime(id,now).arrivalSeconds===0){
-          const roll=Math.random();
-          this.allocateCustomers(id,roll<.94?1+Math.floor(roll*5/.94):Math.min(16,6+Math.floor((roll-.94)*11/.06)),true);
+          this.allocateCustomers(id,walkInPartySize(Math.random()),true);
         }
       }
     }
     if (this.clockedTicks || this.snapshotAccumulator >= 1 / this.snapshotRate - .01) {
+      serverTiming.stage("broadcast");
       this.snapshotAccumulator = Math.max(0,this.snapshotAccumulator-1/this.snapshotRate);
       for (const row of shifts) this.emitSnapshot(row.id);
     }
     if (!this.rehearsal && this.ecologyAccumulator >= 60) {
+      serverTiming.stage("ecology");
       this.ecologyAccumulator = 0;
       this.runNpcEcology();
     }
   }
 
   // Admission fixes the deadline through every course, reorder, reconnect and server restart.
+  // Collect one pan per unfinished recipe when service actually ends,
+  // even if the first cook has stepped away between heat stages.
+  private clearHotLine(shift:string,at:number,party?:string){
+    if(!party)clearSides(this.db,shift,at);
+    const resting=clearHeld(this.db,shift,at,party);
+    const used=this.db.prepare(`SELECT t.id,t.activity_id,t.owner_role_id,t.claimed_by_character_id worker,p.special_guest
+      FROM service_tasks t LEFT JOIN parties p ON p.id=t.party_id
+      WHERE t.service_shift_id=? AND (? IS NULL OR t.party_id=?) AND t.owner_role_id='cook' AND t.state IN ('open','claimed')
+        AND (json_extract(t.context_json,'$.panAt') IS NOT NULL OR t.phase_index>0
+          OR json_extract(t.context_json,'$.proteinUsed') IS NOT NULL)
+        AND NOT COALESCE(json_extract(t.context_json,'$.practice'),0)`).all(shift,party??null,party??null);
+    let count=resting;
+    for(const pan of used){
+      if(challengeKind({owner_role_id:"cook",activity_id:String(pan.activity_id)})!=="sear")continue;
+      if(pan.worker)this.rounds.panFinished(shift,String(pan.worker),String(pan.id));
+      if(pan.special_guest==="friend")continue;
+      finishWork(this.db,shift,"cook-heat-control",null,0,undefined,1,String(pan.id),at);
+      count++;
+    }
+    return count;
+  }
+
   private expireVisits(now:number,onlyShift?:string,leaving?:string) {
     if(this.rehearsal)return;
+    if(this.timedService)expireItems(this.db,now,onlyShift,{
+      pan:(shift,worker,id)=>this.rounds.panFinished(shift,worker,id),
+      release:(shift,id)=>{
+        this.coworkers.takeOver(shift,id);
+        this.balances.delete(shift);
+        this.bump(shift);
+      },
+      resume:(task,c)=>{
+        this.refillCleanup(task.service_shift_id);
+        if(c.barExtra){
+          if(this.db.prepare("SELECT service_phase FROM parties WHERE id=?").get(task.party_id)?.service_phase==="awaiting-delivery")
+            this.advanceParty(task.party_id,"server-dessert-check-read");
+        }else if(c.reorderStage)this.advanceReorder(task,{...c,reorderStage:"deliver"});
+        else this.advanceParty(task.party_id,"server-delivery-seat-match",c);
+      }
+    });
     const due=this.db.prepare(`SELECT p.*,s.restaurant_id,t.object_id FROM service_shifts s
       JOIN parties p ON p.service_shift_id=s.id LEFT JOIN party_tables t ON t.party_id=p.id
       WHERE s.state='open' AND s.service_mode='open' AND p.departed_at IS NULL AND p.state<>'walked-out'
@@ -3938,18 +5580,13 @@ export class LiveService extends EventEmitter {
         const left=paid?"departed":"walked-out";
         this.db.prepare("UPDATE parties SET state=?,service_phase=?,departed_at=? WHERE id=?")
           .run(left,left,paid?at:null,id);
-        const hot=this.db.prepare(`SELECT id,claimed_by_character_id AS worker FROM service_tasks
-          WHERE party_id=? AND state='claimed' AND json_extract(context_json,'$.panAt') IS NOT NULL`).all(id);
+        const hot=this.clearHotLine(shift,at,id);
         this.db.prepare(`UPDATE service_tasks SET state='expired',claimed_by_character_id=NULL,updated_at=?,
           context_json=json_remove(context_json,'$.panAt','$.panAttended','$.panRotation','$.burner','$.burnerObjectId',
             '$.burnerPosition','$.panLabel','$.npcPan','$.npcSlot','$.npcLevel')
           WHERE party_id=? AND state IN ('open','claimed','dining','deferred')`).run(at,id);
-        for(const pan of hot){
-          if(pan.worker)this.rounds.panFinished(shift,String(pan.worker),String(pan.id));
-          if(p.special_guest!=="friend")finishWork(this.db,shift,"cook-heat-control",null,0,undefined,1,String(pan.id),at);
-        }
         const cleared=busTable(this.db,shift,id);
-        if(cleared || hot.length)this.refillCleanup(shift,id);
+        if(cleared || hot)this.refillCleanup(shift,id);
         // Waiting parties never used their chairs. The last request follows an actual reset.
         if(this.timedService && p.object_id && p.special_guest!=="friend" && p.state!=="waiting" && p.service_phase!=="last-request")
           turnTables(this.db,id,String(p.restaurant_id),{tableObjectId:String(p.object_id),seats:Number(p.size),label:String(p.table_label)},this.offerWipe(shift),
@@ -4002,6 +5639,7 @@ export class LiveService extends EventEmitter {
       }
       // Include the last uncollected dishes in the relief quote even if
       // the final worker left. The fast-close path also needs walkouts.
+      if(shift.service_mode!=="training")this.clearHotLine(shiftId,shift.closes_at);
       busTable(this.db,shiftId);
       for(const worker of new Set(carriedDishes(this.db,shiftId).map(t=>t.workerId)))dropDishes(this.db,shiftId,worker);
       this.db.prepare("UPDATE parties SET state='walked-out' WHERE service_shift_id=? AND departed_at IS NULL").run(shiftId);
@@ -4015,6 +5653,7 @@ export class LiveService extends EventEmitter {
     if(shift.state!=="closing") {
       transaction(this.db,()=>{
         this.db.prepare("UPDATE service_shifts SET state='closing',version=version+1 WHERE id=?").run(shiftId);
+        this.db.prepare("UPDATE bar_glasses SET status='void',slot=NULL WHERE shift_id=? AND status NOT IN ('served','void')").run(shiftId);
         // Unfinished tables leave without generating a paid cover. Only the
         // real outstanding work remains available for the closing crew.
         this.db.prepare(`UPDATE service_tasks SET state='expired',claimed_by_character_id=NULL,updated_at=?,
@@ -4035,6 +5674,8 @@ export class LiveService extends EventEmitter {
     const closed = transaction(this.db, () => {
       const shift = this.db.prepare("SELECT * FROM service_shifts WHERE id = ?").get(shiftId) as any;
       if (!shift || shift.state === "closed") return false;
+      returnStock(this.db,shiftId);
+      clearHeld(this.db,shiftId,now);
       closeVisits(this.db,shiftId);
       // Training and forced closures can still have employees on the clock.
       // End the intervals before calculating settlement or rolling hourly loot.
@@ -4059,6 +5700,7 @@ export class LiveService extends EventEmitter {
         context_json=json_remove(context_json,'$.panAt','$.panAttended','$.panRotation','$.burner','$.burnerObjectId','$.burnerPosition','$.panLabel')
         WHERE service_shift_id=? AND state IN ('open','claimed','dining')`).run(now,shiftId);
       this.db.prepare("UPDATE service_shifts SET state = 'closed', closed_at = ?, version = version + 1 WHERE id = ?").run(now, shiftId);
+      this.db.prepare("UPDATE bar_glasses SET status='void',slot=NULL WHERE shift_id=? AND status NOT IN ('served','void')").run(shiftId);
       this.db.prepare("UPDATE shift_presences SET left_at = COALESCE(left_at, ?), last_seen_at = ? WHERE service_shift_id = ?").run(now, now, shiftId);
       this.db.prepare("UPDATE duty_slots SET occupant_character_id = NULL, staffing = 'npc', handoff_state = 'steady', updated_at = ? WHERE service_shift_id = ?").run(now, shiftId);
       return true;
@@ -4071,6 +5713,8 @@ export class LiveService extends EventEmitter {
     this.rounds.close(shiftId);
     this.motion.close(shiftId);
     this.paths.clear(shiftId);
+    this.diningTurns.clear(shiftId);
+    this.crewRequests.clear(shiftId);
     this.coworkers.close(shiftId);
     for (const key of this.atGrill) if(key.startsWith(shiftId+":"))this.atGrill.delete(key);
     for (const key of this.bufferedCooks) if(key.startsWith(shiftId+":"))this.bufferedCooks.delete(key);
@@ -4122,7 +5766,13 @@ export class LiveService extends EventEmitter {
     const npcWages=separatePayroll && shift.service_mode!=="training" && npcStaffEnabled(this.db,shift.restaurant_id)?payroll.npc:0;
     const base=operatingResult({covers,hours,demand:terms.demand,liveService:this.timedService && !this.rehearsal,separatePayroll,
       costIndex:location.costIndex,supplyPressure,quality:taskQuality,revenueBonus:furnitureEffects.serviceModifiers.revenue});
-    const revenue=base.revenue+menuSales+checkPremium(base.revenue,covers,rushCovers)+Math.round(.05*rushMenuSales)+bonuses.sales+orders.sales;
+    const credits=Number(this.db.prepare(`SELECT SUM(q.credit_cents) AS cents FROM checkin_requests q
+      JOIN parties p ON p.id=q.party_id WHERE p.service_shift_id=? AND p.departed_at IS NOT NULL
+      AND q.kind='credit' AND q.resolved_at IS NOT NULL`).get(shiftId)?.cents??0);
+    const refused=Number(this.db.prepare(`SELECT SUM(f.credit_cents) cents FROM order_refusals f
+      JOIN parties p ON p.id=f.party_id WHERE p.service_shift_id=? AND p.departed_at IS NOT NULL`).get(shiftId)?.cents??0);
+    const pos=this.walkToWork && !this.rehearsal?posAdjustment(this.db,shiftId):0;
+    const revenue=Math.max(0,base.revenue+menuSales+checkPremium(base.revenue,covers,rushCovers)+Math.round(.05*rushMenuSales)+bonuses.sales+orders.sales-credits-refused+pos);
     // Portions were paid for on delivery order. Credit only ingredients
     // included in an actual supply charge. Unserved waste stays a cost.
     const prepaid=this.db.prepare(`SELECT
@@ -4182,15 +5832,16 @@ export class LiveService extends EventEmitter {
       this.db.prepare("INSERT INTO ledger_entries (id,restaurant_id,category,amount_cents,reference_type,reference_id,created_at) VALUES (?,?,'loan-payment',?,'shift',?,?)")
         .run(newId("ledger"),shift.restaurant_id,-instalment,shiftId,now);
     }
+    if(!this.rehearsal && revenue>0)rollEquipmentReward(this.db,shift.restaurant_id,shiftId);
     this.advanceFurnitureWear(shift.restaurant_id, now);
   }
 
   private advanceFurnitureWear(restaurantId: string, now: number): void {
-    const objects = this.db.prepare("SELECT id, definition_id, state, wear FROM object_instances WHERE restaurant_id = ? ORDER BY id").all(restaurantId) as any[];
+    const objects = this.db.prepare("SELECT id, definition_id, equipment_rank, state, wear FROM object_instances WHERE restaurant_id = ? AND id NOT GLOB 'pos_*' ORDER BY id").all(restaurantId) as any[];
     const exposure=impact(property(this.db,restaurantId)).wear;
     const update = this.db.prepare("UPDATE object_instances SET wear = ?, state = ?, updated_at = ? WHERE id = ?");
     for (const object of objects) {
-      const definition = this.registry.furnitureById.get(object.definition_id) as any;
+      const definition = ranked(this.registry.furnitureById.get(object.definition_id),object.equipment_rank);
       if (!definition) continue;
       const configuredWear = Number(definition.wearPerShift ?? (100 / Math.max(20, Number(definition.breakageHorizonShifts) || 500)));
       const wearPerShift = clamp(Number.isFinite(configuredWear) ? configuredWear : 0.2, 0.01, 5);
@@ -4209,10 +5860,17 @@ export class LiveService extends EventEmitter {
       WHERE r.is_npc = 1 AND r.status = 'active'
         AND (r.treasury_cents < -250000 OR r.rating < 2.1 OR r.sanitation < 18)
         AND NOT EXISTS (SELECT 1 FROM service_shifts s WHERE s.restaurant_id = r.id AND s.state IN ('crew-call','open','closing'))`).all() as any[];
+    const successor=doomed.length?transaction(this.db,()=>{
+      const now=Date.now();
+      const close=this.db.prepare("UPDATE restaurants SET status='failed',closed_at=? WHERE id=?");
+      for(const restaurant of doomed)close.run(now,restaurant.id);
+      closeNpcJobs(this.db);
+      return replaceFlagship(this.db,now);
+    }):undefined;
     for (const restaurant of doomed) {
-      this.db.prepare("UPDATE restaurants SET status = 'failed', closed_at = ? WHERE id = ?").run(Date.now(), restaurant.id);
       this.emit("restaurant-failed", { restaurantId: restaurant.id, regionId: restaurant.region_id, generation: restaurant.generation });
     }
+    if(successor)this.emit("restaurant-sprouted",successor);
     const regions = this.db.prepare(`SELECT rg.*,
       (SELECT COUNT(*) FROM restaurants r WHERE r.region_id = rg.id AND r.status = 'active' AND r.is_npc = 1) AS npc_count,
       (SELECT COUNT(*) FROM restaurants r WHERE r.region_id = rg.id AND r.status = 'active') AS active_count
@@ -4242,6 +5900,14 @@ export class LiveService extends EventEmitter {
 
   private emitSnapshot(shiftId: string): void {
     if(this.batchShift===shiftId)return;
-    try { this.emit("snapshot", shiftId, this.snapshot(shiftId)); } catch (error) { this.emit("error", error); }
+    const prior=this.publishing;
+    try {
+      const frame=this.snapshot(shiftId);
+      this.publishing={frame,cache:new Map()};
+      this.emit("snapshot",shiftId,frame);
+    } catch (error) {
+      if(this.listenerCount("error"))this.emit("error",error);
+      else reportFailure("live.snapshot",error);
+    } finally {this.publishing=prior;}
   }
 }

@@ -33,22 +33,70 @@ func visible_change(a: Image,b: Image) -> bool:
 	print("Surface change visible at ",changed," of ",samples," samples")
 	return changed > samples*.001
 
-func check_surfaces(panel) -> bool:
-	var preview = panel.scene
-	if not preview.camera_button.visible:return false
+func capped_quality(panel) -> bool:
+	panel.tabs.Quality.pressed.emit()
 	var end_y: float = panel.presets.High.get_rect().end.y
 	for key in Video.QUALITY:
-		var row = panel.rows[key]
+		var choices:=Video.choices(key)
+		var row:Dictionary=panel.rows[key]
 		if not row.wrap.visible or row.wrap.position.y < end_y:return false
 		end_y = row.wrap.get_rect().end.y
+		if choices.size()==1:
+			if not row.next.disabled or not row.prev.disabled or Video.values[key]!=choices[0]:return false
+			continue
+		for i in choices.size():panel.change(key,1)
+		if not row.next.disabled or row.prev.disabled or Video.values[key]!=choices.back():return false
+		row.value.pressed.emit()
+		if Video.values[key]!=choices.back():return false
+		for i in choices.size():panel.change(key,-1)
+		if not row.prev.disabled or row.next.disabled or Video.values[key]!=choices.front():return false
 	if end_y>panel.hint.position.y:return false
+	var labels:=["Flat","Soft","Detailed"]
+	for tier in labels.size():
+		if tier>0:panel.change("characters",1)
+		if panel.rows.characters.value.text!=labels[tier] or Video.values.surfaces!=0:return false
+		if Engine.get_meta("rro_video").characters!=tier:return false
+		var saved:=ConfigFile.new()
+		if saved.load(Video.FILE)!=OK or saved.get_value("display","characters",-1)!=tier:return false
+	if panel.presets["Ultra RT"].visible!=Video.hardware_rt:return false
+	var end_x:=0.
+	for name_key in Video.available_presets():
+		var button:Button=panel.presets[name_key]
+		if not button.visible or button.position.x<end_x:return false
+		end_x=button.get_rect().end.x
+	if end_x>panel.card.size.x-38:return false
+	if Video.hardware_rt:
+		panel.presets["Ultra RT"].pressed.emit()
+		if Video.current_preset()!="Ultra RT" or Video.rt_mask()!=5:return false
+		if Video.values.shadows!=3 or not panel.rows.shadows.next.disabled or panel.rows.shadows.value.text!="Ultra":return false
+		if Engine.get_meta("rro_video").rays!=2:return false
+		for key in Video.RT_LEVELS:
+			if panel.rows[key].value.text!="Hardware RT" or not panel.rows[key].next.disabled:return false
+			panel.change(key,-1)
+			if Video.rt_mask()!=(5 ^ {"lighting":1,"reflections":4}[key]):return false
+			panel.change(key,1)
+	panel.presets.Ultra.pressed.emit()
+	return Video.current_preset()=="Ultra" and Video.rt_mask()==0
+
+func check_surfaces(panel) -> bool:
+	if not capped_quality(panel):return false
+	var preview = panel.scene
+	panel.rows.characters.wrap.mouse_entered.emit()
+	if not preview.portrait or not preview.appearance or preview.arrows[0].visible:return false
+	await shot("character-quality")
+	panel.rows.surfaces.wrap.mouse_entered.emit()
+	if preview.appearance or not preview.arrows[0].visible:return false
 	preview.set_process(false)
-	preview.camera_button.pressed.emit()
 	if preview.scene.lens.projection!=Camera3D.PROJECTION_PERSPECTIVE:return false
 	var previous: Image
 	var changes := 0
+	panel.change("surfaces",1)
+	if not panel.rows.surfaces.next.disabled or Video.values.surfaces!=3:return false
+	for i in 3:panel.change("surfaces",-1)
+	panel.change("surfaces",-1)
+	if not panel.rows.surfaces.prev.disabled or Video.values.surfaces!=0:return false
 	for i in 4:
-		panel.change("surfaces",1)
+		if i>0:panel.change("surfaces",1)
 		var step: int = Video.values.surfaces
 		if step!=i or Video.current_preset()!=("Ultra" if i==3 else "Custom"):return false
 		await shot("surfaces-"+str(i))
@@ -79,7 +127,7 @@ func check_surfaces(panel) -> bool:
 		room.refresh_quality()
 	panel.tabs.Appearance.pressed.emit()
 	preview.set_process(true)
-	if preview.camera_button.visible or preview.scene.lens.projection!=Camera3D.PROJECTION_ORTHOGONAL:return false
+	if preview.arrows[0].visible or preview.scene.lens.projection!=Camera3D.PROJECTION_PERSPECTIVE:return false
 	if changes!=3:
 		push_error("Expected four distinct surface renders at the same camera")
 		return false
@@ -89,13 +137,21 @@ func check_surfaces(panel) -> bool:
 func run() -> void:
 	target = root
 	create_timer(70).timeout.connect(func():push_error("Graphics timeout");quit(1))
-	# Check pre-surface-detail display profiles without touching a save file.
-	for key in Video.PRESETS:
+	# Check pre-surface and pre-character profiles without touching a save file.
+	Video.detect_features()
+	var tiers:={"Performance":0,"Balanced":1,"High":2,"Ultra":2,"Ultra RT":2}
+	for key in Video.available_presets():
 		var legacy := ConfigFile.new()
 		for i in Video.QUALITY.size():
-			if Video.QUALITY[i]!="surfaces":legacy.set_value("display",Video.QUALITY[i],Video.PRESETS[key][i])
+			if Video.QUALITY[i] not in ["surfaces","characters"]:legacy.set_value("display",Video.QUALITY[i],Video.PRESETS[key][i])
 		Video.read_preferences(legacy,root)
-		if Video.current_preset()!=key:quit(1);return
+		if Video.current_preset()!=key or Video.values.characters!=tiers[key]:quit(1);return
+		legacy.set_value("display","surfaces",Video.values.surfaces)
+		Video.read_preferences(legacy,root)
+		if Video.current_preset()!=key or Video.values.characters!=tiers[key]:quit(1);return
+		legacy.set_value("display","characters",(tiers[key]+1)%3)
+		Video.read_preferences(legacy,root)
+		if Video.current_preset()!="Custom" or Video.values.characters!=(tiers[key]+1)%3:quit(1);return
 	var custom := ConfigFile.new()
 	custom.set_value("display","scale",125)
 	Video.read_preferences(custom,root)
@@ -105,6 +161,35 @@ func run() -> void:
 	if Video.values.surfaces!=1 or Video.values.scale!=125:quit(1);return
 	# Standalone preview test. Use -- --preview-only with APPDATA set to a
 	# disposable directory inside run/. No server or character is required.
+	if "--controls-only" in OS.get_cmdline_user_args():
+		Video.read_preferences(ConfigFile.new(),root)
+		var controls=preload("res://scripts/graphics_panel.gd").new()
+		root.add_child(controls)
+		controls.open(false)
+		var passed:=capped_quality(controls)
+		print("Capped quality controls: ",passed," · hardware ray queries: ",Video.hardware_rt)
+		if "--require-rt" in OS.get_cmdline_user_args() and not Video.hardware_rt:passed=false
+		if DisplayServer.get_name()=="headless":
+			# Exercise button sizing, individual masks and failure recovery
+			# without a graphics device. This does not test rendering.
+			Video.hardware_rt=true
+			Video.reflection_limit=3
+			if not capped_quality(controls):passed=false
+			controls.presets["Ultra RT"].pressed.emit()
+			if Video.rt_mask()!=5:passed=false
+			Video.disable_hardware_rt()
+			Video.apply_quality(root)
+			await process_frame
+			await process_frame
+			if Video.rt_mask()!=0 or Video.current_preset()!="Ultra" or controls.presets["Ultra RT"].visible:passed=false
+			var saved:=ConfigFile.new()
+			if saved.load(Video.FILE)!=OK or saved.get_value("display","lighting")!=4:passed=false
+			saved.set_value("display","shadows",4)
+			Video.read_preferences(saved,root)
+			if Video.rt_mask()!=0 or Video.current_preset()!="Ultra" or Video.values.shadows!=3:passed=false
+			print("Simulated RT controls and unavailable-device fallback: ",passed)
+		quit(0 if passed else 1)
+		return
 	if "--preview-only" in OS.get_cmdline_user_args():
 		if not OS.get_user_data_dir().replace("\\","/").begins_with(folder.get_base_dir()+"/"):
 			push_error("Use a disposable APPDATA directory in run/")
@@ -166,13 +251,13 @@ func run() -> void:
 		quit(1)
 		return
 	panel.tabs.Quality.pressed.emit()
-	if not panel.presets.High.visible or panel.rows.ao.wrap.get_rect().end.y > panel.hint.position.y:
+	if not panel.presets.High.visible or panel.rows.surfaces.wrap.get_rect().end.y > panel.hint.position.y:
 		push_error("Quality controls overlap or are hidden")
 		quit(1)
 		return
 	for name_key in ["Performance","Balanced","High","Ultra"]:
 		panel.presets[name_key].pressed.emit()
-		if Video.current_preset()!=name_key or Video.values.surfaces!=panel.PRESETS.find(name_key):quit(1);return
+		if Video.current_preset()!=name_key or Video.values.surfaces!=Video.PRESETS.keys().find(name_key):quit(1);return
 		await shot("lighting-"+name_key)
 	if not await check_surfaces(panel):quit(1);return
 	panel.rows.ink.choices[2].pressed.emit()
@@ -192,17 +277,18 @@ func run() -> void:
 	# Hold the pose still and verify individual switches affect actual pixels.
 	if root.size.x<=1920:
 		panel.scene.set_process(false)
-		for key in ["rim","cel","ink","sun","lamps","rays","ao","aa","scale"]:
+		for key in ["rim","cel","ink","shadows","lighting","aa","scale"]:
 			panel.switch("Appearance" if key in Video.APPEARANCE else "Quality")
 			var before: String = await pixels(panel)
-			panel.change(key,1)
+			var direction:= -1 if Video.values[key]==Video.VALUES[key].back() else 1
+			panel.change(key,direction)
 			var after: String = await pixels(panel)
 			if before==after:
 				push_error("No visual change for "+key)
 				quit(1)
 				return
-			panel.change(key,-1)
-		print("All nine quality and appearance controls changed the rendered scene.")
+			panel.change(key,-direction)
+		print("Quality and appearance controls changed the rendered scene.")
 	title.back.pressed.emit()
 	title.play.pressed.emit()
 	while not is_instance_valid(game.current_editor):await process_frame

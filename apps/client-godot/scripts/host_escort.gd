@@ -2,6 +2,8 @@ extends Control
 ## One host, one party. The diners' actual place settings define the reach
 ## targets. Only the paper and guests signal timing and accuracy.
 const UI=preload("res://scripts/atlas_ui.gd")
+const HostFloor=preload("res://scripts/host_floor.gd")
+const SectionColors=preload("res://scripts/section_colors.gd")
 const INK:=Color("102c39")
 const GOLD:=Color("f3c779")
 const BOOK:=Color("084447")
@@ -14,8 +16,10 @@ var party:String
 var choices:Array=[]
 var chart:Control
 var table_buttons:={}
+var last_chart_table:=""
 var highlight:=[]
 var labels:={}
+var floor_rows:={}
 var stand:=Vector2.ZERO
 var served:Dictionary={}
 var keys:={}
@@ -68,18 +72,19 @@ func _choose_table() -> void:
 		if obj.definitionId=="host-stand" and view.placed.has(obj.id):
 			var p:Vector3=view.placed[obj.id].position
 			stand=Vector2(p.x,p.z)
-	UI.text(panel,Rect2(26,10,370,54),"Party of %d"%int(plan.guests),24,GOLD,820)
+	UI.text(panel,Rect2(26,10,222,54),"Party of %d"%int(plan.guests),24,GOLD,820)
 	var list:=ScrollContainer.new()
 	UI.place(panel,list,Rect2(19,72,390,rows*62))
 	var rows_box:=VBoxContainer.new()
 	rows_box.add_theme_constant_override("separation",6)
 	list.add_child(rows_box)
 	for choice in options:
-		var label:="  %s      ·      %d seats"%[choice.table,int(choice.capacity)]
+		var label:="%s   ·   %d seats"%[choice.table,int(choice.capacity)]
 		var button:=Button.new()
 		rows_box.add_child(button)
 		button.custom_minimum_size=Vector2(362,56)
 		button.text=label
+		button.set_meta("caption",label)
 		button.add_theme_font_override("font",UI.font(700))
 		button.add_theme_font_size_override("font_size",19)
 		UI.skin(button,BOOK,Color("377579"),Color("116b6f"),12)
@@ -95,7 +100,36 @@ func _choose_table() -> void:
 		button.set_meta("group",group)
 		button.pressed.connect(_lead.bind(choice.get("code",0)))
 		choices.append(button)
+	if plan.get("canDecline"):
+		var decline:Button=activity.add_turn_away(panel,Rect2(250,16,131,42))
+		decline.focus_entered.connect(_mark.bind([]))
+		choices.append(decline)
+	refresh_floor()
 	choices.front().grab_focus()
+
+# A second host may mark a table while this party is choosing. Keep the
+# original choice codes and focus so an advisory mark never cancels a lead.
+func refresh_floor() -> void:
+	if not is_instance_valid(chart) or submitted:return
+	var updated:={}
+	for row in activity.game.latest_snapshot.get("hostStand",{}).get("floorTables",[]):
+		updated[row.tableObjectId]=row
+	if updated==floor_rows:return
+	floor_rows=updated
+	for button in choices:
+		if not button.has_meta("group"):continue
+		var group:Array=button.get_meta("group")
+		var blocked:=group.any(func(id):return floor_rows.get(id,{}).get("blocked",false))
+		var caption:String=button.get_meta("caption")
+		button.text=caption+("   ·   Blocked" if blocked else "")
+		var font:Font=button.get_theme_font("font")
+		button.add_theme_font_size_override("font_size",17 if font.get_string_size(button.text,HORIZONTAL_ALIGNMENT_LEFT,-1,19).x>340 else 19)
+		var hints:=PackedStringArray()
+		for id in group:
+			var row:Dictionary=floor_rows.get(id,{})
+			if row:hints.append("%s   ·   %s%s"%[row.label,row.get("serverName") if row.get("serverName") else "Unassigned","   ·   Blocked" if row.get("blocked") else ""])
+		button.tooltip_text="\n".join(hints)
+	chart.queue_redraw()
 
 func _focus_choice() -> void:
 	var current:=get_viewport().gui_get_focus_owner()
@@ -107,15 +141,29 @@ func _mark(group:Array) -> void:
 
 func _chart_input(event:InputEvent) -> void:
 	if not event is InputEventMouseButton or event.button_index!=MOUSE_BUTTON_LEFT or not event.pressed:return
-	for table in table_buttons:
-		if not table_buttons[table].has_point(event.position):continue
-		var matches:=choices.filter(func(button):return table in button.get_meta("group"))
-		if not matches:return
-		chart.accept_event()
-		# In a combined layout a single table may belong to several options.
-		if matches.size()==1:matches.front().pressed.emit()
-		else:matches.front().grab_focus()
-		return
+	# On a dense plan, the padding around nearby tables can overlap.
+	# Pick the closest center so the table under the pointer always wins.
+	var table:=""
+	var distance:=INF
+	for key in table_buttons:
+		var rect:Rect2=table_buttons[key]
+		if not rect.has_point(event.position):continue
+		var d:=rect.get_center().distance_squared_to(event.position)
+		if d<distance:
+			distance=d
+			table=key
+	if not table:return
+	var matches:=choices.filter(func(button):return table in button.get_meta("group",[]))
+	if not matches:return
+	chart.accept_event()
+	# Cycle combined options here. Confirm the highlighted choice in the list.
+	if matches.size()==1:
+		last_chart_table=""
+		matches.front().pressed.emit()
+	else:
+		var index:=matches.find(get_viewport().gui_get_focus_owner()) if table==last_chart_table else -1
+		last_chart_table=table
+		matches[(index+1)%matches.size()].grab_focus()
 
 func _floor_chart() -> void:
 	table_buttons.clear()
@@ -136,17 +184,22 @@ func _floor_chart() -> void:
 		var selected:bool=key in highlight
 		var spot:Vector2=center+points[key]*scale_factor
 		var table:=Rect2(spot-Vector2(width*.5,17),Vector2(width,34))
-		var fill:=GOLD if selected else Color("246161") if labels.has(key) else Color("1d3541")
+		var row:Dictionary=floor_rows.get(key,{})
+		var color:=SectionColors.section_color(int(row.get("sectionIndex",-1)))
+		var fill:=color if labels.has(key) else color.darkened(.69)
 		var seats:Array=view.diners.tables[key].entry.seats
 		var model:Node3D=view.diners.tables[key].model
 		for seat in seats:
 			var delta:Vector3=model.basis*view.library.hip(seat)
 			var chair:=Vector2(delta.x,delta.z)*minf(scale_factor,46.)
 			chart.draw_circle(spot+chair,4.5,fill)
+		if selected:chart.draw_style_box(UI.box(INK,GOLD,11,3),table.grow(5.))
 		chart.draw_style_box(UI.box(fill,Color.TRANSPARENT,8),table)
 		if labels.has(key):
 			table_buttons[key]=table.grow(6.)
-			chart.draw_string(f,table.position+Vector2(0,23),labels[key],HORIZONTAL_ALIGNMENT_CENTER,width,15,INK if selected else Color("cff3ed"))
+			chart.draw_string(f,table.position+Vector2(0,23),labels[key],HORIZONTAL_ALIGNMENT_CENTER,width,15,INK)
+		if row.get("blocked"):
+			HostFloor.draw_marker(chart,Vector2(table.end.x,table.position.y),HostFloor.State.BLOCKED,6.)
 	var desk:=center+stand*scale_factor
 	chart.draw_circle(desk,6,GOLD)
 	chart.draw_string(f,desk+Vector2(-40,24),"Stand",HORIZONTAL_ALIGNMENT_CENTER,80,14,GOLD)
@@ -154,6 +207,7 @@ func _floor_chart() -> void:
 func _lead(code:int) -> void:
 	if submitted:return
 	submitted=true
+	if is_instance_valid(activity.turn_away):activity.turn_away.disabled=true
 	_send("lead",{"tableCode":code})
 
 func _send(stage:String,extra:Dictionary={}) -> void:
@@ -179,9 +233,7 @@ func receipt(key:String,data:Dictionary) -> void:
 		drag=false
 		queue_redraw()
 		restore()
-		var end:=UI.text(self,Rect2(508,764,398,59),"Hosting   ·   %d%%"%int(data.score),22,GOLD,820,HORIZONTAL_ALIGNMENT_CENTER)
-		end.add_theme_stylebox_override("normal",UI.box(INK,Color.TRANSPARENT,24))
-		activity.continue_button=UI.button(self,Rect2(922,764,177,59),"Continue   E",activity.dismiss_result,18)
+		activity.continue_button=UI.button(self,Rect2(711,764,178,59),"Continue   E",activity.dismiss_result,18)
 		UI.skin(activity.continue_button,BOOK,BOOK,Color("007c84"),24)
 
 func _locate() -> bool:
@@ -193,11 +245,18 @@ func _locate() -> bool:
 		if not g or not is_instance_valid(g.plate):return false
 		targets.append(g)
 		# Keep drops on the wood, including unoccupied places on a four-top.
-		var model:Node3D=view.diners.tables[g.table].model
+		var booking:Dictionary=view.diners.tables[g.table]
+		var model:Node3D=booking.model
 		var center:=Vector2(model.position.x,model.position.z)
 		var point:=Vector2(g.plate.position.x,g.plate.position.z)
 		var radius:Vector2=(point-center).abs()+Vector2(.115,.115)
 		radius=radius.max(Vector2(.28,.28))
+		if booking.entry.has("top_radius"):
+			radius=Vector2.ONE*booking.entry.top_radius
+		elif booking.entry.id=="banquette":
+			var shifted:=model.transform*Vector3(0,0,.06)
+			center=Vector2(shifted.x,shifted.z)
+			radius=Vector2(1.14*model.scale.x,.29*model.scale.z).rotated(-model.rotation.y).abs()
 		var bounds:=Rect2(center-radius,radius*2.)
 		surfaces[g.table]=surfaces[g.table].merge(bounds) if surfaces.has(g.table) else bounds
 		for drop_data in activity.last_seen.context.get("escort",{}).get("menus",[]):
@@ -240,6 +299,7 @@ func restore() -> void:
 func _input(event:InputEvent) -> void:
 	if closed or not is_visible_in_tree():return
 	if choices and event is InputEventKey:
+		if get_viewport().gui_get_focus_owner() is TextEdit:return
 		room.floor_hud._menu_key(event,choices)
 		return
 	if elapsed<easing or submitted:return
@@ -266,7 +326,14 @@ func drop(point:Vector2) -> void:
 	var hit=Plane(Vector3.UP,.768).intersects_ray(lens.project_ray_origin(pixel),lens.project_ray_normal(pixel))
 	if hit==null:return
 	var spot:=Vector2(hit.x,hit.z)
-	if not surfaces.values().any(func(surface):return surface.has_point(spot)):return
+	var on_top:=false
+	for table in surfaces:
+		var surface:Rect2=surfaces[table]
+		if not surface.has_point(spot):continue
+		if view.diners.tables[table].entry.get("round_top",false) and surface.get_center().distance_to(spot)>surface.size.x*.5:continue
+		on_top=true
+		break
+	if not on_top:return
 	var best:=-1
 	var gap:=INF
 	var offset:=Vector2.ZERO

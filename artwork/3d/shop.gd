@@ -27,6 +27,10 @@ func setup(host, session: Dictionary, connection) -> void:
 	api=connection
 	if api:
 		stock=session.content.roleEquipment
+		var discount:int=session.character.get("styleShop",{}).get("discount",0)
+		if discount:
+			stock=stock.duplicate(true)
+			for item in stock.items:item.priceCents=roundi(float(item.priceCents)*(100-discount)/100.)
 		wallet=session.inventory
 		for p in session.character.roleProgress:levels[p.roleId]=int(p.level)
 	else:

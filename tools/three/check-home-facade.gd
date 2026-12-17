@@ -1,0 +1,221 @@
+extends "check-commute-street.gd"
+const Frontage=preload("res://scripts/home_frontage.gd")
+const Loading=preload("res://scripts/room_loading.gd")
+
+class Inside extends Control:
+	const WALL_HEIGHT:=2.65
+	var eye_view:=true
+	var room:=Node3D.new()
+	var canopy:=Node3D.new()
+	var lens:=Camera3D.new()
+	var map_size:=Vector2i(18,16)
+	var yaw:=0.
+	var pitch:=0.
+	var street_sight=self
+	func can_see(_camera,_size,_height)->bool:return false
+	func _ready() -> void:
+		add_child(room)
+		add_child(canopy)
+		add_child(lens)
+		lens.environment=Environment.new()
+
+func enter_and_leave(interrupt:bool) -> void:
+	var data:=fixture(12.)
+	var shell:=snapshot()
+	data.frontages={home.id:shell}
+	data.parking=Street.garage_slot(home,true)
+	var view:=Inside.new()
+	root.add_child(view)
+	var bridge:=Frontage.new()
+	view.add_child(bridge)
+	bridge.set_process(false)
+	bridge.builder={"draft":{"state":{"home":{"siteId":home.id},"snapshot":shell},"level":0,"limit":{"size":view.map_size}},
+		"game":{"bootstrap":{"character":{}}},"stage":view,"view":view,"interactions":{},"newer":{}}
+	var start:=Time.get_ticks_usec()
+	var pipelines:=Loading.pipeline_count()
+	await bridge.received(true,data,200)
+	var b:=bridge.street
+	print("Parked preview %.2f ms, %d new pipelines"%[(Time.get_ticks_usec()-start)*.001,Loading.pipeline_count()-pipelines])
+	var peak:=0.
+	for frame in 180:
+		if not bridge.is_processing() or (interrupt and b.cockpit.actor.rig):break
+		var t:=Time.get_ticks_usec()
+		await process_frame
+		peak=maxf(peak,(Time.get_ticks_usec()-t)*.001)
+	check(b.activity.cars.is_empty() and b.activity.walkers.is_empty(),"No traffic sim inside")
+	check(b.stage.render_target_update_mode==SubViewport.UPDATE_DISABLED,"Parked preparation releases viewport")
+	if not interrupt:check(not b.nearby_cabin() and not bridge.is_processing(),"Parked preparation finishes")
+	var leave:=Time.get_ticks_usec()
+	pipelines=Loading.pipeline_count()
+	b=bridge.depart()
+	root.add_child(b)
+	b.set_process(false)
+	b.show()
+	b.focused=true
+	b.update_camera()
+	var exit_us:=Time.get_ticks_usec()-leave
+	var stamps:=[]
+	for i in 3:
+		var now:=Time.get_ticks_usec()
+		await process_frame
+		stamps.append((Time.get_ticks_usec()-now)*.001)
+	print("Exit scripts %.2f ms, draw intervals %s, new pipelines %d"%[exit_us*.001,stamps,Loading.pipeline_count()-pipelines])
+	b.position_2d=b.boarding_point()
+	b.nearest()
+	var passengers:=[]
+	b.boarded.connect(func():passengers.append(true))
+	if interrupt:
+		press(b,KEY_E)
+		var deadline:int=b.boarding_deadline
+		press(b,KEY_E)
+		check(deadline>0 and deadline==b.boarding_deadline and not b.driving,"Early entry is queued exactly once")
+		press(b,KEY_ESCAPE)
+		check(not b.boarding_deadline and not b.driving and not b.frozen,"Escape returns to walking")
+		press(b,KEY_E)
+		b._notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+		check(not b.boarding_deadline and not b.driving and not passengers,"Losing focus cancels boarding")
+		b.focused=true
+	var step:=Time.get_ticks_usec()
+	press(b,KEY_E)
+	var input_us:=Time.get_ticks_usec()-step
+	if not interrupt:check(b.driving,"Ready vehicle boards immediately")
+	var frame_us:=await finish_boarding(b)
+	check(passengers==[true],"One destination picker on actual boarding")
+	print("Board input %.3f ms, peak boarding frame work %.3f ms"%[input_us*.001,frame_us*.001])
+	check(b.driving and b.in_garage and b.cockpit.hands and b.cockpit.cabin_view.cluster,"Prepared car can be boarded after walk-out")
+	check(b.cockpit.actor.find_children("*","Skeleton3D",true,false).size()==1,"No double-spawned driver")
+	print("Home warmup total %.1f ms, peak %.1f ms, exit + 3 frames %.1f ms, board %.2f ms, interrupted %s"%[(leave-start)*.001,peak,(step-leave)*.001,(Time.get_ticks_usec()-step)*.001,interrupt])
+	b.free()
+	view.free()
+	await process_frame
+
+func snapshot() -> Dictionary:
+	var levels:=[]
+	for n in 2:
+		var stripes:=[]
+		for z in 16:stripes.append([0,z,18,"walnut-plank" if n else "oak-plank"])
+		levels.append({"windows":[[2,3,8,9,14,15],[3,10],[2,3,4,13,14,15] if n==0 else [9],[3,10]],
+			"walls":[[5,7,0,1],[5,8,0,1]],"stripes":stripes,"pieces":[]})
+	levels[0].pieces=[["floor-lamp",4.5,14.5,0,1,1],["sofa",2.5,12,0,4,2],["dresser",1,9.5,0,2,1],
+		["bookcase",2.5,8.5,0,2,1],["plants",9.5,11.5,0,3,1],["table-two",14.5,13,0,2,2],
+		["chair",16.5,13,90,1,1],["chair",12.5,13,270,1,1],["coffee-table",3,13.5,0,2,1],
+		["nightstand",1.5,1.5,0,1,1],["bed",3.5,2,0,3,4],["wardrobe",6,1.5,0,2,1],
+		["desk",12,1,0,3,2],["tv",14,6.5,0,3,1],["fridge",2,6,0,2,2],["range",9.5,1,0,3,2],
+		["shower",17,1,0,2,2],["washer",17,4,90,2,2],["sink",7,4,0,2,2],["toilet",14.5,1,0,1,2],
+		["armchair",9,8,90,2,2]]
+	return {"width":18,"height":16,"levels":levels}
+
+func locate(b:Street):
+	var key:=Vector2i((Street.point(home)/40.).floor())
+	for node in b.batches[key].get_children():
+		if node.has_meta("footprint"):return node
+	return null
+
+func check_garage(position:Vector2,facing:int,width:int) -> void:
+	home.x=position.x
+	home.z=position.y
+	home.facing=facing
+	var shell:=snapshot()
+	shell.width=width
+	if width==24:
+		shell.height=20
+		for level in shell.levels:
+			level.windows[2]=[2,3,4,18,19,20] if level.pieces else [2,3,4,8,9,14,15,18,19,20]
+			level.stripes=[]
+			for i in 20:level.stripes.append([0,i,24,"oak-plank"])
+	var data:=fixture(12.)
+	data.frontages={home.id:shell}
+	data.parking=Street.garage_slot(home,true)
+	var b:=make(data)
+	await process_frame
+	var rect:Rect2=locate(b).get_meta("footprint")
+	var ratio:=Street.Block.Facade.parcel_scale(width)
+	var door:=Vector3(home.x+Street.Block.door_offset(home),0,home.z+facing*2.67)
+	check(is_equal_approx(rect.size.x/(width*.5),rect.size.y/(shell.height*.5)),"Floor plan aspect ratio")
+	if width<=18:check(is_equal_approx(ratio,1.),"Regular homes retain real dimensions")
+	check(b.garage_position(b.parking,true)==data.parking,"Server parking address unchanged")
+	check(b.car.position.distance_to(Vector3(Street.garage_slot(home).x,0,home.z))<.001,"Car centred in the garage")
+	check(b.walkable(b.boarding_point()),"Walkable garage apron")
+	check(not b.walkable(Vector2(b.parking.x+1.46,home.z)),"Solid garage wall")
+	b.hud.hide()
+	b.lens.look_at_from_position(door+Vector3(5.,2.5,11.*facing),door+Vector3(0,2.32,0))
+	await shot("home-%d-%d-%d"%[width,position.x,position.y])
+	var saved:=[]
+	b.parked.connect(func(slot):saved.append(slot))
+	b.position_2d=b.boarding_point()
+	b.board(true)
+	b.leave_garage()
+	b.arrival.custom_step(2.)
+	b.nearest()
+	check(not b.garage.is_empty(),"Garage entrance recognised for return")
+	if b.garage:
+		b.park(b.garage)
+		b.arrival.custom_step(2.)
+		check(saved==[data.parking] and b.can_board(),"Parked payload keeps original address and a usable boarding point")
+	b.replace_front(home,home.id)
+	var art=locate(b)
+	var entry:=floorf(width*.5)*.5+.25
+	var frame:=Transform3D(Basis(Vector3.UP,PI if facing<0 else 0.).scaled(Vector3.ONE*ratio),door)
+	var interior:=AABB(Vector3(-entry,.12,.04-shell.height*.5),Vector3(width*.5,4.8,shell.height*.5-.08))
+	var hits:=0
+	for batch in art.get_children():
+		if batch is MultiMeshInstance3D:
+			for i in batch.multimesh.instance_count:
+				var pose:Transform3D=frame.affine_inverse()*batch.global_transform*batch.multimesh.get_instance_transform(i)
+				if absf(pose.origin.x)>2. and interior.intersects(pose*batch.multimesh.mesh.get_aabb()):hits+=1
+	check(hits==0,"Garage intersects room at "+str(position)+" with "+str(hits)+" parts")
+	b.free()
+
+func run() -> void:
+	if not configure_benchmark():return
+	home.residential=true
+	await enter_and_leave(false)
+	await enter_and_leave(true)
+	var shell:=snapshot()
+	var data:=fixture(13.)
+	data.frontages={home.id:shell}
+	data.vehicle=""
+	var b:=make(data)
+	await process_frame
+	b.hud.hide()
+	var art=locate(b)
+	check(art!=null and art.get_meta("apertures")==27,"All windows on both floors")
+	check(art.has_node("Glazing"),"Transparent resident glazing")
+	check(b.walkable(Street.door(home)) and not b.walkable(Street.point(home)),"Walkable door and solid home")
+	check(b.walkable(Vector2(Street.garage_slot(home).x,170)),"Garage still open to owner")
+	b.lens.look_at_from_position(Vector3(166,2.1,157),Vector3(172,2.25,168))
+	await shot("street-facade")
+	# The negative-facing side looks along +Z. Grid column 3 is on the
+	# right from the pavement. The contents must follow the plan.
+	b.lens.look_at_from_position(Vector3(174.23,1.54,166.68),Vector3(174.43,1.22,169.31))
+	await shot("street-pane")
+	var rect:Rect2=art.get_meta("footprint")
+	print("Snapshot area ",rect,"  meshes ",art.get_child_count())
+	b.replace_front(home,home.id)
+	check(not locate(b).has_meta("apertures"),"Interior hides duplicate shell")
+	shell.levels[0].windows[2]=[]
+	b.replace_front(home,"",shell)
+	check(locate(b).get_meta("apertures")==21,"Last save applied on walk-out")
+	b.lens.look_at_from_position(Vector3(166,2.1,157),Vector3(172,2.25,168))
+	await shot("street-saved")
+	var timings:=[]
+	for i in 24:
+		var then:=Time.get_ticks_usec()
+		b.replace_front(home,"",shell)
+		timings.append(Time.get_ticks_usec()-then)
+	timings.sort()
+	print("Whole street block with saved layout, median %.3f ms p95 %.3f ms"%[timings[12]*.001,timings[22]*.001])
+	for level in shell.levels:
+		level.erase("walls")
+		level.erase("stripes")
+		level.erase("pieces")
+	b.replace_front(home,"",shell)
+	check(not locate(b).has_node("Glazing"),"Private home never instantiates exposed contents")
+	b.free()
+	# Transform readback requires a real renderer.
+	if DisplayServer.get_name()!="headless":
+		for p in [Vector2(170,170),Vector2(190,170),Vector2(170,190),Vector2(190,190)]:
+			await check_garage(p,-1 if p.y==170. else 1,18 if p.y==170. else 24)
+	await process_frame
+	print("Home facade checks ",errors)
+	quit(0 if not errors else 1)

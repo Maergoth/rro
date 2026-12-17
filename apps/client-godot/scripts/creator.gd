@@ -91,12 +91,11 @@ func setup(host) -> void:
 		edit.look.shoes = 0
 	saved = edit.look.duplicate()
 	# The model is one continuous shot. Only the control area changes pages.
-	var logo := box(self, Rect2(51, 43, 54, 54), LIME, 27)
-	UI.mark(logo, "logo", 10, 10, 34, BLUE)
-	heading = UI.text(self, Rect2(118, 38, 352, 64), "Create a character" if edit.first_setup else "Your character", 33, WHITE, 850)
+	previous = UI.back_button(self,Rect2(51,43,120,51),back)
+	heading = UI.text(self, Rect2(191, 38, 304, 64), "Create a character" if edit.first_setup else "Your character", 30, WHITE, 850)
 	heading_text = heading.text
-	back_to_title = button(self,Rect2(477,43,179,51),"     Back to title",request_title,WHITE,18)
-	UI.mark(back_to_title,"left",14,14,23,BLUE)
+	back_to_title = button(self,Rect2(507,43,149,51),"      Exit to title",request_title,WHITE,18)
+	UI.mark(back_to_title,"exit",14,14,23,BLUE)
 	graphics = button(self,Rect2(667,43,146,51),"      Graphics",func():graphics_requested.emit(),WHITE,18)
 	UI.mark(graphics,"sliders",17,14,23,BLUE)
 	card = box(self, Rect2(866, 46, 654, 808), WHITE, 42, true)
@@ -105,8 +104,7 @@ func setup(host) -> void:
 		progress.append(UI.block(card, Rect2(314 + i * 34, 41, 28, 6), PALE))
 	title = UI.text(card, Rect2(42, 65, 575, 71), "", 49, BLUE, 780, HORIZONTAL_ALIGNMENT_LEFT, true)
 	hint = UI.text(card, Rect2(44, 141, 570, 35), "", 19, FADED, 540)
-	previous = button(card, Rect2(43, 704, 158, 65), "Back", back, PALE)
-	edit.continue_button = button(card, Rect2(219, 704, 392, 65), "Next", forward, LIME, 23)
+	edit.continue_button = button(card, Rect2(43, 704, 568, 65), "Next", forward, LIME, 23)
 	edit.status = UI.text(card, Rect2(34, 661, 586, 36), "", 16, TEAL, 650, CENTER)
 	tray = box(self, Rect2(149, 789, 584, 70), Color("103e5def"), 35, true)
 	var left := button(tray, Rect2(10, 10, 50, 50), "", rotate_by.bind(-1), WHITE)
@@ -253,11 +251,8 @@ func go_to(index: int, direct := false) -> void:
 		progress[i].color = TEAL if i <= step else Color("cde3eb")
 	title.text = NAMES[step]
 	hint.text = PROMPTS[step]
-	previous.text = "Cancel" if step == REVIEW and edit.session.character.appearance.get("creator") else "Back"
-	previous.visible = not direct and step != SHOP and step != BUILD
+	back_to_title.visible = step != BUILD or direct
 	var next: Button = edit.continue_button
-	next.position.x = 219 if previous.visible else 43
-	next.size.x = 392 if previous.visible else 568
 	if step == REVIEW:next.text = "Next   ·   Choose direction" if edit.first_setup else "Save changes"
 	elif direct or step == SHOP:next.text = "Done"
 	else:next.text = "Next   ·   " + NAMES[step + 1]
@@ -456,7 +451,9 @@ func allowed_values(key: String) -> Array:
 func open_store(section: String) -> void:
 	if blocked() or edit.first_setup:return
 	graphics.hide()
-	back_to_title.position.x = 433
+	back_to_title.show()
+	back_to_title.position.x = 478
+	heading.size.x = 280
 	card.hide()
 	tray.hide()
 	message.hide()
@@ -469,7 +466,8 @@ func open_store(section: String) -> void:
 
 func close_store() -> void:
 	graphics.show()
-	back_to_title.position.x = 477
+	back_to_title.position.x = 507
+	heading.size.x = 304
 	sky.fitting_x=441.
 	sky.queue_redraw()
 	loadout.hide()
@@ -503,9 +501,8 @@ func summary() -> void:
 	if not edit.first_setup:
 		controls.shop = button(body, Rect2(0, 404, 568, 62), "Inventory    ·    Upkeep  " + edit.shop.money(edit.session.character.personalUpkeep.totalCents)+" / month", open_store.bind("bag"), Color("ffecbe"), 19)
 	else:
-		hint.text="Your character saves after you finish choosing gear."
-		if checkout.fee:
-			hint.text="Creation fee   "+edit.shop.money(checkout.fee)+"    ·    "+edit.shop.money(edit.session.character.cashCents)+" left for gear and travel"
+		var cost: String="Creation fee   "+edit.shop.money(checkout.fee) if checkout.fee else "Free to create"
+		hint.text=cost+"    ·    "+edit.shop.money(edit.session.character.cashCents)+" available"
 		UI.text(body,Rect2(1,391,132,59),"Name",19,BLUE,720)
 		name_field=LineEdit.new()
 		UI.place(body,name_field,Rect2(132,391,434,59))

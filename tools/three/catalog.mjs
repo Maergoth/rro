@@ -99,12 +99,11 @@ function diningFit(s,seats){
       if(crowded){p.x*=scaleW;if(p.type===0&&p.hx>1.5)p.hx*=scaleW;}
       if(p.component==="settings"||p.z>1.15)p.z+=.35;
       else scaleZ(p,1.5/1.15);
-      // The tight banquette and its two tabletops are centered between guests.
-      if(n===4)p.y+=.065;
     }
   }
 }
 for(const f of furniture){
+  if(f.modelSource==="operations")continue;
   const {sequence:n,id,tier,footprint:{width:w,height:d}}=f;
   const style=n>=227?"seasonal":n>=47?id.split("-")[0]:tier;
   const make=f.category==="Dining"?dining:
@@ -119,7 +118,8 @@ for(const f of furniture){
     const s=scene({mesh:true,n,id,style,w,d,second,recordSeat});make(s);
     if(seats.length)diningFit(s,seats);
     if(f.category==="Dining")assert.equal(seats.length,f.stats.seats,f.id);
-    put(code("F",n),s,{variant:second?"alternate":"standard",footprint:[w,d],seats});
+    put(code("F",n),s,{variant:second?"alternate":"standard",footprint:[w,d],seats,
+      ...(s.passSlots?{passSlots:s.passSlots}:{})});
   }
 }
 for(const [i,f] of spec.surfaces.entries()){

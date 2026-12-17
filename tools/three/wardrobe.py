@@ -421,7 +421,8 @@ def add_frame(ob):
         if z>1.465 and abs(x)<.062:
             v.co.x=x*(1+.35*scaled(z,1.465,1.511))
 
-rare_only="--rare-only" in sys.argv
+edition_role=sys.argv[sys.argv.index("--edition-role")+1] if "--edition-role" in sys.argv else None
+rare_only="--rare-only" in sys.argv or bool(edition_role)
 personal_only="--personal-only" in sys.argv
 tailoring_only="--tailoring-only" in sys.argv
 personal={"clogs","work_sneakers","socks","compression_socks","bracelet","pocket_timer","memo","crosswords"}
@@ -431,8 +432,12 @@ if not personal_only and not rare_only:
     index["tailoring"]=tailoring.build(part,chest,upper,sleeve_strip,pants,leg)
 if not personal_only and not tailoring_only:
     import edition_build
-    index["parts"]={k:v for k,v in index["parts"].items() if not k.startswith(("ed_","band_"))}
-    index["editions"]=edition_build.build(part,sleeve_strip,chest,upper)
+    if not edition_role:
+        index["parts"]={k:v for k,v in index["parts"].items() if not k.startswith(("ed_","band_"))}
+        index["editions"]={}
+    pieces=edition_build.build(part,sleeve_strip,chest,upper,edition_role)
+    assert pieces, "No matching editions"
+    index["editions"].update(pieces)
 rest=None
 for key,objects in modules.items():
     bpy.ops.object.select_all(action="DESELECT")
@@ -506,14 +511,14 @@ g.scene["Build"]="Use Broad on the neck, shirt, sleeve, chest insert and bib tog
 Path("release").mkdir(exist_ok=True)
 bpy.context.preferences.filepaths.save_version=0
 blend="release/RRO-Fine-Contour-Kit.blend" if personal_only else "release/RRO-Fine-Contour.blend"
-if rare_only:
+if rare_only and not edition_role:
     edition_build.arrange(index["editions"],modules)
     blend="release/RRO-Rare-Gear.blend"
 if tailoring_only:
     import tailoring_display
     tailoring_display.arrange(modules,tailoring)
     blend="release/RRO-Clothing-Studio.blend"
-bpy.ops.wm.save_as_mainfile(filepath=str(Path(blend).resolve()),compress=True)
+if not edition_role:bpy.ops.wm.save_as_mainfile(filepath=str(Path(blend).resolve()),compress=True)
 if tailoring_only and "--icons" in sys.argv:
     tailoring_display.icons(modules,tailoring,output)
 print("Exported",len(modules),"independent parts •",len(arm.bones),"common bones")

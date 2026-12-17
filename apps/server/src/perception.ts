@@ -76,7 +76,7 @@ export function forObserver(db:Database, state:Snapshot, id:string):Snapshot {
     }
       if(t.challenge?.recipe?.serving)result.challenge=recipeForClient(t.challenge);
       if(context.conversation){
-      for(const field of ["menuId","drinkId","orderSide","offeredMains","offeredDrinks","quantity","courses","tomato","orderCents","stakesCents","item"])delete context[field];
+      for(const field of ["menuId","drinkId","orderSide","offeredMains","offeredDrinks","quantity","courses","tomato","orderCents","unitCents","stakesCents","item"])delete context[field];
       if(t.claimedByCharacterId!==id || !t.challenge?.conversation)delete result.challenge;
       else{
         const challenge=recipeForClient(t.challenge);
@@ -93,7 +93,8 @@ export function forObserver(db:Database, state:Snapshot, id:string):Snapshot {
         // Low-detail appearance for pans in the room. Do not publish the
         // guest's requested temperature, heat target or precise timing.
         const {artId,family,action,tomato}=t.challenge.recipe??{};
-        context.panArt={artId,family,action,tomato,heat:Math.min(4,Math.floor(heat/1000))};
+        context.panArt={artId,family,action,tomato,heat:Math.min(4,Math.floor(heat/1000)),
+          grillMarks:t.challenge.grillMarks,flipped:!!(Number(context.flipCount??0)%2)};
       }
       if (t.claimedByCharacterId===id && t.challenge){
         context.panCue=panReading(t.challenge,context.panAt,now,false);

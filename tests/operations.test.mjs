@@ -55,9 +55,7 @@ test("appearance survives login, rejects unowned items and never changes the sta
   const car=await call("character/starting-car","POST",{sku});
   assert.equal(car.status,200);
   assert.equal(priceCents,400_000);
-  assert.equal((await car.json()).cashCents,0);
-  // Shop later with wages earned since checkout.
-  db.prepare("UPDATE characters SET cash_cents=cash_cents+100000 WHERE id=?").run(account.characterId);
+  assert.equal((await car.json()).cashCents,100_000);
   const receipt=await(await call("character/inventory/purchase","POST",item)).json();
   assert.equal(receipt.cashCents,100_000-receipt.totalCostCents);
   assert.equal((await call("character/inventory/equip","POST",item)).status,200);
@@ -148,7 +146,8 @@ test("opening list and Blender exports agree on each style, price, action, dimen
         const personal=bay(item)==="personal";
         assert(v.stats.monthlyCents>0);
         if(personal){
-          assert.deepEqual(Object.keys(v.stats).sort(),["age","monthlyCents","xpPercent"]);
+          assert.deepEqual(Object.keys(v.stats).sort(),["age","maxMph","monthlyCents","xpPercent"]);
+          assert(v.stats.maxMph>50 && v.stats.maxMph<=80);
           assert(Number.isInteger(v.stats.xpPercent)&&v.stats.xpPercent>0&&v.stats.xpPercent<=20);
           if(j>1)assert(v.stats.xpPercent>=stock[j-2].stats.xpPercent);
           assert.equal(v.stats.monthlyCents,2500+400*v.stats.age+50*v.stats.age**2);
@@ -178,7 +177,10 @@ test("personal car XP is independent of parking and restaurant fleet operations"
   db.prepare("UPDATE restaurants SET owner_character_id=?,is_npc=0,treasury_cents=1000000 WHERE id=?").run(owner.characterId,r.id);
   const sku="vesper-wedge-supercar-00";
   let now=Date.now();
-  const go=(action,route="lunch",who=driver,car=sku)=>garage(db,registry,who,{action,sku:car,route,restaurantId:r.id,priceCents:1},now);
+  const delivery=8*21600000; // Standard Vesper
+  const stock=garage(db,registry,driver,{action:"view"},delivery);
+  const go=(action,route="lunch",who=driver,car=sku)=>garage(db,registry,who,{action,sku:car,route,restaurantId:r.id,
+    revision:stock.revision,financing:"cash",...stock.offers.find(v=>v.sku===car)},delivery);
   const buy=(x,action="buy")=>supplier(db,registry,owner,{action,sku:x,restaurantId:r.id,route:"lunch"},now);
   const build=(bay,slot,sku,remove=false,who=owner)=>editParking(db,registry,who,r.id,{bay,slot,sku,remove});
   const reject=(fn,code=409)=>assert.throws(fn,e=>e.status===code);
@@ -255,7 +257,8 @@ test("personal kit has a monthly rate and equipping it never deducts upkeep from
   const key=account.characterId;
   db.prepare("INSERT INTO character_inventory(character_id,item_id,quantity,acquired_at,updated_at) VALUES(?,?,1,0,0)").run(key,pen.id);
   const money=()=>db.prepare("SELECT cash_cents FROM characters WHERE id=?").get(key).cash_cents;
-  const reward=(role)=>live.finishTask({id:"sample",service_shift_id:"sample-shift",owner_role_id:role,context_json:"{}"},{},key,80,false);
+  const reward=(role)=>live.finishTask({id:"sample",service_shift_id:"sample-shift",owner_role_id:role,
+    activity_id:role==="server"?"server-seat-order":"cook-prep",context_json:"{}"},{},key,80,false);
   const start=money();
   reward("server");
   assert.equal(money(),start);

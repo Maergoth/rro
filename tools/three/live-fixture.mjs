@@ -15,21 +15,19 @@ const content=loadContent();
 const db=createDatabase(":memory:",content);
 try {
   const live=new LiveService(db,content,10,5);
-  live.ensureNpcShifts();
-  const shift=live.listShifts()[0];
   const {account}=signup(db,content,{username:"service_art",displayName:"Lucia",email:"studio@test.invalid",password:randomUUID()+"A9!"});
   train(db,content,account.characterId,{
     starter:true,points:1,strengths:["intellect","charisma","dexterity","luck","stamina"],
     skills:["server-timing-1"]
   });
-  buyStartingCar(db,content,account.characterId,{bike:true});
-  const r=db.prepare("SELECT id,region_id FROM restaurants WHERE id=(SELECT restaurant_id FROM service_shifts WHERE id=?)").get(shift.id);
+  buyStartingCar(db,content,account.characterId,{sku:"puddlejumper-city-car-00"});
+  const r=db.prepare("SELECT id,region_id FROM restaurants WHERE id='rr-bellwether'").get();
   db.prepare("INSERT INTO employments(id,character_id,restaurant_id,region_id,role_id,hired_at) VALUES(?,?,?,?,?,?)").run(randomUUID(),account.characterId,r.id,r.region_id,"server",Date.now());
   const item={itemId:"server-click-pen",slotId:"server-order",roleId:"server"};
   purchaseInventoryItem(db,content,account,{...item,quantity:1});
   equipInventoryItem(db,content,account,item);
   const {account:owner}=signup(db,content,{username:"lot_owner",displayName:"Owner",email:"lot@test.invalid",password:randomUUID()});
-  db.prepare("UPDATE restaurants SET owner_character_id=? WHERE id=?").run(owner.characterId,r.id);
+  db.prepare("UPDATE restaurants SET owner_character_id=?,is_npc=0 WHERE id=?").run(owner.characterId,r.id);
   for(const sku of ["catering-van-10","display-roadster-00","open-sign-10"]){
     const available=db.prepare("SELECT treasury_cents FROM restaurants WHERE id=?").get(r.id);
     if(available.treasury_cents<1000000)db.prepare("UPDATE restaurants SET treasury_cents=1500000 WHERE id=?").run(r.id);
@@ -41,6 +39,7 @@ try {
     editParking(db,content,owner,r.id,{bay,slot,sku});
   const look=creatorPatch({head:11,hair:15,beard:1,tone:8,top:0,apron:0,legs:0,shoes:0,broad:true,earrings:false,towel:false,hair_primary:"281e1c",hair_secondary:"db9452",primary:"30534c",secondary:"ecd39d"});
   db.prepare("UPDATE characters SET creator_json=? WHERE id=?").run(look.record,account.characterId);
+  const shift=live.openShift(r.id,owner);
   const {snapshot}=live.join(account,shift.id,{kind:"employee",roleId:"server"});
   fs.mkdirSync("run/models",{recursive:true});
   fs.writeFileSync("run/models/live-fixture.json",JSON.stringify(snapshot));

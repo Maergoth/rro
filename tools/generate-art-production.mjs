@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { furnitureOrder, suppliedModels } from "./art/furniture-order.mjs";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const DATA = resolve(ROOT, "packages/game-data");
@@ -19,12 +20,13 @@ for (const pack of manifest.packs.filter((entry) => entry.enabled)) {
   }
 }
 
-const furniture = [...furnitureById.values()].map((item, sequence) => {
+const furniture = [...furnitureById.values()].sort(furnitureOrder).map((item, sequence) => {
   const assetId = item.assetId ?? item.id;
   const relativeOutput = `apps/client-godot/assets/objects/generated/${assetId}.png`;
   const generated = existsSync(resolve(ROOT, relativeOutput));
   return {
     sequence: sequence + 1,
+    ...(suppliedModels.has(item.id) ? { modelSource: "operations" } : {}),
     id: item.id,
     name: item.name,
     assetId,

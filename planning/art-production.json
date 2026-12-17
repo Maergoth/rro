@@ -16,13 +16,13 @@
   },
   "counts": {
     "furniture": {
-      "total": 229,
-      "generated": 229,
+      "total": 234,
+      "generated": 234,
       "remaining": 0
     },
     "coreFurniture": {
-      "total": 16,
-      "generated": 16
+      "total": 21,
+      "generated": 21
     },
     "roleItems": {
       "total": 45,
@@ -242,7 +242,7 @@
     {
       "sequence": 11,
       "id": "dish-machine",
-      "name": "High-Temp Dish Machine",
+      "name": "Compact Dish Machine",
       "assetId": "dish-machine",
       "sourcePack": "core-hospitality",
       "category": "Utility",
@@ -258,7 +258,7 @@
       },
       "output": "apps/client-godot/assets/objects/generated/dish-machine.png",
       "status": "generated",
-      "promptBrief": "Direct-overhead isolated top-down game sprite of High-Temp Dish Machine, a Industrial utility object for an adult restaurant management sim; readable materials and operational details; 3x2 footprint; no people, text, labels, floor, room, border, cast-off canvas elements, or perspective; complete centered silhouette on a transparent background with clear margins."
+      "promptBrief": "Direct-overhead isolated top-down game sprite of Compact Dish Machine, a Industrial utility object for an adult restaurant management sim; readable materials and operational details; 3x2 footprint; no people, text, labels, floor, room, border, cast-off canvas elements, or perspective; complete centered silhouette on a transparent background with clear margins."
     },
     {
       "sequence": 12,
@@ -5813,6 +5813,113 @@
       "output": "apps/client-godot/assets/objects/generated/summer-canopy.png",
       "status": "generated",
       "promptBrief": "Direct-overhead isolated top-down game sprite of Mustard Market Canopy, a Natural decor object for an adult restaurant management sim; readable materials and operational details; 3x2 footprint; no people, text, labels, floor, room, border, cast-off canvas elements, or perspective; complete centered silhouette on a transparent background with clear margins."
+    },
+    {
+      "sequence": 230,
+      "modelSource": "operations",
+      "id": "bain-marie",
+      "name": "Hot & cold bain-marie",
+      "assetId": "bain-marie",
+      "sourcePack": "core-hospitality",
+      "category": "Kitchen",
+      "style": "Industrial",
+      "tier": "core",
+      "footprint": {
+        "width": 3,
+        "height": 1
+      },
+      "stats": {
+        "kitchen": 3,
+        "hold": 3
+      },
+      "output": "apps/client-godot/assets/objects/generated/bain-marie.png",
+      "status": "generated",
+      "promptBrief": "Direct-overhead isolated top-down game sprite of Hot & cold bain-marie, a Industrial kitchen object for an adult restaurant management sim; readable materials and operational details; 3x1 footprint; no people, text, labels, floor, room, border, cast-off canvas elements, or perspective; complete centered silhouette on a transparent background with clear margins."
+    },
+    {
+      "sequence": 231,
+      "modelSource": "operations",
+      "id": "mop-bucket",
+      "name": "Mop & wringer bucket",
+      "assetId": "mop-bucket",
+      "sourcePack": "core-hospitality",
+      "category": "Utility",
+      "style": "Industrial",
+      "tier": "core",
+      "footprint": {
+        "width": 1,
+        "height": 1
+      },
+      "stats": {
+        "sanitation": 2
+      },
+      "output": "apps/client-godot/assets/objects/generated/mop-bucket.png",
+      "status": "generated",
+      "promptBrief": "Direct-overhead isolated top-down game sprite of Mop & wringer bucket, a Industrial utility object for an adult restaurant management sim; readable materials and operational details; 1x1 footprint; no people, text, labels, floor, room, border, cast-off canvas elements, or perspective; complete centered silhouette on a transparent background with clear margins."
+    },
+    {
+      "sequence": 232,
+      "modelSource": "operations",
+      "id": "broom",
+      "name": "Push broom",
+      "assetId": "broom",
+      "sourcePack": "core-hospitality",
+      "category": "Utility",
+      "style": "Industrial",
+      "tier": "core",
+      "footprint": {
+        "width": 1,
+        "height": 1
+      },
+      "stats": {
+        "sanitation": 1
+      },
+      "output": "apps/client-godot/assets/objects/generated/broom.png",
+      "status": "generated",
+      "promptBrief": "Direct-overhead isolated top-down game sprite of Push broom, a Industrial utility object for an adult restaurant management sim; readable materials and operational details; 1x1 footprint; no people, text, labels, floor, room, border, cast-off canvas elements, or perspective; complete centered silhouette on a transparent background with clear margins."
+    },
+    {
+      "sequence": 233,
+      "modelSource": "operations",
+      "id": "vacuum",
+      "name": "Upright vacuum",
+      "assetId": "vacuum",
+      "sourcePack": "core-hospitality",
+      "category": "Utility",
+      "style": "Industrial",
+      "tier": "core",
+      "footprint": {
+        "width": 1,
+        "height": 1
+      },
+      "stats": {
+        "sanitation": 3
+      },
+      "output": "apps/client-godot/assets/objects/generated/vacuum.png",
+      "status": "generated",
+      "promptBrief": "Direct-overhead isolated top-down game sprite of Upright vacuum, a Industrial utility object for an adult restaurant management sim; readable materials and operational details; 1x1 footprint; no people, text, labels, floor, room, border, cast-off canvas elements, or perspective; complete centered silhouette on a transparent background with clear margins."
+    },
+    {
+      "sequence": 234,
+      "modelSource": "operations",
+      "id": "bar-well",
+      "name": "Cocktail bar & blender",
+      "assetId": "bar-well",
+      "sourcePack": "core-hospitality",
+      "category": "Service",
+      "style": "Heritage",
+      "tier": "core",
+      "footprint": {
+        "width": 4,
+        "height": 2
+      },
+      "stats": {
+        "turnover": 3,
+        "ambience": 3
+      },
+      "output": "apps/client-godot/assets/objects/generated/bar-well.png",
+      "status": "generated",
+      "promptBrief": "Direct-overhead isolated top-down game sprite of Cocktail bar & blender, a Heritage service object for an adult restaurant management sim; readable materials and operational details; 4x2 footprint; no people, text, labels, floor, room, border, cast-off canvas elements, or perspective; complete centered silhouette on a transparent background with clear margins."
     }
   ],
   "roleItems": [
@@ -5830,7 +5937,8 @@
         "dishwasher",
         "chef",
         "cook",
-        "host-busser"
+        "host-busser",
+        "bartender"
       ],
       "output": "apps/client-godot/assets/items/role-equipment-shared-economy-nonslip-shoes.png",
       "status": "generated",
@@ -5850,7 +5958,8 @@
         "dishwasher",
         "chef",
         "cook",
-        "host-busser"
+        "host-busser",
+        "bartender"
       ],
       "output": "apps/client-godot/assets/items/role-equipment-shared-compression-service-shoes.png",
       "status": "generated",
@@ -5870,7 +5979,8 @@
         "dishwasher",
         "chef",
         "cook",
-        "host-busser"
+        "host-busser",
+        "bartender"
       ],
       "output": "apps/client-godot/assets/items/role-equipment-shared-magnetic-pocket-flashlight.png",
       "status": "generated",
@@ -5940,7 +6050,14 @@
       "kind": "consumable",
       "qualityTier": "basic",
       "allowedRoleIds": [
-        "manager"
+        "manager",
+        "owner",
+        "server",
+        "dishwasher",
+        "chef",
+        "cook",
+        "host-busser",
+        "bartender"
       ],
       "output": "apps/client-godot/assets/items/role-equipment-manager-morale-candy-tin.png",
       "status": "generated",
@@ -6016,7 +6133,8 @@
         "dishwasher",
         "chef",
         "cook",
-        "host-busser"
+        "host-busser",
+        "bartender"
       ],
       "output": "apps/client-godot/assets/items/role-equipment-owner-concept-tasting-notebook.png",
       "status": "generated",
@@ -6058,7 +6176,14 @@
       "kind": "equipment",
       "qualityTier": "basic",
       "allowedRoleIds": [
-        "server"
+        "server",
+        "manager",
+        "owner",
+        "dishwasher",
+        "chef",
+        "cook",
+        "host-busser",
+        "bartender"
       ],
       "output": "apps/client-godot/assets/items/role-equipment-server-balanced-service-pen.png",
       "status": "generated",
@@ -6072,7 +6197,8 @@
       "kind": "equipment",
       "qualityTier": "professional",
       "allowedRoleIds": [
-        "server"
+        "server",
+        "bartender"
       ],
       "output": "apps/client-godot/assets/items/role-equipment-server-waterproof-order-pad.png",
       "status": "generated",
@@ -6086,7 +6212,8 @@
       "kind": "equipment",
       "qualityTier": "professional",
       "allowedRoleIds": [
-        "server"
+        "server",
+        "bartender"
       ],
       "output": "apps/client-godot/assets/items/role-equipment-server-double-hinge-corkscrew.png",
       "status": "generated",
@@ -6100,7 +6227,8 @@
       "kind": "equipment",
       "qualityTier": "specialist",
       "allowedRoleIds": [
-        "server"
+        "server",
+        "bartender"
       ],
       "output": "apps/client-godot/assets/items/role-equipment-server-high-grip-cork-tray.png",
       "status": "generated",
@@ -6120,7 +6248,8 @@
         "dishwasher",
         "chef",
         "cook",
-        "host-busser"
+        "host-busser",
+        "bartender"
       ],
       "output": "apps/client-godot/assets/items/role-equipment-server-unscented-palate-mints.png",
       "status": "generated",
@@ -6134,7 +6263,8 @@
       "kind": "consumable",
       "qualityTier": "specialist",
       "allowedRoleIds": [
-        "server"
+        "server",
+        "bartender"
       ],
       "output": "apps/client-godot/assets/items/role-equipment-server-tablecloth-rescue-pen.png",
       "status": "generated",

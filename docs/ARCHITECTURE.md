@@ -73,9 +73,11 @@ Authenticated endpoints cover bootstrap, logout, appearance, skill unlocks, pers
 
 `GET /v1/characters` returns the account's `cashCents`, `selectedId` and character summaries. Post `{ "id": "…" }` to `/v1/characters/select` to switch that session. Both workers must be off shift. A new session defaults to the first character. Other sessions keep their selection. Logging out or changing workers invalidates the old socket.
 
-Draft an extra character locally and submit `newCharacter: true` with the completed build at `/v1/character/checkout`. The server creates the worker, buys gear and selects that worker in one transaction. A late error rolls everything back. Account signup funds the wallet once. Skills, appearances, equipment, vehicles and restaurant treasuries remain separate. Each month's expenses are charged per worker before the shared closing balance determines employee solvency. Resetting one worker in a roster preserves the wallet. A single-character career retains the original full restart.
+Draft an extra character locally and submit `newCharacter: true` with the completed build at `/v1/character/checkout`. The server creates the worker, buys gear and selects that worker in one transaction. A late error rolls everything back. Account signup funds the wallet once and waives the first worker’s creation fee. Subsequent workers pay $1,000 at successful checkout. Skills, appearances, equipment, vehicles and restaurant treasuries remain separate. Every character has access to the whole account balance. Earnings credit the same wallet that pays for all workers’ purchases and bills.
 
-SQLite stores one balance per account in `account_wallets`. Guarded triggers keep each worker's `cash_cents` synchronized with it, including legacy debit and payout paths. Read the wallet once when reporting balances. Never sum character mirrors. Opening an old world preserves its funds and roster references and checks foreign keys before committing the upgrade.
+The calendar tracks [weekly hardship and bankruptcy](ECONOMY.md#weeks-without-funds) once per account, independently of monthly expenses and restaurant treasuries. Increment the counter every seven consecutive days that the shared wallet stays at zero. Cap it at 12 weeks. A positive wallet balance immediately clears the counter and penalties for every character. Bankruptcy preserves characters, sessions, employment and plot ownership.
+
+SQLite stores one balance per account in `account_wallets`. Guarded triggers keep each worker's `cash_cents` synchronized with it, including legacy debit and payout paths. Read the wallet once when reporting balances. For saves that previously split funds, add each character’s former reserve to the account balance exactly once. Exclude mirrored spendable totals from that sum. Reopening the world preserves the merged balance and roster references.
 
 `POST /v1/local-admin/shutdown` is not a gameplay API. It accepts only loopback requests carrying the random `X-RRO-Control-Token` written for that process under `run/`.
 
@@ -153,6 +155,40 @@ The database is a single-player/local-world storage choice. It is not the V2 hos
 Stable IDs are persistent references. Pack order must never be used as identity. A content removal that would orphan a saved reference is a schema/content migration and cannot be shipped as a silent deletion.
 
 The V2 content SDK/compiler must add JSON schemas, dependency declarations, generated Godot bindings, asset bundles, localization, entitlement rules, signature verification, activation/rollback, and compatibility windows.
+
+## Private residences
+
+The [housing service](../apps/server/src/housing.ts) reads the character from the authenticated session. `GET /v1/housing?regionId=…&area=suburb` returns local offers and the character’s actual home. The other areas are `city` and `country`. A preview such as `preview=studio` generates an empty tour without writing a lease or starting a room. Bootstrap includes a short housing summary and invite count.
+
+`POST /v1/housing` accepts a region, the last read version and a housing action. A purchase or lease identifies the listing. A furniture sale identifies a stored item. A save supplies the complete plan. The [validator](../apps/server/src/home-layout.ts) rebuilds footprints, checks the shell and door paths, matches existing IDs against that character’s collection and replaces each `new-` ID with a permanent server ID. Omitted pieces go into storage. The server derives prices and compares them with the client’s quoted transaction amount. The wallet, ownership, layout, bonuses, version and receipt commit together. Stale versions cannot replay a charge.
+
+Weekly renewals use the indexed `due_day` column during calendar catch-up. Attribute reads use the small saved bonus projection. Neither operation instantiates a room. The [career guide](CAREER.md#find-and-furnish-a-home) covers house sizes, billing and bonus rules.
+
+### Multiplayer visits
+
+[Visit permissions](../apps/server/src/home-visits.ts) use `GET /v1/housing/visits` for the directory and POST for grants, declines, entry, sync, edits and departure. A friend code only identifies the recipient. The server checks the character, login session, visit ID, owner and current permission. An invite lasts 30 minutes and is consumed on entry. A key survives departure. The eight-guest limit leaves room for the resident. Revocation invalidates the current visit. Ending the lease or selling clears access.
+
+An occupied home has [client-driven sync](../apps/client-godot/scripts/home_session.gd) every 200 ms with at most one pose request outstanding. Responses include the people present and permissions. The full plan is returned on entry, save or a newer version. Visitor snapshots exclude finances and storage. A visitor with move permission can reposition existing items. Server revision checks prevent overwriting someone else's saved layout. A dropped client expires after 20 seconds. Explicit exit frees the local scene and sends a leave request. An empty home has no simulation loop.
+
+### Destinations, streets and landscaping
+
+[Travel](../apps/client-godot/scripts/travel.gd) delays clock-in, dining and home entry until arrival. Skip invokes the destination directly. Automatic follows a street route, parks and waits for acknowledgement. Manual allows walking and driving. A front-door exit releases the interior client and its subscriptions. The restaurant's usual server rules still apply to other players and timed shifts.
+
+* [Addresses](../apps/server/src/district-lots.ts) map the market's coordinates to a 3,000 × 2,240 m district on 20 m lots. Reserving all business cells in order keeps locations stable through closures and openings. Residential sites use opaque IDs, a unique lot and an area. Unauthorized players can see a house from outside without receiving its owner ID or name.
+* [Commute](../apps/server/src/commute.ts) serves `POST /v1/commute` for start, nearby chunks and parking. Background buildings are persisted on first exploration as lot, style and story count. Real buildings take precedence. The client receives a district snapshot plus at most nine 160 m chunks per request. It builds nearby blocks progressively and releases distant ones. Street movement runs locally. Exterior lights, weather and business availability reflect the snapshot at trip start. Access and service are checked again on entry. There is no moving traffic, shared outdoor avatar simulation or road between regions.
+* Curb parking and a resident's own garage are checked server-side and saved per character and selected vehicle. Free drive resumes saved parking in the region. A trip from a distant address brings the vehicle to a nearby curb. This feature does not change the commute XP calculation.
+* [Exterior](../apps/server/src/exterior.ts) uses GET and POST on `/v1/exterior` with property kind and ID. Each design has a separate revision, a roof, colors, a 12 × 5 yard surface grid and up to 24 ornaments. The server validates the owner or tenant, positions, uniqueness, entrances, driveway, colors and rotation. A rental conversion preserves the site. Exterior decoration and restaurant service patio equipment have independent limits.
+* [Finish definitions](../apps/server/src/finishes.ts) feed construction and housing. Run `node tools/three/finish-catalog.mjs` to regenerate the Godot catalog after changes. The renderer reuses meshes per finish and batches tiles. [NPC dining palettes](../apps/client-godot/scripts/venue_finishes.gd) choose coordinated materials when building a scene. This keeps saved plans, floor functions, appraisals and player edits intact.
+
+### Housing regression checks
+
+Build the server, then run `node --test tests/housing.test.mjs tests/home-visits.test.mjs tests/commute.test.mjs tests/finishes.test.mjs`. Set `GODOT` to the Godot console binary. Each integration test runs against a temporary local HTTP server and in-memory database.
+
+* `node tools/three/check-housing-live.mjs` exercises rent, purchase, landscaping, indoor finishes, furniture storage and a separate restaurant treasury.
+* `node tools/three/check-home-visits.mjs` connects two clients to check entry, presence, furniture rights and revocation.
+* `node tools/three/check-commute-live.mjs` exercises travel choices, parking, a restaurant exterior and a guest round trip from the street to an NPC restaurant and home. It checks that the old scene and subscription are released. Append `--capture` for OpenGL images.
+
+For offline replays generate fixtures with `node tools/three/home-fixtures.mjs`. Run Godot with `--headless --audio-driver Dummy --path apps/client-godot --script ../../tools/three/check-home-builder.gd`. The same command accepts `check-housing-ui.gd`, `check-restaurant-placement.gd`, `check-back-navigation.gd`, `check-finishes.gd` and `check-commute-street.gd`.
 
 ## Modular builder
 

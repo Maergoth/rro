@@ -16,6 +16,7 @@ import {attachRealtime} from "../../dist/server/realtime.js";
 import {train} from "../../dist/server/training.js";
 import {buyStartingCar} from "../../dist/server/starting-car.js";
 import {drawerStock,wholeStock} from "../../dist/server/protein-stock.js";
+import {ensureDrawers,drawerView} from "../../dist/server/drawers.js";
 
 const reg=loadContent(),db=createDatabase(":memory:",reg);
 // Real sockets still resolve on the server's input clock. Leave the NPC
@@ -44,6 +45,9 @@ try{
   assert.ok(before>0);
   // Remove ready steaks only inside this disposable database, after the daily delivery.
   db.prepare("DELETE FROM protein_lots WHERE restaurant_id=? AND protein='steak'").run(house.id);
+  // This fixture uses station controls without navigation. Initialize the
+  // same limited drawers as a walking shift before the first knife stroke.
+  ensureDrawers(db,house.id);
   const ready=()=>drawerStock(db,house.id).filter(row=>row.protein==="steak");
   assert.deepEqual(ready(),[]);
   http.listen(0,"127.0.0.1");
@@ -60,23 +64,33 @@ try{
   for(const stream of [game.stdout,game.stderr])stream.on("data",chunk=>{output+=chunk;process.stdout.write(chunk)});
   const [status]=await once(game,"close");
   assert.equal(status,0);
-  assert.doesNotMatch(output,/SCRIPT ERROR|WARNING|ERROR:/);
+  assert.doesNotMatch(output,/SCRIPT ERROR|WARNING|ERROR:(?! Failed to read the root certificate store\.)/);
   assert.match(output,/Verified portioning from swipe to grill/);
   const commands=db.prepare(`SELECT command_type,payload_json,result_json FROM command_log WHERE character_id=?
     AND command_type IN ('kitchen.portion','task.claim','kitchen.start') ORDER BY id`).all(id);
-  assert.deepEqual(commands.map(row=>row.command_type),["kitchen.portion","task.claim","kitchen.start"]);
-  const [prep,,pan]=commands;
+  assert.deepEqual(commands.map(row=>row.command_type),["kitchen.portion","kitchen.portion","task.claim","kitchen.start"]);
+  const [prep,discard,,pan]=commands;
   const result=JSON.parse(prep.result_json);
   assert.equal(result.protein,"steak");
   assert.deepEqual(result.thicknesses,[-12,12,0,6,-6]);
-  assert.equal(db.prepare("SELECT COUNT(*) n FROM protein_prep_runs WHERE character_id=?").get(id).n,1);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM protein_prep_runs WHERE character_id=?").get(id).n,2);
+  assert.deepEqual(JSON.parse(discard.result_json).thicknesses,[null,null,0,0,0]);
+  assert.equal(JSON.parse(discard.result_json).discarded,2);
   const veg=db.prepare("SELECT result_json FROM ingredient_prep_runs WHERE character_id=?").get(id);
+  const {date,expiresOn}=JSON.parse(veg.result_json);
+  assert.match(date,/^\d{4}-\d{2}-\d{2}$/);
+  assert.ok(expiresOn>date);
   assert.equal(JSON.parse(veg.result_json).portions,5);
   assert.equal(JSON.parse(veg.result_json).dutyBonus,1);
   assert.equal(packages(),before-1);
   assert.equal(JSON.parse(pan.payload_json).taskId,taskId);
+  assert.equal(JSON.parse(pan.payload_json).handCut,true);
+  assert.equal(JSON.parse(pan.payload_json).protein,"steak");
   assert.equal(JSON.parse(pan.result_json).portion.thicknessPct,-12);
   assert.deepEqual(ready().map(row=>[row.thickness,row.portions]),[[-6,1],[0,1],[6,1],[12,1]]);
+  const drawer=drawerView(db,house.id).find(d=>d.kind==="protein");
+  assert.ok(drawer.used<=drawer.capacity);
+  assert.equal(drawer.items.find(item=>item.id==="steak").ready,4);
   console.log("One whole strip loin made five steaks. Only the 12% thinner steak went onto the grill.");
 }finally{
   await ws.close();

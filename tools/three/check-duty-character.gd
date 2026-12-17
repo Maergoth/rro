@@ -24,9 +24,12 @@ func run() -> void:
 		panel.setup(self)
 		for i in 4:await process_frame
 		assert(panel.role_label.text.begins_with("Server"))
-		assert(panel.speed.text=="109%" and panel.meters.physical.value.text.contains("88%"))
+		# The bike commute costs 15 physical health before the two test actions.
+		assert(panel.speed.text=="109%" and panel.meters.physical.value.text.contains("73%"))
 		assert(panel.rows.has("server-click-pen") and panel.rows.has("socks"))
 		assert(not panel.rows.has("lucky-coin") and panel.bag==["lucky-coin"])
+		for attribute in ["intellect","stamina","luck"]:
+			assert(panel.stat_totals[attribute].text=="5.3")
 		panel._choose("lucky-coin")
 		assert(panel.caption.text=="Lucky coin")
 		if code==KEY_C and DisplayServer.get_name()!="headless":
@@ -39,8 +42,9 @@ func run() -> void:
 		assert(panel.wallet.text.begins_with("$"))
 		panel.sections.Profession.pressed.emit()
 		var progress=panel.progress
-		assert(progress.roles.size()==7 and progress.trees.size()==4)
+		assert(progress.roles.size()==7 and progress.roles.has("bartender") and progress.trees.size()==4)
 		for role in progress.roles:
+			assert(progress.roles[role].get_rect().end.x<=progress.profession.size.x)
 			progress.roles[role].pressed.emit()
 			assert(progress.chosen_role==role and progress.trees.size()==4)
 		progress.roles.server.pressed.emit()

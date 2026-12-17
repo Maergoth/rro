@@ -117,7 +117,7 @@ test("an offer is private to the selected worker and charges the account exactly
   await worker.decide(loot.id,"buy",409);
   await worker.decide(loot.id,"pass",409);
   await worker.request("characters/select",{id:worker.id});
-  const balance=amount=>db.prepare("UPDATE account_wallets SET cash_cents=? WHERE account_id=?").run(amount,worker.account.id);
+  const balance=amount=>db.prepare("UPDATE characters SET cash_cents=? WHERE id=?").run(amount,worker.id);
   balance(loot.priceCents-1);
   await worker.decide(loot.id,"buy",409);
   const short=await worker.bootstrap();
@@ -149,7 +149,7 @@ test("an offer is private to the selected worker and charges the account exactly
   assert.equal((await worker.bootstrap()).loot,null);
   await worker.request("characters/select",{id:sibling.characterId});
   const siblingState=await worker.request("character/inventory");
-  assert.equal(siblingState.cashCents,1234);
+  assert.equal(siblingState.cashCents,first.cashCents);
   assert.deepEqual(siblingState.ownedItems,[]);
 });
 

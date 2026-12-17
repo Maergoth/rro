@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import {mkdtempSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {signup,desktopSession} from "../dist/server/auth.js";
+import {DatabaseSync} from "node:sqlite";
+import {signup,desktopSession,addCharacter,authenticateToken} from "../dist/server/auth.js";
 import {createDatabase} from "../dist/server/database.js";
 import {loadContent} from "../dist/server/content.js";
 import {LiveService} from "../dist/server/live-service.js";
@@ -106,55 +107,174 @@ test("an overnight shift bills the two dates once each and posts earnings in the
   assert.equal(money(id),before+upkeep.cost+second.revenue-second.expenses);
 });
 
-test("12 broke month ends without logging in release the exact address, increase APR and allow a clean reset",t=>{
-  const {db,buy,owner,days,advance,status,other}=fixture(t);
-  const site=freeAddress(db,regionId);
-  const id=buy(owner,site);
+test("an empty treasury never starts an account streak and a funded treasury cannot stop one",t=>{
+  const {db,buy,owner,days,advance,status,other,money}=fixture(t);
+  const site=freeAddress(db,regionId),id=buy(owner,site);
+  const treasury=db.prepare("UPDATE restaurants SET treasury_cents=? WHERE id=?");
+  const resident=()=>db.prepare("SELECT restaurant_id FROM district_sites WHERE region_id=? AND cell=?").get(regionId,site)?.restaurant_id;
   days(id,0);
-  db.prepare("UPDATE restaurants SET treasury_cents=0 WHERE id=?").run(id);
-  advance("2027-12-01");
-  assert.equal(status().streak,11);
-  assert.throws(()=>freeAddress(db,regionId,site),/unavailable/);
-  advance("2028-01-01");
-  assert.equal(status().generation,2);
-  assert.equal(status().aprBps,100);
+  treasury.run(0,id);
+  advance("2027-03-26");
+  assert.ok(status().accountCents>0);
   assert.equal(status().streak,0);
-  assert.equal(status(other).aprBps,0);
-  assert.equal(db.prepare("SELECT COUNT(*) n FROM operating_days WHERE restaurant_id=?").get(id).n,365);
-  assert.equal(db.prepare("SELECT status FROM restaurants WHERE id=?").get(id).status,"failed");
-  const resident=cell=>db.prepare("SELECT restaurant_id FROM district_sites WHERE region_id=? AND cell=?").get(regionId,cell);
-  assert.equal(resident(site),undefined);
-  const replacement=buy(other);
-  const nextSite=freeAddress(db,regionId);
-  const next=buy(owner,nextSite);
-  days(next,0);
-  const principal=status().debtCents;
-  assert(principal>0);
-  advance("2028-02-01");
-  assert.equal(status().debtCents,principal+Math.round(principal/1200));
-  const reset=gen=>startOver(db,reg,owner.characterId,{confirm:"START OVER",generation:gen});
-  assert.throws(()=>reset(1),/Review/);
-  assert.equal(reset(2).aprBps,0);
-  assert.throws(()=>reset(2),/Review/);
-  assert.equal(status().generation,3);
-  assert.equal(resident(nextSite),undefined);
-  assert.equal(db.prepare("SELECT status FROM restaurants WHERE id=?").get(replacement).status,"active");
+  assert.equal(status().nextWeekAt,null);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM operating_days WHERE restaurant_id=?").get(id).n,84);
+  assert.equal(resident(),id);
+
+  treasury.run(8000000,id);
+  db.prepare("UPDATE characters SET cash_cents=0,xp=427 WHERE id=?").run(owner.characterId);
+  advance("2027-06-18");
+  assert.ok(money(id)>0);
+  assert.equal(status().balance,"Account");
+  assert.equal(status().accountCents,0);
+  assert.equal(status().streak,12);
+  assert.equal(status().nextWeekAt,null);
+  assert.equal(status().generation,1);
+  assert.equal(status().defaults,0);
+  assert.equal(status().aprBps,0);
+  assert.equal(status(other).streak,0);
+  assert.equal(db.prepare("SELECT xp FROM characters WHERE id=?").get(owner.characterId).xp,427);
+  assert.equal(db.prepare("SELECT owner_character_id FROM restaurants WHERE id=? AND status='active'").get(id).owner_character_id,owner.characterId);
+  assert.equal(resident(),id);
 });
 
-test("positive balances break the streak and a worker restart carries no owner penalty",t=>{
+test("only a confirmed manual restart retires a solo owner's restaurant and resets their career",t=>{
+  const {db,buy,owner,other,days,advance,status}=fixture(t);
+  const site=freeAddress(db,regionId),house=buy(owner,site);
+  days(house,0);
+  db.prepare("UPDATE restaurants SET treasury_cents=0 WHERE id=?").run(house);
+  db.prepare("UPDATE characters SET cash_cents=0,xp=427 WHERE id=?").run(owner.characterId);
+  advance("2027-03-26");
+  assert.equal(status().streak,12);
+  assert.equal(status().generation,1);
+  const neighbor=buy(other);
+  const reset=(generation,confirm)=>startOver(db,reg,owner.characterId,{confirm,generation});
+  assert.throws(()=>reset(1,""),/Review/);
+  assert.equal(db.prepare("SELECT status FROM restaurants WHERE id=?").get(house).status,"active");
+  const result=reset(1,"START OVER");
+  assert.equal(result.generation,2);
+  assert.equal(result.streak,0);
+  assert.equal(result.nextWeekAt,null);
+  assert.equal(result.accountCents,reg.startingCashCents);
+  assert.equal(db.prepare("SELECT xp FROM characters WHERE id=?").get(owner.characterId).xp,0);
+  assert.equal(db.prepare("SELECT status FROM restaurants WHERE id=?").get(house).status,"failed");
+  assert.equal(db.prepare("SELECT 1 FROM district_sites WHERE region_id=? AND cell=?").get(regionId,site),undefined);
+  assert.equal(db.prepare("SELECT status FROM restaurants WHERE id=?").get(neighbor).status,"active");
+  assert.throws(()=>reset(1,"START OVER"),/Review/);
+});
+
+test("a positive balance even during the same day clears all weeks and starts a new seven-day clock",t=>{
   const {db,owner,advance,status}=fixture(t);
   const wallet=c=>db.prepare("UPDATE characters SET cash_cents=? WHERE id=?").run(c,owner.characterId);
   wallet(0);
-  advance("2027-06-01");
+  advance("2027-02-05");
   assert.equal(status().streak,5);
+  assert.equal(status().hardship.vehicleDisabled,true);
   wallet(1);
-  advance("2027-07-01");
   assert.equal(status().streak,0);
+  assert.deepEqual(status().hardship.active,[]);
+  assert.equal(status().nextWeekAt,null);
   wallet(0);
-  advance("2028-07-01");
-  assert.equal(status().generation,2);
-  assert.equal(status().aprBps,0);
-  assert.equal(db.prepare("SELECT cash_cents FROM characters WHERE id=?").get(owner.characterId).cash_cents,reg.startingCashCents);
+  advance("2027-02-11");
+  assert.equal(status().streak,0);
+  assert.equal(status().nextWeekAt,midnight(worldDate().ordinal+1));
+  advance("2027-02-12");
+  assert.equal(status().streak,1);
+  assert.equal(status().hardship.mentalMax,95);
+});
+
+test("an owner and worker spend the same balance and share one bankruptcy clock",t=>{
+  const {db,advance,status,other:outside,buy,days}=fixture(t);
+  const {account,sessionToken}=signup(db,reg,{username:"team",password:"123456",displayName:"One",email:"team@example.test"});
+  const id=account.characterId,other=addCharacter(db,reg,account,"Two");
+  const house=buy(account);
+  days(house,0,{},account);
+  db.prepare("UPDATE sessions SET expires_at=? WHERE account_id=?").run(noon("2027-12-01"),account.id);
+  const update=db.prepare("UPDATE characters SET cash_cents=? WHERE id=?");
+  const spendable=who=>db.prepare("SELECT cash_cents FROM characters WHERE id=?").get(who.characterId).cash_cents;
+  const wallet=()=>db.prepare("SELECT * FROM account_wallets WHERE account_id=?").get(account.id);
+  const assertBalance=cents=>{
+    assert.equal(wallet().cash_cents,cents);
+    for(const who of [account,other]){
+      assert.equal(spendable(who),cents);
+      assert.equal(status(who).accountCents,cents);
+    }
+  };
+  update.run(100001,other.characterId);
+  assertBalance(100001);
+  db.prepare("UPDATE characters SET cash_cents=cash_cents-100000 WHERE id=?").run(id);
+  assertBalance(1);
+  advance("2027-04-01");
+  assert.equal(wallet().empty_since,null);
+  assertBalance(1);
+  assert.equal(status(account).streak,0);
+  update.run(0,other.characterId);
+  assertBalance(0);
+  assert.equal(wallet().empty_since,worldDate().ordinal);
+  db.prepare("UPDATE characters SET xp=4321 WHERE id=?").run(other.characterId);
+  db.prepare("INSERT INTO style_items(character_id,item_id,price_cents) VALUES(?,'towel',50)").run(id);
+  advance("2027-06-23");
+  for(const who of [account,other]){
+    assert.equal(status(who).streak,11);
+    assert.equal(status(who).nextWeekAt,midnight(worldDate().ordinal+1));
+  }
+  advance("2027-06-24");
+  assert.equal(wallet().broke_weeks,12);
+  advance("2027-09-01");
+  assertBalance(0);
+  for(const who of [account,other]){
+    assert.equal(status(who).streak,12);
+    assert.equal(status(who).nextWeekAt,null);
+    assert.equal(status(who).generation,1);
+    assert.equal(status(who).hardship.gearDisabled,true);
+  }
+  assert.equal(status(outside).streak,0);
+  assert.equal(authenticateToken(db,sessionToken).characterId,id);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM characters WHERE account_id=?").get(account.id).n,2);
+  assert.equal(db.prepare("SELECT xp FROM characters WHERE id=?").get(other.characterId).xp,4321);
+  assert.ok(db.prepare("SELECT 1 FROM style_items WHERE character_id=? AND item_id='towel'").get(id));
+  assert.equal(db.prepare("SELECT status FROM restaurants WHERE id=?").get(house).status,"active");
+
+  update.run(1,other.characterId);
+  assertBalance(1);
+  assert.equal(wallet().empty_since,null);
+  for(const who of [account,other]){
+    assert.equal(status(who).streak,0);
+    assert.deepEqual(status(who).hardship.active,[]);
+    assert.equal(status(who).nextWeekAt,null);
+  }
+  assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(),[]);
+});
+
+test("legacy monthly strikes start a fresh account clock on upgrade and never erase the character",t=>{
+  t.mock.timers.enable({apis:["Date"],now:noon("2027-01-01")});
+  const dir=mkdtempSync(join(tmpdir(),"rro-weeks-")),file=join(dir,"legacy.sqlite");
+  let db=createDatabase(file,reg);
+  t.after(()=>{if(db.isOpen)db.close();rmSync(dir,{recursive:true,force:true})});
+  const id=authenticateToken(db,desktopSession(db,reg,0)).characterId;
+  db.prepare("UPDATE characters SET cash_cents=0,xp=427 WHERE id=?").run(id);
+  db.close();
+  db=new DatabaseSync(file);
+  db.exec(`DELETE FROM application_meta WHERE key='account_solvency_since';
+    ALTER TABLE account_wallets DROP COLUMN empty_since;
+    ALTER TABLE account_wallets DROP COLUMN broke_weeks;
+    ALTER TABLE careers ADD COLUMN broke_months INTEGER NOT NULL DEFAULT 0;
+    UPDATE careers SET broke_months=11;`);
+  db.close();
+  t.mock.timers.setTime(noon("2027-06-01"));
+  db=createDatabase(file,reg);
+  const live=new LiveService(db,reg,10,5);
+  live.updateCalendar();
+  assert.equal(careerStatus(db,id).streak,0);
+  assert.equal(careerStatus(db,id).nextWeekAt,midnight(worldDate().ordinal+7));
+  assert.ok(careerStatus(db,id).last);
+  t.mock.timers.setTime(noon("2027-08-24"));
+  live.updateCalendar();
+  live.stop();
+  assert.equal(careerStatus(db,id).streak,12);
+  assert.equal(careerStatus(db,id).nextWeekAt,null);
+  assert.equal(db.prepare("SELECT xp FROM characters WHERE id=?").get(id).xp,427);
+  assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(),[]);
 });
 
 test("host-only expansion retains addresses, capacity and profile on disk and rejects stale retries",t=>{

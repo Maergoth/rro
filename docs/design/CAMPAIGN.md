@@ -10,7 +10,7 @@ Rush & Revenue is a team war game played through restaurant service. A crew esta
 
 **The camp is a cooperative encounter** Five friends can cover five of ten work seats. The crew chooses which jobs to trust to NPCs. One player seats a party, another takes its order, and a third prepares it. A fourth checks the plate while the fifth keeps clean dishes moving. If one leaves to handle a crisis, somebody else must accept a delay, assist outside their specialty or rely on NPC coverage. Only human completions advance the house quota.
 
-**A local win must matter tomorrow** Keep the ledgers separate. The worker takes wages and trained skills to the next job. The owner carries the loan and the house keeps its reviews, equipment and rival record. A third distinct NPC victory exposes a player house to paid challenges. Twelve consecutive nonpositive month-end closes release an insolvent owner's plot. An employee can carry earned gear into a new crew after the loss.
+**A local win must matter tomorrow** Keep the ledgers separate. The worker takes wages and trained skills to the next job. The owner carries the loan and the house keeps its reviews, equipment and rival record. A third distinct NPC victory exposes a player house to paid challenges. [Bankruptcy](../ECONOMY.md#weeks-without-funds) begins after 12 weeks with the account’s shared wallet at $0. Every worker keeps their job and progress, and the owner keeps the restaurant. Earnings from any worker can end bankruptcy for the entire account.
 
 **Check** Remove the restaurant nouns from a proposed feature. Identify the scarce resource, the player who commits it, the opposing response and the state that survives the shift. A cosmetic can stand alone. A new competitive mechanic needs all four.
 

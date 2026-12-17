@@ -81,7 +81,8 @@ function fixture(t,timed=false){
 
 test("the clock-in forecast and regional walk-ins both follow what the venue serves",t=>{
   const {db,live,id,market,account,shift}=fixture(t,true);
-  db.prepare("UPDATE restaurants SET concept='Modern Diner' WHERE id=?").run(id);
+  // Measure regional demand independently of the NPC host's kitchen limit.
+  db.prepare("UPDATE restaurants SET concept='Modern Diner',npc_staff=0 WHERE id=?").run(id);
   // ServiceAfterPrep fast-forwards the door only. Align its two admitted
   // groups with the frozen clock so the queue hold is already over.
   db.prepare("UPDATE opening_line SET admit_at=? WHERE shift_id=? AND admitted_at IS NOT NULL").run(Date.now()-10_000,shift);

@@ -1,6 +1,6 @@
 import {itemMonthlyCents} from "../../apps/server/src/ratings.ts";
 import {compileWorkItems,personalRoleSlots} from "../../apps/server/src/work-gear.ts";
-import {gearStats} from "../../apps/server/src/gear-stats.ts";
+import {gearStats} from "../../apps/server/src/gear-catalog.ts";
 // Offline dressing-room stock is a projection of the same content as bootstrap.
 import fs from "node:fs";
 import assert from "node:assert/strict";

@@ -7,10 +7,10 @@ import { join } from "node:path";
 import { signup, addCharacter } from "../dist/server/auth.js";
 import { startOver } from "../dist/server/career.js";
 import { loadContent } from "../dist/server/content.js";
-import { createDatabase } from "../dist/server/database.js";
+import { createDatabase, transaction } from "../dist/server/database.js";
 import { createHttpServer } from "../dist/server/http-server.js";
 import { LiveService } from "../dist/server/live-service.js";
-import { earn, ranks, skillWeb, specialize } from "../dist/server/mastery.js";
+import { characterLevel, earn, ranks, skillWeb, specialize } from "../dist/server/mastery.js";
 import { train, training } from "../dist/server/training.js";
 
 const reg = loadContent();
@@ -19,6 +19,42 @@ const draft = (...skills) => ({starter:true, points:1, strengths:["intellect","i
 const pour = "server-timing-1";
 const drinks = "server/timing";
 const points = (db,id) => db.prepare("SELECT skill_points FROM characters WHERE id=?").get(id).skill_points;
+
+test("character level counts earned points across trees, including spent points, independent of personal XP", t => {
+  const db=createDatabase(":memory:",reg);
+  t.after(()=>db.close());
+  const {account}=signup(db,reg,credentials),id=account.characterId;
+  const other=addCharacter(db,reg,account,"Robin").characterId;
+  const level=expected=>{
+    assert.equal(characterLevel(db,id),expected);
+    assert.equal(db.prepare("SELECT level FROM characters WHERE id=?").get(id).level,expected);
+    assert.equal(characterLevel(db,other),1);
+  };
+  level(1);
+  train(db,reg,id,draft(pour));
+  db.prepare("UPDATE characters SET xp=250000 WHERE id=?").run(id);
+  for(let n=0;n<9;n++){
+    earn(db,id,"server-pour-setup",false);
+    earn(db,id,"cook-knife-prep",false);
+  }
+  level(1);
+  assert.throws(()=>transaction(db,()=>{
+    earn(db,id,"server-pour-setup",true);
+    level(2);
+    throw Error("rollback");
+  }),/rollback/);
+  level(1);
+  earn(db,id,"server-pour-setup",true);
+  level(2);
+  specialize(db,reg,id,{node:drinks,perk:pour,level:1});
+  level(2);
+  earn(db,id,"cook-knife-prep",false);
+  level(3);
+  db.prepare("UPDATE action_progress SET xp=10000 WHERE character_id=? AND node=?").run(id,drinks);
+  level(102);
+  startOver(db,reg,id,{confirm:"START OVER",generation:1});
+  level(1);
+});
 
 test("one starter rank is free and the next two ranks cost points in the matching tree", t => {
   const db = createDatabase(":memory:",reg);
@@ -105,10 +141,13 @@ test("older saves keep five purchased passives and earned ranks while unused bud
   db.prepare("INSERT INTO action_progress VALUES(?,?,210,1)").run(veteran,drinks);
   db.prepare("INSERT INTO action_perks VALUES(?,?,1)").run(veteran,pour);
   db.prepare("UPDATE characters SET skill_points=5 WHERE id=?").run(rookie);
+  db.exec("UPDATE characters SET level=40; DELETE FROM application_meta WHERE key='skill_point_levels'");
   for(let pass=0;pass<2;pass++) {
     db.close();
     db = createDatabase(path,reg);
     assert.equal(points(db,veteran),0);
+    assert.equal(db.prepare("SELECT level FROM characters WHERE id=?").get(veteran).level,3);
+    assert.equal(db.prepare("SELECT level FROM characters WHERE id=?").get(rookie).level,1);
     assert.equal(ranks(db,veteran).size,5);
     assert.equal(ranks(db,veteran).get(pour),2);
     assert.equal(training(db,reg,veteran).roles.find(r => r.id==="server").spent,6);
@@ -163,6 +202,10 @@ test("the retired unlock route cannot bypass either budget, and bootstrap return
   assert.equal((await unlock()).status,409);
   const {character}=await (await request("bootstrap")).json();
   assert.equal(character.skillPoints,0);
+  assert.equal(character.level,1);
+  for(let i=0;i<5;i++)earn(db,account.characterId,"server-pour-setup",true);
+  assert.equal((await (await request("bootstrap")).json()).character.level,2);
+  assert.equal((await (await request("characters")).json()).characters[0].level,2);
   assert.deepEqual(character.unlockedSkills.map(s=>[s.skillId,s.ranks]),[[pour,1]]);
   assert.equal(character.attributes.find(a=>a.attributeId==="intellect").value,7);
   assert.equal(character.attributes.reduce((total,a)=>total+a.value-5,0),5);

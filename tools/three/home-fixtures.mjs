@@ -1,0 +1,27 @@
+// Offline UI fixtures from an isolated, throwaway housing account.
+// Run from the repo root after building the TypeScript server.
+import {loadContent} from "../../dist/server/content.js";
+import {createDatabase} from "../../dist/server/database.js";
+import {signup} from "../../dist/server/auth.js";
+import {housing,changeHousing} from "../../dist/server/housing.js";
+import fs from "node:fs";
+const reg=loadContent(),db=createDatabase(":memory:",reg);
+const {account:{characterId:id}}=signup(db,reg,{username:"house_viewer",password:"TesterTest123!",email:"guest@example.invalid",displayName:"Marigold"});
+fs.mkdirSync("run/housing-test",{recursive:true});
+db.prepare("INSERT INTO style_profiles(character_id,role_id) VALUES(?,'cook')").run(id);
+db.prepare("UPDATE characters SET cash_cents=15000000 WHERE id=?").run(id);
+let d=housing(db,id);
+function action(action,params={}){d=changeHousing(db,id,{regionId:d.regionId,version:d.version,action,...params});}
+function out(name){fs.writeFileSync("run/housing-test/"+name+".json",JSON.stringify(d));}
+out("empty");
+for(const {id:listingId} of d.listings){
+  const rent=listingId==="loft";
+  action(rent?"rent":"buy",{listingId});
+  out(listingId);
+  if(listingId==="cottage"){
+    action("save",{layout:{...d.home.layout,objects:[{id:"new-1",definitionId:"bed",x:0,y:1,rotation:0},{id:"new-2",definitionId:"sofa",x:0,y:10,rotation:90}]}});
+    out("furnished");
+  }
+  action(rent?"move-out":"sell");
+}
+db.close();

@@ -80,6 +80,15 @@ func setup(challenge: Dictionary,phase: int) -> void:
 		instruction="Drag the supplies to the guests who asked for them."
 		heading="FIRST BITES    /    "+str(ticket.name).to_upper()
 		message="“How is everything tasting?”"
+		if service.seats.is_empty():
+			instruction=""
+			message="The guests stepped away." if service.get("allAway",false) else "“Everything’s good, thanks.”"
+			mouse_default_cursor_shape=CURSOR_ARROW
+			var ui=preload("res://scripts/atlas_ui.gd")
+			var button:Button=ui.button(self,Rect2(340,238,280,68),"Continue",_acknowledge,22)
+			ui.primary(button)
+			button.grab_focus()
+			return
 		for i in 3:sources.append(Rect2(17,122+i*108,374,98))
 		var delay_ms:=0
 		for i in service.seats.size():
@@ -94,8 +103,16 @@ func setup(challenge: Dictionary,phase: int) -> void:
 		for i in 3:targets.append(Rect2(458,122+108*i,484,98))
 	queue_redraw()
 
+func _acknowledge() -> void:
+	if not _done:_finish([3],"paper")
+
 func _gui_input(event: InputEvent) -> void:
 	if _done:return
+	if stage=="checkback" and service.seats.is_empty():
+		if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_E:
+			_acknowledge()
+			accept_event()
+		return
 	if stage=="arrival":
 		if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT:
 			placing_menus=event.pressed and event.position.x>=305
@@ -254,7 +271,8 @@ func _place_menu(a: Vector2,b: Vector2) -> void:
 
 func _arrival() -> void:
 	_box(Rect2(14,14,286,430),INK,23)
-	_text(Rect2(24,20,266,50),"Party of %d"%service.guests,27,PAPER)
+	if service.get("canDecline"):_text(Rect2(21,20,147,39),"Party of %d"%service.guests,20,PAPER)
+	else:_text(Rect2(24,20,266,50),"Party of %d"%service.guests,27,PAPER)
 	var guests:=int(service.guests)
 	for i in guests:
 		var n:=ceili(guests*.5) if guests>6 else guests
@@ -355,6 +373,21 @@ func _bin(i: int,p: Vector2) -> void:
 func _money(cents: int) -> String:
 	return "$%.2f"%(cents/100.)
 
+func _group_preview() -> String:
+	var amounts:=PackedStringArray()
+	var guests:=int(service.guests)
+	var total:=int(service.checkCents)
+	var each:=floori(total/float(guests))
+	var first:=0
+	for last in check_breaks+[guests]:
+		var amount:=0
+		if service.has("seatCents"):
+			for index in range(first,last):amount+=int(service.seatCents[index])
+		else:amount=each*(int(last)-first)+maxi(0,mini(last,total%guests)-first)
+		amounts.append(_money(amount))
+		first=last
+	return "    +    ".join(amounts)
+
 func _terminal() -> void:
 	var total:=int(service.checkCents)
 	_box(Rect2(17,122,367,321),Color("fff9e9"),22)
@@ -374,15 +407,7 @@ func _terminal() -> void:
 		_text(sources[i],str(i+1),23)
 	var preview:="Select the number of checks."
 	if grouped:
-		var amounts:=PackedStringArray()
-		var guests:=int(service.guests)
-		var each:=floori(total/float(guests))
-		var first:=0
-		for last in check_breaks+[guests]:
-			var amount:=each*(int(last)-first)+maxi(0,mini(last,total%guests)-first)
-			amounts.append(_money(amount))
-			first=last
-		preview="    +    ".join(amounts)
+		preview=_group_preview()
 	elif split:
 		var due:=floori(total/float(split))
 		var extra:=total%split

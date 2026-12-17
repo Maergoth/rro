@@ -44,6 +44,28 @@ func apply(at: int,line: Array) -> void:
 func advance(seconds: float) -> void:
 	for i in roundi(seconds*20):room.diners.animate(room,.05)
 
+func check_waiting() -> bool:
+	var a:Dictionary=room.diners.guests["a/0"]
+	var b:Dictionary=room.diners.guests["a/1"]
+	var c:Dictionary=room.diners.guests["b/0"]
+	var axis:Vector3=a.actor.position.direction_to(b.actor.position)
+	var faced:=false
+	var phones:={}
+	var staggered:=false
+	for i in 420:
+		room.diners.animate(room,.1)
+		if not a.actor.position.is_equal_approx(a.wait) or not b.actor.position.is_equal_approx(b.wait):return false
+		if a.actor.basis.z.normalized().dot(axis)>.9 and b.actor.basis.z.normalized().dot(-axis)>.9:faced=true
+		var holding:=false
+		for g in [a,b]:
+			if g.has("phone") and g.phone.visible:
+				if holding:return false
+				holding=true
+				if g.phone.position.y>1.1:phones[g.identity]=true
+		if holding and not (c.has("phone") and c.phone.visible):staggered=true
+		if faced and phones.size()==2 and staggered and holding:return true
+	return false
+
 func save(name:String) -> void:
 	if DisplayServer.get_name()=="headless":return
 	strip.size.y=strip.get_combined_minimum_size().y
@@ -82,18 +104,32 @@ func run() -> void:
 	apply(181000,[first,second])
 	advance(3.)
 	assert(diners.guests.size()==5 and strip.notice.text.begins_with("5 guests"))
+	assert(strip.notice.text=="5 guests outside")
+	data.proteinDrawer=[]
+	data.drawers=[{"kind":"protein","items":[{"reserve":6}]}]
+	strip.refresh(data)
+	assert(strip.notice.text.contains("walk-in"))
+	data.erase("drawers")
+	data.erase("proteinDrawer")
 	for g in diners.guests.values():
 		assert(not g.has("tag") and not g.has("sign") and not g.has("stem"))
 		assert(g.actor.position.z<0 and not g.table and not g.plate and not g.cup)
 		assert(Rect2(0,0,room.size.x,room.size.y).has_point(room.project_to_floor(g.actor.position)))
 	for i in 4:await process_frame
 	await save("outside")
+	if not check_waiting():
+		push_error("The pair must face each other, take separate phone turns and stay in line")
+		quit(1)
+		return
 	var before:Vector3=lead.position
 	var next=diners.guests["b/0"].actor
 	var old_spot:Vector3=next.position
 	data.shift.prepUntil=null
 	data.parties=[{"id":"a","kind":"npc","tableObjectId":"table-two","size":2,"specialGuest":"friend"}]
 	apply(301000,[second])
+	for id in ["a/0","a/1","b/0","b/1","b/2"]:
+		var guest:Dictionary=diners.guests[id]
+		assert(not guest.has("phone") or not guest.phone.visible)
 	assert(diners.guests["a/0"].actor==lead and lead.position==before)
 	assert(diners.guests["a/0"].special=="friend")
 	advance(1.15)
@@ -102,6 +138,24 @@ func run() -> void:
 	await save("admitted")
 	advance(9.)
 	assert(diners.guests["a/0"].sit==1. and next.position.z<0)
+	var visitor:Dictionary=diners.guests["a/0"]
+	var mark:MeshInstance3D=visitor.sign
+	assert(mark.visible and not visitor.has("tag") and not visitor.has("stem"))
+	var paint:StandardMaterial3D=mark.mesh.surface_get_material(0)
+	assert(not paint.no_depth_test and paint.albedo_color.a<.75 and paint.billboard_mode==BaseMaterial3D.BILLBOARD_ENABLED)
+	var eye:=room.lens.global_transform
+	room.eye_view=true
+	room.lens.global_position=mark.global_position+Vector3.BACK
+	var cell:=Vector2i(floori(mark.global_position.x*2.),floori(mark.global_position.z*2.)+1)
+	var wall:={"x":cell.x,"y":cell.y,"edge":"north","openingType":"solid"}
+	diners.sight_walls=[wall]
+	diners._place_star(room,visitor)
+	assert(not mark.visible)
+	wall.openingType="door"
+	diners._place_star(room,visitor)
+	assert(mark.visible)
+	room.eye_view=false
+	room.lens.global_transform=eye
 	data.parties.append({"id":"b","kind":"npc","tableObjectId":"table-four","size":3})
 	apply(311000,[])
 	assert(not strip.visible)

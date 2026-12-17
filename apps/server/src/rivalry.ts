@@ -364,7 +364,7 @@ export function calculateRivalryActionEffect(metadata: RivalryMetadata, _input: 
 export function resolveRivalryOutcome(metadata: RivalryMetadata, input: { scores: number[]; controlledActions: number; totalActions: number }): RivalryResolution {
   const averageScore = input.scores.length > 0 ? Math.round(input.scores.reduce((sum, score) => sum + score, 0) / input.scores.length) : 0;
   const intensity = RIVALRY_INTENSITIES[metadata.intensity];
-  const overcome = input.totalActions > 0 && input.controlledActions === input.totalActions && averageScore >= intensity.overcomeScore;
+  const overcome = input.totalActions > 0 && averageScore >= intensity.overcomeScore;
   return {
     overcome,
     averageScore,

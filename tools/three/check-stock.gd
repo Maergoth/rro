@@ -48,6 +48,19 @@ func run() -> void:
 	game.career_view.controls[key].pressed.emit()
 	var shop=game.menu_window
 	if not await ready_for(func():return shop.data.get("firstOrder",false),"first purchase"):return
+	assert(shop.rows.has("tuna") and shop.whole_rows.has("tuna"))
+	assert(shop.rows.tuna.name_label.text=="Tuna" and shop.whole_rows.tuna.name_label.text=="Tuna loin")
+	shop.cuts_scroller.ensure_control_visible(shop.rows.tuna.panel)
+	await process_frame
+	assert(shop.cuts_scroller.get_global_rect().has_point(shop.rows.tuna.plus.get_global_rect().get_center()))
+	shop.rows.tuna.plus.pressed.emit()
+	shop.whole_tab.pressed.emit()
+	shop.whole_rows.tuna.plus.pressed.emit()
+	assert(shop.due.text=="$17.50")
+	await shot("tuna")
+	shop.reset.pressed.emit()
+	shop.ready_tab.pressed.emit()
+	shop.cuts_scroller.scroll_vertical=0
 	assert(shop.immediate.visible and shop.pay.disabled)
 	assert(shop.starter.visible and not shop.starter.disabled)
 	shop.starter.pressed.emit()
@@ -138,15 +151,18 @@ func run() -> void:
 	var house:String=shop.restaurant_id
 	shop.back.pressed.emit()
 	if key=="stock":assert(game.career_view.controls.treasury.text.contains("$937.65"))
-	game.career_view.open_team(house,"chef")
+	game.travel_to_work(house,"chef")
+	if not await ready_for(func():return is_instance_valid(game.travel.street),"work commute"):return
+	game.travel.street.skip()
+	if not await ready_for(func():return is_instance_valid(game.career_view) and is_instance_valid(game.career_view.team_room),"arrive at work"):return
 	var room=game.career_view.team_room
 	assert(room.duty_bonus.text.contains("+10% character XP") and room.duty_bonus.text.contains("Chef"))
 	room.duty_buttons.cook.pressed.emit()
 	assert(room.duty_bonus.text.contains("Cook"))
 	await shot("duty")
 	room.duty_buttons.chef.pressed.emit()
-	room.close()
-	game.join_shift(OS.get_environment("RRO_TEST_SHIFT"),"employee","chef")
+	if not await ready_for(func():return is_instance_valid(room.open_button) and not room.open_button.disabled,"wages"):return
+	room.open_button.pressed.emit()
 	if not await ready_for(func():return is_instance_valid(game.current_task_panel),"clock in"):return
 	if key=="stock":
 		var strip=game.prep_strip
@@ -167,6 +183,24 @@ func run() -> void:
 	if not await ready_for(func():return is_instance_valid(game.menu_window) and not game.menu_window.pending,"service menu"):return
 	var menu=game.menu_window
 	await shot("menu")
+	var original:Dictionary=menu._body().dailySales
+	var slot:String=menu.mains[0]
+	menu.target_button.pressed.emit()
+	var sheet=menu.target_book
+	assert(sheet.fields.has(slot) and sheet.fields.size()==original.size())
+	sheet.fields[slot].text="32"
+	sheet.fields[slot].text_changed.emit("32")
+	assert(sheet.summary.text.contains("servings per day"))
+	await shot("daily-sales")
+	menu.close()
+	assert(menu._body().dailySales==original and menu.card.visible)
+	menu.target_button.pressed.emit()
+	sheet=menu.target_book
+	sheet.fields[slot].text="32"
+	sheet.apply.pressed.emit()
+	assert(menu._body().dailySales[slot]==32 and menu.card.visible)
+	if not await ready_for(func():return not menu.pending,"target forecast"):return
+	assert(menu.forecast.has(menu.pricing))
 	menu.doubles.pressed.emit()
 	var draft=menu._body()
 	menu.stock_button.pressed.emit()
@@ -222,7 +256,12 @@ func run() -> void:
 	await shot("ingredients-tracking")
 	shop.back.pressed.emit()
 	assert(menu._body()==draft and menu.card.visible)
-	menu.cancel.pressed.emit()
+	menu.save.pressed.emit()
+	if not await ready_for(func():return not is_instance_valid(game.menu_window),"save targets"):return
+	game.open_menu(house)
+	if not await ready_for(func():return is_instance_valid(game.menu_window) and not game.menu_window.pending,"saved targets"):return
+	assert(game.menu_window._body().dailySales[slot]==32)
+	game.menu_window.cancel.pressed.emit()
 	print("Kitchen stock verified")
 	game.free()
 	await create_timer(.4).timeout

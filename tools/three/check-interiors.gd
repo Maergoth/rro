@@ -37,7 +37,10 @@ func run() -> void:
 	var art:=room.interiors
 	assert(art.high.visible and art.minute_hands.size()==1 and art.receipts.size()==7)
 	assert(art.meshes.has("Fountain") and art.meshes.has("HostSign") and art.meshes.has("Extractor"))
-	assert(art.meshes.has("Grove") and art.meshes.has("Harbor") and art.meshes.has("Setting-table-four"))
+	var pictures:=0
+	for key in art.PRINTS:
+		if art.meshes.has(key):pictures+=1
+	assert(pictures>=2 and art.meshes.has("Setting-table-four"))
 	art.service({"shift":{"service":{"localTime":"16:30"}},"parties":[{"id":"p","tableLabel":"T4"}],
 		"tasks":[{"activityId":"cook-heat-control","partyId":"p","id":"order"}]})
 	assert(art.minute_hands[0].basis.y.is_equal_approx(Vector3.DOWN))

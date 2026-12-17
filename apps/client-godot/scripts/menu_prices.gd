@@ -37,18 +37,19 @@ func setup(host,initial: String) -> void:
 	meal_base=editor.base_price()
 	UI.place(host,self,Rect2(123,46,1354,808))
 	add_theme_stylebox_override("panel",UI.box(Color("fcfeff"),Color.TRANSPARENT,42))
-	UI.mark(self,"chef",40,23,51,SEA)
-	UI.text(self,Rect2(102,14,720,65),"Recipes & prices",38,INK,860,HORIZONTAL_ALIGNMENT_LEFT,true)
-	UI.text(self,Rect2(46,77,1080,34),"Choose a menu item to replace or reprice. Each list shows recipes that use the same station.",18,MID,640)
-	var back:=UI.button(self,Rect2(1110,24,196,49),"Back to menu",editor._end_prices,18)
-	UI.skin(back,INK,INK,Color("276485"),24)
-	UI.text(self,Rect2(46,129,374,40),"On your menu",23,INK,840)
+	UI.back_button(self,Rect2(44,24,183,49),editor._end_prices,"Back to menu")
+	UI.text(self,Rect2(252,14,720,65),"Recipes & prices",38,INK,860,HORIZONTAL_ALIGNMENT_LEFT,true)
+	UI.text(self,Rect2(46,77,1080,34),"Choose an item to reprice or replace, or add another entrée.",18,MID,640)
+	UI.text(self,Rect2(46,129,190,40),"On your menu",23,INK,840)
+	var add:=UI.button(self,Rect2(232,128,167,41),"+ Add entrée",_choose_slot.bind(""),17)
+	UI.skin(add,SEA,SEA,Color("078b95"),20)
+	add.disabled=editor.mains.size()>=editor.MAX_MAINS
 	UI.text(self,Rect2(451,129,350,40),"Choose a recipe",23,INK,840)
 	slot_list=_scroll(Rect2(44,181,380,576))
 	var n:=0
 	for kind in GROUPS:
 		for data in editor.catalog.values():
-			if not data.original or data.kind!=kind:continue
+			if data.kind!=kind or (not data.original and not editor.options.has(data.id)):continue
 			var id:String=data.id
 			var item: Dictionary=editor.item_for(id)
 			var b:=UI.button(slot_list.get_child(0),Rect2(0,70*n,356,64),"",_choose_slot.bind(id))
@@ -98,7 +99,7 @@ func setup(host,initial: String) -> void:
 	accept=UI.button(right,Rect2(25,550,390,52),"Use in draft",_apply,19)
 	UI.skin(accept,SEA,SEA,Color("078b95"),26)
 	_choose_slot(initial)
-	if slots[initial].position.y>510:slot_list.set_deferred("scroll_vertical",int(slots[initial].position.y)-275)
+	if initial and slots[initial].position.y>510:slot_list.set_deferred("scroll_vertical",int(slots[initial].position.y)-275)
 
 func _field(rect:Rect2,prompt:String,parent:Control=self) -> LineEdit:
 	var field:=LineEdit.new()
@@ -129,13 +130,27 @@ func _scroll(rect:Rect2) -> ScrollContainer:
 func _choose_slot(id:String) -> void:
 	slot=id
 	search.clear()
-	recipe=editor.item_for(id)
-	cents=editor.charge(id)
+	if not slot:
+		for item in editor.catalog.values():
+			if _eligible(item):
+				recipe=item
+				break
+		cents=editor.charge(recipe.id)
+	else:
+		recipe=editor.item_for(id)
+		cents=editor.charge(id)
+	accept.text="Add entrée" if not slot else "Use in draft"
 	for key in slots:_select(slots[key],key==slot)
 	_filter()
 	_display()
 	if matches.has(recipe.id) and matches[recipe.id].position.y>435:
 		recipe_list.set_deferred("scroll_vertical",int(matches[recipe.id].position.y)-210)
+
+func _eligible(item:Dictionary) -> bool:
+	if item.kind=="main" and editor.offered_elsewhere(item.id,slot):return false
+	if not slot or (editor.options.has(slot) and not editor.catalog[slot].original):
+		return item.kind=="main" and not item.original
+	return item.base==slot
 
 func _filter() -> void:
 	var container:Control=recipe_list.get_child(0)
@@ -145,7 +160,7 @@ func _filter() -> void:
 	matches.clear()
 	var query:=search.text.strip_edges().to_lower()
 	for item in editor.catalog.values():
-		if item.base!=slot or (not query.is_empty() and not (item.label+" "+item.family).to_lower().contains(query)):continue
+		if not _eligible(item) or (not query.is_empty() and not (item.label+" "+item.family).to_lower().contains(query)):continue
 		var b:=UI.button(container,Rect2(0,73*matches.size(),374,67),"",_choose_item.bind(item))
 		matches[item.id]=b
 		var icon:=TextureRect.new()
@@ -170,7 +185,7 @@ func _select(button: Button,selected:bool) -> void:
 func _choose_item(item:Dictionary) -> void:
 	if recipe.id==item.id:return
 	recipe=item
-	cents=editor.charge(slot) if editor.item_for(slot).id==recipe.id else int(item.priceCents)
+	cents=editor.charge(recipe.id) if not slot else (editor.charge(slot) if editor.item_for(slot).id==recipe.id else int(item.priceCents))
 	for key in matches:_select(matches[key],key==recipe.id)
 	_display()
 
@@ -216,7 +231,7 @@ func _typed() -> void:
 		return
 	cents=roundi(entry.to_float()*100)
 	total.text="Guest pays   "+editor.money(cents+(meal_base if recipe.kind=="main" else 0)) if recipe.kind!="side" else "No extra charge"
-	status.text="Save the menu to apply this to new tables." if editor.is_enabled(slot) else "This item is off. Turn it on in the menu before saving to offer it."
+	status.text="Save the menu to apply this to new tables." if not slot or editor.is_enabled(slot) else "This item is off. Turn it on in the menu before saving to offer it."
 
 func _step(amount: int) -> void:
 	cents=clampi(cents+amount,0,6000)

@@ -14,6 +14,8 @@ palettes={
  "rush_hour":"12264a f36127 fff4ce ffb236",
  "carbon_copy":"20223c 70c4ff d7f5ff a0b2cf",
  "the_regular":"aa154e ff7191 fff0cb ffa257",
+ "nightcap":"29133f 975bdb a9ffee f9bd69",
+ "aurora":"0d244e 2de2ac eef8ff d081f2",
  "high_tide":"044c8b 11daca dbffed 7cadf9",
  "tasting_flight":"6d102b d14139 ffe5b4 f5b245",
  "on_the_line":"20202c ef3320 fff0a6 f89c24",
@@ -25,8 +27,8 @@ palettes={
  "penny":"5a1f19 be5126 f6dd9c f09338",
  "streak":"32182b f03312 fff762 ff9625",
  "cloud":"d6edff 5184e3 ffffff ffc553"}
-legend=dict(zip(["manager","owner","server","dishwasher","chef","cook","host-busser"],
-                ["clover","founder","orbit","turbine","penny","streak","cloud"]))
+legend=dict(zip(["manager","owner","server","dishwasher","chef","cook","host-busser","bartender"],
+                ["clover","founder","orbit","turbine","penny","streak","cloud","aurora"]))
 slots={"owner-tasting-notebook":"shirt","manager-morale-candy-tin":"charm",
        "compression-service-shoes":"shoes","economy-nonslip-shoes":"shoes"}
 
@@ -35,12 +37,13 @@ def get_palette(theme):
     g.paint.update(dict(zip(keys,palettes[theme].split()+["ff690b" if theme in legend.values() else "ac47ff"])))
     return keys
 
-def build(part,sleeve_strip,chest,upper):
+def build(part,sleeve_strip,chest,upper,role=None):
     rows=json.loads(Path("packages/game-data/core/role-equipment.json").read_text(encoding="utf-8"))["shiftRewards"]
     g.paint.update(ed_ink="191526",ed_white="fffaf3")
     editions={}
     titles={row["setId"]:row["setName"] for row in rows if row.get("setName")}
     for row in rows:
+        if role and row["roleId"]!=role:continue
         key="ed_"+row["id"].replace("-","_")
         theme=row["setId"].replace("-","_") if row.get("setId") else legend[row["roleId"]]
         slot="tool" if row.get("restaurantOnly") else slots[row["artId"]]
@@ -80,6 +83,7 @@ def build(part,sleeve_strip,chest,upper):
     # different colors. Completing one entire set gives it a matching second cuff.
     for theme in palettes:
         if theme in legend.values():continue
+        if role and not any(item["theme"]==theme for item in editions.values()):continue
         p=get_palette(theme)
         for s,side in [(1,"l"),(-1,"r")]:
             key="band_"+theme+"_"+side
@@ -100,7 +104,7 @@ def build(part,sleeve_strip,chest,upper):
             g.orb(-.005,.093,.009,.006,.002,.005,p[2],6)
             g.transform=g.identity
             part(key,"UpperArm_"+side.upper())
-    assert len(editions)==35
+    assert len(editions)==(5 if role else 40)
     return editions
 
 def arrange(editions,modules):
@@ -117,7 +121,7 @@ def arrange(editions,modules):
                 obj=bpy.data.objects.new(item["title"]+" • "+(bone if isinstance(bone,str) else "Torso"),source.data)
                 group.objects.link(obj)
                 obj["Module"]=item["model"]
-                x=(n%7-3)*.56
+                x=(n%8-3.5)*.56
                 # Transform around the item centre without baking a second mesh.
                 center=sum([V(p) for p in obj.bound_box],V())/8
                 slot=item["slot"]
@@ -126,13 +130,13 @@ def arrange(editions,modules):
                 if slot=="shirt":center=V((0,0,1.278))
                 if slot=="shoes":
                     center=V((0,0,.075))
-                    if n>=7:z=-.21;scale=1.35
+                    if n>=8:z=-.21;scale=1.35
                 obj.matrix_world=Matrix.Translation((x+dx,0,z))@Matrix.Rotation(angle,4,"Z")@Matrix.Scale(scale,4)@Matrix.Translation(-center)
     for collection in g.coll.children:collection.hide_viewport=collection.hide_render=True
     for area in [a for s in bpy.data.screens for a in s.areas if a.type=="VIEW_3D"]:
         view=area.spaces.active.region_3d
         view.view_rotation=V((0,8,-3.1)).to_track_quat("-Z","Y")
         view.view_location=(0,0,.45)
-        view.view_distance=2.85
+        view.view_distance=3.25
     g.scene.name="Limited editions"
-    g.scene["Gallery"]="Seven coordinated sets above, seven standalone Legendary pairs below. The preview meshes share data with the rigged source."
+    g.scene["Gallery"]="Eight coordinated sets above, eight standalone Legendary pairs below. The preview meshes share data with the rigged source."

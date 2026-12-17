@@ -49,6 +49,12 @@ func preview() -> void:
 	await RenderingServer.frame_post_draw
 	var path:=ProjectSettings.globalize_path("res://../../run/models/wash-surface.png")
 	assert(root.get_texture().get_image().save_png(path)==OK)
+	for i in hp.size():hp[i]=315+int(dots[i])%186
+	sink.setup({"kind":"scrub","sequence":dots,"variant":0,"target":dots[0],"tolerance":0,
+		"scrubRadius":32,"stains":{"pan":true,"hp":hp,"power":65,"scour":195,"machine":65}},0)
+	for i in 3:await process_frame
+	await RenderingServer.frame_post_draw
+	assert(root.get_texture().get_image().save_png(path.replace("wash-surface","wash-pan"))==OK)
 
 func run() -> void:
 	root.content_scale_mode=Window.CONTENT_SCALE_MODE_DISABLED
@@ -69,6 +75,7 @@ func run() -> void:
 	move(C)
 	click(1,false,C)
 	assert(receipts.size()==1 and sink.remaining==[B] and sink.hp[B]==80)
+	assert(sink._rinse_status()=="Rewash")
 	assert(receipts[0][0]&0x40000 and receipts[0].any(func(code):return code&0x80000))
 	board([0,480,0],true)
 	click(1,true,B)
@@ -105,6 +112,36 @@ func run() -> void:
 	click(1,true,A)
 	click(1,false,A)
 	assert(receipts.size()==1 and not sink.remaining)
+	receipts.clear()
+	sink.setup({"kind":"scrub","sequence":[92320],"variant":0,"target":92320,"tolerance":0,
+		"scrubRadius":32,"stains":{"pan":true,"hp":[500],"power":65,"scour":195,"machine":65}},0)
+	assert(sink.pan_wash and sink.instruction.contains("right") and sink.hp_start==500)
+	click(1,true,A)
+	assert(sink.hp[A]==435)
+	move(B)
+	click(2,true,B)
+	move(A)
+	assert(sink.scour and sink.hp[A]==240)
+	assert(sink._rinse_status()=="Scour")
+	move(B)
+	move(A)
+	assert(sink.hp[A]==45 and not receipts)
+	assert(sink._rinse_status()=="Release to rinse")
+	click(1,false,A)
+	click(2,false,A)
+	assert(receipts.size()==1 and not sink.remaining and sink.hp_left==0)
+	assert(sink._rinse_status()=="Clean")
+	assert(receipts[0].any(func(n):return n & (1<<19)))
+	for item in [["broom",46,"Sweep"],["vacuum",55,"Vacuum"],["",32,"Wipe"]]:
+		sink.setup({"kind":"scrub","sequence":[92320,92480],"variant":0,"target":92320,"tolerance":0,
+			"scrubRadius":item[1],"surface":"floor","surfaceName":"Tile","floorTool":item[0]},0)
+		assert(sink.floor_tool==item[0] and sink.instruction.begins_with(item[2]))
+		click(1,true,A)
+		await process_frame
+		assert(sink.remaining==[C] and not sink.stain_data)
+		move(C)
+		click(1,false,C)
+		assert(not sink.remaining)
 	if DisplayServer.get_name()!="headless":await preview()
 	print("PASS continuous plate and rack wash, mixed pads, partial and empty receipts, machine rinse and five passes")
 	quit()

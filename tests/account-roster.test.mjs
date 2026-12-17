@@ -7,10 +7,11 @@ import {join} from "node:path";
 import {loadContent} from "../dist/server/content.js";
 import {createDatabase,transaction} from "../dist/server/database.js";
 import {signup,login,addCharacter,authenticateToken,selectCharacter} from "../dist/server/auth.js";
+import {wallet} from "../dist/server/wallet.js";
 import {createHttpServer} from "../dist/server/http-server.js";
 import {checkout,draftRevision} from "../dist/server/character-checkout.js";
 import {LiveService} from "../dist/server/live-service.js";
-import {startOver,closeMonths} from "../dist/server/career.js";
+import {startOver,closeMonths,settleWeeks,careerStatus} from "../dist/server/career.js";
 import {personalCosts} from "../dist/server/personal-upkeep.js";
 import {worldDate} from "../dist/server/calendar.js";
 import {train} from "../dist/server/training.js";
@@ -27,20 +28,147 @@ const starter={starter:true,points:1,strengths:["dexterity","dexterity","luck","
 const creator={head:2,hair:6,tone:2,beard:0,top:0,apron:2,legs:0,shoes:0,
   primary:"333333",secondary:"222222",hair_primary:"abcdef",hair_secondary:"123456",broad:true,earrings:false,towel:false};
 function money(db,account,amount) {
-  assert.equal(db.prepare("SELECT cash_cents FROM account_wallets WHERE account_id=?").get(account.id).cash_cents,amount);
-  assert.deepEqual(db.prepare("SELECT DISTINCT cash_cents FROM characters WHERE account_id=?").all(account.id).map(c=>c.cash_cents),[amount]);
+  const shared=db.prepare("SELECT cash_cents FROM account_wallets WHERE account_id=?").get(account.id).cash_cents;
+  assert.equal(shared,amount);
+  const workers=db.prepare("SELECT id,cash_cents FROM characters WHERE account_id=?").all(account.id);
+  assert.ok(workers.length);
+  for(const c of workers){
+    assert.equal(c.cash_cents,shared);
+    assert.deepEqual(wallet(db,c.id),{sharedCents:shared,cashCents:shared});
+  }
 }
 
-test("a creation fee is charged once at checkout, rolled back on failure and never charged on edits",t=>{
+for(const recursive of [0,1])test("workers share even the last cent, recursive_triggers="+recursive,t=>{
+  const db=createDatabase(":memory:",reg);
+  t.after(()=>db.close());
+  db.exec("PRAGMA recursive_triggers="+recursive);
+  const {account}=signup(db,reg,credentials);
+  const first=account.characterId;
+  const other=signup(db,reg,{...credentials,username:"separate",email:"other@example.invalid"}).account;
+  const second=addCharacter(db,reg,account,"Jess").characterId;
+  const change=(id,cents)=>db.prepare("UPDATE characters SET cash_cents=cash_cents+? WHERE id=?").run(cents,id);
+  function funds(amount){
+    money(db,account,amount);
+    money(db,other,reg.startingCashCents);
+  }
+  assert.ok(!db.prepare("SELECT 1 FROM pragma_table_info('characters') WHERE name='personal_cents'").get());
+  funds(500_000);
+  change(second,-435_000);
+  funds(65_000);
+  assert.throws(()=>change(second,-65_001),/Invalid shared balance/);
+  assert.throws(()=>db.prepare("UPDATE account_wallets SET cash_cents=-1 WHERE account_id=?").run(account.id),/Invalid shared balance/);
+  funds(65_000);
+  change(first,25_000);
+  funds(90_000);
+  change(second,10_000);
+  funds(100_000);
+  change(first,-99_999);
+  funds(1);
+  db.prepare("UPDATE account_wallets SET cash_cents=1234 WHERE account_id=?").run(account.id);
+  funds(1234);
+  change(second,-1234);
+  funds(0);
+  const day=worldDate().ordinal;
+  db.prepare("UPDATE account_wallets SET empty_since=? WHERE account_id=?").run(day-98,account.id);
+  settleWeeks(db);
+  for(const id of [first,second])assert.equal(careerStatus(db,id).streak,12);
+  assert.throws(()=>transaction(db,()=>{
+    change(first,1);
+    assert.equal(careerStatus(db,second).streak,0);
+    throw Error("cancelled deposit");
+  }),/cancelled deposit/);
+  assert.equal(careerStatus(db,second).streak,12);
+  change(second,1);
+  funds(1);
+  assert.equal(careerStatus(db,first).streak,0);
+  assert.equal(careerStatus(db,first).accountCents,1);
+});
+
+test("upgrading per-worker clocks keeps only the time all reserves were empty",t=>{
+  const dir=mkdtempSync(join(tmpdir(),"rro-weeks-")),file=join(dir,"legacy.sqlite");
+  let db=createDatabase(file,reg);
+  t.after(()=>{if(db.isOpen)db.close();rmSync(dir,{recursive:true,force:true})});
+  const {account,sessionToken}=signup(db,reg,credentials);
+  const second=addCharacter(db,reg,account,"Jo");
+  const day=worldDate().ordinal;
+  for(const who of [account,second])
+    db.prepare("UPDATE characters SET cash_cents=0 WHERE id=?").run(who.characterId);
+  db.exec(`DROP TRIGGER account_funds_changed;
+    ALTER TABLE account_wallets DROP COLUMN empty_since;
+    ALTER TABLE account_wallets DROP COLUMN broke_weeks;
+    ALTER TABLE careers ADD COLUMN wallet_empty_since INTEGER;
+    ALTER TABLE careers ADD COLUMN treasury_empty_since INTEGER;
+    ALTER TABLE careers ADD COLUMN broke_weeks INTEGER NOT NULL DEFAULT 11;
+    DELETE FROM application_meta WHERE key='account_solvency_since'`);
+  db.prepare("UPDATE careers SET wallet_empty_since=CASE WHEN character_id=? THEN ? ELSE ? END")
+    .run(account.characterId,day-80,day-23);
+  for(let pass=0;pass<2;pass++){
+    db.close();
+    db=createDatabase(file,reg);
+    settleWeeks(db);
+    assert.equal(authenticateToken(db,sessionToken).characterId,account.characterId);
+    for(const who of [account,second]){
+      const status=careerStatus(db,who.characterId);
+      assert.equal(status.streak,3);
+      assert.equal(status.accountCents,0);
+    }
+    if(pass===0)db.prepare("UPDATE careers SET wallet_empty_since=NULL,broke_weeks=0").run();
+  }
+});
+
+test("pool old reserves once, preserve broke weeks and never duplicate mirrored money",t=>{
+  const dir=mkdtempSync(join(tmpdir(),"rro-wallet-")),path=join(dir,"legacy.sqlite");
+  let db=createDatabase(path,reg);
+  t.after(()=>{if(db.isOpen)db.close();rmSync(dir,{recursive:true,force:true});});
+  const {account,sessionToken}=signup(db,reg,credentials);
+  const second=addCharacter(db,reg,account,"Jess");
+  addCharacter(db,reg,account,"Jo");
+  const broke=signup(db,reg,{...credentials,username:"broke",email:"zero@example.invalid"}).account;
+  const saved=signup(db,reg,{...credentials,username:"saved",email:"saved@example.invalid"}).account;
+  db.prepare("UPDATE characters SET cash_cents=0 WHERE id=?").run(broke.characterId);
+  db.prepare("UPDATE account_wallets SET empty_since=?,broke_weeks=12 WHERE account_id=?").run(worldDate().ordinal-90,broke.id);
+  db.exec(`DROP TRIGGER account_funds_changed;
+    DROP TRIGGER roster_wallet_required;
+    DROP TRIGGER roster_cash_changed;
+    DROP TRIGGER wallet_cash_changed;
+    ALTER TABLE characters ADD COLUMN personal_cents INTEGER NOT NULL DEFAULT 0
+      CHECK(typeof(personal_cents)='integer' AND personal_cents BETWEEN 0 AND 100000);`);
+  db.prepare("UPDATE account_wallets SET cash_cents=CASE WHEN account_id=? THEN 20000 ELSE 0 END").run(account.id);
+  db.prepare(`UPDATE characters SET personal_cents=CASE id WHEN ? THEN 100000 WHEN ? THEN 45612 WHEN ? THEN 1 ELSE 0 END`)
+    .run(account.characterId,second.characterId,saved.characterId);
+  db.exec(`UPDATE characters SET cash_cents=personal_cents+(
+      SELECT cash_cents FROM account_wallets w WHERE w.account_id=characters.account_id);
+    CREATE TRIGGER roster_reserve_guard BEFORE UPDATE OF personal_cents ON characters
+      BEGIN SELECT RAISE(ABORT,'Old guard'); END;
+    CREATE TRIGGER wallet_cash_changed AFTER UPDATE OF cash_cents ON account_wallets
+      BEGIN UPDATE characters SET cash_cents=personal_cents+NEW.cash_cents WHERE account_id=NEW.account_id; END;`);
+  for(let i=0;i<3;i++){
+    db.close();
+    db=createDatabase(path,reg);
+    assert.deepEqual(authenticateToken(db,sessionToken),account);
+    assert.ok(!db.prepare("SELECT 1 FROM pragma_table_info('characters') WHERE name='personal_cents'").get());
+    money(db,account,165_612);
+    money(db,saved,1);
+    money(db,broke,0);
+    assert.equal(careerStatus(db,broke.characterId).streak,12);
+    assert.equal(careerStatus(db,saved.characterId).streak,0);
+    assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(),[]);
+    // Simulate a pre-wallet roster on the last load. Every character
+    // already mirrors the full balance.
+    if(i===1)db.prepare("DELETE FROM account_wallets WHERE account_id=?").run(account.id);
+  }
+});
+
+test("the first character is free and additional characters pay once on successful checkout",t=>{
   const db=createDatabase(":memory:",reg);
   t.after(()=>db.close());
   const {account,sessionToken}=signup(db,reg,credentials);
   const save=body=>checkout(db,reg,account,sessionToken,body,()=>{});
   const revision=()=>draftRevision(db,account.characterId);
   const first={revision:revision(),training:starter,creator,finishSetup:true,changes:[],
-    car:{sku:"puddlejumper-city-car-00"},creationFeeCents:0};
+    car:{sku:"boardwalk-surf-wagon-00"},creationFeeCents:0};
   const pen={kind:"purchase",itemId:"server-click-pen",roleId:"server"};
-  assert.throws(()=>save({...first,changes:[pen]}),{status:409},"car plus fee leaves no cash for a pen");
+  assert.throws(()=>save({...first,changes:[pen]}),{status:409},"the wagon uses the full starting balance");
   money(db,account,500_000);
   assert.equal(db.prepare("SELECT 1 FROM starting_builds WHERE character_id=?").get(account.characterId),undefined);
   save(first);
@@ -54,9 +182,36 @@ test("a creation fee is charged once at checkout, rolled back on failure and nev
   money(db,account,99_999);
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM characters WHERE account_id=?").get(account.id).n,1);
   db.prepare("UPDATE characters SET cash_cents=100000 WHERE id=?").run(account.characterId);
+  assert.throws(()=>save({...next,changes:[pen]}),{status:409},"the fee leaves no cash for a pen");
+  money(db,account,100_000);
   save(next);
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM characters WHERE account_id=?").get(account.id).n,2);
   money(db,account,0);
+  assert.equal(careerStatus(db,account.characterId).accountCents,0);
+  assert.equal(wallet(db,authenticateToken(db,sessionToken).characterId).cashCents,0);
+});
+
+test("the free signup slot cannot transfer through a reset or deletion",t=>{
+  const db=createDatabase(":memory:",reg);
+  t.after(()=>db.close());
+  const {account}=signup(db,reg,credentials);
+  const second=addCharacter(db,reg,account,"Jess");
+  const bike=id=>{
+    train(db,reg,id,starter);
+    buyStartingCar(db,reg,id,{bike:true});
+  };
+  startOver(db,reg,second.characterId,{confirm:"START OVER",generation:1});
+  bike(second.characterId);
+  money(db,account,400_000);
+  bike(account.characterId);
+  money(db,account,400_000);
+  startOver(db,reg,second.characterId,{confirm:"START OVER",generation:2});
+  bike(second.characterId);
+  money(db,account,400_000);
+  const third=addCharacter(db,reg,second,"Casey");
+  db.prepare("DELETE FROM characters WHERE account_id=? AND id<>?").run(account.id,third.characterId);
+  bike(third.characterId);
+  money(db,third,300_000);
 });
 
 test("legacy account and character migrate without losing sessions, funds, skill rows, wardrobe or ownership", t=>{
@@ -74,7 +229,11 @@ test("legacy account and character migrate without losing sessions, funds, skill
   db.exec(`PRAGMA foreign_keys=OFF;
     DROP TRIGGER roster_wallet_required;
     DROP TRIGGER roster_cash_changed;
+    DROP TRIGGER action_level_insert;
+    DROP TRIGGER action_level_update;
+    DROP TRIGGER action_level_delete;
     DROP TABLE account_wallets;
+    DROP TABLE pending_character_fees;
     ALTER TABLE sessions DROP COLUMN character_id;
     ${schema.replace("TABLE characters","TABLE legacy").replace("account_id TEXT NOT NULL REFERENCES","account_id TEXT NOT NULL UNIQUE REFERENCES")};
     INSERT INTO legacy SELECT * FROM characters;
@@ -98,6 +257,9 @@ test("legacy account and character migrate without losing sessions, funds, skill
   assert.deepEqual(authenticateToken(db,sessionToken),second);
   assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(),[]);
   money(db,account,345612);
+  train(db,reg,second.characterId,starter);
+  buyStartingCar(db,reg,second.characterId,{bike:true});
+  money(db,account,245612);
 });
 
 test("roster checkout is atomic, binds only this session and rejects another account's character",async t=>{
@@ -120,6 +282,9 @@ test("roster checkout is atomic, binds only this session and rejects another acc
   assert.equal(before.characters.length,1);
   assert.equal(before.selectedId,first.account.characterId);
   assert.equal(before.cashCents,reg.startingCashCents);
+  assert.equal(before.sharedCents,before.cashCents);
+  assert.ok(!("personalCents" in before.characters[0]));
+  assert.equal(before.characters[0].cashCents,reg.startingCashCents);
   assert.equal(before.newCharacterFeeCents,100_000);
   const revision=(await request("bootstrap")).character.draftRevision;
   const item=styleCatalog.find(i=>i.id==="towel");
@@ -131,6 +296,16 @@ test("roster checkout is atomic, binds only this session and rejects another acc
   const after=await request("characters");
   assert.equal(after.characters.length,2);
   assert.equal(after.cashCents,before.cashCents-100_000-item.priceCents);
+  const current=(await request("bootstrap")).character;
+  for(const row of after.characters){
+    assert.ok(!("personalCents" in row));
+    assert.equal(row.sharedCents,after.sharedCents);
+    assert.equal(row.cashCents,after.sharedCents);
+    assert.ok("streak" in row && "balance" in row);
+  }
+  assert.equal(current.cashCents,after.characters[1].cashCents);
+  assert.equal(current.sharedCents,after.sharedCents);
+  assert.ok(!("personalCents" in current));
   assert.equal(after.selectedId,after.characters[1].id);
   assert.equal(after.characters[1].name,"Sean");
   assert.equal(after.characters[0].upkeepCents,0);
@@ -152,7 +327,7 @@ test("roster checkout is atomic, binds only this session and rejects another acc
   money(db,other.account,reg.startingCashCents);
 });
 
-test("one wallet pays both workers' personal costs monthly, receives wages and survives individual resets",t=>{
+test("shared money pays both workers' monthly costs, receives earnings and survives individual resets",t=>{
   t.mock.timers.enable({apis:["Date"],now:Date.parse("2027-01-01T05:00:00Z")});
   const db=createDatabase(":memory:",reg);
   t.after(()=>db.close());
@@ -172,7 +347,7 @@ test("one wallet pays both workers' personal costs monthly, receives wages and s
     buyStartingCar(db,reg,who.characterId,car);
     cars+=car.priceCents;
   }
-  money(db,first,reg.startingCashCents+earnings-2*100_000-cars);
+  money(db,first,reg.startingCashCents+earnings-100_000-cars);
   purchaseInventoryItem(db,reg,second,{itemId:"server-click-pen",roleId:"server",quantity:1});
   const initial=db.prepare("SELECT cash_cents FROM characters WHERE id=?").get(second.characterId).cash_cents;
   money(db,first,initial);
@@ -185,8 +360,10 @@ test("one wallet pays both workers' personal costs monthly, receives wages and s
   money(db,first,initial+1250-2*bill);
   assert.equal(db.prepare("SELECT count(*) n FROM personal_statements").get().n,4);
   const feb=worldDate(Date.parse("2027-02-15T15:00:00Z")).period;
-  const balances=db.prepare("SELECT DISTINCT closing_cents FROM career_statements WHERE period=?").all(feb);
-  assert.deepEqual(balances.map(r=>r.closing_cents),[initial+1250-2*bill]);
+  for(const who of pair){
+    const closing=db.prepare("SELECT closing_cents FROM career_statements WHERE period=? AND character_id=?").get(feb,who.characterId);
+    assert.equal(closing.closing_cents,wallet(db,who.characterId).cashCents);
+  }
   assert.throws(()=>transaction(db,()=>{
     addCharacter(db,reg,second,"Cancel");
     db.prepare("UPDATE characters SET cash_cents=0 WHERE id=?").run(first.characterId);

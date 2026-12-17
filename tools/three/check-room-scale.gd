@@ -4,6 +4,7 @@ extends SceneTree
 var view:=preload("res://scripts/iso_room.gd").new()
 
 func _initialize() -> void:
+	root.unfocusable=true
 	run.call_deferred()
 
 func capture(file: String,angle: float,center: Vector3,zoom: float) -> void:
@@ -16,6 +17,7 @@ func capture(file: String,angle: float,center: Vector3,zoom: float) -> void:
 	for i in 4:await process_frame
 	await RenderingServer.frame_post_draw
 	var folder:=ProjectSettings.globalize_path("res://").path_join("../../run/models").simplify_path()
+	if OS.has_environment("RRO_HUD_CAPTURE_DIR"):folder=OS.get_environment("RRO_HUD_CAPTURE_DIR")
 	assert(view.viewport_3d.get_texture().get_image().save_png(folder.path_join(file+".png"))==OK)
 
 # Mesh bounds at rest exclude the enlarged head and hair. Measure the actual
@@ -77,6 +79,52 @@ func portal(center: Vector3,min_width: float) -> void:
 		assert(clearance>2.05 and clearance<2.35)
 	assert(found,"Unaligned or split door "+str(center))
 
+func check_tiles(cells:Array) -> void:
+	var nodes:=view.dressing.get_node("FloorTiles").get_children()
+	var at:={}
+	var material_mesh:={}
+	var total:=0
+	var rendered:=DisplayServer.get_name()!="headless"
+	for cell in cells:at[Vector2i(cell.x,cell.y)]=cell.surfaceId
+	assert(nodes.size()<cells.size()/2.)
+	for node in nodes:
+		var grouped:=node is MultiMeshInstance3D
+		var mesh:Mesh=node.multimesh.mesh if grouped else node.mesh
+		var count:int=node.multimesh.instance_count if grouped else 1
+		total+=count
+		# The dummy renderer does not keep the per-instance transform buffer.
+		if not rendered:
+			material_mesh[mesh.get_instance_id()]=mesh
+			continue
+		for i in count:
+			var local:Transform3D=node.multimesh.get_instance_transform(i) if grouped else node.transform
+			var area:=local*mesh.get_aabb()
+			assert(area.size.is_equal_approx(Vector3(.5,.038,.5)) and is_zero_approx(area.end.y))
+			var cell:=Vector2i(floori(area.position.x*2.+.001),floori(area.position.z*2.+.001))
+			assert(at.has(cell),"Repeated or misplaced cell "+str(cell))
+			var finish:String=at[cell]
+			if material_mesh.has(finish):assert(material_mesh[finish]==mesh)
+			else:material_mesh[finish]=mesh
+			at.erase(cell)
+	assert(total==cells.size() and material_mesh.size()>1)
+	if rendered:assert(at.is_empty())
+	# Quality changes must still update every patch of the same finish.
+	view.library.relief.refresh(0)
+	for mesh in material_mesh.values():assert(mesh.surface_get_material(0) is StandardMaterial3D)
+	view.library.refresh_surfaces()
+	# An extreme cluster of lamps over a single cell must not compete for
+	# light slots with a neighbouring patch.
+	var crowd:Array[AABB]=[]
+	for i in 9:crowd.append(AABB(Vector3(.1,-.5,.1),Vector3(.2,1.,.2)))
+	var test:=Node3D.new()
+	var points:=[]
+	for i in 4:points.append(Vector3(.25+i*.5,0.,.25))
+	preload("res://scripts/floor_tiles.gd")._patch(test,material_mesh.values()[0],Transform3D.IDENTITY,points,crowd,8)
+	assert(test.get_child_count()==3 and test.get_child(0) is MeshInstance3D)
+	assert(test.get_child(0).position==points[0] and test.get_child(2).multimesh.instance_count==2)
+	test.free()
+	print("Verified ",cells.size()," cells in ",nodes.size()," floor batches")
+
 func run() -> void:
 	create_timer(20.).timeout.connect(quit.bind(1))
 	var data: Dictionary=JSON.parse_string(FileAccess.get_file_as_string(OS.get_cmdline_user_args()[0])).active
@@ -97,6 +145,7 @@ func run() -> void:
 		party.platesOnTable=party.size
 		party.drinksServed=true
 	view.update_snapshot(data)
+	check_tiles(data.layout.cells)
 	view.set_process(false)
 	for i in 220:view._process(.08)
 	var staff: Node3D=view.actors.values()[0].actor
@@ -104,7 +153,7 @@ func run() -> void:
 	print("Player height ",standing)
 	assert(standing>1.4 and standing<1.55)
 	assert(staff.find_child("Equip_I016_Spine",true,false)!=null)
-	assert(staff.find_children("*","Label3D",false,false)[0].global_position.y>standing)
+	assert(staff.find_children("*","Label3D",false,false).is_empty())
 	for worker in view.coworkers.crew.values():
 		assert(worker.actor.scale.is_equal_approx(staff.scale))
 	for walker in view.scenery._walkers:

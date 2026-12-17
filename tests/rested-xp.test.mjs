@@ -81,7 +81,7 @@ test("rested, duty and commute each apply to base XP without multiplying each ot
   assert.equal(remaining,0);
   assert.equal(commute,Math.floor(earned*8/100));
   assert.equal(balance().xp,before.xp+earned+1000+commute+Math.floor(earned/10));
-  assert.equal(balance().level,1+Math.floor(balance().xp/1000));
+  assert.equal(balance().level,1+Math.floor(balance().skill/100),"only greetings earned skill XP");
   const after=work();
   assert.equal(after.personal,after.base+after.car+after.duty);
   assert.equal(exercise().restedGranted,0);

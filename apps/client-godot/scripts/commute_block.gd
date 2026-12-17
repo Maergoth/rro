@@ -1,0 +1,289 @@
+extends "res://scripts/scenery.gd"
+## One street block, baked into two batches plus nearby window detail. No interior, AI or physics
+## objects live here. Foot traffic uses the same rectangles as the facade.
+const UI=preload("res://scripts/atlas_ui.gd")
+const Windows=preload("res://scripts/street_windows.gd")
+const Grove=preload("res://scripts/street_grove.gd")
+const Facade=preload("res://scripts/home_facade.gd")
+const Lot=preload("res://scripts/dealer_lot.gd")
+var dealer_lot:Lot
+const PAINT=["ad5c49","e7a158","809eb4","d6af89","f4d4a1","b56c50","d5a585","968a8e","ccc4a1","94aa9e"]
+const SIGN=["134e52","ab3b3a","224b63","825047","346759","953f36","315371","743e57","4d503f","1c5369"]
+const TILES=["823f38","4f6170","654942","314861","486577"]
+const LIGHT="ffda81"
+const DARK="243b45"
+const WHITE="fff2d7"
+const GLASS="40606c"
+var solids:Array[Rect2]=[]
+var windows:Windows
+
+const Exterior=preload("res://scripts/exterior_art.gd")
+
+func glimpse(place:Dictionary,center:Vector3,normal:Vector3,w:float,h:float,slot:int) -> void:
+	if place.kind!="home" and place.kind!="restaurant":return
+	if not windows:windows=Windows.new()
+	windows.pane(place,center,normal,w,h,slot)
+
+func _foliage_mesh() -> Mesh:
+	return Grove.cluster()
+
+func _bake(root:Node3D) -> void:
+	super._bake(root)
+	if windows:
+		windows.bake(root,_paint)
+		windows=null
+
+func build(origin:Vector2,places:Array,surface:ShaderMaterial,district:String,inside_id:="") -> void:
+	set_process(false)
+	_paint=surface
+	_rng.seed=hash([origin,district])
+	for place in places:
+		if place.kind=="dealer":
+			_paint=surface.duplicate() as ShaderMaterial
+			_paint.set_shader_parameter("showroom",true)
+			dealer_lot=Lot.new()
+			add_child(dealer_lot)
+			dealer_lot.build(self,origin+Vector2(20.,0.))
+			# Anchor the showroom to the avenue with the same local species
+			# in the existing planter beds. Keep the central sight line clear.
+			for s in [-1.,1.]:
+				for n in [0,2]:
+					Grove.tree(self,origin.x+20.+12.43*s,origin.y+8.95+n*6.97,1.14,district,.604)
+			_bake(self)
+			return
+	var occupied:={}
+	for place in places:
+		if not inside_id or place.get("id","")!=inside_id:facade(place,district)
+		elif place.has("snapshot"):custom_property(place.merged({"fromInside":true}))
+		occupied[Vector2(place.x,place.z)]=true
+	for x in [10.,30.]:
+		for z in [10.,30.]:
+			var plot:=origin+Vector2(x,z)
+			if not occupied.has(plot):
+				green_space(plot+Vector2(3. if x==10. else -3.,2. if z==10. else -2.),district)
+	for side:int in [-1,1]:
+		var p:=origin+Vector2(20.,20.)
+		var z:=p.y+15.45*side
+		_box(p.x,1.98,z,.12,3.96,.12,INK)
+		_box(p.x,.36,z,.27,.72,.27,DARK)
+		_box(p.x,3.99,z+side*.49,.12,.16,1.14,DARK)
+		_box(p.x,3.94,z+side*1.15,.59,.15,.66,INK)
+		_box(p.x,3.84,z+side*1.15,.51,.08,.61,LIGHT)
+		solids.append(Rect2(p.x-.14,z-.14,.28,.28))
+		# The long side of each corner shop faces a tree-lined avenue.
+		for offset in [-9.,9.]:
+			var x:=p.x+side*14.93
+			var y:float=p.y+offset
+			var k:float=_rng.randf_range(.85,1.17)
+			_box(x,.051,y,1.02,.11,1.49,INK)
+			_box(x,.113,y,.94,.025,1.39,"6e8e55")
+			Grove.tree(self,x,y,k,district,.12)
+			solids.append(Rect2(x-.183,y-.183,.366,.366))
+	_bake(self)
+
+func green_space(center:Vector2,region:String) -> void:
+	# Empty lots retain their address and greenery until the server returns
+	# an owner. Decoration never touches a road or the entrance spawn.
+	for col:float in [-1.,1.]:
+		var x:float=center.x+col*_rng.randf_range(2.15,3.75)
+		var z:float=center.y+_rng.randf_range(-1.6,1.6)
+		var s:float=_rng.randf_range(.85,1.48)
+		Grove.tree(self,x,z,s,region)
+		_crown(x,.008,z,3.78*s,.024,3.68*s,"648154")
+		solids.append(Rect2(x-.2,z-.2,.4,.4))
+		for n in 4:
+			var angle:=n*PI*.5
+			_crown(x+.66*cos(angle),.28,z+.66*sin(angle),1.04,.96,1.06,_pick(LEAVES))
+
+# Keep the street address at the doorway. A parcel is wider towards
+# the middle of the block, leaving the cross street and sidewalk clear.
+func facade(place:Dictionary,region:String) -> void:
+	if place.kind=="dealer":
+		Lot.frontage(self,place.x,place.z-3.03)
+		return
+	if place.has("snapshot") or place.get("exterior",{}):
+		custom_property(place)
+		return
+	var x:=float(place.x)
+	var z:=float(place.z)
+	var inward:=1. if fposmod(x,40.)<20. else -1.
+	var side:=float(place.facing)
+	var home:bool=place.kind=="home"
+	var eatery:bool=place.kind=="restaurant"
+	var style:=posmod(int(place.style),PAINT.size())
+	var wall:String=PAINT[style]
+	var trim:String=SIGN[style]
+	var roof:String=TILES[style%TILES.size()]
+	if region.begins_with("mx-") or region=="fr-provence":
+		wall=["efa956","f5cf96","dd7556","ebc7a2","a5cbbe"][style%5]
+	elif region.begins_with("jp-"):
+		wall=["efd5a6","d7ded8","8c918f","dac2aa","d4b28b"][style%5]
+	elif region.begins_with("gb-"):
+		wall=["ab5643","d2ae89","b6634a","bd724e","a08474"][style%5]
+	var levels:=clampi(int(place.stories),1,5)
+	var top:=levels*3.02+.53
+	var center:=x+inward*(.16 if home else 2.78)
+	var width:=6.68 if home else 12.28
+	var front:=z+side*3.38
+	solids.append(Rect2(center-width*.5,z-3.38,width,6.76))
+	_box(center,top*.5,z,width,top,6.76,wall)
+	_box(center,.23,z,width+.07,.46,6.83,trim)
+	_box(center,top,z,width+.33,.19,7.08,WHITE)
+	if home or levels==1 and not eatery or region=="fr-provence":
+		for i in [-1,1]:
+			_box(center+width*.25*i,top+width*.078,z,width*.53,.17,7.21,roof,.302*i)
+		for i in 9:
+			_box(center,top+width*.016*(i+.5),front,width*(.99-i*.105),width*.017,.035,wall)
+		_box(center+width*.28,top+.66,z,.68,1.97,.62,wall)
+		_box(center+width*.28,top+1.67,z,.75,.13,.70,trim)
+	else:
+		_box(center,top+.13,z,width,.12,6.81,roof)
+		_box(center-2.24,top+.56,z,1.8,.84,1.6,INK)
+		_box(center-2.24,top+1.,z,1.92,.09,1.72,STONE)
+	# Windows and cornices wrap the sides visible on the cross street.
+	var glass:=LIGHT if place.get("lit",false) else GLASS
+	if place.kind=="scenery":
+		# Vacant lots and open bays expose the backs of the next row.
+		# Keep those service elevations in the existing static batch.
+		var rear:=z-side*3.38
+		var flank:=center+inward*(width*.5+.04)
+		for j in [-1.,1.]:
+			_box(center+j*width*.456,top*.5,rear-side*.088,.119,top,.116,trim)
+		for floor_index in levels:
+			var y:=1.65+floor_index*3.02
+			for j in [-1.,0.,1.]:
+				var wx:float=center+j*width*.292
+				_box(wx,y,rear-side*.05,1.93,1.75,.13,WHITE)
+				_box(wx,y,rear-side*.127,1.75,1.57,.061,glass)
+				_box(wx,y,rear-side*.173,.073,1.57,.037,trim)
+				_box(wx,y-.906,rear-side*.137,2.03,.105,.34,trim)
+			for j in [-1.,1.]:
+				_box(flank,y,z+j*1.54,.133,1.73,1.62,WHITE)
+				_box(flank+inward*.086,y,z+j*1.54,.047,1.57,1.46,glass)
+				_box(flank+inward*.119,y+.34,z+j*1.54,.051,.064,1.47,trim)
+			if floor_index>0 and style%2==0:
+				_box(center,y-.93,rear-side*.39,2.43,.127,.82,WHITE)
+				_box(center,y-.19,rear-side*.73,2.37,.067,.066,trim)
+				for j in 6:_box(center-1.14+j*.456,y-.56,rear-side*.73,.05,.74,.05,trim)
+	for level in levels:
+		var y:=level*3.02+1.55
+		var flank:=center-inward*(width*.5+.04)
+		for j in [-1,1]:
+			_box(flank,y,z+j*1.66,.11,1.78,1.56,WHITE)
+			_box(flank-inward*.073,y,z+j*1.66,.051,1.59,1.39,glass)
+			_box(flank-inward*.107,y+.21,z+j*1.66,.05,.074,1.41,trim)
+			if level==0:
+				glimpse(place,Vector3(flank-inward*.0985,y,z+j*1.66),Vector3.LEFT*inward,1.39,1.59,4 if j<0 else 5)
+		if level>0:
+			_box(center,y-1.50,z,width+.15,.11,6.92,WHITE)
+			for i in (3 if home else 5):
+				var wx:=center+((i+.5)/(3. if home else 5.)-.5)*width
+				window(wx,y,front,side,1.31,glass,trim)
+	if home:
+		for d in [-1,1]:window(x+2.08*d,1.59,front,side,1.26,glass,trim,place,0 if d<0 else 1)
+		garage(x+inward*5.,z,side,wall,trim,place.get("mine",false))
+		_box(x,2.74,front+side*.38,2.25,.18,.83,roof)
+	else:
+		# Front counter behind a two-tone transom and a striped awning.
+		for i in 4:
+			var wx:=x+inward*(-1.91 if i==0 else 2.15+(i-1)*2.34)
+			window(wx,1.53,front,side,2.06,glass,trim,place,i)
+			_box(wx,.41,front+.17*side,2.17,.24,.36,WOOD)
+			for j in [-1,0,1]:_crown(wx+j*.60,.59,front+.21*side,.92,.42,.51,_pick(LEAVES))
+		var panels:int=22 if eatery else [10,14,18,22][style%4]
+		for i in panels:
+			var wx:=center+((i+.5)/panels-.5)*width
+			var tint:=trim if i%2 or style%3==1 else WHITE
+			_box(wx,2.58,front+.49*side,width/panels,.15,1.03,tint)
+			_box(wx,2.48,front+.96*side,width/panels,.19,.09,tint)
+		_box(center,3.08,front+.09*side,width,.81,.21,trim)
+		_box(center,2.76,front+.21*side,width,.039,.041,WHITE)
+		if eatery:
+			signboard(str(place.name),Vector3(center,3.09,front+.203*side),side)
+		else:
+			# Small decorative sign motif for closed set dressing.
+			for j in [-1,0,1]:_box(center+j*.57,3.08,front+.21*side,.26,.26,.05,WHITE,.785)
+	# The door's exact location is used both for arrivals and entry tests.
+	_box(x,1.29,front+side*.06,1.64,2.58,.16,WHITE)
+	_box(x,1.22,front+side*.154,1.46,2.44,.06,trim)
+	_box(x,1.52,front+side*.20,1.14,1.47,.05,GLASS if home else glass)
+	_box(x,1.91,front+side*.234,1.27,.08,.032,trim)
+	_box(x+.61,1.05,front+side*.251,.067,.41,.071,"e9ac50")
+	_box(x,.051,front+side*.37,1.89,.103,.77,STONE)
+	if eatery or home:
+		_box(x-.96,1.99,front+side*.11,.23,.49,.22,DARK)
+		_box(x-.96,1.99,front+side*.14,.25,.39,.24,LIGHT)
+
+static func door_offset(place:Dictionary) -> float:
+	var inward:=1. if fposmod(place.x,40.)<20. else -1.
+	if place.has("snapshot") or place.has("residential"):return inward*Facade.DOOR
+	if not place.get("exterior",{}):return 0.
+	return inward*(1.1 if place.kind=="home" else 2.42)
+
+func custom_property(place:Dictionary) -> void:
+	var art:=Exterior.new()
+	art.surface=_paint
+	add_child(art)
+	var house:bool=place.kind=="home"
+	var inward:=1. if fposmod(place.x,40.)<20. else -1.
+	var side:=float(place.facing)
+	var planned:=place.has("snapshot")
+	art.setup(place.merged({"street":true,"flipPlan":inward!=side}))
+	var horizontal:=inward if house else side*.96
+	var origin:=Vector3(float(place.x)+door_offset(place)-horizontal*(6.6 if house and not planned else 6.),0.,float(place.z)+side*2.67)
+	art.transform=Transform3D(Basis.from_scale(Vector3(horizontal,1.,side)),origin)
+	for i in art.panes.size():
+		var pane:Transform3D=art.transform*art.panes[i]
+		glimpse(place,pane*Vector3(0.,0.,.5),pane.basis.z.normalized(),pane.basis.x.length(),pane.basis.y.length(),i)
+	if planned:
+		var rect:Rect2=art.get_meta("footprint")
+		solids.append(Rect2(Vector2(origin.x,origin.z)+rect.position*Vector2(inward,side),rect.size*Vector2(inward,side)).abs())
+		var bay:=Vector2(place.x+inward*Facade.BAY,origin.z-3.*side)
+		if place.mine:
+			for s in [-1,1]:solids.append(Rect2(bay+Vector2(1.46*s-.09,-2.99),Vector2(.18,5.98)))
+			solids.append(Rect2(bay+Vector2(-1.51,-2.94*side-.07),Vector2(3.02,.14)))
+		else:solids.append(Rect2(bay-Vector2(1.55,2.99),Vector2(3.1,5.98)))
+	else:
+		var left:=minf(origin.x+(1.8 if house else 0.)*horizontal,origin.x+12.*horizontal)
+		solids.append(Rect2(left,place.z-2.67,10.2 if house else 11.52,5.34))
+	for item in place.get("exterior",{}).get("objects",[]):
+		var factor:=.8 if house else .96
+		var x:float=place.x+door_offset(place)+(item.x-5.5)*(inward if house else side)*factor
+		if planned:x=origin.x+art.yard_x(item.x+.5)*inward
+		var z:float=origin.z+side*(item.y+.5)*.61
+		solids.append(Rect2(x-.30,z-.20,.6,.40))
+
+func window(x:float,y:float,z:float,side:float,w:float,glass:String,trim:String,place:Dictionary={},slot:=0) -> void:
+	_box(x,y,z+side*.061,w+.14,1.89,.125,WHITE)
+	_box(x,y,z+side*.13,w,1.75,.055,glass)
+	_box(x,y,z+side*.17,.064,1.78,.047,trim)
+	_box(x,y+.32,z+side*.17,w,.066,.045,trim)
+	_box(x,y-.94,z+side*.117,w+.25,.105,.31,WHITE)
+	if place:glimpse(place,Vector3(x,y,z+side*.1575),Vector3.BACK*side,w,1.75,slot)
+
+func garage(x:float,z:float,side:float,wall:String,trim:String,open:bool) -> void:
+	for i in [-1,1]:
+		_box(x+i*1.73,1.46,z,.18,2.92,6.42,wall)
+	_box(x,2.94,z,3.84,.26,6.76,trim)
+	_box(x,1.43,z-side*3.13,3.51,2.84,.18,DARK)
+	_box(x,-.02,z+.36*side,3.38,.056,7.41,INK)
+	if not open:
+		_box(x,1.45,z+side*3.12,3.38,2.84,.18,trim)
+		for i in 6:_box(x,.23+i*.43,z+side*3.22,3.34,.04,.04,DARK)
+	else:
+		for i in [-1,1]:_box(x+1.41*i,.013,z+side*4.5,.064,.013,2.81,WHITE)
+		_box(x,2.78,z+side*1.74,1.87,.064,.21,LIGHT)
+	solids.append(Rect2(x-1.82,z-3.21,3.64,6.42))
+
+func signboard(title:String,p:Vector3,side:float) -> void:
+	var lettering:=Label3D.new()
+	lettering.position=p
+	lettering.rotation.y=PI if side<0. else 0.
+	lettering.text=title
+	lettering.font=UI.font(810,true)
+	lettering.font_size=74
+	lettering.outline_size=0
+	lettering.modulate=Color(WHITE)
+	lettering.pixel_size=minf(.007,10.9/maxf(1.,lettering.font.get_string_size(title,HORIZONTAL_ALIGNMENT_LEFT,-1,74).x))
+	lettering.visibility_range_end=52.
+	add_child(lettering)

@@ -28,13 +28,15 @@ var next_sound:=0
 var pan_wash:=false
 var surface: String=""
 var surface_name: String=""
+var floor_tool: String=""
 var marks: Array[Vector2]=[]
 
 func setup(challenge: Dictionary, phase: int) -> void:
 	super.setup(challenge,phase)
-	pan_wash=challenge.get("panWash",false)
+	pan_wash=challenge.get("stains",{}).get("pan",challenge.get("panWash",false))
 	surface=str(challenge.get("surface","")).get_slice(":",0)
 	surface_name=challenge.get("surfaceName","Work surface")
+	floor_tool=challenge.get("floorTool","")
 	radius=int(challenge.scrubRadius)
 	_phase=phase
 	base_radius=radius
@@ -71,14 +73,14 @@ func setup(challenge: Dictionary, phase: int) -> void:
 		# stroke that clears it from the receipt, including partial wipes.
 		for point in remaining:
 			if not marks.any(func(p):return point.distance_to(p)<64):marks.append(point)
-	instruction="Drag the sponge over the food until the plate is clean." if _kind=="scrub" else "Drag the mop through every puddle to dry the floor."
-	if pan_wash:instruction="Scrub the seared bits out of the pan. The rack can’t remove them."
+	instruction="Scrub the plate." if _kind=="scrub" else "Mop up the spill."
 	if stain_data:
-		instruction="Hold left to sponge or right to scour. Release both to run the washer." if stain_data.has("machine") else "Hold left to sponge or right to scour until every spot is gone."
+		instruction="Release both buttons to run the washer." if stain_data.has("machine") else "Scrub every spot."
+	if pan_wash:
+		instruction="Hold right to scour. Release to rinse." if stain_data else "Scrub the pan."
 	if surface:
-		instruction="Drag the sponge over every stain on the %s."%surface_name.to_lower()
-		if surface=="floor":instruction="Sweep the mop across the footprints and tracked-in dirt."
-	if wash_together:instruction="Scrub all three pieces. Release both buttons to run the washer."
+		instruction="Wipe the marks."
+		if surface=="floor":instruction={"vacuum":"Vacuum the tracks.","broom":"Sweep the tracks."}.get(floor_tool,"Wipe up the dirt.")
 	mouse_filter=Control.MOUSE_FILTER_STOP
 	focus_mode=Control.FOCUS_ALL
 	if not mouse_exited.is_connected(_leave_surface):mouse_exited.connect(_leave_surface)
@@ -222,7 +224,7 @@ func _wipe(point: Vector2) -> void:
 		_inputs.append(int(p.y)*512+int(p.x)+(1<<18 if new_stroke else 0)+(1<<19 if scour else 0))
 		new_stroke=false
 		if changed and Time.get_ticks_msec()>=next_sound:
-			get_tree().call_group("rro_audio","play_effect","sponge")
+			get_tree().call_group("rro_audio","play_effect","scour" if scour else "sponge")
 			next_sound=Time.get_ticks_msec()+130
 		return
 	for i in range(before-1,-1,-1):
@@ -235,8 +237,10 @@ func _wipe(point: Vector2) -> void:
 	# No idle frames, motion packets or client-supplied elapsed time.
 	_inputs.append(int(p.y)*512+int(p.x))
 	if Time.get_ticks_msec()>=next_sound:
-		get_tree().call_group("rro_audio","play_effect","sponge" if _kind=="scrub" else "splash")
-		next_sound=Time.get_ticks_msec()+130
+		var sound:="sponge" if _kind=="scrub" else "splash"
+		if surface=="floor":sound="vacuum" if floor_tool=="vacuum" else "sweep"
+		get_tree().call_group("rro_audio","play_effect",sound)
+		next_sound=Time.get_ticks_msec()+(610 if sound=="vacuum" else 170)
 	if remaining.is_empty():_finish()
 
 func _draw() -> void:
@@ -286,6 +290,13 @@ func _draw() -> void:
 		if remaining.has(mark):_detail_mark(ORIGIN+mark)
 	for fx in _effects:
 		var f:=clampf((_time-float(fx.time))/.44,0.,1.)
+		if surface=="floor":
+			# Crumbs scatter from the broom and pull inward under suction.
+			for i in 4:
+				var dust:=Vector2.from_angle(i*1.57+fx.p.x)
+				var distance:=30.*(1.-f if floor_tool=="vacuum" else f)
+				draw_circle(fx.p+dust*distance,3.*(1.-f),Color("864924",1.-f))
+			continue
 		if fx.get("scour",false) or fx.get("stuck",false):
 			# Stubborn scraps chip and flake. A pad leaves a short fan of
 			# wet streaks rather than the sponge's wide bubbly splash.
@@ -309,7 +320,7 @@ func _draw() -> void:
 		draw_circle(point,radius,Color("ffaf252e") if scour else Color("00b2b42b"),true,-1,true)
 		draw_arc(point,radius,0,TAU,64,INK,4,true)
 		draw_arc(point,radius,0,TAU,64,Color("ffcf74") if scour else Color("99f5ea"),2,true)
-		if dragging:
+		if dragging and surface!="floor":
 			for i in 12:
 				var t:=fposmod(_time*2.8+i*.37,1.)
 				var dir:=Vector2.from_angle(i*2.4)
@@ -472,13 +483,13 @@ func _residue(mark:Vector2,paint:Color) -> void:
 	# that needs a further pass keeps an opaque center, even on a rewash.
 	var machine_ready:bool=int(hp[mark])<=int(stain_data.get("machine",0))
 	var opacity:=.22 if machine_ready else .72+.28*fraction
-	var hardness:=smoothstep(88.,310.,start)
+	var hardness:=smoothstep(190.,560.,start) if pan_wash else smoothstep(88.,310.,start)
 	var p:=ORIGIN+mark
 	var seed_value:=int(p.x*47+p.y*173)
 	var angle:=float(seed_value%127)*.71
 	var r:=(10.+seed_value%4)*(.64+.36*fraction)
 	var peak:=Vector2.from_angle(angle)
-	var tone:=paint.lerp(Color("401f19"),hardness)
+	var tone:=Color("914626").lerp(Color("261619"),hardness) if pan_wash else paint.lerp(Color("401f19"),hardness)
 	if start<125:
 		# Wet sauce has curved edges, a shine, and little satellite drops.
 		tone=tone.lightened(.018*(seed_value%5))
@@ -522,7 +533,7 @@ func _stain(p: Vector2, paint: Color, dish: bool) -> void:
 
 func _tool(p: Vector2, factor: float, dish: bool) -> void:
 	draw_set_transform(p,-.27,Vector2.ONE*factor)
-	if dish and scour:
+	if dish and (scour or (pan_wash and stain_data and not dragging)):
 		_oval(Vector2.ZERO,31,24,INK)
 		_oval(Vector2(0,-3),28,21,Color("869da9"))
 		for i in 17:
@@ -537,6 +548,27 @@ func _tool(p: Vector2, factor: float, dish: bool) -> void:
 			var q:=Vector2(9+j*6,-18+sin(j*4.)*9)
 			draw_circle(q,6+j%3*2,Color("99dfe7"),true,-1,true)
 			draw_circle(q-Vector2(2,2),2,PAPER)
+	elif floor_tool=="broom":
+		_round(Rect2(-5,-58,10,64),Color("cf8654"),4,INK)
+		_round(Rect2(-3,-53,3,49),PEACH,1)
+		for i in 17:
+			var x:=i*5-40
+			draw_line(Vector2(x,0),Vector2(1.15*x,22+sin(i)*2),INK,7,true)
+			draw_line(Vector2(x,0),Vector2(1.15*x,19+sin(i)*2),Color("ffb83e") if i%2 else Color("f9d471"),4,true)
+		_round(Rect2(-45,-10,90,14),SEA,4,INK)
+		_round(Rect2(-40,-8,80,3),GLINT,1)
+	elif floor_tool=="vacuum":
+		_round(Rect2(-7,-58,14,62),Color("91b5c4"),6,INK)
+		_round(Rect2(-4,-55,4,42),PAPER,2)
+		for side in [-1,1]:_round(Rect2(32*side-7,-9,14,30),INK,5)
+		_round(Rect2(-44,-12,88,30),Color("754267"),8,INK,3)
+		_round(Rect2(-39,7,78,7),Color("b4ecdf"),2)
+		_round(Rect2(-17,-21,34,25),Color("c76472"),6,INK,2)
+		for i in 4:draw_line(Vector2(-10+i*6,-16),Vector2(-10+i*6,-3),INK,3,true)
+	elif surface=="floor":
+		_round(Rect2(-34,-17,68,38),Color("0e9286"),6,INK,2)
+		_round(Rect2(-30,-24,58,38),Color("96eac8"),6,INK,2)
+		draw_line(Vector2(-26,7),Vector2(24,7),SEA,3,true)
 	else:
 		for j in 11:
 			draw_line(Vector2(-30+j*6,0),Vector2(-35+j*7,26+sin(j*11.)*5),PAPER,6,true)
@@ -544,26 +576,37 @@ func _tool(p: Vector2, factor: float, dish: bool) -> void:
 		_round(Rect2(-36,-12,72,17),SEA,6,INK)
 	draw_set_transform(Vector2.ZERO,0)
 
+func _rinse_status() -> String:
+	if _done:return "Rewash" if remaining else "Clean"
+	var rinse:=int(stain_data.get("machine",0))
+	for point in remaining:
+		if hp[point]>rinse:return "Scour" if pan_wash else "Scrub"
+	return "Release to rinse" if dragging else "Ready to rinse"
+
 func _progress(dish: bool) -> void:
 	var portion:=1.-float(remaining.size())/_sequence.size()
 	if hp_start:portion=1.-float(hp_left)/hp_start
 	_round(Rect2(588,18,360,424),Color("ecf7f8"),32)
 	_oval(Vector2(768,151),85,10,SHADOW)
 	_tool(Vector2(768,99+sin(_time*2)*3),1.65,dish)
-	var subject:=surface_name if surface else "Pan" if pan_wash else "Plate" if dish else "Floor"
+	var subject:=surface_name if surface else "Grill pan" if pan_wash else "Plate" if dish else "Floor"
 	if load_items:subject="Wash the rack" if wash_together else ["Plate","Cup","Spoon"][int(load_items[_phase])]
 	_label(subject,588,212,360,26 if subject.length()<20 else 20,INK,true)
-	_label("%d%% clean"%(100 if not remaining else floori(100*portion)),588,267,360,37,SEA,true)
+	if stain_data.has("machine"):_label(_rinse_status(),588,267,360,30,SEA,true)
+	else:_label("%d%% clean"%(100 if not remaining else floori(100*portion)),588,267,360,37,SEA,true)
 	_round(Rect2(628,291,280,16),Color("bfdde0"),8)
 	if portion>0:_round(Rect2(628,291,280*portion,16),SEA,8)
 	if stain_data:
 		for i in 2:
 			var chosen:bool=dragging and (i==1)==scour
 			var x:=603+168*i
+			if pan_wash and i==1 and not chosen:_round(Rect2(x,327,160,86),Color("ffdf9d"),18)
 			if chosen:_round(Rect2(x,327,160,86),SEA if not scour else INK,18)
-			_label("Scour" if i else "Sponge",x,361,160,20,PAPER if chosen else INK,true)
+			var pad:="Scour" if i else "Sponge"
+			if pan_wash and i and stain_data.power>0:pad+="  ×%s"%str(snappedf(float(stain_data.scour)/stain_data.power,.1)).trim_suffix(".0")
+			_label(pad,x,361,160,20,PAPER if chosen else INK,true)
 			_label("Hold right" if i else "Hold left",x,391,160,16,PAPER if chosen else SEA)
 		return
 	var state: String="Ready!" if _done else "Drag to scrub" if dish else "Drag to mop"
+	if not _done and surface=="floor":state={"vacuum":"Vacuum","broom":"Broom"}.get(floor_tool,"Cloth")
 	_label(state,588,363,360,21,INK)
-	_label("",588,401,360,17,SEA)

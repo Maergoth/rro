@@ -97,12 +97,10 @@ func run() -> void:
 	var iso=game.current_floor.iso
 	for i in 5:await process_frame
 	var actor: Node3D=iso.actors[peer].actor
-	iso.zoom=.43
-	iso.refresh_camera()
-	# Aim at the worker and leave space for the context menu on the right.
-	var center: Vector2=iso.project_to_floor(actor.global_position+Vector3.UP*.9)
-	iso.pan+=iso.on_floor(center)-iso.on_floor(iso.size*Vector2(.46,.46))
-	iso.refresh_camera()
+	# First-person selection always raycasts through the crosshair.
+	var ray:Vector3=actor.global_position+Vector3.UP*.9-iso.lens.global_position
+	game.current_floor.look_yaw=atan2(-ray.x,-ray.z)
+	game.current_floor.look_pitch=asin(ray.normalized().y)
 	await create_timer(.45).timeout
 	if not await menu():return
 	await shot("menu")
@@ -164,6 +162,14 @@ func run() -> void:
 		if not await press("Mute" if target else "Unmute"):return
 		if not await expect(func():return game.latest_snapshot.social.mutedIds.has(peer)==target,"setting mute to "+str(target)):return
 		await dismiss()
+	# Release the camera before using the header, exactly as in service.
+	var escape:=InputEventKey.new()
+	escape.keycode=KEY_ESCAPE
+	escape.pressed=true
+	root.push_input(escape,true)
+	await process_frame
+	escape.pressed=false
+	root.push_input(escape,true)
 	await click(game.social.people.get_global_rect().get_center())
 	if not await expect(func():return game.social.mode=="roster","opening the People panel"):return
 	await shot("people")

@@ -87,14 +87,16 @@ test("real batches award personal XP for quality plus Cook duty, once per run, w
     return result;
   }
   db.prepare("UPDATE characters SET xp=989 WHERE id=?").run(cook.characterId);
+  db.prepare("INSERT INTO action_progress(character_id,node,xp) VALUES(?,'cook/mise',80)").run(cook.characterId);
   const steak={protein:"steak",inputs:[200,400,600,800].map(x=>[x,x,x])};
   const tomato={ingredient:"tomato",inputs:visualAnswer(batchChallenge(shiftId,"Tomato"))};
   for(const fields of [steak,tomato]){
     const match=batch(cook,fields),cover=batch(server,fields);
     assert.deepEqual([match.personalXp,match.dutyBonus],[11,1]);
     assert.deepEqual([cover.personalXp,cover.dutyBonus],[10,0]);
+    assert.equal(tally(cook).level,fields===steak?1:2,"only crossing 100 prep skill XP raises the level");
+    assert.equal(tally(server).level,1);
   }
-  assert.equal(tally(cook).level,2);
   const rough=batch(cook,{...steak,inputs:[176,400,600,800].map(x=>[x,x,x])});
   const base=Math.round(rough.quality/10);
   assert.ok(base>0 && base<10);

@@ -1,5 +1,7 @@
 import {createHash} from "node:crypto";
-import {readBoard,type Board} from "./menu-board.js";
+import {readBoard,recipeItem,type Board} from "./menu-board.js";
+import {venueBoard,venueFormat} from "./npc-venues.js";
+import {houseEntrees} from "./house-entrees.js";
 
 // House recipes for unattended venues. Each column stays in its production
 // slot so the order pad, shopping list, kitchen and street price agree.
@@ -36,7 +38,34 @@ const menus=[
     lime:"cherry-cola peach-tea chocolate-shake",cake:"cake apple-pie brownie pecan-pie"},
 ];
 const cache=new Map<string,Board>();
-export type MenuSource={id?:unknown,is_npc?:unknown,concept?:unknown,mains_json?:unknown,board_json?:unknown};
+export type MenuSource={id?:unknown,is_npc?:unknown,concept?:unknown,mains_json?:unknown,board_json?:unknown,build_width?:unknown};
+export const signatureIds=["house","special","tasting"];
+
+export function activeEntrees(row:MenuSource,board:Board){
+  const selected=row.mains_json?JSON.parse(String(row.mains_json)) as string[]:[...signatureIds];
+  if(!row.is_npc)return selected;
+  if(row.mains_json || row.board_json){
+    const format=venueFormat(String(row.id),row.build_width===undefined?undefined:Number(row.build_width));
+    if(!format || row.mains_json!==JSON.stringify(signatureIds) || row.board_json!==venueBoard(format))return selected;
+  }
+  return selected.concat(houseEntrees(row,board));
+}
+
+// Redistribute the house's covers across its recipes, keeping the original
+// number of meals and allocating the fractional remainder exactly once.
+export function houseTargets(active:string[],board:Board){
+  const covers=signatureIds.reduce((sum,id)=>sum+(board.dailySales?.[id]??10),0);
+  const weights=active.map(id=>recipeItem(id,board)!.weight);
+  const total=weights.reduce((sum,w)=>sum+w,0);
+  let sold=0,cumulative=0;
+  return Object.fromEntries(active.map((id,i)=>{
+    cumulative+=weights[i]!;
+    const quota=Math.round((covers-active.length)*cumulative/total);
+    const count=1+quota-sold;
+    sold=quota;
+    return [id,count];
+  }));
+}
 
 export function houseMenu(row:MenuSource):Board{
   if(row.board_json || row.mains_json || !row.is_npc)return readBoard(row.board_json);

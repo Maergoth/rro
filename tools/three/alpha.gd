@@ -391,7 +391,7 @@ class Game:
 			["Reviewed tables",int(score.reviews)],
 			["House rating","%.2f   →   %.2f"%[score.prior,score.rating]],
 			["Rival requests","%d landed    /    %d defended"%[score.landed,score.defended]],
-			["Personal cash change","$%.2f"%(state.earnings/100.)]]
+			["Shared cash change","$%.2f"%(state.earnings/100.)]]
 		for i in rows.size():
 			var y := 264+i*60
 			UI.block(side,Rect2(45,y,610,1),UI.RULE)

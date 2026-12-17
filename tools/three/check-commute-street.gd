@@ -1,0 +1,283 @@
+extends SceneTree
+## Run Godot with --headless --path apps/client-godot --script ../../tools/three/check-commute-street.gd
+## A graphical run can supply a screenshot directory after --.
+const Street=preload("res://scripts/commute_street.gd")
+var errors:Array=[]
+var output:=""
+var home:={"id":"home","kind":"home","name":"My home","accessible":true,"style":0,"mine":true,"stories":1,"lit":true,"x":170,"z":170,"facing":-1}
+var cafe:={"id":"cafe","kind":"restaurant","name":"Harbor Lantern","accessible":true,"style":2,"mine":false,"stories":1,"lit":true,"x":230,"z":190,"facing":1}
+var events:=[]
+class Offline extends Street:
+	func capture() -> void:pass
+	func release() -> void:pass
+
+func _initialize() -> void:
+	var args:=OS.get_cmdline_user_args()
+	if args and not args[0].begins_with("--"):output=args[0]
+	root.unfocusable=true
+	run.call_deferred()
+
+func configure_benchmark() -> bool:
+	root.content_scale_size=Vector2i(1600,900)
+	root.content_scale_mode=Window.CONTENT_SCALE_MODE_VIEWPORT
+	if "--settings" in OS.get_cmdline_user_args():
+		root.content_scale_size=root.size
+		var prefs:=ConfigFile.new()
+		if prefs.load("user://display.cfg")!=OK:
+			push_error("No display.cfg in the benchmark profile")
+			quit(1)
+			return false
+		Street.Screen.Video.read_preferences(prefs,root)
+		Street.Screen.Video.apply_quality(root)
+		print("Street profile cap ",Engine.max_fps," · MSAA ",Street.Screen.Video.antialiasing()," · scale ",Street.Screen.Video.render_scale())
+		print("Saved profile ",Street.Screen.Video.current_preset()," at ",root.size,", DLSS ",Street.Screen.Video.values.dlss)
+	return true
+
+func check(ok:bool,label:String) -> void:
+	if not ok:
+		errors.append(label)
+		push_error(label)
+
+func fixture(hour:float) -> Dictionary:
+	var chunks:=[]
+	for cx in 3:
+		for cz in 3:
+			var buildings:=[]
+			for i in 8:
+				for j in 8:
+					var x:=cx*160+i*20+10
+					var z:=cz*160+j*20+10
+					if (x==home.x and z==home.z) or (x==cafe.x and z==cafe.z):continue
+					if (i*3+j)%7==0:continue
+					buildings.append({"id":"plot%d"%i,"name":"","kind":"scenery","area":"city",
+						"x":x,"z":z,"facing":-1 if j%2==0 else 1,"style":(j*3+i)%10,"stories":1+(j+i)%4,"lit":hour>18. and i%3!=2})
+			chunks.append({"x":cx,"z":cz,"buildings":buildings})
+	return {"regionName":"Mid-Atlantic","regionId":"us-mid-atlantic","width":3000,"depth":2240,
+		"hour":hour,"origin":home,"destination":{},"vehicle":"vesper-wedge-supercar-00","parking":{},
+		"places":[home,cafe],"chunks":chunks}
+
+func shot(title:String) -> void:
+	if output.is_empty() or DisplayServer.get_name()=="headless":return
+	for i in 8:await process_frame
+	await RenderingServer.frame_post_draw
+	check(root.get_texture().get_image().save_png(output.path_join(title+".png"))==OK,"Capture failed")
+
+func press(b:Street,key:Key) -> void:
+	var event:=InputEventKey.new()
+	event.keycode=key
+	event.pressed=true
+	b._input(event)
+
+# Offline fixtures disable processing for deterministic driving. Advance
+# only until the actual manual-boarding transition has run to completion.
+func finish_boarding(b:Street) -> int:
+	var peak:=0
+	while b.boarding_deadline:
+		await process_frame
+		var start:=Time.get_ticks_usec()
+		b._process(.016)
+		peak=maxi(peak,Time.get_ticks_usec()-start)
+	return peak
+
+func make(data:Dictionary) -> Street:
+	var b:=Offline.new()
+	root.add_child(b)
+	b.setup(data)
+	b.build_more(100)
+	b.enter.connect(func(place):events.append(place.id))
+	b.skipped.connect(func():events.append("skip"))
+	b.moved.connect(func(x,z):events.append(Vector2(x,z)))
+	b.parked.connect(func(p):events.append(p.kind))
+	b.set_process(false)
+	b.nearest()
+	b.hud.refresh(1.)
+	return b
+
+func play_route(b:Street) -> void:
+	if b.arrival:b.arrival.custom_step(2.)
+	var invalid:=false
+	for i in 1600:
+		if not b.automatic:break
+		if b.route.advance(b,.025):
+			b.finish_route()
+			break
+		if b.driving and not invalid and not b.legal_pose(b.position_2d,b.yaw):
+			invalid=true
+			print("Off street ",b.position_2d,b.yaw,b.destination)
+	check(not invalid,"Auto follows the streets without entering a building")
+	check(not b.automatic,"Auto reaches the curb")
+	if b.arrival:b.arrival.custom_step(2.)
+
+func run() -> void:
+	root.content_scale_size=Vector2i(1600,900)
+	root.content_scale_mode=Window.CONTENT_SCALE_MODE_VIEWPORT
+	var b:=make(fixture(13.))
+	await process_frame
+	check(b.walkable(b.position_2d) and not b.walkable(Street.point(home)),"Walkable spawn and solid facade")
+	check(b.batches.size()<=49 and b.map_blocks.size()<=144,"Bounded district")
+	check(b.can_board(),"Start close enough to board")
+	for p in [Vector2(0.,10.),Vector2(3000.,10.),Vector2(22.,2240.),Vector2(22.,0.)]:
+		var slot:=b.street_slot(p,0.)
+		check(Rect2(Vector2.ZERO,b.extent).has_point(Street.point(slot)),"Stay inside district at outer curb")
+	await shot("start")
+	press(b,KEY_M)
+	await shot("map")
+	check(b.hud.map_open,"Open map")
+	b.hud.select(cafe)
+	check(b.destination==cafe and not b.hud.map_open,"Select destination")
+	press(b,KEY_E)
+	await finish_boarding(b)
+	check(b.driving,"Drive")
+	b.nearest()
+	b.update_camera()
+	b.hud.refresh(1.)
+	check(not b.exterior_model.visible and b.cockpit.visible and b.lens.position.distance_to(b.car.position)<2.,"Drive from the front seat")
+	await shot("drive")
+	b.pitch=-.58
+	b.update_camera()
+	await shot("wheel")
+	b.pitch=-.14
+	var start:=b.position_2d
+	for i in 88:b.drive(Vector2.UP,1./90.)
+	check(b.position_2d.x>start.x+1. and b.speed>3.,"Accelerate along road")
+	b.speed=0.
+	b.nearest()
+	press(b,KEY_G)
+	if b.arrival:b.arrival.custom_step(2.)
+	check(not b.driving and b.parking.kind=="garage" and events.has("garage"),"Park at own garage")
+	b.nearest()
+	b.hud.refresh(1.)
+	await shot("garage")
+	press(b,KEY_E)
+	check(b.driving and b.in_garage and not b.arrival,"Stay parked for the destination choice")
+	b.leave_garage()
+	if b.arrival:b.arrival.custom_step(2.)
+	check(b.driving and b.legal_pose(b.position_2d,b.yaw),"Leave garage")
+	press(b,KEY_E)
+	b.update_camera(.55)
+	var stopped:=b.position_2d
+	b.drive(Vector2.LEFT,.01)
+	check(b.point(b.parking)==stopped,"Driver exits without moving the car")
+	check(not b.driving and b.parking.kind=="street" and events.has("street"),"Park at curb")
+	b.position_2d=Street.door(cafe)
+	b.nearest()
+	press(b,KEY_F)
+	check(not b.automatic and not b.driving and b.position_2d==Street.door(cafe),"Do not teleport back to car")
+	press(b,KEY_E)
+	check(events.back()=="cafe","Enter the chosen restaurant")
+	b.resume_trip("Closed")
+	check(not b.frozen,"Can resume after restaurant closes")
+	b.position_2d=Vector2(330.,160.)
+	b.stream()
+	check(events.back()==b.position_2d,"Request nearby chunks on crossing")
+	b.free()
+	var saved:=fixture(17.)
+	saved.parking={"x":202.8,"z":171.,"kind":"street","yaw":0.}
+	saved.origin={"x":210,"z":170,"facing":-1,"kind":"start"}
+	b=make(saved)
+	check(b.can_board() and b.walkable(b.position_2d),"Resume beside saved vehicle")
+	var previous:=b.parking.duplicate()
+	b.board()
+	b.park(b.street_slot(Vector2(250.,160.),0.))
+	b.arrival.custom_step(2.)
+	b.park_result(false)
+	check(b.parking==previous,"Rejected save restores last parking spot")
+	b.free()
+	var night:=fixture(21.)
+	night.destination=cafe
+	b=make(night)
+	b.position_2d=Vector2(235.,201.5)
+	b.yaw=.46
+	b.pitch=.06
+	b.nearest()
+	b.update_camera()
+	b.hud.refresh(1.)
+	await shot("night")
+	press(b,KEY_SPACE)
+	check(events.back()=="skip","Skip trip")
+	var held:WeakRef=weakref(b.stage)
+	b.free()
+	await process_frame
+	check(held.get_ref()==null,"Release viewport on exit")
+	var data:=fixture(17.)
+	data.automatic=true
+	data.destination=cafe
+	b=make(data)
+	check(b.automatic and b.driving,"Automatic starts at the wheel")
+	var lane:=b.route.right_lane(PackedVector2Array([Vector2(8,40),Vector2(40,40),Vector2(40,80),Vector2(12,80)]))
+	check(lane[0].y>40. and lane[1].x<40. and lane[2].x<40. and lane[3].y<80.,"Automatic keeps right on both axes")
+	b.focused=false
+	b._process(.25)
+	check(b.route.distance>.1,"Automatic keeps moving when unfocused")
+	b.focused=true
+	press(b,KEY_F)
+	check(not b.automatic and b.driving,"Manual takeover")
+	press(b,KEY_F)
+	for i in 140:b.route.advance(b,.025)
+	b.update_camera()
+	b.hud.refresh(1.)
+	await shot("auto")
+	play_route(b)
+	check(events.slice(-2)==["street","cafe"] and b.parking.x==cafe.x,"Park before entering destination")
+	b.free()
+	data.destination=home
+	data.origin=cafe
+	b=make(data)
+	play_route(b)
+	check(events.slice(-2)==["garage","home"],"Return to own garage")
+	b.free()
+	data.parking=Street.garage_slot(home)
+	data.origin=home
+	data.destination={}
+	b=make(data)
+	check(not b.automatic and b.destination.is_empty(),"Free driving never invents a destination")
+	b.start_auto()
+	b.skip()
+	check(not b.automatic and not b.frozen and not b.driving,"No auto or skip without a destination")
+	b.free()
+	data.parking={}
+	data.vehicle=""
+	data.destination=cafe
+	b=make(data)
+	play_route(b)
+	check(events.back()=="cafe" and b.position_2d.distance_to(Street.door(cafe))<.1,"Walk when no vehicle is selected")
+	b.free()
+	data.vehicle="bike"
+	data.boarded=true
+	data.automatic=false
+	b=make(data)
+	check(b.bicycle and b.driving,"Skip into bike from parking")
+	b.update_camera()
+	check(b.cockpit.visible and b.exterior_model.visible and b.lens.position.distance_to(b.car.position)<2.,"Bike viewed from saddle")
+	await shot("bike")
+	b.pitch=-.94
+	b.steering=.7
+	b.speed=3.
+	b.update_camera(.34)
+	check(b.cockpit.pedals[0].position.z!=b.cockpit.pedals[1].position.z and b.cockpit.controls.rotation.y<0.,"Pedal and turn")
+	check(b.cockpit.wheels.size()==2 and b.cockpit.wheels[1].rotation.y<0. and b.cockpit.wheels[0].rotation.z!=0.,"Front wheel follows handlebars")
+	await shot("pedal")
+	b.free()
+	data.vehicle="cargo-bicycle-01"
+	b=make(data)
+	check(b.cockpit.wheels.size()==2 and b.cockpit.controls.position.y>1.17,"Handlebar height follows the selected frame")
+	b.free()
+	home.exterior={"wallColorId":"sage","roof":{"styleId":"hip","colorId":"ocean"},"cells":[],"objects":[]}
+	cafe.exterior={"wallColorId":"sand","roof":{"styleId":"mansard","colorId":"berry"},"cells":[],"objects":[]}
+	for pair in [[home,["maple","bench","lamp","lantern","planter","fence"]],[cafe,["roses","bistro","lamp","cypress","topiary","lavender"]]]:
+		for i in 6:
+			pair[0].exterior.objects.append({"x":[0,2,4,7,8,1][i],"y":[2,3,4,4,2,4][i],"definitionId":pair[1][i],"rotation":0,"colorId":"chestnut"})
+	data=fixture(10.)
+	data.parking=Street.garage_slot(home)
+	b=make(data)
+	for lot in [home,cafe]:
+		check(b.walkable(Street.door(lot)) and not b.walkable(Street.point(lot)),"Yard path clear at "+lot.name)
+		b.position_2d=Street.point(lot)+Vector2(3.,lot.facing*11.3)
+		b.lens.look_at_from_position(Vector3(b.position_2d.x,2.25,b.position_2d.y),Vector3(lot.x,1.98,lot.z))
+		b.nearest()
+		b.hud.refresh(1.)
+		await shot("yard-"+str(lot.kind))
+	b.free()
+	for i in 3:await process_frame
+	print("Checked street controls, streaming, collision, garage and curb parking, entry and skip. Errors ",errors)
+	quit(1 if errors else 0)

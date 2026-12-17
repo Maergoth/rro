@@ -3,6 +3,7 @@ extends Node
 ## An unstarted recipe is only an offer. The server starts and grades heat.
 const Station=preload("res://scripts/kitchen_games.gd")
 const Stove=preload("res://scripts/stove_controls.gd")
+const Drawer=preload("res://scripts/protein_drawer.gd")
 const UI=preload("res://scripts/atlas_ui.gd")
 var host
 var pans: Array[Dictionary]=[]
@@ -10,6 +11,7 @@ var focus:=0
 var pending_since:=0
 var initial: Dictionary
 var reset: Button
+var reference
 var camera:=preload("res://scripts/grill_camera.gd").new()
 var room
 var appliance:=""
@@ -19,6 +21,8 @@ var selectors:Array[Button]=[]
 func setup(screen,data: Dictionary) -> void:
 	host=screen
 	initial=host.selection.duplicate()
+	reference=preload("res://scripts/grill_target.gd").new()
+	UI.place(host,reference,Rect2(6,135,248,600))
 	reset=host.ui.button(host.panel,Rect2(601,20,193,57),"Reset grill",reset_grill,host.PALE,host.INK,18)
 	reset.tooltip_text="Stop all your practice pans and return to the first cut."
 	open_surface(int(data.practiceBurners))
@@ -66,13 +70,16 @@ func open_surface(count:int) -> void:
 		selectors.append(b)
 
 func clear_pans() -> void:
-	if not is_instance_valid(room) or not is_instance_valid(room.iso):return
+	if is_instance_valid(reference):reference.hide()
 	for item in pans:
-		if item.has("preview"):room.iso.grill.clear_preview(item.preview)
+		if is_instance_valid(item.get("drawer")):
+			item.drawer.hide()
+			item.drawer.queue_free()
+		if item.has("preview") and is_instance_valid(room) and is_instance_valid(room.iso):room.iso.grill.clear_preview(item.preview)
 
 func close_surface() -> void:
-	if not selectors:return
 	clear_pans()
+	if not selectors:return
 	camera.finish()
 	if is_instance_valid(room):room.remove_meta("overhead_grill")
 	selectors.clear()
@@ -102,10 +109,13 @@ func prepare(data: Dictionary) -> void:
 	install(data)
 
 func install(data: Dictionary) -> void:
+	reference.hide()
 	var current: Dictionary=pans[focus]
 	if current.has("view"):
 		current.view.hide()
 		current.view.queue_free()
+		current.drawer.hide()
+		current.drawer.queue_free()
 	var view=Stove.new() if camera.active else Station.new()
 	UI.place(host.area,view,Rect2(0,0,960,460))
 	current.sample=data
@@ -122,6 +132,17 @@ func install(data: Dictionary) -> void:
 	view.pan_pressed.connect(operate)
 	view.food_selected.connect(switch_to)
 	view.setup(data.challenge,int(host.selection.get("phase",0)))
+	var drawer:=Drawer.new()
+	current.drawer=drawer
+	drawer.practice=true
+	UI.place(host,drawer,Rect2(6,135,248,600))
+	var recipe:Dictionary=data.challenge.recipe
+	var kind:String=recipe.get("protein",Drawer.MENU.get(recipe.id,"") if recipe.get("portion") else "")
+	# Practice always uses the recipe's standard heat clock and local sample stock.
+	drawer.refresh([{"protein":kind,"handCut":true,"portions":1,"thickness":0},
+		{"protein":kind,"handCut":false,"portions":1,"thickness":0}],data.example,recipe,false)
+	drawer.visible=not kind.is_empty()
+	drawer.changed.connect(redraw_rack)
 	if camera.active:
 		current.preview="practice/%d/%d"%[get_instance_id(),focus]
 		current.erase("heat")
@@ -129,6 +150,8 @@ func install(data: Dictionary) -> void:
 		var shift:Vector2=host.area.size-view.size
 		view.size=host.area.size
 		for i in 2:view.buttons[i].position+=shift
+		view.flip_button.position+=shift
+		view.preview_id=current.preview
 		view.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	host.caption.text=view.instruction
 	host.note.size.x=952
@@ -146,6 +169,7 @@ func store_view() -> void:
 		current.next=host.advance.text
 		host.advance.hide()
 	current.view.hide()
+	current.drawer.hide()
 
 func switch_to(entry: Dictionary) -> void:
 	if host.busy or focus==int(entry.slot):return
@@ -160,6 +184,9 @@ func switch_to(entry: Dictionary) -> void:
 	host.sample=current.sample
 	host.outcome=current.outcome
 	host.workspace.show()
+	if host.workspace._down_at>=0:reference.present(host.sample.challenge)
+	else:reference.hide()
+	current.drawer.visible=current.drawer.protein!="" and not current.outcome and host.workspace._down_at<0
 	host.caption.text=host.workspace.instruction
 	host.note.size.x=current.width
 	host.note.text=current.note
@@ -206,10 +233,11 @@ func offered(ok: bool,data: Dictionary,_code: int,slot: int,restarting: bool) ->
 		focus=slot
 		host.selection=pans[slot].selection.duplicate()
 	install(data)
-	if slot>=0:operate()
+	if slot>=0 and pans[focus].drawer.available():operate()
 
 func operate() -> void:
 	if host.busy or host.workspace._done:return
+	if not pans[focus].drawer.available():return
 	host.busy=true
 	var body: Dictionary={"shiftId":host.ui.game.current_shift_id,"kind":"sear","roleId":host.role,"example":host.sample.example}
 	pending_since=Time.get_ticks_msec()
@@ -217,7 +245,7 @@ func operate() -> void:
 		body.startCooking=true
 		host.ui.game.api.post_json(host.ROUTE,body,started)
 	else:
-		body.inputs=[0,roundi(absf(host.workspace.turn_degrees))]
+		body.inputs=[0,roundi(absf(host.workspace.turn_degrees)),host.workspace.flips]
 		host.ui.game.api.post_json(host.ROUTE,body,graded)
 
 func started(ok: bool,data: Dictionary,_code: int) -> void:
@@ -226,6 +254,8 @@ func started(ok: bool,data: Dictionary,_code: int) -> void:
 		host.note.text=data.get("error",{}).get("message","Try starting the food again.")
 		return
 	var delay:=floori((Time.get_ticks_msec()-pending_since)*.5)
+	pans[focus].drawer.hide()
+	reference.present(host.sample.challenge)
 	host.workspace.show_pan(float(data.panScale),int(data.heatedMs)+delay)
 	host.note.text=host.sample.challenge.assist+host.practice_target(host.sample.challenge)
 	redraw_rack()
@@ -243,14 +273,14 @@ func sync_surface(delta:float) -> void:
 	var grill=room.iso.grill
 	for i in pans.size():
 		var item:Dictionary=pans[i]
-		if not item.has("preview"):continue
+		if not item.has("preview") or not item.drawer.available():continue
 		var pan=item.view
 		var heat:float=pan._elapsed/Station.BROWNING_UNITS if pan._down_at>=0 or item.outcome else -1.
 		var level:=roundi(heat*12.)
 		if level!=item.get("heat") or not grill.previews.has(item.preview):
 			grill.preview(room.iso.placed[appliance],positions[i],item.preview,item.sample.challenge.recipe,heat,int(item.selection.get("phase",0)))
 			item.heat=level
-		if pan.technique!="baste":grill.turn(item.preview,pan.turn_degrees)
+		if pan.crosshatch or pan.technique=="onion":grill.turn(item.preview,pan.turn_degrees)
 	# Training still uses the server's roll, just as the original 2D board
 	# does. A missed cue leaves the manual check available.
 	var challenge:Dictionary=host.sample.challenge
@@ -259,7 +289,7 @@ func sync_surface(delta:float) -> void:
 	var tolerance:=int(challenge.tolerance)
 	host.workspace.pan_cue=""
 	if host.workspace._down_at>=0 and int(challenge.get("senseRoll",100))<Station.SENSE_CHANCE[rank] and remaining>=-tolerance and remaining<=tolerance+Station.SENSE_LEAD_MS[rank]:
-		host.workspace.pan_cue="Ready to turn" if remaining<=tolerance else "Almost ready"
+		host.workspace.pan_cue="Ready to finish" if remaining<=tolerance else "Almost ready"
 	host.workspace.project_burners()
 
 func _process(delta: float) -> void:
@@ -279,6 +309,9 @@ func _process(delta: float) -> void:
 
 func redraw_rack() -> void:
 	var view=host.workspace
+	if view._down_at<0 and not view._done:
+		view.buttons[0].disabled=not pans[focus].drawer.available()
+		if camera.active:view.buttons[0].text="Pick a cut" if view.buttons[0].disabled else view.action_caption(false)
 	view.grill.clear()
 	view.grill_focus=focus
 	for i in pans.size():
@@ -291,6 +324,7 @@ func redraw_rack() -> void:
 			slot.menu={"menuId":recipe.id,"course":recipe.course,"tomato":Station.Recipe.is_tomato(recipe)}
 			slot.duration=sample.challenge.target*sample.panScale/1000.
 			slot.ticket={"slot":i}
+			slot.needs_cut=not item.drawer.available()
 			if item.view._down_at>=0:slot.owner="Cooking"
 			if item.outcome:
 				slot.owner="Finished"
@@ -341,6 +375,7 @@ func exit_station() -> void:
 	close_surface()
 	reset.hide()
 	reset.queue_free()
+	reference.queue_free()
 	host.again.tooltip_text=""
 	host.selection=initial.duplicate()
 	host.selection.erase("practiceMainId")

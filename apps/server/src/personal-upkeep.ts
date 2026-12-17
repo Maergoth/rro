@@ -6,7 +6,7 @@ import type {Database} from "./types.js";
 
 type Line = {
   id:string, kind:"clothes"|"accessory"|"gear"|"vehicle",
-  label:string, quantity:number, monthlyCents:number
+  label:string, quantity:number, monthlyCents:number, paymentCents?:number, wearCents?:number
 };
 
 function terms(db:Database,reg:ContentRegistry,worker:string,source:string,id:string) {
@@ -30,8 +30,11 @@ export function personalCosts(db:Database,reg:ContentRegistry,id:string,period?:
   const rows=bounds
     ? db.prepare(`SELECT source,item_id,
         SUM(CASE WHEN occurred_at<? OR delta>0 THEN delta ELSE 0 END) AS quantity,
-        SUM(delta*(?-max(?,occurred_at))) AS held
-        FROM personal_ownership WHERE character_id=? AND occurred_at<?
+        SUM(duration) AS held,
+        SUM(CASE WHEN monthly_cents IS NULL THEN duration ELSE 0 END) AS active,
+        SUM(COALESCE(monthly_cents,0)*duration) AS archived
+        FROM (SELECT *,delta*(?-max(?,occurred_at)) AS duration
+          FROM personal_ownership WHERE character_id=? AND occurred_at<?)
         GROUP BY source,item_id HAVING held>0`).all(bounds.start,bounds.end,bounds.start,id,bounds.end)
     : db.prepare(`SELECT source,item_id,SUM(delta) AS quantity
         FROM personal_ownership WHERE character_id=? GROUP BY source,item_id HAVING SUM(delta)>0`).all(id);
@@ -40,8 +43,23 @@ export function personalCosts(db:Database,reg:ContentRegistry,id:string,period?:
     const item=terms(db,reg,id,String(row.source),key);
     if(!item)continue;
     const quantity=Number(row.quantity);
-    const monthlyCents=bounds?Math.round(item.monthlyCents*Number(row.held)/(bounds.end-bounds.start)):item.monthlyCents*quantity;
-    items.push({id:key,kind:item.kind,label:item.label,quantity,monthlyCents});
+    const monthlyCents=bounds?Math.round((item.monthlyCents*Number(row.active)+Number(row.archived))/
+      (bounds.end-bounds.start)):item.monthlyCents*quantity;
+    const line:Line={id:key,kind:item.kind,label:item.label,quantity,monthlyCents};
+    if(item.kind==="vehicle"){
+      const terms=db.prepare("SELECT damage,payment,balance,start_period FROM vehicle_contracts WHERE character_id=? AND sku=?").get(id,key);
+      if(terms?.damage){
+        line.wearCents=Math.round(monthlyCents*Number(terms.damage)/100);
+        line.monthlyCents+=line.wearCents;
+      }
+      // A loan is a fixed installment, never a prorated fraction. Only
+      // actual money received at settlement reduces the balance.
+      if(terms?.balance&&(period===undefined||period>=Number(terms.start_period))){
+        line.paymentCents=Math.min(Number(terms.payment),Number(terms.balance));
+        line.monthlyCents+=line.paymentCents;
+      }
+    }
+    items.push(line);
   }
   return {items,totalCents:items.reduce((sum,item)=>sum+item.monthlyCents,0)};
 }
@@ -66,6 +84,13 @@ export function settlePersonal(db:Database,id:string,generation:number,period:nu
     wallet:number,bill:ReturnType<typeof personalCosts>) {
   const paid=Math.min(Math.max(0,wallet),bill.totalCents);
   const closing=wallet-paid;
+  let available=paid;
+  for(const line of bill.items){
+    if(!line.paymentCents||available<=0)continue;
+    const installment=Math.min(line.paymentCents,available);
+    db.prepare("UPDATE vehicle_contracts SET balance=max(0,balance-?) WHERE character_id=? AND sku=?").run(installment,id,line.id);
+    available-=installment;
+  }
   db.prepare(`INSERT INTO personal_statements
     (character_id,generation,period,billed_cents,paid_cents,closing_cents,items_json)
     VALUES(?,?,?,?,?,?,?)`).run(id,generation,period,bill.totalCents,paid,closing,JSON.stringify(bill.items));

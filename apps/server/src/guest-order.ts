@@ -3,7 +3,7 @@ import {phrase} from "./guest-cadence.js";
 type Course="drink"|"starter"|"main"|"side"|"dessert"|"refill";
 type Request={
   part:Course,item:string,other:string,detail:string,style:string,group:boolean,seed:Uint8Array,
-  singleExtra?:string
+  singleExtra?:string,accompaniment?:string
 };
 
 const filler=["bridge.um","bridge.uh","bridge.let-me-see","bridge.thought","filler.hmm","filler.well",
@@ -20,7 +20,7 @@ const lower=(s:string)=>/^(New York|New Orleans|Greek|Caesar|Denver|Philly|Cobb|
 
 // Keep requests deterministic across release, reconnect, replay and grading.
 // Speech can change how the order sounds, never its contents or answer key.
-export function orderLine({part,item,other,detail,style,group,seed,singleExtra}:Request){
+export function orderLine({part,item,other,detail,style,group,seed,singleExtra,accompaniment}:Request){
   const pick=(at:number,list:string[])=>phrase(list[seed[at]!%list.length]!);
   const refill=part==="refill",drink=part==="drink"||refill,side=part==="side";
   const share=group && (part==="starter"||part==="dessert");
@@ -81,7 +81,7 @@ export function orderLine({part,item,other,detail,style,group,seed,singleExtra}:
   // A correction or a long customized plate is already a memory challenge.
   // Keep multi-part answers in the same order as the recall choices.
   let end=/^(Could |Can )/.test(spoken)?"?":".";
-  if(singleExtra && !correction && !joke && seed[8]!<128){
+  if(singleExtra && !accompaniment && !correction && !joke && seed[8]!<128){
     const little=/^(cream|sugar|butter|honey|gravy|cinnamon|ranch|chili|chili flakes|sour cream)$/i.test(singleExtra);
     const add=pick(9,["bridge.with","bridge.and-add","bridge.could-you",...(little?["bridge.little"]:[])]);
     if(add.startsWith("Could")){
@@ -90,6 +90,7 @@ export function orderLine({part,item,other,detail,style,group,seed,singleExtra}:
     }else spoken+=" "+lower(add)+" "+lower(singleExtra);
   }else if(detail)spoken+=", "+detail.toLowerCase();
 
+  if(accompaniment)spoken+=", "+lower(phrase("bridge.with"))+" "+lower(accompaniment);
   if(prefix)spoken=prefix+" "+(/[.!?]$/.test(prefix)?spoken:lower(spoken));
   if(joke){
     const lines=refill?["joke.sip","joke.leak","joke.cheers"]:drink?

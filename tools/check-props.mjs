@@ -56,7 +56,7 @@ const groups = {
   tasks: [...new Set(Object.values(tasks))],
   badges: [...new Set(Object.values(skills))],
 };
-assert.deepEqual([manifest.props.length, groups.tasks.length, groups.badges.length], [79, 12, 28]);
+assert.deepEqual([manifest.props.length, groups.tasks.length, groups.badges.length], [83, 12, 32]);
 for (const [group, ids] of Object.entries(groups)) {
   const actual = manifest.props.filter(p => group === "badges" ? /^badges[12]$/.test(p.group) : p.group === group);
   assert.deepEqual(actual.map(p => p.id).sort(), ids.sort(), `${group}: incorrect prop IDs`);

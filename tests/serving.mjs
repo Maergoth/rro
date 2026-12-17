@@ -1,5 +1,12 @@
 import {LiveService} from "../dist/server/live-service.js";
 
+// Parallel plate fixtures deliberately have two cooks operating at once.
+export function secondGrill(db,shift){
+  db.prepare(`INSERT INTO object_instances(id,restaurant_id,definition_id,grid_x,grid_y,placed_at,updated_at)
+    SELECT 'griddle-'||id,restaurant_id,'essential-plancha-griddle',18,8,?,? FROM service_shifts WHERE id=?`)
+    .run(Date.now()+1,Date.now(),shift);
+}
+
 // Fixtures that start at the first table use the real opening transition.
 // Advance just the door timer, leaving the test's clock, wave and hour intact.
 // shift-prep.test.mjs exercises the preceding staff-only interval.

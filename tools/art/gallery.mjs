@@ -8,7 +8,7 @@ const queue=read("planning/art-production"),iso=load("isometric");
 const catalog=[...data("furniture"),...data("furniture-production"),...read("packages/game-data/seasonal/summer-street-fair/furniture")];
 const equip=data("role-equipment");
 const props=load("prop").props;
-const objects=queue.furniture.map((f,i)=>{
+const objects=queue.furniture.filter(f=>f.modelSource!=="operations").map((f,i)=>{
   const {costCents}=catalog.find(x=>x.id===f.id),entry=iso.sprites.find(x=>x.id===f.id);
   return {id:f.id,name:f.name,costCents,category:f.category,tier:f.tier,style:f.style,
     n:i+1,w:f.footprint.width,d:f.footprint.height,stats:f.stats,top:f.output,

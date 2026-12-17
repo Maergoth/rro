@@ -1,6 +1,6 @@
 # Shift sound
 
-The desktop client plays three music loops, 39 effects, table conversations and guest orders. Use **Options → Sound** to balance music and effects. **F8** mutes the game. A spoken order lowers the music, nearby chatter and effects through the pauses between phrases.
+The desktop client plays a 100-track instrumental radio library alongside the original three themes, sound effects, table conversations and guest orders. Use **Options → Sound** to balance music and effects. **F8** mutes the game. A spoken order lowers the music, nearby chatter and effects through the pauses between phrases.
 
 | What happens | What you hear |
 | --- | --- |
@@ -15,6 +15,10 @@ The desktop client plays three music loops, 39 effects, table conversations and 
 
 ### Playback
 
+The dashboard and restaurant speakers share ten genres with ten songs each. Mix interleaves all 100. Station 7 remains Mix for saved radios. `soundtrack.gd` uses the local clock and a cumulative track schedule to find the current song and playback offset. Only the selected song needs loading. No per-track events or audio data cross the network.
+
+`driving_audio.gd` mixes local engine, motor, road, wind, braking, bicycle and impact sounds from the active commute. Speed, throttle and open windows change the sound as you drive.
+
 `sound.gd` plays confirmed local actions from receipts. The host sends a `dropped` value only when a physical item was lost. Repeated receipts with the same impact deadline stay silent. An incorrectly served order keeps the existing single error sound and guest reaction.
 
 `room_foley.gd` compares each shift snapshot with the last one. Joining a room or returning after a long gap starts with a quiet baseline. Nearby events use up to six positional voices with distance falloff and separate cooldowns. Movement itself has no footstep trigger. Fast repeated scrubbing does not create a sound for each pixel.
@@ -28,6 +32,8 @@ With Python 3, NumPy and SoundFile, run these from the repository root as needed
 - `python tools/audio/restaurant_foley.py` renders the 18 physical effects added for live shifts. Each file is checked after encoding.
 - `python tools/audio/table_murmurs.py` renders the separate table chatter bank from the six bundled banks.
 - `python tools/audio/compose.py` regenerates the score and original effects, including an unused legacy step file.
+- `python tools/audio/records.py` synthesizes the station library from the original charts and updates `radio_catalog.gd`. Keep the catalog and its Ogg files together so the durations match.
+- `python tools/audio/road.py` regenerates the 12 car and bicycle sounds.
 
 Godot only needs the rendered assets. Run the focused checks with an isolated profile.
 
@@ -35,5 +41,7 @@ Godot only needs the rendered assets. Run the focused checks with an isolated pr
 godot --headless --audio-driver Dummy --path apps/client-godot --script ../../tools/three/check-restaurant-sound.gd
 godot --headless --audio-driver Dummy --path apps/client-godot --script ../../tools/three/check-table-chatter.gd
 godot --headless --audio-driver Dummy --path apps/client-godot --script ../../tools/three/check-guest-reaction.gd
+godot --headless --audio-driver Dummy --path apps/client-godot --script ../../tools/three/check-soundtrack.gd
+godot --headless --audio-driver Dummy --path apps/client-godot --script ../../tools/three/check-traffic.gd
 node --test tests/floor-traffic.test.mjs tests/spilled-food.test.mjs tests/npc-delivery.test.mjs
 ```

@@ -12,7 +12,6 @@ var account_cash := 0
 var fee := 0
 
 func start_new() -> void:
-	# The selected career supplies the wallet and public catalogs only.
 	# Keep the new character off the account list until checkout succeeds.
 	order.newCharacter=true
 	initial_name=""
@@ -30,7 +29,7 @@ func start_new() -> void:
 	styles.merge({"roleId":"host-busser","pending":false,"owned":[],"equipped":[],"carried":[]},true)
 	profile={"name":"","activeRoleId":"host-busser","unlockedSkills":[],"skillPoints":1,"training":training,
 		"appearance":{"creator":null,"accessories":[],"hairStyle":"short","primaryColor":"#2f684f","secondaryColor":"#d6a84b"},
-		"cashCents":wallet.cashCents,"firstCars":profile.newCharacterCars,"startingCar":{"pending":false},
+		"cashCents":wallet.cashCents,"startingCar":{"pending":false},
 		"styleShop":styles,"roleProgress":levels,"personalUpkeep":{"items":[],"totalCents":0}}
 	game.bootstrap.character=profile
 	game.bootstrap.inventory=wallet
@@ -41,20 +40,20 @@ func _init(host) -> void:
 	initial_name=profile.name
 	wallet=game.bootstrap.inventory
 	# Project the fee only in this draft. The shared wallet stays intact until
-	# the server commits the whole checkout, including commute and equipment.
+	# the server saves the new character and training together.
 	account_cash=int(profile.cashCents)
 	fee=int(profile.get("creationFeeCents",0))
 	if fee:charge(fee)
 	order={"revision":profile.draftRevision,"changes":[]}
 
 func changed() -> bool:
-	return profile.name!=initial_name or order.has("creator") or order.has("training") or order.has("car") or not order.changes.is_empty()
+	return profile.name!=initial_name or order.has("creator") or not order.changes.is_empty()
 
 func leave_setup() -> void:
 	if submitting or is_instance_valid(leaving):return
 	leaving=ConfirmationDialog.new()
 	leaving.title="Leave character creation?"
-	leaving.dialog_text="Your unfinished character and shopping choices will be discarded. Nothing will be charged."
+	leaving.dialog_text="Your unfinished character will be discarded. Nothing will be charged."
 	leaving.ok_button_text="Discard and leave"
 	leaving.confirmed.connect(game.show_title)
 	leaving.canceled.connect(leaving.queue_free)
@@ -75,30 +74,25 @@ func next_role(look: Dictionary) -> void:
 	game.show_start_steps()
 
 func select_skills(view) -> void:
-	order.training={"starter":true,"points":profile.skillPoints,"skills":view.choices.duplicate(),"strengths":view.strengths.duplicate()}
-	var lead: String=view.skills[view.choices[0]].effect.roleId
-	profile.activeRoleId=lead
-	profile.styleShop.roleId=lead
-	profile.styleShop.pending=true
-	profile.training.starter=false
-	wallet.activeRoleId=lead
-	if profile.firstCars.is_empty():
-		game.open_studio(game.CREATOR_PATH,false,true)
-	else:
-		profile.startingCar={"pending":true,"choices":profile.firstCars}
-		game.choose_starting_car()
-
-func choose_car(car: Dictionary) -> void:
-	if submitting or order.has("car"):return
-	if car.get("bike",false):
-		order.car={"bike":true}
-	else:
-		if car.priceCents>wallet.cashCents:return
-		order.car={"sku":car.sku}
-		charge(car.priceCents)
-		add_upkeep(car.sku,car.label,car.monthlyCents)
-	profile.startingCar.pending=false
-	game.open_studio(game.CREATOR_PATH,false,true)
+	if submitting:return
+	var payload:=order.duplicate(true)
+	payload.training={"starter":true,"points":profile.skillPoints,"skills":view.choices.duplicate(),"strengths":view.strengths.duplicate()}
+	payload.enterWorld=true
+	submitting=true
+	view.save.disabled=true
+	view.save.text="Creating character…"
+	game.api.post_json("/v1/character/checkout",payload,func(ok:bool,result:Dictionary,_code:int):
+		if not is_instance_valid(view):return
+		if ok:
+			game.sound.play_effect("complete")
+			game.entering_career=true
+			game.load_bootstrap()
+			return
+		submitting=false
+		view.saving=false
+		view.save.disabled=false
+		view.save.text="Create & play"
+		view.advice.text=result.get("error",{}).get("message","Couldn’t save your character. Try again."))
 
 func charge(amount: int) -> void:
 	wallet.cashCents-=amount
@@ -121,7 +115,7 @@ func gear(shop,action: String) -> String:
 	if order.changes.size()>510:return "Finish this set of purchases first."
 	if action=="purchase":
 		if wallet.get("clockedIn",false):return "Clock out before shopping."
-		if item.get("lootOnly",false):return "Find this item in shift rewards or the Daily auction."
+		if item.get("lootOnly",false):return "Find this item in shift rewards or the world auction."
 		if shop.buy.disabled:return "Check your balance and item limit."
 		charge(item.priceCents)
 		add_upkeep(item.id,item.name,item.monthlyCents)
@@ -210,7 +204,10 @@ func finish(guide,look: Dictionary) -> void:
 	game.api.post_json("/v1/character/checkout",payload,func(ok: bool,result: Dictionary,_code: int):
 		if not is_instance_valid(editor):return
 		if ok:
-			game.sound.play_effect("credit" if payload.has("car") or payload.changes else "complete")
+			game.sound.play_effect("credit" if payload.changes else "complete")
+			if "directory_view" in game and is_instance_valid(game.directory_view):
+				game.directory_view.end_shop()
+				return
 			game.load_bootstrap()
 			return
 		submitting=false

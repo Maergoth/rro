@@ -187,7 +187,10 @@ test("rivals never modify scores or reviews directly and a win still grants boun
   assert.equal(win.overcome, true);
   assert.equal(win.bonusCashCents, 550);
   assert.equal(win.reviewBonus, 0);
-  const loss = resolveRivalryOutcome(metadata, { scores: [88, 86, 84], controlledActions: 2, totalActions: 3 });
+  const mixed = resolveRivalryOutcome(metadata, { scores: [88, 86, 84], controlledActions: 2, totalActions: 3 });
+  assert.equal(mixed.overcome,true);
+  assert.equal(mixed.bonusCashCents,win.bonusCashCents);
+  const loss = resolveRivalryOutcome(metadata, { scores: [88, 86, 5], controlledActions: 2, totalActions: 3 });
   assert.equal(loss.overcome, false);
   assert.equal(loss.bonusCashCents, 0);
   assert.equal(loss.reviewBonus, 0);

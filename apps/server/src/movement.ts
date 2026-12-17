@@ -1,5 +1,10 @@
 import type {ContentRegistry} from "./content.js";
-import {padBounds,recoveryLayout,type Bounds} from "./recovery-spots.js";
+import {ranked} from "./equipment-ranks.js";
+import {diningCollision} from "./dining-tables.js";
+import {canPositions} from "./trash-cans.js";
+import {amenities} from "./facilities.js";
+import {padBounds,type Bounds} from "./recovery-spots.js";
+import {physicalPlan,serviceShell} from "./floor-shell.js";
 import {ApiError,type Database} from "./types.js";
 import {condition,interruptRecovery,settleVitals,STANDING_RECOVERY,WALKING_RECOVERY,FAST_DRAIN} from "./vitals.js";
 
@@ -25,7 +30,7 @@ export function servicePositions<T extends {id?:string,x:number,y:number}>(objec
   return objects.map(o=>at.has(o.id)?{...o,...at.get(o.id)}:o);
 }
 
-export function collisionMap(layout:Record<string,unknown>,content:ContentRegistry):Collision {
+export function collisionMap(layout:Record<string,unknown>,content:ContentRegistry,bins:readonly {x:number,y:number}[]=[]):Collision {
   const width=Number(layout.width), height=Number(layout.height);
   const cells:number[]=Array(width*height).fill(16);
   for (const c of layout.cells as any[]) if (c.walkable) cells[c.y*width+c.x]=0;
@@ -35,16 +40,21 @@ export function collisionMap(layout:Record<string,unknown>,content:ContentRegist
   }
   const boxes:number[][]=[];
   for (const o of servicePositions(layout.objects as any[],layout.tableSlides)) {
-    const item=content.furnitureById.get(o.definitionId);
+    const item=ranked(content.furnitureById.get(o.definitionId),o.rank);
     if (!item) continue;
     const side=o.rotation===90 || o.rotation===270;
-    boxes.push([o.x-.2,o.y-.2,o.x+(side?item.height:item.width)+.2,o.y+(side?item.width:item.height)+.2]);
+    const box=[o.x-.2,o.y-.2,o.x+(side?item.height:item.width)+.2,o.y+(side?item.width:item.height)+.2];
+    diningCollision(box,o.definitionId,o.rotation);
+    boxes.push(box);
   }
+  // Bin radius plus body clearance in half-metre cells, independent of fill.
+  for(const {x,y} of bins)boxes.push([x-.64,y-.64,x+.64,y+.64]);
   const dump=layout.dumpster as Parameters<typeof padBounds>[0]|undefined;
   return {width,height,speed:content.walkCellsPerSecond,cells,boxes,...(dump?{pad:padBounds(dump)}:{})};
 }
 
-function readMap(db:Database,content:ContentRegistry,id:string) {
+function readMap(db:Database,content:ContentRegistry,id:string,solidBins:boolean) {
+  const shell=serviceShell(db,id);
   const extent=db.prepare("SELECT build_width AS width, build_height AS height FROM restaurants WHERE id=?").get(id);
   const layout={...extent,
     entrance:db.prepare(`SELECT grid_x+0.5 x,grid_y+0.5 y,edge FROM wall_edges WHERE restaurant_id=?
@@ -52,12 +62,12 @@ function readMap(db:Database,content:ContentRegistry,id:string) {
         OR (edge='south' AND grid_y=?) OR (edge='east' AND grid_x=?))
       ORDER BY CASE opening_type WHEN 'door' THEN 0 WHEN 'arch' THEN 1 ELSE 2 END,grid_y,grid_x LIMIT 1`)
       .get(id,Number(extent?.height)-1,Number(extent?.width)-1)??{},
-    cells:db.prepare("SELECT grid_x AS x, grid_y AS y,walkable,room_tag roomTag FROM floor_cells WHERE restaurant_id=? ORDER BY grid_y,grid_x").all(id),
-    walls:db.prepare("SELECT grid_x AS x,grid_y AS y,edge,opening_type AS openingType FROM wall_edges WHERE restaurant_id=? ORDER BY grid_y,grid_x,edge").all(id),
+    cells:shell.cells,walls:shell.walls,
     tableSlides:db.prepare("SELECT object_id AS id,x,y FROM active_table_slides WHERE restaurant_id=?").all(id),
-    objects:db.prepare("SELECT id,grid_x AS x,grid_y AS y,rotation,definition_id AS definitionId FROM object_instances WHERE restaurant_id=? ORDER BY placed_at").all(id)
+    objects:db.prepare("SELECT id,grid_x AS x,grid_y AS y,rotation,definition_id AS definitionId,equipment_rank AS rank,state,wear FROM object_instances WHERE restaurant_id=? ORDER BY placed_at").all(id)
   };
-  return collisionMap({...layout,...recoveryLayout(layout,content)},content);
+  const plan={...layout,...physicalPlan(shell,content,layout)};
+  return collisionMap(plan,content,solidBins?canPositions({...plan,...amenities(layout,content)},content):[]);
 }
 
 // Exterior coordinates must never wrap to a different row of the indoor
@@ -78,10 +88,54 @@ export function contact(map:Collision,x:number,y:number,nx:number,ny:number) {
       (e>b && ((u&4)||(v&1))) || (e<b && ((u&1)||(v&4))));
   });
 }
+// Half-metre cells. Keep the camera and shoulders clear of the panel and
+// its trim. Check the ends too, including a wall stored on the far tile.
+const wallRadius=.4;
+function wallContact(map:Collision,x:number,y:number,nx:number,ny:number){
+  const closer=(a:number,b:number,c:number,d:number)=>{
+    const gap=a*a+b*b;
+    // Let someone caught against a rebuilt wall slide clear.
+    return gap<wallRadius**2-1e-5 && gap<c*c+d*d-1e-9;
+  };
+  for(let j=Math.floor(ny-wallRadius);j<=ny+wallRadius;j++){
+    for(let i=Math.floor(nx-wallRadius);i<=nx+wallRadius;i++){
+      const mask=cell(map,i,j)&15;
+      if(!mask)continue;
+      const dx=Math.max(0,i-nx,nx-i-1),dy=Math.max(0,j-ny,ny-j-1);
+      const ox=Math.max(0,i-x,x-i-1),oy=Math.max(0,j-y,y-j-1);
+      if(((mask&1) && closer(dx,ny-j,ox,y-j)) || ((mask&2) && closer(nx-i-1,dy,x-i-1,oy)) ||
+         ((mask&4) && closer(dx,ny-j-1,ox,y-j-1)) || ((mask&8) && closer(nx-i,dy,x-i,oy)))return true;
+    }
+  }
+  return false;
+}
+
+// Signed overlap against a rectangle with rounded clearance. The tabletop
+// takes the body radius. Chair backs keep the normal furniture allowance.
+function roundedDepth(dx:number,dy:number,clearance:number){
+  return clearance-(dx>0 && dy>0?Math.hypot(dx,dy):Math.max(dx,dy));
+}
+function tableDepth(box:number[],px:number,py:number){
+  const x=px-(box[0]!+box[2]!)/2,y=py-(box[1]!+box[3]!)/2;
+  if(box.length===5){
+    const corner=box[4]!;
+    return roundedDepth(Math.abs(x)-(box[2]!-box[0]!)/2+corner,Math.abs(y)-(box[3]!-box[1]!)/2+corner,corner);
+  }
+  const top=box[4]!;
+  let depth=top<0?wallRadius-top-Math.hypot(x,y):roundedDepth(Math.abs(x)-top,Math.abs(y)-top,wallRadius);
+  for(let i=6;i<box.length;i+=3){
+    const u=box[i]!,v=box[i+1]!,along=x*u+y*v;
+    if(along<=0)continue;
+    const across=Math.abs(x*v-y*u);
+    depth=Math.max(depth,roundedDepth(along-box[5]!,across-box[i+2]!,.2));
+  }
+  return depth;
+}
+
 function allowed(map:Collision,x:number,y:number,nx:number,ny:number) {
   if(map.pad && (nx<.35 || nx>map.width-.35 || ny<.35 || ny>map.height-.35)
       && !map.pad.some(([l,t,r,b])=>nx>=l && ny>=t && nx<=r && ny<=b))return false;
-  if(contact(map,x,y,nx,ny))return false;
+  if(wallContact(map,x,y,nx,ny) || contact(map,x,y,nx,ny))return false;
   const a=Math.floor(x), b=Math.floor(y), c=Math.floor(nx), d=Math.floor(ny);
   const source=cell(map,a,b), dest=cell(map,c,d);
   if ((dest&16) ||
@@ -90,8 +144,14 @@ function allowed(map:Collision,x:number,y:number,nx:number,ny:number) {
   // A departing party can restore a table around a player. Permit a
   // step toward an edge from inside it, never a new entry.
   return !map.boxes.some(r=>{
+    if(nx<=r[0]! || ny<=r[1]! || nx>=r[2]! || ny>=r[3]!)return false;
+    if(r.length>4){
+      const depth=tableDepth(r,nx,ny);
+      // A batch of client Vector2 steps can accumulate sub-millimetre drift.
+      return depth>.0005 && depth>tableDepth(r,x,y);
+    }
     const depth=(px:number,py:number)=>Math.min(px-r[0]!,py-r[1]!,r[2]!-px,r[3]!-py);
-    return depth(nx,ny)>0 && depth(nx,ny)>depth(x,y);
+    return depth(nx,ny)>depth(x,y);
   });
 }
 
@@ -111,7 +171,7 @@ type Waypoint=[sequence:number,x:number,y:number];
 type Progress={seq:number;remaining:number;at:number;momentum:number;hit?:Impact;path?:Waypoint[]};
 export class Movement {
   private progress=new Map<string,Progress>();
-  constructor(private db:Database,private content:ContentRegistry) {}
+  constructor(private db:Database,private content:ContentRegistry,private solidBins=false) {}
   seq(shift:string,id:string){return this.progress.get(shift+":"+id)?.seq??0;}
   // A spectator needs the actual corners around furniture. The current
   // endpoint is already in the presence, and idle workers need no trail.
@@ -135,7 +195,7 @@ export class Movement {
     const {fall,until,x,y,wet,dropped}=hit;
     return {id,fall,until,x,y,wet,...(dropped?{dropped}:{})};
   }
-  apply(p:any,house:string,payload:Record<string,unknown>,inputAt=Date.now(),people?:Body[]) {
+  apply(p:any,house:string,payload:Record<string,unknown>,inputAt=Date.now(),people?:Body[],floors?:Map<string,Collision>) {
     const {runs,seq}=payload;
     const key=p.service_shift_id+":"+p.character_id;
     const now=Date.now();
@@ -158,7 +218,14 @@ export class Movement {
     const at=Math.max(prev.at,Math.min(inputAt,now));
     let credit=Math.min(MAX_FRAMES,prev.remaining+(at-prev.at)*INPUT_HZ/1000);
     let x=Number(p.position_x), y=Number(p.position_y);
-    const map=readMap(this.db,this.content,house);
+    // Reuse only static geometry during an uninterrupted run of moves.
+    // Read actors and personal speed after every preceding command resolves.
+    let baseMap=floors?.get(house);
+    if(!baseMap){
+      baseMap=readMap(this.db,this.content,house,this.solidBins);
+      floors?.set(house,baseMap);
+    }
+    const map={...baseMap};
     if(people)map.people=people;
     const worker=p.kind==="employee";
     const puddles=people && worker?this.db.prepare("SELECT position_x AS x,position_y AS y FROM incidents WHERE service_shift_id=? AND incident_type='spill' AND state='active'").all(p.service_shift_id):[];
@@ -202,9 +269,9 @@ export class Movement {
           const drain=Math.min(energy,travel*FAST_DRAIN/map.speed);
           cost+=drain;
           energy=energy-drain<1e-8?0:energy-drain;
-        }else if(v && !v.exhausted && energy>0 && energy<100){
+        }else if(v && !v.exhausted && energy>0 && energy<v.physicalMax){
           const seconds=Math.min(1/INPUT_HZ,Math.max(0,end-v.bodyAt)/1000);
-          energy=Math.min(100,energy+seconds*(travel>0?WALKING_RECOVERY:STANDING_RECOVERY));
+          energy=Math.min(v.physicalMax,energy+seconds*(travel>0?WALKING_RECOVERY:STANDING_RECOVERY));
         }
         // Store a bend only when the accepted movement changes direction
         // materially. This also captures sliding along a blocked axis.

@@ -19,6 +19,12 @@ import {train} from "../dist/server/training.js";
 
 const reg=loadContent();
 const car={sku:"boardwalk-surf-wagon-00"};
+function buyCityCar(db,account){
+  const now=8*21600000;
+  const stock=garage(db,reg,account,{action:"view"},now);
+  return garage(db,reg,account,{action:"buy",revision:stock.revision,financing:"cash",
+    ...stock.offers.find(v=>v.sku==="puddlejumper-city-car-00")},now);
+}
 const wagonRate=28150,cityRate=43750;
 const starter={starter:true,points:1,strengths:["dexterity","dexterity","luck","stamina","intellect"],
   skills:["cook-fundamental-1"]};
@@ -37,8 +43,6 @@ function fixture(t,file=false) {
   assert.equal(cash(),500_000);
   assert.deepEqual(info(),{period:worldDate().period,totalCents:0,items:[],last:null});
   train(db,reg,id,starter,"test61");
-  // The wagon needs another $1,000 beyond a new account's starting cash.
-  db.prepare("UPDATE characters SET cash_cents=cash_cents+100000 WHERE id=?").run(id);
   buyStartingCar(db,reg,id,car);
   assert.equal(cash(),0);
   assert.equal(info().totalCents,wagonRate);
@@ -62,7 +66,7 @@ test("monthly receipt includes stored styles and gear, carried accessories, stac
   purchaseInventoryItem(db,reg,account,pen);
   purchaseInventoryItem(db,reg,account,mints);
   equipInventoryItem(db,reg,account,{...pen,slotId:"server-order"});
-  garage(db,reg,account,{action:"buy",sku:"puddlejumper-city-car-00"});
+  buyCityCar(db,account);
   const before=cash(),bill=info();
   assert.deepEqual(Object.fromEntries(bill.items.map(item=>[item.id,item.monthlyCents])),{
     "top-1":190,"shoes-1":150,towel:60,timer:108,[pen.itemId]:18,[mints.itemId]:21,
@@ -88,7 +92,7 @@ test("monthly receipt includes stored styles and gear, carried accessories, stac
 
 test("existing starter quotes and legacy garage rates survive migration, month close and reopen",t=>{
   const {db,id,cash,account,info,at,reopen}=fixture(t,true);
-  garage(db,reg,account,{action:"buy",sku:"puddlejumper-city-car-00"});
+  buyCityCar(db,account);
   const before=cash();
   // Simulate the old schema and the original 13-year-old Boardwalk's terms.
   db.prepare("UPDATE starting_car_terms SET age_years=13,monthly_cents=15300 WHERE character_id=?").run(id);
@@ -185,7 +189,8 @@ test("employee solvency uses the post-upkeep balance, and a failed close rolls b
   close();
   assert.equal(cash(),0);
   assert.equal(count(),1);
-  assert.equal(careerStatus(db,id).streak,1);
+  // Reaching zero on this receipt starts the timer, without a retroactive week.
+  assert.equal(careerStatus(db,id).streak,0);
 });
 
 test("a used bike is free and an unresolved transport choice reserves no cash",t=>{

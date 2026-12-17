@@ -40,7 +40,7 @@ async function fixture(t){
     await apply(worker,home);
     return api(worker,"restaurants/"+home.id+"/shifts",{},201);
   };
-  return {db,guest,worker,api,list,home,other,apply,visit,join,leave,open};
+  return {db,live,guest,worker,api,list,home,other,apply,visit,join,leave,open};
 }
 
 test("a walk-in requires authentication and active local employment, and cannot open a player venue",async t=>{
@@ -96,14 +96,19 @@ test("an NPC hire's prep blocks both visit paths, then guests join the active sh
 });
 
 test("last seating blocks new NPC walk-ins and direct arrivals while seated guests can reconnect",async t=>{
-  const {db,guest,worker,home,other,apply,visit,join,list}=await fixture(t);
+  const {db,live,guest,worker,home,other,apply,visit,join,list}=await fixture(t);
   await apply(guest,other);
   await apply(worker,home);
   const {id}=await visit(home.id);
+  // A visit opens the shift but only joining keeps it alive. An empty
+  // NPC shift retires after 90 seconds on the next service tick.
+  const prior=await join(id);
   t.mock.timers.tick(30*60_000-1);
+  live.heartbeat(guest.account,id);
+  live.tick();
   const active=(await list()).find(h=>h.id===home.id);
   assert.equal(active.lastSeatingReached,false);
-  const prior=await join(id);
+  assert.equal((await visit(home.id,201,worker)).id,id);
   t.mock.timers.tick(1);
   const finishing=(await list()).find(h=>h.id===home.id);
   assert.equal(finishing.liveShift.id,id);
@@ -116,26 +121,32 @@ test("last seating blocks new NPC walk-ins and direct arrivals while seated gues
 });
 
 test("a table for two turns an idle rival live, then the last guest's departure returns it to estimates",async t=>{
-  const {db,guest,worker,home,other,apply,visit,join,leave,open,api,list}=await fixture(t);
+  const {db,live,guest,worker,home,other,apply,visit,join,leave,open,api,list}=await fixture(t);
   await apply(guest,other);
   // A real nearby shift keeps the neighborhood competition active after the visit.
   const anchor=await open();
   t.mock.timers.tick(PREP_MS);
   await api(worker,"shifts/"+anchor.id+"/join",{kind:"employee",roleId:home.jobOpenings[0]});
+  // Settle the opening arrival pulse before measuring estimates. The
+  // neighborhood may already have sent an NPC party to this same rival.
+  live.tick();
   const market=()=>regionalMarket(db,reg,region,Date.now(),true);
-  const rival=market().places.find(h=>h.estimated && h.id!==other.id).id;
+  const initial=market();
+  const rival=initial.places.find(h=>h.estimated && h.id!==other.id).id;
+  const prior=initial.estimated.get(rival)??0;
   const listing=async()=>(await list()).find(h=>h.id===rival);
   assert.ok(recordEstimate(db,region,rival,2,Date.now()));
   const idle=await listing();
   assert.equal(idle.liveShift,null);
   assert.equal(idle.serving,false);
-  assert.equal(idle.market.estimatedCovers,2);
+  assert.equal(idle.market.estimatedCovers,prior+2);
   assert.equal(idle.market.covers,0);
   const {id}=await visit(rival);
-  const active=await listing();
-  // The neighboring shift may admit its opening queue between HTTP calls.
-  const otherCovers=()=>market().used-(market().served.get(rival)??0);
-  const beforeOthers=otherCovers();
+  // Read regional totals and the neighboring opening queue from the same
+  // response. A service tick can run before the HTTP promise resolves.
+  const otherCovers=venues=>venues.reduce((n,h)=>h.id===rival?n:n+h.market.covers+h.market.estimatedCovers,0);
+  const beforeList=await list();
+  const active=beforeList.find(h=>h.id===rival);
   assert.equal(active.liveShift.id,id);
   assert.equal(active.serving,true);
   assert.equal(market().places.find(h=>h.id===rival).estimated,false);
@@ -150,8 +161,9 @@ test("a table for two turns an idle rival live, then the last guest's departure 
   assert.equal((await listing()).liveShift,null);
   assert.equal(market().places.find(h=>h.id===rival).estimated,true);
   assert.ok(recordEstimate(db,region,rival,3,Date.now()));
-  const after=await listing();
-  assert.equal(after.market.estimatedCovers,5);
+  const afterList=await list();
+  const after=afterList.find(h=>h.id===rival);
+  assert.equal(after.market.estimatedCovers,prior+5);
   assert.equal(after.market.covers,active.market.covers);
-  assert.equal(after.market.remaining,active.market.remaining-3-(otherCovers()-beforeOthers));
+  assert.equal(after.market.remaining,active.market.remaining-3-(otherCovers(afterList)-otherCovers(beforeList)));
 });

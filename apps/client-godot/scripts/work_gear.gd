@@ -30,11 +30,11 @@ static func slot(item: Dictionary,stock: Dictionary,role_id: String) -> String:
 		if row.id in item.equipSlots and row.id in stock.roleSlots[role_id]:return row.label
 	return "Work gear"
 
-## Mirrors GEAR_PER_ATTRIBUTE on the server. Keep the raw units until totals are added.
+## Server ratings change in steps of 2.5, or one tenth of an attribute.
 const GEAR_PER_ATTRIBUTE:=25.0
 
-static func stat_points(raw:float) -> String:
-	return String.num(raw/GEAR_PER_ATTRIBUTE,2)
+static func stat_points(raw:float,base:=0.0) -> String:
+	return String.num(base+raw/GEAR_PER_ATTRIBUTE,1)
 
 static func bonus(item: Dictionary,role_id: String,show_duty:=true) -> String:
 	var boosts: Dictionary=item.roleStats.get(role_id,item.roleStats.values()[0])
@@ -69,7 +69,7 @@ static func _line(parent: Control,area: Rect2,caption: String,pt: int,color: Col
 	label.add_theme_font_size_override("font_size",pt)
 	return label
 
-## Shared by inventory, shift loot and the daily auction.
+## Shared by inventory, shift loot and the world auction.
 ## Once equipped, both effects follow the actual task, including cover work.
 static func effects(parent: Control,rect: Rect2,item: Dictionary,role_id: String,wallet: Dictionary,dark:=false) -> Panel:
 	var box:=Panel.new()

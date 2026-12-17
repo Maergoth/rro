@@ -3,6 +3,7 @@ extends SceneTree
 var game
 
 func _initialize() -> void:
+	root.unfocusable=true
 	run.call_deferred()
 
 func ready_for(condition: Callable,step: String) -> bool:
@@ -36,6 +37,11 @@ func press(key: Key) -> void:
 	event.keycode=key
 	root.push_input(event)
 
+func arrive_at_work() -> bool:
+	if not await ready_for(func():return is_instance_valid(game.travel.street),"work commute"):return false
+	game.travel.street.skip()
+	return await ready_for(func():return is_instance_valid(game.career_view) and is_instance_valid(game.career_view.team_room),"arrive at work")
+
 func forecast(job: String) -> void:
 	var employee:=job=="server"
 	var key:="employee" if employee else "owner"
@@ -44,9 +50,11 @@ func forecast(job: String) -> void:
 		game.career_view.controls.owner.pressed.emit()
 		if not await ready_for(func():return is_instance_valid(game.current_site) and not game.current_site.plan.is_empty(),"studio"):return
 		game.owner_shift.pressed.emit()
+	if not await arrive_at_work():return
 	var room=game.career_view.team_room
 	if not await ready_for(func():return is_instance_valid(room.open_button) and not room.open_button.disabled,"forecast and wages"):return
-	assert(room.wage_labels.size()==6)
+	assert(room.wage_labels.size()==7 and room.wage_labels.has("bartender"))
+	assert(room.duty_buttons.bartender.visible==(room.wage_policy.barWells>0))
 	assert(room.wage_labels.server.text.ends_with("/hr + tips"))
 	assert(room.wage_labels.cook.text.ends_with("/hr"))
 	assert(room.wage_policy.rates.server<room.wage_policy.rates.cook)
@@ -55,15 +63,17 @@ func forecast(job: String) -> void:
 		room.wage_options()
 		assert(not is_instance_valid(room.wage_editor))
 		assert(room.promotion and not room.promotion.unlocked and room.hired_role==job)
+		assert(room.find_children("*","Label",true,false).any(func(l):return "0/200 XP" in l.text and "80%" in l.text))
 		assert(room.duty_buttons.cook.disabled and not room.duty_buttons.server.disabled)
 		room.choose("cook")
 		assert(room.role==job)
 	else:
-		assert(room.titleholder and room.duty_buttons.size()==6 and not room.duty_buttons.has("owner"))
+		assert(room.titleholder and room.duty_buttons.size()==7 and not room.duty_buttons.has("owner"))
 		assert(room.wage_button.visible and not room.wage_button.disabled)
 		room.wage_button.pressed.emit()
 		var editor=room.wage_editor
-		assert(editor.amounts.size()==6 and editor.save_button.disabled)
+		assert(editor.amounts.size()==(7 if room.wage_policy.barWells else 6) and editor.save_button.disabled)
+		assert(editor.amounts.has("bartender")==(room.wage_policy.barWells>0))
 		var original: String=editor.amounts.cook.text
 		editor.increases.cook.pressed.emit()
 		assert(editor.amounts.cook.text!=original and not editor.save_button.disabled)
@@ -160,7 +170,11 @@ func forecast(job: String) -> void:
 	hud._notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
 	if not await ready_for(func():return hud.looking and not is_instance_valid(game.video_panel),"return to shift from settings"):return
 	assert(game.current_shift_id==shift_id and not game.current_floor.visits_blocked and game.fps_counter.visible)
-	if DisplayServer.get_name()!="headless":assert(Input.mouse_mode==Input.MOUSE_MODE_CAPTURED)
+	if DisplayServer.get_name()!="headless":
+		var screen:=root.current_screen
+		var display:=Rect2i(DisplayServer.screen_get_position(screen),DisplayServer.screen_get_size(screen))
+		var centered:=display.has_point(Rect2i(root.position,root.size).get_center())
+		assert((Input.mouse_mode==Input.MOUSE_MODE_CAPTURED)==(root.has_focus() and centered))
 	print("Duty forecast, standards and in-shift settings verified for ",key)
 	await finish()
 
@@ -219,6 +233,7 @@ func run() -> void:
 	print("Opening supplies arrived immediately and the studio refreshed.")
 	assert(not game.owner_shift.disabled)
 	game.owner_shift.pressed.emit()
+	if not await arrive_at_work():return
 	var room=game.career_view.team_room
 	if not await ready_for(func():return is_instance_valid(room.open_button) and not room.open_button.disabled,"choose duty"):return
 	room.duty_buttons.cook.pressed.emit()
@@ -251,8 +266,24 @@ func run() -> void:
 	assert(vendor.shipments.visible and vendor.shipments.item_count==2)
 	vendor.shipments.item_selected.emit(1)
 	assert(not vendor.buy.visible and vendor.note.text.contains("On the way"))
+	var price:=int(vendor.ledger.pos.priceCents)
+	var balance:=int(vendor.ledger.cash)
+	assert(vendor.tablets.visible and not vendor.tablets.disabled and price>0)
+	assert(vendor.tablet_note.text.contains("/month") and not vendor.tablet_plan.visible)
+	vendor.tablets.pressed.emit()
+	if not await ready_for(func():return not vendor.pending and vendor.ledger.pos.tablets,"service tablets"):return
+	assert(not vendor.tablets.visible and vendor.tablet_note.visible and vendor.ledger.cash==balance-price)
+	assert(vendor.tablet_plan.visible and vendor.ledger.pos.autoRenew)
+	vendor.tablet_plan.pressed.emit()
+	if not await ready_for(func():return not vendor.pending and not vendor.ledger.pos.autoRenew,"stop auto-renewal"):return
+	assert(vendor.ledger.pos.tablets and vendor.tablet_note.text.contains("Ends"))
+	vendor.tablet_plan.pressed.emit()
+	if not await ready_for(func():return not vendor.pending and vendor.ledger.pos.autoRenew,"resume auto-renewal"):return
+	assert(vendor.ledger.cash==balance-price and vendor.tablet_note.text.contains("Renews"))
+	assert(vendor.shipments.item_count==2)
 	press(KEY_ESCAPE)
 	if not await ready_for(func():return not is_instance_valid(game.menu_window),"Escape from office"):return
 	assert(game.current_shift_id==shift and not game.current_floor.visits_blocked)
+	if not await ready_for(func():return game.latest_snapshot.layout.pos.tablets,"crew has tablets"):return
 	print("Office ordering verified. Returned to the same live shift with a single shipment in transit.")
 	await finish()

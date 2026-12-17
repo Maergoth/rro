@@ -6,6 +6,7 @@ import {createDatabase} from "../dist/server/database.js";
 import {LiveService} from "../dist/server/live-service.js";
 import {boardDraft,recipeItem} from "../dist/server/menu-board.js";
 import {restaurantMenu} from "../dist/server/menu.js";
+import {recipeProtein} from "../dist/server/protein-cuts.js";
 import {availableMains} from "../dist/server/protein-stock.js";
 import {servedDrinks,servedMeals,servicePass,trayContents} from "../dist/server/service-pass.js";
 import {applyPreferences,newPreferences} from "../dist/server/table-conversation.js";
@@ -47,7 +48,10 @@ test("a four-top reserves each meal, and its real recipes follow the trays to th
   const expected=Array(4).fill(null);
   for(const [i,tray] of trays.entries()){
     const {menuId,places}=tray;
-    assert.equal(before.get(menuId)-after.get(menuId),places.length);
+    // A single egg carton supplies muffins, breakfast hash and omelets.
+    const reserved=trays.filter(t=>recipeProtein(t.menuId,board)===recipeProtein(menuId,board))
+      .reduce((sum,t)=>sum+t.places.length,0);
+    assert.equal(before.get(menuId)-after.get(menuId),reserved);
     const task=live.createTask(shift,"server-delivery-seat-match",id,null,
       {part:"main",course:1,tomato:false,dinnerTray:i+1},50);
     const c=JSON.parse(db.prepare("SELECT context_json FROM service_tasks WHERE id=?").get(task).context_json);

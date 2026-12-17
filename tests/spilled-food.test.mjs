@@ -11,6 +11,7 @@ import {checkSpots} from "../dist/server/floor-visits.js";
 import {near} from "../dist/server/floor-work.js";
 import {walk} from "../dist/server/movement.js";
 import {checkCents} from "../dist/server/server-tips.js";
+import {requestAtTable} from "../dist/server/checkin-requests.js";
 import {ServiceAfterPrep} from "./serving.mjs";
 import {visualAnswer} from "./visual-inputs.mjs";
 
@@ -25,6 +26,7 @@ function floor(t){
   const house=foundRestaurant(db,reg,account,{name:"Spill Test",regionId:"us-mid-atlantic",finance:true}).id;
   setMenu(db,house,worker,{mains:["house"],drinks:["soda"],bulk:true,sides:["fries","salad"],starters:[],desserts:[]});
   const id=live.openShift(house,account).id;
+  db.prepare("UPDATE protein_lots SET drawer_qty=MIN(4,portions) WHERE restaurant_id=? AND protein='patty'").run(house);
   live.join(account,id,{kind:"employee",roleId:"server"});
   const snapshot=()=>live.snapshot(id);
   const view=()=>live.view(snapshot(),worker);
@@ -67,17 +69,34 @@ function floor(t){
   const cook=()=>{
     if(task(prep))play(prep);
     const pans=[];
+    const layout=view().layout;
+    const stand=definition=>{
+      const station=layout.objects.find(o=>o.definitionId===definition);
+      const p=layout.interactionPoints[station.id][0];
+      db.prepare("UPDATE shift_presences SET position_x=?,position_y=? WHERE character_id=? AND service_shift_id=?")
+        .run(p.x,p.y,worker,id);
+      return station.id;
+    };
+    stand("prep");
+    send("kitchen.side",{action:"prep",sideId:"salad",count:1,grams:[65,35,30,15],turns:2});
+    const fries=send("kitchen.side",{action:"start",sideId:"fries",count:1,applianceId:stand("range"),position:1}).sidePan;
     for(const ticket of view().tasks.filter(r=>r.partyId===party && r.activityId===heat)){
       at(ticket);
       const payload={taskId:ticket.id,phase:0};
       const {challenge}=send("task.claim",{...payload,visual:true});
-      const start=send("kitchen.start",payload);
+      const start=send("kitchen.start",{...payload,thicknessPct:0,handCut:false});
+      if(challenge.recipe.sideCooking)send("kitchen.side",payload);
       send("kitchen.leave",payload);
       pans.push({payload,due:Date.now()+Math.ceil(challenge.target*start.panScale)});
     }
     assert.ok(pans.length);
+    pans.push({due:fries.readyAt});
     for(const {due,payload} of pans.sort((a,b)=>a.due-b.due)){
       t.mock.timers.tick(due-Date.now());
+      if(!payload){
+        send("kitchen.side",{action:"finish",id:fries.id,applianceId:stand("range")});
+        continue;
+      }
       send("kitchen.focus",payload);
       assert.ok(send("kitchen.turn",{...payload,rotation:90}).completed);
     }
@@ -128,8 +147,71 @@ function floor(t){
   t.mock.timers.tick(arrivalMs);
   for(let i=0;i<seating.guests;i++)seat("menu",{inputs:[i,0,0,true]});
   db.prepare("UPDATE service_tasks SET state='expired' WHERE party_id=? AND state='open'").run(party);
-  return {db,id,house,party,view,live,task,row,ctx,cook,carry,at,act,hit,slip,pass,stock,bill,claim,account,wageStart,arrivalMs};
+  return {db,id,house,party,view,live,task,row,ctx,cook,carry,at,act,hit,slip,pass,stock,bill,claim,account,wageStart,arrivalMs,send};
 }
+
+for(const manager of [false,true])test((manager?"a manager remake":"a partial return")+" clears only the old setting and can be served back to its original diner",t=>{
+  const {db,id,party,view,live,task,row,ctx,cook,carry,at,act,bill,account,send}=floor(t);
+  db.prepare("UPDATE parties SET size=2 WHERE id=?").run(party);
+  db.prepare(`UPDATE party_orders SET guest_voice=json_set(guest_voice,
+    '$.positions.main',1,'$.positions.second',0,'$.positions.side',1) WHERE party_id=?`).run(party);
+  db.prepare("UPDATE guest_standards SET standards=0 WHERE party_id=?").run(party);
+  live.advanceParty(party,"server-seat-order",{part:"main",menuId:"house",course:1,quantity:2});
+  cook();
+  const first=carry(),original=ctx(first);
+  assert.deepEqual(original.seatPlan.targets,[2,1]);
+  const oldPlate=manager?1:2;
+  const diner=original.seatPlan.targets[oldPlate-1]-1;
+  const table=()=>view().parties.find(p=>p.id===party);
+  const pieces=(number,location)=>db.prepare("SELECT COUNT(*) AS n FROM shift_dishware WHERE setting_id=? AND location=?")
+    .get(first+"/"+number,location).n;
+  if(!manager){
+    // Just the second pan waited too long under the lamp.
+    assert.equal(db.prepare(`UPDATE service_tasks SET completed_at=completed_at-7200000 WHERE party_id=?
+      AND activity_id='cook-heat-control' AND state='completed' AND json_extract(context_json,'$.plate')=2`).run(party).changes,1);
+  }
+  at(task(serve));
+  assert.equal(act(first,1).completed,true);
+  const price=bill();
+  if(manager){
+    assert.equal(table().platesOnTable,2);
+    assert.equal(pieces(oldPlate,"table"),2);
+    assert.equal(requestAtTable(db,id,party,account.characterId,0,0)?.kind,"remake");
+    const map=view().layout;
+    const objectId=map.pos.terminalIds[0];
+    const p=map.interactionPoints[objectId][0];
+    db.prepare("UPDATE shift_presences SET position_x=?,position_y=? WHERE character_id=?").run(p.x,p.y,account.characterId);
+    const resolve=()=>send("table.resolve",{partyId:party,objectId});
+    assert.equal(resolve().resolved,"remake");
+    assert.throws(resolve,/no longer open/);
+  }
+  assert.deepEqual(ctx(first).returnedIndices,[oldPlate]);
+  assert.equal(pieces(oldPlate,"pit"),2);
+  assert.equal(pieces(3-oldPlate,"table"),2);
+  assert.equal(table().platesOnTable,1);
+  assert.equal(table().servedMeals[diner],null);
+  const other=table().servedMeals[1-diner];
+  assert.ok(other);
+  cook();
+  const replacement=carry(),current=ctx(replacement);
+  assert.deepEqual(current.replacing,[oldPlate]);
+  assert.deepEqual(current.seatPlan.targets,[diner+1]);
+  assert.equal(current.seatPlan.sides[0],original.seatPlan.sides[oldPlate-1]);
+  assert.equal(current.originalOrderedAt??current.orderedAt,original.orderedAt);
+  assert.equal(task(serve).stop.label,"the table");
+  assert.equal(task(serve).context.requestSeat,undefined);
+  assert.equal(task(serve).context.returnSeats,undefined);
+  assert.deepEqual(task(serve).context.seatPlan.targets,[]);
+  assert.equal(row(replacement).state,"claimed");
+  assert.throws(()=>act(replacement,1),/Walk to the table/);
+  at(task(serve));
+  send("task.claim",{taskId:replacement,visual:true});
+  assert.equal(act(replacement,1).completed,true);
+  assert.equal(table().platesOnTable,2);
+  assert.deepEqual(table().servedMeals[1-diner],other);
+  assert.ok(table().servedMeals[diner]);
+  assert.equal(bill(),price);
+});
 
 test("leaving stations vacant removes relief pay without cancelling wages for work done",t=>{
   const {db,house,view,arrivalMs}=floor(t);
@@ -190,7 +272,14 @@ test("dropping a loaded tray sends two actual plates to dish and refires once ag
   const {db,party,view,live,task,row,ctx,cook,carry,at,act,hit,slip,pass,stock,bill}=floor(t);
   live.advanceParty(party,"server-seat-order",{part:"main",menuId:"house",course:1,quantity:2});
   cook();
+  assert.equal(view().kitchen.heldMains.length,2);
+  assert.ok(pass()[0].plates.every(p=>p.inPan && p.holdingClock));
+  const panCount=view().cleanup.pans??0,starts=pass()[0].plates.map(p=>p.readyAt);
   const tray=carry(),original=ctx(tray);
+  assert.equal(view().kitchen.heldMains.length,0);
+  assert.equal(view().cleanup.pans,panCount+3,"two main pans and one hot side reach the pit after plating");
+  assert.deepEqual(pass()[0].plates.map(p=>p.readyAt),starts);
+  assert.ok(pass()[0].plates.every(p=>!p.inPan && p.holdingClock));
   assert.deepEqual(original.seatPlan.sides,["Fries","Side salad"]);
   const free=stock(),before=view().cleanup,price=bill();
   for(const key of ["course-1","drink"])db.prepare("INSERT OR IGNORE INTO exposed_orders(party_id,course) VALUES(?,?)").run(party,key);
@@ -228,6 +317,8 @@ test("a cold starter goes back to plating without heating or billing a second co
   db.prepare(`UPDATE party_orders SET guest_voice=json_set(guest_voice,'$.plan.starter','garden') WHERE party_id=?`).run(party);
   live.advanceParty(party,"server-seat-order",{part:"starter",item:"garden"});
   const original=ctx(carry()),before=view().cleanup.dishes,free=stock();
+  assert.equal(pass()[0].plates[0].readyAt,Date.now());
+  assert.equal(pass()[0].plates[0].lamp.fadeMs,12_000_000);
   hit();
   assert.equal(task(heat),undefined);
   assert.equal(task(prep),undefined);
@@ -238,8 +329,10 @@ test("a cold starter goes back to plating without heating or billing a second co
   assert.equal(current.extra,"garden");
   assert.equal(current.orderedAt,original.orderedAt);
   assert.deepEqual(current.seatPlan,original.seatPlan);
+  t.mock.timers.tick(600_000);
   at(task(serve));
   act(tray,1);
+  assert.equal(ctx(tray).lampLoss,5);
   assert.equal(task("server-seat-order").context.part,"main");
   assert.equal(stock(),free);
   assert.equal(db.prepare("SELECT SUM(json_extract(context_json,'$.orderCents')) AS n FROM service_tasks WHERE party_id=? AND state='completed'")
@@ -254,7 +347,7 @@ test("no cut available after a fall never steals another guest's order or strand
   carry();
   // Simulate a sold-out line with only other guests' reservations left.
   const remain=stock();
-  db.prepare("UPDATE protein_lots SET portions=portions-? WHERE restaurant_id=? AND protein='patty'").run(remain,house);
+  db.prepare("UPDATE protein_lots SET portions=portions-?,drawer_qty=0 WHERE restaurant_id=? AND protein='patty'").run(remain,house);
   assert.equal(stock(),0);
   assert.equal(hit().unavailablePlates,2);
   assert.equal(stock(),0);

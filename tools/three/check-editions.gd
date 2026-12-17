@@ -16,7 +16,8 @@ func shot(key: String) -> void:
 	if DisplayServer.get_name()=="headless":return
 	await create_timer(.4).timeout
 	await RenderingServer.frame_post_draw
-	var folder:=ProjectSettings.globalize_path("res://").path_join("../../run/models").simplify_path()
+	var folder:=OS.get_environment("RRO_TEST_CAPTURES")
+	if not folder:folder=ProjectSettings.globalize_path("res://").path_join("../../run/models").simplify_path()
 	if root.get_texture().get_image().save_png(folder.path_join("career-gear-"+key+".png"))!=OK:
 		push_error("Could not save "+key)
 		quit(1)
@@ -36,6 +37,56 @@ func check_card(card: Panel,item: Dictionary,count: String,active: bool) -> void
 		assert(card.get_node("SetName").text==item.edition.setName)
 		for i in 4:assert(card.get_node("Member%d"%i).text==item.edition.members[i].name)
 
+func check_preview() -> void:
+	var dashboard=game.career_view
+	assert(dashboard.data.character.level==1 and dashboard.controls.auction.text.contains("Bid at Lv 2"))
+	assert(dashboard.controls.prize_name.text==dashboard.data.worldShop.item.name)
+	await shot("level-one")
+	dashboard.controls.auction.pressed.emit()
+	var auction=dashboard.auction_window
+	if not await ready_for(func():return not auction.fetching and not auction.offer.is_empty(),"preview"):return
+	assert(auction.offer.level==1 and auction.offer.levelRequired==2)
+	assert(not is_instance_valid(auction.entry) and not is_instance_valid(auction.buy))
+	assert(auction.info.text.contains("100 XP"))
+	await shot("locked")
+	auction.close.pressed.emit()
+	assert(not is_instance_valid(dashboard.sheet))
+	game.show_title()
+	await process_frame
+	game.title_screen.play.pressed.emit()
+	if not await ready_for(func():return is_instance_valid(game.roster),"new draft"):return
+	game.roster.create.pressed.emit()
+	if not await ready_for(func():return is_instance_valid(game.current_editor),"appearance"):return
+	var guide=game.current_editor.guide
+	guide.go_to(guide.REVIEW)
+	guide.name_field.text="Rae"
+	guide.name_field.text_changed.emit("Rae")
+	guide.forward()
+	if not await ready_for(func():return is_instance_valid(game.career_view) and is_instance_valid(game.career_view.training_view),"training"):return
+	var train=game.career_view.training_view
+	train.role_buttons["host-busser"].pressed.emit()
+	train.preset_buttons[0].pressed.emit()
+	assert(train.next.disabled and train.strengths.is_empty() and train.stat_buttons.size()==5)
+	for key in train.stat_buttons.keys():
+		train.stat_buttons[key].mouse_entered.emit()
+		assert(train.stat_name.text==train.attributes[key].label)
+		assert(train.stat_change.text==train.attributes[key].description)
+		train.stat_buttons[key].pressed.emit()
+	assert(not train.next.disabled)
+	train.stat_buttons.luck.mouse_entered.emit()
+	await shot("stats")
+	train.next.pressed.emit()
+	assert(train.save.disabled and train.nodes.size()==4)
+	train.nodes[train.suggested_skill].pressed.emit()
+	assert(not train.save.disabled and train.choices==[train.suggested_skill])
+	await shot("skills")
+	train.save.pressed.emit()
+	if not await ready_for(func():return is_instance_valid(game.car_picker),"first car"):return
+	print("Level one preview and creator stats and skills verified")
+	game.free()
+	await create_timer(.4).timeout
+	quit()
+
 func run() -> void:
 	root.content_scale_size=Vector2i(1600,900)
 	root.content_scale_mode=Window.CONTENT_SCALE_MODE_VIEWPORT
@@ -46,6 +97,9 @@ func run() -> void:
 	if not await ready_for(func():return is_instance_valid(game.roster),"roster"):return
 	game.roster.resume.pressed.emit()
 	if not await ready_for(home,"home"):return
+	if OS.get_environment("RRO_TEST_PREVIEW")=="1":
+		await check_preview()
+		return
 	game.career_view.controls.loot.pressed.emit()
 	var loot=game.career_view.loot_card
 	var item: Dictionary=loot.item
@@ -89,6 +143,20 @@ func run() -> void:
 	store.controls.save_gear.pressed.emit()
 	if not await ready_for(home,"save set"):return
 	assert(not game.career_view.controls.has("World shop"))
+	var dashboard=game.career_view
+	# The auction features the first piece. Shift loot granted a different one.
+	assert(dashboard.data.worldShop.item.id==first)
+	assert(dashboard.controls.prize_name.text==dashboard.data.worldShop.item.name)
+	assert(dashboard.data.character.level==2 and dashboard.controls.auction.text=="View & bid")
+	await shot("level-two")
+	dashboard.controls.auction.pressed.emit()
+	var preview=dashboard.auction_window
+	if not await ready_for(func():return not preview.fetching and not preview.offer.is_empty(),"dashboard auction"):return
+	assert(preview.offer.item.id==first and preview.offer.limit==2 and preview.offer.level>=2)
+	assert(is_instance_valid(preview.entry) and is_instance_valid(preview.buy))
+	await shot("dashboard-bid")
+	preview.close.pressed.emit()
+	assert(not is_instance_valid(dashboard.sheet))
 	game.career_view.controls.Shop.pressed.emit()
 	if not await ready_for(editor,"shop"):return
 	store=game.current_editor.guide.loadout
@@ -96,10 +164,10 @@ func run() -> void:
 	assert(not store.buttons.has(legendary_id) and not store.buttons.has(first))
 	store.controls.auction.pressed.emit()
 	var feature=store.ledger
-	if not await ready_for(func():return not feature.fetching and not feature.offer.is_empty(),"daily auction"):return
+	if not await ready_for(func():return not feature.fetching and not feature.offer.is_empty(),"world auction"):return
 	var offer: Dictionary=feature.offer
 	assert(offer.item.id==first and offer.item.rarity=="purple" and offer.ownedQuantity==2)
-	assert(offer.priceCents==offer.item.priceCents*10 and offer.limit==10)
+	assert(offer.priceCents==offer.item.priceCents*10 and offer.limit==2)
 	var cash:=int(store.shop.wallet.cashCents)
 	await shot("auction")
 	for increase in [1,2]:

@@ -21,7 +21,8 @@ const DIRECTIONS={
 	"cook":"Prep ingredients and time each dish for pickup.",
 	"dishwasher":"Sort racks, run wash cycles and keep clean plates in reach.",
 	"chef":"Call tickets and catch mistakes before plates go out.",
-	"manager":"Assign the crew, handle complaints and resolve incidents."
+	"manager":"Assign the crew, handle complaints and resolve incidents.",
+	"bartender":"Measure spirits, blend frozen drinks and send out rounds at restaurants with a bar."
 }
 var ui
 var profile: Dictionary
@@ -42,6 +43,7 @@ var preset_index:=-1
 var mixing:=false
 var suggested_skill:=""
 var save: Button
+var advice:Label
 var role_buttons: Dictionary={}
 var nodes: Dictionary={}
 var attributes: Dictionary={}
@@ -50,8 +52,8 @@ var focus_targets: Dictionary={}
 var refunds: Dictionary={}
 var stat_name: Label
 var stat_change: Label
-var stat_tip: Label
-var stat_roles: Label
+var stat_heading: Label
+var stat_rows: Array[Dictionary]=[]
 var last_stat:=""
 var saving:=false
 
@@ -94,24 +96,33 @@ func setup(parent) -> void:
 	for r in roles:
 		roles_by_id[r.id]=r
 		for skill in r.skills:skills[skill.id]=skill
+	Atlas.back_button(self,Rect2(112,10,120,46),go_back)
 	redraw()
+
+func go_back() -> void:
+	if saving:return
+	match page:
+		"mix":change_page("skills")
+		"skills":change_page("stats")
+		"stats":change_page("presets")
+		"presets":change_page("roles")
+		"roles":ui.game.show_creator()
 
 func choose_direction() -> void:
 	base=ui.panel(self,Rect2(124,112,1352,676),WHITE,47,true)
 	base.mouse_filter=Control.MOUSE_FILTER_STOP
 	ui.label(base,Rect2(48,28,710,37),"2   /   STARTING ROLE" if not mixing else "SKILLS   /   SWITCH ROLE",17,GREEN,870)
 	ui.label(base,Rect2(46,67,1010,63),"Where do you want to start?" if not mixing else "Which skills do you want to edit?",42,BLUE,880)
-	ui.label(base,Rect2(49,132,1238,42),"Choose a role to see three paths. You can change jobs or own a restaurant with any role." if not mixing else "Look at another role’s skills. Your point moves only when you choose a skill.",20,MID,620)
-	ui.button(base,Rect2(1085,47,221,50),"Edit appearance" if not mixing else "Back",ui.game.show_creator if not mixing else change_page.bind("skills"),PALE,BLUE,17)
+	ui.label(base,Rect2(49,132,1238,42),"Your starting role suggests skills. You can still do any job or run a restaurant." if not mixing else "Your point moves when you choose a different skill.",20,MID,620)
 	var i:=0
 	for key in DIRECTIONS:
-		var x:=45+(i%3)*428
-		var y:=203+215*floori(i/3.)
-		var b: Button=ui.button(base,Rect2(x,y,406,195),"",select_role.bind(key),PALE,BLUE,17,"",28)
-		ui.mark(b,21,21,55,key,TEAL,BLUE)
-		ui.label(b,Rect2(89,22,270,53),title_for(key),22,BLUE,840)
-		ui.label(b,Rect2(363,22,24,53),"›",31,GREEN,700,CENTER)
-		var intro: Label=ui.label(b,Rect2(23,92,359,88),DIRECTIONS[key],18,MID,610)
+		var x:=45+(i%4)*320+(160 if i>=4 else 0)
+		var y:=203+215*floori(i/4.)
+		var b: Button=ui.button(base,Rect2(x,y,304,195),"",select_role.bind(key),PALE,BLUE,17,"",28)
+		ui.mark(b,19,24,46,key,TEAL,BLUE)
+		ui.label(b,Rect2(77,22,190,53),title_for(key),21,BLUE,840)
+		ui.label(b,Rect2(265,22,24,53),"›",31,GREEN,700,CENTER)
+		var intro: Label=ui.label(b,Rect2(20,81,266,103),DIRECTIONS[key],18,MID,610)
 		intro.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 		intro.vertical_alignment=VERTICAL_ALIGNMENT_TOP
 		role_buttons[key]=b
@@ -172,7 +183,7 @@ func paragraph(parent: Control,rect: Rect2,copy: String,size_px: int,color: Colo
 
 func presets() -> void:
 	var role: Dictionary=roles_by_id[direction]
-	header("3   /   PATH","Choose a starting path","Pick the kind of work you enjoy. Each path suggests two stats and a skill. You spend the points yourself.")
+	header("3   /   PATH","Choose a starting path","Each path suggests two stats and a skill. You decide where to spend your points.")
 	base.position.y=124
 	base.size.y=652
 	preset_buttons.clear()
@@ -190,7 +201,6 @@ func presets() -> void:
 		ui.label(b,Rect2(25,218,365,28),"Skill   ·   "+str(path_skill(i).label),17,MID,690)
 		var band: Panel=ui.panel(b,Rect2(21,254,372,46),LIME if i==preset_index else WHITE,23)
 		ui.label(band,Rect2(0,0,372,46),"Return to path   ›" if i==preset_index else "Choose path   ›",19,BLUE,780,CENTER)
-	ui.button(base,Rect2(49,549,237,60),"Back to roles",change_page.bind("roles"),PALE)
 	if preset_index>=0:ui.label(base,Rect2(318,549,987,60),"Choosing a different path clears your stat and skill choices.",18,MID)
 
 func remaining() -> int:
@@ -208,7 +218,7 @@ func remember_focus(b: Button,key: String) -> void:
 
 func build_stats(role: Dictionary) -> void:
 	var path: String=role.branches[preset_index].label
-	header("4   /   STATS","Spend five stat points","Every stat starts at 5. Use + and − to spend points. Dotted green outlines show our picks for "+path+".")
+	header("4   /   STATS","Spend five stat points","Every stat starts at 5. Green outlines mark the suggested stats for "+path+".")
 	var left:=STAT_BUDGET-strengths.size()
 	var keys:=attributes.keys()
 	var counter: Panel=ui.panel(base,Rect2(1041,53,284,58),TEAL if left==0 else ORANGE,29)
@@ -251,11 +261,15 @@ func build_stats(role: Dictionary) -> void:
 	stat_name=ui.label(panel,Rect2(106,47,486,48),"",30,WHITE,830)
 	stat_change=paragraph(panel,Rect2(32,101,567,76),"",21,WHITE,675)
 	Atlas.block(panel,Rect2(32,193,565,1),Color("42637b"))
-	ui.label(panel,Rect2(32,210,566,34),"EXAMPLES OF LINKED SKILL TREES",15,GOLD,810)
-	stat_roles=paragraph(panel,Rect2(32,254,567,71),"",19,WHITE,720)
-	stat_tip=paragraph(panel,Rect2(32,330,567,83),"",17,Color("d3e8f5"))
+	stat_heading=ui.label(panel,Rect2(32,210,566,34),"",15,GOLD,810)
+	stat_rows.clear()
+	for i in 2:
+		var y:=249+78*i
+		stat_rows.append({
+			"caption":paragraph(panel,Rect2(32,y,441,70),"",19,WHITE,700),
+			"amount":ui.label(panel,Rect2(478,y,120,70),"",25,MINT,820,HORIZONTAL_ALIGNMENT_RIGHT)
+		})
 	show_stat(last_stat if last_stat in keys else primary_stats[0])
-	ui.button(base,Rect2(49,665,224,60),"Back to paths",change_page.bind("presets"),PALE)
 	ui.button(base,Rect2(294,665,224,60),"Reset",clear_stats,PALE).disabled=strengths.is_empty()
 	next=ui.button(base,Rect2(964,665,362,60),"Next   ›   Skills" if not left else "Spend all five points",open_skills,LIME if not left else PALE,BLUE,21)
 	next.disabled=left!=0
@@ -264,26 +278,13 @@ func show_stat(key: String) -> void:
 	last_stat=key
 	stat_name.text=attributes[key].label
 	stat_change.text=attributes[key].description
-	# Lead with the chosen path, then show another role to illustrate carryover.
-	var examples:=PackedStringArray()
-	var order: Array=[direction]
-	for id in DIRECTIONS:
-		if id!=direction:order.append(id)
-	for id in order:
-		var duty: Dictionary=roles_by_id[id]
-		var branches: Array=duty.branches.duplicate()
-		if id==direction:branches.push_front(branches.pop_at(preset_index))
-		var example: String="Fundamentals" if duty.fundamentalStatId==key else ""
-		for branch in branches:
-			if branch.statId==key:
-				example=branch.label
-				break
-		if example:examples.append(title_for(id)+"   ·   "+example)
-		if examples.size()==2:break
-	stat_roles.text="\n".join(examples)
-	stat_tip.text="Learn a skill in one of these trees and your extra "+str(attributes[key].label)+" will help even more with that work."
-	if key=="luck":
-		stat_tip.text="Each point adds a 1% chance to halve the penalty. Luck works in every role, even before you learn a skill."
+	var points:=strengths.count(key)
+	stat_heading.text="WITH ONE POINT" if points==0 else "YOUR BONUS   ·   %d POINT%s SPENT"%[points,"" if points==1 else "S"]
+	for i in stat_rows.size():
+		var effect: Dictionary=attributes[key].effects[i]
+		var percent: float=effect.percent*maxi(1,points)
+		stat_rows[i].caption.text=effect.label
+		stat_rows[i].amount.text=("+" if percent>0 else "−")+String.num(absf(percent),1).trim_suffix(".0")+"%"
 
 func preview() -> String:
 	if choices.is_empty():return "Rookie"
@@ -325,10 +326,9 @@ func build_skills(role: Dictionary) -> void:
 	var spent:=remaining()==0
 	ui.label(base,Rect2(50,567,538,38),"1 / 1 skill point spent" if spent else "1 skill point left",21,GREEN,820)
 	ui.label(base,Rect2(596,567,728,38),"Class    "+preview() if spent else "",20,BLUE,760,HORIZONTAL_ALIGNMENT_RIGHT)
-	ui.label(base,Rect2(50,607,1276,41),"Finish tasks to earn XP in that skill. Every 100 XP gives 1 point for the same tree. Each perk can reach rank 3.",18,MID,660)
-	ui.button(base,Rect2(49,665,224,60),"Back to stats",change_page.bind("stats"),PALE)
+	advice=ui.label(base,Rect2(50,607,1276,41),"Next stop   ·   Motor Row. Walk the lot, test drive a car or take a free bike.",18,MID,660)
 	ui.button(base,Rect2(294,665,224,60),"Reset",clear_skill,PALE).disabled=not spent
-	save=ui.button(base,Rect2(918,665,407,60),"Next   ›   First car" if spent else "Choose a skill",submit,LIME if spent else PALE,BLUE,21)
+	save=ui.button(base,Rect2(918,665,407,60),"Create & play" if spent else "Choose a skill",submit,LIME if spent else PALE,BLUE,21)
 	save.disabled=not spent
 
 func redraw() -> void:

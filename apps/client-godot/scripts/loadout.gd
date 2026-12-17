@@ -108,13 +108,16 @@ func toggle_ledger() -> void:
 		if ledger.has_method("close_auction") and ledger.busy:return
 		ledger.queue_free()
 		ledger = null
+		guide.previous.show()
 		return
 	if locked():return
+	guide.previous.hide()
 	ledger = Control.new()
 	UI.place(self, ledger, Rect2(0, 0, 1600, 900))
 	UI.block(ledger, Rect2(0, 0, 1600, 900),Color("082f4e94"))
 	var panel: Panel = guide.box(ledger,Rect2(425, 95, 750, 710), PAPER, 38, true)
-	text(panel, Rect2(42, 26, 650, 68), "Personal upkeep", 35, INK, 800)
+	UI.back_button(panel,Rect2(40,34,120,51),toggle_ledger)
+	text(panel, Rect2(180, 26, 510, 68), "Personal upkeep", 35, INK, 800)
 	text(panel, Rect2(42, 99, 674, 42), "Prorated at month-end. Stored items count too.", 19, MUTED)
 	var scroll := ScrollContainer.new()
 	UI.place(panel,scroll,Rect2(40, 159, 668, 351))
@@ -129,7 +132,6 @@ func toggle_ledger() -> void:
 		text(line,Rect2(475,0,156,45),dollars(item.monthlyCents),18,SEA,730,HORIZONTAL_ALIGNMENT_RIGHT)
 	UI.block(panel,Rect2(42,518,662,1),Color("abc9d5"))
 	text(panel,Rect2(42,529,640,55),"Total upkeep    "+dollars(profile.personalUpkeep.totalCents)+" / month",24)
-	btn(panel, Rect2(42,610,662,62),"Back",toggle_ledger,LIME,21)
 
 func is_misc(item: Dictionary) -> bool:
 	return item.get("kind")=="accessory" and not item.get("worn",false)
@@ -236,7 +238,7 @@ func show_section(kind: String) -> void:
 	controls.shop=tab("Shop",Rect2(35,47,131,53),buying,open_gear.bind(""))
 	controls.inventory=tab("Inventory   "+str(items.size()),Rect2(174,47,190,53),not buying,open_inventory.bind(""))
 	if not pending:
-		controls.auction=btn(layer,Rect2(372,47,150,53),"Daily auction",open_auction,GOLD,17)
+		controls.auction=btn(layer,Rect2(372,47,150,53),"World auction",open_auction,GOLD,17)
 	controls.active=section
 	controls.back=controls.inventory if buying else controls.shop
 	if buying:
@@ -244,8 +246,9 @@ func show_section(kind: String) -> void:
 	else:
 		bag(items)
 	var save_label: String="Create character" if pending else "Save gear" if guide.inventory_entry else "Review changes"
-	if pending and guide.checkout.fee:
-		save_label+="   ·   "+dollars(guide.checkout.account_cash-int(shop.wallet.cashCents))
+	if pending:
+		var total: int=guide.checkout.account_cash-int(shop.wallet.cashCents)
+		if total>0:save_label+="   ·   Total "+dollars(total)
 	controls.continue_button=btn(layer,Rect2(34,743,390 if buying else 820,59),save_label,finish,LIME if not buying else ICE,20)
 	controls.save_gear=controls.continue_button
 
@@ -262,7 +265,12 @@ func back() -> void:
 		return
 	if locked():return
 	if section=="gear":open_inventory("")
-	elif pending:inform("Create your character to save these choices.")
+	elif pending:guide.request_title()
+	elif guide.inventory_entry:
+		# Back must never commit a purchase. Save gear is the checkout action.
+		guide.returning_to_title=false
+		if guide.checkout.changed():guide.leave_dialog.popup_centered()
+		else:guide.exit_creator()
 	else:finish()
 
 func finish() -> void:
@@ -700,6 +708,7 @@ func show_box(source: Control, item: Dictionary) -> void:
 func open_auction() -> void:
 	if pending or locked():return
 	hide_box()
+	guide.previous.hide()
 	ledger=preload("res://scripts/world_shop.gd").new()
 	UI.place(self,ledger,Rect2(0,0,1600,900))
-	ledger.setup(self)
+	ledger.setup(edit.api,shop.wallet,shop.role,dollars,toggle_ledger)

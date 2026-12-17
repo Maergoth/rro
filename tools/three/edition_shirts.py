@@ -141,6 +141,14 @@ def shirt(theme, p, part, block, key=None):
         for z in [1.09,1.145,1.2]:
             stud(0,z)
         welt([(-7,1.222),(-6,1.18),(-4,1.16),(-2,1.17),(0,1.20)],metal,.002)
+    elif theme=="nightcap":
+        # Satin lapels over the buttoned plum vest.
+        for s in (-1,1):
+            field([(1.193,s*.2,s*.5),(1.30,s*1.4,s*4.2),(1.435,s*4,s*7.8)],accent)
+            welt([(s*.5,1.193),(s*4.2,1.30),(s*7.8,1.435)],metal,.003)
+            flap(s,base,metal)
+        for z in [1.09,1.145,1.20,1.255,1.31,1.365]:
+            stud(0,z,metal)
     elif theme=="the_regular":
         # A soda fountain uniform with milk-white insets and a bow tie.
         for s in (-1,1):
@@ -218,6 +226,7 @@ def shirt(theme, p, part, block, key=None):
         "rush_hour":(accent,base,metal),
         "carbon_copy":(light,base,accent),
         "the_regular":(base,light,accent),
+        "nightcap":(base,accent,metal),
         "high_tide":(base,accent,light),
         "tasting_flight":(light,base,metal),
         "on_the_line":(base,accent,metal),

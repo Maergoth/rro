@@ -16,6 +16,7 @@ var toggle:=Button.new()
 var arrow:Control
 var clock:=Label.new()
 var phase:=Label.new()
+var tablet_requests:Button
 var regional:=Label.new()
 var notice:=Label.new()
 var title:Label
@@ -109,12 +110,19 @@ func _style_button(button:Button,shortcut:="") -> void:
 
 func finish(hud,people:Button) -> void:
 	if is_instance_valid(hud):
-		for pair in [["Character","duty_character","C"],["Notes","server_notepad","N"]]:
-			var button:=Button.new()
-			button.text=pair[0]
-			button.pressed.connect(hud._sheet.bind(pair[1]))
-			row.add_child(button)
-			_style_button(button,pair[2])
+		var character:=Button.new()
+		character.text="Character"
+		character.pressed.connect(hud._sheet.bind("duty_character"))
+		row.add_child(character)
+		_style_button(character,"C")
+		var hint:=Label.new()
+		_label(hint,"NotesHint",15,MINT)
+		hint.text="N   Notes"
+		tablet_requests=Button.new()
+		tablet_requests.text="Service tablet"
+		tablet_requests.pressed.connect(hud.open_tablet)
+		tablet_requests.hide()
+		actions.add_child(tablet_requests)
 	if game.current_role_id=="manager":
 		var manage:=Button.new()
 		manage.text="Manage floor"
@@ -151,7 +159,13 @@ func _process(_delta:float) -> void:
 		refresh()
 
 func refresh() -> void:
+	# Clock-out clears the snapshot before the home screen replaces this bar.
+	if not game.latest_snapshot.has("shift"):return
 	var shift:Dictionary=game.latest_snapshot.shift
+	if is_instance_valid(tablet_requests):
+		tablet_requests.visible=game.latest_snapshot.get("layout",{}).get("pos",{}).get("tablets",false)
+		var requests:bool=game.latest_snapshot.get("parties",[]).any(func(p):return p.get("checkInRequest"))
+		tablet_requests.text="POS · Guest requests" if requests else "Handheld POS"
 	clock.text=game.duty_clock()
 	var now:=Time.get_ticks_msec()+int(game.realtime.clock_offset) if game.realtime.authenticated else int(game.latest_snapshot.get("serverTime",0))
 	var until:=int(shift.prepUntil) if shift.get("prepUntil") else 0

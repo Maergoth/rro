@@ -750,6 +750,34 @@
     "cut_high": {
       "meshes": 2,
       "sha256": "56595df310747b12224b314f3f39f9831447aef75fcf783cbb26a7426fa6d67c"
+    },
+    "ed_nightcap_tool": {
+      "meshes": 1,
+      "sha256": "67aa6faf30bea46073647946e2eff9e30ccf0504d5a82f702d64f3c67ee4c886"
+    },
+    "ed_bartender_aurora_shoes": {
+      "meshes": 2,
+      "sha256": "75a476a15f617700ec0bcfbf175e82a29e0169984b661cf3cee34e3dd97a46f6"
+    },
+    "ed_shirt_nightcap": {
+      "meshes": 4,
+      "sha256": "a52b467ff56dedb7d972dd14bda59596566171f485b18e1657aaaacaf32c65d2"
+    },
+    "ed_bartender_nightcap_shoes": {
+      "meshes": 2,
+      "sha256": "2ef11e9d596a7ec06050648fc88456e7f8c42937508d02c63c7e4a6826c4c82c"
+    },
+    "ed_bartender_nightcap_tin": {
+      "meshes": 1,
+      "sha256": "5dd027cfe2f27445edf0d48edbf03ddcdd473d64f1f384737088639fdac0ab19"
+    },
+    "band_nightcap_l": {
+      "meshes": 1,
+      "sha256": "9bdf19491cdbd965a0ecc00580e2257fcebaae905e448de547f4b95500222627"
+    },
+    "band_nightcap_r": {
+      "meshes": 1,
+      "sha256": "900839ba323138caf809a2033aad96b3f248b18f8b3031331bbfa2793013d1cb"
     }
   },
   "heads": [
@@ -1042,6 +1070,41 @@
       "theme": "gilt_welcome",
       "title": "Gilt Welcome Charm",
       "set": "Gilt Welcome"
+    },
+    "nightcap-tool": {
+      "model": "ed_nightcap_tool",
+      "slot": "tool",
+      "theme": "nightcap",
+      "title": "Nightcap Corkscrew",
+      "set": "Nightcap"
+    },
+    "bartender-aurora-shoes": {
+      "model": "ed_bartender_aurora_shoes",
+      "slot": "shoes",
+      "theme": "aurora",
+      "title": "Aurora Shoes",
+      "set": ""
+    },
+    "nightcap-shirt": {
+      "model": "ed_shirt_nightcap",
+      "slot": "shirt",
+      "theme": "nightcap",
+      "title": "Nightcap Shirt",
+      "set": "Nightcap"
+    },
+    "bartender-nightcap-shoes": {
+      "model": "ed_bartender_nightcap_shoes",
+      "slot": "shoes",
+      "theme": "nightcap",
+      "title": "Nightcap Low Tops",
+      "set": "Nightcap"
+    },
+    "bartender-nightcap-tin": {
+      "model": "ed_bartender_nightcap_tin",
+      "slot": "charm",
+      "theme": "nightcap",
+      "title": "Nightcap Pin",
+      "set": "Nightcap"
     }
   },
   "tailoring": {

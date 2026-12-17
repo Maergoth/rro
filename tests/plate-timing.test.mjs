@@ -5,6 +5,22 @@ import {panScale} from "../dist/server/pans.js";
 import {standardsFor} from "../dist/server/guest-standards.js";
 import {spendingRoom} from "../dist/server/menu-demand.js";
 import {lampPenalty,mealTargetMs,needsRefire,originalCookMs,recipeTime,refireThresholdMs} from "../dist/server/plate-timing.js";
+import {grillFit} from "../dist/server/grill-cooking.js";
+
+test("a held plate ages five points per ten minutes independently of recipe duration",()=>{
+  for(const cook of [12_000,180_000,540_000]){
+    assert.deepEqual([-1,0,119999,120000,600000,1200000,24000000].map(t=>lampPenalty(t,cook,true)),[0,0,0,1,5,10,100]);
+  }
+});
+
+test("the first flip is best halfway through, additive with later flips",()=>{
+  const score=(firstFlipHeat,flips=1,flipRequired=true)=>
+    grillFit({target:200,firstFlipHeat,flipRequired},200,flips).accuracy;
+  assert.deepEqual([0,50,100,150,199,300].map(x=>score(x)),[90,95,100,95,90,90]);
+  assert.equal(score(50,2),85);
+  assert.equal(score(199,0,false),100);
+  assert.equal(score(undefined),100);
+});
 
 const heat={id:"grill",party_id:"T2",owner_role_id:"cook",activity_id:"cook-heat-control",phase_index:0};
 

@@ -41,6 +41,42 @@ function setup(t) {
   return {db,live,house:house.id,shiftId,auth,id,run,join,hire,funds,personal,charges};
 }
 
+test("bar drills use the real pour, garnish and blender rules without charging stock or sending a glass",t=>{
+  const {db,join,run,funds}=setup(t);
+  join();
+  const roleId="bartender",cash=funds();
+  const stock=()=>db.prepare("SELECT * FROM bar_stock ORDER BY restaurant_id,item").all();
+  const before=stock();
+  assert.deepEqual(run({roleId}).kinds,["draw","mix","blend"]);
+  assert.ok(run({roleId:"manager"}).kinds.includes("blend"));
+  assert.throws(()=>run({roleId:"server",kind:"mix",requestId:randomUUID()}),{status:400});
+  for(const kind of ["draw","mix","blend"]){
+    const drill={roleId,kind,requestId:randomUUID()};
+    const sample=run(drill),recipe=sample.challenge.recipe;
+    assert.equal(sample.challenge.kind,kind);
+    assert.equal(recipe.ingredients.length===1,kind==="draw");
+    assert.equal(recipe.blendMs>0,kind==="blend");
+    assert.deepEqual(run(drill),sample);
+    const pours=recipe.ingredients.map(i=>({id:i.id,ms:Math.round(i.ml*1000/i.mlPerSec)}));
+    const ticket={roleId,kind,example:sample.example,inputs:{pours,garnish:recipe.garnish,blendMs:recipe.blendMs}};
+    assert.throws(()=>run(ticket),{status:409});
+    t.mock.timers.tick(20_000);
+    const first=pours[0].ms;
+    pours[0].ms=1;
+    assert.throws(()=>run(ticket),{status:409});
+    pours[0].ms=first;
+    const grade=run(ticket);
+    assert.equal(grade.matchPercent,100);
+    assert.equal(grade.success,true);
+    assert.equal(grade.restedGranted,kind==="draw"?1000:0);
+    assert.deepEqual(run(ticket),grade);
+  }
+  assert.equal(funds(),cash);
+  assert.deepEqual(stock(),before);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM bar_glasses").get().n,0);
+  assert.equal(run({leave:true}).left,true);
+});
+
 test("preview uses no seat, drills share one real table with no guests, bills, loot or XP",t=>{
   const {db,live,shiftId,run,join,funds,personal,charges,house,id}=setup(t);
   join();
@@ -178,7 +214,7 @@ test("technique and server heat decide every stage even if another recipe is off
   const forged=run({example:early.example,kind:"sear",roleId:"cook",inputs:visualAnswer(early.challenge),heatedMs:11000});
   assert.equal(forged.success,false);
   assert.equal(forged.matchPercent,0);
-  assert.equal(play(offer("tasting"),78).success,false);
+  assert.equal(play(offer("tasting"),78).success,true);
   assert.equal(play(offer("tasting")).success,true);
   assert.equal(play(offer("tasting",1),2).success,false);
   assert.equal(play(offer("tasting",2)).restedGranted,0);

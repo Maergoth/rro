@@ -9,7 +9,7 @@ type Wall=Door & {openingType:string};
 type Plan={
   width:number;height:number;entrance?:Partial<Point>;
   cells:(Point & {roomTag:string;walkable:number})[];
-  objects:(Point & {definitionId:string;rotation:number})[];
+  objects:(Point & {definitionId:string;rotation:number;rank?:number})[];
   walls:Wall[];
 };
 type Places={walkIn:Room|null;dumpster:Room|null;walls:Wall[]};
@@ -44,6 +44,23 @@ export function padBounds(room:Room):[Bounds,Bounds]{
     [cx-.5,cy-.5,cx+.5,cy+.5]];
 }
 
+// The bin sits against the far edge of the pad, facing its service door.
+// All positions are half-metre cells. Only the apron in front is reachable.
+export function dumpsterTarget(room:Room){
+  const {edge}=room.door;
+  const dx=Number(edge==="east")-Number(edge==="west"),dy=Number(edge==="south")-Number(edge==="north");
+  const [stand]=padBounds(room);
+  return {x:room.x+room.width/2+dx*1.244,y:room.y+room.height/2+dy*1.244,dx,dy,stand};
+}
+
+export function atDumpster(worker:{position_x:unknown;position_y:unknown},layout:Record<string,unknown>){
+  const room=layout.dumpster as Room|undefined;
+  if(!room || !Number.isFinite(worker.position_x) || !Number.isFinite(worker.position_y))return false;
+  const [left,top,right,bottom]=padBounds(room)[0];
+  const x=Number(worker.position_x),y=Number(worker.position_y);
+  return x>=left && x<=right && y>=top && y<=bottom;
+}
+
 function apron(plan:Plan,access:Access){
   const exit=exteriorDoors(plan).find(d=>access.reached[access.index(Math.floor(d.x),Math.floor(d.y))]);
   if(!exit)return null;
@@ -55,8 +72,19 @@ function apron(plan:Plan,access:Access){
   };
 }
 
-// Reserve a compact walk-in on unoccupied kitchen tiles. Reject a footprint
-// if enclosing it would sever even one existing aisle outside the room.
+// The large plans put cold storage opposite a continuous receiving bank.
+// Require that bank as well as the shell dimensions. An earlier plan in an
+// active shift must keep its compact walk-in until the kitchen is refitted.
+function receivingBay(plan:Plan){
+  const {width:w,height:h}=plan;
+  const width=w===68 && h===46?12:w===52 && h===38?9:w===40 && h===30?6:0;
+  if(!width || !plan.objects.some(o=>o.definitionId==="dry-storage-rack" && o.x===w-6 && !o.y)
+    || !plan.objects.some(o=>o.definitionId==="walkin-rack" && o.x===w-9 && !o.y))return;
+  return {x:w-width,y:3,width,height:width===12?9:width===9?7:6};
+}
+
+// Reserve only unoccupied kitchen tiles. Reject a footprint if enclosing
+// it would sever even one existing aisle outside the room.
 function cooler(plan:Plan,access:Access):Room|null{
   const {width,height,index,reached,reachable,blocked,room}=access;
   const available=new Set(reachable.filter(n=>room[n]==="kitchen" || room[n]==="storage"));
@@ -72,8 +100,12 @@ function cooler(plan:Plan,access:Access):Room|null{
     available.delete(other);
   }
   const candidates:(Room & {score:number})[]=[];
-  for(const [w,h] of [[3,3],[3,2],[2,3],[2,2]] as const){
-    for(const n of available){
+  const bay=receivingBay(plan);
+  const sizes:[number,number][]=[[3,3],[3,2],[2,3],[2,2]];
+  if(bay)sizes.unshift([bay.width,bay.height]);
+  for(const [w,h] of sizes){
+    const fixed=w>=5 && bay;
+    for(const n of fixed?[index(fixed.x,fixed.y)]:available){
       const x=n%width,y=Math.floor(n/width);
       if(x+w>width || y+h>height)continue;
       let free=true;
@@ -90,6 +122,7 @@ function cooler(plan:Plan,access:Access):Room|null{
       for(let j=0;j<h;j++)neighbors+=Number(!!reached[index(x-1,y+j)])+Number(!!reached[index(x+w,y+j)]);
       // Prefer storage at the back, with a clear approach in front.
       for(const [side,[dx,dy]] of sides.entries()){
+        if(fixed && dy!==-1)continue;
         const px=x+(dx===1?w-1:dx<0?0:Math.floor(w/2));
         const py=y+(dy===1?h-1:dy<0?0:Math.floor(h/2));
         if(!available.has(index(px+dx,py+dy)) || blocked[index(px,py)]! & (1<<side))continue;
@@ -142,7 +175,7 @@ function partitions(plan:Plan,cold:Room){
 export function recoveryLayout(layout:Record<string,unknown>,content:ContentRegistry){
   const plan=layout as Plan;
   const key=JSON.stringify([plan.width,plan.height,plan.entrance,
-    plan.cells.map(c=>[c.x,c.y,c.roomTag,c.walkable]),plan.objects.map(o=>[o.definitionId,o.x,o.y,o.rotation]),
+    plan.cells.map(c=>[c.x,c.y,c.roomTag,c.walkable]),plan.objects.map(o=>[o.definitionId,o.x,o.y,o.rotation,o.rank??1]),
     plan.walls.map(w=>[w.x,w.y,w.edge,w.openingType])]);
   let places=cache.get(key);
   if(!places){
@@ -153,5 +186,12 @@ export function recoveryLayout(layout:Record<string,unknown>,content:ContentRegi
     if(cache.size>=128)cache.delete(cache.keys().next().value!);
     cache.set(key,places);
   }
-  return {walkIn:places.walkIn,dumpster:places.dumpster,walls:plan.walls.concat(places.walls)};
+  const bin=places.dumpster;
+  // The large north-entry rooms have full-depth shelving on the sides
+  // and back. Player collision, NPC routing and interaction all read cells.
+  const cold=places.walkIn;
+  const cells=cold && cold.width>=5 && cold.height>=5?plan.cells.map(c=>
+    within(cold,c.x,c.y) && (c.x===cold.x || c.x===cold.x+cold.width-1 || c.y===cold.y+cold.height-1)
+      ?{...c,walkable:0}:c):plan.cells;
+  return {walkIn:cold,dumpster:bin && {...bin,target:dumpsterTarget(bin)},walls:plan.walls.concat(places.walls),cells};
 }

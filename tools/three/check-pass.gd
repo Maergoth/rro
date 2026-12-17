@@ -73,18 +73,26 @@ func run() -> void:
 	if " + " in panel.prompt_label.text:fail("Plate preview asked for a drink already served.");return
 	for i in 5:await process_frame
 	var status:=panel.pass_status
+	# An assembly ticket is visible to the chef before it holds any food.
+	var unmade:={"taskId":"cold-prep","table":"T99","stage":"plating","quantity":1,
+		"readyCount":0,"plates":[{"number":1,"ready":false}],"oldestReadyAt":null}
+	var entries:Array=[unmade]+status.rows
+	status.refresh([unmade],int(test_data.serverTime))
+	if status.visible or status.rows:fail("Unmade cold plate activated the pass clock");return
+	status.refresh(entries,int(test_data.serverTime))
+	if status.rows.size()!=3 or "T99" in status.tooltip_text:fail("Unmade plate mixed in with hot food");return
 	if not status.visible or "Need plate 2" not in status.text or "4 waiting" not in status.text:
 		fail("Mixed order progress missing. "+status.text);return
 	if "Plate now" not in status.tooltip_text or "Pick up" not in status.tooltip_text:
 		fail("Incomplete pass breakdown.");return
-	if "−30 quality" not in status.text or "Remake" not in status.tooltip_text:
+	if "Browning" not in status.text or "Remake" not in status.tooltip_text:
 		fail("Missing lamp feedback or returned order. "+status.tooltip_text);return
 	var mixed: Dictionary=status.rows[0].duplicate(true)
 	mixed.plates[1]=mixed.plates[0].duplicate(true)
 	var cold_at:=int(mixed.oldestReadyAt)+int(mixed.plates[0].lamp.graceMs)+int(mixed.plates[0].lamp.fadeMs)
 	mixed.plates[1].readyAt=cold_at
 	mixed.readyCount=2
-	if preload("res://scripts/pass_status.gd").condition(mixed,cold_at)!="−15 quality":
+	if preload("res://scripts/pass_status.gd").condition(mixed,cold_at)!="Browning":
 		fail("Double does not show the same average loss as delivery.");return
 	var before:=status.text
 	await capture("career-pass-queue.png")
@@ -94,6 +102,8 @@ func run() -> void:
 	while not is_instance_valid(screen.activity_window) or not screen.activity_window.received:await process_frame
 	var station=screen.activity_window.workspace
 	if station.orders.size()!=3:fail("Missing rail tickets");return
+	station.set_orders(entries,id,int(screen.latest_snapshot.serverTime))
+	if station.orders.size()!=3 or station.orders.has(unmade):fail("Unmade plate listed on the pass rail");return
 	if " + " in screen.activity_window.order_title.text:fail("Rail asks for a drink already served.");return
 	var delayed: Dictionary=panel.selected_task.duplicate(true)
 	delayed.context.includeDrink=true

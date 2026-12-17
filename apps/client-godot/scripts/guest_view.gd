@@ -13,8 +13,10 @@ var pitch:=REST
 var setting:=Node3D.new()
 var plate:=MeshInstance3D.new()
 var glass:=preload("res://scripts/table_glass.gd").new()
-var glove:=MeshInstance3D.new()
+var carrier:Dictionary={}
 var handoff:Dictionary={}
+var face_name:=preload("res://scripts/face_hint.gd").new()
+var reply:=preload("res://scripts/dining_reply.gd").new()
 var delivered:={"drink":-1,"food":-1}
 
 func setup(floor_view) -> void:
@@ -22,24 +24,23 @@ func setup(floor_view) -> void:
 	view=room.iso
 	view.guest_view=self
 	mouse_filter=MOUSE_FILTER_IGNORE
+	add_child(face_name)
+	add_child(reply)
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	view.room.add_child(setting)
 	setting.add_child(plate)
 	setting.add_child(glass)
-	setting.add_child(glove)
-	glove.hide()
 	setting.hide()
 	view.is_panning=false
 	refresh(room.snapshot)
 
-static func _chair(view,table: String, booking: Dictionary) -> Dictionary:
+static func _chair(view,table: String, booking: Dictionary,approaches:Array=[]) -> Dictionary:
 	# Favour a long sight line through the dining room, with a bonus for
 	# looking at the service aisle. Do not track staff after the first frame.
 	var best:=-INF
 	var selected:={}
 	var stations: Array=view.coworkers.stations.get("pass",[])+view.coworkers.stations.get("service-station",[])
 	for i in booking.entry.seats.size():
-		if booking.entry.id=="banquette" and i in [1,4]:continue # between the two tables
 		var seat: Dictionary=booking.entry.seats[i]
 		var anchor: Transform3D=booking.model.transform*Transform3D(view.library.facing(seat),view.library.hip(seat))
 		var front:=anchor.basis.z.normalized()
@@ -58,9 +59,18 @@ static func _chair(view,table: String, booking: Dictionary) -> Dictionary:
 		for station in stations:
 			var toward:Vector3=view.placed[station].position-anchor.origin
 			score+=maxf(0.,front.dot(toward.normalized()))*.45
+		# Match the server's preferred approach without tracking their
+		# movement or taking the camera away from a guest looking around.
+		var bearing:=0.
+		if approaches:
+			var point:Dictionary=approaches[0]
+			var local:=anchor.affine_inverse()*Vector3(point.x*.5,0,point.y*.5)
+			bearing=atan2(local.x,local.z)
+			score-=absf(bearing)*6.+local.length()*.4
 		if score>best:
 			best=score
-			selected={"table":table,"seat":i,"model":booking.model,"trainer":false,"meal":false}
+			selected={"table":table,"seat":i,"model":booking.model,"trainer":false,"meal":false,
+				"bearing":clampf(bearing*.6,-.59,.59)}
 	return selected
 
 static func unseat(view,entry:Dictionary) -> void:
@@ -96,13 +106,14 @@ static func seat_players(view,data:Dictionary) -> void:
 			unseat(view,entry)
 		if booking.is_empty() or not is_instance_valid(booking.model):continue
 		if not entry.has("seat"):
-			var selected:=_chair(view,table,booking)
+			var selected:=_chair(view,table,booking,data.get("layout",{}).get("interactionPoints",{}).get(table,[]))
 			if selected.is_empty():continue
 			entry.seat=selected
 			selected.actor=entry.actor
 			view.diners._move_chair(view,selected,booking.entry.seats[selected.seat].park)
 		var g:Dictionary=entry.seat
 		var seat:Dictionary=booking.entry.seats[g.seat]
+		g.reach=seat.get("reach",0.)
 		g.aim=booking.model.transform*Transform3D(view.library.facing(seat),view.library.hip(seat))
 		g.actor.position=g.aim.origin
 		g.actor.rotation.y=g.aim.basis.get_euler().y
@@ -110,6 +121,9 @@ static func seat_players(view,data:Dictionary) -> void:
 
 func _leave() -> void:
 	_finish_handoff()
+	reply.reset()
+	reply.last_turn=""
+	carrier={}
 	if is_instance_valid(actor):actor.show()
 	actor=null
 	chair={}
@@ -119,7 +133,6 @@ func _leave() -> void:
 	pitch=REST
 
 func refresh(data: Dictionary) -> void:
-	room.status_3d.hide()
 	for worker in view.actors.values():
 		for part in worker.actor.get_children():
 			if part is Label3D:part.no_depth_test=false
@@ -131,6 +144,7 @@ func refresh(data: Dictionary) -> void:
 		camera()
 		return
 	chair=next
+	reply.listen(view,visit,int(data.serverTime))
 	actor=chair.actor
 	aim=chair.aim
 	var returning:=not seated
@@ -139,7 +153,7 @@ func refresh(data: Dictionary) -> void:
 		if room.last_sent_direction!=Vector2.ZERO:
 			room.last_sent_direction=Vector2.ZERO
 			room.movement_input.emit(Vector2.ZERO)
-		yaw=0.
+		yaw=chair.get("bearing",0.)
 		pitch=REST
 		setting.show()
 	setting.transform=aim
@@ -155,14 +169,16 @@ func refresh(data: Dictionary) -> void:
 		if line.course=="drink":drink=line
 		else:meal=line
 	var center:Vector3=aim.affine_inverse()*chair.model.position
-	var glass_side:=1. if center.x>.1 else -1.
+	var reach:=float(chair.get("reach",0.))
+	var glass_side:=1. if reach>0. or center.x>.1 else -1.
 	plate.visible=not meal.is_empty()
 	glass.visible=not drink.is_empty()
 	if plate.visible:
-		if handoff.get("item")!=plate:plate.position=Vector3(0,.755,.483)
+		plate.scale=Vector3.ONE*(.76 if reach>0. else 1.)
+		if handoff.get("item")!=plate:plate.position=Vector3(0,.755,reach if reach>0. else .483)
 		plate.mesh=view.serving_trays.serving(meal)
 	if glass.visible:
-		if handoff.get("item")!=glass:glass.position=Vector3(glass_side*.212,.755,.55)
+		if handoff.get("item")!=glass:glass.position=Vector3(.17,.755,reach+.04) if reach>0. else Vector3(glass_side*.212,.755,.55)
 		# Use the served glass's timeline even after a reconnect. The diner’s
 		# actual delivered line remains the source of their recipe.
 		var details:=drink
@@ -179,67 +195,63 @@ func refresh(data: Dictionary) -> void:
 					nearest=gap
 			break
 		glass.fill_with(drink.id,details,int(data.get("serverTime",0)),view.serving_trays)
-	# Reconnecting to a half-eaten meal or replaying the same snapshot
-	# never summons a second hand. Bring a new drink from the free side.
-	if not returning and absf(yaw)<.48:
-		if arrivals.food>delivered.food:_deliver(plate,-glass_side)
-		elif arrivals.drink>delivered.drink:_deliver(glass,glass_side)
+	# Use the previous frame's tray. The server removes its contents in
+	# the very snapshot that confirms the handoff.
+	if not returning:
+		if arrivals.food>delivered.food:_deliver(plate)
+		elif arrivals.drink>delivered.drink:_deliver(glass)
+	carrier={}
+	if visit.get("serverPresent"):
+		var worker:Dictionary=view.coworkers.crew.get(visit.get("serverSlotId",""),
+			view.actors.get(visit.get("serverCharacterId",""),{}))
+		var tray:MeshInstance3D=worker.get("serving")
+		if is_instance_valid(tray) and tray.name=="ServingTray" and tray.get_child_count():
+			carrier={"actor":worker.actor,"item":tray.get_child(0),"from":tray.get_child(0).global_position}
 	delivered=arrivals
 	chair.meal=plate.visible
 	if is_instance_valid(actor):actor.hide()
 	camera()
 
-func _glove(drink:bool) -> ArrayMesh:
-	# Fitted white service glove and cuff. Its origin is the point of
-	# contact, at the rim of a plate or the grip around a tumbler.
-	var art=view.serving_trays
-	var key:="drink-grip" if drink else "plate-grip"
-	if art.meshes.has(key):return art.meshes[key]
-	art._start()
-	var turn:=Vector3(0.,0.,-1.26)
-	art._part("bowl",Vector3(.68,.215,0),Vector3(.089,.61,.089),"284059",turn)
-	art._part("disk",Vector3(.125,.036,0),Vector3(.053,.039,.053),"eae4d0",turn)
-	art._part("disk",Vector3(.17,.051,0),Vector3(.063,.004,.063),"d99d47",turn)
-	art._part("ball",Vector3(.115,.056,-.049),Vector3.ONE*.009,"cb9146")
-	var palm:=Vector3(.047,.042,.032) if drink else Vector3(.048,.024,.043)
-	art._part("ball",Vector3(.087,.023,0),Vector3(.044,.034,.038),"ddd4bf",Vector3(0,0,.32))
-	art._part("ball",Vector3(.051,.012,0),palm,"f1e8d5",Vector3(0,0,.32))
-	for i in 4:
-		var p:=Vector3(.009,.017*i-.02,.033) if drink else Vector3(.013,-.007,(i-1.5)*.019)
-		art._part("ball",p,Vector3(.046-.002*i,.011,.011),"e6d9c8",Vector3(0,.36 if drink else 0.,.18))
-	art._part("ball",Vector3(.036,.019,-.026),Vector3(.029,.018,.02),"f2e6ce")
-	art._part("ball",Vector3(.003,.018,-.036 if drink else -.022),Vector3(.048,.013,.015),"fff3dd",Vector3(0,-.36,-.09))
-	return art._finish(key)
-
-func _deliver(item:MeshInstance3D,side:float) -> void:
+func _deliver(item:MeshInstance3D) -> void:
 	_finish_handoff()
-	handoff={"item":item,"at":item.position,"side":side,"elapsed":0.,"down":false}
-	glove.mesh=_glove(item==glass)
-	glove.scale=Vector3(side,1,1)
-	glove.show()
-	_process(0.)
+	var end:=item.position
+	# If the runner wasn't visible (or the player rejoined), just settle
+	# the dish at its own place. Never bring a prop through a wall or seat.
+	var start:=end+Vector3.UP*.042
+	var runner=carrier.get("actor")
+	if is_instance_valid(runner) and runner.is_visible_in_tree() and view.lens.is_position_in_frustum(carrier.from):
+		var tray:=setting.to_local(carrier.from)
+		if tray.distance_to(end)<1.1 and runner.global_position.distance_to(item.global_position)<1.8:
+			start=tray
+			handoff.runner=runner
+			handoff.side="_L" if runner.to_local(item.global_position).x>0. else "_R"
+	handoff.merge({"item":item,"at":end,"from":start,"elapsed":0.,"duration":.58 if handoff.has("runner") else .2})
+	item.position=start
 
 func _finish_handoff() -> void:
 	if handoff:handoff.item.position=handoff.at
-	glove.hide()
 	handoff={}
 
 func _process(delta:float) -> void:
+	if not room.visits_blocked and get_viewport().gui_get_hovered_control()==room and (not is_instance_valid(room.guest_menu) or room.guest_menu.hover_page<0):
+		face_name.track(room,get_local_mouse_position())
+	else:face_name.hide()
+	if carrier and is_instance_valid(carrier.item):carrier.from=carrier.item.global_position
 	if handoff.is_empty():return
-	var age:float=handoff.elapsed+delta
-	handoff.elapsed=age
-	var side:float=handoff.side
-	var drink:bool=handoff.item==glass
-	var approach:=1.-smoothstep(0.,.64,age)
-	var withdraw:=smoothstep(.72,1.17,age)
-	var offset:=Vector3(side*.95*approach,.18*approach+.058*sin(PI*approach),.08*approach)
-	handoff.item.position=handoff.at+offset
-	glove.position=handoff.item.position+Vector3(side*(.043 if drink else .147),.089 if drink else .022,0.)
-	glove.position+=Vector3(side*withdraw,.22*withdraw,.035*withdraw)
-	if age>=.64 and not handoff.down:
-		handoff.down=true
-		get_tree().call_group("rro_audio","play_effect","glass" if drink else "ceramic")
-	if age>=1.17:_finish_handoff()
+	handoff.elapsed+=delta
+	var t:=smoothstep(0.,handoff.duration,handoff.elapsed)
+	var item:MeshInstance3D=handoff.item
+	item.position=handoff.from.lerp(handoff.at,t)
+	if is_instance_valid(handoff.get("runner")):
+		item.position.y+=.055*sin(PI*t)
+		# Drive the actual rig. Its arm solver limits reach at a wide table.
+		var worker=handoff.runner
+		var side:=1. if handoff.side=="_L" else -1.
+		var contact:=Vector3(.043*side,.08,0.) if item==glass else Vector3(.132*side,.012,0.)
+		worker.grip(handoff.side,worker.to_local(item.global_position)+contact/view.ACTOR_SCALE,Vector3(-.04*side,-.01,.07))
+	if t>=1.:
+		get_tree().call_group("rro_audio","play_effect","glass" if item==glass else "ceramic")
+		_finish_handoff()
 
 func hide_floor_markers() -> void:
 	# The line count and inspection route are staff information. The actual
@@ -268,13 +280,11 @@ func camera() -> void:
 		var toward:Vector2=view.map_size*.5-point
 		lens.position=Vector3(point.x,1.31,point.y)
 		lens.rotation=Vector3(pitch,atan2(-toward.x,-toward.y)+yaw,0.)
-	for segment in view.walls:segment[0].visible=true
 	view.renderer.strokes.set_shader_parameter("key_direction",lens.basis.inverse()*view.sunlight.basis.z)
 
 func _turn(x:float,y:float) -> void:
 	yaw=clampf(yaw+x,-1.32,1.32)
 	pitch=clampf(pitch+y,-1.08,.17)
-	if handoff and absf(yaw)>=.48:_finish_handoff()
 	camera()
 
 func key_input(code:int) -> bool:

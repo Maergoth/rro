@@ -1,5 +1,5 @@
 extends "res://scripts/kitchen_games.gd"
-## The pass shows every active course. The lower work surface handles the
+## The rail shows food waiting at the pass. The lower work surface handles the
 ## ticket selected by the player. Drop positions are scored by the server.
 var orders: Array=[]
 var current_id:=""
@@ -15,12 +15,14 @@ var balance:Dictionary={}
 var hub:Vector2
 var grab:=Vector2.ZERO
 var carry:Button
-var blocked:=""
 var load_action:="Serve"
 var load_table:=""
 var load_seats:Array=[]
 const PassStatus=preload("res://scripts/pass_status.gd")
 const SidePlate=preload("res://scripts/side_plate.gd")
+const LooseFood=preload("res://scripts/pass_food.gd")
+const PLATE_RADIUS:=134.
+var loose:LooseFood
 var clock_offset:=0
 var draw_at:=0
 
@@ -30,24 +32,27 @@ func setup(challenge: Dictionary,phase: int) -> void:
 	drops.clear()
 	_done=false
 	source=-1
-	blocked=""
 	_game=challenge
 	_phase=phase
 	ticket=challenge.recipe
+	if is_instance_valid(loose):loose.queue_free()
+	loose=LooseFood.new()
+	add_child(loose)
+	loose.bake(ticket)
 	food=challenge.parts
 	tray=challenge.kind=="tray"
 	balance=challenge.get("balance",{})
 	size=Vector2(960,460)
 	clip_contents=true
-	var name_on_plate:=Recipe.plate_name(ticket)
+	var name_on_plate:=_load_name()
 	var part: String="plate" if food[0].kind=="plate" else str(food[0].label).to_lower()
 	if not tray:
 		instruction="Drag the "+part+" onto the "+("plates from left to right." if food.size()>1 else "plate.")
 	elif balance:
 		hub=Vector2(balance.center[0],balance.center[1])
-		instruction="Drag items onto the tray. Move them until the weight dot turns green." if food.size()>1 else "Drag the plate to the center. Adjust it until the weight dot turns green."
+		instruction="Load the tray."
 		carry=UI.button(self,Rect2(751,371,178,54),"Serve",_serve,21)
-		carry.tooltip_text="Lift the tray and take it to "+load_table+"." if load_table else "Lift the balanced tray."
+		carry.tooltip_text="Lift the tray and take it to "+load_table+"." if load_table else "Lift the tray."
 		_update_carry()
 	elif food[0].kind=="tray":instruction="Balance the loaded tray by dragging it onto the center mark."
 	elif food.size()>1:instruction=name_on_plate+"   ·   Drag each "+part+" to its numbered spot."
@@ -55,9 +60,18 @@ func setup(challenge: Dictionary,phase: int) -> void:
 	mouse_default_cursor_shape=CURSOR_POINTING_HAND
 	queue_redraw()
 
+func _load_name() -> String:
+	if ticket.get("drinkCount") and food.any(func(item):return item.label!=food[0].label):return "%d drinks"%food.size()
+	if ticket.get("drinkCount"):return "%d × %s"%[food.size(),food[0].label] if food.size()>1 else str(food[0].label)
+	return Recipe.plate_name(ticket)
+
 func set_orders(rows: Array,id: String,server_time: int) -> void:
+	if ticket.get("drinkCount"):
+		orders=[]
+		set_process(false)
+		return
 	var focus:=current_id!=id or orders.is_empty()
-	orders=rows
+	orders=PassStatus.waiting(rows)
 	current_id=id
 	clock_offset=server_time-Time.get_ticks_msec()
 	set_process(not orders.is_empty())
@@ -77,6 +91,7 @@ func _get_tooltip(at_position: Vector2) -> String:
 	return PassStatus.detail(orders[i],clock_offset+Time.get_ticks_msec()) if i<orders.size() else ""
 
 func source_at(i: int) -> Vector2:
+	if balance and food.size()>3:return _load_card(i).get_center()
 	if balance:return Vector2(79,_load_card(i).get_center().y)
 	if not tray:return Vector2(159 if food.size()==1 else 85+148*i,347)
 	return Vector2(155,237 if food.size()==1 else 151+184*i)
@@ -107,7 +122,7 @@ func _gui_input(event: InputEvent) -> void:
 					if _ingredient_card(i).has_point(cursor):source=i
 				elif cursor.distance_to(source_at(i))<95:source=i
 		elif source>=0:
-			if cursor.x>330 and cursor.x<960 and cursor.y>=55 and cursor.y<440:
+			if (tray and cursor.x>330 and cursor.x<960 and cursor.y>=55 and cursor.y<440) or (not tray and _on_plate(cursor)):
 				drops[source]=cursor.round()
 				get_tree().call_group("rro_audio","play_effect","ceramic")
 			source=-1
@@ -118,8 +133,12 @@ func _gui_input(event: InputEvent) -> void:
 		accept_event()
 		queue_redraw()
 
-# Center-of-gravity preview. Only the final coordinates are sent to the server.
+# Only the final load coordinates are sent to the server.
 func _load_card(i:int) -> Rect2:
+	if food.size()>3:
+		var cols:=ceili(sqrt(food.size()))
+		var span:=320./cols
+		return Rect2(15.+(i%cols)*span,109.+floorf(float(i)/cols)*span,span-5,span-5)
 	var step:=minf(174.,342./food.size())
 	return Rect2(11,270.+(i-food.size()*.5)*step,328,step-7)
 
@@ -133,7 +152,6 @@ func _collision(p:Vector2) -> bool:
 	return false
 
 func _move_load(event:InputEventMouseButton) -> void:
-	blocked=""
 	if event.pressed:
 		cursor=event.position
 		grab=Vector2.ZERO
@@ -148,11 +166,9 @@ func _move_load(event:InputEventMouseButton) -> void:
 	elif source>=0:
 		cursor=event.position+grab
 		if event.position.x<=339:drops.erase(source)
-		elif cursor.distance_to(hub)>balance.radius:blocked="Stay on the tray"
-		elif _collision(_candidate()):blocked="Give it room"
-		else:
+		elif cursor.distance_to(hub)<=balance.radius and not _collision(_candidate()):
 			drops[source]=_candidate()
-			get_tree().call_group("rro_audio","play_effect","ceramic")
+			get_tree().call_group("rro_audio","play_effect","glass_load" if food[source].kind=="drink" else "ceramic")
 		source=-1
 		grab=Vector2.ZERO
 	_update_carry()
@@ -170,8 +186,7 @@ func _level(items:Dictionary) -> int:
 
 func _update_carry() -> void:
 	carry.disabled=_done or source>=0 or drops.size()!=food.size()
-	var tone:Color=RED if not carry.disabled and _level(drops)<90 else SEA
-	UI.skin(carry,tone,tone,tone.lightened(.09),24)
+	UI.skin(carry,SEA,SEA,SEA.lightened(.09),24)
 	carry.add_theme_stylebox_override("disabled",UI.box(Color("e0ecf0"),Color.TRANSPARENT,24))
 	carry.text="Loaded" if _done else load_action
 
@@ -182,26 +197,27 @@ func _serve() -> void:
 	_update_carry()
 	played.emit(_picks.duplicate())
 
+func _show_weight() -> bool:
+	return source<0 and not drops.is_empty() and not _done
+
 func _tray_board() -> void:
 	var items:=drops.duplicate()
 	var over:bool=source>=0 and cursor.distance_to(hub)<=balance.radius
-	var conflict:bool=over and _collision(_candidate())
 	if source>=0:
 		if over:items[source]=_candidate()
 		else:items.erase(source)
-	var weight:=_weight_center(items)
-	var pull:=weight-hub
-	var pct:=_level(items)
-	var level:=pct>=90
-	var complete:=items.size()==food.size()
-	var tone:=Color("7df7ae") if level else Color("ffae55") if not complete else Color("ff8051")
-	var guidance:Color=SEA if level else RED
-	_text(Rect2(11,60,328,35),("%s    ·    %d / %d loaded"%[load_table if load_table else "On the pass",items.size(),food.size()]),18,INK)
+	var pickup:="Drinks" if ticket.get("drinkCount") else "On the pass"
+	_text(Rect2(11,60,328,35),pickup,18,INK)
 	for i in food.size():
 		var r:=_load_card(i)
 		var p:=source_at(i)
 		var loaded:=items.has(i) and source!=i
 		_box(r,GREEN if loaded else PAPER,21,SEA if source==i else Color.TRANSPARENT,3)
+		if food.size()>3:
+			if loaded:_text(r,"✓",23,SEA)
+			elif source!=i:_part(food[i],p,minf(.82,r.size.y/139.))
+			if i<load_seats.size():_text(Rect2(r.position,Vector2(27,25)),str(int(load_seats[i])),14,INK)
+			continue
 		if loaded:
 			_disk(p,25,SEA)
 			_line(p+Vector2(-11,0),p+Vector2(-3,8),PAPER,5)
@@ -214,17 +230,13 @@ func _tray_board() -> void:
 			var pt:=clampi(floori(200.0/_bold.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x*16.),11,16)
 			_text(caption,label,pt,INK)
 		else:_text(Rect2(134,p.y-39,200,27),label,16,INK)
-		var side:String=food[i].get("side",ticket.side)
+		var side:String=food[i].get("side",ticket.get("side",""))
 		_text(Rect2(129,p.y-13,214,26),side if food[i].kind=="plate" and side else "Glass" if food[i].kind=="drink" else "Small plate",15,MUTED,false)
 		if i<load_seats.size():
 			_box(Rect2(143,p.y+14,87,26),INK,12)
 			_text(Rect2(143,p.y+14,87,26),"Seat %d"%int(load_seats[i]),15,PAPER)
-		else:_text(Rect2(142,p.y+14,89,25),"Weight",15,MUTED,false)
-		for dot in 5:
-			_disk(Vector2(238+16*dot,p.y+27),5.5,SEA if dot<balance.weights[i] else Color("c4dce5"))
-	# The lower rim follows the shifting load, while the hit geometry stays fixed.
 	var radius:float=balance.radius
-	_disk(hub+Vector2(0,9)+pull.limit_length(90.)*.14,radius,Color("10344a"))
+	_disk(hub+Vector2(0,9),radius,Color("10344a"))
 	_disk(hub,radius,Color("527a8b"))
 	_disk(hub,radius-5,Color("274b61"))
 	draw_arc(hub,radius-14,0,TAU,96,Color("6f93a3"),2,true)
@@ -234,42 +246,14 @@ func _tray_board() -> void:
 			_disk(stain,4+n%4,Color("d5a66977"))
 			_disk(stain+Vector2(-6,6),2.5,Color("d5a66990"))
 	for i in items:
-		_part(food[i],items[i],balance.radii[i]/(125. if food[i].kind=="plate" else 42.))
-	if conflict:draw_arc(items[source],balance.radii[source],0,TAU,64,RED,4,true)
-	if source>=0 and not over:_part(food[source],cursor,balance.radii[source]/(125. if food[source].kind=="plate" else 42.))
-	# Outlined ring stays visible on white china, dark trays and any recipe.
-	var settled:=complete and level and source<0
-	if not settled:
-		for edge in [INK,Color("74f1c3")]:
-			draw_arc(hub,balance.safe,0,TAU,48,edge,5 if edge==INK else 2,true)
-	if not items.is_empty() and not settled:
-		_line(hub,weight,INK,5)
-		_line(hub,weight,tone,2)
-		_disk(weight,11,INK)
-		_disk(weight,8,tone)
-		_disk(weight-Vector2(2,2),2.5,PAPER)
-	_box(Rect2(732,65,216,380),PAPER,22)
-	_text(Rect2(732,72,216,35),"Balance",20,INK)
-	var dial:=Vector2(840,175)
-	_disk(dial,64,INK)
-	draw_arc(dial,53,0,TAU,60,Color("4b7184"),2,true)
-	for axis in [Vector2.RIGHT,Vector2.DOWN]:_line(dial-56*axis,dial+56*axis,Color("436679"),2)
-	_disk(dial,18,Color("1b756f"))
-	draw_arc(dial,18,0,TAU,48,Color("73e7ad"),2,true)
-	if not items.is_empty():
-		var dot:=dial+pull.limit_length(51)
-		_disk(dot,9,tone)
-		_disk(dot-Vector2(2,2),3,PAPER)
-	var advice:="Add a plate"
-	if not items.is_empty():
-		advice="Ready to carry" if complete else "Add the rest"
-		if not level:advice=("Shift left" if pull.x>0 else "Shift right") if absf(pull.x)>absf(pull.y) else ("Shift up" if pull.y>0 else "Shift down")
-	if blocked or conflict:advice="Give it room" if conflict else blocked
-	_text(Rect2(732,242,216,38),"Empty" if items.is_empty() else "%d%%"%pct,23,INK if items.is_empty() else guidance)
-	_text(Rect2(732,281,216,28),advice,18,RED if conflict or blocked else INK)
-	var warning:bool=not level and complete
-	_text(Rect2(732,315,216,26),"Spill risk" if warning else "Safe at 90% or more",16,RED if warning else MUTED)
-	if balance.dirty>0 and warning:_text(Rect2(732,338,216,26),"Dirt raises spill risk",15,RED,false)
+		_part(food[i],items[i],balance.radii[i]/(PLATE_RADIUS if food[i].kind=="plate" else 42.))
+	if source>=0 and not over:_part(food[source],cursor,balance.radii[source]/(PLATE_RADIUS if food[source].kind=="plate" else 42.))
+	# A single, neutral mark on the released load. Never sample the cursor.
+	if _show_weight():
+		var weight:=_weight_center(drops)
+		_disk(weight,9,INK)
+		_disk(weight,6,Color("ffe1a3"))
+		_disk(weight,2.5,INK)
 
 func _illustration(id:String,modifiers:Array,temperature:String,p:Vector2,width:float,mode:="plate") -> bool:
 	var image:=Dish.MenuArtwork.texture(id,modifiers,temperature,mode)
@@ -278,10 +262,19 @@ func _illustration(id:String,modifiers:Array,temperature:String,p:Vector2,width:
 	draw_texture_rect(image,Rect2(p-extent*.5,extent),false)
 	return true
 
+func _on_plate(p:Vector2) -> bool:
+	for i in food.size():
+		if p.distance_to(_center(i))<=PLATE_RADIUS:return true
+	return false
+
+func _center(i:int) -> Vector2:
+	return Vector2(505+290*i if food.size()==2 else 650,220)
+
 func _main(p: Vector2,k: float,complete:=false) -> void:
 	if ticket.has("artId") and not ticket.has("burger"):
-		var modifiers:Array=ticket.get("modifiers",[]) if complete or tray or not ticket.layout.finish else []
-		if _illustration(ticket.artId,modifiers,ticket.get("temperature",""),p,(187 if ticket.side else 236)*k):return
+		var dressed:bool=complete or tray or not ticket.get("layout",{}).get("finish")
+		var layer:="finished" if dressed and loose.regions.has("finished") else "main"
+		if loose.paint(self,layer,p,(158 if ticket.side else 198)*k):return
 	if ticket.get("extra"):
 		SidePlate.serving(self,ticket.extra,p,2.1*k)
 	elif Recipe.is_tomato(ticket):
@@ -297,9 +290,7 @@ func _main(p: Vector2,k: float,complete:=false) -> void:
 
 func _side(p: Vector2,k: float) -> void:
 	var second:bool=ticket.has("secondSide") and ticket.side==ticket.secondSide
-	var side:Dictionary=ticket.get("secondSideArt" if second else "sideArt",{})
-	if side.is_empty() and ticket.side=="Fries":side={"id":"fries","modifiers":[]}
-	if side and _illustration(side.id,side.modifiers,"",p,107*k,"side"):return
+	if loose.paint(self,"secondSideArt" if second else "sideArt",p,102*k):return
 	# Legacy in-flight tickets still describe the former accompaniments.
 	match ticket.side:
 		"Herb butter":Dish.butter(self,p,1.19*k)
@@ -323,9 +314,8 @@ func _offset(part:String) -> Vector2:
 	return Vector2(xy[0],xy[1])
 
 func _plate_food(p: Vector2,k: float,stage: int) -> void:
-	# The illustrated entrees have their own crockery. Leave the empty plate
-	# visible before placing the entree and under the layered open burger.
-	if stage==0 or ticket.has("burger") or not ticket.has("artId"):_plate(p,125*k)
+	_plate(p,PLATE_RADIUS*k)
+	draw_arc(p,PLATE_RADIUS*k*.899,0,TAU,84,Color("d3a350"),maxf(.8,1.6*k),true)
 	if ticket.has("layout"):
 		# One recipe drives the reference picture, the working dish and the tray.
 		if stage>0:_main(p+_offset("main")*k,k,stage>2)
@@ -354,12 +344,13 @@ func _part(item: Dictionary,p: Vector2,k: float) -> void:
 			_plate_food(p,k,3)
 			ticket=common
 		"drink":
-			var drink:Dictionary=ticket.get("drinkArt",{})
+			var drink:Dictionary=item.get("drinkArt",ticket.get("drinkArt",{}))
 			if drink and _illustration(drink.id,drink.modifiers,drink.temperature,p,134*k):return
 			_disk(p,42*k,PAPER)
-			var drink_color: String={"Orange fizz":"f69d39","Lime soda":"aece3d","Plain soda":"87cfe2","Sunset cocktail":"e54a34"}.get(ticket.drink,"dc4978")
+			var label:String=item.get("label",ticket.drink)
+			var drink_color: String={"Orange fizz":"f69d39","Lime soda":"aece3d","Plain soda":"87cfe2","Sunset cocktail":"e54a34"}.get(label,"dc4978")
 			_disk(p,36*k,Color(drink_color))
-			if ticket.drink=="Sunset cocktail":_disk(p+Vector2(4,4)*k,29*k,Color("ffad41"))
+			if label=="Sunset cocktail":_disk(p+Vector2(4,4)*k,29*k,Color("ffad41"))
 			for v in [Vector2(-12,-11),Vector2(6,13),Vector2(14,-8)]:_disk(p+v*k,9*k,Color("ffffff88"))
 			_line(p,p+Vector2(23,-52)*k,INK,5)
 		"tray":
@@ -385,14 +376,14 @@ func _plating() -> void:
 	_text(Rect2(14,67,290,29),"Match these plates" if mixed else "Match this plate",18,PAPER)
 	if not mixed:_plate_food(Vector2(159,181),.64,3)
 	for i in food.size():
-		var center:=Vector2(505+290*i if paired else 650,220)
+		var center:=_center(i)
 		if mixed:
 			if i==1:ticket=shared.merged({"side":shared.secondSide},true)
 			_plate_food(Vector2(89+i*140,162),.44,3)
 			_text(Rect2(20+i*140,225,138,30),ticket.side,13,PAPER)
 		_plate_food(center,1.,_phase)
 		ticket=shared
-		if paired:_text(Rect2(center.x-62,355,124,31),"Plate %d"%(i+1),18,INK)
+		if paired:_text(Rect2(center.x-62,357,124,31),"Plate %d"%(i+1),18,INK)
 		var holder:=_ingredient_card(i)
 		_box(holder,PAPER,22)
 		var p:=source_at(i)
@@ -400,7 +391,7 @@ func _plating() -> void:
 			_text(Rect2(p.x-66,p.y-24,132,48),"Placed",20,SEA)
 			_part(food[i],drops[i],1.)
 		elif source!=i:
-			var factor:=.76 if food[i].kind=="main" else 1.28
+			var factor:=(.66 if paired else .76) if food[i].kind=="main" else 1.08
 			_part(food[i],p,factor)
 		var label:String="Plate %d"%(i+1) if paired else food[i].label
 		_text(Rect2(holder.position.x,405,holder.size.x,34),label,17,INK)
@@ -410,7 +401,7 @@ func _plating() -> void:
 		_text(Rect2(330,386,608,28),dish,19,INK)
 		_text(Rect2(330,412,608,28),"Match each side to its plate" if mixed and _phase==1 else "Add "+str(food[0].label).to_lower(),17,INK,false)
 	else:
-		_text(Rect2(330,384,608,38),"Dessert" if ticket.get("extra") in ["cake","sundae"] else "Appetizer",19,INK)
+		_text(Rect2(330,384,608,38),dish,19,INK)
 	if source>=0:_part(food[source],cursor,1.)
 
 func _draw() -> void:
@@ -418,11 +409,12 @@ func _draw() -> void:
 	_box(Rect2(0,0,960,456),Color("e4f1f4"),24)
 	_box(Rect2(0,0,960,55),INK,18)
 	if orders.is_empty():
-		var course:=load_table if load_table else "Practice order"
-		if ticket.get("courses")==2:course+="    ·    Course %d"%ticket.course
-		var plate:=Recipe.plate_name(ticket)
-		if not ticket.get("extra") and not Recipe.is_tomato(ticket):plate+="    /    "+ticket.side
-		if ticket.get("secondSide",ticket.side)!=ticket.side:plate+=" + "+ticket.secondSide
+		var course:=load_table if load_table else "Plating" if not tray else "Tray"
+		var plate:=_load_name()
+		if not ticket.get("drinkCount"):
+			if ticket.get("courses")==2:course+="    ·    Course %d"%ticket.course
+			if not ticket.get("extra") and not Recipe.is_tomato(ticket):plate+="    /    "+ticket.side
+			if ticket.get("secondSide",ticket.side)!=ticket.side:plate+=" + "+ticket.secondSide
 		_text(Rect2(22,4,916,46),course+"    ·    "+plate,19,PAPER)
 	else:
 		for i in mini(4,orders.size()-slide):

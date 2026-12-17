@@ -13,8 +13,9 @@ class Mock extends RefCounted:
 func sample(id:String,label:String) -> Dictionary:
 	return {"practiceBurners":3,"phaseCount":1,"panScale":100,"example":id,
 		"challenge":{"kind":"sear","seed":1,"target":2200,"tolerance":120,"variant":0,
-			"assist":"Watch for a golden crust.",
-			"recipe":{"id":id,"course":1,"name":label,"cut":label,"stageSeconds":220}}}
+			"assist":"Check the temperature.","targetTempF":145,"flipRequired":id=="special",
+			"crosshatch":id=="special","grillMarks":"crosshatch" if id=="special" else "none",
+			"recipe":{"id":id,"course":1,"name":label,"cut":label,"stageSeconds":220,"protein":"tuna" if id=="special" else "patty"}}}
 
 func click_pan(point:Vector2) -> void:
 	for down in [true,false]:
@@ -64,23 +65,49 @@ func run() -> void:
 	grill.sync_surface(.5)
 	if board.workspace.anchors.size()!=3 or board.workspace.grill[0].position!=2:return fail("Burner projection ignored a live pan")
 	if not view.grill.live.pan0.root.visible:return fail("Replaced a customer pan")
+	var drawer=grill.pans[0].drawer
+	assert(not drawer.picked and not view.grill.previews and board.workspace.buttons[0].disabled)
+	grill.operate()
+	assert(not board.busy)
+	await click_pan(drawer.prepared.tuna[0].get_global_rect().get_center())
+	assert(drawer.picked and drawer.hand_cut and not board.busy and not board.workspace.buttons[0].disabled)
 	await click_pan(board.workspace.buttons[0].get_global_rect().get_center())
 	if not board.busy:return fail("Start control did not start the drill")
 	grill.started(true,{"panScale":100,"heatedMs":140000},200)
-	board.workspace.turn_degrees=74.
+	board.workspace._check_sear()
+	assert(board.workspace._last_check.contains("Ready to flip") and board.workspace.buttons[1].disabled)
+	board.workspace.flip_button.pressed.emit()
+	board.workspace.flip_button.pressed.emit()
+	assert(board.workspace.flips==2 and not board.workspace._done and not board.busy)
+	var rotate:=InputEventKey.new()
+	rotate.keycode=KEY_RIGHT
+	rotate.pressed=true
+	for i in 9:board.workspace._input(rotate)
+	assert(board.workspace.turn_degrees==90.)
 	var first=grill.pans[0].preview
 	await click_pan(board.workspace.buttons[4].get_global_rect().get_center())
 	if not board.busy:return fail("Could not select the next projected practice burner")
 	grill.offered(true,sample("house","Burger"),200,1,false)
+	drawer=grill.pans[1].drawer
+	assert(not drawer.picked and not board.busy and board.workspace.buttons[0].disabled)
+	await click_pan(drawer.bins.patty[0].get_global_rect().get_center())
+	await click_pan(board.workspace.buttons[0].get_global_rect().get_center())
+	assert(board.busy and drawer.picked and not drawer.hand_cut)
 	grill.started(true,{"panScale":100,"heatedMs":46000},200)
+	assert(not board.workspace.flip_button.visible)
+	board.workspace._input(rotate)
+	assert(board.workspace.turn_degrees==0.)
+	board.workspace._check_sear()
+	assert(board.workspace._last_check.contains("145°F") and not board.workspace._last_check.contains("flip"))
 	await click_pan(grill.selectors[0].get_global_rect().get_center())
 	if grill.focus!=0:return fail("Unable to switch by name")
+	assert(board.workspace.flips==2 and board.workspace.buttons[1].disabled)
 	await display("practice-grill")
-	if view.grill.previews.size()!=2 or not is_equal_approx(view.grill.previews[first].food.rotation.y,-deg_to_rad(74.)):return fail("Practice lost pan state")
+	if view.grill.previews.size()!=2 or not is_equal_approx(view.grill.previews[first].food.rotation.y,-PI*.5):return fail("Practice lost pan state")
 	for point in board.workspace.anchors:
 		if not Rect2(0,0,960,400).has_point(point):return fail("Projected off the training card")
 	grill.prepare(sample("special","Ribeye"))
-	if view.grill.previews.size()!=1 or board.workspace._down_at>=0:return fail("Reset left hot pans behind")
+	if view.grill.previews or board.workspace._down_at>=0 or grill.pans[0].drawer.picked:return fail("Reset left hot pans behind")
 	grill.exit_station()
 	if room.has_meta("overhead_grill") or view.grill.previews or not view.grill.live.pan0.root.visible:return fail("Leaving training lost live pans")
 	if not start.is_equal_approx(view.lens.global_transform):return fail("Training did not restore the player camera")

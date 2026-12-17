@@ -1,5 +1,7 @@
 extends SceneTree
 ## One real chef defending a paid order on an isolated server.
+const Movement=preload("res://scripts/movement.gd")
+
 class TestSession:
 	extends RroSessionStore
 	func load_server_url() -> String:return OS.get_environment("RRO_CAREER_URL")
@@ -39,6 +41,17 @@ func capture(file: String) -> void:
 	var folder:=ProjectSettings.globalize_path("res://").path_join("../../run/models").simplify_path()
 	if root.get_texture().get_image().save_png(folder.path_join(file))!=OK:fail("Could not save "+file)
 
+func plate(board,challenge:Dictionary) -> void:
+	for i in challenge.parts.size():
+		var mouse:=InputEventMouseButton.new()
+		mouse.button_index=MOUSE_BUTTON_LEFT
+		mouse.position=board.source_at(i)
+		mouse.pressed=true
+		board._gui_input(mouse)
+		mouse.position=board.unpack_point(int(challenge.sequence[i]))
+		mouse.pressed=false
+		board._gui_input(mouse)
+
 func run() -> void:
 	create_timer(25.0).timeout.connect(fail.bind("timeout"))
 	root.add_child(screen)
@@ -57,7 +70,7 @@ func run() -> void:
 			return
 		stage="comparing client movement with the server"
 		var floor_view=screen.current_floor
-		if is_instance_valid(floor_view.iso):floor_view.iso.angle=0.
+		floor_view.look_yaw=0.
 		# Start on a fresh send interval, hold right into a wall, then turn south.
 		while screen.realtime.next_send-Time.get_ticks_msec()<900:await process_frame
 		Input.action_press("move_right")
@@ -68,7 +81,8 @@ func run() -> void:
 		Input.action_release("move_down")
 		while not floor_view.last_sent_direction.is_zero_approx():await process_frame
 		var predicted: Vector2=floor_view.motion.position
-		if predicted.x<2.93 or predicted.x>=3 or predicted.y<=2.7 or not floor_view.motion.pending or bar.visible:
+		var wall_contact:=3.-Movement.WALL_RADIUS
+		if absf(predicted.x-wall_contact)>.001 or predicted.y<=2.7 or not floor_view.motion.pending or bar.visible:
 			fail("Expected local motion against the wall before a reply, got "+str(predicted))
 			return
 		while floor_view.motion.pending:await process_frame
@@ -76,36 +90,39 @@ func run() -> void:
 			fail("Movement diverged after reconciliation "+str(floor_view.motion.position))
 			return
 		print("Verified predicted movement and authoritative wall collision")
-	var panel:=screen.current_task_panel
+	var hud=screen.current_floor.floor_hud
 	var task_id:=OS.get_cmdline_user_args()[1]
-	if screen.current_role_id!="chef" or not panel.selected_task.is_empty() or is_instance_valid(screen.activity_window):
+	if screen.current_role_id!="chef" or not is_instance_valid(hud) or is_instance_valid(hud.picker) or is_instance_valid(screen.activity_window):
 		fail("The chef must choose a ticket before starting")
 		return
 	stage="previewing a paid tasting order"
-	var ticket: Button
-	for candidate in panel.queue_box.get_children():
-		if candidate.get_meta("ticket","")==task_id and not candidate.is_queued_for_deletion():ticket=candidate
-	if not is_instance_valid(ticket) or ticket.disabled:
+	var order:Dictionary={}
+	for task in hud.data.tasks:
+		if task.id==task_id:order=task
+	if order.is_empty():
 		fail("The tasting order is unavailable")
 		return
-	ticket.pressed.emit()
+	screen.current_floor.event_selected.emit(task_id)
 	await process_frame
-	var order: Dictionary=panel.selected_task
-	if order.id!=task_id or order.context.orderCents!=2500 or order.rivalry.intensity!="expert":
+	if order.context.orderCents!=2500 or order.rivalry.intensity!="expert":
 		fail("Expected an expert tasting order")
 		return
 	if order.has("challenge") or order.claimedByCharacterId!=null or is_instance_valid(screen.activity_window):
 		fail("Preview started the challenge before the chef confirmed")
 		return
 	await capture("career-expensive.png")
-	if not panel.begin.is_visible_in_tree() or panel.begin.disabled:
+	var begin:Button
+	for candidate in hud.actions:
+		var action:String=candidate.get_meta("action_id","")
+		if action.begins_with("_start/") and action.contains(task_id):begin=candidate
+	if not is_instance_valid(begin) or not begin.is_visible_in_tree() or begin.disabled:
 		fail("No action available to defend the ticket")
 		return
 	if network:
 		# Put the claim just before a boundary and all three subsequent
 		# actions into the following interval, still before the claim reply.
 		while abs(screen.realtime.next_send-Time.get_ticks_msec()-280)>75:await process_frame
-	panel.begin.pressed.emit()
+	begin.pressed.emit()
 	var activity=screen.activity_window
 	for step in 3:
 		stage="checking the dish in phase "+str(step+1)
@@ -122,10 +139,10 @@ func run() -> void:
 				fail("Expected a visible, decreasing step timer")
 				return
 			await capture("career-network.png" if network else "career-deadline.png")
-			if network and (not bar.visible or bar.fraction<=0 or bar.fraction>=1 or not activity.claim_pending):
-				fail("Need a pending bar until the delayed claim is actually confirmed")
+			if network and (bar.visible or not activity.claim_pending):
+				fail("Keep the pending claim internal while the activity is playable")
 				return
-		activity.workspace.buttons[int(challenge.target)].pressed.emit()
+		plate(activity.workspace,challenge)
 		if not network:
 			while results.size()<=step:await process_frame
 		elif step<2 and (activity.phase!=step+1 or activity.waiting):
@@ -173,10 +190,13 @@ func run() -> void:
 			fail("A boundary input went out one tick early")
 			return
 		while client.has_inputs():await process_frame
-		if rejected.size()!=1 or not bar.failed or not bar.visible or screen.realtime.active_actions:
-			fail("Expected one conflict for a lost claim and its dependent step, got "+str(rejected))
+		if rejected!=["Available task not found."] or screen.realtime.active_actions:
+			fail("Expected one rejection for a lost claim and its dependent step, got "+str(rejected))
 			return
-		print("Verified delayed claim, three predicted steps across batches, strict send boundary and one race warning")
+		if bar.failed or not bar.visible or bar.label.text!="Already handled":
+			fail("Expected a neutral cleared-ticket notice, got "+bar.label.text)
+			return
+		print("Verified delayed claim, three predicted steps across batches, strict send boundary and one neutral notice")
 	screen.free()
 	# The audio mixer retires the last active voices asynchronously.
 	await create_timer(.25).timeout

@@ -1,5 +1,5 @@
 import {checkSpots, walkPath, type CheckSpot} from "./floor-visits.js";
-import {burnersInReach,near} from "./floor-work.js";
+import {burnersInReach,near,workStop} from "./floor-work.js";
 import {tableContact} from "./table-contact.js";
 import {ApiError, type Database, type Snapshot} from "./types.js";
 import {type ContentRegistry} from "./content.js";
@@ -33,7 +33,7 @@ export class FloorRounds {
     return list;
   }
 
-  view(state:Snapshot,worker:string):Snapshot {
+  view(state:Snapshot,worker:string,sharedLocations?:(read:()=>CheckSpot[])=>CheckSpot[]):Snapshot {
     if (state.shift.state==="closing" || state.shift.state==="closed" ||
         !state.presences.some(p=>p.characterId===worker && p.kind==="employee")) return state;
     const key = state.shift.id+":"+worker;
@@ -44,7 +44,10 @@ export class FloorRounds {
       return note ? {...t,context:{...(t.context as object),checkedTime:note}} : t;
     }) : state.tasks;
     const panNotices = this.losses.get(key)?.filter(n=>state.serverTime-n.at<7000);
-    return {...state,tasks,checkSpots:this.locations(state),walkingTo:this.walks.get(key)?.to.id??"",checkResult:sample,
+    // Geometry is common to the frame. Pan readings and walk targets are private.
+    const spots=state.shift.prepUntil || state.shift.closedTraining?[]:
+      sharedLocations?sharedLocations(()=>this.locations(state)):this.locations(state);
+    return {...state,tasks,checkSpots:spots,walkingTo:this.walks.get(key)?.to.id??"",checkResult:sample,
       ...(panNotices?.length ? {panNotices,panNotice:panNotices.at(-1)!} : {})};
   }
 
@@ -84,25 +87,23 @@ export class FloorRounds {
       this.traverse(house,x,y,spot.x,spot.y) && this.traverse(house,spot.x,spot.y,x,y);
   }
 
-  private busy(shift:string,worker:string) {
-    return !!this.db.prepare(`SELECT 1 FROM service_tasks WHERE service_shift_id=? AND claimed_by_character_id=?
-      AND state='claimed' AND (json_extract(context_json,'$.panAt') IS NULL
-        OR json_extract(context_json,'$.panAttended')=1)`).get(shift,worker);
-  }
-
   atStove(state:Snapshot,p:any,continuing=false) {
     // The command already checked reach against the pan's actual range.
     // A free cook may resume it directly, without first checking the rail.
-    if(state.layout.walkToWork)return !this.busy(p.service_shift_id,p.character_id) &&
-      burnersInReach(this.registry,p,state.layout).size>0;
+    if(state.layout.walkToWork)return burnersInReach(this.registry,p,state.layout).size>0;
     const kitchen=this.locations(state).find(s=>s.kind==="kitchen");
-    return kitchen && !this.busy(p.service_shift_id,p.character_id) &&
-      (continuing || this.adjacent(String(state.shift.restaurantId),p.position_x,p.position_y,kitchen));
+    return kitchen && (continuing || this.adjacent(String(state.shift.restaurantId),p.position_x,p.position_y,kitchen));
   }
 
   private inReach(state:Snapshot,p:any,spot:CheckSpot) {
-    // Approach tiles are for routing. Staff can check from either side of
-    // a table or grill, provided there is a clear line to the work surface.
+    if(spot.tableObjectId){
+      const party=state.parties.find(row=>row.id===spot.id);
+      const ids=Array.isArray(party?.tables)?party.tables.map(row=>row.tableObjectId):[spot.tableObjectId];
+      return ids.some(id=>{
+        const stop=workStop(state.layout,this.registry,"",{},0,id);
+        return stop && near(p,stop,state.layout);
+      });
+    }
     return near(p,{x:spot.markerX,y:spot.markerY,label:spot.label,reach:spot.reach??1.25},state.layout);
   }
 
@@ -110,7 +111,6 @@ export class FloorRounds {
     const shift=String(state.shift.id), worker=String(p.character_id), house=String(state.shift.restaurantId);
     const spot=this.locations(state).find(s=>s.id===spotId);
     if (!spot) throw new ApiError(409,"This location is no longer available.");
-    if (this.busy(shift,worker)) throw new ApiError(409,"Finish or return the current activity first.");
     if(state.layout.walkToWork){
       let ranges:Set<string>|undefined;
       if(spot.kind==="kitchen" && (state.kitchen.capacity || applianceId!==undefined)){

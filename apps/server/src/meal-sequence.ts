@@ -63,6 +63,8 @@ export function nextCourse(plan:Plan,activity:string,c:Ctx,elapsed:number):Step|
     return {next:"server-beverage-discovery",data:{part:c.part,drinkId:c.item,after:c.after,
       refillSeat:c.refillSeat,mainServedAt:c.mainServedAt}};
   if(activity==="server-seat-order" && (c.part==="starter" || c.part==="dessert")){
+    if(c.withEntree)return {next:"server-seat-order",data:{part:"main",pauseMs:0,course:2,courses:2,
+      tomato:false,pairedStarter:c.item}};
     if(c.item==="tomato")return;
     const dish=[...starters,...desserts].find(s=>s.id===c.item)!;
     return {next:"chef-plate-inspection",data:{extra:c.item,part:c.part,quantity:1,course:c.part==="starter"?1:3,
@@ -70,6 +72,8 @@ export function nextCourse(plan:Plan,activity:string,c:Ctx,elapsed:number):Step|
   }
   if(activity==="chef-plate-inspection" && c.extra)
     return {next:"server-delivery-seat-match",data:{extra:c.extra,part:c.part,quantity:1,course:c.course,tomato:false,
+      ...(c.withEntree?{withEntree:true,bundled:c.bundled}:{}),
+      ...(c.recook?{recook:true,recookAt:c.recookAt}:{}),
       orderedAt:c.orderedAt,targetSeconds:c.targetSeconds,orderCents:c.stakesCents,stakesCents:c.stakesCents}};
   if(activity==="server-delivery-seat-match"){
     if(c.part==="dessert"){

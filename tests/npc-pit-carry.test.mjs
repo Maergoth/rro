@@ -4,6 +4,7 @@ import {loadContent} from "../dist/server/content.js";
 import {createDatabase} from "../dist/server/database.js";
 import {LiveService} from "../dist/server/live-service.js";
 import {exteriorDoors,nearExteriorDoor} from "../dist/server/trash-bags.js";
+import {atDumpster} from "../dist/server/recovery-spots.js";
 
 const registry=loadContent();
 
@@ -27,11 +28,11 @@ test("trash needs a real exterior opening within reach on the same side of a wal
   assert.equal(near(7.5,5.1),true);
 });
 
-function pit(t){
+function pit(t,venue="rr-bellwether"){
   t.mock.timers.enable({apis:["Date"],now:Date.UTC(2027,3,16,16)});
   const db=createDatabase(":memory:",registry),live=LiveService.career(db,registry);
   t.after(()=>{live.stop();db.close()});
-  const venue="rr-bellwether",shift=live.openShift(venue,null).id;
+  const shift=live.openShift(venue,null).id;
   t.mock.timers.tick(300000);
   live.advancePrep(Date.now());
   db.prepare("UPDATE service_tasks SET state='expired' WHERE service_shift_id=?").run(shift);
@@ -45,6 +46,71 @@ function pit(t){
   };
   return {db,live,venue,shift,create,status,frame,next};
 }
+
+test("a busy pit shares full loads and an idle busser carries dishes while the stand stays covered",t=>{
+  const {db,live,shift,frame,next}=pit(t,"rr-harbor-light");
+  const add=db.prepare("INSERT INTO shift_dishware(shift_id,location,plated_at,residue) VALUES (?,'pit',?,?)");
+  for(let i=0;i<9;i++)add.run(shift,Date.now(),i<3?"pan":"sauce");
+  db.prepare("UPDATE shift_cleanup SET dishes=9,pans=3 WHERE shift_id=?").run(shift);
+  live.refillCleanup(shift);
+  const initial=frame();
+  const washing=initial.tasks.filter(job=>job.context.cleanup==="dishes");
+  assert.equal(washing.length,3);
+  assert.equal(washing.filter(job=>job.challengeKind==="rack").length,1);
+  let helped=false;
+  for(let tick=0;tick<180;tick++){
+    const now=next(),p=now.cleanup.pit;
+    const hosts=now.dutySlots.filter(slot=>slot.npc?.roleId==="host-busser");
+    if(hosts.some(slot=>slot.npc.cleanLoad))helped=true;
+    assert.ok(hosts.some(slot=>!slot.npc.cleanLoad));
+    assert.equal(now.cleanup.dishes+p.clean+p.stored,9);
+    if(p.stored===9)break;
+  }
+  assert.ok(helped);
+  assert.equal(frame().cleanup.pit.stored,9);
+  assert.equal(frame().cleanup.pit.storedPans,3);
+});
+
+test("one scrap stays sortable without an immediate NPC bag trip, then a busy can gets emptied",t=>{
+  const {db,live,shift,frame,next}=pit(t);
+  db.prepare("UPDATE shift_cleanup SET trash=1 WHERE shift_id=?").run(shift);
+  db.prepare("INSERT INTO shift_trash_cans(shift_id,can,count) VALUES (?, 'prep', 1)").run(shift);
+  live.refillCleanup(shift);
+  assert.ok(frame().tasks.some(job=>job.context.cleanup==="trash"));
+  for(let i=0;i<40;i++)assert.equal(next().cleanup.trash,1);
+  db.prepare("UPDATE shift_cleanup SET trash=8 WHERE shift_id=?").run(shift);
+  db.prepare("UPDATE shift_trash_cans SET count=8 WHERE shift_id=? AND can='prep'").run(shift);
+  for(let i=0;i<75 && frame().cleanup.trash;i++)next();
+  assert.equal(frame().cleanup.trash,0);
+  assert.ok(frame().tasks.some(job=>job.context.trashBag));
+});
+
+test("an NPC grill and dishwasher pass one real pan through the pit to storage",t=>{
+  const {db,shift,create,status,frame,next}=pit(t);
+  const grill=create("cook-heat-control",{menuId:"house",board:{variations:{},prices:{}}});
+  const pans=()=>db.prepare("SELECT COUNT(*) n FROM shift_dishware WHERE shift_id=? AND residue='pan'").get(shift).n;
+  assert.equal(pans(),0);
+  frame();
+  for(let i=0;i<700 && status(grill)!=="completed";i++)next();
+  assert.equal(status(grill),"completed");
+  assert.equal(pans(),1);
+  assert.equal(frame().cleanup.pans,1);
+  assert.equal(frame().cleanup.pit.clean,0);
+  let carried=false;
+  for(let i=0;i<160 && !frame().cleanup.pit.stored;i++){
+    const state=next();
+    const carrier=state.dutySlots.find(slot=>slot.npc?.cleanLoad);
+    if(carrier){
+      assert.deepEqual(carrier.npc.cleanLoad,[3]);
+      carried=true;
+    }
+    assert.equal(pans()+state.cleanup.pit.clean+state.cleanup.pit.stored,1);
+  }
+  assert.ok(carried);
+  assert.equal(frame().cleanup.pit.stored,1);
+  assert.equal(frame().cleanup.pit.storedPans,1);
+  assert.equal(pans(),0);
+});
 
 for(const destination of ["pass","service-station"]){
   test("a coworker lifts a clean load at the machine, carries it and stores it at the "+destination,t=>{
@@ -81,7 +147,7 @@ for(const destination of ["pass","service-station"]){
   });
 }
 
-test("bag pickup happens at the originating can and disposal only after walking to an exit",t=>{
+test("bag pickup happens at the originating can and disposal only after walking onto the dumpster pad",t=>{
   const {live,shift,create,status,frame,next}=pit(t);
   const layout=frame().layout;
   const worldPosition={x:6.5,y:5.5};
@@ -108,7 +174,7 @@ test("bag pickup happens at the originating can and disposal only after walking 
       assert.equal(npc.returnTo,"trash-exit");
       positions.add(x+","+y);
       if(live.paths.at(shift,id,"trash-exit")){
-        assert.ok(nearExteriorDoor({position_x:x,position_y:y},layout));
+        assert.ok(atDumpster({position_x:x,position_y:y},layout));
         atDoor=true;
       }
     }

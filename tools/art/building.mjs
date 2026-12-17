@@ -108,7 +108,10 @@ export function building(s) {
       box(a * .436, 0, .146, .128, .177, .292, skirt, .005);
       box(a * .436, 0, .309, .128, .18, .041, edge, .004);
       if (brick || tiled) {
-        for (let i = 1; i < 11; i++) skins(a * .454, .207 + i * .264, .083, .239, brick ? "#ab613f" : "#e1eee8", .076);
+        // The steel guard covers three courses on each face. Both surfaces
+        // sit 42 mm from the wall center, so omit the masonry behind it.
+        const first = kind === "service-door" ? 4 : 1;
+        for (let i = first; i < 11; i++) skins(a * .454, .207 + i * .264, .083, .239, brick ? "#ab613f" : "#e1eee8", .076);
       }
       if (oak || glass) skins(a * .456, h * .5, .014, h - .828, edge, .077, .012);
     }

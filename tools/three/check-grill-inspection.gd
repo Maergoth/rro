@@ -32,6 +32,7 @@ func run() -> void:
 	var hud=Hud.new()
 	current_floor.floor_hud=hud
 	current_floor.add_child(hud)
+	hud.add_child(hud.face_name) # This fixture bypasses the 3D room setup.
 	hud.set_process(false)
 	hud.size=current_floor.size
 	hud.game=self
@@ -72,5 +73,21 @@ func run() -> void:
 	visit_note.update_state(latest_snapshot)
 	visit_note.action.pressed.emit()
 	assert(status.contains("already handled"))
-	print("Wall, window, doorway, distance, burner owner, manual claim and stale inspection passed.")
+	var party:Dictionary=latest_snapshot.parties.front()
+	party.refunds=[]
+	for seat in range(1,13):party.refunds.append("Seat %d refused the garden salad after 30 min · Refunded"%seat)
+	latest_snapshot.checkResult={"id":"table","at":10,"message":"Checking on guests","spotId":"party"}
+	visit_note.update_state(latest_snapshot)
+	assert(visit_note.refunds.visible and visit_note.refunds.text.begins_with("Seat 12"))
+	assert(visit_note.refunds.text.ends_with("+ 9 earlier refunds") and visit_note.size.y>120)
+	party.refunds.append("Seat 13 refused water after 30 min · Refunded")
+	visit_note.update_state(latest_snapshot)
+	assert(not visit_note.refunds.text.contains("Seat 13"))
+	latest_snapshot.checkResult=latest_snapshot.checkResult.merged({"id":"again"},true)
+	visit_note.update_state(latest_snapshot)
+	assert(visit_note.refunds.text.begins_with("Seat 13"))
+	latest_snapshot.checkResult={"id":"grill","at":10,"message":"Grill","spotId":"kitchen"}
+	visit_note.update_state(latest_snapshot)
+	assert(not visit_note.refunds.visible)
+	print("Wall, window, doorway, distance, burner owner, manual claim, stale inspection and table refunds passed.")
 	quit()

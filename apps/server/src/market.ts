@@ -47,6 +47,7 @@ export function districtOverview(db:Database,reg:ContentRegistry,row:Record<stri
 // One regional wave per five real minutes. Each quiet NPC restaurant needs
 // only one counter. The next wave overwrites it on that restaurant's first draw.
 export const WAVE_MS=300_000;
+export const MAX_EXISTING_VISIT_MS=8*60_000;
 const idleNpc=`r.is_npc=1 AND r.status='active' AND NOT EXISTS (
   SELECT 1 FROM service_shifts s WHERE s.restaurant_id=r.id AND s.state IN ('crew-call','open','closing'))`;
 
@@ -63,7 +64,7 @@ export function recordEstimate(db:Database,region:string,houseId:string,size:num
 
 function nearbyIdle(db:Database,region:string,live:Record<string,unknown>[]){
   const rows=db.prepare(`SELECT r.id,r.rating,r.sanitation,r.inspection_warning_until,d.cell,
-      r.concept,r.is_npc,m.mains_json,m.drinks_json,m.pricing,m.board_json
+      r.concept,r.is_npc,r.build_width,m.mains_json,m.drinks_json,m.pricing,m.board_json
     FROM restaurants r JOIN district_sites d ON d.restaurant_id=r.id LEFT JOIN restaurant_menus m ON m.restaurant_id=r.id
     WHERE r.region_id=? AND ${idleNpc} ORDER BY d.cell`).all(region);
   const sites=rows.map(row=>({row,point:addressPoint(region,Number(row.cell))}));
@@ -84,10 +85,14 @@ export function regionalMarket(db:Database,reg:ContentRegistry,region:string,now
   const terms=marketTerms(row??{id:region,demand:0,cost_index:0,resources_json:"{}"},activeEvents(reg,now));
   const service=regionalTime(region,now);
   const budget=waveBudget(terms.demand,service.rush);
+  // Tables already seated when an idle house becomes live consume demand
+  // once, in the wave which materialized them. Keep the indexed timestamp
+  // range bounded even when this district has years of service history.
   const arrivals=db.prepare(`SELECT s.restaurant_id AS restaurant, SUM(p.size) AS covers
       FROM service_shifts s JOIN restaurants r ON s.restaurant_id=r.id JOIN parties p ON p.service_shift_id=s.id
-      WHERE r.region_id=? AND p.party_kind='npc' AND p.created_at>=? AND p.created_at<? GROUP BY s.restaurant_id`)
-      .all(region,start,start+WAVE_MS);
+      WHERE r.region_id=? AND p.party_kind='npc' AND p.created_at>=? AND p.created_at<?
+      AND MAX(p.created_at,s.opened_at)>=? AND s.opened_at<? GROUP BY s.restaurant_id`)
+      .all(region,start-MAX_EXISTING_VISIT_MS,start+WAVE_MS,start,start+WAVE_MS);
   const served=new Map(arrivals.map(row=>[String(row.restaurant),Number(row.covers)]));
   // Keep both sources even if a rival has since opened, closed or left the shortlist.
   const estimated=new Map<string,number>();
@@ -98,7 +103,7 @@ export function regionalMarket(db:Database,reg:ContentRegistry,region:string,now
   }
   const used=Array.from(served.values()).reduce((a,b)=>a+b,0);
   const live=db.prepare(`SELECT r.id,r.rating,r.sanitation,r.inspection_warning_until,d.cell,s.id AS shift,s.seating_limit,s.last_seating_minutes,s.opened_at,s.closes_at,s.manual_close,s.door_locked,
-      r.concept,r.is_npc,m.mains_json,m.drinks_json,m.pricing,m.board_json,
+      r.concept,r.is_npc,r.build_width,m.mains_json,m.drinks_json,m.pricing,m.board_json,
       (SELECT MAX(p.created_at) FROM parties p WHERE p.service_shift_id=s.id AND p.party_kind='npc') AS lastArrival,
       (SELECT COUNT(*) FROM parties p WHERE p.service_shift_id=s.id AND p.departed_at IS NULL AND p.state<>'walked-out') AS active
       FROM restaurants r JOIN service_shifts s ON r.id=s.restaurant_id JOIN district_sites d ON d.restaurant_id=r.id
@@ -109,9 +114,13 @@ export function regionalMarket(db:Database,reg:ContentRegistry,region:string,now
     const id=String(row.id);
     const idle=row.shift===undefined;
     // Idle rivals use public menu, rating, neighborhood and inspection history only.
-    let rating=Number(row.rating),draw=1;
+    let rating=Number(row.rating),draw=1,capacityScale=1;
     if(!idle){
-      rating=rating*.72+getFurnitureEffects(db,reg,id).restaurantRating*.28;
+      const effects=getFurnitureEffects(db,reg,id);
+      rating=rating*.72+effects.restaurantRating*.28;
+      // A larger dining room can admit more groups concurrently, but still
+      // competes for the same pool of guests and uses normal meal durations.
+      capacityScale=Math.min(6,Math.max(1,effects.serviceModifiers.seats/40));
       const site=impact(property(db,id));
       draw=(row.pricing==="value"?1.15:1)*site.arrivalRate*(1+.025*site.access);
     }
@@ -119,12 +128,12 @@ export function regionalMarket(db:Database,reg:ContentRegistry,region:string,now
     const location={...area,competition:pressure(area,rivals)};
     const pace=service.period==="off"?{draw:1,intervalSeconds:90}:
       mealTraffic(menuProfile(row,terms.demand),area)[service.period];
-    draw*=pace.draw;
-    const nextWalkInAt=row.lastArrival==null?0:Number(row.lastArrival)+pace.intervalSeconds*1000;
+    draw*=pace.draw*Math.sqrt(capacityScale);
+    const nextWalkInAt=row.lastArrival==null?0:Number(row.lastArrival)+Math.round(pace.intervalSeconds*1000/capacityScale);
     const attraction=inspectionDraw(row.inspection_warning_until,now);
     const weight=attraction*Math.max(.01,draw*rating*rating*(.5+Number(row.sanitation)/200)*localDraw(location));
     const seating=idle?null:seatingNow(row,now);
-    const eligible=!seating || Number(row.active)<seating.seatingLimit;
+    const eligible=!seating || seating.seatingLimit===8 || Number(row.active)<seating.seatingLimit;
     return {id,shift:idle?"":String(row.shift),estimated:idle,location,attraction,covers:served.get(id)??0,eligible,
       lastSeatingReached:seating?.lastSeatingReached??false,weight,nextWalkInAt};
   });

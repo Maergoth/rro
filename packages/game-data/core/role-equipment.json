@@ -28,7 +28,11 @@
     { "id": "host-desk", "label": "Host Tool", "description": "The primary tool for reservations and seating." },
     { "id": "host-reset", "label": "Reset Tool", "description": "A tool for clearing and resetting the dining room." },
     { "id": "host-attire", "label": "Workwear", "description": "Personal attire chosen for host and busser work." },
-    { "id": "host-utility", "label": "Room Utility", "description": "A guest or dining-room support aid." }
+    { "id": "host-utility", "label": "Room Utility", "description": "A guest or dining-room support aid." },
+    { "id": "bar-book", "label": "Bar Book", "description": "Recipes and bar orders." },
+    { "id": "bar-uniform", "label": "Bar Tools", "description": "Tools for opening bottles and carrying drinks." },
+    { "id": "bar-attire", "label": "Workwear", "description": "Workwear for bar duty." },
+    { "id": "bar-utility", "label": "Bar Utility", "description": "Accessories for work behind the bar." }
   ],
   "roleSlots": {
     "manager": ["manager-operations", "manager-reference", "manager-attire", "manager-kit"],
@@ -37,7 +41,8 @@
     "dishwasher": ["dish-wash", "dish-chemistry", "dish-protective", "dish-utility"],
     "chef": ["chef-blade", "chef-precision", "chef-attire", "chef-reference"],
     "cook": ["cook-station", "cook-precision", "cook-attire", "cook-utility"],
-    "host-busser": ["host-desk", "host-reset", "host-attire", "host-utility"]
+    "host-busser": ["host-desk", "host-reset", "host-attire", "host-utility"],
+    "bartender": ["bar-book", "bar-uniform", "bar-attire", "bar-utility"]
   },
   "shiftRewards": [
     {
@@ -284,6 +289,38 @@
       "name": "Gilt Welcome Charm", "rarity": "purple", "stat": "luck", "priceCents": 3000,
       "setId": "gilt-welcome",
       "description": "A tiny golden door key in a hinged pocket case."
+    },
+    {
+      "id": "nightcap-tool", "artId": "server-waiters-corkscrew",
+      "roleId": "bartender", "slotId": "bar-uniform", "restaurantOnly": true,
+      "name": "Nightcap Corkscrew", "rarity": "purple", "stat": "dexterity", "priceCents": 7400,
+      "setId": "nightcap", "setName": "Nightcap", "special": "rush", "specialty": "drinks",
+      "description": "A slim brass opener for busy nights at the well."
+    },
+    {
+      "id": "bartender-aurora-shoes", "artId": "compression-service-shoes",
+      "roleId": "bartender", "slotId": "bar-attire",
+      "name": "Aurora Shoes", "rarity": "orange", "stat": "dexterity", "priceCents": 4900,
+      "special": "miss", "specialty": "drinks",
+      "description": "Rubber soles keep your feet planted on wet bar mats."
+    },
+    {
+      "id": "nightcap-shirt", "artId": "owner-tasting-notebook",
+      "roleId": "bartender", "slotId": "bar-uniform",
+      "name": "Nightcap Shirt", "rarity": "purple", "stat": "charisma", "priceCents": 2400,
+      "setId": "nightcap", "description": "A crisp service shirt with rolled sleeves."
+    },
+    {
+      "id": "bartender-nightcap-shoes", "artId": "compression-service-shoes",
+      "roleId": "bartender", "slotId": "bar-attire",
+      "name": "Nightcap Low Tops", "rarity": "purple", "stat": "stamina", "priceCents": 4800,
+      "setId": "nightcap", "description": "Cushioned shoes for long shifts behind the bar."
+    },
+    {
+      "id": "bartender-nightcap-tin", "artId": "manager-morale-candy-tin",
+      "roleId": "bartender", "slotId": "bar-utility",
+      "name": "Nightcap Pin", "rarity": "purple", "stat": "intellect", "priceCents": 1800,
+      "setId": "nightcap", "description": "A keepsake from your first cocktail competition."
     }
   ],
   "items": [
@@ -298,9 +335,9 @@
       "qualityTier": "basic",
       "priceCents": 3500,
       "stackLimit": 1,
-      "allowedRoleIds": ["manager", "owner", "server", "dishwasher", "chef", "cook", "host-busser"],
+      "allowedRoleIds": ["manager", "owner", "server", "dishwasher", "chef", "cook", "host-busser", "bartender"],
       "requiredRoleLevel": 1,
-      "equipSlots": ["manager-attire", "owner-attire", "server-attire", "dish-protective", "chef-attire", "cook-attire", "host-attire"],
+      "equipSlots": ["manager-attire", "owner-attire", "server-attire", "dish-protective", "chef-attire", "cook-attire", "host-attire", "bar-attire"],
       "modifiers": { "slipResistance": 6, "movementSpeed": 1, "comfort": -2 },
       "durability": 55,
       "tags": ["shared", "footwear", "budget"]
@@ -316,9 +353,9 @@
       "qualityTier": "premium",
       "priceCents": 12800,
       "stackLimit": 1,
-      "allowedRoleIds": ["manager", "owner", "server", "dishwasher", "chef", "cook", "host-busser"],
+      "allowedRoleIds": ["manager", "owner", "server", "dishwasher", "chef", "cook", "host-busser", "bartender"],
       "requiredRoleLevel": 1,
-      "equipSlots": ["manager-attire", "owner-attire", "server-attire", "dish-protective", "chef-attire", "cook-attire", "host-attire"],
+      "equipSlots": ["manager-attire", "owner-attire", "server-attire", "dish-protective", "chef-attire", "cook-attire", "host-attire", "bar-attire"],
       "modifiers": { "movementSpeed": 3, "fatigueResistance": 5, "comfort": 4, "cleaningEase": -1 },
       "durability": 85,
       "tags": ["shared", "footwear", "endurance"]
@@ -333,9 +370,9 @@
       "qualityTier": "professional",
       "priceCents": 3200,
       "stackLimit": 1,
-      "allowedRoleIds": ["manager", "owner", "server", "dishwasher", "chef", "cook", "host-busser"],
+      "allowedRoleIds": ["manager", "owner", "server", "dishwasher", "chef", "cook", "host-busser", "bartender"],
       "requiredRoleLevel": 1,
-      "equipSlots": ["manager-kit", "owner-accessory", "server-utility", "dish-utility", "chef-reference", "cook-utility", "host-utility"],
+      "equipSlots": ["manager-kit", "owner-accessory", "server-utility", "dish-utility", "chef-reference", "cook-utility", "host-utility", "bar-utility"],
       "modifiers": { "inspectionAccuracy": 5, "visibility": 6, "handAvailability": -1 },
       "durability": 70,
       "tags": ["shared", "inspection", "utility"]
@@ -420,7 +457,7 @@
       "qualityTier": "basic",
       "priceCents": 650,
       "stackLimit": 40,
-      "allowedRoleIds": ["manager", "owner", "server", "dishwasher", "chef", "cook", "host-busser"],
+      "allowedRoleIds": ["manager", "owner", "server", "dishwasher", "chef", "cook", "host-busser", "bartender"],
       "requiredRoleLevel": 1,
       "equipSlots": [],
       "modifiers": {},
@@ -507,9 +544,9 @@
       "qualityTier": "specialist",
       "priceCents": 6200,
       "stackLimit": 1,
-      "allowedRoleIds": ["manager", "owner", "server", "dishwasher", "chef", "cook", "host-busser"],
+      "allowedRoleIds": ["manager", "owner", "server", "dishwasher", "chef", "cook", "host-busser", "bartender"],
       "requiredRoleLevel": 1,
-      "equipSlots": ["manager-reference", "owner-portfolio", "server-order", "dish-utility", "chef-reference", "cook-utility", "host-utility"],
+      "equipSlots": ["manager-reference", "owner-portfolio", "server-order", "dish-utility", "chef-reference", "cook-utility", "host-utility", "bar-book"],
       "modifiers": { "conceptCoherence": 6, "menuInsight": 5, "financialFocus": -1 },
       "durability": 65,
       "tags": ["shared", "notebook", "notes"]
@@ -560,9 +597,9 @@
       "qualityTier": "basic",
       "priceCents": 900,
       "stackLimit": 1,
-      "allowedRoleIds": ["server", "manager", "owner", "dishwasher", "chef", "cook", "host-busser"],
+      "allowedRoleIds": ["server", "manager", "owner", "dishwasher", "chef", "cook", "host-busser", "bartender"],
       "requiredRoleLevel": 1,
-      "equipSlots": ["server-order", "manager-operations", "owner-tech", "dish-wash", "chef-blade", "cook-station", "host-desk"],
+      "equipSlots": ["server-order", "manager-operations", "owner-tech", "dish-wash", "chef-blade", "cook-station", "host-desk", "bar-book"],
       "modifiers": { "orderEntrySpeed": 4, "orderLegibility": 3, "memoryPractice": -1 },
       "durability": 50,
       "tags": ["server", "pen", "orders"]
@@ -577,9 +614,9 @@
       "qualityTier": "professional",
       "priceCents": 3800,
       "stackLimit": 1,
-      "allowedRoleIds": ["server"],
+      "allowedRoleIds": ["server", "bartender"],
       "requiredRoleLevel": 2,
-      "equipSlots": ["server-order"],
+      "equipSlots": ["server-order", "bar-book"],
       "modifiers": { "orderAccuracy": 7, "allergyVisibility": 6, "suggestiveSelling": -1 },
       "durability": 88,
       "tags": ["server", "orders", "allergy"]
@@ -594,9 +631,9 @@
       "qualityTier": "professional",
       "priceCents": 4400,
       "stackLimit": 1,
-      "allowedRoleIds": ["server"],
+      "allowedRoleIds": ["server", "bartender"],
       "requiredRoleLevel": 1,
-      "equipSlots": ["server-carry"],
+      "equipSlots": ["server-carry", "bar-uniform"],
       "modifiers": { "bottleService": 8, "tablesideConfidence": 3, "carryCapacity": -1 },
       "durability": 82,
       "tags": ["server", "wine", "tableside"]
@@ -611,9 +648,9 @@
       "qualityTier": "specialist",
       "priceCents": 6800,
       "stackLimit": 1,
-      "allowedRoleIds": ["server"],
+      "allowedRoleIds": ["server", "bartender"],
       "requiredRoleLevel": 3,
-      "equipSlots": ["server-carry"],
+      "equipSlots": ["server-carry", "bar-uniform"],
       "modifiers": { "spillResistance": 9, "carryControl": 6, "carryCapacity": -3 },
       "durability": 76,
       "tags": ["server", "tray", "control"]
@@ -629,7 +666,7 @@
       "qualityTier": "basic",
       "priceCents": 350,
       "stackLimit": 60,
-      "allowedRoleIds": ["manager", "owner", "server", "dishwasher", "chef", "cook", "host-busser"],
+      "allowedRoleIds": ["manager", "owner", "server", "dishwasher", "chef", "cook", "host-busser", "bartender"],
       "requiredRoleLevel": 1,
       "equipSlots": [],
       "modifiers": {},
@@ -646,7 +683,7 @@
       "qualityTier": "specialist",
       "priceCents": 725,
       "stackLimit": 40,
-      "allowedRoleIds": ["server"],
+      "allowedRoleIds": ["server", "bartender"],
       "requiredRoleLevel": 4,
       "equipSlots": [],
       "modifiers": {},

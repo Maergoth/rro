@@ -9,8 +9,11 @@ import {loadContent} from "../dist/server/content.js";
 import {createDatabase,transaction} from "../dist/server/database.js";
 import {LiveService} from "../dist/server/live-service.js";
 import {jobReview} from "../dist/server/npc-jobs.js";
+import {lastPay} from "../dist/server/payroll.js";
+import {ensureResidence} from "../dist/server/housing.js";
 import {payServerTip,serverTips,tipRecipient} from "../dist/server/server-tips.js";
 import {tableContact,tableWork} from "../dist/server/table-contact.js";
+import {recordGreeting,serviceCoverage} from "../dist/server/host-rotation.js";
 import {earnShiftLoot,lootOffers,rewardProgress} from "../dist/server/shift-loot.js";
 
 const registry=loadContent();
@@ -58,18 +61,27 @@ function setup(t,hours=1) {
 
 const step=(who,score=80,at=Date.now())=>({characterId:who.characterId,dutyRoleId:"server",score,at});
 
+// Put the test party at a real table in the requested section, regardless of
+// where the host's default best-fit choice happens to be on this floor.
+function seatIn(f,server){
+  const floor=f.live.view(f.live.snapshot(f.shift),f.a.characterId).hostStand.floorTables;
+  const place=floor.find(t=>!t.held && t.serverId===server);
+  assert.ok(place);
+  const id=f.table();
+  f.db.prepare("UPDATE party_tables SET object_id=? WHERE party_id=?").run(place.tableObjectId,id);
+  f.db.prepare("UPDATE parties SET table_label=? WHERE id=?").run(place.label,id);
+  f.live.advanceParty(id,"host-busser-arrival-dialogue");
+  return id;
+}
+
 test("the host rotation persists through claim races and only the actual greeting consumes a turn",t=>{
-  const {db,live,shift,a,b,table}=setup(t);
+  const f=setup(t),{db,live,shift,a,b}=f;
   const board=(worker=a,server=live)=>server.view(server.snapshot(shift),worker.characterId).hostStand;
-  const arrival=()=>{
-    const id=table();
-    live.advanceParty(id,"host-busser-arrival-dialogue");
-    return id;
-  };
+  const arrival=worker=>seatIn(f,worker.characterId);
   assert.deepEqual(board().tables,[]);
   assert.equal(live.view(live.snapshot(shift),"outsider").hostStand,undefined);
-  const opening=arrival();
-  const first=arrival();
+  const opening=arrival(a);
+  const first=arrival(b);
   const hint=(party,worker=a)=>live.view(live.snapshot(shift),worker.characterId).tasks
     .find(t=>t.partyId===party && t.activityId==="server-contextual-greeting");
   const job=hint(first);
@@ -77,7 +89,7 @@ test("the host rotation persists through claim races and only the actual greetin
   assert.equal(job.context.suggestedServerId,b.characterId);
   assert.equal(job.context.suggestedName,"John");
   assert.equal(hint(first,b).context.suggestedServerId,b.characterId);
-  const second=arrival();
+  const second=arrival(a);
   assert.equal(hint(second).context.suggestedServerId,a.characterId);
   const start=Date.now();
   const claim=ms=>({id:randomUUID(),shiftId:shift,type:"task.claim",payload:{taskId:job.id,visual:true},
@@ -98,6 +110,7 @@ test("the host rotation persists through claim races and only the actual greetin
   const greet={id:randomUUID(),shiftId:shift,type:"task.action",payload:{taskId:job.id,phase:0,inputs:tone.sequence}};
   const accepted=live.handleCommand(a,greet);
   assert.deepEqual(live.handleCommand(a,greet),accepted);
+  assert.equal(tipRecipient(db,first).workerId,a.characterId,"ownership starts before drinks");
   const stand=board(b);
   assert.deepEqual(stand.tables.map(r=>r.serverId),owners);
   assert.deepEqual(stand.tables.map(r=>r.greetedBy),[null,"Maya",null]);
@@ -105,19 +118,20 @@ test("the host rotation persists through claim races and only the actual greetin
   const resumed=new LiveService(db,registry,1,1,false,true);
   assert.deepEqual(board(a,resumed),stand);
   resumed.stop();
-  const next=arrival();
+  const next=arrival(b);
   assert.equal(hint(next).context.suggestedServerId,b.characterId);
   live.leave(b,shift,false);
   assert.ok(board().tables.every(row=>row.serverId!==b.characterId));
 });
 
 test("NPC servers occupy real turns and greet under their own name",t=>{
-  const {live,shift,a,b,table}=setup(t);
+  const f=setup(t),{live,shift,a,b}=f;
   live.leave(b,shift,false);
   const board=()=>live.view(live.snapshot(shift),a.characterId).hostStand;
   const npc=board().rotation.find(r=>r.npc);
   assert.ok(npc);
-  for(let i=0;i<2;i++)live.advanceParty(table(),"host-busser-arrival-dialogue");
+  seatIn(f,a.characterId);
+  seatIn(f,npc.id);
   const assigned=board().tables.find(r=>r.serverId===npc.id);
   assert.ok(assigned);
   t.mock.timers.tick(16_000);
@@ -128,12 +142,40 @@ test("NPC servers occupy real turns and greet under their own name",t=>{
   assert.equal(board().tables.find(t=>t.serverId===a.characterId).greetedBy,null);
 });
 
-test("the opening drink order keeps the tip through a beverage handoff and disconnect",t=>{
+test("a paced NPC leaves even its own section to the greeter until the visit is neglected",t=>{
+  const f=setup(t),{db,live,shift,a,b}=f;
+  live.leave(b,shift,false);
+  const npc=live.view(live.snapshot(shift),a.characterId).hostStand.rotation.find(r=>r.npc);
+  const id=seatIn(f,npc.id);
+  const job=live.snapshot(shift).tasks.find(task=>task.partyId===id && task.activityId==="server-contextual-greeting");
+  const act=(type,fields={})=>live.handleCommand(a,{id:randomUUID(),type,shiftId:shift,payload:{taskId:job.id,...fields}});
+  act("task.claim",{visual:true});
+  const greeting=live.snapshot(shift).tasks.find(task=>task.id===job.id).challenge;
+  act("task.action",{phase:0,inputs:greeting.sequence});
+  act("task.release");
+  const state=()=>db.prepare("SELECT state FROM service_tasks WHERE id=?").get(job.id).state;
+  const pass=ms=>{
+    t.mock.timers.tick(ms);
+    live.simulateNpc(shift,Date.now()-1000);
+  };
+  pass(120_000);
+  pass(179_999);
+  assert.equal(state(),"open");
+  pass(1);
+  pass(35_000);
+  assert.equal(state(),"completed");
+  assert.equal(tipRecipient(db,id).workerId,a.characterId);
+});
+
+test("the greeter keeps the tip through a beverage handoff and disconnect",t=>{
   const {db,live,shift,a,b,sibling,cash,tips,base,table}=setup(t);
   const id=table(3);
   // Isolate this handoff from unrelated arrivals during the long meal.
   db.prepare("UPDATE service_shifts SET seating_limit=0 WHERE id=?").run(shift);
-  db.prepare("UPDATE party_orders SET drink_id='berry',guest_voice=json_remove(guest_voice,'$.plan') WHERE party_id=?").run(id);
+  // Keep the fixed house meal and berry drink. Random per-seat entrees
+  // and toppings can otherwise change the check during NPC handoff.
+  db.prepare(`UPDATE party_orders SET drink_id='berry',
+    guest_voice=json_remove(guest_voice,'$.plan','$.trays','$.npcChoice') WHERE party_id=?`).run(id);
   live.simulateNpc(shift);
   let job=live.snapshot(shift).tasks.find(task=>task.partyId===id && task.activityId==="server-contextual-greeting");
   assert.ok(job);
@@ -188,6 +230,9 @@ test("the opening drink order keeps the tip through a beverage handoff and disco
   live.leave(a,shift,false);
   live.leave(b,shift,false);
   const prior=cash(a),other=cash(b);
+  const atExit=lastPay(db,shift,a.characterId);
+  assert.equal(atExit.balanceCents,prior);
+  assert.equal(atExit.tipCents,0);
   assert.deepEqual(tips(a),none,"payment waits for departure");
   const review=()=>db.prepare("SELECT dimensions_json FROM restaurant_reviews WHERE party_id=?").get(id);
   const waits=[];
@@ -211,6 +256,7 @@ test("the opening drink order keeps the tip through a beverage handoff and disco
   assert.equal(cash(a),prior+tipCents);
   assert.equal(cash(sibling),cash(a));
   assert.equal(cash(b),other);
+  assert.deepEqual(lastPay(db,shift,a.characterId),atExit,"late tips do not rewrite an earlier receipt");
   // On reconnect only the winner sees the amount. Another worker can see
   // who led a table they helped without receiving that player's finances.
   live.join(a,shift,{kind:"employee",roleId:"server"});
@@ -224,13 +270,15 @@ test("the opening drink order keeps the tip through a beverage handoff and disco
   live.closeShift(shift);
   live.closeShift(shift);
   assert.equal(cash(a),prior+tipCents,"neither review retries nor shift closure pay twice");
+  assert.equal(lastPay(db,shift,a.characterId).tipCents,0,"rejoining did not pay the same tip again");
+  assert.equal(lastPay(db,shift,a.characterId).balanceCents,prior+tipCents);
   const [offer]=lootOffers(db,registry,a.characterId);
   assert.equal(offer.tipCents,tipCents);
   assert.equal(offer.basis,"tips");
   assert.equal(offer.score,Math.floor(tipCents/100));
 });
 
-test("the greeter can pass the order to another server, who keeps the tip after other staff cover most tasks",t=>{
+test("the greeter can pass the order to another server without losing the tip",t=>{
   const {db,live,shift,a,b,sibling,tips,table,ticket,review}=setup(t);
   const id=table(2);
   const key=live.createTask(shift,"server-seat-order",id,null,
@@ -251,21 +299,44 @@ test("the greeter can pass the order to another server, who keeps the tip after 
     assert.deepEqual(tips(a),none);
     assert.deepEqual(tips(b),none);
   };
-  // A helper who handles the greeting doesn't reserve or acquire the table.
-  ticket(id,[{...step(b,100),dutyRoleId:"manager"}],{},"server-contextual-greeting");
+  live.advanceParty(id,"host-busser-arrival-dialogue");
   check(null,null);
+  recordGreeting(db,id,b.characterId);
+  check(b,"John");
+  recordGreeting(db,id,a.characterId);
   ticket(id,[step(b,100),step(a,78)],{},"server-contextual-greeting");
-  check(a,"Maya");
+  check(b,"John");
   ticket(id,[step(b,81)]);
-  check(a,"Maya");
+  check(b,"John");
   ticket(id,[step(b,88)]);
-  check(a,"Maya");
+  check(b,"John");
   ticket(id,[{...step(a,100),dutyRoleId:"dishwasher"}]);
-  check(a,"Maya");
+  check(b,"John");
   review(id,5);
   payServerTip(db,id);
-  assert.equal(tips(a).tables,1);
-  assert.deepEqual(tips(b),none);
+  assert.equal(tips(b).tables,1);
+  assert.deepEqual(tips(a),none);
+});
+
+test("NPC assistance waits for a missed visit AND unattended work, unless the greeter leaves",t=>{
+  const f=setup(t),{db,shift,a,b,live}=f;
+  const id=seatIn(f,b.characterId),began=Date.now();
+  const allowed=(worker,waiting=began)=>serviceCoverage(db,shift,Date.now(),new Set())(worker,id,waiting);
+  recordGreeting(db,id,a.characterId);
+  assert.ok(allowed(a.characterId));
+  t.mock.timers.tick(299_999);
+  assert.ok(!allowed("npc/helper"));
+  t.mock.timers.tick(1);
+  assert.ok(!allowed("npc/helper",Date.now()-89_999));
+  assert.ok(allowed("npc/helper",Date.now()-90_000));
+  tableContact(db,shift,id,a.characterId,Date.now());
+  t.mock.timers.tick(280_000);
+  assert.equal(tableContact(db,shift,id,a.characterId,Date.now()),false);
+  t.mock.timers.tick(30_000);
+  assert.ok(!allowed("npc/helper"));
+  live.leave(a,shift,false);
+  assert.ok(allowed("npc/helper"));
+  assert.equal(tipRecipient(db,id).workerId,a.characterId);
 });
 
 test("one visit penalty per employee per party, independent of task, station, crew type or seat",t=>{
@@ -325,6 +396,9 @@ test("a higher check and additional tables increase one worker's total without c
   assert.equal(cash(a),initial,"earned tips are held until the end of the worker's shift");
   live.leave(a,shift);
   assert.equal(cash(a),initial+tipCents);
+  const settled=lastPay(db,shift,a.characterId);
+  assert.equal(settled.tipCents,tipCents);
+  assert.equal(settled.balanceCents,initial+tipCents);
   assert.equal(cash(b),guestBalance);
   assert.equal(treasury(),before);
   assert.deepEqual(serverTips(db,shift+"-different",a.characterId),none);
@@ -398,6 +472,30 @@ test("poor service can erase a table's tip without reversing earlier earnings",t
   assert.deepEqual(tips(a),{tables:2,tipCents:Math.round(base*.2)});
   live.leave(a,shift);
   assert.equal(cash(a),prior+Math.round(base*.2));
+});
+
+test("family contribution is charged once on earned wages, pending tips and late payments",t=>{
+  const {db,a,base,cash,table,ticket,review,shift,live}=setup(t);
+  const before=cash(a);
+  transaction(db,()=>ensureResidence(db,a.characterId,Date.now()));
+  const first=table(1),late=table(1);
+  for(const id of [first,late])ticket(id,[step(a)]);
+  review(first,5);
+  payServerTip(db,first);
+  t.mock.timers.tick(900_000);
+  assert.equal(cash(a),before);
+  live.leave(a,shift);
+  const receipt=lastPay(db,shift,a.characterId);
+  assert.ok(receipt.wagesCents>0);
+  assert.equal(receipt.tipCents,Math.round(base*.2));
+  const gross=receipt.wagesCents+receipt.tipCents;
+  assert.equal(receipt.familyContributionCents,Math.round(gross*.02));
+  assert.equal(cash(a),before+gross-receipt.familyContributionCents);
+  review(late,5);
+  payServerTip(db,late);
+  payServerTip(db,late);
+  assert.equal(cash(a),receipt.balanceCents+receipt.tipCents-Math.round(receipt.tipCents*.02));
+  assert.deepEqual(lastPay(db,shift,a.characterId),receipt);
 });
 
 test("only NPC friends leave 30%, and a second settlement cannot duplicate their tip",t=>{

@@ -2,14 +2,24 @@ import { ApiError, type Database,type FurnitureDefinition,type Snapshot } from "
 import type {ContentRegistry} from "./content.js";
 import {servicePositions} from "./movement.js";
 import {unloadSettings} from "./dishware.js";
-import {freeTables,diningTables} from "./floor-visits.js";
+import {freeTables,floorAccess} from "./floor-visits.js";
 import {getLayout} from "./layout-service.js";
 import {chairLoss,dirtyTable,useStation,wipeStation} from "./sanitation.js";
 import {addCovers,collectCovers} from "./cleanup.js";
+import {transaction} from "./database.js";
+import {blockedTables} from "./table-blocks.js";
 
 type Table=ReturnType<typeof freeTables>[number];
 type Choice={table:string,capacity:number,object:string,dirty:boolean,dirtyTable?:boolean,code?:number,members?:Table[]};
-export type Seating={guests:number,capacity:number,table:string,choices?:Choice[]};
+export type Seating={guests:number,capacity:number,table:string,choices?:Choice[],canDecline?:boolean};
+
+// Cumulative walk-in frequencies in ten thousand draws. Explicit parties,
+// group reservations and opening lines keep their chosen size.
+const walkInSizes=[1800,5600,7200,9150,9500,9750,9850,9920,9950,9970,9980,9990,9994,9997,9999,10000];
+export function walkInPartySize(roll:number){
+  const draw=Math.min(9999,Math.floor(roll*10000));
+  return 1+walkInSizes.findIndex(limit=>draw<limit);
+}
 
 // Offsets in millimeters from the place setting, in room axes. A clumsy
 // placement is a completed handoff too. Keep it for the next host to see.
@@ -47,7 +57,7 @@ export function giveMenu(escort:Escort,input:unknown,now:number){
 }
 export type Turnover={table:string,guests:number,covers:number,spotless:boolean,piles?:number[],prebus?:boolean};
 
-type Plan={width:number,objects:{id:string,x:number,y:number,rotation:number,definitionId:string}[],
+type Plan={width:number,objects:{id:string,x:number,y:number,rotation:number,definitionId:string,width:number,height:number}[],
   cells:{x:number,y:number,walkable:number,roomTag:string}[],walls:{x:number,y:number,edge:string}[]};
 const capacity=(tables:Table[])=>tables.reduce((sum,t)=>sum+t.seats,0);
 export function tableLabel(tables:Table[]){return tables.map(t=>t.label).join("+")}
@@ -119,6 +129,16 @@ export function partyTables(db:Database,party:string){
   return db.prepare("SELECT object_id AS tableObjectId,table_label AS label,seats FROM party_group_tables WHERE party_id=? ORDER BY ordinal").all(party) as Table[];
 }
 
+// A blocked eight-top must not hide a join of two open four-tops. Form
+// the house's recommendations first, then retain alternatives for players.
+export function hostGroups(layout:Snapshot["layout"],furniture:ReadonlyMap<string,FurnitureDefinition>,
+  open:Table[],size:number,limit:number,blocked:Set<string>){
+  const options=tableGroups(layout,furniture,open,size,limit);
+  if(!blocked.size)return options;
+  const allowed=tableGroups(layout,furniture,open.filter(t=>!blocked.has(t.tableObjectId)),size,limit);
+  return [...allowed,...options.filter(group=>group.some(t=>blocked.has(t.tableObjectId)))];
+}
+
 export function reserveGroup(db:Database,party:string,members:Table[]){
   db.prepare("DELETE FROM party_group_tables WHERE party_id=?").run(party);
   if(members.length===1)return;
@@ -146,40 +166,41 @@ export function joinRows(db:Database,reg:ContentRegistry,party:string,shift:stri
     const i=w.y*width+w.x;
     safe.delete(i);safe.delete(i+(w.edge==="east"?1:w.edge==="west"?-1:w.edge==="south"?width:-width));
   }
-  const available=diningTables(layout,reg.furnitureById).length;
+  // Joining three in a line strands the middle table behind seated guests.
+  // Pair the free ends, preserving access to all other tables and controls.
+  layout.walkToWork=true;
+  const access=floorAccess(layout,reg.furnitureById)?.interactionPoints??{};
+  const available=Object.keys(access).filter(id=>access[id]!.length);
   for(const turned of [false,true]){
     const along=(o:Plan["objects"][number])=>turned?o.x:o.y;
     const across=(o:Plan["objects"][number])=>turned?o.y:o.x;
     const tables=fixtures.filter(o=>!!(o.rotation%180)===turned).sort((a,b)=>along(a)-along(b));
     while(tables.length){
       const a=tables.shift()!;
-      const line=[a];
       for(const b of [...tables]){
-        const prev=line.at(-1)!;
-        if(across(b)!==across(a) || b.definitionId!==a.definitionId || along(b)-along(prev)>5)continue;
-        const lo=along(prev)+2,hi=along(b);
-        const cross=across(a),span=reg.furnitureById.get(a.definitionId)!.width;
+        if(across(b)!==across(a) || b.definitionId!==a.definitionId || b.width!==a.width || along(b)-along(a)>5)continue;
+        const lo=along(a)+2,hi=along(b);
+        const cross=across(a),span=a.width;
         const x1=turned?lo:cross,x2=turned?hi:cross+span;
         const y1=turned?cross:lo,y2=turned?cross+span:hi;
         let clear=true;
         for(let y=y1;y<y2;y++)for(let x=x1;x<x2;x++)if(!safe.has(y*width+x))clear=false;
         if(!clear || workers.some(w=>Number(w.x)>x1-.2 && Number(w.x)<x2+.2 && Number(w.y)>y1-.2 && Number(w.y)<y2+.2))continue;
         if([...positions,...objects].some(o=>{
-          const def=reg.furnitureById.get(o.definitionId);
-          if(!def)return false;
+          const def=o;
           return o.x<x2 && o.y<y2 && o.x+(o.rotation%180?def.height:def.width)>x1 &&
             o.y+(o.rotation%180?def.width:def.height)>y1;
         }))continue;
-        line.push(b);tables.splice(tables.indexOf(b),1);
-      }
-      if(line.length<2)continue;
-      const start=Math.floor((along(a)+along(line.at(-1)!))/2)-(line.length-1);
-      const candidates=line.map((o,i)=>({id:o.id,x:turned?start+2*i:o.x,y:turned?o.y:start+2*i}));
-      const count=diningTables({...layout,tableSlides:[...slides,...candidates]},reg.furnitureById).length;
-      if(count!==available)continue;
-      for(const location of candidates){
-        add.run(party,location.id,location.x,location.y);
-        slides.push(location);
+        const start=Math.floor((along(a)+along(b))/2)-1;
+        const candidates=[a,b].map((o,i)=>({id:o.id,x:turned?start+2*i:o.x,y:turned?o.y:start+2*i}));
+        const moved=floorAccess({...layout,tableSlides:[...slides,...candidates]},reg.furnitureById);
+        if(available.some(id=>!moved?.interactionPoints[id]?.length))continue;
+        for(const location of candidates){
+          add.run(party,location.id,location.x,location.y);
+          slides.push(location);
+        }
+        tables.splice(tables.indexOf(b),1);
+        break;
       }
     }
   }
@@ -225,7 +246,7 @@ export function refreshTables(db:Database,registry:ContentRegistry,shift:string,
   const layout=getLayout(db,registry,house,false);
   const available=freeTables(db,shift,layout,registry.furnitureById);
   const booked=first.members??[{label:first.table,seats:first.capacity,tableObjectId:first.object}];
-  const options=tableGroups(layout,registry.furnitureById,[...booked,...available],seating.guests,booked.length);
+  const options=hostGroups(layout,registry.furnitureById,[...booked,...available],seating.guests,booked.length,blockedTables(db,shift));
   const key=(group:Table[])=>group.map(t=>t.tableObjectId).sort().join("+");
   return tableChoices(db,house,seating.guests,[booked,...options.filter(g=>key(g)!==key(booked))]);
 }
@@ -250,13 +271,62 @@ export function seatParty(db:Database,registry:ContentRegistry,shift:string,hous
   const fresh=refreshTables(db,registry,shift,house,seating).choices;
   if(!fresh?.some(t=>t.table===pick.table && t.object===pick.object && t.capacity===pick.capacity && (!pick.members || t.members?.every((a,i)=>a.tableObjectId===pick.members![i]?.tableObjectId))))
     throw new ApiError(409,"That table just filled. Reopen the ticket to choose another.");
+  bindTable(db,shift,party,pick);
+  Object.assign(seating,{table:pick.table,capacity:pick.capacity});
+}
+
+function bindTable(db:Database,shift:string,party:string,pick:Choice){
   if(!db.prepare("UPDATE parties SET table_label=? WHERE id=? AND service_shift_id=? AND state='waiting' AND departed_at IS NULL")
     .run(pick.table,party,shift).changes)throw new ApiError(409,"This party is no longer waiting.");
   db.prepare("UPDATE party_tables SET object_id=? WHERE party_id=?").run(pick.object,party);
   if(pick.members)reserveGroup(db,party,pick.members);
   db.prepare("UPDATE party_orders SET guest_voice=json_set(guest_voice,'$.table',?) WHERE party_id=? AND guest_voice IS NOT NULL")
     .run(pick.table,party);
-  Object.assign(seating,{table:pick.table,capacity:pick.capacity});
+}
+
+// The first proposal reserves capacity, not a decision. A block placed after
+// admission can affect any member of the group. Leave a party waiting for a
+// human host when no alternative fits, without consuming a second reservation.
+export function npcReservation(db:Database,registry:ContentRegistry,shift:string,house:string,
+  task:{id:string,party_id:string,context_json:string},blocked:Set<string>,
+  cache:{layout?:Snapshot["layout"],available?:Table[]}={}){
+  const context=JSON.parse(task.context_json);
+  const seating=context.seating as Seating|undefined;
+  if(!seating || context.escort || context.practice || context.guestChallenge)return "ready";
+  const choice=seating.choices?.[0];
+  let booked=choice?.members;
+  if(!booked?.length){
+    booked=partyTables(db,task.party_id);
+    if(!booked.length){
+      const row=db.prepare("SELECT object_id FROM party_tables WHERE party_id=?").get(task.party_id);
+      if(!row)return "wait";
+      booked=[{tableObjectId:String(row.object_id),label:seating.table,seats:seating.capacity}];
+    }
+  }
+  if(!booked.some(t=>blocked.has(t.tableObjectId)))return "ready";
+  // Several waiting groups can need a replacement on the same tick. Scan
+  // the free floor once until a reservation actually changes.
+  const layout=cache.layout??=getLayout(db,registry,house,false);
+  cache.available??=freeTables(db,shift,layout,registry.furnitureById).filter(t=>!blocked.has(t.tableObjectId));
+  const open=booked.filter(t=>!blocked.has(t.tableObjectId)).concat(cache.available).sort((a,b)=>a.seats-b.seats);
+  if(capacity(open)<seating.guests)return "wait";
+  // At a paced door count the held group only once when replacing a single
+  // table with a join. Pausing new admissions doesn't cancel a reservation.
+  const limit=Number(db.prepare("SELECT seating_limit FROM service_shifts WHERE id=?").get(shift)!.seating_limit);
+  const other=limit===8?0:Number(db.prepare(`SELECT COUNT(*) n FROM parties p LEFT JOIN party_group_tables g ON g.party_id=p.id
+    WHERE p.service_shift_id=? AND p.id<>? AND p.departed_at IS NULL AND p.state<>'walked-out'`).get(shift,task.party_id)!.n);
+  const [group]=tableGroups(layout,registry.furnitureById,open,seating.guests,limit===8?open.length:Math.max(booked.length,limit-other));
+  if(!group)return "wait";
+  const replacement=tableChoices(db,house,seating.guests,[group]);
+  Object.assign(seating,replacement);
+  const updated=JSON.stringify(context);
+  transaction(db,()=>{
+    bindTable(db,shift,task.party_id,replacement.choices![0]!);
+    db.prepare("UPDATE service_tasks SET context_json=? WHERE id=?").run(updated,task.id);
+  });
+  task.context_json=updated;
+  delete cache.available;
+  return "moved";
 }
 
 export function finishedPlaces(guests:number,covers:number){

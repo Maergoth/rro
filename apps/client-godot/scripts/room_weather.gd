@@ -1,0 +1,143 @@
+extends RefCounted
+## A room can share its sky with the street. The server supplies local time
+## and weather, while the editor and older snapshots default to clear noon.
+var own_sky:=true
+var sky:=ShaderMaterial.new()
+var windows:Array[SpotLight3D]=[]
+var bounce:=Color("e4e8f3")
+var daylight:=1.
+var cloud:=0.
+var rain:=0.
+var sun:=Vector3.UP
+var horizon:=Color("d1f2ff")
+var _stamp:=-1
+var _shower:MultiMeshInstance3D
+
+func setup(env:Environment) -> void:
+	if own_sky:
+		env.sky=Sky.new()
+		env.sky.radiance_size=Sky.RADIANCE_SIZE_32
+		sky.shader=preload("res://scripts/restaurant_sky.gdshader")
+		env.sky.sky_material=sky
+	# Reflections from a bright outdoor sky would also cover the indoor floor.
+	env.reflected_light_source=Environment.REFLECTION_SOURCE_DISABLED
+	_sample({})
+
+func _sample(service:Dictionary) -> void:
+	var local:String=service.get("localTime","12:00")
+	var hour:=float(local.get_slice(":",0))+float(local.get_slice(":",1))/60. if local.contains(":") else 12.
+	var forecast:Dictionary=service.get("weather",{})
+	var rise:=float(forecast.get("sunrise",6.))
+	var setting:=float(forecast.get("sunset",18.))
+	cloud=clampf(float(forecast.get("cloud",0.)),0.,1.)
+	rain=clampf(float(forecast.get("rain",0.)),0.,1.)
+	var phase:=clampf((hour-rise)/maxf(1.,setting-rise),0.,1.)
+	sun=Vector3(cos(phase*PI),sin(phase*PI),.35).normalized()
+	var edge:=minf(hour-rise,setting-hour)
+	daylight=smoothstep(-.78,1.25,edge)
+	var twilight:=(1.-smoothstep(.0,1.65,absf(edge)))*smoothstep(-.95,0.,edge)
+	var warm:=Color("ffbf9e") if phase<.5 else Color("ff9266")
+	var overcast:=cloud*.85+rain*.15
+	var zenith:=Color("0a122b").lerp(Color("599eda"),daylight).lerp(Color("85688f"),twilight*.67)
+	var gray:=Color("162038").lerp(Color("8899aa"),daylight)
+	horizon=Color("243861").lerp(Color("d5f4ff"),daylight).lerp(warm,twilight)
+	horizon=horizon.lerp(gray.lightened(.16*daylight),overcast)
+	sky.set_shader_parameter("horizon",horizon)
+	sky.set_shader_parameter("zenith",zenith.lerp(gray,overcast))
+	sky.set_shader_parameter("sun",sun)
+	sky.set_shader_parameter("daylight",daylight)
+	sky.set_shader_parameter("cloud",cloud)
+	sky.set_shader_parameter("rain",rain)
+	bounce=Color("bbb4ba").lerp(Color("edeff6"),daylight).lerp(Color("edc4b6"),twilight*.64)
+	var radiance:=daylight*(1.-.46*cloud-.26*rain)
+	var tint:=Color("e7f4ff").lerp(warm,twilight*(1.-overcast)).lerp(Color("c3d5e7"),overcast)
+	for light in windows:
+		var facing:=maxf(0.,Vector3(light.get_meta("outward")).dot(sun))
+		light.light_color=tint
+		light.light_energy=float(light.get_meta("transmission"))*radiance*(1.+facing*.68*(1.-cloud))
+		light.visible=light.light_energy>.003
+
+# Spans use quarter-metre integer centers. Merge consecutive half-metre
+# bays before creating lights, and never use a window across an inner wall.
+func place_windows(view,spans:Dictionary) -> void:
+	windows.clear()
+	_stamp=-1
+	for at:Vector2i in spans:
+		var span:Dictionary=spans[at]
+		if not span.window and not span.open:continue
+		var normal:Vector3=span.normal
+		if normal.x!=0. and at.x!=0 and at.x!=view.map_size.x*4:continue
+		if normal.z!=0. and at.y!=0 and at.y!=view.map_size.y*4:continue
+		var step:Vector2i=span.axis
+		var kind:="window" if span.window else "open"
+		if spans.get(at-step,{}).get(kind,false):continue
+		var length:=1
+		while spans.get(at+step*length,{}).get(kind,false):length+=1
+		var count:=ceili(length/5.)
+		for i in count:
+			var index:=(i+.5)*length/count-.5
+			var center:=Vector2(at)+Vector2(step)*index
+			var light:=SpotLight3D.new()
+			light.name="WindowSpill" if span.window else "EntrySpill"
+			light.position=Vector3(center.x*.25,1.88,center.y*.25)-normal*.09
+			light.basis=Basis.looking_at(-normal+Vector3.DOWN*.86)
+			light.spot_angle=34.
+			light.spot_attenuation=.6
+			light.spot_angle_attenuation=1.45
+			light.spot_range=4.1
+			# Stop at a partition opposite the opening, even on shadowless GPUs.
+			var advance:Vector2i=-Vector2i(normal.x,normal.z)*2
+			var start:=at+step*roundi(index)
+			for j in range(1,9):
+				var blocker:Dictionary=spans.get(start+advance*j,{})
+				if blocker.get("solid",false):
+					light.spot_range=j*.5
+					break
+			light.light_specular=.12
+			light.set_meta("outward",normal)
+			light.set_meta("transmission",(.86+.46*minf(5.,float(length)/count)) if span.window else 1.5)
+			view.dressing.add_child(light)
+			windows.append(light)
+	_sample({})
+
+func update(view,service:Dictionary) -> void:
+	var stamp:=hash([service.get("localTime"),service.get("weather"),view.frontage_hash])
+	if stamp==_stamp:return
+	_stamp=stamp
+	_sample(service)
+	view.lens.environment.ambient_light_color=bounce
+	view.scenery.illuminate(self)
+	if rain>.005 and not is_instance_valid(_shower):
+		_shower=_rain(view.map_size)
+		view.dressing.add_child(_shower)
+	if is_instance_valid(_shower):
+		_shower.visible=rain>.005
+		_shower.multimesh.visible_instance_count=roundi(_shower.multimesh.instance_count*rain)
+
+func _rain(size:Vector2) -> MultiMeshInstance3D:
+	# One animated draw, all four strips strictly outside the roof footprint.
+	# Randomize the side per instance so even light showers cover every window.
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=5184
+	var drops:=MultiMesh.new()
+	drops.transform_format=MultiMesh.TRANSFORM_3D
+	drops.use_custom_data=true
+	drops.mesh=QuadMesh.new()
+	drops.instance_count=clampi(roundi((size.x+size.y)*106.),1800,7500)
+	for i in drops.instance_count:
+		var along_x:=rng.randf()*(size.x+size.y+16.)<size.x+16.
+		var offset:=rng.randf_range(.35,8.)
+		var far_side:=rng.randf()<.5
+		var x:=rng.randf_range(-8.,size.x+8.) if along_x else (size.x+offset if far_side else -offset)
+		var z:=(size.y+offset if far_side else -offset) if along_x else rng.randf_range(0.,size.y)
+		drops.set_instance_transform(i,Transform3D(Basis.IDENTITY,Vector3(x,0.,z)))
+		drops.set_instance_custom_data(i,Color(rng.randf(),rng.randf(),rng.randf(),1.))
+	drops.custom_aabb=AABB(Vector3(-9.,-1.,-9.),Vector3(size.x+18.,10.,size.y+18.))
+	var node:=MultiMeshInstance3D.new()
+	node.name="OutdoorRain"
+	node.multimesh=drops
+	node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var streaks:=ShaderMaterial.new()
+	streaks.shader=preload("res://scripts/rain.gdshader")
+	node.material_override=streaks
+	return node

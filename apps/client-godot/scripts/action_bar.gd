@@ -1,13 +1,14 @@
 extends Control
 ## A prediction is never a receipt. Finish this bar only on the actual reply.
 const UI=preload("res://scripts/atlas_ui.gd")
+const Feedback=preload("res://scripts/player_feedback.gd")
 const LABELS={
 	"shift.seating":"Changing seating","social.dm":"Sending message","social.mute":"Updating messages",
-	"task.claim":"Taking ticket","task.action":"Working ticket","task.release":"Returning ticket",
-	"timer.wind":"Winding timer","timer.set":"Starting timer","timer.clear":"Clearing timer",
+	"task.action":"Working",
 	"kitchen.portion":"Stocking the drawer",
 	"kitchen.prep":"Stocking the prep counter",
-	"kitchen.start":"Starting grill","kitchen.leave":"Stepping away","kitchen.turn":"Turning food","kitchen.focus":"Switching cuts",
+	"kitchen.start":"Starting grill","kitchen.leave":"Stepping away","kitchen.turn":"Finishing food","kitchen.focus":"Switching cuts",
+	"kitchen.flip":"Flipping food","kitchen.side":"Starting side","kitchen.check":"Checking temperature",
 	"task.perk":"Using skill","floor.check":"Checking station","manager.recover":"Sending offer","manager.call":"Updating cover",
 	"guest.challenge":"Placing order","guest.reorder":"Adding to order","guest.course":"At your table"
 }
@@ -56,15 +57,27 @@ func caption(text: String) -> void:
 	queue_redraw()
 
 func start() -> void:
+	# Reservations synchronize workers in the background. Only show real work.
+	var actions:=link.active_actions.values().filter(func(action):
+		return not action.type.begins_with("timer.") and action.type not in ["task.claim","task.release","host.block","guest.sip","guest.course"])
+	if not actions:
+		hide()
+		return
 	failed=false
 	hide_at=0
-	var actions:=link.active_actions
-	var title: String=LABELS.get(actions.values().back().type,"Working")
+	var title: String=LABELS.get(actions.back().type,"Working")
 	if actions.size()>1:title+="   ·   %d pending"%actions.size()
 	caption(title)
 
 func receipt(id: String,result: Dictionary) -> void:
-	if id.begins_with("move-") or failed:return
+	if id.begins_with("move-") or id.begins_with("timer.") or failed:return
+	if id.begins_with("guest.sip-") or id.begins_with("guest.course-"):return
+	if id.begins_with("task.claim-") or id.begins_with("task.release-") or id.begins_with("host.block-"):return
+	if result.has("rapport"):
+		# The guest's reaction is the confirmation for this interaction.
+		if link.active_actions:start()
+		else:hide()
+		return
 	if link.active_actions:
 		start()
 		return
@@ -79,22 +92,27 @@ func receipt(id: String,result: Dictionary) -> void:
 	elif result.has("muted"):text="Player muted" if result.muted else "Player unmuted"
 	elif result.get("completed"):text="Ticket complete"
 	elif result.has("score"):text="Step recorded"
-	elif id.begins_with("task.claim-"):text="Ticket claimed"
 	elif id.begins_with("kitchen.start-"):text="Pan started"
-	elif id.begins_with("kitchen.portion-"):text="5 portions ready"
+	elif id.begins_with("kitchen.portion-"):
+		var discarded:=int(result.get("discarded",0))
+		text="%d portions ready"%(5-discarded)
+		if discarded:text+="   ·   %d discarded"%discarded
 	elif id.begins_with("kitchen.prep-"):text="%d portions ready"%result.portions
-	elif id.begins_with("task.release-"):text="Ticket returned"
 	caption(text)
 
 func rejected(_id: String,message: String) -> void:
+	if _id.begins_with("timer."):return
+	if Feedback.quiet(_id,message):
+		if not link.active_actions and not hide_at:hide()
+		return
 	if RroRealtimeClient.claim_race(_id,message):
 		fraction=1.
 		hide_at=Time.get_ticks_msec()+1600
-		caption("Ticket picked up by the crew" if message!="Available task not found." else "Ticket already cleared")
+		caption("A teammate is on it" if message!="Available task not found." else "Already handled")
 		return
 	if message in ["A coworker already owns this task.","A coworker owns this task."]:
-		message="A teammate took this ticket first."
-	elif message=="Available task not found.":message="This ticket is no longer available."
+		message="A teammate is on it."
+	elif message=="Available task not found.":message="Already handled."
 	warning(message)
 
 func warning(message: String) -> void:

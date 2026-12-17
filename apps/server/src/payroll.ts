@@ -1,9 +1,13 @@
 import {transaction} from "./database.js";
+import {creditShiftIncome} from "./housing.js";
 import {ROLE_SLOT_COUNTS} from "./crew.js";
+import {barSeats} from "./npc-venues.js";
+import {houseBarWells} from "./bar-access.js";
+import type {ContentRegistry} from "./content.js";
 import {ApiError,type Database} from "./types.js";
 
 export const DEFAULT_RATES:Readonly<Record<string,number>>=Object.freeze({
-  "host-busser":3000,server:1500,cook:3400,dishwasher:3400,manager:3800,chef:4000
+  "host-busser":3000,server:1500,cook:3400,dishwasher:3400,manager:3800,chef:4000,bartender:3200
 });
 export const MIN_RATE_CENTS=1000;
 export const MAX_RATE_CENTS=7500;
@@ -11,8 +15,9 @@ export function hourlyPay(rateCents:number,elapsedMs:number) {
   return Math.round(rateCents*Math.max(0,elapsedMs)/3_600_000);
 }
 
-export function staffedHour(rates:Readonly<Record<string,number>>=DEFAULT_RATES){
-  return Object.entries(ROLE_SLOT_COUNTS).reduce((sum,[role,count])=>sum+count*rates[role]!,0);
+export function staffedHour(rates:Readonly<Record<string,number>>=DEFAULT_RATES,wells=0){
+  return Object.entries(ROLE_SLOT_COUNTS).reduce((sum,[role,count])=>sum+count*rates[role]!,0)
+    +wells*(rates.bartender??DEFAULT_RATES.bartender!);
 }
 
 export function restaurantRates(db:Database,restaurant:string) {
@@ -22,18 +27,19 @@ export function restaurantRates(db:Database,restaurant:string) {
   return rates;
 }
 
-export function wageSettings(db:Database,restaurant:string,worker:string) {
+export function wageSettings(db:Database,restaurant:string,worker:string,reg?:ContentRegistry) {
   const row=db.prepare(`SELECT owner_character_id,is_npc,EXISTS(
     SELECT 1 FROM service_shifts WHERE restaurant_id=r.id AND state IN ('crew-call','open','closing')
   ) locked FROM restaurants r WHERE id=? AND status='active'`).get(restaurant);
   if(!row)throw new ApiError(404,"Restaurant not found.");
-  return {rates:restaurantRates(db,restaurant),canEdit:!row.is_npc && row.owner_character_id===worker,
+  const wells=reg && !row.is_npc?houseBarWells(db,reg,restaurant).length:barSeats(db,restaurant);
+  return {rates:restaurantRates(db,restaurant),barWells:wells,canEdit:!row.is_npc && row.owner_character_id===worker,
     minCents:MIN_RATE_CENTS,maxCents:MAX_RATE_CENTS,locked:!!row.locked};
 }
 
-export function setWages(db:Database,restaurant:string,worker:string,body:Record<string,unknown>) {
+export function setWages(db:Database,restaurant:string,worker:string,body:Record<string,unknown>,reg?:ContentRegistry) {
   return transaction(db,()=>{
-    const settings=wageSettings(db,restaurant,worker);
+    const settings=wageSettings(db,restaurant,worker,reg);
     if(!settings.canEdit)throw new ApiError(403,"Only the restaurant owner can change hourly pay.");
     if(settings.locked)throw new ApiError(409,"The shift has started. Change wages after closing.");
     const rates=body.rates;
@@ -47,15 +53,17 @@ export function setWages(db:Database,restaurant:string,worker:string,body:Record
         throw new ApiError(400,"Choose an hourly wage from $10 to $75 in whole cents.");
       save.run(restaurant,role,cents);
     }
-    return wageSettings(db,restaurant,worker);
+    return wageSettings(db,restaurant,worker,reg);
   });
 }
+
+type PaidDuty={roleId:string,hourlyCents:number,workedMs:number};
 
 // Accrue integer cent-milliseconds. Changing duty closes one interval, but
 // does not cash out. Carry the rounding remainder across rejoins.
 export function recordTime(db:Database,p:any,at:number,leaving:boolean) {
   const shift=String(p.service_shift_id),worker=String(p.character_id);
-  const slot=db.prepare(`SELECT d.hourly_cents,s.closes_at,s.service_mode FROM duty_slots d
+  const slot=db.prepare(`SELECT d.role_id,d.hourly_cents,s.closes_at,s.service_mode FROM duty_slots d
     JOIN service_shifts s ON s.id=d.service_shift_id WHERE d.id=? AND s.id=?`).get(p.duty_slot_id,shift);
   const rate=Number(slot?.hourly_cents??0),end=Number(slot?.closes_at??at);
   const regular=Math.max(0,Math.min(end,at)-Number(p.joined_at));
@@ -66,14 +74,28 @@ export function recordTime(db:Database,p:any,at:number,leaving:boolean) {
     worked_ms=worked_ms+excluded.worked_ms,pending_ms=pending_ms+excluded.pending_ms,
     regular_units=regular_units+excluded.regular_units,closing_units=closing_units+excluded.closing_units`)
     .run(shift,worker,ms,ms,regular*rate,closing*rate);
-  if(!leaving)return;
   const work=db.prepare("SELECT * FROM shift_work WHERE shift_id=? AND character_id=?").get(shift,worker)!;
+  // Receipt detail only. Group repeats of the same locked rate without
+  // rounding each interval or consulting the owner's current price list.
+  const rates:PaidDuty[]=JSON.parse(String(work.pending_rates_json??"[]"));
+  if(slot && (ms>0 || (leaving && !rates.length && !work.pending_ms))){
+    const roleId=String(slot.role_id);
+    const row=rates.find(r=>r.roleId===roleId && r.hourlyCents===rate);
+    if(row)row.workedMs+=ms;
+    else rates.push({roleId,hourlyCents:rate,workedMs:ms});
+  }
+  if(!leaving){
+    db.prepare("UPDATE shift_work SET pending_rates_json=? WHERE shift_id=? AND character_id=?")
+      .run(JSON.stringify(rates),shift,worker);
+    return;
+  }
   const gross=hourlyPay(1,Number(work.regular_units)+Number(work.closing_units));
   const wagesCents=gross-Number(work.wage_cents),tipCents=Number(work.pending_tips);
-  const receipt={workedMs:Number(work.pending_ms),wagesCents,tipCents};
-  if(wagesCents+tipCents>0)
-    db.prepare("UPDATE characters SET cash_cents=cash_cents+? WHERE id=?").run(wagesCents+tipCents,worker);
-  db.prepare(`UPDATE shift_work SET wage_cents=?,pending_tips=0,pending_ms=0,last_pay_json=?
+  const familyContributionCents=creditShiftIncome(db,worker,wagesCents+tipCents);
+  const balanceCents=Number(db.prepare("SELECT cash_cents FROM characters WHERE id=?").get(worker)!.cash_cents);
+  const receipt={workedMs:Number(work.pending_ms),wagesCents,tipCents,rates,balanceCents,
+    ...(familyContributionCents?{familyContributionCents}:{})};
+  db.prepare(`UPDATE shift_work SET wage_cents=?,pending_tips=0,pending_ms=0,pending_rates_json=NULL,last_pay_json=?
     WHERE shift_id=? AND character_id=?`).run(gross,JSON.stringify(receipt),shift,worker);
   return receipt;
 }

@@ -1,6 +1,7 @@
 // Run after npm run generate:art. Only --write updates the reviewed manifest.
 import assert from "node:assert/strict";
 import { inspectPNG } from "./art/inspect.mjs";
+import { furnitureOrder } from "./art/furniture-order.mjs";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -33,7 +34,7 @@ function catalog() {
     assert.match(iconId, /^[a-z0-9./-]+$/);
     return { id, name, iconId, output: `${folders.roleItems}/${iconId.replaceAll(/[./]/g, "-")}.png` };
   });
-  return { furniture, roleItems };
+  return { furniture: furniture.sort(furnitureOrder), roleItems };
 }
 
 function buildManifest() {
@@ -53,7 +54,10 @@ function buildManifest() {
     assert.deepEqual(queue.counts[group], { total, generated: total, remaining: 0 }, `incomplete ${group} queue`);
     const folder = folders[group];
     const files = readdirSync(resolve(root, folder), { recursive: true }).filter((name) => /\.png$/i.test(name));
-    assert.deepEqual(files.sort(), items.map((item) => item.output.slice(folder.length + 1)).sort(),
+    const expectedFiles = items.map((item) => item.output.slice(folder.length + 1));
+    // StyleArt shares this folder. Its two wearable atlases are not individual role-item sprites.
+    if (group === "roleItems") expectedFiles.push("personal-0.png", "personal-1.png");
+    assert.deepEqual(files.sort(), expectedFiles.sort(),
       `${folder}: PNG set differs from catalog`);
     counts[group] = total;
     for (const [index, item] of items.entries()) {

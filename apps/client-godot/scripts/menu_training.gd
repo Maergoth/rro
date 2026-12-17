@@ -11,6 +11,10 @@ var side_cards: Dictionary={}
 var tip: Label
 var pairing: Label
 var course_switch: Button
+var main_cards:Array[Button]=[]
+var main_page:=0
+var prior:Button
+var following:Button
 
 func setup_menu(host,house: String,venue: String) -> void:
 	ui=host
@@ -18,10 +22,9 @@ func setup_menu(host,house: String,venue: String) -> void:
 	title=venue
 	panel=ui.panel(self,Rect2(259,58,1082,784),WHITE,48,true)
 	panel.mouse_filter=Control.MOUSE_FILTER_STOP
-	ui.mark(panel,43,32,65,"chef",LIME,INK)
-	heading=ui.label(panel,Rect2(126,21,646,60),"Menu training",36,INK,860)
+	ui.mark(panel,273,23,55,"chef",LIME,INK)
+	heading=ui.label(panel,Rect2(345,21,680,60),"Menu training",36,INK,860)
 	show_status()
-	back=ui.button(panel,Rect2(811,20,221,57),"Training",leave,PALE,INK,18)
 	caption=ui.label(panel,Rect2(61,125,961,65),"Reading today's menu…",20,MID,660,CENTER)
 	caption.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	note=ui.label(panel,Rect2(61,665,952,85),"",18,GREEN,730,CENTER)
@@ -61,7 +64,7 @@ func leave() -> void:
 	else:
 		clear_area()
 		kind=""
-		back.text="Training"
+		back.text="Back to training"
 		caption.text="Reading today's menu…"
 		refresh_menu()
 
@@ -73,8 +76,9 @@ func menu() -> void:
 	status.text=ui.training_status()
 	options.clear()
 	cards.clear()
+	main_cards.clear()
 	side_cards.clear()
-	back.text="Training"
+	back.text="Back to training"
 	heading.text="Menu training"
 	caption.text="Pair a dish with a drink. Pick any station below to practice this order."
 	var row:=0
@@ -82,11 +86,18 @@ func menu() -> void:
 		var items: Array=catalog.mains if is_main else catalog.drinks
 		var choices: Array=catalog.choices if is_main else catalog.drinkChoices.duplicate()
 		if not is_main:choices.sort_custom(func(left,right):return left.weight>right.weight)
-		var span:=972./items.size()
+		var paged:bool=is_main and items.size()>3
+		var span:=294. if paged else 972./items.size()
+		if paged:
+			prior=ui.button(area,Rect2(0,0,38,106),"‹",_page.bind(-1),PALE,INK,25)
+			following=ui.button(area,Rect2(922,0,38,106),"›",_page.bind(1),PALE,INK,25)
+			prior.tooltip_text="Previous entrées"
+			following.tooltip_text="Next entrées"
 		var i:=0
 		for entry in choices:
 			if entry.id not in items:continue
-			var tile: Button=ui.button(area,Rect2(i*span,row*114,span-12,106),"",select.bind("menuId" if is_main else "drinkId",entry.id),PALE,INK)
+			var x:float=45+(i%3)*span if paged else i*span
+			var tile: Button=ui.button(area,Rect2(x,row*114,span-12,106),"",select.bind("menuId" if is_main else "drinkId",entry.id),PALE,INK)
 			var art:=Picture.new(catalog.get("variations",{}).get(entry.id,entry.id))
 			if is_main:
 				art.first_course=catalog.get("variations",{}).get("tomato","tomato")
@@ -94,9 +105,13 @@ func menu() -> void:
 				UI.place(tile,art,Rect2(6,12,85,82))
 			else:UI.place(tile,art,Rect2((span-12-66)/2.,1,66,52))
 			if is_main:
-				ui.label(tile,Rect2(94,8,span-110,32),entry.label,19,INK,830)
-				ui.label(tile,Rect2(94,39,span-110,28),entry.difficulty+"   ·   "+("2 courses" if entry.courses>1 else entry.crust),16,MID,680)
-				ui.label(tile,Rect2(94,67,span-110,30),Target.card(entry),15 if entry.has("firstCourse") else 16,GREEN,820)
+				main_cards.append(tile)
+				if entry.id==selection.menuId:main_page=floori(i/3.)
+				var title:Label=ui.label(tile,Rect2(94,1,span-110,50),entry.label,17,INK,830)
+				title.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+				title.add_theme_constant_override("line_spacing",0)
+				ui.label(tile,Rect2(94,47,span-110,25),entry.difficulty+"   ·   "+("2 courses" if entry.courses>1 else entry.crust),14,MID,680)
+				ui.label(tile,Rect2(94,71,span-110,29),Target.card(entry),13 if entry.has("firstCourse") else 16,GREEN,820)
 				tile.tooltip_text=Target.hint(entry)
 			else:
 				ui.label(tile,Rect2(2,51,span-16,26),entry.label,18,INK,820,CENTER)
@@ -104,6 +119,7 @@ func menu() -> void:
 			cards[entry.id]=tile
 			i+=1
 		row+=1
+	if main_cards.size()>3:_page(0)
 	if catalog.get("sides"):
 		ui.label(area,Rect2(0,227,140,50),"Side with main",17,INK,760,CENTER)
 		var span: float=828./catalog.sides.size()
@@ -130,6 +146,13 @@ func menu() -> void:
 		count.name="Count"
 		options[key]=b
 	select("menuId",selection.menuId)
+
+func _page(delta:int) -> void:
+	var last:=ceili(main_cards.size()/3.)-1
+	main_page=clampi(main_page+delta,0,last)
+	for i in main_cards.size():main_cards[i].visible=floori(i/3.)==main_page
+	prior.disabled=main_page==0
+	following.disabled=main_page==last
 
 func switch_course() -> void:
 	selection.course=3-int(selection.course)

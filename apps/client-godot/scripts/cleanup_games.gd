@@ -181,7 +181,7 @@ func _restock() -> void:
 		var slot:Rect2=sorting.slots[i]
 		var center:=slot.get_center()
 		var loaded:=sorting.drops.has(i)
-		var rim:=Color("d7523a") if i==wrong_slot and _time<wrong_until else MINT if sorting.over==i or loaded else INK
+		var rim:Color=Color("d7523a") if i==wrong_slot and _time<wrong_until else MINT if sorting.over==i or loaded else INK
 		_round(slot,SEA,26,rim,5)
 		_round(Rect2(center-Vector2(91,78),Vector2(182,130)),INK,13)
 		if loaded:_refill(_order[i],center-Vector2(0,13))

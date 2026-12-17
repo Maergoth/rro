@@ -1,4 +1,5 @@
 import type {Database} from "./types.js";
+import {includesTimer,invoiceDefinition} from "./equipment-ranks.js";
 import type {ContentRegistry} from "./content.js";
 import {monthBounds} from "./proration.js";
 import {newId} from "./database.js";
@@ -6,6 +7,61 @@ import {property} from "./plots.js";
 import {EGG_TIMER_ID} from "./work-gear.js";
 import {restaurantMenu} from "./menu.js";
 import {recordMenuUpkeep} from "./menu-upkeep.js";
+
+// Convert the one-per-house clock once, inside the database upgrade
+// transaction. A paid dial stays with one specific appliance until sold.
+export function installStationTimers(db:Database,registry:ContentRegistry){
+  const old=db.prepare("SELECT name FROM pragma_table_info('egg_timers')").all();
+  if(old.some(row=>row.name==="appliance_id"))return;
+  if(old.length)db.exec("ALTER TABLE egg_timers RENAME TO legacy_egg_timers");
+  db.exec(`
+    CREATE TABLE timer_retrofits(
+      appliance_id TEXT PRIMARY KEY REFERENCES object_instances(id) ON DELETE CASCADE
+    );
+    CREATE TABLE egg_timers(
+      shift_id TEXT NOT NULL REFERENCES service_shifts(id) ON DELETE CASCADE,
+      appliance_id TEXT NOT NULL REFERENCES object_instances(id) ON DELETE CASCADE,
+      character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+      grip TEXT NOT NULL,started_at INTEGER NOT NULL,due_at INTEGER,
+      PRIMARY KEY(shift_id,appliance_id)
+    );
+  `);
+  const stations=(house:string)=>db.prepare(`SELECT id,definition_id,equipment_rank FROM object_instances
+    WHERE restaurant_id=? ORDER BY placed_at,id`).all(house).flatMap(row=>{
+    const def=registry.furnitureById.get(String(row.definition_id));
+    return def?.burners || def?.id==="convection-oven"?
+      [{id:String(row.id),included:includesTimer(def,Number(row.equipment_rank))}]:[];
+  });
+  const installed=new Map<string,string>();
+  for(const item of db.prepare("SELECT id,restaurant_id FROM house_stock WHERE item_id=?").all(EGG_TIMER_ID)){
+    const house=String(item.restaurant_id);
+    const chosen=stations(house).find(s=>!s.included);
+    if(chosen && !installed.has(house)){
+      db.prepare("INSERT INTO timer_retrofits VALUES(?)").run(chosen.id);
+      installed.set(house,chosen.id);
+    }else{
+      // No place to mount it. Reverse only an actual previous payment.
+      const payment=db.prepare("SELECT amount_cents FROM ledger_entries WHERE restaurant_id=? AND reference_id=? AND category='closet-purchase'")
+        .get(house,item.id!);
+      if(payment && Number(payment.amount_cents)<0){
+        const cents=-Number(payment.amount_cents);
+        db.prepare("UPDATE restaurants SET treasury_cents=treasury_cents+? WHERE id=?").run(cents,house);
+        db.prepare(`INSERT INTO ledger_entries(id,restaurant_id,category,amount_cents,reference_type,reference_id,created_at)
+          VALUES(?,?,'timer-refund',?,'stock',?,?)`).run(newId("ledger"),house,cents,item.id!,Date.now());
+      }
+    }
+    db.prepare("DELETE FROM house_stock WHERE id=?").run(item.id!);
+  }
+  if(!old.length)return;
+  for(const row of db.prepare(`SELECT t.shift_id,s.restaurant_id FROM legacy_egg_timers t
+    JOIN service_shifts s ON s.id=t.shift_id WHERE s.state='open'`).all()){
+    const house=String(row.restaurant_id);
+    const station=installed.get(house)??stations(house).find(s=>s.included)?.id;
+    if(station)db.prepare(`INSERT INTO egg_timers SELECT shift_id,?,character_id,grip,started_at,due_at
+      FROM legacy_egg_timers WHERE shift_id=?`).run(station,row.shift_id!);
+  }
+  db.exec("DROP TABLE legacy_egg_timers");
+}
 
 // Changes to ownership start or end an interval. Moving a chair, putting a
 // vehicle in storage or lending out a tool never starts another charge.
@@ -44,8 +100,10 @@ export function installHouseStock(db:Database){
     }
   }
   const first=db.prepare("INSERT OR IGNORE INTO application_meta VALUES ('house_assets_v1',?)").run(String(Date.now())).changes;
+  if(db.prepare("INSERT OR IGNORE INTO application_meta VALUES ('ranked_equipment_invoices','1')").run().changes)
+    db.exec("DROP TRIGGER IF EXISTS bought_object_instances; DROP TRIGGER IF EXISTS replaced_object_instances");
   for(const [table,unit,sku] of [
-    ["house_stock","@id","@item_id"],["object_instances","@id","@definition_id"],
+    ["house_stock","@id","@item_id"],["object_instances","@id","(@definition_id||CASE WHEN @equipment_rank>1 THEN '#'||@equipment_rank ELSE '' END)"],
     ["restaurant_supplies","@restaurant_id||':'||@sku","@sku"],["lot_props","@id","@sku"],
     ["object_fittings","@object_id||':'||@slot","@sku"],
     ["parking_mounts","@restaurant_id||':'||@bay_index||':'||@slot","@sku"]
@@ -68,7 +126,22 @@ export function installHouseStock(db:Database){
   }
 }
 
-// Called within the same transaction as the owner's month-end solvency check.
+function monthlyRate(reg:ContentRegistry){
+  const rates=new Map(reg.supplies.flatMap(f=>f.variants.map(v=>[v.key,v.stats.monthlyCents??v.stats.upkeepCents??0] as const)));
+  return (source:string,sku:string)=>(source==="menu"?Number(sku)
+    :source==="house_stock"?reg.roleEquipmentById.get(sku)?.monthlyCents
+    :source==="object_instances"?invoiceDefinition(reg.furnitureById,sku)?.upkeepCents:rates.get(sku))??0;
+}
+
+// Full-month estimate at today's inventory. Actual statements prorate
+// ownership and keep any previous editions held earlier in the month.
+export function monthlyUpkeep(db:Database,reg:ContentRegistry,id:string){
+  const price=monthlyRate(reg);
+  return db.prepare("SELECT source,sku FROM house_assets WHERE restaurant_id=? AND released_at IS NULL")
+    .all(id).reduce((total,row)=>total+price(String(row.source),String(row.sku)),property(db,id).upkeepCents);
+}
+
+// Post inventory upkeep in the same transaction as the monthly statement.
 export function settleHouseStock(db:Database,reg:ContentRegistry,id:string,period:number,now:number) {
   const {start,end}=monthBounds(period);
   const since=Number(db.prepare("SELECT value FROM application_meta WHERE key='house_assets_v1'").get()!.value);
@@ -76,15 +149,11 @@ export function settleHouseStock(db:Database,reg:ContentRegistry,id:string,perio
   const opened=Number(db.prepare("SELECT opened_at FROM restaurants WHERE id=?").get(id)!.opened_at);
   const duration=end-start;
   let accrued=property(db,id).upkeepCents*Math.max(0,end-Math.max(start,since,opened));
-  const rates=new Map(reg.supplies.flatMap(f=>f.variants.map(v=>[v.key,v.stats.monthlyCents??v.stats.upkeepCents??0] as const)));
+  const price=monthlyRate(reg);
   for(const row of db.prepare(`SELECT source,sku,acquired_at,released_at FROM house_assets
     WHERE restaurant_id=? AND acquired_at<? AND (released_at IS NULL OR released_at>?)`).all(id,end,start)){
-    const sku=String(row.sku);
-    const price=row.source==="menu"?Number(sku)
-      :row.source==="house_stock"?reg.roleEquipmentById.get(sku)?.monthlyCents
-      :row.source==="object_instances"?reg.content.furniture.find(f=>f.id===sku)?.upkeepCents:rates.get(sku);
     const held=Math.min(end,Number(row.released_at??end))-Math.max(start,Number(row.acquired_at));
-    accrued+=(price??0)*Math.max(0,held);
+    accrued+=price(String(row.source),String(row.sku))*Math.max(0,held);
   }
   const charge=Math.round(accrued/duration);
   if(charge){

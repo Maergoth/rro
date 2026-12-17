@@ -1,12 +1,16 @@
 import {migrateOwnerRole} from "./ownership.js";
-import {migrateFreshness} from "./freshness.js";
+import {migrateFreshness,migrateProduceDays} from "./freshness.js";
+import {cuts} from "./protein-cuts.js";
 import {syncSites} from "./opponents.js";
-import {installHouseStock} from "./house-upkeep.js";
+import {replaceFlagship,seedVenues} from "./npc-venues.js";
+import {closeNpcJobs} from "./npc-jobs.js";
+import {installHouseStock,installStationTimers} from "./house-upkeep.js";
 import {migrateEditionIds,migratePersonalGear} from "./work-gear.js";
 import {migrateStyles} from "./style-shop.js";
 import {migrateVehicleTerms} from "./vehicle-terms.js";
+import {ensureAddresses} from "./district-lots.js";
 import {RESTED_XP_LIMIT} from "./rested-xp.js";
-import {worldDate} from "./calendar.js";
+import {auctionWindow,worldDate} from "./calendar.js";
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
@@ -15,7 +19,11 @@ import type { ContentRegistry } from "./content.js";
 import type { Database } from "./types.js";
 
 export const STARTER_SKILL_POINTS = 1;
+export const SKILL_POINT_XP = 100;
+// Each branch earns whole points independently. Spending a point never removes a level.
+export const LEVEL_FROM_ACTIONS = `${STARTER_SKILL_POINTS}+COALESCE(SUM(CAST(xp/${SKILL_POINT_XP} AS INTEGER)),0)`;
 export const STARTER_STAT_POINTS = 5;
+export const AUCTION_COPIES = 2;
 
 const CHARACTER_COLUMNS = `
   id TEXT PRIMARY KEY,
@@ -72,6 +80,76 @@ CREATE TABLE IF NOT EXISTS server_tips (
 );
 CREATE INDEX IF NOT EXISTS server_tips_by_worker ON server_tips(shift_id,character_id);`;
 
+const CUT_STORAGE = `
+CREATE TABLE IF NOT EXISTS protein_lots (
+  id INTEGER PRIMARY KEY,
+  restaurant_id TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+  order_id TEXT REFERENCES protein_orders(id) ON DELETE CASCADE,
+  protein TEXT NOT NULL CHECK (protein IN (${cuts.map(c=>"'"+c.protein+"'").join(",")})),
+  thickness INTEGER NOT NULL CHECK (thickness IN (-12,-6,0,6,12)),
+  portions INTEGER NOT NULL CHECK (portions > 0),
+  unit_cents INTEGER NOT NULL CHECK (unit_cents >= 0),
+  expires_at INTEGER,
+  reserved INTEGER NOT NULL DEFAULT 0,
+  hand_cut INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS protein_drawer ON protein_lots(restaurant_id,protein,thickness);
+CREATE TABLE IF NOT EXISTS protein_whole_lots (
+  id INTEGER PRIMARY KEY,
+  restaurant_id TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+  order_id TEXT REFERENCES protein_orders(id) ON DELETE CASCADE,
+  protein TEXT NOT NULL CHECK (protein IN (${cuts.map(c=>"'"+c.protein+"'").join(",")})),
+  units INTEGER NOT NULL CHECK (units > 0),
+  whole_cents INTEGER NOT NULL CHECK (whole_cents >= 0),
+  expires_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS protein_whole_stock ON protein_whole_lots(restaurant_id,protein);
+CREATE TABLE IF NOT EXISTS protein_prep_runs (
+  id TEXT PRIMARY KEY,
+  restaurant_id TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+  shift_id TEXT NOT NULL REFERENCES service_shifts(id) ON DELETE CASCADE,
+  character_id TEXT NOT NULL REFERENCES characters(id),
+  protein TEXT NOT NULL CHECK (protein IN (${cuts.map(c=>"'"+c.protein+"'").join(",")})),
+  result_json TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+`;
+
+const HOUSING_SCHEMA = `
+-- One private residence per character. Only the due-date index is scanned
+-- by the calendar. No running world entity is needed to maintain a home.
+CREATE TABLE IF NOT EXISTS player_housing (
+  character_id TEXT PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+  version INTEGER NOT NULL DEFAULT 0,
+  region_id TEXT REFERENCES regions(id),
+  listing_id TEXT,
+  tenure TEXT CHECK(tenure IN ('rent','own','family')),
+  price_cents INTEGER NOT NULL DEFAULT 0,
+  rent_cents INTEGER NOT NULL DEFAULT 0,
+  due_day INTEGER,
+  layout_json TEXT,
+  storage_json TEXT NOT NULL DEFAULT '[]',
+  bonuses_json TEXT NOT NULL DEFAULT '{}',
+  notice TEXT NOT NULL DEFAULT '',
+  CHECK ((tenure IS NULL) = (layout_json IS NULL)),
+  CHECK ((tenure IS 'rent') = (due_day IS NOT NULL)),
+  CHECK ((tenure IS 'family') = (listing_id IS 'family')),
+  CHECK (tenure IS NOT 'family' OR (price_cents=0 AND rent_cents=0 AND bonuses_json='{}'))
+);
+CREATE INDEX IF NOT EXISTS housing_renewals ON player_housing(due_day) WHERE due_day IS NOT NULL;
+CREATE TABLE IF NOT EXISTS households (
+  character_id TEXT PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+  revision INTEGER NOT NULL DEFAULT 0,
+  phone INTEGER NOT NULL DEFAULT 0,
+  provisions TEXT NOT NULL,
+  breakfast_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE TRIGGER IF NOT EXISTS release_home_address AFTER UPDATE OF tenure ON player_housing
+WHEN NEW.tenure IS NULL BEGIN DELETE FROM residential_sites WHERE character_id=NEW.character_id; END;
+CREATE TRIGGER IF NOT EXISTS clear_home_access AFTER UPDATE OF tenure ON player_housing
+WHEN NEW.tenure IS NULL BEGIN DELETE FROM home_access WHERE owner_id=OLD.character_id; END;
+`;
+
 const SCHEMA = `
 PRAGMA foreign_keys = ON;
 PRAGMA busy_timeout = 5000;
@@ -105,7 +183,6 @@ CREATE TABLE IF NOT EXISTS characters (${CHARACTER_COLUMNS});
 CREATE TABLE IF NOT EXISTS careers (
   character_id TEXT PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
   period INTEGER NOT NULL,
-  broke_months INTEGER NOT NULL DEFAULT 0,
   owner_defaults INTEGER NOT NULL DEFAULT 0,
   generation INTEGER NOT NULL DEFAULT 1,
   notice TEXT NOT NULL DEFAULT ''
@@ -135,6 +212,9 @@ CREATE TABLE IF NOT EXISTS drink_orders (
   perk TEXT NOT NULL, served INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS drink_limits ON drink_orders(shift_id,character_id,perk);
+CREATE TABLE IF NOT EXISTS pending_character_fees (
+  character_id TEXT PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS starting_builds (
   character_id TEXT PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
   created_at INTEGER NOT NULL
@@ -171,7 +251,8 @@ CREATE TABLE IF NOT EXISTS personal_ownership (
   source TEXT NOT NULL CHECK(source IN ('style','gear','vehicle')),
   item_id TEXT NOT NULL,
   occurred_at INTEGER NOT NULL,
-  delta INTEGER NOT NULL
+  delta INTEGER NOT NULL,
+  monthly_cents INTEGER
 );
 CREATE INDEX IF NOT EXISTS owned_by_worker ON personal_ownership(character_id,source,item_id,occurred_at);
 CREATE TABLE IF NOT EXISTS style_items (
@@ -184,6 +265,15 @@ CREATE TABLE IF NOT EXISTS style_items (
   PRIMARY KEY(character_id,item_id),
   UNIQUE(character_id,slot),
   CHECK ((slot IS NULL AND x IS NULL AND y IS NULL) OR (slot IS NOT NULL AND x IS NOT NULL AND y IS NOT NULL))
+);
+CREATE TABLE IF NOT EXISTS home_wardrobe_slots (
+  character_id TEXT NOT NULL, item_id TEXT NOT NULL,
+  wardrobe_id TEXT, hanger INTEGER,
+  PRIMARY KEY(character_id,item_id),
+  FOREIGN KEY(character_id,item_id) REFERENCES style_items(character_id,item_id) ON DELETE CASCADE,
+  UNIQUE(character_id,wardrobe_id,hanger),
+  CHECK ((wardrobe_id IS NULL AND hanger IS NULL) OR
+         (wardrobe_id IS NOT NULL AND hanger IS NOT NULL AND hanger BETWEEN 0 AND 5))
 );
 CREATE TABLE IF NOT EXISTS career_paths (
   character_id TEXT PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
@@ -313,6 +403,59 @@ CREATE TABLE IF NOT EXISTS regions (
   resources_json TEXT NOT NULL
 );
 
+${HOUSING_SCHEMA}
+CREATE TABLE IF NOT EXISTS residential_sites (
+  character_id TEXT PRIMARY KEY REFERENCES player_housing(character_id) ON DELETE CASCADE,
+  region_id TEXT NOT NULL REFERENCES regions(id),
+  area TEXT NOT NULL CHECK(area IN ('city','suburb','country')),
+  lot INTEGER NOT NULL,
+  site_id TEXT NOT NULL UNIQUE,
+  UNIQUE(region_id,lot)
+);
+CREATE TABLE IF NOT EXISTS street_chunks (
+  region_id TEXT NOT NULL REFERENCES regions(id),
+  x INTEGER NOT NULL, z INTEGER NOT NULL, buildings_json TEXT NOT NULL,
+  PRIMARY KEY(region_id,x,z)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS district_dealers (
+  region_id TEXT PRIMARY KEY REFERENCES regions(id) ON DELETE CASCADE,
+  first_lot INTEGER NOT NULL
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS street_parking (
+  character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  sku TEXT NOT NULL,
+  region_id TEXT NOT NULL REFERENCES regions(id),
+  x REAL NOT NULL, z REAL NOT NULL, yaw REAL NOT NULL,
+  garage_id TEXT REFERENCES residential_sites(site_id) ON DELETE CASCADE,
+  PRIMARY KEY(character_id,sku)
+);
+CREATE TRIGGER IF NOT EXISTS release_bike_parking AFTER DELETE ON starting_car_offers
+BEGIN DELETE FROM street_parking WHERE character_id=OLD.character_id AND sku='bike'; END;
+CREATE TABLE IF NOT EXISTS housing_receipts (
+  character_id TEXT NOT NULL REFERENCES player_housing(character_id) ON DELETE CASCADE,
+  version INTEGER NOT NULL,
+  occurred_at INTEGER NOT NULL,
+  description TEXT NOT NULL,
+  amount_cents INTEGER NOT NULL,
+  PRIMARY KEY(character_id,version)
+);
+
+-- Friend codes identify a recipient. Possession of a code never grants entry.
+CREATE TABLE IF NOT EXISTS home_codes (
+  character_id TEXT PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+  code TEXT NOT NULL UNIQUE
+);
+CREATE TABLE IF NOT EXISTS home_access (
+  owner_id TEXT NOT NULL REFERENCES player_housing(character_id) ON DELETE CASCADE,
+  visitor_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  -- NULL is a permanent key. Zero is a previous invitation or a consumed pass.
+  invite_until INTEGER,
+  can_move INTEGER NOT NULL CHECK(can_move IN (0,1)),
+  PRIMARY KEY(owner_id,visitor_id),
+  CHECK(owner_id<>visitor_id)
+);
+CREATE INDEX IF NOT EXISTS home_keyring ON home_access(visitor_id,invite_until);
+
 CREATE TABLE IF NOT EXISTS restaurants (
   id TEXT PRIMARY KEY,
   region_id TEXT NOT NULL REFERENCES regions(id),
@@ -335,12 +478,36 @@ CREATE TABLE IF NOT EXISTS restaurants (
   closed_at INTEGER
 );
 
+CREATE TABLE IF NOT EXISTS property_exteriors (
+  home_id TEXT UNIQUE REFERENCES residential_sites(site_id) ON DELETE CASCADE,
+  restaurant_id TEXT UNIQUE REFERENCES restaurants(id) ON DELETE CASCADE,
+  version INTEGER NOT NULL,
+  design TEXT NOT NULL,
+  CHECK((home_id IS NULL)<>(restaurant_id IS NULL))
+);
 CREATE TABLE IF NOT EXISTS restaurant_supplies (
   restaurant_id TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
   sku TEXT NOT NULL,
   bay TEXT,
   PRIMARY KEY (restaurant_id, sku),
   UNIQUE (restaurant_id, bay)
+);
+
+CREATE TABLE IF NOT EXISTS company_access (
+  restaurant_id TEXT PRIMARY KEY REFERENCES restaurants(id) ON DELETE CASCADE,
+  salt TEXT NOT NULL, password_hash TEXT NOT NULL, grants TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS reset_company_access AFTER UPDATE OF owner_character_id,is_npc ON restaurants
+WHEN OLD.owner_character_id IS NOT NEW.owner_character_id OR OLD.is_npc<>NEW.is_npc
+BEGIN
+  DELETE FROM company_access WHERE restaurant_id=NEW.id;
+END;
+CREATE TABLE IF NOT EXISTS company_logins (
+  restaurant_id TEXT NOT NULL REFERENCES company_access(restaurant_id) ON DELETE CASCADE,
+  session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  shift_id TEXT NOT NULL, character_id TEXT NOT NULL, expires_at INTEGER NOT NULL,
+  FOREIGN KEY (shift_id,character_id) REFERENCES shift_presences(service_shift_id,character_id) ON DELETE CASCADE,
+  PRIMARY KEY(restaurant_id,session_id)
 );
 
 CREATE TABLE IF NOT EXISTS supply_shipments (
@@ -399,6 +566,20 @@ CREATE TABLE IF NOT EXISTS personal_vehicles (
   PRIMARY KEY(character_id,sku)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS one_commuter ON personal_vehicles(character_id) WHERE selected=1;
+CREATE TABLE IF NOT EXISTS vehicle_contracts (
+  character_id TEXT NOT NULL, sku TEXT NOT NULL,
+  edition INTEGER NOT NULL DEFAULT 0 CHECK(edition BETWEEN 0 AND 3),
+  price INTEGER NOT NULL CHECK(price>=0),
+  damage INTEGER NOT NULL DEFAULT 0 CHECK(damage BETWEEN 0 AND 100),
+  last_impact INTEGER NOT NULL DEFAULT 0,
+  payment INTEGER NOT NULL DEFAULT 0 CHECK(payment>=0),
+  balance INTEGER NOT NULL DEFAULT 0 CHECK(balance>=0),
+  start_period INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY(character_id,sku),
+  FOREIGN KEY(character_id,sku) REFERENCES personal_vehicles(character_id,sku) ON DELETE CASCADE
+);
+CREATE TRIGGER IF NOT EXISTS release_street_parking AFTER DELETE ON personal_vehicles
+BEGIN DELETE FROM street_parking WHERE character_id=OLD.character_id AND sku=OLD.sku; END;
 CREATE TABLE IF NOT EXISTS personal_trips (
   character_id TEXT PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
   restaurant_id TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
@@ -422,6 +603,7 @@ CREATE TABLE IF NOT EXISTS floor_cells (
   updated_at INTEGER NOT NULL,
   PRIMARY KEY(restaurant_id, grid_x, grid_y)
 );
+CREATE INDEX IF NOT EXISTS restroom_cells ON floor_cells(restaurant_id) WHERE room_tag='restroom';
 
 CREATE TABLE IF NOT EXISTS wall_edges (
   id TEXT PRIMARY KEY,
@@ -450,6 +632,58 @@ CREATE TABLE IF NOT EXISTS object_instances (
   placed_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
+-- Most room reads follow placement order. Bar availability is checked even
+-- at houses with no well, so index only the small set of matching objects.
+CREATE INDEX IF NOT EXISTS object_instances_layout ON object_instances(restaurant_id,placed_at);
+CREATE INDEX IF NOT EXISTS object_instances_bar ON object_instances(restaurant_id) WHERE definition_id='bar-well';
+
+CREATE TABLE IF NOT EXISTS equipment_purchases (
+  restaurant_id TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+  rotation INTEGER NOT NULL,
+  definition_id TEXT NOT NULL,
+  PRIMARY KEY(restaurant_id,rotation,definition_id)
+);
+CREATE TABLE IF NOT EXISTS equipment_rewards (
+  shift_id TEXT PRIMARY KEY REFERENCES service_shifts(id) ON DELETE CASCADE,
+  restaurant_id TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+  definition_id TEXT,
+  claimed_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS outstanding_equipment ON equipment_rewards(restaurant_id,definition_id) WHERE claimed_at IS NULL AND definition_id IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS side_batches (
+  id TEXT PRIMARY KEY,
+  shift_id TEXT NOT NULL REFERENCES service_shifts(id) ON DELETE CASCADE,
+  side_id TEXT NOT NULL,
+  worker_id TEXT NOT NULL,
+  amount INTEGER NOT NULL CHECK(amount BETWEEN 1 AND 26),
+  remaining INTEGER NOT NULL CHECK(remaining BETWEEN 1 AND amount),
+  started_at INTEGER NOT NULL,
+  ready_at INTEGER NOT NULL,
+  held_at INTEGER,
+  quality REAL NOT NULL DEFAULT 100 CHECK(quality BETWEEN 0 AND 100),
+  grill_id TEXT,
+  position INTEGER,
+  burner INTEGER,
+  storage_id TEXT,
+  CHECK(storage_id IS NOT NULL OR amount<=4),
+  CHECK(held_at IS NOT NULL OR (grill_id IS NOT NULL AND burner>0 AND position>0))
+);
+CREATE INDEX IF NOT EXISTS side_shift ON side_batches(shift_id);
+CREATE UNIQUE INDEX IF NOT EXISTS side_burner ON side_batches(shift_id,grill_id,position) WHERE held_at IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS side_well ON side_batches(shift_id,storage_id,side_id) WHERE storage_id IS NOT NULL;
+
+-- Handhelds supplement fixed terminals. A lapsed subscription must leave
+-- a usable counter and never change the occupied floor mid-shift.
+DROP TRIGGER IF EXISTS replace_included_terminals;
+CREATE TABLE IF NOT EXISTS handheld_pos (
+  restaurant_id TEXT PRIMARY KEY,
+  sku TEXT NOT NULL DEFAULT 'service-tablets' CHECK(sku='service-tablets'),
+  billing_day INTEGER NOT NULL CHECK(billing_day BETWEEN 1 AND 31),
+  paid_until INTEGER NOT NULL,
+  auto_renew INTEGER NOT NULL CHECK(auto_renew IN (0,1)),
+  FOREIGN KEY(restaurant_id,sku) REFERENCES restaurant_supplies(restaurant_id,sku) ON DELETE CASCADE
+);
 
 CREATE TABLE IF NOT EXISTS object_fittings (
   object_id TEXT NOT NULL REFERENCES object_instances(id) ON DELETE CASCADE,
@@ -469,6 +703,7 @@ CREATE TABLE IF NOT EXISTS service_shifts (
   manual_close INTEGER NOT NULL DEFAULT 0 CHECK(manual_close IN (0,1)),
   door_locked INTEGER NOT NULL DEFAULT 0 CHECK(door_locked IN (0,1)),
   opened_at INTEGER NOT NULL,
+  dining_since INTEGER,
   closes_at INTEGER NOT NULL,
   closed_at INTEGER,
   version INTEGER NOT NULL DEFAULT 1
@@ -479,14 +714,6 @@ CREATE TABLE IF NOT EXISTS restaurant_wages (
   role_id TEXT NOT NULL,
   cents INTEGER NOT NULL CHECK(cents BETWEEN 1000 AND 7500),
   PRIMARY KEY(restaurant_id,role_id)
-);
-
-CREATE TABLE IF NOT EXISTS egg_timers (
-  shift_id TEXT PRIMARY KEY REFERENCES service_shifts(id) ON DELETE CASCADE,
-  character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
-  grip TEXT NOT NULL,
-  started_at INTEGER NOT NULL,
-  due_at INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS training_months (
@@ -517,6 +744,7 @@ CREATE TABLE IF NOT EXISTS shift_work (
   closing_units INTEGER NOT NULL DEFAULT 0,
   pending_ms INTEGER NOT NULL DEFAULT 0,
   pending_tips INTEGER NOT NULL DEFAULT 0,
+  pending_rates_json TEXT,
   last_pay_json TEXT,
   owner_ms INTEGER NOT NULL DEFAULT 0,
   step_count INTEGER NOT NULL DEFAULT 0,
@@ -725,6 +953,11 @@ BEGIN
   UPDATE worker_recovery SET spot=NULL,ready_at=0,shift_id=NULL
     WHERE worker=OLD.character_id AND shift_id=OLD.service_shift_id;
 END;
+CREATE TRIGGER IF NOT EXISTS end_company_login AFTER UPDATE OF left_at,joined_at,kind ON shift_presences
+WHEN NEW.left_at IS NOT NULL OR NEW.kind<>'employee' OR NEW.joined_at<>OLD.joined_at
+BEGIN
+  DELETE FROM company_logins WHERE shift_id=OLD.service_shift_id AND character_id=OLD.character_id;
+END;
 
 CREATE TABLE IF NOT EXISTS character_mutes (
   character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
@@ -776,6 +1009,7 @@ CREATE TABLE IF NOT EXISTS parties (
 );
 
 CREATE INDEX IF NOT EXISTS market_visits ON parties(party_kind,created_at,service_shift_id);
+CREATE INDEX IF NOT EXISTS party_visitor ON parties(service_shift_id,guest_character_id) WHERE guest_character_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS active_visit_deadlines ON parties(service_shift_id,created_at)
   WHERE departed_at IS NULL AND state<>'walked-out';
 
@@ -785,9 +1019,20 @@ CREATE TABLE IF NOT EXISTS host_rotation (
   shift_id TEXT NOT NULL REFERENCES service_shifts(id) ON DELETE CASCADE,
   server_id TEXT,
   greeter_id TEXT,
+  last_visit_at INTEGER,
   greeter_name TEXT
 );
 CREATE INDEX IF NOT EXISTS host_turns ON host_rotation(shift_id,turn);
+CREATE TABLE IF NOT EXISTS shift_sections (
+  shift_id TEXT PRIMARY KEY REFERENCES service_shifts(id) ON DELETE CASCADE,
+  revision INTEGER NOT NULL,
+  assignments_json TEXT
+);
+CREATE TABLE IF NOT EXISTS shift_table_blocks (
+  shift_id TEXT NOT NULL REFERENCES service_shifts(id) ON DELETE CASCADE,
+  object_id TEXT NOT NULL REFERENCES object_instances(id) ON DELETE CASCADE,
+  PRIMARY KEY(shift_id,object_id)
+);
 
 CREATE TABLE IF NOT EXISTS market_estimates (
   restaurant_id TEXT PRIMARY KEY REFERENCES restaurants(id) ON DELETE CASCADE,
@@ -808,6 +1053,7 @@ CREATE TABLE IF NOT EXISTS shift_dishware (
   id INTEGER PRIMARY KEY,
   shift_id TEXT NOT NULL REFERENCES service_shifts(id) ON DELETE CASCADE,
   party_id TEXT,
+  setting_id TEXT,
   plated_at INTEGER NOT NULL,
   residue TEXT NOT NULL,
   location TEXT NOT NULL CHECK(location IN ('table','tub','pit')),
@@ -851,6 +1097,7 @@ CREATE TABLE IF NOT EXISTS guest_restroom (
   party_id TEXT NOT NULL REFERENCES parties(id) ON DELETE CASCADE,
   seat INTEGER NOT NULL,
   due_at INTEGER NOT NULL,
+  stall_index INTEGER NOT NULL DEFAULT 0 CHECK(stall_index>=0),
   started_at INTEGER,
   used_at INTEGER,
   PRIMARY KEY(party_id,seat)
@@ -905,6 +1152,55 @@ CREATE TABLE IF NOT EXISTS service_tasks (
   completed_at INTEGER
 );
 
+CREATE TABLE IF NOT EXISTS bar_menu (
+  restaurant_id TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+  item TEXT NOT NULL, price INTEGER NOT NULL, enabled INTEGER NOT NULL,
+  PRIMARY KEY(restaurant_id,item)
+);
+CREATE TABLE IF NOT EXISTS bar_stock (
+  restaurant_id TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+  item TEXT NOT NULL,
+  loaded INTEGER NOT NULL CHECK(loaded>=0),
+  reserve INTEGER NOT NULL CHECK(reserve>=0),
+  incoming INTEGER NOT NULL DEFAULT 0,
+  arrives_at INTEGER,
+  PRIMARY KEY(restaurant_id,item)
+);
+CREATE TABLE IF NOT EXISTS bar_ids (
+  party_id TEXT NOT NULL REFERENCES parties(id) ON DELETE CASCADE,
+  seat INTEGER NOT NULL,
+  age INTEGER NOT NULL,
+  checked_by TEXT NOT NULL,
+  PRIMARY KEY(party_id,seat)
+);
+CREATE TABLE IF NOT EXISTS bar_glasses (
+  id TEXT PRIMARY KEY,
+  shift_id TEXT NOT NULL REFERENCES service_shifts(id) ON DELETE CASCADE,
+  party_id TEXT NOT NULL REFERENCES parties(id) ON DELETE CASCADE,
+  seat INTEGER NOT NULL,
+  source TEXT REFERENCES service_tasks(id) ON DELETE CASCADE,
+  tray TEXT REFERENCES service_tasks(id) ON DELETE SET NULL,
+  recipe TEXT NOT NULL,
+  price INTEGER NOT NULL,
+  ordered_at INTEGER NOT NULL,
+  due_at INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'waiting',
+  server TEXT,
+  well TEXT,
+  slot INTEGER,
+  mixer TEXT,
+  started INTEGER,
+  mixed_at INTEGER,
+  score INTEGER,
+  served_at INTEGER,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  UNIQUE(source,seat)
+);
+CREATE INDEX IF NOT EXISTS bar_active ON bar_glasses(shift_id,status,due_at);
+CREATE INDEX IF NOT EXISTS bar_party ON bar_glasses(party_id,seat);
+CREATE UNIQUE INDEX IF NOT EXISTS bar_rail ON bar_glasses(well,slot) WHERE status='ready';
+CREATE UNIQUE INDEX IF NOT EXISTS bar_mixing ON bar_glasses(well) WHERE status='mixing';
+CREATE UNIQUE INDEX IF NOT EXISTS bar_worker ON bar_glasses(shift_id,mixer) WHERE status='mixing';
 CREATE TABLE IF NOT EXISTS incidents (
   id TEXT PRIMARY KEY,
   service_shift_id TEXT NOT NULL REFERENCES service_shifts(id) ON DELETE CASCADE,
@@ -947,25 +1243,7 @@ CREATE TABLE IF NOT EXISTS protein_orders (
 CREATE INDEX IF NOT EXISTS protein_orders_due ON protein_orders(restaurant_id,due_at)
   WHERE delivered_at IS NULL;
 
-CREATE TABLE IF NOT EXISTS protein_lots (
-  id INTEGER PRIMARY KEY,
-  restaurant_id TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
-  order_id TEXT REFERENCES protein_orders(id) ON DELETE CASCADE,
-  protein TEXT NOT NULL CHECK (protein IN ('patty','steak','medallion')),
-  thickness INTEGER NOT NULL CHECK (thickness IN (-12,-6,0,6,12)),
-  portions INTEGER NOT NULL CHECK (portions > 0),
-  unit_cents INTEGER NOT NULL CHECK (unit_cents >= 0)
-);
-CREATE INDEX IF NOT EXISTS protein_drawer ON protein_lots(restaurant_id,protein,thickness);
-CREATE TABLE IF NOT EXISTS protein_whole_lots (
-  id INTEGER PRIMARY KEY,
-  restaurant_id TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
-  order_id TEXT REFERENCES protein_orders(id) ON DELETE CASCADE,
-  protein TEXT NOT NULL CHECK (protein IN ('patty','steak','medallion')),
-  units INTEGER NOT NULL CHECK (units > 0),
-  whole_cents INTEGER NOT NULL CHECK (whole_cents >= 0)
-);
-CREATE INDEX IF NOT EXISTS protein_whole_stock ON protein_whole_lots(restaurant_id,protein);
+${CUT_STORAGE}
 CREATE TABLE IF NOT EXISTS ingredient_lots (
   id INTEGER PRIMARY KEY,
   restaurant_id TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
@@ -973,6 +1251,8 @@ CREATE TABLE IF NOT EXISTS ingredient_lots (
   ingredient TEXT NOT NULL CHECK (ingredient IN ('tomato','basil','onion','cheese')),
   quantity INTEGER NOT NULL CHECK (quantity > 0),
   expires_at INTEGER,
+  prep_day INTEGER,
+  whole INTEGER NOT NULL DEFAULT 0,
   unit_cents INTEGER NOT NULL CHECK (unit_cents >= 0)
 );
 CREATE INDEX IF NOT EXISTS ingredient_stock ON ingredient_lots(restaurant_id,ingredient,expires_at);
@@ -992,20 +1272,12 @@ CREATE TABLE IF NOT EXISTS prep_waste (
   cost_cents INTEGER NOT NULL,
   PRIMARY KEY (restaurant_id,item)
 );
-CREATE TABLE IF NOT EXISTS protein_prep_runs (
-  id TEXT PRIMARY KEY,
-  restaurant_id TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
-  shift_id TEXT NOT NULL REFERENCES service_shifts(id) ON DELETE CASCADE,
-  character_id TEXT NOT NULL REFERENCES characters(id),
-  protein TEXT NOT NULL CHECK (protein IN ('patty','steak','medallion')),
-  result_json TEXT NOT NULL,
-  created_at INTEGER NOT NULL
-);
 CREATE TABLE IF NOT EXISTS npc_protein_deliveries (
   restaurant_id TEXT PRIMARY KEY REFERENCES restaurants(id) ON DELETE CASCADE,
   day INTEGER NOT NULL,
   whole_seeded INTEGER NOT NULL DEFAULT 0,
-  ingredients_seeded INTEGER NOT NULL DEFAULT 0
+  ingredients_seeded INTEGER NOT NULL DEFAULT 0,
+  menu_seeded INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS restaurant_menus (
@@ -1031,6 +1303,41 @@ CREATE TABLE IF NOT EXISTS dining_visits (
   revision INTEGER NOT NULL DEFAULT 0
 );
 
+-- A guest can refuse several items, but has only one vote on the visit.
+CREATE TABLE IF NOT EXISTS order_refusals (
+  party_id TEXT NOT NULL REFERENCES parties(id) ON DELETE CASCADE,
+  task_id TEXT NOT NULL REFERENCES service_tasks(id) ON DELETE CASCADE,
+  item_index INTEGER NOT NULL,
+  seat INTEGER NOT NULL,
+  label TEXT NOT NULL,
+  ordered_at INTEGER NOT NULL,
+  refused_at INTEGER NOT NULL,
+  credit_cents INTEGER NOT NULL,
+  PRIMARY KEY(party_id,task_id,item_index)
+);
+CREATE INDEX IF NOT EXISTS active_item_clocks ON service_tasks(
+  COALESCE(json_extract(context_json,'$.originalOrderedAt'),json_extract(context_json,'$.drinkOrderedAt'),
+           json_extract(context_json,'$.calledAt'),json_extract(context_json,'$.orderedAt'),created_at))
+  WHERE party_id IS NOT NULL AND (state IN ('open','claimed','deferred') OR
+    (state='completed' AND json_extract(context_json,'$.waitingForPair')=1));
+CREATE TABLE IF NOT EXISTS pos_checks (
+  party_id TEXT PRIMARY KEY REFERENCES parties(id) ON DELETE CASCADE,
+  discount_cents INTEGER NOT NULL DEFAULT 0 CHECK(discount_cents>=0),
+  percent INTEGER NOT NULL DEFAULT 0 CHECK(percent IN (0,5,10,20)),
+  discounted_by TEXT,
+  printed_at INTEGER,
+  printed_cents INTEGER
+);
+CREATE TABLE IF NOT EXISTS checkin_requests (
+  party_id TEXT PRIMARY KEY REFERENCES parties(id) ON DELETE CASCADE,
+  worker TEXT NOT NULL,
+  delivery_id TEXT NOT NULL,
+  seat INTEGER NOT NULL,
+  dish TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK(kind IN ('remake','credit')),
+  credit_cents INTEGER NOT NULL,
+  resolved_at INTEGER
+);
 CREATE TABLE IF NOT EXISTS service_recoveries (
   party_id TEXT PRIMARY KEY REFERENCES parties(id) ON DELETE CASCADE,
   character_id TEXT NOT NULL REFERENCES characters(id),
@@ -1131,6 +1438,8 @@ CREATE INDEX IF NOT EXISTS idx_sales_by_house ON ledger_entries(restaurant_id,cr
 CREATE INDEX IF NOT EXISTS presences_shift_idx ON shift_presences(service_shift_id, left_at);
 CREATE INDEX IF NOT EXISTS tasks_shift_idx ON service_tasks(service_shift_id, state, owner_role_id, priority);
 CREATE INDEX IF NOT EXISTS tasks_party_idx ON service_tasks(party_id,state,owner_role_id);
+CREATE INDEX IF NOT EXISTS host_seatings ON service_tasks(service_shift_id,completed_at,party_id)
+  WHERE activity_id='host-busser-arrival-dialogue';
 CREATE INDEX IF NOT EXISTS evidence_party_idx ON review_evidence(party_id, dimension);
 `;
 
@@ -1143,6 +1452,32 @@ function migrateRoster(db:Database) {
   if(legacy)db.exec("PRAGMA foreign_keys=OFF");
   try {
     transaction(db,()=>{
+      // Before pooling, a character's displayed cash included the same shared
+      // amount on every row. Only the private portions are additive. Removing
+      // the old column in this transaction makes the transfer a one-time upgrade.
+      const reserves=db.prepare("SELECT 1 FROM pragma_table_info('characters') WHERE name='personal_cents'").get();
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS account_wallets (
+          account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+          cash_cents INTEGER NOT NULL
+        );
+        INSERT OR IGNORE INTO account_wallets(account_id,cash_cents)
+          SELECT account_id,${reserves?"cash_cents-personal_cents":"cash_cents"}
+          FROM characters ORDER BY created_at,rowid;
+      `);
+      if(reserves)db.exec(`
+        DROP TRIGGER IF EXISTS roster_reserve_guard;
+        DROP TRIGGER IF EXISTS roster_reserve_created;
+        DROP TRIGGER IF EXISTS roster_reserve_returned;
+        DROP TRIGGER IF EXISTS roster_cash_changed;
+        DROP TRIGGER IF EXISTS wallet_cash_changed;
+        DROP TRIGGER IF EXISTS roster_wallet_required;
+        UPDATE account_wallets SET cash_cents=cash_cents+COALESCE((
+          SELECT SUM(personal_cents) FROM characters WHERE account_id=account_wallets.account_id),0);
+        ALTER TABLE characters DROP COLUMN personal_cents;
+        UPDATE characters SET cash_cents=(
+          SELECT cash_cents FROM account_wallets WHERE account_id=characters.account_id);
+      `);
       if(legacy) {
         db.exec(`CREATE TABLE roster_upgrade (${CHARACTER_COLUMNS})`);
         const names=db.prepare("SELECT name FROM pragma_table_info('characters')").all().map(r=>'"'+String(r.name).replaceAll('"','""')+'"').join(",");
@@ -1152,24 +1487,20 @@ function migrateRoster(db:Database) {
       }
       if(!db.prepare("SELECT 1 FROM pragma_table_info('sessions') WHERE name='character_id'").get())
         db.exec("ALTER TABLE sessions ADD COLUMN character_id TEXT REFERENCES characters(id) ON DELETE CASCADE");
-      // Older saves have exactly one wallet per account. Keep the cents already
-      // earned or spent. Existing pay and debit code can still target a worker
-      // by id, while the guarded triggers mirror the one account balance.
+      // Pay and purchase paths can still target a character by id. Every
+      // character mirrors exactly the same cash, including on the last cent.
       db.exec(`
         CREATE INDEX IF NOT EXISTS roster_account ON characters(account_id,created_at);
         UPDATE sessions SET character_id=(SELECT id FROM characters WHERE account_id=sessions.account_id
           ORDER BY created_at,rowid LIMIT 1) WHERE character_id IS NULL;
-        CREATE TABLE IF NOT EXISTS account_wallets (
-          account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
-          cash_cents INTEGER NOT NULL
-        );
-        INSERT OR IGNORE INTO account_wallets(account_id,cash_cents)
-          SELECT account_id,cash_cents FROM characters ORDER BY created_at,rowid;
         CREATE TRIGGER IF NOT EXISTS roster_cash_changed AFTER UPDATE OF cash_cents ON characters
           WHEN NEW.cash_cents<>OLD.cash_cents BEGIN
           UPDATE account_wallets SET cash_cents=NEW.cash_cents
             WHERE account_id=NEW.account_id AND cash_cents<>NEW.cash_cents;
         END;
+        CREATE TRIGGER IF NOT EXISTS wallet_cash_valid BEFORE UPDATE OF cash_cents ON account_wallets
+          WHEN NEW.cash_cents<0 OR typeof(NEW.cash_cents)<>'integer'
+          BEGIN SELECT RAISE(ABORT,'Invalid shared balance'); END;
         CREATE TRIGGER IF NOT EXISTS wallet_cash_changed AFTER UPDATE OF cash_cents ON account_wallets
           WHEN NEW.cash_cents<>OLD.cash_cents BEGIN
           UPDATE characters SET cash_cents=NEW.cash_cents
@@ -1218,10 +1549,31 @@ function migrateAttributes(db:Database) {
   for (const stat of new Set(["stamina",...Object.values(replacements)])) fill.run(stat);
 }
 
+// The roster reads characters.level directly. Keep it in step with mastery
+// for tickets, prep, resets and imported progress in the same transaction.
+function trackCharacterLevels(db:Database) {
+  const sync=`UPDATE characters SET level=(SELECT ${LEVEL_FROM_ACTIONS} FROM action_progress WHERE character_id=characters.id)`;
+  if(db.prepare("INSERT OR IGNORE INTO application_meta VALUES('skill_point_levels','1')").run().changes)
+    db.exec(sync);
+  db.exec(`
+    CREATE TEMP TRIGGER action_level_insert AFTER INSERT ON main.action_progress BEGIN
+      ${sync} WHERE id=NEW.character_id;
+    END;
+    CREATE TEMP TRIGGER action_level_update AFTER UPDATE OF xp,character_id ON main.action_progress
+    WHEN OLD.character_id<>NEW.character_id OR OLD.xp/${SKILL_POINT_XP}<>NEW.xp/${SKILL_POINT_XP} BEGIN
+      ${sync} WHERE id IN (OLD.character_id,NEW.character_id);
+    END;
+    CREATE TEMP TRIGGER action_level_delete AFTER DELETE ON main.action_progress BEGIN
+      ${sync} WHERE id=OLD.character_id;
+    END;`);
+}
+
 // Track changes in unit count in the transaction that acquires or releases
 // the item. Equipping, moving, parking or selecting it never adds a unit.
 function trackPersonalOwnership(db:Database) {
   db.function("ownership_time_ms",()=>Date.now());
+  if(!db.prepare("SELECT 1 FROM pragma_table_info('personal_ownership') WHERE name='monthly_cents'").get())
+    db.exec("ALTER TABLE personal_ownership ADD COLUMN monthly_cents INTEGER");
   const first=db.prepare("INSERT OR IGNORE INTO application_meta(key,value) VALUES('personal_ownership_v1','1')").run().changes;
   for(const [table,source,key] of [
     ["style_items","style","item_id"],["character_inventory","gear","item_id"],["personal_vehicles","vehicle","sku"]
@@ -1230,22 +1582,52 @@ function trackPersonalOwnership(db:Database) {
     // Existing stacks have an acquisition date. Older style and garage
     // records have no purchase time, so carry them in as opening balances.
     if(first)db.exec(`INSERT INTO personal_ownership
-      SELECT character_id,'${source}',${key},${stack?"acquired_at,quantity":"0,1"} FROM ${table}`);
+      SELECT character_id,'${source}',${key},${stack?"acquired_at,quantity":"0,1"},NULL FROM ${table}`);
     db.exec(`
       CREATE TEMP TRIGGER ${source}_acquired AFTER INSERT ON main.${table} BEGIN
         INSERT INTO personal_ownership VALUES(NEW.character_id,'${source}',NEW.${key},
-          ${stack?"NEW.acquired_at,NEW.quantity":"ownership_time_ms(),1"});
+          ${stack?"NEW.acquired_at,NEW.quantity":"ownership_time_ms(),1"},NULL);
       END;
       CREATE TEMP TRIGGER ${source}_released AFTER DELETE ON main.${table}
       WHEN EXISTS(SELECT 1 FROM personal_ownership WHERE character_id=OLD.character_id) BEGIN
         INSERT INTO personal_ownership VALUES(OLD.character_id,'${source}',OLD.${key},
-          ownership_time_ms(),-${stack?"OLD.quantity":"1"});
+          ownership_time_ms(),-${stack?"OLD.quantity":"1"},NULL);
       END;`);
   }
   db.exec(`CREATE TEMP TRIGGER gear_quantity AFTER UPDATE OF quantity ON main.character_inventory
     WHEN NEW.quantity<>OLD.quantity BEGIN
       INSERT INTO personal_ownership VALUES(NEW.character_id,'gear',NEW.item_id,
-        NEW.updated_at,NEW.quantity-OLD.quantity);
+        NEW.updated_at,NEW.quantity-OLD.quantity,NULL);
+    END;`);
+}
+
+function trackAccountWeeks(db:Database) {
+  const today=worldDate().ordinal;
+  transaction(db,()=>{
+    db.prepare("INSERT OR IGNORE INTO application_meta(key,value) VALUES('account_solvency_since',?)")
+      .run(String(today));
+    if(!db.prepare("SELECT 1 FROM pragma_table_info('account_wallets') WHERE name='empty_since'").get()){
+      db.exec(`ALTER TABLE account_wallets ADD COLUMN empty_since INTEGER;
+        ALTER TABLE account_wallets ADD COLUMN broke_weeks INTEGER NOT NULL DEFAULT 0;`);
+      // A prior per-worker save was entirely broke only from the last
+      // worker's zero crossing. Never import treasury or monthly strikes.
+      if(db.prepare("SELECT 1 FROM pragma_table_info('careers') WHERE name='wallet_empty_since'").get()){
+        db.exec(`UPDATE account_wallets SET empty_since=(
+            SELECT MAX(a.wallet_empty_since) FROM characters c LEFT JOIN careers a ON a.character_id=c.id
+            WHERE c.account_id=account_wallets.account_id HAVING COUNT(*)=COUNT(a.wallet_empty_since))
+          WHERE cash_cents=0`);
+      }
+    }
+    db.exec(`UPDATE account_wallets SET empty_since=NULL,broke_weeks=0
+      WHERE cash_cents>0 AND (empty_since IS NOT NULL OR broke_weeks<>0)`);
+    db.prepare("UPDATE account_wallets SET empty_since=? WHERE cash_cents=0 AND empty_since IS NULL").run(today);
+  });
+  db.exec(`CREATE TEMP TRIGGER account_funds_changed AFTER UPDATE OF cash_cents ON main.account_wallets
+    WHEN (NEW.cash_cents=0)<>(OLD.cash_cents=0) BEGIN
+      UPDATE account_wallets SET broke_weeks=0,empty_since=CASE WHEN NEW.cash_cents=0 THEN
+        (SELECT MAX(CAST(value AS INTEGER)) FROM application_meta
+          WHERE key IN ('accounting_day','account_solvency_since')) END
+      WHERE account_id=NEW.account_id;
     END;`);
 }
 
@@ -1253,6 +1635,23 @@ export function createDatabase(path: string, registry: ContentRegistry): Databas
   if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path);
   db.exec(SCHEMA);
+  // Widen the tenure constraint in place. Preserve addresses, keys, receipts
+  // and garages that would otherwise cascade on dropping the old parent.
+  const homes=db.prepare("SELECT sql FROM sqlite_schema WHERE type='table' AND name='player_housing'").get()!;
+  if(!String(homes.sql).includes("'family'")){
+    db.exec("PRAGMA foreign_keys=OFF");
+    try {
+      transaction(db,()=>{
+        db.exec(`
+          CREATE TEMP TABLE preserved_homes AS SELECT * FROM player_housing;
+          DROP TABLE player_housing;
+          ${HOUSING_SCHEMA}
+          INSERT INTO player_housing SELECT * FROM preserved_homes;
+          DROP TABLE preserved_homes;`);
+        if(db.prepare("PRAGMA foreign_key_check").get())throw new Error("Housing migration could not preserve all references.");
+      });
+    } finally { db.exec("PRAGMA foreign_keys=ON"); }
+  }
   // Widen the former 20% ceiling for friends. Copy the paid receipts
   // directly so reopening a career cannot credit a wallet a second time.
   const tips=db.prepare("SELECT sql FROM sqlite_schema WHERE type='table' AND name='server_tips'").get()!;
@@ -1290,10 +1689,14 @@ export function createDatabase(path: string, registry: ContentRegistry): Databas
   if (!db.prepare("SELECT 1 FROM pragma_table_info('characters') WHERE name='creator_json'").get()) {
     db.exec("ALTER TABLE characters ADD COLUMN creator_json TEXT");
   }
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('host_rotation') WHERE name='last_visit_at'").get())
+    db.exec("ALTER TABLE host_rotation ADD COLUMN last_visit_at INTEGER");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('training_tables') WHERE name='next_step'").get())
     db.exec("ALTER TABLE training_tables ADD COLUMN next_step TEXT");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('shift_vitals') WHERE name='body_at'").get())
     db.exec("ALTER TABLE shift_vitals ADD COLUMN body_at INTEGER");
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('shift_dishware') WHERE name='setting_id'").get())
+    db.exec("ALTER TABLE shift_dishware ADD COLUMN setting_id TEXT");
   // Existing saves already added their delivered plates at drop-off.
   if (!db.prepare("SELECT 1 FROM pragma_table_info('restaurant_reviews') WHERE name='friend_gain_bp'").get())
     db.exec("ALTER TABLE restaurant_reviews ADD COLUMN friend_gain_bp INTEGER NOT NULL DEFAULT 0");
@@ -1303,12 +1706,18 @@ export function createDatabase(path: string, registry: ContentRegistry): Databas
     db.exec("ALTER TABLE restaurants ADD COLUMN inspection_warning_until INTEGER NOT NULL DEFAULT 0");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('restaurants') WHERE name='npc_staff'").get())
     db.exec("ALTER TABLE restaurants ADD COLUMN npc_staff INTEGER NOT NULL DEFAULT 1 CHECK(npc_staff IN (0,1))");
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('restaurants') WHERE name='light_level'").get())
+    db.exec("ALTER TABLE restaurants ADD COLUMN light_level INTEGER NOT NULL DEFAULT 2 CHECK(light_level IN (0,1,2))");
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('restaurants') WHERE name='playlist'").get())
+    db.exec("ALTER TABLE restaurants ADD COLUMN playlist TEXT NOT NULL DEFAULT 'mix'");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('parties') WHERE name='special_guest'").get())
     db.exec("ALTER TABLE parties ADD COLUMN special_guest TEXT NOT NULL DEFAULT 'regular' CHECK(special_guest IN ('regular','critic','friend'))");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('parties') WHERE name='unbussed_covers'").get())
     db.exec("ALTER TABLE parties ADD COLUMN unbussed_covers INTEGER NOT NULL DEFAULT 0");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('parties') WHERE name='served_soil'").get())
     db.exec("ALTER TABLE parties ADD COLUMN served_soil INTEGER NOT NULL DEFAULT 0");
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('guest_restroom') WHERE name='stall_index'").get())
+    db.exec("ALTER TABLE guest_restroom ADD COLUMN stall_index INTEGER NOT NULL DEFAULT 0 CHECK(stall_index>=0)");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('exposed_orders') WHERE name='soil'").get())
     db.exec("ALTER TABLE exposed_orders ADD COLUMN soil INTEGER NOT NULL DEFAULT 100");
   // NPC coworkers use a stable shift slot key and have no character row.
@@ -1334,12 +1743,20 @@ export function createDatabase(path: string, registry: ContentRegistry): Databas
     db.exec("ALTER TABLE npc_protein_deliveries ADD COLUMN whole_seeded INTEGER NOT NULL DEFAULT 0");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('npc_protein_deliveries') WHERE name='ingredients_seeded'").get())
     db.exec("ALTER TABLE npc_protein_deliveries ADD COLUMN ingredients_seeded INTEGER NOT NULL DEFAULT 0");
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('npc_protein_deliveries') WHERE name='menu_seeded'").get())
+    db.exec("ALTER TABLE npc_protein_deliveries ADD COLUMN menu_seeded INTEGER NOT NULL DEFAULT 0");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('service_shifts') WHERE name='seating_limit'").get())
     db.exec("ALTER TABLE service_shifts ADD COLUMN seating_limit INTEGER NOT NULL DEFAULT 8 CHECK (seating_limit IN (0,3,8))");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('service_shifts') WHERE name='last_seating_minutes'").get())
     db.exec("ALTER TABLE service_shifts ADD COLUMN last_seating_minutes INTEGER NOT NULL DEFAULT 0 CHECK(last_seating_minutes IN (0,2,5))");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('service_shifts') WHERE name='manual_close'").get())
     db.exec("ALTER TABLE service_shifts ADD COLUMN manual_close INTEGER NOT NULL DEFAULT 0 CHECK(manual_close IN (0,1))");
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('service_shifts') WHERE name='dining_since'").get())
+    db.exec("ALTER TABLE service_shifts ADD COLUMN dining_since INTEGER");
+  if(!db.prepare("SELECT 1 FROM pragma_table_info('object_instances') WHERE name='equipment_rank'").get())
+    db.exec("ALTER TABLE object_instances ADD COLUMN equipment_rank INTEGER NOT NULL DEFAULT 1 CHECK(equipment_rank BETWEEN 1 AND 10)");
+  if(!db.prepare("SELECT 1 FROM pragma_table_info('object_instances') WHERE name='drawer_kind'").get())
+    db.exec("ALTER TABLE object_instances ADD COLUMN drawer_kind TEXT CHECK(drawer_kind IN ('protein','produce'))");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('service_shifts') WHERE name='door_locked'").get())
     db.exec("ALTER TABLE service_shifts ADD COLUMN door_locked INTEGER NOT NULL DEFAULT 0 CHECK(door_locked IN (0,1))");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('shift_work') WHERE name='owner_ms'").get())
@@ -1353,14 +1770,57 @@ export function createDatabase(path: string, registry: ContentRegistry): Databas
       ALTER TABLE shift_work ADD COLUMN pending_tips INTEGER NOT NULL DEFAULT 0;
       ALTER TABLE shift_work ADD COLUMN last_pay_json TEXT;
       UPDATE shift_work SET regular_units=wage_cents*3600000 WHERE wage_cents>0;`));
+  if(!db.prepare("SELECT 1 FROM pragma_table_info('shift_work') WHERE name='pending_rates_json'").get())
+    db.exec("ALTER TABLE shift_work ADD COLUMN pending_rates_json TEXT");
   // Existing task-paid sessions have already paid their workers. Their
   // last heartbeat is released at startup with no retroactive hourly pay.
   if (!db.prepare("SELECT 1 FROM pragma_table_info('duty_slots') WHERE name='hourly_cents'").get())
     db.exec("ALTER TABLE duty_slots ADD COLUMN hourly_cents INTEGER NOT NULL DEFAULT 0");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('protein_lots') WHERE name='expires_at'").get())
     db.exec("ALTER TABLE protein_lots ADD COLUMN expires_at INTEGER");
-  if (!db.prepare("SELECT 1 FROM pragma_table_info('ingredient_lots') WHERE name='whole'").get())
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('ingredient_lots') WHERE name='whole'").get()
+    || !db.prepare("SELECT 1 FROM pragma_table_info('protein_lots') WHERE name='hand_cut'").get()
+    || !db.prepare("SELECT 1 FROM pragma_table_info('protein_whole_lots') WHERE name='expires_at'").get())
     transaction(db,()=>migrateFreshness(db,Date.now()));
+  if(!db.prepare("SELECT 1 FROM pragma_table_info('ingredient_lots') WHERE name='prep_day'").get())
+    transaction(db,()=>migrateProduceDays(db));
+  const cutSchema=String(db.prepare("SELECT sql FROM sqlite_schema WHERE name='protein_lots'").get()!.sql);
+  if(cuts.some(c=>!cutSchema.includes("'"+c.protein+"'"))){
+    // Replace only the three narrow CHECK constraints. Keep lot IDs,
+    // freshness, prep receipts, orders and any portions held for diners.
+    transaction(db,()=>{
+      const tables=["protein_lots","protein_whole_lots","protein_prep_runs"];
+      for(const table of tables)db.exec(`ALTER TABLE ${table} RENAME TO old_${table}`);
+      db.exec("DROP INDEX protein_drawer; DROP INDEX protein_whole_stock;");
+      db.exec(CUT_STORAGE);
+      for(const table of tables){
+        const columns=db.prepare(`PRAGMA table_info(${table})`).all().map(c=>c.name).join(",");
+        const valid=table==="protein_lots"?" WHERE thickness IN (-12,-6,0,6,12)":"";
+        db.exec(`INSERT INTO ${table} SELECT ${columns} FROM old_${table}${valid}; DROP TABLE old_${table}`);
+      }
+    });
+  }
+  // Add location counts after the legacy cut-table rebuild. Portions never
+  // change lot when they move between cold storage and the service line.
+  for(const [table,total] of [["protein_lots","portions"],["ingredient_lots","quantity"]] as const)
+    if(!db.prepare(`SELECT 1 FROM pragma_table_info('${table}') WHERE name='drawer_qty'`).get())
+      db.exec(`ALTER TABLE ${table} ADD COLUMN drawer_qty INTEGER NOT NULL DEFAULT 0 CHECK(drawer_qty BETWEEN 0 AND ${total})`);
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS kitchen_drawers (
+      restaurant_id TEXT PRIMARY KEY REFERENCES restaurants(id) ON DELETE CASCADE
+    );
+    CREATE TABLE IF NOT EXISTS stock_carries (
+      shift_id TEXT NOT NULL REFERENCES service_shifts(id) ON DELETE CASCADE,
+      worker_id TEXT NOT NULL,
+      protein_lot INTEGER REFERENCES protein_lots(id) ON DELETE CASCADE,
+      produce_lot INTEGER REFERENCES ingredient_lots(id) ON DELETE CASCADE,
+      count INTEGER NOT NULL CHECK(count > 0),
+      CHECK((protein_lot IS NULL) <> (produce_lot IS NULL))
+    );
+    CREATE INDEX IF NOT EXISTS carry_worker ON stock_carries(shift_id,worker_id);
+    CREATE INDEX IF NOT EXISTS carry_protein ON stock_carries(protein_lot);
+    CREATE INDEX IF NOT EXISTS carry_produce ON stock_carries(produce_lot);
+  `);
   if (!db.prepare("SELECT 1 FROM pragma_table_info('restaurant_menus') WHERE name='pricing'").get())
     db.exec("ALTER TABLE restaurant_menus ADD COLUMN pricing TEXT NOT NULL DEFAULT 'standard'");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('restaurant_menus') WHERE name='sides_json'").get())
@@ -1401,6 +1861,7 @@ export function createDatabase(path: string, registry: ContentRegistry): Databas
   if (current && current.value !== "1") throw new Error(`This server only supports the clean V1 database schema; found ${current.value}.`);
   migrateRoster(db);
   transaction(db,()=>migrateVehicleTerms(db,registry));
+  transaction(db,()=>ensureAddresses(db));
   transaction(db, () => {
     // Old unlocks were single ranks. Keep earned tree points and finished
     // builds intact, and shrink only the unused starting budget.
@@ -1419,14 +1880,69 @@ export function createDatabase(path: string, registry: ContentRegistry): Databas
   // Existing saves start with the current month. No retroactive penalties.
   db.prepare("INSERT OR IGNORE INTO careers(character_id,period) SELECT id,? FROM characters").run(worldDate().period);
   db.prepare("INSERT OR IGNORE INTO application_meta(key,value) VALUES('accounting_day',?)").run(String(worldDate().ordinal));
+  trackAccountWeeks(db);
   // A pre-existing world can have unsettled career months before personal upkeep launched.
   db.prepare("INSERT OR IGNORE INTO application_meta(key,value) VALUES('personal_upkeep_since',?)").run(String(worldDate().period));
   transaction(db,()=>migrateStyles(db));
   transaction(db,()=>migrateOwnerRole(db));
-  transaction(db,()=>migrateEditionIds(db,registry,worldDate().ordinal));
+  if(registry.roleById.has("bartender"))
+    db.exec("INSERT OR IGNORE INTO role_progress(character_id,role_id) SELECT id,'bartender' FROM characters");
+  transaction(db,()=>trackCharacterLevels(db));
+  transaction(db,()=>{
+    const now=Date.now(),today=worldDate(now).ordinal;
+    migrateEditionIds(db,registry,today);
+    // The existing day keys now identify eight-hour rounds. Move only an
+    // open daily sale, keeping its bids, tie order and direct-sale receipts.
+    // Older days sort before the new rounds and retain their original terms.
+    const {round}=auctionWindow(now);
+    if(db.prepare(`INSERT INTO world_shop_days(day,item_id,price_cents,stock_limit)
+      SELECT ?,item_id,price_cents,MIN(stock_limit,?) FROM world_shop_days WHERE day=?`)
+      .run(round,AUCTION_COPIES,today).changes){
+      db.prepare("UPDATE world_bids SET day=? WHERE day=?").run(round,today);
+      db.prepare("UPDATE world_shop_purchases SET day=? WHERE day=?").run(round,today);
+      db.prepare("DELETE FROM world_shop_days WHERE day=?").run(today);
+    }
+  });
   transaction(db,()=>trackPersonalOwnership(db));
-  transaction(db,()=>{migratePersonalGear(db,registry);installHouseStock(db);});
+  // Reopened saves have persistent asset triggers that require ownership_time_ms.
+  db.exec("UPDATE object_instances SET drawer_kind='produce' WHERE definition_id='prep-table-refrigerated' AND drawer_kind IS NULL");
+  transaction(db,()=>{migratePersonalGear(db,registry);installHouseStock(db);installStationTimers(db,registry);});
   seedWorld(db, registry);
+  // Live poses belong to this server connection. No simulation tick, persistent
+  // motion writes or ghost players on restart. Clear departures atomically with
+  // the corresponding session, shift or home transition (including rollbacks).
+  db.exec(`
+    CREATE TEMP TABLE home_visitors (
+      character_id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, session_id TEXT NOT NULL,
+      visit_id TEXT NOT NULL, expires_at INTEGER NOT NULL,
+      floor INTEGER NOT NULL DEFAULT 0, floor_count INTEGER NOT NULL DEFAULT 1,
+      x REAL NOT NULL, y REAL NOT NULL, yaw REAL NOT NULL,
+      display_name TEXT NOT NULL, appearance TEXT NOT NULL, activity TEXT
+    );
+    CREATE INDEX temp.home_room ON home_visitors(owner_id);
+    CREATE INDEX temp.home_expiry ON home_visitors(expires_at);
+    CREATE TEMP TRIGGER close_home AFTER DELETE ON main.player_housing BEGIN
+      DELETE FROM home_visitors WHERE owner_id=OLD.character_id;
+    END;
+    CREATE TEMP TRIGGER release_home AFTER UPDATE OF tenure ON main.player_housing WHEN NEW.tenure IS NULL BEGIN
+      DELETE FROM home_visitors WHERE owner_id=OLD.character_id;
+    END;
+    CREATE TEMP TRIGGER sign_out_home AFTER DELETE ON main.sessions BEGIN
+      DELETE FROM home_visitors WHERE session_id=OLD.id;
+    END;
+    CREATE TEMP TRIGGER switch_home_character AFTER UPDATE OF character_id ON main.sessions BEGIN
+      DELETE FROM home_visitors WHERE session_id=OLD.id;
+    END;
+    CREATE TEMP TRIGGER end_visit_on_reset AFTER UPDATE OF generation ON main.careers BEGIN
+      DELETE FROM home_visitors WHERE character_id=OLD.character_id;
+    END;
+    CREATE TEMP TRIGGER visit_to_shift AFTER INSERT ON main.shift_presences WHEN NEW.left_at IS NULL BEGIN
+      DELETE FROM home_visitors WHERE character_id=NEW.character_id;
+    END;
+    CREATE TEMP TRIGGER visit_to_previous_shift AFTER UPDATE OF left_at ON main.shift_presences WHEN NEW.left_at IS NULL BEGIN
+      DELETE FROM home_visitors WHERE character_id=NEW.character_id;
+    END;
+  `);
   return db;
 }
 
@@ -1465,6 +1981,9 @@ function seedWorld(db: Database, registry: ContentRegistry): void {
       }
     }
     syncSites(db);
+    seedVenues(db);
+    closeNpcJobs(db);
+    replaceFlagship(db,now);
     db.exec("COMMIT");
   } catch (error) {
     db.exec("ROLLBACK");

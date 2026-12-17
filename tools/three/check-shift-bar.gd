@@ -2,6 +2,10 @@ extends SceneTree
 ## Replay both snapshots through the real employee screen without a live account.
 class Fixture:
 	extends "res://scripts/main.gd"
+	var loading_home:=false
+	func load_bootstrap(_new_character:=false,_gear:Dictionary={},_region:="",_outside:Dictionary={}) -> void:
+		# Leave the old floor mounted while the home request is in flight.
+		loading_home=true
 	func _ready() -> void:
 		realtime=RroRealtimeClient.new()
 		add_child(realtime)
@@ -60,12 +64,34 @@ func run() -> void:
 	game.on_realtime_snapshot(data.active)
 	await frame("open")
 	assert(bar.phase.text=="Open" and not bar.actions.is_visible_in_tree())
+	var request:Dictionary=data.active.duplicate(true)
+	request.parties[0].checkInRequest={"partyId":request.parties[0].id}
+	game.on_realtime_snapshot(request)
+	assert(not bar.tablet_requests.visible)
+	request.layout.pos.tablets=true
+	game.on_realtime_snapshot(request)
+	assert(bar.tablet_requests.visible and "Guest requests" in bar.tablet_requests.text)
+	request.parties[0].erase("checkInRequest")
+	game.on_realtime_snapshot(request)
+	assert(bar.tablet_requests.visible and bar.tablet_requests.text=="Handheld POS")
+	hud._input(escape)
+	bar.tablet_requests.pressed.emit()
+	assert(hud.picker.has_node("HostFloor") and not bar.actions.visible)
+	hud._input(escape)
+	game.on_realtime_snapshot(data.active)
+	assert(not bar.tablet_requests.visible)
 	data.active.shift.doorLocked=true
 	game.on_realtime_snapshot(data.active)
 	assert(bar.phase.text=="Door locked")
 	game.show_status("Door locked")
 	await frame("notice")
-	print("Verified shift bar, full viewport, prep, hover, menu, service and door states.")
+	var last_clock:String=bar.clock.text
+	game.leave_shift_ui()
+	assert(game.loading_home and game.latest_snapshot.is_empty() and is_instance_valid(game.current_floor))
+	bar.last_second=-1
+	bar._process(0.)
+	assert(bar.phase.text=="Door locked" and bar.clock.text==last_clock)
+	print("Verified shift bar, full viewport, prep, hover, menu, service, door states and clock-out.")
 	game.queue_free()
 	# The audio mixer releases the last door and menu cues on its own thread.
 	await create_timer(.15).timeout

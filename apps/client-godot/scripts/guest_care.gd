@@ -12,7 +12,7 @@ const GOLD:=Color("ffd382")
 const RUST:=Color("a14724")
 const CENTER:=HORIZONTAL_ALIGNMENT_CENTER
 const TABS:=["Tables","NPC crew","Walkthrough","Reviews"]
-const ROLES:={"server":"Server","chef":"Chef","cook":"Cook","host-busser":"Host / Busser","dishwasher":"Dishwasher","manager":"Manager"}
+const ROLES:={"server":"Server","chef":"Chef","cook":"Cook","host-busser":"Host / Busser","dishwasher":"Dishwasher","manager":"Manager","bartender":"Bartender"}
 const PHASES:={"host-busser-reset-sequence":"Waiting to sit","server-contextual-greeting":"Greeting",
 	"server-beverage-discovery":"Drinks","server-seat-order":"Taking the order","cook-knife-prep":"In prep",
 	"cook-heat-control":"On the grill","chef-plate-inspection":"At the pass","server-delivery-seat-match":"Ready to run",
@@ -72,9 +72,9 @@ func setup(host) -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	UI.block(self,Rect2(0,0,1600,900),Color("082a49b0"))
 	card=tile(self,Rect2(194,84,1212,732),PAPER,42)
-	UI.mark(card,"manager",38,27,56,SEA)
-	UI.text(card,Rect2(110,20,640,67),"Manager desk",38,INK,860,HORIZONTAL_ALIGNMENT_LEFT,true)
-	button(card,Rect2(982,28,191,54),"Back to floor",close,INK)
+	UI.back_button(card,Rect2(38,28,191,54),close,"Back to floor")
+	UI.mark(card,"manager",251,27,56,SEA)
+	UI.text(card,Rect2(321,20,640,67),"Manager desk",38,INK,860,HORIZONTAL_ALIGNMENT_LEFT,true)
 	for i in TABS.size():
 		tabs.append(button(card,Rect2(38+i*286,105,274,53),TABS[i],open_tab.bind(i)))
 	tile(card,Rect2(38,181,358,461),PALE)
@@ -169,6 +169,8 @@ func refresh() -> void:
 	var jobs:={}
 	for t in snapshot.get("tasks",[]):
 		if t.get("state")=="open" and ROLES.has(t.ownerRoleId):jobs[t.ownerRoleId]=int(jobs.get(t.ownerRoleId,0))+1
+	if snapshot.has("bar"):
+		jobs.bartender=snapshot.bar.get("tickets",[]).filter(func(ticket):return not ticket.get("claimedByCharacterId")).size()
 	var rec:Dictionary=current.get("recovery",{})
 	var signature:=str(section,focus_id,rec)
 	if signature!=selection_key:
@@ -306,8 +308,9 @@ func staff(jobs:Dictionary) -> void:
 	UI.text(pane,Rect2(95,44,650,40),"Level %d    ·    Working as %s    ·    Home job is %s"%[current.level,ROLES[current.roleId],ROLES[current.homeRoleId]],17,MID,680)
 	var wait_message:="Wait for this worker to put down the tray." if current.get("carrying",false) else "This cook needs to finish a pan before changing stations."
 	if current.get("leading"):wait_message="Wait for this worker to seat the party."
-	note(Rect2(2,104,747,54),wait_message if current.busy else "Move this coworker for the shift. Away from their home job they work one level lower, with a minimum of level 1.",RUST if current.busy else MID)
+	note(Rect2(2,104,747,54),wait_message if current.busy else "Cover another job this shift at level %d."%maxi(1,int(current.level)-int(current.roleId==current.homeRoleId)),RUST if current.busy else MID)
 	var targets:=["server","chef","cook","host-busser","dishwasher"]
+	if jobs.has("bartender"):targets.append("bartender")
 	if not targets.has(current.homeRoleId):targets.append(current.homeRoleId)
 	for i in targets.size():
 		var role:String=targets[i]

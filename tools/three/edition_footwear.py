@@ -18,6 +18,8 @@ LASTS = {
     "rush_hour": (25, 198, 65, 68, 56),
     "carbon_copy": (27, 194, 67, 64, 57),
     "the_regular": (33, 185, 69, 77, 64),
+    "nightcap": (31, 181, 70, 76, 65),
+    "aurora": (37, 190, 71, 81, 67),
     "high_tide": (40, 189, 72, 91, 65),
     "tasting_flight": (24, 191, 65, 66, 55),
     "on_the_line": (38, 188, 69, 82, 66),
@@ -199,6 +201,25 @@ def shoes(theme, side, p):
             x = -24+i*23
             plate([(x-27, 0), (x, 24), (x+27, 0), (x, -24)], color, i*2+3)
         stone(17, 4, 8)
+
+    elif theme == "nightcap":
+        band(145,22,accent,2,-32)
+        laces(3,75,16,metal)
+        side_stripe([(-88,45,50),(-27,58,64),(0,47,52),(58,56,61),(105,42,48)],metal)
+        plate,stone=badge(-3,76)
+        plate([(-32,22),(32,22),(0,-12)],metal,5)
+        plate([(-22,17),(22,17),(0,-7)],light,6)
+        stone(10,6,9)
+
+    elif theme == "aurora":
+        band(141,21,light,3,-34)
+        laces(4,75,14,accent,5)
+        for i,color in enumerate([accent,metal,light]):
+            h=48+11*i
+            side_stripe([(-84,h,h+7),(-48,h+16,h+22),(11,h,h+10),(60,h+10,h+16),(92,h-3,h+5)],color)
+        plate,stone=badge(1,75)
+        plate(star(0,0,33,4),light,6)
+        stone(14,7,9)
 
     elif theme == "the_regular":
         band(157, 39, light, 2)

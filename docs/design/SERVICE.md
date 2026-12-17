@@ -38,7 +38,7 @@ Select a building → inspect Staff → accept a job or manage a property you ow
 
 **Staff** Player properties list their owner and active hires. NPC properties generate stable employees based on concept and size. A player hire replaces a matching NPC when available. The public roster shows name, job and NPC or player. Covering another duty leaves this list unchanged.
 
-**Ownership** Only the titleholder can build or borrow. Any invited worker can cover the Owner duty. Each player starts with $10,000. Pay for personal gear, vehicles and monthly bills from the wallet. Charge construction, site upkeep and debt to the restaurant.
+**Ownership** Only the titleholder can build or borrow. Any invited worker can cover the Owner duty. Each account starts with $5,000 in one wallet shared by all its characters. Pay for personal gear, vehicles and monthly bills from that wallet. Charge construction, site upkeep and debt to the restaurant.
 
 **Check** An invited teammate covers Owner duty. Verify that they cannot paint the floor. Pay them for a ticket, buy gear and change employers. Their balance, purchases and monthly bill follow them.
 
@@ -146,11 +146,11 @@ Check every 12 seconds, or every six in dinner rush. Assign a party from the reg
 
 At New York midnight on the first, settle yesterday and bill upkeep for the month just ended.
 
-**Failure** Bill stored and equipped items under S23. Cap payment at available personal cash. Count consecutive month-ends at zero or below in the owner's treasury or worker's wallet, including months away. A positive balance resets the count. At twelve, free the site. Preserve skills and gear. Refill only a sole worker’s wallet.
+**Hardship** Bill stored and equipped items under S23. Count one week for every seven consecutive days the shared wallet stays at $0, including days away. Apply [weekly penalties](../ECONOMY.md#weeks-without-funds) to all workers on the account. Restaurant treasuries have no effect on this count.
 
-**Credit** Each failed owner run adds 1 percentage point of annual interest. Capitalize round(debt cents × annual basis points / 120000) monthly. Start over clears credit history, skills, gear and appearance after typed confirmation outside service.
+**Credit** Capitalize round(debt cents × annual basis points / 120000) monthly. Bankruptcy leaves the loan rate unchanged. **Start from scratch** clears credit history, skills, gear and appearance after typed confirmation outside service.
 
-**Check** Close all days at zero balance. At eleven closes the owner retains the address. At twelve a rival can buy it. The failed owner now borrows at 1% per year.
+**Check** Have one worker earn $0.01 on an empty account. Switch workers and verify the same balance. Check for zero penalties after seven days. Spend the cent with the second worker and advance 84 days with a funded treasury. Verify **Bankruptcy**, a week count of 12 and the same restrictions as week 11. Advance another week with an empty treasury. Verify the count stays at 12 and every worker keeps their job, gear, progress and any restaurant they own. Credit $0.01 to one worker and verify immediate recovery for everyone.
 
 ## S16 | Close each day once | Career
 
@@ -178,7 +178,7 @@ A completed ticket advances its own primary skill. Clock-out pays accumulated ti
 
 **Rewards** Base XP = max(8, round(quality / 4)). Rested XP matches base character XP up to the balance. Add commute and defense separately. Action XP is 20 at tables or 10 on house work. Every 100 grants one point on that skill.
 
-**Skills** The most invested duty names the class. Ties give All-rounder. Learning any perk in a tree adds one point per linked stat above 5 on matching live steps. Apply it once, ignoring gear and rank count. Each Luck point above 5 and each duty safety rank adds a 1% chance to halve a miss in practice or service. Perks cap at rank three.
+**Skills** The most invested duty names the class. Ties give All-rounder. Learning any perk in a tree adds one point per linked stat above 5 on matching live steps. Apply it once, ignoring gear and rank count. Each permanent Luck point above 5 and each safety rank for the task’s duty adds 10 percentage points to the chance of halving a miss penalty in practice or service, up to 100%. Perks cap at rank three.
 
 **Check** Five table drink orders earn 100 Drinks XP. Spend the skill point on Floater. Upgrade three drinks and complete the visit for $12 extra. Retry the command and verify one receipt.
 
@@ -200,7 +200,7 @@ Confirm owner role, region, address, plot ID and financing. The server recalcula
 
 **Failure** A stale plot or occupied address cancels all writes. Quoting another location or changing financing clears consent. Use S16 at close. Apply the owner's current rate under S15.
 
-**Check** Financing $15,000 costs $3,000 now and leaves $12,000 debt. A 64-cell shell and a $195 tree leave $6,653 in operating cash. The driver's personal cash is unchanged by construction.
+**Check** Financing $15,000 costs $3,000 now and leaves $12,000 debt. A 64-cell shell and a $195 tree leave $6,653 in operating cash. Construction leaves the account’s shared wallet unchanged.
 
 ## S21 | Expand the footprint | Career
 
@@ -228,7 +228,7 @@ Select an item → compare benefits and monthly cost before buying.
 
 **Interpretation** Form and Function range from 0 to 10. A site gains 6% arrival factor per Form point above 5. Each Function point above 5 adds 2.5% to the access factor and removes 7.5% from wear. Working Premium or Iconic ranges include the shared timer. The Closet version costs $59 plus $1.18 monthly.
 
-**Personal gear** Basic, professional, specialist and premium tools grant 8, 10, 13 and 16 gear rating respectively. Purple and orange grant 22 and 30. Use one queued consumable per matching action. Bill 2% monthly on garments, accessories and gear, except 1% on denim. Multiply each rate by time owned across all copies, divide by month length and round once per item ID. Use S26 rates for cars.
+**Personal gear** Basic, professional, specialist and premium tools grant 7.5, 10, 12.5 and 15 gear rating respectively. Purple and orange grant 22.5 and 30. Each 2.5 rating adds 0.1 to the matching stat. Use one queued consumable per matching action. Bill 2% monthly on garments, accessories and gear, except 1% on denim. Multiply each rate by time owned across all copies, divide by month length and round once per item ID. Use S26 rates for cars.
 
 **Check** Compare sites at (5,5) and (7,8). The second multiplies weight by 1.12 × 1.075 = 1.204 and uses a 0.775 wear multiplier, other inputs fixed.
 
@@ -286,7 +286,7 @@ Clear dishes, trash, spills and maintenance while the kitchen works. Last call l
 
 Client subscribes to a region. Joining a shift creates a second, restricted subscription.
 
-**Public events** Send restaurant ID, address, owner type, public rating, serving status and monotonically increasing region version. Fetch a snapshot on a version gap. Group deltas by region. Keep personal cash, contracts, ticket inputs and inventory outside public records.
+**Public events** Send restaurant ID, address, owner type, public rating, serving status and monotonically increasing region version. Fetch a snapshot on a version gap. Group deltas by region. Keep account balances, contracts, ticket inputs and inventory outside public records.
 
 **Private events** Authenticate the account, verify membership, command ID, shift ID and expected revision. Persist the transition and its receipt together. Deliver movement and task updates only to occupants. The world process owns capacity regardless of which service process hosts a match.
 

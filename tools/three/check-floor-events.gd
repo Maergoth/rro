@@ -19,6 +19,7 @@ func snapshot() -> Dictionary:
 			if x==0 or y==0:walls.append({"x":x,"y":y,"edge":"west" if x==0 else "north","wallStyleId":"painted-plaster","openingType":"solid"})
 	var objects:=[
 		{"id":"pass","definitionId":"pass","x":5,"y":4,"rotation":0},
+		{"id":"hot-and-cold","definitionId":"bain-marie","x":10,"y":1,"rotation":90},
 		{"id":"range","definitionId":"range","x":7,"y":0,"rotation":0},
 		{"id":"pit","definitionId":"dish-machine","x":1,"y":3,"rotation":90},
 		{"id":"prep","definitionId":"prep","x":3,"y":0,"rotation":0}]
@@ -50,6 +51,61 @@ func display(file: String) -> void:
 	var path:=ProjectSettings.globalize_path("res://../../run/models/"+file+".png").simplify_path()
 	if root.get_texture().get_image().save_png(path)!=OK:fail("Could not write "+path)
 
+func check_heated_pass() -> String:
+	var state:=snapshot()
+	state.incidents=[]
+	state.tasks=[]
+	state.layout.objects=[
+		{"id":"small","definitionId":"pass","variant":"alternate","x":1,"y":1,"rotation":180},
+		{"id":"wide","definitionId":"expo-pass-heated","x":5,"y":1,"rotation":90},
+		{"id":"other","definitionId":"expo-pass-heated","variant":"alternate","x":10,"y":1,"rotation":270},
+		{"id":"cold","definitionId":"prep-table-refrigerated","x":1,"y":5,"rotation":90},
+		{"id":"well","definitionId":"bain-marie","x":7,"y":7,"rotation":0}]
+	var events:=view.events
+	var tickets:Array=state["pass"].slice(0,10)
+	state["pass"]=[{"taskId":"unfinished","plates":[{"number":1,"ready":false}]}]
+	var salad:={"sideId":"caesar-side","hot":false,"remaining":1,"quality":100.,"state":"cooking"}
+	state.kitchen={"sidePans":[salad,{"sideId":"shoestring","hot":true,"remaining":1,"quality":100.,"state":"cooking"}]}
+	view.update_snapshot(state)
+	if events.props or events.targets:return "Unfinished mains or sides appeared on an empty pass"
+	salad.state="holding"
+	view.update_snapshot(state)
+	if events.props.size()!=2 or not events.props.has("cold/0") or not events.props.has("prep_shelf/0") or events.targets:
+		return "Loose Caesar should only be on the prep shelf"
+	var prep:Node3D=view.placed.cold
+	var local:Vector3=prep.transform.affine_inverse()*events.props["cold/0"].position
+	if absf(local.x)>.55 or absf(local.z)>.25 or local.y<.93:return "Cold batch missed the rotated prep shelf"
+	salad.storageId="well"
+	view.update_snapshot(state)
+	if events.props.size()!=1 or not events.props.has("well/well/0"):return "Stored salad still on prep or pass"
+	state.kitchen.sidePans=[]
+	# The two-slot stand fills first. The last open spot is on the four-slot stand.
+	for ticket in tickets:
+		state["pass"].append(ticket)
+		state.tasks.append({"id":ticket.taskId,"challengeKind":"tray","phaseIndex":0,"context":{}})
+	view.update_snapshot(state)
+	var spots:Array[Vector3]=[]
+	for id in ["small","wide","other"]:
+		var stand:Node3D=view.placed[id]
+		var slots:Array=view.library.index[stand.get_meta("model_key")].passSlots
+		if slots.size()!={"small":2,"wide":4,"other":3}[id]:return "Wrong lamp count for "+id
+		for p in slots:spots.append(stand.transform*Vector3(p[0],.676,p[2]))
+	for i in 9:
+		var plate:MeshInstance3D=events.props.get("plate"+str(i))
+		if not plate:return "Missing heated pass meal "+str(i)
+		var slot:=spots.find_custom(func(spot:Vector3):return spot.is_equal_approx(plate.position))
+		if slot<0:return "Meal missed its counter or overflowed early at "+str(plate.position)
+		spots.remove_at(slot)
+	if not events.props.has("shelf9") or events.props.plate9.position.y<1.17:return "Missing overflow above the last lamp"
+	state.tasks[1].phaseIndex=1
+	view.update_snapshot(state)
+	if events.props.size()!=9 or events.targets.values().has(tickets[1].taskId) or events.targets.size()!=9:
+		return "Loaded plate or overflow shelf stayed after pickup"
+	for task in state.tasks:task.phaseIndex=1
+	view.update_snapshot(state)
+	if events.props or events.targets:return "Picked-up meals left stale food or click targets"
+	return ""
+
 func run() -> void:
 	root.size=Vector2i(1600,900)
 	root.add_child(view)
@@ -73,6 +129,46 @@ func run() -> void:
 	var before: int=events.props.plate0.get_instance_id()
 	view.update_snapshot(frame)
 	if events.props.plate0.get_instance_id()!=before:return fail("Unchanged view rebuilt")
+	frame.cleanup={"cans":[{"id":"sink","x":5,"y":4,"count":1,"capacity":12}]}
+	view.update_snapshot(frame)
+	var height:float=events.props["waste/trash/sink"].position.y
+	var can:Mesh=events.props["trash/sink"].mesh
+	frame.cleanup.cans[0].count=7
+	view.update_snapshot(frame)
+	if events.props["waste/trash/sink"].position.y<=height:return fail("Waste height did not rise")
+	if events.props["trash/sink"].mesh!=can or events.props.plate0.get_instance_id()!=before:return fail("A scrap rebuilt the room")
+	frame.cleanup.cans=[]
+	view.update_snapshot(frame)
+	if events.props.has("waste/trash/sink"):return fail("Stale scraps")
+	frame.serverTime=600000
+	frame["pass"][0].plates[0].merge({"readyAt":600000,"lamp":{"graceMs":0,"fadeMs":12000000,"maxLoss":100}})
+	frame.kitchen={"sidePans":[{"storageId":"hot-and-cold","hot":true,"sideId":"fries","quality":100.,"remaining":4},
+		{"storageId":"hot-and-cold","hot":false,"sideId":"salad","quality":100.,"remaining":2}]}
+	view.update_snapshot(frame)
+	var fries:MeshInstance3D=events.props["well/hot-and-cold/0"]
+	var fresh:Mesh=fries.mesh
+	var cold:Mesh=events.props["well/hot-and-cold/1"].mesh
+	var meal:Mesh=events.props.plate0.mesh
+	if fries.basis!=view.placed["hot-and-cold"].basis:return fail("Well lost counter rotation")
+	frame.serverTime+=1000
+	frame.kitchen.sidePans[0].quality=99.991
+	view.update_snapshot(frame)
+	if not is_instance_valid(fries):return fail("One clock tick rebuilt the kitchen")
+	frame.serverTime+=599000
+	frame.kitchen.sidePans[0].quality=95.
+	view.update_snapshot(frame)
+	if fries.mesh!=fresh or events.props["well/hot-and-cold/1"].mesh!=cold or events.props.plate0.mesh!=meal:return fail("Aging rebuilt serving geometry")
+	if fries.material_override.get_shader_parameter("browning")<=.1 or events.props["well/hot-and-cold/1"].material_override.get_shader_parameter("browning")!=0.:return fail("Wells did not age separately")
+	var mask:PackedVector2Array=meal.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV]
+	if mask[0].x!=0. or not mask.has(Vector2.RIGHT) or events.props.plate0.material_override!=fries.material_override:return fail("Food should brown without tinting the plate")
+	frame["pass"][0].plates[0].inPan=true
+	view.update_snapshot(frame)
+	if events.props.plate0.mesh.get_aabb().end.z<.25:return fail("Resting pan has no handle")
+	frame.kitchen.sidePans[0].storageId=""
+	frame.kitchen.sidePans[0].state="holding"
+	view.update_snapshot(frame)
+	if not events.props.has("plate12") or events.targets.has("plate12"):return fail("A finished side pan should be visible without its own pickup job")
+	frame.kitchen.sidePans=[]
 	frame.tasks[3].challengeKind="tray"
 	frame.tasks[3].phaseIndex=1
 	view.update_snapshot(frame)
@@ -91,6 +187,7 @@ func run() -> void:
 	view.update_snapshot(frame)
 	if events.props.plate1.position.distance_to(view.placed.second.position)>1.:return fail("Second serving window not used")
 	frame["pass"]=[]
+	frame.kitchen.sidePans=[]
 	frame.tasks=[]
 	frame.incidents=[]
 	view.update_snapshot(frame)
@@ -131,5 +228,7 @@ func run() -> void:
 	frame.tasks.pop_back()
 	view.update_snapshot(frame)
 	if events.props.has("table:dining") or events.props.has("table:dining/crumbs"):return fail("Residue remained after wipe")
-	print("PASS Floor events: 12 plates, partial double, ticket handoff, spills, four angles, two windows, clear and restroom")
+	var issue:=check_heated_pass()
+	if issue:return fail(issue)
+	print("PASS Floor events: 12 plates, partial double, ticket handoff, spills, four angles, rotated heated passes, overflow, cold prep, clear and restroom")
 	quit()

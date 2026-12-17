@@ -7,17 +7,13 @@ import {mains,drinks,sides,starters,desserts} from "./menu.js";
 import {tableParty,type Seating,type SeatPlan} from "./seat-service.js";
 import {customize,dressings,menuPrice,recipeItem,topping,toppingsFor,servingTemps,type Board} from "./menu-board.js";
 import {portionFor} from "./portions.js";
+import {reserveMain} from "./protein-cuts.js";
 import type {VisitChoice,VisitCourse} from "./visit-menu.js";
 
-const voices=[
-  {tone:"Warm",hints:["They save you a seat at the end of the booth.","They ask your name and introduce the family."]},
-  {tone:"Playful",hints:["They fold the napkin into a hat.","They start with a terrible pun and wait for your reaction."]},
-  {tone:"Direct",hints:["They check the time and close the menu.","They have a train to catch."]},
-  {tone:"Formal",hints:["They ask how the chef recommends serving tonight’s special.","They introduce their guests by title."]},
-];
+const voices=["Warm","Playful","Direct","Formal"];
 type DinnerTray={menuId:string, places:{index:number,side:string}[]};
-type Preferences=Partial<Seating>&{trays?:DinnerTray[],board?:Board,favorite:number,hint:number,pace:number,side:string,sides:string[],table:string,bulk:boolean,tone?:number,plan?:ReturnType<typeof planVisit>,
-  playerChoice?:VisitChoice,playerChoices?:Partial<Record<VisitCourse,VisitChoice>>,npcChoice?:OrderDetails,varietyHappiness?:number};
+type Preferences=Partial<Seating>&{trays?:DinnerTray[],courseSeats?:number[],lineOffset?:number,board?:Board,starters?:string[],desserts?:string[],favorite:number,hint:number,pace:number,side:string,sides:string[],table:string,bulk:boolean,tone?:number,plan?:ReturnType<typeof planVisit>,
+  playerChoice?:VisitChoice,playerChoices?:Partial<Record<VisitCourse,VisitChoice>>,npcChoice?:OrderDetails,varietyHappiness?:number,rapport?:number};
 type Context=Record<string,unknown>;
 type Task={id:string,activity_id:string,party_id?:string|null,phase_index:number};
 export type ServingRequest={temperature:string,modifiers:string[],sideModifiers:string[]};
@@ -47,6 +43,16 @@ function visitor(person:Preferences,course:VisitCourse,c:Context){
   if(Number(c.dinnerTray)>1)return;
   if(person.npcChoice?.course===course && c.part!=="refill")return person.npcChoice;
   return person.playerChoice?.course===course?person.playerChoice:person.playerChoices?.[course];
+}
+
+// Use the menu frozen for this party, even if prices change while the
+// server is writing. A side and a bundled starter are included in the main.
+export function orderUnitCents(c:Context,part:string,slot:string){
+  const person=c.guestVoice as Preferences;
+  if(part==="side" || part==="starter" && person.plan?.pair)return 0;
+  if(c.reorderStage==="call")return Number(c.unitCents);
+  const detail=visitor(person,part==="refill"?"drink":part as VisitCourse,c);
+  return menuPrice(slot,person.board)+(detail?.slot===slot?Number(detail.modifierCents??0):0);
 }
 
 // A burger comes with one slice. A separate slice still needs prep. The
@@ -134,7 +140,7 @@ export function newPreferences(party:string,table:string,available:string[],bulk
 // One main per person on group bookings. Keep a tray to two of the same
 // entree so the cook can fire it together. Sides belong to diners, not trays.
 // Save the plan with the greeting, never in the public order summary.
-export function dinnerTrays(party:string,size:number,mains:string[],stock:Map<string,number>,sides:string[],individual=false){
+export function dinnerTrays(party:string,size:number,mains:string[],stock:Map<string,number>,sides:string[],individual=false,board?:Board){
   const seed=createHash("sha256").update("dinner/"+party).digest();
   const seats=Array.from({length:size},(_,i)=>i);
   for(let i=size-1;i>0;i--){
@@ -142,16 +148,16 @@ export function dinnerTrays(party:string,size:number,mains:string[],stock:Map<st
     [seats[i],seats[j]]=[seats[j]!,seats[i]!];
   }
   const trays:DinnerTray[]=[];
+  const left=new Map(stock);
   if(individual){
     // Reserve a real portion for each guest from today's affordable mains.
     // The first diner keeps the budget-weighted order. Pair matching plates
     // for the line, retaining each speaker, seat and side.
-    const left=new Map(stock);
     for(const [i,index] of seats.entries()){
       const options=mains.filter(id=>(left.get(id)??0)>0);
       if(!options.length)return null;
       const menuId=options[i===0?0:seed[i]!%options.length]!;
-      left.set(menuId,left.get(menuId)!-1);
+      reserveMain(left,menuId,1,board);
       const place={index,side:sides[seed[index+16]!%sides.length]!};
       const pair=trays.find(t=>t.menuId===menuId && t.places.length<2);
       if(pair)pair.places.push(place);
@@ -160,7 +166,8 @@ export function dinnerTrays(party:string,size:number,mains:string[],stock:Map<st
     return trays;
   }
   for(const menuId of mains){
-    let count=Math.min(seats.length,stock.get(menuId)??0);
+    let count=Math.min(seats.length,left.get(menuId)??0);
+    reserveMain(left,menuId,count,board);
     while(count>0){
       const places=seats.splice(0,Math.min(count,2)).map(index=>({index,side:sides[seed[index+16]!%sides.length]!}));
       trays.push({menuId,places});
@@ -170,18 +177,98 @@ export function dinnerTrays(party:string,size:number,mains:string[],stock:Map<st
   return seats.length?null:trays;
 }
 
-function response(person:Preferences,tone=person.tone){
-  const match=tone===undefined?0:tone===person.favorite?1:(tone+2)%4===person.favorite?-1:0;
-  return {match,reaction:tone===undefined?"":match>0?"They light up.":match<0?"They look away.":"They nod politely."};
+function greetingReaction(rapport:number){
+  return rapport>=65?1:rapport<=35?-1:0;
+}
+
+function reactionText(match:number){
+  return match>0?"They light up.":match<0?"They look away.":"They nod politely.";
+}
+
+function response(person:Preferences){
+  const {tone,rapport}=person;
+  const match=rapport!==undefined?greetingReaction(rapport):
+    tone===undefined?0:tone===person.favorite?1:(tone+2)%4===person.favorite?-1:0;
+  return {match,reaction:tone===undefined?"":reactionText(match)};
+}
+
+// Two lines draw a smile and two draw a frown. A given guest keeps the
+// same preferences through retries, handoffs and subsequent courses.
+function greetingRound(person:Preferences){
+  const preferences=person.hint?[2,1,-2,-1]:[2,-1,-2,1];
+  return {approaches:voices.map((label,i)=>({
+    id:label.toLowerCase(),preference:preferences[(i-person.favorite+4)%4]!
+  }))};
+}
+type Greeting=ReturnType<typeof greetingRound>;
+
+export function greetingSequence(round:Greeting){
+  return round.approaches.flatMap((a,i)=>a.preference>0?[i]:[]);
+}
+
+function judgeGreeting(round:Greeting,inputs:unknown){
+  if(!Array.isArray(inputs) || inputs.length!==2)throw new ApiError(400,"Choose two different lines.");
+  const picks=inputs.map(value=>typeof value==="string"?round.approaches.findIndex(a=>a.id===value):value);
+  if(picks.some(i=>!Number.isInteger(i) || i<0 || i>=round.approaches.length) || picks[0]===picks[1])
+    throw new ApiError(400,"Choose two different lines.");
+  // Equal weight in either order. One smile and one frown cancel out.
+  const preference=(i:number)=>round.approaches[i]!.preference;
+  const match=picks.filter(i=>preference(i)>0).length-1;
+  const tone=picks.reduce((a,b)=>Math.abs(preference(a))>=Math.abs(preference(b))?a:b);
+  const rapport=50+24*match;
+  return {success:true,modifier:8*match,softened:false,outcome:reactionText(match),
+    tone,rapport,accuracy:50+50*match};
+}
+
+// Keep the menu the party saw on arrival, including custom recipes. A
+// visit saved before the optional course lists were stored can still order
+// from its original plan. IDs refer to menu slots, not illustrations.
+function orderMenu(person:Preferences,c:Context,requested:string,details:string[],sideId?:string,sideDetails:string[]=[]){
+  const sections=[
+    ["drinks",drinks,c.offeredDrinks],["appetizers",starters,person.starters??person.plan?.starters],
+    ["entrees",mains,c.offeredMains],["sides",sides,person.sides],
+    ["desserts",desserts,person.desserts??person.plan?.desserts]
+  ] as const;
+  return sections.flatMap(([category,items,available])=>items.flatMap(item=>{
+    const id=item.id;
+    if(requested!==id && sideId!==id && !(Array.isArray(available) && available.includes(id)))return [];
+    const labels=new Set([
+      ...servingTemps(id,person.board).map(t=>t.label),
+      ...toppingsFor(id,person.board).map(t=>t.label),
+      ...(requested===id?details:id===sideId?sideDetails:[])
+    ]);
+    return [{id,category,label:customize(item,person.board).label,artId:recipeItem(id,person.board)?.id??id,
+      modifiers:labels.size?["As served",...labels]:[]}];
+  }));
+}
+
+// A previous server or an NPC may already have sent another tray, or one
+// line of a pair. Reopening the draft must not ask for those dishes again.
+export function remainingDinnerSeats(db:Database,party:string,c:Context){
+  const person=c.guestVoice as Preferences|undefined;
+  if(!c.withSide || !person?.courseSeats || c.reorderStage)return;
+  const billed=db.prepare(`SELECT json_extract(step.value,'$.order.seat') seat
+    FROM service_tasks t JOIN json_each(t.history_json) step
+    WHERE t.party_id=? AND t.activity_id='server-seat-order' AND t.action_count>0
+      AND coalesce(json_extract(t.context_json,'$.part'),'main')='main'
+      AND json_extract(t.context_json,'$.reorderStage') IS NULL`).all(party);
+  if(!billed.length)return;
+  const seats=new Set(billed.map(row=>Number(row.seat)));
+  person.courseSeats=person.courseSeats.filter(seat=>!seats.has(seat));
 }
 
 export function talk(task:Task,c:Context){
   const person=c.guestVoice as Preferences;
-  const part=(c.part==="starter" || c.part==="dessert" || c.part==="refill")?c.part:task.activity_id==="server-contextual-greeting"?(task.phase_index?"drink":"tone"):(task.phase_index?"side":"main");
+  const withSide=c.withSide===true && task.activity_id==="server-seat-order";
+  const part=(c.part==="starter" || c.part==="dessert" || c.part==="refill")?c.part:task.activity_id==="server-contextual-greeting"?(task.phase_index?"drink":"tone"):(task.phase_index && !withSide?"side":"main");
   const drink=part==="drink" || part==="refill",main=part==="main",hello=part==="tone";
-  const second=part==="side" && task.phase_index===2;
-  const index=person.positions?.[second?"second":part]??0;
+  const second=withSide?task.phase_index===1:part==="side" && task.phase_index===2;
+  const index=part==="drink" && person.courseSeats?task.phase_index-1:person.positions?.[second?"second":part]??0;
   const speaker=person.diners?.[index];
+  // Older saves copied the whole opening drink round into every later
+  // conversation. An already open shared course still has only one speaker.
+  const courseSeats=person.courseSeats && speaker && ["starter","dessert","refill"].includes(part)?[speaker.seat]:person.courseSeats;
+  const courseLine=courseSeats && speaker?courseSeats.indexOf(speaker.seat):0;
   const {reaction}=response(person);
   const guest=voices[person.favorite]!;
   const extra=part==="starter" || part==="dessert";
@@ -190,7 +277,7 @@ export function talk(task:Task,c:Context){
     drink?c.offeredDrinks:main?c.offeredMains:person.sides) as string[];
   const list=part==="starter"?starters:part==="dessert"?desserts:drink?drinks:main?mains:sides;
   const options=list.filter(o=>o.id===id || active.includes(o.id));
-  const choices=hello?voices.map(v=>v.tone):options.map(o=>o.id==="tasting" && !person.board?.variations[o.id]?"Onion steak":customize(o,person.board).label);
+  const choices=hello?voices:options.map(o=>o.id==="tasting" && !person.board?.variations[o.id]?"Onion steak":customize(o,person.board).label);
   const ids=hello?choices.map(t=>t.toLowerCase()):options.map(o=>o.id);
   const artIds=hello?[]:ids.map(id=>recipeItem(id,person.board)?.id??id);
   const answer=hello?person.favorite:ids.indexOf(id);
@@ -236,64 +323,138 @@ export function talk(task:Task,c:Context){
   const detail=modifiers[modifier]??"";
   const extras=part==="side"?ordered?.sideModifierLabels:ordered?.modifierLabels;
   const add=extras?.length===1 && extras[0]===detail && !/^no |on the side$/i.test(detail);
-  const spoken=hello?"":orderLine({part,item,detail,other:choices[(answer+1)%choices.length]!,
-    group:(person.diners?.length??1)>1,style:guest.tone,seed:hash,...(add?{singleExtra:detail}:{})});
+  const sideId=withSide?(second?person.secondSide:person.side):undefined;
+  const side=sideId?recipeItem(sideId,person.board):undefined;
+  const sideDetails=side && !second && choice && choice.sideSlot===sideId && choice.sideModifiers.length?
+    recallOptions(choice,true,person.board,hash[12]!):undefined;
+  const accompaniment=side?[side.label,sideDetails?.target].filter(Boolean).join(", "):undefined;
+  const spoken=hello?"":orderLine({part,item,detail,...(accompaniment?{accompaniment}:{}),other:choices[(answer+1)%choices.length]!,
+    group:(person.diners?.length??1)>1,style:guest,seed:hash,...(add?{singleExtra:detail}:{})});
   const stockVoice=person.speakers?.[index]??"m1";
   const voice=guestVoice(task.party_id,index,person.diners?.length??1,stockVoice);
   const {readMs,pauseMs,phraseGaps,punchlineEndMs}=guestCadence(spoken,voice,task.party_id??person.table,index);
-  const seen=!hello && c.voiceReplay===true;
+  const seen=!hello && (c.voiceReplay===true || c.deferredOrder===true);
   const laughAtMs=punchlineEndMs && !seen?punchlineEndMs+100:0;
-  const conversation={part,choices,ids,artIds,modifiers,prompt,clue:hello?guest.hints[person.hint]!:"",
-    tone:person.tone===undefined?"":voices[person.tone]!.tone,reaction,table:person.table,
+  const menu=hello?[]:orderMenu(person,c,id,modifiers,sideId,sideDetails?.values);
+  const conversation={part,choices,ids,artIds,modifiers,menu,...(side?{withSide:true}:{}),prompt,
+    ...(!hello && courseSeats?{courseSeats,courseLine,courseLast:courseLine===courseSeats.length-1}:{}),
+    ...(hello?{greeting:greetingRound(person)}:{}),
+    ...(person.rapport!==undefined?{rapport:person.rapport}:{}),
+    ...(drink && c.verifyIds===true?{verifyIds:true}:{}),
+    tone:person.tone===undefined?"":voices[person.tone]!,reaction,table:person.table,
     ...(speaker?{speaker,diners:person.diners}:{}),voice,...(voice==="local"?{stockVoice}:{}),pauseMs,phraseGaps:seen?[]:phraseGaps,
     line:seen?"":spoken,readMs,laughAtMs,laughWindowMs:1200,seen};
-  return {conversation,answer,modifier};
+  const sideRows=menu.filter(row=>row.category==="sides");
+  const sideIndex=sideRows.findIndex(row=>row.id===sideId);
+  const sideAnswer=side?[sideIndex,sideRows[sideIndex]!.modifiers.indexOf(sideDetails?.target??"As served")]:[];
+  return {conversation,answer,modifier,sideAnswer};
 }
 
 export type Conversation=ReturnType<typeof talk>["conversation"];
 
-export function judgeConversation(line:Conversation,target:number,modifier:number,inputs:unknown,elapsed:number,limit:number){
-  if(!Array.isArray(inputs) || inputs.length!==3 || !inputs.every(Number.isSafeInteger)
-    || inputs[0]<0 || inputs[0]>=line.choices.length || inputs[1]<(line.modifiers.length?0:-1)
-    || inputs[1]>=line.modifiers.length || inputs[2]<-1)
+// Only the original line has an attention window. Time spent hearing a
+// repeat or entering a saved note at the terminal cannot extend it.
+export function eyeContactBonus(line:Conversation|undefined,reported:unknown,elapsed:number){
+  if(!line?.line || line.seen || line.part==="tone" || line.readMs<=0 ||
+      typeof reported!=="number" || !Number.isSafeInteger(reported) || reported<=0)return 0;
+  return Math.round(10*Math.min(reported,Math.max(0,elapsed),line.readMs)/line.readMs);
+}
+
+export function timedLaugh(line:Conversation,at:unknown,elapsed:number){
+  return typeof at==="number" && Number.isSafeInteger(at) && line.laughAtMs>0 &&
+    at>=line.laughAtMs && at<line.laughAtMs+line.laughWindowMs && at<=elapsed+250;
+}
+
+export function judgeConversation(line:Conversation,target:number,modifier:number,inputs:unknown,elapsed:number,limit:number,sideAnswer:number[]=[]){
+  if(line.greeting)return judgeGreeting(line.greeting,inputs);
+  if(!Array.isArray(inputs) || !Number.isSafeInteger(inputs[1]) || !Number.isSafeInteger(inputs[2]) || inputs[2]<-1)
     throw new ApiError(400,"Choose a response and any requested detail.");
   const [choice,detail,at]=inputs;
+  const menu=typeof choice==="string";
+  const item=menu && line.menu.find(row=>row.id===choice);
+  if(menu?!item:!Number.isSafeInteger(choice) || choice<0 || choice>=line.choices.length)
+    throw new ApiError(400,"Choose an item on this table’s menu.");
+  const modifiers=item?item.modifiers:line.modifiers;
+  if(detail<(modifiers.length?0:-1) || detail>=modifiers.length)
+    throw new ApiError(400,"Choose a response and any requested detail.");
+  if(inputs.length!==(line.withSide?5:3))throw new ApiError(400,"Choose the entrée and its side.");
+  let rightSide=true,rightSideDetail=true;
+  if(line.withSide){
+    const rows=line.menu.filter(row=>row.category==="sides");
+    const index=typeof inputs[3]==="string"?rows.findIndex(row=>row.id===inputs[3]):inputs[3];
+    const option=rows[index];
+    if(!Number.isInteger(index) || !option || !Number.isInteger(inputs[4]) ||
+      inputs[4]<(option.modifiers.length?0:-1) || inputs[4]>=option.modifiers.length)
+      throw new ApiError(400,"Choose a side and its requested detail.");
+    rightSide=index===sideAnswer[0];
+    rightSideDetail=inputs[4]===sideAnswer[1];
+  }
   if(line.part==="tone"){
     const match=choice===target?1:(choice+2)%4===target?-1:0;
     return {success:match>=0,modifier:match===1?8:match===0?0:-24,softened:false,
       outcome:match===1?"They light up.":match===0?"They nod politely.":"They look away."};
   }
   // A missed cue is optional. A fabricated, early or late tap earns nothing.
-  const laugh=line.laughAtMs>0 && at>=line.laughAtMs && at<line.laughAtMs+line.laughWindowMs && at<=elapsed+250;
+  const laugh=timedLaugh(line,at,elapsed);
   const late=limit>0 && elapsed>limit;
-  const penalty=late?40:choice!==target?38:detail!==modifier?25:0;
+  const rightItem=item?item.id===line.ids[target]:choice===target;
+  const rightDetail=item?(modifiers[detail]??"As served")===(line.modifiers[modifier]??"As served"):detail===modifier;
+  const penalty=late?40:!rightItem?38:!rightDetail || !rightSide || !rightSideDetail?25:0;
   return {success:penalty===0,modifier:(penalty?-penalty:5)+(laugh?5:0),softened:false,
     outcome:(late?"Order took too long":penalty?"Guest corrected the order":"Order taken")+(laugh?" · Shared a laugh":"")};
 }
 
-export function chooseTone(context:Context,tone:number){
+export function chooseTone(context:Context,tone:number,rapport?:number){
   const person=context.guestVoice as Preferences;
   if(person.tone!==undefined || !voices[tone])throw new ApiError(409,"This table already greeted you.");
   person.tone=tone;
+  if(rapport!==undefined)person.rapport=rapport;
   context.toneEffect=response(person).match*3;
 }
 
 export function saveTone(db:Database,partyId:string,context:Context){
   const person=context.guestVoice as Preferences;
+  // Seat order and the current position belong to this ticket alone.
+  // Keep the live greeting intact while saving the party's preferences.
+  const {courseSeats,lineOffset,...preferences}=person;
   const result=db.prepare(`UPDATE party_orders SET guest_voice=? WHERE party_id=?
-    AND json_extract(guest_voice,'$.tone') IS NULL`).run(JSON.stringify(person),partyId);
+    AND json_extract(guest_voice,'$.tone') IS NULL`).run(JSON.stringify(preferences),partyId);
   if(!result.changes)throw new ApiError(409,"This table has already been greeted.");
+  if(person.rapport===undefined)return;
+  // Guests react while reading their menus, even if someone else returns
+  // to take orders. Commit once, alongside the first greeting.
+  const delta=Math.sign(person.rapport-50)*Math.round(Math.abs(person.rapport-50)/6);
+  const change=db.prepare(`INSERT INTO review_evidence(id,service_shift_id,party_id,dimension,delta,fact,created_at)
+    SELECT ?,service_shift_id,id,'service',MAX(-satisfaction,MIN(100-satisfaction,?)),?,? FROM parties
+    WHERE id=? RETURNING delta`).get("greeting:"+partyId,delta,response(person).reaction,Date.now(),partyId);
+  const applied=Number(change?.delta??0);
+  if(applied)db.prepare("UPDATE parties SET satisfaction=satisfaction+? WHERE id=?").run(applied,partyId);
+  return applied;
 }
 
-export function applyPreferences(c:Context,activity:string,serialized:unknown,party?:string|null){
+export function applyPreferences(c:Context,activity:string,serialized:unknown,party?:string|null,physical=false){
   if(!serialized || c.guestChallenge || c.practice)return;
   const person:Preferences=JSON.parse(String(serialized));
+  delete person.courseSeats;
+  delete person.lineOffset;
   if(person.board)c.board=person.board;
-  if(c.reorderStage)return;
+  if(c.reorderStage){
+    if(!physical || c.requestSeat || c.recook)return;
+    // An additional main belongs to one diner. Never substitute an original
+    // table tray, repeat its modifiers or treat a manager's refire as a sale.
+    delete person.trays;
+    delete person.npcChoice;
+    delete person.playerChoice;
+    delete person.playerChoices;
+    if(person.positions)person.positions.side=person.positions.main;
+  }
   const takingDinner=activity==="server-seat-order" && (!c.part || c.part==="main");
   if(person.trays && person.positions && (takingDinner || c.dinnerTray)){
     const n=Number(c.dinnerTray??1);
     const tray=person.trays[n-1]!;
+    if(physical && takingDinner){
+      person.courseSeats=person.trays.flatMap(t=>t.places.map(p=>person.diners![p.index]!.seat));
+    }
     const first=tray.places[0]!,second=tray.places[1]??first;
     c.dinnerTray=n;
     c.dinnerTrays=person.trays.length;
@@ -369,12 +530,26 @@ export function applyPreferences(c:Context,activity:string,serialized:unknown,pa
   const sideName=(id?:string)=>sides.map(s=>customize(s,person.board)).find(s=>s.id===id)?.label;
   if(!c.tomato && !c.extra){
     const replacing=c.replacing as number[]|undefined;
-    c.orderSide=sideName(replacing?.[0]===2?person.secondSide:person.side);
-    if(c.dinnerTray && c.quantity===2 && !takingDinner)c.secondSide=sideName(person.secondSide);
+    const serving=Number(c.plate??1);
+    c.orderSide=sideName((replacing?.[serving-1]??serving)===2?person.secondSide:person.side);
+    if(c.quantity===2 && !takingDinner && (inService || c.dinnerTray))c.secondSide=sideName(person.secondSide);
   }
   if(talking){
     c.guestVoice=person;
     c.conversation=true;
+    if(physical && takingDinner && person.side)c.withSide=true;
+    if(physical && person.diners && person.positions && !person.courseSeats){
+      const pos=person.positions;
+      if(activity==="server-contextual-greeting"){
+        person.courseSeats=person.diners.map(d=>d.seat);
+        c.drinkLines=person.courseSeats.length;
+      }else{
+        // A shared appetizer, dessert, or requested refill is a single sale.
+        const at=c.part==="refill"?pos.refill:c.part==="dessert"?pos.dessert:c.part==="starter"?pos.starter:pos.main;
+        person.courseSeats=[person.diners[at]!.seat];
+        if(takingDinner && c.quantity===2)person.courseSeats.push(person.diners[pos.second]!.seat);
+      }
+    }
   }
   if(person.diners && person.positions && (person.diners.length>1 || choice || c.drinkOnly)){
     if(activity==="server-seat-order" && !["starter","dessert","refill"].includes(String(c.part)) && c.quantity===2)

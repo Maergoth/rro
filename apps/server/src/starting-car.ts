@@ -2,13 +2,13 @@ import type {ContentRegistry} from "./content.js";
 import {transaction} from "./database.js";
 import {createHash} from "node:crypto";
 import {ApiError,type Database} from "./types.js";
+import {purchaseVehicle} from "./vehicle-terms.js";
 
 export const CHARACTER_CREATION_CENTS=100_000;
 
-// Only the first setup of this character costs money. Restarts retain the
-// same identity, including when a career reset creates a new commute offer.
+// The fee belongs to the additional character, independent of career resets.
 export function setupFee(db:Database,id:string){
-  return db.prepare("SELECT 1 FROM careers WHERE character_id=? AND generation=1").get(id)
+  return db.prepare("SELECT 1 FROM pending_character_fees WHERE character_id=?").get(id)
     ? CHARACTER_CREATION_CENTS : 0;
 }
 
@@ -20,6 +20,7 @@ export function paySetupFee(db:Database,id:string){
   const debit=db.prepare("UPDATE characters SET cash_cents=cash_cents-? WHERE id=? AND cash_cents>=?")
     .run(fee,id,fee);
   if(!debit.changes)throw new ApiError(409,"You need $1,000 in your account to create a character.");
+  db.prepare("DELETE FROM pending_character_fees WHERE character_id=?").run(id);
 }
 
 // The introductory discount affects only the purchase price. Condition and
@@ -53,7 +54,9 @@ export function offerStartingCar(db:Database,id:string,seed?:string):boolean {
 }
 
 export function pendingCar(db:Database,id:string):boolean {
-  return !!db.prepare("SELECT 1 FROM starting_car_offers WHERE character_id=? AND sku IS NULL").get(id);
+  // A pre-existing garage takes precedence over an unfinished legacy offer.
+  return !!db.prepare(`SELECT 1 FROM starting_car_offers s WHERE character_id=? AND sku IS NULL
+    AND NOT EXISTS(SELECT 1 FROM personal_vehicles WHERE character_id=s.character_id)`).get(id);
 }
 
 export function requireStartingCar(db:Database,id:string):void {
@@ -105,19 +108,25 @@ export function buyStartingCar(db:Database,reg:ContentRegistry,id:string,body:Re
     const offer=startingCar(db,reg,id);
     if(!offer.pending)throw new ApiError(409,"No first car offer is available.");
     if(body.walk!==undefined)throw new ApiError(400,"Choose a car or a bike.");
+    if(body.tradeSku!==undefined||body.tradeCents!==undefined)throw new ApiError(400,"There is no car to trade in.");
+    const financing=body.financing===undefined?"cash":body.financing;
     if(body.bike===true){
       if(body.sku!==undefined)throw new ApiError(400,"Choose either a car or a bike.");
+      if(financing!=="cash")throw new ApiError(400,"The bicycle is free.");
       paySetupFee(db,id);
       db.prepare("UPDATE starting_car_offers SET sku='bike',price_cents=0 WHERE character_id=?").run(id);
       return {bike:true};
     }
     const car=offer.choices.find(c=>c.sku===body.sku);
     if(!car)throw new ApiError(400,"Choose a car from the starter lineup.");
+    // Older clients sent only a SKU or an untrusted preview price. Always
+    // charge the signed starter offer and check modern quotes before debit.
+    if(body.financing!==undefined&&((body.priceCents!==undefined&&body.priceCents!==car.priceCents)||
+      (body.monthlyCents!==undefined&&body.monthlyCents!==car.monthlyCents)))
+      throw new ApiError(409,"Reopen the dealership to refresh your offer.");
     paySetupFee(db,id);
-    const debit=db.prepare("UPDATE characters SET cash_cents=cash_cents-? WHERE id=? AND cash_cents>=?")
-      .run(car.priceCents,id,car.priceCents);
-    if(!debit.changes)throw new ApiError(409,"You don't have enough cash for this car.");
-    db.prepare("INSERT INTO personal_vehicles(character_id,sku,selected,monthly_cents) VALUES(?,?,1,?)").run(id,car.sku,car.monthlyCents);
+    purchaseVehicle(db,id,car,financing);
+    db.prepare("UPDATE personal_vehicles SET selected=1 WHERE character_id=? AND sku=?").run(id,car.sku);
     db.prepare("UPDATE starting_car_offers SET sku=?,price_cents=? WHERE character_id=?").run(car.sku,car.priceCents,id);
     db.prepare(`INSERT INTO starting_car_terms(character_id,seed,balance_cents,monthly_cents,age_years)
       VALUES(?,?,0,?,?) ON CONFLICT(character_id) DO UPDATE SET monthly_cents=excluded.monthly_cents,age_years=excluded.age_years`)

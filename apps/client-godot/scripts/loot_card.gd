@@ -59,15 +59,15 @@ func open(position_index: int) -> void:
 	frame.shadow_size=16
 	frame.shadow_color=Color("06274660")
 	background.add_theme_stylebox_override("panel",frame)
-	UI.text(page,Rect2(38,17,270,51),"Shift loot",34,WHITE,820)
+	later=UI.back_button(page,Rect2(28,20,120,47),screen.dismiss)
+	later.tooltip_text="Back home"
+	UI.text(page,Rect2(168,17,164,51),"Shift loot",32,WHITE,820)
 	if offers.size()>1:
 		previous=screen.button(page,Rect2(334,21,45,45),"",open.bind(index-1),Color("245471"),WHITE,16,"left")
 		previous.tooltip_text="Previous offer"
 		UI.text(page,Rect2(381,21,106,45),"%d of %d"%[index+1,offers.size()],20,WHITE,750,CENTER)
 		next=screen.button(page,Rect2(490,21,45,45),"",open.bind(index+1),Color("245471"),WHITE,16,"right")
 		next.tooltip_text="Next offer"
-	later=screen.button(page,Rect2(582,20,48,47),"",screen.dismiss,Color("204968"),WHITE,16,"close")
-	later.tooltip_text="Back home"
 	var why: String="Guaranteed discount" if offer.kind=="discount" else "Hour %d   ·   Performance offer"%offer.hour
 	if offer.basis=="tips":why+="    ·    "+screen.money(offer.tipCents)+" tips"
 	why+="    ·    Score %d/100"%offer.score
@@ -133,7 +133,7 @@ func display() -> void:
 		if purchased and offer.ownedQuantity and item.kind=="equipment":hint="Spare added. Its monthly upkeep applies separately and bonuses don’t stack."
 		if remaining:
 			decline=screen.button(footer,Rect2(0,162,298,58),"Next offer   ·   %d left"%remaining,next_open,screen.LIME)
-		else:decline=screen.button(footer,Rect2(0,162,298,58),"Back home",screen.dismiss,screen.PALE)
+		else:decline=screen.button(footer,Rect2(0,162,298,58),"Done",screen.dismiss,screen.PALE)
 		if purchased:buy=screen.button(footer,Rect2(311,162,283,58),"Open work gear",screen.dismiss.bind(true),screen.PALE if remaining else screen.LIME,screen.BLUE,19)
 		else:decline.size.x=594
 	else:

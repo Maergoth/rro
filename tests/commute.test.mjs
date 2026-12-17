@@ -1,0 +1,336 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {mkdtempSync,rmSync} from "node:fs";
+import {join} from "node:path";
+import {tmpdir} from "node:os";
+import {loadContent} from "../dist/server/content.js";
+import {createDatabase} from "../dist/server/database.js";
+import {signup} from "../dist/server/auth.js";
+import {buyStartingCar} from "../dist/server/starting-car.js";
+import {train} from "../dist/server/training.js";
+import {changeHousing,housing} from "../dist/server/housing.js";
+import {exterior} from "../dist/server/exterior.js";
+import {foundRestaurant} from "../dist/server/layout-service.js";
+import {commute} from "../dist/server/commute.js";
+import {sharedRide} from "../dist/server/shared-ride.js";
+import {garage} from "../dist/server/supplier.js";
+import {homeVisit,currentPresence} from "../dist/server/home-visits.js";
+import {manageCrew} from "../dist/server/crew.js";
+import {location,businessLots,areaAt,width,depth} from "../dist/server/district-lots.js";
+import {addressPoint} from "../dist/server/market-sites.js";
+
+const reg=loadContent(),regionId="us-mid-atlantic";
+function start(t,disk=false){
+  const dir=disk&&mkdtempSync(join(tmpdir(),"rro-commute-"));
+  const file=disk?join(dir,"world.sqlite"):":memory:";
+  let db=createDatabase(file,reg);
+  t.after(()=>{if(db.isOpen)db.close();if(dir)rmSync(dir,{recursive:true,force:true})});
+  const accounts=["Rory","Jules"].map(name=>{
+    const {account}=signup(db,reg,{username:name+"travel",password:"TestingTrip123",email:name+"@test.invalid",displayName:name});
+    const id=account.characterId;
+    train(db,reg,id,{starter:true,points:1,strengths:["dexterity","dexterity","luck","stamina","intellect"],skills:["cook-fundamental-1"]});
+    buyStartingCar(db,reg,id,{bike:true});
+    db.prepare("UPDATE characters SET home_region_id=?,cash_cents=20000000 WHERE id=?").run(regionId,id);
+    return account;
+  });
+  const id=accounts[0].characterId,other=accounts[1].characterId;
+  return {db,id,other,account:accounts[0],reopen(){db.close();db=createDatabase(file,reg);return db},
+    act:(action,params={})=>changeHousing(db,id,{action,version:housing(db,id).version,regionId,listingId:"studio",...params}),
+    travel:(params={})=>commute(db,id,{action:"start",regionId,...params})};
+}
+
+test("invited rider can control the passenger side, climate and music but never the driver or parking",t=>{
+  const {db,id,other,account,travel}=start(t);
+  const session=who=>String(db.prepare("SELECT id FROM sessions WHERE character_id=?").get(who).id);
+  const at=Date.now();
+  const send=(who,operation,body,elapsed=0)=>sharedRide(db,who,session(who),{operation,regionId,...body},at+elapsed);
+  const pose={x:70,z:37.2,yaw:Math.PI/2,speed:0,steer:0};
+  assert.throws(()=>send(id,"offer",{vehicle:"bike",pose}),{status:409});
+  const delivery=8*21600000;
+  const lot=garage(db,reg,account,{action:"view"},delivery);
+  const {sku,priceCents,monthlyCents}=lot.offers.find(o=>o.sku==="puddlejumper-city-car-00");
+  garage(db,reg,account,{action:"buy",sku,priceCents,monthlyCents,revision:lot.revision,financing:"cash",pickupRegion:regionId},delivery);
+  const prior=travel().parking;
+  const offer=()=>send(id,"offer",{vehicle:sku,pose,controls:{glass0:1,fan:2,radio:7,cue:10}});
+  const {code,token}=offer();
+  assert.throws(()=>send(id,"join",{code}),{status:409});
+  assert.throws(()=>send(other,"join",{code,regionId:"gb-london"}),{status:404});
+  assert.throws(()=>send(other,"join",{code:"wrong"}),{status:404});
+  assert.deepEqual(send(id,"sync",{token}),{waiting:true});
+  const joined=send(other,"join",{code:code.toLowerCase()});
+  assert.equal(joined.token,token);
+  assert.equal(joined.vehicle,sku);
+  assert.equal(joined.controls.glass0,1);
+  assert.equal(joined.controls.fan,2);
+  assert.deepEqual(Object.keys(joined.peer).sort(),["appearance","name"]);
+  assert.throws(()=>send(other,"join",{code}),{status:409});
+  assert.throws(()=>send(other,"sync",{token,pose}),{status:403});
+  assert.throws(()=>sharedRide(db,other,"other-session",{token,regionId,operation:"sync"},at),{status:403});
+  for(const controls of [{glass0:1},{door0:1},{lights:1},{radio:-2},{radio:12},{cue:18000001},{heat:1.3},{extra:0}]){
+    assert.throws(()=>send(other,"sync",{token,controls}));
+  }
+  const updated=send(other,"sync",{token,controls:{glass1:1,door1:1,heat:4,fan:1,radio:3,cue:1}},100);
+  assert.ok(updated.revision>joined.revision);
+  const picked=send(id,"sync",{token,needPeer:true,revision:joined.revision},120);
+  assert.equal(picked.controls.door1,1);
+  assert.equal(picked.controls.cue,1);
+  assert.ok(picked.peer.appearance);
+  assert.deepEqual(send(other,"sync",{token,revision:picked.revision,lastPose:at},150),{});
+  assert.throws(()=>send(id,"sync",{token,pose:{...pose,x:-100}}),{status:400});
+  send(id,"sync",{token,pose:{...pose,x:69,speed:9}},200);
+  const moving=send(other,"sync",{token,controls:{door1:1}},220);
+  assert.equal(moving.pose.speed,9);
+  assert.equal(moving.controls.door1,0);
+  assert.equal(moving.controls.glass1,1);
+  send(id,"leave",{token,pose:{...pose,x:20}},300);
+  const stop=send(other,"sync",{token},350);
+  assert.equal(stop.ended,true);
+  assert.equal(stop.pose.x,20);
+  assert.deepEqual(travel().parking,prior);
+  const retry=offer();
+  assert.throws(()=>send(id,"leave",{token}),{status:409});
+  send(other,"join",retry);
+  send(other,"leave",retry);
+  assert.deepEqual(send(id,"sync",retry),{ended:true});
+  assert.throws(()=>send(other,"join",offer(),11000),{status:404});
+  const last=offer();
+  send(other,"join",last);
+  db.prepare("DELETE FROM sessions WHERE character_id=?").run(other);
+  assert.throws(()=>send(id,"sync",last,1200),{status:409});
+});
+
+test("housing quotes use local cost and physical address band for rent, purchase and lease conversion",t=>{
+  const {db,id,act,travel}=start(t);
+  const offer=(area,region=regionId)=>housing(db,id,region,undefined,area).listings[0];
+  const suburban=offer("suburb"),city=offer("city"),rural=offer("country");
+  assert.equal(suburban.priceCents,1250000);
+  assert.equal(suburban.rentCents,2800);
+  assert.ok(city.rentCents>suburban.rentCents&&suburban.rentCents>rural.rentCents);
+  assert.ok(offer("city","gb-london").priceCents>city.priceCents);
+  assert.throws(()=>act("rent",{area:"free"}),{status:400});
+  assert.throws(()=>act("rent",{area:"city",expectedCents:-rural.rentCents}),{status:409});
+  assert.equal(db.prepare("SELECT count(*) n FROM residential_sites").get().n,0);
+  for(const area of ["city","country","suburb"]){
+    const listing=offer(area);
+    const rental=act("rent",{area,expectedCents:-listing.rentCents}).home;
+    const shop=travel().places.find(p=>p.mine);
+    assert.equal(areaAt(shop.x,shop.z),area);
+    assert.equal(rental.siteId,shop.id);
+    assert.throws(()=>act("buy",{area:area==="country"?"suburb":"country"}),{status:409});
+    assert.equal(act("buy",{expectedCents:-listing.priceCents}).home.siteId,rental.siteId);
+    assert.equal(act("sell").home,null);
+  }
+});
+
+test("authored addresses map to distinct plots, all active NPC and player businesses appear",t=>{
+  const {db,id,account,travel}=start(t);
+  const business=foundRestaurant(db,reg,account,{name:"Transit Cafe",regionId,finance:true});
+  for(const {id:regionId,capacity} of db.prepare("SELECT * FROM regions").all()){
+    const table=businessLots(regionId,capacity);
+    assert.equal(new Set(table).size,capacity);
+    for(const [cell,n] of table.entries()){
+      const p=location(n),site=addressPoint(regionId,cell);
+      assert.ok(Math.abs(p.x-width*site.x)<45&&Math.abs(p.z-depth*site.y)<45);
+    }
+    const snapshot=travel({regionId});
+    const active=db.prepare("SELECT id FROM restaurants WHERE status='active' AND region_id=?").all(regionId);
+    assert.deepEqual(snapshot.places.map(p=>p.id).sort(),[...active.map(p=>p.id),"car-shop"].sort());
+  }
+  const target=travel({destinationId:business.id}).destination;
+  assert.ok(target.mine&&target.accessible);
+  assert.equal(target.name,"Transit Cafe");
+  assert.equal(db.prepare("SELECT count(*) n FROM service_shifts").get().n,0);
+  assert.equal(housing(db,id).home,null);
+});
+
+test("local crew members can commute before taking a job without reserving a seat",t=>{
+  const {db,id,other,account}=start(t);
+  const {invite}=manageCrew(db,reg,id,{action:"create"});
+  const business=foundRestaurant(db,reg,account,{name:"Crew Cafe",regionId,finance:true});
+  const route=()=>commute(db,other,{action:"start",regionId,destinationId:business.id}).destination;
+  assert.throws(route,{status:409});
+  manageCrew(db,reg,other,{action:"join",invite});
+  const place=route();
+  assert.ok(place.crew&&place.accessible&&!place.mine&&!place.roleId);
+  assert.equal(db.prepare("SELECT ready_until FROM crew_members WHERE character_id=?").get(other).ready_until,0);
+  assert.equal(db.prepare("SELECT 1 FROM employments WHERE character_id=?").get(other),undefined);
+  db.prepare("UPDATE characters SET home_region_id='gb-london' WHERE id=?").run(other);
+  assert.throws(route,{status:409});
+  db.prepare("UPDATE characters SET home_region_id=? WHERE id=?").run(regionId,other);
+  manageCrew(db,reg,other,{action:"leave"});
+  assert.throws(route,{status:409});
+});
+
+test("street walk-ins follow regional employment without hiding restaurants from sight",t=>{
+  const {db,id,travel}=start(t);
+  const shops=(area=regionId)=>travel({regionId:area}).places.filter(p=>p.kind==="restaurant"&&p.isNpc);
+  const local=shops();
+  assert.ok(local.length>1&&local.every(p=>!p.accessible));
+  db.prepare(`INSERT INTO employments(id,character_id,restaurant_id,region_id,role_id,hired_at)
+    VALUES('local-job',?,?,?,'server',?)`).run(id,local[0].id,regionId,Date.now());
+  assert.ok(shops().some(p=>p.accessible&&p.id!==local[0].id));
+  const remote=shops("gb-london");
+  assert.ok(remote.length&&remote.every(p=>!p.accessible));
+});
+
+test("blocks persist across players and restart, overlay the live lots without duplicates or leaked owners",t=>{
+  const {db,id,other,reopen,act,travel}=start(t,true);
+  const home=act("rent").home;
+  const count=()=>db.prepare("SELECT count(*) n FROM street_chunks").get().n;
+  assert.equal(count(),0);
+  const a=travel();
+  assert.ok(count()<=9&&count()>=4);
+  const cmd={action:"chunks",regionId,x:a.origin.x,z:a.origin.z};
+  assert.deepEqual(commute(db,other,cmd).chunks,a.chunks);
+  assert.equal(count(),a.chunks.length);
+  const outsider=commute(db,other,{action:"start",regionId});
+  const privateSite=outsider.places.find(p=>p.id===home.siteId);
+  assert.equal(privateSite.ownerId,"");
+  assert.equal(privateSite.accessible,false);
+  assert.ok(!JSON.stringify(outsider).includes(id));
+  assert.throws(()=>commute(db,other,{action:"start",regionId,destinationId:home.siteId}),{status:409});
+  const lots=[...a.places,...a.chunks.flatMap(c=>c.buildings)].map(p=>p.x+" "+p.z);
+  assert.equal(new Set(lots).size,lots.length);
+  assert.throws(()=>travel({...cmd,x:NaN}),{status:400});
+  assert.throws(()=>travel({...cmd,z:depth+1}),{status:400});
+  const restored=reopen();
+  assert.deepEqual(travel(cmd).chunks,a.chunks);
+  assert.equal(housing(restored,id).home.siteId,home.siteId);
+});
+
+test("committed walls and furniture project to nearby streets and the editor, with private glazing and no active visit",t=>{
+  const {db,id,other,act,travel}=start(t);
+  const house=act("buy",{listingId:"townhouse",area:"city"}).home;
+  const site=house.siteId;
+  const before=travel({originId:site});
+  const anchor={action:"chunks",regionId,x:before.origin.x,z:before.origin.z};
+  const initial=before.frontages[site];
+  assert.equal(before.origin.stories,2);
+  assert.deepEqual(initial.levels[0].windows[2],[]);
+  assert.deepEqual(initial.levels[1].windows[2],[9]);
+  assert.equal(currentPresence(db,id),null);
+  const {layout}=house;
+  layout.walls.find(w=>w.edge==="south"&&w.x===2&&w.y===layout.height-1).openingType="window";
+  layout.objects=[{id:"new-lamp",definitionId:"floor-lamp",x:2,y:layout.height-2,rotation:90}];
+  const updated=act("save",{layout}).home;
+  const snap=travel(anchor).frontages[site];
+  assert.deepEqual(snap.levels[0].windows[2],[2]);
+  assert.deepEqual(snap.levels[0].pieces,[["floor-lamp",2.5,layout.height-1.5,90,1,1]]);
+  assert.ok(!JSON.stringify(snap).includes(updated.layout.objects[0].id));
+  assert.deepEqual(exterior(db,id,"home",site).snapshot,snap);
+  const neighbour=commute(db,other,anchor).frontages[site];
+  assert.deepEqual(neighbour.levels[0],{windows:snap.levels[0].windows});
+  assert.equal(travel({...anchor,x:0,z:0}).frontages[site],undefined);
+  assert.equal(currentPresence(db,id),null);
+  const session=db.prepare("SELECT id FROM sessions WHERE character_id=?").get(id).id;
+  const joined=homeVisit(db,id,session,{action:"enter",ownerId:id});
+  assert.deepEqual(joined.data.snapshot,snap);
+  assert.equal(homeVisit(db,id,session,{action:"sync",ownerId:id,version:joined.version,visitId:joined.visitId,
+    x:2.5,y:2.5,yaw:0}).data,undefined);
+});
+
+test("the window shares the street address and distant parking without ending the home visit",t=>{
+  const {db,id,act,travel}=start(t);
+  const site=act("rent",{area:"city"}).home.siteId;
+  const session=db.prepare("SELECT id FROM sessions WHERE character_id=?").get(id).id;
+  travel({action:"park",vehicle:"bike",kind:"street",x:10,z:2.8,yaw:Math.PI/2});
+  homeVisit(db,id,session,{action:"enter",ownerId:id});
+  const inside=travel({action:"frontage",originId:site});
+  assert.equal(currentPresence(db,id),id);
+  assert.equal(inside.origin.id,site);
+  assert.equal(inside.parking.x,10);
+  assert.ok(Math.hypot(inside.origin.x-10,inside.origin.z-2.8)>48);
+  const outside=travel({originId:site});
+  assert.equal(currentPresence(db,id),null);
+  assert.deepEqual(outside.parking,inside.parking);
+  assert.deepEqual(outside.chunks,inside.chunks);
+});
+
+test("parking persists, validates selected vehicle and curbs, and releases the garage on move-out",t=>{
+  const {id,db,other,act,travel,reopen}=start(t,true);
+  const site=act("rent").home.siteId;
+  const p=travel().origin;
+  const curb={action:"park",vehicle:"bike",kind:"street",x:10,z:2.8,yaw:Math.PI/2};
+  assert.throws(()=>travel({...curb,x:2}),{status:400});
+  assert.throws(()=>travel({...curb,vehicle:"car"}),{status:409});
+  travel(curb);
+  reopen();
+  assert.equal(travel().parking.x,10);
+  const garage={action:"park",vehicle:"bike",kind:"garage",x:p.x+(p.x%40===10?5:-5),z:p.z,placeId:site};
+  assert.throws(()=>commute(reopen(),other,{...garage,regionId}),{status:403});
+  travel(garage);
+  assert.equal(travel().parking.placeId,site);
+  act("move-out");
+  assert.deepEqual(travel().parking,{});
+});
+
+test("one walkable dealership block persists, masks scenery and avoids property sites",t=>{
+  const {db,travel,other,act,reopen}=start(t,true);
+  act("rent",{area:"city"});
+  const shop=travel({destinationId:"car-shop"}).destination;
+  assert.equal(shop.kind,"dealer");
+  assert.equal(shop.x%40,20);
+  assert.equal(shop.z%40,10);
+  assert.deepEqual(commute(db,other,{action:"start",regionId,destinationId:shop.id}).destination,shop);
+  const inBlock=p=>Math.floor(p.x/40)===Math.floor(shop.x/40)&&Math.floor(p.z/40)===Math.floor(shop.z/40);
+  assert.equal(travel().places.filter(inBlock).length,1);
+  const capacity=Number(db.prepare("SELECT capacity FROM regions WHERE id=?").get(regionId).capacity);
+  assert.equal(businessLots(regionId,capacity).map(location).some(inBlock),false);
+  assert.equal(travel({action:"chunks",x:shop.x,z:shop.z}).chunks.flatMap(c=>c.buildings).some(inBlock),false);
+  reopen();
+  assert.deepEqual(travel({destinationId:shop.id}).destination,shop);
+});
+
+test("a lot purchase charges once and collects the selected car outside without moving other vehicles",t=>{
+  const {db,travel,account,id,reopen}=start(t,true);
+  const shop=travel({destinationId:"car-shop"}).destination;
+  const delivery=8*21600000;
+  const view=()=>garage(db,reg,account,{action:"view"},delivery);
+  const initial=view();
+  const deal=initial.offers.find(o=>o.sku==="puddlejumper-city-car-00");
+  const offer={...deal,key:deal.sku};
+  const opts={action:"buy",sku:deal.sku,revision:initial.revision,financing:"cash",priceCents:deal.priceCents,monthlyCents:deal.monthlyCents,pickupRegion:regionId};
+  travel({action:"park",vehicle:"bike",kind:"street",x:10,z:2.8,yaw:Math.PI/2});
+  assert.throws(()=>garage(db,reg,account,{...opts,priceCents:1},delivery),{status:409});
+  assert.throws(()=>garage(db,reg,account,{...opts,monthlyCents:0},delivery),{status:409});
+  assert.throws(()=>garage(db,reg,account,{...opts,action:"select"}),{status:409});
+  assert.deepEqual(view(),initial);
+  assert.equal(travel().vehicle,"bike");
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM street_parking WHERE character_id=?").get(id).n,1);
+  const receipt=garage(db,reg,account,opts,delivery);
+  assert.equal(receipt.cash,initial.cash-opts.priceCents);
+  assert.equal(receipt.pickup.x,shop.x+6);
+  assert.equal(receipt.pickup.z,shop.z-10+2.8);
+  assert.equal(travel().vehicle,offer.key);
+  assert.throws(()=>garage(db,reg,account,opts),{status:409});
+  assert.equal(view().cash,receipt.cash);
+  assert.equal(db.prepare("SELECT x FROM street_parking WHERE character_id=? AND sku='bike'").get(id).x,10);
+  travel({action:"park",vehicle:offer.key,...receipt.pickup});
+  reopen();
+  assert.deepEqual(travel().parking,receipt.pickup);
+});
+
+test("exterior edits validate property ownership, rentals, paths, budgets and concurrent saves",t=>{
+  const {db,id,other,account,act,travel}=start(t);
+  const site=act("rent").home.siteId;
+  const business=foundRestaurant(db,reg,account,{name:"Roof Garden",regionId,finance:true}).id;
+  const basic=exterior(db,id,"home",site);
+  const tree={x:0,y:0,definitionId:"maple",rotation:90,colorId:"sage"};
+  const design={...basic.exterior,objects:[tree],cells:[{x:5,y:2,surfaceId:"brick"}]};
+  const save=(exteriorData)=>exterior(db,id,"home",site,{version:0,exterior:exteriorData});
+  assert.throws(()=>exterior(db,other,"restaurant",business),{status:403});
+  assert.throws(()=>exterior(db,other,"home",site),{status:403});
+  assert.throws(()=>save({...design,wallColorId:"sky"}),{status:403});
+  for(const objects of [[tree,tree],[{...tree,x:5}],[{...tree,x:9}],[{...tree,rotation:-5}],[{...tree,definitionId:"bogus"}],Array(25).fill(tree)])
+    assert.throws(()=>save({...design,objects}),{status:400});
+  assert.equal(save(design).version,1);
+  assert.throws(()=>save(design),{status:409});
+  assert.deepEqual(travel().places.find(p=>p.id===site).exterior,design);
+  const next={...design,roof:{styleId:"hip",colorId:"terracotta"}};
+  act("buy");
+  assert.equal(exterior(db,id,"home",site,{version:1,exterior:next}).version,2);
+  assert.equal(exterior(db,id,"restaurant",business,{version:0,exterior:next}).version,1);
+  act("sell");
+  assert.equal(db.prepare("SELECT count(*) n FROM property_exteriors").get().n,1);
+  assert.deepEqual(travel({destinationId:business}).destination.exterior,next);
+});

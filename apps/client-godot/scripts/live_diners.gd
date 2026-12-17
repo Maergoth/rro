@@ -1,25 +1,33 @@
 extends RefCounted
 ## A party's scene follows its real booking. Walking and posing never advance orders.
-const Motion:=preload("res://scripts/movement.gd")
+const Hitches:=preload("res://scripts/frame_hitches.gd")
 const UI:=preload("res://scripts/atlas_ui.gd")
 const TRAINING_GOLD:=Color("ffd184")
 const Paper=preload("res://scripts/dining_paper.gd")
 const Glass=preload("res://scripts/table_glass.gd")
+const Idle=preload("res://scripts/standing_idle.gd")
+const Turn=preload("res://scripts/character_turn.gd")
 const MEAL_PHASES:=["server-two-bite-check","server-dessert-check-read","server-split-payment","host-busser-reset-sequence","last-request"]
 const SIT_TIME:=.78
 const SPEED:=1.55
 var cadence:=preload("res://scripts/pose_cadence.gd").new()
+var outfits:=preload("res://scripts/guest_meshes.gd").new()
 var guests:={}
 var training:={}
 var inspector:={}
 const VISIT_SECONDS:=30.
 const VISITORS:={
 	"inspector":["Inspector","manager",Color("99eaff"),109],
-	"friend":["Friend","crew",Color("91f4c9"),89]
 }
+const FaceHint=preload("res://scripts/face_hint.gd")
+var star_mesh:ImmediateMesh
+var sight_walls:Array=[]
 var tables:={}
 var positions_key:=-1
 var previous:={}
+var aisles:=AStar2D.new()
+var grid_width:=0
+var crumbs:MultiMesh
 var door:=Vector2i.ZERO
 var street:=Vector3.ZERO
 var line_head:=Vector3.ZERO
@@ -27,6 +35,7 @@ var mat: Node3D
 var along:=Vector3.ZERO
 var inside:=Vector3.ZERO
 var signature:=-1
+var social_clock:=0.
 
 func _center(cell: Vector2i) -> Vector3:
 	return Vector3(cell.x+.5,0,cell.y+.5)*.5
@@ -57,39 +66,72 @@ func _routes(view,layout: Dictionary) -> void:
 	# Queue toward the longer stretch of pavement, leaving the door clear.
 	if along.dot(Vector3(view.site_width*.5,0,view.site_depth*.5)-start)<0:along=-along
 	line_head=street+inside*.62+Vector3.DOWN*.026
-	previous=_flood(layout,door)
 
-func _flood(layout: Dictionary,origin: Vector2i,goal:=Vector2i(-1,-1)) -> Dictionary:
-	var mover:=Motion.new()
-	mover.map=layout.get("collision",{})
-	if mover.map.is_empty():return {}
-	var bounds:=Rect2i(0,0,mover.map.width,mover.map.height)
+# Guests only visit cell centres. With a 0.4-cell body the nearest wall is
+# always clear there, so test the two facing wall bits on a crossing. Mark
+# the whole reserved footprint, keeping guest paths clear of moving chairs.
+const STEPS:=[Vector2i.DOWN,Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP]
+const OUTWARD:=[4,8,2,1]
+const INWARD:=[1,2,8,4]
+func _build_aisles(layout:Dictionary,origin:Vector2i) -> Dictionary:
+	aisles.clear()
+	var collision:Dictionary=layout.get("collision",{})
+	if collision.is_empty():return {}
+	grid_width=int(collision.width)
+	var height:=int(collision.height)
+	var bounds:=Rect2i(0,0,grid_width,height)
 	if not bounds.has_point(origin):return {}
-	var queue: Array[Vector2i]=[origin]
+	var cells:=PackedByteArray(collision.cells)
+	for box in collision.boxes:
+		var left:=maxi(0,floori(box[0]-.5)+1)
+		var right:=mini(grid_width,ceili(box[2]-.5))
+		for y in range(maxi(0,floori(box[1]-.5)+1),mini(height,ceili(box[3]-.5))):
+			for x in range(left,right):cells[y*grid_width+x]|=16
+	var queue:Array[Vector2i]=[origin]
 	var back:={}
 	back[origin]=origin
+	aisles.add_point(origin.y*grid_width+origin.x,Vector2(origin))
 	var cursor:=0
 	while cursor<queue.size():
 		var cell:=queue[cursor]
-		if cell==goal:break
 		cursor+=1
-		mover.position=Vector2(cell)+Vector2(.5,.5)
-		for direction in [Vector2i.DOWN,Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP]:
-			var adjacent: Vector2i=cell+direction
-			if back.has(adjacent) or not bounds.has_point(adjacent):continue
-			if mover.allowed(Vector2(adjacent)+Vector2(.5,.5)):
+		var here:=cell.y*grid_width+cell.x
+		for side in 4:
+			if cells[here]&OUTWARD[side]:continue
+			var adjacent:Vector2i=cell+STEPS[side]
+			if not bounds.has_point(adjacent):continue
+			var next:=adjacent.y*grid_width+adjacent.x
+			if cells[next]&(16|INWARD[side]):continue
+			if not back.has(adjacent):
 				back[adjacent]=cell
 				queue.append(adjacent)
+				aisles.add_point(next,Vector2(adjacent))
+			# Only connect each undirected edge once, including shortcuts
+			# between aisles reached via different branches of the flood.
+			if next>here:aisles.connect_points(here,next)
+	return back
+
+func _flood(layout: Dictionary,origin: Vector2i,goal:=Vector2i(-1,-1)) -> Dictionary:
+	var started:=Time.get_ticks_usec()
+	var back:={}
+	if goal==Vector2i(-1,-1):
+		back=_build_aisles(layout,origin)
+	elif previous.has(origin) and previous.has(goal):
+		var last:=origin
+		for p in aisles.get_point_path(origin.y*grid_width+origin.x,goal.y*grid_width+goal.x):
+			var cell:=Vector2i(p)
+			back[cell]=last
+			last=cell
+	Hitches.record(&"guest_routes",started)
 	return back
 
 func _nearest(endpoint: Vector3) -> Vector2i:
-	var point:=door
-	var nearest:=INF
-	for candidate in previous:
-		var distance:=_center(candidate).distance_squared_to(endpoint)
-		if distance<nearest:
-			nearest=distance
-			point=candidate
+	var started:=Time.get_ticks_usec()
+	var target:=Vector2(endpoint.x,endpoint.z)*2.
+	var point:=Vector2i(target.floor())
+	if not previous.has(point):
+		point=door if previous.is_empty() else Vector2i(aisles.get_point_position(aisles.get_closest_point(target-Vector2(.5,.5))))
+	Hitches.record(&"nearest_aisle",started)
 	return point
 
 func _path(endpoint: Vector3) -> Array[Vector3]:
@@ -102,6 +144,7 @@ func _path(endpoint: Vector3) -> Array[Vector3]:
 	return path
 
 func _make(view,identity: String,number: int,queue: int,trainer:=false,special:="") -> Dictionary:
+	var started:=Time.get_ticks_usec()
 	var dice:=RandomNumberGenerator.new()
 	dice.seed=hash(identity)
 	var style: Dictionary=view.appearance.visitor(identity,number)
@@ -113,32 +156,45 @@ func _make(view,identity: String,number: int,queue: int,trainer:=false,special:=
 	var actor=view.wardrobe.new()
 	view.room.add_child(actor)
 	actor.setup(view.renderer.load_art)
-	actor.equip(view.wardrobe.outfit(style))
-	actor.style(style)
+	var step:=Hitches.record(&"guest_setup",started)
+	if trainer or special=="inspector":
+		actor.equip(view.wardrobe.outfit(style))
+		actor.style(style)
+	else:outfits.dress(view,actor,style)
+	step=Hitches.record(&"guest_dress",step)
 	actor.scale=Vector3.ONE*view.ACTOR_SCALE
 	actor.pose(0,0.)
 	view.renderer.contours.clear()
+	Hitches.record(&"guest_pose",step)
 	var origin:=street+inside.cross(Vector3.UP)*(2.3+queue*.68)
 	actor.position=origin
+	var party:=identity.get_base_dir()
+	var pair:=absi(hash(party+"/"+str(number & ~1)))
 	var g:={"actor":actor,"style":style,"path":[street],"history":[origin],"table":"","seat":number,"special":special,
+		"identity":identity,"party":party,"neighbor":party+"/"+str(number ^ 1),"pair_seed":pair,
 		"stride":0.,"clock":dice.randf()*TAU,"sit":0.,"leaving":false,"meal":false,"drinks":false,
 		"plate":null,"cup":null,"wait":Vector3.ZERO,"trainer":trainer}
 	if special:_visitor_tag(view,g)
+	Hitches.record(&"spawn_guest",started)
 	return g
 
 # Follow the host through the same open aisles as staff, with a small gap
 # between people. A moving party shares one reverse route map per host cell.
 var walks:={}
 func _walk_to(g:Dictionary,layout:Dictionary,end:Vector3,behind:int,party:String) -> void:
+	Idle.clear(g)
 	var goal:=_nearest(end)
+	if behind>=0 and g.get("follow_goal")==goal and g.get("follow_plan")==positions_key:return
 	var origin:=_nearest(g.actor.position)
+	var outside:bool=g.actor.position.distance_squared_to(_center(origin))>1.
 	var path:Array[Vector3]=[]
 	if behind>=0:
-		if g.get("follow_goal")==goal:return
 		g.follow_goal=goal
+		g.follow_plan=positions_key
 		if walks.get(party,{}).get("goal")!=goal:
-			walks[party]={"goal":goal,"map":_flood(layout,goal)}
+			walks[party]={"goal":goal,"map":{}}
 		var map:Dictionary=walks[party].map
+		if not map.has(origin):map.merge(_flood(layout,goal,origin))
 		while origin!=goal and map.has(origin):
 			origin=map[origin]
 			path.append(_center(origin))
@@ -149,7 +205,7 @@ func _walk_to(g:Dictionary,layout:Dictionary,end:Vector3,behind:int,party:String
 			path.push_front(_center(goal))
 			goal=map[goal]
 		path.append(end)
-	if g.actor.position.distance_to(_center(_nearest(g.actor.position)))>1.:
+	if outside:
 		# A new arrival or a reconnect may still be outside.
 		path.push_front(_center(door))
 		path.push_front(line_head)
@@ -157,6 +213,7 @@ func _walk_to(g:Dictionary,layout:Dictionary,end:Vector3,behind:int,party:String
 	g.path=path
 
 func _book(view,g: Dictionary,table: String) -> void:
+	Idle.clear(g)
 	var booking: Dictionary=tables[table]
 	var seat: Dictionary=booking.entry.seats[g.seat]
 	var basis: Basis=view.library.facing(seat)
@@ -168,9 +225,8 @@ func _book(view,g: Dictionary,table: String) -> void:
 	g.pull=model.basis*basis*offset
 	if not g.trainer:g.path.append_array(_path(g.aim.origin+g.pull))
 	# Props are children of the room so they can survive a table rebuild safely.
-	# The long banquette has two tabletops separated by a center gap.
-	var lateral:=.277 if booking.entry.id=="banquette" and g.seat in [1,4] else 0.
-	var center:Vector3=g.aim*Vector3(lateral,.755,.425)
+	var place_distance:=float(seat.get("reach",.425))
+	var center:Vector3=g.aim*Vector3(0,.755,place_distance)
 	if g.trainer:
 		g.plate=view.place(view.room,"P012",center,basis.get_euler().y+model.rotation.y)
 	else:
@@ -182,6 +238,23 @@ func _book(view,g: Dictionary,table: String) -> void:
 	g.plate.hide()
 	# Dishes and the crumbs around them leave together when the table is bussed.
 	if not g.trainer and not g.get("friend_table",false):
+		var spots:=MultiMeshInstance3D.new()
+		spots.multimesh=_crumbs()
+		spots.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		g.plate.add_child(spots)
+	g.cup=Glass.new()
+	view.room.add_child(g.cup)
+	g.cup.transform=g.aim*Transform3D(Basis.IDENTITY,Vector3(.17,.755,place_distance+.04))
+	g.cup.rest=g.cup.transform
+	g.cup.hide()
+	if not g.trainer:
+		g.paper=Paper.new()
+		view.room.add_child(g.paper)
+		g.paper.setup(g.aim,place_distance,g.identity)
+
+# The same six crumbs are attached to every regular plate.
+func _crumbs() -> MultiMesh:
+	if not crumbs:
 		var fleck:=SphereMesh.new()
 		fleck.radius=.018
 		fleck.height=.018
@@ -190,31 +263,58 @@ func _book(view,g: Dictionary,table: String) -> void:
 		var sauce:=StandardMaterial3D.new()
 		sauce.albedo_color=Color("bd6029")
 		fleck.material=sauce
+		crumbs=MultiMesh.new()
+		crumbs.transform_format=MultiMesh.TRANSFORM_3D
+		crumbs.mesh=fleck
+		crumbs.instance_count=6
 		for i in 6:
-			var spot:=MeshInstance3D.new()
-			spot.mesh=fleck
-			spot.position=Vector3(-.2+.03*(i%3),.013,.1+.044*(i%4))
-			spot.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			g.plate.add_child(spot)
-	g.cup=Glass.new()
-	view.room.add_child(g.cup)
-	g.cup.transform=g.aim*Transform3D(Basis.IDENTITY,Vector3(lateral+.17,.755,.465))
-	g.cup.rest=g.cup.transform
-	g.cup.hide()
-	if not g.trainer:
-		g.paper=Paper.new()
-		view.room.add_child(g.paper)
-		g.paper.setup(g.aim,lateral,g.identity)
+			var point:=Vector3(-.2+.03*(i%3),.013,.1+.044*(i%4))
+			crumbs.set_instance_transform(i,Transform3D(Basis.IDENTITY,point))
+	return crumbs
 
 func _remove(g: Dictionary) -> void:
 	if g.get("special"):
 		g.sign.queue_free()
-		g.stem.queue_free()
+		if g.has("stem"):g.stem.queue_free()
 	for node in [g.actor,g.plate,g.cup,g.get("paper")]:
 		if is_instance_valid(node):node.queue_free()
 
-# These labels stay readable at street zoom and never absorb a table click.
+func _friend_marker(view) -> MeshInstance3D:
+	if not star_mesh:
+		var paint:=StandardMaterial3D.new()
+		paint.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+		paint.billboard_mode=BaseMaterial3D.BILLBOARD_ENABLED
+		paint.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+		paint.albedo_color=Color("ffd26aaf")
+		paint.cull_mode=BaseMaterial3D.CULL_DISABLED
+		star_mesh=ImmediateMesh.new()
+		star_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES,paint)
+		for i in 10:
+			star_mesh.surface_add_vertex(Vector3.ZERO)
+			for j in [i,i+1]:
+				star_mesh.surface_add_vertex(Vector3.UP.rotated(Vector3.FORWARD,j*PI/5.)*(.037 if j%2 else .083))
+		star_mesh.surface_end()
+	var mark:=MeshInstance3D.new()
+	mark.mesh=star_mesh
+	mark.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	view.room.add_child(mark)
+	mark.hide()
+	return mark
+
+func _place_star(view,g:Dictionary) -> void:
+	var star:MeshInstance3D=g.sign
+	star.global_position=_head(g)+Vector3.UP*.24
+	# Depth handles objects and closed doors. Check the wall spans as well
+	# so transparent windows and cutaway walls cannot reveal the guest.
+	var eye:Vector3=view.lens.global_position
+	var point:=star.global_position
+	star.visible=g.actor.visible and (not view.eye_view or FaceHint.clear_line(
+		Vector2(eye.x,eye.z)*2.,Vector2(point.x,point.z)*2.,sight_walls))
+
 func _visitor_tag(view,g: Dictionary) -> void:
+	if g.special=="friend":
+		g.sign=_friend_marker(view)
+		return
 	var spec: Array=VISITORS[g.special]
 	var stem:=Line2D.new()
 	stem.width=1.8
@@ -237,7 +337,8 @@ func _place_visitors(view) -> void:
 	var tagged: Array[Dictionary]=[]
 	if inspector:tagged.append(inspector)
 	for g in guests.values():
-		if g.special:tagged.append(g)
+		if g.special=="friend":_place_star(view,g)
+		elif g.special:tagged.append(g)
 	if tagged.is_empty():return
 	var occupied: Array[Rect2]=[]
 	for g in training.values():
@@ -437,6 +538,7 @@ func _visit(view,data: Dictionary,visit: Dictionary,elapsed: float) -> void:
 
 func _inspect(view,delta: float) -> void:
 	inspector.elapsed+=delta
+	inspector.clock+=delta
 	var elapsed: float=inspector.elapsed
 	if elapsed>=VISIT_SECONDS:
 		_remove(inspector)
@@ -455,17 +557,22 @@ func _inspect(view,delta: float) -> void:
 		traveled-=idle_distance
 	var actor=inspector.actor
 	actor.position=route.sample_baked(traveled)
+	var update:=cadence.due(inspector,delta,inspecting.is_empty())
 	var heading: Vector3
 	if inspecting.is_empty():
 		heading=route.sample_baked(minf(traveled+.14,route.get_baked_length()))-actor.position
-		actor.pose(1,traveled*TAU/(view.wardrobe.STRIDE*view.ACTOR_SCALE))
+		if update:actor.pose(1,traveled*TAU/(view.wardrobe.STRIDE*view.ACTOR_SCALE))
 	else:
 		heading=inspecting.aim-actor.position
-		actor.pose(0,0.,1.,sin(elapsed*2.2))
-		actor.orient("Spine",Basis(Vector3.RIGHT,.16+.04*cos(elapsed*2.3)))
-		actor.orient("Head",Basis(Vector3.UP,.35*sin(elapsed*1.6))*Basis(Vector3.RIGHT,.2))
+		if update:
+			actor.pose(0,0.,1.,sin(elapsed*2.2))
+			actor.orient("Spine",Basis(Vector3.RIGHT,.16+.04*cos(elapsed*2.3)))
+			actor.orient("Head",Basis(Vector3.UP,.35*sin(elapsed*1.6))*Basis(Vector3.RIGHT,.2))
 	if heading.length_squared()>.0001:
-		actor.rotation.y=lerp_angle(actor.rotation.y,atan2(heading.x,heading.z),1.-exp(-delta*18.) if delta else 1.)
+		var facing:=atan2(heading.x,heading.z)
+		if not delta:actor.rotation.y=facing
+		Turn.advance(inspector,facing,delta)
+		if update:Turn.pose(inspector,inspecting.is_empty())
 
 # A cutaway hides the outside wall. The welcome mat keeps the real doorway
 # visible while the first groups wait and walk in.
@@ -506,6 +613,7 @@ func _queue(view,rows: Array,now: int,seen: Dictionary) -> void:
 				guests[id]=fresh
 			var g: Dictionary=guests[id]
 			if g.wait!=at:
+				Idle.clear(g)
 				g.wait=at
 				g.path=[at] if not g.actor.position.is_equal_approx(at) else []
 				# When a training-only hour is declared, leave along the
@@ -519,6 +627,7 @@ func _arrange(layout:Dictionary) -> void:
 	var key:=hash(slides)
 	if key==positions_key:return
 	positions_key=key
+	walks.clear()
 	for booking in tables.values():
 		booking.model.position=booking.home
 	for slide in slides:
@@ -526,7 +635,26 @@ func _arrange(layout:Dictionary) -> void:
 		if t:t.model.position=t.home+Vector3(slide.x-t.x,0,slide.y-t.y)*.5
 	previous=_flood(layout,door)
 
+# Rigs and place settings belong to the room, not the furniture subtree.
+# Rebind chairs after a rebuild. Only a changed seat needs a new booking.
+func _refresh_bookings(view) -> void:
+	for id in guests.keys():
+		var g:Dictionary=guests[id]
+		g.erase("follow_goal")
+		if not g.table:continue
+		var booking:Dictionary=tables.get(g.table,{})
+		if booking and g.seat<booking.entry.seats.size():
+			var seat:Dictionary=booking.entry.seats[g.seat]
+			var target:Transform3D=booking.model.transform*Transform3D(view.library.facing(seat),view.library.hip(seat))
+			if target.is_equal_approx(g.aim):
+				g.erase("chair")
+				g.parked=false
+				continue
+		_remove(g)
+		guests.erase(id)
+
 func sync(view,data: Dictionary) -> void:
+	sight_walls=data.layout.get("walls",[])
 	var drills: Array=data.get("trainingTables",[])
 	var shift: Dictionary=data.get("shift",{})
 	var line: Array=[] if shift.get("closedTraining") else shift.get("openingQueue",[])
@@ -538,10 +666,10 @@ func sync(view,data: Dictionary) -> void:
 		inspector={}
 	if not visiting and guests.is_empty() and line.is_empty() and data.get("parties",[]).is_empty() and training.is_empty() and drills.is_empty():return
 	var next_signature:=hash([view.map_hash,data.layout.get("entrance")])
-	if next_signature!=signature:
+	var rebuilt:=next_signature!=signature
+	if rebuilt:
 		signature=next_signature
-		for g in guests.values():_remove(g)
-		guests.clear()
+		walks.clear()
 		for g in training.values():_stop_training(view,g)
 		training.clear()
 		if inspector:
@@ -549,6 +677,7 @@ func sync(view,data: Dictionary) -> void:
 			inspector={}
 		_routes(view,data.layout)
 	_arrange(data.layout)
+	if rebuilt:_refresh_bookings(view)
 	if visiting:_visit(view,data,visit,elapsed)
 	_sync_training(view,drills)
 	var seen:={}
@@ -556,8 +685,26 @@ func sync(view,data: Dictionary) -> void:
 	var waiting:=0
 	var arrivals:=0
 	var escorts:={}
+	# A partially served ticket still has its own tray. Only the items that
+	# left it belong on the table until the finished meal replaces them.
+	var handed_meals:={}
+	var handed_drinks:={}
+	var table_tasks:={}
 	for ticket in data.get("tasks",[]):
-		var escort:Dictionary=ticket.get("context",{}).get("escort",{})
+		if ticket.get("partyId"):
+			if not table_tasks.has(ticket.partyId):table_tasks[ticket.partyId]=[]
+			table_tasks[ticket.partyId].append(ticket)
+		var context:Dictionary=ticket.get("context",{})
+		var handed:Array=context.get("handedOut",[])
+		if handed:
+			var meals:Array=context.get("meals",[])
+			var drinks:Array=context.get("drinks",[])
+			for j in handed.size():
+				if not handed[j]:continue
+				var recipient:=str(ticket.partyId)+"/"+str(int(handed[j])-1)
+				if j<meals.size():handed_meals[recipient]=meals[j]
+				elif j-meals.size()<drinks.size():handed_drinks[recipient]=drinks[j-meals.size()]
+		var escort:Dictionary=context.get("escort",{})
 		if not escort:continue
 		var lead:Dictionary={}
 		for p in data.get("presences",[]):
@@ -584,7 +731,7 @@ func sync(view,data: Dictionary) -> void:
 	for party in data.get("parties",[]):
 		if party.get("kind","npc")!="npc":continue
 		var visitor:=str(party.get("specialGuest",""))
-		var props:=Paper.service(party,data.get("tasks",[]),int(data.get("serverTime",0)))
+		var props:=Paper.service(party,table_tasks.get(party.id,[]),int(data.get("serverTime",0)))
 		var host:Dictionary=escorts.get(party.id,{}).get("host",{})
 		var trip_data:Dictionary=escorts.get(party.id,{}).get("trip",{})
 		for i in range(int(party.size)):
@@ -597,13 +744,20 @@ func sync(view,data: Dictionary) -> void:
 				seat_index-=int(part.seats)
 			var id: String=str(party.id)+"/"+str(i)
 			seen[id]=true
-			if not guests.has(id):
+			var fresh:=not guests.has(id)
+			if fresh:
 				var special:="friend" if i==0 and visitor=="friend" else ""
 				guests[id]=_make(view,id,i,arrivals,false,special)
 				guests[id].friend_table=visitor=="friend"
 				arrivals+=1
 			var g: Dictionary=guests[id]
+			if g.leaving:
+				# A partial update or a reconnect may briefly omit this party.
+				g.leaving=false
+				g.path.clear()
+				if g.table and g.sit==0.:_walk_to(g,data.layout,g.aim.origin+g.pull,-1,party.id)
 			if g.get("queued"):
+				Idle.clear(g)
 				g.queued=false
 				g.path=[line_head]
 				g.history=[street-along*6.,street]
@@ -624,9 +778,16 @@ func sync(view,data: Dictionary) -> void:
 					waiting+=1
 				elif tables.has(table) and seat_index<tables[table].entry.seats.size():
 					g.seat=seat_index
-					g.identity=id
 					_book(view,g,table)
-					if trip_data or g.has("follow_goal"):
+					if fresh and not trip_data and party.get("state") in ["ordering","dining"]:
+						# Joining mid-service must not replay the entrance. Keep
+						# the route as history for when the party actually leaves.
+						g.history.append_array(g.path)
+						g.path.clear()
+						g.sit=1.
+						g.actor.rotation.y=g.aim.basis.get_euler().y
+						_seat(view,g,0.)
+					elif trip_data or g.has("follow_goal"):
 						_walk_to(g,data.layout,g.aim.origin+g.pull,-1,party.id)
 						if trip_data.has("sittingAt"):
 							g.sit_delay=maxf(0.,(int(trip_data.sittingAt[i])-int(data.serverTime))*.001-SIT_TIME)
@@ -637,17 +798,22 @@ func sync(view,data: Dictionary) -> void:
 						g.path.append(g.wait)
 			g.meal=party.platesOnTable>i if party.has("platesOnTable") else party.get("servicePhase","") in MEAL_PHASES
 			var dishes:Array=party.get("servedMeals",[])
-			if dishes:g.meal=i<dishes.size() and dishes[i]!=null
+			# A returned plate leaves a hole at its own seat. Never infer
+			# its replacement from other guests' plates or the service phase.
+			if party.has("servedMeals"):g.meal=i<dishes.size() and dishes[i]!=null
+			if handed_meals.has(id):g.meal=true
+			if not g.meal and g.plate:g.plate.hide()
 			if g.meal and g.plate:
 				# Older snapshots only identified the main. Keep training props,
 				# table crumbs and glasses independent of the meal mesh.
-				var meal:Dictionary=dishes[i] if dishes else {"menuId":party.get("order",{}).get("main","")}
+				var meal:Dictionary=handed_meals[id] if handed_meals.has(id) else dishes[i] if dishes else {"menuId":party.get("order",{}).get("main","")}
 				var plate_key:=hash(meal)
 				if g.get("plate_key")!=plate_key:
 					g.plate_key=plate_key
 					g.plate.mesh=view.serving_trays.serving(meal)
 			var cups:Array=party.get("servedDrinks",[])
 			g.drinks=(i<cups.size() and cups[i]!=null) if cups else party.get("drinksServed",false)
+			if handed_drinks.has(id):g.drinks=true
 			if g.get("paper"):
 				if trip_data:
 					for j in trip_data.menus.size():
@@ -665,7 +831,7 @@ func sync(view,data: Dictionary) -> void:
 				else:
 					g.paper.sync(props,i==0,g.meal)
 				if g.drinks:
-					var drink:Dictionary=cups[i] if cups else {"id":party.get("servedDrinkId","water")}
+					var drink:Dictionary=handed_drinks[id] if handed_drinks.has(id) else cups[i] if cups else {"id":party.get("servedDrinkId","water")}
 					var now:=int(data.get("serverTime",0))
 					g.cup.fill_with(str(drink.id),drink,now,view.serving_trays)
 					# Schedule once on the local animation clock. Repeated snapshots
@@ -675,23 +841,26 @@ func sync(view,data: Dictionary) -> void:
 						g.sip_id=g.cup.next_sip
 						# The center banquette places its glass over the far edge of the
 						# split tabletop, outside this rig's seated reach.
-						if until>=1.22 and g.sit==1. and not g.has("trip") and not g.cup.vessel.is_empty() and not g.paper.lateral:
+						if until>=1.22 and g.sit==1. and not g.has("trip") and not g.has("address") and not g.cup.vessel.is_empty():
 							g.sip_at=g.clock+until
 					if g.has("sip_at") and int(drink.get("servedAt",0))>=g.sip_id:
 						g.erase("sip_at")
 				else:
 					g.erase("sip_at")
 					g.cup.set_down()
-	var trip=data.layout.get("restroomTrip")
-	var away:=str(trip.partyId)+"/"+str(int(trip.seat)) if trip else ""
+	var away:={}
+	var single=data.layout.get("restroomTrip")
+	for trip in data.layout.get("restroomTrips",[single] if single else []):
+		away[str(trip.partyId)+"/"+str(int(trip.seat))]=trip
 	for id in guests:
 		var g: Dictionary=guests[id]
 		if seen.has(id):
-			if id==away or g.has("trip"):
-				_restroom(g,data.layout,trip if id==away else null,int(data.get("serverTime",0)))
+			if away.has(id) or g.has("trip"):
+				_restroom(g,data.layout,away.get(id),int(data.get("serverTime",0)))
 			continue
-		if g.leaving:continue
+		if g.leaving or (not data.has("parties") and not g.get("queued")):continue
 		g.queued=false
+		Idle.clear(g)
 		g.leaving=true
 		if g.get("trip",{}).get("heading_back",false):
 			var exit_route:Array=g.history.duplicate()
@@ -713,6 +882,12 @@ func _restroom(g:Dictionary,layout:Dictionary,trip,now:int) -> void:
 		g.last_trip=trip.startedAt
 		var room:Dictionary=layout.restroom
 		var toilet:=Vector2i(int(room.x)+1,int(room.y)+1)
+		var sink:=toilet+Vector2i.DOWN
+		if room.get("stalls"):
+			var slot:=int(trip.get("stallIndex",0))
+			if slot<0 or slot>=room.stalls.size():return
+			toilet.x=int(room.stalls[slot].x)
+			sink.x=int(room.sinks[slot%room.sinks.size()].x)
 		var start:=_nearest(g.aim.origin+g.pull)
 		var route:=_flood(layout,start,toilet)
 		if not route.has(toilet):return
@@ -721,7 +896,10 @@ func _restroom(g:Dictionary,layout:Dictionary,trip,now:int) -> void:
 			g.path.push_front(_center(cell))
 			cell=route[cell]
 		g.path.push_front(_center(start))
-		g.trip={"home":g.history.size(),"sink":_center(toilet+Vector2i.DOWN),"washing":false,"heading_back":false}
+		var wash_path:Array[Vector3]=[]
+		if room.get("stalls"):wash_path.append(_center(toilet+Vector2i.DOWN))
+		wash_path.append(_center(sink))
+		g.trip={"home":g.history.size(),"wash_path":wash_path,"washing":false,"heading_back":false}
 	if g.trip.heading_back:return
 	if not trip or now>=trip.returnAt:
 		g.trip.heading_back=true
@@ -730,7 +908,66 @@ func _restroom(g:Dictionary,layout:Dictionary,trip,now:int) -> void:
 		g.history.resize(g.trip.home)
 	elif now>=trip.washAt and not g.trip.washing:
 		g.trip.washing=true
-		g.path.append(g.trip.sink)
+		g.path.append_array(g.trip.wash_path)
+
+# Opening and reception queues are straight lines ordered by party. Adjacent
+# pairs are nearest neighbors, and the last guest in an odd party waits solo.
+# Never aim at a stranger, a former spot in line or a moving guest.
+func _waiting(g:Dictionary,delta:float) -> void:
+	var actor=g.actor
+	var queued:bool=g.get("queued",false)
+	var update:=cadence.due(g,delta,false)
+	if update:
+		var peer:Dictionary=guests.get(g.neighbor,{})
+		var seed_value:int=g.pair_seed
+		var variant:=2*(seed_value%53)+int(g.seat)%2
+		var cycle:=24.+float(seed_value%87)*.1
+		var phase:=fposmod(social_clock+float(seed_value%271)*.13,cycle)
+		var facing:=inside*.74-along if queued else inside
+		var check_at:=8.1+6.2*(variant%2)+float(seed_value%81)*.01
+		var chat:=false
+		if phase<7.65 and peer and peer.path.is_empty() and not peer.table and not peer.leaving and peer.wait!=Vector3.ZERO and not peer.has("follow_goal"):
+			var gap:Vector3=peer.actor.position-actor.position
+			if gap.length_squared()>.18 and gap.length_squared()<1.:
+				# Keep the inner elbow clear where the line bunches up.
+				facing=gap.normalized()+inside*(.21 if queued else .68)
+				chat=true
+		if chat:
+			Idle.pose(g,"chat",phase,variant,7.65-phase)
+		elif phase>=check_at and phase<check_at+5.7:
+			Idle.pose(g,"phone",phase-check_at,variant,check_at+5.7-phase)
+		else:
+			Idle.pose(g,"look",g.clock,variant)
+		g.wait_yaw=atan2(facing.x,facing.z)
+	Turn.advance(g,g.get("wait_yaw",actor.rotation.y),delta)
+	if update:Turn.pose(g,false)
+
+func _available(g:Dictionary) -> bool:
+	return not g.is_empty() and g.sit==1. and not g.leaving and not g.has("trip") and not g.has("sip_at") and g.paper.lift==0. and g.paper.mode!="bill"
+
+# Chatter has already grouped the occupants by table. Only search that small
+# list when a voice starts. A speaker addresses the closest free companion.
+func converse(members:Array,index:int,duration:float) -> void:
+	if index>=members.size():return
+	var speaker:Dictionary=guests.get(members[index],{})
+	if speaker.has("address") or not _available(speaker):return
+	var listener:Dictionary={}
+	var best:=4.
+	for id in members:
+		if id==members[index]:continue
+		var other:Dictionary=guests.get(id,{})
+		if other.has("address") or not _available(other) or other.party!=speaker.party:continue
+		var dist:float=speaker.actor.position.distance_squared_to(other.actor.position)
+		if dist<best:
+			listener=other
+			best=dist
+	if not listener:return
+	for guest in [speaker,listener]:
+		var talks:=is_same(guest,speaker)
+		var partner:Dictionary=listener if talks else speaker
+		var aim:Vector3=guest.aim.basis.inverse()*(partner.actor.position-guest.actor.position)
+		guest.turn={"start":guest.clock+(0. if talks else .18),"length":maxf(1.3,duration+.2),
+			"yaw":clampf(atan2(aim.x,aim.z),-1.04,1.04),"speaking":talks}
 
 func _head(g: Dictionary) -> Vector3:
 	var actor=g.actor
@@ -746,7 +983,7 @@ func _pose(g: Dictionary,amount: float,scale: float) -> void:
 	var sip:=0.
 	if g.has("sip_at"):
 		var age:float=t-g.sip_at
-		if g.sit<1. or g.leaving or g.has("trip") or reading>0. or paper.mode=="bill" or g.cup.vessel.is_empty() or age>=1.35:
+		if g.sit<1. or g.leaving or g.has("trip") or reading>0. or paper.mode=="bill" or g.cup.vessel.is_empty() or age>=1.35 or (g.has("address") and age<=-1.22):
 			g.erase("sip_at")
 		else:
 			reach=smoothstep(-1.22,-.87,age)*(1.-smoothstep(.97,1.35,age))
@@ -758,9 +995,53 @@ func _pose(g: Dictionary,amount: float,scale: float) -> void:
 	if amount<1. or not g.get("planted",false):
 		_plant(g,amount,scale)
 		g.planted=amount==1.
-	actor.orient("Spine",Basis(Vector3.RIGHT,(.082+.036*sin(t*1.8))*amount+.105*bite+.045*sip))
-	actor.orient("Head",Basis(Vector3.UP,sin(t)*.18*amount*(1.-sip))*Basis(Vector3.RIGHT,.09*amount+.24*bite+.19*reading-.17*sip))
-	_reach(g,amount,scale,paper,reading,bite,reach,sip)
+	var yaw:=sin(t)*.18*amount*(1.-sip)
+	var gesture:=0.
+	var nod:=0.
+	var twist:=0.
+	if g.has("turn"):
+		var age:float=t-g.turn.start
+		var left:float=g.turn.length-age
+		if left<=0. or not _available(g):
+			g.erase("turn")
+		else:
+			# Let the torso follow the gaze. The right hand opens to make a
+			# point and settles between phrases, leaving the meal hand free.
+			var engaged:=smoothstep(0.,.31,age)*smoothstep(0.,.42,left)*(1.-bite)
+			yaw=lerpf(yaw,g.turn.yaw,engaged)
+			twist=.25*g.turn.yaw*engaged
+			if g.turn.speaking:gesture=engaged*(.78+.22*cos(t*6.8))
+			else:nod=engaged*(.048-.09*cos(age*7.8))
+	var lean:=(.082+.036*sin(t*1.8))*amount+.105*bite+.045*sip+.38*nod
+	var tilt:=.09*amount+.24*bite+.19*reading-.17*sip+nod
+	if g.has("address"):
+		# Listen between phrases. Finish setting down a glass or menu
+		# before gesturing, and ease back to idle on the guest's own clock.
+		var address:Dictionary=g.address
+		var dt:=maxf(0.,t-address.at)
+		address.at=t
+		var active:bool=address.active and not g.get("leaving",false) and not g.has("trip")
+		address.attention=move_toward(address.attention,1. if active else 0.,dt*3.5)
+		address.talk=move_toward(address.talk,1. if active and address.speaking else 0.,dt*4.8)
+		var attention:=smoothstep(0.,1.,address.attention)*(1.-reach)
+		var talk:=smoothstep(0.,1.,address.talk)
+		var beat:=talk*(.5+.5*sin(t*5.))
+		bite*=1.-attention
+		yaw=lerpf(yaw,address.yaw,attention)
+		twist=lerpf(twist,.31*address.yaw,attention)
+		lean=lerpf(lean,.015+.026*beat,attention)
+		tilt=lerpf(tilt,address.pitch+.042*beat,attention)
+		gesture=lerpf(gesture,talk*(.67+.28*sin(t*4.))*(1.-smoothstep(0.,.34,reading)),attention)
+		if not active and address.attention==0.:g.erase("address")
+	if g.has("look"):
+		# A seated player's head follows their own gaze. Solve the arms
+		# afterwards so their hands stay on the table during a glance.
+		yaw=g.look.x
+		twist=Turn.shoulders(yaw)
+		tilt=-g.look.y
+	actor.orient("Spine",Basis(Vector3.UP,twist)*Basis(Vector3.RIGHT,lean))
+	actor.orient("Head",Basis(Vector3.UP,yaw)*Basis(Vector3.RIGHT,tilt))
+	_reach(g,amount,scale,paper,reading,bite,reach,sip,gesture)
 
 func _plant(g:Dictionary,amount:float,scale:float) -> void:
 	var actor=g.actor
@@ -780,7 +1061,7 @@ func _plant(g:Dictionary,amount:float,scale:float) -> void:
 		actor.orient("Shin"+side,Basis.IDENTITY)
 		actor.orient("Foot"+side,Basis.IDENTITY)
 
-func _reach(g:Dictionary,amount:float,scale:float,paper,reading:float,bite:float,reach:float,sip:float) -> void:
+func _reach(g:Dictionary,amount:float,scale:float,paper,reading:float,bite:float,reach:float,sip:float,gesture:float) -> void:
 	var actor=g.actor
 	var t:float=g.clock
 	for side in ["_L","_R"]:
@@ -790,12 +1071,15 @@ func _reach(g:Dictionary,amount:float,scale:float,paper,reading:float,bite:float
 		if side=="_L" and g.meal:
 			var head: Transform3D=actor.rig.get_bone_global_pose(actor.bind.Head[0])
 			var mouth:=head.origin+head.basis.orthonormalized()*Vector3(.045,.11,.19)
-			target=(Vector3(.062,.838,.41)/scale).lerp(mouth,bite)
+			target=(Vector3(.062,.838,paper.reach-.015 if paper else .41)/scale).lerp(mouth,bite)
 		if side=="_R" and g.trainer:target=Vector3(-.052+.035*sin(2.*t),.84,.38+.042*cos(t))/scale
 		if paper and paper.mode=="bill" and side=="_R":target=Vector3(-.105,.793,.327)/scale
 		if reading>0.:
 			target=target.lerp(paper.hand(side)/scale,smoothstep(0.,.34,reading))
 		var direction:=Vector3(-.025 if side=="_L" else .025,.023+.08*bite+.042*reading,.1)
+		if side=="_R" and gesture>0.:
+			target=target.lerp(Vector3(-.17+.073*sin(t*4.6),.986+.044*sin(t*5.7),.295)/scale,gesture)
+			direction=direction.lerp(Vector3(.067,.072,.047),gesture)
 		if side=="_L" and reach:
 			var head:Transform3D=actor.rig.get_bone_global_pose(actor.bind.Head[0])
 			var lips:=head.origin+head.basis.orthonormalized()*Vector3(0,.118,.132)
@@ -811,40 +1095,69 @@ func _move_chair(view,g: Dictionary,pull: float) -> void:
 	if not is_instance_valid(chair):
 		chair=booking.model.find_child(booking.entry.key+"_"+seat.tag,true,false) as MeshInstance3D
 		g.chair=chair
-	if chair:chair.position=view.library.facing(seat)*Vector3.FORWARD*.5*pull
+	if chair:chair.position=chair.get_meta("rest",Vector3.ZERO)+view.library.facing(seat)*Vector3.FORWARD*.5*pull
 
 func _seat(view,g: Dictionary,delta: float) -> void:
 	var actor=g.actor
-	var seat: Dictionary=tables[g.table].entry.seats[g.seat]
 	var away:=g.has("trip")
+	# A fully seated guest can update their paper, props and skeleton
+	# together. Advance by elapsed time so putting a menu down or paying
+	# takes the same time at every distance, including behind the camera.
+	var resting:bool=g.get("parked",false) and not g.leaving and not away
+	var update:=cadence.due(g,delta,not resting or g.has("address"))
+	if resting and not update:return
 	if g.get("sit_delay",0.)>0. and not g.leaving:
 		g.sit_delay-=delta
-		actor.rotation.y=lerp_angle(actor.rotation.y,g.aim.basis.get_euler().y,1.-exp(-delta*10.))
-		if cadence.due(g,delta,false):actor.pose(0,0.,1.,sin(g.clock*2.2))
+		Turn.advance(g,g.aim.basis.get_euler().y,delta)
+		if update:
+			actor.pose(0,0.,1.,sin(g.clock*2.2))
+			Turn.pose(g)
 		return
-	g.sit=move_toward(g.sit,0. if g.leaving or away else 1.,delta/SIT_TIME)
-	var slide:=smoothstep(.5,1.,g.sit)
-	var amount:=smoothstep(0.,.55,g.sit)
-	actor.rotation.y=lerp_angle(actor.rotation.y,g.aim.basis.get_euler().y,1.-exp(-delta*15.))
-	actor.position=g.aim.origin+g.pull*(1.-slide)
-	if g.sit<1. or not g.get("parked",false):
+	# A parked actor's root transform is fixed. Rewriting it every frame
+	# invalidates each child transform even when its next pose isn't due.
+	if g.leaving or away or not g.get("parked",false):
+		# The seat solver owns the root and gaze until the next walk.
+		g.erase("gaze")
+		g.erase("turning")
+		var seat:Dictionary=tables[g.table].entry.seats[g.seat]
+		g.sit=move_toward(g.sit,0. if g.leaving or away else 1.,delta/SIT_TIME)
+		var slide:=smoothstep(.5,1.,g.sit)
+		var facing:float=g.aim.basis.get_euler().y
+		actor.rotation.y=facing if g.sit==1. else lerp_angle(actor.rotation.y,facing,1.-exp(-delta*15.))
+		actor.position=g.aim.origin+g.pull*(1.-slide)
 		_move_chair(view,g,0. if g.sit==0. else seat.park+seat.pull*(1.-slide))
 		g.parked=g.sit==1.
 	g.plate.visible=(g.meal or g.trainer) and not g.leaving and (away or g.sit>.88)
 	g.cup.visible=g.drinks and not g.leaving and (away or g.sit>.88)
-	if g.get("paper"):g.paper.animate(delta,not g.leaving and not away and g.sit>.88,g.clock)
-	if g.sit<1. or cadence.due(g,delta,false):
-		_pose(g,amount,view.ACTOR_SCALE)
+	if g.sit==0.:g.erase("last_seated_at")
+	if not update:return
+	var elapsed:float=g.clock-g.get("last_seated_at",g.clock-delta)
+	if g.sit>0.:g.last_seated_at=g.clock
+	if g.get("paper"):
+		g.paper.update_detail(cadence.distance_squared)
+		var ready:bool=g.paper.ready_to_order
+		if g.has("address") and g.paper.mode=="menu":
+			g.paper.ready_to_order=true
+			g.paper.phase_age=maxf(3.4,g.paper.phase_age)
+		g.paper.animate(elapsed,not g.leaving and not away and g.sit>.88,g.clock)
+		g.paper.ready_to_order=ready
+	_pose(g,smoothstep(0.,.55,g.sit),view.ACTOR_SCALE)
 
 func animate(view,delta: float) -> void:
 	if not guests and not training and not inspector:return
+	social_clock+=delta
 	cadence.begin(view.lens)
 	if inspector:_inspect(view,delta)
 	for g in training.values():
 		g.clock+=delta
 		_pin(view,g)
 		_seat(view,g,delta)
-	for id in guests.keys():
+	var ids:=guests.keys()
+	if ids and outfits.pending and Time.get_ticks_msec()>=outfits.next_step:
+		var started:=Time.get_ticks_usec()
+		outfits.warm(view,guests[ids[0]].actor,Time.get_ticks_msec())
+		Hitches.record(&"guest_wardrobe",started)
+	for id in ids:
 		var g: Dictionary=guests[id]
 		var actor=g.actor
 		g.clock+=delta
@@ -855,9 +1168,10 @@ func animate(view,delta: float) -> void:
 				if g.trip.heading_back:
 					g.erase("trip")
 				else:
-					actor.rotation.y=lerp_angle(actor.rotation.y,PI*.5,1.-exp(-delta*10.))
+					Turn.advance(g,PI*.5,delta)
 					if cadence.due(g,delta,false):
 						actor.pose(0,0.,1.,sin(g.clock*2.2))
+						Turn.pose(g,false)
 						if g.trip.washing:
 							for sign_x in [-1,1]:
 								var hand:Vector3=Vector3(.06*sign_x,.94+.018*sin(g.clock*9.*sign_x),.35)/view.ACTOR_SCALE
@@ -866,24 +1180,25 @@ func animate(view,delta: float) -> void:
 		if g.sit>0. or (not g.leaving and g.path.is_empty() and not g.table.is_empty()):
 			_seat(view,g,delta)
 		elif not g.path.is_empty():
+			if g.has("phone"):Idle.clear(g)
 			var target: Vector3=g.path[0]
 			var before: Vector3=actor.position
 			var heading:=target-before
-			if heading.length_squared()>.0001:actor.rotation.y=lerp_angle(actor.rotation.y,atan2(heading.x,heading.z),1.-exp(-delta*18.))
+			Turn.advance(g,atan2(heading.x,heading.z) if heading.length_squared()>.0001 else actor.rotation.y,delta)
 			actor.position=before.move_toward(target,SPEED*delta)
 			g.stride+=before.distance_to(actor.position)/(view.wardrobe.STRIDE*view.ACTOR_SCALE)
-			if cadence.due(g,delta,true):actor.pose(1,g.stride*TAU)
+			if cadence.due(g,delta,true):
+				actor.pose(1,g.stride*TAU)
+				Turn.pose(g)
 			if actor.position.is_equal_approx(target):
 				if not g.leaving and (not g.has("trip") or not g.trip.heading_back):g.history.append(target)
 				g.path.pop_front()
 		elif g.leaving:
 			_remove(g)
 			guests.erase(id)
-		else:
-			var pose:=cadence.due(g,delta,false)
-			if pose:actor.pose(0,0.,1.,sin(g.clock*2.2))
-			if g.get("queued"):
-				var looking:=inside*.52-along
-				actor.rotation.y=lerp_angle(actor.rotation.y,atan2(looking.x,looking.z),1.-exp(-delta*6.))
-				if pose:actor.orient("Head",Basis(Vector3.UP,.32*sin(g.clock*.8)))
+		elif g.wait!=Vector3.ZERO and not g.has("follow_goal"):
+			_waiting(g,delta)
+		elif cadence.due(g,delta,false):
+			Idle.clear(g)
+			actor.pose(0,0.,1.,sin(g.clock*2.2))
 	_place_visitors(view)

@@ -1,0 +1,418 @@
+extends Node
+## Local activities belong to the visit. They never edit the purchased layout.
+const Water=preload("res://scripts/home_water.gd")
+const ACTIONS:={
+	"bed":"Lie down","chair":"Sit down","armchair":"Sit down","sofa":"Relax",
+	"nightstand":"Switch bedside light","floor-lamp":"Switch lamp","desk":"Use home computer",
+	"tv":"Turn on TV","wardrobe":"Open wardrobe","dresser":"Open drawer","bookcase":"Read a recipe",
+	"fridge":"Take ingredients","range":"Make an omelet","plants":"Pick herbs",
+	"table-two":"Set the table","coffee-table":"Pour coffee","washer":"Start a wash",
+	"shower":"Run shower","sink":"Run tap","toilet":"Flush"
+}
+const RECIPES:=[
+	"Herb omelet  ·  Take eggs from the fridge, pick herbs and cook at the range.",
+	"French toast  ·  Soak thick slices in egg and milk. Toast both sides in butter.",
+	"Herb butter  ·  Fold chopped herbs and lemon zest into soft butter."
+]
+const TALK:=[
+	["I put fresh eggs in the fridge. Help yourself.","How did your last shift go?","Stay for a bit. There’s always a seat here."],
+	["Leave the keys by the door when you get in.","The herbs by the window are ready to pick.","Remember to take a break between shifts."]
+]
+var builder
+var view
+var district
+var current:Dictionary
+var recipe:=0
+var conversation:={}
+var eggs:=false
+var herbs:=false
+var meal:=""
+var breakfast:=preload("res://scripts/breakfast.gd").new()
+var pantry:Dictionary
+var ordering:=false
+var choice:=0
+var dish:="omelet"
+var cooked:Dictionary
+var plating:Node3D
+var seated:=""
+var sitting_at:Vector2
+var standing_look:=Vector2.ZERO
+var level:=-1
+var shades:={}
+var lights_off:=false
+var dimmed:Array=[]
+var dishes:={}
+
+func setup(screen) -> void:
+	builder=screen
+	view=builder.view
+
+func update_pantry(action:="view",model:Node3D=null) -> void:
+	if ordering or not builder.session or builder.guest:return
+	ordering=true
+	var body:={"action":action,"revision":pantry.get("revision",0),"visitId":builder.session.visit_id,
+		"recipe":dish,"herbs":herbs,"fixture":str(model.name) if model else ""}
+	builder.game.api.post_json("/v1/character/household",body,func(ok:bool,data:Dictionary,_code:int):
+		ordering=false
+		if not is_inside_tree():return
+		if not ok:
+			builder.say(data.get("error",{}).get("message","Check your supplies."))
+			if action!="view":update_pantry()
+			return
+		pantry=data
+		if action=="eat" or not data.has("meal"):
+			if is_instance_valid(plating):
+				plating.queue_free()
+				dishes.erase(str(plating.get_parent().name))
+			plating=null
+			cooked={}
+			meal=""
+		if action=="eat":
+			sound("ceramic")
+			builder.say("Breakfast   ·   +%d rested XP"%data.earned if data.earned else "Finished breakfast. Rested XP is full or on cooldown.")
+		elif action=="cook" and is_instance_valid(model) and not builder.building:
+			cook(model,data.meal)
+		elif data.has("meal") and not is_instance_valid(plating):
+			cooked=data.meal
+			meal=cooked.name
+			builder.say("Take your "+meal+" to a table.")
+		elif data.expired or data.stale:builder.say("Expired food cleared from the kitchen.")
+		if builder.looking:builder.aim())
+
+func scroll(step:int) -> void:
+	if current.get("definitionId")=="tv":
+		var screen=view.furnishings.get_node_or_null(str(current.id)+"/InUse/Screen")
+		if screen:
+			screen.tune(step)
+			sound("select")
+		return
+	if seated or not pantry or current.get("definitionId")!="fridge" or ordering:return
+	choice=posmod(choice+step,pantry.recipes.size())
+	sound("page")
+	builder.aim()
+
+func take_ingredients() -> void:
+	if builder.session:
+		if builder.guest:
+			builder.say("Ask the resident to make breakfast.")
+			return
+		if ordering:return
+		if not pantry:
+			builder.say("Checking the fridge…")
+			update_pantry()
+			return
+		if cooked:
+			builder.say("Finish your "+str(cooked.name)+" first.")
+			return
+		var plate:Dictionary=pantry.recipes[choice]
+		var missing:=PackedStringArray()
+		for key in plate.uses:
+			if not pantry.lots.any(func(lot):return lot.key==key):
+				for item in pantry.catalog:
+					if item.key==key:missing.append(item.name)
+		if missing:
+			builder.say("Needed   ·   "+", ".join(missing))
+			return
+		dish=plate.id
+	eggs=true
+	builder.say("Ingredients ready. Cook at the range.")
+	sound("door")
+
+func cook(model:Node3D,plate:Dictionary) -> void:
+	cooked=plate
+	var pan:=new_effect(model)
+	plating=pan
+	pan.set_meta("meal",plate.name)
+	# Centre the skillet on the front middle grate of the six-burner range.
+	pan.position=Vector3(0,float(model.get_meta("top"))+.003,.222)
+	breakfast.serve(pan,plate.id,true,plate.name.to_lower().begins_with("herb"))
+	builder.timeout=0
+	eggs=false
+	herbs=false
+	sound("sizzle")
+
+func clear_target() -> void:
+	current={}
+
+func _process(_dt:float) -> void:
+	if not is_instance_valid(view):return
+	# An edit or floor change can unload a plate before the resident eats.
+	# The meal still exists on the server and can be served on another table.
+	if builder.session and cooked and not meal and not is_instance_valid(plating):
+		meal=cooked.name
+		dishes.clear()
+		if builder.looking:builder.aim()
+	if level!=builder.draft.level or (builder.building and (seated or lights_off or shades)):
+		level=builder.draft.level
+		reset_room()
+	if seated:
+		if builder.building or not builder.looking or view.motion.position!=sitting_at or not view.targets.has(seated):
+			stand()
+
+func reset_room() -> void:
+	if seated:stand()
+	for blind in shades.values():
+		if is_instance_valid(blind):blind.queue_free()
+	shades.clear()
+	reset_lights()
+
+func stand() -> void:
+	seated=""
+	view.seated_eye=Vector3.ZERO
+	view.yaw=standing_look.x
+	view.pitch=standing_look.y
+	if view.eye_view:view.eye_camera()
+
+func aim(target:Dictionary,pixel:Vector2) -> String:
+	current=target
+	if seated:return "Stand up   ·   Wheel to change channel" if current.get("definitionId")=="tv" and view.furnishings.has_node(str(current.id)+"/InUse") else "Stand up"
+	if not target:current=surface(pixel)
+	if not current:return ""
+	if current.kind=="parent":return "Talk to "+str(current.name)
+	if current.kind!="furniture":return current.get("prompt","")
+	var key:String=current.definitionId
+	if key=="wardrobe" and builder.guest:return "Resident’s wardrobe"
+	var node:Node3D=view.furnishings.get_node_or_null(str(current.id))
+	if node and node.has_node("InUse"):
+		if cooked and node.get_node("InUse")==plating:
+			return ("Take " if key=="range" else "Eat ")+str(cooked.name).to_lower()
+		if key=="toilet":return ""
+		if key=="washer":return node.get_node("InUse/Cycle").hint()
+		return {"wardrobe":"Close wardrobe","dresser":"Close drawer","tv":"Turn off TV   ·   Wheel to change channel",
+			"table-two":"Clear the table","coffee-table":"Finish coffee","shower":"Stop shower",
+			"sink":"Stop tap","range":"Take omelet"}.get(key,ACTIONS.get(key,""))
+	if key=="desk" and builder.guest:return "Resident’s computer"
+	if key=="fridge" and pantry:return "Take ingredients   ·   "+str(pantry.recipes[choice].name)+"   ·   Wheel to browse"
+	if key=="range" and eggs and pantry:
+		for item in pantry.recipes:
+			if item.id==dish:return "Cook "+str(item.name)
+	if key in ["table-two","coffee-table"] and meal:return "Serve "+meal
+	return ACTIONS.get(key,"")
+
+# Resolve the shell behind an empty crosshair. Use the same half-metre
+# scale as HomeRoom, including partitions, and never reach through a wall.
+func surface(pixel:Vector2) -> Dictionary:
+	var uv:=pixel*Vector2(view.viewport_3d.size)/Vector2(view.size).max(Vector2.ONE)
+	var origin:Vector3=view.lens.project_ray_origin(uv)
+	var ray:Vector3=view.lens.project_ray_normal(uv)
+	var distance:=2.65
+	var result:={}
+	if absf(ray.y)>.001:
+		var t:float=((view.WALL_HEIGHT if ray.y>0 else 0.)-origin.y)/ray.y
+		if t>0. and t<distance:
+			distance=t
+			if ray.y>0:result={"kind":"lights","prompt":"Switch ceiling lights"}
+			else:result={"kind":"floor","point":origin+t*ray}
+	var i:=0
+	for wall in builder.draft.plan.walls:
+		if wall.openingType=="door":continue
+		var hit:Variant=view.barriers[i].intersects_ray(origin,ray)
+		i+=1
+		if hit==null or origin.distance_to(hit)>=distance:continue
+		distance=origin.distance_to(hit)
+		result={"kind":"wall","style":wall.wallStyleId}
+		if wall.openingType=="window" and hit.y>.83 and hit.y<2.32:
+			result={"kind":"window","id":str(i),"wall":wall,"prompt":"Raise blind" if shades.has(str(i)) else "Lower blind"}
+	return result
+
+func sound(effect:String) -> void:
+	if builder.game is Node and is_instance_valid(builder.game.get("sound")):builder.game.sound.play_effect(effect)
+
+func use() -> void:
+	if builder.building or builder.touring or not builder.looking:return
+	if seated:
+		stand()
+		builder.aim()
+		return
+	if not current:return
+	match current.kind:
+		"parent":
+			var lines:Array=TALK[0 if current.id=="parent-0" else 1]
+			var index:int=conversation.get(current.id,0)
+			builder.say("%s   “%s”"%[current.name,lines[index%lines.size()]])
+			conversation[current.id]=index+1
+		"furniture":interact()
+		"window":blind()
+		"lights":
+			if lights_off:reset_lights()
+			else:
+				for light in view.overhead:
+					if light.visible:
+						dimmed.append(light)
+						light.hide()
+				lights_off=true
+			sound("tap")
+			builder.say("Lights off" if lights_off else "Lights on")
+		"floor":
+			var cell:=Vector2i(floori(current.point.x*2.),floori(current.point.z*2.))
+			for tile in builder.draft.plan.cells:
+				if tile.x==cell.x and tile.y==cell.y:
+					builder.say(str(tile.surfaceId).replace("-"," ").capitalize())
+					break
+		"wall":builder.say(str(current.style).replace("-"," ").capitalize())
+	if builder.looking:builder.aim()
+
+func reset_lights() -> void:
+	for light in dimmed:
+		if is_instance_valid(light):light.show()
+	dimmed.clear()
+	lights_off=false
+
+func blind() -> void:
+	sound("page")
+	if shades.has(current.id):
+		shades[current.id].queue_free()
+		shades.erase(current.id)
+		return
+	var wall:Dictionary=current.wall
+	var shade:=Node3D.new()
+	view.room.add_child(shade)
+	shades[current.id]=shade
+	var normal:Vector2=({"east":Vector2.LEFT,"west":Vector2.RIGHT,"north":Vector2.DOWN,"south":Vector2.UP})[wall.edge]
+	var pos:Vector2=Vector2(wall.x+.5,wall.y+.5)*.5-normal*.177
+	shade.position=Vector3(pos.x,2.28,pos.y)
+	if normal.x:shade.rotation.y=PI*.5
+	box(shade,Vector3(0,-.714,0),Vector3(.497,1.43,.022),"dac59c")
+	box(shade,Vector3(0,-1.43,0),Vector3(.499,.05,.04),"704235")
+	shade.scale.y=.03
+	shade.create_tween().tween_property(shade,"scale:y",1.,.28)
+
+func box(parent:Node3D,point:Vector3,extent:Vector3,color:String) -> MeshInstance3D:
+	var inst:=MeshInstance3D.new()
+	var cube:=BoxMesh.new()
+	cube.size=extent
+	var mat:=StandardMaterial3D.new()
+	mat.albedo_color=Color(color)
+	mat.roughness=1.
+	cube.material=mat
+	inst.mesh=cube
+	parent.add_child(inst)
+	inst.position=point
+	return inst
+
+func new_effect(model:Node3D) -> Node3D:
+	var obj:=Node3D.new()
+	obj.name="InUse"
+	model.add_child(obj)
+	obj.scale=Vector3.ONE/model.scale
+	return obj
+
+func interact() -> void:
+	var id:String=current.id
+	var kind:String=current.definitionId
+	var model:Node3D=view.furnishings.get_node_or_null(id)
+	if not model:return
+	var old:=model.get_node_or_null("InUse")
+	if ordering and kind in ["range","fridge","table-two","coffee-table"]:return
+	if kind=="wardrobe":
+		if builder.guest:
+			builder.say("Only the resident can change here.")
+			return
+		builder.closet.toggle(model)
+		return
+	if kind=="dresser":
+		var previous:Tween=model.get_meta("motion") if model.has_meta("motion") else null
+		if previous:previous.kill()
+		var slide:=model.create_tween().set_parallel().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		model.set_meta("motion",slide)
+		if old:old.free()
+		else:new_effect(model)
+		slide.tween_property(model.get_node("Drawer"),"position:z",0. if old else .322,.32)
+		sound("rack_slide")
+		return
+	if old:
+		if kind=="toilet":return
+		if kind=="washer":
+			old.get_node("Cycle").toggle()
+			return
+		if kind in ["table-two","coffee-table"] and old==plating and cooked and builder.session:
+			update_pantry("eat",model)
+			return
+		if kind=="range":
+			plating=null
+			meal=old.get_meta("meal")
+			builder.say("Take your "+meal.to_lower()+" to a table.")
+		elif kind=="table-two":
+			builder.say("Finished "+str(dishes.get(id,"breakfast"))+".")
+			dishes.erase(id)
+		model.remove_child(old)
+		old.queue_free()
+		sound("ceramic" if kind in ["coffee-table","table-two","range"] else "tap")
+		return
+	match kind:
+		"bed","sofa","armchair","chair":
+			seated=id
+			sitting_at=view.motion.position
+			standing_look=Vector2(view.yaw,view.pitch)
+			# Keep the walkable return point outside the furniture collider.
+			var bed:=kind=="bed"
+			var forward:=model.basis.z.normalized()
+			view.seated_eye=model.position+forward*(-.4 if bed else .08)+Vector3.UP*(.92 if bed else 1.08)
+			view.yaw=atan2(-forward.x,-forward.z)
+			view.pitch=.62 if bed else -.12
+			view.eye_camera()
+			sound("chair")
+			builder.say("Click or move to get up.")
+		"floor-lamp","nightstand":
+			var light:=OmniLight3D.new()
+			new_effect(model).add_child(light)
+			light.position.y=1.43 if kind=="floor-lamp" else .85
+			light.light_color=Color("ffd782")
+			light.omni_range=3.
+			light.light_energy=2.25
+			sound("tap")
+		"tv":
+			var screen:=preload("res://scripts/home_tv.gd").new()
+			new_effect(model).add_child(screen)
+			screen.setup(self)
+			sound("tap")
+		"desk":
+			if builder.guest:builder.say("Only the resident can sign in here.")
+			elif builder.session:builder.read_local("desk")
+			else:
+				builder.unlock()
+				builder.game.open_notes()
+		"bookcase":
+			builder.say(RECIPES[recipe%RECIPES.size()])
+			recipe+=1
+			sound("page")
+		"plants":
+			herbs=true
+			builder.say("Picked fresh herbs for breakfast.")
+			sound("chop")
+		"fridge":take_ingredients()
+		"range":
+			if not eggs:
+				builder.say("Get ingredients from the refrigerator first.")
+				return
+			if builder.session:update_pantry("cook",model)
+			else:cook(model,{"name":"herb omelet" if herbs else "omelet","id":"omelet"})
+		"table-two","coffee-table":
+			var table:=new_effect(model)
+			table.position.y=float(model.get_meta("top"))+.001
+			if meal:
+				builder.timeout=0
+				plating=table
+				dishes[id]=meal
+				breakfast.serve(table,cooked.id,false,meal.to_lower().begins_with("herb"))
+				meal=""
+			elif kind=="table-two":
+				breakfast.serve(table,"",false)
+				dishes[id]="the place setting"
+			else:breakfast.serve(table,"coffee",false)
+			sound("ceramic")
+		"washer":
+			var cycle:=preload("res://scripts/home_laundry.gd").new()
+			new_effect(model).add_child(cycle)
+			cycle.start(self)
+		"sink","toilet","shower":
+			if kind=="shower" and builder.session and not builder.closet.shower(model):return
+			var water:=new_effect(model)
+			if kind=="toilet":Water.flush(water)
+			else:Water.run_tap(water,kind=="shower")
+			if builder.game is Node and is_instance_valid(builder.game.get("sound")):
+				builder.game.sound.spatial("splash" if kind=="toilet" else "handwash",water,Vector3.UP*.57,.42)
+			water.tree_exited.connect(refresh_hint.bind(id),CONNECT_DEFERRED)
+
+func refresh_hint(id:String) -> void:
+	if is_inside_tree() and builder.looking and not builder.building and current.get("id")==id:builder.aim()

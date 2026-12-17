@@ -10,10 +10,10 @@ type Bin={id:Can;x:number;y:number;bagX?:number;bagY?:number};
 
 // A full can can overflow. Never lose waste to a capacity clamp or move it
 // to a different station just because somebody opened the floor view.
-export function addWaste(db:Database,shiftId:string,n:number){
+export function addWaste(db:Database,shiftId:string,n:number,destination?:Can){
   if(!Number.isSafeInteger(n) || n<=0)return;
   const added={sink:0,prep:0,pass:0};
-  for(let i=0;i<n;i++)added[cans[Math.floor(Math.random()*cans.length)]!]++;
+  for(let i=0;i<n;i++)added[destination??cans[Math.floor(Math.random()*cans.length)]!]++;
   db.prepare(`INSERT INTO shift_trash_cans(shift_id,can,count)
     VALUES (?,'sink',?),(?,'prep',?),(?,'pass',?)
     ON CONFLICT(shift_id,can) DO UPDATE SET count=count+excluded.count`)
@@ -33,7 +33,7 @@ export function trashCounts(db:Database,shiftId:string){
 }
 
 function placeCans(layout:Snapshot["layout"],registry:ContentRegistry){
-  const access=floorAccess(layout,registry.furnitureById);
+  const access=floorAccess({...layout,walkToWork:true},registry.furnitureById);
   if(!access)return [];
   const {width,room,reachable,index,blocked,fixtures}=access;
   const pit=activeDishMachine(layout.objects as {id:string;definitionId:string;state?:string;wear?:number}[]);
@@ -81,11 +81,26 @@ function placeCans(layout:Snapshot["layout"],registry:ContentRegistry){
     return target;
   };
   const result:Bin[]=[];
+  // Never cut the only path to a station, a door or another section.
+  const open=new Set(reachable);
+  const keepsAislesConnected=(removed:number)=>{
+    const start=reachable.find(n=>n!==removed && open.has(n));
+    if(start===undefined)return false;
+    const seen=new Set([start]);
+    for(const n of seen)for(const [side,[dx,dy]] of directions.entries()){
+      const next=index(n%width+dx,Math.floor(n/width)+dy);
+      if(next!==removed && !(blocked[n]! & (1<<side)) && open.has(next))seen.add(next);
+    }
+    return seen.size===open.size-1;
+  };
+  for(const points of Object.values(access.interactionPoints)){
+    for(const p of points)floor.delete(index(Math.floor(p.x),Math.floor(p.y)));
+  }
   for(const id of cans){
     const station=stations[id];
     const cx=station?station.x+station.w/2:width*.75;
     const cy=station?station.y+station.h/2:access.height*(1+cans.indexOf(id))/4;
-    let chosen=-1,best=Infinity;
+    const candidates:{n:number,score:number}[]=[];
     for(const n of floor){
       // Keep the long working face of the counter clear by preferring the
       // short ends. Unmarked custom shells may have no kitchen tags yet.
@@ -94,11 +109,13 @@ function placeCans(layout:Snapshot["layout"],registry:ContentRegistry){
       const bag=adjacent(n);
       const score=dx*dx+dy*dy+(end?0:4)+(kitchen(n)?0:width*width+access.height**2)
         +obtrusion(n)+(bag<0?5:obtrusion(bag)*.25);
-      if(score<best){best=score;chosen=n;}
+      candidates.push({n,score});
     }
     // Use the generic cleanup task on a shell too small for all three.
     // Returning a partial set would strand the missing station's waste.
-    if(chosen<0)return [];
+    const chosen=candidates.sort((a,b)=>a.score-b.score).find(c=>keepsAislesConnected(c.n))?.n;
+    if(chosen===undefined)return [];
+    open.delete(chosen);
     floor.delete(chosen);
     result.push({id,x:x(chosen),y:y(chosen)});
   }
@@ -118,23 +135,32 @@ function placeCans(layout:Snapshot["layout"],registry:ContentRegistry){
 // Keep the last few physical floor plans, never actors or shift counters.
 // Furniture slides and a change of active machine affect the usable aisles.
 const rooms=new WeakMap<ContentRegistry,Map<string,Bin[]>>();
-function placements(layout:Snapshot["layout"],registry:ContentRegistry){
+const staticTiles=new WeakMap<object,string>();
+function tileKey(layout:Snapshot["layout"]){
+  const cells=layout.cells as {x:number;y:number;roomTag:string;walkable:number}[];
+  const known=staticTiles.get(cells);
+  if(known)return known;
+  const width=Number(layout.width);
+  const tiles=new Uint8Array(width*Number(layout.height));
+  for(const cell of cells){
+    if(!cell.walkable)continue;
+    const tag=cell.roomTag;
+    tiles[cell.y*width+cell.x]=tag==="kitchen" || tag==="storage"?1:tag==="restroom" || tag==="janitor"?2:3;
+  }
+  const result=tiles.join("");
+  if(Object.isFrozen(cells))staticTiles.set(cells,result);
+  return result;
+}
+export function canPositions(layout:Snapshot["layout"],registry:ContentRegistry){
   let cache=rooms.get(registry);
   if(!cache){cache=new Map();rooms.set(registry,cache);}
   const objects=layout.objects as {id:string;definitionId:string;x:number;y:number;rotation:number;state:string;wear:number}[];
   // Floor textures, wall finishes and per-object wear don't affect usable
   // tiles. Key only the distinctions used by the placement search.
-  const width=Number(layout.width);
-  const tiles=new Uint8Array(width*Number(layout.height));
-  for(const cell of layout.cells as {x:number;y:number;roomTag:string;walkable:number}[]){
-    if(!cell.walkable)continue;
-    const tag=cell.roomTag;
-    tiles[cell.y*width+cell.x]=tag==="kitchen" || tag==="storage"?1:tag==="restroom" || tag==="janitor"?2:3;
-  }
   const walls=layout.walls as {x:number;y:number;edge:string;openingType:string}[];
   const key=JSON.stringify([layout.width,layout.height,layout.entrance,layout.janitorDock,
-    tiles.join(""),walls.map(w=>[w.x,w.y,w.edge,w.openingType]),layout.tableSlides,activeDishMachine(objects)?.id,
-    objects.map(o=>[o.id,o.definitionId,o.x,o.y,o.rotation])]);
+    tileKey(layout),walls.map(w=>[w.x,w.y,w.edge,w.openingType]),layout.tableSlides,activeDishMachine(objects)?.id,
+    objects.map(o=>[o.id,o.definitionId,o.x,o.y,o.rotation,(o as {rank?:number}).rank])]);
   const found=cache.get(key);
   if(found)return found;
   const bins=placeCans(layout,registry);
@@ -145,5 +171,5 @@ function placements(layout:Snapshot["layout"],registry:ContentRegistry){
 
 export function trashCans(db:Database,shiftId:string,layout:Snapshot["layout"],registry:ContentRegistry){
   const counts=trashCounts(db,shiftId);
-  return placements(layout,registry).map(bin=>({...bin,count:counts[bin.id],capacity:12}));
+  return canPositions(layout,registry).map(bin=>({...bin,count:counts[bin.id],capacity:12}));
 }

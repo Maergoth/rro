@@ -3,7 +3,62 @@ extends SceneTree
 const Walk=preload("res://scripts/movement.gd")
 const Equipment=preload("res://scripts/floor_equipment.gd")
 
+func _table_corner(round_top:bool) -> void:
+	var motion:=Walk.new()
+	var cells:=[]
+	cells.resize(256)
+	cells.fill(0)
+	# Replay the host's eight-top descriptor through a delayed acknowledgment.
+	var box:=[4.8,4.8,10.2,10.2,-1.52 if round_top else 1.52,2.5]
+	var groups:=8 if round_top else 4
+	for i in groups:
+		var axis:=Vector2.RIGHT.rotated(i*TAU/groups)
+		box.append_array([axis.x,axis.y,.371 if round_top else .881])
+	var map:={"width":16,"height":16,"speed":2,"cells":cells,"boxes":[box]}
+	var actor:={"x":10.5,"y":10.5,"moveSeq":0}
+	motion.reconcile(map,actor)
+	for frame in 72:motion.sample(-Vector2.ONE.normalized())
+	var stop:=motion.position
+	var distance:=stop.distance_to(Vector2(7.5,7.5))
+	var limit:=2.7 if round_top else 1.52*sqrt(2.)+.4
+	assert(distance>=limit-.0005 and distance<limit+2./60.)
+	motion.reconcile(map,actor)
+	assert(motion.position.is_equal_approx(stop))
+	motion.sample(Vector2.RIGHT)
+	assert(motion.position.x>stop.x)
+
+func _bench_stop() -> void:
+	var cells:=[]
+	cells.resize(256)
+	cells.fill(0)
+	# The layout is five by two tiles, with a .46-cell stop at each rail.
+	for axis in [Vector2.LEFT,Vector2.RIGHT,Vector2.UP,Vector2.DOWN]:
+		var box:=[3.54,3.8,6.46,9.2,.2] if axis.x else [3.8,3.54,9.2,6.46,.2]
+		var center:=Vector2(5,6.5) if axis.x else Vector2(6.5,5)
+		var map:={"width":16,"height":16,"speed":2,"cells":cells,"boxes":[box]}
+		var start:Vector2=center+axis*2.
+		var actor:={"x":start.x,"y":start.y,"moveSeq":0}
+		var motion:=Walk.new()
+		motion.reconcile(map,actor)
+		for frame in 40:motion.sample(-axis,true)
+		var stop:=motion.position
+		assert(stop.distance_to(center)>=1.459 and stop.distance_to(center)<1.512)
+		motion.reconcile(map,actor)
+		assert(motion.position.is_equal_approx(stop))
+		motion.correction=-axis*.25
+		assert(motion.eye_point(.008,.008).distance_to(center)>=1.459)
+		motion.sample(axis.orthogonal())
+		assert(not motion.position.is_equal_approx(stop))
+		# The open part of the rounded end is passable, the rail is solid.
+		var corner:=Vector2(box[0],box[1])
+		motion.position=corner-Vector2.ONE
+		assert(motion.allowed(corner+Vector2.ONE*.04))
+		assert(not motion.allowed(corner+Vector2.ONE*.1))
+
 func _initialize() -> void:
+	_table_corner(false)
+	_table_corner(true)
+	_bench_stop()
 	var body:=Node3D.new()
 	var actor:={"actor":body,"goal":Vector3.ZERO,"path":[],"yaw":0.}
 	Walk.track_player(actor,{"x":0,"y":0,"moveSeq":0},1000,false)
@@ -30,6 +85,7 @@ func _initialize() -> void:
 	motion.reconcile(map,{"x":3,"y":3})
 	var cart:=Equipment.new()
 	cart.models.mop=Node3D.new()
+	cart.bays.mop={}
 	cart.held.mop="me"
 	var view:={"lens":Camera3D.new(),"eye_view":true,"actors":{"me":actor}}
 	var last:=motion.position
@@ -46,8 +102,25 @@ func _initialize() -> void:
 	motion.reconcile(map,{"x":6.92,"y":3,"moveSeq":120})
 	assert(motion.eye_point(1./60.,0.).is_equal_approx(last))
 	assert(motion.eye_point(1./60.,.25).distance_to(motion.position)<.001)
+	# A fast approach at high FPS must also keep the interpolated eye
+	# behind the stop, even if an in-flight correction points into the wall.
+	map.cells[2*12+8]=8
+	map.cells[4*12+7]=2
+	motion.reconcile(map,{"x":6.5,"y":2.5,"moveSeq":120})
+	for frame in 90:
+		motion.sample(Vector2.RIGHT,true)
+		assert(motion.eye_point(.008,.008).x<=7.601)
+	assert(motion.position.x>7.54)
+	motion.correction=Vector2(.25,0)
+	assert(motion.eye_point(.008,.008).x<=7.601)
+	motion.reconcile(map,{"x":6.5,"y":3.5,"moveSeq":210})
+	for frame in 60:motion.sample(Vector2.RIGHT,true)
+	assert(motion.position.x>9.)
+	motion.reconcile(map,{"x":9.5,"y":4.5,"moveSeq":270})
+	for frame in 60:motion.sample(Vector2.LEFT,true)
+	assert(motion.position.x>=8.399)
 	cart.models.mop.free()
 	view.lens.free()
 	body.free()
-	print("Verified continuous 120 Hz movement through two 1 Hz packets, turns, camera correction and stable bucket.")
+	print("Verified booth and eight-top prediction, continuous 120 Hz movement, turns, camera correction and stable bucket.")
 	quit()

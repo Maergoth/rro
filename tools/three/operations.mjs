@@ -338,7 +338,15 @@ const styles=["Line","Arc"];
 const fleet={bike:[1,2],scooter:[2,3],hatch:[2,5],van:[2,7],reefer:[1,10],pickup:[3,6],truck:[4,7]};
 const display={coupe:[6,0],sedan:[4,0],wagon:[5,0]};
 const mounts={stripe:"Bay",access:"Bay",curb:"Front",post:"Side",charger:"Side",meter:"Side"};
+// Names are for display. Catalog IDs are durable keys in saved garages.
+const models={
+  mini:["Canto - Pip",63],woody:["Bracken - Jetty",66],trail:["Bracken - Ridgeline",69],
+  tailfin:["Fairweather - Stardust",72],comet:["Canto - Volta",74],muscle:["Fairweather - Redline",78],
+  tuner:["Kiri - Nighthawk",77],rally:["Kiri - Switchback",75],speedster:["Vela - Riviera",77],
+  gt:["Vela - Meridian",78],wedge:["Altair - Vesper",80],hyper:["Altair - Zenith",80]
+};
 for (const [i,item] of items.entries()) {
+  if(models[item.recipe])item.name=models[item.recipe][0];
   item.code="O"+String(i+1).padStart(3,"0");
   item.bay=cars[item.recipe]?"personal":item.zone==="Fleet"?"fleet":item.motion==="park"?"display":
     ["chalkboard-menu","street-marquee","projecting-shop-sign","open-sign","direction-sign","pickup-zone-sign","sidewalk-flag"].includes(item.id)?"sign":
@@ -361,6 +369,7 @@ for (const [i,item] of items.entries()) {
     const mult=cars[item.recipe]?[1,1.85,3.8]:[1,2.55,6.7];
     const priceCents=Math.max(25,Math.round(item.base*mult[t]*(1+s*.14)*100));
     if(item.bay)Object.assign(stats,maintenance(item,t,s,priceCents));
+    if(item.bay==="personal")stats.maxMph=Math.min(80,models[item.recipe][1]+t*3+s);
     item.variants.push({key,tier:tiers[t],style:styles[s],priceCents,stats});
   }
 }
@@ -410,6 +419,7 @@ if(process.argv.includes("--sync-prices")){
     if(item.socket)asset.socket=item.socket;
     if(item.ground)asset.ground=item.ground;
     Object.assign(asset,{benefit:item.benefit,cost:item.cost,base:item.base});
+    if(item.bay==="personal")asset.name=item.name;
     for(const [j,v] of asset.variants.entries()){
       assert.equal(v.key,item.variants[j].key);
       Object.assign(v,item.variants[j]);

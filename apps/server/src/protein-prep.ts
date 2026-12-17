@@ -1,9 +1,11 @@
 import { transaction } from "./database.js";
 import { takeWhole } from "./protein-stock.js";
-import { prepRewards } from "./pantry.js";
-import {dirtyHands} from "./hygiene.js";
+import {cuts as catalog} from "./protein-cuts.js";
+import { prepRewards,waste } from "./pantry.js";
+import {handlePortion} from "./hygiene.js";
 import { afterSlicing } from "./freshness.js";
 import { ApiError, type Database } from "./types.js";
+import {stockPrepared} from "./drawers.js";
 
 // Board width is 1000. Each guide is one 200-unit portion from the
 // previous one. Three crossings preserve a slanted or curved swipe.
@@ -20,6 +22,16 @@ export function portionCuts(input:unknown){
     return (a+2*b+c)/4-ideal;
   });
 
+  const accuracy=Math.round(100*(1-miss/(16*90)));
+  // Check the real widths before snapping to drawer bins. A bad cut
+  // cannot force its neighbors to make up the missing weight.
+  const widths=[...positions,0].map((edge,i)=>edge-(positions[i-1]??0));
+  const discarded=widths.filter(width=>Math.abs(width)>=36).length; // 18% of 200
+  if(discarded){
+    const thicknesses=widths.map(width=>Math.abs(width)>=36?null:
+      Math.sign(width)*Math.min(2,Math.round(Math.abs(width)/12))*6||0);
+    return {thicknesses,discarded,accuracy};
+  }
   // Snap the boundaries together, never round the five widths independently.
   // A bin step is 6% of 200. Minimize squared error at the four boundaries
   // while requiring each width to be in [-12,+12]% and the last edge fixed.
@@ -37,13 +49,13 @@ export function portionCuts(input:unknown){
     }
     fits=next;
   }
-  return {thicknesses:fits.get(0)!.widths,accuracy:Math.round(100*(1-miss/(16*90)))};
+  return {thicknesses:fits.get(0)!.widths,discarded,accuracy};
 }
 
 export function portionWhole(db:Database,house:string,shift:string,worker:string,payload:Record<string,unknown>,at:number,edition=0){
-  const {protein,runId,inputs}=payload;
-  if(typeof runId!=="string" || !runId.trim() || runId.length>100 ||
-    (protein!=="steak" && protein!=="patty" && protein!=="medallion"))
+  const {runId,inputs}=payload;
+  const protein=catalog.find(c=>c.protein===payload.protein)?.protein;
+  if(typeof runId!=="string" || !runId.trim() || runId.length>100 || !protein)
     throw new ApiError(400,"Choose one whole cut.");
   const cuts=portionCuts(inputs);
   return transaction(db,()=>{
@@ -54,14 +66,19 @@ export function portionWhole(db:Database,house:string,shift:string,worker:string
       return JSON.parse(String(receipt.result_json)) as Record<string,unknown>;
     }
     const lot=takeWhole(db,house,protein);
-    dirtyHands(db,shift,worker,"Raw meat",at);
+    if(cuts.discarded)waste(db,house,protein,cuts.discarded,Math.round(lot.wholeCents*cuts.discarded/5),shift);
+    handlePortion(db,shift,worker,protein,at);
     const expiresAt=afterSlicing(protein,lot.expiresAt,at);
     const add=db.prepare(`INSERT INTO protein_lots(restaurant_id,order_id,protein,thickness,portions,unit_cents,expires_at,hand_cut)
       VALUES(?,?,?,?,?,?,?,1)`);
+    let overflow=0;
     for(const thickness of new Set(cuts.thicknesses)){
-      add.run(house,lot.orderId||null,protein,thickness,cuts.thicknesses.filter(t=>t===thickness).length,lot.unitCents,expiresAt);
+      if(thickness===null)continue;
+      const count=cuts.thicknesses.filter(t=>t===thickness).length;
+      const row=add.run(house,lot.orderId||null,protein,thickness,count,lot.unitCents,expiresAt);
+      overflow+=count-stockPrepared(db,house,"protein",Number(row.lastInsertRowid),count);
     }
-    const result={runId,protein,...cuts,expiresAt,...prepRewards(db,shift,worker,cuts.accuracy,edition)};
+    const result={runId,protein,...cuts,overflow,expiresAt,...prepRewards(db,shift,worker,cuts.accuracy,edition)};
     db.prepare(`INSERT INTO protein_prep_runs(id,restaurant_id,shift_id,character_id,protein,result_json,created_at)
       VALUES(?,?,?,?,?,?,?)`).run(runId,house,shift,worker,protein,JSON.stringify(result),at);
     return result;

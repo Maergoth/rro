@@ -9,7 +9,9 @@ var _meshes: Array = []
 var _materials := {}
 var _shaders := {}
 var _maps := {}
+var _board_base := {}
 const Furniture = preload("furniture_finish.gd")
+const Steel = preload("brushed_steel.gd")
 
 # Detail type, fine tint, normal strength, relief depth in millimetres,
 # roughness. Lacquer and polished floors get very little actual relief.
@@ -68,7 +70,21 @@ func load_map(name: String) -> Texture2D:
 	return _maps[name]
 
 func _apply(mesh: Mesh, i: int, name: String, plain: Material) -> void:
+	var board:=name=="oak-plank" or name=="walnut-plank"
 	if level == 0:
+		# The GLB has a square crop through several planks. Keep the world
+		# projection even with relief disabled, without loading any maps.
+		if board:
+			if not _board_base.has(name):
+				var bare:=ShaderMaterial.new()
+				bare.resource_name=plain.resource_name
+				bare.shader=Shader.new()
+				bare.shader.code="shader_type spatial;\n#define FLAT_BOARDS\n"+CODE
+				bare.set_shader_parameter("albedo_tex",plain.albedo_texture)
+				bare.set_shader_parameter("finish",FLOOR[name][4])
+				_board_base[name]=bare
+				_boards(bare,name)
+			plain=_board_base[name]
 		mesh.surface_set_material(i,plain)
 		return
 	if name.begins_with("furniture-"):
@@ -105,6 +121,7 @@ func _apply(mesh: Mesh, i: int, name: String, plain: Material) -> void:
 		paint.shader=_shaders[wall]
 		paint.resource_name=plain.resource_name
 		if wall:
+			paint.set_shader_parameter("alloy",plain.resource_name=="Alloy")
 			paint.set_shader_parameter("metal",plain.get_shader_parameter("metal"))
 			paint.set_shader_parameter("vertical_grain",style[0]=="timber")
 		else:
@@ -113,20 +130,17 @@ func _apply(mesh: Mesh, i: int, name: String, plain: Material) -> void:
 			# to complete courses of tile instead of introducing half tiles.
 			var rect:=Vector4(0,0,1,1)
 			match name:
-				"oak-plank": rect=Vector4(0,53,364,262)/364.
-				"walnut-plank": rect=Vector4(0,70,364,242)/364.
 				"quarry-tile": rect=Vector4(110,107,142,141)/364.
 				"white-hex": rect=Vector4(9,22,336,292)/364.
 				"rubber-kitchen": rect=Vector4(34,30,298,299)/364.
 			paint.set_shader_parameter("uv_rect",rect)
-			paint.set_shader_parameter("timber",name.ends_with("-plank"))
 			paint.set_shader_parameter("quarry",name=="quarry-tile")
 			var repeat:=Vector2(2,2)
 			match name:
-				"oak-plank","walnut-plank":repeat=Vector2(1.,2.)
 				"quarry-tile":repeat=Vector2(5,5)
 				"rubber-kitchen","white-hex":repeat=Vector2(2.4,2.4)
 			paint.set_shader_parameter("tiles_per_metre",repeat)
+			if board:_boards(paint,name)
 		paint.set_shader_parameter("detail_tex",detail)
 		if level>1:paint.set_shader_parameter("height_tex",relief)
 		paint.set_shader_parameter("tint",style[1])
@@ -136,14 +150,29 @@ func _apply(mesh: Mesh, i: int, name: String, plain: Material) -> void:
 		_materials[key]=paint
 	mesh.surface_set_material(i,_materials[key])
 
+static func _boards(paint:ShaderMaterial,name:String) -> void:
+	# Each rectangle is the uninterrupted run between a physical joint and
+	# the crop. Leave a few texels on every edge for anisotropic filtering.
+	var oak:=name=="oak-plank"
+	var runs:=([Vector4(80,58,279,56),Vector4(5,123,250,56),Vector4(131,188,228,57),Vector4(5,254,283,58)]
+		if oak else [Vector4(96,75,263,72),Vector4(5,156,284,72),Vector4(5,237,226,72)])
+	paint.set_shader_parameter("boards",runs.size())
+	paint.set_shader_parameter("tiles_per_metre",Vector2(.81,8. if oak else 6.))
+	for i in runs.size():paint.set_shader_parameter("strip%d"%i,runs[i]/364.)
+
 const CODE := """
 render_mode cull_disabled;
 #ifdef IS_WALL
+"""+Steel.CODE+"""
 uniform float metal;
 uniform bool vertical_grain;
 #else
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform bool timber;
+uniform int boards = 0;
+uniform vec4 strip0;
+uniform vec4 strip1;
+uniform vec4 strip2;
+uniform vec4 strip3;
 uniform bool quarry;
 #endif
 uniform vec4 uv_rect = vec4(0.0,0.0,1.0,1.0);
@@ -163,9 +192,12 @@ varying vec3 dir_v;
 void vertex() {
 	vec3 p=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz;
 #ifdef IS_WALL
-	vec3 u=normalize(MODEL_MATRIX[0].xyz);
+	steel_grade=steel_pigment(COLOR.rgb);
+	// The same partition may be authored from either side of a cell.
+	vec3 horizontal=abs(normalize(MODEL_MATRIX[0].xyz));
+	vec3 u=horizontal;
 	vec3 v=vec3(0.0,-1.0,0.0);
-	if(vertical_grain){ u=v; v=normalize(MODEL_MATRIX[0].xyz); }
+	if(vertical_grain){ u=v; v=horizontal; }
 #else
 	vec3 u=vec3(1.0,0.0,0.0);
 	vec3 v=vec3(0.0,0.0,1.0);
@@ -175,20 +207,20 @@ void vertex() {
 	dir_v=(VIEW_MATRIX*vec4(v,0.)).xyz;
 }
 
-vec2 tile(vec2 uv) {
-	return uv_rect.xy+fract(uv)*uv_rect.zw;
+vec2 tile(vec2 uv,vec4 rect) {
+	return rect.xy+fract(uv)*rect.zw;
 }
 
 #ifdef USE_PARALLAX
 // Walk from the top of the height field toward its base. Interpolate the
 // first intersection and cap grazing angles at a few millimetres. Explicit
 // LOD keeps the seven dependent reads cheap and stable across UV seams.
-vec2 displaced(vec2 uv,vec2 slope,float lod) {
+vec2 displaced(vec2 uv,vec2 slope,float lod,vec4 rect) {
 	float delta=1.0/7.0;
-	float last=1.0-textureLod(height_tex,tile(uv),lod).b;
+	float last=1.0-textureLod(height_tex,tile(uv,rect),lod).b;
 	for(int i=1;i<=7;i++) {
 		float t=float(i)*delta;
-		float gap=1.0-t-textureLod(height_tex,tile(uv-slope*t),lod).b;
+		float gap=1.0-t-textureLod(height_tex,tile(uv-slope*t,rect),lod).b;
 		if(gap<=0.0){
 			return uv-slope*(t-delta*clamp(-gap/max(last-gap,.0001),0.0,1.0));
 		}
@@ -200,8 +232,10 @@ vec2 displaced(vec2 uv,vec2 slope,float lod) {
 
 void fragment(){
 	vec2 uv=coords;
-	vec2 dx=dFdx(uv)*uv_rect.zw;
-	vec2 dy=dFdy(uv)*uv_rect.zw;
+	vec4 rect=uv_rect;
+	vec2 dx=dFdx(uv);
+	vec2 dy=dFdy(uv);
+	float grain=1.;
 	vec3 plane=cross(dir_u,dir_v);
 #ifdef IS_WALL
 	// A shared corner normal can make a half-metre flat wall look rounded.
@@ -211,9 +245,24 @@ void fragment(){
 		NORMAL=plane*sign(dot(plane,VIEW));
 	}
 #else
-	// Each repeat spans whole boards. Stagger their end joints down the room.
-	if(timber){ uv.x+=floor(uv.y)*.381966; }
+	// A change of grain only occurs underneath a staggered joint. Take
+	// derivatives before shifting the rows to keep mip LOD stable.
+	if(boards>0){
+		uv.x+=floor(uv.y)*.381966;
+		float seed=fract(dot(floor(uv),vec2(.4341,.6763)));
+		int pick=int(floor(seed*float(boards)));
+		rect=pick==0?strip0:(pick==1?strip1:(pick==2?strip2:strip3));
+		vec2 edge=abs(fract(uv+.5)-.5)/tiles_per_metre;
+		vec2 footprint=(abs(dx)+abs(dy))/tiles_per_metre;
+		float joint=min(edge.x,edge.y);
+		float aa=clamp((edge.x<edge.y?footprint.x:footprint.y)*.52,.00018,.035);
+		float groove=1.-smoothstep(.0012-aa,.0012+aa,joint);
+		float lip=1.-smoothstep(.0012,.0036,joint);
+		grain=(.96+.08*fract(seed*13.59))*(1.+(.125*lip-.65*groove)*min(1.,.002/aa));
+	}
 #endif
+	dx*=rect.zw;
+	dy*=rect.zw;
 	float facing=abs(dot(NORMAL,plane));
 	// Use projected pixel size for overhead cameras, which stay far away even
 	// at maximum zoom. A room at map scale needs no height-field search.
@@ -223,7 +272,12 @@ void fragment(){
 	if(weight>.005){
 		vec2 slope=vec2(dot(VIEW,dir_u),dot(VIEW,dir_v))/max(.28,abs(dot(NORMAL,VIEW)));
 		float lod=max(0.0,.5*log2(max(dot(dx,dx),dot(dy,dy))*132496.0+0.001));
-		uv=displaced(uv,slope*(depth_m*weight)*tiles_per_metre,lod);
+		vec2 moved=displaced(uv,slope*(depth_m*weight)*tiles_per_metre,lod,rect);
+#ifndef IS_WALL
+		// Never wrap a displaced sample onto the opposite end of the plank.
+		if(boards>0)moved=clamp(moved,floor(uv)+.0001,floor(uv)+.9999);
+#endif
+		uv=moved;
 	}
 #endif
 #ifdef IS_WALL
@@ -234,17 +288,22 @@ void fragment(){
 	METALLIC=metal;
 	vec3 fine=textureGrad(detail_tex,uv,dx,dy).rgb;
 #else
-	vec3 base=textureGrad(albedo_tex,tile(uv),dx,dy).rgb;
+	vec3 base=textureGrad(albedo_tex,tile(uv,rect),dx,dy).rgb*grain;
 	if(quarry){base*=.94+.12*fract(dot(floor(uv),vec2(.377,.679)));}
+#ifdef FLAT_BOARDS
+	vec3 fine=vec3(.5,.5,.55);
+#else
 	vec2 pitch=vec2(6.3)/tiles_per_metre;
-	vec3 fine=textureGrad(detail_tex,uv*pitch,dx*pitch/uv_rect.zw,dy*pitch/uv_rect.zw).rgb;
+	vec3 fine=textureGrad(detail_tex,uv*pitch,dx*pitch/rect.zw,dy*pitch/rect.zw).rgb;
+#endif
 #endif
 	float polish=weight*(fine.b-.55);
 #ifdef USE_NORMALS
 #ifdef IS_WALL
 	vec3 relief=fine;
+	if(steel_grade>0)relief.rg=mix(vec2(128./255.),relief.rg,steel_grade==2?.18:.4);
 #else
-	vec3 relief=textureGrad(height_tex,tile(uv),dx,dy).rgb;
+	vec3 relief=textureGrad(height_tex,tile(uv,rect),dx,dy).rgb;
 #endif
 	vec2 n=(relief.rg-vec2(128.0/255.0))*2.0;
 #ifndef IS_WALL
@@ -255,5 +314,9 @@ void fragment(){
 #endif
 	ALBEDO=base*(1.0+tint*polish);
 	ROUGHNESS=clamp(finish-.16*polish,.25,1.0);
+#ifdef IS_WALL
+	polish_steel(steel_grade,polish,METALLIC,ROUGHNESS);
+	EMISSION=steel_bounce(steel_grade,VERTEX,NORMAL,VIEW,INV_VIEW_MATRIX);
+#endif
 }
 """

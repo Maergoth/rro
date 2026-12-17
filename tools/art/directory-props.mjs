@@ -96,6 +96,10 @@ const directory = {
   "skill-door": skill("Host/Busser · Arrivals", "An open door represents greetings, reservations and wait estimates."),
   "skill-room": skill("Host/Busser · Dining room", "A table for two represents seating plans, clear routes and section balance."),
   "skill-support": skill("Host/Busser · Support", "Chain links represent clearing, resetting tables and responding to spills."),
+  "skill-bartender": skill("Bartender fundamentals", "A stemmed glass represents a round ready for collection."),
+  "skill-mixing": skill("Bartender · Mixology", "A cocktail shaker represents measuring and mixing a drink."),
+  "skill-frozen": skill("Bartender · Frozen drinks", "A blender represents the balance of ice and blending time."),
+  "skill-stock": skill("Bartender · Bar stock", "Two bottles represent keeping the bar stocked."),
 };
 
 // Resolve by ID, since two roles can use the same skill name.

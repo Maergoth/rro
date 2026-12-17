@@ -19,6 +19,11 @@ func _ready() -> void:
 	add_theme_color_override("font_color",UI.MINT)
 	add_theme_stylebox_override("normal",UI.box(Color("163d51"),Color("328f92"),12,1))
 
+static func waiting(entries:Array) -> Array:
+	# Cold assembly jobs can exist before a single plate has been made.
+	# Those belong in the work menu, never in the count under the lamp.
+	return entries.filter(func(row):return row.readyCount>0)
+
 static func age(row: Dictionary,now: int) -> String:
 	if row.get("oldestReadyAt")==null:return "—"
 	var seconds:=floori(maxi(0,now-int(row.oldestReadyAt))/1000.)
@@ -42,7 +47,7 @@ static func condition(row: Dictionary,now: int) -> String:
 	# Average the plates actually under the lamp. Once all are in, this
 	# matches the delivery result. Hover for each plate's individual loss.
 	var average:=roundi(float(total)/maxi(1,int(row.readyCount)))
-	return "−%d quality"%average if average else "Hot"
+	return "Browning" if average>=5 else "Cooling" if average else "Hot"
 
 static func table_name(row: Dictionary) -> String:
 	return str(row.table)+(" · Remake" if row.get("recook",false) else "")
@@ -56,7 +61,7 @@ static func detail(row: Dictionary,now: int) -> String:
 	for plate in row.plates:
 		if not plate.ready:continue
 		var loss:=lamp_loss(plate,now)
-		lines.append("    Plate %d · %s"%[plate.number,"−%d quality"%loss if loss else "Hot"])
+		lines.append("    Plate %d · %s"%[plate.number,"Browning" if loss>=5 else "Cooling" if loss else "Hot"])
 	return "\n".join(lines)
 
 static func oldest_first(a: Dictionary,b: Dictionary) -> bool:
@@ -64,7 +69,7 @@ static func oldest_first(a: Dictionary,b: Dictionary) -> bool:
 	return b.get("oldestReadyAt")==null or a.oldestReadyAt<b.oldestReadyAt
 
 func refresh(entries: Array,now: int) -> void:
-	rows=entries.duplicate()
+	rows=waiting(entries)
 	visible=not rows.is_empty()
 	set_process(visible)
 	if not visible:return

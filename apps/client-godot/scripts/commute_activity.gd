@@ -1,0 +1,335 @@
+extends Node
+## Passing traffic is scoped to this occupied street. No distant NPCs,
+## persistent routes or server ticks. Reuse actors as they leave the fog.
+const Route=preload("res://scripts/commute_route.gd")
+const Hitches=preload("res://scripts/frame_hitches.gd")
+const Actor=preload("res://runtime3d/wardrobe.gd")
+const Import=preload("res://scripts/guest_meshes.gd").OutfitImport
+const Appearance=preload("res://runtime3d/appearance.gd")
+const Art=preload("res://scripts/vehicle_art.gd")
+const ArtImport=preload("res://runtime3d/look_render.gd").ArtImport
+const ROAD:=40.
+const RADIUS:=90.
+const MAX_CARS:=12
+const MAX_WALKERS:=14
+var street
+var renderer
+var rng:=RandomNumberGenerator.new()
+var cars:Array[Dictionary]=[]
+var walkers:Array[Dictionary]=[]
+var fleet:Array[Dictionary]=[]
+var pending:ArtImport
+var task:=-1
+var hour:=0.
+var next_density:=0.
+var signal_clock:=0.
+var next_spawn:=0.
+var counts:=Vector2i.ZERO
+var anchor:=Vector2i(-1,-1)
+var tint:Color
+var outfit:Import
+var next_look:Dictionary
+var next_walker:Actor
+var next_parts:PackedStringArray
+
+func setup(owner_street,hour_local:float) -> void:
+	street=owner_street
+	renderer=street.vehicle_renderer
+	hour=hour_local
+	rng.randomize()
+	signal_clock=rng.randf_range(0.,18.)
+	tint=Color("747f9e").lerp(Color.WHITE,street.paint.get_shader_parameter("day"))
+	street.add_child(self)
+	refresh_density()
+
+static func density(area:String,time:float) -> Vector2i:
+	var population:float={"city":1.,"suburb":.64,"country":.32}[area]
+	var day:=smoothstep(4.,8.,time)*(1.-smoothstep(18.,23.8,time))
+	var rush:=maxf(1.-absf(time-8.)/1.5,1.-absf(time-17.)/2.)
+	var traffic:=population*clampf(.19+.61*day+maxf(0.,rush)*.24,0.,1.)
+	return Vector2i(roundi(MAX_CARS*traffic),roundi(MAX_WALKERS*population*(.09+.91*day)))
+
+func refresh_density() -> void:
+	next_density=30.
+	anchor=Vector2i((street.position_2d/ROAD).floor())
+	var district:Vector2=street.position_2d/street.extent
+	var d:=district.distance_to(Vector2(.5,.5))
+	counts=density("city" if d<.21 else "suburb" if d<.42 else "country",hour)
+
+func tint_new_meshes() -> void:
+	for mat in renderer.contours:mat.set_shader_parameter("outdoor_tint",tint)
+	renderer.contours.clear()
+
+func _exit_tree() -> void:
+	if task>=0:
+		WorkerThreadPool.wait_for_task_completion(task)
+		task=-1
+		pending=null
+
+func choose_fleet() -> void:
+	# Draw without replacement. Everyday models appear in several finishes,
+	# with occasional sports cars mixed in. Read the same trims as the lot.
+	var stock:Dictionary=JSON.parse_string(FileAccess.get_file_as_string("res://runtime3d/data/vehicles.bin"))
+	var pool:Array[Dictionary]=[]
+	for item in stock.items:
+		if item.get("bay")!="personal":continue
+		var first:=rng.randi_range(0,item.variants.size()-1)
+		var copies:=4 if item.recipe in ["mini","woody","trail","comet","rally"] else 1
+		for n in mini(copies,item.variants.size()):
+			var index:int=(first+n)%item.variants.size()
+			var size:Array=item.variants[index].size
+			pool.append({"code":item.code,"trim":index,"length":float(size[0]),"width":float(size[1])})
+	for n in mini(MAX_CARS,pool.size()):
+		fleet.append(pool.pop_at(rng.randi_range(0,pool.size()-1)))
+
+func car_ready() -> bool:
+	# Limit the work in flight to the single body needed next. All file I/O
+	# and GLTF decoding run before the frame that attaches the new actor.
+	if fleet.is_empty():choose_fleet()
+	if cars.size()>=fleet.size():return false
+	if not pending:
+		var slot:Dictionary=fleet[cars.size()]
+		pending=ArtImport.new(Art.path(slot.code,slot.trim))
+		task=WorkerThreadPool.add_task(pending.parse,false,"Passing vehicle")
+	if task>=0:
+		if not WorkerThreadPool.is_task_completed(task):return false
+		WorkerThreadPool.wait_for_task_completion(task)
+		task=-1
+	return true
+
+func make_car() -> Dictionary:
+	var car:Dictionary=fleet[cars.size()]
+	var root:=Node3D.new()
+	var model:=Art.instance(renderer,car.code,car.trim,pending)
+	pending=null
+	root.add_child(model)
+	model.rotation.y=PI*.5
+	Art.contact(model,Vector2(car.length,car.width),-.011)
+	car.node=root
+	car.paint=renderer.contours.back()
+	car.wheels=model.find_children("wheel*","Node3D",true,false)
+	car.radius=car.wheels[0].position.y
+	car.brake_hold=0.
+	car.braking=false
+	tint_new_meshes()
+	root.hide()
+	street.stage.add_child(root)
+	return car
+
+static func roll(car:Dictionary,decelerating:bool,nearby:bool,dt:float) -> void:
+	if decelerating or car.speed<.18:car.brake_hold=.42
+	else:car.brake_hold=maxf(0.,car.brake_hold-dt)
+	var braking:bool=car.brake_hold>0.
+	if car.braking!=braking:
+		car.paint.set_shader_parameter("braking",1. if braking else 0.)
+		car.braking=braking
+	if car.speed<=0.:return
+	car.phase=fposmod(car.phase-car.speed*dt/car.radius,TAU)
+	if nearby:
+		for wheel:Node3D in car.wheels:wheel.rotation.z=car.phase
+
+func stage_body(actor:Actor,parts:PackedStringArray) -> bool:
+	# Import decoded the files on a worker. Attaching the skin and material
+	# overrides still touches the renderer and can start shader compilations.
+	# Split the work into small batches. A partial outfit is always attached
+	# to its hidden rig so leaving the street mid-build is safe.
+	if not actor.rig:
+		actor.setup(renderer.load_art)
+		tint_new_meshes()
+		return false
+	var start:=Time.get_ticks_usec()
+	for i in parts.size():
+		if actor.active.has(parts[i]):continue
+		if not actor.equip(parts.slice(0,i+1)):return false
+		tint_new_meshes()
+		if Time.get_ticks_usec()-start>=1100:return false
+	return true
+
+func wardrobe_ready() -> bool:
+	# Both roles require the same base skeleton. Let the driver's import
+	# finish first instead of decoding and installing it twice on arrival.
+	if street.driver:return false
+	var started:=Time.get_ticks_usec()
+	if not outfit:
+		next_look=Appearance.visitor(street.region+"/pedestrian/"+str(walkers.size()),walkers.size())
+		next_parts=Actor.outfit(next_look)
+		outfit=Import.new(next_parts)
+	var done:=outfit.advance(renderer)
+	if done:
+		if not next_walker:
+			next_walker=Actor.new()
+			next_walker.hide()
+			street.stage.add_child(next_walker)
+		done=stage_body(next_walker,next_parts)
+	Hitches.street_event(street,&"walker_part",started)
+	return done
+
+func make_walker() -> Node3D:
+	var actor:=next_walker
+	next_walker=null
+	actor.scale=Vector3.ONE*rng.randf_range(.738,.822)
+	actor.style(next_look)
+	outfit=null
+	next_look={}
+	actor.pose(1,0.)
+	tint_new_meshes()
+	return actor
+
+func add_one(group:Array[Dictionary],pedestrian:bool) -> void:
+	var started:=Time.get_ticks_usec()
+	var person:Dictionary={"node":make_walker()} if pedestrian else make_car()
+	person.merge({"point":Vector2.ZERO,"dir":Vector2.RIGHT,"speed":0.,
+		"cruise":rng.randf_range(1.1,1.64) if pedestrian else rng.randf_range(7.4,10.6),
+		"phase":rng.randf()*TAU,"tick":0.,"fresh":true})
+	group.append(person)
+	Hitches.street_event(street,&"walker_load" if pedestrian else &"traffic_load",started)
+
+func spawn(person:Dictionary,group:Array[Dictionary],pedestrian:bool) -> void:
+	var center:Vector2=street.position_2d
+	var lane:float=Route.LANE if not pedestrian else rng.randf_range(5.54,5.92)
+	for attempt in 12:
+		var dir:Vector2=[Vector2.UP,Vector2.RIGHT,Vector2.DOWN,Vector2.LEFT][rng.randi_range(0,3)]
+		var right:=Vector2(-dir.y,dir.x)
+		var line:float=roundf(center.dot(right)/ROAD)*ROAD+lane+rng.randi_range(-1,1)*ROAD
+		var distance:=rng.randf_range(12.,58.) if person.fresh else rng.randf_range(64.,74.)
+		var p:Vector2=right*line+dir*(center.dot(dir)-distance)
+		if not Rect2(Vector2.ZERO,street.extent).grow(-.1).has_point(p):continue
+		if p.distance_squared_to(center)>RADIUS*RADIUS:continue
+		if not pedestrian and street.car and not street.driving:
+			var parked:=Vector2(street.car.position.x,street.car.position.z)
+			if p.distance_squared_to(parked)<36.:continue
+		if group.any(func(other):return other.node.visible and p.distance_squared_to(other.point)<(3. if pedestrian else 85.)):continue
+		person.point=p
+		person.dir=dir
+		person.lane=line
+		person.fresh=false
+		person.node.rotation.y=-Vector2.UP.angle_to(dir)+(PI if pedestrian else 0.)
+		if not pedestrian:pass_curb(person,0.)
+		person.node.show()
+		return
+
+func pass_curb(person:Dictionary,dt:float) -> void:
+	# The curb cuts into the nominal travel lane. Bend both directions
+	# together around a parked vehicle, then ease back to the lane marks.
+	var p:Vector2=person.point
+	var dir:Vector2=person.dir
+	var right:=Vector2(-dir.y,dir.x)
+	var lane:float=person.lane
+	var target:=lane
+	if street.car and not street.in_garage and absf(street.speed)<.9:
+		var parked:=Vector2(street.car.position.x,street.car.position.z)
+		var offset:float=parked.dot(right)-lane+Route.LANE
+		var distance:=absf((parked-p).dot(dir))
+		if absf(absf(offset)-street.CURB)<.32 and distance<17.:
+			var weight:=1.-smoothstep(5.5,17.,distance)
+			var near_lane:float=offset-(float(street.car_width)+2.4)*.5-.18
+			target+=weight*((near_lane if offset>0. else 2.68)-Route.LANE)
+	var delta:=target-p.dot(right)
+	var travel:=float(person.speed)*dt
+	var shift:=clampf(delta,-travel*.24,travel*.24) if dt>0. else delta
+	person.point+=shift*right
+	if travel>.001:
+		var heading:=-Vector2.UP.angle_to(dir)-atan2(shift,travel)
+		person.node.rotation.y=lerp_angle(person.node.rotation.y,heading,1.-exp(-10.*dt))
+
+# Give each crossing a green phase with clearance for the last car.
+# Pedestrians wait at zebra crossings for parallel traffic.
+func speed_at(person:Dictionary,group:Array[Dictionary],pedestrian:bool) -> float:
+	var p:Vector2=person.point
+	var dir:Vector2=person.dir
+	var along:=p.dot(dir)
+	var to_junction:=fposmod(-along,ROAD)
+	var phase:=fposmod(signal_clock+(9. if dir.x==0. else 0.),18.)
+	var stop_distance:=5.75 if pedestrian else 6.16+float(person.length)*.5
+	var gap:=to_junction-stop_distance
+	var target:float=person.cruise
+	if gap>=0. and gap<11. and phase>(1. if pedestrian else 6.):
+		target=minf(target,gap*2.)
+	var player:Vector2=street.position_2d-p
+	var front:=.37 if pedestrian else float(person.length)*.5
+	var side:=.37 if pedestrian else float(person.width)*.5
+	var clearance:=.36 if not street.driving else float(street.car_width)*.5
+	if player.dot(dir)>0. and absf(player.cross(dir))<side+clearance:
+		var spacing:=front+(float(street.car_length)*.5+1.06 if street.driving else .36 if pedestrian else 1.45)
+		target=minf(target,maxf(0.,player.dot(dir)-spacing)*2.)
+	if not pedestrian and street.car and not street.driving and not street.in_garage:
+		# Stepping out can leave a car angled or across the entire lane.
+		# Queue at its actual bumper if the curb detour won't clear it.
+		var parked:=Vector2(street.car.position.x,street.car.position.z)-p
+		var ahead:=parked.dot(dir)
+		if ahead>0. and ahead<14.:
+			var heading:=Vector2.UP.rotated(-street.car.rotation.y)
+			var cosine:=absf(heading.dot(dir))
+			var sine:=absf(heading.cross(dir))
+			if absf(parked.cross(dir))<side+.5*(street.car_width*cosine+street.car_length*sine)+.047:
+				var distance:=front+.5*(float(street.car_length)*cosine+float(street.car_width)*sine)
+				target=minf(target,maxf(0.,ahead-distance-.382)*2.)
+	for other in group:
+		if is_same(other,person) or not other.node.visible or other.dir!=dir:continue
+		var offset:Vector2=other.point-p
+		if offset.dot(dir)>0. and absf(offset.cross(dir))<.95:
+			var gap_needed:=.74 if pedestrian else front+float(other.length)*.5+1.02
+			target=minf(target,maxf(0.,offset.dot(dir)-gap_needed)*1.4)
+	return target
+
+func following_limit(origin:Vector2,dir:Vector2,vehicle_length:float,limit:float) -> float:
+	# Match the lead vehicle's speed with a bumper gap, easing off in advance.
+	for other in cars:
+		if not other.node.visible or dir.dot(other.dir)<.92:continue
+		var offset:Vector2=other.point-origin
+		var ahead:=offset.dot(dir)
+		if ahead<=0. or ahead>35. or absf(offset.cross(dir))>1.65:continue
+		var gap:=ahead-(vehicle_length+float(other.length))*.5-1.18
+		var lead:=maxf(0.,float(other.speed)+minf(0.,gap))
+		limit=minf(limit,sqrt(lead*lead+15.*maxf(0.,gap)))
+	return limit
+
+func move_group(group:Array[Dictionary],pedestrian:bool,limit:int,dt:float) -> void:
+	for index in group.size():
+		var person:Dictionary=group[index]
+		var body:Node3D=person.node
+		var dist:float=street.position_2d.distance_squared_to(person.point)
+		if body.visible and (dist>RADIUS*RADIUS or not Rect2(Vector2.ZERO,street.extent).has_point(person.point) or (index>=limit and dist>3200.)):
+			body.hide()
+		if not body.visible:
+			if index>=limit:continue
+			spawn(person,group,pedestrian)
+			if not body.visible:continue
+		var desired:=speed_at(person,group,pedestrian)
+		var braking:=desired<float(person.speed)-.025
+		person.speed=minf(desired,float(person.speed)+dt*(3. if pedestrian else 4.8))
+		person.point+=person.dir*person.speed*dt
+		if not pedestrian:pass_curb(person,dt)
+		body.position=Vector3(person.point.x,.008 if pedestrian else .027,person.point.y)
+		if pedestrian:
+			person.tick+=dt
+			var cadence:=1./60. if dist<225. else 1./24. if dist<900. else 1./12.
+			if person.tick>=cadence:
+				person.phase+=person.speed*person.tick*4.6
+				person.tick=fmod(person.tick,cadence)
+				body.pose(1,person.phase,clampf(person.speed/.96,0.,1.))
+		else:
+			roll(person,braking,dist<42.*42.,dt)
+
+func _process(dt:float) -> void:
+	if not street.is_visible_in_tree() or street.frozen or (not street.focused and not street.automatic):return
+	hour=fposmod(hour+dt/3600.,24.)
+	next_density-=dt
+	if next_density<=0. or Vector2i((street.position_2d/ROAD).floor())!=anchor:refresh_density()
+	signal_clock+=dt
+	next_spawn-=dt
+	var ready_to_walk:=walkers.size()<counts.y and wardrobe_ready()
+	var ready_to_drive:=cars.size()<counts.x and car_ready()
+	if next_spawn<=0.:
+		if ready_to_drive and (walkers.size()>=cars.size() or walkers.size()>=counts.y):
+			add_one(cars,false)
+			next_spawn=.16
+		elif ready_to_walk:
+			add_one(walkers,true)
+			next_spawn=.16
+	var started:=Time.get_ticks_usec()
+	move_group(cars,false,counts.x,minf(dt,.12))
+	Hitches.street_event(street,&"traffic_update",started)
+	started=Time.get_ticks_usec()
+	move_group(walkers,true,counts.y,minf(dt,.12))
+	Hitches.street_event(street,&"pedestrian_update",started)

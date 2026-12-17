@@ -2,11 +2,13 @@ extends Control
 ## One 960 × 460 station. The server judges the raw timing or choices.
 signal played(inputs: Array)
 signal pan_pressed
+signal pan_action(operation:String)
 signal food_selected(ticket: Dictionary)
 
 const UI = preload("res://scripts/atlas_ui.gd")
 const Dish=preload("res://scripts/dish_art.gd")
 const Recipe=preload("res://scripts/recipe_target.gd")
+const GrillQueue=preload("res://scripts/grill_queue.gd")
 const INK := Color("103e5d")
 const SEA := Color("007b77")
 const MUTED := Color("4b687c")
@@ -15,12 +17,13 @@ const ICE := Color("e6f2f6")
 const GREEN := Color("d8f4e6")
 const RED := Color("b24029")
 const INGREDIENTS := ["Tomato", "Basil", "Onion", "Cheese", "Olives"]
-const RACKS := ["Plates", "Cups", "Cutlery"]
+const RACKS := ["Plates", "Cups", "Cutlery", "Pans"]
 const Sorter=preload("res://scripts/drag_sort.gd")
 var sorting:=Sorter.new()
-const COLORS := [Color("f5a84c"), Color("43b99d"), Color("688fce")]
+const COLORS := [Color("f5a84c"), Color("43b99d"), Color("688fce"), Color("d48963")]
 const BROWNING_UNITS := 3000.0
-const CHECK_DURATION_MS := 650
+const CHECK_DURATION_MS := 4000
+const CHECK_COOLDOWN_MS := 10000
 const SENSE_CHANCE := [0, 45, 75, 100]
 const SENSE_LEAD_MS := [0, 0, 150, 300]
 
@@ -49,6 +52,12 @@ var butter_side:=0
 var spoon_x:=0.
 var _last_check := ""
 var _check_until := 0
+var check_ready:=0
+var flips:=0
+var flip_button:Button
+var flip_required:=false
+var crosshatch:=false
+var temperature_target:=0
 var live_grill := false
 var blocked_label := ""
 var pan_scale := 1.0
@@ -88,6 +97,11 @@ func setup(challenge: Dictionary, phase: int) -> void:
 	last_rim=Vector2.ZERO
 	_last_check = ""
 	_check_until = 0
+	check_ready=0
+	flips=int(challenge.get("flipCount",0))
+	temperature_target=int(challenge.get("targetTempF",0))
+	flip_required=challenge.get("flipRequired",false)
+	crosshatch=challenge.get("crosshatch",false)
 	grill.clear()
 	grill_page=0
 	grill_focus=-1
@@ -100,8 +114,8 @@ func setup(challenge: Dictionary, phase: int) -> void:
 			instruction=grill_instruction()
 			var turn := _button(action_caption(false), Rect2(711, 347, 237, 96))
 			turn.pressed.connect(pan_pressed.emit)
-			var check := _button("Check crust", Rect2(711, 275, 237, 60))
-			check.tooltip_text = "Check the food while it cooks. You can also press F or right-click."
+			var check := _button("Check Temp", Rect2(711, 275, 237, 60))
+			check.tooltip_text = "Read the internal temperature every 10 seconds. Press F or right-click."
 			check.pressed.connect(_check_sear)
 			check.disabled = true
 			grill_next=_button("Next burners",Rect2(492,10,185,40))
@@ -111,6 +125,10 @@ func setup(challenge: Dictionary, phase: int) -> void:
 				var hot:=_button("Grill slot "+str(i+1),Rect2())
 				hot.pressed.connect(select_food.bind(i))
 				hot.hide()
+			flip_button=_button("Flip",Rect2(711,337,237,46))
+			flip_button.tooltip_text="Flip once for an even crust. Each extra flip costs 10% quality."
+			flip_button.pressed.connect(_flip)
+			flip_button.hide()
 			queue_redraw()
 		"prep":
 			stroke.clear()
@@ -155,6 +173,10 @@ func show_pan(scale_ms: float,heated_ms:=0) -> void:
 	buttons[0].name = action_caption(true)
 	buttons[0].disabled = false
 	buttons[1].disabled = false
+	flip_button.visible=flip_required
+	if flip_required and not buttons[0].text:
+		buttons[0].position.y=390
+		buttons[0].size.y=54
 	if _down_at<0:get_tree().call_group("rro_audio","play_effect","sizzle")
 	# Heat can predate this client session. Replace the previous sample
 	# on each focus receipt, even if the same pan is acknowledged twice.
@@ -177,6 +199,7 @@ func finish_pan() -> void:
 	_done = true
 	buttons[1].disabled = true
 	buttons[0].disabled = true
+	flip_button.hide()
 	queue_redraw()
 
 func _browning(now: int) -> int:
@@ -184,7 +207,8 @@ func _browning(now: int) -> int:
 
 func _input(event: InputEvent) -> void:
 	if not is_visible_in_tree() or is_queued_for_deletion() or _game.get("kind") != "sear":return
-	if not _done:_rotation_input(event)
+	if event is InputEventKey and get_viewport().gui_get_focus_owner() is TextEdit:return
+	if not _done and (crosshatch or technique in ["baste","onion"]):_rotation_input(event)
 	# Consume both halves of F before the floor receives unhandled keys.
 	if event is InputEventKey and event.keycode == KEY_F:
 		get_viewport().set_input_as_handled()
@@ -198,19 +222,30 @@ func grill_instruction() -> String:
 	var cut: String=recipe.get("cut","Steak")
 	if cut=="Burger":cut="Patty"
 	var portion: Dictionary=recipe.get("portion",{})
+	if temperature_target:
+		var name_tag:String=portion.get("doneness",cut)
+		if technique=="baste":name_tag="Baste"
+		elif technique=="onion":name_tag="Onions"
+		return "%s   ·   Target %d°F internal"%[name_tag,temperature_target]
 	if portion:
 		return "%s   ·   %s   ·   %s at standard thickness"%[cut,portion.doneness,Recipe.cook_time(portion.baseSeconds)]
 	var timing:="   ·   "+Recipe.cook_time(recipe.stageSeconds) if recipe.get("stageSeconds") else ""
 	match technique:
 		"baste":return "Baste"+timing+"   ·   Sweep between dots 3 times. Lift at gold."
 		"onion":return "Finish onions"+timing+"   ·   Stir half a turn. Lift at amber."
-	return cut+timing+"   ·   Rotate a quarter turn around the center, then flip."
+	return cut+timing+"   ·   Check the internal temperature."
+
+func grill_marks() -> String:
+	return _game.get("grillMarks","crosshatch" if crosshatch else "parallel" if flip_required else "none")
+
+func crosshatched() -> bool:
+	return crosshatch and absf(absf(turn_degrees)-90.)<=8.
 
 func action_caption(heated: bool) -> String:
 	match technique:
 		"baste":return "Lift steak" if heated else "Start basting"
 		"onion":return "Lift onions" if heated else "Finish onions"
-	return "Flip now" if heated else "Start grilling"
+	return "Finish" if heated else "Start grilling"
 
 func _baste_edge(side: int) -> void:
 	if butter_side!=0 and side!=butter_side:
@@ -294,30 +329,55 @@ func _rotation_input(event: InputEvent) -> void:
 			turn_degrees=wrapf(angle,-180.,180.)
 			queue_redraw()
 
+func _flip() -> void:
+	if _done or not flip_required or _down_at<0 or flip_button.disabled:return
+	if live_grill:pan_action.emit("flip")
+	else:record_flip(flips+1)
+
+func record_flip(count:int) -> void:
+	flips=count
+	_last_check="Flipped once" if flips==1 else "%d flips"%flips
+	if not live_grill and flips>1:_last_check+="   ·   −%d%% quality"%((flips-1)*10)
+	_check_until=Time.get_ticks_msec()+2200
+	queue_redraw()
+
 func _check_sear() -> void:
-	if _done or _down_at < 0:return
-	# A fixed reading from the animation clock, independent of skill rolls.
-	# It does not track the cut as the heat rises.
-	var now := Time.get_ticks_msec()
-	var remaining := int(_game.target) - _browning(now)
-	var tolerance := int(_game.tolerance)
-	if remaining < -tolerance:_last_check = "Overdone"
-	elif remaining <= tolerance:_last_check = "Ready"
-	elif remaining <= tolerance + (400 if live_grill else 350):_last_check = "Nearly done"
-	else:_last_check = "Too pale"
-	_check_until = now + CHECK_DURATION_MS
+	var now:=Time.get_ticks_msec()
+	if _done or _down_at<0 or now<check_ready or buttons[1].disabled:return
+	if live_grill:
+		pan_action.emit("check")
+		return
+	# Practice has an independent heat clock for each burner.
+	var ratio:=float(_browning(now))/maxf(1.,float(_game.target))
+	var current:=roundi(40+(temperature_target-40)*ratio)
+	show_reading(current,ratio>=.5,CHECK_COOLDOWN_MS)
+
+func restore_check(wait_ms:int) -> void:
+	check_ready=Time.get_ticks_msec()+clampi(wait_ms,0,CHECK_COOLDOWN_MS)
+	buttons[1].disabled=wait_ms>0
+
+func show_reading(temperature:int,ready:bool,wait_ms:int) -> void:
+	restore_check(wait_ms)
+	_last_check="%d°F"%temperature
+	if flip_required and not flips:_last_check+="   ·   "+("Ready to flip" if ready else "Not ready to flip")
+	else:_last_check+="   ·   Target %d°F"%temperature_target
+	_check_until=Time.get_ticks_msec()+CHECK_DURATION_MS
 	queue_redraw()
 
 func _process(_delta: float) -> void:
 	if _down_at < 0:return
-	_elapsed = _browning(Time.get_ticks_msec())
+	var now:=Time.get_ticks_msec()
+	_elapsed = _browning(now)
+	if check_ready and now>=check_ready:
+		check_ready=0
+		buttons[1].disabled=false
 	queue_redraw()
 
 func _pick(index: int) -> void:
 	if _done:return
 	get_tree().call_group("rro_audio","play_effect","ceramic")
 	_picks.append(index)
-	if _game.kind=="sear":_picks.append(roundi(absf(turn_degrees)))
+	if _game.kind=="sear":_picks.append_array([roundi(absf(turn_degrees)),flips])
 	queue_redraw()
 	_done = true
 	set_process(false)
@@ -581,12 +641,25 @@ func _draw_inspection() -> void:
 		_text(Rect2(plate.x - 125, 392, 250, 42), "Plate %d" % (i + 1), 22)
 
 func _rack_type(i: int) -> int:
+	if i==int(_game.get("panRack",-1)):return 3
 	return i if _game.has("washLoad") else (i + _seed + _phase) % 3
 
 func _ware(kind: int, pos: Vector2, zoom: float, tilt: float, variation: int) -> void:
 	if _game.has("washLoad"):variation=0
 	draw_set_transform(pos, tilt, Vector2.ONE * zoom)
 	match kind:
+		3:
+			# Keep the handle within the same pick area as a plate.
+			var bowl:=Vector2(-14,10)
+			var tip:=Vector2(58,-44)
+			_line(bowl,tip,INK,18)
+			_line(bowl,tip,Color("b5ccce"),12)
+			_line(Vector2(34,-26),tip,Color("263444"),16)
+			_disk(tip,6,COLORS[3])
+			_disk(bowl,53,INK)
+			_disk(bowl,49,Color("b5ccce"))
+			_disk(bowl,45,Color("404858"))
+			draw_arc(bowl,39,3.4,4.6,20,Color("8796a1"),3,true)
 		0:
 			_plate(Vector2.ZERO, 64)
 			draw_arc(Vector2.ZERO, 52, 0, TAU, 64, COLORS[0], 3, true)
@@ -700,7 +773,7 @@ func sync_grill(kitchen: Dictionary,tasks: Array,worker: String,id: String,table
 			var pan: Dictionary=active[n]
 			var mine: bool=pan.workerId==worker
 			var ticket: Dictionary=tickets.get(pan.taskId,{})
-			slot.ticket=ticket if mine else {}
+			slot.ticket=ticket if GrillQueue.can_take(kitchen,pan.taskId,worker) else {}
 			slot.owner="Yours" if mine else str(pan.workerName)
 			slot.menu=ticket.get("context",{})
 			slot.phase=ticket.get("phaseIndex",0)
@@ -857,12 +930,15 @@ func _technique_status(style: String,held: bool) -> void:
 				if degrees==3:color=SEA
 				if degrees>3:color=RED
 			"onion":
-				message="%d° / 180°   ·   Stir"%degrees
+				message="Stirred" if degrees>=164 else "Stir onions"
 				if degrees>=164:color=SEA
 			_:
-				var perfect:=absi(degrees-90)<=8
-				message=("%d°   ·   Crosshatched" if perfect else "%d°   /   90°   ·   Rotate")%degrees
-				if perfect:color=SEA
+				message="1 flip" if flips==1 else "%d flips"%flips if flip_required else "No flip needed"
+				if flips==1:color=SEA
+				elif flips>1:color=RED
+				if crosshatch:
+					message="Crosshatched" if crosshatched() else "Turn to the dot"
+					color=SEA if crosshatched() else INK
 	_text(Rect2(710,210,240,43),message,18,color)
 
 func _draw_sear() -> void:
@@ -876,7 +952,7 @@ func _draw_sear() -> void:
 	var remaining:=target-_elapsed
 	var cue:=pan_cue
 	if not live_grill and held and int(_game.get("senseRoll",100))<SENSE_CHANCE[rank] and remaining>=-tolerance and remaining<=tolerance+SENSE_LEAD_MS[rank]:
-		cue="Ready to turn" if remaining<=tolerance else "Almost ready"
+		cue="Ready to finish" if remaining<=tolerance else "Almost ready"
 	var checked:=held and Time.get_ticks_msec()<_check_until
 	var charcoal:=Color("152934")
 	var gold:=Color("ffd483")
@@ -914,7 +990,9 @@ func _draw_sear() -> void:
 		var menu: Dictionary=slot.get("menu",{})
 		var code: String=meal if mine else menu.get("menuId","house")
 		var tomato:=selected_tomato if mine else Recipe.is_tomato(menu)
-		if cooking or mine or slot.get("offer"):
+		if slot.get("needs_cut") or (not live_grill and slot.get("offer")):
+			label="Pick a cut" if mine else "Open order"
+		elif cooking or mine or slot.get("offer"):
 			var heat:=_elapsed/BROWNING_UNITS if mine else float(slot.get("heat",menu.get("browning",3)/12.)) if cooking else 0.
 			heat=clampf(heat,0.,1.5)
 			if cooking:
@@ -925,8 +1003,8 @@ func _draw_sear() -> void:
 			if not mine and not tomato and code in ["special","tasting"]:
 				method=["grill","baste","onion"][clampi(int(slot.get("phase",0)),0,2)]
 			var cut_scale:=minf(scale_factor,(rect.size.y-62.)/166.)
-			draw_grill_food(center,heat,cut_scale,code,tomato,method,turn_degrees if mine else float(slot.get("rotation",menu.get("panRotation",0.))),false,recipe if mine else menu)
-			if mine:_guide(center,(rect.size.y-68.)*.5,cut_scale,gold)
+			draw_grill_food(center,heat,cut_scale,code,tomato,method,turn_degrees if mine else float(slot.get("rotation",menu.get("panRotation",0.))),mine and flips%2==1,recipe if mine else menu)
+			if mine and (crosshatch or technique in ["baste","onion"]):_guide(center,(rect.size.y-68.)*.5,cut_scale,gold)
 			label=Recipe.plate_name(recipe) if mine else menu.get("mealLabel","Patty" if code=="house" else "Grilled tomato" if tomato else "Steak")
 			if method=="grill" and not tomato and cooking:
 				var cut_data: Dictionary=recipe.get("portion",{}) if mine else menu.get("portion",{})
@@ -955,25 +1033,38 @@ func _draw_sear() -> void:
 	if recipe.get("portion"):
 		aim=recipe.portion.doneness
 		style="Match this crust"
+	if temperature_target:aim="Target %d°F internal"%temperature_target
 	_text(Rect2(709,12,241,39),aim,19,MUTED)
 	_plate(Vector2(830,130),78)
-	var sample_turn: float={"grill":90.,"baste":3.,"onion":180.}[technique]
-	draw_grill_food(Vector2(830,130),target/BROWNING_UNITS,.82,meal,selected_tomato,technique,sample_turn,true,recipe)
+	draw_target(Vector2(830,130),.82)
 	if technique=="baste":style="Golden butter"
 	if technique=="onion":style="Amber onions"
 	_technique_status(style,held)
 	var sample:=Rect2(711,275,237,60)
 	_box(sample,GREEN if checked else ICE,20,SEA if checked else Color.TRANSPARENT)
-	_text(sample,_last_check if checked else "Check food   ·   F",18,RED if checked and _last_check=="Overdone" else INK)
-	var action:=Rect2(711,347,237,96)
+	var wait:=ceili((check_ready-Time.get_ticks_msec())*.001)
+	var caption_check:="Check Temp   ·   %ds"%wait if wait>0 else "Check Temp   ·   F"
+	_text(sample,_last_check if checked else caption_check,16,INK)
+	if flip_button.visible:
+		_box(flip_button.get_rect(),INK,18,SEA if flip_button.has_focus() else Color.TRANSPARENT,3)
+		_text(flip_button.get_rect(),"Flip again   ·   −10%" if flips else "Flip",18,PAPER)
+	var action:Rect2=buttons[0].get_rect()
 	_box(action,gold if held else SEA,24,INK if _focus(0) else Color.TRANSPARENT,3)
 	var caption:=action_caption(held)
 	if blocked_label:caption=blocked_label
 	if _done:caption="Submitted"
+	if flip_button.visible:
+		_text(action,caption,21,INK if held else PAPER)
+		return
 	_text(Rect2(712,353,235,45),caption,21,INK if held else PAPER)
-	var note: String=cue if held and cue else ("Rotate or use ← →" if held else "Click once to start")
-	if _done:note="Check your score"
+	var note: String=cue if held and cue else ("Finish at target" if held else "Click once to start")
+	if _done:note="" if live_grill else "Check your score"
 	_text(Rect2(712,395,235,36),note,16,INK if held else GREEN)
+
+func draw_target(center:Vector2,k:float) -> void:
+	var recipe:Dictionary=_game.get("recipe",{})
+	var turn:float={"grill":90. if crosshatch else 0.,"baste":3.,"onion":180.}[technique]
+	draw_grill_food(center,float(_game.target)/BROWNING_UNITS,k,recipe.get("id","house"),Recipe.is_tomato(recipe),technique,turn,grill_marks()!="none",recipe)
 
 # Draw the order and the pan from the same recipe. Grill marks widen with
 # heat so players can compare the crust even when hues are hard to distinguish.
@@ -990,7 +1081,7 @@ func _draw_cut(pos: Vector2, heat: float, factor:=Vector2.ONE,plated:=false) -> 
 		var x := -65 + i * 25
 		var border := absf(float(i) - 2.5) * 7
 		_line(Vector2(x - 13, -42 + border), Vector2(x + 13, 38 - border), Color(Color("3e2119"), .64 * brown + .36 * charred), 2 + 6 * brown + 8 * charred)
-	if plated:
+	if plated and (absf(sin(cut_rotation))>.98 or _game.get("kind")!="sear"):
 		for i in 4:
 			var y: float=-27.+i*17.
 			_line(Vector2(-69,y+9),Vector2(68,y-9),Color(Color("3e2119"),.85*brown),2+5*brown)

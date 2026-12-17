@@ -6,10 +6,12 @@ const FloorChecks = preload("res://scripts/floor_checks.gd")
 var iso: IsoRoom
 var floor_hud
 var guest_view
+var guest_menu
+var guest_sip
+signal sip_requested(payload: Dictionary)
 var first_person:=false
 var look_yaw:=0.
 var look_pitch:=-.17
-var status_3d: Label
 var visits: FloorChecks
 var visits_blocked := false:
 	set(value):
@@ -18,8 +20,11 @@ var visits_blocked := false:
 
 signal build_action_requested(action: String, payload: Dictionary)
 signal movement_input(direction: Vector2)
+signal look_input(angles: Vector2)
 signal object_selected(object_data: Dictionary)
 signal visit_requested(spot_id: String)
+# External floor selectors emit this signal to open the corresponding ticket.
+@warning_ignore("unused_signal")
 signal event_selected(ticket_id: String)
 signal player_selected(character_id: String, at: Vector2)
 
@@ -46,6 +51,8 @@ var local_id := ""
 var local_actor: Dictionary = {}
 var step_time := 0.
 var last_sent_direction := Vector2.ZERO
+var last_look := Vector2.INF
+var last_look_at := -100
 var texture_cache: Dictionary = {}
 
 const FLOOR_COLORS := {
@@ -81,9 +88,11 @@ func set_snapshot(value: Dictionary) -> void:
 			if snapshot.presences[i].characterId!=local_id:continue
 			local_actor=snapshot.presences[i].duplicate()
 			snapshot.presences[i]=local_actor
-			motion.pace=float(value.get("vitals",{}).get("speed",1.))
-			motion.energy=float(value.get("vitals",{}).get("physical",100.))
-			motion.exhausted=bool(value.get("vitals",{}).get("exhausted",false))
+			var health:Dictionary=value.get("vitals",{})
+			motion.pace=float(health.get("speed",1.))
+			motion.energy_max=float(health.get("physicalMax",100.))
+			motion.energy=clampf(health.get("physical",100.),0.,motion.energy_max)
+			motion.exhausted=bool(health.get("exhausted",false))
 			var collision:Dictionary=layout.collision.duplicate()
 			if layout.get("walkToWork"):
 				collision.people=[]
@@ -102,9 +111,14 @@ func set_snapshot(value: Dictionary) -> void:
 
 func enable_guest_view() -> void:
 	if build_mode or not is_instance_valid(iso) or is_instance_valid(guest_view):return
+	first_person=true
 	guest_view=preload("res://scripts/guest_view.gd").new()
 	add_child(guest_view)
 	guest_view.setup(self)
+	if snapshot.has("visit"):
+		guest_sip=preload("res://scripts/guest_sip.gd").new()
+		add_child(guest_sip)
+		guest_sip.setup(guest_view)
 
 func enable_visits(character_id: String) -> void:
 	if build_mode or character_id.is_empty():return
@@ -139,57 +153,34 @@ func request_visit(spot_id: String) -> void:
 func refresh_3d() -> void:
 	iso.update_snapshot(snapshot,local_id)
 	iso.foley.sync(iso,snapshot,local_id)
-	if is_instance_valid(guest_view):
-		guest_view.refresh(snapshot)
-		return
-	if is_instance_valid(visits) or not snapshot.get("floorHints",{}).get("incidents",false):
-		status_3d.text="   Q E rotate   ·   Wheel zoom   ·   Middle drag   ·   Home reset   "
-		return
-	var waiting:=0
-	var urgent:=0
-	for party in snapshot.get("parties",[]):
-		if party.state=="waiting":waiting+=1
-		if float(party.patience)<40:urgent+=1
-	status_3d.text="   %d parties   ·   %d waiting   ·   %d impatient     /     Q E rotate   ·   Wheel zoom   ·   Middle drag   ·   Home reset   "%[snapshot.get("parties",[]).size(),waiting,urgent]
+	if is_instance_valid(guest_view):guest_view.refresh(snapshot)
+	if is_instance_valid(guest_sip):guest_sip.refresh(snapshot)
 
-func toggle_iso() -> bool:
+# Staff and guest controllers own the live lens. Re-entering the same room
+# must never hide it and expose the builder's floor plan.
+func enable_3d(curb_view:RefCounted=null) -> bool:
 	if build_mode or not IsoRoom.available():return false
 	if not is_instance_valid(iso):
 		iso=IsoRoom.new()
+		iso.scenery.curb_view=curb_view
 		iso.playable=true
 		add_child(iso)
 		iso.camera_changed.connect(refresh_visits)
 		iso.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		status_3d=Label.new()
-		status_3d.mouse_filter=Control.MOUSE_FILTER_IGNORE
-		status_3d.position=Vector2(16,14)
-		status_3d.add_theme_color_override("font_color",Color("#ffebbf"))
-		var bg:=StyleBoxFlat.new()
-		bg.bg_color=Color("#0b2422dd")
-		bg.content_margin_top=7
-		bg.content_margin_bottom=7
-		bg.set_corner_radius_all(8)
-		status_3d.add_theme_stylebox_override("normal",bg)
-		add_child(status_3d)
 		if is_instance_valid(visits):move_child(visits,-1)
-	else:
-		iso.visible=not iso.visible
-	status_3d.visible=iso.visible
-	if iso.visible:refresh_3d()
+	iso.show()
+	refresh_3d()
 	refresh_visits()
 	queue_redraw()
-	return iso.visible
+	return true
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if visits_blocked or first_person:return
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_F and can_visit():
-		visits.check_nearby()
+	if visits_blocked or not event is InputEventKey or not event.pressed or event.echo:return
+	if is_instance_valid(guest_menu) and guest_menu.book_key(event.keycode):
 		get_viewport().set_input_as_handled()
-		return
-	if is_instance_valid(iso) and iso.visible and event is InputEventKey and event.pressed and not event.echo:
-		if is_instance_valid(guest_view) and guest_view.key_input(event.keycode):
-			get_viewport().set_input_as_handled()
-			return
+	elif is_instance_valid(guest_view) and guest_view.key_input(event.keycode):
+		get_viewport().set_input_as_handled()
+	elif build_mode and is_instance_valid(iso) and iso.visible:
 		iso.key_input(event.keycode)
 
 func set_layout(value: Dictionary) -> void:
@@ -233,20 +224,41 @@ func object_at(cell: Vector2i) -> Dictionary:
 		var object: Dictionary = objects[index]
 		var definition := furniture_definition(str(object.get("definitionId", "")))
 		if definition.is_empty(): continue
-		var width := int(definition.get("width", 1))
-		var height := int(definition.get("height", 1))
+		var width := int(object.get("width",definition.get("width", 1)))
+		var height := int(object.get("height",definition.get("height", 1)))
 		if int(object.get("rotation", 0)) in [90, 270]:
 			var swap := width; width = height; height = swap
 		if cell.x >= int(object.get("x", 0)) and cell.x < int(object.get("x", 0)) + width and cell.y >= int(object.get("y", 0)) and cell.y < int(object.get("y", 0)) + height:
 			return object
 	return {}
 
+# The camera stays under direct input. Only the visible rig on each client
+# interpolates these angles. Godot cameras face -Z and the wardrobe faces +Z.
+func _share_look() -> void:
+	var angles:=Vector2(look_yaw,look_pitch)
+	if is_instance_valid(guest_view):
+		angles=Vector2(iso.lens.rotation.y,iso.lens.rotation.x)
+	angles.x=wrapf(angles.x+PI,-PI,PI)
+	iso.set_look(local_id,angles)
+	if iso.actors.size()<2:
+		last_look=Vector2.INF
+		return
+	var now:=Time.get_ticks_msec()
+	var elapsed:=now-last_look_at
+	# A sparse refresh lets a new observer see a stationary player's gaze.
+	var interval:=500 if is_instance_valid(guest_view) else 100
+	if elapsed<interval or (elapsed<2000 and angles.distance_squared_to(last_look)<.0001):return
+	last_look_at=now
+	last_look=angles
+	look_input.emit(angles)
+
 func _process(delta: float) -> void:
 	if build_mode or visits_blocked or not local_actor:return
+	if first_person and is_instance_valid(iso):_share_look()
 	if local_actor.get("kind")=="guest" or is_instance_valid(guest_view):return
 	var direction := Input.get_vector("move_left", "move_right", "move_up", "move_down")
 	if Time.get_ticks_msec()<down_until or (is_instance_valid(floor_hud) and floor_hud.input_blocked()):direction=Vector2.ZERO
-	if is_instance_valid(iso) and iso.visible:direction=direction.rotated(-look_yaw if first_person else -iso.angle)
+	direction=direction.rotated(-look_yaw)
 	if direction.length()<=.05:direction=Vector2.ZERO
 	step_time+=minf(.1,delta)
 	var changed:=false
@@ -309,32 +321,30 @@ func player_at(pixel: Vector2) -> String:
 	return nearest
 
 func _gui_input(event: InputEvent) -> void:
-	if first_person:return
-	if is_instance_valid(guest_view) and not visits_blocked and guest_view.look_input(event):
-		accept_event()
-		return
-	if not build_mode and not visits_blocked and is_processing() and event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_RIGHT:
-		var id:=player_at(event.position)
-		if id:
-			player_selected.emit(id,get_global_transform()*event.position)
+	if not build_mode:
+		# FloorHUD handles employee input, including interaction and social clicks.
+		if visits_blocked or not is_instance_valid(guest_view):return
+		if is_instance_valid(guest_menu) and guest_menu.book_input(event):
+			mouse_default_cursor_shape=CURSOR_POINTING_HAND if guest_menu.points_at_control() else CURSOR_ARROW
 			accept_event()
 			return
-	if event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT and can_visit():
-		if is_instance_valid(iso) and iso.visible:
-			var ticket: String=iso.events.at_pixel(iso,event.position)
-			for incident in snapshot.get("incidents",[]):
-				if ticket:break
-				var point:=project_visit(Vector2(incident.x,incident.y),.12)
-				if point.distance_to(event.position)>30:continue
-				for task in snapshot.get("tasks",[]):
-					if task.incidentId==incident.id:ticket=task.id
-			if ticket:
-				event_selected.emit(ticket)
+		if is_instance_valid(guest_sip):
+			if event is InputEventMouseMotion:
+				mouse_default_cursor_shape=CURSOR_POINTING_HAND if guest_sip.hover(event.position) else CURSOR_ARROW
+			elif event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT:
+				var sip:Dictionary=guest_sip.click(event.position)
+				if sip:
+					sip_requested.emit(sip)
+					accept_event()
+					return
+		if guest_view.look_input(event):
+			accept_event()
+		elif is_processing() and event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_RIGHT:
+			var id:=player_at(event.position)
+			if id:
+				player_selected.emit(id,get_global_transform()*event.position)
 				accept_event()
-				return
-		if visits.pick_marker(event.position):
-			accept_event()
-			return
+		return
 	if is_instance_valid(iso) and iso.visible:
 		if iso.camera_input(event):accept_event()
 		return
@@ -353,8 +363,6 @@ func _gui_input(event: InputEvent) -> void:
 		camera_offset = camera_origin + event.position - pan_origin
 		refresh_visits()
 		queue_redraw(); accept_event(); return
-	if not build_mode:
-		return
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_RIGHT:
 		build_rotation = (build_rotation + 90) % 360
 		if not dragging_object.is_empty():
@@ -407,7 +415,7 @@ func _gui_input(event: InputEvent) -> void:
 			queue_redraw(); accept_event()
 
 func _draw() -> void:
-	if is_instance_valid(iso) and iso.visible:return
+	if not build_mode or (is_instance_valid(iso) and iso.visible):return
 	draw_rect(Rect2(Vector2.ZERO, size), Color("091114"), true)
 	if layout.is_empty():
 		draw_string(ThemeDB.fallback_font, Vector2(30, 50), "Waiting for authoritative layout…", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color("91a1a1"))
@@ -416,6 +424,7 @@ func _draw() -> void:
 		var draw_position := grid_to_screen(Vector2(float(cell.get("x", 0)), float(cell.get("y", 0))))
 		var rect := Rect2(draw_position, Vector2.ONE * cell_pixels)
 		var color: Color = FLOOR_COLORS.get(str(cell.get("surfaceId", "sealed-concrete")), Color("586367"))
+		color=preload("res://scripts/finishes.gd").tint(cell.get("surfaceId",""),color)
 		draw_rect(rect, color, true)
 		draw_rect(rect, Color(color).darkened(0.22), false, 1.0)
 	if painting:
@@ -462,7 +471,7 @@ func draw_wall(wall: Dictionary) -> void:
 func draw_object(object: Dictionary, alpha := 1.0) -> void:
 	var definition := furniture_definition(str(object.get("definitionId", "")))
 	if definition.is_empty(): return
-	var source_width := int(definition.get("width", 1)); var source_height := int(definition.get("height", 1))
+	var source_width := int(object.get("width",definition.get("width", 1))); var source_height := int(object.get("height",definition.get("height", 1)))
 	var width := source_width; var height := source_height
 	var item_rotation := int(object.get("rotation", 0)) % 360
 	if item_rotation in [90, 270]:
@@ -537,11 +546,7 @@ func draw_incident(incident: Dictionary) -> void:
 	draw_string(ThemeDB.fallback_font, draw_position + Vector2(-7, 5), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("2a2117"))
 
 func draw_hud() -> void:
-	if is_instance_valid(visits) and not build_mode:
-		draw_string(ThemeDB.fallback_font, Vector2(24, 37), "Wheel zoom   ·   Middle drag to pan", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color("ffebbf"))
-		return
-	var mode := "BUILD MODE" if build_mode else "LIVE SERVICE"
 	draw_rect(Rect2(16, 16, 226, 54), Color("0c1518", .9), true)
-	draw_string(ThemeDB.fallback_font, Vector2(30, 40), mode, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color("7fd0b2") if not build_mode else Color("efbc54"))
-	var hint := "WASD move • wheel zoom • middle-drag pan" if not build_mode else "Left drag/place • drag objects • right-click/R rotate"
+	draw_string(ThemeDB.fallback_font, Vector2(30, 40), "BUILD MODE", HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color("efbc54"))
+	var hint := "Left drag/place • drag objects • right-click/R rotate"
 	draw_string(ThemeDB.fallback_font, Vector2(30, 59), hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("9aabaa"))

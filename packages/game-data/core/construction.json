@@ -15,6 +15,7 @@
     {
       "id": "sealed-concrete",
       "label": "Sealed Concrete",
+      "spaceType": "dining",
       "costCents": 1200,
       "stats": {
         "sanitation": 8,
@@ -25,6 +26,7 @@
     {
       "id": "quarry-tile",
       "label": "Quarry Tile",
+      "spaceType": "kitchen",
       "costCents": 2200,
       "stats": {
         "sanitation": 10,
@@ -35,6 +37,7 @@
     {
       "id": "white-hex",
       "label": "White Hex Tile",
+      "spaceType": "dining",
       "costCents": 3100,
       "stats": {
         "sanitation": 8,
@@ -45,6 +48,7 @@
     {
       "id": "slate-tile",
       "label": "Slate Tile",
+      "spaceType": "bathroom",
       "costCents": 4200,
       "stats": {
         "sanitation": 9,
@@ -55,6 +59,7 @@
     {
       "id": "oak-plank",
       "label": "Oak Plank",
+      "spaceType": "dining",
       "costCents": 4800,
       "stats": {
         "sanitation": 5,
@@ -65,6 +70,7 @@
     {
       "id": "walnut-plank",
       "label": "Walnut Plank",
+      "spaceType": "dining",
       "costCents": 6600,
       "stats": {
         "sanitation": 5,
@@ -75,6 +81,7 @@
     {
       "id": "terrazzo",
       "label": "Terrazzo",
+      "spaceType": "bar",
       "costCents": 7200,
       "stats": {
         "sanitation": 10,
@@ -85,6 +92,7 @@
     {
       "id": "pattern-cement",
       "label": "Patterned Cement Tile",
+      "spaceType": "dining",
       "costCents": 5600,
       "stats": {
         "sanitation": 9,
@@ -95,6 +103,7 @@
     {
       "id": "commercial-vinyl",
       "label": "Commercial Vinyl",
+      "spaceType": "dining",
       "costCents": 1800,
       "stats": {
         "sanitation": 8,
@@ -105,6 +114,7 @@
     {
       "id": "rubber-kitchen",
       "label": "Kitchen Rubber Flooring",
+      "spaceType": "kitchen",
       "costCents": 3600,
       "stats": {
         "sanitation": 12,
@@ -115,6 +125,7 @@
     {
       "id": "entry-mat",
       "label": "Entry Mat System",
+      "spaceType": "dining",
       "costCents": 2900,
       "stats": {
         "sanitation": 7,
@@ -125,6 +136,7 @@
     {
       "id": "outdoor-paver",
       "label": "Outdoor Paver",
+      "spaceType": "outdoor",
       "costCents": 3500,
       "stats": {
         "sanitation": 9,

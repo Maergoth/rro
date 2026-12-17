@@ -7,7 +7,7 @@ import { loadContent } from "../dist/server/content.js";
 import { createDatabase } from "../dist/server/database.js";
 import { orderTotals } from "../dist/server/guest-experience.js";
 import { foundRestaurant } from "../dist/server/layout-service.js";
-import {ServiceAfterPrep} from "./serving.mjs";
+import {ServiceAfterPrep,secondGrill} from "./serving.mjs";
 import { setMenu } from "../dist/server/menu.js";
 
 const registry = loadContent();
@@ -132,6 +132,20 @@ function table(t, menu = fullMenu, timedHour, partySize = 2) {
   }
   return { db, live, shiftId, partyId, server, cook, guest, edit, order, senseRoll, tasks, cash, debits, send, call, claim, finish, mainStep, greet, serve, advance };
 }
+
+test("an unanswered paid extra order returns its debit once at thirty minutes",t=>{
+  const {live,shiftId,greet,call,cash,tasks}=table(t,fullMenu,16);
+  greet();
+  const before=cash();
+  call("house");
+  assert.ok(cash()<before);
+  t.mock.timers.tick(30*60_000);
+  live.expireVisits(Date.now(),shiftId);
+  assert.equal(tasks("call").length,0);
+  assert.equal(cash(),before);
+  live.expireVisits(Date.now(),shiftId);
+  assert.equal(cash(),before);
+});
 
 test("solo diners still receive one plate when a multi-person table would draw a pair", t => {
   t.mock.method(Math, "random", () => 0);
@@ -431,6 +445,7 @@ test("a check after the meal releases clearing immediately, without restarting t
 
 test("a legacy double reorder after clearing leaves precisely two plates for the Host and a single pit transfer",t=>{
   const {db,shiftId,partyId,server,call,senseRoll,mainStep,finish,tasks,serve,claim,send}=lastTable(t);
+  secondGrill(db,shiftId);
   const dishes=()=>db.prepare("SELECT dishes FROM shift_cleanup WHERE shift_id=?").get(shiftId).dishes;
   const remaining=()=>db.prepare("SELECT unbussed_covers n FROM parties WHERE id=?").get(partyId).n;
   const extra=call("special");
@@ -566,11 +581,12 @@ test("a novice steps away mid-sear, works elsewhere and inspects in person witho
   const duration=challenge.target*started.panScale;
   t.mock.timers.tick(500);
   assert.deepEqual(send(cook,"kitchen.start",step,"start"),started);
-  assert.throws(()=>claim(cook,other),{status:409});
-  assert.throws(()=>send(cook,"floor.check",{spotId:"kitchen"}),{status:409});
   assert.throws(()=>send(server,"kitchen.leave",step),{status:409});
   assert.throws(()=>send(server,"kitchen.turn",step),{status:409});
-  assert.ok(send(cook,"kitchen.leave",step).panAway);
+  assert.ok(claim(cook,other).claimed);
+  assert.equal(pan().context.panAttended,false);
+  send(cook,"floor.check",{spotId:"kitchen"});
+  assert.equal(view(cook).tasks.find(k=>k.id===other).claimedByCharacterId,cook.characterId);
   assert.throws(()=>live.join(cook,shiftId,{kind:"guest"}),/Turn your pans/);
   assert.equal(pan().context.panAttended,false);
   assert.equal(pan().context.panCue,"");
@@ -590,7 +606,7 @@ test("a novice steps away mid-sear, works elsewhere and inspects in person witho
   assert.equal(pan().context.panCue,"");
   assert.equal(view(cook).checkResult,null);
   const checked=floorVisit(f,cook,"kitchen");
-  assert.match(checked.message,/Ready to turn/);
+  assert.match(checked.message,/Ready to finish/);
   assert.equal(checked.taskId,taskId);
   const turn=send(cook,"kitchen.turn",{...step,inputs:[0]},"turn");
   assert.ok(turn.success);
@@ -630,7 +646,7 @@ test("trained cooks sense each stage away from the stove and cannot undo a hot p
   t.mock.timers.tick((challenge.target-challenge.tolerance-50)*panScale);
   assert.equal(cue(),"Almost ready");
   t.mock.timers.tick((challenge.tolerance+50)*panScale);
-  assert.equal(cue(),"Ready to turn");
+  assert.equal(cue(),"Ready to finish");
   t.mock.timers.tick((challenge.tolerance+1)*panScale);
   assert.equal(cue(),"Overdone");
   live.leave(cook,shiftId);
@@ -690,24 +706,22 @@ test("two cooks split one six-burner range while keeping their own sensing rolls
   for (const [i,{payload,label,at}] of order.entries()) {
     t.mock.timers.tick(at-Date.now());
     const pan=who=>view(who).tasks.find(t=>t.id===payload.taskId);
-    assert.equal(pan(cook).context.panCue,"Ready to turn");
+    assert.equal(pan(cook).context.panCue,"Ready to finish");
     for (const observer of [server,guest]) {
       const hidden=pan(observer);
       for (const key of ["panCue","panLabel","panAt","burner","burnerObjectId","burnerPosition","panAttended"])
         assert.equal(hidden.context[key],undefined);
       const shared=view(observer).kitchen.burners.find(b=>b.taskId===payload.taskId);
-      assert.deepEqual(Object.keys(shared).sort(),["applianceId","label","position","slot","taskId","workerId","workerName"]);
+      assert.deepEqual(Object.keys(shared).sort(),["applianceId","attended","label","position","slot","taskId","workerId","workerName"]);
+      assert.equal(shared.attended,false);
       for (const key of ["challenge","elapsedMs","dueAt","createdAt"]) assert.equal(hidden[key],undefined);
-    }
-    if (!i) {
-      assert.throws(()=>send(cook,"kitchen.turn",payload),{status:409});
-      send(cook,"task.release",{taskId:ticket});
     }
     const check=floorVisit(f,cook,"kitchen");
     assert.equal(check.pans.length,4-i);
-    assert.deepEqual(check.pans.find(p=>p.taskId===payload.taskId),{...payload,label,message:"Ready to turn"});
+    assert.deepEqual(check.pans.find(p=>p.taskId===payload.taskId),{...payload,label,message:"Ready to finish"});
     const result=send(cook,"kitchen.turn",payload);
     assert.ok(result.success);
+    if(!i)assert.ok(!view().tasks.find(t=>t.id===ticket)?.claimedByCharacterId);
     assert.ok(view().kitchen.available>=i+1);
     assert.equal(pan(cook).state,"open");
     assert.equal(pan(cook).phaseIndex,1);

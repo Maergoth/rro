@@ -4,6 +4,8 @@ This notice reflects the clean native V1 source line. The retired React/Vite pro
 
 ## Runtime components
 
+The Linux x64 game bundles Godot 4.4.1 and Node.js 24.14.0. Their license notices ship in `licenses/Godot.txt` and `licenses/Node.txt`.
+
 ### Godot Engine
 
 The native game client is built with Godot Engine 4.4.1 or a compatible later 4.x release.

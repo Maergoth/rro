@@ -20,6 +20,7 @@ export interface FurnitureEffectsDefinition {
 
 export interface PlacedFurnitureInstance {
   definitionId: string;
+  edition?: FurnitureEffectsDefinition;
   wear: number;
   state?: string;
   fitting?: {form:number;function:number;upkeepCents:number};
@@ -120,7 +121,7 @@ export function aggregateFurnitureEffects(
   let repairReserveCentsPerShift = 0;
 
   for (const instance of instances) {
-    const definition = definitionById.get(instance.definitionId);
+    const definition = instance.edition??definitionById.get(instance.definitionId);
     if (!definition) {
       unknown.add(instance.definitionId);
       continue;

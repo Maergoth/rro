@@ -66,9 +66,10 @@ func _button_skin(b:Button,active:bool) -> void:
 	b.add_theme_stylebox_override("focus",UI.box(Color.TRANSPARENT,INK,22,2))
 
 func _build_roles() -> void:
-	for role in host.profile.training.roles:
-		if role.id=="owner":continue
-		var b:=UI.button(profession,Rect2(216*roles.size(),0,206,49),role.label,_role.bind(role.id),18)
+	var duties:Array=host.profile.training.roles.filter(func(entry):return entry.id!="owner")
+	var step:=floorf(1296.0/maxi(duties.size(),1))
+	for role in duties:
+		var b:=UI.button(profession,Rect2(step*roles.size(),0,step-10,49),role.label,_role.bind(role.id),18)
 		for state in ["font_color","font_hover_color","font_pressed_color","font_focus_color"]:b.add_theme_color_override(state,INK)
 		roles[role.id]=b
 		if role.id==host.game.current_role_id:b.tooltip_text="Your current job"
@@ -81,7 +82,7 @@ func _build_roles() -> void:
 	UI.place(pane,skills,Rect2(19,144,633,399))
 	skills.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
 	skills.add_child(Control.new())
-	var note:=UI.text(profession,Rect2(8,543,596,89),"Every 100 XP grants one skill point for that tree. Spend it between shifts.",17,MID,660)
+	var note:=UI.text(profession,Rect2(8,543,596,89),"Every 100 XP in one tree grants a skill point and a character level. Spend the point between shifts.",17,MID,660)
 	note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 
 func _role(id:String) -> void:
@@ -133,7 +134,7 @@ func _choose(key:String) -> void:
 	var tasks:=PackedStringArray()
 	for a in current_tree.actions:
 		if a:tasks.append(a)
-	activity.text="Earn XP from "+", ".join(tasks)+"."
+	activity.text=(tasks[0]+" for "+("10 XP." if key=="bartender/stock" else "20 XP.")) if chosen_role=="bartender" and tasks.size()==1 else "Earn XP from "+", ".join(tasks)+"."
 	activity.mouse_filter=MOUSE_FILTER_STOP
 	activity.tooltip_text=activity.text
 	var list:Control=skills.get_child(0)
@@ -146,7 +147,7 @@ func _choose(key:String) -> void:
 		UI.text(tile,Rect2(14,5,407,31),perk.label,18,INK,790)
 		var status:="Rank %d / 3"%perk.level if perk.level else ("Untrained" if perk.available else "Locked")
 		UI.text(tile,Rect2(422,5,165,31),status,16,SEA if perk.level>0 else MID,750,RIGHT)
-		var text:=str(perk.effect) if perk.available else "Learn "+str(perk.requires)+" first."
+		var text:=str(perk.get("currentEffect",perk.effect)) if perk.available else "Learn "+str(perk.requires)+" first."
 		var label:=UI.text(tile,Rect2(14,36,572,55),text,16,MID,640)
 		label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 		tile.tooltip_text=str(perk.effect)
@@ -181,11 +182,11 @@ func _results(state:Dictionary) -> void:
 	if token==last_status:return
 	last_status=token
 	if rewards:
-		summary.text="Offer score   %d / 100   ·   %d full hour%s"%[rewards.score,rewards.hours,"" if rewards.hours==1 else "s"]
-		var source:="Your work quality determines the hourly offer."
+		summary.text="%d full hour%s on duty"%[rewards.hours,"" if rewards.hours==1 else "s"]
+		var source:="Your work this shift determines which offers you get."
 		if rewards.basis=="tips":
 			source="Tips $%.2f   ·   %d tables\nAfter the first hour, average tips per hour count."%[rewards.tipCents/100.,rewards.tables]
-		details.text=source+"\nWork a ticket to earn a discount. Each full hour adds one offer.\nEpic %d%%     Legendary %d%%"%[rewards.purpleChance,rewards.orangeChance]
+		details.text=source+"\nComplete a task for a discount. Each full hour adds one offer."
 	else:
 		summary.text="Service has not started"
 		details.text="Complete live work to earn a shop discount. Each hour on duty adds a purchase opportunity."
@@ -200,8 +201,7 @@ func _results(state:Dictionary) -> void:
 	if promotion:
 		var row:="Promotion earned. You can now choose another job."
 		if not promotion.unlocked:
-			var quality:="No tickets yet" if promotion.get("quality")==null else "%d%%"%promotion.quality
-			row="%d / %d job XP   ·   %s   ·   Goal %d%%\nQuality uses up to 10 recent tickets in your hired job."%[promotion.xp,promotion.requiredXp,quality,promotion.requiredQuality]
+			row="%d / %d job XP\nAverage %d%% or better on your last 10 tasks in this job."%[promotion.xp,promotion.requiredXp,promotion.requiredQuality]
 		_summary_card(list,"Promotion",row)
 	var remaining:=PackedStringArray()
 	for key in ["dishes","spills","trash","maintenance"]:

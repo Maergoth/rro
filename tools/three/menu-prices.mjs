@@ -43,6 +43,11 @@ try{
   assert.equal(menu.prices.soda,239);
   assert.equal(menu.prices.potatoes,undefined);
   assert.equal(menu.choices.find(m=>m.id==="house").cents,325);
+  assert.equal(menu.choices.find(m=>m.id==="salmon").cents,635);
+  assert.equal(menu.dailySales.salmon,47);
+  assert.ok(menu.mains.includes("trout"));
+  assert.equal(menu.mains.length,18);
+  assert.equal(new Set(menu.mains.map(id=>menu.variations[id]??id)).size,18);
 }finally{
   http.close();
   db.close();

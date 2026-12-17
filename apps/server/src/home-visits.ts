@@ -1,0 +1,262 @@
+import {randomBytes} from "node:crypto";
+import {homeSnapshot} from "./home-snapshot.js";
+import {characterLook} from "./character-look.js";
+import {newId,transaction} from "./database.js";
+import {furnishings,homeFloors,storageLimit,type HomeLayout} from "./home-layout.js";
+import {changeHousing,ensureResidence,homeModel,housing,rearrangeHome} from "./housing.js";
+import {useWardrobe} from "./home-wardrobe.js";
+import {assertCanShop,styleShop} from "./style-shop.js";
+import {ApiError,type Database} from "./types.js";
+
+const invitationMs=30*60*1000;
+const presenceMs=20_000;
+const visitorLimit=8;
+type Body=Record<string,unknown>;
+
+// A contact code lets the owner address an invitation without exposing a
+// directory of account names. The receiving character must still accept.
+function friendCode(db:Database,id:string){
+  const known=db.prepare("SELECT code FROM home_codes WHERE character_id=?").get(id);
+  if(known)return String(known.code);
+  const add=db.prepare("INSERT OR IGNORE INTO home_codes(character_id,code) VALUES(?,?)");
+  for(let attempt=0;attempt<3;attempt++){
+    const code=randomBytes(5).toString("hex").toUpperCase();
+    if(add.run(id,code).changes)return code;
+  }
+  throw new ApiError(503,"Try getting your friend code again.");
+}
+
+export function accessibleHomes(db:Database,id:string,now=Date.now()){
+  return db.prepare(`SELECT a.owner_id,c.name AS owner_name,h.listing_id,h.region_id,r.name AS region_name,
+      a.invite_until,a.can_move,s.site_id
+    FROM home_access a JOIN characters c ON c.id=a.owner_id JOIN player_housing h ON h.character_id=a.owner_id
+    JOIN regions r ON r.id=h.region_id LEFT JOIN residential_sites s ON s.character_id=h.character_id
+    WHERE a.visitor_id=? AND (a.invite_until IS NULL OR a.invite_until>?)
+    ORDER BY a.invite_until DESC,c.name,a.owner_id`).all(id,now).map(row=>({
+      ownerId:String(row.owner_id),ownerName:String(row.owner_name),name:homeModel(String(row.listing_id)).name,
+      regionId:String(row.region_id),regionName:String(row.region_name),siteId:String(row.site_id??""),canMove:Boolean(row.can_move),
+      access:row.invite_until===null?"key" as const:"invite" as const,expiresAt:row.invite_until
+    }));
+}
+
+function contacts(db:Database,id:string,now:number){
+  return db.prepare(`WITH contacts AS (
+      SELECT visitor_id AS id FROM home_access WHERE owner_id=?
+      UNION SELECT character_id FROM crew_members WHERE leader_id=(SELECT leader_id FROM crew_members WHERE character_id=?)
+    )
+    SELECT c.id,c.name,a.invite_until,a.visitor_id,a.can_move,p.character_id AS here
+    FROM contacts t JOIN characters c ON c.id=t.id
+    LEFT JOIN home_access a ON a.owner_id=? AND a.visitor_id=t.id
+    LEFT JOIN home_visitors p ON p.owner_id=? AND p.character_id=t.id AND p.expires_at>?
+    WHERE c.id<>? ORDER BY here IS NOT NULL DESC,c.name,c.id`).all(id,id,id,id,now,id).map(row=>{
+      const access=!row.visitor_id?"none":row.invite_until===null?"key":row.here||Number(row.invite_until)>now?"invite":"none";
+      return {id:String(row.id),name:String(row.name),access,canMove:access!=="none" && Boolean(row.can_move),
+        here:!!row.here,expiresAt:row.invite_until};
+    });
+}
+
+export function visitDirectory(db:Database,id:string,now=Date.now()){
+  return {code:friendCode(db,id),friends:contacts(db,id,now),homes:accessibleHomes(db,id,now)};
+}
+
+export function currentPresence(db:Database,id:string,now=Date.now()){
+  const row=db.prepare("SELECT owner_id FROM home_visitors WHERE character_id=? AND expires_at>?").get(id,now);
+  return row?String(row.owner_id):null;
+}
+
+export function leaveHome(db:Database,id:string){
+  db.prepare("DELETE FROM home_visitors WHERE character_id=?").run(id);
+}
+
+function revoke(db:Database,owner:string,guest:string){
+  // Preserve the contact for the next visit. Reissuing a key starts a fresh
+  // visit, so a delayed save from the previous visit is never accepted.
+  db.prepare("UPDATE home_access SET invite_until=0,can_move=0 WHERE owner_id=? AND visitor_id=?").run(owner,guest);
+  db.prepare("DELETE FROM home_visitors WHERE owner_id=? AND character_id=?").run(owner,guest);
+}
+
+function grant(db:Database,id:string,body:Body,now:number){
+  const residence=db.prepare("SELECT tenure FROM player_housing WHERE character_id=? AND tenure IS NOT NULL").get(id);
+  if(!residence)throw new ApiError(409,"Choose a home before inviting friends.");
+  const {access,canMove=false}=body;
+  if((access!=="key"&&access!=="invite"&&access!=="none")||typeof canMove!=="boolean")
+    throw new ApiError(400,"Choose the visit and furniture permissions.");
+  if(canMove && access!=="none" && residence.tenure==="family")throw new ApiError(403,"Family furniture stays in place.");
+  const code=typeof body.code==="string"?body.code.trim().toUpperCase():"";
+  const friend=code?db.prepare("SELECT character_id AS id FROM home_codes WHERE code=?").get(code)
+    :contacts(db,id,now).find(c=>c.id===body.friendId);
+  if(!friend||friend.id===id)throw new ApiError(404,"Choose a friend or check their code.");
+  const guest=String(friend.id);
+  if(access==="none")return revoke(db,id,guest);
+  // Switching a current visitor to a one-time pass lets them finish this
+  // visit. Changing rearrange rights must not issue an extra admission.
+  const until=access==="key"?null:currentPresence(db,guest,now)===id?0:now+invitationMs;
+  db.prepare(`INSERT INTO home_access(owner_id,visitor_id,invite_until,can_move) VALUES(?,?,?,?)
+    ON CONFLICT(owner_id,visitor_id) DO UPDATE SET invite_until=excluded.invite_until,can_move=excluded.can_move`)
+    .run(id,guest,until,Number(canMove));
+}
+
+// Search from the entrance, staying on the entry side of internal walls.
+// This also avoids placing the camera inside a friend who just came in.
+function arrival(db:Database,owner:string,width:number,height:number){
+  const people=db.prepare("SELECT x,y FROM home_visitors WHERE owner_id=? AND floor=0").all(owner);
+  const occupied=(x:number,y:number)=>people.some(p=>Math.hypot(Number(p.x)-x-.5,Number(p.y)-y-.5)<1.35);
+  const x0=Math.floor(width/2),y0=height-1;
+  if(!occupied(x0,y0))return [x0+.5,y0+.5] as const;
+  const plan:HomeLayout=JSON.parse(String(db.prepare("SELECT layout_json FROM player_housing WHERE character_id=?").get(owner)!.layout_json));
+  const blocked=new Set<number>(),cuts=new Set<number>();
+  if(plan.stairs){
+    const s=plan.stairs;
+    for(let dy=0;dy<s.height;dy++)for(let dx=0;dx<s.width;dx++)blocked.add((s.y+dy)*width+s.x+dx);
+  }
+  for(const w of plan.walls)if(w.openingType==="solid"&&(w.edge==="east"||w.edge==="south"))
+    cuts.add(2*(w.y*width+w.x)+Number(w.edge==="south"));
+  for(const obj of plan.objects){
+    const def=furnishings.find(f=>f.id===obj.definitionId)!;
+    for(let dx=0;dx<(obj.rotation%180?def.height:def.width);dx++)
+      for(let dy=0;dy<(obj.rotation%180?def.width:def.height);dy++)
+        blocked.add((obj.y+dy)*width+obj.x+dx);
+  }
+  const queue=new Set([y0*width+x0]);
+  for(const pos of queue){
+    const x=pos%width,y=Math.floor(pos/width);
+    if(!occupied(x,y))return [x+.5,y+.5] as const;
+    const step=(n:number,edge:number)=>{if(!blocked.has(n)&&!cuts.has(edge))queue.add(n);};
+    if(y)step(pos-width,2*(pos-width)+1);
+    if(x)step(pos-1,2*(pos-1));
+    if(x<width-1)step(pos+1,2*pos);
+    if(y<height-1)step(pos+width,2*pos+1);
+  }
+  return [x0+.5,y0+.5] as const;
+}
+
+function enter(db:Database,id:string,owner:string,session:string,width:number,height:number,now:number){
+  assertCanShop(db,id);
+  if(db.prepare("SELECT 1 FROM shift_presences WHERE character_id=? AND left_at IS NULL").get(id))
+    throw new ApiError(409,"Leave the restaurant before visiting a home.");
+  const prior=db.prepare("SELECT owner_id,session_id FROM home_visitors WHERE character_id=?").get(id);
+  if(prior && prior.session_id!==session)throw new ApiError(409,"This character is already visiting from another session.");
+  if(id!==owner){
+    if(prior?.owner_id!==owner){
+      const access=db.prepare("SELECT invite_until FROM home_access WHERE owner_id=? AND visitor_id=?").get(owner,id);
+      if(!access || (access.invite_until!==null && Number(access.invite_until)<=now))
+        throw new ApiError(403,"Ask for a new invitation.");
+      const count=db.prepare("SELECT COUNT(*) AS n FROM home_visitors WHERE owner_id=? AND character_id<>?").get(owner,owner);
+      if(Number(count!.n)>=visitorLimit)throw new ApiError(409,"Eight guests are already visiting. Try again later.");
+      if(access.invite_until!==null)
+        db.prepare("UPDATE home_access SET invite_until=0 WHERE owner_id=? AND visitor_id=?").run(owner,id);
+    }
+  }
+  const profile=db.prepare("SELECT * FROM characters WHERE id=?").get(id)!;
+  const appearance=characterLook(profile,styleShop(db,id,String(profile.active_role_id),false).equipped);
+  const visitId=newId("visit");
+  if(prior)leaveHome(db,id);
+  const [x,y]=arrival(db,owner,width,height);
+  // Floor count never changes within a visit. Keep it with the temporary
+  // pose so movement updates do not parse the floor plan five times a second.
+  const levels=db.prepare("SELECT 1+coalesce(json_array_length(layout_json,'$.upperFloors'),0) AS n FROM player_housing WHERE character_id=?").get(owner)!;
+  db.prepare(`INSERT INTO home_visitors
+    (character_id,owner_id,session_id,visit_id,expires_at,x,y,yaw,display_name,appearance,floor_count)
+    VALUES(?,?,?,?,?,?,?,0,?,?,?)`)
+    .run(id,owner,session,visitId,now+presenceMs,x,y,profile.name!,JSON.stringify(appearance),levels.n!);
+  return visitId;
+}
+
+function updatePose(db:Database,id:string,body:Body,width:number,height:number,floorCount:number,now:number){
+  const {x,y,yaw,floor}=body;
+  if(floor!==undefined && (typeof floor!=="number"||!Number.isInteger(floor)||floor<0||floor>=floorCount))
+    throw new ApiError(400,"Choose an existing floor.");
+  if(x===undefined&&y===undefined&&yaw===undefined){
+    db.prepare("UPDATE home_visitors SET floor=coalesce(?,floor),expires_at=? WHERE character_id=?").run(floor??null,now+presenceMs,id);
+    return;
+  }
+  if(typeof x!=="number"||!(x>=0&&x<width)||typeof y!=="number"||!(y>=0&&y<height)||typeof yaw!=="number"||!Number.isFinite(yaw))
+    throw new ApiError(400,"Stay inside the home.");
+  // A hint for nearby viewers only. Never take meshes, outfits or text from peers.
+  const activity=body.activity==="change"||body.activity==="shower"?body.activity:null;
+  db.prepare("UPDATE home_visitors SET x=?,y=?,yaw=?,floor=coalesce(?,floor),expires_at=?,activity=? WHERE character_id=?")
+    .run(x,y,Math.atan2(Math.sin(yaw),Math.cos(yaw)),floor??null,now+presenceMs,activity,id);
+}
+
+function presence(db:Database,owner:string,readOnly:boolean){
+  return db.prepare(`SELECT p.character_id AS id,p.display_name AS displayName,p.appearance,p.x,p.y,p.yaw,p.floor,p.activity,a.can_move
+    FROM home_visitors p LEFT JOIN home_access a ON a.owner_id=p.owner_id AND a.visitor_id=p.character_id
+    WHERE p.owner_id=? ORDER BY p.character_id`).all(owner).map(p=>({
+      id:p.id,displayName:p.displayName,appearance:JSON.parse(String(p.appearance)),x:p.x,y:p.y,yaw:p.yaw,floor:p.floor,
+      ...(p.activity?{activity:p.activity}:{}),canMove:!readOnly && (p.id===owner||Boolean(p.can_move))
+    }));
+}
+
+function visitorView(db:Database,owner:string){
+  const row=db.prepare(`SELECT h.listing_id,h.region_id,h.layout_json,h.version,r.name,s.site_id,s.area FROM player_housing h
+    JOIN regions r ON r.id=h.region_id LEFT JOIN residential_sites s ON s.character_id=h.character_id
+    WHERE h.character_id=?`).get(owner)!;
+  const model=homeModel(String(row.listing_id));
+  const {id,name,width,height,objectLimit,bonusSlots}=model;
+  const layout:HomeLayout=JSON.parse(String(row.layout_json));
+  return {version:row.version,regionId:row.region_id,home:{id,name,width,height,objectLimit,bonusSlots,listingId:id,
+      ...("parents" in model?{parents:model.parents}:{}),
+      regionId:row.region_id,regionName:row.name,siteId:row.site_id,area:row.area,tenure:"visit",layout,floorCount:homeFloors(layout).length},
+    preview:false,furniture:furnishings,storageLimit,inventory:[],history:[],notice:"",bonuses:{},cashCents:0,listings:[]};
+}
+
+export function homeVisit(db:Database,id:string,session:string,body:Body,now=Date.now()){
+  // Body upload is asynchronous. Re-check the selected character and session
+  // before changing grants, consuming a pass or editing another player's room.
+  if(!db.prepare("SELECT 1 FROM sessions WHERE id=? AND character_id=? AND expires_at>?").get(session,id,now))
+    throw new ApiError(401,"Sign in to this character again.");
+  db.prepare("DELETE FROM home_visitors WHERE expires_at<=?").run(now);
+  const {action,ownerId:owner}=body;
+  if(action==="grant")return transaction(db,()=>{
+    grant(db,id,body,now);
+    return visitDirectory(db,id,now);
+  });
+  if(typeof owner!=="string"||!owner)throw new ApiError(400,"Choose a home to visit.");
+  if(action==="decline" && id!==owner)return transaction(db,()=>{
+    revoke(db,owner,id);
+    return visitDirectory(db,id,now);
+  });
+  if(action==="leave"){
+    if(typeof body.visitId==="string")db.prepare(`DELETE FROM home_visitors
+      WHERE owner_id=? AND character_id=? AND session_id=? AND visit_id=?`).run(owner,id,session,body.visitId);
+    return {ok:true};
+  }
+  if(action!=="enter"&&action!=="sync"&&action!=="save"&&action!=="wardrobe")throw new ApiError(400,"Choose a visit action.");
+  const perform=()=>{
+    if(action==="enter"&&owner===id)ensureResidence(db,id,now);
+    const room=db.prepare(`SELECT h.version,h.listing_id,h.region_id,a.invite_until,a.can_move FROM player_housing h
+      LEFT JOIN home_access a ON h.character_id=a.owner_id AND a.visitor_id=?
+      WHERE h.character_id=? AND h.tenure IS NOT NULL AND (h.character_id=? OR a.visitor_id IS NOT NULL)`).get(id,owner,id);
+    if(!room)throw new ApiError(403,"This home is unavailable.");
+    const {width,height}=homeModel(String(room.listing_id));
+    const visitId=action==="enter"?enter(db,id,owner,session,width,height,now):body.visitId;
+    const here=typeof visitId==="string" && db.prepare(`SELECT display_name,floor_count FROM home_visitors
+      WHERE owner_id=? AND character_id=? AND session_id=? AND visit_id=?`).get(owner,id,session,visitId);
+    if(!here)throw new ApiError(403,"Your visit has ended.");
+    const access=owner===id?"owner":room.invite_until===null?"key":"invite";
+    const readOnly=room.listing_id==="family";
+    const canMove=!readOnly && (owner===id||Boolean(room.can_move));
+    if(action!=="enter")updatePose(db,id,body,width,height,Number(here.floor_count),now);
+    if(action==="wardrobe"){
+      if(owner!==id)throw new ApiError(403,"Only the resident can use this wardrobe.");
+      if(room.version!==body.version)throw new ApiError(409,"The room changed. Reopen the wardrobe.");
+      return useWardrobe(db,id,body);
+    }
+    let data;
+    if(action==="save"){
+      if(readOnly)throw new ApiError(403,"Family furniture stays in place.");
+      if(!canMove)throw new ApiError(403,"Ask for permission to rearrange furniture.");
+      if(owner===id)data=changeHousing(db,id,{...body,regionId:room.region_id},now);
+      else rearrangeHome(db,owner,id,String(here.display_name),body.version,body.layout,now);
+    }
+    if(!data && (action!=="sync"||room.version!==body.version))
+      data=owner===id?housing(db,id):visitorView(db,owner);
+    // The reused street can rebuild the frontage on exit directly from the
+    // latest committed save, even if a co-builder rearranged the furniture.
+    return {ownerId:owner,visitId,access,canMove,version:data?.version??room.version,people:presence(db,owner,readOnly),
+      data:data?.home?{...data,snapshot:homeSnapshot(data.home.layout,true)}:data};
+  };
+  // Sync only touches ephemeral presence. Keep regular motion off the world
+  // write lock, and send a full floor plan only on a revision change.
+  return action==="sync"?perform():transaction(db,perform);
+}

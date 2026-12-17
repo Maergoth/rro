@@ -100,13 +100,21 @@ func cut_vegetable(view,guide: int) -> void:
 func steaks() -> Dictionary:
 	var stock:={}
 	for lot in screen.latest_snapshot.get("proteinDrawer",[]):
-		if lot.protein=="steak":stock[int(lot.thickness)]=int(lot.portions)
+		if lot.protein=="steak":stock[int(lot.thickness)]=int(stock.get(int(lot.thickness),0))+int(lot.portions)
 	return stock
 
-func grill_ticket() -> Button:
-	for row in screen.current_task_panel.queue_box.get_children():
-		if row is Button and row.get_meta("ticket","")==task_id and row.is_visible_in_tree():return row
-	return null
+func approach(kind:String) -> bool:
+	var room=screen.current_floor
+	var hud=room.floor_hud
+	for place in hud.events:
+		if place.key!=kind:continue
+		for cell in room.iso.coworkers.cells:
+			room.motion.position=Vector2(cell)+Vector2(.5,.5)
+			if hud._in_reach(place):
+				hud._select(place)
+				return true
+	fail("No aisle in reach of "+kind)
+	return false
 
 func received(_id: String,result: Dictionary) -> void:
 	if result.has("thicknesses"):portion_receipt=result
@@ -129,7 +137,10 @@ func run() -> void:
 	await shot("shift")
 	var before:=uncut()
 	if not steaks().is_empty():fail("The test kitchen must begin without ready steaks");return
-	await click(screen.portion_button)
+	if not approach("prep"):return
+	var prep=screen.current_floor.floor_hud.actions.filter(func(b):return b.text.contains("Prep ingredients"))
+	if prep.is_empty():fail("Prep command unavailable");return
+	prep[0].pressed.emit()
 	if not await expect(func():return is_instance_valid(screen.portion_board),"opening the prep board"):return
 	var board=screen.portion_board
 	await click(board.veg_tab)
@@ -138,6 +149,7 @@ func run() -> void:
 	if not pantry.visible or pantry.selected!="tomato":
 		fail("Select tomatoes on the ingredients tab")
 		return
+	assert(pantry.details.text.contains("Daily target") and pantry.tiles.tomato.get_node("Target").text.contains("Target"))
 	for i in 3:
 		await cut_vegetable(pantry.board,i)
 		if i==0:await shot("ingredients")
@@ -146,8 +158,16 @@ func run() -> void:
 		fail("Matching work should earn 10% more character XP and use one pack")
 		return
 	await shot("prepared")
+	await click(board.drawer_tab)
+	var pans:Array=board.produce.rows.filter(func(row):return row.ingredient=="tomato")
+	assert(board.produce.visible and not pantry.visible and pans.size()==1)
+	assert(pans[0].count==5 and pans[0].prepared.text.contains(pantry.receipt.date))
+	assert(pans[0].expiry.text==pantry.receipt.expiresOn and pantry.result.text.contains("drawer"))
+	await shot("produce")
 	await click(board.meat_tab)
 	await click(board.choices.steak)
+	assert(board.target.text.contains("Daily target") and board.choices.steak.get_node("Target").text.contains("Target"))
+	assert(board.detail.text.contains("18%"))
 	await click(board.surface)
 	if board.cuts.size()!=0 or not portion_receipt.is_empty():
 		fail("Clicking without a swipe must leave the strip loin intact")
@@ -173,22 +193,30 @@ func run() -> void:
 		fail("Next cut must start a clean board")
 		return
 	await click(board.choices.medallion)
-	await swipe(board.surface,200,true)
+	await swipe(board.surface,236,true)
 	if board.cuts.size()!=1 or board.surface.protein!="medallion":
 		fail("The next package must support a fresh swipe")
 		return
+	# The first two pieces are respectively 18% over and 18% under the target.
+	for x in [400,600,800]:await swipe(board.surface,x,false)
+	if not await expect(func():return board.result.get("protein")=="medallion","discarding two pieces"):return
+	assert(board.result.discarded==2 and board.result.thicknesses==[null,null,0.,0.,0.])
+	assert(board.status.text.contains("3 added") and board.status.text.contains("2 discarded"))
+	assert(screen.find_children("*","Label",true,false).any(func(l):return l.text.contains("3 portions ready") and l.text.contains("2 discarded")))
+	await shot("discard")
 	await click(board.close_button)
-	if not await expect(func():return not is_instance_valid(screen.portion_board) and is_instance_valid(grill_ticket()),"returning to the queue"):return
+	if not await expect(func():return not is_instance_valid(screen.portion_board),"returning to the queue"):return
 	if is_instance_valid(screen.activity_window):fail("Prep must not start the next job");return
-	await click(grill_ticket())
-	var panel=screen.current_task_panel
-	if not await expect(func():return is_instance_valid(panel.begin) and panel.begin.is_visible_in_tree() and not panel.begin.disabled,"previewing the steak"):return
-	await click(panel.begin)
+	if not approach("range"):return
+	if not await expect(func():return is_instance_valid(screen.activity_window) and screen.activity_window.camera.settled and screen.activity_window.grill_queue.buttons.has(task_id),"previewing the steak"):return
+	await click(screen.activity_window.grill_queue.buttons[task_id])
 	if not await expect(func():return is_instance_valid(screen.activity_window) and screen.activity_window.received and not screen.activity_window.waiting,"claiming the steak"):return
 	var round_view=screen.activity_window
 	var drawer=round_view.drawer
-	await click(drawer.bins.steak[-12])
-	if drawer.chosen!=-12 or round_view.pan_active or steaks().size()!=5:
+	assert(not drawer.picked and not drawer.available() and drawer.bins.steak[-12].disabled)
+	await shot("empty-pan")
+	await click(drawer.prepared.steak[-12])
+	if not drawer.hand_cut or drawer.chosen!=-12 or round_view.pan_active or steaks().size()!=5:
 		fail("Picking the thinner steak should only preview it")
 		return
 	await shot("drawer")

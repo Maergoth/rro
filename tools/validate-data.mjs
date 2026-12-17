@@ -62,7 +62,7 @@ const statIds = ["stamina", "intellect", "dexterity", "charisma", "luck"];
 assert.deepEqual(attributes.map(a => a.id), statIds);
 
 const baseRoles = roles.filter((role) => role.kind === "base");
-assert.deepEqual(baseRoles.map((role) => role.id).sort(), ["chef", "cook", "dishwasher", "host-busser", "manager", "owner", "server"]);
+assert.deepEqual(baseRoles.map((role) => role.id).sort(), ["bartender", "chef", "cook", "dishwasher", "host-busser", "manager", "owner", "server"]);
 for (const role of baseRoles) {
   assert.deepEqual(Object.keys(role.attributeWeights).sort(), [...statIds].sort(), role.id);
   const weights = Object.values(role.attributeWeights);
@@ -84,7 +84,7 @@ for (const role of baseRoles) {
   assert.ok(starter.some(item=>item.kind==="consumable" && !item.lootOnly),role.id+" needs a starter consumable.");
   assert.ok(starter.filter(item=>item.rarity==="blue").length>=2,role.id+" needs two blue personal rewards.");
   const rewards=starter.filter(item=>item.lootOnly);
-  assert.equal(rewards.length,28);
+  assert.equal(rewards.length,32);
   const themed=allEquipment.filter(item=>item.edition?.roleId===role.id);
   const set=themed.filter(item=>item.rarity==="purple"),solo=themed.filter(item=>item.rarity==="orange");
   assert.equal(set.length,4);
@@ -109,15 +109,15 @@ for (const role of baseRoles) {
   assert.ok(equipmentChoices.length >= 9, `${role.id} needs at least nine choices across the shop and restaurant closet.`);
   assert.equal((roleEquipment.roleSlots[role.id] ?? []).length, 4, `${role.id} needs four persistent loadout slots.`);
 }
-assert.equal(baseRoles.length, 7);
-assert.equal(progression.roles.reduce((sum, role) => sum + role.fundamentals.length + Object.values(role.branches).flat().length, 0), 196);
-assert.equal(activities.length, 89);
+assert.equal(baseRoles.length, 8);
+assert.equal(progression.roles.reduce((sum, role) => sum + role.fundamentals.length + Object.values(role.branches).flat().length, 0), 224);
+assert.equal(activities.length, 99);
 assert.equal(roleEquipment.schemaVersion, 1);
 assert.equal(roleEquipment.items.length, 45);
-assert.equal(allEquipment.length,80);
+assert.equal(allEquipment.length,85);
 const restaurantTools = allEquipment.filter(item=>item.restaurantOnly);
 const personalShop = allEquipment.filter(item=>!item.restaurantOnly && !item.lootOnly);
-assert.equal(restaurantTools.length,46);
+assert.equal(restaurantTools.length,47);
 assert.equal(personalShop.length,6);
 assert.ok(allEquipment.filter(item=>item.lootOnly).every(item=>!item.restaurantOnly && personalShop.some(art=>art.id===item.artId)));
 assert.ok(allEquipment.some(i=>i.rarity==="orange" && i.priceCents<3000));
@@ -147,7 +147,7 @@ const operationalFurnitureStats = new Set([
   "kitchen", "capacity", "recovery", "speed", "hold", "consistency", "sanitation", "storage", "organization", "rotation",
   "waste", "breakage", "spill", "safety", "privacy", "noise", "community", "visibility",
 ]);
-const supportedFurnitureRoles = new Set(["manager", "owner", "server", "dishwasher", "chef", "cook", "host-busser"]);
+const supportedFurnitureRoles = new Set(["manager", "owner", "server", "bartender", "dishwasher", "chef", "cook", "host-busser"]);
 for (const item of productionFurniture) {
   assert.match(item.id, /^[a-z0-9]+(?:-[a-z0-9]+)*$/, `${item.id} stable id`);
   assert.equal(item.inventoryScope, "restaurant", `${item.id} persistent inventory scope`);
@@ -189,4 +189,4 @@ for (const event of events) {
   assert.ok(Date.parse(event.startsAt) < Date.parse(event.endsAt));
 }
 
-console.log(JSON.stringify({ ok: true, countries: world.length, regions: regions.length, seededRestaurants: restaurants.length, capacity, occupancy: restaurants.length / capacity, roles: baseRoles.length, skills: 196, activities: activities.length, furniture: furniture.length, roleEquipment: allEquipment.length, shopItems: personalShop.length, restaurantTools: restaurantTools.length, shiftRewards: roleEquipment.shiftRewards.length, surfaces: construction.surfaces.length, events: events.length }, null, 2));
+console.log(JSON.stringify({ ok: true, countries: world.length, regions: regions.length, seededRestaurants: restaurants.length, capacity, occupancy: restaurants.length / capacity, roles: baseRoles.length, skills: 224, activities: activities.length, furniture: furniture.length, roleEquipment: allEquipment.length, shopItems: personalShop.length, restaurantTools: restaurantTools.length, shiftRewards: roleEquipment.shiftRewards.length, surfaces: construction.surfaces.length, events: events.length }, null, 2));

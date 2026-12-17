@@ -1,0 +1,499 @@
+extends RefCounted
+## Street-local inventory and test drives. The player's parked scene stays
+## where it is. Only a successful garage transaction ever changes its keys.
+const Lot=preload("res://scripts/dealer_lot.gd")
+const Menu=preload("res://scripts/dealer_menu.gd")
+const Hitches=preload("res://scripts/frame_hitches.gd")
+const VEHICLE_FIELDS=["car","cockpit","lamps","driver","building_cabin","exterior_model",
+	"bicycle","car_width","car_length","vehicle_recipe","vehicle_sku","base_price","catalog_price",
+	"parking","position_2d","yaw","pitch","orbit","destination","free_roam","max_mph"]
+var street
+var shop:Dictionary
+var block:Vector2i
+var stock:Array=[]
+var trims:=PackedInt32Array()
+var sheet:Menu
+var ledger:Dictionary={}
+var quoted_at:=0
+var pending:=""
+var error:=""
+var chosen:=0
+var target:=-1
+var seated:=false
+var testing:=false
+var original:Dictionary={}
+var cached_blocks:Dictionary={}
+var entrance:Vector2
+var marker:Label3D
+var send:Callable
+var first_visit:=false
+var offers:Dictionary={}
+var catalog:Dictionary={}
+var stock_due:=0
+
+# The six quoted cars stay in row A. Row B is a test-drive preview.
+func welcome(choices:Array,cash:int) -> void:
+	first_visit=true
+	load_stock()
+	ledger={"cash":cash,"items":[]}
+	for row in choices:
+		var i:=offers.size()
+		var at:=stock.find_custom(func(item):return item.variants.any(func(v):return v.key==row.sku))
+		if at<0:continue
+		var model:Dictionary=stock.pop_at(at)
+		stock.insert(i,model)
+		trims[i]=model.variants.find_custom(func(v):return v.key==row.sku)
+		offer(i).priceCents=row.priceCents
+		offers[row.sku]=row
+
+func _init(view,place:Dictionary,request_garage:Callable) -> void:
+	street=view
+	send=request_garage
+	shop=place
+	entrance=Vector2(shop.x,shop.z-10.)
+	block=Vector2i((entrance/40.).floor())
+
+func lot() -> Lot:
+	if not street.batches.has(block):return null
+	return street.batches[block].dealer_lot
+
+func load_stock() -> void:
+	if stock:return
+	var data:Dictionary=JSON.parse_string(FileAccess.get_file_as_string("res://runtime3d/data/vehicles.bin"))
+	for item in data.items:
+		if item.get("bay")=="personal":stock.append(item)
+	stock.sort_custom(func(a,b):return a.variants[0].priceCents<b.variants[0].priceCents)
+	trims.resize(stock.size())
+	for model in stock:
+		for v in model.variants:catalog[v.key]={"name":model.name,"variant":v}
+
+static func money(cents:int) -> String:
+	return Lot.UI.money(cents)
+
+func offer(i:int) -> Dictionary:
+	return stock[i].variants[trims[i]]
+
+func owned(key:String) -> Dictionary:
+	for item in ledger.get("items",[]):
+		if item.sku==key:return item
+	return {}
+
+func current_car() -> Dictionary:
+	for item in ledger.get("items",[]):
+		if item.bay and item.sku==street.vehicle_id:return item
+	return {}
+
+func parked_here() -> bool:
+	return not street.parking.is_empty() and street.point(street.parking).distance_to(entrance+Vector2(6.,2.8))<=36.
+
+func committing() -> bool:
+	return pending!="" and pending!="view"
+
+func at_shop() -> bool:
+	var yard:=lot()
+	return not street.driving and yard!=null and yard.contains(street.position_2d)
+
+func near() -> int:
+	if not at_shop():return -1
+	return lot().reach(street.position_2d,street.forward(street.yaw))
+
+func within_reach(i:int) -> bool:
+	if not at_shop():return false
+	var box:Rect2=lot().bounds[i]
+	var p:Vector2=street.position_2d
+	return p.distance_to(p.clamp(box.position,box.end))<=2.5
+
+func menu_open() -> bool:
+	return is_instance_valid(sheet)
+
+func stream() -> void:
+	if menu_open() and not lot() and street.map_blocks.has(block):street.build_more(1)
+	var yard:=lot()
+	var p:Vector2=street.position_2d
+	if p.distance_squared_to(entrance+Vector2(0.,20.))>81.*81.:
+		if target>=0:guide(-1)
+		return
+	if not yard:return
+	load_stock()
+	# Only a live, nearby street requests stock. A sale or the six-hour
+	# rotation can invalidate a quote. No requests per render tick.
+	if not first_visit:
+		if not pending and not seated and not menu_open() and Time.get_ticks_msec()>=stock_due and street.garage_request.has_connections():
+			request("view")
+		if not offers:return
+	# Discard work that lost a race with a stock change or an inspection.
+	if yard.task>=0:
+		var ready:=yard.ready_bay()
+		if ready<0:return
+		if not yard.built.has(ready) and yard.pending_trim==trims[ready]:show_car(ready)
+		yard.parsed=null
+	if yard.built.size()<stock.size():
+		var next:=-1
+		var best:=INF
+		for i in stock.size():
+			if yard.built.has(i):continue
+			var dist:=p.distance_squared_to(entrance+Lot.location(i))
+			if i==target:dist=-1.
+			if dist<best:
+				best=dist
+				next=i
+		if next>=0:yard.prepare(next,stock[next],trims[next])
+	if target>=0 and not seated and not is_instance_valid(marker):guide(target)
+
+func show_car(i:int) -> void:
+	var yard:=lot()
+	if not yard:return
+	var started:=Time.get_ticks_usec()
+	yard.display(street.vehicle_renderer,stock[i],trims[i],i,street.paint.get_shader_parameter("day"))
+	yard.bodies[i].visible=not seated or i!=chosen
+	var v:=offer(i)
+	var listing:Dictionary=offers.get(v.key,{})
+	var terms:=money(listing.priceCents) if listing else "Preview"
+	var rarity:String=listing.get("rarity","Standard")
+	yard.tags[i].modulate=Menu.RARITIES.get(rarity,Color(Lot.MILK))
+	yard.tags[i].text=stock[i].name.split(" - ")[-1]+"\n"+terms
+	Hitches.street_event(street,&"show_car",started)
+
+func apply_stock(result:Dictionary) -> bool:
+	load_stock()
+	var quotes:={}
+	for item in result.get("offers",[]):quotes[item.sku]=item
+	var lineup:=PackedInt32Array()
+	for i in stock.size():
+		var trim:int=stock[i].variants.find_custom(func(v):return quotes.has(v.key))
+		if trim<0:return false
+		lineup.append(trim)
+	# Match the displayed bodies, collision and boards to the accepted quote.
+	# Keep the player just outside a wider replacement after a rotation.
+	var yard:=lot()
+	if yard:
+		for i in lineup.size():
+			if trims[i]==lineup[i] and offers:continue
+			var variant:Dictionary=stock[i].variants[lineup[i]]
+			var size:=Vector2(variant.size[0],variant.size[1])
+			var box:=Rect2(entrance+Lot.location(i)-size*.5,size)
+			var p:Vector2=street.position_2d
+			if box.grow(street.WALK_RADIUS).has_point(p) and not street.driving:
+				var gap:=box.grow(street.WALK_RADIUS+.025)
+				var choices:=[Vector2(gap.position.x,p.y),Vector2(gap.end.x,p.y),Vector2(p.x,gap.position.y),Vector2(p.x,gap.end.y)]
+				choices.sort_custom(func(a,b):return p.distance_squared_to(a)<p.distance_squared_to(b))
+				for point in choices:
+					if street.walkable(point):
+						street.position_2d=point
+						break
+			yard.bounds[i]=box
+			yard.built.erase(i)
+			if yard.bodies.has(i):yard.bodies[i].hide()
+			yard.tags[i].text=""
+	trims=lineup
+	offers=quotes
+	quoted_at=Time.get_ticks_msec()
+	stock_due=quoted_at+maxi(1000,int(result.refreshAt)-roundi(Time.get_unix_time_from_system()*1000.))
+	ledger=result
+	if menu_open() and sheet.inspecting:show_car(chosen)
+	return true
+
+func guide(i:int) -> void:
+	if is_instance_valid(marker):marker.free()
+	target=i
+	if i<0 or not lot():return
+	var bay:=Lot.location(i)+Vector2(-Lot.side(i)*1.24,0.)
+	marker=Lot.label_3d(lot(),Vector3(entrance.x+bay.x,2.12,entrance.y+bay.y),0.,"▼","c4fc60",.46,.47)
+	marker.billboard=BaseMaterial3D.BILLBOARD_ENABLED
+
+func locate() -> void:
+	guide(chosen)
+	close()
+	# Aim down the aisle so the shortest walk won't hit an earlier car.
+	face(entrance+Lot.location(chosen)-Vector2(3.46*Lot.side(chosen),0.),-.09)
+
+func face(p:Vector2,pitch:float) -> void:
+	street.yaw=-Vector2.UP.angle_to(p-street.position_2d)
+	street.pitch=pitch
+	street.update_camera()
+	street.hud.refresh(1.)
+
+func arrive() -> void:
+	street.manual()
+	street.frozen=false
+	street.free_roam=true
+	street.destination={}
+	street.hud.close_map()
+	street.nearest()
+	face(entrance+Vector2(0.,20.),-.065)
+	browse()
+
+func browse(i:=-1) -> void:
+	if first_visit and not offers:return
+	if seated or street.driving or menu_open():return
+	load_stock()
+	if i>=0:
+		chosen=i
+		guide(-1)
+		if first_visit or offers:show_car(i)
+	elif target>=0:chosen=target
+	street.frozen=true
+	street.release()
+	street.hud.card.hide()
+	sheet=Menu.new()
+	street.add_child(sheet)
+	error=""
+	sheet.setup(self,i>=0)
+	# Only checkout spends money. Browsing several bays uses the same quote.
+	if not first_visit and not pending and (not ledger or Time.get_ticks_msec()-quoted_at>30000 or Time.get_ticks_msec()>=stock_due):request("view")
+
+func close() -> void:
+	if committing():return
+	if menu_open():
+		sheet.hide()
+		sheet.queue_free()
+		sheet=null
+	street.frozen=false
+	street.hud.card.show()
+	street.update_camera()
+	street.capture()
+	street.hud.refresh(1.)
+
+func request(action:String) -> void:
+	if pending:return
+	var body:={"action":action}
+	if action=="bike":
+		if not first_visit or not offers or not menu_open() or not sheet.bike_choice:return
+	elif action!="view":
+		if not menu_open() or not sheet.confirming or not at_shop():return
+		body.pickupRegion=street.region
+		if action=="buy":
+			var key:String=offer(chosen).key
+			if not within_reach(chosen) or not offers.has(key):return
+			var quote:Dictionary=offers[key]
+			body.merge({"sku":key,"priceCents":quote.priceCents,"monthlyCents":quote.monthlyCents})
+			body.financing="loan" if sheet.loan else "cash"
+			if not first_visit:
+				body.revision=ledger.revision
+				if sheet.trade:
+					var old:=current_car()
+					if not old or not parked_here():return
+					body.tradeSku=old.sku
+					body.tradeCents=old.tradeCents
+		elif action in ["repair","select"] and not first_visit:
+			var vehicle:=owned(sheet.selected)
+			if not vehicle:return
+			body.sku=vehicle.sku
+			if action=="repair":
+				if not vehicle.bay or not parked_here():return
+				body.repairCents=vehicle.repairCents
+		else:return
+	pending=action
+	error=""
+	if menu_open():sheet.redraw()
+	send.call(body)
+
+func received(ok:bool,result:Dictionary,body:Dictionary) -> void:
+	pending=""
+	if not ok or not apply_stock(result):
+		error=result.get("error",{}).get("message","Couldn’t update the lot. Refresh the quote.")
+		ledger={}
+		stock_due=Time.get_ticks_msec()+30000
+		if menu_open():sheet.reset()
+	elif body.action in ["buy","select"]:
+		collect(body.sku,result.pickup)
+		street.max_mph=int(owned(body.sku).maxMph)
+		return
+	elif body.action=="repair" and menu_open():
+		sheet.reset()
+		sheet.garage=true
+		sheet.selected=body.sku
+		sheet.note="Repaired   ·   Upkeep reset"
+	if menu_open():sheet.redraw()
+
+func collect(key:String,slot:Dictionary) -> void:
+	close()
+	guide(-1)
+	release_car()
+	street.vehicle_id=key
+	street.parking=slot
+	street.spawn_vehicle(key,street.character_style)
+	street.destination={}
+	street.nearest()
+	face(street.point(slot),-.09)
+	street.hud.tell("Pick up your bike at the front curb" if key=="bike" else "Keys collected   ·   Parked at the front curb")
+
+func release_car() -> void:
+	# The dashboard button may still be handling this click.
+	for node in [street.lamps,street.car]:
+		if node:
+			node.hide()
+			node.queue_free()
+	street.lamps=null
+	street.car=null
+	street.cockpit=null
+	street.driver=null
+	street.building_cabin=false
+
+func sit(drive_now:=false) -> void:
+	if seated or not within_reach(chosen) or pending:return
+	close()
+	guide(-1)
+	street.manual()
+	for field in VEHICLE_FIELDS:original[field]=street.get(field)
+	street.lamps=null
+	street.driver=null
+	street.building_cabin=false
+	seated=true
+	street.free_roam=false
+	street.destination=shop
+	street.nearby={}
+	street.garage={}
+	var p:=entrance+Lot.location(chosen)
+	street.parking={"kind":"display","x":p.x,"z":p.y,"yaw":Lot.angle(chosen)}
+	if lot().bodies.has(chosen):lot().bodies[chosen].hide()
+	street.spawn_vehicle(offer(chosen).key,street.character_style)
+	street.max_mph=int(offers.get(offer(chosen).key,{}).get("maxMph",street.max_mph))
+	street.board(true)
+	street.pitch=-.37
+	street.orbit=-.12
+	if drive_now:launch()
+	else:
+		street.cockpit.cabin_view.move_door(0,.96)
+		street.update_camera()
+	street.hud.refresh(1.)
+
+func launch() -> void:
+	if not seated or testing or not street.safe_departure():return
+	cached_blocks=street.map_blocks.duplicate()
+	testing=true
+	street.camera_cut()
+	# Pull out westbound, in the right lane opposite the pickup curb.
+	street.position_2d=entrance+Vector2(8.,-1.7)
+	street.yaw=PI*.5
+	street.orbit=0.
+	street.pitch=-.14
+	street.car.position=Vector3(street.position_2d.x,0.,street.position_2d.y)
+	street.car.rotation.y=street.yaw
+	street.update_camera()
+	street.hud.refresh(1.)
+
+func finish() -> void:
+	if not seated:return
+	street.hud.close_map()
+	seated=false
+	street.driving=false
+	street.speed=0.
+	street.steering=0.
+	street.camera_cut()
+	release_car()
+	for field in VEHICLE_FIELDS:street.set(field,original[field])
+	original.clear()
+	if testing:
+		testing=false
+		street.map_blocks=cached_blocks
+		cached_blocks={}
+		street.stream()
+		if not lot():street.build_more(4)
+	if lot():show_car(chosen)
+	street.nearest()
+	face(entrance+Lot.location(chosen),-.16)
+	browse(chosen)
+
+func interact() -> bool:
+	if seated:
+		finish()
+		return true
+	if street.driving:return false
+	if first_visit:
+		if not offers:return false
+		if street.can_board():
+			browse()
+			sheet.bike()
+			return true
+	var i:=near()
+	if i<0:return false
+	browse(i)
+	return true
+
+func handle(event:InputEvent) -> bool:
+	if not event is InputEventKey or not event.pressed or event.echo:return false
+	if menu_open():
+		if event.keycode in [KEY_ESCAPE,KEY_TAB]:
+			sheet.back()
+			return true
+		return false
+	if street.frozen or street.choosing or street.arrival:return false
+	if first_visit and not seated:
+		if not offers:return event.keycode in [KEY_TAB,KEY_M]
+		if event.keycode in [KEY_B,KEY_TAB,KEY_M]:
+			browse()
+			if event.keycode==KEY_B:sheet.bike()
+			return true
+	if seated:
+		if street.hud.map_open:
+			if event.keycode in [KEY_ESCAPE,KEY_M]:street.hud.close_map()
+			return event.keycode in [KEY_ESCAPE,KEY_M,KEY_SPACE,KEY_G,KEY_F,KEY_T]
+		match event.keycode:
+			KEY_ESCAPE:finish()
+			KEY_E:street.interact()
+			KEY_T:launch()
+			KEY_G,KEY_SPACE,KEY_F:pass
+			_:return false
+		return true
+	if event.keycode==KEY_TAB and at_shop() and not street.hud.map_open:
+		browse()
+		return true
+	return false
+
+func update_hud(hud) -> void:
+	if seated:
+		hud.header.text=stock[chosen].name
+		hud.caption.text=("Test drive" if testing else "Preview")+"   ·   "+offer(chosen).tier+" "+offer(chosen).style
+		hud.skip.text="Esc   Return"
+		hud.hint.text="WASD   Drive     ·     Esc   End test drive" if testing else "Click   Controls     ·     T   Test drive     ·     E   Door"
+		if hud.timer<=0. and not hud.cursor.visible:
+			hud.action.visible=street.doors_open()
+			hud.action.text="Walk left to step out" if street.cockpit.cabin_view.open[0] else "Close the passenger door"
+		return
+	if first_visit and not offers:
+		hud.header.text="Your new ride"
+		hud.caption.text="Get on your bike to find a home" if street.bicycle else "Get in your car to find a home"
+		hud.map_command.text="E   Board"
+		hud.skip.text="Esc   Pause"
+		return
+	if not at_shop() and not first_visit:return
+	var i:=near()
+	hud.header.text="Motor Row"
+	hud.caption.text="Car shop" if target<0 else "Bay "+Lot.number(target)+"   ·   "+stock[target].name
+	hud.hint.text="WASD   Walk     ·     Tab   Lot directory     ·     E   Interact"
+	hud.skip.text="Tab   Directory"
+	if first_visit:
+		hud.map_command.text="B   Bike"
+		if target<0:hud.caption.text="First cars   ·   Row A"
+		hud.hint.text="WASD   Walk     ·     Tab   Directory     ·     B   Free bike     ·     E   Interact"
+	if hud.timer>0:return
+	if i>=0:
+		load_stock()
+		hud.action.text="E    Inspect "+stock[i].name
+	elif first_visit and street.can_board():hud.action.text="E    Free bicycle"
+	elif street.nearby and street.nearby.kind=="dealer":hud.action.text="E    Lot directory"
+	elif street.can_board():return
+	elif target>=0:
+		var distance:float=street.position_2d.distance_to(entrance+Lot.location(target))
+		hud.action.text="Bay "+Lot.number(target)+"    ·    "+hud.meters(distance)
+	elif first_visit:hud.action.text="Walk up to a car or press Tab to browse"
+	elif street.car:return
+	else:hud.action.text=""
+	hud.compass.hide()
+	hud.action.visible=not hud.action.text.is_empty()
+
+func sketch(canvas:Control) -> void:
+	var center:=canvas.size*.5
+	canvas.draw_rect(Rect2(Vector2.ZERO,canvas.size),Color("0e293b"))
+	var scale_px:=5.7
+	for i in 12:
+		var p:=center-(Lot.location(i)-Vector2(0.,19.))*scale_px
+		var tint:Color=street.hud.LIME if i==target else street.hud.MINT if i<6 else street.hud.GOLD
+		canvas.draw_rect(Rect2(p-Vector2(26.,10.),Vector2(52.,20.)),tint if target==i else Color("204455"))
+		canvas.draw_string(street.hud.font,p+Vector2(-24,5),Lot.number(i),HORIZONTAL_ALIGNMENT_CENTER,48,14,street.hud.INK if i==target else tint)
+	var you:Vector2=center-(street.position_2d-entrance-Vector2(0.,19.))*scale_px
+	you=you.clamp(Vector2(10.,10.),canvas.size-Vector2(10.,10.))
+	var dir:Vector2=-street.forward(street.yaw)
+	canvas.draw_circle(you,10.,Color("0d1b29"))
+	canvas.draw_colored_polygon([you+dir*9.,you-dir*5.+dir.orthogonal()*5.,you-dir*5.-dir.orthogonal()*5.],Color.WHITE)

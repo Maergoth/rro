@@ -1,6 +1,5 @@
 extends SceneTree
 const STARTING_CASH:=500_000
-const STARTER_BUDGET:=STARTING_CASH-100_000
 var game
 var deadline: int
 func _initialize() -> void:
@@ -11,6 +10,17 @@ func check(condition: Callable,step: String) -> bool:
 	push_error("Timeout at "+step)
 	quit(1)
 	return false
+
+func from_home(step:String) -> bool:
+	if not await check(func():return is_instance_valid(game.career_view) and is_instance_valid(game.career_view.housing_window) and is_instance_valid(game.career_view.housing_window.builder),step):return false
+	var room=game.career_view.housing_window.builder
+	if game.bootstrap.housing.tenure!="family" or room.can_move:
+		push_error("Expected a read-only family home")
+		quit(1)
+		return false
+	room.unlock()
+	room.back()
+	return await check(func():return is_instance_valid(game.career_view) and not is_instance_valid(game.career_view.housing_window) and game.career_view.controls.has("Skills"),step+" menu")
 
 func shot(title: String) -> void:
 	print("Scene ",title)
@@ -156,9 +166,9 @@ func load_station(view,step:Dictionary) -> bool:
 
 func all_stations(tree) -> bool:
 	var expected:=["order","pour","tray","rack","trash","scrub","spill","maintenance","prep","sear",
-		"inspect","reset","seat"]
+		"inspect","reset","seat","restock","draw","mix","blend"]
 	var tested:={}
-	for role in ["server","dishwasher","cook","chef","host-busser","manager"]:
+	for role in ["server","dishwasher","cook","chef","host-busser","bartender","manager"]:
 		tree.tabs[role].pressed.emit()
 		var drills=tree.drills
 		if not await check(func():return is_instance_valid(drills) and drills.role==role and drills.options.size()>=2,"practice "+role):return false
@@ -183,7 +193,7 @@ func all_stations(tree) -> bool:
 					push_error("Failed to clean "+kind+" by dragging")
 					quit(1)
 					return false
-			elif kind in ["trash","rack","maintenance"]:
+			elif kind in ["trash","rack","maintenance","restock"]:
 				if kind=="rack":
 					if not await wipe_surface(view,drills.sample.wash) or drills.rack_strokes.is_empty():
 						push_error("Rack must be washed before sorting")
@@ -198,6 +208,10 @@ func all_stations(tree) -> bool:
 				await shot("activity-"+kind)
 				await drag_round(view,step)
 			elif kind=="sear":
+				var drawer=drills.cooking.pans[drills.cooking.focus].drawer
+				if drawer.protein:
+					await mouse(drawer.bins[drawer.protein][0],true)
+					await mouse(drawer.bins[drawer.protein][0],false)
 				var start_button: Button=view.buttons[0]
 				await mouse(start_button,true)
 				await mouse(start_button,false)
@@ -219,15 +233,32 @@ func all_stations(tree) -> bool:
 					key.pressed=false
 					root.push_input(key,true)
 				if not await check(func():return view._elapsed>initial or view._done,"hands-off practice heat"):return false
-				if view._done or view._down_at!=began or roundi(absf(view.turn_degrees))!=90:
-					push_error("Practice should keep heating through a keyboard quarter turn")
+				if view._done or view._down_at!=began or roundi(absf(view.turn_degrees))!=(90 if step.get("crosshatch") else 0):
+					push_error("Only a crosshatch steak should rotate on the practice grill")
 					quit(1)
 					return false
 				if "--render" in OS.get_cmdline_user_args():await shot("activity-sear")
 				if not await check(func():return view._elapsed>=int(step.target) or view._done,"practice target heat"):return false
-				if view._done or not drills.outcome.is_empty():push_error("Practice submitted before Flip");quit(1);return false
+				if view._done or not drills.outcome.is_empty():push_error("Practice submitted before Finish");quit(1);return false
+				if view.flip_required:view.flip_button.pressed.emit()
 				await mouse(start_button,true)
 				await mouse(start_button,false)
+			elif kind in ["draw","mix","blend"]:
+				if not await check(func():return view.camera.settled,"practice well"):return false
+				for part in view.recipe.ingredients:
+					var tap:int=view.order.find_custom(func(row):return row.id==part.id)
+					var hold_ms:=roundi(1000.*float(part.ml)/float(part.mlPerSec))
+					view._down(tap)
+					while Time.get_ticks_msec()-view.started<hold_ms:await process_frame
+					view._up(tap)
+				if view.recipe.blendMs:
+					view._down(0)
+					while Time.get_ticks_msec()-view.started<view.recipe.blendMs:await process_frame
+					view._up(0)
+				if view.recipe.garnish:view._down(view.GARNISH.find(view.recipe.garnish))
+				if not await check(func():return not view.keep.disabled,"complete "+kind):return false
+				await shot("activity-"+kind)
+				view.keep.pressed.emit()
 			elif kind=="pour":
 				var bottle:=int(step.sequence[0])
 				await mouse(view.buttons[bottle],true)
@@ -268,8 +299,8 @@ func run() -> void:
 	deadline=Time.get_ticks_msec()+165000
 	if not await check(func():return is_instance_valid(game.title_screen),"title"):return
 	var title=game.title_screen
-	if not game.bootstrap.is_empty() or is_instance_valid(game.current_editor) or not title.discord.disabled:
-		push_error("Title must wait for Play and leave Discord disabled")
+	if not game.bootstrap.is_empty() or is_instance_valid(game.current_editor) or title.menu.find_children("*","Button",true,false).size()!=3:
+		push_error("Title must wait for Play and show only Play, Options and Quit")
 		quit(1)
 		return
 	title.play.release_focus()
@@ -378,7 +409,7 @@ func run() -> void:
 	var train=game.career_view.training_view
 	if train.role_id!="" or train.stat_buttons or train.nodes or train.save:quit(1);return
 	if train.attributes.keys()!=["stamina","intellect","dexterity","charisma","luck"]:push_error("Wrong stat sheet");quit(1);return
-	if train.role_buttons.has("owner") or train.role_buttons.size()!=6:push_error("Expected six career jobs");quit(1);return
+	if train.role_buttons.has("owner") or train.role_buttons.size()!=7:push_error("Expected seven career jobs");quit(1);return
 	for role in train.DIRECTIONS:
 		train.role_buttons[role].pressed.emit()
 		for i in 3:
@@ -391,9 +422,9 @@ func run() -> void:
 				if train.stat_value(key)!=5 or row.has_node("Recommendation")!=(key in train.primary_stats):quit(1);return
 				if row.has_node("Recommendation") and row.get_node("Recommendation").mouse_filter!=Control.MOUSE_FILTER_IGNORE:quit(1);return
 				train.stat_buttons[key].mouse_entered.emit()
-				if train.stat_tip.text.is_empty() or train.stat_change.text!=train.attributes[key].description:quit(1);return
-				if train.stat_roles.text.count("\n")!=1 or train.stat_name.text!=train.attributes[key].label:quit(1);return
-				if key=="luck" and "halve" not in train.stat_tip.text:quit(1);return
+				if train.stat_change.text!=train.attributes[key].description or train.stat_name.text!=train.attributes[key].label:quit(1);return
+				if train.stat_rows.size()!=2 or train.stat_rows[0].caption.text!=train.attributes[key].effects[0].label:quit(1);return
+				if key=="luck" and ("halve" not in train.stat_rows[0].caption.text or train.stat_rows[0].amount.text!="+10%"):quit(1);return
 			if role=="dishwasher" and i==0:
 				train.show_stat("luck")
 				await shot("career-luck")
@@ -465,29 +496,37 @@ func run() -> void:
 	train.nodes["cook-stations-1"].pressed.emit()
 	if train.preview()!="Cook · Station Timing":quit(1);return
 	train.save.pressed.emit()
-	if not await check(func():return is_instance_valid(game.car_picker),"first car"):return
-	var first_pick:=0
-	for i in game.car_picker.choices.size():
-		if game.car_picker.choices[i].priceCents<game.car_picker.choices[first_pick].priceCents:first_pick=i
-	game.car_picker.buttons[first_pick].pressed.emit()
-	if game.car_picker.wallet!=STARTER_BUDGET or game.car_picker.choices[first_pick].priceCents!=400_000 or game.car_picker.buy.disabled:
-		push_error("Unexpected starter car budget")
-		quit(1)
-		return
+	if not await check(func():return is_instance_valid(game.car_picker) and game.car_picker.street!=null,"first car"):return
+	var lot=game.car_picker.street
+	var dealer=lot.dealer
+	if dealer.ledger.cash!=STARTING_CASH or dealer.offer(0).priceCents!=400000:quit(1);return
 	await shot("career-car")
-	# Keep enough cash to finance a furnished site later in this run.
-	game.car_picker.bike.pressed.emit()
-	if not await check(func():return is_instance_valid(game.current_editor) and is_instance_valid(game.current_editor.guide.loadout),"starting gear"):return
+	dealer.browse()
+	dealer.sheet.buttons.bike.pressed.emit()
+	dealer.sheet.buttons.take.pressed.emit()
+	if not await check(func():return dealer.offers.is_empty(),"bike pickup"):return
+	lot.position_2d=lot.exit_point()
+	lot.nearest()
+	lot.interact()
+	if not await check(func():return is_instance_valid(game.home_picker),"first home"):return
+	game.home_picker.controls.family.pressed.emit()
+	game.home_picker.controls.confirm.pressed.emit()
+	if not await check(func():return is_instance_valid(game.career_view) and is_instance_valid(game.career_view.housing_window) and is_instance_valid(game.career_view.housing_window.builder),"moving in"):return
+	game.career_view.housing_window.builder.unlock()
+	game.read_local("paper",Callable())
+	if not await check(func():return not game.directory_view.busy and not game.directory_view.supplies.is_empty(),"newspaper"):return
+	game.directory_view.clothes()
+	if not await check(func():return is_instance_valid(game.current_editor) and is_instance_valid(game.current_editor.guide.loadout),"personal items"):return
 	var store=game.current_editor.guide.loadout
-	if store.shop.wallet.cashCents!=STARTER_BUDGET or store.shop.role!="cook" or not store.pending:quit(1);return
+	if store.shop.wallet.cashCents!=STARTING_CASH or store.shop.role!="cook" or store.pending:quit(1);return
 	await shot("career-start-gear")
-	if store.section!="gear" or store.controls.has("auction"):quit(1);return
 	for id in ["earring-pair","towel","nose-ring"]:
 		if store.section!="gear":store.controls.shop.pressed.emit()
 		store.controls["Accessories" if id=="towel" else "Jewelry"].pressed.emit()
 		store.buttons[id].pressed.emit()
 		store.current_action.pressed.emit()
 		if not await check(func():return not store.busy,"buy "+id):return
+		store.send({"action":"equip","itemId":id})
 		if id not in store.state.owned or id not in store.state.equipped:quit(1);return
 	if store.state.carried.size()!=1 or store.state.carried[0].itemId!="towel":quit(1);return
 	store.place_bonus("towel",2,1)
@@ -501,6 +540,7 @@ func run() -> void:
 	await shot("career-clothes")
 	store.current_action.pressed.emit()
 	if not await check(func():return not store.busy,"buy and wear"):return
+	store.send({"action":"equip","itemId":"top-1"})
 	if store.base.top!=1:quit(1);return
 	store.open_gear("Shoes")
 	if store.buttons.has("cook-fish-turner"):quit(1);return
@@ -511,6 +551,7 @@ func run() -> void:
 	if not is_instance_valid(store.hover_card):quit(1);return
 	store.controls.buy.pressed.emit()
 	if not await check(func():return not store.locked(),"gear purchase"):return
+	store.transact_gear("equip")
 	if not game.current_editor.bodies[0].active.has("clogs"):push_error("No skinned clogs");quit(1);return
 	await shot("career-clogs")
 	if not await check(func():return not store.locked(),"equip"):return
@@ -523,24 +564,24 @@ func run() -> void:
 	game.api.get_json("/v1/bootstrap",func(ok: bool,body: Dictionary,_status: int):
 		if ok:before_checkout.merge(body.character))
 	if not await check(func():return before_checkout.has("training"),"draft isolation"):return
-	if before_checkout.appearance.creator or not before_checkout.training.starter or before_checkout.cashCents!=STARTING_CASH or before_checkout.styleShop.owned:
+	if not before_checkout.appearance.creator or before_checkout.training.starter or before_checkout.cashCents!=STARTING_CASH or before_checkout.styleShop.owned:
 		push_error("Draft changed server before checkout")
 		quit(1)
 		return
 	var balance_due: int=store.shop.wallet.cashCents
 	store.controls.continue_button.pressed.emit()
-	if not await check(func():return is_instance_valid(game.career_view) and game.career_view.controls.has("solo"),"starter"):return
+	if not await check(func():return not is_instance_valid(game.directory_view),"return from the shop"):return
 	if game.bootstrap.character.cashCents!=balance_due or not game.bootstrap.character.appearance.creator or game.bootstrap.character.training.starter:
 		push_error("Draft checkout failed")
 		quit(1)
 		return
-	print("Character, skill points, commute, bag and gear saved in one checkout")
+	print("Character, bike and home saved before the first personal order")
 	await shot("career-path")
-	game.career_view.controls.solo.pressed.emit()
-	if not await check(func():return is_instance_valid(game.career_view) and game.career_view.first_home,"world"):return
+	if not await from_home("new character home"):return
+	game.career_view.controls.World.pressed.emit()
 	await shot("career-start")
 	var screen=game.career_view
-	if not screen.first_home or not screen.globe.visible:quit(1);return
+	if screen.first_home or not screen.globe.visible or screen.market.id!=game.bootstrap.character.homeRegionId:quit(1);return
 	screen.map_button.pressed.emit()
 	if not await check(func():return screen.board.ready_for_input,"district"):return
 	if screen.board.venue.staff.size()<3:quit(1);return
@@ -563,7 +604,7 @@ func run() -> void:
 	if not await check(func():return city.zoom>1.1,"district zoom"):return
 	city.reset_view()
 	screen.map_button.pressed.emit()
-	screen.pick.pressed.emit()
+	screen.back()
 	if not await check(func():return is_instance_valid(game.career_view) and game.career_view.controls.has("Skills"),"home"):return
 	await shot("career-home")
 	var region=game.bootstrap.character.homeRegionId
@@ -574,7 +615,7 @@ func run() -> void:
 	game.title_screen.play.pressed.emit()
 	if not await check(func():return is_instance_valid(game.roster),"character list"):return
 	game.roster.resume.pressed.emit()
-	if not await check(func():return is_instance_valid(game.career_view) and game.career_view.controls.has("Skills"),"resume"):return
+	if not await from_home("resume"):return
 	if game.bootstrap.character.homeRegionId!=region:quit(1);return
 	game.show_creator()
 	if not await check(func():return is_instance_valid(game.current_editor) and game.current_editor.guide.saved.size()>0,"edit appearance"):return
@@ -589,7 +630,7 @@ func run() -> void:
 	game.title_screen.play.pressed.emit()
 	if not await check(func():return is_instance_valid(game.roster),"return to character list"):return
 	game.roster.resume.pressed.emit()
-	if not await check(func():return is_instance_valid(game.career_view) and game.career_view.controls.has("Skills"),"resume after shop"):return
+	if not await from_home("resume after shop"):return
 	game.career_view.controls.Skills.pressed.emit()
 	await shot("career-skills")
 	var practice=game.career_view.training_view
@@ -609,11 +650,25 @@ func run() -> void:
 	if not await check(func():return game.career_view.team_room.crew.joined,"create crew"):return
 	await shot("career-team")
 	screen.dismiss()
+	screen.controls.World.pressed.emit()
+	var world=game.career_view
+	if not is_instance_valid(world.globe) or world.market.id!=region:quit(1);return
+	world.flags["jp" if world.nation.id=="us" else "us"].pressed.emit()
+	world.pick.pressed.emit()
+	if not await check(func():return world.board.ready_for_input,"visiting another region"):return
+	if world.board.region.id==region or world.board.controls.has("work"):quit(1);return
+	world.board.back.pressed.emit()
+	if is_instance_valid(world.sheet) or not world.globe.visible:quit(1);return
+	game.navigate_back()
+	screen=game.career_view
 	screen.controls.work.pressed.emit()
-	await shot("career-work")
-	game.career_view.pick.pressed.emit()
-	var district=game.career_view.board
+	var district=screen.board
+	if not is_instance_valid(district) or district.region.id!=region or is_instance_valid(screen.globe):
+		push_error("Find work must open the home district directly")
+		quit(1)
+		return
 	if not await check(func():return district.ready_for_input,"restaurants"):return
+	await shot("career-work")
 	for cell in district.places:
 		if cell!=district.current and district.places[cell].isNpc and district.places[cell].jobOpenings:
 			district.town.tiles[cell].pressed.emit()
@@ -629,7 +684,7 @@ func run() -> void:
 	await shot("career-hiring")
 	district.controls.cancel.pressed.emit()
 	district.back.pressed.emit()
-	game.navigate_back()
+	if game.career_view!=screen or is_instance_valid(screen.sheet):quit(1);return
 	if not await check(func():return is_instance_valid(game.career_view) and game.career_view.controls.has("owner"),"back"):return
 	game.career_view.controls.owner.pressed.emit()
 	await process_frame
@@ -679,10 +734,16 @@ func run() -> void:
 	game.navigate_back()
 	if not await check(func():return is_instance_valid(game.career_view) and game.career_view.controls.has("team"),"team home"):return
 	game.career_view.controls.team.pressed.emit()
-	if not await check(func():return is_instance_valid(game.career_view.team_room.ready_button),"ready check"):return
+	if not await check(func():return is_instance_valid(game.career_view.team_room.open_button),"crew departure"):return
+	assert(game.career_view.team_room.duty_buttons.is_empty() and not game.career_view.team_room.ready_button)
+	game.career_view.team_room.open_button.pressed.emit()
+	if not await check(func():return is_instance_valid(game.travel.street),"crew commute"):return
+	game.travel.street.skip()
+	if not await check(func():return is_instance_valid(game.career_view) and is_instance_valid(game.career_view.team_room) and is_instance_valid(game.career_view.team_room.ready_button),"ready check"):return
 	var crew_room=game.career_view.team_room
-	if not crew_room.titleholder or crew_room.duty_buttons.has("owner") or crew_room.duty_buttons.size()!=6:
-		push_error("Owners should retain all six regular duties")
+	if not await check(func():return not crew_room.wage_loading,"crew wages"):return
+	if not crew_room.titleholder or crew_room.duty_buttons.has("owner") or crew_room.duty_buttons.values().filter(func(b):return b.visible).size()!=6 or crew_room.duty_buttons.bartender.visible:
+		push_error("Owners should have six duties before adding a bar")
 		quit(1)
 		return
 	crew_room.duty_buttons.manager.pressed.emit()
@@ -770,7 +831,7 @@ func run() -> void:
 	if not await check(func():return is_instance_valid(game.career_view) and game.career_view.controls.has("done"),"earnings"):return
 	await shot("career-recap")
 	if not await check_loot(worked):quit(1);return
-	print("Title, options, resume, creator locks, wheel, 18 paths with manual allocation, separate stats and skills, starter car, inventory, clothes, item cards, upkeep, crew selection, globe, property, schedule, crew seat, map, employee roster, preview, explicit start, release, visual play and payout passed.")
+	print("Title, options, resume, creator locks, wheel, 21 paths with manual allocation, separate stats and skills, starter car, inventory, clothes, item cards, upkeep, crew selection, globe, property, schedule, crew seat, map, employee roster, preview, explicit start, release, visual play and payout passed.")
 	# Finish the last shop transition before disposing the viewport and wait
 	# for the dummy mixer to release its playing streams before engine shutdown.
 	await create_timer(.4).timeout

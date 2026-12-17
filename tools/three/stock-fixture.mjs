@@ -52,7 +52,9 @@ try{
   assert.equal(code,0);
   assert.doesNotMatch(output,/SCRIPT ERROR|WARNING|ERROR:(?! Failed to read the root certificate store\.)/);
   assert.match(output,/Kitchen stock verified/);
-  assert.equal(balance(),before);
+  // Closing the test client clocks the chef out. Only restaurant funds pay for deliveries.
+  const wages=db.prepare("SELECT wage_cents FROM shift_work WHERE shift_id=? AND character_id=?").get(shift,id);
+  assert.equal(balance(),before+(wages?.wage_cents??0));
   assert.equal(db.prepare("SELECT treasury_cents FROM restaurants WHERE id=?").get(house.id).treasury_cents,76815);
   const receipts=db.prepare("SELECT * FROM protein_orders WHERE restaurant_id=? ORDER BY rowid").all(house.id);
   assert.equal(receipts.length,3);

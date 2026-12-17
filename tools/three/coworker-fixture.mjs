@@ -38,10 +38,17 @@ try{
   // Re-evaluate the mocked assignment using the same path solver as live play.
   const paths=new CrewPaths();
   const frame=(snapshot,ms)=>paths.update(shift.id,snapshot.layout,snapshot.dutySlots,snapshot.presences,ms);
-  assert.deepEqual(prep.layout.crewPositions,frame(prep,0));
+  // Four minutes in, the host may be checking a table or chatting with a
+  // coworker. Keep the actual rounds for a second replay, and use stationary
+  // posts for the deterministic desk orientation and carry-route checks.
+  const rounds=prep.layout.crewPositions;
+  prep.layout.crewPositions=frame(prep,0);
+  assert.deepEqual(rounds.map(p=>p.id).sort(),prep.layout.crewPositions.map(p=>p.id).sort());
+  assert.ok(rounds.some(p=>p.round));
+  assert.ok(rounds.some(p=>!prep.layout.crewPositions.some(q=>q.id===p.id&&q.x===p.x&&q.y===p.y)));
   for(let i=1;i<=12;i++)active.layout.crewPositions=frame(active,i*1000);
   const file=join(scratch,"staff.json");
-  writeFileSync(file,JSON.stringify({prep,active,runner:runner.id}));
+  writeFileSync(file,JSON.stringify({prep,active,rounds,runner:runner.id}));
   const render=process.argv.includes("--render");
   const scale=process.argv.includes("--scale"),hud=process.argv.includes("--hud"),bar=process.argv.includes("--bar");
   const interiors=process.argv.includes("--interiors");

@@ -17,7 +17,7 @@ This is the implementation queue and acceptance standard. A row describes an int
 
 ### 1 · Prove a complete café shift
 
-Use an isolated restaurant, two customers, a simple menu, one owner working the floor and an NPC covering each unattended station. Start with a single drink, burger, fries and check. Trace the identical order through both first-person and isometric play. No PvP or rare gear is needed for this test.
+Use an isolated restaurant, two customers, a simple menu, one owner working the floor and an NPC covering each unattended station. Start with a single drink, burger, fries and check. Follow the order in first person. Reserve the overhead design view for building. No PvP or rare gear is needed for this test.
 
 | Event | What the player sees and does | Required consequence and failure test |
 |---|---|---|
@@ -36,6 +36,20 @@ Use an isolated restaurant, two customers, a simple menu, one owner working the 
 | Close | Lock the door, finish the last guests, walk the room, decide whether to clean or leave work for relief, close once. | Labor follows attendance. One summary per player, one settlement per store. Verify the bank total against sales, cost of food, payroll, recovery, damage and cleanup. |
 
 **Stop adding content if this route breaks.** Record a reproduction with the shift, party, item, stage, worker, time and last accepted command. Fix lost items, double charges, soft locks, teleporting and leaked hidden information before tuning percentages.
+
+#### Kitchen playtest
+
+1. Start with a bare lot. Use the opening checklist to buy and place the essentials, then leave the recommended and optional items out for the first run. Check that each station has a usable approach. Repeat with the same menu in a furnished restaurant.
+2. Take orders for two tables at different times. A shorter order due first should jump ahead. The ticket should glow on arrival, settle when work begins and flash at its deadline. Check the server, course, seats, modifications and next page. A returned plate goes straight to the front.
+3. Restock the drawers from the walk-in. Choose two portions of Side Caesar at a prep counter. Overpour the dressing and reset. Check that no batch reached the pass. Portion and toss a fresh bowl, then send it and verify both servings are immediately ready. Cook four servings of a hot side. Finish a pan, wait and confirm it stays off heat until plating. Compare a halfway flip against a late one. Leave two portions in the bain-marie for ten minutes and add two fresh ones. The colour should recover partway. Leave a plate on the pass for the same interval and compare it to a fresh one.
+4. Place the main and side on one plate. Reposition a plate on the tray. The centre of gravity should appear only after release. Deliver one item and use **Keep tray** or **Continue** to leave. Discard the remainder at a trash can. Confirm that only the missing items return to the kitchen or drinks station, with the original seats and deadlines.
+5. Return one guest's dinner. Their plate and utensils should go to dish. Check that **Deliver food** is the first action at their table when carrying the replacement. Delivering the replacement should leave other meals and glasses alone.
+6. Repeat with a perfect four-top. Leave one item undelivered for 30 minutes from the original order. Check the table for a refund, confirm 75% satisfaction and verify the bill. A second late item for that guest should leave the score at 75%. A second affected guest should take it to 50%. Reconnect and confirm each item was refunded only once.
+7. At the host stand, use **Turn away** before leading a party. Check that the tables and ingredients are free again and no check, review or XP appears. Take a second large party at the same six-burner restaurant. The host can seat it without a capacity prompt. Once the escort starts, the decision stands.
+
+Walk-ins favour pairs. Groups of one to four account for 91.5% of draws and a party of sixteen comes up about once in 10,000 draws. For groups larger than four, NPC hosts allow for two rounds of cooking on working burners. They count queued mains, hot sides already cooking and ready portions left after existing orders. Players make their own call. Table space and available ingredients still determine which parties can arrive.
+
+For a separate capacity test, run `node tools/three/profile-flagship.mjs 120` after compiling the server. It seats 256 guests at Harbor Light Grill and measures server ticks and snapshot costs in memory. Measure rendered frame times separately on a walk through the busy dining room.
 
 ### 2 · Make space and congestion matter
 
@@ -79,20 +93,28 @@ Keep the shared map, finite customer pool and real-date finances. Challenge spen
 
 | Event | What the guest can do | What the crew receives |
 | --- | --- | --- |
-| Admission | Pick 1–16 seats. Browse all courses. | Host receives an actual booking. The party holds tables, without reserving random cuts. |
-| Seating | Choose one drink. Change the default if needed. | Greet, hear the order, make the drink and carry it. Compare plain coffee, cold coffee and hot or cold brewed tea. The guest specifies temperature only for a change or an ambiguous drink. Mixing the glass cannot unlock starters. |
-| First drink arrives | Order an appetizer or skip to entrées. | Only the chosen item enters the kitchen. No appetizer means no prep, sale or dirty plate. |
+| Admission | Pick 1–16 seats and wait for the host. | Host receives an actual booking. The party holds tables, without reserving random cuts. |
+| Seating | Choose one drink when the server arrives. Change the default if needed. | Greet, hear the order, make the drink and carry it. Compare plain coffee, cold coffee and hot or cold brewed tea. The guest specifies temperature only for a change or an ambiguous drink. Mixing the glass cannot unlock starters. |
+| First drink arrives | Click the glass to sip. Raise the menu with M, order an appetizer or skip to entrées. | Only the chosen item enters the kitchen. No appetizer means no prep, sale or dirty plate. |
 | Entrée | Choose one dish, an available finish, one side and listed toppings. Omit the quantity control. | Reserve stock at confirmation. Preserve the chosen finish through the spoken order and heat ticket. Serve the guest on their own tray. Companions order separate mains within available stock. |
-| Dinner | Revisit Drinks. Let the server check back. After six minutes of eating, signal that you’re finished if the crew is waiting for you. | The check-back and clearing still take place. A refill can cross a clearing visit without reopening a skipped course. |
-| Dessert or check | Choose a dessert when the house offers one. Ask for the check when done. | Payment and table reset remain separate. Drinks and starters alone never create a dinner sale. Reviews use crew performance. |
+| Dinner | Press **M** to request the check or call for a refill. After six minutes you can also signal that you’re finished and move on to dessert. | Asking for the check brings forward check-back and clearing and goes straight to payment. A refill can cross a clearing visit without reopening a skipped course. |
+| Dessert or check | Choose a dessert when the house offers one. **Check** offers **Ask for the check** directly from every open course. | Payment and table reset remain separate. Drinks and starters alone never create a dinner sale. Reviews use crew performance. |
 | Walkout, lost connection, dropped plate | Rejoin a retained booking after a disconnect. Voluntary departure ends the meal. | The same receipt survives a reconnect. Replace a dropped drink or refire fallen food without a new sale. Refund unserved items once on a walkout or when a replacement is impossible. |
+
+**At the table.** The server walks to the table, asks for the course and waits there. The menu accepts selections only while the server is present. A submitted choice locks the book until the next service opportunity. The waiter reads the choice back. Delivery moves from the visible carrier’s tray to the place setting. If the carrier is out of view, the dish settles in place.
+
+**Order window.** Each server visit starts a 90-second clock, midway through the 60–120 seconds NPC diners spend reading. The last 15 seconds appear on the book. A valid selection goes through just before the deadline to allow for network latency. Otherwise the server chooses the lowest-priced affordable option in stock, excluding alcohol. If a course has no suitable option, the server skips an optional starter or refill, or brings the check. Manual and automatic orders use the same revision, inventory, wallet and service tasks.
+
+**Sips.** The visitor’s latest delivered glass has six sips. The server checks the party, drink line and previous sip count. Three cold sips in a rolling six-second window prevent another sip for ten seconds. A refill or reconnect keeps the timer. Sips leave the menu revision, check total and existing selections unchanged.
 
 **Clock and money.** One real second advances one service second. A skilled NPC needs about 20 seconds for plain soda and 130 for a complex cocktail, before carrying it. Bartender level, queue and travel matter. A standard burger has eight minutes on heat. Food target, actual heat and lamp age are three separate clocks. Ordering through the menu debits the wallet immediately. Side and topping choices are included. The printed check shows your own purchases. Remakes preserve the original wait. Tables have a one-hour limit from admission. Camera changes have no effect on deadlines.
 
 **Implementation.** Production uses `dining-visit.ts` for course decisions, `visit-menu.ts` for validated prices and modifiers, `live-service.ts` for the shared chain and `coworkers.ts` for NPC timing. `guest.course` needs the seated party ID and current revision. Never accept client prices, another diner’s seat, out-of-order submissions or direct changes to review scores. The original challenge form remains a legacy test path. Use `dining_menu.gd` and `guest_view.gd` for new work.
 
-**Release checks.** After compiling the server, run `node --test tests/dining-visit.test.mjs tests/dining-shift.test.mjs tests/visit-menu.test.mjs` and `node tools/three/dining-fixture.mjs --render` with GODOT pointing at the console binary. The native fixture stages only other workers’ completions between guest clicks. The timed test advances the authoritative clock in three-second samples. Repeat with a live human host, bartender and server before signing off on multiplayer. Track time between ordering, pickup and table arrival. Look for a duplicated plate, a refire charged twice, a refill overwriting the next course, or a server reaching through a wall.
+**Release checks.** After compiling the server, run `node --test tests/dining-visit.test.mjs tests/dining-shift.test.mjs tests/visit-menu.test.mjs` and `node tools/three/dining-fixture.mjs --render` with GODOT pointing at the console binary. Run `node tools/three/dining-fixture.mjs --automatic` to exercise the deadline with and without a selection. The timed test advances the authoritative clock in three-second samples. Repeat with a live human host, bartender and server before signing off on multiplayer. Track time between ordering, pickup and table arrival. Look for a duplicated plate, a refire charged twice, a refill overwriting the next course, or a server reaching through a wall.
 
 ## Handoff for the next implementation pass
+
+Read the [shift handoff](SHIFT_HANDOFF.md) and [systems review](SYSTEMS_REVIEW.md) for the current implementation, specific gaps and measurements. Earlier acceptance cases here describe the intended experience.
 
 Use `apps/server/src/live-service.ts` for authoritative state transitions, `floor-work.ts` and `movement.ts` for physical access, `host-service.ts` and `cleanup.ts` for transfers, and `visual-tasks.ts` for verifiable player input. Keep the Godot projection in `floor_hud.gd`, `iso_room.gd`, `activity_round.gd` and the relevant station. Run `npm run build:server`, the affected Node tests and `node tools/validate-godot-project.mjs`, then a focused Godot fixture using a disposable save. Include a happy path and a failure or interrupted path for each change. Keep private guest preferences off the wire. Never modify a player's active save to stage a test.

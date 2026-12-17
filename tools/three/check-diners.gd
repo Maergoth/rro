@@ -40,12 +40,13 @@ func run() -> void:
 	var state:={"layout":layout(),"parties":[
 		{"id":"a","size":5,"kind":"npc","drinksServed":true,"servicePhase":"server-two-bite-check","tableObjectId":"north"},
 		{"id":"b","size":2,"kind":"npc","drinksServed":false,"servicePhase":"server-contextual-greeting","tableObjectId":"west"},
-		{"id":"c","size":3,"kind":"npc","drinksServed":true,"servicePhase":"server-dessert-check-read","tableObjectId":"east"}]}
+		{"id":"c","state":"dining","size":3,"kind":"npc","drinksServed":true,"servicePhase":"server-dessert-check-read","tableObjectId":"east"}]}
 	view.update_snapshot(state)
 	var diners=view.diners
 	if diners.guests.size()!=10:return fail("Wrong party size")
 	var initial: Vector3=diners.guests["a/0"].actor.position
 	if initial.z>=0.:return fail("Guests should begin outside")
+	if diners.guests["c/0"].sit!=1. or diners.guests["c/0"].path:return fail("Joining mid-meal replayed an entrance")
 	for n in 220:diners.animate(view,.08)
 	view.update_snapshot(state)
 	for id in diners.guests:
@@ -56,7 +57,37 @@ func run() -> void:
 	var partner:Dictionary=diners.guests["b/1"]
 	if lead.paper.lift!=1. or not lead.paper.book.visible or partner.paper.lift!=1.:return fail("Menus never reached the diners' hands")
 	if lead.cup.visible or not diners.guests["a/0"].cup.mesh:return fail("Only served tables should have glasses")
+	state.tasks=[{"id":"serve","partyId":"b","activityId":"server-delivery-seat-match","phaseIndex":1,
+		"context":{"meals":[{"slot":"house","id":"smash"},{"slot":"special","id":"salmon"}],
+		"drinks":[{"id":"lime"}],"handedOut":[0,2,1]}}]
+	view.update_snapshot(state)
+	if lead.meal or not lead.drinks or lead.cup.drink!="lime" or partner.drinks or not partner.meal:return fail("Partial handoffs crossed seats")
+	if partner.plate.mesh!=view.serving_trays.serving(state.tasks[0].context.meals[1]):return fail("Partial handoff changed the meal")
+	state.erase("tasks")
+	view.update_snapshot(state)
 	var away:Dictionary=diners.guests["a/0"]
+	var actors:={}
+	for id in diners.guests:actors[id]=diners.guests[id].actor
+	# Dish cycles and repairs happen during service. Even an actual change
+	# to the machine's model should leave every occupied table intact.
+	var machine:={"id":"machine","definitionId":"dish-machine","x":10,"y":5,"rotation":0,"wear":0}
+	state.layout.objects.append(machine)
+	view.update_snapshot(state)
+	var fixtures:=view.map_hash
+	machine.wear=17.25
+	view.update_snapshot(state)
+	if view.map_hash!=fixtures:return fail("Routine wear rebuilt the room")
+	machine.definitionId="dish-machine-high-temp"
+	view.update_snapshot(state)
+	if view.map_hash==fixtures:return fail("A changed fitting did not rebuild")
+	state.layout.objects.pop_back()
+	view.update_snapshot(state)
+	diners.sync(view,{"layout":state.layout})
+	diners.animate(view,.08)
+	for id in actors:
+		var guest:Dictionary=diners.guests[id]
+		if guest.actor!=actors[id] or guest.sit!=1. or guest.leaving or guest.path:return fail("Replayed entrance for "+id)
+	if lead.paper.lift!=1. or not away.plate.visible:return fail("Rebuild interrupted table service")
 	state.parties[0].servedDrinks=[{"id":"coffee","servedAt":1000,"emptyAt":61000}]
 	state.serverTime=9000
 	diners.sync(view,state)
@@ -86,10 +117,22 @@ func run() -> void:
 	view.update_snapshot(state)
 	for n in 60:diners.animate(view,.08)
 	if lead.paper.lift!=1. or partner.paper.lift!=1.:return fail("Greeting alone must leave menus up")
+	view.chatter.turn.emit(["b/0","b/1"],0,1.9)
+	if lead.has("turn") or partner.has("turn"):return fail("Conversation interrupted a menu")
 	state.tasks[0].context.drinkReady=true
 	view.update_snapshot(state)
 	for n in 60:diners.animate(view,.08)
 	if lead.paper.lift!=0. or partner.paper.lift!=0.:return fail("Diners ready before the greeting must set menus down")
+	var hand:int=lead.actor.bind.Hand_R[0]
+	var low:float=lead.actor.rig.get_bone_global_pose(hand).origin.y
+	view.chatter.turn.emit(["b/0","b/1"],0,1.9)
+	if not lead.get("turn",{}).get("speaking") or partner.get("turn",{}).get("speaking",true):
+		return fail("Voice did not reach the matching speaker and listener")
+	for n in 8:diners.animate(view,.08)
+	if lead.actor.rig.get_bone_global_pose(hand).origin.y<low+.065:return fail("Seated speaker never gestured")
+	if not lead.actor.position.is_equal_approx(lead.aim.origin):return fail("Chat moved a seated guest")
+	for n in 28:diners.animate(view,.08)
+	if lead.has("turn") or partner.has("turn"):return fail("Turn never relaxed")
 	state.tasks[0].phaseIndex=1
 	view.update_snapshot(state)
 	if not lead.paper.ready_to_order:return fail("A resumed drink order must keep menus down")
@@ -121,6 +164,25 @@ func run() -> void:
 	view.update_snapshot(state)
 	if lead.plate.mesh!=view.serving_trays.serving(state.parties[1].servedMeals[0]) or lead.plate.mesh==partner.plate.mesh:return fail("Lost individual orders")
 	if lead.cup.level!=0 or partner.cup.level!=3:return fail("Drink progress must be per seat")
+	# The first guest keeps their plate and both drinks stay at the table
+	# while the second guest's remake moves from the pass to their seat.
+	var kept=lead.plate.mesh
+	var replacement:Dictionary=state.parties[1].servedMeals[1]
+	diners.animate(view,.08)
+	state.parties[1].servedMeals[1]=null
+	var remake:={"recook":true,"reorderStage":"deliver","meals":[replacement],"handedOut":[0]}
+	state.tasks.append({"id":"remake","partyId":"b","activityId":"server-delivery-seat-match","phaseIndex":1,"context":remake})
+	view.update_snapshot(state)
+	if partner.plate.visible or partner.meal or not lead.meal or lead.plate.mesh!=kept:return fail("Returned meal did not clear just its seat")
+	if not lead.drinks or not partner.drinks:return fail("Dish return removed drinks")
+	remake.handedOut[0]=2
+	view.update_snapshot(state)
+	diners.animate(view,.08)
+	if not partner.plate.visible or partner.plate.mesh!=view.serving_trays.serving(replacement) or lead.plate.mesh!=kept:return fail("Recook went to the wrong seat")
+	state.tasks.pop_back()
+	state.parties[1].servedMeals[1]=replacement
+	view.update_snapshot(state)
+	if not partner.meal or partner.plate.mesh!=view.serving_trays.serving(replacement):return fail("Delivered remake vanished when the tray was cleared")
 	var glass=lead.cup
 	var other=partner.cup.mesh
 	state.parties[1].servedDrinks[0]={"id":"cola","servedAt":61000,"emptyAt":121000}
@@ -226,7 +288,7 @@ func run() -> void:
 	var drag:=InputEventMouseMotion.new()
 	drag.position=pivot+Vector2.RIGHT*34
 	grill._input(drag)
-	if not is_equal_approx(grill.turn_degrees,90.):return fail("Quarter turn missed")
+	if not is_zero_approx(grill.turn_degrees):return fail("Ordinary patties should not rotate")
 	var flips:=[]
 	grill.pan_pressed.connect(func():flips.append(true))
 	press.pressed=false
@@ -235,5 +297,5 @@ func run() -> void:
 	if flips:return fail("Rotating the meat also flipped it")
 	await process_frame
 	await process_frame
-	print("Guest walk-in, seating, dining, exit, training reservations and shared grill rotation passed.")
+	print("Guest walk-in, mid-meal joins, dish wear, room rebuilds, dining, exit and training reservations passed.")
 	quit()

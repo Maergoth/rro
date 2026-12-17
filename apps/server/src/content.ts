@@ -1,5 +1,7 @@
 import { itemMonthlyCents, furnitureUpkeep, furnitureRatings, floorRatings } from "./ratings.js";
 import {dishPitModel} from "./dish-machine.js";
+import {diningSets} from "./dining-tables.js";
+import {addFinishes} from "./finishes.js";
 import { mapLegacyGear } from "./ownership.js";
 import { gearStats } from "./gear-stats.js";
 import { compileWorkItems, EGG_TIMER_ID, type ShiftReward } from "./work-gear.js";
@@ -67,6 +69,8 @@ export function loadContent(dataRoot = resolve(process.cwd(), "packages/game-dat
     shiftRewards.push(...(equipmentCatalog.shiftRewards ?? []));
     for (const event of readOptional<SeasonalEventDefinition[]>(resolve(directory, "events.json"), [])) events.set(event.id, event);
   }
+
+  for(const item of diningSets)furniture.set(item.id,{...item,stats:{...item.stats}});
 
   // Historical art packs still describe a seventh "Owner" job. Ownership
   // comes solely from a restaurant record, never a selectable profession.
@@ -196,6 +200,7 @@ export function loadContent(dataRoot = resolve(process.cwd(), "packages/game-dat
     contentPacks: manifest.packs.map((pack) => ({ id: pack.id, enabled: pack.enabled, directory: pack.directory })),
   };
 
+  addFinishes(content.construction);
   for(const surface of content.construction.surfaces)Object.assign(surface,{ratings:floorRatings(surface.stats)});
   for (const role of content.roles.filter((item) => item.kind === "base")) {
     if (role.skills.length !== 28) throw new Error(`${role.id} must compile to exactly 28 V1 skills; got ${role.skills.length}.`);

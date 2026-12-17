@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="816" viewBox="0 0 100 68">
+  <rect x="0" y="0" width="100" height="68" fill="#efb290"/>
+  <ellipse cx="32" cy="26" rx="17" ry="17" fill="#ffedb6"/>
+  <path d="M0 33Q25 26 36 32L61 27L71 30L89 24L100 28V44H0" fill="#bb786d"/>
+  <path d="M0 32L28 37L62 33L79 29L100 32V68H0" fill="#5f7d79"/>
+  <path d="M4 42L43 38L29 42L54 44L13 45L33 48L6 50L56 52L20 52L44 54L11 56L23 52L0 51L0 43" fill="#eaa978"/>
+  <path fill="none" stroke="#5f3f39" stroke-width="1.3" stroke-linecap="round" d="M57 39L53 55H47 M61 40L68 49L62 56H59"/>
+  <path d="M37 19C63 19 59 25 50 29Q45 31 52 32Q63 30 82 46L58 44C47 43 38 35 44 29L51 23L36 23" fill="#fcf1ce"/>
+  <path d="M51 33C58 28 75 39 82 46L65 43Z M35 20Q42 14 59 20L44 19L47 21" fill="#40546a"/>
+  <path d="M49 34Q65 29 78 44L70 41L72 44L64 40L66 43Q51 41 49 34" fill="#8ea2a4"/>
+  <path d="M37 19L20 23L37 22L40 21Z" fill="#e08b34"/>
+  <ellipse cx="41" cy="20.5" rx="1.7" ry="1.7" fill="#e9a233"/>
+  <ellipse cx="41" cy="20.5" rx="0.85" ry="0.85" fill="#1c2638"/>
+  <path d="M0 40L8 58L4 34L13 56L23 46L18 60L45 68H0 M100 22L93 53L90 32L85 56L77 43L79 59L31 68H100" fill="#174345"/>
+  <g transform="translate(7 25) rotate(-6)">
+  <path fill="none" stroke="#294f41" stroke-width="1.3" stroke-linecap="round" d="M0 0V34"/>
+  <ellipse cx="0" cy="0" rx="1.9" ry="7" fill="#6e3e35"/>
+  </g>
+  <g transform="translate(16 39) rotate(17)">
+  <path fill="none" stroke="#294f41" stroke-width="1.3" stroke-linecap="round" d="M0 0V34"/>
+  <ellipse cx="0" cy="0" rx="1.9" ry="7" fill="#6e3e35"/>
+  </g>
+  <g transform="translate(91 16) rotate(10)">
+  <path fill="none" stroke="#294f41" stroke-width="1.3" stroke-linecap="round" d="M0 0V34"/>
+  <ellipse cx="0" cy="0" rx="1.9" ry="7" fill="#6e3e35"/>
+  </g>
+  <g transform="translate(84 24) rotate(-6)">
+  <path fill="none" stroke="#294f41" stroke-width="1.3" stroke-linecap="round" d="M0 0V34"/>
+  <ellipse cx="0" cy="0" rx="1.9" ry="7" fill="#6e3e35"/>
+  </g>
+  <g transform="translate(96 31) rotate(7)">
+  <path fill="none" stroke="#294f41" stroke-width="1.3" stroke-linecap="round" d="M0 0V34"/>
+  <ellipse cx="0" cy="0" rx="1.9" ry="7" fill="#6e3e35"/>
+  </g>
+</svg>

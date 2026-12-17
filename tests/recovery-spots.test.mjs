@@ -29,6 +29,21 @@ test("every generated floor retains its reachable aisles and both physical recov
     }
     const map=collisionMap(layout,registry);
     const {x,y,edge}=cold.door,[dx,dy]=direction[edge];
+    if(layout.width>24){
+      const [w,h]=({40:[6,6],52:[9,7],68:[12,9]})[layout.width];
+      assert.deepEqual([cold.x,cold.y,cold.width,cold.height],[layout.width-w,3,w,h],id);
+      assert.deepEqual([edge,x,y],["north",cold.x+Math.floor(w/2)+.5,3.5]);
+      for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+        const cell=access.index(cold.x+i,cold.y+j);
+        const shelf=i===0 || i===w-1 || j===h-1;
+        assert.equal(!!access.reached[cell],!shelf,id);
+        assert.equal(!!(map.cells[cell]&16),shelf,id);
+      }
+      const center=move(map,x,y,0,1,Math.floor(h/2));
+      assert.ok(center.y>cold.y+h/2-.6);
+      assert.ok(move(map,center.x,center.y,1,0,w).x<=cold.x+w-1);
+      assert.ok(move(map,center.x,center.y,0,1,h).y<=cold.y+h-1);
+    }
     assert.equal(recoverySpot(layout,x+dx,y+dy),null);
     const inside=move(map,x+dx,y+dy,-dx,-dy,2);
     assert.equal(recoverySpot(layout,inside.x,inside.y),"walkIn");

@@ -49,6 +49,18 @@ func run() -> void:
 		if not area.door.global_position.is_equal_approx(center+normal*(span*.5)):return fail("Wrong door for "+edge)
 		var bin:=view.dressing.get_node("DumpsterPad") as Node3D
 		if not bin.global_basis.z.is_equal_approx(-normal):return fail("Wrong dumpster face for "+edge)
+	frame.layout.walkIn={"x":1,"y":0,"width":12,"height":9,"door":{"x":7.5,"y":8.5,"edge":"south"}}
+	frame.drawers=[{"kind":"protein","items":[{"reserve":838,"space":2}]},{"kind":"produce","items":[{"id":"tomato","reserve":323,"space":2}]}]
+	frame.pantry=[{"ingredient":"basil","whole":100}]
+	frame.wholeStock=[{"units":35}]
+	view.update_snapshot(frame)
+	var cases:MultiMesh=area.racks.bins["case"]
+	if cases.visible_instance_count!=27:return fail("Incorrect shelf stock")
+	camera(Vector3(3.7,1.55,4.2),Vector3(3.3,1.15,.3))
+	await display("flagship-walk-in")
+	frame.drawers[0].items[0].reserve=0
+	view.update_snapshot(frame)
+	if area.racks.bins["case"]!=cases or cases.visible_instance_count!=0:return fail("Pickup should change cases in place")
 	frame.layout.walkIn=null
 	frame.layout.dumpster=null
 	view.update_snapshot(frame)

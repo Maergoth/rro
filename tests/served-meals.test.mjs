@@ -31,7 +31,13 @@ test("the seated dish changes only after handoff, keeps the recipe, and leaves w
   add(7,{sentBack:true,menuId:"house"});
   assert.deepEqual(meal(),[{menuId:"special",side:"Salad"},delivered]);
   add(8,{quantity:2,seatPlan:{targets:[2,1]},servingDetails:delivered,orderSide:"Onion rings",secondSide:"Side salad"});
-  assert.deepEqual(meal(),[{...delivered,sideSlot:"salad",side:"salad"},delivered]);
+  const second={...delivered,sideSlot:"salad",side:"salad",modifiers:[]};
+  assert.deepEqual(meal(),[second,delivered]);
+  add(null,{partialDelivery:true,servedAt:9,quantity:2,servedPlaces:[2],menuId:"special",seatPlan:{targets:[1,2]}},"expired");
+  assert.equal(meal()[1].menuId,"special");
+  assert.deepEqual(meal()[0],second);
+  add(10,{recook:true,replacing:[2],quantity:1,seatPlan:{targets:[1]},servingDetails:delivered,orderSide:"Side salad"});
+  assert.deepEqual(meal()[0],second);
   db.exec("UPDATE parties SET unbussed_covers=0");
   assert.equal(meal(),undefined);
 });

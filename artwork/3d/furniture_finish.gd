@@ -3,17 +3,19 @@ extends RefCounted
 ## from tools/art/studio.mjs, even when several solids share one draw call.
 ## Pick a finish once per vertex and project in model space so the grain
 ## stays on a chair as it slides out and turns with rotated counters.
+const Steel = preload("brushed_steel.gd")
 
 static func create(library, dining: bool, original: ShaderMaterial) -> ShaderMaterial:
 	if not library._shaders.has("furniture"):
 		var shader:=Shader.new()
-		shader.code="shader_type spatial;\n"+("#define NORMALS\n" if library.level>=2 else "")+CODE
+		shader.code="shader_type spatial;\n"+("#define NORMALS\n" if library.level>=2 else "")+Steel.CODE+CODE
 		library._shaders.furniture=shader
 	var paint:=ShaderMaterial.new()
 	paint.shader=library._shaders.furniture
 	paint.resource_name=original.resource_name
 	paint.set_shader_parameter("dining",dining)
 	paint.set_shader_parameter("alloy",original.resource_name=="Alloy")
+	paint.set_shader_parameter("worktop",original.resource_name=="Worktop")
 	paint.set_shader_parameter("metal",original.get_shader_parameter("metal"))
 	paint.set_shader_parameter("finish",original.get_shader_parameter("finish"))
 	for kind in ["timber","woven","steel","glazed"]:
@@ -24,7 +26,6 @@ static func create(library, dining: bool, original: ShaderMaterial) -> ShaderMat
 
 const CODE := """
 uniform bool dining;
-uniform bool alloy;
 uniform float metal;
 uniform float finish;
 uniform sampler2D timber : filter_linear_mipmap_anisotropic, repeat_enable;
@@ -39,11 +40,15 @@ void vertex(){
 	pos=VERTEX;
 	axis_normal=NORMAL;
 	vec3 rgb=clamp(COLOR.rgb,vec3(0.0),vec3(1.0));
+	steel_grade=steel_pigment(rgb);
 	vec3 swatch=255.0*mix(rgb*12.92,1.055*pow(rgb,vec3(1.0/2.4))-.055,step(vec3(.0031308),rgb));
 	// Keep plating, plant leaves, produce, displays and button colors intact.
 	// The tolerance covers byte quantization of the imported linear colors.
 	kind=0;
-	if(alloy || distance(swatch,vec3(58.,65.,73.))<6.0)kind=2;
+	if(worktop){
+		COLOR.rgb=worktop_linear(rgb);
+		kind=steel_grade>0?2:0;
+	}else if(alloy || distance(swatch,vec3(58.,65.,73.))<6.0)kind=2;
 	else if(distance(swatch,vec3(114.,64.,42.))<6.0 ||
 		distance(swatch,vec3(195.,136.,78.))<6.0 ||
 		distance(swatch,vec3(223.,171.,120.))<6.0 ||
@@ -71,6 +76,7 @@ void fragment(){
 	float distance_m=abs(PROJECTION_MATRIX[3].w)<.5?length(VERTEX):1800./(abs(PROJECTION_MATRIX[1].y)*VIEWPORT_SIZE.y);
 	float visibility=1.-smoothstep(2.4,6.0,distance_m);
 	float matte=finish;
+	float grain=0.;
 	if(kind!=0 && visibility>.001){
 		// Only turn the timber on narrow upright pieces. A wide tabletop
 		// keeps its grain aligned with the front edge.
@@ -94,6 +100,13 @@ void fragment(){
 		}else if(kind==2){
 			data=textureGrad(steel,uv,du,dv).rgb;
 			strength=.21;tint=.34;matte=alloy?.36:.46;
+			if(steel_grade>0){
+				// Keep the fine directional milling in the highlight without
+				// turning a broad panel's reflected image into rippled water.
+				grain=(data.b-.53)*visibility;
+				strength=steel_grade==2?.045:.105;
+				tint=steel_grade==2?.11:.23;
+			}
 		}else if(kind==3){
 			data=textureGrad(woven,uv,du,dv).rgb;
 			strength=.57;tint=.51;matte=.87;
@@ -118,5 +131,7 @@ void fragment(){
 	ALBEDO=base;
 	METALLIC=metal;
 	ROUGHNESS=clamp(matte,.25,1.);
+	polish_steel(steel_grade,grain,METALLIC,ROUGHNESS);
+	EMISSION=steel_bounce(steel_grade,VERTEX,NORMAL,VIEW,INV_VIEW_MATRIX);
 }
 """

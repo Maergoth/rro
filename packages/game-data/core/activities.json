@@ -1146,6 +1146,526 @@
       ]
     },
     {
+      "id": "bartender-pour",
+      "roleId": "bartender",
+      "label": "Measure a pour",
+      "grammar": "precision",
+      "lane": "now",
+      "priority": 70,
+      "description": "Measure a pour uses live restaurant state, can partially fail, and produces a crew or business consequence.",
+      "phases": [
+        {
+          "id": "setup",
+          "prompt": "Select the correct tool and working setup.",
+          "actions": [
+            "safe-setup",
+            "fast-setup"
+          ]
+        },
+        {
+          "id": "execute",
+          "prompt": "Perform the controlled gesture.",
+          "actions": [
+            "controlled-pass",
+            "force-pass"
+          ]
+        },
+        {
+          "id": "inspect",
+          "prompt": "Inspect and correct before handoff.",
+          "actions": [
+            "inspect-result",
+            "send-unchecked"
+          ]
+        }
+      ],
+      "successActions": [
+        "safe-setup",
+        "controlled-pass",
+        "inspect-result"
+      ],
+      "riskActions": [
+        "fast-setup",
+        "force-pass",
+        "send-unchecked"
+      ],
+      "tags": [
+        "bartender",
+        "precision",
+        "now",
+        "authoritative",
+        "recoverable"
+      ]
+    },
+    {
+      "id": "bartender-mix",
+      "roleId": "bartender",
+      "label": "Mix a drink",
+      "grammar": "process",
+      "lane": "now",
+      "priority": 71,
+      "description": "Mix a drink uses live restaurant state, can partially fail, and produces a crew or business consequence.",
+      "phases": [
+        {
+          "id": "setup",
+          "prompt": "Set safe starting conditions.",
+          "actions": [
+            "calibrate",
+            "start-cold"
+          ]
+        },
+        {
+          "id": "control",
+          "prompt": "Monitor and adjust concurrent state.",
+          "actions": [
+            "controlled-adjust",
+            "max-control"
+          ]
+        },
+        {
+          "id": "verify",
+          "prompt": "Verify completion before release.",
+          "actions": [
+            "verify-release",
+            "release-early"
+          ]
+        }
+      ],
+      "successActions": [
+        "calibrate",
+        "controlled-adjust",
+        "verify-release"
+      ],
+      "riskActions": [
+        "start-cold",
+        "max-control",
+        "release-early"
+      ],
+      "tags": [
+        "bartender",
+        "process",
+        "now",
+        "authoritative",
+        "recoverable"
+      ]
+    },
+    {
+      "id": "bartender-garnish",
+      "roleId": "bartender",
+      "label": "Finish a drink",
+      "grammar": "precision",
+      "lane": "now",
+      "priority": 72,
+      "description": "Finish a drink uses live restaurant state, can partially fail, and produces a crew or business consequence.",
+      "phases": [
+        {
+          "id": "setup",
+          "prompt": "Select the correct tool and working setup.",
+          "actions": [
+            "safe-setup",
+            "fast-setup"
+          ]
+        },
+        {
+          "id": "execute",
+          "prompt": "Perform the controlled gesture.",
+          "actions": [
+            "controlled-pass",
+            "force-pass"
+          ]
+        },
+        {
+          "id": "inspect",
+          "prompt": "Inspect and correct before handoff.",
+          "actions": [
+            "inspect-result",
+            "send-unchecked"
+          ]
+        }
+      ],
+      "successActions": [
+        "safe-setup",
+        "controlled-pass",
+        "inspect-result"
+      ],
+      "riskActions": [
+        "fast-setup",
+        "force-pass",
+        "send-unchecked"
+      ],
+      "tags": [
+        "bartender",
+        "precision",
+        "now",
+        "authoritative",
+        "recoverable"
+      ]
+    },
+    {
+      "id": "bartender-blend",
+      "roleId": "bartender",
+      "label": "Blend a frozen drink",
+      "grammar": "precision",
+      "lane": "now",
+      "priority": 73,
+      "description": "Blend a frozen drink uses live restaurant state, can partially fail, and produces a crew or business consequence.",
+      "phases": [
+        {
+          "id": "setup",
+          "prompt": "Select the correct tool and working setup.",
+          "actions": [
+            "safe-setup",
+            "fast-setup"
+          ]
+        },
+        {
+          "id": "execute",
+          "prompt": "Perform the controlled gesture.",
+          "actions": [
+            "controlled-pass",
+            "force-pass"
+          ]
+        },
+        {
+          "id": "inspect",
+          "prompt": "Inspect and correct before handoff.",
+          "actions": [
+            "inspect-result",
+            "send-unchecked"
+          ]
+        }
+      ],
+      "successActions": [
+        "safe-setup",
+        "controlled-pass",
+        "inspect-result"
+      ],
+      "riskActions": [
+        "fast-setup",
+        "force-pass",
+        "send-unchecked"
+      ],
+      "tags": [
+        "bartender",
+        "precision",
+        "now",
+        "authoritative",
+        "recoverable"
+      ]
+    },
+    {
+      "id": "bartender-ice",
+      "roleId": "bartender",
+      "label": "Load the blender",
+      "grammar": "process",
+      "lane": "next",
+      "priority": 54,
+      "description": "Load the blender uses live restaurant state, can partially fail, and produces a crew or business consequence.",
+      "phases": [
+        {
+          "id": "setup",
+          "prompt": "Set safe starting conditions.",
+          "actions": [
+            "calibrate",
+            "start-cold"
+          ]
+        },
+        {
+          "id": "control",
+          "prompt": "Monitor and adjust concurrent state.",
+          "actions": [
+            "controlled-adjust",
+            "max-control"
+          ]
+        },
+        {
+          "id": "verify",
+          "prompt": "Verify completion before release.",
+          "actions": [
+            "verify-release",
+            "release-early"
+          ]
+        }
+      ],
+      "successActions": [
+        "calibrate",
+        "controlled-adjust",
+        "verify-release"
+      ],
+      "riskActions": [
+        "start-cold",
+        "max-control",
+        "release-early"
+      ],
+      "tags": [
+        "bartender",
+        "process",
+        "next",
+        "authoritative",
+        "recoverable"
+      ]
+    },
+    {
+      "id": "bartender-restock",
+      "roleId": "bartender",
+      "label": "Restock the bar",
+      "grammar": "allocation",
+      "lane": "next",
+      "priority": 55,
+      "description": "Restock the bar uses live restaurant state, can partially fail, and produces a crew or business consequence.",
+      "phases": [
+        {
+          "id": "forecast",
+          "prompt": "Read available resources and upcoming obligations.",
+          "actions": [
+            "forecast",
+            "spend-now"
+          ]
+        },
+        {
+          "id": "tradeoff",
+          "prompt": "Choose the tradeoff that protects the stated goal.",
+          "actions": [
+            "balanced-commit",
+            "overcommit"
+          ]
+        },
+        {
+          "id": "review",
+          "prompt": "Set a follow-up condition and reserve.",
+          "actions": [
+            "set-review",
+            "forget"
+          ]
+        }
+      ],
+      "successActions": [
+        "forecast",
+        "balanced-commit",
+        "set-review"
+      ],
+      "riskActions": [
+        "spend-now",
+        "overcommit",
+        "forget"
+      ],
+      "tags": [
+        "bartender",
+        "allocation",
+        "next",
+        "authoritative",
+        "recoverable"
+      ]
+    },
+    {
+      "id": "bartender-clean",
+      "roleId": "bartender",
+      "label": "Wipe down the well",
+      "grammar": "process",
+      "lane": "prevent",
+      "priority": 36,
+      "description": "Wipe down the well uses live restaurant state, can partially fail, and produces a crew or business consequence.",
+      "phases": [
+        {
+          "id": "setup",
+          "prompt": "Set safe starting conditions.",
+          "actions": [
+            "calibrate",
+            "start-cold"
+          ]
+        },
+        {
+          "id": "control",
+          "prompt": "Monitor and adjust concurrent state.",
+          "actions": [
+            "controlled-adjust",
+            "max-control"
+          ]
+        },
+        {
+          "id": "verify",
+          "prompt": "Verify completion before release.",
+          "actions": [
+            "verify-release",
+            "release-early"
+          ]
+        }
+      ],
+      "successActions": [
+        "calibrate",
+        "controlled-adjust",
+        "verify-release"
+      ],
+      "riskActions": [
+        "start-cold",
+        "max-control",
+        "release-early"
+      ],
+      "tags": [
+        "bartender",
+        "process",
+        "prevent",
+        "authoritative",
+        "recoverable"
+      ]
+    },
+    {
+      "id": "bartender-glassware",
+      "roleId": "bartender",
+      "label": "Rack glasses",
+      "grammar": "packing",
+      "lane": "prevent",
+      "priority": 37,
+      "description": "Rack glasses uses live restaurant state, can partially fail, and produces a crew or business consequence.",
+      "phases": [
+        {
+          "id": "sort",
+          "prompt": "Group items by compatibility and destination.",
+          "actions": [
+            "sort-compatible",
+            "mix-all"
+          ]
+        },
+        {
+          "id": "place",
+          "prompt": "Place for balance, access, and clearance.",
+          "actions": [
+            "place-balanced",
+            "pack-tight"
+          ]
+        },
+        {
+          "id": "verify",
+          "prompt": "Verify stability and downstream use.",
+          "actions": [
+            "verify-load",
+            "move-now"
+          ]
+        }
+      ],
+      "successActions": [
+        "sort-compatible",
+        "place-balanced",
+        "verify-load"
+      ],
+      "riskActions": [
+        "mix-all",
+        "pack-tight",
+        "move-now"
+      ],
+      "tags": [
+        "bartender",
+        "packing",
+        "prevent",
+        "authoritative",
+        "recoverable"
+      ]
+    },
+    {
+      "id": "bartender-pickup",
+      "roleId": "bartender",
+      "label": "Pick up a round",
+      "grammar": "packing",
+      "lane": "now",
+      "priority": 78,
+      "description": "Pick up a round uses live restaurant state, can partially fail, and produces a crew or business consequence.",
+      "phases": [
+        {
+          "id": "sort",
+          "prompt": "Group items by compatibility and destination.",
+          "actions": [
+            "sort-compatible",
+            "mix-all"
+          ]
+        },
+        {
+          "id": "place",
+          "prompt": "Place for balance, access, and clearance.",
+          "actions": [
+            "place-balanced",
+            "pack-tight"
+          ]
+        },
+        {
+          "id": "verify",
+          "prompt": "Verify stability and downstream use.",
+          "actions": [
+            "verify-load",
+            "move-now"
+          ]
+        }
+      ],
+      "successActions": [
+        "sort-compatible",
+        "place-balanced",
+        "verify-load"
+      ],
+      "riskActions": [
+        "mix-all",
+        "pack-tight",
+        "move-now"
+      ],
+      "tags": [
+        "bartender",
+        "packing",
+        "now",
+        "authoritative",
+        "recoverable"
+      ]
+    },
+    {
+      "id": "bartender-service",
+      "roleId": "bartender",
+      "label": "Read a bar order",
+      "grammar": "memory",
+      "lane": "now",
+      "priority": 79,
+      "description": "Read a bar order uses live restaurant state, can partially fail, and produces a crew or business consequence.",
+      "phases": [
+        {
+          "id": "encode",
+          "prompt": "Encode positions, modifiers, and exceptions.",
+          "actions": [
+            "encode",
+            "skim"
+          ]
+        },
+        {
+          "id": "execute",
+          "prompt": "Apply the remembered state in order.",
+          "actions": [
+            "ordered-recall",
+            "approximate"
+          ]
+        },
+        {
+          "id": "verify",
+          "prompt": "Verify the high-risk detail.",
+          "actions": [
+            "verify",
+            "trust-memory"
+          ]
+        }
+      ],
+      "successActions": [
+        "encode",
+        "ordered-recall",
+        "verify"
+      ],
+      "riskActions": [
+        "skim",
+        "approximate",
+        "trust-memory"
+      ],
+      "tags": [
+        "bartender",
+        "memory",
+        "now",
+        "authoritative",
+        "recoverable"
+      ]
+    },
+    {
       "id": "server-party-pre-read",
       "roleId": "server",
       "label": "Party Pre-Read",

@@ -113,6 +113,9 @@ test("a player can take over at the stand and release the escort at a different 
   const host=tick().dutySlots.find(s=>s.npc?.activityId===ticket.activityId);
   assert.ok(host && live.paths.at(id,host.id,"host-stand"));
   assert.equal(live.coworkers.leading(id,host.id),false);
+  const {layout}=snap();
+  const stand=layout.interactionPoints[layout.objects.find(o=>o.definitionId==="host-stand").id][0];
+  db.prepare("UPDATE shift_presences SET position_x=?,position_y=? WHERE character_id=?").run(stand.x,stand.y,account.characterId);
   const {challenge}=send("task.claim",{visual:true});
   const choice=challenge.seating.choices.find(c=>c.object!==party.tableObjectId);
   send("task.action",{phase:0,escort:"lead",tableCode:choice.code});
@@ -164,6 +167,9 @@ test("live servers collect from the bar and pass, carry each order, serve at the
           assert.ok(guest.servedDrinkId);
           const pour=db.prepare("SELECT created_at,completed_at FROM service_tasks WHERE party_id=? AND activity_id='server-beverage-discovery'").get(party.id);
           assert.ok(pour.completed_at-pour.created_at>=19_000);
+          const first=db.prepare("SELECT state,created_at FROM service_tasks WHERE party_id=? AND activity_id='server-seat-order' ORDER BY created_at LIMIT 1").get(party.id);
+          assert.equal(first.created_at,db.prepare("SELECT completed_at FROM service_tasks WHERE id=?").get(task).completed_at);
+          assert.notEqual(first.state,"dining","menu browsing already ran after seating");
         }
         // After the staged starter the same server can stay to take the
         // pending order. They must leave after that conversation, too.
@@ -286,6 +292,8 @@ test("the prep cook walks to the board, spends time on each cut, then goes to fi
 
 test("a cook tends the actual griddle and cannot turn a burger from the prep board",t=>{
   const {db,live,id,party,venue,tick,snap}=floor(t);
+  // Isolate hot work. The walk-in round trip has its own regression.
+  db.prepare("UPDATE protein_lots SET drawer_qty=4 WHERE restaurant_id=? AND protein='patty'").run(venue);
   db.prepare("UPDATE service_tasks SET state='expired' WHERE service_shift_id=?").run(id);
   const grill=db.prepare("UPDATE object_instances SET definition_id='plancha-commercial' WHERE restaurant_id=? AND definition_id='range' RETURNING id").get(venue);
   const job=live.createTask(id,"cook-heat-control",party.id,null,{menuId:"house",quantity:1,course:1});

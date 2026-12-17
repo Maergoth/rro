@@ -66,11 +66,11 @@ test("five friends choose builds before purchase, cover different seats together
     assert.equal(payload.character.cashCents,500_000);
     await api(i,"character/set-region",{regionId});
     const build=await api(i,"character/train",starter(originals[i]));
-    // The founder bikes to save the down payment. The rest spend the full starting budget.
+    // The founder bikes to save the down payment. The rest buy a city car.
     const car=i===0 ? null : payload.character.firstCars[0];
     const price=car?.priceCents??0;
     const driver=await api(i,"character/starting-car",car?{sku:car.sku}:{bike:true});
-    assert.equal(driver.cashCents,reg.startingCashCents-100_000-price);
+    assert.equal(driver.cashCents,reg.startingCashCents-price);
     if(car)assert.ok(driver.cashCents>=0 && driver.cashCents<=100_000);
     return {...build,price};
   }));
@@ -96,7 +96,7 @@ test("five friends choose builds before purchase, cover different seats together
     const player=(await api(i,"bootstrap")).character;
     assert.equal(player.training.classLabel,init[i].classLabel);
     wallets.push(player.cashCents);
-    assert.equal(player.cashCents,reg.startingCashCents-100_000-init[i].price-(i===0?Math.ceil(inn.priceCents/5):0));
+    assert.equal(player.cashCents,reg.startingCashCents-init[i].price-(i===0?Math.ceil(inn.priceCents/5):0));
     if(i===2)await api(i,"shifts/"+shift.id+"/join",{kind:"employee",roleId:"chef"},"POST",409);
     const joined=await api(i,"shifts/"+shift.id+"/join",{kind:"employee",roleId:roles[i]});
     assert.equal(joined.roleId,roles[i]);
@@ -247,13 +247,13 @@ test("a deferred cocktail on the food tray is billed exactly once at the seated 
   assert.deepEqual(orderTotals(db,shift),{sales:cents,supplies:Math.round(.8*cents)});
 });
 
-test("all actions have a primary, 12 active examples and 168 passives across 24 paths, no starter rerolls or point leakage",t=>{
+test("all actions have a primary, 12 active examples and 196 passives across 28 paths, no starter rerolls or point leakage",t=>{
   const {db,id}=room(t);
   assert.deepEqual([...actionNode.keys()].sort(),reg.content.activities.map(a=>a.id).sort());
   const nodes=skillWeb(db,reg,id);
-  assert.equal(nodes.length,24);
+  assert.equal(nodes.length,28);
   assert(nodes.every(n=>n.ids.length>0));
-  assert.equal(nodes.flatMap(n=>n.perks).length,180);
+  assert.equal(nodes.flatMap(n=>n.perks).length,208);
   assert.equal(Object.values(abilities).flat().length,12);
   const choice=starter("server");
   assert.throws(()=>train(db,reg,id,{...choice,strengths:["intellect","intellect"]}),/five stat points/);

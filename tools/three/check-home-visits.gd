@@ -1,0 +1,166 @@
+extends SceneTree
+
+class Client:
+	extends "res://scripts/main.gd"
+	var token:String
+	func _ready() -> void:
+		api=RroApiClient.new()
+		api.server_url=OS.get_environment("RRO_TEST_URL")
+		api.session_token=token
+		add_child(api)
+		sound.library.clear()
+		theme=make_theme()
+		api.get_json("/v1/bootstrap",func(ok:bool,response:Dictionary,_code:int):
+			assert(ok)
+			bootstrap=response)
+	func exit_home_to_street(owner_id:String,region_id:String,site_id:="") -> void:
+		set_meta("address",[owner_id,region_id,site_id])
+	func choose_trip(destination:Dictionary,direct:Callable) -> void:
+		assert(destination.kind=="home" and destination.ownerId and destination.id)
+		direct.call()
+
+func _initialize() -> void:
+	if not OS.get_environment("RRO_TEST_URL").begins_with("http://127.0.0.1:"):
+		quit(1)
+		return
+	run.call_deferred()
+
+func connect_client(token:String):
+	var client:=Client.new()
+	client.token=OS.get_environment(token)
+	root.add_child(client)
+	while client.bootstrap.is_empty():await process_frame
+	client.show_market_screen()
+	client.career_view.controls.Homes.pressed.emit()
+	var market=client.career_view.housing_window
+	while market.loading:await process_frame
+	return market
+
+func shot(label:String) -> void:
+	if DisplayServer.get_name()=="headless":return
+	for i in 4:await process_frame
+	await RenderingServer.frame_post_draw
+	assert(root.get_texture().get_image().save_png("res://../../run/visits-client/"+label+".png")==OK)
+
+func press_wheel(room,button:MouseButton) -> void:
+	var event:=InputEventMouseButton.new()
+	event.pressed=true
+	event.button_index=button
+	room._input(event)
+
+func run() -> void:
+	root.content_scale_size=Vector2i(1600,900)
+	root.content_scale_mode=Window.CONTENT_SCALE_MODE_VIEWPORT
+	var host=await connect_client("RRO_TEST_OWNER")
+	var friend=await connect_client("RRO_TEST_FRIEND")
+	var guest_id:String=friend.game.bootstrap.character.id
+	var owner_id:String=host.game.bootstrap.character.id
+	friend.controls.visits.pressed.emit()
+	while friend.visits.busy:await process_frame
+	host.controls.visits.pressed.emit()
+	while host.visits.busy:await process_frame
+	host.visits.code_input.text=friend.visits.contacts.code
+	host.visits.controls.invite.pressed.emit()
+	while host.visits.busy:await process_frame
+	assert(host.visits.contacts.friends[0].access=="invite")
+	friend.visits.controls.refresh.pressed.emit()
+	while friend.visits.busy:await process_frame
+	assert(friend.visits.controls.homes.has(owner_id))
+	await shot("invitations")
+	host.visits.controls.back.pressed.emit()
+	host.controls.visit.pressed.emit()
+	while host.busy:await process_frame
+	var resident=host.builder
+	resident.view.motion.position=Vector2(4.5,3.5)
+	resident.view.yaw=PI
+	resident.view.eye_camera()
+	await create_timer(.32).timeout
+	friend.visits.controls.homes[owner_id].visit.pressed.emit()
+	while friend.busy:await process_frame
+	var room=friend.builder
+	assert(room.guest and not room.can_move and not room.catalog.visible)
+	assert(room.view.actors.has(owner_id))
+	while not resident.view.actors.has(guest_id):await process_frame
+	assert(not room.nav.save.visible and not room.controls.store.visible)
+	room.pick(room.draft.plan.objects[0])
+	assert(not room.piece)
+	room.view.pitch=-.07
+	room.view.eye_camera()
+	await shot("visiting")
+	resident.unlock()
+	resident.nav.visitors.pressed.emit()
+	while host.visits.busy:await process_frame
+	assert(host.visits.contacts.friends[0].here)
+	host.visits.controls.friends[guest_id].move.pressed.emit()
+	while host.visits.busy or not room.can_move:await process_frame
+	host.visits.controls.friends[guest_id].key.pressed.emit()
+	while host.visits.busy or room.admission!="key":await process_frame
+	host.game.move_to_front()
+	await shot("visitors")
+	host.visits.controls.back.pressed.emit()
+	assert(not room.building)
+	room.start_build()
+	room.capture()
+	room.pick(room.draft.plan.objects[0])
+	if room.looking:
+		press_wheel(room,MOUSE_BUTTON_WHEEL_UP)
+		assert(room.piece.rotation==90)
+		press_wheel(room,MOUSE_BUTTON_WHEEL_DOWN)
+		assert(room.piece.rotation==0)
+	room.cancel()
+	room.switch_view(false)
+	await process_frame
+	room.pointer=room.pixel(Vector2(.5,.5))
+	room.pick(room.draft.plan.objects[0])
+	room.pointer=room.pixel(resident.view.motion.position)
+	room.aim()
+	assert(room.issue=="Someone is standing there.",room.issue)
+	room.floor_buttons[1].pressed.emit()
+	assert(room.draft.level==1 and not room.view.actors.has(owner_id))
+	await create_timer(.62).timeout
+	assert(not resident.view.actors.has(guest_id))
+	room.pointer=room.pixel(resident.view.motion.position)
+	room.aim()
+	assert(not room.issue,room.issue)
+	room.pointer=room.pixel(Vector2(3.5,1.5))
+	room.aim()
+	assert(not room.issue,room.issue)
+	room.click(true)
+	assert(room.draft.dirty())
+	room.save()
+	while room.pending:await process_frame
+	assert(not room.draft.dirty(),room.notice)
+	while resident.draft.state.version!=room.draft.state.version:await process_frame
+	assert(resident.draft.plan.objects.is_empty())
+	assert(resident.draft.floors[1].objects[0].x==3)
+	room.unlock()
+	room.back()
+	while not friend.visits or friend.visits.busy:await process_frame
+	assert(friend.visits.controls.homes.has(owner_id))
+	friend.visits.controls.homes[owner_id].visit.pressed.emit()
+	while friend.busy:await process_frame
+	room=friend.builder
+	assert(room.can_move and room.draft.level==0 and room.draft.floors[1].objects[0].x==3)
+	room.start_build()
+	resident.nav.visitors.pressed.emit()
+	while host.visits.busy:await process_frame
+	host.visits.controls.friends[guest_id].move.pressed.emit()
+	while host.visits.busy or room.can_move:await process_frame
+	assert(not room.nav.save.visible)
+	host.visits.controls.friends[guest_id].revoke.pressed.emit()
+	while host.visits.busy or friend.builder!=null:await process_frame
+	while friend.loading:await process_frame
+	assert(friend.status.text!="")
+	host.visits.controls.back.pressed.emit()
+	resident.view.return_to_door()
+	resident.view.yaw=PI
+	resident.view.eye_camera()
+	assert(resident.view.aiming_at_exit())
+	resident.exit_to_street()
+	assert(host.game.get_meta("address")[0]==owner_id)
+	await create_timer(.35).timeout
+	host.game.queue_free()
+	friend.game.queue_free()
+	await process_frame
+	print("Two-client visits verified")
+	quit()

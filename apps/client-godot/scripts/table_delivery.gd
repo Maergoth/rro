@@ -2,6 +2,7 @@ extends "res://scripts/pass_station.gd"
 ## Seat identities match the order pad. Only a submitted correction has
 ## destinations, so there are no pre-serve recipient marks to inspect.
 const Diner=preload("res://scripts/serving_diner.gd")
+signal handed_out(seats:Array)
 var guests:Array=[]
 var by_seat:Dictionary={}
 var placements:Array[int]=[]
@@ -12,6 +13,7 @@ var slot_width:=186.
 
 func setup(challenge:Dictionary,phase:int) -> void:
 	super.setup(challenge,phase)
+	by_seat.clear()
 	guests=ticket.serving.seats
 	var top:=ceili(guests.size()*.5)
 	slot_width=minf(186.,630./top)
@@ -24,22 +26,43 @@ func setup(challenge:Dictionary,phase:int) -> void:
 			"mat":Vector2(x,163 if above else 293)}
 	placements.resize(food.size())
 	placements.fill(0)
-	instruction="Drag each item to the guest who ordered it. You can move it before serving."
-	carry=UI.button(self,Rect2(23,389,250,50),"Serve the table",_deliver,19)
+	var saved:Array=challenge.get("handedOut",[])
+	if saved.size()==food.size():placements.assign(saved)
+	instruction="Drag each item to its guest. Each handoff is final."
+	if ticket.get("drinkCount") and food.size()==guests.size() and food.size()>1:
+		instruction="Drag one glass to each guest. Each handoff is final."
+	carry=UI.button(self,Rect2(23,389,250,50),"Continue",_deliver,19)
+	carry.tooltip_text="Keep the rest on your tray and return to the floor."
 	UI.skin(carry,SEA,SEA,Color("13908b"),25)
 	carry.add_theme_stylebox_override("disabled",UI.box(Color("d3e7eb"),Color.TRANSPARENT,25))
 	carry.add_theme_color_override("font_disabled_color",MUTED)
-	carry.disabled=true
+	carry.disabled=not started_serving()
+	carry.visible=food.size()>1
+
+func started_serving() -> bool:
+	return placements.count(0)<placements.size()
+
+func _available_seat(p:Vector2) -> int:
+	var seat:=_at(p)
+	if seat and guests.size()>1:
+		for i in placements.size():
+			if placements[i]==seat and food[i].kind==food[source].kind:return 0
+	return seat
 
 func set_orders(_rows:Array,_id:String,_server_time:int) -> void:
 	# This station has left the pass.
 	set_process(false)
 
 func _card(i:int) -> Rect2:
+	if food.size()>3:
+		var cols:=ceili(sqrt(food.size()))
+		var span:=252./cols
+		return Rect2(23.+(i%cols)*span,86.+floorf(float(i)/cols)*span,span-5,span-5)
 	var stride:=minf(160.,312./food.size())
 	return Rect2(23,211.+(i-food.size()*.5)*stride,250,stride-7)
 
 func source_at(i:int) -> Vector2:
+	if food.size()>3:return _card(i).get_center()
 	return Vector2(77,_card(i).get_center().y)
 
 func mat(seat:int) -> Vector2:
@@ -65,40 +88,35 @@ func _gui_input(event:InputEvent) -> void:
 	if _done:return
 	if event is InputEventMouseMotion and source>=0:
 		cursor=event.position
-		hover=_at(cursor)
+		hover=_available_seat(cursor)
 		accept_event()
 		queue_redraw()
 	if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT:
 		cursor=event.position
 		if event.pressed:
 			for i in food.size():
-				var radius:=23 if slot_width<140 and placements[i] and placements.count(placements[i])>1 else 36 if food[i].kind=="drink" else mini(46,int(slot_width*.5))
-				if _card(i).has_point(cursor) or (placements[i] and cursor.distance_to(_position(i,placements))<=radius):
+				if not placements[i] and _card(i).has_point(cursor):
 					source=i
 					break
 		elif source>=0:
-			var seat:=_at(cursor)
+			var seat:=_available_seat(cursor)
 			if seat:
-				# A plate and a glass can share a mat. Moving another plate
-				# here swaps the dishes without disclosing which one belongs.
-				for i in food.size():
-					if i!=source and placements[i]==seat and food[i].kind==food[source].kind:
-						placements[i]=placements[source]
-						break
 				placements[source]=seat
 				get_tree().call_group("rro_audio","play_effect","glass" if food[source].kind=="drink" else "ceramic")
-			elif cursor.x<295:placements[source]=0
 			source=-1
 			hover=0
-		carry.disabled=source>=0 or 0 in placements
+			if seat:
+				if 0 in placements:handed_out.emit(placements.duplicate())
+				else:_deliver()
+		carry.disabled=_done or source>=0 or not started_serving()
 		accept_event()
 		queue_redraw()
 
 func _deliver() -> void:
-	if _done or 0 in placements or source>=0:return
+	if _done or not started_serving() or source>=0:return
 	_done=true
 	carry.disabled=true
-	carry.text="Serving…"
+	carry.text="Saving…" if 0 in placements else "Served"
 	_picks.assign(placements)
 	played.emit(_picks.duplicate())
 
@@ -147,7 +165,7 @@ func _draw() -> void:
 	if not guests:return
 	_box(Rect2(0,0,960,456),Color("e4f1f4"),24)
 	_box(Rect2(10,8,276,442),INK,26)
-	_text(Rect2(10,12,276,38),"Your tray",20,PAPER)
+	_text(Rect2(10,12,276,38),"Your tray   ·   %d left"%placements.count(0),20,PAPER)
 	_box(Rect2(303,97,639,275),Color("883f26"),36)
 	_box(Rect2(303,91,639,275),Color("dc9958"),36,Color("9d572e"),4)
 	for row in 8:
@@ -162,11 +180,14 @@ func _draw() -> void:
 		var side:String=food[i].get("side",ticket.get("side","")) if food[i].kind=="plate" else ""
 		var title:String=Recipe.plate_name(ticket) if food[i].kind=="plate" else food[i].label
 		_box(rect,GREEN if seat else PAPER,18,SEA if source==i else Color.TRANSPARENT,3)
-		if source!=i and not seat:_serving_piece(i,source_at(i),.90 if food.size()==3 else 1.)
+		var scale_piece:=minf(.85,rect.size.y/108.) if food.size()>3 else .9 if food.size()==3 else 1.
+		if source!=i and not seat:_serving_piece(i,source_at(i),scale_piece)
 		if seat:
 			var shown:=correcting[i] if correcting and progress>.5 else seat
-			Diner.draw(self,source_at(i),by_seat[shown].person,.78)
-		_text(Rect2(120,y-29 if side else y-14,150,28),title,14 if title.length()>16 else 16,INK)
+			Diner.draw(self,source_at(i),by_seat[shown].person,.78*scale_piece)
+		if food.size()>3:
+			if i==0:_text(Rect2(17,49,260,28),title,15,PAPER)
+		else:_text(Rect2(120,y-29 if side else y-14,150,28),title,14 if title.length()>16 else 16,INK)
 		if side:_text(Rect2(120,y-2,150,25),side,14,MUTED,false)
 		if source==i or not seat:continue
 		var p:=_position(i,placements)

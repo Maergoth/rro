@@ -65,6 +65,45 @@ for (const m of models) {
   const triangles = gl.meshes.flatMap(s => s.primitives).reduce((n,p) => n + gl.accessors[p.indices].count / 3,0);
   assert.ok(triangles > 0 && triangles === m.triangles, key);
   assert.ok(m.min.every((v,i) => Number.isFinite(v) && v < m.max[i]), key);
+  if (m.id==="pass" || m.id==="expo-pass-heated" || m.id.endsWith("-expo-pass")) {
+    assert.ok(m.passSlots?.length>=2,key+" needs serving positions");
+    for (const [i,[x,y,z]] of m.passSlots.entries()) {
+      assert.ok(i===0 || x-m.passSlots[i-1][0]>.33,key+" overlapping serving positions");
+      let deck=false;
+      for (const p of gl.meshes.flatMap(mesh=>mesh.primitives)) {
+        const a=gl.accessors[p.attributes.POSITION],v=gl.bufferViews[a.bufferView];
+        const start=end+8+(a.byteOffset||0)+(v.byteOffset||0);
+        for (let j=0;j<a.count;j++) {
+          const offset=start+j*(v.byteStride||12);
+          const height=raw.readFloatLE(offset+4);
+          if (Math.abs(height-y)<.001) deck=true;
+          if (height<=y || height>=y+.17) continue;
+          const distance=Math.hypot(raw.readFloatLE(offset)-x,raw.readFloatLE(offset+8)-z);
+          assert.ok(distance>.15,key+" has fixed geometry in serving position "+i);
+        }
+      }
+      assert.ok(deck,key+" missing counter surface");
+    }
+  }
+  if (m.id.endsWith("-service-door")) {
+    // Check the baked jambs on both faces. Tile or brick flush with the
+    // guard flickers through the metal as the player walks by.
+    const faces = Array.from({length:4},()=>({steel:0,wall:0}));
+    for (const p of gl.meshes.flatMap(mesh => mesh.primitives)) {
+      const a=gl.accessors[p.attributes.POSITION], v=gl.bufferViews[a.bufferView];
+      const from=end+8+(a.byteOffset||0)+(v.byteOffset||0);
+      const material=gl.materials[p.material].name==="Alloy" ? "steel" : "wall";
+      for (let i=0; i<a.count; i++) {
+        const offset=from+i*(v.byteStride||12);
+        const height=raw.readFloatLE(offset+4);
+        if (height<=.165 || height>=.57) continue;
+        const x=raw.readFloatLE(offset), depth=raw.readFloatLE(offset+8);
+        const face=faces[(x>0?2:0)+(depth>0?1:0)];
+        face[material]=Math.max(face[material],Math.abs(depth));
+      }
+    }
+    assert.ok(faces.every(f=>f.steel>f.wall+.0001), key+" masonry must clear both steel guards");
+  }
   if (code[0] === "F") {
     const f = furniture.find(f => f.id === m.id);
     assert.equal(m.variant, key === code ? "standard" : "alternate", key);
@@ -136,10 +175,10 @@ for(const item of rewards){
   }));
   signatures.add(sha(Buffer.concat(points)));
 }
-assert.equal(signatures.size,35,"every Epic and Legendary needs its own geometry");
+assert.equal(signatures.size,40,"every Epic and Legendary needs its own geometry");
 const patterns=JSON.parse(readFileSync("packages/game-data/core/tailoring.json","utf8"));
 const tailored=Object.values(kit.tailoring).flat();
-assert.equal(parts.length,69+35+14+tailored.length);
+assert.equal(parts.length,69+40+16+tailored.length);
 assert.equal(new Set(tailored).size,tailored.length);
 for(const [field,items] of Object.entries(patterns)){
   const modules=["tee","slacks","derby"][["top","legs","shoes"].indexOf(field)];

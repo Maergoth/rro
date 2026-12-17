@@ -58,7 +58,8 @@ test("car XP starts on the worker's first clock-in, carries fractions and expire
   const first=complete();
   assert.equal(first.duty,Math.floor(first.base/10));
   assert.equal(first.bonus,Math.floor(first.base*.08));
-  assert.equal(pay().level,2);
+  assert.ok(pay().xp>=1000);
+  assert.equal(pay().level,1,"personal XP and commute bonuses do not unlock skill points");
   t.mock.timers.tick(HOUR-1);
   select("vesper-wedge-supercar-00");
   // Qualify for a different job without restarting the worker's commute clock.

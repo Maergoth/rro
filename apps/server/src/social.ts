@@ -1,21 +1,24 @@
 import {newId,transaction} from "./database.js";
+import {prepareOnce} from "./statements.js";
 import {ApiError,type Database} from "./types.js";
 
 const INBOX_LIMIT=30;
 
-// This is called only for an individual observer. Never add a mailbox to
-// the shared shift snapshot, even when there is only one player in it.
-export function privateInbox(db:Database,shift:string,viewer:string) {
-  const mutedIds=db.prepare(
+const mutedInShift=prepareOnce(
     "SELECT m.target_id FROM character_mutes m JOIN shift_presences p ON p.character_id=m.target_id " +
     "WHERE m.character_id=? AND p.service_shift_id=? ORDER BY m.target_id"
-  ).all(viewer,shift).map(row=>String(row.target_id));
-  const messages=db.prepare(
+  );
+const inboxMessages=prepareOnce(
     "SELECT i.message_id AS id,i.sender AS fromId,i.recipient AS toId,i.body AS text,i.sent_at AS sentAt," +
       "a.name AS fromName,b.name AS toName FROM shift_inbox i " +
       "JOIN characters a ON a.id=i.sender JOIN characters b ON b.id=i.recipient " +
       "WHERE i.shift_id=? AND i.character_id=? ORDER BY i.sequence"
-  ).all(shift,viewer);
+  );
+
+// Never add a mailbox to the shared shift snapshot.
+export function privateInbox(db:Database,shift:string,viewer:string) {
+  const mutedIds=mutedInShift(db).all(viewer,shift).map(row=>String(row.target_id));
+  const messages=inboxMessages(db).all(shift,viewer);
   return {mutedIds,messages};
 }
 

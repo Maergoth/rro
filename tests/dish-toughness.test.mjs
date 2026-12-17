@@ -17,6 +17,17 @@ const hit=1<<18,pad=1<<19;
 const inspect=(c,inputs,elapsed=5000)=>judgeStep(c,inputs,elapsed,0);
 const sum=values=>values.reduce((a,b)=>a+b,0);
 
+test("dry floor tool art matches the actual sweep and never leaks into dish boards",()=>{
+  const clean=tool=>visualChallenge(scrub,{surface:"floor",surfaceName:"Floor",floorTool:tool});
+  assert.equal(clean("broom").floorTool,"broom");
+  assert.equal(clean("broom").scrubRadius,46);
+  assert.equal(clean("vacuum").floorTool,"vacuum");
+  assert.equal(clean("vacuum").scrubRadius,55);
+  assert.equal(clean(undefined).floorTool,undefined);
+  assert.equal(clean(undefined).scrubRadius,32);
+  assert.equal(board(scrub,piece(0,"light"),{floorTool:"vacuum"}).floorTool,undefined);
+});
+
 for(const task of [scrub,rack]){
   test(task.activity_id+" varies by patch, age and residue without rerolling the dish at handoff",()=>{
     const fresh=board(task,piece(5,"sauce"));
@@ -47,6 +58,21 @@ for(const task of [scrub,rack]){
   });
 }
 
+test("a fresh pan favors scouring, while fresh plates still come clean with a sponge",()=>{
+  const pan=board(scrub,piece(0,"pan"));
+  const plate=board(scrub,piece(0,"sauce"));
+  assert.equal(pan.stains.pan,true);
+  assert.equal(pan.stains.scour,3*pan.stains.power);
+  assert.equal(plate.stains.pan,undefined);
+  assert.equal(plate.stains.scour,2*plate.stains.power);
+  assert.ok(Math.min(...pan.stains.hp)>2*Math.max(...plate.stains.hp));
+  const spot={...pan,sequence:[pan.sequence[0]],stains:{...pan.stains,hp:[Math.max(...pan.stains.hp)]}};
+  const dot=spot.sequence[0]+hit;
+  assert.ok(inspect(spot,[dot,dot]).rewash);
+  assert.ok(inspect(spot,[dot+pad,dot+pad]).success);
+  assert.ok(inspect(plate,plate.sequence.flatMap(p=>[p+hit,p+hit])).success);
+});
+
 test("a release cycles the washer once, leaving only the surviving food on that piece",()=>{
   const food=piece(45,"pan");
   const c=board(rack,food);
@@ -60,8 +86,8 @@ test("a release cycles the washer once, leaving only the surviving food on that 
   assert.deepEqual(partial,inspect(c,[dot]));
   assert.ok(partial.residueHp<rinse.residueHp);
   const scoured=inspect(c,[dot+pad]);
-  assert.equal(scoured.washRemaining[0],Math.max(0,c.stains.hp[0]-265));
-  const dipped=inspect(c,[dot,0,dot]);
+  assert.equal(scoured.washRemaining[0],Math.max(0,c.stains.hp[0]-365));
+  const dipped=inspect(c,[dot,0,dot,0,dot]);
   assert.equal(dipped.washRemaining[0],scoured.washRemaining[0]);
   const left=inspect(c,Array(5).fill(dot+hit));
   assert.equal(left.washRemaining[0],0);
@@ -124,7 +150,19 @@ test("separate storage removes the rack's extra sort phase and sorts only the cl
     assert.ok(!inspect(c,cleanLoad.map(x=>(x+1)%3)).success);
     assert.throws(()=>inspect(c,cleanLoad.slice(1)),{status:400});
   }
-  for(const cleanLoad of [[],[3],[0,1,2,0]])assert.throws(()=>visualChallenge(storage,{cleanLoad}),{status:409});
+  for(const cleanLoad of [[],[4],[-1],[0,1,2,0]])assert.throws(()=>visualChallenge(storage,{cleanLoad}),{status:409});
+});
+
+test("cookware uses only an unoccupied rack without changing the carried shapes",()=>{
+  const storage=ticket("clean-distribution");
+  for(const [cleanLoad,slot] of [[[3,3,3],2],[[0,1,3],2],[[3,2,0],1],[[1,3,2],0]]){
+    const c=visualChallenge(storage,{cleanLoad});
+    assert.equal(c.panRack,slot);
+    assert.deepEqual(c.washLoad,cleanLoad);
+    assert.deepEqual(c.sequence,cleanLoad.map(shape=>shape===3?slot:shape));
+    assert.ok(inspect(c,c.sequence).success);
+    assert.throws(()=>inspect(c,cleanLoad),{status:400});
+  }
 });
 
 test("rack training can fail at the washer before any sorting choices are requested",t=>{

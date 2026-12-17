@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import test from "node:test";
 import {signup} from "../dist/server/auth.js";
-import {closet} from "../dist/server/closet.js";
 import {loadContent} from "../dist/server/content.js";
 import {createDatabase} from "../dist/server/database.js";
 import {LiveService} from "../dist/server/live-service.js";
@@ -43,7 +42,7 @@ test("guests choose doneness and cooks choose thickness without changing the req
       const elapsed=Math.round(idealMs(portion));
       assert.ok(panHeat(challenge,0,elapsed-1)<challenge.target);
       assert.ok(panHeat(challenge,0,elapsed+1)>=challenge.target);
-      assert.equal(panReading(challenge,0,elapsed,true),"Ready to turn");
+      assert.equal(panReading(challenge,0,elapsed,true),"Ready to finish");
       assert.equal(panFailure(challenge,0,0,elapsed),null);
     }
     const finishes=["Rare","Medium rare","Medium","Medium well","Well done"];
@@ -116,7 +115,7 @@ test("the selected thickness survives a focus swap and never sets the egg timer 
     return account;
   };
   const cook=hire("LineCook","cook"), manager=hire("ShiftLead","manager");
-  closet(db,reg,manager.characterId,{shiftId,action:"timer"});
+  db.prepare("UPDATE object_instances SET equipment_rank=2 WHERE restaurant_id=? AND definition_id='range'").run(house.id);
   const send=(type,payload)=>live.handleCommand(cook,{shiftId,id:randomUUID(),type,payload});
   const view=who=>live.view(live.snapshot(shiftId),who.characterId);
   const partyId=view(cook).parties[0].id;
@@ -129,7 +128,7 @@ test("the selected thickness survives a focus swap and never sets the egg timer 
   const claimed=send("task.claim",{taskId,visual:true}).challenge;
   assert.deepEqual(claimed.recipe.portion,preview);
   assert.deepEqual(ticket(cook).challenge.recipe.portion,preview);
-  assert.equal(view(cook).eggTimer,null);
+  assert.equal(view(cook).kitchen.timers[0].alarm,null);
   const stock=view(cook).proteinDrawer;
   const chosen=stock.find(bin=>bin.protein==="steak" && bin.thickness!==0 && bin.portions>0);
   assert.ok(chosen);
@@ -143,7 +142,7 @@ test("the selected thickness survives a focus swap and never sets the egg timer 
   assert.deepEqual(nominal,preview);
   assert.equal(thicknessPct,chosen.thickness);
   assert.ok(Math.abs(started.panScale*claimed.target-idealMs(started.portion))<=1);
-  assert.equal(view(cook).eggTimer,null);
+  assert.equal(view(cook).kitchen.timers[0].alarm,null);
   assert.equal(ticket(manager).challenge,undefined);
   send("kitchen.leave",{...step,rotation:90});
   const other=create();
@@ -155,5 +154,5 @@ test("the selected thickness survives a focus swap and never sets the egg timer 
   t.mock.timers.tick(Math.ceil(started.panScale*claimed.target));
   const turn=send("kitchen.turn",{...step,rotation:90});
   assert.ok(turn.success);
-  assert.equal(view(cook).eggTimer,null);
+  assert.equal(view(cook).kitchen.timers[0].alarm,null);
 });

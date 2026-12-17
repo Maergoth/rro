@@ -176,6 +176,20 @@ def tablet(theme, p):
     crest(theme,p,0,12,-82,.44)
 
 
+def corkscrew(theme,p):
+    from math import cos,sin,pi
+    base,accent,light,metal,violet=p
+    plate(0,32,106,47,15,31,metal,10,.05)
+    plate(0,32,98,39,16,32,base,8)
+    for side in (-1,1):
+        for x in (30,40):
+            plate(side*x,32,4,33,17,3,accent)
+    crest(theme,p,0,16,32,.50)
+    knob(0, [(-15,10),(10,10),(14,13)],metal)
+    rod([(11*cos(i*pi/6),11*sin(i*pi/6),-13-i*1.58) for i in range(49)],4,metal)
+    rod([(11,0,-89),(6,3,-100)],2,light)
+
+
 def tool(theme,p):
     # A spring clip sits on the rear of the casing at the waistline.
     plate(0,55,32,13,-2,30,p[3],3,.08)
@@ -183,4 +197,4 @@ def tool(theme,p):
     plate(0,16,28,9,-20,10,p[3],3)
     {"rush_hour":radio, "carbon_copy":calculator, "the_regular":drinks,
      "high_tide":sprayer, "tasting_flight":tweezers, "on_the_line":turner,
-     "gilt_welcome":tablet}[theme](theme,p)
+     "gilt_welcome":tablet, "nightcap":corkscrew}[theme](theme,p)

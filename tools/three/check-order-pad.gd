@@ -44,9 +44,7 @@ func wait_until(test: Callable) -> bool:
 func one_step(part: String,names: Array,ids: Array) -> void:
 	var choice:=names.size()-1
 	present(part,{"line":str(names[choice])+", please.","choices":names,"ids":ids,"readMs":1520})
-	assert(pad.choices.is_empty() and pad.listening)
-	if not await wait_until(func():return not pad.choices.is_empty()):return
-	assert(pad.choices.size()==names.size() and pad.modifiers.is_empty() and pad.spoken.is_empty())
+	assert(pad.choices.size()==names.size() and pad.listening and not pad.spoken.is_empty())
 	pad.choices[choice].pressed.emit()
 	if choice>0:await shot(part)
 	pad.send.pressed.emit()
@@ -85,26 +83,54 @@ func run() -> void:
 	root.add_child(parent)
 	parent.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	RenderingServer.set_default_clear_color(Color("fbfeff"))
-	present("tone",{"choices":["Warm","Playful","Direct","Formal"],"reaction":"","tone":"",
-		"clue":"They start with a terrible pun and wait for your reaction."})
+	present("tone",{"reaction":"","tone":"","voice":"f2","greeting":{"approaches":[
+		{"id":"warm","label":"Warm","preference":2},{"id":"playful","label":"Playful","preference":1},
+		{"id":"direct","label":"Direct","preference":-2},{"id":"formal","label":"Formal","preference":-1}]}})
 	assert(pad.choices.size()==4)
-	await create_timer(.35).timeout
+	assert(not pad.find_children("*","Label",true,false).any(func(label):return label.text.to_lower().contains("table 8")))
+	var round_ui=pad.greeting
+	var motion:=InputEventMouseMotion.new()
+	motion.position=pad.choices[2].get_global_rect().get_center()
+	root.push_input(motion,true)
+	await create_timer(.22).timeout
+	assert(round_ui.rapport==50 and not pad.repeat_hint and round_ui.face.get_shader_parameter("displeasure")>.5)
+	motion.position=pad.choices[0].get_global_rect().get_center()
+	root.push_input(motion,true)
+	await create_timer(.22).timeout
+	assert(round_ui.face.get_shader_parameter("displeasure")<-.5)
+	for label in pad.find_children("*","Label",true,false):
+		assert(label.text not in ["Warm","Playful","Direct","Formal","RAPPORT","Loves it","Dislikes it"])
 	await shot("tone")
-	pad.choices[1].pressed.emit()
-	assert(replies==[[1,-1,-1]])
+	for down in [true,false]:
+		var event:=InputEventMouseButton.new()
+		event.position=motion.position
+		event.button_index=MOUSE_BUTTON_LEFT
+		event.pressed=down
+		root.push_input(event,true)
+	assert(round_ui.rapport==62 and pad.choices[0].disabled)
+	pad.choices[0].pressed.emit()
+	assert(round_ui.picks==["warm"] and not replies)
+	for key in [KEY_DOWN,KEY_E]:
+		var event:=InputEventKey.new()
+		event.keycode=key
+		event.pressed=true
+		root.push_input(event,true)
+	assert(replies==[["warm","playful"]] and round_ui.rapport==74)
+	assert(pad.choices.all(func(choice):return choice.disabled))
+	await shot("greeting-complete")
 	present("main",{"line":"I should’ve looked at the menu sooner. Could I have the butter-basted steak, medium rare, garlic butter, peppercorn sauce on the side, if that’s possible?",
 		"voice":"m2","choices":["Butter-basted steak"],"ids":["special"],"readMs":22000})
 	assert(pad.speaker and pad.spoken.size()>20)
 	for label in pad.spoken:
-		assert(label.position.y>=61 and label.position.y+label.size.y<272)
+		assert(label.position.y>=0 and label.position.y+label.size.y<70)
 	var seats:=[{"seat":1,"label":"Seat 1","color":"#c47132"},{"seat":2,"label":"Seat 2","color":"#437cc4"},{"seat":3,"label":"Seat 3","color":"#3c9861"}]
 	var drink:={"line":"Berry cooler. I’m sharing. With myself.","choices":["Plain soda","Orange fizz","Lime soda","Berry cooler","Sunset cocktail"],
 		"voice":"f2","speaker":seats[1],"diners":seats,
 		"ids":["soda","orange","lime","berry","sunset"],"readMs":3020,"laughAtMs":3100}
 	present("drink",drink)
-	assert(pad.quote.text==pad.order.reaction and pad.choices.is_empty())
+	assert(pad.quote.text==pad.order.reaction and pad.choices.size()==5)
 	if not await wait_until(func():return pad.listening):return
-	assert(pad.quote.text=="" and pad.choices.is_empty() and pad.spoken.size()==6)
+	assert(pad.quote.text=="" and pad.choices.size()==5 and pad.spoken.size()==6)
 	if not await wait_until(func():return pad.spoken[0].modulate.a>.85 and pad.spoken[0].visible):return
 	assert(pad.speaker and pad.speaker.voice_id=="f2" and pad.speaker.playing)
 	assert(pad.spoken[0].text=="“Berry" and pad.spoken[1].text=="")
@@ -112,9 +138,9 @@ func run() -> void:
 	assert(pad.spoken[0].visible and pad.spoken[1].text=="cooler." and pad.spoken[2].text=="")
 	await shot("listen")
 	if not await wait_until(func():return pad.spoken[2].visible):return
-	assert(pad.spoken[0].text=="" and not pad.spoken[0].visible and pad.choices.is_empty())
+	assert(pad.spoken[0].text=="" and not pad.spoken[0].visible and pad.choices.size()==5)
 	if not await wait_until(func():return pad.spoken[-1].visible and pad.spoken[-1].modulate.a>.95):return
-	assert(pad.spoken[-1].text=="myself.”" and pad.choices.is_empty())
+	assert(pad.spoken[-1].text=="myself.”" and pad.choices.size()==5)
 	if not await wait_until(func():return pad.laugh.visible):return
 	assert(pad.spoken.is_empty() and pad.words.is_empty() and not pad.speaker)
 	assert(pad.choices.size()==5 and pad.send.disabled)
@@ -132,8 +158,7 @@ func run() -> void:
 	var main:={"line":"House burger… wait, make that Butter-basted steak, medium rare.","choices":["House burger","Butter-basted steak","Onion steak"],
 		"ids":["house","special","tasting"],"modifiers":["Rare","Medium rare","Medium","Medium well","Well done"],"reaction":"They look away.","readMs":3620}
 	present("main",main)
-	assert(pad.listening and pad.choices.is_empty())
-	if not await wait_until(func():return pad.choices.size()==3):return
+	assert(pad.listening and pad.choices.size()==3)
 	pad.choices[1].pressed.emit()
 	assert(pad.send.disabled and pad.modifiers.size()==5)
 	pad.modifiers[3].pressed.emit()
@@ -144,17 +169,17 @@ func run() -> void:
 	assert(replies==[[1,1,-1]])
 	main.merge({"seen":true,"modifiers":["Bacon","No tomato"],"prompt":"Which topping did they ask for?","laughAtMs":500},true)
 	present("main",main)
-	assert(not is_instance_valid(pad.quote) and pad.choices.size()==3 and pad.modifiers.size()==2)
+	assert(not pad.listening and pad.choices.size()==3 and pad.modifiers.is_empty())
 	pad.laugh.pressed.emit()
 	assert(pad.laugh_ms==-1)
-	pad.modifiers[1].pressed.emit()
-	assert(pad.send.disabled)
 	pad.choices[2].pressed.emit()
+	assert(pad.send.disabled and pad.modifiers.size()==2)
+	pad.modifiers[1].pressed.emit()
 	pad.send.pressed.emit()
 	assert(replies==[[2,1,-1]])
 	present("side",{"line":"Roasted potatoes, please.","reaction":"They nod politely.","laughAtMs":825,
 		"choices":["Fries","Side salad","Roasted potatoes","Seasonal vegetables"],"ids":["fries","salad","potatoes","vegetables"]})
-	assert(pad.choices.is_empty())
+	assert(pad.choices.size()==4)
 	if not await wait_until(func():return pad.laugh.visible):return
 	var click:=InputEventMouseButton.new()
 	click.button_index=MOUSE_BUTTON_LEFT
@@ -176,7 +201,7 @@ func run() -> void:
 	# A missed or skipped cue cannot hold up a valid request.
 	main.merge({"seen":false,"readMs":650,"laughAtMs":80,"laughWindowMs":320},true)
 	present("main",main)
-	if not await wait_until(func():return pad.choices.size()==3):return
+	if not await wait_until(func():return not pad.listening):return
 	pad.laugh.pressed.emit()
 	pad.choices[1].pressed.emit()
 	pad.modifiers[0].pressed.emit()

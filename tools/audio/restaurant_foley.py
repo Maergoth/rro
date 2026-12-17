@@ -222,7 +222,37 @@ def ticket_printer():
     s.save("ticket_print")
 
 
+def cleaning():
+    # A dry push and a short steel-pad stroke, with different friction
+    # bands from the soft sponge and water effects.
+    rng.bit_generator.state = np.random.default_rng(73012).bit_generator.state
+    s = Sound(.35)
+    s.scrape(.008,.26,460,3470,.44)
+    for i in range(8):
+        s.scrape(.014+.019*i,.125,1380,6010,.08)
+    s.save("sweep")
+
+    s = Sound(.23)
+    s.scrape(.012,.151,770,6200,.42)
+    s.scrape(.025,.166,310,1700,.32)
+    for i in range(8):
+        s.clink(.03+.014*i,1030+71*i,.029,.018)
+    s.save("scour")
+
+    # The brush motor sits under a wider rush of air. Give the edges a
+    # short crossfade when a long stroke triggers another pass.
+    s = Sound(.77)
+    t = span(.77)
+    phase = TAU*(153*t+.051*np.sin(12*t))
+    motor = .30*np.sin(phase)+.41*np.sin(2*phase)+.13*np.sin(4*phase)
+    rush = .65*grain(t,135,1140)+.24*grain(t,1130,4800)
+    envelope = np.clip(np.minimum(t,.77-t)/.15,0,1)
+    s.add(0,(motor+rush)*np.sin(.5*np.pi*envelope)**2)
+    s.save("vacuum")
+
+
 if __name__ == "__main__":
     impacts()
     handling()
     ticket_printer()
+    cleaning()

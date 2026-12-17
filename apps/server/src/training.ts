@@ -10,7 +10,7 @@ export function training(db:Database,reg:ContentRegistry,id:string,
   attributeValues:ReturnType<typeof characterAttributes> = characterAttributes(db,id)){
   // Only permanent investments power a learned tree. Gear contributes to the
   // separate role-wide attribute calculation, never to this bonus or Luck.
-  const invested=new Map(attributeValues.map(a=>[a.attributeId,Math.max(0,a.value-BASE_ATTRIBUTE)]));
+  const invested=new Map(attributeValues.map(a=>[a.attributeId,Math.max(0,Math.round(a.value-(a.homeBonus??0))-BASE_ATTRIBUTE)]));
   const luck=invested.get("luck")??0;
   const character=db.prepare("SELECT xp,skill_points FROM characters WHERE id=?").get(id)!;
   const unlocks=ranks(db,id);
@@ -36,14 +36,19 @@ export function training(db:Database,reg:ContentRegistry,id:string,
     }).filter(b=>b.id!=="fundamentals").sort((a,b)=>b.points-a.points);
     const branch=focus[0] && focus[0].points>(focus[1]?.points??0) ? focus[0].label : "";
     const effects:Record<string,number>={};
-    for(const s of learned)effects[s.effect.type]=(effects[s.effect.type]??0)+(unlocks.get(s.id)??0);
+    const bar:Record<string,number>={};
+    for(const s of learned){
+      const rank=unlocks.get(s.id)??0,type=s.effect.type;
+      effects[type]=(effects[type]??0)+rank;
+      if(role.id==="bartender")bar[type]=(bar[type]??0)+rank*s.effect.value;
+    }
     const count=(kind:string)=>effects[kind]??0;
-    return {id:role.id,label:role.label,spent,branch,treeBonus,
+    return {id:role.id,label:role.label,spent,branch,treeBonus,...(role.id==="bartender"?{bar}:{}),
       score:count("capstone"),controlled:count("speed"),risk:2*count("capacity"),
       opener:2*count("opener"),finish:2*count("finish"),correct:count("correct"),
       pourMs:40*count("pour"),scrubRank:count("scrub"),
       late:2*count("stress"),miss:2*(count("safety")+count("recovery")),
-      resist:luck+count("safety"),cover:Math.max(0,18-count("handoff")-3*count("cross-training"))};
+      resist:Math.min(100,10*(luck+count("safety"))),cover:Math.max(0,18-count("handoff")-3*count("cross-training"))};
   });
   const sorted=roles.slice().sort((a,b)=>b.spent-a.spent);
   const best=sorted[0]!;

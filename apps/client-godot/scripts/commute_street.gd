@@ -1,0 +1,946 @@
+extends Control
+## The server owns addresses, discovery and the saved parking space.
+## Movement between doors is cosmetic and never advances a service shift.
+signal moved(x:float,z:float)
+signal enter(place:Dictionary)
+signal skipped
+signal back
+signal parked(parking:Dictionary)
+signal boarded
+signal garage_request(body:Dictionary)
+signal directory_requested(source:String)
+var doorstep:Node3D
+var reading_distance:=false
+var has_phone:=false
+var job_search:=false
+const Dealer=preload("res://scripts/car_dealer.gd")
+var dealer:Dealer
+var ride
+var character_style:Dictionary
+const Block=preload("res://scripts/commute_block.gd")
+const Screen=preload("res://scripts/preview_surface.gd")
+const Weather=preload("res://scripts/room_weather.gd")
+const Look=preload("res://runtime3d/look_render.gd")
+const HUD=preload("res://scripts/commute_hud.gd")
+const Route=preload("res://scripts/commute_route.gd")
+const Hitches=preload("res://scripts/frame_hitches.gd")
+const Outfit=preload("res://scripts/guest_meshes.gd").OutfitImport
+const DISTRICT_SHADER=preload("res://scripts/commute_surface.gdshader")
+const SUPPLY:="res://runtime3d/data/supply"
+const ROAD_HALF:=4.
+const CHUNK:=160.
+const BLOCK:=40.
+const CURB:=2.8
+const WALK_RADIUS:=.30
+var region:String
+var extent:Vector2
+var places:Array
+var destination:Dictionary
+var free_roam:bool
+var automatic:=false
+var choosing:=false
+var in_garage:=false
+var inside_id:=""
+var vehicle_id:=""
+var vehicle_recipe:=""
+var vehicle_sku:=""
+var catalog_price:=0
+var base_price:=0
+var lamps
+var district:=Node3D.new()
+var chunk_wait_ms:=0
+var route:Route
+var position_2d:Vector2
+var parking:Dictionary
+var car:Node3D
+var vehicle_renderer:Look
+var activity:=preload("res://scripts/commute_activity.gd").new()
+var contacts:=preload("res://scripts/street_contacts.gd").new()
+var sound_drive:=preload("res://scripts/driving_audio.gd").new()
+var exterior_model:Node3D
+var cockpit
+var driver:Outfit
+var building_cabin:=false
+var boarding_deadline:=0
+var driving:=false
+var speed:=0.
+var max_mph:=80
+var yaw:=0.
+var pitch:=-.10
+var orbit:=0.
+var steering:=0.
+var bicycle:=false
+var car_length:=4.
+var car_width:=2.
+var frozen:=false
+var last_chunk:=Vector2i(-1,-1)
+var last_block:=Vector2i(-1,-1)
+var map_blocks:={}
+var batches:={}
+var pending:Array[Vector2i]=[]
+var stage:=SubViewport.new()
+var lens:=Camera3D.new()
+var paint:=ShaderMaterial.new()
+var asphalt:ShaderMaterial
+var hud:=HUD.new()
+var nearby:Dictionary={}
+var garage:Dictionary={}
+var parking_before:Dictionary={}
+var orbit_delay:=0.
+var focused:=true
+var arrival:Tween
+var blend:Tween
+var veil:=ColorRect.new()
+
+static func point(place:Dictionary) -> Vector2:
+	return Vector2(place.x,place.z)
+
+static func door(place:Dictionary) -> Vector2:
+	return point(place)+Vector2(Block.door_offset(place),4.87*float(place.facing))
+
+static func garage_slot(place:Dictionary,saved:=false) -> Dictionary:
+	# The server stores the original five-metre address marker. Recover
+	# the centre of the rendered bay from the lot, never from an old pose.
+	var offset:float=Block.Facade.BAY if place.has("residential") and not saved else 5.
+	var x:float=float(place.x)+(offset if fposmod(place.x,BLOCK)<20. else -offset)
+	return {"x":x,"z":place.z,"yaw":PI if place.facing>0 else 0.,"kind":"garage","placeId":place.id}
+
+func garage_position(slot:Dictionary,saved:=false) -> Dictionary:
+	if slot.get("kind")=="garage":
+		for place in places:
+			if place.id==slot.placeId:return garage_slot(place,saved)
+	return slot
+
+static func forward(angle:float) -> Vector2:
+	return Vector2.UP.rotated(-angle)
+
+func street_slot(p:Vector2,angle:float) -> Dictionary:
+	var center:=(p/BLOCK).round()*BLOCK
+	var offset:=p-center
+	var horizontal:=absf(offset.y)<=absf(offset.x)
+	# Avoid the crossings even when requesting parking immediately after a turn.
+	if horizontal:
+		var x:=floorf(p.x/BLOCK)*BLOCK+clampf(fposmod(p.x,BLOCK),8.,32.)
+		var south:=offset.y>0. if absf(offset.y)>.25 else forward(angle).x>0.
+		if center.y==0. or center.y>=extent.y:south=center.y==0.
+		return {"kind":"street","x":x,"z":center.y+(CURB if south else -CURB),"yaw":-PI*.5 if forward(angle).x>=0. else PI*.5}
+	var z:=floorf(p.y/BLOCK)*BLOCK+clampf(fposmod(p.y,BLOCK),8.,32.)
+	var east:=offset.x>0. if absf(offset.x)>.25 else forward(angle).y<0.
+	if center.x==0. or center.x>=extent.x:east=center.x==0.
+	return {"kind":"street","z":z,"x":center.x+(CURB if east else -CURB),"yaw":0. if forward(angle).y<=0. else PI}
+
+func setup(data:Dictionary,indoors:=false) -> void:
+	var started:=Time.get_ticks_usec()
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	region=data.regionId
+	vehicle_id=data.get("vehicle","")
+	character_style=data.get("character_look",{})
+	if indoors:
+		inside_id=data.origin.id
+		hide()
+	extent=Vector2(data.width,data.depth)
+	places=data.places
+	for place in places:
+		if place.kind=="dealer":
+			dealer=Dealer.new(self,place,garage_request.emit)
+			break
+	destination=data.get("destination",{})
+	free_roam=destination.is_empty()
+	var origin:Dictionary=data.origin
+	position_2d=door(origin)
+	yaw=PI if origin.facing>0 else 0.
+	parking=garage_position(data.get("parking",{}))
+	var frame:=Screen.new()
+	add_child(frame)
+	frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	stage.own_world_3d=true
+	frame.mount(stage)
+	if not indoors:Hitches.watch(self,stage)
+	stage.add_child(lens)
+	stage.add_child(district)
+	for place in places:
+		if place.kind=="home" and place.get("mine",false):
+			doorstep=preload("res://scripts/daily_paper.gd").deliver(district,door(place),place.facing)
+			break
+	lens.near=.062
+	lens.far=132.
+	lens.fov=76.
+	landscape(data)
+	if data.get("vehicle",""):
+		var saved:=not parking.is_empty()
+		if parking.is_empty():
+			var street:=point(origin)+Vector2(Block.door_offset(origin),float(origin.facing)*(10.-CURB))
+			var east:bool=destination.is_empty() or destination.x>=origin.x
+			parking=street_slot(street,-PI*.5 if east else PI*.5)
+		var vehicle_start:=Time.get_ticks_usec()
+		spawn_vehicle(vehicle_id,character_style)
+		Hitches.street_event(self,&"player_vehicle",vehicle_start)
+		if saved and (origin.kind=="start" or data.get("beside_vehicle")):position_2d=exit_point()
+		var toward:=boarding_point()-position_2d
+		if toward.length_squared()<.08:toward=point(parking)-position_2d
+		yaw=-Vector2.UP.angle_to(toward)
+		pitch=-.28 if toward.length()<5. else -.06
+	else:
+		parking={}
+	add_child(hud)
+	hud.setup(self,data)
+	add_child(veil)
+	veil.mouse_filter=MOUSE_FILTER_IGNORE
+	veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	veil.color=Color("0c2e42")
+	veil.hide()
+	update_chunks(data)
+	stream()
+	# Only the initial ring needs to be visible immediately.
+	build_more(1 if indoors else 4)
+	if not vehicle_renderer:
+		create_renderer()
+	activity.setup(self,float(data.hour))
+	sound_drive.setup(self)
+	Hitches.street_event(self,&"street_setup",started)
+	if indoors:return
+	if car and not walkable(position_2d):position_2d=exit_point()
+	if data.get("automatic",false) and destination:start_auto(true)
+	elif data.get("boarded",false) and car:board()
+	nearest()
+	update_camera()
+	hud.refresh(1.)
+	capture()
+
+func street_stats() -> Dictionary:
+	return {"zone":"street","driving":driving,"automatic":automatic,"choosing":choosing,"boarding":boarding_deadline>0,
+		"bicycle":bicycle,"speed_mps":snappedf(speed,.1),"blocks":batches.size(),"pending_blocks":pending.size(),
+		"cars":activity.cars.size(),"pedestrians":activity.walkers.size(),"last_chunk_roundtrip_ms":chunk_wait_ms,
+		"resolution":[stage.size.x,stage.size.y],"visible":is_visible_in_tree()}
+
+func nearby_cabin() -> bool:
+	return (driver!=null or building_cabin) and position_2d.distance_squared_to(point(parking))<144.
+
+func warm_frontage() -> void:
+	# Draw the actual parked view once during home arrival. Compiling the
+	# street pipelines at the door can otherwise block the first motion.
+	# A tiny target uses the same renderer and sample count. No street
+	# controls, simulation or extra network requests run during this draw.
+	if DisplayServer.get_name()=="headless":return
+	update_camera()
+	stage.size=Vector2i(160,90)
+	# The occupied home deliberately omits its own shell. Include its
+	# transparent window pass in the hidden draw before walking outside.
+	var pane:=Block.Facade.sample_pane()
+	lens.add_child(pane)
+	stage.render_target_update_mode=SubViewport.UPDATE_ONCE
+	await RenderingServer.frame_post_draw
+	if is_instance_valid(pane):pane.free()
+
+func landscape(data:Dictionary) -> void:
+	var weather:=Weather.new()
+	var sky:=Environment.new()
+	sky.background_mode=Environment.BG_SKY
+	weather.setup(sky)
+	var hour:=float(data.hour)
+	weather._sample({"localTime":"%02d:%02d"%[int(hour),int(hour*60.)%60],"weather":data.get("weather",{"cloud":.31})})
+	lens.environment=sky
+	paint.shader=DISTRICT_SHADER
+	paint.set_shader_parameter("sun",weather.sun)
+	paint.set_shader_parameter("horizon",weather.horizon)
+	paint.set_shader_parameter("day",weather.daylight)
+	paint.set_shader_parameter("cloud",weather.cloud)
+	var ground:=MeshInstance3D.new()
+	var plane:=PlaneMesh.new()
+	plane.size=extent+Vector2.ONE*300.
+	ground.mesh=plane
+	ground.position=Vector3(extent.x*.5,0.,extent.y*.5)
+	asphalt=paint.duplicate() as ShaderMaterial
+	asphalt.set_shader_parameter("ground",true)
+	ground.material_override=asphalt
+	district.add_child(ground)
+
+func create_renderer() -> void:
+	var renderer:=Look.new()
+	vehicle_renderer=renderer
+	stage.add_child(renderer)
+	var shader_start:=Time.get_ticks_usec()
+	renderer.shaders()
+	Hitches.street_event(self,&"vehicle_shaders",shader_start)
+	# Keep the edge pass near the camera even for distant addresses.
+	renderer.reparent(lens,false)
+	renderer.strokes.set_shader_parameter("enabled",true)
+	renderer.strokes.set_shader_parameter("choice",0)
+
+func spawn_vehicle(sku:String,character_look:Dictionary) -> void:
+	if not vehicle_renderer:create_renderer()
+	var renderer:=vehicle_renderer
+	car=Node3D.new()
+	district.add_child(car)
+	park_model(parking)
+	var catalog:="res://runtime3d/data/vehicles.bin"
+	if not FileAccess.file_exists(catalog):catalog=SUPPLY+".json"
+	var stock:Dictionary=JSON.parse_string(FileAccess.get_file_as_string(catalog))
+	var found:Dictionary={}
+	var index:=0
+	for item in stock.items:
+		for i in item.variants.size():
+			var variant:Dictionary=item.variants[i]
+			if variant.key==sku or str(variant.key).begins_with(sku+"-") or (item.recipe=="bike" and sku.contains("bike")):
+				found=item
+				index=i
+				break
+		if found:break
+	if found.is_empty():found=stock.items.filter(func(item):return item.recipe=="hatch").front()
+	var dimensions:Array=found.variants[index].size
+	car_length=float(dimensions[0])
+	car_width=float(dimensions[1])
+	vehicle_recipe=found.recipe
+	vehicle_sku=found.variants[index].key
+	max_mph=int(found.variants[index].get("stats",{}).get("maxMph",80))
+	base_price=roundi(float(found.variants[0].get("priceCents",0))/100.)
+	catalog_price=roundi(float(found.variants[index].get("priceCents",0))/100.)
+	bicycle=vehicle_recipe=="bike"
+	var load_started:=Time.get_ticks_usec()
+	var model:Node3D
+	if bicycle:
+		model=preload("res://scripts/commute_bicycle.gd").new().setup(index,paint.get_shader_parameter("day"))
+		model.riding(false)
+		car_width=maxf(.64,car_width)
+	else:model=Block.Lot.Art.instance(renderer,found.code,index)
+	Hitches.street_event(self,&"vehicle_model",load_started)
+	car.add_child(model)
+	exterior_model=model
+	model.rotation.y=PI*.5 # Supply models face local +X.
+	model.position.y=.027
+	cockpit=preload("res://scripts/commute_cockpit.gd").new()
+	car.add_child(cockpit)
+	cockpit.hide()
+	driver=Outfit.new(cockpit.prepare(character_look,ride!=null and ride.rider))
+	var tint:=Color("747f9e").lerp(Color.WHITE,paint.get_shader_parameter("day"))
+	for material in renderer.contours:material.set_shader_parameter("outdoor_tint",tint)
+	renderer.contours.clear()
+	Block.Lot.Art.contact(model,Vector2(car_length,car_width),-.011,bicycle)
+
+func prepare_driver(immediate:=false) -> void:
+	if not driver and not building_cabin:return
+	var started:=Time.get_ticks_usec()
+	if building_cabin:
+		building_cabin=not cockpit.cabin_view.build_next(self)
+	elif immediate or (driver.advance(vehicle_renderer) and activity.stage_body(cockpit.actor,cockpit.ids)):
+		driver=null
+		cockpit.setup(vehicle_renderer,bicycle,car_width,float(paint.get_shader_parameter("day")),self)
+		if not bicycle:
+			building_cabin=true
+			lamps=preload("res://scripts/car_headlights.gd").new()
+			lens.add_child(lamps)
+			lamps.setup(self)
+		activity.tint_new_meshes()
+	# Routine preloading advances one part at a time. On early entry use
+	# spare time for ready parts, without waiting on the outfit worker.
+	while building_cabin and (immediate or (boarding_deadline and Time.get_ticks_usec()-started<1800)):
+		building_cabin=not cockpit.cabin_view.build_next(self)
+	Hitches.street_event(self,&"driver_load",started)
+
+func park_model(slot:Dictionary) -> void:
+	car.position=Vector3(slot.x,0.,slot.z)
+	car.rotation.y=slot.yaw
+
+func align_district(offset:Transform3D) -> void:
+	district.transform=offset
+	for surface in [paint,asphalt]:surface.set_shader_parameter("to_street",offset.affine_inverse())
+	if dealer and dealer.lot():
+		batches[dealer.block]._paint.set_shader_parameter("to_street",offset.affine_inverse())
+
+func replace_front(lot:Dictionary,omit:String,snapshot:Dictionary={}) -> void:
+	inside_id=omit
+	var key:=Vector2i((point(lot)/BLOCK).floor())
+	if snapshot:
+		for entry in map_blocks.get(key,[]):
+			if entry.id==lot.id:entry.snapshot=snapshot
+	if batches.has(key):
+		batches[key].free()
+		batches.erase(key)
+	refresh_ring()
+	build_more(1)
+
+func update_chunks(data:Dictionary) -> void:
+	if data.get("regionId",region)!=region:return
+	var started:=Time.get_ticks_usec()
+	if data.has("places"):places=data.places
+	var center:=Vector2i((position_2d.min(extent-Vector2.ONE*.01)/CHUNK).floor())
+	var real:={}
+	var facades:Dictionary=data.get("frontages",{})
+	for place in places:
+		var k:=Vector2i((point(place)/BLOCK).floor())
+		if not real.has(k):real[k]=[]
+		# Only the active neighbourhood holds projected home contents.
+		real[k].append(place.merged({"snapshot":facades[place.id]}) if facades.has(place.id) else place)
+	for key:Vector2i in map_blocks.keys():
+		var delta:Vector2i=(key/4-center).abs()
+		if maxi(delta.x,delta.y)>1:map_blocks.erase(key)
+	for chunk in data.chunks:
+		var start:=Vector2i(int(chunk.x),int(chunk.z))*4
+		var delta:Vector2i=(Vector2i(int(chunk.x),int(chunk.z))-center).abs()
+		if maxi(delta.x,delta.y)>1:continue
+		var blocks:={}
+		for x in 4:
+			for z in 4:blocks[start+Vector2i(x,z)]=[]
+		for place in chunk.buildings:
+			var key:=Vector2i((point(place)/BLOCK).floor())
+			if blocks.has(key) and not real.get(key,[]).any(func(lot):return lot.x==place.x and lot.z==place.z):
+				blocks[key].append(place)
+		for key:Vector2i in blocks:
+			blocks[key].append_array(real.get(key,[]))
+			if batches.has(key) and map_blocks.get(key)!=blocks[key]:
+				batches[key].free()
+				batches.erase(key)
+			map_blocks[key]=blocks[key]
+	last_chunk=center
+	refresh_ring()
+	Hitches.street_event(self,&"chunk_apply",started)
+
+func stream() -> void:
+	var current:=Vector2i((position_2d.min(extent-Vector2.ONE*.01)/CHUNK).floor())
+	if current!=last_chunk:
+		last_chunk=current
+		moved.emit(position_2d.x,position_2d.y)
+	if Vector2i((position_2d/BLOCK).floor())!=last_block:refresh_ring()
+	build_more(1)
+
+func refresh_ring() -> void:
+	var started:=Time.get_ticks_usec()
+	last_block=Vector2i((position_2d/BLOCK).floor())
+	for key:Vector2i in batches.keys():
+		if (key-last_block).length_squared()>20 or not map_blocks.has(key):
+			batches[key].free()
+			batches.erase(key)
+	pending.clear()
+	for key:Vector2i in map_blocks:
+		if batches.has(key) or (key-last_block).length_squared()>16:continue
+		pending.append(key)
+	pending.sort_custom(func(a,b):return position_2d.distance_squared_to((Vector2(a)+Vector2.ONE*.5)*BLOCK)<position_2d.distance_squared_to((Vector2(b)+Vector2.ONE*.5)*BLOCK))
+	Hitches.street_event(self,&"block_culling",started)
+
+func build_more(count:int) -> void:
+	for i in mini(count,pending.size()):
+		var started:=Time.get_ticks_usec()
+		var key:Vector2i=pending.pop_front()
+		var block:=Block.new()
+		district.add_child(block)
+		block.build(Vector2(key)*BLOCK,map_blocks[key],paint,region,inside_id)
+		batches[key]=block
+		Hitches.street_event(self,&"block_build",started)
+
+func walkable(p:Vector2) -> bool:
+	if not Rect2(Vector2.ZERO,extent).has_point(p):return false
+	var block:=batches.get(Vector2i((p/BLOCK).floor())) as Block
+	if not block:return false
+	if block.dealer_lot and block.dealer_lot.blocked(p,WALK_RADIUS):return false
+	for rect in block.solids:
+		if rect.grow(WALK_RADIUS).has_point(p):return false
+	if car:
+		var local:Vector2=(p-point(parking)).rotated(float(parking.yaw)).abs()
+		if local.x<car_width*.5+WALK_RADIUS and local.y<car_length*.5+WALK_RADIUS:return false
+	return true
+
+func walk(input:Vector2,dt:float) -> void:
+	var step:=input.rotated(-yaw)*dt*(5.8 if Input.is_key_pressed(KEY_SHIFT) else 3.55)
+	if walkable(position_2d+Vector2(step.x,0.)):position_2d.x+=step.x
+	if walkable(position_2d+Vector2(0.,step.y)):position_2d.y+=step.y
+
+func legal_pose(p:Vector2,angle:float) -> bool:
+	# Check the front, axles and tail against both roads at a corner.
+	var dir:=forward(angle)
+	var half_width:=dir.orthogonal()*car_width*.47
+	var half_length:=dir*car_length*.47
+	# The outer streets, like internal streets, extend either side of their centerline.
+	if not Rect2(Vector2.ZERO,extent).grow(ROAD_HALF-car_width*.5).has_point(p):return false
+	for i in [-1.,0.,1.]:
+		for j in [-1.,1.]:
+			var q:Vector2=p+half_length*i+half_width*j
+			var d:Vector2=(q-(q/BLOCK).round()*BLOCK).abs()
+			if minf(d.x,d.y)>ROAD_HALF:return false
+	return true
+
+func drive(input:Vector2,dt:float) -> void:
+	if doors_open():
+		speed=0.
+		var cabin=cockpit.cabin_view
+		if not arrival and cabin.open[0] and cabin.swing[0]>.5 and (input.x<-.5 or input.rotated(-orbit).x<-.55):
+			step_out()
+		return
+	if dealer and dealer.seated and not dealer.testing:return
+	var boost:=Input.is_key_pressed(KEY_SHIFT) and input.y<0.
+	var top:float=(11.8 if boost else 7.2) if bicycle else (max_mph if boost else 50)*.44704
+	if absf(input.y)>.01:
+		var accel:=14. if speed*input.y>0. else 6.6 if input.y<0. else 4.
+		speed=move_toward(speed,-input.y*top*(1. if input.y<0 else .28),accel*dt)
+	else:speed=move_toward(speed,0.,dt*(1.5+absf(speed)*.13))
+	# Bicycle steering reverses when backing up. Ease into each turn.
+	steering=move_toward(steering,input.x,dt*6.4)
+	var turn:=yaw-steering*clampf(speed/(2. if bicycle else 3.9),-1.8,1.8)*dt
+	var next:=position_2d+forward(turn)*speed*dt
+	if is_zero_approx(speed):return
+	# The physics loop advances at most 0.4 metres per step even at 80 mph.
+	var hit:=contacts.contact(self,next,turn)
+	if hit.is_empty():
+		position_2d=next
+		yaw=turn
+	else:
+		contacts.stop(self,hit)
+	car.position=Vector3(position_2d.x,0.,position_2d.y)
+	car.rotation.y=yaw
+
+func doors_open() -> bool:
+	return driving and not bicycle and cockpit.cabin_view.door_open()
+
+func safe_departure() -> bool:
+	if not doors_open():return true
+	hud.tell("Close the doors first")
+	return false
+
+func update_camera(dt:=0.) -> void:
+	if car:
+		cockpit.visible=driving
+		exterior_model.visible=not driving or bicycle
+		if bicycle:exterior_model.riding(driving)
+	if driving:
+		cockpit.update(self,dt)
+		contacts.jolt(lens,dt)
+	else:
+		lens.position=Vector3(position_2d.x,1.65,position_2d.y)
+		lens.rotation=Vector3(pitch,yaw,0.)
+	if lamps:lamps.update(self,driving and cockpit.cabin_view.lights,driving and cockpit.cabin_view.high_beams)
+
+func step_out() -> void:
+	if dealer and dealer.seated:
+		dealer.finish()
+		return
+	if in_garage:
+		disembark()
+		return
+	var curb:=(position_2d-(position_2d/BLOCK).round()*BLOCK).abs()
+	if minf(curb.x,curb.y)>ROAD_HALF or maxf(curb.x,curb.y)<6. or not Rect2(Vector2.ZERO,extent).has_point(position_2d):
+		hud.tell("Stop on the street, clear of the crossing")
+		return
+	var slot:={"x":position_2d.x,"z":position_2d.y,"kind":"street","yaw":yaw,"stopped":true}
+	var side:=forward(yaw).orthogonal()
+	if not batches.is_empty() and not walkable(position_2d+side*(car_width*.5+.65)):
+		hud.tell("Leave room to open the driver’s door")
+		return
+	parking_before=parking
+	parking=slot
+	disembark()
+	parked.emit(slot)
+
+func interact() -> void:
+	if automatic or boarding_deadline:return
+	if driving and not bicycle:
+		var cabin=cockpit.cabin_view
+		if absf(speed)>.05:
+			hud.tell("Stop before opening a door")
+		elif cabin.open[0]:hud.tell("Walk left to step out")
+		else:
+			cabin.focus="door0"
+			cabin.operate(self)
+			if ride and ride.peer:ride.control("door0",1)
+		return
+	if dealer and dealer.interact():return
+	if reading_distance and not driving:
+		directory_requested.emit("paper")
+		return
+	if driving:
+		var slot:=street_slot(position_2d,yaw)
+		if point(slot).distance_to(position_2d)>5.5:
+			hud.tell("Pull past the crossing to park")
+			return
+		if absf(speed)>5.:
+			hud.tell("Slow down to park")
+			return
+		park(slot)
+	elif nearby:
+		send_enter(nearby)
+	elif can_board():
+		if driver or building_cabin:
+			boarding_deadline=Time.get_ticks_msec()+5000
+			fade_cabin(.84)
+		else:take_seat()
+
+func take_seat() -> void:
+	boarding_deadline=0
+	board(true)
+	boarded.emit()
+	if choosing and not bicycle:cockpit.cabin_view.move_door(0,.98)
+
+func cancel_boarding() -> void:
+	if not boarding_deadline:return
+	boarding_deadline=0
+	fade_cabin(0.)
+
+func can_board() -> bool:
+	if not car or driving:return false
+	return position_2d.distance_to(boarding_point())<=(1.94 if parking.kind=="garage" else 3.25)
+
+func boarding_point() -> Vector2:
+	var slot:=point(parking)
+	if parking.kind=="garage":return slot+forward(float(parking.yaw))*4.61
+	return slot
+
+func parked_address() -> String:
+	if parking.kind=="garage":return parking.placeId
+	var closest:=9.
+	var address:=""
+	var curb:=point(parking)
+	for place in places:
+		if not place.get("accessible",false):continue
+		var d:=curb.distance_to(door(place))
+		if d<closest:
+			closest=d
+			address=place.id
+	return address
+
+func fade_cabin(target:float) -> void:
+	if blend:blend.kill()
+	if not veil.visible:veil.modulate.a=0.
+	veil.show()
+	blend=create_tween()
+	blend.tween_property(veil,"modulate:a",target,.21)
+	if target==0.:blend.tween_callback(veil.hide)
+
+func camera_cut() -> void:
+	veil.show()
+	veil.modulate.a=.84
+	fade_cabin(0.)
+
+func board(at_rest:=false) -> void:
+	prepare_driver(true)
+	camera_cut()
+	position_2d=point(parking)
+	yaw=parking.yaw
+	orbit=0.
+	pitch=-.36 if bicycle else -.14
+	cockpit.previous_yaw=yaw
+	speed=0.
+	steering=0.
+	driving=true
+	in_garage=parking.kind=="garage"
+	update_camera()
+	if in_garage and not at_rest:leave_garage()
+
+func leave_garage() -> void:
+	if in_garage:
+		in_garage=false
+		# Leave the drive nose-first before giving steering control back.
+		var street:=position_2d+forward(yaw)*7.65
+		var heading:=-PI*.5 if destination.is_empty() or destination.x>=position_2d.x else PI*.5
+		animate_slot({"kind":"street","x":street.x,"z":street.y,"yaw":heading},false)
+
+func start_auto(initial:=false) -> void:
+	if dealer and dealer.seated:return
+	if not safe_departure():return
+	if destination.is_empty() or (arrival and not driving):return
+	if not initial and car and not driving and not can_board():
+		hud.tell("Walk back to your vehicle first")
+		return
+	automatic=true
+	if not driving and car:board()
+	if not arrival:plan_route()
+
+func plan_route() -> void:
+	route=Route.new()
+	route.plan(self)
+	if driving and speed<.1 and route.length>.1:
+		yaw=route.heading
+		car.rotation.y=yaw
+	if not driving:pitch=-.08
+	orbit=0.
+
+func manual() -> void:
+	automatic=false
+	route=null
+
+func finish_route() -> void:
+	var slot:=route.slot
+	manual()
+	if slot:park(slot,true)
+	else:arrive()
+
+func arrive() -> void:
+	send_enter(destination)
+
+func park(slot:Dictionary,complete:=false) -> void:
+	if dealer and dealer.seated:return
+	if doors_open() and (slot.kind=="garage" or position_2d.distance_to(point(slot))>.45):
+		hud.tell("Close the doors before parking")
+		return
+	parking_before=parking
+	speed=0.
+	animate_slot(slot,true,complete)
+
+func park_result(ok:bool) -> void:
+	if not ok and parking_before:
+		parking=parking_before
+		if not driving:park_model(parking)
+	parking_before={}
+
+func animate_slot(slot:Dictionary,arriving:bool,complete:=false) -> void:
+	var from:=position_2d
+	var start_yaw:=yaw
+	var end_yaw:=float(slot.yaw)
+	var garage_move:bool=slot.kind=="garage" or not arriving
+	arrival=create_tween()
+	arrival.tween_method(func(t:float):
+		var turn:=t
+		if garage_move:turn=smoothstep(.0,.35,t) if arriving else smoothstep(.65,1.,t)
+		car.rotation.y=lerp_angle(start_yaw,end_yaw,turn)
+		var p:=from.lerp(point(slot),t)
+		car.position=Vector3(p.x,0.,p.y)
+	,0.,1.,1.05 if garage_move else .33).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	if arriving and not bicycle and driving:
+		arrival.tween_callback(func():
+			if not cockpit.cabin_view.open[0]:
+				cockpit.cabin_view.audio.door(true)
+				cockpit.cabin_view.open[0]=true
+		)
+		arrival.tween_interval(.39)
+	arrival.tween_callback(func():
+		arrival=null
+		if arriving:
+			parking=slot
+			disembark()
+			parked.emit(garage_position(slot,true))
+			if complete:arrive()
+		else:
+			position_2d=point(slot)
+			yaw=end_yaw
+			if automatic:plan_route()
+			camera_cut()
+			update_camera()
+	)
+
+func exit_point() -> Vector2:
+	if parking.kind=="garage":return boarding_point()
+	var p:=point(parking)
+	var perp:=forward(float(parking.yaw)).orthogonal()
+	var towards:=p-(p/BLOCK).round()*BLOCK
+	if parking.get("stopped"):return p+perp*(car_width*.5+.65)
+	if perp.dot(towards)<0:perp*=-1.
+	for gap in [2.17,1.74,-1.88]:
+		for offset in [0.,1.,-1.,1.6,-1.6]:
+			var step:Vector2=p+perp*gap+forward(float(parking.yaw))*offset
+			if batches.is_empty() or walkable(step):return step
+	return p-perp*1.88
+
+func disembark() -> void:
+	if ride and ride.token:ride.stop()
+	if doors_open():cockpit.cabin_view.latch()
+	camera_cut()
+	in_garage=false
+	driving=false
+	var p:=point(parking)
+	position_2d=exit_point()
+	yaw=-Vector2.UP.angle_to(p-position_2d)
+	orbit=0.
+	pitch=-.21
+	update_camera()
+
+func nearest() -> void:
+	nearby={}
+	garage={}
+	reading_distance=false
+	if doorstep and not driving:
+		var offset:=Vector2(doorstep.position.x,doorstep.position.z)-position_2d
+		doorstep.visible=offset.length_squared()<900.
+		# At the curb the paper and driver door can both be within reach.
+		# Match the interaction to the spot on the pavement under the reticle.
+		if offset.length_squared()<4.8 and pitch<-.4:
+			var aim:=forward(yaw)*((1.65-doorstep.position.y)/tan(-pitch))
+			reading_distance=aim.distance_squared_to(offset)<.36
+	elif doorstep:doorstep.visible=false
+	if dealer and dealer.seated:return
+	var best:=2.05
+	for place in places:
+		if dealer and dealer.first_visit and (place.kind!="dealer" or not dealer.offers):continue
+		if place.kind=="home" and place.get("mine",false) and driving:
+			var bay:=garage_slot(place)
+			if (point(bay)+forward(bay.yaw)*8.45).distance_to(position_2d)<4.36:garage=bay
+		var ask:bool=job_search and place.kind=="restaurant" and not place.mine and not place.roleId
+		if driving or not (ask or place.get("accessible",false)):continue
+		var gap:=position_2d.distance_to(door(place))
+		var face:Vector2=point(place)+Vector2(Block.door_offset(place),0.)-position_2d
+		if gap<best and (not can_board() or face.dot(forward(yaw))>0.):
+			nearby=place.merged({"seeking":true}) if ask else place
+			best=gap
+
+func send_enter(place:Dictionary) -> void:
+	if dealer and dealer.seated:return
+	frozen=true
+	release()
+	enter.emit(place)
+
+func skip() -> void:
+	if ride and ride.peer:
+		hud.tell("Finish the shared ride before skipping")
+		return
+	if dealer and dealer.seated:return
+	if not arrival and not safe_departure():return
+	if arrival:
+		var entering:=driving and not automatic
+		arrival.custom_step(2.)
+		if frozen or (entering and not destination):return
+	if not destination:return
+	if free_roam or driving:
+		var end:=point(destination)+Vector2(0.,(10.-CURB)*float(destination.facing))
+		manual()
+		if car and driving:
+			parking_before=parking
+			parking=street_slot(end,yaw)
+			park_model(parking)
+			parked.emit(parking)
+		position_2d=door(destination)
+		driving=false
+		speed=0.
+		yaw=PI if destination.facing>0 else 0.
+		pitch=-.14
+		orbit=0.
+		stream()
+		update_camera()
+		arrive()
+		return
+	manual()
+	frozen=true
+	release()
+	skipped.emit()
+
+func resume_trip(message:String) -> void:
+	frozen=false
+	hud.close_map()
+	capture()
+	hud.tell(message)
+
+func _process(delta:float) -> void:
+	if dealer and is_visible_in_tree() and (not frozen or dealer.menu_open()):dealer.stream()
+	if boarding_deadline:
+		if frozen or not focused or not is_visible_in_tree() or not can_board():
+			cancel_boarding()
+		elif Time.get_ticks_msec()>=boarding_deadline:
+			cancel_boarding()
+			hud.tell("Couldn’t get in. Try again.")
+		else:
+			prepare_driver()
+			if not driver and not building_cabin:take_seat()
+			return
+	if frozen or not is_visible_in_tree():return
+	if not focused and not automatic and not arrival:return
+	prepare_driver()
+	stream()
+	if ride and ride.rider:
+		ride.follow(delta)
+		return
+	if arrival:
+		update_camera(delta)
+		return
+	if choosing or hud.map_open:
+		if driving and not bicycle:cockpit.cabin_view.update(self,delta)
+		return
+	if not automatic:
+		if not focused or editing_text():return
+		if Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED and DisplayServer.get_name()!="headless":return
+	var input:=Vector2.ZERO if automatic else Input.get_vector("move_left","move_right","move_up","move_down")
+	var remaining:=minf(.75 if automatic else .12,delta)
+	while remaining>0.:
+		var dt:=minf(remaining,1./90.)
+		if automatic:
+			if route.advance(self,dt):
+				finish_route()
+				return
+		elif driving:
+			drive(input,dt)
+			if not driving or arrival:return
+		elif input:walk(input,dt)
+		remaining-=dt
+	if driving:
+		orbit_delay-=delta
+		if orbit_delay<0. and absf(speed)>.5:orbit=lerp_angle(orbit,0.,1.-exp(-delta*5.))
+	nearest()
+	update_camera(delta)
+	hud.refresh(delta)
+
+func editing_text() -> bool:
+	var active:=get_viewport().gui_get_focus_owner()
+	return active is TextEdit or active is LineEdit
+
+func capture() -> void:
+	if focused and not frozen and not choosing and DisplayServer.get_name()!="headless":
+		Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
+
+func release() -> void:
+	if Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
+
+func _notification(what:int) -> void:
+	if what==NOTIFICATION_APPLICATION_FOCUS_OUT:
+		focused=false
+		cancel_boarding()
+		release()
+	if what==NOTIFICATION_APPLICATION_FOCUS_IN:
+		focused=true
+		if is_instance_valid(hud) and hud.is_inside_tree() and not hud.map_open and not editing_text():capture()
+
+func _exit_tree() -> void:
+	release()
+
+func _input(event:InputEvent) -> void:
+	if boarding_deadline:
+		if event.is_action_pressed("ui_cancel"):cancel_boarding()
+		if event is InputEventKey or event is InputEventMouseButton:get_viewport().set_input_as_handled()
+		return
+	if frozen and not (dealer and dealer.menu_open()):return
+	if dealer and is_visible_in_tree() and focused and dealer.handle(event):
+		get_viewport().set_input_as_handled()
+		return
+	if frozen or choosing or not focused or not is_visible_in_tree() or editing_text():return
+	if event is InputEventMouseMotion and not hud.map_open:
+		if Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED:return
+		if driving:
+			orbit=clampf(orbit-event.relative.x*.003,-1.63,1.63)
+			orbit_delay=1.24
+			pitch=clampf(pitch-event.relative.y*.0025,-1.27,.66)
+		else:
+			yaw=wrapf(yaw-event.relative.x*.0026,-PI,PI)
+			pitch=clampf(pitch-event.relative.y*.0025,-1.23,1.18)
+	elif event is InputEventMouseButton and not hud.map_open and event.pressed and event.button_index==MOUSE_BUTTON_LEFT:
+		if Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED:capture()
+		elif not arrival:
+			if driving and not bicycle:cockpit.cabin_view.interact(self)
+			else:interact()
+	elif event is InputEventKey and event.pressed and not event.echo:
+		if ride and ride.rider:
+			if event.keycode==KEY_F8:return
+			if event.keycode in [KEY_ESCAPE,KEY_E]:
+				hud.tell("Open the passenger door at a stop and walk out")
+			get_viewport().set_input_as_handled()
+			return
+		if hud.map_open:
+			if event.keycode in [KEY_ESCAPE,KEY_M]:hud.close_map()
+			elif event.keycode==KEY_SPACE:skip()
+			else:return
+		else:
+			match event.keycode:
+				KEY_P:
+					if not has_phone or automatic or arrival or absf(speed)>.1 or (dealer and dealer.seated):return
+					directory_requested.emit("phone")
+				KEY_ESCAPE:
+					frozen=true
+					release()
+					back.emit()
+				KEY_SPACE:skip()
+				KEY_F:
+					if automatic:manual()
+					elif destination:start_auto()
+				KEY_M:
+					if not arrival:hud.show_map()
+				KEY_E:
+					if not arrival:interact()
+				KEY_G:
+					if driving and not automatic and not arrival and garage:
+						if absf(speed)>5.:hud.tell("Slow down to park")
+						else:park(garage)
+				_:return
+	else:return
+	if is_inside_tree():get_viewport().set_input_as_handled()

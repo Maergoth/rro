@@ -1,6 +1,8 @@
 import type {ContentRegistry} from "./content.js";
 import type {Database} from "./types.js";
 import {spend} from "./vitals.js";
+import {characterHardship} from "./hardship.js";
+import {commuteRate} from "./dealership.js";
 
 const HOUR = 60 * 60 * 1000;
 
@@ -14,7 +16,7 @@ export function startCommute(db: Database, reg: ContentRegistry, shift: string, 
       if(item.bay!=="personal")continue;
       const variant=item.variants.find(v=>v.key===car.sku);
       if(!variant)continue;
-      percent=Number(variant.stats.xpPercent??0);
+      percent=commuteRate(db,worker,String(car.sku),Number(variant.stats.xpPercent??0));
       break;
     }
   }
@@ -25,7 +27,7 @@ export function startCommute(db: Database, reg: ContentRegistry, shift: string, 
   if(clockIn.changes && !car)spend(db,shift,worker,now,15,0);
   const row=db.prepare("SELECT started_at,percent FROM shift_commutes WHERE shift_id=? AND character_id=?").get(shift,worker)!;
   const until=Number(row.started_at)+HOUR;
-  return row.percent && now<until ? {percent:Number(row.percent),until} : null;
+  return row.percent && now<until && !characterHardship(db,worker).vehicleDisabled ? {percent:Number(row.percent),until} : null;
 }
 
 // Run inside the task settlement transaction. Track hundredths so ten small
@@ -35,7 +37,7 @@ export function commuteBonus(db: Database, shift: string | undefined, worker: st
   const row=db.prepare(`SELECT percent,remainder FROM shift_commutes
     WHERE shift_id=? AND character_id=? AND percent>0 AND started_at<=? AND started_at>?`)
     .get(shift,worker,now,now-HOUR);
-  if(!row)return 0;
+  if(!row || characterHardship(db,worker).vehicleDisabled)return 0;
   const earned=Number(row.remainder)+xp*Number(row.percent);
   db.prepare("UPDATE shift_commutes SET remainder=? WHERE shift_id=? AND character_id=?")
     .run(earned%100,shift,worker);

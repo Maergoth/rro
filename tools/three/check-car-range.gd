@@ -1,0 +1,101 @@
+extends "check-car-cabin.gd"
+## Exercise all personal car trims with real meshes. Passing a directory
+## captures the entry model of each range plus the top track special.
+const Design=preload("res://scripts/car_design.gd")
+
+func run() -> void:
+	root.content_scale_size=Vector2i(1600,900)
+	root.content_scale_mode=Window.CONTENT_SCALE_MODE_VIEWPORT
+	var items:Array=JSON.parse_string(FileAccess.get_file_as_string("res://runtime3d/data/vehicles.bin")).items
+	items.sort_custom(func(a,b):return a.variants[0].priceCents<b.variants[0].priceCents)
+	var total:=0
+	var cameras:=0
+	var styles:={}
+	var digital_count:=0
+	var visual:=DisplayServer.get_name()!="headless" and output!=""
+	var sheet:Image
+	if visual:sheet=Image.create(1800,1352,false,Image.FORMAT_RGB8)
+	for item in items:
+		if not Design.MODELS.has(item.recipe):continue
+		for i in item.variants.size():
+			var variant:Dictionary=item.variants[i]
+			var data:=fixture(11.)
+			if visual and i!=0 and not (item.recipe=="hyper" and i==5):continue
+			data.vehicle=variant.key
+			# Some players get in while the cabin is still being assembled.
+			data.boarded=visual or i==0
+			data.destination=cafe
+			data.chunks=data.chunks if visual else []
+			var b:=make(data)
+			if not data.boarded:
+				var deadline:=Time.get_ticks_msec()+2000
+				while b.driver and Time.get_ticks_msec()<deadline:
+					if b.driver.task>=0:OS.delay_msec(1)
+					b.prepare_driver()
+				for n in (2*i-1):b.prepare_driver()
+				check(b.building_cabin and not b.cockpit.visible,"Partial build "+variant.key)
+				b.board()
+				check(not b.building_cabin and b.cockpit.visible,"Board midway "+variant.key)
+			if b.blend:b.blend.kill()
+			b.veil.hide()
+			b.hud.hide()
+			var cab=b.cockpit.cabin_view
+			var design=cab.design
+			var name:String=item.recipe
+			check(design.price>0 and design.price==roundi(variant.priceCents/100.),"Catalog "+variant.key)
+			check(design.recipe==name and design.grade==i,"Trim "+variant.key)
+			styles[design.family]=true
+			var rear:bool=design.price>=30000 or name=="comet"
+			if rear:cameras+=1
+			total+=1
+			b.speed=11.
+			look(b,-.256,-.485)
+			check(cab.cluster.speed.text=="25","Speed "+variant.key)
+			var glass:bool=name=="comet" or (name in ["wedge","hyper","muscle","tuner","rally"] and design.price>=65000)
+			check(cab.cluster.digital==glass,"Instruments "+variant.key)
+			if glass:
+				digital_count+=1
+				check(cab.cluster.meter.visible and cab.cluster.meter.texture!=null,"Active meter "+variant.key)
+				check(cab.cluster.meter.region_rect.position.x==(480 if name=="comet" else 0),"Meter origin "+variant.key)
+			if not visual:
+				var imperial:Texture2D=cab.cluster.paint.albedo_texture
+				b.hud.speed_unit="km/h"
+				b.update_camera(.08)
+				check(cab.cluster.speed.text=="40" and cab.cluster.paint.albedo_texture!=imperial,"Metric "+variant.key)
+				b.hud.speed_unit="mph"
+				b.update_camera(.08)
+				check(cab.cluster.speed.text=="25" and cab.cluster.paint.albedo_texture==imperial,"Restore mph "+variant.key)
+			if name=="comet":
+				check(cab.cluster.motor_load>0. and cab.cluster.engine_rpm==0. and cab.cluster.gear.text=="D","Power")
+				b.speed=7.
+				b.update_camera(.25)
+				check(cab.cluster.motor_load<0.,"Regen")
+				check(cab.cluster.meter.region_rect.end.x==480 and cab.cluster.meter.position.x<0.,"Recovered power "+variant.key)
+			if visual:
+				await shot(variant.key)
+				if i==0:
+					var frame:=root.get_texture().get_image()
+					frame.convert(Image.FORMAT_RGB8)
+					frame.resize(600,338,Image.INTERPOLATE_LANCZOS)
+					var cell:=styles.size()-1
+					sheet.blit_rect(frame,Rect2i(0,0,600,338),Vector2i(cell%3*600,floori(cell/3.)*338))
+			b.speed=-2.
+			b.update_camera(.2)
+			check(cab.cluster.gear.text=="R","Reverse "+variant.key)
+			if visual:
+				check((cab.navigation.display.material_override!=null)==rear,"Camera "+variant.key)
+				if name=="comet":await shot("backing")
+			b.speed=0.
+			b.update_camera(.1)
+			check(not cab.navigation.display.material_override,"Navigation "+variant.key)
+			point_at(b,cab.wheel.global_position,"horn")
+			point_at(b,cab.navigation.global_position,"map")
+			for j in 3:point_at(b,cab.navigation.to_global(cab.button_at(j)),["beams","route","park"][j])
+			for j in 2:
+				point_at(b,cab.doors[j].to_global(Vector3((1.-2.*j)*.08,.71,.45)),"door"+str(j))
+			b.free()
+			await process_frame
+	check(styles.size()==12 and (visual or total==72),"Full range")
+	if visual:sheet.save_png(output.path_join("range.png"))
+	print("Cars ",total,", families ",styles.size(),", reverse cameras ",cameras,", digital clusters ",digital_count,", failures ",errors.size())
+	quit(1 if errors else 0)

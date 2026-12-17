@@ -1,5 +1,5 @@
 import type {ContentRegistry} from "./content.js";
-import type {Database, EditionTrigger, RoleEquipmentDefinition, RoleEquipmentSlotDefinition} from "./types.js";
+import type {Database, EditionTrigger, EditionEffect, RoleEquipmentDefinition, RoleEquipmentSlotDefinition} from "./types.js";
 
 // Reuse existing house purchases, art and monthly upkeep for the shared timer.
 export const EGG_TIMER_ID="cook-four-channel-timer";
@@ -16,6 +16,7 @@ const retired:Record<string,[string,string]>={
 
 // Ownership follows the inventory ID. The house tool is never personal loot.
 const restaurantTools = new Set([
+  "nightcap-tool",
   ...Object.keys(retired).map(set=>set+"-tool"),
   "magnetic-pocket-flashlight", "manager-service-clipboard", "manager-radio-headset",
   "manager-floor-plan-folio", "manager-recovery-cards", "manager-incident-seal-kit",
@@ -64,7 +65,7 @@ export function migrateEditionIds(db:Database,reg:ContentRegistry,today:number) 
       for(const row of copies){
         db.prepare("UPDATE characters SET cash_cents=cash_cents+? WHERE id=?")
           .run(Number(row.excess)*item.priceCents,row.worker!);
-        db.prepare("INSERT INTO personal_ownership VALUES(?,'gear',?,?,?)")
+        db.prepare("INSERT INTO personal_ownership VALUES(?,'gear',?,?,?,NULL)")
           .run(row.worker!,id,Date.now(),-Number(row.excess));
       }
       const slots=JSON.stringify(Object.fromEntries(item.allowedRoleIds.map((role,i)=>[role,item.equipSlots[i]])));
@@ -101,6 +102,7 @@ const placements:Record<string,string[]> = {
   "manager":["manager-reference","manager-operations","manager-attire","manager-kit"],
   "owner":["owner-portfolio","owner-tech","owner-attire","owner-accessory"],
   "server":["server-carry","server-order","server-attire","server-utility"],
+  "bartender":["bar-uniform","bar-book","bar-attire","bar-utility"],
   "dishwasher":["dish-utility","dish-wash","dish-protective","dish-chemistry"],
   "chef":["chef-reference","chef-blade","chef-attire","chef-precision"],
   "cook":["cook-utility","cook-station","cook-attire","cook-precision"],
@@ -110,30 +112,36 @@ const slotLabels = new Map(Object.values(placements).flatMap(ids=>ids.map((slot,
 export function personalSlot(slot:RoleEquipmentSlotDefinition){
   const label=slotLabels.get(slot.id);
   if(!label)return slot;
-  const name=slot.id==="server-order"?"Pen or notes":label==="Shirt" && slot.id!=="server-carry"?"Shirt or notes":label;
+  const name=["server-order","bar-book"].includes(slot.id)?"Pen or notes":label==="Shirt" && !["server-carry","bar-uniform"].includes(slot.id)?"Shirt or notes":label;
   return {...slot,label:name,description:"Personal "+name.toLowerCase()+" slot for this duty."};
 }
 
-const effectText:Record<EditionTrigger,(n:number)=>string>={
-  team:n=>"+"+n+" teamwork score",
-  money:n=>"+"+n+" accounts & payment score",
-  drinks:n=>"+"+n+" drink service score",
-  cleaning:n=>"+"+n+" cleaning score",
-  plates:n=>"+"+n+" plate handling score",
-  kitchen:n=>"+"+n+" kitchen score",
-  heat:n=>"+"+n+" grilling score",
-  guests:n=>"+"+n+" guest service score",
-  tables:n=>"+"+n+" seating & table reset score",
-  dishwashing:n=>"+"+n+" dishwashing score",
-  plating:n=>"+"+n+" plating score",
-  cooking:n=>"+"+n+" prep & cooking score",
-  orders:n=>"+"+n+" order taking score",
-  payments:n=>"+"+n+" payment score",
-  seating:n=>"+"+n+" seating score",
-  rush:n=>"+"+n+" teamwork score during rushes",
-  late:n=>"Recover up to "+n+" points on late seating & table resets",
-  miss:n=>"Recover up to "+n+" points on missed teamwork actions",
+// These are points on the current task step. The three conditional effects
+// only apply to the actions named by the companion bonus.
+const actions:Record<Exclude<EditionTrigger,"rush"|"miss"|"late">,string>={
+  team:"staffing, ticket calls and handoffs",
+  money:"checks, closing and stock orders",
+  drinks:"drink orders, pours and refills",
+  cleaning:"cleaning and clearing dishes",
+  plates:"plating, serving and clearing",
+  kitchen:"cooking, expo and dish duty",
+  heat:"grilling and refiring food",
+  guests:"greeting and serving guests",
+  tables:"seating, clearing and resetting tables",
+  dishwashing:"washing and racking dishes",
+  plating:"plating and checking dishes",
+  cooking:"prepping and cooking food",
+  orders:"greeting guests and taking orders",
+  payments:"splitting and settling checks",
+  seating:"seating and escorting guests",
 };
+function effectText(effect:EditionEffect){
+  const {trigger,amount}=effect;
+  if(trigger==="rush")return `+${amount} more on those steps during a rush`;
+  if(trigger==="late")return `Up to ${amount} fewer points lost for being late on those steps`;
+  if(trigger==="miss")return `Up to ${amount} fewer points lost for mistakes on those steps`;
+  return `+${amount} points per step for ${actions[trigger]}`;
+}
 
 export type ShiftReward = {
   id:string; artId:string; roleId:string; slotId:string;
@@ -155,7 +163,7 @@ export function compileWorkItems(stock: RoleEquipmentDefinition[], rewards: Shif
   const catalog=new Map<string,RoleEquipmentDefinition>();
   for (const item of stock) {
     const shared=item.id===EGG_TIMER_ID ? {
-      name:"Egg timer", description:"One reusable kitchen alarm shared by the entire restaurant.",
+      name:"Egg timer", description:"Built into select grills and ovens. Set it at the appliance.",
       equipSlots:[], modifiers:{}, requiredRoleLevel:1,
     }:{};
     catalog.set(item.id,{...item,...shared,artId:item.id,lootOnly:false,restaurantOnly:isRestaurantTool(item.id),rarity:item.qualityTier==="basic"?"green":"blue"});
@@ -178,7 +186,7 @@ export function compileWorkItems(stock: RoleEquipmentDefinition[], rewards: Shif
       .sort((a,b)=>setOrder.indexOf(pieceLabel(a))-setOrder.indexOf(pieceLabel(b))):[reward];
     const rules=pieces.filter(r=>r.special || r.specialty || r.setName);
     const rule=rules[0];
-    if (!rule?.special || !rule.specialty || !Object.hasOwn(effectText,rule.special) || !Object.hasOwn(effectText,rule.specialty)
+    if (!rule?.special || !rule.specialty || !(Object.hasOwn(actions,rule.special) || ["rush","late","miss"].includes(rule.special)) || !Object.hasOwn(actions,rule.specialty)
       || rules.length!==1 || (purple && (!reward.setId || !rule.setName || pieces.length!==4 ||
         pieces.some((p,i)=>pieceLabel(p)!==setOrder[i] || p.roleId!==roleId || p.rarity!=="purple")))
       || (!purple && (reward.setId || reward.setName)))
@@ -186,11 +194,11 @@ export function compileWorkItems(stock: RoleEquipmentDefinition[], rewards: Shif
     const allowedRoleIds=house?[roleId]:[roleId,...Object.keys(placements).filter(role=>role!==roleId)];
     const generalEffect={trigger:rule.special,amount:purple?3:4};
     const roleEffect={trigger:rule.specialty,amount:purple?2:3};
+    const [first,second]=Object.hasOwn(actions,rule.special)?[generalEffect,roleEffect]:[roleEffect,generalEffect];
     const edition={
       roleId,slotLabel,setId:reward.setId??null,setName:rule.setName??null,required:purple?2 as const:1 as const,
       members:pieces.map(piece=>({id:piece.id,name:piece.name,slotLabel:pieceLabel(piece)})),
-      special:effectText[generalEffect.trigger](generalEffect.amount),
-      specialty:effectText[roleEffect.trigger](roleEffect.amount),generalEffect,roleEffect,
+      special:effectText(first),specialty:effectText(second),generalEffect,roleEffect,
     };
     // Only the fallback icon comes from the base family. Every edition has
     // its own model, stats and source of purchase. Emblems are durable.
@@ -201,7 +209,7 @@ export function compileWorkItems(stock: RoleEquipmentDefinition[], rewards: Shif
       preferredRoleIds:[roleId],
       kind:"equipment",durability:source.durability??90,stackLimit:1,modifiers:{},category,
       qualityTier:purple?"specialist":"premium",allowedRoleIds,equipSlots:house?[slotId]:allowedRoleIds.map(role=>placements[role]![position]!),
-      roleStats:Object.fromEntries(allowedRoleIds.map(role=>[role,{[stat]:purple?22:30}])),
+      roleStats:Object.fromEntries(allowedRoleIds.map(role=>[role,{[stat]:purple?22.5:30}])),
       tags:[house?"house-tool":"shift-reward",roleId,category],
     });
   }

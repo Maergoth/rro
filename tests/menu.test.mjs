@@ -13,7 +13,7 @@ import { createHttpServer } from "../dist/server/http-server.js";
 import {catalog as menuCatalog} from "../dist/server/menu-board.js";
 import {audience as menuAudience} from "../dist/server/menu-demand.js";
 import { foundRestaurant } from "../dist/server/layout-service.js";
-import {ServiceAfterPrep} from "./serving.mjs";
+import {ServiceAfterPrep,secondGrill} from "./serving.mjs";
 import { drawOrder, restaurantMenu, setMenu, menuDraft } from "../dist/server/menu.js";
 import { visualChallenge, judgeStep } from "../dist/server/visual-tasks.js";
 import { practice } from "../dist/server/practice.js";
@@ -31,6 +31,22 @@ function fixture(t) {
   db.prepare("UPDATE restaurants SET owner_character_id = ?, is_npc = 0 WHERE id = ?").run(owner, id);
   return { db, id, other, owner, player };
 }
+
+test("owners can sell 18 distinct entrées with their own prices and prep targets",t=>{
+  const {db,id,owner}=fixture(t);
+  const dishes=menuCatalog.filter(item=>item.kind==="main" && !item.original);
+  const mains=dishes.slice(0,18).map(item=>item.id);
+  const draft={mains,bulk:false,prices:{[mains[17]]:745},dailySales:{[mains[17]]:29}};
+  setMenu(db,id,owner,draft);
+  const menu=restaurantMenu(db,id);
+  assert.deepEqual(menu.mains,mains);
+  assert.equal(menu.dailySales[mains[17]],29);
+  assert.equal(menu.choices.find(c=>c.id===mains[17]).cents,745);
+  assert.throws(()=>menuDraft(db,id,owner,{...draft,mains:[...mains,dishes[18].id]}),/18/);
+  assert.throws(()=>menuDraft(db,id,owner,{...draft,mains:[dishes[0].base,dishes[0].id],
+    variations:{[dishes[0].base]:dishes[0].id}}),/only once/);
+  assert.deepEqual(restaurantMenu(db,id).mains,mains);
+});
 
 test("owners choose a nonempty menu, and malformed edits cannot overwrite a saved selection", t => {
   const { db, id, other, owner } = fixture(t);
@@ -269,10 +285,26 @@ test("individual tasting requests and additional orders stay single steaks",()=>
   }
 });
 
+test("owners can set daily plans, preserve them across old clients and reject malformed quantities",t=>{
+  const {db,id,owner}=fixture(t);
+  const basic={mains:["house","special"],bulk:false};
+  assert.equal(restaurantMenu(db,id).dailySales.house,10);
+  const plan={house:12,special:0,tasting:999,tomato:5};
+  const draft=menuDraft(db,id,owner,{...basic,dailySales:plan});
+  assert.equal(draft.dailySales.house,12);
+  assert.equal(restaurantMenu(db,id).dailySales.house,10);
+  setMenu(db,id,owner,{...basic,dailySales:plan});
+  setMenu(db,id,owner,basic);
+  for(const dailySales of [[],null,3,{missing:4},{house:-1},{special:1000},{house:2.5},{house:"5"}])
+    assert.throws(()=>setMenu(db,id,owner,{...basic,dailySales}),{status:400});
+  const saved=restaurantMenu(db,id);
+  for(const [slot,count] of Object.entries(plan))assert.equal(saved.dailySales[slot],count);
+});
+
 test("only an on-duty chef or manager can change another player's menu", t => {
   const { db, id, other, player } = fixture(t);
   const chef = player("Mira");
-  const change = (restaurant = id) => setMenu(db, restaurant, chef, { mains: ["tasting"], bulk: false });
+  const change = (restaurant = id,count=22) => setMenu(db, restaurant, chef, { mains: ["tasting"], bulk: false,dailySales:{tasting:count} });
   db.prepare(`INSERT INTO service_shifts (id, restaurant_id, state, opened_at, closes_at)
     VALUES ('lunch', ?, 'open', ?, ?)`).run(id, Date.now(), Date.now() + 3600000);
   db.prepare(`INSERT INTO shift_presences (service_shift_id, character_id, kind, role_id, joined_at, last_seen_at)
@@ -280,8 +312,9 @@ test("only an on-duty chef or manager can change another player's menu", t => {
   assert.throws(change, { status: 403 });
   db.exec("UPDATE shift_presences SET role_id = 'chef' WHERE service_shift_id = 'lunch'");
   assert.deepEqual(change().mains, ["tasting"]);
+  assert.equal(restaurantMenu(db,id).dailySales.tasting,22);
   db.exec("UPDATE shift_presences SET role_id = 'manager' WHERE service_shift_id = 'lunch'");
-  assert.deepEqual(change().mains, ["tasting"]);
+  assert.equal(change(id,7).dailySales.tasting,7);
   assert.throws(() => change(other), { status: 403 });
   db.exec("UPDATE shift_presences SET left_at = 1 WHERE service_shift_id = 'lunch'");
   assert.throws(change, { status: 403 });
@@ -460,6 +493,7 @@ test("a seated party keeps its duo, each course starts a fresh clock and two coo
   const random = t.mock.method(Math, "random", () => 0);
   const shiftId = live.openShift(id, owner).id;
   random.mock.restore();
+  secondGrill(db,shiftId);
   const partyId = live.snapshot(shiftId).parties[0].id;
   const order = () => live.snapshot(shiftId).parties.find(party => party.id === partyId).order;
   const saved = () => db.prepare("SELECT * FROM party_orders WHERE party_id = ?").get(partyId);
@@ -484,13 +518,14 @@ test("a seated party keeps its duo, each course starts a fresh clock and two coo
   const tasks = () => live.snapshot(shiftId).tasks.filter(task => task.partyId === partyId);
   const send = (who, type, payload) => live.handleCommand(who, { id: randomUUID(), type, shiftId, payload });
   const start = (who, taskId) => send(who, "task.claim", { taskId, visual: true });
-  let chosenTone;
+  let chosenTone,rapport;
   const play = (who, task) => {
     const inputs=visualAnswer(task.challenge);
-    if(task.challenge.conversation?.part==="tone")chosenTone=inputs[0];
+    if(task.challenge.conversation?.part==="tone")chosenTone=task.challenge.target;
     const result = send(who, "task.action", {
       taskId: task.id, phase: task.phaseIndex, inputs,
     });
+    if(task.challenge.conversation?.part==="tone")rapport=result.rapport;
     assert.equal(result.success, true);
     return result;
   };
@@ -724,6 +759,7 @@ test("a seated party keeps its duo, each course starts a fresh clock and two coo
   assert.equal(extras.total,5200);
   assert.ok([0,1,2,3].includes(chosenTone));
   const after=saved();
-  assert.deepEqual(JSON.parse(after.guest_voice),{...JSON.parse(atSeating.guest_voice),tone:chosenTone});
+  assert.ok(rapport>=65);
+  assert.deepEqual(JSON.parse(after.guest_voice),{...JSON.parse(atSeating.guest_voice),tone:chosenTone,rapport});
   assert.deepEqual({...after,guest_voice:atSeating.guest_voice},{...atSeating});
 });

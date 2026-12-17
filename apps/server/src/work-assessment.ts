@@ -22,8 +22,10 @@ type Assessment={
 export function matchPercent(challenge:Challenge,inputs:unknown,result:Verdict) {
   if(!Array.isArray(inputs)||result.outcome==="Time expired")return 0;
   if(challenge.conversation){
+    if(challenge.conversation.greeting)return result.accuracy??0;
     if(challenge.conversation.part==="tone")return inputs[0]===challenge.target?100:result.success?65:0;
-    return result.success?100:inputs[0]===challenge.target && challenge.conversation.modifiers.length>0?50:0;
+    const rightItem=inputs[0]===challenge.target || inputs[0]===challenge.conversation.ids[challenge.target];
+    return result.success?100:rightItem && challenge.conversation.modifiers.length>0?50:0;
   }
   if(challenge.recipe?.serving)return result.accuracy??0;
   if(challenge.balance)return result.success?result.accuracy??0:0;
@@ -31,6 +33,7 @@ export function matchPercent(challenge:Challenge,inputs:unknown,result:Verdict) 
     return Math.round(result.accuracy*result.coverage/100);
   if(challenge.mix && inputs[0]!==challenge.sequence[0])return 0;
   if(challenge.kind==="sear"||challenge.kind==="pour"){
+    if(challenge.kind==="sear" && result.accuracy!==undefined)return result.accuracy;
     const timing=Math.max(0,100*(1-Math.abs(Number(inputs[challenge.mix?1:0])-challenge.target)/Math.max(1,challenge.target)));
     const goal=challenge.recipe?.action==="baste"?3:challenge.recipe?.action==="onion"?180:90;
     const loss=challenge.kind==="sear" && inputs.length===2 ? Math.abs(inputs[1]-goal)/goal*.25:0;

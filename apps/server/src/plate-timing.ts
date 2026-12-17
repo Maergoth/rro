@@ -33,14 +33,17 @@ export function mealTargetMs(menuId:unknown,course:unknown=1,tomato?:unknown){
 
 // The public curve is stable across snapshots. Clients only advance the
 // elapsed time. No diner information belongs in this projection.
-export function lampCurve(cookMs:number){
+// A 100-point holding clock shared by the pass and the bain-marie.
+export const holdingMsPerPoint=600_000/5;
+export function lampCurve(cookMs:number,held=false){
+  if(held)return {graceMs:0,fadeMs:100*holdingMsPerPoint,maxLoss:100};
   // Longer cooks hold heat a little better. A plate still cools in a
   // few minutes. Preserve the curve of plates saved during a short cook.
   return {graceMs:12_000,fadeMs:cookMs<30_000?2*Math.max(1,cookMs):Math.min(150_000,Math.round(cookMs*.25)),maxLoss:30};
 }
 
-export function lampPenalty(ageMs:number,cookMs:number){
-  const {graceMs,fadeMs,maxLoss}=lampCurve(cookMs);
+export function lampPenalty(ageMs:number,cookMs:number,held=false){
+  const {graceMs,fadeMs,maxLoss}=lampCurve(cookMs,held);
   const elapsed=Math.max(0,ageMs-graceMs);
   return Math.min(maxLoss,Math.floor(elapsed*maxLoss/fadeMs));
 }

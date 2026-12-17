@@ -1,9 +1,11 @@
-import {transaction} from "./database.js";
+import {LEVEL_FROM_ACTIONS,SKILL_POINT_XP,transaction} from "./database.js";
+import {prepareOnce} from "./statements.js";
 import type {ContentRegistry} from "./content.js";
 import {ApiError,type Database,type RoleDefinition} from "./types.js";
 
 // Each action has one primary. Use stable IDs, never the player's current seat.
 const groups:Record<string,Record<string,string>>={
+  bartender:{fundamentals:"pickup service",mixing:"pour mix garnish",frozen:"blend ice",stock:"restock clean glassware"},
   manager:{fundamentals:"lineup-deployment operations-board close-control",flow:"seating-throttle labor-breaks",people:"guest-recovery coaching-intervention",compliance:"comp-void-control sanitation-walk incident-command incident-reconstruction"},
   server:{fundamentals:"party-pre-read contextual-greeting course-conductor tray-route delivery-seat-match",timing:"beverage-discovery pour-setup",sales:"menu-interview seat-order dessert-check-read split-payment checkout-handoff",recovery:"allergy-confirmation two-bite-check attention-circuit recovery-conversation"},
   dishwasher:{fundamentals:"intake-triage scrape-waste pit-close",flow:"rack-geometry cycle-cadence pit-priority clean-distribution",chemistry:"soil-treatment clean-inspection specialty-ware",reliability:"machine-setup breakage-containment preventative-maintenance"},
@@ -26,36 +28,51 @@ export function roleTrees(role:RoleDefinition){
 }
 const drinks=[
   {id:"drink-forgiveness",label:"Drink Forgiveness",effect:"Skip the drink ticket. The table gets its drinks with the mains, with no delay penalty. One use per rank per shift."},
-  {id:"floater",label:"Floater",effect:"Upgrade every drink at this table to alcohol. Serve the drinks and finish the visit for $4 extra per guest. One use per rank per shift."}
+  {id:"floater",label:"Floater",effect:"Finish the table’s drink round and their visit for $4 extra per guest. One use per rank per shift."}
 ];
+const skillRanks=prepareOnce("SELECT skill_id,ranks FROM skill_unlocks WHERE character_id=?");
+const actionRanks=prepareOnce("SELECT perk,ranks FROM action_perks WHERE character_id=?");
 export function ranks(db:Database,id:string){
   const result=new Map<string,number>();
-  for(const r of db.prepare("SELECT skill_id,ranks FROM skill_unlocks WHERE character_id=?").all(id))
+  for(const r of skillRanks(db).all(id))
     result.set(String(r.skill_id),Number(r.ranks));
-  for(const r of db.prepare("SELECT perk,ranks FROM action_perks WHERE character_id=?").all(id))
+  for(const r of actionRanks(db).all(id))
     result.set(String(r.perk),(result.get(String(r.perk))??0)+Number(r.ranks));
   return result;
 }
+export function characterLevel(db:Database,id:string):number {
+  return Number(db.prepare(`SELECT ${LEVEL_FROM_ACTIONS} AS level FROM action_progress WHERE character_id=?`).get(id)!.level);
+}
+// Several recipe steps contribute to a single completed glass. Only the
+// committed handoff pays XP, even when a player retries the same pour.
+const barTasks:Record<string,string>={
+  fundamentals:"Collect a tray at the pickup rail",
+  mixing:"Finish a drink without the blender",
+  frozen:"Finish a frozen drink or milkshake",
+  stock:"Restock the bar from its reserve"
+};
 export function skillWeb(db:Database,reg:ContentRegistry,id:string){
   const learned=ranks(db,id);
   const log=new Map(db.prepare("SELECT * FROM action_progress WHERE character_id=?").all(id).map(r=>[String(r.node),r]));
   return reg.content.roles.flatMap(role=>roleTrees(role).map(branch=>{
     const key=role.id+"/"+branch.id,label=primaryLabel(role.id,branch.id,branch.label);
-    const xp=Number(log.get(key)?.xp??0),rank=Math.floor(xp/100),points=rank-Number(log.get(key)?.spent??0);
-    const actions=role.activityIds.filter(a=>actionNode.get(a)===key).map(a=>reg.activityById.get(a)?.label);
+    const xp=Number(log.get(key)?.xp??0),rank=Math.floor(xp/SKILL_POINT_XP),points=rank-Number(log.get(key)?.spent??0);
+    const ids=role.activityIds.filter(a=>actionNode.get(a)===key);
+    const actions=role.id==="bartender"?[barTasks[branch.id]!]:ids.map(a=>reg.activityById.get(a)?.label);
     const skills=role.skills.filter(s=>s.branch===branch.id).map(s=>{
       const rank=learned.get(s.id)??0;
       const text=s.rankDescriptions?.[Math.min(rank,2)] ?? s.description;
       const hint=s.id==="cook-stations-4"?" Also improves pan sensing, up to rank 3.":"";
       const prefix=s.rankDescriptions ? (rank===3?"At max rank. ":"Rank "+(rank+1)+" · ") : "Per rank · ";
-      return {id:s.id,label:s.label,effect:prefix+text+hint};
+      const current=rank>0 && rank<3 && s.rankDescriptions?.[rank-1];
+      return {id:s.id,label:s.label,effect:prefix+text+hint,...(current?{currentEffect:current+hint}:{})};
     });
     skills.unshift(...(abilities[key]??[]));
     const perks=skills.map((s,i)=>{
       const parent=i>=2?skills[i-2]!:null;
       return {...s,active:(abilities[key]??[]).some(p=>p.id===s.id),level:learned.get(s.id)??0,requires:parent?.label??"",available:learned.has(s.id)||!parent||learned.has(parent.id)};
     });
-    return {key,role:role.id,label,statId:branch.statId,actions,ids:role.activityIds.filter(a=>actionNode.get(a)===key),xp,rank,points,perks};
+    return {key,role:role.id,label,statId:branch.statId,actions,ids,xp,rank,points,perks};
   }));
 }
 
@@ -66,8 +83,8 @@ export function earn(db:Database,id:string,activity:string,guest:boolean){
   const amount=guest?20:10;
   const row=db.prepare(`INSERT INTO action_progress(character_id,node,xp) VALUES(?,?,?)
     ON CONFLICT(character_id,node) DO UPDATE SET xp=xp+excluded.xp RETURNING xp,spent`).get(id,node,amount)!;
-  const xp=Number(row.xp),rank=Math.floor(xp/100);
-  return {node,amount,xp,rank,points:rank-Number(row.spent),rankUp:xp%100<amount};
+  const xp=Number(row.xp),rank=Math.floor(xp/SKILL_POINT_XP);
+  return {node,amount,xp,rank,points:rank-Number(row.spent),rankUp:xp%SKILL_POINT_XP<amount};
 }
 export function specialize(db:Database,reg:ContentRegistry,id:string,body:Record<string,unknown>){
   return transaction(db,()=>{
@@ -129,6 +146,7 @@ export function activate(db:Database,id:string,shift:string,payload:Record<strin
     let message=ability.label+" active. Complete the ticket.";
     const defer=perk==="drink-forgiveness";
     if(node===DRINKS){
+      if(ctx.barRound)throw new ApiError(409,"Finish this round at the bar.");
       if(ticket.activity_id!==BEVERAGE||ctx.chainIndex!==2)throw new ApiError(409,"Choose the table's drink order.");
       db.prepare("INSERT INTO drink_orders VALUES(?,?,?,?,0)").run(ticket.party_id!,shift,id,perk);
       message=defer?"Drinks will arrive with the mains.":"Floater active. Serve the upgraded drinks.";

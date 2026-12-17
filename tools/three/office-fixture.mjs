@@ -16,6 +16,7 @@ import {LiveService} from "../../dist/server/live-service.js";
 import {attachRealtime} from "../../dist/server/realtime.js";
 import {train} from "../../dist/server/training.js";
 import {buyStartingCar} from "../../dist/server/starting-car.js";
+import {TABLET_SKU,TABLET_PRICE} from "../../dist/server/pos.js";
 
 const employee=process.argv.includes("--employee");
 const duty=employee||process.argv.includes("--owner-duty");
@@ -76,9 +77,9 @@ try{
   }else{
     assert.match(output,/Office ordering verified/);
     const cost=sku=>reg.supplies.flatMap(row=>row.variants).find(v=>v.key===sku).priceCents;
-    assert.equal(treasury(),funds-cost("open-sign-00")-cost("open-sign-10"));
+    assert.equal(treasury(),funds-cost("open-sign-00")-cost("open-sign-10")-TABLET_PRICE);
     assert.deepEqual(db.prepare("SELECT sku,bay FROM restaurant_supplies WHERE restaurant_id=? ORDER BY sku").all(house).map(x=>[x.sku,x.bay]),
-      [["open-sign-00","sign"],["open-sign-10",null]]);
+      [["open-sign-00","sign"],["open-sign-10",null],[TABLET_SKU,null]]);
     const deliveries=db.prepare("SELECT sku,arrives_at FROM supply_shipments WHERE restaurant_id=?").all(house);
     assert.equal(deliveries.length,1);
     assert.equal(deliveries[0].sku,"open-sign-10");

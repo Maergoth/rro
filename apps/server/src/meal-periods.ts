@@ -1,6 +1,6 @@
-import {mains,drinks} from "./menu.js";
+import {drinks} from "./menu.js";
 import {menuPrice} from "./menu-board.js";
-import {houseMenu,type MenuSource} from "./house-menu.js";
+import {activeEntrees,houseMenu,type MenuSource} from "./house-menu.js";
 import {bands,baseMealCents,type PriceBand} from "./menu-demand.js";
 import type {regionalTime} from "./regional-time.js";
 
@@ -20,7 +20,7 @@ export function menuProfile(row:MenuRow,regionalDemand:number){
   const band=(row.pricing??"standard") as PriceBand;
   const board=houseMenu(row);
   const cost=({id}:{id:string})=>({id,cents:menuPrice(id,board)});
-  const main=average(mains.map(cost),row.mains_json),drink=average(drinks.map(cost),row.drinks_json);
+  const main=average(activeEntrees(row,board).map(id=>cost({id})),null),drink=average(drinks.map(cost),row.drinks_json);
   const priceCents=Math.round(baseMealCents(regionalDemand)+bands[band]+main+drink);
   return {priceCents,concept:String(row.concept??""),main,drink};
 }

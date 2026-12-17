@@ -1,0 +1,54 @@
+extends RefCounted
+## Keep only the facing row of addresses and a parked exterior. In particular
+## no reference to a street, viewport, traffic pool or driver crosses the door.
+const Block=preload("res://scripts/commute_block.gd")
+var id:String
+var region:String
+var center:Vector2
+var side:float
+var row:Array[Dictionary]=[]
+var sku:=""
+var slot:Vector2
+var yaw:=0.
+
+func capture(street,place:Dictionary) -> void:
+	row.clear()
+	sku=""
+	id=place.id
+	region=street.region
+	side=place.facing
+	center=Vector2(place.x+Block.door_offset(place),place.z+side*10.)
+	var opposite:=center.y+side*10.
+	var nearby:={}
+	for offset in range(-2,3):
+		var key:=Vector2i((Vector2(center.x,opposite)/street.BLOCK).floor())+Vector2i(offset,0)
+		for lot in street.map_blocks.get(key,[]):
+			if lot.z==opposite and absf(lot.x-center.x)<=60.:nearby[lot.x]=lot
+	# A skipped journey can arrive before the last scenery response.
+	for lot in street.places:
+		if lot.z==opposite and absf(lot.x-center.x)<=60.:nearby[lot.x]=lot
+	for lot in nearby.values():row.append(lot.duplicate(true))
+	if street.car and street.parking.get("kind")=="street":
+		slot=(street.point(street.parking)-center)*side
+		if absf(slot.y)<3.1 and absf(slot.x)<52.:
+			sku=street.vehicle_sku
+			yaw=street.parking.yaw+PI*.5+(PI if side<0. else 0.)
+
+func mount(scene,host,width:float,depth:float) -> void:
+	# Property lots have different dimensions from their district shells.
+	# Align the road centreline and preserve the side, heading and offset.
+	var midpoint:=Vector3(width*.5,-.04,depth+6.1)
+	if sku and host.supply_index.has(sku):
+		var car:Node3D=host.mounted_art(scene,sku,midpoint+Vector3(slot.x,0.,slot.y))
+		car.name="CurbVehicle"
+		car.rotation.y=yaw
+	if row.is_empty():return
+	var block:=Block.new()
+	block.name="OppositeFronts"
+	block.set_process(false)
+	scene.add_child(block)
+	block._paint=scene._paint
+	var turn:=Basis(Vector3.UP,PI if side<0. else 0.)
+	block.transform=Transform3D(turn,midpoint-turn*Vector3(center.x,0.,center.y))
+	for lot in row:block.facade(lot,region)
+	block._bake(block)

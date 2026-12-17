@@ -69,7 +69,7 @@ func run() -> void:
 			"grill":slide(grill,p,[p+Vector2(90,0)])
 			"baste":slide(grill,p-d,[p+d,p-d,p+d])
 			"onion":slide(grill,p-d,[p+Vector2.UP*49,p+d])
-		if roundi(absf(grill.turn_degrees))!=[90,3,180][n]:return fail(method+" input "+str(grill.turn_degrees))
+		if roundi(absf(grill.turn_degrees))!=[90 if sample.get("crosshatch") else 0,3,180][n]:return fail(method+" input "+str(grill.turn_degrees))
 		await capture(method)
 		grill.free()
 		var tray:=Pass.new()

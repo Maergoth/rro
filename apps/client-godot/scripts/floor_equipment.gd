@@ -4,26 +4,20 @@ extends RefCounted
 const TOOLS:={"mop":"Mop bucket","broom":"Broom","vacuum":"Vacuum"}
 var models:={}
 var held:={}
+var bays:={}
 var dock:=Vector3.ZERO
 
 func sync(view,s:Dictionary,viewer:="") -> void:
 	var point=s.layout.get("janitorDock")
-	if not point:return
-	dock=Vector3(point.x,0,point.y)*.5
+	bays=s.layout.get("toolBays",{"mop":{},"broom":{},"vacuum":{}} if point else {})
+	if point:dock=Vector3(point.x,0,point.y)*.5
 	held.clear()
 	for row in s.layout.get("tools",[]):held[row.tool]=row.worker
-	if models.is_empty():
-		view.load_supplies()
-		for tool in TOOLS:
-			var p:=Node3D.new()
-			p.name="House"+tool.capitalize()
-			view.room.add_child(p)
-			models[tool]=p
-			var sku:String={"mop":"wringer-bucket-01","broom":"push-broom-01","vacuum":"upright-vacuum-01"}[tool]
-			if view.supply_index.has(sku):view.mounted_art(p,sku,Vector3.ZERO)
-			if tool=="mop" and view.supply_index.has("string-mop-01"):
-				var mop:Node3D=view.mounted_art(p,"string-mop-01",Vector3(-.08,.13,0))
-				mop.rotation.z=.13
+	for tool in bays:
+		if not models.has(tool):
+			var sku:String="mop-bucket" if tool=="mop" else tool
+			models[tool]=view.place_furniture(view.room,sku,Vector3.ZERO,bays[tool])
+			models[tool].name="House"+tool.capitalize()
 	update(view,viewer)
 
 func update(view,viewer:="") -> void:
@@ -31,6 +25,10 @@ func update(view,viewer:="") -> void:
 		var prop:Node3D=models[tool]
 		if not is_instance_valid(prop):continue
 		var carrier:Dictionary=view.actors.get(held.get(tool,""),{})
+		var placed:String=bays.get(tool,{}).get("objectId","")
+		if placed and view.placed.has(placed):view.placed[placed].visible=carrier.is_empty()
+		prop.visible=bays.has(tool) and (placed=="" or not carrier.is_empty())
+		if not prop.visible:continue
 		if carrier:
 			var body:Node3D=carrier.actor
 			# A first-person carrier can strafe and look around independently

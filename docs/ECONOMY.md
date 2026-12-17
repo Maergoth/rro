@@ -20,7 +20,7 @@ An owner sets an hourly wage for each role while the restaurant has no active sh
 
 **Performance.** Completing a task earns progress toward skills. A perfect sear, an idle minute and time spent carrying dishes all pay the same base wage for someone clocked in as Cook. Scores affect the restaurant’s sales and waste. A rush can improve sales and tip opportunities while leaving hourly rates unchanged. Workers remain on payroll while finishing cleanup. A closed training hour pays the participating players without NPC wages, sales or tips.
 
-**Tips.** The person who takes the opening drink order earns that party’s tip. Later handoffs keep the recipient fixed. An NPC order stays with the NPC, and the guest’s own account cannot collect. Service counts three times as much as food in the calculation. Most tables tip from 0% to 20%. Friends tip 30%. Confirmed tips arrive with wages at clock-out. A table that finishes later credits the eligible worker’s wallet directly. The restaurant pays only the base wage. Tip sharing is an optional calculator experiment.
+**Tips.** The person who first greets the party earns that party’s tip. Later handoffs keep the recipient fixed. An NPC greeting stays with the NPC, and the guest’s own account cannot collect. Service counts three times as much as food in the calculation. Most tables tip from 0% to 20%. Friends tip 30%. Confirmed tips arrive with wages at clock-out. A table that finishes later credits the shared wallet on the eligible worker’s account. The restaurant pays only the base wage. Tip sharing is an optional calculator experiment.
 
 **Cost of handoffs.** Each new employee who interacts with a party at its table costs 1 satisfaction and 1 point of service evidence. Repeat visits and work at the host stand, pass or bar have no such cost. After the opening order, a teammate other than the tip recipient can choose **Manager check-in** once for that party. It adds 5 satisfaction and 5 points of service evidence without an ordinary visit penalty. This can improve the review and tip. It pays no separate wage or fee.
 
@@ -28,17 +28,42 @@ An owner sets an hourly wage for each role while the restaurant has no active sh
 
 ## New character budget
 
-The $5,000 grant funds the account once. Each new character, including the first, costs $1,000 on successful creation. An additional character uses the existing shared balance. Canceling a draft costs nothing. The fee is separate from monthly upkeep.
+An account starts with $5,000. The first character is free. Each additional worker costs $1,000 from the shared balance at successful checkout. Canceling costs nothing. The table shows the first character’s options.
 
-| Choice | Shared balance required | Cash left from $5,000 | Full-month upkeep |
+| Choice | Cash required | Cash left from $5,000 | Full-month upkeep |
 | --- | ---: | ---: | ---: |
-| Creation and used bike | $1,000 | $4,000 | $0 |
-| Creation, bike and starter outfit | $1,190 | $3,810 | $3.15 |
-| Creation and city car | $5,000 | $0 | $437.50 |
-| Creation, city car and starter outfit | $5,190 | $190 short | $440.65 |
-| Creation and surf wagon | $6,000 | $1,000 short | $281.50 |
+| Used bike | $0 | $5,000 | $0 |
+| Bike and starter outfit | $190 | $4,810 | $3.15 |
+| City car | $4,000 | $1,000 | $437.50 |
+| City car and starter outfit | $4,190 | $810 | $440.65 |
+| Surf wagon | $5,000 | $0 | $281.50 |
 
-Cycling costs 15 Physical Health at clock-in and gives no XP bonus. The planner displays any shortfall before checkout. Change **Shared balance** to try a later character. A monthly wallet projection assumes the worker can complete the proposed purchase and keeps the items for the whole month. In the game, upkeep is prorated.
+Cycling costs 15 Physical Health at clock-in and gives no XP bonus. The planner models an additional worker. Change **Shared balance** to check for a shortfall. A monthly wallet projection assumes the worker can complete the proposed purchase and keeps the items for the whole month. In the game, upkeep is prorated.
+
+## Weeks without funds
+
+**One wallet covers the whole account.** Every character can spend the full balance. Wages, tips and other earnings go straight into it. Purchases and monthly bills for every character come out of it. When you first load a save that kept money separately for each worker, those funds join the shared wallet once. Your total savings stay the same.
+
+The streak starts when the shared wallet reaches $0. Every seven consecutive days at $0 on the New York calendar adds one week, including days offline. Restaurant treasuries are separate. A positive wallet balance immediately clears the streak and all penalties for everyone on the account.
+
+For example, suppose your Cook earns $34 and your Server buys a $9 pen. Your account is up $25. Switch back to the Cook and you’ll see the same balance.
+
+| Week | New effect |
+| ---: | --- |
+| 1 | Mental Health cap drops to 95 |
+| 2 | Physical Health cap drops to 95 |
+| 3 | Mental Health cap drops to 90 |
+| 4 | Physical Health cap drops to 90 |
+| 5 | Vehicle XP bonus pauses |
+| 6 | Mental Health cap drops to 85 |
+| 7 | Physical Health cap drops to 85 |
+| 8 | Clothing and accessory bonuses pause |
+| 9 | Mental Health cap drops to 80 |
+| 10 | Personal work gear bonuses pause. Restaurant tools still work |
+| 11 | Physical Health cap drops to 80 |
+| 12 and beyond | **Bankruptcy**. The counter stays at 12. Both health caps stay at 80 and the same bonuses remain paused |
+
+You can keep playing indefinitely during bankruptcy. You keep every character, job, restaurant, item and skill. Upkeep and loan interest continue monthly at the usual rates. A single paid shift can lift the penalties for the entire account. To give up a character’s progress and any restaurant they own, use [Settings → Start from scratch](CAREER.md#owner-calendar-and-scarce-plots) and confirm the reset yourself.
 
 ## Reference hour
 

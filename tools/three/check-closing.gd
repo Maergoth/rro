@@ -48,6 +48,9 @@ func run() -> void:
 	screen.realtime.realtime_error.connect(fail)
 	while not is_instance_valid(screen.current_task_panel) or not screen.realtime.authenticated:await process_frame
 	var panel := screen.current_task_panel
+	if not screen.current_floor.first_person or screen.current_floor.iso.lens.projection!=Camera3D.PROJECTION_PERSPECTIVE:
+		fail("Untimed service should use the staff member’s first-person camera")
+		return
 	if screen.current_role_id!="server" or screen.latest_snapshot.shift.state!="open":
 		fail("Expected an on-duty server at an open restaurant")
 		return

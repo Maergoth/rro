@@ -15,7 +15,9 @@ import { LiveService } from "../../dist/server/live-service.js";
 import { attachRealtime } from "../../dist/server/realtime.js";
 import { train } from "../../dist/server/training.js";
 import { buyStartingCar } from "../../dist/server/starting-car.js";
+import { actionReport } from "./hitch-report.mjs";
 const registry=loadContent();
+const automatic=process.argv.includes("--automatic");
 const db=createDatabase(":memory:",registry);
 const live=LiveService.career(db,registry);
 const http=createHttpServer(db,registry,live),realtime=attachRealtime(http,db,live);
@@ -34,6 +36,10 @@ try{
     buyStartingCar(db, registry, id, {bike:true});
     db.prepare("UPDATE style_profiles SET pending=0 WHERE character_id=?").run(id);
     const venue=live.listRestaurants("us-mid-atlantic").find(r=>r.isNpc);
+    // Keep the paper menu deterministic for the soda and steak selections.
+    db.prepare(`INSERT INTO restaurant_menus(restaurant_id,mains_json,board_json) VALUES(?,?,?)
+      ON CONFLICT(restaurant_id) DO UPDATE SET mains_json=excluded.mains_json,board_json=excluded.board_json`)
+      .run(venue.id,'["house","special","tasting"]',JSON.stringify({variations:{},prices:{house:0,soda:100}}));
     db.prepare("UPDATE characters SET home_region_id=? WHERE id=?").run("us-mid-atlantic",id);
     db.prepare("INSERT INTO employments(id,character_id,restaurant_id,region_id,role_id,hired_at) VALUES(?,?,?,?,?,?)")
       .run(randomUUID(),id,venue.id,"us-mid-atlantic","server",Date.now());
@@ -53,9 +59,15 @@ try{
     live.on("error",console.error);
     let sent=false;
     pulse=setInterval(()=>{
+      // This fixture advances work by hand. Keep ordinary floor snapshots
+      // moving so the server actually walks to the guest between courses.
+      if(automatic && !sent && existsSync(marker+".expire") && state().stage==="drink")
+        live.automaticOrders(shiftId,state().orderUntil);
+      live.emitSnapshot(shiftId);
       if(!sent && existsSync(marker)){
         sent=true;
         assert.equal(state().lines[0].course,"drink");
+        assert.ok(state().lines[0].priceCents>0);
         complete();complete();complete();
         assert.equal(state().lines[0].delivered,true);
       }
@@ -65,9 +77,9 @@ try{
     const render = process.argv.includes("--render");
     if (render) mkdirSync("run/models", { recursive: true });
     const game = spawn(process.env.GODOT || "godot", [
-      ...(render ? ["--resolution", "1600x900", "--position", "4000,4000", "--disable-vsync"] : ["--headless"]),
+      ...(render ? ["--resolution", "1600x900", "--position", "5500,5500","--max-fps","60"] : ["--headless"]),
       "--path", "apps/client-godot", "--log-file", join(scratch, "guest.log"),
-      "--script", "../../tools/three/check-dining.gd", "--", shiftId,
+      "--script", "../../tools/three/check-dining.gd", "--", shiftId,...(automatic?["automatic"]:[]),
     ], { windowsHide: true, timeout: 40000, env: {
       ...process.env, APPDATA: scratch, LOCALAPPDATA: scratch, HOME: scratch,
       XDG_DATA_HOME: scratch, XDG_CACHE_HOME: scratch, XDG_CONFIG_HOME: scratch,
@@ -88,6 +100,8 @@ try{
     assert.equal(steak.side,"potatoes");
     assert.deepEqual(steak.sideModifiers,["chives"]);
     console.log("Verified user choices, hand delivery and billed meal",state().lines.map(l=>l.label));
+    const timing=actionReport(join(scratch,"Godot","app_userdata","Rush & Revenue Online","logs","action-latency.jsonl"));
+    if(timing)console.log(timing);
   } finally {
     clearInterval(pulse);
     await realtime.close();

@@ -3,6 +3,7 @@ import {orderStakes} from "./guest-experience.js";
 import {courseDish} from "./menu.js";
 import {lampPenalty,mealTargetMs,needsRefire,originalCookMs,recipeTime} from "./plate-timing.js";
 import {availableMains} from "./protein-stock.js";
+import type {Board} from "./menu-board.js";
 import type {Database} from "./types.js";
 
 type Context=Record<string,unknown>;
@@ -47,8 +48,13 @@ export function mealWait(elapsedMs:number,targetMs:number,cents=0,previous=0){
 export function carryMeal(c:Context){
   if(typeof c.orderedAt!=="number")return {};
   return {orderedAt:c.orderedAt,targetSeconds:c.targetSeconds,
+    ...(typeof c.originalOrderedAt==="number"?{originalOrderedAt:c.originalOrderedAt}:{}),
+    ...(c.sourceDinnerTray?{sourceDinnerTray:c.sourceDinnerTray}:{}),
+    ...(typeof c.drinkOrderedAt==="number"?{drinkOrderedAt:c.drinkOrderedAt}:{}),
+    ...(c.pairedStarter?{pairedStarter:c.pairedStarter}:{}),
     ...(c.dinnerTray?{dinnerTray:c.dinnerTray,dinnerTrays:c.dinnerTrays}:{}),
-    ...(c.recook?{recook:true,replacing:c.replacing,priorWaitPenalty:c.priorWaitPenalty}:{})};
+    ...(c.recook?{recook:true,recookAt:c.recookAt,replacing:c.replacing,priorWaitPenalty:c.priorWaitPenalty,
+      ...(c.returnSeats?{returnSeats:c.returnSeats,returnSides:c.returnSides}:{})}:{})};
 }
 
 export function recordHeat(db:Database,task:Ticket,context:Context){
@@ -76,31 +82,43 @@ export function deliverMeal(db:Database,task:Ticket,context:Context,at:number){
       AND COALESCE(json_extract(context_json,'$.course'),1)=?
       AND COALESCE(json_extract(context_json,'$.recook'),0)=?
     ORDER BY rowid`).all(party,context.calledAt==null?null:Number(context.calledAt),Number(context.dinnerTray)||null,course,Number(remade));
-  const diners=db.prepare("SELECT standards FROM guest_standards WHERE party_id=? ORDER BY seat").all(party);
+  const diners=db.prepare("SELECT standards,attention_roll FROM guest_standards WHERE party_id=? ORDER BY seat").all(party);
   const returned:number[]=[];
+  const thinCuts:number[]=[];
   let loss=0,ageLoss=0;
   const latest=new Map<number,(typeof rows)[number]>();
   let inspection:number|undefined;
+  let platedAt:number|undefined;
   for(const row of rows){
     if(row.activity_id==="chef-plate-inspection"){
+      if(context.extra && row.completed_at!=null && JSON.parse(String(row.context_json)).extra===context.extra)
+        platedAt=Number(row.completed_at);
       if(row.action_count)inspection=Number(row.score_total)/Number(row.action_count);
     }else latest.set(Number(JSON.parse(String(row.context_json)).plate??1),row);
   }
+  if(platedAt!=null && !latest.size)loss=lampPenalty(at-platedAt,0,true);
   for(const row of latest.values()){
     const plate=JSON.parse(String(row.context_json));
     const seat=Number(plate.plate??1);
     const original=(context.replacing as number[]|undefined)?.[seat-1]??seat;
     // Player visits and legacy tickets without profiles use neutral standards.
-    const diner=context.dinnerTray?(context.seatPlan as {targets:number[]})?.targets[seat-1]??original:original;
-    const standards=Number(diners[(diner-1)%Math.max(1,diners.length)]?.standards??50);
+    const diner=(context.seatPlan as {targets?:number[]})?.targets?.[seat-1]??original;
+    const guest=diners[(diner-1)%Math.max(1,diners.length)];
+    const standards=Number(guest?.standards??50);
     const age=Math.max(0,at-Number(row.completed_at??at));
     const cook=Number(plate.originalCookMs??recipeTime(context.menuId,course,context.tomato).cookMs);
     const execution=inspection!==undefined && row.action_count
       ? Math.round((inspection+Number(row.score_total)/Number(row.action_count))/2) : 90;
     const quality=Math.round(execution*Number(plate.freshness??100)/100);
     ageLoss+=execution-quality;
-    loss+=lampPenalty(age,cook);
+    loss+=lampPenalty(age,cook,!!plate.holdingClock);
     if(group.kind!=="friend" && needsRefire(age,cook,standards,quality))returned.push(original);
+    else if(group.kind!=="friend" && standards>75 && Number(plate.thicknessPct)<0){
+      // Reuse this diner's hidden attention roll, so a retry cannot reroll
+      // the complaint. A modest shortfall is much easier to overlook.
+      const chance=(standards-75)*(Number(plate.thicknessPct)<=-12?1:.4);
+      if(Number(guest?.attention_roll??100)<chance)thinCuts.push(diner);
+    }
   }
   const lampLoss=Math.round(loss/Math.max(1,quantity));
   const freshnessLoss=Math.round(ageLoss/Math.max(1,quantity));
@@ -108,18 +126,20 @@ export function deliverMeal(db:Database,task:Ticket,context:Context,at:number){
   // divert a cut already promised to another guest. Tomato needs no meat.
   let capacity=remade?0:returned.length;
   if(capacity && courseDish(context.menuId,course,context.tomato)?.protein){
-    const free=availableMains(db,String(group.house),shift,true);
+    const free=availableMains(db,String(group.house),shift,true,context.board as Board|undefined);
     capacity=Math.min(capacity,free?.get(String(context.menuId))??0);
   }
   const replacing=returned.slice(0,capacity);
   const returnedPlates=replacing.length,unavailablePlates=returned.length-returnedPlates;
-  const result={lampLoss,...wait,returnedPlates,unavailablePlates,...(freshnessLoss?{freshnessLoss}:{})};
+  const result={lampLoss,...wait,returnedPlates,unavailablePlates,...(freshnessLoss?{freshnessLoss}:{}),
+    ...(thinCuts.length?{thinCuts}:{})};
   db.prepare(`UPDATE service_tasks SET context_json=json_patch(context_json,?) WHERE id=?`)
     .run(JSON.stringify({...result,sentBack:returnedPlates>0,...(returned.length?{returnedIndices:returned}:{})}),id);
-  const damage=Math.max(Math.ceil((lampLoss+freshnessLoss)/2),unavailablePlates?16:0);
+  const damage=Math.max(Math.ceil((lampLoss+freshnessLoss)/2),unavailablePlates?16:0)+4*thinCuts.length;
   if(damage){
-    const fact=[lampLoss?`Food lost ${lampLoss} quality under the lamp`:"",
-      freshnessLoss?`Aging ingredients cost ${freshnessLoss} quality`:"",
+    const fact=[lampLoss?"Food sat too long under the lamp":"",
+      ...thinCuts.map(seat=>"Seat "+seat+" found the cut too thin"),
+      freshnessLoss?"The ingredients tasted stale":"",
       returnedPlates?`${returnedPlates} sent back`:"",unavailablePlates?"Replacement unavailable":""].filter(Boolean).join(" · ");
     db.prepare(`INSERT INTO review_evidence(id,service_shift_id,party_id,dimension,delta,fact,created_at)
       VALUES(?,?,?,'food',?,?,?)`).run(newId("evidence"),shift,party,-damage,fact,at);

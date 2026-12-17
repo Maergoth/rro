@@ -7,6 +7,7 @@ const PAGE_SIZE:=6
 var game
 var caption: Label
 var alert: Label
+var refunds: Label
 var action: Button
 var reading: Dictionary={}
 var dismissed:=""
@@ -40,6 +41,9 @@ func setup(host) -> void:
 	add_theme_stylebox_override("panel",UI.box(Color("103448f5"),UI.MINT,25,2))
 	caption=UI.text(self,Rect2(),"",17,UI.PAPER,710)
 	caption.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	refunds=UI.text(self,Rect2(),"",16,UI.GOLD,710)
+	refunds.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	refunds.hide()
 	alert=UI.text(self,Rect2(),"",16,UI.GOLD,750,CENTER)
 	alert.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	alert.hide()
@@ -58,14 +62,20 @@ func arrange() -> void:
 	var head:=38 if cards else 64
 	var count:=cards.size()
 	var width:=minf(area.x-28,clampf(count*256,590,850))
-	if alert.visible and not cards:width=minf(850,area.x-28)
+	if (alert.visible or refunds.visible) and not cards:width=minf(850,area.x-28)
+	var receipt:=0
+	if refunds.visible:
+		refunds.position=Vector2(20,head-6)
+		refunds.size.x=width-40
+		receipt=refunds.get_line_count()*(refunds.get_line_height()+4)+8
+		refunds.size.y=receipt-8
 	var notices:=0
 	if cards:notices=50
 	elif alert.visible:
 		notices=32 if alert.text.length()<49 else 56
 		if width<700 and alert.text.length()>100:notices=76
 	var rows:=2 if count>4 else 1
-	size=Vector2(width,head+notices+(102*rows+6 if cards else 0))
+	size=Vector2(width,head+receipt+notices+(102*rows+6 if cards else 0))
 	position=Vector2((area.x-size.x)*.5,area.y-73-size.y).round()
 	caption.position=Vector2(20,0)
 	caption.size=Vector2(size.x-(175 if action.visible else 40),head)
@@ -150,13 +160,13 @@ func show_pans(sample: Dictionary) -> void:
 			sketch.mouse_filter=MOUSE_FILTER_IGNORE
 			match pan.message:
 				"Almost ready":sketch.crust=Color("ee9353")
-				"Ready to turn":sketch.crust=Color("c5752d")
+				"Ready to finish":sketch.crust=Color("c5752d")
 				"Overdone":sketch.crust=Color("784332")
 			UI.place(card,sketch,Rect2(0,3,42,46))
 			UI.text(card,Rect2(0,2,0,23),pan.label,16,UI.PAPER,780,CENTER).name="Title"
-			var tint: Color=UI.MINT if pan.message=="Ready to turn" else UI.GOLD if pan.message=="Overdone" else Color("d2e9ed")
+			var tint: Color=UI.MINT if pan.message=="Ready to finish" else UI.GOLD if pan.message=="Overdone" else Color("d2e9ed")
 			UI.text(card,Rect2(0,23,0,24),pan.message,15,tint,690,CENTER).name="Reading"
-			var turn:=UI.button(card,Rect2(8,50,128,38),"Turn now",turn_pan.bind(pan),16)
+			var turn:=UI.button(card,Rect2(8,50,128,38),"Finish",turn_pan.bind(pan),16)
 			UI.skin(turn,Color("167163"),UI.MINT,Color("218979"),19)
 			var grill:=UI.button(card,Rect2(8,50,128,38),"Open grill",open_pan.bind(pan.taskId,int(pan.phase)),15)
 			grill.tooltip_text="Return to this pan to adjust it or switch to another order."
@@ -174,7 +184,7 @@ func show_pans(sample: Dictionary) -> void:
 		for notice in game.latest_snapshot.get("panNotices",[]):
 			if notice.taskId==task_id and notice.at>=pan_sample:failure=notice.get("outcome","Missed")
 		var turn: Button=pan_buttons[task_id]
-		turn.text=failure if failure else "Turned"
+		turn.text=failure if failure else "Finished"
 		grill_buttons[task_id].disabled=true
 		turn.disabled=true
 		if failure:
@@ -185,10 +195,28 @@ func turn_pan(pan: Dictionary) -> void:
 	if game.current_floor.visits_blocked or not pan_buttons.has(pan.taskId):return
 	var button: Button=pan_buttons[pan.taskId]
 	if button.disabled:return
+	var hud=game.current_floor.floor_hud
+	if is_instance_valid(hud):
+		var tasks:Array=game.latest_snapshot.get("tasks",[])
+		if not tasks.any(func(t):return t.id==pan.taskId and t.context.get("panActive") and hud.can_start(t)):return
 	button.disabled=true
 	grill_buttons[pan.taskId].disabled=true
-	button.text="Turning…"
-	game.realtime.send_command("kitchen.turn",game.current_shift_id,{"taskId":pan.taskId,"phase":pan.phase})
+	button.text="Finishing…"
+	game.realtime.send_command("kitchen.turn",game.current_shift_id,{"taskId":pan.taskId,"phase":pan.phase,"finish":true})
+
+func _refunds_at_check(snapshot:Dictionary,sample:Dictionary) -> void:
+	refunds.hide()
+	if not sample or sample.spotId=="kitchen":return
+	for party in snapshot.get("parties",[]):
+		if party.id!=sample.spotId:continue
+		var notes:Array=party.get("refunds",[])
+		if notes.is_empty():return
+		var recent:=notes.slice(maxi(0,notes.size()-3))
+		recent.reverse()
+		if notes.size()>3:recent.append("+ 1 earlier refund" if notes.size()==4 else "+ %d earlier refunds"%(notes.size()-3))
+		refunds.text="\n".join(recent)
+		refunds.show()
+		return
 
 func update_state(snapshot: Dictionary) -> void:
 	if game.current_floor.visits_blocked or snapshot.shift.state=="closing":
@@ -196,6 +224,7 @@ func update_state(snapshot: Dictionary) -> void:
 		return
 	var sample: Dictionary=snapshot.get("checkResult") if snapshot.get("checkResult") else {}
 	if sample.get("id")==dismissed:sample={}
+	if not sample or sample.id!=reading.get("id"):_refunds_at_check(snapshot,sample)
 	var messages:=Round.pan_messages(snapshot,game.bootstrap.character.id)
 	show_pans(sample if sample.get("pans") else {})
 	# Suppress a duplicate only when its card is on this page. Cues for
@@ -207,7 +236,7 @@ func update_state(snapshot: Dictionary) -> void:
 	alert.text=Round.pan_summary(messages)
 	alert.visible=not messages.is_empty()
 	if cards and not messages:
-		alert.text="The heat stays on. Turn each pan separately."
+		alert.text="The heat stays on. Finish each pan separately."
 		alert.show()
 	action.disabled=false
 	var opened:bool=sample.has("taskId") and (reading.get("id")!=sample.id or not visible)

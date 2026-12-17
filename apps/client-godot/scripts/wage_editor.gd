@@ -1,5 +1,5 @@
 extends Control
-## One draft for the six jobs. Only the server's confirmed rates replace the offer.
+## Keep hourly offers unchanged until the owner saves the new rates.
 signal closed(settings: Dictionary)
 
 const UI=preload("res://scripts/atlas_ui.gd")
@@ -22,15 +22,16 @@ func setup(view,venue: String,settings: Dictionary,roles: Array) -> void:
 	ui.label(box,Rect2(45,21,655,58),"Hourly wages",36,ui.BLUE,860)
 	ui.label(box,Rect2(46,79,661,38),"Paid at clock-out. Set each rate between %s and %s."%[
 		ui.money(policy.minCents),ui.money(policy.maxCents)],18,ui.MID,660)
+	if not policy.get("barWells",0):roles=roles.filter(func(r):return r.id!="bartender")
 	for i in roles.size():
 		var job: Dictionary=roles[i]
 		var id: String=job.id
-		var row=ui.panel(box,Rect2(39,135+i*76,672,66),ui.PALE,22)
-		UI.mark(row,id,20,18,30,ui.SEA)
-		ui.label(row,Rect2(66,0,257,66),job.label,20,ui.BLUE,780)
-		if id=="server":ui.label(row,Rect2(144,0,117,66),"+ tips",18,ui.SEA,760)
-		decreases[id]=ui.button(row,Rect2(317,10,46,46),"−",adjust.bind(id,-100),ui.WHITE,ui.BLUE,24)
-		ui.label(row,Rect2(383,0,23,66),"$",21,ui.BLUE,760)
+		var row=ui.panel(box,Rect2(39,131+i*64,672,58),ui.PALE,22)
+		UI.mark(row,id,20,14,30,ui.SEA)
+		ui.label(row,Rect2(66,0,257,58),job.label,20,ui.BLUE,780)
+		if id=="server":ui.label(row,Rect2(144,0,117,58),"+ tips",18,ui.SEA,760)
+		decreases[id]=ui.button(row,Rect2(317,6,46,46),"−",adjust.bind(id,-100),ui.WHITE,ui.BLUE,24)
+		ui.label(row,Rect2(383,0,23,58),"$",21,ui.BLUE,760)
 		var edit:=LineEdit.new()
 		edit.name="Hourly_"+id
 		edit.alignment=HORIZONTAL_ALIGNMENT_CENTER
@@ -44,11 +45,11 @@ func setup(view,venue: String,settings: Dictionary,roles: Array) -> void:
 		edit.add_theme_stylebox_override("normal",UI.box(ui.WHITE,Color("c5e3eb"),12,1))
 		edit.add_theme_stylebox_override("focus",UI.box(Color.TRANSPARENT,ui.SEA,12,2))
 		edit.text="%.2f"%(policy.rates[id]/100.)
-		UI.place(row,edit,Rect2(406,10,119,46))
+		UI.place(row,edit,Rect2(406,6,119,46))
 		amounts[id]=edit
 		edit.text_changed.connect(func(_value:String):refresh())
-		ui.label(row,Rect2(537,0,59,66),"/ hr",18,ui.MID,670)
-		increases[id]=ui.button(row,Rect2(604,10,46,46),"+",adjust.bind(id,100),ui.WHITE,ui.BLUE,24)
+		ui.label(row,Rect2(537,0,59,58),"/ hr",18,ui.MID,670)
+		increases[id]=ui.button(row,Rect2(604,6,46,46),"+",adjust.bind(id,100),ui.WHITE,ui.BLUE,24)
 	feedback=ui.label(box,Rect2(45,587,655,52),"",17,ui.CORAL,730,HORIZONTAL_ALIGNMENT_CENTER)
 	feedback.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	cancel_button=ui.button(box,Rect2(42,646,210,59),"Cancel",cancel,ui.PALE,ui.BLUE,19)

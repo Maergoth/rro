@@ -3,17 +3,39 @@ import type {ContentRegistry} from "./content.js";
 import {servicePositions} from "./movement.js";
 import {activeDishMachine} from "./dish-machine.js";
 import {canHeat} from "./burners.js";
+import {prepCounters,passCounters,ranked} from "./equipment-ranks.js";
+import {floorAccess,INTERACTION_RADIUS} from "./floor-visits.js";
+import {wallSwitch} from "./room-lighting.js";
 
 type Point={x:number,y:number};
-type Stop=Point & {label:string,reach:number};
+type Stop=Point & {label:string,reach:number,objectId?:string,objectIds?:string[]};
 const labels:Record<string,string>={mop:"Mop bucket",broom:"Broom",vacuum:"Vacuum"};
 export function toolsOnFloor(db:Database,shift:string){
   return db.prepare("SELECT tool,worker FROM floor_tools WHERE shift_id=? ORDER BY tool").all(shift);
 }
 
-export function near(worker:any,place:Stop,layout:any){
-  const x=Number(worker.position_x),y=Number(worker.position_y);
-  if(Math.hypot(x-place.x,y-place.y)>place.reach)return false;
+// Build from the server's live positions and walls, never from input coordinates.
+export function markWorkPoints(layout:Record<string,unknown>,reg:ContentRegistry){
+  if(layout.interactionPoints)return;
+  layout.walkToWork=true;
+  layout.interactionRadius=INTERACTION_RADIUS;
+  const floor=floorAccess(layout,reg.furnitureById);
+  layout.interactionPoints=floor?.interactionPoints??{};
+  layout.lightSwitch=wallSwitch(layout,floor);
+}
+
+export function setLighting(db:Database,registry:ContentRegistry,house:string,worker:any,layout:Record<string,unknown>,level:unknown){
+  if(worker.kind!=="employee")throw new ApiError(403,"Staff only.");
+  if(level!==0 && level!==1 && level!==2)throw new ApiError(400,"Select a light level.");
+  markWorkPoints(layout,registry);
+  const p=layout.lightSwitch as ReturnType<typeof wallSwitch>;
+  if(!p || (worker.position_x-p.x)*p.dx+(worker.position_y-p.y)*p.dy<=0 ||
+     !near(worker,{...p,label:"Light switch",reach:3},layout))throw new ApiError(409,"Move closer to the light switch.");
+  db.prepare("UPDATE restaurants SET light_level=? WHERE id=?").run(level,house);
+  return {lightLevel:level};
+}
+
+function clearLine(x:number,y:number,place:Point,layout:any){
   // Test the segment against the wall edge in either direction. A player
   // can reach across a worktop but cannot work through a partition.
   for(const wall of layout.walls){
@@ -28,12 +50,22 @@ export function near(worker:any,place:Stop,layout:any){
   return true;
 }
 
+export function near(worker:any,place:Stop,layout:any){
+  const x=Number(worker.position_x),y=Number(worker.position_y);
+  if(Math.hypot(x-place.x,y-place.y)>place.reach || !clearLine(x,y,place,layout))return false;
+  if(!place.objectId || !layout.interactionPoints)return true;
+  const points:Point[]=layout.interactionPoints[place.objectId]??[];
+  return points.some(p=>Math.hypot(x-p.x,y-p.y)<=INTERACTION_RADIUS && clearLine(x,y,p,layout));
+}
+
 export function handleTool(db:Database,worker:any,layout:any,tool:unknown,operation:unknown){
   if(worker.kind!=="employee")throw new ApiError(403,"Staff only.");
   if(typeof tool!=="string" || !Object.hasOwn(labels,tool) || (operation!=="take" && operation!=="return"))
     throw new ApiError(400,"Select equipment at the cleaning station.");
   const {service_shift_id:id,character_id:person}=worker;
-  if(!layout.janitorDock || !near(worker,{...layout.janitorDock,reach:2.55},layout))
+  const bay=layout.toolBays?layout.toolBays[tool]:layout.janitorDock;
+  if(!bay)throw new ApiError(409,"This restaurant needs a working "+labels[tool]!.toLowerCase()+".");
+  if(!near(worker,{...bay,reach:2.55},layout))
     throw new ApiError(409,"Walk to the cleaning station.");
   if(db.prepare(`SELECT 1 FROM service_tasks WHERE service_shift_id=? AND state='claimed' AND claimed_by_character_id=?
     AND (json_extract(context_json,'$.panAt') IS NULL OR json_extract(context_json,'$.panAttended')=1)`).get(id,person))
@@ -53,15 +85,16 @@ function cookingSurface(obj:any,reg:ContentRegistry){
 }
 
 function furnitureStop(obj:any,reg:ContentRegistry,label:string){
-  const def=reg.furnitureById.get(obj.definitionId);
+  const def=obj.width && obj.height?obj:ranked(reg.furnitureById.get(obj.definitionId),obj.rank);
   const side=obj.rotation%180!==0;
   const width=(side?def?.height:def?.width)??1,height=(side?def?.width:def?.height)??1;
-  return {x:obj.x+width/2,y:obj.y+height/2,reach:Math.max(width,height)/2+1.85,label};
+  return {x:obj.x+width/2,y:obj.y+height/2,reach:Math.max(width,height)/2+1.85,label,objectId:obj.id};
 }
 
 // A restaurant may have several griddles with no starter range at all.
 // Use the center of each rotated appliance, including the wall check.
 export function burnersInReach(reg:ContentRegistry,worker:any,layout:any){
+  markWorkPoints(layout,reg);
   const result=new Set<string>();
   for(const obj of layout.objects)if(cookingSurface(obj,reg) && near(worker,furnitureStop(obj,reg,"the grill"),layout))
     result.add(obj.id);
@@ -70,6 +103,17 @@ export function burnersInReach(reg:ContentRegistry,worker:any,layout:any){
 
 // A 0.5 m grid. Use actual furniture, including tables moved for a party.
 export function workStop(layout:any,reg:ContentRegistry,kind:string,context:any,phase:number,tableId?:string):Stop|undefined{
+  if(context.barWell && phase===0 && !context.drinkCarried){
+    const well=layout.objects.find((o:any)=>o.id===context.barWell && o.definitionId==="bar-well");
+    if(!well)return;
+    return {...furnitureStop(well,reg,"bar pickup"),objectId:well.id+":pickup"};
+  }
+  if((context.checkCents!=null && !layout.pos?.tablets || context.deferredOrder) && !context.practice){
+    const objectIds:string[]=(layout.pos?.terminalIds??[]).filter((id:string)=>
+      !layout.interactionPoints || layout.interactionPoints[id]?.length);
+    const terminal=layout.objects.find((o:any)=>o.id===objectIds[0]);
+    return terminal?{...furnitureStop(terminal,reg,"a POS terminal"),objectIds}:undefined;
+  }
   if(context.worldPosition)return {...context.worldPosition,label:context.canId?"the trash can":"the spill",reach:2.35};
   if((context.surface==="restroom" || context.surface==="restroom-supplies" || context.cleanup==="maintenance" && !context.damageReport) && layout.restroom)
     return {...layout.restroom.sink,label:"the restroom",reach:2.5};
@@ -78,14 +122,27 @@ export function workStop(layout:any,reg:ContentRegistry,kind:string,context:any,
   const bySurface:Record<string,string>={drinks:"service-station",host:"host-stand",grill:"range",pass:"pass",
     sink:"dish-machine",prep:"prep",floor:"host-stand"};
   const types:Record<string,string>={sear:"range",prep:"prep",inspect:"pass",pour:"service-station",seat:"host-stand",
-    scrub:"dish-machine",rack:"dish-machine",trash:"dish-machine",spill:"pass",maintenance:"dish-machine"};
+    scrub:"dish-machine",rack:"dish-machine",trash:"dish-machine",spill:"pass",maintenance:"dish-machine",bake:"convection-oven"};
+  if(!tableId && (kind==="staff" || kind==="dispatch"))types[kind]="host-stand";
   const pickDrink=kind==="tray" && context.drinkOnly && !context.drinkCarried;
   const storage=context.cleanLoad && context.cleanCarried;
-  const target=context.escort?undefined:storage?(layout.objects.some((o:any)=>o.definitionId==="pass")?"pass":"service-station"):
+  const target=context.escort?undefined:storage?(layout.objects.some((o:any)=>passCounters.includes(o.definitionId))?"pass":"service-station"):
     bySurface[surface]??(pickDrink?"service-station":food?"pass":types[kind]);
   const id=/^(chairs|table):/.test(surface)?surface.slice(surface.indexOf(":")+1):target?undefined:tableId;
   if(!id && !target)return;
   const objects=servicePositions<any>(layout.objects,layout.tableSlides);
+  if(target==="prep" || target==="pass" || target==="service-station"){
+    const skus=target==="prep"?prepCounters:target==="pass"?passCounters:["service-station"];
+    const benches=objects.filter(o=>skus.includes(o.definitionId) && canHeat(o.state??"operational",o.wear??0) &&
+      (!layout.interactionPoints || layout.interactionPoints[o.id]?.length));
+    if(!benches.length)return;
+    const first=furnitureStop(benches[0],reg,target==="prep"?"the prep counter":target==="pass"?"the pass":"the drinks station");
+    return benches.length===1?first:{...first,objectIds:benches.map(o=>o.id)};
+  }
+  if(target==="convection-oven"){
+    const oven=objects.find(o=>o.definitionId===target && o.id===context.burnerObjectId && canHeat(o.state??"operational",o.wear??0));
+    return oven?furnitureStop(oven,reg,"the convection oven"):undefined;
+  }
   const obj=target==="dish-machine"?activeDishMachine<any>(objects):
     kind==="sear"?objects.find(o=>cookingSurface(o,reg) && (!context.burnerObjectId || context.burnerObjectId===o.id)):
     objects.find(o=>id?o.id===id:o.definitionId===target);
@@ -99,9 +156,12 @@ export function requireWorkPosition(db:Database,reg:ContentRegistry,worker:any,l
     reachable?:Set<string>){
   const held=db.prepare("SELECT tool FROM floor_tools WHERE shift_id=? AND worker=?").get(worker.service_shift_id,worker.character_id)?.tool;
   const wet=context.cleanup==="spills", dry=context.surface==="floor";
+  context.floorToolRank=held?layout.toolBays?.[String(held)]?.rank??1:1;
   if(held && !(held==="mop"?wet:dry))throw new ApiError(409,"Return the "+labels[String(held)]!.toLowerCase()+" to the cleaning station.");
   if(wet && !held)throw new ApiError(409,"Get the mop bucket from the cleaning station.");
   if(!allStations && !wet && !held)return;
+  if(allStations)markWorkPoints(layout,reg);
+  if(allStations && (context.deferredOrder || context.checkCents!=null) && layout.pos?.tablets)return held;
   if(allStations && kind==="sear"){
     const ranges=reachable??burnersInReach(reg,worker,layout);
     if(!ranges.size || context.burnerObjectId && !ranges.has(context.burnerObjectId))
@@ -111,12 +171,29 @@ export function requireWorkPosition(db:Database,reg:ContentRegistry,worker:any,l
   const table=task.party_id??context.prebus?.party;
   const tableId=table?db.prepare("SELECT object_id FROM party_tables WHERE party_id=?").get(table)?.object_id:undefined;
   const stop=workStop(layout,reg,kind,context,task.phase_index,tableId?String(tableId):undefined);
+  if(!stop && kind==="bake")throw new ApiError(409,"Choose a working convection oven.");
+  if(!stop && kind==="prep")throw new ApiError(409,"No prep counter is available.");
+  if(allStations && (context.checkCents!=null || context.deferredOrder) && !context.practice && !stop)
+    throw new ApiError(409,"No POS terminal is available.");
   if(context.escort && !stop)throw new ApiError(409,"This table is unavailable.");
   if(allStations && context.cleanLoad && !stop)throw new ApiError(409,"Dish storage needs a pass or a service station.");
   if(allStations && kind==="tray" && !stop && !context.practice && !context.guestChallenge){
     if(context.drinkOnly && !context.drinkCarried)throw new ApiError(409,"No drinks station is available.");
     throw new ApiError(409,task.phase_index>0 || context.drinkOnly?"The table is no longer available.":"No pass is available.");
   }
-  if(stop && !near(worker,stop,layout))throw new ApiError(409,"Walk to "+stop.label+".");
+  if(stop && !near(worker,stop,layout)){
+    if(stop.objectIds?.some(id=>{
+      const station=workStop(layout,reg,"",{},0,id);
+      return station && near(worker,station,layout);
+    }))return held;
+    if(table && tableId && stop.objectId===tableId && !context.surface){
+      const others=db.prepare("SELECT object_id FROM party_group_tables WHERE party_id=? AND object_id<>?").all(table,tableId);
+      if(others.some(o=>{
+        const seat=workStop(layout,reg,"",{},0,String(o.object_id));
+        return seat && near(worker,seat,layout);
+      }))return held;
+    }
+    throw new ApiError(409,"Walk to "+stop.label+".");
+  }
   return held;
 }

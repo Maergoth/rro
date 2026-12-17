@@ -39,9 +39,15 @@ func run() -> void:
 		var next:float=voice.starts[i+1] if i+1<voice.starts.size() else order.readMs-370.
 		assert(absf(next-voice.starts[i]-voice.tracks[i].get_length()*1000.-order.phraseGaps[i])<2.)
 	while not voice.playing:await process_frame
-	assert(pad.listening and pad.choices.is_empty())
+	# The server can start entering the order while the guest is speaking.
+	assert(pad.listening and not pad.choices.is_empty() and pad.choices[0].is_visible_in_tree())
+	var drink_count:int=pad.menu.filter(func(row):return row.category=="drinks").size()
+	assert(pad.choices.size()==drink_count)
+	pad.choices[0].pressed.emit()
+	var selected:int=pad.item
+	assert(selected>=0)
 	while pad.listening:await process_frame
-	assert(pad.choices.size()==order.choices.size() and not pad.speaker)
+	assert(pad.choices.size()==drink_count and pad.item==selected and not pad.speaker)
 	station.free()
 
 	var board:=Table.new()

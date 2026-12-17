@@ -61,10 +61,11 @@ static func live(ctx: Dictionary,now_ms: int) -> String:
 static func receipt(data: Dictionary) -> String:
 	var notes:=PackedStringArray()
 	if data.get("traySpilled"):notes.append("Tray spilled")
+	for seat in data.get("thinCuts",[]):notes.append("Seat %d   “That cut looks a little thin.”"%int(seat))
 	var returned:=int(data.get("returnedPlates",0))
 	var unavailable:=int(data.get("unavailablePlates",0))
 	if returned:notes.append("%d plate%s sent back for a remake"%[returned,"" if returned==1 else "s"])
 	if unavailable:notes.append("No replacement for %d plate%s"%[unavailable,"" if unavailable==1 else "s"])
-	if data.get("lampLoss"):notes.append("Quality −%d under the lamp"%data.lampLoss)
+	if data.get("lampLoss"):notes.append("Waited under the lamp")
 	if data.get("mealWaitPenalty"):notes.append("Guests waited too long")
 	return "   ·   ".join(notes)

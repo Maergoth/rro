@@ -121,7 +121,7 @@ try {
   const sourceName = `Rush-Revenue-Online-Source-${VERSION}`;
   const sourceRoot = resolve(sourceParent, sourceName);
   mkdirSync(sourceRoot, { recursive: true });
-  for (const name of [".github", "apps", "artwork", "config", "docs", "launchers", "packages", "planning", "tests", "tools", ".gitignore", "package.json", "package-lock.json", "README.md", "THIRD_PARTY_NOTICES.md"]) {
+  for (const name of [".github", "apps", "artwork", "config", "docs", "launchers", "packages", "planning", "tests", "tools", ".gitignore", ".gitattributes", "Play.sh", "package.json", "package-lock.json", "README.md", "THIRD_PARTY_NOTICES.md"]) {
     const path = resolve(ROOT, name);
     if (existsSync(path)) copy(path, resolve(sourceRoot, name), sourceFilter);
   }

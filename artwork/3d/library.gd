@@ -5,6 +5,7 @@ extends RefCounted
 const ROOT := "res://models/"
 const Motion = preload("motion.gd")
 const Relief = preload("surface_relief.gd")
+const Steel = preload("brushed_steel.gd")
 var relief := Relief.new()
 var data: Dictionary
 var index: Dictionary = {}
@@ -17,11 +18,14 @@ func _init(location: String=ROOT) -> void:
 	relief.root=location
 	refresh_surfaces()
 	# The compatibility renderer lights in sRGB, glTF stores linear vertex colors.
-	pigment.code = """
-shader_type spatial;
+	pigment.code = "shader_type spatial;\n"+Steel.CODE+"""
 uniform float metal = 0.0;
 uniform float finish = 0.65;
 uniform float glow = 0.0;
+void vertex(){
+	steel_grade=steel_pigment(COLOR.rgb);
+	if(worktop) COLOR.rgb=worktop_linear(COLOR.rgb);
+}
 void fragment(){
 	vec3 base = max(COLOR.rgb, vec3(0.0));
 	if (OUTPUT_IS_SRGB) {
@@ -30,7 +34,8 @@ void fragment(){
 	ALBEDO = base;
 	ROUGHNESS = finish;
 	METALLIC = metal;
-	EMISSION = base * glow;
+	polish_steel(steel_grade,0.,METALLIC,ROUGHNESS);
+	EMISSION = base * glow + steel_bounce(steel_grade,VERTEX,NORMAL,VIEW,INV_VIEW_MATRIX);
 }
 """
 	data = JSON.parse_string(FileAccess.get_file_as_string(base_path + "catalog.json"))
@@ -38,7 +43,55 @@ void fragment(){
 		index[entry.key] = entry
 
 func refresh_surfaces() -> void:
-	relief.refresh(int(Engine.get_meta("rro_video",{}).get("surfaces",2)))
+	var video:Dictionary=Engine.get_meta("rro_video",{})
+	Steel.refresh(int(video.get("reflections",0)))
+	relief.refresh(int(video.get("surfaces",2)))
+
+# The bar and warming station each use one cached SurfaceTool mesh. Only
+# register it once, even if the layout contains several of the same counter.
+func finish_counter(mesh: Mesh) -> void:
+	if mesh.surface_get_material(0) is ShaderMaterial:return
+	var paint:=ShaderMaterial.new()
+	paint.shader=pigment
+	paint.resource_name="Worktop"
+	paint.set_shader_parameter("worktop",true)
+	paint.set_shader_parameter("metal",0.)
+	paint.set_shader_parameter("finish",.72)
+	relief.track(mesh,0,"furniture-counter",paint)
+
+# The bevel export leaves a 0.42 mm inset along each wall edge. Join the
+# skins on the half-metre grid before caching, including the lintels and
+# sills on openings. Keep the mouldings, reveals and frame dimensions.
+static func _join_wall(source:Mesh) -> ArrayMesh:
+	var panel:=ArrayMesh.new()
+	for i in source.get_surface_count():
+		var data:=source.surface_get_arrays(i)
+		var points:PackedVector3Array=data[Mesh.ARRAY_VERTEX]
+		var normals:PackedVector3Array=data[Mesh.ARRAY_NORMAL]
+		var faces:PackedInt32Array=data[Mesh.ARRAY_INDEX]
+		for j in points.size():
+			var p:=points[j]
+			if absf(absf(p.x)-.25)<.0005:p.x=signf(p.x)*.25
+			if absf(p.y)<.0005:p.y=0.
+			points[j]=p
+		# The plain material at minimum surface quality uses baked normals.
+		# Corner averages make a flat sheet look like repeated half-cylinders.
+		# The source has separate vertices for the bevels and planar faces.
+		for j in range(0,faces.size(),3):
+			var a:=faces[j]
+			var b:=faces[j+1]
+			var c:=faces[j+2]
+			if points[a].z!=points[b].z or points[a].z!=points[c].z:continue
+			var n:=Vector3.BACK*signf(normals[a].z)
+			if n!=Vector3.ZERO:
+				normals[a]=n
+				normals[b]=n
+				normals[c]=n
+		data[Mesh.ARRAY_VERTEX]=points
+		data[Mesh.ARRAY_NORMAL]=normals
+		panel.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,data)
+		panel.surface_set_material(i,source.surface_get_material(i))
+	return panel
 
 func instantiate(key: String, cache := true) -> Node3D:
 	if cache and templates.has(key):
@@ -52,7 +105,9 @@ func instantiate(key: String, cache := true) -> Node3D:
 		return null
 	var scene := importer.generate_scene(state) as Node3D
 	scene.name = key
+	var wall:=key.begins_with("B") and str(index[key].id).begins_with("wall-")
 	for obj in scene.find_children("*","MeshInstance3D",true,false):
+		if wall:obj.mesh=_join_wall(obj.mesh)
 		for i in obj.mesh.get_surface_count():
 			var original: StandardMaterial3D = obj.mesh.surface_get_material(i)
 			if original.resource_name.begins_with("Tile_"):
@@ -70,13 +125,14 @@ func instantiate(key: String, cache := true) -> Node3D:
 				var paint := ShaderMaterial.new()
 				paint.shader = pigment
 				paint.resource_name = original.resource_name
+				paint.set_shader_parameter("alloy",original.resource_name=="Alloy")
 				paint.set_shader_parameter("metal", original.metallic * .7)
 				paint.set_shader_parameter("finish", original.roughness)
 				paint.set_shader_parameter("glow", .35 if original.resource_name == "Glow" else 0.0)
 				obj.mesh.surface_set_material(i, paint)
 				# Window panes and lit displays keep their emissive shader.
 				if original.resource_name=="Glow":continue
-				if key.begins_with("B") and str(index[key].id).begins_with("wall-"):
+				if wall:
 					relief.track(obj.mesh,i,index[key].id,paint)
 				elif key.begins_with("F"):
 					relief.track(obj.mesh,i,"furniture-"+str(index[key].category),paint)

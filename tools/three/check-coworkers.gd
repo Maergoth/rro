@@ -70,11 +70,32 @@ func run() -> void:
 	for slot in data.active.dutySlots:slot.erase("npc")
 	room.update_snapshot(data.active)
 	assert(crew.is_empty() and room.actors.size()==1)
+	data.prep.layout.crewPositions=data.rounds
+	room.update_snapshot(data.prep)
+	var visited:Array[Vector3]=[]
+	for point in data.rounds:
+		var worker:Dictionary=crew[point.id]
+		assert(worker.goal.is_equal_approx(Vector3(point.x,0,point.y)*.5))
+		assert(worker.goal not in visited)
+		visited.append(worker.goal)
+		if not point.has("round"):continue
+		var stop:Dictionary=point.round
+		assert(worker.intent==stop.intent and worker.station==stop.targetId)
+		if stop.intent=="chat":
+			var peer:Dictionary=crew[stop.partnerId]
+			assert(peer.voice%2!=worker.voice%2 and peer.since==worker.since)
+			assert(worker.actor.basis.z.dot((peer.goal-worker.goal).normalized())>.99)
+	for i in 15:room._process(.1)
+	for worker in crew.values():
+		if worker.intent=="phone":assert(worker.phone.visible)
+	await capture("career-npc-rounds.png")
+	# Remove the reporting crew before testing a legacy placement afresh.
+	room.update_snapshot(data.active)
 	data.prep.layout.erase("crewPositions")
 	room.update_snapshot(data.prep)
 	assert(crew.size()==used.size())
 	check_host(crew)
-	print("Verified coworkers. ",used.size()," hires, one delivery, human takeover, NPC staff off.")
+	print("Verified coworkers. ",used.size()," hires, prep rounds, one delivery, human takeover, NPC staff off.")
 	room.queue_free()
 	await process_frame
 	quit()

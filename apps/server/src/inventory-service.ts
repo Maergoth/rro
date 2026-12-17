@@ -3,6 +3,7 @@ import { newId, transaction } from "./database.js";
 import { assertOffClock, clockedIn } from "./style-shop.js";
 import { isRestaurantTool, personalRoleSlots, personalSlot } from "./work-gear.js";
 import { currentLoans, editionPreview } from "./gear-stats.js";
+import {discountPercent,retail} from "./attributes.js";
 import { ApiError, type AuthenticatedAccount, type Database, type RoleEquipmentDefinition } from "./types.js";
 
 const MAX_PURCHASE_QUANTITY = 99;
@@ -109,6 +110,7 @@ export function getInventoryCatalog(db: Database, registry: ContentRegistry, acc
   const roleSlots = personalRoleSlots(catalog.roleSlots, items);
   const visible = new Set(Object.values(roleSlots).flat());
   const preview = editionPreview(db,registry,account.characterId);
+  const discount=discountPercent(db,account.characterId);
   return {
     schemaVersion: catalog.schemaVersion,
     slots: catalog.slots.filter(slot=>visible.has(slot.id)).map(personalSlot),
@@ -116,6 +118,7 @@ export function getInventoryCatalog(db: Database, registry: ContentRegistry, acc
     roleProgress,
     items: items.map((item) => ({
       ...preview(item),
+      priceCents:retail(item.priceCents,discount),
       ownedQuantity: quantities.get(item.id) ?? 0,
       eligibleRoleIds: item.allowedRoleIds.filter((roleId) => (levels.get(roleId) ?? 0) >= item.requiredRoleLevel),
     })),
@@ -133,9 +136,9 @@ export function purchaseInventoryItem(
   const roleId = requiredString(body, "roleId");
   const quantity = positiveInteger(body, "quantity", 1, MAX_PURCHASE_QUANTITY);
   const item = itemDefinition(registry, itemId);
-  if (item.lootOnly) throw new ApiError(403, "Find this item in shift rewards or the Daily auction.");
+  if (item.lootOnly) throw new ApiError(403, "Find this item in shift rewards or the world auction.");
   assertRoleEligibility(db, registry, account, item, roleId);
-  return acquireItem(db,account,item,roleId,quantity,item.priceCents,"shop");
+  return acquireItem(db,account,item,roleId,quantity,retail(item.priceCents,discountPercent(db,account.characterId)),"shop");
 }
 
 // Trusted server calls only. The caller resolves the offer and marks it redeemed
@@ -168,7 +171,7 @@ function acquireItem(
     if (nextQuantity > limit) throw new ApiError(409, `${item.name} has an ownership limit of ${limit}.`);
     const debit = db.prepare("UPDATE characters SET cash_cents = cash_cents - ? WHERE id = ? AND cash_cents >= ?")
       .run(totalCostCents, account.characterId, totalCostCents);
-    if (Number(debit.changes) !== 1) throw new ApiError(409, "You do not have enough personal cash for that purchase.");
+    if (Number(debit.changes) !== 1) throw new ApiError(409, "You don't have enough shared cash for that purchase.");
     const now = Date.now();
     db.prepare(`
       INSERT INTO character_inventory (character_id, item_id, quantity, acquired_at, updated_at)

@@ -1,6 +1,26 @@
 import type {ContentRegistry} from "./content.js";
 import {vehicleMonthlyCents} from "./ratings.js";
-import type {Database} from "./types.js";
+import {ApiError,type Database} from "./types.js";
+
+export function chargeVehicle(db:Database,id:string,cents:number){
+  if(!db.prepare("UPDATE characters SET cash_cents=cash_cents-? WHERE id=? AND cash_cents>=?")
+    .run(cents,id,Math.max(0,cents)).changes)throw new ApiError(409,"Insufficient shared funds.");
+}
+
+// Call inside the purchase transaction with a server-validated offer and
+// appraisal. Trade equity changes the amount financed, never the car's value.
+export function purchaseVehicle(db:Database,id:string,offer:{sku:string,priceCents:number,monthlyCents:number},
+    financing:unknown,net=offer.priceCents,edition=0){
+  if(financing!=="loan"&&financing!=="cash")throw new ApiError(400,"Choose cash or a loan.");
+  if(financing==="loan"&&net<=0)throw new ApiError(409,"Your trade covers the purchase. Choose cash.");
+  const down=financing==="loan"?Math.ceil(net/10):net;
+  const payment=Math.ceil((net-down)*108/2400);
+  chargeVehicle(db,id,down);
+  db.prepare("INSERT INTO personal_vehicles(character_id,sku,monthly_cents) VALUES(?,?,?)").run(id,offer.sku,offer.monthlyCents);
+  db.prepare(`INSERT INTO vehicle_contracts(character_id,sku,edition,price,payment,balance,start_period)
+    VALUES(?,?,?,?,?,?,(SELECT period FROM careers WHERE character_id=?))`)
+    .run(id,offer.sku,edition,offer.priceCents,payment,payment*24,id);
+}
 
 // Preserve existing purchases when upgrading a garage that computed its
 // monthly bill from the old list price. A starter's signed quote takes priority.
@@ -38,7 +58,7 @@ export function migrateVehicleTerms(db:Database,reg:ContentRegistry) {
 }
 
 export function vehicleTerms(db:Database,reg:ContentRegistry,id:string,sku:string) {
-  const row=db.prepare(`SELECT COALESCE(t.monthly_cents,v.monthly_cents) AS monthly_cents,t.age_years
+  const row=db.prepare(`SELECT COALESCE(v.monthly_cents,t.monthly_cents) AS monthly_cents,t.age_years
     FROM personal_vehicles v LEFT JOIN starting_car_offers o ON o.character_id=v.character_id AND o.sku=v.sku
     LEFT JOIN starting_car_terms t ON t.character_id=o.character_id
     WHERE v.character_id=? AND v.sku=?`).get(id,sku);

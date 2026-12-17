@@ -1,0 +1,122 @@
+// Read the local rolling logs after a shift. Clock overlap only applies on
+// the same machine. Never forward the raw rows or add timers nested in others.
+import {readFileSync} from "node:fs";
+import {dirname,join,resolve} from "node:path";
+import {parseArgs} from "node:util";
+
+function readLogs(path,valid){
+  let skipped=0;
+  const events=[];
+  for(const file of [path+".1",path]){
+    let body;
+    try{body=readFileSync(file,"utf8");}
+    catch(error){if(error.code==="ENOENT")continue;throw error;}
+    for(const line of body.split(/\r?\n/)){
+      if(!line.trim())continue;
+      try{
+        const row=JSON.parse(line);
+        if(valid(row)){events.push(row);continue;}
+      }catch{/* The writer might still be appending the final row. */}
+      skipped++;
+    }
+  }
+  return {events,skipped};
+}
+
+const positive=n=>Number.isFinite(n) && n>=0;
+const stamp=n=>positive(n) && n<8.64e15;
+const fmt=n=>positive(n)?n.toFixed(1):"—";
+const utc=n=>new Date(n).toISOString();
+const longest=(ms,limit=2)=>Object.entries(ms??{}).filter(([,n])=>positive(n))
+  .sort((a,b)=>b[1]-a[1]).slice(0,limit).filter(([,n],i)=>i<2 || n>=1)
+  .map(([k,n])=>k+" "+fmt(n)).join(", ")||"—";
+
+export function actionReport(path,since=-Infinity,until=Infinity){
+  const log=readLogs(path,r=>stamp(r?.utc_ms)&&positive(r.total_ms)&&positive(r.queue_ms)&&positive(r.reply_ms));
+  const rows=log.events.filter(r=>r.utc_ms>=since&&r.utc_ms<=until);
+  if(!rows.length)return "";
+  const pct=(key,q)=>{
+    const values=rows.map(r=>r[key]).filter(positive).sort((a,b)=>a-b);
+    return fmt(values[Math.ceil(q*values.length)-1]);
+  };
+  const dropped=rows.reduce((n,r)=>n+(positive(r.additional_replies)?r.additional_replies:0),0);
+  const worst=rows.reduce((a,b)=>a.total_ms>=b.total_ms?a:b);
+  return [
+    "Action replies · "+rows.length+" recorded · "+rows.filter(r=>r.rejected).length+" rejected · "+
+      rows.filter(r=>r.total_ms>1150).length+" above 1150 ms · "+dropped+" suppressed · "+log.skipped+" unreadable",
+    "Click to reply · median "+pct("total_ms",.5)+" · p95 "+pct("total_ms",.95)+" · server timing on "+
+      rows.filter(r=>positive(r.server_ms)).length+" replies",
+    "Slowest "+utc(worst.utc_ms)+" · total "+fmt(worst.total_ms)+" · client queue "+fmt(worst.queue_ms)+
+      " · server "+fmt(worst.server_ms)+" · transport and polling "+fmt(worst.transit_and_poll_ms)
+  ].join("\n");
+}
+
+export function report({client,server,actions=join(dirname(client),"action-latency.jsonl"),since=-Infinity,until=Infinity}){
+  const frames=readLogs(client,r=>stamp(r?.utc_ms) && positive(r.frame_ms));
+  const ticks=readLogs(server,r=>stamp(r?.startMs) && positive(r.durationMs));
+  const recorded=frames.events.filter(f=>f.utc_ms>=since && f.utc_ms<=until);
+  const focused=recorded.filter(f=>f.focused!==false).sort((a,b)=>b.frame_ms-a.frame_ms);
+  const work=ticks.events.filter(t=>t.startMs+t.durationMs>=since && t.startMs<=until).sort((a,b)=>a.startMs-b.startMs);
+  // Query the most recent interval that started before the end. Server timing
+  // spans are synchronous and never overlap one another.
+  function match(from,to){
+    let lo=0,hi=work.length;
+    while(lo<hi){
+      const mid=(lo+hi)>>>1;
+      if(work[mid].startMs<=to)lo=mid+1;
+      else hi=mid;
+    }
+    const t=work[lo-1];
+    return t && t.startMs+t.durationMs>=from?t:undefined;
+  }
+  const overlaps=focused.map(f=>match(f.utc_ms-f.frame_ms,f.utc_ms));
+  const count=(rows,key)=>rows.reduce((n,r)=>n+(positive(r[key])?r[key]:0),0);
+  const lines=[
+    "Slow samples in retained logs · milliseconds · UTC",
+    focused.length+" focused frames, "+(recorded.length-focused.length)+" unfocused, "+work.length+" server events",
+    "Focused frames overlapping recorded server work · "+overlaps.filter(Boolean).length+". Overlap alone cannot establish cause.",
+    "Suppressed samples · frames "+count(recorded,"additional_frames")+" · server "+count(work,"suppressed")+
+      " · unreadable rows "+(frames.skipped+ticks.skipped)
+  ];
+  if(!recorded.length)lines.push("No matching client samples in "+client);
+  if(!work.length)lines.push("No matching server samples in "+server);
+  const responses=actionReport(actions,since,until);
+  if(responses)lines.push("\n"+responses);
+  if(focused.length)lines.push("\nLongest focused frames · latest viewport CPU/GPU times may lag");
+  for(const [i,f] of focused.slice(0,10).entries()){
+    const scene=f.scene??{},applied=f.calls?.snapshot_total>0;
+    const source=applied && stamp(scene.server_ms)?match(scene.server_ms,scene.server_ms):undefined;
+    const street=scene.zone==="street";
+    const population=street?"street · "+scene.blocks+" blocks ("+scene.pending_blocks+" pending), "+
+      scene.cars+" cars, "+scene.pedestrians+" pedestrians":(scene.guest_actors??"—")+" guests";
+    const detail=street?(scene.last_chunk_roundtrip_ms>0?" · last chunk round trip "+fmt(scene.last_chunk_roundtrip_ms):""):
+      applied?" · update "+fmt(f.stages_ms?.snapshot_total)+" · source event "+
+      (source?utc(source.startMs):"—")+" · queued "+(scene.packet_backlog??"—"):" · no update applied";
+    lines.push(utc(f.utc_ms)+"  "+fmt(f.frame_ms)+" vs "+fmt(f.baseline_ms)+" · "+population+
+      " · "+(f.draw_calls??"—")+" draws · CPU/GPU "+fmt(scene.render_cpu_ms)+"/"+fmt(scene.render_gpu_ms),
+      "  "+longest(f.stages_ms,5)+detail+" · concurrent server "+(overlaps[i]?utc(overlaps[i].startMs):"—"));
+  }
+  if(work.length)lines.push("\nLargest server delays · work and lateness shown separately");
+  const delay=t=>Math.max(t.durationMs,t.lateMs||0);
+  for(const t of work.sort((a,b)=>delay(b)-delay(a)).slice(0,10)){
+    lines.push(utc(t.startMs)+"  work "+fmt(t.durationMs)+" · late "+fmt(t.lateMs)+" · "+
+      (t.maxGuests??"—")+" guests · "+longest(t.ms)+
+      (positive(t.inputCount) && t.inputCount>0?" · inputs "+t.inputCount+" · longest "+fmt(t.maxInputMs):""));
+  }
+  return lines.join("\n");
+}
+
+if(process.argv[1] && resolve(process.argv[1])===import.meta.filename){
+  const {values}=parseArgs({options:{
+    client:{type:"string",default:join(process.env.APPDATA??".","Godot","app_userdata","Rush & Revenue Online","logs","frame-hitches.jsonl")},
+    server:{type:"string",default:join("run","logs","server-hitches.jsonl")},
+    actions:{type:"string"},
+    since:{type:"string"},until:{type:"string"}
+  }});
+  const since=values.since===undefined?undefined:Date.parse(values.since);
+  const until=values.until===undefined?undefined:Date.parse(values.until);
+  if(Number.isNaN(since))throw new Error("Supply --since with an ISO timestamp, including the time zone.");
+  if(Number.isNaN(until))throw new Error("Supply --until with an ISO timestamp, including the time zone.");
+  if(until<since)throw new Error("--until must be at or after --since.");
+  console.log(report({...values,since,until}));
+}

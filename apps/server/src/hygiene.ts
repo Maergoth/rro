@@ -2,6 +2,7 @@ import type {ContentRegistry} from "./content.js";
 import {near} from "./floor-work.js";
 import {dishPitModel} from "./dish-machine.js";
 import {outOfSoap} from "./sanitation.js";
+import type {Protein} from "./protein-cuts.js";
 import {ApiError,type Database} from "./types.js";
 
 // Game pacing. A worker staying on dishes can finish the whole backlog
@@ -57,6 +58,22 @@ export function dirtyHands(db:Database,shift:string,worker:string,reason:string,
       washing_until=0`).run(shift,worker,at,reason,amount,at,at,at);
 }
 
+// The protein drawer also carries vegetables, cheese and breakfast portions.
+// Use the same contact for cutting a pack and selecting its portion at the grill.
+export function handlePortion(db:Database,shift:string,worker:string,cut:Protein,at:number){
+  switch(cut){
+    case "portobello":case "cauliflower":case "tofu":case "bean":case "vegetables":case "eggplant":
+      return dirtyHands(db,shift,worker,"Produce prep",at,12);
+    case "halloumi":case "griddle":
+      return dirtyHands(db,shift,worker,"Food handling",at,12);
+    case "egg":return dirtyHands(db,shift,worker,"Raw eggs",at);
+    case "tuna":case "salmon":case "swordfish":case "trout":case "fish":
+    case "shrimp":case "scallops":case "lobster":
+      return dirtyHands(db,shift,worker,"Raw seafood",at);
+    default:return dirtyHands(db,shift,worker,"Raw meat",at);
+  }
+}
+
 export function beginWash(db:Database,shift:string,worker:string,at:number){
   // Preserve the last completed wash if a preventive rinse is interrupted.
   db.prepare(`UPDATE shift_hygiene SET clean_at=MAX(clean_at,washing_until),
@@ -68,15 +85,15 @@ export function beginWash(db:Database,shift:string,worker:string,at:number){
 export function washHands(db:Database,reg:ContentRegistry,worker:any,layout:any,at:number){
   if(worker.kind!=="employee")throw new ApiError(403,"Staff only.");
   const {character_id:id,service_shift_id:shift}=worker;
-  const basin=layout.restroom?.sink;
+  const basins=layout.restroom?.sinks??[layout.restroom?.sink];
   const pit=layout.objects.some((o:any)=>{
     if(!dishPitModel(o.definitionId) && o.definitionId!=="three-comp-sink")return false;
-    const def=reg.furnitureById.get(o.definitionId);
+    const def=o.width && o.height?o:reg.furnitureById.get(o.definitionId);
     const turn=o.rotation%180!==0;
     const w=(turn?def?.height:def?.width)??1,h=(turn?def?.width:def?.height)??1;
-    return near(worker,{x:o.x+w/2,y:o.y+h/2,reach:Math.max(w,h)/2+1.85,label:"Dish"},layout);
+    return near(worker,{x:o.x+w/2,y:o.y+h/2,reach:Math.max(w,h)/2+1.85,label:"Dish",objectId:o.id},layout);
   });
-  if(!pit && !(basin && near(worker,{...basin,reach:2.5,label:"Restroom"},layout)))
+  if(!pit && !basins.some((basin:any)=>basin && near(worker,{...basin,reach:2.5,label:"Restroom"},layout)))
     throw new ApiError(409,"Walk to the dish station or restroom sink.");
   const status=hands(db,shift,id,at);
   if(status.washingUntil)return status;

@@ -1,12 +1,17 @@
-import {checkOpening,employmentDetails} from "./npc-jobs.js";
+import {checkOpening,employerClosure,employmentDetails,requireLocalJob} from "./npc-jobs.js";
+import {houseBarWells} from "./bar-access.js";
 import { generatePlots } from "./plots.js";
 import { characterAttributes, roleFit } from "./attributes.js";
 import { depart } from "./parking.js";
+import {commute} from "./commute.js";
+import {sharedRide} from "./shared-ride.js";
+import {exterior} from "./exterior.js";
 import { garage, supplier } from "./supplier.js";
+import {companyComputer,computerPermissions} from "./company-computer.js";
 import { creatorPatch } from "./creator.js";
 import {closet} from "./closet.js";
 import {buyStartingCar,requireStartingCar,startingCar,previewCars,previewNewCars,setupFee,CHARACTER_CREATION_CENTS} from "./starting-car.js";
-import {checkout, draftRevision, nextLineupSeed} from "./character-checkout.js";
+import {checkout, draftRevision, finishMove, nextLineupSeed, startMove} from "./character-checkout.js";
 import {assertCanShop, assertStyleOwnership, changeStyle, styleShop} from "./style-shop.js";
 import { restaurantMenu, setMenu, menuDraft } from "./menu.js";
 import {menuRates} from "./menu-upkeep.js";
@@ -16,38 +21,45 @@ import {audience,forecast} from "./menu-demand.js";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
 import type { ContentRegistry } from "./content.js";
-import { authenticateRequest, login, logout, signup, selectCharacter } from "./auth.js";
+import { authenticateRequest, authenticateSession, login, logout, signup, selectCharacter } from "./auth.js";
 import {careerStatus,startOver} from "./career.js";
+import {wallet} from "./wallet.js";
 import {personalCosts,personalUpkeep} from "./personal-upkeep.js";
 import {schedule,setSchedule} from "./operations.js";
 import { transaction } from "./database.js";
 import { editLot, editObjectFitting, editParking, expandRestaurant, foundRestaurant, getLayout, moveObject, paintFloor, placeObject, repairObject, sellObject, upsertWall } from "./layout-service.js";
 import { worldShop, bidWorldItem } from "./world-shop.js";
 import { lootOffers, decideLoot } from "./shift-loot.js";
+import {lastShiftReport} from "./shift-report.js";
 import { equipInventoryItem, getInventoryCatalog, getInventoryState, purchaseInventoryItem, unequipInventoryItem, useInventoryItem } from "./inventory-service.js";
 import type { LiveService } from "./live-service.js";
 import { ApiError, type AuthenticatedAccount, type Database } from "./types.js";
+import {playerError} from "./server-errors.js";
+import {serverTiming} from "./server-timing.js";
+import {capacity} from "./capacity.js";
 
 const MAX_BODY_BYTES = 256 * 1024;
 
 function send(res: ServerResponse, status: number, payload: unknown): void {
-  const encoded = JSON.stringify(payload);
+  const encoded = serverTiming.encode(payload);
+  const bytes=Buffer.byteLength(encoded);
+  capacity.network("httpOut",bytes);
   res.writeHead(status, {
     "content-type": "application/json; charset=utf-8",
-    "content-length": Buffer.byteLength(encoded),
+    "content-length": bytes,
     "cache-control": "no-store",
     "x-content-type-options": "nosniff",
   });
   res.end(encoded);
 }
 
-async function readBody(req: IncomingMessage): Promise<Record<string, unknown>> {
+async function readBody(req: IncomingMessage,limit=MAX_BODY_BYTES): Promise<Record<string, unknown>> {
   let size = 0;
   const chunks: Buffer[] = [];
   for await (const chunk of req) {
     const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     size += buffer.length;
-    if (size > MAX_BODY_BYTES) throw new ApiError(413, "Request body is too large.");
+    if (size > limit) throw new ApiError(413, "Request body is too large.");
     chunks.push(buffer);
   }
   if (!chunks.length) return {};
@@ -66,28 +78,27 @@ function bearer(req: IncomingMessage): string {
 }
 
 import {training,train} from "./training.js";
+import {household,hasPhone} from "./household.js";
+import {changeHousing,housing,housingOptions,housingSummary} from "./housing.js";
+import {accessibleHomes,visitDirectory,homeVisit} from "./home-visits.js";
+import {characterLook} from "./character-look.js";
 import {skillWeb,specialize} from "./mastery.js";
 import {getCrew,manageCrew} from "./crew.js";
 import {npcStaffSettings,setNpcStaff} from "./npc-staff.js";
 import {lastPay,setWages,wageSettings} from "./payroll.js";
 
-function characterLook(character:any,accessories:string[]) {
-  return {accessories,creator:character.creator_json ? JSON.parse(character.creator_json) : null,
-    outfit:character.outfit,primaryColor:character.primary_color,secondaryColor:character.secondary_color,
-    skinTone:character.skin_tone,hairStyle:character.hair_style,hairColor:character.hair_color};
-}
-
 function roster(db:Database,registry:ContentRegistry,account:AuthenticatedAccount) {
-  const wallet=db.prepare("SELECT cash_cents FROM account_wallets WHERE account_id=?").get(account.id)!;
+  const {streak,balance,accountCents}=careerStatus(db,account.characterId);
   const characters=db.prepare("SELECT * FROM characters WHERE account_id=? ORDER BY created_at,rowid").all(account.id)
     .map(row=>{
       const id=String(row.id),roleId=String(row.active_role_id);
       return {id,name:row.name,level:row.level,xp:row.xp,roleId,activeRoleId:roleId,
+        streak,balance,sharedCents:accountCents,cashCents:accountCents,
         appearance:characterLook(row,styleShop(db,id,roleId,false).equipped),
         upkeepCents:personalCosts(db,registry,id).totalCents,
         homeRegionId:row.home_region_id,starter:training(db,registry,id).starter};
     });
-  return {selectedId:account.characterId,cashCents:wallet.cash_cents,newCharacterFeeCents:CHARACTER_CREATION_CENTS,characters};
+  return {selectedId:account.characterId,cashCents:accountCents,sharedCents:accountCents,accountCents,streak,newCharacterFeeCents:CHARACTER_CREATION_CENTS,characters};
 }
 
 function characterPayload(db: Database, registry: ContentRegistry, account: AuthenticatedAccount): Record<string, unknown> {
@@ -95,24 +106,28 @@ function characterPayload(db: Database, registry: ContentRegistry, account: Auth
   const attributes = characterAttributes(db, account.characterId);
   const roleProgress = db.prepare("SELECT role_id AS roleId, level, xp, tasks_completed AS tasksCompleted, failures_recovered AS failuresRecovered FROM role_progress WHERE character_id = ? ORDER BY role_id").all(account.characterId);
   const skills = db.prepare("SELECT role_id AS roleId, skill_id AS skillId, ranks, unlocked_at AS unlockedAt FROM skill_unlocks WHERE character_id = ? ORDER BY unlocked_at").all(account.characterId);
-  const chooseTeam=!!db.prepare("SELECT 1 FROM starting_builds s LEFT JOIN career_paths p ON s.character_id=p.character_id WHERE s.character_id=? AND p.character_id IS NULL").get(account.characterId);
+  const path=db.prepare("SELECT p.choice FROM starting_builds s LEFT JOIN career_paths p USING(character_id) WHERE s.character_id=?").get(account.characterId);
+  const chooseTeam=path?.choice===null;
   const shop=styleShop(db,account.characterId,character.active_role_id,chooseTeam);
   const build=training(db,registry,account.characterId);
   const commute=startingCar(db,registry,account.characterId);
+  const funds=wallet(db,account.characterId);
   return {
     id: character.id,
     name: character.name,
     level: character.level,
     xp: character.xp,
-    cashCents: character.cash_cents,
+    ...funds,
     reputation: character.reputation,
     skillPoints: character.skill_points,
     homeCountryId: character.home_country_id,
+    phone:hasPhone(db,account.characterId),
     creationFeeCents:build.starter || commute.pending ? setupFee(db,account.characterId) : 0,
     newCharacterFeeCents:CHARACTER_CREATION_CENTS,
     startingCar: commute,
+    movingIn:path?.choice==="moving",
     firstCars: previewCars(db,registry,account.characterId),
-    newCharacterCars: previewNewCars(registry,character.cash_cents-CHARACTER_CREATION_CENTS,nextLineupSeed(db,account)),
+    newCharacterCars: previewNewCars(registry,funds.sharedCents-CHARACTER_CREATION_CENTS,nextLineupSeed(db,account)),
     draftRevision: draftRevision(db,account.characterId),
     activeRoleId: character.active_role_id,
     homeRegionId: character.home_region_id,
@@ -154,6 +169,7 @@ function updateAppearance(db: Database, registry: ContentRegistry, account: Auth
 export function createHttpServer(db: Database, registry: ContentRegistry, live: LiveService, localControl?: { token: string; shutdown: () => void },
   rehearsal?: (account:AuthenticatedAccount,body:Record<string,unknown>)=>unknown) {
   return createServer(async (req, res) => {
+    const started=performance.now();
     const requestId = randomUUID();
     res.setHeader("x-rro-request-id", requestId);
     try {
@@ -181,7 +197,7 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
       }
       if (method === "GET" && url.pathname === "/v1/content/manifest") return send(res, 200, registry.manifest);
 
-      const account = authenticateRequest(db, req);
+      const {account,sessionId}=authenticateSession(db,bearer(req));
       if(method==="GET" && url.pathname==="/v1/characters")return send(res,200,roster(db,registry,account));
       if(method==="POST" && url.pathname==="/v1/characters/select"){
         const {id}=await readBody(req);
@@ -199,17 +215,45 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
         return send(res,200,train(db,registry,account.characterId,await readBody(req)));
       if(method==="POST" && url.pathname==="/v1/character/checkout"){
         const draft=await readBody(req);
+        if(authenticateSession(db,bearer(req)).account.characterId!==account.characterId)
+          throw new ApiError(409,"Your character changed. Reopen the creator.");
         checkout(db,registry,account,bearer(req),draft,(target,creator)=>updateAppearance(db,registry,target,{creator}));
         return send(res,200,{ok:true});
       }
-      if(method==="POST" && url.pathname==="/v1/character/starting-car"){
-        buyStartingCar(db,registry,account.characterId,await readBody(req));
+      if(method==="POST" && (url.pathname==="/v1/character/starting-car"||url.pathname==="/v1/character/starting-home")){
+        const input=await readBody(req);
+        const id=account.characterId;
+        if(authenticateSession(db,bearer(req)).account.characterId!==id)
+          throw new ApiError(409,"Your character changed. Reopen the district.");
+        if(url.pathname.endsWith("/starting-home")){
+          finishMove(db,id,input);
+          return send(res,200,{ok:true});
+        }
+        transaction(db,()=>{
+          if(input.enterWorld===true && input.revision!==draftRevision(db,id))
+            throw new ApiError(409,"Your character changed. Reopen the dealership.");
+          buyStartingCar(db,registry,id,input);
+          if(input.enterWorld===true)startMove(db,id); // Also resume pre-world offers.
+        });
         return send(res,200,characterPayload(db,registry,account));
       }
       if(method==="POST" && url.pathname==="/v1/character/style-shop"){
         const input=await readBody(req);
         transaction(db,()=>changeStyle(db,account.characterId,input));
         return send(res,200,characterPayload(db,registry,account));
+      }
+      if(method==="GET" && url.pathname==="/v1/exterior")
+        return send(res,200,exterior(db,account.characterId,url.searchParams.get("kind"),url.searchParams.get("id")));
+      if(method==="POST" && url.pathname==="/v1/exterior"){
+        const body=await readBody(req);
+        return send(res,200,exterior(db,authenticateSession(db,bearer(req)).account.characterId,body.kind,body.id,body));
+      }
+      if(method==="POST" && url.pathname==="/v1/commute"){
+        const body=await readBody(req);
+        if(authenticateSession(db,bearer(req)).account.characterId!==account.characterId)
+          throw new ApiError(409,"Your character changed. Reopen the district.");
+        if(body.action==="ride")return send(res,200,sharedRide(db,account.characterId,sessionId,body));
+        return send(res,200,commute(db,account.characterId,body));
       }
       if(url.pathname==="/v1/crew"){
         if(method==="GET")return send(res,200,getCrew(db,registry,account.characterId));
@@ -234,20 +278,46 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
       }
       if (method === "POST" && url.pathname === "/v1/character/loot")
         return send(res,200,decideLoot(db,registry,account,await readBody(req)));
+      if(method==="GET" && url.pathname==="/v1/housing/visits")
+        return send(res,200,visitDirectory(db,account.characterId));
+      if(method==="POST" && url.pathname==="/v1/housing/visits")
+        return send(res,200,homeVisit(db,account.characterId,sessionId,await readBody(req,2*MAX_BODY_BYTES)));
+      if (method==="GET" && url.pathname==="/v1/housing")
+        return send(res,200,housing(db,account.characterId,url.searchParams.get("regionId")??undefined,
+          url.searchParams.get("preview")??undefined,url.searchParams.get("area")??undefined));
+      if (method==="POST" && url.pathname==="/v1/housing"){
+        // A fully partitioned estate can submit two complete floor plans.
+        const body=await readBody(req,2*MAX_BODY_BYTES);
+        if(authenticateSession(db,bearer(req)).account.characterId!==account.characterId)
+          throw new ApiError(409,"Your character changed. Reopen Homes.");
+        return send(res,200,changeHousing(db,account.characterId,body));
+      }
       if (method === "GET" && url.pathname === "/v1/bootstrap") {
         const ownedRestaurants = db.prepare(`SELECT id,name,region_id AS regionId,rating,sanitation,treasury_cents AS treasuryCents,
           NOT EXISTS(SELECT 1 FROM service_shifts s WHERE s.restaurant_id=r.id AND s.state<>'crew-call') AS supplierAvailable
           FROM restaurants r WHERE owner_character_id=? AND status='active'`).all(account.characterId);
         const employment = employmentDetails(db,account.characterId);
         const offers=lootOffers(db,registry,account.characterId);
-        return send(res, 200, { protocol: "rro.v1", account, worldShop:worldShop(db,registry,account), lootOffers:offers, loot:offers[0]??null, career:careerStatus(db,account.characterId),opening:ownedRestaurants.length?schedule(db,String(ownedRestaurants[0]!.id)):null,character: characterPayload(db, registry, account), inventory: getInventoryState(db, account), content: registry.content, plots:generatePlots(account.characterId), contentManifest: registry.manifest, world: live.listWorld(), ownedRestaurants, employment, realtimePath: "/v1/realtime" });
+        return send(res, 200, { protocol: "rro.v1", account, housing:housingSummary(db,account.characterId), worldShop:worldShop(db,registry,account), lootOffers:offers, loot:offers[0]??null, career:careerStatus(db,account.characterId),opening:ownedRestaurants.length?schedule(db,String(ownedRestaurants[0]!.id)):null,character: characterPayload(db, registry, account), inventory: getInventoryState(db, account), content: registry.content, plots:generatePlots(account.characterId), contentManifest: registry.manifest, world: live.listWorld(), ownedRestaurants, employment,
+          housingOptions:housingOptions(db),homeInvites:accessibleHomes(db,account.characterId).filter(h=>h.access==="invite").length,
+          lastShiftReport:lastShiftReport(db,account.characterId),
+          employerClosure:employment ? null : employerClosure(db,account.characterId), realtimePath: "/v1/realtime" });
+      }
+      if (method === "POST" && url.pathname === "/v1/character/household") {
+        const input=await readBody(req);
+        return send(res,200,household(db,registry,account.characterId,sessionId,input));
       }
       if (method === "POST" && url.pathname === "/v1/character/garage") {
         const input=await readBody(req);
         if(String(input.action)==="buy")assertCanShop(db,account.characterId);
         return send(res,200,garage(db,registry,account,input));
       }
-      if (method === "POST" && url.pathname === "/v1/restaurant/supplier") return send(res, 200, supplier(db,registry,account,await readBody(req)));
+      if(method==="POST" && url.pathname==="/v1/restaurant/computer")
+        return send(res,200,await companyComputer(db,registry,live,account,sessionId,await readBody(req)));
+      if(method==="POST" && url.pathname==="/v1/restaurant/supplier"){
+        const input=await readBody(req),permissions=computerPermissions(db,registry,String(input.restaurantId),account,sessionId);
+        return send(res,200,supplier(db,registry,account,input,Date.now(),permissions));
+      }
       if (method === "PATCH" && url.pathname === "/v1/character/appearance") return send(res, 200, updateAppearance(db, registry, account, await readBody(req)));
       if (method === "POST" && url.pathname === "/v1/character/skills/unlock") {
         throw new ApiError(409,"Choose starting skills during character creation. Spend earned points in their own tree.");
@@ -310,8 +380,8 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
       match = url.pathname.match(/^\/v1\/restaurants\/([^/]+)\/crew$/);
       if (method === "GET" && match) return send(res, 200, live.crewBoard(account,decodeURIComponent(match[1]!)));
       match = url.pathname.match(/^\/v1\/restaurants\/([^/]+)\/wages$/);
-      if(method==="GET" && match)return send(res,200,wageSettings(db,decodeURIComponent(match[1]!),account.characterId));
-      if(method==="PUT" && match)return send(res,200,setWages(db,decodeURIComponent(match[1]!),account.characterId,await readBody(req)));
+      if(method==="GET" && match)return send(res,200,wageSettings(db,decodeURIComponent(match[1]!),account.characterId,registry));
+      if(method==="PUT" && match)return send(res,200,setWages(db,decodeURIComponent(match[1]!),account.characterId,await readBody(req),registry));
       match = url.pathname.match(/^\/v1\/restaurants\/([^/]+)\/npc-staff$/);
       if (method==="GET" && match) return send(res,200,npcStaffSettings(db,decodeURIComponent(match[1]!)));
       if (method==="PUT" && match) return send(res,200,setNpcStaff(db,decodeURIComponent(match[1]!),account.characterId,await readBody(req)));
@@ -324,8 +394,11 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
         if (!role || role.employmentMode !== "job") throw new ApiError(400, "Choose a valid employable role.");
         const restaurant = db.prepare("SELECT id, region_id, is_npc FROM restaurants WHERE id = ? AND status = 'active'").get(restaurantId) as any;
         if (!restaurant) throw new ApiError(404, "Restaurant not found.");
+        requireLocalJob(db,account.characterId,restaurant.region_id);
         const existing = db.prepare("SELECT id FROM employments WHERE character_id = ? AND status = 'active'").get(account.characterId) as any;
         if (existing) throw new ApiError(409, "Quit your current job first.");
+        if(roleId==="bartender" && !restaurant.is_npc && !houseBarWells(db,registry,restaurantId).length)
+          throw new ApiError(409,"This restaurant needs a working bar with clear access on both sides.");
         const prior = db.prepare("SELECT id FROM employments WHERE character_id = ? AND restaurant_id = ?").get(account.characterId, restaurantId) as any;
         const id = prior?.id ?? randomUUID();
         const now = Date.now();
@@ -374,11 +447,16 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
       }
       match = url.pathname.match(/^\/v1\/restaurants\/([^/]+)\/proteins$/);
       if (method==="GET" && match) {
-        const info=proteinStock(db,decodeURIComponent(match[1]!),account.characterId);
+        const id=decodeURIComponent(match[1]!);
+        const info=proteinStock(db,id,account.characterId,computerPermissions(db,registry,id,account,sessionId).includes("purchasing"));
         return send(res,200,info.firstOrder && info.eligible
           ? {...info,starterBasket:starterBasket(db,registry,info.restaurantId)} : info);
       }
-      if (method==="POST" && match) return send(res,200,orderProteins(db,decodeURIComponent(match[1]!),account.characterId,await readBody(req)));
+      if(method==="POST" && match){
+        const id=decodeURIComponent(match[1]!),input=await readBody(req);
+        const purchasing=computerPermissions(db,registry,id,account,sessionId).includes("purchasing");
+        return send(res,200,orderProteins(db,id,account.characterId,input,purchasing));
+      }
       match = url.pathname.match(/^\/v1\/restaurants\/([^/]+)\/menu\/preview$/);
       if (method==="POST" && match) {
         const id=decodeURIComponent(match[1]!);
@@ -421,10 +499,14 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
 
       throw new ApiError(404, "API route not found.");
     } catch (error) {
-      const status = error instanceof ApiError ? error.status : 500;
-      const message = error instanceof Error ? error.message : "Unexpected server error.";
-      if (status >= 500) console.error(`[${requestId}]`, error);
-      send(res, status, { error: { status, message, requestId } });
+      // Only use a known route family. URLs may contain private IDs or tokens.
+      const route=/^\/(health|v1\/(?:auth|bootstrap|characters?|restaurants|shifts|content|world|housing|commute|exterior|rehearsal))(?=\/|\?|$)/.exec(req.url??"");
+      const method=["GET","POST","PUT","DELETE","PATCH"].includes(req.method??"")?req.method:"other";
+      const failure=playerError("http "+method+" "+(route?.[1]??"other"),error,requestId);
+      if(res.headersSent)return res.destroy();
+      send(res,failure.status,{error:{...failure,requestId}});
+    } finally {
+      capacity.http(performance.now()-started,res.statusCode,Number(req.headers["content-length"]));
     }
   });
 }

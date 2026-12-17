@@ -27,16 +27,14 @@ func setup(host) -> void:
 	name="DressingBook"
 	UI.place(editor,self,Rect2(123,46,1354,808))
 	add_theme_stylebox_override("panel",UI.box(Color("fcfeff"),Color.TRANSPARENT,42))
-	UI.mark(self,"chef",40,23,51,SEA)
-	UI.text(self,Rect2(102,14,620,65),"Salad dressings",38,INK,860,HORIZONTAL_ALIGNMENT_LEFT,true)
+	UI.back_button(self,Rect2(44,24,183,49),editor._end_dressings,"Back to menu").tooltip_text="Cancel changes to dressings."
+	UI.text(self,Rect2(252,14,400,65),"Salad dressings",38,INK,860,HORIZONTAL_ALIGNMENT_LEFT,true)
 	UI.text(self,Rect2(46,77,1190,34),"Select what your kitchen stocks. Guests can choose one dressing per salad, regular, extra or on the side.",18,MID,640)
 	var presets:=[["First %d"%editor.included_dressings,editor.included_dressings],["All",editor.dressing_choices.size()],["None",0]]
 	for i in presets.size():
-		var b:=UI.button(self,Rect2(539+139*i,26,128,46),presets[i][0],_preset.bind(presets[i][1]),17)
+		var b:=UI.button(self,Rect2(900+139*i,26,128,46),presets[i][0],_preset.bind(presets[i][1]),17)
 		b.name=["DefaultDressings","AllDressings","NoDressings"][i]
 		UI.skin(b,SEA,SEA,Color("078b95"),23)
-	var back:=UI.button(self,Rect2(1110,24,196,49),"Cancel",editor._end_dressings,18)
-	UI.skin(back,INK,INK,Color("276485"),24)
 	for item in editor.dressing_choices:
 		var n:=options.size()
 		var b:=UI.button(self,Rect2(46+226*(n%4),135+125*floori(n/4.),215,114),"",_toggle.bind(item))

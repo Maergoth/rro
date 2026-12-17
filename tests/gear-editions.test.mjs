@@ -12,6 +12,7 @@ import {createDatabase} from "../dist/server/database.js";
 import {editionBonus,gearForAction,workTags} from "../dist/server/gear-stats.js";
 import {equipInventoryItem,getInventoryCatalog,getInventoryState,grantShiftLoot,unequipInventoryItem} from "../dist/server/inventory-service.js";
 import {LiveService} from "../dist/server/live-service.js";
+import {ensureLayout} from "../dist/server/layout-service.js";
 import {personalCosts} from "../dist/server/personal-upkeep.js";
 import {orderProteins} from "../dist/server/protein-stock.js";
 import {lootOffers} from "../dist/server/shift-loot.js";
@@ -41,7 +42,8 @@ function fixture(t){
 function house(t,{db,id,account}){
   const live=new LiveService(db,reg,10,5);
   t.after(()=>live.stop());
-  const shop=db.prepare("SELECT id FROM restaurants WHERE is_npc=1 AND build_width>0 LIMIT 1").get();
+  const shop={id:"rr-junction"};
+  ensureLayout(db,reg,shop.id);
   db.prepare("UPDATE restaurants SET is_npc=0,owner_character_id=?,treasury_cents=900000 WHERE id=?").run(id,shop.id);
   const shiftId=live.openShift(shop.id,null).id;
   const join=roleId=>live.join(account,shiftId,{kind:"employee",roleId});
@@ -54,8 +56,8 @@ test("every pair of each purple set activates once, including the single loaned 
   const worker=fixture(t);
   const {buy,wear,remove,score,status,db,id}=worker;
   const {act,join,visible,shiftId}=house(t,worker);
-  assert.equal(all.length,35);
-  assert.equal(new Set(all.filter(i=>i.rarity==="purple").map(i=>i.edition.setName)).size,7);
+  assert.equal(all.length,40);
+  assert.equal(new Set(all.filter(i=>i.rarity==="purple").map(i=>i.edition.setName)).size,8);
   for(const [index,role] of roles.entries()){
     const set=setFor(role),duty=roles[(index+1)%roles.length];
     join(duty);
@@ -131,7 +133,7 @@ test("spares, alternate outfits and stale ownership never supply a second piece"
   assert.equal(score("cook-knife-prep"),5);
   assert.equal(score("chef-plate-inspection"),3);
   assert.equal(score("server-contextual-greeting"),0);
-  assert.deepEqual(gearForAction(db,reg,id,"cook",undefined,"server").stats,{dexterity:22,stamina:22});
+  assert.deepEqual(gearForAction(db,reg,id,"cook",undefined,"server").stats,{dexterity:22.5,stamina:22.5});
   db.prepare("DELETE FROM character_inventory WHERE character_id=? AND item_id=?").run(id,shoes.id);
   assert.equal(score("cook-knife-prep"),0);
   assert.equal(status(shirt).activeByRole.server,false);
@@ -150,19 +152,19 @@ test("a loan works on a covered dish ticket, belongs to one worker and stops on 
   assert.deepEqual(getInventoryState(db,account).ownedItems.map(i=>i.itemId),[shirt.id]);
   assert.deepEqual(getInventoryState(db,account).borrowedTool,{roleId:"server",itemId:tool.id});
   assert.equal(tool.taskLabel,"Washing dishes");
-  assert.equal(tool.edition.special,"+3 cleaning score");
-  assert.equal(tool.edition.specialty,"+2 dishwashing score");
+  assert.equal(tool.edition.special,"+3 points per step for cleaning and clearing dishes");
+  assert.equal(tool.edition.specialty,"+2 points per step for washing and racking dishes");
   assert.equal(score("server-contextual-greeting"),0);
   assert.equal(score("dishwasher-clean-inspection","server",{context:{surface:"restroom"}}),3);
   assert.deepEqual(gearForAction(db,reg,id,"dishwasher",shiftId,"server","dishwasher-clean-distribution").stats,
-    {dexterity:22},"the shirt works at the clean shelves, the sprayer does not");
+    {dexterity:22.5},"the shirt works at the clean shelves, the sprayer does not");
   db.prepare("UPDATE service_shifts SET service_mode='open' WHERE id=?").run(shiftId);
   const taskId=live.createTask(shiftId,"dishwasher-rack-geometry",null,null,{});
   const task=live.snapshot(shiftId).tasks.find(t=>t.id===taskId);
   const result=live.handleCommand(account,{id:randomUUID(),type:"task.action",shiftId,
     payload:{taskId,action:task.phase.actions[0]}});
   assert.equal(result.edition,5);
-  assert.deepEqual(result.gearStats,{dexterity:44});
+  assert.deepEqual(result.gearStats,{dexterity:45});
   join("cook");
   assert.equal(getInventoryState(db,account).borrowedTool,undefined);
   assert.equal(act("list",tool).available,1);
@@ -231,7 +233,7 @@ test("old notebooks and pens retain their set, proration and offers without gran
 test("orange effects work alone on their activity tags regardless of job or points",t=>{
   const {buy,wear,remove,status,score}=fixture(t);
   const orange=all.filter(item=>item.rarity==="orange");
-  assert.equal(orange.length,7);
+  assert.equal(orange.length,8);
   for(const item of orange){
     const duty=item.edition.roleId==="cook"?"manager":"cook";
     buy(item,duty);

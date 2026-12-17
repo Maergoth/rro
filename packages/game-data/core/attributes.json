@@ -2,26 +2,46 @@
   {
     "id": "stamina",
     "label": "Stamina",
-    "description": "Helps you keep up with heavy loads and repeated physical work."
+    "description": "More Physical Health. Work longer on physical tasks like lifting, cleaning and carrying.",
+    "effects": [
+      {"label":"Maximum Physical Health","percent":5},
+      {"label":"Physical effort per task","percent":-5}
+    ]
   },
   {
     "id": "intellect",
     "label": "Intellect",
-    "description": "Helps you remember orders, follow recipes and plan ahead."
+    "description": "More Mental Health. Stay focused on numbers, timing and equipment settings.",
+    "effects": [
+      {"label":"Maximum Mental Health","percent":5},
+      {"label":"Mental effort on technical tasks","percent":-6.5}
+    ]
   },
   {
     "id": "dexterity",
     "label": "Dexterity",
-    "description": "Improves your precision when pouring drinks, cooking and handling dishes."
+    "description": "Move faster. Use less effort on tasks that take finesse, from pouring to plating.",
+    "effects": [
+      {"label":"Walking speed","percent":3},
+      {"label":"Mental effort on precise tasks","percent":-4.5}
+    ]
   },
   {
     "id": "charisma",
     "label": "Charisma",
-    "description": "Helps you put guests at ease and get the crew working together."
+    "description": "Pay less for personal purchases. Interact more easily with guests and coworkers.",
+    "effects": [
+      {"label":"Personal shop prices","percent":-2},
+      {"label":"Mental effort on social tasks","percent":-4.5}
+    ]
   },
   {
     "id": "luck",
     "label": "Luck",
-    "description": "Gives you a chance to halve the penalty for a mistake in a minigame."
+    "description": "A mistake can cost half as many points in any role. Failed steps also take less Mental Health.",
+    "effects": [
+      {"label":"Chance to halve a mistake penalty","percent":10},
+      {"label":"Mental Health spent on failed steps","percent":-2}
+    ]
   }
 ]

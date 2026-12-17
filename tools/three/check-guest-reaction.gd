@@ -103,5 +103,29 @@ func run() -> void:
 	if not is_instance_valid(activity) or not activity.continue_button.visible or activity.release.visible:return fail("Result disappeared or exposed an early exit")
 	activity.dismiss_result()
 	if is_instance_valid(game.activity_window):return fail("Still in the conversation after Continue")
+	# Guests who are still reading release the ticket at the end of the
+	# greeting. The receipt must stay on screen even after it leaves the queue.
+	task.activityId="server-contextual-greeting"
+	task.challenge.conversation={"part":"tone","speaker":seats[0],"diners":seats,"voice":"m2",
+		"greeting":{"approaches":[
+			{"id":"warm","label":"Warm","preference":2},{"id":"playful","label":"Playful","preference":1},
+			{"id":"direct","label":"Direct","preference":-2},{"id":"formal","label":"Formal","preference":-1}]}}
+	activity=preload("res://scripts/activity_round.gd").new()
+	game.activity_window=activity
+	game.add_child(activity)
+	activity.setup(game,task)
+	activity.waiting=true
+	activity.command="welcome"
+	activity.pending_inputs["welcome"]=0
+	for i in [0,1]:activity.workspace.conversation.choices[i].pressed.emit()
+	activity.acknowledge("welcome",{"score":88,"completed":false,"waitingForDrinks":true,
+		"outcome":"They light up.","rapport":74,"greetingSatisfaction":4})
+	activity.snapshot([])
+	await create_timer(.5).timeout
+	if not activity.finished or not activity.workspace.visible or not activity.continue_button.visible:return fail("Greeting ended too early")
+	if activity.result.text or not activity.effect.text.contains("need a minute") or activity.workspace.conversation.greeting.face.get_shader_parameter("displeasure")>-.5:
+		return fail("Missing greeting result or menu reading guidance")
+	await capture("welcome")
+	activity.dismiss_result()
 	print("PASS guest reaction: correct seat, order, sound once, visible frown, no early speech, unchanged camera, persistent result and clean return")
 	quit()

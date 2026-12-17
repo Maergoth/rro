@@ -36,7 +36,7 @@ func setup(challenge: Dictionary,phase: int) -> void:
 	round_id=phase
 	if trial.has("conversation"):
 		conversation=preload("res://scripts/order_pad.gd").new()
-		UI.place(self,conversation,Rect2(0,0,960,460))
+		UI.place(self,conversation,Rect2(0,0,960,size.y))
 		conversation.played.connect(func(values: Array):
 			if done:return
 			done=true
@@ -63,8 +63,8 @@ func box(parent: Control,bounds: Rect2,tint: Color,radius:=22) -> Panel:
 func label(parent: Control,rect: Rect2,value: String,pt:=20,color:=INK,weight:=740) -> Label:
 	return UI.text(parent,rect,value,pt,color,weight,CENTER)
 
-func choice(index: int,rect: Rect2,fill:=PALE) -> Button:
-	var b:=UI.button(self,rect,"",pick.bind(index))
+func choice(index: int,rect: Rect2,fill:=PALE,parent:Control=self) -> Button:
+	var b:=UI.button(parent,rect,"",pick.bind(index))
 	UI.skin(b,fill,Color.TRANSPARENT,Color("c8f4dc"),24)
 	b.add_theme_stylebox_override("focus",UI.box(Color.TRANSPARENT,GREEN,24,3))
 	buttons.append(b)
@@ -189,6 +189,22 @@ func order_from_menu(recipe: Dictionary) -> void:
 	banner("guest","GUEST ORDER    /    "+part.to_upper(),"“"+request+"”")
 	Voice.request(self,request,int(trial.seed))
 	var count:=names.size()
+	if count>5:
+		var scroll:=ScrollContainer.new()
+		scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+		scroll.follow_focus=true
+		UI.place(self,scroll,Rect2(12,132,936,315))
+		var grid:=Control.new()
+		grid.custom_minimum_size=Vector2(912,ceili(count/3.)*107.)
+		scroll.add_child(grid)
+		for i in count:
+			var tile:=choice(i,Rect2((i%3)*304,floori(i/3.)*107.,295,99),PALE,grid)
+			var art:=Picture.new(recipe.get("optionArtIds",art_ids)[i])
+			art.paired=art_ids[i]=="tasting" and recipe.get("courses",1)==2
+			UI.place(tile,art,Rect2(7,7,88,85))
+			var title:=label(tile,Rect2(96,6,190,87),names[i],18)
+			title.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		return
 	var width:=minf(302.,(936.-(count-1)*12.)/count)
 	var span:=width+12.
 	for i in count:

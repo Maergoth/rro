@@ -6,7 +6,7 @@ import {loadContent} from "../dist/server/content.js";
 import {createDatabase} from "../dist/server/database.js";
 import {LiveService} from "../dist/server/live-service.js";
 import {checkCents} from "../dist/server/server-tips.js";
-import {diningHandoff} from "../dist/server/dining-visit.js";
+import {diningHandoff,ORDER_WINDOW_MS} from "../dist/server/dining-visit.js";
 
 const content=loadContent(),region="us-mid-atlantic";
 function table(t){
@@ -24,7 +24,15 @@ function table(t){
   const join=()=>live.join(account,shift,{kind:"guest",partySize:1});
   const {partyId}=join();
   const view=()=>live.view(live.snapshot(shift),account.characterId).visit;
-  const order=(options,key=randomUUID(),revision=view().revision)=>live.handleCommand(account,{type:"guest.course",shiftId:shift,id:key,payload:{partyId,revision,...options}});
+  const send=(options,key=randomUUID(),revision=view().revision)=>live.handleCommand(account,{type:"guest.course",shiftId:shift,id:key,payload:{partyId,revision,...options}});
+  const order=(options,key,revision)=>{
+    const v=view();
+    if(["drink","starter","main","dessert","check","refill"].includes(v.stage)){
+      for(let i=0;i<50 && !view().takingOrder;i++)t.mock.timers.tick(1000);
+      assert.ok(view().takingOrder,"A server must be at the table");
+    }
+    return send(options,key,revision);
+  };
   const advance=()=>{
     const task=db.prepare("SELECT * FROM service_tasks WHERE party_id=? AND state='open' ORDER BY rowid LIMIT 1").get(partyId);
     assert.ok(task,"expected a real service job");
@@ -32,8 +40,84 @@ function table(t){
     live.finishTask(task,content.activityById.get(task.activity_id),null,92,false);
     return task.activity_id;
   };
-  return {db,live,account,shift,partyId,view,order,advance,join};
+  return {db,live,account,shift,partyId,view,order,advance,join,send};
 }
+
+test("a visiting diner sees an actual server arrive before the order conversation",t=>{
+  const {db,live,account,shift,partyId,advance,order,send}=table(t);
+  const observe=()=>live.view(live.snapshot(shift),account.characterId);
+  assert.equal(observe().visit.serverPresent,false);
+  advance();
+  let state=observe();
+  const slot=state.dutySlots.find(s=>s.npc?.visitOrder);
+  assert.ok(slot);
+  assert.equal(slot.npc.tableObjectId,state.visit.tableObjectId);
+  assert.equal(state.visit.serverPresent,false);
+  assert.throws(()=>send({course:"drink",id:"berry",serverPresent:true,takingOrder:true}),/reach the table/);
+  assert.deepEqual(observe().visit.lines,[]);
+  assert.equal(observe().visit.balance,state.visit.balance);
+  const server=()=>state.layout.crewPositions.find(p=>p.id===slot.id);
+  const from=server();
+  for(let i=0;i<50 && !state.visit.serverPresent;i++){
+    t.mock.timers.tick(1000);
+    state=observe();
+  }
+  assert.equal(state.visit.serverSlotId,slot.id);
+  assert.ok(state.visit.serverPresent);
+  assert.ok(Math.hypot(server().x-from.x,server().y-from.y)>0);
+  assert.ok(live.paths.at(shift,slot.id,state.visit.tableObjectId));
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM service_tasks WHERE party_id=? AND state='open'").get(partyId).n,0);
+  assert.deepEqual(state.visit.lines,[]);
+  for(let i=0;i<5;i++){
+    t.mock.timers.tick(1000);
+    live.simulateNpc(shift,Date.now());
+    assert.equal(observe().visit.serverSlotId,slot.id);
+  }
+  order({course:"drink",id:"berry"});
+  assert.equal(observe().visit.lines[0].waiter.serverSlotId,slot.id);
+  assert.equal(observe().visit.lines[0].id,"berry");
+  assert.throws(()=>send({course:"drink",id:"berry"}),/Wait/);
+  assert.equal(observe().dutySlots.some(s=>s.npc?.visitOrder),false);
+  let trayAtTable=false;
+  for(let i=0;i<200 && !state.visit.lines[0]?.delivered;i++){
+    t.mock.timers.tick(1000);
+    live.simulateNpc(shift,Date.now());
+    state=observe();
+    const runner=state.dutySlots.find(s=>s.id===state.visit.serverSlotId);
+    if(runner?.npc?.tray && runner.npc.activityId==="server-delivery-seat-match"){
+      assert.ok(live.paths.at(shift,runner.id,state.visit.tableObjectId));
+      trayAtTable=true;
+    }
+    if(!trayAtTable)assert.equal(state.visit.lines[0].delivered,false);
+  }
+  assert.ok(trayAtTable);
+  assert.ok(state.visit.lines[0].delivered);
+});
+
+test("automatic ordering counts only time at the table and a late click cannot duplicate it",t=>{
+  const {db,live,shift,partyId,view,advance,send}=table(t);
+  advance();
+  const before=view();
+  assert.equal(before.orderUntil,undefined);
+  for(let i=0;i<50 && !view().takingOrder;i++)t.mock.timers.tick(1000);
+  const {orderUntil,revision}=view();
+  assert.equal(orderUntil,Date.now()+ORDER_WINDOW_MS);
+  t.mock.timers.tick(ORDER_WINDOW_MS-1);
+  live.automaticOrders(shift,Date.now());
+  assert.deepEqual(view().lines,[]);
+  assert.equal(view().orderUntil,orderUntil);
+  t.mock.timers.tick(1);
+  live.automaticOrders(shift,Date.now());
+  live.automaticOrders(shift,Date.now());
+  assert.equal(view().stage,"waiting");
+  assert.equal(view().lines.length,1);
+  const [item]=view().lines;
+  assert.ok(item.waiter.serverName);
+  assert.equal(view().balance,before.balance-item.priceCents);
+  assert.equal(view().orderUntil,undefined);
+  assert.throws(()=>send({course:"drink",id:"berry"},randomUUID(),revision),/changed/);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM service_tasks WHERE party_id=? AND state='open'").get(partyId).n,1);
+});
 
 test("orders are private, gated by delivered food, and idempotent across retries and reconnects",t=>{
   const {db,live,account,shift,partyId,view,order,advance,join}=table(t);
@@ -72,6 +156,110 @@ test("orders are private, gated by delivered food, and idempotent across retries
   assert.equal(view().stage,"paid");
   assert.equal(checkCents(db,partyId),1000);
   assert.throws(()=>order({course:"check"}),/Wait/);
+});
+
+test("the visitor's glass waits for clicks, survives a reconnect and freezes only on rapid cold sips",t=>{
+  const {live,account,shift,partyId,view,order,advance,join}=table(t);
+  const sip=(payload=view().sip,id=randomUUID())=>live.handleCommand(account,{type:"guest.sip",shiftId:shift,id,payload});
+  const initial={partyId,drinkIndex:0,sips:0};
+  assert.throws(()=>sip(initial),{status:409});
+  advance();
+  order({course:"drink",id:"berry"});
+  advance();advance();
+  assert.equal(view().sip,undefined);
+  assert.throws(()=>sip(initial),{status:409});
+  advance();
+  const {balance,total,revision}=view();
+  assert.deepEqual(view().sip,{...initial,freezeUntil:0});
+  assert.throws(()=>sip({...initial,partyId:"another-party"}),{status:409});
+  const key=randomUUID(),first=sip(initial,key);
+  assert.equal(first.sips,1);
+  assert.deepEqual(sip(initial,key),first);
+  assert.throws(()=>sip(initial),{status:409});
+  t.mock.timers.tick(1300);
+  assert.equal(sip().freezeUntil,0);
+  t.mock.timers.tick(1300);
+  const third=sip({...view().sip,at:0,temperature:"hot"});
+  assert.equal(third.freezeUntil,Date.now()+10_000);
+  assert.equal(third.sips,3);
+  assert.equal(sip().drank,false);
+  live.leave(account,shift,false);
+  join();
+  assert.equal(view().sip.freezeUntil,third.freezeUntil);
+  assert.equal(view().lines[0].sips,3);
+  t.mock.timers.tick(9999);
+  assert.equal(sip().drank,false);
+  t.mock.timers.tick(1);
+  for(let n=4;n<=6;n++){
+    const result=sip();
+    assert.equal(result.sips,n);
+    assert.ok(result.drank && result.freezeUntil<=Date.now());
+    t.mock.timers.tick(3100);
+  }
+  assert.equal(sip().drank,false);
+  assert.equal(view().balance,balance);
+  assert.equal(view().total,total);
+  assert.equal(view().revision,revision);
+  order({course:"drink",id:"orange"});
+  const empty=view().sip;
+  assert.equal(empty.sips,6);
+  advance();advance();advance();
+  assert.throws(()=>sip(empty),{status:409});
+  assert.equal(view().sip.drinkIndex,1);
+  assert.equal(view().sip.sips,0);
+  assert.equal(sip().sips,1);
+});
+
+test("brain freeze follows the diner across a refill but hot coffee does not cause it",t=>{
+  const {db,live,account,shift,partyId,view,order,advance}=table(t);
+  const sip=()=>live.handleCommand(account,{type:"guest.sip",shiftId:shift,id:randomUUID(),payload:view().sip});
+  const serve=options=>{
+    order({course:"drink",...options});
+    advance();advance();advance();
+  };
+  advance();
+  serve({id:"berry"});
+  for(let i=0;i<3;i++)sip();
+  const freeze=view().sip.freezeUntil;
+  assert.ok(freeze>Date.now());
+  // Add hot coffee to this visit's fixed menu in place of soda.
+  const menu=view().menu;
+  Object.assign(menu.find(item=>item.course==="drink" && item.id==="soda"),
+    {id:"coffee",label:"House coffee",temperatures:["hot","cold"],defaultTemperature:"hot"});
+  db.prepare("UPDATE dining_visits SET menu_json=? WHERE party_id=?").run(JSON.stringify(menu),partyId);
+  serve({id:"coffee"});
+  assert.equal(view().sip.freezeUntil,freeze);
+  assert.equal(sip().drank,false);
+  t.mock.timers.tick(10_001);
+  for(let i=1;i<=6;i++){
+    const result=sip();
+    assert.equal(result.sips,i);
+    assert.ok(result.drank && result.freezeUntil<Date.now());
+  }
+  order({skip:true});
+  order({course:"check"});
+  advance();
+  assert.equal(view().sip,undefined);
+  assert.throws(()=>sip(),{status:409});
+});
+
+test("an unserved visitor drink refunds the wallet once, even after a late greeting and reconnect",t=>{
+  const {live,shift,view,order,advance,join}=table(t);
+  advance();
+  const original=view().balance;
+  order({course:"drink",id:"berry"});
+  t.mock.timers.tick(29*60_000);
+  advance();
+  assert.equal(view().balance,original-600);
+  t.mock.timers.tick(60_000);
+  live.expireVisits(Date.now(),shift);
+  assert.equal(view().balance,original);
+  assert.equal(view().lines[0].refunded,true);
+  assert.equal(view().total,0);
+  assert.equal(view().stage,"starter");
+  join();
+  live.expireVisits(Date.now(),shift);
+  assert.equal(view().balance,original);
 });
 
 test("unaffordable choices never commit. Voluntary departure releases the table and refunds an outstanding order once",t=>{
@@ -114,16 +302,50 @@ test("finishing the meal can only bring forward the server visit after six actua
   assert.equal(view().stage,"dessert");
 });
 
+for(const stage of ["drink","starter","main","dessert","check","refill"])test("the guest can request the check directly during "+stage,t=>{
+  const {db,partyId,view,order,advance}=table(t);
+  advance();
+  db.prepare("UPDATE dining_visits SET stage=? WHERE party_id=?").run(stage,partyId);
+  const before=view().balance;
+  order({course:"check"});
+  assert.throws(()=>order({course:"check"}),/Wait/);
+  assert.equal(advance(),"server-split-payment");
+  assert.equal(view().stage,"paid");
+  assert.equal(view().balance,before);
+});
+
+for(const first of ["server-two-bite-check","server-dessert-check-read"])test("asking for the check during dinner brings staff back from "+first,t=>{
+  const {db,shift,partyId,view,send,advance,live}=table(t);
+  advance();
+  db.prepare("UPDATE dining_visits SET stage='eating',lines_json=? WHERE party_id=?")
+    .run(JSON.stringify([{course:"main",label:"Burger",priceCents:2400,delivered:true,deliveredAt:Date.now()}]),partyId);
+  const id=live.createTask(shift,first,partyId,null,{chainIndex:first==="server-two-bite-check"?8:9,mainServedAt:Date.now()});
+  assert.equal(db.prepare("SELECT state FROM service_tasks WHERE id=?").get(id).state,"dining");
+  assert.equal(view().serverPresent,false);
+  send({course:"check"});
+  assert.equal(view().stage,"settling");
+  assert.throws(()=>send({course:"check"}),/Wait/);
+  if(first==="server-two-bite-check")assert.equal(advance(),first);
+  assert.equal(advance(),"server-dessert-check-read");
+  assert.equal(advance(),"server-split-payment");
+  assert.equal(view().stage,"paid");
+  assert.equal(view().lines.length,1);
+});
+
 test("a refill during dinner doesn't bypass eating or swallow a server's dessert visit",t=>{
   const {db,partyId,view,order,advance}=table(t);
   advance();
   const dinner=()=>db.prepare("UPDATE dining_visits SET stage='eating',lines_json=? WHERE party_id=?")
     .run(JSON.stringify([{course:"main",label:"Burger",priceCents:2400,delivered:true,deliveredAt:Date.now()}]),partyId);
   dinner();
+  assert.throws(()=>order({course:"drink",id:"lime"}),/Wait/);
+  order({course:"refill"});
+  assert.equal(view().total,2400);
   order({course:"drink",id:"lime"});
   advance();advance();advance();
   assert.equal(view().stage,"eating");
   assert.equal(view().total,2600);
+  order({course:"refill"});
   order({course:"drink",id:"berry"});
   advance();advance();
   diningHandoff(db,partyId,"server-dessert-check-read",{});

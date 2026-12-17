@@ -116,6 +116,15 @@ export function lotSize(db:Database,id:string) {
   return {...plot,bays:Math.floor(plot.width/8),street:plot.height*.5-8.6,buildRate};
 }
 
+// Keep both budgets independent. Expanding the kitchen never forces a
+// player to remove existing garden pieces or vice versa.
+export function objectLimit(width:number,height:number){
+  return Math.max(24,Math.min(300,Math.floor(width*height/6)));
+}
+export function outdoorLimit(lot:{width:number;height:number}){
+  return Math.max(12,Math.min(96,Math.floor(lot.width*lot.height/32)));
+}
+
 type Prop={id:string;sku:string;x:number;z:number;rotation:number};
 type Box={x:number;z:number;w:number;d:number};
 export function lotProps(db:Database,id:string){
@@ -171,6 +180,8 @@ export function changeLot(db:Database,reg:ContentRegistry,id:string,body:Record<
     return {costCents:-delta,ref:action};
   }
   const old=props.find(p=>p.id===body.id);
+  if(action==="place" && props.length>=outdoorLimit(size))
+    throw new ApiError(409,"This lot holds up to "+outdoorLimit(size)+" outdoor pieces.");
   if(action!=="place"&&!old)throw new ApiError(404,"Lot object not found.");
   if(old && body.replaceSku!==undefined && old.sku!==body.replaceSku)throw new ApiError(409,"The item has changed.");
   if(action==="remove"){

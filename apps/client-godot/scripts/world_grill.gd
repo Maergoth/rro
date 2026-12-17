@@ -114,17 +114,30 @@ func sync(view,data:Dictionary) -> void:
 		var tasks:={}
 		for task in data.get("tasks",[]):
 			if task.get("challengeKind")=="sear" or task.get("context",{}).get("panActive"):tasks[task.id]=task
+		var batches:={}
+		for side in data.kitchen.get("sidePans",[]):
+			if side.hot and side.state=="cooking":batches[side.id]=side
 		for b in busy:
 			var model:Node3D=view.placed.get(b.get("applianceId",""))
 			var slot:=int(b.get("position",0))
 			if slot<1 or slot>capacity(model):continue
 			var id:String=b.taskId
+			if batches.has(id):
+				var batch:Dictionary=batches[id]
+				var recipe_side:={"action":"side","artId":batch.sideId,"amount":batch.amount}
+				_show(live,model,slot,id,recipe_side,.7,0)
+				seen[id]=true
+				continue
 			var task:Dictionary=tasks.get(id,{})
 			var ctx:Dictionary=task.get("context",{})
 			var recipe:Dictionary=ctx.merged(ctx.get("panArt",{}),true)
 			var heat:=float(recipe.get("heat",1))*.296
 			if ctx.has("browning"):heat=float(ctx.browning)/12.
 			_show(live,model,slot,id,recipe,heat,int(task.get("phaseIndex",0)))
+			if recipe.has("flipped"):
+				var marks:String=recipe.get("grillMarks","none") if recipe.flipped else "none"
+				if marks=="crosshatch" and absf(absf(float(recipe.get("panRotation",0)))-90.)>8.:marks="parallel"
+				show_marks(id,marks)
 			seen[id]=true
 	for id in live.keys():
 		if not seen.has(id):_clear(live,id)
@@ -156,6 +169,17 @@ func clear_preview(task_id:String="") -> void:
 func turn(task_id:String,degrees:float) -> void:
 	var row:Dictionary=previews.get(task_id,live.get(task_id,{}))
 	if row and is_instance_valid(row.food):row.food.rotation.y=-deg_to_rad(degrees)
+
+func show_marks(task_id:String,pattern:String) -> void:
+	var row:Dictionary=previews.get(task_id,live.get(task_id,{}))
+	if not row or row.get("pattern","none")==pattern or not is_instance_valid(row.food):return
+	row.pattern=pattern
+	_update_cut(row)
+
+func flip(task_id:String) -> void:
+	var row:Dictionary=previews.get(task_id,live.get(task_id,{}))
+	if not row or not is_instance_valid(row.food):return
+	row.flip_at=clock
 
 func _show(list:Dictionary,model:Node3D,slot:int,id:String,recipe:Dictionary,heat:float,phase:int) -> void:
 	var row:Dictionary=list.get(id,{})
@@ -191,17 +215,45 @@ func _show(list:Dictionary,model:Node3D,slot:int,id:String,recipe:Dictionary,hea
 	row.signature=sig
 	var skillet:bool=action!="grill" or not row.griddle
 	row.pan.mesh=_pan(skillet,level>=0,action)
-	row.food.mesh=_food(art,family,action,maxi(level,0))
-	row.food.position.y=.019 if skillet else .002
+	if action=="side":row.food.mesh=_side_pan(art,int(recipe.amount))
+	else:
+		row.cut=[art,family,action,maxi(level,0)]
+		_update_cut(row)
+	row.surface=.019 if skillet else .002
+	row.food.position.y=row.surface
 	row.smoke.visible=level>=3
 	row.smoke.scale=Vector3.ONE*(.41+level*.033)
+
+func _side_pan(id:String,count:int) -> ArrayMesh:
+	var key:="side-pan/%s/%d"%[id,count]
+	if meshes.has(key):return meshes[key]
+	_start()
+	for i in count:
+		var angle:=TAU*i/count
+		var p:=Vector3(sin(angle),0.,cos(angle))*(.069 if count>1 else 0.)
+		Sides.serve(self,p,Sides.slot(id),true)
+	return _finish(key)
+
+func _update_cut(row:Dictionary) -> void:
+	var cut:Array=row.cut
+	row.food.mesh=_food(cut[0],cut[1],cut[2],cut[3],row.get("pattern","none"))
 
 func animate(delta:float) -> void:
 	clock+=delta
 	if not live and not previews:return
 	for list in [live,previews]:
 		for row in list.values():
-			if not is_instance_valid(row.root) or not row.root.visible or not row.smoke.visible:continue
+			if not is_instance_valid(row.root) or not row.root.visible:continue
+			if row.has("flip_at"):
+				# A short toss about the cut's own center, landing on its other face.
+				var elapsed:=clampf(clock-row.flip_at,0.,.38)
+				# Both faces share a mesh. Swap to the cooked face edge-on.
+				var angle:float=PI*(elapsed/.38-(1. if elapsed>=.19 else 0.))
+				var center:float=row.food.get_aabb().get_center().y
+				row.food.rotation.z=angle
+				row.food.position.y=row.surface+center*(1.-cos(angle))+4.905*elapsed*(.38-elapsed)
+				if elapsed>=.38:row.erase("flip_at")
+			if not row.smoke.visible:continue
 			var t:float=clock+row.offset
 			row.smoke.position=Vector3(.007*sin(t*4.),.064+.012*sin(t*5.),.005*cos(t*3.))
 			row.smoke.rotation.y=.57*t
@@ -247,8 +299,8 @@ func _pan(skillet:bool,lit:bool,action:String) -> ArrayMesh:
 			_part("pearl",Vector3(sin(a)*r,.021 if skillet else .002,cos(a)*r),Vector3(.005,.002,.004),"fff1a8" if baste else "d99856")
 	return _finish(key)
 
-func _food(art:String,family:String,action:String,level:int) -> ArrayMesh:
-	var key:="cut/%s/%s/%s/%s"%[art,family,action,level]
+func _food(art:String,family:String,action:String,level:int,marks:="none") -> ArrayMesh:
+	var key:="cut/%s/%s/%s/%s/%s"%[art,family,action,level,marks]
 	if meshes.has(key):return meshes[key]
 	_start()
 	var brown:=clampf(level/8.,0.,1.)
@@ -276,6 +328,8 @@ func _food(art:String,family:String,action:String,level:int) -> ArrayMesh:
 	var crust:=shade.darkened(.29).to_html(false)
 	var glint:=shade.lightened(.37).to_html(false)
 	var h:=.039
+	var mark_width:=.05
+	var mark_length:=.079
 	if art=="tomato":
 		_part("disk",Vector3.UP*.013,Vector3(.091,.013,.091),crust)
 		_part("disk",Vector3.UP*.026,Vector3(.084,.002,.084),top)
@@ -286,6 +340,7 @@ func _food(art:String,family:String,action:String,level:int) -> ArrayMesh:
 			_part("pearl",p+Vector3.UP*.004,Vector3(.009,.003,.005),"ffe497",Vector3(0,a,0))
 	elif family=="Burger" or art in ["pancakes","omelet","quesadilla"]:
 		h=.018 if art in ["smash","pancakes"] else .031
+		mark_width=.07
 		_part("disk",Vector3.UP*(h*.5),Vector3(.092,h*.5,.092),crust)
 		_part("disk",Vector3.UP*(h*.97),Vector3(.09,.004,.09),top)
 		for i in 29:
@@ -299,6 +354,7 @@ func _food(art:String,family:String,action:String,level:int) -> ArrayMesh:
 			for side in [-1.,1.]:
 				_part("box",Vector3(.026*side,.041,.03*(i-2.5)),Vector3(.028,.002,.002),glint,Vector3(0,side*.37,0))
 	elif family in ["Chicken","Rice bowl"]:
+		mark_length=.055
 		_part("ball",Vector3(-.014,.023,-.033),Vector3(.072,.023,.07),top)
 		_part("ball",Vector3(.009,.019,.027),Vector3(.059,.019,.079),top,Vector3(0,.23,0))
 		_part("pearl",Vector3(.015,.042,-.029),Vector3(.008,.003,.033),glint)
@@ -311,12 +367,15 @@ func _food(art:String,family:String,action:String,level:int) -> ArrayMesh:
 				_part("ball",p+Vector3.UP*.017,Vector3(.031,.006,.027),top)
 				if family=="Skewer":_part("box",p+Vector3.FORWARD*.026,Vector3(.022,.014,.006),"65ab45" if i%2 else "c53725")
 	elif family in ["Sandwich","Breakfast","Folded tortilla","Wrap"]:
+		h=.034
 		_part("box",Vector3.UP*.016,Vector3(.073,.016,.078),crust)
 		_part("box",Vector3.UP*.033,Vector3(.069,.003,.074),top)
 		for i in 8:_part("pearl",Vector3(.061*sin(i*4.),.036,.062*cos(i*3.)),Vector3(.007,.002,.005),glint)
 	else:
 		var w:=.063 if art in ["strip","filet"] else .078
 		var length:=.068 if art=="filet" else .108
+		mark_width=w*.76
+		mark_length=length*.81
 		h=.057 if art=="filet" else .039
 		_part("disk",Vector3.UP*(h*.46),Vector3(w,h*.46,length),crust)
 		_part("ball",Vector3.UP*(h*.82),Vector3(w,.009,length),top)
@@ -325,7 +384,12 @@ func _food(art:String,family:String,action:String,level:int) -> ArrayMesh:
 			_part("box",Vector3(.026*cos(i*.71),h*.82+.0085,.014*(i-3)),Vector3(.014,.001,.0015),glint,Vector3(0,-.36+.11*i,0))
 		if family=="Lamb" or art=="pork-chop":
 			_part("button",Vector3(-.045,.022,.078),Vector3(.011,.04,.011),"ffe3af",Vector3(1.47,.21,0))
-	# The freshly exposed side only has grill marks after the sear.
+	if action=="grill" and marks!="none":
+		Mains.sear(self,Vector3.UP*(h+.006),mark_width,mark_length)
+		if marks=="crosshatch":
+			for i in 4:
+				var x:=i/1.5-1.
+				_part("box",Vector3(x*mark_width*.72,h+.006-.003*x*x,0),Vector3(.003,.0019,mark_length*(.84-.21*x*x)),"582819",Vector3(0,.26,0))
 	if action=="baste":
 		Mains.sear(self,Vector3.UP*(h+.005),.048,.082,4)
 		var size:=lerpf(.021,.008,brown)

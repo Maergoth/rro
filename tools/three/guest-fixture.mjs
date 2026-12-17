@@ -16,6 +16,7 @@ import { attachRealtime } from "../../dist/server/realtime.js";
 import { train } from "../../dist/server/training.js";
 import { buyStartingCar } from "../../dist/server/starting-car.js";
 import { orderTotals } from "../../dist/server/guest-experience.js";
+import { courseDish } from "../../dist/server/menu.js";
 
 const registry = loadContent();
 if (!process.argv.includes("--reorder-only")) {
@@ -55,12 +56,12 @@ async function visit(bulk, regular = false) {
       db.prepare("INSERT INTO employments(id,character_id,restaurant_id,region_id,role_id,hired_at) VALUES(?,?,?,?,?,?)")
         .run(randomUUID(), person, address, house.region_id, role, Date.now());
     }
-    const shiftId = live.openShift(house.id, null).id;
-    live.join(worker, shiftId, { kind: "employee", roleId: "host-busser" });
     if (bulk) {
       db.prepare("INSERT INTO restaurant_menus(restaurant_id,mains_json,bulk) VALUES(?,?,1)")
-        .run(house.id, JSON.stringify(regular ? ["house","tasting"] : ["house","special","tasting"]));
+        .run(house.id, JSON.stringify(regular ? ["house","tasting","salmon"] : ["house","special","tasting"]));
     }
+    const shiftId = live.openShift(house.id, null).id;
+    live.join(worker, shiftId, { kind: "employee", roleId: "host-busser" });
     const { partyId } = live.join(guest, shiftId, { kind: "guest", partySize: 2 });
     db.prepare("UPDATE parties SET table_label='T4' WHERE id=?").run(partyId);
     const taskId = db.prepare("SELECT id FROM service_tasks WHERE party_id=? AND state='open'").get(partyId).id;
@@ -87,7 +88,7 @@ async function visit(bulk, regular = false) {
         // Each follow-up still uses the full normal NPC service chain.
         db.prepare("UPDATE service_tasks SET created_at=? WHERE party_id=? AND state='open'").run(Date.now()+90000,partyId);
       }
-      for (const [index, cost] of [2500, 3300, 5800].entries()) {
+      for (const [index, cost] of [2500, 3300, 4250].entries()) {
         if (signaled("answer" + index)) {
           assert.equal(cash(), before.wallet - cost);
           const { reorder } = service().order;
@@ -171,18 +172,27 @@ async function visit(bulk, regular = false) {
     assert.match(output, /Verified guest order/);
     if (regular) {
       assert.ok(seen.has("finish"));
-      assert.equal(cash(), before.wallet - 5800);
+      assert.equal(cash(), before.wallet - 4250);
       const commands = db.prepare("SELECT command_type FROM command_log WHERE character_id=? AND command_type LIKE 'guest.%'").all(id);
       assert.deepEqual(commands.map(row => row.command_type), ["guest.reorder", "guest.reorder", "guest.reorder"]);
       const charges = db.prepare(`SELECT category,amount_cents FROM ledger_entries WHERE character_id=?
         AND category IN ('guest-reorder','rivalry-challenge-spend') ORDER BY amount_cents`).all(id);
       assert.deepEqual(charges.map(row => [row.category,row.amount_cents]), [
-        ["guest-reorder",-2500], ["guest-reorder",-2500], ["guest-reorder",-800],
+        ["guest-reorder",-2500], ["guest-reorder",-950], ["guest-reorder",-800],
       ]);
       const stages = db.prepare(`SELECT json_extract(context_json,'$.reorderStage') step, COUNT(*) n
         FROM service_tasks WHERE party_id=? AND state='completed' AND json_extract(context_json,'$.reorderStage') IS NOT NULL
         GROUP BY step`).all(partyId);
-      assert.deepEqual(Object.fromEntries(stages.map(row => [row.step,row.n])), {call:3,prep:3,cook:3,inspect:3,deliver:3});
+      // The opening drawer already contains tomato for the burger and
+      // salmon. The tasting order needs a separate garnish prep ticket.
+      const completed = db.prepare(`SELECT context_json FROM service_tasks WHERE party_id=? AND state='completed'
+        AND json_extract(context_json,'$.reorderStage') IN ('prep','cook')`).all(partyId).map(row=>JSON.parse(row.context_json));
+      const cooked = completed.filter(c=>c.reorderStage==="cook");
+      assert.deepEqual(cooked.map(c=>c.menuId).sort(),["house","salmon","tasting"]);
+      for(const c of cooked) assert.equal(c.preparedUsed, courseDish(c.menuId,1).garnish.length);
+      const prepped = completed.filter(c=>c.reorderStage==="prep");
+      assert.deepEqual(prepped.map(c=>c.calledAt),[cooked.find(c=>c.menuId==="tasting").calledAt]);
+      assert.deepEqual(Object.fromEntries(stages.map(row => [row.step,row.n])), {call:3,prep:1,cook:3,inspect:3,deliver:3});
       assert.equal(db.prepare("SELECT COUNT(*) n FROM restaurant_reviews WHERE party_id=?").get(partyId).n, 1);
       console.log("Verified three regular orders during a restricted visit, delivery gates, three personal charges, and checkout.");
       return;

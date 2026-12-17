@@ -8,7 +8,7 @@ import { signup } from "../dist/server/auth.js";
 import { loadContent } from "../dist/server/content.js";
 import { createDatabase } from "../dist/server/database.js";
 import { createHttpServer } from "../dist/server/http-server.js";
-import {ServiceAfterPrep} from "./serving.mjs";
+import {ServiceAfterPrep,secondGrill} from "./serving.mjs";
 import { foundRestaurant } from "../dist/server/layout-service.js";
 import { schedule } from "../dist/server/operations.js";
 import { careerStatus } from "../dist/server/career.js";
@@ -402,6 +402,7 @@ test("an orphaned join expires while a connected employee can stay to help",t=>{
 
 test("handoff previews and final acknowledgments follow the actual table chain only",t=>{
   const {db,id,live,owner,join,hire,read,play,claim,send}=kitchen(t,Date.UTC(2027,0,7,23));
+  secondGrill(db,id);
   // Two tables share the dinner hour. A helper fires the second steak
   // while the owner follows every station and the outstanding request.
   live.simulateNpc=()=>{};
@@ -457,25 +458,22 @@ test("handoff previews and final acknowledgments follow the actual table chain o
       assert.equal(read().tasks.some(t=>t.partyId===guest.id && t.ownerRoleId==="chef"),label==="Chef next");
     }
   }
-  for(const party of [guest,regular]){
-    const labels=["Server next","Server next","Browsing the menu","Cook next","Cook next",
-      party===guest?"Grill pair":"Chef next",
-      "Server next","Eating · Check back shortly","Eating · Clear later","Server next","Host next",
-      party===guest?"Guest request pending":"Review posted"];
+  function serveSteps(party,labels){
     for(const label of labels){
       if(label==="Grill pair"){grillPair();continue;}
       const ticket=read().tasks.find(x=>x.partyId===party.id && x.id!==extra);
+      assert.ok(ticket,`Missing ticket before ${label} at ${party.id}`);
       assert.equal(ticket.handoff,label);
       const before=read().cleanup;
       const replies=play(owner,ticket.id);
       const after=read().cleanup;
       if(ticket.activityId==="server-delivery-seat-match"){
         assert.equal(after.dishes,before.dishes);
-        assert.equal(after.incoming,2*party.size);
+        assert.equal(after.incoming,2*(party===guest?guest.size:guest.size+regular.size));
       }
       if(ticket.activityId==="server-dessert-check-read"){
-        assert.equal(before.incoming,2*party.size);
-        assert.equal(after.incoming,undefined);
+        assert.equal(before.incoming,2*(party===guest?guest.size+regular.size:regular.size));
+        assert.equal(after.incoming,party===guest?2*regular.size:undefined);
         assert.equal(after.dishes,before.dishes+2*party.size);
       }
       if(ticket.activityId==="host-busser-reset-sequence")assert.equal(after.dishes,before.dishes);
@@ -486,11 +484,18 @@ test("handoff previews and final acknowledgments follow the actual table chain o
         advance(120_000);
       }
       if(label==="Eating · Check back shortly")advance(120_000);
-      if(label==="Eating · Clear later"){
-        const clear=db.prepare("SELECT created_at FROM service_tasks WHERE party_id=? AND activity_id='server-dessert-check-read' AND state='dining'").get(party.id);
-        advance(clear.created_at-Date.now());
-      }
     }
+  }
+  // Both parties arrived together. Cook for the second while the first
+  // eats, so two slow grill rolls cannot consume the second party's hour.
+  for(const party of [guest,regular]){
+    serveSteps(party,["Server next","Server next","Browsing the menu","Cook next","Cook next",
+      party===guest?"Grill pair":"Chef next","Server next","Eating · Check back shortly","Eating · Clear later"]);
+  }
+  for(const party of [guest,regular]){
+    const clear=db.prepare("SELECT created_at FROM service_tasks WHERE party_id=? AND activity_id='server-dessert-check-read' AND state='dining'").get(party.id);
+    advance(clear.created_at-Date.now());
+    serveSteps(party,["Server next","Host next",party===guest?"Guest request pending":"Review posted"]);
     if(party===guest){
       assert.equal(reviews(guest),0);
       assert.equal(read().parties.find(x=>x.id===guest.id).servicePhase,"last-request");

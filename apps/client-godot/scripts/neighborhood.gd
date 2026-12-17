@@ -8,6 +8,9 @@ const INK := Color("103e5d")
 const TEAL := Color("007976")
 const SALE := Color("ffca63")
 const PALE := Color("e9f3f5")
+const LARGE_SEATS := 100
+const FLAGSHIP_SEATS := 250
+const FLAGSHIP := Color("beef69")
 const CITIES := {
 	"us-mid-atlantic":"Baltimore","us-pacific-northwest":"Portland","us-gulf-coast":"New Orleans",
 	"ca-great-lakes":"Toronto","ca-british-columbia":"Vancouver","mx-central":"Mexico City",
@@ -229,6 +232,8 @@ func setup(entry: Dictionary, selected_cell: int = -1) -> void:
 		tile.mouse_filter=Control.MOUSE_FILTER_IGNORE
 		tile.focus_mode=Control.FOCUS_ALL
 		tile.tooltip_text=address(i)+" · "+str(shops.get(i,{}).get("name","For sale"))
+		if shops.get(i,{}).get("seats",0)>0:
+			tile.tooltip_text+=" · %d seats"%shops[i].seats
 		for state in ["normal","hover","pressed","focus","disabled"]:
 			tile.add_theme_stylebox_override(state,StyleBoxEmpty.new())
 		tile.pressed.connect(_pick.bind(i))
@@ -302,9 +307,16 @@ func _position() -> void:
 	_map.size=span
 	_marks.size=size
 	for cell in tiles:
-		tiles[cell].size=Vector2(38,38)
-		tiles[cell].position=_point(cell)-Vector2(19,19)
+		var extent:=maxf(19.,_radius(cell)+2.)
+		tiles[cell].size=Vector2.ONE*extent*2
+		tiles[cell].position=_point(cell)-Vector2.ONE*extent
 	_marks.queue_redraw()
+
+func _radius(cell: int) -> float:
+	if not shops.has(cell):return 14.
+	var seats:=int(shops[cell].get("seats",0))
+	if seats<LARGE_SEATS:return 16.
+	return clampf(24.+(seats-LARGE_SEATS)*.04,24.,31.)
 
 func _point(cell: int) -> Vector2:
 	var c: Dictionary=cells[cell]
@@ -312,10 +324,11 @@ func _point(cell: int) -> Vector2:
 
 func _at(where: Vector2) -> int:
 	var closest:=-1
-	var best:=22.0*22.0
+	var best:=INF
 	for cell in tiles:
 		var d:=where.distance_squared_to(_point(cell))
-		if d<best:
+		var reach:=maxf(22.,_radius(cell)+4.)
+		if d<best and d<=reach*reach:
 			closest=cell
 			best=d
 	return closest
@@ -323,9 +336,18 @@ func _at(where: Vector2) -> int:
 func _focus(cell: int) -> void:
 	if not tiles.has(cell):return
 	var point:=_point(cell)
-	pan+=point.clamp(Vector2(32,32),size-Vector2(32,32))-point
+	var margin:=Vector2.ONE*maxf(32.,_radius(cell)+12.)
+	pan+=point.clamp(margin,size-margin)-point
 	_position()
 	_hover(cell)
+
+func reveal(cell: int) -> void:
+	if not tiles.has(cell):return
+	if _tween:_tween.kill()
+	pan+=size*.5-_point(cell)
+	_position()
+	_hover(-1)
+	_sync_toolbar()
 
 func select(cell: int) -> void:
 	selected=cell if tiles.has(cell) else -1
@@ -415,7 +437,8 @@ func _pin(cell: int) -> void:
 	var main: Color=SALE if available else (INK if site.npc else TEAL)
 	var chosen:=cell==selected
 	var active:=chosen or cell==_over
-	var r:=18.0 if active else 14.0 if available else 16.0
+	var seats:=int(site.get("seats",0))
+	var r:=_radius(cell)+(2. if active else 0.)
 	if active:
 		_marks.draw_circle(pos,r+8,Color("ffffffaa"),true,-1,true)
 		_marks.draw_circle(pos,r+5,TEAL if chosen else INK,false,3,true)
@@ -424,6 +447,11 @@ func _pin(cell: int) -> void:
 	_marks.draw_circle(pos,r,main,true,-1,true)
 	if available:
 		_marks.draw_string(_font,pos+Vector2(-19,5),address(cell),HORIZONTAL_ALIGNMENT_CENTER,38,14,INK)
+	elif seats>=LARGE_SEATS:
+		var accent:=FLAGSHIP if seats>=FLAGSHIP_SEATS else Color("b6f4e7")
+		var pt:=roundi(r*.78)
+		_marks.draw_string(_font,pos+Vector2(-r,3),str(seats),HORIZONTAL_ALIGNMENT_CENTER,2*r,pt,Color.WHITE)
+		_marks.draw_string(_font,pos+Vector2(-r,15),"SEATS",HORIZONTAL_ALIGNMENT_CENTER,2*r,10,accent)
 	else:
 		# Striped awning and a lit door mark an operating storefront.
 		_marks.draw_rect(Rect2(pos+Vector2(-8,-2),Vector2(16,10)),Color.WHITE)
@@ -433,9 +461,10 @@ func _pin(cell: int) -> void:
 			var stripe:=Color.WHITE if side%2==0 else Color("73c5c4")
 			_marks.draw_rect(Rect2(pos+Vector2(x-2,-8),Vector2(4,5)),stripe)
 			_marks.draw_circle(pos+Vector2(x,-3),2.0,stripe,true,-1,true)
-		if site.serving:
-			_marks.draw_circle(pos+Vector2(12,-12),6,Color.WHITE,true,-1,true)
-			_marks.draw_circle(pos+Vector2(12,-12),4.3,Color("38ce7a"),true,-1,true)
+	if site.get("serving",false):
+		var light:=pos+Vector2(.72,-.72)*r
+		_marks.draw_circle(light,6,Color.WHITE,true,-1,true)
+		_marks.draw_circle(light,4.3,Color("38ce7a"),true,-1,true)
 
 func _bubble(cell: int) -> void:
 	var item: Dictionary=cells[cell]
@@ -443,9 +472,15 @@ func _bubble(cell: int) -> void:
 	var parcel:=feature(item,quotes)
 	var label:=address(cell)+"   ·   "+str(shops.get(cell,{}).get("name",parcel.get("name","For sale")))
 	var lines: Array=shop_summary(item) if shops.has(cell) else [lot_summary(item,quotes)]
+	var shop:Dictionary=shops.get(cell,{})
+	if shop.get("seats",0)>0:
+		var capacity:="%d seats"%shop.seats
+		if shop.has("burners"):capacity+="       %d burners"%shop.burners
+		lines.push_front(capacity)
 	var width:=334. if shops.has(cell) else 298.
 	var height:=42.+23.*lines.size()
-	var y:=pos.y-height-27 if pos.y>height+32 else pos.y+27
+	var gap:=_radius(cell)+13.
+	var y:=pos.y-height-gap if pos.y>height+gap+4 else pos.y+gap
 	var anchor:=Vector2(clampf(pos.x-width*.5,4,size.x-width-4),y)
 	_marks.draw_style_box(UI.box(INK,Color.WHITE,15,2),Rect2(anchor,Vector2(width,height)))
 	_marks.draw_string(_font,anchor+Vector2(15,25),label,HORIZONTAL_ALIGNMENT_LEFT,width-30,16,Color.WHITE)

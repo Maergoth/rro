@@ -3,6 +3,14 @@ import type { SeasonalEventDefinition } from "./types.js";
 
 // All copies of the world use one civil clock, including daylight-saving changes.
 export const WORLD_ZONE = "America/New_York";
+// Fixed Eastern standard time keeps every auction eight hours long, even
+// when the civil clock changes. Each round closes at 05, 13 or 21 UTC.
+const AUCTION_ANCHOR=5*3600000, AUCTION_LENGTH=8*3600000;
+export function auctionWindow(now=Date.now()){
+  const round=Math.floor((now-AUCTION_ANCHOR)/AUCTION_LENGTH);
+  return {round,endsAt:AUCTION_ANCHOR+(round+1)*AUCTION_LENGTH};
+}
+
 const civil = new Intl.DateTimeFormat("en-US", {
   timeZone: WORLD_ZONE, year: "numeric", month: "2-digit", day: "2-digit"
 });

@@ -17,23 +17,41 @@ export type Seating=ReturnType<typeof tableParty>;
 export type SeatPlan={seats:Seating["diners"],targets:number[],sides:string[]};
 type Part={kind:string,label:string};
 
-export function judgeSeats(seats:SeatPlan["seats"],targets:number[],parts:Part[],input:unknown) {
-  if(!Array.isArray(input) || input.length!==parts.length || ![...input].every(i=>Number.isInteger(i)&&i>=1&&i<=seats.length))
+export function judgeSeats(seats:SeatPlan["seats"],targets:number[],parts:Part[],input:unknown,partial=false) {
+  if(!Array.isArray(input) || input.length!==parts.length || ![...input].every(i=>Number.isInteger(i)&&i>=(partial?0:1)&&i<=seats.length))
     throw new ApiError(400,"Place every item in front of a guest.");
+  const served=input.filter(Boolean).length;
+  if(partial && (!served || served===parts.length))throw new ApiError(400,"No partial tray to save.");
+  const places=new Set<string>();
+  for(const [i,seat] of input.entries()){
+    if(!seat)continue;
+    const kind=parts[i]!.kind,key=kind+"/"+seat;
+    if(places.has(key) && (kind==="drink" || seats.length>1))
+      throw new ApiError(400,kind==="drink"?"Place one drink at each seat.":"Place one plate at each seat.");
+    places.add(key);
+  }
   // A handoff costs one second to notice plus two per place along the
   // shortest edge of the table. Both diners can move a plate at once.
   const distance=(from:number,to:number)=>Math.min(Math.abs(from-to),seats.length-Math.abs(from-to));
-  const travel=(order:number[])=>order.map((s,i)=>distance(input[i],s));
+  const travel=(order:number[])=>order.map((s,i)=>input[i]?distance(input[i],s):0);
   let result=targets.slice(),moves=travel(result);
+  if(parts.length>1 && parts.every(p=>p.kind==="drink" && p.label===parts[0]!.label)){
+    // Identical glasses are interchangeable within this round. Earlier
+    // partial handoffs may already have filled some of the table's seats.
+    const remaining=targets.filter(seat=>!input.includes(seat));
+    result=input.map(seat=>targets.includes(seat)?seat:remaining.shift()!);
+    moves=travel(result);
+  }
   if(parts[1]?.kind==="plate" && parts[0]?.label===parts[1].label){
     const swapped=[result[1]!,result[0]!,...result.slice(2)];
     const alt=travel(swapped);
-    const cost=(m:number[])=>Math.max(...m)*10+m.reduce((a,b)=>a+b,0);
+    // Keep an already correct handoff. Use travel time to break ties.
+    const cost=(m:number[])=>m.filter(Boolean).length*100+Math.max(...m)*10+m.reduce((a,b)=>a+b,0);
     if(cost(alt)<cost(moves)){result=swapped;moves=alt;}
   }
   const longest=Math.max(...moves);
   const wrong=moves.filter(Boolean).length;
-  const accuracy=Math.round(100*(parts.length-wrong)/parts.length);
+  const accuracy=Math.round(100*(served-wrong)/served);
   if(!wrong)return {success:true,modifier:8,softened:false,outcome:"Everyone got their order",accuracy};
   const seconds=1+longest*2;
   const loss=moves.reduce((sum,d)=>sum+(d?d+1:0),0);

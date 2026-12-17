@@ -24,6 +24,7 @@ var drafts:={}
 var me: String
 var peer: String
 var mode:=""
+var previous_views:Array[String]=[]
 var card: Panel
 var shade: ColorRect
 var input: LineEdit
@@ -42,7 +43,7 @@ var item_buttons:={}
 var actions: Array=[]
 var anchor:=Vector2.ZERO
 
-func setup(host,bar: Container) -> void:
+func setup(host,bar: Container,before_open:=Callable()) -> void:
 	game=host
 	me=str(game.bootstrap.character.id)
 	name="Social"
@@ -56,6 +57,8 @@ func setup(host,bar: Container) -> void:
 	people.name="People"
 	people.tooltip_text="Examine players and read direct messages. You can also right-click a player on the floor."
 	bar.add_child(people)
+	# A guest opens People from a flyout that temporarily blocks floor input.
+	if before_open.is_valid():people.pressed.connect(before_open)
 	people.pressed.connect(roster)
 	resized.connect(layout)
 	game.realtime.command_acknowledged.connect(accepted)
@@ -115,6 +118,7 @@ func badge() -> void:
 
 func close() -> void:
 	if is_instance_valid(input) and mode=="chat":drafts[peer]=input.text
+	previous_views.clear()
 	mode=""
 	hide()
 	clear_card()
@@ -132,9 +136,21 @@ func clear_card() -> void:
 	item_buttons.clear()
 
 func _input(event: InputEvent) -> void:
-	if mode and event is InputEventKey and event.pressed and event.keycode==KEY_ESCAPE:
-		close()
+	if mode and event.is_action_pressed("ui_cancel"):
+		go_back()
 		get_viewport().set_input_as_handled()
+
+func go_back() -> void:
+	while previous_views:
+		var prior:String=previous_views.pop_back()
+		if prior=="roster":
+			roster()
+			return
+		if not presences.has(peer):continue
+		if prior=="menu":player_menu(peer,get_global_transform()*anchor)
+		else:examine()
+		return
+	close()
 
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed:
@@ -160,6 +176,11 @@ func panel(parent: Control,rect: Rect2,fill: Color,radius:=18) -> Panel:
 
 func begin(next: String,span: Vector2) -> void:
 	if mode=="chat" and is_instance_valid(input):drafts[peer]=input.text
+	# Snapshot refreshes rebuild the current card. Only descend when the
+	# player opens a detail card, never when repainting or returning.
+	if next in ["menu","roster"]:previous_views.clear()
+	elif mode in ["menu","roster"] or (mode=="examine" and next=="chat"):
+		previous_views.append(mode)
 	clear_card()
 	mode=next
 	game.send_movement(Vector2.ZERO)
@@ -176,7 +197,7 @@ func begin(next: String,span: Vector2) -> void:
 	layout()
 	var exit:=button("Close","",Rect2(span.x-58,16,40,40),close,ICE)
 	UI.mark(exit,"close",10,10,20,NAVY)
-	exit.tooltip_text="Close   ·   Esc"
+	exit.tooltip_text="Close" if previous_views else "Close   ·   Esc"
 
 func button(key: String,title: String,rect: Rect2,action: Callable,fill:=ICE) -> Button:
 	var b:=UI.button(card,rect,title,action,17)

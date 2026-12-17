@@ -3,7 +3,7 @@ extends SceneTree
 const NAMES:=["Elena Vargas","Jonah Park","Maya Reed"]
 const DUTIES:=["cook","server","chef"]
 const STARTING_CASH:=500_000
-const FEE:=100_000
+const ADDITIONAL_FEE:=100_000
 var game
 var spent:=0
 var cars: Array[Dictionary]=[]
@@ -37,8 +37,11 @@ func capture(tag: String) -> void:
 func roster_count(count: int) -> bool:
 	reply={}
 	game.api.get_json("/v1/characters",func(ok: bool,data: Dictionary,_status: int):reply=data if ok else {"error":true})
-	if not await wait_for(func():return not reply.is_empty(),"private roster"):return false
-	if reply.get("error") or reply.characters.size()!=count or reply.cashCents!=STARTING_CASH-spent:return fail("Unexpected shared wallet or duplicate character")
+	if not await wait_for(func():return not reply.is_empty(),"account roster"):return false
+	if reply.get("error") or reply.characters.size()!=count or reply.cashCents!=reply.sharedCents:return fail("Unexpected shared wallet or duplicate character")
+	if int(reply.cashCents)!=STARTING_CASH-spent:return fail("Checkout lost or created money")
+	for person in reply.characters:
+		if person.sharedCents!=reply.cashCents or person.cashCents!=reply.cashCents:return fail("Character cannot spend the full shared balance")
 	for i in saved.size():
 		var person: Dictionary=reply.characters[i]
 		if person.id!=ids[i] or person.name!=NAMES[i] or person.roleId!=DUTIES[i] or person.appearance!=saved[i]:return fail("Earlier character changed")
@@ -67,6 +70,15 @@ func tap(b: Button) -> void:
 		root.push_input(click,true)
 		await process_frame
 
+func escape() -> void:
+	await process_frame
+	for down in [true,false]:
+		var key:=InputEventKey.new()
+		key.keycode=KEY_ESCAPE
+		key.pressed=down
+		root.push_input(key,true)
+		await process_frame
+
 func check_garage(i: int) -> bool:
 	var garage: Array=game.bootstrap.character.personalUpkeep.items.filter(func(item):return item.kind=="vehicle")
 	var car:=cars[i]
@@ -76,13 +88,26 @@ func check_garage(i: int) -> bool:
 		return fail("Wrong vehicle or monthly cost for "+NAMES[i])
 	return true
 
+
+func at_home(i:int) -> bool:
+	if not await wait_for(func():return is_instance_valid(game.career_view) and is_instance_valid(game.career_view.housing_window) and is_instance_valid(game.career_view.housing_window.builder),"enter home for "+NAMES[i]):return false
+	var room=game.career_view.housing_window.builder
+	if room.owner_id!=ids[i] or room.family!=(i!=1) or room.building or not room.view.eye_view:
+		return fail("Wrong home or mode for "+NAMES[i])
+	if game.career_view.controls.has("destinations") or game.car_context:return fail("Trip menu opened before boarding")
+	room.close()
+	await process_frame
+	return true
+
 func create(i: int) -> bool:
 	if i>0:
 		await tap(game.roster.create)
 	if not await wait_for(func():return is_instance_valid(game.current_editor),"new appearance"):return false
 	var editor=game.current_editor
 	var guide=editor.guide
-	if editor.session.character.cashCents!=STARTING_CASH-spent-FEE:return fail("Character fee missing from the draft budget")
+	var fee:=0 if i==0 else ADDITIONAL_FEE
+	var budget:=STARTING_CASH if i==0 else int(reply.sharedCents)-fee
+	if guide.checkout.fee!=fee or editor.session.character.cashCents!=budget:return fail("Wrong creation fee or draft budget")
 	if i>0 and (editor.session.character.name!="" or editor.session.character.styleShop.owned or editor.session.character.appearance.creator):return fail("New character inherited items or appearance")
 	editor.choose([1,13,4][i],"head")
 	editor.choose([8,16,3][i],"hair")
@@ -91,6 +116,7 @@ func create(i: int) -> bool:
 	editor.dye(Color(["6f2838","243d5c","315746"][i]),"primary")
 	guide.go_to(guide.REVIEW)
 	await process_frame
+	if not guide.hint.text.contains(editor.shop.money(budget)) or guide.hint.text.contains("Creation fee")!=(fee>0):return fail("Incorrect budget or fee on appearance review")
 	var field: LineEdit=guide.name_field
 	if i==1:
 		field.text=NAMES[0].to_lower()
@@ -111,49 +137,71 @@ func create(i: int) -> bool:
 	if not train.save.disabled:return fail("Skill point already spent")
 	train.nodes[train.suggested_skill].pressed.emit()
 	train.save.pressed.emit()
-	if not await wait_for(func():return is_instance_valid(game.car_picker),"commute"):return false
-	var choice=game.car_picker
-	if choice.wallet!=STARTING_CASH-spent-FEE:return fail("Commute didn't reserve the creation fee")
-	var debit:=FEE
-	if i>0:
-		if not choice.buy.disabled or choice.choices.any(func(row):return row.priceCents<=choice.wallet):return fail("A second car should exceed the shared wallet")
-	else:
-		var ix: int=choice.choices.find_custom(func(row):return row.priceCents==400_000)
-		if ix<0:return fail("No entry-level car at the dealer")
-		choice.buttons[ix].pressed.emit()
-		if choice.buy.disabled or not choice.balance.text.begins_with("$0 "):return fail("City car should use the full budget")
-		choice.buttons[1].pressed.emit()
-		if not choice.buy.disabled:return fail("The wagon needs savings")
-	# All three take the bike to keep enough savings for roster expansion.
+	if not await wait_for(func():return is_instance_valid(game.car_picker) and game.car_picker.street!=null,"commute"):return false
+	var b=game.car_picker.street
+	var d=b.dealer
+	if not d.first_visit or d.menu_open() or d.ledger.cash!=budget or d.offers.size()!=6:return fail("Wrong first-visit lot, offers or cash")
+	if d.offer(0).priceCents!=400000 or d.offer(1).priceCents!=500000:return fail("Expected the budget cars in A1 and A2")
+	if game.bootstrap.character.training.starter or game.bootstrap.character.styleShop.pending:return fail("Character should already be saved")
+	spent+=fee
+	if not await roster_count(i+1):return false
+	# All three take the free bike so the account can afford a full roster.
 	cars.append({})
-	choice.bike.pressed.emit()
-	if not await wait_for(func():return is_instance_valid(game.current_editor) and is_instance_valid(game.current_editor.guide.loadout),"loadout"):return false
-	var store=game.current_editor.guide.loadout
-	if int(store.shop.wallet.cashCents)!=STARTING_CASH-spent-debit:return fail("Draft commute cost incorrect")
-	if i==0:
-		if store.section!="gear" or store.controls.has("auction"):return fail("Starting shop must open without auction bids")
-		store.controls.Jewelry.pressed.emit()
-		store.buttons["earring-pair"].pressed.emit()
-		store.current_action.pressed.emit()
-		if not await wait_for(func():return not store.busy,"buy accessory"):return false
-		if "earring-pair" not in store.state.equipped:return fail("Starter accessories should equip at purchase")
-		if store.state.carried:return fail("Earrings used a Misc slot")
-		debit=STARTING_CASH-store.shop.wallet.cashCents
-	if not await roster_count(maxi(1,i)):return false
-	if i==0 and reply.characters[0].appearance.creator:return fail("Saved before checkout")
-	store.controls.continue_button.pressed.emit()
-	if not await wait_for(func():return is_instance_valid(game.career_view) and game.career_view.controls.has("solo"),"checkout for "+NAMES[i]):return false
+	d.browse()
+	if i==0:await capture("characters-lot")
+	d.sheet.buttons.bike.pressed.emit()
+	d.sheet.buttons.take.pressed.emit()
+	if not await wait_for(func():return d.offers.is_empty(),"collect bike"):return false
+	b.position_2d=b.exit_point()
+	b.nearest()
+	b.interact()
+	if not await wait_for(func():return is_instance_valid(game.home_picker),"starting home"):return false
+	var homes=game.home_picker
+	if homes.cash!=budget or len(homes.controls)!=5:return fail("Unexpected housing budget or choices")
+	if i==0:await capture("housing-options")
+	homes.controls.rent.pressed.emit()
+	if not homes.rows.has("studio") or homes.rows.has("plot"):return fail("Rental filter")
+	if i==0:await capture("housing-map")
+	if i==1:
+		homes.rows.studio.pressed.emit()
+		budget-=homes.due()
+		spent+=homes.due()
+	else:
+		await escape()
+		if not is_instance_valid(homes) or homes.mode!="":return fail("Escape skipped the home options")
+		homes.controls.family.pressed.emit()
+	var region_id:String=homes.region.id
+	homes.controls.confirm.pressed.emit()
+	if not await wait_for(func():return is_instance_valid(game.career_view) and game.bootstrap.housing!=null,"home entry"):return false
+	if game.bootstrap.character.cashCents!=budget:return fail("Unexpected address charge")
 	if not check_garage(i):return false
-	spent+=debit
+	if game.bootstrap.character.homeRegionId!=region_id or game.bootstrap.housing.tenure!=("rent" if i==1 else "family"):
+		return fail("Wrong starting home or region")
 	if not await roster_count(i+1):return false
 	var created: Dictionary=reply.characters[i]
 	if created.name!=NAMES[i] or created.starter or created.roleId!=DUTIES[i] or reply.selectedId!=created.id:return fail("Wrong active character after creation")
 	ids.append(created.id)
 	saved.append(created.appearance.duplicate(true))
 	print("Created ",created.name," as ",created.roleId,". Shared wallet ",reply.cashCents)
+	if not await at_home(i):return false
 	if not await open_list():return false
+	if game.roster.notice.text!="Cost: $1000":return fail("Missing additional character cost")
 	if game.roster.selection!=i or game.roster.actor_name.text!=NAMES[i]:return fail("Roster did not resume the latest selection")
 	return true
+
+func discard_new() -> bool:
+	await tap(game.roster.create)
+	if not await wait_for(func():return is_instance_valid(game.current_editor),"discard draft"):return false
+	var guide=game.current_editor.guide
+	guide.go_to(guide.REVIEW)
+	guide.name_field.text="Ava"
+	guide.name_field.text_changed.emit("Ava")
+	guide.back_to_title.pressed.emit()
+	if not guide.leave_dialog.visible:return fail("Discard warning missing for name-only edit")
+	guide.leave_dialog.get_ok_button().pressed.emit()
+	if not await wait_for(func():return is_instance_valid(game.title_screen),"discard"):return false
+	if not await roster_count(2):return false
+	return await open_list()
 
 func run() -> void:
 	game=load("res://scripts/main.gd").new()
@@ -167,6 +215,8 @@ func run() -> void:
 	game.title_screen.play.pressed.emit()
 	for i in NAMES.size():
 		if not await create(i):return
+		if i==1 and not await discard_new():return
+	if game.roster.create.disabled or reply.cashCents<ADDITIONAL_FEE:fail("Remaining shared cash should cover another character");return
 	await process_frame
 	await tap(game.roster.cards[0])
 	if game.roster.selection!=0 or game.roster.actor_name.text!=NAMES[0]:fail("Mouse selection failed");return
@@ -178,26 +228,14 @@ func run() -> void:
 			var photo: Image=emblem.get_child(0).texture.get_image()
 			if photo==null or photo.get_used_rect().get_area()==0:fail("A roster portrait is blank");return
 	await tap(game.roster.resume)
-	if not await wait_for(func():return is_instance_valid(game.career_view) and game.career_view.controls.has("solo"),"switch to first character"):return
+	if not await at_home(0):return
 	if not await roster_count(3):return
 	if not check_garage(0):return
 	var first: Dictionary=game.bootstrap.character
-	if first.id!=ids[0] or reply.selectedId!=ids[0] or first.appearance!=saved[0] or first.cashCents!=STARTING_CASH-spent or not "earring-pair" in first.styleShop.equipped:
+	if first.id!=ids[0] or reply.selectedId!=ids[0] or first.appearance!=saved[0] or first.cashCents!=reply.characters[0].cashCents or first.styleShop.pending:
 		fail("First character lost their original gear or wallet after switching")
 		return
-	if not await open_list():return
-	await tap(game.roster.create)
-	if not await wait_for(func():return is_instance_valid(game.current_editor),"discard draft"):return
-	var guide=game.current_editor.guide
-	guide.go_to(guide.REVIEW)
-	guide.name_field.text="Ava"
-	guide.name_field.text_changed.emit("Ava")
-	guide.back_to_title.pressed.emit()
-	if not guide.leave_dialog.visible:fail("Discard warning missing for name-only edit");return
-	guide.leave_dialog.get_ok_button().pressed.emit()
-	if not await wait_for(func():return is_instance_valid(game.title_screen),"discard"):return
-	if not await roster_count(3):return
 	game.free()
 	await create_timer(.15).timeout
-	print("Roster passed: three creation fees, car budget, bikes, private gear, wallet, checkout, switching and discard.")
+	print("Roster passed for one free and two paid characters, Motor Row offers, bikes, shared wallet, first and returning homes, switching and discard.")
 	quit(int(failed))

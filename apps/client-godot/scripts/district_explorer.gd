@@ -13,7 +13,7 @@ const PALE = Color("e6f3f7")
 const LIME = Color("beef69")
 const GOLD = Color("ffde98")
 const CENTER = HORIZONTAL_ALIGNMENT_CENTER
-const ROLES = {"server":"Server","host-busser":"Host / Busser","cook":"Cook","chef":"Chef","dishwasher":"Dishwasher","manager":"Manager"}
+const ROLES = {"server":"Server","host-busser":"Host / Busser","cook":"Cook","chef":"Chef","dishwasher":"Dishwasher","manager":"Manager","bartender":"Bartender"}
 
 var ui
 var game
@@ -38,19 +38,22 @@ var ready_for_input := false
 var since_refresh := 0.0
 var report: Label
 var _entries := {}
+var large_list: ScrollContainer
+var shortcuts: Dictionary = {}
 
 func walk_ins(house: Dictionary) -> bool:
 	return house.isNpc and not house.get("liveShift")
 
-func setup(host, entry: Dictionary) -> void:
+func setup(host, entry: Dictionary, back_label: String) -> void:
 	ui=host
 	game=ui.game
 	region=entry
 	var panel: Panel=ui.panel(self,Rect2(38,49,944,802),WHITE,40,true)
-	ui.mark(panel,24,17,58,"owner",LIME,INK)
-	ui.label(panel,Rect2(99,4,600,48),Town.city(entry)+"   ·   "+str(region.name),30,INK,860)
-	back=ui.button(panel,Rect2(717,18,201,47),"World map",ui.dismiss,PALE,INK,18)
-	report=ui.label(panel,Rect2(100,46,611,30),"Finding restaurants…",16,SEA,710)
+	back=UI.back_button(panel,Rect2(24,18,120,50),go_back)
+	back.tooltip_text=back_label
+	ui.mark(panel,166,14,58,"owner",LIME,INK)
+	ui.label(panel,Rect2(240,4,680,48),Town.city(entry)+"   ·   "+str(region.name),30,INK,860)
+	report=ui.label(panel,Rect2(241,46,679,30),"Finding restaurants…",16,SEA,710)
 	notice=ui.label(panel,Rect2(20,750,904,40),"",15,MID,670,CENTER)
 	notice.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	game.status_label=notice
@@ -60,7 +63,15 @@ func setup(host, entry: Dictionary) -> void:
 	UI.place(self,town,Rect2(60,184,900,609))
 	town.toolbar(panel,Vector2(24,83),896)
 	town.picked.connect(select_site)
+	large_list=ScrollContainer.new()
+	large_list.vertical_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	UI.place(panel,large_list,Rect2(184,686,737,64))
 	refresh()
+
+func go_back() -> void:
+	if applying:return
+	if is_instance_valid(role_sheet):select_site(current)
+	else:ui.dismiss()
 
 func _process(delta: float) -> void:
 	since_refresh+=delta
@@ -103,7 +114,9 @@ func receive(ok: bool, data: Dictionary, _code: int) -> void:
 		places[cell]=house
 		open_count+=int(house.serving or walk_ins(house))
 		region.sites.append({"cell":cell,"id":house.id,"name":house.name,"npc":house.isNpc,
-			"rating":house.rating,"concept":house.concept,"serving":house.serving and not walk_ins(house),"location":house.location})
+			"rating":house.rating,"concept":house.concept,"serving":house.serving and not walk_ins(house),
+			"seats":int(house.get("seats",0)),"location":house.location,"barWells":int(house.get("barWells",0))})
+		if house.has("burners"):region.sites.back().burners=int(house.burners)
 	region.sites.sort_custom(func(a,b):return a.cell<b.cell)
 	if not places.has(current) and not Address.is_listed(region,current):
 		current=first if first>=0 else Address.first_free(region)
@@ -111,11 +124,12 @@ func receive(ok: bool, data: Dictionary, _code: int) -> void:
 	var changed:=state!=_entries
 	if changed:
 		_entries=state.duplicate(true)
+		if large_list:_large_restaurants()
 		town.setup(region,current)
 	var service: Dictionary=region.get("service",{})
-	report.text="%s    ·    %d open    ·    %d for sale    ·    %s"%[ServiceClock.headline(service),open_count,Town.listings(region).size(),Town.next_sale(region)]
+	report.text="%s   ·   %d open   ·   %d for sale"%[ServiceClock.headline(service),open_count,Town.listings(region).size()]
 	report.mouse_filter=Control.MOUSE_FILTER_STOP
-	report.tooltip_text=ServiceClock.details(service)
+	report.tooltip_text=(ServiceClock.details(service)+"\n"+Town.next_sale(region)).strip_edges()
 	notice.text="Gold   For sale      •      Green light   Serving      •      Teal   Player-owned      •      Scroll to zoom, drag to pan"
 	if not ready_for_input or (not is_instance_valid(role_sheet) and (changed or previous!=places.get(current,{}) or current==conflict_cell)):
 		select_site(current)
@@ -124,12 +138,61 @@ func receive(ok: bool, data: Dictionary, _code: int) -> void:
 	conflict_text=""
 	ready_for_input=true
 
+func _large_restaurants() -> void:
+	var large:Array=region.sites.filter(func(site):return site.seats>=Town.LARGE_SEATS)
+	large.sort_custom(func(a,b):return a.seats>b.seats if a.seats!=b.seats else a.name<b.name)
+	for old in large_list.get_children():old.free()
+	shortcuts.clear()
+	large_list.visible=not large.is_empty()
+	town.size.y=541 if large_list.visible else 609
+	var panel:=large_list.get_parent()
+	var heading:Control=panel.get_node_or_null("LargeRestaurants")
+	if not heading:
+		heading=Control.new()
+		heading.name="LargeRestaurants"
+		UI.place(panel,heading,Rect2(23,685,160,53))
+		ui.label(heading,Rect2(0,0,160,28),"Large restaurants",17,INK,850)
+		ui.label(heading,Rect2(0,26,160,23),"%d+ seats"%Town.LARGE_SEATS,15,SEA,710)
+	heading.visible=large_list.visible
+	if not large:return
+	var row:=HBoxContainer.new()
+	row.add_theme_constant_override("separation",8)
+	large_list.add_child(row)
+	var width:=floorf((large_list.size.x+8)/mini(large.size(),3))-8
+	for shop in large:
+		var button:=UI.button(row,Rect2(0,0,width,48),"",_jump_to.bind(shop.cell))
+		button.custom_minimum_size=Vector2(width,48)
+		button.tooltip_text="%s   ·   %s   ·   %d seats"%[Address.address(shop.cell),shop.name,shop.seats]
+		button.focus_entered.connect(large_list.ensure_control_visible.bind(button))
+		var badge:Panel=ui.panel(button,Rect2(6,6,52,36),LIME if shop.seats>=Town.FLAGSHIP_SEATS else INK,13)
+		ui.label(badge,Rect2(0,0,52,36),str(shop.seats),18,INK if shop.seats>=Town.FLAGSHIP_SEATS else WHITE,870,CENTER)
+		var has_bar:bool=shop.barWells>0
+		if has_bar:
+			ui.mark(button,width-32,12,24,"bartender",PALE,SEA)
+			button.tooltip_text+="   ·   Bar service"
+		ui.label(button,Rect2(66,0,width-(102 if has_bar else 73),48),shop.name,16,INK,780)
+		shortcuts[shop.cell]=button
+	_mark_selection()
+
+func _jump_to(cell:int) -> void:
+	if applying or not places.has(cell):return
+	town.reveal(cell)
+	select_site(cell)
+
+func _mark_selection() -> void:
+	for cell in shortcuts:
+		var chosen:bool=cell==current
+		var button:Button=shortcuts[cell]
+		UI.skin(button,Color("d6f7eb") if chosen else PALE,SEA if chosen else Color.TRANSPARENT,Color("cbf1f4"),15)
+		button.add_theme_stylebox_override("focus",UI.box(Color.TRANSPARENT,SEA,15,2))
+
 func select_site(cell: int) -> void:
 	if applying:return
 	if not places.has(cell) and not Address.is_listed(region,cell):return
 	current=cell
 	venue=places.get(current,{})
 	town.select(cell)
+	_mark_selection()
 	if is_instance_valid(sidebar):
 		sidebar.hide()
 		sidebar.queue_free()
@@ -142,13 +205,21 @@ func select_site(cell: int) -> void:
 		show_listing(town.cells[cell])
 		return
 	var tag:=Address.address(cell)+"    /    "+("NPC" if venue.isNpc else "PLAYER-OWNED")
-	ui.label(sidebar,Rect2(32,22,320,44),tag,16,SEA,840)
+	ui.label(sidebar,Rect2(32,24,191,44),tag,16,SEA,840)
+	var seats:=int(venue.get("seats",0))
+	if seats>0:
+		var badge:Panel=ui.panel(sidebar,Rect2(223,25,127,42),LIME if seats>=Town.FLAGSHIP_SEATS else INK if seats>=Town.LARGE_SEATS else PALE,22)
+		ui.label(badge,Rect2(0,0,127,42),"%d seats"%seats,18,WHITE if seats>=Town.LARGE_SEATS and seats<Town.FLAGSHIP_SEATS else INK,850,CENTER)
 	var idle:=walk_ins(venue)
 	var pill: Panel=ui.panel(sidebar,Rect2(364,25,163,42),Color("cef5df") if venue.serving and not idle else PALE,22)
 	ui.label(pill,Rect2(0,0,163,42),"Walk-ins" if idle else "Serving" if venue.serving else "Closed",17,SEA if venue.serving or idle else MID,800,CENTER)
 	var title: Label=ui.label(sidebar,Rect2(30,68,502,58),venue.name,31 if venue.name.length()<27 else 24,INK,890)
 	title.tooltip_text=venue.name
-	ui.label(sidebar,Rect2(32,124,490,36),venue.concept+"   ·   "+venue.style,18,MID,610)
+	var description:String=venue.concept+"   ·   "+venue.style
+	if venue.has("burners") and venue.has("areaSqFt"):
+		description="%s   ·   %d burners   ·   %d sq ft"%[venue.concept,venue.burners,venue.areaSqFt]
+	var details_line:Label=ui.label(sidebar,Rect2(32,124,496,36),description,16 if description.length()>44 else 18,MID,610)
+	details_line.tooltip_text=venue.style
 	var spot: Dictionary=venue.location
 	var figures: Array=[
 		["Reputation",spot.get("reputationGrade","—"),"Guest reviews average %.2f out of 5."%venue.rating],
@@ -179,7 +250,7 @@ func select_site(cell: int) -> void:
 	details.mouse_filter=Control.MOUSE_FILTER_STOP
 	details.tooltip_text=Town.TIPS.competition
 	show_staff(offset)
-	if venue.isNpc:
+	if venue.isNpc and in_home_region():
 		var labels:=PackedStringArray()
 		for id in vacancies():labels.append(ROLES[id])
 		var hiring: Panel=ui.panel(sidebar,Rect2(31,635,498,49),Color("d7f7e9") if labels else PALE,18)
@@ -245,10 +316,18 @@ func portrait(row: Control, worker: String,role: String) -> void:
 	UI.place(row,face,Rect2(3,3,55,55))
 	face.setup(avatar,"head")
 
+func in_home_region() -> bool:
+	return region.id==game.bootstrap.character.homeRegionId
+
 func vacancies() -> Array:
+	if not in_home_region():return []
+	return advertised_roles(venue)
+
+static func advertised_roles(venue:Dictionary) -> Array:
 	var options: Array=[]
 	var offered: Array=venue.get("jobOpenings",[]) if venue.isNpc else ROLES.keys()
 	for id in offered:
+		if id=="bartender" and not venue.get("barWells",0):continue
 		if ROLES.has(id) and id not in options:options.append(id)
 	return options
 
@@ -258,14 +337,18 @@ func actions() -> void:
 	if owned:
 		controls.work=ui.button(sidebar,Rect2(31,701,249,63),"My restaurant",game.navigate_to.bind(game.show_my_restaurant),LIME,INK,19)
 	elif job and job.restaurantId==venue.id:
-		controls.work=ui.button(sidebar,Rect2(31,701,249,63),"Clock in",game.clock_in_to_job.bind(job),LIME,INK,20)
+		controls.work=ui.button(sidebar,Rect2(31,701,249,63),"Go to work",game.clock_in_to_job.bind(job),LIME,INK,20)
+	elif not in_home_region():
+		ui.label(sidebar,Rect2(31,701,249,63),"Jobs in home region only",17,MID,650,CENTER)
 	elif job:
 		ui.label(sidebar,Rect2(31,701,249,63),"Already employed",18,MID,650,CENTER)
 	elif venue.isNpc and vacancies().is_empty():
 		ui.label(sidebar,Rect2(31,701,249,63),"Fully staffed",18,MID,650,CENTER)
 	else:
 		controls.work=ui.button(sidebar,Rect2(31,701,249,63),"Choose a job",jobs,LIME,INK,20)
-	if walk_ins(venue):
+	if (walk_ins(venue) or venue.get("serving",false)) and (not job or job.get("regionId")!=region.id):
+		ui.label(sidebar,Rect2(293,701,236,63),"Local job needed to dine",17,MID,650,CENTER)
+	elif walk_ins(venue):
 		controls.visit=ui.button(sidebar,Rect2(293,701,236,63),"Visit as guest",visit_options,GOLD,INK,19)
 	elif venue.get("lastSeatingReached",false):
 		ui.label(sidebar,Rect2(293,701,236,63),"Last seating passed",17,MID,650,CENTER)
@@ -284,7 +367,7 @@ func visit_options() -> void:
 	for i in 16:
 		var pick:Button=ui.button(role_sheet,Rect2(17+62*(i%8),117+77*floori(i/8.),55,64),str(i+1),pick_size.bind(i+1),PALE,INK,19)
 		controls.sizes.append(pick)
-	controls.cancel=ui.button(role_sheet,Rect2(17,316,159,63),"Back",select_site.bind(current),PALE)
+	controls.cancel=ui.button(role_sheet,Rect2(17,316,159,63),"Cancel",go_back,PALE)
 	controls.confirm=ui.button(role_sheet,Rect2(187,316,324,63),"Visit as guest",confirm_visit,GOLD,INK,19)
 	pick_size(1)
 
@@ -300,8 +383,18 @@ func confirm_visit() -> void:
 	role_sheet.hide()
 	role_sheet.queue_free()
 	role_sheet=null
-	if walk_ins(venue):visit_npc()
-	elif venue.serving and venue.get("liveShift"):game.join_shift(venue.liveShift.id,"guest","",party_size)
+	var proceed:=arrive_dining.bind(venue.duplicate(true),party_size)
+	if game.has_method("choose_trip"):
+		game.choose_trip({"kind":"dining","regionId":region.id,"id":venue.id,"name":venue.name},proceed)
+	else:proceed.call()
+
+func arrive_dining(destination:Dictionary,count:int) -> void:
+	if destination.id!=venue.get("id"):
+		notice.text="The listing changed. Select the restaurant again."
+		return
+	party_size=count
+	if walk_ins(destination):visit_npc()
+	elif destination.serving and destination.get("liveShift"):game.join_shift(destination.liveShift.id,"guest","",count)
 
 func visit_npc() -> void:
 	if applying or not walk_ins(venue) or is_instance_valid(role_sheet):return
@@ -342,20 +435,24 @@ func jobs() -> void:
 	role_sheet=ui.panel(sidebar,Rect2(16,322,528,458),WHITE,27)
 	role_sheet.mouse_filter=Control.MOUSE_FILTER_STOP
 	ui.label(role_sheet,Rect2(15,6,483,58),"Open positions" if venue.isNpc else "Pick your duty",27,INK,820)
-	ui.label(role_sheet,Rect2(16,63,500,39),"Accepting starts a job here immediately.",18,MID,640)
+	ui.label(role_sheet,Rect2(16,63,500,39),"Hourly pay at clock-out",18,MID,640)
 	var i:=0
 	for id in vacancies():
-		var b: Button=ui.button(role_sheet,Rect2(15+253*(i%2),127+82*floori(i/2.),241,65),"",choose_role.bind(id),PALE,INK,18)
+		var b: Button=ui.button(role_sheet,Rect2(15+253*(i%2),103+69*floori(i/2.),241,61),"",choose_role.bind(id),PALE,INK,18)
 		ui.mark(b,11,10,45,id,WHITE,INK)
-		ui.label(b,Rect2(63,4,173,56),ROLES[id],18,INK,760)
+		var wage:int=int(venue.get("hourlyCents",{}).get(id,0))
+		ui.label(b,Rect2(63,2,173,29 if wage else 56),ROLES[id],18,INK,760)
+		if wage:
+			var amount:String=ui.money(wage).trim_suffix(".00")
+			ui.label(b,Rect2(63,30,173,26),amount+"/hr"+(" + tips" if id=="server" else ""),16,SEA,730)
 		roles[id]=b
 		i+=1
 	if venue.isNpc:
 		var growth: Panel=ui.panel(role_sheet,Rect2(15,218,494,137),PALE,19)
 		ui.label(growth,Rect2(17,7,461,35),"Changing jobs here",19,INK,810)
-		var guide: Label=ui.label(growth,Rect2(17,44,460,81),"Earn 200 job XP and average at least 80% on your last 10 tickets in this role here. If you’ve done fewer, we use those.",17,MID,640)
+		var guide: Label=ui.label(growth,Rect2(17,44,460,81),"Earn 200 XP here and average 80% on your last 10 tickets. If you’ve done fewer, all of them count.",17,MID,640)
 		guide.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	controls.cancel=ui.button(role_sheet,Rect2(14,382,159,61),"Back",select_site.bind(current),PALE)
+	controls.cancel=ui.button(role_sheet,Rect2(14,382,159,61),"Cancel",go_back,PALE)
 	controls.hire=ui.button(role_sheet,Rect2(185,382,324,61),"Accept job",hire,LIME,INK,19)
 	var active: String=game.bootstrap.character.activeRoleId
 	choose_role(active if roles.has(active) else roles.keys()[0])

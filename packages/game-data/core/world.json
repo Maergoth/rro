@@ -56,10 +56,10 @@
             "name": "Harbor Light Grill",
             "concept": "Coastal Grill",
             "style": "Natural",
-            "rating": 4.4,
-            "sanitation": 91,
-            "dailyCovers": 192,
-            "turnover": 73
+            "rating": 4.9,
+            "sanitation": 99,
+            "dailyCovers": 850,
+            "turnover": 94
           },
           {
             "id": "rr-us-mid-atlantic-01",

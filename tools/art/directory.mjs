@@ -1,6 +1,6 @@
 import {itemMonthlyCents,furnitureUpkeep,furnitureRatings,floorRatings} from "../../apps/server/src/ratings.ts";
 import {compileWorkItems,EGG_TIMER_ID,personalSlot} from "../../apps/server/src/work-gear.ts";
-import {gearStats} from "../../apps/server/src/gear-stats.ts";
+import {gearStats} from "../../apps/server/src/gear-catalog.ts";
 import {GEAR_PER_ATTRIBUTE} from "../../apps/server/src/attributes.ts";
 import {mapLegacyGear} from "../../apps/server/src/ownership.ts";
 // Run from the project root. Refresh library.js first when catalog definitions change.
@@ -35,7 +35,18 @@ for(const o of objects){
   add({code:code("F",o.n),name:o.name,id:o.id,kind:"Furniture",group:o.category,price:o.costCents,tier:words(o.tier),tag:o.style,roles:Object.keys(f.roleEffects||{}),
     family:collection?o.name.split(" ").slice(1).join(" "):null,
     img:o.standard[0][0],views:views(o.standard),alt:views(o.alternate),top:o.top,fields,
-    keys:[queue[o.n-1].assetId,f.eventId,...f.tags,o.w+"x"+o.d,collection].join(" ")});
+    keys:[queue.find(entry=>entry.id===o.id).assetId,f.eventId,...f.tags,o.w+"x"+o.d,collection].join(" ")});
+}
+// These five builder objects use the live operations meshes. Keep their
+// thumbnail entries separate so existing F-codes retain their model IDs.
+for(const [i,entry] of queue.filter(o=>o.modelSource==="operations").entries()){
+  const f=pack.find(o=>o.id===entry.id),ratings=furnitureRatings(f.stats);
+  const {width,height}=entry.footprint;
+  add({code:code("O",i+1),name:f.name,id:f.id,kind:"Furniture",group:f.category,price:f.costCents,
+    tier:words(entry.tier),tag:entry.style,roles:Object.keys(f.roleEffects||{}),img:entry.output,
+    fields:{Ratings:{Form:ratings.form,Function:ratings.function,Upkeep:money(furnitureUpkeep(f))+" / month"},
+      Placement:{Footprint:width+" × "+height+" cells",Style:entry.style},"Restaurant stats":nice(f.stats)},
+    keys:[entry.assetId,...f.tags,width+"x"+height].join(" ")});
 }
 const roleMap=new Map(core("roles").map(role=>[role.id,role]));
 const slotLabels=new Map(slots.map(personalSlot).map(slot=>[slot.id,slot.label]));
@@ -137,7 +148,7 @@ for(const [i,path] of files.filter(f=>f.endsWith(".svg")).entries()){
 // The first page samples the different departments. Catalog ordering remains available.
 const feature=["F057","F065","F111","I019","I057","F004","F048","I052","F007","I002","B008","C008","F203","F014","P015","I080","F015","F011","F227","I017","F073","I050","F030","F228"];
 const data={rows,characters,palettes,roles:Object.keys(roles),feature};
-assert.equal(new Set(rows.map(x=>x.code)).size,430+editions.length);
+assert.equal(new Set(rows.map(x=>x.code)).size,441+editions.length);
 const paths=new Set(rows.flatMap(x=>[x.img,x.top,...(x.views||[]),...(x.alt||[])]).filter(Boolean));
 for(const c of characters)for(const v of [...c.uniforms,...c.gear].flatMap(x=>x.views))if(v)paths.add(v[0]);
 assert.deepEqual([...paths].sort(),[...files,...editionIcons].sort());

@@ -9,92 +9,108 @@ const roles = JSON.parse(readFileSync(resolve(CORE, "roles.json"), "utf8"));
 // Each duty starts with four different, playable passives. Names and effects
 // stay attached to the original IDs so earlier careers keep their purchases.
 const roots = {
-  manager: {
-    fundamentals: ["opener", "Get a head start on quality, even if your first staffing call goes wrong."],
-    flow: ["correct", "Earn a better result each time you send the right person to help."],
-    people: ["cross-training", "Lose less quality when you cover for the manager from another role."],
-    compliance: ["safety", "Staffing mistakes hurt less. You have a 1% chance to halve the penalty."],
-  },
-  owner: {
-    fundamentals: ["correct", "Correct decisions, like picking the right invoice total, earn extra quality."],
-    hospitality: ["opener", "Start each task with a quality boost, even if you misread the first bill."],
-    capital: ["finish", "Your final budget or invoice decision gives the whole task a quality boost."],
-    expansion: ["recovery", "A mistake like approving the wrong total costs you less quality."],
-  },
-  server: {
-    fundamentals: ["safety", "Order mistakes hurt less. You have a 1% chance to halve the penalty."],
-    timing: ["pour"],
-    sales: ["correct", "Matching an order, a tray or a pour correctly gives you extra quality."],
-    recovery: ["table-cue"],
-  },
-  dishwasher: {
-    fundamentals: ["safety", "Sorting mistakes hurt less. You have a 1% chance to halve the penalty."],
-    flow: ["opener", "See the dirty dish count at a glance. Start each load with a quality bonus."],
-    chemistry: ["scrub"],
-    reliability: ["finish", "Get better results when finishing a rack or cleaning up a spill."],
-  },
-  chef: {
-    fundamentals: ["recovery", "Mistakes, like missing a wrong ingredient on a plate, hurt quality less."],
-    cuisine: ["correct", "Earn extra quality for correct work, like spotting the plate that needs a fix."],
-    expo: ["chef-cue"],
-    leadership: ["cross-training", "Lose less quality when you cover for the chef from another station."],
-  },
-  cook: {
-    fundamentals: ["opener", "Get better results at the start of prep and cooking."],
-    stations: ["cook-cue"],
-    mise: ["correct", "Get more out of following recipes and turning pans on time."],
-    tempo: ["finish", "Improve the finish of a dish as you wrap up prep or turn a pan."],
-  },
-  "host-busser": {
-    fundamentals: ["safety", "Seating mistakes hurt less. You have a 1% chance to halve the penalty."],
-    door: ["opener", "Start with extra quality, even if you seat the first party at the wrong table."],
-    room: ["finish", "Earn extra quality as you finish seating guests or clearing a table."],
-    support: ["cross-training", "Spot incidents and guest reports. Lose less quality when covering host or busser."],
-  },
+  manager: {fundamentals:"opener", flow:"correct", people:"cross-training", compliance:"safety"},
+  owner: {fundamentals:"correct", hospitality:"opener", capital:"finish", expansion:"recovery"},
+  server: {fundamentals:"safety", timing:"pour", sales:"correct", recovery:"table-cue"},
+  dishwasher: {fundamentals:"safety", flow:"opener", chemistry:"scrub", reliability:"finish"},
+  chef: {fundamentals:"recovery", cuisine:"correct", expo:"chef-cue", leadership:"cross-training"},
+  cook: {fundamentals:"opener", stations:"cook-cue", mise:"correct", tempo:"finish"},
+  "host-busser": {fundamentals:"safety", door:"opener", room:"finish", support:"cross-training"},
 };
 
-// Quality bonuses scale linearly. Describe the extra help relative to rank
-// one, so a stronger bonus never reads as doubling the entire result.
-const boost = n => ["Get", "Double", "Triple"][n-1];
 const effects = {
-  opener: [2, n => `${boost(n)} the starting quality bonus on each task.`],
-  finish: [2, n => `${boost(n)} the quality bonus you get for finishing each task.`],
-  correct: [1, n => `${boost(n)} the extra quality you earn for a correct play.`],
+  opener: [2, (n,role) => `Add ${2*n} points to your score on the first step of each ${role} task.`],
+  finish: [2, (n,role) => `Add ${2*n} points to your score on the last step of each ${role} task.`],
+  correct: [1, (n,role) => `Score ${n} extra point${n===1?"":"s"} for each successful ${role} step.`],
   pour: [40, n => `Stop pouring up to ${40*n} ms earlier or later and still hit the fill line.`],
   scrub: [8, n => ["Clean a wider area with each swipe on plates and spills.", "Reach farther with each swipe of the sponge or mop.", "Get the widest cleaning stroke for plates and spills."][n-1]],
   "table-cue": [20, n => `Spot tables that want to order more up to ${20*n} seconds sooner, even while busy.`],
   "chef-cue": [6, n => `See a warning up to ${6*n} seconds before a chef ticket is due.`],
   "cook-cue": [6, n => `${[45,75,100][n-1]}% chance to sense a pan is ready. Spot cook deadlines up to ${6*n} seconds early.`],
-  speed: [1, () => "Choosing the careful option improves quality, even when you miss."],
-  recovery: [2, n => n===1 ? "Mistakes cost you a little less quality."
-    : `${boost(n)} the amount of quality you can recover after a mistake.`],
-  capacity: [2, () => "Choosing the risky option gives you extra quality."],
-  safety: [2, n => `Mistakes hurt quality ${["less","even less","the least"][n-1]}. You have a ${n}% chance to halve the penalty.`],
-  handoff: [1, () => "Keep a little more quality when filling in for this role."],
-  "cross-training": [3, n => n===1 ? "Lose less quality when filling in for this role."
-    : `${boost(n)} the protection against losing quality when filling in for this role.`],
-  stress: [2, () => "Running late costs you less quality when a task is overdue."],
-  capstone: [1, () => "Improve the quality of everything you do in this role."],
+  speed: [1, () => "Score 1 extra point when you choose the careful option."],
+  recovery: [2, n => `Recover up to ${2*n} points from each mistake penalty.`],
+  capacity: [2, () => "Score 2 extra points when you choose the risky option."],
+  safety: [2, (n,role,example) => `${example ?? role} mistakes hurt less. You have a ${10*n}% chance to halve the penalty.`],
+  handoff: [1, () => "Lose 1 fewer point per step when filling in for this role."],
+  "cross-training": [3, (n,role) => `Lose ${3*n} fewer points per step when covering ${role} tasks.`],
+  stress: [2, () => "Reduce late penalties by up to 2 points per step."],
+  capstone: [1, () => "Score 1 extra point on every step in this role."],
 };
 const effectCycle = [null,"speed","recovery","capacity","safety","handoff","stress","capstone"];
+const mistakeExamples = {manager:"Staffing",server:"Order",bartender:"Bar",dishwasher:"Sorting","host-busser":"Seating"};
+const markers = {
+  "dishwasher-flow-1": "See the dirty dish count. ",
+  "host-busser-support-1": "Spot incidents and guest reports. ",
+  "dishwasher-chemistry-3": "See the waste count at a glance. ",
+  "dishwasher-reliability-3": "Spot equipment faults and blocked drains. ",
+};
 
+// Bar service has measured pours, blending and stocking instead of the
+// generic choice of a careful or risky action. Units match bar-skills.ts.
+const barPassives={
+  fundamentals:[
+    ["safety",10,"#% chance to halve points lost on a drink."],
+    ["pickup",2,"Add # points to your pickup score at the rail."],
+    ["cross-training",3,"Lose # fewer points when mixing outside bartender duty."],
+    ["handoff",1,"Lose # fewer points when mixing outside bartender duty."]
+  ],
+  mixing:[
+    ["pour",40,"Stop each pour up to # ms early or late without losing points. Overpour limits still apply."],
+    ["cocktail",1,"Add # to mixed drink scores for recipes with at least three ingredients."],
+    ["measure",1,"Recover up to # points on a short pour."],
+    ["quick",1,"Add # to mixed drink scores when you beat the ticket time."],
+    ["garnish",1,"Add # to mixed drink scores for the right garnish."],
+    ["single",1,"Add # to beer and wine scores."],
+    ["rush",1,"Add # to drink scores during a rush."],
+    ["mixed",1,"Add # to every drink made without a blender."]
+  ],
+  frozen:[
+    ["blend",110,"Stop the blender up to # ms early or late without losing points."],
+    ["shake",1,"Add # to milkshake scores."],
+    ["frozenMix",1,"Add # to frozen cocktail scores."],
+    ["onTimeBlend",1,"Add # to frozen drink scores when you beat the ticket time."],
+    ["texture",1,"Add # when you stop the blender within half a second of target."],
+    ["blendRecipe",1,"Add # to frozen drinks with at least three ingredients."],
+    ["summer",1,"Add # to frozen drink scores during a rush."],
+    ["frozen",1,"Add # to every drink made in the blender."]
+  ],
+  stock:[
+    ["carry",10,"Use #% less Physical when restocking the bar."],
+    ["organize",10,"Use #% less Mental when restocking the bar."],
+    ["clean",1,"Restocking adds # fewer points of hand filth."],
+    ["refill",1,"Add # to your restock score."],
+    ["bottles",1,"Restocking bottles under a liter adds # fewer points of hand filth."],
+    ["bulk",15,"Use #% less Physical for bar stock of a liter or more."],
+    ["organize",10,"Use another #% less Mental when restocking the bar."],
+    ["refill",2,"Add # more points to your restock score."]
+  ]
+};
 function effectFor(role, branch, index) {
-  const [type,example] = index===0 ? roots[role.id][branch?.id ?? "fundamentals"]
-    : [branch ? effectCycle[index] : [null,"handoff","cross-training","handoff"][index]];
+  if(role.id==="bartender"){
+    const [type,value,template]=barPassives[branch?.id??"fundamentals"][index];
+    const rankDescriptions=[1,2,3].map(rank=>template.replace("#",String(rank*value))
+      .replace("1 fewer points","1 fewer point").replace("1 points","1 point"));
+    return {description:rankDescriptions[0],rankDescriptions,
+      effect:{type,value,roleId:role.id,...(branch?{branchId:branch.id}:{})}};
+  }
+  const type = index===0 ? roots[role.id][branch?.id ?? "fundamentals"]
+    : branch ? effectCycle[index] : [null,"handoff","cross-training","handoff"][index];
   const [value,describe]=effects[type];
-  const markers = {
-    "dishwasher-chemistry-3": "See the waste count at a glance. ",
-    "dishwasher-reliability-3": "Spot equipment faults and blocked drains. ",
-  };
-  const description = (markers[`${role.id}-${branch?.id}-${index + 1}`] ?? "") + (example ?? describe(1));
+  const marker=markers[`${role.id}-${branch?.id}-${index + 1}`] ?? "";
+  const text = n => marker + describe(n,role.label,index===0?mistakeExamples[role.id]:undefined);
   return {
-    description,
-    ...(index===0 ? {rankDescriptions:[description,describe(2),describe(3)]} : {}),
+    description:text(1),
+    ...(index===0 || type==="safety" ? {rankDescriptions:[1,2,3].map(text)} : {}),
     effect: {type,value,roleId:role.id,...(branch?{branchId:branch.id}:{})}
   };
 }
 
 const branchNames = {
+  bartender: {
+    mixing: ["Measured Pour", "House Recipes", "Second Measure", "Quick Shake", "Clean Strain", "Guest Pour", "Last Call", "Master Mixologist"],
+    frozen: ["Smooth Blend", "Chill the Glass", "Ice Balance", "Fast Blend", "Texture Check", "Twin Pitchers", "Summer Rush", "Frozen Specialties"],
+    stock: ["Stock the Well", "Bottle Order", "Breakage Control", "Quick Refill", "Glass Check", "Barback", "Busy Night", "Bar Captain"],
+  },
   manager: {
     flow: ["Preflight", "Live Read", "Queue Sense", "Seat Throttle", "Expedite", "Bottleneck Break", "Command Presence", "Service Conductor"],
     people: ["Five-Minute Huddle", "Read the Room", "Break Guard", "Calm Correction", "In the Moment", "Cross-Train Plan", "Retention Talk", "Crew Trust"],
@@ -136,6 +152,7 @@ const fundamentals = {
   manager: ["Manager's Notebook", "Clear Delegation", "Cross-Role Literacy", "Shift Handoff"],
   owner: ["Owner's Ledger", "House Standards", "Operator Network", "Succession Notes"],
   server: ["Server Book", "Section Voice", "Safe Carry", "Checkout Discipline"],
+  bartender: ["Bar Basics", "Call the Pickup", "Cover the Bar", "Shift Change"],
   dishwasher: ["Pit Safety", "Clean/Dry Divide", "Downstream Awareness", "Close Ready"],
   chef: ["Chef's Book", "Pass Voice", "Food-Safety Authority", "Kitchen Handoff"],
   cook: ["Cook's Mise", "Behind and Corner", "Clean as You Go", "Station Handoff"],
@@ -180,6 +197,12 @@ const activityCatalog = {
   ],
   owner: [
     ["cash-runway", "Cash Runway", "allocation", "now"], ["capital-portfolio", "Capital Portfolio", "allocation", "next"], ["vendor-negotiation", "Vendor Negotiation", "dialogue", "now"], ["purchase-authorization", "Purchase Authorization", "allocation", "admin"], ["menu-engineering", "Menu Engineering", "construction", "prevent"], ["brand-watch", "Brand Watch", "diagnosis", "prevent"], ["policy-desk", "Policy Desk", "evidence", "admin"], ["maintenance-portfolio", "Maintenance Portfolio", "allocation", "next"], ["community-hosting", "Community and VIP Hosting", "dialogue", "now"], ["insurance-lease", "Insurance and Lease Response", "evidence", "admin"], ["site-expansion", "Site and Expansion", "construction", "prevent"],
+  ],
+  bartender: [
+    ["pour","Measure a pour","precision","now"], ["mix","Mix a drink","process","now"], ["garnish","Finish a drink","precision","now"],
+    ["blend","Blend a frozen drink","precision","now"], ["ice","Load the blender","process","next"],
+    ["restock","Restock the bar","allocation","next"], ["clean","Wipe down the well","process","prevent"], ["glassware","Rack glasses","packing","prevent"],
+    ["pickup","Pick up a round","packing","now"], ["service","Read a bar order","memory","now"],
   ],
   server: [
     ["party-pre-read", "Party Pre-Read", "memory", "next"], ["contextual-greeting", "Contextual Greeting", "dialogue", "now"], ["beverage-discovery", "Beverage Discovery", "dialogue", "now"], ["pour-setup", "Pour and Setup", "precision", "now"], ["menu-interview", "Menu Interview", "dialogue", "now"], ["seat-order", "Seat-Numbered Order", "memory", "now"], ["allergy-confirmation", "Allergy Confirmation", "evidence", "now"], ["course-conductor", "Course Conductor", "orchestration", "next"], ["tray-route", "Tray Build and Route", "route", "now"], ["delivery-seat-match", "Delivery and Seat Match", "memory", "now"], ["two-bite-check", "Two-Bite Check", "diagnosis", "next"], ["attention-circuit", "Attention Circuit", "route", "now"], ["recovery-conversation", "Recovery Conversation", "dialogue", "now"], ["dessert-check-read", "Dessert and Check Read", "diagnosis", "next"], ["split-payment", "Split and Payment", "evidence", "now"], ["checkout-handoff", "Checkout and Handoff", "evidence", "admin"],
@@ -459,7 +482,9 @@ const construction = {
     ["sealed-concrete", "Sealed Concrete", 1200, 8, 2], ["quarry-tile", "Quarry Tile", 2200, 10, 3], ["white-hex", "White Hex Tile", 3100, 8, 6], ["slate-tile", "Slate Tile", 4200, 9, 8],
     ["oak-plank", "Oak Plank", 4800, 5, 11], ["walnut-plank", "Walnut Plank", 6600, 5, 14], ["terrazzo", "Terrazzo", 7200, 10, 13], ["pattern-cement", "Patterned Cement Tile", 5600, 9, 12],
     ["commercial-vinyl", "Commercial Vinyl", 1800, 8, 3], ["rubber-kitchen", "Kitchen Rubber Flooring", 3600, 12, 1], ["entry-mat", "Entry Mat System", 2900, 7, 2], ["outdoor-paver", "Outdoor Paver", 3500, 9, 7],
-  ].map(([id, label, costCents, sanitation, ambience]) => ({ id, label, costCents, stats: { sanitation, ambience }, assetId: `floor-${id}` })),
+  ].map(([id, label, costCents, sanitation, ambience]) => ({ id, label,
+    spaceType:({"quarry-tile":"kitchen","rubber-kitchen":"kitchen","slate-tile":"bathroom","outdoor-paver":"outdoor",terrazzo:"bar"})[id]??"dining",
+    costCents, stats: { sanitation, ambience }, assetId: `floor-${id}` })),
   wallStyles: [
     ["painted-plaster", "Painted Plaster", 3500], ["subway-tile", "Subway Tile", 6500], ["exposed-brick", "Exposed Brick", 8200],
     ["oak-panel", "Oak Panel", 11500], ["glass-partition", "Glass Partition", 14500], ["stainless-kitchen", "Stainless Kitchen Wall", 12500],
@@ -477,6 +502,17 @@ const appearance = {
     ["charcoal", "#303638", "#d98b4b"], ["cream", "#e7ddc5", "#4d5a4e"], ["plum", "#5e345f", "#d2a24c"],
   ].map(([id, primary, secondary]) => ({ id, primary, secondary })),
 };
+
+// The server ships without the model catalogue. Record which local edges
+// have no chair backs, using the same seat yaw as the rendered diners.
+const tables=JSON.parse(readFileSync(resolve(ROOT,"artwork/3d/models/catalog.json"),"utf8")).models;
+const serviceSides={};
+for(const model of tables){
+  if(model.key!==model.code || !model.seats || model.seats.length<2)continue;
+  const occupied=new Set(model.seats.map(s=>(3-Math.round(s.yaw*2/Math.PI)+4)%4));
+  serviceSides[model.id]=["east","south","west","north"].filter((_,i)=>!occupied.has(i));
+}
+writeFileSync(resolve(CORE,"table-service.json"),JSON.stringify(serviceSides,null,2)+"\n");
 
 writeFileSync(resolve(CORE, "role-progression.json"), `${JSON.stringify({ schemaVersion: 1, roles: progression }, null, 2)}\n`);
 writeFileSync(resolve(CORE, "activities.json"), `${JSON.stringify({ schemaVersion: 1, activities }, null, 2)}\n`);

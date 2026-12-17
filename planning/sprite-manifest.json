@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "counts": {
-    "furniture": 229,
+    "furniture": 234,
     "roleItems": 45
   },
   "sprites": [
@@ -258,7 +258,7 @@
     {
       "group": "furniture",
       "id": "dish-machine",
-      "name": "High-Temp Dish Machine",
+      "name": "Compact Dish Machine",
       "assetId": "dish-machine",
       "sourcePack": "core-hospitality",
       "footprint": {
@@ -5729,6 +5729,131 @@
         "height": 208
       },
       "sha256": "f604ea47118ffe2883acd53b1f708a270ba4ab02d02c8848d8e2ae2a6fe32601"
+    },
+    {
+      "group": "furniture",
+      "id": "bain-marie",
+      "name": "Hot & cold bain-marie",
+      "assetId": "bain-marie",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 3,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/bain-marie.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 426,
+      "height": 339,
+      "alphaBounds": {
+        "x": 3,
+        "y": 3,
+        "width": 420,
+        "height": 332
+      },
+      "sha256": "f92ae7c5e2907ef95a49aa85bf63960fe544d1733830bfa80c5a90d683531a30"
+    },
+    {
+      "group": "furniture",
+      "id": "mop-bucket",
+      "name": "Mop & wringer bucket",
+      "assetId": "mop-bucket",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 1,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/mop-bucket.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 295,
+      "height": 450,
+      "alphaBounds": {
+        "x": 4,
+        "y": 4,
+        "width": 287,
+        "height": 442
+      },
+      "sha256": "1ccfbd9cd38429079cfb7438c356a2fec6cb62fa4905d9e5295698420778ade6"
+    },
+    {
+      "group": "furniture",
+      "id": "broom",
+      "name": "Push broom",
+      "assetId": "broom",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 1,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/broom.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 242,
+      "height": 393,
+      "alphaBounds": {
+        "x": 3,
+        "y": 4,
+        "width": 236,
+        "height": 386
+      },
+      "sha256": "5da2b676949e5f776b04d28407bce769fdefbf2d62dd45753ac31182c65bd287"
+    },
+    {
+      "group": "furniture",
+      "id": "vacuum",
+      "name": "Upright vacuum",
+      "assetId": "vacuum",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 1,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/vacuum.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 216,
+      "height": 403,
+      "alphaBounds": {
+        "x": 3,
+        "y": 3,
+        "width": 209,
+        "height": 397
+      },
+      "sha256": "4bb2046c0625aba0c116fbb4cf1bc7ad393aaa89d93f1afc54cb28a95f67e934"
+    },
+    {
+      "group": "furniture",
+      "id": "bar-well",
+      "name": "Cocktail bar & blender",
+      "assetId": "bar-well",
+      "sourcePack": "core-hospitality",
+      "footprint": {
+        "width": 4,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/bar-well.png",
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "width": 544,
+      "height": 408,
+      "alphaBounds": {
+        "x": 47,
+        "y": 53,
+        "width": 450,
+        "height": 333
+      },
+      "sha256": "47cf799d6568b82f84014cbef51f90087f49bc0e305460d1015c61ed58a5af2f"
     },
     {
       "group": "roleItems",

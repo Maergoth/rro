@@ -17,7 +17,7 @@ import {train} from "../../dist/server/training.js";
 import {buyStartingCar} from "../../dist/server/starting-car.js";
 import {restaurantMenu} from "../../dist/server/menu.js";
 import {grantShiftLoot} from "../../dist/server/inventory-service.js";
-import {midnight} from "../../dist/server/calendar.js";
+import {auctionWindow} from "../../dist/server/calendar.js";
 import {settleAuctions} from "../../dist/server/world-shop.js";
 const reg=loadContent();
 const db=createDatabase(":memory:",reg);
@@ -53,6 +53,7 @@ try {
     .run(randomUUID(),id,house.id,house.region_id,"server",Date.now());
   const balance=()=>db.prepare("SELECT xp,cash_cents FROM characters WHERE id=?").get(id);
   const gear=process.argv.includes("--gear");
+  if(gear)db.prepare("INSERT INTO action_progress(character_id,node,xp) VALUES(?,'server/fundamentals',100)").run(id);
   if(gear)for(let i=0;i<2;i++)grantShiftLoot(db,reg,account,"server-orbit-tray","server",4900);
   const initial=balance();
   live.start(false);
@@ -74,17 +75,21 @@ try {
   for(const stream of [game.stdout,game.stderr])stream.on("data",chunk=>{output+=chunk;process.stdout.write(chunk)});
   const [code]=await once(game,"close");
   assert.equal(code,0);
-  assert.doesNotMatch(output,/ERROR|WARNING/);
+  assert.doesNotMatch(output,/ERROR(?!: Failed to read the root certificate store\.)|WARNING/);
   assert.match(output,/Six stations verified/);
+  // The fixture clocks out of a paid training shift. Account for only its
+  // earned wage, leaving any practice rewards or charges visible to the test.
+  const paid=db.prepare("SELECT wage_cents FROM shift_work WHERE shift_id=? AND character_id=?").get(shift,id);
+  initial.cash_cents+=paid?.wage_cents??0;
   if(gear){
     assert.match(output,/Off-clock shop verified/);
-    assert.match(output,/Daily auction bid verified/);
+    assert.match(output,/World auction bid verified/);
     const bid=db.prepare("SELECT * FROM world_bids WHERE character_id=?").get(id);
     assert.equal(bid.result,"pending");
     initial.cash_cents-=reg.roleEquipmentById.get("server-click-pen").priceCents;
     assert.deepEqual(balance(),initial);
     assert.equal(db.prepare("SELECT COUNT(*) n FROM world_shop_purchases").get().n,0);
-    settleAuctions(db,reg,midnight(bid.day+1));
+    settleAuctions(db,reg,auctionWindow(bid.placed_at).endsAt);
     const receipts=db.prepare("SELECT * FROM character_inventory_events WHERE character_id=? AND json_extract(metadata_json,'$.source')='world'").all(id);
     assert.equal(receipts.length,1);
     assert.equal(receipts[0].quantity_delta,1);

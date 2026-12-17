@@ -3,19 +3,22 @@ import {transaction} from "./database.js";
 import {near,workStop} from "./floor-work.js";
 import {tipRecipient,tipRecipients} from "./server-tips.js";
 import {ApiError,type Database,type Snapshot} from "./types.js";
+import {requestAtTable,requestInfo} from "./checkin-requests.js";
 
 // One visit per seated party, even if the host joined several tables. Use
 // the review evidence itself as the durable receipt across reconnects.
-const visits=`SELECT p.id,pt.object_id, e.id IS NOT NULL AS checked
+const visits=`SELECT p.id,p.table_label,pt.object_id, e.id IS NOT NULL AS checked,
+  q.worker,q.kind,q.dish,q.seat,q.credit_cents
   FROM parties p JOIN party_tables pt ON pt.party_id=p.id
   LEFT JOIN review_evidence e ON e.id='table-checkin:'||p.id
+  LEFT JOIN checkin_requests q ON q.party_id=p.id AND q.resolved_at IS NULL
   WHERE p.service_shift_id=? AND p.departed_at IS NULL
     AND p.state NOT IN ('waiting','departed','walked-out')
     AND p.service_phase NOT IN ('host-busser-arrival-dialogue','server-contextual-greeting',
       'host-busser-reset-sequence','departed')
     AND NOT EXISTS(SELECT 1 FROM restaurant_reviews WHERE party_id=p.id)`;
 
-type Visit={checkedIn:boolean,recipient:string|undefined};
+type Visit={checkedIn:boolean,recipient:string|undefined,request?:ReturnType<typeof requestInfo>};
 const byFrame=new WeakMap<Snapshot,Map<string,Visit>>();
 
 export function labelCheckIns(db:Database,frame:Snapshot,view:Snapshot,worker:string){
@@ -26,13 +29,15 @@ export function labelCheckIns(db:Database,frame:Snapshot,view:Snapshot,worker:st
     const recipients=tipRecipients(db,frame);
     for(const row of db.prepare(visits).all(String(frame.shift.id))){
       const id=String(row.id);
-      live.set(id,{checkedIn:!!row.checked,recipient:row.checked?undefined:recipients.get(id)?.workerId});
+      live.set(id,{checkedIn:!!row.checked,recipient:row.checked?String(row.worker):recipients.get(id)?.workerId,
+        ...(row.worker?{request:requestInfo(id,row)}:{})});
     }
     byFrame.set(frame,live);
   }
   view.parties=view.parties.map(p=>{
     const visit=live.get(String(p.id));
-    return {...p,checkedIn:!!visit?.checkedIn,canCheckIn:!!visit?.recipient && visit.recipient!==worker};
+    return {...p,checkedIn:!!visit?.checkedIn,canCheckIn:!!visit?.recipient && !visit.checkedIn && visit.recipient!==worker,
+      ...(visit?.request && visit.recipient===worker?{checkInRequest:visit.request}:{})};
   });
 }
 
@@ -52,13 +57,11 @@ export function checkIn(db:Database,registry:ContentRegistry,layout:Record<strin
       const spot=workStop(layout,registry,"",{},0,String(table));
       return spot && near(worker,spot,layout);
     }))throw new ApiError(409,"Move closer to the table.");
-    if(db.prepare(`SELECT 1 FROM service_tasks WHERE service_shift_id=? AND claimed_by_character_id=?
-        AND state='claimed' AND (json_extract(context_json,'$.panAt') IS NULL
-        OR json_extract(context_json,'$.panAttended')=1)`).get(shift,id))
-      throw new ApiError(409,"Finish or return your current task first.");
+    const request=requestAtTable(db,shift,partyId,id);
     db.prepare(`INSERT INTO review_evidence(id,service_shift_id,party_id,dimension,delta,fact,created_at)
       VALUES(?,?,?,'service',5,'A teammate checked in during the meal',?)`).run("table-checkin:"+partyId,shift,partyId,at);
     db.prepare("UPDATE parties SET satisfaction=MIN(100,satisfaction+5) WHERE id=?").run(partyId);
-    return {partyId,checkedIn:true,message:"Guests appreciated the check-in."};
+    db.prepare("UPDATE host_rotation SET last_visit_at=? WHERE party_id=?").run(at,partyId);
+    return request?{partyId,checkedIn:true,checkInRequest:request}:{partyId,checkedIn:true,message:"Guests appreciated the check-in."};
   });
 }

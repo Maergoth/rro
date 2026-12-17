@@ -140,73 +140,14 @@ test("NPC closets seed durable tools once, excluding personal gear and consumabl
   assert.equal(entry(manager).available,0);
 });
 
-test("one restaurant timer serves all shifts without using anyone's inventory or loan slot",t=>{
-  const {db,live,house,manager,worker,owner,join,act,treasury,shiftId}=setup(t);
-  const timer=act(worker).eggTimer;
-  const kitchen=()=>live.snapshot(shiftId).kitchen;
-  assert.equal(kitchen().timerSource,null);
-  assert.equal(act(worker).timerSource,null);
-  assert.equal(timer.priceCents,5900);
-  assert.equal(timer.monthlyCents,118);
-  assert.equal(act(worker).stock.some(i=>i.id===timer.id),false);
-  assert.throws(()=>act(owner,"timer"),{status:403});
-  assert.throws(()=>act(worker,"timer"),{status:403});
-  join(owner,"server");
-  act(manager,"buy");
-  act(owner,"borrow");
-  const funds=treasury();
-  const personal=()=>getInventoryState(db,owner);
-  const before=personal();
-  assert.equal(act(owner,"timer").timerSource,"house");
-  assert.equal(kitchen().timerSource,"house");
-  assert.equal(act(manager).timerSource,"house");
-  assert.equal(act(owner).stock.find(i=>i.id===nozzle).mine,true);
-  assert.deepEqual(personal(),before);
+test("a timer is not a second closet purchase and cannot occupy a worker's loan slot",t=>{
+  const {manager,worker,act,treasury}=setup(t);
+  const id="cook-four-channel-timer",funds=treasury();
+  assert.equal(act(worker).eggTimer,undefined);
+  assert.ok(!act(manager).stock.some(item=>item.id===id));
   assert.throws(()=>act(manager,"timer"),{status:409});
-  assert.throws(()=>act(manager,"buy",timer.id),{status:409});
-  assert.throws(()=>act(worker,"borrow",timer.id),{status:400});
-  assert.throws(()=>act(worker,"return",timer.id),{status:400});
-  assert.equal(treasury(),funds-timer.priceCents);
-  const copies=db.prepare("SELECT * FROM house_stock WHERE item_id=? AND restaurant_id=?").all(timer.id,house);
-  assert.equal(copies.length,1);
-  assert.equal(copies[0].borrower,null);
-  assert.equal(copies[0].shift_id,null);
-  const ledger=db.prepare("SELECT * FROM ledger_entries WHERE reference_id=?").all(copies[0].id);
-  assert.equal(ledger.length,1);
-  assert.equal(ledger[0].amount_cents,-timer.priceCents);
-  assert.equal(db.prepare("SELECT sku FROM house_assets WHERE source='house_stock' AND unit=?").get(copies[0].id).sku,timer.id);
-  db.prepare("UPDATE service_shifts SET state='closed' WHERE id=?").run(shiftId);
-  const next=live.openShift(house,null).id;
-  assert.notEqual(next,shiftId);
-  assert.equal(live.snapshot(next).kitchen.timerSource,"house");
-});
-
-test("working premium and iconic grills include the alarm, with a purchased timer retained as backup",t=>{
-  const {db,live,house,manager,act,treasury,shiftId}=setup(t);
-  const change=db.prepare("UPDATE object_instances SET definition_id=?,state=?,wear=? WHERE id=?");
-  const range=db.prepare("SELECT id FROM object_instances WHERE restaurant_id=? AND definition_id='range'").get(house).id;
-  const source=()=>live.snapshot(shiftId).kitchen.timerSource;
-  const start=treasury();
-  for(const sku of ["six-burner-range","craftsman-restaurant-range","precision-restaurant-range","hospitality-plancha-griddle"]){
-    change.run(sku,"placed",0,range);
-    assert.equal(source(),"built-in");
-    assert.equal(act(manager).timerSource,"built-in");
-    assert.throws(()=>act(manager,"timer"),{status:409});
-    change.run(sku,"broken",0,range);
-    assert.equal(source(),null);
-    change.run(sku,"placed",100,range);
-    assert.equal(source(),null);
-  }
-  change.run("plancha-commercial","placed",0,range);
-  assert.equal(source(),null);
-  assert.equal(treasury(),start);
-  db.prepare("UPDATE restaurants SET treasury_cents=0 WHERE id=?").run(house);
-  assert.throws(()=>act(manager,"timer"),{status:409});
-  assert.equal(source(),null);
-  db.prepare("UPDATE restaurants SET treasury_cents=? WHERE id=?").run(start,house);
-  act(manager,"timer");
-  change.run("six-burner-range","placed",0,range);
-  assert.equal(source(),"built-in");
-  change.run("six-burner-range","broken",100,range);
-  assert.equal(source(),"house");
+  assert.throws(()=>act(manager,"buy",id),{status:409});
+  assert.throws(()=>act(worker,"borrow",id),{status:400});
+  assert.throws(()=>act(worker,"return",id),{status:400});
+  assert.equal(treasury(),funds);
 });

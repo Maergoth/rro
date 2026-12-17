@@ -1,20 +1,22 @@
 extends SceneTree
 ## Local fixture. Generated character IDs ensure a user's notes are never read.
-const Pad=preload("res://scripts/server_notepad.gd")
 const Round=preload("res://scripts/activity_round.gd")
 
-class Board extends Node:
-	var table_names:={"party":"Table 3"}
-
-class Game extends Control:
-	var bootstrap:={"character":{"id":"fixture-"+str(Time.get_ticks_usec())}}
-	var current_floor:=Node.new()
-	var current_task_panel:=Board.new()
-	var latest_snapshot:={}
+class Game:
+	extends "res://scripts/main.gd"
 	func _ready() -> void:
+		bootstrap={"character":{"id":"fixture-"+str(Time.get_ticks_usec())}}
+	func start_shift() -> void:
+		realtime=RroRealtimeClient.new()
+		add_child(realtime)
+		current_shift_id="test"
+		presence_kind="employee"
+		current_floor=RestaurantFloor.new()
+		current_task_panel=TaskPanel.new()
+		current_task_panel.table_names={"party":"Table 3"}
 		add_child(current_floor)
 		add_child(current_task_panel)
-	func send_movement(_direction: Vector2) -> void:pass
+		current_task_panel.hide()
 
 var game:=Game.new()
 
@@ -31,7 +33,7 @@ func key(code: int,letter:=0) -> void:
 		event.keycode=code
 		event.unicode=letter
 		event.pressed=pressed
-		root.push_input(event)
+		root.push_input(event,true)
 
 func click(at: Vector2) -> void:
 	for pressed in [true,false]:
@@ -39,7 +41,23 @@ func click(at: Vector2) -> void:
 		event.position=at
 		event.button_index=MOUSE_BUTTON_LEFT
 		event.pressed=pressed
-		root.push_input(event)
+		root.push_input(event,true)
+
+func scribble(pad:Control) -> void:
+	var origin:Vector2=pad.paper.global_position+Vector2(31,38)
+	var down:=InputEventMouseButton.new()
+	down.position=origin
+	down.button_index=MOUSE_BUTTON_RIGHT
+	down.pressed=true
+	root.push_input(down,true)
+	for point in [Vector2(19,0),Vector2(45,37),Vector2(110,8)]:
+		var drag:=InputEventMouseMotion.new()
+		drag.button_mask=MOUSE_BUTTON_MASK_RIGHT
+		drag.position=origin+point
+		root.push_input(drag,true)
+	down.pressed=false
+	down.position=origin+Vector2(130,22)
+	root.push_input(down,true)
 
 func type_at(pad: Control,at: Vector2,words: String) -> void:
 	click(pad.paper.global_position+at)
@@ -48,10 +66,8 @@ func type_at(pad: Control,at: Vector2,words: String) -> void:
 		key(character.to_upper().unicode_at(0),character.unicode_at(0))
 
 func show_pad() -> Control:
-	var pad:=Pad.new()
-	game.add_child(pad)
-	pad.setup(game)
-	return pad
+	key(KEY_N)
+	return game.notebook
 
 func screenshot() -> void:
 	if DisplayServer.get_name()=="headless":return
@@ -64,6 +80,59 @@ func run() -> void:
 	root.content_scale_mode=Window.CONTENT_SCALE_MODE_VIEWPORT
 	root.add_child(game)
 	game.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	# Focused menus may consume printable keys for search before unhandled input.
+	var menu:=Button.new()
+	game.add_child(menu)
+	menu.gui_input.connect(func(event:InputEvent):
+		if event is InputEventKey:menu.accept_event())
+	menu.grab_focus()
+	var modified:=InputEventKey.new()
+	modified.keycode=KEY_N
+	modified.pressed=true
+	modified.ctrl_pressed=true
+	root.push_input(modified,true)
+	if is_instance_valid(game.notebook):return fail("Ctrl+N opened notes")
+	key(KEY_N)
+	if is_instance_valid(game.notebook):return fail("N opened notes off the clock")
+	game.start_shift()
+	game.presence_kind="guest"
+	key(KEY_N)
+	if is_instance_valid(game.notebook):return fail("N opened notes as a guest")
+	game.presence_kind="employee"
+	game.leaving_shift=true
+	key(KEY_N)
+	if is_instance_valid(game.notebook):return fail("N opened notes while clocking out")
+	game.leaving_shift=false
+	key(KEY_N)
+	if not is_instance_valid(game.notebook):return fail("Focused menu blocked N during a shift")
+	root.push_input(modified,true)
+	await process_frame
+	if not is_instance_valid(game.notebook):return fail("Ctrl+N closed notes")
+	key(KEY_N)
+	await process_frame
+	if is_instance_valid(game.notebook):return fail("Could not close notes on shift")
+	menu.free()
+	var entry:=LineEdit.new()
+	game.add_child(entry)
+	entry.grab_focus()
+	key(KEY_N,110)
+	if is_instance_valid(game.notebook) or entry.text!="n":return fail("N stole text focus")
+	entry.free()
+	key(KEY_N,110)
+	if not is_instance_valid(game.notebook) or not game.current_floor.visits_blocked:return fail("N on the floor")
+	key(KEY_N)
+	await process_frame
+	if game.floor_dialog_open() or game.current_floor.visits_blocked:return fail("Notes did not release floor")
+	preload("res://scripts/video_settings.gd").read_preferences(ConfigFile.new(),root)
+	game.show_graphics()
+	key(KEY_N)
+	if not is_instance_valid(game.notebook):return fail("N from settings")
+	key(KEY_ESCAPE)
+	await process_frame
+	if is_instance_valid(game.notebook) or not is_instance_valid(game.video_panel) or not game.current_floor.visits_blocked:return fail("Notes closed settings")
+	game.video_panel.close()
+	await process_frame
+	if game.current_floor.visits_blocked:return fail("Settings left the floor blocked")
 	var pad:=show_pad()
 	await process_frame
 	type_at(pad,Vector2(31,15),"T3")
@@ -89,6 +158,14 @@ func run() -> void:
 	key(KEY_D,100)
 	await process_frame
 	if not pad.pages[1][0].text.contains("\nn d"):return fail("N and Space should type. Got "+str(pad.pages[1]))
+	scribble(pad)
+	scribble(pad)
+	var undo_ink:=InputEventKey.new()
+	undo_ink.keycode=KEY_Z
+	undo_ink.ctrl_pressed=true
+	undo_ink.pressed=true
+	root.push_input(undo_ink)
+	if pad.pages[1].size()!=2 or pad.drawing:return fail("Scribble across text and undo")
 	click(pad.previous.get_global_rect().get_center())
 	if pad.page!=0:return fail("Previous")
 	click(pad.following.get_global_rect().get_center())
@@ -101,6 +178,7 @@ func run() -> void:
 	await process_frame
 	pad=show_pad()
 	if pad.pages.size()!=2 or pad.page!=1 or pad.pages[1][0].text!="Table 6\nn d":return fail("Not persisted")
+	if pad.pages[1].size()!=2 or pad.pages[1][1].ink!=[31.,38.,50.,38.,76.,75.,141.,46.,161.,60.]:return fail("Ink lost")
 	click(pad.previous.get_global_rect().get_center())
 	if pad.pages[0][2].x!=192 or pad.pages[0][2].text!="Fries":return fail("Placement lost")
 	var path: String=pad.path
@@ -124,6 +202,7 @@ func run() -> void:
 		"label":"Order","ownerRoleId":"server","phaseIndex":0,"phaseCount":2,"phase":{"actions":[]},
 		"challenge":{"kind":"order","conversation":convo}}
 	var activity:=Round.new()
+	game.activity_window=activity
 	game.add_child(activity)
 	activity.setup(game,task)
 	await process_frame
@@ -142,6 +221,15 @@ func run() -> void:
 	key(KEY_ESCAPE)
 	await process_frame
 	if is_instance_valid(pad) or activity.panel.position.x!=278:return fail("Order did not recenter")
+	activity.finished=true
+	activity.continue_button=Button.new()
+	activity.add_child(activity.continue_button)
+	key(KEY_N)
+	key(KEY_E)
+	if not is_instance_valid(game.notebook) or not is_instance_valid(activity.continue_button):return fail("Result shortcuts leaked")
+	key(KEY_ESCAPE)
+	await process_frame
+	if not game.current_floor.visits_blocked:return fail("Notes released the floor during an activity")
 	pad=show_pad()
 	if pad.pages[0][-1].text!="3  ":return fail("Lost last edit on immediate exit")
 	pad.free()

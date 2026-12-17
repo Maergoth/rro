@@ -3,7 +3,7 @@ import test from "node:test";
 import {randomUUID} from "node:crypto";
 import {signup} from "../dist/server/auth.js";
 import {addCovers,busTable} from "../dist/server/cleanup.js";
-import {plateSettings} from "../dist/server/dishware.js";
+import {plateSettings,queuePiece} from "../dist/server/dishware.js";
 import {spend} from "../dist/server/vitals.js";
 import {loadContent} from "../dist/server/content.js";
 import {createDatabase} from "../dist/server/database.js";
@@ -53,7 +53,7 @@ function floor(t,canRoll=.1,initial=1){
       .filter(p=>p.walkable && !collision.boxes.some(([l,t,r,b])=>p.x>l && p.x<r && p.y>t && p.y<b))
       .filter(p=>near({position_x:p.x,position_y:p.y},{reach:2,...target},layout));
     const dist=p=>Math.hypot(target.x-p.x,target.y-p.y);
-    const spot=points.sort((a,b)=>dist(a)-dist(b))[0];
+    const spot=target.outside?target:points.sort((a,b)=>dist(a)-dist(b))[0];
     assert.ok(spot,"target must be reachable");
     db.prepare("UPDATE shift_presences SET position_x=?,position_y=? WHERE service_shift_id=? AND character_id=?")
       .run(spot.x,spot.y,shiftId,account.characterId);
@@ -62,8 +62,140 @@ function floor(t,canRoll=.1,initial=1){
   return {db,live,shiftId,account,snapshot,layout,job,read,send,pickup,claim,release,play,move,pit,pass};
 }
 
+test("a live pan reaches the pit once, keeps scrub progress on release and enters storage only when clean",t=>{
+  const {db,live,layout,shiftId,snapshot,job,send,claim,release,move,pit,pass,pickup,play}=floor(t,.1,0);
+  db.prepare("INSERT INTO protein_lots(restaurant_id,protein,thickness,portions,unit_cents,drawer_qty) VALUES('rr-bellwether','patty',0,1,125,1)").run();
+  const taskId=live.createTask(shiftId,"cook-heat-control",null,null,{menuId:"house"});
+  move(workStop(layout,reg,"sear",{},0));
+  const {challenge}=claim({id:taskId});
+  const payload={taskId,phase:0};
+  const start=send("kitchen.start",{...payload,thicknessPct:0,handCut:false});
+  assert.equal(snapshot().cleanup.dishes,0);
+  assert.equal(job("dishes"),undefined);
+  t.mock.timers.tick(Math.ceil(challenge.target*start.panScale));
+  const request=randomUUID();
+  const result=send("kitchen.turn",{...payload,rotation:90},request);
+  assert.equal(result.completed,true);
+  assert.deepEqual(send("kitchen.turn",{...payload,rotation:90},request),result);
+  const dirty=()=>snapshot().cleanup;
+  assert.equal(dirty().dishes,1);
+  assert.equal(dirty().pans,1);
+  assert.equal(dirty().pit.clean,0);
+  const wash=job("dishes");
+  assert.equal(wash.context.washPieces[0].residue,"pan");
+  assert.equal(wash.rackSteps,undefined);
+  move(pit);
+  assert.throws(()=>claim(wash,{dishMethod:"rack"}),/load changed/);
+  const scrub=claim(wash).challenge;
+  assert.ok(scrub.stains.pan);
+  const step={taskId:wash.id,phase:0};
+  const first=send("task.action",{...step,inputs:scrub.sequence.slice(0,1)});
+  assert.equal(first.rewash,true);
+  assert.equal(dirty().pans,1);
+  assert.equal(job("storage"),undefined);
+  release(wash);
+  assert.deepEqual(claim(wash).challenge.stains.hp,first.challenge.stains.hp);
+  const pad=1<<19,hit=1<<18;
+  const finish=send("task.action",{...step,inputs:scrub.sequence.flatMap(p=>[p+pad+hit,p+pad+hit])});
+  assert.equal(finish.pansCleared,1);
+  assert.equal(dirty().dishes,0);
+  assert.equal(dirty().pit.clean,1);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM shift_dishware WHERE shift_id=?").get(shiftId).n,0);
+  const clean=job("storage");
+  assert.deepEqual(clean.context.cleanLoad,[3]);
+  pickup(clean);
+  assert.deepEqual(job("storage").context.cleanLoad,[3]);
+  release(clean);
+  assert.deepEqual(job("storage").context.cleanLoad,[3]);
+  pickup(clean);
+  move(pass);
+  const sorting=claim(clean).challenge;
+  assert.deepEqual(sorting.washLoad,[3]);
+  assert.equal(sorting.panRack,2);
+  assert.equal(send("task.action",{taskId:clean.id,phase:0,inputs:[0]}).retrySort,true);
+  assert.equal(dirty().pit.stored,0);
+  play(clean);
+  assert.equal(dirty().pit.clean,0);
+  assert.equal(dirty().pit.stored,1);
+  assert.equal(dirty().pit.storedPans,1);
+});
+
+test("a released mixed wash keeps each pan and plate in scrub order through storage",t=>{
+  const {db,live,shiftId,snapshot,job,send,claim,release,move,pit,pass,pickup,play}=floor(t,.1,0);
+  for(const soil of ["sauce","pan","grease"])queuePiece(db,shiftId,soil,Date.now());
+  db.prepare("UPDATE shift_cleanup SET dishes=3,pans=1 WHERE shift_id=?").run(shiftId);
+  live.refillCleanup(shiftId);
+  move(pit);
+  const wash=job("dishes");
+  const pan=claim(wash).challenge;
+  assert.ok(pan.stains.pan);
+  send("task.action",{taskId:wash.id,phase:0,inputs:visualAnswer(pan)});
+  release(wash);
+  assert.equal(job("dishes").phaseIndex,1);
+  assert.ok(!claim(wash).challenge.stains.pan);
+  play(wash);
+  const clean=job("storage");
+  assert.deepEqual(clean.context.cleanLoad,[3,0,0]);
+  pickup(clean);
+  move(pass);
+  assert.deepEqual(claim(clean).challenge.sequence,[2,0,0]);
+  play(clean);
+  const state=snapshot().cleanup.pit;
+  assert.equal(state.stored,3);
+  assert.equal(state.storedPans,1);
+  assert.equal(state.clean,0);
+});
+
+test("a plate behind a full pit of pans cannot be washed early or added to clean storage",t=>{
+  const {db,live,shiftId,snapshot,job,claim,release,move,pit,play}=floor(t,.1,0);
+  for(let i=0;i<18;i++)queuePiece(db,shiftId,"pan",Date.now());
+  queuePiece(db,shiftId,"light",Date.now());
+  db.prepare("UPDATE shift_cleanup SET dishes=19,pans=18 WHERE shift_id=?").run(shiftId);
+  live.refillCleanup(shiftId);
+  const wash=job("dishes");
+  assert.equal(snapshot().cleanup.pit.waiting,1);
+  assert.equal(wash.rackSteps,undefined);
+  move(pit);
+  assert.throws(()=>claim(wash,{dishMethod:"rack"}),/load changed/);
+  claim(wash);
+  release(wash);
+  assert.throws(()=>claim(wash,{dishMethod:"rack"}),/load changed/);
+  claim(wash);
+  assert.equal(play(wash).pansCleared,3);
+  const rack=job("dishes");
+  assert.equal(rack.rackSteps.length,1);
+  claim(rack,{dishMethod:"rack"});
+  const ordinary=play(rack);
+  assert.equal(ordinary.cleared,1);
+  assert.equal(ordinary.pansCleared,0);
+  assert.equal(snapshot().cleanup.pans,15);
+  assert.equal(snapshot().cleanup.pit.clean,4);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM shift_dishware WHERE shift_id=?").get(shiftId).n,15);
+});
+
+test("closing collects a used pan once, excluding an unstarted ticket",t=>{
+  const {db,live,shiftId,snapshot,claim,layout,move,send}=floor(t,.1,0);
+  db.prepare("INSERT INTO protein_lots(restaurant_id,protein,thickness,portions,unit_cents,drawer_qty) VALUES('rr-bellwether','patty',0,1,125,1)").run();
+  const ticket=()=>live.createTask(shiftId,"cook-heat-control",null,null,{menuId:"house"});
+  const taskId=ticket();
+  ticket();
+  move(workStop(layout,reg,"sear",{},0));
+  claim({id:taskId});
+  send("kitchen.start",{taskId,phase:0,thicknessPct:0,handCut:false});
+  send("kitchen.leave",{taskId,phase:0});
+  db.prepare("UPDATE service_shifts SET closes_at=? WHERE id=?").run(Date.now(),shiftId);
+  for(let i=0;i<2;i++){
+    live.advanceClosing(shiftId);
+    const state=snapshot();
+    assert.equal(state.cleanup.dishes,1);
+    assert.equal(state.cleanup.pans,1);
+    assert.equal(state.cleanup.pit.clean,0);
+    assert.equal(state.kitchen.occupied,0);
+  }
+});
+
 for(const [id,roll] of [["sink",.1],["prep",.5],["pass",.9]]){
-test("waste from the "+id+" can produces one bag for physical pickup and disposal at the selected exit",t=>{
+test("waste from the "+id+" can produces one bag for physical pickup and disposal at the dumpster",t=>{
   const {snapshot,layout,job,read,send,pickup,claim,release,play,move}=floor(t,roll);
   const sort=job("trash");
   const can=snapshot().cleanup.cans.find(c=>c.id===sort.context.canId);
@@ -83,9 +215,12 @@ test("waste from the "+id+" can produces one bag for physical pickup and disposa
   assert.deepEqual(bag.context.worldPosition,{x:can.bagX??can.x,y:can.bagY??can.y});
   assert.equal(snapshot().cleanup.cans.find(c=>c.id===can.id).count,0);
   assert.equal(snapshot().cleanup.trash,0);
-  const unload=(target,id)=>send("floor.unload",{bagTaskId:bag.id,x:target.x,y:target.y},id);
-  move(door);
-  assert.throws(()=>unload(door),/Pick up/);
+  const unload=(target,id)=>send("floor.unload",{bagTaskId:bag.id,...target},id);
+  const bin={target:"dumpster"};
+  const {dx,dy}=layout.dumpster.target;
+  const pad={outside:true,x:layout.dumpster.door.x+2*dx,y:layout.dumpster.door.y+2*dy};
+  move(pad);
+  assert.throws(()=>unload(bin),/Pick up/);
   assert.throws(()=>pickup(bag),/Walk to/);
   move(bag.context.worldPosition);
   assert.throws(()=>claim(bag),/bag/);
@@ -94,20 +229,22 @@ test("waste from the "+id+" can produces one bag for physical pickup and disposa
   assert.throws(()=>pickup(bag),/waiting/);
   assert.throws(()=>claim(job("dishes")),/carrying/);
   assert.throws(()=>send("task.action",{taskId:bag.id,phase:0,inputs:[1]}),/destination/);
-  assert.throws(()=>unload(door),/outside door/);
-  assert.throws(()=>unload(bag.context.worldPosition),/outside door/);
+  assert.throws(()=>unload(door),/dumpster/);
+  assert.throws(()=>unload(bin),/dumpster/);
   assert.equal(read(bag.id).state,"claimed");
   release(bag);
   assert.equal(job("haul").context.bagCarried,undefined);
   assert.deepEqual(job("haul").context.worldPosition,bag.context.worldPosition);
   assert.equal(pickup(bag).bagCarried,true);
-  move(door);
-  assert.throws(()=>unload(layout.exits.find(d=>d.edge==="east")),/outside door/);
+  move(layout.dumpster.door);
+  assert.throws(()=>unload(bin),/dumpster/);
+  move(pad);
+  assert.throws(()=>unload(door),/dumpster/);
   const request=randomUUID();
-  assert.equal(unload(door,request).bagRemoved,true);
-  assert.equal(unload(door,request).bagRemoved,true);
+  assert.equal(unload(bin,request).bagRemoved,true);
+  assert.equal(unload(bin,request).bagRemoved,true);
   assert.equal(read(bag.id).state,"completed");
-  assert.throws(()=>unload(door),/Pick up/);
+  assert.throws(()=>unload(bin),/Pick up/);
   assert.equal(job("haul"),undefined);
   assert.equal(snapshot().hygiene.dirty,true);
 });

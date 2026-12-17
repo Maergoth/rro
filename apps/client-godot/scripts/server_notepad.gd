@@ -13,6 +13,8 @@ var pages: Array=[[]]
 var page:=0
 var torn: Dictionary={}
 var paper:=Control.new()
+var drawing:=false
+var stroke: Array=[]
 var counter: Label
 var status: Label
 var hint: Label
@@ -29,7 +31,7 @@ func setup(game) -> void:
 	size=SIZE
 	position=Vector2(1210,108)
 	mouse_filter=Control.MOUSE_FILTER_STOP
-	var id: String=str(game.bootstrap.character.id)
+	var id: String=str(game.bootstrap.get("character",{}).get("id","local-menu"))
 	path="user://notepad-"+id.sha256_text()+".json"
 	_restore()
 	save_delay.one_shot=true
@@ -50,7 +52,8 @@ func setup(game) -> void:
 	paper.clip_contents=true
 	paper.mouse_default_cursor_shape=Control.CURSOR_IBEAM
 	paper.gui_input.connect(_write)
-	hint=UI.text(paper,Rect2(25,28,294,28),"Click anywhere to start a note.",17,Color("697476"),540)
+	paper.draw.connect(_draw_ink)
+	hint=UI.text(paper,Rect2(25,28,304,28),"Left click to type · Right drag to draw",15,Color("697476"),540)
 	tear=UI.button(self,Rect2(21,605,147,43),"Tear out",_tear_page,16)
 	UI.skin(tear,Color("8f4335"),Color.TRANSPARENT,Color("af5041"),21)
 	undo=UI.button(self,Rect2(191,605,147,43),"Undo tear",_undo_tear,16)
@@ -89,6 +92,12 @@ func _restore() -> void:
 		if not entries is Array:continue
 		var notes: Array=[]
 		for note in entries:
+			if note is Dictionary and note.get("ink") is Array:
+				var points: Array=note.ink
+				if points.is_empty() or points.size()%2!=0:continue
+				if not points.all(func(v):return v is float or v is int):continue
+				notes.append({"ink":points})
+				continue
 			if not note is Dictionary or not note.get("text") is String or note.text.is_empty():continue
 			if not (note.get("x") is float or note.get("x") is int):continue
 			if not (note.get("y") is float or note.get("y") is int):continue
@@ -116,7 +125,7 @@ func flush() -> void:
 	if not dirty:return
 	var clean: Array=[]
 	for entries in pages:
-		clean.append(entries.filter(func(note):return not note.text.is_empty()))
+		clean.append(entries.filter(_has_content))
 	var file:=FileAccess.open(path+".new",FileAccess.WRITE)
 	if file:
 		file.store_string(JSON.stringify({"page":page,"pages":clean}))
@@ -132,8 +141,11 @@ func flush() -> void:
 func _exit_tree() -> void:
 	flush()
 
+func _has_content(note:Dictionary) -> bool:
+	return note.has("ink") or not note.text.is_empty()
+
 func _buttons() -> void:
-	var empty: bool=not pages[page].any(func(note):return not note.text.is_empty())
+	var empty: bool=not pages[page].any(_has_content)
 	hint.visible=empty and not paper.get_children().any(func(child):return child is TextEdit and child.has_focus())
 	counter.text="%d  /  %d"%[page+1,pages.size()]
 	previous.disabled=page==0
@@ -142,12 +154,15 @@ func _buttons() -> void:
 	undo.disabled=torn.is_empty()
 
 func _load_page() -> void:
+	drawing=false
+	stroke=[]
+	paper.queue_redraw()
 	for child in paper.get_children():
 		if child is TextEdit:
 			paper.remove_child(child)
 			child.queue_free()
 	for note in pages[page]:
-		if not note.text.is_empty():_editor(note)
+		if not note.has("ink") and not note.text.is_empty():_editor(note)
 	_buttons()
 
 func _change_page(to: int) -> void:
@@ -172,7 +187,7 @@ func _tear_page() -> void:
 
 func _undo_tear() -> void:
 	if torn.is_empty():return
-	if torn.last and not pages[0].any(func(note):return not note.text.is_empty()):pages.pop_front()
+	if torn.last and not pages[0].any(_has_content):pages.pop_front()
 	var index: int=torn.index
 	pages.insert(index,torn.entries)
 	torn={}
@@ -224,13 +239,64 @@ func _fit(edit: TextEdit,note: Dictionary) -> void:
 	edit.size.x=minf(width,SHEET.size.x-note.x)
 	edit.size.y=minf(maxi(1,edit.get_total_visible_line_count())*RULE,SHEET.size.y-note.y)
 
+func _draw_ink() -> void:
+	for note in pages[page]:
+		if not note.has("ink"):continue
+		var coords:Array=note.ink
+		var line:=PackedVector2Array()
+		for i in range(0,coords.size(),2):
+			line.append(Vector2(coords[i],coords[i+1]))
+		if line.size()==1:paper.draw_circle(line[0],1.25,INK,true,-1,true)
+		else:paper.draw_polyline(line,INK,2.2,true)
+
+func _pen(event:InputEventMouse) -> bool:
+	# Handle before TextEdit, even directly over a typed note.
+	var point:Vector2=paper.get_global_transform_with_canvas().affine_inverse()*event.position
+	var inside:=Rect2(Vector2.ZERO,paper.size).has_point(point)
+	if event is InputEventMouseButton:
+		if event.button_index!=MOUSE_BUTTON_RIGHT:return false
+		if event.pressed:
+			if not inside:return false
+			var focus:=get_viewport().gui_get_focus_owner()
+			if focus and is_ancestor_of(focus):focus.release_focus()
+			drawing=true
+			stroke=[]
+		else:
+			if not drawing:return false
+			drawing=false
+	elif not drawing:return false
+	if not inside:
+		# Re-enter with a fresh line instead of drawing across the page.
+		stroke=[]
+		return true
+	if stroke.is_empty():
+		if not drawing:return true
+		pages[page].append({"ink":stroke})
+	elif point.distance_squared_to(Vector2(stroke[-2],stroke[-1]))<1.:return true
+	stroke.append(roundi(point.x))
+	stroke.append(roundi(point.y))
+	paper.queue_redraw()
+	_schedule()
+	return true
+
 func _input(event: InputEvent) -> void:
-	if not is_visible_in_tree() or not (event is InputEventKey and event.pressed and not event.echo):return
+	if not is_visible_in_tree():return
+	if event is InputEventMouse:
+		if _pen(event):get_viewport().set_input_as_handled()
+		return
+	if not (event is InputEventKey and event.pressed and not event.echo):return
 	var focused:=get_viewport().gui_get_focus_owner()
 	if focused is TextEdit or focused is LineEdit:
 		if not is_ancestor_of(focused) or event.keycode!=KEY_ESCAPE:return
 		focused.release_focus()
-	elif event.keycode in [KEY_N,KEY_ESCAPE]:
+	elif event.keycode==KEY_Z and event.is_command_or_control_pressed() and not drawing:
+		for i in range(pages[page].size()-1,-1,-1):
+			if pages[page][i].has("ink"):
+				pages[page].remove_at(i)
+				paper.queue_redraw()
+				_schedule()
+				break
+	elif event.keycode==KEY_ESCAPE:
 		close()
 	else:return
 	get_viewport().set_input_as_handled()

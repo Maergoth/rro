@@ -2,6 +2,8 @@ import {randomInt} from "node:crypto";
 import {newId} from "./database.js";
 import {chairLoss,dirtyTable} from "./sanitation.js";
 import {nextReputation} from "./guest-experience.js";
+import {regionalTime} from "./regional-time.js";
+import {lightingComfort} from "./room-lighting.js";
 import type {Database} from "./types.js";
 
 export const chairComplaint="There were crumbs on my chair.";
@@ -76,10 +78,22 @@ export function arriveGuests(db:Database,party:string,size:number,budgetRoom:num
 // Check the actual seats once as the Host seats the party. Cleaning while
 // they wait still helps. Several diners noticing creates one complaint.
 export function seatGuests(db:Database,party:string) {
-  const seat=db.prepare(`SELECT s.id AS shift,s.restaurant_id,pt.object_id,p.size FROM party_tables pt
+  const seat=db.prepare(`SELECT s.id AS shift,s.restaurant_id,pt.object_id,p.size,p.party_kind,r.light_level,r.region_id FROM party_tables pt
     JOIN parties p ON p.id=pt.party_id JOIN service_shifts s ON s.id=p.service_shift_id
+    JOIN restaurants r ON r.id=s.restaurant_id
     WHERE pt.party_id=? AND p.state='waiting' AND p.special_guest<>'friend'`).get(party);
   if(!seat)return;
+  if(seat.party_kind==="npc"){
+    const comfort=lightingComfort(Number(seat.light_level),regionalTime(String(seat.region_id)).localTime);
+    if(comfort){
+      const comfortable="The evening lighting felt cozy.",dim="It was too dark to read the menu.";
+      const evidence=db.prepare(`INSERT INTO review_evidence(id,service_shift_id,party_id,dimension,delta,fact,created_at)
+        SELECT ?,?,?,'ambience',?,?,? WHERE NOT EXISTS
+        (SELECT 1 FROM review_evidence WHERE party_id=? AND fact IN (?,?))`)
+        .run(newId("evidence"),seat.shift!,party,comfort,comfort>0?comfortable:dim,Date.now(),party,comfortable,dim);
+      if(evidence.changes)db.prepare("UPDATE parties SET satisfaction=MAX(0,MIN(100,satisfaction+?)) WHERE id=?").run(comfort,party);
+    }
+  }
   const tables=db.prepare("SELECT object_id,seats FROM party_group_tables WHERE party_id=? ORDER BY ordinal").all(party);
   if(!tables.length)tables.push({object_id:seat.object_id!,seats:16});
   // Check the actual row each diner used. Charge the worst notice only once.

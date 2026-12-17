@@ -6,7 +6,7 @@ import {service} from "./service.mjs";
 import {availableParallelism} from "node:os";
 import {Worker,workerData,isMainThread} from "node:worker_threads";
 import fs from "node:fs";
-const catalog=JSON.parse(fs.readFileSync("planning/art-production.json")).furniture;
+const catalog=JSON.parse(fs.readFileSync("planning/art-production.json")).furniture.filter(f=>f.modelSource!=="operations");
 const angles=[0,90,180,270];
 function model(n){
   if([1,2,3,4,17,18,19,20,21,227].includes(n)||n>=47&&n<=76)return dining;

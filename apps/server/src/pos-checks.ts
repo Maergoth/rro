@@ -1,0 +1,184 @@
+import {ApiError,type Database} from "./types.js";
+import {transaction} from "./database.js";
+
+// The kitchen may split, combine, discard or replace a plate. Its charge
+// stays on the original order, including any extras and the price at entry.
+// Remember the credit there even when a later human entry is what switches
+// this party from legacy charges to an itemized check.
+export function creditRefusedOrder(db:Database,party:string,c:Record<string,any>,drink:boolean,missing:number){
+  const part=drink?(c.part==="refill" || c.refillSeat!=null?"refill":"drink"):
+    c.tomato?"starter":c.part??"main";
+  const entry=db.prepare(`SELECT t.id,json_extract(h.value,'$.order.unitCents') unit,
+        sum(json_extract(h.value,'$.order.totalCents')) total
+      FROM service_tasks t JOIN json_each(t.history_json) h
+      WHERE t.party_id=? AND t.activity_id=?
+        AND (?='drink' OR COALESCE(json_extract(t.context_json,'$.part'),'main')=?)
+        AND json_extract(t.context_json,'$.calledAt') IS ?
+        AND json_extract(t.context_json,'$.dinnerTray') IS ?
+        AND json_extract(t.context_json,'$.refillSeat') IS ?
+        AND json_extract(h.value,'$.order.unitCents')>0
+      GROUP BY t.id ORDER BY t.rowid DESC LIMIT 1`).get(party,part==="drink"?"server-contextual-greeting":"server-seat-order",
+        part,part,c.requestSeat?null:c.calledAt??null,part==="main"?c.sourceDinnerTray??c.dinnerTray??null:null,
+        part==="refill"?c.refillSeat??null:null);
+  if(!entry)return;
+  db.prepare(`UPDATE service_tasks SET context_json=json_set(context_json,'$.posRefundCents',
+      MIN(?,COALESCE(json_extract(context_json,'$.posRefundCents'),0)+?)) WHERE id=?`)
+    .run(entry.total!,missing*Number(entry.unit),entry.id!);
+}
+
+// One read for the floor. Never multiply a check by the number of joined tables.
+// Only confirmed entries are priced. Spoken lines and drafts stay off the bill.
+function checks(db:Database,scope:"party"|"open"|"closed",id:string) {
+  const where=scope==="party"?"p.id=?":scope==="open"?
+    "p.service_shift_id=? AND p.departed_at IS NULL AND p.state<>'walked-out'":
+    "p.service_shift_id=? AND p.departed_at IS NOT NULL";
+  const rows=db.prepare(`WITH selected AS MATERIALIZED (
+      SELECT p.id,p.size,p.created_at,p.table_label,o.quantity,coalesce(o.price_delta,0) price,
+        r.demand,v.lines_json
+      FROM parties p JOIN service_shifts s ON s.id=p.service_shift_id
+      JOIN restaurants h ON h.id=s.restaurant_id JOIN regions r ON r.id=h.region_id
+      LEFT JOIN party_orders o ON o.party_id=p.id LEFT JOIN dining_visits v ON v.party_id=p.id
+      WHERE ${where}
+    ), tickets AS (
+      SELECT t.party_id,t.activity_id,t.context_json,t.history_json,t.state FROM selected p
+        JOIN service_tasks t ON t.party_id=p.id
+    ), items AS (
+      SELECT t.party_id,json_group_array(json_extract(h.value,'$.order')) items
+      FROM tickets t JOIN json_each(t.history_json) h
+      WHERE t.activity_id IN ('server-contextual-greeting','server-seat-order')
+        AND json_type(h.value,'$.order')='object'
+      GROUP BY t.party_id
+    ), sales AS (
+      SELECT party_id,
+       SUM(COALESCE(json_extract(context_json,'$.posRefundCents'),0)) pos_refund,
+       SUM(CASE WHEN state='completed' AND json_extract(context_json,'$.servedOrder')=1
+        THEN json_extract(context_json,'$.orderCents') ELSE 0 END) extras,
+       MAX(activity_id='server-contextual-greeting' AND state='completed') greeted,
+       MAX(activity_id='server-split-payment' AND state IN ('dining','open','claimed','completed')) settling,
+       MAX(activity_id='server-split-payment' AND state IN ('open','claimed')) ready,
+       MAX(activity_id='server-split-payment' AND state='claimed') locked,
+       MAX(activity_id='server-split-payment' AND state='completed') paid
+       FROM tickets GROUP BY party_id
+    )
+    SELECT p.*,i.items,s.extras,s.pos_refund,s.ready,s.locked,s.paid,s.greeted,s.settling,c.discount_cents,c.percent,c.printed_at,c.printed_cents,
+      (SELECT json_group_array(json_object('label',json_extract(b.recipe,'$.label'),'quantity',1,
+         'modifier','Seat '||b.seat,'totalCents',b.price,'seat',b.seat)) FROM bar_glasses b
+         LEFT JOIN service_tasks round ON round.id=b.source WHERE b.party_id=p.id
+         AND (b.source IS NULL OR json_extract(round.context_json,'$.barExtra')=1)
+         AND b.status<>'void' AND (b.status='served' OR ?=0)) bar_items,
+      COALESCE((SELECT credit_cents FROM checkin_requests WHERE party_id=p.id AND resolved_at IS NOT NULL AND kind='credit'),0)
+      + COALESCE((SELECT SUM(credit_cents) FROM order_refusals WHERE party_id=p.id),0) credit
+    FROM selected p LEFT JOIN items i ON i.party_id=p.id LEFT JOIN sales s ON s.party_id=p.id
+    LEFT JOIN pos_checks c ON c.party_id=p.id`).all(id,Number(scope==="closed"));
+  return rows.map(r=>{
+    const entries=JSON.parse(String(r.items??"[]")) as {label:string,modifier?:string,quantity:number,totalCents?:number,posEntry?:boolean}[];
+    const visit=!!r.lines_json && (r.size===1 || r.quantity===0);
+    const itemized=!visit && entries.some(line=>line.posEntry) && entries.every(line=>Number.isSafeInteger(line.totalCents));
+    const extras=Number(r.extras??0);
+    const cover=Math.round(Number(r.size)*(1700+11*Number(r.demand)+Number(r.price)));
+    const barLines=JSON.parse(String(r.bar_items)) as {seat:number,label:string,modifier:string,quantity:number,totalCents:number}[];
+    const barSales=barLines.reduce((sum,line)=>sum+line.totalCents!,0);
+    const supplements=itemized?entries.reduce((sum,line)=>sum+line.totalCents!,0):extras;
+    const gross=(visit?(JSON.parse(String(r.lines_json)) as {priceCents:number,delivered:boolean}[])
+      .reduce((sum,line)=>sum+(line.delivered?line.priceCents:0),0)
+      :cover+supplements)+barSales;
+    const posRefund=itemized?Math.min(supplements,Number(r.pos_refund)):0;
+    const credits=visit?0:Math.min(gross,Number(r.credit)+posRefund);
+    const subtotal=Math.max(0,gross-credits);
+    const discount=Math.min(subtotal,Number(r.discount_cents??0));
+    const total=subtotal-discount;
+    return {partyId:String(r.id),tableLabel:String(r.table_label),subtotalCents:subtotal,creditCents:credits,
+      discountCents:discount,percent:Number(r.percent??0),totalCents:total,
+      printedAt:r.printed_cents===total?Number(r.printed_at):null,locked:!!r.locked,paid:!!r.paid,
+      // An employee can inherit a party from an NPC server. Those checks
+      // have a cover but may have no handwritten order entries at all.
+      ready:!!r.ready,started:!!r.ready || !!r.greeted || entries.length>0 || visit,itemized,
+      canOrderBar:!!r.greeted && !r.settling,barSales,
+      guests:Number(r.size),barLines,
+      lines:[...(itemized?entries.map(({label,modifier,quantity,totalCents})=>({label,modifier,quantity,totalCents})):[]),
+        ...barLines.map(({label,modifier,quantity,totalCents})=>({label,modifier,quantity,totalCents}))],
+      coverCents:visit?0:cover,supplements:supplements-posRefund,extras};
+  });
+}
+
+export function checkCents(db:Database,party:string){
+  return checks(db,"party",party)[0]?.totalCents??0;
+}
+
+// Shared charges and credits are still party-wide. Each additional bar
+// glass belongs to its own seat. Allocate a check discount proportionally,
+// assigning leftover pennies by largest remainder, then by seat number.
+function paymentAmounts(bill:ReturnType<typeof checks>[number]){
+  const {guests,totalCents,subtotalCents,barSales}=bill;
+  const shared=Math.max(0,subtotalCents-barSales);
+  const amounts=Array.from({length:guests},(_,i)=>Math.floor(shared/guests)+Number(i<shared%guests));
+  for(const {seat,totalCents:price} of bill.barLines)amounts[seat-1]!+=price;
+  const gross=amounts.reduce((sum,n)=>sum+n,0);
+  if(!gross || gross===totalCents)return amounts;
+  const shares=amounts.map(n=>Math.floor(n*totalCents/gross));
+  const remaining=totalCents-shares.reduce((sum,n)=>sum+n,0);
+  const order=amounts.map((n,i)=>({i,remainder:n*totalCents%gross})).sort((a,b)=>b.remainder-a.remainder);
+  for(const {i} of order.slice(0,remaining))shares[i]!++;
+  return shares;
+}
+
+export function paymentContext(db:Database,party:string,bill=checks(db,"party",party)[0]){
+  return {checkCents:bill?.totalCents??0,
+    checkSeatCents:bill?.barLines.length && bill.guests>1?paymentAmounts(bill):null};
+}
+
+// json_patch removes obsolete seat shares when the last extra is voided.
+export function refreshPayment(db:Database,party:string,bill?:ReturnType<typeof checks>[number]){
+  db.prepare(`UPDATE service_tasks SET context_json=json_patch(context_json,?)
+    WHERE party_id=? AND activity_id='server-split-payment' AND state IN ('dining','open','claimed')`)
+    .run(JSON.stringify(paymentContext(db,party,bill)),party);
+}
+
+export function openChecks(db:Database,shift:string){
+  return checks(db,"open",shift).filter(c=>c.started && !c.paid).map(c=>({
+    partyId:c.partyId,totalCents:c.totalCents,creditCents:c.creditCents,discountCents:c.discountCents,
+    percent:c.percent,printedAt:c.printedAt,locked:c.locked,ready:c.ready,lines:c.lines,coverCents:c.coverCents,canOrderBar:c.canOrderBar
+  }));
+}
+
+// The regular cover includes the house entree and drink. Only reconcile
+// supplements that weren't already counted through the served-order path.
+// Credits are subtracted once by the normal settlement path. Discounts are a
+// reduction in sales, never a second withdrawal from the restaurant treasury.
+export function posAdjustment(db:Database,shift:string){
+  let delta=0;
+  for(const bill of checks(db,"closed",shift)){
+    delta+=bill.barSales-bill.discountCents;
+    if(bill.itemized)delta+=bill.supplements-bill.extras;
+  }
+  return Math.round(delta);
+}
+
+export function changeCheck(db:Database,shift:string,worker:string,payload:Record<string,unknown>,at:number){
+  const party=String(payload.partyId??"");
+  return transaction(db,()=>{
+    const bill=checks(db,"party",party)[0];
+    if(!bill?.started || bill.paid || !db.prepare(`SELECT 1 FROM parties WHERE id=? AND service_shift_id=?
+      AND departed_at IS NULL AND state<>'walked-out'`).get(party,shift))throw new ApiError(409,"This check is closed.");
+    if(payload.totalCents!==bill.totalCents)throw new ApiError(409,"Review the updated check.");
+    if(payload.action==="print"){
+      db.prepare(`INSERT INTO pos_checks(party_id,printed_at,printed_cents) VALUES(?,?,?)
+        ON CONFLICT(party_id) DO UPDATE SET printed_at=excluded.printed_at,printed_cents=excluded.printed_cents`)
+        .run(party,at,bill.totalCents);
+      return {printedAt:at,totalCents:bill.totalCents};
+    }
+    const percent=payload.percent;
+    if(payload.action!=="discount" || typeof percent!=="number" || ![5,10,20].includes(percent))
+      throw new ApiError(400,"Choose a discount on the check.");
+    if(bill.percent || bill.locked)throw new ApiError(409,"The check is already discounted or being settled.");
+    const cents=Math.round(bill.totalCents*percent/100);
+    if(!cents)throw new ApiError(409,"Nothing to discount.");
+    db.prepare(`INSERT INTO pos_checks(party_id,discount_cents,percent,discounted_by) VALUES(?,?,?,?)
+      ON CONFLICT(party_id) DO UPDATE SET discount_cents=excluded.discount_cents,percent=excluded.percent,
+      discounted_by=excluded.discounted_by,printed_at=NULL,printed_cents=NULL`).run(party,cents,percent,worker);
+    db.prepare("UPDATE parties SET satisfaction=MIN(100,satisfaction+?) WHERE id=?").run(percent*.4,party);
+    const total=bill.totalCents-cents;
+    refreshPayment(db,party,{...bill,totalCents:total,discountCents:cents});
+    return {totalCents:total,discountCents:cents};
+  });
+}

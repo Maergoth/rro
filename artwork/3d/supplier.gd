@@ -25,6 +25,9 @@ var info: Label
 var funds: Label
 var order: Label
 var buy: Button
+var tablets: Button
+var tablet_note: Label
+var tablet_plan: Button
 var task: Button
 var routes:=OptionButton.new()
 var initial_setup:=false
@@ -107,6 +110,12 @@ func _ready() -> void:
 	heading.horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT
 	funds=line(rail,"Design preview   ·   Prices in game dollars",14,TEAL)
 	if api:funds.text="Checking available funds…"
+	tablet_note=line(rail,"",14,INK)
+	tablets=button(rail,"Buy handheld POS",request.bind("buyTablets"))
+	tablet_plan=button(rail,"Manage handheld POS",manage_tablets)
+	tablets.hide()
+	tablet_plan.hide()
+	tablet_note.hide()
 	rail.add_child(shipments)
 	tint(shipments,false)
 	shipments.visible=false
@@ -248,7 +257,35 @@ func select_variant(i: int) -> void:
 	describe()
 	refresh()
 
+func manage_tablets() -> void:
+	var kit:Dictionary=ledger.get("pos",{})
+	if not kit.get("canManage",false) or not kit.get("owned",false):return
+	if not kit.tablets:request("renewTablets")
+	else:request("disableTablets" if kit.autoRenew else "enableTablets")
+
+func describe_tablets() -> void:
+	var kit:Dictionary=ledger.get("pos",{})
+	tablets.visible=not garage and kit.get("canBuy",false)
+	tablet_plan.visible=not garage and kit.get("canManage",false) and kit.get("owned",false)
+	tablet_note.visible=not garage and (tablets.visible or kit.get("owned",false))
+	if not tablet_note.visible:return
+	var rate:String=Store.money(kit.monthlyCents)+"/month"
+	if tablets.visible:
+		tablet_note.text="Handheld POS for the whole crew\nEnter orders and split checks at tables. First month included, then "+rate+" from restaurant funds until canceled."
+		tablets.text="Buy & subscribe  ·  "+Store.money(kit.priceCents)
+		tablets.disabled=pending or kit.priceCents>ledger.cash
+	elif kit.tablets:
+		tablet_note.text="Handheld POS  ·  Active for all staff\n"
+		tablet_note.text+=("Renews " if kit.autoRenew else "Ends ")+str(kit.renewalDate)+"  ·  "+rate
+		tablet_plan.text="Turn off auto-renewal" if kit.autoRenew else "Turn on auto-renewal"
+		tablet_plan.disabled=pending
+	else:
+		tablet_note.text="Handheld POS  ·  Inactive\nUse the fixed terminals. Restart for "+rate+" without buying new devices."
+		tablet_plan.text="Restart subscription  ·  "+Store.money(kit.monthlyCents)
+		tablet_plan.disabled=pending or kit.monthlyCents>ledger.cash
+
 func describe() -> void:
+	describe_tablets()
 	if chosen.is_empty():return
 	var v: Dictionary=chosen.variants[variation]
 	var stats: Dictionary=v.stats
@@ -378,7 +415,8 @@ func request(action: String) -> void:
 	if pending:return
 	pending=true
 	describe()
-	var body:={"action":action,"sku":chosen.variants[variation].key}
+	var body:={"action":action}
+	if not action.ends_with("Tablets"):body.sku=chosen.variants[variation].key
 	if not garage:
 		body.restaurantId=current_id
 		body.initialSetup=initial_setup
@@ -583,7 +621,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		tilt=clampf(tilt+event.relative.y*.007,.02,1.49)
 		refresh()
 	if event is InputEventKey and event.pressed:
-		if event.keycode==KEY_ESCAPE:leave()
+		if event.is_action_pressed("ui_cancel"):
+			get_viewport().set_input_as_handled()
+			leave()
 		if event.keycode==KEY_SPACE:paused=not paused;refresh()
 		if event.keycode in [KEY_Q,KEY_E]:angle+=PI*.5*(-1 if event.keycode==KEY_Q else 1);refresh()
 

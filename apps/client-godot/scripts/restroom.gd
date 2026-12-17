@@ -13,6 +13,8 @@ var empty:Node3D
 var reserve:Node3D
 var opening:=0.
 var hold:=0.
+var cubicles:Array[Node3D]=[]
+var dispensers:Array[Node3D]=[]
 
 static func block(parent:Node3D,p:Vector3,span:Vector3,tint:Color) -> void:
 	var box:=BoxMesh.new()
@@ -41,6 +43,8 @@ static func sign_at(parent:Node3D,p:Vector3,word:String,tint:Color,span:float) -
 		nameplate.double_sided=false
 
 func place(view,layout:Dictionary) -> void:
+	cubicles.clear()
+	dispensers.clear()
 	door=null
 	opening=0.
 	hold=0.
@@ -57,29 +61,10 @@ func place(view,layout:Dictionary) -> void:
 	block(shell,hook+Vector3(-.39,1.18,0),Vector3(.145,.045,.97),BRASS)
 	block(shell,hook+Vector3(-.35,.08,0),Vector3(.18,.16,.92),INK)
 	sign_at(shell,hook+Vector3(-.357,.99,0),"SUPPLIES",INK,.84)
-	# Behind the plumbing, a tile splashback supports the mirror. The
-	# narrow trim keeps the back low and the front fully open in cutaway.
-	block(shell,Vector3(1.927,.958,1.49),Vector3(.049,1.88,.94),TILE)
-	block(shell,Vector3(1.927,1.903,1.49),Vector3(.072,.03,.96),TEAL)
-	var mirror:Node3D=view.mounted_art(shell,"wall-mirror-10",Vector3(1.856,1.1,1.49))
-	mirror.rotation.y=-PI*.5
-	mirror.scale=Vector3.ONE*.9
-	block(shell,Vector3(1.63,.326,1.49),Vector3(.51,.65,.82),TEAL)
-	block(shell,Vector3(1.615,.648,1.49),Vector3(.57,.058,.87),FOAM)
-	for side in [-1,1]:
-		block(shell,Vector3(1.366,.33,1.49+.193*side),Vector3(.026,.54,.364),Color("3b9890"))
-		block(shell,Vector3(1.341,.47,1.49+.081*side),Vector3(.044,.031,.066),BRASS)
-	var sink:Node3D=view.mounted_art(shell,"vanity-basin-10",Vector3(1.636,.66,1.49))
-	sink.name="HandSink"
-	sink.rotation.y=-PI*.5
-	sink.scale=Vector3(1.,.67,1.)
-	soap=view.mounted_art(shell,"hand-soap-pump-10",Vector3(1.735,.678,1.836))
-	soap.scale=Vector3.ONE*.72
-	var wc:Node3D=view.mounted_art(shell,"toilet-11",Vector3(1.54,.016,.493))
-	wc.name="Toilet"
-	wc.rotation.y=-PI*.5
-	paper=view.mounted_art(shell,"toilet-paper-10",Vector3(1.304,.68,.107))
-	block(shell,Vector3(1.304,.663,.073),Vector3(.19,.023,.09),INK)
+	if area.get("stalls"):
+		_commercial(view,shell,area)
+	else:
+		_single(view,shell)
 	sign_at(shell,Vector3(-.065,2.466,1.),"WC",TEAL,.44)
 	# Two sliding panels fit the opening without swinging into the aisle
 	# or obstructing the narrow space between a worker and the sink.
@@ -107,8 +92,99 @@ func place(view,layout:Dictionary) -> void:
 	shell.add_child(empty)
 	sign_at(indicator,Vector3(-.102,1.58,1.785),"REFILL",Color("bb7016"),.44)
 	sign_at(empty,Vector3(1.33,1.05,1.74),"NO SOAP",Color("aa4434"),.66)
+	if cubicles:
+		reserve.rotation.y=PI*.5
+		reserve.position=Vector3(-.64,0,2.)
+		empty.rotation.y=PI*.5
+		empty.position=Vector3(-1.24,0,1.94)
 	indicator.visible=false
 	empty.visible=false
+
+func _single(view,shell:Node3D) -> void:
+	_basin(view,shell)
+	var wc:Node3D=view.mounted_art(shell,"toilet-11",Vector3(1.54,.016,.493))
+	wc.name="Toilet"
+	wc.rotation.y=-PI*.5
+	paper=view.mounted_art(shell,"toilet-paper-10",Vector3(1.304,.68,.107))
+	block(shell,Vector3(1.304,.663,.073),Vector3(.19,.023,.09),INK)
+
+func _basin(view,bank:Node3D) -> void:
+	# Behind the plumbing, a tile splashback supports the mirror. The
+	# narrow trim keeps the back low and the front fully open in cutaway.
+	block(bank,Vector3(1.927,.958,1.49),Vector3(.049,1.88,.94),TILE)
+	block(bank,Vector3(1.927,1.903,1.49),Vector3(.072,.03,.96),TEAL)
+	var mirror:Node3D=view.mounted_art(bank,"wall-mirror-10",Vector3(1.866,1.016,1.49))
+	mirror.rotation.y=-PI*.5
+	mirror.scale=Vector3.ONE*.9
+	# A shielded vanity strip under the trim lights the user's face.
+	block(bank,Vector3(1.824,1.851,1.49),Vector3(.19,.044,.636),INK)
+	block(bank,Vector3(1.755,1.829,1.49),Vector3(.057,.025,.574),BRASS)
+	var glass:=BoxMesh.new()
+	glass.size=Vector3(.05,.017,.563)
+	var lamp:=MeshInstance3D.new()
+	lamp.mesh=glass
+	lamp.position=Vector3(1.751,1.812,1.49)
+	lamp.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	bank.add_child(lamp)
+	view.mirrors.mount(mirror,lamp)
+	block(bank,Vector3(1.63,.326,1.49),Vector3(.51,.65,.82),TEAL)
+	block(bank,Vector3(1.615,.648,1.49),Vector3(.57,.058,.87),FOAM)
+	for side in [-1,1]:
+		block(bank,Vector3(1.366,.33,1.49+.193*side),Vector3(.026,.54,.364),Color("3b9890"))
+		block(bank,Vector3(1.341,.47,1.49+.081*side),Vector3(.044,.031,.066),BRASS)
+	var sink:Node3D=view.mounted_art(bank,"vanity-basin-10",Vector3(1.636,.66,1.49))
+	sink.name="HandSink"
+	sink.rotation.y=-PI*.5
+	sink.scale=Vector3(1.,.67,1.)
+	var pump:Node3D=view.mounted_art(bank,"hand-soap-pump-10",Vector3(1.735,.678,1.836))
+	pump.scale=Vector3.ONE*.72
+	dispensers.append(pump)
+	soap=pump
+
+func _commercial(view,shell:Node3D,area:Dictionary) -> void:
+	for point in area.sinks:
+		var bank:=Node3D.new()
+		shell.add_child(bank)
+		bank.rotation.y=PI*.5
+		bank.position=Vector3((point.x-area.x)*.5-1.49,0.,2.)
+		_basin(view,bank)
+	for spot in area.stalls:
+		var booth:=Node3D.new()
+		shell.add_child(booth)
+		booth.position.x=(spot.x-area.x)*.5
+		cubicles.append(booth)
+		var wc:Node3D=view.mounted_art(booth,"toilet-11",Vector3(0,.016,.435))
+		wc.name="Toilet"
+		paper=view.mounted_art(booth,"toilet-paper-10",Vector3(-.385,.68,.616))
+		paper.rotation.y=PI*.5
+		dispensers.append(paper)
+		block(booth,Vector3(-.446,.652,.616),Vector3(.1,.026,.21),INK)
+		block(booth,Vector3(-.5,1.083,.525),Vector3(.046,1.91,1.014),TILE)
+		block(booth,Vector3(-.5,1.06,1.016),Vector3(.08,2.12,.082),INK)
+		block(booth,Vector3(0,2.053,1.02),Vector3(1.,.058,.082),TEAL)
+		var panel:=Node3D.new()
+		panel.name="Panel"
+		booth.add_child(panel)
+		panel.position=Vector3(-.45,1.07,1.017)
+		block(panel,Vector3(.45,0.,0.),Vector3(.9,1.868,.043),TEAL)
+		block(panel,Vector3(.45,0.,.023),Vector3(.78,1.75,.016),Color("326061"))
+		block(panel,Vector3(.805,.05,.047),Vector3(.032,.234,.044),BRASS)
+		panel.scale.x=.07
+	block(shell,Vector3(area.width*.5-.077,1.06,1.016),Vector3(.08,2.12,.082),INK)
+
+func _close_stalls(view,delta:float) -> void:
+	var used:=0
+	var local:Vector3=view.lens.global_position-door.global_position
+	if view.eye_view and local.z<0. and local.z>=-1. and local.x>=0. and local.x<6.:
+		used|=1<<floori(local.x)
+	for g in view.diners.guests.values():
+		if not g.get("trip") or not is_instance_valid(g.actor):continue
+		var pos:Vector3=g.actor.global_position-door.global_position
+		if pos.z<-.09 and pos.z>=-1. and pos.x>=0. and pos.x<6.:used|=1<<floori(pos.x)
+	for booth in cubicles:
+		var panel:=booth.get_node("Panel") as Node3D
+		var occupied:=bool(used & (1<<floori(booth.position.x)))
+		panel.scale.x=move_toward(panel.scale.x,1. if occupied else .07,5.*delta)
 
 func restock_state(data:Dictionary) -> void:
 	if not is_instance_valid(door):return
@@ -122,21 +198,34 @@ func restock_state(data:Dictionary) -> void:
 	empty.visible=out
 	soap.visible=not out
 	paper.visible=not out
+	for supply in dispensers:supply.visible=not out
 	reserve.visible=not low
 
-func _nearby(point:Vector3) -> bool:
-	var distance:=point-door.global_position
-	return absf(distance.x)<1.18 and absf(distance.z)<.69
+# A crossing takes priority over privacy. An occupant at either fixture
+# takes priority over someone walking past the door in the aisle.
+enum Zone { CLEAR, APPROACH, OCCUPIED, CROSSING }
+
+static func _zone(offset:Vector3) -> int:
+	if absf(offset.z)<.69:
+		if offset.x>=-.15 and offset.x<=.5:return Zone.CROSSING
+		if offset.x> -1.18 and offset.x<0.:return Zone.APPROACH
+	if offset.x>0. and offset.x<2. and absf(offset.z)<1.:return Zone.OCCUPIED
+	return Zone.CLEAR
 
 func animate(view,delta:float) -> void:
 	if not is_instance_valid(door):return
-	var near_door:bool=view.eye_view and _nearby(view.lens.position)
-	if not near_door:
+	if cubicles:_close_stalls(view,delta)
+	var origin:=door.global_position
+	var zone:int=_zone(view.lens.global_position-origin) if view.eye_view else Zone.CLEAR
+	if zone!=Zone.CROSSING:
 		for person in view.actors.values()+view.coworkers.crew.values()+view.diners.guests.values():
-			if is_instance_valid(person.actor) and _nearby(person.actor.global_position):
-				near_door=true
-				break
-	hold=.55 if near_door else maxf(0.,hold-delta)
+			if not is_instance_valid(person.actor) or not person.actor.visible:continue
+			zone=maxi(zone,_zone(person.actor.global_position-origin))
+			if zone==Zone.CROSSING:break
+	if cubicles and zone==Zone.OCCUPIED:zone=Zone.CLEAR
+	if zone==Zone.OCCUPIED:hold=0.
+	elif zone==Zone.CLEAR:hold=maxf(0.,hold-delta)
+	else:hold=.55
 	var next:=move_toward(opening,1. if hold>0. else 0.,delta*(4.8 if hold>0. else 2.4))
 	if next==opening:return
 	if opening==0. and next>0.:view.foley.door_open(view,door.global_position)

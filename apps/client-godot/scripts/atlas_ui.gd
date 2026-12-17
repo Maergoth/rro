@@ -11,6 +11,12 @@ const RULE = Color("324354")
 const TILE = Color("1a2b3d")
 const CLEAR = Color.TRANSPARENT
 
+static func money(cents: int) -> String:
+	var whole := str(floori(absi(cents) / 100.0))
+	for pos in range(whole.length() - 3, 0, -3):
+		whole = whole.insert(pos, ",")
+	return ("−" if cents<0 else "") + "$" + whole + (".%02d" % (absi(cents) % 100) if cents % 100 else "")
+
 static func font(weight := 560, display := false, spacing := 0) -> FontVariation:
 	var face := FontVariation.new()
 	face.base_font = DISPLAY if display else BODY
@@ -75,6 +81,22 @@ static func button(parent: Control, bounds: Rect2, caption: String, handler: Cal
 	place(parent,btn,bounds)
 	return btn
 
+static func back_button(parent: Control, bounds: Rect2, action: Callable, caption := "Back") -> Button:
+	var btn := button(parent,bounds,caption,action,18)
+	btn.name = "Back"
+	btn.custom_minimum_size = bounds.size
+	var ink := Color("114565")
+	var radius := roundi(bounds.size.y * .5)
+	skin(btn,Color("fbfeff"),Color("cde5ef"),Color("daf2fa"),radius)
+	btn.add_theme_stylebox_override("focus",box(CLEAR,Color("007f92"),radius,3))
+	for state in ["normal","hover","pressed","disabled"]:
+		btn.get_theme_stylebox(state).content_margin_left = 26
+	for key in ["font_color","font_hover_color","font_pressed_color","font_focus_color"]:
+		btn.add_theme_color_override(key,ink)
+	btn.add_theme_color_override("font_disabled_color",Color("466d81"))
+	mark(btn,"left",14,(bounds.size.y-24)*.5,24,ink)
+	return btn
+
 static func primary(btn: Button) -> void:
 	skin(btn,GOLD,Color("ffcf89"),Color("ffda92"))
 	for mode in ["font_color","font_hover_color","font_pressed_color","font_focus_color"]:
@@ -106,6 +128,9 @@ class Mark:
 	func _draw() -> void:
 		draw_set_transform(Vector2.ZERO,0,size/24.0)
 		match symbol:
+			"home":
+				line([1,11,12,2,23,11])
+				line([4,9,4,21,10,21,10,14,14,14,14,21,20,21,20,9])
 			"car":
 				line([3,17,2,16,2,11,5,9,8,4,17,4,20,10,22,12,22,17,20,17])
 				line([5,10,19,10,13,10,13,4])
@@ -126,6 +151,16 @@ class Mark:
 				circle(12,12,10)
 				line([2,12,22,12])
 				line([12,2,8,6,7,12,8,18,12,22,16,18,17,12,16,6,12,2])
+			"bartender":
+				line([2,5,22,5,12,15,2,5])
+				line([12,15,12,21,7,21,17,21])
+				line([6,9,18,9])
+				circle(17,4,2.5)
+			"music":
+				line([8,17,8,6,20,3,20,14])
+				line([8,9,20,6])
+				circle(5.5,18,3.4)
+				circle(17.5,15,3.4)
 			"server","logo":
 				cloche()
 				line([4,21,20,21])

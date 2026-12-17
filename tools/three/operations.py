@@ -15,7 +15,8 @@ out.mkdir(parents=True,exist_ok=True)
 catalog=json.loads(Path("packages/game-data/operations.json").read_text())
 sc=bpy.context.scene
 mat=bpy.data.materials.new("Enamel and brass")
-mat.use_nodes=True
+if bpy.app.version < (5,0,0):
+    mat.use_nodes=True
 tree=mat.node_tree
 vc=tree.nodes.new("ShaderNodeVertexColor")
 vc.layer_name="Pigment"
@@ -182,192 +183,14 @@ def vehicle():
             box(-.497,j*.131,.192,.03,.027,.067,T)
     if k in ("hatch","van","sedan"):label(-.02,-width*.5-.012,.19,.137,.064)
 
-def personal_car():
-    # Longitudinal sections form the shoulders, rocker, fenders and cockpit.
-    # Body plans list axle half span, track, tyre, deck, glass bounds and roof.
-    plans={
-        "wedge":(.318,.438,.079,.174,-.29,.289,.277),
-        "gt":(.307,.414,.077,.19,-.335,.182,.307),
-        "speedster":(.314,.423,.078,.177,-.21,.162,.283),
-        "muscle":(.302,.418,.08,.209,-.34,.15,.315),
-        "hyper":(.326,.445,.086,.166,-.292,.296,.261),
-        "rally":(.325,.431,.09,.225,-.433,.22,.368),
-        "tuner":(.309,.413,.085,.188,-.307,.188,.304),
-        "comet":(.325,.421,.079,.189,-.401,.294,.315),
-        "mini":(.31,.466,.087,.232,-.422,.279,.423),
-        "woody":(.315,.397,.075,.207,-.441,.209,.337),
-        "trail":(.328,.426,.106,.27,-.431,.201,.421),
-        "tailfin":(.316,.39,.071,.182,-.294,.159,.296)}
-    axle,width,r,h,back,nose,roof=plans[k]
-    wide=k in ("hyper","wedge","tuner","rally")
-    race=k in ("hyper","wedge","tuner")
-    utility=k in ("trail","woody","mini","rally")
-    vintage=k in ("tailfin","speedster","woody","mini")
-    w=width*.5
-    base=r*.68 if k!="trail" else .114
-    colorways={
-        "wedge":["c63f32","629197","f9b522","a742c3","e32838","22cbbc"],
-        "gt":["325d79","a5574d","276c59","94203b","17426c","eee2cb"],
-        "speedster":["b4644c","52a39a","ed5351","3987ae","ffc555","113c36"],
-        "muscle":["a05533","526171","ec6324","2e60a4","1b2131","a52139"],
-        "hyper":["784f93","ae3d41","eb451d","55bcff","1a2237","8ad427"],
-        "rally":["597076","af4a34","3357c6","ffba22","eeede3","1f3357"],
-        "tuner":["557783","97568b","2db9ad","c2425d","6537af","fd6746"],
-        "comet":["a6b7ba","41685c","2265ad","e9e7ee","29263a","ce8998"],
-        "mini":["cf8951","82a177","dc3e38","ffd44b","55c2b6","fc8151"],
-        "woody":["a94c42","477686","22877a","f6c65a","324348","d6ede8"],
-        "trail":["737557","897265","f29627","385138","2d3846","d9c9a1"],
-        "tailfin":["76869f","a7544a","3fbaba","d3455b","942c43","3c4aa5"]}
-    paint=colorways[k][2*t+s]
-    trim=[S,M,"eabe69"][t] if not vintage else ["9a9f9e","eaf4e9","fff2cc"][t]
-    accent=["fec340","40e2ee","fe472e","d2ec75","ecba54","ede1cf"][2*t+s]
-    if k=="hyper":accent="23cced" if not s else "ebda61"
-    if k=="wedge":accent="e7eced" if not s else "f3b747"
-    glass="274256" if not s else "20354a"
-    def shell(cuts,c):
-        # Looking toward +X the rings wind from the sill to the roof.
-        layers=[]
-        for x,side,z,topw,bottom in cuts:
-            layers.append([(x,-side,bottom),(x,-side,z-(z-bottom)*.36),
-                           (x,-topw,z),(x,topw,z),(x,side,z-(z-bottom)*.36),(x,side,bottom)])
-        layers=[list(reversed(ring)) for ring in layers]
-        rings(layers,c,(0,0,0))
-    tail=.99 if k in ("tailfin","muscle","woody","trail") else .92
-    f=.93 if utility or k in ("tailfin","muscle") else .69 if race else .78
-    lip=.033 if utility else .013
-    box(0,0,base+.013,.926,width*.919,.053,K,.023)
-    shell([(-.495,w*.916,h*tail,w*.874,base),(-axle,w*1.014,h*1.088,w*.879,base),
-        (-.097,w*.97,h,w*.91,base),(.13,w*(.931 if wide else .995),h*.965,w*.87,base),
-        (axle,w*1.012,h*1.024,w*.852,base),(.488,w*.922,h*f,w*.821,base+lip)],paint)
-    if race:
-        box(.409,0,base+.003,.194,width*1.042,.019,K,.032)
-        box(-.434,0,base+.008,.135,width*.942,.021,K,.017)
-        for i in range(6):box(-.468,(i-2.5)*.044,base+.016,.077,.009,.067,K)
-    for side in [-1,1]:
-        y=w*side
-        for j,x in enumerate([-axle,axle]):
-            tread(x,y,r,r,2*j+int(side>0))
-            part("wheel"+str(2*j+int(side>0)),(x,y,r))
-            # Concentric rims, brake calipers and flares.
-            disk(x,y+side*r*.442,r,r*.402,.011,trim)
-            disk(x,y+side*r*.506,r,r*.329,.007,K)
-            for i in range(4+t):
-                a=i*pi/(4+t)
-                box(x,y+side*r*.561,r,r*.77,.006,r*.061,trim,q=Quaternion((0,1,0),a))
-            disk(x,y+side*r*.597,r,r*.112,.008,paint if t else S)
-            part()
-            path=[(x+r*1.057*cos(a*pi/8),y*1.059,r+r*1.076*sin(a*pi/8)) for a in range(9)]
-            line(path,.013 if utility else .009,D if k=="trail" or (not t and not s) else paint)
-        box(0,y*.995,base+.017,.449,.026,.038 if s else .023,K if wide else trim,.008)
-        if t==2 or race:
-            rod((-.248,y*1.065,base+.014),(.236,y*1.064,base+.014),.005,accent)
-        if race:
-            # A wedge-shaped air intake below the side glass.
-            poly=[(-.234,y*1.024,h*.493),(-.118,y*1.021,h*.51),(-.043,y*1.021,h*.913),(-.19,y*1.024,h*1.01)]
-            piece(poly,[(0,1,2,3) if side<0 else (3,2,1,0)],K)
-            rod(poly[0],poly[3],.008,accent)
-            for p in range(3):rod((-.191+p*.017,y*1.04,h*.561),(-.158+p*.018,y*1.04,h*.88),.004,S)
-        else:
-            rod((-.214,y*1.011,h*.685),(.223,y*1.011,h*.745),.005,trim)
-        box(-.096,y*1.016,h*.894,.047,.009,.008,trim)
-        rod((nose-.062,y*.82,h+.023),(nose-.094,y*1.123,h+.046),.007,K)
-        box(nose-.092,y*1.103,h+.05,.043,.04,.026,paint,.013)
-    if k=="speedster":
-        box(-.059,0,h+.006,.314,width*.769,.041,"432f30",.038)
-        for side in [-1,1]:
-            box(-.137,side*.076,h+.046,.064,.106,.119,"b3623b",.021,shift=-.023)
-            box(-.168,side*.076,h+.108,.05,.065,.055,H,.018)
-            line([(-.192,side*.117,h),(-.192,side*.107,roof+.031),(-.192,side*.043,roof+.031),(-.192,side*.029,h)],.009,trim)
-        shell([(.057,.154,roof,.143,roof-.021),(.157,.172,h+.039,.167,h+.015)],glass)
-        for y in [-.15,.15]:rod((.057,y,roof),(.156,y,h+.028),.009,trim)
-    else:
-        a=back+(.044 if utility else .152 if k in ("gt","comet") else .108)
-        b=nose-(.108 if utility else .206 if race else .134)
-        raised=.012*s if utility else -.011*s
-        peak=roof+raised
-        cab=w*(.741 if race else .839 if utility else .793)
-        shell([(back,.84*w,h+.024,.774*w,h-.009),(a,.904*w,peak,cab,h-.006),
-               (b,.895*w,peak+.002,cab*.985,h-.008),(nose,.832*w,h+.015,.787*w,h-.012)],glass)
-        box((a+b)*.5,0,peak+.006,b-a+.016,cab*2+.014,.015,paint if not vintage and not s else trim,.014)
-        for side in [-1,1]:
-            y=side*cab
-            rod((back,y*1.077,h+.006),(a,y,peak),.012,paint)
-            rod((b,y,peak),(nose,y*1.057,h+.01),.008,paint)
-            rod((a+.053,y*1.135,h+.01),(a+.048,y,peak),.009,paint if utility else K)
-            if utility:rod((b-.106,y*1.066,h+.01),(b-.106,y,peak),.008,paint)
-        if t==2 and not utility:box((a+b)*.5,0,peak+.016,(b-a)*.818,cab*1.61,.006,I,.012)
-    # Front and rear fascia. Each vehicle has a unique lamp and grille treatment.
-    box(.487,0,base+.034,.027,width*.853,.052,K,.011)
-    box(-.495,0,h*.746,.014,width*.86,.048,D,.006)
-    for side in [-1,1]:
-        y=side*w
-        box(-.506,y*.588,h*.783,.014,.099,.023,R,.004)
-        if vintage or k=="muscle":
-            for u in range(2 if k in ("muscle","tailfin") else 1):
-                rod((.477,y*.689-side*u*.049,h*f-.024),(.514,y*.689-side*u*.049,h*f-.024),.027,trim,16)
-                rod((.515,y*.689-side*u*.049,h*f-.024),(.52,y*.689-side*u*.049,h*f-.024),.021,W,16)
-        elif race or k=="comet":
-            line([(.457,y*.876,h*f),(.493,y*.69,h*f-.01),(.498,y*.404,h*f-.014)],.009,W)
-            rod((.494,y*.804,base+.019),(.5,y*.42,base+.019),.005,accent)
-        else:
-            box(.488,y*.681,h*f-.022,.033,.087,.04,W,.008)
-        if not utility:
-            rod((-.496,y*.612,base+.025),(-.529,y*.612,base+.025),.016,trim)
-            rod((-.526,y*.612,base+.025),(-.533,y*.612,base+.025),.012,K)
-    for j in range(4):box(.505,0,base+.017+.01*j,.008,.149,.004,trim if not race else D)
-    if k=="tailfin":
-        for sign in [-1,1]:
-            box(-.327,sign*.18,.211,.309,.027,.069,paint,.009,scale=.22,shift=-.118)
-            rod((-.494,sign*.179,.148),(.462,sign*.183,.147),.007,trim)
-            rod((-.493,sign*.177,.204),(-.519,sign*.177,.204),.023,R)
-        box(.49,0,.108,.048,width,.022,M,.011)
-    if k=="muscle" or k=="wedge" or k=="tuner":
-        for side in [-1,1]:
-            line([(.487,side*.034,h*f+.004),(.312,side*.034,h*1.026+.002),(.126,side*.034,h+.003)],.014,K if s else trim)
-        if k=="muscle":
-            box(.236,0,.222,.138,.127,.052,K,.016,scale=.674)
-            box(.307,0,.233,.009,.089,.018,K)
-    if k=="woody":
-        for side in [-1,1]:
-            box(0,side*w,.157,.502,.015,.079,O,.012)
-            for j in [-1,1]:rod((-.25,side*w*1.06,.157+.032*j),(.25,side*w*1.06,.157+.032*j),.006,W)
-        for x in [-.282,.011]:box(x,0,.376,.029,.366,.025,D)
-        for j in range(1+s):oval(-.097,.083*j-.043,.403+j*.021,.339,.063,.019,accent if j else paint)
-    if k=="trail":
-        rod((-.458,0,.25),(-.55,0,.25),.106,K,16)
-        rod((-.556,0,.25),(-.565,0,.25),.064,T,14)
-        for x in [-.341,.039]:box(x,0,.461,.036,.367,.05,D)
-        box(-.143,0,.493,.408,.346,.055,H,.025)
-        line([(.533,-.169,.12),(.532,-.163,.23),(.532,.163,.23),(.533,.169,.12)],.014,M)
-    if k=="rally" or k=="trail":
-        for j in range(4):rod((.479,(j-1.5)*.062,h-.03),(.533,(j-1.5)*.062,h-.03),.026,Y,14)
-        for j in [-1,1]:
-            disk(0,j*(w+.01),h*.674,.065,.014,W)
-            box(0,j*(w+.02),h*.674,.019,.014,.086,K,q=Quaternion((0,1,0),.246))
-    if k=="mini":
-        box(-.145,0,.465,.274,.299,.071,O,.023)
-        for x in [-.24,-.065]:box(x,0,.476,.015,.304,.067,H)
-    if k in ("hyper","tuner","rally") or (race and (s or t)) or (k=="gt" and t==2):
-        wing=h+.08+t*.022
-        for side in [-1,1]:
-            rod((-.398,side*.127,h),(-.446,side*.135,wing),.009,D)
-            box(-.45,side*.213,wing,.102,.011,.054,paint)
-        box(-.449,0,wing,.092,.429,.019,K,.008,q=Quaternion((0,1,0),.119))
-        rod((-.492,-.219,wing+.011),(-.492,.219,wing+.011),.006,accent)
-    if t==0:
-        for side in [-1,1]:
-            for i in range(2):box(-.04+i*.032,side*w*1.034,h*.776,.019,.007,.073,"ceb582",q=Quaternion((0,1,0),.397))
-        box(-.491,0,.114,.031,.152,.065,S,q=Quaternion((1,0,0),.093))
-    elif t==2:
-        for side in [-1,1]:
-            rod((-.234,side*w*1.078,base+.002),(.224,side*w*1.078,base+.002),.007,accent)
-            for x in [-.294,.303]:
-                for i in range(3):box(x-.043+i*.032,side*w*.697,h*1.065,.017,.054,.006,K)
-            if wide:box(.349,side*w*.885,.061,.179,.071,.019,K,.009)
-    if s:
-        for j in range(3):
-            box(-.073-j*.034,-w*1.051,h*.71,.015,.013,.048,trim,q=Quaternion((0,1,0),.28))
-            box(-.073-j*.034,w*1.051,h*.71,.015,.013,.048,trim,q=Quaternion((0,1,0),.28))
+def personal_car(index):
+    sys.path.insert(0,str(Path(__file__).resolve().parent))
+    from coachwork import Coach
+    sys.path.pop(0)
+    car=Coach(k,index)
+    for key,mesh in car.parts.items():
+        parts[key]=(mesh.vertices,mesh.faces,mesh.colors)
+        pivots[key]=car.pivots[key]
 
 def cycle():
     for i,x in enumerate([-.33,.33]):
@@ -942,7 +765,7 @@ def build(item,index):
         ("202f49","d4ae6d","f3bd69"),("722944","ffdfad","e8ac52")][index]
     E=.008 if not s else .045
     if k in ("Tree","Rock","Debris"):landform()
-    elif item["bay"]=="personal":personal_car()
+    elif item["bay"]=="personal":personal_car(index)
     elif k in ("bike","scooter"):cycle()
     elif k in ("coupe","sedan","wagon","van","hatch","pickup","truck","reefer"):vehicle()
     elif k in "mop flatmop broom vacuum scrubber duster squeegee canister sponge cloth stack glove pad spray bucket bucketplain bin barrel wheelbin hamper dumpster tub ash trap bagbin".split():cleaning()
@@ -970,7 +793,7 @@ def build(item,index):
                     box(x,0,.058,.023,.46 if abs(x)<.3 else .717,.096,T)
     low=[min(p[j] for vs,_,_ in parts.values() for p in vs) for j in range(3)]
     high=[max(p[j] for vs,_,_ in parts.values() for p in vs) for j in range(3)]
-    aspect=(1.,1.,1.) if not s else (.984,1.045,1.048)
+    aspect=(1.,1.,1.) if not s or item["bay"]=="personal" else (.984,1.045,1.048)
     scale=item["metres"]/max((b-a)*u for a,b,u in zip(low,high,aspect))
     origin=[(a+b)/2 for a,b in zip(low,high)]
     origin[2]=low[2]
@@ -1000,7 +823,8 @@ def glb(item):
             for j in range(3):dims[j].extend(v[j] for v in vs)
             v=[tuple(v[j]-pivot[j] for j in range(3)) for v in vs]
             points=list(map(gltf,v))
-            col=[tuple(round(255*((u/255)/12.92 if u<=10 else ((u/255+.055)/1.055)**2.4)) for u in rgb)+(255,) for rgb in cs]
+            # The opaque automotive shader decodes the finish from the fourth byte.
+            col=[tuple(round(255*((u/255)/12.92 if u<=10 else ((u/255+.055)/1.055)**2.4)) for u in rgb[:3])+(rgb[3] if len(rgb)>3 else 255,) for rgb in cs]
             positions=accessor(b"".join(struct.pack("<3f",*p) for p in points),5126,len(v),"VEC3",min=list(map(min,zip(*points))),max=list(map(max,zip(*points))))
             colors=accessor(b"".join(bytes(rgba) for rgba in col),5121,len(v),"VEC4",normalized=True)
             tri=[x for face in fs for j in range(2,len(face)) for x in (face[0],face[j-1],face[j])]
@@ -1008,12 +832,17 @@ def glb(item):
             group["children"].append(len(nodes))
             nodes.append(dict(name=name,mesh=len(meshes),translation=gltf(pivot)))
             meshes.append(dict(primitives=[dict(attributes=dict(POSITION=positions,COLOR_0=colors),indices=indices,material=0)]))
-            if preview:continue
+            if preview and item["bay"]!="personal":continue
             mesh=bpy.data.meshes.new(item["code"]+"_"+key+"_"+name)
             mesh.from_pydata(v,[],fs)
             mesh.update()
+            if item["bay"]=="personal":
+                mesh.shade_smooth()
+                blob=b"".join(struct.pack("<3f",*gltf(p.normal)) for p in mesh.vertices)
+                meshes[-1]["primitives"][0]["attributes"]["NORMAL"]=accessor(blob,5126,len(v),"VEC3")
+                if preview:continue
             attr=mesh.color_attributes.new(name="Pigment",type="BYTE_COLOR",domain="POINT")
-            attr.data.foreach_set("color_srgb",[ch/255 for c in cs for ch in (*c,255)])
+            attr.data.foreach_set("color_srgb",[ch/255 for c in cs for ch in (*c[:3],255)])
             mesh.materials.append(mat)
             ob=bpy.data.objects.new(mesh.name,mesh)
             coll.objects.link(ob)
@@ -1031,7 +860,7 @@ def glb(item):
         variant["size"]=[round(max(a)-min(a),4) for a in dims]
         variant["pivots"]=list(elements)
     doc=dict(asset=dict(version="2.0",generator="RRO Operations"),scene=0,scenes=[dict(nodes=roots)],nodes=nodes,meshes=meshes,
-        materials=[dict(name="Enamel",pbrMetallicRoughness=dict(metallicFactor=0,roughnessFactor=.65))],
+        materials=[dict(name="Coachwork" if item["bay"]=="personal" else "Enamel",pbrMetallicRoughness=dict(metallicFactor=0,roughnessFactor=.65))],
         buffers=[dict(byteLength=len(data))],bufferViews=views,accessors=attrs)
     blob=json.dumps(doc,separators=(",",":")).encode()
     blob+=b" "*((-len(blob))%4)

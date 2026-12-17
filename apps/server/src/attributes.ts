@@ -1,24 +1,44 @@
 import type { Database, RoleDefinition } from "./types.js";
+import {prepareOnce} from "./statements.js";
 
 export const BASE_ATTRIBUTE = 5;
 const SCORE_PER_POINT = 5;
 const RATINGS_PER_SCORE = 5;
 export const GEAR_PER_ATTRIBUTE=SCORE_PER_POINT*RATINGS_PER_SCORE;
 
-type Attribute = { attributeId: string; value: number; potential: number };
+type Attribute = { attributeId: string; value: number; potential: number; homeBonus?: number };
 
-export function characterAttributes(db: Database, characterId: string): Attribute[] {
-  return db.prepare("SELECT attribute_id AS attributeId, value, potential FROM character_attributes WHERE character_id=? ORDER BY attribute_id")
-    .all(characterId) as Attribute[];
+// Shop quotes are locked to permanent points (including furniture). Don't
+// re-price a basket when an accessory in that basket is put on or removed.
+export function discountPercent(db:Database,id:string){
+  const charisma=characterAttributes(db,id).find(a=>a.attributeId==="charisma")?.value??BASE_ATTRIBUTE;
+  return Math.min(20,Math.max(0,Math.floor((charisma-BASE_ATTRIBUTE)*2)));
 }
 
-// Work gear has its own rating scale. Accumulate in integer rating units
-// and integer percentages so a half point stays exact until the last round.
+export function retail(cents:number,discount:number){
+  return Math.round(cents*(100-discount)/100);
+}
+
+// Read the small projection produced at placement time, never the floor plan.
+const attributeRows=prepareOnce(`SELECT attribute_id AS attributeId,value,potential,
+    json_extract(h.bonuses_json,'$.'||attribute_id) AS homeBonus FROM character_attributes a
+    LEFT JOIN player_housing h USING(character_id) WHERE a.character_id=? ORDER BY attribute_id`);
+export function characterAttributes(db: Database, characterId: string): Attribute[] {
+  const rows=attributeRows(db).all(characterId);
+  return rows.map(({attributeId,value,potential,homeBonus})=>({
+    attributeId:String(attributeId),value:Number(value)+Number(homeBonus),potential:Number(potential),
+    ...(homeBonus?{homeBonus:Number(homeBonus)}:{})
+  }));
+}
+
+// Each tenth of an attribute is exactly 2.5 rating units. Weight the ratings
+// by integer percentages before rounding the final score.
 function weightedRating(role: RoleDefinition, attributes: Attribute[], gear: Record<string, number>) {
   let sum = 0, total = 0;
   for (const { attributeId, value } of attributes) {
     const weight = Math.round((role.attributeWeights[attributeId] ?? 0) * 100);
-    const rating = (value - BASE_ATTRIBUTE) * GEAR_PER_ATTRIBUTE + (gear[attributeId] ?? 0);
+    const tenths = Math.round((value - BASE_ATTRIBUTE)*10);
+    const rating = tenths * GEAR_PER_ATTRIBUTE/10 + (gear[attributeId] ?? 0);
     sum += weight * rating;
     total += weight;
   }

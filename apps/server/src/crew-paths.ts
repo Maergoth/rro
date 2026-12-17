@@ -1,32 +1,40 @@
 import {servicePositions,type Collision} from "./movement.js";
 import {near} from "./floor-work.js";
+import {passCounters} from "./equipment-ranks.js";
 import {activeDishMachine,dishPitModel} from "./dish-machine.js";
-import {exteriorDoors} from "./trash-bags.js";
+import type {recoveryLayout} from "./recovery-spots.js";
+import {CrewRounds,type RoundsOptions,type Round} from "./crew-rounds.js";
+import {crewTables as tables} from "./dining-tables.js";
 
 type Point={x:number,y:number};
-type CrewPosition=Point & {id:string};
+type CrewPosition=Point & {id:string,round?:Round};
 type Slot={id:string,roleId:string,slotIndex:number,staffing:string,
   npc?:{roleId?:string,activityId?:string|null,tableObjectId?:string|null,leadingPartyId?:string,pickup?:string,returnTo?:string,
-    workSpot?:Point & {reach:number},stop?:string,applianceId?:string}|null};
+    workSpot?:Point & {reach:number},stop?:string,applianceId?:string,visitApproach?:Point}|null};
 type ObjectSite=Point & {id:string,definitionId:string,rotation:number};
-type Floor={objects?:ObjectSite[],tableSlides?:unknown,collision?:Collision,entrance?:Partial<Point>,walls?:unknown};
+type Floor={objects?:ObjectSite[],tableSlides?:unknown,collision?:Collision,entrance?:Partial<Point>,walls?:unknown,
+  interactionPoints?:Record<string,Point[]>,
+  walkIn?:ReturnType<typeof recoveryLayout>["walkIn"],
+  dumpster?:ReturnType<typeof recoveryLayout>["dumpster"]};
 type Node=Point & {edges:number[]};
-type State={key:string,graph:Map<number,Node>,entry:number,cells:Map<string,number>,stops:Map<string,string>,lastStep:number};
+type State={key:string,graph:Map<number,Node>,entry:number,cells:Map<string,number>,stops:Map<string,string>,lastStep:number,
+  approaches:Map<string,Map<number,number>>,rounds?:CrewRounds,mode?:string};
 const jobs:Record<string,string>={
   "cook-knife-prep":"prep","cook-heat-control":"range","chef-plate-inspection":"pass",
+  "kitchen.side-prep":"prep","kitchen.side-heat":"range",
   "server-beverage-discovery":"service-station","host-busser-arrival-dialogue":"host-stand",
 };
 const homes:Record<string,string[]>={
+  bartender:["bar-well"],
   "host-busser":["host-stand","dining"],server:["service-station","pass"],manager:["dining"],
   dishwasher:["dish-machine"],chef:["pass"],cook:["range","prep"],
 };
-const tables=new Set(["table-two","table-four","booth","banquette"]);
-const counters=new Set(["host-stand","service-station","range","prep","pass","dish-machine"]);
+const counters=new Set(["host-stand","service-station","range","prep","prep-table-refrigerated","convection-oven",...passCounters,"dish-machine"]);
 const gap=(a:Point,b:Point)=>(a.x-b.x)**2+(a.y-b.y)**2;
 
 // Build only the reachable aisle network. A static furniture or wall change
 // invalidates it, whereas moving employees and additional snapshots do not.
-function aisles(map:Collision,entry:Partial<Point>){
+function aisles(map:Collision,entry:Partial<Point>,pad:Floor["dumpster"]){
   const {width,height,cells,boxes}=map;
   const graph=new Map<number,Node>();
   for(let i=0;i<width*height;i++){
@@ -49,6 +57,18 @@ function aisles(map:Collision,entry:Partial<Point>){
   const seen=new Set<number>([start]);
   for(const i of seen)for(const j of graph.get(i)?.edges??[])seen.add(j);
   for(const i of graph.keys())if(!seen.has(i))graph.delete(i);
+  // Two more steps through the service door. Keep exterior nodes outside
+  // the grid's index range so a west/east door cannot wrap to another row.
+  if(pad){
+    const {door,target:{dx,dy}}=pad;
+    let previous=Math.floor(door.x)+width*Math.floor(door.y);
+    for(let n=1;n<=2 && graph.has(previous);n++){
+      const id=width*height+n;
+      graph.get(previous)!.edges.push(id);
+      graph.set(id,{x:door.x+n*dx,y:door.y+n*dy,edges:[previous]});
+      previous=id;
+    }
+  }
   return {graph,start};
 }
 
@@ -56,58 +76,130 @@ function aisles(map:Collision,entry:Partial<Point>){
 // control side of each appliance. Runners collect food opposite the chef.
 function workingSide(item:ObjectSite|undefined,role:string,box:number[]|undefined){
   if(!item || !(counters.has(item.definitionId) || dishPitModel(item.definitionId)))return;
-  const sign=item.definitionId==="pass" && role==="server"?-1:1;
+  const sign=passCounters.includes(item.definitionId) && role==="server"?-1:1;
   const angle=(item.rotation??0)*Math.PI/180;
   const dx=-Math.round(Math.sin(angle))*sign,dy=Math.round(Math.cos(angle))*sign;
   const edge=box?(dx?box[2]!-box[0]!:box[3]!-box[1]!)/2:.5;
   return {dx,dy,edge};
 }
 
+// Furniture starts on whole tiles, including temporary joins. Booth rails
+// need more clearance than ordinary furniture, always under half a tile.
+function atOrigin(box:number[],item:ObjectSite){
+  return Math.round(box[0]!)===item.x && Math.round(box[1]!)===item.y;
+}
+
 function station(slot:Slot,objects:ObjectSite[],map:Collision,layout:Floor,state:State){
   const role=slot.npc?.roleId??slot.roleId;
   const spot=slot.npc?.workSpot;
+  // A runner approaches the opposite side. Never count standing behind a
+  // bartender, on the other side of the counter, as a successful pickup.
+  const explicit=slot.npc?.returnTo??slot.npc?.stop??slot.npc?.pickup;
+  const well=explicit?(role==="bartender" || explicit.endsWith(":pickup")) && objects.find(o=>o.definitionId==="bar-well" &&
+    (o.id===explicit || o.id+":pickup"===explicit)):
+    role==="bartender" && !spot && !slot.npc?.returnTo?objects.filter(o=>o.definitionId==="bar-well")[slot.slotIndex]:undefined;
+  if(well){
+    const stop=explicit??well.id;
+    const positions=layout.interactionPoints?.[stop]??[];
+    const approach=positions.find(p=>state.graph.has(Math.floor(p.y)*map.width+Math.floor(p.x)));
+    if(approach)return {x:approach.x,y:approach.y,reach:.7,side:undefined,stop};
+    return {x:well.x,y:well.y,reach:0,side:undefined,stop:""};
+  }
   if(spot && slot.npc?.stop){
     // Cleaning uses a coordinate stop. Keep its task id and reach but face
     // the fixture when the stop is exactly at its center.
     const box=map.boxes.find(b=>Math.abs((b[0]!+b[2]!)/2-spot.x)<.001 && Math.abs((b[1]!+b[3]!)/2-spot.y)<.001);
-    const item=box && objects.find(o=>Math.abs(box[0]!+.2-o.x)<.001 && Math.abs(box[1]!+.2-o.y)<.001);
+    const item=box && objects.find(o=>atOrigin(box,o));
     return {...spot,side:workingSide(item,role,box),stop:slot.npc.stop};
   }
   const job=slot.npc?.returnTo??slot.npc?.pickup??(slot.npc?.leadingPartyId?undefined:jobs[slot.npc?.activityId??""]);
+  if(job==="walkIn"){
+    const room=layout.walkIn;
+    // Even-sized rooms have the center between tiles. Only the four
+    // inside tiles touch this radius. A stop outside the door never counts.
+    if(room)return {x:room.x+room.width/2,y:room.y+room.height/2,stop:job,side:undefined,reach:.8};
+    return {x:map.width/2,y:map.height/2,side:undefined,stop:"",reach:0};
+  }
   if(job==="trash-exit"){
-    // Prefer a back door. If a remodel cut its aisle off, a reachable
-    // front entrance is preferable to disposing through an interior wall.
-    const exits=exteriorDoors({width:map.width,height:map.height,walls:layout.walls});
-    const door=exits.find(p=>state.graph.has(Math.floor(p.x)+map.width*Math.floor(p.y)));
-    if(door)return {...door,stop:job,side:undefined};
+    const apron=state.graph.get(map.width*map.height+2);
+    if(apron)return {x:apron.x,y:apron.y,stop:job,side:undefined,reach:.1};
     return {x:map.width/2,y:map.height/2,side:undefined,stop:"",reach:0};
   }
   const table=!job && ["host-busser","server","manager"].includes(role) && slot.npc?.tableObjectId;
   const bases=homes[role]??["host-stand"];
   const type=job??bases[slot.slotIndex%bases.length];
-  const choices=type==="dish-machine"?[]:objects.filter(o=>type==="dining"?tables.has(o.definitionId):o.definitionId===type);
-  const index=type==="dining" && role==="host-busser"?Math.floor(choices.length/2):slot.slotIndex;
+  const choices=type==="dish-machine"?[]:objects.filter(o=>type==="dining"?tables.has(o.definitionId):
+    type==="pass"?passCounters.includes(o.definitionId):
+    o.definitionId===type || type==="prep" && o.definitionId==="prep-table-refrigerated");
+  // Favor the pickup nearest the party. Idle staff alternate between two
+  // jobs and should still cover both ends of a large dining room.
+  const destination=job && slot.npc?.tableObjectId && (type==="pass" || type==="service-station")
+    ?objects.find(o=>o.id===slot.npc!.tableObjectId):undefined;
+  const index=destination && choices.length?choices.reduce((i,o,j)=>gap(o,destination)<gap(choices[i]!,destination)?j:i,0):
+    type==="dining" && role==="host-busser"?Math.floor(choices.length/2):
+    !job && role==="server"?Math.floor(slot.slotIndex/bases.length):slot.slotIndex;
   // A missing target must never count as reaching that table at a home station.
   const item=table?objects.find(o=>o.id===table):
     (slot.npc?.applianceId && objects.find(o=>o.id===slot.npc?.applianceId)) ||
     (type==="dish-machine"?activeDishMachine(objects):choices[index%choices.length]) ||
     (role==="server" && type!=="dish-machine" && objects.find(o=>["service-station","pass"].includes(o.definitionId)));
-  const stop=slot.npc?.applianceId||table||type||"";
+  const stop=slot.npc?.returnTo||slot.npc?.applianceId||table||type||"";
   if(!item)return {x:map.width/2,y:map.height/2,side:undefined,stop:"",reach:0};
   // Object coordinates are the upper left. The collision box includes equal
   // padding around each side and follows rotated and temporarily slid tables.
-  const box=map.boxes.find(b=>Math.abs(b[0]!+.2-item.x)<.001 && Math.abs(b[1]!+.2-item.y)<.001);
+  const box=map.boxes.find(b=>atOrigin(b,item));
   return {x:box?(box[0]!+box[2]!)/2:item.x+.5,y:box?(box[1]!+box[3]!)/2:item.y+.5,
+    preferred:table?slot.npc?.visitApproach:undefined,
     side:workingSide(item,role,box),stop,
     reach:box?Math.max(box[2]!-box[0]!,box[3]!-box[1]!)/2+1.4:2};
 }
 
-function advance(state:State,slot:Slot,target:ReturnType<typeof station>,occupied:Set<number>,clearance:Map<number,number>,layout:Floor){
+type Target=ReturnType<typeof station>;
+function stationCost(p:Point,target:Target,i:number,entry:number){
+  const wrongSide=target.side && (p.x-target.x)*target.side.dx+(p.y-target.y)*target.side.dy<target.side.edge;
+  // Prefer the end visible from the visiting chair, but never bypass
+  // reach, wall checks or a colleague standing at that end.
+  const visitor=target.preferred?Math.min(45,3*gap(p,target.preferred)):0;
+  return gap(p,target)+visitor+(wrongSide?12:0)+(i===entry?18:0);
+}
+
+// Walls and station faces are static across many steps. Cache only points
+// with line of sight and reach. Blockers and player clearance stay live.
+function approaches(state:State,target:Target,layout:Floor){
+  const host=target.stop==="host-stand";
+  const key=JSON.stringify([target.x,target.y,target.reach,target.side,host,target.preferred]);
+  const prior=state.approaches.get(key);
+  if(prior)return prior;
+  const open=new Map<number,number>();
+  for(const [i,p] of state.graph){
+    if(gap(p,target)>target.reach**2)continue;
+    if(layout.walls && !near({position_x:p.x,position_y:p.y},{...target,label:target.stop},layout))continue;
+    // When the desk backs onto a corner, take the inner post. Parking
+    // in the mouth of a one-tile aisle makes both positions inaccessible.
+    open.set(i,stationCost(p,target,i,state.entry)+(host?p.edges.length*.01:0));
+  }
+  // Bound cache growth on long shifts with changing spill locations.
+  if(state.approaches.size>=256)state.approaches.clear();
+  state.approaches.set(key,open);
+  return open;
+}
+function yieldCost(d:number){return d<1.4**2?2000*(2-d):0}
+
+type Passing={posts:Set<number>,clearance:Map<number,number>};
+function advance(state:State,slot:Slot,target:Target,occupied:Set<number>,clearance:Map<number,number>,layout:Floor,passing?:Passing){
   const {graph,cells,entry}=state;
   state.stops.delete(slot.id);
   const start=cells.get(slot.id);
   if(start!==undefined)occupied.delete(start);
-  const via=new Map<number,number>();
+  const open=approaches(state,target,layout);
+  // Any out-of-range cell costs at least 1000. The first cheapest clear
+  // approach reached by BFS wins the same tie as a complete room search.
+  let minimum=1000;
+  for(const [i,score] of open){
+    const d=clearance.get(i)??Infinity;
+    if(!occupied.has(i) && (d>=.9**2 || i===start))minimum=Math.min(minimum,score+yieldCost(d));
+  }
+  let via=new Map<number,number>();
   if(start!==undefined)via.set(start,start);
   let best=-1,cost=Infinity,canReach=false;
   // Initial placement can use any connected free square. Once in the room a
@@ -116,20 +208,38 @@ function advance(state:State,slot:Slot,target:ReturnType<typeof station>,occupie
     const p=graph.get(i)!;
     const d=clearance.get(i)??Infinity;
     if(occupied.has(i) || (d<.9**2 && i!==start))continue;
-    const wrongSide=target.side && (p.x-target.x)*target.side.dx+(p.y-target.y)*target.side.dy<target.side.edge;
-    const distance=gap(p,target);
-    const inRange=distance<=target.reach**2;
-    const blocked=inRange && layout.walls &&
-      !near({position_x:p.x,position_y:p.y},{...target,label:target.stop},layout);
+    const score=open.get(i);
     // A free side of the counter is better than a tile outside working
     // range on the preferred side. A nearby person still has right of way.
-    const value=distance+(!inRange || blocked?1000:0)+(wrongSide?12:0)+(i===entry?18:0)+(d<1.4**2?2000*(2-d):0);
-    if(value<cost){best=i;cost=value;canReach=inRange && !blocked}
+    const value=(score??(1000+stationCost(p,target,i,entry)))+yieldCost(d);
+    if(value<cost){best=i;cost=value;canReach=score!==undefined}
+    if(cost===minimum)break;
     if(start!==undefined)for(const j of p.edges)if(!via.has(j))via.set(j,i);
   }
   if(best<0)return;
+  // Only if every normal approach is blocked, find a path that would
+  // open if idle staff stepped aside. Never route through another job.
+  if(!canReach && start!==undefined && passing?.posts.size && open.size){
+    const alternate=new Map([[start,start]]);
+    for(const i of alternate.keys()){
+      if(open.has(i)){via=alternate;best=i;break}
+      for(const j of graph.get(i)!.edges){
+        if(alternate.has(j) || (occupied.has(j) && !passing.posts.has(j)) || (clearance.get(j)??Infinity)<.9**2)continue;
+        alternate.set(j,i);
+      }
+    }
+  }
   const destination=best;
-  if(start!==undefined)while(via.get(best)!==start)best=via.get(best)!;
+  if(start!==undefined && best!==start){
+    // Reserve the walk ahead for this step only. A waiting coworker
+    // uses the same one-tile yield behaviour as for an approaching player.
+    const reserve=passing && open.has(destination);
+    for(let cell=destination;cell!==start;cell=via.get(cell)!){
+      if(reserve)passing.clearance.set(cell,Math.min(1,clearance.get(cell)??Infinity));
+      best=cell;
+    }
+    if(occupied.has(best))best=start;
+  }
   occupied.add(best);
   cells.set(slot.id,best);
   // A blocked aisle can make the nearest reachable cell several rooms
@@ -146,23 +256,56 @@ export class CrewPaths{
     if(!state)return [];
     return Array.from(state.cells,([id,i])=>{
       const {x,y}=state.graph.get(i)!;
-      return {id,x,y};
+      const round=state.rounds?.get(id);
+      return round?{id,x,y,round}:{id,x,y};
     });
   }
-  update(shift:string,layout:Floor,slots:Slot[],workers:{x?:number,y?:number,position_x?:number,position_y?:number}[],now:number):CrewPosition[]{
+  update(shift:string,layout:Floor,slots:Slot[],workers:{id?:string,x?:number,y?:number,position_x?:number,position_y?:number}[],now:number,
+    options?:RoundsOptions):CrewPosition[]{
     const map=layout.collision;
     const roster=slots.filter(s=>s.staffing==="npc" && s.npc);
     if(!map || !roster.length){this.clear(shift);return []}
-    const key=JSON.stringify([map.width,map.height,map.cells,map.boxes,layout.entrance]);
+    const key=JSON.stringify([map.width,map.height,map.cells,map.boxes,layout.entrance,layout.dumpster?.door,layout.walls]);
     let state=this.shifts.get(shift);
     if(!state || state.key!==key){
-      const {graph,start}=aisles(map,layout.entrance??{});
+      const {graph,start}=aisles(map,layout.entrance??{},layout.dumpster);
       const cells=new Map(state?.cells);
       for(const [id,i] of cells)if(!graph.has(i))cells.delete(id);
-      state={key,graph,entry:start,cells,stops:new Map(),lastStep:now};
+      state={key,graph,entry:start,cells,stops:new Map(),lastStep:now,approaches:new Map()};
       this.shifts.set(shift,state);
     }
-    for(const id of state.cells.keys())if(!roster.some(s=>s.id===id)){state.cells.delete(id);state.stops.delete(id)}
+    for(const id of state.cells.keys())if(!roster.some(s=>s.id===id)){
+      state.cells.delete(id);state.stops.delete(id);state.rounds?.cancel(id);
+    }
+    const opening=options?.mode==="prep";
+    const mode=options?.mode??"";
+    if(mode!==state.mode){
+      state.mode=mode;
+      delete state.rounds;
+      if(opening || mode==="open")state.rounds=new CrewRounds(state.graph,map.width,layout.walls,
+        servicePositions(layout.objects??[],layout.tableSlides),layout.interactionPoints??{},state.entry);
+    }
+    const rounds=state.rounds;
+    const idle=new Set<string>();
+    const atPost=new Set<string>();
+    const coaching=new Map<string,Point & {id:string}>();
+    if(rounds)for(const s of roster){
+      const npc=s.npc!;
+      // A watched pan, escort or pickup can have no active minigame yet.
+      const busy=npc.activityId || npc.tableObjectId || npc.applianceId || npc.workSpot ||
+        npc.stop || npc.leadingPartyId || npc.pickup || npc.returnTo;
+      if(!busy){
+        const request=options?.requests?.find(r=>r.slotId===s.id);
+        const person=request && workers.find(p=>p.id===request.playerId);
+        if(person?.id && person.x!=null && person.y!=null)
+          coaching.set(s.id,{id:person.id,x:person.x,y:person.y});
+        // Keep aisles and single-user stations clear during live service.
+        // A concrete request can still draw a free coworker away from home.
+        if(opening || coaching.has(s.id))idle.add(s.id);
+        else atPost.add(s.id);
+      }
+      if(busy || rounds.get(s.id)?.intent==="coach" && !coaching.has(s.id))rounds.cancel(s.id);
+    }
     const ms=1000/Math.max(.5,Math.min(3,map.speed||2));
     const steps=Math.floor((now-state.lastStep)/ms);
     if(steps<1 && roster.length===state.cells.size)return this.get(shift);
@@ -170,13 +313,20 @@ export class CrewPaths{
     // requests and per-client fanout must never accelerate a coworker.
     if(steps>0)state.lastStep+=steps*ms;
     const objects=servicePositions(layout.objects??[],layout.tableSlides);
-    const targets=roster.map(slot=>station(slot,objects,map,layout,state));
+    const targets=new Map<string,Target>();
+    // Workers on a job choose their approach before idle coworkers.
+    if(idle.size || atPost.size)roster.sort((a,b)=>
+      Number(idle.has(a.id) || atPost.has(a.id))-Number(idle.has(b.id) || atPost.has(b.id)));
     const occupied=new Set(state.cells.values());
     const clearance=new Map<number,number>();
     for(const w of workers){
       const x=w.x??w.position_x,y=w.y??w.position_y;
       if(x==null || y==null)continue;
       const a=Math.floor(x),b=Math.floor(y),source=map.cells[b*map.width+a]!;
+      if(layout.dumpster)for(const k of [map.width*map.height+1,map.width*map.height+2]){
+        const p=state.graph.get(k);
+        if(p)clearance.set(k,Math.min(clearance.get(k)??Infinity,gap(p,{x,y})));
+      }
       for(let j=b-1;j<=b+1;j++)for(let i=a-1;i<=a+1;i++){
         if(i<0 || i>=map.width)continue;
         const k=j*map.width+i,p=state.graph.get(k);
@@ -189,9 +339,27 @@ export class CrewPaths{
       }
     }
     for(let n=0;n<Math.max(1,Math.min(3,steps));n++){
-      for(const [i,slot] of roster.entries()){
+      const passing=atPost.size && atPost.size<roster.length?
+        {posts:new Set<number>(),clearance:new Map(clearance)}:undefined;
+      if(passing)for(const id of atPost){
+        const cell=state.cells.get(id);
+        if(cell!==undefined)passing.posts.add(cell);
+      }
+      for(const slot of roster){
         if(steps<1 && state.cells.has(slot.id))continue;
-        advance(state,slot,targets[i]!,occupied,clearance,layout);
+        if(rounds && idle.has(slot.id) && rounds.step(slot.id,slot.npc!.roleId??slot.roleId,
+            now,state.cells,occupied,clearance,coaching.get(slot.id))){
+          state.stops.delete(slot.id);
+          continue;
+        }
+        let target=targets.get(slot.id);
+        if(!target){target=station(slot,objects,map,layout,state);targets.set(slot.id,target)}
+        if(passing && atPost.has(slot.id))advance(state,slot,target,occupied,passing.clearance,layout);
+        else advance(state,slot,target,occupied,clearance,layout,passing);
+        if(rounds && atPost.has(slot.id)){
+          if(state.stops.has(slot.id))rounds.watch(slot.id,slot.npc!.roleId??slot.roleId,now,state.cells);
+          else rounds.cancel(slot.id);
+        }
       }
     }
     return this.get(shift);

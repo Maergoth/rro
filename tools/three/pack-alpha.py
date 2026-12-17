@@ -15,29 +15,22 @@ release=root/"release/RRO-Career-Windows-x64.zip"
 dest=release.with_suffix(".partial.zip")
 dest.parent.mkdir(exist_ok=True)
 base="Rush and Revenue/"
-prefix="""@echo off
+play="""@echo off
 setlocal
 cd /d "%~dp0"
 if not exist "run\\profile" mkdir "run\\profile"
 set "APPDATA=%CD%\\run\\profile"
 set "GODOT=%CD%\\bin\\godot.exe"
-"""
-suffix="""
-if not errorlevel 1 exit /b
-:fail
+set "RENDERER="
+if /i "%~1"=="--gl" set "RENDERER=--gl"
+if /i "%~1"=="--vulkan" set "RENDERER=--vulkan"
+"bin\\node.exe" --no-warnings tools/three/desktop.mjs --portable %RENDERER% >nul 2>&1
+set "STATUS=%ERRORLEVEL%"
+if "%STATUS%"=="0" exit /b 0
 echo Could not start the game. Please extract the entire folder to a writable location.
 pause
-exit /b 1
+exit /b %STATUS%
 """
-startup="""if not exist "apps\\client-godot\\.godot\\global_script_class_cache.cfg" (
-  echo Preparing the local game for first use...
-  "bin\\godot.exe" --headless --path apps/client-godot --import
-  if errorlevel 1 goto fail
-)
-"""
-def script(z,name,cmd,init=True):
-    value=prefix+(startup if init else "")+r'"bin\node.exe" --no-warnings tools/three/'+cmd+suffix
-    z.writestr(base+name+".cmd",value.replace("\n","\r\n").encode("ascii"))
 
 def package_imports(z):
     # Ship only portable resource imports. Never include editor state, local
@@ -68,7 +61,8 @@ with zipfile.ZipFile(dest,"w",zipfile.ZIP_DEFLATED,compresslevel=2) as z:
                          ("apps/client-godot/assets/menu","*.bank"),
                          ("apps/client-godot/assets/atlas","*.ttf"),("apps/client-godot/assets/atlas","*.txt"),
                          ("apps/client-godot/assets/atlas","*.gdshader"),
-                         ("apps/client-godot/scripts","*.gd"),("apps/client-godot/runtime3d","*.gd"),
+                         ("apps/client-godot/scripts","*.gd"),("apps/client-godot/scripts","*.gdshader"),
+                         ("apps/client-godot/runtime3d","*.gd"),
                          ("apps/client-godot/runtime3d","*.json"),("apps/client-godot/runtime3d","*.bin"),
                          ("dist/server","*.js"),("packages/game-data","*.json"),("node_modules/ws","*")]:
         for path in sorted(Path(name).rglob(pattern)):
@@ -77,7 +71,7 @@ with zipfile.ZipFile(dest,"w",zipfile.ZIP_DEFLATED,compresslevel=2) as z:
             z.write(path,base+path.as_posix())
     package_imports(z)
     for item in ("apps/client-godot/main.tscn","apps/client-godot/project.godot","package.json",
-                 "tools/three/career.mjs","tools/three/career-check.gd","tools/three/check-graphics.gd",
+                 "tools/three/career.mjs","tools/three/desktop.mjs","tools/three/career-check.gd","tools/three/check-graphics.gd",
                  "tools/three/dining-fixture.mjs","tools/three/check-dining.gd",
                  "tools/three/check-characters.gd",
                  "tools/three/check-render-scale.gd","tools/three/check-lighting.gd","tools/three/expand-region.mjs",
@@ -96,13 +90,15 @@ with zipfile.ZipFile(dest,"w",zipfile.ZIP_DEFLATED,compresslevel=2) as z:
     z.write("THIRD_PARTY_NOTICES.md",base+"THIRD_PARTY_NOTICES.md")
     z.write(node,base+"bin/node.exe")
     z.write(godot,base+"bin/godot.exe")
-    script(z,"Play","career.mjs")
+    z.writestr(base+"Play.cmd",play.replace("\n","\r\n").encode("ascii"))
     z.writestr(base+"Read me.txt",f"""RUSH & REVENUE ONLINE    /    CAREER
 
 Extract the whole Rush and Revenue folder to a writable location and open Play.cmd.
 Artwork is already imported. Keep the console open during play.
 Choose Play to start or resume. Open Options for a live preview.
-Display controls Windowed, Fullscreen, Windowed fullscreen, size, VSync and frame cap.
+Display controls window mode, size, VSync, frame cap, FPS counter and renderer.
+Choose Vulkan and Apply, then Restart now to enable AMD FSR 2.2.
+Lighting and Shadows can be adjusted independently in Quality.
 Quality has four presets. High uses native pixels and 4x MSAA. Ultra renders at
 150% per axis. Contact shadows and ambient occlusion use visible surfaces.
 Use First person in Quality to compare Original, Fine detail, Normal maps and

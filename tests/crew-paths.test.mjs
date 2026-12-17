@@ -44,6 +44,25 @@ test("a runner walks around furniture, through the door and back without acceler
   assert.equal(crossed,2);
   assert.ok(prior.x<2 && prior.y<2);
 });
+test("bartenders face the well and runners collect from the opposite rail only",()=>{
+  const paths=new CrewPaths(),bartender={...makeSlot("bar"),roleId:"bartender"},runner=makeSlot("runner");
+  const layout={entrance:{x:.5,y:.5},collision:{width:7,height:7,cells:Array(49).fill(0),speed:2,boxes:[site(3,3)]},
+    objects:[{id:"well",definitionId:"bar-well",x:3,y:3,rotation:0}],
+    interactionPoints:{well:[{x:3.5,y:2.5}],"well:pickup":[{x:3.5,y:4.5}]}};
+  const step=ms=>paths.update(shift,layout,[bartender,runner],[],ms);
+  runner.npc.returnTo="well:pickup";
+  assert.deepEqual(step(0),[{id:"bar",x:3.5,y:2.5},{id:"runner",x:3.5,y:4.5}]);
+  assert.ok(paths.at(shift,"bar","well") && paths.at(shift,"runner","well:pickup"));
+  assert.ok(!paths.at(shift,"runner","well"));
+  delete runner.npc.returnTo;
+  runner.npc.pickup="well:pickup";
+  bartender.npc.stop="well";
+  step(500);
+  assert.ok(paths.at(shift,"bar","well") && paths.at(shift,"runner","well:pickup"));
+  layout.interactionPoints["well:pickup"]=[];
+  step(1000);
+  assert.ok(!paths.at(shift,"runner","well:pickup"));
+});
 test("the active duty slots have distinct positions, yield to an approaching player, and hand off immediately",()=>{
   const paths=new CrewPaths(),layout=house(),slots=[makeSlot(),makeSlot("s2")];
   const current=paths.update(shift,layout,slots,[],0);
@@ -106,6 +125,33 @@ test("the host stands behind the desk sign in all rotations while greeting arriv
   }
 });
 
+test("a server approaches the centre of a long booth despite extra rail clearance",()=>{
+  for(const rotation of [0,90,180,270]){
+    const paths=new CrewPaths(),slot=makeSlot();
+    slot.npc.tableObjectId="bench";
+    const box=rotation%180?[2.54,2.8,5.46,8.2,.2]:[2.8,2.54,8.2,5.46,.2];
+    const layout={objects:[{id:"bench",definitionId:"banquette",x:3,y:3,rotation}],
+      collision:{width:11,height:11,speed:2,cells:Array(121).fill(0),boxes:[box]}};
+    const [point]=paths.update(shift,layout,[slot],[],0);
+    assert.equal(rotation%180?point.y:point.x,5.5);
+    assert.ok(paths.at(shift,slot.id,"bench"));
+  }
+});
+
+test("the host moves to the inside of a recessed stand and leaves the aisle position open",()=>{
+  const paths=new CrewPaths();
+  const layout={objects:[{id:"desk",definitionId:"host-stand",x:0,y:2,rotation:0}],
+    entrance:{x:2.5,y:.5},collision:{width:8,height:8,speed:2,cells:Array(64).fill(0),
+      boxes:[[-.2,1.8,2.2,3.2],[-.2,3.8,2.2,5.2]]}};
+  const host={...makeSlot(),roleId:"host-busser"};
+  const [outer]=paths.update(shift,layout,[host],[{x:.5,y:3.5}],0);
+  assert.deepEqual([outer.x,outer.y],[2.5,3.5]);
+  const [door]=paths.update(shift,layout,[host],[],500);
+  assert.deepEqual([door.x,door.y],[1.5,3.5]);
+  const [inside]=paths.update(shift,layout,[host],[],1000);
+  assert.deepEqual([inside.x,inside.y],[.5,3.5]);
+});
+
 test("an escort can only arrive at its reserved table, even if the table disappears or the aisle closes",()=>{
   const paths=new CrewPaths(),layout=house(),host={...makeSlot(),roleId:"host-busser"};
   layout.objects[0].definitionId="host-stand";
@@ -142,4 +188,54 @@ test("the chef and runner work opposite sides of the pass, even when the chef is
   chef.npc={stop:"wipe",workSpot:{x:3.5,y:2.5,reach:2}};
   assert.deepEqual(paths.update(shift,layout,[chef],[],500),[cook]);
   assert.ok(paths.at(shift,chef.id,"wipe"));
+});
+
+test("a cached station approach stops working through a partition and returns with the opening",()=>{
+  const paths=new CrewPaths(),slot=makeSlot(),cells=Array(25).fill(16);
+  cells[6]=cells[11]=cells[16]=0;
+  const edge={x:1,y:2,edge:"east",openingType:"arch"};
+  const layout={walls:[edge],entrance:{x:1.5,y:1.5},collision:{width:5,height:5,cells,speed:2,boxes:[]}};
+  slot.npc={stop:"wipe",workSpot:{x:2.5,y:2.5,reach:1.1}};
+  const step=now=>paths.update(shift,layout,[slot],[],now);
+  step(0);
+  assert.ok(paths.at(shift,slot.id,"wipe"));
+  edge.openingType="solid";
+  step(500);
+  step(1000);
+  assert.ok(!paths.at(shift,slot.id,"wipe"));
+  edge.openingType="arch";
+  step(1500);
+  step(2000);
+  assert.ok(paths.at(shift,slot.id,"wipe"));
+});
+
+test("an idle cook yields a single-file aisle to a working chef without walking through anyone",()=>{
+  const paths=new CrewPaths(),cells=Array(21).fill(16);
+  cells.fill(0,7,14);
+  cells[3]=0; // A single step aside beside the range.
+  const layout={entrance:{x:.5,y:1.5},collision:{width:7,height:3,cells,speed:2,boxes:[site(3,2)]},
+    objects:[{id:"stove",definitionId:"range",x:3,y:2,rotation:180}]};
+  const cook={...makeSlot("cook"),roleId:"cook"},chef={...makeSlot("chef"),roleId:"chef"};
+  const work=x=>({stop:"plate",workSpot:{x,y:1.5,reach:.5}});
+  cook.npc={activityId:"kitchen.side-heat",applianceId:"stove"};
+  chef.npc=work(.5);
+  const step=t=>paths.update(shift,layout,[cook,chef],[],t*500,{mode:"open"});
+  let prior=step(0);
+  assert.equal(prior[0].x,3.5);
+  chef.npc=work(6.5);
+  let yielded=false;
+  for(let t=1;t<=15;t++){
+    if(t===5) cook.npc={};
+    const next=step(t);
+    for(let i=0;i<2;i++)validMove(layout.collision,prior[i],next[i]);
+    assert.notDeepEqual([next[0].x,next[0].y],[next[1].x,next[1].y]);
+    if(t<5){
+      assert.equal(next[0].y,1.5);
+      assert.ok(next[1].x<3.5 && !paths.at(shift,"chef","plate"));
+    }
+    if(next[0].y===.5)yielded=true;
+    prior=next;
+  }
+  assert.ok(yielded && paths.at(shift,"chef","plate"));
+  assert.ok(paths.at(shift,"cook","range"));
 });

@@ -1,0 +1,148 @@
+extends SceneTree
+## Launched only by check-housing-live.mjs against a throwaway loopback server.
+class Client:
+	extends "res://scripts/main.gd"
+	func choose_trip(_destination:Dictionary,direct:Callable) -> void:
+		direct.call()
+	func _ready() -> void:
+		api=RroApiClient.new()
+		api.server_url=OS.get_environment("RRO_TEST_URL")
+		api.session_token=OS.get_environment("RRO_TEST_TOKEN")
+		add_child(api)
+		sound.library.clear()
+		theme=make_theme()
+
+var game:=Client.new()
+
+func _initialize() -> void:
+	if not OS.get_environment("RRO_TEST_URL").begins_with("http://127.0.0.1:"):
+		quit(1)
+		return
+	run.call_deferred()
+
+func run() -> void:
+	root.content_scale_size=Vector2i(1600,900)
+	root.content_scale_mode=Window.CONTENT_SCALE_MODE_VIEWPORT
+	root.add_child(game)
+	game.api.get_json("/v1/bootstrap",func(ok:bool,result:Dictionary,_code:int):
+		assert(ok)
+		game.bootstrap=result)
+	while game.bootstrap.is_empty():await process_frame
+	game.show_home()
+	game.career_view.controls.Homes.pressed.emit()
+	var market=game.career_view.housing_window
+	while market.loading:await process_frame
+	assert(market.selected=="studio")
+	market.controls.rent.pressed.emit()
+	market.controls.confirm.pressed.emit()
+	while market.busy:await process_frame
+	assert(market.state.home.tenure=="rent")
+	market.controls.exterior.pressed.emit()
+	var editor=market.exterior
+	while editor.busy:await process_frame
+	assert(editor.tabs.Building.disabled)
+	editor.cards.roses.pressed.emit()
+	editor.aim(Vector2i(1,2))
+	editor.drop()
+	editor.save()
+	while editor.busy:await process_frame
+	assert(editor.state.exterior.objects.size()==1)
+	editor.back()
+	await process_frame
+	market.controls.visit.pressed.emit()
+	while market.busy:await process_frame
+	var room=market.builder
+	assert(room.looking and not room.building and not room.catalog.visible)
+	room.select("piece","floor-lamp","")
+	assert(room.piece.is_empty())
+	var toggle:=InputEventKey.new()
+	toggle.pressed=true
+	toggle.keycode=KEY_B
+	room._input(toggle)
+	assert(room.building and room.catalog.visible)
+	room.view.look(Vector2(0,150))
+	room.select("piece","floor-lamp","")
+	assert(room.issue.is_empty(),room.issue)
+	room.click(true)
+	assert(room.draft.costs==7500)
+	room.save()
+	while room.pending:await process_frame
+	assert(not room.draft.dirty(),room.notice)
+	assert(room.looking and not room.building and room.draft.state.bonuses.dexterity==.1)
+	var first_id:String=room.draft.plan.objects[0].id
+	var ref:WeakRef=weakref(room.view)
+	room.unlock()
+	room.back()
+	await process_frame
+	assert(ref.get_ref()==null)
+	market.controls.buy.pressed.emit()
+	market.controls.confirm.pressed.emit()
+	while market.busy:await process_frame
+	market.controls.build.pressed.emit()
+	while market.busy:await process_frame
+	room=market.builder
+	assert(room.draft.state.home.tenure=="own")
+	var stroke:Dictionary=room.draft.wall_stroke(Vector2(.5,0),Vector2(1.5,0),"solid","lagoon-zellige")
+	assert(not stroke.issue)
+	room.draft.commit("walls",stroke.rows)
+	room.draft.repaint(Rect2i(0,0,2,2),"ink-checker")
+	room.refresh()
+	assert(room.draft.plan.objects[0].id==first_id)
+	room.pick(room.draft.plan.objects[0])
+	room.store()
+	room.save()
+	while room.pending:await process_frame
+	assert(room.draft.state.bonuses.is_empty())
+	assert(room.draft.state.home.layout.cells[0].surfaceId=="ink-checker")
+	assert(room.draft.state.home.layout.walls.any(func(w):return w.wallStyleId=="lagoon-zellige"))
+	assert(room.looking and not room.building)
+	room.start_build()
+	room.toggle_view()
+	room.select("piece","floor-lamp",first_id)
+	room.pointer=room.pixel(Vector2(3.5,2.5))
+	room.aim()
+	assert(room.issue.is_empty(),room.issue)
+	room.click(true)
+	assert(room.draft.costs==0)
+	room.save()
+	while room.pending:await process_frame
+	assert(room.draft.plan.objects[0].id==first_id)
+	room.unlock()
+	room.back()
+	await process_frame
+	market.controls.exterior.pressed.emit()
+	editor=market.exterior
+	while editor.busy:await process_frame
+	assert(not editor.tabs.Building.disabled)
+	assert(editor.draft.objects[0].definitionId=="roses")
+	editor.tabs.Building.pressed.emit()
+	editor.cards.hip.pressed.emit()
+	editor.save()
+	while editor.busy:await process_frame
+	assert(editor.state.exterior.roof.styleId=="hip")
+	editor.back()
+	await process_frame
+	game.show_my_restaurant()
+	var site=game.current_site
+	while site.plan.is_empty():await process_frame
+	var count:int=site.plan.objects.size()
+	site.toggle_view()
+	var offer=site.plan.equipmentShop.offers.filter(func(o):return o.definitionId=="mop-bucket" and o.rank==1)[0]
+	site.pick_tool("object",offer.definitionId,offer)
+	# Aim for the first open tile near the entrance in the default starter layout.
+	for i in 32:
+		if site.ok:break
+		site.walk.look(Vector2(80,0))
+		site.refresh_drag(site.size*.5)
+	assert(site.ok and site.iso.eye_view,"No placement available")
+	var click:=InputEventMouseButton.new()
+	click.button_index=MOUSE_BUTTON_LEFT
+	click.pressed=true
+	site._input(click)
+	while site.pending:await process_frame
+	assert(site.plan.objects.size()==count+1 and site.walk.looking,site.status)
+	site.toggle_view()
+	game.queue_free()
+	await process_frame
+	print("Housing round trip complete")
+	quit()

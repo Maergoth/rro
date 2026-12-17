@@ -8,13 +8,37 @@ const GOLD:="e5b764"
 const PORCELAIN:="f8eacb"
 const ENAMEL:="175654"
 const STEEL:="9eacb1"
-const TABLES:=["table-two","table-four","booth","banquette"]
+const TABLES:=["table-two","table-four","booth","banquette","precision-dining-booth"]
 const UI=preload("res://scripts/atlas_ui.gd")
 var high:Node3D
+var pendants:Array[Vector3]=[]
+var diffusers:Array[Vector3]=[]
+var hood_lights:Array[Vector3]=[]
+var sconces:Array[Vector3]=[]
+var spaces:Dictionary={}
+var house_glass:StandardMaterial3D
+var counter_strip:ShaderMaterial
+var kitchen_strip:ShaderMaterial
 var minute_hands:Array[Node3D]=[]
 var hour_hands:Array[Node3D]=[]
 var clock_time:=""
 var receipts:Array[Node3D]=[]
+
+# Use the bulb's actual position in metres, including offsets on turned hoods
+# and wall lights. Kitchen fixtures keep their original, full-power material.
+func in_kitchen(at:Vector3) -> bool:
+	return spaces.get(Vector2i(floori(at.x*2.),floori(at.z*2.)))=="kitchen"
+
+func _bulb(node:MeshInstance3D,at:Vector3) -> void:
+	if in_kitchen(at):return
+	if not house_glass:house_glass=node.mesh.surface_get_material(0).duplicate()
+	node.material_override=house_glass
+
+func dim_bulbs(gain:float) -> void:
+	if counter_strip:counter_strip.set_shader_parameter("power",gain)
+	if house_glass:
+		var value:=lerpf(.82,1.,gain)
+		house_glass.albedo_color=Color(value,value,value)
 
 func _mesh(parent:Node3D,key:String,at:=Vector3.ZERO,yaw:=0.,flat:=false) -> MeshInstance3D:
 	var node:=MeshInstance3D.new()
@@ -55,6 +79,7 @@ func _profile(at:Vector3,rings:Array,tints:Array,steps:=24) -> void:
 				surface.add_vertex(at+radial*section.x+Vector3.UP*section.y)
 
 func _pendant(parent:Node3D,point:Vector3,finish:String) -> void:
+	pendants.append(point)
 	var key:="Pendant-"+finish
 	if not meshes.has(key):
 		_start()
@@ -65,21 +90,54 @@ func _pendant(parent:Node3D,point:Vector3,finish:String) -> void:
 		_round(Vector3(0,.199,0),.076,.02,GOLD)
 		_profile(Vector3.ZERO,[Vector2(.037,.186),Vector2(.082,.174),Vector2(.131,.147),
 			Vector2(.178,.099),Vector2(.219,.03),Vector2(.239,.021),Vector2(.239,.003),
-			Vector2(.229,0),Vector2(.208,.009),Vector2(.161,.07),Vector2(.09,.094)],
-			[GOLD,finish,finish,finish,COPPER,GOLD,INK,PORCELAIN,PORCELAIN,GOLD],32)
+			Vector2(.229,0)],[GOLD,finish,finish,finish,COPPER,GOLD,INK],32)
 	_mesh(parent,key,point)
 	if not meshes.has("FrostedGlass"):
 		_start()
-		_part("ball",Vector3(0,.063,0),Vector3(.099,.085,.099),"fff1be")
-	_mesh(parent,"FrostedGlass",point,0.,true)
+		# Light the reflector with the bulb, leaving the exterior enamel dark.
+		_profile(Vector3.ZERO,[Vector2(.229,0),Vector2(.208,.009),Vector2(.161,.07),Vector2(.09,.094)],
+			["c68442","eda953","ffdb95"],32)
+		_part("ball",Vector3(0,.063,0),Vector3(.099,.085,.099),"fff8d6")
+	_bulb(_mesh(parent,"FrostedGlass",point,0.,true),point)
 
-func _ceiling(view,layout:Dictionary,cells:Dictionary) -> void:
+# The bar's concealed strip sits in the brass lip below the worktop.
+# Keep its warm falloff on the cabinet, out of neighbouring aisles.
+func _counter_light(counter:MeshInstance3D) -> void:
+	if not counter_strip:
+		counter_strip=ShaderMaterial.new()
+		counter_strip.shader=Shader.new()
+		counter_strip.shader.code="""
+shader_type spatial;
+render_mode unshaded,blend_add,depth_draw_never;
+uniform float power=1.;
+varying float height;
+void vertex(){height=VERTEX.y;}
+void fragment(){
+	if(height>.872){discard;}
+	float glow=height>=.859?.8:.31*exp(-(.859-height)*8.);
+	vec3 amber=vec3(1.,.61,.27)*glow*mix(.4,1.,power);
+	ALBEDO=OUTPUT_IS_SRGB?amber:pow(amber,vec3(2.2));
+}
+"""
+	if in_kitchen(counter.position):
+		if not kitchen_strip:
+			kitchen_strip=counter_strip.duplicate()
+			kitchen_strip.set_shader_parameter("power",1.)
+		counter.material_overlay=kitchen_strip
+	else:counter.material_overlay=counter_strip
+
+func _panel(p:Vector3) -> void:
+	diffusers.append(p+Vector3.DOWN*.065)
+	_box(p,Vector3(.872,.066,.302),"718387")
+	_box(p+Vector3.DOWN*.034,Vector3(.837,.015,.27),INK)
+
+func _ceiling(view,layout:Dictionary,shades:Array[Vector3]) -> void:
 	# A single ceiling mesh replaces separate grid tiles in worker view
 	# and a second, incompatible ceiling in guest view.
 	var width:float=view.map_size.x
 	var depth:float=view.map_size.y
 	var h:float=view.WALL_HEIGHT
-	for key in ["CofferedCeiling","Diffusers"]:meshes.erase(key)
+	for key in ["CofferedCeiling","Diffusers","KitchenDiffusers"]:meshes.erase(key)
 	_start()
 	_box(Vector3(width*.5,h+.032,depth*.5),Vector3(width+.032,.068,depth+.032),"f1ddbc")
 	for x in range(1,ceili(width),2):
@@ -87,21 +145,39 @@ func _ceiling(view,layout:Dictionary,cells:Dictionary) -> void:
 		_box(Vector3(x,h-.048,depth*.5),Vector3(.067,.009,depth),"995935")
 	for z in range(1,ceili(depth),2):
 		_box(Vector3(width*.5,h-.009,z),Vector3(width,.026,.067),"a46f4a")
-	var lights:Array[Vector3]=[]
+	# The insulated walk-in has a lower ceiling. Large units already have
+	# a pair of strips, while compact units need a panel under the cabinet.
+	var cooler:=Rect2i()
+	var strips:Array[Vector3]=[]
+	if layout.get("walkIn"):
+		var area:Dictionary=layout.walkIn
+		cooler=Rect2i(area.x,area.y,area.width,area.height)
+		var center:=Vector3(area.x+area.width*.5,0,area.y+area.height*.5)*.5
+		if minf(area.width,area.height)<5.:_panel(center+Vector3.UP*2.36)
+		else:
+			var across:Vector3=Vector3.RIGHT*area.width if area.door.edge in ["north","south"] else Vector3.BACK*area.height
+			for side in [-1.,1.]:strips.append(center+across*side*.12+Vector3.UP*2.30)
+	# Leave the dining grid clear where pendants already cover the tables.
 	for x in range(4,int(layout.width),6):
 		for z in range(3,int(layout.height),6):
-			var section:String=cells.get(Vector2i(x,z),"")
-			if section!="kitchen":continue
-			var p:=Vector3(x*.5,h-.05,z*.5)
-			lights.append(p)
-			_box(p,Vector3(.872,.066,.302),"718387")
-			_box(p+Vector3.DOWN*.034,Vector3(.837,.015,.27),INK)
+			if cooler.has_point(Vector2i(x,z)):continue
+			var section:String=spaces.get(Vector2i(x,z),"")
+			if section.is_empty() or section=="outdoor":continue
+			if section in ["dining","bar"] and shades.any(func(s:Vector3):return Vector2(s.x,s.z).distance_squared_to(Vector2(x,z)*.5)<3.24):continue
+			_panel(Vector3(x*.5,h-.05,z*.5))
 	_mesh(high,"CofferedCeiling")
-	if lights:
+	# Preserve batching, with at most one extra draw for the kitchen circuit.
+	var groups:={}
+	for p in diffusers:
+		var key:="KitchenDiffusers" if in_kitchen(p) else "Diffusers"
+		if not groups.has(key):groups[key]=[]
+		groups[key].append(p)
+	for key in groups:
 		_start()
-		for p in lights:
-			for side in [-1.,1.]:_box(p+Vector3(0,-.047,.062*side),Vector3(.786,.021,.101),"fff4d7")
-		_mesh(high,"Diffusers",Vector3.ZERO,0.,true)
+		for p:Vector3 in groups[key]:
+			for side in [-1.,1.]:_box(p+Vector3(0,.018,.062*side),Vector3(.786,.021,.101),"fffaf0")
+		_bulb(_mesh(high,key,Vector3.ZERO,0.,true),groups[key][0])
+	diffusers.append_array(strips)
 
 func _setting(p:Vector3,side:float,small:bool) -> void:
 	# Use the outside edge opposite the guest's glass. The cleared centre
@@ -139,13 +215,20 @@ func _shakers(p:Vector3) -> void:
 		_round(q+Vector3.UP*.089,.043,.009,GOLD)
 		for j in 4:_round(q+Vector3(sin(j*PI*.5)*.009,.094,cos(j*PI*.5)*.009),.004,.001,INK)
 
-func _table(model:Node3D,obj:Dictionary) -> void:
+func _table(model:Node3D,obj:Dictionary,library) -> void:
 	var id:String=obj.definitionId
 	# Owner-selected centrepieces and alternate circular tops use their
 	# own footprint. Never duplicate a place setting or cover a socket.
 	if obj.get("tabletop",{}).get("sku") or (id=="table-two" and obj.get("variant")=="alternate"):return
-	var key:="Setting-"+id
+	var entry:Dictionary=library.index[model.get_meta("model_key")]
+	var key:="Setting-"+id+("-alt" if id=="banquette" and obj.get("variant")=="alternate" else "")
 	if not meshes.has(key):
+		# Reuse the same cutlery and mat around a circular or square top.
+		# Bake all the settings into a single draw for the entire table.
+		if not meshes.has("Setting-single"):
+			_start()
+			_setting(Vector3.ZERO,1.,false)
+			_finish("Setting-single")
 		_start()
 		match id:
 			"table-two":
@@ -155,13 +238,20 @@ func _table(model:Node3D,obj:Dictionary) -> void:
 					for z in [-1.,1.]:
 						_setting(Vector3(-side*(.23 if id=="booth" else .255),0,z*.214),side,false)
 				_shakers(Vector3(0,.749,0))
-			"banquette":
-				for side in [-1.,1.]:
-					var p:=Vector3(.516*side,.749,-.012)
-					_shakers(p)
+			_:
+				for seat in entry.seats:
+					var basis:Basis=library.facing(seat)
+					var center:Vector3=library.hip(seat)+basis.z*float(seat.get("reach",.425))
+					surface.append_from(meshes["Setting-single"],0,Transform3D(basis.rotated(Vector3.UP,-PI*.5),center))
+				# The imported mats use indices, while shakers add raw vertices.
+				surface.deindex()
+				if id=="banquette":
+					for side in [-1.,1.]:_shakers(Vector3(side*.41,.749,.06))
+				elif entry.seats.size()>3:_shakers(Vector3(0,.749,0))
 	_mesh(model,key)
 
 func _hood(point:Vector3,yaw:float) -> void:
+	hood_lights.append(point+Vector3(0,1.97,.297).rotated(Vector3.UP,yaw))
 	if not meshes.has("Extractor"):
 		_start()
 		_box(Vector3(0,2.445,0),Vector3(.747,.412,.498),"748491")
@@ -181,7 +271,7 @@ func _hood(point:Vector3,yaw:float) -> void:
 	if not meshes.has("TaskLight"):
 		_start()
 		_box(Vector3(0,1.987,.297),Vector3(1.164,.018,.063),"fff6d4")
-	_mesh(high,"TaskLight",point,yaw,true)
+	_bulb(_mesh(high,"TaskLight",point,yaw,true),hood_lights.back())
 
 func _fountain(model:Node3D) -> void:
 	if not meshes.has("Fountain"):
@@ -209,6 +299,89 @@ func _fountain(model:Node3D) -> void:
 			_round(Vector3(x,1.327,-.172),.024,.024,INK)
 			_box(Vector3(x,1.237,-.253),Vector3(.029,.145,.012),"c5d1cd",Vector3(.2,0,0))
 	_mesh(model,"Fountain")
+
+# One half-metre tile, with the display and keypad facing the work point.
+func service_terminal(parent:Node3D,point:Vector3,yaw:float,alternate:=false) -> MeshInstance3D:
+	var shell:=WALNUT if alternate else ENAMEL
+	var key:="ServicePOS"+shell
+	var tilt:=Vector3(-.19,0,0)
+	var pivot:=Vector3(0,1.245,.082)
+	if not meshes.has(key):
+		_start()
+		_box(Vector3(0,.026,0),Vector3(.48,.052,.46),INK)
+		_box(Vector3(0,.088,-.025),Vector3(.414,.072,.334),"142c35")
+		_box(Vector3(0,.121,-.018),Vector3(.454,.014,.399),GOLD)
+		_box(Vector3(0,.47,-.018),Vector3(.45,.685,.393),shell)
+		_box(Vector3(0,.468,.18),Vector3(.392,.616,.008),"132835")
+		_box(Vector3(0,.468,.186),Vector3(.373,.598,.008),shell)
+		_box(Vector3(0,.692,.196),Vector3(.16,.016,.018),GOLD)
+		for i in 4:
+			_box(Vector3(0,.227+.033*i,.192),Vector3(.232,.013,.005),"132835")
+		# Recess the shelf beneath its brass cap and set the keypad 6 mm
+		# inside each side of the continuous back panel.
+		_box(Vector3(0,.835,.004),Vector3(.466,.054,.458),INK)
+		_box(Vector3(0,.866,.007),Vector3(.47,.012,.459),GOLD)
+		_box(Vector3(0,1.165,-.076),Vector3(.45,.59,.279),shell)
+		var pad:=Vector3(0,.938,.104)
+		var slope:=Vector3(.35,0,0)
+		var pad_basis:=Basis.from_euler(slope)
+		_box(pad,Vector3(.438,.055,.239),STEEL,slope)
+		for row in 4:
+			for col in 4:
+				var tint:String=INK if col<3 else ["dd6956",GOLD,ENAMEL,"4caf8a"][row]
+				var button:=pad+pad_basis*Vector3(.022+.045*col,.034,-.036+.041*row)
+				_box(button,Vector3(.038,.016,.031),tint,slope)
+		_box(Vector3(-.111,.968,.128),Vector3(.172,.021,.092),INK,slope)
+		_box(Vector3(-.111,.983,.117),Vector3(.136,.012,.02),GOLD,slope)
+		_box(Vector3(-.111,1.016,.147),Vector3(.109,.09,.003),PORCELAIN,Vector3(.71,0,0))
+		for i in 4:
+			_box(Vector3(-.118,1.002+i*.009,.139+i*.008),Vector3(.068,.003,.003),INK)
+		_box(pivot,Vector3(.473,.446,.13),INK,tilt)
+		_box(pivot+Basis.from_euler(tilt)*Vector3(0,0,.066),Vector3(.43,.32,.006),STEEL,tilt)
+		_box(Vector3(0,1.468,-.034),Vector3(.477,.022,.352),GOLD)
+		_box(Vector3(0,1.49,-.035),Vector3(.468,.02,.347),shell)
+	var kiosk:=_mesh(parent,key,point,yaw)
+	kiosk.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	if not meshes.has("OrderScreen"):
+		_start()
+		_box(Vector3.ZERO,Vector3(.418,.308,.004),"e1f6ef")
+		_box(Vector3(0,.124,.003),Vector3(.417,.056,.002),ENAMEL)
+		for col in 4:
+			var tint:String=[GOLD,"58c7ad","e67b54","90b9e3"][col]
+			_box(Vector3(-.15+.098*col,.124,.005),Vector3(.086,.031,.002),tint)
+			for row in 4:
+				var y:=.058-.054*row
+				var size:=.077 if row%2==0 else .054
+				if col==0:_box(Vector3(-.18+size*.5,y,.003),Vector3(size,.009,.002),INK)
+				else:_box(Vector3(-.15+.098*col,y,.003),Vector3(.086,.042,.002),tint)
+	var display:=_mesh(kiosk,"OrderScreen",pivot+Basis.from_euler(tilt)*Vector3(0,0,.071),0.,true)
+	display.rotation=tilt
+	var badge:=_letter(kiosk,pivot+Basis.from_euler(tilt)*Vector3(0,.187,.067),"P O S",.036)
+	badge.rotation=tilt
+	return kiosk
+
+var dimmer:Node3D
+
+func _light_switch(wall:Dictionary) -> void:
+	dimmer=null
+	if wall.is_empty():return
+	var normal:=Vector3(wall.dx,0,wall.dy)
+	var point:=Vector3(wall.x*.5,1.18,wall.y*.5)+normal*.053
+	if not meshes.has("LightSwitch"):
+		_start()
+		_box(Vector3.ZERO,Vector3(.167,.243,.023),INK)
+		_box(Vector3(0,0,.013),Vector3(.156,.232,.01),GOLD)
+		_box(Vector3(0,0,.02),Vector3(.146,.222,.008),ENAMEL)
+		_box(Vector3(-.013,-.02,.025),Vector3(.014,.135,.006),INK)
+		for i in 3:
+			_box(Vector3(.045,-.073+.053*i,.025),Vector3(.012+i*.009,.006,.003),PORCELAIN)
+	var plate:=_mesh(high,"LightSwitch",point,atan2(normal.x,normal.z))
+	_letter(plate,Vector3(0,.075,.026),"LIGHTS",.025)
+	if not meshes.has("Slider"):
+		_start()
+		_box(Vector3.ZERO,Vector3(.065,.035,.026),PORCELAIN)
+		_box(Vector3(0,0,.014),Vector3(.047,.005,.004),COPPER)
+	dimmer=_mesh(plate,"Slider",Vector3(-.013,.033,.039))
 
 func _letter(parent:Node3D,at:Vector3,word:String,size:float,reverse:=false) -> Label3D:
 	var title:=Label3D.new()
@@ -318,6 +491,8 @@ func _pass(model:Node3D) -> void:
 		receipts.append(slip)
 
 func service(data:Dictionary) -> void:
+	if is_instance_valid(dimmer):
+		dimmer.position.y=-.073+.053*clampi(int(data.get("shift",{}).get("lightLevel",2)),0,2)
 	var tickets:={}
 	var loaded:={}
 	var tables:={}
@@ -363,83 +538,58 @@ func _clock(p:Vector3,yaw:float) -> void:
 		if long_hand:minute_hands.append(hand)
 		else:hour_hands.append(hand)
 
-func _paint(coords:Array,z:float,tint:String) -> void:
-	# The painted shapes occupy a local 100 x 68 print. Each layer is
-	# flush with the mat, with its own depth to retain a crisp silhouette.
-	var points:=PackedVector2Array()
-	for i in range(0,coords.size(),2):
-		points.append(Vector2(coords[i]-50.,34-coords[i+1])*.01)
-	var indices:=Geometry2D.triangulate_polygon(points)
-	for i in range(0,indices.size(),3):
-		for k in [2,1,0]:
-			var pt:=points[indices[i+k]]
-			surface.set_color(Color(tint))
-			surface.set_normal(Vector3.BACK)
-			surface.add_vertex(Vector3(pt.x,pt.y,z))
+# Load only the prints actually on display. Each imported texture has its
+# own mip chain and is shared across rooms by Godot's resource cache.
+const FRAME_WIDTH:=1.215
+const PRINTS:=["Harbor","Grove","Alpine","Lemons","Tram","Espresso","Koi","Dahlias",
+	"Mesa","Pagoda","Riviera","Aurora","Bistro","Figs","Marsh","Balloons"]
 
-func _sun(x:float,y:float,r:float,color:String,z:float) -> void:
-	_part("disk",Vector3((x-50)*.01,(34-y)*.01,z),Vector3(r*.01,.0006,r*.01),color,Vector3(PI*.5,0,0))
-
-func _harbor() -> void:
-	_paint([0,0,100,0,100,68,0,68],.04,"edb361")
-	_sun(66,20,13,"fff3cd",.042)
-	_paint([0,29,22,15,41,29,55,23,81,37,100,22,100,52,0,52],.044,"d37748")
-	_paint([0,38,24,27,39,34,53,31,69,37,85,28,100,34,100,51,0,51],.046,"825364")
-	_paint([0,40,100,40,100,68,0,68],.048,"257c81")
-	_paint([0,45,19,37,35,38,47,48,17,52,0,55],.05,"154854")
-	_paint([18,40,22,17,29,17,33,40],.052,PORCELAIN)
-	_paint([19,33,20,28,31,28,32,33],.054,"c54632")
-	_paint([20,26,21,21,30,21,31,26],.054,"c54632")
-	_paint([18,16,25,10,33,16,30,16,30,20,21,20,21,16],.056,INK)
-	_paint([23,16,28,16,28,19,23,19],.058,"ffcf50")
-	_paint([65,49,76,24,76,49],.052,PORCELAIN)
-	_paint([78,31,87,48,78,48],.051,"e58b40")
-	_paint([61,50,90,50,84,55,66,55],.054,INK)
-	for i in 12:
-		var x:=fmod(i*29.,61.)+29.
-		var y:=fmod(i*7.,12.)+55.
-		_paint([x-6,y,x+6,y,x-1,y+1],.056,"ffd28b" if i%3 else "50b6b0")
-	for x in [44.,53.,81.]:
-		var y:=6.+fmod(x,5.)
-		_paint([x-4,y,x,y+1,x+4,y-1,x,y+3],.05,"493a44")
-
-func _grove() -> void:
-	_paint([0,0,100,0,100,68,0,68],.04,"87b9b0")
-	_sun(27,21,15,"f9ce74",.042)
-	_paint([0,26,27,32,58,17,100,31,100,68,0,68],.044,"3c7272")
-	_paint([0,28,38,33,69,27,100,37,100,68,0,68],.046,"b1b04e")
-	_paint([0,46,44,29,100,42,100,68,0,68],.048,"ecab48")
-	_paint([0,39,36,41,62,52,100,46,100,68,0,68],.05,"d8643e")
-	_paint([37,68,59,50,37,42,39,39,64,48,50,68],.052,"f9df99")
-	for x in [26.,43.,56.]:
-		var y:=24.+fmod(x,6.)
-		_paint([x,y,x+13,y,x+13,y+12,x,y+12],.054,PORCELAIN)
-		_paint([x-2,y,x+3,y-6,x+11,y-6,x+15,y],.056,"963e2d")
-		_paint([x+5,y+5,x+8,y+5,x+8,y+12,x+5,y+12],.058,INK)
-	for x in [5.,14.,74.,83.,95.]:
-		var tip:=3.+fmod(x,12.)
-		_paint([x,tip,x+4,tip+16,x+3,45,x,52,x-3,45,x-4,tip+16],.059,"163f41")
-		_paint([x,tip+2,x-1,38,x-3,28],.061,"548663")
-	_paint([0,49,12,45,27,49,47,61,38,68,0,68],.063,"244d45")
-	_paint([55,68,70,51,82,47,100,53,100,68],.063,"244d45")
+func _print_order(layout:Dictionary) -> Array:
+	# A local shuffle keeps the same collection across shifts without touching
+	# gameplay randomness. The host stand anchors older layouts without an ID.
+	var venue:=str(layout.get("restaurantId",""))
+	if venue.is_empty():
+		for obj in layout.get("objects",[]):
+			if obj.definitionId=="host-stand":
+				venue=str(obj.get("id",""))
+				break
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=venue.hash()
+	var order:=range(PRINTS.size())
+	for i in range(order.size()-1,0,-1):
+		var other:=rng.randi_range(0,i)
+		var temp:int=order[other]
+		order[other]=order[i]
+		order[i]=temp
+	return order
 
 func _print(p:Vector3,yaw:float,variant:int) -> void:
 	if not meshes.has("WalnutFrame"):
 		_start()
-		_box(Vector3.ZERO,Vector3(1.215,.895,.064),"321f1b")
+		_box(Vector3.ZERO,Vector3(FRAME_WIDTH,.895,.064),"321f1b")
 		_box(Vector3(0,0,.031),Vector3(1.19,.87,.022),"884727")
 		_box(Vector3(0,0,.035),Vector3(1.129,.809,.022),GOLD)
 		_box(Vector3(0,0,.044),Vector3(1.11,.79,.012),PORCELAIN)
 		_box(Vector3(0,0,.051),Vector3(1.013,.693,.006),INK)
 	var frame:=_mesh(high,"WalnutFrame",p,yaw)
-	var key:="Harbor" if variant==0 else "Grove"
+	var key:String=PRINTS[variant]
 	if not meshes.has(key):
-		_start()
-		if variant==0:_harbor()
-		else:_grove()
-	_mesh(frame,key,Vector3(0,0,.018),0.,true)
+		var ink:=StandardMaterial3D.new()
+		ink.albedo_texture=load("res://assets/objects/print-%s.svg"%key.to_lower())
+		ink.roughness=1.
+		ink.metallic_specular=0.
+		ink.texture_filter=BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		ink.texture_repeat=false
+		var paper:=QuadMesh.new()
+		paper.size=Vector2(1.,.68)
+		paper.material=ink
+		meshes[key]=paper
+	# Just ahead of the innermost trim at 54 mm. No floating layers as
+	# the viewer passes the frame at an angle.
+	_mesh(frame,key,Vector3(0,0,.056))
 
 func _sconce(p:Vector3,yaw:float) -> void:
+	sconces.append(p+Vector3(0,.076,.155).rotated(Vector3.UP,yaw))
 	if not meshes.has("Sconce"):
 		_start()
 		_part("disk",Vector3.ZERO,Vector3(.081,.021,.081),INK,Vector3(PI*.5,0,0))
@@ -453,17 +603,29 @@ func _sconce(p:Vector3,yaw:float) -> void:
 	if not meshes.has("MilkGlass"):
 		_start()
 		_round(Vector3(0,.157,.155),.108,.174,"ffedc1")
-	_mesh(obj,"MilkGlass",Vector3.ZERO,0.,true)
+	_bulb(_mesh(obj,"MilkGlass",Vector3.ZERO,0.,true),sconces.back())
 
 func _walls(layout:Dictionary,cells:Dictionary) -> void:
 	# Only full exterior stretches, leaving doors, windows and their jambs
 	# clear. Kitchen zones take open shelving instead of framed prints.
 	var edges:={}
+	var x_cuts:={}
+	var z_cuts:={}
+	var rooms:Array=layout.get("rooms",[])
+	var switch:Dictionary=layout.get("lightSwitch",{})
 	for wall in layout.walls:
-		if wall.openingType!="solid":continue
 		var x:=int(wall.x)
 		var z:=int(wall.y)
 		var cell:=Vector2i(x,z)
+		# A divider can be stored on either side of the shared edge.
+		# Record the cell after it, including arches and door frames.
+		match wall.edge:
+			"west":x_cuts[cell]=true
+			"east":x_cuts[cell+Vector2i.RIGHT]=true
+			"north":z_cuts[cell]=true
+			"south":z_cuts[cell+Vector2i.DOWN]=true
+		var finish:String=wall.get("wallStyleId","")
+		if wall.openingType!="solid" or finish=="glass-partition":continue
 		var axis:Vector2i
 		var face:Vector3
 		match wall.edge:
@@ -472,6 +634,7 @@ func _walls(layout:Dictionary,cells:Dictionary) -> void:
 			"west" when x==0:axis=Vector2i.DOWN;face=Vector3.RIGHT
 			"east" when x==layout.width-1:axis=Vector2i.DOWN;face=Vector3.LEFT
 			_:continue
+		if switch and switch.x==x+.5-face.x*.5 and switch.y==z+.5-face.z*.5:continue
 		if layout.get("restroom"):
 			var r:Dictionary=layout.restroom
 			if Rect2i(r.x,r.y,r.width,r.height).has_point(cell):continue
@@ -480,19 +643,26 @@ func _walls(layout:Dictionary,cells:Dictionary) -> void:
 			if Rect2i(cooler.x,cooler.y,cooler.width,cooler.height).has_point(cell):continue
 		var section:String=cells.get(cell,"")
 		if section not in ["dining","kitchen"]:continue
-		var key:String=wall.edge+section
+		# The public and private dining rooms often have the same floor.
+		var key:=[wall.edge,section,finish]
+		for i in rooms.size():
+			var zone:Dictionary=rooms[i]
+			if Rect2i(zone.x,zone.y,zone.width,zone.height).has_point(cell):key.append(i)
 		if not edges.has(key):edges[key]={"axis":axis,"face":face,"section":section,"cells":{}}
 		edges[key].cells[cell]=true
-	var prints:=0
+	var order:=_print_order(layout)
+	var print_count:=0
+	var wall_count:=0
 	var stock:=0
 	for run in edges.values():
 		var step:Vector2i=run.axis
+		var cuts:=x_cuts if step==Vector2i.RIGHT else z_cuts
 		var face:Vector3=run.face
 		var yaw:=atan2(face.x,face.z)
 		for a:Vector2i in run.cells:
-			if run.cells.has(a-step):continue
+			if run.cells.has(a-step) and not cuts.has(a):continue
 			var end:=a
-			while run.cells.has(end+step):end+=step
+			while run.cells.has(end+step) and not cuts.has(end+step):end+=step
 			var length:=(Vector2(a-end).length()+1.)*.5
 			var p:=Vector3(a.x+end.x+1,0,a.y+end.y+1)*.25-face*.167+Vector3.UP*1.69
 			if run.section=="kitchen":
@@ -505,12 +675,27 @@ func _walls(layout:Dictionary,cells:Dictionary) -> void:
 				continue
 			var axis:=Vector3(step.x,0,step.y)
 			if length>=3.:
-				for sign in [-1.,1.]:_sconce(p+axis*sign*minf(1.89,length*.352),yaw)
-			if prints==1:_clock(p,yaw)
-			else:_print(p,yaw,int(prints>1)%2)
-			prints+=1
+				for direction in [-1.,1.]:_sconce(p+axis*direction*minf(1.89,length*.352),yaw)
+			# Leave the middle of the second wall for the clock. On long
+			# stretches hang a pair outside the sconces with clear margins.
+			var offsets:=[0.]
+			if length>=8.:
+				# Each side print needs half a frame and up to 30 cm for the jamb.
+				var spacing:=minf(length*.25+1.25,(length-FRAME_WIDTH)*.5-.35)
+				offsets=[-spacing,0.,spacing]
+			for offset:float in offsets:
+				if wall_count==1 and offset==0.:
+					_clock(p,yaw)
+				else:
+					_print(p+axis*offset,yaw,order[print_count%order.size()])
+					print_count+=1
+			wall_count+=1
 
 func build(view,layout:Dictionary) -> void:
+	pendants.clear()
+	diffusers.clear()
+	hood_lights.clear()
+	sconces.clear()
 	high=Node3D.new()
 	high.name="EyeLevelFixtures"
 	view.dressing.add_child(high)
@@ -521,8 +706,8 @@ func build(view,layout:Dictionary) -> void:
 	clock_time=""
 	var cells:={}
 	for c in layout.cells:cells[Vector2i(c.x,c.y)]=c.get("roomTag","")
-	_ceiling(view,layout,cells)
 	_walls(layout,cells)
+	_light_switch(layout.get("lightSwitch",{}))
 	var lights:Array[Vector3]=[]
 	for obj in layout.objects:
 		if obj.definitionId in ["pendants","pendant-light"] and view.placed.has(obj.id):
@@ -530,15 +715,29 @@ func build(view,layout:Dictionary) -> void:
 	for obj in layout.objects:
 		var model:=view.placed.get(obj.id) as Node3D
 		if not model:continue
-		if obj.definitionId in TABLES:
-			_table(model,obj)
-			if lights.any(func(p:Vector3):return p.distance_squared_to(model.position)<.81):continue
-			var finish:=ENAMEL if obj.definitionId in ["table-two","table-four"] else "9d402f"
+		if obj.definitionId in TABLES or view.library.index[model.get_meta("model_key")].has("top_radius"):
+			_table(model,obj,view.library)
+			if lights.any(func(p:Vector3):return Vector2(p.x,p.z).distance_squared_to(Vector2(model.position.x,model.position.z))<.81):continue
+			var finish:=ENAMEL if obj.definitionId.begins_with("table-") else "9d402f"
 			_pendant(high,model.position+Vector3.UP*2.165,finish)
+		elif obj.definitionId in ["host-stand","host-stand-pro"]:
+			if obj.definitionId=="host-stand" and obj.get("variant")!="alternate":_host(model)
+			# Hang a shade over the ledger, a little forward of the sign.
+			# Keep the light with the stand even when it faces a side wall.
+			var point:=model.position+model.basis*Vector3(0,2.165,.13)
+			if not lights.any(func(p:Vector3):return Vector2(p.x,p.z).distance_squared_to(Vector2(point.x,point.z))<.49):
+				_pendant(high,point,ENAMEL)
+		elif obj.definitionId=="bar-well":
+			_counter_light(model)
+			for side in [-1.,1.]:
+				var point:=model.position+model.basis*Vector3(side*.49,2.165,.12)
+				if not lights.any(func(p:Vector3):return Vector2(p.x,p.z).distance_squared_to(Vector2(point.x,point.z))<.81):
+					_pendant(high,point,ENAMEL)
 		elif obj.definitionId=="range":_hood(model.position,model.rotation.y)
 		elif obj.get("variant")!="alternate":
 			match obj.definitionId:
-				"host-stand":_host(model)
 				"service-station":_fountain(model)
 				"prep":_prep(model)
 				"pass":_pass(model)
+	lights.append_array(pendants)
+	_ceiling(view,layout,lights)

@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="816" viewBox="0 0 100 68">
+  <rect x="0" y="0" width="100" height="68" fill="#dd8490"/>
+  <ellipse cx="61" cy="19" rx="11" ry="11" fill="#ffd47b"/>
+  <path d="M0 26H13V22H32V26H40V19H45V13H49V19H54V28H79V21H100V55H0" fill="#89466b"/>
+  <path d="M0 0H15V11L34 17V49L0 61 M100 0H89V14H77L75 18H68V49L100 57" fill="#392e54"/>
+  <path d="M0 68V55L51 40L100 52V68" fill="#4f385f"/>
+  <path d="M0 68L51 40L100 61V68 M14 2L28 9V44L14 50 M93 7L81 13V41L93 45" fill="#ab5c73"/>
+  <rect x="1" y="2" width="7" height="7" fill="#2a2743"/>
+  <rect x="1" y="13" width="7" height="7" fill="#ffb247"/>
+  <rect x="1" y="24" width="7" height="7" fill="#2a2743"/>
+  <rect x="16" y="7" width="4" height="7" fill="#2a2743"/>
+  <rect x="16" y="18" width="4" height="7" fill="#ffb247"/>
+  <rect x="16" y="29" width="4" height="7" fill="#2a2743"/>
+  <rect x="23" y="10" width="3" height="7" fill="#2a2743"/>
+  <rect x="23" y="21" width="3" height="7" fill="#2a2743"/>
+  <rect x="23" y="32" width="3" height="7" fill="#ffb247"/>
+  <rect x="83" y="16" width="4" height="7" fill="#2a2743"/>
+  <rect x="83" y="27" width="4" height="7" fill="#2a2743"/>
+  <rect x="83" y="38" width="4" height="7" fill="#ffb247"/>
+  <rect x="96" y="2" width="5" height="7" fill="#ffb247"/>
+  <rect x="96" y="13" width="5" height="7" fill="#2a2743"/>
+  <rect x="96" y="24" width="5" height="7" fill="#2a2743"/>
+  <rect x="70" y="22" width="3" height="7" fill="#2a2743"/>
+  <rect x="70" y="33" width="3" height="7" fill="#ffb247"/>
+  <rect x="70" y="44" width="3" height="7" fill="#2a2743"/>
+  <path fill="none" stroke="#2a2743" stroke-width="0.8" stroke-linecap="round" d="M0 10Q45 23 100 3M32 13L49 29M16 3L45 29"/>
+  <path d="M22 68L44 49H55L60 68H56L53 51H45L27 68 M31 53L31 29Q32 24 45 24L61 24Q64 24 65 30V50L60 58H36Z" fill="#252440"/>
+  <path d="M32 53V30H44V56Z" fill="#b64341"/>
+  <path d="M39 30Q40 27 50 27Q62 27 63 30V53Q52 57 39 54Z" fill="#f39a37"/>
+  <rect x="41" y="31" width="20" height="11" fill="#262b44"/>
+  <rect x="46" y="25" width="10" height="4" fill="#282642"/>
+  <rect x="47" y="26" width="8" height="2" fill="#ffd299"/>
+  <rect x="33" y="32" width="4" height="8" fill="#f9d590"/>
+  <rect x="41" y="32" width="5" height="8" fill="#f9d590"/>
+  <rect x="48" y="32" width="5" height="8" fill="#f9d590"/>
+  <rect x="55" y="32" width="5" height="8" fill="#f9d590"/>
+  <rect x="39" y="45" width="24" height="5" fill="#b83e38"/>
+  <ellipse cx="51" cy="48" rx="4" ry="4" fill="#292844"/>
+  <ellipse cx="51" cy="48" rx="3" ry="3" fill="#fff5c2"/>
+  <path d="M5 62L21 56L12 61 M68 59L82 62L84 64 M69 55L77 56L81 58 M43 62L54 59L51 63" fill="#f5b058"/>
+</svg>

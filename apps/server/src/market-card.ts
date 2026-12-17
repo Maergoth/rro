@@ -1,7 +1,10 @@
 import type {Database} from "./types.js";
+import {invoiceDefinition} from "./equipment-ranks.js";
 import type {ContentRegistry} from "./content.js";
 import {buildRate,landValueCents,type Plot} from "./plots.js";
 import {classic,defaultFurnishings,roomPlan} from "./room-plans.js";
+import {roomValue} from "./venue-rooms.js";
+import {venueFormat} from "./npc-venues.js";
 import {menuProfile} from "./meal-periods.js";
 
 export function competitionBand(pressure:number){
@@ -41,7 +44,7 @@ export function propertyCards(db:Database,reg:ContentRegistry,region:string,dema
     const id=String(row.restaurant_id),sku=String(row.sku);
     if(row.source==="floor")furnished.add(id);
     const cost=row.source==="house_stock"?reg.roleEquipmentById.get(sku)?.priceCents
-      :row.source==="object_instances"?reg.furnitureById.get(sku)?.costCents
+      :row.source==="object_instances"?invoiceDefinition(reg.furnitureById,sku)?.costCents
       :row.source==="floor"?surfaces.get(sku):row.source==="wall"?walls.get(sku):supplies.get(sku);
     values.set(id,(values.get(id)??0)+(cost??0)*Number(row.n));
   }
@@ -59,13 +62,15 @@ export function propertyCards(db:Database,reg:ContentRegistry,region:string,dema
     const id=String(row.id),w=Number(row.build_width),h=Number(row.build_height);
     let cents=(values.get(id)??0)+Number(row.meats)+Number(row.cuts)+Number(row.produce);
     if(row.is_npc&&!furnished.has(id)&&w&&h){
-      const front=Math.floor(w*.62),full=w>=24&&h>=16;
-      const plan=full?roomPlan(String(row.concept),String(row.style)):classic;
+      const format=venueFormat(id,w);
+      const front=format?.split??Math.floor(w*.62),full=w>=24&&h>=16;
+      const plan=full?roomPlan(String(row.concept),String(row.style),format):classic;
       const diningWalls=2*front+h;
       cents+=h*(front*(surfaces.get(plan.floor)??0)+(w-front)*(surfaces.get("rubber-kitchen")??0));
       cents+=diningWalls*(walls.get(plan.wall)??0);
-      cents+=(walls.get("painted-plaster")??0)*(2*w+2*h-diningWalls+(full?16:0))+(full?defaultFurnishings(reg,plan):0);
+      cents+=(walls.get("painted-plaster")??0)*(2*w+2*h-diningWalls+(full?format?.height??16:0))+(full?defaultFurnishings(reg,plan):0);
       if(full)cents+=8*(walls.get("subway-tile")??0)+16*((surfaces.get("quarry-tile")??0)-(surfaces.get("rubber-kitchen")??0));
+      if(format)cents+=roomValue(format,plan.floor,walls,surfaces);
     }
     cards.set(id,{plot:row.site_json?JSON.parse(String(row.site_json)):null,building:w*h*buildRate,
       contents:cents,sales:Math.max(0,Number(row.sales)),profile:menuProfile(row,demand)});

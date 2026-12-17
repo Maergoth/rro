@@ -14,7 +14,7 @@ import {judgeStep} from "../dist/server/visual-tasks.js";
 import {setMenu} from "../dist/server/menu.js";
 import {chooseCourse,visitMenu} from "../dist/server/visit-menu.js";
 import {availableMains} from "../dist/server/protein-stock.js";
-import {ServiceAfterPrep} from "./serving.mjs";
+import {ServiceAfterPrep,secondGrill} from "./serving.mjs";
 import {visualAnswer} from "./visual-inputs.mjs";
 
 const registry=loadContent();
@@ -36,13 +36,17 @@ function kitchen(t,hour=16){
   const roll=t.mock.method(Math,"random",()=>0);
   const shiftId=live.openShift(id,server).id;
   roll.mock.restore();
+  secondGrill(db,shiftId);
   live.join(server,shiftId,{kind:"employee",roleId:"server"});
   live.join(cook,shiftId,{kind:"employee",roleId:"cook"});
   const snapshot=()=>live.snapshot(shiftId);
   const party=snapshot().parties[0].id;
   const admissionPlan=JSON.parse(db.prepare("SELECT guest_voice FROM party_orders WHERE party_id=?").get(party).guest_voice).plan;
   // Isolate the two-burger bill from optional courses and random paid toppings.
-  db.prepare("UPDATE party_orders SET guest_voice=json_remove(guest_voice,'$.plan','$.npcChoice','$.varietyHappiness') WHERE party_id=?").run(party);
+  // The maximum-standards diner in these cases sits in seat two and
+  // receives plate two. The physical floor tests also cover reversed trays.
+  db.prepare(`UPDATE party_orders SET guest_voice=json_set(json_remove(guest_voice,'$.plan','$.npcChoice','$.varietyHappiness'),
+    '$.positions.main',0,'$.positions.second',1,'$.positions.side',0) WHERE party_id=?`).run(party);
   assert.equal(snapshot().parties[0].order.quantity,2);
   db.prepare("UPDATE parties SET special_guest='regular',traits_json='[]' WHERE id=?").run(party);
   for(const seat of [1,2])db.prepare("INSERT OR REPLACE INTO guest_standards(party_id,seat,standards,attention_roll) VALUES(?,?,?,99)")
@@ -163,8 +167,10 @@ test("a tone sticks on handoff, speech expires, the customer corrects mistakes a
   assert.equal(prompt.target,-1);
   assert.deepEqual(prompt.sequence,[]);
   const favorite=tasks()[0].challenge.target;
-  const greet=send(server,"task.action",{taskId:task.id,phase:0,inputs:[favorite,-1,-1]});
+  assert.throws(()=>send(server,"task.action",{taskId:task.id,phase:0,inputs:[favorite,favorite]}),/two different lines/);
+  const greet=send(server,"task.action",{taskId:task.id,phase:0,inputs:visualAnswer(prompt)});
   assert.equal(greet.outcome,"They light up.");
+  assert.ok(greet.rapport>=65);
   const speech=current(server).challenge.conversation;
   assert.ok(speech.line.length>0);
   assert.equal(current(cook).challenge,undefined);
@@ -183,6 +189,7 @@ test("a tone sticks on handoff, speech expires, the customer corrects mistakes a
   assert.equal(second.challenge.conversation.seen,true);
   assert.equal(second.challenge.conversation.line,"");
   assert.equal(second.challenge.conversation.tone,speech.tone);
+  assert.equal(second.challenge.conversation.rapport,greet.rapport);
   assert.equal(JSON.parse(db.prepare("SELECT guest_voice FROM party_orders WHERE party_id=?").get(party).guest_voice).tone,favorite);
   assert.equal(send(cook,"task.action",{taskId:task.id,phase:1,inputs:right}).completed,true);
 });
@@ -278,7 +285,7 @@ test("a week-old patty affects the guest's meal even with perfect service and no
   const served=play(serve);
   assert.equal(served.lampLoss,0);
   assert.ok(served.freshnessLoss>=10 && served.freshnessLoss<=15);
-  assert.ok(db.prepare("SELECT 1 FROM review_evidence WHERE party_id=? AND dimension='food' AND fact LIKE '%Aging ingredients%' AND delta<0").get(party));
+  assert.ok(db.prepare("SELECT 1 FROM review_evidence WHERE party_id=? AND dimension='food' AND fact LIKE '%ingredients tasted stale%' AND delta<0").get(party));
 });
 
 test("ordinary and demanding guests keep good burgers after 17s, with a lamp deduction and no stock churn",t=>{
@@ -299,6 +306,21 @@ test("ordinary and demanding guests keep good burgers after 17s, with a lamp ded
   assert.ok(!tasks().some(t=>t.context.recook));
   settle(play);
   assert.equal(reviews(),1);
+});
+
+test("only a critical, attentive diner calls out a thin cut, never a thicker one",t=>{
+  const {db,party,play,fire}=kitchen(t);
+  db.prepare("UPDATE guest_standards SET standards=100,attention_roll=0 WHERE party_id=?").run(party);
+  openTable(play);
+  fire();
+  db.prepare(`UPDATE service_tasks SET context_json=json_set(context_json,'$.thicknessPct',
+    CASE json_extract(context_json,'$.plate') WHEN 1 THEN 12 ELSE -12 END)
+    WHERE party_id=? AND activity_id=?`).run(party,heat);
+  play(inspect);
+  const result=play(serve);
+  assert.equal(result.thinCuts.length,1);
+  assert.equal(result.returnedPlates,0);
+  assert.equal(db.prepare("SELECT delta FROM review_evidence WHERE party_id=? AND fact LIKE '%too thin%'").get(party).delta,-4);
 });
 
 test("a poorly made plate is less likely to survive the same delay than a good one at the same table",t=>{
@@ -424,7 +446,7 @@ for(const npc of [false,true])test("even a time-sensitive rush table allows the 
 test("a late order served fresh affects the guest without losing lamp quality",t=>{
   const {db,play,fire,tasks}=kitchen(t);
   openTable(play);
-  const [first]=fire(Date.now()+1_800_000);
+  const [first]=fire(Date.now()+1_790_000);
   play(inspect);
   const delivery=tasks().find(t=>t.activityId===serve);
   const result=play(serve);
@@ -439,30 +461,32 @@ test("a late order served fresh affects the guest without losing lamp quality",t
   assert.ok(evidence[0].fact.includes(result.mealLateSeconds+"s past target"));
 });
 
-test("a late replacement pays only the increase in the table's wait, even across the steep part",t=>{
+test("a late replacement delivered before the 30-minute refusal pays only the increase in the table's wait",t=>{
   const {db,party,play,fire,tasks,context}=kitchen(t);
   openTable(play);
   const accepted=Date.now();
-  fire(accepted+1_783_000);
+  // Leave 640 s between the handoffs. A well-done burger can take
+  // almost 596 s on this grill, even with the standard thickness.
+  fire(accepted+1_133_000);
   play(inspect);
   t.mock.timers.tick(17000);
   const initial=play(serve);
-  assert.equal(initial.mealWaitPenalty,12);
+  assert.equal(initial.mealWaitPenalty,1);
   assert.equal(initial.returnedPlates,1);
   const retry=tasks()[0];
   const c=context(retry.id);
-  assert.equal(c.priorWaitPenalty,12);
+  assert.equal(c.priorWaitPenalty,1);
   assert.equal(c.orderedAt,accepted);
   assert.equal(retry.context.priorWaitPenalty,undefined);
   if(retry.activityId==="cook-knife-prep")play(retry.activityId);
-  fire(accepted+2_420_000);
+  fire(accepted+1_790_000);
   play(inspect);
   const last=play(serve);
-  assert.equal(last.mealWaitPenalty,28);
+  assert.equal(last.mealWaitPenalty,11);
   assert.equal(last.lampLoss,0);
   const facts=db.prepare(`SELECT e.delta FROM review_evidence e JOIN service_tasks t ON t.id=e.source_task_id
     WHERE e.party_id=? AND t.activity_id=? ORDER BY e.rowid`).all(party,serve);
-  assert.deepEqual(facts.map(row=>row.delta),[-12,-28]);
+  assert.deepEqual(facts.map(row=>row.delta),[-1,-11]);
 });
 
 test("a return never diverts a patty promised to the next table",t=>{

@@ -1,11 +1,14 @@
 class_name RroRealtimeClient
 extends Node
+const Feedback=preload("res://scripts/player_feedback.gd")
+const Hitches:=preload("res://scripts/frame_hitches.gd")
 
 static func claim_race(id: String, message: String) -> bool:
 	return id.begins_with("task.claim-") and message in ["A coworker already owns this task.","A coworker owns this task.","Available task not found."]
 
 signal connected_to_world
 signal snapshot_received(snapshot: Dictionary)
+signal look_received(character_id: String, angles: Vector2)
 signal action_queued
 signal command_acknowledged(command_id: String, result: Dictionary)
 signal command_rejected(command_id: String, message: String)
@@ -18,6 +21,7 @@ var token := ""
 var server_url := "http://127.0.0.1:8788"
 var subscribed_shift_id := ""
 var authenticated := false
+var look_enabled := false
 var auth_sent := false
 var connection_started := false
 var pending_commands: Array[Dictionary] = []
@@ -30,6 +34,49 @@ var next_send := 0
 var in_flight := 0
 var active_actions: Dictionary = {}
 var last_layout: Dictionary = {}
+var roster:Dictionary={}
+var pose_keys:Dictionary={}
+var dining_rows:Dictionary={}
+var awaiting_baseline:=false
+
+# Large snapshots spend several milliseconds in UTF-8 conversion and JSON.
+# One job at a time keeps TCP order and bounds memory. The worker owns only
+# its packet, never a socket, Node, signal, clock offset or previous layout.
+const ASYNC_BYTES:=32*1024
+class Packet:
+	var raw:PackedByteArray
+	var received_us:int
+	var started_us:int
+	var finished_us:int
+	var message:Dictionary
+	var retired:Dictionary
+	var valid:=false
+	var task:=-1
+
+	func _init(buffer:PackedByteArray) -> void:
+		raw=buffer
+		received_us=Time.get_ticks_usec()
+
+	func compressed() -> bool:
+		return raw.size()>2 and raw[0]==31 and raw[1]==139
+
+	func decode() -> void:
+		started_us=Time.get_ticks_usec()
+		# Drop only our reference. Never clear or edit shared layout data.
+		retired={}
+		var json:=JSON.new()
+		var bytes:=raw.decompress_dynamic(8*1024*1024,FileAccess.COMPRESSION_GZIP) if compressed() else raw
+		if bytes.size() and json.parse(bytes.get_string_from_utf8())==OK and json.data is Dictionary:
+			message=json.data
+			valid=true
+		finished_us=Time.get_ticks_usec()
+
+var decoding:Packet
+var dining:Packet
+# Releasing a compact snapshot can destroy thousands of small dictionaries.
+# Hold one generation past dispatch and release it on the same decode worker.
+var delivered:Dictionary
+var retired:Dictionary
 
 func connect_world(base_url: String, session_token: String) -> void:
 	close()
@@ -40,15 +87,95 @@ func connect_world(base_url: String, session_token: String) -> void:
 	var ws_url := base_url.replace("https://", "wss://").replace("http://", "ws://").trim_suffix("/") + "/v1/realtime"
 	var error := socket.connect_to_url(ws_url)
 	if error != OK:
-		realtime_error.emit("Could not open the realtime connection.")
+		realtime_error.emit(Feedback.record("WS connect",0,{},error))
 		return
 	connection_started = true
 	set_process(true)
 
 func subscribe(shift_id: String) -> void:
 	subscribed_shift_id = shift_id
+	dining=null
+	dining_rows={}
+	pose_keys.clear()
+	roster.clear()
+	last_layout={}
+	awaiting_baseline=true
 	if authenticated:
-		send_message({"type":"subscribe","shiftId":shift_id,"compact":true,"liveLayout":true})
+		send_message({"type":"subscribe","shiftId":shift_id,"compact":true,"liveLayout":true,"gzip":true,"roster":true,"poseKeys":true,"dining":true,"diningRows":true})
+
+# Drain stale changes while waiting for the new room. Replies still take
+# their usual path, including those already queued before the refresh.
+func _refresh_room() -> void:
+	dining=null
+	if not awaiting_baseline and subscribed_shift_id:subscribe(subscribed_shift_id)
+
+# Save only public rows before applying the private order. A new array keeps
+# replacements in this frame from overwriting either baseline or prior frame.
+func _restore_dining_rows(room:Dictionary) -> bool:
+	if not room.has("generation"):return true
+	if room.has("base") and room.base!=dining_rows.get("generation",-1):return false
+	var saved:={"generation":room.generation}
+	for key in ["parties","dutySlots"]:
+		var prior:Array=dining_rows.get(key,[])
+		var rows:Array=room[key]
+		for i in rows.size():
+			if rows[i]!=null:continue
+			if not room.has("base") or i>=prior.size():return false
+			rows[i]=prior[i]
+		saved[key]=rows.duplicate()
+	dining_rows=saved
+	room.erase("base")
+	room.erase("generation")
+	return true
+
+# A shared room and a private course are sent consecutively. Never show a
+# half-updated meal or inherit a balance, message or order from a prior tick.
+func _merge_dining(room:Dictionary,personal:Dictionary) -> bool:
+	if room.shift.id!=personal.shiftId or room.serverTime!=personal.serverTime or room.shift.id!=subscribed_shift_id:
+		return false
+	if not _restore_dining_rows(room):return false
+	for key in ["parties","tasks"]:
+		var own:Dictionary={}
+		for row in personal.data[key]:own[row.id]=row
+		if own.is_empty():continue
+		var rows:Array=room[key]
+		for i in rows.size():
+			var id=rows[i].id
+			if own.has(id):
+				rows[i]=own[id]
+				own.erase(id)
+		rows.append_array(own.values())
+	for key in ["visit","social"]:
+		if personal.data.has(key):room[key]=personal.data[key]
+	return true
+
+func _restore_people(frame:Dictionary) -> bool:
+	var delta:=frame.has("rosterRemoved")
+	if delta:
+		for id in frame.rosterRemoved:
+			pose_keys.erase(int(roster.get(id,{}).get("poseKey",0)))
+			roster.erase(id)
+	else:
+		roster.clear()
+		pose_keys.clear()
+	for row in frame.get("presences",[]):
+		var person:Dictionary=row
+		if not row.has("characterId"):
+			var id:String=pose_keys.get(int(row.poseKey),"")
+			if not roster.has(id):return false
+			person=roster[id].merged(row,true)
+			if not row.has("movePath"):person.erase("movePath")
+		roster[person.characterId]=person
+		if person.has("poseKey"):pose_keys[int(person.poseKey)]=person.characterId
+	if delta:
+		frame.presences=roster.values()
+		frame.erase("rosterRemoved")
+	return true
+
+func _poses(values:Array) -> void:
+	for i in range(0,values.size()-2,3):
+		var id:String=pose_keys.get(int(values[i]),"")
+		if id:look_received.emit(id,Vector2(values[i+1],values[i+2])*.0001)
 
 func _restore_layout(state_data: Dictionary) -> void:
 	if state_data.has("layout"):
@@ -56,8 +183,9 @@ func _restore_layout(state_data: Dictionary) -> void:
 	elif state_data.has("liveLayout"):
 		# Share fixed geometry without changing the layout in a previous frame.
 		var layout := last_layout.duplicate()
+		layout._compact_geometry=true
 		var moving: Dictionary = state_data.liveLayout
-		for key in ["crewPositions", "tools", "impacts", "restroomTrip"]:
+		for key in ["crewPositions", "tools", "impacts", "restroomTrip", "restroomTrips"]:
 			if moving.has(key):
 				layout[key] = moving[key]
 			else:
@@ -75,7 +203,9 @@ func send_command(command_type: String, shift_id: String, payload: Dictionary) -
 		if command_type!="move":
 			active_actions[command_id]={"at":at,"type":command_type,"ticket":payload.get("taskId","")}
 			action_queued.emit()
-	else:command_rejected.emit.call_deferred(command_id,"The link is busy. Please try again.")
+	else:
+		var message:=Feedback.record("WS queue",429,{"message":"The link is busy. Please try again."})
+		command_rejected.emit.call_deferred(command_id,message)
 	return command_id
 
 # Combine consecutive directions, preserving turns, releases and the order
@@ -119,19 +249,27 @@ func flush_inputs(now: int) -> void:
 		# contest. Submit that work at the oldest still admissible instant.
 		item.issuedAt=clock_offset+maxi(int(item.at),now-SEND_MS-GRACE_MS)
 		item.ageMs=clampi(now-int(item.at),0,SEND_MS)
+		if active_actions.has(item.id):active_actions[item.id].sent=now
 		item.erase("at")
 		batch.append(item)
 	if not batch:return
 	in_flight+=1
 	send_message({"type":"commands","shiftId":subscribed_shift_id,"sentAt":now+clock_offset,"commands":batch})
 
-func apply_reply(answer: Dictionary) -> void:
+func apply_reply(answer: Dictionary,server_ms:=-1) -> void:
 	var id:=str(answer.commandId)
-	var ticket: String=active_actions.get(id,{}).get("ticket","")
+	var action:Dictionary=active_actions.get(id,{})
+	var ticket: String=action.get("ticket","")
+	if action.has("sent"):
+		Hitches.action(action.at,action.sent,Time.get_ticks_msec(),server_ms,answer.has("error"))
 	var tracked:=active_actions.erase(id)
 	if not answer.has("error"):
 		command_acknowledged.emit(id,answer.result)
 		return
+	var status:=int(answer.error.get("status",500)) if answer.error is Dictionary else 500
+	var operation:=id.get_slice("-",0)
+	if not operation.replace(".","_").is_valid_identifier() or operation.length()>48:operation="command"
+	var message:=Feedback.record("WS "+operation,status,answer.error)
 	if not tracked and not id.begins_with("move-"):return
 	# A lost claim can have several predicted steps, even across two
 	# packets. Cancel just those steps and report the conflict once.
@@ -139,7 +277,7 @@ func apply_reply(answer: Dictionary) -> void:
 		for other in active_actions.keys():
 			if active_actions[other].ticket==ticket:active_actions.erase(other)
 		pending_commands=pending_commands.filter(func(item):return item.payload.get("taskId","")!=ticket)
-	command_rejected.emit(id,answer.error.message)
+	command_rejected.emit(id,message)
 
 func has_inputs() -> bool:
 	return connection_started and (in_flight>0 or not pending_commands.is_empty())
@@ -148,11 +286,17 @@ func send_message(message: Dictionary) -> void:
 	if socket.get_ready_state() == WebSocketPeer.STATE_OPEN:
 		socket.send_text(JSON.stringify(message))
 
+func send_look(angles: Vector2) -> void:
+	if look_enabled and authenticated and subscribed_shift_id:
+		send_message({"type":"look","shiftId":subscribed_shift_id,"yaw":snappedf(angles.x,.001),"pitch":snappedf(angles.y,.001)})
+
 func close() -> void:
+	_finish_decode()
 	if socket.get_ready_state() == WebSocketPeer.STATE_OPEN:
 		socket.close(1000, "Client leaving")
 	socket = WebSocketPeer.new()
 	authenticated = false
+	look_enabled = false
 	auth_sent = false
 	connection_started = false
 	pending_commands.clear()
@@ -162,56 +306,135 @@ func close() -> void:
 	clock_offset=0
 	round_trip=0
 	last_layout={}
+	dining=null
+	dining_rows={}
+	awaiting_baseline=false
+	roster.clear()
+	pose_keys.clear()
+	delivered={}
+	retired={}
 	subscribed_shift_id=""
 	set_process(false)
+
+func _exit_tree() -> void:
+	close()
+
+func _finish_decode() -> Packet:
+	var job:=decoding
+	if job and job.task>=0:WorkerThreadPool.wait_for_task_completion(job.task)
+	decoding=null
+	return job
+
+func _start_decode(packet:PackedByteArray) -> void:
+	decoding=Packet.new(packet)
+	if packet.size()>=ASYNC_BYTES or decoding.compressed():
+		decoding.retired=retired
+		retired={}
+		decoding.task=WorkerThreadPool.add_task(decoding.decode,true,"Realtime JSON")
+	else:
+		decoding.decode()
+		Hitches.record(&"packet_decode",decoding.received_us)
+
+func _send_due() -> void:
+	var now:=Time.get_ticks_msec()
+	if authenticated and now>=next_send:
+		flush_inputs(now)
+		next_send=boundary_after(now)
 
 func _process(_delta: float) -> void:
 	if not connection_started:
 		return
+	var poll_start:=Time.get_ticks_usec()
 	socket.poll()
+	Hitches.record(&"socket_poll",poll_start)
 	var state := socket.get_ready_state()
 	if state == WebSocketPeer.STATE_OPEN and not auth_sent:
 		auth_at=Time.get_ticks_msec()
-		send_message({"type":"auth","token":token,"clocked":true,"clientSentMs":auth_at})
+		send_message({"type":"auth","token":token,"clocked":true,"clientSentMs":auth_at,"look":true,"lookBatch":true})
 		auth_sent = true
 	elif state == WebSocketPeer.STATE_CLOSED:
 		var reason := socket.get_close_reason()
+		_finish_decode()
 		connection_started = false
 		authenticated = false
 		auth_sent = false
 		set_process(false)
 		active_actions.clear()
 		if reason != "Client leaving":
-			realtime_error.emit("Realtime disconnected." if reason.is_empty() else "Realtime disconnected: %s" % reason)
+			realtime_error.emit(Feedback.record("WS close",0,{},socket.get_close_code()))
 		return
-	while socket.get_available_packet_count() > 0:
-		var message = JSON.parse_string(socket.get_packet().get_string_from_utf8())
-		if not message is Dictionary:
+	_send_due()
+	# Keep polling and sending inputs every frame. Later packets (including
+	# acknowledgements) stay in the bounded socket queue until their turn.
+	while connection_started and (decoding or socket.get_available_packet_count()>0):
+		if not decoding:_start_decode(socket.get_packet())
+		if decoding.task>=0 and not WorkerThreadPool.is_task_completed(decoding.task):break
+		var packet:=_finish_decode()
+		if not packet.valid:
+			Feedback.record("WS packet",500)
+			_refresh_room()
 			continue
+		var message:=packet.message
+		var stamp:=Time.get_ticks_usec()
 		match str(message.get("type", "")):
 			"ready":
 				sync_clock(message)
+				look_enabled = message.get("look",false)
 				authenticated = true
 				connected_to_world.emit()
 				if not subscribed_shift_id.is_empty():
 					subscribe(subscribed_shift_id)
-			"snapshot":
-				var state_data: Dictionary=message.data
+			"look":
+				if look_enabled and message.shiftId==subscribed_shift_id:
+					look_received.emit(message.characterId,Vector2(message.yaw,message.pitch))
+			"looks":
+				if look_enabled and message.shiftId==subscribed_shift_id:
+					for pose in message.angles:look_received.emit(pose[0],Vector2(pose[1],pose[2]))
+			"poses":
+				if look_enabled and message.shiftId==subscribed_shift_id:_poses(message.poses)
+			"dining":
+				if not awaiting_baseline and message.data.shift.id==subscribed_shift_id:dining=packet
+			"snapshot","diner":
+				var size:=packet.raw.size()
+				var state_data:Dictionary=message.data
+				if awaiting_baseline and (message.type=="diner" or not state_data.has("layout") or state_data.has("rosterRemoved")):continue
+				if message.type=="diner":
+					if message.shiftId!=subscribed_shift_id:continue
+					if not dining or not _merge_dining(dining.message.data,message):
+						_refresh_room()
+						continue
+					packet=dining
+					size+=packet.raw.size()
+					state_data=packet.message.data
+				elif state_data.has("shift") and state_data.shift.id!=subscribed_shift_id:continue
+				dining=null
+				if not _restore_people(state_data):
+					_refresh_room()
+					continue
+				awaiting_baseline=false
+				retired=delivered
+				delivered=state_data if packet.task>=0 else {}
 				_restore_layout(state_data)
+				Hitches.record(&"layout_merge",stamp)
+				Hitches.snapshot(state_data,size,packet.received_us,packet.started_us,packet.finished_us,
+					clock_offset,socket.get_available_packet_count(),pending_commands.size(),packet.task>=0)
 				snapshot_received.emit(state_data)
+				Hitches.record(&"snapshot_total",stamp)
 			"commands.ack":
 				in_flight=maxi(0,in_flight-1)
-				for answer in message.replies:apply_reply(answer)
+				for answer in message.replies:apply_reply(answer,int(message.get("serverMs",-1)))
+				Hitches.record(&"input_replies",stamp)
 			"command.ack":
 				command_acknowledged.emit(str(message.get("commandId", "")), message.get("result", {}))
+				Hitches.record(&"input_replies",stamp)
 			"shift.closed":
 				final_pay=message.pay if message.get("pay") is Dictionary else {}
 				shift_closed.emit(str(message.get("shiftId", "")))
+				Hitches.record(&"shift_closed",stamp)
 			"error":
 				in_flight=0
 				active_actions.clear()
-				realtime_error.emit(str(message.get("error", {}).get("message", "Realtime command failed.")))
-	var now:=Time.get_ticks_msec()
-	if authenticated and now>=next_send:
-		flush_inputs(now)
-		next_send=boundary_after(now)
+				var error:Variant=message.get("error",{})
+				var status:=int(error.get("status",500)) if error is Dictionary else 500
+				realtime_error.emit(Feedback.record("WS",status,error))
+	_send_due()

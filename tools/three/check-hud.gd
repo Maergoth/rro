@@ -5,8 +5,49 @@ var current_role_id:="manager"
 var realtime
 var current_shift_id:="test"
 var attempted:=""
+var exits:=0
+func exit_restaurant_to_street() -> void:
+	exits+=1
+
+func check_exit() -> void:
+	var door:Dictionary=hud.data.layout.entrance
+	var pt:=Vector2(door.x,door.y)
+	var normal:Vector2={"north":Vector2.UP,"south":Vector2.DOWN,"west":Vector2.LEFT,"east":Vector2.RIGHT}[door.edge]
+	var start:=room.motion.position
+	var saved_events:Array=hud.events
+	hud.events=[]
+	room.motion.position=pt-normal
+	room.look_yaw=atan2(-normal.x,-normal.y)
+	room.look_pitch=0.
+	hud._process(.01)
+	assert(hud.info.visible and "Clock out" in hud.info.text)
+	key(KEY_F)
+	hud._process(.05)
+	room.look_yaw+=PI
+	hud._process(.05)
+	assert(hud.exit_progress<0. and exits==0 and not hud._facing_street())
+	room.look_yaw-=PI
+	key(KEY_F)
+	var up:=InputEventKey.new()
+	up.keycode=KEY_F
+	hud._input(up)
+	assert(hud.exit_progress<0.)
+	key(KEY_F)
+	for i in 9:hud._process(.1)
+	assert(exits==1)
+	room.motion.position=pt-normal*4.
+	assert(not hud._facing_street())
+	room.motion.position=start
+	hud.events=saved_events
+
 var attempted_body:={}
+var started:=""
+var drink_loads:Array=[]
+func begin_activity(t:Dictionary) -> void:
+	started=t.id
+	drink_loads=t.get("drinkLoads",[])
 var dialog_open:=false
+var synthetic_focus:=true
 var clock_offset:=0
 func floor_dialog_open() -> bool:return dialog_open
 func send_command(action:String,_shift:String,_body:Dictionary) -> void:
@@ -26,17 +67,862 @@ func approach(place:Dictionary) -> void:
 		room.motion.position=Vector2(cell)+Vector2(.5,.5)
 		if hud._in_reach(place):return
 	assert(false,"Could not reach "+str(place.title))
+
+func aim(place:Dictionary,from:Vector2) -> void:
+	room.motion.position=from
+	var ray:Vector3=place.point-Vector3(from.x*.5,1.31,from.y*.5)
+	room.look_yaw=atan2(-ray.x,-ray.z)
+	room.look_pitch=asin(ray.normalized().y)
+	hud._process(.016)
+
+func check_direction(data:Dictionary) -> void:
+	var s:=data.duplicate(true)
+	# The mirrored point behind the grill can be inside the walk-in.
+	# Isolate the work sides here, and test the cooler separately.
+	s.layout.erase("walkIn")
+	var click:=InputEventMouseButton.new()
+	click.button_index=MOUSE_BUTTON_LEFT
+	click.pressed=true
+	s.parties[0].tableLabel="T4+T7+T5"
+	s.parties[0].size=9
+	s.parties[0].drinksServed=false
+	hud.refresh(s)
+	var original:=room.motion.position
+	var places:=hud.events
+	for kind in ["table","range"]:
+		var place:Dictionary=places.filter(func(e):return e.key==kind).front()
+		var spots:Array=s.layout.interactionPoints[place.objectId]
+		assert(not spots.is_empty())
+		var point:=Vector2(spots[0].x,spots[0].y)
+		var center:=Vector2(place.point.x,place.point.z)*2.
+		# Isolate one counter so no intervening furniture can steal the ray.
+		hud.events=[place]
+		s.layout.interactionPoints[place.objectId]=[spots[0]]
+		s.layout.walls=[]
+		var stop:={"objectId":place.objectId,"x":center.x,"y":center.y,"reach":place.reach}
+		var behind:=2.*center-point
+		aim(place,behind)
+		assert(hud.focus.is_empty() and not hud.info.visible and not hud.hint_object)
+		assert(not hud.can_start({"context":{},"stop":stop}))
+		key(KEY_E,true)
+		assert(not hud.hint_object and hud.rings.all(func(r):return not r.visible))
+		key(KEY_E)
+		assert(not is_instance_valid(hud.picker) and room.motion.position==behind and attempted=="")
+		assert(hud.rings[0].visible and is_equal_approx(hud.rings[0].scale.x,s.layout.interactionRadius*.5))
+		assert(hud.rings[0].cast_shadow==GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+		var alpha:float=hud.ring_paint.albedo_color.a
+		assert(alpha>0. and alpha<=.25 and not hud.ring_paint.no_depth_test)
+		hud._process(.72)
+		assert(hud.ring_paint.albedo_color.a<alpha)
+		hud._process(.3)
+		assert(not hud.rings[0].visible and not hud.hint_object)
+		# Aiming alone never renews the hint, including in front of a distant object.
+		var away:=center+(point-center).normalized()*5.
+		# The grill's central worktop sits below the nominal action prompt.
+		var worktop:Dictionary=place.duplicate()
+		worktop.point.y=place.bounds.end.y*.85
+		aim(worktop,away)
+		assert(not hud.focus and not hud.rings[0].visible)
+		hud._input(click)
+		assert(hud.rings[0].visible and room.motion.position==away and attempted=="")
+		if DisplayServer.get_name()!="headless":await capture("missed-"+kind)
+		key(KEY_ESCAPE)
+		assert(hud.shift_strip.visible and not hud.rings[0].visible)
+		key(KEY_E)
+		hud._input(click)
+		assert(not hud.hint_object and attempted=="")
+		key(KEY_ESCAPE)
+		aim(worktop,away)
+		assert(not hud.rings[0].visible)
+		hud._input(click)
+		assert(hud.rings[0].visible)
+		aim(place,point)
+		assert(hud.focus==place and hud.info.text.begins_with("E ") and not hud.rings[0].visible)
+		assert(hud._at_stop(stop))
+		if kind=="table":
+			key(KEY_E)
+			assert(not hud.hint_object and not hud.rings[0].visible)
+			var labels:=hud.picker.find_children("*","Label",true,false)
+			assert(labels.any(func(l):return l.text=="Table"))
+			assert(not labels.any(func(l):return l.text.contains("T4") or l.text.contains("Party of")))
+			assert(hud.actions[0].text=="Check table")
+			key(KEY_ESCAPE)
+		else:assert(hud.stove_in_reach(place.objectId)==place.objectId)
+		var edge:="east" if center.x>point.x else "west"
+		if absf(center.y-point.y)>absf(center.x-point.x):edge="south" if center.y>point.y else "north"
+		s.layout.walls=[{"x":floori(point.x),"y":floori(point.y),"edge":edge,"openingType":"solid"}]
+		aim(place,point)
+		key(KEY_E)
+		hud._input(click)
+		assert(not hud.rings[0].visible and hud.focus.is_empty() and not hud._at_stop(stop))
+		# From behind the counter the object is visible but its working side is occluded.
+		aim(place,behind)
+		key(KEY_E)
+		assert(not hud.rings[0].visible and not hud.hint_object)
+		s.layout.walls=[]
+		place.preview=true
+		aim(place,behind)
+		hud._input(click)
+		assert(not hud.hint_object and not hud.rings[0].visible)
+		place.erase("preview")
+		if kind=="range":
+			var burners:Array=s.kitchen.burners
+			s.kitchen.burners=[{"applianceId":place.objectId,"workerId":"someone","attended":true}]
+			aim(place,behind)
+			key(KEY_E)
+			assert(not hud.hint_object and not hud.rings[0].visible)
+			s.kitchen.burners=burners
+		s.layout.interactionPoints[place.objectId]=[]
+		aim(place,point)
+		key(KEY_E)
+		assert(not hud.rings[0].visible and not hud._in_reach(place))
+		assert(not is_instance_valid(hud.picker) and not attempted and not started)
+	room.motion.position=original
+	hud.refresh(data)
+
+func check_switch(data:Dictionary) -> void:
+	var s:=data.duplicate(true)
+	var original:=room.motion.position
+	# The saved venue's real switch must be accessible from its room.
+	var panel:Dictionary=hud.events.filter(func(place):return place.key=="light-switch").front()
+	var wall:Dictionary=data.layout.lightSwitch
+	aim(panel,Vector2(wall.x,wall.y)+Vector2(wall.dx,wall.dy)*.5)
+	assert(hud.focus==panel and not hud.hint_object)
+	var press:=InputEventMouseButton.new()
+	press.button_index=MOUSE_BUTTON_LEFT
+	press.pressed=true
+	hud._input(press)
+	assert(hud.dragging_light and not is_instance_valid(hud.picker))
+	if DisplayServer.get_name()!="headless":await capture("light-switch")
+	key(KEY_ESCAPE)
+	# Isolate a known edge to test exact distance, occlusion and approach direction.
+	s.layout.lightSwitch={"x":6.5,"y":4,"dx":0,"dy":1}
+	s.shift.lightLevel=1
+	s.layout.walls=[{"x":6,"y":4,"edge":"north","openingType":"solid"}]
+	hud.refresh(s)
+	var light:Dictionary=hud.events.filter(func(place):return place.key=="light-switch").front()
+	assert(light.point==Vector3(3.25,1.18,2.))
+	hud.events=[light]
+	for away in [Vector2(6.5,3),Vector2(6.5,7.01)]:
+		aim(light,away)
+		key(KEY_E)
+		assert(not hud.focus and not hud.hint_object and not attempted and not is_instance_valid(hud.picker))
+	s.layout.walls.append({"x":6,"y":5,"edge":"north","openingType":"solid"})
+	aim(light,Vector2(6.5,6.))
+	key(KEY_E)
+	assert(not hud.focus and not hud.hint_object and not attempted)
+	s.layout.walls.pop_back()
+	aim(light,Vector2(6.5,7.))
+	assert(hud.focus==light)
+	hud._input(press)
+	var drag:=InputEventMouseMotion.new()
+	drag.relative=Vector2(0,-hud.light_travel)
+	var pitch:float=room.look_pitch
+	hud._input(drag)
+	assert(not attempted and room.look_pitch==pitch and hud.light_position==2.)
+	var release:=press.duplicate() as InputEventMouseButton
+	release.pressed=false
+	hud._input(release)
+	assert(attempted=="lighting.set" and attempted_body=={"level":2})
+	assert(not is_instance_valid(hud.picker) and not hud.hint_object)
+	attempted=""
+	aim(light,Vector2(6.5,6.))
+	assert(hud.looking)
+	hud._input(press)
+	# Leaving the room mid-drag cancels the preview and respects the latest snapshot.
+	s.shift.lightLevel=2
+	hud.refresh(s)
+	drag.relative=Vector2(0,hud.light_travel)
+	hud._input(drag)
+	room.motion.position=Vector2(6.5,3.)
+	hud._input(release)
+	assert(not attempted and not hud.dragging_light and not is_instance_valid(hud.picker))
+	room.motion.position=original
+	hud.refresh(data)
+	hud._process(.016)
+
+func check_pos(data:Dictionary) -> void:
+	var s:=data.duplicate(true)
+	var original:=room.motion.position
+	var terminals:Array=s.layout.pos.terminalIds
+	assert(terminals.size() in [1,2] and not s.layout.pos.tablets)
+	var guest:Dictionary=s.parties[0]
+	guest.checkInRequest={"partyId":guest.id}
+	var place:Dictionary=hud.events.filter(func(e):return e.get("objectId")==terminals[0]).front()
+	var stop:={"objectId":terminals[0],"objectIds":terminals,"x":place.point.x*2.,"y":place.point.z*2.,"reach":place.reach}
+	s.posHistory=[]
+	s.posChecks=[{"partyId":guest.id,"totalCents":1100,"creditCents":0,"discountCents":0,"percent":0,
+		"printedAt":s.serverTime,"lines":[],"locked":false}]
+	s.tasks=[{"id":"check","partyId":guest.id,"label":"Payment","challengeKind":"payment","phaseIndex":0,"context":{"checkCents":1100},"stop":stop},
+		{"id":"deferred","partyId":guest.id,"activityId":"server-seat-order","label":"Order","challengeKind":"conversation","phaseIndex":1,
+		"context":{"deferredOrder":true},"stop":stop}]
+	hud.refresh(s)
+	var table:Dictionary=hud.events.filter(func(e):return e.party==guest.id).front()
+	assert(table.jobs.is_empty() and not table.get("requests"))
+	var counters:=hud.events.filter(func(e):return e.get("terminal"))
+	assert(counters.size()==terminals.size())
+	assert(not hud.events.any(func(e):return e.key in ["host-stand","service-station"] and e.jobs))
+	for counter in counters:
+		var screen:Node3D=room.iso.placed[counter.objectId]
+		assert(screen.visible and counter.key=="pos-terminal" and counter.title=="POS terminal")
+		var spots:Array=s.layout.interactionPoints[counter.objectId]
+		assert(spots.size()==1)
+		var front:=Vector2(spots[0].x,spots[0].y)
+		var center:=Vector2(counter.point.x,counter.point.z)*2.
+		var walls:Array=s.layout.walls
+		s.layout.walls=[]
+		hud.events=[counter]
+		aim(counter,center*2.-front)
+		assert(not hud.focus and not hud.hint_object)
+		key(KEY_E)
+		assert(hud.hint_object==counter.objectId and not hud.can_start(s.tasks[0]) and not attempted)
+		s.layout.walls=walls
+		hud.refresh(s)
+		if DisplayServer.get_name()!="headless":
+			hud._process(1.)
+			aim(counter,center+(front-center).normalized()*3.8)
+			await capture("career-pos-"+str(terminals.find(counter.objectId)))
+		aim(counter,front)
+		assert(hud.focus.get("objectId")==counter.objectId and not hud.hint_object,str(counter.objectId," input blocked=",hud.input_blocked()," looking=",hud.looking," focused=",hud.focus.get("objectId")," hint=",hud.hint_object))
+		assert(hud.can_start(s.tasks[0]) and hud.can_start(s.tasks[1]))
+		key(KEY_E)
+		assert(hud.actions.any(func(b):return b.text=="Guest requests"))
+		assert(not hud.picker.find_children("*","Button",true,false).any(func(b):return b.text=="Company computer"))
+		hud.picker.get_node("HostFloor").select(table.objectId)
+		var orders:=hud.picker.find_child("PosOrders",true,false)
+		var buttons:=orders.find_children("*","Button",true,false)
+		for label in ["Split & settle","Enter order","Reprint","Discount"]:
+			assert(buttons.any(func(b):return b.text==label),"Missing POS option "+label)
+		key(KEY_ESCAPE)
+	s.layout.pos.tablets=true
+	s.tasks.resize(1)
+	s.tasks[0].erase("stop")
+	hud.refresh(s)
+	assert(hud.events.filter(func(e):return e.get("terminal")).size()==terminals.size())
+	table=hud.events.filter(func(e):return e.party==guest.id).front()
+	approach(table)
+	assert(hud.can_start(s.tasks[0]) and table.jobs.is_empty() and table.requests)
+	hud.open_tablet()
+	assert(hud.picker.has_meta("tablet_map"))
+	assert(not hud.picker.find_children("*","Button",true,false).any(func(b):return b.text=="Company computer"))
+	hud.picker.get_node("HostFloor").select(table.objectId)
+	assert(hud.picker.find_children("*","Button",true,false).any(func(b):return b.text=="Split & settle"))
+	key(KEY_ESCAPE)
+	hud._select(table)
+	assert(hud.actions.any(func(b):return b.text=="Guest requests"))
+	key(KEY_ESCAPE)
+	room.motion.position=original
+	hud.refresh(data)
+
+func check_badge_projection() -> void:
+	# Behind the camera the projected head is lower than the feet. The
+	# map overlay must handle both orientations without negative rectangles.
+	var lens:=Camera3D.new()
+	lens.fov=73.
+	lens.position=Vector3(0.,1.31,0.)
+	root.add_child(lens)
+	var check:=preload("res://scripts/floor_checks.gd").new()
+	root.add_child(check)
+	check.worker_id=room.local_id
+	check.size=Vector2(1600,900)
+	var scale:=check.size/root.get_visible_rect().size
+	check.project=func(p:Vector2,h:float):return lens.unproject_position(Vector3(p.x,h,p.y))*scale
+	var state:={"presences":[{"characterId":room.local_id,"kind":"employee","x":0.,"y":0.}],
+		"checkSpots":[{"id":"visit","x":0.,"y":4.,"label":"Table","kind":"table"}]}
+	for depth in [4.,-4.]:
+		state.checkSpots[0].y=depth
+		var head:Vector2=check.project.call(Vector2(0.,depth),1.96)
+		var feet:Vector2=check.project.call(Vector2(0.,depth),0.)
+		assert((head.y>feet.y)==(depth>0.))
+		check.update_state(state.duplicate(true))
+		assert(check.badges.visit.visible)
+	check.size=Vector2(12.,40.)
+	check.place_badges()
+	assert(not check.badges.visit.visible)
+	check.free()
+	lens.free()
+	# In first person a fresh spot remains available to E, while camera
+	# changes, new snapshots and dialog closure never wake the map overlay.
+	var updates:=[0]
+	var project:=room.visits.project
+	room.visits.project=func(_p,_h):
+		updates[0]+=1
+		return Vector2.ZERO
+	room.visits.update_state(state)
+	room.visits.set_blocked(true)
+	room.visits.set_blocked(false)
+	room.visits.place_badges()
+	assert(room.can_visit() and room.visits.badges.has("visit"))
+	assert(not room.visits.visible and updates[0]==0)
+	room.visits.project=project
+	room.visits.update_state(room.snapshot)
+
+func check_cached_meters() -> void:
+	if DisplayServer.get_name()=="headless":return
+	var draws:=[0]
+	var count:=func():draws[0]+=1
+	hud.flash=0.
+	await RenderingServer.frame_post_draw
+	hud.draw.connect(count)
+	for i in 3:await RenderingServer.frame_post_draw
+	assert(draws[0]==0,"Unchanged meters redrawn while standing still")
+	hud.flash=1.
+	await RenderingServer.frame_post_draw
+	assert(draws[0]==1,"Missing cost flash")
+	hud.flash=0.
+	await RenderingServer.frame_post_draw
+	assert(draws[0]==2,"Cost flash never cleared")
+	hud.draw.disconnect(count)
+
+func check_mouse_bounds() -> void:
+	var display:=Rect2i(0,0,3840,2160)
+	var centered:=Rect2i(1120,630,1600,900)
+	assert(hud._mouse_mode(true,centered,display)==Input.MOUSE_MODE_CAPTURED)
+	assert(hud._mouse_mode(false,centered,display)==Input.MOUSE_MODE_VISIBLE)
+	assert(hud._mouse_mode(true,Rect2i(3307,1788,1600,900),display)==Input.MOUSE_MODE_VISIBLE)
+	assert(hud._mouse_mode(true,Rect2i(3487,1890,1059,595),display)==Input.MOUSE_MODE_VISIBLE)
+	# A monitor to the left of the primary one uses negative desktop coordinates.
+	var secondary:=Rect2i(-1920,0,1920,1080)
+	assert(hud._mouse_mode(true,Rect2i(-1760,90,1600,900),secondary)==Input.MOUSE_MODE_CAPTURED)
+	assert(hud._mouse_mode(true,Rect2i(-2730,90,1600,900),secondary)==Input.MOUSE_MODE_VISIBLE)
+
 func check_look(active:bool) -> void:
 	await process_frame
 	await process_frame
 	assert(hud.looking==active)
 	if DisplayServer.get_name()!="headless":
-		assert((Input.mouse_mode==Input.MOUSE_MODE_CAPTURED)==active)
+		var screen:=root.current_screen
+		var display:=Rect2i(DisplayServer.screen_get_position(screen),DisplayServer.screen_get_size(screen))
+		var centered:=display.has_point(Rect2i(root.position,root.size).get_center())
+		var captured:=active and root.visible and not root.unfocusable and root.has_focus() and centered and root.mode!=Window.MODE_MINIMIZED
+		assert(Input.mouse_mode==(Input.MOUSE_MODE_CAPTURED if captured else Input.MOUSE_MODE_VISIBLE),
+			str("mode=",Input.mouse_mode," expected capture=",captured," active=",active," focused=",root.has_focus()," center=",centered," window=",root.position," at ",Time.get_ticks_msec()))
 	var old:=room.look_yaw
 	var turn:=InputEventMouseMotion.new()
 	turn.relative=Vector2(30,0)
 	hud._input(turn)
 	assert((old!=room.look_yaw)==active)
+
+func check_stock(data:Dictionary) -> void:
+	var s:=data.duplicate(true)
+	var original:=room.motion.position
+	var area:Dictionary=s.layout.walkIn
+	var inside:=Vector2(area.x+.5,area.y+.5)
+	s.drawers=[
+		{"kind":"protein","capacity":80,"used":75,"held":3,"items":[
+			{"id":"patty","label":"Patty","reserve":12,"ready":2,"space":3},
+			{"id":"steak","label":"Steak","reserve":0,"ready":23,"space":3}]},
+		{"kind":"produce","capacity":80,"used":78,"held":1,"items":[
+			{"id":"onion","label":"Sliced onions","reserve":10,"ready":39,"space":2},
+			{"id":"tomato","label":"Sliced tomatoes","reserve":4,"ready":0,"space":1}]}]
+	attempted=""
+	room.motion.position=inside
+	hud.refresh(s)
+	hud._process(.016)
+	assert(hud.focus.key=="walk-in")
+	key(KEY_E)
+	var panel=hud.picker
+	assert(panel.item=="patty" and panel.count==1 and panel.limit==8 and "2 free" in panel.capacity.text)
+	key(KEY_RIGHT)
+	assert(panel.count==2 and "Other stock" in panel.summary.text)
+	key(KEY_DOWN)
+	assert(panel.take.disabled)
+	key(KEY_E)
+	assert(attempted=="")
+	key(KEY_TAB)
+	assert(panel.item=="tomato" and panel.limit==4)
+	key(KEY_UP)
+	assert(panel.item=="onion" and panel.limit==0)
+	key(KEY_DOWN)
+	panel.maximum.pressed.emit()
+	assert(panel.count==4)
+	s.drawers[1].items[1].reserve=2
+	hud.refresh(s)
+	assert(panel.count==2)
+	key(KEY_E,true)
+	assert(attempted=="")
+	key(KEY_E)
+	assert(attempted=="floor.stock" and attempted_body=={"action":"pick","kind":"produce","item":"tomato","count":2})
+	assert(not is_instance_valid(hud.picker) and room.motion.position==inside)
+	for kind in ["produce","protein"]:
+		s.stockCarry={"kind":kind,"label":"Portions","count":2,"item":"tomato" if kind=="produce" else "patty","workerId":room.local_id}
+		hud.refresh(s)
+		hud._process(.016)
+		key(KEY_E)
+		assert(attempted_body=={"action":"return"})
+		attempted=""
+		var station:Dictionary=hud.events.filter(func(e):return e.key==("prep" if kind=="produce" else "range")).front()
+		hud.events=[station]
+		hud._select(station)
+		assert(attempted=="")
+		if kind=="protein":
+			s.kitchen.burners=[{"workerId":"chef","attended":true,"applianceId":station.applianceId}]
+			assert(hud._grill_in_use(station))
+		approach(station)
+		var standing:=room.motion.position
+		aim(station,standing)
+		assert(hud.focus==station and "Stock" in hud.info.text)
+		key(KEY_E)
+		assert(attempted=="floor.stock" and attempted_body=={"action":"drop"} and room.motion.position==standing)
+		room.motion.position=inside
+	s.erase("stockCarry")
+	hud.refresh(s)
+	hud._process(.016)
+	key(KEY_E)
+	assert(is_instance_valid(hud.picker))
+	attempted=""
+	room.motion.position=Vector2(area.x-1.,area.y)
+	key(KEY_E)
+	assert(attempted=="" and not is_instance_valid(hud.picker))
+	attempted_body={}
+	room.motion.position=original
+	hud.refresh(data)
+	hud._process(.016)
+
+func check_pass_tickets(data:Dictionary) -> void:
+	var s:=data.duplicate(true)
+	var original:=room.motion.position
+	var window:Dictionary=s.layout.objects.filter(func(obj):return obj.definitionId=="pass").front()
+	window.definitionId="expo-pass-heated"
+	var fries:={"sideId":"fries","label":"Fries","hot":true,"needed":1,"ready":0,"cooking":1}
+	s.kitchen.sideOrders=[fries]
+	s.tasks=[{"id":"waiting","activityId":"chef-plate-inspection","challengeKind":"inspect","label":"Plate","phaseIndex":0,
+			"context":{"sideOrders":[fries.duplicate()]}},
+		{"id":"tray","challengeKind":"tray","label":"Deliver","phaseIndex":0,"context":{}}]
+	var course:={"id":"T1/Entree","server":"Jo","table":"T1","course":"Entree","ready":false,"started":true,
+		"dueAt":s.serverTime+20000,"orderedAt":s.serverTime-120000,"items":[]}
+	for step in [["board","prep"],["grill","heat"],["partner","held"],["waiting","plate"],["tray","pass"]]:
+		course.items.append({"taskId":step[0],"stage":step[1],"name":"Steak","seat":course.items.size()+1,
+			"started":true,"ready":step[1]=="pass"})
+	s.kitchen.tickets=[course]
+	hud.refresh(s)
+	var place:Dictionary=hud.events.filter(func(e):return e.key=="pass").front()
+	approach(place)
+	hud._select(place)
+	assert(hud.line_tickets.buttons.keys()==["tray"])
+	assert(hud.line_tickets.styles.front().status.text!="Send")
+	assert(hud.picker.find_children("*","Label",true,false).any(func(l):return l.text.contains("Fries")))
+	assert(course.items.size()==5)
+	s.kitchen.sideOrders=[fries.merged({"ready":1,"cooking":0},true)]
+	hud.refresh(s)
+	assert(hud.line_tickets.buttons.keys()==["waiting","tray"])
+	assert(hud.actions.any(func(b):return b.text=="Plate"))
+	s.tasks=[]
+	hud.refresh(s)
+	assert(not is_instance_valid(hud.line_tickets))
+	key(KEY_ESCAPE)
+	var prep:Dictionary=hud.events.filter(func(e):return e.key=="prep").front()
+	approach(prep)
+	hud._select(prep)
+	assert(hud.line_tickets.buttons.size()==5)
+	key(KEY_ESCAPE)
+	room.motion.position=original
+	hud.refresh(data)
+
+func check_kitchen_stations(data:Dictionary) -> void:
+	var s:=data.duplicate(true)
+	var original:=room.motion.position
+	var counter:Dictionary=s.layout.objects.filter(func(obj):return obj.definitionId=="prep").front()
+	# Keep the fixture's existing model, work side and walls while exercising both station keys.
+	counter.definitionId="prep-table-refrigerated"
+	var stop:={"objectId":"elsewhere","objectIds":["elsewhere",counter.id],"x":0.,"y":0.,"reach":2.}
+	s.tasks=[{"id":"batch","challengeKind":"prep","activityId":"cook-knife-prep","context":{},"stop":stop,
+		"phaseIndex":0,"label":"Prep","ownerRoleId":"cook"}]
+	hud.refresh(s)
+	var prep:Dictionary=hud.events.filter(func(p):return p.get("objectId")==counter.id).front()
+	assert(prep.key=="prep" and prep.title=="Refrigerated prep table" and prep.jobs==s.tasks)
+	approach(prep)
+	assert(hud.can_start(s.tasks[0]))
+	s.tasks=[]
+	hud.refresh(s)
+	hud._select(hud.events.filter(func(p):return p.get("objectId")==counter.id).front())
+	assert(hud.actions.any(func(b):return b.text=="Prep ingredients"))
+	key(KEY_ESCAPE)
+	counter.definitionId="convection-oven"
+	s.kitchen.ovens=[{"id":counter.id,"count":2}]
+	s.kitchen.sideOrders=[{"sideId":"asparagus","label":"Charred asparagus","hot":true,"bakeable":true,"seconds":135,
+		"needed":0,"ready":0,"cooking":0}]
+	s.kitchen.sidePans=[]
+	hud.refresh(s)
+	var oven:Dictionary=hud.events.filter(func(p):return p.get("objectId")==counter.id).front()
+	assert(oven.key=="convection-oven")
+	approach(oven)
+	hud._select(oven)
+	assert(hud.picker.mode=="bake" and hud.picker.choices.size()==4)
+	hud.picker.choices[1].pressed.emit()
+	assert(attempted=="kitchen.side" and attempted_body=={"action":"bake","applianceId":counter.id,"position":1,"count":2,"sideId":"asparagus"})
+	attempted=""
+	attempted_body={}
+	room.motion.position=original
+	key(KEY_ESCAPE)
+	hud.refresh(data)
+	hud._process(.016)
+
+func check_clean_loads(data:Dictionary) -> void:
+	var s:=data.duplicate(true)
+	var original:=room.motion.position
+	s.tasks=[]
+	for i in 3:
+		s.tasks.append({"id":"clean-"+str(i),"label":"Store clean dishes","challengeKind":"rack",
+			"phaseIndex":0,"ownerRoleId":"dishwasher","context":{"cleanup":"storage","cleanLoad":[i]}})
+	s.tasks[0].claimedByCharacterId="another-worker"
+	hud.refresh(s)
+	var pit:Dictionary=hud.events.filter(func(e):return e.key=="dish-machine").front()
+	assert(pit.jobs.size()==1 and pit.jobs[0].id=="clean-1")
+	assert(hud.events.filter(func(e):return e.jobs.any(func(j):return j.id.begins_with("clean-"))).size()==1)
+	approach(pit)
+	hud._select(pit)
+	var pickups:=func():return hud.actions.filter(func(b):return b.text=="Pick up clean dishes")
+	assert(pickups.call().size()==1)
+	s.tasks[1].claimedByCharacterId="second-worker"
+	hud.refresh(s)
+	assert(pickups.call().size()==1)
+	started=""
+	pickups.call().front().pressed.emit()
+	assert(started=="clean-2")
+	s.tasks[1].erase("claimedByCharacterId")
+	s.tasks[2].claimedByCharacterId=room.local_id
+	s.tasks[2].context.cleanCarried=true
+	hud.refresh(s)
+	pit=hud.events.filter(func(e):return e.key=="dish-machine").front()
+	hud._select(pit)
+	assert(pickups.call().is_empty())
+	assert(hud.picker.find_children("*","Label",true,false).any(func(l):return l.text=="Return clean dishes to storage"))
+	key(KEY_ESCAPE)
+	var storage:Dictionary=hud.events.filter(func(e):return e.key in ["pass","service-station"] and e.jobs.any(func(j):return j.id=="clean-2")).front()
+	approach(storage)
+	hud._select(storage)
+	started=""
+	hud.actions.filter(func(b):return b.text=="Store clean dishes").front().pressed.emit()
+	assert(started=="clean-2")
+	started=""
+	room.motion.position=original
+	hud.refresh(data)
+
+func check_dumpster(data:Dictionary) -> void:
+	var s:=data.duplicate(true)
+	var original:=room.motion.position
+	var bin:Dictionary=s.layout.dumpster.target
+	var stand:Array=bin.stand
+	var tile:=Vector2((stand[0]+stand[2])*.5,(stand[1]+stand[3])*.5)
+	var away:=tile-Vector2(bin.dx,bin.dy)*1.65
+	s.tasks=[{"id":"carried-bag","label":"Take out trash","challengeKind":"trash","phaseIndex":0,
+		"claimedByCharacterId":room.local_id,"context":{"canId":"can","trashBag":true,"bagCarried":true}}]
+	hud.refresh(s)
+	var place:Dictionary=hud.events.filter(func(e):return e.key=="dumpster").front()
+	var click:=InputEventMouseButton.new()
+	click.button_index=MOUSE_BUTTON_LEFT
+	click.pressed=true
+	attempted=""
+	aim(place,away)
+	assert(hud._hover().get("key")=="dumpster" and not hud._in_reach(place) and not hud.focus)
+	hud._input(click)
+	assert(attempted=="" and not is_instance_valid(hud.picker))
+	aim(place,tile)
+	assert(hud.focus.get("key")=="dumpster" and hud.info.text.contains("Take out trash"))
+	hud._input(click)
+	assert(attempted=="floor.unload" and attempted_body=={"bagTaskId":"carried-bag","target":"dumpster"})
+	assert(not is_instance_valid(hud.picker))
+	attempted=""
+	room.motion.position=away
+	hud._input(click)
+	assert(attempted=="")
+	aim(place,tile)
+	hud.refresh(data)
+	hud._input(click)
+	assert(attempted=="")
+	room.motion.position=original
+
+func check_table_actions(data:Dictionary) -> void:
+	var s:=data.duplicate(true)
+	var original:=room.motion.position
+	var party:Dictionary=s.parties.front()
+	for step in [["server-contextual-greeting",0,"Greet"],["server-contextual-greeting",1,"Take Drink Order"],
+			["server-seat-order",0,"Take Order"],["server-seat-order",1,"Take Order"]]:
+		var id:="%s-%d"%[step[0],step[1]]
+		s.tasks=[{"id":id,"partyId":party.id,"activityId":step[0],"phaseIndex":step[1],
+			"challengeKind":"order","label":"Contextual greeting" if step[0]=="server-contextual-greeting" else "Seat order",
+			"context":{"conversation":true}}]
+		hud.refresh(s)
+		var table:Dictionary=hud.events.filter(func(e):return e.party==party.id).front()
+		approach(table)
+		hud._select(table)
+		var choices:=hud.actions.filter(func(button):return button.text==step[2])
+		assert(choices.size()==1,"Missing table action "+step[2])
+		choices.front().pressed.emit()
+		assert(started==id)
+		started=""
+	room.motion.position=original
+	hud.refresh(data)
+
+func use_place(place:Dictionary) -> void:
+	approach(place)
+	hud.events=[place]
+	aim(place,room.motion.position)
+	assert(hud.focus==place)
+	key(KEY_E)
+
+func check_discard(data:Dictionary) -> void:
+	var s:=data.duplicate(true)
+	var original:=room.motion.position
+	var ticket:={"id":"tray","partyId":s.parties.front().id,"label":"Meal","challengeKind":"tray",
+		"phaseIndex":1,"activityId":"server-delivery-seat-match","claimedByCharacterId":room.local_id,"context":{}}
+	var cans:Array=s.cleanup.cans
+	assert(cans.size()>=2)
+	var sort:={"id":"scrape","challengeKind":"trash","label":"Sort waste","phaseIndex":0,
+		"context":{"canId":cans[0].id,"worldPosition":{"x":cans[0].x,"y":cans[0].y}}}
+	s.tasks=[ticket,sort]
+	for context in [{},{"handedOut":[0,2]},{"recook":true,"reorderStage":"deliver"},
+			{"drinkOnly":true,"drinkCarried":true,"freePour":true,"drinkLabel":"Orange"}]:
+		ticket.context=context
+		ticket.phaseIndex=0 if context.get("drinkCarried") else 1
+		sort.claimedByCharacterId="coworker" if context.get("recook") else null
+		hud.refresh(s)
+		var places:Array=hud.events.filter(func(e):return e.get("canId"))
+		assert(places.size()==cans.size())
+		if context.is_empty():
+			# With all other fixtures enabled, every real bin must be aimable.
+			for place in places:
+				var found:=false
+				for cell in room.iso.coworkers.cells:
+					var here:=Vector2(cell)+Vector2(.5,.5)
+					var distance:=here.distance_to(Vector2(place.point.x,place.point.z)*2.)
+					if distance<.7 or distance>2.35:continue
+					aim(place,here)
+					if hud.focus.get("canId")==place.canId:
+						found=true
+						break
+				assert(found,"Can hidden by a nearby station: "+place.canId)
+		for place in places:
+			use_place(place)
+			assert(hud.actions.front().text=="Discard tray contents")
+			assert(hud.actions.size()==(2 if place.canId==cans[0].id and not sort.claimedByCharacterId else 1))
+			key(KEY_E)
+			assert(not is_instance_valid(hud.picker) and not started)
+			assert(attempted=="floor.discard" and attempted_body=={"taskId":"tray","canId":place.canId})
+			attempted=""
+	# The click must still be valid if the worker moved or the task expired.
+	var can:Dictionary=hud.events.front()
+	use_place(can)
+	room.motion.position=Vector2(-10,-10)
+	key(KEY_E)
+	assert(not attempted and not is_instance_valid(hud.picker))
+	var point:=Vector2(can.point.x,can.point.z)*2.
+	var wall:={"x":point.x-.5,"y":point.y-.5,"edge":"west","openingType":"solid"}
+	s.layout.walls.append(wall)
+	aim(can,point-Vector2.RIGHT)
+	key(KEY_E)
+	assert(not hud.focus and not attempted and not is_instance_valid(hud.picker))
+	s.layout.walls.pop_back()
+	use_place(can)
+	s.tasks=[sort]
+	hud.refresh(s)
+	assert(not is_instance_valid(hud.picker) and not attempted)
+	hud._discard(can.canId,"tray")
+	assert(not attempted)
+	# A tray waiting at the pass, someone else's tray and practice food
+	# should leave the existing sort action alone.
+	s.tasks=[sort,ticket]
+	for context in [{},{"practice":true},{"guestChallenge":true},{"handedOut":[1,2]},{"recook":true}]:
+		ticket.context=context
+		ticket.phaseIndex=1 if context else 0
+		ticket.claimedByCharacterId="coworker" if context.get("recook") else room.local_id
+		hud.refresh(s)
+		assert(not hud.events.any(func(e):return e.get("trayId")))
+		use_place(hud.events.filter(func(e):return e.get("canId")).front())
+		assert(hud.actions.size()==1 and hud.actions.front().text=="Sort waste")
+		key(KEY_ESCAPE)
+	room.motion.position=original
+	hud.refresh(data)
+
+func check_destinations(data:Dictionary) -> void:
+	var s:=data.duplicate(true)
+	var original:=room.motion.position
+	var party:Dictionary=s.parties.front()
+	var correct:Dictionary=hud.events.filter(func(e):return e.party==party.id).front()
+	var wrong:Dictionary=hud.events.filter(func(e):return e.get("preview")).front()
+	var ticket:={"id":"tray","partyId":party.id,"label":"Meal","challengeKind":"tray","phaseIndex":0,
+		"context":{"writtenTableId":wrong.objectId,"ticketLabel":"T42","guestCount":4}}
+	s.tasks=[ticket]
+	hud.refresh(s)
+	var window:Dictionary=hud.events.filter(func(e):return e.key=="pass").front()
+	approach(window)
+	hud._select(window)
+	assert(hud.actions.any(func(b):return b.text.contains("T42") and not b.text.contains("guests")))
+	key(KEY_ESCAPE)
+	ticket.phaseIndex=1
+	ticket.claimedByCharacterId=room.local_id
+	for place in [wrong,correct]:
+		hud.refresh(s)
+		var target:Dictionary=hud.events.filter(func(e):return e.get("objectId")==place.objectId).front()
+		use_place(target)
+		assert(is_instance_valid(hud.picker) and not started and not attempted)
+		assert(hud.actions.front().text=="Deliver food" and root.gui_get_focus_owner()==hud.actions.front())
+		assert(hud.actions.filter(func(button):return button.text=="Deliver food").size()==1)
+		key(KEY_E)
+		assert(not is_instance_valid(hud.picker))
+		if place==wrong:
+			assert(started=="" and attempted=="table.redirect" and attempted_body=={"taskId":"tray"})
+		else:assert(started=="tray" and attempted=="")
+		attempted=""
+		started=""
+	for context in [{"handedOut":[0,2]},{"recook":true,"reorderStage":"deliver"},{"drinkOnly":true,"drinkCarried":true}]:
+		ticket.context=context
+		hud.refresh(s)
+		use_place(hud.events.filter(func(e):return e.party==party.id).front())
+		if not context.get("drinkOnly"):
+			assert(is_instance_valid(hud.picker) and hud.actions.front().text=="Deliver food")
+			hud.actions.front().pressed.emit()
+		assert(not is_instance_valid(hud.picker) and started=="tray" and not attempted)
+		started=""
+	# A replacement follows the original party to both ends of joined tables.
+	party.tables=[{"tableObjectId":correct.objectId},{"tableObjectId":wrong.objectId}]
+	ticket.context={"recook":true,"reorderStage":"deliver","writtenTableId":correct.objectId}
+	ticket.stop={"tableIds":[correct.objectId,wrong.objectId],"x":correct.point.x*2.,"y":correct.point.z*2.,"reach":correct.reach}
+	hud.refresh(s)
+	use_place(hud.events.filter(func(e):return e.get("objectId")==wrong.objectId).front())
+	assert(hud.can_start(ticket) and hud.actions.front().text=="Deliver food")
+	key(KEY_E)
+	assert(started=="tray" and not attempted)
+	started=""
+	ticket.claimedByCharacterId="coworker"
+	hud.refresh(s)
+	use_place(hud.events.filter(func(e):return e.party==party.id).front())
+	assert(is_instance_valid(hud.picker) and not started and not attempted)
+	assert(not hud.actions.any(func(b):return b.text=="Deliver food"))
+	key(KEY_ESCAPE)
+	room.motion.position=original
+	hud.refresh(data)
+
+func check_free_pour(data:Dictionary) -> void:
+	var s:=data.duplicate(true)
+	var original:=room.motion.position
+	var party:Dictionary=s.parties.front()
+	s.pourMenu=[{"id":"orange","label":"Orange fizz"},{"id":"lime","label":"Lime soda"}]
+	s.tasks=[{"id":"unmade","partyId":party.id,"label":"Drinks","challengeKind":"pour",
+		"phaseIndex":0,"context":{"deliverGlass":true}}]
+	hud.refresh(s)
+	var bar:Dictionary=hud.events.filter(func(e):return e.key=="service-station").front()
+	use_place(bar)
+	assert(hud.fountain_in_reach()==bar.objectId and hud.picker.position.x<32.)
+	assert(hud.actions.size()==2 and hud.actions[1].text=="Lime soda")
+	hud.actions[1].pressed.emit()
+	assert(attempted=="floor.pour" and attempted_body=={"drink":"lime"} and not started)
+	attempted=""
+	await check_fountain(bar)
+	var lime:={"id":"lime","state":"open","label":"Drinks","phaseIndex":0,"challengeKind":"tray","partyId":null,
+		"context":{"drinkOnly":true,"freePour":true,"pouredBy":room.local_id,"drinkLabel":"Lime soda","drinkTray":2}}
+	var orange:=lime.duplicate(true)
+	orange.id="orange"
+	orange.context.drinkLabel="Orange fizz"
+	orange.context.drinkTray=3
+	var other:=lime.duplicate(true)
+	other.id="another"
+	other.context.pouredBy="another"
+	s.tasks=[other,lime]
+	hud.refresh(s)
+	approach(bar)
+	assert(hud.open_drinks())
+	assert(not hud.actions.any(func(b):return b.text.begins_with("Load tray")))
+	assert(hud.actions.any(func(b):return b.text.contains("2 × Lime soda")))
+	s.tasks.append(orange)
+	hud.refresh(s)
+	assert(hud.actions.front().text=="Load tray  ·  5 drinks")
+	assert(hud.actions.front().tooltip_text=="2 × Lime soda\n3 × Orange fizz")
+	assert(hud.actions[1].text=="Orange fizz")
+	assert(hud.actions.any(func(b):return b.text.contains("3 × Orange fizz")))
+	var stale:Button=hud.actions.front()
+	s.tasks.pop_back()
+	hud.refresh(s)
+	stale.pressed.emit()
+	assert(not started and not attempted and not hud.actions.any(func(b):return b.text.begins_with("Load tray")))
+	s.tasks.append(orange)
+	hud.refresh(s)
+	hud.actions.front().pressed.emit()
+	assert(not is_instance_valid(hud.picker) and started=="lime" and drink_loads==["orange"] and not lime.has("drinkLoads"))
+	started=""
+	assert(hud.open_drinks())
+	hud.actions.filter(func(b):return b.text.contains("3 × Orange fizz")).front().pressed.emit()
+	assert(started=="orange" and drink_loads.is_empty())
+	started=""
+	var large:=lime.duplicate(true)
+	large.id="large"
+	large.context.drinkTray=14
+	assert(hud._drink_batch([orange,lime,large])=={"ids":["lime","large"],"count":16})
+	assert(hud._drink_batch([orange,large]).is_empty())
+	large.state="claimed"
+	assert(hud._drink_batch([lime,large]).is_empty())
+	var job:={"id":"loose","label":"Drinks","phaseIndex":1,"challengeKind":"tray","partyId":null,
+		"claimedByCharacterId":room.local_id,"context":{"drinkOnly":true,"freePour":true,
+		"drinkLabel":"Lime soda","drinkCarried":true,"seatPlan":{"seats":[],"targets":[],"sides":[]}}}
+	s.tasks=[job,job.duplicate(true)]
+	s.tasks[1].id="second"
+	hud.refresh(s)
+	var target:Dictionary=hud.events.filter(func(e):return e.party==party.id).front()
+	use_place(target)
+	assert(not is_instance_valid(hud.picker) and not started and attempted=="table.serve")
+	assert(attempted_body=={"taskId":"loose","objectId":target.objectId})
+	attempted=""
+	s.tasks[1].partyId=party.id
+	s.tasks[1].context.handedOut=[1,0]
+	hud.refresh(s)
+	use_place(hud.events.filter(func(e):return e.party==party.id).front())
+	assert(not is_instance_valid(hud.picker) and not attempted and started=="second")
+	started=""
+	room.motion.position=original
+	hud.refresh(data)
+
+func check_fountain(bar:Dictionary) -> void:
+	var camera:=preload("res://scripts/fountain_camera.gd").new()
+	var controls:=preload("res://scripts/fountain_pour.gd").new()
+	var lens:=room.iso.lens
+	var before:=lens.global_transform
+	var fov:=lens.fov
+	var near_plane:=lens.near
+	var processing:=room.is_processing()
+	dialog_open=true
+	room.set_process(false)
+	room.set_meta("overhead_grill",true)
+	assert(camera.begin(room,bar.objectId,Rect2(296,182,1008,498)))
+	assert(camera.cup.get_parent()==room.iso.placed[bar.objectId])
+	camera.update(.41)
+	assert(camera.settled and not lens.global_transform.is_equal_approx(before))
+	var logged:=[]
+	root.add_child(controls)
+	controls.size=root.get_visible_rect().size
+	controls.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	controls.played.connect(func(inputs):logged.append(inputs))
+	var recipe:={"kind":"pour","variant":2,"target":1200,"tolerance":130,"sequence":[],
+		"recipe":{"ml":240,"phase":0},"mix":{"slots":[0],"parts":[{"label":"Lime soda","ml":240,"msPerMl":5,"color":"7bc838"}]}}
+	controls.setup(recipe,0)
+	controls.bind_fountain(camera)
+	controls._process(0.)
+	var tap:Button=controls.buttons.front()
+	var tap_position:=camera.point(1)
+	assert(tap.visible and tap.get_global_rect().has_point(tap_position))
+	assert(controls.get_global_rect().encloses(tap.get_global_rect()))
+	assert(not camera.liquid.visible and not camera.stream.visible and camera.band.visible)
+	tap.button_down.emit()
+	await create_timer(.15).timeout
+	var start:float=camera.liquid.scale.y
+	assert(camera.stream.visible and camera.liquid.visible and start>0.)
+	await create_timer(.37).timeout
+	assert(camera.liquid.scale.y>start and camera.liquid.scale.y<camera.HEIGHT)
+	var rim:Vector2=room.iso.get_global_transform_with_canvas()*room.iso.project_to_floor(camera.cup.to_global(Vector3.UP*camera.HEIGHT))
+	assert(absf(rim.x-tap_position.x)<14. and rim.y>tap_position.y)
+	assert(is_equal_approx(camera.liquid.scale.y+camera.stream.scale.y,camera.SPOUT-camera.BOTTOM))
+	await capture("fountain-proof")
+	tap.button_up.emit()
+	await process_frame
+	assert(logged.size()==1 and logged[0][0]==0 and logged[0][1]>=350)
+	assert(not camera.stream.visible and camera.liquid.visible)
+	controls.free()
+	camera.finish()
+	assert(not is_instance_valid(camera.cup) and not camera.active and lens.global_transform.is_equal_approx(before))
+	assert(is_equal_approx(lens.fov,fov) and is_equal_approx(lens.near,near_plane))
+	room.remove_meta("overhead_grill")
+	room.set_process(processing)
+	dialog_open=false
 
 func check_doorway() -> void:
 	assert(not room.iso.passages.is_empty())
@@ -61,6 +947,12 @@ func check_doorway() -> void:
 	room.motion.position=previous
 	room.look_pitch=-.20
 func _initialize() -> void:
+	root.unfocusable=true
+	if DisplayServer.get_name()!="headless":
+		# Windows may constrain an offscreen window. Render the whole 16:9
+		# HUD to its design viewport even when the native window is smaller.
+		root.content_scale_mode=Window.CONTENT_SCALE_MODE_VIEWPORT
+		root.content_scale_size=Vector2i(1600,900)
 	run.call_deferred()
 func show_guest_care() -> void:
 	pass
@@ -69,9 +961,11 @@ func capture(label:String) -> void:
 	if DisplayServer.get_name()=="headless":return
 	await RenderingServer.frame_post_draw
 	var dir:=ProjectSettings.globalize_path("res://../../run/models")
+	if OS.has_environment("RRO_HUD_CAPTURE_DIR"):dir=OS.get_environment("RRO_HUD_CAPTURE_DIR")
 	assert(root.get_texture().get_image().save_png(dir.path_join(label+".png"))==OK)
 func run() -> void:
 	create_timer(17.).timeout.connect(quit.bind(1))
+	check_mouse_bounds()
 	var data:Dictionary=JSON.parse_string(FileAccess.get_file_as_string(OS.get_cmdline_user_args()[0])).active
 	var panel:=Panel.new()
 	root.add_child(panel)
@@ -79,7 +973,7 @@ func run() -> void:
 	room.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	room.local_id=data.presences[0].characterId
 	room.set_snapshot(data)
-	assert(room.toggle_iso())
+	assert(room.enable_3d())
 	room.enable_visits(room.local_id)
 	room.floor_hud=hud
 	room.add_child(hud)
@@ -92,28 +986,53 @@ func run() -> void:
 	hud.shift_toggle.pressed.connect(func():hud.shift_strip.visible=not hud.shift_strip.visible)
 	hud.setup(self,room,panel)
 	assert(not panel.visible)
+	if DisplayServer.get_name()!="headless":
+		# The offscreen window can receive a delayed focus loss or a live
+		# mouse event midway through a replay. Only inject fixture inputs.
+		hud.set_process_input(false)
+		process_frame.connect(func():
+			if hud.app_active!=synthetic_focus:
+				hud._notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN if synthetic_focus else Node.NOTIFICATION_APPLICATION_FOCUS_OUT))
 	await check_look(true)
+	check_badge_projection()
+	await check_cached_meters()
 	assert(room.first_person and room.iso.lens.projection==Camera3D.PROJECTION_PERSPECTIVE)
 	key(KEY_V)
 	room.iso.refresh_camera()
 	assert(room.first_person and room.iso.lens.projection==Camera3D.PROJECTION_PERSPECTIVE)
 	assert(hud.events.size()>=4)
+	await check_direction(data)
+	await check_switch(data)
+	await check_pos(data)
+	check_table_actions(data)
+	check_destinations(data)
+	check_discard(data)
+	await check_free_pour(data)
+	check_clean_loads(data)
+	check_dumpster(data)
+	check_stock(data)
+	check_pass_tickets(data)
+	check_kitchen_stations(data)
 	assert(not preload("res://scripts/sound.gd").EFFECTS.has("step"))
 	await check_doorway()
+	check_exit()
 	var stand:=hud.events.filter(func(e):return e.key=="host-stand")
 	assert(not stand.is_empty())
 	var seated:=data.duplicate(true)
-	seated.hostStand={"rotation":[{"id":"server","name":"Ada","turns":1}],
+	seated.hostStand={"rotation":[{"id":"server","name":"Ada","turns":1,"sectionIndex":0}],
+		"floorTables":[{"tableObjectId":data.parties[0].tableObjectId,"label":"T7","seats":4,"sat":true,"blocked":false,
+			"serverId":"server","serverName":"Ada","sectionIndex":0,"partyId":data.parties[0].id}],
 		"tables":[{"tableLabel":"T7","serverId":"server","serverName":"Ada","greeterId":null,"greetedBy":null}]}
 	hud.refresh(seated)
 	approach(stand.front())
 	hud._select(stand.front())
-	assert(hud.picker.find_children("*","Label",true,false).any(func(label):return label.text=="T7   ·   Ada   ·   Waiting"))
+	assert(hud.picker.find_children("*","Label",true,false).any(func(label):return label.text=="Sat"))
 	var welcomed:=seated.duplicate(true)
 	welcomed.hostStand.tables[0].greeterId="helper"
 	welcomed.hostStand.tables[0].greetedBy="Cole"
 	hud.refresh(welcomed)
-	assert(hud.picker.find_children("*","Label",true,false).any(func(label):return label.text=="T7   ·   Ada   ·   Cole"))
+	assert(hud.picker.find_children("*","Label",true,false).any(func(label):return label.text=="Sat"))
+	assert(not hud.picker.find_children("*","Label",true,false).any(func(label):return "Cole" in label.text or "Waiting" in label.text))
 	key(KEY_ESCAPE)
 	var empty:=data.duplicate(true)
 	var top:String=empty.parties[0].tableObjectId
@@ -206,8 +1125,10 @@ func run() -> void:
 	await check_look(false)
 	room.visits_blocked=false
 	await check_look(true)
+	synthetic_focus=false
 	hud._notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
 	await check_look(false)
+	synthetic_focus=true
 	hud._notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
 	await check_look(true)
 	var dest:Vector3=room.iso.map_size.x*.5*Vector3.RIGHT+room.iso.map_size.y*.5*Vector3.BACK
@@ -218,5 +1139,90 @@ func run() -> void:
 	assert(not room.iso.actors[room.local_id].actor.visible)
 	await capture("career-first-person")
 	assert(not panel.visible)
-	print("Verified floor HUD, first-person lock, doorway clicks, silent movement, Escape, menu, rejected wash, dialogs and focus changes")
+	await check_faces(data)
+	print("Verified floor HUD, face labels, missed interaction hints, first-person lock, offscreen cursor safety, doorway clicks, silent movement, Escape, menu, rejected wash, dialogs and focus changes")
 	quit()
+
+func aim_face(actor,from:Vector2,local:=Vector3(0.,1.615,.12)) -> void:
+	aim({"point":hud.face_name.head_pose(actor)*local},from)
+
+func check_faces(data:Dictionary) -> void:
+	# Freeze only the world animation for repeatable head turns and occlusion.
+	var view=room.iso
+	view.set_process(false)
+	for group in [view.coworkers.crew,view.diners.guests]:
+		for entry in group.values():entry.actor.hide()
+	var slot:Dictionary=data.dutySlots.filter(func(row):return row.get("npc") and view.coworkers.crew.has(row.id)).front()
+	var staff=view.coworkers.crew[slot.id].actor
+	var diner=view.diners.guests.values().front().actor
+	var from:=Vector2(8.,7.)
+	staff.position=Vector3(4.,0.,1.9)
+	staff.rotation=Vector3.ZERO
+	staff.pose(0,0.)
+	staff.show()
+	aim_face(staff,from)
+	assert(hud.face_name.visible and hud.face_name.text==slot.npc.name)
+	if DisplayServer.get_name()!="headless":await capture("employee-face")
+	aim({"point":staff.position+Vector3.UP*.84},from)
+	assert(not hud.face_name.visible)
+	aim_face(staff,from,Vector3(0.,1.724,.087))
+	assert(not hud.face_name.visible)
+	staff.rotation.y=PI
+	aim_face(staff,from,Vector3(0.,1.615,-.105))
+	assert(not hud.face_name.visible)
+	staff.rotation.y=0.
+	staff.orient("Head",Basis(Vector3.UP,.45))
+	aim_face(staff,from)
+	assert(hud.face_name.visible and hud.face_name.text==slot.npc.name)
+	var walls:Array=room.snapshot.layout.walls
+	room.snapshot.layout.walls=[{"x":8,"y":5,"edge":"north","openingType":"solid"}]
+	aim_face(staff,from)
+	assert(not hud.face_name.visible)
+	room.snapshot.layout.walls=walls
+	var cabinet:=Node3D.new()
+	view.dressing.add_child(cabinet)
+	var wood:=MeshInstance3D.new()
+	wood.mesh=BoxMesh.new()
+	cabinet.add_child(wood)
+	cabinet.position=Vector3(4.,1.2,2.8)
+	view.placed["test-blocker"]=cabinet
+	aim_face(staff,from)
+	assert(not hud.face_name.visible)
+	cabinet.position.y=.15
+	aim_face(staff,from)
+	assert(hud.face_name.visible)
+	view.placed.erase("test-blocker")
+	cabinet.free()
+	diner.show()
+	diner.position=Vector3(4.,0.,2.72)
+	diner.rotation=Vector3(0.,PI,0.)
+	diner.pose(0,0.)
+	aim_face(staff,from)
+	assert(not hud.face_name.visible)
+	diner.rotation.y=0.
+	aim_face(diner,from)
+	assert(hud.face_name.visible and hud.face_name.text=="Customer")
+	if DisplayServer.get_name()!="headless":await capture("customer-face")
+	# A player at the same position should be identified by the public name
+	# the shift already exposes, whichever seat or role they have.
+	var guest_id=view.diners.guests.keys().front()
+	var guest:Dictionary=view.diners.guests[guest_id]
+	view.diners.guests.erase(guest_id)
+	view.actors["visitor"]={"actor":diner}
+	var player:={"name":"Rory Chen","characterId":"visitor","kind":"guest"}
+	room.snapshot.presences.append(player)
+	aim_face(diner,from)
+	assert(hud.face_name.visible and hud.face_name.text==player.name)
+	player.kind="employee"
+	aim_face(diner,from)
+	assert(hud.face_name.visible and hud.face_name.text==player.name)
+	# Guests have a free pointer and can aim off the centre of the screen.
+	diner.position.x+=.27
+	var cursor:Vector2=view.project_to_floor(hud.face_name.head_pose(diner)*Vector3(0.,1.615,.12))
+	assert(cursor.distance_to(hud.size*.5)>50. and hud.face_name.identify(room,cursor)==player.name)
+	view.actors.erase("visitor")
+	room.snapshot.presences.pop_back()
+	view.diners.guests[guest_id]=guest
+	dialog_open=true
+	hud._process(.016)
+	assert(not hud.face_name.visible)

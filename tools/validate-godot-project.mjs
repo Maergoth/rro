@@ -36,11 +36,18 @@ function validateBalanced(source, label) {
     if (quote) {
       if (escaped) { escaped = false; continue; }
       if (character === "\\") { escaped = true; continue; }
-      if (character === quote) quote = "";
+      if (source.startsWith(quote, index)) {
+        index += quote.length - 1;
+        quote = "";
+      }
       continue;
     }
     if (character === "#") { comment = true; continue; }
-    if (character === '"' || character === "'") { quote = character; continue; }
+    if (character === '"' || character === "'") {
+      quote = source.startsWith(character.repeat(3), index) ? character.repeat(3) : character;
+      index += quote.length - 1;
+      continue;
+    }
     if (opening.has(character)) stack.push({ character, index });
     else if (pairs[character]) {
       const found = stack.pop();

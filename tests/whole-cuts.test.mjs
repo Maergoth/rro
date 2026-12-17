@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
+import {mkdtempSync,rmSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
 import test from "node:test";
 import {signup} from "../dist/server/auth.js";
 import {loadContent} from "../dist/server/content.js";
@@ -8,8 +11,13 @@ import {orderTotals} from "../dist/server/guest-experience.js";
 import {LiveService} from "../dist/server/live-service.js";
 import {setMenu} from "../dist/server/menu.js";
 import {portionCuts} from "../dist/server/protein-prep.js";
+import {takeCut} from "../dist/server/pans.js";
+import {trashCounts} from "../dist/server/trash-cans.js";
+import {recipeProtein} from "../dist/server/protein-cuts.js";
+import {catalog} from "../dist/server/menu-board.js";
 import {availableMains,consumeProtein,orderProteins,prepForCourse,proteinStock,takeWhole} from "../dist/server/protein-stock.js";
 import {shelf} from "../dist/server/freshness.js";
+import {pantry,prepToOrder,storeIngredient,produce} from "../dist/server/pantry.js";
 import {batchChallenge} from "../dist/server/visual-tasks.js";
 import {visualAnswer} from "./visual-inputs.mjs";
 import {PREP_MS} from "../dist/server/shift-prep.js";
@@ -60,7 +68,10 @@ function kitchen(t){
 test("whole prices save 20% and mixed shipments keep packages separate until sliced",t=>{
   const {buy,stock,owner,cook,hire}=kitchen(t);
   const chef=hire("PrepChef","chef"),before=stock();
-  assert.equal(before.catalog.length,3);
+  for(const item of catalog.filter(i=>i.kind==="main")){
+    const protein=recipeProtein(item.base,{variations:{[item.base]:item.id},prices:{}});
+    assert.ok(before.catalog.some(c=>c.protein===protein),item.id+" needs a drawer");
+  }
   for(const [id,wholeCents] of [["patty",500],["steak",1400],["medallion",2200]]){
     const row=before.catalog.find(c=>c.protein===id);
     assert.ok(row.wholeLabel);
@@ -152,17 +163,114 @@ test("daily NPC packages have no purchase credit and never replenish a player ki
   assert.deepEqual(stock().wholeStock,[]);
 });
 
-test("curved swipes count the center of the cut and extreme strokes conserve the entire piece",()=>{
+test("curved swipes count the center, and pieces at least 18% off are discarded before rounding",()=>{
   const curved=portionCuts([[200,152,200],...lines().slice(1)]);
   assert.deepEqual(curved.thicknesses,[-12,12,0,0,0]);
+  for(const sign of [-1,1]){
+    assert.deepEqual(portionCuts(lines(200+sign*35)).thicknesses,[sign*12,-sign*12,0,0,0]);
+    assert.deepEqual(portionCuts(lines(200+sign*36)).thicknesses,[null,null,0,0,0]);
+  }
   for(const a of [-90,0,90])for(const b of [-90,0,90]){
     const sample=lines().map((row,i)=>row.map(x=>x+(i%2?a:b)));
     const result=portionCuts(sample);
     assert.equal(result.thicknesses.length,5);
-    assert.ok(result.thicknesses.every(x=>[-12,-6,0,6,12].includes(x)));
-    assert.equal(result.thicknesses.reduce((n,x)=>n+x,0),0);
+    assert.ok(result.thicknesses.every(x=>[null,-12,-6,0,6,12].includes(x)));
+    assert.equal(result.discarded,result.thicknesses.filter(x=>x===null).length);
     assert.ok(result.accuracy>=0 && result.accuracy<=100);
   }
+});
+
+test("tuna from whole and pre-sliced stock stays separate from salmon and scrapped pieces never reach the drawer",t=>{
+  const {db,live,cook,buy,open}=kitchen(t);
+  buy(cart([whole("tuna"),ready("tuna"),ready("salmon")]));
+  const {slice,view}=open();
+  const packet=slice("tuna",lines(164));
+  const result=live.handleCommand(cook,packet);
+  assert.deepEqual(result.thicknesses,[null,null,0,0,0]);
+  assert.equal(result.discarded,2);
+  assert.deepEqual(live.handleCommand(cook,packet),result);
+  assert.deepEqual(live.handleCommand(cook,{...packet,id:randomUUID()}),result);
+  assert.deepEqual(trashCounts(db,packet.shiftId),{sink:0,prep:2,pass:0});
+  assert.equal(db.prepare("SELECT trash FROM shift_cleanup WHERE shift_id=?").get(packet.shiftId).trash,2);
+  const snap=view();
+  assert.equal(units(snap,"tuna"),0);
+  assert.deepEqual(snap.proteinDrawer.filter(b=>b.protein==="tuna"),[
+    {protein:"tuna",thickness:0,handCut:false,portions:1},
+    {protein:"tuna",thickness:0,handCut:true,portions:3}]);
+  assert.equal(portions(snap.proteinDrawer,"salmon"),1);
+});
+
+test("plant portions soil hands gradually on the board and at the grill, raw seafood requires a wash",t=>{
+  const {db,live,cook,buy,open,house}=kitchen(t);
+  buy(cart([whole("tofu"),whole("tuna")]));
+  const {slice,shiftId}=open();
+  const state=()=>db.prepare("SELECT soil,reason FROM shift_hygiene WHERE shift_id=? AND worker=?")
+    .get(shiftId,cook.characterId);
+  live.handleCommand(cook,slice("tofu"));
+  assert.equal(state().soil,12);
+  const meal={menuId:"special",course:1,board:{variations:{special:"tofu"},prices:{}}};
+  const load=()=>takeCut(db,house.id,meal,0,{worker:cook.characterId,shift:shiftId,at:Date.now()});
+  load();
+  load();
+  assert.equal(state().soil,24);
+  assert.equal(state().reason,"Produce prep");
+  live.handleCommand(cook,slice("tuna"));
+  assert.equal(state().soil,100);
+  assert.equal(state().reason,"Raw seafood");
+});
+
+test("daily prep nets shared cuts, garnishes, deliveries, actual yield and sold plates without counting refires",t=>{
+  const {db,live,house,owner,cook,stock,buy,open}=kitchen(t);
+  setMenu(db,house.id,owner.characterId,{mains:["house","special"],bulk:false,
+    dailySales:{house:9,special:5,tasting:99,tomato:0},variations:{house:"salmon",special:"salmon-honey"}});
+  const initial=buy(cart([whole("salmon"),ready("salmon",2),{ingredient:"tomato",portions:3}]));
+  assert.deepEqual(initial.prepTargets.proteins.salmon,{target:14,sold:0,remaining:14,ready:2,inbound:0,needed:12});
+  assert.equal(initial.prepTargets.ingredients.tomato.needed,11);
+  assert.equal(initial.prepTargets.ingredients.basil.needed,5);
+  assert.equal(initial.prepTargets.ingredients.onion.target,0);
+  buy(cart([ready("salmon",3),{ingredient:"tomato",portions:5},whole("salmon")],"rush"));
+  buy(cart([ready("salmon",10)],"standard"));
+  const {view,slice,shiftId}=open();
+  assert.equal(view().prepTargets.proteins.salmon.inbound,3);
+  assert.equal(view().prepTargets.ingredients.tomato.needed,6);
+  live.handleCommand(cook,slice("salmon",lines(164)));
+  assert.equal(stock().prepTargets.proteins.salmon.needed,6);
+  db.prepare(`INSERT INTO parties(id,service_shift_id,size,state,service_phase,created_at)
+    VALUES('fish-order',?,1,'dining','cook-heat-control',?)`).run(shiftId,Date.now());
+  consumeProtein(db,house.id,"salmon",0,false);
+  prepForCourse(db,shiftId,"house",1,1);
+  for(const recook of [false,true]){
+    const id=live.createTask(shiftId,"cook-heat-control","fish-order",null,{menuId:"house",proteinUsed:"salmon",recook});
+    db.prepare("UPDATE service_tasks SET state='completed',completed_at=? WHERE id=?").run(Date.now(),id);
+  }
+  const {prepTargets}=stock();
+  assert.deepEqual(prepTargets.proteins.salmon,{target:14,sold:1,remaining:13,ready:4,inbound:3,needed:6});
+  assert.deepEqual(prepTargets.ingredients.tomato,{target:14,sold:1,remaining:13,ready:2,inbound:5,needed:6});
+  t.mock.timers.tick(3_600_000);
+  assert.deepEqual(stock().prepTargets.proteins.salmon,{target:14,sold:1,remaining:13,ready:7,inbound:0,needed:6});
+  t.mock.timers.tick(12*3_600_000);
+  assert.equal(stock().prepTargets.proteins.salmon.sold,0);
+});
+
+test("daily prep includes standalone hot starters, adds each paired starter once and ignores disabled dishes",t=>{
+  const {db,house,owner,stock}=kitchen(t);
+  const save=change=>setMenu(db,house.id,owner.characterId,{bulk:false,...change});
+  const onMenu=()=>stock().catalog.filter(c=>c.menuId).map(c=>c.menuId);
+  const tomatoes=()=>stock().prepTargets.ingredients.tomato.target;
+  save({mains:["house"],starters:["tomato"],dailySales:{house:4,tomato:25,tasting:3}});
+  assert.equal(tomatoes(),29);
+  assert.deepEqual(onMenu(),["house"]);
+  save({mains:["house","tasting"]});
+  assert.equal(tomatoes(),32);
+  save({mains:["house","tasting"],dailySales:{tomato:0}});
+  assert.equal(tomatoes(),7);
+  save({mains:["house","tasting"],starters:[]});
+  assert.equal(tomatoes(),4);
+  save({mains:["special"],starters:[],variations:{house:"salmon",special:"salmon-honey"}});
+  assert.deepEqual(onMenu(),["special"]);
+  assert.equal(tomatoes(),10);
+  assert.equal(stock().prepTargets.proteins.salmon.target,10);
+  assert.ok(stock().catalog.some(c=>c.protein==="patty" && !c.menuId));
 });
 
 test("a server covering prep turns one loin into five actual thicknesses and retries never slice twice",t=>{
@@ -232,7 +340,7 @@ test("the earliest valid input wins the last whole package, regardless of packet
   for(const worker of [cook,owner]){
     const snap=view(worker);
     assert.equal(units(snap,"medallion"),0);
-    assert.deepEqual(snap.proteinDrawer.map(row=>({...row})),[{protein:"medallion",thickness:0,portions:5}]);
+    assert.deepEqual(snap.proteinDrawer.map(row=>({...row})),[{protein:"medallion",thickness:0,handCut:true,portions:5}]);
   }
 });
 
@@ -416,17 +524,139 @@ test("batch accuracy determines usable yield and waste, oldest portions go first
     assert.throws(()=>live.handleCommand(owner,{...command,id:randomUUID()}),{status:409});
   }
   assert.throws(()=>live.handleCommand(owner,batch(0)),{status:409});
+  assert.deepEqual(trashCounts(db,shiftId),{sink:0,prep:3,pass:0});
   assert.equal(find(stock()).wastedCents,60);
-  assert.equal(find(stock()).expiring,2);
+  assert.equal(find(stock()).expiring,14,"the entire pan uses the earliest date");
+  assert.equal(find(stock()).batches.length,1);
   assert.deepEqual(prepForCourse(db,shiftId,"house",1,1),{preparedUsed:1,prepNeeds:[],ingredientCredits:[25]});
-  assert.equal(find(stock()).expiring,1);
+  assert.equal(find(stock()).expiring,13);
   t.mock.timers.tick(6*day-minute);
-  assert.equal(find(stock()).portions,12);
-  assert.equal(find(stock()).wastedCents,85);
+  assert.equal(find(stock()).portions,0);
+  assert.equal(find(stock()).wastedCents,325);
+  assert.equal(trashCounts(db,shiftId).prep,3,"offline spoilage must not overflow a closed kitchen");
   t.mock.timers.tick(minute);
   assert.equal(find(stock()).portions,0);
   assert.equal(find(stock()).wastedCents,325);
-  assert.deepEqual(prepForCourse(db,shiftId,"house",1,1),{preparedUsed:0,prepNeeds:[0],ingredientCredits:[0]});
+  assert.deepEqual(prepForCourse(db,shiftId,"house",1,1),{preparedUsed:0,prepNeeds:[0],prepMissing:[1],ingredientCredits:[0]});
+});
+
+test("a to-order trim hits the prep bin once and never counts a second time on retry",t=>{
+  const {db,house,buy,open}=kitchen(t);
+  buy(cart([pack("tomato",2)]));
+  const {shiftId}=open();
+  const ticket=prepForCourse(db,shiftId,"house",1,1);
+  const finish=()=>prepToOrder(db,house.id,ticket,Date.now(),61,shiftId);
+  assert.equal(finish()[0].trim,2);
+  assert.deepEqual(finish(),[]);
+  assert.deepEqual(trashCounts(db,shiftId),{sink:0,prep:2,pass:0});
+});
+
+test("ticket prep uses one pack, serves only the shortage and leaves the rest for later orders",t=>{
+  const {db,house,live,cook,buy,stock,open}=kitchen(t);
+  buy(cart([tray("tomato"),pack("tomato",2),ready("patty",3)]));
+  const {shiftId,admit,view}=open();
+  db.prepare("UPDATE service_shifts SET seating_limit=0 WHERE id=?").run(shiftId);
+  admit();
+  db.prepare(`INSERT INTO parties(id,service_shift_id,size,state,service_phase,created_at)
+    VALUES('prep-order',?,2,'ordering','server-seat-order',?)`).run(shiftId,Date.now());
+  db.prepare(`INSERT INTO party_orders(party_id,menu_id,order_cents,quantity,offered_json)
+    VALUES('prep-order','house',1000,2,'["house"]')`).run();
+  live.advanceParty("prep-order","server-seat-order");
+  const prep=()=>view().tasks.find(t=>t.activityId==="cook-knife-prep" && t.partyId==="prep-order");
+  const taskId=prep().id;
+  assert.equal(find(view()).portions,0);
+  live.handleCommand(cook,{shiftId,id:randomUUID(),type:"task.claim",payload:{taskId,visual:true}});
+  const command={shiftId,id:randomUUID(),type:"task.action",payload:{taskId,phase:0,inputs:visualAnswer(prep().challenge)}};
+  const result=live.handleCommand(cook,command);
+  assert.deepEqual(live.handleCommand(cook,command),result);
+  assert.equal(result.producePrep.length,1);
+  const [batch]=result.producePrep;
+  assert.equal(batch.portions,5);
+  assert.equal(batch.used,1);
+  assert.equal(batch.left,4);
+  const heat=db.prepare("SELECT context_json FROM service_tasks WHERE party_id='prep-order' AND activity_id='cook-heat-control'")
+    .all().map(r=>JSON.parse(r.context_json));
+  assert.deepEqual(heat.map(c=>c.ingredientCents),[25,25]);
+  assert.equal(find(stock()).whole,1);
+  assert.equal(find(stock()).portions,4);
+  assert.deepEqual(prepForCourse(db,shiftId,"house",1,2,false,2),{preparedUsed:4,prepNeeds:[],ingredientCredits:[50,50]});
+  assert.equal(find(view()).portions,0);
+});
+
+test("a late batch fills a pending order before it cuts another pack, including extra slices",t=>{
+  const {db,house,buy,live,cook,stock,open}=kitchen(t);
+  buy(cart([tray("tomato"),pack("tomato",2)]));
+  const {shiftId}=open();
+  const ticket=prepForCourse(db,shiftId,"house",1,2,false,2);
+  assert.deepEqual(ticket.prepMissing,[3]);
+  live.handleCommand(cook,{shiftId,id:randomUUID(),type:"kitchen.prep",payload:{ingredient:"tomato",
+    runId:randomUUID(),inputs:visualAnswer(batchChallenge(shiftId,"Tomato"))}});
+  assert.deepEqual(prepToOrder(db,house.id,ticket,Date.now(),100),[]);
+  assert.deepEqual(ticket.ingredientCredits,[50,50]);
+  assert.equal(ticket.preparedUsed,4);
+  assert.equal(find(stock()).whole,1);
+  assert.equal(find(stock()).portions,2);
+});
+
+test("produce pans roll at local midnight and preserve the oldest expiry even if older stock is cut later",t=>{
+  const {db,house,stock,buy,open}=kitchen(t);
+  const region=db.prepare("SELECT id FROM regions WHERE id='jp-kanto'").get().id;
+  db.prepare("UPDATE restaurants SET region_id=? WHERE id=?").run(region,house.id);
+  buy(cart([pack("tomato",2)]));
+  const {shiftId}=open();
+  const item=produce.find(p=>p.ingredient==="tomato");
+  const first=Date.UTC(2027,3,17,14,59);
+  t.mock.timers.tick(first-Date.now());
+  storeIngredient(db,house.id,null,item,0,2,first);
+  assert.equal(find(stock()).batches[0].date,"2027-04-17");
+  t.mock.timers.tick(minute);
+  storeIngredient(db,house.id,null,item,0,3,Date.now());
+  const food=find(stock());
+  assert.deepEqual(food.batches.map(b=>[b.date,b.today,b.quantity]),[["2027-04-17",false,2],["2027-04-18",true,3]]);
+  const ticket=prepForCourse(db,shiftId,"house",1,6);
+  const [batch]=prepToOrder(db,house.id,ticket,Date.now(),100);
+  assert.equal(batch.date,"2027-04-18");
+  assert.ok(batch.expiresAt<food.batches[1].expiresAt);
+  storeIngredient(db,house.id,null,item,0,2,Date.now());
+  assert.deepEqual(find(stock()).batches,[{date:batch.date,expiresAt:batch.expiresAt,expiresOn:batch.expiresOn,quantity:6,today:true}]);
+});
+
+test("legacy ready produce gets one date per pan without refreshing or duplicating stock on restart",t=>{
+  const dir=mkdtempSync(join(tmpdir(),"rro-produce-"));
+  const file=join(dir,"legacy.sqlite");
+  let db=createDatabase(file,registry);
+  t.after(()=>{db.close();rmSync(dir,{recursive:true,force:true});});
+  const {id}=db.prepare("SELECT id FROM restaurants WHERE region_id='us-mid-atlantic' LIMIT 1").get();
+  db.exec("ALTER TABLE ingredient_lots DROP COLUMN prep_day");
+  const first=shelf("tomato").discardAt(Date.UTC(2027,3,16,16));
+  for(const [n,expires,whole] of [[3,first,0],[5,first+minute,0],[7,first+day,0],[2,first+4*day,1]])
+    db.prepare(`INSERT INTO ingredient_lots(restaurant_id,ingredient,quantity,expires_at,whole,unit_cents)
+      VALUES(?,'tomato',?,?,?,25)`).run(id,n,expires,whole);
+  for(let i=0;i<2;i++){
+    db.close();
+    db=createDatabase(file,registry);
+    const item=find({pantry:pantry(db,id)});
+    assert.equal(item.whole,2);
+    assert.equal(item.portions,15);
+    assert.deepEqual(item.batches.map(b=>[b.quantity,b.date,b.expiresAt]),[[8,"2027-04-16",first],[7,"2027-04-17",first+day]]);
+  }
+});
+
+test("failed swipes and depleted packs never issue free surplus or double-credit a ticket",t=>{
+  const {db,buy,open,stock,house}=kitchen(t);
+  buy(cart([pack("tomato")]));
+  const {shiftId}=open();
+  const failed=prepForCourse(db,shiftId,"house",1,1);
+  assert.deepEqual(prepToOrder(db,house.id,failed,Date.now(),0),[]);
+  assert.equal(find(stock()).whole,1);
+  const large=prepForCourse(db,shiftId,"house",1,6);
+  const [portion]=prepToOrder(db,house.id,large,Date.now(),100);
+  assert.equal(portion.left,0);
+  assert.deepEqual(large.ingredientCredits,[25,25,25,25,25,0]);
+  assert.equal(large.preparedUsed,5);
+  assert.equal(find(stock()).whole,0);
+  assert.equal(find(stock()).portions,0);
+  assert.deepEqual(prepToOrder(db,house.id,large,Date.now(),100),[]);
 });
 
 test("expired hand cuts protect only existing commitments until service ends",t=>{
@@ -447,6 +677,58 @@ test("expired hand cuts protect only existing commitments until service ends",t=
   t.mock.timers.tick(minute);
   assert.equal(portions(stock().stock,"steak"),0);
   assert.equal(stock().meatDates.find(r=>r.protein==="steak").wasted,5);
+});
+
+test("an older three-cut kitchen keeps its paid lots and hand-cut flags across upgrade",t=>{
+  const dir=mkdtempSync(join(tmpdir(),"rro-cuts-"));
+  const file=join(dir,"legacy.sqlite");
+  let db=createDatabase(file,registry);
+  t.after(()=>{db.close();rmSync(dir,{recursive:true,force:true});});
+  const {id}=db.prepare("SELECT id FROM restaurants WHERE status='active' LIMIT 1").get();
+  // This fixture predates both per-lot drawer allocations and the carry foreign keys.
+  db.exec(`DROP TABLE stock_carries; DROP TABLE kitchen_drawers;
+    ALTER TABLE protein_lots DROP COLUMN drawer_qty; ALTER TABLE ingredient_lots DROP COLUMN drawer_qty`);
+  for(const table of ["protein_lots","protein_whole_lots","protein_prep_runs"]){
+    const before=db.prepare("SELECT sql FROM sqlite_schema WHERE name=?").get(table).sql;
+    const narrow=before.replace(/protein IN \([^)]+\)/,"protein IN ('steak','medallion','patty')");
+    db.exec(`ALTER TABLE ${table} RENAME TO old_${table}; ${narrow}; DROP TABLE old_${table}`);
+  }
+  db.prepare(`INSERT INTO protein_lots(restaurant_id,protein,thickness,portions,unit_cents,expires_at,hand_cut)
+    VALUES(?,'steak',-6,3,350,123456789,1)`).run(id);
+  db.exec("ALTER TABLE protein_whole_lots DROP COLUMN expires_at");
+  db.prepare(`INSERT INTO protein_whole_lots(restaurant_id,protein,units,whole_cents) VALUES(?,'patty',2,500)`).run(id);
+  db.close();
+  db=createDatabase(file,registry);
+  assert.deepEqual({...db.prepare("SELECT * FROM protein_lots WHERE restaurant_id=?").get(id)},
+    {id:1,restaurant_id:id,order_id:null,protein:"steak",thickness:-6,portions:3,unit_cents:350,expires_at:123456789,reserved:0,hand_cut:1,drawer_qty:0});
+  assert.ok(db.prepare("PRAGMA table_info(ingredient_lots)").all().some(c=>c.name==="drawer_qty"));
+  assert.ok(db.prepare("PRAGMA foreign_key_list(stock_carries)").all().some(f=>f.table==="protein_lots"));
+  assert.equal(db.prepare("SELECT units FROM protein_whole_lots WHERE restaurant_id=?").get(id).units,2);
+  assert.ok(db.prepare("SELECT expires_at FROM protein_whole_lots WHERE restaurant_id=?").get(id).expires_at>Date.now());
+  db.prepare("INSERT INTO protein_lots(restaurant_id,protein,thickness,portions,unit_cents) VALUES(?,'tuna',0,1,350)").run(id);
+  assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(),[]);
+});
+
+test("an upgraded NPC kitchen adds its actual menu cuts once without replacing spent stock",t=>{
+  const {db}=kitchen(t);
+  const {id}=db.prepare("SELECT id FROM restaurants WHERE is_npc=1 AND status='active' AND owner_character_id IS NULL LIMIT 1").get();
+  db.prepare(`INSERT INTO restaurant_menus(restaurant_id,mains_json,bulk,board_json)
+    VALUES(?,'["house"]',0,'{"variations":{"house":"tuna"},"prices":{}}')
+    ON CONFLICT(restaurant_id) DO UPDATE SET board_json=excluded.board_json`).run(id);
+  const stock=()=>proteinStock(db,id);
+  const tuna=()=>portions(stock().stock,"tuna");
+  assert.ok(tuna()>0);
+  takeWhole(db,id,"steak");
+  db.prepare("DELETE FROM protein_lots WHERE restaurant_id=? AND protein IN ('tuna','steak')").run(id);
+  db.prepare("DELETE FROM protein_whole_lots WHERE restaurant_id=? AND protein='tuna'").run(id);
+  db.prepare("UPDATE npc_protein_deliveries SET menu_seeded=0 WHERE restaurant_id=?").run(id);
+  const count=tuna();
+  assert.ok(count>0);
+  assert.equal(portions(stock().stock,"steak"),0);
+  assert.equal(units(stock(),"steak"),2);
+  assert.ok(units(stock(),"tuna")>0);
+  consumeProtein(db,id,"tuna");
+  assert.equal(tuna(),count-1);
 });
 
 test("upgrading a stocked NPC kitchen seeds missing ingredients without refilling meat",t=>{

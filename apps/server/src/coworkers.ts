@@ -5,10 +5,14 @@ import {beginWash,hands,interruptWash} from "./hygiene.js";
 import {npcServerId} from "./host-rotation.js";
 import {trayContents} from "./service-pass.js";
 import type {Escort} from "./host-service.js";
+import {CARRY_SPACE,drawerView,pickStock,dropStock,returnStock} from "./drawers.js";
+import type {freeBurner} from "./burners.js";
+import type {sideStatus} from "./side-batches.js";
 
 type Seat={id:string,roleId:string,slotIndex:number,staffing:string};
 type Station={x:number;y:number;reach:number};
-type Haul={destination:string;load?:number[];canId?:string;origin?:Station};
+type StockRun={house:string;kind:"protein"|"produce";item:string;count:number;ready:number;destinationId:string;carry?:ReturnType<typeof pickStock>};
+type Haul={destination:string;load?:number[];canId?:string;origin?:Station;stock?:StockRun};
 type WorkRoute={stop:string;spot?:Station;applianceId?:string;arrived?:number;waiting?:number;workMs?:number;
   escort?:{partyId:string;seatingAt?:number};
   pickup?:string;returning?:boolean;tray?:{id:string;meal:Details;ctx:Details};haul?:Haul};
@@ -16,6 +20,56 @@ type Pan={applianceId:string;turning:boolean};
 type Assignment={id:string;activityId:string;tableObjectId:string|null;until:number;route?:WorkRoute};
 export type Worker=Assistant & {slot:string;roleId:string;homeRoleId:string};
 type Candidate={id:string;party_id:string|null;activity_id:string;created_at:number;updated_at:number;due_at:number;priority:number;context_json:string;phase_index?:number};
+
+type SideAction={action:"prep"|"start"|"bake"|"finish";sideId?:string;id?:string;count?:number;applianceId?:string;position?:number};
+type SideWork=Candidate & {sideJob:SideAction};
+
+// These are short-lived routes, never a second set of tickets or rewards.
+// Recompute from the actual order deficit after each pan or plate changes,
+// so a human can start or take a side off heat while the cook walks over.
+export function sideWork({sideOrders,sidePans,ovens}:ReturnType<typeof sideStatus>,now:number,operators:Map<string,string>,
+  findBurner:()=>ReturnType<typeof freeBurner>,allowStarts:boolean){
+  const routes:SideWork[]=[];
+  const preparing=new Set<string>();
+  const add=(id:string,sideJob:SideAction,priority:number)=>{
+    routes.push({id:"side/"+id,sideJob,activity_id:sideJob.action==="prep"?"kitchen.side-prep":"kitchen.side-heat",
+      priority,party_id:null,context_json:"{}",created_at:now,updated_at:0,due_at:now+60_000});
+  };
+  for(const pan of sidePans){
+    if(!pan.hot && pan.state==="cooking")preparing.add(pan.workerId);
+    if(!pan.hot || pan.state!=="cooking" || operators.has(pan.applianceId))continue;
+    // Leave a player a chance to finish their own pan before stepping in.
+    if(now<pan.readyAt+(pan.workerId.startsWith("npc:")?0:15_000))continue;
+    add("finish/"+pan.id,{action:"finish",id:pan.id,applianceId:pan.applianceId},190);
+  }
+  if(!allowStarts)return {routes,preparing};
+  const rack=ovens.flatMap(o=>Array.from({length:o.count},(_,i)=>({applianceId:o.id,position:i+1})))
+    .find(r=>!sidePans.some(p=>p.state==="cooking" && p.applianceId===r.applianceId && p.position===r.position));
+  let free:ReturnType<typeof freeBurner>|null|undefined;
+  for(const side of sideOrders){
+    const count=Math.min(4,side.needed-side.cooking-side.ready);
+    if(count<=0)continue;
+    const {sideId}=side;
+    if(!side.hot){
+      add("prep/"+sideId,{action:"prep",sideId,count},90);
+      continue;
+    }
+    if(side.bakeable && rack){
+      add("start/"+sideId,{action:"bake",sideId,count,...rack},95);
+      continue;
+    }
+    if(free===undefined){
+      try{free=findBurner();}
+      catch(error){
+        if(!(error instanceof ApiError) || error.status!==409)throw error;
+        free=null;
+      }
+    }
+    if(free)add("start/"+sideId,{action:"start",sideId,count,
+      applianceId:free.burnerObjectId,position:free.burnerPosition},95);
+  }
+  return {routes,preparing};
+}
 
 // The same worker can juggle heat and prep, but cannot simultaneously
 // complete an entire backlog of fresh tickets on consecutive ticks.
@@ -61,14 +115,14 @@ function carryRoute(db:Database,shift:string,task:Candidate,c:Details):WorkRoute
 function serverRoute(task:Candidate,c:Details,table:string,guests:number):WorkRoute{
   if(task.activity_id==="server-beverage-discovery")return {stop:"service-station"};
   if(task.activity_id!==delivery)return {stop:table};
-  const pickup=c.drinkOnly?"service-station":"pass";
+  const pickup=c.barWell?c.barWell+":pickup":c.drinkOnly?"service-station":"pass";
   const {drinkId,drinkOnly,includeDrink,menuId,quantity,tomato,extra,servingDetails,omitTomato}=c;
   const contents=trayContents(c,guests);
   // Only the visible contents of a loaded tray travel to clients. Seat
   // targets, conversation cues, and scoring rules remain on the ticket.
   return {stop:pickup,pickup,tray:{id:task.id,
     meal:{menuId,quantity,tomato,extra,side:c.orderSide},
-    ctx:{drinkId,drinkOnly,includeDrink,servingDetails,omitTomato,...contents,npcGlasses:contents.drinks.length}}};
+    ctx:{drinkId,drinkOnly,includeDrink,servingDetails,omitTomato,barWell:c.barWell,...contents,npcGlasses:contents.drinks.length}}};
 }
 
 function workRoute(task:Candidate,c:Details,table:string|null,guests:number,spot?:Station|string):WorkRoute|undefined{
@@ -77,6 +131,7 @@ function workRoute(task:Candidate,c:Details,table:string|null,guests:number,spot
   if(spot)return {stop:task.id,spot:{x:spot.x,y:spot.y,reach:spot.reach}};
   switch(task.activity_id){
     case "cook-knife-prep":return {stop:"prep"};
+    case "kitchen.side-prep":return {stop:"prep"};
     case "cook-heat-control":return {stop:"range"};
     case "chef-plate-inspection":return {stop:"pass"};
     case "host-busser-arrival-dialogue":{
@@ -179,12 +234,14 @@ export function needsRelief(task:Candidate,now:number,staffed:boolean){
 export class Coworkers{
   private crews=new Map<string,Map<string,Assistant>>();
   private assignments=new Map<string,Map<string,Assignment>>();
+  private handoffs=new Map<string,Map<string,{party:string;activity:string;at:number}>>();
   private blocked=new Map<string,Map<string,number>>();
   private watches=new Map<string,Map<string,Pan>>();
   constructor(private db:Database){}
   close(shift:string){
     this.crews.delete(shift);
     this.assignments.delete(shift);
+    this.handoffs.delete(shift);
     this.blocked.delete(shift);
     this.watches.delete(shift);
   }
@@ -193,6 +250,7 @@ export class Coworkers{
       const venue=this.db.prepare("SELECT id,is_npc,concept,build_width,build_height FROM restaurants WHERE id=?").get(house);
       this.crews.set(shift,substitutes(venue as Parameters<typeof substitutes>[0],slots));
       this.assignments.set(shift,new Map());
+      this.handoffs.set(shift,new Map());
       this.blocked.set(shift,new Map());
     }
     const roster=this.crews.get(shift)!;
@@ -200,7 +258,12 @@ export class Coworkers{
     const cover=new Map(this.db.prepare("SELECT id,cover_role FROM duty_slots WHERE service_shift_id=? AND cover_role IS NOT NULL")
       .all(shift).map(r=>[String(r.id),String(r.cover_role)]));
     for(const seat of slots){
-      if(seat.staffing!=="npc"){this.assignments.get(shift)!.delete(seat.id);continue;}
+      if(seat.staffing!=="npc"){
+        const jobs=this.assignments.get(shift)!;
+        if(jobs.get(seat.id)?.route?.haul?.stock?.carry)returnStock(this.db,shift,npcServerId(seat.id));
+        jobs.delete(seat.id);
+        continue;
+      }
       const person=roster.get(seat.roleId+"/"+seat.slotIndex);
       const roleId=cover.get(seat.id)??seat.roleId;
       if(person)workers.push({...person,roleId,homeRoleId:seat.roleId,slot:seat.id,
@@ -219,14 +282,16 @@ export class Coworkers{
         return {...p,busy:cooking.has(p.slot) || carrying || leading,carrying,...(leading?{leading}:{})};
       });
   }
-  assign(shift:string,house:string,slot:string,roleId:string){
+  assign(shift:string,house:string,slot:string,roleId:string,hasBar=false){
     const person=this.floor(shift,house).find(p=>p.slot===slot);
     if(!person)throw new ApiError(409,"Choose an NPC on this shift.");
-    if(!["server","chef","cook","host-busser","dishwasher"].includes(roleId))throw new ApiError(400,"Choose a floor job.");
+    if(!["server","chef","cook","host-busser","dishwasher","bartender"].includes(roleId))throw new ApiError(400,"Choose a floor job.");
+    if(roleId==="bartender" && !hasBar && person.homeRoleId!=="bartender")
+      throw new ApiError(409,"A working bar with a clear pickup aisle is required.");
     if(this.leading(shift,slot))throw new ApiError(409,"Wait for them to seat the party.");
     if(this.loaded(shift,slot)){
       const haul=this.assignments.get(shift)?.get(slot)?.route?.haul;
-      const item=haul?(haul.load?"clean dishes":"trash bag"):"tray";
+      const item=haul?(haul.stock?"ingredients":haul.load?"clean dishes":"trash bag"):"tray";
       throw new ApiError(409,"Wait for them to put down the "+item+".");
     }
     if(person.busy)throw new ApiError(409,"They have food on the grill.");
@@ -234,6 +299,7 @@ export class Coworkers{
     this.db.prepare("UPDATE duty_slots SET cover_role=? WHERE service_shift_id=? AND id=? AND staffing='npc'")
       .run(roleId===person.homeRoleId?null:roleId,shift,slot);
     this.assignments.get(shift)?.delete(slot);
+    this.handoffs.get(shift)?.delete(slot);
     return {slot,roleId,name:person.name};
   }
   display(shift:string,person:Worker){
@@ -244,7 +310,8 @@ export class Coworkers{
     if(hot && (hot.turning || !job))return {name:person.name,level:person.level,roleId:person.roleId,
       activityId:hot.turning?"cook-heat-control":null,tableObjectId:null,applianceId:hot.applianceId};
     const haul=job && route?.haul && !route.pickup
-      ?route.haul.load?{cleanTaskId:job.id,cleanLoad:route.haul.load}:{trashTaskId:job.id,trashBag:true}
+      ?route.haul.stock?{stockCarry:route.haul.stock.carry}
+        :route.haul.load?{cleanTaskId:job.id,cleanLoad:route.haul.load}:{trashTaskId:job.id,trashBag:true}
       :undefined;
     return {name:person.name,level:person.level,roleId:person.roleId,activityId:job?.activityId??null,tableObjectId:job?.tableObjectId??null,
       ...(escort?{leadingPartyId:escort.partyId,...(escort.seatingAt!=null?{seatingAt:escort.seatingAt}:{})}:{}),
@@ -264,6 +331,42 @@ export class Coworkers{
   }
   working(shift:string,slot:string){
     return this.assignments.get(shift)?.get(slot)?.id;
+  }
+  stayAtPrep(shift:string,slot:string,now:number){
+    this.assignments.get(shift)!.set(slot,{id:"side/cold/"+slot,activityId:"kitchen.side-prep",
+      tableObjectId:null,until:now,route:{stop:"prep"}});
+  }
+  // A runner is assigned a route, not a new paid task. Reserve nothing
+  // until the worker reaches the shelf. Only actual tickets can displace
+  // another ingredient from a full drawer.
+  restock(shift:string,house:string,person:Worker,now:number,needs:Set<string>,topUp:boolean,
+      destination:(kind:StockRun["kind"])=>string|undefined,opening=false){
+    const team=this.assignments.get(shift)!;
+    if(team.has(person.slot))return false;
+    const blocked=this.blocked.get(shift)!;
+    for(const drawer of drawerView(this.db,house)){
+      const {kind}=drawer;
+      if(drawer.held || [...team.values()].some(job=>job.route?.haul?.stock?.kind===kind))continue;
+      for(const item of drawer.items){
+        if(!item.reserve)continue;
+        const id="stock/"+kind+"/"+item.id;
+        if((blocked.get(id)??0)>now)continue;
+        const urgent=needs.has(item.id);
+        // Build a buffer for the first wave before the doors open. During
+        // service a single dwindling item should be enough to justify a trip.
+        if(!urgent && (!topUp || item.ready>(opening?5:1)))continue;
+        const room=urgent?drawer.capacity-item.ready*item.space:drawer.capacity-drawer.used;
+        const count=Math.min(item.reserve,Math.floor(Math.min(CARRY_SPACE,room)/item.space),urgent?6:(opening?8:4)-item.ready);
+        if(count<1)continue;
+        const destinationId=destination(kind);
+        if(!destinationId)break;
+        const stock:StockRun={house,kind,item:item.id,count,ready:item.ready,destinationId};
+        team.set(person.slot,{id,activityId:"kitchen.stock",tableObjectId:null,until:now,
+          route:{stop:"walkIn",pickup:"walkIn",workMs:workTime(3000,person.level),haul:{stock,destination:kind==="protein"?"range":"prep"}}});
+        return true;
+      }
+    }
+    return false;
   }
   // Washing is personal work. It doesn't reserve the next order, so a
   // teammate can collect it while this worker is away at the sink.
@@ -297,19 +400,28 @@ export class Coworkers{
     const team=this.assignments.get(shift);
     if(team)for(const [slot,work] of team)if(work.id===task)team.delete(slot);
   }
+  // Let the person who just poured a round pick it up, and the person who
+  // put it down take that party's first order. This preference expires
+  // after the next two crew ticks. It neither claims nor completes work.
+  continues(shift:string,slot:string,candidate:Candidate,now:number){
+    const last=this.handoffs.get(shift)?.get(slot);
+    return !!last && last.party===candidate.party_id && last.activity===candidate.activity_id &&
+      candidate.created_at>=last.at && now-last.at<=2000;
+  }
   // Leave work available until a worker picks up a load or leads a party.
   // Higher skill notices impending deadlines and pickups earlier.
   plan<T extends Candidate>(shift:string,person:Worker,available:T[],now:number,base:(t:T)=>number,at?:(stop:string)=>boolean,
-    station?:(t:T,c:Details)=>Station|string|undefined){
+    station?:(t:T,c:Details)=>Station|string|undefined,admit?:(task:T)=>boolean){
     const team=this.assignments.get(shift)!;
     const blocked=this.blocked.get(shift)!;
     for(const [key,until] of blocked)if(now>=until)blocked.delete(key);
     const current=team.get(person.slot);
     const held=available.find(t=>t.id===current?.id);
-    if(current && held && held.updated_at<=now && current.until>=held.updated_at){
+    const stock=current?.route?.haul?.stock;
+    if(current && (stock || (held && held.updated_at<=now && current.until>=held.updated_at))){
       const route=current.route;
       if(route && at){
-        if(route.applianceId){
+        if(route.applianceId && held){
           // Another cook may have started the last free burner on this
           // appliance in the time it took us to walk to it.
           const free=station?.(held,{});
@@ -330,14 +442,16 @@ export class Coworkers{
           // doorway. Walk a loaded tray back before releasing the ticket.
           if(loaded(route) && !route.returning){
             if(route.haul){
-              route.stop=route.haul.origin?held.id:"dish-machine";
+              route.stop=stock?"walkIn":route.haul.origin?current.id:"dish-machine";
+              delete route.applianceId;
               if(route.haul.origin)route.spot=route.haul.origin;
-            }else route.stop=route.tray?.ctx.drinkOnly?"service-station":"pass";
+            }else route.stop=route.tray?.ctx.barWell?route.tray.ctx.barWell+":pickup":route.tray?.ctx.drinkOnly?"service-station":"pass";
             route.returning=true;
             delete route.waiting;
             return;
           }
-          blocked.set(held.id,now+20_000);
+          if(stock?.carry)returnStock(this.db,shift,npcServerId(person.slot));
+          blocked.set(current.id,now+20_000);
           team.delete(person.slot);
           return;
         }
@@ -346,17 +460,48 @@ export class Coworkers{
         if(route.escort && route.stop===current.tableObjectId)route.escort.seatingAt??=now;
         if(now-route.arrived<Math.max(2000,route.workMs??0))return;
         if(route.escort && route.stop==="host-stand"){
+          if(held && admit && !admit(held)){
+            team.delete(person.slot);
+            return;
+          }
           route.stop=current.tableObjectId!;
           delete route.arrived;
           route.workMs=workTime(seatingMs,person.level);
           return;
         }
         if(route.returning){
-          blocked.set(held.id,now+20_000);
+          if(stock?.carry)returnStock(this.db,shift,npcServerId(person.slot));
+          blocked.set(current.id,now+20_000);
           team.delete(person.slot);
           return;
         }
+        if(stock){
+          const worker=npcServerId(person.slot);
+          try{
+            if(!route.pickup){
+              dropStock(this.db,stock.house,shift,worker);
+              team.delete(person.slot);
+              return;
+            }
+            // A player may have taken or restocked this item during the walk.
+            const drawer=drawerView(this.db,stock.house).find(d=>d.kind===stock.kind);
+            const item=drawer?.items.find(i=>i.id===stock.item);
+            if(!drawer || drawer.held || !item?.reserve || item.ready>stock.ready){
+              team.delete(person.slot);
+              return;
+            }
+            stock.carry=pickStock(this.db,stock.house,shift,worker,stock.kind,stock.item,Math.min(item.reserve,stock.count));
+            route.applianceId=stock.destinationId;
+          }catch(error){
+            if(!(error instanceof ApiError) || error.status!==409)throw error;
+            returnStock(this.db,shift,worker);
+            blocked.set(current.id,now+20_000);
+            team.delete(person.slot);
+            return;
+          }
+        }
         if(route.pickup){
+          if(route.tray?.ctx.barWell)this.db.prepare("UPDATE bar_glasses SET status='carried',slot=NULL WHERE tray=? AND status='ready'").run(current.id);
           route.stop=route.haul?.destination??current.tableObjectId!;
           delete route.pickup;
           delete route.arrived;
@@ -368,16 +513,34 @@ export class Coworkers{
       }
       if(now<current.until)return;
       team.delete(person.slot);
+      if(at && held?.party_id && person.roleId==="server"){
+        const next=held.activity_id==="server-beverage-discovery"?delivery:
+          held.activity_id===delivery && route?.tray?.ctx.drinkOnly?"server-seat-order":undefined;
+        if(next)this.handoffs.get(shift)!.set(person.slot,{party:held.party_id,activity:next,at:now});
+      }
       return held;
     }
     team.delete(person.slot);
-    const candidates=available.filter(t=>!blocked.has(t.id) && ![...team.values()].some(a=>a.id===t.id));
-    // A pending order eventually outranks a *new* high-priority order.
-    // Deliveries outrank another pour while the cooked plate cools.
-    const urgency=(t:T)=>t.priority+Math.min(50,Math.max(0,(5*person.level-(t.due_at-now)/1000)*2))
-      +Math.max(0,now-(t.created_at??t.updated_at)-45_000)/1500
-      +(t.activity_id===delivery?25+person.level*5:0);
-    const pick=candidates.sort((a,b)=>urgency(b)-urgency(a)||a.due_at-b.due_at)[0];
+    if(!available.length)return;
+    const taken=new Set<string>();
+    for(const job of team.values())taken.add(job.id);
+    // Keep the pass moving during a rush of opening drinks. A short
+    // handoff preference saves a return journey. Unbounded aging lets
+    // older work overtake both. Compare each available task only once.
+    let pick:T|undefined,best=-Infinity;
+    for(const t of available){
+      if(blocked.has(t.id) || taken.has(t.id))continue;
+      const followUp=at && this.continues(shift,person.slot,t,now);
+      const hotPickup=at && t.activity_id===delivery && !t.context_json.includes('"drinkOnly":true');
+      const urgency=t.priority+Math.min(50,Math.max(0,(5*person.level-(t.due_at-now)/1000)*2))
+        +Math.max(0,now-(t.created_at??t.updated_at)-45_000)/1500
+        +(followUp?210:0)+(hotPickup?145:0)
+        +(t.activity_id===delivery?25+person.level*5:0);
+      if(!pick || urgency>best || urgency===best && t.due_at<pick.due_at){
+        pick=t;
+        best=urgency;
+      }
+    }
     if(!pick)return;
     const context=JSON.parse(pick.context_json);
     // Never advertise an unseen reorder through the location of a helper.

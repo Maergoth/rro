@@ -32,7 +32,8 @@ test("recipes govern the grill actions and their motor accuracy, including a sim
       assert.equal(c.recipe.action,action);
       const input={grill:90,baste:3,onion:180}[action];
       assert.equal(judgeStep(c,[c.target,input],5000,0).modifier,8);
-      assert.ok(judgeStep(c,[c.target,0],5000,0).modifier<0);
+      if(action==="grill")assert.equal(judgeStep(c,[c.target,0],5000,0).accuracy,100);
+      else assert.ok(judgeStep(c,[c.target,0],5000,0).modifier<0);
       reject(400,()=>judgeStep(c,[c.target,action==="baste"?5:181],5000,0));
     }
   }
@@ -378,6 +379,38 @@ function learn(db, worker, role, skill, ranks = 1) {
     .run(worker.characterId, role, role+"-"+skill, Date.now(), ranks);
 }
 
+test("a risky action rolls quality once without changing the input result",t=>{
+  const {db,ticket,claim,read,send,worker}=crew(t);
+  let chance=.5;
+  t.mock.method(Math,"random",()=>chance);
+  function play(risky,roll){
+    const taskId=ticket("server-menu-interview");
+    const {challenge}=claim(taskId);
+    const action=read(taskId).phase.actions[Number(risky)];
+    const payload={taskId,phase:0,inputs:answer(challenge),action};
+    chance=roll;
+    const key=randomUUID(),result=send("task.action",payload,worker,key);
+    chance=1-roll;
+    assert.deepEqual(send("task.action",payload,worker,key),result);
+    const entry=JSON.parse(db.prepare("SELECT history_json FROM service_tasks WHERE id=?").get(taskId).history_json)[0];
+    assert.equal(entry.critical,result.critical);
+    assert.equal(entry.score,result.score);
+    assert.ok(entry.visual.success && result.success);
+    send("task.release",{taskId});
+    return result;
+  }
+  const normal=play(false,.01);
+  assert.equal(normal.critical,undefined);
+  const same=play(true,.30);
+  assert.equal(same.critical,undefined);
+  assert.equal(same.score,normal.score);
+  const high=play(true,.14999),low=play(true,.15);
+  assert.equal(high.critical,"success");
+  assert.equal(high.score,100);
+  assert.equal(low.critical,"failure");
+  assert.equal(low.score,5);
+});
+
 test("the server judges expensive orders by its clock and starts a fresh timer on the next step", t => {
   const { db, ticket, claim, send, read } = crew(t);
   const taskId = ticket("server-menu-interview");
@@ -459,19 +492,42 @@ test("a pour needs an explicit start, validates elapsed time and accepts each ph
   assert.equal(read(taskId), undefined);
 });
 
+test("a missed sear can be followed immediately by a floor check and a greeting", t=>{
+  const {live,shift,worker,send,ticket,claim,read}=crew(t);
+  const taskId=ticket("cook-heat-control");
+  const {challenge}=claim(taskId);
+  send("kitchen.start",{taskId,phase:0});
+  t.mock.timers.tick(challenge.target);
+  const miss=send("kitchen.turn",{taskId,phase:0,inputs:[0]});
+  assert.equal(miss.success,false);
+  assert.equal(read(taskId).phaseIndex,1);
+  assert.throws(()=>send("task.claim",{taskId:"missing",visual:true}),/not found/);
+  assert.equal(read(taskId).claimedByCharacterId,worker.characterId);
+  const party=live.createParty(shift.id,"npc",null,1);
+  const next=live.createTask(shift.id,"server-contextual-greeting",party,null,{});
+  send("floor.check",{spotId:party});
+  assert.ok(claim(next).claimed);
+  assert.equal(read(taskId).state,"open");
+  assert.equal(read(taskId).phaseIndex,1);
+  assert.equal(read(taskId).scoreTotal,miss.score);
+  assert.equal(read(next).claimedByCharacterId,worker.characterId);
+});
+
 test("release preserves prior work, prevents takeover and cannot downgrade a visual ticket", t => {
   const { send, hire, ticket, read, claim, worker, live, shift } = crew(t);
   const other = hire("Rowan", "server");
   const taskId = ticket("server-tray-route");
   const another = ticket("server-seat-order");
   const first = claim(taskId);
-  reject(409, () => claim(another));
+  reject(400, () => send("task.claim", { taskId:another, visual:"true" }));
+  assert.equal(read(taskId).claimedByCharacterId,worker.characterId);
   reject(409, () => claim(taskId, other));
   reject(409, () => send("task.release", { taskId }, other));
   reject(409, () => send("task.action", { taskId, phase: 0, inputs: answer(first.challenge) }, other));
   const step = send("task.action", { taskId, phase: 0, inputs: answer(first.challenge) });
   const next = read(taskId).challenge;
-  assert.equal(send("task.release", { taskId }).released, true);
+  assert.equal(claim(another).claimed,true);
+  assert.equal(send("task.release",{taskId:another}).released,true);
   const open = read(taskId);
   assert.equal(open.state, "open");
   assert.equal(open.claimedByCharacterId, null);
@@ -489,7 +545,7 @@ test("release preserves prior work, prevents takeover and cannot downgrade a vis
   reject(400, () => send("task.action", { taskId, phase: 2, action: final.phase.actions[1] }));
   const end = send("task.action", { taskId, phase: 2, action: final.phase.actions[1], inputs: answer(final.challenge) });
   assert.equal(end.completed, true);
-  assert.ok(end.score < step.score);
+  assert.equal(end.success,true);
 });
 
 test("unfinished plates cannot advance, slow cleaning has no lateness penalty, and NPCs finish only outstanding phases", t => {
@@ -687,10 +743,10 @@ test("only safety ranks for the ticket's role can halve a miss, even when coveri
   for (const rank of [1,2,3]) {
     db.prepare("INSERT INTO action_perks VALUES(?,?,?) ON CONFLICT(character_id,perk) DO UPDATE SET ranks=excluded.ranks")
       .run(worker.characterId, safety.id, rank);
-    assert.deepEqual(inspect(cook), { ...raw, assist: raw.assist + ` · ${rank}% chance to halve a miss` });
+    assert.deepEqual(inspect(cook), { ...raw, assist: raw.assist + ` · ${rank*10}% chance to halve a miss` });
     assert.deepEqual(inspect(pour), ordinaryPour);
   }
-  // Exercise both outcomes deterministically without rolling actual 1–3% odds.
+  // Exercise both outcomes deterministically without rolling actual 10–30% odds.
   const miss = judgeStep(raw, [0], 2500, 0);
   const softened = judgeStep(raw, [0], 2500, 100);
   assert.equal(softened.softened, true);
@@ -703,21 +759,18 @@ test("sensing checks are per pan, stable on polling, and do not gate hands-on re
     for (const senseRoll of [0,44,45,74,75,99]) {
       const challenge={...base,senseRank,senseRoll};
       for (let tick=0;tick<3;tick++) {
-        assert.equal(panReading(challenge,0,12000+tick,false),senseRoll<threshold?"Ready to turn":"");
-        assert.equal(panReading(challenge,0,12000+tick,true),"Ready to turn");
+        assert.equal(panReading(challenge,0,12000+tick,false),senseRoll<threshold?"Ready to finish":"");
+        assert.equal(panReading(challenge,0,12000+tick,true),"Ready to finish");
       }
     }
   }
 });
 
-test("a quarter turn improves the sear without rescuing a badly timed flip",()=>{
+test("rotation cannot change a sear score or rescue a badly timed finish",()=>{
   const ticket={kind:"sear",target:1500,tolerance:230,sequence:[],timeLimitMs:0};
   const grade=(rotation,duration=1500)=>judgeStep(ticket,[duration,rotation],2000,0);
   assert.equal(grade(90).modifier,8);
-  assert.match(grade(97).outcome,/Crosshatched/);
-  assert.equal(grade(0).modifier,-6);
-  assert.ok(grade(45).modifier>grade(0).modifier);
-  assert.ok(grade(120).modifier<grade(90).modifier);
+  for(const angle of [0,45,97,120])assert.deepEqual(grade(angle),grade(90));
   assert.equal(grade(90,1900).success,false);
   for(const bad of [-1,NaN,181,3.14])reject(400,()=>grade(bad));
 });

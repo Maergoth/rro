@@ -705,5 +705,57 @@
     "contentPackId": "core-hospitality",
     "schemaVersion": 1,
     "fundamentalStatId": "luck"
+  },
+  {
+    "id": "bartender",
+    "label": "Bartender",
+    "icon": "▽",
+    "color": "#bf7cca",
+    "fantasy": "Measure the spirits, blend frozen drinks and send each round to the right server.",
+    "basePayCents": 3200,
+    "primaryGame": "Bar Service",
+    "branches": [
+      {
+        "id": "mixing",
+        "label": "Mixology",
+        "description": "Pour the right amount of each ingredient.",
+        "statId": "dexterity",
+        "secondaryStatId": "intellect"
+      },
+      {
+        "id": "frozen",
+        "label": "Frozen Drinks",
+        "description": "Balance ice and blend time for smooth frozen drinks.",
+        "statId": "intellect",
+        "secondaryStatId": "dexterity"
+      },
+      {
+        "id": "stock",
+        "label": "Bar Stock",
+        "description": "Keep bottles, mixers and glasses within reach.",
+        "statId": "stamina",
+        "secondaryStatId": "intellect"
+      }
+    ],
+    "skills": [],
+    "kind": "base",
+    "parentRoleId": null,
+    "primaryTaskMode": "precision",
+    "employmentMode": "job",
+    "permissions": [],
+    "tags": [
+      "front-of-house",
+      "beverages"
+    ],
+    "attributeWeights": {
+      "stamina": 0.2,
+      "intellect": 0.25,
+      "dexterity": 0.35,
+      "charisma": 0.1,
+      "luck": 0.1
+    },
+    "contentPackId": "core-hospitality",
+    "schemaVersion": 1,
+    "fundamentalStatId": "charisma"
   }
 ]

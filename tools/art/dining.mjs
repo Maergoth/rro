@@ -284,7 +284,7 @@ export function dining(s) {
       if (round) cyl(0, 0, z, width * .5 - inset, h, color);
       else box(0, 0, z, width - inset * 2, depth - inset * 2, h, color, bevel);
     };
-    const span = communal ? [-width * .337, width * .337] : [0];
+    const span = n === 4 ? [-1.17, 1.17] : communal ? [-width * .337, width * .337] : [0];
     if (second && !communal) {
       // The second range uses solid end panels or a fluted disc pedestal.
       if (round) {
@@ -402,6 +402,14 @@ export function dining(s) {
         box(0, a * (depth * .5 - .029), 1.152, width * .75, .052, .021, "#e89c2b", .006);
         for (const b of sides) cyl(a * (width * .5 - .064), b * (depth * .5 - .069), top + .013, .032, .024, "chrome");
       }
+      return;
+    }
+    if (s.mesh && booth && imperial) {
+      // The service surface is level with the other working tables.
+      layer(1.09, .096, 0, finish, .042);
+      layer(1.134, .012, .015, rim, .006);
+      layer(1.144, .006, .043, finish, .003);
+      layer(1.03, .026, -.002, "glow", .012);
       return;
     }
     layer(1.093, .109, 0, finish, .042);
@@ -588,20 +596,25 @@ export function dining(s) {
   if (standalone) {
     chair(0, 0, 0, .87, .855);
   } else if (n === 4) {
-    // A matching pair of low pedestal tables and three loose guest chairs.
+    // Six covers share one continuous top. Two pedestals support the
+    // standard top and leave space for the middle diners' knees.
     group(0, second ? .592 : .616, 0, 0, () => bench(4.79, .694, 3, false));
-    for (const a of sides) group(a * 1.17, -.04, 0, 0, () => table(1.821, .723));
+    group(0, -.12, 0, 0, () => table(4.56, 1.16));
     for (const u of [-1.65, 0, 1.65]) chair(u, -.667, Math.PI, .862, .577);
   } else if (booth) {
-    table(1.496, 1.669);
+    // The 3D five-seat booth has extended benches. Carry its tabletop all
+    // the way out to the end seats and let the game set the live places.
+    const fiveSeat = imperial && s.mesh;
+    if (fiveSeat) table(1.88, 2.844);
+    else table(1.496, 1.669);
     for (const a of sides) {
       const seats = imperial && a === 1 ? 3 : 2;
       group(a * 1.344, 0, 0, -a * quarter, () => bench(1.864, 1.121, seats, a === 1));
-      if (n !== 3 && n !== 19 && !shabby) {
+      if (!fiveSeat && n !== 3 && n !== 19 && !shabby) {
         for (const v of row(seats, 1.56)) setting(a * .492, v, -a * quarter);
       }
     }
-    centerpiece();
+    if (!fiveSeat) centerpiece();
   } else if (cafe) {
     const circular = [17, 49, 50, 51, 227].includes(n);
     table(.946, 1.076, circular);

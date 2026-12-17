@@ -1,0 +1,42 @@
+# Gameplay review and implementation queue
+
+December 15, 2026. Start at the [shift handoff](SHIFT_HANDOFF.md) for venue details, office controls and verification commands. This file links the cross-system decisions and sets the next order of work. The three focused reviews contain the station-level findings and acceptance cases.
+
+- [Front of house](FOH_AUDIT.md) covers host charts, escort, menu placement, spoken orders, notes, POS, checkbacks, handoffs and split checks.
+- [Back of house](BOH_AUDIT.md) covers receiving, storage, prep, cooking, holding, bar equipment, dish flow, hygiene and waste.
+- [Careers and businesses](CAREER_AUDIT.md) covers hiring, pay, training, gear, building, access and balance.
+- [Bar service](BARTENDER.md) follows one order from ID check to pickup, delivery and settlement.
+- [Performance](../performance/README.md) separates graphics work, receiving a snapshot, running the simulation and waiting for staff.
+
+## What changed after the first review
+
+| Observed problem | Change and evidence |
+| --- | --- |
+| Guests waited again after reading their menus during drink service. Finished plates lost priority to fresh work. | NPCs use the seating clock for the first order and prioritize physical handoffs. The [stress runner](../../tools/three/profile-flagship.mjs) reports time to first completion and oldest waiting work per stage. A ready guest still needs an available employee. |
+| The dish crew made trips for tiny amounts of waste while dirty pans piled up. | [Coworker scheduling](../../apps/server/src/live-service.ts) lets waste accumulate during service, dispatches concurrent work sooner and lets idle bussers help. [Regression cases](../../tests/npc-pit-carry.test.mjs) cover working loads and bags. At 1,350 simulated seconds two unseeded runs had 78 versus 27 dirty pieces and 30 versus 74 stored. Both had 11 tables with food. This comparison covers two shifts. The latest separate rotating-camera run had 15 tables with food, 35 dirty pieces and 76 stored after 1,350 simulated seconds. It still had 107 waiting cook tasks and 34 waiting prep tasks. Those counts describe work items, not distinct parties. |
+| A checked drink could lose its last ingredient, block the queue or remain attached to a disconnected employee. | The [bar](../../apps/server/src/bar-service.ts) protects other recipes when an employee overpours, skips recipes awaiting a shipment, reopens a released well, and remakes only undelivered glasses on an abandoned tray. [Tests](../../tests/bar-service.test.mjs) include two WebSockets contending for one well and two employees finishing one partial delivery. |
+| A guest's extra glass changed everyone’s split equally. The checkback could invent requests. | [Seat shares](../../apps/server/src/pos-checks.ts) now assign bar extras to the actual guest and prorate discounts. [Checkbacks](../../apps/server/src/checkback.ts) use presence, served food and actual drink state. A quiet visit needs no supply task. |
+| The business could advertise a job at a blocked well. A player could finish an entire shift mixing with no equipment offer. | Hiring, payroll controls and the crew roster use working access. Committed mixing and stock work count toward offers. The clock-out statement includes paid time by known duty rate, settled tips and the shared balance. |
+| An ordinary cleanup update could cost a frame. | The client reuses dish parts, food meshes, can shells, clothing templates and activity props. Food ages through a masked colour change. The [hitch guide](../performance/DIAGNOSTICS.md) covers both ends of the connection. |
+
+## Next work, in order
+
+1. **Take the first drink order per guest.** Retain the existing party-wide default for old saves. For new visits, record a seat, spoken request, entered item, modifiers, price, first order time and person taking the order. Use that line for the POS, bar, fountain, delivery, refill, refund and guest reaction. Walk a joined party through tea, a shake and wine. Refusing wine must leave tea and the shake actionable. Keep the original tip owner when a different person enters notes. Neither reprinting nor remaking should create a second sale.
+2. **Let staff resolve a shortage.** Surface a blocked order at the affected station and business computer. Offer a substitute, a wait or a refund to that guest. Preserve the original waiting clock and seat share. Reserve side ingredients when prep or cooking starts, and name the actual bench, drawer, pan and holding well. Carry the batch to storage, issue portions individually and send each empty pan to dish once. Test two cooks and a runner leaving mid-transfer.
+3. **Measure throughput before adding capacity.** Fill Harbor Light again at 120, 900 and 1,350 seconds. Track queue ages, plate and glass backlog, active burners, completed orders, refusals, crew walking and idle time. Compare with a normal staggered opening and a small café. Investigate whether the limiting step is prep, heat, pickup, bussing or washing. Retain host discretion, the same service rules during rush and quiet periods, guest-specific reactions and physical trips.
+4. **Connect the remaining business decisions.** Display installation fit, usable sides, stock capacity and upkeep before purchase. Expose the affected menu items when supplies run short. Keep one shared player wallet and a distinct treasury for each business. Give late tip credits and hardship restrictions a visible reason in the existing account history. Preserve private staff access, owner-only tools, revocation and wage locks.
+5. **Run one two-window rehearsal.** A host escorts a party, a server opens notes during speech, a bartender mixes while another employee runs the tray, a guest requests a remake or waiver, and a different employee closes the split. Stop the runner after one glass, reconnect, change the handheld subscription and rotate computer access. Compare the remaining tasks, printed total, discount, revenue, wages and tip against the ledger. Verify that wrong-side and through-wall actions never change state. The automated socket test covers a subset of this journey.
+
+## Presentation and controls to check during that rehearsal
+
+| System | What to look for |
+| --- | --- |
+| First-person controls and [notes](../../apps/client-godot/scripts/server_notepad.gd) | Test N during speech, a pour, checkout and order entry. Verify pointer capture returns, typed text survives and right-drag ink stays on its page. Check arrow selection, E and Escape. Keep feedback by the affected object and show a floor hint only on a missed interaction. |
+| Guest cues, sound and social play | Follow actual menus, check presenters, glass level, staff trips and the [friend star](../../apps/client-godot/scripts/live_diners.gd). Test behind a partition and in a busy booth. Listen for [room sounds](../../apps/client-godot/scripts/room_foley.gd) across closed doors. Check that chat, voice and personal notes never appear in performance logs. |
+| Kitchen and hygiene | Watch two active stations from the aisle. Visible heat, timers and darkening should stay attached to the right food. Compare a worn dish machine, a pan and a recently cleared plate. Verify handwashing after high-soil work and the exposure recorded at service. |
+| Feedback and training | Replace ambiguous score labels with a concrete effect where the calculation is known. Keep detailed results in the existing report, with no new permanent floor labels. Use the same controls in practice, including three drills at the well. Next, connect practice to pickup, guest delivery and closing. |
+| [Display](../../apps/client-godot/scripts/video_settings.gd) and performance | Measure a fixed view before testing upscaling. Compare application frame intervals against perceived smoothness separately. FSR2 and supported Streamline DLSS paths have different capabilities. Frame generation requires an available supported backend. Check restart and fallback on the installed build. The paired measurements used no frame generation. |
+
+The last full automated run passed 889 server tests. The isolated Godot career walkthrough reached all 17 training activities, including beer and wine, mixed drinks and frozen drinks. The Godot analyzer checked 157 scripts. Run these checks again when changing the service chain.
+
+Keep player progress out of synthetic runs. Update the relevant review when a gap closes, with a failing case, fix, and measured outcome where available.

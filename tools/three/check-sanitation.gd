@@ -79,12 +79,12 @@ func run() -> void:
 			fail("Meal missing")
 			return
 		if kind=="friend":
-			if guest.special!=kind or not guest.sign.visible:
-				fail("Friend badge missing")
+			if guest.special!=kind or not guest.sign is MeshInstance3D or guest.has("tag") or guest.has("stem"):
+				fail("Only the gold star may mark a friend")
 				return
 		else:
 			reviewed_table=visitors[0].tableLabel
-			if guest.special or guest.get("sign") or panel.friend_tables.has(visitors[0].id):
+			if guest.special or guest.get("sign"):
 				fail("Anonymous table has a visible marker")
 				return
 	await capture("career-visitors.png")

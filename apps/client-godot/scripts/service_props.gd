@@ -14,8 +14,33 @@ const DRESSINGS:={
 var meshes:={}
 var parts:={}
 var surface: SurfaceTool
+var mark_food:=false
+var food_part:=false
 
-func _start() -> void:
+# Both the menu grip and the hand reaching for a glass use the same
+# first-person skin tones, independent of the table's overhead lamp.
+static var _hand:ShaderMaterial
+static func hand_material() -> ShaderMaterial:
+	if _hand:return _hand
+	_hand=ShaderMaterial.new()
+	_hand.shader=Shader.new()
+	_hand.shader.code="""
+shader_type spatial;
+render_mode unshaded;
+void fragment() {
+	vec3 tone=COLOR.rgb;
+	if (!OUTPUT_IS_SRGB) tone=mix(tone/12.92,pow((tone+.055)/1.055,vec3(2.4)),step(vec3(.04045),tone));
+	float fill=dot(NORMAL,normalize(vec3(-.26,.65,.52)));
+	ALBEDO=tone*(.60+.19*smoothstep(-.2,-.13,fill)+.19*smoothstep(.5,.57,fill));
+	ROUGHNESS=1.;
+	SPECULAR=0.;
+}
+"""
+	return _hand
+
+func _start(serving_mesh:=false) -> void:
+	mark_food=serving_mesh
+	food_part=false
 	surface=SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 
@@ -66,6 +91,9 @@ func _part(shape: String,at: Vector3,radii: Vector3,tint: String,angles:=Vector3
 	var arrays: Array=parts[shape]
 	var basis:=Basis.from_euler(angles)
 	var shade:=Color(tint)
+	# These opaque dishes have no texture. Use UV.x as a stable food mask
+	# so two plates of the same recipe can age without new geometry.
+	if mark_food:surface.set_uv(Vector2.RIGHT if food_part else Vector2.ZERO)
 	var points: PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
 	var normals: PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
 	surface.set_color(shade)
@@ -84,7 +112,7 @@ func _glass(id:String,toppings:Array=[],temperature:="",level:=6) -> ArrayMesh:
 		_ramekin(Vector3(-.081,0.,.055*(i-1)),separate[i])
 	return _finish(key)
 
-func serving(row: Dictionary,index:=0) -> ArrayMesh:
+func serving(row: Dictionary,index:=0,in_pan:=false,loose:=false) -> ArrayMesh:
 	# Use the same recipe data for the kitchen window, the loaded tray and
 	# the seat. A prep slot tells the cook how to work, not what to draw.
 	var items:Array=row.get("meals",[])
@@ -93,20 +121,31 @@ func serving(row: Dictionary,index:=0) -> ArrayMesh:
 	var recipe:String=detail.get("extra","tomato" if detail.get("tomato",false) else detail.get("menuId",detail.get("id",fallback)))
 	if detail.has("slot"):recipe=detail.get("id",detail.slot)
 	var side:String=Sides.slot(str(detail.get("side",detail.get("sideSlot",row.get("side","")))))
+	if in_pan:side=""
 	var raw: Array=detail.get("modifiers",[])
 	var raw_sides: Array=detail.get("sideModifiers",[])
 	var temp: String=detail.get("temperature","")
 	var omit: bool="no-tomato" in raw or "side-sliced-tomato" in raw or detail.get("omitTomato",false) or row.get("omitTomato",false)
 	var key:="plate/%s/%s/%s/%s/%s/%s"%[recipe,side,temp,",".join(raw),",".join(raw_sides),omit]
+	if loose:key="loose/"+key
+	if in_pan:key+="/pan"
 	if meshes.has(key):return meshes[key]
 	var separate: Array=[]
 	var extras:=_portions(raw,separate)
 	var sides:=_portions(raw_sides,separate)
-	_start()
-	_part("bowl",Vector3(0,.01,0),Vector3(.15,.01,.15),"b5bfc0")
-	_part("disk",Vector3(0,.021,0),Vector3(.15,.003,.15),"fff5db")
-	_part("disk",Vector3(0,.025,0),Vector3(.138,.002,.138),"2c6b70")
-	_part("disk",Vector3(0,.028,0),Vector3(.134,.003,.134),"f1ece2")
+	_start(true)
+	if in_pan:
+		_part("bowl",Vector3(0,.015,0),Vector3(.148,.015,.148),"272934")
+		_part("rim",Vector3(0,.03,0),Vector3(.15,.11,.15),"565964")
+		_part("box",Vector3(0,.032,.159),Vector3(.018,.006,.03),"a0afae")
+		_part("box",Vector3(0,.042,.225),Vector3(.016,.012,.054),"252731",Vector3(-.14,0,0))
+		separate.clear()
+	elif not loose:
+		_part("bowl",Vector3(0,.01,0),Vector3(.15,.01,.15),"b5bfc0")
+		_part("disk",Vector3(0,.021,0),Vector3(.15,.003,.15),"fff5db")
+		_part("disk",Vector3(0,.025,0),Vector3(.138,.002,.138),"2c6b70")
+		_part("disk",Vector3(0,.028,0),Vector3(.134,.003,.134),"f1ece2")
+	food_part=true
 	var p:=Vector3(-.043 if side else 0.,.031,0.)
 	var h:=0.
 	match recipe:
@@ -125,11 +164,15 @@ func serving(row: Dictionary,index:=0) -> ArrayMesh:
 		_:h=Mains.plate(self,p,recipe,temp)
 	if h>0.:_garnish(p+Vector3.UP*h,extras,1.)
 	if side:
-		var spot:=Vector3(.079,.031,0)
-		var surface_y:=Sides.serve(self,spot,side)
+		var spot:=Vector3(0 if loose else .079,.031,0)
+		var surface_y:=Sides.serve(self,spot,side,loose)
+		if loose and Sides.BOWLS.has(side):surface_y-=.046
 		_garnish(spot+Vector3.UP*surface_y,sides,.64)
+	food_part=false
 	for i in mini(5,separate.size()):
-		_ramekin(Vector3([.049,.049,-.093,-.093,.0][i],.032,[.11,-.11,.079,-.079,.125][i]),separate[i])
+		var cup:=Vector3([.049,.049,-.093,-.093,.0][i],.032,[.11,-.11,.079,-.079,.125][i])
+		if loose:cup=Vector3(.08 if side else .106,.032,(i-(separate.size()-1)*.5)*.058)
+		_ramekin(cup,separate[i])
 	return _finish(key)
 
 func _burger(p:Vector3,id:String,extras:Array,omit:bool,has_side:bool) -> void:

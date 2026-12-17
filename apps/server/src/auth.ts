@@ -52,14 +52,18 @@ export function signup(db: Database, registry: ContentRegistry, body: Record<str
     db.prepare("INSERT INTO accounts (id, username, email, password_salt, password_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)")
       .run(accountId, username, email, salt, passwordHash(password, salt), now);
     db.prepare("INSERT INTO account_wallets(account_id,cash_cents) VALUES(?,?)").run(accountId,registry.startingCashCents);
-    return addCharacter(db,registry,{id:accountId,username},name);
+    return createCharacter(db,registry,{id:accountId,username},name,true);
   });
   return {account,sessionToken:issueSession(db,accountId)};
 }
 
-// The caller can wrap creation, starter purchases and selection in one checkout.
-// Only signup funds a wallet. Every additional worker starts on that balance.
+// Adding another character always incurs a fee,
+// regardless of which characters remain or have finished their setup.
 export function addCharacter(db:Database, registry:ContentRegistry, account:Pick<AuthenticatedAccount,"id"|"username">, displayName:string):AuthenticatedAccount {
+  return createCharacter(db,registry,account,displayName,false);
+}
+
+function createCharacter(db:Database, registry:ContentRegistry, account:Pick<AuthenticatedAccount,"id"|"username">, displayName:string, first:boolean):AuthenticatedAccount {
   const name=clean(displayName,40);
   if(typeof displayName!=="string" || name.length<2)throw new ApiError(400,"Character name must be at least two characters.");
   return transaction(db,()=>{
@@ -71,6 +75,7 @@ export function addCharacter(db:Database, registry:ContentRegistry, account:Pick
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(characterId, accountId, name, registry.content.appearance.defaultPrimary, registry.content.appearance.defaultSecondary, wallet.cash_cents!, STARTER_SKILL_POINTS, now);
     db.prepare("INSERT INTO careers(character_id,period) VALUES(?,?)").run(characterId,worldDate(now).period);
+    if(!first)db.prepare("INSERT INTO pending_character_fees(character_id) VALUES(?)").run(characterId);
     const insertAttribute = db.prepare("INSERT INTO character_attributes (character_id, attribute_id, value) VALUES (?, ?, ?)");
     for (const attribute of registry.content.attributes) insertAttribute.run(characterId, String(attribute.id), BASE_ATTRIBUTE);
     const insertProgress = db.prepare("INSERT INTO role_progress (character_id, role_id) VALUES (?, ?)");
@@ -111,12 +116,15 @@ export function login(db: Database, body: Record<string, unknown>): { account: A
 export function authenticateSession(db:Database,token:string) {
   if (!token) throw new ApiError(401, "Authentication is required.");
   const row = db.prepare(`
-    SELECT a.id AS account_id, a.username, c.id AS character_id, c.name, s.id AS session_id
+    SELECT a.id AS account_id, a.username, c.id AS character_id, c.name, s.id AS session_id, s.last_seen_at
     FROM sessions s JOIN accounts a ON a.id = s.account_id JOIN characters c ON c.account_id = a.id AND c.id=s.character_id
     WHERE s.token_hash = ? AND s.expires_at > ?
   `).get(sha256(token), Date.now()) as any;
   if (!row) throw new ApiError(401, "The session is invalid or expired.");
-  db.prepare("UPDATE sessions SET last_seen_at = ? WHERE id = ?").run(Date.now(), row.session_id);
+  // Polls reauthenticate after the request body arrives. Keep the heartbeat
+  // coarse without ever caching credentials, expiry or character selection.
+  if(Date.now()-Number(row.last_seen_at)>=30_000)
+    db.prepare("UPDATE sessions SET last_seen_at = ? WHERE id = ?").run(Date.now(), row.session_id);
   return {account:accountPayload(row),sessionId:String(row.session_id)};
 }
 

@@ -20,7 +20,7 @@ const roll=(items,quality,percentile,index=0)=>{
 };
 
 test("per-hour chances are disjoint and every miss gives a discounted blue for every role",()=>{
-  assert.equal(roles.length,6);
+  assert.equal(roles.length,7);
   for(const role of roles){
     const items=all.filter(item=>item.allowedRoleIds.includes(role) && item.requiredRoleLevel===1);
     assert.ok(items.filter(item=>!item.restaurantOnly && item.rarity==="blue").length>=2,role);
@@ -32,7 +32,7 @@ test("per-hour chances are disjoint and every miss gives a discounted blue for e
         ++counts[item.rarity];
         assert.equal(discountPercent,item.rarity==="blue"?25:0);
         assert.equal(priceCents,Math.round(item.priceCents*(100-discountPercent)/100));
-        if(item.lootOnly)assert.deepEqual(Object.values(item.roleStats[role]),[item.rarity==="orange"?30:22]);
+        if(item.lootOnly)assert.deepEqual(Object.values(item.roleStats[role]),[item.rarity==="orange"?30:22.5]);
       }
       assert.deepEqual(counts,{blue:100-purple-orange,purple,orange},role+" "+score);
     }

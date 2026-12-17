@@ -31,6 +31,8 @@ func run() -> void:
 	for i in 6:
 		var worker:Dictionary=coworkers._make(room,"Worker "+str(i),"server",Vector3(1.+i*2.,0,5.))
 		worker.active=i%2==0
+		worker.station="table"+str(i)
+		coworkers._gesture(room,worker,{"npc":{"activityId":"server-contextual-greeting","tableObjectId":worker.station}},{},0,{})
 		coworkers.crew[i]=worker
 	assert(diners.guests.size()==24 and coworkers.crew.size()==6)
 	for i in 36:diners.animate(room,.1)
@@ -43,13 +45,34 @@ func run() -> void:
 		room.lens.rotation=Vector3(-.12,0,0)
 		sample("eye z=%.1f"%eye.z)
 	var near:Dictionary=coworkers.crew[2]
-	assert(near.pose_rate==12)
+	assert(near.pose_rate==5)
 	room.lens.rotation.y=PI
 	coworkers.animate(room,DT)
-	assert(near.pose_rate==0,"Returning to the camera must restore full-rate motion immediately")
+	assert(near.pose_rate==60,"Returning to the camera must restore nearby motion immediately")
+	check_speaker(diners.guests.values().front())
 	room.queue_free()
 	await process_frame
 	quit()
+
+func check_speaker(guest:Dictionary) -> void:
+	# A guest speaking directly to the player used to bypass the limiter.
+	# The gesture clock advances only when the seated rig is actually posed.
+	room.lens.position=guest.actor.global_position+Vector3(0,1.3,2.)
+	room.lens.rotation=Vector3(-.12,0,0)
+	guest.address={"active":true,"speaking":true,"at":guest.clock,"attention":0.,
+		"talk":0.,"yaw":.35,"pitch":-.15}
+	var saved:=Engine.max_fps
+	for cap in [0,30,144]:
+		Engine.max_fps=cap
+		diners.animate(room,1./240.)
+		var count:=0
+		for i in 240:
+			var previous:float=guest.address.at
+			diners.animate(room,1./240.)
+			if guest.address.at!=previous:count+=1
+		print("Seated speaker at cap ",cap," with 240 frames: ",count," poses")
+		assert(count==(30 if cap==30 else 60))
+	Engine.max_fps=saved
 
 func sample(label:String) -> void:
 	for worker in [coworkers.crew[0],coworkers.crew[5]]:

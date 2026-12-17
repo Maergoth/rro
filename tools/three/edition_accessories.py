@@ -82,6 +82,12 @@ def crest(theme, p, x, y, z, scale):
             stamp([(dx,dz+28), (dx+28,dz), (dx,dz-28), (dx-28,dz)], i+1, colour)
         stamp([(8,31), (30,6), (23,6), (8,21), (-8,6), (-15,6)], 4, light)
         jewel(8,3,10,13)
+    elif theme == "nightcap":
+        stamp([(-38,24),(38,24),(3,-11),(3,-24),(21,-29),(21,-32),(-21,-32),(-21,-29),(-3,-24),(-3,-11)],1,metal)
+        stamp([(-30,21),(30,21),(0,-8)],2,light)
+        stamp([(-23,14),(23,14),(0,-7)],3,accent)
+        stamp([(24,36),(27,36),(8,9),(6,11)],4,metal)
+        jewel(15,20,8,9)
     elif theme == "the_regular":
         heart = [(0,16), (9,25), (23,25), (33,19), (37,7), (33,-4),
                  (0,-34), (-33,-4), (-37,7), (-33,19), (-23,25), (-9,25)]
@@ -246,6 +252,10 @@ def charm(theme, p):
         face(wax,11,3,accent,.055)
         face(circle(0,z,27,27),12,2,base)
         s=.71
+    elif theme=="nightcap":
+        for radius,depth,tint in [(46,8,metal),(42,9,base),(39,10,accent),(34,11,base)]:
+            face(circle(0,z,radius,radius,12),depth,depth+9,tint)
+        s=.85
     elif theme=="the_regular":
         heart = [(0,23),(10,34),(28,34),(43,21),(45,3),
                  (38,-13),(0,-53),(-38,-13),(-45,3),(-43,21),(-28,34),(-10,34)]
@@ -300,7 +310,7 @@ def charm(theme, p):
 
 def accessory(theme, slot, p):
     """Emit a single item into the caller's current studies mesh."""
-    if theme not in ("rush_hour","carbon_copy","the_regular","high_tide",
+    if theme not in ("rush_hour","carbon_copy","the_regular","nightcap","high_tide",
                      "tasting_flight","on_the_line","gilt_welcome"):
         raise ValueError("Unknown edition theme "+theme)
     {"pen":pen, "charm":charm}[slot](theme, p)

@@ -632,6 +632,38 @@
       "height": 256,
       "sha256": "2e31e2d3d293c25eb51386f5b2e00a04307069d633798e30f77fdcd4581c55f6",
       "group": "market"
+    },
+    {
+      "id": "skill-bartender",
+      "path": "artwork/props/skill-bartender.png",
+      "width": 256,
+      "height": 256,
+      "sha256": "251021f0c436de1b1f699959ae06bc4254119e6c7532f2cb239b090ebd54e01d",
+      "group": "badges2"
+    },
+    {
+      "id": "skill-mixing",
+      "path": "artwork/props/skill-mixing.png",
+      "width": 256,
+      "height": 256,
+      "sha256": "c27cc2fab673bc47d313cee6c2551b6d273b8ed63f4a9b1c3221c96e4921f3f1",
+      "group": "badges2"
+    },
+    {
+      "id": "skill-frozen",
+      "path": "artwork/props/skill-frozen.png",
+      "width": 256,
+      "height": 256,
+      "sha256": "8201507d0acb07443a3b76fd40a6c3ad5de6f8364040f9b8f91f75f237c732c1",
+      "group": "badges2"
+    },
+    {
+      "id": "skill-stock",
+      "path": "artwork/props/skill-stock.png",
+      "width": 256,
+      "height": 256,
+      "sha256": "4e4c0e6e6d622c738d8269dc99cefc99fd11730321b9729885129de8fe6375a4",
+      "group": "badges2"
     }
   ],
   "skills": {
@@ -830,7 +862,35 @@
     "host-busser-support-5": "skill-support",
     "host-busser-support-6": "skill-support",
     "host-busser-support-7": "skill-support",
-    "host-busser-support-8": "skill-support"
+    "host-busser-support-8": "skill-support",
+    "bartender-fundamental-1": "skill-bartender",
+    "bartender-fundamental-2": "skill-bartender",
+    "bartender-fundamental-3": "skill-bartender",
+    "bartender-fundamental-4": "skill-bartender",
+    "bartender-mixing-1": "skill-mixing",
+    "bartender-mixing-2": "skill-mixing",
+    "bartender-mixing-3": "skill-mixing",
+    "bartender-mixing-4": "skill-mixing",
+    "bartender-mixing-5": "skill-mixing",
+    "bartender-mixing-6": "skill-mixing",
+    "bartender-mixing-7": "skill-mixing",
+    "bartender-mixing-8": "skill-mixing",
+    "bartender-frozen-1": "skill-frozen",
+    "bartender-frozen-2": "skill-frozen",
+    "bartender-frozen-3": "skill-frozen",
+    "bartender-frozen-4": "skill-frozen",
+    "bartender-frozen-5": "skill-frozen",
+    "bartender-frozen-6": "skill-frozen",
+    "bartender-frozen-7": "skill-frozen",
+    "bartender-frozen-8": "skill-frozen",
+    "bartender-stock-1": "skill-stock",
+    "bartender-stock-2": "skill-stock",
+    "bartender-stock-3": "skill-stock",
+    "bartender-stock-4": "skill-stock",
+    "bartender-stock-5": "skill-stock",
+    "bartender-stock-6": "skill-stock",
+    "bartender-stock-7": "skill-stock",
+    "bartender-stock-8": "skill-stock"
   },
   "activities": {
     "manager-lineup-deployment": "task-allocation",
@@ -921,6 +981,16 @@
     "host-busser-reset-sequence": "task-process",
     "host-busser-spill-containment": "task-process",
     "host-busser-restroom-entry-standard": "task-diagnosis",
-    "host-busser-closing-room": "task-route"
+    "host-busser-closing-room": "task-route",
+    "bartender-pour": "task-precision",
+    "bartender-mix": "task-process",
+    "bartender-garnish": "task-precision",
+    "bartender-blend": "task-precision",
+    "bartender-ice": "task-process",
+    "bartender-restock": "task-allocation",
+    "bartender-clean": "task-process",
+    "bartender-glassware": "task-packing",
+    "bartender-pickup": "task-packing",
+    "bartender-service": "task-memory"
   }
 }

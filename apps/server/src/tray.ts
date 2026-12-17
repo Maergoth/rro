@@ -8,10 +8,25 @@ export function trayDirt(db:Database,shift:string){
   return Math.min(100,Math.max(0,Math.round(100-Number(place?.sanitation??100)+Number(place?.uses??0)*2)));
 }
 
-type Load={id:string,quantity:number,tomato:boolean,extra?:string,includeDrink:boolean,drink:string,name:string,side:string};
+type Load={id:string,quantity:number,tomato:boolean,extra?:string,includeDrink:boolean,drink:string,name:string,side:string,drinkCount?:number};
 const encode=(x:number,y:number)=>Math.round(y)*1024+Math.round(x);
 
 export function loadTray(meal:Load,dirty:number) {
+  if(meal.drinkCount){
+    // An opening round has one glass per cover. A refill is a single
+    // glass. Centre incomplete rows around the actual mass, up to 16.
+    const count=Math.min(16,meal.drinkCount),cols=Math.ceil(Math.sqrt(count));
+    const r=count>9?28:36;
+    const weights=Array<number>(count).fill(1),radii=Array<number>(count).fill(r);
+    const parts=weights.map((_,i)=>({kind:"drink" as const,label:meal.drink,plate:i+1}));
+    const centroid=weights.reduce((s,_,i)=>s+Math.floor(i/cols),0)/count;
+    const sequence=weights.map((_,i)=>{
+      const row=Math.floor(i/cols),width=Math.min(cols,count-row*cols);
+      return encode(540+(2*r+4)*(i%cols-(width-1)/2),252+(2*r+4)*(row-centroid));
+    });
+    const balance={center:[540,252],radius:176,safe:18,dirty,weights,radii};
+    return {balance,sequence,parts,assist:"Balance the drinks on the tray."};
+  }
   const small=!!meal.extra || meal.tomato;
   const weight=small?2:meal.id==="house"?3:meal.id==="special"?4:5;
   const weights=meal.quantity===2?[weight,Math.max(2,weight-1)]:[weight];

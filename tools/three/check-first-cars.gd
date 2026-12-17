@@ -1,47 +1,137 @@
-extends SceneTree
-# Run the staged client with RRO_FIRST_CARS set to JSON.stringify(previewNewCars(...)).
-var bootstrap: Dictionary
-var character_draft
-var fee:=100_000
-var chosen: Dictionary={}
-func _initialize() -> void:
-	character_draft=self
-	run.call_deferred()
+extends "check-commute-street.gd"
+## Exercise the actual lot controls without charging anyone. The roster
+## integration check additionally runs them against the live HTTP server.
+const Picker=preload("res://scripts/starting_car.gd")
+const Draft=preload("res://scripts/character_draft.gd")
+const Lot=preload("res://scripts/dealer_lot.gd")
+var bootstrap:Dictionary
+var api
+var character_draft:Draft
+var calls:Array=[]
+var reply:Callable
+var picker:Picker
+var home_picker:Control
+var shop:={"id":"car-shop","kind":"dealer","name":"Car shop","accessible":true,
+	"x":220,"z":250,"facing":-1,"mine":false}
 
-func choose_car(car: Dictionary) -> void:
-	chosen=car
+func post_json(path:String,body:Dictionary,done:Callable) -> void:
+	if path=="/v1/commute":
+		var data:=fixture(15.)
+		data.places=[shop]
+		data.origin=shop
+		data.vehicle="" if bootstrap.character.startingCar.pending else "bike"
+		for chunk in data.chunks:
+			chunk.buildings=chunk.buildings.filter(func(item):return not (item.x in [210,230] and item.z in [250,270]))
+		done.call(true,data,200)
+		return
+	calls.append(body)
+	reply=done
+
+func choose_starting_home() -> void:
+	home_picker=Control.new()
+	picker.add_child(home_picker)
+
+func pick(cash:int,choices:Array) -> void:
+	var fee:=100000 if cash==179999 else 0
+	bootstrap={"character":{"name":"Sam","appearance":{},"draftRevision":"sample","cashCents":cash+fee,"creationFeeCents":fee,
+		"startingCar":{"pending":not choices.is_empty(),"choices":choices}},"inventory":{"cashCents":cash+fee}}
+	character_draft=Draft.new(self)
+	picker=Picker.new()
+	root.add_child(picker)
+	picker.setup(self)
+	picker.street.set_process(false)
+	picker.street.build_more(60)
+	var d=picker.street.dealer
+	check(d.ledger.cash==cash,"Reserve any unpaid creation fee once")
+	var until:=Time.get_ticks_msec()+3500
+	while d.lot().built.size()<12 and Time.get_ticks_msec()<until:
+		d.stream()
+		await process_frame
+	check(d.lot().built.size()==12,"Load all models")
 
 func run() -> void:
-	var choices: Array=JSON.parse_string(OS.get_environment("RRO_FIRST_CARS"))
-	if choices.size()!=6 or choices[0].priceCents!=400_000 or choices[1].priceCents!=500_000:quit(1);return
-	for cash in [400_000,500_000,179_999,int(choices[5].priceCents)]:
-		chosen={}
-		bootstrap={"character":{"cashCents":cash,"startingCar":{"pending":true,"choices":choices}}}
-		var ui:=preload("res://scripts/starting_car.gd").new()
-		root.add_child(ui)
-		ui.setup(self)
-		if ui.models.size()!=6 or ui.models.has(null):quit(1);return
-		for i in 5:await process_frame
-		if DisplayServer.get_name()!="headless":
-			await RenderingServer.frame_post_draw
-			var folder:=ProjectSettings.globalize_path("res://").path_join("../../run/models").simplify_path()
-			if root.get_texture().get_image().save_png(folder.path_join("career-garage-%d.png"%cash))!=OK:quit(1);return
-		ui.buttons[5].pressed.emit()
-		if ui.buy.disabled!=(cash<choices[5].priceCents):quit(1);return
-		if cash==500_000:ui.buttons[1].pressed.emit()
-		if cash==400_000:
-			ui.buttons[1].pressed.emit()
-			assert(ui.buy.disabled)
-			ui.buttons[0].pressed.emit()
-			assert(ui.balance.text.begins_with("$0 "))
-		if cash==179_999:
-			ui.bike.pressed.emit()
-			if not chosen.get("bike"):quit(1);return
-		else:
-			if ui.buy.disabled:quit(1);return
-			ui.buy.pressed.emit()
-			if chosen!=choices[0 if cash==400_000 else 1 if cash==500_000 else 5]:quit(1);return
-		ui.queue_free()
+	api=self
+	root.content_scale_size=Vector2i(1600,900)
+	root.content_scale_mode=Window.CONTENT_SCALE_MODE_VIEWPORT
+	var payload:=JSON.new()
+	if payload.parse(OS.get_environment("RRO_FIRST_CARS"))!=OK or not payload.data is Array or payload.data.size()!=6:
+		push_error("Run node tools/three/check-commute-live.mjs to generate six real first-car offers.")
+		quit(1)
+		return
+	var choices:Array=payload.data
+	for cash in [400000,179999,39999,0]:
+		calls.clear()
+		await pick(cash,choices if cash else [])
+		var b=picker.street
+		var d=b.dealer
+		check(not d.menu_open() and b.walkable(b.position_2d),"Start on foot")
+		if cash:
+			await shot("first-arrival")
+			for i in 6:
+				check(d.offer(i).key==choices[i].sku and d.offer(i).priceCents==choices[i].priceCents,"Display offer "+str(i))
+			press(b,KEY_TAB)
+			check(d.sheet and not d.sheet.inspecting and not calls,"Directory, no garage calls")
+			await shot("first-directory")
+			d.sheet.buttons.bay0.pressed.emit()
+			d.sheet.buttons.locate.pressed.emit()
+			check(d.target==0,"Guide to first bay")
+			var pt:Vector2=d.entrance+Lot.location(0)
+			b.position_2d=pt-Vector2(3.7,0.)
+			d.face(pt,-.16)
+			press(b,KEY_E)
+			check(d.sheet.inspecting and not d.sheet.buttons.buy.disabled,"Inspect payment options at any balance")
+			check(not d.sheet.buttons.has("trim2"),"Only the held offer can be bought")
+			await shot("first-inspect")
+			d.sheet.buttons.seat.pressed.emit()
+			check(d.seated and not home_picker,"Preview does not open the map")
+			press(b,KEY_ESCAPE)
+			d.sheet.buttons.buy.pressed.emit()
+			check(not d.sheet.loan and d.sheet.buttons.confirm.disabled==(cash<400000),"Cash is default")
+			check(not d.sheet.buttons.has("trade"),"A first car has no trade")
+			d.sheet.buttons.loan.pressed.emit()
+			check(d.sheet.buttons.confirm.disabled==(cash<40000),"Validate down payment")
+			if cash==400000:
+				d.sheet.buttons.cash.pressed.emit()
+				d.sheet.buttons.confirm.pressed.emit()
+				check(calls.size()==1 and calls[0].sku==choices[0].sku and calls[0].financing=="cash","Cash purchase")
+				reply.call(false,{"error":{"message":"Balance changed"}},409)
+				check(not d.sheet.confirming and d.error=="Balance changed" and b.bicycle,"Failure preserves the bike")
+				d.sheet.buttons.buy.pressed.emit()
+				d.sheet.buttons.confirm.pressed.emit()
+			elif cash==179999:
+				await shot("first-loan")
+				d.sheet.buttons.confirm.pressed.emit()
+				check(calls.size()==1 and calls[0].financing=="loan" and calls[0].sku==choices[0].sku,"Loan purchase")
+				check(calls[0].priceCents==400000 and calls[0].monthlyCents==choices[0].monthlyCents,"Original quote")
+				check(calls[0].enterWorld and calls[0].revision=="sample" and not calls[0].has("tradeSku"),"Starter revision")
+			else:
+				d.sheet.buttons.cancel.pressed.emit()
+				check(not d.sheet.loan and not calls,"Cancel clears financing")
+				press(b,KEY_ESCAPE)
+				press(b,KEY_B)
+				await shot("first-bike")
+				b.focused=true
+				press(b,KEY_ESCAPE)
+				check(not calls,"Cancel bike")
+				if not d.sheet.buttons.has("bike"):
+					print("Unexpected menu ",d.sheet.inspecting," ",d.sheet.bike_choice," ",d.sheet.buttons.keys()," ",d.pending)
+					quit(1)
+					return
+				d.sheet.buttons.bike.pressed.emit()
+				d.sheet.buttons.take.pressed.emit()
+				check(calls.size()==1 and calls[0].bike and not calls[0].has("financing"),"Free bike")
+			var left:int=cash-(400000 if cash==400000 else 40000 if cash==179999 else 0)
+			reply.call(true,bootstrap.character.merged({"startingCar":{"pending":false,"choices":[]},"movingIn":true,"cashCents":left,"creationFeeCents":0},true),200)
+			check(not d.menu_open() and not d.offers and b.bicycle==(cash<40000),"Collected first vehicle")
+			check(character_draft.wallet.cashCents==left and bootstrap.inventory.cashCents==left,"Carry housing balance")
+		b.position_2d=b.exit_point()
+		b.nearest()
+		press(b,KEY_E)
+		await finish_boarding(b)
+		check(b.choosing and b.driving and home_picker!=null,"Atlas only on boarding")
+		picker.step_out()
+		check(not b.choosing and not b.driving and b.walkable(b.position_2d),"Step out")
+		picker.free()
 		await process_frame
-	print("Six models, used bike, affordable choice and aspirational balance passed")
-	quit(0)
+	print("First dealership errors ",errors)
+	quit(1 if errors else 0)

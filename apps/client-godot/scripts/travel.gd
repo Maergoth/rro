@@ -1,0 +1,324 @@
+extends Control
+## Boarding, choosing a stop and driving share the same street and camera.
+const UI=preload("res://scripts/atlas_ui.gd")
+const PATH:="/v1/commute"
+const WHITE=Color("fbfeff")
+var game
+var source
+var source_mode:int
+var choice
+var ride
+var chunk_started:=0
+var curb_arrival:Dictionary={}
+var chosen_before_boarding:=false
+var status:Label
+var direct:Callable
+var route:Dictionary
+var region:String
+var street
+var vehicle:String
+var loading:=false
+var leaving:=false
+var waiting:=false
+var queued:Dictionary={}
+var departure:=false
+var parked_again:=false
+var origin_id:=""
+var request_number:=0
+
+func setup(host,destination:Dictionary,quick:Callable,origin:="",outside=null) -> void:
+	game=host
+	route=destination
+	direct=quick
+	region=route.regionId
+	departure=route.get("outside",false) or not origin.is_empty()
+	origin_id=origin
+	source=game.career_view
+	if is_instance_valid(source):
+		source_mode=source.process_mode
+		source.process_mode=PROCESS_MODE_DISABLED
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	if outside:
+		attach(outside)
+		street.Hitches.watch(street,street.stage)
+		street.show()
+		street.capture()
+		if not street.map_blocks.has(street.last_block):stream(street.position_2d.x,street.position_2d.y)
+		return
+	status=UI.text(self,Rect2(410,762,780,62),"Heading outside…",22,WHITE,760,HORIZONTAL_ALIGNMENT_CENTER)
+	status.add_theme_stylebox_override("normal",UI.box(Color("092638ee"),Color.TRANSPARENT,22))
+	loading=true
+	var car=game.get("car_context")
+	if not departure and car and car.regionId==region:origin_id=car.originId
+	game.api.post_json(PATH,{"action":"start","regionId":region,"destinationId":route.get("id",""),"originId":origin_id},received)
+
+func _input(event:InputEvent) -> void:
+	if leaving or not event.is_action_pressed("ui_cancel"):return
+	if is_instance_valid(street) and not street.choosing:return
+	get_viewport().set_input_as_handled()
+	if is_instance_valid(choice):choice.go_back()
+	else:cancel()
+
+func attach(view) -> void:
+	street=view
+	vehicle=street.vehicle_id
+	add_child(street)
+	ride=preload("res://scripts/ride_session.gd").new()
+	add_child(ride)
+	ride.setup(self)
+	street.moved.connect(stream)
+	street.enter.connect(arrive)
+	street.skipped.connect(skip_selected)
+	street.parked.connect(park)
+	street.boarded.connect(choose_destination)
+	street.back.connect(street_back)
+	street.garage_request.connect(garage_request)
+	street.directory_requested.connect(read_directory)
+	var profile:Dictionary=game.bootstrap.get("character",{})
+	street.has_phone=profile.get("phone",false)
+	street.job_search=not game.bootstrap.get("employment") and profile.get("homeRegionId","")==region
+	if is_instance_valid(source):source.hide()
+
+func read_directory(channel:String,employer:Dictionary={}) -> void:
+	if leaving or loading or street.choosing:return
+	street.frozen=true
+	street.release()
+	street.hud.hide()
+	game.read_local(channel,resume_directory,employer)
+
+func resume_directory() -> void:
+	if leaving or not is_instance_valid(street):return
+	street.has_phone=game.bootstrap.character.get("phone",false)
+	street.job_search=not game.bootstrap.get("employment") and game.bootstrap.character.homeRegionId==region
+	for place in street.places:
+		if game.bootstrap.get("employment") and place.id==game.bootstrap.employment.restaurantId:
+			place.roleId=game.bootstrap.employment.roleId
+			place.accessible=true
+			street.destination={}
+	street.hud.show()
+	street.frozen=false
+	street.nearest()
+	street.capture()
+
+func skip_selected() -> void:
+	arrive(street.destination)
+
+func received(ok:bool,data:Dictionary,_code:int) -> void:
+	if leaving or not is_inside_tree():return
+	loading=false
+	if not ok:
+		status.text=data.get("error",{}).get("message","Could not reach the street.")
+		UI.back_button(self,Rect2(45,35,126,54),cancel)
+		return
+	status.hide()
+	data.character_look=game.bootstrap.get("character",{}).get("appearance",{})
+	var car=game.get("car_context")
+	if not departure and car and car.regionId==region and car.vehicle==data.vehicle:
+		data.parking=car.parking
+		data.boarded=true
+	elif route.get("parked"):
+		data.parking=route.parked
+		data.beside_vehicle=true
+	origin_id=data.origin.id
+	attach(preload("res://scripts/commute_street.gd").new())
+	street.setup(data)
+	vehicle=data.vehicle
+	chosen_before_boarding=not street.destination.is_empty()
+	if street.driving or (not street.car and chosen_before_boarding):choose_destination()
+
+func street_back() -> void:
+	# Escape stays in the district. Never unwind an active trip into character select.
+	street.frozen=false
+	if street.automatic:street.manual()
+	elif street.driving and not street.arrival and absf(street.speed)<.25 and street.safe_departure():
+		choose_destination()
+		return
+	street.capture()
+
+func choose_destination() -> void:
+	if leaving or street.choosing:return
+	street.choosing=true
+	street.release()
+	street.hud.hide()
+	choice=preload("res://scripts/ride_choices.gd").new()
+	add_child(choice)
+	choice.setup(self)
+	if chosen_before_boarding and street.destination:
+		choice.modes(street.destination,choice.destinations)
+	else:choice.destinations()
+	chosen_before_boarding=false
+
+func close_choices(departing:=false) -> void:
+	if ride and (ride.busy or ride.token) and ride.peer.is_empty():ride.stop()
+	if street.doors_open():street.cockpit.cabin_view.latch()
+	street.choosing=false
+	choice.hide()
+	choice.queue_free()
+	choice=null
+	street.hud.show()
+	street.hud.refresh(1.)
+	street.capture()
+	if departing and street.in_garage:street.leave_garage()
+	elif not departing and street.driving and street.position_2d.distance_to(street.point(street.parking))<.5:
+		street.disembark()
+		street.nearest()
+
+func choose(place:Dictionary,mode:String) -> void:
+	if waiting or leaving or not street.choosing:return
+	if ride and (ride.rider or (ride.peer and mode=="skip")):return
+	street.manual()
+	street.destination=place
+	if route.get("id","")!=place.get("id",""):
+		direct=Callable()
+		route=place
+	street.free_roam=true
+	if mode=="skip":street.in_garage=false
+	close_choices(true)
+	if mode=="automatic":street.start_auto()
+	elif mode=="skip":street.skip()
+
+func return_inside(home:Dictionary) -> void:
+	street.in_garage=false
+	close_choices(true)
+	street.disembark()
+	street.send_enter(home)
+
+func stream(x:float,z:float) -> void:
+	request_number+=1
+	chunk_started=Time.get_ticks_msec()
+	send_chunk(x,z,request_number,0)
+
+func send_chunk(x:float,z:float,sequence:int,retry:int) -> void:
+	if leaving or sequence!=request_number:return
+	game.api.post_json(PATH,{"action":"chunks","regionId":region,"x":x,"z":z},chunks_received.bind(x,z,sequence,retry))
+
+func chunks_received(ok:bool,result:Dictionary,_code:int,x:float,z:float,sequence:int,retry:int) -> void:
+	if leaving or sequence!=request_number:return
+	if ok:
+		street.chunk_wait_ms=Time.get_ticks_msec()-chunk_started
+		street.update_chunks(result)
+		if curb_arrival and game.restaurant_curb and game.restaurant_curb.id==curb_arrival.id:
+			game.restaurant_curb.capture(street,curb_arrival)
+			curb_arrival={}
+	else:
+		if retry==0:street.hud.tell("Reconnecting to the district…")
+		get_tree().create_timer(minf(6.,1.+retry)).timeout.connect(send_chunk.bind(x,z,sequence,retry+1))
+
+func park(slot:Dictionary) -> void:
+	var payload:=slot.duplicate()
+	payload.merge({"action":"park","regionId":region,"vehicle":vehicle},true)
+	waiting=true
+	game.api.post_json(PATH,payload,park_received)
+
+func park_received(ok:bool,result:Dictionary,_code:int) -> void:
+	if leaving:return
+	waiting=false
+	var next:=queued
+	queued={}
+	street.park_result(ok)
+	if not ok:
+		if street.choosing:close_choices()
+		if street.driving:street.disembark()
+		street.resume_trip(result.get("error",{}).get("message","Try a different parking spot."))
+		return
+	origin_id=street.parked_address()
+	if game.get("car_context"):
+		game.car_context={"regionId":region,"originId":origin_id,"parking":street.parking,"vehicle":vehicle}
+		parked_again=true
+	if next:arrive(next)
+
+func arrive(place:Dictionary) -> void:
+	if leaving or loading:return
+	if waiting:
+		queued=place
+		return
+	if place.get("kind")=="dealer" and street.dealer:
+		street.dealer.arrive()
+		return
+	if place.get("kind")=="restaurant" and (place.get("seeking",false) or (street.job_search and not place.mine and not place.roleId and not place.get("crew",false))):
+		read_directory("door",place)
+		return
+	if place.get("kind")=="restaurant" and "restaurant_curb" in game:
+		var scene:=preload("res://scripts/curb_snapshot.gd").new()
+		scene.capture(street,place)
+		game.restaurant_curb=scene
+		curb_arrival=place
+	if place.get("kind")=="home" and place.get("ownerId") and not direct.is_valid():
+		# Hold the street view until the home session has actually opened.
+		street.hud.hide()
+		finish(game.open_address.bind(region,place.ownerId))
+		var market=game.career_view.housing_window
+		if is_instance_valid(market):
+			street.reparent(market,false)
+			market.arriving_street=street
+	elif place.get("id")==route.get("id") and direct.is_valid():
+		finish(direct)
+	elif place.get("kind")=="home" and place.get("ownerId"):
+		finish(game.open_address.bind(region,place.ownerId))
+	elif place.get("kind")=="restaurant":
+		if place.mine or place.roleId:
+			finish(game.work_at_door.bind(place.id,place.roleId))
+		elif place.get("crew",false):
+			finish(game.work_at_door.bind(place.id,"",true))
+		elif place.serving:
+			join(place.shiftId)
+		elif place.isNpc:
+			loading=true
+			game.api.post_json("/v1/restaurants/%s/visit"%place.id,{"partySize":1},visit_received)
+		else:street.resume_trip("This restaurant is closed.")
+	else:cancel()
+
+func garage_request(body:Dictionary) -> void:
+	game.api.post_json("/v1/character/garage",body,garage_received.bind(body))
+
+func garage_received(ok:bool,data:Dictionary,_code:int,body:Dictionary) -> void:
+	if leaving or not is_instance_valid(street):return
+	if body.action=="impact":
+		if not ok:
+			street.hud.tell(data.get("error",{}).get("message","Couldn’t update vehicle damage"))
+			return
+		if street.dealer:street.dealer.quoted_at=-31000
+		street.hud.tell("Damage %d%%   ·   +$%.2f / month   ·   Repair $%.2f"%[data.damage,data.wearCents/100.,data.repairCents/100.])
+		return
+	if ok:
+		game.bootstrap.character.cashCents=data.cash
+		if game.bootstrap.has("inventory"):game.bootstrap.inventory.cashCents=data.cash
+		if data.has("pickup"):
+			vehicle=body.sku
+			origin_id=street.dealer.shop.id
+			game.car_context={}
+			parked_again=true
+			direct=Callable()
+			route={}
+	street.dealer.received(ok,data,body)
+
+func visit_received(ok:bool,data:Dictionary,_code:int) -> void:
+	if ok:join(data.id)
+	else:rejected(data)
+
+func join(id:String) -> void:
+	loading=true
+	game.join_shift(id,"guest","",1,0,rejected)
+
+func rejected(data:Dictionary) -> void:
+	loading=false
+	street.resume_trip(data.get("error",{}).get("message","The restaurant is unavailable."))
+
+func cancel() -> void:
+	if leaving:return
+	if departure or not is_instance_valid(source):finish(game.load_bootstrap)
+	elif parked_again:finish(game.show_home)
+	else:finish(Callable())
+
+func finish(action:Callable) -> void:
+	leaving=true
+	game.travel=null
+	if is_instance_valid(street):
+		street.frozen=true
+		street.release()
+	if is_instance_valid(source):
+		source.process_mode=source_mode
+		source.show()
+	hide()
+	queue_free()
+	if action.is_valid():action.call()

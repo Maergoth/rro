@@ -2,12 +2,19 @@ extends RefCounted
 ## World props persist while the matching ticket exists. Clicking a prop
 ## previews the ticket. Starting it remains a separate, deliberate choice.
 var props:={}
+var previous:={}
 var targets:={}
 var reports:={}
 var art:=preload("res://scripts/service_props.gd").new()
+var warmer:=preload("res://scripts/hot_hold.gd").new()
 const Racks=preload("res://scripts/dish_racks.gd")
 var racks:=Racks.new()
 var signature:=0
+var hold_materials:={}
+const HeldFood=preload("res://scripts/held_food.gdshader")
+const Hitches=preload("res://scripts/frame_hitches.gd")
+var floor_points:={}
+var floor_key:=0
 const GOLD:=Color("ffe29e")
 
 func _marker(view,key: String,art: String,point: Vector3,caption: String,ticket: String,scale_factor:=1.) -> void:
@@ -22,10 +29,33 @@ func _marker(view,key: String,art: String,point: Vector3,caption: String,ticket:
 
 func _floor(view,layout: Dictionary,point: Vector3) -> Vector3:
 	# Find the nearest unobstructed tile instead of dropping a puddle in a counter.
-	var best:=INF
+	var key:=hash([view.map_hash,layout.get("tableSlides")])
+	if floor_key!=key:
+		floor_points.clear()
+		floor_key=key
+	if floor_points.has(point):return floor_points[point]
 	var chosen:=point
+	# Visit cells close to the spill before checking every fixture in the room.
+	var candidates:=[]
 	for cell in layout.cells:
 		var candidate:=Vector3((cell.x+.5)*.5,.004,(cell.y+.5)*.5)
+		if candidate.distance_squared_to(point)<4.:candidates.append(candidate)
+	var local:=_nearest_tile(view,layout,candidates,point)
+	if local!=Vector3.INF:
+		floor_points[point]=local
+		return local
+	# A completely blocked nearby area is uncommon in a stock venue.
+	candidates.clear()
+	for cell in layout.cells:candidates.append(Vector3((cell.x+.5)*.5,.004,(cell.y+.5)*.5))
+	local=_nearest_tile(view,layout,candidates,point)
+	if local!=Vector3.INF:chosen=local
+	floor_points[point]=chosen
+	return chosen
+
+func _nearest_tile(view,layout:Dictionary,candidates:Array,point:Vector3) -> Vector3:
+	var best:=INF
+	var chosen:=Vector3.INF
+	for candidate:Vector3 in candidates:
 		var gap:=candidate.distance_squared_to(point)
 		if gap>=best:continue
 		var valid:=true
@@ -93,16 +123,44 @@ func sync(view,data: Dictionary) -> void:
 	var cans:Array=counts.get("cans",[])
 	var hints: Dictionary=data.get("floorHints",{})
 	var passes:=pending.map(func(row):return active.has(row.taskId))
-	var key:=hash([view.map_hash,data.layout.get("tableSlides"),pending,passes,spills,counts.get("dishes"),counts.get("trash"),hints,jobs.keys(),jobs.values().map(func(j):return j.id),state,clean_id,clean,carried,cans,waste,bags])
+	# Bucket the colour change to avoid rebuilding every prop on clock ticks.
+	var now:=int(data.get("serverTime",0))
+	var ages:=[]
+	for order in pending:
+		for plate in order.plates:ages.append(_loss(plate,now))
+	var wells:={}
+	var cold_batches:=[]
+	for pan in data.get("kitchen",{}).get("sidePans",[]):
+		if not pan.get("storageId"):
+			if pan.get("state")!="holding" or pan.remaining<=0:continue
+			if pan.hot:
+				pending.append({"taskId":"","sidePan":pan.sideId,"remaining":pan.remaining,
+					"loss":snappedf(100.-float(pan.quality),.25),"plates":[{"ready":true}]})
+			else:
+				cold_batches.append([pan.sideId,pan.remaining,snappedf(100.-float(pan.quality),.25)])
+			continue
+		if not view.placed.has(pan.storageId):continue
+		if not wells.has(pan.storageId):wells[pan.storageId]=[]
+		wells[pan.storageId].append([pan.sideId,pan.remaining,pan.hot,snappedf(100.-float(pan.quality),.25)])
+	var key:=hash([view.map_hash,data.layout.get("tableSlides"),pending,passes,ages,wells,cold_batches,spills,counts.get("dishes"),counts.get("pans"),counts.get("trash"),hints,jobs.keys(),jobs.values().map(func(j):return j.id),state,clean_id,clean,carried,cans,waste,bags])
 	if key==signature:return
 	signature=key
-	for obj in props.values():
-		if is_instance_valid(obj):obj.free()
+	# A single can, dirty plate or warming lamp can change on any tick.
+	# Retain stable meshes and picking keys across unrelated state changes.
+	previous=props.duplicate()
+	props.clear()
 	for bubble in reports.values():
 		if is_instance_valid(bubble):bubble.free()
-	props.clear()
 	targets.clear()
 	reports.clear()
+	for id in wells:
+		var fixture:Node3D=view.placed[id]
+		for i in mini(4,wells[id].size()):
+			var pan:Array=wells[id][i]
+			var spot:=fixture.position+fixture.basis*Vector3((i-1.5)*warmer.SPACING,0,0)
+			var food:=_mesh(view,"well/%s/%d"%[id,i],warmer.insert(pan[0],pan[1],pan[2]),spot,"")
+			_age(food,pan[3])
+			food.basis=fixture.basis
 	var stations:={}
 	var windows: Array[Node3D]=[]
 	for item in data.layout.objects:
@@ -112,8 +170,10 @@ func sync(view,data: Dictionary) -> void:
 			racks.empty_baskets(view.placed[item.id])
 			if not stations.has("dish-machine"):stations["dish-machine"]=view.placed[item.id]
 		if item.definitionId in ["pass","expo-pass-heated"] or item.definitionId.ends_with("-expo-pass"):
+			if item.get("state")=="broken" or item.get("wear",0)>=100:continue
 			windows.append(view.placed[item.id])
-	if not windows.is_empty():stations["pass"]=windows[0]
+	if windows.is_empty():stations.erase("pass")
+	else:stations["pass"]=windows[0]
 	if view.placed.has(state.get("machineId","")):stations["dish-machine"]=view.placed[state.machineId]
 	var lookup:={"grill":"range","prep":"prep","pass":"pass","drinks":"service-station","sink":"dish-machine","host":"host-stand"}
 	var restroom=data.layout.get("restroom")
@@ -170,15 +230,17 @@ func sync(view,data: Dictionary) -> void:
 			point=obj.transform*offsets[id]
 		var dirt:=_mesh(view,id,art.dirt(id),point,task.id)
 		dirt.basis=obj.basis
+	var sample:=Time.get_ticks_usec()
 	var pit: Node3D=view.placed.get(state.get("machineId",""),stations.get("dish-machine",stations.get("service-station")))
 	var window: Node3D=stations.get("pass",stations.get("prep"))
 	if stations.has("dish-machine") and (state or jobs.has("dishes") or clean):
 		var big:=Racks.wide(pit)
 		var count:=int(state.get("dirty",counts.get("dishes",0)))
+		var pans:=mini(count,int(counts.get("pans",0)))
 		var ready:=maxi(clean.size(),int(state.get("clean",0))-carried)
 		for dirty in [true,false]:
 			var capacity:=int(state.get("dirtyCapacity",18) if dirty else state.get("cleanCapacity",6))
-			var mesh:=racks.basket(big,capacity,count if dirty else ready,dirty,[] if dirty else clean,int(state.get("waiting",0))>0)
+			var mesh:=racks.basket(big,capacity,count if dirty else ready,dirty,[] if dirty else clean,int(state.get("waiting",0))>0,pans if dirty else 0)
 			var location:=pit.transform*Vector3((-1. if dirty else 1.)*Racks.offset(big),Racks.DECK,0)
 			var rack:=_mesh(view,"wash0" if dirty else "clean0",mesh,location,jobs.get("dishes",{}).get("id","") if dirty else clean_id)
 			rack.basis=pit.basis
@@ -187,14 +249,15 @@ func sync(view,data: Dictionary) -> void:
 				label.font_size=35
 				label.outline_size=10
 	if windows and state.get("stored"):
-		var stock:=_mesh(view,"stored",racks.shelf_stack(windows[0].get_meta("model_key").left(4)!="F010",mini(36,int(state.stored))),windows[0].position,"")
+		var stock:=_mesh(view,"stored",racks.shelf_stack(windows[0].get_meta("model_key").left(4)!="F010",int(state.stored),int(state.get("storedPans",0))),windows[0].position,"")
 		stock.basis=windows[0].basis
+	Hitches.record(&"dish_racks",sample)
 	if not cans and pit and jobs.has("trash"):
 		var point:=_floor(view,data.layout,pit.position+pit.basis*Vector3(1.22,0,0))
-		_mesh(view,"trash",racks.bin_mesh(int(counts.get("trash",0)),10),point,jobs.trash.id)
+		_bin(view,"trash",point,jobs.trash.id,int(counts.get("trash",0)),10)
 	for can in cans:
 		var point:=Vector3(can.x,0,can.y)*.5
-		_mesh(view,"trash/"+can.id,racks.bin_mesh(int(can.count),int(can.capacity)),point,waste.get(can.id,""))
+		_bin(view,"trash/"+can.id,point,waste.get(can.id,""),int(can.count),int(can.capacity))
 		if bags.has(can.id):
 			var tied:=Vector3(can.bagX,0,can.bagY)*.5 if can.has("bagX") and can.has("bagY") else point+Vector3.UP*.58
 			_mesh(view,"bag/"+can.id,racks.sack(),tied,bags[can.id])
@@ -227,50 +290,117 @@ func sync(view,data: Dictionary) -> void:
 			var label: Label3D=view.badge(stations["host-stand"],(from+"   ·   " if from else "")+"Guest reported a clog",1.43,GOLD)
 			label.font_size=34
 			reports.clog=label
-	if window:
+	var prep:Node3D=stations.get("prep-table-refrigerated",stations.get("prep"))
+	if prep and cold_batches:_prep_shelf(view,prep,cold_batches)
+	if window and pending:
+		sample=Time.get_ticks_usec()
 		if windows.is_empty():windows.append(window)
-		_serve(view,pending,active,windows)
+		_serve(view,pending,active,windows,now)
+		Hitches.record(&"pass_food",sample)
+	for obj in previous.values():
+		if is_instance_valid(obj):obj.free()
+	previous.clear()
+
+func _bin(view,key:String,point:Vector3,ticket:String,count:int,capacity:int) -> void:
+	_mesh(view,key,racks.bin_mesh(),point,ticket)
+	if count<=0:return
+	var fill:=clampf(float(count)/maxi(capacity,1),0.,1.)
+	_mesh(view,"waste/"+key,racks.scraps(fill>.83),point+Vector3.UP*(.051+.522*sqrt(fill)),"")
 
 func _mesh(view,key: String,mesh: ArrayMesh,point: Vector3,ticket: String) -> MeshInstance3D:
-	var obj:=MeshInstance3D.new()
-	obj.mesh=mesh
-	view.room.add_child(obj)
-	obj.position=point
+	var obj:MeshInstance3D=previous.get(key)
+	# The dirty rack can carry a skill label. Recreate that one when its
+	# count or visibility changes, without leaving old labels attached.
+	if is_instance_valid(obj) and obj.get_parent()==view.room and key!="wash0":
+		previous.erase(key)
+	else:
+		obj=MeshInstance3D.new()
+		view.room.add_child(obj)
+	if obj.mesh!=mesh:obj.mesh=mesh
+	if obj.position!=point:obj.position=point
 	props[key]=obj
 	if ticket:targets[key]=ticket
 	return obj
 
-func _serve(view,pending: Array,active: Dictionary,windows: Array[Node3D]) -> void:
+func _age(obj:MeshInstance3D,loss:float) -> void:
+	# Shared materials also work on renderers without per-instance uniforms.
+	var bucket:=clampi(roundi(loss*4.),0,400)
+	if not hold_materials.has(bucket):
+		var mat:=ShaderMaterial.new()
+		mat.shader=HeldFood
+		mat.set_shader_parameter("browning",1.-exp(-bucket*.006))
+		hold_materials[bucket]=mat
+	if obj.material_override!=hold_materials[bucket]:obj.material_override=hold_materials[bucket]
+
+static func _loss(plate:Dictionary,now:int) -> float:
+	if plate.get("readyAt")==null or not plate.has("lamp"):return 0.
+	var curve:Dictionary=plate.lamp
+	var age:=maxi(0,now-int(plate.readyAt)-int(curve.graceMs))
+	return minf(curve.maxLoss,floorf(4.*age*float(curve.maxLoss)/int(curve.fadeMs))*.25)
+
+func _prep_shelf(view,prep:Node3D,batches:Array) -> void:
+	# Keep loose salads above the cutting board until they go into a well
+	# or a chef uses a portion. The condiment rail varies by bench model.
+	var entry:Dictionary=view.library.index[prep.get_meta("model_key")]
+	var height:=maxf(.93,float(entry.max[2])+.04)
+	var front:=.20 if entry.footprint[1]>1 else 0.
+	for i in batches.size():
+		var pan:Array=batches[i]
+		var level:=floori(i/3.)
+		var y:=height+.222*level
+		if i%3==0:
+			var rack:=_mesh(view,"prep_shelf/"+str(level),art.shelf(.55,height-.676 if level==0 else .222),prep.transform*Vector3(0,y,front),"")
+			rack.basis=prep.basis
+		var point:=prep.transform*Vector3((i%3-1)*.36,y,front)
+		var obj:=_mesh(view,"cold/"+str(i),warmer.side_pan(pan[0],pan[1]),point,"")
+		obj.basis=prep.basis.orthonormalized()
+		_age(obj,pan[2])
+
+func _serve(view,pending: Array,active: Dictionary,windows: Array[Node3D],now:int) -> void:
+	# Take one spot per window each round. A four-lamp stand can still
+	# have space after the two-lamp stand next to it has filled up.
+	var decks:=[]
+	var spots:=[]
+	for window in windows:
+		var entry:Dictionary=view.library.index[window.get_meta("model_key")]
+		decks.append(entry.get("passSlots",[]))
+	var column:=0
+	while true:
+		var before:=spots.size()
+		for i in decks.size():
+			if column<decks[i].size():spots.append(Vector2i(i,column))
+		if before==spots.size():break
+		column+=1
 	var total:=0
 	for row in pending:
 		for plate_index in row.plates.size():
 			var plate:Dictionary=row.plates[plate_index]
 			if not plate.ready:continue
-			# Fill the real pass windows first. The heated pass has three
-			# empty plates under its lamp. Overflow gets a raised rack.
-			var index:=total%windows.size()
+			var overflow:=total-spots.size()
+			var index:int=spots[total].x if overflow<0 else overflow%windows.size()
 			var window:=windows[index]
-			var n:=floori(float(total)/windows.size())
-			var entry: Dictionary=view.library.index[window.get_meta("model_key")]
-			var top:=float(entry.max[2])
-			var baked: bool=entry.id=="pass"
-			var first:=3 if baked else maxi(1,floori(float(entry.max[0])*2./.34))
-			var upper:=n>=first
-			var slot: int=(n-first)%4 if upper else n
-			var level:=floori((n-first)/4.) if upper else 0
-			var width:=maxf(.7,float(entry.max[0]))
-			var x: float=(slot-1)*.39 if baked else (slot-(first-1)*.5)*.34
-			var y:=.718 if baked else top
-			if upper:
-				x=(slot-1.5)*.335
-				var gap:=.222 if level or not baked else .034
-				y=top+(.034 if baked else .222)+level*.222
+			var point:Vector3
+			if overflow<0:
+				var spot:Array=decks[index][spots[total].y]
+				point=window.transform*Vector3(spot[0],spot[1],spot[2])
+			else:
+				var entry:Dictionary=view.library.index[window.get_meta("model_key")]
+				var n:=floori(float(overflow)/windows.size())
+				var slot:=n%4
+				var level:=floori(n/4.)
+				var gap:=.222 if level or not decks[index] else .034
+				var y:=float(entry.max[2])+(.034 if decks[index] else .222)+level*.222
+				point=window.transform*Vector3((slot-1.5)*.335,y,0.)
 				if not slot:
+					var width:=maxf(.7,float(entry.max[0]))
 					var rack:=_mesh(view,"shelf"+str(total),art.shelf(width,gap),window.position+Vector3.UP*y,"")
 					rack.basis=window.basis
-			var point:=window.position+window.basis*Vector3(x,y,.035 if baked and not upper else 0.)
-			var obj:=_mesh(view,"plate"+str(total),view.serving_trays.serving(row,plate_index),point,row.taskId if active.has(row.taskId) else "")
-			obj.basis=window.basis.rotated(Vector3.UP,.14*sin(total*2.3))
+			var mesh:ArrayMesh
+			if row.has("sidePan"):mesh=warmer.side_pan(row.sidePan,row.remaining)
+			else:mesh=view.serving_trays.serving(row,plate_index,plate.get("inPan",false))
+			var obj:=_mesh(view,"plate"+str(total),mesh,point,row.taskId if active.has(row.taskId) else "")
+			_age(obj,row.loss if row.has("sidePan") else _loss(plate,now))
+			obj.basis=window.basis.orthonormalized().rotated(Vector3.UP,.14*sin(total*2.3))
 			total+=1
 
 func at_pixel(view,p: Vector2) -> String:

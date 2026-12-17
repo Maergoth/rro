@@ -27,8 +27,8 @@ func start_hub(host,school: bool) -> void:
 	UI.block(self,Rect2(0,0,1600,900),Color("0c2e46cb"))
 	sheet=panel(self,Rect2(190,75,1220,750),WHITE,42,true)
 	sheet.mouse_filter=MOUSE_FILTER_STOP
-	label(sheet,Rect2(44,19,560,65),"Training" if school else "Supply closet",40,BLUE,830)
-	button(sheet,Rect2(967,31,203,55),"Back to shift",close_hub,PALE)
+	UI.back_button(sheet,Rect2(43,24,181,55),close_hub,"Back to shift")
+	label(sheet,Rect2(247,19,391,65),"Training" if school else "Supply closet",40,BLUE,830)
 	info=label(sheet,Rect2(47,87,1120,47),"",20,MID)
 	if school:
 		training_shift=game.current_shift_id
@@ -41,17 +41,17 @@ func start_hub(host,school: bool) -> void:
 		var i:=0
 		for role in data.character.training.roles:
 			if role.id=="owner":continue
-			var b:=button(sheet,Rect2(45+381*(i%3),352+165*floori(i/3.),366,147),"",practice_role.bind(role.id),PALE)
-			mark(b,154,16,58,role.id,AMBER if role.id==role_id else WHITE,SEA)
-			label(b,Rect2(5,84,356,41),Gear.role(role.id),21,BLUE,820,CENTER)
+			var b:=button(sheet,Rect2(45+286*(i%4)+(143 if i>=4 else 0),352+165*floori(i/4.),270,147),"",practice_role.bind(role.id),PALE)
+			mark(b,106,16,58,role.id,AMBER if role.id==role_id else WHITE,SEA)
+			label(b,Rect2(5,84,260,41),Gear.role(role.id),21,BLUE,820,CENTER)
 			tabs[role.id]=b
 			i+=1
 	else:
-		balance=label(sheet,Rect2(520,26,422,54),"",20,SEA,790,HORIZONTAL_ALIGNMENT_RIGHT)
+		balance=label(sheet,Rect2(650,26,520,54),"",20,SEA,790,HORIZONTAL_ALIGNMENT_RIGHT)
 		var i:=0
 		for role in data.character.training.roles:
 			if role.id=="owner":continue
-			tabs[role.id]=button(sheet,Rect2(43+i*190,145,182,50),Gear.role(role.id),list_duty.bind(role.id),PALE,BLUE,16)
+			tabs[role.id]=button(sheet,Rect2(43+i*163,145,155,50),Gear.role(role.id),list_duty.bind(role.id),PALE,BLUE,16)
 			i+=1
 		request("list","")
 
@@ -133,27 +133,6 @@ func list_duty(id: String) -> void:
 	scroll_y=0
 	refresh_stock()
 
-func timer_row(list: VBoxContainer) -> void:
-	if not stock.has("eggTimer"):return
-	var timer: Dictionary=stock.eggTimer
-	var source: String=str(stock.get("timerSource","")) if stock.get("timerSource") else ""
-	var shared:=panel(list,Rect2(0,0,1114,98),Color("dbf6e9") if source else Color("fff2d8"),22)
-	shared.custom_minimum_size=Vector2(1114,98)
-	Gear.icon(shared,timer,Rect2(18,10,78,78))
-	label(shared,Rect2(113,9,544,37),"Egg timer   ·   Shared by the kitchen",20,BLUE,820)
-	var line:="Buy once. Set it from the shift screen or the grill."
-	if source=="built-in":line="Included with the stove. One alarm for the whole crew."
-	elif source=="house":line="Set it from the shift screen or the grill. It stays here between shifts."
-	elif not stock.manage:line="Ask the owner or a manager to buy one for the restaurant."
-	label(shared,Rect2(113,46,722,37),line,17,SEA,690)
-	if source or not stock.manage:
-		var state:="Built in" if source=="built-in" else "Owned" if source else "Not installed"
-		label(shared,Rect2(840,20,252,58),state,19,BLUE,790,CENTER)
-	else:
-		var buy:=button(shared,Rect2(865,10,228,47),"Buy   "+money(timer.priceCents),request.bind("timer",timer.id),WHITE,BLUE,17)
-		buy.disabled=stock.treasuryCents<timer.priceCents
-		actions["buy-"+timer.id]=buy
-		label(shared,Rect2(865,59,228,31),"$%.2f / month"%(timer.monthlyCents/100.),15,MID,650,CENTER)
 
 # A single checked-out tool goes in the temporary work bag. Show the
 # restaurant's stock separately from this worker's actual set progress.
@@ -213,7 +192,6 @@ func refresh_stock() -> void:
 		if role_id not in item.allowedRoleIds:continue
 		if item.get("edition"):edition_row(list,item,copies)
 		else:ordinary.append([item,copies])
-	timer_row(list)
 	for entry in ordinary:
 		var item: Dictionary=entry[0]
 		var copies: Dictionary=entry[1]

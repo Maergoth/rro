@@ -43,7 +43,7 @@ function worker(t, skill, strengths) {
 test("the skill web identifies the linked stat for every action, including fundamentals", t => {
   const {db,id} = worker(t,"server-timing-1",Array(5).fill("stamina"));
   const nodes = skillWeb(db,reg,id);
-  assert.equal(nodes.length,24);
+  assert.equal(nodes.length,28);
   assert.equal(nodes.some(n=>n.role==="owner"),false);
   const stats = new Set(["stamina","intellect","dexterity","charisma","luck"]);
   for (const node of nodes) {
@@ -86,22 +86,48 @@ test("permanent points add quality once per matching action, regardless of rank,
   assert.equal(training(db,reg,id).classLabel,"Server · Drinks");
 });
 
+test("the skill cards quote the actual step bonus and chance at each rank", t => {
+  const {db,id}=worker(t,"host-busser-door-1",Array(5).fill("stamina"));
+  const host=()=>training(db,reg,id).roles.find(r=>r.id==="host-busser");
+  const skills=reg.roleById.get("host-busser").skills;
+  const opener=skills.find(s=>s.label==="Warm Arrival");
+  const door=skills.find(s=>s.label==="Door Book");
+  assert.equal(host().resist,0);
+  for (const role of reg.content.roles.filter(r=>r.kind==="base")) {
+    for (const s of role.skills) {
+      assert.doesNotMatch(s.description,/\bquality\b/i);
+      if(s.effect.type==="safety")
+        assert.deepEqual(s.rankDescriptions.map(d=>Number(d.match(/(\d+)% chance/)[1])),[10,20,30]);
+    }
+  }
+  const learn=db.prepare("INSERT OR REPLACE INTO action_perks VALUES(?,?,?)");
+  for(const rank of [1,2,3]){
+    learn.run(id,door.id,rank);
+    if(rank>1)learn.run(id,opener.id,rank-1);
+    assert.equal(host().resist,rank*10);
+    assert.equal(host().opener,rank*2);
+    assert.match(opener.rankDescriptions[rank-1],new RegExp(host().opener+" points.*first step.*Host / Busser"));
+  }
+  for(const s of skills.filter(s=>s.effect.type==="safety"))learn.run(id,s.id,3);
+  assert.equal(host().resist,100);
+});
+
 test("Luck protects every role, stacks with local safety, and cannot rescue a burnt pan", t => {
   const {db,id,live,shift,join,play,ticket,send,read} = worker(t,"server-fundamental-1",["luck","luck","luck","dexterity","intellect"]);
   const profile = training(db,reg,id);
-  for (const role of profile.roles) assert.equal(role.resist,role.id==="server" ? 4 : 3);
+  for (const role of profile.roles) assert.equal(role.resist,role.id==="server" ? 40 : 30);
   join();
   const assist=(roleId,kind)=>practice(db,reg,id,{roleId,kind,shiftId:shift.id,requestId:randomUUID()}).challenge.assist;
-  assert.match(assist("server","pour"),/4% chance/);
+  assert.match(assist("server","pour"),/40% chance/);
   const rack=practice(db,reg,id,{roleId:"dishwasher",kind:"rack",shiftId:shift.id,requestId:randomUUID()});
   assert.equal(rack.wash.kind,"scrub");
   assert.equal(rack.challenge.kind,"rack");
-  assert.equal(db.prepare("SELECT safety FROM practice_drills WHERE example=?").get(rack.example).safety,3);
+  assert.equal(db.prepare("SELECT safety FROM practice_drills WHERE example=?").get(rack.example).safety,30);
   assert.doesNotMatch(assist("dishwasher","scrub"),/chance/);
   practice(db,reg,id,{shiftId:shift.id,leave:true});
   assert.deepEqual(play("server-tray-route").map(s=>s.proficiency),[3,3,3]);
   const taskId = ticket("cook-heat-control");
-  assert.match(send("task.claim",{taskId,visual:true}).challenge.assist,/3% chance/);
+  assert.match(send("task.claim",{taskId,visual:true}).challenge.assist,/30% chance/);
   send("kitchen.start",{taskId,phase:0});
   send("kitchen.leave",{taskId,phase:0});
   t.mock.timers.tick(25000);

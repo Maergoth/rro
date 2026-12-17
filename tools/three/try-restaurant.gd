@@ -119,6 +119,11 @@ func test_market(game: Demo) -> void:
 	if site.plan.lot.obstacles.size()!=count-1 or site.plan.width!=8 or game.owner_shift.disabled:fail("Clear or build failed");return
 	await shot("plot-built")
 	game.owner_shift.pressed.emit()
+	while not is_instance_valid(game.travel.street) and Time.get_ticks_msec()<deadline:await process_frame
+	if not is_instance_valid(game.travel.street):fail("Could not start work commute");return
+	game.travel.street.skip()
+	while is_instance_valid(game.travel) and Time.get_ticks_msec()<deadline:await process_frame
+	if not is_instance_valid(game.career_view.team_room):fail("Did not arrive at work");return
 	var crew=game.career_view.team_room
 	while (not is_instance_valid(crew.open_button) or crew.open_button.disabled) and Time.get_ticks_msec()<deadline:await process_frame
 	if not crew.titleholder or not crew.duty_buttons.has("cook") or crew.duty_buttons.has("owner"):fail("Missing cook duty");return

@@ -1,15 +1,22 @@
 import {amenities,facilitiesRecorded,furnishFacilities} from "./facilities.js";
-import {recoveryLayout} from "./recovery-spots.js";
-import {classic,legacyRoomPlan,roomPlan,type StarterObject} from "./room-plans.js";
+import {applyVenueRooms,venueRooms} from "./venue-rooms.js";
+import {equipmentShop,purchaseEquipment} from "./equipment.js";
+import {trimDrawer} from "./drawers.js";
+import {prepCounters,ranked,rarity} from "./equipment-ranks.js";
+import {physicalPlan,readShell,serviceShell} from "./floor-shell.js";
+import {classic,legacyRoomPlan,previousHall,roomPlan,type StarterObject} from "./room-plans.js";
+import {expandVenue,venueBar,venueFormat,type VenueFormat} from "./npc-venues.js";
 export {defaultFurnishings} from "./room-plans.js";
 import { assertApplianceIdle, kitchenCapacity } from "./burners.js";
 import {activeDishMachine} from "./dish-machine.js";
 import { placeHouse } from "./opponents.js";
 import { buildRate, debt, property, purchaseSpec } from "./plots.js";
 import { frontage } from "./supplier.js";
+import {posLayout} from "./pos.js";
+import {cleaningBays,openingChecklist} from "./opening.js";
 import {restaurantMenu} from "./menu.js";
 import {recordMenuUpkeep} from "./menu-upkeep.js";
-import { bayOptions, checkBuilding, changeLot, changeMount, lotProps, lotSize, parking } from "./parking.js";
+import { bayOptions, checkBuilding, changeLot, changeMount, lotProps, lotSize, objectLimit, outdoorLimit, parking } from "./parking.js";
 import type { ContentRegistry } from "./content.js";
 import { newId, transaction } from "./database.js";
 import { aggregateFurnitureEffects, type FurnitureEffectsSummary } from "./furniture-effects.js";
@@ -57,16 +64,16 @@ function occupiedCells(db: Database, registry: ContentRegistry, restaurantId: st
   const occupied = new Set<string>();
   const rows = db.prepare("SELECT * FROM object_instances WHERE restaurant_id = ? AND id <> ?").all(restaurantId, exceptId ?? "") as any[];
   for (const row of rows) {
-    const definition = registry.furnitureById.get(row.definition_id);
+    const definition = ranked(registry.furnitureById.get(row.definition_id),row.equipment_rank);
     if (!definition) continue;
     const size = dimensions(definition, row.rotation);
     for (let y = row.grid_y; y < row.grid_y + size.height; y += 1) {
       for (let x = row.grid_x; x < row.grid_x + size.width; x += 1) occupied.add(`${x}:${y}`);
     }
   }
-  for(const row of db.prepare(`SELECT o.definition_id,o.rotation,t.x,t.y FROM active_table_slides t
+  for(const row of db.prepare(`SELECT o.definition_id,o.equipment_rank,o.rotation,t.x,t.y FROM active_table_slides t
       JOIN object_instances o ON t.object_id=o.id WHERE t.restaurant_id=?`).all(restaurantId)){
-    const def=registry.furnitureById.get(String(row.definition_id));
+    const def=ranked(registry.furnitureById.get(String(row.definition_id)),Number(row.equipment_rank));
     if(!def)continue;
     const d=dimensions(def,Number(row.rotation));
     for(let y=0;y<d.height;y++)for(let x=0;x<d.width;x++)occupied.add(`${Number(row.x)+x}:${Number(row.y)+y}`);
@@ -76,6 +83,13 @@ function occupiedCells(db: Database, registry: ContentRegistry, restaurantId: st
 
 function assertClear(db: Database, registry: ContentRegistry, restaurantId: string, x: number, y: number, width: number, height: number, exceptId?: string): void {
   const occupied = occupiedCells(db, registry, restaurantId, exceptId);
+  // A worker can step into an otherwise valid preview between aim and click.
+  // Recheck the live floor at commit time, including the movement clearance.
+  if(db.prepare(`SELECT 1 FROM shift_presences p JOIN service_shifts s ON s.id=p.service_shift_id
+    WHERE s.restaurant_id=? AND s.state IN ('crew-call','open','closing') AND p.left_at IS NULL
+    AND p.position_x>? AND p.position_x<? AND p.position_y>? AND p.position_y<? LIMIT 1`)
+    .get(restaurantId,x-.2,x+width+.2,y-.2,y+height+.2))
+    throw new ApiError(409,"Someone is standing there. Wait for them to move.");
   if(db.prepare(`SELECT 1 FROM floor_cells WHERE restaurant_id=? AND grid_x>=? AND grid_x<? AND grid_y>=? AND grid_y<?
       AND (walkable=0 OR room_tag='restroom') LIMIT 1`).get(restaurantId,x,x+width,y,y+height))
     throw new ApiError(409,"Keep the restroom and supply station clear.");
@@ -110,19 +124,21 @@ const original:StarterObject[]=[
   ["dish-machine",20,11,90],["plants",1,13,0],
 ];
 
-function placeInterior(db:Database,id:string,now:number,plan:typeof classic,old:string[],fixturesOnly=false){
-  const move=db.prepare("UPDATE object_instances SET grid_x=?,grid_y=?,rotation=?,updated_at=? WHERE id=?");
+function placeInterior(db:Database,id:string,now:number,plan:typeof classic,old:string[],fixturesOnly=false,split=14){
+  // Refit the included terminals after renovating a stock kitchen.
+  if(old.length)db.prepare("DELETE FROM object_instances WHERE restaurant_id=? AND id GLOB 'pos_*'").run(id);
+  const move=db.prepare("UPDATE object_instances SET grid_x=?,grid_y=?,rotation=?,updated_at=?,definition_id=? WHERE id=?");
   const insert=db.prepare("INSERT INTO object_instances (id,restaurant_id,definition_id,grid_x,grid_y,rotation,placed_at,updated_at) VALUES (?,?,?,?,?,?,?,?)");
   for(const [i,[sku,x,y,r]] of plan.objects.entries()){
-    if(old[i])move.run(x,y,r,now,old[i]!);
+    if(old[i])move.run(x,y,r,now,sku,old[i]!);
     else insert.run(newId("object"),id,sku,x,y,r,now,now);
   }
   if(plan===classic || fixturesOnly)return;
   db.prepare("UPDATE floor_cells SET surface_id=?,updated_at=? WHERE restaurant_id=? AND room_tag='dining'").run(plan.floor,now,id);
   db.prepare(`UPDATE wall_edges SET wall_style_id=?,updated_at=?,
-    opening_type=CASE WHEN edge=? AND (CASE WHEN edge='west' THEN grid_y ELSE grid_x END) BETWEEN 5 AND 9
+    opening_type=CASE WHEN edge=? AND (CASE WHEN edge='west' THEN grid_y ELSE grid_x END) % 14 BETWEEN 5 AND 9
       THEN 'window' ELSE opening_type END
-    WHERE restaurant_id=? AND grid_x<14 AND edge IN ('west','north','south')`).run(plan.wall,now,plan.windows,id);
+    WHERE restaurant_id=? AND grid_x<? AND edge IN ('west','north','south')`).run(plan.wall,now,plan.windows,id,split);
 }
 
 // Older saves may have already opened these NPC restaurants. Only change
@@ -134,7 +150,7 @@ function renovateNpc(db:Database,id:string,plan:typeof classic){
   const rooms=db.prepare("SELECT COUNT(*) n,COUNT(DISTINCT updated_at) stamps FROM floor_cells WHERE restaurant_id=?").get(id);
   const walls=db.prepare("SELECT COUNT(*) n,COUNT(DISTINCT updated_at) stamps FROM wall_edges WHERE restaurant_id=?").get(id);
   if(rooms?.n!==384 || rooms.stamps!==1 || walls?.n!==104 || walls.stamps!==1)return;
-  const objects=db.prepare("SELECT * FROM object_instances WHERE restaurant_id=?").all(id);
+  const objects=db.prepare("SELECT * FROM object_instances WHERE restaurant_id=? AND id NOT GLOB 'pos_*'").all(id);
   if(objects.length!==classic.objects.length)return;
   const old:string[]=[];
   for(const [sku,x,y,r] of classic.objects){
@@ -150,8 +166,12 @@ function renovateNpc(db:Database,id:string,plan:typeof classic){
 function renovateKitchen(db:Database,id:string,concept:string,style:string){
   if(db.prepare("SELECT 1 FROM service_shifts WHERE restaurant_id=? AND state<>'closed' LIMIT 1").get(id))return;
   if(!db.prepare("INSERT OR IGNORE INTO application_meta(key,value) VALUES(?,'1')").run("kitchen-v4/"+id).changes)return;
-  const prior=legacyRoomPlan(concept,style);
-  const objects=db.prepare("SELECT * FROM object_instances WHERE restaurant_id=?").all(id);
+  const keep=originalFixtures(db,id,legacyRoomPlan(concept,style));
+  if(keep)placeInterior(db,id,Date.now(),roomPlan(concept,style),keep,true);
+}
+
+function originalFixtures(db:Database,id:string,prior:typeof classic){
+  const objects=db.prepare("SELECT * FROM object_instances WHERE restaurant_id=? AND id NOT GLOB 'pos_*'").all(id);
   if(objects.length!==prior.objects.length)return;
   const keep:string[]=[];
   for(const [sku,x,y,r] of prior.objects){
@@ -182,10 +202,10 @@ function renovateKitchen(db:Database,id:string,concept:string,style:string){
       outside && prior.windows===edge && win>=5 && win<=9?"window":"solid";
     if(w.opening_type!==opening || w.wall_style_id!==(restroom?"subway-tile":outside && x<14?prior.wall:"painted-plaster"))return;
   }
-  placeInterior(db,id,Date.now(),roomPlan(concept,style),keep,true);
+  return keep;
 }
 
-function furnish(db:Database,restaurantId:string,now:number,existing=false,plan=classic) {
+function furnish(db:Database,restaurantId:string,now:number,existing=false,plan=classic,format?:VenueFormat) {
   const key="dining-room-v2/"+restaurantId;
   if(!db.prepare("INSERT OR IGNORE INTO application_meta(key,value) VALUES(?,'1')").run(key).changes)return;
   const old:string[]=[];
@@ -206,13 +226,137 @@ function furnish(db:Database,restaurantId:string,now:number,existing=false,plan=
       old.push(String(match.id));
     }
   }
+  const split=format?.split??14,height=format?.height??16;
+  if(format){
+    // A renovated room keeps the original tables, station history and wear.
+    const retained=db.prepare("SELECT id,definition_id FROM object_instances WHERE restaurant_id=? AND id NOT GLOB 'pos_*' ORDER BY placed_at").all(restaurantId);
+    for(const [sku] of plan.objects){
+      let index=retained.findIndex(o=>o.definition_id===(sku==="dish-machine-high-temp"?"dish-machine":sku));
+      if(index<0 && sku==="service-station")index=retained.findIndex(o=>o.definition_id==="espresso");
+      old.push(index<0?"":String(retained.splice(index,1)[0]!.id));
+    }
+    if(retained.length)throw new Error("Missing placement for an existing fixture at "+restaurantId);
+  }
   const wall=db.prepare(`INSERT INTO wall_edges (id,restaurant_id,grid_x,grid_y,edge,wall_style_id,opening_type,rotation,updated_at)
-    VALUES (?,?,13,?,'east','painted-plaster',?,90,?)`);
-  for(let y=0;y<16;y++)wall.run(newId("wall"),restaurantId,y,y===7||y===8?"service-door":"solid",now);
-  placeInterior(db,restaurantId,now,plan,old);
-  furnishFacilities(db,restaurantId,now);
+    VALUES (?,?,?,?,'east','painted-plaster',?,90,?)`);
+  const doors=format?[7,8,14,15,height-9,height-8]:[7,8];
+  for(let y=0;y<height;y++)wall.run(newId("wall"),restaurantId,split-1,y,doors.includes(y)?"service-door":"solid",now);
+  placeInterior(db,restaurantId,now,plan,old,false,split);
+  furnishFacilities(db,restaurantId,now,false,split);
+  if(format)applyVenueRooms(db,restaurantId,now,format);
+  if(format)db.prepare("INSERT OR IGNORE INTO application_meta(key,value) VALUES(?,'1')").run("hall-kitchen-v2/"+restaurantId);
+  if(format)db.prepare("INSERT OR IGNORE INTO application_meta(key,value) VALUES(?,'1')").run("hall-dining-v1/"+restaurantId);
+  if(format && venueBar(format.cuisine))
+    db.prepare("INSERT OR IGNORE INTO application_meta(key,value) VALUES(?,'1')").run("hall-bar-v1/"+restaurantId);
   if(!existing)db.prepare("INSERT OR IGNORE INTO application_meta(key,value) VALUES(?,'1'),(?,'1')")
     .run("dining-room-v3/"+restaurantId,"kitchen-v4/"+restaurantId);
+}
+
+// Refit only unedited first-generation NPC halls, after the last active
+// shift. Keep fixture IDs, wear, table history, and the included terminals.
+function refitHall(db:Database,id:string,format:VenueFormat,concept:string,style:string){
+  const key="hall-kitchen-v2/"+id;
+  if(db.prepare("SELECT 1 FROM application_meta WHERE key=?").get(key) ||
+    db.prepare("SELECT 1 FROM service_shifts WHERE restaurant_id=? AND state<>'closed' LIMIT 1").get(id))return;
+  const prior=previousHall(format);
+  const furniture=db.prepare("SELECT * FROM object_instances WHERE restaurant_id=? AND id NOT GLOB 'pos_*'").all(id);
+  if(furniture.length!==prior.length || furniture.some(o=>o.primary_color || o.secondary_color || o.equipment_rank!==1))return;
+  const at=(o:Record<string,unknown>,[sku,x,y,r]:StarterObject)=>
+    o.definition_id===sku && o.grid_x===x && o.grid_y===y && o.rotation===r;
+  if(!prior.every(p=>furniture.some(o=>at(o,p))))return;
+  const tiles=db.prepare("SELECT COUNT(*) n,COUNT(DISTINCT updated_at) stamps FROM floor_cells WHERE restaurant_id=?").get(id);
+  const walls=db.prepare("SELECT COUNT(*) n,COUNT(DISTINCT updated_at) stamps FROM wall_edges WHERE restaurant_id=?").get(id);
+  if(tiles?.n!==format.width*format.height || tiles.stamps!==1 ||
+    walls?.n!==2*format.width+3*format.height+8 || walls.stamps!==1)return;
+  // The bar adds a new fixture rather than trading away an existing station.
+  const next=roomPlan(concept,style,format,true).objects.filter(([sku])=>sku!=="bar-well");
+  const replacements=next.filter(p=>!furniture.some(o=>at(o,p)));
+  const moving=furniture.filter(o=>!next.some(p=>at(o,p)));
+  const changes=replacements.map(([sku,x,y,r])=>{
+    let i=moving.findIndex(o=>o.definition_id===sku);
+    if(i<0 && sku==="service-station")i=moving.findIndex(o=>o.definition_id==="water-station");
+    return {sku,x,y,r,objectId:i>=0?moving.splice(i,1)[0]!.id:null};
+  });
+  if(changes.some(c=>!c.objectId) || moving.some(o=>o.definition_id!=="water-station" && o.definition_id!=="espresso"))return;
+  transaction(db,()=>{
+    const now=Date.now();
+    const move=db.prepare("UPDATE object_instances SET definition_id=?,grid_x=?,grid_y=?,rotation=?,updated_at=? WHERE id=?");
+    for(const {sku,x,y,r,objectId} of changes)move.run(sku,x,y,r,now,String(objectId));
+    for(const o of moving)db.prepare("DELETE FROM object_instances WHERE id=?").run(String(o.id));
+    applyVenueRooms(db,id,now,format);
+    db.prepare("DELETE FROM application_meta WHERE key=?").run("hall-bar-v1/"+id);
+    db.prepare("DELETE FROM application_meta WHERE key=?").run("hall-dining-v1/"+id);
+    db.prepare("INSERT INTO application_meta(key,value) VALUES(?,'1')").run(key);
+  });
+}
+
+// Only add a freestanding well to a stock NPC hall between shifts. Leave
+// custom furniture, occupied sites, edited approach cells and dividers alone.
+function refitBar(db:Database,id:string,format:VenueFormat,concept:string,style:string){
+  const key="hall-bar-v1/"+id;
+  if(!venueBar(format.cuisine) || db.prepare("SELECT 1 FROM application_meta WHERE key=?").get(key) ||
+     db.prepare("SELECT 1 FROM service_shifts WHERE restaurant_id=? AND state<>'closed' LIMIT 1").get(id) ||
+     !db.prepare("SELECT 1 FROM application_meta WHERE key=?").get("hall-kitchen-v2/"+id))return;
+  const prior=!db.prepare("SELECT 1 FROM application_meta WHERE key=?").get("hall-dining-v1/"+id);
+  const plan=roomPlan(concept,style,format,prior).objects;
+  const [,x,y,r]=plan.find(([sku])=>sku==="bar-well")!;
+  const fixed=db.prepare("SELECT * FROM object_instances WHERE restaurant_id=? AND id NOT GLOB 'pos_*'").all(id);
+  if(fixed.length!==plan.length-1 || fixed.some(o=>o.equipment_rank!==1 || o.primary_color || o.secondary_color ||
+      !plan.some(([sku,px,py,rot])=>sku!=="bar-well" && o.definition_id===sku && o.grid_x===px && o.grid_y===py && o.rotation===rot)))return;
+  const clear=db.prepare(`SELECT COUNT(*) n FROM floor_cells WHERE restaurant_id=? AND walkable=1 AND room_tag='dining'
+      AND grid_x BETWEEN ? AND ? AND grid_y BETWEEN ? AND ?`).get(id,x,x+3,y-1,y+2);
+  if(clear?.n!==16 || db.prepare(`SELECT 1 FROM wall_edges WHERE restaurant_id=? AND grid_x BETWEEN ? AND ? AND grid_y BETWEEN ? AND ?
+      UNION ALL SELECT 1 FROM object_instances WHERE restaurant_id=? AND grid_x BETWEEN ? AND ? AND grid_y BETWEEN ? AND ?`)
+      .get(id,x,x+3,y-1,y+2,id,x,x+3,y-1,y+2))return;
+  transaction(db,()=>{
+    const now=Date.now();
+    db.prepare(`INSERT INTO object_instances(id,restaurant_id,definition_id,grid_x,grid_y,rotation,placed_at,updated_at)
+      VALUES(?,?,'bar-well',?,?,?,?,?)`).run(newId("object"),id,x,y,r,now,now);
+    db.prepare("INSERT INTO application_meta(key,value) VALUES(?,'1')").run(key);
+  });
+}
+
+// Only exchange benches on the original floor between shifts. Preserve the
+// object IDs used by table history and never replace an edited or ranked set.
+function refitDining(db:Database,registry:ContentRegistry,id:string,format:VenueFormat,concept:string,style:string){
+  const key="hall-dining-v1/"+id;
+  if(db.prepare("SELECT 1 FROM application_meta WHERE key=?").get(key) ||
+    db.prepare("SELECT 1 FROM service_shifts WHERE restaurant_id=? AND state<>'closed' LIMIT 1").get(id))return;
+  const prior=roomPlan(concept,style,format,true).objects;
+  const next=roomPlan(concept,style,format).objects;
+  const fixed=db.prepare("SELECT * FROM object_instances WHERE restaurant_id=? AND id NOT GLOB 'pos_*'").all(id);
+  if(fixed.length!==prior.length || fixed.some(o=>o.equipment_rank!==1 || o.primary_color || o.secondary_color))return;
+  const clear=db.prepare(`SELECT COUNT(*) n FROM floor_cells WHERE restaurant_id=? AND walkable=1 AND room_tag='dining'
+    AND grid_x BETWEEN ? AND ? AND grid_y BETWEEN ? AND ?`);
+  const obstruction=db.prepare(`SELECT 1 FROM wall_edges WHERE restaurant_id=? AND grid_x BETWEEN ? AND ? AND grid_y BETWEEN ? AND ?
+    UNION ALL SELECT 1 FROM object_instances WHERE restaurant_id=? AND id GLOB 'pos_*' AND grid_x BETWEEN ? AND ? AND grid_y BETWEEN ? AND ?`);
+  const changes:{replacement:string,px:number,py:number,id:string}[]=[];
+  for(const [i,[sku,x,y,r]] of prior.entries()){
+    const old=fixed.find(o=>o.definition_id===sku && o.grid_x===x && o.grid_y===y && o.rotation===r);
+    if(!old)return;
+    const [replacement,px,py]=next[i]!;
+    if(replacement===sku)continue;
+    const {width,height}=registry.furnitureById.get(replacement)!;
+    const bounds=[id,px,px+width-1,py,py+height-1];
+    if(clear.get(...bounds)?.n!==width*height || obstruction.get(...bounds,...bounds))return;
+    changes.push({replacement,px,py,id:String(old.id)});
+  }
+  transaction(db,()=>{
+    const move=db.prepare("UPDATE object_instances SET definition_id=?,grid_x=?,grid_y=?,updated_at=? WHERE id=?");
+    for(const c of changes)move.run(c.replacement,c.px,c.py,Date.now(),c.id);
+    db.prepare("INSERT INTO application_meta(key,value) VALUES(?,'1')").run(key);
+  });
+}
+
+// Upgrade previously visited NPC addresses before the district board is
+// shown. Unvisited sites already have their new dimensions from seedWorld.
+export function upgradeVenueLayouts(db:Database,registry:ContentRegistry){
+  for(const {id} of db.prepare(`SELECT id FROM restaurants r WHERE is_npc=1 AND owner_character_id IS NULL
+    AND build_width=24 AND build_height=16 AND status='active'
+    AND EXISTS(SELECT 1 FROM floor_cells WHERE restaurant_id=r.id)
+    AND NOT EXISTS(SELECT 1 FROM service_shifts WHERE restaurant_id=r.id AND state<>'closed')
+    AND NOT EXISTS(SELECT 1 FROM restaurant_plots WHERE restaurant_id=r.id)`).all())
+    if(venueFormat(String(id)))ensureLayout(db,registry,String(id));
 }
 
 export function ensureLayout(db: Database, registry: ContentRegistry, restaurantId: string, nested=false): void {
@@ -220,6 +364,14 @@ export function ensureLayout(db: Database, registry: ContentRegistry, restaurant
   if(!row.build_width||!row.build_height)return;
   const existing = db.prepare("SELECT 1 FROM floor_cells WHERE restaurant_id = ? LIMIT 1").get(restaurantId);
   if (existing) {
+    if(row.is_npc && !row.owner_character_id && row.build_width>24){
+      const format=venueFormat(restaurantId,row.build_width);
+      if(format && format.height===row.build_height){
+        refitHall(db,restaurantId,format,row.concept,row.style);
+        refitBar(db,restaurantId,format,row.concept,row.style);
+        refitDining(db,registry,restaurantId,format,row.concept,row.style);
+      }
+    }
     if(row.build_width===24 && row.build_height===16 &&
       !db.prepare("SELECT 1 FROM application_meta WHERE key=?").get("dining-room-v2/"+restaurantId))
       transaction(db,()=>furnish(db,restaurantId,Date.now(),true));
@@ -230,22 +382,54 @@ export function ensureLayout(db: Database, registry: ContentRegistry, restaurant
         transaction(db,()=>furnishFacilities(db,restaurantId,Date.now(),true));
     }
     if(row.is_npc && !row.owner_character_id && row.build_width===24 && row.build_height===16){
-      const keys=db.prepare("SELECT key FROM application_meta WHERE key IN (?,?)")
-        .all("dining-room-v3/"+restaurantId,"kitchen-v4/"+restaurantId);
+      const windows="street-windows-v1/"+restaurantId;
+      const keys=db.prepare("SELECT key FROM application_meta WHERE key IN (?,?,?)")
+        .all("dining-room-v3/"+restaurantId,"kitchen-v4/"+restaurantId,windows);
       if(!keys.some(t=>t.key==="dining-room-v3/"+restaurantId))
         transaction(db,()=>renovateNpc(db,restaurantId,legacyRoomPlan(row.concept,row.style)));
       if(!keys.some(t=>t.key==="kitchen-v4/"+restaurantId))
         transaction(db,()=>renovateKitchen(db,restaurantId,row.concept,row.style));
+      if(!keys.some(t=>t.key===windows) && legacyRoomPlan(row.concept,row.style)===classic &&
+        !db.prepare("SELECT 1 FROM service_shifts WHERE restaurant_id=? AND state<>'closed'").get(restaurantId)){
+        transaction(db,()=>{
+          const previous={...roomPlan(row.concept,row.style),windows:null};
+          if(originalFixtures(db,restaurantId,previous))
+            db.prepare(`UPDATE wall_edges SET opening_type='window',updated_at=? WHERE restaurant_id=?
+              AND grid_y=0 AND edge='north' AND grid_x BETWEEN 5 AND 9 AND opening_type='solid'`).run(Date.now(),restaurantId);
+          db.prepare("INSERT OR IGNORE INTO application_meta(key,value) VALUES(?,'1')").run(windows);
+        });
+      }
+      // Two prior plans had an extra drinks fixture right beside the
+      // service station. Reuse its bay and identity for linen storage.
+      if(db.prepare("SELECT 1 FROM object_instances WHERE restaurant_id=? AND definition_id='espresso'").get(restaurantId)
+          && !db.prepare("SELECT 1 FROM service_shifts WHERE restaurant_id=? AND state<>'closed' LIMIT 1").get(restaurantId)){
+        const previous=roomPlan(row.concept,row.style,undefined,true);
+        const keep=originalFixtures(db,restaurantId,previous);
+        const unit=keep?.[previous.objects.findIndex(o=>o[0]==="espresso")];
+        if(unit)db.prepare("UPDATE object_instances SET definition_id='linen-storage',updated_at=? WHERE id=?").run(Date.now(),unit);
+      }
+      const format=venueFormat(restaurantId);
+      if(format && !db.prepare("SELECT 1 FROM service_shifts WHERE restaurant_id=? AND state<>'closed'").get(restaurantId)
+        && originalFixtures(db,restaurantId,roomPlan(row.concept,row.style))){
+        transaction(db,()=>{
+          if(!expandVenue(db,restaurantId,format))return;
+          db.prepare("DELETE FROM wall_edges WHERE restaurant_id=?").run(restaurantId);
+          db.prepare("DELETE FROM floor_cells WHERE restaurant_id=?").run(restaurantId);
+          db.prepare("DELETE FROM application_meta WHERE key IN (?,?)").run("dining-room-v2/"+restaurantId,"facilities-1/"+restaurantId);
+          ensureLayout(db,registry,restaurantId,true);
+        });
+      }
     }
     return;
   }
   const now = Date.now();
+  const format=row.is_npc && !row.owner_character_id?venueFormat(restaurantId,row.build_width):undefined;
   const floor = db.prepare("INSERT INTO floor_cells (restaurant_id, grid_x, grid_y, surface_id, room_tag, walkable, updated_at) VALUES (?, ?, ?, ?, ?, 1, ?)");
   const wall = db.prepare("INSERT INTO wall_edges (id, restaurant_id, grid_x, grid_y, edge, wall_style_id, opening_type, rotation, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
   const seed=()=>{
     for (let y = 0; y < row.build_height; y += 1) {
       for (let x = 0; x < row.build_width; x += 1) {
-        const kitchen = x >= Math.floor(row.build_width * 0.62);
+        const kitchen = x >= (format?.split??Math.floor(row.build_width * 0.62));
         const storage = kitchen && y >= Math.floor(row.build_height * 0.68);
         floor.run(restaurantId, x, y, kitchen ? "rubber-kitchen" : "sealed-concrete", storage ? "storage" : kitchen ? "kitchen" : "dining", now);
       }
@@ -260,7 +444,7 @@ export function ensureLayout(db: Database, registry: ContentRegistry, restaurant
     }
     if(property(db,restaurantId).structure!=="Furnished")return;
     if(row.build_width>=24 && row.build_height>=16)furnish(db,restaurantId,now,false,
-      row.is_npc && !row.owner_character_id?roomPlan(row.concept,row.style):legacyRoomPlan(row.concept,row.style));
+      row.is_npc && !row.owner_character_id?roomPlan(row.concept,row.style,format):legacyRoomPlan(row.concept,row.style),format);
   };
   if(nested)seed();else transaction(db,seed);
 }
@@ -341,49 +525,71 @@ export function getLayout(db: Database, registry: ContentRegistry, restaurantId:
       OR (edge='south' AND grid_y=?) OR (edge='east' AND grid_x=?))
     ORDER BY CASE opening_type WHEN 'door' THEN 0 WHEN 'arch' THEN 1 ELSE 2 END,grid_y,grid_x LIMIT 1`)
     .get(restaurantId,restaurant.build_height-1,restaurant.build_width-1);
+  const shell=builder?readShell(db,restaurantId):serviceShell(db,restaurantId);
+  const lot=lotSize(db,restaurantId);
   const layout={
+    restaurantId,
     entrance:entrance??{},
-    ...(!builder?{tableSlides:db.prepare("SELECT object_id AS id,x,y FROM active_table_slides WHERE restaurant_id=? ORDER BY object_id").all(restaurantId)}:{}),
+    tableSlides:db.prepare("SELECT object_id AS id,x,y FROM active_table_slides WHERE restaurant_id=? ORDER BY object_id").all(restaurantId),
     parking:parking(db,restaurantId),
-    lot:lotSize(db,restaurantId),outside:lotProps(db,restaurantId),
+    lot,outside:lotProps(db,restaurantId),
+    objectLimit:objectLimit(restaurant.build_width,restaurant.build_height),outdoorLimit:outdoorLimit(lot),
     connections:connections(db,restaurantId),
     ...(builder?{kitchen:kitchenCapacity(db,registry,restaurantId),debtCents:debt(db,restaurantId),
       tableOptions:tableOptions(registry),frontage:frontage(db,restaurantId),parkingOptions:bayOptions(registry),treasuryCents:restaurant.treasury_cents}:{}),
     width: restaurant.build_width,
     height: restaurant.build_height,
     cellMeters: registry.content.construction.grid.cellMeters,
-    cells: db.prepare("SELECT grid_x AS x, grid_y AS y, surface_id AS surfaceId, room_tag AS roomTag, walkable FROM floor_cells WHERE restaurant_id = ? ORDER BY grid_y, grid_x").all(restaurantId),
-    walls: db.prepare("SELECT id, grid_x AS x, grid_y AS y, edge, wall_style_id AS wallStyleId, opening_type AS openingType, rotation FROM wall_edges WHERE restaurant_id = ? ORDER BY grid_y, grid_x").all(restaurantId),
-    objects: db.prepare(`SELECT id, definition_id AS definitionId, grid_x AS x, grid_y AS y, rotation, state, wear,
+    floorTypes:Object.fromEntries(registry.content.construction.surfaces.map(s=>[s.id,s.spaceType])),
+    cells:shell.cells,walls:shell.walls,
+    objects: db.prepare(`SELECT id, definition_id AS definitionId,equipment_rank AS rank, grid_x AS x, grid_y AS y, rotation, state, wear,
       primary_color AS primaryColor, secondary_color AS secondaryColor,f.sku AS fitting FROM object_instances o
       LEFT JOIN object_fittings f ON o.id=f.object_id AND f.slot='tabletop' WHERE restaurant_id=? ORDER BY placed_at`)
       .all(restaurantId).map(({fitting,...obj})=>{
         const height=tabletopHeights.get(String(obj.definitionId));
-        return height?{...obj,tabletop:{height,sku:fitting??""}}:obj;
+        const def=ranked(registry.furnitureById.get(String(obj.definitionId)),Number(obj.rank));
+        return {...obj,id:String(obj.id),definitionId:String(obj.definitionId),state:String(obj.state),wear:Number(obj.wear),
+          x:Number(obj.x),y:Number(obj.y),rotation:Number(obj.rotation),
+          rank:Number(obj.rank),width:def?.width,height:def?.height,rarity:rarity(Number(obj.rank)),
+          ...(height?{tabletop:{height,sku:fitting??""}}:{})};
       }),
     furnitureEffects: getFurnitureEffects(db, registry, restaurantId),
   };
   // The builder and live service select the same station when a room has
   // multiple machines. Moving or rotating one never creates extra capacity.
-  const pit=builder?activeDishMachine(layout.objects as Array<{id:string;definitionId:string;state:string;wear:number}>):undefined;
-  return {...layout,...amenities(layout,registry),...(!builder?recoveryLayout(layout,registry):{}),
+  const pit=builder?activeDishMachine(layout.objects):undefined;
+  const pos=posLayout(db,registry,restaurantId,layout);
+  // A legacy floor may have just received an included terminal from posLayout.
+  if(builder)for(const obj of layout.objects){
+    const def=ranked(registry.furnitureById.get(obj.definitionId),obj.rank);
+    if(def)Object.assign(obj,{costCents:obj.rank===10 || obj.id.startsWith("pos_")?0:def.costCents,
+      repairCostCents:def.repairCostCents??Math.round(def.costCents*.22),dishPit:def.dishPit});
+  }
+  const facilities=amenities(layout,registry);
+  const venue=facilities.restroom && facilities.restroom.width>4 && venueFormat(restaurantId,restaurant.build_width);
+  if(venue)Object.assign(facilities,{rooms:venueRooms(venue)});
+  const plan={...layout,pos,...facilities} as unknown as Parameters<typeof openingChecklist>[3];
+  const toolBays=cleaningBays(plan,!!restaurant.is_npc || property(db,restaurantId).structure==="Furnished",facilities.janitorDock);
+  return {...layout,pos,...facilities,toolBays,...(builder?{openingChecklist:openingChecklist(db,registry,restaurantId,plan,toolBays)}:physicalPlan(shell,registry,layout)),
+    ...(builder && !restaurant.is_npc?{equipmentShop:equipmentShop(db,registry,restaurantId)}:{}),
     ...(pit?{activeDishMachineId:pit.id}:{})};
 }
 
 export function getFurnitureEffects(db: Database, registry: ContentRegistry, restaurantId: string): FurnitureEffectsSummary {
   restaurantRow(db, restaurantId);
-  const rows=db.prepare(`SELECT definition_id AS definitionId,wear,state,f.sku FROM object_instances o
-    LEFT JOIN object_fittings f ON o.id=f.object_id AND f.slot='tabletop' WHERE restaurant_id=? ORDER BY placed_at`)
-    .all(restaurantId) as Array<{definitionId:string;wear:number;state:string;sku:string|null}>;
+  const rows=db.prepare(`SELECT definition_id AS definitionId,equipment_rank AS rank,wear,state,f.sku FROM object_instances o
+    LEFT JOIN object_fittings f ON o.id=f.object_id AND f.slot='tabletop' WHERE restaurant_id=? AND o.id NOT GLOB 'pos_*' ORDER BY placed_at`)
+    .all(restaurantId) as Array<{definitionId:string;rank:number;wear:number;state:string;sku:string|null}>;
   const options=rows.some(row=>row.sku)?tableOptions(registry):[];
   const instances=rows.map(row=>{
     const fitting=options.find(v=>v.sku===row.sku);
-    return fitting?{...row,fitting}:row;
+    const edition=row.rank>1?ranked(registry.furnitureById.get(row.definitionId),row.rank):undefined;
+    return {...row,...(edition?{edition}:{}),...(fitting?{fitting}:{})};
   });
   const outside=lotProps(db,restaurantId);
   if(!outside.length)return aggregateFurnitureEffects(registry.content.furniture,instances);
   for(const prop of outside){
-    instances.push({definitionId:prop.sku,sku:null,state:"operational",wear:0});
+    instances.push({definitionId:prop.sku,sku:null,state:"operational",wear:0,rank:1});
   }
   const ground=registry.supplies.filter(i=>i.ground).flatMap(i=>i.variants.map(v=>({
     id:v.key,costCents:v.priceCents,width:0,height:0,upkeepCents:v.stats.upkeepCents!,
@@ -408,7 +614,7 @@ export function foundRestaurant(db: Database, registry: ContentRegistry, account
   const cost=body.finance===true?Math.ceil(plot.priceCents/5):plot.priceCents;
   const borrowed=plot.priceCents-cost;
   const character = db.prepare("SELECT cash_cents FROM characters WHERE id = ?").get(account.characterId) as any;
-  if (character.cash_cents < cost) throw new ApiError(409, "Your personal wallet cannot cover this property.");
+  if (character.cash_cents < cost) throw new ApiError(409, "Your shared balance cannot cover this property.");
   const id = newId("restaurant");
   const now = Date.now();
   transaction(db, () => {
@@ -418,7 +624,6 @@ export function foundRestaurant(db: Database, registry: ContentRegistry, account
       VALUES (?, ?, ?, ?, ?, ?, 3.5, 100, 800000, ?, ?, 1, 0, ?)`)
       .run(id, regionId, account.characterId, name, concept, style, plot.building[0]!,plot.building[1]!,now);
     placeHouse(db,id,regionId,body.site);
-    db.prepare("UPDATE careers SET broke_months=0 WHERE character_id=?").run(account.characterId);
     db.prepare("INSERT INTO restaurant_plots VALUES(?,?,?)").run(id,JSON.stringify(plot),borrowed);
     recordMenuUpkeep(db,id,restaurantMenu(db,id),now);
     ensureLayout(db,registry,id,true);
@@ -456,8 +661,12 @@ export function paintFloor(db: Database, registry: ContentRegistry, account: Aut
   if (restaurant.treasury_cents < cost) throw new ApiError(409, "Restaurant treasury cannot cover this floor purchase.");
   const now = Date.now();
   transaction(db, () => {
-    const update = db.prepare("UPDATE floor_cells SET surface_id = ?, room_tag = CASE WHEN room_tag IN ('restroom','janitor') OR ? IN ('restroom','janitor') THEN room_tag ELSE COALESCE(?, room_tag) END, updated_at = ? WHERE restaurant_id = ? AND grid_x = ? AND grid_y = ?");
-    for (const cell of unique.values()) update.run(surfaceId, body.roomTag ? String(body.roomTag).slice(0, 20) : null, body.roomTag ? String(body.roomTag).slice(0, 20) : null, now, restaurantId, cell.x, cell.y);
+    // A finish sets the use of ordinary floor cells. Actual cubicles and
+    // the janitor dock have structural tags that a paint brush cannot move.
+    const update = db.prepare(`UPDATE floor_cells SET surface_id = ?,
+      room_tag = CASE WHEN room_tag IN ('restroom','janitor') THEN room_tag ELSE ? END,
+      updated_at = ? WHERE restaurant_id = ? AND grid_x = ? AND grid_y = ?`);
+    for (const cell of unique.values()) update.run(surfaceId,surface.spaceType,now,restaurantId,cell.x,cell.y);
     db.prepare("UPDATE restaurants SET treasury_cents = treasury_cents - ? WHERE id = ?").run(cost, restaurantId);
     db.prepare("INSERT INTO ledger_entries (id, restaurant_id, character_id, category, amount_cents, reference_type, reference_id, created_at) VALUES (?, ?, ?, 'construction', ?, 'surface', ?, ?)")
       .run(newId("ledger"), restaurantId, account.characterId, -cost, surfaceId, now);
@@ -518,27 +727,33 @@ export function upsertWall(db: Database, registry: ContentRegistry, account: Aut
 
 export function placeObject(db: Database, registry: ContentRegistry, account: AuthenticatedAccount, restaurantId: string, body: Record<string, unknown>): Record<string, unknown> {
   const restaurant = assertOwner(db, restaurantId, account);
-  const definition = registry.furnitureById.get(String(body.definitionId ?? ""));
-  if (!definition) throw new ApiError(400, "Unknown furniture definition.");
+  const base = registry.furnitureById.get(String(body.definitionId ?? ""));
+  if (!base) throw new ApiError(400, "Unknown furniture definition.");
   const x = integer(body.x, "x");
   const y = integer(body.y, "y");
   const rotation = normalizeRotation(body.rotation);
-  const size = dimensions(definition, rotation);
-  ensureInside(restaurant, x, y, size.width, size.height);
-  assertClear(db, registry, restaurantId, x, y, size.width, size.height);
-  if (restaurant.treasury_cents < definition.costCents) throw new ApiError(409, "Restaurant treasury cannot cover this purchase.");
   const id = newId("object");
   const now = Date.now();
-  transaction(db, () => {
+  const costCents=transaction(db, () => {
+    const limit=objectLimit(restaurant.build_width,restaurant.build_height);
+    if(Number(db.prepare("SELECT count(*) AS n FROM object_instances WHERE restaurant_id=?").get(restaurantId)!.n)>=limit)
+      throw new ApiError(409,"This building holds up to "+limit+" indoor pieces. Expand or remove a piece first.");
+    const {definition,rank,costCents}=purchaseEquipment(db,restaurantId,base,body,now);
+    const size = dimensions(definition, rotation);
+    ensureInside(restaurant, x, y, size.width, size.height);
+    assertClear(db, registry, restaurantId, x, y, size.width, size.height);
+    if (costCents>0 && restaurant.treasury_cents < costCents) throw new ApiError(409, "Restaurant treasury cannot cover this purchase.");
+    const drawer=base.burners?"protein":prepCounters.includes(base.id)?"produce":null;
     db.prepare(`INSERT INTO object_instances
-      (id, restaurant_id, definition_id, grid_x, grid_y, rotation, primary_color, secondary_color, placed_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-      .run(id, restaurantId, definition.id, x, y, rotation, body.primaryColor ? String(body.primaryColor) : null, body.secondaryColor ? String(body.secondaryColor) : null, now, now);
-    db.prepare("UPDATE restaurants SET treasury_cents = treasury_cents - ? WHERE id = ?").run(definition.costCents, restaurantId);
+      (id, restaurant_id, definition_id, grid_x, grid_y, rotation, primary_color, secondary_color, placed_at, updated_at,equipment_rank,drawer_kind)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(id, restaurantId, definition.id, x, y, rotation, body.primaryColor ? String(body.primaryColor) : null, body.secondaryColor ? String(body.secondaryColor) : null, now, now,rank,drawer);
+    db.prepare("UPDATE restaurants SET treasury_cents = treasury_cents - ? WHERE id = ?").run(costCents, restaurantId);
     db.prepare("INSERT INTO ledger_entries (id, restaurant_id, character_id, category, amount_cents, reference_type, reference_id, created_at) VALUES (?, ?, ?, 'furniture', ?, 'object', ?, ?)")
-      .run(newId("ledger"), restaurantId, account.characterId, -definition.costCents, id, now);
+      .run(newId("ledger"), restaurantId, account.characterId, -costCents, id, now);
+    return costCents;
   });
-  return { id, costCents: definition.costCents, layout: getLayout(db, registry, restaurantId) };
+  return { id, costCents, layout: getLayout(db, registry, restaurantId) };
 }
 
 function assertTableEmpty(db: Database, objectId: string) {
@@ -551,11 +766,19 @@ function assertTableEmpty(db: Database, objectId: string) {
     throw new ApiError(409,"Wait for the guests to leave before changing this table.");
 }
 
+// Waiting drinks have no well assigned yet. Keep one reachable, including its pickup aisle.
+function assertBarCoverage(db:Database,house:string,layout:Record<string,unknown>){
+  const checklist=layout.openingChecklist as ReturnType<typeof openingChecklist>;
+  if(!checklist.items.some(i=>i.id==="bar" && i.have>0) && db.prepare(`SELECT 1 FROM bar_glasses g
+    JOIN service_shifts s ON s.id=g.shift_id WHERE s.restaurant_id=? AND s.state IN ('crew-call','open','closing')
+    AND g.status='waiting' LIMIT 1`).get(house))throw new ApiError(409,"Keep a working bar for pending drink orders.");
+}
+
 export function moveObject(db: Database, registry: ContentRegistry, account: AuthenticatedAccount, restaurantId: string, objectId: string, body: Record<string, unknown>): Record<string, unknown> {
   const restaurant = assertOwner(db, restaurantId, account);
   const object = db.prepare("SELECT * FROM object_instances WHERE id = ? AND restaurant_id = ?").get(objectId, restaurantId) as any;
   if (!object) throw new ApiError(404, "Placed object not found.");
-  const definition = registry.furnitureById.get(object.definition_id);
+  const definition = ranked(registry.furnitureById.get(object.definition_id),object.equipment_rank);
   if (!definition) throw new ApiError(409, "This object's content definition is unavailable.");
   assertApplianceIdle(db,restaurantId,objectId,definition);
   assertTableEmpty(db,objectId);
@@ -565,22 +788,59 @@ export function moveObject(db: Database, registry: ContentRegistry, account: Aut
   const size = dimensions(definition, rotation);
   ensureInside(restaurant, x, y, size.width, size.height);
   assertClear(db, registry, restaurantId, x, y, size.width, size.height, objectId);
-  db.prepare("UPDATE object_instances SET grid_x = ?, grid_y = ?, rotation = ?, updated_at = ? WHERE id = ?").run(x, y, rotation, Date.now(), objectId);
-  return { id: objectId, layout: getLayout(db, registry, restaurantId) };
+  return transaction(db,()=>{
+    db.prepare("UPDATE object_instances SET grid_x = ?, grid_y = ?, rotation = ?, updated_at = ? WHERE id = ?").run(x, y, rotation, Date.now(), objectId);
+    const layout=getLayout(db,registry,restaurantId);
+    if(definition.id==="bar-well")assertBarCoverage(db,restaurantId,layout);
+    return {id:objectId,layout};
+  });
 }
 
-export function repairObject(db: Database, registry: ContentRegistry, account: AuthenticatedAccount, restaurantId: string, objectId: string): Record<string, unknown> {
-  const restaurant = assertOwner(db, restaurantId, account);
+export function repairPrice(definition:FurnitureDefinition,object:{wear:number,state:string}) {
+  const wear=Math.max(0,Math.min(100,Number(object.wear)||0));
+  if(wear===0 && object.state==="operational")return 0;
+  const full=Math.max(1,Math.round(definition.repairCostCents??definition.costCents*.22));
+  return Math.max(1,Math.round(full*(object.state==="broken"?1:Math.max(.05,wear/100))));
+}
+
+// Use the same stock, footprint, and ledger rules as the builder. Keep the
+// installed identity so existing tickets, fittings and upkeep remain attached.
+export function upgradeObject(db:Database,reg:ContentRegistry,account:AuthenticatedAccount,house:string,
+  objectId:string,body:Record<string,unknown>,permissions:readonly string[]=[]) {
+  const restaurant=permissions.includes("equipment")?restaurantRow(db,house):assertOwner(db,house,account);
+  transaction(db,()=>{
+    const obj=db.prepare("SELECT * FROM object_instances WHERE restaurant_id=? AND id=?").get(house,objectId);
+    if(!obj || objectId.startsWith("pos_"))throw new ApiError(404,"Installed equipment not found.");
+    const base=reg.furnitureById.get(String(obj.definition_id));
+    if(!base)throw new ApiError(404,"Equipment definition unavailable.");
+    if(typeof body.rank!=="number"||body.rank<=Number(obj.equipment_rank))throw new ApiError(409,"Choose a higher equipment rank.");
+    assertApplianceIdle(db,house,objectId,base);
+    assertTableEmpty(db,objectId);
+    const now=Date.now(),current=ranked(base,Number(obj.equipment_rank));
+    const {definition,rank,costCents}=purchaseEquipment(db,house,base,body,now);
+    if(current.width!==definition.width||current.height!==definition.height){
+      if(db.prepare("SELECT 1 FROM service_shifts WHERE restaurant_id=? AND state IN ('crew-call','open','closing')").get(house))
+        throw new ApiError(409,"Install larger equipment between shifts.");
+      const {width,height}=dimensions(definition,Number(obj.rotation)),x=Number(obj.grid_x),y=Number(obj.grid_y);
+      ensureInside(restaurant,x,y,width,height);
+      assertClear(db,reg,house,x,y,width,height,objectId);
+    }
+    if(costCents && !db.prepare("UPDATE restaurants SET treasury_cents=treasury_cents-? WHERE id=? AND treasury_cents>=?")
+      .run(costCents,house,costCents).changes)throw new ApiError(409,"Insufficient restaurant funds.");
+    db.prepare("UPDATE object_instances SET equipment_rank=?,wear=0,state='operational',updated_at=? WHERE id=?").run(rank,now,objectId);
+    db.prepare(`INSERT INTO ledger_entries(id,restaurant_id,character_id,category,amount_cents,reference_type,reference_id,created_at)
+      VALUES(?,?,?,'furniture',?,'object',?,?)`).run(newId("ledger"),house,account.characterId,-costCents,objectId,now);
+  });
+}
+
+export function repairObject(db: Database, registry: ContentRegistry, account: AuthenticatedAccount, restaurantId: string, objectId: string, permissions:readonly string[]=[]): Record<string, unknown> {
+  const restaurant = permissions.includes("equipment")?restaurantRow(db,restaurantId):assertOwner(db, restaurantId, account);
   const object = db.prepare("SELECT * FROM object_instances WHERE id = ? AND restaurant_id = ?").get(objectId, restaurantId) as any;
   if (!object) throw new ApiError(404, "Placed object not found.");
-  const definition = registry.furnitureById.get(object.definition_id);
+  const definition = ranked(registry.furnitureById.get(object.definition_id),object.equipment_rank);
   if (!definition) throw new ApiError(409, "This object's content definition is unavailable.");
-  const wear = Math.max(0, Math.min(100, Number(object.wear) || 0));
-  const broken = object.state === "broken" || wear >= 100;
-  if (!broken && wear <= 0 && object.state === "operational") throw new ApiError(409, "This object does not need repair.");
-  const fullRepairCost = Math.max(1, Math.round(definition.repairCostCents ?? definition.costCents * 0.22));
-  const repairFraction = broken ? 1 : Math.max(0.05, wear / 100);
-  const cost = Math.max(1, Math.round(fullRepairCost * repairFraction));
+  const cost=repairPrice(definition,object);
+  if (!cost) throw new ApiError(409, "This object does not need repair.");
   if (restaurant.treasury_cents < cost) throw new ApiError(409, "Restaurant treasury cannot cover this repair.");
   const now = Date.now();
   transaction(db, () => {
@@ -596,15 +856,18 @@ export function sellObject(db: Database, registry: ContentRegistry, account: Aut
   assertOwner(db, restaurantId, account);
   const object = db.prepare("SELECT * FROM object_instances WHERE id = ? AND restaurant_id = ?").get(objectId, restaurantId) as any;
   if (!object) throw new ApiError(404, "Placed object not found.");
-  const definition = registry.furnitureById.get(object.definition_id);
+  const definition = ranked(registry.furnitureById.get(object.definition_id),object.equipment_rank);
   assertApplianceIdle(db,restaurantId,objectId,definition);
   assertTableEmpty(db,objectId);
-  const refund = Math.max(0, Math.round((definition?.costCents ?? 0) * 0.4 * (1 - object.wear / 150)));
-  transaction(db, () => {
+  const refund = objectId.startsWith("pos_") || object.equipment_rank===10?0:Math.max(0, Math.round((definition?.costCents ?? 0) * 0.4 * (1 - object.wear / 150)));
+  return transaction(db, () => {
     db.prepare("DELETE FROM object_instances WHERE id = ?").run(objectId);
+    if(object.drawer_kind)trimDrawer(db,restaurantId,object.drawer_kind);
     db.prepare("UPDATE restaurants SET treasury_cents = treasury_cents + ? WHERE id = ?").run(refund, restaurantId);
+    const layout=getLayout(db,registry,restaurantId);
+    if(definition?.id==="bar-well")assertBarCoverage(db,restaurantId,layout);
+    return {refundCents:refund,layout};
   });
-  return { refundCents: refund, layout: getLayout(db, registry, restaurantId) };
 }
 
 export function expandRestaurant(db: Database, registry: ContentRegistry, account: AuthenticatedAccount, restaurantId: string, body: Record<string, unknown>): Record<string, unknown> {

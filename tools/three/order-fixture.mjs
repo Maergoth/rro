@@ -16,9 +16,6 @@ import { attachRealtime } from "../../dist/server/realtime.js";
 import { train } from "../../dist/server/training.js";
 import { buyStartingCar } from "../../dist/server/starting-car.js";
 import { orderTotals } from "../../dist/server/guest-experience.js";
-import { getFurnitureEffects } from "../../dist/server/layout-service.js";
-import { operatingResult,supplyPressureFor } from "../../dist/server/settlement.js";
-import { activeEvents,adjustedDemand } from "../../dist/server/calendar.js";
 
 const registry=loadContent(), db=createDatabase(":memory:",registry);
 const live=new LiveService(db,registry,10,5,false,true);
@@ -55,8 +52,12 @@ try {
   const batches=[];
   if(network) {
     // Use an isolated test room with a guaranteed entry and a solid east edge.
-    db.prepare("DELETE FROM object_instances WHERE restaurant_id=? AND definition_id<>'range'").run(house.id);
-    db.prepare("UPDATE object_instances SET grid_x=8,grid_y=4 WHERE restaurant_id=?").run(house.id);
+    // Keep table assignments valid. Deleting the table cascades to party_tables
+    // and turns a seated party's ticket into one with no table label.
+    db.prepare(`DELETE FROM object_instances WHERE restaurant_id=? AND definition_id<>'range'
+      AND id NOT IN (SELECT object_id FROM party_tables)`).run(house.id);
+    db.prepare("UPDATE object_instances SET grid_x=8,grid_y=4 WHERE restaurant_id=? AND definition_id='range'").run(house.id);
+    db.prepare("UPDATE object_instances SET grid_x=5,grid_y=8 WHERE id=(SELECT object_id FROM party_tables WHERE party_id=?)").run(partyId);
     db.prepare("DELETE FROM wall_edges WHERE restaurant_id=?").run(house.id);
     db.prepare("UPDATE floor_cells SET walkable=1 WHERE restaurant_id=?").run(house.id);
     db.prepare("UPDATE shift_presences SET position_x=5.5,position_y=5.5 WHERE character_id=?").run(guest.characterId);
@@ -151,21 +152,31 @@ try {
   assert.ok(party().satisfaction>=satisfaction);
   assert.deepEqual(orderTotals(db,shift.id),{sales:0,supplies:2000},"Wait for checkout before counting the sale");
   if(db.prepare("SELECT 1 FROM shift_presences WHERE character_id=? AND left_at IS NULL").get(worker))live.leave(chef,shift.id);
-  for(let i=0;i<32 && !party().departed_at;i++)live.simulateNpc(shift.id);
+  // Fast-forward just the guest's eating pauses as tick() would, retaining
+  // the full service window and leaving payment and reset to the crew.
+  const finishPause=db.prepare(`UPDATE service_tasks SET state='open',due_at=?+(due_at-created_at),
+    created_at=?,updated_at=? WHERE party_id=? AND state='dining'`);
+  for(let i=0;i<32 && !party().departed_at;i++){
+    const now=Date.now();
+    finishPause.run(now,now,now,partyId);
+    live.simulateNpc(shift.id);
+  }
   assert.ok(party().departed_at,"The full visit must reach payment and reset");
-  assert.deepEqual(orderTotals(db,shift.id),{sales:2500,supplies:2000});
-  const fx=getFurnitureEffects(db,registry,house.id);
-  const region=db.prepare("SELECT * FROM regions WHERE id=?").get(house.region_id);
-  const quality=db.prepare(`SELECT AVG(score_total*1.0/action_count) score FROM service_tasks
-    WHERE service_shift_id=? AND state='completed'`).get(shift.id).score;
-  const base=operatingResult({covers:2,hours:1,quality,revenueBonus:fx.serviceModifiers.revenue,
-    demand:adjustedDemand(region.demand,activeEvents(registry,shift.openedAt)),costIndex:region.cost_index,
-    supplyPressure:supplyPressureFor(JSON.parse(region.resources_json))});
-  live.closeShift(shift.id);
+  // Regular drinks and mains now have their own charges. Preview the same
+  // visit without the tasting surcharge, preserving every other sale and cost.
+  const closedAt=Date.now();
+  db.exec("SAVEPOINT regular_visit");
+  db.prepare(`UPDATE service_tasks SET context_json=json_remove(context_json,'$.orderCents','$.menuSupplyCents')
+    WHERE id=?`).run(request.taskId);
+  const regular=orderTotals(db,shift.id);
+  const base=live.settlementPreview(shift.id,closedAt);
+  db.exec("ROLLBACK TO regular_visit; RELEASE regular_visit");
+  assert.deepEqual(orderTotals(db,shift.id),{sales:regular.sales+2500,supplies:regular.supplies+2000});
+  live.closeShift(shift.id,closedAt);
   const amount=category=>db.prepare("SELECT SUM(amount_cents) n FROM ledger_entries WHERE category=? AND reference_id=?")
     .get(category,shift.id).n;
   assert.equal(amount("shift-revenue"),base.revenue+2500);
-  assert.equal(amount("order-supplies"),-2000);
+  assert.equal(amount("order-supplies"),-base.orders.supplies-2000);
   console.log("Verified $60 guest spend, $25 served order, $20 supplies and $5 additional house margin.");
 } finally {
   clearInterval(pulse);

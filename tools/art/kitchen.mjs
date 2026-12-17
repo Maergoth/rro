@@ -393,7 +393,7 @@ export function kitchen(s) {
 
   function pass() {
     base(H, 0, true);
-    const h = H + (cheap ? .663 : luxe ? 1.12 : .89);
+    const h = H + (cheap ? (s.mesh ? .82 : .663) : luxe ? 1.12 : .89);
     const shade = core || heritage ? "copper" : lip;
     for (const a of sides) {
       cyl(a * (X - .093), .04, (h + H) / 2, .061, h - H, trim);
@@ -402,20 +402,30 @@ export function kitchen(s) {
     box(0, .04, h, X * 2, .214, .133, shade, .052);
     box(0, .04, h - .078, X * 2 - .313, .141, .036, "glow", .011);
     rod(-X + .09, .115, h + .083, X - .09, .115, h + .083, .026, trim);
-    line(5, X * 1.72, (x, i) => box(x, .164, h - .063 - (i % 2) * .058, .166, .023, .289, "cream", .008, 0, -.139, cheap ? i * .09 : .033));
+    // Keep the showroom display in the catalogue icons. In the 3D room
+    // tickets and food come from service, including an entirely empty pass.
+    if (!s.mesh) line(5, X * 1.72, (x, i) => box(x, .164, h - .063 - (i % 2) * .058, .166, .023, .289, "cream", .008, 0, -.139, cheap ? i * .09 : .033));
     const count = alt ? (luxe || pro ? 3 : 2) : cheap ? 2 : luxe || pro ? 4 : 3;
+    if (s.mesh) s.passSlots = [];
     line(count, X * 1.74, (x, i) => {
-      const y = d === 1 ? -.071 : -.254;
-      cyl(x, y, H + .051, .193, .089, "cream", .289);
-      cyl(x, y, H + .093, .246, .013, luxe ? "gold" : "#daceb0");
-      if (core && !alt) return;
-      if (luxe || (heritage && i === 1)) {
-        ball(x, y, H + .109, .242, .242, .195, lip);
-        cyl(x, y, H + .31, .051, .073, trim, .069);
+      if (s.mesh) {
+        // Godot metres, aligned to the lamp and just above the steel deck.
+        s.passSlots.push([x * .5, (H + .002) * .5, .01]);
       } else {
-        ball(x, y, H + .142, .157, .113, .064, i % 2 ? "#bf622d" : "#eb912d");
-        ball(x - .09, y - .061, H + .158, .072, .083, .044, "green");
+        const y = d === 1 ? -.071 : -.254;
+        cyl(x, y, H + .051, .193, .089, "cream", .289);
+        cyl(x, y, H + .093, .246, .013, luxe ? "gold" : "#daceb0");
+        if (!(core && !alt)) {
+          if (luxe || (heritage && i === 1)) {
+            ball(x, y, H + .109, .242, .242, .195, lip);
+            cyl(x, y, H + .31, .051, .073, trim, .069);
+          } else {
+            ball(x, y, H + .142, .157, .113, .064, i % 2 ? "#bf622d" : "#eb912d");
+            ball(x - .09, y - .061, H + .158, .072, .083, .044, "green");
+          }
+        }
       }
+      if (core && !alt) return;
       cyl(x, .036, h - .164, .043, .287, trim);
       if (alt) {
         box(x, .036, h - .328, .512, .319, .154, casing, .036);

@@ -6,6 +6,7 @@ const Picture=preload("res://scripts/menu_picture.gd")
 const Art=preload("res://scripts/menu_art.gd")
 const PriceBook=preload("res://scripts/menu_prices.gd")
 const DressingBook=preload("res://scripts/menu_dressings.gd")
+const TargetBook=preload("res://scripts/menu_targets.gd")
 const INK := Color("103e5d")
 const SEA := Color("007c84")
 const MID := Color("45657b")
@@ -14,6 +15,8 @@ const MINT := Color("dbf7eb")
 const DRINKS:={"soda":"Plain soda","lime":"Lime soda","orange":"Orange fizz","berry":"Berry cooler","sunset":"Sunset cocktail"}
 const MAINS:={"house":"House burger","special":"Butter-basted steak","tasting":"Onion steak duo"}
 const CENTER := HORIZONTAL_ALIGNMENT_CENTER
+const MAX_MAINS:=18
+const PAGE_SIZE:=3
 
 var game
 var restaurant_id: String
@@ -28,6 +31,13 @@ var bar: Dictionary = {}
 var bulk := false
 var sending := false
 var options: Dictionary = {}
+var main_page:=0
+var main_count:Label
+var main_range:Label
+var previous_mains:Button
+var next_mains:Button
+var add_main:Button
+var main_target:=0
 var doubles: Button
 var note: Label
 var save: Button
@@ -45,6 +55,9 @@ var price_book
 var edit_button:Button
 var dressing_button:Button
 var dressing_book
+var target_book
+var target_button:Button
+var daily_sales:Dictionary={}
 var dressings:Array=[]
 var dressing_choices:Array=[]
 var dressing_cost:=0
@@ -81,6 +94,7 @@ func setup(host, id: String, menu: Dictionary) -> void:
 	sides = menu.get("sides",[]).duplicate()
 	starters = menu.get("starters",[]).duplicate()
 	desserts = menu.get("desserts",[]).duplicate()
+	daily_sales = menu.get("dailySales",{}).duplicate()
 	bulk = menu.bulk
 	pricing=menu.pricing
 	prices=menu.get("prices",{}).duplicate()
@@ -99,38 +113,37 @@ func setup(host, id: String, menu: Dictionary) -> void:
 	card = Panel.new()
 	card.add_theme_stylebox_override("panel", UI.box(Color("fcfeff"), Color.TRANSPARENT, 42))
 	UI.place(self, card, Rect2(123, 46, 1354, 808))
-	UI.mark(card, "chef", 44, 21, 55, SEA)
-	UI.text(card, Rect2(114, 13, 282, 65), "Service menu", 39, INK, 860, HORIZONTAL_ALIGNMENT_LEFT, true)
-	dressing_button=UI.button(card,Rect2(405,24,216,50),"Dressings",_open_dressings,19)
+	cancel=UI.back_button(card,Rect2(42,17,120,50),close)
+	cancel.tooltip_text="Leave without publishing this menu draft."
+	UI.mark(card, "chef", 185, 15, 55, SEA)
+	UI.text(card, Rect2(255, 9, 282, 65), "Service menu", 39, INK, 860, HORIZONTAL_ALIGNMENT_LEFT, true)
+	dressing_button=UI.button(card,Rect2(556,17,158,50),"Dressings",_open_dressings,17)
 	dressing_button.name="Dressings"
 	dressing_button.visible=not dressing_choices.is_empty()
 	UI.skin(dressing_button,SEA,SEA,Color("078b95"),25)
-	edit_button=UI.button(card,Rect2(636,24,264,50),"Recipes & prices",_open_prices,19)
+	edit_button=UI.button(card,Rect2(726,17,181,50),"Recipes & prices",_open_prices,17)
 	UI.primary(edit_button)
 	edit_button.visible=not catalog.is_empty()
-	stock_button = UI.button(card, Rect2(915,24,231,50), "      Kitchen stock", _stock, 19)
+	target_button=UI.button(card,Rect2(919,17,178,50),"Daily sales",_open_targets,18)
+	target_button.tooltip_text="Set expected daily sales for each dish to guide kitchen prep."
+	UI.skin(target_button,SEA,SEA,Color("078b95"),25)
+	stock_button = UI.button(card, Rect2(1109,17,201,50), "      Kitchen stock", _stock, 17)
 	UI.skin(stock_button,SEA,SEA,Color("078b95"),25)
 	UI.mark(stock_button,"cart",21,12,26,Color.WHITE)
-	stock_button.tooltip_text = "Check portions, order meat and track deliveries. Your menu draft stays open."
-	cancel = UI.button(card, Rect2(1162, 24, 148, 50), "Cancel", close, 18)
-	UI.skin(cancel, INK, INK, Color("276485"), 25)
-	UI.text(card, Rect2(48,74,900,27), "Select dishes to offer. Percentages show how often guests may choose them.", 17, MID, 620)
+	stock_button.tooltip_text = "Check portions, order stock and track deliveries. Your menu draft stays open."
+	main_count=UI.text(card,Rect2(48,74,197,31),"",18,INK,810)
+	UI.text(card,Rect2(242,74,314,31),"Select dishes to offer   ·   % of orders",16,MID,620)
+	previous_mains=UI.button(card,Rect2(555,74,39,30),"‹",_page.bind(-1),21)
+	main_range=UI.text(card,Rect2(596,74,113,30),"",16,MID,750,CENTER)
+	next_mains=UI.button(card,Rect2(711,74,39,30),"›",_page.bind(1),21)
+	add_main=UI.button(card,Rect2(766,74,178,30),"+ Add entrée",_add_main,16)
+	for button in [previous_mains,next_mains,add_main]:UI.skin(button,SEA,SEA,Color("078b95"),15)
+	previous_mains.tooltip_text="Previous entrées"
+	next_mains.tooltip_text="Next entrées"
+	add_main.visible=not catalog.is_empty()
 	for item in menu.choices:
-		var x:=48 + options.size()*304
-		var b:=UI.button(card,Rect2(x,108,288,171),"",_toggle_main.bind(item.id))
-		options[item.id]=b
-		UI.text(b,Rect2(6,75,276,32),item.label,22,INK,830,CENTER).name="Title"
-		var method: String={"house":"Grill","special":"Grill + baste","tasting":"3 steps"}[item.id]
-		var target:=Target.card(item)
-		if target:method=target if item.has("secondCourse") else method+"   ·   "+target
-		UI.text(b,Rect2(6,106,276,27),method,17,MID,660,CENTER).name="Timing"
-		if item.id=="tasting" and menu.has("starterTargetSeconds"):
-			var main_time:=Target.duration(item.targetSeconds)
-			b.set_meta("solo","3 steps   ·   Serve in "+main_time)
-			b.set_meta("duo","Starter %s · Main %s"%[Target.duration(menu.starterTargetSeconds),main_time])
-		_designation(b,item,288,132)
-		b.tooltip_text=item.method+"\n"+_terms(item)
-		_editable(b,item.id,Rect2(94,0,100,79))
+		if item.has("targetSeconds"):main_target=int(item.targetSeconds)
+		_main_card(item,menu.get("starterTargetSeconds",0))
 	if not sides.is_empty():
 		UI.text(card,Rect2(49,423,890,26),"Sides   ·   One included with each main",18,INK,770)
 	for item in menu.get("sideChoices",[]):
@@ -221,6 +234,48 @@ func setup(host, id: String, menu: Dictionary) -> void:
 		game.current_floor.set_process(false)
 	_refresh()
 
+func _main_card(item:Dictionary,starter_time:int) -> void:
+	var b:=UI.button(card,Rect2(48,108,288,171),"",_toggle_main.bind(item.id))
+	options[item.id]=b
+	UI.text(b,Rect2(6,75,276,32),item.label,22,INK,830,CENTER).name="Title"
+	var steps:int=item.get("steps",1)
+	var method:String={1:"Grill",2:"Grill + baste",3:"3 steps"}.get(steps,"%d steps"%steps)
+	var target:=Target.card(item)
+	if target:method=target if item.has("secondCourse") else method+"   ·   "+target
+	UI.text(b,Rect2(6,106,276,27),method,17,MID,660,CENTER).name="Timing"
+	if item.id=="tasting" and starter_time:
+		b.set_meta("solo","3 steps   ·   Serve in "+Target.duration(item.targetSeconds))
+		b.set_meta("duo","Starter %s · Main %s"%[Target.duration(starter_time),Target.duration(item.targetSeconds)])
+	_designation(b,item,288,132)
+	b.tooltip_text=item.method+"\n"+_terms(item)
+	_editable(b,item.id,Rect2(94,0,100,79))
+
+func _page(delta:int) -> void:
+	var pages:=ceili(options.size()/float(PAGE_SIZE))
+	main_page=clampi(main_page+delta,0,maxi(0,pages-1))
+	var start:=main_page*PAGE_SIZE
+	main_count.text="Entrées   ·   %d active"%mains.size()
+	main_range.text="%d–%d of %d"%[start+1,mini(start+PAGE_SIZE,options.size()),options.size()]
+	for node in [main_range,previous_mains,next_mains]:node.visible=pages>1
+	previous_mains.disabled=sending or main_page==0
+	next_mains.disabled=sending or main_page>=pages-1
+	add_main.disabled=sending or mains.size()>=MAX_MAINS
+	add_main.tooltip_text="Up to %d entrées. Turn one off first."%MAX_MAINS if mains.size()>=MAX_MAINS else "Choose another entrée from the recipe book."
+	var i:=0
+	for button in options.values():
+		button.visible=i>=start and i<start+PAGE_SIZE
+		button.position.x=48+(i%PAGE_SIZE)*304
+		i+=1
+
+func _add_main() -> void:
+	if mains.size()>=MAX_MAINS:return
+	_open_prices(true)
+
+func offered_elsewhere(id:String,except_slot:String) -> bool:
+	for key in mains:
+		if key!=except_slot and variations.get(key,key)==id:return true
+	return false
+
 func _terms(item: Dictionary) -> String:
 	if not item.cents:return "Included in the base check."
 	return "+$%.2f on the check"%(item.cents/100.)
@@ -275,11 +330,28 @@ func _end_dressings(discard:=true) -> void:
 	dressing_button.grab_focus()
 	if discard:_refresh()
 
-func _open_prices() -> void:
+func _open_prices(adding:=false) -> void:
 	if sending or is_instance_valid(stock_window) or is_instance_valid(price_book) or catalog.is_empty():return
 	card.hide()
 	price_book=PriceBook.new()
-	price_book.setup(self,current_slot)
+	price_book.setup(self,"" if adding else current_slot)
+
+func _open_targets() -> void:
+	if sending or is_instance_valid(target_book):return
+	card.hide()
+	target_book=TargetBook.new()
+	target_book.setup(self)
+
+func _end_targets(apply_changes:=false) -> void:
+	if apply_changes:
+		for slot in target_book.fields:
+			daily_sales[slot]=int(target_book.fields[slot].text)
+	target_book.hide()
+	target_book.queue_free()
+	target_book=null
+	card.show()
+	target_button.grab_focus()
+	if apply_changes:_refresh()
 
 func _end_prices() -> void:
 	if not is_instance_valid(price_book):return
@@ -290,9 +362,25 @@ func _end_prices() -> void:
 	edit_button.grab_focus()
 
 func _use_recipe(slot:String,recipe:Dictionary,cents:int) -> void:
-	current_slot=slot
-	if recipe.original:variations.erase(slot)
+	# Extra dishes keep their own catalog IDs, prices and prep targets.
+	if recipe.kind=="main" and not slot in MAINS:
+		if slot!=recipe.id:
+			var active:=slot.is_empty() or slot in mains
+			if slot:
+				mains.erase(slot)
+				options[slot].queue_free()
+				options.erase(slot)
+			slot=recipe.id
+			if not options.has(slot):
+				var steps:int=recipe.stageSeconds.size()
+				_main_card({"id":slot,"label":recipe.label,"method":recipe.label,"steps":steps,
+					"cents":cents,"difficulty":["Easy","Standard","Expert"][clampi(steps-1,0,2)],
+					"targetSeconds":main_target},0)
+			if active and not slot in mains:mains.append(slot)
+	elif recipe.original:variations.erase(slot)
 	else:variations[slot]=recipe.id
+	current_slot=slot
+	if slot in options:main_page=floori(options.keys().find(slot)/float(PAGE_SIZE))
 	if recipe.kind=="side" or cents==int(recipe.priceCents):prices.erase(slot)
 	else:prices[slot]=cents
 	_end_prices()
@@ -310,6 +398,11 @@ func _recipes() -> void:
 				image.set_serving(recipe.id,[],recipe.defaultTemperatureId if recipe.defaultTemperatureId else "")
 			var title:Label=b.get_node("Status" if recipe.kind=="side" else "Title")
 			title.text=recipe.label
+			if recipe.kind=="main":
+				var font:=title.get_theme_font("font")
+				var pt:=22
+				while pt>15 and font.get_string_size(title.text,HORIZONTAL_ALIGNMENT_LEFT,-1,pt).x>title.size.x:pt-=1
+				title.add_theme_font_size_override("font_size",pt)
 			if recipe.kind=="main" or recipe.kind=="drink":
 				b.set_meta("price",money(cents+base_price()) if recipe.kind=="main" else money(cents))
 			elif recipe.kind!="side":
@@ -335,6 +428,12 @@ func _toggle_main(id: String) -> void:
 			return
 		mains.erase(id)
 	else:
+		if mains.size()>=MAX_MAINS:
+			_notice("Turn off an entrée first. You can offer up to %d."%MAX_MAINS)
+			return
+		if offered_elsewhere(variations.get(id,id),id):
+			_notice("That recipe is already on the menu.")
+			return
 		mains.append(id)
 	_refresh()
 
@@ -384,6 +483,9 @@ func _set_plan(key: String) -> void:
 
 func _body() -> Dictionary:
 	var draft:={"mains":mains.duplicate(),"drinks":drinks.duplicate(),"bulk":bulk,"pricing":pricing}
+	draft.dailySales={}
+	for slot in mains+starters+sides+desserts+drinks:
+		draft.dailySales[slot]=int(daily_sales.get(slot,10))
 	if not catalog.is_empty():
 		draft.variations=variations.duplicate()
 		draft.prices=prices.duplicate()
@@ -429,6 +531,7 @@ func _refresh() -> void:
 
 func _render() -> void:
 	_recipes()
+	_page(0)
 	for key in plans:
 		var b: Button=plans[key]
 		b.disabled=sending
@@ -437,7 +540,8 @@ func _render() -> void:
 		var info: Dictionary=forecast.get(key,{})
 		b.get_node("Reach").text="%d%% reach"%info.reach if info else ""
 		b.get_node("Check").text="Base $%.2f   ·   Avg. check $%.2f"%[info.base/100.,info.check/100.] if info else ("Calculating…" if pending else "")
-	crowd.get_parent().get_node("Help").text="Reach shows who can pay.\n"+PRICE_EFFECT[pricing]
+	# Each pricing button already explains reach on hover.
+	crowd.get_parent().get_node("Help").text=PRICE_EFFECT[pricing]
 	var estimate:Dictionary=forecast.get(pricing,{})
 	guest_count.text="1 guest per hour" if covers==1 else "%d guests per hour"%covers
 	volume.editable=not sending
@@ -471,6 +575,7 @@ func _render() -> void:
 	stock_button.disabled = sending
 	edit_button.disabled=sending
 	dressing_button.disabled=sending
+	target_button.disabled=sending
 	dressing_button.text="Dressings   ·   %d"%dressings.size()
 	if is_instance_valid(dressing_book):dressing_book.update_costs(estimate)
 	note.add_theme_color_override("font_color", MID)
@@ -487,7 +592,7 @@ func _notice(message: String) -> void:
 	note.text = message
 
 func _save() -> void:
-	if sending or mains.is_empty() or is_instance_valid(stock_window) or is_instance_valid(price_book) or is_instance_valid(dressing_book):return
+	if sending or mains.is_empty() or is_instance_valid(stock_window) or is_instance_valid(price_book) or is_instance_valid(dressing_book) or is_instance_valid(target_book):return
 	sending = true
 	_refresh()
 	game.api.post_json("/v1/restaurants/%s/menu" % restaurant_id, _body(), _saved)
@@ -517,6 +622,9 @@ func _resume_menu() -> void:
 
 func close() -> void:
 	if sending:return
+	if is_instance_valid(target_book):
+		_end_targets()
+		return
 	if is_instance_valid(dressing_book):
 		_end_dressings()
 		return

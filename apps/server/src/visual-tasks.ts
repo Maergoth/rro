@@ -1,17 +1,23 @@
 import {portionFor} from "./portions.js";
+import type {checkbackNeeds} from "./checkback.js";
+import {cleaningBonus} from "./equipment-ranks.js";
+import {cuts,recipeProtein} from "./protein-cuts.js";
 import {customize,recipeItem,servingTemps,topping,type Board} from "./menu-board.js";
 import { createHash, randomInt } from "node:crypto";
 import { isRivalryMetadata, RIVALRY_INTENSITIES } from "./rivalry.js";
 import { ApiError } from "./types.js";
 import {loadTray,judgeTray} from "./tray.js";
+import type {DrinkLoad} from "./drink-service.js";
 import {PREBUS,readSeating,type Seating,type Turnover} from "./host-service.js";
 import {judgeSeats,type SeatPlan} from "./seat-service.js";
 import {courseItem} from "./meal-sequence.js";
-import {talk,judgeConversation,type Conversation,type ServingRequest,type ServingDetails} from "./table-conversation.js";
+import {talk,judgeConversation,greetingSequence,type Conversation,type ServingRequest,type ServingDetails} from "./table-conversation.js";
+import {cookPlan,grillFit,sideOrder} from "./grill-cooking.js";
 import { mains, drinks, sides, ingredients, courseDish, drinkById } from "./menu.js";
 
 const games = {
   server: ["order", "tray", "pour"],
+  bartender: ["pour","tray"],
   dishwasher: ["scrub", "rack", "trash", "spill", "maintenance"],
   cook: ["prep", "sear"],
   chef: ["inspect", "prep"],
@@ -22,6 +28,7 @@ type Role = keyof typeof games;
 type Kind = typeof games[Role][number];
 const alternate: Record<Role, string[]> = {
   server: ["course-conductor", "tray-route", "delivery-seat-match", "attention-circuit"],
+  bartender: ["pickup","service"],
   dishwasher: ["intake-triage", "rack-geometry", "pit-priority", "clean-distribution"],
   cook: ["heat-control", "doneness-read", "pickup-sync"],
   chef: ["line-check", "ticket-rail", "call-acknowledgment", "pickup-orchestration", "refire-recovery", "yield-order-guide", "kitchen-coaching"],
@@ -30,6 +37,7 @@ const alternate: Record<Role, string[]> = {
 };
 const titles: Record<Role, string> = {
   server: "Server", dishwasher: "Dishwasher", cook: "Cook", chef: "Chef",
+  bartender: "Bartender",
   "host-busser": "Host", manager: "Manager",
 };
 
@@ -65,7 +73,9 @@ function finishingTouch(context:Record<string,unknown>){
 export function phaseCount(task:Ticket,context:Record<string,unknown>){
   const kind=challengeKind(task);
   if(task.activity_id==="dishwasher-clean-distribution" && Array.isArray(context.cleanLoad))return 1;
-  if(kind==="tray" && context.seatPlan)return context.drinkOnly?1:2;
+  if(kind==="tray" && context.seatPlan)return context.drinkOnly && !context.drinkTray?1:2;
+  if(context.conversation && task.activity_id==="server-contextual-greeting" && context.drinkLines)return 1+Number(context.drinkLines);
+  if(context.conversation && context.withSide)return context.pairedSides?2:1;
   if(context.conversation)return context.pairedSides?3:["starter","dessert","refill"].includes(String(context.part))?1:2;
   if(kind==="inspect" && (context.extra || context.tomato))return Math.max(1,task.phase_index+1);
   if(kind==="inspect" && context.menuId && !finishingTouch(context))return Math.max(2,task.phase_index+1);
@@ -79,7 +89,7 @@ export function phaseCount(task:Ticket,context:Record<string,unknown>){
   const meal=courseDish(context.menuId,context.course,context.tomato);
   if(!meal)return 3;
   let count=3;
-  if(kind==="pour")count=drinkById(context.drinkId).steps;
+  if(kind==="pour")count=customize(drinkById(context.drinkId),context.board as Board|undefined).mix.length;
   if(kind==="prep" || kind==="sear" || kind==="inspect" || kind==="tray")count=meal.phaseCounts[kind];
   if(kind==="order" && !context.practice){
     if(task.activity_id==="server-contextual-greeting")count=1;
@@ -105,11 +115,20 @@ export interface Challenge {
   conversation?:Conversation;
   surface?:string;
   surfaceName?:string;
+  floorTool?:"broom"|"vacuum"|"mop";
   scrubRadius?: number;
-  stains?: {hp:number[],power:number,scour:number,machine?:number};
+  stains?: {hp:number[],power:number,scour:number,machine?:number,pan?:boolean};
   washLoad?:number[];
+  panRack?:number;
   senseRank?: number;
   senseRoll?: number;
+  flipRequired?:boolean;
+  crosshatch?:boolean;
+  grillMarks?:string;
+  flipCount?:number;
+  firstFlipHeat?:number;
+  targetTempF?:number;
+  checkReadyAt?:number;
   recipe?: NonNullable<ReturnType<typeof ticketRecipe>>;
   service?: ReturnType<typeof serviceBoard>["service"];
   seating?: Seating;
@@ -186,12 +205,14 @@ function serviceStage(task:Ticket,context:Record<string,unknown>) {
 
 // Divide cents once across seats, then combine the requested seats. No
 // rounding a second time and no change to the actual check or earned tip.
-export function groupedChecks(cents:number,guests:number,breaks:number[]){
+export function groupedChecks(cents:number,guests:number,breaks:number[],seatCents?:number[]){
   const each=Math.floor(cents/guests),extra=cents%guests;
   let first=1;
   return [...breaks,guests].map(last=>{
     const from=first;first=last+1;
-    return {from,to:last,cents:(last-from+1)*each+Math.max(0,Math.min(last,extra)-from+1)};
+    const due=seatCents?seatCents.slice(from-1,last).reduce((sum,n)=>sum+n,0):
+      (last-from+1)*each+Math.max(0,Math.min(last,extra)-from+1);
+    return {from,to:last,cents:due};
   });
 }
 
@@ -201,9 +222,19 @@ function serviceBoard(stage:NonNullable<ReturnType<typeof serviceStage>>,hash:Ui
   const two=guests>1 && (context.expectation==="high-touch" || hash[7]!%2===0);
   const seats=two ? [seat,seat%guests+1] : [seat];
   const service:{stage:typeof stage,guests:number,seats:number[],main:string,checkCents:number,
-    checks?:ReturnType<typeof groupedChecks>}={stage,guests,seats,checkCents:Number(context.checkCents??0),
+    checks?:ReturnType<typeof groupedChecks>,seatCents?:number[],allAway?:boolean}={stage,guests,seats,checkCents:Number(context.checkCents??0),
     main:courseDish(context.menuId,1)!.label};
   if(stage==="checkback") {
+    const needs=context.checkback as ReturnType<typeof checkbackNeeds>|undefined;
+    if(needs){
+      service.seats=needs.requests.map(r=>r.seat);
+      if(!service.seats.length){
+        service.allAway=needs.allAway;
+        return {service,sequence:[3],assist:""};
+      }
+      return {service,sequence:needs.requests.map(r=>r.item),assist:"Bring each guest the item they asked for."};
+    }
+    // Legacy tickets and standalone demonstrations have no live table.
     const first=hash[11]!%3;
     return {service,sequence:two?[first,(first+1+hash[12]!%2)%3]:[first],
       assist:"Bring each guest the item they asked for."};
@@ -214,10 +245,17 @@ function serviceBoard(stage:NonNullable<ReturnType<typeof serviceStage>>,hash:Ui
     return {service,sequence:[hash[12]!%2+1,hash[13]!%2],
       assist:"Keep drinks in use. Only box food when asked."};
   }
-  if(guests>=5 && hash[13]!%3!==0){
+  const shares=context.checkSeatCents;
+  if(Array.isArray(shares) && shares.length===guests && shares.every(n=>Number.isSafeInteger(n) && n>=0) &&
+      shares.reduce((sum,n)=>sum+n,0)===service.checkCents)service.seatCents=shares;
+  const grouped=guests>=5 && hash[13]!%3!==0;
+  // If the guests want separate checks and someone ordered extras,
+  // ask for seat groups even for a two-top. One shared bill is still valid.
+  const together=hash[14]!%guests===0;
+  if(grouped || (service.seatCents && !together)){
     const count=guests>=12?4:guests>=8?3:2;
-    const breaks=Array.from({length:count-1},(_,i)=>Math.floor(guests*(i+1)/count)+hash[16+i]!%2);
-    service.checks=groupedChecks(service.checkCents,guests,breaks);
+    const breaks=Array.from({length:count-1},(_,i)=>Math.min(guests-1,Math.floor(guests*(i+1)/count)+hash[16+i]!%2));
+    service.checks=groupedChecks(service.checkCents,guests,breaks,service.seatCents);
     return {service,sequence:[...breaks,hash[15]!%2],assist:"Split after the last seat on each check. Tap a split again to undo."};
   }
   return {service,sequence:[hash[14]!%guests+1,hash[15]!%2],
@@ -230,7 +268,7 @@ function judgeService(challenge:Challenge,inputs:unknown,elapsed:number,resist:n
   const valid=(value:number,index:number)=>{
     if(!Number.isInteger(value))return false;
     if(challenge.service!.checks)return index===sequence.length-1 ? value===0 || value===1 : value>0 && value<guests;
-    if(stage==="checkback")return value>=0 && value<=2;
+    if(stage==="checkback")return seats.length?value>=0 && value<=2:value===3;
     if(index===1)return value===0 || value===1;
     return value>=1 && value<=(stage==="payment"?guests:2);
   };
@@ -251,7 +289,7 @@ function judgeService(challenge:Challenge,inputs:unknown,elapsed:number,resist:n
     return missedStep(40,outcome,resist);
   }
   return {success:true,modifier:8,softened:false,outcome:
-    stage==="checkback"?"Guests looked after":stage==="dessert"?"Ready for dessert":"Check settled"};
+    stage==="checkback"?(seats.length?"Guests looked after":"No requests"):stage==="dessert"?"Ready for dessert":"Check settled"};
 }
 
 // Claim, preview and practice all take the same subset of the ticket role's
@@ -305,7 +343,7 @@ function dirtSpots(hash: Uint8Array, phase: number) {
 // Age is captured by the dish queue, never read from the clock mid-stroke.
 const soilProfiles=new Map<string,[number,number]>([
   ["light",[54,98]],["sauce",[62,152]],["grease",[70,195]],
-  ["cheese",[78,236]],["pan",[84,268]],
+  ["cheese",[78,236]],["pan",[315,95]],
 ]);
 
 function dishStains(context:Record<string,unknown>,dots:number[],hash:Uint8Array,phase:number,rack=false){
@@ -328,9 +366,11 @@ function dishStains(context:Record<string,unknown>,dots:number[],hash:Uint8Array
     const crust=40*density*density+(density>.78?26:0);
     return Math.round(fresh+crust+Math.min(minutes,5)+drying*dried*(.65+.55*density));
   });
-  // The pad trades eleven pixels of reach for double the damage.
+  // Pans take 4–5 sponge passes or 2 with a scouring pad before rinsing.
+  // The strongest dried patch remains within the five-contact input limit.
+  const pan=profile && piece.residue==="pan";
   const machine=context.cleanup==="dishes" || context.practice;
-  return {hp,power,scour:profile?2*power:power+48,...(machine?{machine:65}:{})};
+  return {hp,power,scour:pan?3*power:profile?2*power:power+48,...(pan?{pan:true}:{}),...(machine?{machine:65}:{})};
 }
 
 // Each stroke can damage a spot once until the sponge exits it. Moving the
@@ -414,7 +454,7 @@ function cutGuides(ids:number[],hash:Uint8Array,phase:number) {
   });
 }
 
-function missedStep(penalty:number,outcome:string,resist:number) {
+export function missedStep(penalty:number,outcome:string,resist:number) {
   const softened = resist > 0 && randomInt(100) < resist;
   if (softened) outcome += " · penalty halved";
   return { success: false, modifier: -(softened ? Math.ceil(penalty / 2) : penalty), softened, outcome };
@@ -486,7 +526,7 @@ function ticketRecipe(context: Record<string, unknown>, phase: number,task?:Tick
   const item=recipeItem(slot,board);
   const dish={...customize({...base,id:slot},board),id:base.id};
   const seats=(context.seatPlan as SeatPlan|undefined)?.seats;
-  const serving=seats && (context.drinkOnly || phase===1)?{seats}:undefined;
+  const serving=seats && ((context.drinkOnly && !context.drinkTray) || phase===1)?{seats}:undefined;
   const originalDrink=drinks.find(d=>d.id===context.drinkId)??drinks[0]!;
   const drink=customize(originalDrink,board);
   const orderPart=task?.activity_id==="server-contextual-greeting" && !context.practice?"drink":
@@ -494,7 +534,7 @@ function ticketRecipe(context: Record<string, unknown>, phase: number,task?:Tick
   const offered=orderPart==="drink"?context.offeredDrinks:context.offeredMains;
   const requested=orderPart==="drink"?drink.id:dish.id;
   const options=(orderPart==="drink"?drinks:mains)
-    .filter(item=>item.id===requested || !Array.isArray(offered) || offered.includes(item.id));
+    .filter(item=>item.id===requested || (Array.isArray(offered)?offered.includes(item.id):recipeItem(item.id)?.original));
   const smallItem=courseItem(context.extra);
   const extra=smallItem?customize(smallItem,board):undefined;
   const small=!!extra || !dish.protein;
@@ -502,7 +542,9 @@ function ticketRecipe(context: Record<string, unknown>, phase: number,task?:Tick
   const isBurger=!small && item?.family==="Burger";
   const finish=small?"":finishingTouch(context);
   const skipFinish=!small && !finish;
-  const side=small?"":String(context.orderSide??dish.side);
+  const onHeat=task && challengeKind(task)==="sear";
+  const secondPan=onHeat && context.plate===2 && !!context.secondSide;
+  const side=small?"":String(secondPan?context.secondSide:context.orderSide??dish.side);
   const direction=dish.id==="tasting"?-1:1;
   const offset=isBurger?0:dish.id==="house"?16:27;
   const layout={main:small?[0,0]:[direction*offset,-24],side:isBurger?[19,61]:[-direction*45,59],
@@ -514,7 +556,6 @@ function ticketRecipe(context: Record<string, unknown>, phase: number,task?:Tick
   const action=dish.heat[phase]??"grill";
   // The request survives handoffs. Cooks pick the actual cut from stock.
   const key=(context.reorderStage?task?.id:task?.party_id??task?.id)+"/"+dish.id+"/"+(context.course??1);
-  const onHeat=task && challengeKind(task)==="sear";
   const stageSeconds=onHeat?dish.heatSeconds[phase]:undefined;
   const request=context.servingRequest as ServingRequest|undefined;
   const details=context.servingDetails as ServingDetails|undefined;
@@ -526,15 +567,22 @@ function ticketRecipe(context: Record<string, unknown>, phase: number,task?:Tick
     return slot?{id:recipeItem(slot.id,board)?.id??slot.id,modifiers:[]}:undefined;
   };
   const drinkArt=recipeItem(originalDrink.id,board);
+  const sideImage=(onHeat || onPass) && side?(mealArt?.side && !secondPan?
+    {id:mealArt.side,modifiers:mealArt.sideModifiers??[]}:sideArt(side)):undefined;
+  const sideCooking=onHeat && sideImage && !context.practice && context.orderSide && !context.sideOrders
+    ?sideOrder(sideImage.id,side,dish.heatSeconds[0]!,context.sideStartedAt):undefined;
   const portion=onHeat && action==="grill" && dish.protein
     ? portionFor(item?.protein==="chicken"?"chicken":dish.protein,key,dish.sear,stageSeconds?stageSeconds*1000/dish.sear:dish.grillRate,
       !!context.practice || !!context.standardCut,Number(context.thicknessPct??0),
       request?.temperature,servingTemps(slot,board).map(t=>t.label)) : undefined;
+  const protein=portion?recipeProtein(slot,board):null;
   return {
+    ...(protein?{protein,proteinLabel:cuts.find(c=>c.protein===protein)!.label}:{}),
     ...(food && (onPass || onHeat)?{artId:food.id,family:food.family,modifiers:mealArt?.modifiers??[],
       temperature:mealArt?.temperature??String(context.orderedTemperature??food.defaultTemperatureId??"")}:{}),
-    ...(onPass && side?{sideArt:mealArt?.side?{id:mealArt.side,modifiers:mealArt.sideModifiers??[]}:sideArt(side),
-      ...(context.secondSide?{secondSideArt:sideArt(context.secondSide)}:{})}:{}),
+    ...(sideImage?{sideArt:sideImage}:{}),
+    ...(onPass && context.secondSide?{secondSideArt:sideArt(context.secondSide)}:{}),
+    ...(sideCooking?{sideCooking}:{}),
     ...(onPass && drinkArt && (context.drinkOnly || context.includeDrink)?{drinkArt:{id:drinkArt.id,
       temperature:details?.course==="drink"?details.temperature:drinkArt.defaultTemperatureId??"",
       modifiers:details?.course==="drink"?details.modifiers:[]}}:{}),
@@ -544,7 +592,7 @@ function ticketRecipe(context: Record<string, unknown>, phase: number,task?:Tick
     ...(request?{servingRequest:request}:{}),
     ...(omitTomato?{omitTomato:true}:{}),
     id:dish.id, name:extra?.label??(context.part==="main" && dish.id==="tasting" && item?.original?"Onion steak":dish.label),
-    side,...(context.secondSide?{secondSide:String(context.secondSide)}:{}),layout,...(extra?{extra:extra.id}:{}),cut:extra?.label??dish.cut, crust:dish.crust, method:dish.method,
+    side,...(!onHeat && context.secondSide?{secondSide:String(context.secondSide)}:{}),layout,...(extra?{extra:extra.id}:{}),cut:extra?.label??dish.cut, crust:dish.crust, method:dish.method,
     heatSeconds:dish.heatSeconds,...(stageSeconds?{stageSeconds}:{}),
     tomato:!dish.protein,targetSeconds:Number(context.targetSeconds??dish.targetSeconds),steps:dish.steps,phaseCounts:extra || skipFinish?{...dish.phaseCounts,inspect:extra?1:2}:dish.phaseCounts,heat:dish.heat,action,...(portion?{portion}:{}),
     ...(task && challengeKind(task)==="order"?{orderPart,optionIds,optionArtIds:optionIds.map(id=>recipeItem(id,board)?.id??id),
@@ -553,6 +601,7 @@ function ticketRecipe(context: Record<string, unknown>, phase: number,task?:Tick
     sear:dish.sear,course:context.course===2?2:1,courses:context.courses===2 || (dish.id==="tasting" && !context.reorderStage && !context.guestChallenge)?2:1,
     drinkIndex:drinks.indexOf(originalDrink), ml:drink.ml, note:drink.note, phase,
     ...(serving?{serving}:{}),
+    ...(context.drinkTray?{drinkCount:Number(context.drinkTray)}:{}),
     quantity:context.quantity===2 ? 2 : 1,
     includeDrink:!context.reorderStage && context.course!==2 && context.includeDrink!==false,
   };
@@ -624,9 +673,13 @@ export function visualChallenge(task: Ticket, context: Record<string, unknown>):
   }
   if(task.activity_id==="dishwasher-clean-distribution" && Array.isArray(context.cleanLoad)){
     const washLoad=context.cleanLoad.slice();
-    if(!washLoad.length || washLoad.length>3 || !washLoad.every(shape=>[0,1,2].includes(shape)))
+    if(!washLoad.length || washLoad.length>3 || !washLoad.every(shape=>[0,1,2,3].includes(shape)))
       throw new ApiError(409,"Choose a clean load of one to three pieces.");
-    return {kind:"rack",seed,variant:0,washLoad,target:washLoad[0],sequence:washLoad,tolerance:0,timeLimitMs:0,
+    // A load fits three pieces. For a pan load swap one unused destination
+    // for cookware, preserving the three keys and old rack assignments.
+    const panRack=washLoad.includes(3)?[2,1,0].find(slot=>!washLoad.includes(slot)):undefined;
+    const sequence=washLoad.map(shape=>shape===3?panRack!:shape);
+    return {kind:"rack",seed,variant:0,washLoad,target:sequence[0],sequence,...(panRack!==undefined?{panRack}:{}),tolerance:0,timeLimitMs:0,
       assist:"Put the clean pieces in their racks."};
   }
   if(kind==="rack" && (context.cleanup==="dishes" || context.practice)){
@@ -658,15 +711,19 @@ export function visualChallenge(task: Ticket, context: Record<string, unknown>):
   }
   if (isCleaning(kind)) {
     const sequence = dirtSpots(hash, phase);
-    const tool=context.surface==="floor"?context.floorTool:null;
-    const scrubRadius = (tool==="vacuum"?55:tool==="broom"?46:32) + 8*Math.min(3, Math.max(0, Number(context.visualScrubRank ?? 0)));
+    const tool=context.surface==="floor" && (context.floorTool==="broom" || context.floorTool==="vacuum")
+      ?context.floorTool:context.cleanup==="spills" && context.floorTool==="mop"?"mop":null;
+    const base=tool==="vacuum"?55:tool==="broom"?46:32;
+    const scrubRadius = Math.round(base*(1+(tool?cleaningBonus(Number(context.floorToolRank??1)):0)/100)) + 8*Math.min(3, Math.max(0, Number(context.visualScrubRank ?? 0)));
     let stains:Challenge["stains"];
     if(kind==="scrub" && !context.surface && (context.cleanup==="dishes" || context.practice || context.spongePower)){
       stains=dishStains(context,sequence,hash,phase);
     }
     return {kind, seed, variant, target:sequence[0]!, sequence, scrubRadius, tolerance:0, timeLimitMs:0,...(stains?{stains}:{}),
-      ...(context.surface?{surface:String(context.surface),surfaceName:String(context.surfaceName)}:{}),
-      assist:context.surface?"Wipe away every mark.":kind==="spill"?"Sweep the mop over every wet patch.":"Scrub away all the food, including the edges."};
+      ...(context.surface?{surface:String(context.surface),surfaceName:String(context.surfaceName??"Work surface")}:{}),
+      ...(tool?{floorTool:tool}:{}),
+      assist:stains?.pan?"Scour the dark patches.":tool==="vacuum"?"Vacuum the tracks.":tool==="broom"?"Sweep the tracks.":
+        context.surface?"Wipe the marks.":kind==="spill"?"Mop up the spill.":stains?.machine?"Release to run the washer.":"Scrub the dish."};
   }
   const recipe = ticketRecipe(context,phase,task);
   const rival = isRivalryMetadata(context.rivalry) && context.rivalry.status === "active" ? context.rivalry : null;
@@ -675,9 +732,10 @@ export function visualChallenge(task: Ticket, context: Record<string, unknown>):
   const tier = price >= 1800 ? 2 : price >= 800 ? 1 : 0;
   let timeLimitMs = rival || tier ? Math.max(3500, 11000 - 2000 * rank - 750 * tier) : 0;
   if(kind==="order" && context.conversation && context.guestVoice){
-    const {conversation,answer,modifier}=talk(task,context);
-    const limit=conversation.part==="tone" || !timeLimitMs?0:timeLimitMs+conversation.readMs+1500;
-    return {kind,seed,variant:0,target:answer,sequence:[answer,modifier,-1],conversation,
+    const {conversation,answer,modifier,sideAnswer}=talk(task,context);
+    const limit=conversation.part==="tone" || context.deferredOrder || !timeLimitMs?0:timeLimitMs+conversation.readMs+1500;
+    const sequence=conversation.greeting?greetingSequence(conversation.greeting):[answer,modifier,-1,...sideAnswer];
+    return {kind,seed,variant:0,target:answer,sequence,conversation,
       tolerance:0,timeLimitMs:limit,assist:""};
   }
   // A paid rush can shorten the time to start work. It cannot make a cut
@@ -708,11 +766,15 @@ export function visualChallenge(task: Ticket, context: Record<string, unknown>):
     const meal=recipe??ticketRecipe({...context,menuId:"house"},phase)!;
     if(kind==="tray" && recipe && (phase===0 || meal.serving)){
       const plan=context.seatPlan as SeatPlan|undefined;
+      const pours=phase===0 && context.drinkLoad
+        ?(context.drinkLoad as DrinkLoad).flatMap(d=>Array.from({length:d.count},()=>d)):undefined;
+      if(pours)meal.drinkCount=pours.length;
       const board=loadTray(meal,Number(context.trayDirt??0));
-      const parts=board.parts.map((p,i)=>p.kind==="plate" && plan?.sides[i]
+      const parts=board.parts.map((p,i)=>pours?.[i]
+        ? {...p,label:pours[i].label,drinkArt:pours[i].drinkArt}:p.kind==="plate" && plan?.sides[i]
         ? {...p,label:p.label+" · "+plan.sides[i],side:plan.sides[i]}:p);
       if(meal.serving && plan){
-        return {kind,seed,variant,parts:context.drinkOnly?[{kind:"drink",label:meal.drink,plate:1}]:parts,
+        return {kind,seed,variant,parts:context.drinkOnly && !context.drinkTray?[{kind:"drink",label:meal.drink,plate:1}]:parts,
           sequence:plan.targets,target:0,tolerance:0,timeLimitMs:0,recipe:meal,assist:"Serve each guest their order."};
       }
       board.parts=parts;
@@ -756,7 +818,7 @@ export function visualChallenge(task: Ticket, context: Record<string, unknown>):
     if(recipe?.stageSeconds && recipe.action==="grill")tolerance=Math.round(tolerance*.30);
     if (kind === "pour") tolerance += (mix?drinks[variant]!.toleranceMs-230:0)+Number(context.visualPourMs ?? 0);
     assist = kind === "sear" ? recipe?.action==="baste"?"Spoon butter over the steak three times.":
-      recipe?.action==="onion"?"Stir the onions through half a turn.":"Rotate the food a quarter turn around its center" : `${mix?"Bar · ":""}Hold window ±${tolerance} ms`;
+      recipe?.action==="onion"?"Stir the onions through half a turn.":"Cook to the requested temperature." : `${mix?"Bar · ":""}Hold window ±${tolerance} ms`;
   } else if (kind==="rack" || kind==="trash") {
     // The response is indexed by the item's original position, independent
     // of drag order. Repeated categories prevent elimination by the last bin.
@@ -788,7 +850,7 @@ export function visualChallenge(task: Ticket, context: Record<string, unknown>):
   const chance = Number(context.visualSafety ?? 0);
   const timer = !timeLimitMs || (kind==="sear" && recipe) ? "" : ` · ${timeLimitMs / 1000}s per step`;
   assist = titles[task.owner_role_id] + timer + " · " + assist + (chance ? ` · ${chance}% chance to halve a miss` : "");
-  const senses = kind === "sear" ? {senseRank:Number(context.visualSenseRank ?? 0), senseRoll:hash.readUInt32LE(16+4*phase) % 100} : {};
+  const senses = kind === "sear" ? {...cookPlan(recipe,context),senseRank:Number(context.visualSenseRank ?? 0), senseRoll:hash.readUInt32LE(16+4*phase) % 100} : {};
   return { kind, seed, variant, target, sequence, tolerance, timeLimitMs, assist, ...senses, ...(recipe ? {recipe} : {}), ...(mix ? {mix} : {}) };
 }
 
@@ -796,7 +858,7 @@ export function judgeStep(challenge: Challenge, inputs: unknown, elapsed: number
   const { kind, target, tolerance, sequence } = challenge;
   if(challenge.recipe?.serving)return judgeSeats(challenge.recipe.serving.seats,sequence,challenge.parts!,inputs);
   if(challenge.balance)return judgeTray(challenge.balance,inputs);
-  if(challenge.conversation)return judgeConversation(challenge.conversation,target,sequence[1]!,inputs,elapsed,challenge.timeLimitMs);
+  if(challenge.conversation)return judgeConversation(challenge.conversation,target,sequence[1]!,inputs,elapsed,challenge.timeLimitMs,sequence.slice(3));
   if(challenge.turnover)return judgeTurnover(challenge,inputs);
   if(challenge.seating){
     const {guests,table}=challenge.seating;
@@ -809,8 +871,8 @@ export function judgeStep(challenge: Challenge, inputs: unknown, elapsed: number
   if (kind==="prep") return judgeSlicing(challenge, inputs, elapsed, resist);
   if (kind==="inspect" || kind==="tray") return judgeAssembly(challenge,inputs,elapsed,resist);
   const hold = kind === "pour" || kind === "sear";
-  const withTurn=kind==="sear" && Array.isArray(inputs) && inputs.length===2;
-  const length = withTurn ? 2 : sequence.length || 1;
+  const withTurn=kind==="sear" && Array.isArray(inputs) && (inputs.length===2 || (inputs.length===3 && livePan));
+  const length = withTurn ? inputs.length : sequence.length || 1;
   const sorting=kind==="rack" || kind==="trash" || kind==="restock";
   const limit = hold ? 5000 : sequence.length && !sorting ? 4 : kind==="order" && challenge.recipe?.options ? challenge.recipe.options.length-1:2;
   if (!Array.isArray(inputs) || inputs.length !== length ||
@@ -822,7 +884,7 @@ export function judgeStep(challenge: Challenge, inputs: unknown, elapsed: number
   const part=challenge.mix?.parts[challenge.recipe!.phase];
   const duration=inputs[part?1:0];
   if(withTurn && challenge.recipe?.action==="baste" && inputs[1]>4)throw new ApiError(400,"Use zero to four butter strokes.");
-  if(withTurn && inputs[1]>180)throw new ApiError(400,"Rotate the cut between 0 and 180 degrees.");
+  if(withTurn && inputs[1]>180)throw new ApiError(400,"Invalid turn gesture.");
   if(part && inputs[0]>=challenge.mix!.slots.length)throw new ApiError(400,"Choose a bottle on this rack.");
   // Live heat is computed on the host. A short rivalry deadline can increase
   // the heat faster than one unit per ms. Only reported holds need this cap.
@@ -834,6 +896,8 @@ export function judgeStep(challenge: Challenge, inputs: unknown, elapsed: number
   } else if (part && inputs[0]!==sequence[0]){
     penalty=45;
     outcome=`Wrong bottle · Needed ${part.ml} ml of ${part.label}`;
+  } else if (kind==="sear" && challenge.recipe?.action==="grill" && challenge.targetTempF) {
+    return grillFit(challenge,duration,inputs[2]??1);
   } else if (hold) {
     const gap = Math.abs(duration - target);
     if (gap > tolerance) {
@@ -866,14 +930,9 @@ export function judgeStep(challenge: Challenge, inputs: unknown, elapsed: number
     }
     if(challenge.recipe?.action==="onion"){
       const loss=Math.round(14*Math.max(0,164-angle)/164);
-      return {success:true,modifier:8-loss,softened:false,outcome:angle>=164?"Caramelized · On target":`Stirred ${angle}° of 180°`};
+      return {success:true,modifier:8-loss,softened:false,outcome:angle>=164?"Caramelized · On target":"Needs more stirring"};
     }
-    const difference=Math.abs(angle-90);
-    // A rushed flip can save the food. Only an accurate quarter turn earns
-    // the presentation bonus, with up to 14 quality lost for missing it.
-    const loss=Math.round(14*Math.max(0,difference-8)/82);
-    return {success:true,modifier:8-loss,softened:false,
-      outcome:difference<=8?"Crosshatched · On target":`On target · ${angle}° of 90°`};
+    return {success:true,modifier:8,softened:false,outcome:"On target"};
   }
   if (!penalty) return { success: true, modifier: 8, softened: false, outcome };
   return missedStep(penalty,outcome,resist);

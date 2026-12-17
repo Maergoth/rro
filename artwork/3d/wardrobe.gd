@@ -94,10 +94,7 @@ func style(data: Dictionary) -> void:
 			if entry[1].begins_with("portrait_") and entry[0] is ShaderMaterial:
 				entry[0].set_shader_parameter("ink_palette",ink_palette)
 				continue
-			var c:=Appearance.pigment(id,entry[1],entry[2],dyes)
-			if id.ends_with("_belt") and (entry[1]=="strap" or entry[1].ends_with("_band")):
-				var cloth: Color=c if id.begins_with("cut_") else dyes.pants
-				c={"canvas-belt":Color("53818a"),"leather-belt":Color("8d482a"),"star-belt":Color("282236")}.get(belt,cloth)
+			var c:=Appearance.garment_color(id,entry[1],entry[2],dyes,belt)
 			if entry[0] is ShaderMaterial:entry[0].set_shader_parameter("pigment",c)
 			else:entry[0].albedo_color=c
 	rig.set_bone_pose_scale(bind["Head"][0],Vector3.ONE*HEAD_SCALE)
@@ -271,6 +268,7 @@ func _tint_detail(node: MeshInstance3D, slot: int, shade: Color, flat: bool) -> 
 			mat.set_shader_parameter("flat_pigment",flat)
 			mat.set_shader_parameter("portrait",false)
 			mat.set_shader_parameter("use_vertex",false)
+			mat.set_shader_parameter("finish",-3. if node==hair_piece else 0.)
 		else:
 			mat.cull_mode=BaseMaterial3D.CULL_DISABLED
 		detail_materials.append(mat)
@@ -316,7 +314,7 @@ class Salon:
 
 	func build(index: int) -> ArrayMesh:
 		for k in 4:
-			bands.append({"points":PackedVector3Array(),"normals":PackedVector3Array(),"indices":PackedInt32Array()})
+			bands.append({"points":PackedVector3Array(),"normals":PackedVector3Array(),"uv":PackedVector2Array(),"indices":PackedInt32Array()})
 		match index:
 			0:crest()
 			1:peaks()
@@ -327,6 +325,7 @@ class Salon:
 			arrays.resize(Mesh.ARRAY_MAX)
 			arrays[Mesh.ARRAY_VERTEX]=band.points
 			arrays[Mesh.ARRAY_NORMAL]=band.normals
+			arrays[Mesh.ARRAY_TEX_UV]=band.uv
 			arrays[Mesh.ARRAY_INDEX]=band.indices
 			result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
 		return result
@@ -347,6 +346,8 @@ class Salon:
 				var u:=axis*cos(a)
 				var v:=normal*sin(a)
 				band.points.append((point+(width*u+depth*v)*s)*PORTRAIT_MM)
+				# The fibre pattern follows the sweep of this lock.
+				band.uv.append(Vector2(width*cos(a)*s,t*120.)*PORTRAIT_MM)
 				band.normals.append((u*depth+v*width).normalized())
 				if j==RINGS:continue
 				var first: int=offset+j*SIDES+k
@@ -526,7 +527,41 @@ func leg(side: String, s: float, phase: float, weight: float) -> void:
 	orient(shin,Basis(Quaternion(second.normalized(),(hip+axis*d-knee).normalized())))
 	orient(foot,Basis(Vector3.RIGHT,pitch*weight))
 
+# The right arm was bound palm-up to support a tray. For a free arm,
+# match its elbow, wrist direction and palm to the relaxed left arm.
+# Compute these relative joint rotations once for all actors and frames.
+static var free_upper:=Basis.IDENTITY
+static var free_forearm:=Basis.IDENTITY
+static var free_wrist:=Basis.IDENTITY
+
+static func palm_frame(fingers:Vector3, thumb:Vector3) -> Basis:
+	var axis:=fingers.normalized()
+	var side:=thumb.slide(axis).normalized()
+	return Basis(axis,side,axis.cross(side))
+
+func relaxed_arm() -> void:
+	var mirror:=Vector3(-1.,1.,1.)
+	var upper:Vector3=rests.Forearm_R.origin-rests.UpperArm_R.origin
+	var fore:Vector3=rests.Hand_R.origin-rests.Forearm_R.origin
+	# The tray arm has a longer forearm. Put its elbow a little farther
+	# back so both wrists hang level without rescaling the skeleton.
+	var reach:Vector3=rests.Hand_L.origin*mirror-rests.UpperArm_R.origin
+	var axis:=reach.normalized()
+	var pole:Vector3=(rests.Forearm_L.origin*mirror-rests.UpperArm_R.origin).slide(axis).normalized()
+	var along:=(upper.length_squared()-fore.length_squared()+reach.length_squared())/(2.*reach.length())
+	var desired_upper:=axis*along+pole*sqrt(maxf(0.,upper.length_squared()-along*along))
+	var desired_fore:=reach-desired_upper
+	# Wrist-to-fingers and wrist-to-thumb axes for the two authored meshes.
+	var tray:=palm_frame(Vector3(-.138,.034,.052),Vector3(-.067,.039,.087))
+	var relaxed:=palm_frame(Vector3(.023,-.156,.016),Vector3(.012,-.091,.059))
+	var hand:=relaxed*tray.transposed()
+	var lower:=Basis(Quaternion((hand*fore).normalized(),desired_fore.normalized()))*hand
+	free_upper=Basis(Quaternion(upper.normalized(),desired_upper.normalized()))
+	free_forearm=free_upper.transposed()*lower
+	free_wrist=lower.transposed()*hand
+
 func pose(action: int, t: float, weight:=1., breath:=0.) -> void:
+	if free_upper==Basis.IDENTITY:relaxed_arm()
 	rig.reset_bone_poses()
 	var w:=clampf(weight,0.,1.) if action==1 else 0.
 	var reach:=.5-.5*cos(t) if action==2 else 0.
@@ -562,10 +597,10 @@ func pose(action: int, t: float, weight:=1., breath:=0.) -> void:
 		var trailing: float=s*.092*sin(t-.43)*w
 		var abduction: float=s*(.029+.031*cos(2*t-.2))*w
 		var lifted: float=reach if s>0 else 0.
-		swing_joint("UpperArm"+side,Basis(Vector3.BACK,abduction)*Basis(Vector3.RIGHT,swing-.77*lifted))
-		var lowered:=Basis(Vector3.BACK,.424)*Basis(Vector3.RIGHT,2.07) if s<0 else Basis.IDENTITY
-		swing_joint("Forearm"+side,Basis(Vector3.RIGHT,elbow-.7*lifted)*lowered)
-		swing_joint("Hand"+side,Basis(Vector3.RIGHT,trailing+.2*lifted)*Basis(Vector3.UP,.66 if s<0 else 0.))
+		var upper:=Basis(Vector3.BACK,abduction)*Basis(Vector3.RIGHT,swing-.77*lifted)
+		swing_joint("UpperArm"+side,upper*(free_upper if s<0 else Basis.IDENTITY))
+		swing_joint("Forearm"+side,Basis(Vector3.RIGHT,elbow-.7*lifted)*(free_forearm if s<0 else Basis.IDENTITY))
+		swing_joint("Hand"+side,Basis(Vector3.RIGHT,trailing+.2*lifted)*(free_wrist if s<0 else Basis.IDENTITY))
 
 
 ## Creator reactions run after pose(0, ...) each frame. Timing is in seconds.

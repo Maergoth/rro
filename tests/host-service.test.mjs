@@ -4,7 +4,7 @@ import test from "node:test";
 import {signup} from "../dist/server/auth.js";
 import {loadContent} from "../dist/server/content.js";
 import {createDatabase} from "../dist/server/database.js";
-import {foundRestaurant,getLayout,moveObject} from "../dist/server/layout-service.js";
+import {foundRestaurant,getLayout,moveObject,placeObject} from "../dist/server/layout-service.js";
 import {LiveService} from "../dist/server/live-service.js";
 import {setMenu} from "../dist/server/menu.js";
 import {availableMains,orderProteins} from "../dist/server/protein-stock.js";
@@ -12,9 +12,11 @@ import {visualAnswer} from "./visual-inputs.mjs";
 import {applyPreferences,dinnerTrays,newPreferences} from "../dist/server/table-conversation.js";
 import {useStation,inUse} from "../dist/server/sanitation.js";
 import {PREP_MS} from "../dist/server/shift-prep.js";
-import {freeTables,checkSpots,walkPath,restroomAccessible} from "../dist/server/floor-visits.js";
+import {ITEM_WAIT_MS} from "../dist/server/order-refusals.js";
+import {freeTables,checkSpots,walkPath,restroomAccessible,accessibleStalls} from "../dist/server/floor-visits.js";
 import {restroomTick} from "../dist/server/guest-restroom.js";
-import {carriedDishes,dropDishes,partyTables,tableGroups,giveMenu,PREBUS} from "../dist/server/host-service.js";
+import {carriedDishes,dropDishes,partyTables,tableGroups,giveMenu,walkInPartySize,PREBUS} from "../dist/server/host-service.js";
+import {makeSide,sideStatus} from "../dist/server/side-batches.js";
 import {busTable} from "../dist/server/cleanup.js";
 import {visualChallenge,judgeStep,groupedChecks} from "../dist/server/visual-tasks.js";
 
@@ -39,16 +41,19 @@ test("one menu per drag, with independent reach and seat timing even when served
   }
 });
 const large=16;
-function house(t,walking=false,items=[{protein:"patty",portions:25}]){
+function house(t,walking=false,{items=[{protein:"patty",portions:25}],secondRange=false,npcHost=false}={}){
   t.mock.timers.enable({apis:["Date"],now:Date.UTC(2027,3,16,16)});
   t.mock.method(Math,"random",()=>.8);
   const db=createDatabase(":memory:",reg),live=new LiveService(db,reg,1,1,false,true,walking);
   t.after(()=>{live.stop();db.close()});
   const {account}=signup(db,reg,{username:"LeadHost",displayName:"Lead Host",email:"host@example.invalid",password:randomUUID()});
   const restaurant=foundRestaurant(db,reg,account,{name:"Two Tables",regionId:"us-mid-atlantic",finance:true}).id;
+  if(npcHost)db.prepare("UPDATE restaurants SET npc_staff=1 WHERE id=?").run(restaurant);
+  // Face the prep counter across the kitchen aisle. Leave the service door clear.
+  if(secondRange)placeObject(db,reg,account,restaurant,{definitionId:"range",x:21,y:7,rotation:180});
   setMenu(db,restaurant,account.characterId,{mains:["house"],drinks:["soda"],bulk:false,pricing:"standard"});
   const shiftId=live.openShift(restaurant,account,1).id;
-  live.join(account,shiftId,{kind:"employee",roleId:"host-busser"});
+  live.join(account,shiftId,{kind:"employee",roleId:npcHost?"manager":"host-busser"});
   orderProteins(db,restaurant,account.characterId,{requestId:randomUUID(),firstOrder:true,items});
   const send=(type,payload)=>live.handleCommand(account,{id:randomUUID(),shiftId,type,payload});
   const cap=n=>db.prepare("UPDATE service_shifts SET seating_limit=? WHERE id=?").run(n,shiftId);
@@ -81,6 +86,11 @@ function house(t,walking=false,items=[{protein:"patty",portions:25}]){
     return {board,act};
   };
   const walk=to=>{
+    if(typeof to==="string"){
+      const floor=view().layout;
+      const station=floor.objects.find(o=>o.definitionId===to);
+      to=floor.interactionPoints[station.id][0];
+    }
     const from=db.prepare("SELECT position_x x,position_y y FROM shift_presences WHERE service_shift_id=? AND character_id=?").get(shiftId,account.characterId);
     const route=walkPath(from,to,layout.width,layout.height,live.canTraverse.bind(live,restaurant));
     assert.ok(route,"physical path to "+JSON.stringify(to));
@@ -89,6 +99,44 @@ function house(t,walking=false,items=[{protein:"patty",portions:25}]){
   };
   return {live,db,restaurant,shiftId,account,cap,open,view,add,claim,layout,walk,send};
 }
+
+test("live menu handoffs apply Luck and host safety once per failed party, without turning a miss into a success",t=>{
+  const {db,view,add,claim,walk,send,account}=house(t,true);
+  const place=(chance,onTime)=>{
+    const id=add(2);
+    walk("host-stand");
+    const {board}=claim(id);
+    const taskId=view().tasks.find(row=>row.partyId===id).id;
+    const context=db.prepare("SELECT context_json FROM service_tasks WHERE id=?").get(taskId);
+    assert.equal(JSON.parse(context.context_json).visualSafety,chance);
+    const host=(escort,data={})=>send("task.action",{taskId,phase:0,escort,...data});
+    host("lead",{tableCode:board.seating.choices[0].code});
+    walk(checkSpots(view(),reg.furnitureById).find(s=>s.id===id));
+    host("seat");
+    if(onTime)t.mock.timers.tick(5000);
+    assert.ok(host("menu",{inputs:[0,0,0,onTime]}).menuPlaced);
+    return host("menu",{inputs:[1,0,0,onTime]});
+  };
+  const miss=place(0,false);
+  assert.equal(miss.success,false);
+  assert.equal(miss.softened,false);
+  assert.equal(miss.challengeModifier,-31);
+  // Five extra Luck points, three Door Book ranks and two Fair Queue ranks.
+  db.prepare("UPDATE character_attributes SET value=10 WHERE character_id=? AND attribute_id='luck'").run(account.characterId);
+  const learn=db.prepare("INSERT INTO action_perks VALUES(?,?,?)");
+  learn.run(account.characterId,"host-busser-fundamental-1",3);
+  learn.run(account.characterId,"host-busser-door-5",2);
+  const saved=place(100,false);
+  assert.equal(saved.success,false);
+  assert.equal(saved.softened,true);
+  assert.equal(saved.challengeModifier,Math.floor(miss.challengeModifier/2));
+  assert.equal(saved.outcome,miss.outcome+" · penalty halved");
+  assert.equal(saved.guestMistake.kind,"seating");
+  const good=place(100,true);
+  assert.equal(good.success,true);
+  assert.equal(good.softened,false);
+  assert.equal(good.challengeModifier,8);
+});
 
 test("a floor check offers one low guest a refill without moving the meal forward",t=>{
   const {live,db,shiftId,view,add,send,walk,layout,account,restaurant}=house(t,true);
@@ -143,8 +191,9 @@ test("restroom visits are staggered and charge the basin and supplies exactly on
   const id=add(2),now=Date.now();
   db.prepare("UPDATE parties SET state='ordering',service_phase='cook-heat-control' WHERE id=?").run(id);
   for(const seat of [0,1])db.prepare("INSERT INTO guest_restroom(party_id,seat,due_at) VALUES (?,?,?)").run(id,seat,now+1);
+  let checks=0;
   const tick=(time,access=true)=>restroomTick(db,shiftId,restaurant,now+time,
-    ()=>access && restroomAccessible(layout,reg.furnitureById),live.offerWipe(shiftId),()=>assert.fail("unexpected clog"));
+    ()=>{checks++;return access && restroomAccessible(layout,reg.furnitureById)},live.offerWipe(shiftId),()=>assert.fail("unexpected clog"));
   const uses=()=>db.prepare("SELECT uses FROM station_soil WHERE restaurant_id=? AND station LIKE 'restroom%'").all(restaurant).map(r=>r.uses);
   assert.ok(!tick(0));
   assert.ok(!tick(1,false));
@@ -155,11 +204,77 @@ test("restroom visits are staggered and charge the basin and supplies exactly on
   assert.ok(tick(42_002));
   assert.ok(!tick(42_003));
   assert.ok(!tick(62_000));
+  assert.equal(checks,2,"a queue at an occupied single stall should not rebuild the floor");
   assert.deepEqual(uses(),[1,1]);
   assert.ok(tick(66_000));
+  assert.equal(checks,3);
   db.prepare("UPDATE parties SET departed_at=? WHERE id=?").run(now+66_001,id);
   assert.ok(!tick(130_000));
   assert.deepEqual(uses(),[1,1]);
+});
+
+test("four reachable stalls support simultaneous trips and serve the next diner as one returns",t=>{
+  const now=Date.UTC(2027,3,16,16);
+  t.mock.timers.enable({apis:["Date"],now});
+  const db=createDatabase(":memory:",reg),live=LiveService.career(db,reg);
+  t.after(()=>{live.stop();db.close()});
+  const restaurant="rr-harbor-light",shift=live.openShift(restaurant,null).id;
+  // Simulate a blocked stall on a private copy. Live floor cells are shared and frozen.
+  const layout=structuredClone(getLayout(db,reg,restaurant,false)),access=()=>accessibleStalls(layout,reg.furnitureById);
+  assert.deepEqual(access(),[0,1,2,3]);
+  const stall=layout.restroom.stalls[1],tile=layout.cells.find(c=>c.x===stall.x&&c.y===stall.y);
+  tile.walkable=0;
+  assert.deepEqual(access(),[0,2,3]);
+  tile.walkable=1;
+  const party="visitors";
+  db.prepare(`INSERT INTO parties(id,service_shift_id,size,state,service_phase,created_at)
+    VALUES(?,?,5,'ordering','cook-heat-control',?)`).run(party,shift,now);
+  for(let seat=0;seat<5;seat++)
+    db.prepare("INSERT INTO guest_restroom(party_id,seat,due_at) VALUES (?,?,?)").run(party,seat,now);
+  const tick=time=>{
+    t.mock.timers.tick(now+time-Date.now());
+    return restroomTick(db,shift,restaurant,Date.now(),access,live.offerWipe(shift),()=>assert.fail("unexpected clog"));
+  };
+  const uses=()=>db.prepare("SELECT uses FROM station_soil WHERE restaurant_id=? AND station LIKE 'restroom%'").all(restaurant).map(r=>r.uses);
+  for(let i=0;i<4;i++)assert.ok(tick(i*1000));
+  assert.ok(!tick(4000));
+  const busy=live.snapshot(shift).layout;
+  assert.deepEqual(busy.restroomTrips.map(t=>[t.seat,t.stallIndex]),[[0,0],[1,1],[2,2],[3,3]]);
+  assert.deepEqual(busy.restroomTrip,busy.restroomTrips[0]);
+  assert.ok(tick(45_000));
+  assert.deepEqual(uses(),[4,4]);
+  assert.ok(!tick(64_999));
+  assert.ok(tick(65_000));
+  assert.deepEqual(live.snapshot(shift).layout.restroomTrips.map(t=>[t.seat,t.stallIndex]),[[1,1],[2,2],[3,3],[4,0]]);
+  assert.ok(tick(130_000));
+  assert.ok(!tick(131_000));
+  assert.deepEqual(uses(),[5,5]);
+  const done=live.snapshot(shift).layout;
+  assert.equal(done.restroomTrip,undefined);
+  assert.deepEqual(done.restroomTrips,[]);
+});
+
+test("a full district or hall washroom waits for the returning diner before checking the floor again",t=>{
+  const db=createDatabase(":memory:",reg),live=LiveService.career(db,reg);
+  t.after(()=>{live.stop();db.close()});
+  for(const [house,slots] of [["rr-junction",2],["rr-cascade",3]]){
+    const shift=live.openShift(house,null).id,now=Date.now(),party=randomUUID();
+    const layout=getLayout(db,reg,house,false);
+    const access=()=>accessibleStalls(layout,reg.furnitureById);
+    assert.equal(access().length,slots);
+    db.prepare(`INSERT INTO parties(id,service_shift_id,size,state,service_phase,created_at)
+      VALUES(?,?,?,'ordering','cook-heat-control',?)`).run(party,shift,slots+1,now);
+    for(let seat=0;seat<=slots;seat++)
+      db.prepare("INSERT INTO guest_restroom(party_id,seat,due_at) VALUES (?,?,?)").run(party,seat,now);
+    const tick=(seconds,check)=>restroomTick(db,shift,house,now+seconds*1000,check,live.offerWipe(shift),()=>assert.fail("unexpected clog"));
+    for(let i=0;i<slots;i++)assert.ok(tick(i,access));
+    const full=()=>assert.fail("the full room rebuilt the floor");
+    assert.ok(!tick(4,full));
+    assert.ok(tick(50,full),"washing still charges the supplies");
+    assert.ok(!tick(64,full));
+    assert.ok(tick(65,access));
+    assert.equal(db.prepare("SELECT stall_index FROM guest_restroom WHERE party_id=? AND seat=?").get(party,slots).stall_index,0);
+  }
 });
 
 test("a party of 16 reserves connected tables, consumes every slot, occupies chairs and leaves together",t=>{
@@ -207,8 +322,124 @@ test("a party of 16 reserves connected tables, consumes every slot, occupies cha
   assert.ok(group.every(t=>!inUse(db,shiftId,"chairs:"+t.tableObjectId)));
 });
 
+test("walk-ins favor couples, with one party of sixteen per ten thousand draws",()=>{
+  const groups=Array.from({length:10000},(_,i)=>walkInPartySize((i+.5)/10000));
+  assert.deepEqual(new Set(groups),new Set(Array.from({length:16},(_,i)=>i+1)));
+  assert.equal(groups.filter(size=>size===2).length,3800);
+  assert.equal(groups.filter(size=>size<=4).length,9150);
+  assert.equal(groups.filter(size=>size===16).length,1);
+});
+
+for(const [size,secondRange,prepped,accept] of [
+  [16,false,false,false],[16,true,false,true],[12,false,false,false],[12,false,true,true],
+])test(`NPC meets ${size} at the stand and ${accept?"leads":"declines"} with ${secondRange?12:6} burners and ${prepped?"ready":"no"} sides`,t=>{
+  const {live,db,shiftId,account,add,view}=house(t,true,{secondRange,npcHost:true});
+  if(prepped){
+    const side=sideStatus(db,shiftId).sideOrders.find(s=>s.hot);
+    for(let n=0;n<3;n++){
+      const pan=makeSide(db,reg,shiftId,account.characterId,{action:"start",sideId:side.sideId,count:4},Date.now());
+      t.mock.timers.tick(side.seconds*1000);
+      makeSide(db,reg,shiftId,account.characterId,{action:"finish",id:pan.id},Date.now());
+    }
+  }
+  const party=add(size);
+  assert.ok(party);
+  const state=()=>db.prepare("SELECT state FROM parties WHERE id=?").get(party).state;
+  let approached=false,led=false;
+  for(let i=0;i<90 && state()==="waiting";i++){
+    t.mock.timers.tick(1000);
+    live.simulateNpc(shiftId,Date.now()-1000);
+    const slot=view().dutySlots.find(s=>s.npc?.activityId==="host-busser-arrival-dialogue");
+    if(!slot)continue;
+    if(live.paths.at(shiftId,slot.id,"host-stand"))approached=true;
+    if(slot.npc.leadingPartyId===party)led=true;
+  }
+  assert.ok(approached);
+  assert.equal(led,accept);
+  assert.notEqual(state(),"waiting");
+  assert.equal(state()==="walked-out",!accept);
+});
+
+test("a human host can keep seating when the NPC line pauses without automatically filling the room",t=>{
+  const {live,db,shiftId,restaurant,walk,send,claim,view,add}=house(t,true);
+  db.prepare("UPDATE restaurants SET npc_staff=1 WHERE id=?").run(restaurant);
+  db.prepare("UPDATE object_instances SET wear=100 WHERE definition_id='range' AND restaurant_id=?").run(restaurant);
+  assert.equal(view().kitchen.capacity,0);
+  const room=()=>live.roomForWalkIn(shiftId,restaurant,2,Date.now());
+  assert.equal(room(),true);
+  const id=add(2);
+  assert.ok(id);
+  assert.equal(room(),false);
+  for(let i=0;i<55;i++){
+    t.mock.timers.tick(1000);
+    live.simulateNpc(shiftId,Date.now()-1000);
+    view();
+  }
+  assert.equal(view().parties.find(p=>p.id===id).state,"waiting");
+  walk("host-stand");
+  const {board}=claim(id);
+  const taskId=view().tasks.find(t=>t.partyId===id).id;
+  assert.equal(send("task.action",{taskId,phase:0,escort:"lead",tableCode:board.seating.choices[0].code}).leading,true);
+  assert.equal(room(),true);
+});
+
+test("a live host can turn away a 16-top at a six-burner house or lead it, but never reverse an escort",t=>{
+  const {live,db,shiftId,restaurant,account,view,open,add,walk,send}=house(t,true);
+  const player=()=>live.view(view(),account.characterId);
+  const free=()=>open().map(table=>table.tableObjectId).sort();
+  const stock=()=>availableMains(db,restaurant,shiftId,true).get("house");
+  const progress=()=>db.prepare(`SELECT c.xp,
+    (SELECT SUM(xp) FROM action_progress WHERE character_id=c.id) AS actions,
+    (SELECT SUM(xp) FROM role_progress WHERE character_id=c.id) AS roles,
+    (SELECT tenths FROM duty_xp WHERE character_id=c.id) AS fraction
+    FROM characters c WHERE id=?`).get(account.characterId);
+  const meet=id=>{
+    assert.ok(id,"The human host decides whether to take the large party");
+    walk("host-stand");
+    const ticket=()=>player().tasks.find(r=>r.partyId===id && r.activityId==="host-busser-arrival-dialogue");
+    const taskId=ticket().id;
+    send("task.claim",{taskId,visual:true});
+    const {seating}=ticket().challenge;
+    assert.equal(seating.guests,large);
+    assert.equal(seating.canDecline,true);
+    return {taskId,seating,act:(escort,extra={})=>send("task.action",{taskId,phase:0,escort,...extra})};
+  };
+  assert.equal(view().kitchen.capacity,6);
+  const tables=free(),portions=stock(),before=progress();
+  const first=add(large),waiting=meet(first);
+  assert.ok(free().length<tables.length);
+  assert.equal(stock(),portions-large);
+  assert.deepEqual(waiting.act("decline"),{
+    taskId:waiting.taskId,completed:true,turnedAway:true,message:"Party turned away.",
+  });
+  assert.deepEqual(free(),tables);
+  assert.equal(stock(),portions);
+  assert.deepEqual(progress(),before);
+  assert.ok(!view().parties.some(p=>p.id===first));
+  assert.ok(!view().tasks.some(r=>r.partyId===first));
+  assert.equal(db.prepare("SELECT 1 FROM service_tasks WHERE party_id=? AND activity_id='server-split-payment'").get(first),undefined);
+  assert.equal(db.prepare("SELECT 1 FROM ledger_entries WHERE reference_type='party' AND reference_id=?").get(first),undefined);
+  assert.equal(db.prepare("SELECT 1 FROM server_tips WHERE party_id=?").get(first),undefined);
+  assert.equal(db.prepare("SELECT 1 FROM restaurant_reviews WHERE party_id=?").get(first),undefined);
+
+  const second=add(large),accepted=meet(second);
+  assert.equal(accepted.act("lead",{tableCode:accepted.seating.choices[0].code}).leading,true);
+  // Test the escort rule from a legal position, not via a failed range check.
+  walk(checkSpots(view(),reg.furnitureById).find(s=>s.id===second));
+  assert.throws(()=>accepted.act("decline"),{status:409});
+  const {escort}=accepted.act("seat");
+  let result;
+  for(const [seat,at] of escort.sittingAt.entries()){
+    t.mock.timers.tick(at-Date.now());
+    result=accepted.act("menu",{inputs:[seat,0,0,true]});
+  }
+  assert.equal(result.completed,true);
+  assert.equal(result.success,true);
+  assert.equal(view().parties.find(p=>p.id===second).servicePhase,"server-contextual-greeting");
+});
+
 test("a dinner of 16 speaks, cooks and delivers eight independent trays before the first check-back",t=>{
-  const {live,db,shiftId,restaurant,view,add,account,send,walk,cap}=house(t);
+  const {live,db,shiftId,restaurant,view,add,account,send,walk,cap}=house(t,false,{secondRange:true});
   const id=add(16),order="server-seat-order",heat="cook-heat-control",prep="cook-knife-prep";
   const inspect="chef-plate-inspection",run="server-delivery-seat-match";
   cap(0);
@@ -251,6 +482,7 @@ test("a dinner of 16 speaks, cooks and delivers eight independent trays before t
   t.mock.timers.tick(120000);
   live.heartbeat(account,shiftId);
   live.tick();
+  const firstOrderAt=Date.now();
   for(let tray=1;tray<=8;tray++){
     play(order,tray);
     assert.equal(voices.get(tray).length,2);
@@ -258,25 +490,30 @@ test("a dinner of 16 speaks, cooks and delivers eight independent trays before t
   }
   assert.equal(active().filter(r=>r.activityId===heat).length,16);
   walk(checkSpots(view(),reg.furnitureById).find(s=>s.kind==="kitchen"));
-  // Two trays at a time on four actual burners. The second tray runs
-  // ahead of the first, with neither drink nor a paid bulk surcharge.
-  for(let first=1;first<=8;first+=2){
+  // Two waves leave time for even thick, well-done cuts before refusal.
+  // Use every installed burner and deliver each wave in reverse tray order.
+  assert.equal(view().kitchen.available,12);
+  assert.deepEqual(view().kitchen.appliances.map(a=>a.count),[6,6]);
+  for(const trays of [[6,5,4,3,2,1],[8,7]]){
     const pans=[];
-    for(const row of active().filter(r=>r.activityId===heat && [first,first+1].includes(r.context.dinnerTray))){
+    for(const row of active().filter(r=>r.activityId===heat && trays.includes(r.context.dinnerTray))){
       const payload={taskId:row.id,phase:0};
       const {challenge}=send("task.claim",{...payload,visual:true});
       const start=send("kitchen.start",payload);
       send("kitchen.leave",payload);
       pans.push({payload,due:Date.now()+Math.ceil(challenge.target*start.panScale)});
     }
-    assert.equal(pans.length,4);
+    assert.equal(pans.length,2*trays.length);
+    assert.equal(view().kitchen.occupied,pans.length);
+    if(pans.length===12)assert.equal(new Set(view().kitchen.burners.map(b=>b.applianceId)).size,2);
     for(const {due,payload} of pans.sort((a,b)=>a.due-b.due)){
+      assert.ok(due-firstOrderAt<ITEM_WAIT_MS,"Finish all sixteen portions before guests refuse them");
       t.mock.timers.tick(due-Date.now());
       send("kitchen.focus",payload);
       assert.equal(send("kitchen.turn",{...payload,rotation:90}).completed,true);
     }
-    assert.equal(live.view(view(),account.characterId).pass.filter(r=>r.partyId===id).length,2);
-    for(const tray of [first+1,first]){
+    assert.equal(live.view(view(),account.characterId).pass.filter(r=>r.partyId===id).length,trays.length);
+    for(const tray of trays){
       assert.equal(job("server-two-bite-check"),undefined);
       play(inspect,tray);
       play(run,tray);
@@ -290,7 +527,7 @@ test("a dinner of 16 speaks, cooks and delivers eight independent trays before t
 });
 
 test("a visiting group cannot overbook stock or disable extra orders on a bulk menu",t=>{
-  const {db,live,account,restaurant,shiftId,open}=house(t,false,[{protein:"patty",portions:5},{protein:"steak",portions:5}]);
+  const {db,live,account,restaurant,shiftId,open}=house(t,false,{items:[{protein:"patty",portions:5},{protein:"steak",portions:5}]});
   setMenu(db,restaurant,account.characterId,{mains:["house","special"],drinks:["soda"],bulk:true});
   const {account:guest}=signup(db,reg,{username:"Visitor",displayName:"Visitor",email:"visitor@test.invalid",password:randomUUID()});
   const other=db.prepare("SELECT id FROM restaurants WHERE region_id='us-mid-atlantic' AND is_npc=1 LIMIT 1").get();
@@ -399,7 +636,7 @@ test("a busser must walk from the actual table to the pit before anyone can wash
   const {live,db,shiftId,view,add,claim,walk,send,account}=house(t,true);
   const worker=account.characterId;
   const id=add(4);
-  walk({x:1.5,y:1.5});
+  walk("host-stand");
   const {board}=claim(id);
   const taskId=view().tasks.find(row=>row.partyId===id).id;
   const host=(escort,data={})=>send("task.action",{taskId,phase:0,escort,...data});
@@ -409,7 +646,7 @@ test("a busser must walk from the actual table to the pit before anyone can wash
   host("seat");
   t.mock.timers.tick(7300);
   for(let i=0;i<4;i++)assert.ok(host("menu",{inputs:[i,0,0,true]}));
-  walk({x:1.5,y:1.5});
+  walk("host-stand");
   db.prepare("UPDATE parties SET unbussed_covers=3 WHERE id=?").run(id);
   live.createTask(shiftId,"chef-plate-inspection",id,null,{course:2,menuId:"house"},50);
   assert.throws(()=>claim(null,PREBUS),/Walk to the table/);
@@ -428,7 +665,7 @@ test("a busser must walk from the actual table to the pit before anyone can wash
   assert.throws(()=>send("floor.unload",{}),/dish pit/);
   assert.equal(view().cleanup.dishes,dirty);
   assert.equal(carriedDishes(db,shiftId).length,1);
-  walk({x:19.5,y:12.5});
+  walk("dish-machine");
   assert.equal(send("floor.unload",{}).pieces,6);
   assert.equal(view().cleanup.dishes,dirty+6);
   assert.deepEqual(view().busTubs,[]);

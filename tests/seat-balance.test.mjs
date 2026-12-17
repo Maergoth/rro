@@ -121,6 +121,18 @@ test("only interchangeable plates can trade seats, and a drink keeps its own rec
   assert.deepEqual(targets,[1,3,4]);
 });
 
+test("a handoff scores only the items already served and leaves the rest ungraded",()=>{
+  const {diners}=party(4),targets=[1,3,4];
+  const score=(parts,picks)=>judgeSeats(diners,targets,parts,picks,true).accuracy;
+  assert.equal(score([burger,burger,soda],[3,0,0]),100);
+  assert.equal(judgeSeats(party(8).diners,[1,3],[burger,burger],[3,5]).accuracy,50);
+  assert.equal(score([burger,salad,soda],[3,0,0]),0);
+  assert.equal(score([burger,salad,soda],[3,0,4]),50);
+  assert.equal(score([soda,soda,soda],[0,3,0]),100);
+  for(const picks of [[0,0,0],[2,2,0],[1,3,4],[1,5,0],[0,1.5,0],[1,0]])
+    assert.throws(()=>score([burger,salad,soda],picks),{status:400});
+});
+
 test("corrections take the shortest way around the table and happen in parallel, but each mistake hurts",()=>{
   const {diners}=party(6);
   const single=judgeSeats(diners,[1],[soda],[6]);

@@ -1,0 +1,282 @@
+extends SceneTree
+## Self-contained world workstation and POS smoke test. No accounts or saves.
+const Work=preload("res://scripts/bar_work.gd")
+const Orders=preload("res://scripts/pos_orders.gd")
+const Plan=preload("res://scripts/host_floor.gd")
+var current_floor:=preload("res://scripts/restaurant_floor.gd").new()
+var iso:=preload("res://scripts/iso_room.gd").new()
+var current_shift_id:="test"
+var realtime
+var sent:=[]
+var latest_snapshot:Dictionary
+var bootstrap:={"character":{"id":"bartender"}}
+var notebook
+var panel:=Work.new()
+var api
+var practice_recipe:Dictionary
+var lesson:Dictionary
+
+func post_json(path:String,data:Dictionary,reply:Callable) -> void:
+	assert(path=="/v1/character/practice")
+	if data.has("inputs"):
+		lesson=data
+		reply.call(true,{"success":true,"matchPercent":100,"outcome":"Ready to serve.","restedGranted":1000},200)
+	elif data.has("kind"):
+		reply.call(true,{"challenge":{"recipe":practice_recipe,"kind":"blend"},"example":"sample","started":1},200)
+	else:reply.call(true,{"menu":{},"kinds":["draw","mix","blend"]},200)
+
+signal command_acknowledged(id:String,result:Dictionary)
+signal command_rejected(id:String,message:String)
+
+func send_command(event:String,shift:String,payload:Dictionary) -> String:
+	assert(shift==current_shift_id)
+	sent.append([event,payload.duplicate(true)])
+	return str(sent.size())
+
+func send_movement(direction:Vector2) -> void:
+	assert(direction==Vector2.ZERO)
+
+func _initialize() -> void:
+	run.call_deferred()
+
+func layout() -> Dictionary:
+	var cells:Array=[]
+	for y in 12:
+		for x in 14:
+			cells.append({"x":x,"y":y,"surfaceId":"sealed-concrete"})
+	var objects:=[{"id":"well","definitionId":"bar-well","x":5,"y":4,"rotation":0}]
+	return {"width":14,"height":12,"cells":cells,"walls":[],"objects":objects,
+		"collision":{"width":14,"height":12,"cells":[],"boxes":[]},"entrance":{"x":2.5,"y":.5,"edge":"north"},
+		"lot":{"area":"City","width":14,"height":12}}
+
+func shot(label:String) -> void:
+	for i in 3:await process_frame
+	if DisplayServer.get_name()=="headless":return
+	await RenderingServer.frame_post_draw
+	var dir:=ProjectSettings.globalize_path("res://../../run/models")
+	DirAccess.make_dir_recursive_absolute(dir)
+	assert(root.get_texture().get_image().save_png(dir.path_join("bar-"+label+".png"))==OK)
+
+func press(i:int,ms:int) -> void:
+	panel.taps[i].button_down.emit()
+	assert(panel.pressed==i)
+	panel.started=Time.get_ticks_msec()-ms
+	panel.taps[i].button_up.emit()
+	assert(panel.pressed<0)
+
+func run() -> void:
+	create_timer(15.).timeout.connect(quit.bind(1))
+	realtime=self
+	root.content_scale_size=Vector2i(1600,900)
+	root.content_scale_mode=Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
+	root.add_child(current_floor)
+	current_floor.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	current_floor.iso=iso
+	current_floor.add_child(iso)
+	iso.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	iso.playable=true
+	iso.set_process(false)
+	var recipe:={"id":"island","ingredients":[{"id":"rum","label":"Rum","ml":45,"mlPerSec":45},
+		{"id":"pineapple","label":"Pineapple","ml":120,"mlPerSec":90},{"id":"lime","label":"Lime","ml":15,"mlPerSec":45}],
+		"blendMs":3400,"garnish":"Lime","color":"ffab36","glass":"hurricane","alcoholic":true}
+	var ticket:={"id":"A","drinkId":"island","tableLabel":"T12","seat":2,"label":"Island punch",
+		"server":"Sasha","dueAt":81000,"recipe":recipe,"claimedByCharacterId":null,"wellId":null}
+	var next:=ticket.duplicate(true)
+	next.merge({"id":"B","tableLabel":"T4","seat":3,"label":"House red","dueAt":101000,"drinkId":"red-wine",
+		"recipe":{"ingredients":[{"id":"red-wine","label":"House red","ml":150,"mlPerSec":90}],"color":"902748",
+		"glass":"wine","blendMs":0,"garnish":"","alcoholic":true}},true)
+	var bar:={"tickets":[next,ticket],"ready":[],"inventory":[{"id":"rum","label":"Rum","available":300,
+		"capacity":1500,"reserve":1500,"unitMl":750}]}
+	latest_snapshot={"serverTime":4000,"shift":{"id":"test","openingQueue":[],"state":"open","openedAt":1000},
+		"layout":layout(),"restaurant":{"ownerCharacterId":"lead","isNpc":true},"parties":[],"bar":bar}
+	iso.update_snapshot(latest_snapshot)
+	iso.eye_level(true)
+	await process_frame
+	root.add_child(panel)
+	panel.setup(self,"well")
+	panel.camera.update(.5)
+	await process_frame
+	assert(panel.rack[0].id=="A" and panel.rows[0].disabled==false)
+	for i in 4:bar.ready.append({"wellId":"well"})
+	panel.refresh(latest_snapshot)
+	assert(panel.rows[0].disabled and panel.row_servers[0].text=="Pickup rail full")
+	bar.ready.clear()
+	bar.inventory[0].available=10
+	panel.refresh(latest_snapshot)
+	assert(panel.row_servers[0].text=="Load Rum")
+	panel.rows[0].pressed.emit()
+	assert(sent.is_empty() and panel.stock and panel.rack[0].id=="rum")
+	panel.rows[0].pressed.emit()
+	assert(sent.back()==["bar.restock",{"wellId":"well","item":"rum"}])
+	command_acknowledged.emit("1",{})
+	bar.inventory[0].available=760
+	panel.refresh(latest_snapshot)
+	panel.tabs[0].pressed.emit()
+	panel.rows[0].pressed.emit()
+	assert(sent.back()==["bar.claim",{"wellId":"well","ticketId":"A"}])
+	ticket.claimedByCharacterId="bartender"
+	ticket.wellId="well"
+	panel.refresh(latest_snapshot)
+	command_acknowledged.emit("2",{})
+	assert(panel._phase()=="pour" and panel.order[2].id=="rum")
+	press(2,450)
+	panel.redo.pressed.emit()
+	assert(sent.size()==2 and not panel.pours)
+	await shot("station")
+	panel._down(2)
+	panel.started=Time.get_ticks_msec()-600
+	await shot("measure")
+	panel.started=Time.get_ticks_msec()-1000
+	panel._up(2)
+	press(1,1333)
+	press(0,333)
+	assert(panel._phase()=="blend")
+	panel._down(0)
+	panel.started=Time.get_ticks_msec()-2300
+	await shot("blend")
+	panel.started=Time.get_ticks_msec()-3400
+	panel._up(0)
+	assert(panel._phase()=="garnish")
+	panel._down(0)
+	await shot("mixed")
+	assert(not panel.keep.disabled and panel.garnish=="Lime")
+	bar.inventory[0].available=0
+	panel.refresh(latest_snapshot)
+	assert(panel.keep.disabled and "Load Rum" in panel.hint.text)
+	bar.inventory[0].available=760
+	panel.refresh(latest_snapshot)
+	assert(not panel.keep.disabled and panel.garnish=="Lime")
+	panel.keep.pressed.emit()
+	assert(sent.size()==3 and sent.back()[0]=="bar.keep" and sent.back()[1].pours[1].id=="pineapple")
+	command_rejected.emit("3","Measure again before serving.")
+	assert(panel.keep.disabled and not panel.redo.disabled and panel.pours.size()==3)
+	panel.redo.pressed.emit()
+	assert(panel._phase()=="pour" and not panel.pours and not panel.blended and not panel.garnish)
+	for i in [2,1,0]:press(i,1000)
+	press(0,3400)
+	panel._down(0)
+	assert(panel._phase()=="done")
+	panel.keep.pressed.emit()
+	command_acknowledged.emit("4",{})
+	bar.tickets.erase(ticket)
+	panel.refresh(latest_snapshot)
+	assert(sent.back()==["bar.claim",{"wellId":"well","ticketId":"B"}])
+	next.wellId="well"
+	next.claimedByCharacterId="bartender"
+	command_acknowledged.emit("5",{})
+	panel.refresh(latest_snapshot)
+	press(0,1667)
+	assert(panel._phase()=="done")
+	panel.close()
+	assert(not current_floor.has_meta("overhead_grill") and sent.back()[0]=="bar.release")
+	await process_frame
+	_test_pos()
+	current_floor.queue_free()
+	await process_frame
+	practice_recipe=recipe.merged({"label":"Island punch"})
+	await _test_training()
+	await create_timer(.3).timeout
+	print("PASS Bar ticket routing, reserve, measurement, retries, blending, garnish, queue, release, age and receipt.")
+	quit()
+
+func _test_training() -> void:
+	var n:=sent.size()
+	api=self
+	var hub:=preload("res://scripts/shift_hub.gd").new()
+	hub.game=self
+	root.add_child(hub)
+	hub.info=Label.new()
+	hub.add_child(hub.info)
+	var drills:=preload("res://scripts/practice.gd").new()
+	hub.add_child(drills)
+	drills.size=Vector2(1600,900)
+	drills.setup(hub,"bartender")
+	drills.options.blend.pressed.emit()
+	panel=drills.workspace
+	await process_frame
+	assert(panel.training and not panel.left.visible)
+	press(2,1000)
+	press(1,1333)
+	press(0,333)
+	press(0,3400)
+	panel._down(0)
+	panel.keep.pressed.emit()
+	assert("Passed" in panel.assessment.text and abs(lesson.inputs.blendMs-3400)<20)
+	assert(lesson.inputs.garnish=="Lime" and lesson.inputs.pours.size()==3)
+	await shot("training")
+	assert(panel.hint.text=="Practice complete")
+	panel.retry_drill.emit()
+	for i in 3:await process_frame
+	assert(drills.workspace.training and drills.workspace.pours.is_empty())
+	drills.leave()
+	for i in 3:await process_frame
+	assert(drills.panel.visible and drills.options.has("draw") and sent.size()==n)
+	hub.queue_free()
+
+func _test_pos() -> void:
+	var plan:=Plan.new()
+	root.add_child(plan)
+	plan.tables={"T1":{"party":"g","label":"T1"}}
+	plan.groups={"g":["T1"]}
+	var controls:=Orders.new()
+	root.add_child(controls)
+	var state:Dictionary={}
+	var data:Dictionary={"serverTime":1000,"hostStand":{"tables":[{"partyId":"g","tableLabel":"T1"}]},
+		"posHistory":[],"posChecks":[{"partyId":"g","totalCents":2000,"coverCents":2000,"creditCents":0,
+			"discountCents":0,"printedAt":null,"locked":false,"percent":0,"lines":[],"canOrderBar":true}],
+		"parties":[{"id":"g","size":2}],"bar":{"menu":[
+			{"id":"lager","label":"Lager","priceCents":820,"frozen":false,"alcoholic":true},
+			{"id":"berry-shake","label":"Berry shake","priceCents":780,"frozen":true,"alcoholic":false}
+		],"orders":[],"ids":[]}}
+	controls.bind_rounds(self,{"objectId":"terminal"},state)
+	controls.setup(plan,data,"T1")
+	controls._select_round(true)
+	controls._seat(2)
+	var drink=func():return controls.find_children("*","Button",true,false).filter(func(b):return "Lager" in b.text)[0]
+	assert(drink.call().disabled)
+	controls._send_bar(2,"",false)
+	assert(sent.back()==["bar.id",{"partyId":"g","seat":2,"objectId":"terminal"}])
+	command_acknowledged.emit(state.pending,{})
+	data.bar.ids.append({"partyId":"g","seat":2,"age":30,"allowed":true,"cutOff":false})
+	controls._show_table(["T1"])
+	assert(not drink.call().disabled)
+	drink.call().pressed.emit()
+	assert(sent.back()==["bar.order",{"partyId":"g","seat":2,"objectId":"terminal","drinkId":"lager","verified":true}])
+	command_acknowledged.emit(state.pending,{})
+	data.bar.orders.append({"partyId":"g","seat":2,"label":"Lager","status":"mixing"})
+	controls._show_table(["T1"])
+	assert(controls.find_children("*","Button",true,false).all(func(b):return "Lager" not in b.text))
+	assert(controls.find_children("*","Label",true,false).any(func(l):return "Mixing" in l.text))
+	data.bar.orders[0].status="served"
+	data.bar.ids[0].cutOff=true
+	controls._show_table(["T1"])
+	assert(drink.call().disabled)
+	controls._category("Frozen")
+	assert(not controls.find_children("*","Button",true,false).filter(func(b):return "Berry shake" in b.text)[0].disabled)
+	data.bar.menu[1].available=false
+	controls._show_table(["T1"])
+	assert(controls.find_children("*","Button",true,false).filter(func(b):return "Sold out" in b.text)[0].disabled)
+	data.posChecks[0].canOrderBar=false
+	controls._show_table(["T1"])
+	assert(controls.find_children("*","Button",true,false).all(func(b):return b.text!="Bar round"))
+	controls.queue_free()
+	plan.queue_free()
+	var payment=preload("res://scripts/table_service.gd").new()
+	payment.service={"checkCents":2000,"guests":4,"seatCents":[300,1300,200,200]}
+	payment.check_breaks.append(2)
+	assert(payment._group_preview()=="$16.00    +    $4.00")
+	payment.check_breaks[0]=1
+	assert(payment._group_preview()=="$3.00    +    $17.00")
+	payment.service.erase("seatCents")
+	assert(payment._group_preview()=="$5.00    +    $15.00")
+	payment.free()
+	var visit=preload("res://scripts/table_service.gd").new()
+	root.add_child(visit)
+	var answer:=[]
+	visit.played.connect(func(inputs):answer.append_array(inputs))
+	visit.setup({"service":{"stage":"checkback","seats":[],"guests":2},
+		"recipe":{"name":"Steak"},"sequence":[3]},0)
+	assert(visit.sources.is_empty() and visit.targets.is_empty())
+	visit.find_children("*","Button",true,false)[0].pressed.emit()
+	assert(answer==[3])
+	visit.queue_free()

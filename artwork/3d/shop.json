@@ -34,6 +34,10 @@
       "host-desk",
       "host-attire",
       "host-utility"
+    ],
+    "bartender": [
+      "bar-book",
+      "bar-attire"
     ]
   },
   "items": [
@@ -59,7 +63,8 @@
         "dishwasher",
         "chef",
         "cook",
-        "host-busser"
+        "host-busser",
+        "bartender"
       ],
       "requiredRoleLevel": 1,
       "equipSlots": [
@@ -69,7 +74,8 @@
         "dish-protective",
         "chef-attire",
         "cook-attire",
-        "host-attire"
+        "host-attire",
+        "bar-attire"
       ],
       "modifiers": {
         "slipResistance": 6,
@@ -88,25 +94,28 @@
       "rarity": "green",
       "roleStats": {
         "manager": {
-          "dexterity": 8
+          "dexterity": 7.5
         },
         "owner": {
-          "dexterity": 8
+          "dexterity": 7.5
         },
         "server": {
-          "dexterity": 8
+          "dexterity": 7.5
         },
         "dishwasher": {
-          "dexterity": 8
+          "dexterity": 7.5
         },
         "chef": {
-          "dexterity": 8
+          "dexterity": 7.5
         },
         "cook": {
-          "dexterity": 8
+          "dexterity": 7.5
         },
         "host-busser": {
-          "dexterity": 8
+          "dexterity": 7.5
+        },
+        "bartender": {
+          "dexterity": 7.5
         }
       },
       "monthlyCents": 70
@@ -133,7 +142,8 @@
         "dishwasher",
         "chef",
         "cook",
-        "host-busser"
+        "host-busser",
+        "bartender"
       ],
       "requiredRoleLevel": 1,
       "equipSlots": [
@@ -143,7 +153,8 @@
         "dish-protective",
         "chef-attire",
         "cook-attire",
-        "host-attire"
+        "host-attire",
+        "bar-attire"
       ],
       "modifiers": {
         "movementSpeed": 3,
@@ -163,25 +174,28 @@
       "rarity": "blue",
       "roleStats": {
         "manager": {
-          "stamina": 16
+          "stamina": 15
         },
         "owner": {
-          "stamina": 16
+          "stamina": 15
         },
         "server": {
-          "stamina": 16
+          "stamina": 15
         },
         "dishwasher": {
-          "stamina": 16
+          "stamina": 15
         },
         "chef": {
-          "stamina": 16
+          "stamina": 15
         },
         "cook": {
-          "stamina": 16
+          "stamina": 15
         },
         "host-busser": {
-          "stamina": 16
+          "stamina": 15
+        },
+        "bartender": {
+          "stamina": 15
         }
       },
       "monthlyCents": 256
@@ -208,7 +222,8 @@
         "dishwasher",
         "chef",
         "cook",
-        "host-busser"
+        "host-busser",
+        "bartender"
       ],
       "requiredRoleLevel": 1,
       "equipSlots": [],
@@ -228,25 +243,28 @@
       "rarity": "green",
       "roleStats": {
         "manager": {
-          "charisma": 8
+          "charisma": 7.5
         },
         "owner": {
-          "charisma": 8
+          "charisma": 7.5
         },
         "server": {
-          "charisma": 8
+          "charisma": 7.5
         },
         "dishwasher": {
-          "charisma": 8
+          "charisma": 7.5
         },
         "chef": {
-          "charisma": 8
+          "charisma": 7.5
         },
         "cook": {
-          "charisma": 8
+          "charisma": 7.5
         },
         "host-busser": {
-          "charisma": 8
+          "charisma": 7.5
+        },
+        "bartender": {
+          "charisma": 7.5
         }
       },
       "monthlyCents": 13
@@ -273,7 +291,8 @@
         "dishwasher",
         "chef",
         "cook",
-        "host-busser"
+        "host-busser",
+        "bartender"
       ],
       "requiredRoleLevel": 1,
       "equipSlots": [
@@ -283,7 +302,8 @@
         "dish-utility",
         "chef-reference",
         "cook-utility",
-        "host-utility"
+        "host-utility",
+        "bar-book"
       ],
       "modifiers": {
         "conceptCoherence": 6,
@@ -302,25 +322,28 @@
       "rarity": "blue",
       "roleStats": {
         "manager": {
-          "intellect": 13
+          "intellect": 12.5
         },
         "owner": {
-          "intellect": 13
+          "intellect": 12.5
         },
         "server": {
-          "intellect": 13
+          "intellect": 12.5
         },
         "dishwasher": {
-          "intellect": 13
+          "intellect": 12.5
         },
         "chef": {
-          "intellect": 13
+          "intellect": 12.5
         },
         "cook": {
-          "intellect": 13
+          "intellect": 12.5
         },
         "host-busser": {
-          "intellect": 13
+          "intellect": 12.5
+        },
+        "bartender": {
+          "intellect": 12.5
         }
       },
       "monthlyCents": 124
@@ -347,7 +370,8 @@
         "dishwasher",
         "chef",
         "cook",
-        "host-busser"
+        "host-busser",
+        "bartender"
       ],
       "requiredRoleLevel": 1,
       "equipSlots": [
@@ -357,7 +381,8 @@
         "dish-wash",
         "chef-blade",
         "cook-station",
-        "host-desk"
+        "host-desk",
+        "bar-book"
       ],
       "modifiers": {
         "orderEntrySpeed": 4,
@@ -376,25 +401,28 @@
       "rarity": "green",
       "roleStats": {
         "server": {
-          "intellect": 8
+          "intellect": 7.5
         },
         "manager": {
-          "intellect": 8
+          "intellect": 7.5
         },
         "owner": {
-          "intellect": 8
+          "intellect": 7.5
         },
         "dishwasher": {
-          "intellect": 8
+          "intellect": 7.5
         },
         "chef": {
-          "intellect": 8
+          "intellect": 7.5
         },
         "cook": {
-          "intellect": 8
+          "intellect": 7.5
         },
         "host-busser": {
-          "intellect": 8
+          "intellect": 7.5
+        },
+        "bartender": {
+          "intellect": 7.5
         }
       },
       "monthlyCents": 18
@@ -421,7 +449,8 @@
         "dishwasher",
         "chef",
         "cook",
-        "host-busser"
+        "host-busser",
+        "bartender"
       ],
       "requiredRoleLevel": 1,
       "equipSlots": [],
@@ -441,25 +470,28 @@
       "rarity": "green",
       "roleStats": {
         "manager": {
-          "charisma": 8
+          "charisma": 7.5
         },
         "owner": {
-          "charisma": 8
+          "charisma": 7.5
         },
         "server": {
-          "charisma": 8
+          "charisma": 7.5
         },
         "dishwasher": {
-          "charisma": 8
+          "charisma": 7.5
         },
         "chef": {
-          "charisma": 8
+          "charisma": 7.5
         },
         "cook": {
-          "charisma": 8
+          "charisma": 7.5
         },
         "host-busser": {
-          "charisma": 8
+          "charisma": 7.5
+        },
+        "bartender": {
+          "charisma": 7.5
         }
       },
       "monthlyCents": 7

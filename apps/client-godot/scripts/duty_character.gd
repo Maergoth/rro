@@ -46,6 +46,7 @@ var tick:=0.
 var sections:Dictionary={}
 var progress
 var wallet:Label
+var condition_note:Label
 var identity:Control
 var account_level:int
 var account_xp:int
@@ -65,21 +66,20 @@ func setup(host) -> void:
 	z_index=60
 	UI.block(self,Rect2(0,0,1600,900),Color("082a49ad"))
 	card=_panel(self,Rect2(120,50,1360,800),PAPER,41)
-	UI.text(card,Rect2(40,16,357,57),profile.name,34,INK,840,HORIZONTAL_ALIGNMENT_LEFT,true)
-	role_label=UI.text(card,Rect2(42,72,351,29),"",18,SEA,780)
+	back=UI.back_button(card,Rect2(36,30,178,55),close,"Back to shift")
+	back.tooltip_text="Close with C or Escape. Service continues while you look."
+	UI.text(card,Rect2(231,16,371,57),profile.name,34,INK,840,HORIZONTAL_ALIGNMENT_LEFT,true)
+	role_label=UI.text(card,Rect2(232,72,370,29),"",18,SEA,780)
 	for key in ["Character","Profession","Performance"]:
-		var b:=UI.button(card,Rect2(407+sections.size()*164,30,154,55),key,_section.bind(key),17)
+		var b:=UI.button(card,Rect2(610+sections.size()*164,30,154,55),key,_section.bind(key),17)
 		sections[key]=b
 		for mode in ["font_color","font_hover_color","font_pressed_color","font_focus_color"]:b.add_theme_color_override(mode,INK)
-	UI.text(card,Rect2(903,24,164,29),"Shared cash",15,MID,680,RIGHT)
-	wallet=UI.text(card,Rect2(891,53,176,34),"",20,SEA,790,RIGHT)
+	UI.text(card,Rect2(1110,24,210,29),"Shared cash",15,MID,680,RIGHT)
+	wallet=UI.text(card,Rect2(1110,53,210,34),"",20,SEA,790,RIGHT)
 	account_level=profile.level
 	account_xp=profile.xp
 	_cash(profile.cashCents)
 	game.api.get_json("/v1/characters",_account)
-	back=UI.button(card,Rect2(1085,30,235,55),"Back to shift   ·   C",close,18)
-	UI.skin(back,INK,INK,SEA,28)
-	back.tooltip_text="Close with C or Escape. Service continues while you look."
 	for item in game.bootstrap.content.roleEquipment.items:catalog[item.id]=item
 	for item in profile.get("styleShop",{}).get("catalog",[]):
 		catalog[item.id]=item
@@ -152,7 +152,7 @@ func _stats() -> void:
 		meters[id]={"fill":fill,"value":total}
 	UI.text(area,Rect2(24,222,204,35),"Walking speed",18,PAPER,720)
 	speed=UI.text(area,Rect2(224,222,109,35),"",20,Color("8df4d5"),790,RIGHT)
-	UI.text(area,Rect2(24,263,310,65),"Health recovers between tasks.\nLoss shows your last action.",16,Color("d6f0f1"),600)
+	condition_note=UI.text(area,Rect2(24,263,310,65),"",16,Color("d6f0f1"),600)
 	UI.block(area,Rect2(23,333,312,1),Color("52728c"))
 	UI.text(area,Rect2(24,346,300,39),"Stats",23,PAPER,810)
 	var i:=0
@@ -237,6 +237,7 @@ func _list() -> void:
 		if count>1:item_name+="   ×%d"%count
 		var hint:=_benefit(item)
 		if item.get("restaurantOnly",false):hint="On loan   ·   "+hint
+		elif _bonus_paused(id):hint="Bonus paused   ·   Financial hardship"
 		elif reserve and id in equipped:hint="Equipped   ·   "+hint
 		elif id in bag:hint="In bag   ·   "+hint
 		if personal.has(id):Art.icon(b,id,Rect2(9,2,64,63))
@@ -251,6 +252,11 @@ func _list() -> void:
 	list.custom_minimum_size=Vector2(490,maxi(140,74*rows.size()))
 	scroll.scroll_vertical=0
 	_choose(rows.keys()[0] if rows else (bag[0] if bag else ""))
+
+func _bonus_paused(id:String) -> bool:
+	if catalog.get(id,{}).get("restaurantOnly"):return false
+	var limits:Dictionary=game.bootstrap.get("career",{}).get("hardship",{})
+	return limits.get("styleDisabled" if personal.has(id) else "gearDisabled",false)
 
 func _benefit(item:Dictionary) -> String:
 	if item.has("effect"):return item.effect
@@ -278,6 +284,9 @@ func _choose(id:String) -> void:
 		var enabled:bool=count>=edition.required
 		caption.text=(edition.setName if edition.required>1 else item.name)+("   ·   Active" if enabled else "   ·   Inactive")
 		description.text=edition.special+"\n"+edition.specialty
+	if _bonus_paused(id):
+		caption.text=item.get("label",item.get("name",""))
+		description.text="Bonus paused during financial hardship. See Finances for details."
 	description.mouse_filter=MOUSE_FILTER_STOP
 	description.tooltip_text=description.text
 
@@ -290,21 +299,29 @@ func _process(delta:float) -> void:
 func _role_text() -> void:
 	role_label.text=job+"   ·   Level %d   ·   %d XP"%[account_level,account_xp]
 
-func _refresh() -> void:
-	var state:Dictionary=game.latest_snapshot
-	if progress.visible:progress.refresh(state)
-	var vitals:Dictionary=state.get("vitals",{})
+func _health(vitals:Dictionary) -> void:
+	var limited:=false
 	for key in meters:
 		var row:Dictionary=meters[key]
-		var value:float=clampf(vitals.get(key,0.),0.,100.)
+		var cap:=float(vitals.get(key+"Max",100.))
+		var value:float=clampf(vitals.get(key,0.),0.,cap)
 		var cost:float=vitals.get(key+"Cost",0.)
-		row.fill.size.x=308.*value/100.
+		row.fill.size.x=308.*value/maxf(1.,cap)
 		row.fill.visible=value>0.
 		row.value.text=("%d%%"%roundi(value) if vitals else "—")
+		if cap<100.:
+			limited=true
+			row.value.text="%d/%d"%[roundi(value),cap]
 		if cost>0.:row.value.text="−%.2f   ·   "%cost+row.value.text
 		row.value.mouse_filter=MOUSE_FILTER_STOP
 		row.value.tooltip_text="Last action   −%.2f"%cost if cost>0. else ""
+	condition_note.text="Health caps reduced by hardship.\nSee Finances for restrictions." if limited else "Health recovers between tasks.\nLoss shows your last action."
 	speed.text="%d%%"%roundi(vitals.speed*100.) if vitals.has("speed") else "—"
+
+func _refresh() -> void:
+	var state:Dictionary=game.latest_snapshot
+	if progress.visible:progress.refresh(state)
+	_health(state.get("vitals",{}))
 	var person:Dictionary={}
 	for p in state.get("presences",[]):
 		if p.characterId==profile.id:
@@ -326,7 +343,7 @@ func _refresh() -> void:
 	var extra:Dictionary={}
 	for id in equipped+bag:
 		var item:Dictionary=catalog.get(id,{})
-		if item.get("restaurantOnly",false):continue
+		if item.get("restaurantOnly",false) or _bonus_paused(id):continue
 		if item.get("rating"):
 			var rating:Dictionary=item.rating
 			extra[rating.stat]=extra.get(rating.stat,0)+rating.value
@@ -335,11 +352,16 @@ func _refresh() -> void:
 	for stat in profile.get("attributes",[]):
 		var key:String=stat.attributeId
 		if not stat_totals.has(key):continue
-		stat_totals[key].text=String.num(stat.value+float(extra.get(key,0))/Gear.GEAR_PER_ATTRIBUTE,2)
+		stat_totals[key].text=Gear.stat_points(extra.get(key,0),stat.value)
+		if stat.get("homeBonus",0)>0:
+			var line:Control=stat_totals[key].get_parent()
+			var detail:="Home furniture   +%.1f"%stat.homeBonus
+			if not line.tooltip_text.contains(detail):line.tooltip_text+="\n"+detail
 	if viewer and person:viewer.show_person(person)
 	_list()
 
 func _input(event:InputEvent) -> void:
+	if get_viewport().gui_get_focus_owner() is TextEdit:return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_C,KEY_ESCAPE]:
 		get_viewport().set_input_as_handled()
 		close()

@@ -1,3 +1,4 @@
 *.pdf binary
 *.blend binary
 *.glb binary
+*.sh text eol=lf

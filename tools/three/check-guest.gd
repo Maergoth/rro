@@ -66,13 +66,16 @@ func regular_orders(panel, cash_before: int) -> void:
 	select_button(panel.more_tab)
 	signal_server("greet")
 	while panel.send_order.disabled:await process_frame
-	if panel.dishes.special.is_visible_in_tree() or not panel.dishes.tasting.is_visible_in_tree():
+	if panel.dishes.size()!=3 or not panel.dishes.has("house") or not panel.dishes.has("tasting") or not panel.dishes.has("salmon"):
 		fail("Menu must show only available dishes")
 		return
-	var costs:=[2500,800,2500]
+	if not panel.dishes.salmon.is_visible_in_tree() or not panel.dishes.salmon.text.contains("Cedar salmon"):
+		fail("The guest menu must use the restaurant's actual dishes")
+		return
+	var costs:=[2500,800,950]
 	for i in costs.size():
 		stage="checking regular order "+str(i+1)
-		var main:="house" if i==1 else "tasting"
+		var main:String=["tasting","house","salmon"][i]
 		select_button(panel.dishes[main])
 		var amount:=int(costs[i])
 		if panel.send_order.disabled or not panel.send_order.text.contains("$%.2f"%(amount/100.)):
@@ -132,6 +135,10 @@ func run() -> void:
 	var cash_before:=int(screen.bootstrap.character.cashCents)
 	if screen.duty_clock().contains("<null>"):
 		fail("Guest clock shows a null role")
+		return
+	var room=screen.current_floor
+	if not room.first_person or not room.iso.eye_view or room.iso.lens.projection!=Camera3D.PROJECTION_PERSPECTIVE:
+		fail("Guests should see the room from eye level before choosing an order")
 		return
 	if not panel.more.is_visible_in_tree() or panel.challenges.is_visible_in_tree():
 		fail("Guests should land on regular ordering")

@@ -3,6 +3,7 @@ extends RefCounted
 # Mirror the host's 60 Hz solver. The host only receives normalised controls.
 # New snapshots replace the base position, then replay any samples in flight.
 const HZ := 60
+const WALL_RADIUS := .4
 # Health per second, mirrored from the server's vitals.ts.
 const STANDING_RECOVERY := 100.0 / 120.0
 const WALKING_RECOVERY := 100.0 / 300.0
@@ -12,6 +13,7 @@ var position := Vector2.ZERO
 var sequence := 0
 var pending: Array[Vector2] = []
 var energy:=100.
+var energy_max:=100.
 var pace:=1.
 var fast:=false
 var exhausted:=false
@@ -42,6 +44,7 @@ func eye_point(remainder:float,delta:float) -> Vector2:
 	# Blend adjacent 60 Hz samples even at 120/144 Hz. Reconciliation only
 	# softens small errors in open space, never a warp or a wall crossing.
 	var point:=position-frame_offset*(1.-clampf(remainder*HZ,0.,1.))
+	if not frame_offset.is_zero_approx() and _wall_contact(point):point=position
 	if not correction.is_zero_approx():
 		correction*=exp(-24.*delta)
 		if allowed(point+correction):return point+correction
@@ -123,7 +126,7 @@ func sample(direction: Vector2,quick:=false) -> void:
 func step(direction: Vector2) -> void:
 	if not map:return
 	if direction.is_zero_approx():
-		if not exhausted:energy=minf(100.,energy+STANDING_RECOVERY/HZ)
+		if not exhausted:energy=minf(energy_max,energy+STANDING_RECOVERY/HZ)
 		return
 	var before:=position
 	var boost:=not exhausted and direction.length()>1.001 and energy>=.1
@@ -140,11 +143,55 @@ func step(direction: Vector2) -> void:
 	if boost and travel>0.:
 		energy=maxf(0.,energy-travel*FAST_DRAIN/speed)
 	elif not exhausted:
-		energy=minf(100.,energy+(WALKING_RECOVERY if travel>0. else STANDING_RECOVERY)/HZ)
+		energy=minf(energy_max,energy+(WALKING_RECOVERY if travel>0. else STANDING_RECOVERY)/HZ)
 
 func cell(tile: Vector2i) -> int:
 	if tile.x<0 or tile.y<0 or tile.x>=map.width or tile.y>=map.height:return 0
 	return int(map.cells[tile.y*int(map.width)+tile.x])
+
+# Mirror movement.ts. The gap to a segment includes its rounded end, so
+# running diagonally past a doorway can't put an eye inside the jamb.
+func _closer(a:float,b:float,c:float,d:float) -> bool:
+	var gap:=a*a+b*b
+	return gap<WALL_RADIUS*WALL_RADIUS-.00001 and gap<c*c+d*d-.000000001
+
+func _wall_contact(target:Vector2) -> bool:
+	for j in range(floori(target.y-WALL_RADIUS),floori(target.y+WALL_RADIUS)+1):
+		for i in range(floori(target.x-WALL_RADIUS),floori(target.x+WALL_RADIUS)+1):
+			var mask:=cell(Vector2i(i,j))&15
+			if not mask:continue
+			var dx:=maxf(0.,maxf(i-target.x,target.x-i-1.))
+			var dy:=maxf(0.,maxf(j-target.y,target.y-j-1.))
+			var ox:=maxf(0.,maxf(i-position.x,position.x-i-1.))
+			var oy:=maxf(0.,maxf(j-position.y,position.y-j-1.))
+			if mask&1 and _closer(dx,target.y-j,ox,position.y-j):return true
+			if mask&2 and _closer(target.x-i-1.,dy,position.x-i-1.,oy):return true
+			if mask&4 and _closer(dx,target.y-j-1.,ox,position.y-j-1.):return true
+			if mask&8 and _closer(target.x-i,dy,position.x-i,oy):return true
+	return false
+
+# Mirror movement.ts. The host supplies the signed tabletop radius, chair
+# back distance and outward axes with half widths after the layout bounds.
+func _rounded_depth(dx:float,dy:float,clearance:float) -> float:
+	return clearance-(sqrt(dx*dx+dy*dy) if dx>0. and dy>0. else maxf(dx,dy))
+
+func _table_depth(box:Array,point:Vector2) -> float:
+	var x:float=point.x-(box[0]+box[2])*.5
+	var y:float=point.y-(box[1]+box[3])*.5
+	# A solid booth has a corner radius in place of a tabletop and chairs.
+	if box.size()==5:
+		var corner:float=box[4]
+		return _rounded_depth(absf(x)-(box[2]-box[0])*.5+corner,absf(y)-(box[3]-box[1])*.5+corner,corner)
+	var top:float=box[4]
+	var depth:=WALL_RADIUS-top-sqrt(x*x+y*y) if top<0. else _rounded_depth(absf(x)-top,absf(y)-top,WALL_RADIUS)
+	for i in range(6,box.size(),3):
+		var u:float=box[i]
+		var v:float=box[i+1]
+		var along:=x*u+y*v
+		if along<=0.:continue
+		var across:=absf(x*v-y*u)
+		depth=maxf(depth,_rounded_depth(along-box[5],across-box[i+2],.2))
+	return depth
 
 func allowed(target: Vector2) -> bool:
 	if target.x<.35 or target.y<.35 or target.x>float(map.width)-.35 or target.y>float(map.height)-.35:
@@ -163,6 +210,7 @@ func allowed(target: Vector2) -> bool:
 	if b.x<a.x and (source&8 or dest&2):return false
 	if b.y>a.y and (source&4 or dest&1):return false
 	if b.y<a.y and (source&1 or dest&4):return false
+	if _wall_contact(target):return false
 	for point:Vector2 in map.get("people",[]):
 		var dist:=target.distance_squared_to(point)
 		if dist>=.64 or dist>=position.distance_squared_to(point)-.000000001:continue
@@ -176,6 +224,10 @@ func allowed(target: Vector2) -> bool:
 	for box in map.boxes:
 		if target.x>box[0] and target.y>box[1] and target.x<box[2] and target.y<box[3]:
 			# Return a table after service without trapping someone inside it.
+			if box.size()>4:
+				var contact:=_table_depth(box,target)
+				if contact>.0005 and contact>_table_depth(box,position):return false
+				continue
 			var depth:=minf(minf(target.x-box[0],target.y-box[1]),minf(box[2]-target.x,box[3]-target.y))
 			var prior:=minf(minf(position.x-box[0],position.y-box[1]),minf(box[2]-position.x,box[3]-position.y))
 			if depth>prior:return false

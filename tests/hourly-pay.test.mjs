@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
+import {mkdtempSync,rmSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
 import {signup} from "../dist/server/auth.js";
 import {loadContent} from "../dist/server/content.js";
 import {createDatabase} from "../dist/server/database.js";
@@ -11,6 +14,23 @@ import {audience,forecast} from "../dist/server/menu-demand.js";
 import {restaurantMenu} from "../dist/server/menu.js";
 
 const reg=loadContent(),hour=3_600_000;
+test("older payroll saves gain an empty rate breakdown without fabricating wages",t=>{
+  const dir=mkdtempSync(join(tmpdir(),"rro-pay-")),file=join(dir,"pay.db");
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  let db=createDatabase(file,reg);
+  try{
+    const {account}=signup(db,reg,{username:"Historic",email:"historic@test.invalid",displayName:"Lee",password:randomUUID()});
+    const id=account.characterId;
+    db.exec("ALTER TABLE shift_work DROP COLUMN pending_rates_json");
+    db.exec("INSERT INTO service_shifts(id,restaurant_id,state,opened_at,closes_at) VALUES('past','rr-bellwether','closed',1,3600001)");
+    const prior={workedMs:hour,wagesCents:1625,tipCents:101};
+    db.prepare("INSERT INTO shift_work(shift_id,character_id,wage_cents,last_pay_json) VALUES('past',?,1625,?)").run(id,JSON.stringify(prior));
+    db.close();
+    db=createDatabase(file,reg);
+    assert.deepEqual(lastPay(db,"past",id),prior);
+    assert.equal(db.prepare("SELECT pending_rates_json FROM shift_work WHERE shift_id='past'").get().pending_rates_json,null);
+  }finally{db.close()}
+});
 function team(t){
   t.mock.timers.enable({apis:["Date"],now:Date.UTC(2027,3,16,16)});
   const db=createDatabase(":memory:",reg),live=new LiveService(db,reg,1,1,false,true,true);
@@ -47,12 +67,15 @@ test("only the owner can publish valid hourly rates before the shift, and a stal
   assert.throws(()=>live.join(staff,id,{roleId:"server",expectedHourlyCents:1500}),/Hourly pay changed/);
   assert.equal(live.snapshot(id).presences.length,0);
   live.join(staff,id,{roleId:"server",expectedHourlyCents:1625});
+  const startingCash=db.prepare("SELECT cash_cents FROM characters WHERE id=?").get(staff.characterId).cash_cents;
   t.mock.timers.tick(hour/4);
   live.leave(staff,id);
-  assert.deepEqual(lastPay(db,id,staff.characterId),{workedMs:hour/4,wagesCents:406,tipCents:0});
+  const paid={workedMs:hour/4,wagesCents:406,tipCents:0,balanceCents:startingCash+406,
+    rates:[{roleId:"server",hourlyCents:1625,workedMs:hour/4}]};
+  assert.deepEqual(lastPay(db,id,staff.characterId),paid);
   assert.equal(settings(owner).locked,false);
   save({server:2000});
-  assert.equal(lastPay(db,id,staff.characterId).wagesCents,406);
+  assert.deepEqual(lastPay(db,id,staff.characterId),paid);
 });
 
 test("role changes accrue without paying, gaps earn nothing, and all payouts reconcile to the final treasury",t=>{
@@ -71,13 +94,15 @@ test("role changes accrue without paying, gaps earn nothing, and all payouts rec
   const first=Math.round((1555+3611)/6);
   live.leave(staff,id);
   assert.equal(cash(staff),wallet+first);
-  assert.deepEqual(lastPay(db,id,staff.characterId),{workedMs:1200000,wagesCents:first,tipCents:0});
+  assert.deepEqual(lastPay(db,id,staff.characterId),{workedMs:1200000,wagesCents:first,tipCents:0,balanceCents:wallet+first,
+    rates:[{roleId:"server",hourlyCents:1555,workedMs:600000},{roleId:"cook",hourlyCents:3611,workedMs:600000}]});
   t.mock.timers.tick(900000);
   live.join(staff,id,{roleId:"server"});
   t.mock.timers.tick(1500000);
   const earned=Math.round((1555*2100000+3611*600000)/hour);
   live.leave(staff,id,false);
   assert.equal(lastPay(db,id,staff.characterId).wagesCents,earned-first);
+  assert.deepEqual(lastPay(db,id,staff.characterId).rates,[{roleId:"server",hourlyCents:1555,workedMs:1500000}]);
   assert.equal(cash(staff),wallet+earned);
   assert.equal(cash(owner),lead);
   const balance=live.settlementPreview(id).balance;
@@ -102,4 +127,26 @@ test("fractional cents carry across rapid rejoins instead of paying a rounded ce
   }
   assert.equal(cash(staff)-before,hourlyPay(1500,7000));
   assert.equal(cash(staff)-before,3);
+});
+
+test("automatic clock-out groups repeated duties and a repeated close pays only once",t=>{
+  const {live,db,house,staff,owner,cash}=team(t);
+  const id=live.openShift(house,owner).id;
+  const start=cash(staff);
+  for(const duty of ["server","cook","server"]){
+    live.join(staff,id,{roleId:duty});
+    t.mock.timers.tick(10*60*1000);
+  }
+  live.closeShift(id);
+  const statement=lastPay(db,id,staff.characterId);
+  assert.deepEqual(statement.rates,[
+    {roleId:"server",hourlyCents:1500,workedMs:1200000},
+    {roleId:"cook",hourlyCents:3400,workedMs:600000}
+  ]);
+  assert.equal(statement.workedMs,1800000);
+  assert.equal(statement.wagesCents,1067);
+  assert.equal(statement.balanceCents,start+1067);
+  live.closeShift(id);
+  assert.equal(cash(staff),start+1067);
+  assert.deepEqual(lastPay(db,id,staff.characterId),statement);
 });

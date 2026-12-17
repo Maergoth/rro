@@ -8,6 +8,20 @@ export const SERVICE_ZONES:Record<string,string>={
   "fr-idf":"Europe/Paris","fr-provence":"Europe/Paris","jp-kanto":"Asia/Tokyo","jp-kansai":"Asia/Tokyo",
 };
 const zones=new Map<string,Intl.DateTimeFormat>();
+const calendars=new Map<string,Intl.DateTimeFormat>();
+
+// A kitchen date follows the local wall clock even on a daylight-saving
+// transition. The ordinal is only a label, never an elapsed duration.
+export function serviceDay(region:string,at:number){
+  const zone=Object.hasOwn(SERVICE_ZONES,region)?SERVICE_ZONES[region]!:"UTC";
+  let calendar=calendars.get(zone);
+  if(!calendar){
+    calendar=new Intl.DateTimeFormat("en-US",{timeZone:zone,year:"numeric",month:"2-digit",day:"2-digit"});
+    calendars.set(zone,calendar);
+  }
+  const [m,d,y]=calendar.format(at).split("/").map(Number) as [number,number,number];
+  return Date.UTC(y,m-1,d)/86_400_000;
+}
 const DURATION=60_000;
 const periods=[
   {key:"breakfast",label:"Breakfast rush",start:7*60,end:10*60},

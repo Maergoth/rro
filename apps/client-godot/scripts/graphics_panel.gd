@@ -1,5 +1,6 @@
 extends Control
 signal dismissed
+signal restart_requested
 const UI = preload("res://scripts/atlas_ui.gd")
 const Video = preload("res://scripts/video_settings.gd")
 const INK := Color("0a3036")
@@ -7,33 +8,41 @@ const CREAM := Color("fff5dc")
 const DIM := Color("a2cdcb")
 const GOLD := Color("ffcc79")
 const CENTER := HORIZONTAL_ALIGNMENT_CENTER
-const PRESETS := ["Performance","Balanced","High","Ultra"]
 const GROUPS := {
-	"Display":["mode","size","vsync","fps","show_fps"],
+	"Display":["mode","size","vsync","fps","show_fps","renderer","dlss","fsr","frame_gen","sharpness"],
 	"Quality":Video.QUALITY,
 	"Appearance":Video.APPEARANCE
 }
 const INFO := {
+	"renderer":["Renderer",Video.VALUES.renderer,"Both Vulkan builds use Forward+. Vulkan + DLSS adds NVIDIA upscaling and hardware ray tracing on supported GPUs. Each effect is optional."],
 	"mode":["Display mode",Video.VALUES.mode,"Fullscreen uses the whole display. Windowed fullscreen lets you switch apps more easily."],
 	"size":["Resolution",[],"Choose a window size that fits your desktop."],
 	"fps":["Frame cap",[],"A lower cap saves power. VSync can also limit the frame rate."],
-	"show_fps":["Show FPS",["Off","On"],"Show the current frame rate in the corner of the screen."],
+	"show_fps":["Show FPS",["Off","On"],"Show rendered frames per second. Generated frames are excluded."],
 	"vsync":["VSync",["On","Off"],"Match the monitor’s refresh cycle to reduce tearing."],
 	"scale":["Render scale",[],"100% matches the display. Higher settings render extra pixels for finer edges."],
-	"dlss":["NVIDIA DLSS",["Off","DLAA","Quality","Balanced","Performance"],"Reconstruct the restaurant at display resolution. DLAA smooths edges at native resolution."],
+	"dlss":["NVIDIA DLSS",["Off","DLAA","Quality","Balanced","Performance","Ultra Performance"],"DLAA smooths native resolution. Quality through Ultra Performance render fewer pixels. Selecting DLSS turns off FSR."],
+	"frame_gen":["Frame generation",["Off","DLSS 2×"],"Adds frames between rendered frames. The FPS counter excludes them. Leave off for the fastest input response."],
+	"fsr":["AMD FSR 2.2",["Off","Native AA","Quality","Balanced","Performance","Ultra Performance"],"Reconstruct the room from fewer pixels. Native AA keeps full resolution. Selecting FSR turns off DLSS and frame generation."],
+	"sharpness":["FSR sharpness",[],"Bring out fine details after upscaling. Lower this if edges shimmer."],
 	"aa":["Antialiasing",["Off","2× MSAA","4× MSAA"],"Smooth the edges of 3D models. Higher settings use more graphics memory."],
 	"cel":["Cel shading",["Soft","Classic","High contrast"],"Change the contrast between bands of light and shadow on characters."],
 	"ink":["Ink outlines",["Off","Fine","Medium","Bold"],"Trace silhouettes and overlapping objects with dark ink."],
-	"rim":["Rim light",["Off","Soft","Bright"],"Catch a sliver of light along hair, clothes and equipment."],
-	"sun":["Directional shadows",["Off","Low","High","Ultra"],"Raise the sun’s shadow resolution to keep thin table legs and chair backs in focus."],
-	"lamps":["Point lights",["Off","Lights only","With shadows"],"Light the room from overhead fixtures. Local shadows cost more to draw."],
-	"rays":["Contact shadows",["Off","Screen space","Fine screen space"],"Trace short rays across visible surfaces. Objects outside the view can’t cast these shadows."],
-	"ao":["Ambient occlusion",["Off","Subtle","Deep"],"Darken nearby corners and contact points using the scene’s depth."],
+	"rim":["Rim light",["Off","Soft","Bright"],"Add a thin highlight around silhouettes."],
+	"lighting":["Lighting",["Low","Medium","High","Ultra","Hardware RT"],"Low keeps window light and soft room lighting. Medium adds lamps. High and Ultra deepen shading under furniture and in corners."],
+	"shadows":["Shadows",["Off","Low","High","Ultra"],"Ultra adds contact shadows and lamp shadows. Hardware lighting extends coverage to nearby fixtures."],
 	"surfaces":["Surface detail",["Original","Fine detail","Normal maps","Parallax"],"Add grain, light the grooves with normal maps, or use parallax for extra depth at an angle."],
+	"reflections":["Reflections",["Off","Screen Space","Room Grid","Hardware RT"],"Screen Space adds steel reflections and live mirrors. Room Grid adds off-screen objects on steel using a simplified room."],
+	"characters":["Characters",["Flat","Soft","Detailed"],"All levels stay matte. Flat uses solid colors. Soft blends skin tones. Detailed adds fine texture to skin, hair and fabric."],
+}
+const RT_HINTS := {
+	"lighting":"Trace indirect light from the restaurant. Use Ultra shadows for nearby lamps.",
+	"reflections":"Hardware RT traces reflections of objects outside your view during shifts.",
 }
 var layout := Control.new()
 var card := Panel.new()
 var done: Button
+var back: Button
 var reset: Button
 var hint: Label
 var badge: Label
@@ -47,6 +56,12 @@ var mixer
 var scene
 var monitor_time := 0.0
 var shade := ColorRect.new()
+var display_pitch:=76
+var pending_renderer := ""
+var restart_detail := ""
+var restart_prompt: Control
+var restart_now: Button
+var restart_later: Button
 
 func _ready() -> void:
 	hide()
@@ -58,6 +73,7 @@ func _ready() -> void:
 	resized.connect(fit)
 	fit()
 	UI.place(layout,card,Rect2(807,42,730,816))
+	back=UI.back_button(layout,Rect2(84,70,120,52),close)
 	var border := UI.box(Color("0b3038"),Color("407176"),39,2)
 	border.shadow_size = 22
 	border.shadow_color = Color("04191e72")
@@ -70,20 +86,24 @@ func _ready() -> void:
 	for i in GROUPS.size():
 		var name_key: String = GROUPS.keys()[i]
 		tabs[name_key] = UI.button(card,Rect2(44+i*216,108,208,52),name_key,switch.bind(name_key),20)
-	for i in PRESETS.size():
-		var preset: String = PRESETS[i]
-		presets[preset] = UI.button(card,Rect2(43+i*163,182,154,48),preset,set_preset.bind(preset),18)
+	for preset in Video.PRESETS:
+		presets[preset] = UI.button(card,Rect2(43,182,154,48),preset,set_preset.bind(preset),18)
+	var display_rows:=5 + int(Video.renderers.size()>1) + int(Video.dlss_mode>=0) + (2 if Video.fsr_available else 0)
+	display_pitch=mini(76,floori(450.0/display_rows))
 	for group_name in GROUPS:
 		for i in GROUPS[group_name].size():
 			var key: String = GROUPS[group_name][i]
+			if key=="renderer" and Video.renderers.size()<2:continue
+			if key=="dlss" and Video.dlss_mode<0:continue
+			if key=="frame_gen" and not Video.generation_available:continue
+			if key in ["fsr","sharpness"] and not Video.fsr_available:continue
 			if group_name == "Appearance":style_row(key,i)
-			else:step_row(key,i,group_name == "Quality")
-	if Video.dlss_mode>=0:step_row("dlss",Video.QUALITY.size(),true)
+			else:step_row(key,i if group_name=="Quality" else rows.size(),group_name=="Quality")
 	hint = UI.text(card,Rect2(46,627,638,74),"",18,DIM,530)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	reset = UI.button(card,Rect2(44,719,255,59),"Reset display",restore,19)
 	UI.skin(reset,INK,Color("548185"),Color("24555d"),30)
-	done = UI.button(card,Rect2(315,719,369,59),"Done",close,22)
+	done = UI.button(card,Rect2(315,719,369,59),"Done",apply_and_close,22)
 	UI.primary(done)
 	get_window().size_changed.connect(window_changed)
 
@@ -92,9 +112,9 @@ func window_changed() -> void:
 
 func step_row(key: String, index: int, dense: bool) -> void:
 	var row := Control.new()
-	var pitch := 48 if Video.dlss_mode>=0 else 54
-	var y := 241 + index*pitch if dense else 193 + index*86
-	var h := pitch-2 if dense else 60
+	var pitch := mini(76,floori(380.0/Video.QUALITY.size())) if dense else display_pitch
+	var y := (241 if dense else 175) + index*pitch
+	var h := mini(60,pitch-2)
 	UI.place(card,row,Rect2(45,y,640,h+2))
 	UI.text(row,Rect2(0,0,272,h),INFO[key][0],21,CREAM,630)
 	UI.block(row,Rect2(0,h+1,638,1),Color("32575c"))
@@ -135,12 +155,15 @@ func arrow(row: Control,key: String,signum: int,x: int,h: int) -> Button:
 	return b
 
 func open(preview := true) -> void:
+	pending_renderer = Video.values.renderer
 	show()
 	shade.color = Color("04191eef") if preview else Color("06203436")
+	back.position = Vector2(84,70) if preview else Vector2(51,43)
 	if preview:
 		scene = preload("res://scripts/graphics_preview.gd").new()
 		UI.place(layout,scene,Rect2(62,42,710,816))
 		samples = scene.samples
+	layout.move_child(back,-1)
 	monitor_time = 0.0
 	switch("Display")
 	tabs[section].grab_focus()
@@ -149,6 +172,7 @@ func open_mixer() -> void:
 	if is_instance_valid(mixer):return
 	mixer=preload("res://scripts/sound_panel.gd").new()
 	UI.place(layout,mixer,Rect2(0,0,1600,900))
+	layout.move_child(back,-1)
 	mixer.dismissed.connect(close_mixer)
 
 func close_mixer() -> void:
@@ -156,7 +180,61 @@ func close_mixer() -> void:
 	mixer=null
 	audio_button.grab_focus()
 
+func apply_and_close() -> void:
+	if is_instance_valid(restart_prompt):return
+	if pending_renderer == Video.values.renderer:
+		close()
+		return
+	if pending_renderer == Video.current_renderer:
+		if save_renderer():close()
+		return
+	restart_prompt = Control.new()
+	UI.place(layout,restart_prompt,Rect2(0,0,1600,900))
+	UI.block(restart_prompt,Rect2(0,0,1600,900),Color("03141ccd"))
+	var dialog := Panel.new()
+	UI.place(restart_prompt,dialog,Rect2(465,286,670,328))
+	dialog.add_theme_stylebox_override("panel",UI.box(Color("0b3038"),Color("508782"),32,2))
+	UI.text(dialog,Rect2(40,23,590,64),"Restart to use %s?"%renderer_label(pending_renderer),32,CREAM,750,CENTER,true)
+	var details := "You’re using %s. Choose Later to switch the next time you launch the game."%renderer_label(Video.current_renderer)
+	if restart_detail != "":details += "\n" + restart_detail
+	var copy := UI.text(dialog,Rect2(36,91,598,122),details,20,DIM,530,CENTER)
+	copy.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	restart_later = UI.button(dialog,Rect2(40,233,249,58),"Later",answer_restart.bind(false),21)
+	UI.skin(restart_later,INK,Color("548185"),Color("24555d"),29)
+	restart_now = UI.button(dialog,Rect2(305,233,325,58),"Restart now",answer_restart.bind(true),21)
+	UI.primary(restart_now)
+	for btn in [restart_later,restart_now]:
+		var other: Button = restart_now if btn == restart_later else restart_later
+		btn.focus_next = btn.get_path_to(other)
+		btn.focus_previous = btn.focus_next
+		for side in [SIDE_TOP,SIDE_BOTTOM,SIDE_LEFT,SIDE_RIGHT]:btn.set_focus_neighbor(side,btn.focus_next)
+	restart_later.grab_focus()
+
+func save_renderer() -> bool:
+	var previous: String = Video.values.renderer
+	Video.values.renderer = pending_renderer
+	if Video.save() == OK:return true
+	Video.values.renderer = previous
+	hint.text = "Couldn’t save your renderer choice. Check your disk space and try again."
+	return false
+
+func dismiss_prompt() -> void:
+	restart_prompt.hide()
+	restart_prompt.queue_free()
+	restart_prompt = null
+	done.grab_focus()
+
+func answer_restart(now: bool) -> void:
+	if not is_instance_valid(restart_prompt):return
+	dismiss_prompt()
+	if not save_renderer():return
+	if now:restart_requested.emit()
+	else:close()
+
 func close() -> void:
+	if is_instance_valid(restart_prompt):
+		dismiss_prompt()
+		return
 	if is_instance_valid(mixer):
 		close_mixer()
 		return
@@ -174,17 +252,38 @@ func _input(event: InputEvent) -> void:
 		close()
 
 func _process(delta: float) -> void:
+	if visible and section=="Quality" and presets["Ultra RT"].visible!=Video.hardware_rt:
+		refresh()
+		if not Video.hardware_rt:hint.text="Hardware ray tracing is unavailable. The affected settings now use Ultra quality."
 	if not visible or not is_instance_valid(samples):return
 	monitor_time -= delta
 	if monitor_time <= 0:
-		var dims := get_viewport().get_texture().get_size()
+		var dims := get_window().size
 		samples.text = "%d × %d"%[dims.x,dims.y]
 		if Engine.get_frames_per_second() > 1.0:samples.text += "    ·    %d FPS"%roundi(Engine.get_frames_per_second())
 		monitor_time = .35
 
+# Keep the stored launcher ID compatible with existing display.cfg files.
+static func renderer_label(id:String) -> String:
+	return "Vulkan + DLSS" if id=="RTX" else id
+
 func explain(key: String) -> void:
-	if key in ["aa","scale"] and Video.dlss_enabled():
-		hint.text = "NVIDIA DLSS controls resolution and antialiasing in the restaurant."
+	if section=="Quality" and is_instance_valid(scene) and scene.appearance!=(key=="characters"):
+		scene.show_section("Characters" if key=="characters" else section)
+	if key=="reflections" and Video.reflection_limit==0:
+		hint.text="Choose Vulkan to enable reflections."
+	elif key in Video.RT_LEVELS and Video.values[key]==Video.RT_LEVELS[key]:
+		hint.text=RT_HINTS[key]
+	elif key=="renderer" and pending_renderer!=Video.current_renderer:
+		hint.text="Restart to switch from %s to %s. You can keep playing until then."%[renderer_label(Video.current_renderer),renderer_label(pending_renderer)]
+	elif key=="renderer" and "RTX" not in Video.renderers:
+		hint.text="Choose Vulkan for AMD FSR or OpenGL for compatibility. Switching requires a restart."
+	elif key in ["aa","scale"] and Video.temporal():
+		hint.text = "Change %s under Display to control resolution and antialiasing."%("DLSS" if Video.dlss_enabled() else "FSR")
+	elif key=="frame_gen" and not Video.dlss_enabled():
+		hint.text = "Choose DLAA or a DLSS quality level to enable frame generation."
+	elif key=="sharpness" and not Video.fsr_enabled():
+		hint.text = "Select an AMD FSR mode to adjust its sharpness."
 	elif key == "size" and Video.values.mode != "Windowed":
 		hint.text = "Both fullscreen modes use your desktop resolution. Change Render scale under Quality to adjust 3D detail."
 	else:
@@ -204,39 +303,64 @@ func switch(tab: String) -> void:
 	reset.text = "Reset " + section.to_lower()
 	refresh()
 	match section:
-		"Quality":hint.text = "Use First person in the preview to inspect the room up close." if is_instance_valid(scene) else "Choose a preset or adjust individual settings."
+		"Quality":hint.text = "Use the arrows to inspect different surfaces." if is_instance_valid(scene) else "Choose a preset or adjust individual settings."
 		"Appearance":hint.text = "Choose your style. These settings stay the same across all quality presets."
-		_:explain("mode")
+		_:
+			if rows.has("renderer") and (not Video.fsr_available or pending_renderer!=Video.current_renderer):explain("renderer")
+			elif Video.fsr_available:hint.text="Choose an upscaler for the restaurant. Menus stay at display resolution."
+			else:explain("mode")
 
 func refresh() -> void:
+	done.text = "Apply" if pending_renderer!=Video.values.renderer else "Done"
 	var active := Video.current_preset()
 	badge.text = active+" quality"
+	var x:=43
 	for preset in presets:
-		presets[preset].visible = section == "Quality"
-		if section == "Quality":highlight(presets[preset],active==preset)
+		var button:Button=presets[preset]
+		button.visible = section=="Quality" and (preset!="Ultra RT" or Video.hardware_rt)
+		if not button.visible:continue
+		button.position.x=x
+		button.size.x=154 if not Video.hardware_rt else (148 if preset=="Performance" else 115)
+		x+=int(button.size.x)+9
+		highlight(button,active==preset)
 	for key in rows:
 		var row: Dictionary = rows[key]
-		row.wrap.visible = key in GROUPS[section] or (key=="dlss" and section=="Quality")
+		row.wrap.visible = key in GROUPS[section]
+		# These controls share one slot. FSR and DLSS are mutually exclusive.
+		if key=="frame_gen" and Video.fsr_enabled():row.wrap.hide()
+		if key=="sharpness":
+			if not Video.fsr_enabled():row.wrap.hide()
+			if rows.has("frame_gen"):row.wrap.position.y=rows.frame_gen.wrap.position.y
 		if not row.wrap.visible:continue
 		if key in Video.APPEARANCE:
 			for i in row.choices.size():
 				highlight(row.choices[i],Video.values[key] == Video.VALUES[key][i])
 			continue
-		var automatic: bool = key in ["scale","aa"] and Video.dlss_enabled()
-		var locked: bool = automatic or (key == "size" and Video.values.mode != "Windowed")
+		var automatic: bool = key in ["scale","aa"] and Video.temporal()
+		var locked: bool = automatic or (key == "size" and Video.values.mode != "Windowed") or (key=="frame_gen" and not Video.dlss_enabled()) or (key=="sharpness" and not Video.fsr_enabled())
+		if key=="reflections" and Video.reflection_limit==0:locked=true
 		row.prev.visible = not locked
 		row.next.visible = not locked
 		row.value.disabled = locked
 		row.value.mouse_default_cursor_shape = CURSOR_ARROW if locked else CURSOR_POINTING_HAND
+		for step in [-1,1]:
+			var arrow_button: Button = row.prev if step<0 else row.next
+			arrow_button.disabled = locked or next_value(key,step)==null
+			arrow_button.modulate.a = .28 if arrow_button.disabled else 1.0
+			arrow_button.mouse_default_cursor_shape = CURSOR_ARROW if arrow_button.disabled else CURSOR_POINTING_HAND
+		if row.next.disabled:row.value.mouse_default_cursor_shape = CURSOR_ARROW
 		if automatic:
-			row.value.text = "Native" if key=="scale" and Video.values.dlss==1 else ("DLAA" if Video.values.dlss==1 else "DLSS")
+			var tech := "DLSS" if Video.dlss_enabled() else "FSR"
+			var ratio: float = Video.RATIOS[Video.values.dlss if Video.dlss_enabled() else Video.values.fsr]
+			row.value.text = "%s  ·  %d%%"%[tech,roundi(ratio*100)] if key=="scale" else ("DLAA" if Video.values.dlss==1 else tech)
 			continue
 		match key:
+			"renderer":row.value.text = renderer_label(pending_renderer)+("  ·  Restart" if pending_renderer!=Video.current_renderer else "")
 			"size":
 				var dims := DisplayServer.screen_get_size(get_window().current_screen) if locked else get_window().size
 				row.value.text = "%d × %d"%[dims.x,dims.y]+("  ·  Native" if locked else "")
 			"fps":row.value.text = "%d FPS"%Video.values.fps if Video.values.fps else "Unlimited"
-			"scale":row.value.text = str(Video.values.scale)+"%"
+			"scale","sharpness":row.value.text = str(Video.values[key])+"%"
 			_:row.value.text = INFO[key][1][Video.VALUES[key].find(Video.values[key])]
 
 func select_style(key: String,index: int) -> void:
@@ -244,18 +368,33 @@ func select_style(key: String,index: int) -> void:
 	explain(key)
 	apply(false)
 
+func next_value(key: String,direction: int) -> Variant:
+	if key=="size":
+		var size_choices := Video.sizes(get_window())
+		var current := get_window().size
+		var index := size_choices.bsearch(current,direction<0) - int(direction<0)
+		return size_choices[index] if index>=0 and index<size_choices.size() else null
+	var choices:=Video.choices(key)
+	var index := choices.find(pending_renderer if key=="renderer" else Video.values[key]) + direction
+	return choices[index] if index>=0 and index<choices.size() else null
+
 func change(key: String,direction: int) -> void:
-	var window := get_window()
+	if is_instance_valid(restart_prompt) or not rows.has(key) or (key not in Video.APPEARANCE and rows[key].value.disabled):return
+	var value: Variant = next_value(key,direction)
+	if value == null:return
+	if key == "renderer":
+		pending_renderer = value
+		explain(key)
+		refresh()
+		return
 	if key == "size":
 		if Video.values.mode != "Windowed":return
-		var sizes := Video.sizes(window)
-		var index := sizes.find(window.size)
-		if index == -1:
-			index = sizes.bsearch(window.size) - (1 if direction>0 else 0)
-		Video.window_size = sizes[posmod(index+direction,sizes.size())]
+		Video.window_size = value
 	else:
-		var pool: Array = Video.VALUES[key]
-		Video.values[key] = pool[posmod(pool.find(Video.values[key])+direction,pool.size())]
+		Video.values[key] = value
+		if key=="dlss" and Video.dlss_enabled():Video.values.fsr=0
+		if key=="fsr" and Video.fsr_enabled():Video.values.dlss=0
+		if not Video.dlss_enabled():Video.values.frame_gen=false
 	explain(key)
 	apply(key in ["mode","size"])
 
@@ -267,6 +406,8 @@ func restore() -> void:
 			hint.text = "Restored fine outlines, classic cel shading and soft rim light."
 			apply(false)
 		"Display":
+			Video.reset_upscaling()
+			pending_renderer=Video.current_renderer
 			Video.values.vsync = true
 			Video.values.fps = 0
 			Video.values.show_fps = false
@@ -276,12 +417,14 @@ func restore() -> void:
 			apply(true)
 
 func set_preset(preset: String) -> void:
+	if preset not in Video.available_presets():return
 	Video.preset(preset)
 	hint.text = {
 		"Performance":"Fewer pixels and simpler lighting for a faster frame rate.",
 		"Balanced":"Native resolution, 2× MSAA and fine surface textures.",
-		"High":"Native resolution, 4× MSAA, normal maps and contact shadows.",
-		"Ultra":"150% render scale, 4× MSAA and parallax for depth up close. Best on a powerful GPU."
+		"High":"Room lights, soft corner shading, sharp sun shadows and normal maps.",
+		"Ultra":"Adds contact shadows, a shadow under a fixed lamp and parallax detail.",
+		"Ultra RT":"Traces indirect light and reflections. Adds nearby lamp shadows and finer contact shadows."
 	}[preset]
 	apply(false)
 

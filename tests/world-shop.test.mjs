@@ -14,12 +14,17 @@ import {train} from "../dist/server/training.js";
 import {buyStartingCar} from "../dist/server/starting-car.js";
 import {worldShop,bidWorldItem,settleAuctions} from "../dist/server/world-shop.js";
 import {MAX_LOOT_QUANTITY} from "../dist/server/inventory-service.js";
-import {worldDate} from "../dist/server/calendar.js";
+import {auctionWindow,worldDate} from "../dist/server/calendar.js";
 
 const reg=loadContent(),hour=3600000;
-const spring=Date.parse("2027-03-14T05:00:00Z"),fall=Date.parse("2027-11-07T04:00:00Z");
+const spring=Date.parse("2027-03-14T05:00:00Z"),fall=Date.parse("2027-11-07T05:00:00Z");
+function unlock(db,who) {
+  db.prepare("INSERT INTO action_progress(character_id,node,xp,spent) VALUES(?,'cook/fundamentals',100,1)").run(who.characterId);
+}
 function player(db,n=1) {
-  return signup(db,reg,{username:"buyer_"+n,email:"shop"+n+"@example.invalid",displayName:"Buyer "+n,password:"BlueDiner1902!"});
+  const user=signup(db,reg,{username:"buyer_"+n,email:"shop"+n+"@example.invalid",displayName:"Buyer "+n,password:"BlueDiner1902!"});
+  unlock(db,user.account);
+  return user;
 }
 function setup(t,now=spring) {
   t.mock.timers.enable({apis:["Date"],now});
@@ -32,24 +37,24 @@ function setup(t,now=spring) {
   return {db,account,current,bid,money,sessionToken};
 }
 
-test("New York midnight rotates all personal purple items at a tenfold minimum, even on a 23-hour day",t=>{
+test("eight-hour rounds rotate all personal purple items at a tenfold minimum across the spring clock change",t=>{
   const {db,current,bid}=setup(t);
   const items=reg.content.roleEquipment.items.filter(i=>i.lootOnly && i.rarity==="purple");
   const seen=new Set(),first=current();
-  assert.equal(first.endsAt-spring,23*hour);
+  assert.equal(first.endsAt-spring,8*hour);
   for(const [i] of items.entries()){
     const daily=current();
     assert.equal(daily.serverTime,Date.now());
     assert.equal(daily.item.rarity,"purple");
     assert.equal(daily.item.restaurantOnly,false);
-    assert.equal(daily.limit,10);
+    assert.equal(daily.limit,2);
     assert.equal(daily.bidders,0);
     assert.equal(daily.priceCents,10*daily.item.priceCents);
     assert.equal(daily.monthlyCents,daily.item.monthlyCents);
     assert.equal(daily.item.edition.roleId,daily.roleId);
     assert.deepEqual(new Set(daily.item.allowedRoleIds),new Set(reg.content.roles.filter(r=>r.kind==="base").map(r=>r.id)));
     assert.equal(daily.item.edition.equippedByRole[daily.roleId],0);
-    assert.equal(daily.endsAt-Date.now(),(i?24:23)*hour);
+    assert.equal(daily.endsAt,spring+(i+1)*8*hour);
     seen.add(daily.item.id);
     t.mock.timers.tick(daily.endsAt-Date.now()-1);
     assert.equal(current().id,daily.id);
@@ -62,11 +67,12 @@ test("New York midnight rotates all personal purple items at a tenfold minimum, 
   assert.equal(db.prepare("SELECT COUNT(*) n FROM world_bids").get().n,0);
 });
 
-test("one bid per account through a 25-hour day, increases only and no debit before settlement",t=>{
+test("one bid per account per round across the fall clock change, increases only and no debit before settlement",t=>{
   const {db,account,current,bid,money}=setup(t,fall);
   const other=addCharacter(db,reg,account,"Parker");
+  unlock(db,other);
   const first=current(),before=money(account),minimum=first.priceCents;
-  assert.equal(first.endsAt-fall,25*hour);
+  assert.equal(first.endsAt-fall,8*hour);
   for(const bad of [null,undefined,minimum-100,minimum+1,minimum+.5,String(minimum),NaN,Number.MAX_SAFE_INTEGER+1])
     assert.throws(()=>bid(first.id,bad),{status:400});
   assert.throws(()=>bid(first.id,before+100),{status:409});
@@ -81,7 +87,7 @@ test("one bid per account through a 25-hour day, increases only and no debit bef
   assert.throws(()=>bid(first.id,minimum),{status:409});
   assert.equal(current(other).otherCharacter,true);
   assert.throws(()=>bid(first.id,minimum+200,other),{status:409});
-  t.mock.timers.tick(25*hour-1);
+  t.mock.timers.tick(8*hour-1);
   assert.equal(current().bidCents,minimum+100);
   assert.equal(money(account),before);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM character_inventory").get().n,0);
@@ -97,27 +103,51 @@ test("one bid per account through a 25-hour day, increases only and no debit bef
   assert.equal(bid(next.id,next.priceCents,other).bidders,1);
 });
 
-test("16 sealed bids award ten copies by price then time, skipping spent balances, full inventories and reset careers",t=>{
+test("live service settles three rounds in 24 hours without a shop visit and rejects stale bids",t=>{
   const {db,account,current,bid,money}=setup(t);
-  const entrants=[account,...Array.from({length:15},(_,i)=>player(db,i+2).account)];
+  const live=new LiveService(db,reg,1,1);
+  t.after(()=>live.stop());
+  let balance=money(account);
+  live.updateCalendar();
+  for(let i=1;i<=3;i++){
+    const sale=current();
+    assert.equal(sale.endsAt,spring+i*8*hour);
+    assert.equal(sale.bidders,0);
+    assert.equal(sale.bidCents,0);
+    bid(sale.id,sale.priceCents);
+    t.mock.timers.setTime(sale.endsAt-1);
+    live.updateCalendar();
+    assert.equal(money(account),balance);
+    t.mock.timers.tick(1);
+    live.updateCalendar();
+    balance-=sale.priceCents;
+    assert.equal(money(account),balance);
+    assert.throws(()=>bid(sale.id,sale.priceCents+100),{status:409});
+    assert.equal(current().last.item,sale.item.name);
+  }
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM world_shop_purchases").get().n,3);
+});
+
+test("two highest eligible bids win by price then time, skipping spent balances, full inventories and reset careers",t=>{
+  const {db,account,current,bid,money}=setup(t);
+  const entrants=[account,...Array.from({length:7},(_,i)=>player(db,i+2).account)];
   const sale=current(),minimum=sale.priceCents;
   const put=(index,premium)=>bid(sale.id,minimum+premium,entrants[index]);
   // A lower opening quote does not buy priority at a later, higher price.
-  put(11,100);
-  for(let i=10;i>=0;i--)put(i,4000-i*100);
+  put(4,100);
+  for(let i=3;i>=0;i--)put(i,4000-i*100);
   t.mock.timers.tick(20);
-  put(12,500);
-  put(13,500);
-  put(11,500);
-  put(14,500);
+  put(5,500);
+  put(6,500);
+  put(4,500);
   t.mock.timers.tick(5);
-  put(12,500); // Retry must preserve the original timestamp and tie-breaker.
-  put(15,400);
-  assert.equal(current().bidders,16);
-  assert.equal(current().limit,10);
+  put(5,500); // Retry must preserve the original timestamp and tie-breaker.
+  put(7,400);
+  assert.equal(current().bidders,8);
+  assert.equal(current().limit,2);
   const setFunds=db.prepare("UPDATE characters SET cash_cents=? WHERE id=?");
   setFunds.run(minimum+3999,entrants[0].characterId);
-  setFunds.run(minimum+500,entrants[13].characterId);
+  setFunds.run(minimum+500,entrants[5].characterId);
   db.prepare("INSERT INTO character_inventory VALUES(?,?,?,?,?)").run(entrants[1].characterId,sale.item.id,MAX_LOOT_QUANTITY,1,1);
   db.prepare("UPDATE careers SET generation=generation+1 WHERE character_id=?").run(entrants[2].characterId);
   const before=entrants.map(money);
@@ -126,11 +156,11 @@ test("16 sealed bids award ten copies by price then time, skipping spent balance
   t.mock.timers.setTime(sale.endsAt);
   settleAuctions(db,reg);
   settleAuctions(db,reg);
-  assert.equal(receipts(),10);
-  const results=["unfunded","unavailable","unavailable",...Array(8).fill("won"),"outbid","won","won","outbid","outbid"];
+  assert.equal(receipts(),2);
+  const results=["unfunded","unavailable","unavailable","won","outbid","won","outbid","outbid"];
   for(const [i,who] of entrants.entries()){
     const {last}=current(who);
-    const price=results[i]==="won"?minimum+(i>=11?500:4000-i*100):0;
+    const price=results[i]==="won"?minimum+(i===5?500:3700):0;
     assert.equal(last.result,results[i],"bidder "+i);
     assert.equal(last.paidCents,price);
     assert.equal(money(who),before[i]-price);
@@ -142,7 +172,7 @@ test("16 sealed bids award ten copies by price then time, skipping spent balance
       assert.deepEqual(JSON.parse(events[0].metadata_json),{source:"world",unitPriceCents:price});
     }
   }
-  assert.equal(money(entrants[13]),0);
+  assert.equal(money(entrants[5]),0);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM character_role_loadouts").get().n,0);
 });
 
@@ -228,20 +258,63 @@ test("old saves retain shift rewards and pending bids settle once across restart
   }
 });
 
-test("legacy direct-sale receipts reduce today's supply and orange listings retire at midnight",t=>{
-  const {db,account,current,bid}=setup(t);
+test("upgrading carries forward live daily bids, preserves older receipts and settles each account once",t=>{
+  t.mock.timers.enable({apis:["Date"],now:spring+11*hour});
+  const dir=mkdtempSync(join(tmpdir(),"rro-auction-")),path=join(dir,"world.sqlite");
+  let db=createDatabase(path,reg);
+  t.after(()=>{if(db.isOpen)db.close();rmSync(dir,{recursive:true,force:true})});
+  const [a,b,c]=[1,2,3].map(n=>player(db,n).account);
   const day=worldDate().ordinal;
+  const [old,item]=reg.content.roleEquipment.items.filter(i=>i.lootOnly && i.rarity==="purple" && !i.restaurantOnly);
+  const price=item.priceCents*10;
+  const offer=db.prepare("INSERT INTO world_shop_days VALUES(?,?,?,10)");
+  offer.run(day-1,old.id,old.priceCents*10);
+  offer.run(day,item.id,price);
+  const enter=db.prepare("INSERT INTO world_bids VALUES(?,?,?,1,?,?,?)");
+  enter.run(day-1,a.id,a.characterId,old.priceCents*10,spring-hour,"won");
+  db.prepare("INSERT INTO world_shop_purchases VALUES(?,?,?,?)").run(day-1,a.id,a.characterId,spring);
+  for(const who of [a,b,c])enter.run(day,who.id,who.characterId,price,spring+hour,"pending");
+  // A legacy bidder below the new minimum level can still receive a prior bid.
+  db.prepare("DELETE FROM action_progress WHERE character_id=?").run(a.characterId);
+  for(let attempt=0;attempt<2;attempt++){
+    db.close();db=createDatabase(path,reg);
+    const active=worldShop(db,reg,a);
+    assert.equal(active.endsAt,spring+16*hour);
+    assert.equal(active.item.id,item.id);
+    assert.equal(active.bidCents,price);
+    assert.equal(active.bidders,3);
+    assert.equal(active.limit,2);
+    assert.equal(active.last.item,old.name);
+    assert.equal(active.level,1);
+    assert.throws(()=>bidWorldItem(db,reg,a,{id:active.id,bidCents:price+100}),{status:403});
+    assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(),[]);
+  }
+  t.mock.timers.setTime(spring+16*hour);
+  for(const [index,who] of [a,b,c].entries()){
+    const next=worldShop(db,reg,who);
+    assert.equal(next.bidCents,0);
+    assert.equal(next.bidders,0);
+    assert.equal(next.last.item,item.name);
+    assert.equal(next.last.result,index<2?"won":"outbid");
+  }
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM world_shop_purchases").get().n,3);
+  assert.equal(db.prepare("SELECT purchased_at FROM world_shop_purchases WHERE day=?").get(day-1).purchased_at,spring);
+});
+
+test("prior direct-sale receipts reduce the current supply and orange listings retire at the next round",t=>{
+  const {db,account,current,bid}=setup(t);
+  const {round}=auctionWindow();
   const orange=reg.content.roleEquipment.items.find(i=>i.rarity==="orange" && i.lootOnly);
   const purple=reg.content.roleEquipment.items.find(i=>i.rarity==="purple" && i.lootOnly);
   const sale=db.prepare("INSERT INTO world_shop_days VALUES(?,?,?,?)");
-  sale.run(day,orange.id,orange.priceCents,3);
+  sale.run(round,orange.id,orange.priceCents,2);
   assert.equal(current(),null);
   assert.throws(()=>bid("old",100),{status:409});
-  t.mock.timers.tick(23*hour);
-  sale.run(day+1,purple.id,purple.priceCents,10);
-  db.prepare("INSERT INTO world_shop_purchases VALUES(?,?,?,?)").run(day+1,account.id,account.characterId,Date.now());
+  t.mock.timers.tick(8*hour);
+  sale.run(round+1,purple.id,purple.priceCents,2);
+  db.prepare("INSERT INTO world_shop_purchases VALUES(?,?,?,?)").run(round+1,account.id,account.characterId,Date.now());
   const old=current();
-  assert.equal(old.limit,9);
+  assert.equal(old.limit,1);
   assert.equal(old.priceCents,purple.priceCents*10);
   assert.equal(old.purchased,true);
   assert.throws(()=>bid(old.id,old.priceCents),{status:409});
@@ -274,9 +347,17 @@ test("HTTP bids use the authenticated character and reveal only that account's b
       skills:["cook-fundamental-1"]});
     buyStartingCar(db,reg,account.characterId,{bike:true});
   }
+  db.prepare("UPDATE action_progress SET xp=99,spent=0 WHERE character_id=?").run(other.account.characterId);
+  const preview=await request(other);
+  assert.equal(preview.item.id,daily.item.id);
+  assert.equal(preview.levelRequired,2);
+  assert.equal(preview.level,1);
+  assert.equal(daily.level,2);
+  await request(other,{...payload,level:2},403);
+  assert.equal((await request(buyer)).bidders,0);
   await request(buyer,{id:daily.id,priceCents:1},400);
   const buyerBalance=(await request(buyer)).cashCents;
-  assert.equal(buyerBalance,daily.cashCents-100_000);
+  assert.equal(buyerBalance,daily.cashCents);
   const beforeBid=await request(other);
   const replies=await Promise.all([request(buyer,payload),request(buyer,payload)]);
   assert.deepEqual(replies[0],replies[1]);

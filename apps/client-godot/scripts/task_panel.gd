@@ -43,7 +43,6 @@ signal open_staff_tools(training: bool)
 var kitchen_loss := 0
 var all_tasks: Array = []
 var support: Dictionary={}
-var friend_tables: Dictionary={}
 var server_now:=0
 signal activity_started(task: Dictionary)
 const Round=preload("res://scripts/activity_round.gd")
@@ -120,9 +119,9 @@ func _ready() -> void:
 			filter_tickets())
 		header.add_child(show_cover)
 		score_toggle=Button.new()
-		score_toggle.text="My scores"
+		score_toggle.text="Recent work"
 		score_toggle.toggle_mode=true
-		score_toggle.tooltip_text="Review your plates, tables and other work this shift."
+		score_toggle.tooltip_text="See recent work and tip receipts."
 		header.add_child(score_toggle)
 		score_toggle.toggled.connect(func(open: bool):
 			queue_scroll.visible=not open
@@ -169,11 +168,8 @@ func set_state(snapshot: Dictionary, own_character_id: String, role_id: String) 
 	called_ticket=str(snapshot.get("managerCallId",""))
 	tasks = snapshot.get("tasks", [])
 	table_names={}
-	friend_tables={}
 	for party in snapshot.get("parties",[]):
 		table_names[party.id]=party.tableLabel
-		if party.get("specialGuest","regular")=="friend":
-			friend_tables[party.id]=true
 	if rehearsal or visual:
 		stage.clock_offset=float(snapshot.serverTime)-Time.get_unix_time_from_system()*1000.
 		tasks=tasks.duplicate()
@@ -203,7 +199,6 @@ func set_state(snapshot: Dictionary, own_character_id: String, role_id: String) 
 			score_toggle.show()
 			show_empty_detail()
 		scorecard=snapshot.get("scorecard",{})
-		score_toggle.text="My scores  ·  %d%%"%scorecard.average if scorecard.get("count",0) else "My scores"
 		scores.refresh(scorecard)
 		burners.refresh(snapshot.get("kitchen",{}),character_id)
 		owns_pan=burners.by_ticket.values().any(func(pan):return pan.workerId==character_id)
@@ -345,20 +340,19 @@ func unanswered(task: Dictionary) -> bool:
 	return task.context.get("reorderStage")=="call" and not task.context.get("answeredAt")
 
 func table_credit(ctx: Dictionary) -> String:
-	if ctx.get("suggestedServerId"):
+	if not ctx.get("assignedServerId") and ctx.get("suggestedServerId"):
 		var name_hint:=str(ctx.suggestedName) if ctx.suggestedServerId!=character_id else "You"
-		return "Host suggests · "+(name_hint.left(11)+"…" if name_hint.length()>12 else name_hint)
+		return "Section · "+(name_hint.left(11)+"…" if name_hint.length()>12 else name_hint)
 	if not ctx.get("assignedServerId"):return "Tip unassigned"
 	if ctx.assignedServerId==character_id:return "Tip · You"
 	var who:=str(ctx.serverName)
 	return "Tip · "+(who.left(11)+"…" if who.length()>12 else who)
 
 func credit_hint(ctx: Dictionary) -> String:
-	if ctx.get("suggestedServerId"):
-		return "Anyone can greet the table. Whoever takes the first drink order earns the tip."
-	if not ctx.get("assignedServerId"):return "The first drink order determines who earns the tip."
-	if ctx.assignedServerId==character_id:return "You took the first drink order. You keep the tip when teammates help."
-	return str(ctx.serverName)+" took the first drink order and keeps the tip."
+	if not ctx.get("assignedServerId"):
+		return "Anyone can greet guests in any section. The server who greets the table gets the tip."
+	if ctx.assignedServerId==character_id:return "You greeted this table. You keep the tip even if a teammate takes the order."
+	return str(ctx.serverName)+" greeted this table and keeps the tip even if you help."
 
 func ticket_before(a: Dictionary,b: Dictionary) -> bool:
 	var first:=priority(a)
@@ -417,33 +411,66 @@ func preview_support(id: String) -> void:
 			preview_from_floor(t)
 			return
 
+func _preview_ticket(id:String) -> void:
+	# A row can outlive several snapshots. Read the current task on click.
+	for task in tasks:
+		if task.id==id:
+			select_task(task)
+			return
+
+func _ticket_view(task:Dictionary) -> Array:
+	# Include the display context, but exclude the potentially large steps,
+	# challenge and route payloads. Nothing here retains the old snapshot.
+	var pan:Dictionary=burners.by_ticket.get(task.id,{})
+	return [character_id,current_role_id,cover_costs.get(task.ownerRoleId),called_ticket==task.id,
+		kitchen_loss if task.ownerRoleId in ["cook","chef"] else 0,table_names.get(task.partyId),
+		task.ownerRoleId,task.label,task.get("activityId"),task.get("challengeKind"),task.get("phaseIndex"),
+		task.get("claimedByCharacterId"),task.get("dueAt"),not task.rivalry,Round.is_conversation(task),
+		task.context.hash(),pan.get("label"),pan.get("workerName")]
+
 func refresh_queue() -> void:
 	var key:=str(closing,cleanup_only,kitchen_loss,called_ticket,show_cover.button_pressed if visual else false)
 	if current_role_id=="dishwasher" and tasks.is_empty():key+=str("incoming",cleanup.get("incoming",0))
 	var suggestion:=cover_suggestion()
 	if tasks.is_empty() and visual:key+=str(support,show_cover.text)
-	if visual:key+=str(burners.by_ticket)
-	for t in tasks:
-		var ctx: Dictionary=t.get("context",{})
-		key+=str(t.id,t.get("claimedByCharacterId"),t.get("phaseIndex"),t.get("dueAt"),ctx.get("orderCents"),
-			ctx.get("checkedTime"),ctx.get("panLabel"),ctx.get("panCue"),ctx.get("reorderStage"),ctx.get("answeredAt"),ctx.get("assignedServerId"),ctx.get("suggestedServerId"),ctx.get("sense"),ctx.get("kitchenSense"),ctx.get("recook"),ctx.get("targetSeconds"))
-	if key==last_queue:
-		# Keep focus and mouse capture while a countdown ticks down.
-		for b in queue_box.get_children():
-			if b.has_meta("caption") and not b.is_queued_for_deletion():set_time_left(b)
-		return
-	last_queue=key
+	if not visual:
+		for t in tasks:
+			var ctx: Dictionary=t.get("context",{})
+			key+=str(t.id,t.get("claimedByCharacterId"),t.get("phaseIndex"),t.get("dueAt"),ctx.get("orderCents"),
+				ctx.get("checkedTime"),ctx.get("panLabel"),ctx.get("panCue"),ctx.get("reorderStage"),ctx.get("answeredAt"),ctx.get("assignedServerId"),ctx.get("suggestedServerId"),ctx.get("sense"),ctx.get("kitchenSense"),ctx.get("recook"),ctx.get("targetSeconds"))
+	var incremental:=visual and not tasks.is_empty()
+	if not incremental and key==last_queue:return
+	last_queue="tickets" if incremental else key
+	# Keep unchanged rows in the tree so focus, held clicks and scroll survive
+	# a handoff elsewhere. Queued children can linger until the frame ends.
+	var previous:={}
 	for child in queue_box.get_children():
-		child.hide()
-		child.queue_free()
+		if child.is_queued_for_deletion():continue
+		if incremental and child.has_meta("ticket"):
+			previous[child.get_meta("ticket")]=child
+		else:
+			child.hide()
+			child.queue_free()
 	var owned_count := 0
-	for task in tasks:
+	for index in tasks.size():
+		var task:Dictionary=tasks[index]
 		var task_role := str(task.get("ownerRoleId", ""))
-		var talking: bool=visual and Round.is_conversation(task)
 		var off_role := task_role != current_role_id
+		if not off_role: owned_count += 1
+		var view:=_ticket_view(task) if visual else []
+		var row:Button=previous.get(task.id)
+		if row:
+			if row.get_meta("view",[])==view:
+				previous.erase(task.id)
+				if row.get_index()!=index:queue_box.move_child(row,index)
+				if row.has_meta("due"):set_time_left(row)
+				continue
+			# Move the replaced row aside once instead of shifting every
+			# following ticket around it individually.
+			queue_box.move_child(row,-1)
+		var talking: bool=visual and Round.is_conversation(task)
 		var claimed_by := str(task.get("claimedByCharacterId") if task.get("claimedByCharacterId")!=null else "")
 		var unavailable := not claimed_by.is_empty() and claimed_by != character_id
-		if not off_role: owned_count += 1
 		var button := Button.new()
 		var due_seconds := 0 if visual else int((float(task.get("dueAt", 0)) - Time.get_unix_time_from_system() * 1000.0) / 1000.0)
 		var marker := "YOUR ROLE" if not off_role else "COVER −%d"%cover_costs.get(task_role,18)
@@ -457,8 +484,6 @@ func refresh_queue() -> void:
 			button.add_theme_font_size_override("font_size",14)
 			if visual:
 				if task.context.get("dinnerTray"):prefix+="  ·  Tray %d/%d"%[task.context.dinnerTray,task.context.dinnerTrays]
-				if friend_tables.has(task.partyId):
-					prefix+="  Friend"
 				if task.context.get("cleanup"):prefix=task.context.get("reporter","Kitchen")
 				if task.context.get("prebus"):
 					prefix=task.context.turnover.table
@@ -516,10 +541,13 @@ func refresh_queue() -> void:
 			var meal:=order_label(task.context)
 			if task.context.get("recook"):meal="Remake · "+meal
 			button.tooltip_text=meal+"   ·   "+Round.Target.hint(task.context)
-		if friend_tables.has(task.partyId):
-			button.tooltip_text+="\nFriend · A generous review, 30% tip and a spotless table."
-		button.pressed.connect(select_task.bind(task.duplicate(true)))
+		if visual:button.set_meta("view",view)
+		button.pressed.connect(_preview_ticket.bind(task.id))
 		queue_box.add_child(button)
+		if button.get_index()!=index:queue_box.move_child(button,index)
+	for row in previous.values():
+		row.hide()
+		row.queue_free()
 	if tasks.is_empty():
 		var empty := Label.new()
 		empty.text = "All caught up. Watch the floor for the next arrival."
@@ -562,8 +590,10 @@ func set_time_left(b: Button) -> void:
 
 func highlight_ticket() -> void:
 	for ticket in queue_box.get_children():
-		if not ticket is Button or not ticket.has_meta("ticket"):continue
+		if ticket.is_queued_for_deletion() or not ticket is Button or not ticket.has_meta("ticket"):continue
 		var active: bool = ticket.get_meta("ticket")==selected_task.get("id")
+		if ticket.has_meta("highlighted") and ticket.get_meta("highlighted")==active:continue
+		ticket.set_meta("highlighted",active)
 		var style := UI.box(Color("3c342b") if active else UI.TILE,UI.GOLD if active else UI.RULE)
 		style.set_content_margin_all(9)
 		ticket.add_theme_stylebox_override("normal",style)
@@ -813,7 +843,7 @@ func show_empty_detail() -> void:
 	stage.band={}
 	role_label.text = "SELECT OWNED WORK"
 	prompt_label.text = "Every interaction is multi-step and fallible. Choose a queue item to begin."
-	consequence_label.text = "Late work drains patience. Risky decisions can create spills, refires, sanitation loss, comps, and evidence-backed reviews."
+	consequence_label.text = "Late work drains patience. Risky has a 15% chance of critical success and a 15% chance of critical failure."
 	stage.configure("process", 0)
 	if visual:
 		stage.hide()

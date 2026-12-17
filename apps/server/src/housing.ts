@@ -1,0 +1,363 @@
+import {midnight,worldDate} from "./calendar.js";
+import {transaction} from "./database.js";
+import {furnishings,homeFloors,homePlan,prepareHome,storageLimit,type HomeLayout,type OwnedItem} from "./home-layout.js";
+import {assertCanShop,assertOffClock} from "./style-shop.js";
+import {ApiError,type Database} from "./types.js";
+import {wallet} from "./wallet.js";
+
+import {assignAddress,availableAreas} from "./district-lots.js";
+
+// Game values are a tenth of our reference prices. Rent is quoted monthly
+// in the model and billed weekly, including in a short calendar month.
+const models=[
+  {id:"studio",name:"Market Studio",width:10,height:8,objectLimit:12,bonusSlots:1,rent:1200,price:125000,
+    description:"A compact living space with a tiled bathroom."},
+  {id:"loft",name:"Foundry Loft",width:14,height:10,objectLimit:22,bonusSlots:1,rent:1600,price:185000,
+    description:"Exposed brick, a separate bathroom and an open living area."},
+  {id:"cottage",name:"Garden Cottage",width:16,height:14,objectLimit:34,bonusSlots:2,rent:2000,price:265000,
+    description:"A separate bedroom and a tiled kitchen off the living room."},
+  {id:"townhouse",name:"Terrace House",width:18,height:16,objectLimit:44,bonusSlots:3,rent:2500,price:385000,
+    description:"Wide living space with room for a home office."},
+  {id:"estate",name:"Hillcrest Estate",width:24,height:20,objectLimit:80,bonusSlots:5,rent:4150,price:740000,
+    description:"Walnut floors and the largest collection allowance."},
+  {id:"plot",name:"Custom Build",width:22,height:18,objectLimit:65,bonusSlots:4,rent:0,price:495000,
+    description:"An empty shell on your own lot. Design every room from scratch."}
+].map(model=>({...model,floorCount:["townhouse","estate","plot"].includes(model.id)?2:1}));
+
+const family={
+  id:"family",name:"Family home",width:18,height:16,objectLimit:24,bonusSlots:0,floorCount:1,incomePercent:2,
+  parents:[{name:"Mom",x:12.5,y:5.5,yaw:-Math.PI/2},{name:"Dad",x:12.5,y:12.5,yaw:Math.PI/2}]
+};
+
+function familyPlan(){
+  const plan=homePlan({...family,id:"townhouse"});
+  const place=(definitionId:string,x:number,y:number,rotation=0)=>{
+    plan.objects.push({id:"family-"+plan.objects.length,definitionId,x,y,rotation});
+  };
+  // The study is the player's bedroom. Family possessions never enter the
+  // character's collection, including when an old lease ends with items stored.
+  place("bed",2,0);
+  place("nightstand",1,0);
+  place("wardrobe",6,0);
+  place("dresser",0,5);
+  place("bed",0,8);
+  place("nightstand",3,8);
+  place("desk",1,14);
+  place("chair",2,13);
+  place("bookcase",4,14);
+  place("toilet",13,0);
+  place("shower",16,0);
+  place("range",10,0);
+  place("fridge",10,3);
+  place("sink",16,5,90);
+  place("table-two",7,4);
+  place("chair",6,4,270);
+  place("chair",9,5,90);
+  place("sofa",16,10,90);
+  place("coffee-table",14,11,90);
+  place("tv",10,9,270);
+  place("floor-lamp",16,14);
+  place("plants",6,8);
+  return plan;
+}
+
+type Residence={
+  character_id:string;version:number;region_id:string|null;listing_id:string|null;tenure:"own"|"rent"|"family"|null;
+  price_cents:number;rent_cents:number;due_day:number|null;layout_json:string|null;
+  storage_json:string;bonuses_json:string;notice:string;
+};
+function siteId(db:Database,id:string){
+  return String(db.prepare("SELECT site_id FROM residential_sites WHERE character_id=?").get(id)?.site_id??"");
+}
+function residenceArea(db:Database,id:string) {
+  return String(db.prepare("SELECT area FROM residential_sites WHERE character_id=?").get(id)?.area??"suburb");
+}
+function listings(db:Database,regionId:string,area:unknown){
+  if(area!=="city"&&area!=="suburb"&&area!=="country")throw new ApiError(400,"Choose a neighbourhood.");
+  const region=db.prepare("SELECT name,cost_index FROM regions WHERE id=?").get(regionId);
+  if(!region)throw new ApiError(404,"Select a region on the map.");
+  const factor=Math.pow(2,(Number(region.cost_index)-72)/40)*({city:1.4,suburb:1,country:.75})[area];
+  return models.map(({price,rent,...spec})=>{
+    const rentCents=100*Math.round(rent*factor*12/520);
+    return {...spec,regionId,area,regionName:String(region.name),rentCents,
+      monthlyCents:Math.round(rentCents*52/12),priceCents:10000*Math.round(price*factor/1000)};
+  });
+}
+
+export function housingOptions(db:Database){
+  const offers=db.prepare("SELECT id,capacity FROM regions ORDER BY id").all().flatMap(row=>{
+    const region=String(row.id);
+    return availableAreas(db,region,Number(row.capacity)).flatMap(area=>listings(db,region,area));
+  });
+  return {incomePercent:family.incomePercent,listings:offers};
+}
+
+function read(db:Database,id:string){
+  return db.prepare("SELECT * FROM player_housing WHERE character_id=?").get(id) as Residence|undefined;
+}
+function unpack(row:Residence):HomeLayout{
+  if(!row.layout_json)throw new ApiError(409,"Choose a home first.");
+  return JSON.parse(row.layout_json) as HomeLayout;
+}
+function storage(row:Residence):OwnedItem[]{return JSON.parse(row.storage_json) as OwnedItem[];}
+function proceeds(price:number){return Math.floor(price*9/10);}
+
+export function homeModel(listingId:string){
+  return listingId==="family"?family:models.find(m=>m.id===listingId)!;
+}
+
+export function housingSummary(db:Database,id:string){
+  const row=db.prepare(`SELECT listing_id,region_id AS regionId,r.name AS regionName,tenure
+    FROM player_housing h JOIN regions r ON r.id=h.region_id WHERE h.character_id=?`).get(id);
+  if(!row)return null;
+  return {name:homeModel(String(row.listing_id)).name,area:residenceArea(db,id),siteId:siteId(db,id),regionId:row.regionId,regionName:row.regionName,tenure:row.tenure};
+}
+
+export function housing(db:Database,id:string,regionId?:string,preview?:string,area?:string){
+  const row=read(db,id);
+  const region=regionId||row?.region_id||String(db.prepare("SELECT home_region_id FROM characters WHERE id=?").get(id)?.home_region_id??"us-mid-atlantic");
+  const currentArea=residenceArea(db,id);
+  const offers=listings(db,region,area??currentArea);
+  const tour=offers.find(m=>m.id===preview);
+  if(preview!==undefined&&!tour)throw new ApiError(404,"This home is unavailable.");
+  const plan=row?.region_id&&!tour?unpack(row):undefined;
+  const home=tour ? {
+    ...tour,listingId:tour.id,tenure:"preview",saleCents:0,nextRentAt:null,layout:homePlan(tour)
+  }:row?.tenure==="family" ? {
+    ...family,...housingSummary(db,id)!,listingId:"family",rentCents:0,monthlyCents:0,priceCents:0,saleCents:0,nextRentAt:null,layout:plan!
+  }:row?.region_id ? {
+    ...listings(db,row.region_id,currentArea).find(m=>m.id===row.listing_id)!,
+    listingId:row.listing_id,siteId:siteId(db,id),tenure:row.tenure,rentCents:row.rent_cents,
+    ...(row.tenure==="own"?{priceCents:row.price_cents}:{}),saleCents:row.tenure==="own"?proceeds(row.price_cents):0,
+    nextRentAt:row.due_day===null?null:midnight(row.due_day),layout:plan!,floorCount:homeFloors(plan!).length
+  }:null;
+  const history=db.prepare(`SELECT occurred_at AS at,description,amount_cents AS amountCents
+    FROM housing_receipts WHERE character_id=? ORDER BY version DESC LIMIT 12`).all(id);
+  return {version:row?.version??0,area:offers[0]!.area,regionId:region,cashCents:wallet(db,id).cashCents,listings:offers,home,
+    preview:!!tour,furniture:furnishings,storageLimit,inventory:row&&!tour?storage(row):[],
+    bonuses:tour?{}:JSON.parse(row?.bonuses_json??"{}") as Record<string,number>,
+    history,notice:row?.notice??""};
+}
+
+// Layout, ownership and the shared balance are committed in one SQLite transaction.
+// Never accept a client price, character, home size or stat contribution.
+function commit(db:Database,row:Residence,now:number,description:string,amount:number){
+  const id=row.character_id;
+  if(amount&&!db.prepare("UPDATE characters SET cash_cents=cash_cents+? WHERE id=? AND cash_cents+?>=0").run(amount,id,amount).changes)
+    throw new ApiError(409,"Your account cannot cover this purchase.");
+  db.prepare(`UPDATE player_housing SET version=version+1,region_id=?,listing_id=?,tenure=?,price_cents=?,rent_cents=?,
+    due_day=?,layout_json=?,storage_json=?,bonuses_json=?,notice=? WHERE character_id=?`)
+    .run(row.region_id,row.listing_id,row.tenure,row.price_cents,row.rent_cents,row.due_day,row.layout_json,
+      row.storage_json,row.bonuses_json,description,id);
+  db.prepare("INSERT INTO housing_receipts(character_id,version,occurred_at,description,amount_cents) VALUES(?,?,?,?,?)")
+    .run(id,row.version+1,now,description,amount);
+  // A busy builder can save hundreds of edits. Keep the recent activity
+  // shown by the market without accumulating a row for every edit forever.
+  db.prepare("DELETE FROM housing_receipts WHERE character_id=? AND version<=?").run(id,row.version+1-12);
+}
+
+// Called inside character checkout or the owner's visit transaction. An
+// existing lease, home, or stored collection must survive sign-in unchanged.
+export function ensureResidence(db:Database,id:string,now:number,regionId?:string,area?:unknown){
+  const prior=read(db,id);
+  if(prior?.tenure)return;
+  const region=regionId??String(db.prepare("SELECT home_region_id FROM characters WHERE id=?").get(id)?.home_region_id??"us-mid-atlantic");
+  const capacity=db.prepare("SELECT capacity FROM regions WHERE id=?").get(region);
+  if(!capacity)throw new ApiError(404,"Select a region on the map.");
+  const available=availableAreas(db,region,Number(capacity.capacity));
+  const district=area??(available.includes("suburb")?"suburb":available[0]);
+  if(district!=="city"&&district!=="suburb"&&district!=="country")throw new ApiError(409,"Choose an available neighbourhood.");
+  if(!prior)db.prepare("INSERT INTO player_housing(character_id) VALUES(?)").run(id);
+  const row=prior??read(db,id)!;
+  assignAddress(db,id,region,district);
+  row.tenure="family";
+  row.region_id=region;
+  row.listing_id=family.id;
+  row.layout_json=JSON.stringify(familyPlan());
+  commit(db,row,now,"Moved in with parents",0);
+}
+
+export function chooseStartingHome(db:Database,id:string,choice:Record<string,unknown>,now=Date.now()){
+  const {action,regionId,listingId,area,expectedCents}=choice;
+  if(typeof regionId!=="string"||!regionId)throw new ApiError(400,"Choose a home region.");
+  const row=read(db,id);
+  if(row?.tenure)throw new ApiError(409,"You already have a home.");
+  if(action==="family"){
+    ensureResidence(db,id,now,regionId,area);
+  }else{
+    if((action!=="buy"&&action!=="rent"&&action!=="build")||(action==="build")!==(listingId==="plot"))
+      throw new ApiError(400,"Choose an available home or building lot.");
+    if(typeof expectedCents!=="number"||!Number.isSafeInteger(expectedCents)||expectedCents<=0)
+      throw new ApiError(400,"Review the home price on the map.");
+    changeHousing(db,id,{action:action==="build"?"buy":action,regionId,listingId,area,
+      version:row?.version??0,expectedCents:-expectedCents},now);
+  }
+  db.prepare("UPDATE characters SET home_region_id=?,home_country_id=(SELECT country_id FROM regions WHERE id=?) WHERE id=?")
+    .run(regionId,regionId,id);
+}
+
+// Only the earning character contributes. Deposits, starting cash and the
+// rest of the roster's shared balance never enter this calculation.
+export function creditShiftIncome(db:Database,id:string,gross:number){
+  if(gross<=0)return 0;
+  const atHome=db.prepare("SELECT 1 FROM player_housing WHERE character_id=? AND tenure='family'").get(id);
+  const contribution=atHome?Math.round(gross*family.incomePercent/100):0;
+  db.prepare("UPDATE characters SET cash_cents=cash_cents+? WHERE id=?").run(gross-contribution,id);
+  return contribution;
+}
+
+function pack(row:Residence){
+  const packed=homeFloors(unpack(row)).flatMap(f=>f.objects).map(({id,definitionId})=>({id,definitionId}));
+  row.storage_json=JSON.stringify([...storage(row),...packed]);
+  row.region_id=null;
+  row.listing_id=null;
+  row.tenure=null;
+  row.due_day=null;
+  row.price_cents=0;
+  row.rent_cents=0;
+  row.bonuses_json="{}";
+  row.layout_json=null;
+}
+
+// A second player can enter the preview footprint between aiming and saving.
+function checkVisitors(db:Database,owner:string,editor:string,before:HomeLayout,after:HomeLayout,now:number){
+  const others=db.prepare("SELECT x,y,floor FROM home_visitors WHERE owner_id=? AND character_id<>? AND expires_at>?")
+    .all(owner,editor,now);
+  if(!others.length)return;
+  const priorFloors=homeFloors(before);
+  for(const [index,level] of homeFloors(after).entries()){
+    const prior=new Map(priorFloors[index]!.objects.map(o=>[o.id,o]));
+    for(const obj of level.objects){
+      const prev=prior.get(obj.id);
+      if(prev && prev.x===obj.x && prev.y===obj.y && prev.rotation===obj.rotation)continue;
+      const def=furnishings.find(f=>f.id===obj.definitionId)!;
+      const width=obj.rotation%180?def.height:def.width,height=obj.rotation%180?def.width:def.height;
+      if(others.some(({x,y,floor})=>floor===index&&Number(x)>obj.x-.35&&Number(x)<obj.x+width+.35&&Number(y)>obj.y-.35&&Number(y)<obj.y+height+.35))
+        throw new ApiError(409,"Someone is standing there. Wait for them to move.");
+    }
+  }
+}
+
+// Called inside the authenticated visit transaction. The visitor gets no
+// inventory, purchasing or building authority, even in an owned home.
+export function rearrangeHome(db:Database,owner:string,editor:string,name:string,version:unknown,layout:unknown,now:number){
+  const row=read(db,owner);
+  if(!row || row.version!==version)throw new ApiError(409,"The home changed. Refresh before saving.");
+  if(row.tenure==="family")throw new ApiError(403,"Family furniture stays in place.");
+  const plan=unpack(row);
+  if(!layout || typeof layout!=="object" || Array.isArray(layout))throw new ApiError(400,"Provide your furniture layout.");
+  const input:Record<string,unknown>={cells:plan.cells,walls:plan.walls,...layout};
+  if(Array.isArray(input.upperFloors)){
+    if(input.upperFloors.length!==(plan.upperFloors?.length??0))throw new ApiError(400,"Choose an existing floor.");
+    input.upperFloors=input.upperFloors.map((change,index)=>{
+      if(!change||typeof change!=="object"||Array.isArray(change))throw new ApiError(400,"Provide your furniture layout.");
+      return {...plan.upperFloors![index],...change};
+    });
+  }
+  const edit=prepareHome(homeModel(row.listing_id!),plan,[],true,input);
+  const before=homeFloors(plan);
+  if(edit.cost || edit.storage.length || homeFloors(edit.layout).some((level,n)=>level.cells.some((c,i)=>c.surfaceId!==before[n]!.cells[i]!.surfaceId)))
+    throw new ApiError(403,"You can only rearrange furniture already in the room.");
+  checkVisitors(db,owner,editor,plan,edit.layout,now);
+  row.layout_json=JSON.stringify(edit.layout);
+  commit(db,row,now,name+" rearranged the furniture",0);
+}
+
+// Charge weekly, including missed calendar boundaries in order across a roster.
+// A failed renewal never partially debits the wallet or destroys a collection.
+export function settleHousing(db:Database,now=Date.now()){
+  const today=worldDate(now).ordinal;
+  const next=db.prepare(`SELECT * FROM player_housing WHERE due_day<=? ORDER BY due_day,character_id LIMIT 1`);
+  if(!next.get(today))return;
+  transaction(db,()=>{
+    let row:Residence|undefined;
+    while((row=next.get(today) as Residence|undefined)){
+      const day=row.due_day!;
+      const listingId=row.listing_id;
+      const name=models.find(m=>m.id===listingId)!.name;
+      if(wallet(db,row.character_id).cashCents>=row.rent_cents){
+        row.due_day=day+7;
+        commit(db,row,midnight(day),name+" · weekly rent",-row.rent_cents);
+      }else{
+        pack(row);
+        commit(db,row,midnight(day),"Rent was short. Your lease ended and your furniture is in storage.",0);
+      }
+    }
+  });
+}
+
+export function changeHousing(db:Database,id:string,body:Record<string,unknown>,now=Date.now()){
+  return transaction(db,()=>{
+    assertCanShop(db,id);
+    assertOffClock(db,id);
+    db.prepare("INSERT OR IGNORE INTO player_housing(character_id) VALUES(?)").run(id);
+    const row=read(db,id)!;
+    if(row.version!==body.version)throw new ApiError(409,"Your home changed. Reopen Homes to refresh.");
+    if(typeof body.regionId!=="string")throw new ApiError(400,"Choose a region.");
+    const currentArea=residenceArea(db,id);
+    const offers=listings(db,body.regionId,body.area===undefined?currentArea:body.area);
+    function confirm(description:string,amount:number){
+      // The quote can reject a changed price. Only server data sets the amount.
+      if(body.expectedCents!==undefined && body.expectedCents!==amount)
+        throw new ApiError(409,"The price changed. Reopen Homes to review the new total.");
+      commit(db,row,now,description,amount);
+    }
+    switch(body.action){
+      case "buy":
+      case "rent":{
+        const offer=offers.find(m=>m.id===body.listingId);
+        const rent=body.action==="rent";
+        if(!offer||rent&&!offer.rentCents)throw new ApiError(400,"Choose an available home.");
+        const convert=!rent && row.tenure==="rent" && row.listing_id===offer.id && row.region_id===offer.regionId && currentArea===offer.area;
+        if(row.tenure==="family"){
+          // Release the address, visitors and keys together. A failed
+          // purchase rolls back the entire transition, including this step.
+          db.prepare("UPDATE player_housing SET tenure=NULL,listing_id=NULL,region_id=NULL,layout_json=NULL WHERE character_id=?").run(id);
+        }else if(row.tenure&&!convert)throw new ApiError(409,"Sell or move out of your current home first.");
+        row.region_id=offer.regionId;
+        row.listing_id=offer.id;
+        row.tenure=rent?"rent":"own";
+        row.price_cents=offer.priceCents;
+        row.rent_cents=offer.rentCents;
+        row.due_day=rent?worldDate(now).ordinal+7:null;
+        if(!convert){
+          assignAddress(db,id,offer.regionId,offer.area);
+          row.layout_json=JSON.stringify(homePlan(offer));
+        }
+        confirm((rent?"Rented ":"Bought ")+offer.name,-(rent?offer.rentCents:offer.priceCents));
+        break;
+      }
+      case "move-out":
+      case "sell":{
+        const sale=body.action==="sell";
+        if(row.tenure!==(sale?"own":"rent"))throw new ApiError(409,"This home cannot be released that way.");
+        const amount=sale?proceeds(row.price_cents):0;
+        pack(row);
+        confirm((sale?"Home sold":"Lease ended")+". Furniture moved to storage.",amount);
+        break;
+      }
+      case "sell-item":{
+        const items=storage(row),piece=items.find(o=>o.id===body.itemId);
+        const def=furnishings.find(f=>f.id===piece?.definitionId);
+        if(!piece||!def)throw new ApiError(409,"Select a piece in storage.");
+        row.storage_json=JSON.stringify(items.filter(o=>o!==piece));
+        confirm("Sold "+def.name,Math.floor(def.priceCents/2));
+        break;
+      }
+      case "save":{
+        if(row.tenure==="family")throw new ApiError(403,"Family furniture stays in place.");
+        const plan=unpack(row);
+        const spec=models.find(m=>m.id===row.listing_id)!;
+        const edit=prepareHome(spec,plan,storage(row),row.tenure==="rent",body.layout);
+        checkVisitors(db,id,id,plan,edit.layout,now);
+        row.storage_json=JSON.stringify(edit.storage);
+        row.layout_json=JSON.stringify(edit.layout);
+        row.bonuses_json=JSON.stringify(edit.bonuses);
+        confirm(edit.cost?"Purchased furniture":"Home updated",-edit.cost);
+        break;
+      }
+      default:throw new ApiError(400,"Choose a housing action.");
+    }
+    return housing(db,id,body.regionId,undefined,offers[0]!.area);
+  });
+}

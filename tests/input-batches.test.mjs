@@ -55,6 +55,23 @@ test("a single 1 Hz input packet can claim and resolve three local steps with on
   assert.throws(()=>send([{...commands[0],shiftId:"another"}]),{status:400});
 });
 
+test("only adjacent reservations reuse a work floor and every ticket is checked",t=>{
+  const {live,shiftId,input,send}=open(t);
+  const claim=()=>input("task.claim",{taskId:live.createTask(shiftId,"chef-plate-inspection",null,null,{orderCents:2500}),visual:true});
+  const floors=t.mock.method(live,"workLayout");
+  const batch=[claim(),claim(),input("task.claim",{taskId:"gone"}),claim(),
+    input("move",{seq:1,runs:[[0,0,1]]}),claim()];
+  const replies=send(batch);
+  assert.deepEqual(replies.map(r=>r.error?.status??200),[200,200,404,200,200,200]);
+  assert.equal(send([claim()])[0].error,undefined);
+  const seen=floors.mock.calls.map(c=>c.result);
+  assert.equal(seen.length,5);
+  assert.equal(seen[0],seen[1]);
+  assert.notEqual(seen[1],seen[2],"rejection clears the cached floor");
+  assert.notEqual(seen[2],seen[3],"movement separates the runs");
+  assert.notEqual(seen[3],seen[4],"a new frame starts with a clean layout");
+});
+
 test("movement uses server travel credit, ordered directions and collision after a rejected action",t=>{
   const {content,db,account,house,input,send,view}=open(t);
   db.prepare("DELETE FROM object_instances WHERE restaurant_id=?").run(house.id);
@@ -126,8 +143,8 @@ test("shared collision covers both wall faces, openings, nonwalkable tiles, rota
   const layout={width:8,height:8,cells:Array.from({length:64},(_,i)=>({x:i%8,y:Math.floor(i/8),walkable:i!==63})),
     walls:[{x:3,y:2,edge:"west",openingType:"window"}],objects:[{definitionId:"bench",x:4,y:4,rotation:90}]};
   const map=collisionMap(layout,registry);
-  assert.ok(walk(map,2.5,2.5,1,0,60).x<3);
-  assert.ok(walk(map,3.5,2.5,-1,0,60).x>=3);
+  assert.ok(walk(map,2.5,2.5,1,0,60).x<=2.601);
+  assert.ok(walk(map,3.5,2.5,-1,0,60).x>=3.399);
   assert.ok(walk(map,6.5,7.5,1,0,60).x<7);
   assert.ok(walk(map,3.5,5.5,1,0,60).x<=3.8);
   assert.ok(walk(map,5.5,3.5,0,1,60).y>5);
@@ -135,3 +152,24 @@ test("shared collision covers both wall faces, openings, nonwalkable tiles, rota
   layout.walls[0].openingType="door";
   assert.ok(walk(collisionMap(layout,registry),2.5,2.5,1,0,60).x>4);
 })
+
+test("sprinting and sliding clear both sides of walls and doorposts without sealing a single-tile doorway",()=>{
+  for(const horizontal of [false,true])for(const reverse of [false,true]){
+    const wall=(i,openingType)=>({x:horizontal?i:reverse?4:3,y:horizontal?reverse?4:3:i,
+      edge:horizontal?(reverse?"north":"south"):(reverse?"west":"east"),openingType});
+    const map=collisionMap({width:8,height:8,objects:[],walls:[wall(2,"solid"),wall(3,"door"),wall(4,"window")],
+      cells:Array.from({length:64},(_,i)=>({x:i%8,y:i>>3,walkable:true}))},{walkCellsPerSecond:4.8});
+    const move=(x,y,dx,dy,n=60)=>{
+      if(!horizontal)return walk(map,x,y,dx,dy,n);
+      const p=walk(map,y,x,dy,dx,n);
+      return {x:p.y,y:p.x};
+    };
+    assert.ok(move(2.5,2.5,1,0).x<=3.601 && move(5.5,2.5,-1,0).x>=4.399);
+    const end=move(2.5,3.23,1,0);
+    assert.ok(end.x<4 && Math.hypot(4-end.x,end.y-3)>=.399);
+    assert.ok(move(2.5,3.5,1,0).x>5 && move(5.5,3.5,-1,0).x<3);
+    const slide=move(3.6,2.1,1,1,12);
+    assert.ok(slide.x<=3.601 && slide.y>2.65);
+    assert.ok(move(3.95,2.5,-1,0).x<2);
+  }
+});

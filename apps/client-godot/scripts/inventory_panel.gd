@@ -129,8 +129,7 @@ func render_role() -> void:
 	else:
 		var parts: Array[String] = []
 		for key in modifiers.keys():
-			var value := int(modifiers[key])
-			parts.append("+"+Gear.stat_points(value)+" "+str(key).capitalize())
+			parts.append("+"+Gear.stat_points(modifiers[key])+" "+str(key).capitalize())
 		var effects := Label.new()
 		effects.text = "  ·  ".join(parts)
 		effects.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -339,7 +338,7 @@ func combined_modifiers() -> Dictionary:
 		if str(loadout.get("roleId", "")) != selected_role_id: continue
 		var item := item_by_id(str(loadout.get("itemId", "")))
 		var boosts:Dictionary=item.get("roleStats",{}).get(selected_role_id,{})
-		for key in boosts:result[key]=int(result.get(key,0))+int(boosts[key])
+		for key in boosts:result[key]=result.get(key,0.0)+boosts[key]
 	return result
 
 func on_purchase_pressed(button: Button) -> void:

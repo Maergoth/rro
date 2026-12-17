@@ -4,9 +4,12 @@ import test from "node:test";
 import {signup} from "../dist/server/auth.js";
 import {loadContent} from "../dist/server/content.js";
 import {createDatabase} from "../dist/server/database.js";
-import {workStop} from "../dist/server/floor-work.js";
+import {workStop,markWorkPoints} from "../dist/server/floor-work.js";
 import {LiveService} from "../dist/server/live-service.js";
-import {tipRecipient} from "../dist/server/server-tips.js";
+import {checkCents,tipRecipient} from "../dist/server/server-tips.js";
+import {requestAtTable} from "../dist/server/checkin-requests.js";
+import {getFurnitureEffects} from "../dist/server/layout-service.js";
+import {mealDeadline} from "../dist/server/meal-delivery.js";
 
 function floor(t){
   const content=loadContent(),db=createDatabase(":memory:",content);
@@ -39,6 +42,110 @@ function floor(t){
   const satisfaction=()=>db.prepare("SELECT satisfaction FROM parties WHERE id=?").get(partyId).satisfaction;
   return {content,house,db,live,partyId,server,manager,helper,spot,table,order,place,send,satisfaction,shiftId};
 }
+
+test("one diner cannot receive a credit for the rest of the table",t=>{
+  const {before,request}=complaint(t,1,10000);
+  assert.equal(request.creditCents,Math.floor(before/2));
+});
+
+function complaint(t,preferred,extra=0){
+  t.mock.timers.enable({apis:["Date"],now:Date.UTC(2027,3,16,21)});
+  const f=floor(t),{content,db,live,shiftId,partyId,helper,order,place,send}=f;
+  order();
+  place(helper);
+  // Record an actual check-in before staging the delivery so the ordinary
+  // random complaint roll cannot interfere with the forced outcomes below.
+  assert.ok(send(helper).checkedIn);
+  assert.equal(requestAtTable(db,shiftId,partyId,helper.characterId,0,preferred),undefined);
+  const served=live.createTask(shiftId,"server-delivery-seat-match",partyId,null,
+    {menuId:"house",course:1,quantity:1,orderSide:"Fries",seatPlan:{targets:[2]},modifierCents:extra});
+  // Guest preferences randomize seats at ticket creation. Fix the delivered
+  // seat after that step so this test always exercises the second diner.
+  db.prepare(`UPDATE service_tasks SET state='completed',completed_at=?,
+    context_json=json_set(context_json,'$.seatPlan.targets',json('[2]'),'$.modifierCents',?) WHERE id=?`)
+    .run(Date.now(),extra,served);
+  db.prepare("UPDATE parties SET unbussed_covers=2 WHERE id=?").run(partyId);
+  const before=checkCents(db,partyId);
+  const request=requestAtTable(db,shiftId,partyId,helper.characterId,0,preferred);
+  assert.equal(request.seat,2);
+  const layout=live.snapshot(shiftId).layout;
+  markWorkPoints(layout,content);
+  const [terminal,other]=layout.pos.terminalIds;
+  const atPos=who=>{
+    const p=layout.interactionPoints[terminal][0];
+    place(who,p.x,p.y);
+  };
+  const resolve=(who=helper,objectId=terminal,id=randomUUID())=>
+    live.handleCommand(who,{id,type:"table.resolve",shiftId,payload:{partyId,objectId}});
+  return {...f,terminal,other,before,request,atPos,resolve};
+}
+
+test("a comp belongs to the employee who checked in and updates the outstanding check once",t=>{
+  const {db,live,shiftId,partyId,helper,manager,table,request,before,atPos,resolve,terminal,other}=complaint(t,1);
+  assert.equal(request.kind,"credit");
+  assert.equal(request.creditCents,Math.floor(before/2));
+  const frame=live.snapshot(shiftId);
+  assert.deepEqual(table(helper,frame).checkInRequest,request);
+  assert.equal(table(manager,frame).checkInRequest,undefined);
+  const pay=live.createTask(shiftId,"server-split-payment",partyId,null,{});
+  const billed=()=>JSON.parse(db.prepare("SELECT context_json FROM service_tasks WHERE id=?").get(pay).context_json).checkCents;
+  assert.equal(billed(),before);
+  atPos(manager);
+  assert.throws(()=>resolve(manager),e=>e.status===403);
+  assert.throws(()=>resolve(),/terminal/);
+  atPos(helper);
+  assert.throws(()=>resolve(helper,other),/terminal/);
+  const key=randomUUID(),done=resolve(helper,terminal,key);
+  assert.equal(done.resolved,"credit");
+  assert.deepEqual(resolve(helper,terminal,key),done);
+  assert.throws(()=>resolve(),/no longer open/);
+  assert.equal(checkCents(db,partyId),before-request.creditCents);
+  assert.equal(billed(),before-request.creditCents);
+  assert.equal(table(helper).checkInRequest,undefined);
+});
+
+test("a remake is a single free plate for the affected seat with a fresh kitchen deadline",t=>{
+  const {db,live,house,content,partyId,helper,table,before,request,atPos,resolve}=complaint(t,0);
+  assert.equal(request.kind,"remake");
+  atPos(helper);
+  t.mock.timers.tick(5_000);
+  const orderedAt=Date.now();
+  assert.equal(resolve().resolved,"remake");
+  assert.throws(()=>resolve(),/no longer open/);
+  assert.equal(table(helper).checkInRequest,undefined);
+  const effects=getFurnitureEffects(db,content,house.id);
+  const active=()=>db.prepare(`SELECT * FROM service_tasks WHERE party_id=? AND state='open'
+    AND json_extract(context_json,'$.requestSeat') IS NOT NULL`).all(partyId);
+  const stages=[];
+  for(let n=0;n<4 && active().length;n++){
+    const [row]=active(),c=JSON.parse(row.context_json);
+    assert.equal(active().length,1);
+    stages.push(c.reorderStage);
+    assert.equal(c.requestSeat,2);
+    assert.equal(c.quantity,1);
+    assert.equal(c.recook,true);
+    assert.equal(c.unitCents,0);
+    assert.equal(c.orderedAt,orderedAt);
+    assert.equal(row.due_at,mealDeadline(c));
+    if(c.reorderStage==="cook")assert.equal(c.orderCents,0);
+    t.mock.timers.tick(1000);
+    live.finishNpcWork(row,house.id,effects,5);
+  }
+  assert.deepEqual(stages.slice(-3),["cook","inspect","deliver"]);
+  assert.equal(active().length,0);
+  assert.equal(checkCents(db,partyId),before);
+});
+
+test("the review penalizes an abandoned complaint once and closes its POS action",t=>{
+  const {db,live,partyId,helper,satisfaction,atPos,resolve}=complaint(t,1);
+  const before=satisfaction();
+  live.finalizeReview(partyId);
+  live.finalizeReview(partyId);
+  assert.equal(satisfaction(),before-12);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM review_evidence WHERE party_id=? AND delta=-12").get(partyId).n,1);
+  atPos(helper);
+  assert.throws(()=>resolve(),/no longer open/);
+});
 
 test("any nearby teammate except the drink-order recipient can check in once, even after helping earlier",t=>{
   const {db,live,partyId,server,manager,helper,table,order,place,send,satisfaction,shiftId}=floor(t);
@@ -118,6 +225,8 @@ test("ordinary rounds never award a check-in or prevent a later one",t=>{
   const view=live.view(live.snapshot(shiftId),manager.characterId);
   const anchor=view.checkSpots.find(s=>s.id===partyId);
   place(manager,anchor.x,anchor.y);
+  const taskId=live.createTask(shiftId,"cook-heat-control",null,null,{});
+  live.handleCommand(manager,{id:randomUUID(),type:"task.claim",shiftId,payload:{taskId,visual:true}});
   for(const type of ["floor.check","manager.visit","floor.check"]){
     live.handleCommand(manager,{id:randomUUID(),type,shiftId,payload:{partyId,spotId:partyId}});
     assert.equal(satisfaction(),74);
@@ -125,4 +234,5 @@ test("ordinary rounds never award a check-in or prevent a later one",t=>{
   }
   assert.equal(send(manager).checkedIn,true);
   assert.equal(satisfaction(),79);
+  assert.equal(live.snapshot(shiftId).tasks.find(t=>t.id===taskId).claimedByCharacterId,manager.characterId);
 });

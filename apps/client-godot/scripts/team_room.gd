@@ -24,6 +24,11 @@ var pending:=false
 var elapsed:=0.
 var create_button: Button
 var ready_button: Button
+var arrived:=""
+var at_door:bool:
+	get:
+		if plain_house:return arrived==plain_house
+		return not arrived.is_empty() and crew.get("house")!=null and crew.house.id==arrived
 var open_button: Button
 var menu_button: Button
 var leaving:=false
@@ -74,8 +79,8 @@ func setup(parent,house:="",initial:="server",duration:=1) -> void:
 		if not promotion.unlocked:role=hired_role
 	panel=ui.panel(self,Rect2(113,79,1374,742),WHITE,49,true)
 	panel.mouse_filter=Control.MOUSE_FILTER_STOP
-	ui.label(panel,Rect2(47,21,768,68),"Group up" if not house else "Choose your duty",37,BLUE,860)
-	ui.button(panel,Rect2(1277,28,54,54),"",close,PALE,BLUE,17,"close")
+	UI.back_button(panel,Rect2(41,28,120,54),close)
+	ui.label(panel,Rect2(181,21,596,68),"Group up" if not house else "Choose your duty",37,BLUE,860)
 	feedback=ui.label(panel,Rect2(46,657,1260,62),"",18,MID,660)
 	feedback.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	hours=SpinBox.new()
@@ -126,7 +131,15 @@ func staffing(parent,area: Rect2,house: String) -> void:
 			draw_team())
 
 func close() -> void:
-	if not plain_house:ui.game.load_bootstrap()
+	if at_door:
+		if pending or saving_staff():return
+		if plain_house:ui.game.step_outside(arrived,duty_region())
+		else:
+			# Ready may have changed employment. Keep the current address
+			# while updating the career instead of returning to the dashboard.
+			pending=true
+			ui.game.load_bootstrap(false,{},"",{"restaurantId":arrived,"regionId":duty_region()})
+	elif not plain_house:ui.game.load_bootstrap()
 	else:ui.dismiss()
 
 func _process(delta: float) -> void:
@@ -174,6 +187,8 @@ func clear() -> void:
 		panel.remove_child(roster)
 		roster.queue_free()
 	open_button=null
+	ready_button=null
+	duty_buttons.clear()
 	wage_button=null
 	pay_timing=null
 	wage_labels.clear()
@@ -236,8 +251,13 @@ func draw_solo() -> void:
 		staffing(left,Rect2(31,338,273,50),plain_house)
 		menu_button=ui.button(left,Rect2(316,338,282,50),"Edit menu",ui.game.open_menu.bind(plain_house),TEAL,BLUE,18)
 	else:
-		var hired: String="Hired as "+role_name(hired_role) if promotion and not promotion.unlocked else "Choose a job for this shift"
-		ui.label(left,Rect2(36,341,545,49),hired,20,GREEN,790)
+		if promotion and not promotion.unlocked:
+			var score:String="—" if promotion.quality==null else "%d%%"%int(promotion.quality)
+			ui.label(left,Rect2(36,327,552,32),"Hired as "+role_name(hired_role),19,GREEN,790)
+			var progress:String="Switch roles   ·   %d/%d XP   ·   Last 10 average %s / %d%%"%[
+				int(promotion.xp),int(promotion.requiredXp),score,int(promotion.requiredQuality)]
+			ui.label(left,Rect2(36,359,552,32),progress,16,MID,680)
+		else:ui.label(left,Rect2(36,341,545,49),"Choose a job for this shift",20,GREEN,790)
 	refresh_forecast()
 	hours.hide()
 	if titleholder:
@@ -254,12 +274,17 @@ func _prep_notice(_value: float) -> void:
 
 func open_shop() -> void:
 	if pending or leaving or saving_staff():return
-	ui.game.open_work_shop({"house":plain_house,"role":role,"hours":int(hours.value)})
+	ui.game.open_work_shop({"house":plain_house,"role":role,"hours":int(hours.value),"arrived":arrived})
+
+func can_take_seat() -> bool:
+	var job=ui.data.employment
+	return titleholder or crew.house.regionId==ui.data.character.homeRegionId or (job and job.restaurantId==crew.house.id)
 
 func draw_team() -> void:
 	clear()
 	var house=crew.house
 	var act: bool=house!=null and house.shiftId!=null
+	var away: bool=house!=null and not crew.ready and not can_take_seat()
 	if crew.leader:
 		var invite=ui.button(roster,Rect2(377,31,336,54),"Invite   "+crew.invite,copy_code,PALE,BLUE,18)
 		invite.tooltip_text="Copy your crew code"
@@ -267,40 +292,58 @@ func draw_team() -> void:
 	ui.label(left,Rect2(24,10,432,53),house.name if house else "Choosing a property",24,BLUE,820)
 	if titleholder:menu_button=ui.button(left,Rect2(466,11,162,49),"Edit menu",ui.game.open_menu.bind(house.id),TEAL,BLUE,17)
 	var count:=0
+	var list:=ScrollContainer.new()
+	list.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	UI.place(left,list,Rect2(0,64,648,350))
+	var entries:=Control.new()
+	entries.custom_minimum_size=Vector2(628,35*crew.people.size())
+	list.add_child(entries)
 	for i in crew.people.size():
 		var m: Dictionary=crew.people[i]
-		var y: int=65+36*i
+		var y: int=35*i
 		if m.ready:count+=1
 		var state: String="Working" if m.working else "Ready" if m.ready else "Waiting"
 		var person: String=m.name+("  ★" if m.leader else "")+("  (you)" if m.me else "")
-		ui.label(left,Rect2(23,y,149,36),person,16,BLUE,780)
-		ui.label(left,Rect2(177,y,212,36),m.classLabel,15,MID)
-		ui.label(left,Rect2(394,y,133,36),role_name(role if m.me and not m.working else m.role),16,BLUE,740)
-		ui.label(left,Rect2(532,y,107,36),state,15,GREEN if m.ready else MID,800)
+		ui.label(entries,Rect2(23,y,149,35),person,16,BLUE,780)
+		ui.label(entries,Rect2(177,y,212,35),m.classLabel,15,MID)
+		ui.label(entries,Rect2(394,y,133,35),role_name(role if m.me and not m.working else m.role),16,BLUE,740)
+		ui.label(entries,Rect2(532,y,96,35),state,15,GREEN if m.ready else MID,800)
 	ui.label(left,Rect2(28,422,388,32),"%d ready or working    ·    ★ %s"%[count,"Owner" if house else "Crew leader"],16,GREEN,730)
 	if house:
 		staffing(left,Rect2(425,419,197,36),house.id)
 		forecast=ui.label(left,Rect2(28,450,595,72),"",16,BLUE,690)
 		refresh_forecast()
-	choose_duty(710,103)
+	if not at_door or away:
+		var info=ui.panel(roster,Rect2(720,106,588,527),PALE,32)
+		if away:
+			ui.label(info,Rect2(35,116,518,58),"Outside your home region",28,BLUE,850)
+			paragraph(info,35,192,518,"You can stay in this crew and visit as a guest. You can only take new jobs in your home region.")
+		elif not house:
+			ui.label(info,Rect2(35,116,518,58),"Waiting for a location",28,BLUE,850)
+			paragraph(info,35,192,518,"Once the crew has a restaurant, meet there to choose your duty.")
+		else:
+			ui.mark(info,35,56,69,"crew",TEAL,GREEN)
+			ui.label(info,Rect2(35,138,518,58),"Meet your crew",30,BLUE,850)
+			paragraph(info,35,214,518,"Choose your duty at the restaurant.")
+			open_button=ui.button(info,Rect2(35,399,518,66),"Go to work",ui.game.travel_to_work.bind(house.id,role,house),LIME,BLUE,20)
+	else:choose_duty(710,103)
 	if not house:
 		if crew.leader:open_button=ui.button(roster,Rect2(895,32,336,54),"Choose property",ui.game.navigate_to.bind(ui.game.show_found_restaurant),ORANGE)
-		feedback.text="Your group is together. Once the crew leader buys a property, each teammate can take a seat."
-	elif crew.ready:
+	elif at_door and crew.ready:
 		if titleholder or act:
 			hours.hide()
 			open_button=ui.button(roster,Rect2(918,32,324,54),"Clock in" if act else "Start prep",clock_in,LIME,BLUE,19)
 		else:ui.label(roster,Rect2(863,30,389,54),"Waiting for the owner to start prep",18,GREEN,750)
 		ready_button=ui.button(roster,Rect2(720,568,588,58),"Change duty",post.bind("unready"),ORANGE)
 		feedback.text="Seats are held for ten minutes. Clock in as soon as prep starts."
-	else:
+	elif at_door and not away:
 		ready_button=ui.button(roster,Rect2(720,568,588,58),"Ready as "+role_name(role),ready,LIME,BLUE,20)
 		feedback.text="Ready reserves your seat and accepts a job here. Only the owner pays the loan. Missing crew never block opening."
-	if titleholder:
+	if titleholder and at_door:
 		feedback.text="You own this restaurant. You keep its controls on every job. "+("Your seat is held for 10 minutes." if crew.ready else "Choose a job for this shift.")
-	if house and not staff_policy.get("enabled",true):
+	if house and not away and not staff_policy.get("enabled",true):
 		feedback.text="NPC staff are off. Players cover every station."+(" You keep your owner controls." if titleholder else "")
-	if house and not act:
+	if at_door and not away and not act:
 		prep_note=ui.label(roster,Rect2(720,630,588,26),"",16,GREEN,690)
 		_prep_notice(hours.value)
 	ui.button(roster,Rect2(1059,667,262,48),("Confirm" if leaving else ("Disband crew" if crew.leader else "Leave crew")),leave,PALE,RED,17)
@@ -308,16 +351,20 @@ func draw_team() -> void:
 	if not leaving and ui.game.can_open_work_shop():
 		shop_button=ui.button(roster,Rect2(860,667,180,48),"Shop",open_shop,ORANGE,BLUE,17)
 		feedback.size.x=791
-	if house:show_wages(house.id,not wage_policy.is_empty() and act!=wage_policy.locked)
+	if at_door and not away:show_wages(house.id,not wage_policy.is_empty() and act!=wage_policy.locked)
 
-func refresh_forecast() -> void:
-	if not is_instance_valid(forecast):return
+func duty_region() -> String:
 	var zone: String=ui.data.character.homeRegionId if ui.data.character.homeRegionId else ""
 	if plain_house:
 		for house in ui.data.ownedRestaurants:
 			if house.id==plain_house:zone=house.regionId
 		if ui.data.employment and ui.data.employment.restaurantId==plain_house:zone=ui.data.employment.regionId
 	elif crew.get("house"):zone=crew.house.regionId
+	return zone
+
+func refresh_forecast() -> void:
+	if not is_instance_valid(forecast):return
+	var zone:=duty_region()
 	for country in ui.data.world.countries:
 		for region in country.regions:
 			if region.id!=zone:continue
@@ -355,6 +402,7 @@ func copy_code() -> void:
 	feedback.text="Crew code copied. Share it only with the friends you want in your group."
 
 func ready() -> void:
+	if not at_door or not can_take_seat():return
 	post("ready",{"roleId":role,"house":crew.house.id})
 
 func role_name(id: String) -> String:
@@ -368,25 +416,27 @@ func choose_duty(x: int,y: int) -> void:
 	var paid: bool=not plain_house.is_empty() or crew.get("house")!=null
 	var bonus: String="+10% character XP on "+role_name(role)+" tasks"
 	duty_bonus=ui.label(roster,Rect2(x+19,y,408 if paid else 570,35),bonus,17,GREEN,780,HORIZONTAL_ALIGNMENT_LEFT if paid else HORIZONTAL_ALIGNMENT_CENTER)
-	duty_bonus.tooltip_text="Your clock-in job sets the bonus. Covering other stations still earns regular XP."
+	duty_bonus.tooltip_text="Other duties still earn regular XP."
 	duty_bonus.mouse_filter=Control.MOUSE_FILTER_STOP
 	if paid:
 		wage_button=ui.button(roster,Rect2(x+433,y-2,165,36),"",wage_options,TEAL,BLUE,16)
 		wage_button.add_theme_color_override("font_disabled_color",MID)
 		pay_timing=ui.label(roster,Rect2(x+400,y,175,35),"Paid at clock-out",16,MID,700,HORIZONTAL_ALIGNMENT_RIGHT)
 	for r in roles:
+		if r.id=="bartender" and not paid:continue
 		var name_text: String=r.label+("   ·   "+str(r.branch) if r.branch else "")
-		var b=ui.button(roster,Rect2(x+10,y+46+i*68,588,60),"",choose.bind(r.id),TEAL if r.id==role else PALE,BLUE,18)
+		var b=ui.button(roster,Rect2(x+10,y+46+i*58,588,52),"",choose.bind(r.id),TEAL if r.id==role else PALE,BLUE,18)
 		b.name="Duty_"+r.id
 		b.tooltip_text="Clock in as "+r.label+" to earn 10% more character XP on this job’s tasks."
 		if promotion and not promotion.unlocked and r.id!=hired_role:
 			b.disabled=true
 			b.tooltip_text=""
-		UI.mark(b,r.id,22,17,27,MID if b.disabled else GREEN)
-		ui.label(b,Rect2(65,0,327 if paid else 490,61),name_text,18,MID if b.disabled else BLUE,760)
+		UI.mark(b,r.id,22,13,27,MID if b.disabled else GREEN)
+		ui.label(b,Rect2(65,0,327 if paid else 490,52),name_text,18,MID if b.disabled else BLUE,760)
 		if paid:
-			wage_labels[r.id]=ui.label(b,Rect2(392,0,172,61),"",18,MID if b.disabled else GREEN,790,HORIZONTAL_ALIGNMENT_RIGHT)
+			wage_labels[r.id]=ui.label(b,Rect2(392,0,172,52),"",18,MID if b.disabled else GREEN,790,HORIZONTAL_ALIGNMENT_RIGHT)
 		duty_buttons[r.id]=b
+		if r.id=="bartender":b.hide()
 		i+=1
 
 func show_wages(house: String,force:=false) -> void:
@@ -408,10 +458,21 @@ func wages_received(ok: bool,data: Dictionary,_status: int,house: String,request
 func update_wages() -> void:
 	if not is_instance_valid(wage_button):return
 	var rates: Dictionary=wage_policy.get("rates",{})
+	if duty_buttons.has("bartender"):
+		var available:bool=wage_policy.get("barWells",0)>0
+		duty_buttons.bartender.visible=available
+		if not available and not wage_loading and rates and role=="bartender" and promotion and not promotion.unlocked:
+			feedback.text="This bar is out of service. The owner needs to restore it before your shift."
+		elif not available and not wage_loading and rates and role=="bartender":
+			role="server"
+			manual_duty=false
+			if plain_house:draw_solo()
+			else:draw_team()
+			return
 	for id in wage_labels:
 		var label: Label=wage_labels[id]
 		label.text=ui.money(rates[id])+"/hr"+(" + tips" if id=="server" else "") if rates.has(id) else "…"
-	if is_instance_valid(open_button):open_button.disabled=not rates.has(role)
+	if is_instance_valid(open_button):open_button.disabled=not rates.has(role) or (role=="bartender" and not wage_policy.get("barWells",0))
 	var locked: bool=wage_policy.get("locked",false)
 	wage_button.visible=titleholder or (not wage_loading and not rates)
 	pay_timing.visible=not wage_button.visible
@@ -440,7 +501,7 @@ func wage_options() -> void:
 		else:show_wages(wage_house,true))
 
 func choose(id: String) -> void:
-	if not duty_buttons.has(id):return
+	if not duty_buttons.has(id) or not duty_buttons[id].visible:return
 	if (pending and plain_house) or saving_staff():return
 	if promotion and not promotion.unlocked and id!=hired_role:return
 	if crew.get("ready",false):
@@ -452,13 +513,16 @@ func choose(id: String) -> void:
 	else:draw_team()
 
 func clock_in() -> void:
-	if pending or saving_staff():return
+	if pending or saving_staff() or not at_door:return
+	if role=="bartender" and not wage_policy.get("barWells",0):return
 	if not plain_house and not crew.ready:return
 	if not wage_policy.get("rates",{}).has(role):return
+	var id:String=plain_house if plain_house else crew.house.id
+	start_duty(id,role,int(wage_policy.rates[role]))
+
+func start_duty(id:String,duty:String,offered:int) -> void:
+	if pending or id!=wage_house:return
 	pending=true
-	var id: String=plain_house if plain_house else crew.house.id
-	var duty:=role
-	var offered:=int(wage_policy.rates[duty])
 	ui.game.api.post_json("/v1/restaurants/%s/shifts"%id,{"hours":1},func(ok: bool,data: Dictionary,_status: int):
 		if not is_inside_tree() or id!=wage_house:return
 		if ok:ui.game.join_shift(data.id,"employee",duty,2,offered,join_error)

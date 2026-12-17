@@ -1,0 +1,727 @@
+extends Control
+## Resolving a mix is a single Keep. An unfinished round never consumes liquor.
+signal drill_ready(inputs:Dictionary)
+signal retry_drill()
+const UI=preload("res://scripts/atlas_ui.gd")
+const Camera=preload("res://scripts/bar_camera.gd")
+const INK:=Color("112e3c")
+const SEA:=Color("106769")
+const MINT:=Color("93e5ce")
+const GOLD:=Color("ffd48d")
+const PAPER:=Color("fff6e3")
+const MUTED:=Color("b0c9cd")
+const MIDDLE:=HORIZONTAL_ALIGNMENT_CENTER
+const END:=HORIZONTAL_ALIGNMENT_RIGHT
+const GARNISH:=["Lime","Cherry","Orange","Mint"]
+const ROWS:=6
+const LIMIT:=12000
+var game
+var well_id:=""
+var camera:=Camera.new()
+var stage:=Control.new()
+var left:=Panel.new()
+var slip:=Panel.new()
+var tools:=Control.new()
+var gauge:=Control.new()
+var tabs:Array[Button]=[]
+var prev:Button
+var next:Button
+var page_number:Label
+var page:=0
+var stock:=false
+var rack:Array[Dictionary]=[]
+var rows:Array[Button]=[]
+var row_labels:Array[Label]=[]
+var row_details:Array[Label]=[]
+var row_servers:Array[Label]=[]
+var row_status:Array[Label]=[]
+var stock_levels:Array[ColorRect]=[]
+var idle:Label
+var hint:Label
+var notice:Label
+var recipe_name:Label
+var recipe_note:Label
+var parts:Array[Label]=[]
+var amounts:Array[Label]=[]
+var redo:Button
+var keep:Button
+var taps:Array[Button]=[]
+var bottles:Array[Button]=[]
+var bar:Dictionary
+var supply:Dictionary={}
+var active:Dictionary
+var recipe:Dictionary
+var account:=""
+var operation:=""
+var pending:=""
+var selection:=""
+var order:Array=[]
+var pours:Array=[]
+var pressed:=-1
+var started:=0
+var blending:=false
+var blended:=0
+var garnish:=""
+var finished:=false
+var elapsed:=0
+var rotor:=AudioStreamPlayer.new()
+var failed_measure:=false
+var _last_render:=[]
+var _clear_after:=0
+var _start_next:=false
+var _clock:=0
+var _measure:=0.
+var _goal:=0.
+var _chosen:=-1
+var _keyboard:Button
+var _stamp:=0
+var _old_process:=true
+var training:=false
+var assessment:Label
+var leave:Button
+
+func setup(host,id:String) -> void:
+	game=host
+	well_id=id
+	account=str(game.bootstrap.character.id)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	if not camera.begin(game.current_floor,well_id,Rect2(0,0,1600,900)):
+		close()
+		return
+	game.current_floor.set_meta("overhead_grill",true)
+	_old_process=game.current_floor.is_processing()
+	game.send_movement(Vector2.ZERO)
+	game.current_floor.set_process(false)
+	game.realtime.command_acknowledged.connect(_ack)
+	game.realtime.command_rejected.connect(_rejected)
+	_setup_controls()
+	refresh(game.latest_snapshot)
+
+func setup_training(host,drink:Dictionary) -> void:
+	game=host
+	training=true
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var studio:=preload("res://scripts/bar_training.gd").new()
+	add_child(studio)
+	studio.setup()
+	camera.begin_training(studio)
+	_setup_controls()
+	left.hide()
+	leave.text="All stations"
+	assessment=UI.text(stage,Rect2(22,65,298,96),"Practice   ·   85 to pass",18,PAPER,750,MIDDLE)
+	assessment.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	assessment.add_theme_stylebox_override("normal",UI.box(INK,SEA,16))
+	active={"id":drink.id,"label":drink.label}
+	recipe=drink
+	_recipe()
+	_fresh()
+
+func drill_feedback(success:bool,message:String) -> void:
+	leave.disabled=false
+	if not success:
+		_rejected(pending,message)
+		return
+	pending="graded"
+	assessment.text=message
+	assessment.size.y=145.
+	keep.hide()
+	redo.hide()
+	hint.text="Practice complete"
+	UI.primary(_button(slip,Rect2(17,410,269,55),"Try again",retry_drill.emit))
+
+func _setup_controls() -> void:
+	add_child(stage)
+	stage.size=Vector2(1600,900)
+	resized.connect(_fit)
+	_fit()
+	add_child(rotor)
+	_build()
+	get_tree().call_group("rro_audio","play_effect","paper")
+
+func _fit() -> void:
+	var k:=minf(size.x/1600.,size.y/900.)
+	stage.scale=Vector2.ONE*k
+	stage.position=(size-stage.size*k)*.5
+
+func _button(parent:Control,rect:Rect2,title:String,action:Callable) -> Button:
+	var button:=UI.button(parent,rect,title,action,18)
+	UI.skin(button,INK,Color("477783"),SEA,12)
+	button.clip_text=true
+	return button
+
+func _build() -> void:
+	UI.place(stage,left,Rect2(22,65,298,700))
+	left.add_theme_stylebox_override("panel",UI.box(Color("0d2938f8"),Color("39616a"),18))
+	for i in 2:
+		var tab:=_button(left,Rect2(15+137*i,16,131,44),["Tickets","Stock"][i],_tab.bind(i))
+		tabs.append(tab)
+	idle=UI.text(left,Rect2(14,96,270,45),"No drinks due",18,MUTED,650,MIDDLE)
+	for i in ROWS:
+		var row:=_button(left,Rect2(12,74+i*91,274,83),"",_pick.bind(i))
+		rows.append(row)
+		row_labels.append(UI.text(row,Rect2(13,8,248,28),"",19,PAPER,810))
+		row_details.append(UI.text(row,Rect2(13,39,180,29),"",16,MUTED,650))
+		row_servers.append(UI.text(row,Rect2(13,56,184,23),"",14,MUTED,650))
+		row_status.append(UI.text(row,Rect2(189,39,72,29),"",16,GOLD,780,END))
+		stock_levels.append(UI.block(row,Rect2(13,70,246,3),MINT))
+	prev=_button(left,Rect2(16,636,61,44),"‹",_turn.bind(-1))
+	next=_button(left,Rect2(221,636,61,44),"›",_turn.bind(1))
+	page_number=UI.text(left,Rect2(78,636,142,44),"",17,PAPER,750,MIDDLE)
+	leave=_button(stage,Rect2(22,782,298,55),"Step away",close)
+	UI.place(stage,slip,Rect2(1274,65,304,488))
+	slip.add_theme_stylebox_override("panel",UI.box(PAPER,Color("e1c89f"),16))
+	recipe_name=UI.text(slip,Rect2(19,12,266,46),"",24,INK,850,HORIZONTAL_ALIGNMENT_LEFT,true)
+	recipe_note=UI.text(slip,Rect2(19,55,266,27),"",16,SEA,770)
+	UI.block(slip,Rect2(18,94,268,2),Color("dfd1b7"))
+	for i in 5:
+		parts.append(UI.text(slip,Rect2(19,107+i*47,184,40),"",18,INK,720))
+		amounts.append(UI.text(slip,Rect2(203,107+i*47,82,40),"",16,INK,680,END))
+	hint=UI.text(slip,Rect2(18,350,268,39),"",16,SEA,780,MIDDLE)
+	redo=_button(slip,Rect2(17,410,103,55),"Redo",_redo)
+	keep=_button(slip,Rect2(130,410,156,55),"Keep",_keep)
+	UI.primary(keep)
+	UI.place(stage,tools,Rect2(332,748,932,98))
+	tools.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	for i in 4:
+		var b:=_button(tools,Rect2(),"",func():pass)
+		b.button_down.connect(_down.bind(i))
+		b.button_up.connect(_up.bind(i))
+		taps.append(b)
+		# The buttons above the counter are also attached to the physical bottles.
+		var hit:=Button.new()
+		hit.flat=true
+		hit.focus_mode=Control.FOCUS_NONE
+		hit.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
+		hit.button_down.connect(_down.bind(i))
+		hit.button_up.connect(_up.bind(i))
+		UI.place(stage,hit,Rect2(0,0,62,136))
+		bottles.append(hit)
+	notice=UI.text(stage,Rect2(462,73,676,46),"",18,PAPER,750,MIDDLE)
+	notice.add_theme_stylebox_override("normal",UI.box(INK,SEA,20))
+	notice.hide()
+	UI.place(stage,gauge,Rect2(0,0,108,166))
+	gauge.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	gauge.draw.connect(_draw_measure)
+	gauge.hide()
+	_tab(0)
+
+func _tab(which:int) -> void:
+	stock=which==1
+	page=0
+	for i in 2:
+		if i==which:UI.skin(tabs[i],SEA,MINT,SEA,12)
+		else:UI.skin(tabs[i],INK,Color("477783"),SEA,12)
+	_list()
+
+func _turn(change:int) -> void:
+	page+=change
+	_list()
+
+func _shortage(drink:Dictionary) -> Dictionary:
+	for part in drink.get("ingredients",[]):
+		var item:Dictionary=supply.get(part.id,{})
+		if item and item.available<part.ml:return item
+	return {}
+
+func _stock_hint(item:Dictionary) -> String:
+	if item.reserve:return "Load "+item.label
+	if item.get("incoming"):return item.label+" en route"
+	return "Order "+item.label+" at office"
+
+func _list() -> void:
+	var entries:Array=bar.get("inventory" if stock else "tickets",[]).duplicate()
+	if not stock:entries.sort_custom(func(a,b):return a.dueAt<b.dueAt)
+	var pages:=maxi(1,ceili(float(entries.size())/ROWS))
+	page=clampi(page,0,pages-1)
+	var occupied_rows:=mini(ROWS,maxi(1,entries.size()))
+	var y:=74.+occupied_rows*91.
+	left.size.y=y+(64. if pages>1 else 10.)
+	prev.visible=pages>1
+	next.visible=pages>1
+	page_number.visible=pages>1
+	prev.position.y=y
+	next.position.y=y
+	page_number.position.y=y
+	prev.disabled=page<=0
+	next.disabled=page>=pages-1
+	idle.visible=entries.is_empty()
+	idle.text="No stock here" if stock else "No drinks due"
+	page_number.text="%d / %d"%[page+1,pages] if pages>1 else "%d %s"%[entries.size(),"bottles" if stock else "due"]
+	rack.clear()
+	var occupied:=false
+	var full_rail:=_slots()<=0
+	for job in bar.get("tickets",[]):
+		if job.get("wellId")==well_id and job.get("claimedByCharacterId") and job.claimedByCharacterId!=account:occupied=true
+	for i in ROWS:
+		var index:=page*ROWS+i
+		var row:=rows[i]
+		row.visible=index<entries.size()
+		if not row.visible:continue
+		var item:Dictionary=entries[index]
+		rack.append(item)
+		row_labels[i].text=item.label
+		stock_levels[i].visible=stock
+		row_details[i].position.y=39 if stock else 32
+		row_servers[i].visible=not stock
+		var mine:=false
+		if stock:
+			var available:=int(item.available)
+			var reserve:=int(item.reserve)
+			var capacity:=maxi(1,int(item.capacity))
+			row_details[i].text="%d / %d ml"%[available,capacity]
+			var full:=available+int(item.unitMl)>capacity
+			row_status[i].text="Full" if full else "Load" if reserve>0 else "En route" if item.get("incoming") else "Office"
+			row_status[i].add_theme_color_override("font_color",MINT if reserve>0 else GOLD)
+			row.disabled=pending!="" or reserve<=0 or full or occupied
+			stock_levels[i].size.x=248.*clampf(float(available)/capacity,0.,1.)
+			stock_levels[i].color=MINT if available>capacity*.25 else GOLD
+			var unit:="keg" if item.id in ["lager","amber-ale"] else "bottle"
+			row.tooltip_text="%d ml in reserve   ·   %d ml per %s"%[reserve,int(item.unitMl),unit]
+			if not reserve:
+				row.tooltip_text="On the way" if item.get("incoming") else "Reserve empty. Order from the office."
+			if occupied:row.tooltip_text="Another employee is working here."
+		else:
+			mine=active.get("id")==item.id
+			var claimed:bool=item.get("claimedByCharacterId")!=null and item.get("claimedByCharacterId")!=""
+			row.disabled=pending!="" or selection!="" or not active.is_empty() or occupied or claimed or _start_next or full_rail
+			row_details[i].text="%s   ·   Seat %d"%[item.tableLabel,int(item.seat)]
+			var missing:=_shortage(item.recipe)
+			var reason:="Pickup rail full" if full_rail else _stock_hint(missing) if missing and not claimed else ""
+			row_servers[i].text=reason if reason else str(item.get("server",""))
+			row_servers[i].add_theme_color_override("font_color",GOLD if reason else MUTED)
+			row.tooltip_text="Another employee is working here." if occupied else reason
+		UI.skin(row,Color("12505b") if mine else Color("1d4050"),MINT if mine else Color("285260"),SEA,10)
+	_update_time()
+
+func _update_time() -> void:
+	if stock:return
+	var now:=_clock+Time.get_ticks_msec()-_stamp
+	for i in rack.size():
+		var item:Dictionary=rack[i]
+		var remaining:=ceili((float(item.dueAt)-now)*.001)
+		var text:="Late" if remaining<=0 else "%d:%02d"%[floori(remaining/60.),remaining%60]
+		if item.get("claimedByCharacterId"):text="Mixing"
+		row_status[i].text=text
+		row_status[i].add_theme_color_override("font_color",Color("ff9683") if remaining<=0 else GOLD if remaining<=45 else MINT)
+
+func _pick(i:int) -> void:
+	if i>=rack.size() or rows[i].disabled or not _available():return
+	if stock:
+		_send("restock",{"item":rack[i].id})
+	else:
+		var missing:=_shortage(rack[i].recipe)
+		if missing:
+			var index:int=bar.inventory.find(missing)
+			_tab(1)
+			_turn(floori(index/float(ROWS)))
+			if not rows[index%ROWS].disabled:rows[index%ROWS].grab_focus()
+			_message(_stock_hint(missing))
+			return
+		_claim(rack[i].id)
+
+func _available() -> bool:
+	return not finished and pending.is_empty() and not is_instance_valid(game.get("notebook"))
+
+func _claim(id:String) -> void:
+	selection=id
+	_send("claim",{"ticketId":id})
+
+func _send(action:String,payload:Dictionary) -> void:
+	payload.wellId=well_id
+	operation=action
+	pending=game.realtime.send_command("bar."+action,game.current_shift_id,payload)
+	_list()
+	_controls()
+
+func _ack(id:String,_result:Dictionary) -> void:
+	if finished or id!=pending:return
+	pending=""
+	if operation=="keep":
+		get_tree().call_group("rro_audio","play_effect","glass_load")
+		_start_next=true
+		_reset()
+	elif operation=="restock":
+		get_tree().call_group("rro_audio","play_effect","rack_slide")
+	operation=""
+	_list()
+	_controls()
+
+func _rejected(id:String,message:String) -> void:
+	if finished or id!=pending:return
+	if operation=="keep" and message in ["Measure again before serving.","Follow the recipe in order."]:
+		failed_measure=true
+		# Leave the ordered ingredients in place and annotate a rejected mix.
+		for i in pours.size():
+			for part in recipe.ingredients:
+				if part.id!=pours[i].id:continue
+				var amount:=maxi(1,roundi(_volume(part,pours[i].ms)))
+				var expected:Dictionary=recipe.ingredients[i]
+				if part.id!=expected.id:
+					amounts[i].text=str(part.label)
+				else:
+					amounts[i].text="%d / %d"%[amount,int(part.ml)]
+				amounts[i].add_theme_font_size_override("font_size",13)
+				break
+	pending=""
+	operation=""
+	selection=""
+	_message(message)
+	_list()
+	_controls()
+
+func _message(message:String) -> void:
+	notice.text=message
+	notice.show()
+	_clear_after=Time.get_ticks_msec()+4500
+
+func refresh(data:Dictionary) -> void:
+	if finished:return
+	if not data.get("bar") or data.get("shift",{}).get("state","open")!="open":
+		close()
+		return
+	bar=data.bar
+	supply.clear()
+	for item in bar.get("inventory",[]):supply[item.id]=item
+	_clock=int(data.serverTime)
+	_stamp=Time.get_ticks_msec()
+	var mine:Dictionary={}
+	for job in bar.tickets:
+		if job.get("claimedByCharacterId")==account and job.get("wellId")==well_id:
+			mine=job
+			break
+	if active and active.id!=mine.get("id") and operation!="keep":_reset()
+	if selection and not mine and operation!="claim" and not bar.tickets.any(func(job):return job.id==selection):
+		selection=""
+	if mine and not active and not _start_next:
+		active=mine
+		recipe=mine.recipe
+		selection=""
+		_recipe()
+		_fresh()
+	if _start_next and not mine and _available():
+		_start_next=false
+		if _slots()>0:
+			var first:Dictionary={}
+			for job in bar.tickets:
+				if job.get("claimedByCharacterId") or _shortage(job.recipe):continue
+				if not first or job.dueAt<first.dueAt:first=job
+			if first:_claim(first.id)
+	_list()
+	_controls()
+
+func _slots() -> int:
+	var n:=4
+	for glass in bar.get("ready",[]):
+		if glass.wellId==well_id:n-=1
+	return n
+
+func _recipe() -> void:
+	recipe_name.text=active.label
+	recipe_name.tooltip_text=active.label
+	recipe_note.text="%s   ·   %s"%[str(recipe.glass).capitalize(),"Alcohol" if recipe.alcoholic else "Zero proof"]
+	for i in 5:
+		parts[i].text=""
+		amounts[i].text=""
+		amounts[i].add_theme_font_size_override("font_size",16)
+	var k:=0
+	for part in recipe.ingredients:
+		parts[k].text=part.label
+		amounts[k].text="%d ml"%int(part.ml)
+		k+=1
+	if recipe.blendMs:
+		parts[k].text="Blend"
+		amounts[k].text="%.1f s"%(recipe.blendMs*.001)
+		k+=1
+	if recipe.garnish:
+		parts[k].text="Garnish"
+		amounts[k].text=recipe.garnish
+
+func _reset() -> void:
+	_stop()
+	active={}
+	recipe={}
+	selection=""
+	pours.clear()
+	camera.clear()
+
+func _redo() -> void:
+	if not _available() or not active:return
+	_fresh()
+	get_tree().call_group("rro_audio","play_effect","splash")
+
+func _fresh() -> void:
+	_stop()
+	if failed_measure:_recipe()
+	failed_measure=false
+	notice.hide()
+	pours.clear()
+	order=recipe.ingredients.duplicate()
+	order.sort_custom(func(a,b):return a.label.naturalnocasecmp_to(b.label)<0)
+	blended=0
+	garnish=""
+	_controls()
+	_paint()
+
+func _phase() -> String:
+	if not active:return ""
+	if pours.size()<recipe.ingredients.size():return "pour"
+	if recipe.blendMs and not blended:return "blend"
+	if recipe.garnish and garnish.is_empty():return "garnish"
+	return "done"
+
+func _controls() -> void:
+	if training and pending=="graded":return
+	var phase:=_phase()
+	slip.visible=not phase.is_empty()
+	var pouring:=phase=="pour"
+	var enabled:=pending.is_empty()
+	var missing:=_shortage(recipe)
+	var reserved:=""
+	if not training and phase=="done":
+		for i in pours.size():
+			var part:Dictionary=recipe.ingredients[i]
+			if part.id!=pours[i].id:continue
+			var ml:=roundi(_volume(part,pours[i].ms))
+			if ml>part.ml+bar.get("spare",{}).get(part.id,ml):
+				reserved="Redo   ·   "+part.label+" reserved"
+				break
+			if supply.has(part.id) and supply[part.id].available<ml:missing=supply[part.id]
+	var n:int=order.size() if pouring else 1 if phase=="blend" else 4 if phase=="garnish" else 0
+	for i in 4:
+		taps[i].visible=i<n
+		bottles[i].visible=pouring and i<n and camera.settled
+		if i>=n:continue
+		taps[i].size=Vector2(204,61)
+		taps[i].position=Vector2((932.-n*216.)*.5+216*i,12)
+		taps[i].text=order[i].label if pouring else "Hold to blend" if phase=="blend" else GARNISH[i]
+		var used:=pouring and pours.any(func(p):return p.id==order[i].id)
+		taps[i].disabled=not enabled or used or not missing.is_empty()
+		bottles[i].disabled=taps[i].disabled
+		bottles[i].tooltip_text=taps[i].text if pouring else ""
+		taps[i].tooltip_text="Hold to pour" if pouring else ""
+		var tint:=_ink(order[i]) if pouring else MINT if phase=="blend" else _garnish_ink(GARNISH[i])
+		UI.skin(taps[i],INK,tint,SEA,14)
+	if not active:return
+	var taken:int=pours.size()+int(blended>0)+int(not garnish.is_empty())
+	for i in parts.size():
+		parts[i].add_theme_color_override("font_color",SEA if i<taken else INK)
+		amounts[i].add_theme_color_override("font_color",SEA if i<taken else INK)
+	hint.text="Poured / target (ml)" if failed_measure else "Hold to pour" if pouring else "Blend over ice" if phase=="blend" else "Add garnish" if phase=="garnish" else "Pickup rail full" if _slots()<=0 else "Ready to keep"
+	if failed_measure:
+		for i in pours.size():
+			if pours[i].id!=recipe.ingredients[i].id:hint.text="Recipe / actual pour order"
+	elif reserved:hint.text=reserved
+	elif missing:hint.text="Stock   ·   "+_stock_hint(missing)
+	keep.disabled=not enabled or phase!="done" or _slots()<=0 or failed_measure or not missing.is_empty() or not reserved.is_empty()
+	redo.disabled=not enabled or (pours.is_empty() and pressed<0)
+	if _keyboard and not _keyboard.is_visible_in_tree():_keyboard=null
+
+func _garnish_ink(name_in:String) -> Color:
+	return {"Cherry":Color("ee6e76"),"Lime":Color("b5db72"),"Orange":Color("ffb754"),"Mint":MINT}.get(name_in,PAPER)
+
+func _ink(part:Dictionary) -> Color:
+	if part.has("color"):return Color(str(part.color))
+	var label:=str(part.label).to_lower()
+	if "cola" in label:return Color("915339")
+	if "lime" in label:return Color("b1d662")
+	if "rum" in label or "beer" in label:return Color("e5a249")
+	if "ice" in label or "vodka" in label or "water" in label:return Color("c4f4ff")
+	return Color(str(recipe.color)).lightened(.17)
+
+func _down(i:int) -> void:
+	if not _available() or pressed>=0 or not camera.settled or not taps[i].visible or taps[i].disabled:return
+	match _phase():
+		"garnish":
+			garnish=GARNISH[i]
+			get_tree().call_group("rro_audio","play_effect","chop")
+			_controls()
+			_paint()
+			return
+		"blend":
+			blending=true
+			_goal=float(recipe.blendMs)*.001
+			_motor()
+		"pour":
+			_goal=float(recipe.ingredients[pours.size()].ml)
+			get_tree().call_group("rro_audio","play_effect","pour")
+		_:return
+	pressed=i
+	started=Time.get_ticks_msec()
+	gauge.show()
+	_paint()
+
+func _up(i:int) -> void:
+	if pressed<0 or i!=pressed:return
+	var ms:=clampi(Time.get_ticks_msec()-started,1,LIMIT)
+	if blending:blended=ms
+	else:pours.append({"id":order[i].id,"ms":ms})
+	_stop()
+	_controls()
+	_paint()
+	if _phase()=="done":get_tree().call_group("rro_audio","play_effect","glass")
+
+func _stop() -> void:
+	if pressed>=0:get_tree().call_group("rro_audio","end_pour")
+	if rotor.playing:rotor.stop()
+	pressed=-1
+	blending=false
+	elapsed=0
+	gauge.hide()
+	_last_render=[]
+
+func _keep() -> void:
+	if keep.disabled or failed_measure or not _available() or _phase()!="done" or _slots()<=0 or _shortage(recipe):return
+	var mix:={"pours":pours.duplicate(true),"blendMs":blended,"garnish":garnish}
+	if training:
+		operation="keep"
+		pending="practice"
+		leave.disabled=true
+		_controls()
+		drill_ready.emit(mix)
+		return
+	mix.ticketId=active.id
+	_send("keep",mix)
+
+func _volume(item:Dictionary,ms:int) -> float:
+	return float(item.get("mlPerSec",45))*ms*.001
+
+func _paint() -> void:
+	if not active or not camera.active:return
+	var target:=0.
+	var sum:=0.
+	for part in recipe.ingredients:
+		target+=float(part.ml)
+		for pour in pours:
+			if part.id==pour.id:sum+=_volume(part,pour.ms)
+	var source:=-1
+	var tint:=Color(str(recipe.color))
+	if pressed>=0:
+		if blending:
+			_measure=elapsed*.001
+		else:
+			source=pressed
+			tint=_ink(order[source])
+			_measure=_volume(order[source],elapsed)
+			sum+=_measure
+		var spot:=camera.anchor(Camera.JAR if recipe.blendMs else Camera.MAT)
+		gauge.position=stage.get_global_transform_with_canvas().affine_inverse()*spot+Vector2(-212 if recipe.blendMs else 60,-110)
+		gauge.queue_redraw()
+	var drink:Dictionary={"drinkId":recipe.get("id",active.get("drinkId",active.id)),"color":recipe.color,"glass":recipe.glass,"garnish":garnish,"blendMs":recipe.blendMs}
+	var mixed:=clampf(float(elapsed if blending else blended)/maxf(1.,recipe.blendMs),0.,1.)
+	camera.paint(drink,sum/maxf(1.,target),source,tint,mixed,blending,blended>0)
+
+func _draw_measure() -> void:
+	# The measuring line gives a quantity, never a verdict or an error band.
+	var fill:=minf(1.,_measure/maxf(.001,_goal)*.8)
+	gauge.draw_style_box(UI.box(Color("0c2f40f0"),Color("548188"),10),Rect2(0,0,102,166))
+	gauge.draw_rect(Rect2(14,16,13,135),Color("365367"))
+	gauge.draw_rect(Rect2(14,151.-fill*135.,13,fill*135.),MINT)
+	for n in 10:
+		var y:=151.-n*13.5
+		gauge.draw_line(Vector2(27,y),Vector2(32 if n%2 else 38,y),MUTED)
+	var font:=recipe_note.get_theme_font("font")
+	var target:="%.1fs"%_goal if blending else "%dml"%roundi(_goal)
+	var value:="%.1fs"%_measure if blending else "%dml"%roundi(_measure)
+	gauge.draw_line(Vector2(10,43),Vector2(42,43),GOLD,3.)
+	gauge.draw_string(font,Vector2(42,49),target,MIDDLE,56,14,GOLD)
+	gauge.draw_string(font,Vector2(32,133),value,MIDDLE,69,17,PAPER)
+
+func _motor() -> void:
+	# A short phase-continuous motor loop with crushed ice noise. It follows
+	# the same mute, ducking and effects controls as the other stations.
+	if not rotor.stream:
+		var sample:=AudioStreamWAV.new()
+		var bytes:=PackedByteArray()
+		var rng:=RandomNumberGenerator.new()
+		rng.seed=181
+		bytes.resize(24000)
+		for i in 12000:
+			var theta:=TAU*i/12000.
+			var blade:=theta*117.+.36*sin(theta*4.)
+			var rumble:=sin(blade)+.44*sin(blade*2.)+.23*sin(blade*6.)
+			var crunch:=rng.randf_range(-1.,1.)*(.65+.25*sin(theta*34.))
+			bytes.encode_s16(i*2,roundi(5800.*(rumble+crunch)))
+		sample.format=AudioStreamWAV.FORMAT_16_BITS
+		sample.mix_rate=12000
+		sample.data=bytes
+		sample.loop_mode=AudioStreamWAV.LOOP_FORWARD
+		sample.loop_end=12000
+		rotor.stream=sample
+	rotor.volume_db=-80.
+	rotor.play()
+
+func _process(delta:float) -> void:
+	if finished:return
+	camera.update(delta)
+	if not camera.active:
+		close()
+		return
+	if notice.visible and Time.get_ticks_msec()>=_clear_after:notice.hide()
+	if _stamp>0 and floori(Time.get_ticks_msec()*.001)!=_chosen:
+		_chosen=floori(Time.get_ticks_msec()*.001)
+		_update_time()
+	if not active or not camera.settled:return
+	var signature:=[camera._rig.get_instance_id(),size]
+	if signature!=_last_render:
+		_last_render=signature
+		_controls()
+		var inverse:=stage.get_global_transform_with_canvas().affine_inverse()
+		for i in bottles.size():bottles[i].position=inverse*camera.bottle_at(i)-bottles[i].size*.5
+		_paint()
+	if pressed<0:return
+	if not _available():
+		_stop()
+		_paint()
+		return
+	elapsed=clampi(Time.get_ticks_msec()-started,0,LIMIT)
+	if blending:
+		var mixer=get_tree().get_first_node_in_group("rro_audio")
+		rotor.volume_db=mixer.level("effects",.62*mixer.duck) if mixer else -35.
+		rotor.pitch_scale=.58+.44*smoothstep(0.,210.,elapsed)+.066*sin(elapsed*.008)
+	if elapsed>=LIMIT:_up(pressed)
+	else:_paint()
+
+func _unhandled_key_input(event:InputEvent) -> void:
+	if not event is InputEventKey or event.echo or not _available():return
+	if event.keycode!=KEY_E:return
+	if event.pressed:
+		_keyboard=get_viewport().gui_get_focus_owner() as Button
+		if not _keyboard or not is_ancestor_of(_keyboard) or not _keyboard.visible or _keyboard.disabled:
+			_keyboard=null
+			var candidates:Array=rows if not active else [keep] if _phase()=="done" else taps
+			for btn in candidates:
+				if btn.is_visible_in_tree() and not btn.disabled:
+					_keyboard=btn
+					break
+		if not _keyboard:return
+		_keyboard.grab_focus()
+		if _keyboard in taps:_down(taps.find(_keyboard))
+		else:_keyboard.pressed.emit()
+	elif pressed>=0:_up(pressed)
+	get_viewport().set_input_as_handled()
+
+func _notification(what:int) -> void:
+	if what==NOTIFICATION_APPLICATION_FOCUS_OUT and pressed>=0:
+		_stop()
+		_paint()
+
+func close() -> void:
+	if finished:return
+	finished=true
+	var id:String=active.get("id",selection)
+	if not training and id and is_instance_valid(game.realtime) and game.current_shift_id:
+		game.realtime.send_command("bar.release",game.current_shift_id,{"ticketId":id,"wellId":well_id})
+	_restore()
+	hide()
+	queue_free()
+
+func _restore() -> void:
+	_stop()
+	camera.finish()
+	if training:return
+	if is_instance_valid(game) and is_instance_valid(game.current_floor) and game.current_floor.has_meta("overhead_grill"):
+		game.current_floor.remove_meta("overhead_grill")
+		game.current_floor.set_process(_old_process)
+
+func _exit_tree() -> void:
+	if not finished:_restore()

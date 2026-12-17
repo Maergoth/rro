@@ -1,5 +1,5 @@
 // Fresh in-memory employer, normal 1 Hz connection and a second claim on the same order.
-// Skip only the five-minute prep, the NPC's wait for cover and the guests' menu browsing.
+// Fast-forward prep, seating, drink service and menu browsing between conversations.
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
 import {randomUUID} from "node:crypto";
@@ -38,7 +38,8 @@ try{
   waits=setInterval(()=>{
     if(!started && db.prepare("SELECT 1 FROM shift_presences WHERE service_shift_id=?").get(shift)){
       db.prepare("UPDATE service_shifts SET opened_at=opened_at-300000 WHERE id=?").run(shift);
-      db.prepare("UPDATE opening_line SET admit_at=admit_at-300000,arrived_at=arrived_at-300000 WHERE shift_id=?").run(shift);
+      // One diner orders one main and one side in the two-phase example below.
+      db.prepare("UPDATE opening_line SET size=1,admit_at=admit_at-300000,arrived_at=arrived_at-300000 WHERE shift_id=?").run(shift);
       started=true;
     }
     const now=Date.now();
@@ -51,6 +52,10 @@ try{
     db.prepare(`UPDATE service_tasks SET created_at=? WHERE state='open' AND created_at>? AND
       (activity_id='server-beverage-discovery' OR
       (activity_id='server-delivery-seat-match' AND json_extract(context_json,'$.drinkOnly')=1))`).run(now-16000,now-16000);
+    if(db.prepare(`SELECT 1 FROM service_tasks WHERE service_shift_id=? AND state='open' AND
+      (activity_id IN ('host-busser-arrival-dialogue','server-beverage-discovery') OR
+      (activity_id='server-delivery-seat-match' AND json_extract(context_json,'$.drinkOnly')=1))`).get(shift))
+      live.simulateNpc(shift);
     db.prepare("UPDATE service_tasks SET due_at=due_at-created_at+?,created_at=? WHERE activity_id='server-seat-order' AND state='dining' AND created_at>?").run(now,now,now);
   },200);
   http.listen(0,"127.0.0.1");
@@ -65,7 +70,7 @@ try{
   const [code]=await once(game,"close");
   if(process.argv.includes("--verbose"))console.log(output.split("\n").filter(line=>/Leaked instance|ERROR|WARNING|verified|claim|spoken once|TASK/.test(line)).join("\n"));
   assert.equal(code,0);
-  assert.ok(!/ERROR|WARNING/.test(output),"Godot reported an error or warning");
+  assert.doesNotMatch(output,/SCRIPT ERROR|ERROR:(?! Failed to read the root certificate store\.)|WARNING/);
   assert.match(output,/Live conversation verified/);
   const rows=db.prepare("SELECT party_id,activity_id,action_count FROM service_tasks WHERE claimed_by_character_id=? AND activity_id IN ('server-contextual-greeting','server-seat-order')").all(id);
   assert.equal(rows.length,2);

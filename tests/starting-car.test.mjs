@@ -17,7 +17,7 @@ const training={starter:true,points:1,strengths:["dexterity","dexterity","luck",
   skills:["cook-fundamental-1"]};
 const signupBody={username:"garage_test",email:"cars@example.invalid",displayName:"Scout",password:"Restaurant2026!"};
 
-test("a starting transport choice follows training and selects a real personal vehicle when purchased",async t=>{
+async function dealerApi(t){
   const db=createDatabase(":memory:",registry);
   const live=new LiveService(db,registry,10,5);
   const server=createHttpServer(db,registry,live);
@@ -31,13 +31,22 @@ test("a starting transport choice follows training and selects a real personal v
       body:JSON.stringify(body)
     });
     const value=await res.json();
-    assert.equal(res.status,status,path+" "+value.error);
+    assert.equal(res.status,status,path+" "+JSON.stringify(value.error));
     return value;
   };
   const character=async ()=>(await request("bootstrap")).character;
+  return {db,account,request,character};
+}
+
+test("a starting transport choice follows training and selects a real personal vehicle when purchased",async t=>{
+  const {db,account,request,character}=await dealerApi(t);
   const route="character/starting-car";
   const preview=await character();
   assert.equal(preview.startingCar.pending,false);
+  assert.equal(preview.creationFeeCents,0);
+  assert.equal(preview.newCharacterFeeCents,100_000);
+  assert.deepEqual(preview.firstCars.filter(c=>c.priceCents<=preview.cashCents-preview.creationFeeCents)
+    .map(c=>c.priceCents),[400_000,500_000]);
   await request(route,{sku:"switchback-rally-hatch-00"},409);
   await request("character/train",training);
   const initial=await character();
@@ -50,8 +59,8 @@ test("a starting transport choice follows training and selects a real personal v
     assert.ok(!("form" in choice)&&!("function" in choice));
   }
   await request(route,{sku:choices[5].sku,priceCents:1},409);
-  assert.equal(initial.creationFeeCents,100_000);
-  const {sku,priceCents,monthlyCents}=choices[0];
+  assert.equal(initial.creationFeeCents,0);
+  const {sku,priceCents,monthlyCents,xpPercent}=choices[1];
   await request("character/garage",{action:"buy",sku},409);
   await request("character/inventory/purchase",{itemId:"shoes"},409);
   await request("character/style-shop",{action:"continue"},409);
@@ -75,17 +84,19 @@ test("a starting transport choice follows training and selects a real personal v
   await request(route,{sku:choices[2].sku},409);
   const garage=await request("character/garage",{action:"view"});
   assert.equal(garage.cash,purchased.cashCents);
-  assert.deepEqual(garage.items,[{sku,monthlyCents,xpPercent:choices[0].xpPercent,bay:"personal"}]);
-  assert.deepEqual(Object.keys(garage).sort(),["cash","items"]);
+  assert.deepEqual(garage.items,[{sku,monthlyCents,xpPercent,bay:"personal",baseCents:monthlyCents,damage:0,
+    paymentCents:0,payoffCents:0,wearCents:0,repairCents:0,tradeCents:Math.floor(priceCents*.6),rarity:"Standard",maxMph:66}]);
+  assert.equal(garage.offers.length,12);
+  assert.deepEqual(Object.keys(garage).sort(),["cash","items","offers","refreshAt","revision"]);
   await request("character/style-shop",{action:"continue"});
   assert.equal((await character()).startingCar.pending,false);
   await request("character/garage",{action:"sell",sku},400);
   assert.equal((await character()).cashCents,0);
-  // Earnings between characters replenish the shared wallet.
-  db.prepare("UPDATE characters SET cash_cents=cash_cents+? WHERE id=?").run(choices[1].priceCents+100_000,account.characterId);
+  // The first worker can fund the second worker's car and creation fee exactly.
+  db.prepare("UPDATE characters SET cash_cents=cash_cents+? WHERE id=?").run(priceCents+preview.newCharacterFeeCents,account.characterId);
   const second=await character();
   const car=second.newCharacterCars[1];
-  assert.ok(car.priceCents<=second.cashCents);
+  assert.equal(car.priceCents+second.newCharacterFeeCents,second.cashCents);
   const creator={head:2,hair:6,tone:2,beard:0,top:0,apron:2,legs:0,shoes:0,
     primary:"333333",secondary:"222222",hair_primary:"abcdef",hair_secondary:"123456",broad:true,earrings:false,towel:false};
   const next={newCharacter:true,name:"Blair",revision:second.draftRevision,creator,training,changes:[],finishSetup:true};
@@ -93,8 +104,115 @@ test("a starting transport choice follows training and selects a real personal v
   assert.deepEqual((await character()).newCharacterCars,second.newCharacterCars);
   await request("character/checkout",{...next,car:{sku:car.sku}});
   const saved=await character();
-  assert.equal(saved.cashCents,second.cashCents-100_000-car.priceCents);
+  assert.equal(saved.cashCents,0);
+  assert.ok(!("personalCents" in saved));
+  assert.equal(db.prepare("SELECT cash_cents FROM account_wallets WHERE account_id=?").get(account.id).cash_cents,0);
+  assert.deepEqual(db.prepare("SELECT cash_cents FROM characters WHERE account_id=?").all(account.id).map(row=>row.cash_cents),[0,0]);
   assert.equal(saved.personalUpkeep.items.find(line=>line.id===car.sku).monthlyCents,car.monthlyCents);
+});
+
+test("Motor Row finances its reserved price, checks the down payment and carries the contract through move-in",async t=>{
+  const {db,account,request,character}=await dealerApi(t);
+  await request("character/train",training);
+  const before=await character(),route="character/starting-car";
+  const {sku,priceCents,monthlyCents}=before.startingCar.choices[2];
+  const down=Math.ceil(priceCents/10),payment=Math.ceil((priceCents-down)*108/2400);
+  const order={sku,priceCents,monthlyCents,financing:"loan",enterWorld:true,revision:before.draftRevision};
+  assert.ok(priceCents>before.cashCents && down<=before.cashCents);
+  await request(route,{bike:true,financing:"loan"},400);
+  await request(route,{...order,tradeSku:sku,tradeCents:1},400);
+  await request(route,{...order,financing:"lease"},400);
+  await request(route,{...order,financing:"cash"},409);
+  await request(route,{...order,priceCents:10},409);
+  await request(route,{...order,monthlyCents:1},409);
+  assert.equal((await character()).cashCents,before.cashCents);
+  const fund=cents=>db.prepare("UPDATE characters SET cash_cents=? WHERE id=?").run(cents,account.characterId);
+  fund(down-1);
+  await request(route,order,409);
+  assert.equal((await character()).cashCents,down-1);
+  assert.deepEqual((await character()).startingCar,before.startingCar);
+  assert.equal(db.prepare("SELECT 1 FROM vehicle_contracts").get(),undefined);
+  fund(down);
+  const paid=await request(route,{...order,down:0,paymentCents:1});
+  assert.equal(paid.cashCents,0);
+  assert.equal(paid.personalUpkeep.totalCents,before.personalUpkeep.totalCents+monthlyCents+payment);
+  await request(route,order,409);
+  await request("character/starting-home",{action:"family",regionId:"us-mid-atlantic",area:"suburb",revision:paid.draftRevision});
+  const {items}=await request("character/garage",{action:"view"});
+  assert.equal(items.length,1);
+  const car=items[0];
+  assert.equal(car.sku,sku);
+  assert.equal(car.bay,"personal");
+  assert.equal(car.baseCents,monthlyCents);
+  assert.equal(car.paymentCents,payment);
+  assert.equal(car.monthlyCents,monthlyCents+payment);
+  assert.equal(car.payoffCents,payment*24);
+  assert.equal(car.tradeCents,Math.floor(priceCents*.6)-payment*24);
+});
+
+test("world creation checkpoints the real dealership, vehicle, then first address",async t=>{
+  const {request,character:read}=await dealerApi(t);
+  const creator={head:2,hair:6,tone:2,beard:0,top:0,apron:2,legs:0,shoes:0,
+    primary:"333333",secondary:"222222",hair_primary:"abcdef",hair_secondary:"123456",broad:true,earrings:false,towel:false};
+  const home="character/starting-home",ride="character/starting-car",checkout="character/checkout";
+  const original=await read();
+  const draft={revision:original.draftRevision,creator,training,changes:[],enterWorld:true};
+  await request(checkout,{...draft,car:{bike:true}},400);
+  await request(checkout,draft);
+  await request(checkout,draft,409);
+  const entered=await read();
+  assert.equal(entered.movingIn,true);
+  assert.equal(entered.chooseTeam,false);
+  assert.equal(entered.styleShop.pending,false);
+  assert.equal(entered.training.starter,false);
+  assert.deepEqual(entered.startingCar.choices,original.firstCars);
+  const regionId="us-mid-atlantic";
+  const visit={action:"start",originId:"car-shop",regionId};
+  const atLot=await request("commute",visit);
+  assert.equal(atLot.origin.kind,"dealer");
+  assert.equal(atLot.vehicle,"");
+  const address={action:"family",regionId,area:"suburb",revision:entered.draftRevision};
+  const order={sku:entered.startingCar.choices[0].sku,enterWorld:true,revision:entered.draftRevision};
+  await request(home,address,409);
+  await request(ride,{...order,revision:original.draftRevision},409);
+  await request(ride,{...order,sku:"not-on-offer"},400);
+  await request(ride,order);
+  await request(ride,order,409);
+  const collected=await read();
+  assert.equal(collected.movingIn,true);
+  assert.equal(collected.startingCar.pending,false);
+  assert.equal((await request("commute",visit)).vehicle,order.sku);
+  assert.equal(collected.cashCents,100_000);
+  await request(home,{...address,action:"rent",listingId:"studio",expectedCents:1},409);
+  assert.equal((await read()).movingIn,true);
+  await request(home,address);
+  await request(home,address,409);
+  const moved=await request("bootstrap");
+  assert.equal(moved.housing.tenure,"family");
+  assert.equal(moved.character.homeRegionId,regionId);
+  assert.equal(moved.character.movingIn,false);
+  assert.equal(moved.character.chooseTeam,false);
+  const second={...draft,revision:moved.character.draftRevision,newCharacter:true,name:"Robin"};
+  await request(checkout,second);
+  const fresh=await read();
+  assert.equal(fresh.cashCents,0);
+  assert.equal(fresh.creationFeeCents,0);
+  assert.deepEqual(fresh.startingCar.choices,moved.character.newCharacterCars);
+  await request(ride,{bike:true,enterWorld:true,revision:fresh.draftRevision});
+  assert.equal((await request("commute",visit)).vehicle,"bike");
+  await request(home,{...address,revision:fresh.draftRevision});
+  assert.equal((await read()).cashCents,0);
+});
+
+test("an unfinished old starter offer cannot redirect someone who already owns a car",t=>{
+  const db=createDatabase(":memory:",registry);
+  t.after(()=>db.close());
+  const id=signup(db,registry,signupBody).account.characterId;
+  train(db,registry,id,training);
+  const choice=startingCar(db,registry,id).choices[0];
+  db.prepare("INSERT INTO personal_vehicles(character_id,sku,selected,monthly_cents) VALUES(?,?,1,?)").run(id,choice.sku,choice.monthlyCents);
+  assert.equal(startingCar(db,registry,id).pending,false);
+  assert.throws(()=>buyStartingCar(db,registry,id,{bike:true}),{status:409});
 });
 
 test("existing builds remain playable, a fresh restart earns a new offer",t=>{
@@ -110,16 +228,16 @@ test("existing builds remain playable, a fresh restart earns a new offer",t=>{
     train(db,registry,id,training);
     assert.equal(startingCar(db,registry,id).pending,true);
     buyStartingCar(db,registry,id,{sku:startingCar(db,registry,id).choices[0].sku});
-    assert.equal(db.prepare("SELECT cash_cents FROM characters WHERE id=?").get(id).cash_cents,100_000,"reset avoids a second creation fee");
+    assert.equal(db.prepare("SELECT cash_cents FROM characters WHERE id=?").get(id).cash_cents,100_000,"reset stays free");
   }
 });
 
-test("a used bike is free after the creation fee, and exact balances can buy either starter",t=>{
+test("the signup character can bike when broke or buy either starter at its exact price",t=>{
   for(const [cash,sku] of [[0,null],[399_999,null],[500_000,null],[400_000,"puddlejumper-city-car-00"],[500_000,"boardwalk-surf-wagon-00"]]){
     const db=createDatabase(":memory:",registry);
     t.after(()=>db.close());
     const id=signup(db,registry,signupBody).account.characterId;
-    db.prepare("UPDATE characters SET cash_cents=? WHERE id=?").run(cash+100_000,id);
+    db.prepare("UPDATE characters SET cash_cents=? WHERE id=?").run(cash,id);
     const choices=previewCars(db,registry,id);
     assert.equal(choices.length,6);
     train(db,registry,id,training);

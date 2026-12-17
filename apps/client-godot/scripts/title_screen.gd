@@ -1,6 +1,7 @@
 extends Control
 
 signal play_requested
+signal quit_requested
 
 const UI = preload("res://scripts/atlas_ui.gd")
 const ART = preload("res://assets/ui/title.png")
@@ -15,7 +16,6 @@ var menu := Control.new()
 var settings := preload("res://scripts/graphics_panel.gd").new()
 var play: Button
 var options: Button
-var discord: Button
 var back: Button
 var notice: Label
 
@@ -31,21 +31,24 @@ func setup(version: String) -> void:
 	resized.connect(fit)
 	fit()
 	build_logo()
-	UI.place(layout, menu, Rect2(108, 414, 364, 348))
-	play = action(menu, 0, "Play", begin, "play", true)
-	options = action(menu, 92, "Options", show_options, "sliders")
-	discord = action(menu, 171, "Discord", Callable(), "chat")
-	discord.disabled = true
-	discord.focus_mode = FOCUS_NONE
-	discord.mouse_default_cursor_shape = CURSOR_ARROW
-	discord.add_theme_color_override("font_disabled_color", Color("9bb3b6"))
-	UI.text(discord, Rect2(232, 0, 104, 64), "Coming soon", 15, Color("9bb3b6"), 580, HORIZONTAL_ALIGNMENT_RIGHT)
-	action(menu, 250, "Quit", get_tree().quit, "exit")
-	notice = UI.text(layout, Rect2(10, 790, 560, 42), "", 18, GOLD, 600, CENTER)
-	UI.text(layout, Rect2(65, 834, 450, 32), "v" + version, 15, Color("95aeb1"), 560, CENTER, false, 1)
+	UI.place(layout, menu, Rect2(108, 439, 364, 175))
+	play = UI.button(menu, Rect2(0, 0, 364, 82), "Play", begin, 32)
+	UI.skin(play, GOLD, Color("ffe1a8"), Color("ffdf98"), 41)
+	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_disabled_color"]:
+		play.add_theme_color_override(state, INK)
+	var focus := UI.box(Color.TRANSPARENT, CREAM, 46, 2)
+	focus.set_expand_margin_all(5)
+	play.add_theme_stylebox_override("focus", focus)
+	UI.mark(play, "play", 33, 28, 26, INK)
+	options = utility(Rect2(0, 105, 198, 61), "Options", show_options, "sliders")
+	UI.block(menu, Rect2(208, 119, 2, 32), Color("eab86f66"))
+	utility(Rect2(221, 105, 143, 61), "Quit", quit_requested.emit, "exit")
+	notice = UI.text(menu, Rect2(-96, 186, 556, 70), "", 18, GOLD, 600, CENTER)
+	notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	UI.text(layout, Rect2(40, 834, 450, 32), "v" + version, 15, Color("95aeb1"), 560, HORIZONTAL_ALIGNMENT_LEFT, false, 1)
 	add_child(settings)
 	settings.dismissed.connect(show_menu)
-	back = settings.done
+	back = settings.back
 	play.grab_focus()
 
 func fit() -> void:
@@ -86,32 +89,15 @@ func build_logo() -> void:
 		gem.pivot_offset = Vector2(4, 4)
 		gem.rotation = PI / 4
 
-func action(parent: Control, y: int, caption: String, handler: Callable, symbol: String, primary := false) -> Button:
-	var radius := 38 if primary else 32
-	var h := radius * 2
-	var btn := UI.button(parent, Rect2(0, y, parent.size.x, h), caption, handler if handler.is_valid() else noop, 31 if primary else 24)
-	var edge := Color("ffe1a8") if primary else Color("5d8990")
-	var fill := GOLD if primary else Color("10343be8")
-	var tint := INK if primary else CREAM
-	UI.skin(btn, fill, edge, Color("ffdf98") if primary else Color("21505a"), radius)
-	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_disabled_color"]:
-		btn.add_theme_color_override(state, tint)
-	btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+func utility(bounds: Rect2, caption: String, handler: Callable, symbol: String) -> Button:
+	var btn := UI.button(menu, bounds, caption, handler, 23)
+	UI.skin(btn, Color.TRANSPARENT, Color.TRANSPARENT, Color("21505ac9"), 30)
+	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		btn.add_theme_color_override(state, CREAM)
 	for state in ["normal", "hover", "pressed", "disabled"]:
-		var style := btn.get_theme_stylebox(state)
-		style.content_margin_left = 88
-		style.content_margin_right = 18
-	var focus := UI.box(Color.TRANSPARENT, CREAM, radius + 5, 2)
-	focus.set_expand_margin_all(5)
-	btn.add_theme_stylebox_override("focus", focus)
-	if symbol != "":
-		UI.mark(btn, symbol, 32, radius - 13, 26, INK if primary else (GOLD if handler.is_valid() else Color("9bb3b6")))
-	if primary:
-		UI.mark(btn, "right", parent.size.x - 57, radius - 12, 24, INK)
+		btn.get_theme_stylebox(state).content_margin_left = 36
+	UI.mark(btn, symbol, 28, 19, 23, GOLD)
 	return btn
-
-func noop() -> void:
-	pass
 
 func begin() -> void:
 	if play.disabled:return

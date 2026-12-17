@@ -8,6 +8,7 @@ import {menuRates} from "./menu-upkeep.js";
 import {ingredientCost,supplyPressureFor,LIVE_HOUR_CENTS,STAFF_SHARE} from "./settlement.js";
 import {supplementCost} from "./menu-board.js";
 import {staffedHour,restaurantRates} from "./payroll.js";
+import {barSeats} from "./npc-venues.js";
 
 // Price the basic meal once per cover. An ordered upgrade is a separate
 // table ticket. Neither changing the menu nor charging more changes its cost.
@@ -28,7 +29,7 @@ export function audience(db:Database,id:string,reg:ContentRegistry,at=Date.now()
   const area=row.cell==null?region:neighborhood(region,Number(row.cell));
   const base=baseMealCents(region.demand);
   const cost=ingredientCost(base,area.costIndex,supplyPressureFor(area.resources));
-  return {rating:Number(row.rating),base,cost,localDemand:area.demand,staffedCents:staffedHour(restaurantRates(db,id)),npc:!!row.is_npc};
+  return {rating:Number(row.rating),base,cost,localDemand:area.demand,staffedCents:staffedHour(restaurantRates(db,id),barSeats(db,id)),npc:!!row.is_npc};
 }
 
 // A prospect has the same budget percentile at every door. Better reviews

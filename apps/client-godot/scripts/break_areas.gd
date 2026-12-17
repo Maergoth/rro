@@ -8,6 +8,7 @@ const LIGHT:="e0edef"
 const TEAL:="206c79"
 const GOLD:="ffbb45"
 var door:Node3D
+var racks:RefCounted
 var hold:=0.
 var opening:=0.
 
@@ -23,18 +24,19 @@ func _mount(parent:Node3D,key:String,at:=Vector3.ZERO) -> MeshInstance3D:
 	return model
 
 func _plate(parent:Node3D,at:Vector3,word:String,height:float) -> void:
-	var sign:=Label3D.new()
-	parent.add_child(sign)
-	sign.text=word
-	sign.position=at
-	sign.font_size=64
-	sign.pixel_size=height/64.
-	sign.modulate=Color(LIGHT)
-	sign.outline_size=0
-	sign.double_sided=false
+	var label:=Label3D.new()
+	parent.add_child(label)
+	label.text=word
+	label.position=at
+	label.font_size=64
+	label.pixel_size=height/64.
+	label.modulate=Color(LIGHT)
+	label.outline_size=0
+	label.double_sided=false
 
 func place(view,layout:Dictionary) -> void:
 	door=null
+	racks=null
 	hold=0.
 	opening=0.
 	for key in ["walkIn","dumpster"]:
@@ -91,9 +93,13 @@ func _cooler(section:Node3D,w:float,d:float,x:float) -> void:
 			for i in 6:
 				for side in [-1.,1.]:
 					_box(Vector3(side*(half-.14),2.215+i*.028,front+.006),Vector3(.16,.011,.011),"475e68")
-		_stock(w,d)
+		if minf(w,d)>=2.5:_industrial(w,d)
+		else:_stock(w,d)
 		_mount_finish(key)
 	_mount(section,key)
+	if minf(w,d)>=2.5:
+		racks=preload("res://scripts/cooler_racks.gd").new()
+		racks.build(section,w,d)
 	_plate(section,Vector3(x+.081,2.284,front+.034),"WALK-IN",.138)
 	door=Node3D.new()
 	door.name="CoolerDoor"
@@ -132,6 +138,27 @@ func _snowflake(center:Vector3) -> void:
 		for arm in [-1.,1.]:
 			var turn:float=a+.75*arm
 			_box(center+side*.042+Vector3(-sin(turn),cos(turn),0)*.019,Vector3(.009,.039,.004),LIGHT,Vector3(0,0,turn))
+
+func _industrial(w:float,d:float) -> void:
+	# Insulated panels, overhead strips and the fan bank above the rear rack.
+	var back:=-d*.5+.11
+	for i in range(1,roundi(w)):
+		var x:=w*(float(i)/roundi(w)-.5)
+		_box(Vector3(x,1.21,back),Vector3(.013,2.37,.008),STEEL)
+		_box(Vector3(x,2.389,0),Vector3(.013,.008,d-.22),STEEL)
+	for side in [-1.,1.]:
+		_box(Vector3(side*(w*.5-.11),1.16,0),Vector3(.01,.045,d-.22),STEEL)
+		_box(Vector3(side*w*.24,2.36,0),Vector3(.22,.061,d*.64),DARK)
+		_box(Vector3(side*w*.24,2.321,0),Vector3(.174,.018,d*.63),"efffff")
+	var count:=floori(w*.7)
+	_box(Vector3(0,2.205,back+.175),Vector3(count*.53+.17,.344,.35),LIGHT)
+	for i in count:
+		var origin:=Vector3((i-(count-1)*.5)*.53,2.205,back+.358)
+		_part("disk",origin,Vector3(.155,.012,.155),DARK,Vector3(PI*.5,0,0))
+		for j in range(-3,4):
+			_box(origin+Vector3(0,j*.035,.018),Vector3(.272-.011*j*j,.01,.008),STEEL)
+	for i in 12:
+		_box(Vector3(0,.022,(i-5.5)*.068),Vector3(w*.44,.005,.036),"374e5a")
 
 func _stock(w:float,d:float) -> void:
 	var back:=-d*.5+.179

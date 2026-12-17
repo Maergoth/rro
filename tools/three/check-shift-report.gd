@@ -4,7 +4,8 @@ const Career=preload("res://scripts/career_view.gd")
 var screen:=Career.new()
 var record:={"role":"server","restaurant":"The Bellwether","restaurantId":"venue","finished":true,
 	"shiftId":"shift","cash":506250,"xp":1200,"tasks":12,"average":92,"closing":false,"cleanup":{},
-	"pay":{"workedMs":5400000,"wagesCents":2250,"tipCents":8925},
+	"pay":{"workedMs":5400000,"wagesCents":2250,"tipCents":8925,"balanceCents":519130,
+		"rates":[{"roleId":"server","workedMs":5400000,"hourlyCents":1500}]},
 	"progress":{"quality":92,"basis":"tips","tables":4,"tipCents":8925,"hours":1}}
 
 func _initialize() -> void:
@@ -47,7 +48,13 @@ func run() -> void:
 	hourly.id="hourly"
 	hourly.item.rarity="blue"
 	screen.data={"character":{"cashCents":519130,"xp":1460},"lootOffers":[offer,hourly],"content":{"roleEquipment":stock}}
+	screen.data.lastShiftReport={"restaurant":record.restaurant,"roleId":"server","shiftId":"shift","score":85,"steps":20,"reviews":[
+		{"table":"T4","rating":2.8,"summary":"A slow visit.","detail":"We had to repeat our order."},
+		{"table":"T5","rating":4.6,"summary":"We loved the food.","detail":""}]}
 	screen.show_recap(record)
+	if not includes("85%") or includes("92%") or not includes("Your task quality") or not includes("20 scored steps"):return fail("Missing personal quality or sample size")
+	if not includes("Guest reviews") or not includes("T4") or not includes("repeat our order") or not includes("4.6 / 5"):return fail("Missing guest evidence")
+	if not includes("Paid at clock-out") or not includes("+$111.75") or not includes("$15/hr") or not includes("$5,191.30"):return fail("Incomplete settled receipt")
 	if not includes("+$128.80") or not includes("+260") or not includes("1:30:00") or not includes("$22.50") or not includes("$89.25"):return fail("Wrong wages, tips, wallet or XP")
 	if is_instance_valid(screen.loot_card) or not screen.controls.rewards.text.contains("2 offers"):return fail("Unexpected auto-open or incorrect offer count")
 	await screenshot("server")
@@ -57,6 +64,25 @@ func run() -> void:
 	if screen.loot_card.offer.hour!=1:return fail("No hourly carousel")
 	screen.loot_card.later.pressed.emit()
 	if is_instance_valid(screen.sheet) or screen.data.lootOffers.size()!=2 or screen.data.character.cashCents!=519130:return fail("Closing spent an offer")
+	await process_frame
+	screen.show_last_shift()
+	if not includes("85%") or not includes("T5") or includes("Paid at clock-out"):return fail("Last shift must open without a new pay receipt")
+	screen.dismiss()
+	screen.data.lastShiftReport=null
+	await process_frame
+	screen.data.character.cashCents+=560
+	record.pay={"workedMs":1200000,"wagesCents":861,"tipCents":0,"balanceCents":519130,"rates":[
+		{"roleId":"server","workedMs":600000,"hourlyCents":1555},
+		{"roleId":"cook","workedMs":600000,"hourlyCents":3611}]}
+	screen.show_recap(record)
+	if not includes("Multiple rates") or not includes("$15.55/hr") or not includes("$36.11/hr") or not includes("0:10:00"):return fail("Missing duty split")
+	if not includes("+$8.61") or not includes("$5,191.30") or includes("$5,196.90") or includes("$89.25"):return fail("An unsettled tip leaked into clock-out pay")
+	screen.controls.done.pressed.emit()
+	await process_frame
+	record.pay.rates.pop_front()
+	screen.show_recap(record)
+	if not includes("Rate unavailable") or includes("$15.55/hr"):return fail("A legacy rate was invented")
+	screen.controls.done.pressed.emit()
 	await process_frame
 	record.role="host-busser"
 	record.pay={"workedMs":1800000,"wagesCents":1500,"tipCents":0}
@@ -70,11 +96,14 @@ func run() -> void:
 	screen.controls.done.pressed.emit()
 	await process_frame
 	record.role="guest"
+	screen.data.lastShiftReport={"shiftId":"shift","score":85,"steps":20,"reviews":[]}
+	screen.data.character.cashCents=519130
 	record.review={"rating":4.3}
 	record.xp=1460
 	record.cash=521870
 	screen.show_recap(record)
 	if not includes("−$27.40") or not includes("4.3 / 5") or includes("Tasks") or includes("XP") or includes("treasury"):return fail("Guest got staff results")
+	if includes("Tips paid") or includes("Paid at clock-out") or includes("Your task quality"):return fail("Guest got employee earnings or scores")
 	if is_instance_valid(screen.controls.get("rewards")):return fail("Guest received shift offers")
 	screen.controls.done.pressed.emit()
 	await process_frame

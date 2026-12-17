@@ -1,6 +1,7 @@
 extends "res://scripts/preview_surface.gd"
 ## Shared orthographic restaurant. In a live shift the snapshot owns every position.
 signal camera_changed
+const Hitches:=preload("res://scripts/frame_hitches.gd")
 # Floor only. The creator's 150% heads, outfits and bone attachments stay
 # in their native proportions. Walkers of every kind share one stride scale.
 const ACTOR_SCALE:=.91*.85
@@ -11,11 +12,17 @@ const LIBRARY := "res://runtime3d/library.gd"
 const BusTub=preload("res://scripts/bus_tub.gd")
 const Facilities=preload("res://scripts/restroom.gd")
 var washroom:=Facilities.new()
+const MirrorBank=preload("res://scripts/vanity_mirrors.gd")
+var mirrors:=MirrorBank.new()
+var reflections:=preload("res://scripts/room_reflections.gd").new()
+var hardware:=preload("res://scripts/room_rt.gd").new()
 var breaks:=preload("res://scripts/break_areas.gd").new()
 var grill:=preload("res://scripts/world_grill.gd").new()
 const GuestView=preload("res://scripts/guest_view.gd")
 const Walk=preload("res://scripts/movement.gd")
+const Turn=preload("res://scripts/character_turn.gd")
 var library
+var finishes:=preload("res://scripts/finishes.gd").new()
 var renderer
 var wardrobe
 var gear
@@ -26,10 +33,12 @@ var lens := Camera3D.new()
 var viewport_3d := SubViewport.new()
 var ids: Dictionary = {}
 var walls: Array = []
+var wall_occluder:OccluderInstance3D
 var passages: Array = []
 var cutaway:=StandardMaterial3D.new()
 var lot:=Node3D.new()
 var scenery:=preload("res://scripts/scenery.gd").new()
+var street_sight:=preload("res://scripts/street_sight.gd").new()
 var zoom_limit:=1.65
 var playable:=false
 var parked:={}
@@ -54,6 +63,7 @@ var alerts: Dictionary = {}
 var events:=preload("res://scripts/floor_events.gd").new()
 var serving_trays:=preload("res://scripts/carried_tray.gd").new()
 var map_hash: int = -1
+var staged_cells:Array=[]
 var angle := PI*.25
 var zoom := 1.0
 var pan := Vector3.ZERO
@@ -62,11 +72,32 @@ var map_size := Vector2.ZERO
 var elapsed := 0.0
 var is_panning := false
 var sunlight: DirectionalLight3D
-var overhead: Array[OmniLight3D] = []
-var overview_background: Color
+var weather:=preload("res://scripts/room_weather.gd").new()
+var overhead: Array[SpotLight3D] = []
+var house_lights: Array[SpotLight3D] = []
+var house_gain:=1.
+var shadow_candidates: Array[SpotLight3D] = []
+var shadow_owner: SpotLight3D
+var light_level:=2
+var fixture_fill:Array
+
+func preview_dimmer(level:float) -> void:
+	# A drag updates the slider and light energy only. Shadow maps and
+	# fixture selection stay untouched until the room itself changes.
+	var step:=mini(1,floori(level))
+	var fraction:=level-step
+	# Reflected light falls away faster than the bright spot directly below
+	# a shade. Keep useful contrast between the pools even at full power.
+	var intensity:=[.54,.76,1.]
+	lens.environment.ambient_light_energy=lerpf(fixture_fill[step],fixture_fill[step+1],fraction)
+	house_gain=lerpf(intensity[step],intensity[step+1],fraction)
+	for light in house_lights:light.light_energy=float(light.get_meta("base_energy"))*house_gain
+	if playable:interiors.dim_bulbs(house_gain)
+	if is_instance_valid(interiors.dimmer):interiors.dimmer.position.y=-.073+.053*level
 var eye_view:=false
 
 func _update_eye_fixtures() -> void:
+	viewport_3d.use_occlusion_culling=eye_view and is_instance_valid(wall_occluder)
 	if is_instance_valid(interiors.high):interiors.high.visible=eye_view
 	for span in walls:
 		var wall:Node3D=span[0]
@@ -78,22 +109,36 @@ func eye_level(on:bool) -> void:
 	if eye_view==on:return
 	eye_view=on
 	_update_eye_fixtures()
+	scenery.preview_activity(not on)
 	if on:
-		overview_background=lens.environment.background_color
-		lens.environment.background_color=Color("b5dfed")
 		# The skyline may have been hidden for the last overhead angle.
 		scenery.view(Vector3.BACK)
-	else:
-		lens.environment.background_color=overview_background
+	elif playable:_show_frontage(true)
+	_configure_fixtures()
+
+func _show_frontage(on:bool) -> void:
+	if scenery.visible!=on:scenery.visible=on
+	if lot.visible!=on:lot.visible=on
+	# Rain belongs to the room, so it survives a change to the parked
+	# vehicles. The daylight fixtures must stay active with the street hidden.
+	if is_instance_valid(weather._shower):weather._shower.visible=on and weather.rain>.005
+
+func _check_frontage() -> void:
+	if not is_visible_in_tree() or not eye_view:return
+	# Allow the real exterior materials to warm under the loading screen.
+	var show_all:=has_meta("loading_phase") or lens.projection!=Camera3D.PROJECTION_PERSPECTIVE
+	_show_frontage(show_all or street_sight.can_see(lens,map_size,WALL_HEIGHT))
 
 static func available() -> bool:
 	return FileAccess.file_exists(MODEL_ROOT+"catalog.json") and ResourceLoader.exists(LIBRARY) and ResourceLoader.exists("res://runtime3d/wardrobe.gd") and FileAccess.file_exists(MODEL_ROOT+"wear-person.bin")
 
-func refresh_quality() -> void:
-	super.refresh_quality()
-	if is_instance_valid(surface):Video.configure_room(surface)
+func configure_sampling() -> void:
+	# Avoid reallocating MSAA buffers and dropping temporal history on refresh.
+	if Video.fsr_available:Video.configure_room(surface,playable)
+	else:super.configure_sampling()
 
 func _ready() -> void:
+	chatter.turn.connect(diners.converse)
 	cutaway.vertex_color_use_as_albedo=true
 	cutaway.albedo_color=Color(1,1,1,.18)
 	cutaway.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -116,16 +161,15 @@ func _ready() -> void:
 	env.ambient_light_color=Color("#f6f9ff")
 	env.ambient_light_energy=.54
 	lens.environment=env
-	for i in 2:
-		var sun:=DirectionalLight3D.new()
-		sun.rotation_degrees=Vector3(-54,-28,0) if i==0 else Vector3(-32,134,0)
-		sun.light_energy=.16 if i==0 else .15
-		sun.light_color=Color("#ffefdc") if i==0 else Color("#dce9ff")
-		sun.shadow_enabled=i==0
-		if i==0:sunlight=sun
-		sun.directional_shadow_max_distance=76
-		sun.directional_shadow_mode=DirectionalLight3D.SHADOW_ORTHOGONAL
-		room.add_child(sun)
+	weather.setup(env)
+	# Only the roofless site editor has a directional key. OpenGL ignores
+	# its light cull mask, so never rely on a mask or a shadow for the roof.
+	sunlight=DirectionalLight3D.new()
+	sunlight.light_energy=.33
+	sunlight.light_color=Color("#ffefdc")
+	sunlight.directional_shadow_max_distance=76
+	sunlight.directional_shadow_mode=DirectionalLight3D.SHADOW_ORTHOGONAL
+	room.add_child(sunlight)
 	add_to_group("room_lights")
 	refresh_lighting()
 	library=load(LIBRARY).new(MODEL_ROOT)
@@ -134,69 +178,210 @@ func _ready() -> void:
 	gear=load("res://runtime3d/outfit_gear.gd").new(library)
 	renderer=load("res://runtime3d/look_render.gd").new()
 	room.add_child(renderer)
-	renderer.shaders()
+	renderer.shaders(playable)
 	renderer.strokes.set_shader_parameter("enabled",true)
+	# Never project the main lens's screen effects into a secondary view.
+	for node in renderer.get_children():
+		if node is MeshInstance3D and node.material_override==renderer.strokes:node.layers=MirrorBank.MAIN_ONLY
+	lens.cull_mask&=~MirrorBank.REFLECTION_ONLY
 	for m in library.data.models:
 		if m.key==m.code:ids[m.id]=m.key
+	dining_art.register(ids,library.index)
+	finishes.register(ids,library.index)
+	for sku in CLEANING_GEAR:
+		ids[sku]=sku
+		library.index[sku]={"id":sku,"footprint":[1,1],"max":[.23,.23,1.32],"min":[-.23,-.23,0.],"seats":[]}
+	ids["bain-marie"]="bain-marie"
+	library.index["bain-marie"]={"id":"bain-marie","footprint":[3,1],"max":[.75,.25,.94],"min":[-.75,-.25,0.],"seats":[]}
+	ids["bar-well"]="bar-well"
+	for key in ["bar-well","bar-well-alt"]:
+		library.index[key]={"id":"bar-well","footprint":[4,2],"max":[1.,.5,1.29],"min":[-1.,-.5,0.],"seats":[]}
 	resized.connect(refresh_camera)
 
 func refresh_lighting() -> void:
-	if library:library.refresh_surfaces()
-	var quality := int(Video.values.get("sun",2))
+	if library:
+		library.refresh_surfaces()
+		finishes.refresh(library)
+	Video.configure_reflections(lens.environment)
+	if playable and library:
+		reflections.enable(self,lens.environment.ssr_enabled and Video.values.get("reflections",0)==2)
+	var quality := int(Video.values.get("shadows",2))
 	sunlight.shadow_enabled = quality > 0
 	sunlight.shadow_bias = .045
 	sunlight.shadow_normal_bias = .6
-	var lights := int(Video.values.get("lamps",2))
-	# In Compatibility, shadow-casting lights accumulate in additive passes.
-	# Reserve headroom for those passes instead of washing out light surfaces.
-	lens.environment.ambient_light_energy = .61 - (.14 if quality>0 else 0.) - (.07 if lights==2 else 0.)
-	viewport_3d.positional_shadow_atlas_size = 2048 if lights == 2 else 0
-	for lamp in overhead:
-		lamp.visible = lights > 0
-		lamp.shadow_enabled = lights == 2
+	_configure_fixtures()
+	if playable and library:hardware.configure(self)
+
+func _configure_fixtures() -> void:
+	var mode:=int(Video.values.get("lighting",2))
+	var cast_local:bool=mode>0 and Video.values.get("shadows",2)==3
+	var local_lights:=mode>0 and not overhead.is_empty()
+	var building:=not playable and not eye_view
+	sunlight.visible=building
+	# Ultra contact rays point up to the fixtures in the live restaurant.
+	sunlight.rotation_degrees=Vector3(-54,-28,0) if building else Vector3(-90,0,0)
+	lens.environment.background_mode=Environment.BG_SKY if eye_view and lens.environment.sky else Environment.BG_COLOR
+	if building:
+		fixture_fill=[.30,.37,.43]
+		lens.environment.ambient_light_color=Color("f6f9ff")
+	else:
+		# Low quality omits the fixture lights. Keep the room navigable.
+		fixture_fill=[.03,.072,.16] if local_lights else [.13,.22,.32]
+		lens.environment.ambient_light_color=weather.bounce
+	preview_dimmer(light_level)
+	viewport_3d.positional_shadow_atlas_size=(2048 if playable and Video.rt_mask()&1 else 1024) if cast_local else 0
+	for light in overhead:
+		light.visible=mode>0
+	# Keep one anchor light per room. Nearby maps fade in separately
+	# when the hardware lighting pass is active.
+	var center:=map_size*.5
+	var distance:=INF
+	var best:SpotLight3D
+	if cast_local:
+		for light in shadow_candidates:
+			var score:=Vector2(light.position.x,light.position.z).distance_squared_to(center)
+			if score<distance:
+				distance=score
+				best=light
+	if best==shadow_owner:return
+	if is_instance_valid(shadow_owner):shadow_owner.shadow_enabled=false
+	shadow_owner=best
+	if best:best.shadow_enabled=true
+
+# Directional shades need only the cone below them. A shadowed omni light
+# would draw the ceiling and the whole room around every bulb as well.
+func _downlight(at:Vector3,tint:Color,energy:float,reach:float,angle_deg:float,wall:=false) -> void:
+	var light:=SpotLight3D.new()
+	light.rotation_degrees.x=-90.
+	light.position=at
+	light.spot_range=reach
+	light.spot_angle=angle_deg
+	light.spot_angle_attenuation=1.25
+	light.spot_attenuation=1.15
+	light.light_energy=energy
+	light.light_color=tint
+	light.light_specular=.38
+	light.shadow_bias=.025
+	light.shadow_normal_bias=.4
+	light.set_meta("base_energy",energy)
+	room.add_child(light)
+	overhead.append(light)
+	if not interiors.in_kitchen(at):house_lights.append(light)
+	if not wall:shadow_candidates.append(light)
 
 func place_lights(layout: Dictionary) -> void:
+	shadow_owner=null
+	shadow_candidates.clear()
 	for lamp in overhead:lamp.free()
 	overhead.clear()
-	var centers: Array[Vector3] = []
+	house_lights.clear()
 	for obj in layout.objects:
-		if obj.definitionId in ["pendant-light","pendants"] and centers.size()<4:
-			centers.append(placed[obj.id].position)
-	if centers.is_empty():
-		centers.append(Vector3(map_size.x*.35,0,map_size.y*.54))
-		if map_size.x > 6.0:centers.append(Vector3(map_size.x*.73,0,map_size.y*.46))
-	for spot in centers:
-		var light := OmniLight3D.new()
-		light.position = spot + Vector3.UP*2.29
-		light.omni_range = 4.8
-		light.omni_attenuation = 1.3
-		light.light_energy = .064/sqrt(float(centers.size()))
-		light.light_color = Color("ffdda7")
-		light.shadow_bias = .05
-		light.shadow_normal_bias = .6
-		room.add_child(light)
-		overhead.append(light)
+		if obj.definitionId in ["pendant-light","pendants"] and placed.has(obj.id):
+			var fixture:Node3D=placed[obj.id]
+			var model:Dictionary=library.index[fixture.get_meta("model_key")]
+			if playable:fixture.position.y=WALL_HEIGHT-float(model.max[2])
+			var bottom:float=model.min[2]
+			_downlight(fixture.position+Vector3.UP*(bottom-.025),Color("ffdc9b"),2.15,2.54,36.)
+	# Tight pools keep neighboring cones from exhausting the compatibility
+	# renderer's per-mesh light limit and dropping the table's own lamp.
+	if playable:
+		for point in interiors.pendants:
+			_downlight(point,Color("ffdbab"),2.4,2.54,36.)
+		for point in interiors.diffusers:
+			_downlight(point,Color("fff2e3"),1.9,3.38,43.)
+		for point in interiors.hood_lights:
+			_downlight(point,Color("fff1cf"),.66,2.,45.)
+		for point in interiors.sconces:
+			_downlight(point,Color("ffb467"),1.26,1.88,58.,true)
+		for point in mirrors.lamps:
+			_downlight(point,Color("ffe4c3"),.61,1.47,57.,true)
 	refresh_lighting()
 
 func place(parent: Node3D, key: String, point: Vector3, yaw:=0.0) -> Node3D:
-	var model: Node3D=library.instantiate(key)
+	var model: Node3D=finishes.instantiate(library,key)
 	parent.add_child(model)
 	model.position=point
 	model.rotation.y=yaw
 	return model
 
-func place_walls(edges: Array) -> void:
+const CLEANING_GEAR:={"mop-bucket":"wringer-bucket-01","broom":"push-broom-01","vacuum":"upright-vacuum-01"}
+var warmer:=preload("res://scripts/hot_hold.gd").new()
+var bar_art:=preload("res://scripts/bar_well.gd").new()
+var dining_art:=preload("res://scripts/dining_tables.gd").new()
+
+func place_furniture(parent:Node3D,id:String,point:Vector3,entry:Dictionary) -> Node3D:
+	var key:String=ids[id]+("-alt" if entry.get("variant")=="alternate" else "")
+	var model:Node3D
+	if id in CLEANING_GEAR:
+		load_supplies()
+		model=Node3D.new()
+		parent.add_child(model)
+		model.position=point
+		mounted_art(model,CLEANING_GEAR[id],Vector3.ZERO)
+		if id=="mop-bucket":
+			var mop:=mounted_art(model,"string-mop-01",Vector3(-.08,.13,0))
+			mop.rotation.z=.13
+		model.scale=Vector3.ONE*(1.+.018*(float(entry.get("rank",1))-1.))
+	elif id=="bar-well":
+		model=bar_art.place(parent,point)
+	elif library.index[key].has("top_radius"):
+		model=dining_art.place(parent,point,library,library.index[key])
+	elif id=="bain-marie":
+		var counter:=MeshInstance3D.new()
+		counter.mesh=warmer.counter()
+		parent.add_child(counter)
+		counter.position=point
+		model=counter
+	elif id=="pos-terminal":
+		var kiosk:=interiors.service_terminal(parent,point,0.,entry.get("variant")=="alternate")
+		library.index[key].max[2]=kiosk.get_aabb().end.y
+		model=kiosk
+	else:
+		model=place(parent,key,point)
+	if id in ["banquette","precision-dining-booth"]:
+		# Fit the occupied set between the .73 m stops, leaving 6 cm for
+		# the lens. The banquette has a bench behind and loose chairs in
+		# front. Their parked slide is in cells. The art bounds are metres.
+		var art:Dictionary=library.index[key]
+		var chair_slide:=0.
+		for seat in art.seats:chair_slide=maxf(chair_slide,seat.park*.5)
+		var front:float=-art.min[1]+chair_slide
+		var rear:float=art.max[1]
+		model.scale.z*=minf(1.,1.34/(front+rear))
+		model.set_meta("seat_offset",(rear-front)*.5)
+	if id not in CLEANING_GEAR and entry.get("rank",1)>1:
+		var base:Array=library.index[key].footprint
+		model.scale*=Vector3(float(entry.get("width",base[0]))/base[0],1.,float(entry.get("height",base[1]))/base[1])
+	if id in ["bar-well","bain-marie"]:library.finish_counter((model as MeshInstance3D).mesh)
+	model.set_meta("model_key",key)
+	return model
+
+# The same transform carries the seats, menus and service props. Use it
+# for the editor ghost too, including when a placed model is rotated.
+static func center_furniture(model:Node3D,center:Vector3) -> void:
+	model.position=center+model.basis.z*float(model.get_meta("seat_offset",0.))
+
+func place_walls(edges: Array,restroom:Dictionary={},panels=null) -> void:
 	# Work in quarter-metres so opposite edge labels share a centre. The
 	# server's half-metre cells mark traversable centre lines, not jambs.
 	var spans:={}
 	for edge in edges:
 		if edge.get("walkIn"):continue
+		# These short partitions have dedicated meshes and moving privacy panels.
+		if restroom.get("stalls") and edge.edge=="east" and edge.y==1 and edge.x>=restroom.x and edge.x<restroom.x+restroom.width-1:continue
 		var normal: Vector3={"north":Vector3.FORWARD,"south":Vector3.BACK,"west":Vector3.LEFT,"east":Vector3.RIGHT}[edge.edge]
 		var at:=Vector2i(2*edge.x+1+normal.x,2*edge.y+1+normal.z)
 		var key: String=ids.get("wall-"+str(edge.wallStyleId)+"-"+str(edge.openingType),"")
 		if key.is_empty():continue
 		spans[at]={"key":key,"normal":normal,"open":edge.openingType in OPENINGS,
+			"window":edge.openingType=="window",
+			"glass":edge.wallStyleId=="glass-partition",
+			"solid":edge.openingType=="solid" and edge.wallStyleId!="glass-partition",
 			"axis":Vector2i(2,0) if normal.x==0. else Vector2i(0,2)}
+	weather.place_windows(self,spans)
+	street_sight.build(self,spans)
+	if playable and panels and map_size.x*map_size.y>=300.:
+		wall_occluder=panels.occluder(self,spans)
 	# An isolated door needs space on both sides of its centre for shoulders.
 	# Recess neighbouring panels by exactly what the frame takes. Merge
 	# consecutive passage cells so there is never a post in the walking path.
@@ -210,9 +395,14 @@ func place_walls(edges: Array) -> void:
 		var last:=_edge_offset(spans,end,step)
 		var middle:=Vector2(at+end)*.125+Vector2(step)*.25*(last-first)
 		var normal: Vector3=span.normal
-		var wall:=place(dressing,span.key,Vector3(middle.x,0,middle.y),atan2(-normal.x,-normal.z))
 		var inner:=middle.x>.01 and middle.x<map_size.x-.01 and middle.y>.01 and middle.y<map_size.y-.01
 		var width:=.5+Vector2(end-at).length()*.25+first+last
+		var point:=Vector3(middle.x,0,middle.y)
+		var yaw:=atan2(-normal.x,-normal.z)
+		var wall:Node3D
+		if panels and span.solid and width==.5:
+			wall=panels.panel(dressing,span.key,point,yaw)
+		else:wall=place(dressing,span.key,point,yaw)
 		# Only cut down opaque dividers. The actual service lintel has to
 		# clear hair, and kitchen staff must remain visible across the wall.
 		var height:=.98 if inner and not span.open else WALL_HEIGHT
@@ -258,41 +448,71 @@ func _edge_offset(spans: Dictionary,at: Vector2i,step: Vector2i) -> float:
 	var offset:=.2 if spans.get(beyond,{}).get("open",false) else .3
 	return offset if opening else -offset
 
-func stage(layout: Dictionary) -> void:
-	if layout.is_empty():return
-	var signature:=hash([layout.width,layout.height,layout.cells,layout.walls,layout.objects,layout.get("restroom"),layout.get("janitorDock"),layout.get("walkIn"),layout.get("dumpster")])
-	if signature==map_hash:return
-	map_hash=signature
-	walls.clear()
-	passages.clear()
-	placed.clear()
-	for old in dressing.get_children():old.free()
-	map_size=Vector2(layout.width,layout.height)*.5
-	focus=Vector3(map_size.x*.5,1.27,map_size.y*.5)
-	if map_size==Vector2.ZERO:return
-	var base:=MeshInstance3D.new()
+func floor_base() -> Mesh:
 	var box:=BoxMesh.new()
 	box.size=Vector3(map_size.x+.035,.158,map_size.y+.035)
 	var mat:=StandardMaterial3D.new()
 	mat.albedo_color=Color("#ad814a")
 	box.material=mat
-	base.mesh=box
+	return box
+
+func stage(layout: Dictionary,venue:Dictionary={}) -> void:
+	if layout.is_empty():return
+	# Only compact socket packets reuse this exact array. A full replacement,
+	# preview, or in-place edit in the builder still checks the full signature.
+	if playable and layout.get("_compact_geometry",false) and is_same(staged_cells,layout.cells):return
+	staged_cells=layout.cells if playable else []
+	# Dish cycles change machine wear during service. Only the builder uses
+	# its state for a repair badge. Neither should rebuild the live room.
+	var fixtures:=[]
+	for obj in layout.objects:
+		var fixture:Dictionary=obj.duplicate()
+		fixture.erase("wear")
+		if playable:fixture.erase("state")
+		fixtures.append(fixture)
+	var signature:=hash([venue.get("id"),venue.get("isNpc"),layout.width,layout.height,layout.cells,layout.get("floorTypes"),layout.walls,fixtures,layout.get("rooms"),layout.get("restroom"),layout.get("janitorDock"),layout.get("walkIn"),layout.get("dumpster"),layout.get("lightSwitch")])
+	if signature==map_hash:return
+	map_hash=signature
+	walls.clear()
+	wall_occluder=null
+	passages.clear()
+	mirrors.reset(layout.get("restroom"))
+	placed.clear()
+	bar_art.stations.clear()
+	for old in dressing.get_children():old.free()
+	map_size=Vector2(layout.width,layout.height)*.5
+	focus=Vector3(map_size.x*.5,1.27,map_size.y*.5)
+	if map_size==Vector2.ZERO:return
+	var base:=MeshInstance3D.new()
+	base.mesh=floor_base()
 	dressing.add_child(base)
 	base.position=Vector3(focus.x,-.119,focus.z)
-	for c in layout.cells:
-		place(dressing,ids.get(c.surfaceId,"B001"),Vector3(c.x+.5,0,c.y+.5)*.5)
-	place_walls(layout.walls)
+	var panels=preload("res://scripts/wall_tiles.gd").new() if playable else null
+	var finishes_for_room:=preload("res://scripts/venue_finishes.gd").materials(layout,venue)
+	place_walls(finishes_for_room.walls,layout.restroom if layout.get("restroom") else {},panels)
+	for zone in layout.get("rooms",[]):
+		var plaque:=Node3D.new()
+		dressing.add_child(plaque)
+		plaque.position=Vector3(zone.door.x*.5,2.42,zone.door.y*.5)
+		var spans_x:bool=zone.door.y==zone.y
+		if spans_x:plaque.rotation.y=PI*.5
+		var width:=1.5 if zone.name=="Private dining" else 1.04
+		# Set the face just proud of the lintel so oblique views stay legible.
+		washroom.sign_at(plaque,Vector3(-.12,0,0),zone.name.to_upper(),Color("193b52"),width)
 	for obj in layout.objects:
 		var code: String=ids.get(obj.definitionId,"")
 		if code.is_empty():continue
 		var key:=code+("-alt" if obj.get("variant","")=="alternate" else "")
 		var footprint: Array=library.index[key].footprint
-		var size_cells:=Vector2(footprint[0],footprint[1])
+		var size_cells:=Vector2(obj.get("width",footprint[0]),obj.get("height",footprint[1]))
 		if int(obj.rotation)%180==90:size_cells=Vector2(size_cells.y,size_cells.x)
 		var center:=Vector3(obj.x+size_cells.x*.5,0,obj.y+size_cells.y*.5)*.5
-		var model:=place(dressing,key,center,-deg_to_rad(obj.rotation))
-		model.set_meta("model_key",key)
+		var yaw:float=-deg_to_rad(obj.rotation)
+		var model:=place_furniture(dressing,obj.definitionId,center,obj)
+		model.rotation.y=yaw
+		if model.has_meta("seat_offset"):center_furniture(model,center)
 		placed[obj.id]=model
+		if obj.definitionId=="bar-well":bar_art.stations[obj.id]=model.get_meta("rail")
 		if obj.has("tabletop"):
 			var socket: Dictionary=obj.tabletop
 			if socket.sku and supply_index.has(socket.sku):
@@ -301,10 +521,14 @@ func stage(layout: Dictionary) -> void:
 		if not playable and obj.get("state","operational") not in ["placed","operational"]:badge(model,"Repair",library.index[key].max[2]+.21,Color("#ffcc6e"))
 	washroom.place(self,layout)
 	breaks.place(self,layout)
+	interiors.spaces=preload("res://scripts/floor_spaces.gd").index(layout)
 	if playable:
 		interiors.build(self,layout)
 		_update_eye_fixtures()
+	if playable:reflections.layout=layout
 	place_lights(layout)
+	if panels:panels.build(self)
+	preload("res://scripts/floor_tiles.gd").build(self,finishes_for_room.cells)
 	refresh_camera()
 
 func refresh_camera() -> void:
@@ -391,6 +615,7 @@ func key_input(code: int) -> void:
 
 func badge(parent: Node3D, text: String, height: float, color: Color) -> Label3D:
 	var tag:=Label3D.new()
+	tag.layers=MirrorBank.MAIN_ONLY
 	tag.text=text
 	tag.position.y=height
 	tag.pixel_size=.0036
@@ -423,27 +648,22 @@ func staff(p: Dictionary, kit: Array) -> Node3D:
 		else:legendary=true
 	var mark:=("★ " if legendary else "")+("◆ " if epic else "")
 	var tint:=Color("#ffb658") if legendary else Color("#e5baff") if epic else Color("#fff4ca")
-	badge(actor,mark+str(p.name),2.04,tint)
+	if not playable:badge(actor,mark+str(p.name),2.04,tint)
 	return actor
 
 func lot_block(span: Vector3,origin: Vector3,tone: Color) -> void:
 	var piece:=MeshInstance3D.new()
 	var box:=BoxMesh.new()
 	box.size=span
-	var mat:=StandardMaterial3D.new()
-	mat.albedo_color=tone
-	mat.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
-	box.material=mat
+	box.material=scenery.paving(tone)
 	piece.mesh=box
 	piece.position=origin
 	lot.add_child(piece)
 
 func mounted_art(parent: Node3D,sku: String,origin: Vector3,turn:=false) -> Node3D:
 	var entry: Dictionary=supply_index[sku]
-	var model: Node3D=renderer.load_art(MODEL_ROOT+"supply-"+entry.code+".bin",0)
+	var model:=preload("res://scripts/vehicle_art.gd").instance(renderer,entry.code,entry.index)
 	parent.add_child(model)
-	for n in 6:
-		if n!=entry.index:model.get_node("V"+str(n)).free()
 	model.position=origin
 	if turn:model.rotation.y=PI*.5
 	return model
@@ -517,6 +737,7 @@ func set_frontage(items: Dictionary,bays: Array,props: Array,site: Dictionary) -
 				lot_block(Vector3(.06,1.40,.06),sign_node.position-Vector3(0,.69,.03),Color("41484f"))
 			parked.sign=sign_node
 		renderer.contours.clear()
+	if playable:scenery.track_frontage(self)
 	focus.z=(map_size.y+lot_depth())*.5
 	refresh_camera()
 
@@ -525,6 +746,9 @@ func lot_depth() -> float:
 
 func update_snapshot(data: Dictionary,local_id:="") -> void:
 	if data.get("layout",{}).is_empty():return
+	mirrors.viewer_id=local_id
+	if playable and is_inside_tree():Hitches.watch(self)
+	var sample:=Time.get_ticks_usec()
 	# Only orient a new shift once. A queue at the usual north door would
 	# otherwise be hidden behind a full-height wall throughout prep.
 	var shift: Dictionary=data.get("shift",{})
@@ -532,13 +756,25 @@ func update_snapshot(data: Dictionary,local_id:="") -> void:
 		var edge: String=data.layout.get("entrance",{}).get("edge","north")
 		if edge=="north" or edge=="west":angle=-PI*.75
 	load_supplies()
-	stage(data.layout)
+	stage(data.layout,data.get("restaurant",{}))
+	sample=Hitches.record(&"stage_floor",sample)
+	if breaks.racks:breaks.racks.refresh(data)
+	var brightness:=clampi(int(shift.get("lightLevel",2)),0,2)
+	if light_level!=brightness:
+		light_level=brightness
+		_configure_fixtures()
 	if playable:interiors.service(data)
 	washroom.restock_state(data)
 	set_frontage(data.get("restaurant",{}).get("frontage",{}),data.layout.get("parking",[]),data.layout.get("outside",[]),data.layout.get("lot",{}))
+	if playable:weather.update(self,shift.get("service",{}))
+	sample=Hitches.record(&"interior",sample)
 	diners.sync(self,data)
+	sample=Hitches.record(&"sync_guests",sample)
 	events.sync(self,data)
+	sample=Hitches.record(&"floor_events",sample)
 	grill.sync(self,data)
+	bar_art.sync(self,data)
+	sample=Hitches.record(&"props_kitchen",sample)
 	var seen: Dictionary={}
 	var loads:={}
 	var trays:=serving_trays.loads(data)
@@ -556,6 +792,7 @@ func update_snapshot(data: Dictionary,local_id:="") -> void:
 		var point:=Vector3(p.x,0,p.y)*.5
 		if not actors.has(id):
 			actors[id]={"actor":staff(p,kit),"signature":signature,"goal":point,"path":[],"stride":0.0,"weight":0.,"coast":0.,"yaw":atan2(p.directionX,p.directionY)}
+			actors[id].actor.rotation.y=actors[id].yaw
 		BusTub.sync(self,actors[id],int(loads.get(id,0)))
 		serving_trays.sync(self,actors[id],{} if loads.has(id) else trays.get(id,{}))
 		Walk.track_player(actors[id],p,int(data.get("serverTime",0)),id==local_id)
@@ -571,6 +808,7 @@ func update_snapshot(data: Dictionary,local_id:="") -> void:
 			actors[id].actor.free()
 			actors.erase(id)
 	coworkers.sync(self,data)
+	Hitches.record(&"sync_staff",sample)
 	GuestView.seat_players(self,data)
 	seen.clear()
 	for incident in data.get("incidents",[]):
@@ -589,6 +827,9 @@ func update_snapshot(data: Dictionary,local_id:="") -> void:
 			alerts[id].free()
 			alerts.erase(id)
 
+func set_look(worker:String,angles:Vector2) -> void:
+	if actors.has(worker):actors[worker].look=angles
+
 func predict(worker: String,point: Vector2,direction: Vector2) -> void:
 	if not actors.has(worker):return
 	var entry: Dictionary=actors[worker]
@@ -597,9 +838,23 @@ func predict(worker: String,point: Vector2,direction: Vector2) -> void:
 
 func _process(delta: float) -> void:
 	if not is_visible_in_tree():return
+	# The first-person HUD and seated guest can move the lens after this
+	# node animates. Use the final pose before rendering the frame.
+	if playable and eye_view:_check_frontage.call_deferred()
+	var sample:=Time.get_ticks_usec()
 	elapsed+=delta
+	# Start during prep. Once guests arrive, LiveDiners continues the same
+	# queue on a diner rig. No extra model is loaded just to prepare it.
+	if playable and actors and not diners.guests and (not diners.outfits.initialized or diners.outfits.pending):
+		var now:=Time.get_ticks_msec()
+		if now>=diners.outfits.next_step:
+			var rig:Node3D=actors.values().front().actor
+			if rig.has_method("cache_part"):diners.outfits.warm(self,rig,now)
+			sample=Hitches.record(&"guest_wardrobe",sample)
 	diners.animate(self,delta)
+	sample=Hitches.record(&"animate_guests",sample)
 	if playable:chatter.update(self,delta)
+	sample=Hitches.record(&"chatter",sample)
 	if is_instance_valid(guest_view):guest_view.hide_floor_markers()
 	coworkers.animate(self,delta)
 	for entry in actors.values():
@@ -607,22 +862,43 @@ func _process(delta: float) -> void:
 		if entry.has("seat"):
 			if actor.visible:
 				entry.seat.clock=elapsed
+				if entry.has("look"):
+					Turn.advance(entry,actor.rotation.y,delta,true)
+					entry.seat.look=Vector2(entry.twist,entry.pitch)
 				diners._pose(entry.seat,1.,ACTOR_SCALE)
 			continue
 		var facing:=Walk.advance_walk(entry,delta)
 		var moving:bool=entry.travelled>0.
-		actor.rotation.y=lerp_angle(actor.rotation.y,facing,1.-exp(-delta*17.))
+		Turn.advance(entry,facing,delta)
 		entry.coast=.075 if moving else maxf(0.,entry.coast-delta)
 		entry.weight=move_toward(entry.weight,1. if entry.coast>0. else 0.,delta*(8. if moving else 5.))
-		entry.stride=fposmod(entry.stride+entry.travelled/(wardrobe.STRIDE*ACTOR_SCALE),1.0)
-		actor.pose(1,entry.stride*TAU,smoothstep(0.,1.,entry.weight),sin(elapsed*2.6))
+		var step:float=entry.travelled/(wardrobe.STRIDE*ACTOR_SCALE)
+		if entry.has("look") and cos(facing-entry.look.x)<-.5:step=-step
+		entry.stride=fposmod(entry.stride+step,1.0)
+		# The first-person body is hidden. The tray still follows its camera.
+		if actor.visible:
+			actor.pose(1,entry.stride*TAU,smoothstep(0.,1.,entry.weight),sin(elapsed*2.6))
+			Turn.pose(entry,not entry.has("tub") and not entry.has("serving"))
 		if entry.has("tub"):BusTub.pose(entry,ACTOR_SCALE)
 		elif entry.has("serving"):serving_trays.pose(self,entry)
 		if entry.has("stumble"):_stumble(entry)
+	sample=Hitches.record(&"animate_staff",sample)
 	washroom.animate(self,delta)
+	if playable:
+		mirrors.update(self,delta,lens.environment.ssr_enabled or (Video.rt_mask()&4)!=0)
+		if reflections.texture:reflections.update(self,delta)
+		if hardware.effect:
+			sample=Hitches.record(&"doors_visibility",sample)
+			hardware.update(self,delta)
+			sample=Hitches.record(&"rt_scene",sample)
 	breaks.animate(self,delta)
 	grill.animate(delta)
 	_see_through()
+	Hitches.record(&"doors_visibility",sample)
+
+func _exit_tree() -> void:
+	hardware.stop(self)
+	reflections.disable()
 
 func _stumble(entry: Dictionary) -> void:
 	var left:=float(entry.stumble.until-Time.get_ticks_msec())

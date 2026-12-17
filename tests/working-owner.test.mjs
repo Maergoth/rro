@@ -95,6 +95,22 @@ test("old titleholders keep their property, debt, gear, profession and skill poi
   assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(),[]);
 });
 
+test("crew readiness checks the home region for new hires while owners and existing staff keep access",t=>{
+  const {db,owner,player,act,join,ready,team}=setup(t);
+  const {invite}=act(owner,"create");
+  const staff=player("CurrentStaff"),candidate=player("NewStaff");
+  join(staff,invite);
+  join(candidate,invite);
+  ready(staff,"cook");
+  const settle=db.prepare("UPDATE characters SET home_region_id='us-gulf-coast' WHERE id=?");
+  for(const who of [owner,staff,candidate])settle.run(who.characterId);
+  ready(owner,"manager");
+  ready(staff,"cook");
+  assert.throws(()=>ready(candidate,"server"),{status:403});
+  assert.equal(team(candidate).ready,false);
+  assert.equal(db.prepare("SELECT 1 FROM employments WHERE character_id=?").get(candidate.characterId),undefined);
+});
+
 test("a solo proprietor and a five-person crew start with useful jobs and no automatic reservations",t=>{
   const {db,owner,house,player,team,act,join,ready}=setup(t);
   assert.deepEqual(team().ownerDuty,{house,role:"server"});

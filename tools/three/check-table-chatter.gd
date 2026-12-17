@@ -37,6 +37,8 @@ func run() -> void:
 	view.lens.position.y=1.05
 	chatter.rng.seed=54
 	chatter.mixer=view
+	var turns:=[]
+	chatter.turn.connect(func(ids,seat,duration):turns.append([ids[seat],duration]))
 	var guests:Dictionary=view.diners.guests
 	guests.a=guest("north",Vector3(-1,0,-1))
 	guests.b=guest("north",Vector3(0,0,-1))
@@ -51,8 +53,15 @@ func run() -> void:
 	var north:Dictionary=chatter.tables.north
 	var speaker:AudioStreamPlayer3D=north.speaker
 	assert(speaker.playing and chatter.tables.east.speaker.playing)
+	assert(turns.size()==1 and turns[0][0]=="a" and turns[0][1]>0.)
 	assert(speaker.position.x==-1. and speaker.get_viewport()==sub)
+	assert(speaker.panning_strength>1. and north.gain>=.29 and north.gain<=.46)
 	var full:=speaker.volume_db
+	guests.a.actor.position.x=1.
+	chatter.update(view,.2)
+	assert(speaker.position.x==1. and is_equal_approx(speaker.volume_db,full))
+	guests.a.actor.position.x=-1.
+	chatter.update(view,.2)
 	view.effects=.5
 	chatter.update(view,.03)
 	assert(absf(speaker.volume_db-full+6.02)<.05)
@@ -68,7 +77,7 @@ func run() -> void:
 	assert(is_equal_approx(chatter.duck,1.))
 	view.lens.position.z=8.
 	chatter.update(view,.03)
-	assert(speaker.volume_db<full-14.)
+	assert(speaker.volume_db<full-20.)
 	speaker.stop()
 	var pause:float=north.next
 	assert(pause>.2)
@@ -76,9 +85,12 @@ func run() -> void:
 	assert(not speaker.playing)
 	chatter.update(view,pause)
 	assert(speaker.position.x==0.)
+	assert(turns.size()==2 and turns[1][0]=="b")
 	view.effects=0.
 	chatter.update(view,.1)
 	assert(not speaker.playing)
+	chatter.update(view,10.)
+	assert(not speaker.playing and turns.size()==3 and turns[2][0]=="a")
 	guests.a.leaving=true
 	guests.b.leaving=true
 	chatter.update(view,.25)

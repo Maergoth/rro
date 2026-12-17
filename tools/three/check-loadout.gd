@@ -63,6 +63,7 @@ func run() -> void:
 	for item in store.state.catalog:assert(store.Art.texture(item.id)!=null)
 	for id in ["opal-cuff","timer"]:
 		store.buttons[id].pressed.emit()
+		if id=="opal-cuff":assert(store.bonus(store.active_item)=="+0.6 Charisma")
 		var key: String="opal_cuff" if id=="opal-cuff" else "pocket_watch"
 		assert(store.preview==id and store.edit.look[key] and not store.base.get(key,false))
 		assert(store.edit.bodies[0].jewelry[key].visible)
@@ -84,7 +85,7 @@ func run() -> void:
 	store.controls.stats.item_selected.emit(2)
 	assert(store.buttons.has("server-click-pen") and not store.buttons.has("socks"))
 	store.buttons["server-click-pen"].pressed.emit()
-	assert(store.bonus(store.active_item)=="+0.32 Intellect" and store.shop.role==duty)
+	assert(store.bonus(store.active_item)=="+0.3 Intellect" and store.shop.role==duty)
 	await shot("filtered")
 	store.controls.roles.item_selected.emit(0)
 	store.controls.stats.item_selected.emit(5)

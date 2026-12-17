@@ -158,7 +158,7 @@ export interface RoleEquipmentCatalog {
 export interface ConstructionContent {
   schemaVersion: number;
   grid: { defaultWidth: number; defaultHeight: number; cellMeters: number; rotations: number[] };
-  surfaces: Array<{ id: string; label: string; costCents: number; stats: Record<string, number>; assetId: string }>;
+  surfaces: Array<{ id: string; label: string; spaceType: "outdoor"|"bathroom"|"kitchen"|"dining"|"bar"; costCents: number; stats: Record<string, number>; assetId: string }>;
   wallStyles: Array<{ id: string; label: string; costCents: number; assetId: string }>;
   utilityTypes: string[];
 }
@@ -221,6 +221,9 @@ export interface CommandEnvelope {
 }
 
 export interface Snapshot {
+  crewRequest?:import("./crew-requests.js").CrewRequest;
+  bar?:ReturnType<typeof import("./bar-service.js").barSnapshot>;
+  pourMenu?:{id:string,label:string}[];
   visit?:Record<string,unknown>;
   balance?:{covers:number;salesCents:number;costCents:number;loanCents:number;cashCents:number;cashAfterCents:number;prepaidCents:number;recoveryCents:number;serviceCents:number;baseCleaningCents:number;cleaningCents:number;wagesCents:number;npcWagesCents:number};
   social?:ReturnType<typeof import("./social.js").privateInbox>;
@@ -231,10 +234,13 @@ export interface Snapshot {
   canDeclareTraining?:boolean;
   stockAlert?:ReturnType<typeof import("./protein-stock.js").stockAlert>;
   proteinDrawer?:ReturnType<typeof import("./protein-stock.js").drawerStock>;
+  drawers?:ReturnType<typeof import("./drawers.js").drawerView>;
+  stockCarry?:ReturnType<typeof import("./drawers.js").stockCarry>;
+  proteinCatalog?:ReturnType<typeof import("./protein-stock.js").proteinCatalog>;
+  prepTargets?:ReturnType<typeof import("./prep-targets.js").prepTargets>;
   wholeStock?:ReturnType<typeof import("./protein-stock.js").wholeStock>;
   pantry?:Array<ReturnType<typeof import("./pantry.js").pantry>[number] & {board?:import("./visual-tasks.js").Challenge}>;
   meatDates?:ReturnType<typeof import("./pantry.js").meatDates>;
-  eggTimer?:ReturnType<typeof import("./egg-timer.js").kitchenTimer>;
   rewardProgress?:ReturnType<typeof import("./shift-loot.js").rewardProgress>;
   kitchen: import("./burners.js").KitchenStatus;
   checkSpots?: import("./floor-visits.js").CheckSpot[];
@@ -260,7 +266,12 @@ export interface Snapshot {
   restaurant: Record<string, unknown>;
   layout: Record<string, unknown>;
   dutySlots: Array<Record<string, unknown>>;
-  hostStand?: ReturnType<typeof import("./host-rotation.js").hostStand>;
+  hostStand?: ReturnType<typeof import("./host-rotation.js").hostStand> & {
+    floorTables: Array<ReturnType<typeof import("./floor-visits.js").hostFloorTables>[number] &
+      ReturnType<typeof import("./server-sections.js").tableSection> & {sat:boolean;blocked:boolean}>
+  };
+  posHistory?: ReturnType<typeof import("./pos-history.js").posHistory>;
+  posChecks?: ReturnType<typeof import("./pos-checks.js").openChecks>;
   presences: Array<Record<string, unknown>>;
   trainingTables: Array<{tableLabel:string;tableObjectId:string;characterId:string;displayName:string}>;
   parties: Array<Record<string, unknown>>;

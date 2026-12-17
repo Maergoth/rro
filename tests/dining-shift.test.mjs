@@ -26,7 +26,7 @@ test("NPC work follows the frozen menu, the remaining pours, and distance. Heat 
   assert.equal(visitWorkMs(pour,{...cocktail,guestChallenge:true}),undefined);
 });
 
-function restaurant(t){
+function restaurant(t,{privateBooking=false}={}){
   t.mock.timers.enable({apis:["Date"],now:Date.UTC(2027,3,16,16)});
   const db=createDatabase(":memory:",reg),live=new LiveService(db,reg,1,1,false,true,true);
   t.after(()=>{live.stop();db.close()});
@@ -37,7 +37,11 @@ function restaurant(t){
     .run(venue.id,'["house","special","tasting"]');
   db.prepare("INSERT INTO employments(id,character_id,restaurant_id,region_id,role_id,hired_at) VALUES(?,?,?,?,?,?)")
     .run(randomUUID(),account.characterId,home.id,region,"server",Date.now());
+  // Keep the timed visit independent of random opening orders competing
+  // for burners. Restore admissions before the actual guest joins.
+  const opening=privateBooking && t.mock.method(live,"createParty",()=>null);
   const shift=live.visitNpc(venue.id,account).id;
+  if(opening)opening.mock.restore();
   const tick=ms=>{t.mock.timers.tick(ms);live.heartbeat(account,shift);live.tick()};
   const view=()=>live.view(live.snapshot(shift),account.characterId);
   return {db,live,account,shift,tick,view,venue};
@@ -71,6 +75,8 @@ function readyDinner(t,size){
   const {partyId}=live.join(account,shift,{kind:"guest",dineIn:true,partySize:size});
   db.prepare("UPDATE dining_visits SET stage='main' WHERE party_id=?").run(partyId);
   const visit=()=>view().visit;
+  for(let i=0;i<50 && !visit().takingOrder;i++)t.mock.timers.tick(1000);
+  assert.ok(visit().takingOrder);
   const {revision,balance}=visit();
   live.handleCommand(account,{id:randomUUID(),type:"guest.course",shiftId:shift,payload:{partyId,revision,course:"main",id:"house"}});
   assert.ok(visit().balance<balance);
@@ -136,11 +142,9 @@ for(const size of [1,3])test("sold-out dropped personal plate refunds once for p
 });
 
 for(const size of [1,3])test("a party of "+size+" finishes a real NPC visit from host through the check and review",t=>{
-  const {db,live,account,shift,tick,view}=restaurant(t);
+  const {db,live,account,shift,tick,view}=restaurant(t,{privateBooking:true});
   const {partyId}=live.join(account,shift,{kind:"guest",dineIn:true,partySize:size});
-  // Keep the two opening parties and this booking on the clock. A random
-  // late banquet shouldn't decide whether the fixture reaches its check.
-  db.prepare("UPDATE service_shifts SET seating_limit=3 WHERE id=?").run(shift);
+  db.prepare("UPDATE service_shifts SET seating_limit=0 WHERE id=?").run(shift);
   const start=Date.now(),record=db.prepare("SELECT stage,revision FROM dining_visits WHERE party_id=?");
   const state=()=>record.get(partyId);
   const review=()=>db.prepare("SELECT rating FROM restaurant_reviews WHERE party_id=?").all(partyId);
@@ -151,9 +155,13 @@ for(const size of [1,3])test("a party of "+size+" finishes a real NPC visit from
   for(let i=0;i<1200 && !review().length;i++){
     const {stage,revision:next}=state();
     if(revision!==next){
-      revision=next;
       const v=view().visit;
       assert.equal(v.stage,stage);
+      if((Object.hasOwn(menu,stage) || stage==="check") && !v.takingOrder){
+        tick(3000);
+        continue;
+      }
+      revision=next;
       log.push([stage,(Date.now()-start)/1000]);
       if(Object.hasOwn(menu,stage) || stage==="check"){
         const payload={partyId,revision,course:stage};

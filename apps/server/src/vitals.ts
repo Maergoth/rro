@@ -1,5 +1,15 @@
 import {ApiError,type Database} from "./types.js";
 import {recoverySpot} from "./recovery-spots.js";
+import {characterHardship} from "./hardship.js";
+import {BASE_ATTRIBUTE,characterAttributes} from "./attributes.js";
+
+function limits(db:Database,id:string,stats=characterAttributes(db,id)){
+  const caps=characterHardship(db,id);
+  const bonus=(key:string)=>Math.max(0,(stats.find(a=>a.attributeId===key)?.value??BASE_ATTRIBUTE)-BASE_ATTRIBUTE);
+  return {physicalMax:Math.round(caps.physicalMax*(1+.05*bonus("stamina"))),
+    mentalMax:Math.round(caps.mentalMax*(1+.05*bonus("intellect"))),
+    speed:1+Math.min(.30,bonus("dexterity")*.03)};
+}
 
 // Health per second. Mirror the prediction values in movement.gd.
 export const STANDING_RECOVERY=100/120;
@@ -32,10 +42,11 @@ function recovery(db:Database,shift:string,id:string,now:number,standUntil:numbe
   // An accepted movement packet starts before its last frame arrives.
   // Only standing time before the first frame can complete a break.
   if(lock.shift_id!==shift || !lock.spot || Math.min(now,standUntil)<lock.ready_at)return lock;
+  const {physicalMax,mentalMax}=limits(db,id);
   db.prepare(`INSERT INTO shift_vitals(shift_id,worker,body,body_at,focus,changed,physical_cost,mental_cost)
-    VALUES(?,?,100,?,100,?,0,0) ON CONFLICT(shift_id,worker) DO UPDATE SET
-    body=100,body_at=excluded.body_at,focus=100,changed=excluded.changed,physical_cost=0,mental_cost=0`)
-    .run(shift,id,lock.ready_at,lock.ready_at);
+    VALUES(?,?,?,?,?,?,0,0) ON CONFLICT(shift_id,worker) DO UPDATE SET
+    body=excluded.body,body_at=excluded.body_at,focus=excluded.focus,changed=excluded.changed,physical_cost=0,mental_cost=0`)
+    .run(shift,id,physicalMax,lock.ready_at,mentalMax,lock.ready_at);
   db.prepare("DELETE FROM worker_recovery WHERE worker=?").run(id);
 }
 
@@ -50,17 +61,16 @@ export function interruptRecovery(db:Database,shift:string,id:string){
 
 // Personal resources belong to one shift. Charge only accepted inputs,
 // so duplicate commands, lag and reconnects can't change the balance.
-export function condition(db:Database,shift:string,id:string,now:number,standUntil=now,layout?:Record<string,unknown>){
+export function condition(db:Database,shift:string,id:string,now:number,standUntil=now,layout?:Record<string,unknown>,stats?:ReturnType<typeof characterAttributes>){
   const lock=recovery(db,shift,id,now,standUntil,layout);
+  const {physicalMax,mentalMax,speed}=limits(db,id,stats);
   const row=db.prepare(`SELECT body,focus,changed,body_at,physical_cost,mental_cost FROM shift_vitals
     WHERE shift_id=? AND worker=?`).get(shift,id);
-  const dex=Number(db.prepare("SELECT value FROM character_attributes WHERE character_id=? AND attribute_id='dexterity'").get(id)?.value??5);
   const rest=Math.max(0,now-Number(row?.changed??now)-5000)/1000;
   const bodyAt=Number(row?.body_at??row?.changed??0);
-  const physical=lock?.body??Math.min(100,Number(row?.body??100)+Math.max(0,standUntil-bodyAt)*STANDING_RECOVERY/1000);
-  const mental=lock?.focus??Math.min(100,Number(row?.focus??100)+rest*.25);
-  const speed=1+Math.min(.30,Math.max(0,dex-5)*.03);
-  return {physical,mental,speed,bodyAt,physicalCost:Number(row?.physical_cost??0),mentalCost:Number(row?.mental_cost??0),
+  const physical=Math.min(physicalMax,lock?.body??Number(row?.body??physicalMax)+Math.max(0,standUntil-bodyAt)*STANDING_RECOVERY/1000);
+  const mental=Math.min(mentalMax,lock?.focus??Number(row?.focus??mentalMax)+rest*.25);
+  return {physical,mental,physicalMax,mentalMax,speed,bodyAt,physicalCost:Number(row?.physical_cost??0),mentalCost:Number(row?.mental_cost??0),
     at:Number(row?.changed??0),exhausted:!!lock,recoverySpot:lock?.shift_id===shift?lock.spot:null,
     recoveryUntil:lock?.shift_id===shift?lock.ready_at:0};
 }
@@ -71,16 +81,16 @@ export function spend(db:Database,shift:string,id:string,now:number,physical:num
 export function settleVitals(db:Database,shift:string,id:string,now:number,v:ReturnType<typeof condition>,
     balance:number,physical:number,mental:number){
   if(v.exhausted)return false;
-  const body=balance>100-1e-8?100:balance<1e-8?0:balance;
+  const body=balance>v.physicalMax-1e-8?v.physicalMax:balance<1e-8?0:balance;
   const bodyAt=Math.max(v.bodyAt,now);
   // Ordinary walking changes physical recovery without restarting the
   // mental recovery delay or flashing the last injury on the HUD.
   if(!physical && !mental){
-    if(v.physical<100)db.prepare("UPDATE shift_vitals SET body=?,body_at=? WHERE shift_id=? AND worker=?")
+    if(v.physical<v.physicalMax)db.prepare("UPDATE shift_vitals SET body=?,body_at=? WHERE shift_id=? AND worker=?")
       .run(body,bodyAt,shift,id);
     return false;
   }
-  const focus=v.mental-mental<1e-8?0:v.mental-mental;
+  const focus=Math.min(v.mentalMax,v.mental-mental<1e-8?0:v.mental-mental);
   db.prepare(`INSERT INTO shift_vitals(shift_id,worker,body,body_at,focus,changed,physical_cost,mental_cost)
     VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(shift_id,worker) DO UPDATE SET
     body=excluded.body,body_at=excluded.body_at,focus=excluded.focus,changed=excluded.changed,

@@ -1,31 +1,107 @@
 extends Node3D
 ## Shared cel surfaces, face pigment lookup and silhouette pass.
-var fills := Shader.new()
+# Compiling the same programs for every portrait, vehicle and room can
+# stall the render thread. Keep material parameters local to each view.
+static var fill_programs:Dictionary={}
+static var edge_program:Shader
+static var coach_program:Shader
+var fills:Shader
 var strokes := ShaderMaterial.new()
 var contours: Array = []
+var wardrobe_templates: Dictionary = {}
 
 func refresh_ink() -> void:
 	var video: Dictionary = Engine.get_meta("rro_video",{})
 	var cel := Vector2(video.get("cel",1),video.get("rim",0))
+	var characters:=float(video.get("characters",2))
 	if not Engine.has_meta("rro_cel_initialized"):
 		RenderingServer.global_shader_parameter_add("rro_cel",RenderingServer.GLOBAL_VAR_TYPE_VEC2,cel)
+		RenderingServer.global_shader_parameter_add("rro_characters",RenderingServer.GLOBAL_VAR_TYPE_FLOAT,characters)
 		Engine.set_meta("rro_cel_initialized",true)
 	else:
 		RenderingServer.global_shader_parameter_set("rro_cel",cel)
+		RenderingServer.global_shader_parameter_set("rro_characters",characters)
 	if strokes.shader:
 		strokes.set_shader_parameter("ink_width",[0.,1.,2.,3.2][video.get("ink",1)])
 		strokes.set_shader_parameter("ray_steps",[0,12,28][video.get("rays",0)])
 		strokes.set_shader_parameter("occlusion",[0.,.21,.34][video.get("ao",0)])
 
-func load_art(path: String, idx: int) -> Node3D:
-	var loader:=GLTFDocument.new()
-	var state:=GLTFState.new()
-	var status:=loader.append_from_buffer(FileAccess.get_file_as_bytes(path),path.get_base_dir(),state) if path.ends_with(".bin") else loader.append_from_file(path,state)
-	if status!=OK:push_error("Cannot load "+path)
-	var model:=loader.generate_scene(state) as Node3D
+# The original uniform and hair modules predate tailoring UVs. Fill just
+# the missing coordinates on the CPU before skinning or uploading the mesh.
+# This also runs in the guest import worker, once per cached cut.
+static func prepare_actor(state:GLTFState,path:String) -> void:
+	for part in state.meshes:
+		var mesh:ImporterMesh=part.mesh
+		for i in mesh.get_surface_count():
+			var arrays:=mesh.get_surface_arrays(i)
+			if arrays[Mesh.ARRAY_TEX_UV]!=null:continue
+			var finish:=_finish(mesh.get_surface_material(i).resource_name,path.contains("ed_shirt_"))
+			if finish==0.:continue
+			var points:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+			var uv:=PackedVector2Array()
+			uv.resize(points.size())
+			# Match the diagonal rest-space projection of the tailored shirts.
+			# Exposed skin uses the portrait's 160 mm × 1.16 coordinate span.
+			var scale:=1./.1856 if finish==-2. else 1.
+			for j in points.size():
+				var p:=points[j]
+				uv[j]=Vector2(p.x-.49*p.z,-p.y+.16*p.z)*scale
+			arrays[Mesh.ARRAY_TEX_UV]=uv
+
+# Positive finishes are weave strengths. Negative tags also travel in
+# UV2 on merged diner meshes. Reserve -1 for the painted portrait.
+static func _finish(name:String,uniform_shirt:bool) -> float:
+	if name in ["skin","ear"]:return -2.
+	if name in ["hair","curl","lock","fade","temple","short","shine"]:return -3.
+	if name.ends_with("_e"):return 0.
+	if name=="denim" or name.begins_with("cut_indigo_") or name.begins_with("cut_jeans_"):return .14
+	if name.begins_with("cut_"):return .075
+	if uniform_shirt and name.ends_with("_base"):return .08
+	if name in ["linen","chalk","cuff","navy","inkblue","fold","apron","bistro","pocket","selvedge","strap","deep","stripe","pants","press","tea","towel","sport"]:return .085
+	return 0.
+
+class ArtImport:
+	var path:String
+	var loader:GLTFDocument
+	var state:GLTFState
+
+	func _init(source:String) -> void:
+		path=source
+
+	# Safe to run off the scene thread. Only the caller builds nodes.
+	func parse() -> void:
+		loader=GLTFDocument.new()
+		state=GLTFState.new()
+		var status:=loader.append_from_buffer(FileAccess.get_file_as_bytes(path),path.get_base_dir(),state) if path.ends_with(".bin") else loader.append_from_file(path,state)
+		if status!=OK:push_error("Cannot load "+path)
+
+func _model(path: String, parsed:ArtImport=null) -> Node3D:
+	# Keep one unpainted template per outfit module in this room. Each
+	# instance still owns its skeleton, blend weights and dye overrides.
+	if wardrobe_templates.has(path):return wardrobe_templates[path].instantiate()
+	if not parsed or parsed.path!=path:
+		parsed=ArtImport.new(path)
+		parsed.parse()
+	if path.contains("wardrobe/") or path.get_file().begins_with("wear-"):prepare_actor(parsed.state,path)
+	var model:=parsed.loader.generate_scene(parsed.state) as Node3D
+	if path.get_file().begins_with("wear-"):
+		var template:=PackedScene.new()
+		if template.pack(model)==OK:wardrobe_templates[path]=template
+	return model
+
+func load_art(path: String, idx: int, parsed:ArtImport=null) -> Node3D:
+	var model:=_model(path,parsed)
+	var coach:ShaderMaterial
+	var wearable:=path.contains("wardrobe/") or path.get_file().begins_with("wear-")
 	for part in model.find_children("*","MeshInstance3D",true,false):
 		for i in part.mesh.get_surface_count():
 			var base: StandardMaterial3D=part.mesh.surface_get_material(i)
+			if base.resource_name=="Coachwork":
+				if not coach:
+					coach=coach_paint()
+					contours.append(coach)
+				part.set_surface_override_material(i,coach)
+				continue
 			var paint:=ShaderMaterial.new()
 			paint.shader=fills
 			paint.set_shader_parameter("supply",path.contains("operations/") or path.contains("supply-"))
@@ -33,10 +109,9 @@ func load_art(path: String, idx: int) -> Node3D:
 				paint.set_shader_parameter("portrait",true)
 				paint.set_shader_parameter("ink_map",base.albedo_texture)
 			paint.set_shader_parameter("pigment",base.albedo_color)
-			var textile:=base.resource_name
-			if textile.begins_with("cut_") and not textile.ends_with("_e"):
-				var denim:=textile.begins_with("cut_indigo_") or textile.begins_with("cut_jeans_")
-				paint.set_shader_parameter("weave",.14 if denim else .05)
+			if wearable:
+				paint.set_shader_parameter("actor_paint",true)
+				paint.set_shader_parameter("finish",_finish(base.resource_name,path.contains("ed_shirt_")))
 			paint.set_shader_parameter("use_vertex",bool(part.mesh.surface_get_format(i) & Mesh.ARRAY_FORMAT_COLOR))
 			paint.set_shader_parameter("look",idx)
 			paint.set_shader_parameter("flat_pigment",base.resource_name in ["stripe","towel","cheek","stroke","crease","fold","iris","eye","glint","nose","lock","shine","ear","liplight","gold","lips","pleat"])
@@ -44,23 +119,81 @@ func load_art(path: String, idx: int) -> Node3D:
 			part.set_surface_override_material(i,paint)
 	return model
 
-func shaders() -> void:
+# Glass, bodywork, brightwork and optics share an opaque surface. A smooth
+# environment ramp in world space avoids a probe or capture per vehicle.
+static func coach_paint() -> ShaderMaterial:
+	if not coach_program:
+		coach_program=Shader.new()
+		coach_program.code="""
+shader_type spatial;
+render_mode unshaded, cull_disabled;
+uniform vec3 outdoor_tint : source_color = vec3(1.);
+uniform float braking=0.;
+void fragment(){
+	int finish=int(round(COLOR.a*255.));
+	vec3 n=normalize(mat3(INV_VIEW_MATRIX)*NORMAL);
+	vec3 eye=mat3(INV_VIEW_MATRIX)*VIEW;
+	vec3 ray=reflect(-eye,n);
+	float key=dot(n,normalize(vec3(-.41,.82,.47)));
+	float lit=.46*smoothstep(-.18,.06,key)+.54*max(key,0.);
+	vec3 base=COLOR.rgb*mix(vec3(.38,.445,.59),vec3(1.27,1.18,1.06),lit);
+	float up=smoothstep(-.12,.15,ray.y);
+	float rim=pow(clamp(1.-dot(eye,n),0.,1.),3.);
+	float strip=smoothstep(.055,.18,ray.y)*(1.-smoothstep(.21,.39,ray.y));
+	float sun=pow(max(dot(ray,normalize(vec3(.54,.72,-.43))),0.),48.);
+	vec3 env=mix(vec3(.032,.025,.029),mix(vec3(.52,.72,.84),vec3(.074,.22,.46),max(ray.y,0.)),up);
+	env+=strip*vec3(.5,.5,.45)+sun*vec3(1.2,1.,.69);
+	if(finish==1){
+		base*=.86+.14*up;
+		base+=env*(.038+.25*rim)+sun*.19;
+	} else if(finish==2){
+		base=COLOR.rgb*(.54+.76*lit)+env*(.074+.42*rim)+strip*.027;
+	} else if(finish==3){
+		base=base*(.19+.91*env)+env*(.098+.28*rim);
+	} else if(finish==6){
+		base=COLOR.rgb*(.46+.45*lit+.23*rim);
+	}
+	base*=outdoor_tint;
+	if(finish==4)base=COLOR.rgb*(.83+.27*lit);
+	if(finish==5)base=COLOR.rgb*(.46+.83*braking)+vec3(.12,.034,.012)*braking;
+	if(OUTPUT_IS_SRGB)base=mix(12.92*base,1.055*pow(max(base,vec3(0.)),vec3(1./2.4))-.055,step(vec3(.0031308),base));
+	ALBEDO=base;
+}
+"""
+	var paint:=ShaderMaterial.new()
+	paint.shader=coach_program
+	return paint
+
+func shaders(room_lights:=false) -> void:
 	add_to_group("cel_passes")
 	refresh_ink()
-	fills.code="""
-shader_type spatial;
+	if not fill_programs.has(room_lights):
+		var program:=Shader.new()
+		program.code="shader_type spatial;\n"+("#define ROOM_LIGHTS\n" if room_lights else "")+"""
+#ifdef ROOM_LIGHTS
+render_mode cull_disabled,specular_disabled;
+uniform bool outside=false;
+#else
 render_mode unshaded,cull_disabled;
+#endif
 global uniform vec2 rro_cel;
+global uniform float rro_characters;
 uniform vec4 pigment: source_color;
 uniform bool use_vertex;
 uniform bool supply;
+uniform vec3 outdoor_tint : source_color = vec3(1.);
 uniform int look;
 uniform bool flat_pigment;
-uniform float weave=0.;
+uniform bool actor_paint=false;
+uniform float finish=0.;
 uniform bool crop;
 uniform vec2 window_x = vec2(0.0,1.0);
 uniform vec2 window_y = vec2(0.0,1.0);
 uniform bool portrait;
+// Immutable NPC garments combine their textile panels into one surface.
+// UV2.x selects a dye plus the flat ink flag. UV2.y retains the finish.
+uniform bool guest_fabric = false;
+uniform vec4 dyes[32];
 uniform float displeasure = 0.0;
 uniform sampler2D ink_map : filter_nearest, repeat_disable;
 uniform sampler2D ink_palette : source_color, filter_nearest, repeat_disable;
@@ -68,28 +201,42 @@ vec4 ink(vec2 uv){
 	int pigment_id=int(round(textureLod(ink_map,uv,0.).r*255.0));
 	return texelFetch(ink_palette,ivec2(pigment_id,0),0);
 }
+// Filter details before they become subpixel. Keep the original cel
+// normals intact so fine patterns never split a shadow into tiny bands.
+float thread(float phase){
+	return (1.-smoothstep(.18,.46,fwidth(phase)))*sin(phase*6.283185);
+}
+float grain(vec2 cell){
+	vec2 p=fract(floor(cell)*vec2(.1031,.11369));
+	p+=dot(p,p.yx+19.19);
+	float seed=fract((p.x+p.y)*p.x)-.5;
+	vec2 d=fract(cell)-.5;
+	float radius=dot(d,d);
+	vec2 footprint=fwidth(cell);
+	return seed*(1.-smoothstep(.01,.25,radius))*(1.-smoothstep(.28,.65,max(footprint.x,footprint.y)));
+}
 void fragment(){
 	if(SCREEN_UV.x < window_x.x || SCREEN_UV.x > window_x.y){discard;}
 	if(SCREEN_UV.y < window_y.x || SCREEN_UV.y > window_y.y){discard;}
 	if(crop && int(floor(SCREEN_UV.x*3.0))!=look){discard;}
 	vec3 rgb=pigment.rgb;
-	if(weave>0.){
-		// The diagonal twill follows the rest UVs and fades below two pixels.
-		vec2 loom=UV*vec2(225.,295.);
-		float thread=loom.x+loom.y;
-		float detail=1.-smoothstep(.17,.51,fwidth(thread));
-		float fleck=fract(sin(dot(floor(loom*1.83),vec2(51.41,13.7)))*2287.17)-.5;
-		float grain=1.-smoothstep(.23,.62,max(fwidth(loom.x),fwidth(loom.y)));
-		rgb*=1.+weave*(detail*.48*sin(thread*6.28318)+grain*fleck);
-	}
+	bool actor=actor_paint || guest_fabric;
+	bool face_ink=portrait;
+	float fabric=finish;
 	float flat_color=flat_pigment?1.:0.;
-	if(portrait){
+	if(guest_fabric){
+		flat_color=step(31.5,UV2.x);
+		rgb=dyes[clamp(int(UV2.x+0.5-32.*flat_color),0,31)].rgb;
+		fabric=UV2.y;
+		face_ink=abs(fabric+1.)<.25;
+	}
+	if(face_ink){
 		vec2 a=dFdx(UV)*.26;
 		vec2 b=dFdy(UV)*.26;
 		vec2 face=UV;
-		if(displeasure>0.){
+		if(displeasure!=0.){
 			// All twenty portrait maps share the same millimetre coordinates.
-			// Pull down the corners of the mouth, lower the inner brows.
+			// Positive values lower the mouth corners and inner brows. Negative values lift them.
 			float x=abs(UV.x-.5)*160.;
 			float z=(.375-UV.y)*160.;
 			float mouth=(1.-smoothstep(9.,26.,abs(z+53.)))*(1.-smoothstep(27.,44.,x));
@@ -106,8 +253,32 @@ void fragment(){
 		rgb=COLOR.rgb;
 		if(OUTPUT_IS_SRGB){rgb=mix(rgb*12.92,1.055*pow(max(rgb,vec3(0.0)),vec3(1.0/2.4))-.055,step(vec3(.0031308),rgb));}
 	}
-	float v=dot(normalize(NORMAL),normalize(vec3(-.5,.79,.44)));
+	bool skin=face_ink || abs(fabric+2.)<.25;
+	// OpenGL compatibility shades in display space. Approximate the
+	// linear renderer's pigment changes without doubling the contrast.
+	float pigment_scale=OUTPUT_IS_SRGB?.5:1.;
+	if(actor && rro_characters>1.5){
+		// Pattern the pigment in rest coordinates. Perturbing the normal
+		// instead would break up the large shapes when the camera moves.
+		if(fabric>0.){
+			vec2 loom=UV*vec2(184.,240.);
+			float twill=thread(loom.x+loom.y)*.27+thread(loom.x-loom.y)*.14;
+			rgb*=1.+pigment_scale*fabric*(twill+.58*grain(loom*.46));
+		} else if(fabric< -2.5){
+			float lock=UV.x+.0025*sin(UV.y*46.+UV.x*21.);
+			rgb*=1.+pigment_scale*(.019*thread(lock*93.)+.034*thread(lock*281.+.19*sin(UV.y*92.)));
+		} else if(skin){
+			rgb*=1.+pigment_scale*(1.-flat_color)*(.045*grain(UV*48.)+.03*grain(UV*113.));
+		}
+	}
+	vec3 cel_normal=normalize(NORMAL);
+#ifdef ROOM_LIGHTS
+	// Avoid a bright band sliding across a face when the player turns.
+	if(actor) cel_normal=mat3(INV_VIEW_MATRIX)*cel_normal;
+#endif
+	float v=dot(cel_normal,normalize(vec3(-.5,.79,.44)));
 	float w=max(.012,fwidth(v)*.65);
+	if(actor) w=max(w,skin?.47:.22);
 	float light=smoothstep(.11-w,.11+w,v);
 	float dark=1.0-smoothstep(-.48-w,-.48+w,v);
 	float t=look==0?.19:(look==1?.43:.32);
@@ -117,6 +288,31 @@ void fragment(){
 	if(look==0){base=mix(base,rgb*(.92+.14*v),.56);}
 	if(rro_cel.x < .5){base=mix(base,rgb*(.94+.1*v),.66);}
 	if(rro_cel.x > 1.5){base=mix(mix(rgb*vec3(.49,.47,.60),rgb,light),rgb*.4,dark);}
+	if(actor && rro_characters<.5){
+		base=rgb;
+	} else if(actor && skin){
+		// A warm terminator and broad diffuse planes keep the painted
+		// eyes and lips crisp without putting white highlights on skin.
+		float contrast=rro_cel.x<.5?.68:(rro_cel.x>1.5?1.5:1.);
+		vec3 tint=vec3(.15,.22,.20)*(1.-light)+vec3(.12,.12,.095)*dark;
+		base=rgb*(1.-pigment_scale*contrast*tint);
+		if(face_ink){
+			vec2 mm=vec2(abs(UV.x-.5),.375-UV.y)*160.;
+			vec2 cheek=(mm-vec2(36.,-21.))/vec2(26.,18.);
+			float flush=1.-smoothstep(.0,1.,dot(cheek,cheek));
+			base*=1.+pigment_scale*vec3(.046,-.062,-.038)*flush;
+			if(rro_characters>1.5){
+				// Soft orbital shade, warm bridge and faint variations in
+				// pigment. Keep these registered to the portrait at every LOD.
+				vec2 socket=(mm-vec2(29.,-4.))/vec2(27.,14.);
+				vec2 bridge=(mm-vec2(0.,-25.))/vec2(14.,18.);
+				float lid=1.-smoothstep(.08,1.,dot(socket,socket));
+				float warmth=1.-smoothstep(.0,1.,dot(bridge,bridge));
+				base*=1.+pigment_scale*(vec3(.08,-.045,-.03)*warmth-vec3(.09,.115,.10)*lid);
+				base*=1.+pigment_scale*(.035+.06*flush)*grain(UV*21.);
+			}
+		}
+	}
 	if(supply){
 		vec3 n=normalize(cross(dFdx(VERTEX),dFdy(VERTEX)));
 		if(n.z<0.) n=-n;
@@ -124,21 +320,46 @@ void fragment(){
 		float tone=smoothstep(-.22,-.16,a)*.165+smoothstep(.29,.35,a)*.20+smoothstep(.64,.68,a)*.10;
 		base=rgb*(vec3(.648,.655,.706)+vec3(tone,tone*.98,tone*.88));
 	}
-	// A rear light opposite the key picks up the shadow side of a curl
-	// or sleeve. Protect painted features and preserve the cloth color.
-	vec3 normal=normalize(NORMAL);
-	float facing=abs(dot(normal,normalize(VIEW)));
-	float backlight=smoothstep(.04,.70,dot(normal,vec3(.8,.6,0.)));
-	float strength=rro_cel.y>1.5?.54:.25;
-	float rim=(1.-smoothstep(.24,.6,facing))*backlight;
-	if(rro_cel.y>.5 && !portrait && !supply){
+	// Actors keep the silhouette pass but never get a moving surface rim.
+	if(rro_cel.y>.5 && !actor && !face_ink && !supply){
+		vec3 normal=normalize(NORMAL);
+		float facing=abs(dot(normal,normalize(VIEW)));
+		float backlight=smoothstep(.04,.70,dot(normal,vec3(.8,.6,0.)));
+		float strength=rro_cel.y>1.5?.54:.25;
+		float rim=(1.-smoothstep(.24,.6,facing))*backlight;
 		base+=max(vec3(1.,.87,.62)-base,vec3(0.))*strength*rim;
 	}
-	ALBEDO=mix(base,rgb,flat_color);
+	ALBEDO=mix(base,rgb,flat_color)*outdoor_tint;
+#ifdef ROOM_LIGHTS
+	// Keep cel paint out of the shiny-surface passes on every LOD.
+	ROUGHNESS=1.;
+	SPECULAR=0.;
+	// Preserve a soft base for readable expressions between fixtures.
+	// Street props already carry their own sky color.
+	vec3 fill=OUTPUT_IS_SRGB?vec3(.47,.435,.410):vec3(.18,.155,.14);
+	EMISSION=ALBEDO*(outside?vec3(1.):fill);
+	if(outside){ ALBEDO=vec3(0.); }
+#endif
 }
+#ifdef ROOM_LIGHTS
+void light(){
+	// The cel bands supply the contours. Let light wrap around faces and
+	// gently roll off as someone walks directly underneath a shade.
+	float wrap=.54+.36*max(0.,dot(NORMAL,LIGHT));
+	if(actor_paint || guest_fabric){
+		// Retain fixture direction and falloff even with flat pigments.
+		float diffuse=smoothstep(-.45,1.,dot(NORMAL,LIGHT));
+		wrap=rro_characters<.5?.70:.52+.36*diffuse;
+	}
+	DIFFUSE_LIGHT+=LIGHT_COLOR*(wrap/PI)*(ATTENUATION/(1.+1.4*ATTENUATION));
+}
+#endif
 """
-	strokes.shader=Shader.new()
-	strokes.shader.code="""
+		fill_programs[room_lights]=program
+	fills=fill_programs[room_lights]
+	if not edge_program:
+		edge_program=Shader.new()
+		edge_program.code="""
 shader_type spatial;
 render_mode unshaded,cull_disabled,depth_test_disabled,depth_draw_never;
 global uniform vec2 rro_cel;
@@ -146,6 +367,7 @@ uniform sampler2D screen_depth : hint_depth_texture, repeat_disable, filter_near
 uniform int choice;
 uniform bool enabled;
 uniform float ink_width = 1.0;
+uniform vec3 ink_color : source_color = vec3(.096,.067,.107);
 uniform int ray_steps = 0;
 uniform float occlusion = 0.0;
 
@@ -180,10 +402,13 @@ float trace_shadow(sampler2D depths,vec2 uv,vec3 curve,vec2 texel,vec2 pitch,vec
 	float shade=0.;
 	vec2 step_xy=light.xy+(uv-.5)*cone*light.z;
 	float bias=max(.003,pitch.y*.42);
+	// Limit the screen-space stride at arm's length. Sparse rays otherwise
+	// print a separate copy of a thin prop at every sample on the counter.
+	float reach=min(.20,1.5*float(ray_steps)/max(1.,length(step_xy/pitch)));
 	for(int i=1;i<=28;i++){
 		if(i>ray_steps)break;
 		float t=float(i)/float(ray_steps);
-		float distance_m=.20*t;
+		float distance_m=reach*t;
 		vec2 ray_pitch=pitch-texel*cone*light.z*distance_m;
 		if(ray_pitch.x<=0.)break;
 		vec2 offset=round(step_xy*distance_m/ray_pitch);
@@ -201,7 +426,7 @@ float contact(sampler2D depths,vec2 uv,vec3 curve,vec2 texel,vec2 pitch,vec2 con
 	// Samples on or below the tangent plane contribute nothing. Distance
 	// rejects detached silhouettes, the sky and objects on a different wall.
 	float sum=0.;
-	float radius=clamp(.115/pitch.y,2.,28.);
+	float radius=clamp(.115/pitch.y,2.,12.);
 	for(int i=0;i<16;i++){
 		float t=(float(i)+.5)/16.;
 		float a=float(i)*2.399963;
@@ -211,7 +436,7 @@ float contact(sampler2D depths,vec2 uv,vec3 curve,vec2 texel,vec2 pitch,vec2 con
 		vec3 delta=sample_delta(depths,probe,curve,offset,pitch,cone);
 		float dist=length(delta);
 		float cosine=(dot(delta,normal)-.0015)/max(.001,dist);
-		sum+=smoothstep(.06,.60,cosine)*(1.-smoothstep(.035,.145,dist));
+		sum+=smoothstep(.06,.60,cosine)*(1.-smoothstep(.035,.145,dist))*(1.-t*t);
 	}
 	return sum/16.;
 }
@@ -270,12 +495,16 @@ void fragment(){
 		float falloff=smoothstep(.12,.4,-depth_delta(next,curve));
 		glint=rro_cel.y>1.5?.40*inner+.18*falloff:.22*inner+.06*falloff;
 	}
-	float outline=max(shade,line*(look==0?.60:look==1?.97:.87));
-	glint*=1.-line;
-	ALPHA=outline+glint*(1.-outline);
-	ALBEDO=mix(vec3(.096,.067,.107),vec3(1.,.89,.67),glint/max(ALPHA,.0001));
+	// Composite ink over rim over a neutral black contact shadow. A fixed
+	// shadow pigment can brighten dark wood, especially in linear HDR.
+	float stroke=line*(look==0?1.:look==1?.97:.87);
+	float highlight=glint*(1.-stroke);
+	float detail=stroke+highlight;
+	ALPHA=detail+shade*(1.-detail);
+	ALBEDO=(ink_color*stroke+vec3(1.,.89,.67)*highlight)/max(ALPHA,.0001);
 }
 """
+	strokes.shader=edge_program
 	refresh_ink()
 	var edge:=MeshInstance3D.new()
 	var quad:=QuadMesh.new()

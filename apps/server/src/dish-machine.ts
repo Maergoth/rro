@@ -1,4 +1,5 @@
 import type {ContentRegistry} from "./content.js";
+import {rackSize,ranked} from "./equipment-ranks.js";
 import type {Database} from "./types.js";
 
 // Matches the catalog's clean rack capacity. The starter pit predates that
@@ -10,25 +11,28 @@ const racks=new Map<string,number>([
   ["precision-dish-machine",10],["dish-machine-high-temp",12],
 ]);
 
-export function dishPitModel(id:string){
-  const cleanCapacity=racks.get(id);
-  if(cleanCapacity)return {dirtyCapacity:3*cleanCapacity,cleanCapacity};
+export function dishPitModel(id:string,rank=1){
+  const base=racks.get(id);
+  if(base){
+    const cleanCapacity=rackSize(base,rank);
+    return {dirtyCapacity:3*cleanCapacity,cleanCapacity};
+  }
 }
 
-type Machine={id:string;definitionId:string;state:string;wear:number};
+type Machine={id:string;definitionId:string;state:string;wear:number;rank:number};
 const models=[...racks.keys()];
-const installed=`SELECT o.id,o.definition_id AS definitionId,o.state,o.wear
+const installed=`SELECT o.id,o.definition_id AS definitionId,o.state,o.wear,o.equipment_rank AS rank
   FROM service_shifts s JOIN object_instances o ON o.restaurant_id=s.restaurant_id
   WHERE s.id=? AND o.definition_id IN (${models.map(()=>"?").join(",")})`;
 
 // The same counter must be selected by floor navigation and wear. Prefer
 // working machines and larger racks. Keep equal-capacity stations stable.
-export function activeDishMachine<T extends {id:string;definitionId:string;state?:string;wear?:number}>(rows:readonly T[]){
+export function activeDishMachine<T extends {id:string;definitionId:string;state?:string;wear?:number;rank?:number}>(rows:readonly T[]){
   let active:T|undefined,capacity=0;
   for(const row of rows){
     const tier=racks.get(row.definitionId);
     if(!tier)continue;
-    const score=tier+(broken(row)?0:12);
+    const score=rackSize(tier,row.rank)+(broken(row)?0:24);
     if(score>capacity || (score===capacity && active && row.id<active.id)){
       capacity=score;
       active=row;
@@ -39,13 +43,13 @@ export function activeDishMachine<T extends {id:string;definitionId:string;state
 
 export function selectedDishMachine(db:Database,shiftId:string){
   const machine=activeDishMachine(db.prepare(installed).all(shiftId,...models) as Machine[]);
-  if(machine)return {...machine,...dishPitModel(machine.definitionId)!};
+  if(machine)return {...machine,...dishPitModel(machine.definitionId,machine.rank)!};
 }
 
 export function dishPitCapacity(db:Database,shiftId:string){
   const machine=selectedDishMachine(db,shiftId);
   // Retain the standard staging limits in older or unfurnished rooms.
-  return dishPitModel(machine?.definitionId??"dish-machine")!;
+  return dishPitModel(machine?.definitionId??"dish-machine",machine?.rank)!;
 }
 
 const worn=60;
@@ -70,7 +74,7 @@ export function dishMachineWear(db:Database,shiftId:string,machineHp:number,mark
   // At 100 HP removed per mark, about 86 dishes clog a fresh stock filter.
   // At 15 HP it takes over 500. Even a spotless rinse runs the pump.
   const soil=Math.min(400,machineHp/markCount);
-  const durability=registry?.furnitureById.get(machine.definitionId)?.durability??75;
+  const durability=ranked(registry?.furnitureById.get(machine.definitionId),machine.rank)?.durability??75;
   const load=.065+.9*soil**2/(soil**2+65**2);
   const wear=Math.min(100,rounded(machine.wear+pieces*load*75/Math.max(1,durability)));
   const state=wear>=100?"broken":wear>=worn?"worn":machine.state;

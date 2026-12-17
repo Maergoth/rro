@@ -1,0 +1,178 @@
+extends RefCounted
+## Wall clock between process_frame signals includes render/present stalls that
+## Engine's capped delta and an averaged FPS counter can both hide. Scope totals
+## are inclusive (a snapshot contains guest/path work). Never log packet contents.
+const PATH:="user://logs/frame-hitches.jsonl"
+const ACTION_PATH:="user://logs/action-latency.jsonl"
+const MAX_BYTES:=1048576
+static var owner_id:=0
+static var prev:=0
+static var normal:=0.
+static var stages:={}
+static var calls:={}
+static var context:={}
+static var pending:Array[Dictionary]=[]
+static var actions:Array[Dictionary]=[]
+static var write_task:=-1
+static var skipped:=0
+static var peak:=0
+static var next_flush:=0
+static var measured_view:=RID()
+
+static func watch(room:Node,viewport:SubViewport=null) -> void:
+	if owner_id==room.get_instance_id() or is_instance_id_valid(owner_id):return
+	owner_id=room.get_instance_id()
+	prev=Time.get_ticks_usec()
+	normal=0.
+	if not viewport and "viewport_3d" in room:viewport=room.viewport_3d
+	if viewport and DisplayServer.get_name()!="headless" and RenderingServer.get_current_rendering_method()!="gl_compatibility":
+		measured_view=viewport.get_viewport_rid()
+		RenderingServer.viewport_set_measure_render_time(measured_view,true)
+	room.get_tree().process_frame.connect(boundary)
+	room.tree_exiting.connect(stop.bind(room),CONNECT_ONE_SHOT)
+
+static func street_event(street:Node,key:StringName,started:int) -> void:
+	if owner_id==street.get_instance_id():record(key,started)
+
+static func stop(room:Node) -> void:
+	if owner_id!=room.get_instance_id():return
+	room.get_tree().process_frame.disconnect(boundary)
+	if measured_view.is_valid():
+		RenderingServer.viewport_set_measure_render_time(measured_view,false)
+		measured_view=RID()
+	owner_id=0
+	if write_task>=0:
+		WorkerThreadPool.wait_for_task_completion(write_task)
+		write_task=-1
+	_write_batch(pending,actions)
+	pending=[]
+	actions=[]
+	stages.clear()
+	calls.clear()
+	context.clear()
+	skipped=0
+	peak=0
+	next_flush=0
+
+static func record(key:StringName,started:int) -> int:
+	var now:=Time.get_ticks_usec()
+	if owner_id:
+		stages[key]=int(stages.get(key,0))+now-started
+		calls[key]=int(calls.get(key,0))+1
+	return now
+
+# Measure only confirmed user actions. Never retain the command, player,
+# ticket or message. The two machines use independent monotonic durations.
+static func action(at:int,sent:int,ack:int,server_ms:int,rejected:bool) -> void:
+	if not owner_id or sent<at or ack<sent:return
+	if actions.size()>=64:
+		actions.back().additional_replies=int(actions.back().get("additional_replies",0))+1
+		return
+	var sample:={"utc_ms":int(Time.get_unix_time_from_system()*1000),"total_ms":ack-at,
+		"queue_ms":sent-at,"reply_ms":ack-sent,"rejected":rejected}
+	if server_ms>=0:
+		sample.server_ms=server_ms
+		sample.transit_and_poll_ms=maxi(0,ack-sent-server_ms)
+	actions.append(sample)
+
+static func snapshot(data:Dictionary,packet_bytes:int,received_us:=0,started_us:=0,finished_us:=0,
+	clock_offset:=0,packet_backlog:=0,input_backlog:=0,worker:=false) -> void:
+	if not owner_id:return
+	var layout:Dictionary=data.get("layout",{})
+	var previous:=context
+	var now:=Time.get_ticks_usec()
+	if not received_us:received_us=now
+	context={"server_ms":int(data.get("serverTime",0)),"packet_bytes":packet_bytes,
+		"floor_cells":int(layout.get("width",0))*int(layout.get("height",0)),
+		"parties":data.get("parties",[]).size(),"tasks":data.get("tasks",[]).size(),
+		"crew":layout.get("crewPositions",[]).size(),"received_us":received_us,
+		"compact":layout.get("_compact_geometry",false)==true,
+		"packet_backlog":packet_backlog,"input_backlog":input_backlog}
+	if previous:
+		context.receive_gap_ms=snappedf((received_us-previous.received_us)*.001,.1)
+		context.server_gap_ms=int(context.server_ms)-int(previous.server_ms)
+	if finished_us:
+		context.off_thread=worker
+		context.decode_wait_ms=snappedf((started_us-received_us)*.001,.001)
+		context.decode_ms=snappedf((finished_us-started_us)*.001,.001)
+		context.dispatch_wait_ms=snappedf((now-finished_us)*.001,.001)
+		context.snapshot_age_at_poll_ms=roundi(received_us*.001)+clock_offset-int(context.server_ms)
+
+static func slow(usec:int,baseline:float) -> bool:
+	return usec>=maxf(12000.,minf(baseline*2.25,baseline+30000.))
+
+static func boundary() -> void:
+	var now:=Time.get_ticks_usec()
+	var elapsed:=now-prev
+	prev=now
+	var view=instance_from_id(owner_id)
+	var commuting:bool=view!=null and view.has_method("street_stats")
+	# Count the first frame too, including the initial street build.
+	if (normal>0. and slow(elapsed,normal)) or (commuting and elapsed>=33000):
+		# Cap bursts even under sustained load. Keep their worst frame.
+		if pending.size()>=8:
+			skipped+=1
+			peak=maxi(peak,elapsed)
+		else:
+			var metrics:=context.duplicate()
+			if metrics.has("received_us"):
+				metrics.packet_age_ms=snappedf((now-metrics.received_us)*.001,.1)
+				metrics.erase("received_us")
+			if commuting:metrics.merge(view.street_stats(),true)
+			elif view and view is TextureRect:
+				if view.has_meta("loading_phase"):metrics.loading_phase=view.get_meta("loading_phase")
+				metrics.guest_actors=view.diners.guests.size()
+				metrics.visible=view.is_visible_in_tree()
+				metrics.resolution=[view.viewport_3d.size.x,view.viewport_3d.size.y]
+			# GPU timestamps are asynchronous. Keep the latest completed
+			# sample separate from the current frame's inclusive script timers.
+			if measured_view.is_valid():
+				metrics.render_cpu_ms=snappedf(RenderingServer.viewport_get_measured_render_time_cpu(measured_view),.001)
+				metrics.render_gpu_ms=snappedf(RenderingServer.viewport_get_measured_render_time_gpu(measured_view),.001)
+			var times:={}
+			for key in stages:times[key]=snappedf(stages[key]*.001,.001)
+			pending.append({"utc_ms":int(Time.get_unix_time_from_system()*1000),"frame":maxi(0,Engine.get_process_frames()-1),
+				"frame_ms":snappedf(elapsed*.001,.001),"baseline_ms":snappedf(normal*.001,.001),
+				"stages_ms":times,"calls":calls.duplicate(),"scene":metrics,
+				"draw_calls":int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)),
+				"primitives":int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)),
+				"nodes":int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)),
+				"focused":DisplayServer.window_is_focused(),"renderer":RenderingServer.get_current_rendering_method()})
+	if normal==0.:normal=minf(elapsed,16667.)
+	else:normal=lerpf(normal,minf(elapsed,normal*1.5),.04)
+	stages.clear()
+	calls.clear()
+	if now<next_flush:return
+	if write_task>=0:
+		if not WorkerThreadPool.is_task_completed(write_task):return
+		WorkerThreadPool.wait_for_task_completion(write_task)
+		write_task=-1
+	if not pending and not actions:return
+	if skipped:
+		pending.back().additional_frames=skipped
+		pending.back().additional_peak_ms=peak*.001
+		skipped=0
+		peak=0
+	write_task=WorkerThreadPool.add_task(_write_batch.bind(pending,actions))
+	pending=[]
+	actions=[]
+	next_flush=now+500000
+
+static func _write_batch(frames:Array[Dictionary],replies:Array[Dictionary]) -> void:
+	if frames:_write(PATH,frames)
+	if replies:_write(ACTION_PATH,replies)
+
+static func _write(destination:String,batch:Array[Dictionary]) -> void:
+	var path:=ProjectSettings.globalize_path(destination)
+	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+	var file:=FileAccess.open(path,FileAccess.READ_WRITE if FileAccess.file_exists(path) else FileAccess.WRITE)
+	if not file:return
+	if file.get_length()>=MAX_BYTES:
+		file.close()
+		if FileAccess.file_exists(path+".1"):DirAccess.remove_absolute(path+".1")
+		if DirAccess.rename_absolute(path,path+".1")!=OK:return
+		file=FileAccess.open(path,FileAccess.WRITE)
+		if not file:return
+	file.seek_end()
+	for event in batch:file.store_line(JSON.stringify(event))
+	file.close()

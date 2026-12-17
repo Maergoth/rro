@@ -1,0 +1,109 @@
+extends Control
+## Lightweight property illustrations. Browsing never opens an interior viewport.
+var kind:String
+const GRASS:=Color("8bd286")
+const TRIM:=Color("fff5d3")
+const GLASS:=Color("377496")
+const ROOF:=Color("39678a")
+
+static func place(parent:Control,bounds:Rect2,listing:Dictionary) -> void:
+	var art:=new()
+	art.kind=listing.get("listingId",listing.id)
+	art.mouse_filter=MOUSE_FILTER_IGNORE
+	parent.add_child(art)
+	art.position=bounds.position
+	art.size=bounds.size
+
+func point(x:float,z:float,y:float=0.) -> Vector2:
+	return Vector2(82+9*x-8*z,38+4*x+4*z-y)
+
+func face(points:PackedVector2Array,color:Color) -> void:
+	draw_colored_polygon(points,color)
+	points.append(points[0])
+	draw_polyline(points,color,.65,true)
+
+func box(x:float,z:float,w:float,d:float,h:float,color:Color,y:=0.) -> void:
+	var a:=point(x,z+d,y+h)
+	var b:=point(x+w,z+d,y+h)
+	var c:=point(x+w,z,y+h)
+	var drop:=Vector2(0,h)
+	if h>0:
+		face([a,b,b+drop,a+drop],color.darkened(.08))
+		face([b,c,c+drop,b+drop],color.darkened(.29))
+	face([a,b,c,point(x,z,y+h)],color)
+
+func tree(x:float,z:float,r:float) -> void:
+	var center:=point(x,z,r*1.55)
+	box(x-.15,z-.15,.3,.3,r*1.5,Color("8d6553"))
+	draw_circle(center,r,Color("278f7d"),true,-1,true)
+	draw_circle(center-Vector2(.15,.28)*r,.76*r,Color("49be80"),true,-1,true)
+	draw_circle(center-Vector2(.3,.5)*r,.44*r,Color("94de80"),true,-1,true)
+
+func wing(x:float,z:float,w:float,d:float,floors:int,paint:Color,roof:Color,peaked:bool,door:=true) -> void:
+	var h:=floors*17.
+	box(x,z,w,d,h,paint)
+	for story in floors:
+		var y:=story*17.
+		var panes:=roundi(w/1.85)
+		for i in panes:
+			var left:=x+(i+.5)*w/panes-.54
+			if door and i==floori(panes*.5) and story==0:
+				box(left-.18,z+d,1.44,.16,13,TRIM)
+				box(left,z+d+.18,1.08,.1,12,Color("994f3f"))
+				box(left-.46,z+d+.1,2,.85,1.6,roof,13)
+				draw_circle(point(left+.75,z+d+.33,5),.7,TRIM)
+			else:
+				box(left-.13,z+d,1.34,.11,9,TRIM,y+4)
+				box(left,z+d+.14,1.08,.07,7,GLASS,y+5)
+				box(left,z+d+.22,.44,.03,7,Color("7bcadd"),y+5)
+		for i in floori(d/1.6):
+			box(x+w,z+.45+i*1.6,.12,.88,8,GLASS,y+4)
+		box(x-.1,z-.08,w+.2,d+.22,1.4,TRIM,y+16)
+	if not peaked:
+		box(x-.26,z-.26,w+.52,d+.52,2.7,roof,h+1.4)
+		box(x+.42,z+.42,w-.84,d-.84,1,roof.lightened(.18),h+4.1)
+		return
+	var ridge:=point(x+w*.5,z+d+.36,h+15)
+	var end:=point(x+w+.38,z+d+.36,h+1)
+	var eave:=point(x+w+.38,z-.36,h+1)
+	face([ridge,point(x-.38,z+d+.36,h+1),end],paint)
+	face([ridge,end,eave,point(x+w*.5,z-.36,h+15)],roof)
+	draw_polyline([point(x-.38,z+d+.36,h+1),ridge,end],roof.darkened(.24),3,true)
+	draw_circle(point(x+w*.5,z+d+.36,h+6),2.6,GLASS,true,-1,true)
+
+func _draw() -> void:
+	draw_set_transform(Vector2.ZERO,0,size/Vector2(180,122))
+	box(0,0,10,9,4,Color("57a883"),-5)
+	box(0,0,10,9,1,GRASS,-1)
+	tree(.85,2.3,9)
+	tree(1.25,1.35,13)
+	if kind!="plot":
+		box(4.3,6,1.8,3,0,TRIM)
+	match kind:
+		"studio":
+			wing(2,1.8,6,5,1,TRIM,Color("259b94"),false)
+			box(3,2.5,1.8,1.6,4,Color("9fb3c0"),22)
+		"loft":
+			wing(1.6,1.5,6.8,5,2,Color("f3ac78"),ROOF,false)
+			box(2.6,2.2,3.8,1.8,4,GLASS,39)
+		"cottage":
+			wing(2,1.45,6,5.2,1,TRIM,Color("ce624b"),true)
+		"townhouse":
+			wing(1.6,1.5,3.35,5,2,Color("edaa81"),ROOF,true,false)
+			wing(4.95,1.5,3.35,5,2,Color("ffe3a1"),ROOF,true)
+		"estate":
+			wing(.8,1.7,8.4,3.9,2,TRIM,ROOF,false,false)
+			wing(2.9,4,4.2,3.3,2,Color("f1b37c"),ROOF,true)
+			box(3.4,7.4,3.2,.8,1.6,TRIM)
+		"plot":
+			box(1.5,1.4,7,6,0,Color("ebd199"))
+			for i in 8:draw_line(point(1.5+i,1.4),point(1.5+i,7.4),TRIM,1,true)
+			for i in 7:draw_line(point(1.5,1.4+i),point(8.5,1.4+i),TRIM,1,true)
+			box(5,7,.32,.32,21,ROOF)
+			box(3.4,7,3.5,.3,12,Color("0d9185"),12)
+			draw_polyline([point(4.2,7.4,17),point(5.2,7.4,22),point(6.2,7.4,17)],TRIM,2,true)
+			box(4.65,7.36,1.1,.2,4,TRIM,14)
+	tree(1.3,7.5,7.5)
+	tree(9.2,4.1,10)
+	tree(8.6,7.3,6.2)
+	tree(7.7,7.8,4.8)

@@ -3,7 +3,7 @@ import test from "node:test";
 import {loadContent} from "../dist/server/content.js";
 import {createDatabase} from "../dist/server/database.js";
 import {getLayout} from "../dist/server/layout-service.js";
-import {collisionMap} from "../dist/server/movement.js";
+import {collisionMap,walk} from "../dist/server/movement.js";
 import {addWaste,emptyCan,trashCans,trashCounts} from "../dist/server/trash-cans.js";
 
 const registry=loadContent();
@@ -43,9 +43,15 @@ test("starter kitchen bins and tied bags have different open floor cells beyond 
     const layout=getLayout(db,registry,id,false);
     const bins=trashCans(db,id,layout,registry);
     const map=collisionMap(layout,registry);
+    const live=collisionMap(layout,registry,bins);
+    assert.equal(live.boxes.length,map.boxes.length+3);
     assert.deepEqual(bins.map(b=>b.id),["sink","prep","pass"]);
     const occupied=new Set();
     for(const b of bins){
+      for(const [dx,dy] of [[0,1],[0,-1],[1,0],[-1,0]]){
+        const p=walk(live,b.x-dx,b.y-dy,dx,dy,40);
+        assert.ok(Math.hypot(p.x-b.x,p.y-b.y)>=.63);
+      }
       for(const [x,y] of [[b.x,b.y],[b.bagX,b.bagY]]){
         if(x===undefined)continue;
         assert.ok(!occupied.has(x+"/"+y));

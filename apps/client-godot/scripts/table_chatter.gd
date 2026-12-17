@@ -4,6 +4,7 @@ extends RefCounted
 const BANK:="res://assets/sound/guests/murmurs.bank"
 const TAKES:=8
 const CAST:=6
+signal turn(members:Array,seat:int,duration:float)
 var clips:Array[AudioStreamOggVorbis]=[]
 var tables:Dictionary={}
 var mixer:Node
@@ -25,9 +26,14 @@ func _load_bank() -> void:
 
 func _scan(view) -> void:
 	var occupied:={}
-	for guest in view.diners.guests.values():
+	var members:={}
+	for id in view.diners.guests:
+		var guest:Dictionary=view.diners.guests[id]
 		if guest.leaving or guest.sit<.7 or not guest.table:continue
-		if not occupied.has(guest.table):occupied[guest.table]=[]
+		if not occupied.has(guest.table):
+			occupied[guest.table]=[]
+			members[guest.table]=[]
+		members[guest.table].append(id)
 		occupied[guest.table].append(guest.actor.position+Vector3.UP*1.05)
 	for player in view.actors.values():
 		if not player.has("seat"):continue
@@ -45,11 +51,12 @@ func _scan(view) -> void:
 			# The slider must stay effective even with the ear against the
 			# speaker. Use a bounded rolloff below, with 3D panning here.
 			speaker.attenuation_model=AudioStreamPlayer3D.ATTENUATION_DISABLED
-			speaker.panning_strength=.78
+			speaker.panning_strength=1.3
 			view.room.add_child(speaker)
 			tables[key]={"speaker":speaker,"voice":rng.randi_range(0,CAST-1),
 				"next":rng.randf_range(.35,2.8),"seat":-1,"last":-1,"gain":0.}
 		tables[key].seats=occupied[key]
+		tables[key].members=members.get(key,[])
 
 func update(view,delta:float) -> void:
 	if not is_instance_valid(mixer):
@@ -66,12 +73,18 @@ func update(view,delta:float) -> void:
 	var listening:=is_instance_valid(view.get_tree().get_first_node_in_group("guest_dialogue"))
 	duck=move_toward(duck,.105 if listening else 1.,delta*(9. if listening else 1.4))
 	var mix:=float(mixer.level("effects",1.))
-	var density:=1./sqrt(maxf(1.,tables.size()*.35))
+	# Base the crowd mix on nearby voices. Far-away seats should not drown
+	# out or turn down the conversation immediately beside the listener.
+	var nearby:=0.
+	for state in tables.values():
+		var seats:Array=state.seats
+		var seat:Vector3=seats[clampi(state.seat,0,seats.size()-1)]
+		nearby+=1./(1.+.14*seat.distance_squared_to(view.lens.position))
+	var density:=1./sqrt(maxf(1.,nearby*.48))
 	for state in tables.values():
 		var speaker:AudioStreamPlayer3D=state.speaker
-		if mix<=-79.:
-			speaker.stop()
-			continue
+		var muted:=mix<=-79.
+		if muted and speaker.playing:speaker.stop()
 		if not speaker.playing:
 			state.next-=delta
 			if state.next>0.:continue
@@ -83,9 +96,17 @@ func update(view,delta:float) -> void:
 			state.last=take
 			speaker.stream=clips[take]
 			speaker.pitch_scale=rng.randf_range(.94,1.06)
-			state.gain=rng.randf_range(.17,.27) if count>1 else .13
+			state.gain=rng.randf_range(.29,.46) if count>1 else .22
 			state.next=rng.randf_range(4.,9.) if count==1 else rng.randf_range(.25,1.2) if rng.randf()<.55 else rng.randf_range(2.,5.5)
+			var duration:float=speaker.stream.get_length()/speaker.pitch_scale
+			if state.members.size()>1:turn.emit(state.members,state.seat,duration)
+			# Keep the social rhythm when sound effects are muted.
+			if muted:
+				state.next+=duration
+				continue
 			speaker.play()
+		# Follow the speaking seat, including a table being joined or moved.
+		speaker.position=state.seats[clampi(state.seat,0,state.seats.size()-1)]
 		var distance_squared:=speaker.position.distance_squared_to(view.lens.position)
-		var level:float=state.gain*duck*density/(1.+.075*distance_squared)
+		var level:float=state.gain*duck*density/(1.+.16*maxf(0.,distance_squared-1.))
 		speaker.volume_db=maxf(-80.,mix+linear_to_db(level))

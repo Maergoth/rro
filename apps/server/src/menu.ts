@@ -1,8 +1,9 @@
 import { ApiError, type Database } from "./types.js";
 import {transaction} from "./database.js";
 import {recordMenuUpkeep} from "./menu-upkeep.js";
-import {boardDraft,customize,defaultDressings,dressingChoices,menuOffersDressings,menuVariety,type ActiveMenu,type Board} from "./menu-board.js";
-import {houseMenu} from "./house-menu.js";
+import {barRecipe} from "./bar-stock.js";
+import {boardDraft,catalog,customize,defaultDressings,dressingChoices,menuOffersDressings,menuVariety,recipeItem,type ActiveMenu,type Board} from "./menu-board.js";
+import {activeEntrees,houseMenu,houseTargets,signatureIds} from "./house-menu.js";
 
 import {bands,type PriceBand} from "./menu-demand.js";
 
@@ -40,10 +41,10 @@ function cooking(...stages:["grill"|"baste"|"onion",number][]){
 // These are promises to the table. Actual heat, prep and finishing times
 // depend on the selected dish, cut and cook, independently of service pace.
 export const coursePace = {smallPlate:8*60,main:15*60} as const;
-export const mains = [
+const signatures = [
   { id:"house",label:"House burger",targetSeconds:coursePace.main,cents:0,kind:"main",weight:70,...cooking(["grill",480]),
     protein:"beef" as const,grillRate:8,cut:"Burger",side:"Fries",garnish:[0],sear:1480,crust:"Golden crust",
-    method:"Slice the tomato. Turn the patty a quarter turn and match the requested finish." },
+    method:"Slice the tomato. Flip the patty once and match the requested finish." },
   { id:"special",label:"Butter-basted steak",targetSeconds:coursePace.main,cents:800,kind:"main",weight:22,...cooking(["grill",480],["baste",60]),
     protein:"beef" as const,grillRate:4.2,cut:"Steak",side:"Roasted potatoes",garnish:[0,1],sear:1900,crust:"Deep sear",
     method:"Prep tomato and basil. Crosshatch the steak, then spoon butter over it three times." },
@@ -51,6 +52,15 @@ export const mains = [
     protein:"beef" as const,grillRate:5,cut:"Steak",side:"Seasonal vegetables",garnish:[2,3,1],sear:1120,crust:"Light sear",
     method:"Prep onion, cheese and basil. Sear, baste three times and finish the caramelized onions with a half turn." },
 ];
+// A recipe can be sold alongside another that uses the same cooking
+// sequence. Keep the preparation template but carry its own ID to the bill.
+export const mains=signatures.concat(catalog.filter(item=>item.kind==="main" && !item.original).map(item=>{
+  const base=signatures.find(main=>main.id===item.base)!;
+  return {...base,id:item.id,label:item.label,weight:item.weight,cents:item.priceCents,cut:item.label,
+    method:item.label,heatSeconds:item.stageSeconds,
+    side:sides.find(side=>side.id===item.defaultSideId)?.label??base.side};
+}));
+export const maxEntrees=18;
 // Keep the first three illustration indices stable. The roll uses only the
 // enabled weights. Each measured ingredient occupies one station step.
 export const drinks = [
@@ -103,7 +113,7 @@ const tastingStarter={
   protein:null,grillRate:4,label:"Grilled tomato",targetSeconds:coursePace.smallPlate,cut:"Grilled tomato",side:"",...starterHeat,
   phaseCounts:{...starterHeat.phaseCounts,inspect:1},
   garnish:[0],sear:1450,crust:"Golden crust",
-  method:"Slice the tomato, turn it a quarter turn, then flip when golden.",
+  method:"Slice the tomato and cook until golden.",
 };
 // The position is for display. The plate type travels with a ticket so
 // in-flight orders from saves which served tomato last can finish unchanged.
@@ -117,9 +127,9 @@ export function courseDish(menuId:unknown,course:unknown,tomato?:unknown){
 const ids = mains.map(dish => dish.id);
 const drinkIds = drinks.map(drink => drink.id);
 
-function menuChoices(active:string[],enabledStarters:string[]) {
+function menuChoices(active:string[],enabledStarters:string[],enabledMains:string[]) {
   const available=sides.filter(side=>active.includes(side.id));
-  return mains.map(main=>{
+  return mains.filter(main=>signatureIds.includes(main.id) || enabledMains.includes(main.id)).map(main=>{
     const paired=main.id==="tasting" && enabledStarters.includes("tomato");
     const dish={...main,label:main.id==="tasting" && !paired?"Onion steak":main.label,
       side:(available.find(side=>side.label===main.side)??available[0]!).label};
@@ -128,16 +138,18 @@ function menuChoices(active:string[],enabledStarters:string[]) {
   });
 }
 
-function menuItems(activeSides:string[],activeStarters:string[],board:Board){
+function menuItems(activeSides:string[],activeStarters:string[],board:Board,enabledMains:string[]){
   const sideChoices=sides.map(s=>customize(s,board));
-  const choices=menuChoices(activeSides,activeStarters).map(main=>{
+  const choices=menuChoices(activeSides,activeStarters,enabledMains).map(main=>{
     const slot=sides.findIndex(s=>main.side===s.label);
     const choice=customize(main,board);
     return {...choice,side:sideChoices[slot]?.label??main.side,
       ...(choice.firstCourse?{firstCourse:customize({...choice.firstCourse,id:"tomato"},board),
       secondCourse:customize(choice.secondCourse!,board)}:{})};
   });
-  return {choices,starterChoices:starters.map(s=>customize(s,board)),dessertChoices:desserts.map(d=>customize(d,board)),
+  const dailySales=Object.fromEntries([...choices.map(c=>c.id),...starterIds,...dessertIds,...sideIds,...drinkIds]
+    .map(slot=>[slot,board.dailySales?.[slot]??10]));
+  return {choices,dailySales,starterChoices:starters.map(s=>customize(s,board)),dessertChoices:desserts.map(d=>customize(d,board)),
     drinkChoices:drinks.map(d=>customize(d,board)),sideChoices,variations:board.variations,prices:board.prices,
     dressings:board.dressings??[...defaultDressings],dressingChoices};
 }
@@ -146,18 +158,33 @@ function describeMenu<T extends ActiveMenu>(menu:T){
   return {...menu,offersDressings:menuOffersDressings(menu),...menuVariety(menu)};
 }
 
-export function restaurantMenu(db: Database, restaurantId: string) {
-  const row = db.prepare(`SELECT r.id,r.is_npc,r.concept,m.mains_json, m.drinks_json, m.sides_json, m.starters_json, m.desserts_json, m.bulk, m.pricing, m.board_json
+export function restaurantMenu(db: Database, restaurantId: string, workingBar=true) {
+  const row = db.prepare(`SELECT r.id,r.is_npc,r.concept,r.build_width,m.mains_json, m.drinks_json, m.sides_json, m.starters_json, m.desserts_json, m.bulk, m.pricing, m.board_json
     FROM restaurants r LEFT JOIN restaurant_menus m ON m.restaurant_id = r.id
     WHERE r.id = ? AND r.status = 'active'`).get(restaurantId);
   if (!row) throw new ApiError(404, "Restaurant not found.");
   const activeSides=row.sides_json?JSON.parse(String(row.sides_json)) as string[]:[...sideIds];
   const activeStarters=row.starters_json?JSON.parse(String(row.starters_json)) as string[]:[...starterIds];
+  let board=houseMenu(row);
+  const active=activeEntrees(row,board);
+  if(active.length>signatureIds.length && (!row.mains_json || row.mains_json===JSON.stringify(signatureIds)))
+    board={...board,dailySales:{...board.dailySales,...houseTargets(active,board)}};
+  if(!workingBar){
+    // Keep the saved board intact. Each substitute belongs to its recipe slot.
+    const variations={...board.variations},prices={...board.prices};
+    for(const slot of drinkIds){
+      if(!barRecipe(variations[slot]??slot))continue;
+      if(slot==="sunset")variations[slot]="sunrise";
+      else delete variations[slot];
+      if(prices[slot]!==0)delete prices[slot];
+    }
+    board={...board,variations,prices};
+  }
   return describeMenu({
-    mains: row.mains_json ? JSON.parse(String(row.mains_json)) as string[] : [...ids],
+    mains:active,
     bulk: Boolean(row.bulk),
     pricing:(row.pricing??"standard") as PriceBand,
-    ...menuItems(activeSides,activeStarters,houseMenu(row)),
+    ...menuItems(activeSides,activeStarters,board,active),
     starters:activeStarters,
     starterTargetSeconds:coursePace.smallPlate,
     desserts:row.desserts_json?JSON.parse(String(row.desserts_json)) as string[]:[...dessertIds],
@@ -186,9 +213,9 @@ export function menuDraft(db: Database, restaurantId: string, characterId: strin
     if (!lead) throw new ApiError(403, "Only the owner or a manager or chef on duty can change this menu.");
   }
   const selected = body.mains;
-  if (!Array.isArray(selected) || !selected.length || selected.length > ids.length ||
+  if (!Array.isArray(selected) || !selected.length || selected.length > maxEntrees ||
       new Set(selected).size !== selected.length || selected.some(id => !ids.includes(id))) {
-    throw new ApiError(400, "Pick at least one available main and list each main only once.");
+    throw new ApiError(400, `Choose 1 to ${maxEntrees} different entrées.`);
   }
   if (typeof body.bulk !== "boolean") throw new ApiError(400, "Choose whether to allow double orders.");
   const active = ids.filter(id => selected.includes(id));
@@ -208,9 +235,12 @@ export function menuDraft(db: Database, restaurantId: string, characterId: strin
   const activeSides=sideIds.filter(id=>requested.includes(id));
   const activeStarters=optionalCourse(body.starters,current.starters,starterIds,"starter");
   const activeDesserts=optionalCourse(body.desserts,current.desserts,dessertIds,"dessert");
+  const board=boardDraft(current,body);
+  if(new Set(active.map(id=>recipeItem(id,board)!.id)).size!==active.length)
+    throw new ApiError(400,"List each entrée only once.");
   return describeMenu({...current,mains:active,drinks:drinkIds.filter(id=>beverages.includes(id)),sides:activeSides,
     starters:activeStarters,desserts:activeDesserts,
-    ...menuItems(activeSides,activeStarters,boardDraft(current,body)),bulk:body.bulk,pricing:pricing as PriceBand});
+    ...menuItems(activeSides,activeStarters,board,active),bulk:body.bulk,pricing:pricing as PriceBand});
 }
 
 export function setMenu(db: Database, restaurantId: string, characterId: string, body: Record<string, unknown>) {
@@ -223,14 +253,14 @@ export function setMenu(db: Database, restaurantId: string, characterId: string,
         bulk=excluded.bulk,pricing=excluded.pricing,board_json=excluded.board_json`)
       .run(restaurantId,JSON.stringify(menu.mains),JSON.stringify(menu.drinks),JSON.stringify(menu.sides),
         JSON.stringify(menu.starters),JSON.stringify(menu.desserts),Number(menu.bulk),menu.pricing,
-        JSON.stringify({variations:menu.variations,prices:menu.prices,dressings:menu.dressings}));
+        JSON.stringify({variations:menu.variations,prices:menu.prices,dressings:menu.dressings,dailySales:menu.dailySales}));
     recordMenuUpkeep(db,restaurantId,menu);
     return menu;
   });
 }
 
 export function drawOrder(db: Database, restaurantId: string, menu=restaurantMenu(db,restaurantId)) {
-  const available = mains.filter(dish => menu.mains.includes(dish.id));
+  const available = menu.choices.filter(dish => menu.mains.includes(dish.id));
   let roll = Math.floor(Math.random() * available.reduce((sum, dish) => sum + dish.weight, 0));
   for (const dish of available) {
     if (roll < dish.weight) {

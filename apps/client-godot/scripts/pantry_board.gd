@@ -1,6 +1,7 @@
 extends Control
 ## Bulk prep uses the same ingredient illustrations and swipes as a live
 ## ticket. Forecasts and clocks come from the same lots that feed service.
+const Goal=preload("res://scripts/prep_target.gd")
 const UI=preload("res://scripts/atlas_ui.gd")
 const INK:=Color("103e5d")
 const SEA:=Color("007b77")
@@ -12,6 +13,7 @@ var game
 var board:=preload("res://scripts/kitchen_games.gd").new()
 var tiles: Dictionary={}
 var lots: Dictionary={}
+var plans:Dictionary={}
 var selected:=""
 var pending:=""
 var receipt: Dictionary={}
@@ -31,10 +33,11 @@ func setup(host,counter: Label) -> void:
 	for key in MEALS:
 		var tile:=UI.button(self,Rect2(tiles.size()*257,0,246,110),"",select.bind(key))
 		tiles[key]=tile
-		UI.text(tile,Rect2(16,7,130,32),key.capitalize(),22,INK,820).name="Title"
-		UI.text(tile,Rect2(105,9,125,28),"",17,SEA,790,HORIZONTAL_ALIGNMENT_RIGHT).name="Ready"
-		UI.text(tile,Rect2(16,40,217,28),"",16,MID,670).name="Stock"
-		UI.text(tile,Rect2(16,69,215,28),"",16,MID,710).name="Life"
+		UI.text(tile,Rect2(16,3,130,32),key.capitalize(),22,INK,820).name="Title"
+		UI.text(tile,Rect2(105,5,125,28),"",17,SEA,790,HORIZONTAL_ALIGNMENT_RIGHT).name="Ready"
+		UI.text(tile,Rect2(16,32,226,24),"",15,SEA,810).name="Target"
+		UI.text(tile,Rect2(16,55,217,24),"",16,MID,670).name="Stock"
+		UI.text(tile,Rect2(16,78,215,24),"",16,MID,710).name="Life"
 		tile.tooltip_text=MEALS[key]
 	UI.place(self,board,Rect2(97,125,960,460))
 	board.scale=Vector2(.86,.86)
@@ -57,16 +60,19 @@ func first_pack() -> String:
 		if lots[key].whole>0:return key
 	return ""
 
-func update_stock(snapshot: Dictionary) -> void:
+func update_stock(snapshot: Dictionary) -> bool:
 	offset=int(snapshot.serverTime)-Time.get_ticks_msec()
 	var current: Dictionary={}
 	for row in snapshot.get("pantry",[]):current[row.ingredient]=row
-	if current==lots:return
+	var targets:Dictionary=snapshot.get("prepTargets",{}).get("ingredients",{})
+	if current==lots and targets==plans:return false
+	plans=targets
 	lots=current
 	if not pending and not receipt and (not selected or not lots.get(selected,{}).get("whole",0)):
 		if selected and board.cuts:problem="The crew used the last pack. Choose another ingredient."
 		start(first_pack())
 	if visible:render()
+	return true
 
 func select(key: String) -> void:
 	if pending or (board.cuts and not receipt):return
@@ -108,7 +114,8 @@ func update_clock() -> void:
 		if entry.expiring>0:
 			life.text=preload("res://scripts/freshness_clock.gd").expiry(entry.expiring,remaining)
 		life.add_theme_color_override("font_color",RED if preload("res://scripts/freshness_clock.gd").fading(entry,remaining) else MID)
-	details.text=("Used in   "+MEALS[selected]+"       ·       " if selected else "")+"Total trimmed or expired   %d"%wasted
+	details.text=Goal.details(plans.get(selected,{}))
+	if not details.text:details.text=("Used in   "+MEALS[selected]+"       ·       " if selected else "")+"Total trimmed or expired   %d"%wasted
 
 func render() -> void:
 	for key in lots:
@@ -121,6 +128,8 @@ func render() -> void:
 		tile.add_theme_stylebox_override("disabled",style)
 		tile.disabled=entry.whole<=0 or not pending.is_empty() or (not board.cuts.is_empty() and not receipt)
 		tile.get_node("Stock").text="%d pack%s  ·  %d wasted"%[entry.whole,"" if entry.whole==1 else "s",entry.wasted]
+		Goal.update(tile.get_node("Target"),plans.get(key,{}))
+		tile.tooltip_text=Goal.details(plans[key]) if plans.has(key) else MEALS[key]
 		tile.get_node("Ready").text="%d ready"%entry.portions
 	update_clock()
 	next.visible=not receipt.is_empty() and not first_pack().is_empty()
@@ -128,22 +137,24 @@ func render() -> void:
 	result.size.x=765 if next.visible else 1010
 	if not selected:
 		progress.text="No packs"
-		result.text=problem if problem else "Fresh portions go straight to the next matching order."
-		hint.text="The cook slices any missing ingredients to order."
+		result.text=problem if problem else "Check the produce drawer for ready portions."
+		hint.text="Slice to order when an ingredient runs out."
 	elif receipt:
-		progress.text="%d%% quality"%receipt.quality
-		result.text="%d %s portions ready   ·   %d trimmed"%[receipt.portions,selected,receipt.trim]
+		progress.text="3 of 3"
+		result.text="%d %s added to the drawer   ·   %d trimmed"%[receipt.portions,selected,receipt.trim]
+		if receipt.get("overflow"):
+			result.text="%d to drawer   ·   %d to walk-in   ·   %d trimmed"%[receipt.portions-receipt.overflow,receipt.overflow,receipt.trim]
+		if receipt.get("date"):result.text+="   ·   "+str(receipt.date)
 		hint.text=preload("res://scripts/work_scores.gd").reward(receipt)
-		if receipt.get("edition"):hint.text+="   ·   Prep score +%d"%receipt.edition
 		if receipt.growth.rankUp:hint.text+="   ·   +1 skill point"
 	elif pending:
 		progress.text="3 of 3"
-		result.text="Stocking the prep counter…"
+		result.text="Stocking the produce drawer…"
 		hint.text=""
 	else:
 		progress.text="Swipe %d of 3"%mini(3,board.cuts.size()+1)
 		result.text=problem if problem else "Swipe between the dots on each %s guide."%selected
-		hint.text="85% quality yields 5 portions. Sliced ingredients age twice as fast."
+		hint.text="Clean cuts yield up to five portions. Each ingredient gets one dated pan per day."
 
 func submit(points: Array) -> void:
 	if not selected or pending:return

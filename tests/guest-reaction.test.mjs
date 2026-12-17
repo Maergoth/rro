@@ -6,9 +6,11 @@ import {createDatabase} from "../dist/server/database.js";
 import {loadContent} from "../dist/server/content.js";
 import {foundRestaurant} from "../dist/server/layout-service.js";
 import {setMenu} from "../dist/server/menu.js";
-import {visualChallenge} from "../dist/server/visual-tasks.js";
+import {visualChallenge,judgeStep} from "../dist/server/visual-tasks.js";
+import {newPreferences} from "../dist/server/table-conversation.js";
+import {matchPercent} from "../dist/server/work-assessment.js";
 import {ServiceAfterPrep} from "./serving.mjs";
-import {visualAnswer} from "./visual-inputs.mjs";
+import {visualAnswer,greetingPicks} from "./visual-inputs.mjs";
 
 const registry=loadContent();
 
@@ -39,28 +41,83 @@ function setup(t){
     return send("task.action",{taskId:task.id,phase:row.phase_index,inputs});
   }
   assert.equal(play("host-busser-arrival-dialogue").guestMistake,undefined);
-  return {partyId,play};
+  const mood=()=>db.prepare("SELECT satisfaction FROM parties WHERE id=?").get(partyId).satisfaction;
+  return {partyId,play,mood};
 }
 
+test("guests react to two distinct lines in either order and mixed reactions cancel out",()=>{
+  const patterns=new Set();
+  for(let i=0;i<128;i++){
+    const id="greeting-"+i,guestVoice=newPreferences(id,"T1",["fries"],false);
+    const task={id,party_id:id,activity_id:"server-contextual-greeting",owner_role_id:"server",phase_index:0};
+    const context={conversation:true,guestVoice,offeredDrinks:["soda"],drinkId:"soda"};
+    const trial=visualChallenge(task,context),round=trial.conversation.greeting;
+    assert.deepEqual(round,visualChallenge(task,context).conversation.greeting);
+    assert.ok(!("intensities" in round));
+    assert.equal(round.approaches[guestVoice.favorite].preference,2);
+    assert.deepEqual(round.approaches.map(a=>a.preference).sort((a,b)=>a-b),[-2,-1,1,2]);
+    patterns.add(round.approaches.map(a=>a.preference).join(","));
+    const play=picks=>judgeStep(trial,picks,0,0);
+    const best=greetingPicks(round),worst=greetingPicks(round,0);
+    assert.deepEqual(play(best),play(trial.sequence));
+    assert.ok(play(best).rapport>=65 && play(worst).rapport<=35);
+    assert.equal(matchPercent(trial,best,play(best)),100);
+    assert.equal(matchPercent(trial,worst,play(worst)),0);
+    assert.deepEqual(play(best),play(best.toReversed()));
+    for(const yes of best)for(const no of worst) {
+      assert.equal(play([yes,no]).rapport,50);
+      assert.equal(play([no,yes]).accuracy,50);
+    }
+    for(const invalid of [[best[0]],[best[0],best[0]],[...best,...worst],[0,0],[0,4],[1.5,3],["unknown",best[1]],null])
+      assert.throws(()=>play(invalid),/two different lines/);
+  }
+  assert.equal(patterns.size,8);
+});
+
+test("reading the guest well boosts satisfaction before drinks",t=>{
+  const {play,mood}=setup(t);
+  const before=mood();
+  const tone=play("server-contextual-greeting",(_,trial)=>greetingPicks(trial.conversation.greeting));
+  assert.ok(tone.greetingSatisfaction>0);
+  assert.equal(mood(),before+tone.greetingSatisfaction-1,"the first visit still costs one point");
+  assert.equal(tone.outcome,"They light up.");
+});
+
 test("a sour greeting and wrong drink cut to the actual speakers",t=>{
-  const {partyId,play}=setup(t);
-  const tone=play("server-contextual-greeting",([choice])=>[(choice+2)%4,-1,-1]);
+  const {partyId,play,mood}=setup(t);
+  const before=mood();
+  const tone=play("server-contextual-greeting",(_,trial)=>greetingPicks(trial.conversation.greeting,0));
+  assert.equal(tone.success,true,"an awkward welcome still finishes the greeting");
+  assert.ok(tone.rapport<=35 && tone.greetingSatisfaction<0);
+  assert.equal(mood(),before+tone.greetingSatisfaction-1,"the first visit still costs one point");
   assert.deepEqual(tone.guestMistake,{partyId,seat:1,kind:"greeting"});
-  const drink=play("server-contextual-greeting",([choice],trial)=>{
+  const drink=play("server-contextual-greeting",([choice,detail],trial)=>{
+    assert.equal(trial.conversation.rapport,tone.rapport);
+    assert.equal(trial.conversation.reaction,"They look away.");
     assert.equal(trial.conversation.speaker.seat,2);
     assert.equal(trial.conversation.choices.length,2);
-    return [1-choice,-1,-1];
+    return [1-choice,detail,-1];
   });
   assert.deepEqual(drink.guestMistake,{partyId,seat:2,kind:"order"});
 });
 
 test("neutral tone, correct recall and successful pour do not trigger a cut, wrong seat does",t=>{
   const {partyId,play}=setup(t);
-  const tone=play("server-contextual-greeting",([choice])=>[(choice+1)%4,-1,-1]);
+  const tone=play("server-contextual-greeting",(_,trial)=>greetingPicks(trial.conversation.greeting,50));
+  assert.equal(tone.rapport,50);
+  assert.equal(tone.greetingSatisfaction,0);
   assert.equal(tone.outcome,"They nod politely.");
   assert.equal(tone.guestMistake,undefined);
   assert.equal(play("server-contextual-greeting").guestMistake,undefined);
-  assert.equal(play("server-beverage-discovery").guestMistake,undefined);
+  // Soda takes one pour. The berry cooler needs all three layers before
+  // a seat handoff exists.
+  for(let layer=0; ;layer++){
+    assert.ok(layer<3,"The drink should be ready after its last layer");
+    const pour=play("server-beverage-discovery");
+    assert.equal(pour.guestMistake,undefined);
+    assert.equal(pour.success,true);
+    if(pour.completed)break;
+  }
   const wrong=play("server-delivery-seat-match",seats=>{
     assert.deepEqual(seats,[2]);
     return [1];

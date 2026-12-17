@@ -1,0 +1,77 @@
+import {furnishings,homeFloors,type HomeLayout} from "./home-layout.js";
+import {chunkSize,location,width,depth} from "./district-lots.js";
+import type {Database} from "./types.js";
+
+const catalog=new Map(furnishings.map(def=>[def.id,def]));
+const sides=["north","east","south","west"];
+
+// The four elevations are public. Only residents and people with access see
+// through the glass. Never include owner IDs, saved item IDs or occupancy.
+export function homeSnapshot(plan:HomeLayout,inside:boolean) {
+  const {width,height}=plan;
+  const levels=homeFloors(plan).map(level=>{
+    const windows:number[][]=[[],[],[],[]];
+    const walls:number[][]=[];
+    for(const w of level.walls){
+      if(w.openingType==="window"){
+        const side=sides.indexOf(w.edge);
+        windows[side]!.push(side%2?w.y:w.x);
+      }else if(inside&&w.openingType==="solid"){
+        if(w.edge==="east"&&w.x+1<width)walls.push([w.x+1,w.y,0,1]);
+        if(w.edge==="south"&&w.y+1<height)walls.push([w.x,w.y+1,1,0]);
+      }
+    }
+    for(const edge of windows)edge.sort((a,b)=>a-b);
+    if(!inside)return {windows};
+    // Encode contiguous stripes, including non-default bathroom and kitchen finishes.
+    const stripes:Array<[number,number,number,string]>=[];
+    for(const {x,y,surfaceId} of level.cells){
+      const last=stripes.at(-1);
+      if(last&&last[1]===y&&last[0]+last[2]===x&&last[3]===surfaceId)last[2]++;
+      else stripes.push([x,y,1,surfaceId]);
+    }
+    const pieces=level.objects.map(({x,y,rotation,definitionId})=>{
+      const def=catalog.get(definitionId)!;
+      const w=rotation%180?def.height:def.width,h=rotation%180?def.width:def.height;
+      return [definitionId,x+w/2,y+h/2,rotation,def.width,def.height];
+    });
+    return {windows,walls,stripes,pieces};
+  });
+  return {width,height,levels};
+}
+
+type Snapshot=ReturnType<typeof homeSnapshot>;
+type Cached={version:number;outside?:Snapshot;inside?:Snapshot};
+const caches=new WeakMap<Database,Map<string,Cached>>();
+
+// Project at most the same neighbourhood as the returned street chunks.
+// Key by the lease's site and committed revision. Cache hits skip the large
+// layout column entirely. No periodic refresh, home instance or schema change.
+export function nearbyFrontages(db:Database,region:string,visitor:string,now:number,center:{x:number;z:number}) {
+  const cache=caches.get(db)??new Map<string,Cached>();
+  caches.set(db,cache);
+  const result:Record<string,Snapshot>={};
+  const cx=Math.floor(Math.min(center.x,width-1)/chunkSize),cz=Math.floor(Math.min(center.z,depth-1)/chunkSize);
+  const columns=width/20,span=chunkSize/20;
+  const sites=db.prepare(`SELECT s.site_id, s.lot, h.version, s.character_id=? OR a.visitor_id IS NOT NULL AS allowed
+    FROM residential_sites s JOIN player_housing h ON h.character_id=s.character_id
+    LEFT JOIN home_access a ON a.owner_id=s.character_id AND a.visitor_id=? AND (a.invite_until IS NULL OR a.invite_until>?)
+    WHERE s.region_id=? AND s.lot BETWEEN ? AND ? AND (s.lot % ?) BETWEEN ? AND ?`).all(visitor,visitor,now,region,
+      (cz-1)*span*columns,(cz+2)*span*columns-1,columns,(cx-1)*span,(cx+2)*span-1);
+  const read=db.prepare(`SELECT h.layout_json FROM residential_sites s
+    JOIN player_housing h ON h.character_id=s.character_id WHERE s.site_id=?`);
+  for(const row of sites){
+    const p=location(Number(row.lot));
+    if(Math.abs(Math.floor(p.x/chunkSize)-cx)>1||Math.abs(Math.floor(p.z/chunkSize)-cz)>1)continue;
+    const site=String(row.site_id),version=Number(row.version);
+    let cached=cache.get(site);
+    if(!cached||cached.version!==version){
+      cached={version};
+      if(cache.size>=192)cache.delete(cache.keys().next().value!);
+      cache.set(site,cached);
+    }
+    const access=row.allowed?"inside":"outside";
+    result[site]=cached[access]??=homeSnapshot(JSON.parse(String(read.get(site)!.layout_json)),!!row.allowed);
+  }
+  return result;
+}

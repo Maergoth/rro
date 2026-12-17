@@ -280,9 +280,9 @@ func quote() -> void:
 	var price:=int(current.priceCents)
 	var down:=ceili(price/5.) if finance.button_pressed else price
 	var wallet:=int(session.character.cashCents)
-	summary.text="Wallet $%.2f    ·    Due now $%.2f    ·    Owner debt $%.2f    ·    Opening treasury $8,000\n"%[wallet/100.,down/100.,(price-down)/100.]
+	summary.text="Shared cash $%.2f    ·    Due now $%.2f    ·    Owner debt $%.2f    ·    Opening treasury $8,000\n"%[wallet/100.,down/100.,(price-down)/100.]
 	summary.text+="%.2f%% annual interest. Repay up to $250 each shift."%(session.career.aprBps/100.) if finance.button_pressed else "Clear obstacles individually as you build. The purchase price excludes clearing."
-	buy.text="Purchase and build" if wallet>=down else "Insufficient personal cash"
+	buy.text="Purchase and build" if wallet>=down else "Insufficient shared cash"
 	buy.disabled=not consent.button_pressed or wallet<down or region.disabled or not District.is_listed(site_region,site_index) or title_field.text.strip_edges().length()<3
 
 func submit() -> void:

@@ -17,6 +17,7 @@ var _spots := {}
 var _pins := {}
 var _walking := ""
 var _blocked := false
+var _first_person := false
 var _bar := Panel.new()
 var _menu := MenuButton.new()
 var _near: Button
@@ -42,9 +43,17 @@ func _ready() -> void:
 	resized.connect(place_badges)
 	hide()
 
+func enter_first_person() -> void:
+	# The interaction menu still checks spot IDs. No map pins are needed
+	# through a perspective lens, where some locations are behind the eye.
+	_first_person=true
+	_pins.clear()
+	_menu.get_popup().hide()
+	hide()
+
 func set_blocked(value: bool) -> void:
 	_blocked=value
-	visible=not _blocked and not _spots.is_empty()
+	visible=not _first_person and not _blocked and not _spots.is_empty()
 	if _blocked:_menu.get_popup().hide()
 
 func update_state(snapshot: Dictionary) -> void:
@@ -72,7 +81,8 @@ func update_state(snapshot: Dictionary) -> void:
 	if changed:
 		_spots=active
 		_sync_buttons()
-		place_badges()
+	if _first_person:return
+	if changed:place_badges()
 	visible=not _blocked and not _spots.is_empty()
 	if changed or walking_changed:
 		for id in badges:
@@ -131,17 +141,17 @@ func pick_marker(point: Vector2) -> bool:
 	return true
 
 func place_badges() -> void:
-	if not is_node_ready():return
-	var width := minf(size.x-24,600)
+	if not is_node_ready() or _first_person:return
+	var width := clampf(size.x-24,0.,600.)
 	_bar.size=Vector2(width,50)
 	_bar.position=Vector2((size.x-width)*.5,size.y-63).round()
 	_hint.position=Vector2(118,0)
-	_hint.size=Vector2(width-280,50)
+	_hint.size=Vector2(maxf(0.,width-280),50)
 	_near.position=Vector2(width-159,7)
 	_near.size=Vector2(152,36)
 	_pins.clear()
 	var occupied: Array[Rect2]=[]
-	var usable := Rect2(10,60,size.x-20,size.y-205)
+	var usable := Rect2(10,60,maxf(0.,size.x-20),maxf(0.,size.y-205))
 	var projected := {}
 	for id in _spots:
 		var spot: Dictionary=_spots[id]
@@ -162,7 +172,8 @@ func place_badges() -> void:
 		var approach := Vector2(_spots[id].x,_spots[id].y)
 		var feet: Vector2=project.call(approach,0.)
 		var head: Vector2=project.call(approach,1.96)
-		var actor := Rect2(head-Vector2(16,14),Vector2(32,feet.y-head.y+24))
+		# Perspective can invert the projected endpoints or tilt the axis.
+		var actor := Rect2(head,feet-head).abs().grow_individual(16.,14.,16.,10.)
 		var slot := _slot(pin,button.size,usable,occupied,actor)
 		if slot.size==Vector2.ZERO:continue # Still reachable from Locations.
 		button.position=slot.position

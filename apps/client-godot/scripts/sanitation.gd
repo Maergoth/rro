@@ -71,6 +71,7 @@ func _exit_tree() -> void:
 
 func _input(event: InputEvent) -> void:
 	if not is_instance_valid(card):return
+	if is_instance_valid(game.get("notebook")):return
 	if event.is_action_pressed("ui_cancel"):
 		close()
 		get_viewport().set_input_as_handled()

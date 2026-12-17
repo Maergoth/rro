@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import {venueFormat} from "./npc-venues.js";
 import type { Database } from "./types.js";
 
 type Staff = { name: string; roleId: string; npc: boolean; level?:number; isOwner?:boolean };
@@ -29,7 +30,7 @@ export function regionalEmployees(db: Database, region: string): Map<string, Sta
   return employees;
 }
 
-export function staffDirectory(venue: Venue, hires: Staff[] = []): Staff[] {
+export function staffDirectory(venue: Venue, hires: Staff[] = [],wells?:number): Staff[] {
   if (!venue.is_npc) return hires;
   const seed = createHash("sha256").update("staff-v1/" + venue.id).digest();
   const area = venue.build_width * venue.build_height;
@@ -41,16 +42,24 @@ export function staffDirectory(venue: Venue, hires: Staff[] = []): Staff[] {
   if (area >= 480 || (area >= 320 && fineDining)) positions.push("server");
   if (area >= 480 || (area >= 320 && seed[1]! % 2 === 0)) positions.push("cook");
   if (!counter && area >= 600) positions.push("host-busser");
+  const format=venueFormat(venue.id,venue.build_width);
+  if(format)for(const [role,count] of Object.entries(format.staff)){
+    if(role==="bartender" && wells!==undefined)continue;
+    for(let i=positions.filter(p=>p===role).length;i<count;i++)positions.push(role);
+  }
+  for(let i=0;i<(wells??0);i++)positions.push("bartender");
 
   // Generate all names before replacing positions so hiring a cook never
   // rerolls the other names. These are public roster entries, not accounts.
   const used = new Set<number>();
   const crew: Staff[] = positions.map((roleId, i) => {
-    let code = seed.readUInt16LE(2 + 2*i) % (first.length * last.length);
+    const bytes=i<15?seed:createHash("sha256").update(seed).update(String(Math.floor(i/15))).digest();
+    let code = bytes.readUInt16LE(2+2*(i%15)) % (first.length * last.length);
     while (used.has(code)) code = (code + 1) % (first.length * last.length);
     used.add(code);
     const name=first[code % first.length] + " " + last[Math.floor(code / first.length)];
-    return {name,roleId,npc:true,level:staffLevel(venue.id,name)};
+    const level=staffLevel(venue.id,name);
+    return {name,roleId,npc:true,level:format?.scale==="flagship"?Math.max(4,level):level};
   });
   for (const hire of hires) {
     const index = crew.findIndex(member => member.npc && member.roleId === hire.roleId);

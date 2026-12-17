@@ -153,12 +153,12 @@ static func palette(look: Dictionary) -> Dictionary:
 	var accent:=main.lerp(trim,.28)
 	var shadow:=main.darkened(.39)
 	return {
-		"skin":skin,"ear":skin.darkened(.23),"nose":skin.lightened(.24),"cheek":skin.darkened(.16),
+		"skin":skin,"ear":skin.darkened(.23),"nose":skin.lerp(Color("ffc199"),.1),"cheek":skin.darkened(.16),
 		"mouth":skin.lerp(Color("#75382e"),.46),"lowerlip":skin.lerp(Color("#ae5449"),.39),
 		"lips":skin.lerp(Color("#8e243b"),.76),"liplight":skin.lerp(Color("#e66861"),.68),
 		"hair":h,"curl":h.lerp(streak,.52),"lock":streak,
 		"fade":skin.lerp(streak,.62),"temple":skin.lerp(h.lerp(streak,.58),.82),"short":skin.lerp(h,.89),
-		"brow":h.darkened(.23),"shine":streak.lightened(.16),
+		"brow":h.darkened(.23),"shine":streak.lightened(.045),
 		"linen":shirt,"chalk":shirt,"denim":shirt.darkened(.22),
 		"cuff":shirt.lerp(edge,.32),"navy":edge,"inkblue":edge.darkened(.17),"fold":edge,
 		"apron":main,"bistro":main,"pocket":accent,"selvedge":accent,"strap":trim.darkened(.38),
@@ -168,6 +168,13 @@ static func palette(look: Dictionary) -> Dictionary:
 		"lace":trim,"shoe":Color("#3d2a26").lerp(main,.28),"sole":main.darkened(.64),
 		"rim":main,"towel":trim.lightened(.72)
 	}
+
+static func garment_color(id:String,material:String,original:Color,dyes:Dictionary,belt:String) -> Color:
+	var c:=pigment(id,material,original,dyes)
+	if id.ends_with("_belt") and (material=="strap" or material.ends_with("_band")):
+		var cloth:Color=c if id.begins_with("cut_") else dyes.pants
+		return {"canvas-belt":Color("53818a"),"leather-belt":Color("8d482a"),"star-belt":Color("282236")}.get(belt,cloth)
+	return c
 
 static func pigment(id: String, material: String, original: Color, dyes: Dictionary) -> Color:
 	if id=="tray":return original

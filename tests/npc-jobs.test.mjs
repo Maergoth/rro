@@ -1,17 +1,45 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
+import {mkdtempSync,rmSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
 import {once} from "node:events";
 import {signup} from "../dist/server/auth.js";
 import {loadContent} from "../dist/server/content.js";
 import {createDatabase} from "../dist/server/database.js";
 import {createHttpServer} from "../dist/server/http-server.js";
+import {ensureLayout} from "../dist/server/layout-service.js";
 import {LiveService} from "../dist/server/live-service.js";
 import {jobReview,promotion} from "../dist/server/npc-jobs.js";
 import {PREP_MS} from "../dist/server/shift-prep.js";
+import {earn,skillWeb} from "../dist/server/mastery.js";
+import {train} from "../dist/server/training.js";
+import {DEFAULT_RATES,staffedHour,wageSettings} from "../dist/server/payroll.js";
 import {visualAnswer} from "./visual-inputs.mjs";
 
 const reg=loadContent(),region="us-mid-atlantic",role="host-busser";
+
+test("a pre-bar save gains bartender training once without resetting other duties",t=>{
+  const dir=mkdtempSync(join(tmpdir(),"rro-bar-role-")),path=join(dir,"save.db");
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  let db=createDatabase(path,reg);
+  const {account}=signup(db,reg,{username:"OlderPlayer",displayName:"Lee",email:"lee@example.invalid",password:randomUUID()});
+  const id=account.characterId;
+  db.prepare("DELETE FROM role_progress WHERE character_id=? AND role_id='bartender'").run(id);
+  db.prepare("UPDATE role_progress SET xp=41 WHERE character_id=? AND role_id='server'").run(id);
+  db.close();
+  for(const expected of [0,27]){
+    db=createDatabase(path,reg);
+    try{
+      const xp=db.prepare("SELECT xp FROM role_progress WHERE character_id=? AND role_id=?");
+      assert.equal(xp.get(id,"server").xp,41);
+      assert.equal(xp.get(id,"bartender").xp,expected);
+      db.prepare("UPDATE role_progress SET xp=27 WHERE character_id=? AND role_id='bartender'").run(id);
+    }finally{db.close()}
+  }
+});
+
 async function fixture(t){
   t.mock.timers.enable({apis:["Date"],now:Date.UTC(2027,3,16,16)});
   const db=createDatabase(":memory:",reg),live=new LiveService(db,reg,1,1,false,true);
@@ -33,7 +61,7 @@ async function fixture(t){
   for(const venue of list){
     assert.ok([1,2].includes(venue.jobOpenings.length));
     assert.equal(new Set(venue.jobOpenings).size,venue.jobOpenings.length);
-    assert.ok(venue.jobOpenings.every(r=>["host-busser","server","cook","dishwasher"].includes(r)));
+    assert.ok(venue.jobOpenings.every(r=>["host-busser","server","cook","dishwasher","bartender"].includes(r)));
   }
   const house=list.find(v=>v.jobOpenings.includes(role) && v.jobOpenings.length===2);
   const alternate=house.jobOpenings.find(r=>r!==role);
@@ -42,6 +70,104 @@ async function fixture(t){
   const quit=()=>api("character/quit-job",{});
   return {db,live,worker,other,house,alternate,list,api,apply,join,quit};
 }
+
+test("only a working bar hires, pays and trains a bartender on its own duty",async t=>{
+  const {db,live,worker,list,api,apply,join}=await fixture(t);
+  const id=worker.account.characterId,role="bartender";
+  const house=list.find(v=>v.barWells>0),cafe=list.find(v=>v.barWells===0);
+  assert.ok(house.jobOpenings.includes(role));
+  assert.equal(house.hourlyCents[role],DEFAULT_RATES.bartender);
+  assert.ok(!cafe.jobOpenings.includes(role));
+  assert.equal(cafe.hourlyCents[role],undefined);
+  assert.equal(cafe.staff.some(s=>s.roleId===role),false);
+  const before=train(db,reg,id,{starter:true,points:1,skills:["bartender-mixing-1"],strengths:Array(5).fill("dexterity")});
+  assert.equal(before.classLabel,"Bartender · Mixology");
+  assert.equal(before.roles.find(r=>r.id===role).pourMs,40);
+  const mix=skillWeb(db,reg,id).find(n=>n.key==="bartender/mixing");
+  assert.deepEqual(mix.actions,["Finish a drink without the blender"]);
+  assert.match(mix.perks[0].currentEffect,/40 ms/);
+  assert.match(mix.perks[0].effect,/80 ms/);
+  await apply(role,409,worker,cafe.id);
+  const {employment}=await apply(role,201,worker,house.id);
+  assert.equal(employment.roleId,role);
+  assert.ok(!(await api("restaurants/"+house.id)).jobOpenings.includes(role));
+  const shift=live.openShift(house.id,worker.account);
+  await join(shift.id,role);
+  const duty=db.prepare("SELECT * FROM duty_slots WHERE service_shift_id=? AND role_id=?").all(shift.id,role);
+  assert.equal(duty.length,house.barWells);
+  assert.equal(duty[0].occupant_character_id,id);
+  assert.equal(duty[0].hourly_cents,DEFAULT_RATES.bartender);
+  assert.equal(wageSettings(db,house.id,id).barWells,house.barWells);
+  assert.equal(staffedHour(DEFAULT_RATES,1)-staffedHour(),DEFAULT_RATES.bartender);
+  for(const [action,node] of Object.entries({pour:"mixing",blend:"frozen",restock:"stock",pickup:"fundamentals"}))
+    assert.equal(earn(db,id,role+"-"+action,false).node,role+"/"+node);
+  assert.ok(skillWeb(db,reg,id).filter(n=>n.role===role).every(n=>n.xp===10));
+});
+test("player job listings quote the owner's wages and refuse a bar job without a well",async t=>{
+  const {db,live,other,worker,apply,list,api}=await fixture(t);
+  const pub=list.find(v=>v.barWells>0),cafe=list.find(v=>!v.barWells);
+  for(const v of [pub,cafe]){
+    ensureLayout(db,reg,v.id);
+    db.prepare("UPDATE restaurants SET is_npc=0 WHERE id=?").run(v.id);
+  }
+  db.prepare("UPDATE restaurants SET owner_character_id=? WHERE id=?").run(other.account.characterId,pub.id);
+  db.prepare("INSERT INTO restaurant_wages(restaurant_id,role_id,cents) VALUES(?,'bartender',4760)").run(pub.id);
+  const listings=live.listRestaurants(region);
+  assert.equal(listings.find(v=>v.id===pub.id).hourlyCents.bartender,4760);
+  assert.equal(listings.find(v=>v.id===cafe.id).hourlyCents.bartender,undefined);
+  await apply("bartender",409,worker,cafe.id);
+  const well=db.prepare("SELECT id,rotation,grid_y FROM object_instances WHERE restaurant_id=? AND definition_id='bar-well'").get(pub.id);
+  const move=db.prepare("UPDATE object_instances SET grid_y=?,rotation=? WHERE id=?");
+  move.run(0,0,well.id);
+  assert.equal(live.listRestaurants(region).find(v=>v.id===pub.id).hourlyCents.bartender,undefined);
+  assert.equal((await api("restaurants/"+pub.id+"/wages")).barWells,0);
+  await apply("bartender",409,worker,pub.id);
+  move.run(well.grid_y,well.rotation,well.id);
+  assert.equal(live.listRestaurants(region).find(v=>v.id===pub.id).hourlyCents.bartender,4760);
+  assert.equal((await api("restaurants/"+pub.id+"/wages")).barWells,1);
+  await apply("bartender",201,worker,pub.id);
+  const shift=live.openShift(pub.id,worker.account);
+  assert.equal(db.prepare("SELECT hourly_cents FROM duty_slots WHERE service_shift_id=? AND role_id='bartender'").get(shift.id).hourly_cents,4760);
+});
+test("a broken bar no longer advertises or staffs a bartender",async t=>{
+  const {db,live,list}=await fixture(t);
+  const house=list.find(v=>v.barWells>0);
+  ensureLayout(db,reg,house.id);
+  db.prepare("UPDATE object_instances SET wear=100 WHERE definition_id='bar-well' AND restaurant_id=?").run(house.id);
+  const listing=live.listRestaurants(region).find(v=>v.id===house.id);
+  assert.equal(listing.barWells,0);
+  assert.ok(!listing.jobOpenings.includes("bartender"));
+  assert.ok(!listing.staff.some(s=>s.roleId==="bartender"));
+  const shift=live.openShift(house.id,null);
+  assert.ok(!live.snapshot(shift.id).dutySlots.some(s=>s.roleId==="bartender"));
+});
+test("a new bartender can settle in any region and find local work",t=>{
+  const db=createDatabase(":memory:",reg),live=LiveService.career(db,reg);
+  t.after(()=>{live.stop();db.close()});
+  for(const {id} of db.prepare("SELECT id FROM regions").all()){
+    const list=live.listRestaurants(id);
+    assert.ok(list.some(v=>v.barWells && v.jobOpenings?.includes("bartender")),id);
+    assert.ok(list.some(v=>!v.barWells && !v.jobOpenings?.includes("bartender")),id);
+  }
+});
+test("settling limits new hires and rehires to the home region while preserving an existing job",async t=>{
+  const {live,worker,house,api,apply,join,quit}=await fixture(t);
+  const home="us-pacific-northwest";
+  await apply();
+  await api("character/set-region",{regionId:home});
+  const shift=live.openShift(house.id,worker.account);
+  await join(shift.id);
+  live.leave(worker.account,shift.id);
+  await quit();
+
+  const refused=await apply(role,403);
+  assert.match(refused.error.message,/home region/);
+  assert.throws(()=>live.apply(worker.account,house.id,{roleId:role}),{status:403});
+  assert.equal((await api("character/employment")).employment,null);
+  const local=(await api("regions/"+home+"/restaurants")).restaurants.find(r=>r.jobOpenings?.length);
+  const {employment}=await apply(local.jobOpenings[0],201,worker,local.id);
+  assert.equal(employment.regionId,home);
+});
 
 test("an advertised vacancy is exclusive, returns after quitting and preserves the original job on rehire",async t=>{
   const {live,worker,other,house,alternate,api,apply,join,quit}=await fixture(t);

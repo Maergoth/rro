@@ -10,12 +10,14 @@ const WHITE=Color("fbfeff")
 const LIME=Color("beef69")
 const CENTER=HORIZONTAL_ALIGNMENT_CENTER
 const ROUTE="/v1/character/practice"
+const BAR_DRILLS={"draw":"Beer & wine","mix":"Cocktails","blend":"Frozen drinks"}
 const HINTS={
+	"draw":"Measure one glass.","mix":"Pour in order and garnish.","blend":"Time the blender over ice.",
 	"pour":"Measure one tap or bottle pour.","tray":"Load a guest’s tray.","order":"Match a guest to a dish.",
 	"scrub":"Scrub the plate clean.","rack":"Wash and sort the dishes.","maintenance":"Fit and turn the part.",
 	"trash":"Drag waste into bins.","spill":"Clear the wet floor.","seat":"Fit a party at one table.",
 	"restock":"Fit soap, towels and paper.",
-	"reset":"Bus a used table.","sear":"Rotate the food and match its crust.","prep":"Slice along each guide.",
+	"reset":"Bus a used table.","sear":"Cook to the target internal temperature.","prep":"Slice along each guide.",
 	"inspect":"Plate the order.","staff":"Choose a role for each job.","dispatch":"Prioritize urgent calls."
 }
 var ui
@@ -41,9 +43,11 @@ var status: Label
 var advance: Button
 var cooking
 var house_menu: Dictionary={}
+var retry_bar:=false
 
 func show_status() -> void:
-	status=ui.label(panel,Rect2(128,79,905,35),ui.training_status(),18,GREEN,680)
+	back=UI.back_button(panel,Rect2(43,24,210,54),leave,"Back to training")
+	status=ui.label(panel,Rect2(61,84,961,35),ui.training_status(),18,GREEN,680)
 
 func setup(host,id: String) -> void:
 	ui=host
@@ -52,10 +56,9 @@ func setup(host,id: String) -> void:
 	UI.block(self,Rect2(0,0,1600,900),Color("0d3049ce"))
 	panel=ui.panel(self,Rect2(259,58,1082,784),WHITE,48,true)
 	panel.mouse_filter=Control.MOUSE_FILTER_STOP
-	ui.mark(panel,43,32,65,role,LIME,INK)
-	heading=ui.label(panel,Rect2(126,21,646,60),title+" practice",36,INK,860)
+	ui.mark(panel,273,23,55,role,LIME,INK)
+	heading=ui.label(panel,Rect2(345,21,680,60),title+" practice",36,INK,860)
 	show_status()
-	back=ui.button(panel,Rect2(811,20,221,57),"Training",leave,PALE,INK,18)
 	caption=ui.label(panel,Rect2(61,125,961,65),"Loading stations…",20,MID,660,CENTER)
 	caption.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	note=ui.label(panel,Rect2(61,665,952,85),"",18,GREEN,730,CENTER)
@@ -86,6 +89,9 @@ func clear_area() -> void:
 
 func leave() -> void:
 	if busy:return
+	if kind in BAR_DRILLS and is_instance_valid(workspace):
+		workspace.close()
+		return
 	if is_instance_valid(cooking):
 		cooking.leave()
 		return
@@ -98,7 +104,7 @@ func menu() -> void:
 	kind=""
 	request_id=""
 	options.clear()
-	back.text="Training"
+	back.text="Back to training"
 	heading.text=title+" practice"
 	status.text=ui.training_status()
 	caption.text="Choose a station to practice."
@@ -116,29 +122,31 @@ func menu() -> void:
 		var b: Button=ui.button(area,Rect2(x,y,span-14,198),"",start.bind(key),PALE,INK,18)
 		options[key]=b
 		ui.mark(b,floori(span*.5)-32,16,56,role,LIME if i%2==0 else Color("ffe0a0"),INK)
-		ui.label(b,Rect2(8,80,span-30,48),Round.TITLES[key],23,INK,830,CENTER)
+		ui.label(b,Rect2(8,80,span-30,48),BAR_DRILLS.get(key,Round.TITLES.get(key,key)),23,INK,830,CENTER)
 		var hint: Label=ui.label(b,Rect2(15,119,span-44,35),HINTS[key],17,MID,620,CENTER)
 		hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 		ui.label(b,Rect2(10,153,span-34,38),"Start",18,GREEN,820,CENTER)
 
 func cross_training() -> void:
 	heading.text="Manager cross-training"
-	caption.text="Choose the job you want to cover. Select a task to start practice."
+	caption.text="Choose a task to practice."
 	var groups:=[
 		["host-busser","Host / Busser",["seat","reset","restock"]],
 		["server","Server",["order","pour","tray"]],
+		["bartender","Bartender",["draw","mix","blend"]],
 		["cook","Cook",["prep","sear"]],
 		["chef","Chef",["inspect"]],
 		["dishwasher","Dishwasher",["scrub","rack","spill","trash","maintenance"]]]
 	for i in groups.size():
 		var data:Array=groups[i]
-		var board:Panel=ui.panel(area,Rect2(i*193,5,182,443),PALE,25)
-		ui.mark(board,61,18,60,data[0],LIME if i%2==0 else Color("ffe0a0"),INK)
-		ui.label(board,Rect2(3,82,176,43),data[1],19,INK,830,CENTER)
+		var board:Panel=ui.panel(area,Rect2(i*161,5,154,443),PALE,25)
+		ui.mark(board,47,18,60,data[0],LIME if i%2==0 else Color("ffe0a0"),INK)
+		ui.label(board,Rect2(3,82,148,43),data[1],17,INK,830,CENTER)
 		var next:=136
 		for key in data[2]:
 			if key not in stations:continue
-			var b:Button=ui.button(board,Rect2(8,next,166,50),Round.TITLES[key],start.bind(key),WHITE,INK,16,"",18)
+			var title_text:String=BAR_DRILLS.get(key,Round.TITLES.get(key,key))
+			var b:Button=ui.button(board,Rect2(6,next,142,50),title_text,start.bind(key),WHITE,INK,14,"",18)
 			b.tooltip_text=HINTS[key]
 			options[key]=b
 			next+=59
@@ -157,8 +165,8 @@ func start(key: String) -> void:
 	ui.reservation_requested=true
 	busy=true
 	clear_area()
-	back.text="All stations"
-	heading.text=Round.TITLES[kind]
+	back.text="Back to stations"
+	heading.text=BAR_DRILLS.get(kind,Round.TITLES.get(kind,kind))
 	caption.text="Setting up…"
 	ui.game.api.post_json(ROUTE,{"shiftId":ui.game.current_shift_id,"roleId":role,"kind":key,"requestId":request_id}.merged(selection),begin.bind(area))
 
@@ -174,6 +182,15 @@ func begin(ok: bool,data: Dictionary,_code: int,view) -> void:
 	ui.update_training(data)
 	status.text=ui.training_status()
 	sample=data
+	if kind in BAR_DRILLS:
+		workspace=preload("res://scripts/bar_work.gd").new()
+		add_child(workspace)
+		panel.hide()
+		workspace.drill_ready.connect(check_inputs)
+		workspace.retry_drill.connect(_retry_bar)
+		workspace.tree_exited.connect(_exit_bar)
+		workspace.setup_training(ui.game,data.challenge.recipe)
+		return
 	if kind=="sear":
 		cooking=preload("res://scripts/practice_grill.gd").new()
 		add_child(cooking)
@@ -182,6 +199,19 @@ func begin(ok: bool,data: Dictionary,_code: int,view) -> void:
 	if data.has("wash"):
 		_show_board(data.wash,true)
 	else:_show_board(data.challenge,false)
+
+func _retry_bar() -> void:
+	retry_bar=true
+	workspace.close()
+
+func _exit_bar() -> void:
+	if not is_inside_tree() or is_queued_for_deletion():return
+	workspace=null
+	panel.show()
+	if retry_bar:
+		retry_bar=false
+		retry.call_deferred()
+	else:menu.call_deferred()
 
 var rack_strokes:Array=[]
 
@@ -219,7 +249,7 @@ func practice_target(challenge: Dictionary) -> String:
 		if guide:return "\n"+guide+"   ·   "+target
 	return "\n"+target
 
-func check_inputs(inputs: Array) -> void:
+func check_inputs(inputs: Variant) -> void:
 	if busy:return
 	busy=true
 	var body:={"shiftId":ui.game.current_shift_id,"roleId":role,"kind":kind,"example":sample.example,"started":sample.started,"inputs":inputs}
@@ -236,10 +266,16 @@ func feedback(ok: bool,data: Dictionary,_code: int,view) -> void:
 		status.text=ui.training_status()
 		if int(data.get("restedGranted",0))>0:
 			var added: String="1,000" if data.restedGranted==1000 else str(int(data.restedGranted))
-			status.text="%s   ·   +%s rested XP   ·   Earn double character XP for one level."%[ui.training_table,added]
+			status.text="%s   ·   +%s rested XP   ·   Double base XP on tickets until it runs out."%[ui.training_table,added]
 	get_tree().call_group("rro_audio","play_effect","complete" if ok and data.get("modifier",0)>=0 else "miss")
 	note.size.x=716
 	note.text=assessment(data) if ok else data.get("error",{}).get("message","Try once more.")
+	if kind in BAR_DRILLS:
+		var message:=note.text
+		if ok:
+			message=("Passed" if data.success else "Try again")+"   ·   %d / 100\n"%int(data.matchPercent)+data.outcome
+			if data.get("restedGranted"):message+="\n+%d rested XP"%int(data.restedGranted)
+		workspace.drill_feedback(ok,message)
 
 func assessment(data: Dictionary) -> String:
 	if data.has("accuracy") and data.outcome.contains("%"):return data.outcome

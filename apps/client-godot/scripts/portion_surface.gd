@@ -93,12 +93,12 @@ func _layer(inset: float,dy: float,tint: Color,extra_top:=0.) -> void:
 	draw_polyline(path,tint,2,true)
 
 func _meat() -> void:
+	var color:=preload("res://scripts/protein_drawer.gd").raw_color(protein)
 	_layer(-3.,24.,Color("a661424d"))
-	_layer(-2.,15.,Color("703331"))
-	_layer(0.,12.,Color("95393a"))
-	_layer(0.,0.,Color("712f30"))
-	_layer(3.,0.,Color("ffe2b6") if protein=="steak" else Color("ffaf92"))
-	var color:=Color("d95852") if protein=="steak" else Color("bc4146") if protein=="medallion" else Color("dd7263")
+	_layer(-2.,15.,color.darkened(.5))
+	_layer(0.,12.,color.darkened(.32))
+	_layer(0.,0.,color.darkened(.48))
+	_layer(3.,0.,Color("ffe2b6") if protein=="steak" else color.lerp(Color("fff8cf"),.62))
 	_layer(8.,0.,color,17. if protein=="steak" else 0.)
 	var rng:=RandomNumberGenerator.new()
 	rng.seed=841
@@ -162,8 +162,12 @@ func _draw_prep() -> void:
 		draw_polyline(stroke,LIME,4,true)
 		_disk(stroke[-1],7,PAPER)
 	for i in widths.size():
-		var pct:=int(widths[i])
 		var rect:=Rect2(82+i*180,327,136,37)
+		if widths[i]==null:
+			_box(rect,Color("982e24"),19)
+			_text(rect,"Discarded",18,PAPER)
+			continue
+		var pct:=int(widths[i])
 		_box(rect,GUIDE if pct else SEA,19)
 		var label:="Standard" if pct==0 else ("%d%% "%absi(pct))+("thinner" if pct<0 else "thicker")
 		_text(rect,label,18,Color("ffdc9d") if pct>0 else PAPER)

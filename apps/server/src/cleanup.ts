@@ -1,6 +1,6 @@
 import type { Database } from "./types.js";
 import {recordTime,shiftPayroll} from "./payroll.js";
-import {clearSettings,pitState,queuePiece,removeLoad} from "./dishware.js";
+import {clearSettings,pitState,queuePiece,rackSpace,removeLoad} from "./dishware.js";
 import {addWaste,emptyCan,trashCans} from "./trash-cans.js";
 
 const FACILITY = 200, RELIEF_BATCH = 150;
@@ -59,9 +59,9 @@ export function busTable(db:Database,shift:string,party?:string,worker?:string|n
   return true;
 }
 
-export function quickRackReady(db:Database,shift:string) {
+export function quickRackReady(db:Database,shift:string,required=1) {
   const w=workload(db,shift);
-  if(!w || w.dishes<=w.pans || parallelLoads(w.dishes)>1)return false;
+  if(!w || w.dishes<=w.pans || parallelLoads(w.dishes)>1 || rackSpace(db,shift)<required)return false;
   return !db.prepare(`SELECT 1 FROM service_tasks WHERE service_shift_id=? AND state IN ('open','claimed')
     AND activity_id='dishwasher-rack-geometry' AND json_extract(context_json,'$.cleanup')='dishes'`).get(shift);
 }
@@ -72,7 +72,8 @@ function capacity(score:number){
   const grade=Math.floor(score/20);
   return {scrub:4*(2+grade),rack:5*(2+grade),trash:5*(1+grade)};
 }
-export function parallelLoads(dishes:number){
+export function parallelLoads(dishes:number,livePit=false){
+  if(livePit && dishes>0)return Math.min(3,Math.max(1,Math.floor(dishes/3)));
   return Math.min(3,Math.ceil(dishes/24));
 }
 
@@ -95,9 +96,9 @@ export function finishWork(db:Database,id:string,activity:string,queue:unknown,s
         rack?Math.max(0,before.dishes-before.pans):before.dishes);
       // Scrub cooked-on pans first. This also keeps one rackable piece for
       // an outstanding rack even when a coworker finishes on the same tick.
-      const pans=removeLoad(db,id,ticket,rack,batch,rack?0:before.pans);
-      db.prepare("UPDATE shift_cleanup SET dishes=dishes-?,pans=pans-? WHERE shift_id=?").run(batch,pans,id);
-      const unneeded=Math.max(0,other.length-(before.dishes-batch));
+      const {cleared,pans}=removeLoad(db,id,ticket,rack,batch,rack?0:before.pans);
+      db.prepare("UPDATE shift_cleanup SET dishes=dishes-?,pans=pans-? WHERE shift_id=?").run(cleared,pans,id);
+      const unneeded=Math.max(0,other.length-(before.dishes-cleared));
       for(const t of idle.slice(0,unneeded))
         db.prepare("UPDATE service_tasks SET state='expired',updated_at=? WHERE id=? AND state='open'").run(Date.now(),String(t.id));
       if(receipt)receipt.pansCleared=pans;

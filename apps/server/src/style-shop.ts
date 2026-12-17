@@ -3,6 +3,7 @@ import {STARTER_SKILL_POINTS} from "./database.js";
 import {requireStartingCar} from "./starting-car.js";
 import {itemMonthlyCents} from "./ratings.js";
 import {ApiError, type Database} from "./types.js";
+import {characterHardship} from "./hardship.js";
 
 import {GEAR_PER_ATTRIBUTE} from "./attributes.js";
 
@@ -40,14 +41,16 @@ const accessories:Accessory[] = [
 // Suggestions are a shop filter only. All jobs can wear any personal item.
 const preferredRoles:Record<string,string[]>={
   charisma:["server","manager","host-busser"],stamina:["dishwasher","cook","host-busser"],
-  dexterity:["cook","chef","dishwasher"],intellect:["manager","chef","server"],
-  luck:["manager","cook","dishwasher","chef","server","host-busser"],
+  dexterity:["cook","chef","dishwasher","bartender"],intellect:["manager","chef","server","bartender"],
+  luck:["manager","cook","dishwasher","chef","server","host-busser","bartender"],
 };
 export const styleCatalog = [...clothes, ...accessories].map(item=>{
   const {stat,value}=item.rating;
+  // Round each piece before stacking so its label, total and task effects agree.
+  const tenths=Math.round(value*10/GEAR_PER_ATTRIBUTE);
   const upkeep=itemMonthlyCents(item.priceCents);
-  return {...item,preferredRoleIds:preferredRoles[stat]!,
-    effect:"+"+(value/GEAR_PER_ATTRIBUTE)+" "+stat[0]!.toUpperCase()+stat.slice(1),
+  return {...item,rating:{stat,value:tenths*GEAR_PER_ATTRIBUTE/10},preferredRoleIds:preferredRoles[stat]!,
+    effect:"+"+(tenths/10)+" "+stat[0]!.toUpperCase()+stat.slice(1),
     worn:item.kind==="accessory" && bodySlots.has(item.slot),
     monthlyCents:item.id==="top-2"?Math.round(upkeep/2):upkeep};
 });
@@ -76,7 +79,10 @@ export function migrateStyles(db:Database):void {
   }
 }
 
+import {discountPercent,retail} from "./attributes.js";
+
 export function styleShop(db:Database,id:string,activeRoleId:string,chooseTeam:boolean) {
+  const discount=discountPercent(db,id);
   const profile=db.prepare("SELECT role_id,pending FROM style_profiles WHERE character_id=?").get(id);
   // Purchases of retired items remain in old saves, outside the active wardrobe.
   const items=db.prepare("SELECT item_id,slot,x,y FROM style_items WHERE character_id=? ORDER BY item_id").all(id)
@@ -87,7 +93,8 @@ export function styleShop(db:Database,id:string,activeRoleId:string,chooseTeam:b
   const carried=active.filter(item=>!bodySlots.has(String(item.slot)))
     .map(item=>({itemId:String(item.item_id),x:Number(item.x),y:Number(item.y)}));
   return {roleId:profile?.role_id??activeRoleId,pending:chooseTeam && !!profile?.pending,
-    catalog:styleCatalog,owned:items.map(item=>String(item.item_id)),columns,rows,carried,
+    discount,catalog:discount?styleCatalog.map(item=>({...item,priceCents:retail(item.priceCents,discount)})):styleCatalog,
+    owned:items.map(item=>String(item.item_id)),columns,rows,carried,
     equipped:active.map(item=>String(item.item_id))};
 }
 
@@ -158,10 +165,11 @@ export function changeStyle(db:Database,id:string,body:Record<string,unknown>):v
   if (action==="buy") {
     assertOffClock(db,id);
     if (owned) throw new ApiError(409,"You already own this item.");
+    const price=retail(item.priceCents,discountPercent(db,id));
     const debit=db.prepare("UPDATE characters SET cash_cents=cash_cents-? WHERE id=? AND cash_cents>=?")
-      .run(item.priceCents,id,item.priceCents);
-    if (!debit.changes) throw new ApiError(409,"Insufficient personal funds.");
-    db.prepare("INSERT INTO style_items(character_id,item_id,price_cents) VALUES(?,?,?)").run(id,item.id,item.priceCents);
+      .run(price,id,price);
+    if (!debit.changes) throw new ApiError(409,"Insufficient shared funds.");
+    db.prepare("INSERT INTO style_items(character_id,item_id,price_cents) VALUES(?,?,?)").run(id,item.id,price);
     return;
   }
   if (action!=="equip" && action!=="unequip") throw new ApiError(400,"Unknown style action.");
@@ -196,6 +204,7 @@ export function changeStyle(db:Database,id:string,body:Record<string,unknown>):v
 // Ratings join ordinary equipment before weighting. Stored items stay inert.
 export function styleRatings(db:Database,id:string){
   const result:Record<string,number>={};
+  if(characterHardship(db,id).styleDisabled)return result;
   const rows=db.prepare(`SELECT i.item_id,i.slot,c.creator_json FROM style_items i
     JOIN characters c ON c.id=i.character_id WHERE i.character_id=?`).all(id);
   const look=rows[0]?.creator_json ? JSON.parse(String(rows[0].creator_json)) : {};

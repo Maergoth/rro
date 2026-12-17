@@ -1,6 +1,5 @@
 extends Panel
-## A bin is keyed by protein and cut size. Counts come from the restaurant,
-## never from the number of orders on the grill or the player's inventory.
+## Keep hand-cut and pre-sliced stock separate, even at the same thickness.
 signal changed
 const UI=preload("res://scripts/atlas_ui.gd")
 const VESSELS={"patty":"Burger patties","steak":"Steaks","medallion":"Medallions"}
@@ -11,7 +10,12 @@ const GOLD:=Color("ffda8f")
 const INK:=Color("12334a")
 const SILVER:=Color("c9dfe8")
 var headings: Dictionary={}
+var heading:Label
 var bins: Dictionary={}
+var prepared:Dictionary={}
+var sources:Dictionary={}
+var hand_cut:=false
+var picked:=false
 var stock: Dictionary={}
 var protein:=""
 var chosen:=0
@@ -20,12 +24,29 @@ var locked:=false
 var summary: Label
 var guidance: Label
 var last_view: Array=[]
+var reserve:=0
+var practice:=false
+
+static func raw_color(kind:String) -> Color:
+	match kind:
+		"tuna":return Color("bf3b52")
+		"trout","salmon":return Color("fa8963")
+		"chicken","pork","shrimp","lobster":return Color("eea392")
+		"swordfish","fish","scallops","cauliflower","tofu","halloumi":return Color("edd9af")
+		"egg","griddle":return Color("efbf5d")
+		"vegetables":return Color("8bb649")
+		"bean","portobello":return Color("985b3c")
+		"eggplant":return Color("925681")
+		"patty":return Color("dd7263")
+		"medallion":return Color("bc4146")
+		_:return Color("d95852")
 
 class Pile:
 	extends Control
 	var kind: String
 	var pieces: int
 	var percent: int
+	var top:Color
 	func _draw() -> void:
 		if pieces<=0:
 			draw_line(Vector2(12,22),Vector2(27,22),Color("648396"),2,true)
@@ -37,9 +58,8 @@ class Pile:
 		var outline:=PackedVector2Array([Vector2(-15,0),Vector2(-13,-9),Vector2(0,-12),Vector2(13,-8),Vector2(16,3),Vector2(12,11),Vector2(6,12),Vector2(0,8),Vector2(-7,9),Vector2(-13,6)])
 		for i in count:
 			draw_set_transform(Vector2(19+(i%2),27-i*rise),.1-i*.08,Vector2(scale_x,scale_y))
-			var base:=Color("7c362c")
-			var top:=Color("ea8c79") if kind=="patty" else Color("c95149") if kind=="steak" else Color("dd7265")
-			if kind=="steak":
+			var base:=top.darkened(.44)
+			if kind in ["steak","tuna","fish","salmon","swordfish","trout"]:
 				draw_colored_polygon(outline,base)
 				draw_set_transform(Vector2(19+(i%2),24-i*rise),.1-i*.08,Vector2(scale_x,scale_y))
 				draw_colored_polygon(outline,Color("ffcea9"))
@@ -56,86 +76,101 @@ class Pile:
 
 func _ready() -> void:
 	add_theme_stylebox_override("panel",UI.box(Color("0d344bf7"),Color("40778c"),27,2))
-	UI.text(self,Rect2(16,11,220,38),"Protein drawer",23,UI.PAPER,820)
+	UI.text(self,Rect2(16,11,220,38),"Sample drawer" if practice else "Protein drawer",23,UI.PAPER,820)
 	summary=UI.text(self,Rect2(16,48,220,24),"",15,MINT,650)
-	for k in VESSELS:
-		var y:=83+VESSELS.keys().find(k)*151
-		headings[k]=UI.text(self,Rect2(16,y,218,28),"",17,UI.PAPER,800)
-		bins[k]={}
+	heading=UI.text(self,Rect2(16,78,218,55),"",22,GOLD,800)
+	heading.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	for source in [true,false]:
+		var y:=149 if source else 316
+		headings[source]=UI.text(self,Rect2(16,y,218,28),"",16,MINT,780)
+		var buttons:={}
 		for i in CUTS.size():
-			var pct: int=CUTS[i]
-			var b:=UI.button(self,Rect2(11.+i*46.,y+32,42,102),"",pick.bind(k,pct))
-			bins[k][pct]=b
-			var nameplate:=UI.text(b,Rect2(0,4,42,23),("%+d%%"%pct) if pct else "0%",14,SILVER,800,HORIZONTAL_ALIGNMENT_CENTER)
-			nameplate.name="Cut"
+			var pct:int=CUTS[i]
+			var b:=UI.button(self,Rect2(11.+i*46.,y+32,42,102),"",pick.bind(source,pct))
+			buttons[pct]=b
+			UI.text(b,Rect2(0,4,42,23),("%+d%%"%pct) if pct else "0%",14,SILVER,800,HORIZONTAL_ALIGNMENT_CENTER).name="Cut"
 			var image:=Pile.new()
-			image.kind=k
 			image.percent=pct
 			image.name="Pile"
 			image.mouse_filter=MOUSE_FILTER_IGNORE
 			UI.place(b,image,Rect2(1,28,40,43))
 			UI.text(b,Rect2(0,70,42,26),"",16,UI.PAPER,810,HORIZONTAL_ALIGNMENT_CENTER).name="Count"
-	guidance=UI.text(self,Rect2(14,536,224,56),"",15,SILVER,680)
+		sources[source]=buttons
+	guidance=UI.text(self,Rect2(14,472,224,108),"",16,SILVER,680)
 	guidance.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 
-func refresh(rows: Array,id: String,recipe: Dictionary,busy: bool) -> void:
-	var kind: String=MENU.get(recipe.get("id",""),"") if recipe.get("portion") else ""
-	if last_view==[id,kind,busy,rows]:return
-	last_view=[id,kind,busy,rows.duplicate(true)]
-	var fresh:=ticket!=id or protein!=kind
+func refresh(rows:Array,id:String,recipe:Dictionary,busy:bool,drawers:Array=[]) -> void:
+	var kind:String=recipe.get("protein",MENU.get(recipe.get("id",""),"") if recipe.get("portion") else "")
+	reserve=0
+	for drawer in drawers:
+		if drawer.kind=="protein":
+			for row in drawer.items:
+				if row.id==kind:reserve=int(row.reserve)
+	if last_view==[id,kind,busy,rows,reserve]:return
+	last_view=[id,kind,busy,rows.duplicate(true),reserve]
+	if ticket!=id or protein!=kind:
+		picked=false
+		bins.clear()
+		prepared.clear()
+		if kind:
+			bins[kind]=sources[false]
+			prepared[kind]=sources[true]
 	ticket=id
 	protein=kind
+	heading.text=recipe.get("proteinLabel",VESSELS.get(kind,kind.capitalize()))
 	locked=busy
-	stock.clear()
-	for key in VESSELS:stock[key]={}
+	stock={true:{},false:{}}
 	for row in rows:
-		if stock.has(row.protein):stock[row.protein][int(row.thickness)]=int(row.portions)
-	# Select a standard cut when available. If someone takes the highlighted
-	# piece, keep the choice and request another pick rather than substituting.
-	if fresh and protein:
-		chosen=0
-		for n in [0,-6,6,-12,12]:
-			if stock[protein].get(n,0)>0:
-				chosen=n
-				break
+		if row.protein!=protein:continue
+		var group:Dictionary=stock[bool(row.get("handCut",false))]
+		var pct:=int(row.thickness)
+		group[pct]=int(group.get(pct,0))+int(row.portions)
+	# Never move a selection to another source or silently reselect after a restock.
+	if picked and not available() and not busy:picked=false
 	render_bins()
 
 func available() -> bool:
-	return protein.is_empty() or stock[protein].get(chosen,0)>0
+	return protein.is_empty() or (picked and stock[hand_cut].get(chosen,0)>0)
 
 func select_label() -> String:
-	if chosen==0:return "Standard cut (0%)"
-	return "%d%% %s"%[absi(chosen),"thinner" if chosen<0 else "thicker"]
+	var origin:="Hand-cut" if hand_cut else "Pre-sliced"
+	if chosen==0:return origin+"   ·   Standard cut (0%)"
+	return "%s   ·   %d%% %s"%[origin,absi(chosen),"thinner" if chosen<0 else "thicker"]
 
-func pick(kind: String,pct: int) -> void:
-	if locked or protein!=kind or stock[kind].get(pct,0)<1:return
+func pick(source:bool,pct:int) -> void:
+	if locked or not protein or stock[source].get(pct,0)<1:return
 	chosen=pct
+	hand_cut=source
+	picked=true
 	render_bins()
 	changed.emit()
 
 func render_bins() -> void:
-	var can_pick:=not protein.is_empty() and not locked
-	summary.text="Choose a cut before grilling" if can_pick else "Remaining portions"
-	guidance.text="Thinner cooks faster. Thicker takes longer."
-	for key in VESSELS:
+	summary.text="Cut selected" if picked else "Choose a cut" if protein and not locked else "Remaining portions"
+	guidance.text="Thinner cuts cook faster."
+	var total:=0
+	for source in [true,false]:
 		var n:=0
-		var active: bool=can_pick and protein==key
 		for pct in CUTS:
-			var amount:=int(stock[key].get(pct,0))
+			var amount:=int(stock[source].get(pct,0))
 			n+=amount
-			var selected: bool=active and pct==chosen and amount>0
-			var b: Button=bins[key][pct]
-			b.disabled=not active or amount<1
-			var fill:=Color("704731") if selected else Color("165767") if active else INK
-			var edge:=GOLD if selected else MINT if active and amount else Color("38637a")
+			var selected:bool=picked and source==hand_cut and pct==chosen and amount>0
+			var b:Button=sources[source][pct]
+			b.disabled=locked or amount<1
+			var fill:=Color("704731") if selected else Color("165767") if amount else INK
+			var edge:=GOLD if selected else MINT if amount else Color("38637a")
 			UI.skin(b,fill,edge,fill.lightened(.14),12)
 			b.get_node("Cut").add_theme_color_override("font_color",GOLD if selected else SILVER)
 			b.get_node("Count").text=str(amount)
-			var image: Pile=b.get_node("Pile")
+			var image:Pile=b.get_node("Pile")
+			image.kind=protein
+			image.top=raw_color(protein)
 			image.pieces=amount
-			image.modulate.a=1. if active else .72
 			image.queue_redraw()
-			b.tooltip_text="%s   ·   %d left\n%s"%[VESSELS[key],amount,"Standard thickness" if not pct else "%d%% %s than standard"%[absi(pct),"thinner" if pct<0 else "thicker"]]
-		headings[key].text="%s   ·   %d"%[VESSELS[key],n]
-		headings[key].add_theme_color_override("font_color",GOLD if active else MINT)
-		if active and n==0:guidance.text="Sold out. Ask the owner or chef to order more."
+			b.tooltip_text="%s   ·   %d left\n%s"%[heading.text,amount,"Standard thickness" if not pct else "%d%% %s than standard"%[absi(pct),"thinner" if pct<0 else "thicker"]]
+		headings[source].text="%s   ·   %d"%["Hand-cut" if source else "Pre-sliced",n]
+		total+=n
+	if practice:guidance.text="Practice uses sample cuts."
+	elif not total and reserve:guidance.text="%d in the walk-in. Bring portions to the grill."%reserve
+	elif not total:guidance.text="Prep a whole cut or order pre-sliced portions."
+	elif picked:guidance.text=select_label()+"\nChoose a burner to start."

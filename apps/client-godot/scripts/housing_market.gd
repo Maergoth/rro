@@ -1,0 +1,608 @@
+extends Control
+## Homes share the account wallet. The layout and stat bonuses belong to one character.
+const UI=preload("res://scripts/atlas_ui.gd")
+const Art=preload("res://scripts/housing_art.gd")
+const Builder=preload("res://scripts/home_builder.gd")
+const Visits=preload("res://scripts/home_visits.gd")
+const Backdrop=preload("res://scripts/career_sky.gd")
+const PATH:="/v1/housing"
+const WHITE=Color("fbfeff")
+const INK=Color("103957")
+const SEA=Color("007c80")
+const MID=Color("466d81")
+const PALE=Color("eaf6fa")
+const MINT=Color("d7f7ee")
+const LIME=Color("beef69")
+const GOLD=Color("ffe3a1")
+const CORAL=Color("ad402c")
+const CENTER=HORIZONTAL_ALIGNMENT_CENTER
+const RIGHT=HORIZONTAL_ALIGNMENT_RIGHT
+
+signal closed(refresh:bool)
+var ui
+var game
+var region_id:String
+var state:Dictionary={}
+var selected:=""
+var tab:="market"
+var page:Control
+var details:Panel
+var prompt:Control
+var status:Label
+var controls:Dictionary={}
+var rows:Dictionary={}
+var builder
+var arriving_street
+var frontage
+var busy:=false
+var changed:=false
+var previous:Dictionary={}
+var loading:=false
+var area:=""
+var address:=""
+var visits:Visits
+var exterior
+var returning_to_visits:=false
+var arrived_from_street:=false
+var show_directory:=false
+const AREAS:={"city":"City","suburb":"Suburbs","country":"Country"}
+
+func setup(host,region:String) -> void:
+	ui=host
+	game=ui.game
+	region_id=region
+	var sky:=Backdrop.new()
+	sky.soft=true
+	UI.place(self,sky,Rect2(0,0,1600,900))
+	controls.back=UI.back_button(self,Rect2(40,32,136,56),back)
+	status=ui.label(self,Rect2(45,823,1510,67),"",18,INK,750,CENTER)
+	status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	game.status_label=status
+	refresh()
+
+func back() -> void:
+	if busy:return
+	if is_instance_valid(exterior):
+		exterior.back()
+	elif is_instance_valid(visits):
+		visits.back()
+	elif is_instance_valid(builder):
+		builder.back()
+	elif is_instance_valid(prompt):
+		prompt.hide()
+		prompt.queue_free()
+		prompt=null
+		page.show()
+		controls.back.grab_focus()
+	elif not loading and tab!="market":
+		show_page("market")
+	elif not loading and previous:
+		return_to_listing()
+	else:
+		if changed:
+			busy=true
+			controls.back.disabled=true
+			page.hide()
+			status.text="Updating your career…"
+		closed.emit(changed)
+
+func new_page() -> void:
+	if is_instance_valid(page):
+		page.hide()
+		page.queue_free()
+	page=Control.new()
+	page.mouse_filter=MOUSE_FILTER_IGNORE
+	UI.place(self,page,Rect2(0,0,1600,900))
+	controls={"back":controls.back}
+	rows.clear()
+
+func refresh(message:="") -> void:
+	new_page()
+	loading=true
+	status.text="Loading homes…"
+	game.api.get_json(query(),loaded.bind(message))
+
+func query() -> String:
+	return PATH+"?regionId="+region_id.uri_encode()+("&area="+area.uri_encode() if area else "")
+
+func choose_area(next:String) -> void:
+	if loading or busy or next==area:return
+	area=next
+	refresh()
+
+func loaded(ok:bool,result:Dictionary,_code:int,message:String) -> void:
+	if not is_inside_tree() or busy:return
+	loading=false
+	if not ok or not result.get("listings"):
+		if is_instance_valid(arriving_street):arriving_street.queue_free()
+		status.text=result.get("error",{}).get("message","No homes are available here right now.")
+		controls.retry=ui.button(page,Rect2(665,423,270,64),"Retry",refresh,LIME)
+		return
+	var prior=game.bootstrap.get("housing")
+	changed=changed or result.cashCents!=game.bootstrap.character.cashCents or (result.home==null)!=(prior==null)
+	if result.home and prior:
+		changed=changed or result.home.regionId!=prior.regionId or result.home.name!=prior.name or result.home.tenure!=prior.tenure
+	state=result
+	area=state.get("area","suburb")
+	if address:
+		var owner_id:=address
+		address=""
+		enter(false,{},owner_id)
+		return
+	if previous and not state.home:
+		return_to_listing()
+		return
+	show_page(tab)
+	status.text=message if message else str(state.get("notice",""))
+	if show_directory:
+		show_directory=false
+		open_visits()
+
+func cash(cents:float) -> String:
+	return ui.money(cents).trim_suffix(".00")
+
+func line(parent:Control,area:Rect2,caption:String,pt:=18,color:=MID) -> Label:
+	var label:Label=ui.label(parent,area,caption,pt,color,610)
+	label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	return label
+
+func show_page(section:String) -> void:
+	new_page()
+	tab=section
+	status.text=""
+	var title:String="Homes in "+state.listings[0].regionName
+	if tab=="storage":title="Furniture storage"
+	if tab=="activity":title="Housing activity"
+	ui.label(page,Rect2(198,22,486,74),title,32,WHITE,880)
+	var funds:Panel=ui.panel(page,Rect2(1234,28,326,64),INK,32)
+	ui.label(funds,Rect2(21,6,113,52),"Shared cash",17,Color("b5e5ed"),710)
+	ui.label(funds,Rect2(125,6,178,52),cash(state.cashCents),22,WHITE,830,RIGHT)
+	if tab=="market":
+		var invites:int=game.bootstrap.get("homeInvites",0)
+		controls.visits=ui.button(page,Rect2(690,32,151,56),"      Visits"+("  %d"%invites if invites else ""),open_visits,GOLD if invites else WHITE,INK,18,"crew")
+		controls.storage=ui.button(page,Rect2(855,32,194,56),"      Storage   %d"%state.inventory.size(),show_page.bind("storage"),WHITE,INK,18,"bag")
+		controls.activity=ui.button(page,Rect2(1064,32,152,56),"      Activity",show_page.bind("activity"),WHITE,INK,18,"clock")
+		comparison()
+	else:ledger()
+
+func comparison() -> void:
+	var pad:Panel=ui.panel(page,Rect2(39,115,810,704),WHITE,38,true)
+	ui.label(pad,Rect2(30,12,213,62),"Compare homes",25,INK,860)
+	controls.areas={}
+	var start:=249
+	for id in AREAS:
+		var width:=87 if id=="city" else 115
+		var button:Button=ui.button(pad,Rect2(start,19,width,47),AREAS[id],choose_area.bind(id),INK if area==id else PALE,WHITE if area==id else MID,17)
+		controls.areas[id]=button
+		start+=7+width
+	if state.home and state.home.tenure!="family":
+		controls.mine=ui.button(pad,Rect2(595,19,187,47),"      My home",my_home,MINT,SEA,18,"home")
+		controls.mine.tooltip_text=state.home.name+"   ·   "+AREAS[state.home.get("area","suburb")]+"   ·   "+state.home.regionName
+		if selected.is_empty() and state.home.regionId==region_id:selected=state.home.listingId
+	for col in [["Home",37,208],["Rent / week",357,118],["Buy",478,143],["Bonus slots",629,118]]:
+		ui.label(pad,Rect2(col[1],71,col[2],30),col[0],16,MID,730,HORIZONTAL_ALIGNMENT_LEFT if col[0]=="Home" else CENTER)
+	var y:=109
+	for listing in state.listings:
+		var row:Button=ui.button(pad,Rect2(22,y,766,88),"",select.bind(listing),PALE,INK,17,"",20)
+		rows[listing.id]=row
+		Art.place(row,Rect2(4,5,115,78),listing)
+		ui.label(row,Rect2(122,9,211,36),listing.name,20,INK,850)
+		var detail:="%d × %d tiles"%[listing.width,listing.height]
+		if is_home(listing):detail+="   ·   "+("Owned" if state.home.tenure=="own" else "Renting")
+		elif listing.get("floorCount",1)>1:detail+="   ·   %d floors"%listing.floorCount
+		ui.label(row,Rect2(122,44,220,32),detail,16,SEA,730)
+		ui.label(row,Rect2(335,0,118,88),cash(listing.rentCents) if listing.rentCents else "Buy only",18,MID,690,CENTER)
+		ui.label(row,Rect2(456,0,143,88),cash(listing.priceCents),19,INK,800,CENTER)
+		ui.label(row,Rect2(607,0,118,88),"%d / type"%listing.bonusSlots,17,SEA,790,CENTER)
+		UI.mark(row,"check",726,32,24,SEA)
+		y+=96
+	if selected not in rows:selected=state.listings[0].id
+	comparison_selection()
+
+func my_home() -> void:
+	if state.home.regionId!=region_id or state.home.get("area","suburb")!=area:
+		previous={"regionId":region_id,"listing":selected,"area":area}
+		selected=state.home.listingId
+		region_id=state.home.regionId
+		area=state.home.get("area","suburb")
+		refresh()
+	else:
+		selected=state.home.listingId
+		comparison_selection()
+
+func return_to_listing() -> void:
+	region_id=previous.regionId
+	area=previous.area
+	selected=previous.listing
+	previous={}
+	refresh()
+
+func comparison_selection() -> void:
+	for listing in state.listings:
+		if listing.id==selected:select(listing)
+
+func is_home(listing:Dictionary) -> bool:
+	return state.home and state.home.listingId==listing.id and state.home.regionId==listing.regionId and state.home.get("area","suburb")==area
+
+func select(listing:Dictionary) -> void:
+	selected=listing.id
+	for key in rows:
+		var on:bool=key==selected
+		UI.skin(rows[key],MINT if on else PALE,SEA if on else Color.TRANSPARENT,Color("c5f0ed"),20)
+		rows[key].get_child(-1).visible=on
+	if is_instance_valid(details):
+		details.hide()
+		details.queue_free()
+	for key in ["rent","buy","sell","leave","build","visit","manage","tour","exterior"]:controls.erase(key)
+	details=ui.panel(page,Rect2(872,115,689,704),WHITE,38,true)
+	var active:=is_home(listing)
+	if controls.has("mine"):controls.mine.visible=not active
+	var scene:Panel=ui.panel(details,Rect2(22,21,645,218),MINT if active else PALE,27)
+	Art.place(scene,Rect2(347,12,286,194),listing)
+	var badge:String=listing.regionName.to_upper()
+	if active:badge="YOUR RENTAL" if state.home.tenure=="rent" else "YOUR HOME"
+	ui.label(scene,Rect2(23,17,335,31),badge,15,SEA,880)
+	ui.label(scene,Rect2(22,47,329,50),listing.name,30,INK,860)
+	line(scene,Rect2(24,95,318,109),listing.description,17)
+	var stats:=[["Lot size","%d × %d tiles"%[listing.width,listing.height]],["Furniture limit","%d pieces"%listing.objectLimit],["Bonus slots","%d per type"%listing.bonusSlots]]
+	for i in stats.size():
+		ui.label(details,Rect2(31+i*211,254,203,27),stats[i][0],16,MID,690,CENTER)
+		ui.label(details,Rect2(31+i*211,281,203,38),stats[i][1],22,INK,820,CENTER)
+		if i>0:UI.block(details,Rect2(25+i*211,259,2,51),PALE)
+	UI.block(details,Rect2(36,329,617,2),PALE)
+	if active:residence()
+	else:terms(listing)
+
+func terms(listing:Dictionary) -> void:
+	ui.label(details,Rect2(39,342,373,41),"Living here",24,INK,830)
+	controls.tour=ui.button(details,Rect2(453,341,201,45),"      Tour home",tour,PALE,SEA,17,"play")
+	controls.tour.tooltip_text="Walk through the empty home for free"
+	var info:="Renters can change floors and furniture. Owners can also edit walls."
+	if not listing.rentCents:info="Build the rooms, choose the floors and furnish your own space."
+	line(details,Rect2(39,381,608,60),info)
+	line(details,Rect2(39,441,608,76),"Placed furniture boosts your character’s stats at work. Larger homes let more pieces of the same type count.",17,SEA)
+	if state.home and state.home.tenure!="family":
+		line(details,Rect2(39,530,612,73),"Your home is in %s · %s. Sell it or end the lease before moving. You keep your furniture."%[state.home.regionName,AREAS[state.home.get("area","suburb")]],18,INK)
+		controls.manage=ui.button(details,Rect2(33,619,623,58),"Manage current home",my_home,LIME,INK,20)
+		return
+	if listing.rentCents:
+		offer("rent",listing,33,302,int(listing.rentCents))
+	offer("buy",listing,353 if listing.rentCents else 33,303 if listing.rentCents else 623,int(listing.priceCents))
+
+func offer(action:String,listing:Dictionary,x:int,width:int,price:int) -> void:
+	var rental:=action=="rent"
+	var title:="Rent   ·   %s / week"%cash(price) if rental else "Buy   ·   "+cash(price)
+	var note:="First week due now. Renews automatically every week." if rental else "Pay once. Sell later for 90% of the purchase price."
+	var shortfall:=price-int(state.cashCents)
+	if shortfall>0:note="You need %s more."%cash(shortfall)
+	var label:=line(details,Rect2(x+5,533,width-10,71),note,17,CORAL if shortfall>0 else MID)
+	label.horizontal_alignment=CENTER
+	var button:Button=ui.button(details,Rect2(x,619,width,58),title,review.bind(action,listing),GOLD if rental else LIME,INK,19)
+	if shortfall>0:
+		UI.skin(button,PALE,Color.TRANSPARENT,PALE,28)
+		button.disabled=true
+		button.add_theme_color_override("font_disabled_color",MID)
+		button.mouse_default_cursor_shape=CURSOR_ARROW
+	controls[action]=button
+
+func residence() -> void:
+	var home:Dictionary=state.home
+	var rental:bool=home.tenure=="rent"
+	var count:=Builder.Draft.pieces(Builder.Draft.split(home.layout)).size()
+	ui.label(details,Rect2(36,341,385,40),"Furniture bonuses",23,INK,840)
+	ui.label(details,Rect2(407,341,247,40),"%d placed   ·   %d stored"%[count,state.inventory.size()],17,MID,710,RIGHT)
+	var names:=PackedStringArray()
+	for stat in state.bonuses:
+		if state.bonuses[stat]>0:names.append("+%.1f %s"%[state.bonuses[stat],stat.capitalize()])
+	var bonuses:="     ".join(names) if names else "Place furniture to improve your stats at work."
+	line(details,Rect2(37,379,615,57),bonuses,18,SEA)
+	line(details,Rect2(37,435,615,59),"Only your character gets these bonuses. They last while the furniture is placed, even when you leave home.",17)
+	controls.visit=ui.button(details,Rect2(33,503,176,60),"Visit home",choose_route.bind(home,game.bootstrap.character.id,enter.bind(false)),PALE,INK,19)
+	controls.exterior=ui.button(details,Rect2(222,503,170,60),"Landscape" if rental else "Exterior",open_exterior,PALE,INK,19)
+	controls.build=ui.button(details,Rect2(405,503,251,60),"Furniture & floors" if rental else "Build & furnish",enter.bind(true),LIME,INK,19)
+	if rental:
+		var next:="Next rent   %s   ·   %s at midnight (New York)"%[cash(home.rentCents),date(home.nextRentAt)]
+		ui.label(details,Rect2(37,573,613,41),next,17,CORAL if home.rentCents>state.cashCents else MID,710)
+		controls.leave=ui.button(details,Rect2(33,622,232,53),"Move out",review.bind("move-out",home),PALE,CORAL)
+		controls.buy=ui.button(details,Rect2(281,622,375,53),"Buy for "+cash(home.priceCents),review.bind("buy",home),GOLD,INK)
+		if home.priceCents>state.cashCents:
+			controls.buy.disabled=true
+			controls.buy.add_theme_color_override("font_disabled_color",INK)
+			controls.buy.tooltip_text="You need %s more."%cash(home.priceCents-state.cashCents)
+	else:
+		line(details,Rect2(38,592,302,77),"Owned outright\nNo weekly rent.",18)
+		controls.sell=ui.button(details,Rect2(309,605,347,58),"Sell for "+cash(home.saleCents),review.bind("sell",home),PALE,CORAL,18)
+
+func date(ms:float) -> String:
+	var day:=Time.get_date_dict_from_unix_time(floori(ms/1000.))
+	return "%s %d, %d"%[ui.MONTHS[day.month-1],day.day,day.year]
+
+func tour() -> void:
+	new_page()
+	loading=true
+	status.text="Opening tour…"
+	game.api.get_json(query()+"&preview="+selected.uri_encode(),tour_loaded)
+
+func tour_loaded(ok:bool,result:Dictionary,_code:int) -> void:
+	if not is_inside_tree() or busy:return
+	loading=false
+	if not ok or not result.get("preview") or not result.get("home") or result.home.listingId!=selected:
+		show_page("market")
+		status.text=result.get("error",{}).get("message","This tour is unavailable right now.")
+		return
+	enter(false,result)
+
+func open_directory() -> void:
+	if loading:show_directory=true
+	else:open_visits()
+
+func open_exterior() -> void:
+	if busy or not state.home or is_instance_valid(exterior):return
+	page.hide()
+	status.hide()
+	controls.back.hide()
+	exterior=preload("res://scripts/exterior_editor.gd").new()
+	add_child(exterior)
+	exterior.closed.connect(func():
+		exterior=null
+		page.show()
+		status.show()
+		controls.back.show()
+		controls.exterior.grab_focus())
+	exterior.setup(game,"home",state.home.siteId)
+
+func open_visits() -> void:
+	if busy or loading or is_instance_valid(visits):return
+	if is_instance_valid(builder):
+		builder.unlock()
+		builder.hide()
+	else:
+		page.hide()
+		controls.back.hide()
+		status.hide()
+	visits=Visits.new()
+	visits.family=state.home!=null and state.home.tenure=="family"
+	UI.place(self,visits,Rect2(0,0,1600,900))
+	visits.join.connect(visit_friend)
+	visits.closed.connect(close_visits)
+	visits.setup(ui,state.home!=null,is_instance_valid(builder))
+
+func close_visits() -> void:
+	visits.hide()
+	visits.queue_free()
+	visits=null
+	game.status_label=status
+	if is_instance_valid(builder):
+		builder.show()
+		return
+	controls.back.show()
+	status.show()
+	show_page("market")
+
+func visit_friend(owner_id:String) -> void:
+	for home in visits.contacts.homes:
+		if home.ownerId==owner_id:
+			choose_route(home,owner_id,enter_friend.bind(owner_id))
+			return
+
+func choose_route(home:Dictionary,owner_id:String,direct:Callable) -> void:
+	var car=game.get("car_context")
+	if game.get("current_home_id")==owner_id or (car and car.originId==home.get("siteId")):
+		direct.call()
+	elif game.has_method("choose_trip") and home.get("siteId"):
+		game.choose_trip({"kind":"home","regionId":home.regionId,"name":home.name,"id":home.siteId,"ownerId":owner_id},direct)
+	else:direct.call()
+
+func enter_friend(owner_id:String) -> void:
+	close_visits()
+	returning_to_visits=true
+	enter(false,{},owner_id)
+
+func enter_address(owner_id:String) -> void:
+	arrived_from_street=true
+	if loading:address=owner_id
+	else:enter(false,{},owner_id)
+
+func enter(editing:bool,preview:Dictionary={},owner_id:="") -> void:
+	if busy or is_instance_valid(builder):return
+	if not Builder.Room.available():
+		if is_instance_valid(arriving_street):arriving_street.queue_free()
+		show_page("market")
+		status.text="The 3D home files are missing. Repair the installation before entering."
+		return
+	page.hide()
+	if preview:
+		open_room(editing,preview,{})
+		return
+	if owner_id.is_empty():owner_id=game.bootstrap.character.id
+	busy=true
+	status.text="Opening the front door…"
+	game.api.post_json(Visits.PATH,{"action":"enter","ownerId":owner_id},joined.bind(editing,owner_id))
+
+func joined(ok:bool,payload:Dictionary,_code:int,editing:bool,owner_id:String) -> void:
+	if not is_inside_tree():return
+	busy=false
+	if not ok:
+		if is_instance_valid(arriving_street):arriving_street.queue_free()
+		returning_to_visits=false
+		arrived_from_street=false
+		show_page("market")
+		status.text=payload.get("error",{}).get("message","The home is unavailable.")
+		return
+	payload.ownerId=owner_id
+	if game.has_method("enter_residence"):
+		game.current_home_id=owner_id
+		game.car_context={}
+	if owner_id==game.bootstrap.character.id:
+		# The server can have created a family home for an older character.
+		state=payload.data
+		game.bootstrap.housing=state.home
+	open_room(editing,payload.data,payload)
+
+func open_room(editing:bool,data:Dictionary,session:Dictionary) -> void:
+	status.hide()
+	controls.back.hide()
+	builder=Builder.new()
+	UI.place(self,builder,Rect2(0,0,1600,900))
+	builder.closed.connect(returned.bind(session.is_empty(),session.get("access","owner")!="owner"))
+	builder.manage_visits.connect(open_visits)
+	builder.setup(game,data,editing,session.is_empty(),session)
+	if builder.view.live_address:
+		frontage=preload("res://scripts/home_frontage.gd").new()
+		builder.add_child(frontage)
+		frontage.setup(builder,arriving_street)
+		arriving_street=null
+
+func returned(latest:Dictionary,touring:bool,guest:bool) -> void:
+	var street:bool=builder.to_street
+	var owner_id:String=builder.owner_id
+	var message:String=builder.end_message
+	var outside=frontage.depart() if street and is_instance_valid(frontage) else null
+	frontage=null
+	builder=null
+	if is_instance_valid(visits):close_visits()
+	if street:
+		if outside:game.exit_home_to_street(owner_id,latest.home.regionId,latest.home.siteId,outside)
+		else:game.exit_home_to_street(owner_id,latest.home.regionId,latest.home.get("siteId",""))
+		return
+	controls.back.show()
+	status.show()
+	game.status_label=status
+	if touring:
+		show_page("market")
+		return
+	if not guest:
+		changed=changed or latest.version!=state.version or latest.cashCents!=state.cashCents
+		state=latest
+	if arrived_from_street and not message:
+		closed.emit(changed)
+		return
+	arrived_from_street=false
+	if returning_to_visits and not message:
+		returning_to_visits=false
+		open_visits()
+		return
+	returning_to_visits=false
+	if message:
+		refresh(message)
+		return
+	show_page("market")
+	status.text=state.get("notice","")
+
+func ledger() -> void:
+	var storage:=tab=="storage"
+	var pad:Panel=ui.panel(page,Rect2(190,115,1220,704),WHITE,38,true)
+	var list:ScrollContainer=ScrollContainer.new()
+	list.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	list.follow_focus=true
+	UI.place(pad,list,Rect2(27,113,1166,559))
+	var stack:=VBoxContainer.new()
+	stack.add_theme_constant_override("separation",8)
+	list.add_child(stack)
+	var heading:="Recent transactions"
+	var subtitle:="The last 12 home and furniture transactions, with dates in UTC."
+	if storage:
+		var placed:=Builder.Draft.pieces(Builder.Draft.split(state.home.layout)).size() if state.home and state.home.tenure!="family" else 0
+		heading="%d stored    ·    %d placed    ·    %d total limit"%[state.inventory.size(),placed,state.storageLimit]
+		subtitle="Stored pieces give no bonuses. Place them at home or sell them for half the purchase price."
+		var copies:={}
+		for item in state.inventory:
+			if not copies.has(item.definitionId):copies[item.definitionId]=[]
+			copies[item.definitionId].append(item.id)
+		for item in state.furniture:
+			if not copies.has(item.id):continue
+			var row:=ledger_row(stack)
+			ui.label(row,Rect2(23,0,350,70),item.name,21,INK,810)
+			ui.label(row,Rect2(384,0,245,70),"+%.1f %s"%[item.bonus,item.stat.capitalize()] if item.bonus else "Decorative",18,SEA,730)
+			ui.label(row,Rect2(633,0,189,70),"%d stored"%copies[item.id].size(),18,MID,700,RIGHT)
+			var sell:Button=ui.button(row,Rect2(856,10,274,50),"Sell one   ·   "+cash(floori(item.priceCents*.5)),review.bind("sell-item",item,copies[item.id][0]),WHITE,CORAL)
+			controls[item.id]=sell
+	else:
+		for event in state.get("history",[]):
+			var row:=ledger_row(stack)
+			ui.label(row,Rect2(24,0,195,70),date(event.at),18,MID,690)
+			line(row,Rect2(230,0,653,70),event.description,19,INK)
+			var delta:int=event.amountCents
+			ui.label(row,Rect2(895,0,221,70),("+" if delta>0 else "")+cash(delta),20,SEA if delta>=0 else CORAL,780,RIGHT)
+	ui.label(pad,Rect2(40,16,1128,50),heading,28,INK,840)
+	ui.label(pad,Rect2(40,65,1128,36),subtitle,18,MID,620)
+	if not stack.get_child_count():
+		ui.mark(pad,566,263,88,"bag" if storage else "clock",PALE,SEA)
+		ui.label(pad,Rect2(50,366,1120,56),"No furniture in storage" if storage else "No housing transactions yet",26,INK,800,CENTER)
+
+func ledger_row(stack:VBoxContainer) -> Panel:
+	var row:Panel=ui.panel(stack,Rect2(0,0,1145,70),PALE,20)
+	row.custom_minimum_size=Vector2(1145,70)
+	return row
+
+func review(action:String,item:Dictionary,item_id:="") -> void:
+	if busy or is_instance_valid(prompt):return
+	var payload:={"action":action,"version":state.version,"regionId":region_id,"area":area}
+	var amount:=0
+	var note:=""
+	var title:=""
+	var confirm:=""
+	match action:
+		"rent":
+			payload.listingId=item.id
+			title="Rent "+item.name+"?"
+			confirm="Start lease"
+			amount=-int(item.rentCents)
+			note="Pay the first week now. Rent renews every 7 days at midnight in New York. If shared cash falls short, the lease ends and your furniture goes into storage."
+		"buy":
+			payload.listingId=item.id
+			title="Buy "+item.name+"?"
+			confirm="Buy home"
+			amount=-int(item.priceCents)
+			note="Pay once and customize the floor plan. If you sell later, you’ll receive 90% of the purchase price."
+			if is_home(item):note+=" Your lease ends immediately. You keep the current layout and furniture."
+		"move-out","sell":
+			title="Move out of "+item.name+"?" if action=="move-out" else "Sell "+item.name+"?"
+			confirm="End lease" if action=="move-out" else "Sell home"
+			amount=int(item.saleCents)
+			note="Your layout will be lost. All furniture goes into storage and its bonuses stop until placed again."
+			if action=="move-out":note+=" Rent already paid won’t be refunded."
+		"sell-item":
+			payload.itemId=item_id
+			title="Sell "+item.name+"?"
+			confirm="Sell one"
+			amount=floori(item.priceCents*.5)
+			note="Remove one piece from storage and get back half its purchase price. To replace it later, you’ll need to buy another."
+	if action in ["rent","buy"] and state.home and state.home.tenure=="family":
+		note+=" Your contribution to your parents ends when you move."
+	if int(state.cashCents)+amount<0:return
+	payload.expectedCents=amount
+	page.hide()
+	status.text=""
+	prompt=ui.panel(self,Rect2(408,167,784,564),WHITE,42,true)
+	ui.label(prompt,Rect2(46,31,692,57),title,34,INK,860)
+	var subtitle:String=item.regionName+"   ·   "+AREAS[area]+"   ·   Your work region stays the same." if action!="sell-item" else "Furniture storage"
+	ui.label(prompt,Rect2(48,90,688,33),subtitle,18,SEA,740)
+	line(prompt,Rect2(48,130,688,111),note,20)
+	var bill:Panel=ui.panel(prompt,Rect2(38,256,708,185),PALE,26)
+	var entries:=[["Shared cash",cash(state.cashCents)],["Due now" if amount<0 else "Cash back",cash(absi(amount))],["Balance after",cash(state.cashCents+amount)]]
+	for i in 3:
+		var y:=12+52*i
+		var fg:=SEA if i==2 else INK
+		ui.label(bill,Rect2(28,y,347,52),entries[i][0],20,fg,740)
+		ui.label(bill,Rect2(388,y,291,52),entries[i][1],22,fg,810,RIGHT)
+	controls.cancel=ui.button(prompt,Rect2(40,467,271,62),"Cancel",back,PALE,INK,20)
+	controls.confirm=ui.button(prompt,Rect2(332,467,412,62),confirm,submit.bind(payload),LIME if amount<0 else GOLD,INK,20)
+	controls.cancel.grab_focus()
+
+func submit(payload:Dictionary) -> void:
+	if busy or not is_instance_valid(prompt):return
+	busy=true
+	controls.confirm.text="Saving…"
+	for key in ["back","confirm","cancel"]:controls[key].disabled=true
+	game.api.post_json(PATH,payload,submitted)
+
+func submitted(ok:bool,result:Dictionary,code:int) -> void:
+	if not is_inside_tree():return
+	# A timeout can also mean the purchase completed. Never replay the charge.
+	busy=false
+	changed=true
+	controls.back.disabled=false
+	back()
+	if ok:loaded(true,result,code,"")
+	else:refresh(result.get("error",{}).get("message","Couldn’t confirm the change. Check Activity."))

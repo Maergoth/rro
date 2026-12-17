@@ -33,12 +33,12 @@ test("the role-equipment catalog has durable icon identities and broad role cove
   const catalog = registry.content.roleEquipment;
   const baseRoles = registry.content.roles.filter((role) => role.kind === "base");
   assert.equal(catalog.schemaVersion, 1);
-  assert.equal(catalog.items.length, 80);
+  assert.equal(catalog.items.length, 85);
   const stock=catalog.items.filter(item=>!item.edition);
   assert.equal(stock.length,45);
   assert.equal(stock.filter(item=>!item.restaurantOnly).length,6);
   assert.equal(new Set(stock.map((item) => item.iconId)).size, stock.length);
-  const bonuses = { basic: 8, professional: 10, specialist: 13, premium: 16 };
+  const bonuses = { basic: 0.3, professional: 0.4, specialist: 0.5, premium: 0.6 };
   for (const item of catalog.items) {
     const base=stock.find(source=>source.id===item.artId);
     assert.equal(item.iconId,base.iconId);
@@ -69,8 +69,8 @@ test("the role-equipment catalog has durable icon identities and broad role cove
       continue;
     }
     for (const [role, stats] of Object.entries(item.roleStats)) {
-      const expected=item.edition?{purple:22,orange:30}[item.rarity]:bonuses[item.qualityTier];
-      assert.deepEqual(Object.values(stats), [expected]);
+      const expected=item.edition?{purple:0.9,orange:1.2}[item.rarity]:bonuses[item.qualityTier];
+      assert.deepEqual(Object.values(stats).map(rating=>rating/25), [expected]);
       assert.ok(registry.roleById.get(role).attributeWeights[Object.keys(stats)[0]] > 0, item.id + " affects " + role);
     }
   }
@@ -99,8 +99,8 @@ test("shop recommendations never gate a pen or candy for any duty",t=>{
   for(const roleId of Object.keys(reg.content.roleEquipment.roleSlots)){
     const slotId=reg.content.roleEquipment.roleSlots[roleId].find(s=>pen.equipSlots.includes(s));
     equipInventoryItem(db,reg,account,{itemId,roleId,slotId});
-    assert.deepEqual(gearForAction(db,reg,account.characterId,roleId).stats,{intellect:8});
-    assert.deepEqual(useInventoryItem(db,reg,account,{itemId:candy,roleId}).queuedStats,{charisma:8});
+    assert.deepEqual(gearForAction(db,reg,account.characterId,roleId).stats,{intellect:7.5});
+    assert.deepEqual(useInventoryItem(db,reg,account,{itemId:candy,roleId}).queuedStats,{charisma:7.5});
   }
 });
 
@@ -119,7 +119,7 @@ test("the closet never enters a personal sale, reward, loadout, consumable queue
   ]);
   assert.deepEqual(catalog.roleSlots.dishwasher,["dish-wash","dish-protective","dish-utility"]);
   const tools=reg.content.roleEquipment.items.filter(item=>item.restaurantOnly);
-  assert.equal(tools.length,46);
+  assert.equal(tools.length,47);
   for (const item of tools) {
     const itemId=item.id,roleId=item.allowedRoleIds[0];
     const body={itemId,roleId,slotId:item.equipSlots[0]??"ignored",restaurantOnly:false};
@@ -184,7 +184,7 @@ test("limited edition spares cost the offer price and monthly upkeep for each co
     assert.deepEqual(gearForAction(db,registry,id,roleId).stats,{});
     assert.equal(costs(),monthly+2*item.monthlyCents);
   }
-  assert.equal(catalog().length,34);
+  assert.equal(catalog().length,38);
   const events=db.prepare("SELECT * FROM character_inventory_events WHERE action='purchase'").all();
   assert.equal(events.length,rewards.length*2);
   for(const event of events) {
@@ -252,12 +252,10 @@ test("personal inventory purchases, loadouts, uses, and sessions persist across 
       skills: ["server-timing-1"],
     });
     buyStartingCar(db, registry, auth.account.characterId, { sku: "puddlejumper-city-car-00" });
-    assert.equal(getInventoryState(db,auth.account).cashCents,0);
-    // Use later earnings for the inventory and persistence cases.
-    db.prepare("UPDATE characters SET cash_cents=cash_cents+100000 WHERE id=?").run(auth.account.characterId);
+    assert.equal(getInventoryState(db,auth.account).cashCents,100_000);
 
     const penPurchase = purchaseInventoryItem(db, registry, auth.account, { itemId: "server-click-pen", roleId: "server", quantity: 1 });
-    assert.equal(penPurchase.cashCents, 99_100);
+    assert.equal(penPurchase.cashCents, 99_118, "Charisma 6 saves 2% on the $9 pen");
     assert.equal(penPurchase.quantity, 1);
     const equipped = equipInventoryItem(db, registry, auth.account, { itemId: "server-click-pen", roleId: "server", slotId: "server-order" });
     assert.equal(equipped.slotId, "server-order");
@@ -275,7 +273,7 @@ test("personal inventory purchases, loadouts, uses, and sessions persist across 
     purchaseInventoryItem(db, registry, auth.account, { itemId: "server-palate-mints", roleId: "server", quantity: 3 });
     const used = useInventoryItem(db, registry, auth.account, { itemId: "server-palate-mints", roleId: "server", quantity: 2 });
     assert.equal(used.remainingQuantity, 1);
-    assert.deepEqual(used.queuedStats, { charisma: 8 });
+    assert.deepEqual(used.queuedStats, { charisma: 7.5 });
     assert.deepEqual(used.appliedEffects, { guestPresentation: 5, serverComposure: 2 });
     expectApiError(409, () => useInventoryItem(db, registry, auth.account, { itemId: "server-click-pen", roleId: "server" }));
     expectApiError(409, () => useInventoryItem(db, registry, auth.account, { itemId: "server-palate-mints", roleId: "server", quantity: 2 }));
@@ -289,7 +287,7 @@ test("personal inventory purchases, loadouts, uses, and sessions persist across 
     db.close();
     db = createDatabase(databasePath, registry);
     const restored = getInventoryState(db, auth.account);
-    assert.equal(restored.cashCents, 91_850);
+    assert.equal(restored.cashCents, 92_013);
     assert.deepEqual(restored.queuedBoosts.map(row => ({ ...row })), [
       { roleId: "server", itemId: "server-palate-mints", quantity: 2 },
     ]);

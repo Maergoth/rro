@@ -260,18 +260,18 @@ O249 | Team and office | Dining speaker | 0.42 | $52 | morale | overhead | — |
 O250 | Team and office | Break room sofa | 1.94 | $159 | morale | overhead | — | sit | Preview
 O251 | Team and office | Water cooler | 1.15 | $95 | morale | overhead | — | pour | Preview
 O252 | Team and office | Lunch box | 0.33 | $9 | morale | overhead | — | open | Preview
-O253 | Personal garage | Vesper wedge supercar | 4.45 | $65000 | +10% XP | First hour | $41.50/month | drive | personal
-O254 | Personal garage | Meridian grand tourer | 4.62 | $34500 | +10% XP | First hour | $49.00/month | drive | personal
-O255 | Personal garage | Riviera open speedster | 3.91 | $26500 | +9% XP | First hour | $57.50/month | drive | personal
-O256 | Personal garage | Redline muscle coupe | 4.84 | $15500 | +9% XP | First hour | $89.00/month | drive | personal
-O257 | Personal garage | Zenith track special | 4.69 | $108000 | +10% XP | First hour | $29.50/month | drive | personal
-O258 | Personal garage | Switchback rally hatch | 4.08 | $22500 | +8% XP | First hour | $67.00/month | drive | personal
-O259 | Personal garage | Nightshift street coupe | 4.37 | $19000 | +9% XP | First hour | $77.50/month | drive | personal
-O260 | Personal garage | Comet electric fastback | 4.72 | $11500 | +9% XP | First hour | $101.50/month | drive | personal
-O261 | Personal garage | Puddlejumper city car | 3.26 | $4500 | +3% XP | First hour | $437.50/month | drive | personal
-O262 | Personal garage | Boardwalk surf wagon | 4.83 | $5500 | +6% XP | First hour | $281.50/month | drive | personal
-O263 | Personal garage | Highpass trail SUV | 4.52 | $7500 | +8% XP | First hour | $179.00/month | drive | personal
-O264 | Personal garage | Stardust finned cruiser | 5.19 | $9300 | +8% XP | First hour | $129.50/month | drive | personal
+O253 | Personal garage | Altair - Vesper | 4.45 | $65000 | +10% XP | First hour | $41.50/month | drive | personal
+O254 | Personal garage | Vela - Meridian | 4.62 | $34500 | +10% XP | First hour | $49.00/month | drive | personal
+O255 | Personal garage | Vela - Riviera | 3.91 | $26500 | +9% XP | First hour | $57.50/month | drive | personal
+O256 | Personal garage | Fairweather - Redline | 4.84 | $15500 | +9% XP | First hour | $89.00/month | drive | personal
+O257 | Personal garage | Altair - Zenith | 4.69 | $108000 | +10% XP | First hour | $29.50/month | drive | personal
+O258 | Personal garage | Kiri - Switchback | 4.08 | $22500 | +8% XP | First hour | $67.00/month | drive | personal
+O259 | Personal garage | Kiri - Nighthawk | 4.37 | $19000 | +9% XP | First hour | $77.50/month | drive | personal
+O260 | Personal garage | Canto - Volta | 4.72 | $11500 | +9% XP | First hour | $101.50/month | drive | personal
+O261 | Personal garage | Canto - Pip | 3.26 | $4500 | +3% XP | First hour | $437.50/month | drive | personal
+O262 | Personal garage | Bracken - Jetty | 4.83 | $5500 | +6% XP | First hour | $281.50/month | drive | personal
+O263 | Personal garage | Bracken - Ridgeline | 4.52 | $7500 | +8% XP | First hour | $179.00/month | drive | personal
+O264 | Personal garage | Fairweather - Stardust | 5.19 | $9300 | +8% XP | First hour | $129.50/month | drive | personal
 
 ## Motion targets
 

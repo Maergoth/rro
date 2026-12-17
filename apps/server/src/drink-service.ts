@@ -1,0 +1,154 @@
+import {recipeItem,type Board} from "./menu-board.js";
+import {restaurantMenu} from "./menu.js";
+import {barRecipe} from "./bar-stock.js";
+import {markWorkPoints,near,workStop} from "./floor-work.js";
+import {ApiError,type Database} from "./types.js";
+import type {ContentRegistry} from "./content.js";
+import {BEVERAGE} from "./mastery.js";
+
+type Context=Record<string,unknown>;
+type Drink={id:string,label:string,slot:string,board:Board|undefined};
+function drink(slot:string,board?:Board):Drink{
+  const item=recipeItem(slot,board);
+  if(!item || item.kind!=="drink")throw new ApiError(409,"That drink is unavailable.");
+  return {id:item.id,label:item.label,slot,board};
+}
+
+// Preserve a recipe ordered just before a menu change. Only names go on
+// the station buttons. There is no list of destinations or right answers.
+export function drinkMenu(menu:ReturnType<typeof restaurantMenu>,contexts:Context[]){
+  const options=new Map<string,Drink>();
+  const board={variations:menu.variations,prices:menu.prices};
+  for(const slot of menu.drinks){
+    const item=drink(slot,board);
+    options.set(item.id,item);
+  }
+  for(const c of contexts){
+    if(!c.drinkId || !c.deliverGlass || c.practice || c.guestChallenge)continue;
+    const item=drink(String(c.drinkId),c.board as Board|undefined);
+    if(!options.has(item.id))options.set(item.id,item);
+  }
+  return options;
+}
+
+// A round is one drink per diner. An individual refill is a single glass.
+// Reserve a matching round against NPC pickup while a player is handling
+// it, but allow delivery to any table that requested the same round.
+export function requests(db:Database,shift:string,except:readonly string[]=[],replacingWorker?:string){
+  const busy=new Set<string>(),staged=new Set<string>();
+  const reservations=db.prepare(`SELECT id,activity_id,claimed_by_character_id,json_extract(context_json,'$.roundId') AS round,
+      (state='claimed' OR updated_at>?) AS busy FROM service_tasks
+    WHERE service_shift_id=? AND state IN ('open','claimed') AND json_extract(context_json,'$.freePour')=1`)
+    .all(Date.now()-60_000,shift);
+  for(const row of reservations){
+    if(!row.round || except.includes(String(row.id)))continue;
+    // A successful switch to another pour cancels this worker's unfinished glass.
+    if(replacingWorker && row.activity_id===BEVERAGE && row.claimed_by_character_id===replacingWorker)continue;
+    if(row.busy)busy.add(String(row.round));
+    else staged.add(String(row.round));
+  }
+  return db.prepare(`SELECT t.*,p.size FROM service_tasks t JOIN parties p ON p.id=t.party_id
+    WHERE t.service_shift_id=? AND t.activity_id=? AND t.state='open' AND t.phase_index=0
+    AND p.departed_at IS NULL AND p.state<>'walked-out' AND json_extract(t.context_json,'$.deliverGlass')=1
+    ORDER BY t.created_at,t.rowid`).all(shift,BEVERAGE).flatMap(row=>{
+    if(busy.has(String(row.id)))return [];
+    const c=JSON.parse(String(row.context_json));
+    if(c.practice || c.guestChallenge || c.reorderStage || c.barRound)return [];
+    return [{row,c,staged:staged.has(String(row.id)),id:drink(c.drinkId,c.board).id,
+      count:c.drinkSeats?.length??(c.part==="refill" || c.refillSeat!=null?1:Number(row.size))}];
+  });
+}
+
+export function startDrink(db:Database,shift:string,house:string,id:unknown,worker:string){
+  const open=requests(db,shift,[],worker);
+  const menu=drinkMenu(restaurantMenu(db,house,false),open.map(o=>o.c));
+  if(typeof id==="string" && barRecipe(id))throw new ApiError(409,"This drink needs a bar well.");
+  const selected=typeof id==="string"?menu.get(id):undefined;
+  if(!selected)throw new ApiError(400,"Choose a drink from this restaurant's menu.");
+  // Give unfilled requests priority over remaking a round left at the station.
+  const round=open.find(o=>o.id===id && !o.staged)??open.find(o=>o.id===id);
+  return {freePour:true,roundId:round?.row.id,roundSize:round?.count??1,menuId:"house",
+    drinkId:selected.slot,drinkLabel:selected.label,board:selected.board};
+}
+
+export type DrinkLoad={taskId:string,count:number,label:string,drinkArt:{id:string,temperature:string,modifiers:string[]}}[];
+
+// Only the IDs come from the fountain. Rebuild counts and artwork from
+// the saved pours before reserving anything, including the lead round.
+export function planDrinkLoad(db:Database,shift:string,worker:string,first:string,others:unknown):DrinkLoad{
+  if(!Array.isArray(others) || !others.length || others.length>15 || others.some(id=>typeof id!=="string")
+      || new Set([first,...others]).size!==others.length+1)throw new ApiError(400,"Choose distinct drinks.");
+  const ready=db.prepare(`SELECT context_json FROM service_tasks WHERE service_shift_id=? AND id=?
+    AND activity_id='server-delivery-seat-match' AND phase_index=0 AND state='open'
+    AND claimed_by_character_id IS NULL AND party_id IS NULL`);
+  let total=0;
+  return [first,...others].map(taskId=>{
+    const row=ready.get(shift,taskId);
+    const c=row && JSON.parse(String(row.context_json));
+    if(!c?.freePour || !c.drinkOnly || c.pouredBy!==worker || c.practice || c.guestChallenge || c.barGlass ||
+        !Number.isSafeInteger(c.drinkTray) || c.drinkTray<1)throw new ApiError(409,"That drink is no longer available.");
+    total+=c.drinkTray;
+    if(total>16)throw new ApiError(409,"A tray holds up to 16 glasses.");
+    const item=recipeItem(c.drinkId,c.board);
+    if(item?.kind!=="drink")throw new ApiError(409,"That drink is unavailable.");
+    return {taskId,count:c.drinkTray,label:c.drinkLabel,drinkArt:{id:item.id,temperature:item.defaultTemperatureId??"",modifiers:[]}};
+  });
+}
+
+export function otherDrinks(db:Database,shift:string,worker:string,id:string,run:unknown){
+  if(typeof run!=="string")return [];
+  return db.prepare(`SELECT * FROM service_tasks WHERE service_shift_id=? AND claimed_by_character_id=?
+    AND id<>? AND state='claimed' AND activity_id='server-delivery-seat-match' AND phase_index=1
+    AND json_extract(context_json,'$.freePour')=1 AND json_extract(context_json,'$.drinkCarried')=1
+    AND json_extract(context_json,'$.drinkRun')=? ORDER BY created_at,rowid`).all(shift,worker,id,run);
+}
+
+export function drinkDestination(db:Database,reg:ContentRegistry,layout:Context,worker:any,taskId:string,objectId:string){
+  const shift=worker.service_shift_id;
+  const tray=db.prepare(`SELECT * FROM service_tasks WHERE id=? AND service_shift_id=? AND claimed_by_character_id=?
+    AND state='claimed' AND activity_id='server-delivery-seat-match' AND phase_index=1 AND party_id IS NULL
+    AND json_extract(context_json,'$.freePour')=1 AND json_extract(context_json,'$.drinkCarried')=1`)
+    .get(taskId,shift,worker.character_id);
+  if(!tray)throw new ApiError(409,"Pick up the drinks first.");
+  const guest=db.prepare(`SELECT p.id FROM parties p JOIN party_tables pt ON pt.party_id=p.id
+    WHERE p.service_shift_id=? AND p.departed_at IS NULL AND p.state NOT IN ('waiting','walked-out','departed')
+    AND (pt.object_id=? OR EXISTS(SELECT 1 FROM party_group_tables g WHERE g.party_id=p.id AND g.object_id=?))`)
+    .get(shift,objectId,objectId);
+  markWorkPoints(layout,reg);
+  const stop=workStop(layout,reg,"",{},0,objectId);
+  if(!guest || !stop || !near(worker,stop,layout))throw new ApiError(409,"Approach a seated party.");
+  const ctx=JSON.parse(String(tray.context_json));
+  // Two pours can share a request after a station reservation expires.
+  // Match loose glasses on this tray together. Started handoffs and
+  // glasses on another worker's tray still reserve their own requests.
+  const loose=[tray,...otherDrinks(db,shift,worker.character_id,taskId,ctx.drinkRun)].filter(row=>!row.party_id);
+  const open=requests(db,shift,loose.map(row=>String(row.id))).filter(o=>o.row.party_id===guest.id);
+  for(const candidate of loose){
+    const c=JSON.parse(String(candidate.context_json));
+    const item=drink(c.drinkId,c.board);
+    const match=open.find(o=>o.id===item.id && o.count===c.drinkTray);
+    if(match)return {tray:candidate,ctx:c,party:String(guest.id),match};
+  }
+  return {tray,ctx,party:String(guest.id),match:undefined};
+}
+
+// A released tray can outlive its one-minute reservation. Once another
+// worker fills the request, only trays already assigned to it go away.
+// An unassigned pour may still serve any matching party.
+export function retireDrinkTrays(db:Database,at:number,party?:string){
+  db.prepare(`UPDATE service_tasks AS tray SET state='expired',claimed_by_character_id=NULL,updated_at=?,
+      context_json=json_remove(context_json,'$.drinkCarried')
+    WHERE ${party?"tray.party_id=?":"tray.party_id IS NOT NULL"} AND tray.state IN ('open','claimed')
+      AND tray.activity_id='server-delivery-seat-match' AND json_extract(tray.context_json,'$.freePour')=1
+      AND NOT EXISTS (SELECT 1 FROM service_tasks AS request
+        WHERE request.id=json_extract(tray.context_json,'$.roundId') AND request.party_id=tray.party_id
+          AND request.activity_id=? AND request.state IN ('open','claimed'))`)
+    .run(at,...(party?[party]:[]),BEVERAGE);
+}
+
+export function discardDrinks(db:Database,taskId:string,at:number){
+  db.prepare(`UPDATE service_tasks SET state='expired',updated_at=? WHERE state='poured' AND
+    id=(SELECT json_extract(context_json,'$.pourId') FROM service_tasks WHERE id=?)`).run(at,taskId);
+  db.prepare(`UPDATE service_tasks SET state='expired',claimed_by_character_id=NULL,updated_at=?,
+    context_json=json_set(context_json,'$.spilled',1,'$.drinkCarried',0) WHERE id=?`).run(at,taskId);
+}

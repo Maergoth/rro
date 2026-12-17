@@ -1,6 +1,7 @@
 import { parkedDrivers, reserve } from "./parking.js";
-import { vehicleTerms } from "./vehicle-terms.js";
+import {garage as dealership} from "./dealership.js";
 import {requireFit} from "./vitals.js";
+import {serviceTablets,changeTablets,TABLET_SKU} from "./pos.js";
 import type { ContentRegistry, SupplierItem } from "./content.js";
 import { transaction } from "./database.js";
 import { ApiError, type AuthenticatedAccount, type Database } from "./types.js";
@@ -54,7 +55,7 @@ function dispatch(jobs:ReturnType<typeof offers>,route:unknown,stats:Record<stri
 
 const SHIPPING_MS=60*60*1000;
 
-function supplierAccess(db:Database,id:string,worker:string,now:number,view:boolean){
+function supplierAccess(db:Database,id:string,worker:string,now:number,action:string,permissions:readonly string[]){
   const shop=db.prepare(`SELECT r.name,r.owner_character_id,
     NOT EXISTS(SELECT 1 FROM service_shifts s WHERE s.restaurant_id=r.id AND s.state<>'crew-call') AS initial
     FROM restaurants r WHERE r.id=? AND r.status='active' AND r.is_npc=0`).get(id);
@@ -66,17 +67,19 @@ function supplierAccess(db:Database,id:string,worker:string,now:number,view:bool
     const presence=db.prepare(`SELECT p.role_id,s.id FROM shift_presences p JOIN service_shifts s ON s.id=p.service_shift_id
       WHERE s.restaurant_id=? AND s.state='open' AND s.opened_at<=? AND s.closes_at>?
       AND p.character_id=? AND p.kind='employee' AND p.left_at IS NULL`).get(id,now,now,worker);
-    if(!presence||(!owner&&presence.role_id!=="manager"))
+    const permitted=action==="view"?permissions.some(p=>p==="purchasing"||p==="deliveries"):
+      permissions.includes(action==="send"||action==="collect"?"deliveries":"purchasing");
+    if(!presence||(!owner&&presence.role_id!=="manager"&&!permitted))
       throw new ApiError(403,"Restaurant Supply is available to this restaurant’s owner or manager while on duty.");
-    if(!view)requireFit(db,String(presence.id),worker,now);
+    if(action!=="view")requireFit(db,String(presence.id),worker,now);
   }
-  return {name:String(shop.name),initialSetup:Boolean(shop.initial),shippingMs:shop.initial?0:SHIPPING_MS};
+  return {owner,name:String(shop.name),initialSetup:Boolean(shop.initial),shippingMs:shop.initial?0:SHIPPING_MS};
 }
 
-export function supplier(db: Database, reg: ContentRegistry, account: AuthenticatedAccount, body: Record<string,unknown>, now=Date.now()) {
+export function supplier(db: Database, reg: ContentRegistry, account: AuthenticatedAccount, body: Record<string,unknown>, now=Date.now(),permissions:readonly string[]=[]) {
   return transaction(db,()=>{
     const id=String(body.restaurantId);
-    const access=supplierAccess(db,id,account.characterId,now,body.action==="view");
+    const {owner,...access}=supplierAccess(db,id,account.characterId,now,String(body.action),permissions);
     // Ownership, upkeep and the purchase debit begin together. A shipment
     // stays in storage, never displacing the active item or claiming a bay.
     db.prepare("DELETE FROM supply_shipments WHERE restaurant_id=? AND arrives_at<=?").run(id,now);
@@ -89,7 +92,10 @@ export function supplier(db: Database, reg: ContentRegistry, account: Authentica
     };
     const order=state();
     const action=String(body.action);
-    if (action==="collect") {
+    if(["buyTablets","renewTablets","enableTablets","disableTablets"].includes(action)){
+      if(!owner)throw new ApiError(403,"Only the restaurant owner can manage handheld POS.");
+      changeTablets(db,id,action,now);
+    }else if (action==="collect") {
       if (!order?.vehicle || Number(order.returnsAt)>now) throw new ApiError(409,"No completed delivery.");
       db.prepare("UPDATE restaurants SET treasury_cents=treasury_cents+? WHERE id=?").run(Number(order.payoutCents),id);
       db.prepare("UPDATE restaurant_dispatch SET vehicle=NULL,route=NULL,returns_at=NULL,payout_cents=NULL WHERE restaurant_id=?").run(id);
@@ -133,34 +139,15 @@ export function supplier(db: Database, reg: ContentRegistry, account: Authentica
           .run(id,sku,job.id,job.returnsAt,job.payout);
       } else throw new ApiError(400,"Choose an active item for this task.");
     }
+    const kit=serviceTablets(db,id,now);
     const balance=db.prepare("SELECT treasury_cents AS cash, sanitation FROM restaurants WHERE id=?").get(id);
-    return {...access,...balance,items:supplies(),order:state()??null,routes:offers(db,reg,id),now};
+    return {...access,...balance,pos:{...kit,canBuy:owner && !kit.owned,canManage:owner},
+      items:supplies().filter(item=>item.sku!==TABLET_SKU),order:state()??null,routes:offers(db,reg,id),now};
   });
 }
 
 
 
-export function garage(db:Database,reg:ContentRegistry,account:AuthenticatedAccount,body:Record<string,unknown>){
-  return transaction(db,()=>{
-    const driver=account.characterId, action=String(body.action), sku=String(body.sku);
-    if(action!=="view"){
-      if(action!=="buy" && action!=="select")throw new ApiError(400,"Choose a car to buy or use.");
-      const v=resolveSku(reg,sku,true);
-      const owned=db.prepare("SELECT 1 FROM personal_vehicles WHERE character_id=? AND sku=?").get(driver,sku);
-      if(action==="buy"){
-        if(owned)throw new ApiError(409,"Already in your garage.");
-        if(!db.prepare("UPDATE characters SET cash_cents=cash_cents-? WHERE id=? AND cash_cents>=?").run(v.priceCents,driver,v.priceCents).changes)
-          throw new ApiError(409,"Insufficient personal funds.");
-        db.prepare("INSERT INTO personal_vehicles(character_id,sku,monthly_cents) VALUES(?,?,?)").run(driver,sku,v.stats.monthlyCents!);
-      }else if(!owned)throw new ApiError(409,"Buy this vehicle first.");
-      db.prepare("UPDATE personal_vehicles SET selected=0 WHERE character_id=?").run(driver);
-      db.prepare("UPDATE personal_vehicles SET selected=1 WHERE character_id=? AND sku=?").run(driver,sku);
-    }
-    const items=db.prepare(`SELECT sku,CASE WHEN selected THEN 'personal' END AS bay
-      FROM personal_vehicles WHERE character_id=? ORDER BY sku`).all(driver).map(({sku,bay})=>({
-      sku,bay,monthlyCents:vehicleTerms(db,reg,driver,String(sku))!.monthlyCents,
-      xpPercent:resolveSku(reg,String(sku),true).stats.xpPercent
-    }));
-    return {...db.prepare("SELECT cash_cents AS cash FROM characters WHERE id=?").get(driver),items};
-  });
+export function garage(db:Database,reg:ContentRegistry,account:AuthenticatedAccount,body:Record<string,unknown>,now=Date.now()){
+  return transaction(db,()=>dealership(db,reg,account.characterId,body,now));
 }

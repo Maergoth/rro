@@ -29,10 +29,13 @@ func mount(view: SubViewport) -> void:
 	get_window().size_changed.connect(refresh_quality)
 	refresh_quality()
 
+func configure_sampling() -> void:
+	surface.msaa_3d = Video.antialiasing()
+
 func refresh_quality() -> void:
 	if not is_inside_tree() or size.x < 1 or size.y < 1: return
-	surface.msaa_3d = Video.antialiasing()
 	surface.size = pixels(self)
+	configure_sampling()
 	# Static tiles normally stop drawing after the first pose. Redraw once
 	# when their backing texture was reallocated.
 	if surface.render_target_update_mode in [SubViewport.UPDATE_DISABLED, SubViewport.UPDATE_ONCE]:

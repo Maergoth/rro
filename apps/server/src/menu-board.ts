@@ -15,7 +15,7 @@ const byId=new Map(catalog.map(x=>[x.id,x]));
 const toppingRows=new Map(data.toppings.map(t=>[t.id,t]));
 export function topping(id:string){return toppingRows.get(id);}
 export const dressingChoices=dressings.map(id=>toppingRows.get(id)!);
-export type Board={variations:Record<string,string>,prices:Record<string,number>,dressings?:string[]};
+export type Board={variations:Record<string,string>,prices:Record<string,number>,dressings?:string[],dailySales?:Record<string,number>};
 export type ActiveMenu=Board & {mains:string[],drinks:string[],sides:string[],starters:string[],desserts:string[]};
 function slots(menu:ActiveMenu){
   return [...menu.mains,...menu.drinks,...menu.sides,...menu.starters,...menu.desserts];
@@ -40,13 +40,24 @@ export function boardDraft(existing:Board,body:Record<string,unknown>):Board{
   const choices=body.dressings===undefined?existing.dressings??defaultDressings:body.dressings;
   if(!Array.isArray(choices) || choices.length>dressings.length || new Set(choices).size!==choices.length ||
     choices.some(id=>!dressings.includes(id)))throw new ApiError(400,"Choose each available dressing at most once.");
-  const result:Board={variations:{},prices:{},dressings:dressings.filter(id=>choices.includes(id))};
+  const dailySales={...existing.dailySales};
+  if(body.dailySales!==undefined){
+    if(!body.dailySales || typeof body.dailySales!=="object" || Array.isArray(body.dailySales))
+      throw new ApiError(400,"Enter daily sales for each dish.");
+    for(const [slot,count] of Object.entries(body.dailySales)){
+      const dish=byId.get(slot);
+      if(!(dish?.original || dish?.kind==="main") || !Number.isInteger(count) || count<0 || count>999)
+        throw new ApiError(400,"Use a whole number from 0 to 999 for each menu slot.");
+      dailySales[slot]=count;
+    }
+  }
+  const result:Board={variations:{},prices:{},dressings:dressings.filter(id=>choices.includes(id)),dailySales};
   for(const key of ["variations","prices"] as const){
     const value=body[key]===undefined?existing[key]:body[key];
     if(!value || typeof value!=="object" || Array.isArray(value))throw new ApiError(400,"Choose a valid menu.");
     for(const [slot,id] of Object.entries(value)){
       const base=byId.get(slot);
-      if(!base?.original)throw new ApiError(400,"Unknown recipe slot.");
+      if(!base || (!base.original && (key==="variations" || base.kind!=="main")))throw new ApiError(400,"Unknown recipe slot.");
       if(key==="variations"){
         if(typeof id!=="string" || byId.get(id)?.base!==slot)throw new ApiError(400,"Choose a compatible recipe.");
         if(id!==slot)result.variations[slot]=id;

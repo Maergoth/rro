@@ -11,6 +11,9 @@ const REQUESTS=[
 ]
 const LEVELS=[["light","Light",1.0],["focused","Focused",1.6],["expert","Expert",2.4]]
 const DISHES:={"house":["House burger",8],"special":["Butter-basted steak",8],"tasting":["Onion steak",25]}
+var offered:Dictionary={}
+var dish_list:VBoxContainer
+var dish_key:=""
 const STAGES:={"call":"Server call","prep":"Preparing ingredients","cook":"In the kitchen","inspect":"Chef inspection","deliver":"On the way"}
 var game
 var more_tab: Button
@@ -133,14 +136,14 @@ func setup(host) -> void:
 func build_menu() -> void:
 	menu=block(more)
 	line("Extra dishes",20,UI.PAPER,menu)
-	var mains:=ButtonGroup.new()
-	for key in DISHES:
-		var dish:=choice(menu,"%s      ·      $%d"%DISHES[key],mains,price_order)
-		dish.custom_minimum_size.y=54
-		dish.icon=Art.texture(key)
-		dish.expand_icon=true
-		dish.add_theme_constant_override("icon_max_width",48)
-		dishes[key]=dish
+	var scroll:=ScrollContainer.new()
+	scroll.custom_minimum_size.y=226
+	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus=true
+	menu.add_child(scroll)
+	dish_list=VBoxContainer.new()
+	dish_list.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	scroll.add_child(dish_list)
 	send_order=Button.new()
 	send_order.custom_minimum_size=Vector2(330,54)
 	send_order.pressed.connect(call_server)
@@ -155,6 +158,32 @@ func build_menu() -> void:
 		phases[key]=line("",18,UI.DIM,progress)
 	line("You can call again after these dishes arrive.",16,UI.DIM,progress)
 
+func _offered_main_buttons(order_data:Dictionary) -> void:
+	var rows:Array=order_data.get("mainChoices",[])
+	var signature:=str([order_data.mains,rows])
+	if dish_key==signature:return
+	dish_key=signature
+	var previous:=selected_main()
+	for b in dishes.values():
+		dish_list.remove_child(b)
+		b.queue_free()
+	dishes.clear()
+	offered.clear()
+	for row in rows:offered[row.id]=[row.label,row.cents/100.,row.get("artId",row.id)]
+	var group:=ButtonGroup.new()
+	for key in order_data.mains:
+		if not offered.has(key):offered[key]=DISHES.get(key,[str(key).capitalize(),0])
+		var info:Array=offered[key]
+		var dish:=choice(dish_list,"%s   ·   $%.2f"%[info[0],info[1]],group,price_order)
+		dish.custom_minimum_size.y=54
+		dish.icon=Art.texture(info[2] if info.size()>2 else key)
+		dish.expand_icon=true
+		dish.add_theme_constant_override("icon_max_width",48)
+		dish.clip_text=true
+		dish.tooltip_text=dish.text
+		dish.button_pressed=key==previous
+		dishes[key]=dish
+
 func selected_main() -> String:
 	for key in dishes:
 		if dishes[key].visible and dishes[key].button_pressed:return key
@@ -166,7 +195,7 @@ func price_order() -> void:
 	for button in dishes.values():button.disabled=locked
 	var invalid:=key.is_empty()
 	send_order.disabled=locked or invalid or not may_order
-	send_order.text="Choose a dish" if invalid else "Call server    ·    $%.2f"%DISHES[key][1]
+	send_order.text="Choose a dish" if invalid else "Call server    ·    $%.2f"%offered[key][1]
 	if waiting_for_order:feedback.text="Calling your server…"
 	elif not order_message.is_empty():feedback.text=order_message
 	elif not may_order:feedback.text="Your server will take extra orders after the greeting."
@@ -186,6 +215,7 @@ func call_server() -> void:
 	if is_instance_valid(purchase):quote()
 
 func update_order(party: Dictionary) -> void:
+	_offered_main_buttons(party.order)
 	var now:=int(game.latest_snapshot.serverTime)
 	if server_ms!=now:
 		server_ms=now
@@ -208,7 +238,7 @@ func update_order(party: Dictionary) -> void:
 		return
 	waiting_for_order=false
 	delivered=false
-	var dish: Array=DISHES[current.main]
+	var dish:Array=offered.get(current.main,[str(current.main).capitalize(),0])
 	receipt.text="%d × %s    ·    $%.2f"%[current.quantity,dish[0],dish[1]*current.quantity]
 	var active:=STAGES.keys().find(current.stage)
 	for i in STAGES.size():

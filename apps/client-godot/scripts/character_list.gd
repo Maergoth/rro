@@ -13,12 +13,14 @@ var game
 var people: Array
 var cards: Array[Button]=[]
 var emblems: Array[Panel]=[]
+var checks: Array[Panel]=[]
 var selection:=0
 var current: String
 var portrait
 var resume: Button
 var create: Button
 var notice: Label
+var failure: Label
 var detail: Label
 var actor_name: Label
 var scroller: ScrollContainer
@@ -49,22 +51,34 @@ func setup(parent,data: Dictionary) -> void:
 	sky.fitting_x=405
 	add_child(sky)
 	sky.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var back:=button(self,Rect2(66,48,189,54),"     Back to title",leave,WHITE,18)
-	UI.mark(back,"left",18,15,24,BLUE)
+	UI.back_button(self,Rect2(66,48,189,54),leave,"Back to title")
 	var plaque:=tile(self,Rect2(136,773,542,100),Color("103e5de8"),44)
 	actor_name=UI.text(plaque,Rect2(27,3,488,56),"",34,WHITE,810,CENTER,true)
 	detail=UI.text(plaque,Rect2(26,56,490,34),"",19,Color("a6ebd8"),690,CENTER)
-	var box:=tile(self,Rect2(784,49,747,802),WHITE,44)
-	UI.text(box,Rect2(48,27,650,84),"Your characters",48,BLUE,780,HORIZONTAL_ALIGNMENT_LEFT,true)
-	var purse:=tile(box,Rect2(44,121,657,108),BLUE,28)
-	UI.text(purse,Rect2(25,10,264,35),"ACCOUNT WALLET",16,Color("a6ebd8"),800,HORIZONTAL_ALIGNMENT_LEFT,false,1)
-	UI.text(purse,Rect2(25,41,290,55),preload("res://scripts/starting_car.gd").money(data.cashCents),32,WHITE,820)
-	var copy:=UI.text(purse,Rect2(318,10,312,87),"Characters share cash. Skills, gear and vehicles stay with each character.",17,WHITE,560)
-	copy.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	var weeks:=int(data.get("streak",people[0].get("streak",0)))
+	# Keep small rosters compact. On longer lists the next row peeks into
+	# view, leaving the primary action in reach while the player scrolls.
+	var list_height:=mini(people.size()*108-12,448)
+	var top:=119+(48 if weeks else 0)
+	var height:=top+list_height+222
+	var box:=tile(self,Rect2(784,(900-height)*.5,747,height),WHITE,44)
+	UI.text(box,Rect2(44,20,407,78),"Characters",46,BLUE,780,HORIZONTAL_ALIGNMENT_LEFT,true)
+	var shared:=int(data.cashCents)
+	UI.text(box,Rect2(451,26,248,28),"Shared cash",17,Color("476b82"),630,HORIZONTAL_ALIGNMENT_RIGHT)
+	var purse:=UI.text(box,Rect2(451,51,248,39),UI.money(shared),26,SEA,830,HORIZONTAL_ALIGNMENT_RIGHT)
+	purse.mouse_filter=MOUSE_FILTER_PASS
+	purse.tooltip_text="Every character can spend this balance. Gear and vehicles stay with their owners."
+	if weeks:
+		var status:="%d/12 weeks without funds"%weeks
+		if weeks>=12:status="Bankruptcy   ·   Earn money to lift account penalties."
+		var warning:=tile(box,Rect2(44,106,659,43),Color("ffede4"),17)
+		UI.text(warning,Rect2(10,0,639,43),status,17,Color("a23e25"),740,CENTER)
 	scroller=ScrollContainer.new()
-	UI.place(box,scroller,Rect2(44,257,664,372))
+	UI.place(box,scroller,Rect2(44,top,659,list_height))
 	scroller.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	scroller.follow_focus=true
 	var list:=VBoxContainer.new()
+	list.size_flags_horizontal=SIZE_EXPAND_FILL
 	scroller.add_child(list)
 	list.add_theme_constant_override("separation",12)
 	for i in people.size():
@@ -72,37 +86,60 @@ func setup(parent,data: Dictionary) -> void:
 		if person.id==current:selection=i
 		var b:=button(list,Rect2(),"",choose.bind(i),PALE)
 		cards.append(b)
-		b.custom_minimum_size=Vector2(635,108)
-		var emblem:=tile(b,Rect2(15,13,82,82),WHITE,41)
+		b.custom_minimum_size=Vector2(610,96)
+		var emblem:=tile(b,Rect2(14,12,72,72),WHITE,36)
 		emblem.mouse_filter=MOUSE_FILTER_IGNORE
 		emblem.clip_children=CLIP_CHILDREN_AND_DRAW
 		emblems.append(emblem)
-		UI.text(b,Rect2(115,11,413,36),person.name,23,BLUE,820)
-		UI.text(b,Rect2(115,44,452,28),role_text(person),17,Color("406982"),620)
-		var upkeep:=preload("res://scripts/starting_car.gd").money(int(person.get("upkeepCents",0)))
-		UI.text(b,Rect2(115,70,452,28),"Upkeep   "+upkeep+" / month",16,SEA,730)
-		UI.mark(b,"right",568,39,29,SEA)
+		UI.text(b,Rect2(108,11,451,40),person.name,24,BLUE,820)
+		UI.text(b,Rect2(108,49,451,32),role_text(person),18,Color("406982"),640)
+		var badge:=tile(b,Rect2(0,0,34,34),SEA,17)
+		badge.set_anchors_and_offsets_preset(PRESET_CENTER_RIGHT,PRESET_MODE_KEEP_SIZE)
+		badge.position.x-=28
+		badge.mouse_filter=MOUSE_FILTER_IGNORE
+		UI.mark(badge,"check",6,6,22,WHITE)
+		checks.append(badge)
+		b.tooltip_text=person.name if person.name.length()>28 else ""
+	resume=button(box,Rect2(44,top+list_height+25,659,70),"Play",play,Color("beef69"),25)
+	UI.mark(resume,"right",604,22,26,BLUE)
+	UI.block(box,Rect2(44,height-100,659,2),Color("d9e9ed"))
 	var fee:=int(data.newCharacterFeeCents)
-	can_create=data.cashCents>=fee
-	var cost:=preload("res://scripts/starting_car.gd").money(fee)
-	var message:="Creating a character costs "+cost+" when you save."
-	if not can_create:
-		var missing:=preload("res://scripts/starting_car.gd").money(fee-int(data.cashCents))
-		message="New character   ·   "+cost+"   ·   Earn "+missing+" more to create one."
-	notice=UI.text(box,Rect2(44,625,657,65),message,17,Color("406982"),570,CENTER)
-	notice.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	create=button(box,Rect2(44,693,295,66),"+  New character",fresh,PALE)
+	can_create=shared>=fee
+	var cost:=UI.money(fee)
+	create=button(box,Rect2(32,height-85,683,61),"New character",fresh,Color.TRANSPARENT,20)
+	create.alignment=HORIZONTAL_ALIGNMENT_LEFT
+	UI.skin(create,Color.TRANSPARENT,Color.TRANSPARENT,PALE,26)
+	create.add_theme_stylebox_override("focus",UI.box(Color.TRANSPARENT,SEA,26,3))
+	for mode in ["normal","hover","pressed","disabled"]:
+		create.get_theme_stylebox(mode).content_margin_left=56
+	for mode in ["font_color","font_hover_color","font_pressed_color","font_focus_color"]:
+		create.add_theme_color_override(mode,SEA)
+	create.add_theme_color_override("font_disabled_color",Color("718999"))
+	UI.mark(create,"plus",11,16,29,SEA if can_create else Color("718999"))
+	var message:="Cost: "+cost.replace(",","")
+	notice=UI.text(create,Rect2(257,0,412,61),message,17,Color("406982") if can_create else Color("a23e25"),620,HORIZONTAL_ALIGNMENT_RIGHT)
 	create.disabled=not can_create
-	resume=button(box,Rect2(354,693,347,66),"Play",play,Color("beef69"),23)
+	failure=UI.text(self,Rect2(285,44,1000,60),"",19,WHITE,730,CENTER)
+	failure.add_theme_stylebox_override("normal",UI.box(Color("9c381f"),Color.TRANSPARENT,28))
+	failure.hide()
 	choose(selection)
 	scroller.ensure_control_visible.call_deferred(cards[selection])
-	scroller.get_v_scroll_bar().value_changed.connect(show_faces)
-	show_faces.call_deferred()
+	# The scrollbar changes before the container has repositioned its rows.
+	# Mount previews against the final row bounds after scrolling settles.
+	scroller.get_v_scroll_bar().value_changed.connect(schedule_faces)
+	schedule_faces()
 	resume.grab_focus()
+
+var updating_faces:=false
+func schedule_faces(_offset:=0.) -> void:
+	if updating_faces:return
+	updating_faces=true
+	get_tree().process_frame.connect(show_faces,CONNECT_ONE_SHOT)
 
 # Keep a single still of each visible face. Large rosters don't need an
 # animated model and its own viewport for every row offscreen.
-func show_faces(_offset:=0.) -> void:
+func show_faces() -> void:
+	updating_faces=false
 	var bounds:=scroller.get_global_rect().grow(18.)
 	for i in emblems.size():
 		var slot:=emblems[i]
@@ -123,15 +160,17 @@ func role_text(person: Dictionary) -> String:
 	if person.starter:return "Finish your starting build"
 	var role: String=person.get("roleId","host-busser")
 	var label: String="Host / Busser" if role=="host-busser" else role.capitalize()
-	return "Level %d    ·    %s    ·    %d XP"%[person.level,label,person.xp]
+	return "%s    ·    Level %d"%[label,person.level]
 
 func choose(index: int) -> void:
 	if busy:return
 	selection=index
+	failure.hide()
 	for i in cards.size():
 		var fill:=Color("d7f8ee") if i==index else PALE
-		UI.skin(cards[i],fill,SEA if i==index else fill,Color("cff1f5"),29)
-		if i==index:cards[i].add_theme_stylebox_override("normal",UI.box(fill,SEA,29,3))
+		UI.skin(cards[i],fill,Color.TRANSPARENT,Color("cff1f5"),26)
+		cards[i].add_theme_stylebox_override("focus",UI.box(Color.TRANSPARENT,BLUE,26,3))
+		checks[i].visible=i==index
 	var person: Dictionary=people[index]
 	if is_instance_valid(portrait):portrait.queue_free()
 	portrait=Portrait.new()
@@ -139,7 +178,8 @@ func choose(index: int) -> void:
 	portrait.mouse_filter=MOUSE_FILTER_IGNORE
 	portrait.setup(person.appearance)
 	actor_name.text=person.name
-	detail.text=role_text(person)
+	var upkeep:=UI.money(int(person.get("upkeepCents",0)))
+	detail.text="%d XP    ·    %s monthly upkeep"%[person.xp,upkeep] if not person.starter else "New character"
 	resume.text="Continue setup" if person.starter else "Play"
 
 func leave() -> void:
@@ -167,4 +207,5 @@ func selected(ok: bool,body: Dictionary,_code: int) -> void:
 	if ok:game.load_bootstrap()
 	else:
 		set_busy(false)
-		notice.text=body.get("error",{}).get("message","Couldn’t switch characters.")
+		failure.text=body.get("error",{}).get("message","Couldn’t switch characters.")
+		failure.show()

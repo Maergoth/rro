@@ -1,10 +1,13 @@
 extends RefCounted
 const Walk=preload("res://scripts/movement.gd")
+const Turn=preload("res://scripts/character_turn.gd")
+const Idle=preload("res://scripts/standing_idle.gd")
 var cadence:=preload("res://scripts/pose_cadence.gd").new()
 ## Real shifts follow the host's aisle positions. Older replays and previews
 ## without those positions still choose a nearby working spot locally.
 const STATIONS:={
 	"host-busser":["host-stand","dining"],"server":["service-station","pass"],
+	"bartender":["bar-well"],
 	"manager":["dining"],"dishwasher":["dish-machine"],
 	"chef":["pass"],"cook":["range","prep"]
 }
@@ -19,6 +22,7 @@ var machine_id:=""
 const Racks=preload("res://scripts/dish_racks.gd")
 var cells:={}
 var signature:=-1
+var clock:=0.
 
 func _build(view,layout: Dictionary) -> void:
 	signature=view.map_hash
@@ -33,7 +37,8 @@ func _build(view,layout: Dictionary) -> void:
 		if item.definitionId.ends_with("-expo-pass") or item.definitionId=="expo-pass-heated":
 			if not stations.has("pass"):stations["pass"]=[]
 			stations["pass"].append(item.id)
-		if item.definitionId in ["table-two","table-four","booth","banquette"]:
+		var model_data:Dictionary=view.library.index[view.placed[item.id].get_meta("model_key")]
+		if model_data.get("seats"):
 			if not stations.has("dining"):stations.dining=[]
 			stations.dining.append(item.id)
 	var entry: Dictionary=layout.get("entrance",{})
@@ -44,6 +49,8 @@ func _build(view,layout: Dictionary) -> void:
 	cells.erase(door)
 
 func _target(view,slot: Dictionary) -> String:
+	var well:=str(slot.npc.get("returnTo",slot.npc.get("stop",slot.npc.get("pickup","")))).trim_suffix(":pickup")
+	if not well.is_empty() and well in stations.get("bar-well",[]):return well
 	if slot.npc.has("applianceId") and view.placed.has(slot.npc.applianceId):return str(slot.npc.applianceId)
 	var role: String=slot.npc.get("roleId",slot.roleId)
 	var job: String=slot.npc.activityId if slot.npc.get("activityId") else ""
@@ -78,7 +85,7 @@ func _make(view,identity: String,role: String,location: Vector3) -> Dictionary:
 	tag.font_size=32
 	tag.visible=false
 	return {"actor":actor,"identity":identity,"tag":tag,"style":style,"role":role,"goal":location,
-		"clock":float(seed_value%900)/100.,"path":[],"stride":0.,"yaw":0.,"weight":0.}
+		"clock":float(seed_value%900)/100.,"variant":seed_value,"moved":-1.,"path":[],"stride":0.,"yaw":0.,"weight":0.}
 
 func _spot(view,station: String,role: String,used: Array[Vector3]) -> Vector3:
 	var obj:=view.placed.get(station) as Node3D
@@ -130,6 +137,43 @@ func _route(view,layout: Dictionary,g: Dictionary,next: Vector3,stamp:int) -> vo
 		to=back[to]
 	Walk.queue_walk(g,waypoints,stamp)
 
+func _work(npc:Dictionary,g:Dictionary) -> String:
+	if not g.active:return "check" if npc.has("applianceId") else "idle"
+	if npc.activityId=="hygiene.wash":return "wash"
+	if npc.get("tableObjectId")==g.station and g.role in ["host-busser","server","manager"]:
+		return "prep" if npc.activityId=="host-busser-reset-sequence" else "chat"
+	if npc.activityId=="host-busser-arrival-dialogue":return "chat"
+	if npc.activityId=="chef-plate-inspection":return "check"
+	return "prep"
+
+func _gesture(view,g:Dictionary,slot:Dictionary,stop:Dictionary,now:int,positions:Dictionary) -> void:
+	var partner:String=stop.get("partnerId","")
+	var intent:String=stop.get("intent","") if not g.active else ""
+	var started:=int(stop.get("startedAt",-1))
+	g.partner=""
+	g.voice=g.variant
+	if intent=="chat":
+		if positions.has(partner):
+			var toward:Vector3=positions[partner]-g.goal
+			g.yaw=atan2(toward.x,toward.z)
+			# Same beat clock, opposite turns. Each keeps their usual handedness.
+			g.voice=(g.variant & ~1)+int(str(slot.id)>partner)
+		else:intent=""
+	elif intent=="coach" and view.actors.has(partner):
+		g.partner=partner
+	if intent.is_empty():intent=_work(slot.npc,g)
+	if g.get("intent")!=intent or g.get("began")!=started:
+		g.intent=intent
+		g.began=started
+		g.since=clock-maxf(0.,(now-started)*.001) if started>=0 else clock
+		g.ends=clock+(int(stop.until)-now)*.001 if stop.has("until") else INF
+	if intent!="phone":Idle.clear(g)
+	var y:=.87
+	if g.station in stations.get("dining",[]):y=.78
+	elif g.station in stations.get("bar-well",[]):y=1.01
+	elif g.station in stations.get("service-station",[]) or g.station in stations.get("dish-machine",[]):y=.95
+	g.work_height=y/view.ACTOR_SCALE
+
 func sync(view,data: Dictionary) -> void:
 	# Crew routes lead to an occupied square (their own authoritative goal).
 	# The host has already resolved pedestrians and the right of way.
@@ -148,8 +192,10 @@ func sync(view,data: Dictionary) -> void:
 		_build(view,layout)
 	var reported: bool=layout.has("crewPositions")
 	var positions: Dictionary={}
+	var rounds:Dictionary={}
 	for worker in layout.get("crewPositions",[]):
 		positions[worker.id]=Vector3(worker.x,0,worker.y)*.5
+		if worker.has("round"):rounds[worker.id]=worker.round
 	if not reported and not cells:return
 	var used: Array[Vector3]=[]
 	for player in view.actors.values():used.append(player.goal)
@@ -159,6 +205,8 @@ func sync(view,data: Dictionary) -> void:
 		var role: String=slot.npc.get("roleId",slot.roleId)
 		var identity:=str(data.restaurant.id)+str(slot.npc.name)
 		var station:=_target(view,slot)
+		var stop:Dictionary=rounds.get(key,{}) if slot.npc.get("activityId")==null else {}
+		if view.placed.has(stop.get("targetId","")):station=stop.targetId
 		var place: Vector3=positions[key] if reported else _spot(view,station,role,used)
 		used.append(place)
 		seen[key]=true
@@ -177,15 +225,24 @@ func sync(view,data: Dictionary) -> void:
 			g.goal=place
 			g.actor.position=place
 		g.station=station
-		g.active=slot.npc.get("activityId")!=null
+		g.active=slot.npc.get("activityId")!=null or slot.npc.get("visitOrder",false)
+		g.display_name=slot.npc.name
 		g.tag.text="%s  ·  %s %d"%[slot.npc.name,role.capitalize(),slot.npc.level]
 		var aim: Vector3=(view.placed[station].position if station else view.focus)-g.goal
 		if slot.npc.has("workSpot"):
 			aim=Vector3(slot.npc.workSpot.x,0,slot.npc.workSpot.y)*.5-g.goal
 		g.yaw=atan2(aim.x,aim.z)
+		_gesture(view,g,slot,stop,int(data.get("serverTime",0)),positions)
+		if slot.npc.get("visitOrder"):
+			for party in data.get("parties",[]):
+				if party.get("tableObjectId")==station and party.get("guestCharacterId"):
+					g.partner=party.guestCharacterId
+					break
 		if fresh:g.actor.rotation.y=g.yaw
 		var loadout:Dictionary=slot.npc.get("tray",{})
-		if slot.npc.get("cleanLoad"):
+		if slot.npc.get("stockCarry"):
+			loadout=view.serving_trays.stock_load(slot.npc.stockCarry)
+		elif slot.npc.get("cleanLoad"):
 			loadout={"id":slot.npc.cleanTaskId,"cleanLoad":slot.npc.cleanLoad}
 		elif slot.npc.get("trashBag"):
 			loadout={"id":slot.npc.trashTaskId,"trashBag":true}
@@ -201,6 +258,7 @@ func sync(view,data: Dictionary) -> void:
 
 func animate(view,delta: float) -> void:
 	if crew.is_empty():return
+	clock+=delta
 	cadence.begin(view.lens)
 	var hover: Label3D
 	var closest:=18.
@@ -211,16 +269,25 @@ func animate(view,delta: float) -> void:
 		var facing:=Walk.advance_walk(g,delta)
 		g.weight=move_toward(g.weight,0. if g.path.is_empty() else 1.,delta*7.)
 		g.stride=fposmod(g.stride+g.travelled/(view.wardrobe.STRIDE*view.ACTOR_SCALE),1.)
-		actor.rotation.y=lerp_angle(actor.rotation.y,facing,1.-exp(-delta*14.))
-		if cadence.due(g,delta,g.weight>0. or g.active or g.has("serving")):
-			var breath:=sin(float(g.clock)*2.3)
-			if g.weight>0.:actor.pose(1,g.stride*TAU,g.weight,breath)
-			elif g.active and g.role in ["chef","cook","dishwasher","server","manager"]:actor.pose(2,g.clock*3.1,1.,breath)
+		if g.partner and g.weight==0. and view.actors.has(g.partner) and clock<g.ends:
+			var toward:Vector3=view.actors[g.partner].actor.position-actor.position
+			if toward.length_squared()>.01:facing=atan2(toward.x,toward.z)
+		Turn.advance(g,facing,delta)
+		if cadence.due(g,delta,g.weight>0. or g.has("serving")):
+			if g.weight>0. or g.has("serving"):
+				Idle.clear(g)
+				actor.pose(1,g.stride*TAU,g.weight,sin(float(g.clock)*2.3))
+				Turn.pose(g,not g.has("serving"))
+				if g.has("serving"):view.serving_trays.pose(view,g)
+				g.moved=clock
+				if g.began<0:g.since=clock
+			elif g.intent=="idle" or clock>=g.ends:
+				Idle.pose(g,"idle",g.clock,g.variant,INF,clock-g.moved)
 			else:
-				actor.pose(0,0.,0.,breath)
-				actor.react("nod" if g.active else "turn",fmod(g.clock,3.1 if g.active else 7.7))
-			if g.has("serving"):view.serving_trays.pose(view,g)
+				Idle.pose(g,g.intent,clock-g.since,g.voice,g.ends-clock,clock-g.moved)
+			if g.weight==0. and not g.has("serving"):Turn.pose(g,false)
 		g.tag.visible=false
+		if view.eye_view:continue
 		if view.lens.is_position_behind(actor.global_position):continue
 		var point: Vector2=view.project_to_floor(actor.to_global(Vector3.UP*1.5))
 		var distance:=point.distance_to(cursor)

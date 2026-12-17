@@ -2,6 +2,7 @@ extends Control
 ## Opened directly from Career or on top of an unsaved service menu.
 signal dismissed
 const UI = preload("res://scripts/atlas_ui.gd")
+const Goal = preload("res://scripts/prep_target.gd")
 const Recipe = preload("res://scripts/recipe_target.gd")
 const INK := Color("103e5d")
 const SEA := Color("007b81")
@@ -13,7 +14,6 @@ const WHITE := Color("fcfeff")
 const CENTER := HORIZONTAL_ALIGNMENT_CENTER
 const RIGHT := HORIZONTAL_ALIGNMENT_RIGHT
 const LIMIT := 500
-const CUTS := {"patty":"Burger patty", "steak":"Steak", "medallion":"Medallion"}
 const BINS := [-12,-6,0,6,12]
 const PANTRY := ["tomato","basil","onion","cheese"]
 
@@ -24,6 +24,8 @@ var back: Button
 var refresh: Button
 var balance: Label
 var hint: Label
+var cuts_scroller := ScrollContainer.new()
+var cuts_list := Control.new()
 var rows: Dictionary = {}
 var whole_rows: Dictionary = {}
 var packs: Dictionary = {}
@@ -89,22 +91,23 @@ func setup(host,id: String,from_menu := false) -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	if not from_menu:UI.block(self,Rect2(0,0,1600,900),Color("082a49af"))
 	card = panel(self,Rect2(123,46,1354,808),WHITE,42)
-	UI.mark(card,"cart",44,37,46,SEA)
-	UI.text(card,Rect2(109,23,408,63),"Kitchen stock",39,INK,860,HORIZONTAL_ALIGNMENT_LEFT,true)
+	back=UI.back_button(card,Rect2(42,27,178,49),close,"Back to menu" if from_menu else "Back")
+	UI.mark(card,"cart",245,29,46,SEA)
+	UI.text(card,Rect2(303,19,340,63),"Kitchen stock",39,INK,860,HORIZONTAL_ALIGNMENT_LEFT,true)
 	ready_tab = button(card,Rect2(42,83,194,44),"Ready portions",_tab.bind("ready"),17)
 	whole_tab = button(card,Rect2(243,83,182,44),"Whole cuts",_tab.bind("whole"),17)
 	ingredients_tab = button(card,Rect2(432,83,170,44),"Ingredients",_tab.bind("ingredients"),17)
 	hint = UI.text(card,Rect2(618,78,241,54),"Checking the walk-in…",15,MID,650)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	balance = UI.text(card,Rect2(540,31,422,49),"",21,INK,780,RIGHT)
-	refresh = button(card,Rect2(984,31,133,49),"Refresh",_load_stock,18)
-	back = button(card,Rect2(1132,31,178,49),"Back to menu" if from_menu else "Done",close,18,INK,WHITE)
+	balance = UI.text(card,Rect2(680,27,475,49),"",21,INK,780,RIGHT)
+	refresh = button(card,Rect2(1177,27,133,49),"Refresh",_load_stock,18)
 	stock_heading = UI.text(card,Rect2(48,131,260,29),"",15,MID,840)
 	middle = UI.text(card,Rect2(321,131,282,29),"",15,MID,840,CENTER)
 	heading = UI.text(card,Rect2(611,131,230,29),"",15,MID,840,CENTER)
-	for protein in CUTS:
-		_build_row(protein,false)
-		_build_row(protein,true)
+	cuts_scroller.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	cuts_scroller.follow_focus=true
+	UI.place(card,cuts_scroller,Rect2(42,164,830,395))
+	cuts_scroller.add_child(cuts_list)
 	for ingredient in PANTRY:_build_ingredient(ingredient)
 	_build_deliveries()
 	_build_checkout()
@@ -113,6 +116,7 @@ func setup(host,id: String,from_menu := false) -> void:
 
 func _tab(choice: String) -> void:
 	active_tab = choice
+	cuts_scroller.visible=choice!="ingredients"
 	var tabs := {"ready":ready_tab,"whole":whole_tab,"ingredients":ingredients_tab}
 	for key_name in tabs:
 		var tab: Button = tabs[key_name]
@@ -133,7 +137,7 @@ func _tab(choice: String) -> void:
 		"whole":
 			middle.text = "STOCK  /  SAVINGS"
 			heading.text = "ORDER WHOLE CUTS"
-			hint.text = "Best in 14 days whole.\nSliced meat ages twice as fast."
+			hint.text = "Best in 14 days whole.\nPortions age twice as fast."
 		"ingredients":
 			middle.text = "BULK PACK  ·  3–5 PORTIONS"
 			heading.text = "PREPPED  ·  PER PORTION"
@@ -141,16 +145,16 @@ func _tab(choice: String) -> void:
 	if data.is_empty():hint.text = "Checking the walk-in…"
 	if stale:hint.text = "Stock unavailable. Refresh to reconnect."
 
-func _build_row(protein: String, whole: bool) -> void:
+func _build_row(protein: String, title: String, whole: bool) -> void:
 	var group := whole_rows if whole else rows
 	var i := group.size()
-	var row := panel(card,Rect2(42,164+i*132,808,122),Color("eff7fa"))
+	var row := panel(cuts_list,Rect2(0,i*132,808,122),Color("eff7fa"))
 	var cut := Cut.new()
 	cut.protein = protein
 	cut.whole = whole
 	cut.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	UI.place(row,cut,Rect2(10,18,88,88))
-	var name_label := UI.text(row,Rect2(105,10,185,37),"—" if whole else CUTS[protein],20 if whole else 23,INK,850)
+	var name_label := UI.text(row,Rect2(105,10,185,37),title,18 if title.length()>14 else 20 if whole else 23,INK,850)
 	var meal := UI.text(row,Rect2(105,45,179,28),"",16,MID,620)
 	var rate := UI.text(row,Rect2(105,77,180,32),"",18,SEA,760)
 	var available := UI.text(row,Rect2(280,9,279,33),"—",18,INK,780,CENTER)
@@ -303,6 +307,13 @@ func _show_stock(result: Dictionary) -> void:
 	data = result
 	epoch = int(data.serverTime)-Time.get_ticks_msec()
 	next_refresh = Time.get_ticks_msec()+15000
+	# Put the saved menu first, then offer the full catalog for menu changes.
+	for on_menu in [true,false]:
+		for item in data.catalog:
+			if rows.has(item.protein) or (item.get("menuId","")!="")!=on_menu:continue
+			_build_row(item.protein,item.label,false)
+			_build_row(item.protein,item.wholeLabel,true)
+	cuts_list.custom_minimum_size=Vector2(808,maxi(0,rows.size()*132-10))
 	_tab(active_tab)
 	var cash = data.treasuryCents
 	balance.text = "Restaurant funds    "+_money(int(cash)) if cash!=null else ""
@@ -315,11 +326,14 @@ func _show_stock(result: Dictionary) -> void:
 	for item in data.catalog:
 		var row: Dictionary = rows[item.protein]
 		row.price = int(item.unitCents)
-		row.meal.text = item.label
+		var plan:Dictionary=data.get("prepTargets",{}).get("proteins",{}).get(item.protein,{})
+		row.panel.tooltip_text=Goal.details(plan)
+		row.meal.text = "Daily target %d"%plan.target if plan else "On menu" if item.get("menuId") else "Pre-sliced"
 		row.rate.text = _money(row.price)+" each"
 		var whole: Dictionary = whole_rows[item.protein]
 		whole.name_label.text = item.wholeLabel
-		whole.meal.text = item.label
+		whole.meal.text = Goal.status(plan) if plan else item.label
+		whole.panel.tooltip_text=Goal.details(plan)
 		whole.price = int(item.wholeCents)
 		whole.yield_count = int(item.yieldCount)
 		whole.rate.text = "%s for %d portions"%[_money(whole.price).trim_suffix(".00"),whole.yield_count]
@@ -336,7 +350,8 @@ func _show_stock(result: Dictionary) -> void:
 		for lot in data.stock:
 			if lot.protein!=item.protein:continue
 			stock += int(lot.portions)
-			quantities[int(lot.thickness)] = int(lot.portions)
+			var level := int(lot.thickness)
+			quantities[level] = int(quantities.get(level,0))+int(lot.portions)
 		for delivery in data.pending:
 			for lot in delivery.items:
 				if lot.get("protein")!=item.protein:continue
@@ -361,6 +376,7 @@ func _show_stock(result: Dictionary) -> void:
 		var bulk: Dictionary = packs[item.ingredient]
 		var tray: Dictionary = trays[item.ingredient]
 		tray.name_label.text = item.label
+		tray.label = item.label
 		tray.price = int(item.unitCents)
 		bulk.price = int(item.wholeCents)
 		bulk.yield_count = int(item.yieldCount)
@@ -379,8 +395,15 @@ func _show_stock(result: Dictionary) -> void:
 		for rate in [bulk.rate,tray.rate]:rate.mouse_filter = Control.MOUSE_FILTER_PASS
 	for bin in data.get("pantry",[]):
 		var tray: Dictionary = trays[bin.ingredient]
+		var plan:Dictionary=data.get("prepTargets",{}).get("ingredients",{}).get(bin.ingredient,{})
+		if plan:
+			tray.name_label.text="%s  ·  Target %d"%[bin.ingredient.capitalize(),plan.target]
+			tray.name_label.add_theme_font_size_override("font_size",17)
+			tray.panel.tooltip_text=Goal.details(plan)
 		tray.available.text = "%d pack%s  ·  %d ready"%[bin.whole,"" if int(bin.whole)==1 else "s",bin.portions]
 		tray.available.add_theme_color_override("font_color",MID if int(bin.portions)+int(bin.whole)>0 else CORAL)
+		tray.available.tooltip_text=preload("res://scripts/produce_drawer.gd").stock_label(bin)
+		tray.available.mouse_filter=Control.MOUSE_FILTER_PASS
 	_refresh_freshness()
 	var terms := PackedStringArray()
 	for option in data.shipping:
@@ -427,7 +450,7 @@ func _refresh_freshness() -> bool:
 			label.text = caption
 			label.add_theme_color_override("font_color",color)
 			label.add_theme_font_size_override("font_size",13 if caption.length()>23 else 15)
-			label.tooltip_text = caption
+			label.tooltip_text = caption if is_meat or not line.available.tooltip_text else caption+"\n"+line.available.tooltip_text
 			label.mouse_filter = Control.MOUSE_FILTER_PASS
 	return expired
 
@@ -468,11 +491,11 @@ func _show_deliveries() -> void:
 	var prepped := PackedStringArray()
 	for item in order.items:
 		if item.has("ingredient"):
-			var label: String = trays[item.ingredient].name_label.text
+			var label: String = trays[item.ingredient].label
 			if item.has("whole"):raw.append("%s × %d"%[label,item.whole])
 			else:prepped.append("%s × %d"%[label,item.portions])
 		elif item.has("whole"):whole.append("%s × %d"%[whole_rows[item.protein].name_label.text,item.whole])
-		else:cuts.append("%s × %d"%[CUTS[item.protein],item.portions])
+		else:cuts.append("%s × %d"%[rows[item.protein].name_label.text,item.portions])
 	var lines := PackedStringArray()
 	if cuts:lines.append("Ready     "+"    ·    ".join(cuts))
 	if whole:lines.append("Whole    "+"    ·    ".join(whole))
@@ -587,7 +610,7 @@ func _update_totals() -> void:
 	elif left<0:_message("The restaurant needs %s more."%_money(-left),true)
 	elif last_notice:_message(last_notice)
 	elif not count:_message("Use Fill cart for opening or choose your own quantities." if starter.visible else "Select quantities for your order.")
-	elif data.firstOrder and meats+uncut==0:_message("Include meat for opening day. Your next delivery takes at least an hour.",true)
+	elif data.firstOrder and meats+uncut==0:_message("Include protein for opening day. Your next delivery takes at least an hour.",true)
 	else:_message("Paid from restaurant funds.\n"+("Delivery is immediate." if data.firstOrder else "Delivery in "+shipping[selected].eta.text+"."))
 
 func _buy() -> void:
@@ -643,7 +666,7 @@ class Produce:
 		draw_circle(center,27,Color("9acbd1"),false,1.5,true)
 		_ingredient(INGREDIENTS.find(ingredient_id.capitalize()),center,.39,-.14)
 
-# Draw the three cuts as raw stock, distinct from the finished menu plates.
+# Draw the cuts as raw stock, distinct from the finished menu plates.
 class Cut:
 	extends Control
 	var protein: String
@@ -654,9 +677,9 @@ class Cut:
 		draw_circle(center,41,Color.WHITE,true,-1,true)
 		draw_circle(center,36,Color("9acbd1"),false,1.7,true)
 		draw_circle(center,29,Color("e5f2ef"),true,-1,true)
-		var meat := Color("c44c45")
-		var fat := Color("ffcfad")
-		var edge := Color("783a3c")
+		var meat := preload("res://scripts/protein_drawer.gd").raw_color(protein)
+		var fat := meat.lerp(Color("fff6d9"),.82)
+		var edge := meat.darkened(.45)
 		if whole:
 			draw_set_transform(center,-.53,Vector2.ONE)
 			if protein=="patty":
@@ -672,7 +695,7 @@ class Cut:
 				draw_style_box(UI.box(meat,edge,12,2),Rect2(-29,-width,58,width*2))
 				draw_line(Vector2(-23,-width+4),Vector2(20,-width+4),fat,4,true)
 				draw_set_transform(center+Vector2(-18,11),-.53,Vector2(.51,1))
-				draw_circle(Vector2.ZERO,width,Color("eb7660"),true,-1,true)
+				draw_circle(Vector2.ZERO,width,meat.lightened(.18),true,-1,true)
 				draw_circle(Vector2.ZERO,width,fat,false,2,true)
 				draw_polyline(PackedVector2Array([Vector2(0,-width),Vector2(3,-2),Vector2(-4,width)]),fat,2,true)
 				draw_set_transform(center,-.53,Vector2.ONE)
@@ -688,7 +711,7 @@ class Cut:
 				draw_line(p,p+Vector2(2,-1.4),fat if i%4==0 else Color("ed7e64"),2.4,true)
 		else:
 			draw_set_transform(center,-.46,Vector2.ONE)
-			var long_cut := protein=="steak"
+			var long_cut := protein in ["steak","tuna","salmon","trout","fish","swordfish"]
 			var shape := PackedVector2Array()
 			for i in 52:
 				var a := i*TAU/52.
@@ -700,7 +723,7 @@ class Cut:
 				draw_set_transform(center+Vector2(0,offset),-.46,Vector2.ONE)
 				draw_colored_polygon(shape,edge if offset else meat)
 				draw_polyline(shape,fat if offset==0 else edge,3,true)
-			draw_arc(Vector2(-7,-2),13,2.95,5.9,20,Color("f68c74"),3,true)
+			draw_arc(Vector2(-7,-2),13,2.95,5.9,20,meat.lightened(.27),3,true)
 			draw_polyline(PackedVector2Array([Vector2(-10,20),Vector2(-5,9),Vector2(4,5),Vector2(8,-3),Vector2(18,-7)]),fat,2,true)
 			draw_line(Vector2(8,-3),Vector2(5,-11),fat,1.8,true)
-			if long_cut:draw_line(Vector2(10,12),Vector2(17,6),Color("f68c74"),3,true)
+			if long_cut:draw_line(Vector2(10,12),Vector2(17,6),meat.lightened(.27),3,true)

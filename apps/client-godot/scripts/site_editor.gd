@@ -7,9 +7,17 @@ const MINT=Color("70e3bd")
 const GOLD=Color("ffc267")
 const RED=Color("ff8670")
 signal tool_changed(tool: String,id: String)
+signal view_changed(first_person:bool)
 const LABELS={"clear":"Clear land","build":"First room","space":"Parking","tabletop":"Tabletop","outdoor":"Patio","indoor":"Furniture","east":"East wing","south":"South wing"}
 signal edit(action: String,payload: Dictionary)
 var iso:=Room.new()
+var walk:=preload("res://scripts/restaurant_build_view.gd").new()
+var blocked:Callable
+var protected_cells:Dictionary={}
+var partitions:Dictionary={}
+var ghost_parts:Array[MeshInstance3D]=[]
+var valid_tint:=preview_tint(Color("37ff82"))
+var invalid_tint:=preview_tint(Color("ff4131"))
 var plan: Dictionary={}
 var catalog: Dictionary={}
 var tray: Array=[]
@@ -63,7 +71,37 @@ func _ready() -> void:
 			if img.load_webp_from_buffer(FileAccess.get_file_as_bytes(path))==OK:
 				img.generate_mipmaps()
 				thumbs[item.code]=ImageTexture.create_from_image(img)
-	visibility_changed.connect(cancel)
+	visibility_changed.connect(suspend)
+
+static func preview_tint(color:Color) -> StandardMaterial3D:
+	var mat:=StandardMaterial3D.new()
+	mat.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color=Color(color,.59)
+	return mat
+
+func suspend() -> void:
+	walk.capture(false)
+	cancel()
+
+func _exit_tree() -> void:
+	walk.capture(false)
+
+func toggle_view() -> void:
+	if pending or not plan:return
+	cancel()
+	expiry=0.
+	hover={}
+	iso.is_panning=false
+	walk.perspective(self,not iso.eye_view)
+	view_changed.emit(iso.eye_view)
+
+func jump_to(patio:bool) -> void:
+	if not walk.jump(plan,patio):
+		say("No open space in that area.")
+		return
+	walk.capture(true)
+	if drag:refresh_drag(size*.5)
 
 func apply_layout(data: Dictionary,furniture: Array,construction: Dictionary={}) -> void:
 	cancel()
@@ -71,10 +109,35 @@ func apply_layout(data: Dictionary,furniture: Array,construction: Dictionary={})
 	plan=data
 	tiles={}
 	edges={}
-	for c in plan.cells:tiles[Vector2i(c.x,c.y)]=c.surfaceId
+	protected_cells.clear()
+	partitions.clear()
+	# A slid table still owns its original footprint until the party leaves.
+	for slide in plan.get("tableSlides",[]):
+		for o in plan.objects:
+			if o.id!=slide.id:continue
+			var turned:=int(o.rotation)%180!=0
+			for x in int(o.height if turned else o.width):
+				for y in int(o.width if turned else o.height):
+					protected_cells[Vector2i(slide.x+x,slide.y+y)]=true
+			break
+	for c in plan.cells:
+		var tile:=Vector2i(c.x,c.y)
+		tiles[tile]=c.surfaceId
+		if not c.get("walkable",true) or c.get("roomTag")=="restroom":protected_cells[tile]=true
 	dividers=[]
 	for w in plan.walls:
-		edges[Vector3i(w.x,w.y,["north","east","south","west"].find(w.edge)*90)]=w
+		var side:int=walk.EDGES.find(w.edge)
+		edges[Vector3i(w.x,w.y,side*90)]=w
+		# Index each boundary from its north or west side. Dragging then
+		# only checks cells under the preview, even in a large restaurant.
+		var a:=Vector2i(w.x,w.y)
+		var b:Vector2i=a+walk.NORMALS[side]
+		if w.openingType in Room.OPENINGS:
+			protected_cells[a]=true
+			protected_cells[b]=true
+		else:
+			var cell:=a.min(b)
+			partitions[cell]=int(partitions.get(cell,0))|(1 if a.x!=b.x else 2)
 		var axis:=Vector2.RIGHT if w.edge in ["north","south"] else Vector2.DOWN
 		var start:=Vector2(w.x,w.y)+Vector2(int(w.edge=="east"),int(w.edge=="south"))
 		if (axis==Vector2.RIGHT and start.y>0 and start.y<plan.height) or (axis==Vector2.DOWN and start.x>0 and start.x<plan.width):
@@ -83,10 +146,12 @@ func apply_layout(data: Dictionary,furniture: Array,construction: Dictionary={})
 	if catalog.is_empty():
 		for item in furniture:catalog[item.id]=item
 	iso.update_snapshot({"layout":data,"restaurant":{"frontage":data.frontage}})
+	if iso.eye_view:walk.rebuild(self)
 	frame()
 	queue_redraw()
 
 func frame() -> void:
+	if iso.eye_view:return
 	iso.refresh_camera()
 	if size.y<1:return
 	iso.lens.size*=size.y/maxf(size.y-68.,250.)
@@ -94,14 +159,20 @@ func frame() -> void:
 
 func _notification(what: int) -> void:
 	if what==NOTIFICATION_RESIZED and is_node_ready():frame.call_deferred()
-	if what==NOTIFICATION_WM_WINDOW_FOCUS_OUT and is_node_ready():cancel()
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_WM_WINDOW_FOCUS_OUT] and is_node_ready():suspend()
 
 func _process(dt: float) -> void:
 	if not is_visible_in_tree():return
 	elapsed+=dt
+	if iso.eye_view and walk.looking:
+		if not is_processing_input() or (blocked.is_valid() and blocked.call()):
+			walk.capture(false)
+		elif not pending and walk.advance(dt) and drag:refresh_drag(size*.5)
 	queue_redraw()
 
 func cancel() -> void:
+	walk.restore()
+	ghost_parts.clear()
 	if is_instance_valid(ghost):ghost.free()
 	ghost=null
 	choices=[]
@@ -126,28 +197,29 @@ func apply_edit(action: String,data: Dictionary) -> void:
 	pending=true
 	edit.emit(action,data)
 
-func pick_tool(tool: String, id: String) -> void:
+func pick_tool(tool: String, id: String, offer:Dictionary={}) -> void:
 	if pending:return
 	cancel()
 	expiry=0
 	if tool=="select":return
 	if tool=="object":
-		begin_drag({"slot":"indoor","sku":id,"ref":""},false)
-		ghost.hide()
+		begin_drag({"slot":"indoor","sku":id,"ref":"","entry":offer},false)
+		if not iso.eye_view:ghost.hide()
 	elif tool=="prop":
 		for item in tray:
 			if item.id==id:
 				place_ring({"slot":"outdoor","sku":"","ref":"","point":size*.5},item)
 				break
 	else:
+		if iso.eye_view:toggle_view()
 		brush=tool
 		brush_id=id
 	tool_changed.emit(tool,id)
 
-func start_drag(tool: String,id: String,pos: Vector2) -> void:
+func start_drag(tool: String,id: String,pos: Vector2,offer:Dictionary={}) -> void:
 	if pending:return
 	if tool=="object":
-		pick_tool(tool,id)
+		pick_tool(tool,id,offer)
 	else:
 		for item in tray:
 			if item.id==id:
@@ -388,9 +460,7 @@ func object_hit(pos: Vector2) -> Dictionary:
 	if nearest:return nearest
 	for obj in plan.objects:
 		if not catalog.has(obj.definitionId) or not iso.placed.has(obj.id):continue
-		var def: Dictionary=catalog[obj.definitionId]
-		var d:=Vector2(def.width,def.height)
-		if int(obj.rotation)%180:d=Vector2(d.y,d.x)
+		var d:=floor_span(obj.definitionId,int(obj.rotation),obj)
 		var centre3: Vector3=iso.placed[obj.id].position
 		var gap:=at(centre3+Vector3.UP*.38).distance_to(pos)
 		if (Rect2(Vector2(obj.x,obj.y),d).has_point(Vector2(p.x,p.z)*2.) or gap<16) and gap<distance:
@@ -431,8 +501,10 @@ func stroke_object(hit: Dictionary) -> void:
 		"space":
 			outline(shape(Vector3(plan.parking[hit.ref].x,.03,iso.street+4.74),3.9,7.37),GOLD)
 		"indoor":
-			var entry: Dictionary=iso.library.index[iso.ids[hit.sku]]
-			silhouette(iso.placed[hit.ref],Vector3(entry.footprint[0]*.5,entry.max[2],entry.footprint[1]*.5),MINT)
+			var node:Node3D=iso.placed[hit.ref]
+			var entry:Dictionary=iso.library.index.get(node.get_meta("model_key",""),{})
+			var footprint:=floor_span(hit.sku,0,hit.entry)*.5
+			silhouette(node,Vector3(footprint.x/node.scale.x,entry.max[2] if entry else 1.,footprint.y/node.scale.z),MINT)
 		_:
 			if hit.sku=="" or not iso.supply_index.has(hit.sku):return
 			var node: Node3D
@@ -513,15 +585,18 @@ func draw_toolbar() -> void:
 			var item: Dictionary=catalog[hover.sku]
 			label=item.name+("   ·   %d shared burners"%item.burners if item.get("burners") else "   ·   Drag or click")
 			if item.get("dishPit"):
+				var pit:Dictionary=hover.entry.get("dishPit",item.dishPit)
 				var active: bool=plan.get("activeDishMachineId",hover.ref)==hover.ref
 				var state: String="Active pit" if active else "Spare"
 				if hover.entry.state=="broken":state="Needs repair"
-				label="%s   ·   %d dirty   ·   %d clean"%[state,item.dishPit.dirtyCapacity,item.dishPit.cleanCapacity]
+				label="%s   ·   %d dirty   ·   %d clean"%[state,pit.dirtyCapacity,pit.cleanCapacity]
+			if hover.entry.get("rank",1)>1:
+				label="Rank %d   ·   "%hover.entry.rank+label
 		elif hover.sku:label=item_for(hover.sku).name+"   ·   Click to change"
 		elif hover.slot=="space":label="Bay %d   ·   Click to choose a parking type"%(hover.ref+1)
 		elif hover.slot in ["east","south"]:label="Drag outward to expand    ·    A door is included"
 		hint=label
-	if drag:hint="Drop to place   ·   R turns   ·   Esc cancels" if ok else "Blocked   ·   R turns   ·   Esc cancels"
+	if drag:hint="Drop to place   ·   R turns   ·   Esc cancels" if ok else (reason if reason else "Blocked")+"   ·   R turns   ·   Esc cancels"
 	if brush:
 		if brush in ["east","south"]:hint="Drag outward and release to build    ·    Esc cancels"
 		elif brush=="floor":hint="Drag a rectangle of tiles    ·    Esc cancels"
@@ -538,6 +613,7 @@ func draw_toolbar() -> void:
 	text_at(Vector2(size.x-185,size.y-31),"Wheel zoom   ·   Middle drag to pan   ·   Q / E rotate",13,PALE,328)
 
 func place_ring(hit: Dictionary,group: Dictionary={}) -> void:
+	if iso.eye_view:walk.capture(false)
 	target=hit
 	centre=Vector2(clampf(hit.point.x,267,size.x-267),clampf(hit.point.y,197,size.y-197))
 	choices=[]
@@ -563,14 +639,14 @@ func place_ring(hit: Dictionary,group: Dictionary={}) -> void:
 	elif slot=="indoor":
 		choices=[{"title":"Move","action":"move"},{"title":"Turn 90°","action":"turn"}]
 		if hit.entry.has("tabletop"):choices.append({"title":"Tabletop","action":"tabletop"})
-		var def: Dictionary=catalog[hit.sku]
+		var def: Dictionary=catalog[hit.sku].merged(hit.entry,true)
 		var wear: float=clampf(hit.entry.wear,0.,100.)
 		if wear or hit.entry.state!="operational":
 			var base: int=maxi(1,roundi(def.get("repairCostCents",def.costCents*.22)))
 			var repair: int=maxi(1,roundi(base*(1. if hit.entry.state=="broken" else maxf(.05,wear/100.))))
 			choices.append({"title":"Repair   ·   %d%%"%wear,"sub":cash(repair),"action":"repair","locked":repair>plan.treasuryCents})
-		var refund:=roundi(def.costCents*.4*(1.-wear/150.))
-		choices.append({"title":"Sell","sub":"+"+cash(refund),"action":"sell"})
+		var refund:=0 if hit.entry.get("rank")==10 or str(hit.ref).begins_with("pos_") else roundi(def.costCents*.4*(1.-wear/150.))
+		choices.append({"title":"Sell" if refund else "Remove","sub":"+"+cash(refund) if refund else "No refund","action":"sell"})
 	elif group:
 		for j in 6:
 			var v: Dictionary=group.variants[j]
@@ -699,40 +775,57 @@ func clear_ground(payload: Dictionary,r: Rect2) -> bool:
 		if obj.id!=payload.id and r.intersects(outdoor_rect(obj)):return false
 	return true
 
-func floor_span(id: String,turn: int) -> Vector2:
+func floor_span(id: String,turn: int,entry:Dictionary={}) -> Vector2:
 	var def: Dictionary=catalog[id]
-	return Vector2(def.height,def.width) if turn%180 else Vector2(def.width,def.height)
+	var span:=Vector2(entry.get("width",def.width),entry.get("height",def.height))
+	return Vector2(span.y,span.x) if turn%180 else span
 
 func clear_floor(payload: Dictionary,r: Rect2) -> bool:
 	if not Rect2(0,0,plan.width,plan.height).encloses(r):return false
 	if plan.get("restroom"):
 		var wc:Dictionary=plan.restroom
 		if r.intersects(Rect2(wc.x,wc.y,wc.width,wc.height)):return false
-		if r.intersects(Rect2(plan.janitorDock.x-1,plan.janitorDock.y-1,2,2)):return false
+		if plan.get("janitorDock") and r.intersects(Rect2(plan.janitorDock.x-1,plan.janitorDock.y-1,2,2)):return false
 	for o in plan.objects:
 		if o.id==payload.id:continue
-		if r.intersects(Rect2(Vector2(o.x,o.y),floor_span(o.definitionId,int(o.rotation)))):return false
+		if r.intersects(Rect2(Vector2(o.x,o.y),floor_span(o.definitionId,int(o.rotation),o))):return false
 	for c in plan.connections:
 		if r.has_point(Vector2(c.x,c.y)) or r.has_point(Vector2(c.nx,c.ny)):return false
+	for x in range(int(r.position.x),int(r.end.x)):
+		for y in range(int(r.position.y),int(r.end.y)):
+			var cell:=Vector2i(x,y)
+			if protected_cells.has(cell):return false
+			var mask:=int(partitions.get(cell,0))
+			if (mask&1 and x+1<r.end.x) or (mask&2 and y+1<r.end.y):return false
 	return true
 
 func begin_drag(hit: Dictionary,by_mouse: bool) -> void:
 	cancel()
 	drag=hit.duplicate(true)
 	drag.rotation=int(drag.get("entry",{}).get("rotation",0))
+	drag.cost=0
 	dragging_mouse=by_mouse
 	if drag.slot=="outdoor":
 		ghost=iso.mounted_art(iso.room,drag.sku,Vector3.ZERO)
+		if drag.ref=="":drag.cost=item_for(drag.sku).variants[iso.supply_index[drag.sku].index].priceCents
 	elif drag.ref=="":
-		ghost=iso.place(iso.room,iso.ids[drag.sku],Vector3.ZERO)
+		ghost=iso.place_furniture(iso.room,drag.sku,Vector3.ZERO,drag.get("entry",{}))
+		drag.cost=drag.get("entry",{}).get("costCents",catalog[drag.sku].costCents)
 	else:
 		ghost=iso.placed[drag.ref].duplicate()
 		iso.room.add_child(ghost)
+	if ghost is MeshInstance3D:ghost_parts.append(ghost)
+	for part in ghost.find_children("*","MeshInstance3D",true,false):ghost_parts.append(part)
+	if iso.eye_view:
+		if (drag.slot=="indoor")!=walk.indoors():jump_to(drag.slot=="outdoor")
+		walk.lift(drag)
+		walk.capture(true)
 	refresh_drag(pointer)
 
 func refresh_drag(pos: Vector2,stay:=false) -> void:
-	var g:=ground(pos)
+	var g:=walk.aim() if iso.eye_view else ground(pos)
 	var r: Rect2
+	reason=""
 	ghost.rotation.y=-deg_to_rad(drag.rotation)
 	if drag.slot=="outdoor":
 		var x: float=drag.entry.x if stay else snappedf(g.x,.25)
@@ -741,33 +834,132 @@ func refresh_drag(pos: Vector2,stay:=false) -> void:
 		r=outdoor_rect(preview)
 		ghost.position=Vector3(x,-.029,z)
 		ok=clear_ground(preview,r)
-		if drag.ref=="":
-			var item: Dictionary=item_for(drag.sku)
-			ok=ok and item.variants[iso.supply_index[drag.sku].index].priceCents<=plan.treasuryCents
+		if drag.ref=="" and plan.has("outdoorLimit") and plan.outside.size()>=plan.outdoorLimit:reason="Patio limit reached"
 		drag.span=r.size
 	else:
-		var d:=floor_span(drag.sku,int(drag.rotation))
+		var entry:Dictionary=drag.get("entry",{})
+		var d:=floor_span(drag.sku,int(drag.rotation),entry)
 		var x:=int(drag.entry.x) if stay else roundi(g.x*2-d.x*.5)
 		var y:=int(drag.entry.y) if stay else roundi(g.z*2-d.y*.5)
 		r=Rect2(Vector2(x,y),d)
 		preview={"id":drag.ref,"x":x,"y":y,"rotation":drag.rotation}
-		ghost.position=Vector3(r.get_center().x,0,r.get_center().y)*.5
+		Room.center_furniture(ghost,Vector3(r.get_center().x,0,r.get_center().y)*.5)
 		ok=clear_floor(preview,r)
 		drag.span=d*.5
 		if drag.ref=="":
 			preview.definitionId=drag.sku
-			ok=ok and catalog[drag.sku].costCents<=plan.treasuryCents
-	if not stay and not Rect2(Vector2.ZERO,size).has_point(pos):ok=false
-	ghost.visible=Rect2(Vector2.ZERO,size).has_point(pos) or stay
+			if entry.has("offerId"):
+				preview.offerId=entry.offerId
+				preview.rank=entry.rank
+			if entry.get("stock")==0:reason="Sold out"
+			if plan.has("objectLimit") and plan.objects.size()>=plan.objectLimit:reason="Indoor limit reached"
+	if drag.cost>plan.treasuryCents:reason="Insufficient funds"
+	if iso.eye_view:
+		var feet:Vector2=walk.motion.position*(.5 if drag.slot=="outdoor" else 1.)
+		if r.grow(.2 if drag.slot=="outdoor" else .4).has_point(feet):reason="Step away from this spot"
+		if walk.aim_issue:
+			reason=walk.aim_issue
+			if walk.pitch>-.2:ghost.position=iso.lens.position-iso.lens.basis.z*2.-Vector3.UP*.8
+	ghost.visible=iso.eye_view or Rect2(Vector2.ZERO,size).has_point(pos) or stay
+	ok=ok and not reason and ghost.visible
+	for part in ghost_parts:part.material_overlay=valid_tint if ok else invalid_tint
 
 func finish_drag() -> void:
 	if ok:apply_edit("lot" if drag.slot=="outdoor" else "place" if drag.ref=="" else "move",preview)
-	else:
+	elif not iso.eye_view:
+		var issue:=reason if reason else "Choose open space"
 		cancel()
-		say("Choose open space. No charge.")
+		say(issue+". No charge.")
+
+func draw_first_person() -> void:
+	var center:=size*.5
+	var location:="Indoors" if walk.indoors() else "Patio"
+	var hint:="Click to look around"
+	var color:=PALE
+	if pending:hint="Saving…"
+	elif drag:
+		var item:String=catalog[drag.sku].name if drag.slot=="indoor" else item_for(drag.sku).name
+		color=MINT if ok else RED
+		var action:=reason if reason else "Blocked"
+		if ok:
+			action="Click to place"+("   ·   "+cash(drag.cost) if drag.cost else "")
+		hint=item+"   ·   "+action
+	elif expiry>elapsed:hint=status
+	elif walk.looking:
+		var target_piece:=walk.pick()
+		if target_piece:
+			var item:String=catalog[target_piece.sku].name if target_piece.slot=="indoor" else item_for(target_piece.sku).name
+			hint=item+"   ·   Click to pick up"
+			color=MINT
+		else:hint="Aim at a piece or press Tab to choose from the catalog"
+	if not walk.looking and drag:hint="Click the view to resume placement"
+	box(Rect2(14,14,155,37),INK,10)
+	text_at(Vector2(91,32),location+"   ·   G to switch",13,GOLD,151.)
+	var mode:="Tab   ·   Catalog" if walk.looking else "Tab   ·   Mouse look"
+	box(Rect2(size.x-184,14,170,37),INK,10)
+	text_at(Vector2(size.x-99,32),mode,14,PALE,165.)
+	if walk.looking:
+		draw_circle(center,7.,Color("102c2bd6"),true,-1,true)
+		draw_circle(center,4.,color,true,-1,true)
+	var span:=minf(660.,size.x-28.)
+	var y:=size.y-50.
+	box(Rect2(center.x-span*.5,y-37.,span,75),Color("102c2bf5"),16,color)
+	text_at(Vector2(center.x,y-14.),hint,16,color,span-16.)
+	var help:="WASD   Move       Mouse   Look       V   Overhead view"
+	if drag:help="WASD   Move       Scroll / R   Rotate       Right click / Esc   Cancel"
+	text_at(Vector2(center.x,y+14.),help,14,PALE,span-16.)
+	if choices:draw_ring()
+
+func first_person_input(event:InputEvent) -> bool:
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode==KEY_V:
+			toggle_view()
+			return true
+		if not iso.eye_view:return false
+		match event.keycode:
+			KEY_B,KEY_TAB:
+				if not choices:walk.capture(not walk.looking)
+			KEY_G:
+				if not choices:jump_to(walk.indoors())
+			KEY_ESCAPE:
+				if drag or choices:cancel()
+				elif walk.looking:walk.capture(false)
+				else:toggle_view()
+			KEY_R:
+				if drag:rotate_held(1)
+			_:return false
+		return true
+	if not iso.eye_view or not walk.looking:return false
+	if event is InputEventMouseMotion:
+		walk.look(event.relative)
+		if drag:refresh_drag(size*.5)
+		return true
+	if not event is InputEventMouseButton:return false
+	if not event.pressed:return true
+	match event.button_index:
+		MOUSE_BUTTON_RIGHT:
+			if drag:cancel()
+			else:walk.capture(false)
+		MOUSE_BUTTON_WHEEL_DOWN,MOUSE_BUTTON_WHEEL_UP:
+			if drag:rotate_held(1 if event.button_index==MOUSE_BUTTON_WHEEL_UP else -1)
+		MOUSE_BUTTON_LEFT:
+			if drag:
+				refresh_drag(size*.5)
+				finish_drag()
+			else:
+				var hit:=walk.pick()
+				if hit:begin_drag(hit,false)
+	return true
+
+func rotate_held(step:int) -> void:
+	drag.rotation=posmod(int(drag.rotation)+90*step,360)
+	refresh_drag(pointer)
 
 func _draw() -> void:
 	if plan.is_empty() or not is_instance_valid(iso):return
+	if iso.eye_view:
+		draw_first_person()
+		return
 	rebuild_pins()
 	hover={} if choices or drag or brush else hit_at(pointer)
 	draw_work()
@@ -780,6 +972,12 @@ func _draw() -> void:
 	elif hover:stroke_object(hover)
 	if drag and ghost and ghost.visible:
 		outline(shape(ghost.position,drag.span.x,drag.span.y),MINT if ok else RED,3.)
+		if drag.sku=="bar-well":
+			for side in [1,-1]:
+				var p:=at(ghost.to_global(Vector3(0,.03,.82*side)))
+				var color:=MINT if side==1 else GOLD
+				box(Rect2(p-Vector2(35,13),Vector2(70,26)),INK,7,color)
+				text_at(p,"Mix" if side==1 else "Pickup",14,color,68.)
 	draw_toolbar()
 	if choices:draw_ring()
 
@@ -796,6 +994,9 @@ func _gui_input(event: InputEvent) -> void:
 					action_choice(choices[i])
 					return
 			cancel()
+		return
+	if iso.eye_view:
+		if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT and event.pressed:walk.capture(true)
 		return
 	if catalog_drag:return
 	if iso.camera_input(event):
@@ -854,7 +1055,21 @@ func _gui_input(event: InputEvent) -> void:
 		else:place_ring(hit)
 
 func _input(event: InputEvent) -> void:
-	if not is_visible_in_tree() or pending:return
+	if not is_visible_in_tree() or not plan:return
+	if blocked.is_valid() and blocked.call():
+		walk.capture(false)
+		return
+	if pending:
+		if walk.looking and (event is InputEventMouse or event.is_action_pressed("ui_cancel")):
+			if event.is_action_pressed("ui_cancel"):walk.capture(false)
+			get_viewport().set_input_as_handled()
+		return
+	var focus:=get_viewport().gui_get_focus_owner()
+	if focus is LineEdit or focus is TextEdit:return
+	if first_person_input(event):
+		get_viewport().set_input_as_handled()
+		return
+	if iso.eye_view:return
 	if catalog_drag and event is InputEventMouse:
 		pointer=get_global_transform_with_canvas().affine_inverse()*event.position
 		refresh_drag(pointer)
@@ -863,13 +1078,11 @@ func _input(event: InputEvent) -> void:
 			elif event.pressed and event.button_index==MOUSE_BUTTON_RIGHT:cancel()
 		return
 	if not event is InputEventKey or not event.pressed or event.echo:return
-	if get_viewport().gui_get_focus_owner() is LineEdit:return
 	if event.keycode==KEY_ESCAPE and (choices or drag or held or brush):
 		cancel()
 		get_viewport().set_input_as_handled()
 	elif event.keycode==KEY_R and drag:
-		drag.rotation=(int(drag.rotation)+90)%360
-		refresh_drag(pointer)
+		rotate_held(1)
 		get_viewport().set_input_as_handled()
 	elif event.keycode in [KEY_Q,KEY_E,KEY_HOME] and not choices and not stroke:
 		iso.key_input(event.keycode)

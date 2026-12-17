@@ -69,7 +69,7 @@ test("release tooling preserves the clean V1 artifact boundary", () => {
   assert.match(release, /planning\/next-steps\.json/);
   assert.match(release, /if \(existsSync\(gameExe\)\)/);
   assert.match(rootReadme, /comprehensive design document/i);
-  assert.match(gdd, /Document version 5\.1/);
+  assert.match(gdd, /Document version 5\.3/);
   assert.match(gdd, /ACTIVITIES\.md#notice-a-table-and-take-a-repeat-order/);
   const trees = JSON.parse(text("packages/game-data/core/role-progression.json")).roles;
   const cue = trees.find(role=>role.roleId==="server").branches.recovery[0];
@@ -85,7 +85,7 @@ test("release tooling preserves the clean V1 artifact boundary", () => {
   assert.match(campaign, /^## C04 .+\| Build$/m);
   assert.match(gdd, /130 NPC restaurants across 650 addresses/i);
   assert.match(gdd, /20% initial occupancy/i);
-  assert.match(gdd, /10 working seats/);
+  assert.match(gdd, /nine working seats/);
   const systems = text("docs/design/SERVICE.md");
   const drills = text("docs/design/DRILLS.md");
   assert.equal(systems.match(/^## S\d+ \|/gm).length, 34);

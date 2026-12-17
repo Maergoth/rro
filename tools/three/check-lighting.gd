@@ -8,8 +8,8 @@ var failures := 0
 func _initialize() -> void:
 	run.call_deferred()
 
-func snapshot(label: String, sun: int, lamps: int, rays: int, ao: int) -> Image:
-	Video.values.merge({"sun":sun,"lamps":lamps,"rays":rays,"ao":ao},true)
+func snapshot(label: String, lighting: int, shadows: int) -> Image:
+	Video.values.merge({"lighting":lighting,"shadows":shadows},true)
 	Video.apply_quality(root)
 	for i in 5:await process_frame
 	await RenderingServer.frame_post_draw
@@ -48,12 +48,11 @@ func run() -> void:
 	sample.position = Vector2(36,20)
 	sample.set_process(false)
 	sample.actor.pose(0,.5,1.,0.)
-	await snapshot("flat",0,0,0,0)
-	await snapshot("sun",2,0,0,0)
-	await snapshot("lamp",2,1,0,0)
-	var base := await snapshot("shadows",2,2,0,0)
-	await snapshot("rays",2,2,1,0)
-	var high := await snapshot("high",2,2,1,1)
+	await snapshot("flat",0,0)
+	await snapshot("sun",0,2)
+	await snapshot("lamp",1,1)
+	var base := await snapshot("shadows",1,2)
+	var high := await snapshot("high",2,2)
 	# Contacts should be visible, without moving the whole room to a darker tone.
 	var delta := 0.
 	for y in high.get_height():
@@ -63,11 +62,9 @@ func run() -> void:
 	if delta<.00005 or delta>.012:
 		push_error("Contact shading missing or too broad (%f)"%delta)
 		failures+=1
-	await snapshot("deep",2,2,1,2)
-	sample.scene.angle+=PI/4
-	sample.scene.refresh_camera()
-	await snapshot("east",2,2,1,1)
-	sample.scene.angle+=PI/2
-	sample.scene.refresh_camera()
-	await snapshot("reverse",2,2,1,1)
+	await snapshot("deep",3,3)
+	sample.turn(1)
+	await snapshot("east",2,2)
+	sample.turn(1)
+	await snapshot("reverse",2,2)
 	quit(failures)

@@ -1,0 +1,152 @@
+extends Node
+## The saved block doubles as the view out of the house. Only the district
+## geometry crosses the threshold. Simulation and input belong to one side.
+const Street=preload("res://scripts/commute_street.gd")
+var builder
+var street:Street
+var origin:Dictionary
+var turn:=0.
+var level:=-1
+var first:=false
+
+func setup(owner_builder,arrival) -> void:
+	set_process(false)
+	builder=owner_builder
+	var home:Dictionary=builder.draft.state.home
+	if is_instance_valid(arrival):
+		for lot in arrival.places:
+			if lot.id==home.siteId:
+				street=arrival
+				street.hide()
+				street.reparent(self,false)
+				street.position_2d=Street.door(lot)
+				street.destination={}
+				street.free_roam=true
+				street.manual()
+				street.replace_front(lot,lot.id)
+				install(lot)
+				# A skipped trip can reach the door before the last scenery request
+				# returns. Its callback belongs to the now closed travel screen.
+				if not street.map_blocks.has(street.last_block):
+					builder.game.api.post_json("/v1/commute",{"action":"chunks","regionId":street.region,
+						"x":street.position_2d.x,"z":street.position_2d.y},fill_front)
+				return
+		arrival.queue_free()
+	builder.game.api.post_json("/v1/commute",{"action":"frontage","regionId":home.regionId,"originId":home.siteId},received)
+
+func fill_front(ok:bool,data:Dictionary,_code:int) -> void:
+	if ok and is_inside_tree() and is_instance_valid(street):
+		street.update_chunks(data)
+		trim_blocks()
+
+func received(ok:bool,data:Dictionary,_code:int) -> void:
+	if not is_inside_tree() or not ok or data.origin.id!=builder.draft.state.home.siteId:return
+	data.character_look=builder.game.bootstrap.character.get("appearance",{})
+	var preview:=Street.new()
+	add_child(preview)
+	preview.setup(data,true)
+	await preview.warm_frontage()
+	if not is_inside_tree() or not is_instance_valid(preview):return
+	street=preview
+	install(data.origin)
+
+func install(lot:Dictionary) -> void:
+	origin=lot
+	builder.interactions.district=street
+	turn=PI if lot.facing<0 else 0.
+	street.frozen=true
+	street.process_mode=Node.PROCESS_MODE_DISABLED
+	street.district.process_mode=Node.PROCESS_MODE_DISABLED
+	street.hud.hide()
+	street.veil.hide()
+	street.update_camera()
+	# A hidden preview can otherwise retain full-resolution MSAA targets and
+	# resize them on every display settings change. Keep the live sky and car.
+	var frame:=street.stage.get_parent() as Control
+	frame.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	frame.size=Vector2.ZERO
+	street.stage.render_target_update_mode=SubViewport.UPDATE_DISABLED
+	street.stage.size=Vector2i(2,2)
+	street.district.reparent(builder.view.room,false)
+	# The builder invalidates its stage on movement, turns, edits and floor
+	# changes. The static street needs no per-frame observer while idle.
+	builder.stage.draw.connect(sync_view)
+	builder.view.canopy.visibility_changed.connect(sync_view,CONNECT_DEFERRED)
+	builder.view.resized.connect(sync_view,CONNECT_DEFERRED)
+	sync_view()
+	trim_blocks()
+
+func trim_blocks() -> void:
+	# Keep the block and its eight neighbours. The saved chunk records remain
+	# intact so replace_front() restores the full streaming queue on departure.
+	for key:Vector2i in street.batches.keys():
+		if (key-street.last_block).length_squared()>2:
+			street.batches[key].free()
+			street.batches.erase(key)
+	for i in range(street.pending.size()-1,-1,-1):
+		if (street.pending[i]-street.last_block).length_squared()>2:street.pending.remove_at(i)
+	set_process(needs_work())
+
+func needs_work() -> bool:
+	# The vehicle is already part of the view out the window. Assemble its
+	# hidden driver and dashboard once, only when parked by this entrance.
+	# No actors advance and no traffic spawns while the district is asleep.
+	return first and (not street.pending.is_empty() or (street.nearby_cabin() and level==0))
+
+func _process(_delta:float) -> void:
+	if not street:return
+	if street.pending:street.build_more(1)
+	elif street.focused:street.prepare_driver()
+	if not needs_work():set_process(false)
+
+func sync_view() -> void:
+	if not is_instance_valid(street) or not is_inside_tree():return
+	var view=builder.view
+	if level!=builder.draft.level or first!=view.eye_view:
+		level=builder.draft.level
+		first=view.eye_view
+		# Reverse the uniform parcel projection around the threshold. The
+		# garage, car and the other street geometry stay in registration
+		# through every window, including on the estate's upper floors.
+		var span:Vector2i=builder.draft.limit.size
+		var ratio:=Street.Block.Facade.parcel_scale(span.x) if origin.has("residential") else 1.
+		var basis:=Basis(Vector3.UP,turn).scaled(Vector3.ONE/ratio)
+		var front:=2.67 if origin.get("exterior") or origin.has("residential") else 3.38
+		var anchor:=Vector3(origin.x+Street.Block.door_offset(origin),0.,origin.z+front*origin.facing)
+		# Every floor lines up with the ground-floor entrance. The upper
+		# floor's spawn point is its stair landing, often several metres away.
+		var local:=Vector3((floorf(span.x*.5)+.5)*.5,-.045/ratio-view.WALL_HEIGHT*level,span.y*.5)
+		street.align_district(Transform3D(basis,local-basis*anchor))
+		set_process(needs_work())
+		if first:
+			view.lens.environment.sky=street.lens.environment.sky
+			view.lens.environment.background_mode=Environment.BG_SKY
+		else:view.lens.environment.background_mode=Environment.BG_COLOR
+	street.district.visible=first and view.street_sight.can_see(view.lens,view.map_size,view.WALL_HEIGHT)
+
+func depart() -> Street:
+	if not street:return null
+	set_process(false)
+	var outside:=street
+	street=null
+	outside.district.reparent(outside.stage,false)
+	outside.district.process_mode=Node.PROCESS_MODE_INHERIT
+	outside.align_district(Transform3D.IDENTITY)
+	outside.district.show()
+	var latest:Dictionary=builder.newer if builder.newer else builder.draft.state
+	outside.replace_front(origin,"",latest.get("snapshot",{}))
+	outside.yaw=wrapf(builder.view.yaw+turn,-PI,PI)
+	outside.pitch=builder.view.pitch
+	if not outside.walkable(outside.position_2d) and outside.car:
+		outside.position_2d=outside.exit_point()
+	outside.update_camera()
+	outside.nearest()
+	outside.hud.refresh(1.)
+	outside.hud.show()
+	outside.frozen=false
+	outside.process_mode=Node.PROCESS_MODE_INHERIT
+	outside.stage.render_target_update_mode=SubViewport.UPDATE_WHEN_VISIBLE
+	var frame:=outside.stage.get_parent() as Control
+	frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	remove_child(outside)
+	return outside

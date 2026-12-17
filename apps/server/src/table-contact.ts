@@ -17,6 +17,10 @@ export function tableWork(db:Database,task:{activity_id:string;service_shift_id:
 
 export function tableContact(db:Database,shift:string,party:string,worker:string,at:number){
   return transaction(db,()=>{
+    // Returning to the same guests renews service coverage without costing
+    // another satisfaction point.
+    db.prepare(`UPDATE host_rotation SET last_visit_at=MAX(COALESCE(last_visit_at,0),?)
+      WHERE shift_id=? AND party_id=? AND greeter_id IS NOT NULL`).run(at,shift,party);
     const receipt=db.prepare(`INSERT OR IGNORE INTO review_evidence
       (id,service_shift_id,party_id,dimension,delta,fact,created_at)
       SELECT ?,service_shift_id,id,'service',-1,'Another member of staff visited the table',?

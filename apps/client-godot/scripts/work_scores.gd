@@ -1,5 +1,6 @@
 extends ScrollContainer
-## Private action receipts, populated only after the worker has acted.
+## Live work shows what happened and who earned the tip. Only practice
+## gives an immediate grade. The shift recap uses the original scorecard.
 const MINT:=Color("9af1d2")
 const GOLD:=Color("ffd383")
 const WHITE:=Color("eef6ff")
@@ -12,19 +13,22 @@ static func reward(data: Dictionary) -> String:
 	if data.get("growth"):line+="   ·   +%d skill XP"%data.growth.amount
 	return line
 
-static func receipt(data: Dictionary) -> String:
+static func practice_receipt(data: Dictionary) -> String:
 	var item: Dictionary=data.get("assessment",{})
-	var gear:="   ·   Gear +%d"%data.edition if data.get("edition") else ""
-	if item.is_empty():return "%d / 100    ·    %s"%[data.score,str(data.outcome).capitalize()]+gear
-	var text:=str(item.action)
-	if item.get("match")!=null:text+=" %d%% match"%item["match"]
-	return text+"    ·    %s  %d%%"%[item.subject,item.average]+gear
-
-static func plates(item: Dictionary) -> String:
-	var pieces:=PackedStringArray()
-	for n in item.get("plates",[]):
-		pieces.append("Plate %d   %d%%"%[pieces.size()+1,n])
-	return "    ·    ".join(pieces)
+	var text:="%d / 100    ·    %s"%[data.score,str(data.outcome).capitalize()]
+	if item:
+		text=str(item.action)
+		if item.get("match")!=null:text+=" %d%% match"%item["match"]
+		text+="    ·    %s  %d%%"%[item.subject,item.average]
+	if data.get("edition"):text+="   ·   Gear +%d"%data.edition
+	if data.has("critical"):
+		text+="   ·   Critical success" if data.critical=="success" else "   ·   Critical failure"
+	if item:
+		var pieces:=PackedStringArray()
+		for n in item.get("plates",[]):
+			pieces.append("Plate %d   %d%%"%[pieces.size()+1,n])
+		text+="\n"+("    ·    ".join(pieces) if pieces else "%s   ·   Action score %d%%"%[data.outcome,data.score])
+	return text
 
 func _ready() -> void:
 	custom_minimum_size=Vector2(330,215)
@@ -49,20 +53,15 @@ func refresh(card: Dictionary) -> void:
 		rows.remove_child(child)
 		child.queue_free()
 	if not card.get("count",0):
-		line("Complete an action to see how you did.",WHITE,16)
+		line("No recent work yet.",WHITE,16)
 		return
-	line("Your shift   %d%%   ·   %d actions"%[card.average,card.count],MINT,19)
-	line("Match measures precision. Your score includes skills, gear and delays. Guests also judge the meal and the wait.",WHITE,14)
+	line("%d action%s this shift"%[card.count,"" if card.count==1 else "s"],MINT,19)
 	for item in card.recent:
 		rows.add_child(HSeparator.new())
-		var ink:=MINT if item.average>=80 else GOLD
-		line("%s   ·   %d%%"%[item.subject,item.average],ink,17)
+		line(item.subject,WHITE,17)
+		if item.count>1:line("%d actions   ·   Latest   %s"%[item.count,item.action],Color("a8c1cf"),14)
+		elif item.action!=item.subject:line(item.action,Color("a8c1cf"),14)
 		if item.get("receipt"):
 			var tip: Dictionary=item.receipt
-			if tip.has("name"):line("You helped   ·   %s led service"%tip.name,WHITE,14)
-			else:line("$%.2f tip   ·   %d%% of $%.2f"%[tip.tipCents/100.,tip.percent,tip.checkCents/100.],GOLD,15)
-		var details: String="%s   %d%% score"%[item.action,item.score]
-		if item.get("match")!=null:details+="   ·   %d%% match"%item["match"]
-		line(details,WHITE,15)
-		if item.get("plates"):line(plates(item),MINT,15)
-		line("Your average over %d %s"%[item.count,"action" if item.count==1 else "actions"],Color("a8c1cf"),13)
+			if tip.has("name"):line("You helped   ·   Tip goes to %s"%tip.name,WHITE,14)
+			else:line("$%.2f tip on $%.2f"%[tip.tipCents/100.,tip.checkCents/100.],GOLD,15)

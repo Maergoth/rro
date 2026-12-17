@@ -26,7 +26,7 @@ test("the owner menu, training cards and each cooking station use the same targe
     for(const activity of ["cook-knife-prep","cook-heat-control","chef-plate-inspection","server-delivery-seat-match"]){
       const task={id:activity,activity_id:activity,owner_role_id:activity.split("-")[0],phase_index:0};
       for(const practice of [true,false]){
-        const challenge=visualChallenge(task,{menuId,course,tomato,practice,quantity:2});
+        const challenge=visualChallenge(task,{menuId,course,tomato,practice,quantity:2,board:catalog});
         assert.equal(challenge.recipe.targetSeconds,seconds);
         assert.equal(challenge.recipe.name,card.label);
       }

@@ -1,10 +1,12 @@
 class_name RroApiClient
 extends Node
+const Feedback=preload("res://scripts/player_feedback.gd")
 
 signal request_failed(message: String)
 
 var server_url := "http://127.0.0.1:8788"
 var session_token := ""
+var recover_missing: Callable
 
 func request_json(path: String, method: int, payload: Dictionary, callback: Callable) -> void:
 	var request := HTTPRequest.new()
@@ -12,14 +14,19 @@ func request_json(path: String, method: int, payload: Dictionary, callback: Call
 	add_child(request)
 	request.request_completed.connect(func(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
 		var text := body.get_string_from_utf8()
-		var parsed = JSON.parse_string(text) if not text.is_empty() else {}
-		if parsed == null:
-			parsed = {"error": {"message": "The server returned invalid JSON."}}
-		var ok := result == HTTPRequest.RESULT_SUCCESS and response_code >= 200 and response_code < 300
+		var json:=JSON.new()
+		var valid:=text.is_empty() or json.parse(text)==OK
+		var parsed:Variant=json.data if valid and not text.is_empty() else {}
+		var ok := valid and result == HTTPRequest.RESULT_SUCCESS and response_code >= 200 and response_code < 300
 		if not ok:
-			var message := "Request failed (%d)." % response_code
-			if parsed is Dictionary and parsed.has("error"):
-				message = str(parsed.error.get("message", message))
+			var message:=Feedback.record("HTTP",response_code,parsed.get("error",{}) if parsed is Dictionary else {},result)
+			# A stale screen may have its own recovery path. Keep the diagnostic
+			# above, but skip the generic alert and any retry on the old screen.
+			if response_code==404 and callback.is_valid() and recover_missing.is_valid() and recover_missing.call(path):
+				request.queue_free()
+				return
+			# Some panels handle the callback directly in addition to the signal.
+			parsed={"error":{"status":response_code,"message":message}}
 			request_failed.emit(message)
 		# Closing a window while a map refresh is in flight releases its callback.
 		if callback.is_valid():
@@ -32,8 +39,9 @@ func request_json(path: String, method: int, payload: Dictionary, callback: Call
 	var request_body := "" if method == HTTPClient.METHOD_GET or method == HTTPClient.METHOD_DELETE else JSON.stringify(payload)
 	var error := request.request(server_url.trim_suffix("/") + path, headers, method, request_body)
 	if error != OK:
-		request_failed.emit("Could not connect to the local world server.")
-		callback.call(false, {"error": {"message": "Could not start request."}}, 0)
+		var message:=Feedback.record("HTTP",0,{},error)
+		request_failed.emit(message)
+		if callback.is_valid():callback.call(false, {"error": {"message": message}}, 0)
 		request.queue_free()
 
 func get_json(path: String, callback: Callable) -> void:

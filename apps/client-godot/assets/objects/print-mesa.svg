@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="816" viewBox="0 0 100 68">
+  <rect x="0" y="0" width="100" height="68" fill="#e77b55"/>
+  <ellipse cx="73" cy="29" rx="19" ry="19" fill="#ffce6d"/>
+  <path d="M0 14L15 11L27 13L50 14M49 19L77 17L93 20H51 M82 8L100 6V8" fill="#ffdeb1"/>
+  <path d="M0 37L18 27L22 14L42 14L45 20L50 21L52 32L66 37L75 34L79 27L88 27L90 23H100V50H0" fill="#ba4541"/>
+  <path d="M0 41L20 28L22 14H29L28 25L31 26L31 34L44 41 M38 20L40 21L43 33L49 39L39 35 M65 41L78 35L79 27L83 28L82 35L89 42 M91 40L95 23H100V42" fill="#773148"/>
+  <path d="M0 39L23 36L58 40L100 37V68H0" fill="#eb9b54"/>
+  <path d="M0 43L42 46L59 43L100 43V68H0" fill="#b25042"/>
+  <path d="M84 40L55 40L41 45L70 47L31 68H49L76 49L75 45L53 44L58 42" fill="#ffcf78"/>
+  <path d="M0 45L17 43L37 57L46 68H0 M49 68L75 56L87 49L100 55V68" fill="#492944"/>
+  <g transform="translate(14 56) scale(1.35)">
+  <path fill="none" stroke="#263444" stroke-width="4" stroke-linecap="round" d="M0 0V-27 M0 -10Q-7 -9 -7 -14V-18 M0 -15Q6 -14 6 -18V-23"/>
+  <path fill="none" stroke="#578067" stroke-width="0.85" stroke-linecap="round" d="M1 -5V-27 M7 -18V-22"/>
+  </g>
+  <g transform="translate(87 61) scale(0.92)">
+  <path fill="none" stroke="#263444" stroke-width="4" stroke-linecap="round" d="M0 0V-27 M0 -10Q-7 -9 -7 -14V-18 M0 -15Q6 -14 6 -18V-23"/>
+  <path fill="none" stroke="#578067" stroke-width="0.85" stroke-linecap="round" d="M1 -5V-27 M7 -18V-22"/>
+  </g>
+  <g transform="translate(32 56) scale(0.54)">
+  <path fill="none" stroke="#263444" stroke-width="4" stroke-linecap="round" d="M0 0V-27 M0 -10Q-7 -9 -7 -14V-18 M0 -15Q6 -14 6 -18V-23"/>
+  <path fill="none" stroke="#578067" stroke-width="0.85" stroke-linecap="round" d="M1 -5V-27 M7 -18V-22"/>
+  </g>
+  <g transform="translate(65 53) scale(0.35)">
+  <path fill="none" stroke="#263444" stroke-width="4" stroke-linecap="round" d="M0 0V-27 M0 -10Q-7 -9 -7 -14V-18 M0 -15Q6 -14 6 -18V-23"/>
+  <path fill="none" stroke="#578067" stroke-width="0.85" stroke-linecap="round" d="M1 -5V-27 M7 -18V-22"/>
+  </g>
+  <path d="M0 51L17 58L27 55L24 59L33 58L46 68H0 M58 68L78 58L85 60L100 56V68" fill="#171f38"/>
+</svg>

@@ -38,15 +38,19 @@ In one early five-person run with a three-table cap, the Server handled 88 greet
 
 ## Competing for tables and helping teammates
 
-**Greet the table** starts the drink order. When several Servers are on duty, **Host suggests** points to a free Server with the fewest active tables. Ties rotate by arrival time. Simultaneous greetings go to separate free Servers where possible. The suggestion never reserves a ticket. The first valid click still wins, even from someone else.
+**Sections** on the office computer groups nearby tables and balances seats across the Servers on duty. Test a manual reassignment, a new arrival at that table and a greeting by someone outside the section. The assignment guides coverage. Anyone can greet the guests.
 
-**Current tip assignment.** The employee who takes the opening drink order receives the tip. The greeter can hand off before that order. Another employee can serve every remaining course and take payment without transferring the tip. An NPC order creates no later player payout. On departure **My scores** shows the recipient the tip, rate and check amount. Helpers see who earned the tip. A new party starts fresh at that table.
+**Greet** ends after two different lines. Hover over the four lines or move through them with the arrows. Look for two smiles and two frowns. The first pick should stay checked and unavailable. The second should finish the greeting. Check both smiles, a mixed pair and both frowns. A delayed server reply should leave the guest visible without a claim banner. Try one greeting immediately after seating and another once the guests are ready for drinks.
 
-**Current table-contact test.** In [the focused replay](../../tests/table-checkin.test.mjs), a party started at 75 satisfaction. The first ordinary check cost 1. A second check and a manager observation by the same worker left it at 74. That worker could still choose **Manager check-in** for 79 because someone else took the drink order. Each distinct employee incurs that ordinary contact cost once. Hosting at the stand, pouring at the bar and loading at the pass are exempt. The check-in has its own single receipt for the entire party and adds 5 service evidence. An otherwise identical uncapped review gained 0.50 service stars and 0.10 stars overall. A second worker, a duplicate command and another seat at a joined table cannot repeat the bonus.
+**NPC coverage.** In a live shift, other NPCs wait until five minutes after the last table visit and at least 90 seconds after work becomes available. A return visit restarts the five-minute clock. If the greeter leaves the shift, regular coverage resumes. An NPC carrying a tray can complete the delivery. See [the paced shift test](../../tests/server-tips.test.mjs).
+
+**Current tip assignment.** The employee who first greets the guests receives the tip. The greeter can hand off before the first drink order. Another employee can serve every remaining course and take payment without transferring the tip. An NPC greeting creates no later player payout. On departure **My scores** shows the recipient the tip, rate and check amount. Helpers see who earned the tip. A new party starts fresh at that table.
+
+**Current table-contact test.** In [the focused replay](../../tests/table-checkin.test.mjs), a party started at 75 satisfaction. The first ordinary check cost 1. A second check and a manager observation by the same worker left it at 74. That worker could still choose **Manager check-in** for 79 because another employee greeted the party. Each distinct employee incurs that ordinary contact cost once. Hosting at the stand, pouring at the bar and loading at the pass are exempt. The check-in has its own single receipt for the entire party and adds 5 service evidence. An otherwise identical uncapped review gained 0.50 service stars and 0.10 stars overall. A second worker, a duplicate command and another seat at a joined table cannot repeat the bonus.
 
 ### Earlier handoff experiments
 
-These runs predate the opening drink rule and the one-time check-in. Keep their outcomes as historical comparisons. Re-run before using these numbers for balance.
+These runs predate the current greeting, tip and check-in rules. Keep their outcomes as historical comparisons. Re-run before using these numbers for balance.
 
 The replay workers give the recommended Server one second to greet. When another Server leads a table, a free teammate can run food immediately if the lead is busy, or after two seconds if the lead is free. Other work waits four or seven seconds respectively. Urgent tickets and calls for more food bypass these courtesies. These are choices made by the test players. No game timer limits who can help.
 

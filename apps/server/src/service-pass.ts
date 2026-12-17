@@ -15,6 +15,9 @@ type Ticket=Record<string,unknown>;
 function plate(c:Ticket,i:number):ServingDetails|undefined{
   const board=c.board as Board|undefined;
   const details=c.servingDetails as ServingDetails|undefined;
+  // The companion plate on a double has its own side. When only that
+  // plate returns it occupies tray position one on the replacement run.
+  const source=(c.replacing as number[]|undefined)?.[i]??i+1;
   const actual=details?.course!=="drink"?details:undefined;
   const dish=courseDish(c.menuId,c.course,c.tomato);
   const slot=actual?.slot??String(c.extra??(c.tomato || (dish && !dish.protein)?"tomato":c.menuId));
@@ -23,18 +26,19 @@ function plate(c:Ticket,i:number):ServingDetails|undefined{
   const course=actual?.course??(item?.kind==="dessert"?"dessert":item?.kind==="starter"?"starter":"main");
   const second=i===1 && c.secondSide && c.secondSide!==c.orderSide;
   const label=(c.seatPlan as {sides?:string[]}|undefined)?.sides?.[i] || (second?c.secondSide:c.orderSide) || dish?.side;
-  const sideSlot=course!=="main"?"":!second && actual?actual.sideSlot:
+  const sideSlot=course!=="main"?"":source===1 && actual?actual.sideSlot:
     sides.find(s=>s.id===label || customize(s,board).label===label || s.label===label)?.id??"";
-  const sameSide=actual && sideSlot===actual.sideSlot;
+  const sameSide=source===1 && actual && sideSlot===actual.sideSlot;
   return {course,slot,id:actual?.id??item!.id,temperature:actual?.temperature??String(c.orderedTemperature??item?.defaultTemperatureId??""),
-    modifiers:actual?.modifiers??(c.omitTomato?["no-tomato"]:[]),sideSlot,
+    modifiers:source===1?actual?.modifiers??(c.omitTomato?["no-tomato"]:[]):[],sideSlot,
     side:sameSide?actual.side:recipeItem(sideSlot,board)?.id??"",sideModifiers:sameSide?actual.sideModifiers:[]};
 }
 function glass(c:Ticket,defaultSlot?:string):Drink|undefined{
   const details=c.servingDetails as ServingDetails|undefined;
   if(details?.course==="drink"){
     const {slot,id,temperature,modifiers}=details;
-    return {slot,id,temperature,modifiers};
+    return {slot,id,temperature,modifiers,...(c.barGlass?{glass:(details as any).glass,
+      color:(details as any).color,garnish:(details as any).garnish}:{})};
   }
   const slot=String(c.drinkId??defaultSlot??"");
   const item=recipeItem(slot,c.board as Board|undefined);
@@ -44,7 +48,7 @@ function glass(c:Ticket,defaultSlot?:string):Drink|undefined{
 export function trayContents(c:Ticket,guests=1){
   const meals=c.drinkOnly?[]:Array.from({length:c.quantity===2?2:1},(_,i)=>plate(c,i)).filter(p=>p!==undefined);
   const drink=(c.drinkOnly || c.includeDrink)?glass(c):undefined;
-  const count=c.drinkOnly && c.part!=="refill" && c.refillSeat===undefined?guests:1;
+  const count=c.drinkOnly && c.part!=="refill" && c.refillSeat===undefined?Number(c.drinkTray??guests):1;
   return {meals,drinks:drink?Array<Drink>(count).fill(drink):[]};
 }
 
@@ -56,20 +60,21 @@ function filled(drink:Drink,seat:number,servedAt:number):ServedDrink{
   const ms=Math.round((Math.min(400,volume)*1200+120_000)*(.74+.65*pace/4294967296));
   return {...drink,servedAt,emptyAt:servedAt+ms};
 }
-export function servedDrinks(db:Database,shiftId:string){
+export function servedDrinks(db:Database,shiftId:string,onlyParty?:string){
   const tables=new Map<string,(ServedDrink|null)[]>();
   // One indexed read for the whole floor. A completed pour that still has
   // a pickup ticket isn't a handoff. The opening round fills the table,
   // then each individual refill replaces only its own seat's glass.
-  const rows=db.prepare(`SELECT p.id,p.size,s.context_json,s.completed_at,o.drink_id
+  const rows=db.prepare(`SELECT p.id,p.size,s.context_json,COALESCE(s.completed_at,json_extract(s.context_json,'$.servedAt')) AS completed_at,o.drink_id
     FROM parties p JOIN service_tasks s ON s.party_id=p.id LEFT JOIN party_orders o ON o.party_id=p.id
-    WHERE p.service_shift_id=? AND p.departed_at IS NULL AND p.state<>'walked-out'
-      AND s.state IN ('completed','served-with-food') AND (
+    WHERE p.service_shift_id=? ${onlyParty?"AND p.id=?":""} AND p.departed_at IS NULL AND p.state<>'walked-out'
+      AND (s.state IN ('completed','served-with-food') OR
+        (s.state='expired' AND json_extract(s.context_json,'$.partialDelivery')=1)) AND (
         (s.activity_id='server-beverage-discovery' AND
           (s.state='served-with-food' OR json_extract(s.context_json,'$.deliverGlass') IS NOT 1))
         OR (s.activity_id='server-delivery-seat-match' AND
           (json_extract(s.context_json,'$.drinkOnly')=1 OR json_extract(s.context_json,'$.includeDrink')=1)))
-    ORDER BY s.completed_at,s.rowid`).all(shiftId);
+    ORDER BY completed_at,s.rowid`).all(shiftId,...(onlyParty?[onlyParty]:[]));
   for(const row of rows){
     const c=JSON.parse(String(row.context_json));
     if(c.spilled || c.practice || c.guestChallenge || row.completed_at==null)continue;
@@ -77,7 +82,11 @@ export function servedDrinks(db:Database,shiftId:string){
     if(!drink)continue;
     const party=String(row.id),size=Number(row.size),at=Number(row.completed_at);
     const seats=tables.get(party)??Array<ServedDrink|null>(size).fill(null);
-    if(c.refillSeat!==undefined || c.part==="refill" || c.reorderStage){
+    if(c.partialDelivery || c.drinkSeats){
+      // Replacing the rest of a round must not top up earlier handoffs.
+      const places=c.partialDelivery?c.handedOut.slice(c.drinkOnly?0:Number(c.quantity??1)):c.drinkSeats;
+      for(const place of places)if(place>0 && place<=size)seats[place-1]=filled(drink,place-1,at);
+    }else if(c.refillSeat!==undefined || c.part==="refill" || c.reorderStage){
       const seat=Number(c.refillSeat??(Number(c.seatPlan?.targets?.[0]??1)-1));
       if(Number.isInteger(seat) && seat>=0 && seat<size)seats[seat]=filled(drink,seat,at);
     }else for(let i=0;i<size;i++)seats[i]=filled(drink,i,at);
@@ -96,13 +105,16 @@ export function servedCovers(c:Record<string,unknown>,size:number){
 // Rebuild only the physical contents on occupied tables, newest first.
 // A stored old bill or the next course being ordered must never replace
 // the dish in front of a diner. Never send the original seat plan.
-export function servedMeals(db:Database,shiftId:string){
+export function servedMeals(db:Database,shiftId:string,onlyParty?:string){
   const tables=new Map<string,(ServedDish|null)[]>();
-  const rows=db.prepare(`SELECT p.id,p.size,p.unbussed_covers,s.context_json
+  const returnedSeats=new Map<string,Set<number>>();
+  const rows=db.prepare(`SELECT p.id,p.size,p.unbussed_covers,s.context_json,
+      COALESCE(s.completed_at,json_extract(s.context_json,'$.servedAt')) AS served_at
     FROM parties p JOIN service_tasks s ON s.party_id=p.id
-    WHERE p.service_shift_id=? AND p.departed_at IS NULL AND p.unbussed_covers>0
-      AND p.party_kind='npc' AND s.activity_id='server-delivery-seat-match' AND s.state='completed'
-    ORDER BY s.completed_at DESC,s.rowid DESC`).all(shiftId);
+    WHERE p.service_shift_id=? ${onlyParty?"AND p.id=?":""} AND p.departed_at IS NULL AND p.unbussed_covers>0
+      AND p.party_kind='npc' AND s.activity_id='server-delivery-seat-match' AND
+        (s.state='completed' OR (s.state='expired' AND json_extract(s.context_json,'$.partialDelivery')=1))
+    ORDER BY served_at DESC,s.rowid DESC`).all(shiftId,...(onlyParty?[onlyParty]:[]));
   for(const row of rows){
     const party=String(row.id),size=Number(row.size);
     const seats=tables.get(party)??Array<ServedDish|null>(size).fill(null);
@@ -115,12 +127,18 @@ export function servedMeals(db:Database,shiftId:string){
     const recipe=courseDish(c.menuId,c.course,c.tomato);
     const menuId=c.extra??(c.tomato || (recipe && !recipe.protein)?"tomato":c.menuId);
     if(!menuId && !detail)continue;
-    const quantity=servedCovers(c,size);
+    const quantity=c.partialDelivery?Number(c.quantity??1):servedCovers(c,size);
+    const vacant=returnedSeats.get(party)??new Set<number>();
     for(let i=0;i<quantity && capacity>0;i++){
-      if(c.returnedIndices?.includes(c.replacing?.[i]??i+1))continue;
+      if(c.partialDelivery && !c.servedPlaces?.includes(i+1))continue;
       const target=i<Number(c.quantity??1)?Number(c.seatPlan?.targets?.[i])-1:-1;
-      const index=target>=0 && target<size?target:seats.indexOf(null);
-      if(index<0 || seats[index])continue;
+      const index=target>=0 && target<size?target:seats.findIndex((v,n)=>!v && !vacant.has(n));
+      if(index<0 || seats[index] || vacant.has(index))continue;
+      if(c.returnedIndices?.includes(c.replacing?.[i]??i+1)){
+        vacant.add(index);
+        returnedSeats.set(party,vacant);
+        continue;
+      }
       const side=i===1 && c.secondSide?c.secondSide:c.orderSide??recipe?.side??"";
       const exact=detail || c.board?plate(c,i):undefined;
       seats[index]=exact??{menuId,side:c.extra || menuId==="tomato"?"":side,...(c.omitTomato?{omitTomato:true}:{})};
@@ -145,7 +163,7 @@ export function servicePass(db:Database,shiftId:string){
     taskId:string,partyId:string,table:string,course:number,courses:number,quantity:number,recook:boolean,
     menuId:string,tomato:boolean,omitTomato?:true,servingDetails?:ServingDetails,extra?:string,name:string,cut:string,side:string,drink:string|null,
     stage:"waiting"|"plating"|"ready",claimedByCharacterId:string|null,
-    plates:{number:number;ready:boolean;readyAt:number|null;cookMs?:number}[]
+    plates:{number:number;ready:boolean;readyAt:number|null;cookMs?:number;holdingClock?:boolean;inPan?:boolean}[]
     meals:ServingDetails[]
   };
   const pending=new Map<string,Row>();
@@ -178,6 +196,11 @@ export function servicePass(db:Database,shiftId:string){
       plates:Array.from({length:quantity},(_,i)=>({number:i+1,ready:false,readyAt:null})),
     };
     pending.set(key,order);
+    // Cold dishes and desserts never visit a burner. Their clock starts
+    // when plated, including time spent waiting for the rest of the course.
+    if(extra && plating && row.state==="completed" && row.completed_at!=null){
+      order.plates[0]={number:1,ready:true,readyAt:Number(row.completed_at),holdingClock:true};
+    }
     if(extra && delivery)order.plates[0]!.ready=true;
     if(plating || delivery){
       if(row.state==="completed")continue;
@@ -189,6 +212,10 @@ export function servicePass(db:Database,shiftId:string){
       if(plate){
         plate.ready=row.state==="completed";
         plate.readyAt=plate.ready && row.completed_at!==null?Number(row.completed_at):null;
+        if(ctx.holdingClock){
+          plate.holdingClock=true;
+          plate.inPan=!!ctx.restingPan;
+        }
         if(plate.ready && Number(ctx.originalCookMs)>0)plate.cookMs=Number(ctx.originalCookMs);
         else delete plate.cookMs;
       }
@@ -200,7 +227,7 @@ export function servicePass(db:Database,shiftId:string){
     const missing=order.plates.filter(p=>!p.ready).map(p=>p.number);
     const times=order.plates.flatMap(p=>p.readyAt===null?[]:[p.readyAt]);
     const plates=order.plates.map(({cookMs,...plate})=>plate.ready
-      ? {...plate,lamp:lampCurve(cookMs??recipeTime(order.menuId,order.course,order.tomato).cookMs)}
+      ? {...plate,lamp:lampCurve(cookMs??recipeTime(order.menuId,order.course,order.tomato).cookMs,!!plate.holdingClock)}
       : plate);
     return {...order,plates,readyCount:order.quantity-missing.length,missing,oldestReadyAt:times.length?Math.min(...times):null};
   });

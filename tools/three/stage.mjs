@@ -4,12 +4,14 @@ import fs from "node:fs";
 import path from "node:path";
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
+import {bakeCrowd} from "./crowd-lods.mjs";
+import {stageCarBays} from "./car-bays.mjs";
 
 const from = "artwork/3d", dest = "apps/client-godot/runtime3d";
 const catalog = JSON.parse(fs.readFileSync(path.join(from,"models/catalog.json"),"utf8"));
 const sha = file => createHash("sha256").update(fs.readFileSync(file)).digest("hex");
 fs.mkdirSync(path.join(dest,"data"), {recursive:true});
-for(const f of ["library.gd","work.gd","motion.gd","surface_relief.gd","furniture_finish.gd"]){
+for(const f of ["library.gd","work.gd","motion.gd","surface_relief.gd","furniture_finish.gd","brushed_steel.gd"]){
   const target=path.join(dest,f);
   const script=fs.readFileSync(path.join(from,f),"utf8").replaceAll("res://models/","res://runtime3d/data/");
   if(!fs.existsSync(target)||script!==fs.readFileSync(target,"utf8")) fs.writeFileSync(target,script);
@@ -40,6 +42,7 @@ for (const [id,part] of Object.entries(wardrobe.parts)) {
   assert.equal(sha(source),part.sha256,id);
   if(!fs.existsSync(target)||sha(target)!==part.sha256)fs.copyFileSync(source,target);
 }
+bakeCrowd(path.join(from,"wardrobe"),path.join(dest,"data","crowd-lods.bin"),wardrobe.parts,new Set([...wardrobe.heads,...wardrobe.hair]));
 for(const item of JSON.parse(fs.readFileSync(path.join(from,"land/index.json"),"utf8"))){
   const source=path.join(from,"land",item.code+".glb");
   assert.equal(sha(source),item.sha256,item.code);
@@ -55,8 +58,13 @@ for(const item of supply.items) {
   const target=path.join(dest,"data","supply-"+item.code+".bin");
   assert.equal(sha(source),item.sha256,item.id);
   if(!fs.existsSync(target)||sha(target)!==item.sha256)fs.copyFileSync(source,target);
+  if(item.bay==="personal")stageCarBays(source,target.slice(0,-4),item.variants.length);
 }
 fs.copyFileSync(path.join(from,"operations/index.json"),path.join(dest,"data/supply.json"));
+// Commute uses the same list price as the garage to select the interior trim.
+const vehicles=supply.items.filter(item=>["ride","drive","park"].includes(item.motion))
+  .map(({code,recipe,name,bay,variants})=>({code,recipe,name,bay,variants:variants.map(({key,size,priceCents,stats,tier,style})=>({key,size,priceCents,stats,tier,style}))}));
+fs.writeFileSync(path.join(dest,"data/vehicles.bin"),JSON.stringify({items:vehicles}));
 for (const name of ["supplier","wardrobe","appearance","finery","look_render","atelier","outfit_gear","dye_wheel","fitting","shop"]) {
   const script=fs.readFileSync(path.join(from,name+".gd"),"utf8")
     .replaceAll(/res:\/\/([a-z_]+\.gd)/g,"res://runtime3d/$1")

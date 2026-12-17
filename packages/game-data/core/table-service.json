@@ -1,0 +1,125 @@
+{
+  "table-two": [
+    "south",
+    "north"
+  ],
+  "table-four": [
+    "south",
+    "north"
+  ],
+  "booth": [
+    "south",
+    "north"
+  ],
+  "banquette": [
+    "east",
+    "west"
+  ],
+  "oak-two-top": [
+    "south",
+    "north"
+  ],
+  "walnut-four-top": [],
+  "banquette-section": [
+    "south",
+    "north"
+  ],
+  "essential-cafe-two-top": [
+    "south",
+    "north"
+  ],
+  "craftsman-cafe-two-top": [
+    "south",
+    "north"
+  ],
+  "endurance-cafe-two-top": [
+    "south",
+    "north"
+  ],
+  "hospitality-cafe-two-top": [
+    "south",
+    "north"
+  ],
+  "precision-cafe-two-top": [
+    "north"
+  ],
+  "reclaimed-cafe-two-top": [
+    "south",
+    "north"
+  ],
+  "essential-family-four-top": [
+    "east",
+    "west"
+  ],
+  "craftsman-family-four-top": [
+    "east",
+    "west"
+  ],
+  "endurance-family-four-top": [
+    "east",
+    "west"
+  ],
+  "hospitality-family-four-top": [
+    "east",
+    "west"
+  ],
+  "precision-family-four-top": [
+    "west"
+  ],
+  "reclaimed-family-four-top": [
+    "east",
+    "west"
+  ],
+  "essential-communal-table": [
+    "east",
+    "west"
+  ],
+  "craftsman-communal-table": [
+    "east",
+    "west"
+  ],
+  "endurance-communal-table": [
+    "east",
+    "west"
+  ],
+  "hospitality-communal-table": [
+    "east",
+    "west"
+  ],
+  "precision-communal-table": [
+    "east",
+    "west"
+  ],
+  "reclaimed-communal-table": [
+    "east",
+    "west"
+  ],
+  "essential-dining-booth": [
+    "south",
+    "north"
+  ],
+  "craftsman-dining-booth": [
+    "south",
+    "north"
+  ],
+  "endurance-dining-booth": [
+    "south",
+    "north"
+  ],
+  "hospitality-dining-booth": [
+    "south",
+    "north"
+  ],
+  "precision-dining-booth": [
+    "south",
+    "north"
+  ],
+  "reclaimed-dining-booth": [
+    "south",
+    "north"
+  ],
+  "summer-patio-two": [
+    "south",
+    "north"
+  ]
+}
