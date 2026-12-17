@@ -379,7 +379,7 @@ function learn(db, worker, role, skill, ranks = 1) {
     .run(worker.characterId, role, role+"-"+skill, Date.now(), ranks);
 }
 
-test("a risky action rolls quality once without changing the input result",t=>{
+test("legacy alternate actions use normal input scoring with no random critical",t=>{
   const {db,ticket,claim,read,send,worker}=crew(t);
   let chance=.5;
   t.mock.method(Math,"random",()=>chance);
@@ -405,10 +405,10 @@ test("a risky action rolls quality once without changing the input result",t=>{
   assert.equal(same.critical,undefined);
   assert.equal(same.score,normal.score);
   const high=play(true,.14999),low=play(true,.15);
-  assert.equal(high.critical,"success");
-  assert.equal(high.score,100);
-  assert.equal(low.critical,"failure");
-  assert.equal(low.score,5);
+  for (const result of [high,low]) {
+    assert.equal(result.critical,undefined);
+    assert.equal(result.score,normal.score);
+  }
 });
 
 test("the server judges expensive orders by its clock and starts a fresh timer on the next step", t => {
@@ -775,7 +775,7 @@ test("rotation cannot change a sear score or rescue a badly timed finish",()=>{
   for(const bad of [-1,NaN,181,3.14])reject(400,()=>grade(bad));
 });
 
-test("an attended sear uses the server clock, validates the phase and records the chosen action",t=>{
+test("an attended sear uses the server clock, validates the phase and normalizes a legacy button",t=>{
   const {ticket,claim,read,send,db}=crew(t);
   const taskId=ticket("cook-heat-control");
   const payload={taskId,phase:0};
@@ -802,8 +802,8 @@ test("an attended sear uses the server clock, validates the phase and records th
   const hit=send("kitchen.turn",{...second,action:next.phase.actions[1]});
   assert.equal(hit.success,true);
   const history=JSON.parse(db.prepare("SELECT history_json FROM service_tasks WHERE id=?").get(taskId).history_json);
-  assert.equal(history[1].controlled,false);
-  assert.equal(history[1].action,next.phase.actions[1]);
+  assert.equal(history[1].controlled,true);
+  assert.equal(history[1].action,next.phase.actions[0]);
 });
 
 test("a busy cook and an idle grill both burn food, without stealing the current activity or duplicating misses",t=>{

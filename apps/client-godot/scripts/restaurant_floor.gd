@@ -6,6 +6,8 @@ const FloorChecks = preload("res://scripts/floor_checks.gd")
 var iso: IsoRoom
 var floor_hud
 var guest_view
+var guest_bite
+signal bite_requested(payload:Dictionary)
 var guest_menu
 var guest_sip
 signal sip_requested(payload: Dictionary)
@@ -97,7 +99,7 @@ func set_snapshot(value: Dictionary) -> void:
 			if layout.get("walkToWork"):
 				collision.people=[]
 				for p in value.presences:
-					if p.characterId!=local_id and p.get("kind")!="guest":collision.people.append(Vector2(p.x,p.y))
+					if p.characterId!=local_id and (p.get("kind")!="guest" or p.get("awayFromTable",false)):collision.people.append(Vector2(p.x,p.y))
 				for p in layout.get("crewPositions",[]):collision.people.append(Vector2(p.x,p.y))
 				for hit in layout.get("impacts",[]):
 					if hit.id==local_id:down_until=maxi(down_until,Time.get_ticks_msec()+int(hit.until-value.serverTime))
@@ -119,6 +121,9 @@ func enable_guest_view() -> void:
 		guest_sip=preload("res://scripts/guest_sip.gd").new()
 		add_child(guest_sip)
 		guest_sip.setup(guest_view)
+		guest_bite=preload("res://scripts/guest_bite.gd").new()
+		add_child(guest_bite)
+		guest_bite.setup(guest_view)
 
 func enable_visits(character_id: String) -> void:
 	if build_mode or character_id.is_empty():return
@@ -155,6 +160,7 @@ func refresh_3d() -> void:
 	iso.foley.sync(iso,snapshot,local_id)
 	if is_instance_valid(guest_view):guest_view.refresh(snapshot)
 	if is_instance_valid(guest_sip):guest_sip.refresh(snapshot)
+	if is_instance_valid(guest_bite):guest_bite.refresh(snapshot)
 
 # Staff and guest controllers own the live lens. Re-entering the same room
 # must never hide it and expose the builder's floor plan.
@@ -255,7 +261,7 @@ func _share_look() -> void:
 func _process(delta: float) -> void:
 	if build_mode or visits_blocked or not local_actor:return
 	if first_person and is_instance_valid(iso):_share_look()
-	if local_actor.get("kind")=="guest" or is_instance_valid(guest_view):return
+	if (local_actor.get("kind")=="guest" or is_instance_valid(guest_view)) and not local_actor.get("awayFromTable",false):return
 	var direction := Input.get_vector("move_left", "move_right", "move_up", "move_down")
 	if Time.get_ticks_msec()<down_until or (is_instance_valid(floor_hud) and floor_hud.input_blocked()):direction=Vector2.ZERO
 	direction=direction.rotated(-look_yaw)
@@ -330,8 +336,15 @@ func _gui_input(event: InputEvent) -> void:
 			return
 		if is_instance_valid(guest_sip):
 			if event is InputEventMouseMotion:
-				mouse_default_cursor_shape=CURSOR_POINTING_HAND if guest_sip.hover(event.position) else CURSOR_ARROW
+				mouse_default_cursor_shape=CURSOR_POINTING_HAND if guest_sip.hover(event.position) or guest_bite.hover(event.position) or guest_view.cabinet(event.position) else CURSOR_ARROW
 			elif event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT:
+				if guest_sip.elapsed<0. and is_instance_valid(guest_bite):
+					var bite:Dictionary=guest_bite.click(event.position)
+					if bite:
+						bite_requested.emit(bite)
+						accept_event()
+						return
+					if guest_bite.elapsed>=0.:return
 				var sip:Dictionary=guest_sip.click(event.position)
 				if sip:
 					sip_requested.emit(sip)

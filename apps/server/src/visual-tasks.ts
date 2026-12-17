@@ -110,6 +110,7 @@ export interface Challenge {
   assist: string;
   ingredients?: number[];
   mix?: {parts:typeof drinks[number]["mix"],slots:number[]};
+  brew?: {method:"tea"|"coffee",temperatureC:number,steepMs?:number,pressure?:number};
   parts?: Array<{kind:"main"|"side"|"garnish"|"plate"|"drink"|"tray",label:string,plate:number}>;
   balance?:ReturnType<typeof loadTray>["balance"];
   conversation?:Conversation;
@@ -748,6 +749,7 @@ export function visualChallenge(task: Ticket, context: Record<string, unknown>):
   let tolerance = 0;
   let assist = "Exact match";
   let mix:Challenge["mix"];
+  let brew:Challenge["brew"];
   if(kind==="seat" && context.seating) {
     const seating=context.seating as NonNullable<Challenge["seating"]>;
     const sequence=Array.from({length:seating.guests},(_,i)=>i);
@@ -804,12 +806,30 @@ export function visualChallenge(task: Ticket, context: Record<string, unknown>):
           recipe.ml=390;
         }
         if(!parts[phase])throw new ApiError(400,"Choose a pour in this recipe.");
-        const slots=parts.map((_,i)=>(i+hash[10]!)%parts.length);
-        if(hash[11]!%2)slots.reverse();
+        // Tap labels stay alphabetical. Recipe order still controls the pour.
+        const slots=parts.map((_,i)=>i).sort((a,b)=>parts[a]!.label.localeCompare(parts[b]!.label,"en"));
         mix={parts,slots};
         const part=parts[phase]!;
         target=part.ml*part.msPerMl;
         sequence=[slots.indexOf(phase),target];
+        // The same menu slot can be a soda, a hot infusion or an iced
+        // coffee. Use the order's frozen recipe, never the current menu.
+        const item=recipeItem(drink.id,context.board as Board|undefined);
+        const details=context.servingDetails as ServingDetails|undefined;
+        const temp=details?.course==="drink"?details.temperature:item?.defaultTemperatureId;
+        if(parts.length===1 && (temp==="hot" || temp==="warm")){
+          switch(item?.id){
+            case "black-tea":brew={method:"tea",temperatureC:96,steepMs:1850};break;
+            case "mint-tea":brew={method:"tea",temperatureC:88,steepMs:2350};break;
+            case "coffee":brew={method:"coffee",temperatureC:93,pressure:58};break;
+            case "espresso":brew={method:"coffee",temperatureC:91,pressure:78};break;
+          }
+          if(brew){
+            // The last value stays the pump duration for overflow checks.
+            sequence=[0,brew.temperatureC,brew.steepMs??brew.pressure!,target];
+            if(timeLimitMs)timeLimitMs+=3500+(brew.steepMs??0);
+          }
+        }
       }else target=recipe.action==="baste"?3500:recipe.action==="onion"?3900:recipe.portion?.heat??recipe.sear;
     }
     tolerance = 230 - (rival?.dimension === "precision" ? 20 * rank : 0) - 15 * tier;
@@ -849,9 +869,10 @@ export function visualChallenge(task: Ticket, context: Record<string, unknown>):
   }
   const chance = Number(context.visualSafety ?? 0);
   const timer = !timeLimitMs || (kind==="sear" && recipe) ? "" : ` · ${timeLimitMs / 1000}s per step`;
+  if(brew)assist=`${recipe!.drink} · ${brew.temperatureC}°C · ${recipe!.ml} ml`;
   assist = titles[task.owner_role_id] + timer + " · " + assist + (chance ? ` · ${chance}% chance to halve a miss` : "");
   const senses = kind === "sear" ? {...cookPlan(recipe,context),senseRank:Number(context.visualSenseRank ?? 0), senseRoll:hash.readUInt32LE(16+4*phase) % 100} : {};
-  return { kind, seed, variant, target, sequence, tolerance, timeLimitMs, assist, ...senses, ...(recipe ? {recipe} : {}), ...(mix ? {mix} : {}) };
+  return { kind, seed, variant, target, sequence, tolerance, timeLimitMs, assist, ...senses, ...(recipe ? {recipe} : {}), ...(mix ? {mix} : {}), ...(brew?{brew}:{}) };
 }
 
 export function judgeStep(challenge: Challenge, inputs: unknown, elapsed: number, resist: number, livePan=false) {
@@ -882,10 +903,17 @@ export function judgeStep(challenge: Challenge, inputs: unknown, elapsed: number
   let penalty = 0;
   let outcome = "Correct";
   const part=challenge.mix?.parts[challenge.recipe!.phase];
-  const duration=inputs[part?1:0];
+  const duration=part?inputs.at(-1):inputs[0];
   if(withTurn && challenge.recipe?.action==="baste" && inputs[1]>4)throw new ApiError(400,"Use zero to four butter strokes.");
   if(withTurn && inputs[1]>180)throw new ApiError(400,"Invalid turn gesture.");
   if(part && inputs[0]>=challenge.mix!.slots.length)throw new ApiError(400,"Choose a bottle on this rack.");
+  const brew=challenge.brew;
+  if(brew){
+    if(inputs[1]<75 || inputs[1]>100 || (brew.method==="coffee" && inputs[2]>100))
+      throw new ApiError(400,"Invalid brewer setting.");
+    if(brew.method==="tea" && inputs[2]+duration>elapsed+250)
+      throw new ApiError(400,"Infusion and fill exceed elapsed time.");
+  }
   // Live heat is computed on the host. A short rivalry deadline can increase
   // the heat faster than one unit per ms. Only reported holds need this cap.
   if ((kind==="pour" || (kind==="sear" && !livePan)) && duration > elapsed + 250)
@@ -906,6 +934,21 @@ export function judgeStep(challenge: Challenge, inputs: unknown, elapsed: number
         : part ? `${part.label} · ${Math.round(gap/part.msPerMl)} ml ${duration<target?"short":"over"}`
         : `${gap} ms ${duration < target ? "early" : "late"}`;
     } else outcome = part ? `${part.label} · On target` : "On target";
+    if(brew){
+      const heat=inputs[1]-brew.temperatureC;
+      const force=inputs[2]-sequence[2]!;
+      const tea=brew.method==="tea";
+      const miss=Math.abs(force)-(tea?tolerance:8);
+      if(Math.abs(heat)>2){
+        penalty+=14+Math.abs(heat);
+        outcome=heat>0?"Water too hot":"Water too cool";
+      }
+      if(miss>0){
+        penalty+=18+Math.floor(miss/(tea?40:2));
+        outcome=tea?(force>0?"Tea steeped too long":"Tea too weak"):(force>0?"Grounds overpacked":"Grounds too loose");
+      }
+      penalty=Math.min(58,penalty);
+    }
   } else if (sequence.length) {
     const errors = sequence.filter((index, i) => inputs[i] !== index).length;
     if(kind==="restock"){

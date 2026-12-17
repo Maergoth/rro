@@ -9,6 +9,7 @@ var sleeve:=MeshInstance3D.new()
 var elapsed:=-1.
 var pending_until:=0
 var frozen_until:=0
+var scalded:=false
 var side:=1.
 var frost:=0.
 
@@ -29,7 +30,9 @@ func refresh(snapshot:Dictionary) -> void:
 	var next:Dictionary=visit.sip if visit and visit.get("sip") and guest.seated else {}
 	var same:bool=not next.is_empty() and next.partyId==state.get("partyId") and next.drinkIndex==state.get("drinkIndex")
 	var now:=Time.get_ticks_msec()
-	frozen_until=now+maxi(0,int(next.get("freezeUntil",0))-int(snapshot.get("serverTime",0)))
+	var burn:=int(next.get("burnUntil",0))
+	scalded=burn>int(next.get("freezeUntil",0))
+	frozen_until=now+maxi(0,maxi(burn,int(next.get("freezeUntil",0)))-int(snapshot.get("serverTime",0)))
 	if not same:
 		pending_until=0
 		_lower()
@@ -148,12 +151,21 @@ func _draw() -> void:
 	# Thin, irregular ice along the edges leaves the table and menu readable.
 	var rim:=Color(.68,.92,1.,.54*frost)
 	var clear:=Color(.36,.79,1.,0.)
+	if scalded:
+		rim=Color(1.,.27,.075,.51*frost)
+		clear=Color(1.,.59,.18,0.)
+		var font:=preload("res://scripts/atlas_ui.gd").font(730)
+		var text:="Burnt mouth"
+		var pos:=Vector2((size.x-font.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,19).x)*.5,size.y*.83)
+		draw_string_outline(font,pos,text,HORIZONTAL_ALIGNMENT_LEFT,-1,19,5,Color(.21,.06,.04,frost))
+		draw_string(font,pos,text,HORIZONTAL_ALIGNMENT_LEFT,-1,19,Color(1.,.86,.61,frost))
 	var corners:=[Vector2.ZERO,Vector2(size.x,0),size,Vector2(0,size.y)]
 	for edge in 4:
 		var a:Vector2=corners[edge]
 		var b:Vector2=corners[(edge+1)%4]
 		var inset:=.19*frost
 		draw_polygon(PackedVector2Array([a,b,b.lerp(size*.5,inset),a.lerp(size*.5,inset)]),PackedColorArray([rim,rim,clear,clear]))
+		if scalded:continue
 		var tangent:=(b-a).normalized()
 		var inward:=Vector2(-tangent.y,tangent.x)
 		for i in 27:

@@ -129,6 +129,7 @@ func update_layout(room,next:Dictionary) -> void:
 			item.rotated=rotated
 			item.round_top=o.definitionId.begins_with("table-round-")
 			item.chairs=[]
+			item.counter=deg_to_rad(o.rotation) if o.definitionId in ["bar-seat","bar-pair"] else null
 			if item.round_top or o.definitionId.begins_with("table-square-"):
 				# The map looks down the same -Z axis as the restaurant plan.
 				# Move the chair backs to the rim to leave room for the number.
@@ -193,6 +194,18 @@ func _table(id:String) -> void:
 	_hitboxes[id]=r
 	var tint:=SectionColors.section_color(item.sectionIndex)
 	var seat_tint:=tint.darkened(.23)
+	if item.get("counter")!=null:
+		var toward:=Vector2.DOWN.rotated(item.counter)
+		var center:=r.get_center()+toward*scale_px*.32
+		var top:=Rect2(center-r.size*.5,r.size).grow_individual(1.,1.,1.,1.)
+		top=top.grow_individual(-absf(toward.x)*scale_px*.36,-absf(toward.y)*scale_px*.36,
+			-absf(toward.x)*scale_px*.36,-absf(toward.y)*scale_px*.36)
+		draw_style_box(UI.box(tint,tint,3,1),top)
+		for i in item.seats:
+			var offset:float=0. if item.seats==1 else (i-.5)*1.5
+			draw_circle(r.get_center()+Vector2(offset,-.665).rotated(item.counter)*scale_px,scale_px*.316,seat_tint,true,-1.,true)
+		_caption(top,item.label,INK,clampi(floori(scale_px*.94),10,23),weight)
+		return
 	if item.chairs:
 		var chair:=Vector2(scale_px*.73,r.size.x*.096)
 		var back:=UI.box(seat_tint,Color.TRANSPARENT,3)

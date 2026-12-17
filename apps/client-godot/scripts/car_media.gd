@@ -21,6 +21,8 @@ var song:=AudioStreamPlayer.new()
 var air:=AudioStreamPlayer.new()
 var mixer
 var next_check:=0
+var title:=""
+var title_started:=0
 var last_index:=-1
 var last_station:=-1
 var last_cue:=-1
@@ -48,20 +50,33 @@ func button(t,key:String,word:String,x:float,y:float,w:float,color:Color) -> voi
 	labels[key]=lettering(word,x,y,.020,color)
 
 func build(t,cabin) -> void:
-	# Keep the deck clear of the driver's forearm even at full lock.
-	position=Vector3(cabin.center+.298,.691,-.365)
-	rotation=Vector3(-.57,-.30,0.)
-	t.place(Vector3(position.x,.522,-.54))
-	t.plate(Vector3.ZERO,.32,.34,.13,BASE,.026)
+	var nav:Node3D=cabin.navigation
+	var lcd:bool=cabin.touch_display()
+	var y_offset:=-.236 if lcd else -.047
+	var x_offset:=.048 if cabin.side_keys() and lcd else 0.
+	transform=nav.transform.translated_local(Vector3(x_offset,y_offset,.007))
 	t.frame=transform
-	t.plate(Vector3(0,0,-.014),.331,.185,.193,BASE,.030)
-	t.plate(Vector3(0,0,-.008),.323,.177,.018,cabin.design.chrome,.026)
-	t.plate(Vector3(0,0,-.004),.314,.169,.013,KEY,.021)
-	t.plate(Vector3(0,.047,0),.295,.046,.007,BASE,.013)
-	labels.song=lettering("RADIO OFF",0,.047,.024,cabin.accent)
-	button(t,"radio","ON",-.108,-.006,.074,TEXT)
-	button(t,"station","MIX",-.001,-.006,.140,TEXT)
-	button(t,"next","NEXT",.107,-.006,.076,TEXT)
+	var metal:Color=cabin.design.chrome
+	t.plate(Vector3(0,0,-.011),.33,.174,.019,BASE,.014)
+	t.plate(Vector3(0,0,-.005),.323,.166,.012,metal,.012)
+	t.plate(Vector3(0,0,-.002),.318,.161,.012,KEY,.009)
+	t.plate(Vector3(0,.047,.004),.203,.049,.009,BASE,.006)
+	var tint:Color=cabin.accent if lcd else Color("ffb857") if cabin.design.wood else Color("a7f2d8")
+	labels.song=lettering("RADIO OFF",0,.047,.021,tint)
+	for side in [-1,1]:
+		var x:float=side*.13
+		var key:="radio" if side<0 else "next"
+		controls[key]=Rect2(x-.029,.01,.058,.067)
+		for piece in [[.032,.011,BASE],[.027,.017,metal],[.024,.022,KEY],[.021,.024,BASE]]:
+			t.tube(Vector3(x,.042,.005),Vector3(x,.042,piece[1]),piece[0],piece[2],24)
+		for notch in 7:
+			var a:float=(notch-3)*.56
+			t.plate(Vector3(x+sin(a)*.029,.042+cos(a)*.029,.013),.002,.002,.002,tint)
+		labels[key]=lettering("ON" if side<0 else "››",x,.042,.016 if side<0 else .023,TEXT)
+		labels[key].position.z=.025
+	button(t,"station","MIX",0.,-.005,.196,tint)
+	for x in [-.128,.128]:
+		for j in 3:t.plate(Vector3(x,-.012+j*.007,.004),.041,.003,.006,BASE,.001)
 	button(t,"cooler","−",-.120,-.054,.051,ICE)
 	button(t,"heat","+",.020,-.054,.051,WARM)
 	labels.temp=lettering("",-.05,-.054,.023,TEXT)
@@ -99,7 +114,9 @@ func update_labels() -> void:
 	labels.fan.modulate=TEXT if fan==0 else labels.temp.modulate
 	labels.station.text=Records.genre(memory).to_upper()
 	labels.radio.text="OFF" if station else "ON"
-	if not station:labels.song.text="RADIO OFF"
+	if not station:
+		title=""
+		labels.song.text="RADIO OFF"
 	next_check=0
 
 func press(key:String) -> void:
@@ -154,17 +171,33 @@ func tune() -> void:
 	last_index=int(current.index)
 	last_station=station
 	last_cue=cue
-	labels.song.text=track.title
+	title=track.title
+	title_started=Time.get_ticks_msec()
+	_show_title()
 	song.stream=track.stream
 	if is_instance_valid(mixer) and song.stream:mixer.track_changed.emit(track.title,track.genre)
 	if song.stream:
 		song.volume_db=-80.
 		song.play(current.position)
 
+func _show_title() -> void:
+	if title.is_empty():return
+	var label:Label3D=labels.song
+	var start:=0
+	var width:=int(.185/label.pixel_size)
+	if label.font.get_string_size(title,HORIZONTAL_ALIGNMENT_LEFT,-1,label.font_size).x>width:
+		var steps:=floori(maxi(0,Time.get_ticks_msec()-title_started-1350)/190.)
+		start=posmod(steps,title.length()+3)
+	var line:=(title+"   "+title).substr(start,title.length())
+	while line and label.font.get_string_size(line,HORIZONTAL_ALIGNMENT_LEFT,-1,label.font_size).x>width:
+		line=line.left(-1)
+	if label.text!=line:label.text=line
+
 func update(dt:float) -> void:
 	if not is_visible_in_tree():return
 	if Time.get_ticks_msec()>=next_check:
 		tune()
+		_show_title()
 		next_check=Time.get_ticks_msec()+160
 	if not is_instance_valid(mixer):return
 	if song.playing or volume>0.:

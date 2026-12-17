@@ -129,6 +129,18 @@ func depart() -> Street:
 	set_process(false)
 	var outside:=street
 	street=null
+	# This district may have been assembled before a visitor joined a crew.
+	var group:Dictionary=builder.group_state
+	if group:
+		outside.in_crew=group.joined
+		var profile:Dictionary=builder.game.bootstrap.character
+		var destination:String=group.house.id if group.get("house") and profile.get("homeRegionId")==outside.region else ""
+		for place in outside.places:
+			if place.kind!="restaurant" or place.mine or place.roleId:continue
+			var previous:bool=place.get("crew",false)
+			place.crew=destination==place.id
+			if place.crew or previous:
+				place.accessible=place.crew or (builder.game.bootstrap.get("employment")!=null and (place.serving or place.isNpc))
 	outside.district.reparent(outside.stage,false)
 	outside.district.process_mode=Node.PROCESS_MODE_INHERIT
 	outside.align_district(Transform3D.IDENTITY)

@@ -217,7 +217,8 @@ var rack_strokes:Array=[]
 
 func _show_board(challenge:Dictionary,washing:bool) -> void:
 	if kind=="rack":heading.text="Wash the rack" if washing else "Sort the rack"
-	workspace=Round.make_station(challenge.kind)
+	workspace=Round.HotBrew.new() if challenge.has("brew") else Round.make_station(challenge.kind)
+	if challenge.has("brew"):workspace.guide.connect(caption.set_text)
 	UI.place(area,workspace,Rect2(0,0,960,460))
 	if washing:workspace.played.connect(_washed)
 	else:workspace.played.connect(check_inputs)

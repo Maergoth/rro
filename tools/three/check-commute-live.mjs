@@ -16,7 +16,7 @@ import {changeHousing} from "../../dist/server/housing.js";
 import {foundRestaurant} from "../../dist/server/layout-service.js";
 import {currentPresence} from "../../dist/server/home-visits.js";
 
-const root=resolve("run/commute-live");
+const root=resolve(process.env.RRO_COMMUTE_CAPTURE_DIR||"run/commute-live");
 mkdirSync(root,{recursive:true});
 const reg=loadContent(),db=createDatabase(":memory:",reg),regionId="us-mid-atlantic";
 const {account,sessionToken}=signup(db,reg,{username:"BayTraveler",password:"TestingTrip123",email:"trip@test.invalid",displayName:"Morgan"});
@@ -51,7 +51,7 @@ const service=setInterval(()=>{
   const task=db.prepare("SELECT * FROM service_tasks WHERE party_id=? AND state='open' ORDER BY rowid LIMIT 1").get(row.party_id);
   if(task){
     db.prepare("UPDATE service_tasks SET state='completed',completed_at=? WHERE id=?").run(Date.now(),task.id);
-    live.finishTask(task,reg.activityById.get(task.activity_id),null,92,false);
+    live.finishTask(task,reg.activityById.get(task.activity_id),null,92);
   }
   live.emitSnapshot(row.service_shift_id);
 },150);
@@ -77,7 +77,7 @@ try{
   assert.equal(currentPresence(db,id),null);
   assert.equal(currentPresence(db,guest),null);
   assert.equal(visit.get(guest).stage,"paid");
-  assert.equal(db.prepare("SELECT count(*) n FROM service_shifts").get().n,1);
+  assert.equal(db.prepare("SELECT count(*) n FROM service_shifts").get().n,2);
   assert.equal(db.prepare("SELECT count(*) n FROM shift_presences WHERE left_at IS NULL").get().n,0);
   assert.equal(db.prepare("SELECT count(*) n FROM street_parking WHERE character_id=?").get(id).n,2);
   const purchased = log.match(/Bought and boarded ([\w-]+)/)?.[1];

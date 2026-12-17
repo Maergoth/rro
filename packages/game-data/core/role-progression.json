@@ -2990,11 +2990,11 @@
             "label": "Quick Shake",
             "cost": 2,
             "requires": "bartender-mixing-3",
-            "description": "Add 1 to mixed drink scores when you beat the ticket time.",
+            "description": "See mixed drink timers. Add 1 to mixed drink scores for on-time pours.",
             "rankDescriptions": [
-              "Add 1 to mixed drink scores when you beat the ticket time.",
-              "Add 2 to mixed drink scores when you beat the ticket time.",
-              "Add 3 to mixed drink scores when you beat the ticket time."
+              "See mixed drink timers. Add 1 to mixed drink scores for on-time pours.",
+              "See mixed drink timers. Add 2 to mixed drink scores for on-time pours.",
+              "See mixed drink timers. Add 3 to mixed drink scores for on-time pours."
             ],
             "effect": {
               "type": "quick",
@@ -3136,11 +3136,11 @@
             "label": "Fast Blend",
             "cost": 2,
             "requires": "bartender-frozen-3",
-            "description": "Add 1 to frozen drink scores when you beat the ticket time.",
+            "description": "See frozen drink timers. Add 1 to frozen drink scores for on-time blends.",
             "rankDescriptions": [
-              "Add 1 to frozen drink scores when you beat the ticket time.",
-              "Add 2 to frozen drink scores when you beat the ticket time.",
-              "Add 3 to frozen drink scores when you beat the ticket time."
+              "See frozen drink timers. Add 1 to frozen drink scores for on-time blends.",
+              "See frozen drink timers. Add 2 to frozen drink scores for on-time blends.",
+              "See frozen drink timers. Add 3 to frozen drink scores for on-time blends."
             ],
             "effect": {
               "type": "onTimeBlend",

@@ -3,6 +3,7 @@ render_mode unshaded;
 
 // One material for the entire district. The ground grid follows the same
 // 40-metre blocks as the car bounds and parking spaces.
+uniform sampler2D zoning : filter_nearest, repeat_disable;
 uniform bool ground = false;
 uniform bool showroom = false;
 uniform vec3 horizon : source_color;
@@ -50,6 +51,25 @@ void fragment() {
 	vec3 n=normalize((to_street * INV_VIEW_MATRIX * vec4(NORMAL,0.)).xyz);
 	if(ground){
 		base=road(local,block);
+		ivec2 cell=ivec2(floor(world.xz/40.));
+		ivec2 grid=textureSize(zoning,0);
+		if (all(greaterThanEqual(cell,ivec2(0))) && all(lessThan(cell,grid))) {
+			int zone=int(texelFetch(zoning,cell,0).r*255.+.5);
+			if(zone==1 || zone==2){
+				vec2 p=vec2(block.x,zone==1?block.y:40.-block.y);
+				float crossway=abs(p.x-p.y)*.707107;
+				float along=dot(p,vec2(.707107));
+				vec3 boulevard=mix(vec3(.275,.306,.349),vec3(.99,.75,.31),stripe(abs(crossway-.128)-.045));
+				boulevard=mix(boulevard,vec3(.87,.85,.75),stripe(abs(crossway-3.68)-.06));
+				float edge=smoothstep(3.95,4.07,crossway);
+				vec3 walk=mix(vec3(.81,.79,.68),vec3(.65,.64,.54),stripe(abs(mod(along,1.85)-.925)-.02));
+				float join=smoothstep(3.7,4.1,min(local.x,local.y));
+				base=mix(base,mix(boulevard,walk,edge),join*(1.-smoothstep(5.78,5.88,crossway)));
+			}else if(zone==4){
+				vec2 p=abs(block-20.);
+				base=mix(base,vec3(.31,.51,.235),smoothstep(6.,7.,min(local.x,local.y))*smoothstep(1.07,1.2,min(p.x,p.y)));
+			}
+		}
 	} else {
 		base=mix(base*12.92,1.055*pow(max(base,vec3(0.)),vec3(1./2.4))-.055,step(vec3(.0031308),base));
 	}
@@ -76,6 +96,18 @@ void fragment() {
 		sky+=vec3(.78,.71,.56)*(bay+.52*edge)*inside*(1.-.89*day)*(1.-smoothstep(3.1,3.26,world.y));
 	}
 	vec3 lit=base*sky;
+	if (!ground && COLOR.a>.85 && COLOR.a<.91) {
+		// Only the canal surface uses this tint. Shade under the coping and
+		// break up reflected sky and lamps with two crossing ripple trains.
+		float wave = sin(world.z*5.3+TIME*1.41+1.6*sin(world.x*2.3-TIME*.72));
+		float ripple = sin(world.z*14.-TIME*2.7+2.2*sin(world.x*3.7+TIME*.43));
+		float crest = smoothstep(1.35,1.92,wave+ripple);
+		float bank = smoothstep(12.9,15.1,local.x)*smoothstep(6.8,9.3,local.y);
+		float reflection = smoothstep(.76,1.,cos((block.y-6.92)*.72+wave*.23))*(1.-bank);
+		lit = mix(lit,horizon,(.11+.055*wave+.04*ripple+.27*crest)*(.46+.54*day));
+		lit *= .63+.37*bank;
+		lit += vec3(1.,.79,.36)*reflection*(.11+.72*crest)*(1.-day);
+	}
 	if(!ground && COLOR.a>.55 && COLOR.a<.8){
 		// Indoor pieces use warm, indirect fixture light at dusk. No per-room lights.
 		lit=base*mix(vec3(.89,.66,.43),vec3(.72,.72,.73),day)*(.91+.085*n.y+.055*n.x);

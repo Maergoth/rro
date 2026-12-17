@@ -10,7 +10,7 @@ type Point={x:number,y:number};
 type CrewPosition=Point & {id:string,round?:Round};
 type Slot={id:string,roleId:string,slotIndex:number,staffing:string,
   npc?:{roleId?:string,activityId?:string|null,tableObjectId?:string|null,leadingPartyId?:string,pickup?:string,returnTo?:string,
-    workSpot?:Point & {reach:number},stop?:string,applianceId?:string,visitApproach?:Point}|null};
+    workSpot?:Point & {reach:number,objectId?:string,standOff?:number},stop?:string,applianceId?:string,visitApproach?:Point}|null};
 type ObjectSite=Point & {id:string,definitionId:string,rotation:number};
 type Floor={objects?:ObjectSite[],tableSlides?:unknown,collision?:Collision,entrance?:Partial<Point>,walls?:unknown,
   interactionPoints?:Record<string,Point[]>,
@@ -154,20 +154,23 @@ function station(slot:Slot,objects:ObjectSite[],map:Collision,layout:Floor,state
     reach:box?Math.max(box[2]!-box[0]!,box[3]!-box[1]!)/2+1.4:2};
 }
 
-type Target=ReturnType<typeof station>;
+type Target=ReturnType<typeof station> & {objectId?:string,standOff?:number};
 function stationCost(p:Point,target:Target,i:number,entry:number){
   const wrongSide=target.side && (p.x-target.x)*target.side.dx+(p.y-target.y)*target.side.dy<target.side.edge;
   // Prefer the end visible from the visiting chair, but never bypass
   // reach, wall checks or a colleague standing at that end.
   const visitor=target.preferred?Math.min(45,3*gap(p,target.preferred)):0;
-  return gap(p,target)+visitor+(wrongSide?12:0)+(i===entry?18:0);
+  const distance=gap(p,target);
+  // Leave room for the mop head to sweep the wet tile in front of us.
+  const approach=target.standOff?(Math.sqrt(distance)-target.standOff)**2:distance;
+  return approach+visitor+(wrongSide?12:0)+(i===entry?18:0);
 }
 
 // Walls and station faces are static across many steps. Cache only points
 // with line of sight and reach. Blockers and player clearance stay live.
 function approaches(state:State,target:Target,layout:Floor){
   const host=target.stop==="host-stand";
-  const key=JSON.stringify([target.x,target.y,target.reach,target.side,host,target.preferred]);
+  const key=JSON.stringify([target.x,target.y,target.reach,target.side,host,target.preferred,target.objectId,target.standOff]);
   const prior=state.approaches.get(key);
   if(prior)return prior;
   const open=new Map<number,number>();

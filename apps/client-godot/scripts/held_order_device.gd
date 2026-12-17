@@ -25,12 +25,7 @@ func mount(floor_view,content:Control,paper:bool) -> void:
 	notebook=paper
 	pixels=content.size
 	dimensions=pixels*(.2 if paper else .175)/pixels.y
-	surface.disable_3d=true
-	surface.size=Vector2i(pixels)*2
-	surface.size_2d_override=Vector2i(pixels)
-	surface.size_2d_override_stretch=true
-	surface.handle_input_locally=true
-	add_child(surface)
+	_mount_surface()
 	var backing:=ColorRect.new()
 	backing.color=Color("113b56" if paper else "0a202e")
 	surface.add_child(backing)
@@ -47,15 +42,7 @@ func mount(floor_view,content:Control,paper:bool) -> void:
 		var appearance=floor_view.iso.appearance
 		var outfit:Dictionary=appearance.account(floor_view.local_actor)
 		_grip(Color(appearance.SKIN[outfit.tone]),Color(outfit.primary if outfit.apron==2 else outfit.secondary))
-		var display:=QuadMesh.new()
-		display.size=dimensions
-		var ink:=StandardMaterial3D.new()
-		ink.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
-		ink.albedo_texture=surface.get_texture()
-		ink.metallic_specular=0.
-		ink.roughness=1.
-		display.material=ink
-		_piece(display)
+		_screen()
 	else:
 		# A client without the staged room still uses exactly the same form.
 		flat=TextureRect.new()
@@ -66,6 +53,25 @@ func mount(floor_view,content:Control,paper:bool) -> void:
 	visibility_changed.connect(_sync_visibility)
 	_sync_visibility()
 	_frame()
+
+func _mount_surface() -> void:
+	surface.disable_3d=true
+	surface.size=Vector2i(pixels)*2
+	surface.size_2d_override=Vector2i(pixels)
+	surface.size_2d_override_stretch=true
+	surface.handle_input_locally=true
+	add_child(surface)
+
+func _screen() -> void:
+	var display:=QuadMesh.new()
+	display.size=dimensions
+	var ink:=StandardMaterial3D.new()
+	ink.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+	ink.albedo_texture=surface.get_texture()
+	ink.metallic_specular=0.
+	ink.roughness=1.
+	display.material=ink
+	_piece(display)
 
 func _piece(mesh:Mesh,at:=Vector3.ZERO) -> void:
 	var node:=MeshInstance3D.new()

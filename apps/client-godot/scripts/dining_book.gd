@@ -181,6 +181,12 @@ func mount_book(floor_view) -> void:
 	turning.hide()
 	_process(0.)
 
+func _exit_tree() -> void:
+	# The model belongs to the camera, outside this UI subtree.
+	if is_instance_valid(binding):
+		binding.hide()
+		binding.queue_free()
+
 func reprint() -> void:
 	# Containers and flow rows can take a frame to settle. Stop redrawing
 	# the two pages entirely once the layout and hover state are steady.

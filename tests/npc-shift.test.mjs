@@ -70,6 +70,9 @@ test("idle world simulates no shifts, then the first worker sees one real openin
 
 test("an owner who declines NPC cover gets empty stations and real outstanding work",t=>{
   const {db,live,venue,account,step}=world(t);
+  // Simulate a fresh player operation, including its patty-based house recipe.
+  // Keeping an NPC's regional sandwich on this slot can leave no stocked main.
+  db.prepare("DELETE FROM restaurant_menus WHERE restaurant_id=?").run(venue.id);
   db.prepare("UPDATE restaurants SET is_npc=0,owner_character_id=? WHERE id=?").run(account.characterId,venue.id);
   const shift=live.openShift(venue.id,account);
   live.join(account,shift.id,{kind:"employee",roleId:"manager"});

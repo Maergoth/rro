@@ -1,4 +1,5 @@
 import {type Database,type Snapshot,ApiError} from "./types.js";
+import {recordGreeting} from "./host-rotation.js";
 import {npcServerId} from "./server-sections.js";
 import {barRecipe} from "./bar-stock.js";
 import {near} from "./floor-work.js";
@@ -12,7 +13,7 @@ import {chooseCourse,visitMenu,type VisitChoice,type VisitItem} from "./visit-me
 import {dinnerTrays} from "./table-conversation.js";
 
 type Line=VisitChoice & {resume?:Stage,orderedAt:number,delivered:boolean,deliveredAt?:number,refunded?:boolean,
-  sipTimes?:number[],freezeUntil?:number,waiter?:ReturnType<typeof visitServer>};
+  bites?:number,nextBiteAt?:number,sipTimes?:number[],freezeUntil?:number,burnUntil?:number,waiter?:ReturnType<typeof visitServer>};
 type Stage="seating"|"drink"|"starter"|"main"|"dessert"|"waiting"|"eating"|"refill"|"check"|"settling"|"paid"|"closed";
 type Visit={partyId:string,house:string,shift:string,character:string,size:number,stage:Stage,
   menu:VisitItem[],lines:Line[],revision:number,tableObjectId:string|null,tableLabel:string,admittedAt:number};
@@ -21,9 +22,10 @@ type Issue=(activity:string,context:Record<string,unknown>)=>string;
 // Only the diner gets this copy of the menu and the running check. Kitchen
 // work still uses the ordinary chain, shift clock, stock, burners and staff.
 export function beginVisit(db:Database,reg:ContentRegistry,house:string,party:string){
-  const menu=visitMenu(db,house,reg);
+  const order=db.prepare("SELECT guest_voice,offered_drinks_json FROM party_orders WHERE party_id=?").get(party)!;
+  const voice=JSON.parse(String(order.guest_voice));
+  const menu=visitMenu(db,house,reg,voice.board && {...voice.board,drinks:JSON.parse(String(order.offered_drinks_json))});
   db.prepare("INSERT INTO dining_visits(party_id,stage,menu_json) VALUES(?,'seating',?)").run(party,JSON.stringify(menu));
-  const voice=JSON.parse(String(db.prepare("SELECT guest_voice FROM party_orders WHERE party_id=?").get(party)!.guest_voice));
   delete voice.trays;
   voice.bulk=false;
   voice.plan={starter:"",refill:"",dessert:"",after:"",pair:false,
@@ -49,15 +51,16 @@ function change(db:Database,v:Visit,stage:Stage){
     db.prepare("UPDATE parties SET service_phase='reading-menu',state='dining' WHERE id=?").run(v.partyId);
 }
 
-// A refill replaces the glass only when served. The cold-drink cooldown
-// belongs to the diner and survives both a refill and a reconnect.
+// A refill replaces the glass only when served. Temperature cooldowns
+// belong to the diner and survive both a refill and a reconnect.
 function currentGlass(v:Visit){
   if(!v.tableObjectId || ["seating","paid","closed"].includes(v.stage))return;
   const drinkIndex=v.lines.findLastIndex(line=>line.course==="drink" && line.delivered && !line.refunded);
   if(drinkIndex<0)return;
   const sips=v.lines[drinkIndex]!.sipTimes?.length??0;
   const freezeUntil=v.lines.reduce((latest,line)=>Math.max(latest,line.freezeUntil??0),0);
-  return {partyId:v.partyId,drinkIndex,sips,freezeUntil};
+  const burnUntil=v.lines.reduce((latest,line)=>Math.max(latest,line.burnUntil??0),0);
+  return {partyId:v.partyId,drinkIndex,sips,freezeUntil,...(burnUntil?{burnUntil}:{})};
 }
 
 export function sipDrink(db:Database,shift:string,character:string,payload:Record<string,unknown>,at:number){
@@ -67,17 +70,47 @@ export function sipDrink(db:Database,shift:string,character:string,payload:Recor
   const glass=v && currentGlass(v);
   if(!v || !glass || payload.drinkIndex!==glass.drinkIndex || payload.sips!==glass.sips)
     throw new ApiError(409,"Your glass has changed.");
-  if(glass.sips>=6 || at<glass.freezeUntil)return {...glass,drank:false};
+  if(glass.sips>=6 || at<Math.max(glass.freezeUntil,glass.burnUntil??0))return {...glass,drank:false};
   const line=v.lines[glass.drinkIndex]!;
   (line.sipTimes??=[]).push(at);
   if(line.temperature==="cold"){
     const recent=v.lines.filter(l=>l.temperature==="cold").flatMap(l=>l.sipTimes??[]).filter(t=>t>at-6000);
     if(recent.length>=3)line.freezeUntil=at+10_000;
+  }else if(line.temperature==="hot" && at-(line.deliveredAt??line.orderedAt)<300_000){
+    // A rested cup cools without ticking the table. The last sip of a
+    // previous, still-hot cup counts even if a refill has just arrived.
+    const recent=v.lines.filter(l=>l.temperature==="hot" && at-(l.deliveredAt??l.orderedAt)<300_000)
+      .flatMap(l=>l.sipTimes??[]).filter(t=>t>at-4000);
+    if(recent.length>=2)line.burnUntil=at+10_000;
   }
   // Preserve the menu revision. Drinking does not invalidate a concurrent
   // course selection or call a server away from another table.
   db.prepare("UPDATE dining_visits SET lines_json=? WHERE party_id=?").run(JSON.stringify(v.lines),v.partyId);
   return {...currentGlass(v)!,drank:true};
+}
+
+function plateFor(v:Visit){
+  if(!v.tableObjectId || ["paid","closed","seating"].includes(v.stage))return;
+  const plateIndex=v.lines.findLastIndex(l=>l.course!=="drink" && l.delivered && !l.refunded);
+  if(plateIndex<0)return;
+  const line=v.lines[plateIndex]!;
+  return {partyId:v.partyId,plateIndex,bites:line.bites??0,portions:line.course==="main"?8:4,nextBiteAt:line.nextBiteAt??0};
+}
+
+// The known bite count rejects repeated clicks on the same portion. Counts
+// live with the delivered line, independent of the order/check revision.
+export function biteFood(db:Database,shift:string,character:string,payload:Record<string,unknown>,at:number){
+  const party=latestVisit(db).get(shift,character);
+  const v=party && read(db,String(party.id));
+  const plate=v && plateFor(v);
+  if(!v || !plate || plate.partyId!==payload.partyId || plate.plateIndex!==payload.plateIndex)
+    throw new ApiError(409,"This plate is no longer on the table.");
+  if(plate.bites!==payload.bites || plate.bites>=plate.portions || at<plate.nextBiteAt)return {...plate,ate:false};
+  const line=v.lines[plate.plateIndex]!;
+  line.bites=plate.bites+1;
+  line.nextBiteAt=at+2800;
+  db.prepare("UPDATE dining_visits SET lines_json=? WHERE party_id=?").run(JSON.stringify(v.lines),v.partyId);
+  return {...plateFor(v)!,ate:true};
 }
 
 const latestVisit=prepareOnce(`SELECT p.id FROM parties p JOIN dining_visits v ON p.id=v.party_id
@@ -94,9 +127,10 @@ export function visitFor(db:Database,shift:string,character:string){
   const soldOut=stock?menu.filter(i=>i.course==="main" && !(stock.get(i.slot)??0)).map(i=>i.id):[];
   const clear=stage==="eating" && clearingTask(db).get(partyId);
   const served=lines.find(l=>l.course==="main")?.deliveredAt;
-  return {stage,menu,revision,soldOut,partyId,tableLabel,tableObjectId,admittedAt,size,sip:currentGlass(v),
-    lines:lines.map(({sipTimes,freezeUntil,...line})=>line.course==="drink"?{...line,sips:sipTimes?.length??0}:line),
-    canFinish:stage==="eating" && !!clear && !!served && Date.now()-served>=360_000,
+  return {stage,menu,revision,soldOut,partyId,tableLabel,tableObjectId,admittedAt,size,sip:currentGlass(v),plate:plateFor(v),
+    lines:lines.map(({sipTimes,freezeUntil,burnUntil,...line})=>line.course==="drink"?{...line,sips:sipTimes?.length??0}:line),
+    canFinish:stage==="eating" && !!clear && !!served && (Date.now()-served>=360_000 ||
+      size===1 && lines.some(l=>l.course==="main" && l.bites===8)),
     balance:Number(dinerBalance(db).get(character)!.cash_cents),
     total:lines.reduce((n,l)=>n+(l.refunded?0:l.priceCents),0)};
 }
@@ -141,7 +175,7 @@ export function orderCourse(db:Database,shift:string,character:string,payload:Re
   }
   if(payload.course==="finished" && stage==="eating"){
     const last=v.lines.find(l=>l.course==="main");
-    if(!last?.deliveredAt || Date.now()-last.deliveredAt<360_000)throw new ApiError(409,"Give everyone time to eat.");
+    if(!last?.deliveredAt || Date.now()-last.deliveredAt<360_000 && !(v.size===1 && last.bites===8))throw new ApiError(409,"Give everyone time to eat.");
     // Finish the dining pause only. The server still visits and clears the plates.
     const now=Date.now();
     const advanced=db.prepare(`UPDATE service_tasks SET state='open',due_at=?+(due_at-created_at),created_at=?,updated_at=?
@@ -186,6 +220,12 @@ export function orderCourse(db:Database,shift:string,character:string,payload:Re
   if(item.course==="drink"){
     if(again)Object.assign(context,{part:"refill",item:item.slot,drinkId:item.slot});
     else {
+      // The waiter just heard the choice in person. Keep the ordinary
+      // ticket and its POS processing, without dispatching another greeter.
+      if(waiter?.serverSlotId){
+        recordGreeting(db,v.partyId,npcServerId(String(waiter.serverSlotId)),String(waiter.serverName));
+        context.heardAtTable=true;
+      }else if(waiter?.serverCharacterId)recordGreeting(db,v.partyId,String(waiter.serverCharacterId));
       activity="server-contextual-greeting";
       db.prepare("UPDATE party_orders SET drink_id=? WHERE party_id=?").run(item.slot,v.partyId);
     }
@@ -296,24 +336,87 @@ export function closeVisit(db:Database,party:string){
   change(db,v,"closed");
 }
 
+type Call={party:string;guest:string;table:string;level:number;at:number;answered?:number;by?:string};
+
+// A raised hand is transient. It stays visible to the section until a real
+// employee or an available coworker gets within speaking distance.
+export class TableCalls {
+  private rooms=new Map<string,Map<string,Call>>();
+  clear(shift:string){this.rooms.delete(shift)}
+  private pending(shift:string,id:string,now:number){
+    const calls=this.rooms.get(shift);
+    const call=calls?.get(id);
+    if(call && now-call.at<120000 && (!call.answered || now-call.answered<12000))return call;
+    if(call)calls!.delete(id);
+  }
+  request(shift:string,id:string,v:ReturnType<typeof visitFor>,payload:Record<string,unknown>,now:number){
+    if(!v || v.partyId!==payload.partyId || !v.tableObjectId || ["seating","paid","closed"].includes(v.stage))
+      throw new ApiError(409,"Wait until you have a table.");
+    const prior=this.pending(shift,id,now);
+    const level=payload.level;
+    if(level===0){
+      this.rooms.get(shift)?.delete(id);
+      return {cancelled:true};
+    }
+    if(level!==1 && level!==2 && level!==3)throw new ApiError(400,"Choose a gesture.");
+    if(prior && (prior.answered || prior.level>=level || now-prior.at<2000))return {pending:true};
+    if(!this.rooms.has(shift))this.rooms.set(shift,new Map());
+    this.rooms.get(shift)!.set(id,{party:v.partyId,guest:id,table:v.tableObjectId,at:now,level});
+    return {called:true};
+  }
+  active(shift:string,now=Date.now()){
+    const active=new Map<string,Call>();
+    for(const id of this.rooms.get(shift)?.keys()??[]){
+      const call=this.pending(shift,id,now);
+      if(call && (!call.answered || now-call.answered<4500))active.set(call.party,call);
+    }
+    return active;
+  }
+  publish(shift:string,state:Snapshot,at:(slot:string,stop:string)=>boolean){
+    const calls=this.rooms.get(shift);
+    if(!calls?.size)return;
+    const now=state.serverTime;
+    for(const id of calls.keys()){
+      const call=this.pending(shift,id,now);
+      if(!call)continue;
+      const guest=state.presences.find(row=>row.characterId===id);
+      if(!guest || guest.awayFromTable || !state.parties.some(p=>p.id===call.party)){
+        calls.delete(id);
+        continue;
+      }
+      if(!call.answered){
+        const server=visitServer(state,call.table,at);
+        if(server.serverPresent){
+          call.answered=now;
+          call.by=String(server.serverName);
+        }
+      }
+      guest.tableCall={level:call.level,at:call.at,...(call.answered?{answered:call.answered,by:call.by}:{})};
+    }
+  }
+}
+
 type Counterpart={id:string;staffing:string;occupantCharacterId?:string;
   npc?:{name:string;roleId:string;activityId:string|null;tableObjectId:string|null;pickup?:string;returnTo?:string;
     applianceId?:string;workSpot?:unknown;visitOrder?:boolean;visitApproach?:{x:number;y:number}}};
 
 // The same assignment drives both physical movement and the crew scheduler.
 // A seated guest gets a server before the order exists.
-export function approachVisitors(db:Database,shift:string,slots:Counterpart[],layout?:Snapshot["layout"]){
-  const visitors=db.prepare(`SELECT t.object_id AS desk,h.greeter_id,h.server_id,v.stage,human.id AS player
+export function approachVisitors(db:Database,shift:string,slots:Counterpart[],layout?:Snapshot["layout"],calls?:Map<string,Call>){
+  const visitors=db.prepare(`SELECT p.id,t.object_id AS desk,h.greeter_id,h.server_id,v.stage,human.id AS player
     FROM shift_presences s JOIN parties p ON p.service_shift_id=s.service_shift_id AND p.guest_character_id=s.character_id
     JOIN dining_visits v ON v.party_id=p.id JOIN party_tables t ON t.party_id=p.id
     LEFT JOIN host_rotation h ON h.party_id=p.id
     LEFT JOIN duty_slots human ON human.service_shift_id=s.service_shift_id AND human.occupant_character_id=COALESCE(h.greeter_id,h.server_id)
-    WHERE s.service_shift_id=? AND s.kind='guest' AND s.left_at IS NULL AND p.departed_at IS NULL
+    WHERE s.service_shift_id=? AND s.kind='guest' AND s.away_from_table=0 AND s.left_at IS NULL AND p.departed_at IS NULL
       AND v.stage NOT IN ('seating','closed','paid') ORDER BY p.created_at`).all(shift);
   if(!visitors.length)return;
   const points=layout?.interactionPoints as Record<string,{x:number,y:number}[]>|undefined;
   const servers=slots.filter(s=>s.staffing==="npc" && s.npc?.roleId==="server");
+  if(calls?.size)visitors.sort((a,b)=>(calls.get(String(b.id))?.level??0)-(calls.get(String(a.id))?.level??0));
   for(const row of visitors){
+    const request=calls?.get(String(row.id));
+    const relief=request && Date.now()-request.at>=[0,60000,20000,4000][request.level]!;
     const table=String(row.desk);
     const target=points?.[table]?.[0];
     // Keep a carrier at the same end of the table as the greeter. The
@@ -325,11 +428,13 @@ export function approachVisitors(db:Database,shift:string,slots:Counterpart[],la
       if(target)npc.visitApproach=target;
       assigned=true;
     }
-    if(assigned || row.player || !["drink","starter","main","dessert","check","refill"].includes(String(row.stage)))continue;
+    if(assigned || row.player && !relief || !request && !["drink","starter","main","dessert","check","refill"].includes(String(row.stage)))continue;
     const owner=row.greeter_id??row.server_id;
     const idle=(s:Counterpart)=>s.npc && !s.npc.activityId && !s.npc.tableObjectId && !s.npc.applianceId &&
       !s.npc.pickup && !s.npc.returnTo && !s.npc.workSpot;
-    const server=servers.find(s=>npcServerId(s.id)===owner)??servers.find(idle);
+    const assignedServer=servers.find(s=>npcServerId(s.id)===owner);
+    const server=assignedServer && (!relief || idle(assignedServer))?assignedServer:servers.find(idle)
+      ??(relief && request?.level===3?slots.find(s=>s.npc?.roleId==="manager" && idle(s)):undefined);
     if(!server || !idle(server))continue;
     const npc=server.npc!;
     npc.tableObjectId=table;
@@ -371,7 +476,7 @@ export class DiningTurns{
     const turns:Turn[]=[];
     let visits:Map<string,Record<string,unknown>>|undefined;
     for(const person of state.presences){
-      if(person.kind!=="guest")continue;
+      if(person.kind!=="guest" || person.awayFromTable)continue;
       const character=String(person.characterId);
       visits??=new Map(openCourses(db).all(shift).map(row=>[String(row.guest_character_id),row]));
       const row=visits.get(character);

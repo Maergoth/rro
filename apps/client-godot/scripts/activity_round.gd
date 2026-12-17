@@ -8,6 +8,15 @@ const TablesideOrder=preload("res://scripts/tableside_order.gd")
 const UI=preload("res://scripts/atlas_ui.gd")
 const Scores=preload("res://scripts/work_scores.gd")
 const Target=preload("res://scripts/recipe_target.gd")
+const BarTickets=preload("res://scripts/bar_tickets.gd")
+const HotBrew=preload("res://scripts/hot_brew.gd")
+var private_clock:=false
+
+static func hide_drink_time(task:Dictionary,skills:Dictionary) -> bool:
+	var ctx:Dictionary=task.get("context",{})
+	if task.get("activityId")!="server-beverage-discovery" and task.get("challengeKind")!="pour" and not ctx.get("drinkOnly") and ctx.get("part")!="refill" and not (task.get("activityId")=="server-contextual-greeting" and task.get("phaseIndex",0)>0):
+		return false
+	return not BarTickets.can_time(skills,task)
 const INK=Color("103e5d")
 const MINT=Color("9af1d2")
 const WHITE=Color("fbfeff")
@@ -35,7 +44,7 @@ var countdown: Label
 var deadline_ms:=0
 var release: Button
 var turn_away: Button
-var risk: Button
+var footer: Panel
 var pan_tip: Label
 var cue: Label
 var pan_active:=false
@@ -44,7 +53,6 @@ var stepping_away:=false
 var workspace
 var reaction: Control
 var waiting:=false
-var risky:=false
 var phase:=-1
 var phase_actions: Array=[]
 var command:=""
@@ -149,9 +157,10 @@ func show_target(task: Dictionary) -> void:
 	order_title.mouse_filter=Control.MOUSE_FILTER_PASS
 	if not is_conversation(task) and ctx.get("targetSeconds") and ctx.get("includeDrink"):
 		order_title.tooltip_text=order_title.text.replace(" + drink"," + "+game.current_task_panel.drink_name(ctx))
-	table_clock.text=Target.live(ctx,int(game.latest_snapshot.get("serverTime",0)))
+	private_clock=hide_drink_time(task,BarTickets.skills(game.bootstrap.character))
+	table_clock.text="" if private_clock else Target.live(ctx,int(game.latest_snapshot.get("serverTime",0)))
 	table_clock.visible=not table_clock.text.is_empty()
-	table_clock.tooltip_text=Target.hint(ctx)
+	table_clock.tooltip_text="" if private_clock else Target.hint(ctx)
 	order_title.size.x=387 if table_clock.visible else 622
 	order_title.add_theme_color_override("font_color",Color("a64423") if ctx.get("recook") else SEA)
 
@@ -196,16 +205,13 @@ func setup(host,task: Dictionary) -> void:
 	help.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	pan_tip=UI.text(panel,Rect2(176,137,827,34),"",18,SEA,720)
 	pan_tip.hide()
-	var footer:=Panel.new()
+	footer=Panel.new()
 	UI.place(panel,footer,Rect2(26,648,992,123))
 	footer.add_theme_stylebox_override("panel",UI.box(INK,Color.TRANSPARENT,26))
 	result=UI.text(footer,Rect2(26,7,730,52),"",18,MINT,780)
 	effect=UI.text(footer,Rect2(26,56,724,59),"",17,WHITE,600)
 	effect.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	risk=UI.button(footer,Rect2(761,32,205,57),"Controlled",toggle_risk,18)
-	style_risk()
 	if is_conversation(task):
-		risk.hide()
 		reply=UI.text(panel,Rect2(42,323,960,146),"Joining the table…",29,INK,780,CENTER)
 		if _at_table(task):
 			panel.hide()
@@ -226,7 +232,7 @@ func setup(host,task: Dictionary) -> void:
 		UI.place(self,grill_queue,Rect2(1336,51,248,798))
 		grill_queue.selected.connect(select_grill_food)
 		if stove_id:
-			_style_stove(footer)
+			_style_stove()
 			if not task_id:
 				workspace=StoveControls.new()
 				_mount_stove()
@@ -254,7 +260,7 @@ func _stove_frame() -> Rect2:
 	var to_floor:Transform2D=game.current_floor.get_global_transform_with_canvas().affine_inverse()*get_global_transform_with_canvas()
 	return to_floor*Rect2(296,182,1008,498)
 
-func _style_stove(footer:Panel) -> void:
+func _style_stove() -> void:
 	# The two small rails leave the range and room visible between them.
 	panel.position=Vector2(278,78)
 	panel.size.y=98
@@ -408,13 +414,11 @@ func _claim(task: Dictionary) -> void:
 	# assembles the combined board once all the drinks are reserved.
 	if task.has("drinkLoads"):
 		help.text="Gathering drinks…"
-		risk.hide()
 		return
 	# Seating options can change while this click is in flight. Don't play
 	# the guest's line or accept menu placements before we own this party.
 	if task.context.get("seating") or task.context.get("cleanup")=="dishes":
 		help.text="Checking available tables…" if task.context.get("seating") else "Taking the next dish…"
-		risk.hide()
 		return
 	if not is_conversation(task) and task.get("steps") and task.steps[int(task.phaseIndex)]:
 		show_local_step(int(task.phaseIndex))
@@ -494,7 +498,6 @@ func send_pan(operation: String) -> void:
 	pan_operation=operation
 	waiting=true
 	release.disabled=true
-	risk.disabled=true
 	workspace.buttons[0].disabled=true
 	workspace.flip_button.disabled=true
 	workspace.buttons[1].disabled=true
@@ -506,7 +509,7 @@ func send_pan(operation: String) -> void:
 		payload.position=workspace.chosen
 	if pan_active:payload.rotation=roundi(absf(workspace.turn_degrees))
 	if operation=="turn":
-		payload.action=phase_actions[int(risky)]
+		payload.action=phase_actions[0]
 		payload.finish=true
 	stepping_away=operation=="leave"
 	if operation=="start":
@@ -548,7 +551,6 @@ func _resume_pan() -> void:
 	waiting=false
 	pan_operation=""
 	release.disabled=false
-	risk.disabled=false
 	workspace.buttons[0].disabled=false
 	workspace.buttons[1].disabled=Time.get_ticks_msec()<workspace.check_ready
 	workspace.flip_button.disabled=false
@@ -589,7 +591,6 @@ func _focus_pan(ticket: Dictionary,from_current: bool) -> void:
 		payload.merge({"from":task_id,"fromPhase":phase,"rotation":roundi(absf(workspace.turn_degrees))})
 	waiting=true
 	release.disabled=true
-	risk.disabled=true
 	focused_ticket=ticket.duplicate()
 	help.text="Switching to "+game.current_task_panel.order_label(ticket.context)+"…"
 	command=game.realtime.send_command("kitchen.focus",game.current_shift_id,payload)
@@ -666,17 +667,6 @@ func update_burners() -> void:
 	else:
 		pan_tip.text="%d of %d shared burners free. Your pan keeps cooking if you step away."%[available,capacity]
 	workspace.burner_status(blocked)
-	risk.disabled=not blocked.is_empty()
-
-func toggle_risk() -> void:
-	if waiting or finished:return
-	risky=not risky
-	style_risk()
-
-func style_risk() -> void:
-	risk.text="Risky" if risky else "Controlled"
-	risk.tooltip_text="15% chance of critical success, 15% chance of critical failure. Accuracy still counts."
-	UI.skin(risk,Color("924031") if risky else SEA,Color("8de1cf"),Color("35748b"),26)
 
 func snapshot(tasks: Array) -> void:
 	if await_queue and _continue_station(tasks):return
@@ -760,7 +750,6 @@ func _browse_grill() -> void:
 	release.show()
 	release.text="Leave grill"
 	release.tooltip_text="Leave your pans cooking at full heat."
-	risk.hide()
 	if is_instance_valid(workspace):
 		workspace.finish_pan()
 		if stove_id:
@@ -847,7 +836,7 @@ func _process(_delta: float) -> void:
 	var server_ms: int=Time.get_ticks_msec()+game.realtime.clock_offset if game.realtime.authenticated else int(game.latest_snapshot.get("serverTime",0))
 	# The course already has a public table target. Show a second countdown
 	# only for a timed input such as a pour, never the internal wait window.
-	var seconds: float=INF if kitchen or table_clock.visible or not last_seen.has("dueAt") else (last_seen.dueAt-server_ms)/1000.
+	var seconds: float=INF if private_clock or kitchen or table_clock.visible or not last_seen.has("dueAt") else (last_seen.dueAt-server_ms)/1000.
 	var subtitle:="Table" if is_conversation(last_seen) else "Ticket"
 	if deadline_ms!=0 and (deadline_ms-Time.get_ticks_msec())/1000.<=seconds:
 		seconds=(deadline_ms-Time.get_ticks_msec())/1000.
@@ -867,7 +856,6 @@ func show_local_step(index: int) -> void:
 	last_seen.challenge=last_seen.phase.challenge
 	received=true
 	waiting=false
-	risk.disabled=false
 	var limit:=int(last_seen.challenge.timeLimitMs)
 	deadline_ms=Time.get_ticks_msec()+limit if limit>0 else 0
 	display_step()
@@ -906,6 +894,7 @@ func display_step() -> void:
 	elif challenge.has("turnover"):workspace=preload("res://scripts/turnover.gd").new()
 	elif challenge.has("service") or challenge.has("seating"):workspace=preload("res://scripts/table_service.gd").new()
 	elif stove_id:workspace=StoveControls.new()
+	elif challenge.has("brew"):workspace=HotBrew.new()
 	elif pouring:workspace=preload("res://scripts/fountain_pour.gd").new()
 	else:workspace=make_station(challenge.kind)
 	if live_order:
@@ -1020,8 +1009,6 @@ func display_step() -> void:
 					game.notebook.close()
 					workspace.toggle_notes()
 			if result.text:help.text+="   /   "+result.text.get_slice("\n",0)
-		risk.hide()
-		risky=false
 		return
 	help.text=workspace.instruction
 	help.size.y=35 if challenge.kind=="sear" else 69
@@ -1040,19 +1027,21 @@ func display_step() -> void:
 	var details:=serving_details(challenge)
 	effect.tooltip_text=effect.text if details else ""
 	effect.mouse_filter=Control.MOUSE_FILTER_PASS if details else Control.MOUSE_FILTER_IGNORE
-	if details:effect.text=details
+	if challenge.has("brew"):
+		workspace.guide.connect(effect.set_text if pouring else help.set_text)
+		if pouring:
+			result.text="%s   ·   %d°C   ·   %d ml"%[challenge.recipe.drink,challenge.brew.temperatureC,challenge.recipe.ml]
+			if details:result.text+="   ·   "+details
+	elif details and pouring:result.text+="   ·   "+details
+	elif details:effect.text=details
 	if phase==0 and not pouring:result.text=last_receipt
 	if challenge.kind=="pour" and pour_feedback:result.text="   ·   ".join(pour_feedback)
 	if serving and last_seen.context.has("handoffAccuracy"):
 		_show_handoff(workspace.placements.size()-workspace.placements.count(0),int(last_seen.context.handoffAccuracy))
-	risk.visible=phase_actions.size()>1 and not serving and not challenge.has("turnover") and challenge.kind not in ["scrub","spill"]
 	if challenge.kind in ["scrub","spill"]:wash_status()
-	risky=false
-	style_risk()
 
 func _pour_buttons() -> void:
 	if not is_instance_valid(redo_pour):
-		var footer:=risk.get_parent()
 		result.size.x=588
 		effect.size.x=588
 		redo_pour=UI.button(footer,Rect2(628,32,117,57),"Redo",_redo_pour,18)
@@ -1070,13 +1059,15 @@ func _stage_pour(inputs:Array) -> void:
 	if finished or waiting or keep_pour.visible:return
 	var ms:=int(inputs.back())
 	var elapsed:=maxi(ms,Time.get_ticks_msec()-int(workspace._started))
-	pours.append({"inputs":inputs,"elapsedMs":elapsed,"action":phase_actions[int(risky)]})
+	pours.append({"inputs":inputs,"elapsedMs":elapsed,"action":phase_actions[0]})
 	var trial:Dictionary=last_seen.challenge
 	var feedback:String=last_seen.context.get("drinkLabel",last_seen.get("label",""))
 	if trial.get("mix"):
 		var slot:=int(trial.mix.slots[int(inputs[0])])
 		var part:Dictionary=trial.mix.parts[slot]
 		feedback="%s %d ml"%[part.label,roundi(ms/float(part.msPerMl))]
+		if trial.has("brew"):
+			feedback="%s   ·   %d°C   ·   %d ml"%[trial.recipe.drink,inputs[1],roundi(ms/float(part.msPerMl))]
 		if last_seen.context.get("practice") and slot!=phase:feedback+=" (wrong tap)"
 	elif last_seen.context.get("practice"):
 		feedback="On target" if absi(ms-int(trial.target))<=int(trial.tolerance) else "Too much" if ms>trial.target else "Too little"
@@ -1087,7 +1078,6 @@ func _stage_pour(inputs:Array) -> void:
 	result.text="   ·   ".join(pour_feedback)
 	effect.text="Ready to keep" if pours.size()==1 else "Drink mixed"
 	countdown.text=""
-	risk.hide()
 	keep_pour.show()
 
 func _redo_pour() -> void:
@@ -1096,7 +1086,6 @@ func _redo_pour() -> void:
 	pour_feedback.clear()
 	last_receipt=""
 	result.text=""
-	risky=false
 	show_local_step(0)
 
 func _keep_pour() -> void:
@@ -1166,8 +1155,7 @@ func submit(inputs: Array) -> void:
 	if is_instance_valid(turn_away):turn_away.hide()
 	last_receipt=""
 	waiting=true
-	risk.disabled=true
-	var payload:={"taskId":task_id,"phase":phase,"inputs":inputs,"action":phase_actions[int(risky)]}
+	var payload:={"taskId":task_id,"phase":phase,"inputs":inputs,"action":phase_actions[0]}
 	if pours:
 		payload={"taskId":task_id,"phase":phase+1-pours.size(),"pours":pours.duplicate(true)}
 	if workspace is TableDelivery and 0 in inputs:payload.continueServing=true
@@ -1190,7 +1178,6 @@ func submit(inputs: Array) -> void:
 	if phase+1>=int(last_seen.phaseCount) or _leaving_pass():
 		release.disabled=true
 		release.hide()
-		risk.hide()
 	if is_conversation(last_seen):
 		release.disabled=true
 		if workspace.conversation.greeting:
@@ -1247,7 +1234,6 @@ func reject_input(id: String) -> void:
 		focused_ticket={}
 		waiting=false
 		release.disabled=false
-		risk.disabled=false
 		help.text="That pan is unavailable. Choose another."
 		sync_grill()
 		return
@@ -1427,7 +1413,6 @@ func acknowledge(id: String, data: Dictionary) -> void:
 		release.disabled=true
 		release.hide()
 		countdown.text=""
-		risk.hide()
 		effect.text="They need a minute. Come back for drinks." if reading else ""
 		if data.get("remake"):effect.text=data.message
 		elif data.has("pourScore"):
@@ -1462,7 +1447,7 @@ func acknowledge(id: String, data: Dictionary) -> void:
 		if workspace is TablesideOrder:
 			close()
 			return
-		continue_button=UI.button(risk.get_parent(),Rect2(761,32,205,57),"Continue   E",dismiss_result,18)
+		continue_button=UI.button(footer,Rect2(761,32,205,57),"Continue   E",dismiss_result,18)
 		UI.skin(continue_button,SEA,SEA,Color("009693"),27)
 		return
 	# Keep accepting snapshots while the camera is away, but do not consume
@@ -1471,7 +1456,6 @@ func acknowledge(id: String, data: Dictionary) -> void:
 	if finished or not is_inside_tree():return
 	waiting=false
 	if is_conversation(last_seen):release.disabled=false
-	risk.disabled=false
 	# A receipt can precede or follow the snapshot. Keep the predicted step
 	# or display an already received new one. A pan may still need its next
 	# challenge from the server. Never reapply a pre-claim snapshot here.

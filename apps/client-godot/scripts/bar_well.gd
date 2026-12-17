@@ -2,6 +2,7 @@ extends "res://scripts/service_props.gd"
 ## Both faces of a working bar. All the cabinetry and trim share one mesh.
 ## Bottles and the jar keep pivots for the player's pour and blend gestures.
 const Glass=preload("res://scripts/table_glass.gd")
+const Orders=preload("res://scripts/bar_tickets.gd")
 const NAVY:="173442"
 const ENAMEL:="22636a"
 const BRASS:="e8b05b"
@@ -15,6 +16,11 @@ const GLASS:="87c5d3"
 const BOTTLES:=["174d49","953b31","bb7428","366893","663f69","2f7060","d5844f"]
 const LABELS:=["fdf0c9","ffd987","68342b","cedecb","faead6","eea461","6b2e23"]
 var stations:={}
+var orders:Orders
+var training:={}
+
+func reconnect() -> void:
+	if is_instance_valid(orders):orders.silence()
 
 func _block(p:Vector3,size:Vector3,paint:String) -> void:
 	_part("box",p,size*.5,paint)
@@ -68,8 +74,48 @@ func _cold_well() -> void:
 	_part("bowl",base+Vector3(-.041,.069,.031),Vector3(.052,.029,.066),STEEL,Vector3(0,.6,0))
 	_part("button",base+Vector3(.033,.069,.14),Vector3(.011,.102,.011),GLINT,Vector3(PI/2,.6,0))
 
-func _counter() -> ArrayMesh:
-	if meshes.has("bar"):return meshes.bar
+# The casing, cutter, controls and mounting hardware are all part of the
+# existing counter draw. Only the moving paper and screen need extra meshes.
+func _printer() -> void:
+	var p:Vector3=Orders.SLOT
+	_block(p+Vector3(0,-.15,.011),Vector3(.17,.021,.192),DARK)
+	_block(p+Vector3(0,-.088,.011),Vector3(.192,.114,.203),NAVY)
+	_block(p+Vector3(0,-.086,.011),Vector3(.194,.095,.206),ENAMEL)
+	_block(p+Vector3(0,-.036,.011),Vector3(.193,.006,.202),BRASS)
+	_block(p+Vector3(0,-.023,.011),Vector3(.191,.022,.2),DARK)
+	_block(p+Vector3(0,-.012,-.044),Vector3(.183,.019,.076),NAVY)
+	_block(p+Vector3(0,-.012,.05),Vector3(.183,.019,.084),NAVY)
+	_block(p+Vector3(0,-.008,.01),Vector3(.153,.016,.006),STEEL)
+	# Feed button, paper roll release and status lens.
+	_block(p+Vector3(-.05,-.002,.055),Vector3(.054,.006,.025),BRASS)
+	for i in 3:_block(p+Vector3(-.063+.013*i,.001,.055),Vector3(.003,.002,.016),WOOD)
+	_block(p+Vector3(0,-.082,.117),Vector3(.105,.028,.009),DARK)
+	_block(p+Vector3(0,-.078,.122),Vector3(.082,.006,.006),BRASS)
+	_disc(p+Vector3(.06,-.002,.054),.012,.006,DARK)
+	_disc(p+Vector3(.06,.001,.054),.007,.004,"79efd2")
+	for side in [-1.,1.]:
+		for i in 6:_block(p+Vector3(side*.097,-.09,-.06+i*.016),Vector3(.003,.04,.006),DARK)
+
+func _display() -> void:
+	var p:Vector3=Orders.SCREEN
+	var tilt:=Vector3(Orders.TILT,0,0)
+	var post:=Vector3(-.967,0,-.359)
+	_disc(post+Vector3.UP*.953,.032,.026,BRASS)
+	_disc(post+Vector3.UP*1.227,.019,.524,NAVY)
+	_disc(post+Vector3.UP*1.475,.024,.018,BRASS)
+	_block(Vector3(-.82,1.494,-.395),Vector3(.32,.032,.044),NAVY)
+	_part("button",Vector3(p.x,1.494,-.39),Vector3(.048,.037,.048),STEEL,Vector3(PI/2,0,0))
+	var normal:=Basis.from_euler(tilt).z
+	_part("box",p-normal*.043,Vector3(.274,.147,.019),NAVY,tilt)
+	_part("box",p-normal*.025,Vector3(.29,.166,.014),BRASS,tilt)
+	_part("box",p-normal*.012,Vector3(.292,.168,.011),DARK,tilt)
+	for i in 10:
+		_part("box",p+Basis.from_euler(tilt)*Vector3(.148+i*.011,.07,-.062),
+			Vector3(.002,.036,.002),DARK,tilt)
+
+func _counter(digital:bool) -> ArrayMesh:
+	var key:="bar-display" if digital else "bar"
+	if meshes.has(key):return meshes[key]
 	_start()
 	for x in [-.83,.83]:
 		for z in [-.345,.345]:_disc(Vector3(x,.06,z),.044,.12,DARK)
@@ -109,7 +155,9 @@ func _counter() -> ArrayMesh:
 	_disc(Vector3(.68,1.069,.1),.099,.022,NAVY)
 	_part("button",Vector3(.66,1.006,.247),Vector3(.027,.013,.027),BRASS,Vector3(PI/2,0,0))
 	for i in 3:_block(Vector3(.72+i*.019,1.006,.238),Vector3(.01,.016,.005),"83e2d3" if i==0 else GLINT)
-	return _finish("bar")
+	_printer()
+	if digital:_display()
+	return _finish(key)
 
 func _jar() -> ArrayMesh:
 	if meshes.has("jar"):return meshes.jar
@@ -148,8 +196,22 @@ func _piece(parent:Node3D,key:String,at:Vector3,mesh:ArrayMesh) -> MeshInstance3
 	part.mesh=mesh
 	return part
 
-func place(parent:Node3D,at:Vector3) -> Node3D:
-	var model:=_piece(parent,"BarWell",at,_counter())
+func place(parent:Node3D,at:Vector3,rank:=1) -> Node3D:
+	var digital:=rank>=2
+	var model:=_piece(parent,"BarWell",at,_counter(digital))
+	if not meshes.has("receipt"):meshes.receipt=Orders.strip()
+	_piece(model,"Receipt",Orders.SLOT,meshes.receipt).hide()
+	if digital:
+		var panel:=MeshInstance3D.new()
+		panel.name="OrderDisplay"
+		var glass:=QuadMesh.new()
+		glass.size=Orders.SIZE
+		panel.mesh=glass
+		panel.position=Orders.SCREEN
+		panel.rotation.x=Orders.TILT
+		panel.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		model.add_child(panel)
+		panel.hide()
 	for i in 7:_piece(model,"Bottle%d"%i,Vector3(-.84+i*.135,.96,-.12),_bottle(i))
 	_piece(model,"BlenderJar",Vector3(.68,1.18,.10),_jar())
 	var pad:=Marker3D.new()
@@ -168,9 +230,19 @@ func place(parent:Node3D,at:Vector3) -> Node3D:
 	return model
 
 func sync(view,data:Dictionary) -> void:
-	if not stations:return
+	if not stations:
+		if is_instance_valid(orders):
+			orders.queue_free()
+			orders=null
+		return
 	var occupied:={}
 	var bar:Dictionary=data.get("bar",{})
+	if bar.has("tickets") and not is_instance_valid(orders):
+		orders=Orders.new()
+		view.add_child(orders)
+	if is_instance_valid(orders):
+		orders.training=training
+		orders.sync(view,data,stations)
 	for drink in bar.get("ready",[]):
 		var well:String=drink.wellId
 		var slot:=int(drink.slot)-1

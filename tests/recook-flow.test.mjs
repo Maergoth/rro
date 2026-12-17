@@ -15,7 +15,7 @@ import {setMenu} from "../dist/server/menu.js";
 import {chooseCourse,visitMenu} from "../dist/server/visit-menu.js";
 import {availableMains} from "../dist/server/protein-stock.js";
 import {ServiceAfterPrep,secondGrill} from "./serving.mjs";
-import {visualAnswer} from "./visual-inputs.mjs";
+import {visualAnswer,pourTime} from "./visual-inputs.mjs";
 
 const registry=loadContent();
 const heat="cook-heat-control",inspect="chef-plate-inspection",serve="server-delivery-seat-match";
@@ -72,7 +72,7 @@ function kitchen(t,hour=16){
     let result;
     for(let phase=0;phase<task.phaseCount;phase++){
       const {challenge}=tasks().find(row=>row.id===task.id);
-      if(challenge.kind==="pour")t.mock.timers.tick(challenge.target);
+      if(challenge.kind==="pour")t.mock.timers.tick(pourTime(challenge));
       const id=randomUUID(),payload={taskId:task.id,phase,inputs:visualAnswer(challenge)};
       result=send(who,"task.action",payload,id);
       assert.equal(result.success,true);
@@ -192,6 +192,27 @@ test("a tone sticks on handoff, speech expires, the customer corrects mistakes a
   assert.equal(second.challenge.conversation.rapport,greet.rapport);
   assert.equal(JSON.parse(db.prepare("SELECT guest_voice FROM party_orders WHERE party_id=?").get(party).guest_voice).tone,favorite);
   assert.equal(send(cook,"task.action",{taskId:task.id,phase:1,inputs:right}).completed,true);
+});
+
+test("additional drinks use a real course, a distinct seat and the remaining meal budget",()=>{
+  const menu={starters:["garden"],desserts:["cake"],drinks:["soda","lime"],
+    drinkChoices:[{id:"soda",cents:120},{id:"lime",cents:300},{id:"tea",cents:1}]};
+  const table={size:4,occasion:"birthday",trait:"regular",courseOrders:true};
+  const sample=(id,cents)=>planVisit(String(id),menu,"house","soda",cents,table);
+  const seen=new Set();
+  for(let i=0;i<350;i++){
+    const plan=sample(i,5000),rounds=plan.rounds??[];
+    assert.deepEqual(rounds,sample(i,5000).rounds??[]);
+    assert.equal(new Set(rounds.map(r=>r.seat)).size,rounds.length);
+    for(const r of rounds){
+      seen.add(r.course);
+      assert.ok(r.course==="main" || plan[r.course]);
+      assert.equal(r.slot,"lime");
+      assert.ok(r.seat>=0 && r.seat<4 && !plan.refillSeats.includes(r.seat));
+    }
+    assert.equal(sample(i,299).rounds,undefined);
+  }
+  assert.deepEqual([...seen].sort(),["dessert","main","starter"]);
 });
 
 test("optional dishes honor the menu and spending room, with more dinner refills than dessert refills",()=>{

@@ -10,6 +10,11 @@ var cancel_button: Button
 var discard_button: Button
 var close_button: Button
 var previous_focus: Control
+var title:="Leave the creator?":
+	set(value):
+		title=value
+		if heading:heading.text=value
+var heading:Label
 
 func _ready() -> void:
 	hide()
@@ -27,7 +32,7 @@ func _ready() -> void:
 	panel.set_anchors_preset(PRESET_CENTER)
 	panel.size=Vector2(560,240)
 	panel.position=(size-panel.size)*.5
-	UI.text(panel,Rect2(34,24,436,50),"Leave the creator?",32,INK,820)
+	heading=UI.text(panel,Rect2(34,24,436,50),title,32,INK,820)
 	UI.text(panel,Rect2(35,82,490,58),"You’ll lose your unsaved changes.\nYou won’t be charged.",20,Color("466d81"),550)
 	close_button=UI.button(panel,Rect2(485,22,48,48),"",cancel)
 	close_button.tooltip_text="Keep editing"

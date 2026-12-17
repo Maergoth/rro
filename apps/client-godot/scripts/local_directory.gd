@@ -22,6 +22,11 @@ var listings:Array=[]
 var studio:Control
 var before:Dictionary
 var bounds:=Control.new()
+var phone
+var market
+var market_bounds
+var prior_status:Label
+var address_before:=""
 
 func setup(host,source:String,resume:Callable,venue:Dictionary) -> void:
 	game=host
@@ -34,24 +39,44 @@ func setup(host,source:String,resume:Callable,venue:Dictionary) -> void:
 	shade.color=Color("031b2699")
 	add_child(shade)
 	shade.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
-	add_child(bounds)
-	bounds.size=Vector2(1600,900)
+	if channel=="phone":
+		phone=preload("res://scripts/personal_phone.gd").new()
+		add_child(phone)
+		phone.present(bounds,game.bootstrap.character.get("appearance",{}))
+	else:
+		add_child(bounds)
+		bounds.size=Vector2(1600,900)
 	resized.connect(fit)
 	fit()
 	game.sound.play_effect("page" if channel=="paper" else "tap")
-	if employer:jobs()
+	if channel=="gps":homes()
+	elif employer:jobs()
 	else:request({"action":"view"})
 
 func fit() -> void:
 	var k:=minf(size.x/1600.,size.y/900.)
-	bounds.scale=Vector2.ONE*k
-	bounds.position=(size-bounds.size*k)*.5
+	for layer in [bounds if not phone else null,market_bounds]:
+		if not is_instance_valid(layer):continue
+		layer.scale=Vector2.ONE*k
+		layer.position=(size-layer.size*k)*.5
 
 func _input(event:InputEvent) -> void:
 	if is_instance_valid(studio):return
 	if event.is_action_pressed("ui_cancel"):
 		get_viewport().set_input_as_handled()
-		if not busy:close()
+		if is_instance_valid(market):market.back()
+		elif not busy:close()
+	elif is_instance_valid(market):return
+	elif phone:
+		if event is InputEventMouse:
+			get_viewport().set_input_as_handled()
+			phone.device_input(make_input_local(event))
+		elif event is InputEventKey:
+			get_viewport().set_input_as_handled()
+			if event.pressed and not event.echo and event.keycode==KEY_P:close()
+			else:
+				phone.surface.push_input(event.duplicate(),true)
+				phone.refresh()
 
 func close() -> void:
 	if busy or is_queued_for_deletion():return
@@ -66,24 +91,53 @@ func action(parent:Control,r:Rect2,title:String,fn:Callable,accent:=false,pt:=18
 		b.add_theme_color_override(key,PAPER if accent else INK)
 	return b
 
+func navigator() -> void:
+	UI.block(page,Rect2(-340,0,340,772),INK)
+	var mint:=Color("92edd4")
+	UI.mark(page,"home", -303,50,38,mint)
+	UI.text(page,Rect2(-250,41,235,52),"District",33,PAPER,830)
+	var links:=[["Jobs","crew",jobs,tab=="jobs"],["Homes","home",homes,false],
+		["Groceries","cart",groceries,tab=="food"],["Clothes & gear","bag",clothes,false]]
+	for i in links.size():
+		var link:Array=links[i]
+		var b:=UI.button(page,Rect2(-315,156+91*i,290,74),link[0],link[2],22)
+		b.alignment=HORIZONTAL_ALIGNMENT_LEFT
+		var fg:Color=INK if link[3] else PAPER
+		UI.skin(b,mint if link[3] else Color("1e4250"),Color.TRANSPARENT,Color("bff7e9") if link[3] else Color("28596a"),18)
+		for mode in ["normal","hover","pressed","disabled"]:
+			b.get_theme_stylebox(mode).content_margin_left=73
+		for key in ["font_color","font_hover_color","font_pressed_color","font_focus_color"]:
+			b.add_theme_color_override(key,fg)
+		UI.mark(b,link[1],20,21,32,fg if link[3] else mint)
+	if supplies:
+		UI.block(page,Rect2(-303,567,260,2),Color("36616b"))
+		UI.text(page,Rect2(-302,602,273,36),"Available cash",19,mint,720)
+		UI.text(page,Rect2(-303,642,282,58),UI.money(supplies.cash),31,PAPER,820)
+		if supplies.discount:UI.text(page,Rect2(-302,704,273,36),"%d%% off local orders"%supplies.discount,17,mint,670)
+	phone.refresh()
+
 func shell() -> void:
 	if page:
 		page.hide()
 		page.queue_free()
 	page=Panel.new()
-	UI.place(bounds,page,Rect2(310,64,980,772))
-	page.add_theme_stylebox_override("panel",UI.box(PAPER,INK,6 if channel=="paper" else 28))
-	var title:String={"door":"Help wanted","paper":"The District Daily","phone":"My phone","desk":"Home office"}[channel]
+	UI.place(bounds,page,Rect2(340,0,980,772) if phone else Rect2(310,64,980,772))
+	page.add_theme_stylebox_override("panel",UI.box(PAPER,INK,0 if phone else 6 if channel=="paper" else 28))
+	var title:String={"door":"Help wanted","paper":"The District Daily","phone":"Groceries" if tab=="food" else "Local jobs","desk":"Home office"}[channel]
 	UI.text(page,Rect2(48,25,735,62),title,44,INK,850,HORIZONTAL_ALIGNMENT_LEFT,true)
 	action(page,Rect2(814,34,122,46),"Close",close)
 	UI.block(page,Rect2(44,98,892,3),INK)
 	notice=UI.text(page,Rect2(48,690,888,58),"",18,RUST,690)
 	if employer:
 		UI.text(page,Rect2(48,119,860,45),employer.name,26,GREEN,780)
+	elif phone:
+		navigator()
+		UI.text(page,Rect2(48,115,865,49),"Stock your kitchen" if tab=="food" else "Now hiring",23,GREEN,780)
 	else:
-		action(page,Rect2(44,119,137,50),"Jobs",jobs,tab=="jobs")
-		action(page,Rect2(190,119,194,50),"Groceries",groceries,tab=="food")
-		action(page,Rect2(393,119,209,50),"Clothes & gear",clothes)
+		action(page,Rect2(44,119,102,50),"Jobs",jobs,tab=="jobs")
+		action(page,Rect2(156,119,109,50),"Homes",homes)
+		action(page,Rect2(275,119,141,50),"Groceries",groceries,tab=="food")
+		action(page,Rect2(426,119,174,50),"Clothes & gear",clothes)
 		if supplies:
 			var savings:String="   ·   %d%% off"%supplies.discount if supplies.discount else ""
 			UI.text(page,Rect2(613,120,320,48),UI.money(supplies.cash)+savings,20,GREEN,730,HORIZONTAL_ALIGNMENT_RIGHT)
@@ -97,6 +151,7 @@ func request(body:Dictionary,conflict:="") -> void:
 	body.source=channel
 	body.revision=supplies.get("revision",0)
 	game.api.post_json(PATH,body,func(ok:bool,data:Dictionary,_code:int):
+		if phone:phone.refresh()
 		busy=false
 		if not ok:
 			notice.text=data.get("error",{}).get("message","Please try again.")
@@ -124,6 +179,7 @@ func jobs(conflict:="") -> void:
 	busy=true
 	notice.text="Checking openings…"
 	game.api.get_json("/v1/regions/%s/restaurants"%game.bootstrap.character.homeRegionId,func(ok:bool,data:Dictionary,_code:int):
+		if phone:phone.refresh()
 		busy=false
 		if not ok:
 			notice.text="Couldn’t reach local employers."
@@ -162,6 +218,7 @@ func show_jobs() -> void:
 	if not employer and not supplies.get("phone",false):
 		action(page,Rect2(44,620,868,52),"Buy cellphone   ·   "+UI.money(supplies.device),request.bind({"action":"phone","price":supplies.device}),true).disabled=supplies.cash<supplies.device
 		if supplies.cash<supplies.device:notice.text="Save "+UI.money(supplies.device-supplies.cash)+" more to buy a phone."
+	elif phone and count:notice.text="Choose Look for job on your GPS to apply in person." if not game.bootstrap.get("employment") else ""
 	elif not employer and not game.bootstrap.get("employment") and count:notice.text+="     P   Phone"
 	elif not employer and count:notice.text="P   Open your phone from home or on foot."
 
@@ -219,6 +276,78 @@ func groceries() -> void:
 	elif basket.size()==12:notice.text="Order up to 12 packs at a time."
 	elif supplies.lots.size()+basket.size()>=24:notice.text="Your pantry is full."
 
+func homes() -> void:
+	if busy or is_instance_valid(market):return
+	# Share the real listing, tour and transaction screens without creating
+	# a second career dashboard or interrupting the current street session.
+	(phone if phone else bounds).hide()
+	prior_status=game.status_label
+	address_before=game.bootstrap.housing.siteId if game.bootstrap.get("housing") else ""
+	market_bounds=load("res://scripts/career_view.gd").new()
+	market_bounds.game=game
+	market_bounds.data=game.bootstrap
+	market_bounds.mouse_filter=MOUSE_FILTER_IGNORE
+	UI.place(self,market_bounds,Rect2(0,0,1600,900))
+	market_bounds.set_process(false)
+	fit()
+	market=load("res://scripts/housing_market.gd").new()
+	UI.place(market_bounds,market,Rect2(0,0,1600,900))
+	market.remote_shop=true
+	market.closed.connect(leave_market)
+	var region:String=game.travel.region if is_instance_valid(game.travel) else game.bootstrap.character.homeRegionId
+	market.setup(market_bounds,region)
+
+func leave_market(changed:bool) -> void:
+	if changed:
+		game.api.get_json("/v1/bootstrap",market_saved)
+	else:resume_market(false)
+
+func market_saved(ok:bool,data:Dictionary,_code:int) -> void:
+	if not is_inside_tree():return
+	if not ok:
+		market.busy=false
+		market.controls.back.disabled=false
+		market.refresh("Couldn’t refresh your account. Check Activity before buying again.")
+		return
+	game.bootstrap=data
+	game.character_draft=preload("res://scripts/character_draft.gd").new(game)
+	var address:String=data.housing.siteId if data.get("housing") else ""
+	if address!=address_before:
+		if game.current_home_id==data.character.id:
+			# Moving cancels the old home visit on the server, including
+			# any old household keys. Re-enter through the new front door.
+			game.enter_residence()
+			return
+		if is_instance_valid(game.travel):
+			game.travel.refresh_homes(homes_refreshed)
+			return
+	resume_market(true)
+
+func homes_refreshed(ok:bool) -> void:
+	if ok:
+		resume_market(true)
+		return
+	market.busy=false
+	market.controls.back.disabled=false
+	market.refresh("Couldn’t update your GPS. Choose Back to retry.")
+
+func resume_market(changed:bool) -> void:
+	game.status_label=prior_status if is_instance_valid(prior_status) else null
+	market_bounds.hide()
+	market_bounds.queue_free()
+	market=null
+	market_bounds=null
+	if channel=="gps":
+		close()
+		return
+	(phone if phone else bounds).show()
+	if not changed:return
+	if supplies:supplies.cash=game.bootstrap.character.cashCents
+	if tab=="food":groceries()
+	else:
+		shell()
+		if supplies:show_jobs()
+
 func clothes() -> void:
 	if busy:return
 	if not supplies:
@@ -229,7 +358,7 @@ func clothes() -> void:
 		return
 	before=game.bootstrap.duplicate(true)
 	game.character_draft=preload("res://scripts/character_draft.gd").new(game)
-	bounds.hide()
+	(phone if phone else bounds).hide()
 	studio=Control.new()
 	add_child(studio)
 	studio.set_anchors_and_offsets_preset(PRESET_FULL_RECT)

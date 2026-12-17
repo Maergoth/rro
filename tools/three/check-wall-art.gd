@@ -9,7 +9,7 @@ func _initialize() -> void:
 
 func run() -> void:
 	for edge in ["north","south","west","east"]:
-		for divider in ["near","far","room","finish","door","arch","window","glass","switch","kitchen"]:
+		for divider in ["near","far","room","finish","door","arch","window","glass","switch","kitchen","cabinet"]:
 			check_span(edge,divider)
 	if failures:push_error("%d wall fixtures crossed a divider or lost their support"%failures)
 	else:print("PASS Wall art, clocks, sconces and shelves clear room boundaries, panels and doors on all four walls")
@@ -43,9 +43,13 @@ func check_span(edge:String,divider:String) -> void:
 		var normal:=Vector2i.DOWN if along_x else Vector2i.RIGHT
 		if fixed:normal=-normal
 		layout.lightSwitch={"x":seam.x+.5-normal.x*.5,"y":seam.y+.5-normal.y*.5,"dx":normal.x,"dy":normal.y}
-	art._walls(layout,cells)
+	var blocked:={}
+	if divider=="cabinet":
+		blocked[seam]=true
+		blocked[seam+step]=true
+	art._walls(layout,cells,blocked)
 	var axis:=Vector3.AXIS_X if along_x else Vector3.AXIS_Z
-	var right:=8.5 if divider in ["door","arch","window","glass","switch"] else 8.
+	var right:=9. if divider=="cabinet" else 8.5 if divider in ["door","arch","window","glass","switch"] else 8.
 	var before:=false
 	var after:=false
 	for node:MeshInstance3D in art.high.get_children():

@@ -1,6 +1,6 @@
 import {midnight,worldDate} from "./calendar.js";
 import {transaction} from "./database.js";
-import {furnishings,homeFloors,homePlan,prepareHome,storageLimit,type HomeLayout,type OwnedItem} from "./home-layout.js";
+import {furnishings,homeFloors,homePlan,prepareHome,readHomePlan,storageLimit,type HomeLayout,type OwnedItem} from "./home-layout.js";
 import {assertCanShop,assertOffClock} from "./style-shop.js";
 import {ApiError,type Database} from "./types.js";
 import {wallet} from "./wallet.js";
@@ -97,7 +97,7 @@ function read(db:Database,id:string){
 }
 function unpack(row:Residence):HomeLayout{
   if(!row.layout_json)throw new ApiError(409,"Choose a home first.");
-  return JSON.parse(row.layout_json) as HomeLayout;
+  return readHomePlan(row.layout_json,row.tenure);
 }
 function storage(row:Residence):OwnedItem[]{return JSON.parse(row.storage_json) as OwnedItem[];}
 function proceeds(price:number){return Math.floor(price*9/10);}

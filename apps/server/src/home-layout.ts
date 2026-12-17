@@ -7,6 +7,11 @@ function item(id:string,name:string,width:number,height:number,dollars:number,st
   return {id,name,width,height,priceCents:dollars*100,category:id,stat,bonus};
 }
 
+export const games=[
+  item("pool-table","Billiards · nine-ball",5,3,1450,"dexterity",.5),
+  item("dart-board","Darts · 301",2,1,170,"dexterity",.2),
+  item("pinball","Pinball machine",2,3,2200,"luck",.5)
+];
 export const storageLimit=200;
 export const furnishings=[
   item("bed","Linen bed",3,4,280,"stamina",0.4),
@@ -28,7 +33,8 @@ export const furnishings=[
   item("sink","Kitchen sink",2,2,160,"dexterity",0.2),
   item("toilet","Porcelain toilet",1,2,110,"stamina",0.1),
   item("shower","Rain shower",2,2,240,"charisma",0.3),
-  item("washer","Laundry machine",2,2,285,"dexterity",0.3)
+  item("washer","Laundry machine",2,2,285,"dexterity",0.3),
+  ...games
 ];
 const catalog=new Map(furnishings.map(def=>[def.id,def]));
 export type OwnedItem={id:string;definitionId:string};
@@ -42,6 +48,27 @@ export type HomeLayout=FloorPlan & {stairs?:Stairs;upperFloors?:FloorPlan[]};
 
 export function homeFloors(plan:HomeLayout):FloorPlan[]{
   return [plan,...(plan.upperFloors??[])];
+}
+
+function frontOpening(x:number,width:number){
+  const inset=width<14?1:width<22?2:3;
+  const distance=Math.min(x,width-1-x);
+  return distance>=inset&&distance<inset+(width>=22?3:2)?"window":"solid";
+}
+
+// Older family homes have an uninterrupted solid wall on either side
+// of the door. Residents can't build here. Update just that fixed template
+// on read, keeping saved furniture, leases and owner-built walls intact.
+export function readHomePlan(json:string,tenure:unknown):HomeLayout{
+  const plan=JSON.parse(json) as HomeLayout;
+  if(tenure==="family"){
+    for(const w of plan.walls){
+      if(w.edge==="south"&&w.y===plan.height-1&&w.openingType==="solid"){
+        w.openingType=frontOpening(w.x,plan.width);
+      }
+    }
+  }
+  return plan;
 }
 
 export function homePlan(spec:Footprint & {id:string}):HomeLayout {
@@ -69,7 +96,7 @@ function floorPlan({id,width,height}:Footprint & {id:string},upper:boolean):Floo
       const bath=x>=width-bathWidth && y<bathDepth;
       cells.push({x,y,roomTag:"home",surfaceId:bath?"white-hex":kitchen?"terrazzo":wood,walkable:true});
       if(!y)wall(x,y,"north",x%6===2||x%6===3?"window":"solid");
-      if(y===height-1)wall(x,y,"south",x===entry?(upper?"window":"door"):"solid");
+      if(y===height-1)wall(x,y,"south",x===entry?(upper?"window":"door"):frontOpening(x,width));
     }
     if(!open && y<depth)wall(cut-1,y,"east","solid");
   }

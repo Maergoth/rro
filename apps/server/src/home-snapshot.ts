@@ -1,4 +1,4 @@
-import {furnishings,homeFloors,type HomeLayout} from "./home-layout.js";
+import {furnishings,homeFloors,readHomePlan,type HomeLayout} from "./home-layout.js";
 import {chunkSize,location,width,depth} from "./district-lots.js";
 import type {Database} from "./types.js";
 
@@ -58,7 +58,7 @@ export function nearbyFrontages(db:Database,region:string,visitor:string,now:num
     LEFT JOIN home_access a ON a.owner_id=s.character_id AND a.visitor_id=? AND (a.invite_until IS NULL OR a.invite_until>?)
     WHERE s.region_id=? AND s.lot BETWEEN ? AND ? AND (s.lot % ?) BETWEEN ? AND ?`).all(visitor,visitor,now,region,
       (cz-1)*span*columns,(cz+2)*span*columns-1,columns,(cx-1)*span,(cx+2)*span-1);
-  const read=db.prepare(`SELECT h.layout_json FROM residential_sites s
+  const read=db.prepare(`SELECT h.layout_json,h.tenure FROM residential_sites s
     JOIN player_housing h ON h.character_id=s.character_id WHERE s.site_id=?`);
   for(const row of sites){
     const p=location(Number(row.lot));
@@ -71,7 +71,11 @@ export function nearbyFrontages(db:Database,region:string,visitor:string,now:num
       cache.set(site,cached);
     }
     const access=row.allowed?"inside":"outside";
-    result[site]=cached[access]??=homeSnapshot(JSON.parse(String(read.get(site)!.layout_json)),!!row.allowed);
+    if(!cached[access]){
+      const home=read.get(site)!;
+      cached[access]=homeSnapshot(readHomePlan(String(home.layout_json),home.tenure),!!row.allowed);
+    }
+    result[site]=cached[access]!;
   }
   return result;
 }

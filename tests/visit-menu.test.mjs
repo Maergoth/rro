@@ -18,7 +18,7 @@ import {buildSpeech} from "../tools/menu/speech.mjs";
 import {readFileSync} from "node:fs";
 import {recipeForClient} from "../dist/server/perception.js";
 import {ServiceAfterPrep} from "./serving.mjs";
-import {visualAnswer} from "./visual-inputs.mjs";
+import {visualAnswer,pourTime} from "./visual-inputs.mjs";
 
 const reg=loadContent();
 function venue(t){
@@ -359,7 +359,7 @@ for(const omit of ["","no-tomato","side-sliced-tomato","extra-sliced-tomato"])te
     if(!task.claimedByCharacterId)send(account,"task.claim",{taskId:task.id,visual:true});
     const row=db.prepare("SELECT * FROM service_tasks WHERE id=?").get(task.id);
     const challenge=visualChallenge(row,JSON.parse(row.context_json));
-    if(challenge.kind==="pour")t.mock.timers.tick(challenge.target);
+    if(challenge.kind==="pour")t.mock.timers.tick(pourTime(challenge));
     send(account,"task.action",{taskId:task.id,phase:row.phase_index,inputs:visualAnswer(challenge)});
     return challenge;
   };

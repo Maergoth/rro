@@ -33,6 +33,35 @@ func choose(prefix:String) -> bool:
 	b.pressed.emit()
 	return await until(func():return not is_instance_valid(game.directory_view) or not game.directory_view.busy,prefix+" completed")
 
+func tap(prefix:String) -> void:
+	var surface=game.directory_view.phone
+	var b:=button(prefix)
+	check(is_instance_valid(b),"phone has "+prefix)
+	if not b:return
+	var pixel:Vector2=surface.to_screen(b.get_global_rect().get_center())
+	check(surface._hit(pixel).distance_to(b.get_global_rect().get_center())<.1,"project "+prefix)
+	for down in [true,false]:
+		var e:=InputEventMouseButton.new()
+		e.pressed=down
+		e.button_index=MOUSE_BUTTON_LEFT
+		e.position=pixel
+		e.global_position=pixel
+		root.push_input(e,true)
+		await process_frame
+
+func escape_menu() -> void:
+	for down in [true,false]:
+		var e:=InputEventKey.new()
+		e.pressed=down
+		e.keycode=KEY_ESCAPE
+		root.push_input(e,true)
+		await process_frame
+
+func market_ready() -> bool:
+	return await until(func():
+		var panel=game.directory_view
+		return panel and panel.market and not panel.market.loading and panel.market.controls.has("tour"),"housing market")
+
 func run() -> void:
 	root.content_scale_size=Vector2i(1600,900)
 	root.content_scale_mode=Window.CONTENT_SCALE_MODE_VIEWPORT
@@ -49,6 +78,12 @@ func run() -> void:
 		return
 	var panel=game.directory_view
 	await shot("local-paper")
+	await choose("Homes")
+	if not await market_ready():
+		quit(1)
+		return
+	await escape_menu()
+	check(not panel.market and panel.page.visible,"paper opens and closes housing")
 	var vacancy:Dictionary={}
 	for house in panel.listings:
 		if house.name=="Lantern Cafe":vacancy=house
@@ -80,8 +115,32 @@ func run() -> void:
 	check(resumed==1 and game.directory_view==null,"escape returns to street")
 	await open("phone")
 	check(game.directory_view.supplies.phone and game.directory_view.supplies.lots.size()==2,"phone shares pantry")
+	if not await until(func():return game.directory_view.phone.lift==1.,"raise phone"):
+		quit(1)
+		return
 	await shot("local-phone")
-	await choose("Clothes & gear")
+	await tap("Groceries")
+	check(game.directory_view.tab=="food","phone navigation")
+	await tap("+")
+	await shot("local-phone-cart")
+	await tap("Homes")
+	if not await market_ready():
+		quit(1)
+		return
+	check(not game.directory_view.phone.visible,"put phone away while browsing")
+	var remote=game.directory_view.market
+	remote.controls.tour.pressed.emit()
+	if not await until(func():return is_instance_valid(remote.builder),"walk through home"):
+		quit(1)
+		return
+	await shot("local-home-tour")
+	check(remote.builder.touring and not remote.builder.can_move,"read only tour")
+	if remote.builder.looking:await escape_menu()
+	await escape_menu()
+	check(not remote.builder and remote.page.visible,"leave tour to listings")
+	await escape_menu()
+	check(game.directory_view.phone.visible and game.directory_view.basket.size()==1,"resume phone and retain cart")
+	await tap("Clothes & gear")
 	if not await until(func():return is_instance_valid(game.current_editor) and is_instance_valid(game.current_editor.guide.loadout),"studio on phone"):
 		quit(1)
 		return
@@ -100,6 +159,11 @@ func run() -> void:
 	check("top-1" in game.bootstrap.character.styleShop.owned and balance==game.bootstrap.inventory.cashCents,"clothing purchased")
 	await open("desk")
 	check(game.directory_view.supplies.cash==balance,"desk matches phone")
+	await choose("Homes")
+	if not await market_ready():
+		quit(1)
+		return
+	await escape_menu()
 	await choose("Clothes & gear")
 	game.current_editor.guide.back_to_title.pressed.emit()
 	if not await until(func():return resumed==3,"shop exit"):
@@ -114,10 +178,66 @@ func run() -> void:
 		await choose("Back to the door")
 	check(resumed==4 and game.directory_view==null,"returned once per visit")
 	await home_visit()
+	await shop_on_street()
 	game.free()
 	for i in 12:await process_frame
 	print("Local directory checks ",errors)
 	quit(1 if errors else 0)
+
+func shop_on_street() -> void:
+	var region:String=game.bootstrap.character.homeRegionId
+	var old:String=game.bootstrap.housing.siteId
+	game.step_outside(old,region)
+	var trip=game.travel
+	if not await until(func():return trip.street and is_instance_valid(trip.street.car),"street setup"):return
+	var street=trip.street
+	street.focused=true
+	street.position_2d=street.boarding_point()
+	street.take_seat()
+	if not await until(func():return trip.choice and trip.choice.buttons.has("homes"),"shop homes on GPS"):return
+	var parked:Dictionary=street.parking.duplicate()
+	var paper:int=street.doorstep.get_instance_id()
+	await shot("local-gps")
+	push(trip,"homes")
+	if not await market_ready():return
+	var market=game.directory_view.market
+	market.controls.areas.city.pressed.emit()
+	if not await market_ready():return
+	check(not market.controls.has("visits") and market.area=="city","remote area filter")
+	await shot("local-homes")
+	market.controls.rent.pressed.emit()
+	await escape_menu()
+	check(not market.prompt and not trip.choice.visible,"escape closes quote only")
+	var expected:int=market.state.cashCents-market.state.listings[0].rentCents
+	market.controls.rent.pressed.emit()
+	market.controls.confirm.pressed.emit()
+	if not await until(func():return not market.busy and market.controls.has("leave"),"lease signed"):return
+	check(not market.controls.has("build") and not market.controls.has("visit"),"no remote editing")
+	await escape_menu()
+	if not await until(func():return trip.choice.visible and not game.directory_view,"GPS restored"):return
+	check(street.driving and street.choosing and street.parking==parked,"stayed seated and kept parking")
+	check(game.bootstrap.inventory.cashCents==expected and game.bootstrap.housing.tenure=="rent","lease charged once")
+	var new_id:String=game.bootstrap.housing.siteId
+	check(old!=new_id and street.places.any(func(p):return p.mine and p.id==new_id),"new home available on GPS")
+	check(street.doorstep and street.doorstep.get_instance_id()!=paper,"paper delivered to new address")
+	game.enter_residence()
+	if not await until(func():return game.career_view.housing_window.builder,"enter new home"):return
+	var renter=game.career_view.housing_window.builder
+	var old_room:int=renter.get_instance_id()
+	renter.read_local("phone")
+	if not await until(func():return game.directory_view and not game.directory_view.busy,"phone in new home"):return
+	await choose("Homes")
+	if not await until(func():
+		var m=game.directory_view.market
+		return m and not m.loading and m.controls.has("leave"),"current rental on phone"):return
+	var rental=game.directory_view.market
+	rental.controls.leave.pressed.emit()
+	rental.controls.confirm.pressed.emit()
+	if not await until(func():return not rental.busy and rental.state.home==null,"lease ended"):return
+	await escape_menu()
+	if not await until(func():
+		return not is_instance_id_valid(old_room) and not game.directory_view and game.career_view.housing_window.builder,"enter family home"):return
+	check(game.bootstrap.housing.tenure=="family","no stale home session after moving")
 
 func use_item(id:String,from:Vector2,target_height:float) -> void:
 	var furniture:Dictionary=room.draft.plan.objects.filter(func(item):return item.definitionId==id)[0]

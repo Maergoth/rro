@@ -93,7 +93,7 @@ func push(id:String) -> void:
 	for i in 2:await process_frame
 
 func run() -> void:
-	create_timer(36.).timeout.connect(fail.bind("timeout"))
+	create_timer(56.).timeout.connect(fail.bind("timeout"))
 	root.add_child(screen)
 	screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	screen.api.request_failed.connect(fail)
@@ -105,9 +105,32 @@ func run() -> void:
 	var options=screen.guest_controls
 	if room.get_global_rect()!=screen.get_global_rect() or options.card.visible:
 		return fail("Dining room should fill the window with controls folded away")
+	var was_open:bool=panel.raised and panel.available
+	if was_open:
+		await escape()
+		if panel.raised or is_instance_valid(screen.game_menu):return fail("Esc should first lower the book")
 	await escape()
+	if not is_instance_valid(screen.game_menu) or not room.visits_blocked:return fail("Esc should open the game menu")
+	await capture("dining-game-menu.png")
+	var modal=screen.game_menu
+	click_at(modal.buttons[1].get_global_rect().get_center())
+	await process_frame
+	if not is_instance_valid(screen.video_panel):return fail("Options didn't open")
+	await escape()
+	if not modal.visible or not room.visits_blocked:return fail("Options must return to game menu")
+	for i in [2,3]:
+		click_at(modal.buttons[i].get_global_rect().get_center())
+		await process_frame
+		if not modal.confirm:return fail("Missing leave confirmation")
+		await escape()
+		if modal.confirm or not room.visits_blocked:return fail("Cancel didn't return to game menu")
+	await escape()
+	if is_instance_valid(screen.game_menu) or room.visits_blocked:return fail("Esc should resume")
+	if was_open and not panel.raised:panel.toggle_book()
+	click_at(options.trigger.get_global_rect().get_center())
+	await process_frame
 	if not options.card.visible or not screen.social.people.is_visible_in_tree() or not room.visits_blocked:
-		return fail("Esc should open the table controls")
+		return fail("Missing table controls")
 	await capture("dining-options.png")
 	if room.get_global_rect()!=screen.get_global_rect():return fail("Controls resized the room")
 	await escape()
@@ -132,6 +155,11 @@ func run() -> void:
 		fail("Expected server presence, glass, plate, sip hand and sleeve")
 		return
 	var guest=room.guest_view
+	guest.key_input(KEY_R)
+	if not guest.attention.wheel.visible:return fail("Call wheel did not open")
+	await capture("dining-wave.png")
+	await escape()
+	if options.card.visible or guest.attention.wheel.visible:return fail("Esc should close just the wheel")
 	var rest:Vector3=guest.glass.position
 	guest._deliver(guest.glass)
 	if guest.glass.position.distance_to(rest)>.08:
@@ -228,8 +256,51 @@ func run() -> void:
 	if not panel.book_key(KEY_M) or panel.page!="bill" or not panel.find_child("AskCheck",true,false):
 		return fail("Dinner check missing payment option")
 	screen.latest_snapshot.visit=receipt_snapshot
-	print("Verified delivered drink, starter skip, steak and check")
-	screen.realtime.close()
+	panel._lock()
+	stage="taking a bite"
+	FileAccess.open(OS.get_environment("RRO_GUEST_MARKER")+".plate",FileAccess.WRITE).close()
+	while not room.guest_bite.state:await process_frame
+	while guest.handoff:await process_frame
+	if panel.raised:panel.toggle_book()
+	await create_timer(.55).timeout
+	guest._turn(-guest.yaw,-.36)
+	await capture("dining-plate.png")
+	var at:Vector3=guest.plate.to_global(guest.plate.get_aabb().get_center())
+	var plate_px:Vector2=lens.unproject_position(at)*room.size/Vector2(lens.get_viewport().size)
+	if not room.guest_bite.hover(plate_px):return fail("Cannot reach dinner")
+	click_at(plate_px)
+	while room.guest_bite.state.bites<1:await process_frame
+	if room.guest_bite.click(plate_px):return fail("Second bite without waiting")
+	await create_timer(.51).timeout
+	await capture("dining-bite.png")
+	await create_timer(1.22).timeout
+	stage="walking away"
+	guest.key_input(KEY_F)
+	while not guest.walking:await process_frame
+	if panel.available or guest.seated or room.guest_bite.state:return fail("Seated actions stayed enabled")
+	await capture("dining-walk.png")
+	stage="returning to the chair"
+	while Time.get_ticks_msec()<guest.next_request:await process_frame
+	guest.key_input(KEY_F)
+	while not guest.seated:await process_frame
+	if room.guest_bite.state.bites!=1:return fail("Portion changed on return")
+	stage="leaving from the game menu"
+	var file:=OS.get_environment("RRO_GUEST_MARKER")
+	FileAccess.open(file+".leave",FileAccess.WRITE).close()
+	while not FileAccess.file_exists(file+".saved"):await process_frame
+	if panel.raised and panel.available:await escape()
+	await escape()
+	if not is_instance_valid(screen.game_menu):return fail("Missing game menu")
+	var leaving=screen.game_menu
+	click_at(leaving.buttons[3 if "automatic" in OS.get_cmdline_user_args() else 2].get_global_rect().get_center())
+	await process_frame
+	if not leaving.confirm:return fail("Leaving requires confirmation")
+	print("Verified delivered drink, starter skip, steak, bite, stand, return and check")
+	click_at(leaving.buttons[1].get_global_rect().get_center())
+	if "automatic" in OS.get_cmdline_user_args():return
+	while not is_instance_valid(screen.title_screen):await process_frame
+	if screen.current_shift_id or screen.bootstrap:return fail("Live session leaked into title")
+	print("Verified confirmed main menu exit")
 	# Release active Ogg packets before shutting down the headless audio driver.
 	for player in screen.sound.decks+screen.sound.voices:
 		player.stop()

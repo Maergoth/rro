@@ -10,11 +10,13 @@ import type {freeBurner} from "./burners.js";
 import type {sideStatus} from "./side-batches.js";
 
 type Seat={id:string,roleId:string,slotIndex:number,staffing:string};
-type Station={x:number;y:number;reach:number};
+type Station={x:number;y:number;reach:number;objectId?:string;standOff?:number};
+type MopRun={bay:Station;spill:Station;duration:number};
 type StockRun={house:string;kind:"protein"|"produce";item:string;count:number;ready:number;destinationId:string;carry?:ReturnType<typeof pickStock>};
 type Haul={destination:string;load?:number[];canId?:string;origin?:Station;stock?:StockRun};
 type WorkRoute={stop:string;spot?:Station;applianceId?:string;arrived?:number;waiting?:number;workMs?:number;
-  escort?:{partyId:string;seatingAt?:number};
+  mop?:MopRun;
+  escort?:{partyId:string;visitor?:boolean;seatingAt?:number};
   pickup?:string;returning?:boolean;tray?:{id:string;meal:Details;ctx:Details};haul?:Haul};
 type Pan={applianceId:string;turning:boolean};
 type Assignment={id:string;activityId:string;tableObjectId:string|null;until:number;route?:WorkRoute};
@@ -85,7 +87,15 @@ const delivery="server-delivery-seat-match";
 const greetingMs=8_000,seatingMs=14_000;
 const cleanDelivery="dishwasher-clean-distribution",trash="dishwasher-scrape-waste";
 function loaded(route?:WorkRoute){
-  return !!(route?.tray || route?.haul) && !route.pickup;
+  return !!(route?.tray || route?.haul || route?.mop) && !route.pickup;
+}
+function returnMop(route:WorkRoute){
+  route.stop="mop";
+  route.spot=route.mop!.bay;
+  route.returning=true;
+  route.workMs=2000;
+  delete route.arrived;
+  delete route.waiting;
 }
 function activeEscort(route?:WorkRoute){
   return route?.stop==="host-stand"?undefined:route?.escort;
@@ -138,7 +148,7 @@ function workRoute(task:Candidate,c:Details,table:string|null,guests:number,spot
       if(!task.party_id || !table)return {stop:"host-stand"};
       // A human may have selected a different table and released the
       // ticket mid-escort. Continue there without repeating the greeting.
-      return {stop:c.escort?table:"host-stand",escort:{partyId:task.party_id}};
+      return {stop:c.escort?table:"host-stand",escort:{partyId:task.party_id,visitor:!!c.playerArrival}};
     }
     case "host-busser-prebus-circuit":
     case "host-busser-reset-sequence":return table?{stop:table}:undefined;
@@ -167,8 +177,8 @@ export function visitWorkMs(activity:string,c:Details,phase=0,walkCells=12):numb
   const board=c.board as Board|undefined;
   const double=Number(c.quantity)===2;
   switch(activity){
-    case "host-busser-arrival-dialogue":return greetingMs+seatingMs;
-    case "server-contextual-greeting":return phase?9_000:20_000;
+    case "host-busser-arrival-dialogue":return c.playerArrival?8_000:greetingMs+seatingMs;
+    case "server-contextual-greeting":return c.heardAtTable?3500:phase?9_000:20_000;
     case "server-seat-order":return phase?8_000:double?28_000:18_000;
     case "server-beverage-discovery":{
       const drink=recipeItem(c.drinkId,board);
@@ -290,7 +300,9 @@ export class Coworkers{
       throw new ApiError(409,"A working bar with a clear pickup aisle is required.");
     if(this.leading(shift,slot))throw new ApiError(409,"Wait for them to seat the party.");
     if(this.loaded(shift,slot)){
-      const haul=this.assignments.get(shift)?.get(slot)?.route?.haul;
+      const route=this.assignments.get(shift)?.get(slot)?.route;
+      if(route?.mop)throw new ApiError(409,"Wait for them to return the mop.");
+      const haul=route?.haul;
       const item=haul?(haul.stock?"ingredients":haul.load?"clean dishes":"trash bag"):"tray";
       throw new ApiError(409,"Wait for them to put down the "+item+".");
     }
@@ -331,6 +343,15 @@ export class Coworkers{
   }
   working(shift:string,slot:string){
     return this.assignments.get(shift)?.get(slot)?.id;
+  }
+  // One shared tool per shift. Walking to the bay reserves the trip among
+  // NPCs only. A player reaching it first still gets the actual bucket.
+  mopHolder(shift:string){
+    for(const [slot,job] of this.assignments.get(shift)??[]){
+      const route=job.route;
+      if(route?.mop && !route.pickup)return {tool:"mop",worker:npcServerId(slot),
+        mopping:!route.returning && route.arrived!=null};
+    }
   }
   stayAtPrep(shift:string,slot:string,now:number){
     this.assignments.get(shift)!.set(slot,{id:"side/cold/"+slot,activityId:"kitchen.side-prep",
@@ -398,7 +419,10 @@ export class Coworkers{
   }
   takeOver(shift:string,task:string){
     const team=this.assignments.get(shift);
-    if(team)for(const [slot,work] of team)if(work.id===task)team.delete(slot);
+    if(team)for(const [slot,work] of team)if(work.id===task){
+      if(work.route?.mop && !work.route.pickup)returnMop(work.route);
+      else team.delete(slot);
+    }
   }
   // Let the person who just poured a round pick it up, and the person who
   // put it down take that party's first order. This preference expires
@@ -411,14 +435,27 @@ export class Coworkers{
   // Leave work available until a worker picks up a load or leads a party.
   // Higher skill notices impending deadlines and pickups earlier.
   plan<T extends Candidate>(shift:string,person:Worker,available:T[],now:number,base:(t:T)=>number,at?:(stop:string)=>boolean,
-    station?:(t:T,c:Details)=>Station|string|undefined,admit?:(task:T)=>boolean){
+    station?:(t:T,c:Details)=>Station|string|undefined,admit?:(task:T)=>boolean,mopBay?:()=>Station|undefined){
     const team=this.assignments.get(shift)!;
     const blocked=this.blocked.get(shift)!;
     for(const [key,until] of blocked)if(now>=until)blocked.delete(key);
     const current=team.get(person.slot);
     const held=available.find(t=>t.id===current?.id);
     const stock=current?.route?.haul?.stock;
-    if(current && (stock || (held && held.updated_at<=now && current.until>=held.updated_at))){
+    const mop=current?.route?.mop;
+    const continuing=current && held && held.updated_at<=now && current.until>=held.updated_at;
+    if(current?.route && mop){
+      const route=current.route;
+      const bay=mopBay?.();
+      if(!at || !bay || bay.objectId!==mop.bay.objectId || bay.x!==mop.bay.x || bay.y!==mop.bay.y){
+        // Bay removed or a human collected the mop while we approached.
+        // Drop the route, never touch the spill.
+        team.delete(person.slot);
+        return;
+      }
+      if(!continuing && !route.pickup && !route.returning)returnMop(route);
+    }
+    if(current && (stock || mop && current.route?.returning || continuing)){
       const route=current.route;
       if(route && at){
         if(route.applianceId && held){
@@ -441,6 +478,7 @@ export class Coworkers{
           // Never hold a worker and a table indefinitely behind a blocked
           // doorway. Walk a loaded tray back before releasing the ticket.
           if(loaded(route) && !route.returning){
+            if(mop){returnMop(route);return}
             if(route.haul){
               route.stop=stock?"walkIn":route.haul.origin?current.id:"dish-machine";
               delete route.applianceId;
@@ -466,14 +504,28 @@ export class Coworkers{
           }
           route.stop=current.tableObjectId!;
           delete route.arrived;
-          route.workMs=workTime(seatingMs,person.level);
+          route.workMs=workTime(route.escort.visitor?5000:seatingMs,person.level);
           return;
         }
         if(route.returning){
           if(stock?.carry)returnStock(this.db,shift,npcServerId(person.slot));
-          blocked.set(current.id,now+20_000);
+          if(!mop || held)blocked.set(current.id,now+20_000);
           team.delete(person.slot);
           return;
+        }
+        if(mop){
+          if(route.pickup){
+            route.stop=current.id;
+            route.spot=mop.spill;
+            route.workMs=mop.duration;
+            delete route.pickup;
+            delete route.arrived;
+            return;
+          }
+          // The wet floor clears at the spill. Both worker and bucket
+          // remain occupied for the entire walk back to the same bay.
+          returnMop(route);
+          return held;
         }
         if(stock){
           const worker=npcServerId(person.slot);
@@ -530,6 +582,8 @@ export class Coworkers{
     let pick:T|undefined,best=-Infinity;
     for(const t of available){
       if(blocked.has(t.id) || taken.has(t.id))continue;
+      if(at && t.activity_id==="dishwasher-breakage-containment" && JSON.parse(t.context_json).cleanup==="spills" &&
+        ([...team.values()].some(job=>job.route?.mop) || !mopBay?.()))continue;
       const followUp=at && this.continues(shift,person.slot,t,now);
       const hotPickup=at && t.activity_id===delivery && !t.context_json.includes('"drinkOnly":true');
       const urgency=t.priority+Math.min(50,Math.max(0,(5*person.level-(t.due_at-now)/1000)*2))
@@ -562,16 +616,21 @@ export class Coworkers{
     const visitMs=at || table?.visit || ["host-busser-arrival-dialogue","server-split-payment"].includes(pick.activity_id)
       ?visitWorkMs(pick.activity_id,context,pick.phase_index,walkCells):undefined;
     const tableObjectId=table?String(table.object_id):null;
-    const route=at?carryRoute(this.db,shift,pick,context)
+    let route=at?carryRoute(this.db,shift,pick,context)
       ??workRoute(pick,context,tableObjectId,Number(table?.size??1),station?.(pick,context)):undefined;
     const duration=workTime(visitMs??base(pick),person.level);
+    if(at && context.cleanup==="spills"){
+      const bay=mopBay?.();
+      if(!bay || !route?.spot)return;
+      route={stop:"mop",spot:bay,pickup:"mop",mop:{bay,spill:{...route.spot,standOff:1.3},duration}};
+    }
     // The live floor measures actual travel. Count only the work at each
     // stop, including any menus still owed after a player hands off.
     if(route?.escort){
       const prior=context.escort as Escort|undefined;
-      const remaining=prior?seatingMs*(1-prior.menus.length/Number(table?.size??1)):greetingMs;
+      const remaining=route.escort.visitor?3000:prior?seatingMs*(1-prior.menus.length/Number(table?.size??1)):greetingMs;
       route.workMs=workTime(remaining,person.level);
-    }else if(route)route.workMs=route.pickup?workTime(route.haul || context.drinkOnly?3000:6000,person.level):duration;
+    }else if(route)route.workMs=route.pickup?workTime(route.haul || route.mop || context.drinkOnly?3000:6000,person.level):duration;
     team.set(person.slot,{id:pick.id,activityId:pick.activity_id,tableObjectId,...(route?{route}:{}),
       // The first input interval has already passed before the worker can
       // act. Count it once, even when the last simulation tick ran late.

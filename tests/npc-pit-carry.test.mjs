@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import {randomUUID} from "node:crypto";
+import {signup} from "../dist/server/auth.js";
+import {mopStation} from "../dist/server/floor-work.js";
 import {loadContent} from "../dist/server/content.js";
 import {createDatabase} from "../dist/server/database.js";
 import {LiveService} from "../dist/server/live-service.js";
@@ -182,6 +185,102 @@ test("bag pickup happens at the originating can and disposal only after walking 
   assert.ok(positions.size>2);
   assert.equal(atDoor,true);
   assert.equal(status(task),"completed");
+});
+
+function wetFloor(t){
+  const pitShift=pit(t),{db,live,venue,shift,create,frame}=pitShift;
+  const {account}=signup(db,registry,{username:"Porter",displayName:"Porter",email:"porter@test.invalid",password:randomUUID()});
+  db.prepare("INSERT INTO employments (id,character_id,restaurant_id,region_id,role_id,hired_at) VALUES (?,?,?,?,?,?)")
+    .run(randomUUID(),account.characterId,venue,"us-mid-atlantic","server",Date.now());
+  live.join(account,shift,{kind:"employee",roleId:"server"});
+  const layout=frame().layout;
+  const bay=layout.toolBays.mop;
+  const point=bay.objectId?layout.interactionPoints[bay.objectId][0]:bay;
+  db.prepare("UPDATE shift_presences SET position_x=?,position_y=? WHERE service_shift_id=? AND character_id=?")
+    .run(point.x,point.y,shift,account.characterId);
+  const player=operation=>live.handleCommand(account,{id:randomUUID(),type:"floor.tool",shiftId:shift,payload:{operation,tool:"mop"}});
+  const spill={x:6.5,y:5.5};
+  db.prepare("UPDATE shift_cleanup SET spills=1 WHERE shift_id=?").run(shift);
+  const task=create("dishwasher-breakage-containment",{cleanup:"spills",worldPosition:spill});
+  return {...pitShift,task,player,bay,spill};
+}
+
+test("wet spills require picking up a real mop, keeping it through cleanup and returning it to the bay",t=>{
+  const {db,live,shift,task,player,bay,spill,status,next}=wetFloor(t);
+  assert.equal(mopStation(db,registry,shift,{toolBays:{}}),undefined);
+  assert.equal(mopStation(db,registry,shift,{toolBays:{mop:{...bay,objectId:"missing"}},interactionPoints:{}}),undefined);
+  const stages=new Set();
+  let slot;
+  for(let tick=0;tick<135;tick++){
+    const {layout,dutySlots}=next();
+    const crew=dutySlots.filter(s=>s.npc?.activityId==="dishwasher-breakage-containment");
+    assert.ok(crew.length<=1);
+    if(!crew.length){
+      if(stages.has("back")){
+        assert.equal(layout.tools.length,0);
+        player("take");player("return");
+        stages.add("docked");break;
+      }
+      continue;
+    }
+    const {npc,id}=crew[0];
+    slot??=id;
+    assert.equal(slot,id);
+    const p=layout.crewPositions.find(r=>r.id===slot);
+    if(npc.pickup){
+      assert.equal(npc.pickup,"mop");
+      assert.equal(layout.tools.length,0);
+      if(live.paths.at(shift,id,"mop")){
+        assert.ok(Math.hypot(p.x-bay.x,p.y-bay.y)<=3);
+        stages.add("pickup");
+      }
+      continue;
+    }
+    assert.equal(layout.tools.length,1);
+    const [held]=layout.tools;
+    assert.equal(held.worker,"npc/"+id);
+    assert.equal(held.tool,"mop");
+    if(!stages.has("carrying"))assert.throws(()=>player("take"),/using the mop/);
+    stages.add("carrying");
+    if(held.mopping){
+      assert.equal(npc.stop,task);
+      assert.equal(status(task),"open");
+      assert.ok(live.paths.at(shift,id,task));
+      assert.ok(Math.hypot(p.x-spill.x,p.y-spill.y)<2.4);
+      stages.add("cleaning");
+    }else if(npc.stop==="mop"){
+      assert.equal(status(task),"completed");
+      stages.add("return");
+      if(live.paths.at(shift,id,"mop"))stages.add("back");
+    }
+  }
+  assert.deepEqual([...stages],["pickup","carrying","cleaning","return","back","docked"]);
+});
+
+test("a player reaching the bay first gets priority and an interrupted NPC takes the mop back",t=>{
+  const {db,shift,task,player,status,next}=wetFloor(t);
+  const walking=next();
+  assert.ok(walking.dutySlots.some(s=>s.npc?.pickup==="mop"));
+  player("take");
+  for(let i=0;i<30;i++){
+    const s=next();
+    assert.equal(s.layout.tools.length,1);
+    assert.equal(s.dutySlots.some(slot=>slot.npc?.activityId==="dishwasher-breakage-containment"),false);
+  }
+  assert.equal(status(task),"open");
+  player("return");
+  let mopping=false;
+  for(let i=0;i<65&&!mopping;i++)mopping=!!next().layout.tools[0]?.mopping;
+  assert.ok(mopping);
+  db.prepare("UPDATE service_tasks SET state='expired' WHERE id=?").run(task);
+  const returning=next();
+  assert.equal(returning.layout.tools[0]?.mopping,false);
+  assert.ok(returning.dutySlots.some(s=>s.npc?.stop==="mop"));
+  assert.throws(()=>player("take"),/using the mop/);
+  for(let i=0;i<60&&next().layout.tools.length;i++){}
+  player("take");
+  assert.equal(status(task),"expired");
+  assert.equal(db.prepare("SELECT spills FROM shift_cleanup WHERE shift_id=?").get(shift).spills,1);
 });
 
 test("a sealed building forces a bag back to the same can until an exit opens",t=>{

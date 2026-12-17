@@ -217,7 +217,7 @@ func _book(view,g: Dictionary,table: String) -> void:
 	var booking: Dictionary=tables[table]
 	var seat: Dictionary=booking.entry.seats[g.seat]
 	var basis: Basis=view.library.facing(seat)
-	var offset:=Vector3(float(seat.access),0,-float(seat.pull))*.5
+	var offset:=Vector3(float(seat.access)*.5,-float(seat.get("lift",0.)),-float(seat.pull)*.5)
 	var hip: Vector3=view.library.hip(seat)
 	var model: Node3D=booking.model
 	g.table=table
@@ -1085,6 +1085,12 @@ func _reach(g:Dictionary,amount:float,scale:float,paper,reading:float,bite:float
 			var lips:=head.origin+head.basis.orthonormalized()*Vector3(0,.118,.132)
 			target=target.lerp(g.cup.raise_to(g.aim,lips*scale,sip)/scale,reach)
 			direction=direction.lerp(Vector3(-.027,.022+.05*sip,.1),reach)
+		if side=="_R" and g.get("call",0):
+			var urgency:=float(g.call)
+			var beat:=sin(t*(4.+urgency))
+			var reach_up:=smoothstep(-.67,.05,cos(t*1.34))
+			target=target.lerp(Vector3(-.275+.087*beat,1.08+urgency*.097,.18)/scale,reach_up)
+			direction=direction.lerp(Vector3(beat*.04,.135,.021),reach_up)
 		actor.grip(side,rest.lerp(target,amount),direction)
 
 func _move_chair(view,g: Dictionary,pull: float) -> void:

@@ -22,12 +22,14 @@ test("older payroll saves gain an empty rate breakdown without fabricating wages
     const {account}=signup(db,reg,{username:"Historic",email:"historic@test.invalid",displayName:"Lee",password:randomUUID()});
     const id=account.characterId;
     db.exec("ALTER TABLE shift_work DROP COLUMN pending_rates_json");
+    db.exec("ALTER TABLE bar_glasses DROP COLUMN bartender");
     db.exec("INSERT INTO service_shifts(id,restaurant_id,state,opened_at,closes_at) VALUES('past','rr-bellwether','closed',1,3600001)");
     const prior={workedMs:hour,wagesCents:1625,tipCents:101};
     db.prepare("INSERT INTO shift_work(shift_id,character_id,wage_cents,last_pay_json) VALUES('past',?,1625,?)").run(id,JSON.stringify(prior));
     db.close();
     db=createDatabase(file,reg);
     assert.deepEqual(lastPay(db,"past",id),prior);
+    assert.equal(db.prepare("SELECT dflt_value FROM pragma_table_info('bar_glasses') WHERE name='bartender'").get().dflt_value,"0");
     assert.equal(db.prepare("SELECT pending_rates_json FROM shift_work WHERE shift_id='past'").get().pending_rates_json,null);
   }finally{db.close()}
 });
@@ -45,6 +47,22 @@ function team(t){
   const save=rates=>setWages(db,house,owner.characterId,{rates});
   return {db,live,house,owner,staff,cash,settings,save};
 }
+
+test("bar payroll is owner-controlled, validated in basis points and locked with hourly wages",t=>{
+  const {db,house,live,owner,staff,settings,save}=team(t);
+  const set=(barShareBp,rates)=>setWages(db,house,owner.characterId,{barShareBp,rates});
+  assert.equal(settings(owner).barShareBp,500);
+  assert.throws(()=>setWages(db,house,staff.characterId,{barShareBp:700}),{status:403});
+  for(const invalid of [-1,10001,3.5,"8",null])assert.throws(()=>set(invalid),{status:400});
+  assert.equal(set(0).barShareBp,0);
+  assert.equal(set(10000).barShareBp,10000);
+  assert.equal(set(825,{bartender:4111}).rates.bartender,4111);
+  assert.throws(()=>set(0,{server:-1}),{status:400});
+  assert.equal(save({server:2000}).barShareBp,825);
+  assert.equal(settings(staff).barShareBp,825);
+  live.openShift(house,owner);
+  assert.throws(()=>set(0),{status:409});
+});
 
 test("only the owner can publish valid hourly rates before the shift, and a stale offer cannot clock someone in",t=>{
   const {db,house,live,owner,staff,settings,save}=team(t);

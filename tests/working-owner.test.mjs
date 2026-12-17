@@ -4,6 +4,7 @@ import test from "node:test";
 import {signup} from "../dist/server/auth.js";
 import {loadContent} from "../dist/server/content.js";
 import {getCrew,manageCrew,reserved} from "../dist/server/crew.js";
+import {meetCrew} from "./meet-crew.mjs";
 import {createDatabase} from "../dist/server/database.js";
 import {foundRestaurant} from "../dist/server/layout-service.js";
 import {LiveService} from "../dist/server/live-service.js";
@@ -27,7 +28,7 @@ function setup(t,specialty="server"){
   const house=foundRestaurant(db,reg,owner,{name:"Seven Aprons",regionId:"us-mid-atlantic",finance:true}).id;
   const team=(who=owner)=>getCrew(db,reg,who.characterId);
   const act=(who,action,fields={})=>manageCrew(db,reg,who.characterId,{action,...fields});
-  const join=(who,invite)=>act(who,"join",{invite});
+  const join=who=>meetCrew(db,reg,owner.characterId,who.characterId);
   const ready=(who,roleId)=>act(who,"ready",{house,roleId});
   return {db,live,owner,house,player,team,act,join,ready};
 }
@@ -97,10 +98,10 @@ test("old titleholders keep their property, debt, gear, profession and skill poi
 
 test("crew readiness checks the home region for new hires while owners and existing staff keep access",t=>{
   const {db,owner,player,act,join,ready,team}=setup(t);
-  const {invite}=act(owner,"create");
+  act(owner,"create");
   const staff=player("CurrentStaff"),candidate=player("NewStaff");
-  join(staff,invite);
-  join(candidate,invite);
+  join(staff);
+  join(candidate);
   ready(staff,"cook");
   const settle=db.prepare("UPDATE characters SET home_region_id='us-gulf-coast' WHERE id=?");
   for(const who of [owner,staff,candidate])settle.run(who.characterId);
@@ -114,10 +115,10 @@ test("crew readiness checks the home region for new hires while owners and exist
 test("a solo proprietor and a five-person crew start with useful jobs and no automatic reservations",t=>{
   const {db,owner,house,player,team,act,join,ready}=setup(t);
   assert.deepEqual(team().ownerDuty,{house,role:"server"});
-  const {invite,seat}=act(owner,"create");
+  const {seat}=act(owner,"create");
   assert.equal(seat,"server");
   const friends=["Avery","Bailey","Casey","Dylan"].map(player);
-  for(const friend of friends)join(friend,invite);
+  for(const friend of friends)join(friend);
   const board=team();
   assert.equal(board.people.some(p=>p.ready),false);
   assert.deepEqual(new Set(board.people.map(p=>p.role)),new Set(["server","cook","host-busser","chef","dishwasher"]));
@@ -158,7 +159,8 @@ test("a trained floor job is suggested when available, including changes from no
 test("working Cook retains owner powers and Cook XP, while a teammate on the floor gains no ownership",t=>{
   const {db,live,owner,house,player,act,join,ready}=setup(t);
   const friend=player("DeskFriend");
-  join(friend,act(owner,"create").invite);
+  act(owner,"create");
+  join(friend);
   ready(owner,"cook");
   assert.throws(()=>ready(friend,"owner"),{status:400});
   ready(friend,"server");

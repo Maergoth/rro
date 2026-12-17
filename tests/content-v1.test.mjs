@@ -11,7 +11,8 @@ test("V1 content compiles to the production baseline", () => {
   assert.equal(baseRoles.length, 7);
   assert.equal(baseRoles.reduce((sum, role) => sum + role.skills.length, 0), 196);
   assert.equal(registry.content.activities.length, 88);
-  assert.equal(registry.content.furniture.length, 248);
+  assert.equal(registry.content.furniture.length, 253);
+  for(const game of ["pool-table","dart-board","pinball"])assert.ok(registry.furnitureById.has(game));
   for(const shape of ["round","square"])for(let seats=2;seats<=8;seats++){
     const set=registry.furnitureById.get(`table-${shape}-${seats}`);
     assert.equal(set.stats.seats,seats);

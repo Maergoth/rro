@@ -2,6 +2,7 @@ extends SceneTree
 var room:=preload("res://scripts/restaurant_floor.gd").new()
 var hud:=preload("res://scripts/floor_hud.gd").new()
 var current_role_id:="manager"
+var bootstrap:={"character":{}}
 var realtime
 var current_shift_id:="test"
 var attempted:=""
@@ -49,7 +50,16 @@ func begin_activity(t:Dictionary) -> void:
 var dialog_open:=false
 var synthetic_focus:=true
 var clock_offset:=0
-func floor_dialog_open() -> bool:return dialog_open
+var game_menu
+var current_floor
+func _blocking_panel_open() -> bool:return dialog_open or is_instance_valid(game_menu)
+func floor_dialog_open() -> bool:return _blocking_panel_open()
+func open_game_menu(restore:Callable) -> void:
+	current_floor=room
+	room.visits_blocked=true
+	game_menu=preload("res://scripts/game_menu.gd").new()
+	root.add_child(game_menu)
+	game_menu.setup(self,restore)
 func send_command(action:String,_shift:String,_body:Dictionary) -> void:
 	# No acknowledgement. Even a rejected command must give control back.
 	attempted=action
@@ -59,7 +69,8 @@ func key(code:Key,repeat:=false) -> void:
 	event.keycode=code
 	event.echo=repeat
 	event.pressed=true
-	hud._input(event)
+	if is_instance_valid(game_menu):game_menu._input(event)
+	else:hud._input(event)
 
 func approach(place:Dictionary) -> void:
 	# Pick a walkable aisle square in reach, with no partition in the way.
@@ -127,7 +138,7 @@ func check_direction(data:Dictionary) -> void:
 		assert(hud.rings[0].visible and room.motion.position==away and attempted=="")
 		if DisplayServer.get_name()!="headless":await capture("missed-"+kind)
 		key(KEY_ESCAPE)
-		assert(hud.shift_strip.visible and not hud.rings[0].visible)
+		assert(is_instance_valid(game_menu) and not hud.rings[0].visible)
 		key(KEY_E)
 		hud._input(click)
 		assert(not hud.hint_object and attempted=="")
@@ -294,6 +305,9 @@ func check_pos(data:Dictionary) -> void:
 		for label in ["Split & settle","Enter order","Reprint","Discount"]:
 			assert(buttons.any(func(b):return b.text==label),"Missing POS option "+label)
 		key(KEY_ESCAPE)
+		assert(is_instance_valid(hud.picker) and hud.picker.get_node("HostFloor").selected.is_empty())
+		key(KEY_ESCAPE)
+		assert(not is_instance_valid(hud.picker))
 	s.layout.pos.tablets=true
 	s.tasks.resize(1)
 	s.tasks[0].erase("stop")
@@ -374,29 +388,25 @@ func check_cached_meters() -> void:
 	assert(draws[0]==2,"Cost flash never cleared")
 	hud.draw.disconnect(count)
 
+const Capture=preload("res://scripts/pointer_capture.gd")
 func check_mouse_bounds() -> void:
 	var display:=Rect2i(0,0,3840,2160)
 	var centered:=Rect2i(1120,630,1600,900)
-	assert(hud._mouse_mode(true,centered,display)==Input.MOUSE_MODE_CAPTURED)
-	assert(hud._mouse_mode(false,centered,display)==Input.MOUSE_MODE_VISIBLE)
-	assert(hud._mouse_mode(true,Rect2i(3307,1788,1600,900),display)==Input.MOUSE_MODE_VISIBLE)
-	assert(hud._mouse_mode(true,Rect2i(3487,1890,1059,595),display)==Input.MOUSE_MODE_VISIBLE)
+	assert(Capture.mode(true,centered,display)==Input.MOUSE_MODE_CAPTURED)
+	assert(Capture.mode(false,centered,display)==Input.MOUSE_MODE_VISIBLE)
+	assert(Capture.mode(true,Rect2i(3307,1788,1600,900),display)==Input.MOUSE_MODE_VISIBLE)
+	assert(Capture.mode(true,Rect2i(3487,1890,1059,595),display)==Input.MOUSE_MODE_VISIBLE)
 	# A monitor to the left of the primary one uses negative desktop coordinates.
 	var secondary:=Rect2i(-1920,0,1920,1080)
-	assert(hud._mouse_mode(true,Rect2i(-1760,90,1600,900),secondary)==Input.MOUSE_MODE_CAPTURED)
-	assert(hud._mouse_mode(true,Rect2i(-2730,90,1600,900),secondary)==Input.MOUSE_MODE_VISIBLE)
+	assert(Capture.mode(true,Rect2i(-1760,90,1600,900),secondary)==Input.MOUSE_MODE_CAPTURED)
+	assert(Capture.mode(true,Rect2i(-2730,90,1600,900),secondary)==Input.MOUSE_MODE_VISIBLE)
 
 func check_look(active:bool) -> void:
 	await process_frame
 	await process_frame
 	assert(hud.looking==active)
-	if DisplayServer.get_name()!="headless":
-		var screen:=root.current_screen
-		var display:=Rect2i(DisplayServer.screen_get_position(screen),DisplayServer.screen_get_size(screen))
-		var centered:=display.has_point(Rect2i(root.position,root.size).get_center())
-		var captured:=active and root.visible and not root.unfocusable and root.has_focus() and centered and root.mode!=Window.MODE_MINIMIZED
-		assert(Input.mouse_mode==(Input.MOUSE_MODE_CAPTURED if captured else Input.MOUSE_MODE_VISIBLE),
-			str("mode=",Input.mouse_mode," expected capture=",captured," active=",active," focused=",root.has_focus()," center=",centered," window=",root.position," at ",Time.get_ticks_msec()))
+	assert(Capture.simulated(hud))
+	assert(Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED)
 	var old:=room.look_yaw
 	var turn:=InputEventMouseMotion.new()
 	turn.relative=Vector2(30,0)
@@ -852,6 +862,29 @@ func check_free_pour(data:Dictionary) -> void:
 	assert(hud._drink_batch([orange,large]).is_empty())
 	large.state="claimed"
 	assert(hud._drink_batch([lime,large]).is_empty())
+	# Each drink at a well can be its own ticket for a particular seat.
+	var cold:=lime.duplicate(true)
+	cold.partyId=party.id
+	cold.context={"barGlass":"A","barWell":"B","drinkLabel":"Peach tea","drinkOnly":true,"drinkTray":1}
+	var hot:=cold.duplicate(true)
+	hot.id="hot"
+	hot.context.barGlass="C"
+	hot.context.drinkLabel="Vanilla latte"
+	assert(hud._drink_batch([cold,hot],2)=={"ids":["lime","hot"],"count":2})
+	assert(hud._drink_batch([cold,hot],1).is_empty())
+	assert(hud._drink_label(hot).contains("Vanilla latte"))
+	var rail:=bar.duplicate(true)
+	rail.key="bar-well"
+	rail.objectId="B"
+	rail.jobs=[cold,hot]
+	s.layout.interactionPoints["B"]=[]
+	s.layout.interactionPoints["B:pickup"]=[{"x":room.motion.position.x,"y":room.motion.position.y}]
+	hud.events=[rail]
+	hud._select(rail)
+	assert(hud.actions.front().text=="Load tray  ·  2 drinks")
+	hud.actions.front().pressed.emit()
+	assert(started=="lime" and drink_loads==["hot"])
+	started=""
 	var job:={"id":"loose","label":"Drinks","phaseIndex":1,"challengeKind":"tray","partyId":null,
 		"claimedByCharacterId":room.local_id,"context":{"drinkOnly":true,"freePour":true,
 		"drinkLabel":"Lime soda","drinkCarried":true,"seatPlan":{"seats":[],"targets":[],"sides":[]}}}
@@ -865,7 +898,9 @@ func check_free_pour(data:Dictionary) -> void:
 	attempted=""
 	s.tasks[1].partyId=party.id
 	s.tasks[1].context.handedOut=[1,0]
+	s.tasks[1].context.drinkTray=2
 	hud.refresh(s)
+	assert(hud._glasses_aboard()==2)
 	use_place(hud.events.filter(func(e):return e.party==party.id).front())
 	assert(not is_instance_valid(hud.picker) and not attempted and started=="second")
 	started=""
@@ -1093,8 +1128,13 @@ func run() -> void:
 	key(KEY_ESCAPE)
 	assert(not is_instance_valid(hud.picker) and not hud.shift_strip.visible)
 	await check_look(true)
-	key(KEY_ESCAPE)
+	key(KEY_TAB)
 	assert(hud.shift_strip.visible)
+	key(KEY_ESCAPE)
+	assert(not hud.shift_strip.visible and not is_instance_valid(game_menu))
+	await check_look(true)
+	key(KEY_ESCAPE)
+	assert(is_instance_valid(game_menu) and not hud.shift_strip.visible)
 	await check_look(false)
 	key(KEY_ESCAPE)
 	await check_look(true)

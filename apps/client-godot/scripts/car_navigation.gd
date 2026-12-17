@@ -11,8 +11,8 @@ const INK:=Color("081e30")
 const PAPER:=Color("fff8e6")
 const MINT:=Color("6bf8c0")
 const GOLD:=Color("ffbf59")
-var screen:=SubViewport.new()
-var canvas:=Node2D.new()
+var screen:SubViewport
+var canvas:Node2D
 var display:=MeshInstance3D.new()
 var rear_feed:StandardMaterial3D
 var reverse_label:Label3D
@@ -26,9 +26,15 @@ var stop:Dictionary={}
 var automatic:=false
 var street
 
+# Older radios have a fixed display. No render target or map update.
+func radio_only() -> void:
+	add_child(display)
+
 func setup(day:float,accent:Color) -> void:
 	road=road.lerp(Color("608497"),day)
 	arrow=PAPER.lerp(accent,.18)
+	screen=SubViewport.new()
+	canvas=Node2D.new()
 	screen.size=SIZE
 	screen.disable_3d=true
 	screen.gui_disable_input=true
@@ -76,7 +82,7 @@ func show_rear(capture:SubViewport) -> void:
 	reverse_label.show()
 
 func update(view) -> void:
-	if not view.driving or not is_visible_in_tree():return
+	if not is_instance_valid(screen) or not view.driving or not is_visible_in_tree():return
 	if view.speed<-.05 and (view.vehicle_recipe=="comet" or view.catalog_price>=30000):
 		var rear:SubViewport=view.cockpit.cabin_view.mirrors.capture
 		if rear and rear.render_target_update_mode!=SubViewport.UPDATE_DISABLED:
@@ -104,9 +110,11 @@ func project(p:Vector2) -> Vector2:
 func draw_route() -> void:
 	var path:=PackedVector2Array()
 	var route=street.route
+	var ends_here:=true
 	if automatic and route and route.length>.1:
 		# A few blocks of the actual lane curve cover the whole display.
 		var end:=minf(route.length,route.distance+105.)
+		ends_here=end>=route.length
 		var d:float=route.distance
 		while d<end:
 			path.append(project(route.line.sample_baked(d)))
@@ -115,22 +123,18 @@ func draw_route() -> void:
 	else:
 		for p in street.hud.route(location,stop):path.append(project(p))
 	var door:=project(street.door(stop))
-	if path.size()<2 or not path[-1].is_equal_approx(door):path.append(door)
-	canvas.draw_polyline(path,INK,20.,true)
-	canvas.draw_polyline(path,MINT,12.,true)
-	if Rect2(Vector2.ZERO,Vector2(SIZE)).has_point(door):
+	if ends_here and (path.is_empty() or not path[-1].is_equal_approx(door)):path.append(door)
+	if path.size()>1:
+		canvas.draw_polyline(path,INK,20.,true)
+		canvas.draw_polyline(path,MINT,12.,true)
+	if ends_here and Rect2(Vector2.ZERO,Vector2(SIZE)).has_point(door):
 		canvas.draw_circle(door,14.,INK)
 		canvas.draw_circle(door,10.,GOLD)
 
 func draw_map() -> void:
 	canvas.draw_rect(Rect2(Vector2.ZERO,Vector2(SIZE)),Color("153848"))
 	if not is_instance_valid(street):return
-	var center:Vector2=(location/street.BLOCK).round()*street.BLOCK
-	for axis in [Vector2.RIGHT,Vector2.DOWN]:
-		var span:Vector2=axis.orthogonal().rotated(heading)*300.
-		for i in range(-3,4):
-			var p:=project(center+axis*i*street.BLOCK)
-			canvas.draw_line(p-span,p+span,road,22.,true)
+	street.hud.paint_streets(canvas,HERE,location,ZOOM,heading,Vector2(SIZE),road)
 	for place in street.places:
 		if not place.accessible or place==stop:continue
 		var pt:=project(street.point(place))

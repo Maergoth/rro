@@ -308,6 +308,11 @@ test("original large kitchens refit only between shifts, retaining table identit
       if(["water-station","espresso"].includes(sku))return;
       const live=upgraded.objects.find(o=>o.id===id+i);
       assert.equal(live.wear,34);
+      if(sku==="table-two" && live.definitionId==="bar-pair"){
+        const well=upgraded.objects.find(o=>o.definitionId==="bar-well");
+        assert.deepEqual([live.x+live.width,live.y,live.rotation],[well.x,well.y,well.rotation]);
+        return;
+      }
       if(sku==="banquette" && live.definitionId.startsWith("table-")){
         assert.deepEqual([live.x,live.y],[x,y-1]);
         assert.match(live.definitionId,/^table-(round|square)-[4578]$/);

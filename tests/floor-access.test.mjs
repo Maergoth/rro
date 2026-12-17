@@ -17,7 +17,7 @@ import {walk,INPUT_HZ} from "../dist/server/movement.js";
 import {PREP_MS} from "../dist/server/shift-prep.js";
 import {makeSide} from "../dist/server/side-batches.js";
 import {PREBUS} from "../dist/server/host-service.js";
-import {visualAnswer} from "./visual-inputs.mjs";
+import {visualAnswer,pourTime} from "./visual-inputs.mjs";
 
 const reg=loadContent(),delivery="server-delivery-seat-match";
 const worker=({x,y})=>({position_x:x,position_y:y});
@@ -137,7 +137,7 @@ function shift(t,roleId="server"){
     let result;
     for(let phase=ticket.phaseIndex;phase<ticket.phaseCount;phase++){
       const {challenge}=live.snapshot(id).tasks.find(r=>r.id===taskId);
-      if(challenge.kind==="pour")wait(challenge.target);
+      if(challenge.kind==="pour")wait(pourTime(challenge));
       if(challenge.seating){
         const {guests,choices}=challenge.seating;
         const act=(escort,options={})=>send("task.action",{taskId,phase,escort,...options});
@@ -169,7 +169,7 @@ test("Keep commits only the accepted mixed drink with one tray, the same clock a
   const money=()=>db.prepare("SELECT treasury_cents FROM restaurants WHERE id=?").get(house);
   const trays=()=>view().tasks.filter(row=>row.context.pourId===taskId);
   const pours=line().steps.map(({challenge,actions})=>({
-    action:actions[0],inputs:visualAnswer(challenge),elapsedMs:challenge.target
+    action:actions[0],inputs:visualAnswer(challenge),elapsedMs:pourTime(challenge)
   }));
   assert.ok(pours.length>1);
   const keep=(parts=pours)=>send("task.action",{taskId,phase:0,pours:parts});
@@ -192,6 +192,44 @@ test("Keep commits only the accepted mixed drink with one tray, the same clock a
   assert.equal(trays().length,1);
   assert.throws(()=>keep(),{status:409});
   assert.equal(trays().length,1);
+});
+
+test("a hot tea pour preserves add-ins through Keep and cannot replace a cold tea at the next table",t=>{
+  const {id,db,house,account,view,go,send,wait,live,play}=shift(t,"chef");
+  const board={variations:{soda:"black-tea"},prices:{}};
+  setMenu(db,house,account.characterId,{mains:["house"],sides:["fries"],drinks:["soda"],bulk:false,starters:[],desserts:[],...board});
+  db.prepare("UPDATE service_shifts SET service_mode='open' WHERE id=?").run(id);
+  const order=temperature=>{
+    const party=live.createParty(id,"npc",null,1);
+    play("host-busser-arrival-dialogue",party);
+    const servingDetails={course:"drink",id:"black-tea",slot:"soda",temperature,modifiers:["honey"],side:"",sideSlot:"",sideModifiers:[]};
+    const request={...servingDetails,temperatureLabel:temperature,modifierLabels:["Honey"],sideModifierLabels:[]};
+    db.prepare(`UPDATE party_orders SET guest_voice=json_set(guest_voice,'$.playerChoice',json(?)) WHERE party_id=?`)
+      .run(JSON.stringify(request),party);
+    live.createTask(id,"server-beverage-discovery",party,null,{part:"refill",refillSeat:0,drinkId:"soda",board});
+    return view().parties.find(p=>p.id===party).tableObjectId;
+  };
+  order("hot");
+  const other=order("cold");
+  go(workStop(view().layout,reg,"pour",{},0));
+  const {taskId}=send("floor.pour",{drink:"black-tea"});
+  const {challenge,actions}=view().tasks.find(row=>row.id===taskId).steps[0];
+  assert.equal(challenge.brew?.method,"tea");
+  assert.deepEqual(challenge.recipe.servingRequest.modifiers,["Honey"]);
+  const part={action:actions[0],inputs:visualAnswer(challenge),elapsedMs:pourTime(challenge)};
+  wait(part.elapsedMs);
+  const keep=step=>send("task.action",{taskId,phase:0,pours:[step]});
+  assert.throws(()=>keep({...part,elapsedMs:challenge.target}),/elapsed time/);
+  assert.equal(view().tasks.filter(r=>r.context.pourId===taskId).length,0);
+  assert.ok(keep(part).completed);
+  const tray=view().tasks.find(r=>r.context.pourId===taskId);
+  assert.equal(tray.context.servingDetails.temperature,"hot");
+  assert.deepEqual(tray.context.servingDetails.modifiers,["honey"]);
+  const load=send("task.claim",{taskId:tray.id,visual:true});
+  send("task.action",{taskId:tray.id,phase:0,inputs:visualAnswer(load.challenge)});
+  go(workStop(view().layout,reg,"",{},0,other));
+  const result=send("table.serve",{taskId:tray.id,objectId:other});
+  assert.ok(result.remake);
 });
 
 function drinkRound(t,mixed=false){
@@ -223,7 +261,7 @@ function drinkRound(t,mixed=false){
     let receipt;
     while(line()){
       const {challenge,phaseIndex}=line();
-      wait(challenge.target);
+      wait(pourTime(challenge));
       receipt=send("task.action",{taskId,phase:phaseIndex,inputs:visualAnswer(challenge)});
     }
     assert.ok(receipt.pourScore>0);
@@ -1137,16 +1175,18 @@ test("hear the entire ticket before entering the main and side at the same termi
 });
 
 test("an NPC greeting records one glass per diner without exposing the upcoming meal",t=>{
-  const {id,db,live,house,view,tick,play,wait}=shift(t);
+  const {id,db,live,house,view,tick,play}=shift(t);
   db.prepare("UPDATE service_shifts SET seating_limit=0 WHERE id=?").run(id);
   tick(PREP_MS);
   db.prepare("UPDATE service_shifts SET seating_limit=8 WHERE id=?").run(id);
   const party=live.createParty(id,"npc",null,2);
+  db.prepare(`UPDATE parties SET traits_json='["quiet"]' WHERE id=?`).run(party);
   play("host-busser-arrival-dialogue",party);
   const table=view().parties.find(p=>p.id===party);
   const greeting=()=>db.prepare("SELECT * FROM service_tasks WHERE party_id=? AND activity_id='server-contextual-greeting'").get(party);
   assert.deepEqual(posHistory(db,id),[]);
-  wait(JSON.parse(greeting().context_json).drinkReadyAt-Date.now());
+  assert.equal(JSON.parse(greeting().context_json).drinkReadyAt,Date.now());
+  assert.equal(view().tasks.find(t=>t.id===greeting().id).context.drinkReady,true);
   live.finishNpcWork(greeting(),house,view().layout.furnitureEffects,6);
   const entries=posHistory(db,id);
   assert.equal(entries.length,2);
@@ -1186,16 +1226,18 @@ test("walk the guests over, allow careless piles one at a time, resume at the sa
   assert.ok(job("server-contextual-greeting",party));
 });
 
-for(const handoff of ["employee","NPC"])test("greeting after guests finish reading preserves their drink window and tip through "+handoff+" POS entry",t=>{
+for(const handoff of ["employee","NPC"])test("greeting "+(handoff==="employee"?"immediately":"after reading")+" preserves the drink window and tip through "+handoff+" POS entry",t=>{
   const {id,db,live,job,play,tick,wait,go,send,account,house,pos}=shift(t);
   db.prepare("UPDATE service_shifts SET seating_limit=0 WHERE id=?").run(id);
   tick(PREP_MS);
   db.prepare("UPDATE service_shifts SET seating_limit=8 WHERE id=?").run(id);
   const party=live.createParty(id,"npc",null,2);
+  db.prepare("UPDATE parties SET traits_json=? WHERE id=?").run(JSON.stringify([handoff==="employee"?"quiet":"menu-curious"]),party);
   play("host-busser-arrival-dialogue",party);
   const greeting="server-contextual-greeting",ticket=job(greeting,party),taskId=ticket.id;
   go(ticket.stop);
-  wait(ticket.createdAt+120_000-Date.now());
+  assert.equal(ticket.context.drinkReady,handoff==="employee");
+  if(handoff==="NPC")wait(ticket.createdAt+120_000-Date.now());
   assert.equal(job(greeting,party).context.drinkReady,true);
   send("task.claim",{taskId,visual:true});
   const hello=job(greeting,party).challenge;
@@ -1209,7 +1251,7 @@ for(const handoff of ["employee","NPC"])test("greeting after guests finish readi
   send("task.release",{taskId});
   assert.equal(mood(),before-4);
   send("task.claim",{taskId,visual:true});
-  assert.ok(drinks.dueAt>=ticket.createdAt+180_000 && drinks.dueAt<=ticket.createdAt+240_000);
+  assert.equal(drinks.dueAt,Date.now()+(ticket.dueAt-ticket.createdAt));
   assert.equal(send("task.action",{taskId,phase:1,deferOrder:true}).challenge.conversation.speaker.seat,2);
   assert.ok(send("task.action",{taskId,phase:2,deferOrder:true}).deferredOrder);
   send("task.release",{taskId});
@@ -1247,7 +1289,7 @@ test("on a joined table, drinks travel from the bar, mixed sides from the pass a
   db.prepare("UPDATE service_shifts SET seating_limit=8 WHERE id=?").run(id);
   const party=live.createParty(id,"npc",null,16);
   assert.ok(party);
-  db.prepare("UPDATE parties SET special_guest='regular' WHERE id=?").run(party);
+  db.prepare(`UPDATE parties SET special_guest='regular',traits_json='["menu-curious"]' WHERE id=?`).run(party);
   db.prepare(`UPDATE party_orders SET guest_voice=json_set(guest_voice,'$.trays[0].places[0].side','fries',
     '$.trays[0].places[1].side','salad') WHERE party_id=?`).run(party);
   play("host-busser-arrival-dialogue",party);

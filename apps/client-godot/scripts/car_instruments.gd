@@ -24,6 +24,11 @@ static var faces:Dictionary={}
 static var pointers:Dictionary={}
 static var door_icon:Texture2D
 static var shift_icon:Texture2D
+const DIPPED:=Color("57ee87")
+const HIGH:=Color("5fa6ff")
+static var headlamp_icons:Array[Texture2D]=[]
+var beam_signal:=Sprite3D.new()
+var beam_mode:=0
 var style:=Style.CITY
 var tier:=0
 var sweep:=132.
@@ -243,11 +248,23 @@ func setup(day:float,accent:Color,recipe:String="",price:int=0) -> void:
 		<path d="M-6 -4L-16 4M6 -4L16 4" stroke="#ff654b" stroke-width="3"/>
 		""")
 	door_warning.texture=door_icon
-	door_warning.position=Vector3(.133 if electric else .115,.022 if electric else .002,.004) if digital else Vector3(0.,.045,.003)
+	door_warning.position=Vector3(.134,.022 if electric else .002,.004) if digital else Vector3(0.,.045,.003)
 	door_warning.pixel_size=.00068 if digital else .001/3.
 	door_warning.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	door_warning.hide()
 	add_child(door_warning)
+	# Low beams slope towards the road. High beams project horizontally.
+	# Keep the two shapes readable independently of their colours.
+	if headlamp_icons.is_empty():
+		for ray in ["M-20 -7L-4 -13 M-20 0L-4 -6 M-20 7L-4 1 M-20 14L-4 8","M-20 -11H-4 M-20 -4H-4 M-20 3H-4 M-20 10H-4"]:
+			headlamp_icons.append(texture("""<svg xmlns="http://www.w3.org/2000/svg" width="144" height="102" viewBox="-24 -17 48 34">
+			<path fill="none" stroke="white" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"
+			d="M3 -13Q-1 0 3 13C26 13 26 -13 3 -13Z %s"/>"""%ray))
+	beam_signal.position=Vector3(.065,.042,.004) if electric else Vector3(.073,.001,.004) if digital else door_warning.position
+	beam_signal.pixel_size=.00032 if digital else .00030
+	beam_signal.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	beam_signal.hide()
+	add_child(beam_signal)
 	if not electric and (style==Style.SPORT or tier>=2):
 		if not shift_icon:
 			shift_icon=texture("""<svg xmlns="http://www.w3.org/2000/svg" width="108" height="72" viewBox="-18 -12 36 24">
@@ -336,6 +353,17 @@ func update_engine(velocity:float,automatic:bool,parked:bool,dt:float) -> void:
 	var rpm:=maxf(IDLE+throttle*1250.,input_rpm*ratio+throttle*140.)
 	engine_rpm=move_toward(engine_rpm,minf(rpm,6800.),dt*(9200. if rpm>engine_rpm else 12000.))
 
+func headlights(mode:int) -> void:
+	# The small cluster has a single telltale window. Prioritize a door
+	# or shift warning until it clears. The centre switch stays lit.
+	beam_signal.visible=mode>0 and (digital or not (door_warning.visible or (shift_lamp and shift_lamp.visible)))
+	if mode==beam_mode:return
+	beam_mode=mode
+	if mode>0:
+		assert(mode<=headlamp_icons.size())
+		beam_signal.texture=headlamp_icons[mode-1]
+		beam_signal.modulate=HIGH if mode==2 else DIPPED
+
 func update(view,dt:float) -> void:
 	var unit:String=view.hud.speed_unit
 	var mph:=unit=="mph"
@@ -351,6 +379,7 @@ func update(view,dt:float) -> void:
 		speed.text=str(rounded)
 	var cabin=view.cockpit.get("cabin_view")
 	door_warning.visible=is_instance_valid(cabin) and cabin.door_open()
+
 	var parked:bool=not view.driving or view.choosing or (door_warning.visible and absf(velocity)<.01)
 	if view.dealer and view.dealer.seated and not view.dealer.testing:parked=true
 	update_engine(velocity,view.automatic,parked,dt)
@@ -365,3 +394,4 @@ func update(view,dt:float) -> void:
 		var approach:=engine_rpm/upshift_rpm()
 		shift_lamp.visible=not door_warning.visible and not parked and gear_index>=0 and gear_index+1<FORWARD_RATIOS.size() and shift_lock<=0. and throttle>.45 and approach>.77
 		if shift_lamp.visible:shift_lamp.modulate=Color("ff5c37") if approach>.94 else Color("ffdc54")
+	headlights((2 if cabin.high_beams else 1) if is_instance_valid(cabin) and cabin.lights else 0)

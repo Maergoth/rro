@@ -4,6 +4,7 @@ signal drill_ready(inputs:Dictionary)
 signal retry_drill()
 const UI=preload("res://scripts/atlas_ui.gd")
 const Camera=preload("res://scripts/bar_camera.gd")
+const BarTickets=preload("res://scripts/bar_tickets.gd")
 const INK:=Color("112e3c")
 const SEA:=Color("106769")
 const MINT:=Color("93e5ce")
@@ -52,6 +53,7 @@ var supply:Dictionary={}
 var active:Dictionary
 var recipe:Dictionary
 var account:=""
+var bar_skills:={}
 var operation:=""
 var pending:=""
 var selection:=""
@@ -84,6 +86,7 @@ func setup(host,id:String) -> void:
 	game=host
 	well_id=id
 	account=str(game.bootstrap.character.id)
+	bar_skills=BarTickets.skills(game.bootstrap.character)
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	if not camera.begin(game.current_floor,well_id,Rect2(0,0,1600,900)):
 		close()
@@ -297,12 +300,9 @@ func _update_time() -> void:
 	if stock:return
 	var now:=_clock+Time.get_ticks_msec()-_stamp
 	for i in rack.size():
-		var item:Dictionary=rack[i]
-		var remaining:=ceili((float(item.dueAt)-now)*.001)
-		var text:="Late" if remaining<=0 else "%d:%02d"%[floori(remaining/60.),remaining%60]
-		if item.get("claimedByCharacterId"):text="Mixing"
-		row_status[i].text=text
-		row_status[i].add_theme_color_override("font_color",Color("ff9683") if remaining<=0 else GOLD if remaining<=45 else MINT)
+		var status:=BarTickets.timing(bar_skills,rack[i],now)
+		row_status[i].text=status[0]
+		row_status[i].add_theme_color_override("font_color",status[1])
 
 func _pick(i:int) -> void:
 	if i>=rack.size() or rows[i].disabled or not _available():return
@@ -418,7 +418,11 @@ func _slots() -> int:
 func _recipe() -> void:
 	recipe_name.text=active.label
 	recipe_name.tooltip_text=active.label
+	var notes:=BarTickets.note(recipe,false)
 	recipe_note.text="%s   ·   %s"%[str(recipe.glass).capitalize(),"Alcohol" if recipe.alcoholic else "Zero proof"]
+	if notes:recipe_note.text+="\n"+notes
+	recipe_note.position.y=47 if notes else 55
+	recipe_note.size.y=43 if notes else 27
 	for i in 5:
 		parts[i].text=""
 		amounts[i].text=""
@@ -657,7 +661,7 @@ func _process(delta:float) -> void:
 		close()
 		return
 	if notice.visible and Time.get_ticks_msec()>=_clear_after:notice.hide()
-	if _stamp>0 and floori(Time.get_ticks_msec()*.001)!=_chosen:
+	if bar_skills and _stamp>0 and floori(Time.get_ticks_msec()*.001)!=_chosen:
 		_chosen=floori(Time.get_ticks_msec()*.001)
 		_update_time()
 	if not active or not camera.settled:return

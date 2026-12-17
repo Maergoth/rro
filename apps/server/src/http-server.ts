@@ -15,6 +15,7 @@ import {checkout, draftRevision, finishMove, nextLineupSeed, startMove} from "./
 import {assertCanShop, assertStyleOwnership, changeStyle, styleShop} from "./style-shop.js";
 import { restaurantMenu, setMenu, menuDraft } from "./menu.js";
 import {menuRates} from "./menu-upkeep.js";
+import {staffMenu} from "./staff-menu.js";
 import {catalog} from "./menu-board.js";
 import { orderProteins, proteinStock, starterBasket } from "./protein-stock.js";
 import {audience,forecast} from "./menu-demand.js";
@@ -81,6 +82,7 @@ function bearer(req: IncomingMessage): string {
 import {training,train} from "./training.js";
 import {household,hasPhone} from "./household.js";
 import {changeHousing,housing,housingOptions,housingSummary} from "./housing.js";
+import {Parlor} from "./parlor.js";
 import {accessibleHomes,visitDirectory,homeVisit} from "./home-visits.js";
 import {characterLook} from "./character-look.js";
 import {skillWeb,specialize} from "./mastery.js";
@@ -169,6 +171,7 @@ function updateAppearance(db: Database, registry: ContentRegistry, account: Auth
 
 export function createHttpServer(db: Database, registry: ContentRegistry, live: LiveService, localControl?: { token: string; shutdown: () => void },
   rehearsal?: (account:AuthenticatedAccount,body:Record<string,unknown>)=>unknown) {
+  const parlor=new Parlor(db);
   return createServer(async (req, res) => {
     const started=performance.now();
     const requestId = randomUUID();
@@ -264,11 +267,11 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
         return send(res,200,commute(db,account.characterId,body));
       }
       if(url.pathname==="/v1/crew"){
-        if(method==="GET")return send(res,200,getCrew(db,registry,account.characterId));
+        if(method==="GET")return send(res,200,getCrew(db,registry,account.characterId,sessionId));
         if(method==="POST"){
           const input=await readBody(req);
           requireStartingCar(db,account.characterId);
-          return send(res,200,manageCrew(db,registry,account.characterId,input));
+          return send(res,200,manageCrew(db,registry,account.characterId,input,sessionId));
         }
       }
       if(method==="POST" && url.pathname==="/v1/career/reset")
@@ -286,6 +289,8 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
       }
       if (method === "POST" && url.pathname === "/v1/character/loot")
         return send(res,200,decideLoot(db,registry,account,await readBody(req)));
+      if(method==="POST" && url.pathname==="/v1/parlor")
+        return send(res,200,parlor.update(account.characterId,sessionId,await readBody(req,4096)));
       if(method==="GET" && url.pathname==="/v1/housing/visits")
         return send(res,200,visitDirectory(db,account.characterId));
       if(method==="POST" && url.pathname==="/v1/housing/visits")
@@ -463,6 +468,9 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
         const purchasing=computerPermissions(db,registry,id,account,sessionId).includes("purchasing");
         return send(res,200,orderProteins(db,id,account.characterId,input,purchasing));
       }
+      match = url.pathname.match(/^\/v1\/restaurants\/([^/]+)\/menu\/guest$/);
+      if(method==="GET" && match)
+        return send(res,200,staffMenu(db,registry,decodeURIComponent(match[1]!),account.characterId));
       match = url.pathname.match(/^\/v1\/restaurants\/([^/]+)\/menu\/preview$/);
       if (method==="POST" && match) {
         const id=decodeURIComponent(match[1]!);

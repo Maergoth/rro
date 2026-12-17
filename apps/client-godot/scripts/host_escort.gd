@@ -253,6 +253,10 @@ func _locate() -> bool:
 		radius=radius.max(Vector2(.28,.28))
 		if booking.entry.has("top_radius"):
 			radius=Vector2.ONE*booking.entry.top_radius
+		elif booking.entry.get("counter",false):
+			var shifted:=model.transform*Vector3(0,0,.22)
+			center=Vector2(shifted.x,shifted.z)
+			radius=Vector2(booking.entry.max[0],.28).rotated(-model.rotation.y).abs()
 		elif booking.entry.id=="banquette":
 			var shifted:=model.transform*Vector3(0,0,.06)
 			center=Vector2(shifted.x,shifted.z)
@@ -277,7 +281,7 @@ func _process(delta:float) -> void:
 	var span:Vector2=bounds.size if wide else Vector2(bounds.size.y,bounds.size.x)
 	var aspect:float=view.size.x/maxf(1.,view.size.y)
 	var distance:=maxf(span.y+1.48,(span.x+1.55)/aspect)/(2.*tan(deg_to_rad(23.)))
-	var pose:=Transform3D(above,Vector3(center.x,.76+distance,center.y)+above.y*.06)
+	var pose:=Transform3D(above,Vector3(center.x,targets[0].plate.position.y+.005+distance,center.y)+above.y*.06)
 	elapsed+=delta
 	var t:=smoothstep(0.,easing,elapsed)
 	view.interiors.high.hide()
@@ -323,7 +327,7 @@ func drop(point:Vector2) -> void:
 	var relative:Transform2D=view.get_global_transform_with_canvas().affine_inverse()*get_global_transform_with_canvas()
 	var pixel:Vector2=(relative*point)/view.size*Vector2(view.viewport_3d.size)
 	var lens:Camera3D=view.lens
-	var hit=Plane(Vector3.UP,.768).intersects_ray(lens.project_ray_origin(pixel),lens.project_ray_normal(pixel))
+	var hit=Plane(Vector3.UP,targets[0].plate.position.y+.013).intersects_ray(lens.project_ray_origin(pixel),lens.project_ray_normal(pixel))
 	if hit==null:return
 	var spot:=Vector2(hit.x,hit.z)
 	var on_top:=false

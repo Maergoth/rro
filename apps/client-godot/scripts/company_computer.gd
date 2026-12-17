@@ -444,36 +444,54 @@ func _crew() -> void:
 		UI.place(body,npc,Rect2(754,0,276,53))
 		npc.configure(game,house,staff,state.owner)
 		npc.saved.connect(func(data:Dictionary):state.npcStaff=data)
-	_label(body,Rect2(0,0,725,55),"%d on duty   ·   Hourly wages"%state.summary.staff,25,INK,820)
+	_label(body,Rect2(0,0,725,55),"%d on duty   ·   Payroll"%state.summary.staff,25,INK,820)
 	var policy:Dictionary=state.get("wages",{})
 	if policy.is_empty():return
 	var editable:bool=state.owner and policy.canEdit and not policy.locked
 	var rates:Dictionary=policy.rates.duplicate()
+	var changes:={"rates":rates}
 	var roles:=["host-busser","server","cook","dishwasher","manager","chef"]
-	if policy.get("barWells",0)>0:roles.append("bartender")
+	if policy.get("barWells",0)>0:
+		roles.append("bartender")
+		if policy.has("barShareBp"):roles.append("bar-share")
+	var handle:=Image.new()
+	handle.load_svg_from_string('<svg width="26" height="26" xmlns="http://www.w3.org/2000/svg"><circle cx="13" cy="13" r="11" stroke="#103e5d" stroke-width="2.5" fill="#ffca72"/></svg>')
+	var thumb:=ImageTexture.create_from_image(handle)
 	for i in roles.size():
 		var key:String=roles[i]
-		var y:=70+i*61
+		var share:=key=="bar-share"
+		var y:=55+i*56
 		UI.block(body,Rect2(0,y,1030,1),PALE)
-		UI.mark(body,key,9,y+16,34,SEA)
-		_label(body,Rect2(62,y,260,60),"Host / Busser" if i==0 else "Server   + tips" if i==1 else key.capitalize(),20)
-		var amount:=_label(body,Rect2(787,y,242,60),_money(rates[key])+" / hr",20,INK,760,RIGHT)
+		UI.mark(body,"bartender" if share else key,9,y+11,34,SEA)
+		_label(body,Rect2(62,y,260,56),"Host / Busser" if i==0 else "Server   + tips" if i==1 else "Bar sales share" if share else key.capitalize(),20)
+		var posted:String=String.num(policy.barShareBp*.01,2)+"%" if share else _money(rates[key])+" / hr"
+		var amount:=_label(body,Rect2(787,y,242,56),posted,20,INK,760,RIGHT)
 		var bar:=HSlider.new()
 		bar.name="Rate"+key
-		bar.min_value=policy.minCents
-		bar.max_value=policy.maxCents
+		bar.min_value=0 if share else policy.minCents
+		bar.max_value=10000 if share else policy.maxCents
 		bar.step=1
-		bar.value=rates[key]
+		bar.value=policy.barShareBp if share else rates[key]
 		bar.editable=editable
-		bar.add_theme_stylebox_override("slider",UI.box(PALE,Color.TRANSPARENT,5))
-		bar.add_theme_stylebox_override("grabber_area",UI.box(SEA if editable else MID,Color.TRANSPARENT,5))
-		bar.add_theme_stylebox_override("grabber_area_highlight",UI.box(SEA,Color.TRANSPARENT,5))
+		for part in ["slider","grabber_area","grabber_area_highlight"]:
+			var track:=UI.box(Color("d5e8ec") if part=="slider" else SEA if editable else MID,Color.TRANSPARENT,5)
+			track.content_margin_top=5
+			track.content_margin_bottom=5
+			bar.add_theme_stylebox_override(part,track)
+		for icon in ["grabber","grabber_highlight"]:bar.add_theme_icon_override(icon,thumb)
+		if editable:bar.tooltip_text="Use the arrow keys for increments of 0.01%." if share else "Use the arrow keys for one-cent increments."
 		bar.value_changed.connect(func(value:float):
-			rates[key]=int(value)
-			amount.text=_money(value)+" / hr")
-		UI.place(body,bar,Rect2(326,y+11,455,43))
-	_label(body,Rect2(0,516,736,54),"Wages stay fixed until the shift ends." if policy.locked else "Wages are paid at clock-out.",18,MID,650)
-	if editable:_button(body,Rect2(765,516,264,54),"Save wages",_save_policy.bind("wages",{"rates":rates},"Hourly wages saved."),SEA,WHITE)
+			if share:
+				changes.barShareBp=int(value)
+				amount.text=String.num(value*.01,2)+"%"
+			else:
+				rates[key]=int(value)
+				amount.text=_money(value)+" / hr")
+		UI.place(body,bar,Rect2(326,y+7,455,43))
+	var note:="Wages stay fixed until the shift ends." if policy.locked else "Wages are paid at clock-out."
+	if "bar-share" in roles:note+="\nBartenders earn a share of net sales for drinks they mix."
+	_label(body,Rect2(0,510,736,60),note,18,MID,650)
+	if editable:_button(body,Rect2(765,516,264,54),"Save wages",_save_policy.bind("wages",changes,"Payroll saved."),SEA,WHITE)
 	elif not state.npc and is_instance_valid(game.current_floor) and (state.owner or game.current_role_id=="manager"):
 		_button(body,Rect2(765,516,264,54),"Order crew gear",_closet,SEA,WHITE)
 

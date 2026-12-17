@@ -58,7 +58,28 @@ export function near(worker:any,place:Stop,layout:any){
   return points.some(p=>Math.hypot(x-p.x,y-p.y)<=INTERACTION_RADIUS && clearLine(x,y,p,layout));
 }
 
-export function handleTool(db:Database,worker:any,layout:any,tool:unknown,operation:unknown){
+// A table's pending POS entry stays assigned until sent. It doesn't occupy
+// the server's hands while walking, washing up or taking out equipment.
+export function handsBusy(db:Database,shift:string,worker:string){
+  return !!db.prepare(`SELECT 1 FROM service_tasks WHERE service_shift_id=? AND state='claimed' AND claimed_by_character_id=?
+    AND NOT COALESCE(json_extract(context_json,'$.deferredOrder'),0)
+    AND (json_extract(context_json,'$.panAt') IS NULL OR json_extract(context_json,'$.panAttended')=1) LIMIT 1`).get(shift,worker);
+}
+
+// Consult the same working bay and pickup points as the player. The
+// installed bucket may have been moved or broken since the last route.
+export function mopStation(db:Database,reg:ContentRegistry,shift:string,layout:Record<string,unknown>){
+  if(db.prepare("SELECT 1 FROM floor_tools WHERE shift_id=? AND tool='mop'").get(shift))return;
+  const bay=(layout.toolBays as {mop?:{x:number,y:number,objectId?:string}}|undefined)?.mop;
+  if(!bay)return;
+  if(bay.objectId){
+    markWorkPoints(layout,reg);
+    if(!(layout.interactionPoints as Record<string,Point[]>)[bay.objectId]?.length)return;
+  }
+  return {...bay,reach:2.55};
+}
+
+export function handleTool(db:Database,worker:any,layout:any,tool:unknown,operation:unknown,mopInUse=false){
   if(worker.kind!=="employee")throw new ApiError(403,"Staff only.");
   if(typeof tool!=="string" || !Object.hasOwn(labels,tool) || (operation!=="take" && operation!=="return"))
     throw new ApiError(400,"Select equipment at the cleaning station.");
@@ -67,13 +88,13 @@ export function handleTool(db:Database,worker:any,layout:any,tool:unknown,operat
   if(!bay)throw new ApiError(409,"This restaurant needs a working "+labels[tool]!.toLowerCase()+".");
   if(!near(worker,{...bay,reach:2.55},layout))
     throw new ApiError(409,"Walk to the cleaning station.");
-  if(db.prepare(`SELECT 1 FROM service_tasks WHERE service_shift_id=? AND state='claimed' AND claimed_by_character_id=?
-    AND (json_extract(context_json,'$.panAt') IS NULL OR json_extract(context_json,'$.panAttended')=1)`).get(id,person))
+  if(handsBusy(db,id,person))
     throw new ApiError(409,"Finish or release your task first.");
   if(operation==="return"){
     const changed=db.prepare("DELETE FROM floor_tools WHERE shift_id=? AND worker=? AND tool=?").run(id,person,tool);
     if(!changed.changes)throw new ApiError(409,"You aren't using that tool.");
   }else{
+    if(tool==="mop" && mopInUse)throw new ApiError(409,"A coworker is using the mop.");
     const changed=db.prepare("INSERT OR IGNORE INTO floor_tools(shift_id,worker,tool) VALUES(?,?,?)").run(id,person,tool);
     if(!changed.changes)throw new ApiError(409,"That tool is in use or your hands are full.");
   }

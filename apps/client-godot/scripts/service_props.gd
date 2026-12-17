@@ -301,7 +301,10 @@ func _bowl(p:Vector3,id:String) -> float:
 	var custard:=id in ["flan","lava-cake"]
 	var radius:=.077 if rice else .098
 	var fill: String={"tomato-soup":"db471c","gazpacho":"c33c28","chowder":"f0dba7","chicken-noodle":"efb243","spinach-dip":"669747","leek-soup":"afd26e","onion-soup":"9c5322","flan":"d27921","creme-brulee":"c6761b","lava-cake":"541f1a","mousse":"6e3428","cobbler":"593759","hummus":"ddb679"}.get(id,"f8e4bc")
+	var edible:=food_part
+	if not custard:food_part=false
 	_part("bowl",p+Vector3.UP*.038,Vector3(radius,.038,radius),("f0ae45" if id=="flan" else fill) if custard else "397776")
+	food_part=edible
 	_part("disk",p+Vector3.UP*.076,Vector3(radius*.93,.003,radius*.93),fill)
 	for i in 6:
 		var at:=p+Vector3(.04*cos(i*1.05),.082,.04*sin(i*1.05))

@@ -106,7 +106,10 @@ func update(delta:float) -> void:
 	var lens:Camera3D=_view.lens
 	var center:=model.to_global(Vector3(.015,1.065,.03))
 	var aspect:=float(_view.viewport_3d.size.x)/maxf(1.,_view.viewport_3d.size.y)
-	var distance:=maxf(1.38,3.12/aspect)/(2.*tan(deg_to_rad(22.)))
+	# Higher ranks gain real counter width. Keep the bottle grips, display
+	# and blender between the ticket and recipe panels on those models.
+	var span:=maxf(1.,model.global_basis.x.length())
+	var distance:=maxf(1.38,3.28*span/aspect)/(2.*tan(deg_to_rad(22.)))
 	var eye:=center+(model.global_basis.z.normalized()+Vector3.UP*.85).normalized()*distance
 	var target:=Transform3D(Basis.IDENTITY,eye).looking_at(center,Vector3.UP)
 	_elapsed=minf(DURATION,_elapsed+maxf(delta,0.))

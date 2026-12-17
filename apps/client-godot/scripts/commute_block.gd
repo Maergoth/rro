@@ -5,6 +5,7 @@ const UI=preload("res://scripts/atlas_ui.gd")
 const Windows=preload("res://scripts/street_windows.gd")
 const Grove=preload("res://scripts/street_grove.gd")
 const Facade=preload("res://scripts/home_facade.gd")
+const Architecture=preload("res://scripts/district_architecture.gd")
 const Lot=preload("res://scripts/dealer_lot.gd")
 var dealer_lot:Lot
 const PAINT=["ad5c49","e7a158","809eb4","d6af89","f4d4a1","b56c50","d5a585","968a8e","ccc4a1","94aa9e"]
@@ -33,7 +34,7 @@ func _bake(root:Node3D) -> void:
 		windows.bake(root,_paint)
 		windows=null
 
-func build(origin:Vector2,places:Array,surface:ShaderMaterial,district:String,inside_id:="") -> void:
+func build(origin:Vector2,places:Array,surface:ShaderMaterial,district:String,inside_id:="",zoning:=".") -> void:
 	set_process(false)
 	_paint=surface
 	_rng.seed=hash([origin,district])
@@ -51,16 +52,20 @@ func build(origin:Vector2,places:Array,surface:ShaderMaterial,district:String,in
 					Grove.tree(self,origin.x+20.+12.43*s,origin.y+8.95+n*6.97,1.14,district,.604)
 			_bake(self)
 			return
-	var occupied:={}
-	for place in places:
-		if not inside_id or place.get("id","")!=inside_id:facade(place,district)
-		elif place.has("snapshot"):custom_property(place.merged({"fromInside":true}))
-		occupied[Vector2(place.x,place.z)]=true
-	for x in [10.,30.]:
-		for z in [10.,30.]:
-			var plot:=origin+Vector2(x,z)
-			if not occupied.has(plot):
-				green_space(plot+Vector2(3. if x==10. else -3.,2. if z==10. else -2.),district)
+	var special:=zoning in ["W","P","X","Y"] and places.all(func(place):return place.kind=="scenery")
+	if special:
+		open_space(origin,district,zoning)
+	else:
+		var occupied:={}
+		for place in places:
+			if not inside_id or place.get("id","")!=inside_id:facade(place,district)
+			elif place.has("snapshot"):custom_property(place.merged({"fromInside":true}))
+			occupied[Vector2(place.x,place.z)]=true
+		for x in [10.,30.]:
+			for z in [10.,30.]:
+				var plot:=origin+Vector2(x,z)
+				if not occupied.has(plot):
+					green_space(plot+Vector2(3. if x==10. else -3.,2. if z==10. else -2.),district)
 	for side:int in [-1,1]:
 		var p:=origin+Vector2(20.,20.)
 		var z:=p.y+15.45*side
@@ -70,6 +75,7 @@ func build(origin:Vector2,places:Array,surface:ShaderMaterial,district:String,in
 		_box(p.x,3.94,z+side*1.15,.59,.15,.66,INK)
 		_box(p.x,3.84,z+side*1.15,.51,.08,.61,LIGHT)
 		solids.append(Rect2(p.x-.14,z-.14,.28,.28))
+		if special:continue
 		# The long side of each corner shop faces a tree-lined avenue.
 		for offset in [-9.,9.]:
 			var x:=p.x+side*14.93
@@ -80,6 +86,112 @@ func build(origin:Vector2,places:Array,surface:ShaderMaterial,district:String,in
 			Grove.tree(self,x,y,k,district,.12)
 			solids.append(Rect2(x-.183,y-.183,.366,.366))
 	_bake(self)
+
+# Alternate blocks use the same two Multimeshes as a regular block. Keep
+# the diagonals open to traffic and the outer 6.5 m clear for crossings.
+func open_space(origin:Vector2,region:String,zone:String) -> void:
+	var p:=origin+Vector2(20,20)
+	if zone=="W":
+		quays(p)
+		for side in [-1.,1.]:
+			for end in [-1.,1.]:
+				var tree:=p+Vector2(side*11.5,end*8.)
+				Grove.tree(self,tree.x,tree.y,1.16,region)
+				solids.append(Rect2(tree-Vector2(.21,.21),Vector2(.42,.42)))
+			bench(p+Vector2(side*10.7,0.),side)
+	elif zone=="P":
+		# Walkable central promenade. Hills stay inside the walled beds,
+		# leaving flat approaches to the seats and crossings on four sides.
+		_box(p.x,.007,p.y,26.8,.022,26.8,"a8a38c")
+		for i in range(-6,7):
+			_box(p.x+i*2.,.019,p.y,1.961,.017,5.82,STONE)
+			if absi(i)>1:_box(p.x,.019,p.y+i*2.,5.82,.017,1.961,STONE)
+		for s in [-1.,1.]:
+			for t in [-1.,1.]:
+				var bed:=p+Vector2(s*8.22,t*8.22)
+				var h:float=_rng.randf_range(.86,1.98)
+				_box(bed.x,.147,bed.y,10.03,.3,10.03,STONE)
+				_box(bed.x,.309,bed.y,10.16,.097,10.16,CREAM)
+				_box(bed.x,.365,bed.y,9.86,.08,9.86,"71894b")
+				solids.append(Rect2(bed-Vector2.ONE*5.08,Vector2.ONE*10.16))
+				_crown(bed.x,.31,bed.y,9.18,h*2.,8.84,"85a856")
+				_crown(bed.x+s*2.14,.29,bed.y-t*1.52,4.81,1.16*h,5.07,"96ae5c")
+				Grove.tree(self,bed.x,bed.y,_rng.randf_range(1.18,1.58),region,.42)
+				Grove.tree(self,bed.x+2.71*s,bed.y+t*2.94,.91,region,.41)
+				flowers(bed-Vector2(s*3.71,t*2.),.47,_pick(["ec8963","ffd463","ec97b8","faebd2"]))
+			bench(p+Vector2(s*2.74,s*8.),s)
+	else:
+		for s in [-1.,1.]:
+			var bed:=p+Vector2(9.*s,(-9. if zone=="X" else 9.)*s)
+			_box(bed.x,.132,bed.y,6.14,.28,6.14,STONE)
+			_box(bed.x,.285,bed.y,6.22,.091,6.22,CREAM)
+			_box(bed.x,.343,bed.y,5.95,.069,5.95,"658349")
+			solids.append(Rect2(bed-Vector2.ONE*3.11,Vector2.ONE*6.22))
+			Grove.tree(self,bed.x,bed.y,1.42,region,.36)
+			_crown(bed.x,.376,bed.y,5.54,.43,4.87,"90aa4e")
+			flowers(bed+Vector2(s*1.88,0.),.414,_pick(["eb9a7b","ffc659","ef8cba"]))
+			bench(bed+Vector2(s*3.58,0.),s)
+
+func flowers(p:Vector2,y:float,accent:String) -> void:
+	for i in 6:
+		var x:float=p.x+_rng.randf_range(-.35,.35)
+		var z:=p.y+(i-2.5)*.58
+		_crown(x,y+.31,z,1.26,.93,1.13,_pick(LEAVES))
+		for j in 3:_crown(x+(j-1)*.27,y+.64,z+_rng.randf_range(-.3,.3),.336,.314,.337,accent)
+
+func bench(p:Vector2,side:float) -> void:
+	solids.append(Rect2(p-Vector2(.29,1.12),Vector2(.58,2.24)))
+	for j in [-1.,1.]:
+		_box(p.x,.213,p.y+.81*j,.39,.426,.1,DARK)
+		_box(p.x+.231*side,.54,p.y+.81*j,.066,.82,.1,DARK)
+	for i in 4:
+		_box(p.x+(i-1.5)*.127,.448,p.y,.114,.074,2.28,WOOD)
+		_box(p.x+.197*side,.56+i*.119,p.y,.058,.097,2.26,WOOD)
+
+func quays(p:Vector2) -> void:
+	# A protected basin beneath the two road bridges. The rails and
+	# parapets match the edges of the single swept collision rectangle.
+	solids.append(Rect2(p-Vector2(7.17,13.29),Vector2(14.34,26.58)))
+	# The fourth color component selects local ripples in the block shader.
+	_box(p.x,.009,p.y,14.2,.024,26.5,"28767de0")
+	for s in [-1.,1.]:
+		var x:float=p.x+s*7.03
+		var end:float=p.y+s*13.12
+		_box(p.x,.22,end,14.4,.46,.31,"918a78")
+		_box(x,.161,p.y,.29,.33,26.2,"918a78")
+		_box(x,.346,p.y,.38,.079,26.1,STONE)
+		_box(x+s*1.53,.005,p.y,2.89,.029,26.32,"938b7c")
+		for slab in 13:_box(x+s*1.53,.019,p.y+(slab-6)*2.02,2.8,.021,1.982,STONE)
+		for i in 3:
+			_box(x,.47+i*.287,p.y,.062,.055,26.25,DARK)
+			_box(p.x,.58+i*.238,end,14.12,.058,.069,DARK)
+		for n in 13:
+			var z:=p.y+(n-6)*2.18
+			_box(x,.692,z,.112,.89,.112,DARK)
+			_box(x,1.153,z,.131,.063,.131,"cf9462")
+			if n%4==0:
+				_box(x,.97,z,.18,1.89,.18,INK)
+				_box(x,1.89,z,.329,.491,.329,LIGHT)
+				_box(x,2.17,z,.421,.11,.421,DARK)
+		for n in 7:_box(p.x+(n-3)*1.76,.789,end,.111,.64,.111,DARK)
+		# Moored dinghy with a tapered bow, seats, rub rails and fenders.
+		var berth:=p+Vector2(s*5.87,s*3.53)
+		var paint:="29506e" if s>0 else "93463b"
+		var stern:float=berth.y+s*1.66
+		_box(berth.x,.123,berth.y+s*.326,1.38,.211,2.64,paint)
+		_box(berth.x,.227,berth.y+s*.326,1.25,.045,2.62,WOOD)
+		_box(berth.x,.272,stern,1.37,.424,.119,paint)
+		_box(berth.x,.485,stern,1.43,.075,.148,WHITE)
+		for k in 5:_box(berth.x,.209,berth.y-s*(1.07+.17*k),1.17-k*.22,.087,.169,WOOD)
+		for d in [-1.,1.]:
+			_box(berth.x+d*.672,.272,berth.y+s*.33,.11,.422,2.68,paint)
+			_box(berth.x+d*.672,.489,berth.y+s*.33,.16,.069,2.71,WHITE)
+			var axis:=Basis(Vector3.UP,.621*s*d)
+			var at:=Vector3(berth.x+d*.357,.3,berth.y-s*1.426)
+			_boxes.append([Transform3D(axis*Basis.from_scale(Vector3(.114,.492,1.068)),at),paint])
+			_boxes.append([Transform3D(axis*Basis.from_scale(Vector3(.153,.075,1.09)),at+Vector3.UP*.224),WHITE])
+			_box(berth.x,.381,berth.y+.69*d,1.31,.082,.3,WOOD)
+			_box(berth.x+s*.87,.282,berth.y+1.13*d,.19,.51,.185,INK)
 
 func green_space(center:Vector2,region:String) -> void:
 	# Empty lots retain their address and greenery until the server returns
@@ -129,7 +241,9 @@ func facade(place:Dictionary,region:String) -> void:
 	_box(center,top*.5,z,width,top,6.76,wall)
 	_box(center,.23,z,width+.07,.46,6.83,trim)
 	_box(center,top,z,width+.33,.19,7.08,WHITE)
-	if home or levels==1 and not eatery or region=="fr-provence":
+	var glass:=LIGHT if place.get("lit",false) else GLASS
+	var design:Architecture
+	if home:
 		for i in [-1,1]:
 			_box(center+width*.25*i,top+width*.078,z,width*.53,.17,7.21,roof,.302*i)
 		for i in 9:
@@ -137,11 +251,9 @@ func facade(place:Dictionary,region:String) -> void:
 		_box(center+width*.28,top+.66,z,.68,1.97,.62,wall)
 		_box(center+width*.28,top+1.67,z,.75,.13,.70,trim)
 	else:
-		_box(center,top+.13,z,width,.12,6.81,roof)
-		_box(center-2.24,top+.56,z,1.8,.84,1.6,INK)
-		_box(center-2.24,top+1.,z,1.92,.09,1.72,STONE)
+		design=Architecture.new(self,place,region,Vector3(center,top,front),inward,wall,trim,glass)
+		design.skyline()
 	# Windows and cornices wrap the sides visible on the cross street.
-	var glass:=LIGHT if place.get("lit",false) else GLASS
 	if place.kind=="scenery":
 		# Vacant lots and open bays expose the backs of the next row.
 		# Keep those service elevations in the existing static batch.
@@ -176,33 +288,15 @@ func facade(place:Dictionary,region:String) -> void:
 				glimpse(place,Vector3(flank-inward*.0985,y,z+j*1.66),Vector3.LEFT*inward,1.39,1.59,4 if j<0 else 5)
 		if level>0:
 			_box(center,y-1.50,z,width+.15,.11,6.92,WHITE)
-			for i in (3 if home else 5):
-				var wx:=center+((i+.5)/(3. if home else 5.)-.5)*width
-				window(wx,y,front,side,1.31,glass,trim)
+			if home:
+				for i in [-1.,0.,1.]:window(center+i*width/3.,y,front,side,1.31,glass,trim)
+			else:design.upper(y,level)
 	if home:
 		for d in [-1,1]:window(x+2.08*d,1.59,front,side,1.26,glass,trim,place,0 if d<0 else 1)
 		garage(x+inward*5.,z,side,wall,trim,place.get("mine",false))
 		_box(x,2.74,front+side*.38,2.25,.18,.83,roof)
 	else:
-		# Front counter behind a two-tone transom and a striped awning.
-		for i in 4:
-			var wx:=x+inward*(-1.91 if i==0 else 2.15+(i-1)*2.34)
-			window(wx,1.53,front,side,2.06,glass,trim,place,i)
-			_box(wx,.41,front+.17*side,2.17,.24,.36,WOOD)
-			for j in [-1,0,1]:_crown(wx+j*.60,.59,front+.21*side,.92,.42,.51,_pick(LEAVES))
-		var panels:int=22 if eatery else [10,14,18,22][style%4]
-		for i in panels:
-			var wx:=center+((i+.5)/panels-.5)*width
-			var tint:=trim if i%2 or style%3==1 else WHITE
-			_box(wx,2.58,front+.49*side,width/panels,.15,1.03,tint)
-			_box(wx,2.48,front+.96*side,width/panels,.19,.09,tint)
-		_box(center,3.08,front+.09*side,width,.81,.21,trim)
-		_box(center,2.76,front+.21*side,width,.039,.041,WHITE)
-		if eatery:
-			signboard(str(place.name),Vector3(center,3.09,front+.203*side),side)
-		else:
-			# Small decorative sign motif for closed set dressing.
-			for j in [-1,0,1]:_box(center+j*.57,3.08,front+.21*side,.26,.26,.05,WHITE,.785)
+		design.fascia(place)
 	# The door's exact location is used both for arrivals and entry tests.
 	_box(x,1.29,front+side*.06,1.64,2.58,.16,WHITE)
 	_box(x,1.22,front+side*.154,1.46,2.44,.06,trim)

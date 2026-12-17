@@ -4,6 +4,8 @@ extends "res://scripts/grill_camera.gd"
 const BOTTOM:=1.087
 const HEIGHT:=.166
 const SPOUT:=1.315
+const Brewer=preload("res://scripts/brew_machine.gd")
+var brewing:=false
 var cup:Node3D
 var liquid:MeshInstance3D
 var stream:MeshInstance3D
@@ -51,11 +53,15 @@ func update(delta:float) -> void:
 		return
 	var model:Node3D=_view.placed[_id]
 	if not is_instance_valid(cup):_glass(model)
+	cup.visible=not brewing
 	cup.position=Vector3(.062+.086*tap,BOTTOM,-.172)
 	var lens:Camera3D=_view.lens
 	var center:=model.to_global(Vector3(.191,1.256,-.16))
 	var span:=maxf(.59,.74*model.global_basis.x.length()*_view.size.y/maxf(1.,_view.size.x))
 	var offset:=model.global_basis.z.normalized()+Vector3.UP*.12
+	if brewing:
+		center=model.to_global(Brewer.OFFSET+Brewer.FOCUS)
+		offset=model.global_basis.z.normalized()+Vector3.UP*.23
 	var aim:=Transform3D(Basis.IDENTITY,center+offset*span/(2.*tan(deg_to_rad(22.)))).looking_at(center,Vector3.UP)
 	_elapsed=minf(DURATION,_elapsed+maxf(delta,0.))
 	settled=_elapsed>=DURATION
@@ -91,6 +97,7 @@ func fill(level:float,goal:float,margin:float,color:Color,running:bool,over:bool
 	band.material_override.albedo_color=Color("ff5848d0") if over else Color("aafa68aa")
 
 func finish() -> void:
+	brewing=false
 	if is_instance_valid(cup):
 		cup.hide()
 		cup.queue_free()

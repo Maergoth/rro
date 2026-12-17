@@ -12,6 +12,11 @@ var current_shift_id:="test"
 var realtime
 var clock_offset:=0
 var sent:Array=[]
+var api
+var menu_reply:Callable
+func get_json(path:String,callback:Callable) -> void:
+	assert(path=="/v1/restaurants/%s/menu/guest"%hud.data.shift.restaurantId)
+	menu_reply=callback
 func send_command(kind:String,_shift:String,payload:Dictionary) -> String:
 	sent.append([kind,payload])
 	return "1"
@@ -101,6 +106,109 @@ func check_table_shapes() -> void:
 	models.free()
 	plan.queue_free()
 
+func key_press(code:int) -> void:
+	for down in [true,false]:
+		var event:=InputEventKey.new()
+		event.keycode=code
+		event.pressed=down
+		root.push_input(event,true)
+	await process_frame
+
+func page_click(name:String) -> void:
+	var menu=hud.menu_copy
+	while menu.fold_time<1. or menu.lift<.95:await process_frame
+	while menu.fold_time<1.:await process_frame
+	for i in 3:await process_frame
+	var button:Button=menu.find_child(name,true,false)
+	assert(is_instance_valid(button) and not button.disabled)
+	var index:int=menu.surfaces.find(button.get_viewport())
+	var center:=button.get_global_rect().get_center()
+	var unit:Vector2=center/Vector2(menu.PAGE_SIZE)-Vector2(.5,.5)
+	var world:Vector3=menu.leaves[index].to_global(Vector3(unit.x*menu.LEAF.x,-unit.y*menu.LEAF.y,0.))
+	var point:Vector2=menu.camera.unproject_position(world)/Vector2(menu.camera.get_viewport().size)*menu.size
+	var pos:Vector2=menu.get_global_transform_with_canvas()*point
+	var hover:=InputEventMouseMotion.new()
+	hover.position=pos
+	hover.global_position=pos
+	root.push_input(hover,true)
+	await process_frame
+	for down in [true,false]:
+		var event:=InputEventMouseButton.new()
+		event.position=pos
+		event.global_position=pos
+		event.button_index=MOUSE_BUTTON_LEFT
+		event.pressed=down
+		event.button_mask=MOUSE_BUTTON_MASK_LEFT if down else 0
+		root.push_input(event,true)
+	await process_frame
+
+func check_menu(data:Dictionary,copy:Dictionary) -> void:
+	api=self
+	var other:=data.duplicate(true)
+	other.presences[0].roleId="cook"
+	hud.refresh(other)
+	assert(not hud.picker.find_child("ReadMenu",true,false))
+	hud.refresh(data)
+	action("Read guest menu").pressed.emit()
+	assert(action("Getting menu").disabled)
+	menu_reply.call(false,{},503)
+	assert(not action("Read guest menu").disabled)
+	action("Read guest menu").pressed.emit()
+	await key_press(KEY_ESCAPE)
+	approach("host-stand")
+	menu_reply.call(true,copy,200)
+	assert(not hud.menu_copy,"A late reply must not take over a new picker")
+	action("Read guest menu").pressed.emit()
+	menu_reply.call(true,copy,200)
+	var book=hud.menu_copy
+	assert(book and book.venue==data.restaurant.name and book.visit==copy and book.camera==room.iso.lens)
+	assert(not hud.picker.visible and hud.input_blocked())
+	assert(not book.has_method("_send") and not book.find_child("ViewCheck",true,false))
+	await page_click("NextPage")
+	assert(book.spread==1 and book.fold_time<1.)
+	await key_press(KEY_LEFT)
+	assert(book.spread==0)
+	await page_click("Page_main")
+	assert(book.page=="main")
+	var dish:Dictionary=book.spreads[book.spread].items.back()
+	await page_click("Dish_"+dish.id)
+	assert(book.chosen==dish and not book.find_child("PlaceOrder",true,false))
+	var changed:=data.duplicate(true)
+	changed.hostStand.floorTables[0].blocked=true
+	hud.refresh(changed)
+	assert(hud.menu_copy==book and book.chosen==dish)
+	await capture("server-guest-menu")
+	await page_click("Page_side")
+	assert(book.page=="side")
+	await page_click("ReturnMenu")
+	assert(not hud.menu_copy and hud.picker.visible)
+	action("Read guest menu").pressed.emit()
+	menu_reply.call(true,copy,200)
+	await key_press(KEY_ESCAPE)
+	assert(not hud.menu_copy and hud.picker.visible and not room.iso.lens.has_node("HandheldMenu"))
+	action("Read guest menu").pressed.emit()
+	menu_reply.call(true,copy,200)
+	hud.refresh(other)
+	assert(not hud.menu_copy and not hud.picker)
+	assert(sent.is_empty() and not room.guest_menu)
+	await process_frame
+	# Verify the same leaves still select a real order only for a guest.
+	var guest=preload("res://scripts/dining_menu.gd").new()
+	room.add_child(guest)
+	var visit:Dictionary=copy.merged({"stage":"drink","partyId":"ref","revision":1,"size":1,"tableLabel":"T1",
+		"total":0,"lines":[],"balance":10000,"takingOrder":true})
+	guest.setup({"current_floor":room,"latest_snapshot":{"restaurant":data.restaurant,"visit":visit}})
+	guest._pick(guest.spreads[0].items[0])
+	assert(guest.chosen and guest.find_child("PlaceOrder",true,false))
+	guest.step_page(1)
+	assert(not guest.chosen and not guest.find_child("PlaceOrder",true,false))
+	guest.queue_free()
+	await process_frame
+	hud.refresh(data)
+	approach("host-stand")
+	await process_frame
+	print("Verified physical menu pickup, paging, guest isolation, role changes, delayed responses and return")
+
 func run() -> void:
 	create_timer(15.).timeout.connect(quit.bind(1))
 	var file:Dictionary=JSON.parse_string(FileAccess.get_file_as_string(OS.get_cmdline_user_args()[0]))
@@ -127,6 +235,7 @@ func run() -> void:
 	await process_frame
 	approach("host-stand")
 	await capture("career-host-floor")
+	if file.has("menu"):await check_menu(data,file.menu)
 	var plan=hud.picker.get_node("HostFloor")
 	assert(plan.available>0 and plan.tables.size()==data.hostStand.floorTables.size())
 	assert(has_text("Table list") and has_text("Your tables") and has_text("Sat") and has_text("Empty"))
@@ -247,5 +356,48 @@ func run() -> void:
 	action("Frozen island").pressed.emit()
 	assert(sent.back()==["bar.order",{"partyId":party,"seat":2,"drinkId":"island","verified":true}])
 	await check_table_shapes()
+	await check_crew_mop(data.duplicate(true))
 	print("Verified host and POS floor plans, section key, blocking and unblocking individual tables, joined checks, refresh and tablet orders")
 	quit(0)
+
+func check_crew_mop(data:Dictionary) -> void:
+	var view=room.iso
+	var gear=hud.equipment
+	hud._close_picker()
+	hud.set_process(false)
+	hud.hide()
+	room.set_process(false)
+	var slot:Dictionary=data.dutySlots.filter(func(s):return s.get("staffing")=="npc" and s.get("npc") is Dictionary).front()
+	var location:Dictionary=data.layout.crewPositions.filter(func(p):return p.id==slot.id).front()
+	location.x=6.5
+	location.y=5.5
+	slot.npc.activityId="dishwasher-breakage-containment"
+	slot.npc.workSpot={"x":6.5,"y":6.8}
+	slot.npc.partner=""
+	data.layout.tools=[{"worker":"npc/"+slot.id,"tool":"mop","mopping":false}]
+	view.update_snapshot(data,room.local_id)
+	var crew:Dictionary=view.coworkers.crew[slot.id]
+	crew.path.clear()
+	crew.actor.position=crew.goal
+	crew.actor.rotation.y=0.
+	var bucket:Node3D=gear.models.mop
+	var mop:Node3D=bucket.get_node("StringMop")
+	var camera:Camera3D=view.lens
+	camera.position=crew.goal+Vector3(-1.46,1.35,1.8)
+	camera.look_at(crew.actor.global_position+Vector3.UP*.77,Vector3.UP)
+	assert(gear==view.equipment and gear.held.mop=="npc/"+slot.id)
+	assert(not hud._hands_busy() and bucket.visible)
+	for i in 60:view.coworkers.animate(view,1./60.)
+	assert(bucket.position.distance_to(crew.goal)<.55 and mop.global_position.y>.10)
+	data.layout.tools[0].mopping=true
+	view.update_snapshot(data,room.local_id)
+	for i in 75:view.coworkers.animate(view,1./60.)
+	var start:=mop.global_position
+	assert(start.y<.04 and start.distance_to(crew.actor.global_position)>.45)
+	for i in 35:view.coworkers.animate(view,1./60.)
+	assert(start.distance_to(mop.global_position)>.05)
+	await capture("npc-mop")
+	data.layout.tools=[]
+	view.update_snapshot(data,room.local_id)
+	assert(not gear.held.has("mop") and not crew.has("mop") and mop.position.is_equal_approx(Vector3(-.08,.13,0)))
+	print("Verified NPC bucket pickup, mop strokes, shared ownership and return")

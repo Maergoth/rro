@@ -33,10 +33,10 @@ function plate(c:Ticket,i:number):ServingDetails|undefined{
     modifiers:source===1?actual?.modifiers??(c.omitTomato?["no-tomato"]:[]):[],sideSlot,
     side:sameSide?actual.side:recipeItem(sideSlot,board)?.id??"",sideModifiers:sameSide?actual.sideModifiers:[]};
 }
-function glass(c:Ticket,defaultSlot?:string):Drink|undefined{
+export function glass(c:Ticket,defaultSlot?:string):Drink|undefined{
   const details=c.servingDetails as ServingDetails|undefined;
   if(details?.course==="drink"){
-    const {slot,id,temperature,modifiers}=details;
+    const {slot,id,temperature,modifiers=[]}=details;
     return {slot,id,temperature,modifiers,...(c.barGlass?{glass:(details as any).glass,
       color:(details as any).color,garnish:(details as any).garnish}:{})};
   }

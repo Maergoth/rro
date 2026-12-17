@@ -12,12 +12,14 @@ const SHAPES:={
 const EDGE:="bee7ed"
 const FOOT:="78aec1"
 const SEGMENTS:=16
+const MenuGlass=preload("res://scripts/menu_glass.gd")
 
 static func style_key(info:Dictionary) -> int:
-	return hash([info.get("drinkId",info.get("id")),info.get("glass"),info.get("color"),info.get("garnish")])
+	return hash([info.get("drinkId",info.get("id")),info.get("glass"),info.get("color"),info.get("garnish"),info.get("modifiers",[])])
 
 static func vessel(info:Dictionary) -> Dictionary:
 	var shape:String=info.get("glass","tall")
+	if shape=="mug":return MenuGlass.vessel(info.get("drinkId",info.get("id","")),"hot")
 	var profile:Array=SHAPES.get(shape,SHAPES.tall)
 	# The sip animation grips a wine stem below the bowl. The hurricane
 	# has a short foot and a straw, so the palm wraps around the body.
@@ -69,6 +71,9 @@ static func make(art,info:Dictionary,level:int) -> ArrayMesh:
 	art._start()
 	var shape:String=info.get("glass","tall")
 	var drink:String=info.get("drinkId",info.get("id",""))
+	if shape=="mug":
+		MenuGlass.build(art,drink,"hot",info.get("modifiers",[]),level)
+		return art._finish(key)
 	var profile:Array=SHAPES.get(shape,SHAPES.tall)
 	var v:=vessel(info)
 	var h:float=v.h
@@ -108,5 +113,9 @@ static func make(art,info:Dictionary,level:int) -> ArrayMesh:
 		art._part("disk",Vector3.UP*top,Vector3(radius,.008 if foam else .001,radius),"fff0c4" if foam else color.lightened(.21).to_html(false))
 		if drink.ends_with("-shake") or drink=="island":
 			art._part("ball",Vector3.UP*top,Vector3(radius,.015,radius),"fff1df" if drink.ends_with("-shake") else color.lightened(.3).to_html(false))
-		_accent(art,shape,drink,r,h,top,info.get("garnish",""))
+		var extras:Array=info.get("modifiers",[])
+		var garnish:String=info.get("garnish","")
+		if garnish.to_lower() in extras or garnish.to_lower()+"-wedge" in extras:garnish=""
+		_accent(art,shape,drink,r,h,top,garnish)
+		if extras:MenuGlass.toppings(art,extras,h,top+(.014 if drink.ends_with("-shake") else .004))
 	return art._finish(key)

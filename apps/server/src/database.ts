@@ -3,6 +3,7 @@ import {migrateFreshness,migrateProduceDays} from "./freshness.js";
 import {cuts} from "./protein-cuts.js";
 import {syncSites} from "./opponents.js";
 import {replaceFlagship,seedVenues} from "./npc-venues.js";
+import {openLocalKitchen} from "./regional-venues.js";
 import {closeNpcJobs} from "./npc-jobs.js";
 import {installHouseStock,installStationTimers} from "./house-upkeep.js";
 import {migrateEditionIds,migratePersonalGear} from "./work-gear.js";
@@ -717,6 +718,11 @@ CREATE TABLE IF NOT EXISTS restaurant_wages (
   PRIMARY KEY(restaurant_id,role_id)
 );
 
+CREATE TABLE IF NOT EXISTS restaurant_bar_pay (
+  restaurant_id TEXT PRIMARY KEY REFERENCES restaurants(id) ON DELETE CASCADE,
+  share_bp INTEGER NOT NULL CHECK(share_bp BETWEEN 0 AND 10000)
+);
+
 CREATE TABLE IF NOT EXISTS training_months (
   restaurant_id TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
   period INTEGER NOT NULL,
@@ -1190,6 +1196,7 @@ CREATE TABLE IF NOT EXISTS bar_glasses (
   well TEXT,
   slot INTEGER,
   mixer TEXT,
+  bartender INTEGER NOT NULL DEFAULT 0,
   started INTEGER,
   mixed_at INTEGER,
   score INTEGER,
@@ -1199,6 +1206,17 @@ CREATE TABLE IF NOT EXISTS bar_glasses (
 );
 CREATE INDEX IF NOT EXISTS bar_active ON bar_glasses(shift_id,status,due_at);
 CREATE INDEX IF NOT EXISTS bar_party ON bar_glasses(party_id,seat);
+CREATE TABLE IF NOT EXISTS bar_commissions (
+  party_id TEXT NOT NULL REFERENCES parties(id) ON DELETE CASCADE,
+  shift_id TEXT NOT NULL REFERENCES service_shifts(id) ON DELETE CASCADE,
+  mixer TEXT NOT NULL,
+  sales_cents INTEGER NOT NULL CHECK(sales_cents>0),
+  share_bp INTEGER NOT NULL CHECK(share_bp BETWEEN 0 AND 10000),
+  amount_cents INTEGER NOT NULL CHECK(amount_cents BETWEEN 0 AND sales_cents),
+  paid_at INTEGER,
+  PRIMARY KEY(party_id,mixer)
+);
+CREATE INDEX IF NOT EXISTS bar_pay_by_shift ON bar_commissions(shift_id,mixer,paid_at);
 CREATE UNIQUE INDEX IF NOT EXISTS bar_rail ON bar_glasses(well,slot) WHERE status='ready';
 CREATE UNIQUE INDEX IF NOT EXISTS bar_mixing ON bar_glasses(well) WHERE status='mixing';
 CREATE UNIQUE INDEX IF NOT EXISTS bar_worker ON bar_glasses(shift_id,mixer) WHERE status='mixing';
@@ -1762,6 +1780,8 @@ export function createDatabase(path: string, registry: ContentRegistry): Databas
     db.exec("ALTER TABLE object_instances ADD COLUMN drawer_kind TEXT CHECK(drawer_kind IN ('protein','produce'))");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('service_shifts') WHERE name='door_locked'").get())
     db.exec("ALTER TABLE service_shifts ADD COLUMN door_locked INTEGER NOT NULL DEFAULT 0 CHECK(door_locked IN (0,1))");
+  if(!db.prepare("SELECT 1 FROM pragma_table_info('bar_glasses') WHERE name='bartender'").get())
+    db.exec("ALTER TABLE bar_glasses ADD COLUMN bartender INTEGER NOT NULL DEFAULT 0");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('shift_work') WHERE name='owner_ms'").get())
     db.exec("ALTER TABLE shift_work ADD COLUMN owner_ms INTEGER NOT NULL DEFAULT 0");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('shift_work') WHERE name='wage_cents'").get())
@@ -1848,6 +1868,9 @@ export function createDatabase(path: string, registry: ContentRegistry): Databas
   if (!db.prepare("SELECT 1 FROM pragma_table_info('restaurant_menus') WHERE name='drinks_json'").get()) {
     db.exec("ALTER TABLE restaurant_menus ADD COLUMN drinks_json TEXT");
   }
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('shift_presences') WHERE name='away_from_table'").get()) {
+    db.exec("ALTER TABLE shift_presences ADD COLUMN away_from_table INTEGER NOT NULL DEFAULT 0");
+  }
   if (!db.prepare("SELECT 1 FROM pragma_table_info('party_orders') WHERE name='drink_id'").get()) {
     db.exec("ALTER TABLE party_orders ADD COLUMN drink_id TEXT NOT NULL DEFAULT 'orange'");
   }
@@ -1920,7 +1943,8 @@ export function createDatabase(path: string, registry: ContentRegistry): Databas
       visit_id TEXT NOT NULL, expires_at INTEGER NOT NULL,
       floor INTEGER NOT NULL DEFAULT 0, floor_count INTEGER NOT NULL DEFAULT 1,
       x REAL NOT NULL, y REAL NOT NULL, yaw REAL NOT NULL,
-      display_name TEXT NOT NULL, appearance TEXT NOT NULL, activity TEXT
+      display_name TEXT NOT NULL, appearance TEXT NOT NULL, activity TEXT,
+      gathering INTEGER NOT NULL DEFAULT 0
     );
     CREATE INDEX temp.home_room ON home_visitors(owner_id);
     CREATE INDEX temp.home_expiry ON home_visitors(expires_at);
@@ -1967,7 +1991,7 @@ function seedWorld(db: Database, registry: ContentRegistry): void {
         insertRegion.run(region.id, country.id, region.name, region.capacity, region.demand, region.costIndex, JSON.stringify(region.resources));
         db.prepare("UPDATE regions SET capacity=MAX(capacity,?) WHERE id=?").run(region.capacity,region.id);
         for (const restaurant of region.restaurants as any[]) {
-          insertRestaurant.run(
+          const inserted=insertRestaurant.run(
             restaurant.id,
             region.id,
             restaurant.name,
@@ -1980,6 +2004,7 @@ function seedWorld(db: Database, registry: ContentRegistry): void {
             registry.content.construction.grid.defaultHeight,
             now - Math.abs(String(restaurant.id).length * 86_400_000),
           );
+          if(inserted.changes)openLocalKitchen(db,restaurant.id,region.id,restaurant.concept);
         }
       }
     }

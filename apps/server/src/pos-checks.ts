@@ -28,8 +28,8 @@ export function creditRefusedOrder(db:Database,party:string,c:Record<string,any>
 
 // One read for the floor. Never multiply a check by the number of joined tables.
 // Only confirmed entries are priced. Spoken lines and drafts stay off the bill.
-function checks(db:Database,scope:"party"|"open"|"closed",id:string) {
-  const where=scope==="party"?"p.id=?":scope==="open"?
+function checks(db:Database,scope:"party"|"open"|"closed"|"settled",id:string) {
+  const where=scope==="party" || scope==="settled"?"p.id=?":scope==="open"?
     "p.service_shift_id=? AND p.departed_at IS NULL AND p.state<>'walked-out'":
     "p.service_shift_id=? AND p.departed_at IS NOT NULL";
   const rows=db.prepare(`WITH selected AS MATERIALIZED (
@@ -69,9 +69,9 @@ function checks(db:Database,scope:"party"|"open"|"closed",id:string) {
       COALESCE((SELECT credit_cents FROM checkin_requests WHERE party_id=p.id AND resolved_at IS NOT NULL AND kind='credit'),0)
       + COALESCE((SELECT SUM(credit_cents) FROM order_refusals WHERE party_id=p.id),0) credit
     FROM selected p LEFT JOIN items i ON i.party_id=p.id LEFT JOIN sales s ON s.party_id=p.id
-    LEFT JOIN pos_checks c ON c.party_id=p.id`).all(id,Number(scope==="closed"));
+    LEFT JOIN pos_checks c ON c.party_id=p.id`).all(id,Number(scope==="closed" || scope==="settled"));
   return rows.map(r=>{
-    const entries=JSON.parse(String(r.items??"[]")) as {label:string,modifier?:string,quantity:number,totalCents?:number,posEntry?:boolean}[];
+    const entries=JSON.parse(String(r.items??"[]")) as {label:string,modifier?:string,quantity:number,totalCents?:number,posEntry?:boolean,slot?:string,seat?:number}[];
     const visit=!!r.lines_json && (r.size===1 || r.quantity===0);
     const itemized=!visit && entries.some(line=>line.posEntry) && entries.every(line=>Number.isSafeInteger(line.totalCents));
     const extras=Number(r.extras??0);
@@ -79,8 +79,8 @@ function checks(db:Database,scope:"party"|"open"|"closed",id:string) {
     const barLines=JSON.parse(String(r.bar_items)) as {seat:number,label:string,modifier:string,quantity:number,totalCents:number}[];
     const barSales=barLines.reduce((sum,line)=>sum+line.totalCents!,0);
     const supplements=itemized?entries.reduce((sum,line)=>sum+line.totalCents!,0):extras;
-    const gross=(visit?(JSON.parse(String(r.lines_json)) as {priceCents:number,delivered:boolean}[])
-      .reduce((sum,line)=>sum+(line.delivered?line.priceCents:0),0)
+    const visitLines=visit?JSON.parse(String(r.lines_json)) as {course:string,slot:string,priceCents:number,delivered:boolean,refunded?:boolean}[]:[];
+    const gross=(visit?visitLines.reduce((sum,line)=>sum+(line.delivered?line.priceCents:0),0)
       :cover+supplements)+barSales;
     const posRefund=itemized?Math.min(supplements,Number(r.pos_refund)):0;
     const credits=visit?0:Math.min(gross,Number(r.credit)+posRefund);
@@ -97,7 +97,8 @@ function checks(db:Database,scope:"party"|"open"|"closed",id:string) {
       guests:Number(r.size),barLines,
       lines:[...(itemized?entries.map(({label,modifier,quantity,totalCents})=>({label,modifier,quantity,totalCents})):[]),
         ...barLines.map(({label,modifier,quantity,totalCents})=>({label,modifier,quantity,totalCents}))],
-      coverCents:visit?0:cover,supplements:supplements-posRefund,extras};
+      coverCents:visit?0:cover,supplements:supplements-posRefund,extras,
+      settlement:scope==="settled"?{visit,visitLines,entries,beforeCredits:gross-posRefund}:undefined};
   });
 }
 
@@ -113,6 +114,10 @@ function paymentAmounts(bill:ReturnType<typeof checks>[number]){
   const shared=Math.max(0,subtotalCents-barSales);
   const amounts=Array.from({length:guests},(_,i)=>Math.floor(shared/guests)+Number(i<shared%guests));
   for(const {seat,totalCents:price} of bill.barLines)amounts[seat-1]!+=price;
+  return apportion(totalCents,amounts);
+}
+
+export function apportion(totalCents:number,amounts:number[]){
   const gross=amounts.reduce((sum,n)=>sum+n,0);
   if(!gross || gross===totalCents)return amounts;
   const shares=amounts.map(n=>Math.floor(n*totalCents/gross));
@@ -120,6 +125,54 @@ function paymentAmounts(bill:ReturnType<typeof checks>[number]){
   const order=amounts.map((n,i)=>({i,remainder:n*totalCents%gross})).sort((a,b)=>b.remainder-a.remainder);
   for(const {i} of order.slice(0,remaining))shares[i]!++;
   return shares;
+}
+
+// Extra rounds are priced per glass. The initial round can instead be
+// part of a guest's prepaid meal, individual POS lines or a single charge
+// for a whole table. Match only the amounts actually included in that check.
+export function paidBarSales(db:Database,party:string){
+  const rows=db.prepare(`SELECT b.mixer,b.bartender,b.seat,b.source,b.price,
+      json_extract(t.context_json,'$.barExtra') extra,json_extract(t.context_json,'$.drinkId') slot,
+      CASE WHEN t.state='completed' AND json_extract(t.context_json,'$.servedOrder')=1
+        THEN json_extract(t.context_json,'$.orderCents') ELSE 0 END charge,
+      COUNT(*) OVER (PARTITION BY b.source) glasses,
+      ROW_NUMBER() OVER (PARTITION BY b.source ORDER BY b.seat) n
+    FROM bar_glasses b LEFT JOIN service_tasks t ON t.id=b.source
+    WHERE b.party_id=? AND b.status='served' ORDER BY b.ordered_at,b.seat,b.rowid`).all(party);
+  if(!rows.some(row=>row.bartender))return [];
+  const bill=checks(db,"settled",party)[0];
+  if(!bill?.paid || !bill.totalCents || !bill.settlement)return [];
+  const {visit,visitLines,entries,beforeCredits}=bill.settlement;
+  const gross=rows.map(row=>{
+    if(!row.source || row.extra)return Number(row.price);
+    if(visit){
+      const line=visitLines.find(l=>l.course==="drink" && l.slot===row.slot && l.delivered && !l.refunded);
+      if(!line || row.seat!==1)return 0;
+      line.delivered=false; // Consume this receipt once, including repeated refills.
+      return line.priceCents;
+    }
+    if(bill.itemized){
+      const line=entries.find(l=>l.slot===row.slot && (!l.seat || l.seat===row.seat) && l.quantity>0);
+      if(!line)return 0;
+      const amount=Math.round(line.totalCents!/line.quantity);
+      line.quantity--;
+      line.totalCents!-=amount;
+      return amount;
+    }
+    const total=Number(row.charge??0),count=Number(row.glasses);
+    return Math.floor(total/count)+Number(Number(row.n)<=total%count);
+  });
+  // Direct refusals have already removed their itemized amount. Remaining
+  // house credits and discounts reduce the food and drink shares pro rata.
+  const bar=gross.reduce((sum,n)=>sum+n,0);
+  const paid=apportion(bill.totalCents,[...gross,Math.max(0,beforeCredits-bar)]);
+  const totals=new Map<string,number>();
+  rows.forEach((row,i)=>{
+    if(!row.bartender || !row.mixer || !paid[i])return;
+    const worker=String(row.mixer);
+    totals.set(worker,(totals.get(worker)??0)+paid[i]!);
+  });
+  return [...totals].map(([worker,sales])=>({worker,sales}));
 }
 
 export function paymentContext(db:Database,party:string,bill=checks(db,"party",party)[0]){

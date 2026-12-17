@@ -8,7 +8,7 @@ import {createDatabase} from "../dist/server/database.js";
 import {signup} from "../dist/server/auth.js";
 import {buyStartingCar} from "../dist/server/starting-car.js";
 import {train} from "../dist/server/training.js";
-import {changeHousing,housing} from "../dist/server/housing.js";
+import {changeHousing,ensureResidence,housing} from "../dist/server/housing.js";
 import {exterior} from "../dist/server/exterior.js";
 import {foundRestaurant} from "../dist/server/layout-service.js";
 import {commute} from "../dist/server/commute.js";
@@ -16,6 +16,7 @@ import {sharedRide} from "../dist/server/shared-ride.js";
 import {garage} from "../dist/server/supplier.js";
 import {homeVisit,currentPresence} from "../dist/server/home-visits.js";
 import {manageCrew} from "../dist/server/crew.js";
+import {meetCrew} from "./meet-crew.mjs";
 import {location,businessLots,areaAt,width,depth} from "../dist/server/district-lots.js";
 import {addressPoint} from "../dist/server/market-sites.js";
 
@@ -46,24 +47,31 @@ test("invited rider can control the passenger side, climate and music but never 
   const send=(who,operation,body,elapsed=0)=>sharedRide(db,who,session(who),{operation,regionId,...body},at+elapsed);
   const pose={x:70,z:37.2,yaw:Math.PI/2,speed:0,steer:0};
   assert.throws(()=>send(id,"offer",{vehicle:"bike",pose}),{status:409});
+  assert.throws(()=>send(other,"nearby",pose),{status:409});
+  meetCrew(db,reg,id,other);
   const delivery=8*21600000;
   const lot=garage(db,reg,account,{action:"view"},delivery);
   const {sku,priceCents,monthlyCents}=lot.offers.find(o=>o.sku==="puddlejumper-city-car-00");
   garage(db,reg,account,{action:"buy",sku,priceCents,monthlyCents,revision:lot.revision,financing:"cash",pickupRegion:regionId},delivery);
   const prior=travel().parking;
   const offer=()=>send(id,"offer",{vehicle:sku,pose,controls:{glass0:1,fan:2,radio:7,cue:10}});
-  const {code,token}=offer();
-  assert.throws(()=>send(id,"join",{code}),{status:409});
-  assert.throws(()=>send(other,"join",{code,regionId:"gb-london"}),{status:404});
+  const opened=offer(),{token}=opened;
+  assert.ok(opened.waiting && !opened.code);
+  const curb={driverId:id,x:pose.x+2,z:pose.z};
+  assert.throws(()=>send(id,"join",curb),{status:409});
+  assert.throws(()=>send(other,"join",{...curb,regionId:"gb-london"}),{status:404});
   assert.throws(()=>send(other,"join",{code:"wrong"}),{status:404});
+  assert.throws(()=>send(other,"join",{...curb,x:400}),{status:404});
+  assert.deepEqual(send(other,"nearby",{...curb,x:400}).rides,[]);
+  assert.deepEqual(send(other,"nearby",curb).rides,[{driverId:id,vehicle:sku,name:"Rory",distance:2}]);
   assert.deepEqual(send(id,"sync",{token}),{waiting:true});
-  const joined=send(other,"join",{code:code.toLowerCase()});
+  const joined=send(other,"join",curb);
   assert.equal(joined.token,token);
   assert.equal(joined.vehicle,sku);
   assert.equal(joined.controls.glass0,1);
   assert.equal(joined.controls.fan,2);
   assert.deepEqual(Object.keys(joined.peer).sort(),["appearance","name"]);
-  assert.throws(()=>send(other,"join",{code}),{status:409});
+  assert.throws(()=>send(other,"join",curb),{status:409});
   assert.throws(()=>send(other,"sync",{token,pose}),{status:403});
   assert.throws(()=>sharedRide(db,other,"other-session",{token,regionId,operation:"sync"},at),{status:403});
   for(const controls of [{glass0:1},{door0:1},{lights:1},{radio:-2},{radio:12},{cue:18000001},{heat:1.3},{extra:0}]){
@@ -89,12 +97,13 @@ test("invited rider can control the passenger side, climate and music but never 
   assert.deepEqual(travel().parking,prior);
   const retry=offer();
   assert.throws(()=>send(id,"leave",{token}),{status:409});
-  send(other,"join",retry);
+  send(other,"join",curb);
   send(other,"leave",retry);
   assert.deepEqual(send(id,"sync",retry),{ended:true});
-  assert.throws(()=>send(other,"join",offer(),11000),{status:404});
+  offer();
+  assert.throws(()=>send(other,"join",curb,11000),{status:404});
   const last=offer();
-  send(other,"join",last);
+  send(other,"join",curb);
   db.prepare("DELETE FROM sessions WHERE character_id=?").run(other);
   assert.throws(()=>send(id,"sync",last,1200),{status:409});
 });
@@ -145,11 +154,11 @@ test("authored addresses map to distinct plots, all active NPC and player busine
 
 test("local crew members can commute before taking a job without reserving a seat",t=>{
   const {db,id,other,account}=start(t);
-  const {invite}=manageCrew(db,reg,id,{action:"create"});
+  manageCrew(db,reg,id,{action:"create"});
   const business=foundRestaurant(db,reg,account,{name:"Crew Cafe",regionId,finance:true});
   const route=()=>commute(db,other,{action:"start",regionId,destinationId:business.id}).destination;
   assert.throws(route,{status:409});
-  manageCrew(db,reg,other,{action:"join",invite});
+  meetCrew(db,reg,id,other);
   const place=route();
   assert.ok(place.crew&&place.accessible&&!place.mine&&!place.roleId);
   assert.equal(db.prepare("SELECT ready_until FROM crew_members WHERE character_id=?").get(other).ready_until,0);
@@ -198,6 +207,22 @@ test("blocks persist across players and restart, overlay the live lots without d
   assert.equal(housing(restored,id).home.siteId,home.siteId);
 });
 
+test("a pre-window family home has the same street-facing windows indoors and outdoors, without replacing the saved home",t=>{
+  const {db,id,travel}=start(t);
+  ensureResidence(db,id,Date.now());
+  const old=housing(db,id).home.layout;
+  for(const w of old.walls)if(w.edge==="south"&&w.y===old.height-1&&w.openingType==="window")w.openingType="solid";
+  const before=JSON.stringify(old);
+  db.prepare("UPDATE player_housing SET layout_json=? WHERE character_id=?").run(before,id);
+  const home=housing(db,id).home;
+  const positions=home.layout.walls.filter(w=>w.edge==="south"&&w.y===old.height-1&&w.openingType==="window").map(w=>w.x);
+  const facade=travel({originId:home.siteId}).frontages[home.siteId].levels[0];
+  assert.deepEqual(positions,[2,3,14,15]);
+  assert.deepEqual(facade.windows[2],positions);
+  assert.equal(facade.pieces.length,old.objects.length);
+  assert.equal(db.prepare("SELECT layout_json FROM player_housing WHERE character_id=?").get(id).layout_json,before);
+});
+
 test("committed walls and furniture project to nearby streets and the editor, with private glazing and no active visit",t=>{
   const {db,id,other,act,travel}=start(t);
   const house=act("buy",{listingId:"townhouse",area:"city"}).home;
@@ -206,15 +231,16 @@ test("committed walls and furniture project to nearby streets and the editor, wi
   const anchor={action:"chunks",regionId,x:before.origin.x,z:before.origin.z};
   const initial=before.frontages[site];
   assert.equal(before.origin.stories,2);
-  assert.deepEqual(initial.levels[0].windows[2],[]);
-  assert.deepEqual(initial.levels[1].windows[2],[9]);
+  assert.deepEqual(initial.levels[0].windows[2],[2,3,14,15]);
+  assert.deepEqual(initial.levels[1].windows[2],[2,3,9,14,15]);
   assert.equal(currentPresence(db,id),null);
   const {layout}=house;
-  layout.walls.find(w=>w.edge==="south"&&w.x===2&&w.y===layout.height-1).openingType="window";
+  layout.walls.find(w=>w.edge==="south"&&w.x===3&&w.y===layout.height-1).openingType="solid";
+  layout.walls.find(w=>w.edge==="south"&&w.x===4&&w.y===layout.height-1).openingType="window";
   layout.objects=[{id:"new-lamp",definitionId:"floor-lamp",x:2,y:layout.height-2,rotation:90}];
   const updated=act("save",{layout}).home;
   const snap=travel(anchor).frontages[site];
-  assert.deepEqual(snap.levels[0].windows[2],[2]);
+  assert.deepEqual(snap.levels[0].windows[2],[2,4,14,15]);
   assert.deepEqual(snap.levels[0].pieces,[["floor-lamp",2.5,layout.height-1.5,90,1,1]]);
   assert.ok(!JSON.stringify(snap).includes(updated.layout.objects[0].id));
   assert.deepEqual(exterior(db,id,"home",site).snapshot,snap);

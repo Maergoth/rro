@@ -38,16 +38,34 @@ func send(operation:String,body:Dictionary,reply:Callable) -> void:
 	body.merge({"action":"ride","operation":operation,"regionId":trip.region,"token":token})
 	trip.game.api.post_json(ENDPOINT,body,reply)
 
-func request(code:="") -> void:
+func at_curb() -> void:
+	if not busy and not token and not street.driving and not street.choosing:trip.choose_destination(true)
+
+func location() -> Dictionary:
+	return {"x":street.position_2d.x,"z":street.position_2d.y}
+
+func nearby() -> void:
 	if busy or token or not street.choosing:return
 	sequence+=1
 	busy=true
 	trip.choice.joining()
-	if code.is_empty():
+	send("nearby",location(),offers.bind(sequence))
+
+func offers(ok:bool,data:Dictionary,_status:int,stamp:int) -> void:
+	if stamp!=sequence or not street.choosing:return
+	busy=false
+	trip.choice.seats(data.get("rides",[]),"" if ok else data.get("error",{}).get("message","Couldn’t look for rides."))
+
+func request(driver_id:="") -> void:
+	if busy or token or not street.choosing:return
+	sequence+=1
+	busy=true
+	trip.choice.joining()
+	if driver_id.is_empty():
 		var cabin=street.cockpit.cabin_view
 		if street.doors_open():cabin.latch()
 		send("offer",{"vehicle":street.vehicle_id,"pose":pose(),"controls":cabin.snapshot()},admitted.bind(sequence))
-	else:send("join",{"code":code},admitted.bind(sequence))
+	else:send("join",location().merged({"driverId":driver_id}),admitted.bind(sequence))
 
 func admitted(ok:bool,data:Dictionary,_status:int,stamp:int) -> void:
 	if stamp!=sequence or not street.choosing:
@@ -55,14 +73,14 @@ func admitted(ok:bool,data:Dictionary,_status:int,stamp:int) -> void:
 		return
 	busy=false
 	if not ok:
-		trip.choice.share(data.get("error",{}).get("message","Could not connect."))
+		trip.choice.seats([],data.get("error",{}).get("message","Could not connect."))
 		return
 	token=data.token
 	last_rx=Time.get_ticks_msec()
 	set_process(true)
-	if data.has("code"):
+	if data.get("waiting",false):
 		next_ms=last_rx+550
-		trip.choice.invitation(data.code)
+		trip.choice.invitation()
 	else:
 		join(data)
 		next_ms=last_rx+100
@@ -110,7 +128,9 @@ func _process(_delta:float) -> void:
 		return
 	if busy or now<next_ms:return
 	var body:={"revision":revision}
-	if peer.is_empty():body.needPeer=true
+	if peer.is_empty():
+		body.needPeer=true
+		body.pose=pose()
 	elif rider:body.lastPose=packet.at
 	else:
 		var sample:=pose()
@@ -239,8 +259,9 @@ func stop(message:="",notify:=true) -> void:
 	pending={}
 	revision=-1
 	if street.choosing and is_instance_valid(trip.choice):
-		if message:trip.choice.share(message)
-		else:trip.choice.destinations()
+		if message:trip.choice.seats([],message)
+		elif street.driving:trip.choice.destinations()
+		else:trip.close_choices()
 	elif message:street.hud.tell(message)
 
 func _exit_tree() -> void:

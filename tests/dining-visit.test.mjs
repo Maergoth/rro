@@ -8,6 +8,55 @@ import {LiveService} from "../dist/server/live-service.js";
 import {checkCents} from "../dist/server/server-tips.js";
 import {diningHandoff,ORDER_WINDOW_MS} from "../dist/server/dining-visit.js";
 
+test("clicks eat only delivered portions, once per cooldown, across reconnections",t=>{
+  const {db,account,shift,partyId,live,view,advance,join}=table(t);
+  const bite=(payload=view().plate)=>live.handleCommand(account,{id:randomUUID(),type:"guest.bite",shiftId:shift,payload});
+  advance();
+  assert.throws(()=>bite({partyId}),/plate/);
+  const meal={course:"main",id:"house",delivered:true,orderedAt:Date.now(),deliveredAt:Date.now(),priceCents:950};
+  db.prepare("UPDATE dining_visits SET stage='eating',lines_json=? WHERE party_id=?").run(JSON.stringify([meal]),partyId);
+  const first=view();
+  assert.equal(bite(first.plate).ate,true);
+  assert.equal(bite(first.plate).ate,false);
+  t.mock.timers.tick(2700);
+  assert.equal(bite().ate,false);
+  live.leave(account,shift,false);
+  assert.equal(join().partyId,partyId);
+  assert.equal(view().plate.bites,1);
+  for(let i=1;i<8;i++){
+    t.mock.timers.tick(2800);
+    assert.equal(bite().ate,true);
+  }
+  t.mock.timers.tick(3000);
+  assert.equal(bite().ate,false);
+  assert.equal(view().revision,first.revision);
+  assert.equal(view().total,first.total);
+  assert.equal(view().plate.bites,8);
+});
+
+test("a table signal escalates to a physical response without taking an order or minting a task",t=>{
+  const {live,account,shift,partyId,advance,db}=table(t);
+  const call=level=>live.handleCommand(account,{id:randomUUID(),type:"guest.call",shiftId:shift,payload:{partyId,level}});
+  const status=()=>live.snapshot(shift).presences.find(p=>p.characterId===account.characterId).tableCall;
+  assert.throws(()=>call(1),/table/);
+  advance();
+  db.prepare("UPDATE dining_visits SET stage='eating' WHERE party_id=?").run(partyId);
+  assert.throws(()=>call(4),/gesture/);
+  call(1);
+  assert.equal(status().level,1);
+  call(0);
+  assert.equal(status(),undefined);
+  call(2);
+  t.mock.timers.tick(2100);
+  call(3);
+  for(let i=0;i<45 && !status().answered;i++)t.mock.timers.tick(1000);
+  assert.ok(status().answered);
+  assert.ok(status().by);
+  assert.equal(db.prepare("SELECT lines_json FROM dining_visits WHERE party_id=?").get(partyId).lines_json,"[]");
+  t.mock.timers.tick(13000);
+  assert.equal(status(),undefined);
+});
+
 const content=loadContent(),region="us-mid-atlantic";
 function table(t){
   t.mock.timers.enable({apis:["Date"],now:Date.UTC(2027,3,16,16)});
@@ -37,7 +86,7 @@ function table(t){
     const task=db.prepare("SELECT * FROM service_tasks WHERE party_id=? AND state='open' ORDER BY rowid LIMIT 1").get(partyId);
     assert.ok(task,"expected a real service job");
     db.prepare("UPDATE service_tasks SET state='completed',completed_at=? WHERE id=?").run(Date.now(),task.id);
-    live.finishTask(task,content.activityById.get(task.activity_id),null,92,false);
+    live.finishTask(task,content.activityById.get(task.activity_id),null,92);
     return task.activity_id;
   };
   return {db,live,account,shift,partyId,view,order,advance,join,send};
@@ -76,6 +125,7 @@ test("a visiting diner sees an actual server arrive before the order conversatio
   order({course:"drink",id:"berry"});
   assert.equal(observe().visit.lines[0].waiter.serverSlotId,slot.id);
   assert.equal(observe().visit.lines[0].id,"berry");
+  assert.equal(db.prepare("SELECT greeter_id FROM host_rotation WHERE party_id=?").get(partyId).greeter_id,"npc/"+slot.id);
   assert.throws(()=>send({course:"drink",id:"berry"}),/Wait/);
   assert.equal(observe().dutySlots.some(s=>s.npc?.visitOrder),false);
   let trayAtTable=false;
@@ -92,6 +142,36 @@ test("a visiting diner sees an actual server arrive before the order conversatio
   }
   assert.ok(trayAtTable);
   assert.ok(state.visit.lines[0].delivered);
+});
+
+test("a diner can leave the chair and return from the aisle without resetting the visit",t=>{
+  const {db,live,account,shift,partyId,advance,send,view}=table(t);
+  const act=(type,payload)=>live.handleCommand(account,{type,shiftId:shift,id:randomUUID(),payload});
+  const seat=seated=>act("guest.seat",{partyId,seated});
+  assert.throws(()=>seat(false),/unavailable/);
+  advance();
+  const before=view();
+  seat(false);
+  assert.equal(view().awayFromTable,true);
+  assert.equal(view().takingOrder,false);
+  assert.throws(()=>send({course:"drink",id:"berry"}),/Return/);
+  assert.throws(()=>act("guest.sip",{}),/Return/);
+  const position=db.prepare("SELECT position_x x,position_y y FROM shift_presences WHERE character_id=?");
+  const door=position.get(account.characterId);
+  const move=db.prepare("UPDATE shift_presences SET position_x=?,position_y=? WHERE character_id=?");
+  move.run(0,0,account.characterId);
+  assert.throws(()=>seat(true),/Walk back/);
+  assert.equal(view().awayFromTable,true);
+  move.run(door.x,door.y,account.characterId);
+  seat(true);
+  assert.equal(view().awayFromTable,false);
+  assert.equal(view().admittedAt,before.admittedAt);
+  assert.equal(view().tableObjectId,before.tableObjectId);
+  assert.equal(view().revision,before.revision);
+  seat(false);
+  db.prepare("UPDATE parties SET created_at=created_at-3600001 WHERE id=?").run(partyId);
+  assert.throws(()=>seat(true),/unavailable|Join this shift/);
+  assert.equal(db.prepare("SELECT stage FROM dining_visits WHERE party_id=?").get(partyId).stage,"closed");
 });
 
 test("automatic ordering counts only time at the table and a late click cannot duplicate it",t=>{
@@ -210,7 +290,7 @@ test("the visitor's glass waits for clicks, survives a reconnect and freezes onl
   assert.equal(sip().sips,1);
 });
 
-test("brain freeze follows the diner across a refill but hot coffee does not cause it",t=>{
+test("brain freeze and hot coffee burns follow the diner until recovery and the cup cools",t=>{
   const {db,live,account,shift,partyId,view,order,advance}=table(t);
   const sip=()=>live.handleCommand(account,{type:"guest.sip",shiftId:shift,id:randomUUID(),payload:view().sip});
   const serve=options=>{
@@ -235,6 +315,15 @@ test("brain freeze follows the diner across a refill but hot coffee does not cau
     const result=sip();
     assert.equal(result.sips,i);
     assert.ok(result.drank && result.freezeUntil<Date.now());
+    if(i===1)assert.equal(result.burnUntil,undefined);
+    if(i===2){
+      assert.equal(result.burnUntil,Date.now()+10000);
+      assert.equal(sip().drank,false);
+      t.mock.timers.tick(10001);
+    }
+    if(i===3)t.mock.timers.tick(4001);
+    if(i===4)t.mock.timers.tick(300001);
+    if(i>2)assert.ok(result.burnUntil<Date.now());
   }
   order({skip:true});
   order({course:"check"});
@@ -265,7 +354,10 @@ test("an unserved visitor drink refunds the wallet once, even after a late greet
 test("unaffordable choices never commit. Voluntary departure releases the table and refunds an outstanding order once",t=>{
   const {db,live,account,shift,partyId,view,order,advance}=table(t);
   advance();
-  const item={course:"drink",id:"sunset"};
+  // This café has no well. Its guest and staff copies both substitute the
+  // zero-proof drink, including its own price, for the Sunset cocktail.
+  const item={course:"drink",id:"sunrise"};
+  assert.throws(()=>order({course:"drink",id:"sunset"}),/unavailable/);
   const balance=value=>db.prepare("UPDATE characters SET cash_cents=? WHERE id=?").run(value,account.characterId);
   balance(42);
   assert.throws(()=>order(item),/enough/);
@@ -273,7 +365,7 @@ test("unaffordable choices never commit. Voluntary departure releases the table 
   assert.equal(view().balance,42);
   balance(2000);
   order(item);
-  assert.equal(view().balance,800);
+  assert.equal(view().balance,1300);
   live.leave(account,shift);
   live.leave(account,shift);
   assert.equal(view().balance,2000);

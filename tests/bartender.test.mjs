@@ -60,6 +60,33 @@ for(const drink of drinks)test(`Bar recipe · ${drink.label} measures ${drink.st
   }
 });
 
+test("water temperature, steep time, tamp and measured extraction affect only brewed drinks",()=>{
+  const ticket={id:"brew",activity_id:"server-beverage-discovery",owner_role_id:"server",phase_index:0};
+  const trial=(id,temperature,slot="soda")=>visualChallenge(ticket,{drinkId:slot,menuId:"house",orderCents:1800,
+    board:{variations:{[slot]:id},prices:{}},servingDetails:temperature?{course:"drink",temperature}:undefined});
+  for(const [id,method] of [["black-tea","tea"],["mint-tea","tea"],["coffee","coffee"],["espresso","coffee"]]){
+    const c=trial(id);
+    assert.equal(c.brew.method,method);
+    const [slot,heat,technique,fill]=c.sequence;
+    const duration=fill+(c.brew.steepMs??0);
+    const judge=(values,elapsed=duration)=>judgeStep(c,values,elapsed,0);
+    assert.ok(judge(c.sequence).success);
+    assert.equal(matchPercent(c,c.sequence,judge(c.sequence)),100);
+    for(const inputs of [[slot,75,technique,fill],[slot,heat,10,fill],[slot,heat,technique,fill-500]]){
+      const result=judge(inputs);
+      assert.ok(!result.success && result.modifier<0);
+      assert.ok(matchPercent(c,inputs,result)<100);
+    }
+    assert.throws(()=>judge([0,fill]),{status:400});
+    assert.throws(()=>judge([0,101,technique,fill]),{status:400});
+    assert.throws(()=>judge(c.sequence,duration-251),{status:400});
+    if(method==="coffee")assert.throws(()=>judge([0,heat,101,fill]),{status:400});
+    if(method==="tea")assert.match(judge([0,heat,technique+500,fill],duration+500).outcome,/too long/);
+    if(id!=="espresso")assert.equal(trial(id,"cold").brew,undefined);
+  }
+  assert.equal(trial("latte","hot","berry").brew,undefined);
+});
+
 test("a legacy lime soda already on the mint recipe's last pour remains finishable",()=>{
   const ticket={id:"lime",activity_id:"server-beverage-discovery",owner_role_id:"server",phase_index:2};
   const old=visualChallenge(ticket,{menuId:"house",drinkId:"lime"});

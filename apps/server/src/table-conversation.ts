@@ -77,7 +77,7 @@ export function planTopping(person:Preferences,party:string,main:string,drink:st
     quantity=first.places.length;
     person.side=first.places[0]!.side;
   }
-  for(const slot of [plan.pair?"":plan.starter,plan.refill,plan.dessert,plan.after])
+  for(const slot of [plan.pair?"":plan.starter,plan.refill,plan.dessert,plan.after,...(plan.rounds??[]).map(r=>r.slot)])
     if(slot)remaining-=menuPrice(slot,person.board);
   const slots:[VisitCourse,string][]=[["drink",drink],["starter",plan.starter],["dessert",plan.dessert]];
   if(quantity===1)slots.push(["main",main],["side",person.side]);

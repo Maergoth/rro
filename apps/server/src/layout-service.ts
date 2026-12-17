@@ -1,6 +1,7 @@
 import {amenities,facilitiesRecorded,furnishFacilities} from "./facilities.js";
 import {applyVenueRooms,venueRooms} from "./venue-rooms.js";
 import {equipmentShop,purchaseEquipment} from "./equipment.js";
+import {barSections} from "./dining-tables.js";
 import {trimDrawer} from "./drawers.js";
 import {prepCounters,ranked,rarity} from "./equipment-ranks.js";
 import {physicalPlan,readShell,serviceShell} from "./floor-shell.js";
@@ -233,6 +234,7 @@ function furnish(db:Database,restaurantId:string,now:number,existing=false,plan=
     for(const [sku] of plan.objects){
       let index=retained.findIndex(o=>o.definition_id===(sku==="dish-machine-high-temp"?"dish-machine":sku));
       if(index<0 && sku==="service-station")index=retained.findIndex(o=>o.definition_id==="espresso");
+      if(index<0 && sku==="bar-pair")index=retained.findIndex(o=>o.definition_id==="table-two");
       old.push(index<0?"":String(retained.splice(index,1)[0]!.id));
     }
     if(retained.length)throw new Error("Missing placement for an existing fixture at "+restaurantId);
@@ -247,7 +249,8 @@ function furnish(db:Database,restaurantId:string,now:number,existing=false,plan=
   if(format)db.prepare("INSERT OR IGNORE INTO application_meta(key,value) VALUES(?,'1')").run("hall-kitchen-v2/"+restaurantId);
   if(format)db.prepare("INSERT OR IGNORE INTO application_meta(key,value) VALUES(?,'1')").run("hall-dining-v1/"+restaurantId);
   if(format && venueBar(format.cuisine))
-    db.prepare("INSERT OR IGNORE INTO application_meta(key,value) VALUES(?,'1')").run("hall-bar-v1/"+restaurantId);
+    db.prepare("INSERT OR IGNORE INTO application_meta(key,value) VALUES(?,'1'),(?,'1')")
+      .run("hall-bar-v1/"+restaurantId,"hall-seats-v1/"+restaurantId);
   if(!existing)db.prepare("INSERT OR IGNORE INTO application_meta(key,value) VALUES(?,'1'),(?,'1')")
     .run("dining-room-v3/"+restaurantId,"kitchen-v4/"+restaurantId);
 }
@@ -269,7 +272,7 @@ function refitHall(db:Database,id:string,format:VenueFormat,concept:string,style
   if(tiles?.n!==format.width*format.height || tiles.stamps!==1 ||
     walls?.n!==2*format.width+3*format.height+8 || walls.stamps!==1)return;
   // The bar adds a new fixture rather than trading away an existing station.
-  const next=roomPlan(concept,style,format,true).objects.filter(([sku])=>sku!=="bar-well");
+  const next=roomPlan(concept,style,format,true,true).objects.filter(([sku])=>sku!=="bar-well");
   const replacements=next.filter(p=>!furniture.some(o=>at(o,p)));
   const moving=furniture.filter(o=>!next.some(p=>at(o,p)));
   const changes=replacements.map(([sku,x,y,r])=>{
@@ -284,7 +287,7 @@ function refitHall(db:Database,id:string,format:VenueFormat,concept:string,style
     for(const {sku,x,y,r,objectId} of changes)move.run(sku,x,y,r,now,String(objectId));
     for(const o of moving)db.prepare("DELETE FROM object_instances WHERE id=?").run(String(o.id));
     applyVenueRooms(db,id,now,format);
-    db.prepare("DELETE FROM application_meta WHERE key=?").run("hall-bar-v1/"+id);
+    db.prepare("DELETE FROM application_meta WHERE key IN (?,?)").run("hall-bar-v1/"+id,"hall-seats-v1/"+id);
     db.prepare("DELETE FROM application_meta WHERE key=?").run("hall-dining-v1/"+id);
     db.prepare("INSERT INTO application_meta(key,value) VALUES(?,'1')").run(key);
   });
@@ -298,7 +301,8 @@ function refitBar(db:Database,id:string,format:VenueFormat,concept:string,style:
      db.prepare("SELECT 1 FROM service_shifts WHERE restaurant_id=? AND state<>'closed' LIMIT 1").get(id) ||
      !db.prepare("SELECT 1 FROM application_meta WHERE key=?").get("hall-kitchen-v2/"+id))return;
   const prior=!db.prepare("SELECT 1 FROM application_meta WHERE key=?").get("hall-dining-v1/"+id);
-  const plan=roomPlan(concept,style,format,prior).objects;
+  const priorBar=!db.prepare("SELECT 1 FROM application_meta WHERE key=?").get("hall-seats-v1/"+id);
+  const plan=roomPlan(concept,style,format,prior,priorBar).objects;
   const [,x,y,r]=plan.find(([sku])=>sku==="bar-well")!;
   const fixed=db.prepare("SELECT * FROM object_instances WHERE restaurant_id=? AND id NOT GLOB 'pos_*'").all(id);
   if(fixed.length!==plan.length-1 || fixed.some(o=>o.equipment_rank!==1 || o.primary_color || o.secondary_color ||
@@ -316,13 +320,16 @@ function refitBar(db:Database,id:string,format:VenueFormat,concept:string,style:
   });
 }
 
-// Only exchange benches on the original floor between shifts. Preserve the
+// Only exchange seating on the original floor between shifts. Preserve the
 // object IDs used by table history and never replace an edited or ranked set.
 function refitDining(db:Database,registry:ContentRegistry,id:string,format:VenueFormat,concept:string,style:string){
-  const key="hall-dining-v1/"+id;
-  if(db.prepare("SELECT 1 FROM application_meta WHERE key=?").get(key) ||
+  const key="hall-dining-v1/"+id,seats="hall-seats-v1/"+id;
+  const versions=db.prepare("SELECT key FROM application_meta WHERE key IN (?,?)").all(key,seats);
+  const priorDining=!versions.some(v=>v.key===key);
+  const priorBar=venueBar(format.cuisine) && !versions.some(v=>v.key===seats);
+  if((!priorDining && !priorBar) ||
     db.prepare("SELECT 1 FROM service_shifts WHERE restaurant_id=? AND state<>'closed' LIMIT 1").get(id))return;
-  const prior=roomPlan(concept,style,format,true).objects;
+  const prior=roomPlan(concept,style,format,priorDining,priorBar).objects;
   const next=roomPlan(concept,style,format).objects;
   const fixed=db.prepare("SELECT * FROM object_instances WHERE restaurant_id=? AND id NOT GLOB 'pos_*'").all(id);
   if(fixed.length!==prior.length || fixed.some(o=>o.equipment_rank!==1 || o.primary_color || o.secondary_color))return;
@@ -330,21 +337,24 @@ function refitDining(db:Database,registry:ContentRegistry,id:string,format:Venue
     AND grid_x BETWEEN ? AND ? AND grid_y BETWEEN ? AND ?`);
   const obstruction=db.prepare(`SELECT 1 FROM wall_edges WHERE restaurant_id=? AND grid_x BETWEEN ? AND ? AND grid_y BETWEEN ? AND ?
     UNION ALL SELECT 1 FROM object_instances WHERE restaurant_id=? AND id GLOB 'pos_*' AND grid_x BETWEEN ? AND ? AND grid_y BETWEEN ? AND ?`);
-  const changes:{replacement:string,px:number,py:number,id:string}[]=[];
+  const changes:{replacement:string,px:number,py:number,rotation:number,id:string}[]=[];
   for(const [i,[sku,x,y,r]] of prior.entries()){
     const old=fixed.find(o=>o.definition_id===sku && o.grid_x===x && o.grid_y===y && o.rotation===r);
     if(!old)return;
-    const [replacement,px,py]=next[i]!;
-    if(replacement===sku)continue;
+    const [replacement,px,py,rotation]=next[i]!;
+    if(replacement===sku && px===x && py===y && rotation===r)continue;
     const {width,height}=registry.furnitureById.get(replacement)!;
-    const bounds=[id,px,px+width-1,py,py+height-1];
-    if(clear.get(...bounds)?.n!==width*height || obstruction.get(...bounds,...bounds))return;
-    changes.push({replacement,px,py,id:String(old.id)});
+    const aisle=barSections.has(replacement)?1:0;
+    const bounds=[id,px,px+width-1,py-aisle,py+height-1+aisle];
+    if(clear.get(...bounds)?.n!==width*(height+aisle*2) || obstruction.get(...bounds,...bounds))return;
+    changes.push({replacement,px,py,rotation,id:String(old.id)});
   }
   transaction(db,()=>{
-    const move=db.prepare("UPDATE object_instances SET definition_id=?,grid_x=?,grid_y=?,updated_at=? WHERE id=?");
-    for(const c of changes)move.run(c.replacement,c.px,c.py,Date.now(),c.id);
-    db.prepare("INSERT INTO application_meta(key,value) VALUES(?,'1')").run(key);
+    const move=db.prepare("UPDATE object_instances SET definition_id=?,grid_x=?,grid_y=?,rotation=?,updated_at=? WHERE id=?");
+    for(const c of changes)move.run(c.replacement,c.px,c.py,c.rotation,Date.now(),c.id);
+    const stamp=db.prepare("INSERT OR IGNORE INTO application_meta(key,value) VALUES(?,'1')");
+    if(priorDining)stamp.run(key);
+    if(priorBar)stamp.run(seats);
   });
 }
 
@@ -713,7 +723,7 @@ export function upsertWall(db: Database, registry: ContentRegistry, account: Aut
   const costCents=style.costCents*sections.length;
   if (restaurant.treasury_cents < costCents) throw new ApiError(409, "Restaurant treasury cannot cover this wall purchase.");
   const now = Date.now();
-  transaction(db, () => {
+  return transaction(db, () => {
     const put=db.prepare(`INSERT INTO wall_edges (id, restaurant_id, grid_x, grid_y, edge, wall_style_id, opening_type, rotation, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(restaurant_id, grid_x, grid_y, edge) DO UPDATE SET wall_style_id = excluded.wall_style_id, opening_type = excluded.opening_type, rotation = excluded.rotation, updated_at = excluded.updated_at`);
@@ -721,8 +731,10 @@ export function upsertWall(db: Database, registry: ContentRegistry, account: Aut
     db.prepare("UPDATE restaurants SET treasury_cents = treasury_cents - ? WHERE id = ?").run(costCents, restaurantId);
     db.prepare("INSERT INTO ledger_entries (id, restaurant_id, character_id, category, amount_cents, reference_type, reference_id, created_at) VALUES (?, ?, ?, 'construction', ?, 'wall', ?, ?)")
       .run(newId("ledger"), restaurantId, account.characterId, -costCents, styleId, now);
+    const layout=getLayout(db,registry,restaurantId);
+    assertBarSeating(layout);
+    return {costCents,changed:sections.length,layout};
   });
-  return { costCents, changed:sections.length, layout: getLayout(db, registry, restaurantId) };
 }
 
 export function placeObject(db: Database, registry: ContentRegistry, account: AuthenticatedAccount, restaurantId: string, body: Record<string, unknown>): Record<string, unknown> {
@@ -734,7 +746,7 @@ export function placeObject(db: Database, registry: ContentRegistry, account: Au
   const rotation = normalizeRotation(body.rotation);
   const id = newId("object");
   const now = Date.now();
-  const costCents=transaction(db, () => {
+  return transaction(db, () => {
     const limit=objectLimit(restaurant.build_width,restaurant.build_height);
     if(Number(db.prepare("SELECT count(*) AS n FROM object_instances WHERE restaurant_id=?").get(restaurantId)!.n)>=limit)
       throw new ApiError(409,"This building holds up to "+limit+" indoor pieces. Expand or remove a piece first.");
@@ -751,9 +763,10 @@ export function placeObject(db: Database, registry: ContentRegistry, account: Au
     db.prepare("UPDATE restaurants SET treasury_cents = treasury_cents - ? WHERE id = ?").run(costCents, restaurantId);
     db.prepare("INSERT INTO ledger_entries (id, restaurant_id, character_id, category, amount_cents, reference_type, reference_id, created_at) VALUES (?, ?, ?, 'furniture', ?, 'object', ?, ?)")
       .run(newId("ledger"), restaurantId, account.characterId, -costCents, id, now);
-    return costCents;
+    const layout=getLayout(db,registry,restaurantId);
+    assertBarSeating(layout);
+    return {id,costCents,layout};
   });
-  return { id, costCents, layout: getLayout(db, registry, restaurantId) };
 }
 
 function assertTableEmpty(db: Database, objectId: string) {
@@ -764,6 +777,14 @@ function assertTableEmpty(db: Database, objectId: string) {
     JOIN service_shifts s ON s.id=p.service_shift_id WHERE t.object_id=? AND s.state='open'
     AND p.departed_at IS NULL AND p.state<>'walked-out' LIMIT 1`).get(objectId))
     throw new ApiError(409,"Wait for the guests to leave before changing this table.");
+}
+
+// Use the same access graph as the host. Do this before committing any
+// purchase, sale or rearrangement that could strand stools or seal the aisle.
+function assertBarSeating(layout:Record<string,unknown>){
+  const checklist=layout.openingChecklist as ReturnType<typeof openingChecklist>;
+  const seats=checklist.items.find(i=>i.id==="bar-seating");
+  if(seats?.fix)throw new ApiError(409,"Bar seating must connect end to end with a well, face the same way and have clear aisles.");
 }
 
 // Waiting drinks have no well assigned yet. Keep one reachable, including its pickup aisle.
@@ -791,6 +812,7 @@ export function moveObject(db: Database, registry: ContentRegistry, account: Aut
   return transaction(db,()=>{
     db.prepare("UPDATE object_instances SET grid_x = ?, grid_y = ?, rotation = ?, updated_at = ? WHERE id = ?").run(x, y, rotation, Date.now(), objectId);
     const layout=getLayout(db,registry,restaurantId);
+    assertBarSeating(layout);
     if(definition.id==="bar-well")assertBarCoverage(db,restaurantId,layout);
     return {id:objectId,layout};
   });
@@ -830,6 +852,7 @@ export function upgradeObject(db:Database,reg:ContentRegistry,account:Authentica
     db.prepare("UPDATE object_instances SET equipment_rank=?,wear=0,state='operational',updated_at=? WHERE id=?").run(rank,now,objectId);
     db.prepare(`INSERT INTO ledger_entries(id,restaurant_id,character_id,category,amount_cents,reference_type,reference_id,created_at)
       VALUES(?,?,?,'furniture',?,'object',?,?)`).run(newId("ledger"),house,account.characterId,-costCents,objectId,now);
+    if(current.width!==definition.width || current.height!==definition.height)assertBarSeating(getLayout(db,reg,house));
   });
 }
 
@@ -865,6 +888,7 @@ export function sellObject(db: Database, registry: ContentRegistry, account: Aut
     if(object.drawer_kind)trimDrawer(db,restaurantId,object.drawer_kind);
     db.prepare("UPDATE restaurants SET treasury_cents = treasury_cents + ? WHERE id = ?").run(refund, restaurantId);
     const layout=getLayout(db,registry,restaurantId);
+    if(definition?.id==="bar-well" || barSections.has(String(object.definition_id)))assertBarSeating(layout);
     if(definition?.id==="bar-well")assertBarCoverage(db,restaurantId,layout);
     return {refundCents:refund,layout};
   });

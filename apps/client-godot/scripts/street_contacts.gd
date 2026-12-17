@@ -33,9 +33,11 @@ func group(actors:Array[Dictionary],walking:bool) -> bool:
 		return true
 	return false
 
-func contact(view,next:Vector2,angle:float) -> String:
+func contact(view,next:Vector2,angle:float,spawning:=false) -> String:
 	obstacle_speed=0.
-	previous=view.position_2d
+	# A test-drive handoff crosses the curb in one step. There is no
+	# retreat direction yet, so reject even traffic approaching from behind.
+	previous=next if spawning else view.position_2d
 	at=next
 	half_length=view.car_length*.48
 	half_width=view.car_width*.48

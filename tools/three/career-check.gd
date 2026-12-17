@@ -738,7 +738,7 @@ func run() -> void:
 	assert(game.career_view.team_room.duty_buttons.is_empty() and not game.career_view.team_room.ready_button)
 	game.career_view.team_room.open_button.pressed.emit()
 	if not await check(func():return is_instance_valid(game.travel.street),"crew commute"):return
-	game.travel.street.skip()
+	preload("board-trip.gd").skip(game.travel)
 	if not await check(func():return is_instance_valid(game.career_view) and is_instance_valid(game.career_view.team_room) and is_instance_valid(game.career_view.team_room.ready_button),"ready check"):return
 	var crew_room=game.career_view.team_room
 	if not await check(func():return not crew_room.wage_loading,"crew wages"):return
@@ -856,6 +856,17 @@ func check_loot(worked: String) -> bool:
 		return false
 	var before: int=game.bootstrap.character.cashCents
 	screen.loot_card.later.pressed.emit()
+	if screen.curb_report:
+		await process_frame
+		await process_frame
+		assert(is_instance_valid(screen.sheet) and game.travel.report==screen)
+		screen.controls.done.pressed.emit()
+		await process_frame
+		await process_frame
+		assert(game.travel.street and not game.travel.street.driving and not game.travel.street.frozen)
+		game.travel.cancel()
+		if not await check(func():return is_instance_valid(game.career_view) and game.career_view.controls.has("loot"),"gear dashboard"):return false
+		screen=game.career_view
 	if is_instance_valid(screen.sheet) or not screen.controls.loot.visible or game.bootstrap.character.cashCents!=before:
 		push_error("Closing the recap must keep the offers and cash")
 		return false

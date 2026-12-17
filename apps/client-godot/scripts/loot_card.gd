@@ -134,7 +134,7 @@ func display() -> void:
 		if remaining:
 			decline=screen.button(footer,Rect2(0,162,298,58),"Next offer   ·   %d left"%remaining,next_open,screen.LIME)
 		else:decline=screen.button(footer,Rect2(0,162,298,58),"Done",screen.dismiss,screen.PALE)
-		if purchased:buy=screen.button(footer,Rect2(311,162,283,58),"Open work gear",screen.dismiss.bind(true),screen.PALE if remaining else screen.LIME,screen.BLUE,19)
+		if purchased and not screen.get("curb_report"):buy=screen.button(footer,Rect2(311,162,283,58),"Open work gear",screen.dismiss.bind(true),screen.PALE if remaining else screen.LIME,screen.BLUE,19)
 		else:decline.size.x=594
 	else:
 		var copies: int=offer.ownedQuantity
@@ -181,7 +181,7 @@ func receipt(ok: bool,body: Dictionary,_code: int) -> void:
 	screen.data.lootOffers=body.lootOffers
 	screen.data.loot=body.lootOffers.front() if body.lootOffers else null
 	screen.data.character.cashCents=cash
-	screen.controls.shared_cash.text=screen.money(cash)
+	if screen.controls.has("shared_cash"):screen.controls.shared_cash.text=screen.money(cash)
 	screen.data.inventory=body.inventory
 	# Another offer for the same item is valid and must show its new quantity.
 	for pending in body.lootOffers:

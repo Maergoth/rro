@@ -17,7 +17,6 @@ var crew: Dictionary={}
 var feedback: Label
 var hours: SpinBox
 var prep_note: Label
-var code: LineEdit
 var role:="server"
 var waiting:=false
 var pending:=false
@@ -207,22 +206,13 @@ func intro() -> void:
 	var left=ui.panel(roster,Rect2(44,118,626,500),Color("e0f8f3"),33)
 	ui.mark(left,38,34,76,"owner",LIME,BLUE)
 	ui.label(left,Rect2(37,127,550,58),"Start a restaurant together",32,BLUE,850)
-	paragraph(left,37,197,543,"Create the crew and share your code. Choose a property when you're ready. You alone own the business, sign the loan and set opening days.")
+	paragraph(left,37,197,543,"Choose a property when you're ready. You keep the business, sign the loan and set opening days. Press G at home to invite people who are there.")
 	create_button=ui.button(left,Rect2(38,385,550,68),"Create crew",post.bind("create"),LIME,BLUE,22)
 	var right=ui.panel(roster,Rect2(692,118,635,500),PALE,33)
 	ui.mark(right,38,34,76,"player",TEAL,BLUE)
 	ui.label(right,Rect2(37,127,550,58),"Join friends",32,BLUE,850)
-	paragraph(right,37,193,544,"Enter the owner's code in the same world. You keep your own money, skills and gear.")
-	code=LineEdit.new()
-	right.add_child(code)
-	code.position=Vector2(38,294)
-	code.size=Vector2(554,61)
-	code.placeholder_text="10-character invite code"
-	code.alignment=HORIZONTAL_ALIGNMENT_CENTER
-	code.max_length=10
-	code.add_theme_font_size_override("font_size",24)
-	ui.button(right,Rect2(38,385,554,68),"Join crew",func():post("join",{"invite":code.text}),TEAL,BLUE,22)
-	feedback.text="Five friends can start together. NPCs cover any missing duties. A crew can have up to ten people."
+	paragraph(right,37,193,544,"Meet at someone’s home. Press G to join their crew, then take your own vehicle or share an open seat at the curb.")
+	ui.button(right,Rect2(38,385,554,68),"Back",close,TEAL,BLUE,22)
 
 func paragraph(parent,x: int,y: int,w: int,value: String) -> void:
 	var t=ui.label(parent,Rect2(x,y,w,151),value,21,MID,590)
@@ -285,9 +275,6 @@ func draw_team() -> void:
 	var house=crew.house
 	var act: bool=house!=null and house.shiftId!=null
 	var away: bool=house!=null and not crew.ready and not can_take_seat()
-	if crew.leader:
-		var invite=ui.button(roster,Rect2(377,31,336,54),"Invite   "+crew.invite,copy_code,PALE,BLUE,18)
-		invite.tooltip_text="Copy your crew code"
 	var left=ui.panel(roster,Rect2(43,106,648,527),PALE,32)
 	ui.label(left,Rect2(24,10,432,53),house.name if house else "Choosing a property",24,BLUE,820)
 	if titleholder:menu_button=ui.button(left,Rect2(466,11,162,49),"Edit menu",ui.game.open_menu.bind(house.id),TEAL,BLUE,17)
@@ -397,10 +384,6 @@ func leave() -> void:
 		leaving=false
 		post("leave",{"confirm":true})
 
-func copy_code() -> void:
-	DisplayServer.clipboard_set(crew.invite)
-	feedback.text="Crew code copied. Share it only with the friends you want in your group."
-
 func ready() -> void:
 	if not at_door or not can_take_seat():return
 	post("ready",{"roleId":role,"house":crew.house.id})
@@ -472,6 +455,10 @@ func update_wages() -> void:
 	for id in wage_labels:
 		var label: Label=wage_labels[id]
 		label.text=ui.money(rates[id])+"/hr"+(" + tips" if id=="server" else "") if rates.has(id) else "…"
+		if id=="bartender" and rates.has(id) and wage_policy.has("barShareBp"):
+			label.text+=" + %s%%"%String.num(wage_policy.barShareBp*.01,2)
+			label.add_theme_font_size_override("font_size",16)
+			duty_buttons[id].tooltip_text="Earn a share of the net sales of drinks you mix."
 	if is_instance_valid(open_button):open_button.disabled=not rates.has(role) or (role=="bartender" and not wage_policy.get("barWells",0))
 	var locked: bool=wage_policy.get("locked",false)
 	wage_button.visible=titleholder or (not wage_loading and not rates)

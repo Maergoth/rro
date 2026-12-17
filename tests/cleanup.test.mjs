@@ -1,5 +1,5 @@
 import { addCovers } from "../dist/server/cleanup.js";
-import { visualAnswer } from "./visual-inputs.mjs";
+import { visualAnswer, pourTime } from "./visual-inputs.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
@@ -48,7 +48,7 @@ function kitchen(t,now=Date.UTC(2027,0,7,18)) {
       if(!wrong)t.mock.timers.tick(Math.ceil(c.target*panScale));
       return send(who,"kitchen.turn",{...payload,rotation:visualAnswer(c)[1]});
     }
-    if(c.kind==="pour")t.mock.timers.tick(c.target);
+    if(c.kind==="pour")t.mock.timers.tick(pourTime(c));
     const inputs=visualAnswer(c);
     const options=["dispatch","reset"].includes(c.kind)?5:3;
     return send(who,"task.action",{taskId,phase:task.phaseIndex,inputs:wrong && !c.stains?inputs.map(x=>(x+1)%options):inputs});
@@ -65,6 +65,22 @@ function kitchen(t,now=Date.UTC(2027,0,7,18)) {
   const tick=ms=>{t.mock.timers.tick(ms);live.tick()};
   return {serve,db,live,id,house,owner,sessionToken,join,hire,claim,act,play,read,send,post,tick,money};
 }
+
+test("a deferred POS order leaves hands free for the mop without releasing the table",t=>{
+  const {db,live,id,owner,join,send}=kitchen(t);
+  join(owner,"server");
+  const pending=live.createTask(id,"server-contextual-greeting",null,null,{});
+  const worker=owner.characterId;
+  db.prepare("UPDATE shift_presences SET position_x=16.5,position_y=5.5 WHERE service_shift_id=? AND character_id=?").run(id,worker);
+  db.prepare("UPDATE service_tasks SET claimed_by_character_id=?,state='claimed',phase_index=1 WHERE id=?").run(worker,pending);
+  const mop=operation=>send(owner,"floor.tool",{operation,tool:"mop"});
+  assert.throws(()=>mop("take"),/release your task/);
+  db.prepare("UPDATE service_tasks SET context_json=json_set(context_json,'$.deferredOrder',1) WHERE id=?").run(pending);
+  mop("take");
+  assert.equal(db.prepare("SELECT tool FROM floor_tools WHERE worker=?").get(worker).tool,"mop");
+  mop("return");
+  assert.equal(db.prepare("SELECT claimed_by_character_id FROM service_tasks WHERE id=? AND state='claimed'").get(pending).claimed_by_character_id,worker);
+});
 
 test("covers and cooking generate dirty items without inventing spills or repairs. A dish is only cleared once",t=>{
   const {serve,live,id,owner,join,read,play,hire}=kitchen(t);

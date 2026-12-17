@@ -17,7 +17,16 @@ for(const shape of ["round","square"]){
   }
 }
 export const diningSetIds=new Set(diningSets.map(d=>d.id));
-export const crewTables=new Set(["table-two","table-four","booth","banquette",...diningSetIds]);
+// Bar sections snap into the same two-cell-deep run as a well. Extra
+// width at higher ranks would pull apart both the joints and the stools.
+export const barModules:FurnitureDefinition[]=[1,2].map(seats=>({
+  id:seats===1?"bar-seat":"bar-pair",name:seats===1?"Bar counter · one stool":"Bar counter · two stools",
+  category:"Dining",style:"Heritage",costCents:seats===1?42000:68000,width:seats+1,height:2,
+  symbol:String(seats),tags:["bar"],stats:{seats,ambience:2,comfort:1},
+  durability:85,wearPerShift:.2,repairCostCents:seats===1?9200:14900
+}));
+export const barSections=new Set(barModules.map(d=>d.id));
+export const crewTables=new Set(["table-two","table-four","booth","banquette",...diningSetIds,...barSections]);
 
 // In local east, south, west, north order. With two chairs along an
 // edge the server stands between them. With one chair use the corners.

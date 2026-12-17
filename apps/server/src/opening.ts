@@ -1,4 +1,5 @@
 import {canHeat} from "./burners.js";
+import {barSections} from "./dining-tables.js";
 import type {ContentRegistry} from "./content.js";
 import {dishPitModel} from "./dish-machine.js";
 import {prepCounters} from "./equipment-ranks.js";
@@ -78,6 +79,14 @@ export function openingChecklist(db:Database,reg:ContentRegistry,house:string,pl
     access.interactionPoints[o.id+":pickup"]?.length);
   add("bar","Cocktail bar & blender","Mix drinks at the bottles. Leave the opposite side clear for pickup.",
     ["bar-well"],"optional",bars.length);
+  const sections=plan.objects.filter(o=>barSections.has(o.definitionId));
+  if(sections.length){
+    const missing=sections.find(o=>!access?.interactionPoints[o.id]?.length);
+    items.push({id:"bar-seating",label:"Bar seating",level:"optional",definitionIds:[...barSections],
+      have:sections.filter(o=>access?.interactionPoints[o.id]?.length).length,need:sections.length,
+      detail:"Match the well’s direction, connect the ends and leave both aisles clear.",
+      ...(missing?{fix:{id:missing.id,issue:"access" as const}}:{})});
+  }
   add("oven","Convection oven","Bake sides on separate racks to free up the grill.",["convection-oven"],"optional");
   add("decor","Decor","Plants, prints and lighting improve the room.",all.filter(i=>i.category==="Decor").map(i=>i.id),"optional");
   return {ready:items.every(i=>i.level!=="required" || i.have>=i.need),items};

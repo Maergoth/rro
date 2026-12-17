@@ -1,3 +1,4 @@
+import {barSections} from "./dining-tables.js";
 import type {ContentRegistry} from "./content.js";
 import {ApiError,type Database} from "./types.js";
 import {midnight,worldDate,dateLabel} from "./calendar.js";
@@ -109,6 +110,15 @@ function placeTerminal(layout:Layout,reg:ContentRegistry,anchor:string,occupied:
   if(!counter)return;
   const dock=amenities(layout,reg).janitorDock;
   const clear=new Set<number>();
+  // Keep the included terminal out of the guest aisle and leave room to
+  // extend either end by a two-stool section plus its aisles.
+  for(const {def,x,y,w,h,turn} of fixtures){
+    if(!barSections.has(def.id) && def.id!=="bar-well")continue;
+    const dx=turn%2?1:3,dy=turn%2?3:1;
+    for(let cy=y-dy;cy<y+h+dy;cy++)for(let cx=x-dx;cx<x+w+dx;cx++){
+      if(cx>=0 && cx<width && cy>=0 && cy<access.height)clear.add(index(cx,cy));
+    }
+  }
   for(const wall of plan.walls){
     if(!["door","arch","service-door"].includes(wall.openingType))continue;
     const [dx,dy]=faces[sides.indexOf(wall.edge)]!;

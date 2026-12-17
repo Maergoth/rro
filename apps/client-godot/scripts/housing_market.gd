@@ -45,6 +45,7 @@ var exterior
 var returning_to_visits:=false
 var arrived_from_street:=false
 var show_directory:=false
+var remote_shop:=false
 const AREAS:={"city":"City","suburb":"Suburbs","country":"Country"}
 
 func setup(host,region:String) -> void:
@@ -159,7 +160,7 @@ func show_page(section:String) -> void:
 	ui.label(funds,Rect2(125,6,178,52),cash(state.cashCents),22,WHITE,830,RIGHT)
 	if tab=="market":
 		var invites:int=game.bootstrap.get("homeInvites",0)
-		controls.visits=ui.button(page,Rect2(690,32,151,56),"      Visits"+("  %d"%invites if invites else ""),open_visits,GOLD if invites else WHITE,INK,18,"crew")
+		if not remote_shop:controls.visits=ui.button(page,Rect2(690,32,151,56),"      Visits"+("  %d"%invites if invites else ""),open_visits,GOLD if invites else WHITE,INK,18,"crew")
 		controls.storage=ui.button(page,Rect2(855,32,194,56),"      Storage   %d"%state.inventory.size(),show_page.bind("storage"),WHITE,INK,18,"bag")
 		controls.activity=ui.button(page,Rect2(1064,32,152,56),"      Activity",show_page.bind("activity"),WHITE,INK,18,"clock")
 		comparison()
@@ -297,9 +298,10 @@ func residence() -> void:
 	var bonuses:="     ".join(names) if names else "Place furniture to improve your stats at work."
 	line(details,Rect2(37,379,615,57),bonuses,18,SEA)
 	line(details,Rect2(37,435,615,59),"Only your character gets these bonuses. They last while the furniture is placed, even when you leave home.",17)
-	controls.visit=ui.button(details,Rect2(33,503,176,60),"Visit home",choose_route.bind(home,game.bootstrap.character.id,enter.bind(false)),PALE,INK,19)
-	controls.exterior=ui.button(details,Rect2(222,503,170,60),"Landscape" if rental else "Exterior",open_exterior,PALE,INK,19)
-	controls.build=ui.button(details,Rect2(405,503,251,60),"Furniture & floors" if rental else "Build & furnish",enter.bind(true),LIME,INK,19)
+	if not remote_shop:
+		controls.visit=ui.button(details,Rect2(33,503,176,60),"Visit home",choose_route.bind(home,game.bootstrap.character.id,enter.bind(false)),PALE,INK,19)
+		controls.exterior=ui.button(details,Rect2(222,503,170,60),"Landscape" if rental else "Exterior",open_exterior,PALE,INK,19)
+		controls.build=ui.button(details,Rect2(405,503,251,60),"Furniture & floors" if rental else "Build & furnish",enter.bind(true),LIME,INK,19)
 	if rental:
 		var next:="Next rent   %s   ·   %s at midnight (New York)"%[cash(home.rentCents),date(home.nextRentAt)]
 		ui.label(details,Rect2(37,573,613,41),next,17,CORAL if home.rentCents>state.cashCents else MID,710)

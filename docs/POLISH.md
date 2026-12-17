@@ -2,6 +2,31 @@
 
 Updated December 17, 2026. Start with the closest view that a player can reach. Check day and night, both graphics paths, clipping and frame cost. Keep cosmetic work local to the active area.
 
+## Service and travel playtest · December 17
+
+The older backlog remains paused. These items came from the current playtest.
+
+- [x] Add modular single and paired seats to the bar, with staff and guest aisles, service, menu placement, installed price, editor validation and stock hall upgrade.
+- [x] Print and sound real bar orders, clear paper on the last ticket and hide time guidance without training. Read the physical menu at the host stand.
+- [x] Remove Risky / Controlled and critical rolls. Fix deferred orders blocking cleaning and require staff to fetch a mop.
+- [x] Verify drink variety, order readiness, extra drinks with food, mixed trays and coffee and tea service.
+- [x] Settle the bartender share of net sales. Check Payroll, discounts and departures.
+- [x] Leave the restaurant at its curb. Check parked cars, skipping, the cursor and stale dealer destinations.
+- [x] Fit the radio into the dash. Verify lights, driver and passenger controls across the vehicle range.
+- [x] Connect district terrain, roads, custom pins and route planning. Vary buildings and restaurants. Check both sides of home windows.
+- [x] Browse housing and jobs from a vehicle, home computer, paper or handheld phone.
+- [x] Form parties at home. Offer a passenger seat with consent or travel independently.
+- [x] Purchase, place and play pool, darts and pinball at home and in restaurants. Check watcher entry, interrupted joins, disconnects and takeover.
+- [x] Let diners get up, come back, call a server, eat in portions and burn their mouth on hot drinks. Keep the one-hour limit.
+- [x] Give Escape a shared game menu, with separate confirmation before leaving. Keep the desktop pointer free during automated checks.
+
+### What to check next
+
+- Record visitor order-to-pour and pour-to-delivery times during a busy shift with staff covering other sections. The observed mint tea did arrive. The old sequence put a second greeting between ordering and preparation. The new service path records the greeting when the visitor orders and sends the drink to the work queue.
+- Compare the busiest venues before changing the second-round rate. Look separately at eligible adults, parties with children, menus, ingredient shortages, drinks actually served, and refunds. New venues draw on 13 regional menus. Existing menus and playlists stay as saved.
+- Profile larger spectator groups before extending the games. The local player owns physics. The server checks venue access, reach and the machine reservation. Only viewers who open that machine subscribe. While watched, poses sync up to six times per second. A new player starts a fresh game when the previous player leaves.
+- Use headless fixtures and disposable saves. The district paths are a simplified version of the source roads. Check narrow turns and parking again if changing tile scale, street widths or the road generator.
+
 ## Current pass
 
 - [x] Replace the angular garage bodies and block glass across 12 models and 72 trims. Keep the cabin, purchases, sizes, and steering pivots consistent across showroom, street and windows.

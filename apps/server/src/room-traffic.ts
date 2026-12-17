@@ -38,7 +38,7 @@ type Roster=Map<string,{row:Record<string,unknown>,appearance:string,motion:stri
 type State={kind:string;generation?:number;diningGeneration?:number;batch:boolean;lastLook:number};
 const reach=14;
 
-// A guest's movement row stays by the door. Use the actual table once
+// A seated guest's movement row may refer to the aisle. Use the actual table while
 // seated. No client-supplied observer list or position enters the relay.
 export function occupants(frame:Snapshot){
   const objects=(frame.layout.objects??[]) as {id:string,x:number,y:number,width?:number,height?:number}[];
@@ -46,7 +46,7 @@ export function occupants(frame:Snapshot){
   const seats=new Map(frame.parties.flatMap(p=>p.guestCharacterId && p.state!=="waiting"?
     [[String(p.guestCharacterId),byId.get(String(p.tableObjectId))] as const]:[]));
   return frame.presences.map(p=>{
-    const id=String(p.characterId),guest=p.kind==="guest",table=guest?seats.get(id):undefined;
+    const id=String(p.characterId),guest=p.kind==="guest",table=guest && !p.awayFromTable?seats.get(id):undefined;
     return {id,guest,seated:!!table,x:table?table.x+(table.width??1)/2:Number(p.x),
       y:table?table.y+(table.height??1)/2:Number(p.y)};
   });

@@ -360,11 +360,23 @@ func sit(drive_now:=false) -> void:
 
 func launch() -> void:
 	if not seated or testing or not street.safe_departure():return
+	# Pick a westbound gap on the same block, with braking space at both
+	# bumpers. A paused preview stays in the bay if the lane is full.
+	var start:=Vector2.INF
+	for offset in [8.,5.,11.,2.,-1.,-4.,-7.,-10.,-13.]:
+		var candidate:=entrance+Vector2(offset,-street.Route.LANE)
+		if street.contacts.contact(street,candidate,PI*.5,true):continue
+		if street.contacts.contact(street,candidate+Vector2.LEFT*1.8,PI*.5,true):continue
+		if street.contacts.contact(street,candidate+Vector2.RIGHT*1.8,PI*.5,true):continue
+		start=candidate
+		break
+	if not start.is_finite():
+		street.hud.tell("Wait for a gap in traffic")
+		return
 	cached_blocks=street.map_blocks.duplicate()
 	testing=true
 	street.camera_cut()
-	# Pull out westbound, in the right lane opposite the pickup curb.
-	street.position_2d=entrance+Vector2(8.,-1.7)
+	street.position_2d=start
 	street.yaw=PI*.5
 	street.orbit=0.
 	street.pitch=-.14

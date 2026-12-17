@@ -8,6 +8,7 @@ const Catalog=preload("res://scripts/home_catalog.gd")
 const Draft=preload("res://scripts/home_draft.gd")
 const Room=preload("res://scripts/home_room.gd")
 const Session=preload("res://scripts/home_session.gd")
+const GamePanel=preload("res://scripts/parlor.gd")
 const INK:=Color("103957")
 const PAPER:=Color("fbfeff")
 const LIME:=Color("beef69")
@@ -60,6 +61,7 @@ var closet:=preload("res://scripts/home_closet.gd").new()
 var action_hint:=""
 var admission:=""
 var session:Session
+var group_state:Dictionary={}
 var to_street:=false
 var end_message:=""
 var newer:={}
@@ -114,6 +116,7 @@ func setup(host,data:Dictionary,editing:bool,preview:=false,joined:Dictionary={}
 		add_child(session)
 		session.setup(self,joined)
 		if not guest:interactions.update_pantry()
+		hud.show()
 
 func read_local(channel:String) -> void:
 	if building or touring or pending or closet.active:return
@@ -124,6 +127,7 @@ func read_local(channel:String) -> void:
 	hud.hide()
 	game.read_local(channel,func():
 		if not guest:interactions.update_pantry()
+		hud.show()
 		capture())
 
 func header() -> void:
@@ -153,6 +157,8 @@ func header() -> void:
 		nav.rights=UI.text(hud,Rect2(1028,8,299,35),"",21,PAPER,780,HORIZONTAL_ALIGNMENT_RIGHT)
 	elif owner_id:
 		nav.visitors=Catalog.button(hud,Rect2(478,17,132,49),"Access",show_visitors)
+	if owner_id and not touring:
+		nav.group=Catalog.button(hud,Rect2(625,17,188,49),"Group up   G",group_up)
 
 func footer() -> void:
 	tools=UI.block(hud,Rect2(0,824,1600,76),INK)
@@ -230,11 +236,7 @@ func finish_build() -> void:
 
 func capture() -> void:
 	if not view.eye_view or pending or is_instance_valid(dialog):return
-	var window:=get_window()
-	if DisplayServer.get_name()!="headless":
-		var area:=Rect2i(DisplayServer.screen_get_position(window.current_screen),DisplayServer.screen_get_size(window.current_screen))
-		if not window.has_focus() or not area.has_point(window.position+window.size/2):return
-		Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
+	if not preload("res://scripts/pointer_capture.gd").capture(self):return
 	looking=true
 	hud.hide()
 	pointer=stage.size*.5
@@ -260,6 +262,13 @@ func _exit_tree() -> void:
 func show_visitors() -> void:
 	if not pending and not guest and not touring:manage_visits.emit()
 
+func group_up() -> void:
+	if pending or touring or building or not session or is_instance_valid(dialog):return
+	unlock()
+	dialog=preload("res://scripts/home_group.gd").new()
+	UI.place(self,dialog,Rect2(0,0,1600,900))
+	dialog.setup(self)
+
 func exit_to_street() -> void:
 	if pending or not owner_id or building or tool or hit:return
 	to_street=true
@@ -278,7 +287,7 @@ func permissions(allowed:bool,kind:String) -> void:
 	can_move=allowed
 	if not allowed:
 		building=false
-		if is_instance_valid(dialog):dismiss()
+		if is_instance_valid(dialog) and not dialog is GamePanel:dismiss()
 		cancel()
 		draft.setup(newer if newer else draft.state)
 		newer={}
@@ -297,7 +306,9 @@ func receive_layout(latest:Dictionary) -> void:
 		return
 	newer={}
 	if tool or hit:cancel()
-	if is_instance_valid(dialog) and not draft.dirty():dismiss()
+	# The cabinet lease checks the revised plan. A visitor's game can keep
+	# running across unrelated furniture edits and rearrangement permissions.
+	if is_instance_valid(dialog) and not dialog is GamePanel and not draft.dirty():dismiss()
 	refresh()
 	say("Home updated.")
 
@@ -327,7 +338,8 @@ func back() -> void:
 	Catalog.button(box,Rect2(320,149,281,54),"Keep editing",dismiss,LIME).grab_focus()
 
 func dismiss() -> void:
-	dialog.queue_free()
+	if dialog is GamePanel:dialog.close()
+	else:dialog.queue_free()
 	dialog=null
 	to_street=false
 
@@ -423,6 +435,7 @@ func update_controls() -> void:
 	tip.size.x=1176-tip.position.x
 	nav.build.visible=can_move and not building
 	nav.view.visible=building or touring
+	if nav.has("group"):nav.group.visible=not building
 	catalog.visible=building and not guest
 	for item in [nav.undo,nav.redo,nav.save,controls.rotate,controls.cancel]:item.visible=building
 	controls.store.visible=building and not guest
@@ -648,7 +661,7 @@ func _input(event:InputEvent) -> void:
 	if not is_visible_in_tree() or not draft.state or is_queued_for_deletion():return
 	# The account notebook is a separate full-screen overlay. Do not let
 	# typing notes rotate a piece or move the first-person camera.
-	if game is Node and (is_instance_valid(game.get("notebook")) or is_instance_valid(game.get("directory_view"))):return
+	if game is Node and (is_instance_valid(game.get("game_menu")) or is_instance_valid(game.get("notebook")) or (not touring and is_instance_valid(game.get("directory_view")))):return
 	if closet.active and (event is InputEventKey or event is InputEventMouse):
 		get_viewport().set_input_as_handled()
 		closet.handle(event)
@@ -674,9 +687,12 @@ func _input(event:InputEvent) -> void:
 	var window_view:=get_viewport()
 	if event.keycode==KEY_ESCAPE:
 		window_view.set_input_as_handled()
-		# Escape toggles the home menu. Only the Back button or the door
-		# should end a visit. Build tools and confirmations get first refusal.
-		if not building and not touring and not looking and not is_instance_valid(dialog):capture()
+		if building or touring or is_instance_valid(dialog) or pending:back()
+		elif not looking:capture()
+		elif game.has_method("open_game_menu"):
+			unlock()
+			hud.hide()
+			game.open_game_menu(capture)
 		else:back()
 		return
 	elif is_instance_valid(dialog):return
@@ -689,6 +705,7 @@ func _input(event:InputEvent) -> void:
 			_:return
 	else:
 		match event.keycode:
+			KEY_G:group_up()
 			KEY_P:
 				if not looking or building or not session:return
 				read_local("phone")
@@ -748,6 +765,7 @@ func _process(dt:float) -> void:
 	elif looking and building:message="Tab   Catalog      ·      V   Floor plan      ·      Ctrl + S   Save"
 	elif looking:
 		message="WASD   Walk      ·      Tab   Menu"
+		if session:message+="      ·      G   Group up"
 		if can_move:message+="      ·      B   Build"
 		if action_hint:message="Click or press F   ·   "+action_hint
 	if looking and piece:message+="     /     Wheel or R   Rotate     /     Right click   Cancel"

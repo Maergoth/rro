@@ -8,6 +8,7 @@ import {tmpdir} from "node:os";
 import {signup} from "../dist/server/auth.js";
 import {loadContent} from "../dist/server/content.js";
 import {manageCrew,getCrew} from "../dist/server/crew.js";
+import {meetCrew} from "./meet-crew.mjs";
 import {createDatabase} from "../dist/server/database.js";
 import {createHttpServer} from "../dist/server/http-server.js";
 import {foundRestaurant} from "../dist/server/layout-service.js";
@@ -51,7 +52,7 @@ test("only the proprietor can choose NPC backup, with the same setting at the so
   const crew=manageCrew(db,reg,owner.account.characterId,{action:"create"});
   assert.deepEqual(crew.house.staffing,off);
   assert.deepEqual(crew.ownerStaff,off);
-  manageCrew(db,reg,manager.account.characterId,{action:"join",invite:crew.invite});
+  meetCrew(db,reg,owner.account.characterId,manager.account.characterId);
   const member=manageCrew(db,reg,manager.account.characterId,{action:"ready",house,roleId:"manager"});
   assert.deepEqual(member.house.staffing,off);
   const shift=live.openShift(house,owner.account);

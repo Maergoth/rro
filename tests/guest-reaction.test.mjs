@@ -10,7 +10,7 @@ import {visualChallenge,judgeStep} from "../dist/server/visual-tasks.js";
 import {newPreferences} from "../dist/server/table-conversation.js";
 import {matchPercent} from "../dist/server/work-assessment.js";
 import {ServiceAfterPrep} from "./serving.mjs";
-import {visualAnswer,greetingPicks} from "./visual-inputs.mjs";
+import {visualAnswer,pourTime,greetingPicks} from "./visual-inputs.mjs";
 
 const registry=loadContent();
 
@@ -36,7 +36,7 @@ function setup(t){
     if(!task.claimedByCharacterId)send("task.claim",{taskId:task.id,visual:true});
     const row=db.prepare("SELECT * FROM service_tasks WHERE id=?").get(task.id);
     const challenge=visualChallenge(row,JSON.parse(row.context_json));
-    if(challenge.kind==="pour")t.mock.timers.tick(challenge.target);
+    if(challenge.kind==="pour")t.mock.timers.tick(pourTime(challenge));
     const inputs=change(visualAnswer(challenge),challenge);
     return send("task.action",{taskId:task.id,phase:row.phase_index,inputs});
   }

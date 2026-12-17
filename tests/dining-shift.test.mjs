@@ -148,7 +148,7 @@ for(const size of [1,3])test("a party of "+size+" finishes a real NPC visit from
   const start=Date.now(),record=db.prepare("SELECT stage,revision FROM dining_visits WHERE party_id=?");
   const state=()=>record.get(partyId);
   const review=()=>db.prepare("SELECT rating FROM restaurant_reviews WHERE party_id=?").all(partyId);
-  const menu={drink:size===1?"soda":"sunset",starter:"garden",main:"house",dessert:"sundae"};
+  const menu={drink:size===1?"soda":"sunrise",starter:"garden",main:"house",dessert:"sundae"};
   const log=[];
   const tasks=()=>db.prepare("SELECT activity_id,created_at,completed_at,context_json,state FROM service_tasks WHERE party_id=? ORDER BY rowid").all(partyId);
   let revision=-1;

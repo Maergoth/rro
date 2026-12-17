@@ -1,4 +1,4 @@
-import { visualAnswer } from "./visual-inputs.mjs";
+import { visualAnswer, pourTime } from "./visual-inputs.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {once} from "node:events";
@@ -75,9 +75,33 @@ test("five friends choose builds before purchase, cover different seats together
     return {...build,price};
   }));
   assert.equal(new Set(init.map(r=>r.classLabel)).size,5);
-  const {invite}=await api(0,"crew",{action:"create"});
-  await api(1,"crew",{action:"join",invite:"XXXXX"},"POST",404);
-  for(let i=1;i<5;i++)assert.equal((await api(i,"crew",{action:"join",invite})).invite,"");
+  const ownerId=group[0].account.characterId;
+  const enter={action:"enter",ownerId};
+  const offered={action:"gather",open:true};
+  const join={action:"join",leaderId:ownerId};
+  const room="housing/visits";
+  await api(0,"crew",offered,"POST",409);
+  const host=await api(0,room,enter);
+  assert.ok(!("invite" in await api(0,"crew",offered)));
+  await api(1,"crew",{action:"join",invite:"XXXXX"},"POST",409);
+  await api(1,"crew",join,"POST",409);
+  for(let i=1;i<5;i++){
+    const {code}=await api(i,room);
+    await api(0,room,{action:"grant",access:"invite",code});
+    const {visitId}=await api(i,room,enter);
+    const {meeting}=await api(i,"crew");
+    assert.equal(meeting.people.find(p=>p.open).id,ownerId);
+    if(i===1){
+      await api(0,"crew",{action:"gather",open:false});
+      await api(i,"crew",join,"POST",409);
+      await api(0,"crew",offered);
+    }
+    assert.ok((await api(i,"crew",join)).joined);
+    await api(i,"crew",offered,"POST",403);
+    await api(i,room,{action:"leave",ownerId,visitId});
+  }
+  await api(0,room,{action:"leave",ownerId,visitId:host.visitId});
+  assert.equal((await api(0,"crew")).meeting,undefined);
   const before=await api(0,"bootstrap");
   const inn=before.plots.find(p=>p.area==="Rural"&&p.structure==="Furnished");
   const {id:house}=await api(0,"restaurants",{name:"Five Friends",regionId,plotId:inn.id,finance:true,ownerOptIn:true});
@@ -135,7 +159,8 @@ test("five friends choose builds before purchase, cover different seats together
   for(let i=0;i<5;i++){
     await api(i,"shifts/"+shift.id+"/leave",{});
     assert.equal(live.snapshot(shift.id).dutySlots.filter(d=>d.staffing==="npc").length,5+i);
-    assert.equal((await api(i,"bootstrap")).character.cashCents,wallets[i]+DEFAULT_RATES[roles[i]]);
+    const pay=DEFAULT_RATES[roles[i]],home=i===0?Math.round(pay*host.data.home.incomePercent/100):0;
+    assert.equal((await api(i,"bootstrap")).character.cashCents,wallets[i]+pay-home);
   }
 });
 
@@ -154,7 +179,7 @@ function room(t){
       const current=live.snapshot(shift).tasks.find(ticket=>ticket.id===task.id);
       const c=current.challenge;
       const payload={taskId:task.id,phase,action:current.phase.actions[0]};
-      if(c.kind==="pour")t.mock.timers.tick(c.target);
+      if(c.kind==="pour")t.mock.timers.tick(pourTime(c));
       if(c.kind==="sear")t.mock.timers.tick(Math.ceil(c.target*command("kitchen.start",payload).panScale));
       const result=c.kind==="sear"?command("kitchen.turn",payload):command("task.action",{...payload,
         inputs:visualAnswer(c)});

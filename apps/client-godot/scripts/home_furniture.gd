@@ -407,6 +407,7 @@ func _wash_load() -> ArrayMesh:
 
 func place(view,parent:Node3D,def:Dictionary) -> Node3D:
 	var id:String=def.id
+	if id in view.parlor_art.SIZES:return view.place_furniture(parent,id,Vector3.ZERO,{})
 	var w:=float(def.width)*.5-.044
 	var d:=float(def.height)*.5-.044
 	var saved:={"chair":"premium-chair","desk":"office-desk","range":"range","plants":"plants","table-two":"table-two"}

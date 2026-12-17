@@ -84,6 +84,13 @@ export function routeBarRound(db:Database,shift:string,party:string,task:string,
     FROM service_tasks t LEFT JOIN characters c ON c.id=t.claimed_by_character_id
     WHERE t.party_id=? AND t.activity_id='server-contextual-greeting' ORDER BY t.rowid LIMIT 1`).get(party);
   if(recipe.alcoholic)checkRoundIds(db,party,"house");
+  // Never mutate a cached recipe. Preserve the order on the glass through
+  // reclaims and remakes, even if another course replaces the guest's choice.
+  const details=ctx.servingDetails;
+  if(details?.id===recipe.id){
+    const glass=recipe.glass==="mug" && details.temperature==="cold"?"tall":recipe.glass;
+    recipe={...recipe,glass,temperature:details.temperature,modifiers:details.modifiers};
+  }
   for(const seat of seats){
     add(db,shift,party,seat,recipe,task,String(order?.name??"Server"),Number(ctx.orderCents??0),Number(ctx.drinkOrderedAt??at));
   }
@@ -131,7 +138,7 @@ export function barSnapshot(db:Database,shift:string,house:string,now:number){
   }));
   const ready=parsed.filter(({r})=>r.status==="ready").map(({r,recipe})=>({
     id:r.id,tableLabel:r.table_label,seat:r.seat,label:recipe.label,drinkId:recipe.id,glass:recipe.glass,
-    color:recipe.color,garnish:recipe.garnish,wellId:r.well,slot:r.slot
+    color:recipe.color,garnish:recipe.garnish,modifiers:recipe.modifiers,wellId:r.well,slot:r.slot
   }));
   const {inStock,spare}=barSupply(inventoryRows,tickets.map(t=>t.recipe));
   return {orders,tickets,ready,spare,inventory:inventoryRows,stock:Object.fromEntries(inventoryRows.map(p=>[p.id,p.available])),
@@ -185,7 +192,7 @@ function freeSlot(db:Database,well:string){
   return [1,2,3,4].find(n=>!slots.some(r=>r.slot===n));
 }
 
-function keep(db:Database,house:string,glass:Glass,well:string,mixer:string,now:number,grade:{score:number,used:{id:string,ml:number}[]},make:MakeTray){
+function keep(db:Database,house:string,glass:Glass,well:string,mixer:string,now:number,grade:{score:number,used:{id:string,ml:number}[]},make:MakeTray,bartender:boolean){
   const slot=freeSlot(db,well);
   if(!slot)throw new ApiError(409,"Clear a pickup spot first.");
   const take=db.prepare("UPDATE bar_stock SET loaded=loaded-? WHERE restaurant_id=? AND item=? AND loaded>=?");
@@ -197,12 +204,13 @@ function keep(db:Database,house:string,glass:Glass,well:string,mixer:string,now:
     drinkOnly:true,drinkSeats:[glass.seat],drinkId:recipe.id,drinkLabel:recipe.label,
     drinkOrderedAt:glass.ordered_at,roundId:glass.source??glass.id,part:c.part,after:c.after,
     earlyRefill:c.earlyRefill,refillSeat:c.refillSeat,mainServedAt:c.mainServedAt,
-    orderCents:0,quantity:1,servingDetails:{course:"drink",id:recipe.id,slot:recipe.id,modifiers:[],
-      glass:recipe.glass,color:recipe.color,garnish:recipe.garnish,temperature:recipe.blendMs?"frozen":"cold"}};
+    orderCents:0,quantity:1,servingDetails:{course:"drink",id:recipe.id,slot:recipe.id,modifiers:recipe.modifiers??[],
+      glass:recipe.glass,color:recipe.color,garnish:recipe.garnish,
+      temperature:recipe.blendMs?"frozen":recipe.temperature??(recipe.glass==="mug"?"hot":"cold")}};
   const tray=make(glass.party_id,ctx);
   hygieneStep(db,{activity_id:BEVERAGE,party_id:glass.party_id,service_shift_id:glass.shift_id},ctx,mixer,now,true);
-  db.prepare(`UPDATE bar_glasses SET status='ready',well=?,slot=?,mixed_at=?,mixer=?,score=?,tray=?
-    WHERE id=?`).run(well,slot,now,mixer,grade.score,tray,glass.id);
+  db.prepare(`UPDATE bar_glasses SET status='ready',well=?,slot=?,mixed_at=?,mixer=?,score=?,tray=?,bartender=?
+    WHERE id=?`).run(well,slot,now,mixer,grade.score,tray,Number(bartender),glass.id);
   return {kept:true,ticketId:glass.id};
 }
 
@@ -285,7 +293,7 @@ export function barCommand(db:Database,reg:ContentRegistry,layout:C,current:C,ho
   const fatigue=fatiguePenalty(condition(db,shift,worker,now),strain);
   if(grade.score<100 && skill && Math.random()*100<skill.resist)grade.score=Math.round((100+grade.score)/2);
   grade.score=Math.min(100,Math.max(5,grade.score+technique-fatigue-(current.role_id==="bartender"?0:skill?.cover??18)));
-  const result=keep(db,house,drink,well,worker,now,grade,make);
+  const result=keep(db,house,drink,well,worker,now,grade,make,current.role_id==="bartender");
   if(gear.boost)spendBoost(db,gear.boost);
   if(gear.consume)db.prepare("DELETE FROM house_stock WHERE id=? AND shift_id=? AND borrower=?")
     .run(gear.consume,shift,worker);
@@ -379,5 +387,5 @@ export function npcMix(db:Database,shift:string,house:string,npc:string,level:nu
   }
   const recipe=JSON.parse(g.recipe) as Recipe;
   if(recipe.ingredients.some(i=>stock.find(p=>p.id===i.id)!.available<i.ml))return;
-  return keep(db,house,g,job.well,npc,now,{score:Math.min(99,65+level*5+Math.round(Math.random()*10)),used:recipe.ingredients},make);
+  return keep(db,house,g,job.well,npc,now,{score:Math.min(99,65+level*5+Math.round(Math.random()*10)),used:recipe.ingredients},make,true);
 }

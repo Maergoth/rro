@@ -29,8 +29,8 @@ var desktop_career := false
 var career_view
 var travel
 var exterior_window
-var street_exit:=false
 var title_screen
+var game_menu
 var video_panel
 var notebook: Control
 
@@ -50,6 +50,7 @@ var bar_work
 var care_window
 var menu_window
 var guest_orders
+var parlor:Control
 const GuestControls=preload("res://scripts/guest_controls.gd")
 var guest_controls:GuestControls
 var social
@@ -156,6 +157,30 @@ func _ready() -> void:
 func start_client() -> void:
 	show_title()
 
+func open_game_menu(restore:=Callable()) -> void:
+	if is_instance_valid(game_menu) or is_instance_valid(video_panel) or leaving_shift or is_instance_valid(shift_loading):return
+	if is_instance_valid(current_floor):
+		current_floor.visits_blocked=true
+		send_movement(Vector2.ZERO)
+	game_menu=preload("res://scripts/game_menu.gd").new()
+	add_child(game_menu)
+	game_menu.setup(self,restore)
+
+func finish_session(destination:String) -> void:
+	realtime.close()
+	current_shift_id=""
+	current_restaurant_id=""
+	current_role_id=""
+	current_home_id=""
+	restaurant_curb=null
+	recap={}
+	car_context={}
+	latest_snapshot={}
+	sound.set_playlist("")
+	Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
+	if destination=="quit":quit_game()
+	else:show_title()
+
 func show_graphics() -> void:
 	if is_instance_valid(video_panel):return
 	video_panel = preload("res://scripts/graphics_panel.gd").new()
@@ -172,7 +197,7 @@ func show_graphics() -> void:
 		video_panel = null
 		if is_instance_valid(current_floor):current_floor.visits_blocked=_blocking_panel_open())
 	# Use the live restaurant as the preview while on duty.
-	video_panel.open(not is_instance_valid(current_editor) and not is_instance_valid(current_floor))
+	video_panel.open(not is_instance_valid(game_menu) and not is_instance_valid(current_editor) and not is_instance_valid(current_floor))
 
 func show_title() -> void:
 	sound.music("awning")
@@ -332,6 +357,9 @@ func make_theme() -> Theme:
 	return result
 
 func clear_screen() -> void:
+	game_menu=null
+	video_panel=null
+	parlor=null
 	directory_view=null
 	if is_instance_valid(notebook):notebook.close()
 	notebook=null
@@ -512,6 +540,9 @@ func load_bootstrap(new_character:=false, gear: Dictionary={}, world_region:="",
 			show_region_select()
 		elif outside:
 			step_outside(outside.restaurantId,outside.regionId)
+			if outside.get("role") and outside.role!="guest":
+				travel.shift_report=outside
+				recap={}
 		elif world_region:
 			# A home transaction changes the shared wallet, draft and attributes.
 			# Return to the same map selection once they have refreshed together.
@@ -588,7 +619,7 @@ func open_notes() -> void:
 func _input(event: InputEvent) -> void:
 	# Handle the shortcut before a focused menu or list can consume it.
 	if not (event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_N):return
-	if not current_shift_id or presence_kind!="employee" or leaving_shift or is_instance_valid(shift_loading):return
+	if is_instance_valid(game_menu) or is_instance_valid(parlor) or not current_shift_id or presence_kind!="employee" or leaving_shift or is_instance_valid(shift_loading):return
 	if event.get_modifiers_mask():return
 	var focus:=get_viewport().gui_get_focus_owner()
 	if (focus is TextEdit or focus is LineEdit) and focus.editable:return
@@ -629,7 +660,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	elif is_instance_valid(current_editor) and current_editor.get("guide"):
 		current_editor.guide.back()
 	elif is_instance_valid(guest_controls) and not is_instance_valid(shift_loading) and not leaving_shift:
-		guest_controls.toggle()
+		if guest_controls.card.visible:guest_controls.close()
+		elif is_instance_valid(guest_orders) and guest_orders.available and guest_orders.raised:guest_orders.toggle_book()
+		else:open_game_menu()
 	elif not current_shift_id.is_empty():return
 	elif bootstrap.is_empty():
 		show_title()
@@ -727,7 +760,6 @@ func exit_home_to_street(_owner_id:String,region_id:String,site_id:="",outside=n
 
 func exit_restaurant_to_street() -> void:
 	if current_shift_id.is_empty() or leaving_shift:return
-	street_exit=true
 	request_leave_shift()
 
 func travel_to_work(restaurant_id:String,job_role:String,crew_house:Dictionary={}) -> void:
@@ -1006,7 +1038,24 @@ func refresh_service_clock() -> void:
 	local_service.tooltip_text=""
 	local_service.add_theme_color_override("font_color",Color("ffcc79") if service.rush else Color("a4e7d7"))
 
+func play_parlor(object_id:String,sku:String) -> void:
+	if _blocking_panel_open() or not is_instance_valid(current_floor):return
+	var floor_view=current_floor
+	if floor_view.last_sent_direction!=Vector2.ZERO:send_movement(Vector2.ZERO)
+	floor_view.visits_blocked=true
+	if is_instance_valid(floor_view.floor_hud):floor_view.floor_hud._unlock()
+	parlor=preload("res://scripts/parlor.gd").new()
+	add_child(parlor)
+	parlor.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	parlor.closed.connect(func():
+		parlor=null
+		if is_instance_valid(floor_view) and current_floor==floor_view:
+			floor_view.visits_blocked=_blocking_panel_open()
+			if is_instance_valid(floor_view.floor_hud) and not floor_view.visits_blocked:floor_view.floor_hud._capture())
+	parlor.enter(self,{"shiftId":current_shift_id,"objectId":object_id,"sku":sku})
+
 func _blocking_panel_open() -> bool:
+	if is_instance_valid(game_menu) or is_instance_valid(parlor):return true
 	if is_instance_valid(shift_loading):return true
 	if is_instance_valid(guest_controls) and guest_controls.dining and guest_controls.card.visible:return true
 	if is_instance_valid(bar_work):return true
@@ -1172,6 +1221,7 @@ func show_shift() -> void:
 		current_task_panel.care_requested.connect(show_guest_care)
 		current_task_panel.cover_requested.connect(func(ticket: String,cancel: bool):
 			realtime.send_command("manager.call",current_shift_id,{"taskId":ticket,"cancel":cancel}))
+		current_task_panel.bar_skills=preload("res://scripts/bar_tickets.gd").skills(bootstrap.character)
 		for ability in bootstrap.character.training.roles:current_task_panel.cover_costs[ability.id]=ability.cover
 		current_task_panel.uses=shift_uses
 		for node in bootstrap.character.web:
@@ -1192,6 +1242,13 @@ func show_shift() -> void:
 	else:
 		current_floor.enable_guest_view()
 		if dining:
+			current_floor.guest_view.play_requested.connect(play_parlor)
+			current_floor.guest_view.attention.requested.connect(func(level:int):
+				realtime.send_command("guest.call",current_shift_id,{"partyId":latest_snapshot.visit.partyId,"level":level}))
+			current_floor.guest_view.seat_requested.connect(func(payload:Dictionary):
+				realtime.send_command("guest.seat",current_shift_id,payload))
+			current_floor.bite_requested.connect(func(payload:Dictionary):
+				realtime.send_command("guest.bite",current_shift_id,payload))
 			current_floor.sip_requested.connect(func(payload:Dictionary):
 				realtime.send_command("guest.sip",current_shift_id,payload))
 			guest_orders=preload("res://scripts/dining_menu.gd").new()
@@ -1233,7 +1290,7 @@ func shift_clock() -> String:
 	return clock
 
 func send_movement(direction: Vector2) -> void:
-	if latest_snapshot.has("visit"):return
+	if latest_snapshot.has("visit") and not latest_snapshot.visit.get("awayFromTable",false):return
 	if current_shift_id.is_empty() or not is_instance_valid(current_floor) or not realtime.connection_started:return
 	var motion=current_floor.motion
 	if motion.pending.size()>=180:return
@@ -1399,9 +1456,9 @@ func on_command_ack(command_id: String, result: Dictionary) -> void:
 
 var leaving_shift:=false
 
-func request_leave_shift() -> void:
+func request_leave_shift(destination:="") -> void:
 	if leaving_shift:return
-	if current_shift_id.is_empty(): leave_shift_ui(); return
+	if current_shift_id.is_empty():return
 	# A final action cannot race the HTTP leave and lose the player's payout.
 	var leaving:=current_shift_id
 	leaving_shift=true
@@ -1416,8 +1473,13 @@ func request_leave_shift() -> void:
 		leaving_shift=false
 		if leaving!=current_shift_id:return
 		if is_instance_valid(current_floor):current_floor.set_process(true)
-		if ok: show_shift_summary(false,data.pay if data.get("pay") is Dictionary else {})
-		else:street_exit=false
+		if ok:
+			if destination:finish_session(destination)
+			else:show_shift_summary(false,data.pay if data.get("pay") is Dictionary else {})
+		else:
+			var reason:String=data.get("error",{}).get("message","Couldn’t leave. Try again.")
+			if destination and is_instance_valid(game_menu):game_menu.failed(reason)
+			else:show_status(reason)
 	)
 
 func show_shift_summary(finished:=false,pay: Dictionary={}) -> void:
@@ -1429,7 +1491,7 @@ func show_shift_summary(finished:=false,pay: Dictionary={}) -> void:
 		for item in latest_snapshot.get("visitorReviews",[]):
 			if item.partyId==guest_orders.party_id:review=item
 	recap={"shiftId":current_shift_id,"finished":finished,"role":current_role_id if current_role_id!="" else presence_kind,
-		"restaurantId":current_restaurant_id,"restaurant":latest_snapshot.get("restaurant",{}).get("name","Restaurant"),
+		"restaurantId":shift.get("restaurantId",current_restaurant_id),"restaurant":latest_snapshot.get("restaurant",{}).get("name","Restaurant"),
 		"regionId":latest_snapshot.get("restaurant",{}).get("regionId",bootstrap.character.homeRegionId),
 		"closing":shift.get("state")=="closing","cleanup":latest_snapshot.get("cleanup",{}),
 		"training":shift.get("closedTraining",false),"review":review,"progress":latest_snapshot.get("rewardProgress",{}),
@@ -1443,18 +1505,15 @@ func shift_ended(id: String) -> void:
 func leave_shift_ui() -> void:
 	sound.music("awning")
 	sound.set_playlist("")
-	# Closing time and explicit Leave can race the final dining snapshot.
-	if presence_kind=="guest" and latest_snapshot.has("visit"):street_exit=true
 	realtime.close()
 	current_shift_id=""
 	current_restaurant_id=""
 	latest_snapshot={}
-	if street_exit and recap:
-		street_exit=false
-		# Refresh pay, XP and the report before another trip can start.
+	if recap.get("restaurantId"):
+		# Door, clock-out and server-initiated closing all return to the same
+		# curb. The district restores the selected vehicle's saved position.
 		load_bootstrap(false,{},"",recap)
 	else:
-		street_exit=false
 		load_bootstrap()
 
 func show_my_restaurant() -> void:

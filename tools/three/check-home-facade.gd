@@ -29,7 +29,7 @@ func enter_and_leave(interrupt:bool) -> void:
 	var bridge:=Frontage.new()
 	view.add_child(bridge)
 	bridge.set_process(false)
-	bridge.builder={"draft":{"state":{"home":{"siteId":home.id},"snapshot":shell},"level":0,"limit":{"size":view.map_size}},
+	bridge.builder={"group_state":{},"draft":{"state":{"home":{"siteId":home.id},"snapshot":shell},"level":0,"limit":{"size":view.map_size}},
 		"game":{"bootstrap":{"character":{}}},"stage":view,"view":view,"interactions":{},"newer":{}}
 	var start:=Time.get_ticks_usec()
 	var pipelines:=Loading.pipeline_count()
@@ -171,7 +171,7 @@ func run() -> void:
 	home.residential=true
 	await enter_and_leave(false)
 	await enter_and_leave(true)
-	var shell:=snapshot()
+	var shell:Dictionary=JSON.parse_string(JSON.stringify(snapshot()))
 	var data:=fixture(13.)
 	data.frontages={home.id:shell}
 	data.vehicle=""

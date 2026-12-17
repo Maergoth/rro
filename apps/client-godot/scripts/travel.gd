@@ -24,6 +24,8 @@ var queued:Dictionary={}
 var departure:=false
 var parked_again:=false
 var origin_id:=""
+var shift_report:Dictionary={}
+var report
 var request_number:=0
 
 func setup(host,destination:Dictionary,quick:Callable,origin:="",outside=null) -> void:
@@ -53,9 +55,20 @@ func setup(host,destination:Dictionary,quick:Callable,origin:="",outside=null) -
 	game.api.post_json(PATH,{"action":"start","regionId":region,"destinationId":route.get("id",""),"originId":origin_id},received)
 
 func _input(event:InputEvent) -> void:
+	if game is Node and is_instance_valid(game.get("directory_view")):return
+	# Space skips a selected trip. Don't let ui_accept also choose the
+	# first focused destination just as the driver sits down.
+	if is_instance_valid(choice) and event is InputEventKey and event.keycode==KEY_SPACE and not get_viewport().gui_get_focus_owner() is LineEdit:
+		get_viewport().set_input_as_handled()
+		return
 	if leaving or not event.is_action_pressed("ui_cancel"):return
+	if is_instance_valid(report):
+		get_viewport().set_input_as_handled()
+		report.back(true)
+		return
 	if is_instance_valid(street) and not street.choosing:return
 	get_viewport().set_input_as_handled()
+	if departure and not is_instance_valid(street):return
 	if is_instance_valid(choice):choice.go_back()
 	else:cancel()
 
@@ -68,7 +81,6 @@ func attach(view) -> void:
 	ride.setup(self)
 	street.moved.connect(stream)
 	street.enter.connect(arrive)
-	street.skipped.connect(skip_selected)
 	street.parked.connect(park)
 	street.boarded.connect(choose_destination)
 	street.back.connect(street_back)
@@ -86,6 +98,25 @@ func read_directory(channel:String,employer:Dictionary={}) -> void:
 	street.hud.hide()
 	game.read_local(channel,resume_directory,employer)
 
+func shop_homes() -> void:
+	if leaving or loading or not is_instance_valid(choice) or not choice.visible:return
+	choice.hide()
+	game.read_local("gps",func():
+		if leaving or not is_instance_valid(choice):return
+		choice.show()
+		choice.destinations()
+		choice.buttons.homes.grab_focus())
+
+func refresh_homes(completed:Callable) -> void:
+	# Only a change of address needs new GPS places. Keep the street,
+	# passengers, and every unrelated vehicle in the current session.
+	game.api.post_json(PATH,{"action":"frontage","regionId":region},func(ok:bool,data:Dictionary,_code:int):
+		if leaving or not is_instance_valid(street):return
+		if ok:
+			street.refresh_addresses(data)
+			stream(street.position_2d.x,street.position_2d.y)
+		if completed.is_valid():completed.call(ok))
+
 func resume_directory() -> void:
 	if leaving or not is_instance_valid(street):return
 	street.has_phone=game.bootstrap.character.get("phone",false)
@@ -100,15 +131,15 @@ func resume_directory() -> void:
 	street.nearest()
 	street.capture()
 
-func skip_selected() -> void:
-	arrive(street.destination)
-
 func received(ok:bool,data:Dictionary,_code:int) -> void:
 	if leaving or not is_inside_tree():return
 	loading=false
 	if not ok:
 		status.text=data.get("error",{}).get("message","Could not reach the street.")
-		UI.back_button(self,Rect2(45,35,126,54),cancel)
+		if departure:
+			var retry:=UI.button(self,Rect2(675,681,250,54),"Retry",_retry_street)
+			retry.name="RetryStreet"
+		else:UI.back_button(self,Rect2(45,35,126,54),cancel)
 		return
 	status.hide()
 	data.character_look=game.bootstrap.get("character",{}).get("appearance",{})
@@ -120,22 +151,48 @@ func received(ok:bool,data:Dictionary,_code:int) -> void:
 		data.parking=route.parked
 		data.beside_vehicle=true
 	origin_id=data.origin.id
+	if departure:data.destination={}
 	attach(preload("res://scripts/commute_street.gd").new())
 	street.setup(data)
 	vehicle=data.vehicle
+	if shift_report:
+		street.frozen=true
+		street.hud.hide()
+		street.release()
+		report=preload("res://scripts/career_view.gd").new()
+		add_child(report)
+		game.career_view=report
+		report.show_curb_report(game,shift_report,_report_done)
+		shift_report={}
+		return
 	chosen_before_boarding=not street.destination.is_empty()
 	if street.driving or (not street.car and chosen_before_boarding):choose_destination()
 
-func street_back() -> void:
-	# Escape stays in the district. Never unwind an active trip into character select.
+func _retry_street() -> void:
+	if loading or leaving:return
+	loading=true
+	$RetryStreet.queue_free()
+	status.text="Heading outside…"
+	game.api.post_json(PATH,{"action":"start","regionId":region,"originId":origin_id},received)
+
+func _report_done() -> void:
+	report.queue_free()
+	game.career_view=null
+	report=null
 	street.frozen=false
-	if street.automatic:street.manual()
-	elif street.driving and not street.arrival and absf(street.speed)<.25 and street.safe_departure():
-		choose_destination()
-		return
+	street.hud.show()
+	street.nearest()
 	street.capture()
 
-func choose_destination() -> void:
+func resume_street() -> void:
+	if is_instance_valid(street) and not leaving:
+		street.frozen=false
+		street.capture()
+
+func street_back() -> void:
+	game.open_game_menu(resume_street)
+
+func choose_destination(curb:=false) -> void:
 	if leaving or street.choosing:return
 	street.choosing=true
 	street.release()
@@ -143,7 +200,8 @@ func choose_destination() -> void:
 	choice=preload("res://scripts/ride_choices.gd").new()
 	add_child(choice)
 	choice.setup(self)
-	if chosen_before_boarding and street.destination:
+	if curb:choice.share()
+	elif chosen_before_boarding and street.destination:
 		choice.modes(street.destination,choice.destinations)
 	else:choice.destinations()
 	chosen_before_boarding=false
@@ -167,7 +225,7 @@ func choose(place:Dictionary,mode:String) -> void:
 	if waiting or leaving or not street.choosing:return
 	if ride and (ride.rider or (ride.peer and mode=="skip")):return
 	street.manual()
-	street.destination=place
+	street.set_destination(place)
 	if route.get("id","")!=place.get("id",""):
 		direct=Callable()
 		route=place

@@ -23,14 +23,9 @@ func capture(on:bool) -> void:
 	if on:
 		var focus:=iso.get_viewport().gui_get_focus_owner()
 		if focus:focus.release_focus()
-		if DisplayServer.get_name()!="headless":
-			var window:=iso.get_window()
-			var area:=Rect2i(DisplayServer.screen_get_position(window.current_screen),DisplayServer.screen_get_size(window.current_screen))
-			if not window.has_focus() or not area.has_point(window.position+window.size/2):return
+		if not preload("res://scripts/pointer_capture.gd").capture(iso):return
 	looking=on
-	if DisplayServer.get_name()=="headless":return
-	if on:Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
-	elif Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
+	if not on and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
 
 func perspective(site,first:bool) -> void:
 	iso=site.iso

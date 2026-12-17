@@ -7,17 +7,17 @@ import {ApiError,type Database} from "./types.js";
 type Body=Record<string,unknown>;
 type Member={id:string,session:string,last:number,profile:{name:string,appearance:ReturnType<typeof characterLook>}};
 type Ride={
-  code:string,token:string,region:string,vehicle:string,expires:number,checked:number,
+  crew:string,token:string,region:string,vehicle:string,expires:number,checked:number,
   driver:Member,passenger?:Member,ended?:boolean,pose:ReturnType<typeof pose>,
   revision:number,controls:Record<string,number>
 };
 // Each database hosts a district directory. No persistent motion history,
 // idle simulation, timers or per-frame work on unoccupied cars.
-type Directory={byCode:Map<string,Ride>,byCharacter:Map<string,Ride>};
+type Directory={byCharacter:Map<string,Ride>};
 const directories=new WeakMap<Database,Directory>();
 const timeout=10_000;
+const boardingRadius=12; // Includes a driveway, front path and adjoining curb.
 function forget(index:Directory,r:Ride){
-  index.byCode.delete(r.code);
   for(const person of [r.driver,r.passenger])
     if(person&&index.byCharacter.get(person.id)===r)index.byCharacter.delete(person.id);
 }
@@ -44,6 +44,18 @@ function active(db:Database,id:string,session:string,now:number,vehicle?:string)
 function fields(value:unknown){
   if(!value||typeof value!=="object"||Array.isArray(value))throw new ApiError(400,"Invalid car update.");
   return value as Body;
+}
+function crewOf(db:Database,id:string){
+  return db.prepare("SELECT leader_id FROM crew_members WHERE character_id=?").get(id)?.leader_id;
+}
+// Just like parking, use the client's current street position. The server
+// verifies both sessions, a common crew and a stationary car before boarding.
+function atCurb(r:Ride,region:string,crew:string,id:string,body:Body,now:number) {
+  if(r.passenger || r.ended || r.driver.id===id || r.region!==region || r.crew!==crew ||
+    expired(r,now) || Math.abs(r.pose.speed)>.05 || r.pose.locked)return false;
+  const {x,z}=body;
+  return typeof x==="number" && typeof z==="number" && Number.isFinite(x) && Number.isFinite(z)
+    && x>=-4 && x<=width+4 && z>=-4 && z<=depth+4 && Math.hypot(x-r.pose.x,z-r.pose.z)<=boardingRadius;
 }
 function pose(value:unknown,now:number){
   const data=fields(value);
@@ -82,37 +94,43 @@ function inputs(r:Ride,body:Body,driver:boolean,now:number){
 }
 
 export function sharedRide(db:Database,id:string,session:string,body:Body,now=Date.now()){
-  if(!directories.has(db))directories.set(db,{byCode:new Map(),byCharacter:new Map()});
+  if(!directories.has(db))directories.set(db,{byCharacter:new Map()});
   const index=directories.get(db)!;
   const {operation,regionId}=body;
-  if(operation==="offer"||operation==="join"){
+  if(operation==="offer"||operation==="join"||operation==="nearby"){
     // Opportunistic cleanup only at admission, not in the stream loop.
-    for(const pending of index.byCode.values())if(expired(pending,now))forget(index,pending);
+    for(const pending of index.byCharacter.values())if(expired(pending,now))forget(index,pending);
     if(index.byCharacter.has(id))throw new ApiError(409,"You are already sharing a ride.");
     if(typeof regionId!=="string"||!db.prepare("SELECT 1 FROM regions WHERE id=?").get(regionId))
       throw new ApiError(404,"Unknown district.");
+    if(!active(db,id,session,now))throw new ApiError(409,"Step outside to share a ride.");
+    const crew=crewOf(db,id);
+    if(!crew || typeof crew!=="string")throw new ApiError(409,"Group up at a home first.");
+    const nearby=(r:Ride)=>atCurb(r,regionId,crew,id,body,now) && crewOf(db,r.driver.id)===crew &&
+      active(db,r.driver.id,r.driver.session,now,r.vehicle);
+    if(operation==="nearby"){
+      const rides=[];
+      for(const r of index.byCharacter.values())if(nearby(r))rides.push({
+        driverId:r.driver.id,name:r.driver.profile.name,vehicle:r.vehicle,
+        distance:Math.round(Math.hypot(Number(body.x)-r.pose.x,Number(body.z)-r.pose.z))});
+      return {rides:rides.sort((a,b)=>a.distance-b.distance || a.name.localeCompare(b.name))};
+    }
     if(operation==="offer"){
       const vehicle=body.vehicle;
       if(typeof vehicle!=="string"||!vehicle||vehicle.includes("bike")||!active(db,id,session,now,vehicle))
         throw new ApiError(409,"Get in your selected car to offer a seat.");
-      let code:string;
-      do code=randomBytes(4).toString("hex").toUpperCase();while(index.byCode.has(code));
-      const r:Ride={code,token:randomBytes(12).toString("hex"),region:regionId,vehicle,expires:now+90_000,
+      if(!db.prepare("SELECT 1 FROM crew_members WHERE leader_id=? AND character_id<>?").get(crew,id))
+        throw new ApiError(409,"Invite a crew member at home first.");
+      const r:Ride={crew,token:randomBytes(12).toString("hex"),region:regionId,vehicle,expires:now+90_000,
         checked:now,driver:profile(db,id,session,now),pose:pose(body.pose,now),
         revision:1,controls:{radio:0,cue:0,fan:0,heat:2,glass0:0,glass1:0,door0:0,door1:0,lights:0}};
       if(Math.abs(r.pose.speed)>.05||r.pose.locked)throw new ApiError(409,"Stop the car first.");
       inputs(r,body,true,now);
       index.byCharacter.set(id,r);
-      index.byCode.set(code,r);
-      return {code,token:r.token};
+      return {waiting:true,token:r.token};
     }
-    const r=typeof body.code==="string"?index.byCode.get(body.code.trim().toUpperCase()):undefined;
-    if(!r||r.passenger||r.region!==regionId)throw new ApiError(404,"Check the ride code and district.");
-    if(!active(db,r.driver.id,r.driver.session,now,r.vehicle)){
-      forget(index,r);
-      throw new ApiError(409,"The driver is no longer available.");
-    }
-    if(!active(db,id,session,now))throw new ApiError(409,"Step outside to join the ride.");
+    const r=typeof body.driverId==="string"?index.byCharacter.get(body.driverId):undefined;
+    if(!r || !nearby(r))throw new ApiError(404,"No open seat here. Meet the driver at the curb.");
     r.passenger=profile(db,id,session,now);
     index.byCharacter.set(id,r);
     return {token:r.token,vehicle:r.vehicle,peer:r.driver.profile,revision:r.revision,controls:r.controls,pose:r.pose};
@@ -122,8 +140,8 @@ export function sharedRide(db:Database,id:string,session:string,body:Body,now=Da
   const driver=r.driver.id===id,person=driver?r.driver:r.passenger!;
   if(person.session!==session)throw new ApiError(403,"Resume this ride from your original session.");
   if(expired(r,now)||(now-r.checked>1000&&!r.ended&&(
-      !active(db,r.driver.id,r.driver.session,now,r.vehicle)||
-      (r.passenger&&!active(db,r.passenger.id,r.passenger.session,now))))){
+      !active(db,r.driver.id,r.driver.session,now,r.vehicle) || crewOf(db,r.driver.id)!==r.crew ||
+      (r.passenger&&(!active(db,r.passenger.id,r.passenger.session,now) || crewOf(db,r.passenger.id)!==r.crew))))){
     forget(index,r);
     throw new ApiError(409,"This ride has ended.");
   }
@@ -143,7 +161,16 @@ export function sharedRide(db:Database,id:string,session:string,body:Body,now=Da
     return driver?{ended:true}:{ended:true,pose:r.pose};
   }
   person.last=now;
-  if(!r.passenger)return {waiting:true};
+  if(!r.passenger){
+    if(body.pose){
+      const sample=pose(body.pose,now);
+      if(Math.abs(sample.speed)>.05 || sample.locked || Math.hypot(sample.x-r.pose.x,sample.z-r.pose.z)>.5){
+        forget(index,r);
+        return {ended:true};
+      }
+    }
+    return {waiting:true};
+  }
   inputs(r,body,driver,now);
   return {
     ...(driver&&body.needPeer===true?{peer:r.passenger.profile}:{}),

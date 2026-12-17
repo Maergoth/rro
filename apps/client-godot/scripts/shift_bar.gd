@@ -52,7 +52,7 @@ func setup(host,restaurant:String) -> void:
 	toggle.text="Shift"
 	toggle.pressed.connect(_toggle)
 	row.add_child(toggle)
-	_style_button(toggle,"Esc")
+	_style_button(toggle,"Tab")
 	arrow=UI.mark(toggle,"right",0,0,16,PAPER)
 	arrow.set_anchors_and_offsets_preset(PRESET_CENTER_RIGHT,PRESET_MODE_KEEP_SIZE)
 	arrow.position.x-=9

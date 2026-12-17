@@ -63,6 +63,7 @@ func shot(title:String) -> void:
 	check(root.get_texture().get_image().save_png(output.path_join(title+".png"))==OK,"Capture failed")
 
 func press(b:Street,key:Key) -> void:
+	b.focused=true # This synthetic keystroke is directed at the hidden game.
 	var event:=InputEventKey.new()
 	event.keycode=key
 	event.pressed=true
@@ -74,6 +75,7 @@ func finish_boarding(b:Street) -> int:
 	var peak:=0
 	while b.boarding_deadline:
 		await process_frame
+		b.focused=true
 		var start:=Time.get_ticks_usec()
 		b._process(.016)
 		peak=maxi(peak,Time.get_ticks_usec()-start)
@@ -85,7 +87,6 @@ func make(data:Dictionary) -> Street:
 	b.setup(data)
 	b.build_more(100)
 	b.enter.connect(func(place):events.append(place.id))
-	b.skipped.connect(func():events.append("skip"))
 	b.moved.connect(func(x,z):events.append(Vector2(x,z)))
 	b.parked.connect(func(p):events.append(p.kind))
 	b.set_process(false)
@@ -193,8 +194,28 @@ func run() -> void:
 	b.update_camera()
 	b.hud.refresh(1.)
 	await shot("night")
+	var initial_position:=b.position_2d
+	var initial_parking:=b.parking.duplicate()
 	press(b,KEY_SPACE)
-	check(events.back()=="skip","Skip trip")
+	check(initial_position==b.position_2d and initial_parking==b.parking and not b.frozen,"No Space skip from the sidewalk")
+	b.board(true)
+	b.destination={"id":"car-shop","kind":"dealer","name":"Car shop","x":10,"z":10,"facing":-1}
+	press(b,KEY_SPACE)
+	check(b.driving and not b.frozen and not b.can_skip(),"An implicit dealer marker is not a trip")
+	b.set_destination({})
+	press(b,KEY_SPACE)
+	check(b.driving and not b.frozen,"Roaming cannot skip")
+	b.set_destination({"kind":"pin","name":"Pin","x":14,"z":25,"facing":1})
+	check(not b.can_skip(),"Cannot skip to a navigation pin")
+	b.set_destination(cafe)
+	b.hud.show_map()
+	check(b.can_skip() and b.hud.map_open,"Active trip selected")
+	press(b,KEY_SPACE)
+	check(events.back()==cafe.id and not b.hud.map_open and not b.driving and not b.can_skip(),"Skip clears cursor map and arrives on foot")
+	var count:=events.size()
+	b.frozen=false
+	press(b,KEY_SPACE)
+	check(events.size()==count,"Space cannot replay a completed trip")
 	var held:WeakRef=weakref(b.stage)
 	b.free()
 	await process_frame

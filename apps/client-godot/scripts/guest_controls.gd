@@ -23,7 +23,7 @@ func setup(host,title:String,at_table:bool) -> void:
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	trigger=UI.button(self,Rect2(0,0,46,40),"",toggle)
 	trigger.name="TableOptions"
-	trigger.tooltip_text="Table options   ·   Esc"
+	trigger.tooltip_text="Table options"
 	trigger.focus_mode=FOCUS_NONE
 	trigger.mouse_default_cursor_shape=CURSOR_POINTING_HAND
 	UI.skin(trigger,Color("211c19ab"),Color.TRANSPARENT,Color("352c24f2"),20)

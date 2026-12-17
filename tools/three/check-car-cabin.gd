@@ -48,6 +48,21 @@ func run() -> void:
 			look(b,0.,-.14)
 			check(b.lamps.visible==cab.lights,"lamp switch")
 			if night:await shot(["high","off","low"][i])
+		var first_icon:Texture2D
+		for i in 3:
+			var level:int=(1+i+int(night))%3
+			press(b,KEY_L)
+			look(b,0.,-.40)
+			var icon:Sprite3D=cab.cluster.beam_signal
+			check(cab.cluster.beam_mode==level and icon.visible==(level!=0),"L cycles the cluster")
+			check(cab.lights==(level!=0) and cab.high_beams==(level==2),"L selects headlights")
+			if not level:continue
+			var color:Color=cab.Cluster.HIGH if level==2 else cab.Cluster.DIPPED
+			check(icon.modulate==color and cab.labels[0].modulate==color,"beam lamp matches the console")
+			check(icon.texture and icon.texture!=first_icon,"beam indicator shapes")
+			first_icon=icon.texture
+			await shot(("digital-" if night else "analog-")+("high" if level==2 else "low"))
+		if not cab.lights:press(b,KEY_L)
 		look(b,.86,-.18)
 		await shot("left" if not night else "left-night")
 		point_at(b,cab.doors[0].to_global(Vector3(.08,.711,.449)),"door0")
@@ -67,6 +82,7 @@ func run() -> void:
 			click(b)
 			b.update_camera(.5)
 			check(b.doors_open() and cab.cluster.door_warning.visible,"door warning")
+			check(cab.cluster.beam_signal.visible==cab.cluster.digital and cab.labels[0].modulate==cab.Cluster.DIPPED,"door warning priority")
 			look(b,0.,-.14)
 			b.drive(Vector2.UP,.12)
 			press(b,KEY_F)
@@ -78,6 +94,7 @@ func run() -> void:
 			click(b)
 			b.update_camera(.55)
 			check(not b.doors_open() and not cab.cluster.door_warning.visible,"closed")
+			check(cab.cluster.beam_signal.visible,"low beam indicator resumes")
 		point_at(b,cab.navigation.to_global(cab.button_at(1)),"route")
 		click(b)
 		check(b.automatic,"auto via console")

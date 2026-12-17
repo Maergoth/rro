@@ -24,6 +24,20 @@ func check_venues() -> void:
 	assert(plan==original and decorated==Venue.materials(plan,restaurant))
 	assert(is_same(plan,Venue.materials(plan,{"isNpc":false})))
 	assert(is_same(plan,Venue.materials(plan,{"isNpc":true,"ownerCharacterId":"player"})))
+	# Exercise a regional wall plus both floors against the same saved room.
+	var identity:={}
+	var local_plan:=plan.duplicate(true)
+	local_plan.walls[0].edge="west"
+	for district:String in Venue.DISTRICTS:
+		var tenant:={"regionId":district,"isNpc":true,"id":"one","concept":"Lunch Bar"}
+		var result:=Venue.materials(local_plan,tenant)
+		var floor_id:String=result.cells[0].surfaceId
+		var accent:String=result.walls[0].wallStyleId
+		assert(Finishes.FLOORS.has(floor_id) and Finishes.WALLS.has(accent))
+		assert(floor_id!=result.cells[1].surfaceId)
+		assert(result.walls[0].openingType=="window" and result.cells[2]==plan.cells[2])
+		identity[floor_id+"/"+accent]=true
+	assert(identity.size()==13 and local_plan.cells==original.cells)
 	for options:Array in Venue.COLLECTIONS.values():
 		for palette:Array in options:
 			assert(Finishes.FLOORS.has(palette[0]) and Finishes.FLOORS.has(palette[3]))
@@ -75,8 +89,9 @@ func run() -> void:
 	var cells:=[]
 	var edges:=[]
 	for x in 20:
-		var w:String=["iris-zellige","ivy-trellis","walnut-flutes","coral-stripe","sage-plaster"][int(x/4.)]
-		var f:String=["pecan-parquet","mint-checker","admiral-mosaic","maple-herringbone","carrara-marble"][int(x/4.)]
+		var region:String=["us-mid-atlantic","mx-yucatan","fr-provence","jp-kanto","gb-london"][int(x/4.)]
+		var w:String=Venue.DISTRICTS[region][0]
+		var f:String=Venue.DISTRICTS[region][1]
 		edges.append({"x":x,"y":0,"edge":"north","wallStyleId":w,"openingType":"door" if x==17 else "solid"})
 		for y in 12:cells.append({"x":x,"y":y,"surfaceId":f})
 	view.map_size=Vector2(10,6)

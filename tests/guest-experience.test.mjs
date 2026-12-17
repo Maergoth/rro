@@ -21,7 +21,7 @@ function fixture(t) {
     db.prepare(`UPDATE service_tasks SET state='completed', action_count=3, score_total=?,
       due_at=?, history_json=? WHERE id=?`).run(3*score,Date.now()-late,JSON.stringify(history),taskId);
     const task=db.prepare("SELECT * FROM service_tasks WHERE id=?").get(taskId);
-    live.finishTask(task,registry.activityById.get(activity),null,score,false);
+    live.finishTask(task,registry.activityById.get(activity),null,score);
     return db.prepare("SELECT delta FROM review_evidence WHERE source_task_id=?").get(taskId).delta;
   }
   function review(id){

@@ -97,9 +97,9 @@ const kitchens=new Map<Plan,Kitchen>([
     move:{9:[6,0,0],15:[9,0,0]}}],
 ]);
 
-export function roomPlan(concept:string,style:string,format?:VenueFormat,previous=false):Plan{
+export function roomPlan(concept:string,style:string,format?:VenueFormat,previous=false,priorBar=false):Plan{
   const original=legacyRoomPlan(concept,style);
-  if(format)return diningHall(original,format,false,previous);
+  if(format)return diningHall(original,format,false,previous,priorBar);
   const k=kitchens.get(original)!;
   const positions:Record<string,Position>={range:k.range,prep:k.prep,pass:k.pass,"dish-machine":k.dish,
     "service-station":k.drinks,"dry-storage-rack":[21,0,0]};
@@ -153,7 +153,7 @@ function originalHallStations(format:VenueFormat){
 // The receiving doors open into a two-tile aisle. Dry goods line the outside
 // wall opposite the walk-in. Each cook works between prep and the hot line,
 // with the pass at the end so runners stay out of that working aisle.
-function hallStations({width:w,height:h,split:s,scale,cuisine}:VenueFormat){
+function hallStations({width:w,height:h,split:s,scale,cuisine}:VenueFormat,priorBar:boolean){
   const grand=scale==="flagship",large=scale!=="district";
   const objects:StarterObject[]=[
     ["host-stand",0,2,0],["table-two",6,1,0],["table-two",10,1,0],["plants",3,0,0],
@@ -191,7 +191,18 @@ function hallStations({width:w,height:h,split:s,scale,cuisine}:VenueFormat){
   if(scale==="hall")objects.push(["three-comp-sink",s+10,h-10,180]);
   // A north-side back bar beside the front service aisle. The bartender
   // faces the dining room, servers collect from the south edge of the rail.
-  if(venueBar(cuisine))objects.push(["bar-well",grand?21:large?13:16,2,180]);
+  if(venueBar(cuisine)){
+    const x=grand?21:large?13:16;
+    objects.push(["bar-well",x,2,180]);
+    if(!priorBar){
+      // Trade a two-top for two stools without adding covers to the rush.
+      // Keep the north aisle clear for staff and the south aisle for guests.
+      const two=objects.findIndex(([sku,px])=>sku==="table-two" && px===10);
+      objects[two]=["bar-pair",x-3,2,180];
+      const planter=objects.find(([sku,px])=>sku==="large-planter" && (px===x-4 || px===x-2));
+      if(planter)planter[1]=grand?15:10;
+    }
+  }
   return objects;
 }
 
@@ -199,12 +210,12 @@ export function previousHall(format:VenueFormat){
   return diningHall(classic,format,true).objects;
 }
 
-function diningHall(original:Plan,format:VenueFormat,previous=false,priorSeating=previous):Plan{
+function diningHall(original:Plan,format:VenueFormat,previous=false,priorSeating=previous,priorBar=false):Plan{
   const {scale,cuisine}=format;
   const grand=scale==="flagship",large=scale!=="district";
   const columns=grand?[1,8,15,21,27,34]:large?[1,7,13,19,25]:[0,6,12,18];
   const rows=grand?8:large?7:5;
-  const objects=previous?originalHallStations(format):hallStations(format);
+  const objects=previous?originalHallStations(format):hallStations(format,priorBar);
   // Open ends on the long benches. Keep two adjoining columns movable
   // for large parties and leave continuous aisles for runners and hosts.
   const stagger=["garden","supper","pub"].includes(cuisine);

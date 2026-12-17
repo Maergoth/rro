@@ -258,7 +258,7 @@ test("personal kit has a monthly rate and equipping it never deducts upkeep from
   db.prepare("INSERT INTO character_inventory(character_id,item_id,quantity,acquired_at,updated_at) VALUES(?,?,1,0,0)").run(key,pen.id);
   const money=()=>db.prepare("SELECT cash_cents FROM characters WHERE id=?").get(key).cash_cents;
   const reward=(role)=>live.finishTask({id:"sample",service_shift_id:"sample-shift",owner_role_id:role,
-    activity_id:role==="server"?"server-seat-order":"cook-prep",context_json:"{}"},{},key,80,false);
+    activity_id:role==="server"?"server-seat-order":"cook-prep",context_json:"{}"},{},key,80);
   const start=money();
   reward("server");
   assert.equal(money(),start);

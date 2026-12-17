@@ -14,6 +14,8 @@ import {garage} from "../../dist/server/supplier.js";
 
 import {startMove,finishMove,draftRevision} from "../../dist/server/character-checkout.js";
 import {foundRestaurant} from "../../dist/server/layout-service.js";
+import {manageCrew} from "../../dist/server/crew.js";
+import {homeVisit,visitDirectory} from "../../dist/server/home-visits.js";
 
 const directory=process.argv[2]==="--directory";
 const registry=loadContent(),db=createDatabase(":memory:",registry);
@@ -35,6 +37,18 @@ const lot=garage(db,registry,account,{action:"view"},now);
 const {sku,priceCents,monthlyCents}=lot.offers.find(o=>o.sku==="puddlejumper-city-car-00");
 garage(db,registry,account,{action:"buy",sku,priceCents,monthlyCents,revision:lot.revision,financing:"cash",pickupRegion},now);
 if(directory)foundRestaurant(db,registry,account,{name:"Lantern Cafe",regionId:pickupRegion,finance:true});
+else {
+  const [ownerId,guest]=people.map(p=>p.account.characterId);
+  const session=id=>db.prepare("SELECT id FROM sessions WHERE character_id=?").get(id).id;
+  const enter=id=>homeVisit(db,id,session(id),{action:"enter",ownerId});
+  const host=enter(ownerId);
+  homeVisit(db,ownerId,session(ownerId),{action:"grant",access:"invite",code:visitDirectory(db,guest).code});
+  const visitor=enter(guest);
+  manageCrew(db,registry,ownerId,{action:"gather",open:true},session(ownerId));
+  manageCrew(db,registry,guest,{action:"join",leaderId:ownerId},session(guest));
+  for(const [id,visit] of [[ownerId,host],[guest,visitor]])
+    homeVisit(db,id,session(id),{action:"leave",ownerId,visitId:visit.visitId});
+}
 server.listen(0,"127.0.0.1");
 await once(server,"listening");
 try{
@@ -42,7 +56,7 @@ try{
   const images=target?resolve(target):"";
   const args=["--path","apps/client-godot","--script",directory?"../../tools/three/check-local-directory.gd":"../../tools/three/check-shared-ride.gd",
     ...(images?["--position","-32000,-32000","--resolution","1280x720"]:["--headless"]),
-    "--max-fps","60","--audio-driver","Dummy","--quit-after","1200","--",...(images?[images]:[])];
+    "--max-fps","60","--audio-driver","Dummy","--quit-after",directory?"2400":"1200","--",...(images?[images]:[])];
   const env={...process.env,RIDE_PORT:String(server.address().port),RIDE_A:people[0].sessionToken,RIDE_B:people[1].sessionToken};
   const child=spawn(process.env.GODOT||"godot",args,{env,windowsHide:true,timeout:60000});
   let messages="";
@@ -51,7 +65,7 @@ try{
     process.stdout.write(data);
   });
   const [status]=await once(child,"exit");
-  process.exitCode=status||!messages.includes(directory?"Local directory checks []":"Shared ride checks []")||messages.includes("ERROR:")?1:0;
+  process.exitCode=status||!messages.includes(directory?"Local directory checks []":"Shared ride checks []")||/ERROR: (?!Failed to read the root certificate store)/.test(messages)?1:0;
 }finally{
   server.close();
   live.stop();

@@ -3,7 +3,7 @@ extends "check-car-cabin.gd"
 const Trip=preload("res://scripts/travel.gd")
 class TestGame extends Node:
 	var api:=preload("res://scripts/api_client.gd").new()
-	var bootstrap={"character":{}}
+	var bootstrap={"character":{"homeRegionId":"us-mid-atlantic"}}
 	var activity_window
 	var trip:=Trip.new()
 
@@ -24,6 +24,7 @@ func client(driver:bool) -> TestGame:
 	data.places[1].merge({"roleId":"","serving":true,"isNpc":true})
 	data.vehicle="puddlejumper-city-car-00" if driver else "bike"
 	data.boarded=true
+	data.inCrew=true
 	data.parking={"x":170. if driver else 188.,"z":162.8,"kind":"street","yaw":-PI*.5}
 	b.setup(data)
 	b.set_process(false)
@@ -58,20 +59,32 @@ func run() -> void:
 	var a=host.trip
 	var driver:Street=a.street
 	push(a,"ride")
-	push(a,"offer")
-	if not await until(func():return a.choice.buttons.has("invitation"),"driver code"):
+	if not await until(func():return a.choice.buttons.has("offer"),"crew seat listing"):
 		quit(1)
 		return
-	var code:String=a.choice.buttons.invitation.text
-	check(code.length()==8,"single-use code")
+	push(a,"offer")
+	if not await until(func():return a.choice.buttons.has("close_seat"),"open front seat"):
+		quit(1)
+		return
+	check(not a.choice.buttons.has("code"),"no code entry")
 	await shot("invitation")
 	var visitor:=client(false)
 	var b=visitor.trip
 	var rider:Street=b.street
 	var parked:=rider.parking.duplicate()
 	push(b,"ride")
-	b.choice.buttons.code.text=code
-	push(b,"join")
+	if not await until(func():return b.choice.buttons.has("refresh"),"curb search"):quit(1);return
+	check(b.choice.buttons.size()==2,"no far-away offers")
+	push(b,"back")
+	b.close_choices()
+	rider.position_2d=Vector2(174.,162.8)
+	b.ride.at_curb()
+	if not await until(func():return b.choice.buttons.has("refresh"),"nearby ride search"):quit(1);return
+	var nearby=b.choice.buttons.keys().filter(func(key):return key not in ["back","refresh"])
+	check(nearby.size()==1,"only available crew cars")
+	if not nearby:quit(1);return
+	await shot("nearby")
+	push(b,nearby[0])
 	if not await until(func():return b.ride.rider and a.ride.peer!="","peer sync"):
 		quit(1)
 		return

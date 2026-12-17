@@ -8,6 +8,7 @@ import {chairLoss,dirtyTable,useStation,wipeStation} from "./sanitation.js";
 import {addCovers,collectCovers} from "./cleanup.js";
 import {transaction} from "./database.js";
 import {blockedTables} from "./table-blocks.js";
+import {barSections} from "./dining-tables.js";
 
 type Table=ReturnType<typeof freeTables>[number];
 type Choice={table:string,capacity:number,object:string,dirty:boolean,dirtyTable?:boolean,code?:number,members?:Table[]};
@@ -71,6 +72,9 @@ export function tableGroups(layout:Snapshot["layout"],furniture:ReadonlyMap<stri
   if(single.length || limit<2 || capacity(open)<size)return single;
   const {cells,walls,width}=layout as Plan;
   const objects=servicePositions((layout as Plan).objects,layout.tableSlides);
+  // Counter guests sit together along the rail. Never join a row of stools
+  // across an aisle to a freestanding table or around a corner.
+  const counter=new Map(objects.filter(o=>barSections.has(o.definitionId)).map(o=>[o.id,o.rotation]));
   const cell=(x:number,y:number)=>x+width*y;
   const floor=new Map(cells.filter(c=>c.walkable).map(c=>[cell(c.x,c.y),c.roomTag]));
   const blocked=new Set<number>(),edges=new Set<string>();
@@ -88,6 +92,12 @@ export function tableGroups(layout:Snapshot["layout"],furniture:ReadonlyMap<stri
   function adjacent(a:Table,b:Table){
     const l=bounds.get(a.tableObjectId),r=bounds.get(b.tableObjectId);
     if(!l || !r)return false;
+    if(counter.has(a.tableObjectId) || counter.has(b.tableObjectId)){
+      const turn=counter.get(a.tableObjectId);
+      if(turn===undefined || turn!==counter.get(b.tableObjectId))return false;
+      if(turn%180 ? l.x!==r.x || (l.y+l.h!==r.y && r.y+r.h!==l.y)
+                  : l.y!==r.y || (l.x+l.w!==r.x && r.x+r.w!==l.x))return false;
+    }
     const area=floor.get(cell(l.x,l.y));
     if(!area || area!==floor.get(cell(r.x,r.y)) || ["kitchen","storage"].includes(area))return false;
     for(const horizontal of [true,false]){

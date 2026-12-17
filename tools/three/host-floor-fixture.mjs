@@ -9,6 +9,7 @@ import {signup} from "../../dist/server/auth.js";
 import {loadContent} from "../../dist/server/content.js";
 import {createDatabase} from "../../dist/server/database.js";
 import {recordGreeting} from "../../dist/server/host-rotation.js";
+import {staffMenu} from "../../dist/server/staff-menu.js";
 import {LiveService} from "../../dist/server/live-service.js";
 
 mock.timers.enable({apis:["Date"],now:Date.UTC(2027,3,16,21)});
@@ -52,11 +53,12 @@ try{
   ].map(item=>({...item,tableObjectId:joined.tableObjectId}));
   const furniture=[...reg.furnitureById.values()].map(({id,width,height})=>({id,width,height}));
   const file=join(scratch,"floor.json");
-  writeFileSync(file,JSON.stringify({active,furniture,joined:joined.tables.map(t=>t.tableObjectId)}));
+  const menu=staffMenu(db,reg,venue,account.characterId);
+  writeFileSync(file,JSON.stringify({active,furniture,menu,joined:joined.tables.map(t=>t.tableObjectId)}));
   const render=process.argv.includes("--render");
   if(render)mkdirSync("run/models",{recursive:true});
   const game=spawnSync(process.env.GODOT||"godot",[
-    ...(render?["--resolution","1600x900","--position","4000,4000","--disable-vsync"]:["--headless"]),
+    ...(render?["--resolution","1600x900","--position","-32000,-32000","--disable-vsync"]:["--headless"]),
     "--path","apps/client-godot","--log-file",join(scratch,"floor.log"),"--audio-driver","Dummy",
     "--script","../../tools/three/check-host-floor.gd","--",file
   ],{windowsHide:true,timeout:30000,encoding:"utf8",env:{...process.env,APPDATA:scratch,LOCALAPPDATA:scratch,HOME:scratch,

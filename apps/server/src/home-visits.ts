@@ -179,11 +179,12 @@ function updatePose(db:Database,id:string,body:Body,width:number,height:number,f
 }
 
 function presence(db:Database,owner:string,readOnly:boolean){
-  return db.prepare(`SELECT p.character_id AS id,p.display_name AS displayName,p.appearance,p.x,p.y,p.yaw,p.floor,p.activity,a.can_move
+  return db.prepare(`SELECT p.character_id AS id,p.display_name AS displayName,p.appearance,p.x,p.y,p.yaw,p.floor,p.activity,p.gathering,a.can_move
     FROM home_visitors p LEFT JOIN home_access a ON a.owner_id=p.owner_id AND a.visitor_id=p.character_id
     WHERE p.owner_id=? ORDER BY p.character_id`).all(owner).map(p=>({
       id:p.id,displayName:p.displayName,appearance:JSON.parse(String(p.appearance)),x:p.x,y:p.y,yaw:p.yaw,floor:p.floor,
-      ...(p.activity?{activity:p.activity}:{}),canMove:!readOnly && (p.id===owner||Boolean(p.can_move))
+      ...(p.activity?{activity:p.activity}:{}),...(p.gathering?{gathering:true}:{}),
+      canMove:!readOnly && (p.id===owner||Boolean(p.can_move))
     }));
 }
 

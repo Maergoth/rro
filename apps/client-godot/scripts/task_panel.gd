@@ -9,6 +9,7 @@ signal task_action_requested(task_id: String, action: String)
 var character_id := ""
 var current_role_id := ""
 var cover_costs: Dictionary={}
+var bar_skills:Dictionary={}
 signal perk_requested(ticket: String,perk: String)
 var primaries: Dictionary={}
 var uses: Dictionary={}
@@ -426,7 +427,7 @@ func _ticket_view(task:Dictionary) -> Array:
 		kitchen_loss if task.ownerRoleId in ["cook","chef"] else 0,table_names.get(task.partyId),
 		task.ownerRoleId,task.label,task.get("activityId"),task.get("challengeKind"),task.get("phaseIndex"),
 		task.get("claimedByCharacterId"),task.get("dueAt"),not task.rivalry,Round.is_conversation(task),
-		task.context.hash(),pan.get("label"),pan.get("workerName")]
+		task.context.hash(),pan.get("label"),pan.get("workerName"),Round.hide_drink_time(task,bar_skills)]
 
 func refresh_queue() -> void:
 	var key:=str(closing,cleanup_only,kitchen_loss,called_ticket,show_cover.button_pressed if visual else false)
@@ -472,14 +473,15 @@ func refresh_queue() -> void:
 		var claimed_by := str(task.get("claimedByCharacterId") if task.get("claimedByCharacterId")!=null else "")
 		var unavailable := not claimed_by.is_empty() and claimed_by != character_id
 		var button := Button.new()
-		var due_seconds := 0 if visual else int((float(task.get("dueAt", 0)) - Time.get_unix_time_from_system() * 1000.0) / 1000.0)
+		var hidden_time:=Round.hide_drink_time(task,bar_skills)
+		var due_suffix:="" if visual or hidden_time else "  ·  %ds"%int((float(task.get("dueAt",0))-Time.get_unix_time_from_system()*1000.)/1000.)
 		var marker := "YOUR ROLE" if not off_role else "COVER −%d"%cover_costs.get(task_role,18)
-		button.text = "%s  ·  %s\n%s  ·  %ds" % [str(task.get("label", "Work")), marker, str(task.get("lane", "now")).to_upper(), due_seconds]
+		button.text = "%s  ·  %s\n%s%s" % [str(task.get("label", "Work")), marker, str(task.get("lane", "now")).to_upper(), due_suffix]
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		if rehearsal or visual:
 			var prefix: String=("RIVAL  " if task.rivalry else "")+str(table_names.get(task.partyId,"House"))
 			button.set_meta("ticket",task.id)
-			button.text="%s   /   %s\n%s   ·   %ds"%[prefix,task.label,"YOURS" if claimed_by==character_id else marker,due_seconds]
+			button.text="%s   /   %s\n%s%s"%[prefix,task.label,"YOURS" if claimed_by==character_id else marker,due_suffix]
 			button.clip_text=true
 			button.add_theme_font_size_override("font_size",14)
 			if visual:
@@ -518,7 +520,7 @@ func refresh_queue() -> void:
 				if task.id==called_ticket:marker="Help requested   ·   "+marker
 				if task.context.get("recook"):prefix="Remake · "+prefix
 				button.set_meta("caption","%s   /   %s\n%s"%[prefix,title,"YOURS" if claimed_by==character_id else marker])
-				if task.get("challengeKind") in ["scrub","spill"]:button.set_meta("sense","")
+				if hidden_time or task.get("challengeKind") in ["scrub","spill"]:button.set_meta("sense","")
 				elif task.context.get("targetSeconds") and not button.has_meta("sense"):
 					button.set_meta("sense",Round.Target.duration(int(task.context.targetSeconds))+" target")
 				elif not button.has_meta("sense"):button.set_meta("due",task.dueAt)
@@ -646,7 +648,7 @@ func select_task(task: Dictionary) -> void:
 	role_label.text = "%s RESPONSIBILITY%s" % [owner_role.to_upper(), "  ·  COVER −%d"%cover_costs.get(owner_role,18) if off_role else ""]
 	role_label.add_theme_color_override("font_color", Color("d65b4c") if off_role else Color("7fd0b2"))
 	var phase: Dictionary = task.get("phase", {})
-	prompt_label.text = "%s\n%s" % [str(task.get("label", "Work")), str(phase.get("prompt", "Choose the next controlled action."))]
+	prompt_label.text = "%s\n%s" % [str(task.get("label", "Work")), str(phase.get("prompt", "Complete the next step."))]
 	var phase_index := int(task.get("phaseIndex", 0))
 	var phase_dots := ""
 	for i in range(3):
@@ -800,19 +802,18 @@ func select_task(task: Dictionary) -> void:
 		action_box.add_child(claim)
 	elif claimed_by == character_id:
 		var actions: Array = phase.get("actions", [])
-		for index in range(actions.size()):
-			var action := str(actions[index])
+		if not actions.is_empty():
+			var action := str(actions[0])
 			var button := Button.new()
 			button.text = humanize(action)
 			if rehearsal:
-				button.text=("Space  ·  " if index==0 else "Risk  ·  ")+button.text
+				button.text="Space  ·  "+button.text
 				button.custom_minimum_size.y=44
 				button.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 				button.add_theme_font_size_override("font_size",14)
 			button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			button.add_theme_color_override("font_color", Color("f3e8c8") if index == 0 else Color("e68b7e"))
-			if rehearsal and index==0:UI.primary(button)
-			button.tooltip_text = "Controlled response" if index == 0 else "Faster/riskier response; failure can create incidents and review evidence."
+			button.add_theme_color_override("font_color", Color("f3e8c8"))
+			if rehearsal:UI.primary(button)
 			button.pressed.connect(request_action.bind(str(task.get("id", "")), action))
 			action_box.add_child(button)
 	else:
@@ -843,7 +844,7 @@ func show_empty_detail() -> void:
 	stage.band={}
 	role_label.text = "SELECT OWNED WORK"
 	prompt_label.text = "Every interaction is multi-step and fallible. Choose a queue item to begin."
-	consequence_label.text = "Late work drains patience. Risky has a 15% chance of critical success and a 15% chance of critical failure."
+	consequence_label.text = "Late work drains patience."
 	stage.configure("process", 0)
 	if visual:
 		stage.hide()

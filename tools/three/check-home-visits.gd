@@ -13,7 +13,8 @@ class Client:
 		api.get_json("/v1/bootstrap",func(ok:bool,response:Dictionary,_code:int):
 			assert(ok)
 			bootstrap=response)
-	func exit_home_to_street(owner_id:String,region_id:String,site_id:="") -> void:
+	func exit_home_to_street(owner_id:String,region_id:String,site_id:="",outside=null) -> void:
+		if outside:outside.queue_free()
 		set_meta("address",[owner_id,region_id,site_id])
 	func choose_trip(destination:Dictionary,direct:Callable) -> void:
 		assert(destination.kind=="home" and destination.ownerId and destination.id)
@@ -88,6 +89,23 @@ func run() -> void:
 	room.view.eye_camera()
 	await shot("visiting")
 	resident.unlock()
+	resident.nav.group.pressed.emit()
+	while resident.dialog.pending:await process_frame
+	resident.dialog.actions.open.pressed.emit()
+	while resident.dialog.pending:await process_frame
+	assert(resident.dialog.crew.meeting.open)
+	room.unlock()
+	room.nav.group.pressed.emit()
+	while room.dialog.pending:await process_frame
+	assert(room.dialog.actions.has(owner_id))
+	await shot("crew-invitation")
+	room.dialog.actions[owner_id].pressed.emit()
+	while room.dialog.pending:await process_frame
+	assert(room.group_state.joined and not room.group_state.leader)
+	assert(room.group_state.people.size()==2 and not room.can_move)
+	await shot("crew-members")
+	room.back()
+	resident.back()
 	resident.nav.visitors.pressed.emit()
 	while host.visits.busy:await process_frame
 	assert(host.visits.contacts.friends[0].here)

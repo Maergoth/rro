@@ -120,8 +120,9 @@ export function commute(db:Database,id:string,body:Request,now=Date.now()){
     const canDine=!!db.prepare("SELECT 1 FROM employments WHERE character_id=? AND region_id=? AND status='active'").get(id,region);
     // Crew members choose a job at the entrance. This only grants a route to
     // the crew leader's local business. Ready still validates and hires them.
-    const crewLeader=db.prepare(`SELECT m.leader_id FROM crew_members m JOIN characters c ON c.id=m.character_id
-      WHERE m.character_id=? AND c.home_region_id=?`).get(id,region)?.leader_id;
+    const crew=db.prepare(`SELECT m.leader_id,c.home_region_id FROM crew_members m JOIN characters c ON c.id=m.character_id
+      WHERE m.character_id=?`).get(id);
+    const crewLeader=crew?.home_region_id===region?crew.leader_id:null;
     const businesses=db.prepare(`SELECT r.id,r.name,r.owner_character_id,r.is_npc,r.concept,d.cell,
         s.id AS shift_id,s.state,s.service_mode,s.manual_close,s.door_locked,s.opened_at,s.closes_at,
         s.last_seating_minutes,s.seating_limit,e.role_id,f.design
@@ -168,6 +169,6 @@ export function commute(db:Database,id:string,body:Request,now=Date.now()){
     // Looking out a window must never end a visit. Leaving is a separate action.
     if(body.action==="start")leaveHome(db,id);
     return {regionId:region,regionName:city.name,width,depth,hour,weather:restaurantWeather(region,now),vehicle:sku,origin,destination:target??{},
-      parking:parked??{},places,chunks:scenery(db,region,origin,occupied,night),frontages:nearbyFrontages(db,region,id,now,origin)};
+      parking:parked??{},places,inCrew:!!crew,chunks:scenery(db,region,origin,occupied,night),frontages:nearbyFrontages(db,region,id,now,origin)};
   });
 }

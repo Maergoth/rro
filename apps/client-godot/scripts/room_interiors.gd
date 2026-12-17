@@ -8,7 +8,7 @@ const GOLD:="e5b764"
 const PORCELAIN:="f8eacb"
 const ENAMEL:="175654"
 const STEEL:="9eacb1"
-const TABLES:=["table-two","table-four","booth","banquette","precision-dining-booth"]
+const TABLES:=["table-two","table-four","booth","banquette","precision-dining-booth","bar-seat","bar-pair"]
 const UI=preload("res://scripts/atlas_ui.gd")
 var high:Node3D
 var pendants:Array[Vector3]=[]
@@ -276,7 +276,8 @@ func _hood(point:Vector3,yaw:float) -> void:
 func _fountain(model:Node3D) -> void:
 	if not meshes.has("Fountain"):
 		_start()
-		# Keep the existing cups on the left, clear of the drip tray.
+		# One stationary mesh for both the hot brewer and cold taps.
+		preload("res://scripts/brew_machine.gd").shell(self)
 		_box(Vector3(.191,1.057,-.232),Vector3(.354,.034,.266),INK)
 		_box(Vector3(.191,1.075,-.224),Vector3(.341,.011,.229),STEEL)
 		for i in 14:_box(Vector3(.044+.022*i,1.082,-.188),Vector3(.01,.006,.132),INK)
@@ -605,7 +606,7 @@ func _sconce(p:Vector3,yaw:float) -> void:
 		_round(Vector3(0,.157,.155),.108,.174,"ffedc1")
 	_bulb(_mesh(obj,"MilkGlass",Vector3.ZERO,0.,true),sconces.back())
 
-func _walls(layout:Dictionary,cells:Dictionary) -> void:
+func _walls(layout:Dictionary,cells:Dictionary,blocked:Dictionary={}) -> void:
 	# Only full exterior stretches, leaving doors, windows and their jambs
 	# clear. Kitchen zones take open shelving instead of framed prints.
 	var edges:={}
@@ -626,6 +627,7 @@ func _walls(layout:Dictionary,cells:Dictionary) -> void:
 			"south":z_cuts[cell+Vector2i.DOWN]=true
 		var finish:String=wall.get("wallStyleId","")
 		if wall.openingType!="solid" or finish=="glass-partition":continue
+		if blocked.has(cell):continue
 		var axis:Vector2i
 		var face:Vector3
 		match wall.edge:
@@ -706,20 +708,40 @@ func build(view,layout:Dictionary) -> void:
 	clock_time=""
 	var cells:={}
 	for c in layout.cells:cells[Vector2i(c.x,c.y)]=c.get("roomTag","")
-	_walls(layout,cells)
-	_light_switch(layout.get("lightSwitch",{}))
+	# Tall furniture breaks up wall runs just like a window or a partition.
+	# Reserve its whole turned footprint so neither half of a print, a
+	# sconce nor a shelf can end up inside a cabinet.
+	var blocked:={}
 	var lights:Array[Vector3]=[]
 	for obj in layout.objects:
-		if obj.definitionId in ["pendants","pendant-light"] and view.placed.has(obj.id):
+		if not view.placed.has(obj.id):continue
+		if obj.definitionId in ["pendants","pendant-light"]:
 			lights.append(view.placed[obj.id].position)
+			continue
+		var data:Dictionary=view.library.index[view.placed[obj.id].get_meta("model_key")]
+		if data.max[2]<1.2:continue
+		var span:=Vector2i(obj.get("width",data.footprint[0]),obj.get("height",data.footprint[1]))
+		if int(obj.rotation)%180:span=Vector2i(span.y,span.x)
+		for z in span.y:
+			for x in span.x:blocked[Vector2i(obj.x+x,obj.y+z)]=true
+	_walls(layout,cells,blocked)
+	_light_switch(layout.get("lightSwitch",{}))
 	for obj in layout.objects:
 		var model:=view.placed.get(obj.id) as Node3D
 		if not model:continue
 		if obj.definitionId in TABLES or view.library.index[model.get_meta("model_key")].has("top_radius"):
 			_table(model,obj,view.library)
 			if lights.any(func(p:Vector3):return Vector2(p.x,p.z).distance_squared_to(Vector2(model.position.x,model.position.z))<.81):continue
-			var finish:=ENAMEL if obj.definitionId.begins_with("table-") else "9d402f"
+			var finish:=ENAMEL if obj.definitionId.begins_with("table-") or obj.definitionId.begins_with("bar-") else "9d402f"
 			_pendant(high,model.position+Vector3.UP*2.165,finish)
+		elif obj.definitionId in view.parlor_art.SIZES:
+			# Light the face of the cabinet, or the two halves of the felt.
+			var front:=.36 if obj.definitionId=="dart-board" else 0.
+			for side in [-.58,.58] if obj.definitionId=="pool-table" else [0.]:
+				var point:=model.position+model.basis*Vector3(side,2.165,front)
+				if not lights.any(func(p:Vector3):return Vector2(p.x,p.z).distance_squared_to(Vector2(point.x,point.z))<.81):
+					_pendant(high,point,ENAMEL)
+					lights.append(point)
 		elif obj.definitionId in ["host-stand","host-stand-pro"]:
 			if obj.definitionId=="host-stand" and obj.get("variant")!="alternate":_host(model)
 			# Hang a shade over the ledger, a little forward of the sign.

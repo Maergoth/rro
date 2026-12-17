@@ -799,6 +799,65 @@ func clear_floor(payload: Dictionary,r: Rect2) -> bool:
 			if (mask&1 and x+1<r.end.x) or (mask&2 and y+1<r.end.y):return false
 	return true
 
+const BAR_PARTS:=["bar-well","bar-seat","bar-pair"]
+
+# Only walk the short runs of counters here. The server checks full routes
+# from the door before charging for an edit.
+func _bar_issue(candidate:Rect2) -> String:
+	var ends:={}
+	var rails:=[]
+	var obstacles:=[]
+	for o in plan.objects:
+		if o.id==drag.ref:continue
+		var r:=Rect2(Vector2(o.x,o.y),floor_span(o.definitionId,int(o.rotation),o))
+		if o.definitionId in BAR_PARTS:rails.append([o.definitionId,int(o.rotation),r])
+		obstacles.append(r)
+	if drag.sku in BAR_PARTS:rails.append([drag.sku,int(drag.rotation),candidate])
+	obstacles.append(candidate)
+	var linked:={}
+	var todo:=[]
+	for i in rails.size():
+		var part:Array=rails[i]
+		var rect:=Rect2i(part[2])
+		var along:=Vector2i.DOWN if int(part[1])%180 else Vector2i.RIGHT
+		var across:=Vector2i(along.y,along.x)
+		var width:=maxi(rect.size.x,rect.size.y)
+		if part[0]=="bar-well":
+			todo.append(i)
+		else:
+			var guest_side:=int(part[1]) in [0,270]
+			var open:=[0,0]
+			for side in 2:
+				for j in width:
+					var tile:=rect.position+j*along+across*(2 if side else -1)
+					if not tiles.has(tile) or protected_cells.has(tile):continue
+					if int(partitions.get(tile-across*side,0)) & (1 if along.y else 2):continue
+					var free:=true
+					for box_area:Rect2 in obstacles:
+						if box_area.has_point(Vector2(tile)+Vector2(.5,.5)):
+							free=false
+							break
+					if free:open[side]+=1
+			if open[0 if guest_side else 1]<width:return "Keep the aisle behind the stools clear"
+			if not open[1 if guest_side else 0]:return "Leave a serving spot behind the counter"
+		for end in [rect.position,rect.position+along*width]:
+			var key:=Vector3i(end.x,end.y,part[1])
+			if not ends.has(key):
+				ends[key]=i
+				continue
+			var mask:=1 if along.x else 2
+			if (int(partitions.get(end-along,0))|int(partitions.get(end-along+across,0))) & mask:continue
+			var other:int=ends[key]
+			linked.get_or_add(other,[]).append(i)
+			linked.get_or_add(i,[]).append(other)
+	var reached:={}
+	while todo:
+		var next:int=todo.pop_back()
+		if reached.has(next):continue
+		reached[next]=true
+		todo.append_array(linked.get(next,[]))
+	return "" if reached.size()==rails.size() else "Join a bar end to end, facing the same way"
+
 func begin_drag(hit: Dictionary,by_mouse: bool) -> void:
 	cancel()
 	drag=hit.duplicate(true)
@@ -845,6 +904,8 @@ func refresh_drag(pos: Vector2,stay:=false) -> void:
 		preview={"id":drag.ref,"x":x,"y":y,"rotation":drag.rotation}
 		Room.center_furniture(ghost,Vector3(r.get_center().x,0,r.get_center().y)*.5)
 		ok=clear_floor(preview,r)
+		if ok and (drag.sku in BAR_PARTS or plan.objects.any(func(o):return o.definitionId in ["bar-seat","bar-pair"])):
+			reason=_bar_issue(r)
 		drag.span=d*.5
 		if drag.ref=="":
 			preview.definitionId=drag.sku
@@ -972,12 +1033,13 @@ func _draw() -> void:
 	elif hover:stroke_object(hover)
 	if drag and ghost and ghost.visible:
 		outline(shape(ghost.position,drag.span.x,drag.span.y),MINT if ok else RED,3.)
-		if drag.sku=="bar-well":
+		if drag.sku in BAR_PARTS:
+			var labels:=["Mix","Pickup"] if drag.sku=="bar-well" else ["Serve","Guests"]
 			for side in [1,-1]:
 				var p:=at(ghost.to_global(Vector3(0,.03,.82*side)))
 				var color:=MINT if side==1 else GOLD
 				box(Rect2(p-Vector2(35,13),Vector2(70,26)),INK,7,color)
-				text_at(p,"Mix" if side==1 else "Pickup",14,color,68.)
+				text_at(p,labels[0 if side==1 else 1],14,color,68.)
 	draw_toolbar()
 	if choices:draw_ring()
 

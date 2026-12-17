@@ -66,7 +66,11 @@ test("Only the sole carrier can serve the prepared glass. Releasing it returns t
   assert.equal(atTable(a.partyId).drinksServed,false);
   assert.equal(waiting().phaseIndex,1);
   assert.throws(()=>send(right,"floor.pickup",request),/coworker/);
-  assert.throws(()=>send(left,"task.claim",{taskId:b.id,visual:true}),/carrying/);
+  // A second drink ticket can be added, and cancelling that balance step
+  // leaves the first round on the tray.
+  assert.ok(send(left,"task.claim",{taskId:b.id,visual:true}).challenge.balance);
+  send(left,"task.release",{taskId:b.id});
+  assert.equal(waiting().context.drinkCarried,true);
   assert.throws(()=>send(left,"task.claim",claim),/the table/);
   assert.throws(()=>send(left,"task.action",{taskId:a.id,phase:1,inputs:[1]}),/table/);
   const greeting=live.createTask(id,"server-contextual-greeting",a.partyId,null,{});

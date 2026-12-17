@@ -96,6 +96,17 @@ func mark(parent: Control,x: int,y: int,w: int,icon: String,fill: Color,tint: Co
 	UI.mark(parent,icon,x+w*.23,y+w*.23,w*.54,tint)
 
 var entered_from_street:=false
+var curb_report:Dictionary={}
+var resume_walk:Callable
+
+func show_curb_report(owner_game,record:Dictionary,done:Callable) -> void:
+	game=owner_game
+	data=game.bootstrap
+	curb_report=record
+	resume_walk=done
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	set_process(false)
+	show_recap(record)
 
 func setup(owner_game,screen: String,arriving:=false) -> void:
 	entered_from_street=arriving
@@ -366,6 +377,7 @@ func refresh_treasury() -> void:
 		controls.treasury.text = "Treasury %s   ·   Loan %s"%[money(data.ownedRestaurants[0].treasuryCents),money(data.career.debtCents)]
 
 func refresh_loot() -> void:
+	if curb_report:return
 	var pending: Array=data.get("lootOffers",[])
 	if pending.is_empty():
 		if controls.has("loot"):controls.loot.hide()
@@ -553,9 +565,10 @@ func dismiss(open_gear:=false) -> void:
 	if must_train and is_instance_valid(sheet):return
 	if is_instance_valid(auction_window) and auction_window.busy:return
 	auction_window=null
-	if is_instance_valid(loot_card):
+	var was_offer:=is_instance_valid(loot_card)
+	if was_offer:
 		if loot_card.busy:return
-		if loot_card.results:
+		if loot_card.results and not curb_report:
 			# Reload the draft revision, upkeep and account wallet together.
 			var focus: Dictionary={}
 			if open_gear and loot_card.result=="buy":
@@ -567,11 +580,19 @@ func dismiss(open_gear:=false) -> void:
 		sheet.queue_free()
 		sheet=null
 		sheet_back=Callable()
+		if curb_report:_resume_report.call_deferred(was_offer)
 		if controls.has("back"):controls.back.show()
 		if entered_from_street:
 			entered_from_street=false
 			if game.recap or data.career.notice:game.show_home.call_deferred()
 		if is_instance_valid(status):game.status_label=status
+
+func _resume_report(was_offer:bool) -> void:
+	# Switching to offers also dismisses the previous sheet. Wait for the
+	# replacement before deciding whether to give the street back its input.
+	if is_instance_valid(sheet) or not is_inside_tree():return
+	if was_offer:show_recap(curb_report)
+	elif resume_walk.is_valid():resume_walk.call()
 
 func paragraph(parent: Control,y: int,s: String,h:=65,fg:=MID) -> Label:
 	var l:=label(parent,Rect2(44,y,640,h),s,18,fg,580)
@@ -830,7 +851,7 @@ func _pay_lines(rows: Array,pay: Dictionary,start_cash: int) -> void:
 	var rates:Array=pay.get("rates",[])
 	var total_ms:=int(pay.workedMs)
 	var contribution:=int(pay.get("familyContributionCents",0))
-	var paid:=int(pay.wagesCents)+int(pay.tipCents)-contribution
+	var paid:=int(pay.wagesCents)+int(pay.tipCents)+int(pay.get("barCommissionCents",0))-contribution
 	var caption:="Wages   ·   "+_paid_time(total_ms)
 	if rates.size()==1 and int(rates[0].workedMs)==total_ms:
 		caption+="   ·   "+money(rates[0].hourlyCents).trim_suffix(".00")+"/hr"
@@ -845,6 +866,8 @@ func _pay_lines(rows: Array,pay: Dictionary,start_cash: int) -> void:
 		if known_ms<total_ms:rows.append(["Earlier duty   ·   "+_paid_time(total_ms-known_ms),"Rate unavailable"])
 		if different_rates:caption+="   ·   Multiple rates"
 	rows.append([caption,money(pay.wagesCents)])
+	if pay.has("barCommissionCents"):
+		rows.append(["Bar share   ·   %s%% of %s"%[String.num(pay.barShareBp*.01,2),money(pay.barSalesCents)],money(pay.barCommissionCents)])
 	rows.append(["Tips paid",money(pay.tipCents)])
 	if contribution:rows.append(["Family contribution","-"+money(contribution)])
 	# Keep this receipt fixed if another table tipped after clock-out.
@@ -877,7 +900,7 @@ func show_recap(record: Dictionary) -> void:
 	var separate_xp:=not guest or xp!=0
 	var pay:Dictionary=record.get("pay",{}) if not guest else {}
 	var receipt:=pay.has("workedMs") and pay.has("wagesCents") and pay.has("tipCents")
-	var amount:=int(pay.wagesCents)+int(pay.tipCents)-int(pay.get("familyContributionCents",0)) if receipt else cash
+	var amount:=int(pay.wagesCents)+int(pay.tipCents)+int(pay.get("barCommissionCents",0))-int(pay.get("familyContributionCents",0)) if receipt else cash
 	if report:_performance(box,report)
 	var w:=204 if report else (313 if separate_xp else 642)
 	_report_total(box,262 if report else 43,w,"Paid at clock-out" if receipt else "Shared cash change",("+" if amount>0 else "")+money(amount),Color("d8f6ef") if amount>=0 else Color("ffeadb"))
@@ -915,8 +938,7 @@ func show_recap(record: Dictionary) -> void:
 		UI.block(box,Rect2(704,104,1,box.size.y-144),Color("d9ecf1"))
 		_guest_reviews(box,730,104,reviews)
 	controls.done=controls.dismiss
-	if record.get("restaurantId") and is_instance_valid(game) and game.has_method("step_outside"):
-		controls.outside=button(box,Rect2(box.size.x-231,32,194,51),"Head outside",game.step_outside.bind(record.restaurantId,record.get("regionId",home.id)),PALE,SEA,18)
+	if curb_report:controls.done.text="Done"
 	if offers:
 		var caption:="View %d offer%s"%[offers.size(),"" if offers.size()==1 else "s"]
 		controls.rewards=button(box,Rect2(43,y,642,59),caption,show_loot.bind(true),LIME)
@@ -967,29 +989,20 @@ func start_steps(parent) -> void:
 	label(box,Rect2(52,79,1209,72),"Who are you opening with?",43,DEEP,880)
 	label(box,Rect2(56,154,1193,46),data.character.training.classLabel+"    ·    Shared cash "+money(data.character.cashCents)+"    ·    You can change crews later.",20,MID)
 	var entries: Array=[
-		["create","owner","Start a crew","Invite friends and buy a property. You take the loan and keep owner controls on any job.","Create crew",LIME],
-		["join","player","Join friends","Join a crew without changing your shared cash or character skills.","Join crew",TEAL_START],
-		["solo","chef","Play solo","Find work or buy a restaurant. NPCs cover duties you leave open.","Continue solo",AMBER]]
+		["create","owner","Start a crew","Invite friends with G at home. Buy a property when you’re ready. You take the loan and keep owner controls on any job.","Create crew",LIME],
+		["solo","chef","Start on your own","Find work, buy a restaurant or meet at someone’s place and press G to join their crew.","Continue",AMBER]]
 	for i in entries.size():
 		var entry: Array=entries[i]
-		var tile:=panel(box,Rect2(51+411*i,227,392,349),PALE,34)
+		var tile:=panel(box,Rect2(51+618*i,227,598,349),PALE,34)
 		mark(tile,26,25,62,entry[1],entry[5],BLUE)
-		label(tile,Rect2(108,29,268,55),entry[2],27,BLUE,850)
-		var line:=label(tile,Rect2(29,95,333,113),entry[3],19,MID,610)
+		label(tile,Rect2(108,29,461,55),entry[2],27,BLUE,850)
+		var line:=label(tile,Rect2(29,112,537,131),entry[3],19,MID,610)
 		line.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 		line.vertical_alignment=VERTICAL_ALIGNMENT_TOP
-		if i==1:
-			var code:=LineEdit.new()
-			code.placeholder_text="10-character crew code"
-			code.alignment=HORIZONTAL_ALIGNMENT_CENTER
-			code.max_length=10
-			UI.place(tile,code,Rect2(27,194,338,53))
-			controls.code=code
-		controls[entry[0]]=button(tile,Rect2(25,265,342,60),entry[4],choose_path.bind(entry[0]),entry[5],BLUE,19)
+		controls[entry[0]]=button(tile,Rect2(25,265,548,60),entry[4],choose_path.bind(entry[0]),entry[5],BLUE,19)
 	status=label(box,Rect2(55,592,1208,51),"Next, choose your home region." if not data.character.homeRegionId else "You’ll start at home.",19,SEA,700,CENTER)
 	game.status_label=status
 
-const TEAL_START=Color("a6ebd8")
 func leave_training() -> void:
 	if training_view.saving:return
 	if training_view.direction=="" and not game.character_draft.changed():
@@ -1000,7 +1013,7 @@ func leave_training() -> void:
 func choose_path(action: String) -> void:
 	if refreshing:return
 	refreshing=true
-	game.api.post_json("/v1/crew",{"action":action,"invite":controls.code.text},func(ok: bool,result: Dictionary,_code: int):
+	game.api.post_json("/v1/crew",{"action":action},func(ok: bool,result: Dictionary,_code: int):
 		refreshing=false
 		if ok:
 			game.open_team_after_home=action!="solo"

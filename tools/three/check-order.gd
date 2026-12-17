@@ -128,7 +128,7 @@ func run() -> void:
 		stage="checking the dish in phase "+str(step+1)
 		while activity.phase!=step or activity.waiting:await process_frame
 		var challenge: Dictionary=activity.last_seen.challenge
-		if challenge.kind!="inspect" or challenge.timeLimitMs<=0 or activity.risky:
+		if challenge.kind!="inspect" or challenge.timeLimitMs<=0:
 			fail("Each inspection must have a deadline and default to controlled play")
 			return
 		if step==0:

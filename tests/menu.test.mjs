@@ -1,4 +1,4 @@
-import { visualAnswer } from "./visual-inputs.mjs";
+import { visualAnswer, pourTime } from "./visual-inputs.mjs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import {mkdtempSync,rmSync} from "node:fs";
@@ -236,6 +236,8 @@ test("all six menu drills and live work share the same pictured recipe and judge
           const part=drink.mix[phase_index];
           assert.deepEqual(step.mix.parts,drink.mix);
           assert.deepEqual(step.mix.slots,challenge.mix.slots);
+          const labels=step.mix.slots.map(i=>step.mix.parts[i].label);
+          assert.deepEqual(labels,[...labels].sort((a,b)=>a.localeCompare(b,"en")));
           assert.equal(step.target,part.ml*part.msPerMl);
           assert.deepEqual(step.sequence,[step.mix.slots.indexOf(phase_index),step.target]);
         }
@@ -497,8 +499,8 @@ test("a seated party keeps its duo, each course starts a fresh clock and two coo
   const partyId = live.snapshot(shiftId).parties[0].id;
   const order = () => live.snapshot(shiftId).parties.find(party => party.id === partyId).order;
   const saved = () => db.prepare("SELECT * FROM party_orders WHERE party_id = ?").get(partyId);
-  // Isolate the duo's bill and two-bite check from optional follow-up purchases.
-  db.prepare(`UPDATE party_orders SET guest_voice=json_set(guest_voice,
+  // Isolate the fixed-price duo from optional purchases and paid add-ins.
+  db.prepare(`UPDATE party_orders SET guest_voice=json_set(json_remove(guest_voice,'$.npcChoice'),
     '$.plan.refill','','$.plan.after','','$.plan.dessert','') WHERE party_id=?`).run(partyId);
   const atSeating = saved();
   assert.equal(JSON.parse(atSeating.guest_voice).plan.starter,"tomato");
@@ -563,7 +565,7 @@ test("a seated party keeps its duo, each course starts a fresh clock and two coo
         if(line.part==="starter")assert.ok(line.ids.includes("tomato"));
       }
       if(current.challenge.kind==="pour")assert.equal(current.challenge.recipe.drink,"Lime soda");
-      if(current.challenge.kind==="pour")t.mock.timers.tick(current.challenge.target);
+      if(current.challenge.kind==="pour")t.mock.timers.tick(pourTime(current.challenge));
       play(owner, current);
     }
     if(activity==="server-beverage-discovery"){

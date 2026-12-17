@@ -1,3 +1,4 @@
+import {barRecipe} from "./bar-stock.js";
 import type {Database} from "./types.js";
 import type {ContentRegistry} from "./content.js";
 import type {restaurantMenu} from "./menu.js";
@@ -42,11 +43,14 @@ export function spendingRoom(group:Audience,percentile:number) {
 
 function pairs(menu:Menu,group:Audience) {
   const result:Pair[]=[];
+  // Some diners shop the drinks list first. Temper the old free soda
+  // weighting on a licensed menu, after which the same budget filter applies.
+  const bar=menu.drinks.some(id=>barRecipe(menu.variations?.[id]??id)?.alcoholic);
   const taste=Math.max(.4,Math.min(2,1+.36*(group.rating-3)+.004*(group.localDemand-65)));
   for(const meal of menu.choices)if(menu.mains.includes(meal.id))
     for(const drink of menu.drinkChoices)if(menu.drinks.includes(drink.id)){
       const extra=meal.cents+drink.cents;
-      const weight=meal.weight*drink.weight*Math.pow(taste,extra/1000);
+      const weight=meal.weight*(bar?Math.pow(drink.weight,.58):drink.weight)*Math.pow(taste,extra/1000);
       const pair={menuId:meal.id,drinkId:drink.id,quantity:1,orderCents:meal.cents,extra,weight};
       result.push(pair);
     }

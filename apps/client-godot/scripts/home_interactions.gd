@@ -52,32 +52,35 @@ func update_pantry(action:="view",model:Node3D=null) -> void:
 	ordering=true
 	var body:={"action":action,"revision":pantry.get("revision",0),"visitId":builder.session.visit_id,
 		"recipe":dish,"herbs":herbs,"fixture":str(model.name) if model else ""}
-	builder.game.api.post_json("/v1/character/household",body,func(ok:bool,data:Dictionary,_code:int):
-		ordering=false
-		if not is_inside_tree():return
-		if not ok:
-			builder.say(data.get("error",{}).get("message","Check your supplies."))
-			if action!="view":update_pantry()
-			return
-		pantry=data
-		if action=="eat" or not data.has("meal"):
-			if is_instance_valid(plating):
-				plating.queue_free()
-				dishes.erase(str(plating.get_parent().name))
-			plating=null
-			cooked={}
-			meal=""
-		if action=="eat":
-			sound("ceramic")
-			builder.say("Breakfast   ·   +%d rested XP"%data.earned if data.earned else "Finished breakfast. Rested XP is full or on cooldown.")
-		elif action=="cook" and is_instance_valid(model) and not builder.building:
-			cook(model,data.meal)
-		elif data.has("meal") and not is_instance_valid(plating):
-			cooked=data.meal
-			meal=cooked.name
-			builder.say("Take your "+meal+" to a table.")
-		elif data.expired or data.stale:builder.say("Expired food cleared from the kitchen.")
-		if builder.looking:builder.aim())
+	builder.game.api.post_json("/v1/character/household",body,_pantry_ready.bind(action,model))
+
+# Leaving the room can unload the kitchen before its initial stock reply.
+func _pantry_ready(ok:bool,data:Dictionary,_code:int,action:String,model) -> void:
+	ordering=false
+	if not is_inside_tree():return
+	if not ok:
+		builder.say(data.get("error",{}).get("message","Check your supplies."))
+		if action!="view":update_pantry()
+		return
+	pantry=data
+	if action=="eat" or not data.has("meal"):
+		if is_instance_valid(plating):
+			plating.queue_free()
+			dishes.erase(str(plating.get_parent().name))
+		plating=null
+		cooked={}
+		meal=""
+	if action=="eat":
+		sound("ceramic")
+		builder.say("Breakfast   ·   +%d rested XP"%data.earned if data.earned else "Finished breakfast. Rested XP is full or on cooldown.")
+	elif action=="cook" and is_instance_valid(model) and not builder.building:
+		cook(model,data.meal)
+	elif data.has("meal") and not is_instance_valid(plating):
+		cooked=data.meal
+		meal=cooked.name
+		builder.say("Take your "+meal+" to a table.")
+	elif data.expired or data.stale:builder.say("Expired food cleared from the kitchen.")
+	if builder.looking:builder.aim()
 
 func scroll(step:int) -> void:
 	if current.get("definitionId")=="tv":
@@ -171,6 +174,7 @@ func aim(target:Dictionary,pixel:Vector2) -> String:
 	if current.kind=="parent":return "Talk to "+str(current.name)
 	if current.kind!="furniture":return current.get("prompt","")
 	var key:String=current.definitionId
+	if key in ParlorArt.SIZES:return "Play or watch   ·   "+ParlorArt.TITLES[key]
 	if key=="wardrobe" and builder.guest:return "Resident’s wardrobe"
 	var node:Node3D=view.furnishings.get_node_or_null(str(current.id))
 	if node and node.has_node("InUse"):
@@ -297,6 +301,8 @@ func new_effect(model:Node3D) -> Node3D:
 	obj.scale=Vector3.ONE/model.scale
 	return obj
 
+const ParlorArt=preload("res://scripts/parlor_art.gd")
+
 func interact() -> void:
 	var id:String=current.id
 	var kind:String=current.definitionId
@@ -304,6 +310,23 @@ func interact() -> void:
 	if not model:return
 	var old:=model.get_node_or_null("InUse")
 	if ordering and kind in ["range","fridge","table-two","coffee-table"]:return
+	if kind in ParlorArt.SIZES:
+		if builder.touring or not builder.session or not builder.session.visit_id:
+			builder.say("Play during a home visit.")
+			return
+		var looking:bool=builder.looking
+		builder.unlock()
+		builder.hud.hide()
+		var parlor:=preload("res://scripts/parlor.gd").new()
+		builder.dialog=parlor
+		builder.add_child(parlor)
+		parlor.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		parlor.closed.connect(func():
+			builder.dialog=null
+			if looking:builder.capture()
+			if not builder.looking:builder.hud.show())
+		parlor.enter(builder.game,{"visitId":builder.session.visit_id,"objectId":id,"sku":kind})
+		return
 	if kind=="wardrobe":
 		if builder.guest:
 			builder.say("Only the resident can change here.")

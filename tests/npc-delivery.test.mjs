@@ -141,6 +141,7 @@ test("a player can take over at the stand and release the escort at a different 
 
 test("live servers collect from the bar and pass, carry each order, serve at the table and leave",t=>{
   const {live,id,account,party,tick,db}=floor(t);
+  db.prepare(`UPDATE parties SET traits_json='["menu-curious"]' WHERE id=?`).run(party.id);
   db.prepare("UPDATE service_shifts SET seating_limit=0 WHERE id=?").run(id);
   let greeter;
   let menuPause;

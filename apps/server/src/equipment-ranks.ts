@@ -1,5 +1,5 @@
 import {furnitureRatings} from "./ratings.js";
-import {diningSetIds} from "./dining-tables.js";
+import {barSections,diningSetIds} from "./dining-tables.js";
 import type {FurnitureDefinition} from "./types.js";
 
 // The model and station identity never change. A rank modifies a single
@@ -34,7 +34,7 @@ export function ranked(base:FurnitureDefinition|undefined,rank=1){
   const stats={...base.stats,[key]:(base.stats[key]??0)+step};
   // A better finish or upholstery must not stretch the tabletop, chairs
   // and place settings out of alignment with seated diners.
-  const width=diningSetIds.has(base.id)?base.width:base.width+(rank>=5?1:0)+(rank>=9 && base.width>1?1:0);
+  const width=diningSetIds.has(base.id) || barSections.has(base.id)?base.width:base.width+(rank>=5?1:0)+(rank>=9 && base.width>1?1:0);
   const height=base.height+(rank>=9 && base.width===1?1:0);
   const wear=base.wearPerShift??100/Math.max(20,base.breakageHorizonShifts??500);
   const pit=base.dishPit?rackSize(base.dishPit.cleanCapacity,rank):0;
@@ -54,6 +54,7 @@ export function invoiceDefinition(map:ReadonlyMap<string,FurnitureDefinition>,sk
 export function details(def:FurnitureDefinition,rank:number){
   const bonuses:string[]=[];
   if(includesTimer(def,rank))bonuses.push("Built-in egg timer");
+  if(def.id==="bar-well")bonuses.push(rank>=2?"Ticket printer and order display":"Ticket printer");
   const step=rank-1;
   if(step){
     if(tools.has(def.id))bonuses.push("+"+cleaningBonus(rank)+"% scrub radius");
@@ -66,6 +67,7 @@ export function details(def:FurnitureDefinition,rank:number){
     def.burners?def.burners+" burners / "+drawerSpace(rank)+" protein drawer slots":
     prepCounters.includes(def.id)?drawerSpace(rank)+" produce drawer slots":
     def.id==="convection-oven"?ovenRacks(rank)+" racks / 4 portions per baking pan":
+    barSections.has(def.id)?"Attach to either end of a bar · match its direction":
     def.stats.seats?def.stats.seats+" seats":
     def.stats.storage?def.stats.storage+" storage":"";
   return {bonuses,capacity};

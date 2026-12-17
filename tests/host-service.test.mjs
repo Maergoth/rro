@@ -8,7 +8,7 @@ import {foundRestaurant,getLayout,moveObject,placeObject} from "../dist/server/l
 import {LiveService} from "../dist/server/live-service.js";
 import {setMenu} from "../dist/server/menu.js";
 import {availableMains,orderProteins} from "../dist/server/protein-stock.js";
-import {visualAnswer} from "./visual-inputs.mjs";
+import {visualAnswer,pourTime} from "./visual-inputs.mjs";
 import {applyPreferences,dinnerTrays,newPreferences} from "../dist/server/table-conversation.js";
 import {useStation,inUse} from "../dist/server/sanitation.js";
 import {PREP_MS} from "../dist/server/shift-prep.js";
@@ -136,6 +136,34 @@ test("live menu handoffs apply Luck and host safety once per failed party, witho
   assert.equal(good.success,true);
   assert.equal(good.softened,false);
   assert.equal(good.challengeModifier,8);
+});
+
+test("a drink requested with food goes through order, pour and delivery once, in parallel with dinner",t=>{
+  const {live,db,layout,restaurant,add}=house(t,true);
+  const id=add(3);
+  const rounds=[{course:"main",seat:1,slot:"soda"}];
+  db.prepare("UPDATE parties SET state='ordering',service_phase='server-seat-order' WHERE id=?").run(id);
+  db.prepare("UPDATE party_orders SET guest_voice=json_set(guest_voice,'$.plan.rounds',json(?)) WHERE party_id=?")
+    .run(JSON.stringify(rounds),id);
+  live.advanceParty(id,"server-seat-order",{part:"main",orderedAt:Date.now()});
+  const open=()=>db.prepare("SELECT * FROM service_tasks WHERE party_id=? AND state='open' AND json_extract(context_json,'$.earlyRefill')=1").all(id);
+  const phase=()=>db.prepare("SELECT service_phase FROM parties WHERE id=?").get(id).service_phase;
+  const cooking=phase();
+  assert.notEqual(cooking,"server-seat-order");
+  for(const step of ["server-seat-order","server-beverage-discovery","server-delivery-seat-match"]){
+    const rows=open();
+    assert.equal(rows.length,1,step);
+    const [task]=rows;
+    assert.equal(task.activity_id,step);
+    const context=JSON.parse(task.context_json);
+    assert.equal(context.refillSeat,1);
+    if(step==="server-seat-order")assert.equal(context.withCourse,"main");
+    if(context.drinkOnly)assert.deepEqual(context.seatPlan.targets,[2]);
+    live.finishNpcWork(task,restaurant,layout.furnitureEffects,6);
+    assert.equal(phase(),cooking);
+  }
+  assert.equal(open().length,0);
+  assert.deepEqual(JSON.parse(db.prepare("SELECT guest_voice FROM party_orders WHERE party_id=?").get(id).guest_voice).plan.rounds,[]);
 });
 
 test("a floor check offers one low guest a refill without moving the meal forward",t=>{
@@ -461,7 +489,7 @@ test("a dinner of 16 speaks, cooks and delivers eight independent trays before t
       const {challenge}=active().find(r=>r.id===taskId);
       const speech=challenge.conversation;
       if(speech?.part==="side")speakers.push(speech.speaker.seat);
-      if(challenge.kind==="pour")t.mock.timers.tick(challenge.target);
+      if(challenge.kind==="pour")t.mock.timers.tick(pourTime(challenge));
       if(tray && challenge.recipe?.serving){
         assert.deepEqual(challenge.sequence,voices.get(tray));
         served.push(...challenge.sequence);

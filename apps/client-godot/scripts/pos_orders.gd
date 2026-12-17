@@ -261,18 +261,20 @@ func _bar_round() -> void:
 		_line(self,"%s   ·   Age %d"%[status,int(checked.age)],MINT if allowed else GOLD,17,330)
 	var categories:={}
 	for item in round_state.data[0]:
-		var kind:="Frozen" if item.frozen else "Beer & wine" if item.id in ["lager","amber-ale","white-wine","red-wine"] else "Cocktails"
+		var kind:="Frozen" if item.frozen else "Zero proof" if not item.alcoholic else "Beer & wine" if item.id in ["lager","amber-ale","white-wine","red-wine"] else "Cocktails"
 		if not categories.has(kind):categories[kind]=[]
 		categories[kind].append(item)
 	if not categories.has(round_state.group):round_state.group=categories.keys()[0]
 	if categories.size()>1:
-		var groups:=HBoxContainer.new()
+		var groups:=GridContainer.new()
+		groups.columns=2 if categories.size()>3 else categories.size()
 		add_child(groups)
 		for key in categories:_action(groups,key,_category.bind(key),key==round_state.group)
 	for item in categories[round_state.group]:
 		var locked:bool=item.alcoholic and not allowed
 		var sold_out:bool=not item.get("available",true)
-		var title:=str(item.label)+("  ·  Alcohol" if item.frozen and item.alcoholic else "  ·  Zero proof" if not item.alcoholic else "")
+		var title:=str(item.label)
+		if item.frozen:title+="  ·  Alcohol" if item.alcoholic else "  ·  Zero proof"
 		var charge:="  $%.2f"%(item.priceCents*.01)
 		if sold_out:
 			title=str(item.label)

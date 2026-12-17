@@ -5,6 +5,7 @@ import {signup} from "../dist/server/auth.js";
 import {loadContent} from "../dist/server/content.js";
 import {createDatabase} from "../dist/server/database.js";
 import {equipmentShop} from "../dist/server/equipment.js";
+import {details,ranked} from "../dist/server/equipment-ranks.js";
 import {getLayout,moveObject,placeObject,sellObject} from "../dist/server/layout-service.js";
 import {venueFormat,venueBar} from "../dist/server/npc-venues.js";
 import {collisionMap} from "../dist/server/movement.js";
@@ -12,6 +13,16 @@ import {markWorkPoints,near} from "../dist/server/floor-work.js";
 import {barWells,houseBarWells} from "../dist/server/bar-access.js";
 
 const reg=loadContent();
+test("Every bar prints tickets and every upgraded edition includes the order display",()=>{
+  const base=reg.furnitureById.get("bar-well");
+  assert.equal(base.costCents,348000);
+  assert.equal(ranked(base,2).costCents,447180);
+  for(let rank=1;rank<=10;rank++){
+    const {bonuses}=details(ranked(base,rank),rank);
+    assert.ok(bonuses.includes(rank===1?"Ticket printer":"Ticket printer and order display"));
+  }
+});
+
 function fixture(t){
   const db=createDatabase(":memory:",reg);
   t.after(()=>db.close());

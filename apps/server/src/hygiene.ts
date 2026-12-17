@@ -1,5 +1,5 @@
 import type {ContentRegistry} from "./content.js";
-import {near} from "./floor-work.js";
+import {handsBusy,near} from "./floor-work.js";
 import {dishPitModel} from "./dish-machine.js";
 import {outOfSoap} from "./sanitation.js";
 import type {Protein} from "./protein-cuts.js";
@@ -99,8 +99,7 @@ export function washHands(db:Database,reg:ContentRegistry,worker:any,layout:any,
   if(status.washingUntil)return status;
   if(!pit && outOfSoap(db,String(db.prepare("SELECT restaurant_id FROM service_shifts WHERE id=?").get(shift)?.restaurant_id)))
     throw new ApiError(409,"No soap. Refill the dispensers or use the dish station.");
-  if(db.prepare(`SELECT 1 FROM service_tasks WHERE service_shift_id=? AND state='claimed' AND claimed_by_character_id=?
-    AND (json_extract(context_json,'$.panAt') IS NULL OR json_extract(context_json,'$.panAttended')=1)`).get(shift,id))
+  if(handsBusy(db,shift,id))
     throw new ApiError(409,"Finish or release your ticket first.");
   if(db.prepare("SELECT 1 FROM floor_tools WHERE shift_id=? AND worker=?").get(shift,id))
     throw new ApiError(409,"Return your cleaning tool first.");

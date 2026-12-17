@@ -1,6 +1,7 @@
 import { itemMonthlyCents, furnitureUpkeep, furnitureRatings, floorRatings } from "./ratings.js";
 import {dishPitModel} from "./dish-machine.js";
-import {diningSets} from "./dining-tables.js";
+import {games} from "./home-layout.js";
+import {barModules,diningSets} from "./dining-tables.js";
 import {addFinishes} from "./finishes.js";
 import { mapLegacyGear } from "./ownership.js";
 import { gearStats } from "./gear-stats.js";
@@ -70,7 +71,11 @@ export function loadContent(dataRoot = resolve(process.cwd(), "packages/game-dat
     for (const event of readOptional<SeasonalEventDefinition[]>(resolve(directory, "events.json"), [])) events.set(event.id, event);
   }
 
-  for(const item of diningSets)furniture.set(item.id,{...item,stats:{...item.stats}});
+  for(const {id,name,width,height,priceCents} of games)furniture.set(id,{
+    id,name,width,height,costCents:priceCents,category:"Decor",style:"Heritage",symbol:id==="pool-table"?"9":id==="pinball"?"★":"◎",
+    tags:["recreation"],stats:{ambience:id==="dart-board"?2:4},durability:95,wearPerShift:.12,repairCostCents:Math.floor(priceCents*.12)
+  });
+  for(const item of [...diningSets,...barModules])furniture.set(item.id,{...item,stats:{...item.stats}});
 
   // Historical art packs still describe a seventh "Owner" job. Ownership
   // comes solely from a restaurant record, never a selectable profession.

@@ -5,6 +5,11 @@ export function greetingPicks({approaches},target=100){
   return (target>50?smiles:target<50?frowns:[smiles[0],frowns[0]]).map(a=>a.id);
 }
 
+// Fill first, then immerse the tea bag. The two holds cannot overlap.
+export function pourTime(challenge) {
+  return challenge.target+(challenge.brew?.steepMs??0);
+}
+
 // Model deliberate swipes. The server sends pairs of cut endpoints. Each
 // stroke reports press, midpoint and release on the 1024-stride board.
 export function visualAnswer(challenge) {

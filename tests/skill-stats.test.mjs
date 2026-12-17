@@ -1,4 +1,4 @@
-import { visualAnswer } from "./visual-inputs.mjs";
+import { visualAnswer, pourTime } from "./visual-inputs.mjs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
@@ -33,7 +33,7 @@ function worker(t, skill, strengths) {
     send("task.claim",{taskId,visual:true});
     return [0,1,2].map(phase => {
       const c = read(taskId).challenge;
-      if (c.kind==="pour") t.mock.timers.tick(c.target);
+      if (c.kind==="pour") t.mock.timers.tick(pourTime(c));
       return send("task.action",{taskId,phase,inputs:visualAnswer(c)});
     });
   };

@@ -49,8 +49,11 @@ func run() -> void:
 			if rear:cameras+=1
 			total+=1
 			b.speed=11.
+			press(b,KEY_L)
+			press(b,KEY_L)
 			look(b,-.256,-.485)
 			check(cab.cluster.speed.text=="25","Speed "+variant.key)
+			check(cab.cluster.beam_mode==2 and cab.cluster.beam_signal.visible,"High beam "+variant.key)
 			var glass:bool=name=="comet" or (name in ["wedge","hyper","muscle","tuner","rally"] and design.price>=65000)
 			check(cab.cluster.digital==glass,"Instruments "+variant.key)
 			if glass:
@@ -90,7 +93,11 @@ func run() -> void:
 			check(not cab.navigation.display.material_override,"Navigation "+variant.key)
 			point_at(b,cab.wheel.global_position,"horn")
 			point_at(b,cab.navigation.global_position,"map")
-			for j in 3:point_at(b,cab.navigation.to_global(cab.button_at(j)),["beams","route","park"][j])
+			check(cab.media.controls.size()==6,"All media controls present "+variant.key)
+			for key in cab.media.controls:
+				var label:Label3D=cab.media.labels[key]
+				point_at(b,label.global_position,key)
+			for j in 3:point_at(b,cab.navigation.to_global(cab.button_at(j)),["beams","route","door0"][j])
 			for j in 2:
 				point_at(b,cab.doors[j].to_global(Vector3((1.-2.*j)*.08,.71,.45)),"door"+str(j))
 			b.free()

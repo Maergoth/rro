@@ -11,9 +11,12 @@ import {createDatabase} from "../dist/server/database.js";
 import {getFurnitureEffects} from "../dist/server/layout-service.js";
 import {LiveService} from "../dist/server/live-service.js";
 import {PREP_MS} from "../dist/server/shift-prep.js";
-import {barOffice,barPurchase,barCleanup,barJobs} from "../dist/server/bar-service.js";
-import {barRecipe,barIds,judgePour} from "../dist/server/bar-stock.js";
+import {barOffice,barPurchase,barCleanup,barJobs,npcMix} from "../dist/server/bar-service.js";
+import {barRecipe,barIds,inventory,judgePour} from "../dist/server/bar-stock.js";
+import {catalog} from "../dist/server/menu-board.js";
+import {setMenu} from "../dist/server/menu.js";
 import {checkCents,posAdjustment} from "../dist/server/pos-checks.js";
+import {DEFAULT_BAR_SHARE_BP,lastPay,payBarCommission,shiftPayroll} from "../dist/server/payroll.js";
 import {visualAnswer} from "./visual-inputs.mjs";
 
 const reg=loadContent(),house="rr-harbor-light", beverage="server-beverage-discovery";
@@ -21,16 +24,16 @@ function ideal(recipe){
   const pours=recipe.ingredients.map(i=>({id:i.id,ms:Math.round(i.ml*1000/i.mlPerSec)}));
   return {pours,garnish:recipe.garnish,blendMs:recipe.blendMs};
 }
-function floor(t){
+function floor(t,trait,role="manager"){
   t.mock.timers.enable({apis:["Date"],now:Date.UTC(2027,3,16,16)});
   const db=createDatabase(":memory:",reg),live=LiveService.career(db,reg);
   t.after(()=>{live.stop();db.close()});
   const {account,sessionToken}=signup(db,reg,{username:"Mixer",displayName:"Mixer",email:"bar@test.invalid",password:randomUUID()});
   const worker=account.characterId;
   db.prepare(`INSERT INTO employments(id,character_id,restaurant_id,region_id,role_id,hired_at)
-    SELECT ?,?,id,region_id,'manager',? FROM restaurants WHERE id=?`).run(randomUUID(),worker,Date.now(),house);
+    SELECT ?,?,id,region_id,?,? FROM restaurants WHERE id=?`).run(randomUUID(),worker,role,Date.now(),house);
   const shift=live.openShift(house,account).id;
-  live.join(account,shift,{kind:"employee",roleId:"manager"});
+  live.join(account,shift,{kind:"employee",roleId:role});
   const limit=db.prepare("UPDATE service_shifts SET seating_limit=? WHERE id=?");
   limit.run(0,shift);
   t.mock.timers.tick(PREP_MS);
@@ -39,6 +42,7 @@ function floor(t){
   limit.run(8,shift);
   const party=live.createParty(shift,"npc",null,2,.1),effects=getFurnitureEffects(db,reg,house);
   const task=id=>db.prepare("SELECT * FROM service_tasks WHERE id=?").get(id);
+  if(trait)db.prepare("UPDATE parties SET traits_json=? WHERE id=?").run(JSON.stringify([trait]),party);
   live.finishNpcWork(db.prepare("SELECT * FROM service_tasks WHERE party_id=? AND activity_id='host-busser-arrival-dialogue'").get(party),house,effects,5);
   const view=()=>live.view(live.snapshot(shift),worker);
   const {layout,parties}=view(), table=parties.find(p=>p.id===party).tableObjectId;
@@ -76,6 +80,99 @@ function floor(t){
   return {shift,db,live,party,worker,account,sessionToken,view,task,at,wellId,objectId,send,mix,order,glass,carry,serve,greet};
 }
 
+function settleBar({db,party,shift,live},paid=true,discount=0){
+  if(discount)db.prepare("INSERT INTO pos_checks(party_id,discount_cents,percent) VALUES(?,?,20)").run(party,discount);
+  if(paid){
+    const id=live.createTask(shift,"server-split-payment",party,null,{});
+    db.prepare("UPDATE service_tasks SET state='completed',completed_at=? WHERE id=?").run(Date.now(),id);
+  }
+  db.prepare("UPDATE parties SET state='departed',service_phase='departed',departed_at=? WHERE id=?").run(Date.now(),party);
+  live.finalizeReview(party);
+  payBarCommission(db,party); // A retried settlement cannot repeat a payment.
+  return db.prepare("SELECT * FROM bar_commissions WHERE party_id=?").all(party);
+}
+
+test("bartenders split net paid well sales by glass, including NPC labor, without reducing wages or tips",t=>{
+  const f=floor(t,"quiet","bartender");
+  const {db,live,worker,party,shift,account,greet,at,objectId,wellId,order,mix,glass,carry,serve}=f;
+  greet();
+  at(objectId);
+  const first=order("peach-tea"),second=order("mocha",2),a=mix(first);
+  const job=barJobs(db,shift,house,[wellId],Date.now(),false).find(j=>j.barJob.id===second);
+  npcMix(db,shift,house,"npc/bartender",3,job.barJob,Date.now()+15000,(p,c)=>live.barTray(shift,p,c));
+  const b=glass(second).tray;
+  carry(a);carry(b);serve(a,[1]);serve(b,[2]);
+  const cash=()=>db.prepare("SELECT cash_cents FROM characters WHERE id=?").get(worker).cash_cents;
+  const start=cash();
+  const amount=glass(first).price+glass(second).price;
+  const before=live.settlementPreview(shift).balance;
+  const records=settleBar(f,true,Math.round(checkCents(db,party)*.2));
+  assert.equal(records.length,2);
+  const player=records.find(r=>r.mixer===worker),npc=records.find(r=>r.mixer==="npc/bartender");
+  assert.equal(player.paid_at,null);
+  assert.equal(player.share_bp,500);
+  assert.equal(player.sales_cents,glass(first).price*.8);
+  assert.equal(npc.sales_cents,glass(second).price*.8);
+  assert.equal(player.amount_cents+npc.amount_cents,Math.round(amount*.04));
+  const after=live.settlementPreview(shift).balance;
+  assert.equal(after.wagesCents-before.wagesCents,player.amount_cents);
+  assert.equal(after.npcWagesCents-before.npcWagesCents,npc.amount_cents);
+  assert.equal(cash(),start);
+  live.leave(account,shift);
+  const receipt=lastPay(db,shift,worker);
+  assert.equal(receipt.barShareBp,500);
+  assert.equal(receipt.barSalesCents,player.sales_cents);
+  assert.equal(receipt.barCommissionCents,player.amount_cents);
+  assert.equal(cash()-start,receipt.wagesCents+receipt.tipCents+player.amount_cents-(receipt.familyContributionCents??0));
+  assert.equal(shiftPayroll(db,shift,Date.now()).bar,player.amount_cents);
+});
+
+test("a check paid after the bartender clocks out credits the original bartender once",t=>{
+  const f=floor(t,"quiet","bartender");
+  const {db,live,shift,worker,account,greet,at,objectId,order,mix,glass,carry,serve}=f;
+  greet();at(objectId);
+  const id=order("peach-tea"),a=mix(id);
+  carry(a);serve(a,[1]);
+  live.leave(account,shift);
+  const cash=()=>db.prepare("SELECT cash_cents FROM characters WHERE id=?").get(worker).cash_cents;
+  const start=cash();
+  const [sale]=settleBar(f);
+  assert.equal(sale.sales_cents,glass(id).price);
+  assert.ok(sale.paid_at);
+  assert.equal(cash()-start,Math.round(glass(id).price*.05));
+});
+
+for(const reason of ["unpaid","comped","void","not delivered","manager relief"]){
+  test("no bar commission for "+reason,t=>{
+    const f=floor(t,"quiet",reason==="manager relief"?"manager":"bartender");
+    const {db,party,greet,at,objectId,order,mix,carry,serve}=f;
+    greet();at(objectId);
+    const id=order("peach-tea"),a=mix(id);
+    if(reason==="void")db.prepare("UPDATE bar_glasses SET status='void' WHERE id=?").run(id);
+    else if(reason!=="not delivered"){carry(a);serve(a,[1])}
+    if(reason==="comped")db.prepare("INSERT INTO checkin_requests VALUES(?,?,?,1,'Peach tea','credit',?,?)")
+      .run(party,f.worker,a,checkCents(db,party),Date.now());
+    assert.deepEqual(settleBar(f,reason!=="unpaid"),[]);
+  });
+}
+
+test("the default NPC share leaves a contribution after restocking, even with the largest POS discount",t=>{
+  const {db}=floor(t);
+  const {menu,stock}=barOffice(db,house);
+  let low=Infinity,profit=0;
+  for(const drink of menu){
+    const expense=barRecipe(drink.id).ingredients.reduce((sum,step)=>{
+      const row=stock.find(item=>item.id===step.id);
+      return sum+Math.ceil(step.ml*row.cents/row.unitMl);
+    },0);
+    const paid=Math.round(drink.priceCents*.8),net=paid-Math.round(paid*DEFAULT_BAR_SHARE_BP/10000)-expense;
+    assert.ok(net>0,drink.id+" brings in "+net+" cents");
+    low=Math.min(low,net);
+    profit+=net;
+  }
+  t.diagnostic(menu.length+" recipes, "+low+" cents minimum, "+Math.round(profit/menu.length)+" cents mean after stock and share");
+});
+
 test("a manager can assign bar relief and send a bartender back to a working well",t=>{
   const {db,send,view,wellId}=floor(t);
   const staff=()=>view().managerFloor.staff;
@@ -102,6 +199,172 @@ test("Every well recipe has a measurable pour and a timed finish",()=>{
     if(recipe.blendMs)assert.throws(()=>judgePour(recipe,{...input,blendMs:0},30_000),{status:400});
   }
 });
+
+test("every mixed recipe has products and a measured pour, with ordinary single-pours left to service",t=>{
+  const db=createDatabase(":memory:",reg);
+  t.after(()=>db.close());
+  const stock=()=>inventory(db,house,Date.now());
+  const ids=new Set(stock().map(s=>s.id));
+  for(const item of catalog.filter(i=>i.kind==="drink")){
+    const recipe=barRecipe(item.id);
+    const alcohol=item.mix.some(s=>["Lager","Amber ale","Red wine","White wine","Sparkling wine","Rum","Vodka","Whiskey"].includes(s.label));
+    if(!alcohol && item.mix.length===1){
+      assert.equal(recipe,undefined,item.id);
+      continue;
+    }
+    assert.equal(recipe.alcoholic,alcohol,item.id);
+    assert.deepEqual(recipe.ingredients.map(i=>[i.label,i.ml]),item.mix.map(i=>[i.label,i.ml]));
+    assert.ok(recipe.ingredients.every(i=>ids.has(i.id)),item.id);
+  }
+  // A pre-update bar is missing the new products. Preserve existing stock
+  // exactly, even an empty bottle with a delivery already scheduled.
+  db.prepare("DELETE FROM bar_stock WHERE restaurant_id=? AND item='soda'").run(house);
+  db.prepare("UPDATE bar_stock SET loaded=0,reserve=0,incoming=1000,arrives_at=? WHERE restaurant_id=? AND item='lime'").run(Date.now()+60_000,house);
+  assert.equal(stock().find(s=>s.id==="soda").available,10000);
+  const lime=stock().find(s=>s.id==="lime");
+  assert.deepEqual([lime.available,lime.reserve,lime.incoming],[0,0,1000]);
+});
+
+test("nonalcoholic first round and refill route to the well, never the fountain, without an ID check",t=>{
+  const {db,live,party,shift,at,send,view,task,wellId,glass,mix,carry,serve}=floor(t,"quiet");
+  db.prepare(`UPDATE party_orders SET drink_id='lime',guest_voice=json_set(guest_voice,'$.board.variations.lime','peach-tea') WHERE party_id=?`).run(party);
+  const round=live.createTask(shift,beverage,party,null,{drinkId:"lime"});
+  const opening=view();
+  assert.ok(!opening.tasks.some(row=>row.id===round));
+  assert.ok(!opening.pourMenu.some(i=>barRecipe(i.id)));
+  assert.equal(opening.bar.ids.filter(i=>i.partyId===party).length,0);
+  assert.throws(()=>send("floor.pour",{drink:"peach-tea"}),/bar well/);
+  const tickets=opening.bar.tickets.filter(ticket=>ticket.recipe.id==="peach-tea");
+  assert.deepEqual(tickets.map(i=>i.seat),[1,2]);
+  const first=tickets[0].id;
+  at(wellId);
+  send("bar.claim",{wellId,ticketId:first});
+  send("bar.release",{ticketId:first});
+  assert.equal(view().bar.stock.peach,opening.bar.stock.peach);
+  const tray=mix(first);
+  assert.equal(mix(tickets[1].id),tray);
+  assert.equal(view().bar.stock.peach,opening.bar.stock.peach-90);
+  carry(tray);
+  serve(tray);
+  assert.equal(task(round).state,"completed");
+  const follow=live.createTask(shift,beverage,party,null,{drinkId:"lime",part:"refill",earlyRefill:true,refillSeat:1});
+  const refill=view().bar.tickets.filter(i=>glass(i.id).source===follow);
+  assert.equal(refill.length,1);
+  assert.equal(refill[0].seat,2);
+  const jobs=barJobs(db,shift,house,[wellId],Date.now(),false);
+  assert.equal(jobs[0].barJob.id,refill[0].id);
+  npcMix(db,shift,house,"npc/bartender",3,jobs[0].barJob,Date.now()+15000,
+    (party,ctx)=>live.barTray(shift,party,ctx));
+  assert.equal(glass(refill[0].id).status,"ready");
+  const repeat=glass(refill[0].id).tray;
+  carry(repeat);
+  serve(repeat,[2]);
+  assert.equal(task(follow).state,"completed");
+});
+
+test("a broken well returns mixed drinks and shakes to the service station, never liquor",t=>{
+  const {db,worker,view,send,at,live,party,shift,task}=floor(t);
+  setMenu(db,house,worker,{mains:["house"],drinks:["lime","orange","sunset","soda"],
+    variations:{lime:"berry-shake",orange:"mocha",sunset:"ginger-mule",soda:"coffee"},bulk:false});
+  assert.deepEqual(view().pourMenu.map(i=>i.id),["coffee"]);
+  db.prepare("UPDATE object_instances SET state='broken',wear=100 WHERE restaurant_id=? AND definition_id='bar-well'").run(house);
+  const fallback=view();
+  assert.ok(!fallback.bar);
+  assert.deepEqual(fallback.pourMenu.map(i=>i.id).sort(),["berry-shake","coffee","mocha","sunrise"]);
+  db.prepare(`UPDATE party_orders SET guest_voice=json_set(guest_voice,'$.board.variations.lime','berry-shake') WHERE party_id=?`).run(party);
+  const round=live.createTask(shift,beverage,party,null,{drinkId:"lime"});
+  assert.ok(!JSON.parse(task(round).context_json).barRound);
+  at(fallback.layout.objects.find(o=>o.definitionId==="service-station").id);
+  assert.throws(()=>send("floor.pour",{drink:"ginger-mule"}),/bar well/);
+  const pour=send("floor.pour",{drink:"berry-shake"});
+  const ctx=JSON.parse(task(pour.taskId).context_json);
+  assert.equal(ctx.roundId,round);
+  assert.equal(ctx.roundSize,2);
+  assert.equal(ctx.drinkLabel,"Strawberry shake");
+});
+
+test("a zero-proof POS order keeps its single seat, price and mug through a duplicate and a remake",t=>{
+  const {db,party,at,objectId,send,greet,view,mix,carry,serve,glass,task}=floor(t);
+  greet();
+  at(objectId);
+  const key=randomUUID(),submit=()=>send("bar.order",{objectId,partyId:party,seat:2,drinkId:"mocha",verified:false},key);
+  const before=checkCents(db,party);
+  const {ticketId}=submit();
+  assert.equal(submit().ticketId,ticketId);
+  const bill=before+glass(ticketId).price;
+  assert.equal(checkCents(db,party),bill);
+  assert.equal(view().bar.tickets.filter(t=>t.id===ticketId).length,1);
+  const tray=mix(ticketId);
+  const details=JSON.parse(task(tray).context_json).servingDetails;
+  assert.equal(details.glass,"mug");
+  assert.equal(details.temperature,"hot");
+  carry(tray);
+  assert.ok(serve(tray,[1]).remake);
+  assert.equal(glass(ticketId).status,"waiting");
+  assert.equal(checkCents(db,party),bill);
+  assert.equal(glass(ticketId).seat,2);
+});
+test("different bar orders share one balance step and keep their own seats, prices and tickets",t=>{
+  const {at,db,objectId,party,greet,order,mix,wellId,send,task,glass,serve,view}=floor(t);
+  greet();
+  at(objectId);
+  const first=order("peach-tea"),second=order("mocha",2),bill=checkCents(db,party);
+  const a=mix(first),b=mix(second);
+  assert.notEqual(a,b);
+  const claim=()=>send("task.claim",{taskId:a,drinkLoads:[b],visual:true});
+  assert.throws(claim,/bar pickup/);
+  at(wellId+":pickup");
+  assert.deepEqual(claim().challenge.parts.map(p=>p.drinkArt.id),["peach-tea","mocha"]);
+  assert.throws(()=>send("task.claim",{taskId:b,visual:true}),{status:409});
+  send("task.release",{taskId:a});
+  assert.deepEqual([task(a).state,task(b).state],["open","open"]);
+  assert.equal(view().bar.ready.length,2);
+  const {challenge}=claim();
+  assert.equal(challenge.parts[1].drinkArt.glass,"mug");
+  send("task.action",{taskId:a,phase:0,inputs:visualAnswer(challenge)});
+  assert.deepEqual([glass(first).status,glass(second).status],["carried","carried"]);
+  assert.equal(view().bar.ready.length,0);
+  assert.deepEqual([a,b].map(id=>JSON.parse(task(id).context_json).drinkRun),[a,a]);
+  serve(b,[2]);
+  assert.deepEqual([glass(first).status,glass(second).status],["carried","served"]);
+  serve(a,[1]);
+  assert.equal(glass(first).status,"served");
+  assert.equal(checkCents(db,party),bill);
+});
+
+test("a runner can add a second drink, move between pickup counters and spill only unserved glasses",t=>{
+  const {at,db,objectId,greet,order,mix,wellId,send,task,glass,carry,serve,view,live,worker,shift}=floor(t);
+  setMenu(db,house,worker,{mains:["house"],drinks:["soda"],variations:{},bulk:false});
+  greet();
+  at(objectId);
+  const first=order("peach-tea"),second=order("mocha",2);
+  const a=mix(first),b=mix(second);
+  const station=view().layout.objects.find(o=>o.definitionId==="service-station").id;
+  at(station);
+  const {taskId}=send("floor.pour",{drink:"soda"});
+  for(let guard=0;task(taskId).state==="claimed" && guard<8;guard++){
+    const step=view().tasks.find(row=>row.id===taskId);
+    t.mock.timers.tick(4500);
+    send("task.action",{taskId,phase:step.phaseIndex,inputs:visualAnswer(step.challenge)});
+  }
+  const c=view().tasks.find(row=>row.context.pourId===taskId).id;
+  at(wellId+":pickup");
+  assert.throws(()=>send("task.claim",{taskId:a,visual:true,drinkLoads:[c]}),/own counter/);
+  carry(a);
+  carry(b);
+  at(station);
+  assert.throws(()=>send("floor.pour",{drink:"soda"}),/carrying/);
+  const {challenge}=send("task.claim",{taskId:c,visual:true});
+  send("task.action",{taskId:c,phase:0,inputs:visualAnswer(challenge)});
+  assert.deepEqual([a,b,c].map(id=>JSON.parse(task(id).context_json).drinkRun),[a,a,a]);
+  serve(b,[2]);
+  live.onImpact(shift,worker,{force:1,wet:true,fall:true},{});
+  assert.deepEqual([glass(first).status,glass(second).status],["waiting","served"]);
+  assert.deepEqual([task(a).state,task(b).state,task(c).state],["expired","completed","expired"]);
+  assert.equal(task(taskId).state,"expired");
+  assert.equal(db.prepare("SELECT attempts FROM bar_glasses WHERE id=?").get(first).attempts,1);
+});
+
 test("A frozen round goes through the well and pickup rail, then advances the original ticket exactly once",t=>{
   const {shift,db,live,party,task,view,send,wellId,at,mix,carry,serve,glass}=floor(t);
   for(const seat of [1,2])db.prepare("INSERT OR REPLACE INTO bar_ids(party_id,seat,age,checked_by) VALUES(?,?,26,'house')").run(party,seat);

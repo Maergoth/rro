@@ -1,4 +1,3 @@
-import {randomBytes} from "node:crypto";
 import {newId,transaction} from "./database.js";
 import {ApiError,type Database} from "./types.js";
 import {training} from "./training.js";
@@ -55,9 +54,29 @@ export function reserved(db:Database,leader:string,id:string,role:string,shift:s
     WHERE p.character_id=m.character_id AND p.service_shift_id=? AND p.left_at IS NULL)`)
     .get(leader,role,Date.now(),id,shift)!.n);
 }
-export function getCrew(db:Database,reg:ContentRegistry,id:string){
+// Recruit only while the leader is present and explicitly accepting people
+// in this home. The flag dies with the visit, including a revoked key.
+function gathering(db:Database,id:string,session?:string) {
+  if(!session)return;
+  const now=Date.now();
+  const here=db.prepare(`SELECT p.owner_id,p.gathering FROM home_visitors p JOIN sessions s
+    ON s.id=p.session_id AND s.character_id=p.character_id
+    WHERE p.character_id=? AND p.session_id=? AND p.expires_at>? AND s.expires_at>?`).get(id,session,now,now);
+  if(!here)return;
+  const people=db.prepare(`SELECT p.character_id id,p.display_name name,p.gathering,m.leader_id
+    FROM home_visitors p JOIN sessions s ON s.id=p.session_id AND s.character_id=p.character_id
+    LEFT JOIN crew_members m ON m.character_id=p.character_id WHERE p.owner_id=? AND p.character_id<>?
+    AND p.expires_at>? AND s.expires_at>? ORDER BY p.gathering DESC,p.display_name,p.character_id`).all(here.owner_id!,id,now,now);
+  const leader=member(db,id)?.leader_id;
+  return {open:!!here.gathering,people:people.map(p=>({id:String(p.id),name:String(p.name),
+    open:!!p.gathering && p.leader_id===p.id,member:!!leader && p.leader_id===leader,grouped:!!p.leader_id}))};
+}
+
+export function getCrew(db:Database,reg:ContentRegistry,id:string,session?:string){
   const mine=member(db,id);
-  if(!mine)return {joined:false,...soloDuty(db,reg,id)};
+  const meeting=gathering(db,id,session);
+  const venue=meeting?{meeting}:{};
+  if(!mine)return {joined:false,...venue,...soloDuty(db,reg,id)};
   const leader=String(mine.leader_id),captain=leader===id;
   const house=business(db,leader);
   const wells=house?houseBarWells(db,reg,String(house.id)).length:0;
@@ -71,6 +90,7 @@ export function getCrew(db:Database,reg:ContentRegistry,id:string){
     const role=String(working?.role_id??(m.duty==="bartender" && !wells?AUTO:m.duty));
     if(!working && role!==AUTO)counts.set(role,(counts.get(role)??0)+1);
     return {roles:profile.roles,name:m.name,me:id===m.character_id,leader:m.character_id===leader,role,
+      ...(meeting?{here:id===m.character_id || meeting.people.some(p=>p.id===m.character_id)}:{}),
       ready:Number(m.ready_until)>Date.now()||!!working,working:!!working,classLabel:profile.classLabel};
   });
   const people=profiles.map(({roles,...person})=>{
@@ -83,28 +103,35 @@ export function getCrew(db:Database,reg:ContentRegistry,id:string){
   const seat=people.find(person=>person.me)!.role;
   const staffing=house?npcStaffSettings(db,String(house.id)):null;
   return {joined:true,leader:captain,house:house?{...house,staffing,barWells:wells}:null,people,
-    invite:captain?db.prepare("SELECT invite FROM crews WHERE leader_id=?").get(leader)!.invite:"",
+    ...venue,
     ...(captain && house?{ownerDuty:{house:house.id,role:seat},ownerStaff:staffing}:soloDuty(db,reg,id)),
     seat,ready:Number(mine.ready_until)>Date.now()};
 }
 
-export function manageCrew(db:Database,reg:ContentRegistry,id:string,body:Record<string,unknown>){
+export function manageCrew(db:Database,reg:ContentRegistry,id:string,body:Record<string,unknown>,session?:string){
   return transaction(db,()=>{
     const mine=member(db,id);
     const command=body.action;
     if(command==="solo"){
       if(mine)throw new ApiError(409,"Leave your current crew first.");
       db.prepare("INSERT OR IGNORE INTO career_paths VALUES(?,?)").run(id,command);
+    }else if(command==="gather"){
+      if(!gathering(db,id,session))throw new ApiError(409,"Meet at a home to group up.");
+      if(mine && mine.leader_id!==id)throw new ApiError(403,"Only the crew leader can invite people.");
+      if(typeof body.open!=="boolean" || (!mine && !body.open))throw new ApiError(400,"Choose whether to accept new members.");
+      if(!mine)manageCrew(db,reg,id,{action:"create"},session);
+      db.prepare("UPDATE home_visitors SET gathering=? WHERE character_id=? AND session_id=?").run(Number(body.open),id,session!);
     }else if(command==="create"||command==="join"){
       if(mine)throw new ApiError(409,"Leave your crew first.");
       let leader=id;
       if(command==="create"){
-        db.prepare("INSERT INTO crews VALUES(?,?)").run(id,randomBytes(5).toString("hex").toUpperCase());
+        // Existing saves still have a unique invite column. It no longer
+        // grants membership and is not returned by the API.
+        db.prepare("INSERT INTO crews VALUES(?,?)").run(id,id);
       }else{
-        const key=String(body.invite??"").trim().toUpperCase();
-        const crew=db.prepare("SELECT leader_id FROM crews WHERE invite=?").get(key);
-        if(!crew)throw new ApiError(404,"That code is unavailable in this world.");
-        leader=String(crew.leader_id);
+        const invitation=gathering(db,id,session)?.people.find(p=>p.open && p.id===body.leaderId);
+        if(!invitation)throw new ApiError(409,"Meet a crew leader who’s accepting members in this home.");
+        leader=invitation.id;
         const size=Number(db.prepare("SELECT COUNT(*) n FROM crew_members WHERE leader_id=?").get(leader)!.n);
         const base=Object.values(ROLE_SLOT_COUNTS).reduce((sum,n)=>sum+n,0);
         if(size>=base){
@@ -121,6 +148,7 @@ export function manageCrew(db:Database,reg:ContentRegistry,id:string,body:Record
       if(command==="leave"){
         if(id===leader){
           if(body.confirm!==true)throw new ApiError(409,"Confirm ending the crew.");
+          db.prepare("UPDATE home_visitors SET gathering=0 WHERE character_id=?").run(id);
           db.prepare("DELETE FROM crews WHERE leader_id=?").run(id);
         }else db.prepare("DELETE FROM crew_members WHERE character_id=?").run(id);
       }else if(command==="unready"){
@@ -144,6 +172,6 @@ export function manageCrew(db:Database,reg:ContentRegistry,id:string,body:Record
         db.prepare("UPDATE crew_members SET duty=?,ready_until=? WHERE character_id=?").run(role,Date.now()+TTL,id);
       }else throw new ApiError(400,"Unknown crew action.");
     }
-    return getCrew(db,reg,id);
+    return getCrew(db,reg,id,session);
   });
 }

@@ -2,7 +2,7 @@ import {ApiError,type Database} from "./types.js";
 import {loadContent,type ContentRegistry} from "./content.js";
 import {restaurantMenu} from "./menu.js";
 import {audience,bands} from "./menu-demand.js";
-import {dressings,menuPrice,recipeItem,servingTemps,toppingsFor} from "./menu-board.js";
+import {dressings,menuPrice,recipeItem,servingTemps,toppingsFor,type Board} from "./menu-board.js";
 
 export type VisitCourse="drink"|"starter"|"main"|"side"|"dessert";
 export type VisitItem={
@@ -16,8 +16,12 @@ let fallback:ContentRegistry|undefined;
 
 // The restaurant sells a specific recipe, not the underlying production
 // slot. Do not silently substitute a newly posted recipe for a stale order.
-export function visitMenu(db:Database,house:string,registry?:ContentRegistry):VisitItem[]{
-  const board=restaurantMenu(db,house);
+export function visitMenu(db:Database,house:string,registry?:ContentRegistry,
+    admitted?:(Board & {drinks:string[]})|ReturnType<typeof restaurantMenu>):VisitItem[]{
+  // A seated diner must see the same recipes and prices the waiter's ticket
+  // uses, including the zero-proof substitutions for this particular party.
+  const board=admitted && "mains" in admitted?admitted:
+    {...restaurantMenu(db,house),...admitted};
   const base=audience(db,house,registry??(fallback??=loadContent())).base;
   const groups:[VisitCourse,string[]][]=[
     ["drink",board.drinks],["starter",board.starters],["main",board.mains],

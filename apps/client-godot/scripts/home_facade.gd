@@ -72,7 +72,9 @@ func build(artist,plan:Dictionary,paint:Color,roof:String,tiles:Color) -> void:
 				kit.pivot=floor_frame*Transform3D(Basis(Vector3.UP,turn),offset)
 				var span:=width if side%2==0 else depth
 				var reverse:=side<2
-				elevation(span,level.windows[side],reverse,i==0 and side==2)
+				# HTTP JSON indices arrive as floats. Array.has compares types,
+				# so normalize before matching wall tile numbers.
+				elevation(span,PackedInt32Array(level.windows[side]),reverse,i==0 and side==2)
 		kit.pivot=frame.translated_local(Vector3.UP*(height-3.54-.01))*Transform3D(Basis.from_scale(Vector3(1.,1.,depth/6.)),Vector3.BACK*depth)
 		kit.roofline(true,width,roof,cover,trim)
 		# Keep the entrance at human scale even on a reduced estate.
@@ -121,7 +123,7 @@ func inside(level:Dictionary) -> void:
 			part(x,STOREY-.093,z,.44,.068,.44,INK)
 			part(x,STOREY-.133,z,.4,.021,.4,BULB)
 
-func elevation(span:float,windows:Array,reverse:bool,has_entry:bool) -> void:
+func elevation(span:float,windows:PackedInt32Array,reverse:bool,has_entry:bool) -> void:
 	# Long blank runs use a single wall. Merge adjacent panes into one
 	# continuous opening with a mullion on each original tile boundary.
 	var count:=roundi(span*2.)

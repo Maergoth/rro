@@ -13,7 +13,7 @@ import {walk} from "../dist/server/movement.js";
 import {checkCents} from "../dist/server/server-tips.js";
 import {requestAtTable} from "../dist/server/checkin-requests.js";
 import {ServiceAfterPrep} from "./serving.mjs";
-import {visualAnswer} from "./visual-inputs.mjs";
+import {visualAnswer,pourTime} from "./visual-inputs.mjs";
 
 const reg=loadContent(),heat="cook-heat-control",prep="cook-knife-prep",plate="chef-plate-inspection",serve="server-delivery-seat-match";
 function floor(t){
@@ -56,7 +56,7 @@ function floor(t){
   };
   function act(taskId,phase){
     const ticket=snapshot().tasks.find(r=>r.id===taskId);
-    if(ticket.challenge.kind==="pour")t.mock.timers.tick(ticket.challenge.target);
+    if(ticket.challenge.kind==="pour")t.mock.timers.tick(pourTime(ticket.challenge));
     const result=send("task.action",{taskId,phase,inputs:visualAnswer(ticket.challenge)});
     assert.equal(result.success,true);
     return result;

@@ -229,7 +229,7 @@ export function availableMains(db:Database,house:string,shift:string,liveService
   return unreservedMains(db,shift,totalCuts(db,house),board??restaurantMenu(db,house));
 }
 
-function unreservedMains(db:Database,shift:string,drawer:StockRow[],board:Board){
+export function unreservedMains(db:Database,shift:string,drawer:StockRow[],board:Board){
   const counts=new Map<string,number>();
   for(const {protein,portions} of drawer){
     counts.set(protein,(counts.get(protein)??0)+portions);

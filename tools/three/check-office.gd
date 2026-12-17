@@ -39,7 +39,7 @@ func press(key: Key) -> void:
 
 func arrive_at_work() -> bool:
 	if not await ready_for(func():return is_instance_valid(game.travel.street),"work commute"):return false
-	game.travel.street.skip()
+	preload("board-trip.gd").skip(game.travel)
 	return await ready_for(func():return is_instance_valid(game.career_view) and is_instance_valid(game.career_view.team_room),"arrive at work")
 
 func forecast(job: String) -> void:
@@ -72,7 +72,7 @@ func forecast(job: String) -> void:
 		assert(room.wage_button.visible and not room.wage_button.disabled)
 		room.wage_button.pressed.emit()
 		var editor=room.wage_editor
-		assert(editor.amounts.size()==(7 if room.wage_policy.barWells else 6) and editor.save_button.disabled)
+		assert(editor.amounts.size()==(8 if room.wage_policy.barWells else 6) and editor.save_button.disabled)
 		assert(editor.amounts.has("bartender")==(room.wage_policy.barWells>0))
 		var original: String=editor.amounts.cook.text
 		editor.increases.cook.pressed.emit()
@@ -87,12 +87,19 @@ func forecast(job: String) -> void:
 			editor.refresh()
 			assert(editor.save_button.disabled)
 		editor.amounts.cook.text="37.25"
+		if room.wage_policy.barWells:
+			for bad in ["-1","100.01","15.345",""]:
+				editor.amounts["bar-share"].text=bad
+				editor.refresh()
+				assert(editor.save_button.disabled)
+			editor.amounts["bar-share"].text="8.25%"
 		editor.refresh()
 		assert(not editor.save_button.disabled)
 		await shot("hourly-wages")
 		editor.save_button.pressed.emit()
 		if not await ready_for(func():return not is_instance_valid(room.wage_editor),"save wages"):return
 		assert(room.wage_labels.cook.text=="$37.25/hr")
+		if room.wage_policy.barWells:assert(room.wage_policy.barShareBp==825)
 		room.duty_buttons[job].pressed.emit()
 		assert(room.role==job and room.titleholder)
 		assert(room.wage_labels.cook.text=="$37.25/hr")
@@ -170,11 +177,7 @@ func forecast(job: String) -> void:
 	hud._notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
 	if not await ready_for(func():return hud.looking and not is_instance_valid(game.video_panel),"return to shift from settings"):return
 	assert(game.current_shift_id==shift_id and not game.current_floor.visits_blocked and game.fps_counter.visible)
-	if DisplayServer.get_name()!="headless":
-		var screen:=root.current_screen
-		var display:=Rect2i(DisplayServer.screen_get_position(screen),DisplayServer.screen_get_size(screen))
-		var centered:=display.has_point(Rect2i(root.position,root.size).get_center())
-		assert((Input.mouse_mode==Input.MOUSE_MODE_CAPTURED)==(root.has_focus() and centered))
+	assert(Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED)
 	print("Duty forecast, standards and in-shift settings verified for ",key)
 	await finish()
 

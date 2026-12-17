@@ -173,7 +173,7 @@ export function restaurantMenu(db: Database, restaurantId: string, workingBar=tr
     // Keep the saved board intact. Each substitute belongs to its recipe slot.
     const variations={...board.variations},prices={...board.prices};
     for(const slot of drinkIds){
-      if(!barRecipe(variations[slot]??slot))continue;
+      if(!barRecipe(variations[slot]??slot)?.alcoholic)continue;
       if(slot==="sunset")variations[slot]="sunrise";
       else delete variations[slot];
       if(prices[slot]!==0)delete prices[slot];

@@ -51,6 +51,13 @@ func _drink_run(tickets:Array) -> Dictionary:
 			drinks.append(ctx.drinks[i])
 			handed.append(int(given[i]) if i<given.size() else 0)
 	if not handed.has(0):return {}
+	# A partial handoff can free space for another round. Reuse empty
+	# places before the renderer's 16-glass limit can hide a new drink.
+	if drinks.size()>16:
+		for i in range(handed.size()-1,-1,-1):
+			if handed[i]:
+				handed.remove_at(i)
+				drinks.remove_at(i)
 	return {"id":"run/%s/%s"%[run,hash([ids,drinks])],"meal":{},
 		"ctx":{"drinkOnly":true,"drinks":drinks,"handedOut":handed}}
 

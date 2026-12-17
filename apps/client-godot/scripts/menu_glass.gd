@@ -94,7 +94,9 @@ static func build(art,id:String,temp:String,extras:Array,level:int) -> void:
 		art._part("disk",p,Vector3(.024,.004,.024),"739725" if lime else "f47c1d",Vector3(1.46,.0,.0))
 		art._part("disk",p,Vector3(.019,.005,.019),"cef872" if lime else "ffca56",Vector3(1.46,.0,.0))
 	if level<1:return
-	var head:=liquid+(.009 if shake else .004)
+	toppings(art,extras,h,liquid+(.009 if shake else .004))
+
+static func toppings(art,extras:Array,h:float,head:float) -> void:
 	for n in extras.size():
 		var garnish:String=extras[n]
 		var extra:bool=n>0 and garnish==extras[n-1]

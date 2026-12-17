@@ -20,6 +20,23 @@ const COLLECTIONS:={
 	"garden":[["maple-herringbone","sage-plaster","garden-fan","ash-plank"],
 		["oat-parquet","milk-brick","ivy-trellis","honey-bamboo"]]
 }
+# The accent wall ties a venue to the district. Market stalls and lunch bars
+# get the local floor, other rooms echo it in their private dining area.
+const DISTRICTS:={
+	"us-mid-atlantic":["kiln-brick","admiral-mosaic"],
+	"us-pacific-northwest":["moss-plaster","ash-plank"],
+	"us-gulf-coast":["palm-stripe","mint-checker"],
+	"ca-great-lakes":["denim-stripe","maple-herringbone"],
+	"ca-british-columbia":["bamboo-flutes","lagoon-penny"],
+	"mx-central":["saffron-zellige","bistro-mosaic"],
+	"mx-yucatan":["lagoon-zellige","surf-scallop"],
+	"gb-london":["berry-trellis","smoked-chevron"],
+	"gb-northwest":["basalt-brick","cherry-checker"],
+	"fr-idf":["porcelain-trellis","pecan-parquet"],
+	"fr-provence":["lemon-plaster","lilac-mosaic"],
+	"jp-kanto":["indigo-fan","honey-bamboo"],
+	"jp-kansai":["apricot-fan","midnight-oak"]
+}
 const CONCEPTS:={
 	"pacific":["noodle","sushi","ramen","japanese","pacific"],
 	"coast":["seafood","coast","pier","gulf","harbor","oyster","fish"],
@@ -40,8 +57,16 @@ static func collection(venue:Dictionary) -> String:
 
 static func materials(layout:Dictionary,venue:Dictionary) -> Dictionary:
 	if not venue.get("isNpc",false) or venue.get("ownerCharacterId"):return layout
-	var options:Array=COLLECTIONS[collection(venue)]
-	var palette:Array=options[str(venue.get("id","")).hash()%options.size()]
+	var theme:=collection(venue)
+	var options:Array=COLLECTIONS[theme]
+	var palette:Array=options[str(venue.get("id","")).hash()%options.size()].duplicate()
+	var local:Array=DISTRICTS.get(venue.get("regionId",""),[])
+	if local:
+		if palette[1]!=local[0]:palette[2]=local[0]
+		if theme=="market":
+			if local[1]==palette[3]:palette[3]=palette[0]
+			palette[0]=local[1]
+		elif local[1]!=palette[0]:palette[3]=local[1]
 	var private_room:=Rect2i()
 	for zone in layout.get("rooms",[]):
 		if zone.name=="Private dining":private_room=Rect2i(zone.x,zone.y,zone.width,zone.height)

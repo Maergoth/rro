@@ -12,6 +12,7 @@ var waiting:=false
 var until_sync:=PERIOD
 var connected_at:=0
 var offline:=false
+var invitation:=""
 
 func setup(screen,joined:Dictionary) -> void:
 	builder=screen
@@ -32,6 +33,14 @@ func receive(snapshot:Dictionary) -> void:
 	connected_at=Time.get_ticks_msec()
 	offline=false
 	builder.view.occupants(snapshot.people,local_id)
+	var open:=""
+	for person in snapshot.people:
+		if person.id!=local_id and person.get("gathering",false):
+			open=person.displayName
+			break
+	if open and open!=invitation and not builder.group_state.get("joined",false):
+		builder.say(open+" opened a crew   ·   G   Group up")
+	invitation=open
 	builder.permissions(snapshot.canMove,snapshot.access)
 	if snapshot.has("data") and snapshot.version>builder.draft.state.version:
 		builder.receive_layout(snapshot.data)

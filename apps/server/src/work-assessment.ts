@@ -34,7 +34,13 @@ export function matchPercent(challenge:Challenge,inputs:unknown,result:Verdict) 
   if(challenge.mix && inputs[0]!==challenge.sequence[0])return 0;
   if(challenge.kind==="sear"||challenge.kind==="pour"){
     if(challenge.kind==="sear" && result.accuracy!==undefined)return result.accuracy;
-    const timing=Math.max(0,100*(1-Math.abs(Number(inputs[challenge.mix?1:0])-challenge.target)/Math.max(1,challenge.target)));
+    const duration=Number(challenge.mix?inputs.at(-1):inputs[0]);
+    const timing=Math.max(0,100*(1-Math.abs(duration-challenge.target)/Math.max(1,challenge.target)));
+    if(challenge.brew){
+      const heat=Math.max(0,100-5*Math.abs(inputs[1]-challenge.brew.temperatureC));
+      const technique=Math.max(0,100*(1-Math.abs(inputs[2]/challenge.sequence[2]!-1)));
+      return Math.round((heat+technique+timing)/3);
+    }
     const goal=challenge.recipe?.action==="baste"?3:challenge.recipe?.action==="onion"?180:90;
     const loss=challenge.kind==="sear" && inputs.length===2 ? Math.abs(inputs[1]-goal)/goal*.25:0;
     return Math.round(timing*(1-loss));

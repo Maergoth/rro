@@ -1,9 +1,11 @@
+import {barRecipe} from "./bar-stock.js";
 import {createHash} from "node:crypto";
 import {type restaurantMenu,starters,desserts,drinks} from "./menu.js";
 
 type Menu=ReturnType<typeof restaurantMenu>;
 type Part="starter"|"dessert"|"refill";
-type Table={occasion:string,trait:string,size:number};
+type Table={occasion:string,trait:string,size:number,courseOrders?:boolean};
+export type CourseDrink={course:"starter"|"main"|"dessert",seat:number,slot:string};
 const minute=60_000;
 export const TABLE_PAUSE_MS=2*minute;
 export const VISIT_LIMIT_MS=60*minute;
@@ -29,9 +31,28 @@ export function planVisit(id:string,menu:Menu,main:string,drink:string,remaining
   // Each diner has the same individual allowance for a second drink.
   const refillSeats=Array.from({length:table?.size??1},(_,i)=>i)
     .filter(i=>seed[11+i]!<(quick?192:social?236:218));
-  const refill=refillSeats.length?repeat(seed[3]!):"";
+  const refill=refillSeats.length && !barRecipe(menu.variations?.[drink]??drink)?.alcoholic?repeat(seed[3]!):"";
   const dessert=seed[4]!<(quick?18:social?164:89)?pick(menu.dessertChoices??desserts,menu.desserts,seed[5]!):"";
-  const after=dessert && seed[6]!<55?repeat(seed[7]!):"";
+  const alcoholic=(id:string)=>!!barRecipe(menu.variations?.[id]??id)?.alcoholic;
+  // A request with food is a new order. A server may still offer ordinary
+  // soft-drink refills at other seats. Don't silently repeat an alcoholic drink.
+  const rounds:CourseDrink[]=[];
+  if(table?.courseOrders){
+    const rolls=createHash("sha256").update("rounds/"+id).digest();
+    const seats=Array.from({length:table.size},(_,i)=>i);
+    for(const [i,course] of (["starter","main","dessert"] as const).entries()){
+      if(!seats.length || course==="starter" && !starter || course==="dessert" && !dessert)continue;
+      const chance=(quick?0.06:social?0.36:0.19)*(course==="main"?1.35:1);
+      if(rolls[i]!>=256*chance)continue;
+      const choices=menu.drinkChoices.filter(d=>menu.drinks.includes(d.id) && d.cents<=remaining && d.id!==drink);
+      if(!choices.length)continue;
+      const seat=seats.splice(rolls[3+i]!%seats.length,1)[0]!;
+      const pick=choices[rolls[6+i]!%choices.length]!;
+      remaining-=pick.cents;
+      rounds.push({course,seat,slot:pick.id});
+    }
+  }
+  const after=dessert && !rounds.some(r=>r.course==="dessert") && !alcoholic(drink) && seed[6]!<55?repeat(seed[7]!):"";
   // A table waits for its last diner. Larger groups and heavier plates take
   // a little longer. These clocks measure eating, never kitchen performance.
   const company=Math.min(120,Math.max(0,(table?.size??1)-1)*20);
@@ -40,7 +61,9 @@ export function planVisit(id:string,menu:Menu,main:string,drink:string,remaining
   const pace=table?{mainMs:Math.min(22*minute,seconds*1000),
     dessertMs:Math.min(6*minute,((quick?120:social?240:180)+seed[9]!%121)*1000),
     lastDrinkMs:minute+(seed[10]!%61)*1000}:undefined;
-  return {starter,refill,refillSeats:refill?refillSeats:[],refillAsked:false,
+  const refills=refillSeats.filter(i=>!rounds.some(r=>r.seat===i));
+  return {starter,refill:refills.length?refill:"",refillSeats:refill?refills:[],refillAsked:false,
+    ...(rounds.length?{rounds}:{}),
     dessert,after,pair,starters:menu.starters,desserts:menu.desserts,pace};
 }
 type Plan=ReturnType<typeof planVisit>;

@@ -191,10 +191,14 @@ func instrument_panel(t,day:float) -> void:
 	if design.family not in ["glass","scuttle","wing","pod"]:
 		t.sweep(path,PackedVector2Array([Vector2(-.019,-.18),Vector2(-.021,.001),Vector2(-.013,.019),Vector2(.003,.019),Vector2(.007,.004),Vector2(.003,-.174)]),INK)
 
+func touch_display() -> bool:
+	return design.luxury or design.family=="glass"
+
 func side_keys() -> bool:
-	return design.family in ["glass","track","blade","touring"]
+	return touch_display() and design.family in ["glass","track","blade","touring"]
 
 func button_at(i:int) -> Vector3:
+	if not touch_display():return Vector3((i-1)*.091,-.17,.008)
 	if side_keys():return Vector3(.19,.052-i*.052,.008)
 	return Vector3((i-1)*.091,-.112,.008)
 
@@ -209,25 +213,31 @@ func console(t,day:float) -> void:
 		t.plate(Vector3(0,j*.141-.067,.011),.11,.11,.011,BLACK,.055)
 		t.plate(Vector3(0,j*.141-.067,.012),.081,.081,.013,INK,.04)
 	add_child(navigation)
-	var floating:=design.family in ["pod","timber","scuttle","wing","glass"]
-	var powered:=design.family in ["track","blade","slat","cage"]
-	var height:=1.016 if floating else .94 if powered else .962
-	navigation.position=Vector3(maxf(.488,center+.11)+.053*(design.screen_scale-.8),height,-.456 if powered else -.49)
-	navigation.rotation=Vector3(-.24,-.48 if powered else -.354,0.)
-	navigation.scale=Vector3.ONE*design.screen_scale
+	var premium:=touch_display()
+	navigation.position=Vector3(maxf(.547,center+.171),.957 if premium else .902,-.437)
+	navigation.rotation=Vector3(-.325,-.385,0.)
+	navigation.scale=Vector3.ONE*(minf(1.14,design.screen_scale) if premium else 1.)
 	t.frame=navigation.transform
 	var housing:=Vector3(.048,0.,0.) if side_keys() else Vector3(0,-.031,0.)
-	var width:=.397 if side_keys() else .303
+	var width:=.397 if side_keys() else .335
 	var span:=.19 if side_keys() else .243
-	if floating:
-		t.plate(Vector3(0,-.194,-.056),.066,.327,.221,INK,.023)
-		t.plate(housing+Vector3.FORWARD*.016,width+.012,span+.016,.046,PAD,.022)
+	if not premium:
+		housing=Vector3(0,-.065,0)
+		span=.289
+		width=.365
+	# One continuous centre stack, with a lip, recessed face and ventilation.
+	var foot:=-.339 if premium else -.21
+	var top:=housing.y+span*.5
+	var panel_center:=Vector3(housing.x,(foot+top)*.5,-.111)
+	t.plate(panel_center,width+.034,top-foot+.028,.215,PAD,.024)
+	t.plate(panel_center+Vector3.BACK*.095,width+.016,top-foot+.012,.021,design.chrome,.017)
+	t.plate(panel_center+Vector3.BACK*.101,width+.008,top-foot+.006,.014,BLACK,.014)
+	if premium:
+		t.plate(Vector3(0,0,-.003),.266,.154,.006,EDGE)
+		navigation.setup(day,accent)
 	else:
-		t.plate(Vector3(-.073,-.204,-.069),.351,.526,.214,INK,.059)
-		t.plate(housing+Vector3(0,-.037,-.017),width+.012,span+.099,.159,PAD,.029)
-	t.plate(housing+Vector3.FORWARD*.011,width,span,.023,design.chrome,.022)
-	t.plate(housing+Vector3.FORWARD*.005,width-.009,span-.008,.014,BLACK,.019)
-	t.plate(Vector3(0,0,-.002),.266,.154,.005,EDGE)
+		vent(t,0.,.051,.004,width-.052)
+		navigation.radio_only()
 	for i in 3:
 		var pos:=button_at(i)
 		var bezel:=design.chrome if design.wood or design.family=="wing" else EDGE
@@ -243,8 +253,6 @@ func console(t,day:float) -> void:
 		label.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		navigation.add_child(label)
 		labels.append(label)
-	if not floating:vent(t,housing.x,-.151 if side_keys() else -.211,-.008,width-.056)
-	navigation.setup(day,accent)
 
 func fascia(t) -> void:
 	var width:=2.*half
@@ -395,7 +403,7 @@ func target(lens:Camera3D) -> String:
 	var control:=media.target(aim(lens,media,.008))
 	if control:return control
 	p=aim(lens,navigation,.004)
-	if absf(p.x)<.14 and absf(p.y)<.08:return "map"
+	if absf(p.x)<(.14 if touch_display() else .10) and absf(p.y)<(.08 if touch_display() else .026):return "map"
 	for i in 3:
 		var button:=button_at(i)
 		if absf(p.x-button.x)<.045 and absf(p.y-button.y)<.026:return ["beams","route","door0"][i]
@@ -411,13 +419,11 @@ func target(lens:Camera3D) -> String:
 
 func action_text(view) -> String:
 	if media.controls.has(focus):return media.hint(focus)
-	if view.dealer and view.dealer.seated:
-		if focus=="route":return "Return to the lot" if view.dealer.testing else "Start test drive"
 	match focus:
 		"map":return "Open map"
 		"horn":return "Honk"
-		"route":return "Take control" if view.automatic else "Drive automatically" if view.destination else "Choose route"
-		"beams":return "Low beams" if not lights else "High beams" if not high_beams else "Headlights off"
+		"route":return "Open map" if view.dealer and view.dealer.seated else "Take control" if view.automatic else "Drive automatically" if view.destination else "Choose route"
+		"beams":return "Switch on low beams" if not lights else "Switch to high beams" if not high_beams else "Switch off headlights"
 		"door0","door1":
 			var i:=int(focus[-1])
 			return ("Close" if open[i] else "Open")+(" driver’s door" if i==0 else " passenger door")
@@ -479,20 +485,21 @@ func operate(view) -> void:
 			view.hud.show_map()
 		"route":
 			audio.click()
-			if view.dealer and view.dealer.seated:
-				if view.dealer.testing:view.dealer.finish()
-				else:view.dealer.launch()
+			if view.dealer and view.dealer.seated:view.hud.show_map()
 			elif view.automatic:view.manual()
 			elif view.destination:view.start_auto()
 			else:view.hud.show_map()
 		"horn":audio.horn()
-		"beams":
-			audio.click()
-			if high_beams:
-				lights=false
-				high_beams=false
-			elif lights:high_beams=true
-			else:lights=true
+		"beams":cycle_lights(view,false)
+
+func cycle_lights(view,send:=true) -> void:
+	if not view.driving or view.arrival or view.choosing or view.hud.map_open or (view.ride and view.ride.rider):return
+	var level:=(int(lights)+int(high_beams)+1)%3
+	lights=level!=0
+	high_beams=level==2
+	audio.click()
+	view.hud.tell(["Headlights off","Low beams","High beams"][level])
+	if send and view.ride and view.ride.peer:view.ride.control("lights",level)
 
 func update(view,dt:float) -> void:
 	media.update(dt)
@@ -502,14 +509,14 @@ func update(view,dt:float) -> void:
 	mirrors.update(view,dt)
 	focus="" if view.arrival or view.choosing or view.hud.map_open else available(view)
 	hint=action_text(view)
-	var mode:="MANUAL" if view.automatic else "AUTO" if view.destination else "ROUTE"
+	var mode:="MANUAL" if view.automatic else "AUTO" if view.destination else "MAP"
 	var door:="CLOSE" if open[0] else "DOOR"
 	if view.dealer and view.dealer.seated:
-		mode="END" if view.dealer.testing else "TEST"
-	var lamp:="HIGH" if high_beams else "LOW" if lights else "LIGHTS"
+		mode="MAP"
+	var lamp:="HIGH" if high_beams else "LOW" if lights else "OFF"
 	if labels[0].text!=lamp:labels[0].text=lamp
 	if labels[1].text!=mode:labels[1].text=mode
 	if labels[2].text!=door:labels[2].text=door
-	labels[0].modulate=Color("8bc9ff") if high_beams else accent if lights else Color.WHITE
+	labels[0].modulate=Cluster.HIGH if high_beams else Cluster.DIPPED if lights else Color.WHITE
 	labels[1].modulate=accent if view.automatic else Color.WHITE
 	labels[2].modulate=accent if door_open() else Color.WHITE

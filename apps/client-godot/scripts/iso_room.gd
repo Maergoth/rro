@@ -41,6 +41,7 @@ var scenery:=preload("res://scripts/scenery.gd").new()
 var street_sight:=preload("res://scripts/street_sight.gd").new()
 var zoom_limit:=1.65
 var playable:=false
+var equipment:=preload("res://scripts/floor_equipment.gd").new()
 var parked:={}
 var mounts:={}
 var supply_index:={}
@@ -187,6 +188,8 @@ func _ready() -> void:
 	for m in library.data.models:
 		if m.key==m.code:ids[m.id]=m.key
 	dining_art.register(ids,library.index)
+	bar_seating.register(ids,library.index)
+	parlor_art.register(ids,library.index)
 	finishes.register(ids,library.index)
 	for sku in CLEANING_GEAR:
 		ids[sku]=sku
@@ -308,6 +311,8 @@ const CLEANING_GEAR:={"mop-bucket":"wringer-bucket-01","broom":"push-broom-01","
 var warmer:=preload("res://scripts/hot_hold.gd").new()
 var bar_art:=preload("res://scripts/bar_well.gd").new()
 var dining_art:=preload("res://scripts/dining_tables.gd").new()
+var parlor_art:=preload("res://scripts/parlor_art.gd").new()
+var bar_seating:=preload("res://scripts/bar_seating.gd").new()
 
 func place_furniture(parent:Node3D,id:String,point:Vector3,entry:Dictionary) -> Node3D:
 	var key:String=ids[id]+("-alt" if entry.get("variant")=="alternate" else "")
@@ -320,10 +325,15 @@ func place_furniture(parent:Node3D,id:String,point:Vector3,entry:Dictionary) -> 
 		mounted_art(model,CLEANING_GEAR[id],Vector3.ZERO)
 		if id=="mop-bucket":
 			var mop:=mounted_art(model,"string-mop-01",Vector3(-.08,.13,0))
+			mop.name="StringMop"
 			mop.rotation.z=.13
 		model.scale=Vector3.ONE*(1.+.018*(float(entry.get("rank",1))-1.))
+	elif id in parlor_art.SIZES:
+		model=parlor_art.place(parent,point,id)
 	elif id=="bar-well":
-		model=bar_art.place(parent,point)
+		model=bar_art.place(parent,point,int(entry.get("rank",1)))
+	elif library.index[key].get("counter",false):
+		model=bar_seating.place(parent,point,library.index[key])
 	elif library.index[key].has("top_radius"):
 		model=dining_art.place(parent,point,library,library.index[key])
 	elif id=="bain-marie":
@@ -352,7 +362,7 @@ func place_furniture(parent:Node3D,id:String,point:Vector3,entry:Dictionary) -> 
 	if id not in CLEANING_GEAR and entry.get("rank",1)>1:
 		var base:Array=library.index[key].footprint
 		model.scale*=Vector3(float(entry.get("width",base[0]))/base[0],1.,float(entry.get("height",base[1]))/base[1])
-	if id in ["bar-well","bain-marie"]:library.finish_counter((model as MeshInstance3D).mesh)
+	if id in ["bar-well","bain-marie"] or id in bar_seating.SIZES:library.finish_counter((model as MeshInstance3D).mesh)
 	model.set_meta("model_key",key)
 	return model
 
@@ -808,6 +818,7 @@ func update_snapshot(data: Dictionary,local_id:="") -> void:
 			actors[id].actor.free()
 			actors.erase(id)
 	coworkers.sync(self,data)
+	if playable:equipment.sync(self,data,local_id)
 	Hitches.record(&"sync_staff",sample)
 	GuestView.seat_players(self,data)
 	seen.clear()
@@ -857,6 +868,7 @@ func _process(delta: float) -> void:
 	sample=Hitches.record(&"chatter",sample)
 	if is_instance_valid(guest_view):guest_view.hide_floor_markers()
 	coworkers.animate(self,delta)
+	if is_instance_valid(guest_view) and equipment.held:equipment.update(self,mirrors.viewer_id)
 	for entry in actors.values():
 		var actor=entry.actor
 		if entry.has("seat"):

@@ -31,7 +31,7 @@ func run() -> void:
 		var label:=Label.new()
 		activity.add_child(label)
 		activity.set(key,label)
-	for key in ["release","risk"]:
+	for key in ["release"]:
 		var button:=Button.new()
 		activity.add_child(button)
 		activity.set(key,button)

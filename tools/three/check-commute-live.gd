@@ -33,7 +33,36 @@ func shot(label:String) -> void:
 	if DisplayServer.get_name()=="headless":return
 	for i in 7:await process_frame
 	await RenderingServer.frame_post_draw
-	assert(root.get_texture().get_image().save_png("res://../../run/commute-live/"+label+".png")==OK)
+	assert(root.get_texture().get_image().save_png(OS.get_cmdline_user_args()[0].path_join(label+".png"))==OK)
+
+func escape() -> void:
+	var event:=InputEventKey.new()
+	event.keycode=KEY_ESCAPE
+	event.pressed=true
+	root.push_input(event,true)
+	event=event.duplicate()
+	event.pressed=false
+	root.push_input(event,true)
+
+func street_menu(street,driving:bool) -> void:
+	var point:Vector2=street.position_2d
+	var keys:Dictionary=street.parking.duplicate()
+	assert(not street.frozen and not street.choosing and not is_instance_valid(game.game_menu))
+	street.focused=true
+	escape()
+	await process_frame
+	var menu=game.game_menu
+	assert(is_instance_valid(menu) and street.frozen and menu.visible and not street.owns_cursor)
+	menu.card.get_node("Mainmenu").pressed.emit()
+	assert(menu.confirm=="title")
+	escape()
+	await process_frame
+	assert(menu==game.game_menu and not menu.confirm and street.frozen)
+	escape()
+	await process_frame
+	assert(not is_instance_valid(game.game_menu) and not street.frozen and not street.choosing)
+	assert(game.travel.street==street and street.driving==driving and street.parking==keys and street.position_2d==point)
+	print("Escape resumed ","driving" if driving else "the curb")
 
 func board() -> void:
 	while not is_instance_valid(game.travel.street):await process_frame
@@ -57,6 +86,16 @@ func arrive_home() -> void:
 	while not is_instance_valid(dashboard.housing_window.builder):await process_frame
 	var room=dashboard.housing_window.builder
 	assert(not room.building and room.view.eye_view)
+	while room.pending:await process_frame
+	room.looking=true
+	escape()
+	await process_frame
+	assert(is_instance_valid(game.game_menu) and not room.looking)
+	escape()
+	await process_frame
+	assert(not is_instance_valid(game.game_menu) and room==dashboard.housing_window.builder and not room.building)
+	if DisplayServer.get_name()=="headless":assert(room.looking)
+	print("Escape resumed home")
 	if room.family:
 		assert(room.view.parents.size()==2 and room.view.actors.size()==2)
 		room.start_build()
@@ -74,6 +113,19 @@ func arrive_home() -> void:
 	assert(warm.lens.environment.sky and room.view.lens.environment.sky==warm.lens.environment.sky)
 	assert(warm.district.get_parent()==room.view.room and not warm.is_visible_in_tree())
 	assert(warm.activity.cars.is_empty() and warm.activity.walkers.is_empty())
+	var front:Array=room.draft.state.snapshot.levels[0].windows[2]
+	assert(PackedInt32Array(front)==PackedInt32Array([2,3,14,15]),str(front))
+	var spawn:Vector2=room.view.motion.position
+	var tilt:float=room.view.pitch
+	room.view.motion.position=Vector2(15.,14.5)
+	room.view.yaw=PI
+	room.view.pitch=-.09
+	room.view.eye_camera()
+	dashboard.housing_window.frontage.sync_view()
+	assert(warm.district.visible)
+	await shot("family-window" if room.family else "terrace-window")
+	room.view.motion.position=spawn
+	room.view.pitch=tilt
 	room.view.yaw=PI
 	room.view.eye_camera()
 	room.looking=true
@@ -81,6 +133,29 @@ func arrive_home() -> void:
 	room._process(.1)
 	Input.action_release("move_up")
 	assert(game.travel and game.travel.street==warm and warm.district.get_parent()==warm.stage)
+	var lot=warm.places.filter(func(p):return p.kind=="home" and p.mine).front()
+	var visit_key:=Vector2i((warm.point(lot)/warm.BLOCK).floor())
+	var address:Dictionary=warm.map_blocks[visit_key].filter(func(p):return p.id==lot.id).front()
+	assert(address.snapshot.levels[0].windows[2]==front)
+	assert(address.snapshot.levels[0].pieces.size()==room.draft.state.home.layout.objects.size())
+	var expected:=0
+	for level in address.snapshot.levels:
+		for panes in level.windows:expected+=panes.size()
+	var rendered:=0
+	for asset in warm.batches[visit_key].get_children():
+		if asset.has_meta("apertures") and asset.address.id==lot.id:
+			rendered=asset.get_meta("apertures")
+			assert(asset.has_node("Glazing"))
+	assert(rendered==expected and rendered>0,"Only %d of %d panes"%[rendered,expected])
+	if DisplayServer.get_name()!="headless":
+		warm.set_process(false)
+		var aim:=Vector3(lot.x+warm.Block.door_offset(lot),1.5,lot.z+lot.facing*2.67)
+		warm.lens.look_at_from_position(aim+Vector3(1.94,1.04,5.7*lot.facing),aim)
+		warm.hud.hide()
+		await shot("family-front" if room.family else "terrace-front")
+		warm.hud.show()
+		warm.update_camera()
+		warm.set_process(true)
 	# The doorstep and the car are close enough to use from the same spot.
 	var heading:float=warm.yaw
 	var paper:Vector2=Vector2(warm.doorstep.position.x,warm.doorstep.position.z)-warm.position_2d
@@ -141,8 +216,14 @@ func visit_dealer(trip,street) -> void:
 	street.update_camera(1.)
 	await create_timer(.3).timeout
 	await shot("shop-cabin")
+	var blocker:=Node3D.new()
+	var occupied:Vector2=dealer.entrance+Vector2(8.,-street.Route.LANE)
+	street.activity.cars.append({"node":blocker,"point":occupied,"dir":Vector2.LEFT,"length":4.4,"width":1.9,"speed":5.})
 	dealer.launch()
+	street.activity.cars.pop_back()
+	blocker.free()
 	assert(dealer.testing and street.driving)
+	assert(street.position_2d.distance_to(occupied)>5.)
 	street.drive(Vector2.UP,.15)
 	assert(street.speed>0.)
 	street.interact()
@@ -150,6 +231,7 @@ func visit_dealer(trip,street) -> void:
 	var esc:=InputEventKey.new()
 	esc.keycode=KEY_ESCAPE
 	esc.pressed=true
+	street.focused=true # Rendered fixtures are placed outside the desktop.
 	street._input(esc)
 	while dealer.pending:await process_frame
 	assert(not street.driving and street.vehicle_sku==trip.vehicle and street.parking==prior)
@@ -183,6 +265,9 @@ func visit_dealer(trip,street) -> void:
 	print("Bought and boarded ",sku)
 
 func run() -> void:
+	# The offscreen check sends all its own commands. Keep unrelated keyboard
+	# input from accepting focused destinations during screenshot delays.
+	root.unfocusable=true
 	root.content_scale_size=Vector2i(1600,900)
 	root.content_scale_mode=Window.CONTENT_SCALE_MODE_VIEWPORT
 	root.add_child(game)
@@ -195,11 +280,20 @@ func run() -> void:
 	var street=trip.street
 	var curb:Dictionary=street.parking
 	trip.choice.go_back()
-	assert(not street.choosing and not street.driving and street.can_board() and not street.arrival)
+	assert(not street.choosing and not street.driving and street.can_board() and not street.arrival,"Cancelled destination left vehicle at %s with driver at %s, choosing=%s driving=%s"%[street.parking,street.position_2d,street.choosing,street.driving])
 	await board()
 	trip.choice.buttons.drive.pressed.emit()
 	assert(street.driving and not street.automatic and not street.destination and not street.choosing)
 	assert(street.position_2d==street.point(curb))
+	await street_menu(street,true)
+	var destinations:=InputEventKey.new()
+	destinations.keycode=KEY_V
+	destinations.pressed=true
+	street._input(destinations)
+	await process_frame
+	assert(street.choosing and trip.choice.buttons.has("drive"))
+	trip.choice.buttons.drive.pressed.emit()
+	assert(street.driving and not street.choosing and not street.automatic)
 	street.interact()
 	street.update_camera(.55)
 	assert(street.driving and street.doors_open())
@@ -229,12 +323,41 @@ func run() -> void:
 	while not is_instance_valid(team.open_button) or team.open_button.disabled:await process_frame
 	print("Arrived at work without clocking in")
 	var address:String=team.arrived
-	game.step_outside(address,"us-mid-atlantic")
-	while not is_instance_valid(game.travel.street):await process_frame
+	var saved_car=game.restaurant_curb
+	team.open_button.pressed.emit()
+	while not game.current_shift_id:await process_frame
+	while not game.realtime.authenticated:await process_frame
+	print("Clocked in at ",address)
+	game.request_leave_shift()
+	while not game.travel or not is_instance_valid(game.travel.report):await process_frame
 	street=game.travel.street
+	assert(game.travel.origin_id==address and street.frozen and not street.driving and not street.destination)
+	assert(game.travel.report==game.career_view and not game.career_view.controls.has("outside"))
+	var venue_stop:Dictionary=street.places.filter(func(p):return p.id==address).front()
+	assert(street.position_2d.distance_to(street.door(venue_stop))<.2)
+	assert(street.point(street.parking).distance_to(street.door(venue_stop))<6.)
+	assert(saved_car.sku==street.vehicle_id)
+	await shot("shift-curb-report")
+	var close:=InputEventKey.new()
+	close.keycode=KEY_ESCAPE
+	close.pressed=true
+	root.push_input(close,true)
+	await process_frame
+	await process_frame
+	assert(not is_instance_valid(game.career_view) and not street.frozen and not street.choosing and street.hud.visible)
+	print("Clocked out on foot at the same curb")
+	await street_menu(street,false)
 	await board()
 	game.travel.choice.buttons.home.pressed.emit()
-	game.travel.choice.buttons.skip.pressed.emit()
+	game.travel.choice.buttons.manual.pressed.emit()
+	street.hud.show_map()
+	assert(street.hud.map_open and street.can_skip())
+	var space:=InputEventKey.new()
+	space.keycode=KEY_SPACE
+	space.pressed=true
+	street.focused=true
+	street._input(space)
+	assert(not street.hud.map_open and not street.owns_cursor)
 	while game.travel:await process_frame
 	while not is_instance_valid(game.career_view.housing_window.builder):await process_frame
 	var room=game.career_view.housing_window.builder

@@ -1,6 +1,15 @@
 extends Control
 ## A guest uses the furniture's actual chair and the same dishes as the runner.
-## Lock the chair for the visit. A server crossing the room must not move the camera.
+## The booking survives a walk. Only a confirmed seat transition moves the camera.
+signal play_requested(object_id:String,sku:String)
+const Games=preload("res://scripts/parlor_art.gd")
+var games:Array[Dictionary]=[]
+signal seat_requested(payload:Dictionary)
+var walking:=false
+var seat_button:Button
+var attention:=preload("res://scripts/dining_call.gd").new()
+var next_request:=0
+const UI=preload("res://scripts/atlas_ui.gd")
 const REST:=-.335
 var room
 var view
@@ -32,6 +41,17 @@ func setup(floor_view) -> void:
 	setting.add_child(glass)
 	setting.hide()
 	view.is_panning=false
+	seat_button=UI.button(self,Rect2(0,0,180,37),"",toggle_seat)
+	seat_button.name="GuestSeat"
+	add_child(attention)
+	seat_button.focus_mode=FOCUS_NONE
+	seat_button.set_anchors_preset(PRESET_BOTTOM_LEFT)
+	seat_button.offset_left=18
+	seat_button.offset_top=-58
+	seat_button.offset_bottom=-19
+	seat_button.offset_right=212
+	seat_button.add_theme_font_size_override("font_size",15)
+	UI.skin(seat_button,Color("211c19c9"),Color.TRANSPARENT,Color("453524"),16)
 	refresh(room.snapshot)
 
 static func _chair(view,table: String, booking: Dictionary,approaches:Array=[]) -> Dictionary:
@@ -82,6 +102,7 @@ static func unseat(view,entry:Dictionary) -> void:
 	# Never interpolate a walking guest straight through the dining tables.
 	entry.actor.position=entry.goal
 	entry.actor.show()
+	if entry.has("call_sign"):entry.call_sign.hide()
 	entry.erase("seat")
 
 # Place the actual player rig on both sides of a visit. The guest's
@@ -101,6 +122,7 @@ static func seat_players(view,data:Dictionary) -> void:
 		var table:="" if party.get("state")=="waiting" else str(party.get("tableObjectId",""))
 		if visit and (visit.get("partyId")==party.get("id") or (is_instance_valid(view.guest_view) and view.guest_view.room.local_id==person.characterId)):
 			table="" if visit.stage in ["seating","paid","closed"] else str(visit.get("tableObjectId",""))
+		if person.get("awayFromTable",false):table=""
 		var booking:Dictionary=view.diners.tables.get(table,{})
 		if entry.has("seat") and (table!=entry.seat.table or not is_instance_valid(entry.seat.model) or entry.seat.model!=booking.get("model")):
 			unseat(view,entry)
@@ -113,6 +135,24 @@ static func seat_players(view,data:Dictionary) -> void:
 			view.diners._move_chair(view,selected,booking.entry.seats[selected.seat].park)
 		var g:Dictionary=entry.seat
 		var seat:Dictionary=booking.entry.seats[g.seat]
+		var call:Dictionary=person.get("tableCall",{})
+		g.call=0 if call.has("answered") else int(call.get("level",0))
+		if entry.has("call_sign"):entry.call_sign.visible=false
+		if g.call and person.characterId!=view.mirrors.viewer_id:
+			if not entry.has("call_sign"):
+				var call_label:=Label3D.new()
+				entry.actor.add_child(call_label)
+				call_label.position.y=1.52/view.ACTOR_SCALE
+				call_label.billboard=BaseMaterial3D.BILLBOARD_ENABLED
+				call_label.pixel_size=.0018/view.ACTOR_SCALE
+				call_label.font=UI.font(735)
+				call_label.font_size=35
+				call_label.outline_size=9
+				entry.call_sign=call_label
+			var badge:Label3D=entry.call_sign
+			badge.text=["","Wave","Excuse me","Need help!"][g.call]
+			badge.modulate=preload("res://scripts/dining_call.gd").COLORS[g.call-1]
+			badge.show()
 		g.reach=seat.get("reach",0.)
 		g.aim=booking.model.transform*Transform3D(view.library.facing(seat),view.library.hip(seat))
 		g.actor.position=g.aim.origin
@@ -138,13 +178,39 @@ func refresh(data: Dictionary) -> void:
 			if part is Label3D:part.no_depth_test=false
 	var visit=data.get("visit")
 	var next:Dictionary=view.actors.get(room.local_id,{}).get("seat",{}) if visit else {}
-	if seated and not is_same(chair,next):_leave()
+	games.clear()
+	if visit and visit.get("awayFromTable",false):
+		for obj in data.layout.get("objects",[]):
+			if obj.definitionId not in Games.SIZES or not view.placed.has(obj.id):continue
+			var model:Node3D=view.placed[obj.id]
+			var dimensions:Array=Games.SIZES[obj.definitionId]
+			var extent:=Vector3(dimensions[0]*.5,dimensions[2],dimensions[1]*.5)
+			var bounds:AABB=model.transform*AABB(Vector3(-extent.x*.5,0,-extent.z*.5),extent)
+			games.append({"id":obj.id,"sku":obj.definitionId,"bounds":bounds})
+	var was_walking:=walking
+	walking=bool(visit and visit.get("awayFromTable",false))
+	if seated and not is_same(chair,next):
+		_leave()
+		if walking:setting.show()
+	if walking and not was_walking:
+		room.look_yaw=view.lens.rotation.y
+		pitch=-.12
+	seat_button.visible=visit!=null and visit.get("stage","") not in ["seating","paid","closed"]
+	var signal_state:Dictionary=room.local_actor.get("tableCall",{})
+	attention.sync(seat_button.visible and not walking,signal_state)
+	if seat_button.visible:seat_button.text=("Sit at %s"%visit.get("tableLabel","table") if walking else "Stand up")+"    [F]"
 	if next.is_empty():
 		if view.actors.has(room.local_id):view.actors[room.local_id].actor.hide()
 		camera()
 		return
 	chair=next
 	reply.listen(view,visit,int(data.serverTime))
+	if signal_state.has("answered") and not visit.get("takingOrder",false):
+		var response:="What can I help you with?"
+		if visit.stage=="waiting" and visit.lines:
+			response="I’ll check on your "+str(visit.lines.back().label).to_lower()+"."
+		elif visit.stage=="settling":response="I’ll check on the bill."
+		if visit.get("serverSlotId"):reply._say(view,visit,response,"call/"+str(signal_state.at))
 	actor=chair.actor
 	aim=chair.aim
 	var returning:=not seated
@@ -232,7 +298,19 @@ func _finish_handoff() -> void:
 	if handoff:handoff.item.position=handoff.at
 	handoff={}
 
+func toggle_seat() -> void:
+	var visit:Dictionary=room.snapshot.get("visit",{})
+	if room.visits_blocked or not seat_button.visible or not visit or Time.get_ticks_msec()<next_request:return
+	if room.last_sent_direction!=Vector2.ZERO:
+		room.movement_input.emit(Vector2.ZERO)
+		room.last_sent_direction=Vector2.ZERO
+	next_request=Time.get_ticks_msec()+550
+	seat_requested.emit({"partyId":visit.partyId,"seated":walking})
+
 func _process(delta:float) -> void:
+	if walking:
+		var point:Vector2=room.motion.eye_point(room.step_time,delta)*.5
+		view.lens.position=Vector3(point.x,1.56,point.y)
 	if not room.visits_blocked and get_viewport().gui_get_hovered_control()==room and (not is_instance_valid(room.guest_menu) or room.guest_menu.hover_page<0):
 		face_name.track(room,get_local_mouse_position())
 	else:face_name.hide()
@@ -258,10 +336,10 @@ func hide_floor_markers() -> void:
 	# diners waiting in line and the inspector remain in the room.
 	for g in view.diners.guests.values():
 		if g.special:
-			g.sign.hide()
+			g.call_label.hide()
 			g.stem.hide()
 	if view.diners.inspector:
-		view.diners.inspector.sign.hide()
+		view.diners.inspector.call_label.hide()
 		view.diners.inspector.stem.hide()
 
 func camera() -> void:
@@ -271,7 +349,11 @@ func camera() -> void:
 	lens.keep_aspect=Camera3D.KEEP_HEIGHT
 	lens.fov=72.
 	lens.near=.035
-	if seated:
+	if walking:
+		var pos:Vector2=room.motion.position*.5
+		lens.position=Vector3(pos.x,1.56,pos.y)
+		lens.rotation=Vector3(pitch,room.look_yaw,0.)
+	elif seated:
 		lens.position=aim*Vector3(0,1.16,-.045)
 		lens.rotation=Vector3(pitch,atan2(-aim.basis.z.x,-aim.basis.z.z)+yaw,0.)
 	else:
@@ -283,12 +365,15 @@ func camera() -> void:
 	view.renderer.strokes.set_shader_parameter("key_direction",lens.basis.inverse()*view.sunlight.basis.z)
 
 func _turn(x:float,y:float) -> void:
-	yaw=clampf(yaw+x,-1.32,1.32)
-	pitch=clampf(pitch+y,-1.08,.17)
+	if walking:room.look_yaw=wrapf(room.look_yaw+x,-PI,PI)
+	else:yaw=clampf(yaw+x,-1.32,1.32)
+	pitch=clampf(pitch+y,-1.25,.94 if walking else .17)
 	camera()
 
 func key_input(code:int) -> bool:
 	match code:
+		KEY_R:attention.toggle()
+		KEY_F:toggle_seat()
 		KEY_Q:_turn(.24,0)
 		KEY_E:_turn(-.24,0)
 		KEY_HOME:
@@ -298,7 +383,26 @@ func key_input(code:int) -> bool:
 		_:return false
 	return true
 
+func cabinet(pixel:Vector2) -> Dictionary:
+	if not walking or room.visits_blocked or games.is_empty():return {}
+	var origin:Vector3=view.lens.project_ray_origin(pixel)
+	var ray:Vector3=view.lens.project_ray_normal(pixel)
+	var closest:=2.25
+	var choice:Dictionary={}
+	for item in games:
+		var hit=item.bounds.intersects_ray(origin,ray)
+		if hit==null or origin.distance_to(hit)>closest:continue
+		if not face_name.clear_line(room.motion.position,Vector2(hit.x,hit.z)*2.,room.layout.get("walls",[])):continue
+		closest=origin.distance_to(hit)
+		choice=item
+	return choice
+
 func look_input(event:InputEvent) -> bool:
+	if walking and event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT and event.pressed:
+		var item:=cabinet(event.position)
+		if item:
+			play_requested.emit(item.id,item.sku)
+			return true
 	if event is InputEventMouseMotion and event.button_mask&(MOUSE_BUTTON_MASK_LEFT|MOUSE_BUTTON_MASK_MIDDLE):
 		_turn(-event.relative.x*.004,-event.relative.y*.004)
 		return true

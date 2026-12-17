@@ -4,7 +4,7 @@ import {servicePositions} from "./movement.js";
 import { canHeat } from "./burners.js";
 import {readFileSync} from "node:fs";
 import {dishPitModel} from "./dish-machine.js";
-import {diningApproach} from "./dining-tables.js";
+import {barSections,diningApproach} from "./dining-tables.js";
 import {blockedTables} from "./table-blocks.js";
 
 type Point = { x: number; y: number };
@@ -187,6 +187,32 @@ function traceFloor(layout: Snapshot["layout"], furnitureById: ReadonlyMap<strin
   }
   if (!reachable.length) return null;
 
+  // Counter modules share a two-cell end with a well or the next section.
+  // Resolve runs once per layout, even if the player built them right to left.
+  // A broken blender does not remove seated guests or split the counter.
+  const bars=fixtures.filter(o=>o.def.id==="bar-well" || barSections.has(o.def.id));
+  const attached=new Set<string>();
+  if(bars.some(o=>o.def.id!=="bar-well")){
+    const joints=new Map<string,typeof bars[number]>();
+    for(const o of bars)joints.set([o.turn,o.x,o.y].join(),o);
+    const queue=bars.filter(o=>o.def.id==="bar-well");
+    const links=new Map<typeof bars[number],typeof bars>();
+    for(const o of bars){
+      const vertical=o.turn%2!==0;
+      const x=o.x+(vertical?0:o.w),y=o.y+(vertical?o.h:0);
+      const next=joints.get([o.turn,x,y].join());
+      if(!next)continue;
+      const divider=vertical?8:4;
+      if([0,1].some(d=>blocked[index(x+(vertical?d:0),y+(vertical?0:d))]! & divider))continue;
+      links.set(o,[...links.get(o)??[],next]);
+      links.set(next,[...links.get(next)??[],o]);
+    }
+    for(const o of queue){
+      if(!o.id || attached.has(o.id))continue;
+      attached.add(o.id);
+      queue.push(...links.get(o)??[]);
+    }
+  }
   // A worker stands at an open edge of a rotated footprint. Prefer the
   // middle of that edge and leave other sides free for adjacent tables.
   const tables: Table[] = [];
@@ -200,6 +226,8 @@ function traceFloor(layout: Snapshot["layout"], furnitureById: ReadonlyMap<strin
     const approaches: number[] = [];
     const rail:Point[]|undefined=station && def.id==="bar-well"?[]:undefined;
     const sides=dining && layout.walkToWork?tableSides[def.id]:undefined;
+    const stools=barSections.has(def.id);
+    let stoolAccess=0;
     function add(cx: number, cy: number, toward: number) {
       const n = index(cx, cy);
       if(!reached[n] || (blocked[n]! & (1 << toward)))return;
@@ -208,6 +236,8 @@ function traceFloor(layout: Snapshot["layout"], furnitureById: ReadonlyMap<strin
       const side=(toward+2-turn+4)%4;
       // The numbered rail faces the runners. Keep its approach separate from
       // the bottle side even on a rotated well or beside a solid divider.
+      if(stools && side===3)stoolAccess++;
+      if(stools && side!==1)return;
       if(rail && side===3){rail.push(center(n,width));return;}
       if(station && side!==1 && !(passCounters.includes(def.id) && side===3))return;
       if(dining && layout.walkToWork && !sides && !diningApproach(def.id,side,
@@ -222,6 +252,7 @@ function traceFloor(layout: Snapshot["layout"], furnitureById: ReadonlyMap<strin
     for (let i = 0; i < w; i++) { add(x + i, y + h, 3); add(x + i, y - 1, 1); }
     for (let j = 0; j < h; j++) { add(x + w, y + j, 2); add(x - 1, y + j, 0); }
     const distance = (n: number) => (n % width + 0.5 - markerX) ** 2 + (Math.floor(n / width) + 0.5 - markerY) ** 2;
+    if(stools && (!id || !attached.has(id) || stoolAccess<def.width))approaches.length=0;
     approaches.sort((a, b) => distance(a) - distance(b));
     if(id && layout.walkToWork && (dining || station))interactionPoints[id]=approaches.map(n=>center(n,width));
     if(id && rail)interactionPoints[id+":pickup"]=rail.sort((a,b)=>

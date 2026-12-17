@@ -469,6 +469,9 @@ func run() -> void:
 		game.request_leave_shift()
 		if not await ready_for(func():return is_instance_valid(game.career_view) and game.career_view.controls.has("done"),"recap"):return
 		game.career_view.controls.done.pressed.emit()
+		if game.travel:
+			if not await ready_for(func():return game.travel.street and not game.travel.street.frozen,"outside work"):return
+			game.travel.cancel()
 		if not await ready_for(func():return is_instance_valid(game.career_view) and game.career_view.controls.has("Shop"),"off duty"):return
 		home=game.career_view
 		if home.controls.Shop.disabled:quit(1);return
@@ -479,7 +482,7 @@ func run() -> void:
 		if not await ready_for(func():return is_instance_valid(game.career_view) and game.career_view.controls.has("work"),"shop exit"):return
 		game.career_view.controls.work.pressed.emit()
 		if not await ready_for(func():return is_instance_valid(game.travel.street),"work commute"):return
-		game.travel.street.skip()
+		preload("board-trip.gd").skip(game.travel)
 		if not await ready_for(func():return is_instance_valid(game.career_view) and is_instance_valid(game.career_view.team_room),"arrive at work"):return
 		await shot("shop-duty")
 		game.career_view.team_room.shop_button.pressed.emit()

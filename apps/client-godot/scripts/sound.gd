@@ -49,6 +49,9 @@ func _ready() -> void:
 			push_warning("Missing sound "+key)
 			continue
 		library[key]=stream
+	# Reuse the receipt mechanism, but a kitchen ticket sent in the same
+	# course must not consume the bar printer's cooldown.
+	if library.has("ticket_print"):library["bar_print"]=library.ticket_print
 	for i in 14:
 		var track:=AudioStreamPlayer.new()
 		track.volume_db=-80
@@ -172,7 +175,7 @@ func _allow(key:String,room:=false) -> bool:
 	return true
 
 func spatial(key:String,room:Node3D,point:Vector3,amount:float) -> void:
-	var urgent:=key in ["fall","slip","bump","tray_drop","drink_drop","timer"]
+	var urgent:=key in ["fall","slip","bump","tray_drop","drink_drop","timer","bar_print"]
 	if room_sources.size()>=6 and not urgent:return
 	if not _allow(key,true):return
 	if room_sources.size()>=6:

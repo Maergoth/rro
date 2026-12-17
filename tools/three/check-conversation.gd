@@ -39,7 +39,7 @@ func claim(activity: String,part: String) -> bool:
 	var window=game.activity_window
 	assert(not window.order_title.text.contains(panel.table_names[party]))
 	assert(window.order_title.tooltip_text==window.order_title.text)
-	assert(not window.risk.visible)
+	assert(not window.has_method("toggle_risk"))
 	if part=="tone":assert(window.help.text=="Choose two lines." and not window.result.text.contains("rapport"))
 	else:assert(not window.effect.text)
 	var guest=game.current_floor.iso.diners.guests[party+"/0"]
@@ -114,7 +114,7 @@ func run() -> void:
 	if not await ready_for(func():return is_instance_valid(game.career_view) and game.career_view.controls.has("work"),"home"):return
 	game.career_view.controls.work.pressed.emit()
 	if not await ready_for(func():return is_instance_valid(game.travel.street),"work commute"):return
-	game.travel.street.skip()
+	preload("board-trip.gd").skip(game.travel)
 	if not await ready_for(func():return is_instance_valid(game.career_view) and is_instance_valid(game.career_view.team_room),"arrive at work"):return
 	var room=game.career_view.team_room
 	if not await ready_for(func():return is_instance_valid(room.open_button) and not room.open_button.disabled,"forecast and wages"):return

@@ -45,7 +45,8 @@ function rivalryFixture({ includeStaff = false, menu } = {}) {
   db.prepare("INSERT INTO employments (id, character_id, restaurant_id, region_id, role_id, hired_at) VALUES (?, ?, ?, ?, ?, ?)")
     .run(randomUUID(), guest.characterId, candidate.origin.id, candidate.target.region_id, "server", Date.now());
   if (menu) {
-    db.prepare("INSERT INTO restaurant_menus (restaurant_id, mains_json, bulk) VALUES (?, ?, ?)")
+    // This scenario needs a specific menu even when the NPC already has a regional board.
+    db.prepare("INSERT OR REPLACE INTO restaurant_menus (restaurant_id, mains_json, bulk) VALUES (?, ?, ?)")
       .run(candidate.target.id, JSON.stringify(menu.mains), Number(menu.bulk));
   }
   const guestJoin = live.join(guest, candidate.shift.id, { kind: "guest", partySize: 2 });

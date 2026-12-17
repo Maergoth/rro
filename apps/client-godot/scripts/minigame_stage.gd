@@ -117,7 +117,7 @@ func draw_memory(area: Rect2) -> void:
 		label(str(index + 1), rect.position + Vector2(10, 27), Color("f2f0df"), 12)
 
 func draw_precision(area: Rect2) -> void:
-	label("CONTROLLED WINDOW", area.position + Vector2(0, 14), Color("7fd0b2"))
+	label("TARGET WINDOW", area.position + Vector2(0, 14), Color("7fd0b2"))
 	var y := area.position.y + 58
 	draw_line(Vector2(area.position.x, y), Vector2(area.end.x, y), Color("52696d"), 8)
 	draw_line(Vector2(area.position.x + area.size.x * .42, y), Vector2(area.position.x + area.size.x * .58, y), Color("7fd0b2"), 10)

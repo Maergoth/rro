@@ -273,19 +273,22 @@ func animate(view,delta: float) -> void:
 			var toward:Vector3=view.actors[g.partner].actor.position-actor.position
 			if toward.length_squared()>.01:facing=atan2(toward.x,toward.z)
 		Turn.advance(g,facing,delta)
-		if cadence.due(g,delta,g.weight>0. or g.has("serving")):
-			if g.weight>0. or g.has("serving"):
+		if g.has("mop"):view.equipment.move_mop(g,delta)
+		var carrying:bool=g.has("serving") or g.has("mop")
+		if cadence.due(g,delta,g.weight>0. or carrying):
+			if g.weight>0. or carrying:
 				Idle.clear(g)
 				actor.pose(1,g.stride*TAU,g.weight,sin(float(g.clock)*2.3))
-				Turn.pose(g,not g.has("serving"))
+				Turn.pose(g,not carrying)
 				if g.has("serving"):view.serving_trays.pose(view,g)
+				if g.has("mop"):view.equipment.pose_mop(view,g)
 				g.moved=clock
 				if g.began<0:g.since=clock
 			elif g.intent=="idle" or clock>=g.ends:
 				Idle.pose(g,"idle",g.clock,g.variant,INF,clock-g.moved)
 			else:
 				Idle.pose(g,g.intent,clock-g.since,g.voice,g.ends-clock,clock-g.moved)
-			if g.weight==0. and not g.has("serving"):Turn.pose(g,false)
+			if g.weight==0. and not carrying:Turn.pose(g,false)
 		g.tag.visible=false
 		if view.eye_view:continue
 		if view.lens.is_position_behind(actor.global_position):continue
