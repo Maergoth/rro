@@ -11,6 +11,7 @@ import {cleaningBonus,invoiceDefinition} from "../dist/server/equipment-ranks.js
 import {getLayout,placeObject,moveObject,sellObject} from "../dist/server/layout-service.js";
 import {collisionMap} from "../dist/server/movement.js";
 import {floorAccess} from "../dist/server/floor-visits.js";
+import {monthlyUpkeep} from "../dist/server/house-upkeep.js";
 
 const reg=loadContent(),house="rr-bellwether";
 function shop(t){
@@ -42,6 +43,33 @@ function shop(t){
   const sell=id=>sellObject(db,reg,account,house,id);
   return {db,account,layout,place,sell,find,shift,cash};
 }
+
+test("work faces and projected monthly costs match the installed edition",t=>{
+  const {layout,find,place,sell,db}=shop(t);
+  const unit=find("range",5),before=layout(),base=before.equipmentShop.monthlyCents;
+  const preview=(id)=>before.equipmentShop.offers.find(o=>o.definitionId===id && o.rank===1);
+  assert.equal(base,monthlyUpkeep(db,reg,house)+(before.pos.tablets && before.pos.autoRenew?before.pos.monthlyCents:0));
+  assert.equal(unit.access,"front");
+  assert.equal(preview("bar-well").access,"well");
+  assert.equal(preview("bar-pair").access,"stools");
+  assert.equal(preview("pass").access,"pass");
+  const table=preview("table-four"),full=(1<<table.width)-1;
+  assert.deepEqual(table.access,[0,full,0,full]);
+  const installed=place(unit,5,4,90).layout;
+  const grill=installed.objects.find(o=>o.definitionId==="range");
+  assert.equal(grill.access,unit.access);
+  assert.equal(getLayout(db,reg,house,false).objects.find(o=>o.id===grill.id).access,undefined);
+  const points=floorAccess({...installed,walkToWork:true},reg.furnitureById).interactionPoints[grill.id];
+  assert.equal(points.length,unit.width);
+  assert.ok(points.every(p=>p.x===grill.x-.5));
+  assert.equal(installed.kitchen.capacity,before.kitchen.capacity+unit.burners);
+  assert.equal(installed.equipmentShop.drawerSlots.protein,unit.drawerSlots);
+  ensureDrawers(db,house);
+  assert.equal(unit.drawerSlots,drawerView(db,house).find(i=>i.kind==="protein").capacity);
+  assert.equal(installed.equipmentShop.monthlyCents,base+unit.upkeepCents);
+  sell(grill.id);
+  assert.equal(layout().equipmentShop.monthlyCents,base);
+});
 
 test("basic equipment stays available while ranks 2 through 9 rotate and stale offers expire",t=>{
   const {db,layout,find,place}=shop(t);

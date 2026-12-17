@@ -2,6 +2,7 @@ import {randomInt} from "node:crypto";
 import type {ContentRegistry} from "./content.js";
 import {details,ranked,rarity} from "./equipment-ranks.js";
 import {diningSets} from "./dining-tables.js";
+import {serviceEdges} from "./floor-visits.js";
 import {ApiError,type Database,type FurnitureDefinition} from "./types.js";
 export {cleaningBonus} from "./equipment-ranks.js";
 
@@ -35,7 +36,7 @@ function key(id:string,rank:number,window:number){
 function offer(base:FurnitureDefinition,rank:number,window:number,stock:number|null){
   const def=ranked(base,rank);
   return {definitionId:base.id,rank,rarity:rarity(rank),offerId:key(base.id,rank,window),
-    width:def.width,height:def.height,upkeepCents:def.upkeepCents,ratings:def.ratings,
+    width:def.width,height:def.height,upkeepCents:def.upkeepCents,ratings:def.ratings,access:serviceEdges(def),
     burners:def.burners??0,...(def.dishPit?{dishPit:def.dishPit}:{}),
     costCents:rank===10?0:def.costCents,stock,owned:rank===10?stock:0,...details(def,rank)};
 }

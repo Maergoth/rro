@@ -26,6 +26,29 @@ const counters=new Set(["host-stand","service-station","pos-terminal","office-de
   "walkin-rack","mop-sink","chemical-cabinet","recycling","glass-rack-system","linen-storage","bar-well"]);
 export const INTERACTION_RADIUS=.85;
 
+const stationModel=(def:FurnitureDefinition)=>!!(def.burners || counters.has(def.id) || dishPitModel(def.id));
+function canServe(id:string,side:number,offset:number){
+  const sides=tableSides[id];
+  if(!sides)return diningApproach(id,side,Math.abs(offset));
+  // A seat centered on every side leaves only the gaps near the corners.
+  return sides.length?sides.includes(edges[side]!):offset<0 || offset>=1;
+}
+
+// Builder metadata only. The edge masks are in unrotated model space,
+// east/south/west/north. Each bit is one usable tile along that face.
+export function serviceEdges(def:FurnitureDefinition){
+  if(def.id==="bar-well")return "well";
+  if(barSections.has(def.id))return "stools";
+  if(stationModel(def))return passCounters.includes(def.id)?"pass":"front";
+  if(def.category!=="Dining" || def.id.includes("chair") || !def.stats.seats)return;
+  return edges.map((_,side)=>{
+    const n=side%2?def.width:def.height;
+    let mask=0;
+    for(let i=0;i<n;i++)if(canServe(def.id,side,i+.5-n/2))mask|=1<<i;
+    return mask;
+  });
+}
+
 function center(cell: number, width: number): Point {
   return { x: cell % width + 0.5, y: Math.floor(cell / width) + 0.5 };
 }
@@ -220,12 +243,11 @@ function traceFloor(layout: Snapshot["layout"], furnitureById: ReadonlyMap<strin
   const interactionPoints:Record<string,Point[]>={};
   for (const { id, x, y, w, h, turn, def, working } of fixtures) {
     const dining = def.category === "Dining" && !def.id.includes("chair") && (def.stats.seats ?? 0) > 0;
-    const station=!!layout.walkToWork && (def.burners || counters.has(def.id) || dishPitModel(def.id));
+    const station=!!layout.walkToWork && stationModel(def);
     if (!dining && def.category !== "Kitchen" && !station) continue;
     const markerX = x + w / 2, markerY = y + h / 2;
     const approaches: number[] = [];
     const rail:Point[]|undefined=station && def.id==="bar-well"?[]:undefined;
-    const sides=dining && layout.walkToWork?tableSides[def.id]:undefined;
     const stools=barSections.has(def.id);
     let stoolAccess=0;
     function add(cx: number, cy: number, toward: number) {
@@ -240,13 +262,7 @@ function traceFloor(layout: Snapshot["layout"], furnitureById: ReadonlyMap<strin
       if(stools && side!==1)return;
       if(rail && side===3){rail.push(center(n,width));return;}
       if(station && side!==1 && !(passCounters.includes(def.id) && side===3))return;
-      if(dining && layout.walkToWork && !sides && !diningApproach(def.id,side,
-        Math.abs(toward%2?cx+.5-markerX:cy+.5-markerY)))return;
-      if(sides && !sides.includes(edges[side]!)){
-        // A chair on all four sides leaves the gaps either side of a
-        // corner free, but never the tile directly behind a seated guest.
-        if(sides.length || (toward%2 ? cx===Math.floor(markerX) : cy===Math.floor(markerY)))return;
-      }
+      if(dining && layout.walkToWork && !canServe(def.id,side,toward%2?cx+.5-markerX:cy+.5-markerY))return;
       approaches.push(n);
     }
     for (let i = 0; i < w; i++) { add(x + i, y + h, 3); add(x + i, y - 1, 1); }

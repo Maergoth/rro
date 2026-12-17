@@ -13,10 +13,12 @@ signal edit(action: String,payload: Dictionary)
 var iso:=Room.new()
 var walk:=preload("res://scripts/restaurant_build_view.gd").new()
 var blocked:Callable
-var protected_cells:Dictionary={}
-var partitions:Dictionary={}
+var fit:=preload("res://scripts/builder_fit.gd").new()
+var protected_cells:Dictionary=fit.reserved
+var partitions:Dictionary=fit.partitions
 var ghost_parts:Array[MeshInstance3D]=[]
 var valid_tint:=preview_tint(Color("37ff82"))
+var warning_tint:=preview_tint(GOLD)
 var invalid_tint:=preview_tint(Color("ff4131"))
 var plan: Dictionary={}
 var catalog: Dictionary={}
@@ -109,35 +111,14 @@ func apply_layout(data: Dictionary,furniture: Array,construction: Dictionary={})
 	plan=data
 	tiles={}
 	edges={}
-	protected_cells.clear()
-	partitions.clear()
-	# A slid table still owns its original footprint until the party leaves.
-	for slide in plan.get("tableSlides",[]):
-		for o in plan.objects:
-			if o.id!=slide.id:continue
-			var turned:=int(o.rotation)%180!=0
-			for x in int(o.height if turned else o.width):
-				for y in int(o.width if turned else o.height):
-					protected_cells[Vector2i(slide.x+x,slide.y+y)]=true
-			break
+	if not is_same(fit.plan,data):fit.prepare(data)
 	for c in plan.cells:
 		var tile:=Vector2i(c.x,c.y)
 		tiles[tile]=c.surfaceId
-		if not c.get("walkable",true) or c.get("roomTag")=="restroom":protected_cells[tile]=true
 	dividers=[]
 	for w in plan.walls:
 		var side:int=walk.EDGES.find(w.edge)
 		edges[Vector3i(w.x,w.y,side*90)]=w
-		# Index each boundary from its north or west side. Dragging then
-		# only checks cells under the preview, even in a large restaurant.
-		var a:=Vector2i(w.x,w.y)
-		var b:Vector2i=a+walk.NORMALS[side]
-		if w.openingType in Room.OPENINGS:
-			protected_cells[a]=true
-			protected_cells[b]=true
-		else:
-			var cell:=a.min(b)
-			partitions[cell]=int(partitions.get(cell,0))|(1 if a.x!=b.x else 2)
 		var axis:=Vector2.RIGHT if w.edge in ["north","south"] else Vector2.DOWN
 		var start:=Vector2(w.x,w.y)+Vector2(int(w.edge=="east"),int(w.edge=="south"))
 		if (axis==Vector2.RIGHT and start.y>0 and start.y<plan.height) or (axis==Vector2.DOWN and start.x>0 and start.x<plan.width):
@@ -390,7 +371,7 @@ func text_at(p: Vector2,msg: String,pt:=14,tone:=PALE,width:=210.) -> void:
 	draw_string(ThemeDB.fallback_font,p+Vector2(-width*.5,pt*.35),msg,HORIZONTAL_ALIGNMENT_CENTER,width,pt,tone)
 
 func cash(cents: float) -> String:
-	return "$"+String.num(cents/100.,0 if int(cents)%100==0 else 2)
+	return ("$%.2f" if int(cents)%100 else "$%.0f")%(cents/100.)
 
 func shape(c: Vector3,w: float,d: float) -> PackedVector2Array:
 	var pts:=PackedVector2Array()
@@ -923,7 +904,38 @@ func refresh_drag(pos: Vector2,stay:=false) -> void:
 			if walk.pitch>-.2:ghost.position=iso.lens.position-iso.lens.basis.z*2.-Vector3.UP*.8
 	ghost.visible=iso.eye_view or Rect2(Vector2.ZERO,size).has_point(pos) or stay
 	ok=ok and not reason and ghost.visible
-	for part in ghost_parts:part.material_overlay=valid_tint if ok else invalid_tint
+	if ok and preview.has("offerId"):fit.inspect(drag.entry,Rect2i(r),int(drag.rotation))
+	var overlay_tint:=invalid_tint if not ok else warning_tint if _access_warning() else valid_tint
+	for part in ghost_parts:part.material_overlay=overlay_tint
+
+func _access_warning() -> bool:
+	return ok and preview.has("offerId") and fit.warning
+
+func purchase_quote() -> String:
+	var line:="Reward" if drag.entry.get("owned") else cash(drag.cost)
+	var left:int=plan.treasuryCents-drag.cost
+	line+="   ·   "+cash(absi(left))+(" left" if left>=0 else " short")
+	var shop:Dictionary=plan.get("equipmentShop",{})
+	if shop.has("monthlyCents"):
+		line+="   ·   Est. upkeep "+cash(shop.monthlyCents+drag.entry.get("upkeepCents",0))+"/mo"
+	return line
+
+func draw_purchase() -> void:
+	if not drag or not ghost or not ghost.visible or not preview.has("offerId"):return
+	var cx:=size.x*.5
+	var y:=78. if iso.eye_view or size.x>=1020 else 145.
+	var width:=minf(size.x-30.,470.)
+	var access:=ok and not fit.status.is_empty()
+	var tint:=RED if not ok else GOLD if fit.warning else MINT
+	box(Rect2(cx-width*.5,y-17,width,54 if access else 34),Color("0c201ef5"),9,tint)
+	text_at(Vector2(cx,y),purchase_quote(),14,PALE,width-12)
+	if access:
+		text_at(Vector2(cx,y+20),fit.status+("   ·   Rotate or move" if fit.warning and not fit.cut_off else ""),13,tint,width-12)
+		if not iso.eye_view:
+			for point in fit.marks:
+				var p:=grid_pixel(point)
+				draw_circle(p,6.,INK,true,-1.,true)
+				draw_circle(p,4.,MINT if fit.marks[point] else RED,true,-1.,true)
 
 func finish_drag() -> void:
 	if ok:apply_edit("lot" if drag.slot=="outdoor" else "place" if drag.ref=="" else "move",preview)
@@ -940,10 +952,10 @@ func draw_first_person() -> void:
 	if pending:hint="Saving…"
 	elif drag:
 		var item:String=catalog[drag.sku].name if drag.slot=="indoor" else item_for(drag.sku).name
-		color=MINT if ok else RED
+		color=RED if not ok else GOLD if _access_warning() else MINT
 		var action:=reason if reason else "Blocked"
 		if ok:
-			action="Click to place"+("   ·   "+cash(drag.cost) if drag.cost else "")
+			action="Click to place"+("   ·   "+cash(drag.cost) if drag.cost and not preview.has("offerId") else "")
 		hint=item+"   ·   "+action
 	elif expiry>elapsed:hint=status
 	elif walk.looking:
@@ -1020,6 +1032,7 @@ func _draw() -> void:
 	if plan.is_empty() or not is_instance_valid(iso):return
 	if iso.eye_view:
 		draw_first_person()
+		draw_purchase()
 		return
 	rebuild_pins()
 	hover={} if choices or drag or brush else hit_at(pointer)
@@ -1032,7 +1045,7 @@ func _draw() -> void:
 		draw_pins()
 	elif hover:stroke_object(hover)
 	if drag and ghost and ghost.visible:
-		outline(shape(ghost.position,drag.span.x,drag.span.y),MINT if ok else RED,3.)
+		outline(shape(ghost.position,drag.span.x,drag.span.y),RED if not ok else GOLD if _access_warning() else MINT,3.)
 		if drag.sku in BAR_PARTS:
 			var labels:=["Mix","Pickup"] if drag.sku=="bar-well" else ["Serve","Guests"]
 			for side in [1,-1]:
@@ -1041,6 +1054,7 @@ func _draw() -> void:
 				box(Rect2(p-Vector2(35,13),Vector2(70,26)),INK,7,color)
 				text_at(p,labels[0 if side==1 else 1],14,color,68.)
 	draw_toolbar()
+	draw_purchase()
 	if choices:draw_ring()
 
 func _gui_input(event: InputEvent) -> void:

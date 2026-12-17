@@ -3,7 +3,7 @@ import {applyVenueRooms,venueRooms} from "./venue-rooms.js";
 import {equipmentShop,purchaseEquipment} from "./equipment.js";
 import {barSections} from "./dining-tables.js";
 import {trimDrawer} from "./drawers.js";
-import {prepCounters,ranked,rarity} from "./equipment-ranks.js";
+import {drawerKind,drawerSpace,ranked,rarity} from "./equipment-ranks.js";
 import {physicalPlan,readShell,serviceShell} from "./floor-shell.js";
 import {classic,legacyRoomPlan,previousHall,roomPlan,type StarterObject} from "./room-plans.js";
 import {expandVenue,venueBar,venueFormat,type VenueFormat} from "./npc-venues.js";
@@ -17,6 +17,8 @@ import {posLayout} from "./pos.js";
 import {cleaningBays,openingChecklist} from "./opening.js";
 import {restaurantMenu} from "./menu.js";
 import {recordMenuUpkeep} from "./menu-upkeep.js";
+import {monthlyUpkeep} from "./house-upkeep.js";
+import {serviceEdges} from "./floor-visits.js";
 import { bayOptions, checkBuilding, changeLot, changeMount, lotProps, lotSize, objectLimit, outdoorLimit, parking } from "./parking.js";
 import type { ContentRegistry } from "./content.js";
 import { newId, transaction } from "./database.js";
@@ -536,6 +538,7 @@ export function getLayout(db: Database, registry: ContentRegistry, restaurantId:
     ORDER BY CASE opening_type WHEN 'door' THEN 0 WHEN 'arch' THEN 1 ELSE 2 END,grid_y,grid_x LIMIT 1`)
     .get(restaurantId,restaurant.build_height-1,restaurant.build_width-1);
   const shell=builder?readShell(db,restaurantId):serviceShell(db,restaurantId);
+  const drawerSlots={protein:drawerSpace(1),produce:drawerSpace(1)};
   const lot=lotSize(db,restaurantId);
   const layout={
     restaurantId,
@@ -553,9 +556,12 @@ export function getLayout(db: Database, registry: ContentRegistry, restaurantId:
     floorTypes:Object.fromEntries(registry.content.construction.surfaces.map(s=>[s.id,s.spaceType])),
     cells:shell.cells,walls:shell.walls,
     objects: db.prepare(`SELECT id, definition_id AS definitionId,equipment_rank AS rank, grid_x AS x, grid_y AS y, rotation, state, wear,
-      primary_color AS primaryColor, secondary_color AS secondaryColor,f.sku AS fitting FROM object_instances o
+      primary_color AS primaryColor, secondary_color AS secondaryColor,o.drawer_kind AS drawer,f.sku AS fitting FROM object_instances o
       LEFT JOIN object_fittings f ON o.id=f.object_id AND f.slot='tabletop' WHERE restaurant_id=? ORDER BY placed_at`)
-      .all(restaurantId).map(({fitting,...obj})=>{
+      .all(restaurantId).map(({fitting,drawer,...obj})=>{
+        // Broken hardware still holds stock. Match the shared drawer policy in drawers.ts.
+        if(builder && (drawer==="protein" || drawer==="produce"))
+          drawerSlots[drawer]=Math.max(drawerSlots[drawer],drawerSpace(Number(obj.rank)));
         const height=tabletopHeights.get(String(obj.definitionId));
         const def=ranked(registry.furnitureById.get(String(obj.definitionId)),Number(obj.rank));
         return {...obj,id:String(obj.id),definitionId:String(obj.definitionId),state:String(obj.state),wear:Number(obj.wear),
@@ -573,7 +579,7 @@ export function getLayout(db: Database, registry: ContentRegistry, restaurantId:
   if(builder)for(const obj of layout.objects){
     const def=ranked(registry.furnitureById.get(obj.definitionId),obj.rank);
     if(def)Object.assign(obj,{costCents:obj.rank===10 || obj.id.startsWith("pos_")?0:def.costCents,
-      repairCostCents:def.repairCostCents??Math.round(def.costCents*.22),dishPit:def.dishPit});
+      repairCostCents:def.repairCostCents??Math.round(def.costCents*.22),dishPit:def.dishPit,access:serviceEdges(def)});
   }
   const facilities=amenities(layout,registry);
   const venue=facilities.restroom && facilities.restroom.width>4 && venueFormat(restaurantId,restaurant.build_width);
@@ -581,7 +587,8 @@ export function getLayout(db: Database, registry: ContentRegistry, restaurantId:
   const plan={...layout,pos,...facilities} as unknown as Parameters<typeof openingChecklist>[3];
   const toolBays=cleaningBays(plan,!!restaurant.is_npc || property(db,restaurantId).structure==="Furnished",facilities.janitorDock);
   return {...layout,pos,...facilities,toolBays,...(builder?{openingChecklist:openingChecklist(db,registry,restaurantId,plan,toolBays)}:physicalPlan(shell,registry,layout)),
-    ...(builder && !restaurant.is_npc?{equipmentShop:equipmentShop(db,registry,restaurantId)}:{}),
+    ...(builder && !restaurant.is_npc?{equipmentShop:{...equipmentShop(db,registry,restaurantId),drawerSlots,
+      monthlyCents:monthlyUpkeep(db,registry,restaurantId)+(pos.tablets&&pos.autoRenew?pos.monthlyCents:0)}}:{}),
     ...(pit?{activeDishMachineId:pit.id}:{})};
 }
 
@@ -755,7 +762,7 @@ export function placeObject(db: Database, registry: ContentRegistry, account: Au
     ensureInside(restaurant, x, y, size.width, size.height);
     assertClear(db, registry, restaurantId, x, y, size.width, size.height);
     if (costCents>0 && restaurant.treasury_cents < costCents) throw new ApiError(409, "Restaurant treasury cannot cover this purchase.");
-    const drawer=base.burners?"protein":prepCounters.includes(base.id)?"produce":null;
+    const drawer=drawerKind(base);
     db.prepare(`INSERT INTO object_instances
       (id, restaurant_id, definition_id, grid_x, grid_y, rotation, primary_color, secondary_color, placed_at, updated_at,equipment_rank,drawer_kind)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)

@@ -6,7 +6,7 @@ import {signup} from "../dist/server/auth.js";
 import {loadContent} from "../dist/server/content.js";
 import {createDatabase} from "../dist/server/database.js";
 import {createHttpServer} from "../dist/server/http-server.js";
-import {availableMains} from "../dist/server/protein-stock.js";
+import {availableMains,proteinCatalog} from "../dist/server/protein-stock.js";
 import {orderTotals} from "../dist/server/guest-experience.js";
 import {LiveService} from "../dist/server/live-service.js";
 import {PREP_MS} from "../dist/server/shift-prep.js";
@@ -17,6 +17,14 @@ const HOUR=3_600_000;
 const item=(protein,portions)=>({protein,portions});
 const order=(items,shipping="standard")=>({requestId:randomUUID(),shipping,items});
 const count=(stock,protein)=>stock.filter(bin=>bin.protein===protein).reduce((n,bin)=>n+bin.portions,0);
+
+test("kitchen stock shows every active dish sharing a cut, including custom selections",()=>{
+  const board={mains:["house","smash","special"],variations:{house:"smokehouse"},prices:{}};
+  const catalog=proteinCatalog(board);
+  assert.deepEqual(catalog.find(c=>c.protein==="patty").dishes,["Smokehouse burger","Double smash burger"]);
+  assert.deepEqual(catalog.find(c=>c.protein==="steak").dishes,["Butter-basted steak"]);
+  assert.deepEqual(catalog.find(c=>c.protein==="salmon").dishes,[]);
+});
 
 async function kitchen(t,timed=false) {
   t.mock.timers.enable({apis:["Date"],now:Date.UTC(2027,3,16,16)});

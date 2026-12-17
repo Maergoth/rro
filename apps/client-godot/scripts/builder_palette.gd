@@ -190,6 +190,7 @@ func set_layout(data: Dictionary) -> void:
 	var first:=layout.is_empty()
 	var previous:=at_rotation
 	layout=data
+	site.fit.prepare(data)
 	limits.visible=data.has("objectLimit") and data.has("outdoorLimit")
 	if limits.visible:
 		limits.text="Indoor  %d / %d     ·     Patio  %d / %d"%[data.objects.size(),data.objectLimit,data.outside.size(),data.outdoorLimit]
@@ -258,6 +259,10 @@ func _minimum_price(row:Dictionary) -> int:
 	for sku in row.definitionIds:
 		for offer in offers.get(sku,[]):
 			if offer.stock!=null and offer.stock<=0:continue
+			if layout.has("objectLimit") and layout.objects.size()>=layout.objectLimit:return -2
+			if not site.fit.has_space(offer):
+				if cheapest==-1:cheapest=-2
+				continue
 			if cheapest<0 or offer.costCents<cheapest:cheapest=int(offer.costCents)
 	return cheapest
 
@@ -266,6 +271,7 @@ func _opening() -> void:
 	if not opening:return
 	var estimate:=0
 	var fixes:=0
+	var cramped:=false
 	for level in LEVELS:
 		var items:Array=opening.items.filter(func(row):return row.level==level)
 		if not items:continue
@@ -277,6 +283,7 @@ func _opening() -> void:
 			var price:=_minimum_price(row)
 			if level=="required":
 				estimate+=maxi(price,0)
+				if price==-2:cramped=true
 				if row.has("fix"):fixes+=1
 			var button:=UI.button(cards,Rect2(),"",_open_need.bind(row))
 			button.set_meta("requirement",row.id)
@@ -285,6 +292,7 @@ func _opening() -> void:
 			UI.text(button,Rect2(11,6,180,24),row.label,16,UI.PAPER,750)
 			var action:String=("✓  " if done else "")+"%d / %d"%[row.have,row.need]
 			if row.has("fix"):action="Repair" if row.fix.issue=="repair" else "Move"
+			elif price==-2:action="No space"
 			elif price>=0:action=site.cash(price) if price else "Owned"
 			UI.text(button,Rect2(192,6,93,24),action+"   ›",15,tint,760,HORIZONTAL_ALIGNMENT_RIGHT)
 			var detail:=UI.text(button,Rect2(11,32,273,0),row.detail,14,Color("bad6df"),550)
@@ -294,8 +302,9 @@ func _opening() -> void:
 			button.custom_minimum_size.y=detail.size.y+42
 			button.tooltip_text=row.label+"\n"+row.detail
 	summary.text="Required gear from "+site.cash(estimate) if estimate else "Ready to open" if opening.ready else "Finish setup"
+	if cramped:summary.text="Make space for required gear"
 	if fixes:summary.text+="   ·   %d to fix"%fixes
-	summary.tooltip_text="Lowest available equipment prices. Excludes construction, repairs, supplies and the point of sale."
+	summary.tooltip_text="Cheapest in-stock models with a clear footprint, checked individually. Preview access before placing. Excludes construction, repairs, supplies and the point of sale."
 
 func rebuild() -> void:
 	choices=[]
@@ -405,6 +414,7 @@ func add_card(entry: Dictionary) -> void:
 		var rotating:=group==ROTATION and search.text.strip_edges().is_empty()
 		var key:String=("rotation/" if rotating else "catalog/")+entry.id
 		var offer:=Offer.new()
+		offer.fit=site.fit
 		var default_id:String=options.back().offerId if rotating else options.front().offerId
 		var chosen:String=ranks.get(key,default_id)
 		if not options.any(func(o):return o.offerId==chosen):chosen=default_id

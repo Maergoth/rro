@@ -12,6 +12,7 @@ export const tools=new Set(["mop-bucket","vacuum","broom"]);
 export const rackSize=(clean:number,rank=1)=>clean+rank-1;
 export const drawerSpace=(rank:number)=>80+Math.max(0,rank-1)*6;
 export const prepCounters=["prep","prep-table-refrigerated"];
+export const drawerKind=(def:FurnitureDefinition)=>def.burners?"protein":prepCounters.includes(def.id)?"produce":null;
 export const passCounters=["pass","expo-pass-heated"];
 export const ovenRacks=(rank:number)=>2+Math.floor((rank-1)/3);
 export const bainCapacity=(rank:number)=>8+2*(rank-1);
@@ -61,14 +62,14 @@ export function details(def:FurnitureDefinition,rank:number){
     bonuses.push("+"+step+" "+specialty(def)[1],4*step+"% less wear each shift");
   }
   const pit=def.dishPit;
+  const drawer=drawerKind(def);
   const capacity=def.id==="bain-marie"?bainCapacity(rank)+" portions in 4 hot or cold wells":
     def.id==="bar-well"?"1 bartender / 4 pickup spots · keep both sides clear":
     pit?pit.dirtyCapacity+" dirty / "+pit.cleanCapacity+" clean dishes":
-    def.burners?def.burners+" burners / "+drawerSpace(rank)+" protein drawer slots":
-    prepCounters.includes(def.id)?drawerSpace(rank)+" produce drawer slots":
+    drawer?(def.burners?def.burners+" burners / ":"")+drawerSpace(rank)+" "+drawer+" drawer slots":
     def.id==="convection-oven"?ovenRacks(rank)+" racks / 4 portions per baking pan":
     barSections.has(def.id)?"Attach to either end of a bar · match its direction":
     def.stats.seats?def.stats.seats+" seats":
-    def.stats.storage?def.stats.storage+" storage":"";
-  return {bonuses,capacity};
+    def.stats.storage?def.stats.storage+" storage points":"";
+  return {bonuses,capacity,...(drawer?{drawer,drawerSlots:drawerSpace(rank)}:{})};
 }

@@ -161,6 +161,10 @@ func _build_row(protein: String, title: String, whole: bool) -> void:
 	var line := {"panel":row,"meal":meal,"rate":rate,"available":available,"name_label":name_label,
 		"price":0,"qty":0,"yield_count":1,"saving":0,"shortcuts":[]}
 	group[protein] = line
+	line.impact=UI.text(row,Rect2(18,116,772,0),"",15,CORAL,680)
+	line.impact.clip_text=false
+	line.impact.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	line.impact.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
 	line.freshness = UI.text(row,Rect2(282,23,277,23),"",15,SEA,760,CENTER)
 	if whole:
 		var comparison := panel(row,Rect2(292,44,258,67),MINT,17)
@@ -303,6 +307,12 @@ func _received(ok: bool, result: Dictionary, _code: int) -> void:
 		_update_totals()
 		_message(result.get("error",{}).get("message","Could not check stock. Please refresh."),true)
 
+func _impact(item:Dictionary,needed:int,stock:int,uncut:int) -> String:
+	if not item.get("dishes") or (not needed and stock):return ""
+	var issue:="%d short of target"%needed if needed else "No ready portions"
+	if uncut:issue+="   ·   %d whole to prep"%uncut
+	return issue+"   —   "+", ".join(item.dishes)
+
 func _show_stock(result: Dictionary) -> void:
 	data = result
 	epoch = int(data.serverTime)-Time.get_ticks_msec()
@@ -313,7 +323,6 @@ func _show_stock(result: Dictionary) -> void:
 			if rows.has(item.protein) or (item.get("menuId","")!="")!=on_menu:continue
 			_build_row(item.protein,item.label,false)
 			_build_row(item.protein,item.wholeLabel,true)
-	cuts_list.custom_minimum_size=Vector2(808,maxi(0,rows.size()*132-10))
 	_tab(active_tab)
 	var cash = data.treasuryCents
 	balance.text = "Restaurant funds    "+_money(int(cash)) if cash!=null else ""
@@ -361,6 +370,13 @@ func _show_stock(result: Dictionary) -> void:
 		whole.available.add_theme_color_override("font_color",SEA if uncut else MID)
 		row.available.text = ("%d in stock"%stock if stock else "Sold out")+("   ·   %d due"%incoming if incoming else "")
 		row.available.add_theme_color_override("font_color",SEA if stock else CORAL)
+		var impact:=_impact(item,int(plan.get("needed",0)),stock,uncut)
+		for line in [row,whole]:
+			line.impact.text=impact
+			line.impact.visible=not impact.is_empty()
+			line.impact.size.y=0
+			if impact:line.impact.size.y=line.impact.get_minimum_size().y
+			line.panel.size.y=128+line.impact.size.y if impact else 122
 		for level in BINS:
 			var label: Label = row.bins[level]
 			var value := int(quantities.get(level,0))
@@ -372,6 +388,12 @@ func _show_stock(result: Dictionary) -> void:
 			cell.tooltip_text = "Standard thickness" if not level else "%d%% %s than standard"%[absi(level),"thinner" if level<0 else "thicker"]
 			if item.get("standardSeconds"):
 				cell.tooltip_text += "\nStandard medium cut    "+Recipe.cook_time(item.standardSeconds)
+	# Both tabs keep the same row order and scroll position on a stock refresh.
+	var y:=0.
+	for protein in rows:
+		for line in [rows[protein],whole_rows[protein]]:line.panel.position.y=y
+		y+=rows[protein].panel.size.y+10.
+	cuts_list.custom_minimum_size=Vector2(808,maxf(0.,y-10.))
 	for item in data.get("ingredients",[]):
 		var bulk: Dictionary = packs[item.ingredient]
 		var tray: Dictionary = trays[item.ingredient]

@@ -2,6 +2,7 @@ extends Button
 ## A rank is a choice of purchase, not a second item on the floor.
 ## The preview borrows this exact offer until the server accepts placement.
 const UI=preload("res://scripts/atlas_ui.gd")
+const Fit=preload("res://scripts/builder_fit.gd")
 const COLORS:={"common":Color("e5f0f6"),"uncommon":Color("88e8b9"),"rare":Color("86caff"),
 	"epic":Color("dcacff"),"legendary":Color("ffb365")}
 const MUTED:=Color("bad6df")
@@ -16,9 +17,11 @@ var features:Label
 var availability:Label
 var funds:int
 var built:bool
+var fit:Fit
+var no_space:=false
 
 func _cash(cents:int) -> String:
-	return "$"+String.num(cents/100.,0 if cents%100==0 else 2)
+	return ("$%.2f" if int(cents)%100 else "$%.0f")%(cents/100.)
 
 func setup(title:String,icon:Texture2D,options:Array,choice:String) -> void:
 	variants=options
@@ -79,7 +82,24 @@ func _show_offer(index:int) -> void:
 		area.text+="    ·    "+("%d owned"%offer.owned if offer.get("owned") else "%d left"%offer.stock)
 	var lines:=PackedStringArray()
 	if offer.get("capacity"):lines.append(offer.capacity)
+	if fit:
+		no_space=not fit.has_space(offer)
+		if offer.get("burners") and fit.plan.has("kitchen"):
+			lines.append("%d working burners after placement"%(fit.plan.kitchen.capacity+offer.burners))
+		if offer.get("dishPit") and fit.plan.has("activeDishMachineId"):
+			for machine in fit.plan.objects:
+				if machine.id!=fit.plan.activeDishMachineId or not machine.get("dishPit"):continue
+				var current:int=0 if machine.state=="broken" or machine.wear>=100 else machine.dishPit.cleanCapacity
+				var delta:int=offer.dishPit.cleanCapacity-current
+				lines.append("Active clean rack  +%d"%delta if delta>0 else "Active rack stays at %d clean"%current)
+				break
+		if offer.get("drawer"):
+			var current:int=fit.plan.equipmentShop.drawerSlots[offer.drawer]
+			var change:int=offer.drawerSlots-current
+			lines.append("Shared drawer  +%d slots"%change if change>0 else "Shared drawer stays at %d"%current)
 	if offer.get("bonuses"):lines.append("   ·   ".join(offer.bonuses))
+	if offer.get("ratings") and lines.is_empty():
+		lines.append("Form %d   ·   Function %d"%[offer.ratings.form,offer.ratings.function])
 	features.text="\n".join(lines)
 	features.visible=not lines.is_empty()
 	features.size.y=0.
@@ -88,15 +108,20 @@ func _show_offer(index:int) -> void:
 	availability.position.y=107+h
 	custom_minimum_size.y=134+h
 	set_budget(funds,built)
-	tooltip_text="\n".join([caption,prices.text,area.text,features.text,availability.text])
 
 func set_budget(treasury:int,room_built:bool) -> void:
 	funds=treasury
 	built=room_built
-	disabled=not built or offer.costCents>funds or offer.get("stock")==0
+	var full:bool=fit!=null and fit.plan.has("objectLimit") and fit.plan.objects.size()>=fit.plan.objectLimit
+	disabled=not built or offer.costCents>funds or offer.get("stock")==0 or no_space or full
 	availability.add_theme_color_override("font_color",UI.GOLD if disabled else UI.MINT)
 	if not built:availability.text="Build a room first"
 	elif offer.get("stock")==0:availability.text="Sold out this rotation"
+	elif full:availability.text="Indoor limit reached"
+	elif no_space:availability.text="No clear footprint"
 	elif offer.costCents>funds:availability.text="%s short"%_cash(offer.costCents-funds)
 	elif offer.get("owned"):availability.text="Place reward  ›"
 	else:availability.text="Buy on placement  ›"
+	tooltip_text="\n".join([caption,prices.text,area.text,features.text,availability.text])
+	if fit and fit.plan.get("equipmentShop",{}).has("monthlyCents"):
+		tooltip_text+="\nEstimated monthly upkeep after placement   "+_cash(fit.plan.equipmentShop.monthlyCents+offer.get("upkeepCents",0))

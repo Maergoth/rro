@@ -18,10 +18,19 @@ import {signatureIds} from "./house-menu.js";
 
 const yieldCount=5;
 export function proteinCatalog(board:Board & {mains:string[]}){
-  const active=mains.filter(dish=>board.mains.includes(dish.id));
+  const byCut=new Map<Protein,typeof mains>();
+  for(const dish of mains){
+    if(!board.mains.includes(dish.id))continue;
+    const cut=recipeProtein(dish.id,board);
+    if(!cut)continue;
+    if(!byCut.has(cut))byCut.set(cut,[]);
+    byCut.get(cut)!.push(dish);
+  }
   return cuts.map(cut=>{
-    const main=active.find(dish=>recipeProtein(dish.id,board)===cut.protein);
-    return {...cut,menuId:main?.id??"",standardSeconds:main?recipeItem(main.id,board)?.stageSeconds[0]??main.heatSeconds[0]:0};
+    const uses=byCut.get(cut.protein)??[];
+    const main=uses[0];
+    return {...cut,menuId:main?.id??"",dishes:[...new Set(uses.map(d=>recipeItem(d.id,board)?.label??d.label))],
+      standardSeconds:main?recipeItem(main.id,board)?.stageSeconds[0]??main.heatSeconds[0]:0};
   });
 }
 const shipping = [
