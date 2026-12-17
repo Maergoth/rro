@@ -1,5 +1,6 @@
 // Build first, then node tools/three/profile-crowded.mjs [seconds, 4..20] [--legacy] [--service] [--disk].
 // --disk uses a fresh file-backed database with the normal journal settings.
+// --whole-packets retains independent whole-frame gzip for comparison.
 // --rejoin disconnects ten workers after the measured run. Restore their
 // positions on the roster through normal join, sign-in and subscription.
 // --visits seeds private visits beyond the admission cap. With --service
@@ -194,7 +195,7 @@ async function clients({port,shiftId,group,dining,tables,goals,quickActions}){
   const report={sent:0,lookSent:0,batches:0,gzip:0,snapshots:0,deltas:0,upserts:0,compressed:0,raw:0,
     paired:0,privateBytes:0,privateGzip:0,orderMs:[],confirmed:0,
     claims:0,conflicts:0,greetings:0,retries:0,claimWitnesses:0,greetWitnesses:0,serviceAckMs:[],
-    failures:0,pending:0,ackMs:[],poseMs:[],frameMs:[],frames:[],poses:[],joinMs:[],socketMax:0};
+    failures:0,pending:0,ackMs:[],poseMs:[],frameMs:[],staffAge:[],guestAge:[],frames:[],poses:[],joinMs:[],socketMax:0};
   const errors=new Set(),sockets=[],pending=new Map();
   let start=0,baseline=0,stop=false;
   function fail(reason){report.failures++;errors.add(String(reason).slice(0,120));}
@@ -303,6 +304,7 @@ async function clients({port,shiftId,group,dining,tables,goals,quickActions}){
             if(Array.isArray(rosterRemoved))report.deltas++;
             report.upserts+=presences.length;
             report.frameMs.push(now-serverTime);
+            (player.employee?report.staffAge:report.guestAge).push(now-serverTime);
             report.compressed+=buffer.length+(shared?.wire??0);
             report.raw+=bytes.length+(shared?.raw??0);
           }
@@ -436,9 +438,10 @@ async function profile(){
   const disk=args.includes("--disk");
   const rejoin=args.includes("--rejoin");
   const quickActions=!args.includes("--slow-inputs");
-  const values=args.filter(arg=>!["--legacy","--service","--disk","--visits","--rejoin","--slow-inputs"].includes(arg));
+  const wholePackets=args.includes("--whole-packets");
+  const values=args.filter(arg=>!["--legacy","--service","--disk","--visits","--rejoin","--slow-inputs","--whole-packets"].includes(arg));
   const seconds=Number(values[0]??12);
-  assert.ok(Number.isInteger(seconds)&&seconds>=4&&seconds<=20&&values.length<=1,"Pass 4–20 seconds with optional --legacy, --service, --visits, --rejoin, --slow-inputs or --disk.");
+  assert.ok(Number.isInteger(seconds)&&seconds>=4&&seconds<=20&&values.length<=1,"Pass 4–20 seconds with optional --legacy, --service, --disk, --visits, --rejoin, --slow-inputs or --whole-packets.");
   const {capacity}=await import("../../dist/server/capacity.js");
   const {serverTiming}=await import("../../dist/server/server-timing.js");
   const {loadContent}=await import("../../dist/server/content.js");
@@ -451,7 +454,7 @@ async function profile(){
   const prefix=join(dir,"crowded-"+Date.now());
   const scratch=disk?mkdtempSync(join(dir,"sandbox-")):undefined;
   const reg=loadContent(),db=createDatabase(scratch?join(scratch,"profile.db"):":memory:",reg),live=LiveService.career(db,reg);
-  const server=createServer(),channel=attachRealtime(server,db,live),pool=[];
+  const server=createServer(),channel=attachRealtime(server,db,live,!wholePackets),pool=[];
   const bail=new AbortController();
   const signal=AbortSignal.any([AbortSignal.timeout(90000),bail.signal]);
   const next=source=>once(source,"message",{signal}).then(([data])=>data);
@@ -498,12 +501,13 @@ async function profile(){
     const missed=noPose.filter(i=>lines.some(map=>map.get(clients[i].id)?.length));
     const sum=k=>reports.reduce((n,x)=>n+x[k],0);
     const sample=k=>stats(reports.flatMap(r=>r[k]));
-    const result={fixture,clients:population,dining,disk,quickActions,rampSeconds,joinMs:sample("joinMs"),capacity:window,
+    const result={fixture,clients:population,dining,disk,quickActions,wholePackets,rampSeconds,joinMs:sample("joinMs"),capacity:window,
       publicSections:reports.find(r=>r.publicSections)?.publicSections,
       movement:{seconds,sent:sum("sent"),pending:sum("pending"),ackMs:sample("ackMs")},
       look:{sent:sum("lookSent"),batches:sum("batches"),posesPerSocket:sample("poses"),ageMs:sample("poseMs"),
         isolated:noPose.length-missed.length,missed:missed.length},
-      snapshots:{framesPerSocket:sample("frames"),ageMs:sample("frameMs"),gzip:sum("gzip"),deltas:sum("deltas"),
+      snapshots:{framesPerSocket:sample("frames"),ageMs:sample("frameMs"),staffAgeMs:sample("staffAge"),guestAgeMs:sample("guestAge"),
+        gzip:sum("gzip"),deltas:sum("deltas"),
         paired:sum("paired"),privateGzip:sum("privateGzip"),privateBytes:sum("privateBytes"),
         upsertsPerFrame:round(sum("upserts")/sum("snapshots")),wireBytes:sum("compressed"),decodedBytes:sum("raw")},
       maxClientBufferedBytes:Math.max(...reports.map(r=>r.socketMax)),failures:sum("failures"),

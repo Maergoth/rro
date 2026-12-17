@@ -8,6 +8,7 @@ import {signup} from "../dist/server/auth.js";
 import {LiveService} from "../dist/server/live-service.js";
 import {Capacity,capacity} from "../dist/server/capacity.js";
 import {attachRealtime} from "../dist/server/realtime.js";
+import {StaffPackets} from "../dist/server/staff-packets.js";
 import {createServer} from "node:http";
 import {on,once} from "node:events";
 import {gunzipSync} from "node:zlib";
@@ -16,6 +17,56 @@ import {occupants,sightLines,RoomTraffic,diningRoom,dinerView} from "../dist/ser
 
 const employee=(characterId,x=1)=>({characterId,kind:"employee",x,y:1});
 const frame=(...presences)=>({layout:{objects:[]},parties:[],presences});
+
+test("staff gzip keeps the exact filtered view, including private check-ins, permissions and multibyte notes",()=>{
+  const batch=new StaffPackets();
+  const shared={dutySlots:[],hostStand:{tables:Array.from({length:90},(_,i)=>({label:"Café "+i,section:i%3}))},
+    parties:[{id:"one",canCheckIn:true}],shift:{id:"house",version:3}};
+  function check(view,compressed=true,max=2*1024*1024){
+    const bytes=batch.encode(view,max);
+    assert.equal(Buffer.isBuffer(bytes),compressed);
+    // A normal gzip decoder checks the CRC and size. The bytes on either
+    // side of the block boundary may include non-ASCII text.
+    const decoded=JSON.parse(compressed?gunzipSync(bytes):bytes);
+    assert.deepEqual(decoded,JSON.parse(JSON.stringify({type:"snapshot",data:view})));
+  }
+  check({...shared,social:{messages:["Lunch at José’s? 🍲"]},posChecks:[{amount:950}]});
+  check({...shared,social:{messages:["Договорились"]},tasks:[{id:"private",challenge:{line:"tea"}}]});
+  check({...shared,parties:[{id:"one",canCheckIn:false,checkInRequest:"water"}]});
+  check({...shared,hostStand:{...shared.hostStand,blocked:[1]},checkSpots:[{id:"2"}]});
+  check({...shared,managerFloor:{staff:["shop"]},posChecks:undefined});
+  check({...shared,shift:{...shared.shift,lightLevel:0.25}},false,64);
+  check({parties:[],dutySlots:[],shift:{id:"house"}},false);
+});
+
+test("unpublished roster changes do not survive a skipped or refreshed staff subscription",()=>{
+  const room=new RoomTraffic(),peer={},view=frame(employee("A"),employee("B"));
+  view.dutySlots=[];
+  view.hostStand={tables:[{note:"seat".repeat(650)}]};
+  view.shift={id:"room"};
+  room.join(peer,view,"A",true);
+  const next=()=>{
+    const packet=new StaffPackets().encode(room.project(peer,view,true),2*1024*1024);
+    return JSON.parse(gunzipSync(packet)).data;
+  };
+  room.refresh(view);
+  const old=next();
+  room.refresh(view); // Receiver is backlogged, skip the whole send.
+  view.hostStand.tables[0].note="closed".repeat(650);
+  view.presences=[employee("A",3),employee("C")];
+  room.refresh(view);
+  const fresh=next();
+  assert.equal(fresh.rosterRemoved,undefined);
+  assert.deepEqual(fresh.presences.map(p=>p.characterId),["A","C"]);
+  assert.notEqual(fresh.presences[1].poseKey,old.presences[1].poseKey);
+  assert.equal(fresh.hostStand.tables[0].note,view.hostStand.tables[0].note);
+  room.refresh(view);
+  assert.deepEqual(next().rosterRemoved,[]);
+  room.join(peer,view,"A",true);
+  room.refresh(view);
+  assert.equal(next().rosterRemoved,undefined);
+  room.close();
+});
 
 test("seated observers see nearby workers, with a hard bound even in a packed corner",()=>{
   const data=frame(...Array.from({length:30},(_,i)=>employee("e"+i,3+i/10)),

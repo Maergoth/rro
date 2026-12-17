@@ -12,6 +12,35 @@
 
 ## Measurements
 
+### Staff publications and event loop pauses
+
+The December 17 disk test used the same 29 employees, 38 private parties and 233 observers for 21 ticks. Both columns use the same build and action windows. The control adds `--whole-packets` to repeat JSON encoding and gzip for each worker. The default column shares the identical part of filtered staff updates for one publication. Times below are in milliseconds.
+
+| Measurement | Whole packets | Default |
+| --- | ---: | ---: |
+| Employee view preparation, mean per tick | 13.72 | 12.30 |
+| Employee JSON encoding, mean per tick | 10.78 | 2.84 |
+| Employee gzip, mean per tick | 13.73 | 4.62 |
+| Diner view preparation, mean per tick | 9.14 | 9.06 |
+| Tick p95 | 112 | 80 |
+| Event loop pause p99 | 99.02 | 88.74 |
+| Longest event loop pause | 151.52 | 96.80 |
+| Employee snapshot age p95 | 49 | 31 |
+| Guest snapshot age p95 | 83 | 56 |
+| Service reply p95 | 235.17 | 193.23 |
+
+Both runs delivered all 6,300 updates, including 5,691 matched dining pairs. All 580 movement commands and 28 service commands got receipts. All 29 employees witnessed the same claims and greetings. Ten employees disconnected and rejoined after each timed window. No queue skips occurred. The control and default used 7.07% and 6.18% of a CPU core, ended at 322 and 279 MiB RSS and sent 50.19 and 49.53 MB of application data respectively.
+
+**The stall warning remains.** The default still exceeded the 40 ms p99 warning threshold. The slowest control tick included 30.4 ms of movement processing alone. These short runs included varying scheduling delays and randomized orders. The maximum pause is a single observation. The savings in staff JSON and compression are a better estimate of the change itself.
+
+A follow-up with [cached room geometry and mixed drink orders](SERVICE-CAPACITY.md) reached 77 ms tick p95, 81.99 ms loop p99 and 92.73 ms maximum loop pause. Employee and guest update age p95 measured 29 and 52 ms. Service reply p95 measured 192.02 ms. All 6,300 updates, 580 moves and 28 service receipts arrived and ten employees rejoined. The server used 6.39% of one core, finished at 334.45 MiB RSS and sent 49.59 MB of application data. Recheck movement and personalized view preparation on longer runs before drawing conclusions about memory growth or player capacity.
+
+Before optimization, the mean employee view took 19.49 ms per tick. SQLite statement compilation accounted for roughly a third of sampled employee view CPU work. The hot reads now reuse compiled statements per database and bind fresh parameters each time. An empty diner patch skips employee perception work and still looks up the current mailbox and visit. A separate bounded native thread-pool gzip experiment reduced time spent submitting compression to 1.36 ms per tick but delayed employee snapshots from 55 to 95 ms at p95. The server keeps delivery synchronous.
+
+[Staff packets](../../apps/server/src/staff-packets.ts) use one ordinary gzip member. A complete DEFLATE block ends the shared portion and clears its history. The remaining fields compress independently for each employee, with a checksum over the complete UTF-8 payload. A single prefix is eligible for reuse only with the very same redacted party rows and shared floor objects in that publication. An employee with their own order or a private check-in gets separate rows. Each roster, message, task, check and receipt stays individual. There is no deferred send queue to survive a logout, staff change or new baseline. Full layouts and uncompressed clients keep their original paths.
+
+The [check-in tests](../../tests/table-checkin.test.mjs) exercise both recipient orders and the next frame after resolution. The [traffic tests](../../tests/room-traffic.test.mjs) cover Unicode checksums, skipped frames, stale roster keys, policy differences and private recovery. The headless Godot client also decoded the standard gzip stream with multibyte text on both sides of the block boundary.
+
 ### Action timing checkpoint
 
 `node tools/three/profile-crowded.mjs 20 --service --visits --disk --rejoin` runs the fast path. Append `--slow-inputs` for the older server cadence. In two short local runs, the 95th percentile of send-to-reply time for 28 staff actions fell from 752 to 209 ms. Both delivered 21 frames per socket, 580 movement receipts, nine unique greetings, one expected conflict and nine retries. Server CPU measured 7.88% and 7.15% of one core. Outbound traffic measured 48.29 and 48.39 MB. The event loop still stalled for up to 147 ms. These samples cannot establish sustained capacity.
@@ -81,13 +110,15 @@ Run from the repository root with the project's Node installation. The crowded f
 ```powershell
 node node_modules/typescript/bin/tsc -p apps/server/tsconfig.json
 node --test tests/room-traffic.test.mjs tests/input-batches.test.mjs tests/room-plans.test.mjs
+node --test tests/table-checkin.test.mjs tests/first-input.test.mjs tests/realtime-v1.test.mjs
 node tools/three/profile-mixed.mjs 45
 node tools/three/profile-crowded.mjs 20 --service --disk
 node tools/three/profile-crowded.mjs 12 --service --disk --visits
 node tools/three/profile-crowded.mjs 12 --visits --disk
 node tools/three/profile-crowded.mjs 6 --rejoin --disk
 node tools/three/profile-crowded.mjs 20 --service --visits --disk --rejoin
-node tools/three/dining-fixture.mjs --render
+node tools/three/profile-crowded.mjs 20 --service --visits --disk --rejoin --whole-packets
+node tools/three/dining-fixture.mjs
 ```
 
 ## Operating signals
@@ -96,6 +127,7 @@ See [diagnostics](DIAGNOSTICS.md) for client and server hitch logs. Every 30 sec
 
 - Compare maximum players in one room, total employees, simulated guests and active venues. Recent players is an activity estimate. It may include a disconnected player for a short period.
 - Start with `tick.worstTickStagesMs` to identify the slowest complete tick in the sample, including ticks suppressed by the five-second hitch log throttle. Compare it with `tick.meanStagesMs`. Review p95, p99 and maximums for ticks, actions, movement and HTTP. `maxBufferedBeforeSnapshot` is the largest queued byte count seen on a socket before a regular publication.
+- During regular publication, `view` covers employee filtering, `staffJson` covers employee encoding and `staffGzip` covers employee compression. `packetJson` and `compress` cover other traffic. The load clients split receipt age for room updates into `snapshots.staffAgeMs` and `snapshots.guestAgeMs`.
 - Check `event-loop-stall` for a 100 ms tick or loop pause, 40 ms loop p99, or a tick 75 ms late. `tick-budget` means p95 took at least half the configured interval. `event-loop-busy` begins at 75% utilization. Stage timings exclude nested work.
 - Look for `late-receipts` above 1,150 ms from server arrival, `slow-receivers` for skipped sends, HTTP errors and slow requests. Compare server receipt times with the client clock. A slow client rendering a full restaurant can fall behind while the server continues normally.
 - `memory-pressure` means more than 256 MiB resident growth in one interval or a heap above 75% of its limit. `cpuCorePct` is CPU relative to one core. `outKBps` is application output in decimal kB/s. Measure actual interface traffic for billing.

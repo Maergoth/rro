@@ -2,9 +2,19 @@
 
 Updated December 17, 2026. Start with the closest view that a player can reach. Check day and night, both graphics paths, clipping and frame cost. Keep cosmetic work local to the active area.
 
-## Service and travel playtest · December 17
+## Resumed backlog · December 17
 
-The older backlog remains paused. These items came from the current playtest.
+- [x] Take first drinks by seat, split well and fountain work, preserve handoffs and credit only missing glasses.
+- [x] Batch compatible NPC pours and deliveries. Reopen unfinished work when a runner leaves. Protect in-progress pours at another well. Pace new walk-ins when several tables have overdue drinks.
+- [x] Flag low bottles at the well and put blocked recipes and required quantities first in office purchasing.
+- [x] Preview access, fit, stock, price and upkeep in the builder. Show which dishes depend on low protein stock.
+- [x] Add consent, turns, rematches and disconnect recovery to [online pool and darts](design/PARLOR.md).
+- [x] Check a [300-connection crowd](performance/ROOM-CAPACITY.md), reduce repeated packet work and cache unchanged rooms. Compare [paced arrivals with 256 simultaneous guests](performance/SERVICE-CAPACITY.md).
+- [ ] Investigate the remaining long event-loop pauses on disk under mixed movement, ordering and reconnection.
+- [ ] Test substitutions and proactive refunds with a delivery en route. Preserve a guest’s original order time and never create a second charge.
+- [ ] Follow the [gameplay review](design/SYSTEMS_REVIEW.md) for kitchen transfers, seat-specific food charges and practice.
+
+## Service and travel playtest · December 17
 
 - [x] Add modular single and paired seats to the bar, with staff and guest aisles, service, menu placement, installed price, editor validation and stock hall upgrade.
 - [x] Print and sound real bar orders, clear paper on the last ticket and hide time guidance without training. Read the physical menu at the host stand.
@@ -24,7 +34,7 @@ The older backlog remains paused. These items came from the current playtest.
 
 - Record visitor order-to-pour and pour-to-delivery times during a busy shift with staff covering other sections. The observed mint tea did arrive. The old sequence put a second greeting between ordering and preparation. The new service path records the greeting when the visitor orders and sends the drink to the work queue.
 - Compare the busiest venues before changing the second-round rate. Look separately at eligible adults, parties with children, menus, ingredient shortages, drinks actually served, and refunds. New venues draw on 13 regional menus. Existing menus and playlists stay as saved.
-- Profile larger spectator groups before extending the games. The local player owns physics. The server checks venue access, reach and the machine reservation. Only viewers who open that machine subscribe. While watched, poses sync up to six times per second. A new player starts a fresh game when the previous player leaves.
+- Profile larger spectator groups before extending the games. The local player owns physics. The server checks venue access, reach and the machine reservation. Only viewers who open that machine subscribe. While watched, poses sync up to six times per second. A host can now approve a second player in pool or darts. A new host starts a fresh game.
 - Use headless fixtures and disposable saves. The district paths are a simplified version of the source roads. Check narrow turns and parking again if changing tile scale, street widths or the road generator.
 
 ## Current pass

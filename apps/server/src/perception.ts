@@ -44,12 +44,16 @@ export function recipeForClient({senseRoll, ...recipe}:Challenge) {
   return recipe;
 }
 
-// Keep the authoritative simulation snapshot intact. Feed each client an
-// independent projection, including the very first HTTP join response.
-export function forObserver(db:Database, state:Snapshot, id:string):Snapshot {
+// Only passed during a single publication. No guest's own order, worker
+// check-in request or task perception can be restored from these rows.
+export type StaffRows={redacted?:Snapshot["parties"];checked?:Snapshot["parties"]};
+
+// Keep the authoritative simulation snapshot intact, including on HTTP join.
+export function forObserver(db:Database, state:Snapshot, id:string, rows?:StaffRows):Snapshot {
   const learned = ranks(db,id);
   const now = state.serverTime;
-  const parties = state.parties.map((p:any) => {
+  const shared=rows && !state.parties.some(p=>p.guestCharacterId===id)?rows:undefined;
+  const parties = shared?.redacted??state.parties.map((p:any) => {
     if (p.guestCharacterId === id) return p;
     const {reorder,canReorder,...order} = p.order;
     if(["host-busser-arrival-dialogue","server-contextual-greeting","server-beverage-discovery","server-seat-order"].includes(p.servicePhase)){
@@ -58,6 +62,7 @@ export function forObserver(db:Database, state:Snapshot, id:string):Snapshot {
     }
     return {...p,order};
   });
+  if(shared)shared.redacted=parties;
   // Only a cook currently looking at the grill sees the other food brown.
   // Never send their start time, target or an exact doneness percentage.
   const watching=state.tasks.some((t:any)=>t.claimedByCharacterId===id && t.challenge?.kind==="sear" &&

@@ -8,6 +8,7 @@ import {playerError,reportFailure,type PlayerError} from "./server-errors.js";
 import {serverTiming} from "./server-timing.js";
 import {capacity} from "./capacity.js";
 import {gzipSync} from "node:zlib";
+import {StaffPackets} from "./staff-packets.js";
 import {RoomTraffic,diningRoom,dinerView} from "./room-traffic.js";
 
 type SessionSocket = WebSocket & {
@@ -84,6 +85,8 @@ const MAX_BUFFERED_BYTES = 1024 * 1024;
 // renderer can spend several seconds compiling the first crowded frame.
 const UPDATE_BACKLOG_BYTES = 64 * 1024;
 
+const MAX_GZIP_BYTES=2*1024*1024;
+
 export function snapshotPacket(socket: Pick<SessionSocket,"compact"|"liveLayout"|"priorLayout">, state: Snapshot,
   fixedLayouts?: Map<Snapshot["layout"],string>) {
   if (!socket.compact) return {type:"snapshot",data:state};
@@ -111,9 +114,9 @@ function deliver(socket: SessionSocket, state: Snapshot,floors?:Map<Snapshot["la
 
 // Only compress an individual subscriber's filtered snapshot. No shared
 // dictionary between users and no change to command/receipt ordering.
-export function snapshotBytes(json:string){
-  if(json.length<2048 || json.length>2*1024*1024)return json;
-  return serverTiming.measure("compress",()=>gzipSync(json,{level:1}));
+export function snapshotBytes(json:string,stage:"compress"|"staffGzip"="compress"){
+  if(json.length<2048 || json.length>MAX_GZIP_BYTES)return json;
+  return serverTiming.measure(stage,()=>gzipSync(json,{level:1}));
 }
 
 function transmit(socket: WebSocket, payload: unknown, gzip=false): void {
@@ -144,7 +147,7 @@ function rejectInputs(packet:Pending,error:PlayerError,now:number){
   transmit(packet.socket,{type:"commands.ack",replies,serverTime:now,serverMs:Math.round(performance.now()-packet.queuedAt)});
 }
 
-export function attachRealtime(server: HttpServer, db: Database, live: LiveService): { close: () => Promise<void> } {
+export function attachRealtime(server: HttpServer, db: Database, live: LiveService,shareStaff=true) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
   const rooms=new Map<string,RoomTraffic<SessionSocket>>();
   function detach(socket:SessionSocket){
@@ -413,6 +416,8 @@ export function attachRealtime(server: HttpServer, db: Database, live: LiveServi
     if(!room)return;
     room.refresh(snapshot);
     const floors=new Map<Snapshot["layout"],string>();
+    const staff=new Set(snapshot.presences.filter(p=>p.kind==="employee").map(p=>p.characterId));
+    const packets=shareStaff && staff.size>2?new StaffPackets():undefined;
     const guests=new Set(snapshot.presences.filter(p=>p.kind==="guest").map(p=>p.characterId));
     let publicView:Snapshot|undefined;
     const shared=new Map<string,string|Buffer>();
@@ -454,7 +459,16 @@ export function attachRealtime(server: HttpServer, db: Database, live: LiveServi
         }
       }else{
         const view=live.view(snapshot,id);
-        deliver(socket,socket.roster?room.project(socket,view,socket.poseKeys):view,floors);
+        const projected=socket.roster?room.project(socket,view,socket.poseKeys):view;
+        if(staff.has(id)){
+          const packet=snapshotPacket(socket,projected,floors);
+          if(packets && socket.gzip && !packet.data.layout){
+            sendBytes(socket,packets.encode(packet.data,MAX_GZIP_BYTES));
+            return;
+          }
+          const json=serverTiming.encode(packet,"staffJson");
+          sendBytes(socket,socket.gzip?snapshotBytes(json,"staffGzip"):json);
+        }else deliver(socket,projected,floors);
       }
     });
   };
@@ -479,7 +493,7 @@ export function attachRealtime(server: HttpServer, db: Database, live: LiveServi
   heartbeat.unref?.();
 
   return {
-    close: () => new Promise((resolve) => {
+    close: () => new Promise<void>((resolve) => {
       clearInterval(heartbeat);
       for(const room of rooms.values())room.close();
       rooms.clear();

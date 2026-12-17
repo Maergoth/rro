@@ -54,6 +54,30 @@ test("a regional draw spaces groups before reserving tables, taking stock or cha
   assert.equal(live.roomForWalkIn(shift,house,1,Date.now()),false);
 });
 
+test("an overdue rail across tables slows new walk-ins and clears on pickup without stranding escorts",t=>{
+  const {db,shift,seats,tasks,seat}=dinner(t);
+  const [one,two]=tasks();
+  seat();
+  t.mock.timers.tick(180_000);
+  const open=()=>seats().accepts(2);
+  assert.equal(open(),true);
+  const add=db.prepare(`INSERT INTO bar_glasses(id,shift_id,party_id,seat,recipe,price,ordered_at,due_at,status)
+    VALUES(?,?,?,?,'{}',0,?,?,'ready')`);
+  for(let i=1;i<=4;i++)add.run("rail"+i,shift,i<3?one.party:two.party,i<3?i:i-2,Date.now()-179_000,Date.now()+1000);
+  assert.equal(open(),true,"busy, but still within the ordinary service window");
+  t.mock.timers.tick(1000);
+  assert.equal(open(),false);
+  assert.equal(seats().held.size,0);
+  db.prepare("UPDATE bar_glasses SET status='carried' WHERE id='rail1'").run();
+  assert.equal(open(),true);
+  db.prepare("UPDATE bar_glasses SET status='waiting', party_id=?").run(one.party);
+  assert.equal(open(),true,"one delayed table cannot stop walk-ins");
+  db.prepare("UPDATE bar_glasses SET party_id=? WHERE id='rail4'").run(two.party);
+  assert.equal(open(),false);
+  db.prepare("UPDATE parties SET departed_at=? WHERE id=?").run(Date.now(),two.party);
+  assert.equal(open(),true);
+});
+
 test("completed guests age out individually after seating, including manual seats and departed diners",t=>{
   const {live,db,shift,tasks,seat,seats}=dinner(t);
   t.mock.timers.tick(60_000);

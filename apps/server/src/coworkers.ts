@@ -15,7 +15,7 @@ type MopRun={bay:Station;spill:Station;duration:number};
 type StockRun={house:string;kind:"protein"|"produce";item:string;count:number;ready:number;destinationId:string;carry?:ReturnType<typeof pickStock>};
 type Haul={destination:string;load?:number[];canId?:string;origin?:Station;stock?:StockRun};
 type WorkRoute={stop:string;spot?:Station;applianceId?:string;arrived?:number;waiting?:number;workMs?:number;
-  mop?:MopRun;
+  mop?:MopRun;drinkGroup?:string[];
   escort?:{partyId:string;visitor?:boolean;seatingAt?:number};
   pickup?:string;returning?:boolean;tray?:{id:string;meal:Details;ctx:Details};haul?:Haul};
 type Pan={applianceId:string;turning:boolean};
@@ -414,7 +414,7 @@ export class Coworkers{
   }
   carrying(shift:string,id:string){
     for(const job of this.assignments.get(shift)?.values()??[])
-      if(job.id===id && (loaded(job.route) || activeEscort(job.route)))return true;
+      if((job.id===id && (loaded(job.route) || activeEscort(job.route))) || job.route?.drinkGroup?.includes(id))return true;
     return false;
   }
   takeOver(shift:string,task:string){
@@ -553,13 +553,30 @@ export class Coworkers{
           }
         }
         if(route.pickup){
-          if(route.tray?.ctx.barWell)this.db.prepare("UPDATE bar_glasses SET status='carried',slot=NULL WHERE tray=? AND status='ready'").run(current.id);
+          if(route.tray?.ctx.barWell && held){
+            const move=this.db.prepare("UPDATE bar_glasses SET status='carried',slot=NULL WHERE tray=? AND status='ready'");
+            move.run(current.id);
+            // Load compatible glasses already on this rail for this same
+            // party. Never reach across wells or preempt another runner.
+            const taken=new Set([...team.values()].flatMap(j=>[j.id,...j.route?.drinkGroup??[]]));
+            const drinks=route.tray.ctx.drinks as ReturnType<typeof trayContents>["drinks"];
+            for(const other of available){
+              if(other.party_id!==held.party_id || other.activity_id!==delivery || taken.has(other.id))continue;
+              const c=JSON.parse(other.context_json);
+              if(!c.barGlass || c.barWell!==route.tray.ctx.barWell || c.loadingFor || c.drinkCarried)continue;
+              const extra=trayContents(c).drinks;
+              if(!extra.length || drinks.length+extra.length>4 || !move.run(other.id).changes)continue;
+              (route.drinkGroup??=[]).push(other.id);
+              drinks.push(...extra);
+            }
+            route.tray.ctx.npcGlasses=drinks.length;
+          }
           route.stop=route.haul?.destination??current.tableObjectId!;
           delete route.pickup;
           delete route.arrived;
           delete route.spot;
           const place=route.haul?2000+1000*(route.haul.load?.length??1):route.tray?.meal.quantity===2?7000:4000;
-          route.workMs=workTime(place,person.level);
+          route.workMs=workTime(place+1000*(route.drinkGroup?.length??0),person.level);
           return;
         }
       }
@@ -570,12 +587,15 @@ export class Coworkers{
           held.activity_id===delivery && route?.tray?.ctx.drinkOnly?"server-seat-order":undefined;
         if(next)this.handoffs.get(shift)!.set(person.slot,{party:held.party_id,activity:next,at:now});
       }
-      return held;
+      return held && route?.drinkGroup?{...held,drinkGroup:route.drinkGroup}:held;
     }
     team.delete(person.slot);
     if(!available.length)return;
     const taken=new Set<string>();
-    for(const job of team.values())taken.add(job.id);
+    for(const job of team.values()){
+      taken.add(job.id);
+      for(const id of job.route?.drinkGroup??[])taken.add(id);
+    }
     // Keep the pass moving during a rush of opening drinks. A short
     // handoff preference saves a return journey. Unbounded aging lets
     // older work overtake both. Compare each available task only once.
@@ -586,9 +606,10 @@ export class Coworkers{
         ([...team.values()].some(job=>job.route?.mop) || !mopBay?.()))continue;
       const followUp=at && this.continues(shift,person.slot,t,now);
       const hotPickup=at && t.activity_id===delivery && !t.context_json.includes('"drinkOnly":true');
+      const railPickup=at && t.activity_id===delivery && t.context_json.includes('"barGlass":');
       const urgency=t.priority+Math.min(50,Math.max(0,(5*person.level-(t.due_at-now)/1000)*2))
         +Math.max(0,now-(t.created_at??t.updated_at)-45_000)/1500
-        +(followUp?210:0)+(hotPickup?145:0)
+        +(followUp?210:0)+(hotPickup?145:railPickup?90:0)
         +(t.activity_id===delivery?25+person.level*5:0);
       if(!pick || urgency>best || urgency===best && t.due_at<pick.due_at){
         pick=t;

@@ -1,6 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {readFileSync} from "node:fs";
+import {readFileSync,mkdtempSync,rmSync} from "node:fs";
+import {join} from "node:path";
+import {tmpdir} from "node:os";
+import {DatabaseSync} from "node:sqlite";
+import {serviceShell} from "../dist/server/floor-shell.js";
 import {createDatabase} from "../dist/server/database.js";
 import {loadContent} from "../dist/server/content.js";
 import {signup} from "../dist/server/auth.js";
@@ -426,6 +430,45 @@ test("live floor reuse respects table slides, damage, same-tick geometry edits a
   assert.deepEqual(restored.walls,first.walls);
   assert.deepEqual(restored.cells,first.cells);
   assert.equal(Object.isFrozen(getLayout(db,reg,id).cells),false,"the builder still gets an editable plan");
+});
+
+test("the live floor notices edits from another connection, rollbacks and reincarnated wall IDs",t=>{
+  const dir=mkdtempSync(join(tmpdir(),"rro-geometry-"));
+  const file=join(dir,"town.db");
+  const db=createDatabase(file,reg),writer=new DatabaseSync(file);
+  t.after(()=>{writer.close();db.close();rmSync(dir,{recursive:true,force:true})});
+  const id="rr-harbor-light",read=()=>serviceShell(db,id);
+  getLayout(db,reg,id);
+  getLayout(db,reg,"rr-evergreen");
+  db.exec("BEGIN");
+  const first=read();
+  db.exec("ROLLBACK");
+  const unchanged=read();
+  assert.equal(read(),unchanged);
+  assert.equal(first.cells.length,unchanged.cells.length);
+  const wall=first.walls[0];
+  const shown=()=>read().walls.find(w=>w.id===wall.id)?.rotation;
+  db.exec("SAVEPOINT rotate");
+  const edit=db.prepare("UPDATE wall_edges SET rotation=? WHERE id=?");
+  edit.run(90,wall.id);
+  assert.equal(shown(),90);
+  db.exec("ROLLBACK TO rotate");
+  edit.run(180,wall.id);
+  assert.equal(shown(),180,"different branch with the same edit count");
+  db.exec("RELEASE rotate");
+  writer.prepare("UPDATE wall_edges SET rotation=270 WHERE id=?").run(wall.id);
+  assert.equal(shown(),270);
+  const after=read();
+  db.prepare("UPDATE floor_cells SET room_tag='bar' WHERE restaurant_id=?").run("rr-evergreen");
+  assert.equal(read(),after,"an edit at the café leaves this room alone");
+  db.exec("SAVEPOINT replace_wall");
+  db.prepare("DELETE FROM wall_edges WHERE id=?").run(wall.id);
+  assert.equal(shown(),undefined);
+  db.prepare(`INSERT INTO wall_edges(id,restaurant_id,grid_x,grid_y,edge,wall_style_id,opening_type,rotation,updated_at)
+    VALUES(?,?,?,?,?,?,?,0,0)`).run(wall.id,id,wall.x,wall.y,wall.edge,wall.wallStyleId,wall.openingType);
+  assert.equal(shown(),0);
+  db.exec("ROLLBACK TO replace_wall; RELEASE replace_wall");
+  assert.equal(shown(),270);
 });
 
 test("an existing NPC floor is enlarged only between shifts with its identity and service history intact",t=>{

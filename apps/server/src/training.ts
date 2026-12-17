@@ -1,3 +1,4 @@
+import {prepareOnce} from "./statements.js";
 import {STARTER_SKILL_POINTS,STARTER_STAT_POINTS,transaction} from "./database.js";
 import {BASE_ATTRIBUTE,characterAttributes} from "./attributes.js";
 import {offerStartingCar,paySetupFee} from "./starting-car.js";
@@ -6,17 +7,22 @@ import type {ContentRegistry} from "./content.js";
 
 import {ranks,primaryLabel,roleTrees} from "./mastery.js";
 
+const characterPoints=prepareOnce("SELECT xp,skill_points FROM characters WHERE id=?");
+const actionSpending=prepareOnce("SELECT node,spent FROM action_progress WHERE character_id=?");
+const learnedRanks=prepareOnce("SELECT skill_id,ranks FROM skill_unlocks WHERE character_id=?");
+const starterBuild=prepareOnce("SELECT 1 FROM starting_builds WHERE character_id=?");
+
 export function training(db:Database,reg:ContentRegistry,id:string,
   attributeValues:ReturnType<typeof characterAttributes> = characterAttributes(db,id)){
   // Only permanent investments power a learned tree. Gear contributes to the
   // separate role-wide attribute calculation, never to this bonus or Luck.
   const invested=new Map(attributeValues.map(a=>[a.attributeId,Math.max(0,Math.round(a.value-(a.homeBonus??0))-BASE_ATTRIBUTE)]));
   const luck=invested.get("luck")??0;
-  const character=db.prepare("SELECT xp,skill_points FROM characters WHERE id=?").get(id)!;
+  const character=characterPoints(db).get(id)!;
   const unlocks=ranks(db,id);
-  const spending=new Map(db.prepare("SELECT node,spent FROM action_progress WHERE character_id=?").all(id)
+  const spending=new Map(actionSpending(db).all(id)
     .map(r=>[String(r.node),Number(r.spent)]));
-  const base=new Map(db.prepare("SELECT skill_id,ranks FROM skill_unlocks WHERE character_id=?").all(id).map(r=>[String(r.skill_id),Number(r.ranks)]));
+  const base=new Map(learnedRanks(db).all(id).map(r=>[String(r.skill_id),Number(r.ranks)]));
   const roles=reg.content.roles.filter(r=>r.kind==="base").map(role=>{
     const learned=role.skills.filter(s=>unlocks.has(s.id));
     // Starter ranks are separate from earned points. The latter include
@@ -54,7 +60,7 @@ export function training(db:Database,reg:ContentRegistry,id:string,
   const best=sorted[0]!;
   const classLabel=!best.spent?"Rookie":best.spent===sorted[1]?.spent?"All-rounder":
     best.label+(best.branch?" · "+best.branch:"");
-  const starter=!db.prepare("SELECT 1 FROM starting_builds WHERE character_id=?").get(id)
+  const starter=!starterBuild(db).get(id)
     && character.xp===0 && character.skill_points===STARTER_SKILL_POINTS && !unlocks.size;
   return {starter,classLabel,roles};
 }

@@ -1,3 +1,4 @@
+import {prepareOnce} from "./statements.js";
 import {transaction} from "./database.js";
 import {creditShiftIncome} from "./housing.js";
 import type {Database,Snapshot} from "./types.js";
@@ -82,15 +83,19 @@ export function labelServerTickets(db:Database,frame:Snapshot,view:Snapshot) {
   }
 }
 
+const paidReceipts=prepareOnce(`SELECT t.party_id,t.character_id,t.check_cents,t.percent,t.tip_cents,c.name
+    FROM server_tips t JOIN characters c ON c.id=t.character_id
+    WHERE t.shift_id=? AND t.party_id IN (SELECT value FROM json_each(?))`);
+const shiftTips=prepareOnce(`SELECT COUNT(*) AS tables,COALESCE(SUM(tip_cents),0) AS tipCents
+    FROM server_tips WHERE shift_id=? AND character_id=?`);
+
 // A helper can see who earned credit. Only the recipient sees the bill
 // and gratuity. Key by visit, since another party may now occupy the table.
 export function tipReceipts(db:Database,shift:string,worker:string,ids:string[]) {
   type Receipt={name:string}|{checkCents:number;percent:number;tipCents:number};
   const receipts=new Map<string,Receipt>();
   if(!ids.length)return receipts;
-  const rows=db.prepare(`SELECT t.party_id,t.character_id,t.check_cents,t.percent,t.tip_cents,c.name
-    FROM server_tips t JOIN characters c ON c.id=t.character_id
-    WHERE t.shift_id=? AND t.party_id IN (SELECT value FROM json_each(?))`).all(shift,JSON.stringify(ids));
+  const rows=paidReceipts(db).all(shift,JSON.stringify(ids));
   for(const r of rows)receipts.set("server/"+r.party_id,r.character_id===worker
     ? {checkCents:Number(r.check_cents),percent:Number(r.percent),tipCents:Number(r.tip_cents)}
     : {name:String(r.name)});
@@ -138,7 +143,6 @@ export function payServerTip(db:Database,partyId:string) {
 }
 
 export function serverTips(db:Database,shiftId:string,characterId:string) {
-  const totals=db.prepare(`SELECT COUNT(*) AS tables,COALESCE(SUM(tip_cents),0) AS tipCents
-    FROM server_tips WHERE shift_id=? AND character_id=?`).get(shiftId,characterId)!;
+  const totals=shiftTips(db).get(shiftId,characterId)!;
   return {tables:Number(totals.tables),tipCents:Number(totals.tipCents)};
 }

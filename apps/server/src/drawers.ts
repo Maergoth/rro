@@ -1,3 +1,4 @@
+import {prepareOnce} from "./statements.js";
 import {transaction} from "./database.js";
 import {drawerSpace} from "./equipment-ranks.js";
 import {restaurantMenu} from "./menu.js";
@@ -124,13 +125,15 @@ function checkShift(db:Database,house:string,shift:string){
     throw new ApiError(409,"That kitchen is unavailable.");
 }
 
-export function stockCarry(db:Database,shift:string,worker:string){
-  const carried=db.prepare(`SELECT COALESCE(p.protein,v.ingredient) item, SUM(c.count) n,
+const carriedStock=prepareOnce(`SELECT COALESCE(p.protein,v.ingredient) item, SUM(c.count) n,
       CASE WHEN p.id IS NULL THEN 'produce' ELSE 'protein' END kind
     FROM stock_carries c LEFT JOIN protein_lots p ON p.id=c.protein_lot
     LEFT JOIN ingredient_lots v ON v.id=c.produce_lot
     WHERE c.shift_id=? AND c.worker_id=? AND (COALESCE(p.expires_at,v.expires_at) IS NULL OR COALESCE(p.expires_at,v.expires_at)>?)
-    GROUP BY item,kind`).get(shift,worker,Date.now());
+    GROUP BY item,kind`);
+
+export function stockCarry(db:Database,shift:string,worker:string){
+  const carried=carriedStock(db).get(shift,worker,Date.now());
   if(!carried)return null;
   const kind=carried.kind as DrawerKind,item=String(carried.item);
   const {label,space}=catalog[kind].find(i=>i.id===item)!;

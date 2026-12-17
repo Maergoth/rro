@@ -70,7 +70,10 @@ func run() -> void:
 	assert(training._ready and training._preview and training.dial.x>training.pump.x)
 	await shot("practice")
 	training.free()
-	await create_timer(.9).timeout
+	# The final coffee sound varies in length with its pitch. Drain the
+	# dummy audio thread before disposing the fixture's sound library.
+	for voice in sound.voices:voice.stop()
+	await create_timer(.25).timeout
 	sound.queue_free()
 	current_floor.queue_free()
 	for i in 4:await process_frame

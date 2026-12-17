@@ -1,4 +1,5 @@
 import type {ContentRegistry} from "./content.js";
+import {prepareOnce} from "./statements.js";
 import {newId} from "./database.js";
 import {ApiError,type Database} from "./types.js";
 import {barWells} from "./bar-access.js";
@@ -32,6 +33,9 @@ const limit=2; // House policy, per person per visit. Wine, beer and cocktails a
 function age(party:string,seat:number){
   return 18+([...party].reduce((n,ch)=>n+ch.charCodeAt(0),0)+17*seat)%49;
 }
+export function adultSeat(party:string,seat:number){
+  return age(party,seat)>=21;
+}
 export function allAdults(party:string,size:number){
   for(let seat=1;seat<=size;seat++)if(age(party,seat)<21)return false;
   return true;
@@ -53,9 +57,34 @@ function menuFor(db:Database,house:string){
       enabled:!!slot || edit?.enabled!==0,priceCents:slot?menuPrice(slot,menu):Number(edit?.price??menuPrice(id))};
   });
 }
-export function barOffice(db:Database,house:string){
+// Keep purchasing decisions tied to real, unpoured orders. A glass on
+// the rail already debited its bottle. A replacement needs a new measure.
+function stockDemand(db:Database,shift:string){
+  const needs=new Map<string,{ml:number;labels:Set<string>;count:number}>();
+  for(const row of production(db).all(shift)){
+    if(row.status==="ready")continue;
+    const recipe=JSON.parse(String(row.recipe)) as Recipe;
+    for(const part of recipe.ingredients){
+      let demand=needs.get(part.id);
+      if(!demand)needs.set(part.id,demand={ml:0,labels:new Set(),count:0});
+      demand.ml+=part.ml;
+      demand.labels.add(recipe.label);
+      demand.count++;
+    }
+  }
+  return needs;
+}
+export function barOffice(db:Database,house:string,shift?:string){
   if(!db.prepare("SELECT 1 FROM object_instances WHERE restaurant_id=? AND definition_id='bar-well'").get(house))return;
-  return {menu:menuFor(db,house),stock:inventory(db,house,Date.now())};
+  const demand=shift?stockDemand(db,shift):undefined;
+  const stock=inventory(db,house,Date.now()).map(item=>{
+    const queued=demand?.get(item.id);
+    if(!queued || queued.ml<=item.available)return item;
+    const shortMl=Math.max(0,queued.ml-item.available-item.reserve);
+    return {...item,demand:{ml:queued.ml,count:queued.count,labels:[...queued.labels],shortMl,
+      units:Math.ceil(Math.max(0,shortMl-item.incoming)/item.unitMl)}};
+  });
+  return {menu:menuFor(db,house),stock};
 }
 export function barPurchase(db:Database,house:string,p:C,now:number){
   const office=barOffice(db,house);
@@ -81,7 +110,7 @@ export function routeBarRound(db:Database,shift:string,party:string,task:string,
   const seats:number[]=ctx.drinkSeats??(ctx.part==="refill" || ctx.refillSeat!=null || ctx.reorderStage?
     [Number(ctx.refillSeat??0)+1]:Array.from({length:Number(p.size)},(_,i)=>i+1));
   const order=db.prepare(`SELECT COALESCE(c.name,json_extract(t.history_json,'$[0].npcName'),'Server') name
-    FROM service_tasks t LEFT JOIN characters c ON c.id=t.claimed_by_character_id
+    FROM service_tasks t LEFT JOIN characters c ON c.id=coalesce(json_extract(t.context_json,'$.noteTaker'),t.claimed_by_character_id)
     WHERE t.party_id=? AND t.activity_id='server-contextual-greeting' ORDER BY t.rowid LIMIT 1`).get(party);
   if(recipe.alcoholic)checkRoundIds(db,party,"house");
   // Never mutate a cached recipe. Preserve the order on the glass through
@@ -92,10 +121,30 @@ export function routeBarRound(db:Database,shift:string,party:string,task:string,
     recipe={...recipe,glass,temperature:details.temperature,modifiers:details.modifiers};
   }
   for(const seat of seats){
-    add(db,shift,party,seat,recipe,task,String(order?.name??"Server"),Number(ctx.orderCents??0),Number(ctx.drinkOrderedAt??at));
+    add(db,shift,party,seat,recipe,task,String(order?.name??"Server"),Number(ctx.drinkUnitCents??ctx.orderCents??0),Number(ctx.drinkOrderedAt??at));
   }
 }
 
+// The well never needs served history, table names or complete ticket
+// records. Fetch just the fields used to plan and resume active pours.
+const production=prepareOnce(`SELECT g.id,g.recipe,g.status,g.source,g.well,g.due_at,g.ordered_at
+  FROM bar_glasses g JOIN parties p ON p.id=g.party_id LEFT JOIN service_tasks src ON src.id=g.source
+  WHERE g.shift_id=? AND g.status IN ('waiting','mixing','ready')
+    AND p.departed_at IS NULL AND p.state<>'walked-out' AND (g.source IS NULL OR src.state='open')
+  ORDER BY g.due_at,g.rowid`);
+type WorkGlass=Pick<Glass,"id"|"recipe"|"status"|"source"|"well"|"due_at"|"ordered_at">;
+function wellStock(db:Database,house:string,now:number,rows:WorkGlass[]){
+  // An in-progress human pour at another well has first call on the
+  // open bottle, even if an NPC started walking there a moment earlier.
+  const stock=new Map(inventory(db,house,now).map(p=>[p.id,p]));
+  for(const row of rows)if(row.status==="mixing"){
+    for(const part of (JSON.parse(row.recipe) as Recipe).ingredients){
+      const bottle=stock.get(part.id)!;
+      bottle.available-=part.ml;
+    }
+  }
+  return stock;
+}
 function list(db:Database,shift:string){
   return db.prepare(`SELECT g.*,p.table_label FROM bar_glasses g JOIN parties p ON p.id=g.party_id
     LEFT JOIN service_tasks src ON src.id=g.source
@@ -203,8 +252,8 @@ function keep(db:Database,house:string,glass:Glass,well:string,mixer:string,now:
   const ctx={barWell:well,barSource:glass.source,barGlass:glass.id,barExtra:!!c.barExtra || !glass.source,
     drinkOnly:true,drinkSeats:[glass.seat],drinkId:recipe.id,drinkLabel:recipe.label,
     drinkOrderedAt:glass.ordered_at,roundId:glass.source??glass.id,part:c.part,after:c.after,
-    earlyRefill:c.earlyRefill,refillSeat:c.refillSeat,mainServedAt:c.mainServedAt,
-    orderCents:0,quantity:1,servingDetails:{course:"drink",id:recipe.id,slot:recipe.id,modifiers:recipe.modifiers??[],
+    earlyRefill:c.earlyRefill,repeatDrink:c.repeatDrink,refillSeat:c.refillSeat,mainServedAt:c.mainServedAt,
+    orderCents:0,quantity:1,servingDetails:{course:"drink",id:recipe.id,slot:c.drinkId??recipe.id,modifiers:recipe.modifiers??[],
       glass:recipe.glass,color:recipe.color,garnish:recipe.garnish,
       temperature:recipe.blendMs?"frozen":recipe.temperature??(recipe.glass==="mug"?"hot":"cold")}};
   const tray=make(glass.party_id,ctx);
@@ -302,7 +351,7 @@ export function barCommand(db:Database,reg:ContentRegistry,layout:C,current:C,ho
   return result;
 }
 
-export function barCleanup(db:Database,shift:string,now:number){
+export function barCleanup(db:Database,shift:string,now:number,carrying?:(id:string)=>boolean){
   if(!db.prepare("SELECT 1 FROM bar_glasses WHERE shift_id=? AND status IN ('waiting','mixing','ready','carried')").get(shift))return;
   db.prepare(`UPDATE bar_glasses SET status='void',slot=NULL WHERE shift_id=? AND status IN ('waiting','mixing','ready','carried')
     AND (EXISTS (SELECT 1 FROM parties p WHERE p.id=bar_glasses.party_id AND (p.departed_at IS NOT NULL OR p.state='walked-out'))
@@ -312,6 +361,15 @@ export function barCleanup(db:Database,shift:string,now:number){
     WHERE shift_id=? AND status='mixing' AND (started<? OR NOT EXISTS (
       SELECT 1 FROM shift_presences p WHERE p.service_shift_id=? AND p.character_id=mixer AND p.left_at IS NULL))`)
     .run(shift,now-120000,shift);
+  // NPC pickup keeps tasks open while the route owns them. Losing a
+  // worker or reloading mid-walk must not strand an invisible glass.
+  if(carrying)for(const row of db.prepare(`SELECT DISTINCT t.id FROM bar_glasses b JOIN service_tasks t ON t.id=b.tray
+      WHERE b.shift_id=? AND b.status='carried' AND t.state='open'`).all(shift)){
+    const id=String(row.id);
+    if(carrying(id))continue;
+    db.prepare("UPDATE service_tasks SET state='expired',updated_at=? WHERE id=?").run(now,id);
+    remakeGlass(db,id,now);
+  }
 }
 
 export function barPickup(db:Database,reg:ContentRegistry,tray:string,shift:string,worker:string|null,at:number){
@@ -344,17 +402,19 @@ export function barGrade(db:Database,tray:string,delivery:number){
   return mean==null?delivery:Math.round((delivery+Number(mean))/2);
 }
 
-// Virtual jobs share the normal NPC movement planner. Only one waiting
-// glass is offered per available well. A human claim supersedes that job.
+// Use one setup and blend for identical glasses on the same ticket.
+// Measure every serving. No second well can plan the same glass.
+const pitcherMl=1000;
 export function barJobs(db:Database,shift:string,house:string,wells:string[],now:number,human:boolean){
-  const rows=list(db,shift);
+  const rows=production(db).all(shift) as unknown as WorkGlass[];
   const waiting=rows.filter(r=>r.status==="waiting" && (!human || now-r.ordered_at>=30_000));
   if(!waiting.length)return [];
-  const stock=new Map(inventory(db,house,now).map(p=>[p.id,p]));
+  const stock=wellStock(db,house,now,rows);
   const jobs=[];
   for(const well of wells){
     if(!waiting.length)break;
-    if(rows.some(r=>r.status==="mixing" && r.well===well) || !freeSlot(db,well))continue;
+    const spaces=4-rows.filter(r=>r.status==="ready" && r.well===well).length;
+    if(!spaces || rows.some(r=>r.status==="mixing" && r.well===well))continue;
     // Skip a blocked recipe while its shipment is in transit. Other
     // guests can still be served in due order from the available stock.
     const next=waiting.findIndex(glass=>(JSON.parse(glass.recipe) as Recipe).ingredients.every(i=>{
@@ -365,10 +425,19 @@ export function barJobs(db:Database,shift:string,house:string,wells:string[],now
     if(next===-1)break;
     const g=waiting.splice(next,1)[0]!,recipe=JSON.parse(g.recipe) as Recipe;
     const need=recipe.ingredients.find(i=>stock.get(i.id)!.available<i.ml);
-    const ms=need?4000:Math.round(recipe.ingredients.reduce((t,i)=>t+i.ml*1000/i.mlPerSec+650,1800)+recipe.blendMs);
-    jobs.push({id:"bar/"+g.id,party_id:null,activity_id:need?"bartender-restock":recipe.blendMs?"bartender-blend":"bartender-pour",
+    const batch=[g.id],volume=recipe.ingredients.reduce((sum,i)=>sum+i.ml,0);
+    while(!need && g.source && batch.length<spaces && volume*(batch.length+1)<=pitcherMl &&
+        recipe.ingredients.every(i=>stock.get(i.id)!.available>=i.ml*(batch.length+1))){
+      const index=waiting.findIndex(r=>r.source===g.source && r.recipe===g.recipe);
+      if(index<0)break;
+      batch.push(waiting.splice(index,1)[0]!.id);
+    }
+    if(!need)for(const i of recipe.ingredients)stock.get(i.id)!.available-=i.ml*batch.length;
+    const ms=need?4000:Math.round(recipe.ingredients.reduce((t,i)=>t+batch.length*i.ml*1000/i.mlPerSec+650,1800)
+      +recipe.blendMs+900*(batch.length-1));
+    jobs.push({id:"bar/"+batch.join("/"),party_id:null,activity_id:need?"bartender-restock":recipe.blendMs?"bartender-blend":"bartender-pour",
       owner_role_id:"bartender",due_at:g.due_at,created_at:g.ordered_at,updated_at:g.ordered_at,priority:115,phase_index:0,
-      context_json:JSON.stringify({mixAt:well}),barJob:{well,id:g.id,ms,restock:need?.id}});
+      context_json:JSON.stringify({mixAt:well}),barJob:{well,id:g.id,batch,ms,restock:need?.id}});
   }
   return jobs;
 }
@@ -377,15 +446,24 @@ export function npcMix(db:Database,shift:string,house:string,npc:string,level:nu
   const rows=list(db,shift);
   const g=rows.find(r=>r.id===job.id && r.status==="waiting");
   if(!g || !freeSlot(db,job.well) || rows.some(r=>r.status==="mixing" && r.well===job.well))return;
-  const stock=inventory(db,house,now);
+  const recipe=JSON.parse(g.recipe) as Recipe;
+  const stock=wellStock(db,house,now,rows);
   if(job.restock){
-    const product=stock.find(i=>i.id===job.restock)!;
+    const product=stock.get(job.restock)!;
+    const need=recipe.ingredients.find(i=>i.id===job.restock);
+    if(!need || product.available>=need.ml)return;
     if(product.reserve && product.available<product.unitMl)loadBottle(db,house,product.id,now);
     else if(!product.reserve && !product.incoming && db.prepare("SELECT 1 FROM restaurants WHERE id=? AND is_npc=1 AND treasury_cents>=?")
         .get(house,product.cents*3))buyBarStock(db,house,product.id,3,now);
     return;
   }
-  const recipe=JSON.parse(g.recipe) as Recipe;
-  if(recipe.ingredients.some(i=>stock.find(p=>p.id===i.id)!.available<i.ml))return;
-  return keep(db,house,g,job.well,npc,now,{score:Math.min(99,65+level*5+Math.round(Math.random()*10)),used:recipe.ingredients},make,true);
+  // A player can take a glass or consume stock while a coworker walks.
+  // Keep only the unclaimed portion that still fits the rail and bottles.
+  for(const id of job.batch??[g.id]){
+    const glass=rows.find(r=>r.id===id && r.status==="waiting" && r.source===g.source && r.recipe===g.recipe);
+    if(!glass)continue;
+    if(!freeSlot(db,job.well) || recipe.ingredients.some(i=>stock.get(i.id)!.available<i.ml))break;
+    for(const i of recipe.ingredients)stock.get(i.id)!.available-=i.ml;
+    keep(db,house,glass,job.well,npc,now,{score:Math.min(99,65+level*5+Math.round(Math.random()*10)),used:recipe.ingredients},make,true);
+  }
 }

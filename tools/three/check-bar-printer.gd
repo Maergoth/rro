@@ -148,7 +148,19 @@ func run() -> void:
 	var player:AudioStreamPlayer3D=sound.room_sources.back()
 	assert(player.stream==sound.library.ticket_print and player.position.is_equal_approx(pro.transform*Orders.SLOT))
 	sound.last_fx.erase("room/bar_print")
+	var bottle:={"id":"coffee","label":"Coffee","available":0,"reserve":0,"incoming":0}
+	bar.inventory=[bottle]
 	update()
+	assert(printer.rows[0].status[0]=="Out" and printer.rows[2].status[0]=="Mixing")
+	bottle.incoming=1000
+	update()
+	assert(printer.rows[0].status[0]=="En route")
+	bottle.reserve=1000
+	update()
+	assert(printer.rows[0].status[0]=="Load")
+	bar.inventory=[]
+	update()
+	assert(printer.rows[0].status[0]=="Queued" and not sound.last_fx.has("room/bar_print"))
 	hot.claimedByCharacterId="worker"
 	hot.wellId="pro"
 	update()

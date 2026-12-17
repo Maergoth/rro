@@ -118,11 +118,19 @@ func _ready() -> void:
 func silence() -> void:
 	last_time=-1
 
-func _entry(ticket:Dictionary,now:int) -> Dictionary:
+func _entry(ticket:Dictionary,now:int,stock:Dictionary) -> Dictionary:
+	var recipe:Dictionary=ticket.get("recipe",{})
+	var status:=timing(training,ticket,now)
+	if not ticket.get("claimedByCharacterId"):
+		for part in recipe.get("ingredients",[]):
+			var item:Dictionary=stock.get(part.id,{})
+			if item and item.available<part.ml:
+				status=["Load",GOLD] if item.reserve else ["En route",DIM] if item.get("incoming") else ["Out",ALERT]
+				break
 	return {"table":str(ticket.tableLabel),"seat":int(ticket.seat),"label":str(ticket.label),
-		"note":note(ticket.get("recipe",{})),"status":timing(training,ticket,now)}
+		"note":note(recipe),"status":status}
 
-func _queue(tickets:Array,shift:String,now:int) -> bool:
+func _queue(tickets:Array,shift:String,now:int,inventory:Array) -> bool:
 	if shift_id!=shift:
 		known.clear()
 		shift_id=shift
@@ -131,13 +139,16 @@ func _queue(tickets:Array,shift:String,now:int) -> bool:
 	last_time=now
 	var fresh:bool=false
 	var next:=[]
+	var stock:={}
+	if tickets:
+		for item in inventory:stock[item.id]=item
 	# Server snapshots are ordered by due time. A claim, release or dropped
 	# tray can return the same glass. Only a new glass starts the motor.
 	for ticket in tickets:
 		if not known.has(ticket.id):
 			known[ticket.id]=true
 			fresh=live
-		if next.size()<4:next.append(_entry(ticket,now))
+		if next.size()<4:next.append(_entry(ticket,now,stock))
 	if count!=tickets.size() or rows!=next:
 		rows=next
 		count=tickets.size()
@@ -154,7 +165,7 @@ func sync(view,data:Dictionary,stations:Dictionary) -> void:
 	# A reconnect or a view that lost access must not replay the queue or
 	# leave the last employee's order details on an unattended screen.
 	if not live:silence()
-	var fresh:bool=live and _queue(bar.tickets,str(shift.get("id","")),now)
+	var fresh:bool=live and _queue(bar.tickets,str(shift.get("id","")),now,bar.get("inventory",[]))
 	var layout:Dictionary=data.layout
 	var objects:Array=layout.objects
 	var receipts:=[]

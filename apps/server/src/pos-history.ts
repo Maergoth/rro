@@ -7,7 +7,8 @@ type Receipt=OrderLine & {tableObjectId:string,orderedAt:number};
 
 // Save just the item confirmed on this step. The same ticket can contain
 // later courses, a correction by the guest or a handoff to another server.
-export function orderLine(challenge:Challenge|null,context:Record<string,unknown>,destination?:string,posEntry=false){
+export function orderLine(challenge:Challenge|null,context:Record<string,unknown>,destination?:string,posEntry=false,
+    entry?:{by:string,at:number,inputs?:unknown}){
   const line=challenge?.conversation;
   if(!line || !challenge || line.part==="tone" || context.practice)return;
   const label=line.choices[challenge.target];
@@ -17,10 +18,18 @@ export function orderLine(challenge:Challenge|null,context:Record<string,unknown
   const modifier=[line.modifiers[challenge.sequence[1]!],side?.label,dressing==="As served"?"":dressing].filter(Boolean).join(" · ");
   const quantity=line.part==="drink" && !context.drinkLines?(line.diners?.length??1):line.part==="main" && !(line.withSide && context.pairedSides)?Number(context.quantity??1):1;
   const slot=line.ids[challenge.target]!;
-  const unitCents=orderUnitCents(context,line.part,slot);
+  const unitCents=orderUnitCents(context,line.part,slot,line.speaker?.seat);
+  // A wrong selection is corrected by the guest. Keep the original
+  // keystroke with the private history, never as a second sale.
+  const typed=Array.isArray(entry?.inputs)?entry.inputs:undefined;
+  const selected=typeof typed?.[0]==="string"?typed[0]:line.ids[typed?.[0]]??slot;
+  const detail=line.menu.find(row=>row.id===selected)?.modifiers[typed?.[1]];
+  const opening=line.part==="drink" && (context.guestVoice as {plan?:{opening?:string[]}})?.plan?.opening;
+  const receipt=opening && entry?{openingDrink:true,enteredSlot:selected,enteredModifier:detail,
+    takenBy:context.noteTaker??entry.by,enteredBy:entry.by,orderedAt:context.orderedAt??entry.at}:{};
   return {label,quantity,slot,unitCents,totalCents:unitCents*quantity,...(posEntry?{posEntry:true}:{}),
     ...(line.courseSeats && line.speaker?{seat:line.speaker.seat}:{}),
-    ...(context.noteTaker?{takenBy:context.noteTaker}:{}),
+    ...(context.noteTaker?{takenBy:context.noteTaker}:{}),...receipt,
     ...(modifier?{modifier}:{}),...(destination?{destination}:{}),tableNumber:context.tableNumber};
 }
 

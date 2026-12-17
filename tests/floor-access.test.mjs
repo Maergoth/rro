@@ -241,7 +241,7 @@ function drinkRound(t,mixed=false){
   for(const p of [party,other])play("host-busser-arrival-dialogue",p);
   // The scripted soda order must replace the random recipe and any
   // drink-specific modifications generated when this party arrived.
-  if(mixed)db.prepare("UPDATE party_orders SET drink_id='soda',guest_voice=json_remove(guest_voice,'$.npcChoice') WHERE party_id=?").run(party);
+  if(mixed)db.prepare("UPDATE party_orders SET drink_id='soda',guest_voice=json_remove(guest_voice,'$.npcChoice','$.plan.opening') WHERE party_id=?").run(party);
   const order=live.createTask(id,"server-beverage-discovery",party,null,mixed?{drinkId:"soda"}:{part:"refill",refillSeat:1,drinkId:"soda"});
   const otherOrder=mixed?live.createTask(id,"server-beverage-discovery",other,null,{part:"refill",refillSeat:0,drinkId:"lime"}):undefined;
   const request=(taskId=order)=>db.prepare("SELECT state FROM service_tasks WHERE id=?").get(taskId).state;

@@ -23,7 +23,7 @@ function floor(t,roleId="manager"){
   live.advancePrep(Date.now());
   const snap=()=>live.view(live.snapshot(id),account.characterId);
   const [party]=snap().parties;
-  db.prepare("UPDATE party_orders SET drink_id='soda' WHERE party_id=?").run(party.id);
+  db.prepare("UPDATE party_orders SET drink_id='soda',guest_voice=json_remove(guest_voice,'$.plan.opening') WHERE party_id=?").run(party.id);
   const tick=(service=false)=>{
     t.mock.timers.tick(1000);
     if(service){

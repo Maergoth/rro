@@ -48,19 +48,23 @@ function refund(db:Database,row:Row,c:Context,i:number,drink:boolean,missing:num
   const main=!drink && !c.extra && !c.tomato && !["starter","dessert"].includes(c.part) && (!c.reorderStage || c.requestSeat);
   if(!drink && !main && !c.tomato && !c.reorderStage)return 0;
   const plate=c.replacing?.[i]??i+1;
-  const charge=db.prepare(`SELECT id,json_extract(context_json,'$.orderCents') cents FROM service_tasks
+  const charge=db.prepare(`SELECT id,json_extract(context_json,'$.orderCents') cents,
+      json_array_length(context_json,'$.drinkSeats') AS glasses FROM service_tasks
     WHERE party_id=? AND state='completed' AND json_extract(context_json,'$.servedOrder')=1
       AND activity_id=? AND coalesce(json_extract(context_json,'$.recook'),0)=0
       AND (? OR (coalesce(json_extract(context_json,'$.plate'),1)=?
         AND json_extract(context_json,'$.dinnerTray') IS ? AND json_extract(context_json,'$.calledAt') IS ?
         AND coalesce(json_extract(context_json,'$.course'),1)=?))
       AND (?=0 OR json_extract(context_json,'$.drinkOrderedAt')=?)
+      AND (? IS NULL OR (json_extract(context_json,'$.openingRound')=1
+        AND ? IN (SELECT value FROM json_each(context_json,'$.drinkSeats'))))
     ORDER BY rowid DESC LIMIT 1`).get(row.party_id,drink?pour:"cook-heat-control",Number(drink),plate,
-      c.sourceDinnerTray??c.dinnerTray??null,c.requestSeat?null:c.calledAt??null,c.course??1,Number(drink),row.start);
+      c.sourceDinnerTray??c.dinnerTray??null,c.requestSeat?null:c.calledAt??null,c.course??1,Number(drink),row.start,
+      c.openingRound?1:null,c.drinkSeats?.[0]??null);
   if(charge){
     // A discarded partial round is reissued only for the missing glasses.
     // The bar charged for the original full round, not just the new tray.
-    const count=c.part==="refill" || c.refillSeat!=null || c.mealHandoff?1:row.size;
+    const count=c.openingRound?Number(charge.glasses):c.part==="refill" || c.refillSeat!=null || c.mealHandoff?1:row.size;
     const amount=drink?Math.round(Number(charge.cents)*Math.min(1,missing/count)):Number(charge.cents);
     db.prepare(`UPDATE service_tasks SET context_json=json_set(context_json,'$.servedOrder',?,
       '$.orderCents',?,'$.menuSupplyCents',coalesce(json_extract(context_json,'$.menuSupplyCents'),?))
@@ -155,7 +159,7 @@ function refuse(db:Database,rows:Row[],now:number,hooks:Hooks){
   const label=recipeItem(drink?c.item??c.drinkId:c.extra??c.item??(c.tomato?"tomato":c.menuId),c.board)?.label
     ??(drink?"a drink":"a plate");
   if(missing.length && row.party_kind==="player" && c.reorderStage && !c.requestSeat)refundCall(db,row,c,now);
-  if(missing.length && !c.barExtra)creditRefusedOrder(db,party,c,drink,missing.length);
+  if(missing.length && !c.barExtra)creditRefusedOrder(db,party,c,drink,missing.map(m=>m.seat));
   for(const [j,{seat,i}] of missing.entries()){
     const credit=c.barExtra || (drink && j>0)?0:refund(db,row,c,i,drink,missing.length);
     db.prepare(`INSERT INTO order_refusals(party_id,task_id,item_index,seat,label,ordered_at,refused_at,credit_cents)

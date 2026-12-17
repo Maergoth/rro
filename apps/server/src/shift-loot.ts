@@ -1,3 +1,4 @@
+import {prepareOnce} from "./statements.js";
 import {randomInt} from "node:crypto";
 import type {ContentRegistry} from "./content.js";
 import {newId,transaction} from "./database.js";
@@ -26,15 +27,16 @@ export function gradeChances(value:number) {
   return {score,purpleChance,orangeChance,blueChance:100-purpleChance-orangeChance,greenChance:0};
 }
 
-// Only employee intervals count. Completed intervals accrue in clockOut.
-// Credit the final minute for joining a crew as the owner opens the doors.
-export function rewardProgress(db:Database,shift:string,worker:string,at=Date.now()) {
-  const row=db.prepare(`SELECT w.*,s.closes_at,p.role_id,d.hourly_cents,
+const rewardRead=prepareOnce(`SELECT w.*,s.closes_at,p.role_id,d.hourly_cents,
     CASE WHEN p.kind='employee' AND p.left_at IS NULL THEN MAX(0,?-p.joined_at) ELSE 0 END active_ms
     FROM service_shifts s LEFT JOIN shift_work w ON w.shift_id=s.id AND w.character_id=?
     LEFT JOIN shift_presences p ON p.service_shift_id=s.id AND p.character_id=?
-    LEFT JOIN duty_slots d ON d.id=p.duty_slot_id WHERE s.id=?`)
-    .get(at,worker,worker,shift);
+    LEFT JOIN duty_slots d ON d.id=p.duty_slot_id WHERE s.id=?`);
+
+// Only employee intervals count. Completed intervals accrue in clockOut.
+// Credit the final minute for joining a crew as the owner opens the doors.
+export function rewardProgress(db:Database,shift:string,worker:string,at=Date.now()) {
+  const row=rewardRead(db).get(at,worker,worker,shift);
   const elapsed=Number(row?.worked_ms??0)+Number(row?.active_ms??0);
   const grace=at>=Number(row?.closes_at)?60000:0;
   const hours=Math.floor((elapsed+grace)/HOUR);

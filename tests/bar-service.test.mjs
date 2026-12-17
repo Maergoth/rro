@@ -518,6 +518,54 @@ test("Overpour cannot take the last reserved measure from another guest",t=>{
   assert.equal(view().bar.stock.vanilla,0);
 });
 
+test("the office lists just the unmade drinks and nets reserves and incoming stock before ordering",t=>{
+  const {db,shift,wellId,objectId,greet,at,order,send,mix,glass}=floor(t);
+  greet();
+  at(objectId);
+  const first=order("peach-tea"),other=order("peach-tea",2);
+  const recipe=JSON.parse(glass(first).recipe);
+  const need=()=>barOffice(db,house,shift).stock.find(row=>row.id==="peach").demand;
+  assert.equal(need(),undefined);
+  db.prepare("UPDATE bar_stock SET loaded=10,reserve=0 WHERE restaurant_id=? AND item='peach'").run(house);
+  assert.deepEqual(need(),{count:2,ml:90,shortMl:80,units:1,labels:[recipe.label]});
+  const buy=()=>barPurchase(db,house,{action:"barStock",item:"peach",count:1},Date.now());
+  buy();
+  assert.throws(buy,/on the way/);
+  assert.equal(need().units,0);
+  assert.equal(need().shortMl,80,"not yet delivered");
+  t.mock.timers.tick(60_000);
+  assert.equal(need().shortMl,0);
+  assert.equal(need().count,2);
+  at(wellId);
+  send("bar.restock",{wellId,item:"peach"});
+  assert.equal(need(),undefined);
+  mix(first);
+  db.prepare("UPDATE bar_stock SET loaded=0 WHERE restaurant_id=? AND item='peach'").run(house);
+  assert.equal(need().count,1,"no second charge for the drink on the rail");
+  db.prepare("UPDATE bar_glasses SET status='void' WHERE id=?").run(other);
+  assert.equal(need(),undefined);
+});
+
+test("an active pour at another well protects the last serving while a coworker is walking",t=>{
+  const {db,live,shift,wellId,objectId,greet,at,order,send,glass}=floor(t);
+  greet();
+  at(objectId);
+  const first=order("peach-tea"),second=order("peach-tea",2);
+  const jobs=()=>barJobs(db,shift,house,["second"],Date.now(),false);
+  const stale=jobs()[0].barJob;
+  assert.equal(stale.id,first);
+  db.prepare("UPDATE bar_stock SET loaded=45,reserve=0,incoming=1000,arrives_at=? WHERE restaurant_id=? AND item='peach'")
+    .run(Date.now()+60_000,house);
+  at(wellId);
+  send("bar.claim",{ticketId:second,wellId});
+  assert.equal(jobs().length,0);
+  npcMix(db,shift,house,"npc/bartender",3,stale,Date.now(),(p,c)=>live.barTray(shift,p,c));
+  assert.equal(glass(first).status,"waiting");
+  assert.equal(glass(second).status,"mixing");
+  send("bar.release",{ticketId:second,wellId});
+  assert.equal(jobs()[0].barJob.id,first);
+});
+
 test("A delayed shipment does not block another guest's ready ingredients",t=>{
   const {db,shift,greet,at,objectId,order,wellId}=floor(t);
   greet();
@@ -604,6 +652,94 @@ test("Two employees on real sockets can recover a dropped pour and a lost bar tr
     await channel.close();
     await new Promise(resolve=>server.close(resolve));
   }
+});
+
+for(const lowStock of [false,true])test("NPC pitcher measures each serving across wells"+(lowStock?" after a stock change":""),t=>{
+  const {db,live,party,shift,view,wellId,glass,carry,serve,task}=floor(t);
+  db.prepare(`UPDATE party_orders SET drink_id='lime',guest_voice=json_set(guest_voice,'$.board.variations.lime','peach-tea') WHERE party_id=?`).run(party);
+  const source=live.createTask(shift,beverage,party,null,{drinkId:"lime"});
+  const jobs=barJobs(db,shift,house,[wellId,"second"],Date.now(),false);
+  assert.equal(jobs.length,1,"the second well cannot duplicate a ticket");
+  const job=jobs[0].barJob;
+  assert.equal(job.batch.length,2);
+  const [a,b]=job.batch;
+  const stock=()=>view().bar.stock.peach;
+  if(lowStock)db.prepare("UPDATE bar_stock SET loaded=45 WHERE restaurant_id=? AND item='peach'").run(house);
+  const before=stock();
+  const complete=()=>npcMix(db,shift,house,"npc/bartender",3,job,Date.now()+job.ms,(p,c)=>live.barTray(shift,p,c));
+  complete();
+  complete();
+  assert.equal(stock(),before-(lowStock?45:90));
+  assert.equal(glass(a).status,"ready");
+  assert.equal(glass(b).status,lowStock?"waiting":"ready");
+  if(!lowStock)assert.equal(glass(b).tray,glass(a).tray);
+  const id=glass(a).tray;
+  carry(id);
+  barCleanup(db,shift,Date.now(),()=>false);
+  assert.equal(glass(a).status,"carried","player owns this glass");
+  serve(id);
+  assert.equal(task(source).state,lowStock?"open":"completed");
+});
+
+function loadedRunner(t){
+  const f=floor(t);
+  const {live,shift,greet,at,objectId,wellId,order,mix,task,glass,send}=f;
+  greet();
+  at(objectId);
+  const ids=[order("peach-tea"),order("mocha",2)];
+  const tasks=ids.map(id=>task(mix(id)));
+  const crew=live.coworkers;
+  const runner=crew.roster(shift,house,live.crewSlots(shift)).find(p=>p.roleId==="server");
+  const walk=()=>crew.plan(shift,runner,tasks,Date.now(),()=>3000,()=>true);
+  walk();
+  walk();
+  t.mock.timers.tick(6000);
+  walk();
+  const tray=crew.display(shift,runner).tray;
+  assert.equal(tray.ctx.drinks.length,2);
+  assert.equal(tray.ctx.npcGlasses,2);
+  at(wellId+":pickup");
+  for(const id of ids){
+    assert.equal(glass(id).status,"carried");
+    const taskId=glass(id).tray;
+    assert.equal(crew.carrying(shift,taskId),true);
+    assert.throws(()=>send("task.claim",{taskId,visual:true}),{status:409});
+  }
+  return {...f,ids,tasks,runner,tray,crew};
+}
+
+test("a runner delivers separate bar tickets on one trip and frees both pickup slots",t=>{
+  const {db,live,shift,crew,ids,glass,task,view}=loadedRunner(t);
+  assert.equal(view().bar.ready.length,0);
+  live.paths.at=()=>true;
+  for(let i=0;i<15 && glass(ids[0]).status==="carried";i++){
+    t.mock.timers.tick(1000);
+    barCleanup(db,shift,Date.now(),id=>crew.carrying(shift,id));
+    live.simulateNpc(shift,Date.now()-1000);
+  }
+  for(const id of ids){
+    assert.equal(glass(id).status,"served");
+    assert.equal(task(glass(id).tray).state,"completed");
+    assert.equal(crew.carrying(shift,glass(id).tray),false);
+  }
+  assert.equal(glass(ids[0]).served_at,glass(ids[1]).served_at);
+});
+
+test("losing a runner requeues only live glasses, preserving order and charge",t=>{
+  const {db,shift,crew,ids,glass,party,tasks,tray,task}=loadedRunner(t);
+  const before=checkCents(db,party);
+  const cleanup=()=>barCleanup(db,shift,Date.now(),id=>crew.carrying(shift,id));
+  cleanup();
+  assert.equal(glass(ids[0]).status,"carried");
+  crew.takeOver(shift,tray.id);
+  db.prepare("UPDATE service_tasks SET state='expired' WHERE id=?").run(tasks[1].id);
+  cleanup();
+  cleanup();
+  assert.equal(task(tasks[0].id).state,"expired");
+  assert.equal(glass(ids[0]).status,"waiting");
+  assert.equal(glass(ids[0]).attempts,1);
+  assert.equal(glass(ids[1]).status,"void");
+  assert.equal(checkCents(db,party),before-glass(ids[1]).price);
 });
 
 test("A staffed well prepares a real order and a coworker collects it before delivery",t=>{

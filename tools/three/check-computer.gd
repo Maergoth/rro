@@ -101,6 +101,20 @@ func run() -> void:
 					bottles[0].pressed.emit()
 					await idle()
 					assert(pc.state.bar.stock[0].incoming==pc.state.bar.stock[0].unitMl)
+					# A shortage below the first page moves up and has an
+					# exact order size, while an inbound case cannot double bill.
+					var stock:Dictionary=pc.state.bar.stock.back()
+					stock.demand={"ml":stock.available+stock.reserve+1200,"shortMl":1200,"units":2,"labels":["Summer punch"],"count":6}
+					pc._bar_section(false,0)
+					await process_frame
+					var labels:Array=pc.body.find_children("*","Label",true,false).map(func(l):return l.text)
+					assert("1200 ml short" in labels and "6 drinks   ·   Summer punch" in labels)
+					assert(pc.body.find_children("*","Button",true,false).any(func(b):return b.text.begins_with("+2 ") and not b.disabled))
+					stock.incoming=stock.unitMl
+					stock.demand.units=1
+					pc._bar_section(false,0)
+					await process_frame
+					assert(pc.body.find_children("*","Label",true,false).any(func(l):return l.text=="1 on the way   ·   Need 1 more"))
 					press("Drinks")
 					press("Next")
 					assert(pc.bar_offset==7)

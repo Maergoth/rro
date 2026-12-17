@@ -1,10 +1,21 @@
 import {kitchenCapacity} from "./burners.js";
 import type {ContentRegistry} from "./content.js";
 import type {Worker} from "./coworkers.js";
+import {prepareOnce} from "./statements.js";
 import {restaurantMenu} from "./menu.js";
 import type {Database} from "./types.js";
 
 const quarter=15*60_000;
+// One bartender slot per working well at opening, four pickup spots
+// each. A single delayed recipe should not close the door on its own.
+// Use the glasses' real deadlines. Exclude canceled orders and trays
+// already on their way, even before the next cleanup pass.
+const backedUpBar=prepareOnce(`SELECT count(*) FROM bar_glasses g
+  JOIN parties p ON p.id=g.party_id LEFT JOIN service_tasks t ON t.id=g.source
+  WHERE g.shift_id=? AND g.status IN ('waiting','mixing','ready') AND g.due_at<=?
+    AND p.departed_at IS NULL AND p.state<>'walked-out' AND (g.source IS NULL OR t.state='open')
+  HAVING min(g.party_id)<>max(g.party_id) AND count(*)>=4*max(1,
+    (SELECT count(*) FROM duty_slots WHERE service_shift_id=? AND role_id='bartender'))`);
 // Leave part of each cook's time for prep, sides, remakes, hand washing
 // and walking stock from the cooler. A free burner cannot do those jobs.
 const mainShare=2/3;
@@ -78,6 +89,9 @@ export function npcSeating(db:Database,registry:ContentRegistry,shift:string,hou
     seats+=Number(row.size);
     waiting++;
   }
+  // Only new walk-ins wait at the bar limit. Leave existing parties,
+  // escort work, explicit player visits and human host discretion intact.
   return {target,seats,paused,held,waiting,accepts:(size:number,opening=false)=>
-    fits(size) && (opening || now>=next) && size<=2*target};
+    fits(size) && (opening || now>=next) && size<=2*target &&
+    !backedUpBar(db).get(shift,now,shift)};
 }

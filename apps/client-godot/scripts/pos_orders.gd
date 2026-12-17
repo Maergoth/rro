@@ -102,7 +102,9 @@ func _receipt(party:String,bill:Dictionary,settle:String) -> void:
 		_line(strip,"Meal cover     $%.2f"%(bill.coverCents/100.),ink,16,302)
 		for entry in bill.lines:
 			var amount:="Included" if not entry.totalCents else "+$%.2f"%(entry.totalCents/100.)
-			_line(strip,"%d × %s    %s"%[int(entry.quantity),entry.label,amount],ink,15,302)
+			var prefix:="Seat %d · "%int(entry.seat) if entry.has("seat") else "%d × "%int(entry.quantity)
+			_line(strip,"%s%s    %s"%[prefix,entry.label,amount],ink,15,302)
+			if entry.get("refunded",false):_line(strip,"    Refunded",Color("9b4826"),14,302)
 			if entry.get("modifier") and entry.modifier!="As served":_line(strip,"    "+entry.modifier,Color("516674"),14,302)
 	elif bill.creditCents or bill.discountCents:
 		_line(strip,"Subtotal     $%.2f"%((total+bill.creditCents+bill.discountCents)/100.),ink,16,302)

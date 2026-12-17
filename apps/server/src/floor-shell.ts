@@ -1,5 +1,6 @@
 import type {ContentRegistry} from "./content.js";
 import type {Database} from "./types.js";
+import {prepareOnce} from "./statements.js";
 import {recoveryLayout} from "./recovery-spots.js";
 
 export function readShell(db:Database,id:string){
@@ -10,27 +11,46 @@ export function readShell(db:Database,id:string){
 }
 
 type Shell=ReturnType<typeof readShell> & {
-  cellKey?:string;
-  wallKey?:string;
+  revision?:string;
   physical?:{fixtures:string,registry:ContentRegistry,plan:ReturnType<typeof recoveryLayout>};
 };
 const rooms=new WeakMap<Database,Map<string,Shell>>();
 
-// Transferring 3,128 individual SQLite rows per snapshot dominates large
-// rooms. Compare the exact geometry in SQLite order, including same-tick
-// edits and rollbacks. No timestamp invalidation or persistent cache tables.
+// Pay for geometry changes on edits instead of serializing thousands of
+// cells at every read. A random stamp is transactional, so rolling back
+// and making a different edit cannot replay a cached revision number.
+// SQLite's data_version also invalidates after another connection commits.
+const currentRevision=prepareOnce(`SELECT data_version || '/' ||
+  coalesce((SELECT stamp FROM temp.floor_revision WHERE house=?),'') revision
+  FROM pragma_data_version`);
+function watchGeometry(db:Database){
+  db.exec("CREATE TEMP TABLE floor_revision(house TEXT PRIMARY KEY,stamp TEXT NOT NULL) WITHOUT ROWID");
+  const invalidate=(row:string)=>`INSERT INTO floor_revision VALUES(${row}.restaurant_id,hex(randomblob(16)))
+    ON CONFLICT(house) DO UPDATE SET stamp=excluded.stamp;`;
+  for(const table of ["floor_cells","wall_edges"]){
+    db.exec(`
+      CREATE TEMP TRIGGER ${table}_added AFTER INSERT ON main.${table} BEGIN ${invalidate("NEW")} END;
+      CREATE TEMP TRIGGER ${table}_removed AFTER DELETE ON main.${table} BEGIN ${invalidate("OLD")} END;
+      CREATE TEMP TRIGGER ${table}_edited AFTER UPDATE ON main.${table} BEGIN ${invalidate("NEW")} END;
+      CREATE TEMP TRIGGER ${table}_moved AFTER UPDATE OF restaurant_id ON main.${table}
+        WHEN OLD.restaurant_id<>NEW.restaurant_id BEGIN ${invalidate("OLD")} END;`);
+  }
+}
+
 export function serviceShell(db:Database,id:string):Shell{
   let floors=rooms.get(db);
-  if(!floors){floors=new Map();rooms.set(db,floors);}
-  const state=db.prepare(`SELECT
-      (SELECT json_group_array(json_array(grid_x,grid_y,surface_id,room_tag,walkable))
-        FROM floor_cells WHERE restaurant_id=?) cells,
-      (SELECT json_group_array(json_array(id,grid_x,grid_y,edge,wall_style_id,opening_type,rotation))
-        FROM wall_edges WHERE restaurant_id=?) walls`).get(id,id)!;
-  const cellKey=String(state.cells),wallKey=String(state.walls);
+  if(!floors){
+    // A first read inside a transaction can roll back creation of temp
+    // triggers. Leave that read uncached and install on the first safe read.
+    if(db.isTransaction)return readShell(db,id);
+    watchGeometry(db);
+    floors=new Map();
+    rooms.set(db,floors);
+  }
+  const revision=String(currentRevision(db).get(id)!.revision);
   const prior=floors.get(id);
-  if(prior?.cellKey===cellKey && prior.wallKey===wallKey)return prior;
-  const shell={...readShell(db,id),cellKey,wallKey};
+  if(prior?.revision===revision)return prior;
+  const shell={...readShell(db,id),revision};
   // Exposed snapshot rows are read-only. Builder reads always get fresh rows.
   for(const c of shell.cells)Object.freeze(c);
   for(const w of shell.walls)Object.freeze(w);

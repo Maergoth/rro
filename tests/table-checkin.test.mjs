@@ -10,6 +10,8 @@ import {checkCents,tipRecipient} from "../dist/server/server-tips.js";
 import {requestAtTable} from "../dist/server/checkin-requests.js";
 import {getFurnitureEffects} from "../dist/server/layout-service.js";
 import {mealDeadline} from "../dist/server/meal-delivery.js";
+import {StaffPackets} from "../dist/server/staff-packets.js";
+import {gunzipSync} from "node:zlib";
 
 function floor(t){
   const content=loadContent(),db=createDatabase(":memory:",content);
@@ -79,6 +81,32 @@ function complaint(t,preferred,extra=0){
     live.handleCommand(who,{id,type:"table.resolve",shiftId,payload:{partyId,objectId}});
   return {...f,terminal,other,before,request,atPos,resolve};
 }
+
+test("a worker's private request never enters a colleague's packet, in either publication order",t=>{
+  const {live,shiftId,helper,manager,server,partyId,request,atPos,resolve}=complaint(t,1);
+  function publish(workers,active){
+    const packets=new StaffPackets(),received=[];
+    live.once("snapshot",(_,state)=>{
+      for(const worker of workers){
+        const {layout,...view}=live.view(state,worker.characterId);
+        const wire=packets.encode(view,2*1024*1024);
+        received.push(JSON.parse(gunzipSync(wire)).data);
+      }
+    });
+    live.emitSnapshot(shiftId);
+    assert.equal(received.length,workers.length);
+    for(const [i,worker] of workers.entries()){
+      const table=received[i].parties.find(row=>row.id===partyId);
+      assert.deepEqual(table.checkInRequest,active && worker===helper?request:undefined);
+      assert.equal(!!received[i].managerFloor,worker===manager);
+    }
+  }
+  publish([helper,manager,server],true);
+  publish([manager,helper,server],true);
+  atPos(helper);
+  resolve();
+  publish([manager,server,helper],false);
+});
 
 test("a comp belongs to the employee who checked in and updates the outstanding check once",t=>{
   const {db,live,shiftId,partyId,helper,manager,table,request,before,atPos,resolve,terminal,other}=complaint(t,1);

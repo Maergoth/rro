@@ -3,7 +3,7 @@ import type {Snapshot} from "./types.js";
 
 type Stage="tick"|"inputs"|"stores"|"movement"|"shifts"|"service"|"npc"|"arrivals"|"ecology"|
   "inputMove"|"inputClaim"|"inputTask"|"inputKitchen"|"inputTable"|"inputBar"|"inputFloor"|"inputOther"|
-  "broadcast"|"snapshot"|"layout"|"paths"|"view"|"dinerView"|"layoutJson"|"packetJson"|"compress"|"send";
+  "broadcast"|"snapshot"|"layout"|"paths"|"view"|"dinerView"|"layoutJson"|"packetJson"|"staffJson"|"compress"|"staffGzip"|"send";
 type Span={stage:Stage;at:number;ms:Partial<Record<Stage,number>>;
   inputCount:number;maxInputMs:number;
   snapshots:number;maxGuests:number;maxWorkers:number;maxTasks:number;maxPacketChars:number};
@@ -65,12 +65,16 @@ export class ServerTiming {
     }
   }
 
-  encode(payload:unknown){
-    return this.measure("packetJson",()=>{
+  encode(payload:unknown,stage:"packetJson"|"staffJson"="packetJson"){
+    return this.measure(stage,()=>{
       const packet=JSON.stringify(payload);
-      if(this.current)this.current.maxPacketChars=Math.max(this.current.maxPacketChars,packet.length);
+      this.packetSize(packet.length);
       return packet;
     });
+  }
+
+  packetSize(length:number){
+    if(this.current)this.current.maxPacketChars=Math.max(this.current.maxPacketChars,length);
   }
 
   measure<T>(stage:Stage,work:()=>T,lateMs=0):T{
@@ -90,7 +94,7 @@ export class ServerTiming {
       const elapsed=span.at-at;
       if(stage==="tick")capacity.tick(elapsed,lateMs,span.ms);
       if(stage==="inputs")capacity.inputBatch(elapsed);
-      if(elapsed>=40 || lateMs>=75 || (span.ms.npc??0)>=25 || (span.ms.packetJson??0)+(span.ms.layoutJson??0)>=20){
+      if(elapsed>=40 || lateMs>=75 || (span.ms.npc??0)>=25 || (span.ms.packetJson??0)+(span.ms.staffJson??0)+(span.ms.layoutJson??0)>=20){
         if(this.writing || at<this.next)this.skipped++;
         else {
           const {ms,snapshots,maxGuests,maxWorkers,maxTasks,maxPacketChars}=span;

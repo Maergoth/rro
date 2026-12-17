@@ -121,7 +121,7 @@ function dashboard(db:Database,reg:ContentRegistry,live:LiveService,id:string,re
     equipment.push({objectId:row.id,definitionId,name:def.name,rank,x:row.grid_x,y:row.grid_y,
       wear,state,repairCents,upgrades,form:def.ratings?.form??0,function:def.ratings?.function??0});
   }
-  return {sections,bar:barOffice(db,id),opening:owner?opening:{...opening,recent:undefined},npcStaff,wages,ledger,equipment,performance,summary:{
+  return {sections,bar:barOffice(db,id,shift?String(shift):undefined),opening:owner?opening:{...opening,recent:undefined},npcStaff,wages,ledger,equipment,performance,summary:{
     treasuryCents:house.treasury_cents,rating,sanitation:house.sanitation,debtCents:debt(db,id),
     buyoutCents:estimatedBuyoutCents(property,lot,rating),
     revenueCents:opening.recent.reduce((sum,d)=>sum+Number(d.revenue),0),

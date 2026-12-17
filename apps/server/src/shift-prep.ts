@@ -1,3 +1,4 @@
+import {prepareOnce} from "./statements.js";
 import {worldDate} from "./calendar.js";
 import {transaction} from "./database.js";
 import {ApiError,type Database} from "./types.js";
@@ -58,25 +59,26 @@ export function prepState(db:Database,shift:Shift){
   return {prepUntil:prep?shift.opened_at+PREP_MS:null,closedTraining,trainingAvailable,openingQueue};
 }
 
-export function trainingLead(db:Database,shift:string,id:string){
-  return !!db.prepare(`SELECT 1 FROM shift_presences p
+const trainingAccess=prepareOnce(`SELECT 1 FROM shift_presences p
     JOIN service_shifts s ON s.id=p.service_shift_id JOIN restaurants r ON r.id=s.restaurant_id
     WHERE s.id=? AND p.character_id=? AND p.kind='employee' AND p.left_at IS NULL
-      AND r.is_npc=0 AND r.status='active' AND (p.role_id='manager' OR r.owner_character_id=p.character_id)`)
-    .get(shift,id);
-}
-
-// Authority follows the titleholder even when working a floor job. With
-// no attending lead the remaining staff must be able to close the house.
-export function canCloseStore(db:Database,shift:string,worker:string){
-  return !!db.prepare(`SELECT 1 FROM shift_presences p
+      AND r.is_npc=0 AND r.status='active' AND (p.role_id='manager' OR r.owner_character_id=p.character_id)`);
+const closeAccess=prepareOnce(`SELECT 1 FROM shift_presences p
     JOIN service_shifts s ON p.service_shift_id=s.id JOIN restaurants r ON s.restaurant_id=r.id
     WHERE s.id=? AND p.character_id=? AND s.state='open' AND s.manual_close=1
     AND p.left_at IS NULL AND p.kind='employee' AND
     (r.is_npc=1 OR p.character_id=r.owner_character_id OR p.role_id='manager' OR NOT EXISTS(
       SELECT 1 FROM shift_presences other WHERE other.service_shift_id=s.id AND other.kind='employee'
-        AND other.left_at IS NULL AND (other.role_id='manager' OR other.character_id=r.owner_character_id)))`)
-    .get(shift,worker);
+        AND other.left_at IS NULL AND (other.role_id='manager' OR other.character_id=r.owner_character_id)))`);
+
+export function trainingLead(db:Database,shift:string,id:string){
+  return !!trainingAccess(db).get(shift,id);
+}
+
+// Authority follows the titleholder even when working a floor job. With
+// no attending lead the remaining staff must be able to close the house.
+export function canCloseStore(db:Database,shift:string,worker:string){
+  return !!closeAccess(db).get(shift,worker);
 }
 
 export function storeDoor(db:Database,shift:string,locked:unknown){

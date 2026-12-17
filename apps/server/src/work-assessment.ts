@@ -1,3 +1,4 @@
+import {prepareOnce} from "./statements.js";
 import type {Database} from "./types.js";
 import type {Challenge} from "./visual-tasks.js";
 import {courseItem} from "./meal-sequence.js";
@@ -96,11 +97,13 @@ export function assessAction(db:Database,task:Ticket,worker:string,context:Recor
   return {unit,subject,action,match,score:history.at(-1)!.score,average:Math.round(sum/count),count,plates};
 }
 
+const scoredWork=prepareOnce(`SELECT history_json FROM service_tasks WHERE service_shift_id=?
+    AND action_count>0 AND instr(history_json,?)>0 ORDER BY updated_at DESC,rowid DESC`);
+
 // Rebuild a private summary on reconnect. No task context, active orders,
 // timing, inspection keys, guest traits or future phases leave the server.
 export function scorecard(db:Database,shift:string,worker:string){
-  const rows=db.prepare(`SELECT history_json FROM service_tasks WHERE service_shift_id=?
-    AND action_count>0 AND instr(history_json,?)>0 ORDER BY updated_at DESC,rowid DESC`).all(shift,worker);
+  const rows=scoredWork(db).all(shift,worker);
   let sum=0,count=0;
   const latest=new Map<string,{at:number,entry:Assessment}>();
   for(const row of rows)for(const action of (JSON.parse(String(row.history_json)) as Action[]).reverse()){

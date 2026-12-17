@@ -4,6 +4,7 @@ import {near,workStop} from "./floor-work.js";
 import {tipRecipient,tipRecipients} from "./server-tips.js";
 import {ApiError,type Database,type Snapshot} from "./types.js";
 import {requestAtTable,requestInfo} from "./checkin-requests.js";
+import type {StaffRows} from "./perception.js";
 
 // One visit per seated party, even if the host joined several tables. Use
 // the review evidence itself as the durable receipt across reconnects.
@@ -21,7 +22,7 @@ const visits=`SELECT p.id,p.table_label,pt.object_id, e.id IS NOT NULL AS checke
 type Visit={checkedIn:boolean,recipient:string|undefined,request?:ReturnType<typeof requestInfo>};
 const byFrame=new WeakMap<Snapshot,Map<string,Visit>>();
 
-export function labelCheckIns(db:Database,frame:Snapshot,view:Snapshot,worker:string){
+export function labelCheckIns(db:Database,frame:Snapshot,view:Snapshot,worker:string,rows?:StaffRows){
   if(view.shift.state!=="open" || view.shift.serviceMode!=="open")return;
   let live=byFrame.get(frame);
   if(!live){
@@ -34,11 +35,15 @@ export function labelCheckIns(db:Database,frame:Snapshot,view:Snapshot,worker:st
     }
     byFrame.set(frame,live);
   }
-  view.parties=view.parties.map(p=>{
+  // Only identical redacted rows for non-recipients can share annotations.
+  // The worker owning even one visit receives their own projection.
+  const shared=rows?.redacted===view.parties && !Array.from(live.values()).some(v=>v.recipient===worker)?rows:undefined;
+  view.parties=shared?.checked??view.parties.map(p=>{
     const visit=live.get(String(p.id));
     return {...p,checkedIn:!!visit?.checkedIn,canCheckIn:!!visit?.recipient && !visit.checkedIn && visit.recipient!==worker,
       ...(visit?.request && visit.recipient===worker?{checkInRequest:visit.request}:{})};
   });
+  if(shared)shared.checked=view.parties;
 }
 
 export function checkIn(db:Database,registry:ContentRegistry,layout:Record<string,unknown>,

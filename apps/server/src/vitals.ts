@@ -1,3 +1,4 @@
+import {prepareOnce} from "./statements.js";
 import {ApiError,type Database} from "./types.js";
 import {recoverySpot} from "./recovery-spots.js";
 import {characterHardship} from "./hardship.js";
@@ -20,10 +21,14 @@ export const BREAK_MS=5*60_000;
 type Resting={body:number;focus:number;depleted_at:number;shift_id:string|null;
   spot:ReturnType<typeof recoverySpot>;ready_at:number};
 
+const recoveryLock=prepareOnce("SELECT * FROM worker_recovery WHERE worker=?");
+const vitalsRead=prepareOnce(`SELECT body,focus,changed,body_at,physical_cost,mental_cost FROM shift_vitals
+    WHERE shift_id=? AND worker=?`);
+
 // Position comes from accepted server movement. Looking around, heartbeats
 // and rereading a snapshot must not restart an uninterrupted break.
 function recovery(db:Database,shift:string,id:string,now:number,standUntil:number,layout?:Record<string,unknown>){
-  const lock=db.prepare("SELECT * FROM worker_recovery WHERE worker=?").get(id) as Resting|undefined;
+  const lock=recoveryLock(db).get(id) as Resting|undefined;
   if(!lock)return;
   if(layout){
     const worker=db.prepare(`SELECT position_x,position_y FROM shift_presences WHERE service_shift_id=? AND character_id=?
@@ -64,8 +69,7 @@ export function interruptRecovery(db:Database,shift:string,id:string){
 export function condition(db:Database,shift:string,id:string,now:number,standUntil=now,layout?:Record<string,unknown>,stats?:ReturnType<typeof characterAttributes>){
   const lock=recovery(db,shift,id,now,standUntil,layout);
   const {physicalMax,mentalMax,speed}=limits(db,id,stats);
-  const row=db.prepare(`SELECT body,focus,changed,body_at,physical_cost,mental_cost FROM shift_vitals
-    WHERE shift_id=? AND worker=?`).get(shift,id);
+  const row=vitalsRead(db).get(shift,id);
   const rest=Math.max(0,now-Number(row?.changed??now)-5000)/1000;
   const bodyAt=Number(row?.body_at??row?.changed??0);
   const physical=Math.min(physicalMax,lock?.body??Number(row?.body??physicalMax)+Math.max(0,standUntil-bodyAt)*STANDING_RECOVERY/1000);

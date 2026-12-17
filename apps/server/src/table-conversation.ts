@@ -1,6 +1,7 @@
 import {createHash} from "node:crypto";
 import {guestCadence,guestVoice} from "./guest-cadence.js";
 import {orderLine} from "./guest-order.js";
+import {barRecipe} from "./bar-stock.js";
 import {ApiError,type Database} from "./types.js";
 import type {planVisit} from "./meal-sequence.js";
 import {mains,drinks,sides,starters,desserts} from "./menu.js";
@@ -20,14 +21,15 @@ export type ServingRequest={temperature:string,modifiers:string[],sideModifiers:
 export type ServingDetails=Pick<VisitChoice,"course"|"slot"|"id"|"temperature"|"modifiers"|"sideSlot"|"side"|"sideModifiers">;
 type OrderDetails=ServingDetails & Pick<VisitChoice,"temperatureLabel"|"modifierLabels"|"sideModifierLabels"|"modifierCents">;
 
-// Derive this once per table and recipe, independently of the ticket id.
-// A refill, a bar handoff or a replacement must agree with the order.
-function drinkTemperature(person:Preferences,slot:string){
+// Independent of the ticket id. A refill, a bar handoff or a replacement
+// must agree with the speaker, even for two teas at the same table.
+function drinkTemperature(person:Preferences,slot:string,seat=1){
   const item=recipeItem(slot,person.board);
   const temps=servingTemps(slot,person.board);
   const usual=temps.find(t=>t.id===item?.defaultTemperatureId);
   if(temps.length<2)return usual;
-  const roll=createHash("sha256").update("drink/"+person.pace+"/"+slot).digest()[0]!;
+  const key=person.plan?.opening && seat>1?slot+"/"+seat:slot;
+  const roll=createHash("sha256").update("drink/"+person.pace+"/"+key).digest()[0]!;
   // Brewed tea is equally likely hot or cold. Most coffee is served hot.
   return roll<(item?.askTemperature?128:48)?temps.find(t=>t!==usual):usual;
 }
@@ -37,22 +39,43 @@ function nameDrinkTemperature(slot:string,board:Board|undefined,temperature:stri
   return item?.askTemperature || temperature!==item?.defaultTemperatureId;
 }
 
-function visitor(person:Preferences,course:VisitCourse,c:Context){
+function drinkSeat(c:Context){
+  return (c.drinkSeats as number[]|undefined)?.[0]??Number(c.refillSeat??0)+1;
+}
+
+function visitor(person:Preferences,course:VisitCourse,c:Context,seat=drinkSeat(c)){
   // Companion trays belong to the other diners, even when everyone
   // ordered the same dish. They never inherit the player's preferences.
   if(Number(c.dinnerTray)>1)return;
-  if(person.npcChoice?.course===course && c.part!=="refill")return person.npcChoice;
+  if(person.npcChoice?.course===course){
+    if(course==="drink" && person.plan?.opening && seat!==1)return;
+    if(c.part!=="refill" || c.repeatDrink)return person.npcChoice;
+  }
   return person.playerChoice?.course===course?person.playerChoice:person.playerChoices?.[course];
 }
 
 // Use the menu frozen for this party, even if prices change while the
 // server is writing. A side and a bundled starter are included in the main.
-export function orderUnitCents(c:Context,part:string,slot:string){
+export function orderUnitCents(c:Context,part:string,slot:string,seat?:number){
   const person=c.guestVoice as Preferences;
   if(part==="side" || part==="starter" && person.plan?.pair)return 0;
   if(c.reorderStage==="call")return Number(c.unitCents);
-  const detail=visitor(person,part==="refill"?"drink":part as VisitCourse,c);
+  const detail=visitor(person,part==="refill"?"drink":part as VisitCourse,c,seat);
   return menuPrice(slot,person.board)+(detail?.slot===slot?Number(detail.modifierCents??0):0);
+}
+
+// One job for like preparations, even at a joined table. Different
+// temperatures or a custom first glass need their own pour and tray.
+export function drinkBatches(plan:ReturnType<typeof planVisit>,person:Preferences){
+  const batches=new Map<string,{drinkId:string,drinkSeats:number[]}>();
+  for(const [i,slot] of (plan.opening??[]).entries()){
+    const special=i===0 && person.npcChoice?.course==="drink";
+    const key=slot+"/"+(special?"custom":drinkTemperature(person,slot,i+1)?.id??"");
+    const batch=batches.get(key)??{drinkId:slot,drinkSeats:[]};
+    batch.drinkSeats.push(i+1);
+    batches.set(key,batch);
+  }
+  return [...batches.values()];
 }
 
 // A burger comes with one slice. A separate slice still needs prep. The
@@ -272,7 +295,8 @@ export function talk(task:Task,c:Context){
   const {reaction}=response(person);
   const guest=voices[person.favorite]!;
   const extra=part==="starter" || part==="dessert";
-  const id=String(extra || part==="refill"?c.item:drink?c.drinkId:main?c.menuId:second?person.secondSide:person.side);
+  const id=String(extra || part==="refill"?c.item:drink?person.plan?.opening?.[index]??c.drinkId:
+    main?c.menuId:second?person.secondSide:person.side);
   const active=(part==="starter"?person.plan?.starters:part==="dessert"?person.plan?.desserts:
     drink?c.offeredDrinks:main?c.offeredMains:person.sides) as string[];
   const list=part==="starter"?starters:part==="dessert"?desserts:drink?drinks:main?mains:sides;
@@ -286,7 +310,7 @@ export function talk(task:Task,c:Context){
   const modifiers:string[]=[];
   let modifier=-1;
   const recipe=recipeItem(id,person.board);
-  const choice=visitor(person,drink?"drink":extra?part:"main",c);
+  const choice=visitor(person,drink?"drink":extra?part:"main",c,speaker?.seat);
   const ordered=choice && !hello && (part==="side"?choice.sideSlot:choice.slot)===id &&
     (choice!==person.npcChoice || (part==="side"?choice.sideModifiers:choice.modifiers).length)?choice:undefined;
   let prompt="";
@@ -306,7 +330,7 @@ export function talk(task:Task,c:Context){
       modifier=modifiers.indexOf(finish);
     }
   }else if(drink){
-    const temperature=drinkTemperature(person,id);
+    const temperature=drinkTemperature(person,id,speaker?.seat);
     if(temperature && nameDrinkTemperature(id,person.board,temperature.id)){
       prompt="How would they like it served?";
       modifiers.push(...servingTemps(id,person.board).map(t=>t.label));
@@ -340,7 +364,7 @@ export function talk(task:Task,c:Context){
     ...(!hello && courseSeats?{courseSeats,courseLine,courseLast:courseLine===courseSeats.length-1}:{}),
     ...(hello?{greeting:greetingRound(person)}:{}),
     ...(person.rapport!==undefined?{rapport:person.rapport}:{}),
-    ...(drink && c.verifyIds===true?{verifyIds:true}:{}),
+    ...(drink && c.verifyIds===true && (!person.plan?.opening || barRecipe(recipe?.id??"")?.alcoholic)?{verifyIds:true}:{}),
     tone:person.tone===undefined?"":voices[person.tone]!,reaction,table:person.table,
     ...(speaker?{speaker,diners:person.diners}:{}),voice,...(voice==="local"?{stockVoice}:{}),pauseMs,phraseGaps:seen?[]:phraseGaps,
     line:seen?"":spoken,readMs,laughAtMs,laughWindowMs:1200,seen};
@@ -492,7 +516,7 @@ export function applyPreferences(c:Context,activity:string,serialized:unknown,pa
     if((isDrink || c.includeDrink) && drink && !drink.original)c.drinkLabel=drink.label;
     if(!choice && isDrink && drink && drink.temperatureIds.length>1){
       const slot=String(c.drinkId);
-      const temperature=drinkTemperature(person,slot)!;
+      const temperature=drinkTemperature(person,slot,drinkSeat(c))!;
       c.servingRequest={temperature:temperature.label,modifiers:[],sideModifiers:[]} satisfies ServingRequest;
       c.servingDetails={course:"drink",slot,id:drink.id,temperature:temperature.id,modifiers:[],sideSlot:"",side:"",sideModifiers:[]} satisfies ServingDetails;
     }

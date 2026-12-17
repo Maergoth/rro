@@ -657,9 +657,56 @@ func _bar_section(show_menu:bool,offset:int) -> void:
 	bar_offset=maxi(0,offset)
 	_draw_screen()
 
+func _stock_priority(item:Dictionary) -> int:
+	var demand:Dictionary=item.get("demand",{})
+	if demand.is_empty():return 3
+	if demand.units and not item.incoming:return 0
+	if demand.shortMl:return 1
+	return 2
+
+func _bar_stock(row:Control,item:Dictionary,edit:bool) -> void:
+	var demand:Dictionary=item.get("demand",{})
+	var affected:=not demand.is_empty()
+	var shortfall:=int(demand.get("shortMl",0))
+	var info:="%d ml open   ·   %d in reserve"%[item.available,int(item.reserve/item.unitMl)]
+	var units:=int(demand.get("units",0))
+	if affected:
+		var action:="Load at well" if not shortfall else "%d ml short"%shortfall
+		var text_color:=RED if units else SEA
+		_label(row,Rect2(16,3,263,31),item.label,19,INK,780)
+		_label(row,Rect2(16,32,268,26),action,16,text_color,740)
+		_label(row,Rect2(288,3,352,30),info,16,MID)
+		var drinks:=", ".join(demand.labels)
+		var count:="%d drink"%demand.count if demand.count==1 else "%d drinks"%demand.count
+		var note:=_label(row,Rect2(288,32,352,27),count+"   ·   "+drinks,16,text_color)
+		note.mouse_filter=Control.MOUSE_FILTER_STOP
+		note.tooltip_text="%d ml needed for %s"%[demand.ml,drinks]
+	else:
+		_label(row,Rect2(16,2,270,60),item.label,19,INK,780)
+		_label(row,Rect2(288,2,357,60),info,17,MID)
+	if item.incoming:
+		var shipment:="%d on the way"%int(item.incoming/item.unitMl)
+		if units:shipment+="   ·   Need %d more"%units
+		_label(row,Rect2(649,2,352,60),shipment,17,RED if units else SEA,720,RIGHT)
+		return
+	var fill:=mini(units,12-int(item.reserve/item.unitMl))
+	for n in [1,fill if fill>1 else 3]:
+		var cost:int=int(item.cents)*n
+		var suggested:bool=units>0 and n==fill
+		var b:=_button(row,Rect2(657 if n==1 else 836,9,171,47),"+%d   ·   %s"%[n,_money(cost)],
+			_request.bind("barStock",{"item":item.id,"count":n},"Ordered   ·   Arrives in one minute"),
+			HONEY if suggested else SEA,INK if suggested else WHITE,17)
+		b.disabled=not edit or state.summary.treasuryCents<cost or item.reserve+n*item.unitMl>12*item.unitMl
+		b.tooltip_text="%d ml each"%item.unitMl
+		if suggested:b.tooltip_text+="   ·   Covers waiting drinks" if n==units else "   ·   Fills reserve rack"
+
 func _bar() -> void:
 	if not state.get("bar"):return
-	var source:Array=state.bar.menu if bar_menu else state.bar.stock
+	var source:Array=state.bar.menu if bar_menu else state.bar.stock.duplicate()
+	if not bar_menu:
+		source.sort_custom(func(a,b):
+			var order:=_stock_priority(a)-_stock_priority(b)
+			return a.id<b.id if order==0 else order<0)
 	var edit:=_allowed("purchasing")
 	var offset:=mini(bar_offset,maxi(0,source.size()-1))
 	for n in 2:
@@ -671,31 +718,22 @@ func _bar() -> void:
 	for i in mini(7,source.size()-offset):
 		var item:Dictionary=source[i+offset]
 		var row:=_panel(body,Rect2(0,70+i*72,1024,65),PALE if i%2==0 else WHITE,10)
+		if not bar_menu:
+			_bar_stock(row,item,edit)
+			continue
 		_label(row,Rect2(16,2,276,60),item.label,19,INK,780)
-		if bar_menu:
-			var kind:String="Frozen" if item.frozen else "Bar"
-			_label(row,Rect2(307,2,257,60),kind+("  ·  21+" if item.alcoholic else "  ·  Alcohol free"),17,MID)
-			_label(row,Rect2(631,2,117,60),_money(item.priceCents),20,INK,780,CENTER)
-			if item.primary or not edit:
-				_label(row,Rect2(788,2,208,60),"Main menu" if item.primary else "On menu" if item.enabled else "Off menu",17,MID,680,RIGHT)
-				continue
-			for step in [-1,1]:
-				var cost:int=int(item.priceCents)+step*50
-				_button(row,Rect2(569 if step<0 else 754,10,50,45),"−" if step<0 else "+",
-					_request.bind("barPrice",{"item":item.id,"priceCents":cost,"enabled":item.enabled},"Price saved"),WHITE).disabled=cost<0 or cost>6000
-			_button(row,Rect2(824,9,183,47),"On menu" if item.enabled else "Off menu",
-				_request.bind("barPrice",{"item":item.id,"priceCents":item.priceCents,"enabled":not item.enabled},"Menu saved"),MINT if item.enabled else HONEY)
-		else:
-			_label(row,Rect2(294,2,410,60),"%d ml open   ·   %d in reserve"%[item.available,int(item.reserve/item.unitMl)],17,MID)
-			if item.incoming:
-				_label(row,Rect2(649,2,352,60),"%d on the way"%int(item.incoming/item.unitMl),17,SEA,720,RIGHT)
-			else:
-				for n in [1,3]:
-					var cost:int=int(item.cents)*n
-					var b:=_button(row,Rect2(657 if n==1 else 836,9,171,47),"+%d   ·   %s"%[n,_money(cost)],
-						_request.bind("barStock",{"item":item.id,"count":n},"Ordered   ·   Arrives in one minute"),SEA,WHITE,17)
-					b.disabled=not edit or state.summary.treasuryCents<cost or item.reserve+n*item.unitMl>12*item.unitMl
-					b.tooltip_text="%d ml each"%item.unitMl
+		var kind:String="Frozen" if item.frozen else "Bar"
+		_label(row,Rect2(307,2,257,60),kind+("  ·  21+" if item.alcoholic else "  ·  Alcohol free"),17,MID)
+		_label(row,Rect2(631,2,117,60),_money(item.priceCents),20,INK,780,CENTER)
+		if item.primary or not edit:
+			_label(row,Rect2(788,2,208,60),"Main menu" if item.primary else "On menu" if item.enabled else "Off menu",17,MID,680,RIGHT)
+			continue
+		for step in [-1,1]:
+			var cost:int=int(item.priceCents)+step*50
+			_button(row,Rect2(569 if step<0 else 754,10,50,45),"−" if step<0 else "+",
+				_request.bind("barPrice",{"item":item.id,"priceCents":cost,"enabled":item.enabled},"Price saved"),WHITE).disabled=cost<0 or cost>6000
+		_button(row,Rect2(824,9,183,47),"On menu" if item.enabled else "Off menu",
+			_request.bind("barPrice",{"item":item.id,"priceCents":item.priceCents,"enabled":not item.enabled},"Menu saved"),MINT if item.enabled else HONEY)
 
 func _orders() -> void:
 	var choices:=[["chef","Kitchen stock","Proteins, produce, prep targets and incoming orders.","Order ingredients",_kitchen,true],
