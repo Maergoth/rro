@@ -83,11 +83,11 @@ function Install-Latest {
 }
 
 function Read-PublicWorld($directory) {
-    # The operator can move the world to another host by changing the
-    # tiny directory on the existing web host or its GitHub mirror.
+    # The operator can move the world by changing the GitHub directory.
+    # The wiki is only an optional mirror when GitHub is unavailable.
     $manifests = @(
-        'https://eqlwiki.com/rro-world.json',
-        'https://raw.githubusercontent.com/Maergoth/rro/agent/sprite-catalog/config/public-world.json'
+        'https://raw.githubusercontent.com/Maergoth/rro/agent/sprite-catalog/config/public-world.json',
+        'https://eqlwiki.com/rro-world.json'
     )
     $cache = Join-Path $directory 'public-world.json'
     $world = $null
@@ -139,15 +139,72 @@ function Start-Client($build) {
     return $process.ExitCode
 }
 
+function Find-Tailscale {
+    $command = Get-Command tailscale.exe -CommandType Application -ErrorAction SilentlyContinue
+    if ($command) { return $command.Source }
+    # A newly installed Tailscale may not yet appear in the launcher's PATH.
+    $installed = Join-Path $env:ProgramFiles 'Tailscale\tailscale.exe'
+    if (Test-Path -LiteralPath $installed) { return $installed }
+    throw 'Install Tailscale on this laptop and sign in once: https://tailscale.com/download/windows'
+}
+
+function Read-TailscaleStatus($exe) {
+    $json = & $exe status --json
+    if (!$json) { throw 'Tailscale did not return its status. Open Tailscale to finish setup.' }
+    return ($json | Out-String | ConvertFrom-Json)
+}
+
+function Start-PublicFunnel($port) {
+    $exe = Find-Tailscale
+    Write-Host 'Preparing the public HTTPS tunnel...'
+    $status = Read-TailscaleStatus $exe
+    if ($status.BackendState -eq 'Stopped') {
+        & $exe up | Out-Host
+        if ($LASTEXITCODE) { throw 'Tailscale could not reconnect. Open Tailscale to finish setup.' }
+        $status = Read-TailscaleStatus $exe
+    }
+    if ($status.BackendState -ne 'Running' -or !$status.Self.DNSName) {
+        throw 'Sign in to Tailscale on this laptop once, then reopen the R&R server launcher.'
+    }
+    $dnsName = ([string]$status.Self.DNSName).TrimEnd('.')
+    if ($dnsName -notmatch '^[a-zA-Z0-9.-]+\.ts\.net$') { throw 'Tailscale has not assigned a Funnel hostname yet.' }
+    # The background route survives a restart. Reapplying the same route
+    # each time ensures that the configured R&R port remains the target.
+    $target = "http://127.0.0.1:$port"
+    & $exe funnel --bg --https=443 $target | Out-Host
+    if ($LASTEXITCODE) { throw 'Tailscale Funnel could not start. Complete the one-time Funnel approval and reopen the launcher.' }
+    $origin = "https://$dnsName"
+    Write-Host "Public world address: $origin"
+    return $origin
+}
+
 function Start-Server($build) {
     $world = Join-Path $root 'world'
     New-Item -ItemType Directory -Force -Path $world | Out-Null
-    $env:RRO_V1_CONFIG = Join-Path $world 'config.json'
-    if (!(Test-Path -LiteralPath $env:RRO_V1_CONFIG)) {
-        Copy-Item -LiteralPath (Join-Path $build 'config.json') -Destination $env:RRO_V1_CONFIG
+    $configPath = Join-Path $world 'config.json'
+    if (!(Test-Path -LiteralPath $configPath)) {
+        Copy-Item -LiteralPath (Join-Path $build 'config.json') -Destination $configPath
+    }
+    $env:RRO_V1_CONFIG = $configPath
+    if ($env:RRO_RUN_LOCAL -ne '1') {
+        $config = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
+        $port = [int]$config.port
+        if ($port -lt 1 -or $port -gt 65535) { throw 'The server configuration must contain a valid port.' }
+        $origin = Start-PublicFunnel $port
+        # Public connections use TLS at the tunnel. Keep the original
+        # configuration and world save intact, and listen on loopback only.
+        $config.host = '127.0.0.1'
+        $env:RRO_V1_CONFIG = Join-Path $world 'public-runtime.json'
+        [IO.File]::WriteAllText($env:RRO_V1_CONFIG, ($config | ConvertTo-Json -Depth 10), [Text.UTF8Encoding]::new($false))
+        try {
+            $published = Read-PublicWorld $root
+            if ($published -ne $origin) { Write-Warning "The player directory currently points to $published. Set it to $origin once." }
+        } catch {
+            Write-Warning 'The player directory has not been activated. Send the public world address above to the R&R developer once.'
+        }
     }
     Set-Location -LiteralPath $build
-    Write-Host 'Starting the R&R world. Players connect through its configured public HTTPS address.'
+    Write-Host 'Starting the R&R world.'
     Write-Host 'Press Ctrl+C to stop.'
     & (Join-Path $build 'node.exe') --no-warnings (Join-Path $build 'app\index.js') | Out-Host
     return $LASTEXITCODE
