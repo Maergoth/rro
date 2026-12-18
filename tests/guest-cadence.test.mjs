@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {runInNewContext} from "node:vm";
 import {guestCadence} from "../dist/server/guest-cadence.js";
-import {newPreferences,talk,judgeConversation} from "../dist/server/table-conversation.js";
+import {newPreferences,speechDuration,talk,judgeConversation} from "../dist/server/table-conversation.js";
 import {compose,selection} from "../tools/menu/order.mjs";
 
 const speech=JSON.parse(readFileSync("packages/game-data/menu/speech.json"));
@@ -47,6 +47,7 @@ test("A punchline can trigger Laugh before the sign-off. Hesitation and ordinary
   const context={guestVoice,drinkId:"soda",offeredDrinks:["soda"]};
   const task={activity_id:"server-contextual-greeting",phase_index:1,party_id:"party",id:""};
   const greeting=talk({...task,phase_index:0},context).conversation;
+  assert.equal(speechDuration({...task,phase_index:0},context),greeting.readMs);
   assert.equal(greeting.line,"");
   assert.equal(greeting.laughAtMs,0);
   let jokes=0,asides=0,after=0,articles=0;
@@ -54,6 +55,7 @@ test("A punchline can trigger Laugh before the sign-off. Hesitation and ordinary
   for(let i=0;i<600;i++){
     task.id="request-"+i;
     const {conversation:c,answer,modifier}=talk(task,context);
+    assert.equal(speechDuration(task,context),c.readMs);
     assert.equal(c.choices[answer],"Cola");
     assert.match(c.line,/\bcola\b/i);
     assert(c.phraseGaps.length>0,c.line);

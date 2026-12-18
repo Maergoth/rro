@@ -15,6 +15,28 @@ function house(){
   return {entrance:{x:.5,y:5.5},collision:{cells,width,height,speed:2,boxes:[site(0,0),site(7,0),site(1,2)]},
     objects:[{id:"bar",definitionId:"service-station",x:0,y:0},{id:"meal",definitionId:"table-two",x:7,y:0}]};
 }
+test("new staff can reach centres on fractional edges, occupied alternatives and the outside service pad",()=>{
+  const layout={entrance:{x:.5,y:.5},collision:{width:9,height:5,speed:2,cells:Array(45).fill(0),
+    boxes:[[1.5,1.5,4.5,3.5],[-1,-1,.5,5.5],[7.4,2.5,12,4.5]]}};
+  for(const [x,y,ok] of [[1.5,2.5,true],[4.5,2.5,true],[2.5,1.5,true],[2.5,3.5,true],
+    [2.5,2.5,false],[7.5,3.5,false],[8.5,4.5,true],[.5,4.5,true]]){
+    const slot=makeSlot(),paths=new CrewPaths();
+    slot.npc={stop:"wipe",workSpot:{x,y,reach:.1}};
+    paths.update(shift,layout,[slot],[],1);
+    assert.equal(paths.at(shift,slot.id,"wipe"),ok,x+","+y);
+  }
+  const crew=[makeSlot("a"),makeSlot("b")],paths=new CrewPaths();
+  for(const slot of crew)slot.npc={stop:"wipe",workSpot:{x:5.5,y:2.5,reach:1.5}};
+  const placed=paths.update(shift,layout,crew,[{x:5.5,y:2.5}],10);
+  assert.deepEqual(placed.map(p=>[p.x,p.y]),[[4.5,1.5],[6.5,1.5]]);
+  const runner=makeSlot("runner");
+  runner.npc={returnTo:"trash-exit"};
+  layout.dumpster={door:{x:.5,y:2.5},target:{dx:-1,dy:0}};
+  const [p]=paths.update(shift,layout,[runner],[],20);
+  assert.deepEqual([p.x,p.y],[-1.5,2.5]);
+  assert.ok(paths.at(shift,runner.id,"trash-exit"));
+});
+
 function validMove(map,a,b){
   const dx=b.x-a.x,dy=b.y-a.y;
   assert.ok(Math.abs(dx)+Math.abs(dy)<=1);

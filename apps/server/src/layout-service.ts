@@ -22,6 +22,7 @@ import {serviceEdges} from "./floor-visits.js";
 import { bayOptions, checkBuilding, changeLot, changeMount, lotProps, lotSize, objectLimit, outdoorLimit, parking } from "./parking.js";
 import type { ContentRegistry } from "./content.js";
 import { newId, transaction } from "./database.js";
+import {prepareOnce} from "./statements.js";
 import { aggregateFurnitureEffects, type FurnitureEffectsSummary } from "./furniture-effects.js";
 import { ApiError, type AuthenticatedAccount, type Database, type FurnitureDefinition } from "./types.js";
 
@@ -529,23 +530,32 @@ export function editObjectFitting(db:Database,reg:ContentRegistry,account:Authen
   return {costCents,layout:getLayout(db,reg,id)};
 }
 
+type RatingRow={definitionId:string;rank:number;wear:number;state:string;sku:string|null};
+const layoutObjects=prepareOnce(`SELECT id, definition_id AS definitionId,equipment_rank AS rank, grid_x AS x, grid_y AS y, rotation, state, wear,
+      primary_color AS primaryColor, secondary_color AS secondaryColor,o.drawer_kind AS drawer,f.sku AS fitting FROM object_instances o
+      LEFT JOIN object_fittings f ON o.id=f.object_id AND f.slot='tabletop' WHERE restaurant_id=? ORDER BY placed_at`);
+const layoutEntrance=prepareOnce(`SELECT grid_x+0.5 x,grid_y+0.5 y,edge FROM wall_edges WHERE restaurant_id=?
+    AND opening_type IN ('door','arch','service-door') AND ((edge='north' AND grid_y=0) OR (edge='west' AND grid_x=0)
+      OR (edge='south' AND grid_y=?) OR (edge='east' AND grid_x=?))
+    ORDER BY CASE opening_type WHEN 'door' THEN 0 WHEN 'arch' THEN 1 ELSE 2 END,grid_y,grid_x LIMIT 1`);
+const ratingObjects=prepareOnce(`SELECT definition_id AS definitionId,equipment_rank AS rank,wear,state,f.sku FROM object_instances o
+    LEFT JOIN object_fittings f ON o.id=f.object_id AND f.slot='tabletop' WHERE restaurant_id=? AND o.id NOT GLOB 'pos_*' ORDER BY placed_at`);
+
 export function getLayout(db: Database, registry: ContentRegistry, restaurantId: string, builder=true): Record<string, unknown> {
   ensureLayout(db, registry, restaurantId);
   const restaurant = restaurantRow(db, restaurantId);
-  const entrance=db.prepare(`SELECT grid_x+0.5 x,grid_y+0.5 y,edge FROM wall_edges WHERE restaurant_id=?
-    AND opening_type IN ('door','arch','service-door') AND ((edge='north' AND grid_y=0) OR (edge='west' AND grid_x=0)
-      OR (edge='south' AND grid_y=?) OR (edge='east' AND grid_x=?))
-    ORDER BY CASE opening_type WHEN 'door' THEN 0 WHEN 'arch' THEN 1 ELSE 2 END,grid_y,grid_x LIMIT 1`)
+  const entrance=layoutEntrance(db)
     .get(restaurantId,restaurant.build_height-1,restaurant.build_width-1);
   const shell=builder?readShell(db,restaurantId):serviceShell(db,restaurantId);
   const drawerSlots={protein:drawerSpace(1),produce:drawerSpace(1)};
-  const lot=lotSize(db,restaurantId);
+  const lot=lotSize(db,restaurantId),outside=lotProps(db,restaurantId);
+  const ratings:RatingRow[]=[];
   const layout={
     restaurantId,
     entrance:entrance??{},
     tableSlides:db.prepare("SELECT object_id AS id,x,y FROM active_table_slides WHERE restaurant_id=? ORDER BY object_id").all(restaurantId),
     parking:parking(db,restaurantId),
-    lot,outside:lotProps(db,restaurantId),
+    lot,outside,
     objectLimit:objectLimit(restaurant.build_width,restaurant.build_height),outdoorLimit:outdoorLimit(lot),
     connections:connections(db,restaurantId),
     ...(builder?{kitchen:kitchenCapacity(db,registry,restaurantId),debtCents:debt(db,restaurantId),
@@ -555,21 +565,23 @@ export function getLayout(db: Database, registry: ContentRegistry, restaurantId:
     cellMeters: registry.content.construction.grid.cellMeters,
     floorTypes:Object.fromEntries(registry.content.construction.surfaces.map(s=>[s.id,s.spaceType])),
     cells:shell.cells,walls:shell.walls,
-    objects: db.prepare(`SELECT id, definition_id AS definitionId,equipment_rank AS rank, grid_x AS x, grid_y AS y, rotation, state, wear,
-      primary_color AS primaryColor, secondary_color AS secondaryColor,o.drawer_kind AS drawer,f.sku AS fitting FROM object_instances o
-      LEFT JOIN object_fittings f ON o.id=f.object_id AND f.slot='tabletop' WHERE restaurant_id=? ORDER BY placed_at`)
+    objects: layoutObjects(db)
       .all(restaurantId).map(({fitting,drawer,...obj})=>{
         // Broken hardware still holds stock. Match the shared drawer policy in drawers.ts.
         if(builder && (drawer==="protein" || drawer==="produce"))
           drawerSlots[drawer]=Math.max(drawerSlots[drawer],drawerSpace(Number(obj.rank)));
         const height=tabletopHeights.get(String(obj.definitionId));
         const def=ranked(registry.furnitureById.get(String(obj.definitionId)),Number(obj.rank));
-        return {...obj,id:String(obj.id),definitionId:String(obj.definitionId),state:String(obj.state),wear:Number(obj.wear),
+        const placed={...obj,id:String(obj.id),definitionId:String(obj.definitionId),state:String(obj.state),wear:Number(obj.wear),
           x:Number(obj.x),y:Number(obj.y),rotation:Number(obj.rotation),
           rank:Number(obj.rank),width:def?.width,height:def?.height,rarity:rarity(Number(obj.rank)),
           ...(height?{tabletop:{height,sku:fitting??""}}:{})};
+        // Match the standalone rating query, including legacy terminals.
+        if(!placed.id.startsWith("pos_"))ratings.push({definitionId:placed.definitionId,rank:placed.rank,
+          state:placed.state,wear:placed.wear,sku:fitting==null?null:String(fitting)});
+        return placed;
       }),
-    furnitureEffects: getFurnitureEffects(db, registry, restaurantId),
+    furnitureEffects: furnitureSummary(registry,ratings,outside),
   };
   // The builder and live service select the same station when a room has
   // multiple machines. Moving or rotating one never creates extra capacity.
@@ -594,16 +606,17 @@ export function getLayout(db: Database, registry: ContentRegistry, restaurantId:
 
 export function getFurnitureEffects(db: Database, registry: ContentRegistry, restaurantId: string): FurnitureEffectsSummary {
   restaurantRow(db, restaurantId);
-  const rows=db.prepare(`SELECT definition_id AS definitionId,equipment_rank AS rank,wear,state,f.sku FROM object_instances o
-    LEFT JOIN object_fittings f ON o.id=f.object_id AND f.slot='tabletop' WHERE restaurant_id=? AND o.id NOT GLOB 'pos_*' ORDER BY placed_at`)
-    .all(restaurantId) as Array<{definitionId:string;rank:number;wear:number;state:string;sku:string|null}>;
+  const rows=ratingObjects(db).all(restaurantId) as RatingRow[];
+  return furnitureSummary(registry,rows,lotProps(db,restaurantId));
+}
+
+function furnitureSummary(registry:ContentRegistry,rows:RatingRow[],outside:ReturnType<typeof lotProps>){
   const options=rows.some(row=>row.sku)?tableOptions(registry):[];
   const instances=rows.map(row=>{
     const fitting=options.find(v=>v.sku===row.sku);
     const edition=row.rank>1?ranked(registry.furnitureById.get(row.definitionId),row.rank):undefined;
     return {...row,...(edition?{edition}:{}),...(fitting?{fitting}:{})};
   });
-  const outside=lotProps(db,restaurantId);
   if(!outside.length)return aggregateFurnitureEffects(registry.content.furniture,instances);
   for(const prop of outside){
     instances.push({definitionId:prop.sku,sku:null,state:"operational",wear:0,rank:1});

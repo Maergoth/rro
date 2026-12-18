@@ -17,7 +17,6 @@ import {fork} from "node:child_process";
 import {randomUUID} from "node:crypto";
 import {once} from "node:events";
 import {mkdirSync,mkdtempSync,rmSync,writeFileSync} from "node:fs";
-import {createServer} from "node:http";
 import {join} from "node:path";
 import {fileURLToPath} from "node:url";
 import {gzipSync,gunzipSync} from "node:zlib";
@@ -208,7 +207,7 @@ async function clients({port,shiftId,group,dining,tables,goals,quickActions}){
     ws.on("error",error=>fail(error.message));
     ws.on("close",code=>{if(!stop)fail("unexpected closure "+code);});
     ws.on("open",()=>send({type:"auth",token:player.token,clocked:true,quickActions,look:true,lookBatch:true,clientSentMs:Date.now()}));
-    let shared,publicRows;
+    let shared,publicRows,menu;
     await new Promise((resolve,reject)=>{
       ws.once("close",()=>reject(new Error("Socket closed during subscription")));
       ws.on("message",(buffer,binary)=>{
@@ -219,7 +218,7 @@ async function clients({port,shiftId,group,dining,tables,goals,quickActions}){
         if(msg.type==="ready"){
           assert.ok(msg.look && msg.account.characterId===player.id);
           assert.equal(msg.actionMs,quickActions?50:undefined);
-          send({type:"subscribe",shiftId,compact:true,liveLayout:true,gzip:true,roster:true,poseKeys:true,dining,diningRows:dining});
+          send({type:"subscribe",shiftId,compact:true,liveLayout:true,gzip:true,roster:true,poseKeys:true,dining,diningRows:dining,visitMenu:dining});
         }else if(msg.type==="dining"){
           if(!dining||!client.ready||player.employee||msg.data.social||msg.data.visit)
             fail("invalid public dining frame");
@@ -246,6 +245,11 @@ async function clients({port,shiftId,group,dining,tables,goals,quickActions}){
           const {serverTime,presences,rosterRemoved}=data;
           const muted=data.social?.mutedIds;
           if(data.visit?.partyId!==player.visit)fail("private visit missing or leaked");
+          if(data.visit?.reuseMenu){
+            if(!pair||!menu||data.visit.menu) return fail("menu without a matching private baseline");
+            data.visit.menu=menu;
+          }else menu=data.visit?.menu;
+          if(data.visit&&!menu?.length)return fail("missing visit menu");
           if(player.ordering){
             const v=data.visit;
             if(v.takingOrder && v.stage==="drink" && !client.drink){
@@ -427,6 +431,18 @@ async function clients({port,shiftId,group,dining,tables,goals,quickActions}){
       return closed;
     }));
     process.send("left");
+    const [roles]=await once(process,"message");
+    await Promise.all(leaving.map(async({player})=>{
+      const response=await fetch(`http://127.0.0.1:${port}/v1/shifts/${shiftId}/join`,{
+        method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+player.token},
+        body:JSON.stringify({kind:"employee",roleId:roles[player.i]})
+      });
+      assert.equal(response.status,200);
+      const joined=await response.json();
+      assert.equal(joined.roleId,roles[player.i]);
+      assert.ok(joined.snapshot.presences.some(p=>p.characterId===player.id && p.roleId===joined.roleId));
+    }));
+    process.send("joined");
     await once(process,"message");
     await Promise.all(leaving.map(({player})=>connect(player)));
     process.send({restored:leaving.length,failures:report.failures-before});
@@ -448,13 +464,14 @@ async function profile(){
   const {createDatabase}=await import("../../dist/server/database.js");
   const {LiveService}=await import("../../dist/server/live-service.js");
   const {attachRealtime}=await import("../../dist/server/realtime.js");
+  const {createHttpServer}=await import("../../dist/server/http-server.js");
   const {occupants,sightLines}=await import("../../dist/server/room-traffic.js");
   const dir=join("run","diagnostics","dec17");
   mkdirSync(dir,{recursive:true});
   const prefix=join(dir,"crowded-"+Date.now());
   const scratch=disk?mkdtempSync(join(dir,"sandbox-")):undefined;
   const reg=loadContent(),db=createDatabase(scratch?join(scratch,"profile.db"):":memory:",reg),live=LiveService.career(db,reg);
-  const server=createServer(),channel=attachRealtime(server,db,live,!wholePackets),pool=[];
+  const server=createHttpServer(db,reg,live),channel=attachRealtime(server,db,live,!wholePackets),pool=[];
   const bail=new AbortController();
   const signal=AbortSignal.any([AbortSignal.timeout(90000),bail.signal]);
   const next=source=>once(source,"message",{signal}).then(([data])=>data);
@@ -487,13 +504,14 @@ async function profile(){
     serverTiming.enable(prefix+"-hitches.jsonl");
     capacity.start(db,1,prefix+"-capacity.jsonl");
     const baseline=await tick();
+    await channel.drained();
     capacity.sample(db,1);
     const start=Date.now();
     for(const child of pool)child.send({start,baseline,seconds});
     // One additional live tick lets the last staggered movement batch settle.
     for(let i=0;i<=seconds;i++)await tick();
+    await channel.drained();
     const window=capacity.sample(db,1);
-    await capacity.stop();
     const returning=rejoin?clients.filter(c=>c.employee).slice(-10).map(c=>c.i):undefined;
     const reports=await Promise.all(pool.map(child=>{child.send({frames:window.tick.samples,rejoin:returning});return next(child);}));
     const noPose=reports.flatMap(r=>r.noPose);
@@ -525,6 +543,7 @@ async function profile(){
       result.orders={ackMs:sample("orderMs"),entries:entries.n,confirmed:sum("confirmed")};
     }
     if(returning){
+      capacity.sample(db,1);
       let broadcasts=0;
       const count=id=>{if(id===shiftId)broadcasts++};
       live.on("snapshot",count);
@@ -537,18 +556,19 @@ async function profile(){
       }
       const departed=performance.now();
       const job=db.prepare("SELECT role_id FROM employments WHERE character_id=? AND restaurant_id=?");
-      for(const i of returning){
-        const {account}=accounts[i];
-        const roleId=job.get(account.characterId,house).role_id;
-        const response=live.join(account,shiftId,{kind:"employee",roleId});
-        assert.equal(response.roleId,roleId);
-      }
+      const roles=Object.fromEntries(returning.map(i=>[i,job.get(accounts[i].account.characterId,house).role_id]));
+      for(const status of await Promise.all(pool.map(child=>{child.send(roles);return next(child);})))assert.equal(status,"joined");
       const joined=performance.now();
       const resumed=await Promise.all(pool.map(child=>{child.send("resume");return next(child);}));
       live.off("snapshot",count);
+      const burst=capacity.sample(db,1);
       result.rejoin={workers:resumed.reduce((n,r)=>n+r.restored,0),broadcasts,
+        loopMaxMs:burst.loopMaxMs,loopP99Ms:burst.loopP99Ms,beforeLoopPeak:burst.beforeLoopPeak,admission:burst.publication.admission,
+        worstAdmissionStagesMs:burst.publication.worstAdmissionStagesMs,http:burst.http,
         departMs:round(departed-began),joinMs:round(joined-departed),subscribeMs:round(performance.now()-joined)};
       assert.equal(result.rejoin.workers,returning.length);
+      assert.equal(burst.publication.admission.samples,returning.length*2);
+      assert.equal(burst.bytes.failedRequests,0);
       assert.equal(staffCount.get(shiftId).n,fixture.staff);
       assert.ok(resumed.every(r=>!r.failures));
     }
@@ -562,6 +582,7 @@ async function profile(){
       assert.equal(result.orders.confirmed,fixture.roles.server);
     }
     assert.equal(window.tick.samples,seconds+1);
+    assert.equal(window.publication.superseded,0);
     assert.equal(result.failures,0);
     assert.equal(result.movement.sent,seconds*fixture.staff);
     assert.equal(result.movement.ackMs.samples,result.movement.sent);

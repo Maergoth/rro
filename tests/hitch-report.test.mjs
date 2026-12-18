@@ -12,6 +12,23 @@ function tempLogs(t){
 }
 const rows=(...events)=>events.map(r=>JSON.stringify(r)+"\n").join("");
 
+test("loop peaks use the window end, show nearby work and tolerate pre-instrumentation hosts",t=>{
+  const paths=tempLogs(t);
+  paths.capacity=paths.server+".capacity";
+  const window=(at,loopMaxMs)=>({event:"server.capacity",at:new Date(at).toISOString(),loopMaxMs});
+  writeFileSync(paths.capacity+".1",rows(window(900,700),window(1100,39.99),window(1200,40)));
+  writeFileSync(paths.capacity,rows({...window(1300,49.23),loopP99Ms:18.3,tick:{maxMs:19},
+    http:{samples:4,families:{"v1/world":{samples:4,maxMs:14}}},
+    beforeLoopPeak:[{job:"capture",durationMs:12,endedBeforeObservationMs:3}]
+  },window(1500,600))+"{");
+  const text=report({...paths,since:1000,until:1300});
+  assert.match(text,/2 of 3 windows reached 40 ms · 1 unreadable/);
+  assert.match(text,/peak 49.23 · p99 18.3 · tick 19.0/);
+  assert.match(text,/v1\/world × 4 \(max 14.0\)/);
+  assert.match(text,/capture 12.0 \(3.0 ms before\)/);
+  assert.doesNotMatch(text,/peak (600|700)/);
+});
+
 test("click times retain the actual worst breakdown across rotations and old hosts",t=>{
   const paths=tempLogs(t);
   const base={utc_ms:4200,total_ms:600,queue_ms:415,reply_ms:185,rejected:true,private:"do not print"};

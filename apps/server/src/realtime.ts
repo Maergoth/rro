@@ -8,6 +8,8 @@ import {playerError,reportFailure,type PlayerError} from "./server-errors.js";
 import {serverTiming} from "./server-timing.js";
 import {capacity} from "./capacity.js";
 import {gzipSync} from "node:zlib";
+import {transaction} from "./database.js";
+import {RoomDelivery} from "./room-delivery.js";
 import {StaffPackets} from "./staff-packets.js";
 import {RoomTraffic,diningRoom,dinerView} from "./room-traffic.js";
 
@@ -27,6 +29,8 @@ type SessionSocket = WebSocket & {
   roster?: boolean;
   dining?: boolean;
   diningRows?: boolean;
+  visitMenu?: boolean;
+  menuParty?: string;
   lookBatch?: boolean;
   poseKeys?: boolean;
   priorLayout?: string;
@@ -47,6 +51,14 @@ export function actionDeadline(issued:number,received:number) {
   // A packet which missed the grace period joins the oldest *open* window.
   const at=Math.max(received-INPUT_GRACE,issued);
   return (Math.floor(at/ACTION_MS)+1)*ACTION_MS+INPUT_GRACE;
+}
+
+// With a crowd, align cosmetic batches to the simulation clock. The first
+// slot leaves 70 ms for movement and the two room reads. The last leaves
+// 30 ms before the next tick. Only arm a timer when a head turn is waiting.
+export function crowdedLookDelay(now:number){
+  const interval=INPUT_INTERVAL/10;
+  return interval-((now-INPUT_GRACE+INPUT_INTERVAL+30)%interval);
 }
 
 function readMessage(text:string) {
@@ -150,13 +162,20 @@ function rejectInputs(packet:Pending,error:PlayerError,now:number){
 export function attachRealtime(server: HttpServer, db: Database, live: LiveService,shareStaff=true) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
   const rooms=new Map<string,RoomTraffic<SessionSocket>>();
+  const delivery=new RoomDelivery();
+  const viewer=db.prepare(`SELECT p.kind,p.role_id,p.duty_slot_id FROM sessions s
+    LEFT JOIN shift_presences p ON p.service_shift_id=? AND p.character_id=s.character_id AND p.left_at IS NULL
+    WHERE s.id=? AND s.account_id=? AND s.character_id=? AND s.expires_at>?`);
   function detach(socket:SessionSocket){
     const shift=socket.subscribedShiftId;
     if(!shift)return;
     const room=rooms.get(shift);
-    room?.leave(socket,socket.account!.characterId);
+    room?.leave(socket);
     if(!room?.members.size)rooms.delete(shift);
   }
+  // Leave retains the shift id until the close handler can release the
+  // station. An admission that failed while queued has no live membership.
+  const subscribed=(s:SessionSocket,shift:string)=>s.subscribedShiftId===shift && rooms.get(shift)?.members.has(s);
   wss.on("error",error=>reportFailure("ws.server",error));
   // A socket is bound to its original worker. An HTTP logout or switch must
   // invalidate a stale connection, even if another session rejoins this shift.
@@ -202,7 +221,7 @@ export function attachRealtime(server: HttpServer, db: Database, live: LiveServi
     else arm(shiftId,q,q.waiting.reduce((min,p)=>Math.min(min,p.due),Infinity));
     const packets=ready.filter(packet=>{
       const {socket}=packet;
-      if(socket.readyState!==WebSocket.OPEN || socket.subscribedShiftId!==shiftId)return false;
+      if(socket.readyState!==WebSocket.OPEN || !subscribed(socket,shiftId))return false;
       try {
         if(current(socket))return true;
         socket.close(4401,"Session changed");
@@ -237,7 +256,7 @@ export function attachRealtime(server: HttpServer, db: Database, live: LiveServi
   function queue(socket:SessionSocket,message:any,received:number) {
     const single=message.type==="command";
     const shiftId=socket.subscribedShiftId;
-    if(!shiftId || (!single && message.shiftId!==shiftId))
+    if(!shiftId || !subscribed(socket,shiftId) || (!single && message.shiftId!==shiftId))
       throw new ApiError(403,"Subscribe to this shift before sending inputs.");
     const commands=timedInputs(message,shiftId,received,socket.lastStamp??socket.enteredAt??received,!!socket.clocked&&!single);
     // Two consecutive 1 Hz batches can land in the same window. Keep the
@@ -280,10 +299,10 @@ export function attachRealtime(server: HttpServer, db: Database, live: LiveServi
       socket.isAlive = true;
       try {
         if(socket.account && !current(socket))socket.close(4401,"Session changed");
-        else if(socket.account && socket.subscribedShiftId)live.heartbeat(socket.account,socket.subscribedShiftId);
+        else if(socket.account && socket.subscribedShiftId && subscribed(socket,socket.subscribedShiftId))live.heartbeat(socket.account,socket.subscribedShiftId);
       } catch(error) { reportFailure("ws.heartbeat",error); }
     });
-    socket.on("message", (data) => {
+    socket.on("message", async (data) => {
       capacity.network("wsIn",Array.isArray(data)?data.reduce((n,b)=>n+b.length,0):data.byteLength);
       let operation="ws.message";
       try {
@@ -313,7 +332,8 @@ export function attachRealtime(server: HttpServer, db: Database, live: LiveServi
             ...(socket.clocked && Number.isSafeInteger(message.clientSentMs)?{clientSentMs:message.clientSentMs}:{}) });
           return;
         }
-        if(!current(socket))throw new ApiError(401,"Session changed. Rejoin with the selected character.");
+        // Cosmetic glances are validated together when they are relayed.
+        if(message.type!=="look" && !current(socket))throw new ApiError(401,"Session changed. Rejoin with the selected character.");
         if (message.type === "subscribe") {
           operation="ws.subscribe";
           const shiftId=typeof message.shiftId==="string"?message.shiftId:"";
@@ -335,13 +355,26 @@ export function attachRealtime(server: HttpServer, db: Database, live: LiveServi
           socket.liveLayout = message.liveLayout===true;
           socket.dining=message.dining===true && socket.gzip && socket.compact && socket.liveLayout && socket.roster;
           socket.diningRows=socket.dining && message.diningRows===true;
+          socket.visitMenu=socket.dining && message.visitMenu===true;
+          delete socket.menuParty;
           delete socket.priorLayout;
-          live.heartbeat(socket.account,shiftId);
-          const snapshot=live.snapshot(shiftId);
           let room=rooms.get(shiftId);
           if(!room)rooms.set(shiftId,room=new RoomTraffic());
-          room.join(socket,snapshot,socket.account.characterId,!!socket.lookBatch);
-          deliver(socket,live.view(snapshot,socket.account.characterId));
+          const member=room.reserve(socket),account=socket.account;
+          await live.admit(()=>{
+            if(socket.readyState!==WebSocket.OPEN || room.members.get(socket)!==member)return;
+            if(!current(socket))throw new ApiError(401,"Session changed. Rejoin with the selected character.");
+            if(!present.get(shiftId,account.characterId))throw new ApiError(403,"Join this shift before subscribing to its live state.");
+            live.heartbeat(account,shiftId);
+            const {frame,view}=live.arrivalView(shiftId,account.characterId);
+            room.join(socket,frame,account.characterId,!!socket.lookBatch);
+            deliver(socket,view);
+          }).catch(error=>{
+            // An admission refused while queued must not leave a phantom
+            // subscription blocking a later disconnect or replacement.
+            if(room.members.get(socket)===member)detach(socket);
+            throw error;
+          });
           return;
         }
         // A glance is visual only. It never moves a worker, takes a command
@@ -352,22 +385,27 @@ export function attachRealtime(server: HttpServer, db: Database, live: LiveServi
           const shiftId=socket.subscribedShiftId, characterId=socket.account.characterId;
           const {yaw,pitch}=message;
           if(!socket.look || !shiftId || shiftId!==message.shiftId ||
-            !Number.isFinite(yaw) || Math.abs(yaw)>3.142 || !Number.isFinite(pitch) || Math.abs(pitch)>Math.PI/2 ||
-            !present.get(shiftId,characterId))return;
+            !Number.isFinite(yaw) || Math.abs(yaw)>3.142 || !Number.isFinite(pitch) || Math.abs(pitch)>Math.PI/2)return;
           const room=rooms.get(shiftId);
           if(!room)return;
-          room.look(socket,[characterId,yaw,pitch],now,peer=>{
-            if(!peer.look || !peer.account || peer.readyState!==WebSocket.OPEN || peer.subscribedShiftId!==shiftId)return;
-            if(!current(peer)){peer.close(4401,"Session changed");return;}
-            const id=peer.account.characterId;
-            return present.get(shiftId,id)?id:undefined;
-          },(peer,angles,batch)=>{
+          const watchers=()=>{
+            const result=new Map<SessionSocket,string>(),at=Date.now();
+            for(const [peer,member] of room.members){
+              if(member.awaiting || !peer.look || !peer.account || peer.readyState!==WebSocket.OPEN || peer.subscribedShiftId!==shiftId)continue;
+              const id=peer.account.characterId;
+              const row=viewer.get(shiftId,peer.sessionId!,peer.account.id,id,at);
+              if(!row)peer.close(4401,"Session changed");
+              else if(row.kind)result.set(peer,id);
+            }
+            return result;
+          };
+          room.look(socket,[characterId,yaw,pitch],now,()=>room.members.size>=16?transaction(db,watchers):watchers(),(peer,angles,batch)=>{
             if(peer.bufferedAmount>=UPDATE_BACKLOG_BYTES)return;
             const poses=peer.poseKeys?room.poses(peer,angles):undefined;
             if(poses)transmit(peer,{type:"poses",shiftId,poses});
             else if(batch)transmit(peer,{type:"looks",shiftId,angles});
             else for(const [characterId,yaw,pitch] of angles)transmit(peer,{type:"look",shiftId,characterId,yaw,pitch});
-          });
+          },live.clockedTicks && room.members.size>=64?crowdedLookDelay(now):90);
           return;
         }
         if (message.type==="commands" || message.type==="command") {
@@ -414,65 +452,109 @@ export function attachRealtime(server: HttpServer, db: Database, live: LiveServi
   const snapshotListener = (shiftId: string, snapshot: Snapshot): void => {
     const room=rooms.get(shiftId);
     if(!room)return;
-    room.refresh(snapshot);
+    const start=performance.now();
+    delivery.cancel(shiftId);
     const floors=new Map<Snapshot["layout"],string>();
-    const staff=new Set(snapshot.presences.filter(p=>p.kind==="employee").map(p=>p.characterId));
-    const packets=shareStaff && staff.size>2?new StaffPackets():undefined;
-    const guests=new Set(snapshot.presences.filter(p=>p.kind==="guest").map(p=>p.characterId));
+    const audience=new Map(snapshot.presences.map(p=>[p.characterId,p]));
+    const packets=shareStaff && snapshot.presences.filter(p=>p.kind==="employee").length>2?new StaffPackets():undefined;
     let publicView:Snapshot|undefined;
     const shared=new Map<string,string|Buffer>();
-    subscribers(shiftId,"ws.snapshot",(socket,id)=>{
-      // A periodic view supersedes older views. Wait for a fresh tick
-      // before building it, so a skipped layout never enters priorLayout.
-      // Initial subscriptions, receipts and shift close still go directly.
-      if(socket.readyState!==WebSocket.OPEN)return;
+    const sliced=live.clockedTicks && room.members.size>=16;
+    const jobs:(()=>void)[]=[];
+    let refreshed=false;
+    const publish=(socket:SessionSocket,view:Snapshot,employee:boolean,dining:boolean,personal?:ReturnType<typeof dinerView>)=>{
+      if(!refreshed){
+        room.refresh(snapshot);
+        refreshed=true;
+      }
+      const projected=socket.roster?room.project(socket,view,socket.poseKeys):view;
+      if(!personal)delete socket.menuParty;
+      if(personal){
+        const packet=snapshotPacket(socket,projected,floors);
+        const rows=socket.diningRows?room.diningPatch(socket,view):undefined;
+        const key=("rosterRemoved" in projected?"delta":"full")+(rows?("base" in rows?"-rows":"-baseline"):"")+(socket.poseKeys?"-poses":"");
+        let common=shared.get(key);
+        if(!common){
+          const data=rows?{...packet.data,...rows}:packet.data;
+          common=snapshotBytes(serverTiming.encode({type:"dining",data}));
+          shared.set(key,common);
+        }
+        // Prepare both halves before sending either. Never yield between them.
+        const privateBytes=snapshotBytes(serverTiming.encode(personal));
+        sendBytes(socket,common);
+        sendBytes(socket,privateBytes);
+        if(socket.visitMenu && personal.data.visit)socket.menuParty=String(personal.data.visit.partyId);
+        else delete socket.menuParty;
+      }else if(dining){
+        // A new layout also replaces the full roster and its pose keys.
+        snapshotPacket(socket,view,floors);
+        if(socket.poseKeys)view.presences=room.keyedRoster();
+        transmit(socket,{type:"snapshot",data:view},true);
+      }else if(employee){
+        const packet=snapshotPacket(socket,projected,floors);
+        if(packets && socket.gzip && !packet.data.layout){
+          sendBytes(socket,packets.encode(packet.data,MAX_GZIP_BYTES));
+          return;
+        }
+        const json=serverTiming.encode(packet,"staffJson");
+        sendBytes(socket,socket.gzip?snapshotBytes(json,"staffGzip"):json);
+      }else deliver(socket,projected,floors);
+    };
+    function blocked(socket:SessionSocket){
+      if(socket.readyState!==WebSocket.OPEN)return true;
       const waiting=socket.bufferedAmount;
       capacity.beforeSnapshot(waiting);
-      if(waiting>=UPDATE_BACKLOG_BYTES){
-        capacity.network("backlogSkips",1);
-        return;
-      }
-      if(socket.dining && guests.has(id)){
-        publicView??=diningRoom(db,snapshot);
-        const projected=room.project(socket,publicView,socket.poseKeys);
-        const packet=snapshotPacket(socket,projected,floors);
-        if(!packet.data.layout){
-          // Encode both halves before sending either. This pair is contiguous
-          // on the ordered socket. A skipped tick gets the full roster again.
-          const rows=socket.diningRows?room.diningPatch(socket,publicView):undefined;
-          const key=("rosterRemoved" in projected?"delta":"full")+(rows?("base" in rows?"-rows":"-baseline"):"")+(socket.poseKeys?"-poses":"");
-          let common=shared.get(key);
-          if(!common){
-            const data=rows?{...packet.data,...rows}:packet.data;
-            common=snapshotBytes(serverTiming.encode({type:"dining",data}));
-            shared.set(key,common);
+      if(waiting<UPDATE_BACKLOG_BYTES)return false;
+      capacity.network("backlogSkips",1);
+      return true;
+    }
+    // All database reads for the frame run on this stack. Defer only the
+    // wire representation and delivery. A skipped socket must never advance
+    // its layout, pose or dining baseline.
+    const capture=()=>{
+      for(const [socket,member] of room.members){
+        if(member.awaiting || !socket.account || socket.subscribedShiftId!==shiftId || blocked(socket))continue;
+        try{
+          if(!sliced && !current(socket)){socket.close(4401,"Session changed");continue;}
+          const id=socket.account.characterId;
+          const presence=audience.get(id);
+          const employee=presence?.kind==="employee";
+          const dining=socket.dining && presence?.kind==="guest";
+          if(dining && !publicView){
+            publicView=diningRoom(db,snapshot);
+            snapshotPacket({compact:true,liveLayout:true},publicView,floors);
           }
-          const personal=snapshotBytes(serverTiming.encode(dinerView(live,snapshot,id)));
-          sendBytes(socket,common);
-          sendBytes(socket,personal);
-        }else{
-          // The full layout still needs the new pose keys and a complete
-          // roster, since it replaces the receiver's entire baseline.
-          const view=live.view(snapshot,id);
-          if(socket.poseKeys)view.presences=room.keyedRoster();
-          transmit(socket,{type:"snapshot",data:view},true);
-        }
-      }else{
-        const view=live.view(snapshot,id);
-        const projected=socket.roster?room.project(socket,view,socket.poseKeys):view;
-        if(staff.has(id)){
-          const packet=snapshotPacket(socket,projected,floors);
-          if(packets && socket.gzip && !packet.data.layout){
-            sendBytes(socket,packets.encode(packet.data,MAX_GZIP_BYTES));
-            return;
-          }
-          const json=serverTiming.encode(packet,"staffJson");
-          sendBytes(socket,socket.gzip?snapshotBytes(json,"staffGzip"):json);
-        }else deliver(socket,projected,floors);
+          const split=dining && socket.priorLayout===floors.get(publicView!.layout);
+          const personal=split?dinerView(live,snapshot,id,socket.menuParty):undefined;
+          const view=split?publicView!:live.view(snapshot,id);
+          const send=()=>{
+            if(sliced){
+              // A switch, resubscribe, changed duty or logout during a yield
+              // invalidates this recipient, including a same-room resubscribe.
+              if(room.members.get(socket)!==member || socket.subscribedShiftId!==shiftId || blocked(socket))return;
+              const now=viewer.get(shiftId,socket.sessionId!,socket.account!.id,id,Date.now());
+              if(!now){socket.close(4401,"Session changed");return;}
+              if((presence?.kind??null)!==now.kind || (presence?.roleId??null)!==now.role_id ||
+                 (presence?.dutySlotId??null)!==now.duty_slot_id)return;
+            }
+            publish(socket,view,employee,!!dining,personal);
+          };
+          if(sliced)jobs.push(()=>{
+            try{send();}catch(error){reportFailure("ws.snapshot",error);}
+          });
+          else send();
+        }catch(error){reportFailure("ws.snapshot",error);}
       }
-    });
+    };
+    if(sliced){
+      // One consistent SQLite read window. Recovery timers in a staff
+      // projection may finish here, so allow the same write as a solo view.
+      transaction(db,capture);
+      delivery.replace(shiftId,jobs,start);
+    }else capture();
   };
   const closedListener = (shiftId: string): void => {
+    delivery.cancel(shiftId);
     subscribers(shiftId,"ws.closed",(socket,id)=>transmit(socket,{type:"shift.closed",shiftId,pay:lastPay(db,shiftId,id)}));
     rooms.get(shiftId)?.close();
     rooms.delete(shiftId);
@@ -493,7 +575,9 @@ export function attachRealtime(server: HttpServer, db: Database, live: LiveServi
   heartbeat.unref?.();
 
   return {
+    drained:()=>delivery.drained(),
     close: () => new Promise<void>((resolve) => {
+      delivery.close();
       clearInterval(heartbeat);
       for(const room of rooms.values())room.close();
       rooms.clear();

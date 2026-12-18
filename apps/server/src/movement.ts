@@ -1,3 +1,4 @@
+import {prepareOnce} from "./statements.js";
 import type {ContentRegistry} from "./content.js";
 import {ranked} from "./equipment-ranks.js";
 import {diningCollision} from "./dining-tables.js";
@@ -167,6 +168,9 @@ export function walk(map:Collision,x:number,y:number,dx:number,dy:number,frames:
   return {x,y};
 }
 
+const activeSpills=prepareOnce("SELECT position_x AS x,position_y AS y FROM incidents WHERE service_shift_id=? AND incident_type='spill' AND state='active'");
+const saveStep=prepareOnce("UPDATE shift_presences SET position_x=?,position_y=?,direction_x=?,direction_y=?,last_seen_at=? WHERE service_shift_id=? AND character_id=? AND left_at IS NULL");
+
 type Waypoint=[sequence:number,x:number,y:number];
 type Progress={seq:number;remaining:number;at:number;momentum:number;hit?:Impact;path?:Waypoint[]};
 export class Movement {
@@ -228,7 +232,7 @@ export class Movement {
     const map={...baseMap};
     if(people)map.people=people;
     const worker=p.kind==="employee";
-    const puddles=people && worker?this.db.prepare("SELECT position_x AS x,position_y AS y FROM incidents WHERE service_shift_id=? AND incident_type='spill' AND state='active'").all(p.service_shift_id):[];
+    const puddles=people && worker?activeSpills(this.db).all(p.service_shift_id):[];
     let momentum=at-prev.at>1600?0:prev.momentum,hit:Impact|undefined;
     // The packet ends at "at". Only the gap preceding the accepted frames
     // was spent standing. A delayed packet cannot recover the same time twice.
@@ -292,7 +296,7 @@ export class Movement {
       exhausted=settleVitals(this.db,p.service_shift_id,p.character_id,at,v,energy-injury,cost+injury,hit?3:0);
     }
     const [dx,dy]=runs.at(-1);
-    this.db.prepare("UPDATE shift_presences SET position_x=?,position_y=?,direction_x=?,direction_y=?,last_seen_at=? WHERE service_shift_id=? AND character_id=? AND left_at IS NULL")
+    saveStep(this.db)
       .run(x,y,dx,dy,now,p.service_shift_id,p.character_id);
     waypoint(seq);
     this.progress.set(key,{seq,at,remaining:credit,momentum,path:path.slice(-24),...(hit || prev.hit?{hit:hit??prev.hit}:{})});

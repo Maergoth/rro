@@ -38,8 +38,11 @@ export function setLighting(db:Database,registry:ContentRegistry,house:string,wo
 function clearLine(x:number,y:number,place:Point,layout:any){
   // Test the segment against the wall edge in either direction. A player
   // can reach across a worktop but cannot work through a partition.
+  const left=Math.min(x,place.x)-1,right=Math.max(x,place.x);
+  const top=Math.min(y,place.y)-1,bottom=Math.max(y,place.y);
   for(const wall of layout.walls){
-    if(["door","arch","service-door"].includes(wall.openingType))continue;
+    if(wall.x<left || wall.x>right || wall.y<top || wall.y>bottom)continue;
+    if(wall.openingType==="door" || wall.openingType==="arch" || wall.openingType==="service-door")continue;
     const vertical=wall.edge==="east" || wall.edge==="west";
     const edge=(vertical?wall.x:wall.y)+Number(wall.edge==="east"||wall.edge==="south");
     const t=vertical?(edge-x)/(place.x-x):(edge-y)/(place.y-y);

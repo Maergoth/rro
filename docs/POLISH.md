@@ -10,9 +10,13 @@ Updated December 17, 2026. Start with the closest view that a player can reach. 
 - [x] Preview access, fit, stock, price and upkeep in the builder. Show which dishes depend on low protein stock.
 - [x] Add consent, turns, rematches and disconnect recovery to [online pool and darts](design/PARLOR.md).
 - [x] Check a [300-connection crowd](performance/ROOM-CAPACITY.md), reduce repeated packet work and cache unchanged rooms. Compare [paced arrivals with 256 simultaneous guests](performance/SERVICE-CAPACITY.md).
-- [ ] Investigate the remaining long event-loop pauses on disk under mixed movement, ordering and reconnection.
+- [x] Profile [disk-backed rooms](performance/ROOM-CAPACITY.md) under movement, ordering and reconnection. Split work across turns and measure delivery, input batches and cold arrivals independently.
+- [x] Record isolated server delays at 40 ms, trace recent work, and separate crowded-room head turns from the room reads. Repeat the staff and order tests with real reconnects. See [timing results](performance/ROOM-CAPACITY.md#timing-the-last-few-stalls).
+- [ ] Check the next play log for delays outside restaurant ticks. The old 121.7 ms sample predates HTTP route counts. Use `npm run perf:hitches` to identify request bursts and isolate a repeatable case.
+- [ ] Run a sustained mixed-room soak with overlapping writes, employees arriving during service and a slow receiver. Compare pauses over 40 ms with the worst input, read, delivery and reconnect timings. Check how often concurrent writes force a room rebuild.
+- [x] Show itemized food, shared starters, extra glasses, refusals and exact discounted shares on the terminal and handheld. Keep the same amounts through split payment.
 - [ ] Test substitutions and proactive refunds with a delivery en route. Preserve a guest’s original order time and never create a second charge.
-- [ ] Follow the [gameplay review](design/SYSTEMS_REVIEW.md) for kitchen transfers, seat-specific food charges and practice.
+- [ ] Follow the [gameplay review](design/SYSTEMS_REVIEW.md) for kitchen transfers, early split requests and practice.
 
 ## Service and travel playtest · December 17
 

@@ -9,10 +9,10 @@ import {createDatabase} from "../dist/server/database.js";
 import {LiveService} from "../dist/server/live-service.js";
 import {walk,collisionMap} from "../dist/server/movement.js";
 
-function open(t) {
+function open(t,walkToWork=false) {
   t.mock.timers.enable({apis:["Date"],now:Date.now()});
   const content=loadContent(),db=createDatabase(":memory:",content);
-  const live=new LiveService(db,content,1,1,false,true);
+  const live=new LiveService(db,content,1,1,false,true,walkToWork);
   t.after(()=>{live.stop();db.close()});
   const {account}=signup(db,content,{username:"input_crew",displayName:"Lee",email:"lee@example.invalid",password:randomUUID()+"Ab1!"});
   const house=db.prepare("SELECT id,region_id FROM restaurants WHERE is_npc=1 AND build_width>0 ORDER BY id LIMIT 1").get();
@@ -136,6 +136,31 @@ test("two delayed movement segments settling together retain their separate trav
   ]);
   assert.ok(Math.abs(stored.result.x-(burst.result.x-speed*75/60))<1e-6);
   assert.equal(extra.result.x,stored.result.x);
+});
+
+test("two walkers share a roster and the second hits the first at their new position",t=>{
+  const {content,db,account,house,input,live,shiftId}=open(t,true);
+  const {account:second}=signup(db,content,{username:"other_crew",displayName:"Kai",email:"kai@example.invalid",password:randomUUID()+"Ab1!"});
+  db.prepare("INSERT INTO employments(id,character_id,restaurant_id,region_id,role_id,hired_at) VALUES(?,?,?,?,?,?)")
+    .run(randomUUID(),second.characterId,house.id,house.region_id,"server",Date.now());
+  live.join(second,shiftId,{kind:"employee",roleId:"server"});
+  db.prepare("DELETE FROM object_instances WHERE restaurant_id=?").run(house.id);
+  db.prepare("DELETE FROM wall_edges WHERE restaurant_id=?").run(house.id);
+  db.prepare("UPDATE floor_cells SET walkable=1 WHERE restaurant_id=?").run(house.id);
+  const place=db.prepare("UPDATE shift_presences SET position_x=?,position_y=4.5 WHERE character_id=?");
+  place.run(2.5,account.characterId);
+  place.run(5.5,second.characterId);
+  const reads=t.mock.method(live,"people");
+  t.mock.timers.tick(1200);
+  const packet=(actor,dx,age)=>({account:actor,commands:[{
+    ...input("move",{seq:60,runs:[[dx,0,60]]},age),issuedAt:Date.now()-age
+  }]});
+  // Arrival order is deliberately the opposite of movement order.
+  const [[west],[east]]=live.resolveFrame(shiftId,[packet(second,-1,0),packet(account,1,10)],false);
+  assert.equal(reads.mock.callCount(),1);
+  assert.ok(east.result.x>4.4);
+  assert.ok(west.result.x-east.result.x>=.8-1e-8);
+  assert.ok(west.result.x>5.2);
 });
 
 test("shared collision covers both wall faces, openings, nonwalkable tiles, rotated furniture and diagonal sliding",()=>{

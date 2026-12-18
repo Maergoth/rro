@@ -100,13 +100,32 @@ export function assessAction(db:Database,task:Ticket,worker:string,context:Recor
 const scoredWork=prepareOnce(`SELECT history_json FROM service_tasks WHERE service_shift_id=?
     AND action_count>0 AND instr(history_json,?)>0 ORDER BY updated_at DESC,rowid DESC`);
 
+const shiftWork=prepareOnce(`SELECT history_json FROM service_tasks WHERE service_shift_id=?
+  AND action_count>0 AND instr(history_json,'"assessment"')>0 ORDER BY updated_at DESC,rowid DESC`);
+
+// A worker can help with a task that somebody else completes. Read each
+// history once per publication and group by the actual actor on each step.
+export function shiftAssessments(db:Database,shift:string){
+  const byWorker=new Map<string,Action[]>();
+  for(const row of shiftWork(db).all(shift)){
+    for(const action of (JSON.parse(String(row.history_json)) as Action[]).reverse()){
+      if(!action.characterId || !action.assessment)continue;
+      const steps=byWorker.get(action.characterId)??[];
+      steps.push(action);
+      byWorker.set(action.characterId,steps);
+    }
+  }
+  return byWorker;
+}
+
 // Rebuild a private summary on reconnect. No task context, active orders,
 // timing, inspection keys, guest traits or future phases leave the server.
-export function scorecard(db:Database,shift:string,worker:string){
-  const rows=scoredWork(db).all(shift,worker);
+export function scorecard(db:Database,shift:string,worker:string,published?:ReturnType<typeof shiftAssessments>){
+  const actions=published?published.get(worker)??[]:scoredWork(db).all(shift,worker)
+    .flatMap(row=>(JSON.parse(String(row.history_json)) as Action[]).reverse());
   let sum=0,count=0;
   const latest=new Map<string,{at:number,entry:Assessment}>();
-  for(const row of rows)for(const action of (JSON.parse(String(row.history_json)) as Action[]).reverse()){
+  for(const action of actions){
     if(action.characterId!==worker||!action.assessment)continue;
     const entry=action.assessment;
     count++;sum+=action.score;

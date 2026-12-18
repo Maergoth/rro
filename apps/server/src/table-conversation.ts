@@ -280,7 +280,17 @@ export function remainingDinnerSeats(db:Database,party:string,c:Context){
   person.courseSeats=person.courseSeats.filter(seat=>!seats.has(seat));
 }
 
+// Task deadlines need the exact spoken line, including the speaker and
+// cadence. Build the POS catalog only when someone needs the conversation.
+export function speechDuration(task:Task,c:Context){
+  return prepareSpeech(task,c).readMs;
+}
+
 export function talk(task:Task,c:Context){
+  return prepareSpeech(task,c).present();
+}
+
+function prepareSpeech(task:Task,c:Context){
   const person=c.guestVoice as Preferences;
   const withSide=c.withSide===true && task.activity_id==="server-seat-order";
   const part=(c.part==="starter" || c.part==="dessert" || c.part==="refill")?c.part:task.activity_id==="server-contextual-greeting"?(task.phase_index?"drink":"tone"):(task.phase_index && !withSide?"side":"main");
@@ -303,7 +313,6 @@ export function talk(task:Task,c:Context){
   const options=list.filter(o=>o.id===id || active.includes(o.id));
   const choices=hello?voices:options.map(o=>o.id==="tasting" && !person.board?.variations[o.id]?"Onion steak":customize(o,person.board).label);
   const ids=hello?choices.map(t=>t.toLowerCase()):options.map(o=>o.id);
-  const artIds=hello?[]:ids.map(id=>recipeItem(id,person.board)?.id??id);
   const answer=hello?person.favorite:ids.indexOf(id);
   const item=choices[answer]!;
   const hash=createHash("sha256").update("voice/"+task.id+"/"+part+"/"+index).digest();
@@ -357,21 +366,25 @@ export function talk(task:Task,c:Context){
   const stockVoice=person.speakers?.[index]??"m1";
   const voice=guestVoice(task.party_id,index,person.diners?.length??1,stockVoice);
   const {readMs,pauseMs,phraseGaps,punchlineEndMs}=guestCadence(spoken,voice,task.party_id??person.table,index);
-  const seen=!hello && (c.voiceReplay===true || c.deferredOrder===true);
-  const laughAtMs=punchlineEndMs && !seen?punchlineEndMs+100:0;
-  const menu=hello?[]:orderMenu(person,c,id,modifiers,sideId,sideDetails?.values);
-  const conversation={part,choices,ids,artIds,modifiers,menu,...(side?{withSide:true}:{}),prompt,
-    ...(!hello && courseSeats?{courseSeats,courseLine,courseLast:courseLine===courseSeats.length-1}:{}),
-    ...(hello?{greeting:greetingRound(person)}:{}),
-    ...(person.rapport!==undefined?{rapport:person.rapport}:{}),
-    ...(drink && c.verifyIds===true && (!person.plan?.opening || barRecipe(recipe?.id??"")?.alcoholic)?{verifyIds:true}:{}),
-    tone:person.tone===undefined?"":voices[person.tone]!,reaction,table:person.table,
-    ...(speaker?{speaker,diners:person.diners}:{}),voice,...(voice==="local"?{stockVoice}:{}),pauseMs,phraseGaps:seen?[]:phraseGaps,
-    line:seen?"":spoken,readMs,laughAtMs,laughWindowMs:1200,seen};
-  const sideRows=menu.filter(row=>row.category==="sides");
-  const sideIndex=sideRows.findIndex(row=>row.id===sideId);
-  const sideAnswer=side?[sideIndex,sideRows[sideIndex]!.modifiers.indexOf(sideDetails?.target??"As served")]:[];
-  return {conversation,answer,modifier,sideAnswer};
+  function present(){
+    const artIds=hello?[]:ids.map(id=>recipeItem(id,person.board)?.id??id);
+    const seen=!hello && (c.voiceReplay===true || c.deferredOrder===true);
+    const laughAtMs=punchlineEndMs && !seen?punchlineEndMs+100:0;
+    const menu=hello?[]:orderMenu(person,c,id,modifiers,sideId,sideDetails?.values);
+    const conversation={part,choices,ids,artIds,modifiers,menu,...(side?{withSide:true}:{}),prompt,
+      ...(!hello && courseSeats?{courseSeats,courseLine,courseLast:courseLine===courseSeats.length-1}:{}),
+      ...(hello?{greeting:greetingRound(person)}:{}),
+      ...(person.rapport!==undefined?{rapport:person.rapport}:{}),
+      ...(drink && c.verifyIds===true && (!person.plan?.opening || barRecipe(recipe?.id??"")?.alcoholic)?{verifyIds:true}:{}),
+      tone:person.tone===undefined?"":voices[person.tone]!,reaction,table:person.table,
+      ...(speaker?{speaker,diners:person.diners}:{}),voice,...(voice==="local"?{stockVoice}:{}),pauseMs,phraseGaps:seen?[]:phraseGaps,
+      line:seen?"":spoken,readMs,laughAtMs,laughWindowMs:1200,seen};
+    const sideRows=menu.filter(row=>row.category==="sides");
+    const sideIndex=sideRows.findIndex(row=>row.id===sideId);
+    const sideAnswer=side?[sideIndex,sideRows[sideIndex]!.modifiers.indexOf(sideDetails?.target??"As served")]:[];
+    return {conversation,answer,modifier,sideAnswer};
+  }
+  return {readMs,present};
 }
 
 export type Conversation=ReturnType<typeof talk>["conversation"];

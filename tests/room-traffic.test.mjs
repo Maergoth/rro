@@ -5,9 +5,11 @@ import {setTimeout as wait} from "node:timers/promises";
 import {createDatabase} from "../dist/server/database.js";
 import {loadContent} from "../dist/server/content.js";
 import {signup} from "../dist/server/auth.js";
-import {LiveService} from "../dist/server/live-service.js";
+import {LiveService,INPUT_GRACE} from "../dist/server/live-service.js";
+import {ApiError} from "../dist/server/types.js";
 import {Capacity,capacity} from "../dist/server/capacity.js";
-import {attachRealtime} from "../dist/server/realtime.js";
+import {attachRealtime,crowdedLookDelay} from "../dist/server/realtime.js";
+import {RoomAdmissions} from "../dist/server/room-delivery.js";
 import {StaffPackets} from "../dist/server/staff-packets.js";
 import {createServer} from "node:http";
 import {on,once} from "node:events";
@@ -99,7 +101,7 @@ test("snapshot differences recover after a skipped tick, a departure and a new s
   room.refresh(a);
   room.refresh(b);
   assert.equal(room.project(1,b),b);
-  room.leave(1,"A");
+  room.leave(1);
   room.join(1,a,"A",true);
   room.refresh(a);
   assert.equal(room.project(1,a),a);
@@ -158,12 +160,55 @@ test("glances coalesce, ignore departed senders and throttle guest motion only",
   const data=frame(employee("A"),employee("B"),{...employee("C"),kind:"guest"},employee("D"));
   const room=new RoomTraffic();
   for(const p of data.presences)room.join(p.characterId,data,p.characterId,true);
+  room.join("other",data,"D",true);
   const seen=[];
-  const glance=(id,x)=>room.look(id,[id,x,0],x*10,s=>s==="D"?undefined:s,(peer,angles)=>{if(peer==="A")seen.push(...angles);});
+  const watchers=()=>new Map([["A","A"],["B","B"],["C","C"],["other","D"]]);
+  const glance=(id,x)=>room.look(id,[id,x,0],x*10,watchers,(peer,angles)=>{if(peer==="A")seen.push(...angles);});
   for(const id of ["B","C","D"]){glance(id,1);glance(id,2);}
   await wait(140);
   assert.deepEqual(seen,[["B",2,0],["C",1,0]]);
   room.close();
+});
+
+test("crowded glances leave room for the tick and recheck membership before sending the newest angle",t=>{
+  for(let ms=0;ms<1000;ms++){
+    const delay=crowdedLookDelay(INPUT_GRACE+ms);
+    assert.ok(delay>0 && delay<=100);
+    assert.equal((ms+delay)%100,70);
+  }
+  t.mock.timers.enable({apis:["setTimeout","Date"],now:INPUT_GRACE+980});
+  const data=frame(employee("A"),employee("B"),employee("C"));
+  const room=new RoomTraffic(),seen=[];
+  const members=new Map([["A","A"],["B","B"],["C","C"]]);
+  for(const id of members.keys())room.join(id,data,id,true);
+  const glance=(id,yaw)=>room.look(id,[id,yaw,0],Date.now(),()=>members,(peer,angles)=>{
+    if(peer==="A")seen.push(...angles);
+  },crowdedLookDelay(Date.now()));
+  glance("B",1);
+  glance("C",1);
+  t.mock.timers.tick(40);
+  assert.deepEqual(seen,[]);
+  members.delete("C");
+  glance("B",2);
+  t.mock.timers.tick(50);
+  assert.deepEqual(seen,[["B",2,0]]);
+  room.close();
+});
+
+test("cold arrivals yield to input, isolate failures and stop before touching a closed database",async()=>{
+  const queue=new RoomAdmissions(),events=[];
+  const first=queue.enqueue(()=>{events.push("first");return 1;});
+  const second=queue.enqueue(()=>{events.push("second");throw new Error("left");});
+  const third=queue.enqueue(()=>{events.push("third");return 3;});
+  setImmediate(()=>events.push("input"));
+  assert.equal(await first,1);
+  await assert.rejects(second,/left/);
+  assert.equal(await third,3);
+  assert.deepEqual(events,["first","input","second","third"]);
+  const pending=queue.enqueue(()=>events.push("late"));
+  queue.stop();
+  await assert.rejects(pending,{status:503});
+  assert.ok(!events.includes("late"));
 });
 
 function diningPair(t){
@@ -195,6 +240,13 @@ test("the shared room omits private choices, receipts and messages while a real 
     const own=dinerView(live,state,id).data;
     const full=live.view(state,id);
     assert.deepEqual(own.visit,full.visit);
+    assert.ok(own.visit.menu.length);
+    const cached=dinerView(live,state,id,partyId).data.visit;
+    assert.equal(cached.reuseMenu,true);
+    assert.equal(cached.menu,undefined);
+    const {reuseMenu,...rest}=cached;
+    assert.deepEqual({...rest,menu:own.visit.menu},full.visit);
+    assert.deepEqual(dinerView(live,state,id,visitors.find(other=>other.id!==id).partyId).data.visit,full.visit);
     assert.deepEqual(own.social,full.social);
     assert.equal(own.visit.partyId,partyId);
     assert.deepEqual(own.parties.map(p=>p.id),[partyId]);
@@ -203,7 +255,43 @@ test("the shared room omits private choices, receipts and messages while a real 
   }
 });
 
-test("a slow dining socket keeps receipts and recovers privately while another receives continuous deltas",{timeout:12000},async t=>{
+test("crowded rooms use a fresh read after intervening writes and never hold a lock over a yield",t=>{
+  const {db,live,shift,visitors}=diningPair(t);
+  t.after(()=>{live.stop();db.close();});
+  t.mock.getter(live,"clockedTicks",()=>true);
+  const original=live.snapshot.bind(live);
+  const reads=t.mock.method(live,"snapshot",id=>{
+    const state=original(id);
+    for(let i=0;i<64;i++)state.presences.push({characterId:"watcher"+i,kind:"guest"});
+    return state;
+  });
+  const frames=[];
+  live.on("snapshot",(_,frame)=>frames.push(frame));
+  capacity.sample(db,1);
+  live.emitSnapshot(shift,true);
+  assert.equal(db.isTransaction,false);
+  assert.equal(frames.length,0);
+  live.emitSnapshot(shift,true);
+  assert.equal(reads.mock.callCount(),1);
+  assert.equal(frames.length,1);
+  live.emitSnapshot(shift,true);
+  db.prepare("UPDATE characters SET name=? WHERE id=?").run("New name",visitors[0].id);
+  live.emitSnapshot(shift,true);
+  assert.equal(reads.mock.callCount(),3);
+  assert.equal(frames[1].presences.find(p=>p.characterId===visitors[0].id).name,"New name");
+  const {resumed,rebuilt}=capacity.sample(db,1).publication;
+  assert.deepEqual([resumed,rebuilt],[2,1]);
+  assert.equal(capacity.sample(db,1).publication.resumed,0);
+  live.emitSnapshot(shift,true);
+  live.emitSnapshot(shift);
+  assert.equal(live.queuedFrames.size,0);
+  assert.equal(frames.length,3);
+  live.emitSnapshot(shift,true);
+  live.stop();
+  assert.equal(live.queuedFrames.size,0);
+});
+
+async function diningSockets(t,visitMenu=false){
   const {db,live,shift,visitors}=diningPair(t);
   const server=createServer(),channel=attachRealtime(server,db,live),sockets=[];
   t.after(async()=>{
@@ -229,9 +317,9 @@ test("a slow dining socket keeps receipts and recovers privately while another r
     await once(socket,"open");
     send({type:"auth",token:visitor.sessionToken});
     await read("ready");
-    send({type:"subscribe",shiftId:shift,dining:true,diningRows:true,gzip:true,compact:true,liveLayout:true,roster:true});
+    send({type:"subscribe",shiftId:shift,dining:true,diningRows:true,visitMenu,gzip:true,compact:true,liveLayout:true,roster:true});
     assert.equal((await read("snapshot")).data.visit.partyId,visitor.partyId);
-    return {send,read,async pair(){
+    return {socket,send,read,async pair(){
       const room=await read("dining"),personal=await read("diner");
       assert.equal(room.data.serverTime,personal.serverTime);
       assert.equal(personal.data.visit.partyId,visitor.partyId);
@@ -239,6 +327,56 @@ test("a slow dining socket keeps receipts and recovers privately while another r
       return {room:room.data,own:personal.data};
     }};
   };
+  return {db,live,shift,visitors,channel,connect};
+}
+
+test("a failed refresh cannot accept new commands until a new subscription succeeds",{timeout:6000},async t=>{
+  const {live,shift,visitors,connect}=await diningSockets(t);
+  const c=await connect(visitors[0]);
+  const fail=t.mock.method(live,"admit",async()=>{throw new ApiError(403,"Join this shift before subscribing to its live state.");});
+  c.send({type:"subscribe",shiftId:shift});
+  assert.match((await c.read("error")).error.message,/Join this shift/);
+  fail.mock.restore();
+  c.send({type:"command",id:randomUUID(),shiftId:shift,command:{id:randomUUID(),type:"guest.course",shiftId:shift}});
+  assert.match((await c.read("error")).error.message,/Subscribe to this shift/);
+  c.send({type:"subscribe",shiftId:shift});
+  assert.equal((await c.read("snapshot")).data.visit.partyId,visitors[0].partyId);
+});
+
+test("a queued room replaces unsent work, drops expired sessions and reuses only the delivered menu",{timeout:12000},async t=>{
+  const {db,live,shift,visitors,channel,connect}=await diningSockets(t,true);
+  t.mock.getter(live,"clockedTicks",()=>true);
+  const [first,...others]=await Promise.all(Array.from({length:16},(_,i)=>connect(visitors[i===0?0:1])));
+  live.emitSnapshot(shift);
+  await channel.drained();
+  for(const c of [first,...others]){
+    const pair=await c.pair();
+    assert.ok(pair.own.visit.menu.length);
+    assert.equal(pair.room.generation,1);
+  }
+  capacity.sample(db,1);
+  const closed=once(first.socket,"close");
+  let exposed=0;
+  first.socket.on("message",()=>exposed++);
+  live.emitSnapshot(shift);
+  live.emitSnapshot(shift);
+  db.prepare("DELETE FROM sessions WHERE character_id=?").run(visitors[0].id);
+  await channel.drained();
+  assert.equal((await closed)[0],4401);
+  assert.equal(exposed,0);
+  const stats=capacity.sample(db,1);
+  assert.equal(stats.publication.superseded,16);
+  for(const c of others){
+    const {own,room}=await c.pair();
+    assert.equal(room.base,1);
+    assert.equal(room.generation,2);
+    assert.equal(own.visit.menu,undefined);
+    assert.equal(own.visit.reuseMenu,true);
+  }
+});
+
+test("a slow dining socket keeps receipts and recovers privately while another receives continuous deltas",{timeout:12000},async t=>{
+  const {db,live,shift,visitors,connect}=await diningSockets(t);
   const [slow,other]=await Promise.all(visitors.map(connect));
   live.emitSnapshot(shift);
   for(const c of [slow,other])assert.equal((await c.pair()).room.generation,1);
@@ -292,6 +430,41 @@ test("arrivals preserve nearest-door order, skip occupied tiles and read furnitu
   assert.throws(()=>live.findSafeSpawn(house,"next"),{status:409});
 });
 
+test("a loop peak keeps only the preceding bounded work and clears it in the next window",t=>{
+  const db=createDatabase(":memory:",loadContent()),metrics=new Capacity();
+  t.after(()=>db.close());
+  let now=performance.now(),peak=0;
+  t.mock.method(performance,"now",()=>now);
+  Object.defineProperty(metrics.loop,"max",{get:()=>peak});
+  for(let i=0;i<12;i++){now+=2;metrics.publication("delivery",2,{send:2});}
+  now+=16;
+  metrics.inputBatch(16,{inputTask:16});
+  peak=41e6;
+  now+=8;
+  metrics.publication("looks",6,{send:6});
+  const first=metrics.sample(db,1);
+  assert.equal(first.beforeLoopPeak.length,10);
+  assert.deepEqual(first.beforeLoopPeak.at(-1),{job:"inputs",durationMs:16,endedBeforeObservationMs:2});
+  peak=0;
+  assert.deepEqual(metrics.sample(db,1).beforeLoopPeak,[]);
+});
+
+test("HTTP bursts show only fixed route families and never retain a private URL",t=>{
+  const db=createDatabase(":memory:",loadContent()),metrics=new Capacity();
+  t.after(()=>db.close());
+  let peak=0;
+  Object.defineProperty(metrics.loop,"max",{get:()=>peak});
+  metrics.http(14,200,0,"/v1/housing/private-id/visit");
+  metrics.http(1,404,0,"/v1/housing-private-id");
+  metrics.http(21,200,0,"/v1/housing?token=private-id");
+  peak=55e6;
+  const first=metrics.sample(db,1);
+  assert.deepEqual(first.http.families,{"v1/housing":{samples:2,maxMs:21},other:{samples:1,maxMs:1}});
+  assert.deepEqual(first.beforeLoopPeak.map(row=>row.job),["http v1/housing","http other","http v1/housing"]);
+  assert.doesNotMatch(JSON.stringify(first),/private-id|token/);
+  assert.deepEqual(metrics.sample(db,1).http.families,{});
+});
+
 test("capacity windows flag degraded service without retaining accounts or prior samples",t=>{
   const reg=loadContent(),db=createDatabase(":memory:",reg);
   t.after(()=>db.close());
@@ -306,7 +479,16 @@ test("capacity windows flag degraded service without retaining accounts or prior
   metrics.http(600,503,25);
   metrics.receipt(false,1234);
   metrics.receipt(false,255,true);
-  metrics.inputBatch(13.5);
+  metrics.inputBatch(13.5,{inputDining:12.5,inputs:1});
+  metrics.inputBatch(7,{inputTask:7});
+  metrics.publication("admission",23,{paths:10,view:13});
+  metrics.publication("admission",13,{view:13});
+  metrics.publication("capture",13,{snapshot:7,view:6});
+  metrics.publication("looks",9,{looks:5,send:4});
+  metrics.publication("delivery",5,{send:4});
+  metrics.publication("delivery",2,{send:1});
+  metrics.delivered(29);
+  metrics.supersede(7);
   metrics.network("wsOut",16384);
   metrics.network("backlogSkips",1);
   const first=metrics.sample(db,1);
@@ -315,6 +497,16 @@ test("capacity windows flag degraded service without retaining accounts or prior
   assert.equal(first.receiptMs.actions.p95Ms,1234);
   assert.equal(first.receiptMs.quickActions.p95Ms,255);
   assert.equal(first.inputBatchMs.maxMs,13.5);
+  assert.deepEqual(first.worstInputStagesMs,{inputDining:12.5,inputs:1});
+  assert.deepEqual(first.publication.worstAdmissionStagesMs,{paths:10,view:13});
+  assert.equal(first.publication.capture.maxMs,13);
+  assert.equal(first.publication.slice.samples,2);
+  assert.equal(first.publication.stageTotalsMs.send,9);
+  assert.equal(first.publication.looks.maxMs,9);
+  assert.deepEqual(first.publication.worstCaptureStagesMs,{snapshot:7,view:6});
+  assert.equal(first.publication.toLastSend.maxMs,29);
+  assert.equal(first.publication.superseded,7);
+  assert.ok(first.flags.includes("slow-publication"));
   assert.ok(first.flags.includes("slow-actions"));
   assert.equal(first.maxBufferedBeforeSnapshot,1048576);
   assert.deepEqual(first.tick.worstTickStagesMs,{view:180,compress:34});
@@ -326,6 +518,19 @@ test("capacity windows flag degraded service without retaining accounts or prior
   assert.equal(first.bytes.wsOut,16384);
   const next=metrics.sample(db,1);
   assert.equal(next.tick.samples,0);
+  assert.equal(next.publication.slice.samples,0);
+  assert.equal(next.publication.looks.samples,0);
+  assert.deepEqual(next.publication.worstCaptureStagesMs,{});
+  assert.deepEqual(next.publication.worstAdmissionStagesMs,{});
+  assert.deepEqual(next.worstInputStagesMs,{});
+  assert.ok(!next.flags.includes("isolated-stall"));
+  metrics.inputBatch(40,{inputDining:40});
+  const isolated=metrics.sample(db,1);
+  assert.ok(isolated.flags.includes("isolated-stall"));
+  assert.ok(!isolated.flags.includes("event-loop-stall"));
+  assert.equal(next.publication.superseded,0);
+  assert.deepEqual(next.publication.stageTotalsMs,{});
+  assert.ok(!next.flags.includes("slow-publication"));
   assert.equal(next.inputBatchMs.samples,0);
   assert.equal(next.receiptMs.quickActions.samples,0);
   assert.ok(!next.flags.includes("slow-actions"));

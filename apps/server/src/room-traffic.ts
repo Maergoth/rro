@@ -1,6 +1,8 @@
 import type {Database,Snapshot} from "./types.js";
 import type {LiveService} from "./live-service.js";
 import {forObserver} from "./perception.js";
+import {serverTiming} from "./server-timing.js";
+import {reportFailure} from "./server-errors.js";
 
 // Derive this once from the raw frame, never from a subscriber's view.
 // Use the ordinary visibility filters with no worker identity, then retain
@@ -23,19 +25,23 @@ export function diningRoom(db:Database,frame:Snapshot):Snapshot{
     parties:visible.parties,tasks};
 }
 
-// Never cache this projection. Each guest receives their complete party,
-// personal requests, order window, wallet and messages on a separate frame.
-export function dinerView(live:LiveService,frame:Snapshot,id:string){
+// Only the menu can carry over, and only for this socket's own party.
+// Rebuild the choices, order window, wallet and messages every time.
+export function dinerView(live:LiveService,frame:Snapshot,id:string,knownMenu?:string){
   const own=frame.parties.filter(p=>p.guestCharacterId===id);
   const ownTasks=own.length?frame.tasks.filter(t=>own.some(p=>p.id===t.partyId)):[];
-  const {parties,tasks,social,visit}=live.view({...frame,parties:own,tasks:ownTasks},id,"dinerView");
+  const {parties,tasks,social,visit}=live.view({...frame,parties:own,tasks:ownTasks},id,"dinerView",knownMenu);
+  if(knownMenu && visit?.partyId===knownMenu){
+    delete visit.menu;
+    visit.reuseMenu=true;
+  }
   return {type:"diner",shiftId:frame.shift.id,serverTime:frame.serverTime,data:{parties,tasks,social,visit}};
 }
 
 type Location={id:string,x:number,y:number,guest:boolean,seated:boolean};
 type Angle=[id:string,yaw:number,pitch:number];
 type Roster=Map<string,{row:Record<string,unknown>,appearance:string,motion:string,key:number}>;
-type State={kind:string;generation?:number;diningGeneration?:number;batch:boolean;lastLook:number};
+type State={kind:string;generation?:number;diningGeneration?:number;batch:boolean;lastLook:number;awaiting?:boolean};
 const reach=14;
 
 // A seated guest's movement row may refer to the aisle. Use the actual table while
@@ -88,7 +94,7 @@ export class RoomTraffic<T> {
   readonly members=new Map<T,State>();
   private coordinates:Location[]=[];
   private nearby:Map<string,string[]>|undefined;
-  private pending=new Map<string,Angle>();
+  private pending=new Map<T,Angle>();
   private roster:Roster=new Map();
   private nextKey=1;
   private keyedChanges:Record<string,unknown>[]=[];
@@ -174,40 +180,60 @@ export class RoomTraffic<T> {
     state.diningGeneration=generation;
     return incremental?{generation,base:generation-1,...this.diningRows!.changes}:{generation};
   }
+  // Reserve the replacement socket immediately so a closing connection
+  // cannot release its station. It receives no deltas before its baseline.
+  reserve(peer:T){
+    this.pending.delete(peer);
+    const state:State={kind:"",batch:false,lastLook:-Infinity,awaiting:true};
+    this.members.set(peer,state);
+    return state;
+  }
   join(peer:T,frame:Snapshot,id:string,batch:boolean){
+    this.pending.delete(peer);
     this.coordinates=occupants(frame);
     this.nearby=undefined;
     this.members.set(peer,{kind:String(frame.presences.find(p=>p.characterId===id)?.kind),batch,lastLook:-Infinity});
   }
 
-  look(peer:T,angle:Angle,now:number,active:(peer:T)=>string|undefined,send:(peer:T,data:Angle[],batch:boolean)=>void){
+  look(peer:T,angle:Angle,now:number,active:()=>Map<T,string>,send:(peer:T,data:Angle[],batch:boolean)=>void,
+       delayMs=90){
     const source=this.members.get(peer);
-    if(!source || (source.kind==="guest" && now-source.lastLook<400))return;
+    if(!source || source.awaiting || (source.kind==="guest" && now-source.lastLook<400))return;
     source.lastLook=now;
-    this.pending.set(angle[0],angle);
+    this.pending.delete(peer);
+    this.pending.set(peer,angle);
     if(this.timer)return;
     this.timer=setTimeout(()=>{
       this.timer=undefined;
-      const watchers=new Map<T,string>(),valid=new Set<string>();
-      for(const socket of this.members.keys()){
-        const id=active(socket);
-        if(id){watchers.set(socket,id);valid.add(id);}
+      try{
+        serverTiming.measure("looks",()=>{
+          // Bind each angle to the actual sending connection. A second
+          // login as the same character cannot validate a revoked sender.
+          const watchers=active(),angles=new Map<string,Angle>();
+          for(const [socket,value] of this.pending){
+            if(watchers.get(socket)===value[0])angles.set(value[0],value);
+          }
+          if(!angles.size)return;
+          this.nearby??=sightLines(this.coordinates);
+          for(const [socket,id] of watchers){
+            const changes:Angle[]=[];
+            for(const target of this.nearby.get(id)??[]){
+              const value=angles.get(target);
+              if(value)changes.push(value);
+            }
+            if(changes.length)send(socket,changes,this.members.get(socket)!.batch);
+          }
+        });
+      }catch(error){
+        reportFailure("ws.looks",error);
+      }finally{
+        this.pending.clear();
       }
-      this.nearby??=sightLines(this.coordinates);
-      for(const [socket,id] of watchers){
-        const changes:Angle[]=[];
-        for(const target of this.nearby.get(id)??[]){
-          const value=this.pending.get(target);
-          if(value && valid.has(target))changes.push(value);
-        }
-        if(changes.length)send(socket,changes,this.members.get(socket)!.batch);
-      }
-      this.pending.clear();
-    },90);
+    },delayMs);
     this.timer.unref();
   }
-  leave(peer:T,id:string){
-    this.pending.delete(id);
+  leave(peer:T){
+    this.pending.delete(peer);
     this.members.delete(peer);
     if(!this.members.size)this.close();
   }

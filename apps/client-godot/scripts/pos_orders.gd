@@ -97,19 +97,34 @@ func _receipt(party:String,bill:Dictionary,settle:String) -> void:
 	add_child(slip)
 	slip.add_child(strip)
 	var ink:=Color("173747")
-	_line(strip,"PRINTED CHECK" if printed else "OPEN CHECK",Color("197365"),15,302)
-	if bill.get("lines"):
+	var seats:Array=bill.get("seatCents",[])
+	var by_seat:bool=seats.size()>1 and round_state.get("by_seat",false)
+	var title:="PRINTED CHECK" if printed else "OPEN CHECK"
+	if seats.size()>1:
+		var heading:=HBoxContainer.new()
+		strip.add_child(heading)
+		var caption:=_line(heading,title,Color("197365"),15,172)
+		caption.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+		_action(heading,"Items" if by_seat else "By seat",_toggle_shares)
+	else:_line(strip,title,Color("197365"),15,302)
+	if by_seat:
+		for index in seats.size():
+			_line(strip,"Seat %d     $%.2f"%[index+1,int(seats[index])/100.],ink,16,302)
+	elif bill.get("lines"):
 		_line(strip,"Meal cover     $%.2f"%(bill.coverCents/100.),ink,16,302)
 		for entry in bill.lines:
 			var amount:="Included" if not entry.totalCents else "+$%.2f"%(entry.totalCents/100.)
 			var prefix:="Seat %d · "%int(entry.seat) if entry.has("seat") else "%d × "%int(entry.quantity)
+			if entry.get("shared",false):prefix="Table · "
 			_line(strip,"%s%s    %s"%[prefix,entry.label,amount],ink,15,302)
 			if entry.get("refunded",false):_line(strip,"    Refunded",Color("9b4826"),14,302)
-			if entry.get("modifier") and entry.modifier!="As served":_line(strip,"    "+entry.modifier,Color("516674"),14,302)
+			if entry.get("modifier") and entry.modifier!="As served" and entry.modifier!="Seat %d"%int(entry.get("seat",0)):
+				_line(strip,"    "+entry.modifier,Color("516674"),14,302)
 	elif bill.creditCents or bill.discountCents:
 		_line(strip,"Subtotal     $%.2f"%((total+bill.creditCents+bill.discountCents)/100.),ink,16,302)
-	if bill.creditCents:_line(strip,"Credits     −$%.2f"%(bill.creditCents/100.),ink,16,302)
-	if bill.percent:_line(strip,"Discount %d%%     −$%.2f"%[int(bill.percent),bill.discountCents/100.],Color("197365"),16,302)
+	if not by_seat:
+		if bill.creditCents:_line(strip,"Credits     −$%.2f"%(bill.creditCents/100.),ink,16,302)
+		if bill.percent:_line(strip,"Discount %d%%     −$%.2f"%[int(bill.percent),bill.discountCents/100.],Color("197365"),16,302)
 	_line(strip,"Total     $%.2f"%(total/100.),ink,22,302)
 	var actions:=HBoxContainer.new()
 	add_child(actions)
@@ -127,6 +142,10 @@ func _receipt(party:String,bill:Dictionary,settle:String) -> void:
 			var btn:=_action(opts,"%d%%  −$%.2f"%[percent,cents/100.],check_action.emit.bind(party,"discount",percent,total))
 			btn.disabled=cents==0
 			btn.tooltip_text="Apply once. The guests can gain up to %d happiness."%int(percent*.4)
+
+func _toggle_shares() -> void:
+	round_state.by_seat=not round_state.get("by_seat",false)
+	_show_table(_selected)
 
 func _enter_order(task_id:String,party:String) -> void:
 	# A joined party can be opened from any of its map labels. Carry over

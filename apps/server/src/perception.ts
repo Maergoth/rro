@@ -49,8 +49,7 @@ export function recipeForClient({senseRoll, ...recipe}:Challenge) {
 export type StaffRows={redacted?:Snapshot["parties"];checked?:Snapshot["parties"]};
 
 // Keep the authoritative simulation snapshot intact, including on HTTP join.
-export function forObserver(db:Database, state:Snapshot, id:string, rows?:StaffRows):Snapshot {
-  const learned = ranks(db,id);
+export function forObserver(db:Database, state:Snapshot, id:string, rows?:StaffRows, learned=ranks(db,id)):Snapshot {
   const now = state.serverTime;
   const shared=rows && !state.parties.some(p=>p.guestCharacterId===id)?rows:undefined;
   const parties = shared?.redacted??state.parties.map((p:any) => {

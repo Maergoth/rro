@@ -52,8 +52,20 @@ func _initialize() -> void:
 	assert(delta.parties[0].order.is_empty() and delta.parties[1].id=="fresh")
 	assert(delta.dutySlots[0].id=="s" and not delta.has("social") and not delta.has("visit"))
 	assert(base.parties[0].order.drink=="tea" and base.parties[1].id=="other")
+	var quote:={"partyId":"A","menu":[{"id":"tea","priceCents":250}],"balance":500,"stage":"drink"}
+	var personal:={"shiftId":"house","serverTime":9002,"data":{"parties":[],"tasks":[],"visit":quote}}
+	var fresh:={"shift":{"id":"house"},"serverTime":9002,"parties":[],"tasks":[]}
+	assert(c._merge_dining(fresh.duplicate(),personal))
+	personal.data.visit={"partyId":"B","reuseMenu":true}
+	assert(not c._merge_dining(fresh.duplicate(),personal))
+	personal.data.visit={"partyId":"A","reuseMenu":true,"balance":250,"stage":"waiting"}
+	assert(c._merge_dining(fresh,personal))
+	assert(fresh.visit.menu==quote.menu and fresh.visit.balance==250 and fresh.visit.stage=="waiting")
+	assert(not fresh.visit.has("reuseMenu"))
 	c.subscribe("house")
-	assert(c.dining_rows.is_empty())
+	assert(c.dining_rows.is_empty() and c.visit_menu.is_empty())
+	personal.data.visit={"partyId":"A","reuseMenu":true}
+	assert(not c._merge_dining(fresh,personal))
 	c.free()
 	print("Dining stream passed • gzip, roster baseline, move, departure, private party, stale pair, resync")
 	quit()

@@ -1,3 +1,4 @@
+import {prepareOnce} from "./statements.js";
 import type {Database} from "./types.js";
 
 // At bankruptcy the last set of restrictions stays in force. Earnings
@@ -34,8 +35,10 @@ export function hardship(weeks:number){
   return week>=stages.length?{...state,active:[...state.active,"Bankruptcy"],next:""}:state;
 }
 
+const accountHardship=prepareOnce(`SELECT w.broke_weeks FROM characters c
+    JOIN account_wallets w ON w.account_id=c.account_id WHERE c.id=?`);
+
 export function characterHardship(db:Database,id:string){
-  const row=db.prepare(`SELECT w.broke_weeks FROM characters c
-    JOIN account_wallets w ON w.account_id=c.account_id WHERE c.id=?`).get(id);
+  const row=accountHardship(db).get(id);
   return hardship(Number(row?.broke_weeks??0));
 }

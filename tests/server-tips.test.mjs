@@ -8,6 +8,7 @@ import {signup,addCharacter} from "../dist/server/auth.js";
 import {loadContent} from "../dist/server/content.js";
 import {createDatabase,transaction} from "../dist/server/database.js";
 import {LiveService} from "../dist/server/live-service.js";
+import {scorecard,shiftAssessments} from "../dist/server/work-assessment.js";
 import {jobReview} from "../dist/server/npc-jobs.js";
 import {lastPay} from "../dist/server/payroll.js";
 import {ensureResidence} from "../dist/server/housing.js";
@@ -220,6 +221,9 @@ test("the greeter keeps the tip through a beverage handoff and disconnect",t=>{
     assert.match(result.assessment.subject,/T\d+ · Service/);
   }
   const report=who=>live.view(live.snapshot(shift),who.characterId).scorecard;
+  const assessments=shiftAssessments(db,shift);
+  for(const who of [a,b])assert.deepEqual(scorecard(db,shift,who.characterId,assessments),report(who));
+  assert.equal(assessments.has(sibling.characterId),false);
   assert.equal(report(a).count,4);
   assert.equal(report(b).count,1);
   assert.equal(report(sibling),undefined);

@@ -1,3 +1,4 @@
+import {prepareOnce} from "./statements.js";
 import type {ContentRegistry} from "./content.js";
 import {handsBusy,near} from "./floor-work.js";
 import {dishPitModel} from "./dish-machine.js";
@@ -23,10 +24,13 @@ export function clockInHands(db:Database,shift:string,worker:string,at:number){
   db.prepare("INSERT OR IGNORE INTO shift_hygiene(shift_id,worker,clean_at) VALUES(?,?,?)").run(shift,worker,at);
 }
 
+const workerHygiene=prepareOnce("SELECT * FROM shift_hygiene WHERE shift_id=? AND worker=?");
+const stopWash=prepareOnce("UPDATE shift_hygiene SET washing_until=0 WHERE shift_id=? AND worker=? AND washing_until>?");
+
 // A completed wash is a timestamp. No polling writes, personal countdown
 // thread or client-side 'done' message. A late snapshot cannot extend it.
 function condition(db:Database,shift:string,worker:string,at:number,clockIn=false){
-  const row=db.prepare("SELECT * FROM shift_hygiene WHERE shift_id=? AND worker=?").get(shift,worker);
+  const row=workerHygiene(db).get(shift,worker);
   if(!row && clockIn)clockInHands(db,shift,worker,at);
   const until=Number(row?.washing_until??0);
   const washed=until>0 && at>=until;
@@ -45,7 +49,7 @@ export function hands(db:Database,shift:string,worker:string,at:number,clockIn=f
 }
 
 export function interruptWash(db:Database,shift:string,worker:string,at:number){
-  db.prepare("UPDATE shift_hygiene SET washing_until=0 WHERE shift_id=? AND worker=? AND washing_until>?")
+  stopWash(db)
     .run(shift,worker,at);
 }
 

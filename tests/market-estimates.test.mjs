@@ -34,7 +34,15 @@ test("only serving restaurants draw up to three nearest idle NPCs each, without 
   open(db,first.id);
   // Compare actual furniture, menu and other heavyweight reads to live-only allocation.
   const queries=[];
-  const tracked={prepare(sql){if(/object_instances|restaurant_plots|restaurant_menus|service_tasks|parties/.test(sql))queries.push(sql);return db.prepare(sql);}};
+  // Count executions, including reads that reuse a prepared statement.
+  const tracked={prepare(sql){
+    const stmt=db.prepare(sql);
+    if(!/object_instances|restaurant_plots|restaurant_menus|service_tasks|parties/.test(sql))return stmt;
+    return Object.fromEntries(["get","all","iterate"].map(method=>[method,(...args)=>{
+      queries.push(sql);
+      return stmt[method](...args);
+    }]));
+  }};
   const plain=regionalMarket(tracked,reg,region,now);
   const reads=queries.splice(0);
   assert.deepEqual(plain.places.map(p=>p.id),[first.id]);

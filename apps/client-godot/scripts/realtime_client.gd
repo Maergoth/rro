@@ -39,6 +39,8 @@ var last_layout: Dictionary = {}
 var roster:Dictionary={}
 var pose_keys:Dictionary={}
 var dining_rows:Dictionary={}
+var menu_party:=""
+var visit_menu:Array=[]
 var awaiting_baseline:=false
 
 # Large snapshots spend several milliseconds in UTF-8 conversion and JSON.
@@ -98,12 +100,13 @@ func subscribe(shift_id: String) -> void:
 	subscribed_shift_id = shift_id
 	dining=null
 	dining_rows={}
+	_clear_visit_menu()
 	pose_keys.clear()
 	roster.clear()
 	last_layout={}
 	awaiting_baseline=true
 	if authenticated:
-		send_message({"type":"subscribe","shiftId":shift_id,"compact":true,"liveLayout":true,"gzip":true,"roster":true,"poseKeys":true,"dining":true,"diningRows":true})
+		send_message({"type":"subscribe","shiftId":shift_id,"compact":true,"liveLayout":true,"gzip":true,"roster":true,"poseKeys":true,"dining":true,"diningRows":true,"visitMenu":true})
 
 # Drain stale changes while waiting for the new room. Replies still take
 # their usual path, including those already queued before the refresh.
@@ -130,12 +133,26 @@ func _restore_dining_rows(room:Dictionary) -> bool:
 	room.erase("generation")
 	return true
 
+func _clear_visit_menu() -> void:
+	menu_party=""
+	visit_menu=[]
+
 # A shared room and a private course are sent consecutively. Never show a
 # half-updated meal or inherit a balance, message or order from a prior tick.
 func _merge_dining(room:Dictionary,personal:Dictionary) -> bool:
 	if room.shift.id!=personal.shiftId or room.serverTime!=personal.serverTime or room.shift.id!=subscribed_shift_id:
 		return false
 	if not _restore_dining_rows(room):return false
+	var visit:Dictionary=personal.data.get("visit",{})
+	if visit.get("reuseMenu",false):
+		if menu_party.is_empty() or visit.get("partyId")!=menu_party:return false
+		visit.erase("reuseMenu")
+		visit.menu=visit_menu
+	elif visit.has("menu") and visit.has("partyId"):
+		menu_party=visit.partyId
+		visit_menu=visit.menu
+	else:
+		_clear_visit_menu()
 	for key in ["parties","tasks"]:
 		var own:Dictionary={}
 		for row in personal.data[key]:own[row.id]=row
@@ -324,6 +341,7 @@ func close() -> void:
 	last_layout={}
 	dining=null
 	dining_rows={}
+	_clear_visit_menu()
 	awaiting_baseline=false
 	roster.clear()
 	pose_keys.clear()
@@ -427,6 +445,7 @@ func _process(_delta: float) -> void:
 					size+=packet.raw.size()
 					state_data=packet.message.data
 				elif state_data.has("shift") and state_data.shift.id!=subscribed_shift_id:continue
+				else:_clear_visit_menu()
 				dining=null
 				if not _restore_people(state_data):
 					_refresh_room()

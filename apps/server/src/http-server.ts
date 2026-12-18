@@ -38,7 +38,7 @@ import type { LiveService } from "./live-service.js";
 import { ApiError, type AuthenticatedAccount, type Database } from "./types.js";
 import {playerError} from "./server-errors.js";
 import {serverTiming} from "./server-timing.js";
-import {capacity} from "./capacity.js";
+import {capacity,httpFamily} from "./capacity.js";
 
 const MAX_BODY_BYTES = 256 * 1024;
 
@@ -204,11 +204,14 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
       const {account,sessionId}=authenticateSession(db,bearer(req));
       // A character can be switched or deleted while a request is arriving.
       // Never apply a queued action to a retired character or its replacement.
-      async function readBody(request:IncomingMessage,limit=MAX_BODY_BYTES){
-        const body=await parseBody(request,limit);
-        const current=authenticateSession(db,bearer(request));
+      function verifyCharacter(){
+        const current=authenticateSession(db,bearer(req));
         if(current.sessionId!==sessionId||current.account.characterId!==account.characterId)
           throw new ApiError(409,"Your character changed. Reopen this screen.");
+      }
+      async function readBody(request:IncomingMessage,limit=MAX_BODY_BYTES){
+        const body=await parseBody(request,limit);
+        verifyCharacter();
         return body;
       }
       if(method==="GET" && url.pathname==="/v1/characters")return send(res,200,roster(db,registry,account));
@@ -499,11 +502,22 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
       match = url.pathname.match(/^\/v1\/shifts\/([^/]+)\/snapshot$/);
       if (method === "GET" && match) {
         const shiftId=decodeURIComponent(match[1]!);
-        live.heartbeat(account,shiftId);
-        return send(res,200,live.view(live.snapshot(shiftId),account.characterId));
+        return await live.admit(()=>{
+          if(res.destroyed)return;
+          verifyCharacter();
+          live.heartbeat(account,shiftId);
+          send(res,200,live.arrivalView(shiftId,account.characterId).view);
+        });
       }
       match = url.pathname.match(/^\/v1\/shifts\/([^/]+)\/join$/);
-      if (method === "POST" && match) return send(res, 200, live.join(account, decodeURIComponent(match[1]!), await readBody(req)));
+      if (method === "POST" && match){
+        const shiftId=decodeURIComponent(match[1]!),body=await parseBody(req);
+        return await live.admit(()=>{
+          if(res.destroyed)return;
+          verifyCharacter();
+          send(res,200,live.join(account,shiftId,body));
+        });
+      }
       match = url.pathname.match(/^\/v1\/shifts\/([^/]+)\/leave$/);
       if (method === "POST" && match) {
         const id=decodeURIComponent(match[1]!);
@@ -514,13 +528,12 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
       throw new ApiError(404, "API route not found.");
     } catch (error) {
       // Only use a known route family. URLs may contain private IDs or tokens.
-      const route=/^\/(health|v1\/(?:auth|bootstrap|characters?|restaurants|shifts|content|world|housing|commute|exterior|rehearsal))(?=\/|\?|$)/.exec(req.url??"");
       const method=["GET","POST","PUT","DELETE","PATCH"].includes(req.method??"")?req.method:"other";
-      const failure=playerError("http "+method+" "+(route?.[1]??"other"),error,requestId);
+      const failure=playerError("http "+method+" "+httpFamily(req.url),error,requestId);
       if(res.headersSent)return res.destroy();
       send(res,failure.status,{error:{...failure,requestId}});
     } finally {
-      capacity.http(performance.now()-started,res.statusCode,Number(req.headers["content-length"]));
+      capacity.http(performance.now()-started,res.statusCode,Number(req.headers["content-length"]),req.url);
     }
   });
 }

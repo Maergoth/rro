@@ -1,9 +1,9 @@
 import {capacity,appendDiagnostic} from "./capacity.js";
 import type {Snapshot} from "./types.js";
 
-type Stage="tick"|"inputs"|"stores"|"movement"|"shifts"|"service"|"npc"|"arrivals"|"ecology"|
-  "inputMove"|"inputClaim"|"inputTask"|"inputKitchen"|"inputTable"|"inputBar"|"inputFloor"|"inputOther"|
-  "broadcast"|"snapshot"|"layout"|"paths"|"view"|"dinerView"|"layoutJson"|"packetJson"|"staffJson"|"compress"|"staffGzip"|"send";
+type Stage="tick"|"inputs"|"looks"|"admission"|"stores"|"movement"|"shifts"|"service"|"npc"|"arrivals"|"ecology"|
+  "inputMove"|"inputClaim"|"inputTask"|"inputKitchen"|"inputTable"|"inputBar"|"inputFloor"|"inputDining"|"inputOther"|
+  "broadcast"|"capture"|"delivery"|"snapshot"|"layout"|"paths"|"view"|"dinerView"|"layoutJson"|"packetJson"|"staffJson"|"compress"|"staffGzip"|"send";
 type Span={stage:Stage;at:number;ms:Partial<Record<Stage,number>>;
   inputCount:number;maxInputMs:number;
   snapshots:number;maxGuests:number;maxWorkers:number;maxTasks:number;maxPacketChars:number};
@@ -17,6 +17,7 @@ function inputStage(type:string):Stage {
   if(type.startsWith("table."))return "inputTable";
   if(type.startsWith("bar."))return "inputBar";
   if(type.startsWith("floor."))return "inputFloor";
+  if(type.startsWith("guest."))return "inputDining";
   return "inputOther";
 }
 
@@ -93,7 +94,8 @@ export class ServerTiming {
       this.current=undefined;
       const elapsed=span.at-at;
       if(stage==="tick")capacity.tick(elapsed,lateMs,span.ms);
-      if(stage==="inputs")capacity.inputBatch(elapsed);
+      if(stage==="capture" || stage==="delivery" || stage==="looks" || stage==="admission")capacity.publication(stage,elapsed,span.ms);
+      if(stage==="inputs")capacity.inputBatch(elapsed,span.ms);
       if(elapsed>=40 || lateMs>=75 || (span.ms.npc??0)>=25 || (span.ms.packetJson??0)+(span.ms.staffJson??0)+(span.ms.layoutJson??0)>=20){
         if(this.writing || at<this.next)this.skipped++;
         else {

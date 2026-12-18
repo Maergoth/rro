@@ -6,7 +6,7 @@ import {createDatabase} from "../dist/server/database.js";
 import {loadContent} from "../dist/server/content.js";
 import {foundRestaurant} from "../dist/server/layout-service.js";
 import {checkCents} from "../dist/server/server-tips.js";
-import {openChecks,posAdjustment} from "../dist/server/pos-checks.js";
+import {changeCheck,openChecks,paymentContext,posAdjustment} from "../dist/server/pos-checks.js";
 import {ITEM_WAIT_MS} from "../dist/server/order-refusals.js";
 import {ServiceAfterPrep} from "./serving.mjs";
 
@@ -48,6 +48,39 @@ function dinner(t){
   const meal={seatPlan:{targets:[2,3],seats,sides:["Fries","Salad"]},orderedAt:Date.now(),course:1,courses:1,targetSeconds:600};
   return {live,db,party,shift,meal,item,ring,read,bill,state,records,run};
 }
+
+test("a partial handoff waives only the missing seat's quoted meal and cover on a mixed tray",t=>{
+  const {db,party,shift,item,meal,ring,run,bill,records}=dinner(t);
+  const cover=bill()/4;
+  const order=(seat,cents,label)=>({at:Date.now(),order:{posEntry:true,label,seat,quantity:1,unitCents:cents,totalCents:cents}});
+  const main=ring({part:"main",dinnerTray:1},2,500);
+  const starter=ring({part:"starter"},1,403);
+  const history=db.prepare("UPDATE service_tasks SET history_json=? WHERE id=?");
+  history.run(JSON.stringify([order(2,275,"Salmon"),order(3,740,"Steak")]),main);
+  history.run(JSON.stringify([order(1,403,"Nachos")]),starter);
+  const check=()=>openChecks(db,shift).find(c=>c.partyId===party);
+  const before=check();
+  assert.deepEqual(before.seatCents,[cover+101,cover+101+275,cover+101+740,cover+100]);
+  assert.equal(before.lines.find(l=>l.label==="Nachos").shared,true);
+  const worker=db.prepare("SELECT character_id FROM shift_presences WHERE service_shift_id=? AND kind='employee'").get(shift).character_id;
+  const receipt=(action,totalCents)=>changeCheck(db,shift,worker,{partyId:party,action,totalCents,percent:10},Date.now());
+  receipt("print",before.totalCents);
+  item(serve,{...meal,quantity:2,dinnerTray:1,handedOut:[2,0]},"claimed",1);
+  run(ITEM_WAIT_MS);
+  run(1000);
+  assert.deepEqual(records().map(r=>r.seat),[3]);
+  const after=check();
+  assert.equal(after.printedAt,null);
+  assert.equal(after.creditCents,cover+740);
+  assert.deepEqual(after.lines.filter(l=>l.refunded).map(l=>l.seat),[3]);
+  assert.deepEqual(after.seatCents,[cover+101,cover+101+275,101,cover+100]);
+  assert.throws(()=>receipt("discount",before.totalCents),/updated check/);
+  receipt("discount",after.totalCents);
+  const discounted=check(),shares=discounted.seatCents;
+  assert.deepEqual(paymentContext(db,party).checkSeatCents,shares);
+  assert.equal(shares.reduce((n,c)=>n+c,0),discounted.totalCents);
+  shares.forEach((c,i)=>assert.ok(Math.abs(c-after.seatCents[i]*discounted.totalCents/after.totalCents)<1));
+});
 
 test("a partial POS refund removes the original seat's supplement once and settles only delivered portions",t=>{
   const {db,party,shift,meal,item,ring,bill,run}=dinner(t);

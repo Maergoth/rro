@@ -92,6 +92,7 @@ test("only an owner can repair worn and broken furniture with audited treasury s
     db.prepare("UPDATE object_instances SET state = 'worn', wear = 55 WHERE id = ?").run(wornPlacement.id);
 
     const damaged = getFurnitureEffects(db, registry, founded.id);
+    assert.deepEqual(getLayout(db,registry,founded.id,false).furnitureEffects,damaged);
     assert.equal(damaged.inventory.brokenCount, 1);
     assert.equal(damaged.inventory.wornCount, 2);
     assert.throws(() => repairObject(db, registry, outsider.account, founded.id, brokenPlacement.id), (error) => error.status === 403);
@@ -179,6 +180,8 @@ test("a tabletop fitting follows its parent and applies its ratings and upkeep o
   assert.throws(()=>fit(sku,false,original.objects.find(o=>o.definitionId==="range").id),/clear tabletop/);
   const next=fit(sku);
   const effect=next.furnitureEffects,base=original.furnitureEffects;
+  assert.deepEqual(effect,getFurnitureEffects(db,reg,id));
+  assert.deepEqual(getLayout(db,reg,id,false).furnitureEffects,effect);
   const v=next.tableOptions.find(opt=>opt.sku===sku);
   assert.equal(next.treasuryCents,original.treasuryCents-v.priceCents);
   assert.equal(effect.inventory.upkeepCentsPerShift,base.inventory.upkeepCentsPerShift+v.upkeepCents);

@@ -1,3 +1,4 @@
+import {prepareOnce} from "./statements.js";
 import {newId,transaction} from "./database.js";
 import {deliverySeating} from "./kitchen-tickets.js";
 import {recipeItem} from "./menu-board.js";
@@ -189,10 +190,7 @@ function refuse(db:Database,rows:Row[],now:number,hooks:Hooks){
   if(row.state!=="deferred")hooks.resume(row,{...c,drinkOnly:drink,deliverGlass:false,refused:true,droppedWithoutReplacement:true});
 }
 
-// Indexed by the original order clock. An item can outlive many task ids,
-// pan operators, and remakes. Never restart its wait at pickup or plating.
-export function expireItems(db:Database,now:number,onlyShift:string|undefined,hooks:Hooks){
-  const due=db.prepare(`SELECT t.*,p.size,p.party_kind,p.special_guest,o.guest_voice,
+const overdueItems=prepareOnce(`SELECT t.*,p.size,p.party_kind,p.special_guest,o.guest_voice,
     1700+11*r.demand+coalesce(o.price_delta,0) cover,
     coalesce(json_extract(t.context_json,'$.originalOrderedAt'),json_extract(t.context_json,'$.drinkOrderedAt'),
       json_extract(t.context_json,'$.calledAt'),json_extract(t.context_json,'$.orderedAt'),t.created_at) start
@@ -205,7 +203,12 @@ export function expireItems(db:Database,now:number,onlyShift:string|undefined,ho
       AND p.state NOT IN ('departed','walked-out') AND (? IS NULL OR t.service_shift_id=?)
       AND t.activity_id IN ('cook-knife-prep','cook-heat-control','chef-plate-inspection',
         'server-delivery-seat-match','server-beverage-discovery','server-seat-order','server-contextual-greeting')
-    ORDER BY start,t.rowid`).all(now-ITEM_WAIT_MS,onlyShift??null,onlyShift??null) as unknown as Row[];
+    ORDER BY start,t.rowid`);
+
+// Indexed by the original order clock. An item can outlive many task ids,
+// pan operators, and remakes. Never restart its wait at pickup or plating.
+export function expireItems(db:Database,now:number,onlyShift:string|undefined,hooks:Hooks){
+  const due=overdueItems(db).all(now-ITEM_WAIT_MS,onlyShift??null,onlyShift??null) as unknown as Row[];
   if(!due.length)return;
   const groups=new Map<string,Row[]>();
   for(const r of due){

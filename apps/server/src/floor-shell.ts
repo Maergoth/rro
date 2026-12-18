@@ -12,6 +12,7 @@ export function readShell(db:Database,id:string){
 
 type Shell=ReturnType<typeof readShell> & {
   revision?:string;
+  arrivals?:{x:number;y:number}[];
   physical?:{fixtures:string,registry:ContentRegistry,plan:ReturnType<typeof recoveryLayout>};
 };
 const rooms=new WeakMap<Database,Map<string,Shell>>();
@@ -57,6 +58,26 @@ export function serviceShell(db:Database,id:string):Shell{
   if(floors.size>=12)floors.delete(floors.keys().next().value!);
   floors.set(id,shell);
   return shell;
+}
+
+// Preserve nearest-opening order with ties in floor row order. The shell
+// revision changes on edits to doors or walkability, including rollbacks.
+export function entryCells(db:Database,id:string){
+  const shell=serviceShell(db,id);
+  if(shell.arrivals)return shell.arrivals;
+  const doors=shell.walls.filter(w=>["door","service-door","arch"].includes(String(w.openingType)))
+    .map(w=>({x:Number(w.x),y:Number(w.y)}));
+  if(!doors.length)doors.push({x:0,y:0});
+  const cells=[];
+  for(const cell of shell.cells){
+    if(!cell.walkable)continue;
+    const x=Number(cell.x),y=Number(cell.y);
+    let distance=Infinity;
+    for(const door of doors)distance=Math.min(distance,Math.abs(x-door.x)+Math.abs(y-door.y));
+    cells.push({x:x+.5,y:y+.5,distance});
+  }
+  shell.arrivals=cells.sort((a,b)=>a.distance-b.distance);
+  return shell.arrivals;
 }
 
 // Collision and work stations must agree on the cold room and loading pad.

@@ -37,10 +37,18 @@ const gap=(a:Point,b:Point)=>(a.x-b.x)**2+(a.y-b.y)**2;
 function aisles(map:Collision,entry:Partial<Point>,pad:Floor["dumpster"]){
   const {width,height,cells,boxes}=map;
   const graph=new Map<number,Node>();
+  // Mark only tile centres strictly inside each footprint. A fractional
+  // edge through a centre leaves it walkable, just like player collision.
+  const blocked=new Uint8Array(width*height);
+  for(const b of boxes){
+    const left=Math.max(0,Math.floor(b[0]!+.5)),right=Math.min(width,Math.ceil(b[2]!-.5));
+    const top=Math.max(0,Math.floor(b[1]!+.5)),bottom=Math.min(height,Math.ceil(b[3]!-.5));
+    if(right<=left)continue;
+    for(let y=top;y<bottom;y++)blocked.fill(1,y*width+left,y*width+right);
+  }
   for(let i=0;i<width*height;i++){
-    const x=i%width+.5,y=Math.floor(i/width)+.5;
-    if((cells[i]!&16) || boxes.some(b=>x>b[0]! && x<b[2]! && y>b[1]! && y<b[3]!))continue;
-    graph.set(i,{x,y,edges:[]});
+    if((cells[i]!&16) || blocked[i])continue;
+    graph.set(i,{x:i%width+.5,y:Math.floor(i/width)+.5,edges:[]});
   }
   for(const [i,p] of graph){
     const link=(j:number,out:number,back:number)=>{
@@ -174,13 +182,21 @@ function approaches(state:State,target:Target,layout:Floor){
   const prior=state.approaches.get(key);
   if(prior)return prior;
   const open=new Map<number,number>();
-  for(const [i,p] of state.graph){
-    if(gap(p,target)>target.reach**2)continue;
-    if(layout.walls && !near({position_x:p.x,position_y:p.y},{...target,label:target.stop},layout))continue;
+  const {width,height}=layout.collision!;
+  const stop={...target,label:target.stop};
+  const consider=(i:number)=>{
+    const p=state.graph.get(i);
+    if(!p || gap(p,target)>target.reach**2)return;
+    if(layout.walls && !near({position_x:p.x,position_y:p.y},stop,layout))return;
     // When the desk backs onto a corner, take the inner post. Parking
     // in the mouth of a one-tile aisle makes both positions inaccessible.
     open.set(i,stationCost(p,target,i,state.entry)+(host?p.edges.length*.01:0));
-  }
+  };
+  // Preserve row-major tie order, including the two service-door steps.
+  const left=Math.max(0,Math.floor(target.x-target.reach)),right=Math.min(width-1,Math.floor(target.x+target.reach));
+  const top=Math.max(0,Math.floor(target.y-target.reach)),bottom=Math.min(height-1,Math.floor(target.y+target.reach));
+  for(let y=top;y<=bottom;y++)for(let x=left;x<=right;x++)consider(y*width+x);
+  if(layout.dumpster){consider(width*height+1);consider(width*height+2);}
   // Bound cache growth on long shifts with changing spill locations.
   if(state.approaches.size>=256)state.approaches.clear();
   state.approaches.set(key,open);
@@ -207,7 +223,10 @@ function advance(state:State,slot:Slot,target:Target,occupied:Set<number>,cleara
   let best=-1,cost=Infinity,canReach=false;
   // Initial placement can use any connected free square. Once in the room a
   // worker must walk one cardinal edge at a time, including while yielding.
-  for(const i of start===undefined?graph.keys():via.keys()){
+  // A legal post below the out-of-range penalty always beats an aisle.
+  // Fall back to the connected floor only when all such posts are busy.
+  const initial=minimum<1000?open:graph;
+  for(const i of start===undefined?initial.keys():via.keys()){
     const p=graph.get(i)!;
     const d=clearance.get(i)??Infinity;
     if(occupied.has(i) || (d<.9**2 && i!==start))continue;

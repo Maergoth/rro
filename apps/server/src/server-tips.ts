@@ -65,10 +65,10 @@ export function tipRecipients(db:Database,frame:Snapshot) {
   }
   return leads;
 }
-export function labelServerTickets(db:Database,frame:Snapshot,view:Snapshot) {
+export function labelServerTickets(db:Database,frame:Snapshot,view:Snapshot,recipients=()=>tipRecipients(db,frame)) {
   const tickets=view.tasks.filter(t=>t.ownerRoleId==="server" && t.partyId);
   if(!tickets.length)return;
-  const leads=tipRecipients(db,frame);
+  const leads=recipients();
   for(const task of tickets){
     const lead=leads.get(String(task.partyId));
     task.context={...task.context as object,assignedServerId:lead?.workerId??null,serverName:lead?.name??null};

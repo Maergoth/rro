@@ -257,8 +257,20 @@ func _test_pos() -> void:
 	controls._show_table(["T1"])
 	assert(controls.find_children("*","Button",true,false).filter(func(b):return "Sold out" in b.text)[0].disabled)
 	data.posChecks[0].canOrderBar=false
+	data.posChecks[0].seatCents=[1150,850]
+	data.posChecks[0].coverCents=1500
+	data.posChecks[0].lines=[{"label":"Steak","quantity":1,"seat":1.0,"totalCents":300},
+		{"label":"Nachos","quantity":1,"shared":true,"totalCents":200},
+		{"label":"Tea","quantity":1,"seat":2.0,"modifier":"Seat 2","totalCents":0}]
 	controls._show_table(["T1"])
 	assert(controls.find_children("*","Button",true,false).all(func(b):return b.text!="Bar round"))
+	var has_line:=func(prefix:String):return controls.find_children("*","Label",true,false).any(func(l):return l.text.begins_with(prefix))
+	assert(has_line.call("Seat 1 · Steak") and has_line.call("Table · Nachos") and has_line.call("Seat 2 · Tea"))
+	assert(not has_line.call("    Seat 2"))
+	controls.find_children("*","Button",true,false).filter(func(b):return b.text=="By seat")[0].pressed.emit()
+	assert(has_line.call("Seat 1     $11.50") and has_line.call("Seat 2     $8.50") and has_line.call("Total     $20.00"))
+	controls.find_children("*","Button",true,false).filter(func(b):return b.text=="Items")[0].pressed.emit()
+	assert(has_line.call("Seat 1 · Steak"))
 	controls.queue_free()
 	plan.queue_free()
 	var payment=preload("res://scripts/table_service.gd").new()

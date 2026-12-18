@@ -51,7 +51,36 @@ export function actionReport(path,since=-Infinity,until=Infinity){
   ].join("\n");
 }
 
-export function report({client,server,actions=join(dirname(client),"action-latency.jsonl"),since=-Infinity,until=Infinity}){
+function capacityReport(path,since,until){
+  const {events,skipped}=readLogs(path,r=>r?.event==="server.capacity" && stamp(Date.parse(r.at)) && positive(r.loopMaxMs));
+  // A capacity row timestamps the end of a window. It cannot pinpoint a
+  // particular client frame or identify the exact time of the worst delay.
+  const windows=events.filter(r=>Date.parse(r.at)>=since && Date.parse(r.at)<=until);
+  if(!windows.length)return [];
+  const slow=windows.filter(r=>r.loopMaxMs>=40).sort((a,b)=>b.loopMaxMs-a.loopMaxMs);
+  const lines=["\nEvent loop · "+slow.length+" of "+windows.length+" windows reached 40 ms · "+skipped+" unreadable rows"];
+  if(!slow.length)return lines;
+  lines.push("Worst windows · timestamps mark the window end · nearby work may fall outside the stall");
+  for(const r of slow.slice(0,3)){
+    const jobs={tick:r.tick?.maxMs,inputs:r.inputBatchMs?.maxMs,http:r.http?.maxMs};
+    for(const k of ["capture","slice","looks","admission"])jobs[k]=r.publication?.[k]?.maxMs;
+    lines.push(utc(Date.parse(r.at))+"  peak "+r.loopMaxMs.toFixed(2)+" · p99 "+fmt(r.loopP99Ms)+" · "+longest(jobs,3));
+    if(r.http?.samples>0){
+      const counts=Object.entries(r.http.families??{}).filter(([,v])=>positive(v?.samples))
+        .sort(([,a],[,b])=>b.samples-a.samples).slice(0,3).map(([name,v])=>name+" × "+v.samples+" (max "+fmt(v.maxMs)+")");
+      lines.push("  HTTP requests "+r.http.samples+(counts.length?" · "+counts.join(", "):""));
+    }
+    if(Array.isArray(r.beforeLoopPeak)){
+      const trail=r.beforeLoopPeak.filter(j=>positive(j?.durationMs) && positive(j.endedBeforeObservationMs))
+        .slice(-5).map(j=>j.job+" "+fmt(j.durationMs)+" ("+fmt(j.endedBeforeObservationMs)+" ms before)");
+      if(trail.length)lines.push("  Before observation · "+trail.join(", "));
+    }
+  }
+  return lines;
+}
+
+export function report({client,server,actions=join(dirname(client),"action-latency.jsonl"),
+  capacity=join(dirname(server),"server-capacity.jsonl"),since=-Infinity,until=Infinity}){
   const frames=readLogs(client,r=>stamp(r?.utc_ms) && positive(r.frame_ms));
   const ticks=readLogs(server,r=>stamp(r?.startMs) && positive(r.durationMs));
   const recorded=frames.events.filter(f=>f.utc_ms>=since && f.utc_ms<=until);
@@ -82,6 +111,7 @@ export function report({client,server,actions=join(dirname(client),"action-laten
   if(!work.length)lines.push("No matching server samples in "+server);
   const responses=actionReport(actions,since,until);
   if(responses)lines.push("\n"+responses);
+  lines.push(...capacityReport(capacity,since,until));
   if(focused.length)lines.push("\nLongest focused frames · latest viewport CPU/GPU times may lag");
   for(const [i,f] of focused.slice(0,10).entries()){
     const scene=f.scene??{},applied=f.calls?.snapshot_total>0;
@@ -110,6 +140,7 @@ if(process.argv[1] && resolve(process.argv[1])===import.meta.filename){
   const {values}=parseArgs({options:{
     client:{type:"string",default:join(process.env.APPDATA??".","Godot","app_userdata","Rush & Revenue Online","logs","frame-hitches.jsonl")},
     server:{type:"string",default:join("run","logs","server-hitches.jsonl")},
+    capacity:{type:"string"},
     actions:{type:"string"},
     since:{type:"string"},until:{type:"string"}
   }});

@@ -24,7 +24,8 @@ Updated December 17, 2026. Start at the [shift handoff](SHIFT_HANDOFF.md) for ve
 - [Per-seat orders](FOH_AUDIT.md) now reach the bar and drink station independently. The first check keeps the spoken request, entered choice, modifier, price, seat, original time and server handoff. An existing shared visit stays valid. In the nine-person test eight guests were served and only the missing wine was credited.
 - [Restaurant equipment](CAREER_AUDIT.md) shows routes, working sides, fit, capacity, price and upkeep before purchase. Protein orders identify affected menu items. The office bar page lists waiting drinks, quantities and inbound stock.
 - [Service measurements](../performance/SERVICE-CAPACITY.md) cover a café, a paced opening and 256 simultaneous arrivals. A full rail and a growing heat queue were the clearest bottlenecks in the forced fill. Coworkers combine compatible pours and trays. A sustained bar backlog across parties now slows new walk-ins.
-- [Online pool and darts](PARLOR.md) have turn handoff, consent, spectators, rematches and recovery on disconnect. [Crowd tests](../performance/ROOM-CAPACITY.md) still show server stalls beyond the warning threshold.
+- The terminal and handheld show each diner’s share alongside the itemized check. The refusal path preserves the actual quoted price even when two plates on a tray cost different amounts. Compare the [receipt tests](../../tests/order-refusals.test.mjs) and [split checks](FOH_AUDIT.md).
+- [Online pool and darts](PARLOR.md) have turn handoff, consent, spectators, rematches and recovery on disconnect. [Crowd tests](../performance/ROOM-CAPACITY.md) measure simulation, publication, employee input and reconnect pauses separately.
 
 ## Next work, in order
 

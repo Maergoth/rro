@@ -70,7 +70,7 @@ test("an ordinary table keeps its original work budget even alongside a first-pe
 
 // Exercise the boundary between a charged personal order and physical trays
 // without waiting through other tables' real grill clocks in every edge case.
-function readyDinner(t,size){
+function tableForDinner(t,size){
   const {db,live,account,shift,view,venue}=restaurant(t);
   const {partyId}=live.join(account,shift,{kind:"guest",dineIn:true,partySize:size});
   db.prepare("UPDATE dining_visits SET stage='main' WHERE party_id=?").run(partyId);
@@ -78,7 +78,31 @@ function readyDinner(t,size){
   for(let i=0;i<50 && !visit().takingOrder;i++)t.mock.timers.tick(1000);
   assert.ok(visit().takingOrder);
   const {revision,balance}=visit();
-  live.handleCommand(account,{id:randomUUID(),type:"guest.course",shiftId:shift,payload:{partyId,revision,course:"main",id:"house"}});
+  const command={id:randomUUID(),type:"guest.course",shiftId:shift,payload:{partyId,revision,course:"main",id:"house"}};
+  return {db,live,account,shift,view,venue,partyId,visit,balance,command};
+}
+
+test("a lost receipt write rolls back the meal, charge and work before a safe retry",t=>{
+  const {db,live,account,partyId,visit,balance,command}=tableForDinner(t,1);
+  const tasks=()=>db.prepare("SELECT COUNT(*) AS n FROM service_tasks WHERE party_id=?").get(partyId).n;
+  const initial=tasks();
+  db.exec(`CREATE TEMP TRIGGER reject_receipt BEFORE INSERT ON command_log
+    BEGIN SELECT RAISE(ABORT,'receipt failed'); END`);
+  assert.throws(()=>live.handleCommand(account,command),/receipt failed/);
+  assert.equal(visit().revision,command.payload.revision);
+  assert.equal(visit().balance,balance);
+  assert.equal(tasks(),initial);
+  db.exec("DROP TRIGGER reject_receipt");
+  const result=live.handleCommand(account,command);
+  assert.ok(result.costCents>0);
+  assert.deepEqual(live.handleCommand(account,command),result);
+  assert.equal(visit().balance,balance-result.costCents);
+  assert.equal(tasks(),initial+1);
+});
+
+function readyDinner(t,size){
+  const {db,live,account,shift,view,venue,partyId,visit,balance,command}=tableForDinner(t,size);
+  live.handleCommand(account,command);
   assert.ok(visit().balance<balance);
   db.prepare("UPDATE service_tasks SET state='expired' WHERE party_id=?").run(partyId);
   const own={part:"main",quantity:1,course:1,menuId:"house",...(size>1?{dinnerTray:1,dinnerTrays:2}:{})};

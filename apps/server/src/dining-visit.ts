@@ -34,14 +34,18 @@ export function beginVisit(db:Database,reg:ContentRegistry,house:string,party:st
   db.prepare("UPDATE party_orders SET guest_voice=?,quantity=0,bulk=0,order_cents=0 WHERE party_id=?").run(JSON.stringify(voice),party);
 }
 
-const partyVisit=prepareOnce(`SELECT v.*,p.guest_character_id,p.table_label,p.size,p.service_shift_id,p.created_at,t.object_id,s.restaurant_id
+// The menu is a fixed quote for this visit. Once a client has it, only the
+// main course stock check still needs those recipes during publication.
+const partyVisit=prepareOnce(`SELECT v.stage,v.revision,v.lines_json,
+    CASE WHEN v.party_id=? AND v.stage<>'main' THEN NULL ELSE v.menu_json END AS menu_json,
+    p.guest_character_id,p.table_label,p.size,p.service_shift_id,p.created_at,t.object_id,s.restaurant_id
     FROM dining_visits v JOIN parties p ON v.party_id=p.id JOIN service_shifts s ON s.id=p.service_shift_id
     LEFT JOIN party_tables t ON t.party_id=p.id WHERE v.party_id=?`);
-function read(db:Database,party:string):Visit|undefined{
-  const row=partyVisit(db).get(party);
+function read(db:Database,party:string,knownMenu?:string):Visit|undefined{
+  const row=partyVisit(db).get(knownMenu??null,party);
   if(!row)return;
   return {partyId:party,shift:String(row.service_shift_id),house:String(row.restaurant_id),character:String(row.guest_character_id),
-    size:Number(row.size),stage:row.stage as Stage,menu:JSON.parse(String(row.menu_json)),lines:JSON.parse(String(row.lines_json)),
+    size:Number(row.size),stage:row.stage as Stage,menu:row.menu_json===null?[]:JSON.parse(String(row.menu_json)),lines:JSON.parse(String(row.lines_json)),
     revision:Number(row.revision),tableObjectId:row.object_id?String(row.object_id):null,tableLabel:String(row.table_label),admittedAt:Number(row.created_at)};
 }
 function change(db:Database,v:Visit,stage:Stage){
@@ -117,10 +121,10 @@ const latestVisit=prepareOnce(`SELECT p.id FROM parties p JOIN dining_visits v O
   WHERE p.service_shift_id=? AND p.guest_character_id=? ORDER BY p.rowid DESC LIMIT 1`);
 const clearingTask=prepareOnce("SELECT created_at FROM service_tasks WHERE party_id=? AND state='dining' AND activity_id='server-dessert-check-read'");
 const dinerBalance=prepareOnce("SELECT cash_cents FROM characters WHERE id=?");
-export function visitFor(db:Database,shift:string,character:string){
+export function visitFor(db:Database,shift:string,character:string,knownMenu?:string){
   const id=latestVisit(db).get(shift,character);
   if(!id)return;
-  const v=read(db,String(id.id))!;
+  const v=read(db,String(id.id),knownMenu)!;
   const {house,lines,stage,menu,partyId,revision,tableLabel,tableObjectId,admittedAt,size}=v;
   const stock=stage==="main"?availableMains(db,house,shift,true,
     {variations:Object.fromEntries(menu.map(i=>[i.slot,i.id])),prices:{}}):null;
@@ -443,7 +447,7 @@ export function approachVisitors(db:Database,shift:string,slots:Counterpart[],la
   }
 }
 
-export function visitServer(state:Snapshot,table:string|null,at:(slot:string,stop:string)=>boolean){
+export function visitServer(state:Pick<Snapshot,"layout"|"presences"|"dutySlots">,table:string|null,at:(slot:string,stop:string)=>boolean){
   if(!table)return {serverPresent:false,takingOrder:false};
   for(const slot of state.dutySlots){
     const npc=slot.npc as Counterpart["npc"];

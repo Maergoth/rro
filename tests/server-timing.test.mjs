@@ -64,6 +64,7 @@ test("input timings group commands without exposing their names and restore the 
       now+=40;
       logger.measure("send",()=>{now+=4});
     });
+    logger.input("guest.course",()=>{now+=7;});
     assert.throws(()=>logger.input(secret,()=>{now+=5;throw Error(secret)}));
     now+=2;
   });
@@ -71,9 +72,9 @@ test("input timings group commands without exposing their names and restore the 
   const text=await readFile(path,"utf8");
   assert.ok(!text.includes(secret));
   const row=JSON.parse(text);
-  assert.equal(row.durationMs,56);
-  assert.deepEqual(row.ms,{tick:0,inputs:4,inputMove:3,inputTask:40,send:4,inputOther:5});
-  assert.equal(row.inputCount,3);
+  assert.equal(row.durationMs,63);
+  assert.deepEqual(row.ms,{tick:0,inputs:4,inputMove:3,inputTask:40,send:4,inputDining:7,inputOther:5});
+  assert.equal(row.inputCount,4);
   assert.equal(row.maxInputMs,44);
 });
 
