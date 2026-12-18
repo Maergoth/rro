@@ -412,6 +412,10 @@ There is no browser gameplay runtime, compatibility facade, V0 database migratio
 
 For local play, use Play.cmd above. The following instructions apply to dedicated servers and separately exported clients.
 
+For shareable Windows playtests, [download the client or server launcher](https://github.com/Maergoth/rro/releases/tag/playtest-2026-12-18). Each launcher checks published GitHub releases whenever opened and automatically selects the newest release containing both `RRO-Client-Windows.zip` and `RRO-Server-Windows.zip`. Prereleases are eligible. The world database and configuration remain in the server's `world` directory under `%LOCALAPPDATA%\RushRevenue\Server`.
+
+To publish another compatible playtest, build the server, stage and import the current Godot resources, then run `python tools/three/share-windows.py <new-tag>`. Publish the two ZIPs in `release/share-windows` together in a new GitHub release. Existing launchers will discover them without requiring replacement. The ZIP names must stay the same across releases.
+
 ### Persistent local server
 
 1. Extract `RRO-Standalone-Server-<version>-windows-x64.zip` to a normal writable folder.

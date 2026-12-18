@@ -20,46 +20,30 @@ def add_tree(z, source, target, predicate=lambda p: True):
 
 
 def launcher(kind, archive):
-    digest = hashlib.file_digest(archive.open('rb'), 'sha256').hexdigest()
-    url = f'https://github.com/Maergoth/rro/releases/download/{TAG}/{archive.name}'
-    # Install a versioned build only after the complete ZIP verifies. The
-    # dedicated server keeps its world and configuration outside the build.
-    script = f'''@echo off
+    with archive.open('rb') as stream:
+        digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+    updater = (ROOT / 'tools/three/share-update.ps1').read_text(encoding='utf8')
+    header = f'''@echo off
 setlocal
 title Rush and Revenue Online - {kind}
-set "RRO_ROOT=%LOCALAPPDATA%\\RushRevenue\\{kind}"
-set "RRO_BUILD=%RRO_ROOT%\\{TAG}"
-powershell.exe -NoProfile -Command "$ErrorActionPreference='Stop'; $p=$env:RRO_BUILD; if (!(Test-Path (Join-Path $p 'installed.ok'))) {{ New-Item -ItemType Directory -Force $p | Out-Null; $zip=Join-Path $p 'download.zip'; Write-Host 'Downloading Rush and Revenue Online...'; Invoke-WebRequest -UseBasicParsing '{url}' -OutFile $zip; if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne '{digest}') {{ throw 'Download integrity check failed. Please run the launcher again.' }}; Write-Host 'Installing...'; tar.exe -xf $zip -C $p; if ($LASTEXITCODE) {{ throw 'Could not extract the game.' }}; Remove-Item -LiteralPath $zip; New-Item -ItemType File -Force (Join-Path $p 'installed.ok') | Out-Null }}"
-if errorlevel 1 goto failed
+set "RRO_KIND={kind}"
+set "RRO_INITIAL_TAG={TAG}"
+set "RRO_INITIAL_DIGEST={digest}"
+set "RRO_LAUNCHER=%~f0"
+set "RRO_UPDATE_LIBRARY="
+powershell.exe -NoProfile -Command "$ErrorActionPreference='Stop'; $source=Get-Content -LiteralPath $env:RRO_LAUNCHER -Raw; $body=($source -split '(?m)^# RRO-POWERSHELL\\r?$',2)[1]; & ([scriptblock]::Create($body))"
+set "RRO_EXIT=%ERRORLEVEL%"
+if not "%RRO_EXIT%"=="0" pause
+exit /b %RRO_EXIT%
+# RRO-POWERSHELL
 '''
-    if kind == 'Client':
-        script += r'''set "RRO_REMOTE_WORLD=http://127.0.0.1:8788"
-if exist "%RRO_ROOT%\server.txt" set /p RRO_REMOTE_WORLD=<"%RRO_ROOT%\server.txt"
-echo Enter the server URL, e.g. http://192.168.1.23:8788
-set /p "RRO_REMOTE_WORLD=Server [%RRO_REMOTE_WORLD%]: "
-powershell.exe -NoProfile -Command "$u=$null; if (![Uri]::TryCreate($env:RRO_REMOTE_WORLD,[UriKind]::Absolute,[ref]$u) -or $u.Scheme -notin @('http','https')) { exit 1 }; Set-Content -LiteralPath (Join-Path $env:RRO_ROOT 'server.txt') -Value $env:RRO_REMOTE_WORLD -Encoding ASCII"
-if errorlevel 1 goto failed
-set "RRO_RENDERERS=OpenGL,Vulkan"
-powershell.exe -NoProfile -Command "$ErrorActionPreference='Stop'; $cfg=Join-Path $env:APPDATA 'Godot\app_userdata\Rush & Revenue Online\display.cfg'; do { $method='forward_plus'; if ((Test-Path $cfg) -and (Select-String -LiteralPath $cfg -Pattern '^renderer\s*=\s*.OpenGL.' -Quiet)) { $method='gl_compatibility' }; $game=Join-Path $env:RRO_BUILD 'game'; $proc=Start-Process -FilePath (Join-Path $env:RRO_BUILD 'godot.exe') -ArgumentList ('--path '+[char]34+$game+[char]34+' --rendering-method '+$method) -Wait -PassThru } while ($proc.ExitCode -eq 75); exit $proc.ExitCode"
-if errorlevel 1 goto failed
-'''
-    else:
-        script += r'''if not exist "%RRO_ROOT%\world" mkdir "%RRO_ROOT%\world"
-if not exist "%RRO_ROOT%\world\config.json" copy "%RRO_BUILD%\config.json" "%RRO_ROOT%\world\config.json" >nul
-set "RRO_V1_CONFIG=%RRO_ROOT%\world\config.json"
-cd /d "%RRO_BUILD%"
-powershell.exe -NoProfile -Command "Write-Host 'Server address (port 8788):'; Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*' } | Select-Object -ExpandProperty IPAddress"
-echo Share your reachable IP address with players. Press Ctrl+C to stop.
-"%RRO_BUILD%\node.exe" --no-warnings "%RRO_BUILD%\app\index.js"
-pause
-'''
-    script += '''exit /b 0
-:failed
-echo Launch failed. Check the message above and try again.
-pause
-exit /b 1
-'''
-    (OUT / f'RRO-{kind}.cmd').write_text(script, encoding='ascii', newline='\r\n')
+    (OUT / f'RRO-{kind}.cmd').write_text(header + updater, encoding='ascii', newline='\r\n')
+
+
+if '--launchers-only' in sys.argv:
+    for kind in ('Client', 'Server'):
+        launcher(kind, OUT / f'RRO-{kind}-Windows.zip')
+    sys.exit(0)
 
 
 with zipfile.ZipFile(OUT / 'RRO-Client-Windows.zip', 'w', zipfile.ZIP_DEFLATED, compresslevel=2) as z:
