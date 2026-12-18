@@ -1,5 +1,6 @@
-# Embedded in each Windows .cmd launcher. The only release convention is
+# Downloaded by the stable Windows launcher. The release convention is
 # a published GitHub release containing both Windows ZIPs with SHA-256 digests.
+param($PinnedRelease = $null)
 $ErrorActionPreference = 'Stop'
 $kind = $env:RRO_KIND
 $root = Join-Path $env:LOCALAPPDATA "RushRevenue\$kind"
@@ -31,10 +32,10 @@ function Get-CachedInstall {
 }
 
 function Get-LatestAsset {
-    $releases = Invoke-RestMethod -Uri $api -TimeoutSec 15 -Headers @{
+    $releases = if ($PinnedRelease) { @($PinnedRelease) } else { Invoke-RestMethod -Uri $api -TimeoutSec 15 -Headers @{
         Accept = 'application/vnd.github+json'
         'User-Agent' = 'RRO-Windows-Launcher'
-    }
+    } }
     foreach ($release in ($releases | Where-Object { !$_.draft -and $_.published_at } | Sort-Object published_at -Descending)) {
         $ready = @($release.assets | Where-Object {
             $_.state -eq 'uploaded' -and $_.digest -match '^sha256:[0-9a-f]{64}$'

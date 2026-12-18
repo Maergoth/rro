@@ -23,6 +23,8 @@ def launcher(kind, archive):
     with archive.open('rb') as stream:
         digest = hashlib.file_digest(stream, 'sha256').hexdigest()
     updater = (ROOT / 'tools/three/share-update.ps1').read_text(encoding='utf8')
+    bootstrap = (ROOT / 'tools/three/share-bootstrap.ps1').read_text(encoding='utf8')
+    (OUT / 'RRO-Launcher.ps1').write_text(updater, encoding='utf8', newline='\r\n')
     header = f'''@echo off
 setlocal
 title Rush and Revenue Online - {kind}
@@ -33,13 +35,13 @@ set "RRO_LAUNCHER=%~f0"
 set "RRO_UPDATE_LIBRARY="
 set "RRO_RUN_LOCAL="
 if /i "%~1"=="--local" set "RRO_RUN_LOCAL=1"
-powershell.exe -NoProfile -Command "$ErrorActionPreference='Stop'; $source=Get-Content -LiteralPath $env:RRO_LAUNCHER -Raw; $body=($source -split '(?m)^# RRO-POWERSHELL\\r?$',2)[1]; & ([scriptblock]::Create($body))"
+powershell.exe -NoProfile -Command "$ErrorActionPreference='Stop'; $source=Get-Content -LiteralPath $env:RRO_LAUNCHER -Raw; $body=($source -split '(?m)^# RRO-POWERSHELL\\r?$',2)[1]; $parts=$body -split '(?m)^# RRO-FALLBACK\\r?$',2; & ([scriptblock]::Create($parts[0])) $parts[1]"
 set "RRO_EXIT=%ERRORLEVEL%"
 if not "%RRO_EXIT%"=="0" pause
 exit /b %RRO_EXIT%
 # RRO-POWERSHELL
 '''
-    (OUT / f'RRO-{kind}.cmd').write_text(header + updater, encoding='ascii', newline='\r\n')
+    (OUT / f'RRO-{kind}.cmd').write_text(header + bootstrap + '\n# RRO-FALLBACK\n' + updater, encoding='ascii', newline='\r\n')
 
 
 if '--launchers-only' in sys.argv:
