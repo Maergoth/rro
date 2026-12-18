@@ -15,11 +15,12 @@ import {startOver,closeMonths,settleWeeks,careerStatus} from "../dist/server/car
 import {personalCosts} from "../dist/server/personal-upkeep.js";
 import {worldDate} from "../dist/server/calendar.js";
 import {train} from "../dist/server/training.js";
-import {buyStartingCar,startingCar} from "../dist/server/starting-car.js";
+import {buyStartingCar,startingCar,previewCars} from "../dist/server/starting-car.js";
 import {styleCatalog} from "../dist/server/style-shop.js";
 import {purchaseInventoryItem} from "../dist/server/inventory-service.js";
 import {attachRealtime} from "../dist/server/realtime.js";
 import {LocalPlayers} from "../dist/server/local-players.js";
+import {readNotepad,saveNotepad} from "../dist/server/notepad.js";
 import {WebSocket} from "ws";
 
 const reg=loadContent();
@@ -43,6 +44,8 @@ test("account moderation disconnects realtime clients and persists bans across w
   });
   server.listen(0,"127.0.0.1"); await once(server,"listening");
   const first=signup(db,reg,credentials), second=login(db,{login:credentials.username,password:credentials.password});
+  const note={characterId:first.account.characterId,revision:0,page:0,pages:[[{x:4,y:28,text:"Table 7"}]]};
+  const saved=saveNotepad(db,first.account.characterId,note);
   for(const session of [first,second]){
     const socket=new WebSocket("ws://127.0.0.1:"+server.address().port+"/v1/realtime");
     sockets.push(socket);await once(socket,"open");
@@ -56,6 +59,7 @@ test("account moderation disconnects realtime clients and persists bans across w
   assert.throws(()=>login(db,{login:credentials.username,password:credentials.password}),{status:403});
   await realtime.close();server.close();live.stop();closed=true;db.close();
   db=createDatabase(path,reg);
+  assert.deepEqual(readNotepad(db,first.account.characterId),saved);
   assert.throws(()=>login(db,{login:credentials.username,password:credentials.password}),{status:403});
   new LocalPlayers(db,new LiveService(db,reg,1,1)).action({accountId:first.account.id,action:"unban"});
   assert.equal(login(db,{login:credentials.username,password:credentials.password}).account.id,first.account.id);
@@ -198,11 +202,14 @@ test("the first character is free and additional characters pay once on successf
   const {account,sessionToken}=signup(db,reg,credentials);
   const save=body=>checkout(db,reg,account,sessionToken,body,()=>{});
   const revision=()=>draftRevision(db,account.characterId);
+  const wagon=previewCars(db,reg,account.characterId).find(car=>car.sku==="boardwalk-surf-wagon-00");
+  assert.ok(wagon);
+  db.prepare("UPDATE characters SET cash_cents=? WHERE id=?").run(wagon.priceCents,account.characterId);
   const first={revision:revision(),training:starter,creator,finishSetup:true,changes:[],
     car:{sku:"boardwalk-surf-wagon-00"},creationFeeCents:0};
   const pen={kind:"purchase",itemId:"server-click-pen",roleId:"server"};
   assert.throws(()=>save({...first,changes:[pen]}),{status:409},"the wagon uses the full starting balance");
-  money(db,account,500_000);
+  money(db,account,wagon.priceCents);
   assert.equal(db.prepare("SELECT 1 FROM starting_builds WHERE character_id=?").get(account.characterId),undefined);
   save(first);
   money(db,account,0);

@@ -318,7 +318,9 @@ func _pen(event:InputEventMouse) -> bool:
 func _input(event: InputEvent) -> void:
 	if not is_visible_in_tree():return
 	if not loaded:
-		if event is InputEventKey and event.pressed and event.keycode==KEY_ESCAPE:close()
+		if event is InputEventKey and event.pressed and event.keycode==KEY_ESCAPE:
+			close()
+			get_viewport().set_input_as_handled()
 		return
 	if event is InputEventMouse:
 		if _pen(event):get_viewport().set_input_as_handled()
