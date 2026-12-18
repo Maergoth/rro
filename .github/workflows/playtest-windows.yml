@@ -1,0 +1,72 @@
+name: Publish Windows playtest
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - master
+      - agent/sprite-catalog
+    paths:
+      - 'apps/**'
+      - 'artwork/**'
+      - 'packages/**'
+      - 'config/**'
+      - 'tools/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'THIRD_PARTY_NOTICES.md'
+      - '.github/workflows/playtest-windows.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-playtest-release
+  cancel-in-progress: true
+
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      RRO_TAG: playtest-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.14.0
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - run: npm run validate:data
+      - run: npm run build:server
+      - run: npm run stage:models
+      - name: Restore pinned Godot Windows runtime
+        shell: pwsh
+        run: |
+          $directory = Join-Path $PWD 'run/godot'
+          New-Item -ItemType Directory -Force -Path $directory | Out-Null
+          $zip = Join-Path $directory 'Godot_v4.4.1-stable_win64.exe.zip'
+          Invoke-WebRequest -UseBasicParsing 'https://github.com/godotengine/godot-builds/releases/download/4.4.1-stable/Godot_v4.4.1-stable_win64.exe.zip' -OutFile $zip
+          $expected = '266978b803f7532edc69bdd5d8c4fdced0ea97aef1224a8879616398a2559e135520e186add06b532aa92bdfeecf6ac024634024de4b3abd69f6c34e6d6d0563'
+          if ((Get-FileHash -LiteralPath $zip -Algorithm SHA512).Hash -ne $expected) { throw 'Unexpected Godot runtime hash' }
+          Expand-Archive -LiteralPath $zip -DestinationPath $directory -Force
+      - name: Import client resources headlessly
+        shell: pwsh
+        run: |
+          & ./run/godot/Godot_v4.4.1-stable_win64_console.exe --headless --path apps/client-godot --import
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Package both Windows builds
+        run: python tools/three/share-windows.py $env:RRO_TAG
+      - name: Smoke test extracted packages
+        run: python tools/three/check-share-windows.py
+      - name: Publish matching client and server
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # gh creates a draft while assets upload, then publishes the complete pair.
+          gh release create $env:RRO_TAG --target $env:GITHUB_SHA --title "Windows playtest $($env:GITHUB_SHA.Substring(0,8))" --notes "Automated Windows x64 build from commit $env:GITHUB_SHA. Existing launchers will download this update automatically." --prerelease release/share-windows/RRO-Client.cmd release/share-windows/RRO-Server.cmd release/share-windows/RRO-Client-Windows.zip release/share-windows/RRO-Server-Windows.zip
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }

@@ -414,7 +414,7 @@ For local play, use Play.cmd above. The following instructions apply to dedicate
 
 For shareable Windows playtests, [download the client or server launcher](https://github.com/Maergoth/rro/releases/tag/playtest-2026-12-18). Each launcher checks published GitHub releases whenever opened and automatically selects the newest release containing both `RRO-Client-Windows.zip` and `RRO-Server-Windows.zip`. Prereleases are eligible. The world database and configuration remain in the server's `world` directory under `%LOCALAPPDATA%\RushRevenue\Server`.
 
-To publish another compatible playtest, build the server, stage and import the current Godot resources, then run `python tools/three/share-windows.py <new-tag>`. Publish the two ZIPs in `release/share-windows` together in a new GitHub release. Existing launchers will discover them without requiring replacement. The ZIP names must stay the same across releases.
+Game, content and build-tool pushes to `agent/sprite-catalog` or `master` automatically run the **Publish Windows playtest** GitHub Actions workflow. It builds the server, imports the Godot client headlessly, smoke-tests the extracted archives, then publishes both ZIPs together in a new prerelease. Existing launchers discover each completed pair without requiring replacement. The workflow can also be dispatched manually. For a local package, build the server, stage and import the Godot resources, and run `python tools/three/share-windows.py <new-tag>`. The ZIP names must stay the same across releases.
 
 ### Persistent local server
 
