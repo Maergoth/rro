@@ -1,0 +1,94 @@
+# Multithreading plan
+
+December 18, 2026. Design notes for future implementation. The existing server and client remain unchanged.
+
+## Goals and baseline
+
+- Keep the dedicated host responsive below the 40 ms event loop stall target during normal service, reconnects and simultaneous activity in multiple restaurants. Retain the authoritative 1 Hz world clock, 50 ms action windows and 150 ms grace period.
+- Use the laptop's eight fast cores and sixteen efficiency cores for independent work. A single restaurant must preserve ordering for contested resources, inventory, checks, tips and payments.
+- Preserve the same server executable, database format and client protocol through the first stages. Use bounded queues and make the multithreaded mode switchable for comparisons and recovery.
+- The [December 17 benchmark](ROOM-CAPACITY.md#final-comparison) reached 25–27 ms event loop p99 and a worst pause of 38.17 ms with 300 synthetic connections. The mixed test exercised ten restaurants, 391 simulated diners and 100 players in different activities. Independent human diners at every seat and sustained real Internet traffic remain untested.
+
+## Server today
+
+`index.ts` creates one SQLite connection, one `LiveService` and the HTTP/WebSocket gateway. `LiveService.advanceTick` processes all live shifts in one JavaScript event loop. Socket handlers and `resolveFrame` validate and commit commands on that same loop. Room publication now yields between snapshot preparation and groups of recipients, but that work still runs serially. `snapshotBytes` and `StaffPackets` encode and compress packets synchronously. NPCs, movement, admission, view preparation, calendar, stores and regional arrivals also run on the same host thread. See [live-service.ts](../../apps/server/src/live-service.ts), [realtime.ts](../../apps/server/src/realtime.ts), [staff-packets.ts](../../apps/server/src/staff-packets.ts) and [room-delivery.ts](../../apps/server/src/room-delivery.ts).
+
+SQLite uses WAL and synchronous SQL operations. Independent connections can read alongside writes, but writes are serialized by the database. A five-second busy timeout is particularly dangerous if competing writes block a simulation or gateway thread. Multiple copies of `LiveService` pointed at one database would also independently run global arrivals, settlements and other scheduled work. See [SQLite WAL](https://www.sqlite.org/wal.html).
+
+## Proposed architecture
+
+```mermaid
+flowchart TD
+    C[Game clients] <--> G[HTTP and WebSocket gateway]
+    G <--> Q[Command router]
+    Q <--> S1[Simulation worker: shifts A and B]
+    Q <--> S2[Simulation worker: shifts C and D]
+    Q <--> S3[Simulation worker: busy shift E]
+    Q <--> W[World coordinator: calendar and regional arrivals]
+    S1 --> P[Snapshot encoding and compression pool]
+    S2 --> P
+    S3 --> P
+    P --> G
+    S1 <--> D[Authoritative transaction service]
+    S2 <--> D
+    S3 <--> D
+    W <--> D
+    D <--> DB[(Local SQLite WAL)]
+```
+
+Workers own complete shifts. A worker can handle several small restaurants while a busy flagship can receive its own worker. This keeps the work at a scale that respects the existing room simulation. A single gateway owns connections, authenticated session routing and per-socket packet order. A world coordinator owns the calendar, store changes, inactive venue logic and regional arrival allocation. Housing and travel can eventually follow the same region or property ownership model when profiling justifies the work.
+
+The diagram is a long-term boundary. The current `LiveService` directly reaches into the shared database, so getting there requires first separating narrowly scoped room logic from global logic and transactional mutations. The first stages do not require a new database or splitting authoritative simulation state.
+
+## Implementation order
+
+| Stage | Approach | Expected benefit | Risk and acceptance condition |
+| --- | --- | --- | --- |
+| 1 | Move large packet compression off the event loop using async zlib. Compare a small persistent `worker_threads` pool for JSON encoding and compression together. | Improved event loop responsiveness, particularly in crowded rooms. | Copying objects can erase the gain. Preserve staff packet sharing, paired diner frames, action receipts and client backpressure. Keep the faster approach. |
+| 2 | Extract pure, expensive computations such as path searches, sight-line selection, district generation and static layout derivation. Use room revisions and immutable inputs. | Makes expensive bursts independent of network processing and other rooms. | Revalidate revisions and occupancy before applying results. Measure serialization, queue and worker wait. Retain synchronous fast paths for tiny jobs. |
+| 3 | Separate global simulation from live shift processing. Introduce a room router and a single authoritative owner for each active shift. Start with one worker and test parity. | Creates the boundary for running multiple restaurants simultaneously. | Keep a single global scheduler and preserve action order, retries, NPC decisions and existing migrations. |
+| 4 | Run two to four persistent room workers with cost-based assignment and a central transaction boundary. | Multiple busy restaurants can use multiple CPU cores. | SQLite write contention and round-trip latency may dominate. Benchmark batching and short transactions. Avoid synchronous worker-to-writer round trips around individual SQL statements. |
+| 5 | Scale to more room workers, then consider separate server processes or hosted nodes if there is measured demand. | Isolates failure and permits horizontal scaling. | Requires durable session routing, ownership handoff, payment recovery and a database architecture appropriate to multiple hosts. |
+
+### First prototype: outbound packet work
+
+Use the existing [crowded-room fixture](ROOM-CAPACITY.md#reproduce) and record each contribution from `staffJson`, `staffGzip`, `packetJson`, `compress`, `view`, `dinerView` and `send`. Existing staff packet prefix reuse is already valuable. Keep it when moving the encoding work across a thread boundary. Try async compression before adding a new worker pool. `node:worker_threads` is useful for CPU-bound JavaScript, including encoding and pure computation. See [Node.js worker threads](https://nodejs.org/api/worker_threads.html).
+
+Give a worker an already-authorized immutable projection, its room generation, tick and recipient binding. Return compressed buffers with those identifiers. The gateway revalidates subscription and session before sending. Never transmit either half of a public/private diner update without its matching half. Only replace queued snapshots as a unit. Keep replies, settlements and closure notifications on a separate reliable path. Use a bounded queue, at most one active encoding generation per room when feasible, and an explicit fallback if a worker fails. Transferring a dedicated ArrayBuffer can avoid a copy where the sender no longer needs it. Compare both JSON cloning and buffer conversion time before optimizing further.
+
+### Room ownership and persistence
+
+- Assign one owner to each shift, with an epoch or generation. Route all commands, joins, leaves, NPC work and timer processing to that owner. Do not migrate an active shift opportunistically while actions are settling. Inactive spaces can be assigned on the next activation.
+- The gateway timestamps and orders incoming input according to the existing fairness rules. The owner applies accepted commands in that order, revalidates task ownership, and returns the existing idempotent receipt. A worker crash invalidates the epoch. Restore the shift from durable state before accepting further commands. Reject or retry unsettled inputs through the existing command IDs.
+- Separate wallet, tips, payments, stock, payroll and cross-venue transfers into coarse transaction operations. Commit each authoritative change with its durable receipt before acknowledging success. The transaction service keeps SQLite writes ordered and short. As a transitional alternative, workers can compute proposals from bounded reads and the existing owner can validate and apply them. Measure before deciding how much state to keep in each room worker.
+- Keep static content immutable and cache it per worker. Keep live geometry, occupancy, work timers and paths owned by the room. Scope every task to a shift ID and revision. Avoid sharing mutable dictionaries or a SQLite connection between workers.
+- Region demand, job mobility and world economy remain coordinated globally. Housing and outdoor spaces remain inactive when empty. The router must prevent a character occupying two spaces or transferring funds twice. Test the transition between restaurant, street and home with a disconnect at each handoff.
+
+### Worker budget for laptops and servers
+
+Start with two encoding or computation workers, then compare four and eight. For the room model, start with two to four room workers plus the gateway and transaction service, with limited background work. Windows can schedule across the performance and efficiency cores. CPU affinity is a benchmarkable tuning option after the portable implementation works. Avoid starting one worker per player or restaurant. Compare the 275HX laptop under sustained plugged-in cooling against the 9800X3D baseline. Measure event loop delay per owner and the gateway, each core's CPU load, queue age, database wait and transaction bytes. A flat multiplier from the number of cores would overstate what the existing simulation can sustain.
+
+## Client multithreading audit
+
+Godot and native graphics components already perform work across threads, and the game explicitly uses background tasks in several places. The game scripts themselves are only partially parallelized.
+
+| Work | Current implementation | Candidate improvement |
+| --- | --- | --- |
+| Network decoding | `realtime_client.gd` sends compressed packets and packets of at least 32 KiB to one background decoder. It preserves TCP ordering and retires large dictionaries off-thread. | Measure decoder queue age. Handle priority receipts without violating snapshot generation order. Keep small uncompressed packets on the inexpensive path. |
+| Character assets | `guest_meshes.gd` loads/parses guest and commuter clothing using `WorkerThreadPool`. Outfit template creation and scene attachment run on the main thread. | Warm predictable variants during loading and prep. Separate pure mesh preparation from GPU and scene attachment. Budget the remaining main-thread work across frames. |
+| Street and dealer | `commute_activity.gd` and `dealer_lot.gd` parse selected vehicle assets in background tasks. `commute_hud.gd` asynchronously loads map textures. | Move pure district generation, layout recipes and visibility candidates into coarse worker batches. Attach prepared results gradually. Discard results belonging to an unloaded district. |
+| NPC motion | `iso_room.gd` updates guest and staff animation, individual transforms and nearby effects in `_process`. | Benchmark batched animation pose calculations using immutable actor inputs and result arrays. Keep scene mutations and GPU uploads on the owning thread. Preserve nearby 60 Hz animation. |
+| Rendering and reflections | Godot renders through its rendering server. `room_rt.gd` prepares scene data for hardware lighting and reflections. | Count draw calls, GPU time, driver stalls and scene preparation independently. Batch static geometry by spatial region and cache unchanged acceleration data. Test renderer threading only as an isolated experiment. |
+| Diagnostics | `frame_hitches.gd` batches background log writes with a single outstanding job. | Retain it and include time spent waiting for worker results in future reports. |
+
+The project does not explicitly enable the separate rendering-thread model or configure physics threading. Turning the rendering option on globally needs compatibility and performance testing, especially with the custom RTX path, Vulkan and OpenGL fallback. Godot 4.4 documents limitations on manipulating the active scene tree and shared resources from background workers. Keep workers focused on independent data and apply validated outputs at safe frame boundaries. See [Godot 4.4 thread safety](https://docs.godotengine.org/en/4.4/tutorials/performance/thread_safe_apis.html) and [WorkerThreadPool](https://docs.godotengine.org/en/4.4/classes/class_workerthreadpool.html).
+
+The earlier wardrobe pass reduced spawning three guests from 219.6 ms cold to 2.1 ms with prepared templates. The cold path still has individual main-thread preparation steps of up to 12.6 ms. Large room snapshot decoding previously measured 12.78 ms median and application 3.93 ms median. The December 17 update already moves large decodes off-thread. Use these [client diagnostics](DIAGNOSTICS.md) as historical baselines, then compare the same workload on the current build. Draw calls and GPU shading can still limit frame rate even after better CPU parallelism.
+
+## How to validate progress
+
+1. Reproduce the previous 300-connection run, 100-player mixed-room fixture and a paced 256-seat full service. Run each on both hosts, with the game client separate from the server. Establish a current baseline before changing code.
+2. Test one, two, four and eight worker configurations. Add a workload with several busy flagships and a realistic mix of staff, diners, households and travel. Record p50, p95, p99 and worst stalls, effective tick timing, receipt latency, frame age, throughput, CPU per thread, memory, serialization and queue wait. Target 40 ms maximum server stalls across repeated runs while maintaining current responsiveness. Record isolated misses honestly.
+3. Exercise a long service with overlapping payments, repeated commands, failed and slow readers, simultaneous reconnects, worker crashes, cancellation, and shift shutdown. Compare ledger contents, tips, stock and guest privacy between single-threaded and multithreaded runs. Verify no stale public/private frame pairs or duplicated charges.
+4. Profile the client at stable graphics settings on the 5090 and laptop 5070 Ti, with a separate server. Compare 256 guests, a busy street, a cold entry and a crowded live shift. Keep nearby NPC pose cadence at 60 Hz or the selected cap. Automated game checks remain headless. Use approved rendered tests or existing captures for visual and GPU evaluation.
+5. Keep the legacy execution mode until the multithreaded mode repeatedly improves tail latency and keeps state consistent. Proceed to host or database sharding only after the single-host worker model is measured.
