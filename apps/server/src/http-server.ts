@@ -40,6 +40,7 @@ import {playerError} from "./server-errors.js";
 import {serverTiming} from "./server-timing.js";
 import {capacity,httpFamily} from "./capacity.js";
 import {LocalPlayers} from "./local-players.js";
+import {readNotepad,saveNotepad} from "./notepad.js";
 
 const MAX_BODY_BYTES = 256 * 1024;
 
@@ -189,6 +190,7 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
         const supplied = String(req.headers["x-rro-control-token"] ?? "");
         if (!localControl || !loopback || supplied.length < 32 || supplied !== localControl.token) throw new ApiError(403, "Local server control authorization failed.");
         if(method==="GET" && url.pathname==="/v1/local-admin/players")return send(res,200,{players:localPlayers.list()});
+        if(method==="GET" && url.pathname==="/v1/local-admin/accounts")return send(res,200,localPlayers.accounts(url.searchParams.get("search")??"",Number(url.searchParams.get("page")??0)));
         if(method==="POST" && url.pathname==="/v1/local-admin/player-action")return send(res,200,localPlayers.action(await parseBody(req,4096)));
         if(method==="POST" && url.pathname==="/v1/local-admin/shutdown"){
           send(res, 202, { ok: true, message: "Graceful shutdown accepted." });
@@ -222,6 +224,8 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
         return body;
       }
       if(method==="POST" && url.pathname==="/v1/character/check-in")return send(res,200,localPlayers.checkIn(account,await readBody(req,2048)));
+      if(method==="GET" && url.pathname==="/v1/character/notepad")return send(res,200,readNotepad(db,account.characterId));
+      if(method==="PUT" && url.pathname==="/v1/character/notepad")return send(res,200,saveNotepad(db,account.characterId,await readBody(req)));
       if(method==="GET" && url.pathname==="/v1/characters")return send(res,200,roster(db,registry,account));
       if(method==="POST" && url.pathname==="/v1/characters/delete"){
         const selected=retireCharacter(db,account,bearer(req),await readBody(req));

@@ -19,6 +19,7 @@ import {buyStartingCar,startingCar} from "../dist/server/starting-car.js";
 import {styleCatalog} from "../dist/server/style-shop.js";
 import {purchaseInventoryItem} from "../dist/server/inventory-service.js";
 import {attachRealtime} from "../dist/server/realtime.js";
+import {LocalPlayers} from "../dist/server/local-players.js";
 import {WebSocket} from "ws";
 
 const reg=loadContent();
@@ -27,6 +28,38 @@ const starter={starter:true,points:1,strengths:["dexterity","dexterity","luck","
   skills:["cook-fundamental-1"]};
 const creator={head:2,hair:6,tone:2,beard:0,top:0,apron:2,legs:0,shoes:0,
   primary:"333333",secondary:"222222",hair_primary:"abcdef",hair_secondary:"123456",broad:true,earrings:false,towel:false};
+
+test("account moderation disconnects realtime clients and persists bans across world restarts",async t=>{
+  const folder=mkdtempSync(join(tmpdir(),"rro-moderation-")), path=join(folder,"world.sqlite");
+  let db=createDatabase(path,reg);
+  const live=new LiveService(db,reg,1,1), admin=new LocalPlayers(db,live);
+  const server=createHttpServer(db,reg,live), realtime=attachRealtime(server,db,live);
+  const sockets=[];
+  let closed=false;
+  t.after(async()=>{
+    for(const socket of sockets)socket.terminate();
+    if(!closed){await realtime.close();server.close();live.stop();}
+    db.close();rmSync(folder,{recursive:true,force:true});
+  });
+  server.listen(0,"127.0.0.1"); await once(server,"listening");
+  const first=signup(db,reg,credentials), second=login(db,{login:credentials.username,password:credentials.password});
+  for(const session of [first,second]){
+    const socket=new WebSocket("ws://127.0.0.1:"+server.address().port+"/v1/realtime");
+    sockets.push(socket);await once(socket,"open");
+    const ready=once(socket,"message");socket.send(JSON.stringify({type:"auth",token:session.sessionToken}));
+    assert.equal(JSON.parse(String((await ready)[0])).type,"ready");
+  }
+  const disconnections=sockets.map(socket=>once(socket,"close"));
+  admin.action({accountId:first.account.id,action:"ban",reason:"Test ban"});
+  for(const disconnect of disconnections){const [code,reason]=await disconnect;assert.equal(code,4401);assert.equal(String(reason),"Account banned");}
+  for(const session of [first,second])assert.throws(()=>authenticateToken(db,session.sessionToken),{status:401});
+  assert.throws(()=>login(db,{login:credentials.username,password:credentials.password}),{status:403});
+  await realtime.close();server.close();live.stop();closed=true;db.close();
+  db=createDatabase(path,reg);
+  assert.throws(()=>login(db,{login:credentials.username,password:credentials.password}),{status:403});
+  new LocalPlayers(db,new LiveService(db,reg,1,1)).action({accountId:first.account.id,action:"unban"});
+  assert.equal(login(db,{login:credentials.username,password:credentials.password}).account.id,first.account.id);
+});
 function money(db,account,amount) {
   const shared=db.prepare("SELECT cash_cents FROM account_wallets WHERE account_id=?").get(account.id).cash_cents;
   assert.equal(shared,amount);

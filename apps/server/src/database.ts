@@ -170,6 +170,12 @@ CREATE TABLE IF NOT EXISTS accounts (
   created_at INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS account_bans (
+  account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+  reason TEXT NOT NULL,
+  banned_at INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS sessions (
   id TEXT PRIMARY KEY,
   account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
@@ -181,6 +187,12 @@ CREATE TABLE IF NOT EXISTS sessions (
 );
 
 CREATE TABLE IF NOT EXISTS characters (${CHARACTER_COLUMNS});
+CREATE TABLE IF NOT EXISTS character_notepads (
+  character_id TEXT PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+  revision INTEGER NOT NULL,
+  content_json TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS careers (
   character_id TEXT PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,

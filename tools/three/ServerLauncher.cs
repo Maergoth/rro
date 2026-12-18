@@ -21,13 +21,18 @@ namespace RushRevenueLauncher
         readonly TextBox address = new TextBox(), log = new TextBox();
         readonly ComboBox logType = new ComboBox();
         readonly ListView players = new ListView();
-        readonly Button start, stop, restart, grant, skills, respawn;
+        readonly ComboBox playerScope = new ComboBox();
+        readonly TextBox playerSearch = new TextBox();
+        readonly Label pageLabel = new Label();
+        readonly Button start, stop, restart, grant, skills, respawn, kick, ban, unban, previousPage, nextPage, search;
         readonly Timer timer = new Timer();
         readonly JavaScriptSerializer json = new JavaScriptSerializer();
         Process launcher;
         bool busy, polling, allowedClose;
         string startupLog = "", lastLog = "";
         int refreshCount;
+        int accountPage;
+        bool hasMore, refreshAccounts=true;
 
         public ServerForm()
         {
@@ -48,17 +53,33 @@ namespace RushRevenueLauncher
             ButtonAt("Copy", 865, 175, 111, () => { if (address.Text.StartsWith("https://")) Clipboard.SetText(address.Text); return Task.FromResult(0); });
             metrics = LabelAt("Waiting for a performance sample…", 24, 219, 952, 62, 11, Color.WhiteSmoke); metrics.BackColor = panel; metrics.Padding = new Padding(12, 8, 12, 8);
             var tabs = new TabControl { Location = new Point(24, 292), Size = new Size(952, 374), Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
-            var playerTab = new TabPage(" Connected players ") { BackColor = panel, UseVisualStyleBackColor = false };
+            var playerTab = new TabPage(" Players & accounts ") { BackColor = panel, UseVisualStyleBackColor = false };
             var logTab = new TabPage(" Live logs ") { BackColor = panel, UseVisualStyleBackColor = false };
             tabs.TabPages.Add(playerTab); tabs.TabPages.Add(logTab); Controls.Add(tabs);
-            players.SetBounds(8, 8, 928, 280); players.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+            playerScope.Items.AddRange(new object[]{"Connected players","All accounts"}); playerScope.DropDownStyle=ComboBoxStyle.DropDownList; playerScope.SelectedIndex=0;
+            playerScope.SetBounds(8,8,190,28); playerTab.Controls.Add(playerScope);
+            playerSearch.SetBounds(208,8,300,28); playerTab.Controls.Add(playerSearch);
+            search=MakeButton("Search / refresh"); search.SetBounds(520,6,138,30); playerTab.Controls.Add(search);
+            previousPage=MakeButton("‹"); previousPage.SetBounds(670,6,48,30); playerTab.Controls.Add(previousPage);
+            pageLabel.SetBounds(728,10,92,24); pageLabel.ForeColor=Color.WhiteSmoke; pageLabel.TextAlign=ContentAlignment.MiddleCenter; playerTab.Controls.Add(pageLabel);
+            nextPage=MakeButton("›"); nextPage.SetBounds(830,6,48,30); playerTab.Controls.Add(nextPage);
+            playerScope.SelectedIndexChanged+=async(s,e)=>{accountPage=0;refreshAccounts=true;await RefreshPanel();};
+            search.Click+=async(s,e)=>{accountPage=0;refreshAccounts=true;await RefreshPanel();};
+            playerSearch.KeyDown+=async(s,e)=>{if(e.KeyCode==Keys.Enter){e.SuppressKeyPress=true;accountPage=0;refreshAccounts=true;await RefreshPanel();}};
+            previousPage.Click+=async(s,e)=>{if(accountPage>0){accountPage--;refreshAccounts=true;await RefreshPanel();}};
+            nextPage.Click+=async(s,e)=>{if(hasMore){accountPage++;refreshAccounts=true;await RefreshPanel();}};
+            players.SetBounds(8, 43, 928, 245); players.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
             players.View = View.Details; players.FullRowSelect = true; players.MultiSelect = false; players.HideSelection = false;
             players.BackColor = Color.FromArgb(19, 39, 53); players.ForeColor = Color.WhiteSmoke;
-            foreach (var c in new[] { "Character", "Account", "Location", "Cash", "Skill points", "Last seen" }) players.Columns.Add(c, c == "Location" ? 290 : c == "Character" || c == "Account" ? 150 : 105);
+            players.ShowItemToolTips=true;
+            foreach (var c in new[] { "Character", "Account", "Location / status", "Cash", "Skill points", "Last seen" }) players.Columns.Add(c, c == "Location / status" ? 290 : c == "Character" || c == "Account" ? 150 : 105);
             playerTab.Controls.Add(players);
             grant = ActionButton(playerTab, "Grant money", 8, () => PlayerAction("money"));
             skills = ActionButton(playerTab, "Grant skill points", 152, () => PlayerAction("skills"));
             respawn = ActionButton(playerTab, "Return home", 296, () => PlayerAction("respawn"));
+            kick = ActionButton(playerTab,"Kick account",440,()=>PlayerAction("kick"));
+            ban = ActionButton(playerTab,"Ban account",584,()=>PlayerAction("ban"));
+            unban = ActionButton(playerTab,"Unban account",728,()=>PlayerAction("unban"));
             players.SelectedIndexChanged += (s,e) => UpdateActions();
             logType.Items.AddRange(new object[] { "Server log", "Hitches", "Startup output" }); logType.SelectedIndex = 0; logType.DropDownStyle = ComboBoxStyle.DropDownList;
             logType.SetBounds(8, 8, 210, 28); logTab.Controls.Add(logType);
@@ -169,9 +190,18 @@ namespace RushRevenueLauncher
         void UpdateActions()
         {
             bool running = Running(Build()); start.Enabled = !busy && !running && !Starting; stop.Enabled = !busy && (running || Starting); restart.Enabled = !busy && running;
-            grant.Enabled = skills.Enabled = respawn.Enabled = !busy && running && players.SelectedItems.Count == 1;
+            bool selected=!busy && running && players.SelectedItems.Count==1;
+            var row=selected?(Dictionary<string,object>)players.SelectedItems[0].Tag:null;
+            bool online=selected && Flag(row,"online"), banned=selected && Flag(row,"banned");
+            grant.Enabled=selected; skills.Enabled=selected && Value(row,"id")!="";
+            respawn.Enabled=online && !banned; kick.Enabled=online; ban.Enabled=selected && !banned; unban.Enabled=banned;
+            bool all=playerScope.SelectedIndex==1;
+            playerSearch.Enabled=all; search.Enabled=running; previousPage.Enabled=running && all && accountPage>0; nextPage.Enabled=running && all && hasMore;
+            pageLabel.Text=all?"Page "+(accountPage+1):"";
         }
         static string Value(Dictionary<string,object> row,string key) { object value; return row.TryGetValue(key,out value) && value != null ? Convert.ToString(value) : ""; }
+        static bool Flag(Dictionary<string,object> row,string key) { return row!=null && Value(row,key)=="True"; }
+        static string PlayerKey(Dictionary<string,object> row) { return Value(row,"accountId")+"/"+Value(row,"id"); }
         static string Tail(string path)
         {
             try { using(var s = new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite | FileShare.Delete)) { long offset = Math.Max(0,s.Length-65536); s.Seek(offset,SeekOrigin.Begin); using(var reader = new StreamReader(s)) { if(offset>0) reader.ReadLine(); return reader.ReadToEnd(); } } } catch(IOException) { return ""; } catch(UnauthorizedAccessException) { return ""; }
@@ -202,37 +232,57 @@ namespace RushRevenueLauncher
                 if(!busy && (running || !Starting)) status.Text = running ? "●  World online" : launcher != null && launcher.ExitCode != 0 ? "●  Startup failed — see Startup output" : "○  World stopped";
                 try { address.Text = File.ReadAllText(Path.Combine(root,"world/public-address.txt")).Trim(); } catch { address.Text="Public address appears after setup"; }
                 RefreshLog(build); RefreshMetrics(build,running); UpdateActions();
-                if(++refreshCount % 2 == 0 || !running) {
+                bool all=playerScope.SelectedIndex==1;
+                if(++refreshCount % (all?15:2)==0 || refreshAccounts || !running) {
                     if(!running) players.Items.Clear();
-                    else try { var data = await Task.Run(() => Call(build,"players")); UpdatePlayers((object[])data["players"]); } catch(Exception ex) { notice.Text = "Player list unavailable: " + ex.Message; }
+                    else try {
+                        refreshAccounts=false;
+                        string path=all?"accounts?search="+Uri.EscapeDataString(playerSearch.Text)+"&page="+accountPage:"players";
+                        var data=await Task.Run(()=>Call(build,path));
+                        if(all!=(playerScope.SelectedIndex==1) || refreshAccounts)return;
+                        hasMore=Flag(data,"hasMore"); UpdatePlayers((object[])data["players"]);
+                    } catch(Exception ex) { notice.Text = "Player list unavailable: " + ex.Message; }
                 }
             } finally { polling = false; }
         }
         void UpdatePlayers(object[] rows)
         {
-            string selected = players.SelectedItems.Count == 1 ? (string)players.SelectedItems[0].Tag : "";
+            string selected = players.SelectedItems.Count == 1 ? PlayerKey((Dictionary<string,object>)players.SelectedItems[0].Tag) : "";
             players.BeginUpdate(); players.Items.Clear();
             foreach(var raw in rows) {
                 var p = (Dictionary<string,object>)raw; double cents; Double.TryParse(Value(p,"cashCents"),out cents);
                 long seen; Int64.TryParse(Value(p,"lastSeen"),out seen);
-                var item = new ListViewItem(new[] { Value(p,"name"),Value(p,"username"),Value(p,"location") + (Value(p,"respawnPending")=="True" ? " (return queued)" : ""),(cents/100).ToString("C"),Value(p,"skillPoints"),(seen>0?Math.Max(0,(DateTime.UtcNow-new DateTime(1970,1,1,0,0,0,DateTimeKind.Utc).AddMilliseconds(seen)).TotalSeconds).ToString("0")+"s":"") });
-                item.Tag = Value(p,"id"); players.Items.Add(item); if((string)item.Tag == selected) item.Selected = true;
+                var item = new ListViewItem(new[] { Value(p,"name"),Value(p,"username"),Flag(p,"banned")?"Banned":Value(p,"location") + (Flag(p,"respawnPending") ? " (return queued)" : ""),(cents/100).ToString("C"),Value(p,"skillPoints"),(seen>0?Math.Max(0,(DateTime.UtcNow-new DateTime(1970,1,1,0,0,0,DateTimeKind.Utc).AddMilliseconds(seen)).TotalSeconds).ToString("0")+"s":"—") });
+                item.Tag=p; item.ToolTipText=Flag(p,"banned")?Value(p,"banReason"):Value(p,"username"); players.Items.Add(item); if(PlayerKey(p)==selected)item.Selected=true;
             }
             players.EndUpdate(); UpdateActions();
         }
         async Task PlayerAction(string action)
         {
             if(players.SelectedItems.Count != 1) return;
-            string id = (string)players.SelectedItems[0].Tag, name = players.SelectedItems[0].Text; int amount = 0;
+            var player=(Dictionary<string,object>)players.SelectedItems[0].Tag;
+            string id=Value(player,"id"), accountId=Value(player,"accountId"), name=Value(player,"name"), username=Value(player,"username"), reason=""; int amount = 0;
             if(action == "respawn") { if(MessageBox.Show("Return " + name + " home and end their current activity?",Text,MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes) return; }
+            else if(action=="kick"||action=="unban") {
+                string question=action=="kick"?"Sign "+username+" out of every session?":"Allow "+username+" to sign in again?";
+                if(MessageBox.Show(question,Text,MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
+            }
+            else if(action=="ban") using(var dialog=new Form{Text="Ban account",ClientSize=new Size(420,170),FormBorderStyle=FormBorderStyle.FixedDialog,StartPosition=FormStartPosition.CenterParent,MinimizeBox=false,MaximizeBox=false}) {
+                var label=new Label{Text="Ban "+username+" until manually unbanned?",Location=new Point(15,15),Size=new Size(390,25)};
+                var input=new TextBox{Location=new Point(15,50),Size=new Size(390,60),Multiline=true,MaxLength=240,Text="Contact the server administrator."};
+                var confirm=new Button{Text="Ban",DialogResult=DialogResult.OK,Location=new Point(318,125),Width=87};
+                dialog.Controls.AddRange(new Control[]{label,input,confirm});
+                if(dialog.ShowDialog(this)!=DialogResult.OK)return; reason=input.Text;
+            }
             else using(var dialog = new Form { Text = action=="money"?"Grant money":"Grant skill points", ClientSize = new Size(350,145), FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent, MinimizeBox=false,MaximizeBox=false }) {
                 var label = new Label { Text = "Amount for " + name, Location = new Point(15,15), AutoSize = true }; var number = new NumericUpDown { Minimum=1,Maximum=action=="money"?1000000:10000,Value=action=="money"?1000:1,Location=new Point(15,45),Width=310 };
                 var confirm = new Button { Text="Grant",DialogResult=DialogResult.OK,Location=new Point(240,95),Width=85 }; dialog.Controls.AddRange(new Control[]{label,number,confirm}); dialog.AcceptButton=confirm;
                 if(dialog.ShowDialog(this)!=DialogResult.OK)return; amount=(int)number.Value*(action=="money"?100:1);
             }
             busy=true; UpdateActions();
-            try { var result = await Task.Run(() => Call(Build(),"player-action",new { id=id, action=action, amount=amount })); notice.Text=Value(result,"message"); }
+            try { var result = await Task.Run(() => Call(Build(),"player-action",new { id=id,accountId=accountId,action=action,amount=amount,reason=reason })); notice.Text=Value(result,"message"); refreshAccounts=true; }
             finally { busy=false; UpdateActions(); }
+            await RefreshPanel();
         }
         void OpenLogs() { string b=Build(); if(b!="")OpenFolder(Path.Combine(b,"logs")); }
         void OpenFolder(string path) { if(Directory.Exists(path))Process.Start("explorer.exe", "\""+path+"\""); else notice.Text="Folder appears after the first server start."; }

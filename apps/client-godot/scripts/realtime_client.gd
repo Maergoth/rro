@@ -13,6 +13,7 @@ signal action_queued
 signal command_acknowledged(command_id: String, result: Dictionary)
 signal command_rejected(command_id: String, message: String)
 signal realtime_error(message: String)
+signal account_revoked(message: String)
 signal shift_closed(shift_id: String)
 
 var final_pay: Dictionary={}
@@ -398,6 +399,9 @@ func _process(_delta: float) -> void:
 		auth_sent = false
 		set_process(false)
 		active_actions.clear()
+		if socket.get_close_code()==4401 and reason in ["Account banned","Disconnected by an administrator"]:
+			account_revoked.emit(reason)
+			return
 		if reason != "Client leaving":
 			realtime_error.emit(Feedback.record("WS close",0,{},socket.get_close_code()))
 		return

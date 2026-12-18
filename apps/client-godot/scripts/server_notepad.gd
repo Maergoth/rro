@@ -1,5 +1,5 @@
 extends Control
-## A local player's scratchpad. Never populate this from tickets or speech.
+## A private character scratchpad. Never populate this from tickets or speech.
 const UI=preload("res://scripts/atlas_ui.gd")
 const INK:=Color("113b56")
 const TEAL:=Color("00777a")
@@ -8,7 +8,12 @@ const CENTER:=HORIZONTAL_ALIGNMENT_CENTER
 const SIZE:=Vector2(360,670)
 const SHEET:=Rect2(13,106,334,475)
 const RULE:=28
-var path: String
+var character_id:String
+var note_store
+var legacy_path:=""
+var revision:=0
+var loaded:=false
+var submitted:=false
 var pages: Array=[[]]
 var page:=0
 var torn: Dictionary={}
@@ -23,7 +28,6 @@ var following: Button
 var add: Button
 var tear: Button
 var undo: Button
-var save_delay:=Timer.new()
 var dirty:=false
 var face:=UI.font(640)
 
@@ -31,12 +35,9 @@ func setup(game) -> void:
 	size=SIZE
 	position=Vector2(1210,108)
 	mouse_filter=Control.MOUSE_FILTER_STOP
-	var id: String=str(game.bootstrap.get("character",{}).get("id","local-menu"))
-	path="user://notepad-"+id.sha256_text()+".json"
-	_restore()
-	save_delay.one_shot=true
-	add_child(save_delay)
-	save_delay.timeout.connect(flush)
+	character_id=str(game.bootstrap.get("character",{}).get("id",""))
+	note_store=game.notepad_store
+	legacy_path="user://notepad-"+character_id.sha256_text()+".json"
 	UI.text(self,Rect2(24,9,175,47),"Notepad",29,CREAM,800,HORIZONTAL_ALIGNMENT_LEFT,true)
 	status=UI.text(self,Rect2(178,15,108,36),"",14,Color("b6f0d6"),670,HORIZONTAL_ALIGNMENT_RIGHT)
 	var close_button:=UI.button(self,Rect2(301,12,39,39),"",close,17)
@@ -59,6 +60,9 @@ func setup(game) -> void:
 	undo=UI.button(self,Rect2(191,605,147,43),"Undo tear",_undo_tear,16)
 	UI.skin(undo,Color("316788"),Color.TRANSPARENT,TEAL,21)
 	_load_page()
+	status.text="Loading…"
+	add_to_group("rro_notepads")
+	note_store.open(character_id,_loaded)
 
 func _nav(x: int,symbol: String,direction: int) -> Button:
 	var button:=UI.button(self,Rect2(x,67,39,34),"",_flip.bind(direction),17)
@@ -83,10 +87,8 @@ func _draw() -> void:
 		draw_line(Vector2(12,y),Vector2(348,y),Color("abcacf"),1)
 	draw_line(Vector2(33,106),Vector2(33,590),Color("dd8b80"),1)
 
-func _restore() -> void:
-	if not FileAccess.file_exists(path):return
-	var data=JSON.parse_string(FileAccess.get_file_as_string(path))
-	if not data is Dictionary or not data.get("pages") is Array:return
+func _validated_pages(data) -> Array:
+	if not data is Dictionary or not data.get("pages") is Array:return []
 	var valid: Array=[]
 	for entries in data.pages:
 		if not entries is Array:continue
@@ -103,14 +105,43 @@ func _restore() -> void:
 			if not (note.get("y") is float or note.get("y") is int):continue
 			notes.append({"x":clampf(note.x,1.,SHEET.size.x-50.),"y":clampf(note.y,0.,SHEET.size.y-RULE),"text":note.text})
 		valid.append(notes)
-	if not valid.is_empty():
-		pages=valid
-		page=clampi(int(data.get("page",0)),0,pages.size()-1)
+	return valid
+
+func _loaded(ok:bool,data:Dictionary,message:String) -> void:
+	if is_queued_for_deletion():return
+	if not ok:
+		status.text="Load failed"
+		status.tooltip_text="Close and reopen to retry."
+		return
+	var valid:=_validated_pages(data)
+	if not valid.is_empty():pages=valid
+	page=clampi(int(data.get("page",0)),0,pages.size()-1)
+	revision=int(data.get("revision",0))
+	# Migrate old installations once. Remove the original file only after the
+	# server confirms the merged copy was saved successfully.
+	if FileAccess.file_exists(legacy_path):
+		var legacy=JSON.parse_string(FileAccess.get_file_as_string(legacy_path))
+		var old:=_validated_pages(legacy)
+		if not old.is_empty():
+			if revision==0 and pages==[[]]:
+				pages=old
+				page=clampi(int(legacy.get("page",0)),0,pages.size()-1)
+			else:
+				for entries in old:
+					if not entries.is_empty() and not pages.has(entries):pages.append(entries)
+			dirty=true
+		else:legacy_path=""
+	else:legacy_path=""
+	loaded=true
+	if message:dirty=true
+	status.text="Unsaved" if dirty or message else ""
+	status.tooltip_text=message
+	_load_page()
 
 func _schedule() -> void:
 	dirty=true
-	status.text=""
-	save_delay.start(.25)
+	submitted=false
+	status.text="Unsaved"
 	_buttons()
 
 func flush() -> void:
@@ -122,24 +153,19 @@ func flush() -> void:
 			if child.text!=entry.text:
 				entry.text=child.text
 				dirty=true
-	if not dirty:return
+
+func save_on_close() -> void:
+	if submitted or not loaded:return
+	flush()
+	if not dirty and not legacy_path:return
+	submitted=true
 	var clean: Array=[]
 	for entries in pages:
 		clean.append(entries.filter(_has_content))
-	var file:=FileAccess.open(path+".new",FileAccess.WRITE)
-	if file:
-		file.store_string(JSON.stringify({"page":page,"pages":clean}))
-		file.flush()
-		var error:=file.get_error()
-		file.close()
-		if error==OK and DirAccess.rename_absolute(path+".new",path)==OK:
-			dirty=false
-			status.text="Saved locally"
-			return
-	status.text="Save failed"
+	if is_instance_valid(note_store):note_store.submit(character_id,{"revision":revision,"page":page,"pages":clean},legacy_path)
 
 func _exit_tree() -> void:
-	flush()
+	save_on_close()
 
 func _has_content(note:Dictionary) -> bool:
 	return note.has("ink") or not note.text.is_empty()
@@ -148,10 +174,11 @@ func _buttons() -> void:
 	var empty: bool=not pages[page].any(_has_content)
 	hint.visible=empty and not paper.get_children().any(func(child):return child is TextEdit and child.has_focus())
 	counter.text="%d  /  %d"%[page+1,pages.size()]
-	previous.disabled=page==0
-	following.disabled=page+1>=pages.size()
-	tear.disabled=empty and pages.size()==1
-	undo.disabled=torn.is_empty()
+	previous.disabled=not loaded or page==0
+	following.disabled=not loaded or page+1>=pages.size()
+	add.disabled=not loaded or pages.size()>=100
+	tear.disabled=not loaded or (empty and pages.size()==1)
+	undo.disabled=not loaded or torn.is_empty()
 
 func _load_page() -> void:
 	drawing=false
@@ -177,6 +204,7 @@ func _flip(direction: int) -> void:
 	_change_page(clampi(page+direction,0,pages.size()-1))
 
 func _add_page() -> void:
+	if pages.size()>=100:return
 	pages.append([])
 	_change_page(pages.size()-1)
 
@@ -194,6 +222,8 @@ func _undo_tear() -> void:
 	_change_page(index)
 
 func _write(event: InputEvent) -> void:
+	if not loaded:return
+	if pages[page].size()>=500:return
 	if not (event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT and event.pressed):return
 	var note:={"x":clampf(event.position.x,1.,SHEET.size.x-50.),
 		"y":clampf(floorf(event.position.y/RULE)*RULE,0.,SHEET.size.y-RULE),"text":""}
@@ -221,6 +251,8 @@ func _editor(note: Dictionary) -> TextEdit:
 	UI.place(paper,edit,Rect2(note.x,note.y,50,RULE))
 	_fit(edit,note)
 	edit.text_changed.connect(func():
+		if edit.text.length()>12000:
+			edit.text=edit.text.left(12000)
 		note.text=edit.text
 		_fit(edit,note)
 		_schedule())
@@ -271,8 +303,12 @@ func _pen(event:InputEventMouse) -> bool:
 		return true
 	if stroke.is_empty():
 		if not drawing:return true
+		if pages[page].size()>=500:return true
 		pages[page].append({"ink":stroke})
 	elif point.distance_squared_to(Vector2(stroke[-2],stroke[-1]))<1.:return true
+	if stroke.size()>=16000:
+		stroke=[]
+		return true
 	stroke.append(roundi(point.x))
 	stroke.append(roundi(point.y))
 	paper.queue_redraw()
@@ -281,6 +317,9 @@ func _pen(event:InputEventMouse) -> bool:
 
 func _input(event: InputEvent) -> void:
 	if not is_visible_in_tree():return
+	if not loaded:
+		if event is InputEventKey and event.pressed and event.keycode==KEY_ESCAPE:close()
+		return
 	if event is InputEventMouse:
 		if _pen(event):get_viewport().set_input_as_handled()
 		return
@@ -302,6 +341,6 @@ func _input(event: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 
 func close() -> void:
-	flush()
+	save_on_close()
 	hide()
 	queue_free()

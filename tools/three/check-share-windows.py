@@ -62,8 +62,8 @@ with tempfile.TemporaryDirectory(prefix='rro-windows-smoke-') as temporary:
             assert result.returncode == 0 and 'Title menu ready' in details and 'SCRIPT ERROR' not in details, details
             print('Packaged client reached its title screen.')
             token = (server / 'run/rro-control.token').read_text().strip()
-            def call(path, body=None, headers=None):
-                request = urllib.request.Request(url + path, method='GET' if body is None else 'POST',
+            def call(path, body=None, headers=None, method=None):
+                request = urllib.request.Request(url + path, method=method or ('GET' if body is None else 'POST'),
                     headers={'content-type': 'application/json', **(headers or {})},
                     data=None if body is None else json.dumps(body).encode())
                 with urllib.request.urlopen(request, timeout=5) as response:
@@ -79,6 +79,24 @@ with tempfile.TemporaryDirectory(prefix='rro-windows-smoke-') as temporary:
                 displayName='Panel Tester', password='TestPassword123!'))
             player_id = signup['account']['characterId']
             auth = {'authorization': 'Bearer ' + signup['sessionToken']}
+            note_path = '/v1/character/notepad'
+            empty = call(note_path, headers=auth)
+            assert empty['revision'] == 0 and empty['pages'] == [[]], empty
+            notes = dict(characterId=player_id, revision=0, page=1,
+                         pages=[[{'x': 10, 'y': 28, 'text': 'Table 8 · two teas'}], [{'ink': [2, 3, 4, 5]}]])
+            saved = call(note_path, notes, auth, 'PUT')
+            assert saved['revision'] == 1 and saved['pages'] == notes['pages'], saved
+            assert call(note_path, notes, auth, 'PUT') == saved  # safe retry after interrupted response
+            separate = call('/v1/auth/signup', dict(username='othernotes', email='notes@example.invalid',
+                displayName='Other Notes', password='TestPassword123!'))
+            other_auth = {'authorization': 'Bearer ' + separate['sessionToken']}
+            assert call(note_path, headers=other_auth)['pages'] == [[]]
+            for payload, headers in [(dict(notes, pages=[[]], page=0), auth), (notes, other_auth)]:
+                try:
+                    call(note_path, payload, headers, 'PUT')
+                    raise AssertionError('Conflicting or cross-character notepad write accepted')
+                except urllib.error.HTTPError as error:
+                    assert error.code == 409
             before = call('/v1/character/check-in', {'location': 'District test'}, auth)
             roster = call('/v1/local-admin/players', headers=control)['players']
             assert any(p['id'] == player_id and p['location'] == 'District test' for p in roster), roster
@@ -88,7 +106,38 @@ with tempfile.TemporaryDirectory(prefix='rro-windows-smoke-') as temporary:
             assert after['cashCents'] == before['cashCents'] + 50000 and after['skillPoints'] == before['skillPoints'] + 5 and after['respawn'], after
             acknowledged = call('/v1/character/check-in', {'location': 'Home', 'respawnAck': after['respawn']}, auth)
             assert acknowledged['respawn'] is None, acknowledged
+            def rejected(path, body, headers, status):
+                try:
+                    call(path, body, headers)
+                    raise AssertionError(f'{path} unexpectedly succeeded')
+                except urllib.error.HTTPError as error:
+                    assert error.code == status
+
+            account_id = signup['account']['id']
+            call('/v1/local-admin/player-action', dict(id=player_id, accountId=account_id, action='kick'), control)
+            rejected('/v1/character/check-in', {'location': 'Home'}, auth, 401)
+            offline = call('/v1/local-admin/accounts?search=paneltest&page=0', headers=control)['players']
+            assert len(offline) == 1 and offline[0]['id'] == player_id and not offline[0]['online'], offline
+            call('/v1/local-admin/player-action', dict(id=player_id, accountId=account_id, action='money', amount=3000), control)
+            call('/v1/local-admin/player-action', dict(id=player_id, accountId=account_id, action='skills', amount=3), control)
+            call('/v1/local-admin/player-action', dict(id=player_id, accountId=account_id, action='ban', reason='Moderation smoke test'), control)
+            credentials = dict(login='paneltest', password='TestPassword123!')
+            rejected('/v1/auth/login', credentials, {}, 403)
+            banned = call('/v1/local-admin/accounts?search=paneltest', headers=control)['players'][0]
+            assert banned['banned'] and banned['banReason'] == 'Moderation smoke test', banned
+            call('/v1/local-admin/player-action', dict(accountId=account_id, action='unban'), control)
+            new_login = call('/v1/auth/login', credentials)
+            new_auth = {'authorization': 'Bearer ' + new_login['sessionToken']}
+            assert call(note_path, headers=new_auth) == saved
+            grants = call('/v1/character/check-in', {'location': 'Home'}, new_auth)
+            assert grants['cashCents'] == after['cashCents'] + 3000 and grants['skillPoints'] == after['skillPoints'] + 3, grants
+            rejected('/v1/character/check-in', {'location': 'Home'}, auth, 401)
+            call('/v1/local-admin/player-action', dict(accountId=account_id, action='ban', reason='Live moderation test'), control)
+            rejected('/v1/character/check-in', {'location': 'Home'}, new_auth, 401)
+            rejected('/v1/local-admin/accounts?search=paneltest', None, {}, 403)
             print('Local player administration verified: authentication, listing, money, skills and return-home delivery.')
+            print('Moderation verified: kick, offline grants, ban, unban, session revocation and protected account search.')
+            print('Notepad verified: authenticated server storage, private character pages, drawing, retry and conflict handling.')
             request = urllib.request.Request(url + '/v1/local-admin/shutdown', method='POST',
                                              headers={'x-rro-control-token': token})
             with urllib.request.urlopen(request, timeout=5) as response:

@@ -560,9 +560,16 @@ export function attachRealtime(server: HttpServer, db: Database, live: LiveServi
     rooms.delete(shiftId);
   };
   const errorListener = (error: unknown): void => { reportFailure("live.snapshot",error); };
+  const revokedListener=(accountId:string,banned:boolean):void=>{
+    for(const client of wss.clients){
+      const socket=client as SessionSocket;
+      if(socket.account?.id===accountId)socket.close(4401,banned?"Account banned":"Disconnected by an administrator");
+    }
+  };
   live.on("snapshot", snapshotListener);
   live.on("shift-closed", closedListener);
   live.on("error", errorListener);
+  live.on("account-revoked",revokedListener);
 
   const heartbeat = setInterval(() => {
     for (const client of wss.clients) {
@@ -587,6 +594,7 @@ export function attachRealtime(server: HttpServer, db: Database, live: LiveServi
       live.off("snapshot", snapshotListener);
       live.off("shift-closed", closedListener);
       live.off("error", errorListener);
+      live.off("account-revoked",revokedListener);
       server.off("upgrade", upgrade);
       for (const client of wss.clients) client.close(1001, "Server shutting down");
       wss.close(() => resolve());

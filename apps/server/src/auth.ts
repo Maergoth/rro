@@ -25,6 +25,8 @@ function accountPayload(row: any): AuthenticatedAccount {
 }
 
 function issueSession(db: Database, accountId: string): string {
+  const ban=db.prepare("SELECT reason FROM account_bans WHERE account_id=?").get(accountId);
+  if(ban)throw new ApiError(403,`This account is banned. ${ban.reason}`);
   const token = randomBytes(32).toString("base64url");
   const now = Date.now();
   const selected=db.prepare("SELECT id FROM characters WHERE account_id=? AND retired_period IS NULL ORDER BY created_at,rowid LIMIT 1").get(accountId);

@@ -33,6 +33,8 @@ var title_screen
 var game_menu
 var video_panel
 var notebook: Control
+var notepad_store=preload("res://scripts/notepad_store.gd").new()
+var quit_waiting_for_notes:=false
 
 var latest_snapshot: Dictionary = {}
 const RoomLoading=preload("res://scripts/room_loading.gd")
@@ -107,8 +109,26 @@ func track_changed(title:String,genre:String) -> void:
 	ticker=NowPlaying.new()
 	ticker.display(self,header,title,genre)
 
-func quit_game(code:=0) -> void:
-	if is_queued_for_deletion():return
+func quit_game(code:=0,discard_notes:=false) -> void:
+	if is_queued_for_deletion() or quit_waiting_for_notes:return
+	get_tree().call_group("rro_notepads","close")
+	if not discard_notes and notepad_store.has_pending():
+		quit_waiting_for_notes=true
+		var deadline:=Time.get_ticks_msec()+16000
+		while notepad_store.has_pending() and Time.get_ticks_msec()<deadline:
+			await get_tree().create_timer(.2,true).timeout
+		quit_waiting_for_notes=false
+		if notepad_store.has_pending():
+			var confirm:=ConfirmationDialog.new()
+			confirm.title="Notes still unsaved"
+			confirm.dialog_text="The server hasn't saved your notes. Keep playing and retry, or quit without the unsaved changes."
+			confirm.ok_button_text="Quit without saving"
+			confirm.cancel_button_text="Keep playing"
+			add_child(confirm)
+			confirm.confirmed.connect(func():confirm.queue_free();quit_game(code,true))
+			confirm.canceled.connect(confirm.queue_free)
+			confirm.popup_centered()
+			return
 	# Release the scene first. The mixer needs a few buffers to retire
 	# active streams before Godot shuts down the audio server.
 	var tree:=get_tree()
@@ -124,6 +144,8 @@ func _ready() -> void:
 	api.recover_missing=missing_employer
 	api.request_failed.connect(func(_msg: String):sound.play_effect("miss"))
 	add_child(api)
+	notepad_store.setup(self)
+	api.add_child(notepad_store)
 	var check_in:=Timer.new()
 	check_in.wait_time=10.0
 	check_in.autostart=true
@@ -149,6 +171,7 @@ func _ready() -> void:
 		if is_instance_valid(activity_window) and not activity_window.finished:activity_window.close()
 		if not has_node("ActionBar"):show_status(msg))
 	realtime.shift_closed.connect(shift_ended)
+	realtime.account_revoked.connect(admin_sign_out)
 	theme = make_theme()
 	api.server_url = load_server_url()
 	api.session_token = store.load_token() if store.load_server_url()==api.server_url else ""
@@ -165,16 +188,21 @@ func start_client() -> void:
 	show_title()
 
 func admin_check_in() -> void:
-	if admin_check_busy or api.session_token.is_empty() or not bootstrap.get("character") or is_instance_valid(title_screen) or is_instance_valid(roster):return
+	if admin_check_busy or api.session_token.is_empty() or not bootstrap.get("character") or is_instance_valid(title_screen):return
 	var id:=str(bootstrap.character.id)
+	var token:=api.session_token
 	var location:="Character menus"
 	if current_shift_id:location="Restaurant"
 	elif is_instance_valid(travel):location="District · "+str(travel.region)
 	elif car_context:location="Vehicle · "+str(car_context.get("regionId",""))
 	elif current_home_id:location="Home"
 	admin_check_busy=true
-	api.request_json("/v1/character/check-in",HTTPClient.METHOD_POST,{"location":location,"respawnAck":admin_respawn_ack},func(ok:bool,data:Dictionary,_code:int):
+	api.request_json("/v1/character/check-in",HTTPClient.METHOD_POST,{"location":location,"respawnAck":admin_respawn_ack},func(ok:bool,data:Dictionary,code:int):
 		admin_check_busy=false
+		if api.session_token!=token:return
+		if code in [401,403]:
+			admin_sign_out(str(data.get("error",{}).get("message","Your session ended. Sign in again.")))
+			return
 		if not ok or not bootstrap.get("character") or str(bootstrap.character.id)!=id:return
 		bootstrap.character.cashCents=data.get("cashCents",bootstrap.character.cashCents)
 		bootstrap.character.sharedCents=data.get("sharedCents",bootstrap.character.get("sharedCents",0))
@@ -192,6 +220,22 @@ func admin_check_in() -> void:
 		clear_screen()
 		entering_career=true
 		load_bootstrap(),true)
+
+func admin_sign_out(message:String) -> void:
+	if api.session_token.is_empty():return
+	realtime.close()
+	store.clear()
+	api.session_token=""
+	bootstrap={}
+	current_shift_id=""
+	current_restaurant_id=""
+	current_home_id=""
+	car_context={}
+	recap={}
+	latest_snapshot={}
+	leaving_shift=false
+	show_login()
+	show_status(message)
 
 func open_game_menu(restore:=Callable()) -> void:
 	if is_instance_valid(game_menu) or is_instance_valid(video_panel) or leaving_shift or is_instance_valid(shift_loading):return
