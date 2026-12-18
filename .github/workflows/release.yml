@@ -17,6 +17,11 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify release commit belongs to master
+        shell: bash
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/master
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}

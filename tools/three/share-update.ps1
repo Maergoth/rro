@@ -87,7 +87,7 @@ function Read-PublicWorld($directory) {
     # The operator can move the world by changing the GitHub directory.
     # The wiki is only an optional mirror when GitHub is unavailable.
     $manifests = @(
-        'https://raw.githubusercontent.com/Maergoth/rro/agent/sprite-catalog/config/public-world.json',
+        'https://raw.githubusercontent.com/Maergoth/rro/master/config/public-world.json',
         'https://eqlwiki.com/rro-world.json'
     )
     $cache = Join-Path $directory 'public-world.json'
