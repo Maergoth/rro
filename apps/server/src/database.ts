@@ -1887,6 +1887,15 @@ export function createDatabase(path: string, registry: ContentRegistry): Databas
   if (current && current.value !== "1") throw new Error(`This server only supports the clean V1 database schema; found ${current.value}.`);
   migrateRoster(db);
   transaction(db,()=>migrateVehicleTerms(db,registry));
+  transaction(db,()=>{
+    if(!db.prepare("INSERT OR IGNORE INTO application_meta(key,value) VALUES('vehicle_prices_dec2026','1')").run().changes)return;
+    db.exec(`UPDATE personal_vehicles SET monthly_cents=ROUND(monthly_cents/10.0);
+      UPDATE starting_car_terms SET monthly_cents=ROUND(monthly_cents/10.0);
+      UPDATE starting_car_offers SET price_cents=ROUND(price_cents/10.0);
+      UPDATE vehicle_contracts SET price=ROUND(price/10.0), payment=ROUND(payment/10.0), balance=ROUND(balance/10.0);`);
+    if(db.prepare("SELECT 1 FROM pragma_table_info('personal_ownership') WHERE name='monthly_cents'").get())
+      db.exec("UPDATE personal_ownership SET monthly_cents=ROUND(monthly_cents/10.0) WHERE source='vehicle'");
+  });
   transaction(db,()=>ensureAddresses(db));
   transaction(db, () => {
     // Old unlocks were single ranks. Keep earned tree points and finished

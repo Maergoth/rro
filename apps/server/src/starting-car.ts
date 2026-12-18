@@ -26,18 +26,18 @@ export function paySetupFee(db:Database,id:string){
 // The introductory discount affects only the purchase price. Condition and
 // monthly maintenance come from the same variant as in the regular garage.
 const offers=[
-  {sku:"puddlejumper-city-car-00",priceCents:400_000},
-  {sku:"boardwalk-surf-wagon-00",priceCents:500_000},
-  {sku:"highpass-trail-suv-00",priceCents:640_000},
-  {sku:"stardust-finned-cruiser-00",priceCents:800_000},
-  {sku:"comet-electric-fastback-00",priceCents:970_000},
-  {sku:"redline-muscle-coupe-00",priceCents:1_350_000},
-  {sku:"nightshift-street-coupe-00",priceCents:1_650_000},
-  {sku:"switchback-rally-hatch-00",priceCents:1_950_000},
-  {sku:"riviera-open-speedster-00",priceCents:2_300_000},
-  {sku:"meridian-grand-tourer-00",priceCents:3_000_000},
-  {sku:"vesper-wedge-supercar-01",priceCents:6_500_000},
-  {sku:"zenith-track-special-01",priceCents:10_500_000}
+  {sku:"puddlejumper-city-car-00",priceCents:40_000},
+  {sku:"boardwalk-surf-wagon-00",priceCents:50_000},
+  {sku:"highpass-trail-suv-00",priceCents:64_000},
+  {sku:"stardust-finned-cruiser-00",priceCents:80_000},
+  {sku:"comet-electric-fastback-00",priceCents:97_000},
+  {sku:"redline-muscle-coupe-00",priceCents:135_000},
+  {sku:"nightshift-street-coupe-00",priceCents:165_000},
+  {sku:"switchback-rally-hatch-00",priceCents:195_000},
+  {sku:"riviera-open-speedster-00",priceCents:230_000},
+  {sku:"meridian-grand-tourer-00",priceCents:300_000},
+  {sku:"vesper-wedge-supercar-01",priceCents:650_000},
+  {sku:"zenith-track-special-01",priceCents:1_050_000}
 ];
 
 function firstSeed(db:Database,id:string) {
@@ -73,11 +73,11 @@ export function previewNewCars(reg:ContentRegistry,cash:number,seed:string) {
   };
   // Two old daily drivers, two midrange choices and two aspirational models.
   // On a depleted wallet, include every affordable model up to two.
-  const budget=reg.startingCashCents;
+  const budget=reg.startingCashCents/10;
   draw(2,o=>o.priceCents<=Math.min(cash,budget));
   draw(2-selected.size,o=>o.priceCents<=budget);
-  draw(2,o=>o.priceCents>budget && o.priceCents<=1_000_000);
-  draw(2,o=>o.priceCents>1_000_000);
+  draw(2,o=>o.priceCents>budget && o.priceCents<=100_000);
+  draw(2,o=>o.priceCents>100_000);
   return Array.from(selected).sort((a,b)=>a.priceCents-b.priceCents).map(({sku,priceCents})=>{
     for(const item of reg.supplies){
       if(item.bay!=="personal")continue;

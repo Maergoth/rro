@@ -301,18 +301,18 @@ water/pour 1.15 95 Water cooler
 box/open .33 9 Lunch box
 `);
 group("Personal garage","xpPercent","monthlyCents",`
-wedge/drive 4.45 65000 Vesper wedge supercar
-gt/drive 4.62 34500 Meridian grand tourer
-speedster/drive 3.91 26500 Riviera open speedster
-muscle/drive 4.84 15500 Redline muscle coupe
-hyper/drive 4.69 108000 Zenith track special
-rally/drive 4.08 22500 Switchback rally hatch
-tuner/drive 4.37 19000 Nightshift street coupe
-comet/drive 4.72 11500 Comet electric fastback
-mini/drive 3.26 4500 Puddlejumper city car
-woody/drive 4.83 5500 Boardwalk surf wagon
-trail/drive 4.52 7500 Highpass trail SUV
-tailfin/drive 5.19 9300 Stardust finned cruiser
+wedge/drive 4.45 6500 Vesper wedge supercar
+gt/drive 4.62 3450 Meridian grand tourer
+speedster/drive 3.91 2650 Riviera open speedster
+muscle/drive 4.84 1550 Redline muscle coupe
+hyper/drive 4.69 10800 Zenith track special
+rally/drive 4.08 2250 Switchback rally hatch
+tuner/drive 4.37 1900 Nightshift street coupe
+comet/drive 4.72 1150 Comet electric fastback
+mini/drive 3.26 450 Puddlejumper city car
+woody/drive 4.83 550 Boardwalk surf wagon
+trail/drive 4.52 750 Highpass trail SUV
+tailfin/drive 5.19 930 Stardust finned cruiser
 `);
 // Base age and first-hour XP percentages, in tier order (Line then Arc).
 // Keep the original bonuses of cars players already bought.
@@ -326,7 +326,7 @@ function maintenance(item,t,s,priceCents){
   if(item.bay!=="personal")return {monthlyCents:Math.max(1,Math.round(priceCents/100))};
   const [years,xp]=cars[item.recipe];
   const age=Math.max(0,Math.round(years*[1,.5,.15][t])-s);
-  return {age,monthlyCents:2500+400*age+50*age*age,xpPercent:xp[t*2+s]};
+  return {age,monthlyCents:250+40*age+5*age*age,xpPercent:xp[t*2+s]};
 }
 // Free-placement lots use conservative X/Z extents in metres for all six styles.
 const outdoor={"bicycle-rack":[1.9,.35,1,4,18],"parking-lamp":[1.35,1.35,3,3,46],

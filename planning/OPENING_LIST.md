@@ -260,18 +260,18 @@ O249 | Team and office | Dining speaker | 0.42 | $52 | morale | overhead | — |
 O250 | Team and office | Break room sofa | 1.94 | $159 | morale | overhead | — | sit | Preview
 O251 | Team and office | Water cooler | 1.15 | $95 | morale | overhead | — | pour | Preview
 O252 | Team and office | Lunch box | 0.33 | $9 | morale | overhead | — | open | Preview
-O253 | Personal garage | Altair - Vesper | 4.45 | $65000 | +10% XP | First hour | $41.50/month | drive | personal
-O254 | Personal garage | Vela - Meridian | 4.62 | $34500 | +10% XP | First hour | $49.00/month | drive | personal
-O255 | Personal garage | Vela - Riviera | 3.91 | $26500 | +9% XP | First hour | $57.50/month | drive | personal
-O256 | Personal garage | Fairweather - Redline | 4.84 | $15500 | +9% XP | First hour | $89.00/month | drive | personal
-O257 | Personal garage | Altair - Zenith | 4.69 | $108000 | +10% XP | First hour | $29.50/month | drive | personal
-O258 | Personal garage | Kiri - Switchback | 4.08 | $22500 | +8% XP | First hour | $67.00/month | drive | personal
-O259 | Personal garage | Kiri - Nighthawk | 4.37 | $19000 | +9% XP | First hour | $77.50/month | drive | personal
-O260 | Personal garage | Canto - Volta | 4.72 | $11500 | +9% XP | First hour | $101.50/month | drive | personal
-O261 | Personal garage | Canto - Pip | 3.26 | $4500 | +3% XP | First hour | $437.50/month | drive | personal
-O262 | Personal garage | Bracken - Jetty | 4.83 | $5500 | +6% XP | First hour | $281.50/month | drive | personal
-O263 | Personal garage | Bracken - Ridgeline | 4.52 | $7500 | +8% XP | First hour | $179.00/month | drive | personal
-O264 | Personal garage | Fairweather - Stardust | 5.19 | $9300 | +8% XP | First hour | $129.50/month | drive | personal
+O253 | Personal garage | Altair - Vesper | 4.45 | $6500 | +10% XP | First hour | $4.15/month | drive | personal
+O254 | Personal garage | Vela - Meridian | 4.62 | $3450 | +10% XP | First hour | $4.90/month | drive | personal
+O255 | Personal garage | Vela - Riviera | 3.91 | $2650 | +9% XP | First hour | $5.75/month | drive | personal
+O256 | Personal garage | Fairweather - Redline | 4.84 | $1550 | +9% XP | First hour | $8.90/month | drive | personal
+O257 | Personal garage | Altair - Zenith | 4.69 | $10800 | +10% XP | First hour | $2.95/month | drive | personal
+O258 | Personal garage | Kiri - Switchback | 4.08 | $2250 | +8% XP | First hour | $6.70/month | drive | personal
+O259 | Personal garage | Kiri - Nighthawk | 4.37 | $1900 | +9% XP | First hour | $7.75/month | drive | personal
+O260 | Personal garage | Canto - Volta | 4.72 | $1150 | +9% XP | First hour | $10.15/month | drive | personal
+O261 | Personal garage | Canto - Pip | 3.26 | $450 | +3% XP | First hour | $43.75/month | drive | personal
+O262 | Personal garage | Bracken - Jetty | 4.83 | $550 | +6% XP | First hour | $28.15/month | drive | personal
+O263 | Personal garage | Bracken - Ridgeline | 4.52 | $750 | +8% XP | First hour | $17.90/month | drive | personal
+O264 | Personal garage | Fairweather - Stardust | 5.19 | $930 | +8% XP | First hour | $12.95/month | drive | personal
 
 ## Motion targets
 
