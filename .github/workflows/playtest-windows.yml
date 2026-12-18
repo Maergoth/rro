@@ -11,6 +11,7 @@ on:
       - 'artwork/**'
       - 'packages/**'
       - 'config/**'
+      - '!config/public-world.json'
       - 'tools/**'
       - 'package.json'
       - 'package-lock.json'

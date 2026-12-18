@@ -31,6 +31,8 @@ set "RRO_INITIAL_TAG={TAG}"
 set "RRO_INITIAL_DIGEST={digest}"
 set "RRO_LAUNCHER=%~f0"
 set "RRO_UPDATE_LIBRARY="
+set "RRO_RUN_LOCAL="
+if /i "%~1"=="--local" set "RRO_RUN_LOCAL=1"
 powershell.exe -NoProfile -Command "$ErrorActionPreference='Stop'; $source=Get-Content -LiteralPath $env:RRO_LAUNCHER -Raw; $body=($source -split '(?m)^# RRO-POWERSHELL\\r?$',2)[1]; & ([scriptblock]::Create($body))"
 set "RRO_EXIT=%ERRORLEVEL%"
 if not "%RRO_EXIT%"=="0" pause

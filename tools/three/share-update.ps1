@@ -82,16 +82,52 @@ function Install-Latest {
     }
 }
 
-function Start-Client($build) {
-    $addressFile = Join-Path $root 'server.txt'
-    $address = 'http://127.0.0.1:8788'
-    if (Test-Path -LiteralPath $addressFile) { $address = (Get-Content -LiteralPath $addressFile -Raw).Trim() }
-    $answer = Read-Host "Server URL [$address]"
-    if ($answer.Trim()) { $address = $answer.Trim() }
+function Read-PublicWorld($directory) {
+    # The operator can move the world to another host by changing the
+    # tiny directory on the existing web host or its GitHub mirror.
+    $manifests = @(
+        'https://eqlwiki.com/rro-world.json',
+        'https://raw.githubusercontent.com/Maergoth/rro/agent/sprite-catalog/config/public-world.json'
+    )
+    $cache = Join-Path $directory 'public-world.json'
+    $world = $null
+    foreach ($manifest in $manifests) {
+        try {
+            $candidate = Invoke-RestMethod -Uri $manifest -TimeoutSec 10 -Headers @{ 'Cache-Control' = 'no-cache' }
+            if ($candidate.protocol -ne 'rro.v1' -or !($candidate.PSObject.Properties.Name -contains 'url')) { continue }
+            Get-WorldOrigin $candidate | Out-Null
+            $world = $candidate
+            break
+        } catch { continue }
+    }
+    if ($null -ne $world) {
+        Set-Content -LiteralPath $cache -Value ($world | ConvertTo-Json -Compress) -Encoding ASCII
+    } elseif (Test-Path -LiteralPath $cache) {
+        $world = Get-Content -LiteralPath $cache -Raw | ConvertFrom-Json
+    } else {
+        throw 'The public world directory is unavailable. Please try again shortly.'
+    }
+    $origin = Get-WorldOrigin $world
+    if (!$origin) { throw 'The public R&R world is not online yet. Please try again later.' }
+    return $origin
+}
+
+function Get-WorldOrigin($world) {
+    if ($world.protocol -ne 'rro.v1') { throw 'The public world directory has an unsupported protocol.' }
+    if (!$world.url) { return $null }
     $uri = $null
-    if (![Uri]::TryCreate($address, [UriKind]::Absolute, [ref]$uri) -or $uri.Scheme -notin @('http','https')) { throw 'Enter an HTTP or HTTPS server URL, including the port if needed.' }
-    Set-Content -LiteralPath $addressFile -Value $address -Encoding ASCII
-    $env:RRO_REMOTE_WORLD = $address
+    if (![Uri]::TryCreate([string]$world.url, [UriKind]::Absolute, [ref]$uri) -or
+        $uri.Scheme -ne 'https' -or $uri.UserInfo -or $uri.AbsolutePath -ne '/' -or $uri.Query -or $uri.Fragment) {
+        throw 'The public world directory must contain a valid HTTPS server origin.'
+    }
+    return $uri.GetLeftPart([UriPartial]::Authority)
+}
+
+function Start-Client($build) {
+    # Explicit local testing remains available without exposing a server
+    # address field in the ordinary player launcher.
+    if ($env:RRO_RUN_LOCAL -eq '1') { $env:RRO_REMOTE_WORLD = 'http://127.0.0.1:8788' }
+    else { $env:RRO_REMOTE_WORLD = Read-PublicWorld $root }
     $env:RRO_RENDERERS = 'OpenGL,Vulkan'
     $cfg = Join-Path $env:APPDATA 'Godot\app_userdata\Rush & Revenue Online\display.cfg'
     do {
@@ -111,9 +147,8 @@ function Start-Server($build) {
         Copy-Item -LiteralPath (Join-Path $build 'config.json') -Destination $env:RRO_V1_CONFIG
     }
     Set-Location -LiteralPath $build
-    Write-Host 'Server address (port 8788):'
-    Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*' } | ForEach-Object { Write-Host $_.IPAddress }
-    Write-Host 'Share your reachable IP address with players. Press Ctrl+C to stop.'
+    Write-Host 'Starting the R&R world. Players connect through its configured public HTTPS address.'
+    Write-Host 'Press Ctrl+C to stop.'
     & (Join-Path $build 'node.exe') --no-warnings (Join-Path $build 'app\index.js') | Out-Host
     return $LASTEXITCODE
 }

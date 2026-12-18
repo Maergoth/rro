@@ -416,6 +416,12 @@ For shareable Windows playtests, [download the client or server launcher](https:
 
 Game, content and build-tool pushes to `agent/sprite-catalog` or `master` automatically run the **Publish Windows playtest** GitHub Actions workflow. It builds the server, imports the Godot client headlessly, smoke-tests the extracted archives, then publishes both ZIPs together in a new prerelease. Existing launchers discover each completed pair without requiring replacement. The workflow can also be dispatched manually. For a local package, build the server, stage and import the Godot resources, and run `python tools/three/share-windows.py <new-tag>`. The ZIP names must stay the same across releases.
 
+### Public world connection
+
+The public client checks `https://eqlwiki.com/rro-world.json` and falls back to `config/public-world.json` on GitHub every time it starts. Players open the client and sign in or create their own R&R account. No IP address, VPN setup, or access code is needed for players. The server operator runs the server and its public HTTPS reverse proxy. A persistent Tailscale Funnel (`tailscale funnel --bg 8788`) can keep the server on the laptop with no inbound router port forwarding. The Funnel hostname is stable while that device and tailnet name remain unchanged. The endpoint can move to a cloud host later without changing player launchers. For a larger audience, benchmark the tunnel's bandwidth and investigate a dedicated relay or host.
+
+Before publishing the address, run `node tools/three/set-public-world.mjs https://your-public-hostname` from a machine outside the host's local network (or through the public DNS route). This verifies both `/health` and the secure WebSocket upgrade, then writes `config/public-world.json`. Commit that file to `agent/sprite-catalog` to activate the address for every player. Optionally copy the same JSON to `rro-world.json` in the existing wiki's document root using cPanel File Manager or Terminal. The file is a directory for the game client, and the wiki need not host game traffic or change DNS records. Keep both copies in sync if using both. A null URL explicitly marks the public world as unavailable. The `--local` argument to the client launcher is reserved for local testing on port 8788.
+
 ### Persistent local server
 
 1. Extract `RRO-Standalone-Server-<version>-windows-x64.zip` to a normal writable folder.
