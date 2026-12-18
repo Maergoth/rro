@@ -59,6 +59,19 @@ jobs:
         run: |
           & ./run/godot/Godot_v4.4.1-stable_win64_console.exe --headless --path apps/client-godot --import
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - uses: actions/cache@v4
+        with:
+          path: run/rtx-test/engine
+          key: rro-windows-rtx-49a825dc-streamline-2.10.0-v1
+      - name: Restore verified NVIDIA Windows runtime
+        run: python tools/three/restore_rtx.py
+      - name: Import NVIDIA client resources headlessly
+        shell: pwsh
+        run: |
+          node tools/three/rtx-stage.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & ./run/rtx-test/engine/godot.windows.editor.x86_64.exe --headless --path run/rtx-test/client --import
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Package both Windows builds
         run: python tools/three/share-windows.py $env:RRO_TAG
       - name: Smoke test extracted packages

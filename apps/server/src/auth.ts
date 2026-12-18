@@ -43,7 +43,7 @@ export function signup(db: Database, registry: ContentRegistry, body: Record<str
   const password = String(body.password ?? "");
   if (!/^[A-Za-z0-9_-]{3,20}$/.test(username)) throw new ApiError(400, "Username must be 3–20 letters, numbers, dashes, or underscores.");
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new ApiError(400, "Enter a valid email address.");
-  if (name.length < 2) throw new ApiError(400, "Character name must be at least two characters.");
+  if (body.displayName!==undefined && name.length<2) throw new ApiError(400,"Character name must be at least two characters.");
   if (password.length < 6 || password.length > 128) throw new ApiError(400, "Password must be 6–128 characters.");
   if (db.prepare("SELECT 1 FROM accounts WHERE username = ? OR email = ?").get(username, email)) throw new ApiError(409, "That username or email is already registered.");
 
@@ -67,7 +67,7 @@ export function addCharacter(db:Database, registry:ContentRegistry, account:Pick
 
 function createCharacter(db:Database, registry:ContentRegistry, account:Pick<AuthenticatedAccount,"id"|"username">, displayName:string, first:boolean):AuthenticatedAccount {
   const name=clean(displayName,40);
-  if(typeof displayName!=="string" || name.length<2)throw new ApiError(400,"Character name must be at least two characters.");
+  if(typeof displayName!=="string" || (name.length<2 && !(first&&name==="")))throw new ApiError(400,"Character name must be at least two characters.");
   return transaction(db,()=>{
     const accountId=account.id, characterId=newId("character"), now=Date.now();
     const wallet=db.prepare("SELECT cash_cents FROM account_wallets WHERE account_id=?").get(accountId);

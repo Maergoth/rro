@@ -41,6 +41,7 @@ import {serverTiming} from "./server-timing.js";
 import {capacity,httpFamily} from "./capacity.js";
 import {LocalPlayers} from "./local-players.js";
 import {readNotepad,saveNotepad} from "./notepad.js";
+import {WorldNotices} from "./world-notices.js";
 
 const MAX_BODY_BYTES = 256 * 1024;
 
@@ -175,6 +176,7 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
   rehearsal?: (account:AuthenticatedAccount,body:Record<string,unknown>)=>unknown) {
   const parlor=new Parlor(db);
   const localPlayers=new LocalPlayers(db,live);
+  const notices=new WorldNotices(live,localControl?.shutdown);
   return createServer(async (req, res) => {
     const started=performance.now();
     const requestId = randomUUID();
@@ -192,6 +194,10 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
         if(method==="GET" && url.pathname==="/v1/local-admin/players")return send(res,200,{players:localPlayers.list()});
         if(method==="GET" && url.pathname==="/v1/local-admin/accounts")return send(res,200,localPlayers.accounts(url.searchParams.get("search")??"",Number(url.searchParams.get("page")??0)));
         if(method==="POST" && url.pathname==="/v1/local-admin/player-action")return send(res,200,localPlayers.action(await parseBody(req,4096)));
+        if(method==="GET" && url.pathname==="/v1/local-admin/notices")return send(res,200,notices.state());
+        if(method==="POST" && url.pathname==="/v1/local-admin/announce")return send(res,200,notices.announce(await parseBody(req,4096)));
+        if(method==="POST" && url.pathname==="/v1/local-admin/restart")return send(res,200,notices.schedule(await parseBody(req,4096)));
+        if(method==="POST" && url.pathname==="/v1/local-admin/cancel-restart")return send(res,200,notices.cancel());
         if(method==="POST" && url.pathname==="/v1/local-admin/shutdown"){
           send(res, 202, { ok: true, message: "Graceful shutdown accepted." });
           setImmediate(localControl.shutdown);
@@ -223,7 +229,8 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
         verifyCharacter();
         return body;
       }
-      if(method==="POST" && url.pathname==="/v1/character/check-in")return send(res,200,localPlayers.checkIn(account,await readBody(req,2048)));
+      if(method==="POST" && url.pathname==="/v1/character/check-in")return send(res,200,{...localPlayers.checkIn(account,await readBody(req,2048)),notices:notices.state()});
+      if(method==="GET" && url.pathname==="/v1/world/notices")return send(res,200,notices.state());
       if(method==="GET" && url.pathname==="/v1/character/notepad")return send(res,200,readNotepad(db,account.characterId));
       if(method==="PUT" && url.pathname==="/v1/character/notepad")return send(res,200,saveNotepad(db,account.characterId,await readBody(req)));
       if(method==="GET" && url.pathname==="/v1/characters")return send(res,200,roster(db,registry,account));

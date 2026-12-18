@@ -34,6 +34,7 @@ var game_menu
 var video_panel
 var notebook: Control
 var notepad_store=preload("res://scripts/notepad_store.gd").new()
+var server_notices=preload("res://scripts/server_notice_overlay.gd").new()
 var quit_waiting_for_notes:=false
 
 var latest_snapshot: Dictionary = {}
@@ -146,6 +147,8 @@ func _ready() -> void:
 	add_child(api)
 	notepad_store.setup(self)
 	api.add_child(notepad_store)
+	api.add_child(server_notices)
+	server_notices.restart_complete.connect(server_restarted)
 	var check_in:=Timer.new()
 	check_in.wait_time=10.0
 	check_in.autostart=true
@@ -172,6 +175,7 @@ func _ready() -> void:
 		if not has_node("ActionBar"):show_status(msg))
 	realtime.shift_closed.connect(shift_ended)
 	realtime.account_revoked.connect(admin_sign_out)
+	realtime.world_notices.connect(server_notices.receive)
 	theme = make_theme()
 	api.server_url = load_server_url()
 	api.session_token = store.load_token() if store.load_server_url()==api.server_url else ""
@@ -188,9 +192,17 @@ func start_client() -> void:
 	show_title()
 
 func admin_check_in() -> void:
-	if admin_check_busy or api.session_token.is_empty() or not bootstrap.get("character") or is_instance_valid(title_screen):return
-	var id:=str(bootstrap.character.id)
+	if admin_check_busy or api.session_token.is_empty() or is_instance_valid(title_screen):return
 	var token:=api.session_token
+	var id:=str(bootstrap.get("character",{}).get("id",""))
+	if id.is_empty():
+		admin_check_busy=true
+		api.request_json("/v1/world/notices",HTTPClient.METHOD_GET,{},func(ok:bool,data:Dictionary,code:int):
+			admin_check_busy=false
+			if api.session_token!=token:return
+			if code in [401,403]:admin_sign_out(str(data.get("error",{}).get("message","Your session ended.")))
+			elif ok:server_notices.receive(data),true)
+		return
 	var location:="Character menus"
 	if current_shift_id:location="Restaurant"
 	elif is_instance_valid(travel):location="District · "+str(travel.region)
@@ -204,6 +216,7 @@ func admin_check_in() -> void:
 			admin_sign_out(str(data.get("error",{}).get("message","Your session ended. Sign in again.")))
 			return
 		if not ok or not bootstrap.get("character") or str(bootstrap.character.id)!=id:return
+		server_notices.receive(data.get("notices",{}))
 		bootstrap.character.cashCents=data.get("cashCents",bootstrap.character.cashCents)
 		bootstrap.character.sharedCents=data.get("sharedCents",bootstrap.character.get("sharedCents",0))
 		bootstrap.character.skillPoints=data.get("skillPoints",bootstrap.character.skillPoints)
@@ -226,6 +239,7 @@ func admin_sign_out(message:String) -> void:
 	realtime.close()
 	store.clear()
 	api.session_token=""
+	server_notices.clear()
 	bootstrap={}
 	current_shift_id=""
 	current_restaurant_id=""
@@ -236,6 +250,19 @@ func admin_sign_out(message:String) -> void:
 	leaving_shift=false
 	show_login()
 	show_status(message)
+
+func server_restarted() -> void:
+	if current_shift_id.is_empty():return
+	var outside={"restaurantId":current_restaurant_id,"regionId":latest_snapshot.get("restaurant",{}).get("regionId",bootstrap.character.homeRegionId)}
+	realtime.close()
+	current_shift_id=""
+	current_restaurant_id=""
+	latest_snapshot={}
+	car_context={}
+	current_home_id=""
+	recap={}
+	leaving_shift=false
+	load_bootstrap(false,{},"",outside)
 
 func open_game_menu(restore:=Callable()) -> void:
 	if is_instance_valid(game_menu) or is_instance_valid(video_panel) or leaving_shift or is_instance_valid(shift_loading):return
@@ -498,19 +525,22 @@ func show_login() -> void:
 	form.add_child(labeled_rule("NEW PLAYER"))
 	var signup_username := make_field("New username", "", false); form.add_child(signup_username)
 	var email := make_field("Email", "", false); form.add_child(email)
-	var display_name := make_field("Character name", "", false); form.add_child(display_name)
 	var signup_password := make_field("Password (6+ characters)", "", true); form.add_child(signup_password)
-	var signup_button := Button.new(); signup_button.text = "Create account and character"; signup_button.custom_minimum_size.y = 48; form.add_child(signup_button)
+	var signup_button := Button.new(); signup_button.text = "Create account"; signup_button.custom_minimum_size.y = 48; form.add_child(signup_button)
 	status_label = Label.new(); status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; status_label.add_theme_color_override("font_color", Color("e68472")); form.add_child(status_label)
 	var build := Label.new(); build.text = "v%s · rro.v1" % CLIENT_VERSION; build.add_theme_color_override("font_color", Color("687b7d")); form.add_child(build)
 	var do_login := func() -> void:
 		show_status("Connecting…")
-		api.post_json("/v1/auth/login", {"login": username.text, "password": password.text}, func(ok: bool, data: Dictionary, _code: int) -> void:
+		var credentials:={"login":username.text,"password":password.text}
+		password.clear()
+		api.post_json("/v1/auth/login", credentials, func(ok: bool, data: Dictionary, _code: int) -> void:
 			if ok: accept_session(data)
 		)
 	var do_signup := func() -> void:
 		show_status("Creating account…")
-		api.post_json("/v1/auth/signup", {"username": signup_username.text, "email": email.text, "displayName": display_name.text, "password": signup_password.text}, func(ok: bool, data: Dictionary, _code: int) -> void:
+		var credentials:={"username":signup_username.text,"email":email.text,"password":signup_password.text}
+		signup_password.clear()
+		api.post_json("/v1/auth/signup", credentials, func(ok: bool, data: Dictionary, _code: int) -> void:
 			if ok:
 				first_character=true
 				accept_session(data)
@@ -1865,7 +1895,7 @@ func show_skills() -> void:
 
 func log_out() -> void:
 	api.post_json("/v1/auth/logout", {}, func(_ok: bool, _data: Dictionary, _code: int) -> void:
-		realtime.close(); store.clear(); api.session_token = ""; bootstrap = {}; show_login()
+		realtime.close(); store.clear(); api.session_token = ""; bootstrap = {}; server_notices.clear(); show_login()
 	)
 
 func show_status(message: String) -> void:

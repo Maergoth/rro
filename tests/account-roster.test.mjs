@@ -21,6 +21,7 @@ import {purchaseInventoryItem} from "../dist/server/inventory-service.js";
 import {attachRealtime} from "../dist/server/realtime.js";
 import {LocalPlayers} from "../dist/server/local-players.js";
 import {readNotepad,saveNotepad} from "../dist/server/notepad.js";
+import {WorldNotices} from "../dist/server/world-notices.js";
 import {WebSocket} from "ws";
 
 const reg=loadContent();
@@ -52,6 +53,16 @@ test("account moderation disconnects realtime clients and persists bans across w
     const ready=once(socket,"message");socket.send(JSON.stringify({type:"auth",token:session.sessionToken}));
     assert.equal(JSON.parse(String((await ready)[0])).type,"ready");
   }
+  const notices=new WorldNotices(live,()=>{});
+  const announcementPackets=sockets.map(socket=>once(socket,"message"));
+  const announcement=notices.announce({message:"Server-wide test"});
+  for(const packet of announcementPackets)assert.deepEqual(JSON.parse(String((await packet)[0])),{type:"world.notices",state:announcement});
+  const restartPackets=sockets.map(socket=>once(socket,"message"));
+  const restart=notices.schedule({seconds:60,reason:"Test maintenance"});
+  for(const packet of restartPackets)assert.equal(JSON.parse(String((await packet)[0])).state.restart.id,restart.restart.id);
+  const cancelPackets=sockets.map(socket=>once(socket,"message"));
+  notices.cancel();
+  for(const packet of cancelPackets)assert.equal(JSON.parse(String((await packet)[0])).state.restart,null);
   const disconnections=sockets.map(socket=>once(socket,"close"));
   admin.action({accountId:first.account.id,action:"ban",reason:"Test ban"});
   for(const disconnect of disconnections){const [code,reason]=await disconnect;assert.equal(code,4401);assert.equal(String(reason),"Account banned");}
@@ -63,6 +74,20 @@ test("account moderation disconnects realtime clients and persists bans across w
   assert.throws(()=>login(db,{login:credentials.username,password:credentials.password}),{status:403});
   new LocalPlayers(db,new LiveService(db,reg,1,1)).action({accountId:first.account.id,action:"unban"});
   assert.equal(login(db,{login:credentials.username,password:credentials.password}).account.id,first.account.id);
+});
+
+test("account signup defers naming to character creation and stores salted password hashes",t=>{
+  const db=createDatabase(":memory:",reg);t.after(()=>db.close());
+  const {displayName,...details}=credentials;
+  const first=signup(db,reg,details), second=signup(db,reg,{...details,username:"other_signup",email:"second@example.invalid"});
+  assert.equal(first.account.displayName,"");
+  const a=db.prepare("SELECT password_hash,password_salt FROM accounts WHERE id=?").get(first.account.id);
+  const b=db.prepare("SELECT password_hash,password_salt FROM accounts WHERE id=?").get(second.account.id);
+  assert.notEqual(a.password_hash,details.password);assert.notEqual(a.password_hash,b.password_hash);assert.notEqual(a.password_salt,b.password_salt);
+  assert.throws(()=>train(db,reg,first.account.characterId,starter),{status:409});
+  checkout(db,reg,first.account,first.sessionToken,{revision:draftRevision(db,first.account.characterId),name:"New Chef",training:starter,creator,changes:[],enterWorld:true},()=>{});
+  assert.equal(db.prepare("SELECT name FROM characters WHERE id=?").get(first.account.characterId).name,"New Chef");
+  assert.equal(wallet(db,first.account.characterId).cashCents,reg.startingCashCents);
 });
 function money(db,account,amount) {
   const shared=db.prepare("SELECT cash_cents FROM account_wallets WHERE account_id=?").get(account.id).cash_cents;

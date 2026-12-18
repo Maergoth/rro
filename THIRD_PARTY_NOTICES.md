@@ -8,6 +8,8 @@ The Linux x64 game bundles Godot 4.4.1 and Node.js 24.14.0. Their license notice
 
 ### Godot Engine
 
+The Windows release additionally incorporates the NVIDIA Godot Vulkan fork at commit `49a825dc52c0f1892ff5ce5cdbbe7572c638d41a` and NVIDIA Streamline 2.10.0 production binaries for DLSS, Reflex and hardware ray queries. Their license and third-party notices are included under `rtx-engine` in the client package. NVIDIA, RTX and DLSS are marks of NVIDIA Corporation. The SDK components remain subject to their included licenses and are distributed as part of the R&R game client. This software contains source code provided by NVIDIA Corporation.
+
 The native game client is built with Godot Engine 4.4.1 or a compatible later 4.x release.
 
 Copyright © 2007-present Juan Linietsky, Ariel Manzur and contributors.

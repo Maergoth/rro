@@ -61,6 +61,20 @@ with tempfile.TemporaryDirectory(prefix='rro-windows-smoke-') as temporary:
             details = client_log.read_text(encoding='utf8', errors='replace')
             assert result.returncode == 0 and 'Title menu ready' in details and 'SCRIPT ERROR' not in details, details
             print('Packaged client reached its title screen.')
+            # Exercise the same preparation function used by the Windows app.
+            rtx_environment = dict(environment, RRO_KIND='Client', RRO_UPDATE_LIBRARY='1',
+                                   RRO_CLIENT_ROOT=str(client), RRO_TEST_BUILD=str(client),
+                                   RRO_TEST_UPDATER=str(RELEASE / 'RRO-Launcher.ps1'))
+            subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command',
+                '. $env:RRO_TEST_UPDATER; if (!(Test-RTXRuntime $env:RRO_TEST_BUILD)) { throw "Missing NVIDIA runtime" }; Initialize-RTXProject $env:RRO_TEST_BUILD'],
+                env=rtx_environment, check=True, timeout=120)
+            rtx_log = root / 'rtx-client.log'
+            result = subprocess.run([str(client / 'rtx-engine/godot.windows.editor.x86_64.exe'), '--headless',
+                '--path', str(client / 'rtx-game'), '--quit-after', '120', '--log-file', str(rtx_log)],
+                cwd=client / 'rtx-engine', env=environment, timeout=120)
+            details = rtx_log.read_text(encoding='utf8', errors='replace')
+            assert result.returncode == 0 and 'Title menu ready' in details and 'SCRIPT ERROR' not in details, details
+            print('Packaged NVIDIA Vulkan client reached its title screen headlessly.')
             token = (server / 'run/rro-control.token').read_text().strip()
             def call(path, body=None, headers=None, method=None):
                 request = urllib.request.Request(url + path, method=method or ('GET' if body is None else 'POST'),
@@ -87,8 +101,8 @@ with tempfile.TemporaryDirectory(prefix='rro-windows-smoke-') as temporary:
             saved = call(note_path, notes, auth, 'PUT')
             assert saved['revision'] == 1 and saved['pages'] == notes['pages'], saved
             assert call(note_path, notes, auth, 'PUT') == saved  # safe retry after interrupted response
-            separate = call('/v1/auth/signup', dict(username='othernotes', email='notes@example.invalid',
-                displayName='Other Notes', password='TestPassword123!'))
+            separate = call('/v1/auth/signup', dict(username='othernotes', email='notes@example.invalid', password='TestPassword123!'))
+            assert separate['account']['displayName'] == ''
             other_auth = {'authorization': 'Bearer ' + separate['sessionToken']}
             assert call(note_path, headers=other_auth)['pages'] == [[]]
             for payload, headers in [(dict(notes, pages=[[]], page=0), auth), (notes, other_auth)]:
@@ -98,6 +112,15 @@ with tempfile.TemporaryDirectory(prefix='rro-windows-smoke-') as temporary:
                 except urllib.error.HTTPError as error:
                     assert error.code == 409
             before = call('/v1/character/check-in', {'location': 'District test'}, auth)
+            announcement = call('/v1/local-admin/announce', {'message':'Server announcement test'}, control)
+            assert announcement['announcements'][-1]['message'] == 'Server announcement test'
+            scheduled = call('/v1/local-admin/restart', {'seconds':60,'reason':'Test countdown'}, control)
+            assert scheduled['restart']['deadline'] - scheduled['serverTime'] >= 59000
+            checkin = call('/v1/character/check-in', {'location':'District test'}, auth)
+            assert checkin['notices']['restart']['id'] == scheduled['restart']['id']
+            assert checkin['notices']['announcements'][-1]['message'] == 'Server announcement test'
+            assert call('/v1/local-admin/cancel-restart', {}, control)['restart'] is None
+            assert call('/v1/world/notices',headers=auth)['restart'] is None
             roster = call('/v1/local-admin/players', headers=control)['players']
             assert any(p['id'] == player_id and p['location'] == 'District test' for p in roster), roster
             for action, amount in [('money', 50000), ('skills', 5), ('respawn', 0)]:
@@ -138,11 +161,12 @@ with tempfile.TemporaryDirectory(prefix='rro-windows-smoke-') as temporary:
             print('Local player administration verified: authentication, listing, money, skills and return-home delivery.')
             print('Moderation verified: kick, offline grants, ban, unban, session revocation and protected account search.')
             print('Notepad verified: authenticated server storage, private character pages, drawing, retry and conflict handling.')
-            request = urllib.request.Request(url + '/v1/local-admin/shutdown', method='POST',
-                                             headers={'x-rro-control-token': token})
-            with urllib.request.urlopen(request, timeout=5) as response:
-                assert response.status == 202
-            assert process.wait(timeout=20) == 0
+            print('Announcement, player countdown and cancellation verified.')
+            rejected('/v1/local-admin/announce', {'message':'Unauthorized'}, {}, 403)
+            final = call('/v1/local-admin/restart', {'seconds':30,'reason':'Scheduled graceful shutdown test'}, control)
+            assert final['restart'] and process.poll() is None
+            assert process.wait(timeout=50) == 0
+            print('Scheduled restart completed graceful server shutdown.')
         except Exception:
             print(server_log.read_text(encoding='utf8', errors='replace'))
             raise

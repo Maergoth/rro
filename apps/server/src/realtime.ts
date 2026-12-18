@@ -570,6 +570,13 @@ export function attachRealtime(server: HttpServer, db: Database, live: LiveServi
   live.on("shift-closed", closedListener);
   live.on("error", errorListener);
   live.on("account-revoked",revokedListener);
+  const noticeListener=(state:unknown):void=>{
+    for(const client of wss.clients){
+      const socket=client as SessionSocket;
+      if(socket.readyState===WebSocket.OPEN&&current(socket))transmit(socket,{type:"world.notices",state});
+    }
+  };
+  live.on("world-notices",noticeListener);
 
   const heartbeat = setInterval(() => {
     for (const client of wss.clients) {
@@ -595,6 +602,7 @@ export function attachRealtime(server: HttpServer, db: Database, live: LiveServi
       live.off("shift-closed", closedListener);
       live.off("error", errorListener);
       live.off("account-revoked",revokedListener);
+      live.off("world-notices",noticeListener);
       server.off("upgrade", upgrade);
       for (const client of wss.clients) client.close(1001, "Server shutting down");
       wss.close(() => resolve());

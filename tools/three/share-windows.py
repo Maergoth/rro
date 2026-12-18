@@ -7,10 +7,12 @@ import subprocess
 import sys
 import zipfile
 from pathlib import Path
+from restore_rtx import ENGINE as RTX_ENGINE, FILES as RTX_FILES, present as rtx_verified
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / 'release' / 'share-windows'
 PROJECT = ROOT / 'apps/client-godot'
+RTX_PROJECT = ROOT / 'run/rtx-test/client'
 TAG = sys.argv[1]
 OUT.mkdir(parents=True, exist_ok=True)
 
@@ -53,7 +55,7 @@ def native_app(kind):
     metadata.write_text(json.dumps({'tag': TAG, 'digest': digest}), encoding='utf8')
     csc = Path(os.environ['WINDIR']) / 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
     app = OUT / f'RRO-{kind}.exe'
-    server = ['/define:SERVER', str(ROOT / 'tools/three/ServerLauncher.cs')] if kind == 'Server' else []
+    server = ['/define:SERVER', str(ROOT / 'tools/three/ServerLauncher.cs'), str(ROOT / 'tools/three/ServerPerformance.cs')] if kind == 'Server' else []
     subprocess.run([str(csc), '/nologo', '/target:winexe', '/platform:x64', '/optimize+',
                     '/reference:System.Windows.Forms.dll', '/reference:System.Drawing.dll', '/reference:System.Web.Extensions.dll', '/reference:Microsoft.CSharp.dll',
                     f'/win32icon:{ROOT / "tools/three/rro-mark.ico"}', f'/out:{app}',
@@ -79,6 +81,19 @@ with zipfile.ZipFile(OUT / 'RRO-Client-Windows.zip', 'w', zipfile.ZIP_DEFLATED, 
     for name in ('main.tscn', 'project.godot'):
         z.write(PROJECT / name, 'game/' + name)
     z.write(ROOT / 'THIRD_PARTY_NOTICES.md', 'THIRD_PARTY_NOTICES.md')
+    if not rtx_verified():
+        raise RuntimeError('The verified NVIDIA runtime is required for Windows client releases.')
+    for name in RTX_FILES:
+        z.write(RTX_ENGINE / name, 'rtx-engine/' + name)
+    # The two Godot versions have separate import caches and sidecars, while
+    # the common unimported sources are shipped once. The launcher populates
+    # the second project with the missing local files after extraction.
+    add_tree(z, RTX_PROJECT / '.godot/imported', 'rtx-game/.godot/imported')
+    for folder in ('assets', 'scripts', 'runtime3d'):
+        add_tree(z, RTX_PROJECT / folder, 'rtx-game/' + folder,
+                 lambda p: p.suffix in ('.import', '.uid') or not (PROJECT / p.relative_to(RTX_PROJECT)).is_file())
+    for name in ('.godot/global_script_class_cache.cfg', '.godot/uid_cache.bin', 'main.tscn', 'project.godot'):
+        z.write(RTX_PROJECT / name, 'rtx-game/' + name)
 
 with zipfile.ZipFile(OUT / 'RRO-Server-Windows.zip', 'w', zipfile.ZIP_DEFLATED, compresslevel=3) as z:
     z.write(shutil.which('node.exe'), 'node.exe')

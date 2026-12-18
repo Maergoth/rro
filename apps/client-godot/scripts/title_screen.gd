@@ -46,6 +46,8 @@ func setup(version: String) -> void:
 	notice = UI.text(menu, Rect2(-96, 186, 556, 70), "", 18, GOLD, 600, CENTER)
 	notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	UI.text(layout, Rect2(40, 834, 450, 32), "v" + version, 15, Color("95aeb1"), 560, HORIZONTAL_ALIGNMENT_LEFT, false, 1)
+	if "RTX" in OS.get_environment("RRO_RENDERERS").split(","):
+		UI.text(layout,Rect2(1040,834,520,32),"NVIDIA® DLSS  ·  NVIDIA® RTX",15,Color("95aeb1"),560,HORIZONTAL_ALIGNMENT_RIGHT,false,1)
 	add_child(settings)
 	settings.dismissed.connect(show_menu)
 	back = settings.back

@@ -126,21 +126,84 @@ function Get-WorldOrigin($world) {
     return $uri.GetLeftPart([UriPartial]::Authority)
 }
 
+function Test-RTXRuntime($build) {
+    $engine = Join-Path $build 'rtx-engine'
+    foreach ($name in @('godot.windows.editor.x86_64.exe','sl.interposer.dll','sl.common.dll','sl.dlss.dll','nvngx_dlss.dll','sl.dlss_g.dll','nvngx_dlssg.dll','sl.reflex.dll','sl.pcl.dll','NvLowLatencyVk.dll')) {
+        if (!(Test-Path -LiteralPath (Join-Path $engine $name))) { return $false }
+    }
+    return (Test-Path -LiteralPath (Join-Path $build 'rtx-game\project.godot'))
+}
+
+function Initialize-RTXProject($build) {
+    $project = Join-Path $build 'rtx-game'
+    $ready = Join-Path $project 'shared-assets.ready'
+    if (Test-Path -LiteralPath $ready) { return $project }
+    foreach ($name in @('assets','scripts','runtime3d')) {
+        $source = Join-Path (Join-Path $build 'game') $name
+        $target = Join-Path $project $name
+        if (!(Test-Path -LiteralPath $source)) { throw 'The client is missing shared game assets.' }
+        # Keep the fork's import sidecars and UID files. Robocopy adds only
+        # missing assets, and an interrupted first run can safely resume.
+        & robocopy.exe $source $target /E /XC /XN /XO /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
+        if ($LASTEXITCODE -ge 8) { throw 'Could not prepare the NVIDIA game assets.' }
+    }
+    New-Item -ItemType File -Force -Path $ready | Out-Null
+    return $project
+}
+
+function Get-ClientRenderer($cfg,$rtxAvailable,$nvidia) {
+    if (Test-Path -LiteralPath $cfg) {
+        $preference = Select-String -LiteralPath $cfg -Pattern '^renderer\s*=\s*"(OpenGL|Vulkan|RTX)"' | Select-Object -First 1
+        if ($preference) {
+            $renderer = $preference.Matches[0].Groups[1].Value
+            if ($renderer -eq 'RTX' -and !$rtxAvailable) { return 'Vulkan' }
+            return $renderer
+        }
+    }
+    if ($rtxAvailable -and $nvidia) { return 'RTX' }
+    return 'Vulkan'
+}
+
 function Start-Client($build) {
     # Explicit local testing remains available without exposing a server
     # address field in the ordinary player launcher.
     if ($env:RRO_RUN_LOCAL -eq '1') { $env:RRO_REMOTE_WORLD = 'http://127.0.0.1:8788' }
     else { $env:RRO_REMOTE_WORLD = Read-PublicWorld $root }
-    $env:RRO_RENDERERS = 'OpenGL,Vulkan'
+    $rtxAvailable = Test-RTXRuntime $build
+    $nvidia = $false
+    if ($rtxAvailable) {
+        try { $nvidia = [bool](Get-CimInstance Win32_VideoController -ErrorAction Stop | Where-Object { $_.Name -match 'NVIDIA' }) } catch { }
+    }
+    $env:RRO_RENDERERS = if ($rtxAvailable) { 'OpenGL,Vulkan,RTX' } else { 'OpenGL,Vulkan' }
     $cfg = Join-Path $env:APPDATA 'Godot\app_userdata\Rush & Revenue Online\display.cfg'
     Write-Host 'Launching Rush & Revenue Online...'
-    do {
-        $method = 'forward_plus'
-        if ((Test-Path -LiteralPath $cfg) -and (Select-String -LiteralPath $cfg -Pattern '^renderer\s*=\s*"OpenGL"' -Quiet)) { $method = 'gl_compatibility' }
+    $renderer = Get-ClientRenderer $cfg $rtxAvailable $nvidia
+    while ($true) {
+        $method = if ($renderer -eq 'OpenGL') { 'gl_compatibility' } else { 'forward_plus' }
+        $driver = if ($renderer -eq 'OpenGL') { 'opengl3' } else { 'vulkan' }
         $game = Join-Path $build 'game'
-        $process = Start-Process -FilePath (Join-Path $build 'godot.exe') -ArgumentList ('--path ' + [char]34 + $game + [char]34 + ' --rendering-method ' + $method) -WindowStyle Normal -Wait -PassThru
-    } while ($process.ExitCode -eq 75)
-    return $process.ExitCode
+        $exe = Join-Path $build 'godot.exe'
+        if ($renderer -eq 'RTX') {
+            $game = Initialize-RTXProject $build
+            $exe = Join-Path $build 'rtx-engine\godot.windows.editor.x86_64.exe'
+        }
+        $log = Join-Path $build 'client-launch.log'
+        if (Test-Path -LiteralPath $log) { Remove-Item -LiteralPath $log -Force }
+        Write-Host "Launching graphics renderer: $renderer"
+        $process = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe -Parent) -ArgumentList ('--path ' + [char]34 + $game + [char]34 + ' --rendering-method ' + $method + ' --rendering-driver ' + $driver + ' --log-file ' + [char]34 + $log + [char]34) -WindowStyle Normal -Wait -PassThru
+        if ($process.ExitCode -eq 75) {
+            $next = Get-ClientRenderer $cfg $rtxAvailable $nvidia
+            if ($next -eq $renderer) { return 1 }
+            $renderer = $next; continue
+        }
+        $titleReady = (Test-Path -LiteralPath $log) -and (Select-String -LiteralPath $log -Pattern 'Title menu ready' -Quiet)
+        if ($process.ExitCode -ne 0 -and !$titleReady -and $renderer -ne 'OpenGL') {
+            $renderer = if ($renderer -eq 'RTX') { 'Vulkan' } else { 'OpenGL' }
+            Write-Host "Graphics startup failed; retrying with $renderer."
+            continue
+        }
+        return $process.ExitCode
+    }
 }
 
 function Find-Tailscale {

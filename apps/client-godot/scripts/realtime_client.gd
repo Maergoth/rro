@@ -14,6 +14,7 @@ signal command_acknowledged(command_id: String, result: Dictionary)
 signal command_rejected(command_id: String, message: String)
 signal realtime_error(message: String)
 signal account_revoked(message: String)
+signal world_notices(state: Dictionary)
 signal shift_closed(shift_id: String)
 
 var final_pay: Dictionary={}
@@ -419,6 +420,8 @@ func _process(_delta: float) -> void:
 		var message:=packet.message
 		var stamp:=Time.get_ticks_usec()
 		match str(message.get("type", "")):
+			"world.notices":
+				if message.get("state") is Dictionary:world_notices.emit(message.state)
 			"ready":
 				sync_clock(message)
 				look_enabled = message.get("look",false)

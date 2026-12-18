@@ -41,6 +41,10 @@ namespace RushRevenueLauncher
             if (args.Contains("--self-test"))
             {
                 var metadata = new JavaScriptSerializer().Deserialize<Dictionary<string, string>>(Resource("metadata.json"));
+#if SERVER
+                var roster = new JavaScriptSerializer().Deserialize<Dictionary<string,object>>("{\"players\":[{\"id\":\"test\"}]}");
+                if(ServerForm.PlayerRows(roster["players"]).Single()["id"].ToString()!="test")return 1;
+#endif
                 return Resource("bootstrap.ps1").Contains("Get-VerifiedStartup") && Resource("startup.ps1").Contains("Start-" + Kind) && metadata["digest"].Length == 64 ? 0 : 1;
             }
             ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;

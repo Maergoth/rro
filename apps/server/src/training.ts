@@ -88,6 +88,7 @@ export function training(db:Database,reg:ContentRegistry,id:string,
 // passive is free. Later ranks use points earned in that skill's tree.
 export function train(db:Database,reg:ContentRegistry,id:string,body:Record<string,unknown>,carSeed?:string){
   return transaction(db,()=>{
+    if(!db.prepare("SELECT 1 FROM characters WHERE id=? AND length(trim(name))>=2").get(id))throw new ApiError(409,"Choose your character name in the creator first.");
     const profile=training(db,reg,id);
     if(!profile.starter)throw new ApiError(409,"Spend earned skill points in their own tree.");
     if(body.starter!==profile.starter || body.points!==STARTER_SKILL_POINTS)throw new ApiError(409,"Your training changed. Reopen Skills.");

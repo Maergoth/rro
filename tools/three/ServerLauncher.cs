@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -24,7 +25,8 @@ namespace RushRevenueLauncher
         readonly ComboBox playerScope = new ComboBox();
         readonly TextBox playerSearch = new TextBox();
         readonly Label pageLabel = new Label();
-        readonly Button start, stop, restart, grant, skills, respawn, kick, ban, unban, previousPage, nextPage, search;
+        readonly Button start, stop, restart, cancelRestart, announce, grant, skills, respawn, kick, ban, unban, previousPage, nextPage, search;
+        readonly ServerPerformance performance = new ServerPerformance();
         readonly Timer timer = new Timer();
         readonly JavaScriptSerializer json = new JavaScriptSerializer();
         Process launcher;
@@ -33,6 +35,9 @@ namespace RushRevenueLauncher
         int refreshCount;
         int accountPage;
         bool hasMore, refreshAccounts=true;
+        bool restartPending;
+        DateTime restartDeadline;
+        int restartGeneration;
 
         public ServerForm()
         {
@@ -45,17 +50,21 @@ namespace RushRevenueLauncher
             status = LabelAt("Checking server…", 24, 62, 930, 30, 13, Color.WhiteSmoke);
             start = ButtonAt("Start", 24, 100, 122, async () => await StartWorld());
             stop = ButtonAt("Stop", 156, 100, 122, async () => await StopWorld());
-            restart = ButtonAt("Restart", 288, 100, 122, async () => { if (await StopWorld()) await StartWorld(); });
+            restart = ButtonAt("Restart", 288, 100, 122, ScheduleRestart);
+            cancelRestart = ButtonAt("Cancel restart",420,100,122,CancelRestart);
+            announce = ButtonAt("Announce",552,100,122,Announce);
             ButtonAt("Open logs", 750, 100, 105, () => { OpenLogs(); return Task.FromResult(0); });
             ButtonAt("World files", 865, 100, 111, () => { OpenFolder(Path.Combine(root, "world")); return Task.FromResult(0); });
             LabelAt("PUBLIC ADDRESS", 24, 150, 150, 24, 9, mint);
             address.SetBounds(24, 177, 825, 30); address.ReadOnly = true; address.BackColor = panel; address.ForeColor = Color.WhiteSmoke; Controls.Add(address);
             ButtonAt("Copy", 865, 175, 111, () => { if (address.Text.StartsWith("https://")) Clipboard.SetText(address.Text); return Task.FromResult(0); });
-            metrics = LabelAt("Waiting for a performance sample…", 24, 219, 952, 62, 11, Color.WhiteSmoke); metrics.BackColor = panel; metrics.Padding = new Padding(12, 8, 12, 8);
-            var tabs = new TabControl { Location = new Point(24, 292), Size = new Size(952, 374), Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
+            metrics = LabelAt("Waiting for a performance sample…", 24, 219, 952, 42, 11, Color.WhiteSmoke); metrics.BackColor = panel; metrics.Padding = new Padding(12, 8, 12, 8);
+            var tabs = new TabControl { Location = new Point(24, 270), Size = new Size(952, 396), Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right };
             var playerTab = new TabPage(" Players & accounts ") { BackColor = panel, UseVisualStyleBackColor = false };
+            var performanceTab = new TabPage(" Performance ") { BackColor = panel, UseVisualStyleBackColor = false };
             var logTab = new TabPage(" Live logs ") { BackColor = panel, UseVisualStyleBackColor = false };
-            tabs.TabPages.Add(playerTab); tabs.TabPages.Add(logTab); Controls.Add(tabs);
+            tabs.TabPages.Add(playerTab); tabs.TabPages.Add(performanceTab); tabs.TabPages.Add(logTab); Controls.Add(tabs);
+            performance.Dock=DockStyle.Fill; performanceTab.Controls.Add(performance);
             playerScope.Items.AddRange(new object[]{"Connected players","All accounts"}); playerScope.DropDownStyle=ComboBoxStyle.DropDownList; playerScope.SelectedIndex=0;
             playerScope.SetBounds(8,8,190,28); playerTab.Controls.Add(playerScope);
             playerSearch.SetBounds(208,8,300,28); playerTab.Controls.Add(playerSearch);
@@ -68,7 +77,7 @@ namespace RushRevenueLauncher
             playerSearch.KeyDown+=async(s,e)=>{if(e.KeyCode==Keys.Enter){e.SuppressKeyPress=true;accountPage=0;refreshAccounts=true;await RefreshPanel();}};
             previousPage.Click+=async(s,e)=>{if(accountPage>0){accountPage--;refreshAccounts=true;await RefreshPanel();}};
             nextPage.Click+=async(s,e)=>{if(hasMore){accountPage++;refreshAccounts=true;await RefreshPanel();}};
-            players.SetBounds(8, 43, 928, 245); players.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+            players.SetBounds(8, 43, 928, 266); players.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
             players.View = View.Details; players.FullRowSelect = true; players.MultiSelect = false; players.HideSelection = false;
             players.BackColor = Color.FromArgb(19, 39, 53); players.ForeColor = Color.WhiteSmoke;
             players.ShowItemToolTips=true;
@@ -84,11 +93,11 @@ namespace RushRevenueLauncher
             logType.Items.AddRange(new object[] { "Server log", "Hitches", "Startup output" }); logType.SelectedIndex = 0; logType.DropDownStyle = ComboBoxStyle.DropDownList;
             logType.SetBounds(8, 8, 210, 28); logTab.Controls.Add(logType);
             logType.SelectedIndexChanged += (s,e) => { lastLog = ""; RefreshLog(Build()); };
-            log.SetBounds(8, 43, 928, 297); log.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+            log.SetBounds(8, 43, 928, 319); log.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
             log.Multiline = true; log.ReadOnly = true; log.WordWrap = false; log.ScrollBars = ScrollBars.Both; log.Font = new Font("Consolas", 10f); log.BackColor = Color.FromArgb(19, 39, 53); log.ForeColor = Color.WhiteSmoke; logTab.Controls.Add(log);
             notice = LabelAt("", 24, 677, 950, 30, 10, mint); notice.Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
             timer.Interval = 2000; timer.Tick += async (s,e) => await RefreshPanel();
-            Shown += async (s,e) => { timer.Start(); await RefreshPanel(); await CheckUpdate(); if (!allowedClose && !Running(Build())) await StartWorld(); };
+            Shown += async (s,e) => { timer.Start(); await RefreshPanel(); await CheckUpdate(); if(allowedClose)return; if(!Running(Build()))await StartWorld(); else await RecoverScheduledRestart(); };
             FormClosing += ClosingPanel;
             UpdateActions();
         }
@@ -105,7 +114,7 @@ namespace RushRevenueLauncher
         }
         Button ActionButton(Control parent, string text, int x, Func<Task> action)
         {
-            var b = MakeButton(text); b.SetBounds(x,300,136,34); b.Anchor = AnchorStyles.Bottom | AnchorStyles.Left; parent.Controls.Add(b);
+            var b = MakeButton(text); b.SetBounds(x,322,136,34); b.Anchor = AnchorStyles.Bottom | AnchorStyles.Left; parent.Controls.Add(b);
             b.Click += async (s,e) => { try { await action(); } catch(Exception ex) { notice.Text = ex.Message; } }; return b;
         }
         Button MakeButton(string text) { return new Button { Text = text, FlatStyle = FlatStyle.Flat, BackColor = mint, ForeColor = Color.FromArgb(10, 31, 39), Font = new Font("Segoe UI", 10f, FontStyle.Bold) }; }
@@ -180,16 +189,111 @@ namespace RushRevenueLauncher
             } catch(Exception ex) { notice.Text = ex.Message; return false; }
             finally { busy = false; UpdateActions(); }
         }
+        async Task ScheduleRestart()
+        {
+            if(busy || restartPending || !Running(Build()))return;
+            int seconds; string reason;
+            using(var dialog=new Form{Text="Schedule server restart",ClientSize=new Size(430,215),FormBorderStyle=FormBorderStyle.FixedDialog,StartPosition=FormStartPosition.CenterParent,MinimizeBox=false,MaximizeBox=false}) {
+                var label=new Label{Text="Give players time to finish their activities.",Location=new Point(16,14),AutoSize=true};
+                var duration=new NumericUpDown{Minimum=30,Maximum=600,Increment=30,Value=60,Location=new Point(16,48),Width=130};
+                var units=new Label{Text="seconds before restart",Location=new Point(158,50),AutoSize=true};
+                var input=new TextBox{Location=new Point(16,88),Size=new Size(398,60),Multiline=true,MaxLength=160,Text="Server maintenance"};
+                var confirm=new Button{Text="Schedule restart",DialogResult=DialogResult.OK,Location=new Point(250,168),Size=new Size(164,32)};
+                dialog.Controls.AddRange(new Control[]{label,duration,units,input,confirm}); dialog.AcceptButton=confirm;
+                if(dialog.ShowDialog(this)!=DialogResult.OK)return; seconds=(int)duration.Value; reason=input.Text;
+            }
+            string build=Build();
+            Dictionary<string,object> state=null;
+            bool oldServer=false;
+            busy=true;UpdateActions();
+            try { state=await Task.Run(()=>Call(build,"restart",new{seconds=seconds,reason=reason})); }
+            catch(InvalidOperationException ex) { if(ex.Message.Contains("Unknown local administration endpoint"))oldServer=true;else throw; }
+            finally { busy=false;UpdateActions(); }
+            if(oldServer) {
+                if(MessageBox.Show("The running server predates restart countdowns. Restart now to install the update?",Text,MessageBoxButtons.YesNo,MessageBoxIcon.Question)==DialogResult.Yes)
+                    if(await StopWorld())await StartWorld();
+                return;
+            }
+            await TrackRestart(build,state);
+        }
+        async Task RecoverScheduledRestart()
+        {
+            string build=Build();
+            try {
+                var state=await Task.Run(()=>Call(build,"notices"));
+                if(state.ContainsKey("restart") && state["restart"]!=null && !restartPending)await TrackRestart(build,state);
+            } catch(InvalidOperationException){} catch(IOException){}
+        }
+        async Task TrackRestart(string build,Dictionary<string,object> state)
+        {
+            var scheduled=(Dictionary<string,object>)state["restart"];
+            restartDeadline=DateTime.UtcNow.AddMilliseconds(Math.Max(0,Convert.ToInt64(scheduled["deadline"])-Convert.ToInt64(state["serverTime"])));
+            restartPending=true; int generation=++restartGeneration;
+            notice.Text="Restart countdown sent to all players."; UpdateActions();
+            await WaitForRestart(build,generation);
+        }
+        async Task WaitForRestart(string build,int generation)
+        {
+            using(var world=World(build)) {
+                while(restartPending && generation==restartGeneration && world!=null && !world.HasExited) {
+                    await Task.Delay(250);
+                    if(DateTime.UtcNow>restartDeadline.AddSeconds(45)) { restartPending=false;notice.Text="World has not exited. Check server logs or use Stop.";UpdateActions();return; }
+                }
+            }
+            if(!restartPending || generation!=restartGeneration || allowedClose)return;
+            busy=true;status.Text="Saving world and restarting…";UpdateActions();
+            try {
+                if(Starting && !await Task.Run(()=>launcher.WaitForExit(30000)))throw new InvalidOperationException("Previous launcher is still closing.");
+                for(int i=0;i<40;i++) {
+                    try { using(File.Open(Path.Combine(root,"launcher.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None)){} break; }
+                    catch(IOException){if(i==39)throw;}
+                    await Task.Delay(250);
+                }
+                restartPending=false; busy=false;
+                notice.Text="Restarting with the latest production build.";
+                await StartWorld();
+            } catch(Exception ex) { restartPending=false;notice.Text=ex.Message; }
+            finally {busy=false;UpdateActions();}
+        }
+        async Task CancelRestart()
+        {
+            if(!restartPending || busy)return;
+            busy=true;UpdateActions();
+            try {
+                await Task.Run(()=>Call(Build(),"cancel-restart",new Dictionary<string,object>()));
+                restartPending=false;restartGeneration++;notice.Text="Restart cancelled. Players have been notified.";
+            } finally {busy=false;UpdateActions();}
+        }
+        async Task Announce()
+        {
+            if(!Running(Build()) || busy)return;
+            string message;
+            using(var dialog=new Form{Text="Server-wide announcement",ClientSize=new Size(440,190),FormBorderStyle=FormBorderStyle.FixedDialog,StartPosition=FormStartPosition.CenterParent,MinimizeBox=false,MaximizeBox=false}) {
+                var label=new Label{Text="Send a message to all connected players.",Location=new Point(16,14),AutoSize=true};
+                var input=new TextBox{Location=new Point(16,45),Size=new Size(408,80),Multiline=true,MaxLength=240};
+                var confirm=new Button{Text="Send announcement",DialogResult=DialogResult.OK,Location=new Point(245,141),Size=new Size(179,32)};
+                confirm.Enabled=false;input.TextChanged+=(s,e)=>confirm.Enabled=input.Text.Trim().Length>0;
+                dialog.Controls.AddRange(new Control[]{label,input,confirm});
+                if(dialog.ShowDialog(this)!=DialogResult.OK)return;message=input.Text.Trim();
+            }
+            await Task.Run(()=>Call(Build(),"announce",new{message=message}));notice.Text="Announcement sent.";
+        }
         async void ClosingPanel(object sender, FormClosingEventArgs e)
         {
             if(allowedClose) return;
             if(!Starting && !Running(Build()) && !busy) return;
             e.Cancel = true;
+            if(restartPending) {
+                if(MessageBox.Show("A restart countdown is active. Cancel it and stop the world now?",Text,MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
+                try { await CancelRestart(); } catch(Exception ex) { notice.Text=ex.Message;return; }
+                if(restartPending)return;
+            }
             if(await StopWorld()) { allowedClose = true; Close(); }
         }
         void UpdateActions()
         {
-            bool running = Running(Build()); start.Enabled = !busy && !running && !Starting; stop.Enabled = !busy && (running || Starting); restart.Enabled = !busy && running;
+            bool running = Running(Build()); start.Enabled = !busy && !restartPending && !running && !Starting; stop.Enabled = !busy && !restartPending && (running || Starting); restart.Enabled = !busy && !restartPending && running;
+            cancelRestart.Enabled=!busy && restartPending && running;announce.Enabled=!busy && running;
             bool selected=!busy && running && players.SelectedItems.Count==1;
             var row=selected?(Dictionary<string,object>)players.SelectedItems[0].Tag:null;
             bool online=selected && Flag(row,"online"), banned=selected && Flag(row,"banned");
@@ -213,23 +317,16 @@ namespace RushRevenueLauncher
             if(text == lastLog) return; int pos = log.SelectionStart; bool atEnd = pos + log.SelectionLength >= log.TextLength;
             log.Text = lastLog = text; log.SelectionStart = atEnd ? log.TextLength : Math.Min(pos,log.TextLength); log.ScrollToCaret();
         }
-        void RefreshMetrics(string build, bool running)
-        {
-            if(!running) { metrics.Text = "Server stopped  ·  Performance readings will appear while the world is running."; return; }
-            foreach(string line in Tail(Path.Combine(build,"logs/server-capacity.jsonl")).Split('\n').Reverse()) try {
-                var m = json.Deserialize<Dictionary<string,object>>(line); DateTime at;
-                if(m == null || !DateTime.TryParse(Value(m,"at"),out at) || (DateTime.Now-at).TotalSeconds > 120) continue;
-                var tick = (Dictionary<string,object>)m["tick"];
-                metrics.Text = String.Format("Players {0}   ·   Venues {1}   ·   NPC guests {2}   ·   RAM {3} MiB   ·   CPU {4}% of one core\r\nLoop p99 {5} ms   ·   Worst {6} ms   ·   Tick p95 {7} ms   ·   Upload {8} KB/s",Value(m,"recentPlayers"),Value(m,"venues"),Value(m,"guests"),Value(m,"rssMiB"),Value(m,"cpuCorePct"),Value(m,"loopP99Ms"),Value(m,"loopMaxMs"),Value(tick,"p95Ms"),Value(m,"outKBps")); return;
-            } catch { }
-            metrics.Text = "World running  ·  Waiting for the next performance sample…";
-        }
+        void RefreshMetrics(string build, bool running) { performance.RefreshSamples(build,running); metrics.Text=performance.Summary; }
         async Task RefreshPanel()
         {
             if(polling || IsDisposed) return; polling = true;
             try {
                 string build = Build(); bool running = Running(build);
-                if(!busy && (running || !Starting)) status.Text = running ? "●  World online" : launcher != null && launcher.ExitCode != 0 ? "●  Startup failed — see Startup output" : "○  World stopped";
+                if(restartPending && !busy) {
+                    int left=Math.Max(0,(int)Math.Ceiling((restartDeadline-DateTime.UtcNow).TotalSeconds));
+                    status.Text=left>0?String.Format("●  Restart in {0}:{1:00}",left/60,left%60):"●  Waiting for world shutdown…";
+                } else if(!busy && (running || !Starting)) status.Text = running ? "●  World online" : launcher != null && launcher.ExitCode != 0 ? "●  Startup failed — see Startup output" : "○  World stopped";
                 try { address.Text = File.ReadAllText(Path.Combine(root,"world/public-address.txt")).Trim(); } catch { address.Text="Public address appears after setup"; }
                 RefreshLog(build); RefreshMetrics(build,running); UpdateActions();
                 bool all=playerScope.SelectedIndex==1;
@@ -240,19 +337,31 @@ namespace RushRevenueLauncher
                         string path=all?"accounts?search="+Uri.EscapeDataString(playerSearch.Text)+"&page="+accountPage:"players";
                         var data=await Task.Run(()=>Call(build,path));
                         if(all!=(playerScope.SelectedIndex==1) || refreshAccounts)return;
-                        hasMore=Flag(data,"hasMore"); UpdatePlayers((object[])data["players"]);
+                        hasMore=Flag(data,"hasMore"); UpdatePlayers(PlayerRows(data["players"]));
+                        if(notice.Text.StartsWith("Player list unavailable:"))notice.Text="";
                     } catch(Exception ex) { notice.Text = "Player list unavailable: " + ex.Message; }
                 }
             } finally { polling = false; }
         }
-        void UpdatePlayers(object[] rows)
+        internal static IEnumerable<Dictionary<string,object>> PlayerRows(object value)
+        {
+            var array=value as IEnumerable;
+            if(array==null || value is string || value is IDictionary)throw new InvalidDataException("Invalid player list response.");
+            foreach(var valueRow in array) {
+                var row=valueRow as Dictionary<string,object>;
+                if(row==null)throw new InvalidDataException("Invalid player row.");
+                yield return row;
+            }
+        }
+        void UpdatePlayers(IEnumerable<Dictionary<string,object>> rows)
         {
             string selected = players.SelectedItems.Count == 1 ? PlayerKey((Dictionary<string,object>)players.SelectedItems[0].Tag) : "";
             players.BeginUpdate(); players.Items.Clear();
-            foreach(var raw in rows) {
-                var p = (Dictionary<string,object>)raw; double cents; Double.TryParse(Value(p,"cashCents"),out cents);
+            foreach(var p in rows) {
+                double cents; Double.TryParse(Value(p,"cashCents"),out cents);
                 long seen; Int64.TryParse(Value(p,"lastSeen"),out seen);
-                var item = new ListViewItem(new[] { Value(p,"name"),Value(p,"username"),Flag(p,"banned")?"Banned":Value(p,"location") + (Flag(p,"respawnPending") ? " (return queued)" : ""),(cents/100).ToString("C"),Value(p,"skillPoints"),(seen>0?Math.Max(0,(DateTime.UtcNow-new DateTime(1970,1,1,0,0,0,DateTimeKind.Utc).AddMilliseconds(seen)).TotalSeconds).ToString("0")+"s":"—") });
+                var characterName=Value(p,"name");
+                var item = new ListViewItem(new[] { characterName==""?"Character setup":characterName,Value(p,"username"),Flag(p,"banned")?"Banned":Value(p,"location") + (Flag(p,"respawnPending") ? " (return queued)" : ""),(cents/100).ToString("C"),Value(p,"skillPoints"),(seen>0?Math.Max(0,(DateTime.UtcNow-new DateTime(1970,1,1,0,0,0,DateTimeKind.Utc).AddMilliseconds(seen)).TotalSeconds).ToString("0")+"s":"—") });
                 item.Tag=p; item.ToolTipText=Flag(p,"banned")?Value(p,"banReason"):Value(p,"username"); players.Items.Add(item); if(PlayerKey(p)==selected)item.Selected=true;
             }
             players.EndUpdate(); UpdateActions();
