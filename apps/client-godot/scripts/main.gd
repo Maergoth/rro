@@ -81,6 +81,8 @@ var debug_console: Control
 var debug_log: RichTextLabel
 var debug_visible := false
 var fps_counter: Label
+var admin_check_busy:=false
+var admin_respawn_ack:=""
 
 func _enter_tree() -> void:
 	if not sound.get_parent():add_child(sound)
@@ -122,6 +124,11 @@ func _ready() -> void:
 	api.recover_missing=missing_employer
 	api.request_failed.connect(func(_msg: String):sound.play_effect("miss"))
 	add_child(api)
+	var check_in:=Timer.new()
+	check_in.wait_time=10.0
+	check_in.autostart=true
+	api.add_child(check_in)
+	check_in.timeout.connect(admin_check_in)
 	api.request_failed.connect(show_status)
 	realtime = RroRealtimeClient.new()
 	realtime.command_rejected.connect(func(_id: String,_message: String):
@@ -156,6 +163,35 @@ func _ready() -> void:
 
 func start_client() -> void:
 	show_title()
+
+func admin_check_in() -> void:
+	if admin_check_busy or api.session_token.is_empty() or not bootstrap.get("character") or is_instance_valid(title_screen) or is_instance_valid(roster):return
+	var id:=str(bootstrap.character.id)
+	var location:="Character menus"
+	if current_shift_id:location="Restaurant"
+	elif is_instance_valid(travel):location="District · "+str(travel.region)
+	elif car_context:location="Vehicle · "+str(car_context.get("regionId",""))
+	elif current_home_id:location="Home"
+	admin_check_busy=true
+	api.request_json("/v1/character/check-in",HTTPClient.METHOD_POST,{"location":location,"respawnAck":admin_respawn_ack},func(ok:bool,data:Dictionary,_code:int):
+		admin_check_busy=false
+		if not ok or not bootstrap.get("character") or str(bootstrap.character.id)!=id:return
+		bootstrap.character.cashCents=data.get("cashCents",bootstrap.character.cashCents)
+		bootstrap.character.sharedCents=data.get("sharedCents",bootstrap.character.get("sharedCents",0))
+		bootstrap.character.skillPoints=data.get("skillPoints",bootstrap.character.skillPoints)
+		if not data.get("respawn"):return
+		admin_respawn_ack=str(data.respawn)
+		realtime.close()
+		current_shift_id=""
+		current_restaurant_id=""
+		current_home_id=""
+		car_context={}
+		recap={}
+		latest_snapshot={}
+		leaving_shift=false
+		clear_screen()
+		entering_career=true
+		load_bootstrap(),true)
 
 func open_game_menu(restore:=Callable()) -> void:
 	if is_instance_valid(game_menu) or is_instance_valid(video_panel) or leaving_shift or is_instance_valid(shift_loading):return

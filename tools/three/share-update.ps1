@@ -221,7 +221,14 @@ function Start-PublicFunnel($port) {
     # The background route survives a restart. Reapplying the same route
     # each time ensures that the configured R&R port remains the target.
     $target = "http://127.0.0.1:$port"
+    $attempt = 0
     while ((Invoke-TailscaleSetup $exe @('funnel','--bg','--https=443',$target)) -ne 0) {
+        if ($env:RRO_GUI_LAUNCHER -eq '1') {
+            if (++$attempt -ge 36) { throw 'Funnel approval timed out. Finish approval in the browser, then select Start.' }
+            Write-Host 'Waiting for Funnel approval in the browser...'
+            Start-Sleep -Seconds 5
+            continue
+        }
         $retry = Read-Host 'Complete Funnel approval in the browser, then press Enter to retry (or Q to quit)'
         if ($retry -eq 'q') { throw 'Public tunnel setup was cancelled.' }
     }
@@ -247,7 +254,7 @@ function Stop-GameProcess($process, $build, $port) {
 function Run-GameServer($build, $port) {
     # The child shares the console so closing its window also ends its session.
     # Ctrl+C is ordinary input, leaving copy behavior to Windows Terminal.
-    $interactive = ![Console]::IsInputRedirected
+    $interactive = $env:RRO_GUI_LAUNCHER -ne '1' -and ![Console]::IsInputRedirected
     $process = Start-Process -NoNewWindow -FilePath (Join-Path $build 'node.exe') -WorkingDirectory $build -ArgumentList '--no-warnings','app/index.js' -PassThru
     if (!$interactive) { $process.WaitForExit(); return $process.ExitCode }
     [Console]::TreatControlCAsInput = $true
@@ -310,7 +317,7 @@ function Start-Server($build) {
     }
     Set-Location -LiteralPath $build
     Write-Host 'Starting the R&R world.'
-    Write-Host 'Press Ctrl+X to stop or close this window.'
+    if ($env:RRO_GUI_LAUNCHER -ne '1') { Write-Host 'Press Ctrl+X to stop or close this window.' }
     return (Run-GameServer $build $port)
 }
 
@@ -321,7 +328,7 @@ if ($env:RRO_UPDATE_LIBRARY -ne '1') {
     $lock = [IO.File]::Open((Join-Path $root 'launcher.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
     $restoreControlC = $null
     try {
-        if ($kind -eq 'Server' -and ![Console]::IsInputRedirected) {
+        if ($kind -eq 'Server' -and $env:RRO_GUI_LAUNCHER -ne '1' -and ![Console]::IsInputRedirected) {
             $restoreControlC = [Console]::TreatControlCAsInput
             [Console]::TreatControlCAsInput = $true
         }

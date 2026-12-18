@@ -8,7 +8,7 @@ var server_url := "http://127.0.0.1:8788"
 var session_token := ""
 var recover_missing: Callable
 
-func request_json(path: String, method: int, payload: Dictionary, callback: Callable) -> void:
+func request_json(path: String, method: int, payload: Dictionary, callback: Callable, quiet:=false) -> void:
 	var request := HTTPRequest.new()
 	request.timeout = 15.0
 	add_child(request)
@@ -27,7 +27,7 @@ func request_json(path: String, method: int, payload: Dictionary, callback: Call
 				return
 			# Some panels handle the callback directly in addition to the signal.
 			parsed={"error":{"status":response_code,"message":message}}
-			request_failed.emit(message)
+			if not quiet:request_failed.emit(message)
 		# Closing a window while a map refresh is in flight releases its callback.
 		if callback.is_valid():
 			callback.call(ok, parsed, response_code)
@@ -40,7 +40,7 @@ func request_json(path: String, method: int, payload: Dictionary, callback: Call
 	var error := request.request(server_url.trim_suffix("/") + path, headers, method, request_body)
 	if error != OK:
 		var message:=Feedback.record("HTTP",0,{},error)
-		request_failed.emit(message)
+		if not quiet:request_failed.emit(message)
 		if callback.is_valid():callback.call(false, {"error": {"message": message}}, 0)
 		request.queue_free()
 

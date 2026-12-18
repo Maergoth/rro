@@ -39,6 +39,7 @@ import { ApiError, type AuthenticatedAccount, type Database } from "./types.js";
 import {playerError} from "./server-errors.js";
 import {serverTiming} from "./server-timing.js";
 import {capacity,httpFamily} from "./capacity.js";
+import {LocalPlayers} from "./local-players.js";
 
 const MAX_BODY_BYTES = 256 * 1024;
 
@@ -172,6 +173,7 @@ function updateAppearance(db: Database, registry: ContentRegistry, account: Auth
 export function createHttpServer(db: Database, registry: ContentRegistry, live: LiveService, localControl?: { token: string; shutdown: () => void },
   rehearsal?: (account:AuthenticatedAccount,body:Record<string,unknown>)=>unknown) {
   const parlor=new Parlor(db);
+  const localPlayers=new LocalPlayers(db,live);
   return createServer(async (req, res) => {
     const started=performance.now();
     const requestId = randomUUID();
@@ -181,14 +183,19 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
       const method = req.method ?? "GET";
       live.updateCalendar();
       if (method === "GET" && url.pathname === "/health") return send(res, 200, { ok: true, protocol: registry.manifest.protocol, schemaVersion: registry.manifest.schemaVersion, contentHash: registry.manifest.contentHash, uptimeSeconds: Math.floor(process.uptime()) });
-      if (method === "POST" && url.pathname === "/v1/local-admin/shutdown") {
+      if (url.pathname.startsWith("/v1/local-admin/")) {
         const remote = String(req.socket.remoteAddress ?? "");
         const loopback = remote === "127.0.0.1" || remote === "::1" || remote === "::ffff:127.0.0.1";
         const supplied = String(req.headers["x-rro-control-token"] ?? "");
         if (!localControl || !loopback || supplied.length < 32 || supplied !== localControl.token) throw new ApiError(403, "Local server control authorization failed.");
-        send(res, 202, { ok: true, message: "Graceful shutdown accepted." });
-        setImmediate(localControl.shutdown);
-        return;
+        if(method==="GET" && url.pathname==="/v1/local-admin/players")return send(res,200,{players:localPlayers.list()});
+        if(method==="POST" && url.pathname==="/v1/local-admin/player-action")return send(res,200,localPlayers.action(await parseBody(req,4096)));
+        if(method==="POST" && url.pathname==="/v1/local-admin/shutdown"){
+          send(res, 202, { ok: true, message: "Graceful shutdown accepted." });
+          setImmediate(localControl.shutdown);
+          return;
+        }
+        throw new ApiError(404,"Unknown local administration endpoint.");
       }
       if (method === "POST" && url.pathname === "/v1/auth/signup") return send(res, 201, signup(db, registry, await parseBody(req)));
       if (method === "POST" && url.pathname === "/v1/auth/login") return send(res, 200, login(db, await parseBody(req)));
@@ -214,6 +221,7 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
         verifyCharacter();
         return body;
       }
+      if(method==="POST" && url.pathname==="/v1/character/check-in")return send(res,200,localPlayers.checkIn(account,await readBody(req,2048)));
       if(method==="GET" && url.pathname==="/v1/characters")return send(res,200,roster(db,registry,account));
       if(method==="POST" && url.pathname==="/v1/characters/delete"){
         const selected=retireCharacter(db,account,bearer(req),await readBody(req));

@@ -16,8 +16,13 @@ namespace RushRevenueLauncher
 {
     static class Program
     {
-        internal static readonly string AppDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RushRevenue", "ClientLauncher");
-        internal static readonly string DefaultGameDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RushRevenue", "Client");
+#if SERVER
+        internal const string Kind = "Server";
+#else
+        internal const string Kind = "Client";
+#endif
+        internal static readonly string AppDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RushRevenue", Kind + "Launcher");
+        internal static readonly string DefaultGameDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RushRevenue", Kind);
 
         internal static string Resource(string name)
         {
@@ -36,14 +41,14 @@ namespace RushRevenueLauncher
             if (args.Contains("--self-test"))
             {
                 var metadata = new JavaScriptSerializer().Deserialize<Dictionary<string, string>>(Resource("metadata.json"));
-                return Resource("bootstrap.ps1").Contains("Get-VerifiedStartup") && Resource("startup.ps1").Contains("Start-Client") && metadata["digest"].Length == 64 ? 0 : 1;
+                return Resource("bootstrap.ps1").Contains("Get-VerifiedStartup") && Resource("startup.ps1").Contains("Start-" + Kind) && metadata["digest"].Length == 64 ? 0 : 1;
             }
             ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             if (args.Length == 2 && args[0] == "--render-preview")
             {
-                using (var form = new LauncherForm())
+                using (var form = CreateForm())
                 using (var image = new Bitmap(form.ClientSize.Width, form.ClientSize.Height))
                 {
                     var handle = form.Handle;
@@ -57,8 +62,45 @@ namespace RushRevenueLauncher
                 }
                 return 0;
             }
-            Application.Run(new LauncherForm());
+            Application.Run(CreateForm());
             return 0;
+        }
+
+        static Form CreateForm()
+        {
+#if SERVER
+            return new ServerForm();
+#else
+            return new LauncherForm();
+#endif
+        }
+
+        internal static ProcessStartInfo StartupProcess(string destination)
+        {
+            string bootstrap = Resource("bootstrap.ps1");
+            string startup = Resource("startup.ps1");
+            var metadata = new JavaScriptSerializer().Deserialize<Dictionary<string, string>>(Resource("metadata.json"));
+            string scripts = Path.Combine(AppDirectory, "scripts", Hash(Encoding.UTF8.GetBytes(bootstrap + startup)));
+            Directory.CreateDirectory(scripts);
+            string bootstrapFile = Path.Combine(scripts, "bootstrap.ps1");
+            string startupFile = Path.Combine(scripts, "startup.ps1");
+            File.WriteAllText(bootstrapFile, bootstrap, new UTF8Encoding(false));
+            File.WriteAllText(startupFile, startup, new UTF8Encoding(false));
+            string command = "$ErrorActionPreference='Stop'; & ([scriptblock]::Create((Get-Content -LiteralPath $env:RRO_BOOTSTRAP_FILE -Raw))) (Get-Content -LiteralPath $env:RRO_FALLBACK_FILE -Raw)";
+            var info = new ProcessStartInfo("powershell.exe", "-NoProfile -NonInteractive -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(command)))
+            { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+            info.EnvironmentVariables["RRO_KIND"] = Kind;
+            info.EnvironmentVariables["RRO_GUI_LAUNCHER"] = "1";
+#if !SERVER
+            info.EnvironmentVariables["RRO_CLIENT_ROOT"] = destination;
+#endif
+            info.EnvironmentVariables["RRO_INITIAL_TAG"] = metadata["tag"];
+            info.EnvironmentVariables["RRO_INITIAL_DIGEST"] = metadata["digest"];
+            info.EnvironmentVariables["RRO_UPDATE_LIBRARY"] = "";
+            info.EnvironmentVariables["RRO_RUN_LOCAL"] = "";
+            info.EnvironmentVariables["RRO_BOOTSTRAP_FILE"] = bootstrapFile;
+            info.EnvironmentVariables["RRO_FALLBACK_FILE"] = startupFile;
+            return info;
         }
     }
 
@@ -104,7 +146,7 @@ namespace RushRevenueLauncher
             {
                 var assets = ((object[])release["assets"]).Cast<Dictionary<string, object>>().Where(Ready).ToList();
                 if (!assets.Any(a => Text(a, "name") == "RRO-Client-Windows.zip") || !assets.Any(a => Text(a, "name") == "RRO-Server-Windows.zip")) continue;
-                var app = assets.FirstOrDefault(a => Text(a, "name") == "RRO-Client.exe");
+                var app = assets.FirstOrDefault(a => Text(a, "name") == "RRO-" + Program.Kind + ".exe");
                 if (app == null) continue;
                 string digest = Text(app, "digest").Substring(7);
                 if (Program.Hash(File.ReadAllBytes(Application.ExecutablePath)) == digest) return null;
@@ -286,27 +328,7 @@ namespace RushRevenueLauncher
         string lastOutput;
         int RunGame(string destination)
         {
-            string bootstrap = Program.Resource("bootstrap.ps1");
-            string startup = Program.Resource("startup.ps1");
-            var metadata = new JavaScriptSerializer().Deserialize<Dictionary<string, string>>(Program.Resource("metadata.json"));
-            string scripts = Path.Combine(Program.AppDirectory, "scripts", Program.Hash(Encoding.UTF8.GetBytes(bootstrap + startup)));
-            Directory.CreateDirectory(scripts);
-            string bootstrapFile = Path.Combine(scripts, "bootstrap.ps1");
-            string startupFile = Path.Combine(scripts, "startup.ps1");
-            File.WriteAllText(bootstrapFile, bootstrap, new UTF8Encoding(false));
-            File.WriteAllText(startupFile, startup, new UTF8Encoding(false));
-            string command = "$ErrorActionPreference='Stop'; & ([scriptblock]::Create((Get-Content -LiteralPath $env:RRO_BOOTSTRAP_FILE -Raw))) (Get-Content -LiteralPath $env:RRO_FALLBACK_FILE -Raw)";
-            var info = new ProcessStartInfo("powershell.exe", "-NoProfile -NonInteractive -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(command)))
-            { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
-            info.EnvironmentVariables["RRO_KIND"] = "Client";
-            info.EnvironmentVariables["RRO_GUI_LAUNCHER"] = "1";
-            info.EnvironmentVariables["RRO_CLIENT_ROOT"] = destination;
-            info.EnvironmentVariables["RRO_INITIAL_TAG"] = metadata["tag"];
-            info.EnvironmentVariables["RRO_INITIAL_DIGEST"] = metadata["digest"];
-            info.EnvironmentVariables["RRO_UPDATE_LIBRARY"] = "";
-            info.EnvironmentVariables["RRO_RUN_LOCAL"] = "";
-            info.EnvironmentVariables["RRO_BOOTSTRAP_FILE"] = bootstrapFile;
-            info.EnvironmentVariables["RRO_FALLBACK_FILE"] = startupFile;
+            var info = Program.StartupProcess(destination);
             lastOutput = null;
             using (var process = new Process { StartInfo = info })
             {
