@@ -2,6 +2,7 @@
 param([string]$FallbackSource)
 $ErrorActionPreference = 'Stop'
 $root = Join-Path $env:LOCALAPPDATA "RushRevenue\$($env:RRO_KIND)"
+if ($env:RRO_KIND -eq 'Client' -and $env:RRO_CLIENT_ROOT) { $root = [IO.Path]::GetFullPath($env:RRO_CLIENT_ROOT) }
 $cache = Join-Path $root 'launcher-cache'
 $pointer = Join-Path $cache 'current.txt'
 New-Item -ItemType Directory -Force -Path $cache | Out-Null

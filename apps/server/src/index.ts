@@ -56,6 +56,7 @@ const realtime = attachRealtime(server, db, live);
 
 process.on("SIGINT", () => { void shutdown("SIGINT").then(() => process.exit(0)); });
 process.on("SIGTERM", () => { void shutdown("SIGTERM").then(() => process.exit(0)); });
+if(process.platform==="win32")process.on("SIGHUP", () => { void shutdown("console closed").then(() => process.exit(0)); });
 process.on("uncaughtException", (error) => {
   reportFailure("server.uncaughtException",error);
   void shutdown("uncaughtException").then(() => process.exit(1));

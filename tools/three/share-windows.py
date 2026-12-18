@@ -1,7 +1,9 @@
 """Package the current Windows client and dedicated server for a GitHub playtest release."""
 import hashlib
 import json
+import os
 import shutil
+import subprocess
 import sys
 import zipfile
 from pathlib import Path
@@ -44,9 +46,26 @@ exit /b %RRO_EXIT%
     (OUT / f'RRO-{kind}.cmd').write_text(header + bootstrap + '\n# RRO-FALLBACK\n' + updater, encoding='ascii', newline='\r\n')
 
 
+def client_app():
+    with (OUT / 'RRO-Client-Windows.zip').open('rb') as stream:
+        digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+    metadata = OUT / 'client-metadata.json'
+    metadata.write_text(json.dumps({'tag': TAG, 'digest': digest}), encoding='utf8')
+    csc = Path(os.environ['WINDIR']) / 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
+    app = OUT / 'RRO-Client.exe'
+    subprocess.run([str(csc), '/nologo', '/target:winexe', '/platform:x64', '/optimize+',
+                    '/reference:System.Windows.Forms.dll', '/reference:System.Drawing.dll', '/reference:System.Web.Extensions.dll', '/reference:Microsoft.CSharp.dll',
+                    f'/win32icon:{ROOT / "tools/three/rro-mark.ico"}', f'/out:{app}',
+                    f'/resource:{ROOT / "tools/three/share-bootstrap.ps1"},bootstrap.ps1',
+                    f'/resource:{ROOT / "tools/three/share-update.ps1"},startup.ps1',
+                    f'/resource:{metadata},metadata.json', str(ROOT / 'tools/three/ClientLauncher.cs')], check=True)
+    subprocess.run([str(app), '--self-test'], check=True, timeout=15)
+
+
 if '--launchers-only' in sys.argv:
     for kind in ('Client', 'Server'):
         launcher(kind, OUT / f'RRO-{kind}-Windows.zip')
+    client_app()
     sys.exit(0)
 
 
@@ -73,3 +92,4 @@ with zipfile.ZipFile(OUT / 'RRO-Server-Windows.zip', 'w', zipfile.ZIP_DEFLATED, 
 
 for kind in ('Client', 'Server'):
     launcher(kind, OUT / f'RRO-{kind}-Windows.zip')
+client_app()

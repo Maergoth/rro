@@ -4,6 +4,8 @@ param($PinnedRelease = $null)
 $ErrorActionPreference = 'Stop'
 $kind = $env:RRO_KIND
 $root = Join-Path $env:LOCALAPPDATA "RushRevenue\$kind"
+if ($kind -eq 'Client' -and $env:RRO_CLIENT_ROOT) { $root = [IO.Path]::GetFullPath($env:RRO_CLIENT_ROOT) }
+if ($env:RRO_GUI_LAUNCHER -eq '1') { $ProgressPreference = 'SilentlyContinue' }
 $assetName = "RRO-$kind-Windows.zip"
 $pointer = Join-Path $root 'current.txt'
 $api = 'https://api.github.com/repos/Maergoth/rro/releases?per_page=100'
@@ -131,11 +133,12 @@ function Start-Client($build) {
     else { $env:RRO_REMOTE_WORLD = Read-PublicWorld $root }
     $env:RRO_RENDERERS = 'OpenGL,Vulkan'
     $cfg = Join-Path $env:APPDATA 'Godot\app_userdata\Rush & Revenue Online\display.cfg'
+    Write-Host 'Launching Rush & Revenue Online...'
     do {
         $method = 'forward_plus'
         if ((Test-Path -LiteralPath $cfg) -and (Select-String -LiteralPath $cfg -Pattern '^renderer\s*=\s*"OpenGL"' -Quiet)) { $method = 'gl_compatibility' }
         $game = Join-Path $build 'game'
-        $process = Start-Process -FilePath (Join-Path $build 'godot.exe') -ArgumentList ('--path ' + [char]34 + $game + [char]34 + ' --rendering-method ' + $method) -Wait -PassThru
+        $process = Start-Process -FilePath (Join-Path $build 'godot.exe') -ArgumentList ('--path ' + [char]34 + $game + [char]34 + ' --rendering-method ' + $method) -WindowStyle Normal -Wait -PassThru
     } while ($process.ExitCode -eq 75)
     return $process.ExitCode
 }
@@ -146,7 +149,48 @@ function Find-Tailscale {
     # A newly installed Tailscale may not yet appear in the launcher's PATH.
     $installed = Join-Path $env:ProgramFiles 'Tailscale\tailscale.exe'
     if (Test-Path -LiteralPath $installed) { return $installed }
-    throw 'Install Tailscale on this laptop and sign in once: https://tailscale.com/download/windows'
+    return $null
+}
+
+function Install-Tailscale {
+    Write-Host 'Installing Tailscale for public hosting. Approve Windows permission prompts if shown.'
+    $winget = Get-Command winget.exe -CommandType Application -ErrorAction SilentlyContinue
+    if ($winget) {
+        & $winget.Source install --id Tailscale.Tailscale --exact --source winget --accept-source-agreements --accept-package-agreements | Out-Host
+        if ($LASTEXITCODE -and !(Find-Tailscale)) { throw 'Tailscale installation did not complete. Reopen the launcher to try again.' }
+    } else {
+        # Use the official full installer when Windows Package Manager is unavailable.
+        $installer = Join-Path $root 'tailscale-setup.exe'
+        try {
+            Invoke-WebRequest -UseBasicParsing 'https://pkgs.tailscale.com/stable/tailscale-setup-full-1.106.6.exe' -OutFile $installer
+            $signature = Get-AuthenticodeSignature -LiteralPath $installer
+            if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Tailscale') { throw 'Tailscale installer signature verification failed.' }
+            $install = Start-Process -FilePath $installer -Wait -PassThru
+            if ($install.ExitCode -ne 0 -and !(Find-Tailscale)) { throw 'Tailscale installation did not complete.' }
+        } finally { if (Test-Path -LiteralPath $installer) { Remove-Item -LiteralPath $installer } }
+    }
+    $exe = Find-Tailscale
+    if (!$exe) { throw 'Tailscale installation completed without a usable CLI. Reopen the launcher after installation.' }
+    return $exe
+}
+
+function Invoke-TailscaleSetup($exe, [string[]]$arguments) {
+    $opened = @{}
+    # First-time login and Funnel approval are interactive on the official site.
+    # Open the printed approval URL while forwarding the CLI output.
+    $ErrorActionPreference = 'Continue'
+    & $exe @arguments 2>&1 | ForEach-Object {
+        $line = [string]$_
+        Write-Host $line
+        foreach ($match in [regex]::Matches($line, 'https://login\.tailscale\.com/[^\s<>"'']+')) {
+            $url = $match.Value.TrimEnd('.', ',', ')')
+            if (!$opened.ContainsKey($url)) {
+                $opened[$url] = $true
+                try { Start-Process $url -ErrorAction Stop } catch { Write-Host "Open this Tailscale approval link in your browser: $url" }
+            }
+        }
+    }
+    return $LASTEXITCODE
 }
 
 function Read-TailscaleStatus($exe) {
@@ -157,11 +201,16 @@ function Read-TailscaleStatus($exe) {
 
 function Start-PublicFunnel($port) {
     $exe = Find-Tailscale
+    if (!$exe) { $exe = Install-Tailscale }
     Write-Host 'Preparing the public HTTPS tunnel...'
-    $status = Read-TailscaleStatus $exe
-    if ($status.BackendState -eq 'Stopped') {
-        & $exe up | Out-Host
-        if ($LASTEXITCODE) { throw 'Tailscale could not reconnect. Open Tailscale to finish setup.' }
+    $status = $null
+    for ($attempt = 0; $attempt -lt 10; $attempt++) {
+        try { $status = Read-TailscaleStatus $exe; break } catch { Start-Sleep -Seconds 1 }
+    }
+    if (!$status) { throw 'Tailscale is not responding. Check the Tailscale service and reopen the launcher.' }
+    if ($status.BackendState -ne 'Running') {
+        Write-Host 'Complete the one-time Tailscale sign-in if requested.'
+        if ((Invoke-TailscaleSetup $exe @('up')) -ne 0) { throw 'Tailscale could not connect. Complete its sign-in and try again.' }
         $status = Read-TailscaleStatus $exe
     }
     if ($status.BackendState -ne 'Running' -or !$status.Self.DNSName) {
@@ -172,11 +221,56 @@ function Start-PublicFunnel($port) {
     # The background route survives a restart. Reapplying the same route
     # each time ensures that the configured R&R port remains the target.
     $target = "http://127.0.0.1:$port"
-    & $exe funnel --bg --https=443 $target | Out-Host
-    if ($LASTEXITCODE) { throw 'Tailscale Funnel could not start. Complete the one-time Funnel approval and reopen the launcher.' }
+    while ((Invoke-TailscaleSetup $exe @('funnel','--bg','--https=443',$target)) -ne 0) {
+        $retry = Read-Host 'Complete Funnel approval in the browser, then press Enter to retry (or Q to quit)'
+        if ($retry -eq 'q') { throw 'Public tunnel setup was cancelled.' }
+    }
     $origin = "https://$dnsName"
     Write-Host "Public world address: $origin"
     return $origin
+}
+
+function Stop-GameProcess($process, $build, $port) {
+    $pidFile = Join-Path $build 'run\rro-server.pid'
+    $tokenFile = Join-Path $build 'run\rro-control.token'
+    if ((Test-Path -LiteralPath $pidFile) -and (Test-Path -LiteralPath $tokenFile) -and
+        (Get-Content -LiteralPath $pidFile -Raw).Trim() -eq [string]$process.Id) {
+        $token = (Get-Content -LiteralPath $tokenFile -Raw).Trim()
+        try {
+            Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$port/v1/local-admin/shutdown" -Headers @{ 'x-rro-control-token' = $token } -TimeoutSec 5 | Out-Null
+            return $true
+        } catch { Write-Warning 'The world has not accepted shutdown yet. Try Ctrl+X again in a moment.' }
+    } else { Write-Host 'The world is still starting. Try Ctrl+X again when it is ready.' }
+    return $false
+}
+
+function Run-GameServer($build, $port) {
+    # The child shares the console so closing its window also ends its session.
+    # Ctrl+C is ordinary input, leaving copy behavior to Windows Terminal.
+    $interactive = ![Console]::IsInputRedirected
+    $process = Start-Process -NoNewWindow -FilePath (Join-Path $build 'node.exe') -WorkingDirectory $build -ArgumentList '--no-warnings','app/index.js' -PassThru
+    if (!$interactive) { $process.WaitForExit(); return $process.ExitCode }
+    [Console]::TreatControlCAsInput = $true
+    $stopping = $false
+    $ready = $false
+    while (!$process.HasExited) {
+        if (!$ready) {
+            $pidFile = Join-Path $build 'run\rro-server.pid'
+            if ((Test-Path -LiteralPath $pidFile) -and (Get-Content -LiteralPath $pidFile -Raw).Trim() -eq [string]$process.Id) {
+                $ready = $true
+                Write-Host 'World is running. Ctrl+C is available for copying. Press Ctrl+X to stop or close this window.'
+            }
+        }
+        if ([Console]::KeyAvailable) {
+            $key = [Console]::ReadKey($true)
+            if (!$stopping -and $key.Key -eq [ConsoleKey]::X -and ($key.Modifiers -band [ConsoleModifiers]::Control)) {
+                $stopping = Stop-GameProcess $process $build $port
+                if ($stopping) { Write-Host 'Saving the world and stopping the server...' }
+            }
+        }
+        Start-Sleep -Milliseconds 200
+    }
+    return $process.ExitCode
 }
 
 function Start-Server($build) {
@@ -187,28 +281,37 @@ function Start-Server($build) {
         Copy-Item -LiteralPath (Join-Path $build 'config.json') -Destination $configPath
     }
     $env:RRO_V1_CONFIG = $configPath
+    $config = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
+    $port = [int]$config.port
+    if ($port -lt 1 -or $port -gt 65535) { throw 'The server configuration must contain a valid port.' }
     if ($env:RRO_RUN_LOCAL -ne '1') {
-        $config = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
-        $port = [int]$config.port
-        if ($port -lt 1 -or $port -gt 65535) { throw 'The server configuration must contain a valid port.' }
         $origin = Start-PublicFunnel $port
         # Public connections use TLS at the tunnel. Keep the original
         # configuration and world save intact, and listen on loopback only.
         $config.host = '127.0.0.1'
         $env:RRO_V1_CONFIG = Join-Path $world 'public-runtime.json'
         [IO.File]::WriteAllText($env:RRO_V1_CONFIG, ($config | ConvertTo-Json -Depth 10), [Text.UTF8Encoding]::new($false))
+        $addressFile = Join-Path $world 'public-address.txt'
+        Set-Content -LiteralPath $addressFile -Value $origin -Encoding ASCII
+        $registered = $false
         try {
             $published = Read-PublicWorld $root
-            if ($published -ne $origin) { Write-Warning "The player directory currently points to $published. Set it to $origin once." }
+            $registered = $published -eq $origin
         } catch {
-            Write-Warning 'The player directory has not been activated. Send the public world address above to the R&R developer once.'
+            # The world remains usable via its public origin while directory setup is pending.
+        }
+        if (!$registered) {
+            Write-Warning 'The player directory needs its one-time public address registration.'
+            try { Set-Clipboard -Value $origin -ErrorAction Stop; Write-Host 'Public address copied to your clipboard.' } catch { }
+            Write-Host "Address saved in $addressFile"
+        } else {
+            Write-Host 'Player directory matches this laptop. Players can connect automatically when the world is ready.'
         }
     }
     Set-Location -LiteralPath $build
     Write-Host 'Starting the R&R world.'
-    Write-Host 'Press Ctrl+C to stop.'
-    & (Join-Path $build 'node.exe') --no-warnings (Join-Path $build 'app\index.js') | Out-Host
-    return $LASTEXITCODE
+    Write-Host 'Press Ctrl+X to stop or close this window.'
+    return (Run-GameServer $build $port)
 }
 
 if ($env:RRO_UPDATE_LIBRARY -ne '1') {
@@ -216,9 +319,17 @@ if ($env:RRO_UPDATE_LIBRARY -ne '1') {
     # A second launcher must not install over a live build or open a second
     # server against the same persistent world database.
     $lock = [IO.File]::Open((Join-Path $root 'launcher.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
+    $restoreControlC = $null
     try {
+        if ($kind -eq 'Server' -and ![Console]::IsInputRedirected) {
+            $restoreControlC = [Console]::TreatControlCAsInput
+            [Console]::TreatControlCAsInput = $true
+        }
         $build = Install-Latest
         if ($kind -eq 'Client') { exit (Start-Client $build) }
         exit (Start-Server $build)
-    } finally { $lock.Dispose() }
+    } finally {
+        if ($null -ne $restoreControlC) { [Console]::TreatControlCAsInput = $restoreControlC }
+        $lock.Dispose()
+    }
 }
