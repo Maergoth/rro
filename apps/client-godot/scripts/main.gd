@@ -193,7 +193,7 @@ func start_client() -> void:
 
 func admin_check_in() -> void:
 	if admin_check_busy or api.session_token.is_empty() or is_instance_valid(title_screen):return
-	var token:=api.session_token
+	var token:String=api.session_token
 	var id:=str(bootstrap.get("character",{}).get("id",""))
 	if id.is_empty():
 		admin_check_busy=true

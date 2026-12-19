@@ -116,7 +116,7 @@ func _process(_delta:float) -> void:
 		if seconds!=last_seconds:
 			last_seconds=seconds
 			if seconds>0:
-				restart_title.text="SERVER RESTART  ·  %d:%02d"%[seconds/60,seconds%60]
+				restart_title.text="SERVER RESTART  ·  %d:%02d"%[floori(seconds/60.0),seconds%60]
 				restart_detail.text=reason+"  ·  Finish your activity and save your notes."
 			else:
 				was_waiting=true
