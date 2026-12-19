@@ -10,6 +10,25 @@ var events:=[]
 class Offline extends Street:
 	func capture() -> void:pass
 	func release() -> void:pass
+# Street presence answers immediately from a canned reply.
+class FakeApi:
+	var sent:Array=[]
+	var reply:Dictionary={"players":[]}
+	func request_json(_path:String,_method:int,payload:Dictionary,callback:Callable,_quiet:=false) -> void:
+		sent.append(payload)
+		if callback.is_valid():callback.call(true,reply.duplicate(true),200)
+class FakeGame:
+	var api:=FakeApi.new()
+class FakeTrip extends Node:
+	var street
+	var region:="us-mid-atlantic"
+	var leaving:=false
+	var loading:=false
+	var game:=FakeGame.new()
+class FakeRide:
+	var rider:=true
+	var peer:="Morgan"
+const StreetPlayers=preload("res://scripts/street_players.gd")
 
 func _initialize() -> void:
 	var args:=OS.get_cmdline_user_args()
@@ -93,6 +112,69 @@ func make(data:Dictionary) -> Street:
 	b.nearest()
 	b.hud.refresh(1.)
 	return b
+
+# Players within a block appear with their outfit, vehicle and name, glide
+# toward each report, and disappear when they leave the area or the street.
+func check_street_players() -> void:
+	var b:=make(fixture(13.))
+	var trip:=FakeTrip.new()
+	trip.street=b
+	root.add_child(trip)
+	var api:FakeApi=trip.game.api
+	var players=StreetPlayers.new()
+	players.setup(trip)
+	var at:Vector2=b.position_2d
+	var look:={"accessories":[],"creator":null,"outfit":"classic","primaryColor":"#2f6f8f","secondaryColor":"#f2e7c9",
+		"skinTone":"#b98b6b","hairStyle":"short","hairColor":"#3b2a20"}
+	api.reply={"players":[
+		{"id":"walker","name":"June","look":look,"x":at.x+4.,"z":at.y,"yaw":0.,"vx":0.,"vz":0.,"mode":"foot","vehicle":"","ageMs":0},
+		{"id":"driver","name":"Remy","look":look,"x":at.x+12.,"z":at.y+6.,"yaw":PI*.5,"vx":0.,"vz":0.,"mode":"car","vehicle":b.vehicle_sku,"ageMs":0},
+		{"id":"rider","name":"Sky","look":look,"x":at.x-6.,"z":at.y,"yaw":0.,"vx":0.,"vz":0.,"mode":"bike","vehicle":"bike","ageMs":0}]}
+	players.report()
+	var sent:Dictionary=api.sent[-1]
+	check(sent.action=="presence" and sent.mode=="foot" and not sent.watch and sent.known.is_empty(),"Report on foot")
+	check(players.others.size()==3,"Three nearby players appear")
+	for i in 1200:
+		await process_frame
+		players._process(.016)
+		var loaded:Dictionary=players.others
+		if loaded.walker.has("body") and loaded.driver.has("wheels") and loaded.rider.has("body"):break
+	var o:Dictionary=players.others
+	check(o.walker.has("body"),"Walker's body loads")
+	check(o.driver.has("model") and o.driver.has("wheels"),"Driver's car loads")
+	check(o.rider.has("model") and o.rider.has("body"),"Cyclist and bike load")
+	check(o.walker.tag.text=="June" and o.driver.tag.text=="Remy","Name tags")
+	check((o.driver.node as Node3D).position.distance_to(Vector3(at.x+12.,.027,at.y+6.))<.5,"Car stands at its report")
+	# Glide toward the next report instead of jumping.
+	api.reply.players[0].x=at.x+9.
+	players.report()
+	check(api.sent[-1].known.size()==3,"Known players are listed so outfits are sent once")
+	var start:Vector2=o.walker.point
+	for i in 20:players._process(.016)
+	var walked:Vector2=o.walker.point
+	check(walked.x>start.x+.5 and walked.x<at.x+9.01,"Walker glides toward the new report")
+	# Someone who leaves the area disappears.
+	api.reply.players.remove_at(1)
+	players.report()
+	check(not players.others.has("driver") and players.others.size()==2,"A departed driver is removed")
+	# A passenger watches without appearing; a car on the outer lane reports inside the district.
+	b.ride=FakeRide.new()
+	players.report()
+	check(api.sent[-1].watch==true,"A passenger only watches")
+	b.ride=null
+	b.driving=true
+	b.position_2d=Vector2(-2.,500.)
+	players.report()
+	sent=api.sent[-1]
+	check(sent.mode=="car" and sent.x==0. and sent.vehicle==b.vehicle_sku,"A driver reports the car inside the district")
+	b.driving=false
+	# Leaving the street tells the server and clears every remote body.
+	var nodes:Array=players.others.values().map(func(g):return g.node)
+	trip.free()
+	check(api.sent[-1].get("leave")==true,"Leaving the street tells the server")
+	await process_frame
+	check(nodes.all(func(n):return not is_instance_valid(n)),"Remote players are removed with the trip")
+	b.free()
 
 func play_route(b:Street) -> void:
 	if b.arrival:b.arrival.custom_step(2.)
@@ -334,6 +416,7 @@ func run() -> void:
 	b.update_places([home,cafe,friend])
 	check(b.nearby.is_empty(),"A revoked key removes the door prompt")
 	b.free()
+	await check_street_players()
 	for i in 3:await process_frame
 	print("Checked street controls, streaming, collision, garage and curb parking, entry and skip. Errors ",errors)
 	quit(1 if errors else 0)

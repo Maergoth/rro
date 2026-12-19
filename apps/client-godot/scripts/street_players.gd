@@ -1,0 +1,322 @@
+extends Node
+## Other players on this street, limited to your 40 m block and the eight
+## around it. travel.gd owns this node, so it exists only while you are out on
+## the street: it reports your position about once a second and hears back
+## about nearby players only. Bodies and vehicles load a piece per frame like
+## passing traffic, then glide toward each report along the reported velocity.
+## Leaving the street removes you for everyone at once.
+const Actor=preload("res://runtime3d/wardrobe.gd")
+const Appearance=preload("res://runtime3d/appearance.gd")
+const Import=preload("res://scripts/guest_meshes.gd").OutfitImport
+const Art=preload("res://scripts/vehicle_art.gd")
+const ArtImport=preload("res://runtime3d/look_render.gd").ArtImport
+const Bicycle=preload("res://scripts/commute_bicycle.gd")
+const PATH:="/v1/commute"
+const INTERVAL:=1.
+const QUIET_AFTER:=6.
+const SNAP:=30.
+const ACTOR_SCALE:=.78
+const CATALOG:="res://runtime3d/data/vehicles.bin"
+static var catalog:Dictionary={}
+var trip
+var street
+var others:={}
+var queue:Array[String]=[]
+var job:Dictionary={}
+var clock:=0.
+var waiting:=false
+var departed:=false
+var last_point:=Vector2.INF
+var last_report:=0.
+
+func setup(owner_trip) -> void:
+	trip=owner_trip
+	street=trip.street
+	trip.add_child(self)
+
+func _exit_tree() -> void:
+	depart()
+
+## Remove every remote player and tell the server this client left the street.
+func depart() -> void:
+	if departed:return
+	departed=true
+	if job.has("task") and int(job.task)>=0:WorkerThreadPool.wait_for_task_completion(int(job.task))
+	job={}
+	for id:String in others.keys():remove(id)
+	if trip and trip.game:
+		trip.game.api.request_json(PATH,HTTPClient.METHOD_POST,{"action":"presence","leave":true},Callable(),true)
+
+func _process(dt:float) -> void:
+	if departed or not is_instance_valid(street):return
+	clock-=dt
+	if clock<=0. and not waiting and not trip.leaving and not trip.loading:
+		clock=INTERVAL
+		report()
+	build_step()
+	var now:=Time.get_ticks_msec()*.001
+	for id:String in others.keys():
+		var g:Dictionary=others[id]
+		if now-float(g.heard)>QUIET_AFTER:remove(id)
+		else:advance(g,dt,now)
+
+func report() -> void:
+	var now:=Time.get_ticks_msec()*.001
+	# Perimeter lanes run past the district edge; the server serves only the inside.
+	var point:Vector2=street.position_2d.clamp(Vector2.ZERO,street.extent)
+	var velocity:=Vector2.ZERO
+	if last_point.is_finite() and now-last_report<3.:velocity=(point-last_point)/maxf(.05,now-last_report)
+	last_point=point
+	last_report=now
+	var mode:="foot"
+	if street.driving:mode="bike" if street.bicycle else "car"
+	var heading:float=street.yaw
+	# A walker faces where they are going, not where they are looking.
+	if mode=="foot" and velocity.length()>.4:heading=-Vector2.UP.angle_to(velocity)
+	# A passenger sits in the driver's car, so they watch without appearing.
+	var passenger:bool=street.ride!=null and street.ride.rider
+	waiting=true
+	trip.game.api.request_json(PATH,HTTPClient.METHOD_POST,{"action":"presence","regionId":trip.region,
+		"x":point.x,"z":point.y,"yaw":heading,"vx":velocity.x,"vz":velocity.y,"mode":mode,
+		"vehicle":"" if mode=="foot" else str(street.vehicle_sku),"known":others.keys(),"watch":passenger},received,true)
+
+func received(ok:bool,data:Dictionary,_code:int) -> void:
+	waiting=false
+	if departed or not ok or not is_instance_valid(street):return
+	var list:Variant=data.get("players",[])
+	if list is Array:sync(list)
+
+func sync(list:Array) -> void:
+	var now:=Time.get_ticks_msec()*.001
+	var seen:={}
+	for entry:Variant in list:
+		if not entry is Dictionary or not entry.get("id") is String:continue
+		var id:String=entry.id
+		var g:Dictionary=others.get(id,{})
+		if g.is_empty():
+			# The server sends an outfit the first time a viewer meets someone.
+			if not entry.get("look") is Dictionary:continue
+			g={"id":id,"point":Vector2(float(entry.x),float(entry.z)),"heading":float(entry.yaw),"mode":"","vehicle":"",
+				"generation":0,"stride":0.,"spin":0.,"crank":0.,"tick":0.,"pace":0.}
+			others[id]=g
+		seen[id]=true
+		if entry.get("look") is Dictionary:g.style=Appearance.account(entry.look)
+		g.target=Vector2(float(entry.x),float(entry.z))
+		g.velocity=Vector2(float(entry.get("vx",0.)),float(entry.get("vz",0.)))
+		g.yaw=float(entry.yaw)
+		g.heard=now-float(entry.get("ageMs",0.))*.001
+		var shown:Vector2=g.point
+		if shown.distance_to(g.target)>SNAP:g.point=g.target
+		var mode:String=str(entry.get("mode","foot"))
+		var vehicle:String=str(entry.get("vehicle",""))
+		if mode!=str(g.mode) or vehicle!=str(g.vehicle):rebuild(g,mode,vehicle)
+		var tag:Label3D=g.tag
+		tag.text=str(entry.get("name","Player"))
+	for id:String in others.keys():
+		if not seen.has(id):remove(id)
+
+func remove(id:String) -> void:
+	var g:Dictionary=others.get(id,{})
+	others.erase(id)
+	queue.erase(id)
+	if g.has("node") and is_instance_valid(g.node):g.node.queue_free()
+
+func renderer():
+	if not street.vehicle_renderer:street.create_renderer()
+	return street.vehicle_renderer
+
+func tint() -> void:
+	var render=renderer()
+	var shade:=Color("747f9e").lerp(Color.WHITE,float(street.paint.get_shader_parameter("day")))
+	for material in render.contours:material.set_shader_parameter("outdoor_tint",shade)
+	render.contours.clear()
+
+static func find_vehicle(sku:String,cycle:bool) -> Dictionary:
+	if catalog.is_empty() and FileAccess.file_exists(CATALOG):
+		var parsed:Variant=JSON.parse_string(FileAccess.get_file_as_string(CATALOG))
+		if parsed is Dictionary:catalog=parsed
+	var fallback:Dictionary={}
+	for item:Dictionary in catalog.get("items",[]):
+		var bike:bool=item.recipe=="bike"
+		if bike!=cycle:continue
+		for i in item.variants.size():
+			var variant:Dictionary=item.variants[i]
+			var size:Array=variant.size
+			var found:={"code":item.code,"index":i,"length":float(size[0]),"width":float(size[1])}
+			if fallback.is_empty() and (bike or item.recipe=="hatch"):fallback=found
+			if variant.key==sku or str(variant.key).begins_with(sku+"-") or (bike and sku.contains("bike")):return found
+	return fallback
+
+func rebuild(g:Dictionary,mode:String,vehicle:String) -> void:
+	g.mode=mode
+	g.vehicle=vehicle
+	g.generation=int(g.generation)+1
+	if g.has("node") and is_instance_valid(g.node):g.node.queue_free()
+	for key:String in ["body","model","wheels"]:g.erase(key)
+	var root:=Node3D.new()
+	street.stage.add_child(root)
+	var tag:=Label3D.new()
+	tag.font_size=32
+	tag.pixel_size=.0009
+	tag.fixed_size=true
+	tag.outline_size=9
+	tag.modulate=Color("c2f8f0")
+	tag.billboard=BaseMaterial3D.BILLBOARD_ENABLED
+	tag.no_depth_test=true
+	tag.position.y=2.05 if mode=="foot" else 2.3
+	root.add_child(tag)
+	g.node=root
+	g.tag=tag
+	place(g)
+	if mode=="bike":
+		var found:=find_vehicle(vehicle,true)
+		var model:Node3D=Bicycle.new().setup(int(found.get("index",0)),float(street.paint.get_shader_parameter("day")))
+		model.riding(true)
+		model.rotation.y=PI*.5 # Supply models face local +X.
+		model.position.y=.027
+		root.add_child(model)
+		Art.contact(model,Vector2(float(found.get("length",1.8)),maxf(.64,float(found.get("width",.6)))),-.011,true)
+		g.model=model
+	if not queue.has(str(g.id)):queue.append(str(g.id))
+
+func place(g:Dictionary) -> void:
+	var root:Node3D=g.node
+	var point:Vector2=g.point
+	var lift:=.008 if g.mode=="foot" else .027 if g.mode=="car" else 0.
+	root.position=Vector3(point.x,lift,point.y)
+	# Vehicles face -Z in their root; a standing body faces +Z.
+	root.rotation.y=float(g.heading)+(PI if g.mode=="foot" else 0.)
+
+# One body or vehicle loads at a time. All file I/O and decoding happen off
+# the main thread; attaching the pieces is split into small batches.
+func build_step() -> void:
+	if job.is_empty():
+		while queue and job.is_empty():
+			var next:String=queue.pop_front()
+			if others.has(next):start(others[next])
+		if job.is_empty():return
+	var g:Dictionary=others.get(str(job.id),{})
+	if g.is_empty() or int(g.generation)!=int(job.generation):
+		# The player left or changed vehicle. Let a running decode finish, then drop it.
+		if job.has("task") and int(job.task)>=0 and not WorkerThreadPool.is_task_completed(int(job.task)):return
+		if job.has("task") and int(job.task)>=0:WorkerThreadPool.wait_for_task_completion(int(job.task))
+		job={}
+		return
+	if job.kind=="car":car_step(g)
+	else:body_step(g)
+
+func start(g:Dictionary) -> void:
+	job={"id":g.id,"generation":g.generation,"kind":"car" if g.mode=="car" else "body"}
+	if g.mode=="car":
+		var found:=find_vehicle(str(g.vehicle),false)
+		if found.is_empty():
+			job={}
+			return
+		job.found=found
+		job.pending=ArtImport.new(Art.path(str(found.code),int(found.index)))
+		job.task=WorkerThreadPool.add_task(job.pending.parse,false,"Street player vehicle")
+	else:
+		job.parts=Actor.outfit(g.style)
+		job.import=Import.new(job.parts)
+
+func car_step(g:Dictionary) -> void:
+	var task:int=job.task
+	if task>=0:
+		if not WorkerThreadPool.is_task_completed(task):return
+		WorkerThreadPool.wait_for_task_completion(task)
+		job.task=-1
+	var found:Dictionary=job.found
+	var model:=Art.instance(renderer(),str(found.code),int(found.index),job.pending)
+	model.rotation.y=PI*.5 # Supply models face local +X.
+	Art.contact(model,Vector2(float(found.length),float(found.width)),-.011)
+	var root:Node3D=g.node
+	root.add_child(model)
+	tint()
+	var wheels:Array=model.find_children("wheel*","Node3D",true,false)
+	g.model=model
+	g.wheels=wheels
+	g.radius=(wheels[0] as Node3D).position.y if wheels else .33
+	job={}
+
+func body_step(g:Dictionary) -> void:
+	var render=renderer()
+	var started:=Time.get_ticks_usec()
+	if not job.has("actor"):
+		if not job.import.advance(render):return
+		var fresh:=Actor.new()
+		fresh.hide()
+		var root:Node3D=g.node
+		root.add_child(fresh)
+		job.actor=fresh
+	var actor:Actor=job.actor
+	if not actor.rig:
+		actor.setup(render.load_art)
+		tint()
+		return
+	var parts:PackedStringArray=job.parts
+	for i in parts.size():
+		if actor.active.has(parts[i]):continue
+		if not actor.equip(parts.slice(0,i+1)):return
+		tint()
+		if Time.get_ticks_usec()-started>=1100:return
+	actor.style(g.style)
+	actor.scale=Vector3.ONE*ACTOR_SCALE
+	tint()
+	if g.mode=="bike":
+		# Sit on the saddle, facing the handlebars.
+		actor.position=Vector3(0.,0.,Bicycle.SEAT.z)
+		actor.rotation.y=PI
+		sit(actor,Bicycle.SEAT.y+.066)
+	else:actor.pose(1,0.,0.)
+	actor.show()
+	g.body=actor
+	job={}
+
+## Seat the rig with its pelvis on a surface, knees level, shins upright.
+static func sit(actor,surface:float) -> void:
+	actor.pose(0,0.)
+	var rest:Vector3=actor.rests.Pelvis.origin
+	var pelvis:=rest
+	pelvis.y=surface/ACTOR_SCALE+.084
+	actor.rig.set_bone_pose_position(actor.bind.Pelvis[0],pelvis)
+	for side:String in ["_L","_R"]:
+		var shin:Transform3D=actor.rests["Shin"+side]
+		var hip:Transform3D=actor.rests["Thigh"+side]
+		var thigh:Vector3=shin.origin-hip.origin
+		var knee_y:float=thigh.y+rest.y-pelvis.y
+		var knee_z:=sqrt(maxf(0.,thigh.y*thigh.y+thigh.z*thigh.z-knee_y*knee_y))
+		actor.orient("Thigh"+side,Basis(Vector3.RIGHT,atan2(thigh.y,thigh.z)-atan2(knee_y,knee_z)))
+		actor.orient("Shin"+side,Basis.IDENTITY)
+		actor.orient("Foot"+side,Basis.IDENTITY)
+
+func advance(g:Dictionary,dt:float,now:float) -> void:
+	# Extrapolate along the reported velocity for up to 1.5 s, then ease there.
+	var lead:=clampf(now-float(g.heard),0.,1.5)
+	var target:Vector2=g.target
+	var velocity:Vector2=g.velocity
+	var before:Vector2=g.point
+	var point:=before.lerp(target+velocity*lead,1.-exp(-6.*dt))
+	g.point=point
+	g.heading=lerp_angle(float(g.heading),float(g.yaw),1.-exp(-8.*dt))
+	if not g.has("node") or not is_instance_valid(g.node):return
+	place(g)
+	var moved:=point.distance_to(before)
+	g.pace=lerpf(float(g.pace),moved/maxf(dt,.001),1.-exp(-6.*dt))
+	match str(g.mode):
+		"car":
+			if g.has("wheels"):
+				g.spin=fposmod(float(g.spin)-moved/maxf(.1,float(g.radius)),TAU)
+				for wheel:Node3D in g.wheels:wheel.rotation.z=float(g.spin)
+		"bike":
+			g.crank=fposmod(float(g.crank)+moved/.35,TAU)
+			g.model.move(moved,float(g.crank),0.,0.)
+		_:
+			if not g.has("body"):return
+			g.stride=fposmod(float(g.stride)+moved/(Actor.STRIDE*ACTOR_SCALE),1.)
+			g.tick=float(g.tick)+dt
+			var gap:=point.distance_to(street.position_2d)
+			var cadence:=1./60. if gap<15. else 1./24. if gap<30. else 1./12.
+			if float(g.tick)>=cadence:
+				g.tick=0.
+				var body:Actor=g.body
+				body.pose(1,float(g.stride)*TAU,clampf(float(g.pace)/1.2,0.,1.))

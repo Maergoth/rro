@@ -5,6 +5,7 @@ import { characterAttributes, roleFit } from "./attributes.js";
 import { depart } from "./parking.js";
 import {commute} from "./commute.js";
 import {sharedRide} from "./shared-ride.js";
+import {leaveStreet,streetPresence} from "./street-presence.js";
 import {exterior} from "./exterior.js";
 import { garage, supplier } from "./supplier.js";
 import {companyComputer,computerPermissions} from "./company-computer.js";
@@ -211,6 +212,7 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
         const leaving=authenticateRequest(db,req);
         for (const p of db.prepare("SELECT service_shift_id FROM shift_presences WHERE character_id=? AND left_at IS NULL").all(leaving.characterId))
           live.leave(leaving,String(p.service_shift_id));
+        leaveStreet(db,leaving.characterId);
         logout(db, bearer(req));
         return send(res, 200, { ok: true });
       }
@@ -286,6 +288,7 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
       if(method==="POST" && url.pathname==="/v1/commute"){
         const body=await readBody(req);
         if(body.action==="ride")return send(res,200,sharedRide(db,account.characterId,sessionId,body));
+        if(body.action==="presence")return send(res,200,streetPresence(db,account.characterId,body));
         return send(res,200,commute(db,account.characterId,body));
       }
       if(url.pathname==="/v1/crew"){

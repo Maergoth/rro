@@ -27,6 +27,7 @@ var origin_id:=""
 var shift_report:Dictionary={}
 var report
 var request_number:=0
+var players
 var places_pending:=false
 var places_rebuild:=false
 
@@ -96,6 +97,10 @@ func attach(view) -> void:
 	places_timer.timeout.connect(refresh_places)
 	add_child(places_timer)
 	places_timer.start()
+	# Other players in this block and the eight around it. Freed with the trip,
+	# which removes this player from everyone's street at once.
+	players=preload("res://scripts/street_players.gd").new()
+	players.setup(self)
 	var profile:Dictionary=game.bootstrap.get("character",{})
 	street.has_phone=profile.get("phone",false)
 	street.job_search=not game.bootstrap.get("employment") and profile.get("homeRegionId","")==region

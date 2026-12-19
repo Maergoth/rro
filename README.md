@@ -32,7 +32,7 @@ Run `node tools/menu/serve.mjs` and open [the local menu book](http://127.0.0.1:
 
 Choose a home after picking your vehicle in character creation. Each session starts inside your home. Click a furnishing to use it, or press **B** to build if you have permission. **V** switches between overhead and first-person building. **Save** returns you to play.
 
-Walk out the front door and get into your parked car or onto your bike. Pick a stop in the floating **Where to?** panel. **Manual** puts you in control, **Automatic** keeps driving in the background and **Skip** takes you straight there. You can also drive or ride around without a destination. Choose your role and clock in when you reach work. After dining out, you leave on foot beside the restaurant.
+Walk out the front door and get into your parked car or onto your bike. Pick a stop in the floating **Where to?** panel. **Manual** puts you in control, **Automatic** keeps driving in the background and **Skip** takes you straight there. You can also drive or ride around without a destination. Other players on the street appear when they are in your block or one of the eight around it: walking in their own outfit, in their own car, or on their bike, each with a name tag. A key or invitation a friend gives you during a drive reaches your map, **Where to?** list and their front door within about 20 seconds. Choose your role and clock in when you reach work. After dining out, you leave on foot beside the restaurant.
 
 [Driving and parking](docs/CAREER.md#choose-a-destination) · [Finding a home](docs/CAREER.md#find-and-furnish-a-home) · [Invitations and keys](docs/CAREER.md#invite-friends) · [Finishes and landscaping](docs/CAREER.md#finishes-and-landscaping)
 
