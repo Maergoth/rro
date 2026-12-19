@@ -203,6 +203,8 @@ func show_map() -> void:
 		return
 	map_open=true
 	view.release()
+	# Show keys and invitations granted since this drive began.
+	view.request_places()
 	card.hide()
 	sheet=Control.new()
 	UI.place(self,sheet,Rect2(0,0,1600,900))

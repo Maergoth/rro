@@ -17,6 +17,14 @@ function coordinate(value:unknown,limit:number){
     throw new ApiError(400,"Stay within this district.");
   return value;
 }
+// Perimeter roads run half a lane past the district edge, so a car on the
+// outer lane reports a position just outside it. Stream the nearest point
+// inside the district, but still reject anything that is not nearby.
+function streamCoordinate(value:unknown,limit:number){
+  if(typeof value!=="number"||!Number.isFinite(value)||value<-20||value>limit+20)
+    throw new ApiError(400,"Stay within this district.");
+  return Math.min(limit,Math.max(0,value));
+}
 function createChunk(region:string,cx:number,cz:number){
   const buildings:Building[]=[];
   for(let x=cx*chunkSize+10;x<Math.min(width,(cx+1)*chunkSize);x+=20){
@@ -94,7 +102,7 @@ function park(db:Database,id:string,region:string,sku:string,input:Request){
 }
 
 export function commute(db:Database,id:string,body:Request,now=Date.now()){
-  if(typeof body.action!=="string"||!["start","frontage","chunks","park"].includes(body.action)||typeof body.regionId!=="string")
+  if(typeof body.action!=="string"||!["start","frontage","chunks","park","places"].includes(body.action)||typeof body.regionId!=="string")
     throw new ApiError(400,"Select a district and travel action.");
   const region=body.regionId;
   return transaction(db,()=>{
@@ -110,7 +118,7 @@ export function commute(db:Database,id:string,body:Request,now=Date.now()){
     const dealer=dealerLots(db,region,Number(city.capacity));
     const occupied=new Set(dealer);
     if(body.action==="chunks"){
-      const center={x:coordinate(body.x,width),z:coordinate(body.z,depth)};
+      const center={x:streamCoordinate(body.x,width),z:streamCoordinate(body.z,depth)};
       for(const row of db.prepare("SELECT cell FROM district_sites WHERE region_id=?").all(region))
         occupied.add(lots[Number(row.cell)]!);
       for(const row of db.prepare("SELECT lot FROM residential_sites WHERE region_id=?").all(region))
@@ -156,6 +164,9 @@ export function commute(db:Database,id:string,body:Request,now=Date.now()){
           lit:night,mine,accessible:mine||!!friend,ownerId:mine||friend?owner:"",exterior:row.design?JSON.parse(String(row.design)):{}};
       });
     const places=[...homes,...shops,...(dealer.length?[carShop(dealer[0]!)]:[])];
+    // Keys and invitations can change during a drive. A light refresh returns
+    // the GPS places alone, without scenery, frontages or leaving a home.
+    if(body.action==="places")return {regionId:region,places};
     const target=places.find(p=>p.id===body.destinationId);
     if(body.destinationId&&!target?.accessible)throw new ApiError(409,"That address is no longer available.");
     const parked=parking(db,id,sku,region);

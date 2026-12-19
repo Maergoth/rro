@@ -8,6 +8,7 @@ signal parked(parking:Dictionary)
 signal boarded
 signal garage_request(body:Dictionary)
 signal directory_requested(source:String)
+signal places_wanted
 var doorstep:Node3D
 var reading_distance:=false
 var has_phone:=false
@@ -141,6 +142,19 @@ func refresh_addresses(data:Dictionary) -> void:
 		yaw=parking.yaw
 		update_camera()
 	parked.emit(parking)
+
+func request_places() -> void:
+	places_wanted.emit()
+
+# Keys and invitations can change during a drive. Refresh the GPS list, map
+# markers and door prompts without rebuilding the loaded street.
+func update_places(list:Array) -> void:
+	places=list
+	roads.refresh(places)
+	if destination.get("kind")=="home" and not places.any(func(place):return place.id==destination.get("id") and place.accessible):
+		set_destination({})
+	nearest()
+	if hud.map_open and is_instance_valid(hud.chart):hud.chart.queue_redraw()
 
 static func forward(angle:float) -> Vector2:
 	return Vector2.UP.rotated(-angle)
@@ -396,7 +410,7 @@ func update_chunks(data:Dictionary) -> void:
 	if data.has("places"):
 		places=data.places
 		roads.refresh(places)
-	var center:=Vector2i((position_2d.min(extent-Vector2.ONE*.01)/CHUNK).floor())
+	var center:=Vector2i((position_2d.clamp(Vector2.ZERO,extent-Vector2.ONE*.01)/CHUNK).floor())
 	var real:={}
 	var facades:Dictionary=data.get("frontages",{})
 	for place in places:
@@ -429,10 +443,13 @@ func update_chunks(data:Dictionary) -> void:
 	Hitches.street_event(self,&"chunk_apply",started)
 
 func stream() -> void:
-	var current:=Vector2i((position_2d.min(extent-Vector2.ONE*.01)/CHUNK).floor())
+	# Perimeter roads run half a lane past the district edge. Stream the
+	# nearest point inside the district, the only area the server serves.
+	var inside:=position_2d.clamp(Vector2.ZERO,extent-Vector2.ONE*.01)
+	var current:=Vector2i((inside/CHUNK).floor())
 	if current!=last_chunk:
 		last_chunk=current
-		moved.emit(position_2d.x,position_2d.y)
+		moved.emit(inside.x,inside.y)
 	if Vector2i((position_2d/BLOCK).floor())!=last_block:refresh_ring()
 	build_more(1)
 

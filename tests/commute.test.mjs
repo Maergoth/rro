@@ -14,7 +14,7 @@ import {foundRestaurant} from "../dist/server/layout-service.js";
 import {commute} from "../dist/server/commute.js";
 import {sharedRide} from "../dist/server/shared-ride.js";
 import {garage} from "../dist/server/supplier.js";
-import {homeVisit,currentPresence} from "../dist/server/home-visits.js";
+import {homeVisit,currentPresence,visitDirectory} from "../dist/server/home-visits.js";
 import {manageCrew} from "../dist/server/crew.js";
 import {meetCrew} from "./meet-crew.mjs";
 import {location,businessLots,areaAt,width,depth} from "../dist/server/district-lots.js";
@@ -201,7 +201,7 @@ test("blocks persist across players and restart, overlay the live lots without d
   const lots=[...a.places,...a.chunks.flatMap(c=>c.buildings)].map(p=>p.x+" "+p.z);
   assert.equal(new Set(lots).size,lots.length);
   assert.throws(()=>travel({...cmd,x:NaN}),{status:400});
-  assert.throws(()=>travel({...cmd,z:depth+1}),{status:400});
+  assert.throws(()=>travel({...cmd,z:depth+21}),{status:400});
   const restored=reopen();
   assert.deepEqual(travel(cmd).chunks,a.chunks);
   assert.equal(housing(restored,id).home.siteId,home.siteId);
@@ -359,4 +359,46 @@ test("exterior edits validate property ownership, rentals, paths, budgets and co
   act("sell");
   assert.equal(db.prepare("SELECT count(*) n FROM property_exteriors").get().n,1);
   assert.deepEqual(travel({destinationId:business}).destination.exterior,next);
+});
+
+test("a key granted during a drive reaches the friend's GPS places without leaving a visit",t=>{
+  const {db,id,other,act}=start(t);
+  act("rent");
+  const session=who=>String(db.prepare("SELECT id FROM sessions WHERE character_id=?").get(who).id);
+  const drive=params=>commute(db,other,{regionId,...params});
+  const hostHome=places=>places.find(p=>p.kind==="home"&&!p.mine);
+  // Jules heads out before Rory hands over a key.
+  const before=drive({action:"start"});
+  assert.equal(hostHome(before.places).accessible,false);
+  assert.equal(hostHome(before.places).name,"Private home");
+  homeVisit(db,id,session(id),{action:"grant",ownerId:id,code:visitDirectory(db,other).code,access:"key"});
+  const refreshed=drive({action:"places"});
+  assert.deepEqual(Object.keys(refreshed).sort(),["places","regionId"]);
+  assert.equal(refreshed.regionId,regionId);
+  const home=hostHome(refreshed.places);
+  assert.equal(home.accessible,true);
+  assert.equal(home.ownerId,id);
+  assert.match(home.name,/^Rory/);
+  assert.deepEqual(refreshed.places.map(p=>p.id),before.places.map(p=>p.id));
+  // Looking out a window refreshes places too. That must never end the visit.
+  homeVisit(db,other,session(other),{action:"enter",ownerId:id});
+  assert.equal(currentPresence(db,other),id);
+  drive({action:"places"});
+  assert.equal(currentPresence(db,other),id);
+  // A revoked key disappears on the next refresh.
+  homeVisit(db,id,session(id),{action:"grant",ownerId:id,code:visitDirectory(db,other).code,access:"none"});
+  assert.equal(hostHome(drive({action:"places"}).places).accessible,false);
+});
+
+test("perimeter lanes stream the nearest chunks instead of failing",t=>{
+  const {db,id}=start(t);
+  const chunks=(x,z)=>commute(db,id,{action:"chunks",regionId,x,z});
+  const ids=r=>r.chunks.map(c=>c.x+","+c.z).sort();
+  // The outer lane of each edge road sits up to half a lane outside the district.
+  assert.deepEqual(ids(chunks(-3,500)),ids(chunks(0,500)));
+  assert.deepEqual(ids(chunks(width+3,500)),ids(chunks(width,500)));
+  assert.deepEqual(ids(chunks(500,-3)),ids(chunks(500,0)));
+  assert.deepEqual(ids(chunks(500,depth+3)),ids(chunks(500,depth)));
+  for(const [x,z] of [[-25,500],[width+25,500],[500,-25],[500,depth+25],[Number.NaN,500],["10",500],[500,null]])
+    assert.throws(()=>chunks(x,z),/Stay within this district/);
 });

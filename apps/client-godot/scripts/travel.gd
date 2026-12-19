@@ -27,6 +27,8 @@ var origin_id:=""
 var shift_report:Dictionary={}
 var report
 var request_number:=0
+var places_pending:=false
+var places_rebuild:=false
 
 func setup(host,destination:Dictionary,quick:Callable,origin:="",outside=null) -> void:
 	game=host
@@ -86,6 +88,14 @@ func attach(view) -> void:
 	street.back.connect(street_back)
 	street.garage_request.connect(garage_request)
 	street.directory_requested.connect(read_directory)
+	street.places_wanted.connect(refresh_places)
+	# Keys and invitations can arrive mid-drive. Poll the light places list
+	# so the map, GPS list and door prompts catch up without a new trip.
+	var places_timer:=Timer.new()
+	places_timer.wait_time=20.
+	places_timer.timeout.connect(refresh_places)
+	add_child(places_timer)
+	places_timer.start()
 	var profile:Dictionary=game.bootstrap.get("character",{})
 	street.has_phone=profile.get("phone",false)
 	street.job_search=not game.bootstrap.get("employment") and profile.get("homeRegionId","")==region
@@ -116,6 +126,30 @@ func refresh_homes(completed:Callable) -> void:
 			street.refresh_addresses(data)
 			stream(street.position_2d.x,street.position_2d.y)
 		if completed.is_valid():completed.call(ok))
+
+func accessible_places() -> Array:
+	return street.places.filter(func(place):return place.get("accessible",false)).map(func(place):return place.id)
+
+func refresh_places(rebuild_choices:=false) -> void:
+	# A refresh already in flight rebuilds the opening page when it lands.
+	places_rebuild=places_rebuild or rebuild_choices
+	if leaving or loading or places_pending or not is_instance_valid(street):return
+	places_pending=true
+	# Quiet: a failed background refresh keeps the current list without alerts.
+	game.api.request_json(PATH,HTTPClient.METHOD_POST,{"action":"places","regionId":region},places_received,true)
+
+func places_received(ok:bool,data:Dictionary,_code:int) -> void:
+	places_pending=false
+	var rebuild:=places_rebuild
+	places_rebuild=false
+	if leaving or not is_instance_valid(street) or not ok or data.get("regionId","")!=region:return
+	var before:=accessible_places()
+	street.update_places(data.get("places",[]))
+	if before==accessible_places():return
+	# Newly accessible homes show their interiors through the windows.
+	stream(street.position_2d.x,street.position_2d.y)
+	if rebuild and street.choosing and is_instance_valid(choice) and choice.visible and not choice.previous.is_valid():
+		choice.destinations()
 
 func resume_directory() -> void:
 	if leaving or not is_instance_valid(street):return
@@ -205,6 +239,8 @@ func choose_destination(curb:=false) -> void:
 		choice.modes(street.destination,choice.destinations)
 	else:choice.destinations()
 	chosen_before_boarding=false
+	# Rebuild the opening page if a key or invitation arrived since the last refresh.
+	refresh_places(true)
 
 func close_choices(departing:=false) -> void:
 	if ride and (ride.busy or ride.token) and ride.peer.is_empty():ride.stop()
@@ -244,11 +280,13 @@ func return_inside(home:Dictionary) -> void:
 func stream(x:float,z:float) -> void:
 	request_number+=1
 	chunk_started=Time.get_ticks_msec()
-	send_chunk(x,z,request_number,0)
+	# Perimeter roads run past the district edge; the server serves only the inside.
+	send_chunk(clampf(x,0.,street.extent.x),clampf(z,0.,street.extent.y),request_number,0)
 
 func send_chunk(x:float,z:float,sequence:int,retry:int) -> void:
 	if leaving or sequence!=request_number:return
-	game.api.post_json(PATH,{"action":"chunks","regionId":region,"x":x,"z":z},chunks_received.bind(x,z,sequence,retry))
+	# Quiet: the street shows its own reconnect notice instead of a failure sound per retry.
+	game.api.request_json(PATH,HTTPClient.METHOD_POST,{"action":"chunks","regionId":region,"x":x,"z":z},chunks_received.bind(x,z,sequence,retry),true)
 
 func chunks_received(ok:bool,result:Dictionary,_code:int,x:float,z:float,sequence:int,retry:int) -> void:
 	if leaving or sequence!=request_number:return

@@ -299,6 +299,41 @@ func run() -> void:
 		b.hud.refresh(1.)
 		await shot("yard-"+str(lot.kind))
 	b.free()
+	# Perimeter lanes run half a lane past the district edge. Streaming asks
+	# for the nearest chunk inside the district, never a rejected position.
+	b=make(fixture(13.))
+	var streamed:=[]
+	b.moved.connect(func(x:float,z:float):streamed.append(Vector2(x,z)))
+	b.position_2d=Vector2(-2.,500.)
+	b.stream()
+	check(streamed.size()==1 and Rect2(Vector2.ZERO,b.extent).has_point(streamed[-1]),"West perimeter lane streams inside the district")
+	b.position_2d=Vector2(-1.,520.)
+	b.stream()
+	check(streamed.size()==1,"The outer lane stays in the same edge chunk")
+	b.position_2d=Vector2(b.extent.x+2.,900.)
+	b.stream()
+	check(streamed.size()==2 and Rect2(Vector2.ZERO,b.extent).has_point(streamed[-1]),"East perimeter lane streams inside the district")
+	b.free()
+	# A key granted mid-drive reaches the door prompt without a new trip.
+	var friend:={"id":"friend","kind":"home","name":"Morgan’s home","accessible":false,"style":3,"mine":false,"stories":1,
+		"lit":true,"x":290,"z":170,"facing":-1,"ownerId":"","residential":true}
+	data=fixture(13.)
+	data.places=[home,cafe,friend]
+	b=make(data)
+	b.position_2d=Street.door(friend)
+	b.nearest()
+	check(b.nearby.is_empty(),"A stranger's door offers no entry")
+	var keyed:Dictionary=friend.duplicate()
+	keyed.accessible=true
+	keyed.ownerId="morgan"
+	b.update_places([home,cafe,keyed])
+	check(b.nearby.get("id","")=="friend","A refreshed key offers entry at the friend's door")
+	b.hud.timer=0.
+	b.hud.refresh(1.)
+	check(b.hud.action.text=="E    Enter Morgan’s home","The door prompt names the friend's home")
+	b.update_places([home,cafe,friend])
+	check(b.nearby.is_empty(),"A revoked key removes the door prompt")
+	b.free()
 	for i in 3:await process_frame
 	print("Checked street controls, streaming, collision, garage and curb parking, entry and skip. Errors ",errors)
 	quit(1 if errors else 0)
