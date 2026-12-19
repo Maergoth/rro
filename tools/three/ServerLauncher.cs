@@ -22,6 +22,8 @@ namespace RushRevenueLauncher
         readonly TextBox address = new TextBox(), log = new TextBox();
         readonly ComboBox logType = new ComboBox();
         readonly ListView players = new ListView();
+        readonly ContextMenuStrip playerMenu = new ContextMenuStrip();
+        Dictionary<string,object> menuPlayer;
         readonly ComboBox playerScope = new ComboBox();
         readonly TextBox playerSearch = new TextBox();
         readonly Label pageLabel = new Label();
@@ -42,8 +44,8 @@ namespace RushRevenueLauncher
         public ServerForm()
         {
             Text = "Rush & Revenue Online — Server";
-            ClientSize = new Size(1000, 720); MinimumSize = new Size(1016, 759);
-            StartPosition = FormStartPosition.CenterScreen;
+            ClientSize = new Size(1000, 720); MinimumSize = new Size(1016, 600);
+            StartPosition = FormStartPosition.Manual;
             BackColor = Color.FromArgb(12, 29, 42); ForeColor = Color.WhiteSmoke;
             Font = new Font("Segoe UI", 10f);
             var heading = LabelAt("RUSH & REVENUE  /  SERVER", 24, 17, 900, 38, 19, mint);
@@ -65,46 +67,101 @@ namespace RushRevenueLauncher
             var logTab = new TabPage(" Live logs ") { BackColor = panel, UseVisualStyleBackColor = false };
             tabs.TabPages.Add(playerTab); tabs.TabPages.Add(performanceTab); tabs.TabPages.Add(logTab); Controls.Add(tabs);
             performance.Dock=DockStyle.Fill; performanceTab.Controls.Add(performance);
+            // A tab page keeps its 200x100 default size until the tab control's window exists, so a control
+            // anchored to a page's right or bottom edge is pushed off the page once the page grows to full size.
+            // Dock each row instead; docking is recomputed from the page's real size on every layout.
+            var playerList = new Panel { Dock = DockStyle.Fill, Padding = new Padding(8, 0, 8, 0) };
+            var playerFilters = new Panel { Dock = DockStyle.Top, Height = 43 };
+            var playerActions = new Panel { Dock = DockStyle.Bottom, Height = 79 };
+            playerTab.Controls.Add(playerList); playerTab.Controls.Add(playerFilters); playerTab.Controls.Add(playerActions); playerList.BringToFront();
             playerScope.Items.AddRange(new object[]{"Connected players","All accounts"}); playerScope.DropDownStyle=ComboBoxStyle.DropDownList; playerScope.SelectedIndex=0;
-            playerScope.SetBounds(8,8,190,28); playerTab.Controls.Add(playerScope);
-            playerSearch.SetBounds(208,8,300,28); playerTab.Controls.Add(playerSearch);
-            search=MakeButton("Search / refresh"); search.SetBounds(520,6,138,30); playerTab.Controls.Add(search);
-            previousPage=MakeButton("‹"); previousPage.SetBounds(670,6,48,30); playerTab.Controls.Add(previousPage);
-            pageLabel.SetBounds(728,10,92,24); pageLabel.ForeColor=Color.WhiteSmoke; pageLabel.TextAlign=ContentAlignment.MiddleCenter; playerTab.Controls.Add(pageLabel);
-            nextPage=MakeButton("›"); nextPage.SetBounds(830,6,48,30); playerTab.Controls.Add(nextPage);
+            playerScope.SetBounds(8,8,190,28); playerFilters.Controls.Add(playerScope);
+            playerSearch.SetBounds(208,8,300,28); playerFilters.Controls.Add(playerSearch);
+            search=MakeButton("Search / refresh"); search.SetBounds(520,6,138,30); playerFilters.Controls.Add(search);
+            previousPage=MakeButton("‹"); previousPage.SetBounds(670,6,48,30); playerFilters.Controls.Add(previousPage);
+            pageLabel.SetBounds(728,10,92,24); pageLabel.ForeColor=Color.WhiteSmoke; pageLabel.TextAlign=ContentAlignment.MiddleCenter; playerFilters.Controls.Add(pageLabel);
+            nextPage=MakeButton("›"); nextPage.SetBounds(830,6,48,30); playerFilters.Controls.Add(nextPage);
             playerScope.SelectedIndexChanged+=async(s,e)=>{accountPage=0;refreshAccounts=true;await RefreshPanel();};
             search.Click+=async(s,e)=>{accountPage=0;refreshAccounts=true;await RefreshPanel();};
             playerSearch.KeyDown+=async(s,e)=>{if(e.KeyCode==Keys.Enter){e.SuppressKeyPress=true;accountPage=0;refreshAccounts=true;await RefreshPanel();}};
             previousPage.Click+=async(s,e)=>{if(accountPage>0){accountPage--;refreshAccounts=true;await RefreshPanel();}};
             nextPage.Click+=async(s,e)=>{if(hasMore){accountPage++;refreshAccounts=true;await RefreshPanel();}};
-            players.SetBounds(8, 43, 928, 266); players.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+            players.Dock = DockStyle.Fill;
             players.View = View.Details; players.FullRowSelect = true; players.MultiSelect = false; players.HideSelection = false;
             players.BackColor = Color.FromArgb(19, 39, 53); players.ForeColor = Color.WhiteSmoke;
             players.ShowItemToolTips=true;
             foreach (var c in new[] { "Character", "Account", "Location / status", "Cash", "Skill points", "Last seen" }) players.Columns.Add(c, c == "Location / status" ? 290 : c == "Character" || c == "Account" ? 150 : 105);
-            playerTab.Controls.Add(players);
-            grant = ActionButton(playerTab, "Grant money", 8, () => PlayerAction("money"));
-            skills = ActionButton(playerTab, "Grant skill points", 152, () => PlayerAction("skills"));
-            respawn = ActionButton(playerTab, "Return home", 296, () => PlayerAction("respawn"));
-            kick = ActionButton(playerTab,"Kick account",440,()=>PlayerAction("kick"));
-            ban = ActionButton(playerTab,"Ban account",584,()=>PlayerAction("ban"));
-            unban = ActionButton(playerTab,"Unban account",728,()=>PlayerAction("unban"));
+            playerList.Controls.Add(players);
+            var playerHint = new Label { Text = "Select a player, then choose an action below. Right-click or double-click a player for the same actions.", ForeColor = Color.FromArgb(170, 196, 206), Font = new Font("Segoe UI", 9f), AutoSize = true, Location = new Point(8, 7) };
+            playerActions.Controls.Add(playerHint);
+            grant = ActionButton(playerActions, "Grant money", 8, () => PlayerAction("money"));
+            skills = ActionButton(playerActions, "Grant skill points", 152, () => PlayerAction("skills"));
+            respawn = ActionButton(playerActions, "Return home", 296, () => PlayerAction("respawn"));
+            kick = ActionButton(playerActions,"Kick account",440,()=>PlayerAction("kick"));
+            ban = ActionButton(playerActions,"Ban account",584,()=>PlayerAction("ban"));
+            unban = ActionButton(playerActions,"Unban account",728,()=>PlayerAction("unban"));
             players.SelectedIndexChanged += (s,e) => UpdateActions();
+            playerMenu.Items.Add(MenuAction("Grant money…", grant, "money"));
+            playerMenu.Items.Add(MenuAction("Grant skill points…", skills, "skills"));
+            playerMenu.Items.Add(MenuAction("Return home", respawn, "respawn"));
+            playerMenu.Items.Add(new ToolStripSeparator());
+            playerMenu.Items.Add(MenuAction("Kick account", kick, "kick"));
+            playerMenu.Items.Add(MenuAction("Ban account…", ban, "ban"));
+            playerMenu.Items.Add(MenuAction("Unban account", unban, "unban"));
+            players.MouseUp += (s,e) => { if (e.Button == MouseButtons.Right) ShowPlayerMenu(players.HitTest(e.Location).Item, e.Location); };
+            players.MouseDoubleClick += (s,e) => { if (e.Button == MouseButtons.Left) ShowPlayerMenu(players.HitTest(e.Location).Item, e.Location); };
+            players.KeyDown += (s,e) => {
+                if ((e.KeyCode != Keys.Enter && e.KeyCode != Keys.Apps) || players.SelectedItems.Count != 1) return;
+                e.Handled = true; e.SuppressKeyPress = true;
+                var item = players.SelectedItems[0];
+                ShowPlayerMenu(item, new Point(item.Bounds.Left + 24, item.Bounds.Bottom));
+            };
             logType.Items.AddRange(new object[] { "Server log", "Hitches", "Startup output" }); logType.SelectedIndex = 0; logType.DropDownStyle = ComboBoxStyle.DropDownList;
-            logType.SetBounds(8, 8, 210, 28); logTab.Controls.Add(logType);
+            var logBody = new Panel { Dock = DockStyle.Fill, Padding = new Padding(8, 0, 8, 4) };
+            var logFilters = new Panel { Dock = DockStyle.Top, Height = 43 };
+            logTab.Controls.Add(logBody); logTab.Controls.Add(logFilters); logBody.BringToFront();
+            logType.SetBounds(8, 8, 210, 28); logFilters.Controls.Add(logType);
             logType.SelectedIndexChanged += (s,e) => { lastLog = ""; RefreshLog(Build()); };
-            log.SetBounds(8, 43, 928, 319); log.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
-            log.Multiline = true; log.ReadOnly = true; log.WordWrap = false; log.ScrollBars = ScrollBars.Both; log.Font = new Font("Consolas", 10f); log.BackColor = Color.FromArgb(19, 39, 53); log.ForeColor = Color.WhiteSmoke; logTab.Controls.Add(log);
+            log.Multiline = true; log.ReadOnly = true; log.WordWrap = false; log.ScrollBars = ScrollBars.Both; log.Font = new Font("Consolas", 10f); log.BackColor = Color.FromArgb(19, 39, 53); log.ForeColor = Color.WhiteSmoke;
+            log.Dock = DockStyle.Fill; logBody.Controls.Add(log);
             notice = LabelAt("", 24, 677, 950, 30, 10, mint); notice.Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
             timer.Interval = 2000; timer.Tick += async (s,e) => await RefreshPanel();
             Shown += async (s,e) => { timer.Start(); await RefreshPanel(); await CheckUpdate(); if(allowedClose)return; if(!Running(Build()))await StartWorld(); else await RecoverScheduledRestart(); };
             FormClosing += ClosingPanel;
             UpdateActions();
+            FitToScreen();
+        }
+
+        void FitToScreen()
+        {
+            // Small or scaled laptop screens can be shorter than the full panel.
+            // Fit the work area; the player list and logs absorb the difference.
+            Rectangle area = Screen.FromPoint(Cursor.Position).WorkingArea;
+            Size = new Size(Math.Min(Width, area.Width), Math.Min(Height, area.Height));
+            Location = new Point(area.Left + Math.Max(0, (area.Width - Width) / 2), area.Top + Math.Max(0, (area.Height - Height) / 2));
+        }
+
+        ToolStripMenuItem MenuAction(string text, Button button, string action)
+        {
+            var item = new ToolStripMenuItem(text) { Tag = button };
+            item.Click += async (s,e) => { try { await PlayerAction(action, menuPlayer); } catch(Exception ex) { notice.Text = ex.Message; } };
+            return item;
+        }
+
+        void ShowPlayerMenu(ListViewItem item, Point location)
+        {
+            if (item == null) return;
+            if (!item.Selected) item.Selected = true;
+            item.Focused = true;
+            UpdateActions();
+            menuPlayer = item.Tag as Dictionary<string,object>;
+            foreach (ToolStripItem entry in playerMenu.Items) { var button = entry.Tag as Button; if (button != null) entry.Enabled = button.Enabled; }
+            playerMenu.Show(players, location);
         }
 
         Label LabelAt(string text, int x, int y, int w, int h, int size, Color color)
         {
-            var label = new Label { Text = text, ForeColor = color, Font = new Font("Segoe UI", size), AutoEllipsis = true };
+            var label = new Label { Text = text, ForeColor = color, Font = new Font("Segoe UI", size), AutoEllipsis = true, UseMnemonic = false };
             label.SetBounds(x,y,w,h); Controls.Add(label); return label;
         }
         Button ButtonAt(string text, int x, int y, int w, Func<Task> action)
@@ -114,7 +171,9 @@ namespace RushRevenueLauncher
         }
         Button ActionButton(Control parent, string text, int x, Func<Task> action)
         {
-            var b = MakeButton(text); b.SetBounds(x,322,136,34); b.Anchor = AnchorStyles.Bottom | AnchorStyles.Left; parent.Controls.Add(b);
+            var b = MakeButton(text); b.SetBounds(x,35,136,34); parent.Controls.Add(b);
+            // Dim unavailable actions so it is clear a player must be selected first.
+            b.EnabledChanged += (s,e) => b.BackColor = b.Enabled ? mint : Color.FromArgb(58, 84, 96);
             b.Click += async (s,e) => { try { await action(); } catch(Exception ex) { notice.Text = ex.Message; } }; return b;
         }
         Button MakeButton(string text) { return new Button { Text = text, FlatStyle = FlatStyle.Flat, BackColor = mint, ForeColor = Color.FromArgb(10, 31, 39), Font = new Font("Segoe UI", 10f, FontStyle.Bold) }; }
@@ -366,10 +425,12 @@ namespace RushRevenueLauncher
             }
             players.EndUpdate(); UpdateActions();
         }
-        async Task PlayerAction(string action)
+        async Task PlayerAction(string action, Dictionary<string,object> target = null)
         {
-            if(players.SelectedItems.Count != 1) return;
-            var player=(Dictionary<string,object>)players.SelectedItems[0].Tag;
+            if(busy) return;
+            // A context-menu action keeps the row it was opened on, even if the list refreshed meanwhile.
+            if(target == null) { if(players.SelectedItems.Count != 1) return; target=(Dictionary<string,object>)players.SelectedItems[0].Tag; }
+            var player=target;
             string id=Value(player,"id"), accountId=Value(player,"accountId"), name=Value(player,"name"), username=Value(player,"username"), reason=""; int amount = 0;
             if(action == "respawn") { if(MessageBox.Show("Return " + name + " home and end their current activity?",Text,MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes) return; }
             else if(action=="kick"||action=="unban") {
