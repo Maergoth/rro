@@ -1215,6 +1215,27 @@ func check_faces(data:Dictionary) -> void:
 	aim_face(staff,from)
 	assert(hud.face_name.visible and hud.face_name.text==slot.npc.name)
 	if DisplayServer.get_name()!="headless":await capture("employee-face")
+	# Keep the same actor and camera while changing who can authorize stock.
+	var original:Dictionary=hud.data
+	var venue:Dictionary=data.duplicate(true)
+	var boss:Dictionary=venue.dutySlots.filter(func(row):return row.id==slot.id).front()
+	boss.npc.homeRoleId="manager"
+	venue.shift.state="open"
+	venue.shift.closedTraining=false
+	hud.data=venue
+	aim_face(staff,from)
+	assert(hud.focus.get("key")!="manager-stock")
+	venue.restaurant.isNpc=true
+	aim_face(staff,from)
+	assert(hud.focus.get("key")=="manager-stock" and hud.info.text.contains("stock"))
+	key(KEY_E)
+	assert(attempted=="manager.stock" and attempted_body=={"slot":slot.id})
+	aim_face(staff,from+Vector2.DOWN*2.)
+	assert(hud.focus.get("key")!="manager-stock")
+	venue.shift.closedTraining=true
+	aim_face(staff,from)
+	assert(hud.focus.get("key")!="manager-stock")
+	venue.shift.closedTraining=false
 	aim({"point":staff.position+Vector3.UP*.84},from)
 	assert(not hud.face_name.visible)
 	aim_face(staff,from,Vector3(0.,1.724,.087))
@@ -1222,6 +1243,7 @@ func check_faces(data:Dictionary) -> void:
 	staff.rotation.y=PI
 	aim_face(staff,from,Vector3(0.,1.615,-.105))
 	assert(not hud.face_name.visible)
+	assert(hud.focus.get("key")=="manager-stock")
 	staff.rotation.y=0.
 	staff.orient("Head",Basis(Vector3.UP,.45))
 	aim_face(staff,from)
@@ -1230,6 +1252,7 @@ func check_faces(data:Dictionary) -> void:
 	room.snapshot.layout.walls=[{"x":8,"y":5,"edge":"north","openingType":"solid"}]
 	aim_face(staff,from)
 	assert(not hud.face_name.visible)
+	assert(hud.focus.get("key")!="manager-stock")
 	room.snapshot.layout.walls=walls
 	var cabinet:=Node3D.new()
 	view.dressing.add_child(cabinet)
@@ -1240,6 +1263,8 @@ func check_faces(data:Dictionary) -> void:
 	view.placed["test-blocker"]=cabinet
 	aim_face(staff,from)
 	assert(not hud.face_name.visible)
+	assert(hud.focus.get("key")!="manager-stock")
+	hud.data=original
 	cabinet.position.y=.15
 	aim_face(staff,from)
 	assert(hud.face_name.visible)

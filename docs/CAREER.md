@@ -228,6 +228,8 @@ A new employee shift starts with five minutes of crew prep. Clock in, equip gear
 
 **Watch the crew.** Before opening, coworkers walk between stations, check equipment and chat with nearby staff. At NPC restaurants, kitchen staff can restock drawers and prep missing ingredients while no player Cook or Chef is on duty. During service, idle staff stay closer to their stations to keep the aisles clear.
 
+**Ask for a stock check.** While working at an NPC restaurant, walk up to the NPC manager, aim at them and press **E** or click. They check the bar, kitchen, reserve stock and incoming orders. The restaurant pays for missing supplies. The manager will tell you if funds are short. Bar deliveries arrive on the rack after one minute. Load the replacement at the well. The first kitchen order arrives immediately and subsequent rush orders take an hour.
+
 **Listen for requests.** A coworker can walk up to tell you about a shortage, a late order or work waiting for your role. The speaker’s name and request appear briefly while you’re close enough to hear them. There’s no accept button. Use the usual station or table to help. If another worker already handled it, the request clears.
 
 **Watch the line.** The first two diners [wait outside](../artwork/review/career-opening-line.png). Three more arrive at minute three. The first group can [enter at minute five](../artwork/review/career-opening-admission.png). The second follows at least ten seconds later. Each needs a suitable table, available food and sufficient regional demand. Pausing entry delays admission. A group moves on a minute after its turn. Locking the door or declaring a training-only shift clears the line.

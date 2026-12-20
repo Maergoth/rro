@@ -44,6 +44,7 @@ import {totalCuts} from "./protein-stock.js";
 import {missingProduce} from "./pantry.js";
 import {dishMachineWear,dishPitCapacity,serviceDishMachine,wornDishMachine} from "./dish-machine.js";
 import {availableMains,drawerStock,proteinFor,proteinCatalog,wholeStock,receive,prepForCourse,stockAlert} from "./protein-stock.js";
+import {checkNpcStock} from "./manager-stock.js";
 import {prepTargets} from "./prep-targets.js";
 import {pantry,meatDates,prepIngredient,prepToOrder,prepOpeningPack} from "./pantry.js";
 import {dutyBonus} from "./duty-xp.js";
@@ -1391,7 +1392,7 @@ export class LiveService extends EventEmitter {
     if (this.cookingShifts.has(shiftId)) this.expirePans(shiftId,Date.now(),undefined,inputAt);
     const prepping=(command.type==="kitchen.portion" || command.type==="kitchen.prep" ||
       command.type==="kitchen.side" && command.payload?.action) && shift.service_mode==="prep";
-    const planning=["bar.restock","shift.seating","host.block","manager.assign","floor.tool","floor.stock","hygiene.wash","shift.door","shift.close","lighting.set"].includes(command.type) && shift.service_mode==="prep";
+    const planning=["bar.restock","shift.seating","host.block","manager.assign","manager.stock","floor.tool","floor.stock","hygiene.wash","shift.door","shift.close","lighting.set"].includes(command.type) && shift.service_mode==="prep";
     if(shift.service_mode!=="open" && !prepping && !planning && command.type!=="move" && !command.type.startsWith("timer."))
       throw new ApiError(409,"Service is closed. Use Training or the supply closet.");
     if(shift.state==="closing" && command.type.startsWith("guest."))throw new ApiError(409,"Service has ended.");
@@ -1890,6 +1891,21 @@ export class LiveService extends EventEmitter {
         this.atGrill.delete(cookKey);
         this.bump(shiftId);
         this.emitSnapshot(shiftId);
+        break;
+      }
+      case "manager.stock": {
+        const house=String(shift.restaurant_id);
+        if(!this.walkToWork || !this.timedService || this.rehearsal || shift.state!=="open" ||
+           current.kind!=="employee" || !npcStaffEnabled(this.db,house))
+          throw new ApiError(403,"Ask the manager while working a live shift.");
+        const manager=this.coworkers.roster(shiftId,house,this.crewSlots(shiftId))
+          .find(p=>p.slot===payload.slot && p.homeRoleId==="manager");
+        const position=this.paths.get(shiftId).find(p=>p.id===payload.slot);
+        if(!manager || !position || !near(current,{...position,label:"Manager",reach:4.5},getLayout(this.db,this.registry,house,false)))
+          throw new ApiError(409,"Move closer to the manager to ask about stock.");
+        const checked=checkNpcStock(this.db,house,shiftId,account.characterId,manager.name);
+        if(checked.kitchenOrder || checked.ordered.length)this.bump(shiftId);
+        result=checked;
         break;
       }
       case "manager.assign":

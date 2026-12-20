@@ -61,8 +61,9 @@ func _blocks(actor,origin:Vector3,parts:Array) -> bool:
 		if pair[0].distance_to(pair[1])<part[2]:return true
 	return false
 
-func _covered(origin:Vector3,view) -> bool:
+func _covered(origin:Vector3,view,speaker:Node3D=null) -> bool:
 	for actor in nearby:
+		if actor==speaker:continue
 		if actor!=target and _blocks(actor,origin,TORSO):return true
 		if _blocks(actor,origin,ARMS):return true
 	# Keep tables below seated faces clear. Use individual mesh bounds so a
@@ -78,6 +79,23 @@ func _covered(origin:Vector3,view) -> bool:
 		if not is_instance_valid(part) or not part.is_visible_in_tree() or not part.mesh:continue
 		if part.get_aabb().intersects_segment(part.to_local(origin),part.to_local(hit))!=null:return true
 	return false
+
+# A conversation can start at a coworker's shoulder even if they just
+# turned away. Keep the stricter, front-facing test for name labels.
+func aimed_at(actor:Node3D,room) -> bool:
+	if actor not in nearby:return false
+	if visible:return target==actor
+	var view=room.iso
+	var origin:Vector3=view.lens.global_position
+	if target!=actor and not _blocks(actor,origin,TORSO):return false
+	var saved:=hit
+	hit=origin+origin.direction_to(hit)*minf(origin.distance_to(hit),origin.distance_to(actor.global_position+Vector3.UP*1.35))
+	var clear:=_line_of_sight(origin,room) and not _covered(origin,view,actor)
+	hit=saved
+	return clear
+
+func _line_of_sight(origin:Vector3,room) -> bool:
+	return clear_line(Vector2(origin.x,origin.z)*2.,Vector2(hit.x,hit.z)*2.,room.snapshot.layout.get("walls",[]))
 
 func identify(room,pixel:Vector2) -> String:
 	var view=room.iso
@@ -96,7 +114,7 @@ func identify(room,pixel:Vector2) -> String:
 		if person.characterId==room.local_id or not view.actors.has(person.characterId):continue
 		_consider(view.actors[person.characterId].actor,person.get("name","Customer" if person.kind=="guest" else ""),origin)
 	if not caption:return ""
-	if not clear_line(Vector2(origin.x,origin.z)*2.,Vector2(hit.x,hit.z)*2.,room.snapshot.layout.get("walls",[])):return ""
+	if not _line_of_sight(origin,room):return ""
 	return "" if _covered(origin,view) else caption
 
 func track(room,pixel:Vector2) -> void:

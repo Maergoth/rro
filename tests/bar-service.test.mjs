@@ -13,6 +13,7 @@ import {LiveService} from "../dist/server/live-service.js";
 import {PREP_MS} from "../dist/server/shift-prep.js";
 import {barOffice,barPurchase,barCleanup,barJobs,npcMix} from "../dist/server/bar-service.js";
 import {barRecipe,barIds,inventory,judgePour} from "../dist/server/bar-stock.js";
+import {proteinStock} from "../dist/server/protein-stock.js";
 import {catalog} from "../dist/server/menu-board.js";
 import {setMenu} from "../dist/server/menu.js";
 import {checkCents,posAdjustment} from "../dist/server/pos-checks.js";
@@ -86,6 +87,86 @@ function floor(t,trait,role="manager",size=2){
   const greet=()=>db.prepare("UPDATE service_tasks SET state='completed',completed_at=? WHERE party_id=? AND activity_id='server-contextual-greeting'").run(Date.now(),party);
   return {shift,db,live,party,worker,account,sessionToken,view,task,at,wellId,objectId,send,mix,order,glass,carry,serve,greet};
 }
+
+function atManager(t){
+  const f=floor(t,null,"bartender");
+  const state=f.view(),manager=state.dutySlots.find(s=>s.roleId==="manager" && s.npc);
+  const position=state.layout.crewPositions.find(p=>p.id===manager.id);
+  f.at(position);
+  const ask=id=>f.send("manager.stock",{slot:manager.id},id);
+  const balance=()=>f.db.prepare("SELECT treasury_cents FROM restaurants WHERE id=?").get(house).treasury_cents;
+  const empty=item=>f.db.prepare("UPDATE bar_stock SET loaded=0,reserve=0 WHERE restaurant_id=? AND item=?").run(house,item);
+  inventory(f.db,house,Date.now());
+  return {...f,position,ask,balance,empty};
+}
+
+test("a human bartender can ask the nearby NPC manager to order every missing mixer once",t=>{
+  const {ask,empty,db,balance,send,wellId,at}=atManager(t);
+  empty("cola");empty("lime");
+  const before=balance(),id=randomUUID(),reply=ask(id);
+  assert.deepEqual(reply.ordered.sort(),["Cola","Lime"]);
+  assert.match(reply.message,/minute/);
+  const stock=()=>inventory(db,house,Date.now()).filter(p=>["cola","lime"].includes(p.id));
+  assert.ok(stock().every(p=>p.incoming===p.unitMl*3));
+  assert.deepEqual(ask(id).ordered.sort(),reply.ordered);
+  assert.deepEqual(ask().waiting.sort(),reply.ordered);
+  assert.equal(before-balance(),stock().reduce((sum,p)=>sum+3*p.cents,0));
+  t.mock.timers.tick(59_999);
+  assert.ok(stock().every(p=>p.reserve===0));
+  t.mock.timers.tick(1);
+  assert.ok(stock().every(p=>!p.incoming && p.reserve===p.unitMl*3));
+  at(wellId);
+  send("bar.restock",{item:"cola",wellId});
+  assert.equal(stock().find(p=>p.id==="cola").available,2000);
+});
+
+test("manager buys missing kitchen supplies, respecting whole packs, rush fees and outstanding deliveries",t=>{
+  const {ask,db,balance,worker}=atManager(t);
+  const stock=()=>proteinStock(db,house,worker,true);
+  const kitchen=stock();
+  const cut=kitchen.catalog.find(p=>p.menuId && kitchen.wholeStock.some(w=>w.protein===p.protein && w.units)).protein;
+  const veg=kitchen.pantry.find(p=>kitchen.prepTargets.ingredients[p.ingredient]?.target>0).ingredient;
+  assert.equal(ask().kitchenOrder,null);
+  db.prepare("DELETE FROM protein_lots WHERE restaurant_id=? AND protein=?").run(house,cut);
+  assert.equal(ask().kitchenOrder,null,"a whole pack is still usable");
+  const clear=()=>{
+    db.prepare("DELETE FROM protein_lots WHERE restaurant_id=? AND protein=?").run(house,cut);
+    db.prepare("DELETE FROM protein_whole_lots WHERE restaurant_id=? AND protein=?").run(house,cut);
+    db.prepare("DELETE FROM ingredient_lots WHERE restaurant_id=? AND ingredient=?").run(house,veg);
+  };
+  clear();
+  assert.ok(ask().kitchenOrder);
+  const delivered=stock();
+  assert.ok(delivered.prepTargets.proteins[cut].ready>=5 && delivered.prepTargets.ingredients[veg].ready>=5);
+  assert.equal(ask().kitchenOrder,null);
+  clear();
+  const before=balance(),next=ask();
+  assert.ok(next.kitchenOrder);
+  const order=stock().pending.find(o=>o.id===next.kitchenOrder);
+  assert.equal(order.shipping,"rush");
+  assert.ok(order.shippingCents>0);
+  assert.equal(ask().kitchenOrder,null);
+  assert.equal(before-balance(),order.subtotalCents+order.shippingCents);
+  t.mock.timers.tick(3_600_000);
+  assert.ok(stock().prepTargets.proteins[cut].ready>=5);
+});
+
+test("a stock request needs a real manager in reach, a house budget and an NPC venue",t=>{
+  const {ask,empty,db,balance,position,at,send,worker}=atManager(t);
+  empty("cola");
+  const before=balance();
+  at({x:position.x+10,y:position.y});
+  assert.throws(()=>ask(),/closer/);
+  at(position);
+  assert.throws(()=>send("manager.stock",{slot:"imaginary"}),/closer/);
+  assert.equal(balance(),before);
+  db.prepare("UPDATE restaurants SET treasury_cents=0 WHERE id=?").run(house);
+  assert.ok(ask().short.includes("Cola"));
+  assert.equal(balance(),0);
+  db.prepare("UPDATE restaurants SET treasury_cents=?,is_npc=0,owner_character_id=? WHERE id=?").run(before,worker,house);
+  assert.throws(()=>ask(),/owner|manager/);
+  assert.equal(balance(),before);
+});
 
 test("a pair offers two separate bartender places, selectable by the host or joined by an NPC",t=>{
   const {db,live,shift,view}=floor(t);

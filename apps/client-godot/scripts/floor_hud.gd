@@ -1970,12 +1970,27 @@ func _input(event:InputEvent) -> void:
 	else:return
 	get_viewport().set_input_as_handled()
 
+func _stock_manager() -> String:
+	if face_name.nearby.is_empty() or not data.get("restaurant",{}).get("isNpc",false):return ""
+	if data.shift.state!="open" or data.shift.get("closedTraining",false):return ""
+	for slot in data.get("dutySlots",[]):
+		if slot.get("staffing")!="npc" or not slot.get("npc") is Dictionary:continue
+		if slot.npc.get("homeRoleId",slot.roleId)!="manager":continue
+		var worker:Dictionary=room.iso.coworkers.crew.get(slot.id,{})
+		if not worker or not is_instance_valid(worker.actor) or worker.actor not in face_name.nearby:continue
+		var pos:Vector3=worker.actor.position
+		if _reachable(Vector2(pos.x,pos.z)*2.,4.) and face_name.aimed_at(worker.actor,room):return slot.id
+	return ""
+
 func _interact(show_hint:=true,key:=0) -> void:
 	_clear_hint()
 	if staff_table:return
 	if data.get("vitals",{}).get("exhausted"):return
 	if focus.get("objectId") and not _in_reach(focus):focus={}
-	if focus.get("key")=="egg-timer":timers.press(focus.objectId,key)
+	if focus.get("key")=="manager-stock":
+		if _stock_manager()==focus.slot:
+			game.realtime.send_command("manager.stock",game.current_shift_id,{"slot":focus.slot})
+	elif focus.get("key")=="egg-timer":timers.press(focus.objectId,key)
 	elif focus.get("key")=="dumpster":
 		# A new snapshot can remove the carried bag between aiming and clicking.
 		for place in events:
@@ -2033,7 +2048,9 @@ func _process(delta:float) -> void:
 		else:info.text="Rest for 5 min in the walk-in or by the dumpster"
 		info.show()
 	elif not blocked:
-		if room.get_meta("placing_menus",false) or room.get_meta("overhead_grill",false):face_name.hide()
+		if room.get_meta("placing_menus",false) or room.get_meta("overhead_grill",false):
+			face_name.hide()
+			face_name.nearby.clear()
 		else:face_name.track(room,size*.5)
 		hovered=_hover()
 		if hovered and not hovered.get("preview") and _in_reach(hovered) and (_drawer_target(hovered) or not _grill_in_use(hovered)):focus=hovered
@@ -2053,6 +2070,8 @@ func _process(delta:float) -> void:
 				if stop and not _at_stop(stop):continue
 				focus={"id":room.iso.events.targets[key],"title":"Inspect","jobs":[]}
 				break
+		var manager:=_stock_manager()
+		if manager:focus={"key":"manager-stock","slot":manager,"title":"Ask manager to check stock","jobs":[]}
 		if focus:
 			info.text="E   "+str(focus.title)
 			if focus.get("key")=="egg-timer":info.text=str(focus.title)
