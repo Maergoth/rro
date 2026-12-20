@@ -59,7 +59,11 @@ export function boardDraft(existing:Board,body:Record<string,unknown>):Board{
       const base=byId.get(slot);
       if(!base || (!base.original && (key==="variations" || base.kind!=="main")))throw new ApiError(400,"Unknown recipe slot.");
       if(key==="variations"){
-        if(typeof id!=="string" || byId.get(id)?.base!==slot)throw new ApiError(400,"Choose a compatible recipe.");
+        // Beverage recipes carry their own ingredients and station. Keeping
+        // them tied to a single base used to make coffee displace all sodas.
+        const choice=typeof id==="string"?byId.get(id):undefined;
+        const drink=base.kind==="drink" && choice?.kind==="drink" && !choice.original;
+        if(!choice || (choice.base!==slot && !drink))throw new ApiError(400,"Choose a compatible recipe.");
         if(id!==slot)result.variations[slot]=id;
       }else{
         if(!Number.isSafeInteger(id) || id<0 || id>6000 || base.kind==="side")

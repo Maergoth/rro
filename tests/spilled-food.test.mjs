@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
+import {writeFileSync} from "node:fs";
 import {signup} from "../dist/server/auth.js";
 import {createDatabase} from "../dist/server/database.js";
 import {loadContent} from "../dist/server/content.js";
@@ -16,7 +17,7 @@ import {ServiceAfterPrep} from "./serving.mjs";
 import {visualAnswer,pourTime} from "./visual-inputs.mjs";
 
 const reg=loadContent(),heat="cook-heat-control",prep="cook-knife-prep",plate="chef-plate-inspection",serve="server-delivery-seat-match";
-function floor(t){
+function floor(t,roleId="server"){
   t.mock.timers.enable({apis:["Date"],now:Date.UTC(2027,3,16,16)});
   t.mock.method(Math,"random",()=>0);
   const db=createDatabase(":memory:",reg),live=new ServiceAfterPrep(db,reg,1,1,false,true,true);
@@ -27,7 +28,7 @@ function floor(t){
   setMenu(db,house,worker,{mains:["house"],drinks:["soda"],bulk:true,sides:["fries","salad"],starters:[],desserts:[]});
   const id=live.openShift(house,account).id;
   db.prepare("UPDATE protein_lots SET drawer_qty=MIN(4,portions) WHERE restaurant_id=? AND protein='patty'").run(house);
-  live.join(account,id,{kind:"employee",roleId:"server"});
+  live.join(account,id,{kind:"employee",roleId});
   const snapshot=()=>live.snapshot(id);
   const view=()=>live.view(snapshot(),worker);
   const party=snapshot().parties[0].id;
@@ -61,12 +62,15 @@ function floor(t){
     assert.equal(result.success,true);
     return result;
   }
-  const play=name=>{
+  const play=(name,record=null)=>{
     const taskId=claim(name);
-    for(let phase=0;phase<task(name).phaseCount;phase++)if(act(taskId,phase).completed)break;
+    for(let phase=0;phase<task(name).phaseCount;phase++){
+      if(record)record("inspect",phase,visualAnswer(snapshot().tasks.find(r=>r.id===taskId).challenge));
+      if(act(taskId,phase).completed)break;
+    }
     return taskId;
   };
-  const cook=()=>{
+  const cook=(beforeSalad=null)=>{
     if(task(prep))play(prep);
     const pans=[];
     const layout=view().layout;
@@ -77,8 +81,11 @@ function floor(t){
         .run(p.x,p.y,worker,id);
       return station.id;
     };
-    stand("prep");
-    send("kitchen.side",{action:"prep",sideId:"salad",count:1,grams:[65,35,30,15],turns:2});
+    const salad=()=>{
+      stand("prep");
+      send("kitchen.side",{action:"prep",sideId:"salad",count:1,grams:[65,35,30,15],turns:2});
+    };
+    if(!beforeSalad)salad();
     const fries=send("kitchen.side",{action:"start",sideId:"fries",count:1,applianceId:stand("range"),position:1}).sidePan;
     for(const ticket of view().tasks.filter(r=>r.partyId===party && r.activityId===heat)){
       at(ticket);
@@ -100,11 +107,17 @@ function floor(t){
       send("kitchen.focus",payload);
       assert.ok(send("kitchen.turn",{...payload,rotation:90}).completed);
     }
+    if(beforeSalad){
+      beforeSalad();
+      salad();
+    }
   };
-  const carry=()=>{
-    play(plate);
+  const carry=(record=null)=>{
+    play(plate,record);
+    if(record)record("pickup");
     const taskId=claim(serve);
     assert.equal(act(taskId,0).completed,false);
+    if(record)record("carrying");
     return taskId;
   };
   const hit=(force=1)=>{
@@ -151,14 +164,36 @@ function floor(t){
 }
 
 for(const manager of [false,true,"quality","spill"])test((typeof manager==="string"?"a pass recook for "+manager:manager?"a manager remake":"a partial return")+" clears only the old setting and can be served back to its original diner",t=>{
-  const {db,id,party,view,live,task,row,ctx,cook,carry,at,act,bill,account,send}=floor(t);
+  const {db,id,party,view,live,task,row,ctx,cook,carry,at,act,bill,account,send,pass}=floor(t,manager==="quality"?"chef":"server");
   db.prepare("UPDATE parties SET size=2 WHERE id=?").run(party);
   db.prepare(`UPDATE party_orders SET guest_voice=json_set(guest_voice,
     '$.positions.main',1,'$.positions.second',0,'$.positions.side',1) WHERE party_id=?`).run(party);
   db.prepare("UPDATE guest_standards SET standards=0 WHERE party_id=?").run(party);
   live.advanceParty(party,"server-seat-order",{part:"main",menuId:"house",course:1,quantity:2});
-  cook();
-  const first=carry(),original=ctx(first);
+  // The Godot drill replays only the employee-visible order and side stock.
+  const replay=[];
+  const record=manager!=="quality"?null:(stage,phase,answer)=>{
+    const snap=view();
+    const tasks=snap.tasks.filter(r=>r.partyId===party);
+    const rail=snap.pass.filter(r=>r.partyId===party);
+    if(stage==="inspect")assert.equal(tasks.find(t=>t.activityId===plate).challenge.kind,"inspect");
+    if(stage==="pickup")assert.deepEqual(rail.map(r=>r.stage),["ready"]);
+    replay.push({stage,phase,answer,tasks,pass:rail,serverTime:snap.serverTime,kitchen:{sideOrders:snap.kitchen.sideOrders}});
+  };
+  const hold=()=>{
+    const ticket=task(plate);
+    at(ticket);
+    assert.equal(pass().length,1);
+    assert.equal(pass()[0].stage,"plating");
+    assert.equal(pass()[0].readyCount,2);
+    assert.equal(task(serve),undefined);
+    assert.throws(()=>send("task.claim",{taskId:ticket.id,visual:true}),/sides are not ready/);
+    assert.equal(row(ticket.id).action_count,0);
+    record("blocked");
+  };
+  cook(manager==="quality"?hold:null);
+  const inspection=task(plate).id;
+  const first=carry(record),original=ctx(first);
   assert.deepEqual(original.seatPlan.targets,[2,1]);
   const oldPlate=manager===true || manager==="spill"?1:2;
   const diner=original.seatPlan.targets[oldPlate-1]-1;
@@ -208,8 +243,18 @@ for(const manager of [false,true,"quality","spill"])test((typeof manager==="stri
   assert.equal(table().servedMeals[diner],null);
   const other=table().servedMeals[1-diner];
   assert.ok(other);
+  const score=()=>[inspection,first].map(k=>[row(k).action_count,row(k).score_total]);
+  const recorded=score();
+  assert.throws(()=>send("task.claim",{taskId:first,visual:true}),/Available task not found/);
+  assert.throws(()=>send("task.action",{taskId:inspection,phase:2,inputs:[]}),/Available task not found/);
+  assert.deepEqual(score(),recorded);
+  assert.equal(pass().length,0);
   cook();
-  const replacement=carry(),current=ctx(replacement);
+  assert.deepEqual(pass().map(p=>[p.stage,p.recook,p.readyCount,p.quantity]),[["plating",true,1,1]]);
+  const replacement=carry(record),current=ctx(replacement);
+  // The tray still needs the replacement's mesh data, never the original.
+  assert.deepEqual(pass().map(p=>p.taskId),[replacement]);
+  assert.deepEqual(score(),recorded);
   assert.deepEqual(current.replacing,[oldPlate]);
   assert.deepEqual(current.seatPlan.targets,[diner+1]);
   assert.equal(current.seatPlan.sides[0],original.seatPlan.sides[oldPlate-1]);
@@ -227,6 +272,8 @@ for(const manager of [false,true,"quality","spill"])test((typeof manager==="stri
   assert.deepEqual(table().servedMeals[1-diner],other);
   assert.ok(table().servedMeals[diner]);
   assert.equal(bill(),price);
+  assert.deepEqual(pass(),[]);
+  if(record && process.env.RRO_PASS_REPLAY)writeFileSync(process.env.RRO_PASS_REPLAY,JSON.stringify(replay));
 });
 
 test("leaving stations vacant removes relief pay without cancelling wages for work done",t=>{

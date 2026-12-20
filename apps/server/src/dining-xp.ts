@@ -1,7 +1,7 @@
 import type {Database} from "./types.js";
 import {prepareOnce} from "./statements.js";
 
-type Meal={character:string,house:string,partyId:string,lines:{priceCents:number,course:string,delivered:boolean,refunded?:boolean}[]};
+type Meal={character:string,house:string,partyId:string,creditCents?:number,lines:{priceCents:number,course:string,delivered:boolean,refunded?:boolean}[]};
 // A settled visit to someone else's restaurant grants one buff, independent
 // of the number of guests. A weaker meal cannot refresh a stronger one.
 export function rewardVisit(db:Database,v:Meal,now=Date.now()){
@@ -11,7 +11,8 @@ export function rewardVisit(db:Database,v:Meal,now=Date.now()){
     WHERE c.id=? AND (a.id=(SELECT owner_character_id FROM restaurants WHERE id=?) OR EXISTS(
       SELECT 1 FROM employments WHERE character_id=a.id AND restaurant_id=? AND status='active'))`)
     .get(v.character,v.house,v.house))return;
-  const total=paid.reduce((sum,l)=>sum+l.priceCents,0);
+  const total=paid.reduce((sum,l)=>sum+l.priceCents,0)-(v.creditCents??0);
+  if(total<=0)return;
   // Verify the individual debit for every seat, including a party of one.
   const payment=db.prepare(`SELECT -SUM(amount_cents) AS paid FROM ledger_entries
     WHERE reference_id=? AND reference_type='party' AND character_id=?

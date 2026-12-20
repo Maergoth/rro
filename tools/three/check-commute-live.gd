@@ -347,14 +347,34 @@ func run() -> void:
 	assert(not is_instance_valid(game.career_view) and not street.frozen and not street.choosing and street.hud.visible)
 	print("Clocked out on foot at the same curb")
 	await street_menu(street,false)
+	var parked:Dictionary=street.parking.duplicate()
+	var sidewalk:Vector2=street.position_2d
+	var space:=InputEventKey.new()
+	space.keycode=KEY_SPACE
+	space.pressed=true
+	street._input(space)
+	assert(not street.can_skip() and street.position_2d==sidewalk and not street.driving)
+	# Drop all client state. The saved curb and vehicle must both come from the host.
+	var previous:WeakRef=weakref(street)
+	game.queue_free()
+	await process_frame
+	game=Client.new()
+	root.add_child(game)
+	game.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	while game.bootstrap.is_empty():await process_frame
+	assert(game.bootstrap.returnLocation.kind in ["street","restaurant"] and not game.bootstrap.returnLocation.has("shiftId"))
+	while not game.travel or not is_instance_valid(game.travel.street):await process_frame
+	street=game.travel.street
+	assert(not previous.get_ref() and not street.driving and street.free_roam)
+	assert(street.vehicle_id==saved_car.sku and street.point(street.parking).distance_to(street.point(parked))<.05)
+	assert(street.position_2d.distance_to(sidewalk)<.2,"%s expected %s"%[street.position_2d,sidewalk])
+	assert(street.position_2d.distance_to(street.door(venue_stop))<.3)
+	print("Restored street, owned vehicle and parking on a fresh client")
 	await board()
 	game.travel.choice.buttons.home.pressed.emit()
 	game.travel.choice.buttons.manual.pressed.emit()
 	street.hud.show_map()
 	assert(street.hud.map_open and street.can_skip())
-	var space:=InputEventKey.new()
-	space.keycode=KEY_SPACE
-	space.pressed=true
 	street.focused=true
 	street._input(space)
 	assert(not street.hud.map_open and not street.owns_cursor)

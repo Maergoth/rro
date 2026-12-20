@@ -2102,6 +2102,10 @@ func _draw() -> void:
 	_orb("physical","Physical Health",room.motion.energy,health.physicalCost,Color("f44750"),Color("762339"),health.get("physicalMax",100.))
 	_orb("mental","Mental Health",health.mental,health.mentalCost,Color("32bfea"),Color("23529b"),health.get("mentalMax",100.))
 
+static func health_text(value:float,cap:float) -> String:
+	var current:=str(ceili(clampf(value,0.,cap)))
+	return current if cap==100. else current+"/"+str(int(cap))
+
 func _orb(key:String,label:String,value:float,cost:float,light:Color,deep:Color,cap:=100.) -> void:
 	if not ShiftLayout.meter_visible(profile[key].filter,value,cap,flash>0 and cost>=1,data.vitals.get("exhausted",false),_menu_open()):return
 	var center:Vector2=panel_bounds[key].center
@@ -2123,13 +2127,17 @@ func _orb(key:String,label:String,value:float,cost:float,light:Color,deep:Color,
 	draw_arc(p,39,.18,1.18,20,Color("ffffff45"),2.,true)
 	draw_circle(p+Vector2(-22,-19),4.,Color("ffffffb9"))
 	var f:=meter_font
-	var n:=str(ceili(value))
+	var n:=health_text(value,cap)
 	var pt:=26
 	if cap!=100.:
-		n+="/"+str(int(cap))
 		pt=17 if n.length()>6 else 20
 	draw_string_outline(f,p+Vector2(-40,9),n,HORIZONTAL_ALIGNMENT_CENTER,80,pt,5,INK)
 	draw_string(f,p+Vector2(-40,9),n,HORIZONTAL_ALIGNMENT_CENTER,80,pt,WHITE)
+	# Players can swap the meters. Identify a low pool even without color or hover.
+	if value<=cap*.25:
+		var name_line:="Physical" if key=="physical" else "Mental"
+		draw_string_outline(f,p+Vector2(-39,-13),name_line,HORIZONTAL_ALIGNMENT_CENTER,78,13,3,INK)
+		draw_string(f,p+Vector2(-39,-13),name_line,HORIZONTAL_ALIGNMENT_CENTER,78,13,WHITE)
 	if _orb_hovered(center,factor):
 		draw_style_box(hover_box,Rect2(p+Vector2(-76,38),Vector2(152,29)))
 		draw_string(hover_font,p+Vector2(-76,58),label,HORIZONTAL_ALIGNMENT_CENTER,152,15,WHITE)

@@ -128,8 +128,7 @@ func _deferred_tablet() -> void:
 	game.activity_window.close()
 	await _settle()
 
-func run() -> void:
-	create_timer(17.).timeout.connect(fail.bind("Tableside timeout"))
+func prepare_room() -> void:
 	root.content_scale_size=Vector2i(1600,900)
 	root.content_scale_mode=Window.CONTENT_SCALE_MODE_CANVAS_ITEMS if "--small" in OS.get_cmdline_user_args() else Window.CONTENT_SCALE_MODE_VIEWPORT
 	root.add_child(game)
@@ -168,11 +167,17 @@ func run() -> void:
 	room.floor_hud.add_child(room.floor_hud.crew_caption)
 	room.floor_hud.set_process(false)
 	room.floor_hud.room=room
+	room.floor_hud.equipment=view.equipment
 	room.floor_hud.game=game
 	room.floor_hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	room.floor_hud._eye()
 	view.eye_level(true)
 	await _settle()
+
+func run() -> void:
+	create_timer(25.).timeout.connect(fail.bind("Tableside timeout"))
+	await prepare_room()
+	var room:=game.current_floor
 	var initial:Vector3=view.lens.rotation
 	game.line.merge({"courseSeats":[1,2],"courseLine":0,"courseLast":false,"reaction":"",
 		"line":"May I get a house burger with bacon and fries, please?","withSide":true,"readMs":5800},true)

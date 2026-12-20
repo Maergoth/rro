@@ -263,6 +263,10 @@ func _receipt() -> void:
 			_text(side_row,detail,16,MID)
 		_rule(paper)
 	if visit.lines:
+		if visit.get("creditCents",0):
+			var credit:=_row(paper)
+			_text(credit,"House credit",19,MID,HORIZONTAL_ALIGNMENT_LEFT,680,true)
+			_text(credit,"−"+_price(visit.creditCents),19,MID,RIGHT,780)
 		var row:=_row(paper)
 		_text(row,"Your total" if visit.size==1 else "Your share",22,INK,HORIZONTAL_ALIGNMENT_LEFT,680,true)
 		_text(row,_price(visit.total),22,INK,RIGHT,780)
@@ -383,7 +387,7 @@ func refresh() -> void:
 	var can_clear:bool=v.get("canFinish",false)
 	var until:=int(v.get("orderUntil",0))
 	var ready:bool=v.get("takingOrder",false) and v.stage in ["drink","starter","main","dessert","refill","check"]
-	var key:=hash([v.partyId,v.revision,v.stage,v.balance,v.soldOut,can_clear,v.tableLabel,ready,until,pending,accepted_revision])
+	var key:=hash([v.partyId,v.revision,v.stage,v.balance,v.get("creditCents",0),v.soldOut,can_clear,v.tableLabel,ready,until,pending,accepted_revision])
 	if key==fingerprint:return
 	fingerprint=key
 	can_finish=can_clear

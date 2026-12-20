@@ -4,7 +4,11 @@ A player should be able to start with a bike and a room at home, learn a job, wo
 
 [Feature list](ALPHA_FEATURES.md) · [Acceptance checks](ALPHA_BACKLOG.md) · [Playtest fixes](POLISH.md) · [Original 240 decisions](design/ALPHA-SCOPE-REVIEW.md)
 
-## What to prove first
+## Verification on develop
+
+The [shared dinner](ALPHA_DINING.md) starts with two employees and a diner on separate connections. The [floor checks](ALPHA_FLOOR.md) follow the work through seating, ordering, drinks and cleanup. [Careers and money](ALPHA_CAREER.md) covers starting pay, coaching, character growth and closing the books. [Kitchen, homes and Windows](ALPHA_REHEARSAL.md) covers the remaining rehearsals, including the Windows package rollback and rendered HUD.
+
+## What to verify after changes
 
 1. **A shared shift survives mistakes and disconnects.** Start with two employees and a diner. Race for a single pickup, leave during an order and reconnect during payment. Preserve table ownership, honor an actual handoff, reconcile a single charge and keep each diner’s information private. NPCs cover open jobs according to the venue’s relief settings.
 2. **Every job changes the same meal.** Run the service rehearsal below at a small café and a busy restaurant with a bar. Use a mix of humans and NPCs. Check each handoff in the recipient’s view. A mistake must affect the meal and leave a way to recover.

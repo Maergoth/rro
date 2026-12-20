@@ -27,6 +27,23 @@ func set_speaking(value:bool) -> void:
 	speaking=value
 	if address:address.speaking=value
 
+# Look up the speaking diner's own ink map once per live greeting. Both
+# batched outfits and individual face meshes have a per-person ink material.
+func greeting_face() -> ShaderMaterial:
+	var guest:=_speaker()
+	var actor:Node3D=guest.get("actor")
+	if not is_instance_valid(actor) or not actor.is_visible_in_tree():return null
+	var eye:Vector3=room.iso.lens.global_position
+	var center:Vector3=Face.head_pose(actor)*Face.SKULL
+	if not Face.clear_line(Vector2(eye.x,eye.z)*2.,Vector2(center.x,center.z)*2.,room.layout.get("walls",[])):return null
+	for piece in actor.find_children("*","MeshInstance3D",true,false):
+		if not piece.is_visible_in_tree() or not piece.mesh:continue
+		for i in piece.mesh.get_surface_count():
+			var paint:=piece.get_surface_override_material(i) as ShaderMaterial
+			if paint and paint.get_shader_parameter("ink_map") and (paint.get_shader_parameter("portrait") or paint.get_shader_parameter("guest_fabric")):
+				return paint
+	return null
+
 func _detach() -> void:
 	if address:
 		address.active=false

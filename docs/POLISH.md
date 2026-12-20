@@ -4,7 +4,7 @@
 
 The [Windows playtest](https://github.com/Maergoth/rro/releases/tag/playtest-50592022433-1) contains client and server changes from [`b825853`](https://github.com/Maergoth/rro/commit/b8258538d66def92b3b265ed01026ce68c5f59a6). The [verification run](https://github.com/Maergoth/rro/actions/runs/50592022371) and [package checks](https://github.com/Maergoth/rro/actions/runs/50592022433) passed. Players can reopen the existing launcher. The host needs to restart through the server launcher for the new world rules to take effect. Publishing does not restart a running world.
 
-**143 of 143 playtest entries checked on develop.** The Internet trial is deferred by request. The [Alpha 2 feature list](ALPHA_FEATURES.md) has a separate [acceptance checklist](ALPHA_BACKLOG.md).
+**143 of 143 playtest entries checked on develop.** All 35 [Alpha 2 acceptance checks](ALPHA_BACKLOG.md) also passed on `develop`. See the [rehearsals and test limits](ALPHA_ROADMAP.md#verification-on-develop). The Internet trial is deferred by request.
 
 | December 20 follow-up | Evidence on develop |
 | --- | --- |

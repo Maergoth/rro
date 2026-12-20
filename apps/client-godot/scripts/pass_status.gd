@@ -3,6 +3,7 @@ extends Label
 ## Unfinished pans keep their private timing and sensing rules.
 const UI=preload("res://scripts/atlas_ui.gd")
 const Recipe=preload("res://scripts/recipe_target.gd")
+const SideBatches=preload("res://scripts/side_batches.gd")
 var rows: Array=[]
 var clock_offset:=0
 var next_update:=0
@@ -19,6 +20,29 @@ func _ready() -> void:
 	add_theme_color_override("font_color",UI.MINT)
 	add_theme_stylebox_override("normal",UI.box(Color("163d51"),Color("328f92"),12,1))
 
+## The snapshot keeps plate details for the worker's carried tray. The rail
+## only shows food still at the pass, with the same side check as the picker.
+static func at_pass(snapshot:Dictionary) -> Array:
+	var entries:Array=snapshot.get("pass",[])
+	if entries.is_empty():return []
+	var tasks:={}
+	for task in snapshot.get("tasks",[]):
+		if task.get("activityId")=="chef-plate-inspection" or task.get("challengeKind")=="tray":
+			tasks[task.id]=task
+	var stock:Array=snapshot.get("kitchen",{}).get("sideOrders",[])
+	var result:=[]
+	for row in entries:
+		if not row.get("readyCount",0):continue
+		var task:Dictionary=tasks.get(row.get("taskId",""),{})
+		if task.get("challengeKind")=="tray" and int(task.get("phaseIndex",0))>0:continue
+		if row.stage=="plating":
+			var missing:=SideBatches.missing(task.get("context",{}).get("sideOrders",[]),stock)
+			if missing:
+				result.append(row.merged({"missingSides":missing}))
+				continue
+		result.append(row)
+	return result
+
 static func waiting(entries:Array) -> Array:
 	# Cold assembly jobs can exist before a single plate has been made.
 	# Those belong in the work menu, never in the count under the lamp.
@@ -31,6 +55,7 @@ static func age(row: Dictionary,now: int) -> String:
 
 static func action(row: Dictionary) -> String:
 	if row.stage=="ready":return "Pick up"
+	if row.get("missingSides"):return "Waiting for sides"
 	if row.stage=="plating":return "Plate now"
 	var missing: Array=row.get("missing",[])
 	return "Need plate %d"%int(missing[0]) if missing.size()==1 else "Cooking"
@@ -54,6 +79,7 @@ static func table_name(row: Dictionary) -> String:
 
 static func detail(row: Dictionary,now: int) -> String:
 	var lines:=PackedStringArray(["%s · %s · %d/%d cooked · %s under lamp"%[table_name(row),action(row),row.readyCount,row.quantity,age(row,now)]])
+	for side in row.get("missingSides",[]):lines.append("    "+side)
 	if row.get("menuId")=="tasting":
 		var dish:=str(row.get("name","Grilled tomato" if Recipe.is_tomato(row) else "Onion steak"))
 		if row.get("courses")==2:dish+=" · Course %d"%row.course

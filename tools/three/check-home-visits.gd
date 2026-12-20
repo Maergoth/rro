@@ -49,6 +49,48 @@ func press_wheel(room,button:MouseButton) -> void:
 	event.button_index=button
 	room._input(event)
 
+func point_at(room,point:Vector2) -> void:
+	if room.view.eye_view:
+		room.view.motion.position=point+Vector2(0,2)
+		room.view.pitch=-atan2(1.31,1.)
+		room.view.yaw=0.
+		room.view.eye_camera()
+	else:room.pointer=room.pixel(point)
+	room.aim()
+	assert(room.inside() and not room.issue,room.issue)
+
+func build_and_retry(room,level:int) -> void:
+	var cash:int=room.draft.state.cashCents
+	room.start_build()
+	room.switch_view(level==0)
+	room.change_level(level)
+	await process_frame
+	room.select("piece","floor-lamp","")
+	point_at(room,Vector2(2.5,4.5))
+	if room.view.eye_view:press_wheel(room,MOUSE_BUTTON_WHEEL_UP)
+	else:room.rotate_piece()
+	assert(room.piece.rotation==90)
+	room.click(true)
+	room.click(false)
+	var lamp:Dictionary=room.draft.plan.objects.back()
+	assert(lamp.definitionId=="floor-lamp" and lamp.x==2 and lamp.y==4)
+	room.pick(lamp)
+	point_at(room,Vector2(5.5,4.5))
+	room.click(true)
+	room.click(false)
+	assert(room.draft.plan.objects.back().x==5 and room.draft.costs==7500)
+	# A stale quote must leave the purchase editable, including its rotation.
+	room.draft.costs+=1
+	room.save()
+	while room.pending:await process_frame
+	assert(room.building and room.draft.dirty() and room.notice.contains("price changed"),room.notice)
+	assert(room.draft.state.cashCents==cash)
+	room.draft.costs-=1
+	room.save()
+	while room.pending:await process_frame
+	assert(not room.building and not room.draft.dirty() and room.view.eye_view,room.notice)
+	assert(room.draft.state.cashCents==cash-7500)
+
 func run() -> void:
 	root.content_scale_size=Vector2i(1600,900)
 	root.content_scale_mode=Window.CONTENT_SCALE_MODE_VIEWPORT
@@ -170,6 +212,9 @@ func run() -> void:
 	while friend.loading:await process_frame
 	assert(friend.status.text!="")
 	host.visits.controls.back.pressed.emit()
+	await build_and_retry(resident,0)
+	await build_and_retry(resident,1)
+	resident.change_level(0)
 	resident.view.return_to_door()
 	resident.view.yaw=PI
 	resident.view.eye_camera()
@@ -180,5 +225,20 @@ func run() -> void:
 	host.game.queue_free()
 	friend.game.queue_free()
 	await process_frame
+	var reopened=await connect_client("RRO_TEST_OWNER")
+	reopened.controls.visit.pressed.emit()
+	while reopened.busy:await process_frame
+	for level in 2:
+		reopened.builder.change_level(level)
+		var objects:Array=reopened.builder.draft.plan.objects
+		assert(objects.size()==level+1)
+		var saved:Dictionary=objects.back()
+		assert(saved.definitionId=="floor-lamp" and saved.rotation==90 and saved.x==5 and saved.y==4)
+	reopened.builder.change_level(0)
+	reopened.builder.exit_to_street()
+	await create_timer(.35).timeout
+	reopened.game.queue_free()
+	await process_frame
+	print("Verified rejected and retried purchases in first person and overhead, both floors reloaded")
 	print("Two-client visits verified")
 	quit()

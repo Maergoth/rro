@@ -29,6 +29,7 @@ var status:Label
 var busy:=false
 var suspended:=false
 var reviewing_feedback:=false
+var reviewing_shifts:=false
 var selected:=""
 var pending:Dictionary={}
 var catalog:Dictionary={}
@@ -74,6 +75,9 @@ func close() -> void:
 		return
 	if reviewing_feedback:
 		_draw_screen()
+		return
+	if reviewing_shifts:
+		_toggle_reports()
 		return
 	if game.menu_window==self:game.menu_window=null
 	if is_instance_valid(game.current_floor):game.current_floor.visits_blocked=game._blocking_panel_open()
@@ -164,6 +168,7 @@ func _received(ok:bool,data:Dictionary,code:int,message:String,action:String) ->
 
 func _go(section:String) -> void:
 	if busy or suspended:return
+	if section!="Ledger":reviewing_shifts=false
 	page=section
 	pending.clear()
 	if page=="Calendar":
@@ -321,8 +326,14 @@ func _ledger() -> void:
 	var s:Dictionary=state.summary
 	var apr:float=game.bootstrap.get("career",{}).get("aprBps",0)/100.
 	_label(body,Rect2(0,0,1030,42),"Debt   %s    ·    %.1f%% APR      /      Monthly upkeep   %s"%[_money(s.debtCents),apr,_money(s.upkeepCents)],19,SEA)
+	var reports:Array=state.get("reports",[])
+	if not reports.is_empty():
+		_button(body,Rect2(785,50,245,46),"Transactions" if reviewing_shifts else "Shift reports",_toggle_reports,SEA,WHITE).name="LedgerView"
+		if reviewing_shifts:
+			_shift_reports(reports)
+			return
 	var lines:Array=state.get("ledger",[])
-	_label(body,Rect2(0,61,1030,36),"RECENT TRANSACTIONS" if lines else "No transactions yet.",17,MID,800)
+	_label(body,Rect2(0,61,750,36),"RECENT TRANSACTIONS" if lines else "No transactions yet.",17,MID,800)
 	var list:=_scroll(Rect2(0,110,1030,455),1000,lines.size()*50)
 	for i in lines.size():
 		var line:Dictionary=lines[i]
@@ -331,6 +342,42 @@ func _ledger() -> void:
 		_label(list,Rect2(0,i*50,253,49),date.left(16)+" UTC",17,MID,610)
 		_label(list,Rect2(258,i*50,460,49),str(line.category).replace("-"," ").capitalize())
 		_label(list,Rect2(710,i*50,284,49),_money(line.amountCents),20,SEA if line.amountCents>=0 else INK,780,RIGHT)
+
+func _toggle_reports() -> void:
+	reviewing_shifts=not reviewing_shifts
+	_draw_screen()
+
+func _shift_reports(reports:Array) -> void:
+	_label(body,Rect2(0,55,750,36),"RECENT SHIFTS   ·   Newest first",17,MID,800)
+	var list:=_scroll(Rect2(0,110,1030,455),1000,reports.size()*330)
+	for i in reports.size():
+		var report:Dictionary=reports[i]
+		var card:=_panel(list,Rect2(0,i*330,1000,316),PALE,16)
+		var date:=Time.get_datetime_string_from_unix_time(int(report.closedAt/1000.),true).left(16)
+		var crew:="Training" if report.training else "NPCs on" if report.npcStaff else "NPCs off"
+		var covers:="1 cover" if report.covers==1 else "%d covers"%report.covers
+		_label(card,Rect2(22,9,613,38),"%s UTC   ·   %s   ·   %s"%[date,crew,covers],19,INK,830)
+		var net:=int(report.serviceCents)
+		_label(card,Rect2(640,9,338,38),"Shift result   "+_money(net),19,RED if net<0 else SEA,830,RIGHT)
+		var costs:int=report.staffCents+report.npcCents+report.reliefCents+report.otherCents
+		var columns:=[
+			[["Crew pay",report.staffCents],["NPC pay",report.npcCents],["Closing relief",report.reliefCents],
+				["Other costs",report.otherCents],["Due at close",costs]],
+			[["Opening cash",report.openingCents],["During shift",report.duringCents],["Sales",report.salesCents],
+				["Costs and loan",-costs-report.loanCents],["Closing cash",report.closingCents]]]
+		for col in 2:
+			var x:=22+col*493
+			for j in 5:
+				var line:Array=columns[col][j]
+				var y:=51+35*j
+				_label(card,Rect2(x,y,218,35),line[0],17,MID if j<4 else INK)
+				_label(card,Rect2(x+218,y,243,35),_money(line[1]),18,INK,800,RIGHT)
+		UI.block(card,Rect2(22,234,956,1),WHITE)
+		var trim:="1 portion" if report.wastePortions==1 else "%d portions"%report.wastePortions
+		_label(card,Rect2(22,239,956,31),"Prep waste   %s (%s paid earlier)     ·     Loan payment   %s"%[
+			trim,_money(report.wasteCents),_money(report.loanCents)],16,INK,720)
+		_label(card,Rect2(22,270,956,32),"Shift result counts %s in prepaid food and %s in guest care. It excludes debt payments."%[
+			_money(report.prepaidCents),_money(report.recoveryCents)],16,MID,590)
 
 func _scroll(rect:Rect2,w:int,h:int) -> Control:
 	var scroll:=ScrollContainer.new()

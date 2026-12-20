@@ -7,7 +7,8 @@ import {recipeItem} from "./menu-board.js";
 import {near} from "./floor-work.js";
 import {INTERACTION_RADIUS} from "./floor-visits.js";
 import type {ContentRegistry} from "./content.js";
-import {newId} from "./database.js";
+import {newId,transaction} from "./database.js";
+import {apportion,visitSeatItems} from "./pos-checks.js";
 import {prepareOnce} from "./statements.js";
 import {availableMains} from "./protein-stock.js";
 import {reserveMain} from "./protein-cuts.js";
@@ -18,7 +19,7 @@ import {currentParty,diners,type GuestSeat} from "./dining-seats.js";
 type Line=VisitChoice & {seat?:number,tray?:number,resume?:Stage,orderedAt:number,delivered:boolean,deliveredAt?:number,refunded?:boolean,
   bites?:number,nextBiteAt?:number,sipTimes?:number[],freezeUntil?:number,burnUntil?:number,waiter?:ReturnType<typeof visitServer>};
 type Stage="seating"|"drink"|"starter"|"main"|"dessert"|"waiting"|"eating"|"refill"|"check"|"settling"|"paid"|"closed";
-type Visit={partyId:string,house:string,shift:string,character:string,size:number,stage:Stage,members:GuestSeat[],
+type Visit={partyId:string,house:string,shift:string,character:string,size:number,stage:Stage,members:GuestSeat[],creditCents:number,
   menu:VisitItem[],lines:Line[],revision:number,tableObjectId:string|null,tableLabel:string,admittedAt:number};
 type Issue=(activity:string,context:Record<string,unknown>)=>string;
 
@@ -40,15 +41,17 @@ export function beginVisit(db:Database,reg:ContentRegistry,house:string,party:st
 // The menu is a fixed quote for this visit. Once a client has it, only the
 // main course stock check still needs those recipes during publication.
 const partyVisit=prepareOnce(`SELECT v.stage,v.revision,v.lines_json,
+    COALESCE(c.discount_cents,0)+COALESCE(r.cost_cents,0) AS credit,
     CASE WHEN v.party_id=? AND v.stage<>'main' THEN NULL ELSE v.menu_json END AS menu_json,
     p.guest_character_id,p.table_label,p.size,p.service_shift_id,p.created_at,t.object_id,s.restaurant_id
     FROM dining_visits v JOIN parties p ON v.party_id=p.id JOIN service_shifts s ON s.id=p.service_shift_id
+    LEFT JOIN pos_checks c ON c.party_id=p.id LEFT JOIN service_recoveries r ON r.party_id=p.id
     LEFT JOIN party_tables t ON t.party_id=p.id WHERE v.party_id=?`);
 function read(db:Database,party:string,knownMenu?:string):Visit|undefined{
   const row=partyVisit(db).get(knownMenu??null,party);
   if(!row)return;
   return {partyId:party,shift:String(row.service_shift_id),house:String(row.restaurant_id),character:String(row.guest_character_id),members:diners(db,party),
-    size:Number(row.size),stage:row.stage as Stage,menu:row.menu_json===null?[]:JSON.parse(String(row.menu_json)),lines:JSON.parse(String(row.lines_json)),
+    size:Number(row.size),creditCents:Number(row.credit),stage:row.stage as Stage,menu:row.menu_json===null?[]:JSON.parse(String(row.menu_json)),lines:JSON.parse(String(row.lines_json)),
     revision:Number(row.revision),tableObjectId:row.object_id?String(row.object_id):null,tableLabel:String(row.table_label),admittedAt:Number(row.created_at)};
 }
 function change(db:Database,v:Visit,stage:Stage){
@@ -61,9 +64,19 @@ function change(db:Database,v:Visit,stage:Stage){
 
 // Index drinks and plates in the diner's private receipt, never in another
 // person's check. The line references are shared with the row we persist.
-function ownVisit(v:Visit,character:string):Visit{
+function ownVisit(db:Database,v:Visit,character:string):Visit{
   const member=v.members.find(m=>m.character===character);
-  return member?{...v,character,lines:v.lines.filter(l=>l.seat===member.seat)}:v;
+  let creditCents=0;
+  if(v.creditCents){
+    // Split the net bill using the same tie break as the printed receipt.
+    // Splitting the discount itself would move the odd cent to another seat.
+    const amounts=Array.from({length:v.size},()=>0);
+    for(const item of visitSeatItems(db,v.partyId,v.size,v.lines))amounts[item.seat-1]!+=item.totalCents;
+    const net=Math.max(0,amounts.reduce((a,b)=>a+b,0)-v.creditCents);
+    const i=(member?.seat??1)-1;
+    creditCents=amounts[i]!-apportion(net,amounts)[i]!;
+  }
+  return {...v,character,creditCents,lines:member?v.lines.filter(l=>l.seat===member.seat):v.lines};
 }
 
 // A refill replaces the glass only when served. Temperature cooldowns
@@ -81,7 +94,7 @@ function currentGlass(v:Visit){
 export function sipDrink(db:Database,shift:string,character:string,payload:Record<string,unknown>,at:number){
   const party=currentParty(db,shift,character);
   const all=party && party===payload.partyId?read(db,party):undefined;
-  const v=all && ownVisit(all,character);
+  const v=all && ownVisit(db,all,character);
   const glass=v && currentGlass(v);
   if(!v || !glass || payload.drinkIndex!==glass.drinkIndex || payload.sips!==glass.sips)
     throw new ApiError(409,"Your glass has changed.");
@@ -117,7 +130,7 @@ function plateFor(v:Visit){
 export function biteFood(db:Database,shift:string,character:string,payload:Record<string,unknown>,at:number){
   const party=currentParty(db,shift,character);
   const all=party && party===payload.partyId?read(db,party):undefined;
-  const v=all && ownVisit(all,character);
+  const v=all && ownVisit(db,all,character);
   const plate=v && plateFor(v);
   if(!v || !plate || plate.partyId!==payload.partyId || plate.plateIndex!==payload.plateIndex)
     throw new ApiError(409,"This plate is no longer on the table.");
@@ -137,7 +150,7 @@ const dinerBalance=prepareOnce("SELECT cash_cents FROM characters WHERE id=?");
 export function visitFor(db:Database,shift:string,character:string,knownMenu?:string){
   const id=latestVisit(db).get(shift,character);
   if(!id)return;
-  const v=ownVisit(read(db,String(id.id),knownMenu)!,character);
+  const v=ownVisit(db,read(db,String(id.id),knownMenu)!,character);
   const member=v.members.find(m=>m.character===character);
   if(member && !["closed","paid"].includes(v.stage)){
     if(member.done)v.stage="settling";
@@ -155,7 +168,8 @@ export function visitFor(db:Database,shift:string,character:string,knownMenu?:st
     canFinish:stage==="eating" && !!clear && !!served && (Date.now()-served>=360_000 ||
       size===1 && lines.some(l=>l.course==="main" && l.bites===8)),
     balance:Number(dinerBalance(db).get(character)!.cash_cents),
-    total:lines.reduce((n,l)=>n+(l.refunded?0:l.priceCents),0)};
+    ...(v.creditCents?{creditCents:v.creditCents}:{}),
+    total:lines.reduce((n,l)=>n+(l.refunded?0:l.priceCents),0)-v.creditCents};
 }
 
 function post(db:Database,v:Visit,cents:number){
@@ -247,6 +261,9 @@ function fireShared(db:Database,v:Visit,issue:Issue){
       context.heardAtTable=true;
     }else if(waiter?.serverCharacterId)recordGreeting(db,v.partyId,String(waiter.serverCharacterId));
     activity="server-contextual-greeting";
+    // Each invited diner pays for their own seat. Keep that instruction
+    // on the original greeting so reprints and handoffs cannot regroup it.
+    context.splitAfter=Array.from({length:v.size-1},(_,i)=>i+1);
     voice.plan.opening=lines.map(l=>l.slot);
     db.prepare("UPDATE party_orders SET drink_id=? WHERE party_id=?").run(first.slot,v.partyId);
   }else if(first.course==="main"){
@@ -280,7 +297,7 @@ function orderShared(db:Database,v:Visit,character:string,payload:Record<string,
     return {costCents:0};
   }
   const finished=payload.course==="finished" && stage==="eating";
-  if(finished)checkDinnerTime(ownVisit(v,character));
+  if(finished)checkDinnerTime(ownVisit(db,v,character));
   if(!["drink","starter","main","dessert","refill","check"].includes(stage) && !(check && stage==="eating") && !finished)
     throw new ApiError(409,"Wait for your current course first.");
   if(skip && !["starter","dessert","refill"].includes(stage) ||
@@ -549,20 +566,28 @@ export function diningHandoff(db:Database,party:string,activity:string,c:Record<
     }else change(db,v,next);
     return true;
   }
-  if(activity==="server-split-payment"){
-    if(v.members.length){
-      for(const member of v.members)rewardVisit(db,ownVisit(v,member.character));
-    }else rewardVisit(db,v);
-    change(db,v,"paid");
-  }
+  if(activity==="server-split-payment")settle(db,v,"paid");
   return false;
+}
+
+// Menu orders debit immediately. Settle each prepaid share and the closing
+// stage in one write, including when the last server leaves mid-service.
+function settle(db:Database,v:Visit,stage:"closed"|"paid"){
+  transaction(db,()=>{
+    for(const line of v.lines)refund(db,v,line);
+    for(const {character} of v.members.length?v.members:[v]){
+      const seat=ownVisit(db,v,character);
+      if(seat.creditCents)post(db,seat,seat.creditCents);
+      if(stage==="paid")rewardVisit(db,seat);
+    }
+    change(db,v,stage);
+  });
 }
 
 export function closeVisit(db:Database,party:string){
   const v=read(db,party);
   if(!v || v.stage==="paid" || v.stage==="closed")return;
-  for(const line of v.lines)refund(db,v,line);
-  change(db,v,"closed");
+  settle(db,v,"closed");
 }
 
 type Call={party:string;guest:string;table:string;level:number;at:number;answered?:number;by?:string};

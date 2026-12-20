@@ -272,7 +272,8 @@ func _add_main() -> void:
 	_open_prices(true)
 
 func offered_elsewhere(id:String,except_slot:String) -> bool:
-	for key in mains:
+	var group:=drinks if except_slot in DRINKS else mains
+	for key in group:
 		if key!=except_slot and variations.get(key,key)==id:return true
 	return false
 
@@ -462,6 +463,9 @@ func _toggle_drink(id: String) -> void:
 			_notice("Keep at least one drink. Add another before removing this one.")
 			return
 		drinks.erase(id)
+	elif offered_elsewhere(variations.get(id,id),id):
+		_notice("That drink is already listed. Choose a different recipe first.")
+		return
 	else:drinks.append(id)
 	_refresh()
 

@@ -132,8 +132,12 @@ function resolveDay(db:Database,reg:ContentRegistry,day:number){
           FROM ledger_entries l JOIN service_shifts s ON s.id=l.reference_id
           WHERE s.restaurant_id=? AND s.closed_at>? AND s.closed_at<=? AND l.reference_type='shift'`).get(id,start,end)!;
         revenue=Number(totals.income);expenses=Number(totals.costs);passive=Number(totals.passive);
-        covers=Number(db.prepare(`SELECT COALESCE(SUM(p.size),0) n FROM parties p JOIN service_shifts s ON s.id=p.service_shift_id
-          WHERE s.restaurant_id=? AND s.closed_at>? AND s.closed_at<=? AND p.departed_at IS NOT NULL`).get(id,start,end)?.n??0);
+        // Use the settled main count for partially refunded and drinks-only
+        // visits. Pre-report shifts retain their historical guest count.
+        covers=Number(db.prepare(`SELECT TOTAL(COALESCE(json_extract(a.statement,'$.covers'),
+          (SELECT SUM(p.size) FROM parties p WHERE p.service_shift_id=s.id AND p.departed_at IS NOT NULL))) n
+          FROM service_shifts s LEFT JOIN owner_shift_reports a ON a.shift_id=s.id
+          WHERE s.restaurant_id=? AND s.closed_at>? AND s.closed_at<=?`).get(id,start,end)?.n??0);
       }else{
         db.prepare("UPDATE restaurants SET treasury_cents=treasury_cents+? WHERE id=?").run(revenue-expenses,id);
         for(const [category,amount] of [["npc-sales",revenue],["npc-service",-expenses]] as const){

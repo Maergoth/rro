@@ -6,7 +6,7 @@ import { once } from "node:events";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 
 // Exercise the production updater and server. Only GitHub's response and file
@@ -26,7 +26,23 @@ const launch = String.raw`
         browser_download_url='https://github.com/Maergoth/rro/releases/download/fixture/server.zip'}
     }
   }
-  & .\tools\three\share-update.ps1 -PinnedRelease $release
+  if ($env:RRO_KIND -eq 'Client') {
+    . $env:FIXTURE_UPDATER -PinnedRelease $release
+    # Keep both the launcher and game on loopback. Use the packaged engine
+    # with a scripted SceneTree so no window or desktop input is needed.
+    function Read-PublicWorld { return $env:FIXTURE_ORIGIN }
+    function Get-ClientRenderer { return 'OpenGL' }
+    $makeInfo = (Get-Command New-ClientStartInfo).ScriptBlock
+    function New-ClientStartInfo($exe,$game,$method,$driver,$log) {
+      $info = & $makeInfo $exe $game $method $driver $log
+      $info.Arguments = '--headless --audio-driver Dummy --path "' + $game + '" --log-file "' + $log + '" --script "' + $env:FIXTURE_SCRIPT + '"'
+      return $info
+    }
+    New-Item -ItemType Directory -Force -Path $root | Out-Null
+    $build = Install-Latest
+    exit (Start-Client $build)
+  }
+  & $env:FIXTURE_UPDATER -PinnedRelease $release
   exit $LASTEXITCODE
 `;
 
@@ -46,11 +62,46 @@ async function waitForLauncher(proc,closed,graceMs=15000){
   throw new Error("Timed out waiting for the test launcher and its server to exit");
 }
 
+// Set RRO_TEST_WINDOWS_PACKAGES to the directory from share-windows.py to
+// run the same rehearsal against both complete packages, including the player UI.
+const packages=process.env.RRO_TEST_WINDOWS_PACKAGES;
+const updater=packages?resolve(packages,"RRO-Launcher.ps1"):resolve("tools/three/share-update.ps1");
+function checkPlayer(scratch,origin,step){
+  const client=join(scratch,"RushRevenue","Client");
+  const {digest}=JSON.parse(readFileSync(join(packages,"client-metadata.json"),"utf8"));
+  const archive=join(packages,"RRO-Client-Windows.zip");
+  const interrupted=join(scratch,"interrupted.zip");
+  if(step==="fallback")writeFileSync(interrupted,"partial download");
+  const run=spawnSync("powershell.exe",["-NoProfile","-NonInteractive","-Command",launch],{
+    windowsHide:true,encoding:"utf8",timeout:150000,env:{...process.env,LOCALAPPDATA:scratch,APPDATA:scratch,
+      RRO_KIND:"Client",RRO_CLIENT_ROOT:client,RRO_GUI_LAUNCHER:"1",RRO_RUN_LOCAL:"0",RRO_UPDATE_LIBRARY:"1",
+      RRO_INITIAL_TAG:"playtest-00-1",RRO_INITIAL_DIGEST:"",RRO_INSTALL_STEP:step,RRO_INSTALL_EXPORT:scratch,
+      FIXTURE_UPDATER:updater,FIXTURE_SCRIPT:resolve("tools/three/check-installed-account.gd"),FIXTURE_ORIGIN:origin,
+      FIXTURE_ID:step==="create"?"1":"2",FIXTURE_DIGEST:digest,FIXTURE_ZIP:step==="fallback"?interrupted:archive}});
+  const expected="build-"+(step==="updated"?2:1)+"-"+digest.slice(0,16);
+  const path=join(client,expected,"client-launch.log");
+  const log=existsSync(path)?readFileSync(path,"utf8"):"";
+  assert.equal(run.status,0,[run.error,run.stdout,run.stderr,log.slice(-1800)].join("\n"));
+  assert.match(log,new RegExp("Installed client verified "+step));
+  assert.doesNotMatch(log,/SCRIPT ERROR|ERROR:(?! Failed to read the root certificate store\.)/);
+  if(step==="fallback")assert.match(run.stdout,/failed its SHA-256 check/);
+  assert.equal(readFileSync(join(client,"current.txt"),"utf8").trim(),expected);
+  assert.deepEqual(readdirSync(client).filter(name=>name.startsWith("build-")||name.startsWith(".install-")),[expected]);
+  const exports=readdirSync(scratch).filter(name=>name.startsWith("RRO-account-"));
+  assert.equal(exports.length,1);
+  const raw=readFileSync(join(scratch,exports[0]),"utf8");
+  const data=JSON.parse(raw);
+  assert.equal(data.account.email,"pilot@example.invalid");
+  assert.deepEqual(data.records.characters.map(row=>row.name),["River"]);
+  assert.deepEqual(data.records.starterSkills.map(row=>row.skillId),["server-timing-1"]);
+  assert.doesNotMatch(raw,/Fixture\$Only42|password_hash|sessionToken/);
+}
+
 test("Windows server carries a real world and log history across a failed startup and a verified update",
   {skip: process.platform !== "win32"},async t=>{
-    const scratch=mkdtempSync(join(tmpdir(),"rro server update "));
+    const scratch=mkdtempSync(join(packages?resolve(packages):tmpdir(),"rro server update "));
     t.after(()=>rmSync(scratch,{recursive:true,force:true,maxRetries:5}));
-    const source=join(scratch,"package"), zip=join(scratch,"server.zip");
+    const source=join(scratch,"package"), zip=packages?resolve(packages,"RRO-Server-Windows.zip"):join(scratch,"server.zip");
     const root=join(scratch,"RushRevenue","Server");
     const config=join(root,"world","config.json");
     const reservation=createServer().listen(0,"127.0.0.1");
@@ -59,26 +110,31 @@ test("Windows server carries a real world and log history across a failed startu
     reservation.close();
     const origin="http://127.0.0.1:"+port;
     const settings={host:"127.0.0.1",port,database:"../world/rro-v1.sqlite",estimateNpcRivals:false};
-    mkdirSync(source);
-    cpSync(process.execPath,join(source,"node.exe"));
-    cpSync("dist/server",join(source,"app"),{recursive:true,filter:path=>!path.endsWith(".map")&&!path.endsWith(".ts")});
-    cpSync("node_modules/ws",join(source,"node_modules/ws"),{recursive:true});
-    cpSync("packages/game-data",join(source,"packages/game-data"),{recursive:true});
-    writeFileSync(join(source,"config.json"),JSON.stringify(settings));
-    writeFileSync(join(source,"package.json"),'{"type":"module"}');
-    const archive=spawnSync("tar.exe",["-a","-cf",zip,"-C",source,"."],{windowsHide:true,timeout:90000});
-    assert.equal(archive.status,0,String(archive.stderr));
+    if(packages){
+      mkdirSync(join(root,"world"),{recursive:true});
+      writeFileSync(config,JSON.stringify(settings));
+    }else{
+      mkdirSync(source);
+      cpSync(process.execPath,join(source,"node.exe"));
+      cpSync("dist/server",join(source,"app"),{recursive:true,filter:path=>!path.endsWith(".map")&&!path.endsWith(".ts")});
+      cpSync("node_modules/ws",join(source,"node_modules/ws"),{recursive:true});
+      cpSync("packages/game-data",join(source,"packages/game-data"),{recursive:true});
+      writeFileSync(join(source,"config.json"),JSON.stringify(settings));
+      writeFileSync(join(source,"package.json"),'{"type":"module"}');
+      const archive=spawnSync("tar.exe",["-a","-cf",zip,"-C",source,"."],{windowsHide:true,timeout:90000});
+      assert.equal(archive.status,0,String(archive.stderr));
+    }
     const digest=createHash("sha256").update(readFileSync(zip)).digest("hex");
     const build=id=>"build-"+id+"-"+digest.slice(0,16);
     const current=()=>readFileSync(join(root,"current.txt"),"utf8").trim();
     const file=(id,name)=>join(root,build(id),name);
     const call=(route,body,headers={})=>fetch(origin+route,{method:"POST",body:JSON.stringify(body),
-      headers:{"content-type":"application/json",...headers},signal:AbortSignal.timeout(5000)});
+      headers:{"content-type":"application/json",connection:"close",...headers},signal:AbortSignal.timeout(5000)});
     async function run(id,login=false,fail=false){
       const proc=spawn("powershell.exe",["-NoProfile","-NonInteractive","-Command",launch],{
         windowsHide:true,stdio:["ignore","pipe","pipe"],env:{...process.env,LOCALAPPDATA:scratch,APPDATA:scratch,
           RRO_KIND:"Server",RRO_GUI_LAUNCHER:"1",RRO_RUN_LOCAL:"1",RRO_UPDATE_LIBRARY:"0",
-          RRO_INITIAL_TAG:"playtest-00-1",RRO_INITIAL_DIGEST:"",FIXTURE_ID:String(id),FIXTURE_DIGEST:digest,FIXTURE_ZIP:zip}});
+          RRO_INITIAL_TAG:"playtest-00-1",RRO_INITIAL_DIGEST:"",FIXTURE_UPDATER:updater,FIXTURE_ID:String(id),FIXTURE_DIGEST:digest,FIXTURE_ZIP:zip}});
       let output="";
       for(const stream of [proc.stdout,proc.stderr])stream.on("data",data=>{output+=data;});
       const closed=once(proc,"close");
@@ -93,7 +149,7 @@ test("Windows server carries a real world and log history across a failed startu
           return;
         }
         assert.ok(existsSync(tokenPath),output);
-        const health=await (await fetch(origin+"/health",{signal:AbortSignal.timeout(5000)})).json();
+        const health=await (await fetch(origin+"/health",{headers:{connection:"close"},signal:AbortSignal.timeout(5000)})).json();
         assert.equal(health.protocol,"rro.v1",output);
         const password="fixture-world";
         const response=login?await call("/v1/auth/login",{login:"fixture",password}):
@@ -103,9 +159,13 @@ test("Windows server carries a real world and log history across a failed startu
         assert.ok(account.characterId);
         assert.equal(current(),build(id));
         // The PID can appear up to one launcher poll before Confirm-Install.
-        if(login)while(existsSync(file(1,"")) && Date.now()<deadline)await wait(100);
+        if(id!==1)while(existsSync(file(1,"")) && Date.now()<deadline)await wait(100);
         else await wait(300);
+        if(packages)checkPlayer(scratch,origin,id===2?"updated":login?"fallback":"create");
         return account.characterId;
+      } catch(error) {
+        t.diagnostic(error.message);
+        throw error;
       } finally {
         let code;
         try {
@@ -143,11 +203,14 @@ test("Windows server carries a real world and log history across a failed startu
     assert.equal(readFileSync(file(1,"logs/server.log"),"utf8"),log);
     assert.ok(!existsSync(join(root,"log-history")));
     writeFileSync(config,JSON.stringify(settings));
+    assert.equal(await run(1,true),character,"can still log in after the failed update");
+    const restoredLog=readFileSync(file(1,"logs/server.log"),"utf8");
+    assert.ok(restoredLog.includes(log));
     assert.equal(await run(2,true),character);
     assert.equal(current(),build(2));
     assert.deepEqual(readdirSync(root).filter(name=>name.startsWith("build-")),[build(2)]);
     const history=join(root,"log-history",build(1));
-    assert.equal(readFileSync(join(history,"server.log"),"utf8"),log);
+    assert.equal(readFileSync(join(history,"server.log"),"utf8"),restoredLog);
     for(const name of diagnostics)assert.equal(readFileSync(join(history,name),"utf8"),name);
     assert.ok(readFileSync(file(2,"installed.ok"),"utf8").includes("app\\index.js"));
     assert.ok(existsSync(file(2,"logs/server.log")));

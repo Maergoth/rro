@@ -1,5 +1,7 @@
 # Can five friends afford to stay open?
 
+For your own restaurant on `develop`, open **Ledger → Shift reports** on the company computer. Compare up to seven completed shifts, including guest counts, staffing costs, waste and closing cash. Reports start with the first shift opened and closed after the update. The [staffing comparison](ALPHA_CAREER.md) explains how to read a loss even when serving more guests.
+
 Open the [shift budget](economy.html) in a browser and choose **Five friends**. Move **Paid guests** from 24 to 25. That extra guest in each shift puts the example restaurant ahead for the month. Then raise the Dishwasher rate to $37 and see who benefits and what it costs. For the current cost of a home or a car by region and job, see [how long purchases take](design/PLAYTEST-DEC20.md#how-long-purchases-take).
 
 ## Hourly pay

@@ -35,7 +35,7 @@ func sync(s:Dictionary,player:String) -> void:
 			next[party]=true
 			continue
 		if not waiting.has(party) and not pending.has(party):continue
-		if not row.greeterId.begins_with("npc/") or not row.get("greetedBy"):continue
+		if row.greeterId==player or not row.get("greetedBy"):continue
 		# The rotation retains its original assignment after a greeting.
 		# Recheck the primary table if the manager has moved the section.
 		var primary:String=row.tableLabel.get_slice("+",0)
@@ -43,8 +43,13 @@ func sync(s:Dictionary,player:String) -> void:
 			continue
 		covered[party]=row.greeterId
 		if waiting.has(party):
+			# A player action is a service notice. Never put invented dialogue
+			# in someone else's mouth.
+			var npc:bool=row.greeterId.begins_with("npc/")
+			var table:=_table(row.tableLabel)
 			pending[party]={"id":"greeting/"+party,"partyId":party,"greeter":row.greeterId,
-				"speaker":row.greetedBy,"text":"I greeted %s for you."%_table(row.tableLabel),"until":now+30000}
+				"speaker":row.greetedBy if npc else "Table service","until":now+30000,
+				"text":"I greeted %s for you."%table if npc else "%s greeted %s for you."%[row.greetedBy,table]}
 	waiting=next
 	for party in pending.keys():
 		if covered.get(party)!=pending[party].greeter or now>=pending[party].until:

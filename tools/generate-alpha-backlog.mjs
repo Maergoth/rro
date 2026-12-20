@@ -32,22 +32,25 @@ const verified=tasks.filter(t=>t.status==="Verified").length;
 const features=[
   "# "+target+" feature list","",
   "**"+tasks.length+" outcomes for a small to medium-sized restaurant MMO.** Build a career with friends. Learn each station, get paid, improve your home and come back to a world that remembers your choices.","",
-  "The [roadmap](ALPHA_ROADMAP.md) explains the order of work. The [test list](ALPHA_BACKLOG.md) tracks evidence and remaining checks. The [scope review](design/ALPHA-SCOPE-REVIEW.md) records the cuts from the original 240 entries.",""
+  "The [roadmap](ALPHA_ROADMAP.md) explains the order of work. The [test list](ALPHA_BACKLOG.md) links each outcome to its evidence. The [scope review](design/ALPHA-SCOPE-REVIEW.md) records the cuts from the original 240 entries.",""
 ];
 const backlog=[
   "# "+target+" acceptance checks","",
-  "**"+verified+" of "+tasks.length+" verified.** The other "+(tasks.length-verified)+" still need the checks described below. Each row covers the stated behavior. A passing test for one component does not prove a whole shift works.","",
+  "**"+verified+" of "+tasks.length+" verified.** "+(verified===tasks.length?
+    "The current Alpha 2 checks passed on the development build. See the reports for the test setup and limits.":
+    (tasks.length-verified)+" still need the checks described below."),"",
+  "[Multiplayer dinner](ALPHA_DINING.md) · [Floor service](ALPHA_FLOOR.md) · [Careers and money](ALPHA_CAREER.md) · [Kitchen, housing and Windows](ALPHA_REHEARSAL.md)","",
   "See the [feature list](ALPHA_FEATURES.md) for the player experience and the [release gate](V1_RELEASE_GATE.md) for build checks. Edit [the source list](../planning/alpha-backlog.json), record the result and run `npm run generate:backlog`. The [historical review](design/ALPHA-SCOPE-REVIEW.md) stays outside the completion count.",""
 ];
 for(const category of categories){
   const group=tasks.filter(t=>t.categoryId===category.id);
   assert(group.length,"No tasks for "+category.id);
   features.push("## "+category.name,"",category.focus,"","| ID | Feature | What players can do |","|---|---|---|");
-  backlog.push("## "+category.name,"","| ID | Check | Remaining work | Evidence |","|---|---|---|---|");
+  backlog.push("## "+category.name,"","| ID | Check | Status | Evidence |","|---|---|---|---|");
   for(const t of group){
     features.push("| "+t.id+" | **"+t.title+"** | "+t.description+" |");
     const refs=t.evidence.map(path=>"["+path.split("/").at(-1).replace(/\.test\.mjs$|\.md$|\.gd$|\.mjs$/,"")+"](../"+path+")").join(" · ");
-    backlog.push("| "+t.id+" | "+t.acceptance+" | **"+t.status+"** "+t.remaining+" | "+refs+" |");
+    backlog.push("| "+t.id+" | "+t.acceptance+" | **"+t.status+"**"+(t.remaining?" "+t.remaining:"")+" | "+refs+" |");
   }
   features.push("");
   backlog.push("");

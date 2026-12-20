@@ -6,6 +6,8 @@ Walk the floor in first person with **WASD**. Aim at a table or station. Approac
 
 ### Customize your shift HUD
 
+**Physical** starts on the left and **Mental** on the right. Low meters show their names and remaining points even when the game is muted. If a saved layout has them reversed, **Reset this role** and **Save layouts** restore the defaults for that job.
+
 Press **Tab → HUD layout** during a shift. Choose a role and a panel. Drag a health meter to a corner or move action prompts and crew captions to the top or bottom of the preview. The position buttons do the same thing. Moving a meter onto another meter swaps their corners. Use **−** and **+** to choose a size from 80% to 140%. The floor scales oversized panels down when space is tight and restores the requested size when space returns.
 
 - Each meter can appear **Always**, **After a cost** or at **Low only**. Both appear in the Shift menu and during exhaustion. A meter at or below a quarter of its maximum always appears on the active floor.

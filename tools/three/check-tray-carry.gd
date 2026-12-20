@@ -48,12 +48,12 @@ func run() -> void:
 	host.actor.hide()
 	await display("career-tray-eye")
 	if host.serving.get_parent()!=view.lens:return fail("Missing first-person drink")
-	if not _level_carry("host"):return fail("Looking around tipped the drink or moved it out of the server's hands")
+	if not level_carry(view,"host"):return fail("Looking around tipped the drink or moved it out of the server's hands")
 	host.actor.show()
 	view.serving_trays.pose(view,host)
 	if host.serving.get_parent()!=host.actor or not host.serving.rotation.is_zero_approx():return fail("First-person orientation leaked into the runner pose")
 	cook.actor.hide()
-	if not _level_carry("cook"):return fail("Looking around tipped the meal")
+	if not level_carry(view,"cook"):return fail("Looking around tipped the meal")
 	cook.actor.show()
 	host.actor.hide()
 	frame.tasks[1].state="open"
@@ -125,7 +125,7 @@ func run() -> void:
 	frame.tasks.append(second)
 	view.update_snapshot(frame)
 	if host.serving.get_child_count()!=16:return fail("Lost glasses on a full tray")
-	if not _level_carry("host"):return fail("Looking around tipped a mixed drink run")
+	if not level_carry(view,"host"):return fail("Looking around tipped a mixed drink run")
 	first.state="completed"
 	var wine:={"id":"red-wine","glass":"wine","color":"8b1c33"}
 	second.context={"drinkOnly":true,"drinkCarried":true,"barGlass":true,"drinks":[wine]}
@@ -139,19 +139,20 @@ func run() -> void:
 	print("PASS Pickup, hot trays, sides, mixed drink runs, partial handoffs, first person, reload, release and disconnect")
 	quit()
 
-func _level_carry(id:String) -> bool:
+static func level_carry(iso,id:String) -> bool:
 	# The HUD applies mouse motion after the room pose. Check the same frame.
-	var lens:Camera3D=view.lens
+	var lens:Camera3D=iso.lens
 	var hud:=preload("res://scripts/floor_hud.gd").new()
 	var floor:=preload("res://scripts/restaurant_floor.gd").new()
 	hud.add_child(hud.face_name)
 	hud.add_child(hud.crew_caption)
 	hud.add_child(floor)
 	hud.room=floor
-	floor.iso=view
+	floor.iso=iso
+	hud.equipment=iso.equipment
 	floor.local_id=id
 	floor.motion.position=Vector2(lens.position.x,lens.position.z)*2.
-	var tray:Node3D=view.actors[id].serving
+	var tray:Node3D=iso.actors[id].serving
 	var origin:=Vector3.ZERO
 	var ok:=true
 	for look in [Vector3.ZERO,Vector3(-1.35,1.7,0.),Vector3(1.23,-2.6,0.),Vector3(-.66,.23,0.)]:
@@ -174,6 +175,8 @@ func _guest_handoff(host:Dictionary) -> bool:
 	guest.view=view
 	guest.room={"visits_blocked":true}
 	guest.add_child(guest.face_name)
+	guest.add_child(guest.attention)
+	guest.add_child(guest.reply)
 	view.room.add_child(guest.setting)
 	guest.setting.add_child(guest.glass)
 	guest.setting.add_child(guest.plate)

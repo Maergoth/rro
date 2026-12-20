@@ -147,6 +147,8 @@ func _choose_slot(id:String) -> void:
 		recipe_list.set_deferred("scroll_vertical",int(matches[recipe.id].position.y)-210)
 
 func _eligible(item:Dictionary) -> bool:
+	if slot and item.kind=="drink" and editor.catalog[slot].kind=="drink" and not item.original:
+		return not editor.offered_elsewhere(item.id,slot)
 	if item.kind=="main" and editor.offered_elsewhere(item.id,slot):return false
 	if not slot or (editor.options.has(slot) and not editor.catalog[slot].original):
 		return item.kind=="main" and not item.original

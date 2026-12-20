@@ -6,7 +6,7 @@ For the December 20 update, players can reopen their launcher. The host needs to
 
 **[Playtest checklist](docs/POLISH.md#december-20-status)** · [Release results](docs/design/PLAYTEST-DEC20.md) · [Server measurements](docs/performance/DEC20-SOAK.md) · [Windows update guide](docs/WINDOWS_RELEASES.md) · [Linux x64 setup](docs/LINUX.md)
 
-**Alpha 2 (0.2)** focuses on a reliable shared world, seven playable jobs, skill and financial progression, and housing. Start with the [feature list](docs/ALPHA_FEATURES.md) and [acceptance checks](docs/ALPHA_BACKLOG.md). Run `npm run check:alpha` for outstanding items. The [release gate](docs/V1_RELEASE_GATE.md) separates the published Windows playtest from development. Read [world recovery](docs/WORLD_RECOVERY.md) before updating the host.
+**Alpha 2 (0.2)** has passed all 35 [acceptance checks](docs/ALPHA_BACKLOG.md) on `develop`. The [feature list](docs/ALPHA_FEATURES.md) covers multiplayer service, seven jobs, progression and housing. See the [roadmap](docs/ALPHA_ROADMAP.md) for test results and reproduction steps. Run `npm run check:alpha` to check the tracker. The [release gate](docs/V1_RELEASE_GATE.md) identifies what has shipped. Read [world recovery](docs/WORLD_RECOVERY.md) before updating the host.
 
 **[Current handoff](docs/design/SHIFT_HANDOFF.md)** · [Gameplay review and next steps](docs/design/SYSTEMS_REVIEW.md) · [Harbor Light performance](docs/performance/README.md) · [Playing bartender](docs/design/BARTENDER.md)
 

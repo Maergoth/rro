@@ -61,10 +61,10 @@ try{
   ],{windowsHide:true,timeout:30000,encoding:"utf8",env:{...process.env,APPDATA:scratch,LOCALAPPDATA:scratch,HOME:scratch,
     XDG_DATA_HOME:scratch,XDG_CACHE_HOME:scratch,XDG_CONFIG_HOME:scratch}});
   const log=game.stdout+"\n"+game.stderr;
+  console.log(log);
   assert.equal(game.status,0,log.slice(0,1800));
   assert.doesNotMatch(log,/SCRIPT ERROR|ERROR:(?! Failed to read the root certificate store\.)/);
   assert.match(log,interiors?/Verified interiors/:bar?/Verified shift bar/:hud?/Verified floor HUD/:scale?/Verified room scale/:/Verified coworkers/);
-  console.log(log);
 }finally{
   live.stop();
   db.close();

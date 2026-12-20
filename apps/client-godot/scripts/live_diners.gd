@@ -1033,11 +1033,12 @@ func _pose(g: Dictionary,amount: float,scale: float) -> void:
 		var attention:=smoothstep(0.,1.,address.attention)*(1.-reach)
 		var talk:=smoothstep(0.,1.,address.talk)
 		var beat:=talk*(.5+.5*sin(t*5.))
+		var response:=float(address.get("reaction",0.))
 		bite*=1.-attention
-		yaw=lerpf(yaw,address.yaw,attention)
+		yaw=lerpf(yaw,address.yaw-.16*maxf(-response,0.),attention)
 		twist=lerpf(twist,.31*address.yaw,attention)
 		lean=lerpf(lean,.015+.026*beat,attention)
-		tilt=lerpf(tilt,address.pitch+.042*beat,attention)
+		tilt=lerpf(tilt,address.pitch+.042*beat+.08*response,attention)
 		gesture=lerpf(gesture,talk*(.67+.28*sin(t*4.))*(1.-smoothstep(0.,.34,reading)),attention)
 		if not active and address.attention==0.:g.erase("address")
 	if g.has("look"):

@@ -3,13 +3,36 @@ extends "res://scripts/main.gd"
 class Wire:
 	extends RroRealtimeClient
 	var messages:Array=[]
+	var releases:Array=[]
 	func send_command(kind:String,_shift:String,payload:Dictionary) -> String:
+		if kind=="task.release":
+			releases.append(payload.taskId)
+			return "release-"+str(releases.size())
 		assert(kind=="task.action")
 		messages.append(payload)
 		return str(messages.size())
 
+class NotesApi:
+	extends RroApiClient
+	var saved:Dictionary
+	func request_json(path:String,method:int,payload:Dictionary,callback:Callable,_quiet:=false) -> void:
+		assert(path=="/v1/character/notepad")
+		if method!=HTTPClient.METHOD_GET:
+			assert(payload.revision==saved.revision)
+			saved=payload.duplicate(true)
+			saved.revision+=1
+		callback.call(true,saved.duplicate(true),200)
+
 func _ready() -> void:
 	bootstrap={"character":{"id":"fixture-"+str(Time.get_ticks_usec())}}
+	var local:=NotesApi.new()
+	local.saved={"characterId":bootstrap.character.id,"revision":0,"pages":[[]]}
+	local.session_token="fixture"
+	api=local
+	add_child(api)
+	notepad_store=preload("res://scripts/notepad_store.gd").new()
+	notepad_store.setup(self)
+	add_child(notepad_store)
 	latest_snapshot={"layout":{"walkToWork":true,"pos":{"tablets":true}}}
 	realtime=Wire.new()
 	add_child(realtime)

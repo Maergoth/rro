@@ -64,6 +64,7 @@ import {npcSeating,panLimit} from "./npc-seating.js";
 import {TableCalls,approachVisitors,biteFood,beginVisit,closeVisit,closeVisits,defaultsForVisit,DiningTurns,diningHandoff,leaveSeat,orderCourse,sipDrink,visitFor,visitServer} from "./dining-visit.js";
 import {currentParty,diners,tableAction,tableInvitation} from "./dining-seats.js";
 import {npcStaffEnabled} from "./npc-staff.js";
+import {openOwnerReport,closeOwnerReport} from "./owner-report.js";
 import { regionalEmployees, staffDirectory } from "./staff.js";
 import { isTomato, restaurantMenu, drawOrder, drawDrink, drinkById } from "./menu.js";
 import {audience,bands,chooseMeal} from "./menu-demand.js";
@@ -99,7 +100,7 @@ import {hostStand,npcServerId,recordGreeting,registerSeating,serviceCoverage} fr
 import {serverSections,tableSection} from "./server-sections.js";
 import {blockedTables,setTableBlock} from "./table-blocks.js";
 import {canUsePos} from "./pos.js";
-import {changeCheck,openChecks,paymentContext,posAdjustment} from "./pos-checks.js";
+import {changeCheck,openChecks,paymentContext,posSettlement} from "./pos-checks.js";
 import {splitRequest} from "./split-checks.js";
 import {assessAction,assessVisit,matchPercent,scorecard,shiftAssessments} from "./work-assessment.js";
 import { recoverService, recoveryStatus } from "./service-recovery.js";
@@ -845,6 +846,8 @@ export class LiveService extends EventEmitter {
       this.db.prepare("INSERT INTO service_shifts (id, restaurant_id, opened_by_character_id, state, opened_at, closes_at, manual_close) VALUES (?, ?, ?, 'open', ?, ?, ?)")
         .run(id, restaurantId, account?.characterId ?? null, now, now + duration,Number(manual));
       if(!this.rehearsal)this.db.prepare("INSERT INTO shift_cleanup (shift_id) VALUES (?)").run(id);
+      if(!this.rehearsal && restaurant.owner_character_id && !restaurant.is_npc)
+        openOwnerReport(this.db,restaurantId,id);
       if(this.walkToWork && !this.rehearsal){
         this.prepareDrawers(restaurantId);
         const worn=wornDishMachine(this.db,id);
@@ -3495,9 +3498,12 @@ export class LiveService extends EventEmitter {
     }
     const correction=(step && "servingCorrection" in step?step.servingCorrection:undefined) as
       {seconds:number,loss:number,seats:number[]}|undefined;
+    const placements=Array.isArray(payload.inputs)?payload.inputs:[];
+    const misplaced=correction?.seats.findIndex((seat,i)=>placements[i]>0 && placements[i]!==seat)??-1;
     if(correction){
       context.passingUntil=now+1000*correction.seconds;
       context.misplacedLoss=correction.loss;
+      if(played?.parts?.[misplaced]?.kind==="drink")context.misplacedDrink=true;
     }
     const greeting=played?.conversation?.part==="tone";
     const deferredOrder=context.deferredOrder===true;
@@ -3725,14 +3731,12 @@ export class LiveService extends EventEmitter {
     let guestMistake:{partyId:string,seat:number,kind:string}|undefined;
     if(task.party_id && played && (step?.success===false || (welcome && welcome.rapport<=35)) && !context.practice && !this.rehearsal){
       const partyId=String(task.party_id);
-      const choices=Array.isArray(payload.inputs)?payload.inputs:[];
       if(correction){
-        const wrong=correction.seats.findIndex((seat,i)=>choices[i]!==seat);
-        guestMistake={partyId,seat:correction.seats[wrong]??1,kind:"seat"};
+        guestMistake={partyId,seat:correction.seats[misplaced]??1,kind:"seat"};
       }else if(played.conversation){
         guestMistake={partyId,seat:played.conversation.speaker?.seat??1,kind:greeting?"greeting":"order"};
       }else if(played.service){
-        const wrong=played.sequence.findIndex((choice,i)=>choices[i]!==choice);
+        const wrong=played.sequence.findIndex((choice,i)=>placements[i]!==choice);
         guestMistake={partyId,seat:played.service.seats[wrong]??played.service.seats[0]??1,kind:played.service.stage};
       }else if(played.seating){
         guestMistake={partyId,seat:1,kind:"seating"};
@@ -4174,7 +4178,8 @@ export class LiveService extends EventEmitter {
       }
       if(cents>0)this.db.prepare("UPDATE service_tasks SET context_json=json_set(context_json,'$.servedOrder',?) WHERE id=?")
         .run(Number(reaction.delta>=0),task.id);
-      const fact=[context.misplacedLoss?"Served the wrong guest":activity.label,split?"Our orders arrived more than a minute apart":"",score+"/100",reaction.misses?reaction.misses+" missed":"",
+      const handoff=context.misplacedDrink||context.drinkOnly?"Served the wrong guest a drink":"Served the wrong guest";
+      const fact=[context.misplacedLoss?handoff:activity.label,split?"Our orders arrived more than a minute apart":"",score+"/100",reaction.misses?reaction.misses+" missed":"",
         delivery?.result.mealWaitPenalty?delivery.result.mealLateSeconds+"s past target":
           reaction.seconds?reaction.seconds+"s late":"",rivalryResolution?"overcame rival request":""].filter(Boolean).join(" · ");
       this.db.prepare("INSERT INTO review_evidence (id, service_shift_id, party_id, dimension, delta, fact, source_task_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
@@ -6147,6 +6152,7 @@ export class LiveService extends EventEmitter {
       const owesWages=emptyPreview &&
         this.db.prepare("SELECT 1 FROM shift_work WHERE shift_id=? AND wage_cents>0").get(shiftId);
       if((!emptyPreview || owesWages) && !neverEntered)this.settleShift(shiftId,now);
+      else if(neverEntered)this.db.prepare("DELETE FROM owner_shift_reports WHERE shift_id=?").run(shiftId);
       settleOpponent(this.db,shiftId);
       rollShiftLoot(this.db,this.registry,shiftId,undefined,now);
       this.db.prepare("UPDATE shift_cleanup SET dishes=0,pans=0,trash=0,spills=0,maintenance=0 WHERE shift_id=?").run(shiftId);
@@ -6189,18 +6195,15 @@ export class LiveService extends EventEmitter {
       LEFT JOIN district_sites address ON address.restaurant_id=r.id
       WHERE s.id = ?`).get(shiftId) as any;
     if (!shift) return;
-    // A guest may ask for the check after drinks or starters. Only count
-    // paid dinner covers here. Their other courses are in orderTotals.
-    const served=this.db.prepare(`SELECT CASE WHEN v.party_id IS NULL THEN p.size WHEN o.quantity=0 THEN 0
-        WHEN json_extract(v.lines_json,'$[0].seat') IS NOT NULL THEN (SELECT COUNT(*) FROM json_each(v.lines_json) l
-          WHERE l.value->>'course'='main' AND l.value->>'delivered'=1 AND coalesce(l.value->>'refunded',0)=0)
-        ELSE p.size-EXISTS(SELECT 1 FROM json_each(v.lines_json) l WHERE l.value->>'course'='main' AND l.value->>'refunded'=1)
-      END size,p.created_at,COALESCE(o.price_delta,0) price
+    // Player visits have a fixed quote. The POS knows which mains arrived
+    // even if a companion lost a tray and the kitchen ran out of stock.
+    const served=this.db.prepare(`SELECT p.size,v.party_id AS visit,p.created_at,COALESCE(o.price_delta,0) price
       FROM parties p LEFT JOIN party_orders o ON o.party_id=p.id LEFT JOIN dining_visits v ON v.party_id=p.id
       WHERE p.service_shift_id=? AND p.departed_at IS NOT NULL ORDER BY p.created_at`).all(shiftId);
-    let covers=0,rushCovers=0,menuSales=0,rushMenuSales=0;
+    let estimatedCovers=0,rushCovers=0,menuSales=0,rushMenuSales=0,visits=false;
     for(const table of served){
-      covers+=Number(table.size);
+      if(table.visit){visits=true;continue;}
+      estimatedCovers+=Number(table.size);
       const price=Number(table.price)*Number(table.size);
       menuSales+=price;
       if(!this.rehearsal && regionalTime(shift.region_id,Number(table.created_at)).rush){
@@ -6224,15 +6227,23 @@ export class LiveService extends EventEmitter {
     const payroll=shiftPayroll(this.db,shiftId,now);
     const wages=payroll.wages+payroll.bar;
     const npcWages=payroll.npcBar+(separatePayroll && shift.service_mode!=="training" && npcStaffEnabled(this.db,shift.restaurant_id)?payroll.npc:0);
-    const base=operatingResult({covers,hours,demand:terms.demand,liveService:this.timedService && !this.rehearsal,separatePayroll,
-      costIndex:location.costIndex,supplyPressure,quality:taskQuality,revenueBonus:furnitureEffects.serviceModifiers.revenue});
+    const usePOS=this.walkToWork && !this.rehearsal;
+    const pos=usePOS || visits?posSettlement(this.db,shiftId):{adjustment:0,visitCovers:0,visitSales:0};
+    const covers=estimatedCovers+pos.visitCovers;
+    const inputs={covers,hours,demand:terms.demand,liveService:this.timedService && !this.rehearsal,separatePayroll,
+      costIndex:location.costIndex,supplyPressure,quality:taskQuality,revenueBonus:furnitureEffects.serviceModifiers.revenue};
+    const base=operatingResult(inputs);
+    // Every served cover costs supplies. Only estimated checks earn
+    // quality and rush premiums outside the printed sale.
+    const estimated=pos.visitCovers?operatingResult({...inputs,covers:estimatedCovers}).revenue:base.revenue;
     const credits=Number(this.db.prepare(`SELECT SUM(q.credit_cents) AS cents FROM checkin_requests q
       JOIN parties p ON p.id=q.party_id WHERE p.service_shift_id=? AND p.departed_at IS NOT NULL
       AND q.kind='credit' AND q.resolved_at IS NOT NULL`).get(shiftId)?.cents??0);
     const refused=Number(this.db.prepare(`SELECT SUM(f.credit_cents) cents FROM order_refusals f
-      JOIN parties p ON p.id=f.party_id WHERE p.service_shift_id=? AND p.departed_at IS NOT NULL`).get(shiftId)?.cents??0);
-    const pos=this.walkToWork && !this.rehearsal?posAdjustment(this.db,shiftId):0;
-    const revenue=Math.max(0,base.revenue+menuSales+checkPremium(base.revenue,covers,rushCovers)+Math.round(.05*rushMenuSales)+bonuses.sales+orders.sales-credits-refused+pos);
+      JOIN parties p ON p.id=f.party_id WHERE p.service_shift_id=? AND p.departed_at IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM dining_visits v WHERE v.party_id=p.id)`).get(shiftId)?.cents??0);
+    const revenue=Math.max(0,estimated+menuSales+checkPremium(estimated,estimatedCovers,rushCovers)+Math.round(.05*rushMenuSales)+
+      bonuses.sales+orders.sales-credits-refused+pos.visitSales+(usePOS?pos.adjustment:0));
     // Portions were paid for on delivery order. Credit only ingredients
     // included in an actual supply charge. Unserved waste stays a cost.
     const prepaid=this.db.prepare(`SELECT
@@ -6297,6 +6308,8 @@ export class LiveService extends EventEmitter {
         .run(newId("ledger"),shift.restaurant_id,-instalment,shiftId,now);
     }
     if(!this.rehearsal && revenue>0)rollEquipmentReward(this.db,shift.restaurant_id,shiftId);
+    if(!this.rehearsal && shift.owner_character_id && !shift.is_npc)
+      closeOwnerReport(this.db,shiftId,now,estimate.balance,labor,relief);
     this.advanceFurnitureWear(shift.restaurant_id, now);
   }
 

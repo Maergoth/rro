@@ -806,13 +806,16 @@ func _report_total(box: Panel,x: int,width: int,caption: String,amount: String,t
 	return tile
 
 func _performance(box: Panel,report: Dictionary) -> void:
+	if not report.steps and report.get("recoveries"):
+		_report_total(box,43,204,"Guest care",str(report.recoveries.size()),AMBER)
+		return
 	var score:=_report_total(box,43,204,"Your task quality","%d%%"%report.score,AMBER)
 	label(score,Rect2(8,89,188,25),"1 scored step" if report.steps==1 else "%d scored steps"%report.steps,15,MID,700,CENTER)
 	score.mouse_filter=Control.MOUSE_FILTER_PASS
 	score.tooltip_text="Your average across individual steps, including work in other roles. Idle time and teammates’ actions are excluded."
 
 func _guest_reviews(box: Panel,x: int,y: int,reviews: Array) -> void:
-	label(box,Rect2(x,y,530,40),"Guest reviews",25,DEEP,840)
+	label(box,Rect2(x,y,530,40),"Guest care & reviews" if reviews[0].has("choice") else "Guest reviews",25,DEEP,840)
 	var scroll:=ScrollContainer.new()
 	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
 	UI.place(box,scroll,Rect2(x,y+55,551,box.size.y-y-94))
@@ -824,6 +827,12 @@ func _guest_reviews(box: Panel,x: int,y: int,reviews: Array) -> void:
 		var card:=panel(content,Rect2(0,i*152,526,140),PALE,20)
 		var table:=str(review.table)
 		label(card,Rect2(20,8,340,28),table if table else "Guest",17,BLUE,840)
+		if review.has("choice"):
+			var offer:String={"dish":"House credit","comp":"Partial comp","apology":"Apology"}.get(review.choice,"Guest care")
+			label(card,Rect2(348,8,158,28),money(review.costCents),17,SEA,840,HORIZONTAL_ALIGNMENT_RIGHT)
+			label(card,Rect2(20,41,486,42),offer+"   ·   "+str(review.dimension).capitalize(),20,DEEP,760)
+			label(card,Rect2(20,84,486,42),"Paid by the restaurant" if review.costCents else "Offered at no cost",16,MID)
+			continue
 		label(card,Rect2(370,8,136,28),"%.1f / 5"%review.rating,17,SEA,840,HORIZONTAL_ALIGNMENT_RIGHT)
 		var note:=str(review.get("detail",""))
 		var summary:=str(review.summary)
@@ -838,13 +847,14 @@ func _guest_reviews(box: Panel,x: int,y: int,reviews: Array) -> void:
 
 func show_last_shift() -> void:
 	var report: Dictionary=data.lastShiftReport
-	var box:=modal("Last shift",Vector2(728,802 if report.reviews else 370))
+	var reviews:Array=report.get("recoveries",[])+report.reviews
+	var box:=modal("Last shift",Vector2(728,802 if reviews else 370))
 	mark(box,44,103,73,report.roleId,LIME,DEEP)
 	label(box,Rect2(137,96,547,45),report.restaurant,27,BLUE,850)
 	label(box,Rect2(138,140,540,34),AuctionArt.role(report.roleId),19,SEA,710)
 	_performance(box,report)
-	label(box,Rect2(271,201,405,118),"Average across your work this shift",19,MID,630)
-	if report.reviews:_guest_reviews(box,89,350,report.reviews)
+	label(box,Rect2(271,201,405,118),"Average across your work this shift" if report.steps else "Offers made this shift",19,MID,630)
+	if reviews:_guest_reviews(box,89,350,reviews)
 
 func _paid_time(ms: int) -> String:
 	var seconds:=floori(ms/1000.)
@@ -886,7 +896,7 @@ func show_recap(record: Dictionary) -> void:
 	var report: Dictionary={}
 	if not guest and data.get("lastShiftReport") and data.lastShiftReport.shiftId==record.shiftId:
 		report=data.lastShiftReport
-	var reviews: Array=report.get("reviews",[])
+	var reviews: Array=report.get("recoveries",[])+report.get("reviews",[])
 	var title: String="Visit complete" if guest else ("Shift complete" if record.finished else "Clocked out")
 	if record.get("training"):title="Training report"
 	var box:=modal(title,Vector2(1320 if reviews else 728,664))

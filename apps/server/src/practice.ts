@@ -65,8 +65,16 @@ function scoreRun(steps:ReturnType<typeof tableRun>,inputs:unknown,elapsed:numbe
   const stages=["Pickup","Delivery","Closing"];
   const grades=steps.map((step,i)=>judgeStep(step,inputs[i],elapsed,0));
   const missed=grades.findIndex(g=>!g.success || g.modifier<0);
+  let outcome=missed===-1?"Both meals delivered and both checks settled.":stages[missed]+" · "+grades[missed]!.outcome;
+  const handoff=grades[1]!;
+  if(missed===1 && "servingCorrection" in handoff && handoff.servingCorrection){
+    const {seats}=handoff.servingCorrection as {seats:number[]};
+    const wrong=seats.findIndex((seat,i)=>inputs[1][i]!==seat);
+    const item=steps[1]!.parts![wrong]!;
+    outcome="Delivery · Match the "+item.kind+" to seat "+seats[wrong]+" on the ticket.";
+  }
   return {success:missed===-1,modifier:missed===-1?8:-1,
-    outcome:missed===-1?"Both meals delivered and both checks settled.":stages[missed]+" · "+grades[missed]!.outcome,
+    outcome,
     matchPercent:Math.round(grades.filter(g=>g.success && g.modifier>=0).length*100/3)};
 }
 

@@ -2,6 +2,7 @@ import { newId, transaction } from "./database.js";
 import { ApiError, type Database } from "./types.js";
 import { chairComplaint,tableComplaint } from "./guest-standards.js";
 import {illnessComplaint} from "./hygiene.js";
+import {refreshPayment} from "./pos-checks.js";
 
 export const recoveryOptions = [
   { id: "apology", label: "Apologize", costCents: 0, offset: 1 },
@@ -28,7 +29,10 @@ function prepareLookups(db: Database) {
     AND dimension IN ('food','cleanliness','service','value','ambience')
     AND (? IS NULL OR dimension=?) GROUP BY dimension HAVING harm>0 AND (deficit>=2 OR ? IS NOT NULL)
     ORDER BY harm DESC,deficit DESC,dimension LIMIT 1`);
-  const statements = { table,evidence };
+  const adjusted = db.prepare(`SELECT 1 FROM pos_checks WHERE party_id=? AND percent>0
+    UNION ALL SELECT 1 FROM service_tasks WHERE party_id=? AND activity_id='server-split-payment'
+    AND state IN ('claimed','completed') LIMIT 1`);
+  const statements = { table,evidence,adjusted };
   lookups.set(db,statements);
   return statements;
 }
@@ -46,14 +50,16 @@ export function recoveryStatus(db: Database, shiftId: string, partyId: string) {
   const eligible = !!table && !table.choice && table.shift_state === "open" && table.status === "active" &&
     Number(table.closes_at) > Date.now() && table.departed_at === null && !table.reviewed &&
     table.state !== "walked-out" && table.state !== "departed" && cap > 0;
+  const locked = eligible && !!queries.adjusted.get(partyId,partyId);
   return {
+    ...(locked ? {checkLocked:true} : {}),
     ...(evidence?.illness ? {complaint:illnessComplaint} : evidence?.table_issue ? {complaint:tableComplaint}
       : evidence?.chair_issue ? { complaint:chairComplaint } : {}),
     dimension, loss, grossLoss: Number(evidence?.harm ?? 0), eligible,
     recovered: Number(table?.recovered ?? 0), choice: String(table?.choice ?? ""),
     options: recoveryOptions.map(option => ({
       ...option, offset: eligible ? Math.min(cap, option.offset) : 0,
-      affordable: eligible && (!option.costCents || Number(table?.treasury_cents) >= option.costCents),
+      affordable: eligible && (!option.costCents || !locked && Number(table?.treasury_cents) >= option.costCents),
     })),
   };
 }
@@ -90,6 +96,7 @@ export function recoverService(db: Database, shiftId: string, characterId: strin
     if (status.choice) throw new ApiError(409, "This table already received service recovery.");
     if (!status.eligible) throw new ApiError(409, "Choose an active table with an unresolved complaint.");
     const { costCents, offset } = status.options.find(entry => entry.id === option.id)!;
+    if (costCents && status.checkLocked) throw new ApiError(409, "Check already adjusted or in payment. An apology is still available.");
     // A teammate can change the complaint within the same input batch. The
     // preview is only a condition on the purchase, never a source of amounts.
     const preview = payload.preview as Record<string, unknown> | null | undefined;
@@ -113,6 +120,7 @@ export function recoverService(db: Database, shiftId: string, characterId: strin
     db.prepare(`INSERT INTO service_recoveries
       (party_id,character_id,command_id,choice,cost_cents,"offset",dimension,created_at)
       VALUES(?,?,?,?,?,?,?,?)`).run(partyId,characterId,commandId,option.id,costCents,offset,status.dimension,now);
+    if (costCents) refreshPayment(db,partyId);
     db.prepare(`INSERT INTO review_evidence
       (id,service_shift_id,party_id,dimension,delta,fact,created_at) VALUES(?,?,?,?,?,?,?)`)
       .run(newId("evidence"),shiftId,partyId,status.dimension,offset,`Manager offered service recovery · ${option.label}`,now);

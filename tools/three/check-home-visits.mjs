@@ -47,10 +47,11 @@ try{
   assert.equal(currentPresence(db,b.id),null);
   assert.deepEqual(visitDirectory(db,b.id).homes,[]);
   const after=housing(db,a.id);
-  assert.equal(after.home.layout.objects.length,0);
+  assert.equal(after.home.layout.objects.length,1);
+  assert.equal(after.home.layout.upperFloors[0].objects.length,2);
   assert.equal(after.home.layout.upperFloors[0].objects[0].x,3);
   assert.equal(after.home.layout.upperFloors[0].objects[0].id,before.home.layout.objects[0].id);
-  assert.equal(before.cashCents,after.cashCents);
+  assert.equal(before.cashCents-2*7500,after.cashCents);
   assert.equal(housing(db,b.id).home,null);
 }finally{
   server.close();

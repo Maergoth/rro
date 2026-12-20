@@ -1344,6 +1344,16 @@ CREATE TABLE IF NOT EXISTS prep_waste (
   cost_cents INTEGER NOT NULL,
   PRIMARY KEY (restaurant_id,item)
 );
+CREATE TABLE IF NOT EXISTS owner_shift_reports (
+  shift_id TEXT PRIMARY KEY REFERENCES service_shifts(id) ON DELETE CASCADE,
+  restaurant_id TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+  opening_cents INTEGER NOT NULL,
+  waste_portions INTEGER NOT NULL,
+  waste_cents INTEGER NOT NULL,
+  closed_at INTEGER,
+  statement TEXT
+);
+CREATE INDEX IF NOT EXISTS owner_shift_recent ON owner_shift_reports(restaurant_id,closed_at DESC);
 CREATE TABLE IF NOT EXISTS npc_protein_deliveries (
   restaurant_id TEXT PRIMARY KEY REFERENCES restaurants(id) ON DELETE CASCADE,
   day INTEGER NOT NULL,

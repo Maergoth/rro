@@ -19,6 +19,7 @@ class Fixture:
 var game:=Fixture.new()
 
 func _initialize() -> void:
+	root.unfocusable=true
 	run.call_deferred()
 
 func frame(label:String) -> void:
@@ -30,7 +31,9 @@ func frame(label:String) -> void:
 	if DisplayServer.get_name()=="headless":return
 	await RenderingServer.frame_post_draw
 	var folder:=ProjectSettings.globalize_path("res://../../run/models")
-	assert(root.get_texture().get_image().save_png(folder.path_join("shift-"+label+".png"))==OK)
+	var pixels:=root.get_texture().get_image()
+	if label.begins_with("rush-"):assert(pixels.get_width()==int(label.trim_prefix("rush-")))
+	assert(pixels.save_png(folder.path_join("shift-"+label+".png"))==OK)
 
 func check_profiles() -> void:
 	var store:=Layout.new()
@@ -40,6 +43,7 @@ func check_profiles() -> void:
 	file.close()
 	store.read()
 	assert(store.profiles.manager==Layout.profile())
+	assert(Layout.profile().physical.slot==2 and Layout.profile().mental.slot==3)
 	var raw:={"physical":{"slot":99,"scale":-1,"filter":true},"mental":{"slot":2},"prompt":null,"crew":"bad"}
 	assert(Layout.profile(raw)==Layout.profile())
 	for mode in [1,2]:
@@ -85,11 +89,16 @@ func check_editor(strip:InputEventKey,escape:InputEventKey) -> void:
 	drag.position=editor.preview.size-Vector2.ONE
 	editor._drag(drag)
 	assert(editor.drafts.manager.physical.slot==3 and editor.drafts.manager.mental.slot==2)
+	# Exercise swap, then save the usual left / right order with custom filters.
+	editor.slots[2].pressed.emit()
+	assert(editor.drafts.manager.physical.slot==2 and editor.drafts.manager.mental.slot==3)
 	editor.plus.pressed.emit()
 	editor.filters[2].pressed.emit()
 	editor.panels.crew.pressed.emit()
 	editor.slots[0].pressed.emit()
 	editor.filters[1].pressed.emit()
+	editor.roles.server.pressed.emit()
+	editor.copy_button.pressed.emit()
 	editor.roles.bartender.pressed.emit()
 	editor.copy_button.pressed.emit()
 	editor.panels.prompt.pressed.emit()
@@ -108,7 +117,8 @@ func check_editor(strip:InputEventKey,escape:InputEventKey) -> void:
 	var fresh:=Layout.new()
 	fresh.path=path
 	fresh.read()
-	assert(fresh.profiles==hud.layouts.profiles and fresh.profiles.server==Layout.profile())
+	assert(fresh.profiles==hud.layouts.profiles and fresh.profiles.server==fresh.profiles.manager)
+	assert(fresh.profiles.cook==Layout.profile())
 	game.current_role_id="bartender"
 	hud.refresh(game.latest_snapshot)
 	assert(hud.profile==fresh.profiles.bartender and hud.profile.prompt.slot==0)
@@ -132,8 +142,47 @@ func check_editor(strip:InputEventKey,escape:InputEventKey) -> void:
 	assert(not hud.crew_caption.handoffs_only and fresh.profiles.bartender.prompt.slot==0)
 	print("Verified role HUD layouts, drag, size, filtering, safety bounds, recovery, failed save, reload, reset and cancel.")
 
+func check_rush(active:Dictionary) -> void:
+	var hud=game.current_floor.floor_hud
+	var previous:=root.size
+	var muted:=AudioServer.is_bus_mute(0)
+	AudioServer.set_bus_mute(0,true)
+	hud.layouts.read()
+	game.current_role_id="server"
+	# Replay the assigned and covered snapshots while both meters are low.
+	for width in [1280,3840]:
+		if DisplayServer.get_name()!="headless":root.size=Vector2i(width,width*9/16)
+		var rush:Dictionary=active.duplicate(true)
+		var presence:Dictionary=rush.presences[0]
+		presence.roleId="server"
+		var row:Dictionary={"partyId":rush.parties[0].id,"tableLabel":"T12","serverId":presence.characterId}
+		rush.hostStand={"tables":[row]}
+		rush.vitals.merge({"physical":17,"mental":22,"physicalMax":130,"mentalMax":110,
+			"physicalCost":0,"mentalCost":0,"exhausted":true},true)
+		hud.crew_caption.reset()
+		game.on_realtime_snapshot(rush)
+		await process_frame
+		var covered:=rush.duplicate(true)
+		covered.hostStand.tables[0].merge({"greetedBy":"Robin","greeterId":"coworker"})
+		game.on_realtime_snapshot(covered)
+		await frame("rush-%d"%width)
+		var cue=hud.crew_caption
+		assert(hud.profile.physical.slot==2 and hud.profile.mental.slot==3)
+		assert(hud.panel_bounds.physical.center.x<hud.size.x*.5 and hud.panel_bounds.mental.center.x>hud.size.x*.5)
+		assert(hud.profile.physical.filter==2 and cue.handoffs_only)
+		assert(cue.visible and cue.words.text=="Robin greeted Table 12 for you.")
+		assert(hud.info.visible and hud.info.text.contains("Rest"))
+		assert(not cue.get_global_rect().intersects(hud.info.get_global_rect()))
+		assert(hud.get_global_rect().encloses(cue.get_global_rect()))
+		assert(hud.room.motion.energy==17 and hud.data.vitals.mental==22)
+	if DisplayServer.get_name()!="headless":root.size=previous
+	game.current_role_id="manager"
+	game.on_realtime_snapshot(active)
+	AudioServer.set_bus_mute(0,muted)
+	print("Verified saved server HUD with low health, silent handoff and recovery prompt.")
+
 func run() -> void:
-	create_timer(14.).timeout.connect(quit.bind(1))
+	create_timer(24.).timeout.connect(quit.bind(1))
 	check_profiles()
 	root.content_scale_size=Vector2i(1600,900)
 	root.content_scale_mode=Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
@@ -172,6 +221,7 @@ func run() -> void:
 	game.on_realtime_snapshot(data.active)
 	await frame("open")
 	assert(bar.phase.text=="Open" and not bar.actions.is_visible_in_tree())
+	await check_rush(data.active)
 	var request:Dictionary=data.active.duplicate(true)
 	request.parties[0].checkInRequest={"partyId":request.parties[0].id}
 	game.on_realtime_snapshot(request)
@@ -200,7 +250,10 @@ func run() -> void:
 	bar._process(0.)
 	assert(bar.phase.text=="Door locked" and bar.clock.text==last_clock)
 	print("Verified shift bar, full viewport, prep, hover, menu, service, door states and clock-out.")
+	game.sound.set_process(false)
+	for deck in game.sound.decks:deck.stop()
+	await process_frame
 	game.queue_free()
 	# The audio mixer releases the last door and menu cues on its own thread.
-	await create_timer(.15).timeout
+	await create_timer(.55).timeout
 	quit()

@@ -238,6 +238,8 @@ export function menuDraft(db: Database, restaurantId: string, characterId: strin
   const board=boardDraft(current,body);
   if(new Set(active.map(id=>recipeItem(id,board)!.id)).size!==active.length)
     throw new ApiError(400,"List each entrée only once.");
+  if(new Set(beverages.map(id=>recipeItem(id,board)!.id)).size!==beverages.length)
+    throw new ApiError(400,"List each drink only once.");
   return describeMenu({...current,mains:active,drinks:drinkIds.filter(id=>beverages.includes(id)),sides:activeSides,
     starters:activeStarters,desserts:activeDesserts,
     ...menuItems(activeSides,activeStarters,board,active),bulk:body.bulk,pricing:pricing as PriceBand});

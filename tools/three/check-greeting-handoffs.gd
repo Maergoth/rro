@@ -34,7 +34,7 @@ func run() -> void:
 	state.crewRequest={"slotId":"slot","id":"coach","speaker":"Pat","text":"Need any help?","until":8000}
 	var original:=state.duplicate(true)
 	caption.sync(state,"me")
-	assert(caption.handoffs.pending.size()==2)
+	assert(caption.handoffs.pending.size()==3)
 	caption.update(hud,true,9.)
 	assert(not caption.visible)
 	caption.update(hud,false,.1)
@@ -49,6 +49,11 @@ func run() -> void:
 	assert(caption.words.text=="I greeted Tables 12, 15 and 17 for you.")
 	await process_frame
 	assert(caption.words.get_visible_line_count()==caption.words.get_line_count())
+	caption.update(hud,false,5.)
+	caption.sync(state,"me")
+	caption.update(hud,false,.1)
+	assert(caption.visible and caption.speaker.text=="Table service")
+	assert(caption.words.text=="Kit greeted Table 9 for you.")
 	caption.update(hud,false,5.)
 	caption.sync(state,"me")
 	assert(not caption.pending and state==original)
@@ -78,5 +83,5 @@ func run() -> void:
 		assert(not caption.pending)
 	hud.queue_free()
 	await process_frame
-	print("PASS named NPC handoffs, recipient, joined tables, queue, duplicates, reconnect and reassignment")
+	print("PASS NPC and player handoffs, recipient, joined tables, queue, duplicates, reconnect and reassignment")
 	quit()

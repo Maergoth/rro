@@ -280,7 +280,7 @@ func guest(issue:String,observation:String) -> void:
 		var gain:="Restore %d"%amount
 		var weaker:=amount<=best
 		if weaker:gain="Same benefit"
-		elif not offer.affordable:gain="Insufficient funds"
+		elif not offer.affordable:gain="Check locked" if rec.get("checkLocked",false) else "Insufficient funds"
 		b.disabled=weaker or not offer.affordable or not command.is_empty()
 		best=maxi(best,amount)
 		var value:="Free" if not offer.costCents else "$%.2f"%(offer.costCents/100.)

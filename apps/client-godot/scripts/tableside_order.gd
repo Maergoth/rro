@@ -91,6 +91,9 @@ func setup(challenge:Dictionary,_phase:int) -> void:
 	conversation.mouse_filter=MOUSE_FILTER_IGNORE
 	conversation.played.connect(func(inputs:Array):played.emit(inputs))
 	conversation.setup(challenge.conversation,{})
+	if conversation.greeting:
+		advance.hide()
+		prompt.hide()
 
 func build_entry(pad:Pad) -> void:
 	# No portrait viewport during a live order. The guest is already in the room.
@@ -223,6 +226,7 @@ func _process(delta:float) -> void:
 	var device:=paper if paper else tablet
 	if device:device.lift=down
 	var point:Vector2=focus.update(delta,down)
+	if conversation.greeting:return
 	elapsed+=delta
 	# Briefly wait for a late rig. A guest away from their chair must
 	# never strand a ticket or place a pointer over a different customer.
@@ -269,6 +273,7 @@ func _advance() -> void:
 	else:conversation._defer()
 
 func toggle_notes() -> void:
+	if conversation.greeting:return
 	if paper:
 		notebook.close()
 		return

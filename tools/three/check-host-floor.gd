@@ -209,17 +209,14 @@ func check_menu(data:Dictionary,copy:Dictionary) -> void:
 	await process_frame
 	print("Verified physical menu pickup, paging, guest isolation, role changes, delayed responses and return")
 
-func run() -> void:
-	create_timer(15.).timeout.connect(quit.bind(1))
-	var file:Dictionary=JSON.parse_string(FileAccess.get_file_as_string(OS.get_cmdline_user_args()[0]))
-	var data:Dictionary=file.active
+func prepare_floor(data:Dictionary,furniture:Array,worker:String) -> void:
 	var panel:=Panel.new()
 	root.add_child(panel)
 	root.add_child(room)
 	room.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	room.local_id=data.presences[0].characterId
+	room.local_id=worker
 	bootstrap={"character":{"id":room.local_id}}
-	room.set_content({"furniture":file.furniture})
+	room.set_content({"furniture":furniture})
 	room.set_snapshot(data)
 	assert(room.enable_3d())
 	room.enable_visits(room.local_id)
@@ -233,6 +230,12 @@ func run() -> void:
 	root.add_child(hud.shift_toggle)
 	hud.setup(self,room,panel)
 	await process_frame
+
+func run() -> void:
+	create_timer(15.).timeout.connect(quit.bind(1))
+	var file:Dictionary=JSON.parse_string(FileAccess.get_file_as_string(OS.get_cmdline_user_args()[0]))
+	var data:Dictionary=file.active
+	await prepare_floor(data,file.furniture,data.presences[0].characterId)
 	approach("host-stand")
 	await capture("career-host-floor")
 	if file.has("menu"):await check_menu(data,file.menu)

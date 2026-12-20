@@ -2,7 +2,7 @@
 
 **35 outcomes for a small to medium-sized restaurant MMO.** Build a career with friends. Learn each station, get paid, improve your home and come back to a world that remembers your choices.
 
-The [roadmap](ALPHA_ROADMAP.md) explains the order of work. The [test list](ALPHA_BACKLOG.md) tracks evidence and remaining checks. The [scope review](design/ALPHA-SCOPE-REVIEW.md) records the cuts from the original 240 entries.
+The [roadmap](ALPHA_ROADMAP.md) explains the order of work. The [test list](ALPHA_BACKLOG.md) links each outcome to its evidence. The [scope review](design/ALPHA-SCOPE-REVIEW.md) records the cuts from the original 240 entries.
 
 ## Playing together
 

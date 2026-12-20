@@ -201,7 +201,7 @@ function serviceStage(task:Ticket,context:Record<string,unknown>) {
   switch(task.activity_id) {
     case "server-two-bite-check": return "checkback";
     case "server-dessert-check-read": return "dessert";
-    case "server-split-payment": if(context.checkCents)return "payment";
+    case "server-split-payment": if(context.checkCents!=null)return "payment";
   }
 }
 

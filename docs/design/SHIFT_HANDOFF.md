@@ -2,7 +2,7 @@
 
 [Playtest checklist](../POLISH.md#december-20-status) · [Windows release and evidence](PLAYTEST-DEC20.md) · [Performance measurements](../performance/DEC20-SOAK.md) · [Server updates](../WINDOWS_RELEASES.md)
 
-The [three follow-up checks](../POLISH.md#december-20-status) passed on develop. For the next review use the [focused feature list](../ALPHA_FEATURES.md), [evidence tracker](../ALPHA_BACKLOG.md) and [restore procedure](../WORLD_RECOVERY.md). Leave the Internet trial deferred. Keep automated checks headless with disposable accounts and local databases. Use existing captures unless a rendered test is explicitly requested.
+All 35 [Alpha 2 checks](../ALPHA_BACKLOG.md) passed on `develop`. Start integration with the [multiplayer dinner rush](../ALPHA_DINING.md), then follow the [remaining rehearsals](../ALPHA_ROADMAP.md#verification-on-develop) and [restore procedure](../WORLD_RECOVERY.md). Leave the Internet trial deferred. Keep automated checks headless with disposable accounts and local databases. Use existing captures unless a rendered test is explicitly requested.
 
 Use this as the checkpoint when resuming work. Source files and tests are authoritative. Preserve saves, active shifts and player-edited floor plans. Do profiling with a disposable in-memory shift and a test Godot profile. The current server and renderer can run on the same PC.
 

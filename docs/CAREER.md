@@ -1,5 +1,7 @@
 # Career implementation and test guide
 
+On `develop`, follow the [first shift and pay guide](ALPHA_CAREER.md) for training, stat effects and what each job can earn starting from zero. The [dinner checks](ALPHA_DINING.md) cover reconnecting during service and paying with other guests at the table. The [floor guide](ALPHA_FLOOR.md) explains how to resume a course order and who earns the tip when a coworker greets your table.
+
 Career is the shared world. Restaurants compete for local guests and run separate live shifts. Staffing depends on the venue. The 256-seat flagship has 29 employee slots. A shift admits up to two human diners. They can book separate tables or sit together and each order and pay for their own seat. See [room capacity](performance/ROOM-CAPACITY.md). All players in a group must connect to the same server.
 
 Use [the regional campaign](design/CAMPAIGN.md) to trace how a station task changes the next contested arrival. [Restaurant flow](design/RESTAURANT_FLOW.md) proposes how to connect the roles more closely. A visitor today joins an open restaurant in their region of employment. The travel timer in C04 is a design experiment.

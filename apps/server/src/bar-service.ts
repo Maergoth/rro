@@ -274,6 +274,7 @@ function addOn(db:Database,reg:ContentRegistry,shift:string,house:string,worker:
   const party=String(p.partyId),seat=p.seat;
   const table=db.prepare(`SELECT p.size FROM parties p JOIN party_tables pt ON pt.party_id=p.id
     WHERE p.service_shift_id=? AND p.id=? AND p.state NOT IN ('waiting','walked-out','departed') AND p.departed_at IS NULL
+      AND NOT EXISTS(SELECT 1 FROM dining_visits WHERE party_id=p.id)
       AND EXISTS(SELECT 1 FROM service_tasks WHERE party_id=p.id AND activity_id='server-contextual-greeting' AND state='completed')
       AND NOT EXISTS(SELECT 1 FROM service_tasks WHERE party_id=p.id AND activity_id='server-split-payment'
         AND state IN ('completed','claimed','open','dining'))`).get(shift,party);

@@ -40,16 +40,25 @@ function observation(fact:string,activity:string) {
 // Rebuild on returning home so reviews posted after an early clock-out can
 // arrive later. A guest visit or a rejoined, active shift cannot expose a score.
 export function lastShiftReport(db:Database,worker:string){
-  const row=db.prepare(`SELECT w.shift_id, w.points, w.step_count, r.name, p.role_id
-    FROM shift_presences p JOIN shift_work w ON w.shift_id=p.service_shift_id AND w.character_id=p.character_id
-    JOIN service_shifts s ON s.id=w.shift_id JOIN restaurants r ON r.id=s.restaurant_id
+  const row=db.prepare(`SELECT p.service_shift_id AS shift_id, w.points, w.step_count, r.name, p.role_id
+    FROM shift_presences p LEFT JOIN shift_work w ON w.shift_id=p.service_shift_id AND w.character_id=p.character_id
+    JOIN service_shifts s ON s.id=p.service_shift_id JOIN restaurants r ON r.id=s.restaurant_id
     WHERE p.character_id=? AND p.kind='employee' AND p.left_at IS NOT NULL
+      AND (w.shift_id IS NOT NULL OR EXISTS (
+        SELECT 1 FROM service_recoveries c JOIN parties t ON t.id=c.party_id
+        WHERE c.character_id=p.character_id AND t.service_shift_id=p.service_shift_id))
     ORDER BY p.left_at DESC,p.rowid DESC LIMIT 1`).get(worker);
-  if(!row || !row.step_count)return null;
+  if(!row)return null;
   // The same per-action mean used for shift rewards, including failed actions
   // and bar work. Tip eligibility and the crew’s review rating are separate.
-  const shift=String(row.shift_id),steps=Number(row.step_count);
-  const score=Math.floor(Number(row.points)/steps);
+  const shift=String(row.shift_id),steps=Number(row.step_count??0);
+  // Keep offers separate from the limited list of reviews. A recovery can
+  // be the only work a manager did and does not earn a task grade.
+  const recoveries=db.prepare(`SELECT p.table_label AS "table",c.choice,c.cost_cents AS costCents,c.dimension
+    FROM service_recoveries c JOIN parties p ON p.id=c.party_id
+    WHERE c.character_id=? AND p.service_shift_id=? ORDER BY c.created_at,c.rowid`).all(worker,shift);
+  if(!steps && !recoveries.length)return null;
+  const score=steps?Math.floor(Number(row.points)/steps):null;
   // A handoff can leave somebody else on the ticket. Match the actual steps,
   // plus guest-facing work that bypasses the ordinary task pipeline.
   const parties=db.prepare(`SELECT t.party_id FROM service_tasks t
@@ -87,6 +96,7 @@ export function lastShiftReport(db:Database,worker:string){
     }
   }
   return {shiftId:shift,restaurant:String(row.name),roleId:String(row.role_id),score,steps,
+    ...(recoveries.length?{recoveries}:{}),
     reviews:reviews.map(r=>({table:String(r.table_label??""),rating:Number(r.rating),
       summary:String(r.summary),detail:notes.get(String(r.id))??""}))};
 }

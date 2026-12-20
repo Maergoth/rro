@@ -135,7 +135,7 @@ func _receipt(party:String,bill:Dictionary,settle:String) -> void:
 	add_child(actions)
 	_action(actions,"Reprint" if printed else "Print check",check_action.emit.bind(party,"print",0,total),not printed)
 	if settle and printed:_action(actions,"Split & settle",start_task.emit.bind(settle),true)
-	if not bill.percent and not bill.locked and total>0:
+	if not bill.percent and not bill.get("recoveryCents",0) and not bill.locked and total>0:
 		var opts:=HBoxContainer.new()
 		discount_choices=opts
 		add_child(opts)

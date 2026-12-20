@@ -344,6 +344,47 @@ test("the earliest valid input wins the last whole package, regardless of packet
   }
 });
 
+test("a sold-out dinner reopens on a real cut and reconciles reservations, scraps and closing stock",t=>{
+  const {db,house,owner,cook,buy,stock,live,open}=kitchen(t);
+  setMenu(db,house.id,owner.characterId,{mains:["special"],drinks:["soda"],bulk:false,starters:[],desserts:[]});
+  const shipment=cart([ready("steak"),whole("steak")]);
+  const receipt=buy(shipment).receipt;
+  assert.equal(receipt.totalCents,1750);
+  assert.equal(buy(shipment).receipt.totalCents,1750);
+  const {shiftId,admit,available,slice}=open();
+  admit();
+  const tables=()=>db.prepare("SELECT id FROM parties WHERE service_shift_id=?").all(shiftId);
+  assert.equal(tables().length,1);
+  assert.equal(portions(stock().stock,"steak"),1);
+  assert.equal(available("special"),0,"first table has reserved the last ready portion");
+  assert.equal(live.createParty(shiftId,"npc",null,1),null);
+  const prep=slice("steak",lines(164));
+  const cut=live.handleCommand(cook,prep);
+  assert.deepEqual(live.handleCommand(cook,prep),cut);
+  assert.equal(cut.discarded,2);
+  assert.equal(trashCounts(db,shiftId).prep,2);
+  assert.equal(available("special"),3);
+  assert.ok(live.createParty(shiftId,"npc",null,1));
+  assert.equal(tables().length,2);
+  assert.equal(available("special"),2);
+  live.leave(cook,shiftId);
+  live.leave(owner,shiftId);
+  for(let i=0;i<60;i++)live.simulateNpc(shiftId);
+  const used=db.prepare(`SELECT COUNT(DISTINCT party_id) parties,COUNT(*) n FROM service_tasks WHERE service_shift_id=?
+    AND activity_id='cook-heat-control' AND state='completed' AND json_extract(context_json,'$.proteinUsed')='steak'`).get(shiftId);
+  assert.equal(used.parties,2);
+  // Guests can order another steak. Count every fired portion, not just initial reservations.
+  assert.ok(used.n>=2 && used.n<=4);
+  assert.equal(portions(stock().stock,"steak"),4-used.n);
+  const supplies=orderTotals(db,shiftId).supplies;
+  live.closeShift(shiftId);
+  const after=stock();
+  assert.equal(units(after,"steak"),0);
+  assert.equal(portions(after.stock,"steak"),1+5-cut.discarded-used.n);
+  const charges=db.prepare("SELECT category,amount_cents FROM ledger_entries WHERE restaurant_id=? AND category IN ('protein-purchase','order-supplies') ORDER BY rowid").all(house.id);
+  assert.deepEqual(charges.map(r=>[r.category,r.amount_cents]),[["protein-purchase",-1750],["order-supplies",350*used.n-supplies]]);
+});
+
 test("on-duty slicing unlocks service and settlement credits the full ready price on each used steak",t=>{
   const {db,live,hire,cook,owner,buy,stock,open}=kitchen(t);
   const guest=hire("SteakGuest","server");

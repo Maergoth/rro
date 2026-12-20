@@ -4,7 +4,7 @@
 
 The [Windows playtest](https://github.com/Maergoth/rro/releases/tag/playtest-50592022433-1) passed its [package checks](https://github.com/Maergoth/rro/actions/runs/50592022433). It bundles two Godot runtimes. The separately exported native client and full two-machine acceptance session below remain distinct gates for version 1.0. The latest [Linux check](LINUX.md) in this workflow was headless CI.
 
-**Alpha 2 remains in development.** The [143-entry checklist](POLISH.md#december-20-status) is checked on develop. The [active tracker](ALPHA_BACKLOG.md) includes work beyond that checklist. Run `npm run check:alpha` to verify the milestone. [Published playtest results](design/PLAYTEST-DEC20.md) distinguish release evidence from subsequent tests.
+**Alpha 2 passed all 35 [acceptance checks](ALPHA_BACKLOG.md) on `develop`.** The [rehearsal notes](ALPHA_ROADMAP.md#verification-on-develop) describe the scenarios and test limits. Run `npm run check:alpha` to validate the tracker. Integration goes through `test`. Only `master` publishes a new pair of Windows packages. The [published playtest results](design/PLAYTEST-DEC20.md) cover the earlier release.
 
 ## Current evidence
 

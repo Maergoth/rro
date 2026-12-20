@@ -1,0 +1,167 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {randomUUID} from "node:crypto";
+import {rush} from "./alpha-network.mjs";
+import {visualAnswer} from "./visual-inputs.mjs";
+import {tipRecipient} from "../dist/server/server-tips.js";
+
+test("Three clients, two shifts and a host panel keep private messages and mute, kick and ban decisions separate",async t=>{
+  const {lead,player,panel,reopen,tick}=await rush(t);
+  const peer=player("Tara"),observer=player("Chris","cook"),crew=[lead,peer,observer];
+  const join=()=>Promise.all(crew.map(p=>p.join()));
+  const dm={targetId:peer.id,text:"Leave the birthday cake in the cooler"};
+  await join();
+  const frames=Promise.all(crew.map(p=>p.next()));
+  const key=randomUUID();
+  const sent=await lead.act("social.dm",dm,key);
+  const [one,two,three]=await frames;
+  assert.deepEqual(one.data.social.messages,two.data.social.messages);
+  assert.equal(two.data.social.messages[0].text,dm.text);
+  assert.ok(!JSON.stringify(three).includes(dm.text));
+  assert.deepEqual(await lead.act("social.dm",dm,key),sent);
+  assert.equal((await peer.frame()).social.messages.length,1);
+  await peer.act("social.mute",{targetId:lead.id,muted:true});
+  for(const person of crew)await person.disconnect();
+  reopen();tick(1000);
+  await join();
+  assert.deepEqual((await peer.frame()).social,{messages:[],mutedIds:[lead.id]});
+  assert.deepEqual((await lead.frame()).social.mutedIds,[]);
+  assert.equal((await lead.input("social.dm",dm)).error.status,409);
+  const listed=async()=> (await panel("players")).players.find(p=>p.id===lead.id);
+  assert.equal((await listed()).location,"Market Kitchen");
+  const target={id:lead.id,accountId:lead.account.id,reason:"Test world only"};
+  for(const action of ["kick","ban"]){
+    const kicked=lead.kicked();
+    await panel("player-action",{action,...target});
+    assert.equal((await kicked)[0],4401);
+    assert.ok(!await listed());
+    await lead.http("snapshot",undefined,401);
+    if(action==="ban"){
+      await lead.login(403);
+      const offline=(await panel("accounts?search=RiverServer")).players[0];
+      assert.ok(offline.banned && !offline.online);
+      await panel("player-action",{...target,action:"unban"});
+    }
+    await lead.login();await lead.join();
+    assert.equal((await listed()).location,"Market Kitchen");
+    assert.equal((await lead.input("social.dm",dm)).error.status,409);
+  }
+  await peer.act("social.mute",{targetId:lead.id,muted:false});
+  await lead.act("social.dm",dm);
+  assert.equal((await peer.frame()).social.messages.length,1);
+  assert.deepEqual((await observer.frame()).social.messages,[]);
+});
+
+test("One dinner shift preserves the greeter through two reconnect timings, contested pickup and a lost payment receipt",async t=>{
+  const {db,lead,player,tick,task,coworker,shift}=await rush(t);
+  const relief=player("Handoff"),guest=player("Diner",null);
+  const {snapshot, dutySlotId}=await lead.join();
+  const pos=snapshot.layout.objects.find(o=>o.definitionId==="pos-terminal").id;
+  await relief.join();
+  const {partyId}=await guest.join();
+  const visit=async()=> (await guest.frame()).visit;
+  const tipOwner=()=>tipRecipient(db,partyId).workerId;
+  coworker(partyId,"host-busser-arrival-dialogue");
+  const {balance,tableObjectId:table,tableLabel,revision}=await visit();
+  lead.place(table);
+  tick(1000);
+  assert.equal((await visit()).serverCharacterId,lead.id);
+  const order={partyId,revision,course:"drink",id:"berry"},orderKey=randomUUID();
+  const bill=await guest.act("guest.course",order,orderKey);
+  const {taskId}=bill,claim={taskId,visual:true};
+  const spoken=await lead.act("task.claim",claim);
+  const greet={taskId,phase:0,inputs:visualAnswer(spoken.challenge)},key=randomUUID();
+  const result=await lead.act("task.action",greet,key);
+  assert.equal(result.nextPhaseIndex,1);
+  const history=()=>JSON.parse(task(taskId).history_json);
+  const phase=history();
+  assert.equal(phase.length,1);
+  assert.equal(tipOwner(),lead.id);
+
+  // Reclaim the conversation before another server can help.
+  await lead.disconnect();
+  assert.equal(task(taskId).state,"open");
+  assert.equal((await lead.join()).dutySlotId,dutySlotId);
+  lead.place(table);
+  tick(1000);
+  assert.equal((await lead.act("task.claim",claim)).challenge.conversation.part,"drink");
+  assert.deepEqual(history(),phase);
+  // Repeat the interruption, this time with a relief server on the drink line.
+  await lead.disconnect();
+  relief.place(table);
+  tick(1000);
+  const {challenge}=await relief.act("task.claim",claim);
+  assert.equal(challenge.conversation.part,"drink");
+  await lead.join();
+  lead.place(table);
+  tick(8000);
+  assert.equal((await lead.input("task.claim",claim)).error.status,409);
+  const rewards=()=>db.prepare(`SELECT c.xp,c.reputation,c.cash_cents,w.step_count,w.points,w.pending_tips
+    FROM characters c LEFT JOIN shift_work w ON w.character_id=c.id AND w.shift_id=? WHERE c.id=?`).get(shift,lead.id);
+  const earned=rewards();
+  assert.deepEqual(await lead.act("task.action",greet,key),result);
+  assert.deepEqual(rewards(),earned);
+  assert.deepEqual(history(),phase);
+  assert.equal(task(taskId).claimed_by_character_id,relief.id);
+  assert.equal(tipOwner(),lead.id);
+  await relief.act("task.action",{taskId,phase:1,deferOrder:true});
+  relief.place(pos);
+  tick(1000);
+  await relief.act("task.claim",claim);
+  const entry={taskId,phase:1,tableNumber:Number(tableLabel.slice(1)),courseLines:[{seat:1,inputs:["berry",0,-1]}]};
+  assert.ok((await relief.act("task.action",entry)).courseSent);
+  assert.equal(history().length,2);
+  assert.equal(history()[1].order.takenBy,relief.id);
+  assert.equal(history()[1].order.slot,"berry");
+  coworker(partyId,"server-beverage-discovery");
+
+  async function race(ticket){
+    const crew=[lead,relief];
+    crew.forEach(w=>w.place(ticket.stop.objectId));
+    tick(2000);
+    const lock={taskId:ticket.id,visual:true};
+    const claims=await Promise.all(crew.map(w=>w.input("task.claim",lock)));
+    assert.equal(claims.filter(r=>r.result?.claimed).length,1);
+    const won=claims.findIndex(r=>r.result?.claimed);
+    assert.equal(claims[1-won].error.status,409);
+    const {challenge}=claims[won].result;
+    const payload={taskId:ticket.id,phase:0,inputs:visualAnswer(challenge)};
+    const worker=crew[won],other=crew[1-won];
+    assert.equal((await other.input("task.action",payload)).error.status,409);
+    return {worker,payload,challenge};
+  }
+  const tray=(await lead.frame()).tasks.find(j=>j.partyId===partyId && j.activityId==="server-delivery-seat-match");
+  const pickup=await race(tray);
+  assert.equal(pickup.challenge.parts.filter(item=>item.kind==="drink").length,1);
+  const pickupKey=randomUUID(),load=()=>pickup.worker.act("task.action",pickup.payload,pickupKey);
+  assert.deepEqual(await load(),await load());
+  assert.equal(task(tray.id).action_count,1);
+  assert.equal(task(tray.id).claimed_by_character_id,pickup.worker.id);
+  assert.equal(JSON.parse(task(tray.id).context_json).drinkCarried,true);
+  pickup.worker.place(table);
+  tick(1000);
+  const serve=await pickup.worker.act("task.claim",{taskId:tray.id,visual:true});
+  await pickup.worker.act("task.action",{taskId:tray.id,phase:1,inputs:visualAnswer(serve.challenge)});
+  const after=await visit();
+  assert.deepEqual(after.lines.map(l=>[l.id,l.delivered]),[["berry",true]]);
+  assert.equal(after.balance,balance-bill.costCents);
+  const check=await guest.act("guest.course",{partyId,revision:after.revision,course:"check"});
+  const payment=await race((await lead.frame()).tasks.find(j=>j.id===check.taskId));
+  assert.equal(payment.challenge.service.checkCents,bill.costCents);
+  const paymentKey=randomUUID();
+  await payment.worker.loseAck("task.action",payment.payload,paymentKey,()=>task(check.taskId).state==="completed");
+  await payment.worker.join();
+  assert.ok((await payment.worker.act("task.action",payment.payload,paymentKey)).completed);
+  assert.equal(task(check.taskId).action_count,1);
+  assert.deepEqual(await guest.act("guest.course",order,orderKey),bill);
+  assert.equal((await visit()).stage,"paid");
+  assert.equal((await visit()).balance,balance-bill.costCents);
+  const debits=db.prepare("SELECT amount_cents FROM ledger_entries WHERE reference_id=? AND category='meal-order'").all(partyId);
+  assert.deepEqual(debits.map(d=>d.amount_cents),[-bill.costCents]);
+  coworker(partyId,"host-busser-reset-sequence");
+  const tips=db.prepare("SELECT * FROM server_tips WHERE party_id=?").all(partyId);
+  assert.equal(tips.length,1);
+  assert.equal(tips[0].character_id,lead.id);
+  assert.equal(tips[0].check_cents,bill.costCents);
+  assert.ok(tips[0].tip_cents>0);
+});

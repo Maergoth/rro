@@ -33,6 +33,31 @@ var back:Button
 var list:VBoxContainer
 var scroll:ScrollContainer
 
+# Keep unsent selections only on this player's shift panel. A released order
+# can be resumed at either device, but a different ticket, party, seat list
+# or menu must never inherit the contents, even at the same table.
+func resume(game,task:Dictionary,order:Dictionary) -> Dictionary:
+	var board:Node=game.current_task_panel
+	var parked:Dictionary=board.get_meta("paused_courses",{})
+	if not parked:return {}
+	var stored:Dictionary=parked.get(task.id,{})
+	parked.erase(task.id)
+	for key in parked.keys():
+		if not game.latest_snapshot.get("tasks",[]).any(func(t):return t.id==key):
+			parked.erase(key)
+	if stored and stored.owner==game.bootstrap.character.id and stored.party==task.partyId and \
+		stored.part==order.part and stored.seats==order.courseSeats and stored.menu==order.menu:
+		return stored.draft
+	return {}
+
+func pause_entry(game,task:Dictionary) -> void:
+	if not draft.get("seats") or not task.get("partyId"):return
+	var board:Node=game.current_task_panel
+	var parked:Dictionary=board.get_meta("paused_courses",{})
+	parked[task.id]={"owner":game.bootstrap.character.id,"party":task.partyId,"part":pad.order.part,
+		"seats":pad.order.courseSeats,"menu":pad.order.menu,"draft":draft}
+	board.set_meta("paused_courses",parked)
+
 func _button(parent:Control,rect:Rect2,title:String,callable:Callable) -> Button:
 	var b:=UI.button(parent,rect,title,callable,16)
 	b.focus_mode=FOCUS_NONE

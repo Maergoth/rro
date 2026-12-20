@@ -21,25 +21,45 @@ var preview:=-1
 var last:=-1
 var face:ShaderMaterial
 var expression:Tween
+var hint:Label
+
+func _exit_tree() -> void:
+	if expression:expression.kill()
+	if hint and face:face.set_shader_parameter("displeasure",0.)
+
+func _align() -> void:
+	var fit:=minf(1.,minf((pad.size.x-24.)/788.,pad.size.y*.30/188.))
+	scale=Vector2.ONE*fit
+	position=Vector2((pad.size.x-788.*fit)*.5,pad.size.y-188.*fit-24.).round()
 
 func setup(owner_pad,data:Dictionary) -> void:
 	pad=owner_pad
 	approaches=data.approaches
-	for paint in pad.diner.renderer.contours:
-		if paint.get_shader_parameter("portrait"):
-			face=paint
-			face.set_shader_parameter("displeasure",0.)
-			break
+	if pad.tableside:
+		face=pad.tableside.activity.greeting_face
+		face.set_shader_parameter("displeasure",0.)
+		size=Vector2(788,188)
+		hint=UI.text(self,Rect2(151,0,486,38),"Choose two lines   ·   Hover or use the arrow keys",18,UI.PAPER,730,HORIZONTAL_ALIGNMENT_CENTER)
+		hint.add_theme_stylebox_override("normal",UI.box(Color("0e3042ef"),Color.TRANSPARENT,15))
+		pad.resized.connect(_align)
+		_align()
+	else:
+		for paint in pad.diner.renderer.contours:
+			if paint.get_shader_parameter("portrait"):
+				face=paint
+				face.set_shader_parameter("displeasure",0.)
+				break
 	for i in approaches.size():
-		var b:=UI.button(self,Rect2(0,13+i*113,551,96),"",pick.bind(i))
+		var rect:=Rect2((i%2)*400,48+floori(i*.5)*74,388,64) if hint else Rect2(0,13+i*113,551,96)
+		var b:=UI.button(self,rect,"",pick.bind(i))
 		b.focus_mode=FOCUS_NONE
 		b.mouse_entered.connect(_preview.bind(i))
 		b.mouse_exited.connect(_leave.bind(i))
 		choices.append(b)
-		var key:Panel=pad.panel(b,Rect2(23,26,44,44),INK,15)
+		var key:Panel=pad.panel(b,Rect2(10,10,44,44) if hint else Rect2(23,26,44,44),INK,15)
 		var num:=UI.text(key,Rect2(0,0,44,44),str(i+1),20,Color.WHITE,820,HORIZONTAL_ALIGNMENT_CENTER)
 		b.set_meta("number",num)
-		UI.text(b,Rect2(89,12,452,72),LINES[approaches[i].id],23,INK,740)
+		UI.text(b,Rect2(64,0,316,64) if hint else Rect2(89,12,452,72),LINES[approaches[i].id],21 if hint else 23,INK,740)
 	_refresh()
 
 func _expression(mood:int) -> void:
@@ -47,7 +67,8 @@ func _expression(mood:int) -> void:
 	if face:
 		expression=create_tween()
 		expression.tween_property(face,"shader_parameter/displeasure",-signi(mood)*.95,.12)
-	pad.diner.wary=mood<0
+	if pad.diner:pad.diner.wary=mood<0
+	elif pad.tableside.focus.address:pad.tableside.focus.address.reaction=signi(mood)
 
 func _preview(i:int) -> void:
 	if choices[i].disabled or preview==i or pad.finished:return
@@ -84,7 +105,8 @@ func pick(i:int) -> void:
 	choices[i].disabled=true
 	if picks.size()==1:
 		_expression(int(choice.preference))
-		pad.diner.react("nod" if choice.preference>0 else "turn")
+		if hint:hint.text="Choose one more line"
+		else:pad.diner.react("nod" if choice.preference>0 else "turn")
 		_refresh()
 		return
 	for b in choices:b.disabled=true
@@ -97,7 +119,8 @@ func show_result(total:int) -> void:
 	rapport=total
 	var mood:=signi(total-50)
 	_expression(mood)
-	pad.diner.react("proud" if mood>0 else "turn" if mood<0 else "nod")
+	if hint:hint.hide()
+	else:pad.diner.react("proud" if mood>0 else "turn" if mood<0 else "nod")
 
 func _reply() -> void:
 	var voice:=Voice.new()

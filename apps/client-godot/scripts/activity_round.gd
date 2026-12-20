@@ -2,6 +2,7 @@ extends Control
 const Content=preload("res://scripts/content_bindings.gd")
 const GrillQueue=preload("res://scripts/grill_queue.gd")
 const SideBatches=preload("res://scripts/side_batches.gd")
+const PassStatus=preload("res://scripts/pass_status.gd")
 const TableDelivery=preload("res://scripts/table_delivery.gd")
 const TablesideOrder=preload("res://scripts/tableside_order.gd")
 ## Created exclusively by Start activity. A snapshot may update a round the
@@ -95,6 +96,7 @@ var course_part:=""
 var sending_course:=false
 var via_tablet:=false
 var table_info:Dictionary={}
+var greeting_face:ShaderMaterial
 
 static func make_station(kind: String) -> Control:
 	var file: String="floor_games"
@@ -375,12 +377,17 @@ func _at_table(task:Dictionary) -> bool:
 	if not is_conversation(task) or not layout.get("walkToWork"):return false
 	if task.context.get("deferredOrder") and not (via_tablet and layout.get("pos",{}).get("tablets")):return false
 	if task.context.get("guestChallenge") or task.context.get("practice"):return false
-	if task.get("activityId")=="server-contextual-greeting" and int(task.get("phaseIndex",0))==0:return false
-	if task.get("challenge") and task.challenge.get("conversation",{}).get("part")=="tone":return false
-	return is_instance_valid(game.current_floor.get("iso")) and game.current_floor.first_person
+	if not is_instance_valid(game.current_floor.get("iso")) or not game.current_floor.first_person:return false
+	if task.get("challenge") and task.challenge.get("conversation",{}).get("part")=="tone":
+		var speaker:=preload("res://scripts/order_speaker.gd").new()
+		speaker.setup(game.current_floor,task.get("partyId",""),int(task.challenge.conversation.get("speaker",{}).get("seat",1)))
+		greeting_face=speaker.greeting_face()
+		return greeting_face!=null
+	return true
 
 func toggle_order_notes() -> bool:
 	if not (is_instance_valid(workspace) and workspace is TablesideOrder and workspace.visible):return false
+	if workspace.conversation and workspace.conversation.greeting:return false
 	workspace.toggle_notes()
 	return true
 
@@ -682,7 +689,7 @@ func snapshot(tasks: Array) -> void:
 	var version:=int(game.latest_snapshot.get("version",0))
 	if version<seating_version:return
 	if is_instance_valid(workspace) and workspace is HostEscort:workspace.refresh_floor()
-	if is_instance_valid(workspace) and workspace.has_method("set_orders"):workspace.set_orders(game.latest_snapshot.get("pass",[]),task_id,int(game.latest_snapshot.get("serverTime",0)))
+	if is_instance_valid(workspace) and workspace.has_method("set_orders"):workspace.set_orders(PassStatus.at_pass(game.latest_snapshot),task_id,int(game.latest_snapshot.get("serverTime",0)))
 	watch_other_tickets(tasks)
 	sync_grill()
 	if between_orders:return
@@ -971,7 +978,7 @@ func display_step() -> void:
 		add_turn_away(workspace,Rect2(171,21,117,37))
 	if stove_id:workspace.bind_surface(game.current_floor,camera,stove_id)
 	if pouring:workspace.bind_fountain(fountain)
-	if workspace.has_method("set_orders"):workspace.set_orders(game.latest_snapshot.get("pass",[]),task_id,int(game.latest_snapshot.get("serverTime",0)))
+	if workspace.has_method("set_orders"):workspace.set_orders(PassStatus.at_pass(game.latest_snapshot),task_id,int(game.latest_snapshot.get("serverTime",0)))
 	if challenge.kind=="sear":sync_grill()
 	var unit: String={"scrub":"PLATE","spill":"AREA"}.get(challenge.kind,"STEP")
 	if challenge.get("surface"):unit="AREA"
@@ -991,7 +998,7 @@ func display_step() -> void:
 		if challenge.conversation.part=="tone":
 			step_label.text="LINES  0 / 2"
 			workspace.conversation.greeting.line_chosen.connect(func(count:int):step_label.text="LINES  %d / 2"%count)
-			help.text=workspace.instruction
+			help.text=workspace.conversation.instruction
 			result.text="Hover or use the arrows to see their reaction."
 			effect.text="Click, press E or use 1–4."
 		else:
@@ -1008,7 +1015,7 @@ func display_step() -> void:
 				table_info={"tableNumber":int(last_seen.context.tableNumber)}
 			if table_info and pad.table_number:pad.table_number.text=str(table_info.tableNumber)
 			if course_part!=pad.order.part:
-				course_draft={}
+				course_draft=pad.course.resume(game,last_seen,pad.order) if pad.course else {}
 				course_part=pad.order.part
 			pad.send_course.connect(_send_course)
 			pad.configure_course(game.latest_snapshot,course_draft)
@@ -1454,6 +1461,7 @@ func acknowledge(id: String, data: Dictionary) -> void:
 			await_queue=true
 			if _continue_station(game.latest_snapshot.get("tasks",[])):return
 		if workspace is TablesideOrder:
+			if reading:game.show_status("They’re still reading. Check back for drinks.")
 			close()
 			return
 		continue_button=UI.button(footer,Rect2(761,32,205,57),"Continue   E",dismiss_result,18)
@@ -1590,6 +1598,10 @@ func return_ticket() -> void:
 		send_pan("leave")
 		return
 	if not finished and not (waiting and pending_inputs.has(command) and phase+1==int(last_seen.phaseCount)):
+		if not waiting and is_conversation(last_seen) and is_instance_valid(workspace):
+			var pad=workspace.get("conversation")
+			if is_instance_valid(pad) and is_instance_valid(pad.course):
+				pad.course.pause_entry(game,last_seen)
 		game.realtime.send_command("task.release",game.current_shift_id,{"taskId":task_id})
 		game.show_status("Order interrupted." if _interrupts_order() else "Drink discarded." if is_instance_valid(redo_pour) else "Progress saved.")
 	close()

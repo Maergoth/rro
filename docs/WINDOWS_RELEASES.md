@@ -31,6 +31,8 @@ The updated installer extracts each download to a fresh directory and lists the 
 
 Run `node --test tests/update-retention*.test.mjs` on Windows after building the server. The [folder tests](../tests/update-retention.test.mjs) cover client and server protections. The [loopback test](../tests/update-retention-server.test.mjs) installs a disposable server, creates a character, stops cleanly, forces a startup failure and verifies the next update preserves the account, world and logs.
 
+For a [full player and host rehearsal](ALPHA_REHEARSAL.md), set `RRO_TEST_WINDOWS_PACKAGES` to the directory produced by `share-windows.py` when running the loopback test. It installs the two archives in a temporary profile, runs the packaged client headlessly, checks creator and roster navigation, and verifies account export, fallback after a partial download and login after rollback. Use only local builds you trust. The test runs the updater and executables in that directory.
+
 ### Package credits and software inventories
 
 In packages built with the updated [Windows packager](../tools/three/share-windows.py), choose **Credits** in either installed launcher. The overview links to component sources. The selector opens full license texts and the installed software inventory without an Internet connection.

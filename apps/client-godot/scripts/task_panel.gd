@@ -182,7 +182,7 @@ func set_state(snapshot: Dictionary, own_character_id: String, role_id: String) 
 		server_now=int(snapshot.serverTime)
 		var before_service: bool=snapshot.shift.get("closedTraining",false) or snapshot.shift.get("prepUntil")!=null
 		var show_pass: bool=not before_service and snapshot.shift.state=="open" and current_role_id in ["cook","chef","server"]
-		pass_status.refresh(snapshot.get("pass",[]) if show_pass else [],server_now)
+		pass_status.refresh(PassStatus.at_pass(snapshot) if show_pass else [],server_now)
 		# Let the queue give up a row for Guest care and Call for help,
 		# just as it does for the kitchen pass. It fills any unused space.
 		queue_scroll.custom_minimum_size.y=159 if pass_status.visible or current_role_id=="manager" else 215
