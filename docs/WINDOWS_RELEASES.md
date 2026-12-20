@@ -11,6 +11,12 @@ The [December 20 playtest](https://github.com/Maergoth/rro/releases/tag/playtest
 
 Each EXE is a reusable downloader. On a new client choose an installation folder, optionally select **Create desktop shortcut**, then **Install & play**. The client adds a Start menu shortcut and saves the folder in `%LOCALAPPDATA%\RushRevenue\ClientLauncher\install-path.txt`. The default install is `%LOCALAPPDATA%\RushRevenue\Client`. Keep enough space for the old build, download and new extraction during an update.
 
+### Rehearse a clean installation
+
+In GitHub Actions select **Publish Windows playtest → Run workflow** and explicitly choose **develop** or **test**. The equivalent command for development is `gh workflow run playtest-windows.yml --ref develop`. The read-only rehearsal builds the packages with the [same build steps](../.github/actions/build-windows/action.yml) as production, boots the extracted clients headlessly, then tests a fresh install, a failed update and recovery. Only the **Check Windows installation and recovery** job should run. The ZIPs stay on the temporary Windows runner.
+
+**Selecting master publishes a release.** The rehearsal and release jobs use separate branch conditions and concurrency groups.
+
 ### Publishing a gameplay update
 
 1. Verify the current branch and working tree. Push work to `develop`, integrate on `test`, then promote the validated commit to `master`. Check the same commit passed Windows and Linux [CI](../.github/workflows/ci.yml) on both branches before promotion. The publication and CI jobs on `master` run independently.

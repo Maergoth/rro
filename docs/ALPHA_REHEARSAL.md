@@ -29,7 +29,7 @@ The [home visit](../tools/three/check-home-visits.mjs) and [commute](../tools/th
 
 A deliberately invalid host configuration prevented the next build from starting. The launcher retained the working pointer. After restoring the configuration, the player received a truncated update, fell back to the installed package and logged in again. On the next successful update both launchers kept one active build. The same character, exported file, world database and host log history survived.
 
-The test used an empty Windows installation directory and a fresh user profile on one PC. It supplied local copies of the same packages under two release IDs and replaced GitHub transfer and world discovery with local fixtures. It checks installation, recovery and the account flow. A fresh OS image, live distribution, NVIDIA runtime rendering and a two-machine Internet session are separate checks. Some sandboxed Godot starts reported a Windows root certificate store error. The loopback traffic used no external HTTPS service.
+The local test used an empty Windows installation directory and a fresh user profile on one PC. The [clean-machine rehearsal](WINDOWS_RELEASES.md#rehearse-a-clean-installation) runs the same test on a fresh GitHub Windows runner. Both supply local copies of the same packages under two release IDs and replace GitHub transfer and world discovery with local fixtures. Live distribution, NVIDIA runtime rendering and a two-machine Internet session are separate checks. Some sandboxed Godot starts reported a Windows root certificate store error. The loopback traffic used no external HTTPS service.
 
 ## Reproduce
 
