@@ -380,7 +380,9 @@ test("the pass reports holding time separately from plating accuracy before deli
     // Two equally good doubles. Only the age of the first cooked plate differs.
     const age=i?45000:2000;
     const ctx={menuId:"house",quantity:2,course:1,unitCents:0};
-    db.prepare("UPDATE party_orders SET quantity=2,order_cents=0 WHERE party_id=?").run(party);
+    // A randomly generated single burger can request no tomato and skip the garnish step.
+    db.prepare(`UPDATE party_orders SET quantity=2,order_cents=0,
+      guest_voice=json_remove(guest_voice,'$.npcChoice') WHERE party_id=?`).run(party);
     for(const plate of [1,2]){
       const heat=live.createTask(shiftId,"cook-heat-control",party,null,{...ctx,plate});
       db.prepare("UPDATE service_tasks SET state='completed',score_total=95,action_count=1,completed_at=? WHERE id=?")
