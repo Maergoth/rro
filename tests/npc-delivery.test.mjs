@@ -35,18 +35,34 @@ function floor(t,roleId="manager"){
   return {db,live,id,account,party,tick,snap,venue};
 }
 
-test("unobserved NPC service keeps walking and serving after the final employee clocks out",t=>{
+for(const browsing of [false,true])test("unobserved NPC service after the final employee clocks out: "+
+  (browsing?"return for the last party's drink order":"seat and greet while arrivals continue"),t=>{
   const {db,live,id,account,party}=floor(t);
+  // A greeting earns the table immediately, but the ticket stays open
+  // while guests read. Isolate the return trip from unrelated arrivals.
+  db.prepare("UPDATE parties SET traits_json=? WHERE id=?").run(JSON.stringify([browsing?"menu-curious":"quiet"]),party.id);
+  if(browsing)db.prepare("UPDATE service_shifts SET seating_limit=0 WHERE id=?").run(id);
   live.leave(account,id);
   let frames=0;
   live.on("snapshot",()=>frames++);
-  const served=db.prepare("SELECT 1 FROM service_tasks WHERE party_id=? AND activity_id='server-contextual-greeting' AND state='completed'");
-  for(let i=0;i<180 && !served.get(party.id);i++){
+  const ticket=db.prepare(`SELECT t.state,t.history_json,h.greeter_id FROM service_tasks t
+    JOIN host_rotation h ON h.party_id=t.party_id
+    WHERE t.party_id=? AND t.activity_id='server-contextual-greeting'`);
+  let first,served;
+  for(let i=0;i<180 && served?.state!=="completed";i++){
     t.mock.timers.tick(1000);
     live.tick();
+    served=ticket.get(party.id);
+    if(served?.greeter_id)first??=served;
   }
   assert.equal(frames,0);
-  assert.ok(served.get(party.id),"the host should seat the party and a server should greet them");
+  assert.match(first?.greeter_id??"",/^npc\//,"the host should seat the party and an NPC should greet them");
+  assert.equal(first.state,browsing?"dining":"completed");
+  assert.equal(served.state,"completed","the server should collect the order");
+  assert.equal(served.greeter_id,first.greeter_id);
+  const [hello,order]=JSON.parse(served.history_json);
+  assert.ok(hello.npc && order.npc);
+  if(browsing)assert.ok(order.at>hello.at,"the server should make a return visit");
 });
 
 test("an NPC host greets at the stand, walks the waiting party to its table, then seats it",t=>{
