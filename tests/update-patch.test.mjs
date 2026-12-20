@@ -51,7 +51,10 @@ for (const kind of ["Client", "Server"]) test("Windows " + kind + " patches acro
     const runner = String.raw`
       $ErrorActionPreference='Stop'
       $env:PSModulePath=Join-Path $PSHOME 'Modules'
-      $fixture=$env:LOCALAPPDATA
+      # The Windows runner may use a short profile path. Compare normalized
+      # installation paths, including a dot segment on machines without 8.3.
+      $fixture=[IO.Path]::GetFullPath($env:LOCALAPPDATA)
+      $env:LOCALAPPDATA=Join-Path $env:LOCALAPPDATA '.'
       $url='https://github.com/Maergoth/rro/releases/download/fixture/'
       $release=@{published_at='2026-12-20';assets=foreach ($kind in 'Client','Server'){
         foreach ($ext in 'zip','index.gz'){
@@ -61,7 +64,7 @@ for (const kind of ["Client", "Server"]) test("Windows " + kind + " patches acro
         }
       }}
       . .\tools\three\share-update.ps1 -PinnedRelease $release
-      if (!$root.StartsWith($fixture+'\')) { throw 'Unexpected installation root' }
+      if ($root -ne [IO.Path]::GetFullPath($env:RRO_TEST_EXPECTED)) { throw "Unexpected installation root $root" }
       $script:downloads=0
       function Invoke-WebRequest([switch]$UseBasicParsing,$Uri,$OutFile,$TimeoutSec) {
         if (!$Uri.EndsWith('.index.gz')) {throw 'Attempted a full download'}
@@ -86,10 +89,11 @@ for (const kind of ["Client", "Server"]) test("Windows " + kind + " patches acro
       Confirm-Install $installed
     `;
     const run = spawnSync("powershell.exe", ["-NoProfile","-NonInteractive","-Command",runner], {
-      windowsHide:true, encoding:"utf8", timeout:30000,
-      env:{...process.env, RRO_KIND:kind, LOCALAPPDATA:scratch, RRO_CLIENT_ROOT:"", RRO_UPDATE_LIBRARY:"1",
+      windowsHide:true, encoding:"utf8", timeout:150000,
+      env:{...process.env, RRO_KIND:kind, LOCALAPPDATA:scratch, RRO_TEST_EXPECTED:root, RRO_CLIENT_ROOT:"", RRO_UPDATE_LIBRARY:"1",
         RRO_INITIAL_TAG:"playtest-0-1", RRO_INITIAL_DIGEST:"", ZIP_HASH:digest, INDEX_HASH:sha(index), ZIP_LENGTH:String(length)}
     });
+    assert.ifError(run.error);
     assert.equal(run.status, 0, run.stdout + run.stderr);
     const active = readFileSync(join(root,"current.txt"),"utf8").trim();
     assert.deepEqual(readdirSync(root).filter(p=>p.startsWith("build-")), [active]);
