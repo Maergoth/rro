@@ -35,6 +35,20 @@ function floor(t,roleId="manager"){
   return {db,live,id,account,party,tick,snap,venue};
 }
 
+test("unobserved NPC service keeps walking and serving after the final employee clocks out",t=>{
+  const {db,live,id,account,party}=floor(t);
+  live.leave(account,id);
+  let frames=0;
+  live.on("snapshot",()=>frames++);
+  const served=db.prepare("SELECT 1 FROM service_tasks WHERE party_id=? AND activity_id='server-contextual-greeting' AND state='completed'");
+  for(let i=0;i<180 && !served.get(party.id);i++){
+    t.mock.timers.tick(1000);
+    live.tick();
+  }
+  assert.equal(frames,0);
+  assert.ok(served.get(party.id),"the host should seat the party and a server should greet them");
+});
+
 test("an NPC host greets at the stand, walks the waiting party to its table, then seats it",t=>{
   const {db,live,id,account,venue,party,tick,snap}=floor(t);
   const ticket=snap().tasks.find(task=>task.partyId===party.id);

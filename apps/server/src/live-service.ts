@@ -5884,13 +5884,16 @@ export class LiveService extends EventEmitter {
     this.finishTick(shifts,now);
   }
 
-  private stepRoom(row:ServiceRoom,now:number,service:boolean){
+  private stepRoom(row:ServiceRoom,now:number,service:boolean,unobserved=row.unobserved){
     if(row.closes_at<=now || row.state==="closing")return;
     if(row.state==="open" && row.service_mode==="open"){
       if(this.walkToWork && !this.rehearsal)barCleanup(this.db,row.id,now,id=>this.coworkers.carrying(row.id,id));
       if(dueDining(this.db).run(now,now,now,row.id,now).changes)this.bump(row.id);
     }
     if(!service)return;
+    // With no viewer there is no outgoing frame to advance crew paths.
+    // Keep physical station arrivals ticking, without building a player view.
+    if(unobserved && this.walkToWork)this.serviceFloor(row.id,activeShift(this.db,row.id));
     if(row.state==="open" && row.service_mode==="prep" &&
         this.walkToWork && this.timedService && !this.rehearsal)
       serverTiming.measure("npc",()=>this.openingKitchen(row.id,row.restaurant_id,row.opened_at,now));
@@ -5928,7 +5931,7 @@ export class LiveService extends EventEmitter {
             if(!row)continue;
             if(row.service_mode!==slot.service_mode || row.state!==slot.state || row.closes_at<=Date.now())continue;
             try{
-              transaction(this.db,()=>this.stepRoom(row,now,true));
+              transaction(this.db,()=>this.stepRoom(row,now,true,slot.unobserved));
             }catch(error){
               reportFailure("live.service",error);
             }
