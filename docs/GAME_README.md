@@ -4,7 +4,7 @@
 
 1. Download [RRO-Client.exe](https://github.com/Maergoth/rro/releases/download/playtest-50657744802-1/RRO-Client.exe). Pick an installation folder and optionally select **Create desktop shortcut**. Choose **Install & play**. The launcher downloads the client and looks up the public world.
 2. Create an account with a username, email and password, or log in. The character creator opens if you have no finished characters. Otherwise choose a character from your roster. Character names belong in the creator.
-3. Reopen the same launcher to update and play automatically. The host updates the world separately through [RRO-Server.exe](https://github.com/Maergoth/rro/releases/download/playtest-50657744802-1/RRO-Server.exe). A server restart disconnects players after the countdown.
+3. Reopen the same launcher to update and play. After checking for a launcher update, it counts down from five seconds. Choose **Play** to skip the wait or **Cancel** to stay in the launcher this time. The host updates the world separately through [RRO-Server.exe](https://github.com/Maergoth/rro/releases/download/playtest-50657744802-1/RRO-Server.exe). A server restart disconnects players after its own countdown.
 
 To open the launcher without starting the game, hold **Shift** while opening it or choose **Rush & Revenue Online Settings** in the Start menu. You can turn off **Launch automatically on open** or run **Full file scan** to repair missing or damaged files. The scan needs an internet connection and leaves you in the launcher.
 

@@ -347,6 +347,10 @@ namespace RushRevenueLauncher
         readonly TextBox installPath = new TextBox();
         readonly Button browse = new Button();
         readonly Button play = new Button();
+        readonly Button cancelLaunch;
+        readonly Timer launchTimer = new Timer { Interval = 100 };
+        readonly Stopwatch countdown = new Stopwatch();
+        const int LaunchDelayMs = 5000;
         readonly Button scan = new Button();
         readonly Button openFolder = new Button();
         readonly Button credits = new Button();
@@ -400,8 +404,11 @@ namespace RushRevenueLauncher
             browse.Click += Browse;
             StyleButton(openFolder, "Open folder", 32, 195, 120, 30, false);
             StyleButton(credits, "Credits", 164, 195, 97, 30, false);
-            credits.Click += (sender, e) => PackageCredits.Browse(this, installPath.Text);
-            openFolder.Click += (sender, e) => { if (Directory.Exists(installPath.Text)) Process.Start("explorer.exe", "\"" + installPath.Text + "\""); };
+            credits.Click += (sender, e) => { StopCountdown(); PackageCredits.Browse(this, installPath.Text); };
+            openFolder.Click += (sender, e) => {
+                StopCountdown();
+                if (Directory.Exists(installPath.Text)) Process.Start("explorer.exe", "\"" + installPath.Text + "\"");
+            };
             StyleButton(scan, "Full file scan", 430, 195, 148, 30, false);
             scan.Click += async (sender, e) => await StartClient(true, false);
             autoPlay.Text = "Launch automatically on open";
@@ -427,16 +434,24 @@ namespace RushRevenueLauncher
             progress.SetBounds(32, 363, 374, 7);
             progress.Style = ProgressBarStyle.Marquee;
             StyleButton(play, "Install & play", 430, 311, 148, 59, true);
-            play.Click += async (sender, e) => await StartClient(false, false);
+            play.Click += async (sender, e) => await StartClient(false, launchTimer.Enabled);
+            Disposed += (sender, e) => launchTimer.Dispose();
             Controls.AddRange(new Control[] { header, subtitle, divider, location, installPath, browse, openFolder, desktopShortcut, credits, scan, autoPlay, hint, status, progress, play });
             if (preview) {
                 scan.Enabled = credits.Enabled = openFolder.Enabled = false;
                 progress.Style = ProgressBarStyle.Blocks;
                 status.Text = "Choose an installation folder to get started.";
             } else {
+                cancelLaunch = new Button { Visible = false };
+                StyleButton(cancelLaunch, "Cancel", 294, 317, 112, 36, false);
+                cancelLaunch.Click += (sender, e) => StopCountdown();
+                Controls.Add(cancelLaunch);
+                launchTimer.Tick += CountdownTick;
                 UpdateControls();
                 Shown += async (sender, e) => await CheckShell();
-                installPath.TextChanged += (sender, e) => UpdateControls();
+                installPath.MouseDown += (sender, e) => StopCountdown();
+                installPath.TextChanged += (sender, e) => { StopCountdown(); UpdateControls(); };
+                desktopShortcut.CheckedChanged += (sender, e) => StopCountdown();
                 FormClosing += ClosingLauncher;
             }
         }
@@ -472,6 +487,7 @@ namespace RushRevenueLauncher
 
         void SaveAutoPlay(object sender, EventArgs e)
         {
+            StopCountdown();
             try {
                 Directory.CreateDirectory(Program.AppDirectory);
                 File.WriteAllText(autoPlayFile, autoPlay.Checked ? "1" : "0");
@@ -587,17 +603,55 @@ namespace RushRevenueLauncher
             }
 
             checking = false;
+            progress.Style = ProgressBarStyle.Blocks;
+            UpdateControls();
             bool canRepair;
             if (savedPath != null && InstalledBuild(savedPath, out canRepair) != null) {
                 try { InstallShell(savedPath, false); }
                 catch (Exception) { status.Text = "Settings shortcut unavailable. Hold Shift to open settings."; }
                 if (!settingsOnly && autoPlay.Checked) {
-                    await StartClient(false, true);
-                    return;
+                    cancelLaunch.Visible = true;
+                    CancelButton = cancelLaunch;
+                    status.Width = cancelLaunch.Left - status.Left - 10;
+                    ShowCountdown(LaunchDelayMs);
+                    countdown.Restart();
+                    launchTimer.Start();
                 }
             }
-            progress.Style = ProgressBarStyle.Blocks;
-            UpdateControls();
+        }
+
+        void ShowCountdown(int remainingMs)
+        {
+            int seconds = (remainingMs + 999) / 1000;
+            status.Text = "Starting in " + seconds + (seconds == 1 ? " second" : " seconds") +
+                Environment.NewLine + "Press Play to start now.";
+            progress.Value = remainingMs * 100 / LaunchDelayMs;
+        }
+
+        void StopCountdown()
+        {
+            if (!launchTimer.Enabled) return;
+            launchTimer.Stop();
+            countdown.Reset();
+            CancelButton = null;
+            cancelLaunch.Visible = false;
+            status.Width = progress.Width;
+            status.Text = "Automatic start canceled. Press Play when ready.";
+            progress.Value = 0;
+        }
+
+        async void CountdownTick(object sender, EventArgs e)
+        {
+            if (!launchTimer.Enabled || closing || IsDisposed) return;
+            long remaining = LaunchDelayMs - countdown.ElapsedMilliseconds;
+            if (remaining > 0) { ShowCountdown((int)remaining); return; }
+            bool canRepair;
+            if (!autoPlay.Checked || InstalledBuild(savedPath, out canRepair) == null) {
+                StopCountdown();
+                UpdateControls();
+                return;
+            }
+            await StartClient(false, true);
         }
 
         void ClosingLauncher(object sender, FormClosingEventArgs e)
@@ -607,11 +661,13 @@ namespace RushRevenueLauncher
                 status.Text = "Please wait for the update or scan to finish before closing.";
                 return;
             }
+            StopCountdown();
             closing = true;
         }
 
         void Browse(object sender, EventArgs e)
         {
+            StopCountdown();
             using (var dialog = new FolderBrowserDialog { Description = "Choose the Rush & Revenue installation folder", SelectedPath = Directory.Exists(installPath.Text) ? installPath.Text : Program.DefaultGameDirectory, ShowNewFolderButton = true })
                 if (dialog.ShowDialog(this) == DialogResult.OK) installPath.Text = dialog.SelectedPath;
         }
@@ -619,6 +675,7 @@ namespace RushRevenueLauncher
         async Task StartClient(bool scanOnly, bool automatic)
         {
             if (checking || busy || closing) return;
+            StopCountdown();
             busy = true;
             int current = ++attempt;
             UpdateControls();

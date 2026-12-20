@@ -23,7 +23,7 @@ test("Windows client launch, settings, full scan and retry", {skip: process.plat
     "/reference:System.Windows.Forms.dll", "/reference:System.Drawing.dll", "/reference:System.Web.Extensions.dll",
     "/reference:Microsoft.CSharp.dll", "/out:" + exe, fixture, resolve("tools/three/PackageCredits.cs")], options);
   assert.equal(compile.status, 0, compile.error?.message || compile.stdout + compile.stderr);
-  const run = spawnSync(exe, ["--harness"], options);
+  const run = spawnSync(exe, ["--harness"], {...options, timeout: 60000});
   const error = join(root, "failure.txt");
   assert.equal(run.status, 0, existsSync(error) ? readFileSync(error, "utf8") : run.error?.message);
 });
@@ -65,7 +65,7 @@ const harness = String.raw`
         static void Wait(Func<bool> done, string message) {
             var timer = Stopwatch.StartNew();
             while (!done()) {
-                Check(timer.ElapsedMilliseconds < 5000, message);
+                Check(timer.ElapsedMilliseconds < 15000, message);
                 Application.DoEvents();
                 System.Threading.Thread.Sleep(10);
             }
@@ -88,6 +88,11 @@ const harness = String.raw`
         }
         static void Ready(Form form) {
             Wait(() => Button(form, "play").Enabled, "Launcher did not become ready.");
+        }
+        static void Countdown(Form form) {
+            Ready(form);
+            Check(Status(form, "Starting in 5 seconds") && form.CancelButton == Button(form, "Cancel"), "No five-second countdown.");
+            Check(Button(form, "play").Enabled && Button(form, "scan").Enabled, "Actions disabled while counting down.");
         }
 
         static void Exercise() {
@@ -125,8 +130,14 @@ const harness = String.raw`
             File.WriteAllText(shell, "old");
             var unchanged = new DateTime(2015, 1, 1, 0, 0, 0, DateTimeKind.Utc);
             foreach (string path in new[] { desktop, play, saved }) File.SetLastWriteTimeUtc(path, unchanged);
+            var elapsed = Stopwatch.StartNew();
             using (var auto = Open()) {
+                Countdown(auto);
+                Check(File.ReadAllText("actions") == "P", "Automatic launch started too early.");
+                Wait(() => !Status(auto, "Starting in 5 seconds"), "Countdown did not advance.");
+                Check(Status(auto, "Starting in ") && File.ReadAllText("actions") == "P", "Countdown lost its next tick.");
                 Wait(() => auto.IsDisposed, "A successful automatic session should close.");
+                Check(elapsed.ElapsedMilliseconds >= 5000, "Automatic launch skipped the countdown.");
                 Check(File.ReadAllText("actions") == "PP", "Auto launch did not enter play mode.");
             }
             Check(File.Exists(menu) && File.ReadAllBytes(shell).SequenceEqual(File.ReadAllBytes(Application.ExecutablePath)), "Existing installation did not gain the updated launcher.");
@@ -136,7 +147,7 @@ const harness = String.raw`
             File.SetLastWriteTimeUtc(menu, unchanged);
             using (var options = Open(true)) {
                 Ready(options);
-                Check(Button(options, "Credits").Enabled && File.ReadAllText("actions") == "PP", "Settings should not launch the game.");
+                Check(options.CancelButton == null && Button(options, "Credits").Enabled && File.ReadAllText("actions") == "PP", "Settings should not launch the game.");
                 foreach (string path in new[] { desktop, play, saved, menu })
                     Check(File.GetLastWriteTimeUtc(path) == unchanged, "Automatic start rewrote " + path);
                 var toggle = options.Controls.OfType<CheckBox>().Single(c => c.Text.Contains("automatically"));
@@ -153,7 +164,7 @@ const harness = String.raw`
             }
             using (var optedOut = Open()) {
                 Ready(optedOut);
-                Check(File.ReadAllText("actions") == "PPS", "The auto launch opt-out was lost.");
+                Check(optedOut.CancelButton == null && File.ReadAllText("actions") == "PPS", "The auto launch opt-out was lost.");
                 File.WriteAllText("fail", "");
                 Raise(Button(optedOut, "scan"), "OnClick");
                 Ready(optedOut);
@@ -164,9 +175,47 @@ const harness = String.raw`
                 Check(File.ReadAllText("actions") == "PPSSP" && Status(optedOut, "play again"), "Manual Play after scan failed.");
                 Raise(optedOut.Controls.OfType<CheckBox>().Single(c => c.Text.Contains("automatically")), "OnClick");
             }
+            using (var cancel = Open()) {
+                Countdown(cancel);
+                Raise(Button(cancel, "Cancel"), "OnClick");
+                Check(cancel.CancelButton == null && Status(cancel, "canceled") && !cancel.IsDisposed, "Cancel must stay in the launcher.");
+            }
+            using (var changed = Open()) {
+                Countdown(changed);
+                changed.Controls.OfType<TextBox>().Single().Text += " different";
+                Check(changed.CancelButton == null && Button(changed, "play").Text == "Install & play", "Editing the folder left auto launch armed.");
+            }
+            using (var toggled = Open()) {
+                Countdown(toggled);
+                var opt = toggled.Controls.OfType<CheckBox>().Single(c => c.Text.Contains("automatically"));
+                Raise(opt, "OnClick");
+                Check(toggled.CancelButton == null && !opt.Checked, "Disabling automatic launch did not stop the timer.");
+                Raise(opt, "OnClick");
+                Check(toggled.CancelButton == null && opt.Checked, "Re-enabling must apply to the next launch.");
+            }
+            using (var closed = Open()) {
+                Countdown(closed);
+                closed.Close();
+                Check(closed.IsDisposed, "Closing during the countdown must be safe.");
+            }
+            using (var repair = Open()) {
+                Countdown(repair);
+                Raise(Button(repair, "scan"), "OnClick");
+                Ready(repair);
+                Check(repair.CancelButton == null && File.ReadAllText("actions") == "PPSSPS", "Repair did not replace automatic launch.");
+            }
+            using (var skip = Open()) {
+                Countdown(skip);
+                Raise(Button(skip, "play"), "OnClick");
+                Check(skip.CancelButton == null && !Button(skip, "play").Enabled, "Play did not immediately begin the update.");
+                Wait(() => skip.IsDisposed, "Play did not start the client during countdown.");
+                Check(File.ReadAllText("actions") == "PPSSPSP", "Play during countdown started more than one session.");
+            }
             File.WriteAllText("fail", "");
             using (var failed = Open()) {
-                Ready(failed);
+                Countdown(failed);
+                Wait(() => Status(failed, "error"), "Timed automatic launch did not report errors.");
+                Check(File.ReadAllText("actions") == "PPSSPSPP", "A canceled countdown launched the game later.");
                 Check(Status(failed, "error") && Button(failed, "scan").Enabled, "Failed auto start must offer repair and retry.");
                 File.Delete("fail");
                 File.WriteAllText("hold", "");
