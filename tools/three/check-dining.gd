@@ -155,6 +155,28 @@ func run() -> void:
 		fail("Expected server presence, glass, plate, sip hand and sleeve")
 		return
 	var guest=room.guest_view
+	var replace_menu:bool=panel.raised and panel.available
+	if replace_menu:panel.toggle_book()
+	var phone_key:=InputEventKey.new()
+	phone_key.keycode=KEY_P
+	phone_key.pressed=true
+	root.push_input(phone_key,true)
+	await process_frame
+	if not is_instance_valid(screen.directory_view):return fail("Phone unavailable at the table (owned %s, menu %s, dialog %s)"%[screen.bootstrap.character.phone,panel.raised,screen.floor_dialog_open()])
+	var phone=screen.directory_view
+	while phone.busy:await process_frame
+	phone.apps.open("camera")
+	var seq:int=room.motion.sequence
+	var yaw:float=guest.yaw
+	phone.apps.turn=Vector2(36,0)
+	Input.action_press("move_up")
+	await create_timer(.12).timeout
+	Input.action_release("move_up")
+	if guest.yaw>=yaw or room.motion.sequence!=seq or not guest.seated:return fail("Seated camera must turn in place")
+	phone.close()
+	guest.key_input(KEY_HOME)
+	await process_frame
+	if replace_menu and not panel.raised:panel.toggle_book()
 	guest.key_input(KEY_R)
 	if not guest.attention.wheel.visible:return fail("Call wheel did not open")
 	await capture("dining-wave.png")

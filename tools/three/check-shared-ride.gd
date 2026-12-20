@@ -9,9 +9,11 @@ class TestGame extends Node:
 	var directory_view
 	var directory_channel:=""
 	var directory_resume:Callable
-	func read_local(channel:String,resume:Callable,_employer:={},_lens=null) -> void:
+	var phone_input:Callable
+	func read_local(channel:String,resume:Callable,_employer:={},_lens=null,camera_controls:=Callable()) -> void:
 		directory_channel=channel
 		directory_resume=resume
+		phone_input=camera_controls
 
 func client(driver:bool) -> TestGame:
 	var game:=TestGame.new()
@@ -104,6 +106,9 @@ func direct_ride(host:TestGame,visitor:TestGame) -> void:
 	if not await until(func():return b.ride.packet.speed==10.,"moving seat"):return
 	press(foot,KEY_P)
 	check(visitor.directory_channel=="phone" and foot.frozen,"passenger phone")
+	var orbit:=foot.orbit
+	visitor.phone_input.call(Vector2(35.,6.),Vector2.UP,.1)
+	check(foot.orbit<orbit and foot.driving and b.ride.rider,"phone can turn without stepping out")
 	foot._process(.25)
 	check(foot.position_2d.y<0.,"phone follows the moving car")
 	visitor.directory_resume.call()
@@ -132,6 +137,14 @@ func direct_ride(host:TestGame,visitor:TestGame) -> void:
 		await process_frame
 	check(not foot.pending_exit and foot.walkable(foot.position_2d),"unobstructed garage exit")
 	check(foot.parking==personal,"ride never overwrites the passenger’s parking")
+	press(foot,KEY_P)
+	var start:=foot.position_2d
+	var yaw:=foot.yaw
+	for direction:Vector2 in [Vector2.UP,Vector2.DOWN,Vector2.LEFT,Vector2.RIGHT]:
+		visitor.phone_input.call(Vector2(24.,8.),direction,.08)
+		if start.distance_to(foot.position_2d)>.08:break
+	check(start!=foot.position_2d and foot.walkable(foot.position_2d) and foot.yaw!=yaw,"on foot camera walk")
+	visitor.directory_resume.call()
 
 func district(host:TestGame,visitor:TestGame) -> void:
 	var a=host.trip
@@ -209,6 +222,11 @@ func run() -> void:
 	check(rider.cockpit.passenger!=null and driver.cockpit.passenger!=null,"second body")
 	check(rider.cockpit.from_right and not driver.cockpit.from_right,"right-hand view")
 	push(a,"drive")
+	var stopped:=driver.position_2d
+	a.read_directory("phone")
+	host.phone_input.call(Vector2(10.,8.),Vector2.UP,.1)
+	check(driver.position_2d==stopped and driver.speed==0.,"camera input never drives a parked car")
+	host.directory_resume.call()
 	for view in [rider,driver]:
 		if view.blend:view.blend.kill()
 		view.veil.hide()

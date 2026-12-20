@@ -469,8 +469,8 @@ func eye_camera() -> void:
 	_update_shadows()
 	renderer.strokes.set_shader_parameter("key_direction",lens.basis.inverse()*sunlight.basis.z)
 
-func advance(delta:float) -> bool:
-	var direction:=Input.get_vector("move_left","move_right","move_up","move_down").rotated(-yaw)
+func advance(delta:float,walk:=Input.get_vector("move_left","move_right","move_up","move_down")) -> bool:
+	var direction:=walk.rotated(-yaw)
 	if motion.advance(direction,delta):eye_camera()
 	if direction.is_zero_approx():return false
 	# The motion model clamps the player's center just inside the building.

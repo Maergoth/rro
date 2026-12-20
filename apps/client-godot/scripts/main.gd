@@ -745,7 +745,9 @@ func _input(event: InputEvent) -> void:
 	# Handle the shortcut before a focused menu or list can consume it.
 	if not (event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_N,KEY_P]):return
 	if is_instance_valid(directory_view):return
-	if is_instance_valid(game_menu) or is_instance_valid(parlor) or not current_shift_id or presence_kind!="employee" or leaving_shift or is_instance_valid(shift_loading):return
+	if is_instance_valid(game_menu) or is_instance_valid(parlor) or not current_shift_id or leaving_shift or is_instance_valid(shift_loading):return
+	if presence_kind!="employee" and (event.keycode!=KEY_P or presence_kind!="guest"):return
+	if is_instance_valid(guest_orders) and guest_orders.get("raised"):return
 	if event.get_modifiers_mask():return
 	var focus:=get_viewport().gui_get_focus_owner()
 	if (focus is TextEdit or focus is LineEdit) and focus.editable:return
@@ -1191,8 +1193,8 @@ func play_parlor(object_id:String,sku:String) -> void:
 			if is_instance_valid(floor_view.floor_hud) and not floor_view.visits_blocked:floor_view.floor_hud._capture())
 	parlor.enter(self,{"shiftId":current_shift_id,"objectId":object_id,"sku":sku})
 
-func _blocking_panel_open() -> bool:
-	if is_instance_valid(directory_view):return true
+func _blocking_panel_open(ignore_directory:=false) -> bool:
+	if not ignore_directory and is_instance_valid(directory_view):return true
 	if is_instance_valid(game_menu) or is_instance_valid(parlor):return true
 	if is_instance_valid(shift_loading):return true
 	if is_instance_valid(guest_controls) and guest_controls.dining and guest_controls.card.visible:return true
@@ -1839,14 +1841,20 @@ func shift_phone() -> void:
 	send_movement(Vector2.ZERO)
 	current_floor.visits_blocked=true
 	if is_instance_valid(current_floor.floor_hud):current_floor.floor_hud._unlock()
-	read_local("phone",_put_phone_away,{},current_floor.iso.lens)
+	read_local("phone",_put_phone_away,{},current_floor.iso.lens,_phone_movement)
+
+func _phone_movement(turn:Vector2,walk:Vector2,dt:float) -> void:
+	if not is_instance_valid(current_floor) or leaving_shift:return
+	if _blocking_panel_open(true) or has_node("GuestRequests"):current_floor.stop_walking()
+	else:current_floor.photo_input(turn,walk,dt)
 
 func _put_phone_away() -> void:
 	if is_instance_valid(current_floor):current_floor.visits_blocked=_blocking_panel_open()
 
-func read_local(channel:String,resume:Callable,employer:Dictionary={},lens:Camera3D=null) -> void:
+func read_local(channel:String,resume:Callable,employer:Dictionary={},lens:Camera3D=null,camera_controls:=Callable()) -> void:
 	if is_instance_valid(directory_view):return
 	directory_view=preload("res://scripts/local_directory.gd").new()
+	directory_view.camera_controls=camera_controls
 	add_child(directory_view)
 	directory_view.setup(self,channel,resume,employer,lens)
 

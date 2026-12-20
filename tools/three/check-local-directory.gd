@@ -264,6 +264,64 @@ func use_item(id:String,from:Vector2,target_height:float) -> void:
 	check(room.interactions.current.get("definitionId","")==id,"line of sight to "+id)
 	room.click(true)
 
+func drag_camera(distance:Vector2) -> void:
+	var panel=game.directory_view
+	var center:Vector2=panel.apps.preview.get_global_rect().get_center()
+	var down:=InputEventMouseButton.new()
+	down.button_index=MOUSE_BUTTON_LEFT
+	down.pressed=true
+	down.button_mask=MOUSE_BUTTON_MASK_LEFT
+	down.position=panel.phone.to_screen(center)
+	down.global_position=down.position
+	root.push_input(down,true)
+	await process_frame
+	var motion:=InputEventMouseMotion.new()
+	motion.button_mask=MOUSE_BUTTON_MASK_LEFT
+	motion.position=panel.phone.to_screen(center+distance)
+	motion.global_position=motion.position
+	motion.relative=motion.position-down.position
+	root.push_input(motion,true)
+	await process_frame
+	down.pressed=false
+	down.button_mask=0
+	down.position=motion.position
+	down.global_position=down.position
+	root.push_input(down,true)
+	await process_frame
+
+func try_camera() -> void:
+	var panel=game.directory_view
+	if not await until(func():return panel.phone.lift==1.,"phone at eye level"):return
+	await tap("Camera")
+	check(panel.apps.framing(),"live preview")
+	var angle:float=room.view.yaw
+	var tilt:float=room.view.pitch
+	await drag_camera(Vector2(100,30))
+	check(absf(room.view.yaw-angle+.26)<.01 and room.view.pitch<tilt,"drag on projected view turns both axes")
+	check(not panel.apps.dragging,"camera drag released")
+	await tap("2×")
+	await drag_camera(Vector2(-100,-30))
+	check(absf(room.view.yaw-angle+.13)<.01,"zoom halves turning speed")
+	var start:Vector2=room.view.motion.position
+	Input.action_press("move_up")
+	await create_timer(.21).timeout
+	Input.action_release("move_up")
+	check(room.view.motion.position.distance_to(start)>.1,"walk with camera up")
+	check(not room.looking and panel.phone.visible,"camera retains pointer")
+	# Focus loss and a different app must stop WASD even if the key is held.
+	panel.apps.notification(NOTIFICATION_APPLICATION_FOCUS_OUT)
+	var stopped:Vector2=room.view.motion.position
+	Input.action_press("move_right")
+	await create_timer(.15).timeout
+	check(room.view.motion.position==stopped,"camera suspended on focus loss")
+	await tap("Groceries")
+	panel.apps.notification(NOTIFICATION_APPLICATION_FOCUS_IN)
+	await create_timer(.15).timeout
+	Input.action_release("move_right")
+	check(panel.tab=="food" and room.view.motion.position==stopped,"shopping blocks movement")
+	await tap("Camera")
+	check(panel.apps.framing() and panel.apps.zoom==1.,"reopen camera")
+
 func home_visit() -> void:
 	var request:={"action":"enter","ownerId":game.bootstrap.character.id}
 	game.api.post_json("/v1/housing/visits",request,func(ok,data,_status):
@@ -276,9 +334,9 @@ func home_visit() -> void:
 	check(kitchen.pantry.lots.size()==2,"stock at home")
 	room.read_local("phone")
 	await until(func():return not game.directory_view.busy,"phone from kitchen")
+	await try_camera()
 	if DisplayServer.get_name()!="headless":
 		await create_timer(.48).timeout
-		await choose("Camera")
 		await shot("camera-preview")
 		await choose("1.5")
 		await choose("Take photo")

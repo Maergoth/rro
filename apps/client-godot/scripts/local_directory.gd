@@ -26,6 +26,7 @@ var phone
 var apps
 var at_work:=false
 var lens:Camera3D
+var camera_controls:Callable
 var market
 var market_bounds
 var prior_status:Label
@@ -90,6 +91,7 @@ func _input(event:InputEvent) -> void:
 
 func close() -> void:
 	if busy or is_queued_for_deletion():return
+	if apps:apps.stop_camera()
 	game.directory_view=null
 	queue_free()
 	if done.is_valid():done.call()
@@ -131,6 +133,7 @@ func navigator() -> void:
 	phone.refresh()
 
 func shell() -> void:
+	if apps:apps.stop_camera()
 	if page:
 		page.hide()
 		page.queue_free()

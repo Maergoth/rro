@@ -29,6 +29,7 @@ try{
     });
     const { account: guest, sessionToken } = create("Avery");
     const id = guest.characterId;
+    db.prepare("INSERT INTO households(character_id,phone,provisions) VALUES(?,1,?)").run(id,JSON.stringify({lots:[]}));
     train(db, registry, id, {
       starter: true, points: 1, strengths: ["intellect", "intellect", "luck", "intellect", "intellect"],
       skills: ["chef-expo-1"],

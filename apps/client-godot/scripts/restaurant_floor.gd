@@ -260,11 +260,26 @@ func _share_look() -> void:
 
 func _process(delta: float) -> void:
 	if build_mode or visits_blocked or not local_actor:return
+	var direction := Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	if is_instance_valid(floor_hud) and floor_hud.input_blocked():direction=Vector2.ZERO
+	_walk(direction,delta)
+
+# The raised phone owns clicks. Only its live viewfinder may send movement
+# through the normal prediction, collision and input sampling path.
+func photo_input(turn:Vector2,direction:Vector2,delta:float) -> void:
+	if delta<=0. or build_mode or not is_processing() or not local_actor or not is_visible_in_tree():
+		stop_walking()
+		return
+	if turn:
+		if is_instance_valid(guest_view):guest_view._turn(-turn.x*.004,-turn.y*.004)
+		elif is_instance_valid(floor_hud):floor_hud.turn_view(turn)
+	_walk(direction,delta)
+
+func _walk(direction:Vector2,delta:float) -> void:
 	if first_person and is_instance_valid(iso):_share_look()
 	if is_instance_valid(floor_hud) and floor_hud.staff_table:return
 	if (local_actor.get("kind")=="guest" or is_instance_valid(guest_view)) and not local_actor.get("awayFromTable",false):return
-	var direction := Input.get_vector("move_left", "move_right", "move_up", "move_down")
-	if Time.get_ticks_msec()<down_until or (is_instance_valid(floor_hud) and floor_hud.input_blocked()):direction=Vector2.ZERO
+	if Time.get_ticks_msec()<down_until:direction=Vector2.ZERO
 	direction=direction.rotated(-look_yaw)
 	if direction.length()<=.05:direction=Vector2.ZERO
 	step_time+=minf(.1,delta)
@@ -290,10 +305,13 @@ func show_prediction(direction: Vector2) -> void:
 		iso.predict(local_id,motion.position,direction)
 	else:queue_redraw()
 
-func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and not build_mode and last_sent_direction != Vector2.ZERO:
+func stop_walking() -> void:
+	if last_sent_direction != Vector2.ZERO:
 		movement_input.emit(Vector2.ZERO)
 		last_sent_direction = Vector2.ZERO
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and not build_mode:stop_walking()
 
 func _exit_tree() -> void:
 	last_sent_direction=Vector2.ZERO

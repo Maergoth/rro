@@ -43,6 +43,7 @@ try {
   const {account,sessionToken}=signup(db,reg,{
     username:"fixture_menu",displayName:"Reese",email:"reese@example.invalid",password:randomUUID()+"Z9!"});
   const id=account.characterId;
+  db.prepare("INSERT INTO households(character_id,phone,provisions) VALUES(?,1,?)").run(id,JSON.stringify({lots:[]}));
   train(db,reg,id,{starter:true,points:1,strengths:["intellect","intellect","luck","intellect","intellect"],
     skills:["chef-expo-1"]});
   buyStartingCar(db,reg,id,{bike:true});

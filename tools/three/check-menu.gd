@@ -257,6 +257,30 @@ func leave_seat() -> bool:
 	hud._staff_seat()
 	return await ready_for(func():return not hud.seat_request and not hud.staff_table and game.latest_snapshot.trainingTables.is_empty(),"return table to service")
 
+func camera_walk() -> bool:
+	if not await ready_for(func():return not game.floor_dialog_open(),"clear floor for camera"):return false
+	var room=game.current_floor
+	var walk=room.motion
+	var start:int=walk.confirmed
+	var yaw:float=room.look_yaw
+	game.shift_phone()
+	if not await ready_for(func():return game.directory_view and not game.directory_view.busy,"phone on duty"):return false
+	var panel=game.directory_view
+	panel.apps.open("camera")
+	panel.apps.turn=Vector2(45,12)
+	Input.action_press("move_left")
+	await create_timer(.21).timeout
+	panel.apps.open("games")
+	Input.action_release("move_left")
+	assert(room.look_yaw<yaw and room.last_sent_direction==Vector2.ZERO)
+	if not await ready_for(func():return walk.confirmed>start and walk.pending.is_empty(),"camera movement acknowledged"):return false
+	assert(room.visits_blocked)
+	panel.close()
+	await process_frame
+	assert(not room.visits_blocked)
+	print("Phone camera walk and stop acknowledged on the restaurant floor.")
+	return true
+
 func run() -> void:
 	game=load("res://scripts/main.gd").new()
 	root.add_child(game)
@@ -488,6 +512,7 @@ func run() -> void:
 	game.staff_hub.drills.back.pressed.emit()
 	await process_frame
 	if not await leave_seat():return
+	if not await camera_walk():return
 	if OS.get_environment("RRO_CHECK_GEAR")=="1":
 		if not await ready_for(func():return not is_instance_valid(game.staff_hub),"leave preview"):return
 		game.request_leave_shift()

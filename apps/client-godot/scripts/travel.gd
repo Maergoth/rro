@@ -113,7 +113,7 @@ func read_directory(channel:String,employer:Dictionary={}) -> void:
 	street.frozen=true
 	street.release()
 	street.hud.hide()
-	game.read_local(channel,resume_directory,employer,street.lens)
+	game.read_local(channel,resume_directory,employer,street.lens,street.photo_input)
 
 func shop_homes() -> void:
 	if leaving or loading or not is_instance_valid(choice) or not choice.visible:return

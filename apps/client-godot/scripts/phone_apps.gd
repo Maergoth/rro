@@ -25,6 +25,10 @@ var list:Control
 var next_draw:=0
 var draft:=""
 var zoom:=1.
+var dragging:=false
+var turn:=Vector2.ZERO
+var controlling:=false
+var focused:=true
 
 func _nonce() -> String:
 	return "%d-%d"%[Time.get_ticks_usec(),randi()]
@@ -82,16 +86,52 @@ func _request(body:Dictionary,cb:Callable,passive:=false) -> void:
 			host.notice.text=data.get("error",{}).get("message","Couldn’t connect. Try again.")
 		host.phone.refresh(),true)
 
-func _process(_dt:float) -> void:
-	if not is_instance_valid(host) or not host.phone.visible:return
+func _process(dt:float) -> void:
+	if not is_instance_valid(host):return
+	if not host.phone.visible:
+		if controlling:stop_camera()
+		return
 	var now:=Time.get_ticks_msec()
 	if host.tab=="people" and not host.busy and not loading and now>next_poll:
 		next_poll=now+(3500 if contact else 15000)
 		if contact:_request({"action":"thread","peer":contact.id},_messages,true)
 		else:_request({"action":"people"},_show_people,true)
-	elif host.tab=="camera" and not shot and now>next_draw:
-		next_draw=now+85
-		host.phone.refresh()
+	if framing():
+		var movement:=Input.get_vector("move_left","move_right","move_up","move_down")
+		if host.camera_controls.is_valid():
+			controlling=true
+			host.camera_controls.call(turn,movement,minf(dt,.12))
+		if now>=next_draw or turn or movement:
+			next_draw=now+85
+			host.phone.refresh()
+		turn=Vector2.ZERO
+	elif controlling or dragging or turn:stop_camera()
+
+func framing() -> bool:
+	return focused and host.tab=="camera" and not shot and not host.busy and not host.is_queued_for_deletion() \
+		and is_instance_valid(host.lens) and is_instance_valid(preview) and preview.is_visible_in_tree() \
+		and host.phone.is_visible_in_tree() and not host.phone.is_editing() and not is_instance_valid(host.studio) \
+		and not is_instance_valid(host.market) and not is_instance_valid(host.game.get("game_menu"))
+
+func stop_camera() -> void:
+	dragging=false
+	turn=Vector2.ZERO
+	if controlling and host.camera_controls.is_valid():host.camera_controls.call(Vector2.ZERO,Vector2.ZERO,0.)
+	controlling=false
+
+func _notification(what:int) -> void:
+	if what==NOTIFICATION_APPLICATION_FOCUS_OUT:
+		focused=false
+		stop_camera()
+	elif what==NOTIFICATION_APPLICATION_FOCUS_IN:focused=true
+
+func _aim(event:InputEvent) -> void:
+	if not framing():return
+	if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT:
+		dragging=event.pressed
+	elif dragging and event is InputEventMouseMotion:
+		dragging=bool(event.button_mask&MOUSE_BUTTON_MASK_LEFT)
+		if dragging:turn+=event.relative/zoom
 
 func _field(area:Rect2,hint:String,limit:int) -> LineEdit:
 	var field:=LineEdit.new()
@@ -235,8 +275,12 @@ func _camera() -> void:
 		return
 	preview=_frame()
 	preview.clip_contents=true
+	preview.mouse_filter=Control.MOUSE_FILTER_STOP
+	preview.mouse_default_cursor_shape=Control.CURSOR_DRAG
+	preview.gui_input.connect(_aim)
 	zoom=1.
 	var scene:=TextureRect.new()
+	scene.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	scene.texture=host.lens.get_viewport().get_texture()
 	scene.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
 	scene.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
@@ -248,7 +292,7 @@ func _camera() -> void:
 			scene.position=(preview.size-scene.size)*.5
 			host.phone.refresh())
 	host.action(host.page,Rect2(581,599,296,59),"Take photo",_capture,true,21)
-	host.notice.text="Only your world view is captured. Review your photo before sharing it."
+	host.notice.text="Drag to look around   ·   WASD to walk on foot   ·   Review before sharing"
 
 func _capture() -> void:
 	if not is_instance_valid(host.lens):return

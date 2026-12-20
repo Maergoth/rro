@@ -1757,6 +1757,10 @@ func _dialog_open() -> bool:
 func input_blocked() -> bool:
 	return seat_request or is_instance_valid(picker) or _menu_open() or _dialog_open() or _reviewing()
 
+func turn_view(turn:Vector2) -> void:
+	room.look_yaw-=turn.x*look_speed
+	room.look_pitch=clampf(room.look_pitch-turn.y*look_speed,-1.35,1.23)
+
 func _reviewing() -> bool:
 	var note=game.get("visit_note")
 	return is_instance_valid(note) and note.visible and note.reading.has("taskId")
@@ -1948,8 +1952,7 @@ func _input(event:InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventMouseMotion:
-		room.look_yaw-=event.relative.x*look_speed
-		room.look_pitch=clampf(room.look_pitch-event.relative.y*look_speed,-1.35,1.23)
+		turn_view(event.relative)
 	elif event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT:
 		if focus.get("key")=="light-switch":_start_dimmer()
 		else:_interact()

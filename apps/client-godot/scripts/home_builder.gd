@@ -128,7 +128,17 @@ func read_local(channel:String) -> void:
 	game.read_local(channel,func():
 		if not guest:interactions.update_pantry()
 		hud.show()
-		capture(),{},view.lens)
+		capture(),{},view.lens,photo_input)
+
+func photo_input(turn:Vector2,walk:Vector2,dt:float) -> void:
+	if not view.eye_view or pending or building or is_instance_valid(dialog) or not is_visible_in_tree():return
+	if turn:view.look(turn)
+	if interactions.seated:
+		if not walk:return
+		interactions.stand()
+	if view.advance(dt,walk) and owner_id:
+		game.directory_view.close()
+		exit_to_street()
 
 func header() -> void:
 	var head:=UI.block(hud,Rect2(0,0,1600,83),INK)

@@ -621,6 +621,30 @@ func walk(input:Vector2,dt:float) -> void:
 	if walkable(position_2d+Vector2(step.x,0.)):position_2d.x+=step.x
 	if walkable(position_2d+Vector2(0.,step.y)):position_2d.y+=step.y
 
+func turn_view(turn:Vector2) -> void:
+	if driving:
+		orbit=clampf(orbit-turn.x*.003,-1.63,1.63)
+		orbit_delay=1.24
+		pitch=clampf(pitch-turn.y*.0025,-1.27,.66)
+	else:
+		yaw=wrapf(yaw-turn.x*.0026,-PI,PI)
+		pitch=clampf(pitch-turn.y*.0025,-1.23,1.18)
+
+func photo_input(turn:Vector2,movement:Vector2,dt:float) -> void:
+	if not frozen or not focused or not is_visible_in_tree() or pending_exit or arrival or choosing:return
+	if turn:turn_view(turn)
+	# Passengers already follow the driver. A parked driver may look but
+	# typing and walking keys on the phone must never operate the vehicle.
+	if ride and ride.rider:return
+	if not driving:
+		stream()
+		var remaining:=dt
+		while movement and remaining>0.:
+			var step:=minf(remaining,1./90.)
+			walk(movement,step)
+			remaining-=step
+	if turn or (not driving and movement):update_camera(dt)
+
 func legal_pose(p:Vector2,angle:float) -> bool:
 	# Check the front, axles and tail against both roads at a corner.
 	var dir:=forward(angle)
@@ -1133,13 +1157,7 @@ func _input(event:InputEvent) -> void:
 	if frozen or pending_exit or choosing or not focused or not is_visible_in_tree() or editing_text():return
 	if event is InputEventMouseMotion and not hud.map_open:
 		if Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED:return
-		if driving:
-			orbit=clampf(orbit-event.relative.x*.003,-1.63,1.63)
-			orbit_delay=1.24
-			pitch=clampf(pitch-event.relative.y*.0025,-1.27,.66)
-		else:
-			yaw=wrapf(yaw-event.relative.x*.0026,-PI,PI)
-			pitch=clampf(pitch-event.relative.y*.0025,-1.23,1.18)
+		turn_view(event.relative)
 	elif event is InputEventMouseButton and not hud.map_open and event.pressed and event.button_index==MOUSE_BUTTON_LEFT:
 		if Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED:capture()
 		elif not arrival:
