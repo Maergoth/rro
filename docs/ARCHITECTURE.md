@@ -228,7 +228,9 @@ Dependencies point inward from runtime adapters toward domain code and stable da
 
 ## Verification and release
 
-`npm run verify` regenerates data and backlog outputs, validates game data and artwork coverage, runs GDScript checks, builds the TypeScript server and executes the Node test suite. [CI](../.github/workflows/ci.yml) also checks generated files and imports Godot on Linux and Windows. Promote verified changes from `develop` through `test` to `master`. The [Windows playtest workflow](../.github/workflows/playtest-windows.yml) packages and smoke-tests both clients and the separate server on gameplay updates to `master`.
+`npm run verify` regenerates data and backlog outputs, validates game data and artwork coverage, runs GDScript checks, builds the TypeScript server and executes the Node test suite. [CI](../.github/workflows/ci.yml) also checks generated files and imports Godot on Linux and Windows.
+
+Promote verified changes from `develop` through `test` to `master`. Pushes of the same commit queue together. A promotion can reuse a successful CI push from these branches only when GitHub reports both platform jobs passed on that exact SHA. The run summary links to the original checks. Missing evidence, a failed run or a new SHA triggers fresh validation. Pull requests and feature branches run their own checks. To force a fresh matrix, select **Actions → CI → Run workflow** and choose a branch. The [Windows playtest workflow](../.github/workflows/playtest-windows.yml) still builds and smoke-tests both clients and the server on gameplay updates to `master`.
 
 The local release script refuses to label client source as a runnable game. If a real Godot export is absent, it emits `RRO-Godot-Client-Source-…zip`; only a present export produces `RRO-Game-Client-…zip`.
 

@@ -2,13 +2,47 @@ name: CI
 
 on:
   push:
+    branches: ['**']
   pull_request:
+  workflow_dispatch:
+
+# Promotions can arrive a few seconds apart. Let the first run finish so
+# the next one can use its result. Different commits can still run in parallel.
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.sha }}
+  queue: max
 
 permissions:
   contents: read
 
 jobs:
+  prior:
+    name: Check previous verification
+    if: >-
+      github.event_name == 'push' && !github.event.deleted && github.run_attempt == 1 &&
+      (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/test' || github.ref == 'refs/heads/master')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      verified: ${{ steps.lookup.outputs.verified }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /.github/ci/
+      - id: lookup
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/ci/prior-verification.mjs
+
   verify:
+    needs: prior
+    if: >-
+      !cancelled() && !github.event.deleted &&
+      (needs.prior.result != 'success' || needs.prior.outputs.verified != 'true')
     name: Verify (${{ matrix.os }})
     strategy:
       fail-fast: false
@@ -16,8 +50,10 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
