@@ -1,4 +1,5 @@
 import {barRecipe} from "./bar-stock.js";
+import {ACTIVITY,type ActivityId} from "./content-bindings.js";
 import {createHash} from "node:crypto";
 import {type restaurantMenu,starters,desserts,drinks} from "./menu.js";
 
@@ -96,37 +97,37 @@ export function planVisit(id:string,menu:Menu,main:string,drink:string,remaining
 }
 type Plan=ReturnType<typeof planVisit>;
 type Ctx=Record<string,unknown>;
-type Step={next:string,data:Ctx};
+type Step={next:ActivityId,data:Ctx};
 
 // Extra orders rejoin the regular kitchen, or go straight to the cold
 // pass. Only the first drink and the main use the ordinary chain.
 export function nextCourse(plan:Plan,activity:string,c:Ctx,elapsed:number):Step|undefined{
   const ask=(part:Part,item:string,delay=0,after=false):Step=>({
-    next:"server-seat-order",data:{part,item,after,pauseMs:delay,quantity:1}
+    next:ACTIVITY.SERVER_SEAT_ORDER,data:{part,item,after,pauseMs:delay,quantity:1}
   });
-  const check=(pause=240_000):Step=>({next:"server-split-payment",
+  const check=(pause=240_000):Step=>({next:ACTIVITY.SERVER_SPLIT_PAYMENT,
     data:{pauseMs:Math.min(pause,Math.max(0,VISIT_LIMIT_MS-2*minute-elapsed))}});
-  if(activity==="server-beverage-discovery"){
-    if(c.part==="refill")return c.after?check(plan.pace?.lastDrinkMs):{next:"server-two-bite-check",data:{mainServedAt:c.mainServedAt}};
+  if(activity===ACTIVITY.SERVER_BEVERAGE_DISCOVERY){
+    if(c.part==="refill")return c.after?check(plan.pace?.lastDrinkMs):{next:ACTIVITY.SERVER_TWO_BITE_CHECK,data:{mainServedAt:c.mainServedAt}};
     if(plan.starter)return ask("starter",plan.starter,TABLE_PAUSE_MS);
   }
-  if(activity==="server-seat-order" && c.part==="refill")
-    return {next:"server-beverage-discovery",data:{part:c.part,drinkId:c.item,after:c.after,
+  if(activity===ACTIVITY.SERVER_SEAT_ORDER && c.part==="refill")
+    return {next:ACTIVITY.SERVER_BEVERAGE_DISCOVERY,data:{part:c.part,drinkId:c.item,after:c.after,
       refillSeat:c.refillSeat,repeatDrink:c.repeatDrink,mainServedAt:c.mainServedAt}};
-  if(activity==="server-seat-order" && (c.part==="starter" || c.part==="dessert")){
-    if(c.withEntree)return {next:"server-seat-order",data:{part:"main",pauseMs:0,course:2,courses:2,
+  if(activity===ACTIVITY.SERVER_SEAT_ORDER && (c.part==="starter" || c.part==="dessert")){
+    if(c.withEntree)return {next:ACTIVITY.SERVER_SEAT_ORDER,data:{part:"main",pauseMs:0,course:2,courses:2,
       tomato:false,pairedStarter:c.item}};
     if(c.item==="tomato")return;
     const dish=[...starters,...desserts].find(s=>s.id===c.item)!;
-    return {next:"chef-plate-inspection",data:{extra:c.item,part:c.part,quantity:1,course:c.part==="starter"?1:3,
+    return {next:ACTIVITY.CHEF_PLATE_INSPECTION,data:{extra:c.item,part:c.part,quantity:1,course:c.part==="starter"?1:3,
       tomato:false,orderedAt:Date.now(),targetSeconds:c.part==="starter"?480:360,stakesCents:dish.cents}};
   }
-  if(activity==="chef-plate-inspection" && c.extra)
-    return {next:"server-delivery-seat-match",data:{extra:c.extra,part:c.part,quantity:1,course:c.course,tomato:false,
+  if(activity===ACTIVITY.CHEF_PLATE_INSPECTION && c.extra)
+    return {next:ACTIVITY.SERVER_DELIVERY_SEAT_MATCH,data:{extra:c.extra,part:c.part,quantity:1,course:c.course,tomato:false,
       ...(c.withEntree?{withEntree:true,bundled:c.bundled}:{}),
       ...(c.recook?{recook:true,recookAt:c.recookAt}:{}),
       orderedAt:c.orderedAt,targetSeconds:c.targetSeconds,orderCents:c.stakesCents,stakesCents:c.stakesCents}};
-  if(activity==="server-delivery-seat-match"){
+  if(activity===ACTIVITY.SERVER_DELIVERY_SEAT_MATCH){
     if(c.part==="dessert"){
       const pause=plan.pace?.dessertMs;
       if(!plan.after || elapsed+(pause??0)>=VISIT_LIMIT_MS-5*minute)return check(pause);
@@ -135,14 +136,14 @@ export function nextCourse(plan:Plan,activity:string,c:Ctx,elapsed:number):Step|
       return request;
     }
     if(c.part==="starter" || c.tomato)
-      return {next:"server-seat-order",data:{part:"main",pauseMs:0,course:2,courses:2,tomato:false}};
+      return {next:ACTIVITY.SERVER_SEAT_ORDER,data:{part:"main",pauseMs:0,course:2,courses:2,tomato:false}};
     if(plan.refill && !plan.refillAsked && elapsed<VISIT_LIMIT_MS-5*minute){
       const request=ask("refill",plan.refill);
       request.data.mainServedAt=Date.now();
       return request;
     }
   }
-  if(activity==="server-dessert-check-read" && plan.dessert && elapsed<VISIT_LIMIT_MS-10*minute)return ask("dessert",plan.dessert);
+  if(activity===ACTIVITY.SERVER_DESSERT_CHECK_READ && plan.dessert && elapsed<VISIT_LIMIT_MS-10*minute)return ask("dessert",plan.dessert);
   return;
 }
 

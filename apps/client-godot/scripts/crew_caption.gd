@@ -8,6 +8,8 @@ var left:=0.
 var played:=""
 var voice:AudioStreamPlayer3D
 var handoffs:=preload("res://scripts/greeting_handoffs.gd").new()
+var handoffs_only:=false
+var lane:={"width":640.,"bottom":true,"inset":90.,"factor":1.}
 
 func _ready() -> void:
 	mouse_filter=MOUSE_FILTER_IGNORE
@@ -19,16 +21,25 @@ func _ready() -> void:
 	words.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	get_parent().resized.connect(_layout)
 
+func configure(bounds:Dictionary,only:bool) -> void:
+	lane=bounds
+	handoffs_only=only
+	if only and pending and not pending.has("partyId"):_end()
+	speaker.add_theme_font_size_override("font_size",roundi(15.*lane.factor))
+	words.add_theme_font_size_override("font_size",roundi(18.*lane.factor))
+	_layout()
+
 func _layout() -> void:
 	var area:Vector2=get_parent().size
-	var width:=minf(640.,area.x-40.)
+	var width:=minf(lane.width,maxf(40.,area.x-40.))
+	var header:=ceilf(26.*lane.factor)
 	speaker.position=Vector2(12,5)
-	speaker.size=Vector2(width-24.,26)
-	words.position=Vector2(14,30)
+	speaker.size=Vector2(width-24.,header)
+	words.position=Vector2(14,header+4.)
 	words.size=Vector2(width-28.,32.)
 	words.size.y=words.get_line_count()*words.get_line_height()+8.
-	size=Vector2(width,words.size.y+41.)
-	position=Vector2((area.x-width)*.5,area.y-size.y-90.).round()
+	size=Vector2(width,words.size.y+header+15.)
+	position=Vector2((area.x-width)*.5,area.y-size.y-lane.inset if lane.bottom else lane.inset).round()
 
 func _end() -> void:
 	hide()
@@ -44,7 +55,7 @@ func reset() -> void:
 func sync(s:Dictionary,player:="") -> void:
 	handoffs.sync(s,player)
 	if pending.has("partyId") and handoffs.pending.has(pending.partyId):return
-	var cue:Dictionary=s.get("crewRequest",{})
+	var cue:Dictionary={} if handoffs_only else s.get("crewRequest",{})
 	if not cue and handoffs.pending:cue=handoffs.pending.values().front()
 	if not cue:
 		if pending:_end()

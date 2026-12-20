@@ -1,6 +1,6 @@
 # Server trials, December 20
 
-**Local validation only.** The final 150-second run simulated 158 clients and 45 ms of delay in each direction. The 40 ms stall goal remains open. A multi-hour Internet run was deferred. These results do not establish how many players a particular laptop or remote server can sustain.
+**Local validation only.** The [last short retest](#alpha-2-follow-up) peaked below 40 ms. Earlier trials exceeded that target. The multi-hour Internet trial remains deferred. These measurements cannot predict a particular laptop’s player limit.
 
 ## Scope and reproduction
 
@@ -64,6 +64,43 @@ During another 180-second run the desktop also imported assets and ran graphics 
 The final run recorded 198,483,472 bytes outbound and 14,666,116 inbound at the application layer, roughly 1.32 MB/s out. This excludes Internet transport overhead. Server RSS peaked at 313 MiB, disk usage ended at 10,624,720 bytes and grew by 188,416 bytes. The client reported 15,680 HTTP calls at 124.55 ms p99, 80 reconnects at 234.44 ms p99 and 105 ms p99 snapshot age on normal sockets. The deliberately paused reader reached 4,267 ms p99. Socket buffers drained without skipping or superseding a snapshot. The 69.88 ms longest time to the final recipient includes scheduling gaps. The longest individual delivery slice was 11.67 ms. The test paired 8,758 dining updates, left no missing receipts and charged the interrupted $6.50 order exactly once.
 
 For comparison with the [December 17 single-room test](ROOM-CAPACITY.md#final-comparison), two 20-second disk-backed runs with 300 connections before these changes reached 31.98 and 30.92 ms loop maxima, with 25.49 and 26.05 ms p99. They completed nine greetings and ten orders respectively, with ten rejoins apiece. That synthetic scene lacks the ten simultaneous NPC workloads of the mixed test. Neither scenario measures the laptop or establishes a player limit.
+
+## Alpha 2 follow-up
+
+The new live scheduler takes player inputs on a common boundary, then runs NPC work in short transactions per restaurant. Between slices it releases SQLite and rechecks which restaurants remain open. Rooms with four or more connected clients now spread outgoing work over multiple turns. [Service tests](../../tests/room-cycle.test.mjs) cover mode changes, closure and stopping the server. [Delivery tests](../../tests/room-traffic.test.mjs) cover four and sixteen connections, expired sessions and replacing obsolete work.
+
+Run `npm.cmd run perf:soak -- 150 45` after a server build. The 158 clients included 60 workers, 58 guests, 20 homes and 20 drivers. The ten restaurants ranged from 32 to 256 seats. The server used an isolated disk database with 45 ms of synthetic delay in each direction.
+
+| 150-second trial | Windows ≥40 ms | Peak event-loop delay | Peak tick | Peak room slice | Peak full room cycle |
+|---|---:|---:|---:|---:|---:|
+| Earlier baseline | 5/15 | 60.29 ms | 47.04 ms | Unmeasured | Unmeasured |
+| Split restaurant work | 1/15 | 46.14 ms | 10.22 ms | 19.64 ms | 56.29 ms |
+| Also pace smaller delivery queues | 0/15 | 35.06 ms | 8.47 ms | 15.21 ms | 53.26 ms |
+
+The full cycle includes time yielded to other work. It can exceed 40 ms without blocking the event loop for that duration. In the final sample, the highest window p99 delay was 24.43 ms. Player click p99 was 250.18 ms (300), movement 323.42 ms (8,601), and reconnect 177.33 ms (80). The intentionally delayed reader still saw a p99 snapshot age of 4.98 seconds. The runner received 8,700 paired updates, reported no pending commands or failed clients and confirmed a single 650-cent debit. It recorded 43 rebuilds and 150 resumptions. Memory reached a reported 298.04 MiB RSS and database growth was 376,832 bytes. The measured traffic was 201,516,704 outgoing and 14,666,433 incoming bytes.
+
+The 35.06 ms trial used the new transaction history. The number of rebuilds increased from the baseline.
+
+### Repeatability and a crowded room
+
+Two more runs against the same compiled server used 150 seconds and 45 ms one way. Each included 300 clicks, 8,601 movement receipts, 80 reconnects and an intentional slow reader. Both ended with no failed clients, zero pending inputs and exactly one 650-cent charge.
+
+| Measurement | Repeat 1 | Repeat 2 |
+|---|---:|---:|
+| Peak event-loop delay | 33.65 ms | 31.93 ms |
+| Ten-second windows ≥40 ms | 0 of 15 | 0 of 15 |
+| Peak tick / room slice | 15.34 / 19.39 ms | 10.20 / 16.71 ms |
+| Peak room cycle including yields | 63.12 ms | 49.95 ms |
+| Peak fanout including yields | 33.41 ms | 82.03 ms |
+| Click / movement / reconnect p99 | 256.60 / 355.46 / 141.39 ms | 226.67 / 328.33 / 146.18 ms |
+| Snapshot age p99 / delayed reader p99 | 84 / 4,194 ms | 88 / 4,749 ms |
+| Rebuilds / resumptions | 43 / 151 | 17 / 150 |
+| Reported RSS | 338.01 MiB | 277.93 MiB |
+| Sent / received bytes | 200,615,319 / 14,666,433 | 200,255,129 / 14,666,433 |
+
+For a different load shape, `node tools/three/profile-crowded.mjs 20 --service --disk --visits --rejoin` connected 300 local sessions to one venue. There were 29 employees, 39 party leaders and other observing sessions. The fixture bypasses normal guest admission limits. Nine successful greetings, one contested claim and nine retries produced nine distinct log entries. All 29 employees witnessed the greetings. The main window peaked at 30.20 ms event-loop delay and the ten-employee rejoin at 31.62 ms. Service acknowledgements reached 199.43 ms at p99. The local simulation tick peaked at 4.90 ms.
+
+These trials meet the local NET-04 check. The 40 ms threshold measures event-loop blocking. It does not promise a response to a click in 40 ms. Watch full fanout latency and the buildup of delayed views as the world grows. Repeat on actual hosting hardware before advertising a player limit.
 
 ## Worker trial
 

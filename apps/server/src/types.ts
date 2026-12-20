@@ -1,9 +1,10 @@
 import type { DatabaseSync } from "node:sqlite";
+import type { Employment, Grammar, Lane, RoleKind } from "./content-bindings.js";
 
 export type Database = DatabaseSync;
 export type PresenceKind = "employee" | "guest";
 export type ShiftState = "crew-call" | "open" | "closing" | "closed" | "emergency-closed";
-export type WorkLane = "now" | "next" | "prevent" | "admin";
+export type WorkLane = Lane;
 
 export interface SkillEffect {
   type: string;
@@ -29,9 +30,9 @@ export interface RoleDefinition {
   color: string;
   icon: string;
   fantasy: string;
-  kind: "base" | "subclass";
+  kind: RoleKind;
   parentRoleId: string | null;
-  employmentMode: "job" | "ownership";
+  employmentMode: Employment;
   permissions: string[];
   tags: string[];
   attributeWeights: Record<string, number>;
@@ -51,7 +52,7 @@ export interface ActivityDefinition {
   id: string;
   roleId: string;
   label: string;
-  grammar: string;
+  grammar: Grammar;
   lane: WorkLane;
   priority: number;
   description: string;

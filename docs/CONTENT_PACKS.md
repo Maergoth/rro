@@ -2,7 +2,7 @@
 
 Rush & Revenue Online treats stable content IDs as part of the persistent world contract. The V1 compiler reads enabled packs from `packages/game-data/manifest.json`, resolves their definitions into one deterministic registry, and publishes a SHA-256 content hash to clients.
 
-This is the current V1 authoring contract and the safe extension boundary. It is intentionally narrower than the V2 plugin SDK in the roadmap.
+The current compiler covers repository-authored packs. The roadmap tracks the broader plugin SDK separately.
 
 ## Current capabilities
 
@@ -11,19 +11,18 @@ This is the current V1 authoring contract and the safe extension boundary. It is
 | Base roles | [Content loading](../apps/server/src/content.ts) exposes seven playable jobs. Owner remains a property relationship. |
 | Base-role progression | Each playable job has four trees with 28 passive skills in total. [Mastery](../apps/server/src/mastery.ts) adds 12 active abilities across the catalog. The 208 skills allow 624 learned ranks. |
 | Activities/minigame phases | The 99 generated rows in `core/activities.json` use 12 design grammars. Removing 11 Owner rows leaves [88 live activities](ACTIVITIES.md#activity-directory) across 16 challenge types. |
-| Furniture/decor | Additive pack definitions; persistent stable IDs |
+| Furniture/decor | Additive pack definitions with persistent IDs and placement dimensions |
 | Construction surfaces/walls | Core data in `core/construction.json` |
 | Appearance | Core silhouettes/palettes in `core/appearance.json` |
 | Seasonal events | Additive dated modifiers loaded from enabled packs |
 | Subclass inheritance | Server resolver supports parent role permissions/tags/skills/activities |
-| Hot activation | Not supported; restart and content-hash change required |
-| Signed downloadable packs | V2 work |
-| Pack assets/localization/entitlements | V2 work |
-| Save/content migrations | The server upgrades specific data such as learned ranks and banked points. General pack migration tooling remains V2 work. |
+| TypeScript and Godot bindings | Generated role and activity constants, labels and schema enums feed the roster, task titles and meal progression. |
+| Activation | Rebuild compatible packages and restart. Hot activation and signed downloads remain future work. |
+| Save compatibility | The compiler blocks removal of recorded IDs and furniture resizing. A developer must supply any necessary save migration. |
 
 ## Manifest
 
-`packages/game-data/manifest.json` is the activation list:
+`packages/game-data/manifest.json` lists the available packs and controls activation.
 
 ```json
 {
@@ -35,7 +34,7 @@ This is the current V1 authoring contract and the safe extension boundary. It is
 }
 ```
 
-Each directory has a descriptive `pack.json`:
+Each directory has a `pack.json` that identifies its version and dependencies.
 
 ```json
 {
@@ -44,11 +43,22 @@ Each directory has a descriptive `pack.json`:
   "version": "1.0.0",
   "type": "seasonal",
   "schemaVersion": 1,
-  "priority": 20
+  "priority": 20,
+  "dependencies": ["core-hospitality"]
 }
 ```
 
-V1 reads the activation directory and validates the global manifest schema. Pack priority is documentation for the forthcoming compiler; the current resolver follows manifest order and uses stable-ID replacement for pack-contributed furniture/events. Do not depend on an accidental replacement: duplicate-ID policy and explicit override declarations are V2 compiler tasks.
+The [scanner](../apps/server/src/content-scan.ts) validates enabled packs before the server builds the registry. Each pack ID must match its activation record. Directories must stay inside the data root. Use a three-part numeric version. The resolver follows manifest order. Priority is descriptive and repeated IDs within the same family are errors.
+
+The core pack must be enabled. Every pack can reference core definitions. Declare any other pack you reference in `dependencies`, using the providing pack's ID. A dependency must be enabled, even when it appears later in the manifest. List incompatible packs in `conflicts`. The scanner reports missing dependencies, conflicts, cycles and expired packs. Optional `expiresAt` applies to the entire pack. Use dated events inside a permanent pack for collectible items that must remain available to saved worlds.
+
+## Schema and generated code
+
+[content-v1.json](../packages/game-data/schemas/content-v1.json) defines the versioned record formats, accepted files and enumerations. The scanner checks required fields and rejects unknown fields on declared records. A trailing `?` on a field name makes it optional. A trailing `?` on a type permits null. `[]` denotes an array, `map:` a dictionary keyed by ID, `#role` a role ID declaration and `@role` a reference to a role. Numeric literals specify exact format versions. Opaque fields marked `object` receive a shape check only.
+
+The [generator](../tools/content-bindings.mjs) emits [TypeScript](../apps/server/src/content-bindings.ts) and [GDScript](../apps/client-godot/scripts/content_bindings.gd). Both derive the same playable role and activity IDs, excluding the historical Owner job. The server uses the generated values in [meal sequencing](../apps/server/src/meal-sequence.ts). Godot uses them for [task titles](../apps/client-godot/scripts/activity_round.gd) and [character roles](../apps/client-godot/scripts/character_list.gd).
+
+The build checks nonempty furniture previews, equipment icons, guest voice banks and construction floor and wall assets. The standalone server validates the data and the generated contract digest at startup without installing client art. The digest covers the schema, role labels, activity bindings and referenced asset paths. It is separate from the runtime registry hash returned to clients. The network protocol remains `rro.v1`.
 
 ## Stable-ID rules
 
@@ -58,11 +68,13 @@ V1 reads the activation directory and validates the global manifest schema. Pack
 4. Do not silently remove an ID that a character, layout, shift, or ledger can reference.
 5. Keep dimensions and rotations compatible with existing saved placements unless a migration is supplied.
 6. Treat permission, price, modifier, and event changes as balance changes requiring release notes and tests.
-7. A content hash change is an explicit client/server compatibility change even when protocol remains `rro.v1`.
+7. Treat a content hash change as an explicit client/server compatibility change even when the protocol remains `rro.v1`.
+
+[The compatibility ledger](../packages/game-data/schemas/persistent-ids.v1.json) records authored IDs, furniture dimensions and prior seasonal links. Disabling a pack that supplies recorded IDs triggers the same check as deleting those definitions. Keep historical definitions available. When a migration is necessary, test it on a copy of an older world before changing the ledger. The scanner checks this ledger without opening player databases. It cannot detect repurposed IDs, inspect live saves or validate every object created by gameplay code.
 
 ## Furniture or decoration pack
 
-Add `furniture.json` to an enabled pack directory. A current definition looks like:
+Add an array of definitions to `furniture.json` in an enabled pack directory. One record might look like this.
 
 ```json
 {
@@ -89,11 +101,11 @@ Required runtime fields are `id`, `name`, `category`, `style`, `costCents`, `wid
 
 Price and power should generally rise together, but not as a single linear “best item” ladder. Premium equipment can buy throughput, precision, comfort, durability, energy efficiency, storage, safety, or ambience. It should also have an operational footprint, upkeep, utility, cleaning, or maintenance tradeoff. Decor is a first-class category and may influence ambience, acoustics, comfort, identity, traffic, or cleaning without pretending to cook food.
 
-The Godot client currently maps common `assetId` values to individual modular SVGs and falls back to a procedural object card/symbol. Production packs must ship an asset bundle, thumbnail, collision shape, pivots/sockets, states, localization, and license metadata through the V2 pipeline.
+Supply a preview at `apps/client-godot/assets/objects/generated/<assetId>.png`. The scanner uses the furniture ID when `assetId` is omitted. Inspect the model, collision, sockets and interaction states separately. Checking the preview file cannot establish their visual quality or fit.
 
 ## Seasonal event pack
 
-An event definition is dated and data-driven:
+Each event definition has an explicit time window.
 
 ```json
 {
@@ -114,13 +126,13 @@ An event definition is dated and data-driven:
 }
 ```
 
-The V1 world projection applies active event modifiers to regional demand/resource values and can expose event furniture. Dates are absolute timestamps; use explicit offsets or `Z`. Ensure `endsAt` follows `startsAt`.
+The world projection applies active event modifiers to regional demand and resources. Use timestamps with explicit offsets or `Z`. The scanner requires `endsAt` to follow `startsAt` and rejects new furniture links to expired events. Previously recorded links remain valid after the event so saved items still resolve.
 
 V1 does not yet include a live calendar service, cohort targeting, recurrence, rewards, quests, rollback, or hotfix signing. Avoid deleting event definitions immediately after the window, because saved furniture and historical evidence may retain their IDs.
 
 ## Subclass definition
 
-The role compiler resolves parent-first inheritance. A subclass can inherit permissions, tags, attribute weights, branch metadata, skills, and activities, then add its own values:
+The role compiler resolves parents first. A subclass can inherit permissions, tags, attribute weights, branch metadata, skills and activities. The following record adds a pastry specialty.
 
 ```json
 {
@@ -150,11 +162,11 @@ The role compiler resolves parent-first inheritance. A subclass can inherit perm
 
 Place subclass roles in a pack `roles.json`. Add subclass activities through the activity compiler/data path before enabling the pack. The resolver prevents cyclic inheritance and fails an unknown parent.
 
-Important V1 limitation: generated activities and 28-node base progression currently come from core files, not arbitrary per-pack activity/progression manifests. The inheritance resolver is the runtime hook; the pack compiler, Godot bindings, animations, equipment requirements, role-selection presentation, matchmaking tags, respec/migration, and full validation suite are explicit V2 tasks. Do not market an untested JSON subclass as a shipped production class.
+Activities and base progression still come from core files. Generating an ID for a subclass does not supply its animations, equipment coverage, job openings or role-selection flow. Test each before enabling the subclass for players.
 
 ## Activity definition
 
-Every whole work task is multi-phase and fallible:
+Each activity defines phases and their outcomes.
 
 ```json
 {
@@ -176,38 +188,29 @@ Every whole work task is multi-phase and fallible:
 }
 ```
 
-`grammar` must be one of the supported reusable presentations. The authoritative server consumes actions by ID; labels and visuals must not become the scoring authority. A production activity also needs consequence bindings, accessibility variants, deterministic scenarios, localization, telemetry, networking, and expert acceptance.
+`grammar` must be one of the supported presentations. Each phase must contain its matching success and risk actions. The server scores actions by ID. Test consequences, accessibility, localization and network behavior separately.
 
 ## Development workflow
 
-1. Add or edit definitions under `packages/game-data/`.
-2. Preserve all existing persistent IDs.
-3. If editing generated core data, edit `tools/generate-production-data.mjs`, not only the output.
-4. Run:
+1. Edit definitions under `packages/game-data/`. For generated core data, edit `tools/generate-production-data.mjs` and run `npm run generate:data`.
+2. For new persistent IDs or event links, review the changes and run `node tools/content-bindings.mjs --record-additions`. This updates the ledger and both bindings. It still refuses unsafe removals and resizes.
+3. Generate the bindings and run the read-only checks. The commands use Node 24 or newer.
 
 ```bash
-npm run generate:data
+npm run generate:bindings
+npm run check:bindings
 npm run validate:data
+npm run build:server
+node --test tests/content-bindings.test.mjs tests/content-v1.test.mjs
 npm test
 ```
 
-5. Open the Godot client against a fresh test world and inspect the content manifest/hash.
-6. Verify older V1 worlds do not receive orphaned references before promoting a pack.
-7. Include source/license provenance for every art, audio, font, and code asset.
+4. Review and commit both generated files with the data and any ledger changes. `npm run validate:data` includes the binding check. A stale file fails CI.
+5. Verify the registry hash on a fresh test world and check a copy of an older world for orphaned references. Include source and license information for every art, audio, font and code asset.
 
-## V2 production compiler requirements
+## Possible work beyond Alpha 2
 
-The team backlog requires a real content platform with:
-
-- versioned JSON schemas and generated TypeScript/GDScript bindings;
-- pack identity, semantic version, dependencies, conflicts, and explicit overrides;
-- server, client, asset, localization, entitlement, and jurisdiction bundles;
-- signed manifests and downgrade/substitution protection;
-- staged activation, region/cohort targeting, preview, pause, rollback, recurrence, and archive;
-- forward content migrations and compatibility windows;
-- reference/dependency scanning across saves, layouts, skills, events, and assets;
-- deterministic authoring previews and certification tests;
-- moderation, licensing, cultural review, accessibility, and performance metadata;
-- hotfix and release channels with audited ownership.
-
-Until those gates exist, packs are repository-authored V1 content, not an unrestricted mod marketplace or hot-loaded plugin system.
+- Explicit overrides, dependency version ranges and automatic save migrations
+- Signed bundles, licensing, localization, entitlements and moderation
+- Authoring previews, certification and accessibility checks
+- Staged activation, targeting, rollback, recurrence and live updates

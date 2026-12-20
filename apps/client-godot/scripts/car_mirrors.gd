@@ -120,7 +120,7 @@ func _allocate(view) -> void:
 	for pane in panes:pane.material_override=silver
 
 func _suspend() -> void:
-	if not capture or capture.render_target_update_mode==SubViewport.UPDATE_DISABLED:return
+	if not capture:return
 	capture.render_target_update_mode=SubViewport.UPDATE_DISABLED
 	for pane in panes:
 		if is_instance_valid(pane):pane.hide()
@@ -128,6 +128,12 @@ func _suspend() -> void:
 func _after_boarding() -> void:
 	if capture.render_target_update_mode==SubViewport.UPDATE_ALWAYS:
 		capture.render_target_update_mode=SubViewport.UPDATE_WHEN_VISIBLE
+
+func prime(view) -> void:
+	# Expose the actual textured panes to the hidden cabin draw. Leave the
+	# rear camera idle until the driver boards in the live street world.
+	if not capture:_allocate(view)
+	for pane in panes:pane.show()
 
 func update(view,_dt:float) -> void:
 	if not is_visible_in_tree() or not (view is Control) or view.get("stage")!=get_viewport() \

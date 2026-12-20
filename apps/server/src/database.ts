@@ -19,6 +19,9 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import {migrateWorld,preflightWorld,type Migration} from "./migrations.js";
+import {installAccountExport} from "./account-export.js";
+import {journalMigration} from "./world-journal.js";
 import type { ContentRegistry } from "./content.js";
 import type { Database } from "./types.js";
 
@@ -1746,9 +1749,31 @@ function trackAccountWeeks(db:Database) {
     END;`);
 }
 
+const revisions:Migration[]=[journalMigration,{
+  revision:2,id:"self-service-account-history",install:installAccountExport,
+  verify(db){
+    db.prepare("SELECT account_id,action,occurred_at,public_reason FROM moderation_events LIMIT 0").all();
+    db.prepare("SELECT account_id,session_id,started_at,cursor,section,after_row FROM account_exports LIMIT 0").all();
+  }
+}];
+export function verifyCurrentWorld(db:Database){
+  preflightWorld(db,revisions);
+  if(db.prepare("PRAGMA user_version").get()?.user_version!==revisions.length)
+    throw new Error("An older save needs an isolated upgrade before verification.");
+}
 export function createDatabase(path: string, registry: ContentRegistry): Database {
   if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path);
+  try{
+    preflightWorld(db,revisions);
+    return initializeDatabase(db,registry);
+  }catch(error){
+    db.close();
+    throw error;
+  }
+}
+
+function initializeDatabase(db:Database,registry:ContentRegistry):Database{
   db.exec(SCHEMA);
   // Widen the tenure constraint in place. Preserve addresses, keys, receipts
   // and garages that would otherwise cascade on dropping the old parent.
@@ -1979,8 +2004,6 @@ export function createDatabase(path: string, registry: ContentRegistry): Databas
   } catch {
     // In-memory test databases do not support every persistent pragma.
   }
-  const current = db.prepare("SELECT value FROM application_meta WHERE key = 'schema_version'").get() as { value?: string } | undefined;
-  if (current && current.value !== "1") throw new Error(`This server only supports the clean V1 database schema; found ${current.value}.`);
   migrateRoster(db);
   transaction(db,()=>migrateVehicleTerms(db,registry));
   transaction(db,()=>{
@@ -2046,6 +2069,7 @@ export function createDatabase(path: string, registry: ContentRegistry): Databas
   db.exec("UPDATE object_instances SET drawer_kind='produce' WHERE definition_id='prep-table-refrigerated' AND drawer_kind IS NULL");
   transaction(db,()=>{migratePersonalGear(db,registry);installHouseStock(db);installStationTimers(db,registry);});
   seedWorld(db, registry);
+  migrateWorld(db,revisions);
   // Live poses belong to this server connection. No simulation tick, persistent
   // motion writes or ghost players on restart. Clear departures atomically with
   // the corresponding session, shift or home transition (including rollbacks).

@@ -47,7 +47,7 @@ import {availableMains,drawerStock,proteinFor,proteinCatalog,wholeStock,receive,
 import {prepTargets} from "./prep-targets.js";
 import {pantry,meatDates,prepIngredient,prepToOrder,prepOpeningPack} from "./pantry.js";
 import {dutyBonus} from "./duty-xp.js";
-import {trading,settleDaily} from "./service-bonus.js";
+import {trading,settleDaily,recoverTrading,resumeTrading,pauseTrading} from "./service-bonus.js";
 import {diningBuff,diningXp} from "./dining-xp.js";
 import {portionWhole} from "./protein-prep.js";
 import { takeCut, startPan, leavePan, panScale, panHeat, panFailure, panRotation, type PanFailure } from "./pans.js";
@@ -315,6 +315,15 @@ const readShift=prepareOnce("SELECT * FROM service_shifts WHERE id = ? AND state
 // commits from another connection, including maintenance tools.
 const changeStamp=prepareOnce("SELECT total_changes() || '/' || data_version AS stamp FROM pragma_data_version");
 type PreparedFrame={frame:Snapshot;stamp:string};
+type ServiceRoom={id:string;restaurant_id:string;state:string;service_mode:string;opened_at:number;closes_at:number};
+const serviceRooms=prepareOnce("SELECT id,restaurant_id,state,service_mode,opened_at,closes_at FROM service_shifts WHERE state IN ('crew-call','open','closing')");
+const dueDining=prepareOnce(`UPDATE service_tasks SET state='open',due_at=?+(due_at-created_at),created_at=?,updated_at=?
+  WHERE service_shift_id=? AND state='dining' AND created_at<=?`);
+const latePatience=prepareOnce(`UPDATE parties SET patience = MAX(0, patience - 0.5)
+  WHERE service_shift_id = ? AND departed_at IS NULL AND EXISTS (SELECT 1 FROM service_tasks t
+  WHERE t.party_id = parties.id AND t.state IN ('open','claimed') AND t.due_at < ?)`);
+const steadySlots=prepareOnce(`UPDATE duty_slots SET handoff_state = 'steady', updated_at = ?
+  WHERE service_shift_id = ? AND handoff_state IN ('joining','leaving') AND updated_at < ?`);
 const readPresence=prepareOnce("SELECT * FROM shift_presences WHERE service_shift_id = ? AND character_id = ? AND left_at IS NULL");
 const touchPresence=prepareOnce(`UPDATE shift_presences SET last_seen_at=? WHERE service_shift_id=? AND character_id=?
       AND left_at IS NULL AND last_seen_at<?`);
@@ -429,6 +438,7 @@ export class LiveService extends EventEmitter {
   private readonly queuedFrames=new Map<string,PreparedFrame|undefined>();
   private readonly admissions=new RoomAdmissions();
   private frameTurn:NodeJS.Timeout|undefined;
+  private serviceTurn:NodeJS.Timeout|undefined;
   private lastTick = Date.now();
   private simulationAccumulator = 0;
   private snapshotAccumulator = 0;
@@ -474,6 +484,7 @@ export class LiveService extends EventEmitter {
 
   start(estimateNpcRivals = true): void {
     if (this.timer) return;
+    if(!this.rehearsal)recoverTrading(this.db,Date.now());
     // Recover departures before an abandoned pan can complete a ticket for
     // guests who already went home.
     this.expireVisits(Date.now());
@@ -494,6 +505,7 @@ export class LiveService extends EventEmitter {
     this.updateCalendar();
     this.estimateRivals=estimateNpcRivals && !this.rehearsal;
     if(this.estimateRivals)this.retireEmptyNpcShifts(Date.now());
+    if(!this.rehearsal)resumeTrading(this.db,Date.now());
     if(!this.rehearsal)upgradeVenueLayouts(this.db,this.registry);
     this.lastTick = Date.now();
     if(this.tickRate===1)this.armTick();
@@ -520,7 +532,8 @@ export class LiveService extends EventEmitter {
         return;
       }
       this.tick(-remaining);
-      if(this.timer)this.armTick();
+      // Multi-room service re-arms the clock once its last room commits.
+      if(this.timer && !this.serviceTurn)this.armTick();
     };
     this.timer=setTimeout(run,deadline-now);
     this.timer.unref();
@@ -528,6 +541,8 @@ export class LiveService extends EventEmitter {
 
   stop(): void {
     this.admissions.stop();
+    clearTimeout(this.serviceTurn);
+    this.serviceTurn=undefined;
     clearTimeout(this.frameTurn);
     this.frameTurn=undefined;
     this.queuedFrames.clear();
@@ -536,6 +551,7 @@ export class LiveService extends EventEmitter {
       this.expireVisits(Date.now());
       for(const p of this.db.prepare("SELECT * FROM shift_presences WHERE left_at IS NULL").all())
         this.releasePresence(p,Date.now());
+      if(!this.rehearsal)pauseTrading(this.db,Date.now());
     });
     if(this.timer)this.checkStores(Date.now(),true);
     this.timer = null;
@@ -5831,41 +5847,99 @@ export class LiveService extends EventEmitter {
     for (const row of expired) this.advanceClosing(row.id,now);
     if(this.estimateRivals)this.retireEmptyNpcShifts(now);
     this.advancePrep(now);
-    const shifts = this.db.prepare("SELECT id, restaurant_id,state,service_mode,opened_at,closes_at FROM service_shifts WHERE state IN ('crew-call','open','closing')").all() as any[];
-    // Carry the full service window through a late tick or host restart.
-    for(const row of shifts){
-      if(row.closes_at<=now || row.state!=="open" || row.service_mode!=="open")continue;
-      if(this.walkToWork && !this.rehearsal)barCleanup(this.db,row.id,now,id=>this.coworkers.carrying(row.id,id));
-      if(this.db.prepare(`UPDATE service_tasks SET state='open',due_at=?+(due_at-created_at),created_at=?,updated_at=?
-        WHERE service_shift_id=? AND state='dining' AND created_at<=?`).run(now,now,now,row.id,now).changes)this.bump(row.id);
-    }
-    if (this.simulationAccumulator >= .99) {
+    const shifts=serviceRooms(this.db).all() as ServiceRoom[];
+    const service=this.simulationAccumulator>=.99;
+    if(service){
       serverTiming.stage("service");
-      this.simulationAccumulator = Math.max(0,this.simulationAccumulator-1);
+      this.simulationAccumulator=Math.max(0,this.simulationAccumulator-1);
       // An HTTP join without a live socket must not monopolize a duty slot.
       for (const p of this.db.prepare(`SELECT p.* FROM shift_presences p JOIN service_shifts s ON s.id=p.service_shift_id
         WHERE p.left_at IS NULL AND s.closes_at>? AND p.last_seen_at<=?`).all(now,now-90000))
         transaction(this.db,()=>this.releasePresence(p,Number(p.last_seen_at)+90000));
-      for (const row of shifts) {
-        if(row.state==="open" && row.service_mode==="prep" && row.closes_at>now &&
-            this.walkToWork && this.timedService && !this.rehearsal)
-          serverTiming.measure("npc",()=>this.openingKitchen(row.id,row.restaurant_id,row.opened_at,now));
-        if(row.closes_at<=now || row.state==="closing" || row.service_mode!=="open")continue;
-        if(row.state==="open" && this.timedService && !this.rehearsal &&
-           restroomTick(this.db,row.id,row.restaurant_id,now,
-             ()=>accessibleStalls(getLayout(this.db,this.registry,row.restaurant_id,false),this.registry.furnitureById),
-             this.offerWipe(row.id),party=>this.refillCleanup(row.id,party)))this.bump(row.id);
-        if(row.state==="open" && this.timedService && !this.rehearsal && inspectionTick(this.db,row,now)){
-          this.balances.delete(row.id);
-          this.bump(row.id);
-        }
-        this.automaticOrders(row.id,now);
-        // Give the crew one input interval before NPCs take new or returned work.
-        serverTiming.measure("npc",()=>this.simulateNpc(row.id,now-1000));
-        this.db.prepare("UPDATE parties SET patience = MAX(0, patience - 0.5) WHERE service_shift_id = ? AND departed_at IS NULL AND EXISTS (SELECT 1 FROM service_tasks t WHERE t.party_id = parties.id AND t.state IN ('open','claimed') AND t.due_at < ?)").run(row.id, now);
-        this.db.prepare("UPDATE duty_slots SET handoff_state = 'steady', updated_at = ? WHERE service_shift_id = ? AND handoff_state IN ('joining','leaving') AND updated_at < ?").run(now, row.id, now - 3000);
-      }
     }
+    // Direct simulations and a single room keep their synchronous boundary.
+    // Only yield between independent rooms, after the input cutoff for all of them.
+    if(service && this.timer && this.clockedTicks && shifts.length>1){
+      this.scheduleService(shifts,now);
+      return;
+    }
+    for(const room of shifts)this.stepRoom(room,now,service);
+    this.finishTick(shifts,now);
+  }
+
+  private stepRoom(row:ServiceRoom,now:number,service:boolean){
+    if(row.closes_at<=now || row.state==="closing")return;
+    if(row.state==="open" && row.service_mode==="open"){
+      if(this.walkToWork && !this.rehearsal)barCleanup(this.db,row.id,now,id=>this.coworkers.carrying(row.id,id));
+      if(dueDining(this.db).run(now,now,now,row.id,now).changes)this.bump(row.id);
+    }
+    if(!service)return;
+    if(row.state==="open" && row.service_mode==="prep" &&
+        this.walkToWork && this.timedService && !this.rehearsal)
+      serverTiming.measure("npc",()=>this.openingKitchen(row.id,row.restaurant_id,row.opened_at,now));
+    if(row.service_mode!=="open")return;
+    if(row.state==="open" && this.timedService && !this.rehearsal &&
+       restroomTick(this.db,row.id,row.restaurant_id,now,
+         ()=>accessibleStalls(getLayout(this.db,this.registry,row.restaurant_id,false),this.registry.furnitureById),
+         this.offerWipe(row.id),party=>this.refillCleanup(row.id,party)))this.bump(row.id);
+    if(row.state==="open" && this.timedService && !this.rehearsal && inspectionTick(this.db,row,now)){
+      this.balances.delete(row.id);
+      this.bump(row.id);
+    }
+    this.automaticOrders(row.id,now);
+    // Give the crew one input interval before NPCs take new or returned work.
+    serverTiming.measure("npc",()=>this.simulateNpc(row.id,now-1000));
+    latePatience(this.db).run(row.id,now);
+    steadySlots(this.db).run(now,row.id,now-3000);
+  }
+
+  private scheduleService(shifts:ServiceRoom[],now:number){
+    const start=performance.now();
+    let index=0;
+    const original=new Set(shifts.map(room=>room.id));
+    const run=()=>{
+      this.serviceTurn=undefined;
+      if(!this.timer)return;
+      try{
+        serverTiming.measure("rooms",()=>{
+          const until=performance.now()+3;
+          do{
+            const slot=shifts[index++]!;
+            // A leave, stop or promotion during a yield can close a room
+            // or change its mode. Never replay old prep work against live service.
+            const row=readShift(this.db).get(slot.id) as ServiceRoom|undefined;
+            if(!row)continue;
+            if(row.service_mode!==slot.service_mode || row.state!==slot.state || row.closes_at<=Date.now())continue;
+            try{
+              transaction(this.db,()=>this.stepRoom(row,now,true));
+            }catch(error){
+              reportFailure("live.service",error);
+            }
+          }while(index<shifts.length && performance.now()<until);
+          if(index===shifts.length){
+            // Earlier rooms can also close while the remaining crew works.
+            const current=serviceRooms(this.db).all() as ServiceRoom[];
+            this.finishTick(current.filter(row=>original.has(row.id)),now);
+          }
+        });
+      }finally{
+        if(this.timer){
+          if(index<shifts.length)queue();
+          else{
+            capacity.roomCycle(performance.now()-start);
+            this.armTick();
+          }
+        }
+      }
+    };
+    const queue=()=>{
+      this.serviceTurn=setTimeout(run,1);
+      this.serviceTurn.unref();
+    };
+    queue();
+  }
+
+  private finishTick(shifts:ServiceRoom[],now:number){
     serverTiming.stage("arrivals");
     if (this.spawnAccumulator >= 8) {
       this.spawnAccumulator = 0;
@@ -6292,13 +6366,18 @@ export class LiveService extends EventEmitter {
     if(this.frameTurn || !this.queuedFrames.size)return;
     // A check-phase immediate may run in the same iteration as the input
     // timer. Give pending I/O and due actions a turn before reading a room.
+    // Space a burst of room reads out over the beginning of the second.
+    // Keep the original one-millisecond yield for a single room, a split
+    // read or a large queue where the extra spacing would delay the tail.
+    const rooms=this.queuedFrames.size;
+    const spacing=rooms>1 && rooms<=20 ? 3 : 1;
     this.frameTurn=setTimeout(()=>{
       this.frameTurn=undefined;
       const shift=this.queuedFrames.keys().next().value;
       if(!shift)return;
       serverTiming.measure("capture",()=>this.emitSnapshot(shift,true));
       this.scheduleFrame();
-    },1);
+    },spacing);
   }
 
   private emitSnapshot(shiftId: string,scheduled=false): void {

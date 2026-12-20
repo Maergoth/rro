@@ -8,7 +8,8 @@ export function installBonuses(db:Database){
   db.exec(`
     CREATE TABLE IF NOT EXISTS trading_periods (
       shift TEXT NOT NULL REFERENCES service_shifts(id) ON DELETE CASCADE,
-      start_ms INTEGER NOT NULL, end_ms INTEGER, slots INTEGER NOT NULL, PRIMARY KEY(shift,start_ms)
+      start_ms INTEGER NOT NULL, end_ms INTEGER, slots INTEGER NOT NULL,
+      npc_staff INTEGER NOT NULL DEFAULT 0 CHECK(npc_staff IN (0,1)), PRIMARY KEY(shift,start_ms)
     );
     CREATE UNIQUE INDEX IF NOT EXISTS trading_now ON trading_periods(shift) WHERE end_ms IS NULL;
     CREATE INDEX IF NOT EXISTS settled_check_times ON service_tasks(service_shift_id,completed_at)
@@ -32,6 +33,20 @@ export function installBonuses(db:Database){
       worker TEXT PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE, party TEXT NOT NULL,
       percent INTEGER NOT NULL, until_ms INTEGER NOT NULL, remainder INTEGER NOT NULL DEFAULT 0
     );`);
+  // Before the policy snapshot, a closed house could already have changed
+  // relief for its next shift. Prefer the actual payroll for settled shifts.
+  // Sealed days have their own receipts and are never recalculated.
+  if(!db.prepare("SELECT 1 FROM pragma_table_info('trading_periods') WHERE name='npc_staff'").get())
+    transaction(db,()=>db.exec(`ALTER TABLE trading_periods ADD COLUMN npc_staff INTEGER NOT NULL
+        DEFAULT 0 CHECK(npc_staff IN (0,1));
+      WITH paid AS (
+        SELECT reference_id,MAX(category='npc-wages' AND amount_cents<0) relief FROM ledger_entries
+        WHERE reference_type='shift' AND category IN ('shift-revenue','npc-wages')
+          AND reference_id IN (SELECT shift FROM trading_periods) GROUP BY reference_id
+      )
+      UPDATE trading_periods SET npc_staff=(r.is_npc OR COALESCE(p.relief,r.npc_staff))
+        FROM service_shifts s JOIN restaurants r ON r.id=s.restaurant_id LEFT JOIN paid p ON p.reference_id=s.id
+        WHERE s.id=trading_periods.shift;`));
   // Older saves treated a table as one payer. Preserve any running buffs
   // while allowing two different workers to earn them at the same table.
   if(db.prepare("SELECT 1 FROM pragma_index_list('dining_rewards') WHERE origin='u'").get())
@@ -44,16 +59,37 @@ export function installBonuses(db:Database){
       DROP TABLE dining_rewards_solo;`));
 }
 
-// Track door transitions, never UI timers or reconstructed mid-service arrivals.
+// The roster and relief policy lock after prep. The storage label 'npc'
+// alone is ambiguous since the same slot is vacant when relief is disabled.
 export function trading(db:Database,shift:string,open:boolean,at=Date.now()){
-  if(open)db.prepare(`INSERT OR IGNORE INTO trading_periods(shift,start_ms,slots)
-    SELECT id,?,(SELECT count(*) FROM duty_slots WHERE service_shift_id=s.id)
-    FROM service_shifts s WHERE id=? AND state='open' AND service_mode='open' AND door_locked=0 AND closes_at>?
+  if(open)db.prepare(`INSERT OR IGNORE INTO trading_periods(shift,start_ms,slots,npc_staff)
+    SELECT s.id,?,(SELECT count(*) FROM duty_slots WHERE service_shift_id=s.id AND staffing IN ('npc','player')),
+      r.is_npc OR r.npc_staff
+    FROM service_shifts s JOIN restaurants r ON r.id=s.restaurant_id
+    WHERE s.id=? AND s.state='open' AND s.service_mode='open' AND s.door_locked=0 AND s.closes_at>?
     ON CONFLICT(shift,start_ms) DO UPDATE SET end_ms=NULL WHERE end_ms=excluded.start_ms`).run(at,shift,at);
   else db.prepare("UPDATE trading_periods SET end_ms=MAX(start_ms,?) WHERE shift=? AND end_ms IS NULL").run(at,shift);
 }
 
-type Period={shift:string,from:number,to:number,slots:number};
+// Close orphaned intervals before startup recovery releases old presences or
+// advances the calendar. Use existing heartbeats, with no new tick writes.
+export function recoverTrading(db:Database,now:number){
+  db.prepare(`UPDATE trading_periods AS t SET end_ms=MAX(t.start_ms,MIN(?,MAX(
+      COALESCE((SELECT MAX(last_seen_at) FROM shift_presences WHERE service_shift_id=t.shift),t.start_ms),
+      COALESCE((SELECT MAX(end_ms) FROM staff_intervals WHERE shift=t.shift),t.start_ms))))
+    WHERE t.end_ms IS NULL`).run(now);
+}
+
+export function resumeTrading(db:Database,now:number){
+  for(const shift of db.prepare(`SELECT id FROM service_shifts WHERE state='open' AND service_mode='open'
+    AND door_locked=0 AND closes_at>?`).all(now))trading(db,String(shift.id),true,now);
+}
+
+export function pauseTrading(db:Database,now:number){
+  db.prepare("UPDATE trading_periods SET end_ms=MAX(start_ms,?) WHERE end_ms IS NULL").run(now);
+}
+
+type Period={shift:string,from:number,to:number,slots:number,npcStaff:boolean};
 type Work={shift:string,from:number,to:number,worker:string};
 // Sweep half-open intervals. Duplicate shifts, overlapping logins and reconnects
 // cannot produce more than one share per person or one pool per restaurant.
@@ -76,13 +112,16 @@ export function dailyShares(open:Period[],work:Work[],place=1,venues=1){
     if(rooms.size){
       tradingMs+=dt;
       const staff=new Set<string>();
-      let slots=0;
+      let covered=0;
       for(const room of rooms){
-        slots=Math.max(slots,room.slots);
+        if(room.npcStaff)covered=Math.max(covered,room.slots);
         for(const w of workers)if(room.shift===w.shift)staff.add(w.worker);
       }
       if(staff.size){
-        totalMs+=dt*Math.max(slots,staff.size);
+        // Each human takes one coworker's place when relief is on. Otherwise
+        // vacancies contribute zero time, even between consecutive handoffs.
+        const substitutes=Math.max(0,covered-staff.size);
+        totalMs+=dt*(staff.size+substitutes);
         for(const id of staff)human.set(id,(human.get(id)??0)+dt);
       }
     }
@@ -109,7 +148,7 @@ export function settleDaily(db:Database,now:number){
     const day0=record?Number(record.value):first==null?today:worldDate(Number(first)).ordinal;
     for(let day=day0;day<today;day++){
       const start=midnight(day),end=midnight(day+1);
-      const periods=db.prepare(`SELECT t.shift,r.id house,r.region_id region,t.slots,MAX(t.start_ms,?) AS a,
+      const periods=db.prepare(`SELECT t.shift,r.id house,r.region_id region,t.slots,t.npc_staff,MAX(t.start_ms,?) AS a,
         MIN(COALESCE(t.end_ms,?),s.closes_at,COALESCE(s.closed_at,?),?) AS b
         FROM trading_periods t JOIN service_shifts s ON s.id=t.shift JOIN restaurants r ON r.id=s.restaurant_id
         WHERE t.start_ms<? AND COALESCE(t.end_ms,?)>? AND s.closes_at>?`).all(start,end,end,end,end,end,start,start);
@@ -133,7 +172,8 @@ export function settleDaily(db:Database,now:number){
           WHERE s.restaurant_id=? AND t.activity_id='server-split-payment' AND t.state='completed'
           AND t.completed_at>=? AND t.completed_at<? LIMIT 1`).get(house,start,end);
         if(!traded)continue;
-        for(const p of list)open.push({shift:String(p.shift),from:Number(p.a),to:Number(p.b),slots:Number(p.slots)});
+        for(const p of list)open.push({shift:String(p.shift),from:Number(p.a),to:Number(p.b),
+          slots:Number(p.slots),npcStaff:Boolean(p.npc_staff)});
         const region=scores.filter(r=>r.region===list[0]!.region);
         const score=scores.find(r=>r.id===house)?.score;
         const place=1+region.filter(r=>Number(r.score)>Number(score??0)).length;

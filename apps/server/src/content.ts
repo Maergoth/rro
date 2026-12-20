@@ -7,17 +7,10 @@ import { mapLegacyGear } from "./ownership.js";
 import { gearStats } from "./gear-stats.js";
 import { compileWorkItems, EGG_TIMER_ID, type ShiftReward } from "./work-gear.js";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { scanContent } from "./content-scan.js";
+import { CONTENT_CONTRACT, CONTENT_PROTOCOL, CONTENT_VERSION } from "./content-bindings.js";
 import { resolve } from "node:path";
 import type { ActivityDefinition, FurnitureDefinition, GameContent, RoleDefinition, RoleEquipmentCatalog, RoleEquipmentDefinition, RoleEquipmentSlotDefinition, SeasonalEventDefinition, SkillDefinition } from "./types.js";
-
-function readJson<T>(path: string): T {
-  return JSON.parse(readFileSync(path, "utf8")) as T;
-}
-
-function readOptional<T>(path: string, fallback: T): T {
-  return existsSync(path) ? readJson<T>(path) : fallback;
-}
 
 export interface SupplierItem {
   bay: "display" | "fleet" | "sign" | "clean" | "personal" | null;
@@ -34,8 +27,8 @@ export interface ContentRegistry {
   furnitureById: Map<string, FurnitureDefinition>;
   roleEquipmentById: Map<string, RoleEquipmentDefinition>;
   manifest: {
-    protocol: "rro.v1";
-    schemaVersion: 1;
+    protocol: typeof CONTENT_PROTOCOL;
+    schemaVersion: typeof CONTENT_VERSION;
     contentHash: string;
     counts: Record<string, number>;
     capabilities: string[];
@@ -43,8 +36,8 @@ export interface ContentRegistry {
 }
 
 export function loadContent(dataRoot = resolve(process.cwd(), "packages/game-data")): ContentRegistry {
-  const manifest = readJson<{ schemaVersion: number; packs: Array<{ id: string; directory: string; enabled: boolean }> }>(resolve(dataRoot, "manifest.json"));
-  if (manifest.schemaVersion !== 1) throw new Error("Unsupported game-data manifest.");
+  const {manifest, readJson, readOptional, contract} = scanContent(dataRoot);
+  if (contract !== CONTENT_CONTRACT) throw new Error("Content bindings do not match the game data. Run npm run generate:bindings and rebuild both packages.");
 
   const rawRoles = new Map<string, Record<string, unknown>>();
   const furniture = new Map<string, FurnitureDefinition>();
@@ -227,8 +220,8 @@ export function loadContent(dataRoot = resolve(process.cwd(), "packages/game-dat
     furnitureById: new Map(content.furniture.map((item) => [item.id, item])),
     roleEquipmentById: new Map(content.roleEquipment.items.map((item) => [item.id, item])),
     manifest: {
-      protocol: "rro.v1",
-      schemaVersion: 1,
+      protocol: CONTENT_PROTOCOL,
+      schemaVersion: CONTENT_VERSION,
       contentHash: createHash("sha256").update(canonical).digest("hex"),
       counts: { roles: content.roles.length, skills: content.roles.reduce((sum, role) => sum + role.skills.length, 0), activities: content.activities.length, furniture: content.furniture.length, roleEquipment: content.roleEquipment.items.length, events: content.events.length, contentPacks: content.contentPacks.length },
       capabilities: [

@@ -1,0 +1,127 @@
+{
+  "version": 1,
+  "protocol": "rro.v1",
+  "core": {
+    "core/roles.json": "Role[]",
+    "core/furniture.json": "Furniture[]",
+    "core/furniture-production.json": "Furniture[]",
+    "core/events.json": "Event[]",
+    "core/role-equipment.json": "Equipment",
+    "core/activities.json": "Activities",
+    "core/role-progression.json": "Progression",
+    "core/attributes.json": "Attribute[]",
+    "core/construction.json": "Construction",
+    "core/appearance.json": "Appearance",
+    "core/concepts-styles.json": "Concepts",
+    "core/world.json": "Country[]",
+    "core/world-rules.json": "Rules",
+    "core/task-modes.json": "TaskMode[]",
+    "core/table-service.json": "map:Direction[]",
+    "core/tailoring.json": "Tailoring",
+    "operations.json": "Operations",
+    "menu/catalog.json": "Menu",
+    "menu/speech.json": "Speech"
+  },
+  "extensions": {
+    "roles.json": "Role[]",
+    "furniture.json": "Furniture[]",
+    "furniture-production.json": "Furniture[]",
+    "events.json": "Event[]",
+    "role-equipment.json": "Equipment"
+  },
+  "enums": {
+    "RoleKind": ["base","subclass"],
+    "Employment": ["job","ownership"],
+    "Lane": ["admin","now","next","prevent"],
+    "Direction": ["north","east","south","west"],
+    "Grammar": ["allocation","orchestration","scheduling","dialogue","evidence","diagnosis","construction","precision","process","packing","memory","route"]
+  },
+  "records": {
+    "Manifest": {"schemaVersion":1,"packs":"Activation[]"},
+    "Activation": {"id":"id","directory":"directory","enabled":"boolean"},
+    "Pack": {"schemaVersion":1,"id":"id","label":"text","type":"id","version":"semver","priority":"integer","dependencies?":"id[]","conflicts?":"id[]","expiresAt?":"timestamp"},
+    "Attribute": {"id":"#attribute","label":"text","description":"text","effects":"object[]"},
+    "TaskMode": {"id":"#task","renderer":"id","domain":"id","contentPackId":"pack"},
+    "Role": {
+      "id":"#role","kind":"RoleKind","label":"text","parentRoleId":"@role?","schemaVersion?":1,"contentPackId?":"pack",
+      "icon?":"text","color?":"text","fantasy?":"text","basePayCents?":"cents","primaryGame?":"text","primaryTaskMode?":"id",
+      "employmentMode?":"Employment","permissions?":"id[]","tags?":"id[]","attributeWeights?":"numbers","fundamentalStatId?":"@attribute",
+      "branches?":"Branch[]","skills?":"LegacySkill[]"
+    },
+    "Branch": {"id":"id","label":"text","description":"text","statId":"@attribute","secondaryStatId":"@attribute"},
+    "LegacySkill": {"id":"id","branch":"id","label":"text","cost":"positive","description":"text","requires?":"id?","effect?":"Effect"},
+    "Progression": {"schemaVersion":1,"roles":"Tree[]"},
+    "Tree": {"roleId":"@role","fundamentals":"Skill[]","branches":"map:Skill[]"},
+    "Skill": {"id":"#skill","label":"text","cost":"positive","requires":"@skill?","description":"text","rankDescriptions?":"text[]","effect":"Effect"},
+    "Effect": {"type":"text","value":"number","roleId":"@role","branchId?":"id"},
+    "Activities": {"schemaVersion":1,"activities":"Activity[]"},
+    "Activity": {
+      "id":"#activity","roleId":"@role","label":"text","description":"text","grammar":"Grammar","lane":"Lane",
+      "priority":"integer","phases":"Phase[]","successActions":"id[]","riskActions":"id[]","tags":"id[]"
+    },
+    "Phase": {"id":"id","prompt":"text","actions":"id[]"},
+    "Furniture": {
+      "id":"#furniture","name":"text","category":"text","style":"text","costCents":"cents","width":"positive","height":"positive","symbol":"text",
+      "stats":"numbers","contentPackId?":"pack","packLabel?":"text","tags?":"text[]","eventId?":"@event?","burners?":"positive",
+      "inventoryScope?":"text","tier?":"text","legacyAssetId?":"id","durability?":"positive","utilities?":"@utility[]","assetId?":"id",
+      "upkeepCents?":"cents","breakageHorizonShifts?":"positive","wearPerShift?":"number","repairCostCents?":"cents","roleEffects?":"numbers"
+    },
+    "Event": {"id":"#event","label":"text","description":"text","startsAt":"timestamp","endsAt":"timestamp","accent":"text","modifiers":"numbers","tags":"id[]","contentPackId":"pack"},
+    "Equipment": {"schemaVersion":1,"slots":"Slot[]","roleSlots":"map:@slot[]","items":"Item[]","shiftRewards?":"Reward[]"},
+    "Slot": {"id":"#slot","label":"text","description":"text"},
+    "Item": {
+      "id":"#item","preferredRoleIds?":"@role[]","name":"text","description":"text","iconId":"id","category":"text","kind":"id","qualityTier":"text",
+      "priceCents":"cents","stackLimit":"positive","allowedRoleIds":"@role[]","requiredRoleLevel":"integer","equipSlots":"@slot[]","modifiers":"numbers",
+      "durability?":"positive","tags":"text[]","useEffects?":"numbers"
+    },
+    "Reward": {
+      "id":"#reward","artId":"@item","roleId":"@role","slotId":"@slot","name":"text","rarity":"id","stat":"@attribute","priceCents":"cents",
+      "setId?":"id","setName?":"text","special?":"id","specialty?":"text","description":"text","restaurantOnly?":"boolean"
+    },
+    "Construction": {"schemaVersion":1,"grid":"Grid","surfaces":"Surface[]","wallStyles":"Wall[]","utilityTypes":"#utility[]"},
+    "Grid": {"defaultWidth":"positive","defaultHeight":"positive","cellMeters":"number","rotations":"integer[]"},
+    "Surface": {"id":"#floor","label":"text","spaceType":"id","costCents":"cents","stats":"numbers","assetId":"id"},
+    "Wall": {"id":"#wall","label":"text","costCents":"cents","assetId":"id"},
+    "Appearance": {"schemaVersion":1,"outfitSilhouettes":"#silhouette[]","defaultPrimary":"text","defaultSecondary":"text","palettes":"Palette[]"},
+    "Palette": {"id":"#palette","primary":"text","secondary":"text"},
+    "Tailoring": {"top":"Garment[]","legs":"Garment[]","shoes":"Garment[]"},
+    "Garment": {"model":"#garment","label":"text","priceCents":"cents","stat":"@attribute","rating":"integer","palette":"text[]"},
+    "Concepts": {"concepts":"text[]","styles":"text[]"},
+    "Rules": {"schemaVersion":1,"simulation":"Simulation","restaurant":"Economy","player":"Player","jobOpenings":"numbers","proceduralRestaurantNames":"Names"},
+    "Simulation": {
+      "timeScale":"positive","restaurantDayRealMinutes":"positive","recommendedSessionMinutes":"positive","allowedShiftMinutes":"positive[]",
+      "opensAtGameMinute":"integer","closesAtGameMinute":"integer"
+    },
+    "Economy": {
+      "openingCostCents":"cents","startingTreasuryCents":"cents","npcStartingTreasuryCents":"cents","npcTreasuryStepCents":"cents",
+      "gridWidth":"positive","gridHeight":"positive","npcOccupancyFloor":"number","npcOccupancyCeiling":"number","seedProtectionDays":"positive",
+      "playerReceivershipDays":"positive","npcFailureDays":"positive","playerFailureDays":"positive"
+    },
+    "Names": {"first":"text[]","last":"text[]"},
+    "Player": {
+      "startingCashCents":"cents","startingSkillPoints":"integer","walkCellsPerSecond":"number","attributeStrengthRange":"integer[]",
+      "attributeWeaknessRange":"integer[]","attributeMiddleRange":"integer[]","attributeTrainingTaskInterval":"positive"
+    },
+    "Country": {"id":"#country","name":"text","code":"text","flag":"text","x":"number","y":"number","regions":"Region[]"},
+    "Region": {"id":"#region","name":"text","capacity":"positive","demand":"number","costIndex":"number","resources":"numbers","restaurants":"Restaurant[]"},
+    "Restaurant": {"id":"#restaurant","name":"text","concept":"text","style":"text","rating":"number","sanitation":"number","dailyCovers":"integer","turnover":"number"},
+    "Operations": {"schema":1,"tiers":"text[]","styles":"text[]","actions":"object","items":"Supply[]"},
+    "Supply": {
+      "id":"#supply","name":"text","zone":"text","recipe":"text","metres":"number","base":"cents","benefit":"text","cost":"text","motion":"text","code":"text",
+      "bay":"text?","contact":"boolean","variants":"Variant[]","socket?":"text","ground?":"number[]"
+    },
+    "Variant": {"key":"#variant","tier":"text","style":"text","priceCents":"cents","stats":"numbers"},
+    "Menu": {"version":2,"currency":"text","items":"Dish[]","temperatures":"Temperature[]","toppings":"Topping[]","dressings":"#dressing[]"},
+    "Temperature": {"id":"#temperature","label":"text","mode":"text","multiplier":"number"},
+    "Topping": {"id":"#topping","label":"text","priceCents":"cents","ingredientCents":"cents","baseId?":"@topping","portion?":"id"},
+    "Dish": {
+      "id":"#dish","label":"text","kind":"id","family":"text","base":"text","original":"boolean","priceCents":"cents","ingredientCents":"cents",
+      "weight":"integer","protein":"text?","steps":"integer","stageSeconds":"number[]","targetSeconds":"integer","temperatureIds":"@temperature[]",
+      "defaultTemperatureId":"@temperature?","toppingIds":"@topping[]","modifierIds":"@topping[]","maxToppings":"integer","sideCount":"integer",
+      "defaultSideId":"@dish?","askTemperature":"boolean","fragmentId":"@fragment","dressingIds?":"@dressing[]","mix?":"object[]","toleranceMs?":"integer","ml?":"integer"
+    },
+    "Speech": {"version":3,"cadence":"object","voices":"Voice[]","fragments":"Fragment[]"},
+    "Voice": {"id":"#voice","gender":"id","direction":"text","lead":"@fragment","bridge":"@fragment","close":"@fragment"},
+    "Fragment": {"id":"#fragment","kind":"id","text":"text","pauseMs":"integer","joinMs?":"integer","lengthMs":"numbers"}
+  }
+}

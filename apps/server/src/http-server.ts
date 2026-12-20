@@ -25,6 +25,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { randomUUID } from "node:crypto";
 import type { ContentRegistry } from "./content.js";
 import { authenticateRequest, authenticateSession, login, logout, signup, selectCharacter } from "./auth.js";
+import {exportAccount} from "./account-export.js";
 import {retireCharacter} from "./retirement.js";
 import {careerStatus,startOver} from "./career.js";
 import {wallet} from "./wallet.js";
@@ -243,6 +244,11 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
       if(method==="GET" && url.pathname==="/v1/world/notices")return send(res,200,notices.state());
       if(method==="GET" && url.pathname==="/v1/character/notepad")return send(res,200,readNotepad(db,account.characterId));
       if(method==="PUT" && url.pathname==="/v1/character/notepad")return send(res,200,saveNotepad(db,account.characterId,await readBody(req)));
+      if(method==="POST" && url.pathname==="/v1/account/export"){
+        if(url.search)throw new ApiError(400,"Use the signed-in account for this export.");
+        const body=await readBody(req,256);
+        return send(res,200,exportAccount(db,account,sessionId,body));
+      }
       if(method==="GET" && url.pathname==="/v1/characters")return send(res,200,roster(db,registry,account));
       if(method==="POST" && url.pathname==="/v1/character/phone")return send(res,200,phone(db,account.characterId,await readBody(req)));
       if(method==="POST" && url.pathname==="/v1/characters/delete"){

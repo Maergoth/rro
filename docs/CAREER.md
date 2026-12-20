@@ -16,6 +16,16 @@ Name the character on **Review**. Edit the build before confirming. If a name or
 
 **Delete a character** from the roster by confirming its name. Keep at least one character on the account. Resolve active visits, shifts, ownership, financing and outstanding wagers first. Deletion preserves shared funds and accrued costs. To restart an existing career instead, see [Start from scratch](#owner-calendar-and-scarce-plots).
 
+### Export your account data
+
+In the character list, select **My data → Choose folder & save**. Selecting the folder confirms the request for your whole signed-in account, regardless of which character is highlighted. Choose a private folder. The JSON contains your email and anyone with file access can read it. Use **Show file in folder** when the download finishes.
+
+The export includes your shared balance, current characters and retained records for retired characters, progress, jobs, property, vehicle contracts, shop purchases, available receipts and moderation history. Moderation history starts at the upgrade and includes bans still active then. Older cleared bans and kicks are unavailable. The game excludes passwords, authentication material, server notes, messages and photos.
+
+You can start one export per minute. Canceling before completion leaves no file. A failed save lets you choose a different folder without requesting your data again. A new request replaces any unfinished download. Each page must use the same login session and the download expires after 15 minutes.
+
+For a [private API client](../apps/server/src/account-export.ts), send an authenticated `POST /v1/account/export` with `{"consent":true}`. In `rro.account.v1`, times ending in `At` use Unix milliseconds and amounts ending in `Cents` use cents. Append each page’s arrays by name under `records`. If the response has a nonempty `cursor`, include it with consent on the next request. Discard the cursor when saving the finished document. See the [HTTP tests](../tests/account-export.test.mjs) and [headless file checks](../tools/three/check-account-export.gd).
+
 ## Graphics and display
 
 Open **Options** on the title screen, **Graphics** in the creator or **Settings → Graphics & display** from home. Use the Quality preview arrows to compare the same four first-person views. In the creator the current outfit stays visible. Adjustments apply immediately and persist in `user://display.cfg` independently of the career database.
@@ -233,6 +243,8 @@ A new employee shift starts with five minutes of crew prep. Clock in, equip gear
 | Bartender | $32 plus [bar commission](ECONOMY.md#hourly-pay) |
 
 **Clock out to collect.** Your chosen duty sets your rate, including prep, practice and closing. The owner earns the same rate as anyone else on that duty. Helping with a different task keeps the current rate. Changing your duty starts a new interval. Twenty minutes as Server and thirty as Cook pay $22 plus confirmed tips. A tip that arrives after clock-out goes straight into the shared wallet on the Server’s account. A separate [daily service bonus](ECONOMY.md#daily-service-bonus) shares up to $100 per open hour and $1,000 per day per restaurant after a settled check. See [payroll and NPC coverage](ECONOMY.md#hourly-pay).
+
+**Your share.** Time on duty with the doors open earns a share of the daily pool. Empty stations cost no shares. NPCs covering stations alongside you count toward the split. For six hours in first place, working alone with nine vacancies earns $600. Working those same hours with nine NPCs earns $60. A coworker joining, leaving or switching duties changes the split only for the time they work. The server pays after the world day ends.
 
 **Staffing.** NPC restaurants fill vacant stations. A player owner can change the house policy at duty selection or during prep under Shift plan. Skills run from level 1 to 5. Higher skill shortens work, anticipates deadlines and improves quality up to 92%. Cooks watch one burner each, two at level 3 or above. An NPC restaurant's permanent line adds one per cook, subject to installed capacity. A cook can prep between turns and must return to the appliance as the next turn approaches. Replacing the worker preserves the pan, portion and heat clock.
 

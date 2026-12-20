@@ -1,5 +1,7 @@
 extends SceneTree
 ## Replay both snapshots through the real employee screen without a live account.
+const Layout=preload("res://scripts/shift_layout.gd")
+const Editor=preload("res://scripts/hud_editor.gd")
 class Fixture:
 	extends "res://scripts/main.gd"
 	var loading_home:=false
@@ -30,8 +32,109 @@ func frame(label:String) -> void:
 	var folder:=ProjectSettings.globalize_path("res://../../run/models")
 	assert(root.get_texture().get_image().save_png(folder.path_join("shift-"+label+".png"))==OK)
 
+func check_profiles() -> void:
+	var store:=Layout.new()
+	store.path="user://shift-hud-drill.json"
+	var file:=FileAccess.open(store.path,FileAccess.WRITE)
+	file.store_string("broken")
+	file.close()
+	store.read()
+	assert(store.profiles.manager==Layout.profile())
+	var raw:={"physical":{"slot":99,"scale":-1,"filter":true},"mental":{"slot":2},"prompt":null,"crew":"bad"}
+	assert(Layout.profile(raw)==Layout.profile())
+	for mode in [1,2]:
+		assert(not Layout.meter_visible(mode,80.,120.,false,false,false))
+		assert(Layout.meter_visible(mode,30.,120.,false,false,false))
+		assert(Layout.meter_visible(mode,50.,120.,false,true,false))
+		assert(Layout.meter_visible(mode,50.,120.,false,false,true))
+	assert(Layout.meter_visible(1,80.,120.,true,false,false))
+	for size in [Vector2(800,450),Vector2(1280,720),Vector2(1600,900),Vector2(3440,1440),Vector2(3840,2160)]:
+		for pct in Layout.SCALES:
+			var p:=Layout.profile()
+			for item in p.values():item.scale=pct
+			for a in 4:
+				for b in 4:
+					Layout.move(p,"physical",a)
+					Layout.move(p,"mental",b)
+					assert(p.physical.slot!=p.mental.slot)
+					var pos:=Layout.geometry(p,size)
+					var safe:=Rect2(0,90,size.x,size.y-90)
+					assert(safe.encloses(pos.prompt.bounds))
+					for key in ["physical","mental"]:
+						var box:=Rect2(pos[key].center,Vector2.ZERO).grow(67.*pos[key].factor)
+						assert(safe.encloses(box) and not box.intersects(pos.prompt.bounds))
+					assert(pos.physical.center.distance_to(pos.mental.center)>134.*pos.physical.factor)
+
+func check_editor(strip:InputEventKey,escape:InputEventKey) -> void:
+	var hud=game.current_floor.floor_hud
+	var open:=game.shift_bar.actions.get_node("HudLayout") as Button
+	hud.layouts.path="user://shift-hud-drill.json"
+	hud.layouts.read()
+	hud.apply_layout()
+	open.pressed.emit()
+	await frame("hud-edit")
+	var editor:=hud.sheet as Editor
+	assert(is_instance_valid(editor) and hud.input_blocked() and editor.roles.size()==7)
+	assert(editor.get_rect().encloses(editor.card.get_global_rect()))
+	var down:=InputEventMouseButton.new()
+	down.button_index=MOUSE_BUTTON_LEFT
+	down.pressed=true
+	down.position=editor.areas.physical.get_center()
+	editor._drag(down)
+	var drag:=InputEventMouseMotion.new()
+	drag.position=editor.preview.size-Vector2.ONE
+	editor._drag(drag)
+	assert(editor.drafts.manager.physical.slot==3 and editor.drafts.manager.mental.slot==2)
+	editor.plus.pressed.emit()
+	editor.filters[2].pressed.emit()
+	editor.panels.crew.pressed.emit()
+	editor.slots[0].pressed.emit()
+	editor.filters[1].pressed.emit()
+	editor.roles.bartender.pressed.emit()
+	editor.copy_button.pressed.emit()
+	editor.panels.prompt.pressed.emit()
+	editor.filters[1].pressed.emit()
+	editor.slots[0].pressed.emit()
+	assert(editor.drafts.manager.prompt.slot==1 and hud.profile==Layout.profile())
+	var path:String=hud.layouts.path
+	hud.layouts.path="user://no-such-directory/hud.json"
+	editor.card.get_node("Save").pressed.emit()
+	assert(editor.visible and editor.note.text.contains("save") and hud.profile==Layout.profile())
+	hud.layouts.path=path
+	editor.card.get_node("Save").pressed.emit()
+	await frame("hud-saved")
+	assert(hud.profile.physical.scale==110 and hud.profile.physical.filter==2)
+	assert(hud.crew_caption.handoffs_only and not hud.input_blocked())
+	var fresh:=Layout.new()
+	fresh.path=path
+	fresh.read()
+	assert(fresh.profiles==hud.layouts.profiles and fresh.profiles.server==Layout.profile())
+	game.current_role_id="bartender"
+	hud.refresh(game.latest_snapshot)
+	assert(hud.profile==fresh.profiles.bartender and hud.profile.prompt.slot==0)
+	game.current_role_id="manager"
+	hud.refresh(game.latest_snapshot)
+	hud._input(strip)
+	open.pressed.emit()
+	editor=hud.sheet
+	editor._reset()
+	editor._input(escape)
+	await frame("hud-canceled")
+	assert(hud.profile==fresh.profiles.manager and hud.profile.physical.scale==110)
+	hud._input(strip)
+	open.pressed.emit()
+	editor=hud.sheet
+	editor._reset()
+	editor._save()
+	await frame("hud-reset")
+	fresh.read()
+	assert(hud.profile==Layout.profile() and fresh.profiles.manager==Layout.profile())
+	assert(not hud.crew_caption.handoffs_only and fresh.profiles.bartender.prompt.slot==0)
+	print("Verified role HUD layouts, drag, size, filtering, safety bounds, recovery, failed save, reload, reset and cancel.")
+
 func run() -> void:
 	create_timer(14.).timeout.connect(quit.bind(1))
+	check_profiles()
 	root.content_scale_size=Vector2i(1600,900)
 	root.content_scale_mode=Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
 	var data:Dictionary=JSON.parse_string(FileAccess.get_file_as_string(OS.get_cmdline_user_args()[0]))
@@ -54,12 +157,17 @@ func run() -> void:
 	var escape:=InputEventKey.new()
 	escape.pressed=true
 	escape.keycode=KEY_ESCAPE
-	hud._input(escape)
+	var strip:=InputEventKey.new()
+	strip.pressed=true
+	strip.keycode=KEY_TAB
+	hud._input(strip)
 	await frame("tools")
 	assert(bar.actions.is_visible_in_tree() and not hud.looking)
-	assert(game.training_button.is_visible_in_tree() and game.prep_strip.is_visible_in_tree())
+	assert(not game.training_button.is_visible_in_tree() and game.prep_strip.is_visible_in_tree())
 	assert(hud._orb_hovered(hud.get_local_mouse_position()))
 	assert(not hud._orb_hovered(hud.get_local_mouse_position()+Vector2(80,80)))
+	await check_editor(strip,escape)
+	hud._input(strip)
 	hud._input(escape)
 	game.on_realtime_snapshot(data.active)
 	await frame("open")
@@ -74,7 +182,7 @@ func run() -> void:
 	request.parties[0].erase("checkInRequest")
 	game.on_realtime_snapshot(request)
 	assert(bar.tablet_requests.visible and bar.tablet_requests.text=="Handheld POS")
-	hud._input(escape)
+	hud._input(strip)
 	bar.tablet_requests.pressed.emit()
 	assert(hud.picker.has_node("HostFloor") and not bar.actions.visible)
 	hud._input(escape)

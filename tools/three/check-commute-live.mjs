@@ -58,7 +58,7 @@ const service=setInterval(()=>{
 },150);
 async function checkClient(name,env){
   const rendered=name==="street-loading"&&process.argv.includes("--rendered");
-  const mode=name==="street-loading"?[...(rendered?["--rendering-driver","vulkan","--rendering-method","forward_plus"]:["--headless"]),
+  const mode=name==="street-loading"?[...(rendered?["--rendering-driver","vulkan","--rendering-method","forward_plus","--position","-32000,-32000"]:["--headless"]),
     "--resolution","3840x2160",...(process.argv.includes("--verbose")?["--verbose"]:[])]:
     process.argv.includes("--capture")?["--rendering-method","gl_compatibility","--position","-32000,-32000","--resolution","1600x900"]:["--headless"];
   const path=rendered?"run/rtx-test/client":"apps/client-godot";
@@ -78,7 +78,9 @@ try{
   if(process.argv.includes("--profile-street")){
     // Keep the same server-supplied neighbourhood for both cold entries.
     // Place a keyed, furnished neighbour and a private home on the block.
-    if(process.argv.includes("--neighbors")){
+    const materials=process.argv.includes("--materials");
+    const neighbors=materials||process.argv.includes("--neighbors");
+    if(neighbors){
       const capacity=db.prepare("SELECT capacity FROM regions WHERE id=?").get(regionId).capacity;
       const reserved=new Set([...businessLots(regionId,capacity),...dealerLots(db,regionId,capacity)]);
       const homeLot=db.prepare("SELECT lot FROM residential_sites WHERE character_id=?").get(id).lot;
@@ -105,10 +107,12 @@ try{
         if(!i)db.prepare("INSERT INTO home_access VALUES(?,?,NULL,0)").run(owner,id);
       }
     }
-    for(const kind of ["rejoin","home"]){
+    // Run the isolated material pass in its own process. No probe work or
+    // counters run during the normal home and rejoin timing samples.
+    for(const kind of materials?["materials"]:["rejoin","home"]){
       const timing=await checkClient("street-loading",{RRO_TEST_URL:"http://127.0.0.1:"+server.address().port,
-        RRO_TEST_TOKEN:sessionToken,RRO_TEST_STREET:kind,RRO_TEST_NEIGHBORS:process.argv.includes("--neighbors")?"1":""});
-      assert.match(timing,/Cold load /);
+        RRO_TEST_TOKEN:sessionToken,RRO_TEST_STREET:kind,RRO_TEST_NEIGHBORS:neighbors?"1":""});
+      assert.match(timing,materials?/Outdoor materials complete/:/Cold load /);
     }
   }else{
   const offers=previewNewCars(reg,40000,"first-lot");

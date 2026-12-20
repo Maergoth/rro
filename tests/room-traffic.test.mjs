@@ -343,10 +343,10 @@ test("a failed refresh cannot accept new commands until a new subscription succe
   assert.equal((await c.read("snapshot")).data.visit.partyId,visitors[0].partyId);
 });
 
-test("a queued room replaces unsent work, drops expired sessions and reuses only the delivered menu",{timeout:12000},async t=>{
+for(const size of [4,16])test(`a queued room of ${size} replaces unsent work, drops expired sessions and reuses only the delivered menu`,{timeout:12000},async t=>{
   const {db,live,shift,visitors,channel,connect}=await diningSockets(t,true);
   t.mock.getter(live,"clockedTicks",()=>true);
-  const [first,...others]=await Promise.all(Array.from({length:16},(_,i)=>connect(visitors[i===0?0:1])));
+  const [first,...others]=await Promise.all(Array.from({length:size},(_,i)=>connect(visitors[i===0?0:1])));
   live.emitSnapshot(shift);
   await channel.drained();
   for(const c of [first,...others]){
@@ -365,7 +365,7 @@ test("a queued room replaces unsent work, drops expired sessions and reuses only
   assert.equal((await closed)[0],4401);
   assert.equal(exposed,0);
   const stats=capacity.sample(db,1);
-  assert.equal(stats.publication.superseded,16);
+  assert.equal(stats.publication.superseded,size);
   for(const c of others){
     const {own,room}=await c.pair();
     assert.equal(room.base,1);

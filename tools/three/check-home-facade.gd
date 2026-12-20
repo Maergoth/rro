@@ -45,6 +45,11 @@ func enter_and_leave(interrupt:bool) -> void:
 	check(b.activity.cars.is_empty() and b.activity.walkers.is_empty(),"No traffic sim inside")
 	check(b.stage.render_target_update_mode==SubViewport.UPDATE_DISABLED,"Parked preparation releases viewport")
 	if not interrupt:check(not b.nearby_cabin() and not bridge.is_processing(),"Parked preparation finishes")
+	var cached:=bridge.exit_block
+	check(is_instance_valid(cached) and not cached.visible,"Prepared exterior stays out of the occupied room")
+	if interrupt:
+		bridge.builder.newer={"snapshot":shell.duplicate(true)}
+		bridge.builder.newer.snapshot.levels[0].windows[2]=[]
 	var leave:=Time.get_ticks_usec()
 	pipelines=Loading.pipeline_count()
 	b=bridge.depart()
@@ -54,6 +59,9 @@ func enter_and_leave(interrupt:bool) -> void:
 	b.focused=true
 	b.update_camera()
 	var exit_us:=Time.get_ticks_usec()-leave
+	var actual=b.batches[Street.Preparation.cell(home)]
+	check((actual==cached)!=interrupt and actual.visible,"Reuse an unchanged block and discard a stale shell")
+	check(locate(b).get_meta("apertures")== (21 if interrupt else 27),"Door uses the last saved window layout")
 	var stamps:=[]
 	for i in 3:
 		var now:=Time.get_ticks_usec()

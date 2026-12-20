@@ -127,6 +127,11 @@ func finish(hud,people:Button) -> void:
 		phone.pressed.connect(game.shift_phone)
 		actions.add_child(phone)
 	if is_instance_valid(hud):
+		var layout:=Button.new()
+		layout.name="HudLayout"
+		layout.text="HUD layout"
+		layout.pressed.connect(hud._sheet.bind("hud_editor"))
+		actions.add_child(layout)
 		var character:=Button.new()
 		character.text="Character"
 		character.pressed.connect(hud._sheet.bind("duty_character"))

@@ -8,6 +8,8 @@ var origin:Dictionary
 var turn:=0.
 var level:=-1
 var first:=false
+var exit_block:Street.Block
+var exit_lots:Array
 
 func setup(owner_builder,arrival) -> void:
 	set_process(false)
@@ -94,12 +96,28 @@ func needs_work() -> bool:
 	# The vehicle is already part of the view out the window. Assemble its
 	# hidden driver and dashboard once, only when parked by this entrance.
 	# No actors advance and no traffic spawns while the district is asleep.
-	return first and (not street.pending.is_empty() or (street.nearby_cabin() and level==0))
+	return first and (not street.pending.is_empty() or (street.nearby_cabin() and level==0) or
+		(not exit_block and street.map_blocks.has(Street.Preparation.cell(origin))))
+
+func prepare_exit() -> void:
+	# Keep one extra static block under this bridge. It includes the shell
+	# omitted from the window view, and dies with the bridge on cancellation.
+	var key:=Street.Preparation.cell(origin)
+	var latest:Dictionary=builder.newer if builder.newer else builder.draft.state
+	exit_lots=street.map_blocks[key].duplicate(true)
+	Street.apply_front_snapshot(exit_lots,origin,latest.get("snapshot",{}).duplicate(true))
+	exit_block=Street.Block.new()
+	exit_block.hide()
+	add_child(exit_block)
+	street.build_block(exit_block,key,exit_lots)
 
 func _process(_delta:float) -> void:
 	if not street:return
 	if street.pending:street.build_more(1)
-	elif street.focused:street.prepare_driver()
+	elif not exit_block and street.map_blocks.has(Street.Preparation.cell(origin)):prepare_exit()
+	elif street.focused and street.nearby_cabin() and level==0:
+		street.prepare_driver()
+		if not street.nearby_cabin():street.warm_cabin()
 	if not needs_work():set_process(false)
 
 func sync_view() -> void:
@@ -144,12 +162,18 @@ func depart() -> Street:
 			place.crew=destination==place.id
 			if place.crew or previous:
 				place.accessible=place.crew or (builder.game.bootstrap.get("employment")!=null and (place.serving or place.isNpc))
+	var start:=Time.get_ticks_usec()
 	outside.district.reparent(outside.stage,false)
+	if outside.cockpit and outside.cockpit.get_parent()==outside.stage:
+		outside.cockpit.hide()
+		outside.cockpit.reparent(outside.car,false)
 	outside.district.process_mode=Node.PROCESS_MODE_INHERIT
 	outside.align_district(Transform3D.IDENTITY)
 	outside.district.show()
+	var aligned:=Time.get_ticks_usec()
 	var latest:Dictionary=builder.newer if builder.newer else builder.draft.state
-	outside.replace_front(origin,"",latest.get("snapshot",{}))
+	outside.replace_front(origin,"",latest.get("snapshot",{}),exit_block,exit_lots)
+	var rebuilt:=Time.get_ticks_usec()
 	outside.yaw=wrapf(builder.view.yaw+turn,-PI,PI)
 	outside.pitch=builder.view.pitch
 	if not outside.walkable(outside.position_2d) and outside.car:
@@ -161,7 +185,10 @@ func depart() -> Street:
 	outside.frozen=false
 	outside.process_mode=Node.PROCESS_MODE_INHERIT
 	outside.stage.render_target_update_mode=SubViewport.UPDATE_WHEN_VISIBLE
+	var ready_at:=Time.get_ticks_usec()
 	var frame:=outside.stage.get_parent() as Control
 	frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var resized:=Time.get_ticks_usec()
 	remove_child(outside)
+	outside.load_times.exit_us={"align":aligned-start,"rebuild":rebuilt-aligned,"hud":ready_at-rebuilt,"resize":resized-ready_at,"detach":Time.get_ticks_usec()-resized}
 	return outside

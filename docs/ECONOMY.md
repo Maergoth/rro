@@ -33,7 +33,17 @@ An owner sets an hourly wage for each role while the restaurant has no active sh
 
 The server counts actual time the doors were open to guests. The restaurant needs at least one settled check that world day. Each open hour earns **$100 for the pool, up to $1,000 per day**. Partial hours count proportionally. Overlapping openings count once. Verified regional reviews adjust the pool from 75% to 100%. Staff receive credits after the day ends, separately from the shift receipt.
 
-For periods with a human employee on duty, the [payout calculation](../apps/server/src/service-bonus.ts) divides each worker’s eligible time by the combined time of the duty slots recorded at opening. That includes NPC and unfilled slots. Each person counts once even across overlapping connections. Unclaimed shares remain unissued. The personal limit is $100 per hour worked. Two hours out of 20 eligible hours at first place pay $60 for a six-hour day or $100 for a ten-hour day. The 2% family contribution applies if you live with your parents.
+The [payout calculation](../apps/server/src/service-bonus.ts) divides your time on duty with the doors open by the total time worked by employees and NPCs alongside them. **Vacant stations contribute zero time.** The owner sets relief before opening. With relief enabled, an arriving player takes an NPC’s place. With relief disabled, a coworker joining adds their own time. The server counts each person once through duty changes and reconnects. NPC shares stay unissued. Each worker can earn up to $100 per hour worked. Living with parents costs 2% of your share.
+
+For a six-hour day in first place, assume ten positions and a $600 pool.
+
+| Staffing | Total worker-hours | Your bonus for working all six hours |
+| --- | ---: | ---: |
+| You with nine empty stations | 6 | $600 |
+| You with one friend for the last two hours and no NPCs | 8 | $450 |
+| You with nine NPC coworkers | 60 | $60 |
+
+At two hours out of 20 eligible worker-hours, you receive 10% of the pool. That pays $60 on a six-hour day or $100 on a ten-hour day in first place. Closing the doors pauses the clock. A shutdown pauses it at exit. After a crash, the server uses the last recorded activity and excludes the offline gap. [Staffing tests](../tests/service-bonus-staff.test.mjs) cover these transitions and the upgrade of unsettled days. Earlier payouts stay final.
 
 ## New character budget
 

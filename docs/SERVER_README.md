@@ -18,7 +18,9 @@ The Windows client resolves the public origin from GitHub, with a wiki mirror an
 * **Players & accounts** shows connected players and their locations. **All accounts** also searches offline records. Select a row to grant money to its account, grant skill points to a character or ban or unban the account. **Kick account** and **Return home** require a connected player. Confirm the account and character before applying a grant. Characters share a wallet.
 * **Performance** charts samples from the running server, including CPU use, memory, tick time, peak delay and outbound traffic. **Live logs** switches between the server log, hitch reports and startup output. A 40 ms pause is worth investigating even when a one-second tick finishes on time. See [the measured limits](performance/DEC20-SOAK.md).
 * **World files** opens `%LOCALAPPDATA%\RushRevenue\Server\world`. With the server stopped, back up the complete folder, including `rro-v1.sqlite`, any sidecars and `config.json`. Restore a consistent copy while stopped. A custom database path needs its own backup. Accounts, characters, closed notepad saves and gameplay state live on this host. Keep the data private.
-* The active build is named by `%LOCALAPPDATA%\RushRevenue\Server\current.txt`. Its `logs` folder holds `server.log`, `server-hitches.jsonl` and `server-capacity.jsonl`. Its `run` folder contains the PID and local control token. Never share this token. Use **Open logs** to locate diagnostics. See the [known server cleanup issue](WINDOWS_RELEASES.md#update-and-recovery) if older builds remain.
+* The active build is named by `%LOCALAPPDATA%\RushRevenue\Server\current.txt`. Its `logs` folder holds `server.log`, `server-hitches.jsonl` and `server-capacity.jsonl`. Its `run` folder contains the PID and local control token. Never share this token. Use **Open logs** to locate diagnostics.
+* With the [updated launcher](WINDOWS_RELEASES.md#update-and-recovery), look under `%LOCALAPPDATA%\RushRevenue\Server\log-history` for logs from retired builds. The archive includes rotated reports. Unrecognized content or a blocked archive move leaves the old installation in place. The launcher keeps these logs until you remove them.
+* **Credits** in the updated server panel shows sources, licenses and the [software inventory](WINDOWS_RELEASES.md#package-credits-and-software-inventories) for the installed package.
 
 The playtest launcher copies a default configuration to `world\config.json` only when missing. The default database path `../world/rro-v1.sqlite` resolves from the active build folder. A public start writes `world\public-runtime.json` with a loopback bind and forwards the configured port, normally 8788. Edit the persistent config while stopped. The generated runtime copy is replaced at startup.
 
@@ -39,6 +41,8 @@ These instructions apply to `RRO-Standalone-Server-<version>-windows-x64.zip` fr
 Do not end every `node.exe` process on the machine. The supplied fallback targets only `run\rro-server.pid`.
 
 ## Files created at runtime
+
+Before updating, stop the server and back up the entire data directory with its matching content and executable. Follow [world recovery](WORLD_RECOVERY.md) for the revision checks, read-only report and rollback rehearsal. Starting with Alpha 2, the server reports database checks in `logs/server.log` under `server.world-audit`.
 
 | Path | Meaning | Backup? |
 |---|---|---|
@@ -117,7 +121,7 @@ Set `RRO_V1_CONFIG` to an alternate JSON file with a separate database and port 
 - Realtime clients must authenticate within five seconds. The server limits messages and commands separately to 64 each per second.
 - Money, movement resolution, layout legality, tasks, scores, incidents, reviews, and progression remain server-owned.
 
-The shared playtest host retains the same server authority. Treat its public endpoint and every host backup as sensitive. The V1 release gate and V2 backlog track production readiness separately.
+The shared playtest host retains the same server authority. Treat its public endpoint and every host backup as sensitive. The V1 release gate and Alpha 2 (0.2) backlog track production readiness separately.
 
 ## Distribution integrity
 

@@ -9,8 +9,10 @@ import {dailyShares} from "../../dist/server/service-bonus.js";
 const content=loadContent(),db=createDatabase(":memory:",content);
 const {account:{characterId:id}}=signup(db,content,{username:"model",email:"model@example.invalid",password:"sample-only"});
 const shifts=20,hour=3600000;
-const one={shift:"open",from:0,to:hour},work=[{...one,worker:id}];
-const bonus=slots=>dailyShares([{...one,slots}],work,1,1).shares[0].cents;
+function bonus(slots,npcStaff=true,hours=1){
+  const open={shift:"open",from:0,to:hours*hour};
+  return dailyShares([{...open,slots,npcStaff}],[{...open,worker:id}],1,1).shares[0].cents;
+}
 const months=(price,net,already=0)=>net>0?Math.ceil(Math.max(0,price-already)*shifts/net):"deficit";
 const usd=cents=>"$"+(cents/100).toFixed(2);
 const cars=content.supplies.filter(item=>item.bay==="personal");
@@ -24,6 +26,9 @@ const table=(columns,rows)=>{
   console.log();
 };
 const roles=Object.entries(DEFAULT_RATES);
+console.log("### One employee working six full hours\n");
+table(["Positions","Relief off","Relief on"],[1,10,20].map(slots=>
+  [slots,usd(bonus(slots,false,6)),usd(bonus(slots,true,6))]));
 console.log("### Living with family and riding a bike\n");
 table(["Duty","Wage","Take-home / shift","Meridian","Vesper","Zenith","Vesper with starting cash"],roles.map(([role,rate])=>{
   const wage=hourlyPay(rate,hour),net=(wage-Math.round(.02*wage))*shifts;

@@ -5,6 +5,7 @@ const Hitches:=preload("res://scripts/frame_hitches.gd")
 const HostFloor=preload("res://scripts/host_floor.gd")
 const StaffMenu=preload("res://scripts/staff_menu.gd")
 const SectionColors=preload("res://scripts/section_colors.gd")
+const ShiftLayout=preload("res://scripts/shift_layout.gd")
 const PosOrders=preload("res://scripts/pos_orders.gd")
 const HeldDevice=preload("res://scripts/held_order_device.gd")
 const FaceHint=preload("res://scripts/face_hint.gd")
@@ -33,6 +34,10 @@ var shift_strip:Control
 var looking:=false
 var app_active:=true
 var info: Label
+var layouts:=ShiftLayout.new()
+var active_role:=""
+var profile:Dictionary
+var panel_bounds:Dictionary
 const EXIT_HOLD:=.7
 var exit_progress:=-1.
 var face_name:=FaceHint.new()
@@ -74,8 +79,10 @@ func setup(host,view,queue: Control) -> void:
 		game.realtime.connected_to_world.connect(_reconnect_bar)
 	info=UI.text(self,Rect2(),"",17,WHITE,720,HORIZONTAL_ALIGNMENT_CENTER)
 	info.mouse_filter=MOUSE_FILTER_IGNORE
+	info.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	info.add_theme_stylebox_override("normal",UI.box(Color("102b39bd"),Color("71b7ac96"),18))
 	resized.connect(_layout)
+	layouts.read()
 	refresh(room.snapshot)
 	_enter_first_person()
 	_layout.call_deferred()
@@ -83,10 +90,19 @@ func setup(host,view,queue: Control) -> void:
 func _reconnect_bar() -> void:
 	if is_instance_valid(room) and is_instance_valid(room.iso):room.iso.bar_art.reconnect()
 
+func apply_layout() -> void:
+	active_role=str(game.get("current_role_id"))
+	profile=layouts.profiles[active_role] if active_role in layouts.profiles else ShiftLayout.profile()
+	_layout()
+
 func _layout() -> void:
-	if not is_instance_valid(info):return
-	info.size=Vector2(minf(480,size.x-30),38)
-	info.position=Vector2((size.x-info.size.x)/2,size.y-74)
+	if not is_instance_valid(info) or profile.is_empty():return
+	panel_bounds=ShiftLayout.geometry(profile,size)
+	info.add_theme_font_size_override("font_size",panel_bounds.prompt.pt)
+	info.size=panel_bounds.prompt.bounds.size
+	info.position=panel_bounds.prompt.bounds.position
+	crew_caption.configure(panel_bounds.crew,profile.crew.filter==1)
+	queue_redraw()
 
 func _sheet(file:String) -> void:
 	if is_instance_valid(sheet):return
@@ -124,6 +140,7 @@ func _staff_seat(table:="") -> void:
 
 func refresh(s:Dictionary) -> void:
 	var sample:=Time.get_ticks_usec()
+	if profile.is_empty() or active_role!=str(game.get("current_role_id")):apply_layout()
 	crew_caption.sync(s,room.local_id)
 	if s.get("vitals",{}).get("at",0)!=data.get("vitals",{}).get("at",0):flash=1.6
 	data=s
@@ -2022,11 +2039,13 @@ func _process(delta:float) -> void:
 			if focus.get("key")=="egg-timer":info.text=str(focus.title)
 			if focus.get("key")=="light-switch":info.text="Drag   ·   Lights"
 			if _drawer_target(focus):info.text="E   Stock %s ×%d"%[data.stockCarry.label,data.stockCarry.count]
-			info.show()
+			# The preference applies only to ordinary focus hints. An ongoing
+			# action, clock-out, recovery or hygiene cue always keeps its text.
+			info.visible=profile.prompt.filter==0 or focus.get("key")=="egg-timer" or _drawer_target(focus)
 		elif _grill_in_use(hovered):
 			info.text="Grill   ·   In use"
 			info.show()
-	var at_exit:=not blocked and not info.visible and _facing_street()
+	var at_exit:=not blocked and not info.visible and not focus and _facing_street()
 	if at_exit:
 		info.text="Hold F   ·   Clock out and step outside"
 		info.show()
@@ -2051,6 +2070,7 @@ func _process(delta:float) -> void:
 			info.show()
 		elif hygiene.dirty and focus.get("key","") in ["dish-machine","three-comp-sink","restroom"]:
 			info.text="E   "+str(focus.title)+"   ·   Wash hands"
+			info.show()
 	Hitches.record(&"reticle",stamp)
 	flash=maxf(0.,flash-delta)
 	# Snapshot changes already invalidate the meters in refresh(). Between
@@ -2061,8 +2081,9 @@ func _process(delta:float) -> void:
 	if covered:reticle=-1
 	var tooltip:=0
 	if _menu_open():
-		if _orb_hovered(Vector2(91,size.y-80)):tooltip=1
-		elif _orb_hovered(Vector2(size.x-91,size.y-80)):tooltip=2
+		tooltip=3
+		if _orb_hovered(panel_bounds.physical.center,panel_bounds.physical.factor):tooltip=1
+		elif _orb_hovered(panel_bounds.mental.center,panel_bounds.mental.factor):tooltip=2
 	var drawing:=Vector4(reticle,room.motion.energy,float(flash>0.),tooltip)
 	if drawing!=last_draw:
 		last_draw=drawing
@@ -2078,10 +2099,15 @@ func _draw() -> void:
 		if exit_progress>0.:draw_arc(size*.5,14.,-PI*.5,-PI*.5+TAU*exit_progress/EXIT_HOLD,42,GOLD,3.,true)
 	var health:Dictionary=data.get("vitals",{})
 	if health.is_empty():return
-	_orb(Vector2(91,size.y-80),"Physical Health",room.motion.energy,health.physicalCost,Color("f44750"),Color("762339"),health.get("physicalMax",100.))
-	_orb(Vector2(size.x-91,size.y-80),"Mental Health",health.mental,health.mentalCost,Color("32bfea"),Color("23529b"),health.get("mentalMax",100.))
+	_orb("physical","Physical Health",room.motion.energy,health.physicalCost,Color("f44750"),Color("762339"),health.get("physicalMax",100.))
+	_orb("mental","Mental Health",health.mental,health.mentalCost,Color("32bfea"),Color("23529b"),health.get("mentalMax",100.))
 
-func _orb(p:Vector2,label:String,value:float,cost:float,light:Color,deep:Color,cap:=100.) -> void:
+func _orb(key:String,label:String,value:float,cost:float,light:Color,deep:Color,cap:=100.) -> void:
+	if not ShiftLayout.meter_visible(profile[key].filter,value,cap,flash>0 and cost>=1,data.vitals.get("exhausted",false),_menu_open()):return
+	var center:Vector2=panel_bounds[key].center
+	var factor:float=panel_bounds[key].factor
+	draw_set_transform(center,0.,Vector2.ONE*factor)
+	var p:=Vector2.ZERO
 	var radius:=42.
 	value=clampf(value,0.,cap)
 	draw_circle(p,52,Color("0c2130"))
@@ -2104,13 +2130,14 @@ func _orb(p:Vector2,label:String,value:float,cost:float,light:Color,deep:Color,c
 		pt=17 if n.length()>6 else 20
 	draw_string_outline(f,p+Vector2(-40,9),n,HORIZONTAL_ALIGNMENT_CENTER,80,pt,5,INK)
 	draw_string(f,p+Vector2(-40,9),n,HORIZONTAL_ALIGNMENT_CENTER,80,pt,WHITE)
-	if _orb_hovered(p):
+	if _orb_hovered(center,factor):
 		draw_style_box(hover_box,Rect2(p+Vector2(-76,38),Vector2(152,29)))
 		draw_string(hover_font,p+Vector2(-76,58),label,HORIZONTAL_ALIGNMENT_CENTER,152,15,WHITE)
 	if flash>0 and cost>=1:
 		draw_string_outline(f,p+Vector2(-45,-62),"−%d"%roundi(cost),HORIZONTAL_ALIGNMENT_CENTER,90,19,4,INK)
 		draw_string(f,p+Vector2(-45,-62),"−%d"%roundi(cost),HORIZONTAL_ALIGNMENT_CENTER,90,19,GOLD)
+	draw_set_transform(Vector2.ZERO)
 
-func _orb_hovered(center:Vector2) -> bool:
+func _orb_hovered(center:Vector2,factor:=1.) -> bool:
 	return _menu_open() and app_active and not looking and Input.mouse_mode==Input.MOUSE_MODE_VISIBLE \
-		and center.distance_squared_to(get_local_mouse_position())<=52.*52.
+		and center.distance_squared_to(get_local_mouse_position())<=52.*52.*factor*factor

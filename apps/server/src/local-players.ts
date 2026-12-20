@@ -4,6 +4,7 @@ import {leaveHome} from "./home-visits.js";
 import {wallet} from "./wallet.js";
 import {transaction} from "./database.js";
 import {reportFailure} from "./server-errors.js";
+import {recordModeration} from "./account-export.js";
 
 export class LocalPlayers {
   private locations=new Map<string,{at:number;location:string}>();
@@ -76,7 +77,10 @@ export class LocalPlayers {
 
   private moderate(accountId:string,username:string,body:Record<string,unknown>){
     if(body.action==="unban"){
-      this.db.prepare("DELETE FROM account_bans WHERE account_id=?").run(accountId);
+      transaction(this.db,()=>{
+        if(this.db.prepare("DELETE FROM account_bans WHERE account_id=?").run(accountId).changes)
+          recordModeration(this.db,accountId,"unban");
+      });
       console.log(`[local-admin] Unbanned ${accountId}`);
       return {message:`${username} can sign in again.`};
     }
@@ -86,6 +90,7 @@ export class LocalPlayers {
     transaction(this.db,()=>{
       if(banned)this.db.prepare(`INSERT INTO account_bans(account_id,reason,banned_at) VALUES(?,?,?)
         ON CONFLICT(account_id) DO UPDATE SET reason=excluded.reason,banned_at=excluded.banned_at`).run(accountId,reason,Date.now());
+      recordModeration(this.db,accountId,banned?"ban":"kick",reason);
       this.db.prepare("DELETE FROM sessions WHERE account_id=?").run(accountId);
     });
     this.live.emit("account-revoked",accountId,banned);

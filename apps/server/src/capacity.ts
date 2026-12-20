@@ -66,7 +66,7 @@ export function httpFamily(url?:string){
   return /^\/(health|v1\/(?:auth|bootstrap|career|characters?|commute|content|crew|exterior|housing|local-admin|parlor|realtime|rehearsal|restaurants?|shifts?|world))(?=\/|\?|$)/.exec(url??"")?.[1]??"other";
 }
 
-type Job="tick"|"inputs"|"admission"|"capture"|"delivery"|"looks"|`http ${string}`;
+type Job="tick"|"rooms"|"inputs"|"admission"|"capture"|"delivery"|"looks"|`http ${string}`;
 type Turn={job:Job;end:number;ms:number};
 
 export class Capacity {
@@ -76,6 +76,9 @@ export class Capacity {
   private cpu=process.cpuUsage();
   private previous=process.memoryUsage().rss;
   private ticks=new Window();
+  private roomSlices=new Window();
+  private cycles=new Window();
+  private roomStages:Record<string,number>={};
   private jobs={capture:new Window(),delivery:new Window(),looks:new Window(),admission:new Window()};
   private worstAdmission:Record<string,number>={};
   private worstCapture:Record<string,number>={};
@@ -131,6 +134,12 @@ export class Capacity {
     this.maxLate=Math.max(this.maxLate,late);
     for(const [k,v] of Object.entries(stages))this.stages[k]=(this.stages[k]??0)+v;
   }
+  roomSlice(ms:number,stages:Record<string,number>){
+    this.recordTurn("rooms",ms);
+    this.roomSlices.record(ms);
+    for(const [k,v] of Object.entries(stages))this.roomStages[k]=(this.roomStages[k]??0)+v;
+  }
+  roomCycle(ms:number){this.cycles.record(ms);}
   publication(kind:keyof Capacity["jobs"],ms:number,stages:Record<string,number>){
     this.recordTurn(kind,ms);
     if(kind==="capture" && ms>this.jobs.capture.max)this.worstCapture={...stages};
@@ -192,7 +201,10 @@ export class Capacity {
     if(quickActions.p95Ms>250 || quickActions.maxMs>400)flags.push("slow-actions");
     if(Math.max(movement.maxMs,actions.maxMs)>1150)flags.push("late-receipts");
     if(tick.p95Ms>=500/hz)flags.push("tick-budget");
-    const peak=Math.max(tick.maxMs,inputBatchMs.maxMs,publication.capture.maxMs,publication.slice.maxMs,
+    const rooms={slice:this.roomSlices.read(),cycle:this.cycles.read(),stageTotalsMs:stageTimes(this.roomStages)};
+    this.roomStages={};
+    if(rooms.cycle.maxMs>=1000/hz)flags.push("late-service");
+    const peak=Math.max(tick.maxMs,rooms.slice.maxMs,inputBatchMs.maxMs,publication.capture.maxMs,publication.slice.maxMs,
       publication.looks.maxMs,publication.admission.maxMs,stall);
     if(peak>=100 || p99>=40 || this.maxLate>=75)flags.push("event-loop-stall");
     else if(peak>=40)flags.push("isolated-stall");
@@ -209,7 +221,7 @@ export class Capacity {
       tick:{...tick,budgetMs:round(1000/hz),maxLateMs:round(this.maxLate),
         meanStagesMs:Object.fromEntries(Object.entries(this.stages).map(([k,v])=>[k,round(v/Math.max(1,tick.samples))])),
         worstTickStagesMs:stageTimes(this.worst)},
-      worstInputStagesMs:stageTimes(this.worstInput),
+      rooms,worstInputStagesMs:stageTimes(this.worstInput),
       publication,receiptMs:{movement,actions,quickActions},inputBatchMs,http,bytes,maxBufferedBeforeSnapshot:this.maxBuffered,outKBps:kbps};
     this.started+=elapsed;
     this.cpu=cpu;

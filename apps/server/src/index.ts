@@ -11,6 +11,8 @@ import { attachRealtime } from "./realtime.js";
 import {reportFailure} from "./server-errors.js";
 import {serverTiming} from "./server-timing.js";
 import {capacity} from "./capacity.js";
+import {catalogSkills,MAX_SKILL_RANK} from "./mastery.js";
+import {scheduleAudit} from "./world-audit.js";
 
 const config = loadConfig();
 const logPath = resolve(process.cwd(), "logs/server.log");
@@ -30,6 +32,7 @@ console.error = (...values: unknown[]): void => {
 const registry = loadContent();
 const databasePath = config.database === ":memory:" ? ":memory:" : resolve(process.cwd(), config.database);
 const db = createDatabase(databasePath, registry);
+const stopAudit=scheduleAudit(databasePath,catalogSkills(registry),MAX_SKILL_RANK);
 const live = LiveService.career(db, registry, config.tickRate, config.snapshotRate);
 const pidPath = resolve(process.cwd(), "run/rro-server.pid");
 const controlTokenPath = resolve(process.cwd(), "run/rro-control.token");
@@ -40,7 +43,8 @@ let shuttingDown = false;
 async function shutdown(signal: string): Promise<void> {
   if (shuttingDown) return;
   shuttingDown = true;
-  console.log(`RRO V1 received ${signal}; closing live simulation and database.`);
+  stopAudit();
+  console.log(`RRO received ${signal}. Closing live simulation and database.`);
   live.stop();
   await realtime.close().catch(() => undefined);
   await new Promise<void>((resolveClose) => server.close(() => resolveClose()));
@@ -71,6 +75,6 @@ server.listen(config.port, config.host, () => {
   writeFileSync(controlTokenPath, controlToken, { encoding: "utf8", mode: 0o600 });
   live.start(config.estimateNpcRivals);
   capacity.start(db,config.tickRate,resolve(dirname(logPath),"server-capacity.jsonl"));
-  console.log(`Rush & Revenue Online V1 server listening at http://${config.host}:${config.port}`);
+  console.log(`Rush & Revenue Online Alpha 2 server listening at http://${config.host}:${config.port}`);
   console.log(`Protocol ${registry.manifest.protocol}; content ${registry.manifest.contentHash.slice(0, 12)}; database ${databasePath===":memory:"?"in memory":"on disk"}`);
 });

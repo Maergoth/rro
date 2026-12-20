@@ -1,4 +1,5 @@
 extends Control
+const Content=preload("res://scripts/content_bindings.gd")
 const GrillQueue=preload("res://scripts/grill_queue.gd")
 const SideBatches=preload("res://scripts/side_batches.gd")
 const TableDelivery=preload("res://scripts/table_delivery.gd")
@@ -125,9 +126,9 @@ static func station_title(task: Dictionary) -> String:
 			"dessert":"Take the dessert order"}.get(task.context.get("part",""),"Take the order")
 	if task.context.get("partySize"):
 		match task.activityId:
-			"server-two-bite-check":return "Two-bite check"
-			"server-dessert-check-read":return "Clear or box the meal"
-			"server-split-payment":return "Settle the check"
+			Content.ACTIVITY_SERVER_TWO_BITE_CHECK:return "Two-bite check"
+			Content.ACTIVITY_SERVER_DESSERT_CHECK_READ:return "Clear or box the meal"
+			Content.ACTIVITY_SERVER_SPLIT_PAYMENT:return "Settle the check"
 	return TITLES.get(task.get("challengeKind",""),task.label)
 
 func ticket_title(task: Dictionary) -> String:

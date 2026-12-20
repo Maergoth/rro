@@ -102,7 +102,7 @@ Three fresh headless runs of the 17-address district used a 3840 × 2160 layout.
 
 In an authorized rendered check on the RTX 5090, the 19-address fixture ran at 3840 × 2160, Vulkan, Ultra RT, 2× MSAA, DLSS and a 240 fps cap. The first staged run reached 55.59 ms in driver setup and a 73.89 ms peak frame. The next build started the outfit alongside the street and read the vehicle’s paint from the private import arrays before GPU upload. Driver setup peaked at 5.55 ms and the longest rejoin frame took 24.85 ms. The 220-frame traffic sample after rejoining measured 5.99 ms at p99 and 16.32 ms maximum. Each build had one rendered run. GPU cache state and concurrent system activity can affect the difference.
 
-The [street fixture](../../tools/three/check-street-loading.gd) measured the following stages separately. The hidden preview used a 2 × 2 street viewport inside a 4K window. From the front door onward the visible street used the full 3840 × 2160 viewport.
+The [street fixture](../../tools/three/check-street-loading.gd) measured the following stages separately. The hidden preview drew the parked street at 160 × 90 and returned to a 2 × 2 idle viewport inside a 4K window. From the front door onward the visible street used the full 3840 × 2160 viewport.
 
 | Stage | First run peak frame, ms | Revised peak frame, ms | New pipelines in revised run |
 | --- | ---: | ---: | ---: |
@@ -113,9 +113,36 @@ The [street fixture](../../tools/three/check-street-loading.gd) measured the fol
 | Rejoin in car | 73.89 | 24.85 | 39 |
 | Traffic after rejoining, 220 frames | 21.29 | 16.32 | 49 |
 
-The pipeline counter totals new pipelines per stage. It cannot identify which individual material caused a compilation or establish that every outdoor material was activated. The live Internet test and a separate laptop comparison remain outside this sample.
+Those pipeline counts cover entire stages. A [separate material sweep](#first-use-of-outdoor-materials) follows below. The live Internet test and a separate laptop comparison remain outside this sample.
 
 The [passenger timing test](../../tools/three/check-ride-timing.gd) replays the same drive at 60 fps. At the 105 ms update interval, buffering reduced average frame-to-frame speed variation from 0.106 to 0.070 m/s and the worst step under simulated loss from 0.397 to 0.275 m. An 80 ms interval reached 0.405 m in that loss fixture and raised combined JSON traffic from 4,964 to 6,468 bytes/s per car without loss. These estimates exclude HTTP and TLS. Keep the 105 ms interval and validate real network behavior before increasing traffic.
+
+## First use of outdoor materials
+
+The December 20 [rendered sweep](../../tools/three/check-street-materials.gd) used a temporary Mid-Atlantic neighborhood at 17:00 with 19 addresses, 49 loaded blocks, three home frontages, 12 passing cars and 14 walkers. One neighbor shared a furnished view and one kept it private. The RTX 5090 ran Vulkan at 3840 × 2160 with the Ultra RT profile, 2× MSAA, DLSS mode 1 and a 240 fps cap. No active player account or saved world took part.
+
+The [timing rows](STREET-MATERIALS.csv) cover 950 geometry surfaces grouped into 195 combinations of scene area, material, named finish and mesh layout. The test paused street motion, kept the original geometry and skins, and submitted one representative per group to a dedicated camera layer. For a garment with several finishes, each pass applied just the selected finish across that garment. The test checked that each group produced draw calls above the empty scene. It measured four consecutive frame intervals in microseconds and flagged any interval of at least 16,667 µs.
+
+An initial combined viewport and sky draw took 28.34 ms. In the separate control run, a clear-only 4K target peaked at 12.95 ms and adding the sky peaked at 4.72 ms. The slowest material was the doorstep newspaper at 5.16 ms. **No isolated group crossed 16.67 ms.** Shared pipelines can be ready by the time a second finish appears. Counts include asynchronous specializations and cannot assign compiler time to a particular shader. These measurements cover the materials in this occupied scene, including one cabin design. A fresh process can still reuse driver caches.
+
+### Street entry after warmup
+
+The client now draws the actual driver, dashboard, mirror panes and headlight pass once at 160 × 90 before boarding at home or completing a rejoin. The rear camera stays idle until boarding. At home the client also prepares one static exterior block while the player is inside. It reuses that block only if the saved layout and neighboring lots still match at departure. [Home checks](../../tools/three/check-home-facade.gd) cover reuse and an interrupted load with changed windows.
+
+The front door scripts took 18.59 ms before caching and 11.26 ms afterward. Replacing the block fell from 7.64 to 0.41 ms. Restoring the 4K target still cost 7.81 ms. These wall-clock script times precede the first visible frame sample.
+
+| Final normal-entry run | Frame p99, ms | Peak frame, ms | New pipelines |
+| --- | ---: | ---: | ---: |
+| Hidden home preparation | — | 22.68 | 72 |
+| Front door, 12 frames | 5.07 | 6.26 | 0 |
+| Boarding, 16 frames | 4.82 | 5.72 | 14 |
+| Traffic after boarding, 220 frames | 4.18 | 7.31 | 4 |
+| Rejoin setup | — | 18.69 | 64 |
+| Traffic after rejoining, 220 frames | 5.45 | 7.36 | 24 |
+
+Both setup samples still exceeded a 60 Hz frame budget. The active samples stayed below it. Comparing one run of each build cannot separate cache effects from implementation changes. Home and rejoin run in their own processes without the diagnostic camera layer.
+
+To reproduce, build the server and run `node tools/three/check-commute-live.mjs --profile-street --neighbors` with `GODOT` set to the test executable. Add `--materials` for a separate inventory in `street-materials.json` under `RRO_COMMUTE_CAPTURE_DIR` (default `run/commute-live`). The default headless pass validates the scene only. For specifically authorized graphics checks, stage the Vulkan client, use its matching engine, place a copy of the display settings in the isolated profile, and add `--rendered --settings` to each command. Input is disabled and the HTTP fixture uses an in-memory database on loopback.
 
 ## How to validate progress
 

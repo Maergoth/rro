@@ -1,6 +1,7 @@
 extends Control
 ## Session selection is separate from the unsaved "New character" flow.
 const UI=preload("res://scripts/atlas_ui.gd")
+const Content=preload("res://scripts/content_bindings.gd")
 const Backdrop=preload("res://scripts/career_sky.gd")
 const Portrait=preload("res://scripts/career_portrait.gd")
 const FaceTile=preload("res://scripts/creator_tile.gd")
@@ -29,6 +30,8 @@ var busy:=false
 var can_create:=true
 var board:Panel
 var back:Button
+var my_data:Button
+var export_panel
 var remove:Button
 var confirmation:Panel
 var typed_name:LineEdit
@@ -65,6 +68,8 @@ func setup(parent,data: Dictionary) -> void:
 	add_child(sky)
 	sky.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	back=UI.back_button(self,Rect2(66,48,189,54),leave,"Back to title")
+	my_data=button(self,Rect2(66,116,189,48),"My data",ask_export,WHITE,18)
+	my_data.tooltip_text="Save a private copy of your account and character records."
 	var plaque:=tile(self,Rect2(136,773,542,100),Color("103e5de8"),44)
 	actor_name=UI.text(plaque,Rect2(27,3,488,56),"",34,WHITE,810,CENTER,true)
 	detail=UI.text(plaque,Rect2(26,56,490,34),"",19,Color("a6ebd8"),690,CENTER)
@@ -195,8 +200,8 @@ func show_faces() -> void:
 
 func role_text(person: Dictionary) -> String:
 	if person.starter:return "Finish your starting build"
-	var role: String=person.get("roleId","host-busser")
-	var label: String="Host / Busser" if role=="host-busser" else role.capitalize()
+	var role: String=person.get("roleId",Content.ROLE_HOST_BUSSER)
+	var label: String=Content.role_label(role)
 	return "%s    ·    Level %d"%[label,person.level]
 
 func choose(index: int) -> void:
@@ -221,7 +226,8 @@ func choose(index: int) -> void:
 
 func leave() -> void:
 	if busy:return
-	if confirmation and not needs_refresh:close_delete()
+	if export_panel:export_panel.go_back()
+	elif confirmation and not needs_refresh:close_delete()
 	else:game.show_title()
 
 func fresh() -> void:
@@ -233,6 +239,7 @@ func fresh() -> void:
 func set_busy(value: bool) -> void:
 	busy=value
 	back.disabled=value
+	my_data.disabled=value
 	create.disabled=value or not can_create
 	resume.disabled=value
 	remove.disabled=value or people.size()==1
@@ -266,12 +273,28 @@ func _input(event:InputEvent) -> void:
 	# A fast reply can uncover Play or another character under a second click.
 	if event is InputEventMouseButton and event.double_click and event.button_index==MOUSE_BUTTON_LEFT and not confirmation:
 		get_viewport().set_input_as_handled()
-	if confirmation and event.is_action_pressed("ui_cancel"):
+	if (confirmation or export_panel) and event.is_action_pressed("ui_cancel"):
 		get_viewport().set_input_as_handled()
 		leave()
 
+func ask_export() -> void:
+	if busy or confirmation or export_panel:return
+	failure.hide()
+	board.hide()
+	back.text="Back"
+	my_data.hide()
+	export_panel=preload("res://scripts/account_export.gd").new()
+	UI.place(self,export_panel,Rect2(784,175,747,550))
+	export_panel.dismissed.connect(func():
+		export_panel=null
+		back.text="Back to title"
+		board.show()
+		my_data.show()
+		my_data.grab_focus())
+	export_panel.setup(game.api)
+
 func ask_delete() -> void:
-	if busy or confirmation or people.size()<2:return
+	if busy or confirmation or export_panel or people.size()<2:return
 	var person:Dictionary=people[selection]
 	# The highlighted row may differ from the session's active character.
 	# Freeze both values so duplicate names can never redirect the request.
@@ -280,6 +303,7 @@ func ask_delete() -> void:
 	target_role=role_text(person)
 	failure.hide()
 	board.hide()
+	my_data.hide()
 	back.text="Back"
 	back.custom_minimum_size.x=120
 	back.size.x=120
@@ -337,6 +361,7 @@ func close_delete() -> void:
 	back.text="Back to title"
 	back.custom_minimum_size.x=189
 	board.show()
+	my_data.show()
 	remove.grab_focus()
 
 func pending(active:bool) -> void:

@@ -12,7 +12,7 @@ import {midnight,worldDate} from "../dist/server/calendar.js";
 
 const reg=loadContent(), H=3600000;
 const account=db=>signup(db,reg,{username:"bonus_test",email:"river@example.invalid",displayName:"River",password:"Training123!"}).account.characterId;
-const hours=(a,b,slots=10)=>({shift:"day",from:a*H,to:b*H,slots});
+const hours=(a,b,slots=10,npcStaff=true)=>({shift:"day",from:a*H,to:b*H,slots,npcStaff});
 const work=(a,b)=>({...hours(a,b),worker:"staff"});
 
 test("only actual open time counts, one worker and nine NPCs for two hours",()=>{
@@ -28,6 +28,21 @@ test("only actual open time counts, one worker and nine NPCs for two hours",()=>
   assert.equal(dailyShares([hours(0,10,1)],[work(9.99,10)]).shares[0].cents,100);
   const group=dailyShares([hours(0,14,1)],Array.from({length:17},(_,i)=>({...work(i/2,12),worker:String(i)})));
   assert.ok(group.shares.reduce((s,w)=>s+w.cents,0)<=100000);
+});
+
+test("vacancies, covered handoffs and distinct employees use only their overlap with open doors",()=>{
+  for(const slots of [1,10,20]){
+    assert.equal(dailyShares([hours(0,6,slots,false)],[work(0,6)]).shares[0].cents,60000);
+    assert.equal(dailyShares([hours(0,6,slots,true)],[work(0,6)]).shares[0].cents,60000/slots);
+  }
+  const open=[hours(0,2,10,false),hours(3,4,10,true)];
+  const relief={...work(1,4),worker:"other"};
+  const {pool,totalMs,shares}=dailyShares(open,[work(-1,5),work(2,5),relief,relief]);
+  assert.equal(pool,30000);
+  assert.equal(totalMs,13*H); // 1 solo + 2 together + 2 backed by 8 NPCs
+  assert.deepEqual(shares,[{worker:"staff",ms:3*H,cents:6923},{worker:"other",ms:2*H,cents:4615}]);
+  assert.deepEqual(dailyShares(open,[work(2,3)]).shares,[]);
+  assert.equal(dailyShares([hours(0,6,10,false)],[work(5.5,6)]).shares[0].cents,5000);
 });
 
 test("a paid shift spanning midnight settles once per day across rollback, restart and repetition",t=>{

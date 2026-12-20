@@ -2,6 +2,8 @@ extends "check-home-facade.gd"
 ## npm run build:server and node tools/three/check-commute-live.mjs --profile-street
 ## New processes and isolated profiles. Rendering requires an explicit
 ## --rendered launch and the staged Vulkan client. No pointer capture.
+## --materials runs the separate, populated first-use sweep instead.
+const Materials=preload("check-street-materials.gd")
 var peaks:={}
 var tick:=0
 var peak_frame:=0
@@ -35,6 +37,7 @@ func stage(label:String,b:Street,count:int) -> void:
 		" · walkers ",b.activity.walkers.size()," · peak stages us ",peaks)
 
 func run() -> void:
+	root.gui_disable_input=true
 	var api:=RroApiClient.new()
 	api.server_url=OS.get_environment("RRO_TEST_URL")
 	var rendered:=DisplayServer.get_name()!="headless"
@@ -67,6 +70,16 @@ func run() -> void:
 		assert(packet.frontages.size()==3)
 		packet.hour=17. # A fixed dinner rush for a reproducible traffic load.
 	packet.character_look=style
+	if kind=="materials":
+		packet.boarded=true
+		var probe:=Materials.new()
+		var scene:=Offline.new()
+		root.add_child(scene)
+		var passed:=await probe.scan(scene,packet,output)
+		scene.free()
+		await process_frame
+		quit(0 if passed else 1)
+		return
 	var view:=Inside.new()
 	root.add_child(view)
 	var bridge:=Frontage.new()
@@ -101,17 +114,26 @@ func run() -> void:
 	while bridge.is_processing():await process_frame
 	assert(b.map_blocks.size()==144 and b.cockpit.hands and b.cockpit.cabin_view.cluster)
 	if OS.get_environment("RRO_STREET_SYNC")!="1":assert(b.exterior_model.has_meta("coach_finish"))
+	if rendered and OS.get_environment("RRO_STREET_SYNC")!="1":
+		assert(b.load_times.get("cabin_preview",false) and b.cockpit.get_parent()==b.car)
+		if kind=="home":
+			assert(not b.cockpit.visible and not b.lamps.visible and b.stage.size==Vector2i(2,2))
+			assert(b.cockpit.cabin_view.mirrors.capture.render_target_update_mode==SubViewport.UPDATE_DISABLED)
 	print("Cold load ",kind," · ",root.size," · street ",b.stage.size," · ",packet.places.size()," addresses · wall ms ",setup_ms,
 		" · max frame ms ",peak_frame*.001," · new pipelines ",Loading.pipeline_count()-pipelines," · worker ",b.load_times," · peak stages us ",peaks)
 	if kind=="home":
 		var start_exit:=Time.get_ticks_usec()
 		b=bridge.depart()
+		assert(b.batches[Street.Preparation.cell(packet.origin)]==bridge.exit_block)
+		var departed:=Time.get_ticks_usec()
 		root.add_child(b)
+		var attached:=Time.get_ticks_usec()
 		Street.Hitches.watch(b,b.stage)
 		b.show()
 		b.focused=true
 		b.update_camera()
-		print("Home door scripts ms ",(Time.get_ticks_usec()-start_exit)*.001)
+		print("Home door scripts ms ",(Time.get_ticks_usec()-start_exit)*.001,
+			" · detach ",(departed-start_exit)*.001," · attach ",(attached-departed)*.001," · phases us ",b.load_times.exit_us)
 		await stage("front door",b,12)
 		await shot("bench-home-curb")
 		var input:=Time.get_ticks_usec()

@@ -5,7 +5,7 @@
 | Question | Measurement and boundary |
 | --- | --- |
 | Did faster input help? | In the [mixed-room trials](DEC20-SOAK.md) with 158 local clients, movement receipt p99 fell from 1,068 to 345 ms. Click p99 finished at 252 ms. The fixture adds 45 ms each way. |
-| Are stalls below 40 ms? | Five of 15 ten-second windows in the final run crossed 40 ms. The longest delay was 60.29 ms. See [sampled causes](DEC20-SOAK.md#what-still-stalls) and [diagnostics](DIAGNOSTICS.md). |
+| Are stalls below 40 ms? | [Two 150-second mixed-room runs](DEC20-SOAK.md#repeatability-and-a-crowded-room) peaked at 33.65 and 31.93 ms. A separate crowded room peaked at 30.20 ms during service. See [diagnostics](DIAGNOSTICS.md). |
 | Is simulation distributed? | [Worker benchmarks](DEC20-SOAK.md) measured encoding and independent work after room capture. Live simulation and writes still run on the host. |
 | How does street loading behave? | One [4K rejoin comparison](MULTITHREADING.md#street-loading-on-december-20) on the RTX 5090 peaked at 73.89 ms before and 24.85 ms after. Cache state and other work can affect either capture. |
 | Did staff keep up? | In [two 75-minute service replays](SERVICE-CAPACITY.md#december-19-dinner-replay), Chesapeake delivered 45 of 45 bar drinks and Harbor Light delivered 46 of 50. Four were still open at cutoff. Neither run refunded a party. |

@@ -233,6 +233,9 @@ func load_download(data:Dictionary,indoors:=false) -> bool:
 				if driver and driver.task>=0:break
 		while batches.size()<target and Time.get_ticks_usec()-started<1700:build_more(1)
 		finish_slice(started)
+	if immediate:
+		await warm_cabin()
+		if not preparation or not is_inside_tree():return false
 	preparation=null
 	process_mode=mode
 	if not indoors:
@@ -371,6 +374,36 @@ func warm_frontage() -> void:
 	await RenderingServer.frame_post_draw
 	if is_instance_valid(pane):pane.free()
 
+func warm_cabin() -> void:
+	# Draw real driver, instruments, mirror glass and headlight materials
+	# once without boarding, advancing the radio or running traffic. At
+	# home only the hidden cockpit leaves the house viewport for this draw.
+	if DisplayServer.get_name()=="headless" or bicycle or not cockpit or not cockpit.cabin_view:return
+	var at_home:=district.get_parent()!=stage
+	var previous_size:=stage.size
+	var previous_mode:=stage.render_target_update_mode
+	if at_home:cockpit.reparent(stage,false)
+	else:exterior_model.hide()
+	cockpit.show()
+	lens.position=cockpit.global_transform*Vector3(cockpit.eye)
+	lens.rotation=Vector3(-.25,0. if at_home else car.rotation.y,0.)
+	cockpit.cabin_view.mirrors.prime(self)
+	lamps.show()
+	stage.size=Vector2i(160,90)
+	stage.render_target_update_mode=SubViewport.UPDATE_ONCE
+	await RenderingServer.frame_post_draw
+	if not is_inside_tree() or not is_instance_valid(cockpit):return
+	# An exit between the ready signal and draw already restored the street.
+	if at_home and cockpit.get_parent()!=stage:return
+	cockpit.hide()
+	lamps.hide()
+	if at_home:cockpit.reparent(car,false)
+	else:exterior_model.show()
+	stage.size=previous_size
+	stage.render_target_update_mode=previous_mode
+	update_camera()
+	load_times.cabin_preview=true
+
 func landscape(data:Dictionary) -> void:
 	var weather:=Weather.new()
 	var sky:=Environment.new()
@@ -488,17 +521,26 @@ func align_district(offset:Transform3D) -> void:
 	if dealer and dealer.lot():
 		batches[dealer.block]._paint.set_shader_parameter("to_street",offset.affine_inverse())
 
-func replace_front(lot:Dictionary,omit:String,snapshot:Dictionary={}) -> void:
-	inside_id=omit
-	var key:=Vector2i((point(lot)/BLOCK).floor())
+static func apply_front_snapshot(lots:Array,lot:Dictionary,snapshot:Dictionary) -> void:
 	if snapshot:
-		for entry in map_blocks.get(key,[]):
+		for entry in lots:
 			if entry.id==lot.id:entry.snapshot=snapshot
+
+func replace_front(lot:Dictionary,omit:String,snapshot:Dictionary={},prepared:Block=null,prepared_lots:Array=[]) -> void:
+	inside_id=omit
+	var key:=Preparation.cell(lot)
+	apply_front_snapshot(map_blocks.get(key,[]),lot,snapshot)
 	if batches.has(key):
 		batches[key].free()
 		batches.erase(key)
+	# Only reuse a complete match, including neighbours' current privacy
+	# and the player's last committed furnishing and window edits.
+	if prepared and map_blocks.get(key)==prepared_lots:
+		prepared.reparent(district,false)
+		prepared.show()
+		batches[key]=prepared
 	refresh_ring()
-	build_more(1)
+	if not batches.has(key):build_more(1)
 
 func update_chunks(data:Dictionary,prepared:Preparation=null) -> void:
 	if data.get("regionId",region)!=region:return
@@ -553,9 +595,12 @@ func build_more(count:int) -> void:
 		var key:Vector2i=pending.pop_front()
 		var block:=Block.new()
 		district.add_child(block)
-		block.build(Vector2(key)*BLOCK,map_blocks[key],paint,region,inside_id,roads.at(key))
+		build_block(block,key,map_blocks[key],inside_id)
 		batches[key]=block
 		Hitches.street_event(self,&"block_build",started)
+
+func build_block(block:Block,key:Vector2i,lots:Array,omit:String="") -> void:
+	block.build(Vector2(key)*BLOCK,lots,paint,region,omit,roads.at(key))
 
 func walkable(p:Vector2) -> bool:
 	if not Rect2(Vector2.ZERO,extent).has_point(p):return false

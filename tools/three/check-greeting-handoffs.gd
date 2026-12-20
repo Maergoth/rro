@@ -29,6 +29,9 @@ func run() -> void:
 	second.greetedBy="Jon"
 	human.greeterId="guest-worker"
 	human.greetedBy="Kit"
+	# Hide ambient advice, preserve direct handoffs even with competing speech.
+	caption.configure({"width":420.,"bottom":false,"inset":94.,"factor":1.4},true)
+	state.crewRequest={"slotId":"slot","id":"coach","speaker":"Pat","text":"Need any help?","until":8000}
 	var original:=state.duplicate(true)
 	caption.sync(state,"me")
 	assert(caption.handoffs.pending.size()==2)
@@ -42,6 +45,7 @@ func run() -> void:
 	caption.sync(state,"me")
 	caption.update(hud,false,.1)
 	assert(caption.visible and caption.speaker.text=="Jon")
+	assert(caption.position.y==94.)
 	assert(caption.words.text=="I greeted Tables 12, 15 and 17 for you.")
 	await process_frame
 	assert(caption.words.get_visible_line_count()==caption.words.get_line_count())

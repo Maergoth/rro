@@ -151,6 +151,15 @@ func check_direction(data:Dictionary) -> void:
 		assert(hud.focus==place and hud.info.text.begins_with("E ") and not hud.rings[0].visible)
 		assert(hud._at_stop(stop))
 		if kind=="table":
+			hud.profile.prompt.filter=1
+			aim(place,point)
+			assert(not hud.info.visible and hud.focus==place)
+			var saved_hygiene:Dictionary=s.get("hygiene",{})
+			s.hygiene={"washingUntil":Time.get_ticks_msec()+10000,"dirty":true}
+			aim(place,point)
+			assert(hud.info.visible and "Stay at the sink" in hud.info.text)
+			s.hygiene=saved_hygiene
+			hud.profile.prompt.filter=0
 			key(KEY_E)
 			assert(not hud.hint_object and not hud.rings[0].visible)
 			var labels:=hud.picker.find_children("*","Label",true,false)
@@ -750,7 +759,8 @@ func check_destinations(data:Dictionary) -> void:
 	var original:=room.motion.position
 	var party:Dictionary=s.parties.front()
 	var correct:Dictionary=hud.events.filter(func(e):return e.party==party.id).front()
-	var wrong:Dictionary=hud.events.filter(func(e):return e.get("preview")).front()
+	# Open-service empty tables may already be available for staff seating.
+	var wrong:Dictionary=hud.events.filter(func(e):return e.get("sit") or e.get("preview")).front()
 	var ticket:={"id":"tray","partyId":party.id,"label":"Meal","challengeKind":"tray","phaseIndex":0,
 		"context":{"writtenTableId":wrong.objectId,"ticketLabel":"T42","guestCount":4}}
 	s.tasks=[ticket]
@@ -1050,7 +1060,9 @@ func run() -> void:
 	check_kitchen_stations(data)
 	assert(not preload("res://scripts/sound.gd").EFFECTS.has("step"))
 	await check_doorway()
+	hud.profile.prompt.filter=1
 	check_exit()
+	hud.profile.prompt.filter=0
 	var stand:=hud.events.filter(func(e):return e.key=="host-stand")
 	assert(not stand.is_empty())
 	var seated:=data.duplicate(true)

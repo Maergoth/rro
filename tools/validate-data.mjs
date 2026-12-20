@@ -3,6 +3,9 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { compileWorkItems } from "../apps/server/src/work-gear.ts";
+import { generateBindings } from "./content-bindings.mjs";
+
+generateBindings(true);
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const DATA = resolve(ROOT, "packages/game-data");

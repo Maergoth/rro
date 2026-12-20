@@ -466,7 +466,9 @@ export function attachRealtime(server: HttpServer, db: Database, live: LiveServi
     const packets=shareStaff && snapshot.presences.filter(p=>p.kind==="employee").length>2?new StaffPackets():undefined;
     let publicView:Snapshot|undefined;
     const shared=new Map<string,string|Buffer>();
-    const sliced=live.clockedTicks && room.members.size>=16;
+    // A full six-person crew can generate as much private data as a large
+    // group of seated guests. Defer its packet work with the same checks.
+    const sliced=live.clockedTicks && room.members.size>=4;
     const jobs:(()=>void)[]=[];
     let refreshed=false;
     const publish=(socket:SessionSocket,view:Snapshot,employee:boolean,dining:boolean,personal?:ReturnType<typeof dinerView>)=>{

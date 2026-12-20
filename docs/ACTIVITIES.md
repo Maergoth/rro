@@ -4,6 +4,16 @@
 
 Walk the floor in first person with **WASD**. Aim at a table or station. Approach its working side and press **E** when prompted. A missed attempt briefly marks the available positions. Pick an action with the arrow keys and **E**, or click it. **N** opens [private notes for orders and split checks](CAREER.md#notes-and-pos) and **C** shows your [profession](../artwork/review/duty-profession.png) and performance. Reading a sheet never pauses cooking or guest waits.
 
+### Customize your shift HUD
+
+Press **Tab → HUD layout** during a shift. Choose a role and a panel. Drag a health meter to a corner or move action prompts and crew captions to the top or bottom of the preview. The position buttons do the same thing. Moving a meter onto another meter swaps their corners. Use **−** and **+** to choose a size from 80% to 140%. The floor scales oversized panels down when space is tight and restores the requested size when space returns.
+
+- Each meter can appear **Always**, **After a cost** or at **Low only**. Both appear in the Shift menu and during exhaustion. A meter at or below a quarter of its maximum always appears on the active floor.
+- **Essential only** hides routine prompts. You can still press **E** and see clock-out, washing, recovery and timer cues. **Handoffs only** skips nearby coaching and keeps direct messages when another employee greets your table.
+- **Copy current role here** copies the layout from the role you’re working into the selected role. **Reset this role** restores its defaults. **Save layouts** applies all edits and remembers them on this device in `user://shift-hud.json`. Changing duty loads that role’s layout. **Cancel** or **Escape** discards unsaved edits. A failed save leaves the editor open so you can retry.
+
+### Working the floor
+
 [Choose a crew slot](../apps/server/src/crew.ts). Working bar wells add [Bartender](design/BARTENDER.md) slots. Read the printer and mix at the well during service. For drills, [sit at a dining table](#train-during-open-service). A working owner takes a regular seat, keeps the property controls and earns XP from the same tickets as the rest of the crew. The title grants no separate actions or XP.
 
 **Seating a party.** At the stand, use the section colors to see expected coverage. **Empty**, **Sat** and **Blocked** describe availability. NPC hosts avoid blocked tables. A player can override that mark. A table occupied by a seated employee stays unavailable until they stand. A bar stool counts as its own place in the bartender’s section and can join a neighbor for a party. Choose a table and lead the guests there. Drag a menu to each seat. Guests notice the wait and how far they have to reach. Stepping away preserves the reservation and menus already placed. A clocked-in Server with free hands can choose **Read guest menu** at the stand to browse a physical copy.
@@ -456,7 +466,7 @@ Read `GET /v1/restaurants/{id}/wages` before clock-in. It returns role rates in 
 
 The shift accrues the rate of the clocked role. Changing duties closes one interval. Clock-out credits the accumulated wage plus pending tips once. Later confirmed tips go straight to the shared wallet on the worker’s account. Task completion awards progression. Check [the hourly rates, NPC coverage and tips](ECONOMY.md#hourly-pay).
 
-**Daily service bonus.** A settled check qualifies a restaurant for $100 per open hour, up to $1,000 per world day. Regional reviews scale the pool to 75–100%. The share follows eligible worker-hours including NPC time alongside humans. A player can earn at most $100 per hour actually worked. [Payout examples](design/PLAYTEST-DEC20.md#daily-service-bonus) explain the day boundary, overlap and staffing. Wages, tips and the bartender’s share of bar sales are separate.
+**Daily service bonus.** A settled check qualifies a restaurant for $100 per open hour, up to $1,000 per world day. Regional reviews scale the pool to 75–100%. The share follows eligible worker-hours including NPC time alongside humans. Empty stations with relief disabled take no share. A player can earn at most $100 per hour actually worked. [Payout examples](ECONOMY.md) explain the day boundary, overlap and staffing. Wages, tips and the bartender’s share of bar sales are separate.
 
 ## Cleanup and operating costs
 

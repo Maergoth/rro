@@ -290,6 +290,10 @@ test("legacy account and character migrate without losing sessions, funds, skill
   const house=db.prepare("SELECT id FROM restaurants ORDER BY id LIMIT 1").get().id;
   db.prepare("UPDATE restaurants SET owner_character_id=? WHERE id=?").run(id,house);
   // Recreate the old inline UNIQUE constraint and session format on a real save.
+  // This fixture predates world revisions as well as shared wallets.
+  for(const row of db.prepare("SELECT name FROM sqlite_schema WHERE type='trigger' AND name GLOB 'fact_*'").all())
+    db.exec(`DROP TRIGGER "${row.name}"`);
+  db.exec("DROP TABLE world_facts; DROP TABLE world_migrations; PRAGMA user_version=0;");
   const schema=db.prepare("SELECT sql FROM sqlite_schema WHERE type='table' AND name='characters'").get().sql;
   db.exec(`PRAGMA foreign_keys=OFF;
     DROP TRIGGER roster_wallet_required;

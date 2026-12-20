@@ -4,5 +4,6 @@
   "version": "1.0.0",
   "type": "seasonal",
   "schemaVersion": 1,
-  "priority": 20
+  "priority": 20,
+  "dependencies": ["core-hospitality"]
 }

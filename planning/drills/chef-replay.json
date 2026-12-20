@@ -1,0 +1,160 @@
+{
+  "format": 1,
+  "start": 1797756000000,
+  "seed": 82034,
+  "frames": [
+    {
+      "at": 1000,
+      "commands": [
+        {
+          "id": "claim-round-1",
+          "type": "task.claim",
+          "payload": {
+            "taskId": "replay-plate-82034",
+            "visual": true
+          },
+          "ageMs": 900
+        },
+        {
+          "id": "plate-phase-0",
+          "type": "task.action",
+          "ageMs": 700,
+          "payload": {
+            "taskId": "replay-plate-82034",
+            "phase": 0,
+            "action": "inspect",
+            "inputs": [
+              201354
+            ]
+          }
+        },
+        {
+          "id": "plate-phase-1",
+          "type": "task.action",
+          "ageMs": 400,
+          "payload": {
+            "taskId": "replay-plate-82034",
+            "phase": 1,
+            "action": "test-cause",
+            "inputs": [
+              288413
+            ]
+          }
+        },
+        {
+          "id": "plate-phase-2",
+          "type": "task.action",
+          "ageMs": 100,
+          "payload": {
+            "taskId": "replay-plate-82034",
+            "phase": 2,
+            "action": "correct-and-verify",
+            "inputs": [
+              196200
+            ]
+          }
+        }
+      ],
+      "status": [
+        200,
+        200,
+        200,
+        200
+      ],
+      "hash": "e493bfc71e23ca06a3e82275064ac7d6bec306562a1803df009d166f1d0d2679"
+    },
+    {
+      "at": 1200,
+      "commands": [
+        {
+          "id": "claim-round-1",
+          "type": "task.claim",
+          "payload": {
+            "taskId": "replay-plate-82034",
+            "visual": true
+          },
+          "ageMs": 900
+        },
+        {
+          "id": "plate-phase-0",
+          "type": "task.action",
+          "ageMs": 700,
+          "payload": {
+            "taskId": "replay-plate-82034",
+            "phase": 0,
+            "action": "inspect",
+            "inputs": [
+              201354
+            ]
+          }
+        },
+        {
+          "id": "plate-phase-1",
+          "type": "task.action",
+          "ageMs": 400,
+          "payload": {
+            "taskId": "replay-plate-82034",
+            "phase": 1,
+            "action": "test-cause",
+            "inputs": [
+              288413
+            ]
+          }
+        },
+        {
+          "id": "plate-phase-2",
+          "type": "task.action",
+          "ageMs": 100,
+          "payload": {
+            "taskId": "replay-plate-82034",
+            "phase": 2,
+            "action": "correct-and-verify",
+            "inputs": [
+              196200
+            ]
+          }
+        }
+      ],
+      "status": [
+        200,
+        200,
+        200,
+        200
+      ],
+      "hash": "e493bfc71e23ca06a3e82275064ac7d6bec306562a1803df009d166f1d0d2679"
+    },
+    {
+      "at": 2200,
+      "commands": [
+        {
+          "id": "bad-task",
+          "type": "task.claim",
+          "payload": {
+            "taskId": "removed"
+          },
+          "ageMs": 500
+        },
+        {
+          "id": "walk-away",
+          "type": "move",
+          "payload": {
+            "seq": 1,
+            "runs": [
+              [
+                1,
+                0,
+                1
+              ]
+            ]
+          },
+          "ageMs": 0
+        }
+      ],
+      "status": [
+        404,
+        200
+      ],
+      "hash": "ee49146ec2e4e2dd83f689d2aa4369149f32ee8522ad9d2785eedcbab9db9f40"
+    }
+  ]
+}

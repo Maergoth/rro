@@ -62,7 +62,7 @@ function capacityReport(path,since,until){
   if(!slow.length)return lines;
   lines.push("Worst windows · timestamps mark the window end · nearby work may fall outside the stall");
   for(const r of slow.slice(0,3)){
-    const jobs={tick:r.tick?.maxMs,inputs:r.inputBatchMs?.maxMs,http:r.http?.maxMs};
+    const jobs={tick:r.tick?.maxMs,rooms:r.rooms?.slice?.maxMs,inputs:r.inputBatchMs?.maxMs,http:r.http?.maxMs};
     for(const k of ["capture","slice","looks","admission"])jobs[k]=r.publication?.[k]?.maxMs;
     lines.push(utc(Date.parse(r.at))+"  peak "+r.loopMaxMs.toFixed(2)+" · p99 "+fmt(r.loopP99Ms)+" · "+longest(jobs,3));
     if(r.http?.samples>0){
