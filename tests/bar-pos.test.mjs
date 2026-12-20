@@ -255,7 +255,7 @@ test("POS reserves mixers for earlier unmade orders and reevaluates stock on sub
 
 test("seat splits put the extra glass on the right check and preserve every cent after a discount",t=>{
   const {db,party,shift,view,live,objectId,action}=setup(t);
-  db.prepare("UPDATE service_tasks SET state='completed',completed_at=? WHERE party_id=? AND activity_id='server-contextual-greeting'")
+  db.prepare("UPDATE service_tasks SET state='completed',context_json=json_set(context_json,'$.splitAfter',json('[1]')),completed_at=? WHERE party_id=? AND activity_id='server-contextual-greeting'")
     .run(Date.now(),party);
   const check=()=>view().posChecks.find(c=>c.partyId===party);
   const base=check().totalCents;
@@ -273,7 +273,8 @@ test("seat splits put the extra glass on the right check and preserve every cent
   ctx.checkSeatCents.forEach((n,i)=>assert.ok(Math.abs(n-expected[i]*ctx.checkCents/totalCents)<1));
   const plans=Array.from({length:20},(_,i)=>visualChallenge({id:"split"+i,activity_id:"server-split-payment",
     owner_role_id:"server",phase_index:0},ctx).service);
-  assert.ok(plans.some(p=>!p.checks));
+  assert.ok(plans.every(p=>p.checks));
+  for(const plan of plans)assert.deepEqual(plan.checks,check().requestedChecks);
   assert.deepEqual(plans.find(p=>p.checks).checks,
     ctx.checkSeatCents.map((cents,i)=>({from:i+1,to:i+1,cents})));
   assert.deepEqual(groupedChecks(2000,4,[2],[300,1300,200,200]),
@@ -282,6 +283,8 @@ test("seat splits put the extra glass on the right check and preserve every cent
   db.prepare("UPDATE bar_glasses SET status='void' WHERE id=?").run(ticketId);
   refreshPayment(db,party);
   assert.equal(payment().checkSeatCents,undefined);
+  assert.deepEqual(payment().splitAfter,[1]);
+  assert.deepEqual(check().requestedChecks,groupedChecks(check().totalCents,2,[1]));
   assert.equal(payment().checkCents,check().totalCents);
 });
 

@@ -297,6 +297,9 @@ test("legacy account and character migrate without losing sessions, funds, skill
     DROP TRIGGER action_level_insert;
     DROP TRIGGER action_level_update;
     DROP TRIGGER action_level_delete;
+    DROP TRIGGER starter_level_insert;
+    DROP TRIGGER starter_level_update;
+    DROP TRIGGER starter_level_delete;
     DROP TABLE account_wallets;
     DROP TABLE pending_character_fees;
     ALTER TABLE sessions DROP COLUMN character_id;

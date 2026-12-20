@@ -27,7 +27,9 @@ const Route=preload("res://scripts/commute_route.gd")
 const Hitches=preload("res://scripts/frame_hitches.gd")
 const Outfit=preload("res://scripts/guest_meshes.gd").OutfitImport
 const DISTRICT_SHADER=preload("res://scripts/commute_surface.gdshader")
-const SUPPLY:="res://runtime3d/data/supply"
+const Preparation=preload("res://scripts/street_preparation.gd")
+var preparation:Preparation
+var load_times:={}
 const ROAD_HALF:=4.
 const CHUNK:=160.
 const BLOCK:=40.
@@ -46,6 +48,8 @@ var choosing:=false
 var in_garage:=false
 var inside_id:=""
 var vehicle_id:=""
+var listener_id:=""
+var pending_exit:={}
 var vehicle_recipe:=""
 var vehicle_sku:=""
 var catalog_price:=0
@@ -154,7 +158,7 @@ func update_places(list:Array) -> void:
 	if destination.get("kind")=="home" and not places.any(func(place):return place.id==destination.get("id") and place.accessible):
 		set_destination({})
 	nearest()
-	if hud.map_open and is_instance_valid(hud.chart):hud.chart.queue_redraw()
+	if hud.map_open and is_instance_valid(hud.chart):hud.refresh_stops()
 
 static func forward(angle:float) -> Vector2:
 	return Vector2.UP.rotated(-angle)
@@ -176,6 +180,73 @@ func street_slot(p:Vector2,angle:float) -> Dictionary:
 
 func setup(data:Dictionary,indoors:=false) -> void:
 	var started:=Time.get_ticks_usec()
+	setup_site(data,indoors)
+	setup_vehicle(data,indoors)
+	build_more(2 if indoors else 5)
+	Hitches.street_event(self,&"street_setup",started)
+	if not indoors:activate(data)
+
+# Downloaded payloads are private to this load. Keep a hidden street inert
+# while preparing its first visible ring, including a resumed cockpit.
+# Only the scene owner may turn that preparation into a playable street.
+func load_download(data:Dictionary,indoors:=false) -> bool:
+	var tree:=get_tree()
+	var mode:=process_mode
+	process_mode=Node.PROCESS_MODE_DISABLED
+	hide()
+	preparation=Preparation.new()
+	preparation.launch(data)
+	# Begin the local outfit at the same time as the district. Both jobs
+	# own their imports. A cancelled load owns these nodes via the stage
+	# and district until setup_site and spawn_vehicle take over.
+	var sku:String=data.get("vehicle","")
+	var immediate:bool=not indoors and sku!="" and (data.get("boarded",false) or data.get("automatic",false)
+		or data.get("resume",{}).get("vehicle","")==sku)
+	if immediate:
+		vehicle_renderer=Look.new()
+		stage.add_child(vehicle_renderer)
+		create_driver(district,data.get("character_look",{}))
+		driver.prefetch(vehicle_renderer)
+	while preparation and not WorkerThreadPool.is_task_completed(preparation.task):
+		if immediate:driver.advance(vehicle_renderer)
+		await tree.process_frame
+	if not preparation or not is_inside_tree():return false
+	preparation.join()
+	var started:=Time.get_ticks_usec()
+	load_times={"queue_us":preparation.started-preparation.queued,"worker_us":preparation.finished-preparation.started,
+		"pickup_us":started-preparation.finished,"attach_us":0,"peak_us":0}
+	setup_site(data,indoors)
+	finish_slice(started)
+	await tree.process_frame
+	if not preparation or not is_inside_tree():return false
+	started=Time.get_ticks_usec()
+	setup_vehicle(data,indoors)
+	finish_slice(started)
+	var target:=mini(pending.size(),2 if indoors else 5)
+	while batches.size()<target or (immediate and (driver!=null or building_cabin)):
+		await tree.process_frame
+		if not preparation or not is_inside_tree():return false
+		started=Time.get_ticks_usec()
+		if immediate:
+			while (driver!=null or building_cabin) and Time.get_ticks_usec()-started<1750:
+				prepare_driver()
+				if driver and driver.task>=0:break
+		while batches.size()<target and Time.get_ticks_usec()-started<1700:build_more(1)
+		finish_slice(started)
+	preparation=null
+	process_mode=mode
+	if not indoors:
+		show()
+		activate(data)
+	return true
+
+func finish_slice(started:int) -> void:
+	var took:=Time.get_ticks_usec()-started
+	load_times.attach_us+=took
+	load_times.peak_us=maxi(load_times.peak_us,took)
+	Hitches.street_event(self,&"street_setup",started)
+
+func setup_site(data:Dictionary,indoors:bool) -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	region=data.regionId
 	vehicle_id=data.get("vehicle","")
@@ -185,7 +256,10 @@ func setup(data:Dictionary,indoors:=false) -> void:
 		hide()
 	extent=Vector2(data.width,data.depth)
 	places=data.places
-	roads.setup(region,extent,places)
+	if preparation:
+		roads=preparation.roads
+		roads.install()
+	else:roads.setup(region,extent,places)
 	in_crew=data.get("inCrew",false)
 	for place in places:
 		if place.kind=="dealer":
@@ -199,7 +273,11 @@ func setup(data:Dictionary,indoors:=false) -> void:
 	parking=garage_position(data.get("parking",{}))
 	var frame:=Screen.new()
 	add_child(frame)
-	frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	if indoors:
+		# Avoid allocating full desktop-sized render targets (including
+		# MSAA) for the first draw of a hidden home preview.
+		frame.size=Vector2(160,90)
+	else:frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	stage.own_world_3d=true
 	frame.mount(stage)
 	if not indoors:Hitches.watch(self,stage)
@@ -210,6 +288,10 @@ func setup(data:Dictionary,indoors:=false) -> void:
 	lens.far=132.
 	lens.fov=76.
 	landscape(data)
+	create_renderer()
+
+func setup_vehicle(data:Dictionary,indoors:bool) -> void:
+	var origin:Dictionary=data.origin
 	if data.get("vehicle",""):
 		var saved:=not parking.is_empty()
 		if parking.is_empty():
@@ -217,7 +299,7 @@ func setup(data:Dictionary,indoors:=false) -> void:
 			var east:bool=destination.is_empty() or destination.x>=origin.x
 			parking=street_slot(street,-PI*.5 if east else PI*.5)
 		var vehicle_start:=Time.get_ticks_usec()
-		spawn_vehicle(vehicle_id,character_style)
+		spawn_vehicle(vehicle_id,character_style,preparation)
 		Hitches.street_event(self,&"player_vehicle",vehicle_start)
 		if saved and (origin.kind=="start" or data.get("beside_vehicle")):position_2d=exit_point()
 		var toward:=boarding_point()-position_2d
@@ -233,17 +315,30 @@ func setup(data:Dictionary,indoors:=false) -> void:
 	veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	veil.color=Color("0c2e42")
 	veil.hide()
-	update_chunks(data)
-	stream()
-	# Only the initial ring needs to be visible immediately.
-	build_more(1 if indoors else 4)
-	if not vehicle_renderer:
-		create_renderer()
+	var saved_pose:Dictionary=data.get("resume",{}) if not indoors else {}
+	if saved_pose:
+		position_2d=point(saved_pose)
+		yaw=float(saved_pose.yaw)
+		pitch=-.08
+	update_chunks(data,preparation)
 	activity.setup(self,float(data.hour))
+	if preparation:activity.choose_fleet(preparation.stock)
 	sound_drive.setup(self)
-	Hitches.street_event(self,&"street_setup",started)
-	if indoors:return
-	if car and not walkable(position_2d):position_2d=exit_point()
+
+func activate(data:Dictionary) -> void:
+	var saved_pose:Dictionary=data.get("resume",{})
+	if saved_pose:
+		if car and saved_pose.get("vehicle")==vehicle_id and legal_pose(position_2d,yaw):
+			board(true)
+			in_garage=false
+			position_2d=point(saved_pose)
+			yaw=float(saved_pose.yaw)
+			park_model(saved_pose)
+		elif not walkable(position_2d):
+			# A lot may have been built or parking changed while away.
+			var clear:=safe_exit(position_2d,yaw,0.,0.,false,false)
+			position_2d=clear if clear.is_finite() else door(data.origin)
+	elif car and not walkable(position_2d):position_2d=exit_point()
 	if data.get("automatic",false) and destination:start_auto(true)
 	elif data.get("boarded",false) and car:board()
 	nearest()
@@ -255,7 +350,7 @@ func street_stats() -> Dictionary:
 	return {"zone":"street","driving":driving,"automatic":automatic,"choosing":choosing,"boarding":boarding_deadline>0,
 		"bicycle":bicycle,"speed_mps":snappedf(speed,.1),"blocks":batches.size(),"pending_blocks":pending.size(),
 		"cars":activity.cars.size(),"pedestrians":activity.walkers.size(),"last_chunk_roundtrip_ms":chunk_wait_ms,
-		"resolution":[stage.size.x,stage.size.y],"visible":is_visible_in_tree()}
+		"resolution":[stage.size.x,stage.size.y],"visible":is_visible_in_tree(),"street_load":load_times}
 
 func nearby_cabin() -> bool:
 	return (driver!=null or building_cabin) and position_2d.distance_squared_to(point(parking))<144.
@@ -301,9 +396,10 @@ func landscape(data:Dictionary) -> void:
 	district.add_child(ground)
 
 func create_renderer() -> void:
-	var renderer:=Look.new()
-	vehicle_renderer=renderer
-	stage.add_child(renderer)
+	if not vehicle_renderer:
+		vehicle_renderer=Look.new()
+		stage.add_child(vehicle_renderer)
+	var renderer:=vehicle_renderer
 	var shader_start:=Time.get_ticks_usec()
 	renderer.shaders()
 	Hitches.street_event(self,&"vehicle_shaders",shader_start)
@@ -312,26 +408,15 @@ func create_renderer() -> void:
 	renderer.strokes.set_shader_parameter("enabled",true)
 	renderer.strokes.set_shader_parameter("choice",0)
 
-func spawn_vehicle(sku:String,character_look:Dictionary) -> void:
+func spawn_vehicle(sku:String,character_look:Dictionary,prepared:Preparation=null) -> void:
 	if not vehicle_renderer:create_renderer()
 	var renderer:=vehicle_renderer
 	car=Node3D.new()
 	district.add_child(car)
 	park_model(parking)
-	var catalog:="res://runtime3d/data/vehicles.bin"
-	if not FileAccess.file_exists(catalog):catalog=SUPPLY+".json"
-	var stock:Dictionary=JSON.parse_string(FileAccess.get_file_as_string(catalog))
-	var found:Dictionary={}
-	var index:=0
-	for item in stock.items:
-		for i in item.variants.size():
-			var variant:Dictionary=item.variants[i]
-			if variant.key==sku or str(variant.key).begins_with(sku+"-") or (item.recipe=="bike" and sku.contains("bike")):
-				found=item
-				index=i
-				break
-		if found:break
-	if found.is_empty():found=stock.items.filter(func(item):return item.recipe=="hatch").front()
+	var selection:=prepared.model if prepared else Preparation.select_model(Preparation.catalogue().items,sku)
+	var found:Dictionary=selection.item
+	var index:int=selection.index
 	var dimensions:Array=found.variants[index].size
 	car_length=float(dimensions[0])
 	car_width=float(dimensions[1])
@@ -347,27 +432,37 @@ func spawn_vehicle(sku:String,character_look:Dictionary) -> void:
 		model=preload("res://scripts/commute_bicycle.gd").new().setup(index,paint.get_shader_parameter("day"))
 		model.riding(false)
 		car_width=maxf(.64,car_width)
-	else:model=Block.Lot.Art.instance(renderer,found.code,index)
+	else:
+		model=Block.Lot.Art.instance(renderer,found.code,index,prepared.parsed if prepared else null)
+		if prepared and prepared.finish.a:model.set_meta("coach_finish",prepared.finish)
 	Hitches.street_event(self,&"vehicle_model",load_started)
 	car.add_child(model)
 	exterior_model=model
 	model.rotation.y=PI*.5 # Supply models face local +X.
 	model.position.y=.027
-	cockpit=preload("res://scripts/commute_cockpit.gd").new()
-	car.add_child(cockpit)
-	cockpit.hide()
-	driver=Outfit.new(cockpit.prepare(character_look,ride!=null and ride.rider))
+	if is_instance_valid(cockpit) and cockpit.get_parent()==district:cockpit.reparent(car,false)
+	else:create_driver(car,character_look)
 	var tint:=Color("747f9e").lerp(Color.WHITE,paint.get_shader_parameter("day"))
 	for material in renderer.contours:material.set_shader_parameter("outdoor_tint",tint)
 	renderer.contours.clear()
 	Block.Lot.Art.contact(model,Vector2(car_length,car_width),-.011,bicycle)
 
+func create_driver(parent:Node3D,character_look:Dictionary) -> void:
+	cockpit=preload("res://scripts/commute_cockpit.gd").new()
+	parent.add_child(cockpit)
+	cockpit.hide()
+	driver=Outfit.new(cockpit.prepare(character_look,ride!=null and ride.rider))
+
 func prepare_driver(immediate:=false) -> void:
 	if not driver and not building_cabin:return
 	var started:=Time.get_ticks_usec()
+	var part:=&"driver_controls"
 	if building_cabin:
+		part=StringName("cabin_"+str(cockpit.cabin_view.build_step))
 		building_cabin=not cockpit.cabin_view.build_next(self)
-	elif immediate or (driver.advance(vehicle_renderer) and activity.stage_body(cockpit.actor,cockpit.ids)):
+	elif not immediate and not driver.advance(vehicle_renderer):part=&"driver_import"
+	elif not immediate and not activity.stage_body(cockpit.actor,cockpit.ids):part=&"driver_rig"
+	else:
 		driver=null
 		cockpit.setup(vehicle_renderer,bicycle,car_width,float(paint.get_shader_parameter("day")),self)
 		if not bicycle:
@@ -376,6 +471,7 @@ func prepare_driver(immediate:=false) -> void:
 			lens.add_child(lamps)
 			lamps.setup(self)
 		activity.tint_new_meshes()
+	Hitches.street_event(self,part,started)
 	# Routine preloading advances one part at a time. On early entry use
 	# spare time for ready parts, without waiting on the outfit worker.
 	while building_cabin and (immediate or (boarding_deadline and Time.get_ticks_usec()-started<1800)):
@@ -404,40 +500,24 @@ func replace_front(lot:Dictionary,omit:String,snapshot:Dictionary={}) -> void:
 	refresh_ring()
 	build_more(1)
 
-func update_chunks(data:Dictionary) -> void:
+func update_chunks(data:Dictionary,prepared:Preparation=null) -> void:
 	if data.get("regionId",region)!=region:return
 	var started:=Time.get_ticks_usec()
-	if data.has("places"):
+	if data.has("places") and not prepared:
 		places=data.places
 		roads.refresh(places)
 	var center:=Vector2i((position_2d.clamp(Vector2.ZERO,extent-Vector2.ONE*.01)/CHUNK).floor())
-	var real:={}
-	var facades:Dictionary=data.get("frontages",{})
-	for place in places:
-		var k:=Vector2i((point(place)/BLOCK).floor())
-		if not real.has(k):real[k]=[]
-		# Only the active neighbourhood holds projected home contents.
-		real[k].append(place.merged({"snapshot":facades[place.id]}) if facades.has(place.id) else place)
+	var blocks:=prepared.blocks if prepared else Preparation.partition(data,places)
 	for key:Vector2i in map_blocks.keys():
 		var delta:Vector2i=(key/4-center).abs()
 		if maxi(delta.x,delta.y)>1:map_blocks.erase(key)
-	for chunk in data.chunks:
-		var start:=Vector2i(int(chunk.x),int(chunk.z))*4
-		var delta:Vector2i=(Vector2i(int(chunk.x),int(chunk.z))-center).abs()
+	for key:Vector2i in blocks:
+		var delta:Vector2i=(key/4-center).abs()
 		if maxi(delta.x,delta.y)>1:continue
-		var blocks:={}
-		for x in 4:
-			for z in 4:blocks[start+Vector2i(x,z)]=[]
-		for place in chunk.buildings:
-			var key:=Vector2i((point(place)/BLOCK).floor())
-			if blocks.has(key) and not real.get(key,[]).any(func(lot):return lot.x==place.x and lot.z==place.z):
-				blocks[key].append(place)
-		for key:Vector2i in blocks:
-			blocks[key].append_array(real.get(key,[]))
-			if batches.has(key) and map_blocks.get(key)!=blocks[key]:
-				batches[key].free()
-				batches.erase(key)
-			map_blocks[key]=blocks[key]
+		if batches.has(key) and map_blocks.get(key)!=blocks[key]:
+			batches[key].free()
+			batches.erase(key)
+		map_blocks[key]=blocks[key]
 	last_chunk=center
 	refresh_ring()
 	Hitches.street_event(self,&"chunk_apply",started)
@@ -670,6 +750,8 @@ func board(at_rest:=false) -> void:
 	steering=0.
 	driving=true
 	in_garage=parking.kind=="garage"
+	nearest()
+	hud.refresh(1.)
 	update_camera()
 	if in_garage and not at_rest:leave_garage()
 
@@ -769,18 +851,46 @@ func animate_slot(slot:Dictionary,arriving:bool,complete:=false) -> void:
 			update_camera()
 	)
 
+func safe_exit(p:Vector2,angle:float,width:float,length:float,right:bool,bay:bool) -> Vector2:
+	var ahead:=forward(angle)
+	var side:=ahead.orthogonal()*(-1. if right else 1.)
+	var gap:=width*.5+.65
+	# The solid garage facade hides the parked car. Walk out through its
+	# apron, not through a door into the house or neighbouring wall.
+	if bay:
+		for lateral in [0.,.75,-.75,1.45,-1.45]:
+			var apron:Vector2=p+ahead*4.61+side*lateral
+			if walkable(apron):return apron
+	for direction in [1.,-1.]:
+		for offset in [0.,.6,-.6,1.2,-1.2]:
+			var step:Vector2=p+side*gap*direction+ahead*offset
+			if walkable(step):return step
+	# Either door may be blocked. Only consider points outside the full
+	# footprint of the shared car as well as the rider's own parked car.
+	for ring in range(2,13):
+		for i in 16:
+			var offset:Vector2=Vector2.UP.rotated(TAU*i/16.)*ring
+			var local:Vector2=offset.rotated(angle).abs()
+			if local.x<width*.5+WALK_RADIUS and local.y<length*.5+WALK_RADIUS:continue
+			if walkable(p+offset):return p+offset
+	return Vector2.INF
+
 func exit_point() -> Vector2:
-	if parking.kind=="garage":return boarding_point()
-	var p:=point(parking)
-	var perp:=forward(float(parking.yaw)).orthogonal()
-	var towards:=p-(p/BLOCK).round()*BLOCK
-	if parking.get("stopped"):return p+perp*(car_width*.5+.65)
-	if perp.dot(towards)<0:perp*=-1.
-	for gap in [2.17,1.74,-1.88]:
-		for offset in [0.,1.,-1.,1.6,-1.6]:
-			var step:Vector2=p+perp*gap+forward(float(parking.yaw))*offset
-			if batches.is_empty() or walkable(step):return step
-	return p-perp*1.88
+	if batches.is_empty():return boarding_point() if parking.kind=="garage" else point(parking)+forward(parking.yaw).orthogonal()*(car_width*.5+.65)
+	var result:=safe_exit(point(parking),parking.yaw,car_width,car_length,false,parking.kind=="garage")
+	return result if result.is_finite() else position_2d
+
+func finish_exit() -> bool:
+	var pos:=safe_exit(pending_exit.point,pending_exit.angle,pending_exit.width,pending_exit.length,true,pending_exit.garage)
+	if not pos.is_finite():return false
+	position_2d=pos
+	pending_exit={}
+	camera_cut()
+	nearest()
+	update_camera()
+	hud.refresh(1.)
+	capture()
+	return true
 
 func disembark() -> void:
 	chosen_id=""
@@ -875,6 +985,7 @@ func resume_trip(message:String) -> void:
 	hud.tell(message)
 
 func _process(delta:float) -> void:
+	if not hud.view:return
 	if dealer and is_visible_in_tree() and (not frozen or dealer.menu_open()):dealer.stream()
 	if boarding_deadline:
 		if frozen or not focused or not is_visible_in_tree() or not can_board():
@@ -886,8 +997,13 @@ func _process(delta:float) -> void:
 			prepare_driver()
 			if not driver and not building_cabin:take_seat()
 			return
-	if frozen or not is_visible_in_tree():return
-	if not focused and not automatic and not arrival:return
+	if not is_visible_in_tree():return
+	if pending_exit:
+		stream()
+		finish_exit()
+		return
+	var riding:bool=ride!=null and ride.rider
+	if (frozen or not focused and not automatic and not arrival) and not riding:return
 	prepare_driver()
 	stream()
 	if ride and ride.rider:
@@ -948,6 +1064,14 @@ func _notification(what:int) -> void:
 		if is_instance_valid(hud) and hud.is_inside_tree() and not hud.map_open and not editing_text():capture()
 
 func _exit_tree() -> void:
+	if preparation:
+		preparation.join()
+		preparation=null
+		driver=null
+		# Interruptions can occur before setup_site or setup_vehicle has
+		# transferred these initially detached nodes to the scene tree.
+		for child in [lens,district,stage,hud,veil,activity,sound_drive]:
+			if is_instance_valid(child) and not child.get_parent():child.free()
 	release()
 
 func _input(event:InputEvent) -> void:
@@ -959,7 +1083,7 @@ func _input(event:InputEvent) -> void:
 	if dealer and is_visible_in_tree() and focused and dealer.handle(event):
 		get_viewport().set_input_as_handled()
 		return
-	if frozen or choosing or not focused or not is_visible_in_tree() or editing_text():return
+	if frozen or pending_exit or choosing or not focused or not is_visible_in_tree() or editing_text():return
 	if event is InputEventMouseMotion and not hud.map_open:
 		if Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED:return
 		if driving:
@@ -973,11 +1097,19 @@ func _input(event:InputEvent) -> void:
 		if Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED:capture()
 		elif not arrival:
 			if driving and not bicycle:cockpit.cabin_view.interact(self)
+			elif not driving and ride and ride.ask_at_reticle():return
 			else:interact()
 	elif event is InputEventKey and event.pressed and not event.echo:
 		if ride and ride.rider:
 			if event.keycode==KEY_F8:return
-			if event.keycode==KEY_ESCAPE:
+			if hud.map_open:
+				if event.keycode in [KEY_ESCAPE,KEY_M]:hud.close_map()
+				else:return
+			elif event.keycode==KEY_M:hud.show_map()
+			elif event.keycode==KEY_P:
+				if has_phone:directory_requested.emit("phone")
+				else:hud.tell("You don’t have a phone")
+			elif event.keycode==KEY_ESCAPE:
 				frozen=true
 				release()
 				back.emit()

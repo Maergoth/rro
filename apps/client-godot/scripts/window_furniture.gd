@@ -56,6 +56,12 @@ func draw_design(id:String,w:float,d:float) -> void:
 				_box(Vector3(sign_x*.059,1.,d*.5+.041),Vector3(.034,.21,.027),GOLD)
 		"floor-lamp":_lamp(0.,1.637)
 		"fridge","sink":_kitchen(id,w,d)
+		"counter","counter-sink","island","vanity":_worktop(id,w+.043,d)
+		"rug","runner","kilim":
+			var shade:String={"rug":"164360","runner":"bb692b","kilim":"8d3633"}[id]
+			_box(Vector3(0,.004,0),Vector3(w,.008,d-.088),shade)
+			_box(Vector3(0,.01,0),Vector3(w-.058,.002,d-.15),GOLD)
+			_box(Vector3(0,.012,0),Vector3(w-.119,.002,d-.211),shade)
 		"toilet","shower","washer":_bath(id)
 		"chair":
 			_feet(.157,.157,.445)

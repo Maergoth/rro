@@ -87,7 +87,14 @@ test("computer sections cover the whole floor, follow staffing and protect manua
   const total=auto.servers.reduce((n,s)=>n+s.seats,0);
   assert.equal(total,seats);
   assert.ok(auto.servers.every(s=>s.tableCount>0 && Math.abs(s.seats-total/auto.servers.length)<=8));
-  assert.deepEqual(stand().floorTables.map(t=>t.serverId),auto.tables.map(t=>t.serverId));
+  const counterIds=auto.layout.objects.filter(o=>["bar-seat","bar-pair"].includes(o.definitionId))
+    .flatMap(o=>o.definitionId==="bar-pair"?[o.id,o.id+"/2"]:[o.id]);
+  const floor=stand().floorTables;
+  const counter=floor.filter(t=>counterIds.includes(t.tableObjectId));
+  assert.equal(counter.length,counterIds.length);
+  assert.ok(counter.every(t=>t.serverId && !auto.servers.some(s=>s.id===t.serverId)));
+  assert.deepEqual(floor.filter(t=>!counterIds.includes(t.tableObjectId)).map(t=>[t.tableObjectId,t.serverId]),
+    auto.tables.map(t=>[t.tableObjectId,t.serverId]));
   const assignments=auto.tables.map(({tableObjectId,serverId})=>({tableObjectId,serverId}));
   const first=assignments[0];
   first.serverId=auto.servers.find(s=>s.id!==first.serverId).id;
@@ -102,7 +109,8 @@ test("computer sections cover the whole floor, follow staffing and protect manua
   const saved=(await computer(owner,"assignSections",input)).sections;
   assert.ok(saved.manual && saved.version!==auto.version);
   assert.equal((await read(worker)).tables[0].serverId,first.serverId);
-  assert.equal(stand().floorTables[0].serverId,first.serverId);
+  assert.equal(stand().floorTables.find(t=>t.tableObjectId===first.tableObjectId).serverId,first.serverId);
+  assert.deepEqual(stand().floorTables.filter(t=>counterIds.includes(t.tableObjectId)),counter);
   await computer(owner,"resetSections",input,409);
   await computer(worker,"resetSections",{shiftId,version:saved.version},403);
   db.prepare("UPDATE shift_presences SET role_id='manager' WHERE character_id=?").run(worker.account.characterId);

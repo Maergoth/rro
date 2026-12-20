@@ -187,7 +187,7 @@ func pointer_art() -> Texture2D:
 	return pointers[style]
 
 func setup(day:float,accent:Color,recipe:String="",price:int=0) -> void:
-	tier=3 if price>=65000 else 2 if price>=25000 else 1 if price>=8000 else 0
+	tier=3 if price>=6500 else 2 if price>=2500 else 1 if price>=800 else 0
 	glow="#"+accent.lerp(Color.WHITE,.2).to_html(false)
 	match recipe:
 		"wagon","woody","tailfin","speedster":

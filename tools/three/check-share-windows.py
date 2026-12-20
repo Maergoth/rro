@@ -65,13 +65,20 @@ with tempfile.TemporaryDirectory(prefix='rro-windows-smoke-') as temporary:
             rtx_environment = dict(environment, RRO_KIND='Client', RRO_UPDATE_LIBRARY='1',
                                    RRO_CLIENT_ROOT=str(client), RRO_TEST_BUILD=str(client),
                                    RRO_TEST_UPDATER=str(RELEASE / 'RRO-Launcher.ps1'))
-            subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command',
-                '. $env:RRO_TEST_UPDATER; if (!(Test-RTXRuntime $env:RRO_TEST_BUILD)) { throw "Missing NVIDIA runtime" }; Initialize-RTXProject $env:RRO_TEST_BUILD'],
-                env=rtx_environment, check=True, timeout=120)
             rtx_log = root / 'rtx-client.log'
-            result = subprocess.run([str(client / 'rtx-engine/godot.windows.editor.x86_64.exe'), '--headless',
-                '--path', str(client / 'rtx-game'), '--quit-after', '120', '--log-file', str(rtx_log)],
-                cwd=client / 'rtx-engine', env=environment, timeout=120)
+            rtx_environment['RRO_TEST_LOG'] = str(rtx_log)
+            result = subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', r"""
+                . $env:RRO_TEST_UPDATER
+                if (!(Test-RTXRuntime $env:RRO_TEST_BUILD)) { throw "Missing NVIDIA runtime" }
+                $game = Initialize-RTXProject $env:RRO_TEST_BUILD
+                $exe = Join-Path $env:RRO_TEST_BUILD 'rtx-engine\godot.windows.editor.x86_64.exe'
+                $info = New-ClientStartInfo $exe $game 'forward_plus' 'vulkan' $env:RRO_TEST_LOG
+                if ($info.UseShellExecute -or !$info.CreateNoWindow) { throw "Unexpected NVIDIA console" }
+                $info.Arguments += ' --headless --quit-after 120'
+                $process = [Diagnostics.Process]::Start($info)
+                if (!$process.WaitForExit(120000)) { $process.Kill(); throw "NVIDIA launch stalled" }
+                exit $process.ExitCode
+            """], env=rtx_environment, check=True, timeout=240)
             details = rtx_log.read_text(encoding='utf8', errors='replace')
             assert result.returncode == 0 and 'Title menu ready' in details and 'SCRIPT ERROR' not in details, details
             print('Packaged NVIDIA Vulkan client reached its title screen headlessly.')

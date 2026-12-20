@@ -29,11 +29,7 @@ func run() -> void:
 	b.yaw=.37
 	b.update_camera()
 	h.show_map()
-	if DisplayServer.get_name()!="headless":
-		for i in 150:
-			if h.atlas:break
-			await process_frame
-		check(h.atlas!=null,"physical district")
+	check(b.roads.zones.size()==b.roads.cells.x*b.roads.cells.y,"shared street and water mask")
 	await shot("gps-world")
 	var cursor=Vector2(385.,322.)
 	var world=h.map_center+(cursor-h.origin)/h.factor
@@ -65,8 +61,11 @@ func run() -> void:
 	b.manual()
 	b.ride={"rider":true}
 	h.show_map()
-	check(not h.map_open,"passenger lock")
+	var prior=b.destination
+	h.select(cafe)
+	check(h.map_open and b.destination==prior and not h.route_allowed(),"passenger map cannot redirect the car")
 	b.ride=null
+	h.close_map()
 	b.dealer=Street.Dealer.new(b,{"x":20.,"z":190.},Callable())
 	b.dealer.seated=true
 	b.dealer.testing=true
@@ -77,7 +76,12 @@ func run() -> void:
 	mouse(h,h.origin+(b.point(cafe)-h.map_center)*h.factor)
 	mouse(h,h.origin+(b.point(cafe)-h.map_center)*h.factor,1,false)
 	check(not h.map_open and b.destination==cafe,"address tap")
-	var nav=b.cockpit.cabin_view.navigation
+	var cabin=b.cockpit.cabin_view
+	if not cabin.touch_display():
+		b.has_phone=true
+		cabin.install_mount()
+		cabin.connect_phone()
+	var nav=cabin.navigation if cabin.touch_display() else cabin.phone
 	nav.next_ms=0
 	nav.update(b)
 	await shot("gps-cabin")

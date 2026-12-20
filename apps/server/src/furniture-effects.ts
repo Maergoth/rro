@@ -81,9 +81,28 @@ function contribution(value: number, repeatMultiplier: number, conditionMultipli
     : value * (1 + (1 - conditionMultiplier) * 0.5);
 }
 
-function operationalValue(definition: FurnitureEffectsDefinition, weights: Readonly<Record<string, number>>): number {
-  return Object.entries(weights).reduce((sum, [key, weight]) => sum + stat(definition, key) * weight, 0);
+function weighted(weights: Readonly<Record<string,number>>) {
+  const entries=Object.entries(weights);
+  return (definition:FurnitureEffectsDefinition)=>{
+    let total=0;
+    for(const [key,weight] of entries)total+=stat(definition,key)*weight;
+    return total;
+  };
 }
+
+const serviceValue=weighted({
+  service:1, turnover:.65, route:.55, accuracy:.45, payment:.3,
+  forecast:.3, handoff:.4, hospitality:.7, accessibility:.35,
+});
+const kitchenValue=weighted({
+  kitchen:1, capacity:.35, recovery:.4, speed:.45, hold:.35,
+  consistency:.5, storage:.2, organization:.2, rotation:.25,
+});
+const foodValue=weighted({quality:1, consistency:.55, hold:.25, recovery:.2});
+const sanitationValue=weighted({
+  sanitation:1, cleanability:.35, spill:.45, safety:.25, waste:-.4, breakage:-.25,
+});
+const revenueValue=weighted({revenue:1, payment:.35, quality:.2, community:.15});
 
 /**
  * Aggregate placed restaurant inventory into bounded simulation modifiers.
@@ -147,21 +166,12 @@ export function aggregateFurnitureEffects(
     cleanability += apply(stat(definition, "cleanability")) - wearPenalty * 0.65;
     reliability += apply(stat(definition, "reliability")) - wearPenalty * 1.2;
 
-    frontOfHouse += apply(operationalValue(definition, {
-      service: 1, turnover: 0.65, route: 0.55, accuracy: 0.45, payment: 0.3,
-      forecast: 0.3, handoff: 0.4, hospitality: 0.7, accessibility: 0.35,
-    }));
-    kitchen += apply(operationalValue(definition, {
-      kitchen: 1, capacity: 0.35, recovery: 0.4, speed: 0.45, hold: 0.35,
-      consistency: 0.5, storage: 0.2, organization: 0.2, rotation: 0.25,
-    }));
-    foodQuality += apply(operationalValue(definition, { quality: 1, consistency: 0.55, hold: 0.25, recovery: 0.2 }));
-    sanitation += apply(operationalValue(definition, {
-      sanitation: 1, cleanability: 0.35, spill: 0.45, safety: 0.25,
-      waste: -0.4, breakage: -0.25,
-    }));
+    frontOfHouse += apply(serviceValue(definition));
+    kitchen += apply(kitchenValue(definition));
+    foodQuality += apply(foodValue(definition));
+    sanitation += apply(sanitationValue(definition));
     turnover += apply(stat(definition, "turnover"));
-    revenue += apply(operationalValue(definition, { revenue: 1, payment: 0.35, quality: 0.2, community: 0.15 }));
+    revenue += apply(revenueValue(definition));
 
     // Physical capacity remains additive. A second chair still seats a second
     // guest even though a second identical chair adds less novelty/ambience.

@@ -55,7 +55,37 @@ func _bench_stop() -> void:
 		assert(motion.allowed(corner+Vector2.ONE*.04))
 		assert(not motion.allowed(corner+Vector2.ONE*.1))
 
+func _steady_motion(fps:int) -> void:
+	var walk:=Walk.new()
+	var cells:=[]
+	cells.resize(256)
+	cells.fill(0)
+	var grid:={"width":16,"height":16,"speed":2.,"cells":cells,"boxes":[]}
+	walk.reconcile(grid,{"x":3.,"y":3.,"moveSeq":0})
+	var step:=1./fps
+	var remainder:=0.
+	var last:=3.
+	var worst:=0.
+	for frame in 3*fps:
+		remainder+=step
+		while remainder>=1./Walk.HZ:
+			remainder-=1./Walk.HZ
+			walk.sample(Vector2.RIGHT)
+		var eye:=walk.eye_point(remainder,step)
+		# Mouse yaw moves every frame. After the interpolation buffer fills,
+		# translation must have the same cadence even at non-integer ratios.
+		if frame>fps/4.:worst=maxf(worst,absf(eye.x-last-2.*step))
+		last=eye.x
+		if frame==fps:
+			walk.reconcile(grid,{"x":4.,"y":3.,"moveSeq":30})
+			var ack:=walk.position
+			walk.reconcile(grid,{"x":3.,"y":3.,"moveSeq":0})
+			assert(walk.position==ack)
+	assert(worst<.00005)
+	print("Walk vs steady yaw at ",fps," Hz. Maximum step error (mm) ",snappedf(worst*500.,.00001))
+
 func _initialize() -> void:
+	for fps in [30,60,90,120,144,165,240]:_steady_motion(fps)
 	_table_corner(false)
 	_table_corner(true)
 	_bench_stop()

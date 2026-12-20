@@ -28,6 +28,8 @@ func run() -> void:
 	root.add_child(stage)
 	stage.add_child(lens)
 	var model:=art.place(stage,Vector3.ZERO)
+	assert(Art.BOTTLE_PAD.end.z+.005 < Art.MIX_PAD.position.z)
+	assert(Art.MIX_PAD.end.z < .5 and Art.MIX_PAD.size.z >= .38)
 	art.stations["west"]=model.get_meta("rail")
 	assert(model.has_node("BlenderJar") and model.has_node("MixGlass"))
 	for i in 7:assert(model.has_node("Bottle%d"%i))
@@ -77,7 +79,9 @@ func run() -> void:
 		cup.fill_bar(d,6,serving_trays)
 		assert(cup.mesh==full)
 		cup.free()
+	for i in 4:on_rail.append(on_rail[i].merged({"slot":i+5},true))
 	art.sync(self,{"bar":{"ready":on_rail}})
+	assert(art.stations.west.size()==8)
 	for cup in art.stations.west:assert(cup.visible and cup.mesh)
 	if shots:
 		var path:="res://../../run/models/"
@@ -85,7 +89,7 @@ func run() -> void:
 		await capture(Vector3(-1.55,2.63,3.4),Vector3(0,.64,0),1.93,path+"bar-front.png")
 		await capture(Vector3(.64,1.85,-3.4),Vector3(0,.72,0),1.79,path+"bar-pickup.png")
 	art.sync(self,{"bar":{"ready":[on_rail[2]]}})
-	for i in 4:assert(art.stations.west[i].visible==(i==2))
+	for i in 8:assert(art.stations.west[i].visible==(i==2))
 	art.sync(self,{})
 	for cup in art.stations.west:assert(not cup.visible)
 	if not shots:
@@ -108,7 +112,7 @@ func check_stage(drinks:Array) -> void:
 		view.update_snapshot({"layout":room,"parties":[],"bar":{"ready":drinks}})
 		var counter:Node3D=view.placed.west
 		assert(counter.basis.z.is_equal_approx([Vector3.BACK,Vector3.LEFT,Vector3.FORWARD,Vector3.RIGHT][turn]))
-		assert(counter.get_node("Pickup4").visible)
+		assert(counter.get_node("Pickup8").visible)
 	room.objects.clear()
 	view.stage(room)
 	assert(view.bar_art.stations.is_empty())

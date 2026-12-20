@@ -138,7 +138,10 @@ export function purchaseInventoryItem(
   const item = itemDefinition(registry, itemId);
   if (item.lootOnly) throw new ApiError(403, "Find this item in shift rewards or the world auction.");
   assertRoleEligibility(db, registry, account, item, roleId);
-  return acquireItem(db,account,item,roleId,quantity,retail(item.priceCents,discountPercent(db,account.characterId)),"shop");
+  const price=retail(item.priceCents,discountPercent(db,account.characterId));
+  if(body.expectedPriceCents!==undefined && price!==body.expectedPriceCents)
+    throw new ApiError(409,"The price changed. Review it before buying.");
+  return acquireItem(db,account,item,roleId,quantity,price,"shop",body.expectedQuantity);
 }
 
 // Trusted server calls only. The caller resolves the offer and marks it redeemed
@@ -158,7 +161,7 @@ export function grantShiftLoot(
 
 function acquireItem(
   db: Database, account: AuthenticatedAccount, item: RoleEquipmentDefinition,
-  roleId: string, quantity: number, unitPriceCents: number, source: "shop" | "shift" | "world",
+  roleId: string, quantity: number, unitPriceCents: number, source: "shop" | "shift" | "world", expectedQuantity?:unknown,
 ) {
   const itemId=item.id;
   const totalCostCents = unitPriceCents * quantity;
@@ -166,6 +169,8 @@ function acquireItem(
 
   return transaction(db, () => {
     const current = db.prepare("SELECT quantity FROM character_inventory WHERE character_id = ? AND item_id = ?").get(account.characterId, itemId) as { quantity: number } | undefined;
+    if(expectedQuantity!==undefined && expectedQuantity!==(current?.quantity??0))
+      throw new ApiError(409,"Your inventory changed. Check it before buying.");
     const nextQuantity = (current?.quantity ?? 0) + quantity;
     const limit=source==="shop" ? item.stackLimit : MAX_LOOT_QUANTITY;
     if (nextQuantity > limit) throw new ApiError(409, `${item.name} has an ownership limit of ${limit}.`);
@@ -253,6 +258,8 @@ export function useInventoryItem(
   return transaction(db, () => {
     const owned = db.prepare("SELECT quantity FROM character_inventory WHERE character_id = ? AND item_id = ?").get(account.characterId, itemId) as { quantity: number } | undefined;
     if (!owned || owned.quantity < quantity) throw new ApiError(409, "You do not own enough of that consumable.");
+    if(body.expectedQuantity!==undefined && body.expectedQuantity!==owned.quantity)
+      throw new ApiError(409,"Your inventory changed. Check it before using this item.");
     const remainingQuantity = owned.quantity - quantity;
     if (remainingQuantity === 0) {
       db.prepare("DELETE FROM character_inventory WHERE character_id = ? AND item_id = ?").run(account.characterId, itemId);

@@ -52,7 +52,8 @@ function setup(t,hours=1) {
     db.prepare(`UPDATE service_tasks SET state='completed',action_count=?,history_json=?,completed_at=? WHERE id=?`)
       .run(history.length,JSON.stringify(history),Date.now(),task);
   }
-  function review(id,service,state="departed") {
+  function review(id,service,state="departed",paid=state==="departed") {
+    if(paid)ticket(id,[],{},"server-split-payment");
     db.prepare("UPDATE parties SET state=?,departed_at=? WHERE id=?").run(state,Date.now(),id);
     db.prepare(`INSERT INTO restaurant_reviews(id,restaurant_id,party_id,rating,dimensions_json,summary,created_at)
       VALUES(?,?,?,3,?,'Service',?)`).run(randomUUID(),house.id,id,JSON.stringify({service}),Date.now());
@@ -584,6 +585,22 @@ test("order ownership survives role changes, later high scores and legacy order 
   }
   assert.deepEqual(tips(a),{tables:2,tipCents:2*Math.round(base*2*.1)});
   assert.deepEqual(tips(b),none);
+});
+
+test("an expired or supplemental payment is not a paid receipt, and a late settlement pays only once",t=>{
+  const {db,a,base,tips,table,ticket,review}=setup(t);
+  const id=table();
+  ticket(id,[step(a)]);
+  ticket(id,[],{},"server-split-payment");
+  db.prepare("UPDATE service_tasks SET state='expired' WHERE party_id=? AND activity_id='server-split-payment'").run(id);
+  ticket(id,[],{guestChallenge:true},"server-split-payment");
+  review(id,5,"departed",false);
+  payServerTip(db,id);
+  assert.deepEqual(tips(a),none);
+  ticket(id,[],{},"server-split-payment");
+  payServerTip(db,id);
+  payServerTip(db,id);
+  assert.deepEqual(tips(a),{tables:1,tipCents:Math.round(base*2*.2)});
 });
 
 test("no tips on walkouts, self-visits, unattended tables or incomplete tickets",t=>{

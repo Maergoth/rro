@@ -74,7 +74,7 @@ function audit(layout,concept){
   assert.ok(approach({...layout.janitorDock,reach:2.55}));
   assert.ok(approach(workStop(layout,reg,"scrub",{surface:"restroom"},0)));
   const tables=diningTables(layout,reg.furnitureById);
-  assert.equal(tables.length,({24:8,40:22,52:37,68:50})[width]);
+  assert.equal(tables.length,({24:8,40:22,52:37,68:50})[width]+objects.filter(o=>o.definitionId==="bar-pair").length);
   assert.equal(tables.reduce((n,t)=>n+t.seats,0),({24:32,40:102,52:184,68:256})[width]);
   if(width>24)assert.ok(tables.some(table=>table.seats===8));
   if(width>=52)for(const shape of ["round","square"])

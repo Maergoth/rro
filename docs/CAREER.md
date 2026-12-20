@@ -1,6 +1,6 @@
 # Career implementation and test guide
 
-Career is the shared world. Restaurants compete for local guests and run separate live shifts. Staffing depends on the venue. The 256-seat flagship has 29 employee slots. A shift currently admits up to two visiting human parties, each with one human orderer. See [room capacity](performance/ROOM-CAPACITY.md). All players in a group must connect to the same server.
+Career is the shared world. Restaurants compete for local guests and run separate live shifts. Staffing depends on the venue. The 256-seat flagship has 29 employee slots. A shift admits up to two human diners. They can book separate tables or sit together and each order and pay for their own seat. See [room capacity](performance/ROOM-CAPACITY.md). All players in a group must connect to the same server.
 
 Use [the regional campaign](design/CAMPAIGN.md) to trace how a station task changes the next contested arrival. [Restaurant flow](design/RESTAURANT_FLOW.md) proposes how to connect the roles more closely. A visitor today joins an open restaurant in their region of employment. The travel timer in C04 is a design experiment.
 
@@ -80,7 +80,7 @@ Open **World** from home. Choose a country and region, then **Explore** followed
 
 ## Choose a destination
 
-You start inside your home. The street outside your windows is the same block you walk onto. Go through the door, approach your parked car or bike and press **E** to board. **Where to?** floats over the view from your seat. Choose work, dining, home or a friend’s place. If you’re parked at home, **Return inside** takes you through the door. Without a job, choose **Look for job** to set a route. Walk to the restaurant on arrival to see current openings and apply. The paper, phone and home computer also list openings.
+Once you have a home, your first day starts inside. When you sign back in, the game checks for an active shift or dinner, then your last home, street or driving position. A home you visited needs a permanent key and a free visitor spot to let you back in. If that access is gone, you return to your own home. Parking saves separately from where you last stood. The street outside your windows is the same block you walk onto. Go through the door, approach your parked car or bike and press **E** to board. **Where to?** floats over the view from your seat. Choose work, dining, home or a friend’s place. If you’re parked at home, **Return inside** takes you through the door. Without a job, choose **Look for job** to set a route. Walk to the restaurant on arrival to see current openings and apply. The paper, phone and home computer also list openings.
 
 Choose a stop to see the travel options. **Manual** lets you steer in first person. **Automatic** drives on the right and parks for you, even when you switch to another application. **Skip** goes straight to the destination. **Drive around** or **Ride around** starts in manual control with no route. At work, choose a role and clock in after you arrive. Visiting a friend uses a one-time invitation when you enter.
 
@@ -92,26 +92,30 @@ The mouse lets you look around independently while driving or cycling. Look down
 | Enter a building or board a vehicle | **E** or click while on foot. |
 | Step out of a car | Stop clear of the crossing. Click the driver’s door or press **E**, then walk toward the open door. This saves the street position. |
 | Park in your own garage | Slow down beside the driveway and press **G**. |
-| See the route | **M**. In free drive, select a stop on the map. |
+| See the route | **M** opens the district map. Select a stop or right-click to drop a pin on the nearest street. At a stop, **V** reopens destinations. |
 | Switch between automatic and manual | **F** with a destination selected. |
-| Skip the trip | **Space** with a destination selected. |
+| Skip the trip | **Space** while driving to a named stop. A dropped pin requires driving. |
 | Return | **Esc** closes the map or goes back one choice. On **Where to?** at your parking spot it steps out beside the vehicle. During automatic travel it returns steering to you. |
 
-Face your front door and click or press **F** to step outside. From a restaurant, hold **F** facing the entrance in first person to clock out and walk outside. You can also choose **Head outside** on the shift report. Regional drives are local to the destination district. Street scenes are solo. Other players join you inside.
+Face your front door and click or press **F** to step outside. From a restaurant, hold **F** facing the entrance in first person to clock out and walk outside. You can also choose **Head outside** on the shift report. Regional drives are local to the destination district. You can see other players on your block and its eight neighbors. Use the street address to meet a friend outside their home. Keys and invitations update your available destinations while you travel.
 
 ### At a restaurant as a guest
+
+To share dinner, arrive at the same restaurant before either of you orders. Once seated at a table for two or more, choose **Invite before ordering**. Your friend has a minute to choose **Join table** or **Decline**. Either diner can order when the server asks. Everyone receives their own food and pays their own check. Joining keeps the earlier dining deadline. Reconnecting to an active visit restores your seat and receipt.
 
 Press **Esc** or move the pointer to the top right and click **•••** for **People** and **Leave table**. Press **Esc** again to return to the table. To finish dinner with a check, use **Check** on the paper menu. **M** lowers or raises the menu while it’s available.
 
 ### Inside your car
 
-Look at a control until the dot appears and click. Each front door has a silver handle and a window switch. Stop in manual mode to open a door. The instrument panel shows a red door light until both doors latch. You can still step out at a parking space. Close the doors before pulling away, starting an automatic trip or skipping. **Share a ride** invites one passenger by code. The passenger can use the radio, climate controls and their own window.
+Look at a control until the dot appears and click. Each front door has a silver handle and a window switch. Stop in manual mode to open a door. The instrument panel shows a red door light until both doors latch. You can still step out at a parking space. Close the doors before pulling away, starting an automatic trip or skipping.
 
-Click the steering wheel hub to sound the horn. Click the map to see the whole district. **Route** lets you pick a destination. Once you have one, **Auto** hands over driving and **Manual** gives it back. **Lights** cycles through low beams, high beams and off. Your lights start on in dim conditions. The radio cycles through 100 instrumental tracks. When the track changes, its title scrolls briefly in the header or floats over the view.
+To ride with a friend, approach their stopped car on foot and click it. The driver can accept with **Y** or decline with **N**. One passenger can ride up front. Passengers can open their phone with **P**, view the map with **M**, tune the radio, change the climate and operate their own window. To get out, wait for a stop, click your door handle and walk toward the opening.
 
-All twelve models use their garage list prices to select equipment and materials. Discounts leave the factory trim intact. On the Comet’s digital dash, blue bars to the right show power demand and green bars to the left show regenerative braking. Sports cars listed at $65,000 or more have a digital rev strip. Other combustion cars use needle gauges. Engine speed, gear and motor load are estimated locally from your motion.
+Click the steering wheel hub to sound the horn. Cars with navigation have a map display. In other cars you can click your mounted phone for GPS. Without GPS, follow the written directions above the windshield. Speed and temperature use local units. **Lights** cycles through low beams, high beams and off. Your lights start on in dim conditions. The radio cycles through 100 instrumental tracks. Its power, station and volume settings follow each character on this device. You share the station with your passenger, and each listener can adjust volume independently. When the track changes, its title scrolls briefly in the header or floats over the view.
 
-Sport models and combustion cars listed at $25,000 or above have an upshift light. In the Comet and cars listed at $30,000 or above, reversing switches the map to the rear camera. Check your sides too. The three mirrors share one view from behind the bumper.
+All twelve models use their garage list prices to select equipment and materials. Discounts leave the factory trim intact. On the Comet’s digital dash, blue bars to the right show power demand and green bars to the left show regenerative braking. Sports cars listed at $6,500 or more have a digital rev strip. Other combustion cars use needle gauges. Engine speed, gear and motor load are estimated locally from your motion.
+
+Sport models and combustion cars listed at $2,500 or above have an upshift light. In the Comet and cars listed at $3,000 or above, reversing switches the map to the rear camera. Check your sides too. The three mirrors share one view from behind the bumper.
 
 ### Shop for a car
 
@@ -139,7 +143,7 @@ Each character can have one home. Purchases and rent use the shared account bala
 | Garden Cottage | 56 m² | 34 | 2 | $46 | $26,500 |
 | Terrace House | 2 × 72 m² | 44 | 3 | $58 | $38,500 |
 | Hillcrest Estate | 2 × 120 m² | 80 | 5 | $96 | $74,000 |
-| Custom Build | 2 × 99 m² | 65 | 4 | Purchase only | $49,500 |
+| Custom Build | 2 × 99 m² | 65 | 4 | Purchase only | $5,500 lot |
 
 **At home.** You arrive in first person. Aim at a furnishing and click or press **F** to use it. Press **B** to start building if you have permission. Inside Build mode, **V** toggles between the floor plan and first person.
 
@@ -153,11 +157,15 @@ Each character can have one home. Purchases and rent use the shared account bala
 
 **Renting.** Pay the first week up front. The next payment falls at New York midnight seven calendar days later. Renewals run even when you are away. If the account cannot cover the full amount, the lease ends, the account keeps its remaining balance and every piece goes to storage. Buy your current rental to keep its layout and end renewals. Rent already paid is nonrefundable.
 
-**Moving.** Sell a home for 90% of the purchase price or move out of a rental before choosing a different home. Both actions pack the furniture and discard the old layout. **Storage** lets you sell a piece for half its price. **Activity** lists the last twelve housing transactions. Resetting a career removes that character’s home and collection.
+**Financing.** Choose **Loan** on a home or building lot to review a 20% down payment and a one-time 8% fee on the amount borrowed. A $5,500 lot costs $1,100 down plus 24 payments of $198, or $5,852 total. The first payment falls at New York midnight next month on the day you bought the property. Shorter months use their last day. **Pay off** clears the remaining balance. The fee stays fixed. A missed payment sells the home, pays the balance, credits any proceeds and stores your furniture.
+
+**Moving.** Pick another listing and review the move in one transaction. The game ends your lease or sells your home for 90% of the purchase price less any loan balance. It tries to return each furnishing to its old position in the new home. Pieces that cannot fit, plus everything you had already stored, stay in **Storage**. On a bare lot, finish floors before unpacking. You can also move out or sell separately. If a move fails, you keep the old home, furniture and keys. **Storage** lets you sell a piece for half its price. **Activity** lists the last twelve transactions.
 
 **Furniture.** Each character can own 200 pieces across the home and storage. Saved furniture adds its listed stat bonus to that character at work, including after logout. A second bed in a studio is decorative. In a cottage the two beds together add 0.8 Stamina. Storing a piece ends its contribution until you place it again. Furniture leaves starting points and learned skill investments unchanged.
 
-**Building.** Renters can furnish and refloor. Owners can also create rooms, move partitions, add interior doors, change finishes and fit exterior windows. Custom Build starts with an open shell. The perimeter and front entrance stay in place. Keep every room connected and leave a walkable path to both sides of each doorway. Floor and wall changes are free. The displayed furniture total is charged once on **Save**. **Back** asks before discarding unsaved changes.
+**Building.** Renters can furnish and refloor. Owners can also create rooms, move partitions, add interior doors, change finishes and fit exterior windows. Custom Build starts with an unfinished shell. Each new floor tile costs $18 for framing plus the chosen finish. Changing a finished tile costs only the finish. New or altered walls cost the selected material plus $65 for a door or $88 for a window. Check the construction and furniture total before **Save**. **Back** asks before discarding unsaved changes.
+
+**Placement.** Furniture snaps every half tile in both views. Browse room categories to combine matching countertops and sinks. Carpets can sit under furniture. Keep the stairs, front entrance and both sides of every doorway clear, with a walkable path between rooms.
 
 | In both studios | Controls |
 | --- | --- |
@@ -392,22 +400,22 @@ All seven roles use the same stats. Your stats stay with you when you switch job
 
 | Car | Price | Age | Monthly upkeep | First-hour XP |
 | --- | --- | --- | --- | --- |
-| Canto - Pip | $4,000 | 25 yr | $437.50 | +3% |
-| Bracken - Jetty | $5,000 | 19 yr | $281.50 | +6% |
-| Bracken - Ridgeline | $6,400 | 14 yr | $179 | +8% |
-| Fairweather - Stardust | $8,000 | 11 yr | $129.50 | +8% |
-| Canto - Volta | $9,700 | 9 yr | $101.50 | +9% |
-| Fairweather - Redline | $13,500 | 8 yr | $89 | +9% |
-| Kiri - Nighthawk | $16,500 | 7 yr | $77.50 | +9% |
-| Kiri - Switchback | $19,500 | 6 yr | $67 | +8% |
-| Vela - Riviera | $23,000 | 5 yr | $57.50 | +9% |
-| Vela - Meridian | $30,000 | 4 yr | $49 | +10% |
-| Altair - Vesper | $65,000 | 2 yr | $35 | +10% |
-| Altair - Zenith | $105,000 | New | $25 | +11% |
+| Canto - Pip | $400 | 25 yr | $43.75 | +3% |
+| Bracken - Jetty | $500 | 19 yr | $28.15 | +6% |
+| Bracken - Ridgeline | $640 | 14 yr | $17.90 | +8% |
+| Fairweather - Stardust | $800 | 11 yr | $12.95 | +8% |
+| Canto - Volta | $970 | 9 yr | $10.15 | +9% |
+| Fairweather - Redline | $1,350 | 8 yr | $8.90 | +9% |
+| Kiri - Nighthawk | $1,650 | 7 yr | $7.75 | +9% |
+| Kiri - Switchback | $1,950 | 6 yr | $6.70 | +8% |
+| Vela - Riviera | $2,300 | 5 yr | $5.75 | +9% |
+| Vela - Meridian | $3,000 | 4 yr | $4.90 | +10% |
+| Altair - Vesper | $6,500 | 2 yr | $3.50 | +10% |
+| Altair - Zenith | $10,500 | New | $2.50 | +11% |
 
-**Compare cash purchases at base prices.** The first character has $1,000 left with the Pip or $0 with the Jetty. An additional character needs $6,000 to cover the fee and Jetty. The wagon saves $156 a month. After seven full months, purchase plus upkeep comes to $7,062.50 for the city car and $6,970.50 for the wagon.
+**Compare cash purchases at base prices.** The first character has $4,600 left with the Pip or $4,500 with the Jetty. An additional character needs $1,500 to cover the fee and Jetty. The wagon saves $15.60 a month. After seven full months, purchase plus upkeep comes to $706.25 for the city car and $697.05 for the wagon.
 
-**Upkeep.** Age measures condition at purchase. A car aged *y* years costs `$25 + $4 × y + $0.50 × y²` each month. Use the quoted rate for the life of the purchase, including earlier purchases on their original terms. At month-end, prorate each car’s bill for time owned, including time parked. Collisions with traffic, pedestrians and fixed objects can increase upkeep until repaired. A loan has a separate payment even while the car is parked.
+**Upkeep.** Age measures condition at purchase. A car aged *y* years costs `$2.50 + $0.40 × y + $0.05 × y²` each month. Use the quoted rate for the life of the purchase, including earlier purchases on their original terms. At month-end, prorate each car’s bill for time owned, including time parked. Collisions with traffic, pedestrians and fixed objects can increase upkeep until repaired. A loan has a separate payment even while the car is parked.
 
 **Commute XP.** Your first clock-in locks in the selected car’s displayed percentage for one hour. It applies to ordinary personal ticket XP. The server carries fractions between tasks and adds the rested bonus separately. Reconnecting, switching duties or selecting a different car leaves this hour’s rate and end time unchanged.
 
@@ -567,11 +575,11 @@ The towel and notebook fill two rows side by side. The watch fits on the last ro
 | --- | --- |
 | Primary action | [The action map](../apps/server/src/mastery.ts) assigns each of 88 activity IDs to exactly one of 28 primaries. Seven duties each have four primaries. The Skills screen lists the qualifying activities below the selected node. |
 | Credit | Finish a human ticket at a table for 20 action XP. House work gives 10. Partial steps, NPC actions, duplicate requests and deferred tickets give zero. The completing player earns the rank. |
-| Skill rank | Each 100 XP earned on that skill grants one rank and one skill point for that skill alone. Surplus XP carries. The starter point buys one passive rank and grants zero XP. Four table drink orders and two house pour setups earn 100 Drinks XP. Work on other skills leaves that total unchanged. |
+| Skill points | Each 100 XP in a tree earns one point for that tree. Surplus XP carries. The starter point buys one passive rank and grants zero XP. Four table drink orders and two house pour setups earn 100 Drinks XP. |
 | Specialize | Spend one earned skill point to raise the starting passive or buy a linked perk in the same skill. Each passive or active perk caps at three ranks, including the starting rank. A linked perk needs at least one rank in its prerequisite. The seven jobs have 196 passive nodes and 12 active abilities in total. During creation, choose one of four starting passives from any duty. |
 | Class label | The role with most skill points invested wins. A tie for the lead gives All-rounder. Within the winning role a unique leading specialization supplies the subtitle. Fundamentals have no subtitle. Changing duty never changes the label by itself. |
 | Live XP | Each completed live ticket also gives ordinary XP of at least 8, normally rounded quality divided by four, plus defense bonuses. The task's role levels every 500 XP to 50. The [clock-in bonus](#clock-in-bonus) adds personal XP. |
-| Character level | Start at level 1 for your starter point. Add one level per skill point earned across all trees, including spent points. Each tree counts its own complete hundreds of XP. Personal XP does not affect level. |
+| Character level | Your level is the sum of learned ranks across all jobs. The starter counts once. Spending a point to learn or upgrade a skill adds one level. Every 1,000 personal XP earns a flexible point for any tree. Unspent points leave your level unchanged. All 208 skills can reach rank three on one character, currently level 624. |
 | Personal pay | Clocked time at the posted hourly rate plus tips. Pay once at clock-out. A successful paid rivalry defense can add a separate bonus. Item upkeep settles at month-end. |
 
 ### Clock-in bonus

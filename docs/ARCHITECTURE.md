@@ -93,6 +93,8 @@ At each whole second on the estimated server clock, send one `commands` packet f
 
 The host waits 150 ms after the boundary for packets in transit. It checks timestamps against receipt time, subscription time and prior input order, then sorts individual actions across the shift by their accepted time. The first valid action wins each contested ticket or burner. Exact ties keep arrival order and the sender's order within each packet. A late packet can enter the next tick but cannot undo a result. Clock estimates and client-supplied times have limited precision. Validate ownership, phase, availability, timing and scores on the host.
 
+Clocked clients advertising `quickActions` can send an action ahead of the next whole second. [The gateway](../apps/server/src/realtime.ts) uses 50 ms action windows and the same 150 ms grace. Movement-only batches still travel once per second and can settle in one of four slots per second. Pending movement must respect any preceding action deadline. The authoritative world advances once per second. See the [mixed-room timing measurements](performance/DEC20-SOAK.md).
+
 | Constraint | Behavior |
 | --- | --- |
 | Movement | Sample at 60 Hz. Run-length encode consecutive equal controls as `[dx,dy,frames]` in `payload.runs`. Send cumulative frame index `payload.seq`. Replace the prediction with the host position and replay only frames past `moveSeq`. The host accrues travel through each segment’s accepted end time, even when multiple packets arrive together, and caps stored credit at 75 frames. |
@@ -162,7 +164,9 @@ The [housing service](../apps/server/src/housing.ts) reads the character from th
 
 `POST /v1/housing` accepts a region, the last read version and a housing action. A purchase or lease identifies the listing. A furniture sale identifies a stored item. A save supplies the complete plan. The [validator](../apps/server/src/home-layout.ts) rebuilds footprints, checks the shell and door paths, matches existing IDs against that character’s collection and replaces each `new-` ID with a permanent server ID. Omitted pieces go into storage. The server derives prices and compares them with the client’s quoted transaction amount. The wallet, ownership, layout, bonuses, version and receipt commit together. Stale versions cannot replay a charge.
 
-Weekly renewals use the indexed `due_day` column during calendar catch-up. Attribute reads use the small saved bonus projection. Neither operation instantiates a room. The [career guide](CAREER.md#find-and-furnish-a-home) covers house sizes, billing and bonus rules.
+Home offers include server-calculated [loan terms](../apps/server/src/home-loan.ts). Financed purchases require `payment: "loan"`, the quoted `loanTotalCents` and the signed net wallet change in `expectedCents`. Replacing a home also requires `move: true`. Clearing the old loan, selling the previous property, releasing visits, reassignment and restoring compatible furniture positions share the purchase transaction. The housing version protects a quoted payoff or move from a simultaneous renewal.
+
+Calendar catch-up processes weekly leases and monthly loans together in due-date order using indexed `due_day` columns. Attribute reads use the saved bonus projection. Neither operation instantiates a room. The [career guide](CAREER.md#find-and-furnish-a-home) covers prices, billing, construction and bonus rules.
 
 ### Multiplayer visits
 

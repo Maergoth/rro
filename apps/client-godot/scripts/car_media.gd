@@ -27,6 +27,12 @@ var last_index:=-1
 var last_station:=-1
 var last_cue:=-1
 var volume:=0.
+var setting:=6
+var last_volume:=6
+var fahrenheit:=false
+var listener:=""
+var show_level_until:=0
+const PRESETS:="user://car-radio.cfg"
 var breeze:=0.
 static var airflow:AudioStreamWAV
 
@@ -50,6 +56,7 @@ func button(t,key:String,word:String,x:float,y:float,w:float,color:Color) -> voi
 	labels[key]=lettering(word,x,y,.020,color)
 
 func build(t,cabin) -> void:
+	fahrenheit=cabin.fahrenheit
 	var nav:Node3D=cabin.navigation
 	var lcd:bool=cabin.touch_display()
 	var y_offset:=-.236 if lcd else -.047
@@ -75,8 +82,8 @@ func build(t,cabin) -> void:
 		labels[key]=lettering("ON" if side<0 else "››",x,.042,.016 if side<0 else .023,TEXT)
 		labels[key].position.z=.025
 	button(t,"station","MIX",0.,-.005,.196,tint)
-	for x in [-.128,.128]:
-		for j in 3:t.plate(Vector3(x,-.012+j*.007,.004),.041,.003,.006,BASE,.001)
+	button(t,"quieter","−",-.128,-.005,.051,tint)
+	button(t,"louder","+",.128,-.005,.051,tint)
 	button(t,"cooler","−",-.120,-.054,.051,ICE)
 	button(t,"heat","+",.020,-.054,.051,WARM)
 	labels.temp=lettering("",-.05,-.054,.023,TEXT)
@@ -85,7 +92,27 @@ func build(t,cabin) -> void:
 	add_child(air)
 	mixer=get_tree().get_first_node_in_group("rro_audio")
 	visibility_changed.connect(suspend)
+	load_presets(cabin.listener)
 	update_labels()
+
+func load_presets(id:String) -> void:
+	if not id or listener==id:return
+	listener=id
+	var settings:=ConfigFile.new()
+	if settings.load(PRESETS)!=OK or not settings.has_section(id):return
+	memory=clampi(int(settings.get_value(id,"station",Records.MIX)),1,Records.LAST)
+	station=memory if settings.get_value(id,"playing",false) else 0
+	setting=clampi(int(settings.get_value(id,"volume",6)),0,10)
+	update_labels()
+
+func save_presets() -> void:
+	if not listener:return
+	var settings:=ConfigFile.new()
+	if FileAccess.file_exists(PRESETS) and settings.load(PRESETS)!=OK:return
+	settings.set_value(listener,"station",memory)
+	settings.set_value(listener,"playing",station!=0)
+	settings.set_value(listener,"volume",setting)
+	if settings.save(PRESETS)!=OK:push_warning("Could not remember the radio preset.")
 
 func target(point:Vector2) -> String:
 	for key in controls:
@@ -102,13 +129,15 @@ func hint(key:String) -> String:
 		"radio":return "Turn radio off" if station else "Play "+Records.genre(memory)
 		"station":return "Tune to "+Records.genre(next_station())
 		"next":return "Next song"
+		"quieter","louder":return ("Volume down" if key=="quieter" else "Volume up")+"   ·   %d%%"%(setting*10)
 		"cooler":return "Cooler" if heat>0 else "Maximum cooling"
 		"heat":return "Warmer" if heat<4 else "Maximum heat"
 		"fan":return "Fan off" if fan==3 else "Fan "+["low","medium","high"][fan]
 	return ""
 
 func update_labels() -> void:
-	labels.temp.text="%d°C"%(17+heat*2)
+	var c:=17+heat*2
+	labels.temp.text="%d°F"%roundi(c*1.8+32.) if fahrenheit else "%d°C"%c
 	labels.temp.modulate=ICE.lerp(WARM,.25*heat)
 	labels.fan.text="FAN "+LEVELS[fan]
 	labels.fan.modulate=TEXT if fan==0 else labels.temp.modulate
@@ -137,6 +166,16 @@ func press(key:String) -> void:
 			heat=clampi(heat+(-1 if key=="cooler" else 1),0,4)
 			if not fan:fan=1
 		"fan":fan=(fan+1)%4
+		"mute":
+			if setting:
+				last_volume=setting
+				setting=0
+			else:setting=last_volume
+			show_level_until=Time.get_ticks_msec()+1550
+		"quieter","louder":
+			setting=clampi(setting+(1 if key=="louder" else -1),0,10)
+			show_level_until=Time.get_ticks_msec()+1550
+	if key in ["radio","station","next","quieter","louder","mute"]:save_presets()
 	update_labels()
 
 func restore(data:Dictionary) -> void:
@@ -145,6 +184,7 @@ func restore(data:Dictionary) -> void:
 	cue=int(data.cue)
 	heat=int(data.heat)
 	fan=int(data.fan)
+	setting=clampi(int(data.get("volume",setting)),0,10)
 	update_labels()
 
 func suspend() -> void:
@@ -181,6 +221,10 @@ func tune() -> void:
 		song.play(current.position)
 
 func _show_title() -> void:
+	if Time.get_ticks_msec()<show_level_until:
+		labels.song.text="VOL   %d%%"%(setting*10)
+		return
+	if not station:labels.song.text="RADIO OFF"
 	if title.is_empty():return
 	var label:Label3D=labels.song
 	var start:=0
@@ -201,8 +245,8 @@ func update(dt:float) -> void:
 		next_check=Time.get_ticks_msec()+160
 	if not is_instance_valid(mixer):return
 	if song.playing or volume>0.:
-		volume=move_toward(volume,.60 if song.playing else 0.,dt*1.8)
-		mixer.car_radio_active=song.playing
+		volume=move_toward(volume,setting*.10 if song.playing else 0.,dt*1.8)
+		mixer.car_radio_active=song.playing and setting>0
 		song.volume_db=mixer.level("music",volume*mixer.duck)
 	if fan or breeze>0.:
 		breeze=move_toward(breeze,fan*.23,dt*1.55)

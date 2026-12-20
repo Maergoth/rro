@@ -57,6 +57,30 @@ func practice(two:=false) -> Rack:
 	return rack
 
 func rules() -> void:
+	var eight:=Rack.new()
+	eight.eight=true
+	eight.rack(true)
+	check(eight.p.size()==16 and eight.p[8].y==360 and eight.legal(14) and not eight.legal(8),"Eight-ball formation and open table")
+	eight.shots=2
+	eight.first=12
+	eight.pots.append(12)
+	eight.p[12]=Vector2.ZERO
+	eight.down=1
+	eight.settle()
+	check(eight.solids==2 and eight.turn==0 and eight.legal(9) and not eight.legal(2),"Claim stripes with a legal pot")
+	eight.first=8
+	eight.p[8]=Vector2.ZERO
+	eight.settle()
+	check(eight.result==Rack.Result.EARLY and eight.turn==1,"Early eight loses")
+	eight.rack(true)
+	eight.shots=3
+	eight.solids=1
+	eight.target=8
+	eight.first=8
+	eight.p[8]=Vector2.ZERO
+	eight.down=1
+	eight.settle()
+	check(eight.phase==Rack.Phase.OVER and eight.result==Rack.Result.WIN and eight.turn==0,"Clear group then win on the eight")
 	var solo:=practice()
 	solo.strike(Vector2.UP,.4)
 	solve(solo)
@@ -220,6 +244,19 @@ func run() -> void:
 	await shot("pool-win")
 	click(play,Pool.AGAIN.get_center())
 	check(not r.shots and r.phase==Rack.Phase.AIM,"Restart from win")
+	click(play,Pool.FORMAT.get_center())
+	check(r.eight and play.pack_state().size()==81,"Switch rule sets")
+	key(play,KEY_SPACE,true)
+	play._process(.55)
+	key(play,KEY_SPACE,false)
+	var replay:Dictionary=play.stroke.duplicate(true)
+	replay.elapsed=125
+	observer.play_replay(replay)
+	observer._process(.025)
+	check(observer.replaying and observer.table.p[0].x>r.HEAD.x,"Late spectator advances from strike time")
+	solve(r)
+	observer.accept_state(play.pack_state())
+	check(not observer.replaying and observer.table.p==r.p and observer.table.phase==r.phase,"Reconcile all sixteen balls at rest")
 	rules()
 	stress()
 	play.queue_free()

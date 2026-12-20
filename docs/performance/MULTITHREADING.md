@@ -1,6 +1,6 @@
 # Multithreading plan
 
-December 18, 2026. Design notes for future implementation. The existing server and client remain unchanged.
+December 18, 2026. See the [December 20 server trials](DEC20-SOAK.md) for measured worker costs, mixed service, and the movement changes.
 
 ## Goals and baseline
 
@@ -76,7 +76,7 @@ Godot and native graphics components already perform work across threads, and th
 | --- | --- | --- |
 | Network decoding | `realtime_client.gd` sends compressed packets and packets of at least 32 KiB to one background decoder. It preserves TCP ordering and retires large dictionaries off-thread. | Measure decoder queue age. Handle priority receipts without violating snapshot generation order. Keep small uncompressed packets on the inexpensive path. |
 | Character assets | `guest_meshes.gd` loads/parses guest and commuter clothing using `WorkerThreadPool`. Outfit template creation and scene attachment run on the main thread. | Warm predictable variants during loading and prep. Separate pure mesh preparation from GPU and scene attachment. Budget the remaining main-thread work across frames. |
-| Street and dealer | `commute_activity.gd` and `dealer_lot.gd` parse selected vehicle assets in background tasks. `commute_hud.gd` asynchronously loads map textures. | Move pure district generation, layout recipes and visibility candidates into coarse worker batches. Attach prepared results gradually. Discard results belonging to an unloaded district. |
+| Street and dealer | `street_preparation.gd` partitions nearby lots, builds the road mask, selects vehicle trim, parses the glTF and samples paint in a worker. A second job prepares a returning driver’s outfit. Traffic and dealer cars load as needed. | Measure queue, worker, pickup and attachment costs separately. Keep viewport creation, GPU uploads, wardrobe installation and cockpit assembly on the scene thread. |
 | NPC motion | `iso_room.gd` updates guest and staff animation, individual transforms and nearby effects in `_process`. | Benchmark batched animation pose calculations using immutable actor inputs and result arrays. Keep scene mutations and GPU uploads on the owning thread. Preserve nearby 60 Hz animation. |
 | Rendering and reflections | Godot renders through its rendering server. `room_rt.gd` prepares scene data for hardware lighting and reflections. | Count draw calls, GPU time, driver stalls and scene preparation independently. Batch static geometry by spatial region and cache unchanged acceleration data. Test renderer threading only as an isolated experiment. |
 | Diagnostics | `frame_hitches.gd` batches background log writes with a single outstanding job. | Retain it and include time spent waiting for worker results in future reports. |
@@ -84,6 +84,21 @@ Godot and native graphics components already perform work across threads, and th
 The project does not explicitly enable the separate rendering-thread model or configure physics threading. Turning the rendering option on globally needs compatibility and performance testing, especially with the custom RTX path, Vulkan and OpenGL fallback. Godot 4.4 documents limitations on manipulating the active scene tree and shared resources from background workers. Keep workers focused on independent data and apply validated outputs at safe frame boundaries. See [Godot 4.4 thread safety](https://docs.godotengine.org/en/4.4/tutorials/performance/thread_safe_apis.html) and [WorkerThreadPool](https://docs.godotengine.org/en/4.4/classes/class_workerthreadpool.html).
 
 The earlier wardrobe pass reduced spawning three guests from 219.6 ms cold to 2.1 ms with prepared templates. The cold path still has individual main-thread preparation steps of up to 12.6 ms. Large room snapshot decoding previously measured 12.78 ms median and application 3.93 ms median. The December 17 update already moves large decodes off-thread. Use these [client diagnostics](DIAGNOSTICS.md) as historical baselines, then compare the same workload on the current build. Draw calls and GPU shading can still limit frame rate even after better CPU parallelism.
+
+### Street loading on December 20
+
+Build the server and run `node tools/three/check-commute-live.mjs --profile-street` with `GODOT` set to the console binary. The headless test starts an isolated server, loads nine local chunks, measures a driver reconnect and a home arrival in fresh client processes, then interrupts two partial loads. Use `--neighbors` to add two furnished homes and a fixed 17:00 traffic sample. The worker owns a single street payload. Exiting joins the job and discards any unpublished district. Home previews render once and stop until the player walks outside.
+
+Three fresh headless runs of the 17-address district used a 3840 × 2160 layout. The table gives medians in milliseconds. The staged loader spreads work over extra frames, trading a longer wait under the loading screen for a smaller worst frame. These CPU timings include scheduling and frame pacing. They cannot establish GPU throughput.
+
+| Entry | Previous max frame | Staged max frame | Previous wall time | Staged wall time |
+| --- | ---: | ---: | ---: | ---: |
+| Rejoin in car | 67.04 | 9.07 | 59.22 | 101.75 |
+| Home frontage | 21.18 | 7.89 | 18.70 | 29.72 |
+
+In an authorized rendered check on the RTX 5090, the 19-address fixture ran at 3840 × 2160, Vulkan, Ultra RT, 2× MSAA, DLSS and a 240 fps cap. The first staged run reached 55.59 ms in driver setup and a 73.89 ms peak frame. The next build started the outfit alongside the street and read the vehicle’s paint from the private import arrays before GPU upload. Driver setup peaked at 5.55 ms and the longest rejoin frame took 24.85 ms. The 220-frame traffic sample after rejoining measured 5.99 ms at p99 and 16.32 ms maximum. Each build had one rendered run. GPU cache state and concurrent system activity can affect the difference.
+
+The [passenger timing test](../../tools/three/check-ride-timing.gd) replays the same drive at 60 fps. At the 105 ms update interval, buffering reduced average frame-to-frame speed variation from 0.106 to 0.070 m/s and the worst step under simulated loss from 0.397 to 0.275 m. An 80 ms interval reached 0.405 m in that loss fixture and raised combined JSON traffic from 4,964 to 6,468 bytes/s per car without loss. These estimates exclude HTTP and TLS. Keep the 105 ms interval and validate real network behavior before increasing traffic.
 
 ## How to validate progress
 

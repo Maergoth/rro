@@ -274,6 +274,87 @@ func _counter_frame(y:float,outer:Vector2,hole:Vector2,h:float,tint:String) -> v
 		_box(Vector3(0,y,side*(outer.y-strip.y)*.5),Vector3(outer.x,h,strip.y),tint)
 		_box(Vector3(side*(outer.x-strip.x)*.5,y,0),Vector3(strip.x,h,hole.y),tint)
 
+# Flush worktops meet at tile boundaries. Doors, recessed toe kicks and pulls
+# stay inside their allotted depth, even when installed back to back.
+func _worktop(id:String,w:float,d:float) -> void:
+	var sink:=id in ["counter-sink","vanity"]
+	var vanity:=id=="vanity"
+	var island:=id=="island"
+	var paint:="486983" if vanity else "176561" if island else "a25436"
+	var rail:="6d8999" if vanity else "2e8176" if island else "c97a4c"
+	var top:="e1e5de" if vanity else "dca369"
+	_box(Vector3(0,.054,0),Vector3(w-.13,.108,d-.14),INK)
+	_box(Vector3(0,.405,-.01),Vector3(w-.044,.622,d-.088),paint)
+	var size:=w/(3 if island else 2)
+	for col in (3 if island else 2):
+		var x:=-w*.5+(col+.5)*size
+		for side:float in ([-1.,1.] if island else [1.]):
+			var z:=(d*.5-.051)*side
+			_box(Vector3(x,.46,z),Vector3(size-.031,.672,.021),rail)
+			_box(Vector3(x,.436,z+.012*side),Vector3(size-.091,.55,.009),paint)
+			for dx in [-.068,.068]:
+				_part("disk",Vector3(x+dx,.728,z+.026*side),Vector3(.009,.013,.009),GOLD,Vector3(PI*.5,0,0))
+			_soft(Vector3(x,.728,z+.04*side),Vector3(.165,.014,.014),GOLD)
+	if not sink:
+		_box(Vector3(0,.763,-.01),Vector3(w-.044,.095,d-.088),paint)
+		_soft(Vector3(0,.815,0),Vector3(w,.046,d),EDGE)
+		var count:=12 if island else 6
+		for i in count:
+			var color:String=["dc995c","e7b574","e3a366","ce8754","e6b273"][i%5]
+			_box(Vector3(0,.856,d*((i+.5)/count-.5)),Vector3(w,.038,d/count),color)
+		return
+	# The stream and drain share a fixture-local origin with HomeWater.
+	var opening:=Vector2(.598,.27)
+	var well:=Vector2(.561,.24)
+	var inner:="f6f1e2" if vanity else "93adb9"
+	_counter_frame(.769,Vector2(w-.044,d-.088),opening,.112,paint)
+	_counter_frame(.85,Vector2(w,d),opening,.05,top)
+	_counter_frame(.801,opening,well,.15,inner)
+	_counter_frame(.877,opening+Vector2(.032,.024),well,.012,inner)
+	_box(Vector3(0,.728,0),Vector3(opening.x,.009,opening.y),"e7d9be" if vanity else "607e8c")
+	_part("disk",Vector3(0,.734,.027),Vector3(.037,.002,.037),INK)
+	_part("rim",Vector3(0,.738,.027),Vector3(.037,.008,.037),inner)
+	_part("disk",Vector3(0,.996,-.173),Vector3(.017,.126,.017),INK)
+	_soft(Vector3(0,1.134,-.07),Vector3(.043,.04,.241),INK)
+	_part("disk",Water.TAP+Vector3.UP*.021,Vector3(.021,.021,.021),GOLD)
+	for side in [-1.,1.]:
+		_part("disk",Vector3(side*.105,.89,-.174),Vector3(.023,.018,.023),GOLD)
+		_soft(Vector3(side*.127,.913,-.174),Vector3(.078,.013,.021),INK)
+	if vanity:
+		_part("tumbler",Vector3(.378,.937,-.128),Vector3(.044,.062,.044),SEA)
+		_part("disk",Vector3(.378,1.012,-.128),Vector3(.018,.014,.018),GOLD)
+		_box(Vector3(.362,1.033,-.128),Vector3(.061,.012,.014),GOLD)
+
+func carpet_mesh(id:String,w:float,d:float,reverse:bool) -> ArrayMesh:
+	var key:=id+"-reverse" if reverse else id
+	if meshes.has(key):return meshes[key]
+	_start()
+	var colors:Array={"rug":["164360","c56e41","ecccc0"],"runner":["bb692b","11484e","f9d781"],
+		"kilim":["8d3633","1d5c63","ffd696"]}[id]
+	if reverse:colors.reverse()
+	# Flat layers above the floor, two narrow woven borders and tied fringe.
+	for i in 4:
+		var inset:float=[.001,.016,.027,.054][i]
+		_box(Vector3(0,.003+i*.001,0),Vector3(w-2*inset,.004,d-.088-2*inset),colors[[0,2,1,0][i]])
+	var ties:=ceili(w/.039)
+	for side in [-1.,1.]:
+		for i in ties:
+			var x:=w*((i+.5)/ties-.5)
+			_box(Vector3(x,.004,(d*.5-.029)*side),Vector3(.016,.003,.054),LINEN if i%3 else colors[2],Vector3(0,.08*sin(i*3.),0))
+	var count:=5 if id=="runner" else 3 if id=="kilim" else 1
+	var size:=minf(w-.142,(d-.209)/count)*.641
+	for i in count:
+		var z:=(d-.209)*((i+.5)/count-.5)
+		for j in 5:
+			var side:=size*(1.-j*.19)
+			_box(Vector3(0,.009+j*.001,z),Vector3(side,.001,side),colors[[1,2,0,1,2][j]],Vector3(0,PI*.25,0))
+	if id!="runner":
+		for side in [-1.,1.]:
+			for i in 11:
+				var z:=(d-.35)*(i*.1-.5)
+				_box(Vector3(side*(w*.5-.148),.009,z),Vector3(.073,.001,.073),colors[1+i%2],Vector3(0,PI*.25,0))
+	return _finish(key)
+
 func _kitchen(id:String,w:float,d:float) -> void:
 	_box(Vector3(0,.067,0),Vector3(w-.105,.134,d-.105),INK)
 	var front:=d*.5-.054
@@ -429,7 +510,8 @@ func place(view,parent:Node3D,def:Dictionary) -> Node3D:
 		model.scale=Vector3(minf(1.,w/(entry.max[0]-entry.min[0])),1.,minf(1.,d/(entry.max[1]-entry.min[1])))
 		model.set_meta("top",entry.max[2])
 		return model
-	if not meshes.has(id):
+	if def.get("carpet",false):carpet_mesh(id,w,d,false)
+	elif not meshes.has(id):
 		_start()
 		match id:
 			"bed":_bed(w,d)
@@ -437,6 +519,7 @@ func place(view,parent:Node3D,def:Dictionary) -> Node3D:
 			"wardrobe","bookcase","nightstand","dresser","tv":_cabinet(id,w,d)
 			"floor-lamp":_lamp(0.,1.637)
 			"fridge","sink":_kitchen(id,w,d)
+			"counter","counter-sink","island","vanity":_worktop(id,float(def.width)*.5-.001,d)
 			"toilet","shower","washer":_bath(id)
 			"coffee-table":
 				_feet(w*.5-.095,d*.5-.088,.423)

@@ -1,14 +1,14 @@
 extends RefCounted
-## A single table in logical pixels. Only the player at the table runs the
-## solver. A spectator receives the positions and velocities of ten balls.
+## Fixed steps let each observer replay the same stroke. During a network
+## match the final positions and outcome come from parlor-pool.ts.
 signal impact(kind:int,speed:float)
 enum Sound {CUE, CLICK, RAIL, DROP}
 enum Phase {AIM, ROLL, HAND, OVER}
-enum Result {BREAK, PLAY, POT, SCRATCH, MISS, WRONG, SOFT_BREAK, NO_RAIL, WIN, OUT, THREE}
+enum Result {BREAK, PLAY, POT, SCRATCH, MISS, WRONG, SOFT_BREAK, NO_RAIL, WIN, OUT, THREE, EARLY}
 const FIELD:=Rect2(112,96,1056,528)
 const R:=13.5
 const TICK:=1./240.
-const DRAG:=255.
+const DRAG:=175.
 const FOOT:=Vector2(870,360)
 const HEAD:=Vector2(376,360)
 const LIMIT:=20
@@ -20,6 +20,9 @@ var v:=PackedVector2Array()
 var phase:=Phase.AIM
 var result:=Result.BREAK
 var duo:=false
+var eight:=false
+var solids:=0
+var pots:Array[int]=[]
 var turn:=0
 var shots:=0
 var fouls:=[0,0]
@@ -38,12 +41,14 @@ func _init() -> void:
 		for d in [-1.,1.]:
 			var y:float=FIELD.get_center().y+d*FIELD.size.y*.5
 			banks.append(PackedVector2Array([Vector2(x-19*s,y+16*d),Vector2(x-33*s,y),Vector2(640+26*s,y),Vector2(640+19*s,y+16*d)]))
-	p.resize(10)
-	v.resize(10)
 	rack(false)
 
 func rack(two:bool) -> void:
 	duo=two
+	solids=0
+	pots.clear()
+	p.resize(16 if eight else 10)
+	v.resize(p.size())
 	turn=0
 	shots=0
 	down=0
@@ -54,23 +59,23 @@ func rack(two:bool) -> void:
 	debt=0.
 	v.fill(Vector2.ZERO)
 	p[0]=HEAD
-	var colors:=[2,3,4,5,6,7,8]
-	colors.shuffle()
+	var colors:=[1,10,3,14,8,5,4,12,7,11,9,6,13,15,2] if eight else [1,4,5,2,9,7,6,3,8]
 	for col in 5:
-		var n:=3-absi(col-2)
+		var n:=col+1 if eight else 3-absi(col-2)
 		for row in n:
-			var id:int=1 if col==0 else 9 if col==2 and row==1 else colors.pop_back()
-			p[id]=FOOT+Vector2(col*sqrt(3.)*R,(row*2+1-n)*R)
+			var id:int=colors.pop_front()
+			p[id]=FOOT+Vector2(roundf(8.*col*sqrt(3.)*R)/8.,(row*2+1-n)*R)
 
 func free_at(x:Vector2) -> bool:
 	if not FIELD.grow(-R).has_point(x):return false
-	for i in range(1,10):
+	for i in range(1,p.size()):
 		if p[i].distance_squared_to(x)<pow(2.*R+.25,2.):return false
 	for hole:Vector2 in POCKETS:
 		if x.distance_squared_to(hole)<pow(HOLE+2.,2.):return false
 	return true
 
 func place(x:Vector2) -> bool:
+	x=x.snappedf(.125)
 	if phase!=Phase.HAND or not free_at(x):return false
 	p[0]=x
 	phase=Phase.AIM
@@ -86,7 +91,8 @@ func strike(direction:Vector2,power:float) -> void:
 	first=-1
 	railed=0
 	down=0
-	v[0]=direction.normalized()*shot_speed(power)
+	pots.clear()
+	v[0]=(direction.normalized()*shot_speed(power)).snappedf(1./64.)
 	phase=Phase.ROLL
 	impact.emit(Sound.CUE,v[0].length())
 
@@ -99,7 +105,7 @@ func advance(dt:float) -> void:
 
 func step() -> void:
 	var moving:=false
-	for i in 10:
+	for i in p.size():
 		if v[i]==Vector2.ZERO:continue
 		moving=true
 		p[i]+=v[i]*TICK
@@ -108,9 +114,9 @@ func step() -> void:
 	if not moving:
 		settle()
 		return
-	for i in 9:
+	for i in p.size():
 		if p[i]==Vector2.ZERO:continue
-		for j in range(i+1,10):
+		for j in range(i+1,p.size()):
 			if p[j]==Vector2.ZERO:continue
 			var gap:=p[j]-p[i]
 			var d2:=gap.length_squared()
@@ -127,6 +133,8 @@ func step() -> void:
 			v[i]-=impulse
 			v[j]+=impulse
 			if speed>50.:impact.emit(Sound.CLICK,speed)
+		p[i]=p[i].snappedf(1./64.)
+		v[i]=v[i].snappedf(1./64.)
 
 func edge(i:int) -> void:
 	for hole:Vector2 in POCKETS:
@@ -134,7 +142,9 @@ func edge(i:int) -> void:
 			impact.emit(Sound.DROP,v[i].length())
 			p[i]=Vector2.ZERO
 			v[i]=Vector2.ZERO
-			if i>0:down+=1
+			if i>0:
+				down+=1
+				pots.append(i)
 			return
 	for bank:PackedVector2Array in banks:
 		for k in 3:
@@ -148,39 +158,55 @@ func edge(i:int) -> void:
 			if first>=0:railed|=1<<i
 			if speed>30.:impact.emit(Sound.RAIL,speed)
 
+func legal(number:int) -> bool:
+	if not eight or target==8:return number==target
+	return number>0 and number!=8 and (not solids or (number<8)==(target<8))
+
+func own(number:int) -> bool:
+	return not solids or (number<8)==(solids==turn+1)
+
 func settle() -> void:
+	for i in p.size():p[i]=p[i].snappedf(.125)
 	var fault:=Result.PLAY
 	if p[0]==Vector2.ZERO:fault=Result.SCRATCH
 	elif first<0:fault=Result.MISS
-	elif first!=target:fault=Result.WRONG
+	elif not legal(first):fault=Result.WRONG
 	elif down==0:
 		var count:=0
-		for number in range(1,10):
+		for number in range(1,p.size()):
 			if railed&(1<<number):count+=1
 		if shots==1 and count<4:fault=Result.SOFT_BREAK
 		elif not railed:fault=Result.NO_RAIL
 	debt=0.
 	var foul:=fault!=Result.PLAY
-	if not foul and p[9]==Vector2.ZERO:
-		result=Result.WIN
+	var black:=8 if eight else 9
+	if p[black]==Vector2.ZERO and (shots>1 if eight else not foul):
+		var loss:=foul or (eight and target!=8)
+		if loss and duo:turn=1-turn
+		result=Result.EARLY if loss else Result.WIN
 		phase=Phase.OVER
 		return
+	if p[black]==Vector2.ZERO:
+		for direction in [1,-1]:
+			for offset in range(0,745):
+				var point:=FOOT+Vector2(direction*offset,0.)
+				if free_at(point):
+					p[black]=point
+					break
+			if p[black]!=Vector2.ZERO:break
 	if foul:
 		p[0]=Vector2.ZERO
-		# Re-spot the nine, keeping other object balls down after a foul.
-		if p[9]==Vector2.ZERO:
-			for offset in range(0,260):
-				if free_at(FOOT+Vector2(offset,0)):
-					p[9]=FOOT+Vector2(offset,0)
-					break
 		fouls[turn]+=1
 	else:fouls[turn]=0
-	for i in range(1,10):
-		if p[i]!=Vector2.ZERO:
+	if eight and duo and not solids and shots>1 and not foul and pots:
+		solids=turn+1 if pots[0]<8 else 2-turn
+	if duo and (foul or not pots.any(own)):turn=1-turn
+	target=black
+	for i in range(1,p.size()):
+		if p[i]!=Vector2.ZERO and (not eight or (i!=8 and own(i))):
 			target=i
 			break
-	if duo and (foul or not down):turn=1-turn
-	if duo and fouls[1-turn]>=3:
+	if duo and not eight and fouls[1-turn]>=3:
 		result=Result.THREE
 		phase=Phase.OVER
 	elif not duo and shots>=LIMIT:
@@ -203,7 +229,7 @@ func guide(axis:Vector2) -> Dictionary:
 	var length:=INF
 	var id:=-1
 	var normal:=Vector2.ZERO
-	for i in range(1,10):
+	for i in range(1,p.size()):
 		if p[i]==Vector2.ZERO:continue
 		var hit:=ray_circle(axis,p[i],R*2.)
 		if hit<length:

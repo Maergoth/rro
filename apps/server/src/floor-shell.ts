@@ -25,10 +25,13 @@ const currentRevision=prepareOnce(`SELECT data_version || '/' ||
   coalesce((SELECT stamp FROM temp.floor_revision WHERE house=?),'') revision
   FROM pragma_data_version`);
 function watchGeometry(db:Database){
-  db.exec("CREATE TEMP TABLE floor_revision(house TEXT PRIMARY KEY,stamp TEXT NOT NULL) WITHOUT ROWID");
-  const invalidate=(row:string)=>`INSERT INTO floor_revision VALUES(${row}.restaurant_id,hex(randomblob(16)))
-    ON CONFLICT(house) DO UPDATE SET stamp=excluded.stamp;`;
-  for(const table of ["floor_cells","wall_edges"]){
+  for(const name of ["floor_revision","fixture_revision"])
+    db.exec(`CREATE TEMP TABLE ${name}(house TEXT PRIMARY KEY,stamp TEXT NOT NULL) WITHOUT ROWID`);
+  for(const table of ["floor_cells","wall_edges","object_instances"]){
+    // A worn appliance may change bin placement, but never re-tile the room.
+    const revision=table==="object_instances"?"fixture_revision":"floor_revision";
+    const invalidate=(row:string)=>`INSERT INTO ${revision} VALUES(${row}.restaurant_id,hex(randomblob(16)))
+      ON CONFLICT(house) DO UPDATE SET stamp=excluded.stamp;`;
     db.exec(`
       CREATE TEMP TRIGGER ${table}_added AFTER INSERT ON main.${table} BEGIN ${invalidate("NEW")} END;
       CREATE TEMP TRIGGER ${table}_removed AFTER DELETE ON main.${table} BEGIN ${invalidate("OLD")} END;

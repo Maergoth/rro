@@ -210,8 +210,19 @@ test("a floor check offers one low guest a refill without moving the meal forwar
   assert.equal(check().taskId,undefined);
   assert.deepEqual(next(),[]);
   t.mock.timers.tick(Math.ceil(Math.max(...ms)*.5));
-  assert.ok(check().taskId,"another guest can accept their own refill");
-  assert.notEqual(JSON.parse(next()[0].context_json).refillSeat,seat);
+  const another=check();
+  assert.ok(another.taskId,"the remaining guests accept together");
+  assert.equal(next().length,1);
+  const grouped=JSON.parse(next()[0].context_json);
+  const ready=[0,1,2].filter(i=>i!==seat);
+  assert.deepEqual(grouped.refillSeats,ready);
+  assert.equal(check().taskId,another.taskId);
+  complete(another.taskId);
+  assert.deepEqual(next().map(t=>JSON.parse(t.context_json).refillSeat).sort(),ready);
+  for(const drink of next())complete(drink.id);
+  for(const tray of next())complete(tray.id);
+  assert.equal(check().taskId,undefined);
+  assert.equal(party().servicePhase,"cook-heat-control");
 });
 
 test("restroom visits are staggered and charge the basin and supplies exactly once per actual visit",t=>{

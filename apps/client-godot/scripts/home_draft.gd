@@ -20,6 +20,12 @@ var catalog:={}
 var owned:={}
 var stored:={}
 var costs:=0
+var build_cost:=0
+var rates:Dictionary={}
+var old_floors:Array=[]
+var old_walls:Array[Dictionary]=[]
+var preview_key:=[]
+var preview_cents:=0
 var purchases:=0
 var serial:=0
 var last_check:=[]
@@ -43,6 +49,10 @@ func select_level(index:int) -> void:
 
 func setup(data:Dictionary) -> void:
 	state=data
+	rates=data.get("construction",{})
+	old_floors=split(data.home.layout)
+	old_walls.clear()
+	for storey in old_floors:old_walls.append(index_walls(storey.walls))
 	floors=split(data.home.layout.duplicate(true))
 	select_level(level)
 	limit=Rect2i(0,0,plan.width,plan.height)
@@ -63,8 +73,16 @@ func setup(data:Dictionary) -> void:
 
 func account() -> void:
 	last_check.clear()
+	preview_key.clear()
 	stored=owned.duplicate()
-	costs=0
+	build_cost=0
+	if rates:
+		for index in floors.size():
+			var storey:Dictionary=floors[index]
+			for tile in storey.cells:
+				build_cost+=tile_price(index,tile)
+			build_cost+=wall_price(index,storey.walls)
+	costs=build_cost
 	purchases=0
 	var items:=pieces(floors)
 	placed=items.size()
@@ -73,6 +91,43 @@ func account() -> void:
 		else:
 			purchases+=1
 			costs+=int(catalog[obj.definitionId].priceCents)
+
+static func wall_key(w:Dictionary) -> int:
+	return 4*(int(w.x)+256*int(w.y))+EDGES.find(w.edge)
+
+static func index_walls(rows:Array) -> Dictionary:
+	var result:={}
+	for w in rows:result[wall_key(w)]=w
+	return result
+
+func tile_price(index:int,tile:Dictionary) -> int:
+	var old:Dictionary=old_floors[index].cells[int(tile.y)*limit.size.x+int(tile.x)]
+	if old.surfaceId==tile.surfaceId and old.get("unfinished")==tile.get("unfinished"):return 0
+	return int(rates.floors[tile.surfaceId])+(int(rates.framingCents) if old.get("unfinished",false) else 0)
+
+func wall_price(index:int,rows:Array) -> int:
+	var total:=0
+	for w in rows:
+		var old:Dictionary=old_walls[index].get(wall_key(w),{})
+		if old and old.wallStyleId==w.wallStyleId and old.openingType==w.openingType:continue
+		total+=int(rates.walls[w.wallStyleId])+int(rates.openings[w.openingType])
+	return total
+
+# Quote the final draft, including credit for replacing an unsaved stroke.
+# A demolition can cancel pending work, never refund an already saved wall.
+func preview_bill(tool:String,finish:String,stroke:Dictionary) -> int:
+	if not rates or not stroke:return costs
+	var key:=[tool,finish,level,stroke.get("area"),stroke.get("a"),stroke.get("b")]
+	if key==preview_key:return preview_cents
+	preview_key=key
+	preview_cents=costs
+	if stroke.has("area"):
+		for cell in plan.cells:
+			if stroke.area.has_point(Vector2i(cell.x,cell.y)):
+				preview_cents+=tile_price(level,finished(cell,finish))-tile_price(level,cell)
+	elif stroke.has("rows"):
+		preview_cents+=wall_price(level,stroke.rows)-wall_price(level,plan.walls)
+	return preview_cents
 
 func dirty() -> bool:
 	return floors!=split(state.home.layout)
@@ -166,8 +221,11 @@ func span(id:String,turn:int) -> Vector2i:
 	var def:Dictionary=catalog[id]
 	return Vector2i(def.height,def.width) if turn%180 else Vector2i(def.width,def.height)
 
-func footprint(obj:Dictionary) -> Rect2i:
-	return Rect2i(Vector2i(obj.x,obj.y),span(obj.definitionId,obj.rotation))
+func footprint(obj:Dictionary) -> Rect2:
+	return Rect2(Vector2(obj.x,obj.y),Vector2(span(obj.definitionId,obj.rotation)))
+
+func carpet(obj:Dictionary) -> bool:
+	return catalog[obj.definitionId].get("carpet",false)
 
 func candidate(definition:String,id:="") -> Dictionary:
 	if not id:
@@ -202,19 +260,23 @@ func purchase_issue(id:String,from_storage:bool) -> String:
 
 func placement_issue(obj:Dictionary,eye:=Vector2.INF) -> String:
 	var bounds:=footprint(obj)
-	if not limit.encloses(bounds):return "Keep the whole piece inside the room."
-	if stairwell.intersects(bounds):return "Keep the stairs and landing clear."
-	if eye!=Vector2.INF and Rect2(bounds).grow(.35).has_point(eye):return "Step away from this spot."
+	if bounds.position.snapped(Vector2.ONE*.5)!=bounds.position:return "Use half-tile steps."
+	if not Rect2(limit).encloses(bounds):return "Keep the whole piece inside the room."
+	if Rect2(stairwell).intersects(bounds):return "Keep the stairs and landing clear."
+	if eye!=Vector2.INF and not carpet(obj) and bounds.grow(.35).has_point(eye):return "Step away from this spot."
 	if last_check==[obj.id,bounds]:return last_issue
 	last_check=[obj.id,bounds]
 	last_issue=_check_piece(obj,bounds)
 	return last_issue
 
-func _check_piece(obj:Dictionary,bounds:Rect2i) -> String:
+func _check_piece(obj:Dictionary,bounds:Rect2) -> String:
 	var moving:=false
 	for other in plan.objects:
 		if other.id==obj.id:moving=true
-		elif footprint(other).intersects(bounds):return "That space is occupied."
+		elif carpet(obj)==carpet(other) and footprint(other).intersects(bounds):return "That space is occupied."
+	for y in range(floori(bounds.position.y),ceili(bounds.end.y)):
+		for x in range(floori(bounds.position.x),ceili(bounds.end.x)):
+			if plan.cells[x+y*limit.size.x].get("unfinished",false):return "Finish the floor in Build before furnishing."
 	if not moving and not on_other_floor(obj.id):
 		var issue:=purchase_issue(obj.definitionId,owned.has(obj.id))
 		if issue:return issue
@@ -223,19 +285,26 @@ func _check_piece(obj:Dictionary,bounds:Rect2i) -> String:
 		if issue:return issue
 	return access_issue(obj)
 
-static func crossing(bounds:Rect2i,wall:Dictionary) -> String:
-	var a:=Vector2i(wall.x,wall.y)
-	var b:Vector2i=a+SIDES[EDGES.find(wall.edge)]
-	if bounds.has_point(a) and bounds.has_point(b):return "A partition crosses this space."
-	if wall.openingType=="door" and (bounds.has_point(a) or bounds.has_point(b)):return "Keep the doorway clear."
+static func crossing(bounds:Rect2,wall:Dictionary) -> String:
+	var a:=Vector2(wall.x,wall.y)
+	var b:Vector2=a+Vector2(SIDES[EDGES.find(wall.edge)])
+	var first:=bounds.intersects(Rect2(a,Vector2.ONE))
+	var second:=bounds.intersects(Rect2(b,Vector2.ONE))
+	if first and second:return "A partition crosses this space."
+	if wall.openingType=="door" and (first or second):return "Keep the doorway clear."
 	return ""
+
+static func finished(tile:Dictionary,finish:String) -> Dictionary:
+	var painted:=tile.merged({"surfaceId":finish},true)
+	painted.erase("unfinished")
+	return painted
 
 func repaint(area:Rect2i,finish:String) -> void:
 	var rows:Array=plan.cells.duplicate()
 	for i in rows.size():
 		var cell:Dictionary=rows[i]
 		if area.has_point(Vector2i(cell.x,cell.y)):
-			rows[i]=cell.merged({"surfaceId":finish},true)
+			rows[i]=finished(cell,finish)
 	commit("cells",rows)
 
 # Walls always anchor to the tile north or west of the shared grid line.
@@ -294,22 +363,34 @@ func collision() -> Dictionary:
 		var bounds:=Rect2(steps).grow(.33)
 		boxes.append([bounds.position.x,bounds.position.y,bounds.end.x,bounds.end.y])
 	for obj in plan.objects:
-		var r:=Rect2(footprint(obj)).grow(.33)
+		if carpet(obj):continue
+		var r:=footprint(obj).grow(.33)
 		boxes.append([r.position.x,r.position.y,r.end.x,r.end.y])
 	return {"width":limit.size.x,"height":limit.size.y,"speed":4.8,"cells":tiles,"boxes":boxes}
 
-func flood(tiles:PackedInt32Array,occupied:Dictionary) -> Dictionary:
-	var todo:Array[Vector2i]=[entry]
-	var visited:={entry:true}
-	while todo:
-		var pos:Vector2i=todo.pop_back()
-		for i in 4:
-			var next:Vector2i=pos+SIDES[i]
-			if visited.has(next) or not limit.has_point(next) or occupied.has(next):continue
-			if tiles[pos.x+pos.y*limit.size.x]&(1<<i):continue
-			visited[next]=true
-			todo.append(next)
-	return visited
+static func center_index(point:Vector2i,stride:int) -> int:
+	return point.x*2+1+(point.y*2+1)*stride
+
+func flood(blocked:PackedByteArray,stride:int) -> PackedByteArray:
+	var result:=blocked.duplicate()
+	var start:=center_index(entry,stride)
+	var todo:=PackedInt32Array()
+	todo.resize(result.size())
+	todo[0]=start
+	result[start]=2
+	var n:=1
+	var i:=0
+	var directions:=[-1,1,-stride,stride]
+	while i<n:
+		var pos:=todo[i]
+		i+=1
+		for direction:int in directions:
+			var next:=pos+direction
+			if result[next]:continue
+			result[next]=2
+			todo[n]=next
+			n+=1
+	return result
 
 func all_access_issue() -> String:
 	var active:=level
@@ -323,22 +404,39 @@ func all_access_issue() -> String:
 	return ""
 
 func access_issue(preview:Dictionary={}) -> String:
-	var tiles:PackedInt32Array=collision().cells
-	if not preview and flood(tiles,{}).size()<limit.get_area():return "Add a door to each enclosed room."
-	var occupied:={}
-	for x in range(steps.position.x,steps.end.x):
-		for y in range(steps.position.y,steps.end.y):occupied[Vector2i(x,y)]=true
+	var stride:=2*limit.size.x+1
+	var height:=2*limit.size.y
+	var blocked:=PackedByteArray()
+	blocked.resize(stride*(height+1))
+	for x in stride:
+		blocked[x]=1
+		blocked[height*stride+x]=1
+	for y in height:
+		blocked[y*stride]=1
+		blocked[(y+1)*stride-1]=1
+	for wall in plan.walls:
+		if wall.openingType=="door":continue
+		var i:=2*((int(wall.y)+int(wall.edge=="south"))*stride+int(wall.x)+int(wall.edge=="east"))
+		var step:=stride if wall.edge in ["east","west"] else 1
+		for j in 3:blocked[i+step*j]=1
+	if not preview:
+		var empty:=flood(blocked,stride)
+		for tile in plan.cells:
+			if empty[center_index(Vector2i(tile.x,tile.y),stride)]!=2:return "Add a door to each enclosed room."
+	var obstacles:Array[Rect2]=[]
+	if steps.has_area():obstacles.append(Rect2(steps))
 	for obj in plan.objects+[preview]:
-		if not obj or (preview and obj.id==preview.id and not is_same(obj,preview)):continue
-		var rect:=footprint(obj)
-		for x in range(rect.position.x,rect.end.x):
-			for y in range(rect.position.y,rect.end.y):occupied[Vector2i(x,y)]=true
-	var open:=flood(tiles,occupied)
+		if not obj or carpet(obj) or (preview and obj.id==preview.id and not is_same(obj,preview)):continue
+		obstacles.append(footprint(obj))
+	for rect in obstacles:
+		for x in range(int(rect.position.x*2),int(rect.end.x*2)+1):
+			for y in range(int(rect.position.y*2),int(rect.end.y*2)+1):blocked[x+y*stride]=1
+	var open:=flood(blocked,stride)
 	for x in range(steps.position.x,steps.end.x):
-		if not open.has(Vector2i(x,steps.end.y)):return "Leave a path to the stairs."
+		if open[center_index(Vector2i(x,steps.end.y),stride)]!=2:return "Leave a path to the stairs."
 	for wall in plan.walls:
 		if wall.openingType!="door":continue
 		var a:=Vector2i(wall.x,wall.y)
 		var b:Vector2i=a+SIDES[EDGES.find(wall.edge)]
-		if not open.has(a) or (limit.has_point(b) and not open.has(b)):return "Leave a path to every doorway."
+		if open[center_index(a,stride)]!=2 or (limit.has_point(b) and open[center_index(b,stride)]!=2):return "Leave a path to every doorway."
 	return ""

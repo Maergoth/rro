@@ -228,8 +228,10 @@ export class Capacity {
     return report;
   }
 
-  start(db:Database,hz:number,path:string){
+  start(db:Database,hz:number,path?:string){
     this.loop.enable();
+    // Controlled load tests drain the same counters on explicit boundaries.
+    if(path===undefined)return;
     this.timer=setInterval(()=>{
       if(this.writing)return;
       try{

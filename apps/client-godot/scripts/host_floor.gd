@@ -123,6 +123,17 @@ func update_layout(room,next:Dictionary) -> void:
 		if rotated:dims=Vector2(dims.y,dims.x)
 		var actual:Dictionary=slides.get(o.id,o)
 		var grid:=Rect2(Vector2(actual.x,actual.y),dims)
+		if o.definitionId=="bar-pair" and tables.has(o.id+"/2"):
+			var size_tile:=dims*(Vector2(1,.5) if rotated else Vector2(.5,1))
+			for i in 2:
+				var stool:Dictionary=tables[o.id+("/2" if i else "")]
+				var offset:=Vector2.RIGHT.rotated(deg_to_rad(o.rotation))*(.75 if i else -.75)
+				stool.grid=Rect2(grid.get_center()+offset-size_tile*.5,size_tile)
+				stool.rotated=rotated
+				stool.round_top=false
+				stool.chairs=[]
+				stool.counter=deg_to_rad(o.rotation)
+			continue
 		if tables.has(o.id):
 			var item:Dictionary=tables[o.id]
 			item.grid=grid

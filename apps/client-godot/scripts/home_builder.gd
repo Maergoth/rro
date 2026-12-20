@@ -128,7 +128,7 @@ func read_local(channel:String) -> void:
 	game.read_local(channel,func():
 		if not guest:interactions.update_pantry()
 		hud.show()
-		capture())
+		capture(),{},view.lens)
 
 func header() -> void:
 	var head:=UI.block(hud,Rect2(0,0,1600,83),INK)
@@ -370,6 +370,9 @@ func save() -> void:
 	if access:
 		say(access)
 		return
+	if draft.costs>draft.state.cashCents:
+		say("You need "+UI.money(draft.costs-draft.state.cashCents)+" more. Undo a purchase or build a smaller area.")
+		return
 	cancel()
 	pending=true
 	update_controls()
@@ -442,7 +445,8 @@ func update_controls() -> void:
 	nav.balance.visible=building or guest or family
 	nav.undo.disabled=pending or not draft.undo_stack
 	nav.redo.disabled=pending or not draft.redo_stack
-	nav.save.disabled=pending or (not newer and draft.dirty() and not access.is_empty())
+	nav.save.disabled=pending or (not newer and draft.dirty() and (not access.is_empty() or draft.costs>draft.state.cashCents))
+	nav.save.tooltip_text="Construction %s   ·   Furniture %s   ·   Ctrl + S"%[UI.money(draft.build_cost),UI.money(draft.costs-draft.build_cost)]
 	nav.save.text="Saving…" if pending else "Save   ·   "+UI.money(draft.costs) if draft.costs else "Save changes" if draft.dirty() else "Done"
 	if newer:nav.save.text="Review update"
 	nav.money.text=UI.money(draft.state.cashCents)+" cash"
@@ -459,12 +463,13 @@ func update_controls() -> void:
 	if at_limit and not guest:tip.text="Placement limit reached. Select a piece and press X to free space."
 	if view.eye_view:tip.text="WASD to walk   ·   Mouse to aim   ·   B to open the catalog"
 	if view.eye_view and guest:tip.text="WASD to walk   ·   Click furniture to move it   ·   Ctrl + S to save"
-	if piece:tip.text="Wheel or R to rotate   ·   Click to place   ·   Right click to cancel"
+	if piece:tip.text="Half-tile snap   ·   Wheel or R rotates   ·   Right click cancels"
 	if tool=="floor":tip.text="Drag across floor tiles   ·   Right click to finish"
 	if tool in Catalog.TOOLS:tip.text="Drag along a grid edge   ·   Right click to finish"
 	if not building:tip.text="WASD to walk   ·   Click to interact   ·   Tab for menu" if view.eye_view else "Wheel to zoom   ·   Middle drag to pan   ·   V to walk inside"
 	if access:tip.text=access
-	tip.add_theme_color_override("font_color",RED if access else MIST)
+	if draft.costs>draft.state.cashCents:tip.text="Over budget by "+UI.money(draft.costs-draft.state.cashCents)+"   ·   Undo to reduce the bill"
+	tip.add_theme_color_override("font_color",RED if access or draft.costs>draft.state.cashCents else MIST)
 	stage.queue_redraw()
 
 func history(forward:bool) -> void:
@@ -516,7 +521,7 @@ func pick(obj:Dictionary,drag:=false) -> void:
 	dragging=drag
 	if not view.eye_view:
 		var grab:=click_origin if drag else pointer
-		offset=Rect2(draft.footprint(piece)).get_center()-view.grid(grab)
+		offset=draft.footprint(piece).get_center()-view.grid(grab)
 	view.hold(piece)
 	hit={}
 	catalog.highlight(tool,option)
@@ -761,6 +766,10 @@ func _process(dt:float) -> void:
 		if issue:
 			message=issue
 			color=RED
+		elif stroke and draft.rates:
+			var quote:=draft.preview_bill(tool,option,stroke)
+			message+="   ·   "+UI.money(quote)+" total after placement"
+			if quote>draft.state.cashCents:color=RED
 	elif closet.active:message=closet.prompt
 	elif looking and building:message="Tab   Catalog      ·      V   Floor plan      ·      Ctrl + S   Save"
 	elif looking:
@@ -809,6 +818,9 @@ func draw_stage() -> void:
 	var dims:=draft.limit.size
 	if tool:
 		var faint:=Color("f5ffff59")
+		if piece:
+			for x in dims.x:stage.draw_line(pixel(Vector2(x+.5,0)),pixel(Vector2(x+.5,dims.y)),Color(faint,.13),1.,true)
+			for y in dims.y:stage.draw_line(pixel(Vector2(0,y+.5)),pixel(Vector2(dims.x,y+.5)),Color(faint,.13),1.,true)
 		for x in dims.x+1:stage.draw_line(pixel(Vector2(x,0)),pixel(Vector2(x,dims.y)),faint,1.,true)
 		for y in dims.y+1:stage.draw_line(pixel(Vector2(0,y)),pixel(Vector2(dims.x,y)),faint,1.,true)
 		if draft.stairwell.has_area():outline(Rect2(draft.stairwell),MIST)
@@ -819,10 +831,10 @@ func draw_stage() -> void:
 		var end:=start+(Vector2.RIGHT if wall.edge in ["north","south"] else Vector2.DOWN)
 		stage.draw_line(pixel(start),pixel(end),INK,6.,true)
 		stage.draw_line(pixel(start),pixel(end),MINT if door else Color("7fc8fd") if wall.openingType=="window" else Color("f3bf82"),3.,true)
-	if hover:outline(Rect2(draft.footprint(hover)),MINT)
+	if hover:outline(draft.footprint(hover),MINT)
 	var tone:=RED if issue else GREEN
 	if piece and view.ghost.visible:
-		var r:=Rect2(draft.footprint(piece))
+		var r:=draft.footprint(piece)
 		outline(r,tone)
 		var arrow:=Vector2.DOWN.rotated(deg_to_rad(piece.rotation))
 		var edge:=r.get_center()+arrow*r.size*.5

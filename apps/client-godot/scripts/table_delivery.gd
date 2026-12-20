@@ -10,20 +10,85 @@ var correcting:Array[int]=[]
 var progress:=0.
 var hover:=0
 var slot_width:=186.
+var _chairs:Dictionary={}
+var _right:=Vector2.RIGHT
+var _surface:=PackedVector2Array()
+
+# Freeze the approach angle when the tray opens. Use the very same chair
+# transforms as the floor, including individual sections of a joined party.
+func bind_table(game,party_id:String) -> void:
+	if not party_id or not is_instance_valid(game.current_floor):return
+	var view=game.current_floor.get("iso")
+	if not is_instance_valid(view) or not is_instance_valid(view.lens):return
+	var axis:Vector3=view.lens.basis.x
+	_right=Vector2(axis.x,axis.z).normalized()
+	for party in game.latest_snapshot.get("parties",[]):
+		if party.id!=party_id:continue
+		var parts:Array=party.get("tables",[])
+		if not parts:parts=[{"tableObjectId":party.tableObjectId,"seats":party.size}]
+		var index:=1
+		for part in parts:
+			var booking:Dictionary=view.diners.tables.get(part.tableObjectId,{})
+			if not booking or not is_instance_valid(booking.model):return
+			for i in mini(int(part.seats),booking.entry.seats.size()):
+				if index>int(party.size):return
+				var chair:Dictionary=booking.entry.seats[i]
+				var at:Transform3D=booking.model.transform*Transform3D(view.library.facing(chair),view.library.hip(chair))
+				var style:=preload("res://scripts/guest_reaction.gd").guest_style(game,party_id,index)
+				var look:={}
+				if style.has("tone"):
+					look={"skin":view.appearance.SKIN[style.tone],"hair":style.hair_primary,
+						"shirt":style.primary if style.get("apron",0)==2 else style.secondary,
+						"cut":style.get("hair",0)}
+				_chairs[index]={"at":at,"reach":chair.get("reach",.425),"look":look}
+				index+=1
+		return
+
+func _project(position_3d:Vector3) -> Vector2:
+	var point:=Vector2(position_3d.x,position_3d.z)
+	return Vector2(_right.dot(point),_right.cross(point))
+
+func _seat_map() -> bool:
+	if _chairs.size()!=guests.size():return false
+	var bounds:=Rect2()
+	for guest in guests:
+		var chair:Dictionary=_chairs[int(guest.seat)]
+		var face:=_project(chair.at.origin)
+		var plate:=_project(chair.at*Vector3(0,0,chair.reach))
+		if not by_seat:bounds.position=face
+		bounds=bounds.expand(face).expand(plate)
+		by_seat[int(guest.seat)]={"person":guest.merged(chair.look),"face":face,"mat":plate}
+	var fit:=Vector2(minf(255.,540./maxf(.1,bounds.size.x)),minf(255.,352./maxf(.1,bounds.size.y)))
+	var points:=PackedVector2Array()
+	slot_width=94.
+	for seat in by_seat.values():
+		for prop in ["face","mat"]:
+			var point:Vector2=Vector2(623,228)+(seat[prop]-bounds.get_center())*fit
+			seat[prop]=point
+			for other in points:slot_width=minf(slot_width,point.distance_to(other)-2.)
+			points.append(point)
+	slot_width=maxf(26.,slot_width)
+	var outline:=PackedVector2Array()
+	for seat in by_seat.values():
+		for i in 16:outline.append(seat.mat+Vector2.from_angle(i*TAU/16.)*(slot_width*.52+4.))
+	_surface=Geometry2D.convex_hull(outline)
+	return true
 
 func setup(challenge:Dictionary,phase:int) -> void:
 	super.setup(challenge,phase)
 	by_seat.clear()
 	guests=ticket.serving.seats
-	var top:=ceili(guests.size()*.5)
-	slot_width=minf(186.,630./top)
-	for i in guests.size():
-		var above:=i<top
-		var count:=top if above else guests.size()-top
-		var index:=i if above else guests.size()-1-i
-		var x:=622.+(index-(count-1)*.5)*minf(237.,639./count)
-		by_seat[int(guests[i].seat)]={"person":guests[i],"face":Vector2(x,52 if above else 405),
-			"mat":Vector2(x,163 if above else 293)}
+	_surface.clear()
+	if not _seat_map():
+		var top:=ceili(guests.size()*.5)
+		slot_width=minf(186.,630./top)
+		for i in guests.size():
+			var above:=i<top
+			var count:=top if above else guests.size()-top
+			var index:=i if above else guests.size()-1-i
+			var x:=622.+(index-(count-1)*.5)*minf(237.,639./count)
+			by_seat[int(guests[i].seat)]={"person":guests[i],"face":Vector2(x,52 if above else 405),
+				"mat":Vector2(x,163 if above else 293)}
 	placements.resize(food.size())
 	placements.fill(0)
 	var saved:Array=challenge.get("handedOut",[])
@@ -69,6 +134,15 @@ func mat(seat:int) -> Vector2:
 	return by_seat[seat].mat
 
 func _at(p:Vector2) -> int:
+	if _surface:
+		var best:=slot_width*.72
+		var found:=0
+		for seat in by_seat:
+			var distance:=p.distance_to(Geometry2D.get_closest_point_to_segment(p,by_seat[seat].face,mat(seat)))
+			if distance<best:
+				found=seat
+				best=distance
+		return found
 	for seat in by_seat:
 		var center:Vector2=mat(seat)
 		if Rect2(center-Vector2(slot_width*.5,65),Vector2(slot_width,130)).has_point(p):return seat
@@ -80,7 +154,8 @@ func _position(i:int,picks:Array[int]) -> Vector2:
 	if not seat:return source_at(i)
 	var p:=mat(seat)
 	if picks.count(seat)>1:
-		if slot_width<140:p.y+=32 if food[i].kind=="drink" else -19
+		if _surface:p.x+=slot_width*(.24 if food[i].kind=="drink" else -.14)
+		elif slot_width<140:p.y+=32 if food[i].kind=="drink" else -19
 		else:p.x+=48 if food[i].kind=="drink" else -23
 	return p
 
@@ -145,6 +220,12 @@ func _portrait(seat:int) -> void:
 	var entry:Dictionary=by_seat[seat]
 	var color:=Color(entry.person.color)
 	var table_center:=mat(seat)
+	if _surface:
+		_line(table_center,entry.face,SEA if hover==seat else color,slot_width*.34)
+		draw_circle(table_center,slot_width*.48,SEA if hover==seat else color,true,-1,true)
+		draw_circle(table_center,slot_width*.48-(5. if hover==seat else 2.),color.lerp(PAPER,.86),true,-1,true)
+		Diner.draw(self,entry.face,entry.person,slot_width/86.)
+		return
 	_box(Rect2(table_center-Vector2(slot_width*.5-1,56),Vector2(slot_width-2,112)),color.lerp(PAPER,.8),23,
 		color if hover!=seat else SEA,3 if hover!=seat else 6)
 	if slot_width<167:
@@ -166,12 +247,16 @@ func _draw() -> void:
 	_box(Rect2(0,0,960,456),Color("e4f1f4"),24)
 	_box(Rect2(10,8,276,442),INK,26)
 	_text(Rect2(10,12,276,38),"Your tray   ·   %d left"%placements.count(0),20,PAPER)
-	_box(Rect2(303,97,639,275),Color("883f26"),36)
-	_box(Rect2(303,91,639,275),Color("dc9958"),36,Color("9d572e"),4)
-	for row in 8:
-		var y:=106+row*34
-		_line(Vector2(326,y),Vector2(917,y),Color("bf7946"),2.)
-		_line(Vector2(333,y+3),Vector2(915,y+3),Color("edb175"),2.)
+	if _surface:
+		draw_colored_polygon(_surface,Color("dc9958"))
+		draw_polyline(_surface,Color("9d572e"),4.,true)
+	else:
+		_box(Rect2(303,97,639,275),Color("883f26"),36)
+		_box(Rect2(303,91,639,275),Color("dc9958"),36,Color("9d572e"),4)
+		for row in 8:
+			var y:=106+row*34
+			_line(Vector2(326,y),Vector2(917,y),Color("bf7946"),2.)
+			_line(Vector2(333,y+3),Vector2(915,y+3),Color("edb175"),2.)
 	for seat in by_seat:_portrait(seat)
 	for i in food.size():
 		var rect:=_card(i)
@@ -195,5 +280,5 @@ func _draw() -> void:
 			var end:=_position(i,correcting)
 			var arc:=(end-p).normalized().orthogonal()*26.*sin(PI*progress)
 			p=p.lerp(end,progress)+arc
-		_serving_piece(i,p,.57 if slot_width<140 and placements.count(seat)>1 else minf(1.,slot_width/90.))
+		_serving_piece(i,p,minf(1.,slot_width/90.)*(.57 if slot_width<140 and placements.count(seat)>1 else 1.))
 	if source>=0:_serving_piece(source,cursor,1.)

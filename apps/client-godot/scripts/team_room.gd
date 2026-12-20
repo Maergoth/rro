@@ -49,7 +49,6 @@ var wage_request:=0
 var wage_loading:=false
 var wage_button: Button
 var wage_editor
-var shop_button: Button
 const ServiceClock=preload("res://scripts/regional_clock.gd")
 var forecast: Label
 var traffic_text: Dictionary={}
@@ -254,17 +253,12 @@ func draw_solo() -> void:
 		prep_note=ui.label(roster,Rect2(710,566,588,72),"",17,GREEN,690)
 		prep_note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 		_prep_notice(hours.value)
-	ui.button(left,Rect2(31,406,273,58),"Service Standards",ui.game.show_service_standards,WHITE,BLUE,18)
-	if ui.game.can_open_work_shop():shop_button=ui.button(left,Rect2(316,406,282,58),"Shop",open_shop,ORANGE,BLUE,18)
+	ui.button(left,Rect2(31,406,567,58),"Service Standards",ui.game.show_service_standards,WHITE,BLUE,18)
 	open_button=ui.button(roster,Rect2(921,30,320,58),"Clock in as "+role_name(role) if titleholder else "Clock in",clock_in,LIME,BLUE,19)
 	show_wages(plain_house)
 
 func _prep_notice(_value: float) -> void:
 	if is_instance_valid(prep_note):prep_note.text="5 minutes to prep before guests enter."
-
-func open_shop() -> void:
-	if pending or leaving or saving_staff():return
-	ui.game.open_work_shop({"house":plain_house,"role":role,"hours":int(hours.value),"arrived":arrived})
 
 func can_take_seat() -> bool:
 	var job=ui.data.employment
@@ -335,9 +329,6 @@ func draw_team() -> void:
 		_prep_notice(hours.value)
 	ui.button(roster,Rect2(1059,667,262,48),("Confirm" if leaving else ("Disband crew" if crew.leader else "Leave crew")),leave,PALE,RED,17)
 	feedback.size.x=965
-	if not leaving and ui.game.can_open_work_shop():
-		shop_button=ui.button(roster,Rect2(860,667,180,48),"Shop",open_shop,ORANGE,BLUE,17)
-		feedback.size.x=791
 	if at_door and not away:show_wages(house.id,not wage_policy.is_empty() and act!=wage_policy.locked)
 
 func duty_region() -> String:

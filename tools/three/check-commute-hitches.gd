@@ -47,7 +47,10 @@ func run() -> void:
 		crossings.append(Vector2(x,z))
 		b.update_chunks(data))
 	var t:=Time.get_ticks_usec()
-	b.setup(data)
+	if "--sync" in OS.get_cmdline_user_args():b.setup(data)
+	elif not await b.load_download(data):
+		quit(1)
+		return
 	b.activity.rng.seed=194
 	# Use a deterministic camera path across several blocks and a chunk edge.
 	b.set_process(false)
@@ -89,7 +92,7 @@ func run() -> void:
 	print("Parked samples [frame, elapsed ms, script ms, cabin step, driver ms, block ms, actors ms, draw+present ms, pipelines] ",JSON.stringify(warm_samples))
 	var board_started:=Time.get_ticks_usec()
 	b.board()
-	print("Parked load ",snappedf(setup_ms,.01)," ms, board ",snappedf((Time.get_ticks_usec()-board_started)*.001,.01)," ms")
+	print("Parked load ",snappedf(setup_ms,.01)," ms, board ",snappedf((Time.get_ticks_usec()-board_started)*.001,.01)," ms, work ",b.load_times)
 	var prior:=Time.get_ticks_usec()
 	var probes:=0
 	var peak_contact:=0

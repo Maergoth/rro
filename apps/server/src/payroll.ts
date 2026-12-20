@@ -108,6 +108,9 @@ export function recordTime(db:Database,p:any,at:number,leaving:boolean) {
   const regular=Math.max(0,Math.min(end,at)-Number(p.joined_at));
   const closing=slot?.service_mode==="training"?0:Math.max(0,at-Math.max(end,Number(p.joined_at)));
   const ms=regular+closing;
+  if(regular>0 && slot?.service_mode==="open")
+    db.prepare("INSERT OR IGNORE INTO staff_intervals(shift,worker,start_ms,end_ms) VALUES(?,?,?,?)")
+      .run(shift,worker,Number(p.joined_at),Number(p.joined_at)+regular);
   db.prepare(`INSERT INTO shift_work(shift_id,character_id,worked_ms,pending_ms,regular_units,closing_units)
     VALUES(?,?,?,?,?,?) ON CONFLICT(shift_id,character_id) DO UPDATE SET
     worked_ms=worked_ms+excluded.worked_ms,pending_ms=pending_ms+excluded.pending_ms,

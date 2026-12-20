@@ -3,6 +3,7 @@ import {cuts} from "./protein-cuts.js";
 import {dirtyHands} from "./hygiene.js";
 import {earn} from "./mastery.js";
 import {dutyBonus} from "./duty-xp.js";
+import {diningXp} from "./dining-xp.js";
 import {courseDish,ingredients} from "./menu.js";
 import {batchChallenge,judgeSlicing} from "./visual-tasks.js";
 import {ApiError,type Database} from "./types.js";
@@ -176,7 +177,7 @@ export function prepRewards(db:Database,shift:string,worker:string,accuracy:numb
   const quality=Math.min(100,accuracy+edition);
   const base=Math.round(quality/10);
   const bonus=dutyBonus(db,shift,worker,"cook",base);
-  const personalXp=base+bonus;
+  const personalXp=base+bonus+diningXp(db,worker,base,Date.now());
   db.prepare("UPDATE characters SET xp=xp+? WHERE id=?").run(personalXp,worker);
   return {personalXp,dutyBonus:bonus,quality,edition,growth:earn(db,worker,"cook-knife-prep",false)};
 }
@@ -234,6 +235,28 @@ function useReady(db:Database,house:string,item:Produce,count:number,now:number,
     if(served===count)break;
   }
   return served;
+}
+
+// A side batch draws from the same prepared lots and dated packs as a
+// main. Other ingredients are bought under the ordinary supply allowance.
+// Record the split now so no later step can reserve these servings again.
+export function reserveSideIngredients(db:Database,house:string,shift:string,needs:Map<string,number>,now:number){
+  const credits=[0],quality=[100],supplies:string[]=[];
+  for(const [name,count] of needs){
+    const item=produce.find(p=>p.ingredient===name);
+    if(!item)continue;
+    let used=useReady(db,house,item,count,now,credits,quality);
+    while(used<count){
+      const cut=cutPack(db,house,item,now,100,shift);
+      if(!cut)break;
+      const drawn=useReady(db,house,item,count-used,now,credits,quality,cut.fresh);
+      if(!drawn)break;
+      used+=drawn;
+    }
+    if(used)supplies.push(item.label+" ×"+used+" from "+(hasDrawers(db,house)?"prep drawer":"pantry"));
+    if(used<count)supplies.push(item.label+" ×"+(count-used)+" on house supply");
+  }
+  return {prepaid:credits[0]!,quality:quality[0]!,supplies:supplies.join(" · ")};
 }
 
 // Reserve available servings when the order reaches the kitchen. Record

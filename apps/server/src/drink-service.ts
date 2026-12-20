@@ -1,4 +1,5 @@
 import {recipeItem,type Board} from "./menu-board.js";
+import {counterId} from "./dining-tables.js";
 import {restaurantMenu} from "./menu.js";
 import {barRecipe} from "./bar-stock.js";
 import {houseBarWells} from "./bar-access.js";
@@ -131,9 +132,11 @@ export function drinkDestination(db:Database,reg:ContentRegistry,layout:Context,
     .get(taskId,shift,worker.character_id);
   if(!tray)throw new ApiError(409,"Pick up the drinks first.");
   const guest=db.prepare(`SELECT p.id FROM parties p JOIN party_tables pt ON pt.party_id=p.id
+    LEFT JOIN party_group_tables g ON g.party_id=p.id
     WHERE p.service_shift_id=? AND p.departed_at IS NULL AND p.state NOT IN ('waiting','walked-out','departed')
-    AND (pt.object_id=? OR EXISTS(SELECT 1 FROM party_group_tables g WHERE g.party_id=p.id AND g.object_id=?))`)
-    .get(shift,objectId,objectId);
+    AND coalesce(g.object_id,pt.object_id)=?
+    AND (coalesce(g.second_stool,0)=? OR instr(g.table_label,'+')>0)`)
+    .get(shift,counterId(objectId),Number(objectId!==counterId(objectId)));
   markWorkPoints(layout,reg);
   const stop=workStop(layout,reg,"",{},0,objectId);
   if(!guest || !stop || !near(worker,stop,layout))throw new ApiError(409,"Approach a seated party.");
@@ -170,11 +173,4 @@ export function retireDrinkTrays(db:Database,at:number,party?:string){
         WHERE request.id=json_extract(tray.context_json,'$.roundId') AND request.party_id=tray.party_id
           AND request.activity_id=? AND request.state IN ('open','claimed'))`)
     .run(at,...(party?[party]:[]),BEVERAGE);
-}
-
-export function discardDrinks(db:Database,taskId:string,at:number){
-  db.prepare(`UPDATE service_tasks SET state='expired',updated_at=? WHERE state='poured' AND
-    id=(SELECT json_extract(context_json,'$.pourId') FROM service_tasks WHERE id=?)`).run(at,taskId);
-  db.prepare(`UPDATE service_tasks SET state='expired',claimed_by_character_id=NULL,updated_at=?,
-    context_json=json_set(context_json,'$.spilled',1,'$.drinkCarried',0) WHERE id=?`).run(at,taskId);
 }

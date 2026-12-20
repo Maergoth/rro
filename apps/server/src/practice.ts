@@ -10,10 +10,15 @@ import {ApiError, type Database} from "./types.js";
 import {matchPercent} from "./work-assessment.js";
 import {courseDish,drinkById,restaurantMenu} from "./menu.js";
 import {freeTables} from "./floor-visits.js";
+import {carriedSide} from "./side-batches.js";
+import {stockCarry} from "./drawers.js";
+import {hands} from "./hygiene.js";
+import {markWorkPoints,near,workStop} from "./floor-work.js";
 import {getLayout} from "./layout-service.js";
 import {restedXp,restedClaimed,rewardTraining} from "./rested-xp.js";
 import {cancelCooking,finishCooking,grillOffer,practiceCapacity,startCooking} from "./practice-grill.js";
 import {barIds,barRecipe,judgePour,type Recipe} from "./bar-stock.js";
+import {tableParty} from "./seat-service.js";
 
 // Training uses one actual dining table until the worker returns to service.
 // A passing exercise can bank rested XP. Drills create no mock party,
@@ -27,6 +32,42 @@ function barDrill(kind:BarKind,key:string) {
   const choices=barIds.map(id=>barRecipe(id)!).filter(r=>(r.blendMs?"blend":r.ingredients.length===1?"draw":"mix")===kind);
   const recipe=choices[parseInt(key.slice(0,4),16)%choices.length]!;
   return {kind,recipe};
+}
+
+// One practice example owns all three boards. Skip the live party,
+// kitchen reservations, payments and tip paths entirely.
+function tableRun(task:Ticket,menu:ReturnType<typeof restaurantMenu>){
+  const seed=Buffer.from(task.id.replaceAll("-",""),"hex");
+  const menuId=menu.mains[seed[0]!%menu.mains.length]!,drinkId=menu.drinks[seed[1]!%menu.drinks.length]!;
+  const recipe=courseDish(menuId,1)!;
+  const sides=menu.sideChoices.map(s=>s.label);
+  const first=sides[seed[2]!%sides.length]??recipe.side;
+  const {diners,positions,secondSide}=tableParty(seed,2,sides,first);
+  const targets=[positions.main+1,positions.second+1,positions.drink+1];
+  const details={menuId,drinkId,partySize:2,quantity:2,includeDrink:true,orderSide:first,secondSide,
+    seatPlan:{seats:diners,targets,sides:[first,secondSide]},
+    board:{variations:menu.variations,prices:menu.prices,dressings:menu.dressings}};
+  const pickup=visualChallenge(task,details);
+  const handoff=visualChallenge({...task,phase_index:1},details);
+  const meal=menu.choices.find(m=>m.id===menuId)!;
+  const cents=meal.cents??recipe.cents;
+  const extra=drinkById(drinkId).cents;
+  const payment=visualChallenge({...task,activity_id:"server-split-payment"},{
+    menuId,partySize:2,checkCents:2*cents+extra,checkSeatCents:diners.map((_,i)=>cents+(i===positions.drink?extra:0)),splitAfter:[1]
+  });
+  // Use the same placement, handoff and split rules without counting
+  // pickup and delivery time against the final receipt.
+  payment.timeLimitMs=0;
+  return [pickup,handoff,payment];
+}
+function scoreRun(steps:ReturnType<typeof tableRun>,inputs:unknown,elapsed:number){
+  if(!Array.isArray(inputs) || inputs.length!==3)throw new ApiError(400,"Complete pickup, delivery and payment.");
+  const stages=["Pickup","Delivery","Closing"];
+  const grades=steps.map((step,i)=>judgeStep(step,inputs[i],elapsed,0));
+  const missed=grades.findIndex(g=>!g.success || g.modifier<0);
+  return {success:missed===-1,modifier:missed===-1?8:-1,
+    outcome:missed===-1?"Both meals delivered and both checks settled.":stages[missed]+" · "+grades[missed]!.outcome,
+    matchPercent:Math.round(grades.filter(g=>g.success && g.modifier>=0).length*100/3)};
 }
 
 function scoreDrink(recipe:Recipe,inputs:unknown,elapsed:number){
@@ -56,8 +97,8 @@ function submit(db:Database,id:string,shift:string,body:Record<string,unknown>,n
     WHERE character_id=? AND service_shift_id=? AND example=?`).get(id,shift,body.example);
   if(!entry)throw new ApiError(404,"No such drill on this shift.");
   if(!entry.training_id)throw new ApiError(409,"That training session ended. Start a new drill.");
-  const {challenge,wash,started,phaseCount:count}=JSON.parse(String(entry.sample_json));
-  if(body.kind!==challenge.kind || body.roleId!==entry.role_id)throw new ApiError(409,"Choose the current drill.");
+  const {challenge,wash,run,started,phaseCount:count}=JSON.parse(String(entry.sample_json));
+  if(body.kind!==(run?"tableside":challenge.kind) || body.roleId!==entry.role_id)throw new ApiError(409,"Choose the current drill.");
   const sear=challenge.kind==="sear";
   const bar=barKinds.includes(challenge.kind);
   if(body.startCooking===true){
@@ -68,7 +109,7 @@ function submit(db:Database,id:string,shift:string,body:Record<string,unknown>,n
   if(entry.result_json)return JSON.parse(String(entry.result_json));
   const washed=wash?judgeStep(wash,body.strokes,now-started,0):null;
   const failedWash=washed && !washed.success;
-  const verdict=bar?scoreDrink(challenge.recipe,body.inputs,now-started):
+  const verdict=run?scoreRun(run,body.inputs,now-started):bar?scoreDrink(challenge.recipe,body.inputs,now-started):
     failedWash?washed:sear?finishCooking(db,body.example,challenge,body.inputs,now,Number(entry.safety)):
     judgeStep(challenge,body.inputs,now-started,Number(entry.safety));
   let restedGranted=0;
@@ -91,13 +132,13 @@ function submit(db:Database,id:string,shift:string,body:Record<string,unknown>,n
       changed();
     }
   }
-  const result={...verdict,...(sear || bar?{}:{matchPercent:failedWash?matchPercent(wash,body.strokes,verdict):
+  const result={...verdict,...(sear || bar || run?{}:{matchPercent:failedWash?matchPercent(wash,body.strokes,verdict):
     matchPercent(challenge,body.inputs,verdict)}),restedGranted,...rest(db,id,shift)};
   db.prepare("UPDATE practice_drills SET result_json=? WHERE example=?").run(JSON.stringify(result),body.example);
   return result;
 }
 
-export function practice(db:Database,reg:ContentRegistry,id:string,body:Record<string,unknown>,onChange?:(shift:string)=>void) {
+export function practice(db:Database,reg:ContentRegistry,id:string,body:Record<string,unknown>,onChange?:(shift:string)=>void,walkToWork=false) {
   const shift=typeof body.shiftId==="string"?body.shiftId:"";
   let changed=false;
   const result=transaction(db,()=>{
@@ -115,15 +156,15 @@ export function practice(db:Database,reg:ContentRegistry,id:string,body:Record<s
       cancelCooking(db,id,shift);
       return {cancelled:true};
     }
-    return drill(db,reg,id,shift,body,update);
+    return drill(db,reg,id,shift,body,update,walkToWork);
   });
   if(changed)onChange?.(shift);
   return result;
 }
 
-function drill(db:Database,reg:ContentRegistry,id:string,shift:string,body:Record<string,unknown>,changed:()=>void){
+function drill(db:Database,reg:ContentRegistry,id:string,shift:string,body:Record<string,unknown>,changed:()=>void,walkToWork:boolean){
   const now=Date.now();
-  const presence=db.prepare(`SELECT s.restaurant_id,p.role_id FROM shift_presences p
+  const presence=db.prepare(`SELECT s.restaurant_id,p.role_id,p.position_x,p.position_y FROM shift_presences p
     JOIN service_shifts s ON s.id=p.service_shift_id JOIN restaurants r ON r.id=s.restaurant_id
     WHERE p.character_id=? AND p.service_shift_id=? AND p.kind='employee' AND p.left_at IS NULL
       AND s.state='open' AND s.opened_at<=? AND s.closes_at>? AND r.status='active'`).get(id,shift,now,now);
@@ -134,6 +175,34 @@ function drill(db:Database,reg:ContentRegistry,id:string,shift:string,body:Recor
   const restaurantId=String(presence.restaurant_id);
   if(body.restaurantId!==undefined && body.restaurantId!==restaurantId)
     throw new ApiError(403,"Train at the restaurant where you are working.");
+  const table=db.prepare("SELECT * FROM training_tables WHERE character_id=?").get(id);
+  if(table && table.service_shift_id!==shift)throw new ApiError(409,"Stand up at your other table first.");
+  if(body.sit!==undefined){
+    if(carriedSide(db,shift,id))throw new ApiError(409,"Set down the side pan first.");
+    if(hands(db,shift,id,now).washingUntil || stockCarry(db,shift,id) ||
+      db.prepare(`SELECT 1 FROM floor_tools WHERE shift_id=? AND worker=?
+        UNION ALL SELECT 1 FROM shift_bus_tubs WHERE shift_id=? AND character_id=? LIMIT 1`).get(shift,id,shift,id))
+      throw new ApiError(409,"Finish washing or put down what you’re carrying before sitting down.");
+    if(typeof body.sit!=="string" || !body.sit)throw new ApiError(400,"Choose an empty table.");
+    if(table){
+      if(table.object_id!==body.sit)throw new ApiError(409,"Stand up before moving to another table.");
+      return {seated:true,tableLabel:table.table_label,tableObjectId:table.object_id};
+    }
+    if(db.prepare("SELECT 1 FROM service_tasks WHERE state='claimed' AND claimed_by_character_id=? LIMIT 1").get(id))
+      throw new ApiError(409,"Finish or release your work before sitting down.");
+    const layout=getLayout(db,reg,restaurantId,false);
+    markWorkPoints(layout,reg);
+    const seat=freeTables(db,shift,layout,reg.furnitureById).find(t=>t.tableObjectId===body.sit);
+    if(!seat || !(layout.objects as {id:string;definitionId:string}[]).some(o=>o.id===body.sit && !o.definitionId.startsWith("bar-")))
+      throw new ApiError(409,"Choose an empty dining table.");
+    const stop=workStop(layout,reg,"order",{},0,body.sit);
+    if(!stop || !near(presence,stop,layout))throw new ApiError(409,"Walk up to the table to sit down.");
+    db.prepare("INSERT INTO training_tables(id,service_shift_id,character_id,object_id,table_label) VALUES(?,?,?,?,?)")
+      .run(randomUUID(),shift,id,seat.tableObjectId,seat.label);
+    changed();
+    return {seated:true,tableLabel:seat.label,tableObjectId:seat.tableObjectId};
+  }
+  if(walkToWork && !table)throw new ApiError(409,"Sit down at an empty dining table to train.");
   const profile=training(db,reg,id);
   if (profile.starter) throw new ApiError(409,"Choose starting skills before practicing.");
   if(body.inputs!==undefined || body.example!==undefined || body.startCooking===true)
@@ -152,15 +221,14 @@ function drill(db:Database,reg:ContentRegistry,id:string,shift:string,body:Recor
   if(role.id==="bartender" || role.id==="manager")for(const key of barKinds)
     choices.set(key,{id:"",activity_id:"bartender-"+key,owner_role_id:"bartender",phase_index:0});
   const menu=restaurantMenu(db,restaurantId);
-  const table=db.prepare("SELECT * FROM training_tables WHERE character_id=?").get(id);
   if(body.kind===undefined)return {kinds:[...choices.keys()],menu,restaurantId,shiftId:shift,...rest(db,id,shift),
     practiceBurners:practiceCapacity(db,reg,restaurantId),
     tableLabel:table?.service_shift_id===shift?table.table_label:null};
-  if(table && table.service_shift_id!==shift)throw new ApiError(409,"Leave your other training table first.");
   if(db.prepare("SELECT 1 FROM service_tasks WHERE state='claimed' AND claimed_by_character_id=? LIMIT 1").get(id))
     throw new ApiError(409,"Finish or release your live work, including any pans, before training.");
   if(typeof body.kind!=="string")throw new ApiError(400,"Select a station for this role.");
-  const task=choices.get(String(body.kind));
+  const task:Ticket|undefined=body.kind==="tableside" && role.id==="server"?
+    {id:"",activity_id:"server-delivery-seat-match",owner_role_id:"server",phase_index:0}:choices.get(String(body.kind));
   if(!task) throw new ApiError(400,"Select a station for this role.");
   if(typeof body.requestId!=="string" || !body.requestId.trim() || body.requestId.length>128)
     throw new ApiError(400,"Provide a unique request ID for each drill.");
@@ -230,11 +298,13 @@ function drill(db:Database,reg:ContentRegistry,id:string,shift:string,body:Recor
   }
   const wash=body.kind==="rack"?visualChallenge(task,{...selection,...perks}):undefined;
   const bar=barKinds.find(k=>k===body.kind);
-  const challenge=bar?barDrill(bar,task.id):
+  const run=body.kind==="tableside"?tableRun(task,menu):undefined;
+  const challenge=run?run[0]!:bar?barDrill(bar,task.id):
     visualChallenge(wash?{...task,phase_index:1}:task,{...selection,...perks,visualSenseRank:kitchenRank(ranks(db,id),role.id)});
   let held=table;
   if(!held){
-    const [seat]=freeTables(db,shift,getLayout(db,reg,restaurantId,false),reg.furnitureById);
+    // Station-only simulations have no floor interaction. Live workers sat down above.
+    const [seat]=freeTables(db,shift,getLayout(db,reg,restaurantId,false),reg.furnitureById).filter(t=>!t.tableObjectId.endsWith("/2"));
     if(!seat)throw new ApiError(409,"No free table for training. Try again when a table opens.");
     held={id:randomUUID(),object_id:seat.tableObjectId,table_label:seat.label};
     db.prepare(`INSERT INTO training_tables(id,service_shift_id,character_id,object_id,table_label)
@@ -244,7 +314,7 @@ function drill(db:Database,reg:ContentRegistry,id:string,shift:string,body:Recor
   const sear=challenge.kind==="sear";
   if(!sear && task.phase_index===0)db.prepare("UPDATE training_tables SET next_step=? WHERE id=?")
     .run(stepKey(role.id,challenge,0,count),held.id!);
-  const sample={example:task.id,started:now,challenge,...(wash?{wash}:{}),phaseCount:count,tableLabel:held.table_label,
+  const sample={example:task.id,started:now,challenge,...(run?{run}:{}),...(wash?{wash}:{}),phaseCount:count,tableLabel:held.table_label,
     tableObjectId:held.object_id,...rest(db,id,shift),
     ...(sear?{...grillOffer(challenge),practiceBurners:practiceCapacity(db,reg,restaurantId)}:{})};
   db.prepare(`INSERT INTO practice_drills

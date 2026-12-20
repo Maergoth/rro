@@ -11,6 +11,7 @@ const FAST_DRAIN := 0.6
 var map: Dictionary = {}
 var position := Vector2.ZERO
 var sequence := 0
+var confirmed := -1
 var pending: Array[Vector2] = []
 var energy:=100.
 var energy_max:=100.
@@ -22,11 +23,15 @@ var frame_offset:=Vector2.ZERO
 var correction:=Vector2.ZERO
 
 func reconcile(collision: Dictionary, actor: Dictionary) -> void:
+	var ack := int(actor.get("moveSeq",0))
+	# An older acknowledgement cannot be replayed once its input samples
+	# have been retired. Rewinding to it produces a visible backward step.
+	if ack<confirmed:return
+	confirmed=ack
 	var tracking:=not map.is_empty()
 	var previous:=position+correction
 	map = collision
 	position = Vector2(actor.x,actor.y)
-	var ack := int(actor.get("moveSeq",0))
 	if ack >= sequence:
 		sequence = ack
 		pending.clear()

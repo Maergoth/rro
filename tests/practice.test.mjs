@@ -41,6 +41,34 @@ function setup(t) {
   return {db,live,house:house.id,shiftId,auth,id,run,join,hire,funds,personal,charges};
 }
 
+test("tableside practice chains a real pickup, two-seat handoff and split without posting a payment",t=>{
+  const {db,join,run,funds,personal,charges,shiftId}=setup(t);
+  join();
+  const cash=funds(),worker=personal(),entries=charges();
+  const start=()=>run({roleId:"server",kind:"tableside",requestId:randomUUID()});
+  const submit=(task,inputs)=>run({roleId:"server",kind:"tableside",example:task.example,inputs});
+  const example=start();
+  const [pickup,delivery,payment]=example.run;
+  assert.ok(pickup.balance);
+  assert.equal(delivery.recipe.serving.seats.length,2);
+  assert.deepEqual(delivery.parts.map(p=>p.kind),["plate","plate","drink"]);
+  assert.equal(payment.service.checks.length,2);
+  assert.equal(payment.service.seatCents.reduce((s,x)=>s+x,0),payment.service.checkCents);
+  assert.throws(()=>submit(example,[visualAnswer(payment)]),/pickup/);
+  const failed=example.run.map(visualAnswer);
+  failed[2][1]=1-failed[2][1];
+  assert.match(submit(example,failed).outcome,/Closing/);
+  const retry=start(),answers=retry.run.map(visualAnswer);
+  const passed=submit(retry,answers);
+  assert.equal(passed.success,true);
+  assert.equal(passed.restedGranted,1000);
+  assert.deepEqual(submit(retry,answers),passed);
+  assert.equal(funds(),cash);
+  assert.deepEqual(personal(),worker);
+  assert.deepEqual(charges(),entries);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM service_tasks WHERE service_shift_id=? AND activity_id='server-split-payment'").get(shiftId).n,0);
+});
+
 test("bar drills use the real pour, garnish and blender rules without charging stock or sending a glass",t=>{
   const {db,join,run,funds}=setup(t);
   join();
@@ -367,7 +395,7 @@ test("a worker must leave training for live work and cannot train with a pan on 
   const send=type=>live.handleCommand(auth.account,{id:randomUUID(),type,shiftId,payload:{taskId,phase:0,visual:true}});
   start();
   for(const type of ["task.claim","task.action","task.perk","floor.check","manager.recover"])
-    assert.throws(()=>send(type),{status:409,message:/Leave training/});
+    assert.throws(()=>send(type),{status:409,message:/Stand up/});
   run({leave:true});
   send("task.claim");
   assert.throws(start,{status:409,message:/release your live work/});

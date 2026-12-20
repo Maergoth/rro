@@ -83,7 +83,7 @@ func show_rear(capture:SubViewport) -> void:
 
 func update(view) -> void:
 	if not is_instance_valid(screen) or not view.driving or not is_visible_in_tree():return
-	if view.speed<-.05 and (view.vehicle_recipe=="comet" or view.catalog_price>=30000):
+	if view.speed<-.05 and view.cockpit.cabin_view.touch_display():
 		var rear:SubViewport=view.cockpit.cabin_view.mirrors.capture
 		if rear and rear.render_target_update_mode!=SubViewport.UPDATE_DISABLED:
 			if not display.material_override:show_rear(rear)

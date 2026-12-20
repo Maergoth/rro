@@ -29,20 +29,24 @@ export function hasDrawers(db:Database,house:string){
 
 // The lot owns cost, age, quality, cut and quantity. A portion can be
 // in the drawer or in a worker's hands. Everything else is in the walk-in.
-function lots(db:Database,house:string,kind:DrawerKind){
+function lotQuery(kind:DrawerKind){
   const meat=kind==="protein";
-  return db.prepare(`SELECT id,${meat?"protein":"ingredient"} AS item,${meat?"portions":"quantity"} AS total,
+  return prepareOnce(`SELECT id,${meat?"protein":"ingredient"} AS item,${meat?"portions":"quantity"} AS total,
       drawer_qty AS ready,COALESCE((SELECT SUM(c.count) FROM stock_carries c WHERE c.${kind}_lot=l.id),0) AS held
     FROM ${tables[kind]} l WHERE restaurant_id=? AND (expires_at IS NULL OR expires_at>?) ${meat?"":"AND whole=0"}
-    ORDER BY ${meat?"reserved DESC,":""}expires_at IS NULL,expires_at,${meat?"ABS(thickness)":"prep_day"},id`)
-    .all(house,Date.now()) as unknown as Lot[];
+    ORDER BY ${meat?"reserved DESC,":""}expires_at IS NULL,expires_at,${meat?"ABS(thickness)":"prep_day"},id`);
+}
+const lotReads={protein:lotQuery("protein"),produce:lotQuery("produce")};
+const drawerRank=prepareOnce(`SELECT MAX(equipment_rank) AS rank FROM object_instances
+  WHERE restaurant_id=? AND drawer_kind=?`);
+function lots(db:Database,house:string,kind:DrawerKind){
+  return lotReads[kind](db).all(house,Date.now()) as unknown as Lot[];
 }
 
 // Installed drawer hardware still holds its contents while the appliance
 // needs a repair. Removing or downgrading it returns excess to the walk-in.
 function drawer(db:Database,house:string,kind:DrawerKind,rows:Lot[]){
-  const rank=db.prepare(`SELECT MAX(equipment_rank) AS rank FROM object_instances
-    WHERE restaurant_id=? AND drawer_kind=?`).get(house,kind)?.rank;
+  const rank=drawerRank(db).get(house,kind)?.rank;
   let used=0,held=0;
   const items:Portion[]=[];
   for(const product of catalog[kind]){

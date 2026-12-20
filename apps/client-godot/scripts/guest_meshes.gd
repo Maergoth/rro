@@ -44,6 +44,7 @@ class OutfitImport:
 	var task:=-1
 	var cut:CutImport
 	var modules:PackedStringArray
+	var ready:Array[CutImport]=[]
 
 	func _init(ids:PackedStringArray) -> void:
 		modules=ids.duplicate()
@@ -52,14 +53,39 @@ class OutfitImport:
 	func _notification(what:int) -> void:
 		if what==NOTIFICATION_PREDELETE and task>=0:WorkerThreadPool.wait_for_task_completion(task)
 
+	# A restored driver is needed before the player takes control. Queue
+	# the known cuts in one job while the first street blocks are built.
+	# The worker owns only import documents, never the template cache.
+	func prefetch(renderer) -> void:
+		if task>=0:return
+		var seen:Dictionary=renderer.wardrobe_templates.duplicate()
+		while modules:
+			var id:=modules[modules.size()-1]
+			modules.resize(modules.size()-1)
+			var path:String=Actor.PATH%Actor.SHIRT_SOURCES.get(id,id)
+			if seen.has(path):continue
+			seen[path]=true
+			var work:=CutImport.new()
+			work.path=path
+			work.renderer_script=renderer.get_script()
+			ready.append(work)
+		if ready:task=WorkerThreadPool.add_task(parse_all.bind(ready),false,"Commuter outfit")
+
+	static func parse_all(pieces:Array[CutImport]) -> void:
+		for piece in pieces:piece.parse()
+
 	func advance(renderer) -> bool:
 		var templates:Dictionary=renderer.wardrobe_templates
 		if task>=0:
 			if not WorkerThreadPool.is_task_completed(task):return false
 			WorkerThreadPool.wait_for_task_completion(task)
 			task=-1
-			cut.install(templates)
-			cut=null
+			if cut:
+				cut.install(templates)
+				cut=null
+				return false
+		if ready:
+			ready.pop_front().install(templates)
 			return false
 		while modules:
 			var id:=modules[modules.size()-1]

@@ -230,6 +230,7 @@ export interface Snapshot {
   pass?:ReturnType<typeof import("./service-pass.js").servicePass>;
   scorecard?:ReturnType<typeof import("./work-assessment.js").scorecard>;
   restedXp?:number;
+  diningBonus?:{percent:number,until:number};
   restedClaimed?:boolean;
   canDeclareTraining?:boolean;
   stockAlert?:ReturnType<typeof import("./protein-stock.js").stockAlert>;

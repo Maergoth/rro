@@ -1,5 +1,5 @@
 import {transaction} from "./database.js";
-import {areaAt,businessLots,carShop,chunkSize,dealerLots,depth,location,seed,width} from "./district-lots.js";
+import {areaAt,businessLots,carShop,chunkSize,dealerLots,depth,location,seed,streetAddress,width} from "./district-lots.js";
 import {accessibleHomes,leaveHome} from "./home-visits.js";
 import {nearbyFrontages} from "./home-snapshot.js";
 import {regionalTime} from "./regional-time.js";
@@ -145,7 +145,7 @@ export function commute(db:Database,id:string,body:Request,now=Date.now()){
       const p=location(lot),mine=b.owner_character_id===id;
       const crew=!!crewLeader&&b.owner_character_id===crewLeader&&!mine&&!b.role_id;
       const serving=b.state==="open"&&b.service_mode==="open"&&!seatingNow(b,now).lastSeatingReached;
-      return {id:String(b.id),kind:"restaurant",name:String(b.name),...p,area:areaAt(p.x,p.z),cell:b.cell,
+      return {id:String(b.id),kind:"restaurant",name:String(b.name),address:streetAddress(lot),...p,area:areaAt(p.x,p.z),cell:b.cell,
         style:seed(String(b.concept))%10,stories:1,lit:!!b.shift_id||!!b.is_npc,mine,exterior:b.design?JSON.parse(String(b.design)):{},
         accessible:mine||crew||!!b.role_id||canDine&&(serving||!!b.is_npc&&!b.shift_id),crew,
         roleId:b.role_id??"",isNpc:!!b.is_npc,shiftId:b.shift_id??"",serving};
@@ -160,7 +160,7 @@ export function commute(db:Database,id:string,body:Request,now=Date.now()){
         const lot=Number(row.lot);
         occupied.add(lot);
         return {id:String(row.site_id),kind:"home",residential:true,name:mine?"My home":friend?friend+"’s home":"Private home",
-          ...location(lot),area:row.area,style:seed(String(row.listing_id))%10,stories:1+Number(row.upper??0),
+          ...location(lot),address:streetAddress(lot),area:row.area,style:seed(String(row.listing_id))%10,stories:1+Number(row.upper??0),
           lit:night,mine,accessible:mine||!!friend,ownerId:mine||friend?owner:"",exterior:row.design?JSON.parse(String(row.design)):{}};
       });
     const places=[...homes,...shops,...(dealer.length?[carShop(dealer[0]!)]:[])];
@@ -172,14 +172,21 @@ export function commute(db:Database,id:string,body:Request,now=Date.now()){
     const parked=parking(db,id,sku,region);
     const exit=places.find(p=>p.id===body.originId);
     const residence=homes.find(p=>p.mine);
-    const resume=!exit&&!target&&parked;
-    const near=resume||{x:width/2,z:depth/2};
-    const start={...location(Math.min(cols-1,Math.floor(near.x/20))+cols*Math.min(depth/20-1,Math.floor(near.z/20))),
+    const previous=body.action==="start"&&body.resume===true&&!target&&!exit&&db.prepare(`
+      SELECT x,z,yaw,vehicle FROM district_returns WHERE character_id=? AND region_id=? AND kind='street' AND x IS NOT NULL`).get(id,region);
+    const resume=previous?{x:Number(previous.x),z:Number(previous.z),yaw:Number(previous.yaw),
+      vehicle:previous.vehicle===sku?sku:""}:null;
+    const near=resume??(!exit&&!target?parked:null)??{x:width/2,z:depth/2};
+    const start={...location(Math.max(0,Math.min(cols-1,Math.floor(near.x/20)))+cols*Math.max(0,Math.min(depth/20-1,Math.floor(near.z/20)))),
       kind:"start",name:"District parking",id:""};
-    const origin=exit??(resume||residence===target?undefined:residence)??start;
+    const origin=exit??(resume||!target&&parked||residence===target?undefined:residence)??start;
     // Looking out a window must never end a visit. Leaving is a separate action.
-    if(body.action==="start")leaveHome(db,id);
+    if(body.action==="start"){
+      leaveHome(db,id);
+      if(!resume)db.prepare("INSERT OR REPLACE INTO district_returns(character_id,kind,region_id,site_id) VALUES(?,'street',?,?)")
+        .run(id,region,origin.id);
+    }
     return {regionId:region,regionName:city.name,width,depth,hour,weather:restaurantWeather(region,now),vehicle:sku,origin,destination:target??{},
-      parking:parked??{},places,inCrew:!!crew,chunks:scenery(db,region,origin,occupied,night),frontages:nearbyFrontages(db,region,id,now,origin)};
+      parking:parked??{},...(resume?{resume}:{}),places,inCrew:!!crew,chunks:scenery(db,region,origin,occupied,night),frontages:nearbyFrontages(db,region,id,now,origin)};
   });
 }

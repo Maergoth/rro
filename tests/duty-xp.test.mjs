@@ -94,7 +94,8 @@ test("real batches award personal XP for quality plus Cook duty, once per run, w
     const match=batch(cook,fields),cover=batch(server,fields);
     assert.deepEqual([match.personalXp,match.dutyBonus],[11,1]);
     assert.deepEqual([cover.personalXp,cover.dutyBonus],[10,0]);
-    assert.equal(tally(cook).level,fields===steak?1:2,"only crossing 100 prep skill XP raises the level");
+    assert.equal(tally(cook).skill,fields===steak?90:100);
+    assert.equal(tally(cook).level,1,"the earned prep point is still unspent");
     assert.equal(tally(server).level,1);
   }
   const rough=batch(cook,{...steak,inputs:[176,400,600,800].map(x=>[x,x,x])});

@@ -29,7 +29,7 @@ type SideWork=Candidate & {sideJob:SideAction};
 // These are short-lived routes, never a second set of tickets or rewards.
 // Recompute from the actual order deficit after each pan or plate changes,
 // so a human can start or take a side off heat while the cook walks over.
-export function sideWork({sideOrders,sidePans,ovens}:ReturnType<typeof sideStatus>,now:number,operators:Map<string,string>,
+export function sideWork({sideOrders,sidePans,ovens,benches}:ReturnType<typeof sideStatus>,now:number,operators:Map<string,string>,
   findBurner:()=>ReturnType<typeof freeBurner>,allowStarts:boolean){
   const routes:SideWork[]=[];
   const preparing=new Set<string>();
@@ -53,7 +53,7 @@ export function sideWork({sideOrders,sidePans,ovens}:ReturnType<typeof sideStatu
     if(count<=0)continue;
     const {sideId}=side;
     if(!side.hot){
-      add("prep/"+sideId,{action:"prep",sideId,count},90);
+      if(benches[0])add("prep/"+sideId,{action:"prep",sideId,count,applianceId:benches[0]},90);
       continue;
     }
     if(side.bakeable && rack){
@@ -582,7 +582,7 @@ export class Coworkers{
       }
       if(now<current.until)return;
       team.delete(person.slot);
-      if(at && held?.party_id && person.roleId==="server"){
+      if(at && held?.party_id && (person.roleId==="server" || person.roleId==="bartender")){
         const next=held.activity_id==="server-beverage-discovery"?delivery:
           held.activity_id===delivery && route?.tray?.ctx.drinkOnly?"server-seat-order":undefined;
         if(next)this.handoffs.get(shift)!.set(person.slot,{party:held.party_id,activity:next,at:now});

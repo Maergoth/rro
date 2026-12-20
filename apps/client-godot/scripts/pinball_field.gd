@@ -221,12 +221,13 @@ func instruments(c) -> void:
 		flipper(c,c.PIVOTS[i],c.bat_tip(i))
 	text(c,1097,377,"%d×"%c.multiplier,60,MINT,display)
 	if c.gate:c.draw_line(Vector2(842,187),Vector2(890,186),GOLD,4,true)
-	var can_launch:bool=c.phase==c.READY or c.phase==c.OVER
+	var can_launch:bool=c.phase==c.READY or c.phase==c.OVER and c.seat<0
 	c.draw_style_box(badge if not can_launch or c.watching else fire_lamp if c.charging else ready_lamp,Rect2(968,542,258,92))
 	var hint:Color=CREAM if not can_launch or c.watching else NIGHT
 	var title:String="LAUNCH" if c.phase==c.READY else "PLAY AGAIN" if c.phase==c.OVER else "IN PLAY"
 	if c.charging:title="RELEASE"
 	if c.phase==c.LOST:title="BALL SAVED" if c.saved else "BALL OUT"
+	if c.phase==c.OVER and c.seat>=0:title="ROUND OVER"
 	text(c,1097,582,title,22,hint,tight)
 	var detail:="Hold Space or click" if can_launch else "Click left or right"
 	if c.charging:detail="Power   %d%%"%roundi(c.power*100.)

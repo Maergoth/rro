@@ -78,6 +78,8 @@ func build(origin:Vector2,places:Array,surface:ShaderMaterial,district:String,in
 		if special:continue
 		# The long side of each corner shop faces a tree-lined avenue.
 		for offset in [-9.,9.]:
+			# Residential facades extend to the sidewalk and have their own landscaping.
+			if places.any(func(lot):return lot.kind=="home" and (lot.x-p.x)*side>0. and (lot.z-p.y)*offset>0.):continue
 			var x:=p.x+side*14.93
 			var y:float=p.y+offset
 			var k:float=_rng.randf_range(.85,1.17)

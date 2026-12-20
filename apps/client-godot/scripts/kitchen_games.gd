@@ -133,8 +133,10 @@ func setup(challenge: Dictionary, phase: int) -> void:
 		"prep":
 			stroke.clear()
 			cuts.clear()
+			guide_age=0.
+			set_process(true)
 			hint=""
-			instruction="Slice from dot to dot." if _game.ingredients.size()==1 else "Swipe along each line from dot to dot, in order."
+			instruction="Remember the angle. Drag to slice as the guide fades."
 			if recipe:instruction=Recipe.plate_name(recipe)+"   ·   "+instruction
 			mouse_default_cursor_shape=CURSOR_CROSS
 		"inspect":
@@ -365,6 +367,11 @@ func show_reading(temperature:int,ready:bool,wait_ms:int) -> void:
 	queue_redraw()
 
 func _process(_delta: float) -> void:
+	if _game.get("kind")=="prep":
+		guide_age+=_delta
+		queue_redraw()
+		if guide_age>=GUIDE_END:set_process(false)
+		return
 	if _down_at < 0:return
 	var now:=Time.get_ticks_msec()
 	_elapsed = _browning(now)
@@ -498,6 +505,8 @@ func _ingredient(index: int, pos: Vector2, zoom: float, tilt := 0.) -> void:
 # distance so a high polling rate or a pause in the stroke has no advantage.
 var stroke:=PackedVector2Array()
 var cuts: Array[PackedVector2Array]=[]
+const GUIDE_END:=1.8
+var guide_age:=0.
 var hint:=""
 
 func unpack_point(code: int) -> Vector2:
@@ -538,9 +547,10 @@ func _gui_input(event: InputEvent) -> void:
 func finish_slice() -> void:
 	var length:=0.
 	for i in range(1,stroke.size()):length+=stroke[i-1].distance_to(stroke[i])
-	var center:=prep_center(cuts.size())
-	if length<30 or Geometry2D.get_closest_point_to_segment(center,stroke[0],stroke[-1]).distance_to(center)>138:
-		hint="Drag across the highlighted ingredient"
+	# Ignore an accidental tap. Even a glancing, short or completely missed
+	# stroke counts as the cut and is graded against the original server guide.
+	if length<2.:
+		hint="Hold and drag to slice"
 		stroke.clear()
 		return
 	# Even distances preserve curves at both high and low mouse polling rates.
@@ -560,7 +570,11 @@ func finish_slice() -> void:
 	get_tree().call_group("rro_audio","play_effect","chop")
 	if cuts.size()==_game.ingredients.size():
 		_done=true
+		set_process(false)
 		played.emit(_picks.duplicate())
+	else:
+		guide_age=0.
+		set_process(true)
 
 func prep_center(i: int) -> Vector2:
 	return Vector2(480.+(i-(_game.ingredients.size()-1)*.5)*320.,220.)
@@ -594,12 +608,13 @@ func _draw_prep() -> void:
 			var path: PackedVector2Array=cuts[i]
 			draw_polyline(path,Color("5c392a"),9,true)
 			draw_polyline(path,Color("f5bd81"),4,true)
-		else:
-			_line(a,b,Color("123947ba") if current else Color("2d2a2157"),9)
-			draw_dashed_line(a,b,PAPER if current else Color("fffae3b5"),4,12,true,true)
+		elif current and guide_age<GUIDE_END:
+			var fade:=1.-smoothstep(.75,GUIDE_END,guide_age)
+			_line(a,b,Color(INK,fade*.72),9)
+			draw_dashed_line(a,b,Color(PAPER,fade),4,12,true,true)
 			for end in [a,b]:
-				_disk(end,13 if current else 8,accent)
-				_disk(end,9 if current else 5,Color("bcf876") if current else PAPER)
+				_disk(end,13,Color(accent,fade))
+				_disk(end,9,Color(Color("bcf876"),fade))
 		_box(Rect2(pos.x-98,365,196,43),accent if current else Color("ffebc5"),22)
 		_text(Rect2(pos.x-98,365,196,43),INGREDIENTS[n],21,PAPER if current else accent)
 	if stroke.size()>1:

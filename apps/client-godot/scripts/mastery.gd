@@ -94,7 +94,7 @@ func render() -> void:
 	base.mouse_filter=Control.MOUSE_FILTER_STOP
 	Atlas.back_button(base,Rect2(37,24,120,53),go_back)
 	ui.label(base,Rect2(180,21,197,58),"Skill tree",37,BLUE,900)
-	ui.label(base,Rect2(388,23,1050,58),"Every 100 XP in one skill earns a point in its tree and raises your character level by 1.",20,MID,660)
+	ui.label(base,Rect2(388,23,1050,58),"Level %d / %d   ·   Each rank adds one level   ·   %d flexible points   ·   %d / 1,000 personal XP toward the next"%[ui.data.character.level,ui.data.character.get("levelCap",0),ui.data.character.get("skillPoints",0),int(ui.data.character.get("xp",0))%1000],17,MID,660)
 	var roles: Array=ui.data.character.training.roles.filter(func(r):return r.id!="owner")
 	for i in roles.size():
 		var role: Dictionary=roles[i]
@@ -191,22 +191,24 @@ func skill_details(panel: Panel,node: Dictionary,perk: Dictionary) -> void:
 	elif not perk.available:hint="Learn "+str(perk.requires)+" first to unlock this skill."
 	elif node.points<1:hint="Earn %d more XP in %s to get a skill point."%[100-int(node.xp)%100,node.label]
 	paragraph(panel,251,72,hint,MINT)
-	var can: bool=perk.level<3 and perk.available and node.points>0
-	spend=ui.button(panel,Rect2(32,330,482,61),"Spend 1 skill point",invest.bind(node,perk),LIME if can else PALE,BLUE,20)
+	var can: bool=perk.level<3 and perk.available and (node.points>0 or ui.data.character.get("skillPoints",0)>0)
+	spend=ui.button(panel,Rect2(32,330,482,61),"Spend 1 flexible point" if can and node.points<1 else "Spend 1 skill point",invest.bind(node,perk),LIME if can else PALE,BLUE,20)
 	spend.disabled=not can
 	spend.add_theme_stylebox_override("disabled",Atlas.box(Color("28506c"),Color.TRANSPARENT,32))
 	spend.add_theme_color_override("font_disabled_color",Color("c2d9eb"))
 	ui.button(panel,Rect2(135,405,276,47),"How to earn XP",choose.bind(-1),Color("27526e"),WHITE,17)
 
 func invest(node: Dictionary,perk: Dictionary) -> void:
-	if busy or not perk.available or perk.level>=3 or node.points<1:return
+	if busy or not perk.available or perk.level>=3 or (node.points<1 and ui.data.character.get("skillPoints",0)<1):return
 	busy=true
-	ui.game.api.post_json("/v1/character/specialize",{"node":node.key,"perk":perk.id,"level":perk.level},func(ok: bool,data: Dictionary,_code: int):
+	ui.game.api.post_json("/v1/character/specialize",{"node":node.key,"perk":perk.id,"level":perk.level,"useGeneral":node.points<1},func(ok: bool,data: Dictionary,_code: int):
 		busy=false
 		if not ok:
 			info.text=data.error.message
 			return
 		web=data.web
 		ui.data.character.web=web
+		ui.data.character.skillPoints=data.get("skillPoints",0)
+		ui.data.character.level=data.get("level",ui.data.character.level)
 		ui.data.character.training=data.training
 		render())

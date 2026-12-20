@@ -1,6 +1,5 @@
 extends Control
-## Three darts per visit. All movement, impacts and scoring are local to the
-## shooter. A spectator receives a short pose and never advances a turn.
+## Three darts per visit. A networked game verifies each release on the server.
 const Board=preload("res://scripts/parlor_dartboard.gd")
 const UI=preload("res://scripts/atlas_ui.gd")
 const SOLO:=Rect2(986,67,86,42)
@@ -18,6 +17,9 @@ const RED:=Color("ff977f")
 enum { AIM, WINDUP, FLIGHT, TURN, BUST, WON }
 var watching:=false
 var seat:=-1
+var names:=["You","Guest"]
+var releases:Array=[]
+var last_release:Array=[]
 var sound
 var phase:=AIM
 var duo:=false
@@ -69,6 +71,7 @@ func _notification(what:int) -> void:
 
 func set_seat(player:int,read_only:bool,frame:Array) -> void:
 	seat=player
+	releases.clear()
 	focus_mode=FOCUS_NONE
 	watching=true
 	action=-1
@@ -193,12 +196,17 @@ static func drop(power:float) -> float:
 
 func release_dart() -> void:
 	if phase!=WINDUP:return
+	if seat>=0:
+		last_release=[roundi(reticle.x*10.),roundi(reticle.y*10.),roundi(charge*1000.)]
+		reticle=Vector2(last_release[0],last_release[1])*.1
+		charge=last_release[2]*.001
 	target=reticle+Vector2.DOWN*drop(charge)
 	phase=FLIGHT
 	flight=0.
 	play("throw",.9+charge*.2)
 
 func land() -> void:
+	if seat>=0:releases.append_array(last_release)
 	var id:=Board.bed(target)
 	hits.append(id)
 	points.append(target)
@@ -399,7 +407,7 @@ func draw_panel(tint:Color) -> void:
 			var accent:=MINT if i==0 else GOLD
 			var x:=769+222*i
 			box(Rect2(x,179,211,135),Color("1a3b43") if turn==i else Color("112531"),accent if turn==i else Color("2c4550"),13,2)
-			text(x,208,211,"Player %d"%(i+1),18,accent,heavy)
+			text(x,208,211,str(names[i]),18,accent,heavy)
 			text(x,275,211,str(scores[i]),69,UI.PAPER if turn==i else SUB,heavy)
 			text(x,300,211,"%d dart%s"%[darts[i],"" if darts[i]==1 else "s"],16,SUB)
 	else:
@@ -419,12 +427,12 @@ func draw_panel(tint:Color) -> void:
 	if watching:label="Aiming" if phase==AIM else "Drawing back" if phase==WINDUP else "Throwing"
 	if phase==TURN:
 		hint="%d points this turn"%(initial-scores[turn])
-		label="Pass to player %d"%(2-turn) if duo else "Collect darts"
+		label="Pass to "+str(names[1-turn]) if duo else "Collect darts"
 	elif phase==BUST:
 		hint="Bust   ·   Back to %d"%initial
-		label="Pass to player %d"%(2-turn) if duo else "Collect darts"
+		label="Pass to "+str(names[1-turn]) if duo else "Collect darts"
 	elif phase==WON:
-		hint=("Player %d wins!"%(turn+1) if duo else "Checked out!")+"   ·   %d darts"%darts[turn]
+		hint=(str(names[turn])+" wins!" if duo else "Checked out!")+"   ·   %d darts"%darts[turn]
 		label="Play again"
 	var can_pass:=phase>=TURN and not watching and (seat<0 or turn==seat and phase!=WON)
 	if phase>=TURN and not can_pass:label="Game over" if phase==WON else "Collecting darts"

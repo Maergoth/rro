@@ -126,6 +126,7 @@ func _account(ok:bool,data:Dictionary,_code:int) -> void:
 		if person.id!=profile.id:continue
 		account_level=person.level
 		account_xp=person.xp
+		if person.has("skillPoints") and not progress.pending:profile.skillPoints=person.skillPoints
 		_cash(data.cashCents)
 		_role_text()
 		if progress.visible:progress.refresh(game.latest_snapshot)

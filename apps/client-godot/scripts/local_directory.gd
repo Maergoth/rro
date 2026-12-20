@@ -23,13 +23,17 @@ var studio:Control
 var before:Dictionary
 var bounds:=Control.new()
 var phone
+var apps
+var at_work:=false
+var lens:Camera3D
 var market
 var market_bounds
 var prior_status:Label
 var address_before:=""
 
-func setup(host,source:String,resume:Callable,venue:Dictionary) -> void:
+func setup(host,source:String,resume:Callable,venue:Dictionary,eye:Camera3D=null) -> void:
 	game=host
+	lens=eye
 	done=resume
 	employer=venue
 	channel=source
@@ -43,13 +47,18 @@ func setup(host,source:String,resume:Callable,venue:Dictionary) -> void:
 		phone=preload("res://scripts/personal_phone.gd").new()
 		add_child(phone)
 		phone.present(bounds,game.bootstrap.character.get("appearance",{}))
+		apps=preload("res://scripts/phone_apps.gd").new()
+		add_child(apps)
+		apps.host=self
+		at_work=is_instance_valid(game.get("current_floor"))
 	else:
 		add_child(bounds)
 		bounds.size=Vector2(1600,900)
 	resized.connect(fit)
 	fit()
 	game.sound.play_effect("page" if channel=="paper" else "tap")
-	if channel=="gps":homes()
+	if at_work:apps.open("people")
+	elif channel=="gps":homes()
 	elif employer:jobs()
 	else:request({"action":"view"})
 
@@ -65,6 +74,7 @@ func _input(event:InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
 		get_viewport().set_input_as_handled()
 		if is_instance_valid(market):market.back()
+		elif apps and apps.back():return
 		elif not busy:close()
 	elif is_instance_valid(market):return
 	elif phone:
@@ -73,7 +83,7 @@ func _input(event:InputEvent) -> void:
 			phone.device_input(make_input_local(event))
 		elif event is InputEventKey:
 			get_viewport().set_input_as_handled()
-			if event.pressed and not event.echo and event.keycode==KEY_P:close()
+			if event.pressed and not event.echo and event.keycode==KEY_P and not phone.is_editing():close()
 			else:
 				phone.surface.push_input(event.duplicate(),true)
 				phone.refresh()
@@ -98,9 +108,12 @@ func navigator() -> void:
 	UI.text(page,Rect2(-250,41,235,52),"District",33,PAPER,830)
 	var links:=[["Jobs","crew",jobs,tab=="jobs"],["Homes","home",homes,false],
 		["Groceries","cart",groceries,tab=="food"],["Clothes & gear","bag",clothes,false]]
+	if at_work:links.clear()
+	for entry in [["Friends","chat","people"],["Photos","earth","feed"],["Camera","locate","camera"],["Arcade","play","games"]]:
+		links.append([entry[0],entry[1],apps.open.bind(entry[2]),tab==entry[2]])
 	for i in links.size():
 		var link:Array=links[i]
-		var b:=UI.button(page,Rect2(-315,156+91*i,290,74),link[0],link[2],22)
+		var b:=UI.button(page,Rect2(-315,109+65*i,290,57),link[0],link[2],21)
 		b.alignment=HORIZONTAL_ALIGNMENT_LEFT
 		var fg:Color=INK if link[3] else PAPER
 		UI.skin(b,mint if link[3] else Color("1e4250"),Color.TRANSPARENT,Color("bff7e9") if link[3] else Color("28596a"),18)
@@ -108,12 +121,13 @@ func navigator() -> void:
 			b.get_theme_stylebox(mode).content_margin_left=73
 		for key in ["font_color","font_hover_color","font_pressed_color","font_focus_color"]:
 			b.add_theme_color_override(key,fg)
-		UI.mark(b,link[1],20,21,32,fg if link[3] else mint)
+		UI.mark(b,link[1],20,13,31,fg if link[3] else mint)
+	if at_work:
+		UI.text(page,Rect2(-304,638,272,76),"On shift\nP   Put phone away",19,mint,720)
 	if supplies:
-		UI.block(page,Rect2(-303,567,260,2),Color("36616b"))
-		UI.text(page,Rect2(-302,602,273,36),"Available cash",19,mint,720)
-		UI.text(page,Rect2(-303,642,282,58),UI.money(supplies.cash),31,PAPER,820)
-		if supplies.discount:UI.text(page,Rect2(-302,704,273,36),"%d%% off local orders"%supplies.discount,17,mint,670)
+		UI.block(page,Rect2(-303,641,260,2),Color("36616b"))
+		UI.text(page,Rect2(-303,652,282,54),UI.money(supplies.cash),31,PAPER,820)
+		UI.text(page,Rect2(-302,708,273,36),"%d%% off local orders"%supplies.discount if supplies.discount else "Available cash",17,mint,670)
 	phone.refresh()
 
 func shell() -> void:
@@ -124,6 +138,7 @@ func shell() -> void:
 	UI.place(bounds,page,Rect2(340,0,980,772) if phone else Rect2(310,64,980,772))
 	page.add_theme_stylebox_override("panel",UI.box(PAPER,INK,0 if phone else 6 if channel=="paper" else 28))
 	var title:String={"door":"Help wanted","paper":"The District Daily","phone":"Groceries" if tab=="food" else "Local jobs","desk":"Home office"}[channel]
+	title={"people":"Friends & players","feed":"Friends’ photos","camera":"Camera","games":"Pocket arcade"}.get(tab,title)
 	UI.text(page,Rect2(48,25,735,62),title,44,INK,850,HORIZONTAL_ALIGNMENT_LEFT,true)
 	action(page,Rect2(814,34,122,46),"Close",close)
 	UI.block(page,Rect2(44,98,892,3),INK)
@@ -132,7 +147,7 @@ func shell() -> void:
 		UI.text(page,Rect2(48,119,860,45),employer.name,26,GREEN,780)
 	elif phone:
 		navigator()
-		UI.text(page,Rect2(48,115,865,49),"Stock your kitchen" if tab=="food" else "Now hiring",23,GREEN,780)
+		if tab in ["jobs","food"]:UI.text(page,Rect2(48,115,865,49),"Stock your kitchen" if tab=="food" else "Now hiring",23,GREEN,780)
 	else:
 		action(page,Rect2(44,119,102,50),"Jobs",jobs,tab=="jobs")
 		action(page,Rect2(156,119,109,50),"Homes",homes)

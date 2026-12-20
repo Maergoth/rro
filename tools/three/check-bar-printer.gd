@@ -238,23 +238,29 @@ func run() -> void:
 	latest_snapshot.tasks=[{"id":"pickup","label":"Pick up","activityId":"server-delivery-seat-match","challengeKind":"tray","partyId":"group",
 		"context":{"barWell":"pro","drinkOnly":true,"drinkLabel":"Latte","barGlass":"A"},"phaseIndex":0}]
 	update()
-	assert(not paper.visible and not plain.get_node("Receipt").visible and not printer.rows and pro.get_node("Pickup1").visible)
+	assert(paper.visible and plain.get_node("Receipt").visible and printer.count==1 and pro.get_node("Pickup1").visible)
 	var stale:=latest_snapshot.duplicate(true)
 	stale.serverTime-=700
 	stale.bar.tickets.append(hot)
 	iso.bar_art.sync(iso,stale)
-	assert(not paper.visible and not printer.rows)
+	assert(paper.visible and printer.count==1)
 	aim("pro",pro.get_node("Pickup1").position,Vector3(0,1.61,-.96))
 	click()
 	assert(hud.actions.size()==1 and "Latte" in hud.actions[0].text)
 	hud.actions[0].pressed.emit()
 	assert(pickup=="pickup")
+	bar.ready.clear()
+	update()
+	assert(not paper.visible and not plain.get_node("Receipt").visible and not printer.rows)
 	bar.tickets=[hot]
 	update()
 	assert(paper.visible and not sound.last_fx.has("room/bar_print"))
 	latest_snapshot.shift.state="closed"
 	update()
 	assert(not paper.visible and not screen.visible)
+	# Let the audio mixer release the sampled printer cue before teardown.
+	for source in sound.room_sources:
+		if is_instance_valid(source):source.stop()
 	await create_timer(.44).timeout
 	current_floor.queue_free()
 	sound.queue_free()

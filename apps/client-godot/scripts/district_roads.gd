@@ -13,13 +13,24 @@ var graph:AStar2D
 var stride:=0
 
 func setup(region:String,extent:Vector2,places:Array) -> void:
+	prepare(region,extent,places)
+	install()
+
+# Resolve the whole CPU mask on a detached road map. The caller attaches
+# the texture once, on the same thread as the street shader.
+func prepare(region:String,extent:Vector2,places:Array) -> void:
 	rows=GRID.REGIONS.get(region,[])
 	cells=Vector2i((extent/BLOCK).round())
 	stride=cells.x+1
 	mask=null
-	refresh(places)
+	resolve_cells(places)
 
 func refresh(places:Array) -> bool:
+	if not resolve_cells(places):return false
+	install()
+	return true
+
+func resolve_cells(places:Array) -> bool:
 	var lots:={}
 	for place in places:lots[Vector2i((Vector2(place.x,place.z)/BLOCK).floor())]=true
 	if mask and lots==protected:return false
@@ -30,10 +41,13 @@ func refresh(places:Array) -> bool:
 	for y in cells.y:
 		for x in cells.x:
 			zones[y*cells.x+x]=maxi(0,KINDS.find(at(Vector2i(x,y))))
+	return true
+
+func install() -> void:
+	if cells.x<=0 or cells.y<=0:return
 	var image:=Image.create_from_data(cells.x,cells.y,false,Image.FORMAT_R8,zones)
 	if mask:mask.update(image)
 	else:mask=ImageTexture.create_from_image(image)
-	return true
 
 func at(k:Vector2i) -> String:
 	if k.x<0 or k.y<0 or k.x>=cells.x or k.y>=cells.y or k.y>=rows.size() or k.x>=rows[k.y].length():return "."

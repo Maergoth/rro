@@ -147,7 +147,7 @@ func create(i: int) -> bool:
 	var b=game.car_picker.street
 	var d=b.dealer
 	if not d.first_visit or d.menu_open() or d.ledger.cash!=budget or d.offers.size()!=6:return fail("Wrong first-visit lot, offers or cash")
-	if d.offer(0).priceCents!=400000 or d.offer(1).priceCents!=500000:return fail("Expected the budget cars in A1 and A2")
+	if d.offer(0).priceCents!=40_000 or d.offer(1).priceCents!=50_000:return fail("Expected the budget cars in A1 and A2")
 	if game.bootstrap.character.training.starter or game.bootstrap.character.styleShop.pending:return fail("Character should already be saved")
 	spent+=fee
 	if not await roster_count(i+1):return false
@@ -221,6 +221,27 @@ func discard_new() -> bool:
 	if not await roster_count(2):return false
 	return await open_list()
 
+func sign_in(create_account:bool,old_server:=false)->bool:
+	if not await wait_for(func():return is_instance_valid(game.status_label),"sign-in form"):return false
+	var form=game.status_label.get_parent()
+	var fields:={}
+	for widget in form.get_children():
+		if widget is LineEdit:fields[widget.placeholder_text]=widget
+	if fields.size()!=5:return fail("Unexpected account fields")
+	var original:String=game.api.server_url
+	if old_server:game.api.server_url=OS.get_environment("RRO_TEST_OLD_URL")
+	fields["New username" if create_account else "Username or email"].text="RiverCrew"
+	if create_account:fields.Email.text="river@example.invalid"
+	var secret:LineEdit=fields["Password (6+ characters)" if create_account else "Password"]
+	secret.text="Isolated-test-2026"
+	secret.text_submitted.emit(secret.text)
+	if not secret.text.is_empty():return fail("Password left in the form")
+	if old_server:
+		if not await wait_for(func():return game.status_label.text.contains("update and restart"),"legacy server message"):return false
+		game.api.server_url=original
+		return true
+	return await wait_for(func():return not game.api.session_token.is_empty(),"account accepted")
+
 func run() -> void:
 	game=load("res://scripts/main.gd").new()
 	root.add_child(game)
@@ -231,8 +252,22 @@ func run() -> void:
 	game.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	if not await wait_for(func():return is_instance_valid(game.title_screen),"launch"):return
 	game.title_screen.play.pressed.emit()
+	var accounts:=OS.has_environment("RRO_TEST_OLD_URL") and "--accounts" in OS.get_cmdline_user_args()
+	if accounts:
+		if not await sign_in(true,true) or not await sign_in(true):return
+		if not await wait_for(func():return is_instance_valid(game.current_editor),"first creator"):return
+		game.api.session_token=""
+		game.show_login()
+		if not await sign_in(false):return
+		if not await wait_for(func():return is_instance_valid(game.current_editor),"unfinished character"):return
 	for i in NAMES.size():
 		if not await create(i):return
+		if accounts and i==0:
+			game.api.session_token=""
+			game.show_login()
+			if not await sign_in(false):return
+			if not await wait_for(func():return is_instance_valid(game.roster) and game.roster.cards.size()==1,"returning character list"):return
+			print("Account flow passed. Legacy response, sign-up, unfinished creator and completed roster.")
 		if i==1 and not await discard_new():return
 	if game.roster.create.disabled or reply.cashCents<ADDITIONAL_FEE:fail("Remaining shared cash should cover another character");return
 	await process_frame

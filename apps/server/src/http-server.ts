@@ -4,13 +4,14 @@ import { generatePlots } from "./plots.js";
 import { characterAttributes, roleFit } from "./attributes.js";
 import { depart } from "./parking.js";
 import {commute} from "./commute.js";
-import {sharedRide} from "./shared-ride.js";
-import {leaveStreet,streetPresence} from "./street-presence.js";
+import {sharedRide,rideNotice,withdrawRide} from "./shared-ride.js";
+import {leaveStreet,streetPresence,returnLocation} from "./street-presence.js";
 import {exterior} from "./exterior.js";
 import { garage, supplier } from "./supplier.js";
 import {companyComputer,computerPermissions} from "./company-computer.js";
 import { creatorPatch } from "./creator.js";
 import {closet} from "./closet.js";
+import {oncePerOrder} from "./commerce.js";
 import {buyStartingCar,requireStartingCar,startingCar,previewCars,previewNewCars,setupFee,CHARACTER_CREATION_CENTS} from "./starting-car.js";
 import {checkout, draftRevision, finishMove, nextLineupSeed, startMove} from "./character-checkout.js";
 import {assertCanShop, assertStyleOwnership, changeStyle, styleShop} from "./style-shop.js";
@@ -85,11 +86,14 @@ function bearer(req: IncomingMessage): string {
 
 import {training,train} from "./training.js";
 import {household,hasPhone} from "./household.js";
+import {phone} from "./phone.js";
 import {changeHousing,housing,housingOptions,housingSummary} from "./housing.js";
 import {Parlor} from "./parlor.js";
 import {accessibleHomes,visitDirectory,homeVisit} from "./home-visits.js";
 import {characterLook} from "./character-look.js";
-import {skillWeb,specialize} from "./mastery.js";
+import {maxLevel,skillWeb,specialize} from "./mastery.js";
+import {bonusHistory} from "./service-bonus.js";
+import {diningBuff} from "./dining-xp.js";
 import {getCrew,manageCrew} from "./crew.js";
 import {npcStaffSettings,setNpcStaff} from "./npc-staff.js";
 import {lastPay,setWages,wageSettings} from "./payroll.js";
@@ -99,7 +103,7 @@ function roster(db:Database,registry:ContentRegistry,account:AuthenticatedAccoun
   const characters=db.prepare("SELECT * FROM characters WHERE account_id=? AND retired_period IS NULL ORDER BY created_at,rowid").all(account.id)
     .map(row=>{
       const id=String(row.id),roleId=String(row.active_role_id);
-      return {id,name:row.name,level:row.level,xp:row.xp,roleId,activeRoleId:roleId,
+      return {id,name:row.name,level:row.level,xp:row.xp,skillPoints:row.skill_points,roleId,activeRoleId:roleId,
         streak,balance,sharedCents:accountCents,cashCents:accountCents,
         appearance:characterLook(row,styleShop(db,id,roleId,false).equipped),
         upkeepCents:personalCosts(db,registry,id).totalCents,
@@ -123,6 +127,9 @@ function characterPayload(db: Database, registry: ContentRegistry, account: Auth
     id: character.id,
     name: character.name,
     level: character.level,
+    levelCap:maxLevel(registry),
+    dailyBonuses:bonusHistory(db,account.characterId),
+    diningBonus:diningBuff(db,account.characterId,Date.now()),
     xp: character.xp,
     ...funds,
     reputation: character.reputation,
@@ -175,7 +182,7 @@ function updateAppearance(db: Database, registry: ContentRegistry, account: Auth
 
 export function createHttpServer(db: Database, registry: ContentRegistry, live: LiveService, localControl?: { token: string; shutdown: () => void },
   rehearsal?: (account:AuthenticatedAccount,body:Record<string,unknown>)=>unknown) {
-  const parlor=new Parlor(db);
+  const parlor=new Parlor(db,registry.startingCashCents);
   const localPlayers=new LocalPlayers(db,live);
   const notices=new WorldNotices(live,localControl?.shutdown);
   return createServer(async (req, res) => {
@@ -213,6 +220,7 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
         for (const p of db.prepare("SELECT service_shift_id FROM shift_presences WHERE character_id=? AND left_at IS NULL").all(leaving.characterId))
           live.leave(leaving,String(p.service_shift_id));
         leaveStreet(db,leaving.characterId);
+        withdrawRide(db,leaving.characterId);
         logout(db, bearer(req));
         return send(res, 200, { ok: true });
       }
@@ -236,6 +244,7 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
       if(method==="GET" && url.pathname==="/v1/character/notepad")return send(res,200,readNotepad(db,account.characterId));
       if(method==="PUT" && url.pathname==="/v1/character/notepad")return send(res,200,saveNotepad(db,account.characterId,await readBody(req)));
       if(method==="GET" && url.pathname==="/v1/characters")return send(res,200,roster(db,registry,account));
+      if(method==="POST" && url.pathname==="/v1/character/phone")return send(res,200,phone(db,account.characterId,await readBody(req)));
       if(method==="POST" && url.pathname==="/v1/characters/delete"){
         const selected=retireCharacter(db,account,bearer(req),await readBody(req));
         return send(res,200,roster(db,registry,selected));
@@ -288,7 +297,10 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
       if(method==="POST" && url.pathname==="/v1/commute"){
         const body=await readBody(req);
         if(body.action==="ride")return send(res,200,sharedRide(db,account.characterId,sessionId,body));
-        if(body.action==="presence")return send(res,200,streetPresence(db,account.characterId,body));
+        if(body.action==="presence"){
+          const presence=streetPresence(db,account.characterId,body,Date.now(),sessionId);
+          return send(res,200,{...presence,ride:body.seat===true&&!body.leave?rideNotice(db,account.characterId,sessionId):undefined});
+        }
         return send(res,200,commute(db,account.characterId,body));
       }
       if(url.pathname==="/v1/crew"){
@@ -337,6 +349,7 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
         return send(res, 200, { protocol: "rro.v1", account, housing:housingSummary(db,account.characterId), worldShop:worldShop(db,registry,account), lootOffers:offers, loot:offers[0]??null, career:careerStatus(db,account.characterId),opening:ownedRestaurants.length?schedule(db,String(ownedRestaurants[0]!.id)):null,character: characterPayload(db, registry, account), inventory: getInventoryState(db, account), content: registry.content, plots:generatePlots(account.characterId), contentManifest: registry.manifest, world: live.listWorld(), ownedRestaurants, employment,
           housingOptions:housingOptions(db),homeInvites:accessibleHomes(db,account.characterId).filter(h=>h.access==="invite").length,
           lastShiftReport:lastShiftReport(db,account.characterId),
+          returnLocation:returnLocation(db,account.characterId),
           employerClosure:employment ? null : employerClosure(db,account.characterId), realtimePath: "/v1/realtime" });
       }
       if (method === "POST" && url.pathname === "/v1/character/household") {
@@ -352,7 +365,8 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
         return send(res,200,await companyComputer(db,registry,live,account,sessionId,await readBody(req)));
       if(method==="POST" && url.pathname==="/v1/restaurant/supplier"){
         const input=await readBody(req),permissions=computerPermissions(db,registry,String(input.restaurantId),account,sessionId);
-        return send(res,200,supplier(db,registry,account,input,Date.now(),permissions));
+        const order=()=>supplier(db,registry,account,input,Date.now(),permissions);
+        return send(res,200,input.action==="view"?order():oncePerOrder(db,account.id,input,order));
       }
       if (method === "PATCH" && url.pathname === "/v1/character/appearance") return send(res, 200, updateAppearance(db, registry, account, await readBody(req)));
       if (method === "POST" && url.pathname === "/v1/character/skills/unlock") {
@@ -360,18 +374,24 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
       }
       if (method === "POST" && url.pathname === "/v1/shift/training")
         return send(res,200,live.declareTraining(account,await readBody(req)));
-      if (method === "POST" && url.pathname === "/v1/shift/closet")
-        return send(res,200,closet(db,registry,account.characterId,await readBody(req)));
+      if (method === "POST" && url.pathname === "/v1/shift/closet"){
+        const input=await readBody(req),apply=()=>closet(db,registry,account.characterId,input);
+        return send(res,200,input.action==="buy"?oncePerOrder(db,account.id,input,apply):apply());
+      }
       if (method === "GET" && url.pathname === "/v1/character/inventory") return send(res, 200, getInventoryState(db, account));
       if (method === "GET" && url.pathname === "/v1/character/inventory/catalog") return send(res, 200, getInventoryCatalog(db, registry, account));
       if (method === "POST" && ["/v1/character/inventory/purchase","/v1/character/inventory/equip"].includes(url.pathname)) {
         const input=await readBody(req);
         assertCanShop(db,account.characterId);
-        if (url.pathname.endsWith("/purchase")) return send(res, 201, purchaseInventoryItem(db, registry, account, input));
+        if (url.pathname.endsWith("/purchase")) return send(res, 201, oncePerOrder(db,account.id,input,
+          ()=>purchaseInventoryItem(db, registry, account, input)));
         return send(res, 200, equipInventoryItem(db, registry, account, input));
       }
       if (method === "POST" && url.pathname === "/v1/character/inventory/unequip") return send(res, 200, unequipInventoryItem(db, registry, account, await readBody(req)));
-      if (method === "POST" && url.pathname === "/v1/character/inventory/use") return send(res, 200, useInventoryItem(db, registry, account, await readBody(req)));
+      if (method === "POST" && url.pathname === "/v1/character/inventory/use") {
+        const input=await readBody(req);
+        return send(res,200,oncePerOrder(db,account.id,input,()=>useInventoryItem(db,registry,account,input)));
+      }
       if (method === "POST" && url.pathname === "/v1/character/set-region") {
         const body = await readBody(req);
         const regionId = String(body.regionId ?? "");

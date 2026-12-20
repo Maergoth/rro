@@ -107,6 +107,11 @@ func _receipt(party:String,bill:Dictionary,settle:String) -> void:
 		caption.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 		_action(heading,"Items" if by_seat else "By seat",_toggle_shares)
 	else:_line(strip,title,Color("197365"),15,302)
+	if bill.has("requestedChecks"):
+		_line(strip,"Requested checks",Color("197365"),15,302)
+		for group in bill.requestedChecks:
+			var places:="Seat %d"%group.from if group.from==group.to else "Seats %d–%d"%[group.from,group.to]
+			_line(strip,"%s     $%.2f"%[places,int(group.cents)/100.],ink,15,302)
 	if by_seat:
 		for index in seats.size():
 			_line(strip,"Seat %d     $%.2f"%[index+1,int(seats[index])/100.],ink,16,302)

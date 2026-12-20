@@ -6,7 +6,224 @@ import {loadContent} from "../dist/server/content.js";
 import {createDatabase} from "../dist/server/database.js";
 import {LiveService} from "../dist/server/live-service.js";
 import {checkCents} from "../dist/server/server-tips.js";
-import {diningHandoff,ORDER_WINDOW_MS} from "../dist/server/dining-visit.js";
+import {approachVisitors,diningHandoff,ORDER_WINDOW_MS} from "../dist/server/dining-visit.js";
+import {paymentContext} from "../dist/server/pos-checks.js";
+import {resolveShortage,routeBarRound} from "../dist/server/bar-service.js";
+import {barRecipe,inventory} from "../dist/server/bar-stock.js";
+import {getLayout} from "../dist/server/layout-service.js";
+import {markWorkPoints} from "../dist/server/floor-work.js";
+
+test("an interrupted invitation and an old client cannot take over a new table or repeat another seat's charge",t=>{
+  const {live,db,shift,account,view,peer,second,rejoin,action,act,pair,waiter,advance,partyId}=share(t);
+  const guest=db.prepare("SELECT * FROM service_tasks WHERE party_id=? AND state='open'").get(peer().partyId);
+  db.prepare("UPDATE service_tasks SET state='completed',completed_at=? WHERE id=?").run(Date.now(),guest.id);
+  live.finishTask(guest,content.activityById.get(guest.activity_id),null,92);
+  action(second,"invite");
+  live.leave(second,shift,false);
+  assert.equal(view().invitation,undefined);
+  rejoin();
+  action(second,"cancel");
+  pair();waiter();
+  for(const type of ["guest.reorder","guest.challenge"])
+    assert.throws(()=>act(second,type,{partyId}),/menu/);
+  const before=peer().balance;
+  act(second,"guest.course",{partyId,revision:peer().revision,course:"drink",id:"orange",seat:1});
+  assert.equal(view().lines.length,0);
+  live.leave(second,shift);
+  assert.equal(db.prepare("SELECT cash_cents FROM characters WHERE id=?").get(second.characterId).cash_cents,before);
+  assert.equal(view().stage,"drink");
+  waiter();
+  const {revision}=view();
+  act(account,"guest.course",{partyId,revision,course:"drink",id:"berry"});
+  assert.equal(advance(),"server-contextual-greeting");
+  assert.equal(advance(),"server-beverage-discovery");
+  assert.equal(advance(),"server-delivery-seat-match");
+  assert.equal(view().lines[0].delivered,true);
+});
+
+function share(t){
+  const context=table(t);
+  const {live,db,account,shift,partyId,view,advance}=context;
+  const others=name=>{
+    const {account:guest}=signup(db,content,{username:name,displayName:name,email:name+"@example.invalid",password:randomUUID()});
+    db.prepare("INSERT INTO employments(id,character_id,restaurant_id,region_id,role_id,hired_at) VALUES(?,?,?,?,?,?)")
+      .run(randomUUID(),guest.characterId,live.listRestaurants(region).find(r=>r.isNpc).id,region,"server",Date.now());
+    return guest;
+  };
+  const second=others("Second");
+  advance();
+  const rejoin=()=>live.join(second,shift,{kind:"guest",partySize:1});
+  const old=rejoin().partyId;
+  const peer=()=>live.view(live.snapshot(shift),second.characterId).visit;
+  const act=(who,type,payload,id=randomUUID())=>live.handleCommand(who,{id,type,shiftId:shift,payload});
+  const action=(who,action,extra={})=>{
+    const v=who===account?view():peer();
+    return act(who,"guest.table",{partyId:v.partyId,id:v.invitation?.id,characterId:v.invitation?.characterId,action,...extra});
+  };
+  const pair=()=>{
+    assert.equal(view().invitation?.characterId,second.characterId);
+    action(account,"invite");
+    assert.equal(peer().invitation.incoming,true);
+    assert.equal(action(second,"accept").partyId,partyId);
+    assert.equal(view().seat,1);
+    assert.equal(peer().seat,2);
+  };
+  const waiter=()=>{
+    for(let i=0;i<80&&!view().takingOrder;i++)t.mock.timers.tick(1000);
+    assert.ok(view().takingOrder,"waiter at physical table");
+  };
+  const simultaneous=(a,b)=>{
+    const revision=view().revision;
+    assert.equal(peer().revision,revision);
+    const packets=[second,account].map((who,i)=>({account:who,commands:[{id:randomUUID(),issuedAt:Date.now()-i*180,
+      type:"guest.course",shiftId:shift,payload:{...(i?a:b),partyId,revision}}]}));
+    const replies=live.resolveFrame(shift,packets);
+    for(const [r] of replies)assert.ok(!r.error,r.error);
+    return {packets,replies};
+  };
+  return {...context,second,rejoin,old,others,peer,act,action,pair,waiter,simultaneous};
+}
+
+test("sharing a physical table requires consent before ordering and preserves the visitor limit and original deadline",t=>{
+  const {view,peer,others,shift,live,account,second,action,act,pair,old,db,partyId}=share(t);
+  assert.throws(()=>live.join(others("Third"),shift,{kind:"guest",partySize:1}),/Both visiting/);
+  assert.throws(()=>action(account,"accept"),/invitation/);
+  action(account,"invite");
+  const stale=peer().invitation.id;
+  assert.throws(()=>action(account,"accept"),/invited/);
+  action(second,"decline");
+  assert.throws(()=>action(second,"accept",{id:stale}),/orders|invitation/);
+  action(account,"invite");
+  action(account,"cancel");
+  action(account,"invite");
+  t.mock.timers.tick(60001);
+  assert.equal(peer().invitation,undefined);
+  pair();
+  assert.equal(view().tableObjectId,peer().tableObjectId);
+  assert.equal(view().admittedAt,peer().admittedAt);
+  assert.equal(db.prepare("SELECT stage FROM dining_visits WHERE party_id=?").get(old).stage,"closed");
+  assert.throws(()=>act(second,"guest.course",{partyId:old,revision:0,course:"check"}),/changed/);
+  assert.throws(()=>act(second,"move",{x:0,y:0}),/at your table/);
+  db.prepare("UPDATE parties SET created_at=? WHERE id=?").run(Date.now()-3600001,partyId);
+  live.expireVisits(Date.now(),shift);
+  assert.equal(view().stage,"closed");
+  assert.equal(peer().stage,"closed");
+  assert.equal(db.prepare("SELECT count(*) n FROM shift_presences WHERE service_shift_id=? AND left_at IS NULL AND kind='guest'").get(shift).n,0);
+});
+
+test("two private menus release one order round, private sips, simultaneous seat checks and replay-safe settlement",t=>{
+  const {db,live,shift,account,second,view,peer,pair,waiter,simultaneous,advance,rejoin,act,partyId}=share(t);
+  pair();waiter();
+  const prior=[view().balance,peer().balance];
+  const {packets,replies}=simultaneous({course:"drink",id:"berry"},{course:"drink",id:"orange"});
+  assert.equal(view().balance,prior[0]-600);
+  assert.equal(peer().balance,prior[1]-400);
+  assert.deepEqual(peer().lines.map(l=>l.id),["orange"]);
+  assert.deepEqual(view().lines.map(l=>l.id),["berry"]);
+  const stale={...packets[0].commands[0],id:randomUUID()};
+  assert.ok(live.resolveFrame(shift,[{account:second,commands:[stale]}])[0][0].error);
+  live.leave(second,shift,false);
+  assert.equal(rejoin().partyId,partyId);
+  assert.deepEqual(live.resolveFrame(shift,packets),replies);
+  assert.equal(advance(),"server-contextual-greeting");
+  assert.equal(advance(),"server-beverage-discovery");
+  assert.equal(advance(),"server-beverage-discovery");
+  assert.equal(advance(),"server-delivery-seat-match");
+  assert.equal(view().lines[0].delivered,true);
+  assert.equal(peer().lines[0].delivered,false);
+  assert.equal(advance(),"server-delivery-seat-match");
+  assert.equal(peer().lines[0].delivered,true);
+  assert.equal(act(second,"guest.sip",peer().sip).drank,true);
+  assert.equal(view().sip.sips,0);
+  assert.equal(peer().sip.sips,1);
+  waiter();
+  const checks=simultaneous({course:"check"},{course:"check"});
+  assert.deepEqual(paymentContext(db,partyId).checkSeatCents,[600,400]);
+  live.leave(account,shift,false);
+  assert.equal(advance(),"server-split-payment");
+  assert.equal(peer().stage,"paid");
+  assert.equal(view().stage,"paid");
+  assert.equal(live.join(account,shift,{kind:"guest",partySize:1}).partyId,partyId);
+  assert.deepEqual(live.resolveFrame(shift,checks.packets),checks.replies);
+  assert.deepEqual([view().balance,peer().balance],[prior[0]-600,prior[1]-400]);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM ledger_entries WHERE reference_id=? AND category='meal-order'").get(partyId).n,2);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM service_tasks WHERE party_id=? AND activity_id='server-split-payment'").get(partyId).n,1);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM dining_rewards WHERE party=?").get(partyId).n,0);
+});
+
+for(const action of ["refund","substitute"])test("the final shortage at a shared table updates only its payer · "+action,t=>{
+  const {db,live,shift,view,peer,pair,waiter,simultaneous,advance,partyId}=share(t);
+  pair();waiter();
+  const prior=[view().balance,peer().balance];
+  simultaneous({course:"drink",id:"berry"},{course:"drink",id:"orange"});
+  advance();
+  const house=db.prepare("SELECT restaurant_id FROM service_shifts WHERE id=?").get(shift).restaurant_id;
+  const source=db.prepare(`SELECT * FROM service_tasks WHERE party_id=? AND state='open'
+    AND activity_id='server-beverage-discovery' AND json_extract(context_json,'$.drinkSeats[0]')=2`).get(partyId);
+  assert.ok(source);
+  const ctx=JSON.parse(source.context_json);
+  routeBarRound(db,shift,partyId,source.id,ctx,barRecipe("orange"),Date.now());
+  const glass=db.prepare("SELECT id FROM bar_glasses WHERE source=?").get(source.id);
+  inventory(db,house,Date.now());
+  db.prepare("UPDATE bar_stock SET loaded=0,reserve=0,incoming=1000,arrives_at=? WHERE restaurant_id=? AND item=?")
+    .run(Date.now()+20_000,house,barRecipe("orange").ingredients[0].id);
+  const layout=getLayout(db,content,house,false);
+  markWorkPoints(layout,content);
+  const pos=layout.interactionPoints[view().tableObjectId][0];
+  const remedy=()=>resolveShortage(db,content,layout,{service_shift_id:shift,position_x:pos.x,position_y:pos.y},house,
+    {ticketId:glass.id,partyId,original:"orange",action,drinkId:"mocha"},Date.now());
+  // The other glass is already on the table when the last ticket is voided.
+  db.prepare("UPDATE service_tasks SET state='claimed' WHERE id=?").run(source.id);
+  advance();advance();
+  db.prepare("UPDATE service_tasks SET state='open' WHERE id=?").run(source.id);
+  const {finished}=remedy();
+  assert.throws(remedy,/changed/);
+  if(action==="refund"){
+    assert.ok(finished);
+    live.resumeBar(finished,JSON.parse(finished.context_json));
+    assert.equal(peer().lines[0].refunded,true);
+    assert.equal(peer().lines[0].delivered,false);
+    assert.equal(peer().sip,undefined);
+    assert.equal(peer().total,0);
+    assert.equal(peer().balance,prior[1]);
+    assert.equal(db.prepare("SELECT COUNT(*) n FROM ledger_entries WHERE reference_id=? AND category='meal-refund'").get(partyId).n,1);
+  }else{
+    assert.equal(finished,undefined);
+    assert.equal(peer().lines[0].id,"mocha");
+    assert.equal(peer().lines[0].temperature,"hot");
+    assert.equal(peer().balance,prior[1]-400);
+    assert.equal(peer().total,400);
+    db.prepare("UPDATE service_tasks SET state='completed' WHERE id=?").run(source.id);
+    live.resumeBar(source,ctx);
+    assert.equal(peer().lines[0].delivered,true);
+  }
+  assert.equal(view().lines[0].delivered,true);
+  assert.equal(view().balance,prior[0]-600);
+  assert.equal(view().stage,"starter");
+  assert.equal(peer().stage,"starter");
+});
+
+test("a companion's disconnect, absence and intentional exit never double charge or strand another diner",t=>{
+  const {live,shift,view,peer,account,second,rejoin,act,pair,waiter,advance,partyId}=share(t);
+  pair();waiter();
+  const initial=view(),other=peer();
+  const pick={course:"drink",id:"berry",revision:initial.revision,partyId};
+  act(account,"guest.course",pick);
+  assert.throws(()=>act(account,"guest.course",{...pick,seat:2}),/already/);
+  assert.equal(view().waitingForOthers,true);
+  live.leave(second,shift,false);
+  t.mock.timers.tick(90001);
+  live.automaticOrders(shift,Date.now());
+  assert.equal(rejoin().partyId,partyId);
+  assert.equal(peer().stage,"settling");
+  assert.equal(peer().balance,other.balance);
+  assert.equal(advance(),"server-contextual-greeting");
+  assert.equal(advance(),"server-beverage-discovery");
+  assert.equal(advance(),"server-delivery-seat-match");
+  live.leave(second,shift);
+  assert.equal(view().stage,"starter");
+  assert.equal(view().balance,initial.balance-600);
+});
 
 test("clicks eat only delivered portions, once per cooldown, across reconnections",t=>{
   const {db,account,shift,partyId,live,view,advance,join}=table(t);
@@ -32,6 +249,30 @@ test("clicks eat only delivered portions, once per cooldown, across reconnection
   assert.equal(view().revision,first.revision);
   assert.equal(view().total,first.total);
   assert.equal(view().plate.bites,8);
+});
+
+test("an assigned bartender can greet a visitor and a busy human gets 90 seconds before initial relief",t=>{
+  const {db,shift,partyId,advance}=table(t);
+  advance();
+  const {account}=signup(db,content,{username:"Crew",displayName:"Crew",email:"crew@example.invalid",password:randomUUID()});
+  const assign=db.prepare(`INSERT INTO host_rotation(party_id,shift_id,server_id) VALUES(?,?,?)
+    ON CONFLICT(party_id) DO UPDATE SET server_id=excluded.server_id,greeter_id=NULL`);
+  const offer=()=>{
+    const crew=["server","bartender"].map(roleId=>({id:roleId,staffing:"npc",npc:{roleId}}));
+    approachVisitors(db,shift,crew);
+    return crew.filter(s=>s.npc.visitOrder).map(s=>s.id);
+  };
+  assign.run(partyId,shift,"npc/bartender");
+  assert.deepEqual(offer(),["bartender"]);
+  db.prepare("UPDATE duty_slots SET occupant_character_id=? WHERE service_shift_id=? AND role_id='server' AND slot_index=(SELECT min(slot_index) FROM duty_slots WHERE service_shift_id=? AND role_id='server')").run(account.characterId,shift,shift);
+  assign.run(partyId,shift,account.characterId);
+  assert.deepEqual(offer(),[]);
+  t.mock.timers.tick(89999);
+  assert.deepEqual(offer(),[]);
+  t.mock.timers.tick(1);
+  assert.deepEqual(offer(),["server"]);
+  db.prepare("UPDATE host_rotation SET greeter_id=? WHERE party_id=?").run(account.characterId,partyId);
+  assert.deepEqual(offer(),[],"relief must not poach an already greeted guest");
 });
 
 test("a table signal escalates to a physical response without taking an order or minting a task",t=>{

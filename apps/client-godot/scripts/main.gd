@@ -33,8 +33,8 @@ var title_screen
 var game_menu
 var video_panel
 var notebook: Control
-var notepad_store=preload("res://scripts/notepad_store.gd").new()
-var server_notices=preload("res://scripts/server_notice_overlay.gd").new()
+var notepad_store
+var server_notices
 var quit_waiting_for_notes:=false
 
 var latest_snapshot: Dictionary = {}
@@ -145,6 +145,8 @@ func _ready() -> void:
 	api.recover_missing=missing_employer
 	api.request_failed.connect(func(_msg: String):sound.play_effect("miss"))
 	add_child(api)
+	notepad_store=preload("res://scripts/notepad_store.gd").new()
+	server_notices=preload("res://scripts/server_notice_overlay.gd").new()
 	notepad_store.setup(self)
 	api.add_child(notepad_store)
 	api.add_child(server_notices)
@@ -222,6 +224,7 @@ func admin_check_in() -> void:
 		bootstrap.character.skillPoints=data.get("skillPoints",bootstrap.character.skillPoints)
 		if not data.get("respawn"):return
 		admin_respawn_ack=str(data.respawn)
+		force_residence=true
 		realtime.close()
 		current_shift_id=""
 		current_restaurant_id=""
@@ -567,6 +570,7 @@ var car_picker
 var home_picker
 var open_team_after_home:=false
 var entering_career:=true
+var force_residence:=false
 var car_context:Dictionary={}
 var restaurant_curb:RefCounted
 var current_home_id:=""
@@ -590,7 +594,8 @@ func show_roster() -> void:
 			else:show_status("Couldn’t load characters.")
 			return
 		other_names=[]
-		if listing.characters.size()==1 and listing.characters[0].starter and not listing.characters[0].appearance.get("creator"):
+		if listing.characters.all(func(p):return p.starter and not p.appearance.get("creator")):
+			first_character=true
 			load_bootstrap()
 			return
 		clear_screen()
@@ -665,7 +670,14 @@ func load_bootstrap(new_character:=false, gear: Dictionary={}, world_region:="",
 						return
 		elif entering_career:
 			entering_career=false
-			enter_residence()
+			var location:Dictionary={} if force_residence else data.get("returnLocation",{})
+			force_residence=false
+			if location.get("shiftId"):
+				join_shift(location.shiftId,location.role,str(location.roleId) if location.roleId else "",1,0,
+					func(_error):step_outside(location.siteId,location.regionId),true)
+			elif location.get("kind")=="home":open_address(location.regionId,location.ownerId)
+			elif location.get("kind") in ["street","restaurant"]:step_outside(location.siteId,location.regionId,{},null,true)
+			else:enter_residence()
 		else:
 			show_home()
 			if gear and gear.character==character.id:
@@ -728,11 +740,17 @@ func open_notes() -> void:
 
 func _input(event: InputEvent) -> void:
 	# Handle the shortcut before a focused menu or list can consume it.
-	if not (event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_N):return
+	if not (event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_N,KEY_P]):return
+	if is_instance_valid(directory_view):return
 	if is_instance_valid(game_menu) or is_instance_valid(parlor) or not current_shift_id or presence_kind!="employee" or leaving_shift or is_instance_valid(shift_loading):return
 	if event.get_modifiers_mask():return
 	var focus:=get_viewport().gui_get_focus_owner()
 	if (focus is TextEdit or focus is LineEdit) and focus.editable:return
+	if event.keycode==KEY_P:
+		if not floor_dialog_open() and is_instance_valid(current_floor):
+			get_viewport().set_input_as_handled()
+			shift_phone()
+		return
 	get_viewport().set_input_as_handled()
 	open_notes()
 
@@ -856,14 +874,14 @@ func leave_vehicle() -> void:
 	if not car_context:return
 	step_outside(car_context.originId,car_context.regionId,car_context.parking)
 
-func step_outside(address:String,region:String,parked:={},outside=null) -> void:
+func step_outside(address:String,region:String,parked:={},outside=null,resume:=false) -> void:
 	if current_shift_id:return
 	car_context={}
 	current_home_id=""
 	clear_screen()
 	travel=preload("res://scripts/travel.gd").new()
 	add_child(travel)
-	travel.setup(self,{"regionId":region,"kind":"roam","outside":true,"parked":parked},Callable(),address,outside)
+	travel.setup(self,{"regionId":region,"kind":"roam","outside":true,"parked":parked,"resume":resume},Callable(),address,outside)
 
 func exit_home_to_street(_owner_id:String,region_id:String,site_id:="",outside=null) -> void:
 	step_outside(site_id,region_id,{},outside)
@@ -937,7 +955,7 @@ func show_find_work() -> void:
 
 
 
-func join_shift(shift_id: String, kind: String, role_id: String, party_size:=2, expected_hourly_cents:=0, on_rejection:=Callable()) -> void:
+func join_shift(shift_id: String, kind: String, role_id: String, party_size:=2, expected_hourly_cents:=0, on_rejection:=Callable(), resume:=false) -> void:
 	if joining_shift or is_instance_valid(shift_loading):return
 	if not RestaurantFloor.IsoRoom.available():
 		var message:="The 3D restaurant files are missing. Repair the installation before entering."
@@ -950,6 +968,7 @@ func join_shift(shift_id: String, kind: String, role_id: String, party_size:=2, 
 	shift_start_xp = int(character.get("xp", 0))
 	shift_tasks_completed = 0
 	var request:={"kind": kind, "roleId": role_id, "partySize": party_size}
+	if resume:request.resume=true
 	if kind=="employee" and expected_hourly_cents>0:request.expectedHourlyCents=expected_hourly_cents
 	joining_shift=true
 	api.post_json("/v1/shifts/%s/join" % shift_id, request, func(ok: bool, data: Dictionary, _code: int) -> void:
@@ -1125,8 +1144,11 @@ func refresh_portions(snapshot: Dictionary) -> void:
 	portion_button.text="Prep ahead  ·  %d"%units if units else "Prep ahead"
 	if is_instance_valid(portion_board):portion_board.refresh(snapshot)
 
+func can_train(snapshot:Dictionary) -> bool:
+	return snapshot.get("shift",{}).get("state")=="open" and snapshot.get("trainingTables",[]).any(func(t):return t.characterId==bootstrap.character.id)
+
 func open_staff(training: bool) -> void:
-	if training and latest_snapshot.get("shift",{}).get("state")!="open":return
+	if training and not can_train(latest_snapshot):return
 	if presence_kind!="employee" or current_shift_id=="" or is_instance_valid(staff_hub) or is_instance_valid(activity_window):return
 	send_movement(Vector2.ZERO)
 	current_floor.set_process(false)
@@ -1165,6 +1187,7 @@ func play_parlor(object_id:String,sku:String) -> void:
 	parlor.enter(self,{"shiftId":current_shift_id,"objectId":object_id,"sku":sku})
 
 func _blocking_panel_open() -> bool:
+	if is_instance_valid(directory_view):return true
 	if is_instance_valid(game_menu) or is_instance_valid(parlor):return true
 	if is_instance_valid(shift_loading):return true
 	if is_instance_valid(guest_controls) and guest_controls.dining and guest_controls.card.visible:return true
@@ -1267,7 +1290,7 @@ func show_shift() -> void:
 			staff_button.name=label
 			if label=="Training":
 				training_button=staff_button
-				training_button.disabled=latest_snapshot.shift.state!="open"
+				training_button.visible=can_train(latest_snapshot)
 			staff_button.pressed.connect(open_staff.bind(label=="Training"))
 			strip.add_child(staff_button)
 		strip.add_child(crew_button(current_restaurant_id))
@@ -1438,10 +1461,10 @@ func on_realtime_snapshot(snapshot: Dictionary) -> void:
 	if is_instance_valid(social):social.sync(snapshot)
 	if is_instance_valid(prep_strip):prep_strip.refresh(snapshot)
 	if is_instance_valid(sanitation_button):sanitation_button.refresh(snapshot)
-	if is_instance_valid(training_button):training_button.disabled=snapshot.shift.state!="open"
+	if is_instance_valid(training_button):training_button.visible=can_train(snapshot)
 	if snapshot.shift.state!="open" and is_instance_valid(menu_window) and menu_window is OfficeTerminal:
 		menu_window.close()
-	if snapshot.shift.state!="open" and is_instance_valid(staff_hub) and staff_hub.training_shift:
+	if is_instance_valid(staff_hub) and staff_hub.training_shift and not can_train(snapshot):
 		staff_hub.finish_close()
 	if presence_kind=="employee":sound.warnings(snapshot,bootstrap.character.id)
 	refresh_service_clock()
@@ -1494,10 +1517,15 @@ func on_realtime_snapshot(snapshot: Dictionary) -> void:
 				if is_instance_valid(wallet_label):
 					wallet_label.text="%s  ·  LV %d  ·  $%.2f"%[person.name,person.level,person.cashCents/100.]
 		guest_orders.refresh()
+		if is_instance_valid(guest_controls):guest_controls.sync_table(snapshot.get("visit",{}))
 		Hitches.record(&"guest_orders",sample)
 	Hitches.record(&"activity_panels",panels_start)
 
 func on_command_ack(command_id: String, result: Dictionary) -> void:
+	if result.has("recookChoices") and is_instance_valid(current_floor) and is_instance_valid(current_floor.floor_hud):
+		current_floor.floor_hud.recook_choices(command_id,result)
+	if result.get("keptOnTray"):
+		show_status(str(result.message))
 	if result.get("openDrink"):
 		drink_ticket=result.taskId
 		_open_drink()
@@ -1533,11 +1561,15 @@ func on_command_ack(command_id: String, result: Dictionary) -> void:
 		if is_instance_valid(activity_window) and activity_window.task_id==result.taskId:activity_window.reaction=cut
 	var practicing:bool=is_instance_valid(activity_window) and activity_window.task_id==result.get("taskId") and activity_window.last_seen.get("context",{}).get("practice",false)
 	if is_instance_valid(activity_window):activity_window.acknowledge(command_id,result)
-	if result.has("runId") and result.has("growth") and is_instance_valid(current_task_panel):
+	if result.get("growth") and is_instance_valid(current_task_panel):
 		var growth: Dictionary=result.growth
 		var skill: Dictionary=current_task_panel.primaries.get(growth.node,{})
-		if skill:
-			for key in ["xp","points","rank"]:skill[key]=growth[key]
+		if skill and growth.xp>skill.xp:
+			var spent:=maxi(int(skill.rank-skill.points),int(growth.rank-growth.points))
+			skill.xp=growth.xp
+			skill.rank=growth.rank
+			skill.points=growth.rank-spent
+	if result.has("runId") and result.has("growth") and is_instance_valid(current_task_panel):
 		var discarded:=int(result.get("discarded",0))
 		show_status("%d portions added"%result.get("portions",5-discarded)+("   ·   %d discarded"%discarded if discarded else ""))
 	if result.has("uses") and is_instance_valid(current_task_panel):
@@ -1553,13 +1585,6 @@ func on_command_ack(command_id: String, result: Dictionary) -> void:
 		elif result.get("completed"):sound.play_effect("complete")
 		var grade := "S" if score >= 95 else ("A" if score >= 85 else ("B" if score >= 70 else ("C" if score >= 55 else "F")))
 		if bool(result.get("completed", false)): shift_tasks_completed += 1
-		if result.has("growth") and is_instance_valid(current_task_panel):
-			var g: Dictionary=result.growth
-			var node: Dictionary=current_task_panel.primaries.get(g.node,{})
-			if not node.is_empty():
-				node.xp=g.xp
-				node.points=g.points
-				node.rank=g.rank
 		log_debug("[TASK] Score %d (%s) — %s" % [score, grade, result.get("outcome", "")])
 	elif result.has("message"): show_status(str(result.message))
 	elif result.has("error"):show_status(Feedback.record("WS action",500,result.error))
@@ -1790,11 +1815,24 @@ func open_studio(path: String, garage:=false, loadout:=false) -> void:
 	clear_screen()
 	mount_studio(self,path,garage,loadout)
 
-func read_local(channel:String,resume:Callable,employer:Dictionary={}) -> void:
+func shift_phone() -> void:
+	if not is_instance_valid(current_floor) or leaving_shift or floor_dialog_open():return
+	if not bootstrap.character.get("phone",false):
+		show_status("Buy a phone through the newspaper at home.")
+		return
+	send_movement(Vector2.ZERO)
+	current_floor.visits_blocked=true
+	if is_instance_valid(current_floor.floor_hud):current_floor.floor_hud._unlock()
+	read_local("phone",_put_phone_away,{},current_floor.iso.lens)
+
+func _put_phone_away() -> void:
+	if is_instance_valid(current_floor):current_floor.visits_blocked=_blocking_panel_open()
+
+func read_local(channel:String,resume:Callable,employer:Dictionary={},lens:Camera3D=null) -> void:
 	if is_instance_valid(directory_view):return
 	directory_view=preload("res://scripts/local_directory.gd").new()
 	add_child(directory_view)
-	directory_view.setup(self,channel,resume,employer)
+	directory_view.setup(self,channel,resume,employer,lens)
 
 func mount_studio(parent:Node,path:String,garage:bool,loadout:bool) -> void:
 	var canvas:=preload("res://scripts/studio_canvas.gd").new()
@@ -1883,9 +1921,8 @@ func handle_inventory_action(action: String, payload: Dictionary) -> void:
 	api.post_json(endpoint, payload, accept_inventory_action)
 
 func accept_inventory_action(ok: bool, _data: Dictionary, _code: int) -> void:
-	if ok:
-		show_status("Inventory updated.")
-		refresh_inventory_screen()
+	if ok:show_status("Inventory updated.")
+	if ok or _code==409:refresh_inventory_screen()
 
 func show_character() -> void:
 	show_creator()

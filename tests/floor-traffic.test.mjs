@@ -5,7 +5,7 @@ import {signup} from "../dist/server/auth.js";
 import {loadContent} from "../dist/server/content.js";
 import {createDatabase} from "../dist/server/database.js";
 import {LiveService} from "../dist/server/live-service.js";
-import {walk} from "../dist/server/movement.js";
+import {walk,Movement} from "../dist/server/movement.js";
 import {condition,spend} from "../dist/server/vitals.js";
 import {PREP_MS} from "../dist/server/shift-prep.js";
 
@@ -41,6 +41,36 @@ function traffic(t){
   }
   assert.fail("No clear aisle");
 }
+
+test("movement geometry survives ordinary steps and refreshes on rollbacks, table slides and departures",t=>{
+  const {db,id,owner}=traffic(t);
+  const house=db.prepare("SELECT restaurant_id FROM service_shifts WHERE id=?").get(id).restaurant_id;
+  const worker=db.prepare("SELECT * FROM shift_presences WHERE service_shift_id=? AND character_id=?")
+    .get(id,owner.characterId);
+  const motion=new Movement(db,reg,true);
+  let seq=0;
+  const solids=()=>{
+    const floors=new Map();
+    t.mock.timers.tick(20);
+    motion.apply(worker,house,{seq:++seq,runs:[[0,0,1]]},Date.now(),[],floors);
+    return floors.get(house);
+  };
+  const before=solids();
+  assert.equal(solids(),before);
+  const table=db.prepare("SELECT id,grid_x x,grid_y y FROM object_instances WHERE restaurant_id=? AND definition_id LIKE 'table-%' LIMIT 1").get(house);
+  db.exec("SAVEPOINT arrange");
+  db.prepare("UPDATE object_instances SET grid_x=grid_x+1 WHERE id=?").run(table.id);
+  const moved=solids();
+  assert.notDeepEqual(moved.boxes,before.boxes);
+  db.exec("ROLLBACK TO arrange; RELEASE arrange");
+  assert.deepEqual(solids().boxes,before.boxes);
+  db.prepare("INSERT INTO parties(id,service_shift_id,size,state,service_phase,created_at) VALUES('slid',?,2,'seated','eating',?)")
+    .run(id,Date.now());
+  db.prepare("INSERT INTO party_table_slides(party_id,object_id,x,y) VALUES('slid',?,?,?)").run(table.id,table.x+1,table.y);
+  assert.deepEqual(solids().boxes,moved.boxes);
+  db.prepare("UPDATE parties SET departed_at=? WHERE id='slid'").run(Date.now());
+  assert.deepEqual(solids().boxes,before.boxes);
+});
 
 test("walkers stop without injury, can back out and cannot push a standing employee",t=>{
   const {move,view,x,vitals}=traffic(t);

@@ -177,7 +177,10 @@ func run() -> void:
 	await process_frame
 	assert(not ui.builder and ui.state.home.id=="cottage")
 	ui.rows.estate.pressed.emit()
-	assert(ui.controls.has("manage") and not ui.controls.has("buy"))
+	assert(ui.controls.has("manage") and ui.controls.has("buy") and ui.controls.has("loan"))
+	ui.controls.loan.pressed.emit()
+	assert(ui.prompt and not ui.busy)
+	world.back()
 	ui.controls.manage.pressed.emit()
 	assert(ui.selected=="cottage")
 	ui.controls.sell.pressed.emit()

@@ -59,7 +59,8 @@ export function nextOrderStep(context:Record<string,unknown>, reorderStage:strin
   const {requestSeat,board,servingDetails,orderSide,omitTomato,course,orderedTemperature,servingRequest}=context;
   return {menuId, quantity, unitCents, calledAt, respondBy, answeredAt, reorderStage,...carryMeal(context),
     ...(board?{board}:{}),
-    ...(requestSeat?{requestSeat,servingDetails,orderSide,omitTomato,course,orderedTemperature,servingRequest,tomato:false}:{})};
+    ...(requestSeat?{requestSeat,servingDetails,orderSide,omitTomato,course,orderedTemperature,servingRequest,
+      ...(context.extra?{extra:context.extra,part:context.part}:{}),tomato:context.tomato??false}:{})};
 }
 
 export function answerCall(context:Record<string,unknown>, now:number, due:number) {

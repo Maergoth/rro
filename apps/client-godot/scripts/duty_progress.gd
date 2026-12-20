@@ -31,6 +31,8 @@ var promotion:Dictionary={}
 var cards:ScrollContainer
 var last_status:=0
 var last_tree:=0
+var note:Label
+var pending:=false
 
 func setup(sheet) -> void:
 	host=sheet
@@ -82,7 +84,7 @@ func _build_roles() -> void:
 	UI.place(pane,skills,Rect2(19,144,633,399))
 	skills.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
 	skills.add_child(Control.new())
-	var note:=UI.text(profession,Rect2(8,543,596,89),"Every 100 XP in one tree grants a skill point and a character level. Spend the point between shifts.",17,MID,660)
+	note=UI.text(profession,Rect2(8,543,596,89),"",17,MID,660)
 	note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 
 func _role(id:String) -> void:
@@ -125,7 +127,8 @@ func _progress() -> void:
 		b.get_node("Rail/Progress").size.x=557*amount/100.
 		b.get_node("Rail/Progress").visible=amount>0
 	heading.text="%s    ·    %d skill point%s invested"%[Gear.role(chosen_role),total,"" if total==1 else "s"]
-	last_tree=hash(records)
+	note.text="Level %d / %d   ·   %d flexible points   ·   %d / 1,000 personal XP\nEach rank adds one level. Earn a point for this tree at 100 tree XP or for any tree at 1,000 personal XP."%[host.account_level,host.profile.get("levelCap",0),host.profile.get("skillPoints",0),host.account_xp%1000]
+	last_tree=hash([records,host.profile.get("skillPoints",0)])
 
 func _choose(key:String) -> void:
 	current_tree=records[key]
@@ -146,7 +149,13 @@ func _choose(key:String) -> void:
 		var tile:Panel=host._panel(list,Rect2(0,y,606,98),MINT if perk.level>0 else PAPER,18)
 		UI.text(tile,Rect2(14,5,407,31),perk.label,18,INK,790)
 		var status:="Rank %d / 3"%perk.level if perk.level else ("Untrained" if perk.available else "Locked")
-		UI.text(tile,Rect2(422,5,165,31),status,16,SEA if perk.level>0 else MID,750,RIGHT)
+		if perk.available and perk.level<3 and (current_tree.points>0 or host.profile.get("skillPoints",0)>0):
+			var currency:="tree" if current_tree.points>0 else "flex"
+			var buy:=UI.button(tile,Rect2(402,4,192,34),"Rank %d   ·   1 %s point"%[perk.level+1,currency],_buy.bind(key,perk,current_tree.points<1),15)
+			UI.skin(buy,SEA,SEA,INK,12)
+			for state in ["font_color","font_hover_color","font_pressed_color","font_focus_color"]:buy.add_theme_color_override(state,PAPER)
+			buy.tooltip_text=perk.effect
+		else:UI.text(tile,Rect2(422,5,165,31),status,16,SEA if perk.level>0 else MID,750,RIGHT)
 		var text:=str(perk.get("currentEffect",perk.effect)) if perk.available else "Learn "+str(perk.requires)+" first."
 		var label:=UI.text(tile,Rect2(14,36,572,55),text,16,MID,640)
 		label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
@@ -154,6 +163,45 @@ func _choose(key:String) -> void:
 		y+=105
 	list.custom_minimum_size=Vector2(606,y)
 	skills.scroll_vertical=0
+
+func _buy(key:String,perk:Dictionary,flex:bool) -> void:
+	if pending:return
+	pending=true
+	note.text="Learning "+str(perk.label)+"…"
+	host.game.api.post_json("/v1/character/specialize",{"node":key,"perk":perk.id,"level":perk.level,"useGeneral":flex},func(ok:bool,data:Dictionary,_code:int):
+		pending=false
+		if not ok:
+			note.text=data.get("error",{}).get("message","Could not save that rank. Try again.")
+			return
+		var updates:={}
+		for node in data.web:updates[node.key]=node
+		for node in host.profile.web:
+			if not updates.has(node.key):continue
+			var next:Dictionary=updates[node.key]
+			if node.xp>next.xp:
+				next.points+=node.rank-next.rank
+				next.xp=node.xp
+				next.rank=node.rank
+			node.merge(next,true)
+		host.profile.skillPoints=data.skillPoints
+		host.profile.level=data.get("level",host.profile.level)
+		host.account_level=host.profile.level
+		host._role_text()
+		host.profile.training=data.training
+		var tasks=host.game.current_task_panel
+		if is_instance_valid(tasks):
+			tasks.bar_skills=preload("res://scripts/bar_tickets.gd").skills(host.profile)
+			for role in data.training.roles:tasks.cover_costs[role.id]=role.cover
+			tasks.last_detail=""
+		_redraw()
+		note.text="%s   ·   Rank %d learned\nLevel %d / %d   ·   %d flexible points available"%[perk.label,perk.level+1,host.account_level,host.profile.get("levelCap",0),data.skillPoints])
+
+func _redraw() -> void:
+	_progress()
+	if current_tree and records.has(current_tree.key):
+		var y:=skills.scroll_vertical
+		_choose(current_tree.key)
+		skills.scroll_vertical=y
 
 func _build_results() -> void:
 	var right:Panel=host._panel(performance,Rect2(631,0,655,641),INK,27)
@@ -198,6 +246,10 @@ func _results(state:Dictionary) -> void:
 	if state.get("restedXp",0)>0:growth+="\n%d rested XP remaining"%state.restedXp
 	if left>0:growth+="\nCar   +%d%% character XP for %d min"%[host.game.car_xp.percent,left]
 	_summary_card(list,"Character growth    ·    +%d XP"%maxi(0,host.account_xp-host.game.shift_start_xp),growth)
+	_summary_card(list,"Dining out","Pay for a main at another restaurant outside your household’s businesses and jobs. Earn +5% character XP for an hour, +10% at $25 or +15% at $40. The best meal stacks with work and travel.")
+	_summary_card(list,"Daily restaurant bonus","A completed check qualifies the house for $100 per open hour up to $1,000. Local ratings set the final pool at 75–100%. At midnight your share follows hours worked alongside people and NPCs.")
+	for item in host.profile.get("dailyBonuses",[]):
+		_summary_card(list,"%s   ·   %s"%[item.date,item.name if item.name else "Former workplace"],"Local rank %d of %d   ·   $%.2f pool\n%.1f of %.1f staff hours   ·   $%.2f earned\n$%.2f after household contributions"%[item.place,item.venues,item.pool/100.,item.minutes/60.,item.total_minutes/60.,item.gross/100.,(item.gross-item.contribution)/100.])
 	if promotion:
 		var row:="Promotion earned. You can now choose another job."
 		if not promotion.unlocked:
@@ -222,5 +274,5 @@ func _summary_card(list:Control,title:String,text:String) -> void:
 	list.custom_minimum_size=Vector2(594,y+156)
 
 func refresh(state:Dictionary) -> void:
-	if profession.visible and hash(records)!=last_tree:_progress()
+	if profession.visible and hash([records,host.profile.get("skillPoints",0)])!=last_tree:_redraw()
 	if performance.visible:_results(state)

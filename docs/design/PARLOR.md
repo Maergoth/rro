@@ -5,21 +5,27 @@ The first player to use a cabinet hosts it. Other people nearby can open the sam
 ## Starting a match
 
 * Choose **Pass & play** at the table or dartboard to share one device.
-* On a second device, open the same game and choose **Ask to play**. The host sees the applicant's name and can choose **Start match** or **Decline**. Accepting replaces the current game with a fresh two-player match, hosted player first. A request lasts 20 seconds and can be canceled. A decline has an eight-second cooldown.
-* Additional visitors stay spectators. Pinball supports solo play and spectators.
-* In nine-ball, a legal pot keeps the turn. Misses switch players. After a foul, click the felt to place the cue ball. Three consecutive fouls by one player lose the rack.
+* On a second device, open the same cabinet, select the rules and choose **Ask to play** for a free game or **Offer** to propose a stake. The host sees the applicant's name, game and price per player. Accepting starts a fresh match with the host going first. A request lasts 20 seconds and can be canceled. A decline has an eight-second cooldown. Additional visitors can watch.
+* In nine-ball, hit the lowest ball first. A legal pot keeps the turn. Three consecutive fouls by one player lose the rack. In eight-ball, the first legal pot after the break assigns solids and stripes. Clear your group before sinking the eight. An early eight loses, except on the break when the eight is spotted again. After a foul, click the felt to place the cue ball.
 * In 301, throw up to three darts and then click **Pass to player** or press Space. A bust restores the score at the start of the visit. Finish on a double or the bull.
-* Both players must agree to a rematch. **End match** returns the host to solo play. **Leave** or Escape closes the game. When the host leaves, the cabinet becomes available to the next player.
+* In High Tide, each player gets one ball and up to 90 seconds. The higher score wins. A tie returns each player's stake.
+* Both players must agree to a free rematch. Every paid match needs a new offer. **End match** returns the host to solo play. **Leave** or Escape closes the game.
+
+## Wagers
+
+Each player can put up $5, $25 or $100 in earned game cash. The world verifies both players' consent, funds and eligibility. Alternate characters on one wallet cannot bet against each other. The opening grant alone does not qualify. Each account can have one outstanding wager. Accepting debits both stakes in one transaction. Declining and unaffordable offers leave both balances alone.
+
+The winner receives the entire pot. Leaving or timing out after play starts forfeits to a present opponent. If nobody played, both players disconnected, an unrelated owner removed access or the server restarted mid-game, the stakes go back to their owners. The world consumes each hold once during settlement or recovery. Finish a match or forfeit before editing the room or removing an opponent's access.
 
 ## Session boundaries
 
 The existing cabinet endpoint checks the session, visit or shift, floor, working fixture and distance. A seat request belongs to a specific observer at that cabinet. The host must accept that specific request while the applicant is still present. Every open issues a new lease. A delayed close cannot release a newer lease.
 
-Each new match or return to solo increments an epoch. Each handoff advances a turn serial. Only the active participant can send a frame for that epoch and serial. The server checks the frame structure and handoff phase. It transfers control with the final positions or scores, never an interpolated pose. Client input locks on the local turn change, including the interval before the server replies.
+Each new match or return to solo increments an epoch. Each handoff advances a turn serial. The world checks the active participant, epoch and serial before scoring an input. A pool stroke sends the cue position, angle and power. Observers can replay the stroke locally, including a late arrival who gets the opening positions and elapsed time. The final world positions reconcile any drift. Darts sends the aim and release power. Pinball sends compact runs of button states. The world bounds progress by elapsed time and verifies results.
 
 A shot or dart resets a 90-second inactivity limit, with a warning during the last 15 seconds. A peer lease expires after 5.5 seconds of missing updates. If the second player leaves or disconnects, the host returns to solo. Reopening requires fresh approval. Incomplete games do not resume across a new lease or server restart.
 
-Only the client taking the shot runs the solver. Cabinet traffic carries compact numeric frames at up to six updates per second plus explicit actions. Solo play without observers uses a one-second heartbeat. Game results have no stakes, rewards or durable record. The server checks turn ownership but does not independently replay client physics or verify a win.
+Solo play without observers uses a one-second heartbeat. Only players who open the cabinet subscribe to it. Matches advance on demand. Legacy clients can exchange poses for free matches only.
 
 ## Headless verification
 

@@ -14,6 +14,7 @@ import type {VisitChoice,VisitCourse} from "./visit-menu.js";
 const voices=["Warm","Playful","Direct","Formal"];
 type DinnerTray={menuId:string, places:{index:number,side:string}[]};
 type Preferences=Partial<Seating>&{trays?:DinnerTray[],courseSeats?:number[],lineOffset?:number,board?:Board,starters?:string[],desserts?:string[],favorite:number,hint:number,pace:number,side:string,sides:string[],table:string,bulk:boolean,tone?:number,plan?:ReturnType<typeof planVisit>,
+  sharedChoices?:(VisitChoice & {seat:number,tray?:number})[],
   playerChoice?:VisitChoice,playerChoices?:Partial<Record<VisitCourse,VisitChoice>>,npcChoice?:OrderDetails,varietyHappiness?:number,rapport?:number};
 type Context=Record<string,unknown>;
 type Task={id:string,activity_id:string,party_id?:string|null,phase_index:number};
@@ -44,6 +45,11 @@ function drinkSeat(c:Context){
 }
 
 function visitor(person:Preferences,course:VisitCourse,c:Context,seat=drinkSeat(c)){
+  if(person.sharedChoices){
+    const picks=person.sharedChoices;
+    if(picks.length===1)return picks[0]?.course===course?picks[0]:undefined;
+    return picks.find(p=>p.course===course && (course==="main"?p.tray===Number(c.dinnerTray??1):p.seat===seat));
+  }
   // Companion trays belong to the other diners, even when everyone
   // ordered the same dish. They never inherit the player's preferences.
   if(Number(c.dinnerTray)>1)return;
@@ -67,6 +73,7 @@ export function orderUnitCents(c:Context,part:string,slot:string,seat?:number){
 // One job for like preparations, even at a joined table. Different
 // temperatures or a custom first glass need their own pour and tray.
 export function drinkBatches(plan:ReturnType<typeof planVisit>,person:Preferences){
+  if(person.sharedChoices)return person.sharedChoices.map(p=>({drinkId:p.slot,drinkSeats:[p.seat]}));
   const batches=new Map<string,{drinkId:string,drinkSeats:number[]}>();
   for(const [i,slot] of (plan.opening??[]).entries()){
     const special=i===0 && person.npcChoice?.course==="drink";
@@ -81,7 +88,7 @@ export function drinkBatches(plan:ReturnType<typeof planVisit>,person:Preference
 // A burger comes with one slice. A separate slice still needs prep. The
 // private order supplies the initial quantity and the kitchen ticket a refire.
 export function tomatoSlices(c:Context){
-  if(c.tomato || c.extra || (c.part && c.part!=="main") || Number(c.dinnerTray)>1)return 1;
+  if(c.tomato || c.extra || (c.part && c.part!=="main") || Number(c.dinnerTray)>1 && !c.servingDetails)return 1;
   const choice=c.guestVoice?visitor(c.guestVoice as Preferences,"main",c):undefined;
   const ids=choice?.slot===c.menuId?choice?.modifiers:(c.servingDetails as ServingDetails|undefined)?.modifiers;
   return ids?.includes("extra-sliced-tomato")?2:ids?.includes("side-sliced-tomato")?1:
@@ -296,16 +303,18 @@ function prepareSpeech(task:Task,c:Context){
   const part=(c.part==="starter" || c.part==="dessert" || c.part==="refill")?c.part:task.activity_id==="server-contextual-greeting"?(task.phase_index?"drink":"tone"):(task.phase_index && !withSide?"side":"main");
   const drink=part==="drink" || part==="refill",main=part==="main",hello=part==="tone";
   const second=withSide?task.phase_index===1:part==="side" && task.phase_index===2;
-  const index=part==="drink" && person.courseSeats?task.phase_index-1:person.positions?.[second?"second":part]??0;
+  const refills=part==="refill" && Array.isArray(c.refillSeats)?c.refillSeats:undefined;
+  const index=refills?Number(refills[task.phase_index]):part==="drink" && person.courseSeats?
+    (person.courseSeats[task.phase_index-1]??task.phase_index)-1:person.positions?.[second?"second":part]??0;
   const speaker=person.diners?.[index];
   // Older saves copied the whole opening drink round into every later
   // conversation. An already open shared course still has only one speaker.
-  const courseSeats=person.courseSeats && speaker && ["starter","dessert","refill"].includes(part)?[speaker.seat]:person.courseSeats;
+  const courseSeats=refills?refills.map(i=>Number(i)+1):person.courseSeats && speaker && ["starter","dessert","refill"].includes(part)?[speaker.seat]:person.courseSeats;
   const courseLine=courseSeats && speaker?courseSeats.indexOf(speaker.seat):0;
   const {reaction}=response(person);
   const guest=voices[person.favorite]!;
   const extra=part==="starter" || part==="dessert";
-  const id=String(extra || part==="refill"?c.item:drink?person.plan?.opening?.[index]??c.drinkId:
+  const id=String(refills?person.plan?.opening?.[index]??c.item:extra || part==="refill"?c.item:drink?person.plan?.opening?.[person.sharedChoices?task.phase_index-1:index]??c.drinkId:
     main?c.menuId:second?person.secondSide:person.side);
   const active=(part==="starter"?person.plan?.starters:part==="dessert"?person.plan?.desserts:
     drink?c.offeredDrinks:main?c.offeredMains:person.sides) as string[];
@@ -483,6 +492,7 @@ export function applyPreferences(c:Context,activity:string,serialized:unknown,pa
     delete person.npcChoice;
     delete person.playerChoice;
     delete person.playerChoices;
+    delete person.sharedChoices;
     if(person.positions)person.positions.side=person.positions.main;
   }
   const takingDinner=activity==="server-seat-order" && (!c.part || c.part==="main");
@@ -535,9 +545,10 @@ export function applyPreferences(c:Context,activity:string,serialized:unknown,pa
     }
   }
   if(choice){
-    if(person.positions && choice!==person.npcChoice)person.positions[c.part==="refill"?"refill":course]=0;
+    const position=(person.sharedChoices?.find(l=>l===choice)?.seat??1)-1;
+    if(person.positions && choice!==person.npcChoice)person.positions[c.part==="refill"?"refill":course]=position;
     if(course==="main" && choice!==person.npcChoice){
-      if(person.positions)person.positions.side=0;
+      if(person.positions)person.positions.side=position;
       person.side=choice.sideSlot;
       person.bulk=false;
     }
@@ -578,7 +589,7 @@ export function applyPreferences(c:Context,activity:string,serialized:unknown,pa
     if(physical && person.diners && person.positions && !person.courseSeats){
       const pos=person.positions;
       if(activity==="server-contextual-greeting"){
-        person.courseSeats=person.diners.map(d=>d.seat);
+        person.courseSeats=(person.sharedChoices??person.diners).map(d=>d.seat);
         c.drinkLines=person.courseSeats.length;
       }else{
         // A shared appetizer, dessert, or requested refill is a single sale.

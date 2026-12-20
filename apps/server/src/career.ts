@@ -1,4 +1,5 @@
 import {settleHouseStock} from "./house-upkeep.js";
+import {checkWagers} from "./commerce.js";
 import { BASE_ATTRIBUTE } from "./attributes.js";
 import { newId,STARTER_SKILL_POINTS,transaction } from "./database.js";
 import { midnight,worldDate } from "./calendar.js";
@@ -57,12 +58,20 @@ function restart(db:Database,reg:ContentRegistry,id:string,now:number) {
   // in a roster must neither refill nor drain the other workers' account.
   const shared=!!db.prepare(`SELECT 1 FROM characters WHERE account_id=(SELECT account_id FROM characters WHERE id=?)
     AND id<>?`).get(id,id);
+  // A fresh solo grant cannot inherit wager eligibility from the previous
+  // career. Keep historical payroll intact for restaurant accounting.
+  if(!shared && db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='parlor_results'").get())
+    db.prepare(`INSERT OR REPLACE INTO parlor_results(account_id,net_cents)
+      SELECT account_id,-COALESCE((SELECT SUM(wage_cents) FROM shift_work WHERE character_id=? AND wage_cents>0),0)
+      FROM characters WHERE id=?`).run(id,id);
   db.prepare("UPDATE characters SET cash_cents=CASE WHEN ? THEN cash_cents ELSE ? END,active_role_id='host-busser' WHERE id=?")
     .run(Number(shared),reg.startingCashCents,id);
   db.prepare("UPDATE shift_loot SET state='expired' WHERE character_id=? AND state IN ('earned','open')").run(id);
+  db.prepare("DELETE FROM dining_rewards WHERE worker=?").run(id);
   for(const table of ["career_paths","rested_xp","duty_xp","training_rewards","action_progress","action_perks","starting_builds","style_profiles","style_items","personal_vehicles","personal_trips","character_inventory","character_role_loadouts","skill_unlocks","employment_applications","personal_ownership"]){
     db.prepare("DELETE FROM "+table+" WHERE character_id=?").run(id);
   }
+  db.prepare("DELETE FROM level_milestones WHERE character_id=?").run(id);
   db.prepare(`UPDATE characters SET xp=0,level=1,skill_points=?,reputation=50,home_region_id=NULL,home_country_id='us',
     primary_color=?,secondary_color=?,skin_tone='#b9825c',hair_style='short',hair_color='#30231d',outfit='classic',creator_json=NULL WHERE id=?`)
     .run(STARTER_SKILL_POINTS,reg.content.appearance.defaultPrimary,reg.content.appearance.defaultSecondary,id);
@@ -81,6 +90,7 @@ export function startOver(db:Database,reg:ContentRegistry,id:string,body:Record<
       LEFT JOIN shift_presences p ON p.service_shift_id=s.id AND p.character_id=? AND p.left_at IS NULL
       WHERE (p.character_id IS NOT NULL OR r.owner_character_id=?) AND s.state<>'closed' LIMIT 1`).get(id,id))
       throw new ApiError(409,"Leave your shift and wait for your restaurant to close before starting over.");
+    checkWagers(db,id);
     restart(db,reg,id,now);
     return careerStatus(db,id);
   });

@@ -9,6 +9,45 @@ import {Coworkers,visitWorkMs,visitWindow,workTime} from "../dist/server/coworke
 import {closeVisit} from "../dist/server/dining-visit.js";
 
 const reg=loadContent(),region="us-mid-atlantic";
+
+test("two authenticated diners complete orders, mains and checks on one NPC table with separate dining rewards",t=>{
+  const {db,live,account,shift,view,venue,tick}=restaurant(t,{privateBooking:true});
+  const {account:other}=signup(db,reg,{username:"Other",displayName:"Other",email:"other@test.invalid",password:randomUUID()});
+  const home=live.listRestaurants(region).find(r=>r.isNpc && r.id!==venue.id);
+  db.prepare("INSERT INTO employments(id,character_id,restaurant_id,region_id,role_id,hired_at) VALUES(?,?,?,?,?,?)")
+    .run(randomUUID(),other.characterId,home.id,region,"server",Date.now());
+  const {partyId}=live.join(account,shift,{kind:"guest",dineIn:true,partySize:1});
+  const {partyId:original}=live.join(other,shift,{kind:"guest",dineIn:true,partySize:1});
+  db.prepare("UPDATE service_shifts SET seating_limit=0 WHERE id=?").run(shift);
+  const peer=()=>live.view(live.snapshot(shift),other.characterId).visit;
+  const step=()=>{live.heartbeat(other,shift);tick(3000)};
+  const cmd=(who,type,payload)=>live.handleCommand(who,{type,payload,id:randomUUID(),shiftId:shift});
+  for(let i=0;i<35 && !view().visit.invitation;i++)step();
+  cmd(account,"guest.table",{partyId,characterId:other.characterId,action:"invite"});
+  cmd(other,"guest.table",{partyId:original,characterId:account.characterId,action:"accept",id:peer().invitation.id});
+  const menus=[{drink:"soda",starter:"garden",main:"house",dessert:"sundae"},{drink:"orange",starter:"garden",main:"special",dessert:"cake"}];
+  const state=()=>db.prepare("SELECT stage,revision FROM dining_visits WHERE party_id=?").get(partyId);
+  const trail=[];
+  for(let i=0;i<1200 && state().stage!=="paid";i++){
+    const {stage,revision}=state();
+    if(stage!==trail.at(-1))trail.push(stage);
+    if((stage==="check" || menus[0][stage]) && view().visit.takingOrder){
+      for(const [index,who] of [account,other].entries())
+        cmd(who,"guest.course",{partyId,revision,course:stage,id:menus[index][stage]});
+    }
+    step();
+  }
+  const work=db.prepare("SELECT activity_id,state FROM service_tasks WHERE party_id=? AND state<>'completed'").all(partyId);
+  assert.equal(state().stage,"paid",JSON.stringify({trail,work}));
+  for(const [i,v] of [view().visit,peer()].entries()){
+    assert.deepEqual(v.lines.map(l=>l.id),Object.values(menus[i]));
+    assert.ok(v.lines.every(l=>l.delivered && !l.refunded && l.seat===i+1));
+    const id=i?other.characterId:account.characterId;
+    const billed=db.prepare("SELECT sum(-amount_cents) n FROM ledger_entries WHERE category='meal-order' AND character_id=? AND reference_id=?").get(id,partyId).n;
+    assert.equal(v.total,billed);
+    assert.equal(db.prepare("SELECT percent FROM dining_rewards WHERE party=? AND worker=?").get(partyId,id)?.percent,billed>=4000?15:billed>=2500?10:5);
+  }
+});
 const pour="server-beverage-discovery",plate="chef-plate-inspection",deliver="server-delivery-seat-match";
 test("NPC work follows the frozen menu, the remaining pours, and distance. Heat still uses real burners",()=>{
   const cocktail={drinkId:"sunset",deliverGlass:true};

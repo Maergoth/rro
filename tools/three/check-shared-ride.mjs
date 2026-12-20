@@ -55,7 +55,7 @@ try{
   const target=process.argv[directory?3:2];
   const images=target?resolve(target):"";
   const args=["--path","apps/client-godot","--script",directory?"../../tools/three/check-local-directory.gd":"../../tools/three/check-shared-ride.gd",
-    ...(images?["--position","-32000,-32000","--resolution","1280x720"]:["--headless"]),
+    ...(images?["--position","-32000,-32000","--resolution","1280x720"]:["--headless",...(process.env.RRO_VERBOSE?["--verbose"]:[])]),
     "--max-fps","60","--audio-driver","Dummy","--quit-after",directory?"2400":"1200","--",...(images?[images]:[])];
   const env={...process.env,RIDE_PORT:String(server.address().port),RIDE_A:people[0].sessionToken,RIDE_B:people[1].sessionToken};
   const child=spawn(process.env.GODOT||"godot",args,{env,windowsHide:true,timeout:60000});

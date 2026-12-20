@@ -4,6 +4,7 @@ import {randomUUID} from "node:crypto";
 import {once} from "node:events";
 import {existsSync,mkdirSync,readFileSync,realpathSync,rmSync,unlinkSync,writeFileSync} from "node:fs";
 import {createServer,connect} from "node:net";
+import {createServer as createHttpFixture} from "node:http";
 import {resolve} from "node:path";
 import {desktopPaths,failedBeforeStartup,launchDesktop,runDesktopWindow} from "./desktop.mjs";
 import {loadContent} from "../../dist/server/content.js";
@@ -14,6 +15,7 @@ import {LiveService} from "../../dist/server/live-service.js";
 import {serverTiming} from "../../dist/server/server-timing.js";
 import {capacity} from "../../dist/server/capacity.js";
 import {near,workStop} from "../../dist/server/floor-work.js";
+import {freeTables} from "../../dist/server/floor-visits.js";
 import {attachRealtime} from "../../dist/server/realtime.js";
 import {registerLocalGuest} from "../../dist/server/guest-cadence.js";
 
@@ -106,6 +108,19 @@ const server=createHttpServer(db,reg,live);
 const ws=attachRealtime(server,db,live);
 server.listen(0,"127.0.0.1");
 await once(server,"listening");
+// Exercise a packaged sign-in without desktop SSO. Replay the old rejection
+// across a real HTTP request before handing off to the current world.
+const accounts=test && flags.includes("--roster") && flags.includes("--accounts");
+const previous=accounts?createHttpFixture((req,res)=>{
+  req.resume();
+  res.writeHead(400,{"Content-Type":"application/json"});
+  res.end(JSON.stringify({error:{message:"Character name must be at least two characters."}}));
+}):null;
+if(previous){
+  previous.listen(0,"127.0.0.1");
+  await once(previous,"listening");
+  delete process.env.RRO_CAREER_TOKEN;
+}
 if(test){
   // Practice follows an eight-minute recipe clock. Advance the disposable
   // pan to its final three seconds. The client mirrors this in career-check.
@@ -138,6 +153,22 @@ if(test){
     if(!spot)throw new Error("Career fixture needs a reachable host stand");
     db.prepare("UPDATE shift_presences SET position_x=?,position_y=? WHERE service_shift_id=? AND character_id=?")
       .run(spot.x,spot.y,id,worker.characterId);
+    // Move the isolated fixture from the host stand to a reachable chair.
+    // The client still has to sit, train and stand via the normal actions.
+    live.on("snapshot",function chair(shift,s){
+      if(shift!==id || !db.prepare(`SELECT 1 FROM service_tasks WHERE service_shift_id=?
+        AND activity_id='manager-lineup-deployment' AND state='completed'`).get(id))return;
+      for(const table of freeTables(db,id,layout,reg.furnitureById)){
+        const stop=workStop(layout,reg,"order",{},0,table.tableObjectId);
+        const chairPoint=stop && layout.interactionPoints[stop.objectId]?.find(p=>
+          near({position_x:p.x,position_y:p.y},stop,layout));
+        if(!chairPoint)continue;
+        db.prepare("UPDATE shift_presences SET position_x=?,position_y=? WHERE service_shift_id=? AND character_id=?")
+          .run(chairPoint.x,chairPoint.y,id,worker.characterId);
+        live.off("snapshot",chair);
+        break;
+      }
+    });
     if(!flags.includes("--loot"))return;
     db.prepare("UPDATE shift_presences SET joined_at=joined_at-3600000 WHERE service_shift_id=? AND character_id=?")
       .run(id,worker.characterId);
@@ -163,7 +194,7 @@ function launch(flag=rendererFlag){
   while(clients.has(slot))slot++;
   if(slot>=12)return false;
   clients.add(slot);
-  const token=desktopSession(db,reg,slot);
+  const token=accounts?null:desktopSession(db,reg,slot);
   const args=[];
   if(test)args.push("--audio-driver","Dummy");
   if(graphics) {
@@ -177,9 +208,12 @@ function launch(flag=rendererFlag){
     }
   }
   const isolated=test?{APPDATA:resolve(profile),LOCALAPPDATA:resolve(profile),HOME:resolve(profile),XDG_DATA_HOME:resolve(profile),XDG_CONFIG_HOME:resolve(profile),XDG_CACHE_HOME:resolve(profile)}:{};
-  playWindow(flag,args,{...isolated,RRO_CAREER_TOKEN:token,RRO_CAREER_URL:"http://127.0.0.1:"+server.address().port}).then(async code=>{
+  const url="http://127.0.0.1:"+server.address().port;
+  const auth=previous?{RRO_REMOTE_WORLD:url,RRO_TEST_OLD_URL:"http://127.0.0.1:"+previous.address().port}:{RRO_CAREER_TOKEN:token,RRO_CAREER_URL:url};
+  playWindow(flag,args,{...isolated,...auth}).then(async code=>{
     clients.delete(slot);
-    logout(db,token);
+    if(token)logout(db,token);
+    previous?.close();
     if(clients.size)return;
     if(!test){
       control.close();

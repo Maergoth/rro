@@ -1,6 +1,6 @@
 extends Control
-## High Tide. All contacts are local to this cabinet. Guests receive only
-## its instruments and motion samples; no local input or speculative scoring.
+## High Tide. Head-to-head play sends compact runs of controls. The active
+## player predicts contacts and corrects only when the server diverges.
 const UI=preload("res://scripts/atlas_ui.gd")
 const Field=preload("res://scripts/pinball_field.gd")
 const STEP:=1./240.
@@ -19,6 +19,9 @@ const KEY_FIRE:=4
 const FIRE_RECT:=Rect2(944,534,309,133)
 enum { READY, ROLLING, LOST, OVER }
 var sound
+var seat:=-1
+var inputs:Array=[]
+var correcting:=false
 var watching:=false:
 	set(value):
 		watching=value
@@ -101,6 +104,56 @@ func _ready() -> void:
 func wall(a:Vector2,b:Vector2) -> void:
 	rails.append(Vector4(a.x,a.y,b.x,b.y))
 
+func set_seat(player:int,read_only:bool,frame:Array) -> void:
+	seat=player
+	inputs.clear()
+	watching=true
+	sampled=false
+	score=0
+	ball_number=3 if player>=0 else 1
+	multiplier=1
+	lamps=0
+	saved=false
+	saver=0.
+	delay=0.
+	elapsed=0.
+	lit.fill(0.)
+	angles.fill(REST_ANGLE)
+	record=0
+	high_water=0
+	flash=0.
+	serve()
+	if frame:accept_state(frame)
+	watching=read_only
+	if not watching:grab_focus()
+
+func reconcile(frame:Array,snapshot:Array,predicted:Array) -> void:
+	if watching or seat<0 or frame.size()!=26 or snapshot.size()!=16:return
+	if predicted.size()==26 and predicted[1]==frame[1] and predicted[2]==frame[2] and absf(predicted[11]-frame[11])<=3. and absf(predicted[12]-frame[12])<=3.:return
+	var keys:=held_keys
+	var mouse:=held_mouse
+	watching=true
+	sampled=false
+	accept_state(frame)
+	position_ball=Vector2(snapshot[0],snapshot[1])
+	velocity=Vector2(snapshot[2],snapshot[3])
+	power=snapshot[4]
+	saver=snapshot[5]
+	delay=snapshot[6]
+	idle=snapshot[7]
+	angles=snapshot.slice(8,10)
+	lit=snapshot.slice(10,15)
+	charging=bool(snapshot[15])
+	watching=false
+	grab_focus()
+	correcting=true
+	for run:int in inputs:
+		held_keys=run&7
+		for tick in (run>>3):network_step()
+	correcting=false
+	held_keys=keys
+	held_mouse=mouse
+
 func release_all() -> void:
 	held_keys=0
 	held_mouse=0
@@ -122,7 +175,7 @@ func _gui_input(event:InputEvent) -> void:
 		if not event.echo:
 			if event.pressed:held_keys|=key
 			else:held_keys&=~key
-			check_plunger()
+			if seat<0:check_plunger()
 		accept_event()
 	elif event is InputEventMouseButton and event.button_index in [MOUSE_BUTTON_LEFT,MOUSE_BUTTON_RIGHT]:
 		if event.pressed:
@@ -132,10 +185,11 @@ func _gui_input(event:InputEvent) -> void:
 			else:held_mouse|=KEY_L if event.position.x<612 else KEY_R
 		elif event.button_index==MOUSE_BUTTON_RIGHT:held_mouse&=~KEY_R
 		else:held_mouse&=KEY_R if event.button_mask&MOUSE_BUTTON_MASK_RIGHT else 0
-		check_plunger()
+		if seat<0:check_plunger()
 		accept_event()
 
 func check_plunger() -> void:
+	if phase==OVER and seat>=0:return
 	var down:=bool((held_mouse|held_keys)&KEY_FIRE)
 	if down and not charging:
 		if phase==OVER:
@@ -182,15 +236,31 @@ func _process(delta:float) -> void:
 	else:
 		elapsed+=minf(delta,.10)
 		while elapsed>=STEP:
-			step()
+			if seat>=0:
+				var keys:=held_keys|held_mouse
+				if inputs and (int(inputs[-1])&7)==keys:inputs[-1]+=8
+				else:inputs.append(8|keys)
+				network_step()
+			else:step()
 			elapsed-=STEP
 	if phase==ROLLING:
 		trail.append(position_ball)
 		while trail.size()>8:trail.remove_at(0)
 	elif trail.size():trail.clear()
+	if seat<0 or watching:fade(delta)
+	if phase==ROLLING or charging or flash or (held_keys|held_mouse) or int(shimmer*30.)!=int((shimmer-delta)*30.):queue_redraw()
+
+func fade(delta:float) -> void:
 	flash=maxf(0.,flash-delta)
 	for k in lit.size():lit[k]=maxf(0.,lit[k]-delta)
-	if phase==ROLLING or charging or flash or (held_keys|held_mouse) or int(shimmer*30.)!=int((shimmer-delta)*30.):queue_redraw()
+
+func network_step() -> void:
+	fade(STEP)
+	if phase==READY:check_plunger()
+	step()
+	if phase==ROLLING:
+		position_ball=position_ball.snappedf(.0625)
+		velocity=velocity.snappedf(.0625)
 
 func step() -> void:
 	if phase==LOST:
@@ -354,7 +424,7 @@ func accept_state(state:Array) -> void:
 	queue_redraw()
 
 func chime(cue:String,pitch:float) -> void:
-	if not sound or not tones.has(cue) or not is_inside_tree():return
+	if correcting or not sound or not tones.has(cue) or not is_inside_tree():return
 	var level:float=sound.level("effects",.36*sound.duck)
 	if level< -70.:return
 	var source:=AudioStreamPlayer.new()

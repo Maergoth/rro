@@ -10,6 +10,31 @@ type Drink=Pick<ServingDetails,"id"|"slot"|"temperature"|"modifiers">;
 export type ServedDrink=Drink & {servedAt:number;emptyAt:number};
 type Ticket=Record<string,unknown>;
 
+// A course may span several runners, trays, and even stations. Start the
+// grace period at the first saved placement, never at pickup or order time.
+// Only charge once for the whole course, even if the last few plates lag.
+export function splitDelay(db:Database,party:string,id:string,c:Ticket,at:number){
+  if(c.guestChallenge || c.practice || c.recook || c.reorderStage || c.barExtra || c.withEntree)return 0;
+  let first=Number(c.firstHandoffAt??at);
+  if(c.dinnerTrays || c.openingRound || c.part==="refill"){
+    const kind=c.drinkOnly?(c.part==="refill"?"refill":"opening"):"main";
+    const row=db.prepare(`SELECT MIN(coalesce(t.context_json->>'firstHandoffAt',t.completed_at)) first,
+        MAX(t.context_json->>'splitDelayMs') charged FROM service_tasks t
+      WHERE t.party_id=? AND t.id<>? AND t.activity_id='server-delivery-seat-match'
+        AND (t.state='completed' OR t.context_json->>'firstHandoffAt' IS NOT NULL)
+        AND t.context_json->>'recook' IS NOT 1 AND t.context_json->>'barExtra' IS NOT 1
+        AND CASE ? WHEN 'opening' THEN t.context_json->>'openingRound'=1
+          WHEN 'refill' THEN t.context_json->>'part'='refill' AND t.context_json->>'drinkOrderedAt'=?
+          ELSE t.context_json->>'dinnerTray' IS NOT NULL AND coalesce(t.context_json->>'course',1)=? END`)
+      .get(party,id,kind,Number(c.drinkOrderedAt??0),Number(c.course??1));
+    if(row?.charged)return 0;
+    if(row?.first)first=Math.min(first,Number(row.first));
+  }
+  if(at-first<=60_000)return 0;
+  return db.prepare("UPDATE service_tasks SET context_json=json_set(context_json,'$.splitDelayMs',?) WHERE id=? AND context_json->>'splitDelayMs' IS NULL")
+    .run(at-first,id).changes?at-first:0;
+}
+
 // Resolve physical props from the ticket's frozen recipes. A menu edit in
 // the meantime cannot change a tray, a side, or a drink already on a table.
 function plate(c:Ticket,i:number):ServingDetails|undefined{
@@ -185,7 +210,7 @@ export function servicePass(db:Database,shiftId:string){
     const item=selected?.original?undefined:selected;
     const quantity=ctx.quantity===2?2:1;
     const order:Row=pending.get(key)??{
-      taskId:"",partyId,table:String(row.table_label)+(ctx.dinnerTray?" · "+ctx.dinnerTray+"/"+ctx.dinnerTrays:""),course,courses:Number(ctx.courses??1),quantity,recook,
+      taskId:"",partyId,table:String(row.table_label)+(ctx.requestSeat?" · Seat "+ctx.requestSeat:ctx.dinnerTray?" · "+ctx.dinnerTray+"/"+ctx.dinnerTrays:""),course,courses:Number(ctx.courses??1),quantity,recook,
       menuId:meal.id,tomato:!meal.protein,...(extra?{extra:extra.id}:{}),
       ...(ctx.omitTomato?{omitTomato:true}:{}),...(ctx.servingDetails?{servingDetails:ctx.servingDetails}:{}),
       name:item?.label??extra?.label??(meal.id==="tasting" && ctx.part==="main"?"Onion steak":meal.label),

@@ -42,11 +42,11 @@ func _init(model:String,dollars:int,base:int,exterior:Color) -> void:
 	wheel=design[4]
 	var ratio:=float(price)/maxi(1,base)
 	grade=0 if ratio<1.1 else 1 if ratio<1.6 else 2 if ratio<2. else 3 if ratio<3. else 4 if ratio<4. else 5
-	luxury=price>=30000
+	luxury=price>=3000
 	wood=family in ["timber","touring","scuttle"]
 	tube_vent=family in ["wing","scuttle","twin","touring","blade","pod"]
 	sporting=family in ["track","blade","cage","slat","twin"]
-	piping=grade>=2 or price>=19500 or family in ["glass","wing"]
+	piping=grade>=2 or price>=1950 or family in ["glass","wing"]
 	accent=Color(design[2])
 	var hue:=Color.from_hsv(exterior.h,.48,1.)
 	if grade%2==1:accent=accent.lerp(hue,.24)
@@ -55,11 +55,11 @@ func _init(model:String,dollars:int,base:int,exterior:Color) -> void:
 	trim=Color(design[1])
 	if family=="wing":trim=trim.lerp(Color(exterior,1.),.28)
 	if grade>=2:trim=trim.lightened(.07)
-	trim.a=.25 if wood else .69 if price>=10000 or family=="wing" else 1.
-	if sporting and price>=30000:trim=Color("343b45d4")
+	trim.a=.25 if wood else .69 if price>=1000 or family=="wing" else 1.
+	if sporting and luxury:trim=Color("343b45d4")
 	chrome=Color("d1b98d98") if (wood and luxury) or grade==5 else Color("b7c9d996") if luxury or family in ["scuttle","wing","timber"] else Color("7e8d9a9e")
 	stitch=accent.lerp(Color.WHITE,.48) if piping else leather.lightened(.27)
 	rim=trim if family in ["scuttle","timber"] else Color("e6d8be") if family=="wing" else Color("19212b")
-	screen_scale=clampf(.80+.073*log(maxf(1.,price/4800.))+.017*grade,.8,1.14)
+	screen_scale=clampf(.80+.073*log(maxf(1.,price/480.))+.017*grade,.8,1.14)
 	if family=="glass":screen_scale=maxf(1.14,screen_scale)
 	if family in ["wing","scuttle"]:screen_scale=minf(.93,screen_scale)

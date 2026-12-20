@@ -27,6 +27,7 @@ static var atlas_quality := -1
 static var dlss_mode := -1
 static var fsr_available := false
 static var generation_available := false
+static var generation:=preload("res://scripts/frame_generation.gd").new()
 static var reflection_limit := 0
 static var hardware_rt := false
 static var _rt_failed := false
@@ -54,11 +55,13 @@ static func detect_features() -> void:
 		dlss_mode = ClassDB.class_get_integer_constant("Viewport","SCALING_3D_MODE_DLSS")
 	generation_available = dlss_mode>=0 and ClassDB.class_has_method("Viewport","set_frame_generation") and streamline_supports("DLSS_G") and streamline_supports("REFLEX") and streamline_supports("PCL")
 	renderers.clear()
-	var installed:=OS.get_environment("RRO_RENDERERS").split(",")
+	var installed:=OS.get_environment("RRO_RENDERERS").replace("Vulkan + DLSS","RTX").split(",")
+	for i in installed.size():installed[i]=installed[i].strip_edges()
 	for method in VALUES.renderer:
 		if method in installed:renderers.append(method)
 	current_renderer="OpenGL"
 	if fsr_available:current_renderer="RTX" if Engine.has_singleton("Streamline") else "Vulkan"
+	if not renderers.is_empty() and current_renderer not in renderers:renderers.append(current_renderer)
 	# Probe the device independently of Streamline and the renderer label.
 	hardware_rt = _supports_ray_queries()
 	reflection_limit = 3 if hardware_rt else (2 if fsr_available else 0)
@@ -115,15 +118,19 @@ static func configure_room(view: SubViewport, live: bool) -> void:
 	if not fsr_available:return
 	# Only a live restaurant supplies motion vectors for the window. A preview
 	# must never take over Streamline's single presentation context.
-	var generate: bool = live and generation_available and dlss_enabled() and values.get("frame_gen",false)
+	var requested:bool=generation_available and dlss_enabled() and values.get("frame_gen",false)
+	var generate:bool=live and requested and not generation.paused
+	if not generate and generation.source==view:generation.stop()
 	if generation_available and view.call("get_frame_generation") and not generate:
 		view.call("set_frame_generation",false)
-	if temporal():
+	if temporal() and (live or not requested):
 		view.msaa_3d = Viewport.MSAA_DISABLED
 		view.scaling_3d_scale = RATIOS[values.dlss if dlss_enabled() else values.fsr]
 		view.fsr_sharpness = 2.0 - float(values.sharpness)/50.0 if fsr_enabled() else 0.0
 		view.set("scaling_3d_mode",dlss_mode if dlss_enabled() else Viewport.SCALING_3D_MODE_FSR2)
-		if generate and not view.call("get_frame_generation"):view.call("set_frame_generation",true)
+		if generate:
+			generation.track(view)
+			if not view.call("get_frame_generation"):view.call("set_frame_generation",true)
 	else:
 		view.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 		view.scaling_3d_scale = 1.0
@@ -228,7 +235,8 @@ static func load_display(window: Window) -> void:
 static func apply_window(window: Window) -> void:
 	if DisplayServer.get_name() == "headless":return
 	if values.mode != "Windowed":
-		window.mode = Window.MODE_EXCLUSIVE_FULLSCREEN if values.mode=="Fullscreen" else Window.MODE_FULLSCREEN
+		var mode:=Window.MODE_EXCLUSIVE_FULLSCREEN if values.mode=="Fullscreen" else Window.MODE_FULLSCREEN
+		if window.mode!=mode:window.mode=mode
 	else:
 		var usable := DisplayServer.screen_get_usable_rect(window.current_screen)
 		if window_size.x > usable.size.x or window_size.y > usable.size.y - 32:
@@ -242,7 +250,8 @@ static func apply_quality(window: Window) -> void:
 	_cap_quality()
 	Engine.max_fps = values.fps
 	if DisplayServer.get_name() != "headless":
-		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if values.vsync else DisplayServer.VSYNC_DISABLED)
+		var sync:=DisplayServer.VSYNC_ENABLED if values.vsync else DisplayServer.VSYNC_DISABLED
+		if DisplayServer.window_get_vsync_mode()!=sync:DisplayServer.window_set_vsync_mode(sync)
 		var atlas:=mini(3,values.shadows)
 		if atlas_quality != atlas:
 			atlas_quality = atlas
@@ -261,7 +270,7 @@ static func save() -> Error:
 	var prefs := ConfigFile.new()
 	prefs.load(FILE)
 	for key in values:
-		if key=="renderer" and renderers.is_empty():continue
+		if key=="renderer" and (renderers.is_empty() or (prefs.get_value("display",key,"")=="RTX" and "RTX" not in renderers and values.renderer==current_renderer)):continue
 		if key=="reflections" and not fsr_available:continue
 		# Opening a renderer without ray queries must not drop an RT choice
 		# when the player only changes an unrelated setting.
@@ -269,7 +278,8 @@ static func save() -> Error:
 			if values[key]==(1 if key=="reflections" else 3):continue
 		# Launching the compatibility client must not erase Vulkan preferences.
 		if key in ["dlss","fsr","frame_gen","sharpness"] and not fsr_available:continue
-		if key in ["dlss","frame_gen"] and dlss_mode<0 and not fsr_enabled():continue
+		if key=="frame_gen" and not generation_available:continue
+		if key=="dlss" and dlss_mode<0:continue
 		prefs.set_value("display",key,values[key])
 	prefs.set_value("display","window_size",window_size)
 	return prefs.save(FILE)

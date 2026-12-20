@@ -57,11 +57,12 @@ function refund(db:Database,row:Row,c:Context,i:number,drink:boolean,missing:num
         AND json_extract(context_json,'$.dinnerTray') IS ? AND json_extract(context_json,'$.calledAt') IS ?
         AND coalesce(json_extract(context_json,'$.course'),1)=?))
       AND (?=0 OR json_extract(context_json,'$.drinkOrderedAt')=?)
+      AND (? IS NULL OR json_extract(context_json,'$.refillSeat')=?)
       AND (? IS NULL OR (json_extract(context_json,'$.openingRound')=1
         AND ? IN (SELECT value FROM json_each(context_json,'$.drinkSeats'))))
     ORDER BY rowid DESC LIMIT 1`).get(row.party_id,drink?pour:"cook-heat-control",Number(drink),plate,
       c.sourceDinnerTray??c.dinnerTray??null,c.requestSeat?null:c.calledAt??null,c.course??1,Number(drink),row.start,
-      c.openingRound?1:null,c.drinkSeats?.[0]??null);
+      c.refillSeat??null,c.refillSeat??null,c.openingRound?1:null,c.drinkSeats?.[0]??null);
   if(charge){
     // A discarded partial round is reissued only for the missing glasses.
     // The bar charged for the original full round, not just the new tray.

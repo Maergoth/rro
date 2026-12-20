@@ -401,7 +401,7 @@ func show_dye(key: String) -> void:
 	card.shadow_color=Color("15385444")
 	card.shadow_size=16
 	wheel_panel.add_theme_stylebox_override("panel",card)
-	wheel_panel.size=Vector2(333,374)
+	wheel_panel.size=Vector2(333,420)
 	wheel_panel.position=Vector2(27,172)
 	overlay.add_child(wheel_panel)
 	var title:=label(wheel_panel,key.capitalize(),18,INK,true)
@@ -415,10 +415,11 @@ func show_dye(key: String) -> void:
 	var cancel:=action_button(wheel_panel,"Cancel",func():
 		dye(original,key)
 		wheel_panel.queue_free())
-	cancel.position=Vector2(21,317)
+	cancel.position=Vector2(21,366)
 	cancel.size=Vector2(134,40)
 	var done:=action_button(wheel_panel,"Done",func():wheel_panel.queue_free())
-	done.position=Vector2(169,317)
+	done.position=Vector2(169,366)
+	wheel.validity_changed.connect(func(ok:bool):done.disabled=not ok)
 	done.size=Vector2(144,40)
 	tint(done,true)
 

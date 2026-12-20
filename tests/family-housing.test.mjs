@@ -137,6 +137,23 @@ for(const action of ["rent","buy","build"])test("checkout prices and validates "
   assert.equal(home.regionId,regionId);
 });
 
+test("financed first home is atomic with the rest of checkout and rejects stale quotes",t=>{
+  const db=createDatabase(":memory:",reg);
+  t.after(()=>db.close());
+  const {id,save}=player(db,"Jesse");
+  const offer=housingOptions(db).listings.find(o=>o.regionId===regionId&&o.area===area&&o.id==="studio");
+  const {downCents,totalCents}=offer.terms;
+  const choice={action:"buy",listingId:"studio",regionId,area,expectedCents:downCents,payment:"loan",loanTotalCents:totalCents};
+  db.prepare("UPDATE characters SET cash_cents=? WHERE id=?").run(downCents+7,id);
+  assert.throws(()=>save({housing:{...choice,loanTotalCents:1}}),{status:409});
+  assert.throws(()=>save({housing:choice,changes:[{kind:"invalid"}]}),{status:400});
+  assert.equal(db.prepare("SELECT count(*) AS n FROM home_loans").get().n,0);
+  assert.equal(wallet(db,id).cashCents,downCents+7);
+  save({housing:choice});
+  assert.equal(housing(db,id).home.loan.balanceCents,totalCents-downCents);
+  assert.equal(wallet(db,id).cashCents,7);
+});
+
 test("stairs connect two protected floors sharing one inventory, bill and furniture bonus cap",t=>{
   const db=createDatabase(":memory:",reg);
   t.after(()=>db.close());

@@ -136,8 +136,9 @@ test("drink, appetizer, main, dinner refill, dessert and final drink use separat
   play(serve);
   assert.equal(tasks()[0].context.part,"refill");
   play("server-seat-order");
-  play("server-beverage-discovery");
-  play(serve);
+  const pours=tasks().filter(task=>task.activityId==="server-beverage-discovery").length;
+  assert.ok(pours>0);
+  for(let i=0;i<pours;i++){play("server-beverage-discovery");play(serve);}
   play("server-two-bite-check");
   play("server-dessert-check-read");
   assert.equal(tasks()[0].context.part,"dessert");
@@ -152,7 +153,7 @@ test("drink, appetizer, main, dinner refill, dessert and final drink use separat
   play("server-split-payment");
   play("host-busser-reset-sequence");
   assert.equal(reviews(),1);
-  assert.equal(db.prepare("SELECT COUNT(*) n FROM service_tasks WHERE party_id=? AND activity_id='server-beverage-discovery' AND state='completed'").get(party).n,3);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM service_tasks WHERE party_id=? AND activity_id='server-beverage-discovery' AND state='completed'").get(party).n,2+pours);
   assert.deepEqual(pass(),[]);
 });
 

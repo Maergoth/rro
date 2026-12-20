@@ -15,6 +15,7 @@ import {buyStartingCar,previewNewCars} from "../../dist/server/starting-car.js";
 import {changeHousing} from "../../dist/server/housing.js";
 import {foundRestaurant} from "../../dist/server/layout-service.js";
 import {currentPresence} from "../../dist/server/home-visits.js";
+import {businessLots,dealerLots,location,areaAt,width} from "../../dist/server/district-lots.js";
 
 const root=resolve(process.env.RRO_COMMUTE_CAPTURE_DIR||"run/commute-live");
 mkdirSync(root,{recursive:true});
@@ -56,9 +57,15 @@ const service=setInterval(()=>{
   live.emitSnapshot(row.service_shift_id);
 },150);
 async function checkClient(name,env){
-  const mode=process.argv.includes("--capture")?["--rendering-method","gl_compatibility","--position","-32000,-32000","--resolution","1600x900"]:["--headless"];
-  const child=spawn(process.env.GODOT??"godot",[...mode,"--audio-driver","Dummy","--path","apps/client-godot",
-    "--script","../../tools/three/check-"+name+".gd","--",root],{env:{...process.env,APPDATA:root,LOCALAPPDATA:root,XDG_DATA_HOME:root,...env},
+  const rendered=name==="street-loading"&&process.argv.includes("--rendered");
+  const mode=name==="street-loading"?[...(rendered?["--rendering-driver","vulkan","--rendering-method","forward_plus"]:["--headless"]),
+    "--resolution","3840x2160",...(process.argv.includes("--verbose")?["--verbose"]:[])]:
+    process.argv.includes("--capture")?["--rendering-method","gl_compatibility","--position","-32000,-32000","--resolution","1600x900"]:["--headless"];
+  const path=rendered?"run/rtx-test/client":"apps/client-godot";
+  const prefix=rendered?"res://../../../tools/three/":"../../tools/three/";
+  const options=rendered?["--rendered",...(process.argv.includes("--settings")?["--settings"]:[])]:[];
+  const child=spawn(process.env.GODOT??"godot",[...mode,"--audio-driver","Dummy","--path",path,
+    "--script",prefix+"check-"+name+".gd","--",root,...options],{env:{...process.env,APPDATA:root,LOCALAPPDATA:root,XDG_DATA_HOME:root,...env},
     timeout:65000,windowsHide:true});
   let log="";
   for(const pipe of [child.stdout,child.stderr])pipe.on("data",data=>{log+=data;process.stdout.write(data);});
@@ -68,8 +75,44 @@ async function checkClient(name,env){
   return log;
 }
 try{
-  const offers=previewNewCars(reg,400000,"first-lot");
-  assert.equal(offers[0].priceCents,400000);
+  if(process.argv.includes("--profile-street")){
+    // Keep the same server-supplied neighbourhood for both cold entries.
+    // Place a keyed, furnished neighbour and a private home on the block.
+    if(process.argv.includes("--neighbors")){
+      const capacity=db.prepare("SELECT capacity FROM regions WHERE id=?").get(regionId).capacity;
+      const reserved=new Set([...businessLots(regionId,capacity),...dealerLots(db,regionId,capacity)]);
+      const homeLot=db.prepare("SELECT lot FROM residential_sites WHERE character_id=?").get(id).lot;
+      const {x,z}=location(homeLot);
+      const cols=width/20;
+      const sites=[];
+      for(let row=-3;row<=3;row++)for(let col=-3;col<=3;col++){
+        const lot=homeLot+col+row*cols;
+        const pos=location(lot);
+        if(lot!==homeLot&&!reserved.has(lot)&&areaAt(pos.x,pos.z)==="city")sites.push(lot);
+      }
+      const distance=lot=>Math.hypot(location(lot).x-x,location(lot).z-z);
+      sites.sort((a,b)=>distance(a)-distance(b));
+      for(let i=0;i<2;i++){
+        const owner=i===0?guest:signup(db,reg,{username:"BlockResident",password:"TestingTrip123",email:"block@test.invalid",displayName:"River"}).account.characterId;
+        if(i){
+          train(db,reg,owner,{starter:true,points:1,strengths:["dexterity","dexterity","luck","stamina","intellect"],skills:["cook-fundamental-1"]});
+          buyStartingCar(db,reg,owner,{bike:true});
+          db.prepare("INSERT INTO career_paths VALUES(?,'solo')").run(owner);
+        }
+        db.prepare("UPDATE characters SET home_region_id=?,cash_cents=9000000 WHERE id=?").run(regionId,owner);
+        changeHousing(db,owner,{action:"buy",area:"city",listingId:"townhouse",regionId,version:0});
+        db.prepare("UPDATE residential_sites SET lot=? WHERE character_id=?").run(sites[i],owner);
+        if(!i)db.prepare("INSERT INTO home_access VALUES(?,?,NULL,0)").run(owner,id);
+      }
+    }
+    for(const kind of ["rejoin","home"]){
+      const timing=await checkClient("street-loading",{RRO_TEST_URL:"http://127.0.0.1:"+server.address().port,
+        RRO_TEST_TOKEN:sessionToken,RRO_TEST_STREET:kind,RRO_TEST_NEIGHBORS:process.argv.includes("--neighbors")?"1":""});
+      assert.match(timing,/Cold load /);
+    }
+  }else{
+  const offers=previewNewCars(reg,40000,"first-lot");
+  assert.equal(offers[0].priceCents,40000);
   assert.match(await checkClient("first-cars",{RRO_FIRST_CARS:JSON.stringify(offers)}),/First dealership errors \[\]/);
   const log=await checkClient("commute-live",{
     RRO_TEST_URL:"http://127.0.0.1:"+server.address().port,RRO_TEST_TOKEN:sessionToken,RRO_TEST_DINER:diner.sessionToken});
@@ -84,6 +127,7 @@ try{
   assert.match(purchased, /^puddlejumper-city-car-0[0-5]$/);
   assert.deepEqual(db.prepare("SELECT sku FROM personal_vehicles WHERE character_id=? AND selected=1").all(id).map(row=>row.sku),[purchased]);
   assert.equal(db.prepare("SELECT count(*) n FROM property_exteriors").get().n,1);
+  }
 }finally{
   clearInterval(service);
   await sockets.close();

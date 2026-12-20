@@ -77,9 +77,10 @@ func run() -> void:
 		"entrance":{"x":.5,"y":.5,"edge":"north"},"lot":{"area":"City","width":16,"height":16}}
 	view.update_snapshot({"layout":layout,"parties":[]})
 	view.diners._routes(view,layout)
-	for table in ["one","pair"]:
+	for table in ["one","pair","pair/2"]:
 		var entry:Dictionary=view.diners.tables[table].entry
-		assert(entry.seats.size()==(1 if table=="one" else 2))
+		assert(entry.seats.size()==1)
+		assert(view.diners.tables.has("pair/2"))
 		var g:Dictionary=view.diners._trainer(view,table)
 		g.sign.hide()
 		g.plate.show()

@@ -20,7 +20,7 @@ const WHITE:=Color("fff8e9")
 var dragging_light:=false
 var light_position:=0.
 var light_travel:=80.
-const STATIONS:={"pool-table":"Nine-ball","dart-board":"Darts","pinball":"Pinball","range":"Grill","prep":"Prep counter","convection-oven":"Convection oven","bain-marie":"Bain-marie","host-stand":"Host stand","pass":"Pass","service-station":"Drinks","bar-well":"Bar well","dish-machine":"Dish pit","three-comp-sink":"Kitchen sink","pos-terminal":"POS terminal"}
+const STATIONS:={"pool-table":"Billiards","dart-board":"Darts","pinball":"Pinball","range":"Grill","prep":"Prep counter","convection-oven":"Convection oven","bain-marie":"Bain-marie","host-stand":"Host stand","pass":"Pass","service-station":"Drinks","bar-well":"Bar well","dish-machine":"Dish pit","three-comp-sink":"Kitchen sink","pos-terminal":"POS terminal"}
 const INSPECT_ONLY:={"dry-storage-rack":"dry storage","walkin-rack":"walk-in stock","mop-sink":"mop sink",
 	"chemical-cabinet":"cleaning supplies","recycling":"recycling","glass-rack-system":"glass rack","linen-storage":"linens"}
 var game
@@ -102,11 +102,40 @@ func _sheet(file:String) -> void:
 		if is_instance_valid(room):room.set_process(true))
 	room.set_process(false)
 
+var staff_table:=""
+var hand_wash:=preload("res://scripts/hand_wash.gd").new()
+var seat_request:=false
+var face_table:=false
+
+func _staff_seat(table:="") -> void:
+	if seat_request:return
+	seat_request=true
+	game.send_movement(Vector2.ZERO)
+	var shift:String=game.current_shift_id
+	var body:={"shiftId":shift}
+	if table:body.sit=table
+	else:body.leave=true
+	game.api.post_json("/v1/character/practice",body,func(ok:bool,result:Dictionary,_code:int):
+		seat_request=false
+		if not is_inside_tree() or game.current_shift_id!=shift:return
+		if not ok:game.show_status(result.get("error",{}).get("message","Couldn't change seats. Try again."))
+		elif table:game.show_status("Seated at "+str(result.tableLabel))
+		else:game.show_status("Table returned to service."))
+
 func refresh(s:Dictionary) -> void:
 	var sample:=Time.get_ticks_usec()
 	crew_caption.sync(s,room.local_id)
 	if s.get("vitals",{}).get("at",0)!=data.get("vitals",{}).get("at",0):flash=1.6
 	data=s
+	if s.has("hygiene") or hand_wash.until:
+		if hand_wash.sync(s):game.show_status("Wash interrupted. Return to the sink to start again.")
+	var occupied:={}
+	for seat in s.get("trainingTables",[]):occupied[seat.tableObjectId]=seat.characterId
+	var mine:String=str(occupied.find_key(room.local_id)) if room.local_id in occupied.values() else ""
+	if mine!=staff_table:
+		staff_table=mine
+		face_table=not mine.is_empty()
+		_close_picker()
 	if s.get("vitals",{}).get("exhausted"):_close_picker()
 	events=[]
 	sample=Hitches.record(&"hud_release",sample)
@@ -196,8 +225,14 @@ func refresh(s:Dictionary) -> void:
 			by_station[station].append(job)
 	sample=Hitches.record(&"hud_index",sample)
 	var active_pit:String=s.get("cleanup",{}).get("pit",{}).get("machineId","")
-	for obj in s.layout.objects:
-		if not room.iso.placed.has(obj.id):continue
+	var fixtures:Array=s.layout.objects
+	for fixture in s.layout.objects:
+		if fixture.definitionId=="bar-pair":
+			if is_same(fixtures,s.layout.objects):fixtures=fixtures.duplicate()
+			fixtures.append(fixture.merged({"id":fixture.id+"/2"},true))
+	for obj in fixtures:
+		var model_id:String=obj.id.trim_suffix("/2")
+		if not room.iso.placed.has(model_id):continue
 		var party:Dictionary=tables.get(obj.id,{})
 		var key:String="table" if party or deliveries.has(obj.id) else obj.definitionId
 		if key=="prep-table-refrigerated":key="prep"
@@ -214,12 +249,13 @@ func refresh(s:Dictionary) -> void:
 		var inspect:=INSPECT_ONLY.has(key)
 		if inspect and (not mapped or not s.layout.interactionPoints[obj.id]):continue
 		if mapped and not inspect and not party and not STATIONS.has(key) and key!="table-cleaning":
-			var entry:Dictionary=room.iso.library.index[room.iso.placed[obj.id].get_meta("model_key")]
+			var entry:Dictionary=room.iso.library.index[room.iso.placed[model_id].get_meta("model_key")]
 			if entry.get("seats"):key="table"
 		var table:bool=key in ["table","table-cleaning"]
 		if not inspect and not STATIONS.has(key) and key!="computer" and not table:continue
-		var point:Vector3=room.iso.placed[obj.id].position
+		var point:Vector3=room.iso.placed[model_id].position
 		point.y=.75 if table else .91
+		if obj.definitionId=="bar-pair":point+=room.iso.placed[model_id].basis.x*(.375 if obj.id!=model_id else -.375)
 		var title:String=STATIONS.get(key,"Table")
 		if obj.definitionId=="prep-table-refrigerated":title="Refrigerated prep table"
 		if obj.definitionId=="expo-pass-heated":title="Heated pass"
@@ -232,13 +268,17 @@ func refresh(s:Dictionary) -> void:
 		if terminal or table and tablets:
 			event.requests=requests
 			event.tablet=tablets
-		var model:Node3D=room.iso.placed[obj.id]
+		var model:Node3D=room.iso.placed[model_id]
 		if terminal:event.terminal=true
 		if mapped or key in ParlorArt.SIZES:
 			# Hit the worktop across its full rotated footprint, even from the wrong side.
 			var shape:Dictionary=room.iso.library.index[model.get_meta("model_key")]
 			var size_3d:=Vector3(shape.footprint[0]*.5,.81 if table else float(shape.max[2]),shape.footprint[1]*.5)
 			var corner:=Vector3(-size_3d.x*.5,0.,-size_3d.z*.5)
+			if obj.definitionId=="bar-pair":
+				size_3d.x*=.5
+				size_3d.y=.95
+				if obj.id!=model_id:corner.x=0.
 			event.bounds=model.transform*AABB(corner,size_3d)
 			if key=="bar-well":event.order_bounds=BarTickets.targets(model)
 			if not obj.has("width"):event.reach=1.85+maxf(size_3d.x,size_3d.z)
@@ -252,11 +292,16 @@ func refresh(s:Dictionary) -> void:
 			if event.jobs:
 				if not mapped:event.reach=event.jobs[0].get("stop",{}).get("reach",2.5)
 				if deliveries.has(obj.id):event.title=deliveries[obj.id][0].context.get("ticketLabel","Table")
+			elif mapped and s.get("shift",{}).get("state")=="open" and obj.id not in occupied and not obj.definitionId.begins_with("bar-"):
+				event.sit=true
+				event.title="Sit down"
 			else:event.preview=true
 			events.append(event)
 			continue
 		if ranges.has(obj.id):event.applianceId=obj.id
 		if party:event.canCheckIn=party.get("canCheckIn",false) and not party.get("checkedIn",false)
+		if party and s.has("bar"):
+			event.shortages=s.bar.orders.filter(func(ticket):return ticket.partyId==party.id and ticket.has("shortage"))
 		if party and pos_jobs.has(party.id):event.pos_job=pos_jobs[party.id]
 		var jobs:Array=by_table.get(obj.id,[]) if key=="table" else by_station.get(key,[])
 		for t in jobs:
@@ -331,6 +376,11 @@ func refresh(s:Dictionary) -> void:
 	elif picker is StockPicker:
 		if not _inside_cooler() or data.get("stockCarry"):_close_picker()
 		elif not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):picker.refresh(data.drawers)
+	elif is_instance_valid(picker) and picker.has_meta("shortage"):
+		var glass:Dictionary=picker.get_meta("shortage")
+		if not events.any(func(event):return glass in event.get("shortages",[]) and _in_reach(event)):_close_picker()
+	elif is_instance_valid(picker) and picker.has_meta("recook"):
+		if not _pass_in_reach(picker.get_meta("recook").passId):_close_picker()
 	elif is_instance_valid(picker) and picker.has_meta("ids"):
 		var ids:Array=picker.get_meta("ids")
 		if picker.has_meta("pit_counts"):picker.get_meta("pit_counts").text=_pit_counts()
@@ -343,7 +393,7 @@ func refresh(s:Dictionary) -> void:
 					break
 			if not current or not _in_reach(current):
 				_close_picker()
-			elif not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and (current.canCheckIn!=picker.get_meta("checkin") or ids!=current.jobs.map(func(t):return t.id) or picker.get_meta("pos")!=_pos_state(current)):
+			elif not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and (current.get("shortages",[])!=picker.get_meta("shortages",[]) or current.canCheckIn!=picker.get_meta("checkin") or ids!=current.jobs.map(func(t):return t.id) or picker.get_meta("pos")!=_pos_state(current)):
 				_select(current,true)
 		elif picker.has_meta("can_id"):
 			var can:Dictionary=_can_in_reach(picker.get_meta("can_id"))
@@ -545,6 +595,9 @@ const ParlorArt=preload("res://scripts/parlor_art.gd")
 func _select(place:Dictionary,refreshing:=false) -> void:
 	if place.get("preview"):return
 	if place.has("point") and not _in_reach(place):return
+	if place.get("sit"):
+		if not refreshing:_staff_seat(place.objectId)
+		return
 	if INSPECT_ONLY.has(place.key):
 		game.show_status(_fixture_status(place))
 		return
@@ -618,6 +671,7 @@ func _select(place:Dictionary,refreshing:=false) -> void:
 	var cold:bool=place.key=="prep" and data.get("kitchen",{}).get("sideOrders",[]).any(func(s):return not s.hot)
 	if cold:extras+=1
 	if place.get("canCheckIn"):extras+=1
+	extras+=place.get("shortages",[]).size()
 	extras+=int(place.get("requests",false))+int(place.has("pos_job"))
 	extras+=int(pit)+int(clog)+int(can_read)
 	var amount:=3 if place.key=="tools" else jobs.size()+extras
@@ -637,6 +691,7 @@ func _select(place:Dictionary,refreshing:=false) -> void:
 		for t in jobs:
 			amount+=work.available_perks(t).size()
 			if _can_call(t):amount+=1
+	if place.key=="pass":amount+=1
 	var height:=float(76+clampi(amount,1,5)*52+(52 if spot else 0))
 	var terminal:bool=place.get("terminal",false) or place.key=="service-tablet"
 	var portable:bool=place.key=="service-tablet" and room.first_person and is_instance_valid(room.iso)
@@ -689,6 +744,7 @@ func _select(place:Dictionary,refreshing:=false) -> void:
 		picker.set_meta("party",spot)
 		picker.set_meta("point",place.point)
 		picker.set_meta("checkin",place.get("canCheckIn",false))
+		picker.set_meta("shortages",place.get("shortages",[]))
 	if grill:picker.set_meta("grill",_grill_signature())
 	if stand:picker.set_meta("rotation",stand)
 	if place.key=="host-stand":picker.set_meta("host_staff",_host_employee())
@@ -783,8 +839,11 @@ func _select(place:Dictionary,refreshing:=false) -> void:
 	if drop:_choice(rows,"Unload dirty dishes",_unload,true)
 	if sink:_choice(rows,"Wash hands",_wash_hands,data.get("hygiene",{}).get("dirty",false))
 	if place.key=="prep":_choice(rows,"Prep ingredients",_prep,false)
+	if place.key=="pass":_choice(rows,"Recook",_request_recook.bind(place.objectId),false)
+	for order in place.get("shortages",[]):
+		_choice(rows,"Seat %d   ·   %s unavailable"%[order.seat,order.label],_shortage.bind(order),true)
 	if place.key=="bain-marie":_choice(rows,"Store sides",_side_picker.bind(place.objectId),false)
-	if cold:_choice(rows,"Cold sides",_side_picker,false)
+	if cold:_choice(rows,"Cold sides",_side_picker.bind(place.objectId,"prep"),false)
 	# Keep the handoff discoverable even during a manager recovery or a
 	# partial drop. A second E opens the same seat map as a fresh tray.
 	if place.key=="table":
@@ -1200,19 +1259,130 @@ func _side_reach(id:String) -> bool:
 	return events.any(func(place):return place.get("objectId")==id and _in_reach(place))
 
 func _preparing_side() -> bool:
-	return data.get("kitchen",{}).get("sidePans",[]).any(func(p):return p.workerId==room.local_id and not p.hot and p.state=="cooking")
+	return data.get("kitchen",{}).get("sidePans",[]).any(func(p):return not p.hot and p.state=="cooking" and (p.workerId==room.local_id or p.applianceId==picker.appliance))
+
+func _shortage(order:Dictionary) -> void:
+	_close_picker()
+	var box_size:=Vector2(minf(454.,size.x-30.),minf(465.,size.y-42.))
+	picker=Panel.new()
+	picker.name="DrinkShortage"
+	picker.set_meta("shortage",order)
+	picker.add_theme_stylebox_override("panel",UI.box(INK,GOLD,22,2))
+	UI.place(self,picker,Rect2((size-box_size)*.5,box_size))
+	var stack:=VBoxContainer.new()
+	UI.place(picker,stack,Rect2(Vector2(18,14),box_size-Vector2(36,28)))
+	var title:=Label.new()
+	title.text="Seat %d   ·   %s"%[order.seat,order.label]
+	title.add_theme_color_override("font_color",GOLD)
+	title.add_theme_font_size_override("font_size",21)
+	stack.add_child(title)
+	var note:=Label.new()
+	note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	note.text="Out of %s. Offer a nonalcoholic drink at the same price. Waiting or switching keeps the original order time."%order.shortage
+	stack.add_child(note)
+	var scroll:=ScrollContainer.new()
+	scroll.size_flags_vertical=SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus=true
+	stack.add_child(scroll)
+	var rows:=VBoxContainer.new()
+	rows.size_flags_horizontal=SIZE_EXPAND_FILL
+	scroll.add_child(rows)
+	for item in data.bar.menu:
+		if not item.alcoholic and item.available and item.id!=order.original:
+			_choice(rows,"Offer "+str(item.label),_resolve_shortage.bind(order,"substitute",item.id),false)
+	if not order.waiting:_choice(stack,"Wait for stock",_resolve_shortage.bind(order,"wait"),false)
+	_choice(stack,"Cancel and remove from bill",_resolve_shortage.bind(order,"refund"),false)
+	_choice(stack,"Back",_picker_back,false)
+	_focus_action("")
+
+func _resolve_shortage(order:Dictionary,action:String,drink:="") -> void:
+	_close_picker()
+	game.realtime.send_command("bar.resolve",game.current_shift_id,{"partyId":order.partyId,
+		"ticketId":order.id,"original":order.original,"action":action,"drinkId":drink})
+
+func _pass_in_reach(id:String) -> Dictionary:
+	for place in events:
+		if place.key=="pass" and place.objectId==id and _in_reach(place):return place
+	return {}
+
+func _request_recook(id:String) -> void:
+	if not _pass_in_reach(id):return
+	picker.set_meta("recook_request",game.realtime.send_command("kitchen.recook",game.current_shift_id,{"objectId":id}))
+
+func recook_choices(id:String,result:Dictionary) -> void:
+	if not is_instance_valid(picker) or picker.get_meta("recook_request","")!=id or not _pass_in_reach(result.passId):return
+	if not result.recookChoices:
+		game.show_status("No plated meals to remake. Dropped trays already go back to the kitchen.")
+		return
+	_choose_plate(result)
+
+func _choose_plate(result:Dictionary,party:="",dish:Dictionary={}) -> void:
+	_close_picker()
+	var panel_size:=Vector2(minf(464.,size.x-20.),minf(474.,size.y-42.))
+	picker=Panel.new()
+	picker.name="Recook"
+	picker.set_meta("recook",result)
+	picker.set_meta("selected_table",party)
+	picker.set_meta("selected_plate",dish)
+	picker.add_theme_stylebox_override("panel",UI.box(INK,GOLD,22,2))
+	UI.place(self,picker,Rect2((size-panel_size)*.5,panel_size))
+	var stack:=VBoxContainer.new()
+	UI.place(picker,stack,Rect2(Vector2(18,14),panel_size-Vector2(36,28)))
+	var title:=Label.new()
+	title.text="Recook   ·   "+("Choose a table" if not party else "Choose a plate" if not dish else "Reason for return")
+	title.add_theme_font_override("font",UI.font(780))
+	title.add_theme_font_size_override("font_size",22)
+	title.add_theme_color_override("font_color",GOLD)
+	stack.add_child(title)
+	var note:=Label.new()
+	note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	note.text="Replaces a served dish at no extra charge. Spilled trays already return to the kitchen." if not dish else "%s  ·  Seat %d  ·  %s\nThe kitchen will remake this plate at no charge."%[dish.table,dish.seat,dish.label]
+	stack.add_child(note)
+	var scroll:=ScrollContainer.new()
+	scroll.size_flags_vertical=SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus=true
+	stack.add_child(scroll)
+	var rows:=VBoxContainer.new()
+	rows.size_flags_horizontal=SIZE_EXPAND_FILL
+	scroll.add_child(rows)
+	if dish:
+		_choice(rows,"Spilled",_send_recook.bind(result.passId,dish,"spill"),false)
+		_choice(rows,"Poor quality",_send_recook.bind(result.passId,dish,"quality"),false)
+	else:
+		var tables:={}
+		for row in result.recookChoices:
+			if not party:
+				if tables.has(row.partyId):continue
+				tables[row.partyId]=true
+				_choice(rows,str(row.table),_choose_plate.bind(result,row.partyId),false)
+			elif row.partyId==party:
+				var detail:="Seat %d   ·   %s"%[row.seat,row.label]+("   ·   "+str(row.side) if row.side else "")
+				_choice(rows,detail,_choose_plate.bind(result,party,row),false)
+				actions.back().tooltip_text=detail
+	_choice(stack,"Back",_picker_back,false)
+	_focus_action("")
+
+func _send_recook(id:String,dish:Dictionary,reason:String) -> void:
+	_close_picker()
+	if not _pass_in_reach(id):return
+	game.realtime.send_command("kitchen.recook",game.current_shift_id,{"objectId":id,"partyId":dish.partyId,
+		"deliveryId":dish.deliveryId,"seat":dish.seat,"plate":dish.plate,"reason":reason})
 
 func _side_picker(appliance_id:="",mode:="store") -> void:
 	_close_picker()
 	if not _side_reach(appliance_id):return
 	_unlock()
 	var panel:=SideBatches.new()
+	panel.worker=room.local_id
 	picker=panel
 	var bounds:=Vector2(380.,minf(720.,size.y-100.))
 	UI.place(self,panel,Rect2((size-bounds)*.5,bounds))
 	panel.dismissed.connect(_close_picker)
 	panel.requested.connect(func(payload):
-		if _side_reach(appliance_id):game.realtime.send_command("kitchen.side",game.current_shift_id,payload))
+		if payload.action=="relief" or _side_reach(appliance_id):
+			game.realtime.send_command("kitchen.side",game.current_shift_id,payload))
 	panel.setup(mode if appliance_id else "prep",appliance_id)
 	panel.refresh(data,panel.mode=="prep" and _preparing_side())
 
@@ -1395,6 +1565,7 @@ func open_ticket(id:String,inspected:=false) -> bool:
 	return false
 
 func _close_picker() -> void:
+	if is_instance_valid(picker) and picker is SideBatches:picker.leave_bowl()
 	if is_instance_valid(menu_copy):
 		menu_copy.queue_free()
 		menu_copy=null
@@ -1411,6 +1582,23 @@ func _close_picker() -> void:
 		picker=null
 
 func _picker_back() -> void:
+	if picker.has_meta("shortage"):
+		var order:Dictionary=picker.get_meta("shortage")
+		_close_picker()
+		for place in events:
+			if order in place.get("shortages",[]) and _in_reach(place):
+				_select(place)
+				break
+		return
+	if picker.has_meta("recook"):
+		var receipt:Dictionary=picker.get_meta("recook")
+		if picker.get_meta("selected_plate"):_choose_plate(receipt,picker.get_meta("selected_table"))
+		elif picker.get_meta("selected_table"):_choose_plate(receipt)
+		else:
+			var place:=_pass_in_reach(receipt.passId)
+			if place:_select(place)
+			else:_close_picker()
+		return
 	if picker is SideBatches and is_instance_valid(picker.bowl):
 		picker.bowl.cancelled.emit()
 		return
@@ -1563,7 +1751,15 @@ func _eye(delta:=0.) -> void:
 	var recovery:=clampf((room.down_until-Time.get_ticks_msec())/650.,0.,1.)
 	var point:Vector2=room.motion.eye_point(room.step_time,delta)
 	lens.position=Vector3(point.x*.5,1.31-.46*recovery,point.y*.5)
+	if staff_table and view.actors.get(room.local_id,{}).has("seat"):
+		var aim:Transform3D=view.actors[room.local_id].seat.aim
+		lens.position=aim*Vector3(0,1.16,-.045)
+		if face_table:
+			room.look_yaw=atan2(-aim.basis.z.x,-aim.basis.z.z)
+			room.look_pitch=-.11
+			face_table=false
 	lens.rotation=Vector3(room.look_pitch,room.look_yaw,0.)
+	if hand_wash.until:hand_wash.animate(room,view)
 	equipment.update(view,room.local_id)
 	if view.actors.has(room.local_id):
 		var worker:Dictionary=view.actors[room.local_id]
@@ -1713,6 +1909,11 @@ func _input(event:InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if _menu_open() or not looking:return
+	if staff_table and event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_E,KEY_T]:
+		if event.keycode==KEY_E:_staff_seat()
+		else:game.open_staff(true)
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventMouseMotion:
 		room.look_yaw-=event.relative.x*look_speed
 		room.look_pitch=clampf(room.look_pitch-event.relative.y*look_speed,-1.35,1.23)
@@ -1735,6 +1936,7 @@ func _input(event:InputEvent) -> void:
 
 func _interact(show_hint:=true,key:=0) -> void:
 	_clear_hint()
+	if staff_table:return
 	if data.get("vitals",{}).get("exhausted"):return
 	if focus.get("objectId") and not _in_reach(focus):focus={}
 	if focus.get("key")=="egg-timer":timers.press(focus.objectId,key)
@@ -1780,7 +1982,11 @@ func _process(delta:float) -> void:
 	info.hide()
 	var hovered:Dictionary={}
 	var vitals:Dictionary=data.get("vitals",{})
-	if not blocked and vitals.get("exhausted"):
+	if not blocked and staff_table:
+		info.text="Seated   ·   T  Training   ·   E  Stand up"
+		info.show()
+		face_name.hide()
+	elif not blocked and vitals.get("exhausted"):
 		face_name.hide()
 		var until:=int(vitals.get("recoveryUntil",0))
 		if until>0:
@@ -1795,6 +2001,9 @@ func _process(delta:float) -> void:
 		else:face_name.track(room,size*.5)
 		hovered=_hover()
 		if hovered and not hovered.get("preview") and _in_reach(hovered) and (_drawer_target(hovered) or not _grill_in_use(hovered)):focus=hovered
+		if focus.get("sit"):
+			info.text="E   Sit down   ·   Rest or train"
+			info.show()
 		var lens:Camera3D=room.iso.lens
 		for key in room.iso.events.targets:
 			if focus.get("key") in ["walk-in","egg-timer"] or focus.get("canId") or _drawer_target(focus):break
@@ -1838,7 +2047,7 @@ func _process(delta:float) -> void:
 		var now_ms:=Time.get_ticks_msec()+int(live.clock_offset) if is_instance_valid(live) else int(data.get("serverTime",0))
 		var left:=float(hygiene.washingUntil)-now_ms
 		if left>0:
-			info.text="Washing hands   ·   %ds"%ceili(left*.001)
+			info.text=hand_wash.stage(left)+"   ·   %ds   ·   Stay at the sink"%ceili(left*.001)
 			info.show()
 		elif hygiene.dirty and focus.get("key","") in ["dish-machine","three-comp-sink","restroom"]:
 			info.text="E   "+str(focus.title)+"   ·   Wash hands"

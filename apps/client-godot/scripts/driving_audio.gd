@@ -20,11 +20,16 @@ var impact_at:=-1000
 var last_speed:=0.
 var brake:=0.
 var running:=false
+var cabin_filter:AudioEffectLowPassFilter
+var engine_bus:=""
+var opening:=1.
+
+func _init() -> void:
+	add_child(hit)
 
 func setup(view) -> void:
 	street=view
 	street.add_child(self)
-	add_child(hit)
 	mixer=get_tree().get_first_node_in_group("rro_audio")
 	if not mixer:
 		set_process(false)
@@ -49,6 +54,28 @@ func silence() -> void:
 		last_speed=0.
 	if hit.playing:hit.stop()
 
+func _exit_tree() -> void:
+	if engine_bus:
+		var slot:=AudioServer.get_bus_index(engine_bus)
+		if slot>0:AudioServer.remove_bus(slot)
+		cabin_filter=null
+		engine_bus=""
+
+# Isolate vehicle noise. The radio, dialog and UI stay clear. Build the
+# filter on first use, never while looking out the window from indoors.
+func cabin_noise(amount:float,dt:float) -> void:
+	if not cabin_filter:
+		engine_bus="Cabin_"+str(get_instance_id())
+		AudioServer.add_bus()
+		var channel:=AudioServer.bus_count-1
+		AudioServer.set_bus_name(channel,engine_bus)
+		cabin_filter=AudioEffectLowPassFilter.new()
+		AudioServer.add_bus_effect(channel,cabin_filter)
+		for voice in layers:voice.bus=engine_bus
+		opening=amount
+	opening=move_toward(opening,amount,dt*3.7)
+	cabin_filter.cutoff_hz=lerpf(1250.,19500.,opening*opening)
+
 func clip(key:String,loop:=true) -> AudioStreamOggVorbis:
 	if not clips.has(key):clips[key]=Records.clip(PATH+key+".ogg",loop)
 	return clips[key]
@@ -67,7 +94,7 @@ func impact(severity:float) -> void:
 
 func layer(slot:int,key:String,pitch:float,amount:float,dt:float) -> void:
 	var player:=layers[slot]
-	var gain:=lerpf(levels[slot],amount,1.-exp(-dt*17.))
+	var gain:=lerpf(levels[slot],amount*lerpf(.43,1.,opening),1.-exp(-dt*17.))
 	levels[slot]=gain
 	if gain<.0008:
 		if player.playing:player.stop()
@@ -97,6 +124,7 @@ func _process(dt:float) -> void:
 	running=true
 	var airflow:=0.
 	if street.bicycle:
+		if cabin_filter:cabin_noise(1.,dt)
 		airflow=1.
 		var cadence:=smoothstep(.04,1.3,speed)
 		# A powered crank pulls the chain. Releasing the pedals ticks the hub.
@@ -107,7 +135,8 @@ func _process(dt:float) -> void:
 	else:
 		var cabin=street.cockpit.cabin_view
 		var cluster=cabin.cluster
-		airflow=1. if cabin.door_open() or cabin.lowered.has(true) else .39
+		cabin_noise(1. if cabin.roadster else maxf(maxf(cabin.window_drop[0],cabin.window_drop[1]),maxf(cabin.swing[0],cabin.swing[1])),dt)
+		airflow=lerpf(.24,1.,opening)
 		if cluster.electric:
 			layer(MOTOR,"electric",.38+speed*.069,(.047+.092*absf(cluster.motor_load))*smoothstep(.1,2.5,speed),dt)
 			layer(LOAD,"intake",1.,0.,dt)

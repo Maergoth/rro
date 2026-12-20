@@ -21,6 +21,7 @@ func _init(location: String=ROOT) -> void:
 	pigment.code = "shader_type spatial;\n"+Steel.CODE+"""
 uniform float metal = 0.0;
 uniform float finish = 0.65;
+uniform bool porous = false;
 uniform float glow = 0.0;
 void vertex(){
 	steel_grade=steel_pigment(COLOR.rgb);
@@ -32,7 +33,8 @@ void fragment(){
 		base = mix(base * 12.92, 1.055 * pow(base, vec3(1.0/2.4)) - 0.055, step(vec3(0.0031308), base));
 	}
 	ALBEDO = base;
-	ROUGHNESS = finish;
+	ROUGHNESS = porous ? max(.76,finish) : finish;
+	SPECULAR = porous ? .16 : .5;
 	METALLIC = metal;
 	polish_steel(steel_grade,0.,METALLIC,ROUGHNESS);
 	EMISSION = base * glow + steel_bounce(steel_grade,VERTEX,NORMAL,VIEW,INV_VIEW_MATRIX);
@@ -126,6 +128,8 @@ func instantiate(key: String, cache := true) -> Node3D:
 				paint.shader = pigment
 				paint.resource_name = original.resource_name
 				paint.set_shader_parameter("alloy",original.resource_name=="Alloy")
+				var absorbent:=str(index[key].get("category",""))=="Dining" or (wall and not str(index[key].id).begins_with("wall-glass-"))
+				paint.set_shader_parameter("porous",absorbent and original.resource_name!="Alloy")
 				paint.set_shader_parameter("metal", original.metallic * .7)
 				paint.set_shader_parameter("finish", original.roughness)
 				paint.set_shader_parameter("glow", .35 if original.resource_name == "Glow" else 0.0)
@@ -148,7 +152,9 @@ static func facing(seat: Dictionary) -> Basis:
 	return Basis(Vector3.UP, float(seat.yaw))
 
 static func hip(seat: Dictionary) -> Vector3:
-	return Vector3(seat.x, 0, -seat.y) * 0.5
+	# Authored x/y are half-metre cells. The stool's footrest height is
+	# already in metres and also lifts the hand, lens and place setting.
+	return Vector3(seat.x*.5,float(seat.get("lift",0.)),-seat.y*.5)
 
 # A chair translates independently from the table. For a booth, the diner
 # enters from the aisle end and slides along the cushion instead.

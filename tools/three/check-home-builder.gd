@@ -156,9 +156,17 @@ func stairs(b:Builder) -> void:
 		check(d.placement_issue(chair)!="","Blocked stair landing")
 		var start:=Vector2(d.steps.position)+Vector2(.5,1)
 		check(d.wall_stroke(start,start,"solid","painted-plaster").issue!="","Wall crossed the staircase")
+		chair.x=0
+		chair.y=0
+		check(d.placement_issue(chair).contains("Finish"),"Furniture placed without paying for the lot floor")
+		var area:=Rect2i(0,0,4,1)
+		var quote:=d.preview_bill("floor","oak-plank",{"area":area})
+		d.repaint(area,"oak-plank")
+		check(d.costs==quote,"Area quote changed on placement")
 		put(b,"chair",Vector2i(0,0))
 	var cost:=int(d.catalog.chair.priceCents)
-	check(d.placed==2 and d.costs==cost*2 and b.catalog.counts.chair==2,"Furniture costs and bonuses are split by floor")
+	var framing:=int(d.rates.framingCents+d.rates.floors["oak-plank"])*8
+	check(d.placed==2 and d.costs==cost*2+framing and b.catalog.counts.chair==2,"Furniture costs and bonuses are split by floor")
 	press(b,KEY_Z,true)
 	check(d.level==1 and d.placed==1 and d.plan.objects.is_empty(),"Undo failed upstairs")
 	press(b,KEY_Y,true)
@@ -170,7 +178,7 @@ func stairs(b:Builder) -> void:
 	mouse(b,Vector2(3.5,.5),false)
 	var save:=d.payload()
 	check(d.placed==2 and save.layout.objects.is_empty() and save.layout.upperFloors[0].objects.size()==2,"Furniture duplicated during floor change")
-	check(save.expectedCents==-cost*2,"Moving between floors changed the charge")
+	check(save.expectedCents==-cost*2-framing,"Moving between floors changed the charge")
 	await shot("upstairs")
 	press(b,KEY_Z,true)
 	check(d.placed==2 and d.plan.objects.size()==1 and d.floors[0].objects.size()==1,"Undo did not return furniture to its original floor")
@@ -180,6 +188,43 @@ func stairs(b:Builder) -> void:
 	d.commit("walls",wall.rows)
 	press(b,KEY_PAGEUP)
 	check(b.access.begins_with("Floor 1") and b.nav.save.disabled,"Hidden floor validation was skipped")
+
+func half_tiles(b:Builder) -> void:
+	var d:=b.draft
+	b.select("piece","counter","")
+	mouse(b,Vector2(2.01,1.49),true)
+	mouse(b,Vector2(2.01,1.49),false)
+	check(d.placed==1 and d.plan.objects[0].x==1. and d.plan.objects[0].y==1.,"Overhead rounding failed")
+	b.select("piece","counter-sink","")
+	press(b,KEY_R)
+	mouse(b,Vector2(4.02,1.48),true)
+	mouse(b,Vector2(4.02,1.48),false)
+	check(d.placed==2 and d.plan.objects[1].x==3.5 and d.plan.objects[1].y==.5 and d.plan.objects[1].rotation==90,"Half tile rotation failed")
+	var collision:=d.collision()
+	check(is_equal_approx(collision.boxes[1][0],3.17),"Movement rounded a half tile")
+	check(d.placement_issue({"x":3.,"y":2.,"id":"new-bad","rotation":0,"definitionId":"chair"})!="","Half tile overlap accepted")
+	var carpet:=d.candidate("rug")
+	carpet.x=.5
+	carpet.y=.5
+	check(not d.placement_issue(carpet),"Carpet should go under furniture")
+	d.move(carpet)
+	check(d.collision().boxes==collision.boxes,"Carpet blocked movement")
+	var saved:=fixture("studio")
+	saved.home.layout=JSON.parse_string(JSON.stringify(d.payload().layout))
+	for obj in saved.home.layout.objects:obj.id=obj.id.replace("new-","owned-")
+	d.setup(saved)
+	b.refresh()
+	check(d.costs==0 and d.plan.objects[1].x==3.5 and d.plan.objects[1].y==.5,"Reload rounded the footprint")
+	b.switch_view(true)
+	b.select("piece","counter","")
+	b.view.motion.position=Vector2(5.5,7.5)
+	b.view.pitch=-1.
+	b.view.yaw=0.
+	b.view.eye_camera()
+	b.aim()
+	check(not b.issue and b.piece.x==4.5,"First person failed to retain half grid")
+	b.click(true)
+	check(d.placed==4 and d.plan.objects[3].x==4.5,"First person click moved the ghost")
 
 func run() -> void:
 	if not FileAccess.file_exists("res://../../run/housing-test/furnished.json"):
@@ -194,7 +239,10 @@ func run() -> void:
 	var original:=fixture("furnished")
 	b.setup(self,original,true)
 	await process_frame
-	check(b.view.targets.size()==2 and b.catalog.cards.size()==20 and not b.draft.dirty(),"Missing placed or catalog models")
+	check(b.view.targets.size()==2 and b.catalog.cards.size()==original.furniture.size() and not b.draft.dirty(),"Missing placed or catalog models")
+	b.catalog.browse_by(b.catalog.departments.find("Carpets"))
+	check(b.catalog.cards.size()==3 and b.catalog.cards.has("rug"),"Carpet category mixed with other departments")
+	b.catalog.browse_by(-b.catalog.department)
 	check(not b.view.targets.is_empty() and not b.access,"Valid cottage failed room access")
 	drag_bed(b)
 	put(b,"wardrobe",Vector2i(6,0))
@@ -279,8 +327,10 @@ func run() -> void:
 	check(b.catalog.categories.Walls.visible and b.catalog.cards.has("lagoon-zellige"),"Missing wall palette")
 	b.catalog.cards["lagoon-zellige"].pressed.emit()
 	b.catalog.cards.solid.pressed.emit()
+	var wall_quote:=b.draft.preview_bill("solid","lagoon-zellige",b.draft.wall_stroke(Vector2(.5,7),Vector2(21.5,7),"solid","lagoon-zellige"))
 	mouse(b,Vector2(.5,7),true)
 	mouse(b,Vector2(21.5,7),false)
+	check(b.draft.costs==wall_quote and wall_quote==22*b.draft.rates.walls["lagoon-zellige"],"Wall quote omitted a tile")
 	check(not b.access.is_empty() and b.nav.save.disabled,"Sealed room should disable saving")
 	b.catalog.cards.door.pressed.emit()
 	mouse(b,Vector2(8.5,7),true)
@@ -342,6 +392,12 @@ func run() -> void:
 	for id in ["studio","loft","townhouse","estate","plot","cottage"]:
 		plan.setup(fixture(id))
 		check(not plan.all_access_issue(),"Inaccessible default rooms in "+id)
+	b=Offline.new()
+	root.add_child(b)
+	b.setup(self,fixture("studio"),true)
+	await process_frame
+	half_tiles(b)
+	b.free()
 	plan.setup(fixture("studio"))
 	for i in int(plan.state.home.objectLimit):
 		var item:=plan.candidate("chair")

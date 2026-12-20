@@ -15,7 +15,6 @@ var scroll_y:=0
 var held_tool:=false
 var training_shift:=""
 var training_table:=""
-var reservation_requested:=false
 var rested_claimed:=false
 var rested_xp:=0
 
@@ -36,7 +35,10 @@ func start_hub(host,school: bool) -> void:
 			if seat.characterId==game.bootstrap.character.id:training_table=seat.tableLabel
 		update_training(game.latest_snapshot)
 		var venue: String=game.latest_snapshot.restaurant.name
-		menu_button=button(sheet,Rect2(45,161,1128,103),"Learn the menu   ·   "+venue,learn_menu,LIME,BLUE,24)
+		menu_button=button(sheet,Rect2(45,161,654,103),"Learn the menu   ·   "+venue,learn_menu,LIME,BLUE,22)
+		menu_button.clip_text=true
+		menu_button.tooltip_text=venue
+		button(sheet,Rect2(716,161,457,103),"Run a table   ·   Pickup to payment",practice_role.bind("server",true),PALE,BLUE,20)
 		label(sheet,Rect2(47,282,1100,49),"Or train at a station",24,BLUE,830)
 		var i:=0
 		for role in data.character.training.roles:
@@ -62,7 +64,7 @@ func update_training(result: Dictionary) -> void:
 	info.text=training_status()
 
 func training_status() -> String:
-	var place:="Start a drill to reserve one table." if not training_table else training_table+" reserved until you return to shift."
+	var place:="Seated at "+training_table+"   ·   Stand up with E to return to service."
 	if rested_claimed:
 		return place+("   ·   Double your next %d character XP."%rested_xp if rested_xp else "   ·   Rested XP used this shift.")
 	return place+"   ·   Pass a drill to double your next 1,000 character XP."
@@ -73,19 +75,6 @@ func go_back() -> void:
 
 func close_hub() -> void:
 	if busy:return
-	if training_shift and (training_table or reservation_requested) and game.current_shift_id==training_shift:
-		busy=true
-		info.text="Returning the table to service…"
-		game.api.post_json("/v1/character/practice",{"shiftId":training_shift,"leave":true},released)
-		return
-	finish_close()
-
-func released(ok: bool,_result: Dictionary,_code: int) -> void:
-	if game.staff_hub!=self:return
-	busy=false
-	if not ok:
-		info.text="Couldn’t release the table. Choose Back to shift to retry."
-		return
 	finish_close()
 
 func finish_close() -> void:
@@ -102,11 +91,11 @@ func learn_menu() -> void:
 	open_drill()
 	drills.setup_menu(self,game.current_restaurant_id,game.latest_snapshot.restaurant.name)
 
-func practice_role(id: String) -> void:
+func practice_role(id: String,tableside:=false) -> void:
 	if busy or is_instance_valid(drills):return
 	drills=preload("res://scripts/practice.gd").new()
 	open_drill()
-	drills.setup(self,id)
+	drills.setup(self,id,tableside)
 
 func open_drill() -> void:
 	sheet.hide()

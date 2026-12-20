@@ -54,21 +54,35 @@ export function collisionMap(layout:Record<string,unknown>,content:ContentRegist
   return {width,height,speed:content.walkCellsPerSecond,cells,boxes,...(dump?{pad:padBounds(dump)}:{})};
 }
 
-function readMap(db:Database,content:ContentRegistry,id:string,solidBins:boolean) {
+const fixtureStamp=prepareOnce(`SELECT build_width width,build_height height,
+    (SELECT stamp FROM temp.fixture_revision WHERE house=r.id) stamp
+  FROM restaurants r WHERE r.id=?`);
+const slides=prepareOnce("SELECT object_id AS id,x,y FROM active_table_slides WHERE restaurant_id=? ORDER BY object_id");
+type CachedMap={key:string;map:Collision};
+function readMap(db:Database,content:ContentRegistry,id:string,solidBins:boolean,cache:WeakMap<object,CachedMap>) {
   const shell=serviceShell(db,id);
-  const extent=db.prepare("SELECT build_width AS width, build_height AS height FROM restaurants WHERE id=?").get(id);
-  const layout={...extent,
+  // The immutable shell changes on tile edits and out-of-process commits.
+  // Slides are a view of current parties and can disappear on departure,
+  // even without a geometry edit. Re-read these before trusting any solids.
+  const extent=shell.revision?fixtureStamp(db).get(id):
+    db.prepare("SELECT build_width AS width, build_height AS height FROM restaurants WHERE id=?").get(id);
+  const tableSlides=slides(db).all(id);
+  const key=JSON.stringify([extent,tableSlides,content.walkCellsPerSecond]);
+  const cached=cache.get(shell);
+  if(cached?.key===key)return cached.map;
+  const layout={width:extent?.width,height:extent?.height,
     entrance:db.prepare(`SELECT grid_x+0.5 x,grid_y+0.5 y,edge FROM wall_edges WHERE restaurant_id=?
       AND opening_type IN ('door','arch','service-door') AND ((edge='north' AND grid_y=0) OR (edge='west' AND grid_x=0)
         OR (edge='south' AND grid_y=?) OR (edge='east' AND grid_x=?))
       ORDER BY CASE opening_type WHEN 'door' THEN 0 WHEN 'arch' THEN 1 ELSE 2 END,grid_y,grid_x LIMIT 1`)
       .get(id,Number(extent?.height)-1,Number(extent?.width)-1)??{},
-    cells:shell.cells,walls:shell.walls,
-    tableSlides:db.prepare("SELECT object_id AS id,x,y FROM active_table_slides WHERE restaurant_id=?").all(id),
+    cells:shell.cells,walls:shell.walls,tableSlides,
     objects:db.prepare("SELECT id,grid_x AS x,grid_y AS y,rotation,definition_id AS definitionId,equipment_rank AS rank,state,wear FROM object_instances WHERE restaurant_id=? ORDER BY placed_at").all(id)
   };
   const plan={...layout,...physicalPlan(shell,content,layout)};
-  return collisionMap(plan,content,solidBins?canPositions({...plan,...amenities(layout,content)},content):[]);
+  const map=collisionMap(plan,content,solidBins?canPositions({...plan,...amenities(layout,content)},content):[]);
+  cache.set(shell,{key,map});
+  return map;
 }
 
 // Exterior coordinates must never wrap to a different row of the indoor
@@ -175,6 +189,7 @@ type Waypoint=[sequence:number,x:number,y:number];
 type Progress={seq:number;remaining:number;at:number;momentum:number;hit?:Impact;path?:Waypoint[]};
 export class Movement {
   private progress=new Map<string,Progress>();
+  private solids=new WeakMap<object,CachedMap>();
   constructor(private db:Database,private content:ContentRegistry,private solidBins=false) {}
   seq(shift:string,id:string){return this.progress.get(shift+":"+id)?.seq??0;}
   // A spectator needs the actual corners around furniture. The current
@@ -226,7 +241,7 @@ export class Movement {
     // Read actors and personal speed after every preceding command resolves.
     let baseMap=floors?.get(house);
     if(!baseMap){
-      baseMap=readMap(this.db,this.content,house,this.solidBins);
+      baseMap=readMap(this.db,this.content,house,this.solidBins,this.solids);
       floors?.set(house,baseMap);
     }
     const map={...baseMap};

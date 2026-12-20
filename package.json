@@ -17,6 +17,8 @@
     "build:server": "tsc -p apps/server/tsconfig.json",
     "stage:models": "node tools/three/stage.mjs",
     "perf:hitches": "node tools/three/hitch-report.mjs",
+    "perf:soak": "node tools/three/profile-soak.mjs",
+    "perf:workers": "node tools/three/profile-workers.mjs",
     "build": "npm run generate:data && npm run generate:art && npm run generate:backlog && npm run stage:models && npm run build:server",
     "typecheck": "tsc -p apps/server/tsconfig.json --noEmit",
     "validate:data": "node tools/validate-data.mjs",

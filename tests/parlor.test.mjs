@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import {DatabaseSync} from "node:sqlite";
 import {parlorFixture,restaurantGame} from "../tools/three/parlor-fixture.mjs";
 import {Parlor} from "../dist/server/parlor.js";
+import {holdStakes,recoverStakes,settleStakes} from "../dist/server/parlor-stakes.js";
 import {LiveService} from "../dist/server/live-service.js";
 import {authenticateSession} from "../dist/server/auth.js";
 
@@ -45,6 +47,185 @@ function online(t,kind="pool"){
   const accept=()=>a("accept",{request:b("ask").request});
   return {...f,open,a,b,accept};
 }
+
+const balances=({db,host,guest})=>[host,guest].map(p=>db.prepare("SELECT cash_cents FROM characters WHERE id=?").get(p.id).cash_cents);
+const consent=(f,rules,stakeCents=500)=>{
+  const terms={rules,stakeCents},offer=f.b("ask",terms);
+  assert.deepEqual(offer.terms,terms);
+  const accepted=f.a("accept",{request:offer.request,...terms});
+  f.b();
+  return accepted;
+};
+test("opening a world with interrupted wagers returns each hold once",t=>{
+  const db=new DatabaseSync(":memory:");
+  t.after(()=>db.close());
+  db.exec(`CREATE TABLE account_wallets(account_id TEXT PRIMARY KEY,cash_cents INTEGER);
+    CREATE TABLE shift_work(character_id TEXT,wage_cents INTEGER);
+    CREATE TABLE parlor_stakes(account_id TEXT PRIMARY KEY,game_id TEXT,seat INTEGER,cents INTEGER);
+    INSERT INTO account_wallets VALUES('host',123),('guest',234);
+    INSERT INTO parlor_stakes VALUES('host','interrupted',0,2500),('guest','interrupted',1,2500);`);
+  recoverStakes(db);
+  recoverStakes(db);
+  settleStakes(db,"interrupted",0);
+  assert.deepEqual(db.prepare("SELECT cash_cents FROM account_wallets ORDER BY rowid").all().map(r=>r.cash_cents),[2623,2734]);
+});
+test("terms are explicit, funded together and require different available accounts",t=>{
+  const f=online(t),{a,b,db,host,guest}=f,base=balances(f);
+  for(const stakeCents of [1,0.5,-500,9999999999,"500"])assert.throws(()=>b("ask",{rules:"eight",stakeCents}),/wager/);
+  assert.throws(()=>b("ask",{rules:"301",stakeCents:500}),/wager/);
+  const offer=b("ask",{rules:"eight",stakeCents:500});
+  assert.equal(a("accept",{request:offer.request}).match,undefined);
+  assert.equal(a("accept",{request:offer.request,rules:"nine",stakeCents:500}).match,undefined);
+  assert.equal(a("accept",{request:offer.request,rules:"eight",stakeCents:2500}).match,undefined);
+  a("decline",{request:offer.request});
+  assert.deepEqual(balances(f),base);
+  assert.throws(()=>holdStakes(db,"alt",host.id,host.id,500),/separate accounts/);
+  db.prepare("UPDATE characters SET cash_cents=500000 WHERE id=?").run(guest.id);
+  assert.throws(()=>holdStakes(db,"grant",host.id,guest.id,500),/earned cash/);
+  db.prepare("UPDATE characters SET cash_cents=499 WHERE id=?").run(guest.id);
+  assert.throws(()=>holdStakes(db,"broke",host.id,guest.id,500),/enough cash/);
+  assert.deepEqual(balances(f),[base[0],499]);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM parlor_stakes").get().n,0);
+});
+
+test("eight-ball replays a stroke once to a late observer and neither player can void the wager by changing rooms",t=>{
+  const f=online(t),{a,b,open,third,db,host,guest,visit}=f,base=balances(f);
+  const start=consent(f,"eight");
+  assert.equal(start.frame.length,81);
+  assert.equal(start.frame[16+8*4+1],2880);
+  assert.deepEqual(balances(f),base.map(n=>n-500));
+  assert.throws(()=>holdStakes(db,"dupe",host.id,guest.id,500),/active wagers/);
+  const shot=[0,1000,3008,2880],roll=a("sync",{shot});
+  const observer=open(third()),view=observer();
+  assert.equal(view.match.seat,-1);
+  assert.deepEqual(view.replay.shot,shot);
+  assert.deepEqual(view.replay.before,start.frame);
+  assert.ok(view.replay.elapsed>0);
+  assert.equal(observer("sync",{seq:view.seq,shot}).replay,undefined);
+  assert.equal(a("sync",{shot}).seq,roll.seq);
+  assert.equal(b("sync",{frame:poolFrame(1,1,3,8)}).match.finished,false);
+  assert.throws(()=>visit(host,"grant",{access:"none",friendId:guest.id}),/wager/);
+  assert.throws(()=>visit(guest,"decline"),/wager/);
+  assert.throws(()=>visit(guest,"enter"),/wager/);
+  assert.ok(b("sync",{objectId:"missing"}).ended);
+  assert.equal(a().match,undefined);
+  assert.deepEqual(balances(f),[base[0]+500,base[1]-500]);
+});
+
+test("a third-party homeowner can still revoke access and refund both players once",t=>{
+  const f=online(t),{a,b,open,third,db,host,guest,visit}=f;
+  a("leave");
+  const challenger=third(),a2=open(f.visitor),b2=open(challenger);
+  const before=balances(f);
+  consent({a:a2,b:b2},"nine");
+  a2("sync",{shot:[0,650,3008,2880]});
+  assert.equal(balances(f)[1],before[1]-500);
+  visit(host,"grant",{access:"none",friendId:guest.id});
+  assert.ok(a2().ended);
+  b2();
+  b("leave");
+  assert.deepEqual(balances(f),before);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM parlor_stakes").get().n,0);
+});
+
+test("a spectator arriving after a solo stroke can catch up from a bounded elapsed time",t=>{
+  const {a,b}=online(t);
+  const stroke={shot:[0,1000,3008,2880],before:Array(56).fill(0)};
+  assert.throws(()=>a("sync",{...stroke,replayMs:12501}),/replay time/);
+  a("sync",{...stroke,replayMs:1150});
+  const state=b();
+  assert.equal(state.replay.elapsed,1300);
+  assert.deepEqual(state.replay.shot,stroke.shot);
+  assert.equal(b("sync",{seq:state.seq}).replay,undefined);
+});
+
+test("nine-ball pays once for an authoritative three-foul loss, ignores forged scores and stale strokes",t=>{
+  const f=online(t),{a,b}=f,base=balances(f);
+  const start=consent(f,"nine",2500);
+  assert.equal(a("sync",{frame:poolFrame(0,1,3,8)}).match.finished,false);
+  assert.throws(()=>a("sync",{shot:[0,1000,0,0]}),/stroke/);
+  for(let i=0;i<5;i++){
+    const [actor,next]=i%2?[b,a]:[a,b],shot=[0,45,3008,2880];
+    actor("sync",{shot});
+    const end=next("sync",{},960);
+    assert.equal(end.match.serial,i+1);
+    assert.equal(end.frame[3],i+1);
+    assert.equal(end.match.finished,i===4);
+    assert.equal(actor("sync",{shot,serial:i,epoch:start.epoch}).match.serial,i+1);
+  }
+  assert.deepEqual(balances(f),[base[0]-2500,base[1]+2500]);
+  assert.equal(b("rematch").match.again,undefined);
+  a("solo");b("leave");
+  assert.deepEqual(balances(f),[base[0]-2500,base[1]+2500]);
+});
+
+test("darts checks release coordinates and double-out, including an interrupted match and replayed receipt",t=>{
+  const f=online(t,"darts"),{a,b,db}=f,base=balances(f);
+  consent(f,"301");
+  const triple=[3620,2055,580],single=[3620,1800,580],bull=[3620,3600,580],eleven=[1820,3600,580];
+  function visit(player,...throws){
+    const darts=[];
+    let result;
+    for(const hit of throws){
+      darts.push(...hit);
+      result=player("sync",{darts,pass:darts.length===9},260);
+    }
+    return result;
+  }
+  assert.equal(a("sync",{darts:[1,0,-1],frame:[1,5,1,0,0]}).match.finished,false);
+  assert.equal(visit(a,triple,triple,triple).match.turn,1);
+  assert.equal(b().frame[4],121);
+  assert.equal(visit(b,single,single,single).match.turn,0);
+  a();
+  const end=visit(a,triple,eleven,bull);
+  assert.ok(end.match.finished);
+  assert.equal(end.match.turn,0);
+  assert.deepEqual(balances(f),[base[0]+500,base[1]-500]);
+  a("solo");b();
+  const next=b("ask",{rules:"301",stakeCents:500});
+  a("accept",{request:next.request,...next.terms});b();
+  visit(a,triple);
+  a("leave");
+  assert.match(b().notice,/won the pot/);
+  settleStakes(db,next.request,0);
+  assert.deepEqual(balances(f),base);
+});
+
+test("unstarted disconnect and abandoned games refund once, a started timeout pays the remaining player",t=>{
+  const f=online(t,"darts"),{a,b,open,visitor}=f,base=balances(f);
+  consent(f,"301");
+  b("leave");
+  assert.deepEqual(balances(f),base);
+  a();
+  const back=open(visitor);
+  consent({...f,b:back},"301");
+  a("sync",{darts:[3620,2055,580]},300);
+  a("sync",{},4000);
+  a("sync",{},2000);
+  assert.deepEqual(balances(f),[base[0]+500,base[1]-500]);
+  back("leave");
+  assert.deepEqual(balances(f),[base[0]+500,base[1]-500]);
+});
+
+test("pinball replays compressed key inputs, caps elapsed time and refunds equal one-ball scores",t=>{
+  const f=online(t,"pin"),{a,b}=f,base=balances(f);
+  const accepted=consent(f,"pin");
+  assert.equal(accepted.frame[4],3);
+  assert.equal(a("sync",{inputs:[1400<<3],frame:[1,3,99999999]}).match.scores[0],0);
+  for(const [actor,other] of [[a,b],[b,a]]){
+    actor();
+    actor("sync",{inputs:[(200<<3)|4]},1000);
+    for(let i=0;i<95;i++){
+      const result=actor("sync",{inputs:[240<<3]},1000);
+      if(result.watching)break;
+      other("sync",{},1);
+      if(result.frame[1]===0)actor("sync",{inputs:[(200<<3)|4]},1000);
+    }
+  }
+  const end=a().match;
+  assert.ok(end.finished && end.draw);
+  assert.deepEqual(balances(f),base);
+});
 
 test("a named request needs current consent from both players, never the third spectator or pinball",t=>{
   const {a,b,third,open,owner,visitor,pin}=online(t);

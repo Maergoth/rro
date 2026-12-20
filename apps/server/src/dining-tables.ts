@@ -26,6 +26,18 @@ export const barModules:FurnitureDefinition[]=[1,2].map(seats=>({
   durability:85,wearPerShift:.2,repairCostCents:seats===1?9200:14900
 }));
 export const barSections=new Set(barModules.map(d=>d.id));
+// A two-stool module is still one purchased, movable piece of furniture.
+// Keep the second place distinct for host reservations and interactions.
+export const counterId=(id:string)=>id.endsWith("/2")?id.slice(0,-2):id;
+
+// Collapse two stools for physical wear and FK integrity. Expand their
+// individual numbers again for hosting, floor interactions and delivery.
+export function expandStools(id:string,label:string,seats:number,second:boolean){
+  const first=second?id+"/2":id;
+  const [a,b]=label.split("+");
+  return b?[{tableObjectId:first,label:a!,seats:1},{tableObjectId:second?id:id+"/2",label:b,seats:1}]:
+    [{tableObjectId:first,label,seats}];
+}
 export const crewTables=new Set(["table-two","table-four","booth","banquette",...diningSetIds,...barSections]);
 
 // In local east, south, west, north order. With two chairs along an

@@ -97,6 +97,7 @@ func mark(parent: Control,x: int,y: int,w: int,icon: String,fill: Color,tint: Co
 
 var entered_from_street:=false
 var curb_report:Dictionary={}
+var report_revision:=0
 var resume_walk:Callable
 
 func show_curb_report(owner_game,record:Dictionary,done:Callable) -> void:
@@ -580,17 +581,19 @@ func dismiss(open_gear:=false) -> void:
 		sheet.queue_free()
 		sheet=null
 		sheet_back=Callable()
-		if curb_report:_resume_report.call_deferred(was_offer)
+		if curb_report:
+			report_revision+=1
+			_resume_report.call_deferred(was_offer,report_revision)
 		if controls.has("back"):controls.back.show()
 		if entered_from_street:
 			entered_from_street=false
 			if game.recap or data.career.notice:game.show_home.call_deferred()
 		if is_instance_valid(status):game.status_label=status
 
-func _resume_report(was_offer:bool) -> void:
+func _resume_report(was_offer:bool,revision:int) -> void:
 	# Switching to offers also dismisses the previous sheet. Wait for the
 	# replacement before deciding whether to give the street back its input.
-	if is_instance_valid(sheet) or not is_inside_tree():return
+	if revision!=report_revision or is_instance_valid(sheet) or not is_inside_tree():return
 	if was_offer:show_recap(curb_report)
 	elif resume_walk.is_valid():resume_walk.call()
 

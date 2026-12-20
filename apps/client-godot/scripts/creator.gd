@@ -41,6 +41,8 @@ var heading: Label
 var heading_text := ""
 var step := BUILD
 var group := 0
+var gallery:ScrollContainer
+var magnification:=1.
 var reviewing := false
 var card: Panel
 var body: Control
@@ -109,7 +111,7 @@ func setup(host) -> void:
 	tray = box(self, Rect2(149, 789, 584, 70), Color("103e5def"), 35, true)
 	var left := button(tray, Rect2(10, 10, 50, 50), "", rotate_by.bind(-1), WHITE)
 	UI.mark(left, "left", 13, 13, 24, BLUE)
-	UI.text(tray, Rect2(65, 0, 152, 70), "Drag to turn", 18, WHITE, 600, CENTER)
+	UI.text(tray, Rect2(65, 0, 152, 70), "Drag to turn\nScroll to zoom", 16, WHITE, 600, CENTER)
 	var right := button(tray, Rect2(222, 10, 50, 50), "", rotate_by.bind(1), WHITE)
 	UI.mark(right, "right", 13, 13, 24, BLUE)
 	shuffle_button = button(tray, Rect2(292, 10, 170, 50), "Randomize", shuffle_look, LIME, 18)
@@ -244,6 +246,7 @@ func go_to(index: int, direct := false) -> void:
 		if not edit.first_setup:open_store("bag")
 		return
 	step = index
+	magnification=1.
 	reviewing = direct
 	edit.page = 2 if step == SHOP else 1 if step == PALETTE else 0
 	edit.status.text = ""
@@ -331,34 +334,45 @@ func portraits() -> void:
 	var indices := allowed_values(key)
 	var count := indices.size()
 	var cols := 2 if step == BUILD else 3 if step == BEARD else 4
-	var width := (568.0 - (cols - 1) * 12.0) / cols
+	var layout:=body
+	var width := ((538.0 if count>8 else 568.0) - (cols - 1) * 12.0) / cols
 	var height := 310 if step == BUILD else 184 if step == BEARD else 162
-	var start := group * 8
-	for slot_index in range(start, mini(count, start + 8)):
+	if count>8:
+		gallery=ScrollContainer.new()
+		UI.place(body,gallery,Rect2(0,0,568,392))
+		gallery.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+		gallery.vertical_scroll_mode=ScrollContainer.SCROLL_MODE_SHOW_ALWAYS
+		gallery.follow_focus=true
+		var rail:=gallery.get_v_scroll_bar()
+		rail.custom_minimum_size.x=17
+		for state in ["grabber","grabber_highlight","grabber_pressed"]:rail.add_theme_stylebox_override(state,UI.box(TEAL,Color.TRANSPARENT,8))
+		rail.add_theme_stylebox_override("scroll",UI.box(PALE,Color.TRANSPARENT,8))
+		layout=Control.new()
+		layout.custom_minimum_size=Vector2(538,ceili(float(count)/cols)*(height+11))
+		gallery.add_child(layout)
+		gallery.set_deferred("scroll_vertical",group*346)
+	for slot_index in count:
 		var i: int = indices[slot_index]
-		var row := floori(float(slot_index - start) / cols)
-		var x: float = ((slot_index - start) % cols) * (width + 12)
+		var row := floori(float(slot_index) / cols)
+		var x: float = (slot_index % cols) * (width + 12)
 		var y := 43 if step == BUILD else 5 + row * (height + 11)
-		var b := option(Rect2(x, y, width, height), i, choose.bind(i, key))
+		var b := button(layout,Rect2(x, y, width, height),"",choose.bind(i,key))
+		choices[i]=b
 		var data: Dictionary = edit.look.duplicate()
 		data[key] = bool(i) if key == "broad" else i
 		var tile := Tile.new()
 		var text_height := 59 if step == BUILD else 39
 		UI.place(b, tile, Rect2(6, 6, width - 12, height - text_height - 6))
-		tile.setup(data, key)
+		if count>8:tile.when_visible(gallery,data,key)
+		else:tile.setup(data, key)
 		UI.text(b, Rect2(3, height - text_height, width - 6, text_height), label_for(key, i), 25 if step == BUILD else 16, BLUE, 750, CENTER)
 		marker(b, i)
-	if count > 8:
-		var prev := button(body, Rect2(118, 352, 69, 46), "‹", browse.bind(-1), PALE, 27)
-		var more := button(body, Rect2(381, 352, 69, 46), "›", browse.bind(1), PALE, 27)
-		prev.disabled = start == 0
-		more.disabled = start + 8 >= count
-		UI.text(body, Rect2(190, 352, 188, 46), "%d – %d   of   %d" % [start + 1, mini(start + 8, count), count], 18, FADED, 650, CENTER)
 
 func browse(delta: int) -> void:
 	if blocked():return
-	group += delta
-	build_page()
+	if is_instance_valid(gallery):
+		group=maxi(0,group+delta)
+		gallery.set_deferred("scroll_vertical",group*346)
 
 func tones() -> void:
 	for i in edit.Look.SKIN.size():
@@ -375,7 +389,7 @@ func colors() -> void:
 	var keys := ["hair_primary", "hair_secondary"] if hair else ["primary", "secondary"]
 	for i in 2:
 		var x: float = i * 294
-		UI.text(body, Rect2(x, 7, 272, 35), ["Primary", "Secondary"][i], 19, BLUE, 730, CENTER)
+		UI.text(body, Rect2(x, 7, 272, 35), (["Base","Highlights"] if hair else ["Shirt","Trousers & trim"])[i], 19, BLUE, 730, CENTER)
 		var mix := button(body, Rect2(x, 48, 274, 78), "", edit.show_dye.bind(keys[i]), PALE)
 		mix.text = "Mix color"
 		edit.dyes[keys[i]] = mix
@@ -418,18 +432,22 @@ func open_color(key: String) -> void:
 	wheel_key = key
 	original = edit.look[key]
 	popup = Control.new()
+	popup.mouse_filter=MOUSE_FILTER_IGNORE
 	UI.place(self, popup, Rect2(Vector2.ZERO, SIZE))
 	var shade := UI.block(popup, Rect2(866, 46, 654, 808), Color("103e5d39"))
 	shade.mouse_filter = MOUSE_FILTER_STOP
-	var panel := box(popup, Rect2(977, 203, 432, 498), WHITE, 36, true)
+	var panel := box(popup, Rect2(977, 185, 432, 532), WHITE, 36, true)
 	edit.wheel_panel = panel
 	UI.text(panel, Rect2(0, 24, 432, 54), key.capitalize(), 29, BLUE, 780, CENTER)
 	var wheel = load("res://runtime3d/dye_wheel.gd").new()
 	UI.place(panel, wheel, Rect2(50, 81, 330, 280))
 	wheel.setup(Color(original))
 	wheel.changed.connect(edit.dye.bind(key))
-	button(panel, Rect2(30, 401, 163, 60), "Cancel", close_color.bind(false))
-	button(panel, Rect2(207, 401, 196, 60), "Done", close_color.bind(true), LIME)
+	button(panel, Rect2(30, 435, 163, 60), "Cancel", close_color.bind(false))
+	var apply:=button(panel, Rect2(207, 435, 196, 60), "Done", close_color.bind(true), LIME)
+	wheel.validity_changed.connect(func(ok:bool):
+		apply.disabled=not ok
+		apply.text="Done" if ok else "Use #RRGGBB")
 
 func close_color(accept: bool) -> void:
 	if not is_instance_valid(popup):return
@@ -605,11 +623,16 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.keycode == KEY_ESCAPE:
 			back()
 			get_viewport().set_input_as_handled()
-		elif (not blocked() or is_instance_valid(loadout)) and event.keycode in [KEY_Q, KEY_E]:
+		elif not edit.saving and event.keycode in [KEY_Q, KEY_E]:
 			rotate_by(1 if event.keycode == KEY_E else -1)
-	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+	if event is InputEventMouseButton:
 		var edge := 640 if is_instance_valid(loadout) else 845
-		rotating = event.pressed and (not blocked() or is_instance_valid(loadout)) and event.position.x < edge * scale.x + position.x
+		var inside:bool=event.position.x < edge * scale.x + position.x
+		if event.button_index==MOUSE_BUTTON_LEFT:rotating=event.pressed and inside and not edit.saving
+		elif inside and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+			var step_size:=1.13 if event.button_index==MOUSE_BUTTON_WHEEL_UP else 1./1.13
+			magnification=clampf(magnification*pow(step_size,maxf(.1,event.factor)),.52,1.85)
+			get_viewport().set_input_as_handled()
 	if event is InputEventMouseMotion and rotating and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 		edit.angle -= event.relative.x * .009 / scale.x
 
@@ -645,6 +668,8 @@ func _process(delta: float) -> void:
 			"Accessories":
 				if item.get("slot") in ["timer","notebook","book","towel"]:
 					shot=Vector4(1310.,-.11,.96,449.)
+	shot.x*=magnification
+	shot.w=lerpf(shot.w,435.,clampf(magnification-1.,0.,1.))
 	var blend:=1.-exp(-delta*10.8) if framed else 1.
 	framing=framing.lerp(shot,blend)
 	focus_x=lerpf(focus_x,center_x,blend)

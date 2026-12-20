@@ -17,7 +17,7 @@ const HINTS={
 	"scrub":"Scrub the plate clean.","rack":"Wash and sort the dishes.","maintenance":"Fit and turn the part.",
 	"trash":"Drag waste into bins.","spill":"Clear the wet floor.","seat":"Fit a party at one table.",
 	"restock":"Fit soap, towels and paper.",
-	"reset":"Bus a used table.","sear":"Cook to the target internal temperature.","prep":"Slice along each guide.",
+	"reset":"Bus a used table.","sear":"Cook to the target internal temperature.","prep":"Remember each angle. Drag to slice as the guide fades.",
 	"inspect":"Plate the order.","staff":"Choose a role for each job.","dispatch":"Prioritize urgent calls."
 }
 var ui
@@ -44,12 +44,13 @@ var advance: Button
 var cooking
 var house_menu: Dictionary={}
 var retry_bar:=false
+var run_answers:=[]
 
 func show_status() -> void:
 	back=UI.back_button(panel,Rect2(43,24,210,54),leave,"Back to training")
 	status=ui.label(panel,Rect2(61,84,961,35),ui.training_status(),18,GREEN,680)
 
-func setup(host,id: String) -> void:
+func setup(host,id: String,tableside:=false) -> void:
 	ui=host
 	role=id
 	title=role.capitalize()
@@ -65,6 +66,9 @@ func setup(host,id: String) -> void:
 	note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	again=ui.button(panel,Rect2(804,688,216,59),"Try again",retry,LIME,INK,19)
 	again.hide()
+	if tableside:
+		start("tableside")
+		return
 	ui.game.api.post_json(ROUTE,{"roleId":role,"shiftId":ui.game.current_shift_id},loaded)
 
 func loaded(ok: bool,data: Dictionary,_code: int) -> void:
@@ -95,7 +99,7 @@ func leave() -> void:
 	if is_instance_valid(cooking):
 		cooking.leave()
 		return
-	if kind=="":queue_free()
+	if kind in ["","tableside"]:queue_free()
 	else:menu()
 
 func menu() -> void:
@@ -162,11 +166,13 @@ func start(key: String) -> void:
 	kind=key
 	if request_id=="":request_id=Crypto.new().generate_random_bytes(16).hex_encode()
 	again.text="Retry"
-	ui.reservation_requested=true
 	busy=true
 	clear_area()
 	back.text="Back to stations"
 	heading.text=BAR_DRILLS.get(kind,Round.TITLES.get(kind,kind))
+	if kind=="tableside":
+		back.text="Back to training"
+		heading.text="Run a table"
 	caption.text="Setting up…"
 	ui.game.api.post_json(ROUTE,{"shiftId":ui.game.current_shift_id,"roleId":role,"kind":key,"requestId":request_id}.merged(selection),begin.bind(area))
 
@@ -182,6 +188,10 @@ func begin(ok: bool,data: Dictionary,_code: int,view) -> void:
 	ui.update_training(data)
 	status.text=ui.training_status()
 	sample=data
+	if kind=="tableside":
+		run_answers.clear()
+		_run_stage()
+		return
 	if kind in BAR_DRILLS:
 		workspace=preload("res://scripts/bar_work.gd").new()
 		add_child(workspace)
@@ -214,6 +224,35 @@ func _exit_bar() -> void:
 	else:menu.call_deferred()
 
 var rack_strokes:Array=[]
+
+func _run_stage() -> void:
+	var stage:=run_answers.size()
+	clear_area()
+	var challenge:Dictionary=sample.run[stage]
+	heading.text="%d / 3   ·   "%(stage+1)+["Load the tray","Serve each guest","Close both checks"][stage]
+	match stage:
+		0:workspace=Round.make_station("tray")
+		1:workspace=Round.TableDelivery.new()
+		2:workspace=preload("res://scripts/table_service.gd").new()
+	UI.place(area,workspace,Rect2(0,0,960,460))
+	workspace.played.connect(_run_answer.bind(stage),CONNECT_ONE_SHOT)
+	workspace.setup(challenge,1 if stage==1 else 0)
+	if stage==1:workspace.carry.hide()
+	caption.text=workspace.instruction
+	note.size.x=952
+	if stage<2:
+		var orders:=PackedStringArray()
+		var targets:Dictionary=sample.run[1]
+		for i in targets.parts.size():
+			orders.append("Seat %d · %s"%[targets.sequence[i],targets.parts[i].label])
+		note.text="     /     ".join(orders)
+	else:note.text=challenge.assist
+
+func _run_answer(input:Variant,stage:int) -> void:
+	if busy or stage!=run_answers.size():return
+	run_answers.append(input)
+	if stage==2:check_inputs(run_answers)
+	else:_run_stage()
 
 func _show_board(challenge:Dictionary,washing:bool) -> void:
 	if kind=="rack":heading.text="Wash the rack" if washing else "Sort the rack"

@@ -130,9 +130,15 @@ func sync(view,data: Dictionary) -> void:
 		for plate in order.plates:ages.append(_loss(plate,now))
 	var wells:={}
 	var cold_batches:=[]
+	var batches_by_station:={}
 	for pan in data.get("kitchen",{}).get("sidePans",[]):
+		if pan.get("carrier"):continue
 		if not pan.get("storageId"):
 			if pan.get("state")!="holding" or pan.remaining<=0:continue
+			if pan.get("applianceId") and view.placed.has(pan.applianceId):
+				if not batches_by_station.has(pan.applianceId):batches_by_station[pan.applianceId]=[]
+				batches_by_station[pan.applianceId].append([pan.sideId,pan.remaining,snappedf(100.-float(pan.quality),.25)])
+				continue
 			if pan.hot:
 				pending.append({"taskId":"","sidePan":pan.sideId,"remaining":pan.remaining,
 					"loss":snappedf(100.-float(pan.quality),.25),"plates":[{"ready":true}]})
@@ -141,8 +147,8 @@ func sync(view,data: Dictionary) -> void:
 			continue
 		if not view.placed.has(pan.storageId):continue
 		if not wells.has(pan.storageId):wells[pan.storageId]=[]
-		wells[pan.storageId].append([pan.sideId,pan.remaining,pan.hot,snappedf(100.-float(pan.quality),.25)])
-	var key:=hash([view.map_hash,data.layout.get("tableSlides"),pending,passes,ages,wells,cold_batches,spills,counts.get("dishes"),counts.get("pans"),counts.get("trash"),hints,jobs.keys(),jobs.values().map(func(j):return j.id),state,clean_id,clean,carried,cans,waste,bags])
+		wells[pan.storageId].append([pan.sideId,pan.remaining,pan.hot,snappedf(100.-float(pan.quality),.25),int(pan.get("well",wells[pan.storageId].size()+1))-1])
+	var key:=hash([view.map_hash,data.layout.get("tableSlides"),pending,passes,ages,wells,cold_batches,batches_by_station,spills,counts.get("dishes"),counts.get("pans"),counts.get("trash"),hints,jobs.keys(),jobs.values().map(func(j):return j.id),state,clean_id,clean,carried,cans,waste,bags])
 	if key==signature:return
 	signature=key
 	# A single can, dirty plate or warming lamp can change on any tick.
@@ -157,7 +163,7 @@ func sync(view,data: Dictionary) -> void:
 		var fixture:Node3D=view.placed[id]
 		for i in mini(4,wells[id].size()):
 			var pan:Array=wells[id][i]
-			var spot:=fixture.position+fixture.basis*Vector3((i-1.5)*warmer.SPACING,0,0)
+			var spot:=fixture.position+fixture.basis*Vector3((float(pan[4])-1.5)*warmer.SPACING,0,0)
 			var food:=_mesh(view,"well/%s/%d"%[id,i],warmer.insert(pan[0],pan[1],pan[2]),spot,"")
 			_age(food,pan[3])
 			food.basis=fixture.basis
@@ -213,7 +219,7 @@ func sync(view,data: Dictionary) -> void:
 				if front>closest:
 					closest=front
 					point=obj.transform*cushion
-					point.y=seat.surface*.5+.002
+					point.y=seat.surface*.5+float(seat.get("lift",0.))+.002
 		elif id=="floor":
 			obj=stations.get("host-stand",stations.get("service-station"))
 			if not obj:continue
@@ -292,6 +298,7 @@ func sync(view,data: Dictionary) -> void:
 			reports.clog=label
 	var prep:Node3D=stations.get("prep-table-refrigerated",stations.get("prep"))
 	if prep and cold_batches:_prep_shelf(view,prep,cold_batches)
+	for id in batches_by_station:_prep_shelf(view,view.placed[id],batches_by_station[id],id+"/")
 	if window and pending:
 		sample=Time.get_ticks_usec()
 		if windows.is_empty():windows.append(window)
@@ -338,7 +345,7 @@ static func _loss(plate:Dictionary,now:int) -> float:
 	var age:=maxi(0,now-int(plate.readyAt)-int(curve.graceMs))
 	return minf(curve.maxLoss,floorf(4.*age*float(curve.maxLoss)/int(curve.fadeMs))*.25)
 
-func _prep_shelf(view,prep:Node3D,batches:Array) -> void:
+func _prep_shelf(view,prep:Node3D,batches:Array,prefix:="") -> void:
 	# Keep loose salads above the cutting board until they go into a well
 	# or a chef uses a portion. The condiment rail varies by bench model.
 	var entry:Dictionary=view.library.index[prep.get_meta("model_key")]
@@ -349,10 +356,10 @@ func _prep_shelf(view,prep:Node3D,batches:Array) -> void:
 		var level:=floori(i/3.)
 		var y:=height+.222*level
 		if i%3==0:
-			var rack:=_mesh(view,"prep_shelf/"+str(level),art.shelf(.55,height-.676 if level==0 else .222),prep.transform*Vector3(0,y,front),"")
+			var rack:=_mesh(view,"prep_shelf/"+prefix+str(level),art.shelf(.55,height-.676 if level==0 else .222),prep.transform*Vector3(0,y,front),"")
 			rack.basis=prep.basis
 		var point:=prep.transform*Vector3((i%3-1)*.36,y,front)
-		var obj:=_mesh(view,"cold/"+str(i),warmer.side_pan(pan[0],pan[1]),point,"")
+		var obj:=_mesh(view,"cold/"+prefix+str(i),warmer.side_pan(pan[0],pan[1]),point,"")
 		obj.basis=prep.basis.orthonormalized()
 		_age(obj,pan[2])
 

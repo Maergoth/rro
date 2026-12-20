@@ -1,5 +1,6 @@
 import {ApiError,type Database} from "./types.js";
 import {transaction} from "./database.js";
+import {groupedChecks} from "./split-checks.js";
 
 type CheckItem={
   label:string;modifier?:string;quantity:number;totalCents?:number;unitCents?:number;
@@ -23,11 +24,11 @@ export function creditRefusedOrder(db:Database,party:string,c:Record<string,any>
         AND (?='drink' OR COALESCE(json_extract(t.context_json,'$.part'),'main')=?)
         AND json_extract(t.context_json,'$.calledAt') IS ?
         AND json_extract(t.context_json,'$.dinnerTray') IS ?
-        AND json_extract(t.context_json,'$.refillSeat') IS ?
+        AND (json_extract(t.context_json,'$.refillSeat') IS ? OR ? IN (SELECT value FROM json_each(t.context_json,'$.refillSeats')))
         AND EXISTS (SELECT 1 FROM json_each(t.history_json) h WHERE json_type(h.value,'$.order')='object')
       ORDER BY t.rowid DESC LIMIT 1`).get(party,part==="drink"?"server-contextual-greeting":"server-seat-order",
         part,part,c.requestSeat?null:c.calledAt??null,part==="main"?c.sourceDinnerTray??c.dinnerTray??null:null,
-        part==="refill"?c.refillSeat??null:null);
+        part==="refill"?c.refillSeat??null:null,part==="refill"?c.refillSeat??null:null);
   if(!entry)return;
   const history=JSON.parse(String(entry.history_json)) as {order?:CheckItem}[];
   const lines=history.flatMap(({order})=>order && (!c.openingRound || order.openingDrink)?[order]:[]);
@@ -81,13 +82,14 @@ function checks(db:Database,scope:"party"|"open"|"closed"|"settled",id:string) {
        SUM(CASE WHEN state='completed' AND json_extract(context_json,'$.servedOrder')=1
         THEN json_extract(context_json,'$.orderCents') ELSE 0 END) extras,
        MAX(activity_id='server-contextual-greeting' AND state='completed') greeted,
+       MAX(CASE WHEN activity_id='server-contextual-greeting' AND state='completed' THEN context_json->>'splitAfter' END) split_after,
        MAX(activity_id='server-split-payment' AND state IN ('dining','open','claimed','completed')) settling,
        MAX(activity_id='server-split-payment' AND state IN ('open','claimed')) ready,
        MAX(activity_id='server-split-payment' AND state='claimed') locked,
-       MAX(activity_id='server-split-payment' AND state='completed') paid
+       MAX(activity_id='server-split-payment' AND state='completed' AND json_extract(context_json,'$.guestChallenge') IS NULL) paid
        FROM tickets GROUP BY party_id
     )
-    SELECT p.*,i.items,s.extras,s.pos_refund,s.ready,s.locked,s.paid,s.greeted,s.settling,c.discount_cents,c.percent,c.printed_at,c.printed_cents,
+    SELECT p.*,i.items,s.extras,s.pos_refund,s.ready,s.locked,s.paid,s.greeted,s.split_after,s.settling,c.discount_cents,c.percent,c.printed_at,c.printed_cents,
       (SELECT json_group_array(json_object('label',json_extract(b.recipe,'$.label'),'quantity',1,
          'modifier','Seat '||b.seat,'totalCents',b.price,'seat',b.seat)) FROM bar_glasses b
          LEFT JOIN service_tasks round ON round.id=b.source WHERE b.party_id=p.id
@@ -100,16 +102,19 @@ function checks(db:Database,scope:"party"|"open"|"closed"|"settled",id:string) {
     LEFT JOIN pos_checks c ON c.party_id=p.id`).all(id,Number(scope==="closed" || scope==="settled"));
   return rows.map(r=>{
     const entries=JSON.parse(String(r.items??"[]")) as CheckItem[];
-    const visit=!!r.lines_json && (r.size===1 || r.quantity===0);
+    const visitLines=r.lines_json?JSON.parse(String(r.lines_json)) as {course:string,slot:string,label:string,seat?:number,priceCents:number,delivered:boolean,refunded?:boolean}[]:[];
+    const sharedVisit=!!visitLines[0]?.seat;
+    const visit=!!r.lines_json && (r.size===1 || r.quantity===0 || sharedVisit);
     const itemized=!visit && entries.some(line=>line.posEntry || line.openingDrink) && entries.every(line=>Number.isSafeInteger(line.totalCents));
-    const seatItems=itemized?entries.filter(l=>individual(l,Number(r.size)) && !l.refunded):[];
+    const seatItems=sharedVisit?visitLines.filter(l=>l.delivered && !l.refunded)
+      .map(l=>({seat:l.seat!,label:l.label,totalCents:l.priceCents,quantity:1})):
+      itemized?entries.filter(l=>individual(l,Number(r.size)) && !l.refunded):[];
     const extras=Number(r.extras??0);
     const cover=Math.round(Number(r.size)*(1700+11*Number(r.demand)+Number(r.price)));
     const barLines=JSON.parse(String(r.bar_items)) as {seat:number,label:string,modifier:string,quantity:number,totalCents:number}[];
     const barSales=barLines.reduce((sum,line)=>sum+line.totalCents!,0);
     const supplements=itemized?entries.reduce((sum,line)=>sum+line.totalCents!,0):extras;
-    const visitLines=visit?JSON.parse(String(r.lines_json)) as {course:string,slot:string,priceCents:number,delivered:boolean,refunded?:boolean}[]:[];
-    const gross=(visit?visitLines.reduce((sum,line)=>sum+(line.delivered?line.priceCents:0),0)
+    const gross=(visit?visitLines.reduce((sum,line)=>sum+(line.delivered && !line.refunded?line.priceCents:0),0)
       :cover+supplements)+barSales;
     const posRefund=itemized?Math.min(supplements,Number(r.pos_refund)):0;
     const waivers=visit?[]:JSON.parse(String(r.waivers)) as [number,number][];
@@ -118,6 +123,7 @@ function checks(db:Database,scope:"party"|"open"|"closed"|"settled",id:string) {
     const discount=Math.min(subtotal,Number(r.discount_cents??0));
     const total=subtotal-discount;
     return {partyId:String(r.id),tableLabel:String(r.table_label),subtotalCents:subtotal,creditCents:credits,
+      splitAfter:r.split_after?JSON.parse(String(r.split_after)) as number[]:undefined,
       discountCents:discount,percent:Number(r.percent??0),totalCents:total,
       printedAt:r.printed_cents===total?Number(r.printed_at):null,locked:!!r.locked,paid:!!r.paid,
       // An employee can inherit a party from an NPC server. Those checks
@@ -127,7 +133,7 @@ function checks(db:Database,scope:"party"|"open"|"closed"|"settled",id:string) {
       guests:Number(r.size),barLines,seatItems,waivers,undiscounted:gross-posRefund,
       lines:[...(itemized?entries.map(line=>({label:line.label,modifier:line.modifier,quantity:line.quantity,totalCents:line.totalCents,
         ...(individual(line,Number(r.size))?{seat:line.seat}:line.shared?{shared:true}:{}),...(line.refunded?{refunded:true}:{})})):[]),
-        ...barLines],
+        ...(sharedVisit?seatItems:[]),...barLines],
       coverCents:visit?0:cover,supplements:supplements-posRefund,extras,
       settlement:scope==="settled"?{visit,visitLines,entries,beforeCredits:gross-posRefund}:undefined};
   });
@@ -135,6 +141,13 @@ function checks(db:Database,scope:"party"|"open"|"closed"|"settled",id:string) {
 
 export function checkCents(db:Database,party:string){
   return checks(db,"party",party)[0]?.totalCents??0;
+}
+
+// The open tab includes unserved well tickets. A gratuity, like a bar
+// commission, is based only on items paid for at the end of this visit.
+export function paidCheckCents(db:Database,party:string){
+  const bill=checks(db,"settled",party)[0];
+  return bill?.paid?bill.totalCents:undefined;
 }
 
 // Split shared food and covers first. Return a missing cover to its own
@@ -167,13 +180,21 @@ export function apportion(totalCents:number,amounts:number[]){
 // part of a guest's prepaid meal, individual POS lines or a single charge
 // for a whole table. Match only the amounts actually included in that check.
 export function paidBarSales(db:Database,party:string){
-  const rows=db.prepare(`SELECT b.mixer,b.bartender,b.seat,b.source,b.price,
+  // Match the greeter rule for solo and shared dining accounts. Keep their
+  // glass in the denominator so a second mixer can't inherit its commission.
+  const rows=db.prepare(`SELECT b.mixer,b.seat,b.source,b.price,
+      b.bartender AND (b.mixer LIKE 'npc/%' OR (mixer.id IS NOT NULL AND mixer.account_id IS NOT guest.account_id
+        AND NOT EXISTS(SELECT 1 FROM dining_seats d JOIN characters c ON c.id=d.character_id
+          WHERE d.party_id=b.party_id AND c.account_id=mixer.account_id))) bartender,
       json_extract(t.context_json,'$.barExtra') extra,json_extract(t.context_json,'$.drinkId') slot,
       CASE WHEN t.state='completed' AND json_extract(t.context_json,'$.servedOrder')=1
         THEN json_extract(t.context_json,'$.orderCents') ELSE 0 END charge,
       COUNT(*) OVER (PARTITION BY b.source) glasses,
       ROW_NUMBER() OVER (PARTITION BY b.source ORDER BY b.seat) n
     FROM bar_glasses b LEFT JOIN service_tasks t ON t.id=b.source
+    JOIN parties p ON p.id=b.party_id
+    LEFT JOIN characters guest ON guest.id=p.guest_character_id
+    LEFT JOIN characters mixer ON mixer.id=b.mixer
     WHERE b.party_id=? AND b.status='served' ORDER BY b.ordered_at,b.seat,b.rowid`).all(party);
   if(!rows.some(row=>row.bartender))return [];
   const bill=checks(db,"settled",party)[0];
@@ -182,8 +203,8 @@ export function paidBarSales(db:Database,party:string){
   const gross=rows.map(row=>{
     if(!row.source || row.extra)return Number(row.price);
     if(visit){
-      const line=visitLines.find(l=>l.course==="drink" && l.slot===row.slot && l.delivered && !l.refunded);
-      if(!line || row.seat!==1)return 0;
+      const line=visitLines.find(l=>l.course==="drink" && l.slot===row.slot && l.delivered && !l.refunded && (l.seat??1)===row.seat);
+      if(!line)return 0;
       line.delivered=false; // Consume this receipt once, including repeated refills.
       return line.priceCents;
     }
@@ -213,6 +234,7 @@ export function paidBarSales(db:Database,party:string){
 
 export function paymentContext(db:Database,party:string,bill=checks(db,"party",party)[0]){
   return {checkCents:bill?.totalCents??0,
+    ...(bill?.splitAfter?{splitAfter:bill.splitAfter}:{}),
     checkSeatCents:bill?paymentAmounts(bill)??null:null};
 }
 
@@ -227,6 +249,7 @@ export function openChecks(db:Database,shift:string){
   return checks(db,"open",shift).filter(c=>c.started && !c.paid).map(c=>({
     partyId:c.partyId,totalCents:c.totalCents,creditCents:c.creditCents,discountCents:c.discountCents,
     percent:c.percent,printedAt:c.printedAt,locked:c.locked,ready:c.ready,lines:c.lines,seatCents:paymentAmounts(c),
+    ...(c.splitAfter?{requestedChecks:groupedChecks(c.totalCents,c.guests,c.splitAfter,paymentAmounts(c))}:{}),
     coverCents:c.coverCents,canOrderBar:c.canOrderBar
   }));
 }

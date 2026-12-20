@@ -44,7 +44,10 @@ func received(ok:bool,data:Dictionary,_code:int) -> void:
 	data.character_look=builder.game.bootstrap.character.get("appearance",{})
 	var preview:=Street.new()
 	add_child(preview)
-	preview.setup(data,true)
+	if not await preview.load_download(data,true):return
+	if not is_inside_tree() or data.origin.id!=builder.draft.state.home.siteId:
+		preview.queue_free()
+		return
 	await preview.warm_frontage()
 	if not is_inside_tree() or not is_instance_valid(preview):return
 	street=preview

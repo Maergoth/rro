@@ -37,6 +37,7 @@ async function fill(db,reg,live,visits,service){
   const {beginVisit}=await import("../../dist/server/dining-visit.js");
   const {signup}=await import("../../dist/server/auth.js");
   const {diningTables}=await import("../../dist/server/floor-visits.js");
+  const {counterId}=await import("../../dist/server/dining-tables.js");
   const {getFurnitureEffects}=await import("../../dist/server/layout-service.js");
   const {PREP_MS}=await import("../../dist/server/shift-prep.js");
   const {socialCommand}=await import("../../dist/server/social.js");
@@ -83,10 +84,10 @@ async function fill(db,reg,live,visits,service){
   // Only this fixture seeds more than two visits. A large party still has
   // one human, with all remaining positions modeled by observers.
   const positions=parties.flatMap(p=>{
-    const table=layout.objects.find(o=>o.id===p.tableObjectId);
+    const table=layout.objects.find(o=>o.id===counterId(p.tableObjectId));
     return Array(p.size-(p.guestCharacterId?1:0)).fill([table.x+(table.width??1)/2,table.y+(table.height??1)/2]);
   });
-  assert.equal(positions.length+leaders.size,256);
+  assert.equal(positions.length+leaders.size,tables.reduce((sum,t)=>sum+t.seats,0));
   const presence=db.prepare(`INSERT INTO shift_presences(service_shift_id,character_id,kind,position_x,position_y,joined_at,last_seen_at)
     VALUES(?,?,'guest',?,?,?,?)`);
   accounts.slice(staff).forEach(({account},i)=>{

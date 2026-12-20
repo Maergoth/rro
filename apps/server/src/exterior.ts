@@ -1,6 +1,7 @@
 import {transaction} from "./database.js";
 import {areaAt,businessLots,location,seed} from "./district-lots.js";
 import {homeSnapshot} from "./home-snapshot.js";
+import {readHomePlan} from "./home-layout.js";
 import {ApiError,type Database} from "./types.js";
 
 const roofs=["gable","hip","flat","shed","mansard"];
@@ -82,7 +83,7 @@ export function exterior(db:Database,id:string,kind:unknown,site:unknown,edit?:R
       const p=location(lot);
       area=areaAt(p.x,p.z);
     }
-    const snapshot=home?homeSnapshot(JSON.parse(String(place.layout_json)),true):undefined;
+    const snapshot=home?homeSnapshot(readHomePlan(String(place.layout_json),place.tenure),true):undefined;
     const address=home?location(Number(place.lot)):undefined;
     const flipPlan=address?(address.x%40<20?1:-1)!==address.facing:undefined;
     return {version,name:home?"My home":place.name,style:seed(String(place.type))%10,area,

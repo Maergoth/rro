@@ -10,6 +10,16 @@ export function location(lot:number) {
   const x=10+20*(lot%cols),z=10+20*Math.floor(lot/cols);
   return {x,z,facing:z%40===10?-1:1};
 }
+// Homes face the nearest east/west street. Each block has two front lots
+// per side, with odd numbers along the south sidewalk. Never number by
+// sale order or owner, so filling and vacating lots cannot rename a house.
+const streets=["Alder","Bay","Cedar","Dogwood","Elm","Fox","Grove","Hazel","Ivy","Juniper",
+  "King","Linden","Maple","North","Oak","Park","Quarry","Rose","Spruce"];
+export function streetAddress(lot:number) {
+  const {x,z,facing}=location(lot);
+  const street=(z+facing*10)/40;
+  return `${101+2*Math.floor(x/20)+Number(facing>0)} ${streets[street%streets.length]} ${["Street","Avenue","Road"][Math.floor(street/streets.length)]}`;
+}
 export function areaAt(x:number,z:number) {
   const distance=Math.hypot(x/width-.5,z/depth-.5);
   return distance<.21?"city":distance<.42?"suburb":"country";

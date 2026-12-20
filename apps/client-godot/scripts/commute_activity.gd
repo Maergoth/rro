@@ -66,10 +66,10 @@ func _exit_tree() -> void:
 		task=-1
 		pending=null
 
-func choose_fleet() -> void:
+func choose_fleet(stock:Dictionary={}) -> void:
 	# Draw without replacement. Everyday models appear in several finishes,
 	# with occasional sports cars mixed in. Read the same trims as the lot.
-	var stock:Dictionary=JSON.parse_string(FileAccess.get_file_as_string("res://runtime3d/data/vehicles.bin"))
+	if not stock:stock=preload("res://scripts/street_preparation.gd").catalogue()
 	var pool:Array[Dictionary]=[]
 	for item in stock.items:
 		if item.get("bay")!="personal":continue

@@ -6,6 +6,12 @@ class TestGame extends Node:
 	var bootstrap={"character":{"homeRegionId":"us-mid-atlantic"}}
 	var activity_window
 	var trip:=Trip.new()
+	var directory_view
+	var directory_channel:=""
+	var directory_resume:Callable
+	func read_local(channel:String,resume:Callable,_employer:={},_lens=null) -> void:
+		directory_channel=channel
+		directory_resume=resume
 
 func client(driver:bool) -> TestGame:
 	var game:=TestGame.new()
@@ -45,6 +51,116 @@ func until(condition:Callable,label:String) -> bool:
 
 func push(trip,key:String) -> void:
 	trip.choice.buttons[key].pressed.emit()
+
+func report(trip) -> void:
+	await until(func():return not trip.players.waiting,"presence ready")
+	trip.players.report()
+	await until(func():return not trip.players.waiting,"presence returned")
+
+func post(game:TestGame,path:String,body:Dictionary) -> Dictionary:
+	var result:=[]
+	game.api.post_json(path,body,func(ok:bool,data:Dictionary,_code:int):
+		check(ok,"HTTP "+path)
+		result.append(data))
+	if not await until(func():return not result.is_empty(),"HTTP response"):return {}
+	return result[0]
+
+func direct_ride(host:TestGame,visitor:TestGame) -> void:
+	var a=host.trip
+	var b=visitor.trip
+	var car:Street=a.street
+	var foot:Street=b.street
+	var personal:Dictionary=foot.parking.duplicate()
+	car.position_2d=Vector2(170.,162.8)
+	car.car.position=Vector3(170.,0.,162.8)
+	foot.position_2d=Vector2(170.,165.3)
+	await report(a)
+	await report(b)
+	if not await until(func():return b.players.others and b.players.others.values()[0].has("model"),"shared car model"):return
+	var driver_id:String=b.players.others.keys()[0]
+	# The previous shared trip ended six metres away. Wait for the visible
+	# model to settle at this curb before aiming at the driver's actual car.
+	if not await until(func():return b.players.others.has(driver_id) and b.players.others[driver_id].point.distance_to(car.position_2d)<.08,"parked car settles"):return
+	foot.update_camera()
+	foot.lens.look_at(b.players.others[driver_id].node.global_position+Vector3.UP*.84)
+	check(b.ride.ask_at_reticle(),"click occupied vehicle")
+	if not await until(func():return a.ride.invitation!="","driver receives request"):return
+	a.ride.answer(false)
+	if not await until(func():return not a.ride.invitation and not b.ride.invitation,"decline"):return
+	check(not foot.driving and not a.ride.peer,"declining leaves the seat free")
+	await report(a)
+	await report(b)
+	foot.lens.look_at(b.players.others[driver_id].node.global_position+Vector3.UP*.84)
+	check(b.ride.ask_at_reticle(),"ask again")
+	if not await until(func():return a.ride.invitation!="","second driver request"):return
+	a.ride.answer(true)
+	if not await until(func():return b.ride.rider and a.ride.peer,"accept"):return
+	check(b.ride.driver_id==driver_id and b.players.others.is_empty(),"no duplicate driver mesh")
+	foot.has_phone=true
+	visitor.bootstrap.character.phone=true
+	car.speed=10.
+	car.position_2d=Vector2(160.,-.95)
+	car.car.position=Vector3(160.,0.,-.95)
+	if not await until(func():return b.ride.packet.speed==10.,"moving seat"):return
+	press(foot,KEY_P)
+	check(visitor.directory_channel=="phone" and foot.frozen,"passenger phone")
+	foot._process(.25)
+	check(foot.position_2d.y<0.,"phone follows the moving car")
+	visitor.directory_resume.call()
+	press(foot,KEY_M)
+	check(foot.hud.map_open,"moving passenger map")
+	for edge:Vector2 in [Vector2(-1.2,670.),Vector2(3001.2,670.),Vector2(1580.,2241.2),Vector2(168.,-1.2)]:
+		car.position_2d=edge
+		car.car.position=Vector3(edge.x,0.,edge.y)
+		await until(func():return foot.point(b.ride.packet).distance_to(edge)<.01,"perimeter pose")
+		foot._process(.25)
+		foot.stream()
+		var chunk:=Vector2i((edge.clamp(Vector2.ZERO,foot.extent-Vector2.ONE*.01)/foot.CHUNK).floor())
+		await until(func():return foot.map_blocks.has(chunk*4),"perimeter chunks")
+		check(b.ride.rider and foot.hud.map_open and not foot.hud.toast.contains("Reconnecting"),"area changes keep the seat")
+	press(foot,KEY_M)
+	var bay:=Street.garage_slot(home)
+	car.speed=0.
+	car.park_model(bay)
+	car.position_2d=Street.point(bay)
+	car.yaw=bay.yaw
+	a.ride.stop()
+	await until(func():return not b.ride.rider,"end at garage")
+	for i in 90:
+		foot._process(.016)
+		if not foot.pending_exit:break
+		await process_frame
+	check(not foot.pending_exit and foot.walkable(foot.position_2d),"unobstructed garage exit")
+	check(foot.parking==personal,"ride never overwrites the passenger’s parking")
+
+func district(host:TestGame,visitor:TestGame) -> void:
+	var a=host.trip
+	var b=visitor.trip
+	a.players.set_process(false)
+	b.players.set_process(false)
+	var car:Street=a.street
+	var walker:Street=b.street
+	car.position_2d=Vector2(170.,162.8)
+	await report(a)
+	for x in [-1,0,1]:
+		for y in [-1,0,1]:
+			walker.position_2d=car.position_2d+Vector2(x,y)*40.
+			await report(b)
+			check(b.players.others.size()==1,"current and adjacent block")
+	walker.position_2d=car.position_2d+Vector2(80.,0.)
+	await report(b)
+	check(not b.players.others,"outside streamed neighbours")
+	walker.position_2d=car.position_2d+Vector2(2.,0.)
+	await report(b)
+	var id:String=b.players.others.keys()[0]
+	var visit:=await post(host,"/v1/housing/visits",{"action":"enter","ownerId":id})
+	await report(a)
+	await report(b)
+	check(not b.players.others,"home visitor removed from street")
+	await post(host,"/v1/housing/visits",{"action":"leave","ownerId":id,"visitId":visit.visitId})
+	await report(a)
+	await report(b)
+	check(b.players.others.has(id),"front door return restores visibility")
 
 func run() -> void:
 	root.content_scale_size=Vector2i(1600,900)
@@ -142,7 +258,8 @@ func run() -> void:
 	press(rider,KEY_F)
 	press(rider,KEY_SPACE)
 	press(rider,KEY_M)
-	check(not rider.automatic and not rider.hud.map_open and rider.driving,"passenger cannot route")
+	check(not rider.automatic and rider.hud.map_open and rider.driving and not rider.hud.route_allowed(),"read-only passenger map")
+	press(rider,KEY_M)
 	driver.speed=9.
 	driver.car.position.x+=6.
 	driver.position_2d.x+=6.
@@ -168,6 +285,8 @@ func run() -> void:
 	check(not rider.driving and not b.ride.rider and rider.parking==parked and rider.bicycle,"walk out with personal parking intact")
 	await until(func():return not a.ride.peer,"seat released")
 	check(driver.cockpit.passenger==null,"passenger body released")
+	await direct_ride(host,visitor)
+	await district(host,visitor)
 	host.free()
 	visitor.free()
 	for i in 12:await process_frame

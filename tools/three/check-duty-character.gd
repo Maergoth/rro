@@ -5,6 +5,7 @@ var car_xp:Dictionary={}
 var shift_start_xp:=0
 var bootstrap:Dictionary
 var api
+var current_task_panel
 
 func _initialize() -> void:run.call_deferred()
 
@@ -51,6 +52,10 @@ func run() -> void:
 		progress.trees["server/timing"].pressed.emit()
 		assert(progress.current_tree.points==1 and progress.current_tree.xp==240)
 		assert(progress.trees["server/timing"].get_node("Points").text.contains("1 skill point invested"))
+		if code==0:
+			progress._buy("server/timing",progress.current_tree.perks[0],false)
+			while progress.pending:await process_frame
+			assert(progress.current_tree.points==0 and progress.current_tree.perks[0].level==2)
 		if code==KEY_C:await capture("duty-profession")
 		panel.sections.Performance.pressed.emit()
 		assert(progress.promotion and progress.performance.visible)

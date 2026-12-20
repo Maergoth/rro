@@ -96,7 +96,7 @@ void fragment(){
 			vec2 f=vec2(.72,.39);
 			float rings=textureGrad(timber,uv*f+.28,du*f,dv*f).b-.55;
 			base*=1.+rings*vec3(.31,.38,.42)*visibility;
-			strength=.36;tint=.46;matte=.48;
+			strength=.36;tint=.46;matte=.69;
 		}else if(kind==2){
 			data=textureGrad(steel,uv,du,dv).rgb;
 			strength=.21;tint=.34;matte=alloy?.36:.46;
@@ -130,7 +130,11 @@ void fragment(){
 	}
 	ALBEDO=base;
 	METALLIC=metal;
-	ROUGHNESS=clamp(matte,.25,1.);
+	// Cloth, timber and dining surfaces keep their grain without taking on
+	// the adjacent cutlery's highlight or entering the glossy material pass.
+	bool porous=kind==1 || kind==3 || (dining && !alloy && steel_grade==0);
+	ROUGHNESS=clamp(matte,porous?.72:.25,1.);
+	SPECULAR=porous?.16:.5;
 	polish_steel(steel_grade,grain,METALLIC,ROUGHNESS);
 	EMISSION=steel_bounce(steel_grade,VERTEX,NORMAL,VIEW,INV_VIEW_MATRIX);
 }

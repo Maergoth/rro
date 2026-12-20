@@ -26,6 +26,9 @@ var icons:={}
 var bowl:ColdPrep
 var rail_bounds:Rect2
 var latest:Dictionary={}
+var worker:=""
+var mixing_id:=""
+var retiring:=""
 
 func setup(kind:String,id:String) -> void:
 	mode=kind
@@ -104,12 +107,21 @@ func _mix(payload:Dictionary,side:Dictionary) -> void:
 	UI.place(self,bowl,Rect2(Vector2.ZERO,size))
 	bowl.setup(side,payload.count)
 	choices=bowl.choices
-	bowl.cancelled.connect(_restore)
+	bowl.cancelled.connect(leave_bowl)
 	bowl.finished.connect(func(grams:Array,turns:float):
 		var measured:=payload.merged({"grams":grams,"turns":turns})
 		var version:=int(latest.get("version",0))
+		retiring=mixing_id
+		mixing_id=""
 		_restore()
 		_send(measured,version))
+
+func leave_bowl() -> void:
+	if mixing_id:
+		retiring=mixing_id
+		mixing_id=""
+		requested.emit({"action":"relief","id":retiring})
+	if is_instance_valid(bowl):_restore()
 
 func _restore(blocked:=false) -> void:
 	bowl.hide()
@@ -124,14 +136,15 @@ func _restore(blocked:=false) -> void:
 	refresh(latest,blocked)
 
 func _action(parent:Panel,bounds:Rect2,label:String,payload:Dictionary,version:int,blocked:bool,side:Dictionary={}) -> Button:
-	var action:=_mix.bind(payload,side) if mode=="prep" else _send.bind(payload,version)
+	var mix:bool=mode=="prep" and payload.action=="prep"
+	var action:=_mix.bind(payload,side) if mix else _send.bind(payload,version)
 	var b:=UI.button(parent,bounds,label,action,16)
 	UI.skin(b,Color("0b777b") if not blocked else INK,Color("53979a"),Color("21948e"),14)
-	b.disabled=blocked or (mode=="prep" and not side.get("prep"))
+	b.disabled=blocked or (mix and not side.get("prep"))
 	choices.append(b)
 	return b
 
-func _holding(pan:Dictionary,in_well:bool,can_store:bool,version:int) -> void:
+func _holding(pan:Dictionary,in_well:bool,can_store:bool,version:int,can_lift:=false) -> void:
 	var item:=_row(72,"%s × %d"%[pan.label,pan.remaining])
 	var picture:=Art.texture(pan.sideId,[],"","side")
 	var offset:=9.
@@ -143,11 +156,17 @@ func _holding(pan:Dictionary,in_well:bool,can_store:bool,version:int) -> void:
 		icons[pan.id]=icon
 		UI.place(item,icon,Rect2(4,29,54,40))
 		offset=59.
-	var transfer:=mode=="store" and not in_well
-	var place:="In well" if in_well else "On pass" if pan.hot else "At prep"
-	UI.text(item,Rect2(offset,30,width-offset-(102 if transfer else 6),35),place,15,MINT,660)
+	var mine:bool=not worker.is_empty() and pan.get("carrier")==worker
+	var transfer:=mode=="store" and not in_well and (mine or worker.is_empty())
+	var lift:bool=mode!="store" and not in_well and pan.applianceId==appliance and (mine or can_lift and not pan.get("carrier"))
+	var place:String=pan.get("sourceLabel","In well" if in_well else "On pass" if pan.hot else "At prep")
+	item.tooltip_text=place+"   ·   "+str(pan.get("supplies","House supplies"))
+	if pan.get("carrier"):place="Carrying" if mine else "In transit"
+	UI.text(item,Rect2(offset,30,width-offset-(102 if transfer or lift else 6),35),place,13,MINT,660)
 	if transfer:
 		_action(item,Rect2(width-95,29,86,36),"Store",{"action":"store","id":pan.id,"applianceId":appliance},version,not can_store)
+	elif lift:
+		_action(item,Rect2(width-95,29,86,36),"Return" if mine else "Carry",{"action":"return" if mine else "pickup","id":pan.id},version,false)
 
 func _tick(now:int,pans:Array) -> void:
 	for pan in pans:
@@ -164,9 +183,20 @@ func refresh(snapshot:Dictionary,blocked:=false,preview:=0) -> void:
 	var kitchen:Dictionary=snapshot.get("kitchen",{})
 	if mode=="prep":
 		latest=snapshot
+		var reserved:Dictionary={}
+		for pan in kitchen.get("sidePans",[]):
+			if pan.get("mixing") and pan.applianceId==appliance and pan.workerId==worker and pan.id!=retiring:reserved=pan
+		if reserved:
+			if not is_instance_valid(bowl):
+				for side in kitchen.sideOrders:
+					if side.sideId!=reserved.sideId:continue
+					mixing_id=reserved.id
+					_mix({"action":"prep","id":reserved.id,"applianceId":appliance,"sideId":side.sideId,"count":reserved.amount},side)
+			return
 		if is_instance_valid(bowl):
-			if not blocked and kitchen.get("sideOrders",[]).any(func(side):return side.sideId==bowl.side_id and side.get("prep")==bowl.recipe):
+			if not mixing_id and not blocked and kitchen.get("sideOrders",[]).any(func(side):return side.sideId==bowl.side_id and side.get("prep")==bowl.recipe):
 				return
+			mixing_id=""
 			_restore(blocked)
 			return
 	var now:=int(snapshot.get("serverTime",0))
@@ -194,7 +224,10 @@ func refresh(snapshot:Dictionary,blocked:=false,preview:=0) -> void:
 	# the player is about to release a mouse button over a quantity.
 	var contents:=[]
 	for pan in pans:
-		contents.append([pan.id,pan.state,pan.storageId,pan.remaining])
+		contents.append([pan.id,pan.state,pan.storageId,pan.remaining,pan.get("carrier")])
+	var carrying:bool=not worker.is_empty() and pans.any(func(p):return p.get("carrier")==worker)
+	var can_lift:bool=not blocked and not carrying and not worker.is_empty() and not kitchen.get("sideStores",[]).is_empty()
+	if carrying:blocked=true
 	var key:=hash([contents,orders,mains,store,available,racks,blocked])
 	if key==signature or (signature!=-1 and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)):
 		_tick(now,pans)
@@ -241,7 +274,7 @@ func refresh(snapshot:Dictionary,blocked:=false,preview:=0) -> void:
 		if mode=="bake" and (pan.applianceId!=appliance or pan.storageId):continue
 		if mode=="store" and pan.storageId:continue
 		var can_store:bool=store and store.capacity-store.used>=pan.remaining and (wells.has(pan.sideId) or wells.size()<store.wells)
-		_holding(pan,not pan.storageId.is_empty(),can_store,version)
+		_holding(pan,not pan.storageId.is_empty(),can_store,version,can_lift)
 	if mains:_row(34,"Mains on pass",GOLD)
 	for held in mains:_row(36,"%s · %s"%[held.table,held.name])
 	if mode!="store":
@@ -269,6 +302,9 @@ func refresh(snapshot:Dictionary,blocked:=false,preview:=0) -> void:
 				var step:=(width-10.)/4.
 				for i in 4:
 					var payload:={"action":mode,"sideId":side.sideId,"count":i+1}
+					if mode=="prep" and worker:
+						payload.action="begin"
+						payload.applianceId=appliance
 					if mode!="prep" and available:
 						payload.applianceId=appliance
 						payload.position=available[0]

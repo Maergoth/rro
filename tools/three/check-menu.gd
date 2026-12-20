@@ -485,7 +485,9 @@ func run() -> void:
 		preload("board-trip.gd").skip(game.travel)
 		if not await ready_for(func():return is_instance_valid(game.career_view) and is_instance_valid(game.career_view.team_room),"arrive at work"):return
 		await shot("shop-duty")
-		game.career_view.team_room.shop_button.pressed.emit()
+		assert(game.career_view.team_room.find_children("*","Button").all(func(b):return b.text!="Shop"))
+		game.show_home()
+		game.career_view.controls.Shop.pressed.emit()
 		store=game.current_editor.guide.loadout
 		if store.section!="gear" or store.shop.role!="server":quit(1);return
 		if store.buttons.has("server-orbit-tray"):quit(1);return
@@ -501,9 +503,8 @@ func run() -> void:
 		if store.section!="bag" or store.controls.has("buy") or "server-click-pen" in store.shop.equipment():quit(1);return
 		store.controls.equip.pressed.emit()
 		store.controls.save_gear.pressed.emit()
-		if not await ready_for(func():return is_instance_valid(game.career_view) and is_instance_valid(game.career_view.team_room),"resume duty"):return
-		if not game.career_view.team_room.at_door or game.career_view.team_room.role!="server":quit(1);return
-		print("Off-clock shop verified from Home and Choose your duty.")
+		if not await ready_for(func():return is_instance_valid(game.career_view) and game.career_view.controls.has("work"),"resume home"):return
+		print("Off-clock shop verified from Home and absent at clock-in.")
 		game.show_home()
 		if game.career_view.controls.has("World shop"):quit(1);return
 		game.career_view.controls.Shop.pressed.emit()

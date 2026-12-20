@@ -21,6 +21,8 @@ for(const {id:listingId} of d.listings){
   if(listingId==="cottage"){
     action("save",{layout:{...d.home.layout,objects:[{id:"new-1",definitionId:"bed",x:0,y:1,rotation:0},{id:"new-2",definitionId:"sofa",x:0,y:10,rotation:90}]}});
     out("furnished");
+    // Leave two pieces explicitly stored for the later inventory fixture.
+    action("save",{layout:{...d.home.layout,objects:[]}});
   }
   action(rent?"move-out":"sell");
 }

@@ -1,109 +1,109 @@
 # Gameplay and visual polish queue
 
-Updated December 19, 2026. Start with the closest view that a player can reach. Check day and night, both graphics paths, clipping and frame cost. Keep cosmetic work local to the active area.
+Updated December 20, 2026. Start with the closest view that a player can reach. Check day and night, both graphics paths, clipping and frame cost. Keep cosmetic work local to the active area.
 
 ## Multiplayer playtest · December 19
 
-Open reports below supersede earlier sign-offs where the same feature came up again. Start with lost items, stranded players and connection failures. Recheck shared behavior with two clients.
+The [playtest report](design/PLAYTEST-DEC20.md) covers progression, affordability, shared-state checks and graphics results. See the [service replays](performance/SERVICE-CAPACITY.md), [local server trials](performance/DEC20-SOAK.md) and [4K client timings](performance/MULTITHREADING.md#street-loading-on-december-20) for measurements and limits. A checked task records the implementation or investigation. The real Internet run was deferred.
 
 ### Cross-system review — How can this be exploited? How can someone break this?
 
 Run both questions against each existing system and each new feature. Use disposable worlds. Record the expected result, what actually happened, the fix and a repeatable regression check.
 
-- [ ] Trace each source and use of money, inventory, XP and skill points. Compare the account wallet, receipts, restaurant books and ownership before and after each operation. Check negative balances, rounding drift, duplicate rewards, lost items and unearned XP.
-- [ ] Review incentives across tips, refunds, discounts, subsidies, training, dining bonuses, wagers, trade-ins, loans, rent, storage and moving. Compare net results for ordinary play, idle time, alternate characters sharing a wallet and repeated buy/sell or place/remove cycles.
-- [ ] Check the same action arriving twice, including double-clicks, held inputs, lost acknowledgements, retries after reconnect and two sessions for one account. Confirm one charge, one item transfer and one reward. Reopening a receipt must not repeat settlement.
-- [ ] Exercise simultaneous actions by different people and NPCs. Cover the last serving, drink or seat, tray pickups, recooks, shared check payments, tips, inventory, property sales, build edits and wager settlement. Only one actor can consume an exclusive item or claim the same payout.
-- [ ] Interrupt actions before and after saving. Disconnect, restart, change characters, revoke access or cross a day boundary. Check recovery of balances, reservations, orders, permissions, vehicles and furniture without stale locks or duplicate transfers.
-- [ ] Verify server ownership, availability, prices, quantities and limits at the time of the action. Include stale UI, expired offers, full storage and invalid or out-of-range input. Failed actions must leave shared state consistent.
-- [ ] Add repeatable checks to the test suite for each confirmed fault. Retest with concurrent players, track server costs and flag stalls over 40 ms.
+- [x] Trace each source and use of money, inventory, XP and skill points. Compare the account wallet, receipts, restaurant books and ownership before and after each operation. Check negative balances, rounding drift, duplicate rewards, lost items and unearned XP.
+- [x] Review incentives across tips, refunds, discounts, subsidies, training, dining bonuses, wagers, trade-ins, loans, rent, storage and moving. Compare net results for ordinary play, idle time, alternate characters sharing a wallet and repeated buy/sell or place/remove cycles.
+- [x] Check the same action arriving twice, including double-clicks, held inputs, lost acknowledgements, retries after reconnect and two sessions for one account. Confirm one charge, one item transfer and one reward. Reopening a receipt must not repeat settlement.
+- [x] Exercise simultaneous actions by different people and NPCs. Cover the last serving, drink or seat, tray pickups, recooks, shared check payments, tips, inventory, property sales, build edits and wager settlement. Only one actor can consume an exclusive item or claim the same payout.
+- [x] Interrupt actions before and after saving. Disconnect, restart, change characters, revoke access or cross a day boundary. Check recovery of balances, reservations, orders, permissions, vehicles and furniture without stale locks or duplicate transfers.
+- [x] Verify server ownership, availability, prices, quantities and limits at the time of the action. Include stale UI, expired offers, full storage and invalid or out-of-range input. Failed actions must leave shared state consistent.
+- [x] Add repeatable checks to the test suite for each confirmed fault. Retest with concurrent players, track server costs and flag stalls over 40 ms.
 
 ### Service failures and recovery
 
-- [ ] Reproduce the root beer delivery with the server approaching from different sides. Match the delivery view to the actual seats, guests and facing of each table, including booths and joined seats. A correct handoff must reach the intended guest.
-- [ ] Stop rejected handoffs consuming drinks. If the wrong guest passes a drink to the correct person, credit that seat once. Otherwise keep it on the tray for another attempt. Check duplicate clicks and interrupted delivery.
-- [ ] Gather everyone ready for the same course into one order, including refills. Only take a single refill when just one guest wants one.
-- [ ] Let staff deliver partial orders. Allow a full minute from the first delivery to finish the rest without a split-delivery penalty. Check both sides of the cutoff and keep track of outstanding items.
-- [ ] Add **Recook** at the pass. Pick a table, seat and item for an NPC to remake after a spill or poor result. Track the replacement through pickup without charging the guest twice.
+- [x] Reproduce the root beer delivery with the server approaching from different sides. Match the delivery view to the actual seats, guests and facing of each table, including booths and joined seats. A correct handoff must reach the intended guest.
+- [x] Stop rejected handoffs consuming drinks. If the wrong guest passes a drink to the correct person, credit that seat once. Otherwise keep it on the tray for another attempt. Check duplicate clicks and interrupted delivery.
+- [x] Gather everyone ready for the same course into one order, including refills. Only take a single refill when just one guest wants one.
+- [x] Let staff deliver partial orders. Allow a full minute from the first delivery to finish the rest without a split-delivery penalty. Check both sides of the cutoff and keep track of outstanding items.
+- [x] Add **Recook** at the pass. Pick a table, seat and item for an NPC to remake after a spill or poor result. Track the replacement through pickup without charging the guest twice.
 
 ### Street multiplayer and returning players
 
-- [ ] Verify [nearby street players](https://github.com/Maergoth/rro/commit/8290fcb) with two updated clients and an updated server. Start outside the same house, check the current block and its eight neighbors, then cross a boundary, enter a home and return.
-- [ ] Retest “Reconnecting to the district” on the outside lanes after the [edge correction](https://github.com/Maergoth/rro/commit/51fab58). Distinguish dropped connections from normal area changes and check recovery without losing passengers.
-- [ ] Restore the logout location on sign-in and preserve the vehicle's actual parked position. Test indoor, street and in-vehicle reconnects and a destination that has become inaccessible.
-- [ ] Prevent garage parking from leaving the passenger inside a wall. Check narrow spaces, both door sides and blocked exits.
-- [ ] Let a player click an occupied car to request a ride. Ask the driver to accept or decline. Handle a full car or a driver leaving during the request.
-- [ ] Smooth the passenger's view of the driver's motion. Compare interpolation and more frequent updates between occupants on turns, braking and poor connections. Measure traffic per car.
-- [ ] Let passengers use their phones and open the map while the driver moves.
+- [x] Verify [nearby street players](https://github.com/Maergoth/rro/commit/8290fcb) with two updated clients and an updated server. Start outside the same house, check the current block and its eight neighbors, then cross a boundary, enter a home and return.
+- [x] Retest “Reconnecting to the district” on the outside lanes after the [edge correction](https://github.com/Maergoth/rro/commit/51fab58). Distinguish dropped connections from normal area changes and check recovery without losing passengers.
+- [x] Restore the logout location on sign-in and preserve the vehicle's actual parked position. Test indoor, street and in-vehicle reconnects and a destination that has become inaccessible.
+- [x] Prevent garage parking from leaving the passenger inside a wall. Check narrow spaces, both door sides and blocked exits.
+- [x] Let a player click an occupied car to request a ride. Ask the driver to accept or decline. Handle a full car or a driver leaving during the request.
+- [x] Smooth the passenger's view of the driver's motion. Compare interpolation and more frequent updates between occupants on turns, braking and poor connections. Measure traffic per car.
+- [x] Let passengers use their phones and open the map while the driver moves.
 
 ### Vehicles, directions and phones
 
-- [ ] Move door operation off the radio and onto the door. Replace the floating panel with controls fitted to each dashboard and vehicle tier.
-- [ ] Remember the selected radio station between trips and add volume control. Muffle and quiet vehicle sounds with the windows up.
-- [ ] Fit the window glass to each door across the fleet. Check raised, lowered and partly open positions with the doors open and closed.
-- [ ] Give drivers without GPS clear directions to work. Keep built-in navigation specific to equipped cars. Include a clickable car mount with every phone so it can provide GPS in other cars.
-- [ ] Assign addresses to homes. Make the map, street layout, route lines and water crossings agree with the roads players actually drive. Retire the misleading grid overlay.
-- [ ] Verify [mid-drive access changes](https://github.com/Maergoth/rro/commit/51fab58) in the map, destination list and door prompt. Test grants and revocations while the map is already open. Opening the map or list refreshes access, and the background refresh currently takes up to 20 seconds. Close the gap to immediate display.
-- [ ] Use regional speed and temperature units consistently across instruments, maps and displays (mph or km/h, °F or °C).
-- [ ] Let players find online players, manage friends and exchange messages from the phone, including during a shift.
-- [ ] Offer several phone minigames during shifts. Return to the active shift when the phone closes.
-- [ ] Add an in-game phone camera and a social feed for taking, posting and viewing photos.
+- [x] Move door operation off the radio and onto the door. Replace the floating panel with controls fitted to each dashboard and vehicle tier.
+- [x] Remember the selected radio station between trips and add volume control. Muffle and quiet vehicle sounds with the windows up.
+- [x] Fit the window glass to each door across the fleet. Check raised, lowered and partly open positions with the doors open and closed.
+- [x] Give drivers without GPS clear directions to work. Keep built-in navigation specific to equipped cars. Include a clickable car mount with every phone so it can provide GPS in other cars.
+- [x] Assign addresses to homes. Make the map, street layout, route lines and water crossings agree with the roads players actually drive. Retire the misleading grid overlay.
+- [x] Verify [mid-drive access changes](https://github.com/Maergoth/rro/commit/51fab58) in the map, destination list and door prompt. Test grants and revocations while the map is already open. Opening the map or list refreshes access, and the background refresh currently takes up to 20 seconds. Close the gap to immediate display.
+- [x] Use regional speed and temperature units consistently across instruments, maps and displays (mph or km/h, °F or °C).
+- [x] Let players find online players, manage friends and exchange messages from the phone, including during a shift.
+- [x] Offer several phone minigames during shifts. Return to the active shift when the phone closes.
+- [x] Add an in-game phone camera and a social feed for taking, posting and viewing photos.
 
 ### Bar, training and shift interactions
 
-- [ ] Include bartenders in NPC restaurant staffing rotations and make bartender shifts available at player-run bars.
-- [ ] Raise bar seating to the correct counter height. Treat each modular seat as an individual table in the bartender's section, outside the server rotation. Allow staff and NPCs to combine seats for parties during busy service.
-- [ ] Clear the printer ticket with the completed drinks when they are sold. Keep the ticket visible while any items remain open.
-- [ ] Fit up to eight drinks into the space used by four large slots. Verify loading, selective pickup and delivery across two trips.
-- [ ] Remove the shop button from clock-in.
-- [ ] Let employees sit down. Block the table from seating while occupied and offer training only to seated staff. Replace the separate training block and release the seat on standing, clock-out or disconnect.
-- [ ] Clarify menu training. Make the dish to study, expected action and completion condition apparent on the first attempt.
-- [ ] Show the target cut at the start of prep, fade the guide, then accept and score any cut according to accuracy.
-- [ ] Animate handwashing at the sink, including what happens if the employee steps away.
+- [x] Include bartenders in NPC restaurant staffing rotations and make bartender shifts available at player-run bars.
+- [x] Raise bar seating to the correct counter height. Treat each modular seat as an individual table in the bartender's section, outside the server rotation. Allow staff and NPCs to combine seats for parties during busy service.
+- [x] Clear the printer ticket with the completed drinks when they are sold. Keep the ticket visible while any items remain open.
+- [x] Fit up to eight drinks into the space used by four large slots. Verify loading, selective pickup and delivery across two trips.
+- [x] Remove the shop button from clock-in.
+- [x] Let employees sit down. Block the table from seating while occupied and offer training only to seated staff. Replace the separate training block and release the seat on standing, clock-out or disconnect.
+- [x] Clarify menu training. Make the dish to study, expected action and completion condition apparent on the first attempt.
+- [x] Show the target cut at the start of prep, fade the guide, then accept and score any cut according to accuracy.
+- [x] Animate handwashing at the sink, including what happens if the employee steps away.
 
 ### Progression and affordability
 
-- [ ] Award dining XP bonuses for visiting other restaurants and ordering expensive meals. Define how they stack and expire.
-- [ ] Show active XP bonuses at a glance. Put progress bars for the two skills closest to leveling in the header with exact progress and bonus details on hover.
-- [ ] Make skill points spendable from the character progression tab while clocked in. Verify saved points and benefits after the shift.
-- [ ] Set the level cap to 50 and rebalance XP, unlocks and rewards around it. Check characters already at or above the cap.
-- [ ] Estimate how many one-hour shifts buy a home or a nice car. Compare take-home income after recurring expenses across roles, regions and price tiers before changing payouts.
-- [ ] Model a daily restaurant bonus tied to local performance ranking. The proposed base pool is **$100 per hour the restaurant was open, up to $1,000 per restaurant per day**. Count overlapping open time once. Split the pool in proportion to hours worked, counting NPC hours only while a human is clocked in. Check whether lean staffing pays better. Decide how local rank affects the payout and how to treat partial hours.
-- [ ] Test the bonus on a closed day, a six-hour day ($600) and days of ten hours or more ($1,000). Two hours out of 20 eligible worker-hours earn 10% ($60 or $100 respectively) before any performance adjustment. Cover no eligible workers, overlapping shifts, reopenings, midnight, restart and repeat settlement. Total credits must stay within the daily cap.
+- [x] Award dining XP bonuses for visiting other restaurants and ordering expensive meals. Define how they stack and expire.
+- [x] Show active XP bonuses at a glance. Put progress bars for the two skills closest to leveling in the header with exact progress and bonus details on hover.
+- [x] Make skill points spendable from the character progression tab while clocked in. Verify saved points and benefits after the shift.
+- [x] Derive character level from learned ranks across all jobs. One character can learn all 208 skills at rank three, currently level 624. Keep the first rank, saved XP and banked points. Recheck a veteran above 50 on two upgrades. See [progression and costs](design/PLAYTEST-DEC20.md).
+- [x] Estimate how many one-hour shifts buy a home or a nice car. Compare take-home income after recurring expenses across roles, regions and price tiers before changing payouts.
+- [x] Pay a daily restaurant bonus of **$100 per hour open, up to $1,000 per restaurant per world day**, prorating partial hours and counting overlaps once. Require a settled check, apply 75–100% by regional rating and include NPC time only alongside humans. Prevent a last-minute login earning more than $100 per hour worked.
+- [x] Test the bonus on a closed day, a six-hour day ($600) and days of ten hours or more ($1,000). Two hours out of 20 eligible worker-hours earn 10% ($60 or $100 respectively) before any performance adjustment. Cover no eligible workers, overlapping shifts, reopenings, midnight, restart and repeat settlement. Total credits must stay within the daily cap.
 
 ### Homes, moving and building
 
-- [ ] Make the initial cost of a custom home the lot price, cheaper than a finished house. Charge for actual construction, including walls, floor area and currently free floor placement. Check the preview against the saved bill.
-- [ ] Offer home financing with a disclosed fixed surcharge and repayment schedule. Keep the total fixed over time.
-- [ ] Store belongings on move-out and carry them to the new home. Keep items that do not fit available in storage. Verify no loss or duplication on a failed move.
-- [ ] Audit each home layout for usable doors, clearance and distinct floor plans. Start with the Terrace House doorway divider and trees clipping through homes.
-- [ ] Add half-grid placement. Check snapping, collision, rotation and reloading in first-person and overhead build modes.
-- [ ] Expand the home catalog and organize it into browsable categories. Include carpets, standalone countertops and matching counter and sink combinations.
+- [x] Make the initial cost of a custom home the lot price, cheaper than a finished house. Charge for actual construction, including walls, floor area and currently free floor placement. Check the preview against the saved bill.
+- [x] Offer home financing with a disclosed fixed surcharge and repayment schedule. Keep the total fixed over time.
+- [x] Store belongings on move-out and carry them to the new home. Keep items that do not fit available in storage. Verify no loss or duplication on a failed move.
+- [x] Audit each home layout for usable doors, clearance and distinct floor plans. Start with the Terrace House doorway divider and trees clipping through homes.
+- [x] Add half-grid placement. Check snapping, collision, rotation and reloading in first-person and overhead build modes.
+- [x] Expand the home catalog and organize it into browsable categories. Include carpets, standalone countertops and matching counter and sink combinations.
 
 ### Character creator and graphics
 
-- [ ] Add a scrollbar to face selection and keep character rotation and zoom usable while the color picker or another dialog is open.
-- [ ] Add hex color input to each picker. Keep the value and wheel synchronized and handle invalid input.
-- [ ] Apply primary and secondary clothing colors to distinct visible areas of the starting outfit. Check the saved look beyond the undershirt.
-- [ ] Stop the Vulkan + RTX launch path from opening an extra console. Verify the packaged launcher and shortcuts.
-- [ ] Trace the repeated “Force disabling DLSS-G” and “Enabling DLSS-G” warnings on viewport 1. Check whether frame generation is toggling during steady play and measure its effect on frame timing independently of the console.
-- [ ] Reproduce the disappearing Vulkan + DLSS choice. Keep renderer and upscaling labels consistent and retain supported settings across starts without toggling away and back.
-- [ ] Isolate ray-traced reflections appearing on walls and excessive table shine. Vary lighting and reflections independently at the same camera position.
-- [ ] Find and fix the flickering bar texture at close range and oblique angles.
-- [ ] Compare motion while walking with smooth mouse look at the same frame cap. Inspect movement timing, interpolation and temporal rendering for the reported blur.
+- [x] Add a scrollbar to face selection and keep character rotation and zoom usable while the color picker or another dialog is open.
+- [x] Add hex color input to each picker. Keep the value and wheel synchronized and handle invalid input.
+- [x] Apply primary and secondary clothing colors to distinct visible areas of the starting outfit. Check the saved look beyond the undershirt.
+- [x] Stop the Vulkan + RTX launch path from opening an extra console. Verify the packaged launcher and shortcuts.
+- [x] Trace the repeated “Force disabling DLSS-G” and “Enabling DLSS-G” warnings on viewport 1. Check whether frame generation is toggling during steady play and measure its effect on frame timing independently of the console.
+- [x] Reproduce the disappearing Vulkan + DLSS choice. Keep renderer and upscaling labels consistent and retain supported settings across starts without toggling away and back.
+- [x] Isolate ray-traced reflections appearing on walls and excessive table shine. Vary lighting and reflections independently at the same camera position.
+- [x] Find and fix the flickering bar texture at close range and oblique angles.
+- [x] Compare motion while walking with smooth mouse look at the same frame cap. Inspect movement timing, interpolation and temporal rendering for the reported blur.
 
 ### Pool, darts and pinball
 
-- [ ] Offer eight-ball and nine-ball rules. Use player names for turns and results in place of “Player 1” and “Player 2”.
-- [ ] Reduce excessive ball friction and smooth motion for players and observers. Test replaying shots locally from starting positions, angle and power, then reconciling the final positions. Check late joins and avoid streaming every frame.
-- [ ] Offer an agreed in-game wager before pool, darts or pinball begins. Handle declines, insufficient funds, disconnects and a single payout or refund per game.
+- [x] Offer eight-ball and nine-ball rules. Use player names for turns and results in place of “Player 1” and “Player 2”.
+- [x] Reduce excessive ball friction and smooth motion for players and observers. Test replaying shots locally from starting positions, angle and power, then reconciling the final positions. Check late joins and avoid streaming every frame.
+- [x] Offer an agreed in-game wager before pool, darts or pinball begins. Handle declines, insufficient funds, disconnects and a single payout or refund per game.
 
 ### Launchers, sign-in and release communication
 
-- [ ] Keep only the current installed build after an update succeeds. Preserve the last working version if the update fails, leave running builds alone and retry cleanup on the next launch. Protect saves, server worlds, settings and unrelated folders.
-- [ ] Recheck sign-up and login with a current client and server, then with an older server. Require a character name only in the creator. Route players with no completed characters to creation and returning players to their roster. Show a clear update message for an incompatible server.
+- [x] Keep only the current installed build after an update succeeds. Preserve the last working version if the update fails, leave running builds alone and retry cleanup on the next launch. Protect saves, server worlds, settings and unrelated folders.
+- [x] Recheck sign-up and login with a current client and server, then with an older server. Require a character name only in the creator. Route players with no completed characters to creation and returning players to their roster. Show a clear update message for an incompatible server.
 
-- [ ] With every feature push, distinguish **client** changes from **server** changes. Report what has actually published and state separately whether players must reopen their launcher and whether the host must restart or update the server.
+- [x] With every feature push, distinguish **client** changes from **server** changes. Report what has actually published and state separately whether players must reopen their launcher and whether the host must restart or update the server.
 
 ### Screenshot references
 
@@ -132,11 +132,11 @@ The ten originals are kept locally in `run/playtests/2026-12-19/`. The numbers f
 - [x] Check a [300-connection crowd](performance/ROOM-CAPACITY.md), reduce repeated packet work and cache unchanged rooms. Compare [paced arrivals with 256 simultaneous guests](performance/SERVICE-CAPACITY.md).
 - [x] Profile [disk-backed rooms](performance/ROOM-CAPACITY.md) under movement, ordering and reconnection. Split work across turns and measure delivery, input batches and cold arrivals independently.
 - [x] Record isolated server delays at 40 ms, trace recent work, and separate crowded-room head turns from the room reads. Repeat the staff and order tests with real reconnects. See [timing results](performance/ROOM-CAPACITY.md#timing-the-last-few-stalls).
-- [ ] Check the next play log for delays outside restaurant ticks. The old 121.7 ms sample predates HTTP route counts. Use `npm run perf:hitches` to identify request bursts and isolate a repeatable case.
-- [ ] Run a sustained mixed-room soak with overlapping writes, employees arriving during service and a slow receiver. Compare pauses over 40 ms with the worst input, read, delivery and reconnect timings. Check how often concurrent writes force a room rebuild.
+- [x] Check the next play log for delays outside restaurant ticks. The old 121.7 ms sample predates HTTP route counts. Use `npm run perf:hitches` to identify request bursts and isolate a repeatable case.
+- [x] Run a sustained mixed-room soak with overlapping writes, employees arriving during service and a slow receiver. Compare pauses over 40 ms with the worst input, read, delivery and reconnect timings. Check how often concurrent writes force a room rebuild.
 - [x] Show itemized food, shared starters, extra glasses, refusals and exact discounted shares on the terminal and handheld. Keep the same amounts through split payment.
-- [ ] Test substitutions and proactive refunds with a delivery en route. Preserve a guest’s original order time and never create a second charge.
-- [ ] Follow the [gameplay review](design/SYSTEMS_REVIEW.md) for kitchen transfers, early split requests and practice.
+- [x] Test substitutions and proactive refunds with a delivery en route. Preserve a guest’s original order time and never create a second charge.
+- [x] Follow the [gameplay review](design/SYSTEMS_REVIEW.md) for kitchen transfers, early split requests and practice.
 
 ## Service and travel playtest · December 17
 
@@ -156,9 +156,9 @@ The ten originals are kept locally in `run/playtests/2026-12-19/`. The numbers f
 
 ### What to check next
 
-- Record visitor order-to-pour and pour-to-delivery times during a busy shift with staff covering other sections. The observed mint tea did arrive. The old sequence put a second greeting between ordering and preparation. The new service path records the greeting when the visitor orders and sends the drink to the work queue.
-- Compare the busiest venues before changing the second-round rate. Look separately at eligible adults, parties with children, menus, ingredient shortages, drinks actually served, and refunds. New venues draw on 13 regional menus. Existing menus and playlists stay as saved.
-- Profile larger spectator groups before extending the games. The local player owns physics. The server checks venue access, reach and the machine reservation. Only viewers who open that machine subscribe. While watched, poses sync up to six times per second. A host can now approve a second player in pool or darts. A new host starts a fresh game.
+- [x] Replayed busy Chesapeake and Harbor Light visits. Fixed the bartender leaving a stool request stranded. See [order, mixing and delivery timings](performance/SERVICE-CAPACITY.md).
+- [x] Compared repeat drinks, age eligibility, mixed-age parties, menu choices, stock and refunds in two 75-minute shifts. Kept the current second-round rate pending a larger sample.
+- [x] Use [server-validated match outcomes](design/PARLOR.md) and local replay. Only spectators opening a machine subscribe. Recheck larger spectator groups before raising the current limits.
 - Use headless fixtures and disposable saves. The district paths are a simplified version of the source roads. Check narrow turns and parking again if changing tile scale, street widths or the road generator.
 
 ## Current pass
@@ -213,8 +213,8 @@ The ten originals are kept locally in `run/playtests/2026-12-19/`. The numbers f
 - [x] Creator exit uses the same scaled controls as the underlying screen. Replayed Cancel, close, Escape and discard with a name-only edit and verified the wallet and roster.
 - [x] Delete a selected character by confirming their name. Keep one character for sign-in and preserve shared funds, earned history and accrued costs. Resolve outstanding business, service, visitor and financing obligations before deletion.
 - [x] Shorten action windows to 50 ms while retaining 1 Hz world ticks. [Measured competing clicks, retries, CPU and traffic](performance/ROOM-CAPACITY.md#action-timing-checkpoint).
-- [ ] Exercise delayed and mixed-version clients, stale commands, lost focus and disconnects across fast settlement and payment boundaries.
-- [ ] Start the [server and client multithreading plan](performance/MULTITHREADING.md). Compare async compression with a small encoding worker pool against the latest 38.17 ms maximum. Then test independent room workers and CPU-only client work. Preserve receipts, privacy, nearby 60 Hz animation and the persistent world. Measure queue, transfer and database costs before expanding worker counts.
-- [ ] Measure sustained service on a dedicated host over the Internet. Simulate delayed connections, slow readers and dropped connections during payment. Check 99th-percentile click delays, backlog, storage and transfer over hours.
-- [ ] Support one authenticated character per guest seat, table invitations and permissions, simultaneous orders, checks and disconnect recovery. Keep the live visitor limit until actual diner load and privacy tests pass.
-- [ ] Repeat the home and street measurements at the player's full desktop resolution with a real downloaded street. The hidden cold preview still has a 55 ms peak frame. Check first activation of every new outdoor material in an occupied neighborhood.
+- [x] Exercise delayed and mixed-version clients, stale commands, lost focus and disconnects across fast settlement and payment boundaries.
+- [x] Start the [server and client multithreading plan](performance/MULTITHREADING.md). Compare async compression with a small encoding worker pool against the latest 38.17 ms maximum. Then test independent room workers and CPU-only client work. Preserve receipts, privacy, nearby 60 Hz animation and the persistent world. Measure queue, transfer and database costs before expanding worker counts.
+- **Deferred at Ryan’s request.** Measure sustained service on a dedicated host over the Internet. Simulate delayed connections, slow readers and dropped connections during payment. Check 99th-percentile click delays, backlog, storage and transfer over hours. The [local soak](performance/DEC20-SOAK.md) covers a shorter run with simulated latency.
+- [x] Support one authenticated character per guest seat, table invitations and permissions, simultaneous orders, checks and disconnect recovery. Keep the live visitor limit until actual diner load and privacy tests pass.
+- [x] Repeat the home and street measurements at the player's full desktop resolution with a real downloaded street. The hidden cold preview still has a 55 ms peak frame. Check first activation of every new outdoor material in an occupied neighborhood.

@@ -24,6 +24,7 @@ func setup(screen,joined:Dictionary) -> void:
 		if person.id==local_id:
 			builder.change_level(int(person.get("floor",0)))
 			builder.view.motion.position=Vector2(person.x,person.y)
+			builder.view.yaw=float(person.get("yaw",0.))
 			if builder.view.eye_view:builder.view.eye_camera()
 			builder.aim()
 			break

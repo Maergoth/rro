@@ -72,7 +72,7 @@ The [room](../artwork/review/career-first-person.png) opens with tickets hidden.
 | N | Write or sketch private notes on any screen. Use them to enter orders or split checks at the [POS](CAREER.md#notes-and-pos). |
 | C | Show identity, cash, level, health, equipped items and bag. [Profession](../artwork/review/duty-profession.png) shows each role’s skill XP and points. Performance shows current receipts, reward progress and applicable promotion or closing information. C or Escape closes the sheet. |
 
-The shift clock keeps running. At 240 Drinks XP a worker has earned two skill points in Drinks. If these are the only points earned, the worker is level 3 including the starter point. Spending one on Drink Forgiveness leaves one point and 40 of 100 XP toward the next. The worker stays at level 3. Viewing another profession changes no assignment.
+The shift clock keeps running. At 240 Drinks XP a worker with only the starting rank is level 1 and has two Drinks points. Learning Drink Forgiveness raises them to level 2 and leaves one point and 40 of 100 XP toward the next. Spending the other point raises them to level 3. Adding all learned ranks gives the character level. Every 1,000 personal XP earns a flexible point for any tree. Unspent points leave your level unchanged. The ceiling follows the catalog so one character can master every job. Viewing another profession changes no assignment.
 
 ### Train during a live shift
 

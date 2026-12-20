@@ -1,7 +1,9 @@
 import {type Database,type Snapshot,ApiError} from "./types.js";
 import {recordGreeting} from "./host-rotation.js";
+import {rewardVisit} from "./dining-xp.js";
 import {npcServerId} from "./server-sections.js";
-import {barRecipe} from "./bar-stock.js";
+import {barRecipe,type Recipe} from "./bar-stock.js";
+import {recipeItem} from "./menu-board.js";
 import {near} from "./floor-work.js";
 import {INTERACTION_RADIUS} from "./floor-visits.js";
 import type {ContentRegistry} from "./content.js";
@@ -11,11 +13,12 @@ import {availableMains} from "./protein-stock.js";
 import {reserveMain} from "./protein-cuts.js";
 import {chooseCourse,visitMenu,type VisitChoice,type VisitItem} from "./visit-menu.js";
 import {dinnerTrays} from "./table-conversation.js";
+import {currentParty,diners,type GuestSeat} from "./dining-seats.js";
 
-type Line=VisitChoice & {resume?:Stage,orderedAt:number,delivered:boolean,deliveredAt?:number,refunded?:boolean,
+type Line=VisitChoice & {seat?:number,tray?:number,resume?:Stage,orderedAt:number,delivered:boolean,deliveredAt?:number,refunded?:boolean,
   bites?:number,nextBiteAt?:number,sipTimes?:number[],freezeUntil?:number,burnUntil?:number,waiter?:ReturnType<typeof visitServer>};
 type Stage="seating"|"drink"|"starter"|"main"|"dessert"|"waiting"|"eating"|"refill"|"check"|"settling"|"paid"|"closed";
-type Visit={partyId:string,house:string,shift:string,character:string,size:number,stage:Stage,
+type Visit={partyId:string,house:string,shift:string,character:string,size:number,stage:Stage,members:GuestSeat[],
   menu:VisitItem[],lines:Line[],revision:number,tableObjectId:string|null,tableLabel:string,admittedAt:number};
 type Issue=(activity:string,context:Record<string,unknown>)=>string;
 
@@ -44,15 +47,23 @@ const partyVisit=prepareOnce(`SELECT v.stage,v.revision,v.lines_json,
 function read(db:Database,party:string,knownMenu?:string):Visit|undefined{
   const row=partyVisit(db).get(knownMenu??null,party);
   if(!row)return;
-  return {partyId:party,shift:String(row.service_shift_id),house:String(row.restaurant_id),character:String(row.guest_character_id),
+  return {partyId:party,shift:String(row.service_shift_id),house:String(row.restaurant_id),character:String(row.guest_character_id),members:diners(db,party),
     size:Number(row.size),stage:row.stage as Stage,menu:row.menu_json===null?[]:JSON.parse(String(row.menu_json)),lines:JSON.parse(String(row.lines_json)),
     revision:Number(row.revision),tableObjectId:row.object_id?String(row.object_id):null,tableLabel:String(row.table_label),admittedAt:Number(row.created_at)};
 }
 function change(db:Database,v:Visit,stage:Stage){
+  if(v.members.length)db.prepare("UPDATE dining_seats SET responded=0 WHERE party_id=? AND responded=1").run(v.partyId);
   db.prepare("UPDATE dining_visits SET stage=?,lines_json=?,revision=revision+1 WHERE party_id=?")
     .run(stage,JSON.stringify(v.lines),v.partyId);
   if(["drink","starter","main","dessert","check"].includes(stage))
     db.prepare("UPDATE parties SET service_phase='reading-menu',state='dining' WHERE id=?").run(v.partyId);
+}
+
+// Index drinks and plates in the diner's private receipt, never in another
+// person's check. The line references are shared with the row we persist.
+function ownVisit(v:Visit,character:string):Visit{
+  const member=v.members.find(m=>m.character===character);
+  return member?{...v,character,lines:v.lines.filter(l=>l.seat===member.seat)}:v;
 }
 
 // A refill replaces the glass only when served. Temperature cooldowns
@@ -68,9 +79,9 @@ function currentGlass(v:Visit){
 }
 
 export function sipDrink(db:Database,shift:string,character:string,payload:Record<string,unknown>,at:number){
-  const party=db.prepare(`SELECT id FROM parties WHERE id=? AND service_shift_id=? AND guest_character_id=?
-    AND departed_at IS NULL AND state NOT IN ('walked-out','departed','waiting')`).get(String(payload.partyId),shift,character);
-  const v=party && read(db,String(party.id));
+  const party=currentParty(db,shift,character);
+  const all=party && party===payload.partyId?read(db,party):undefined;
+  const v=all && ownVisit(all,character);
   const glass=v && currentGlass(v);
   if(!v || !glass || payload.drinkIndex!==glass.drinkIndex || payload.sips!==glass.sips)
     throw new ApiError(409,"Your glass has changed.");
@@ -89,7 +100,7 @@ export function sipDrink(db:Database,shift:string,character:string,payload:Recor
   }
   // Preserve the menu revision. Drinking does not invalidate a concurrent
   // course selection or call a server away from another table.
-  db.prepare("UPDATE dining_visits SET lines_json=? WHERE party_id=?").run(JSON.stringify(v.lines),v.partyId);
+  db.prepare("UPDATE dining_visits SET lines_json=? WHERE party_id=?").run(JSON.stringify(all!.lines),v.partyId);
   return {...currentGlass(v)!,drank:true};
 }
 
@@ -104,8 +115,9 @@ function plateFor(v:Visit){
 // The known bite count rejects repeated clicks on the same portion. Counts
 // live with the delivered line, independent of the order/check revision.
 export function biteFood(db:Database,shift:string,character:string,payload:Record<string,unknown>,at:number){
-  const party=latestVisit(db).get(shift,character);
-  const v=party && read(db,String(party.id));
+  const party=currentParty(db,shift,character);
+  const all=party && party===payload.partyId?read(db,party):undefined;
+  const v=all && ownVisit(all,character);
   const plate=v && plateFor(v);
   if(!v || !plate || plate.partyId!==payload.partyId || plate.plateIndex!==payload.plateIndex)
     throw new ApiError(409,"This plate is no longer on the table.");
@@ -113,18 +125,24 @@ export function biteFood(db:Database,shift:string,character:string,payload:Recor
   const line=v.lines[plate.plateIndex]!;
   line.bites=plate.bites+1;
   line.nextBiteAt=at+2800;
-  db.prepare("UPDATE dining_visits SET lines_json=? WHERE party_id=?").run(JSON.stringify(v.lines),v.partyId);
+  db.prepare("UPDATE dining_visits SET lines_json=? WHERE party_id=?").run(JSON.stringify(all!.lines),v.partyId);
   return {...plateFor(v)!,ate:true};
 }
 
 const latestVisit=prepareOnce(`SELECT p.id FROM parties p JOIN dining_visits v ON p.id=v.party_id
-  WHERE p.service_shift_id=? AND p.guest_character_id=? ORDER BY p.rowid DESC LIMIT 1`);
+  LEFT JOIN dining_seats d ON d.party_id=p.id WHERE p.service_shift_id=? AND coalesce(d.character_id,p.guest_character_id)=?
+    AND d.left_at IS NULL ORDER BY p.rowid DESC LIMIT 1`);
 const clearingTask=prepareOnce("SELECT created_at FROM service_tasks WHERE party_id=? AND state='dining' AND activity_id='server-dessert-check-read'");
 const dinerBalance=prepareOnce("SELECT cash_cents FROM characters WHERE id=?");
 export function visitFor(db:Database,shift:string,character:string,knownMenu?:string){
   const id=latestVisit(db).get(shift,character);
   if(!id)return;
-  const v=read(db,String(id.id),knownMenu)!;
+  const v=ownVisit(read(db,String(id.id),knownMenu)!,character);
+  const member=v.members.find(m=>m.character===character);
+  if(member && !["closed","paid"].includes(v.stage)){
+    if(member.done)v.stage="settling";
+    else if(member.responded)v.stage="waiting";
+  }
   const {house,lines,stage,menu,partyId,revision,tableLabel,tableObjectId,admittedAt,size}=v;
   const stock=stage==="main"?availableMains(db,house,shift,true,
     {variations:Object.fromEntries(menu.map(i=>[i.slot,i.id])),prices:{}}):null;
@@ -132,6 +150,7 @@ export function visitFor(db:Database,shift:string,character:string,knownMenu?:st
   const clear=stage==="eating" && clearingTask(db).get(partyId);
   const served=lines.find(l=>l.course==="main")?.deliveredAt;
   return {stage,menu,revision,soldOut,partyId,tableLabel,tableObjectId,admittedAt,size,sip:currentGlass(v),plate:plateFor(v),
+    ...(member?{seat:member.seat,waitingForOthers:!!member.responded || !!member.done && stage==="settling"}:{}),
     lines:lines.map(({sipTimes,freezeUntil,burnUntil,...line})=>line.course==="drink"?{...line,sips:sipTimes?.length??0}:line),
     canFinish:stage==="eating" && !!clear && !!served && (Date.now()-served>=360_000 ||
       size===1 && lines.some(l=>l.course==="main" && l.bites===8)),
@@ -150,13 +169,194 @@ function post(db:Database,v:Visit,cents:number){
 
 function afterDrink(v:Visit):Stage{return v.menu.some(i=>i.course==="starter")?"starter":"main";}
 
+function waitingLines(v:Visit){
+  return v.lines.filter(l=>!l.delivered && !l.refunded).sort((a,b)=>a.seat!-b.seat!);
+}
+
+function refund(db:Database,v:Visit,l:Line){
+  if(l.delivered || l.refunded)return;
+  const payer=v.members.find(m=>m.seat===l.seat)?.character??v.character;
+  post(db,{...v,character:payer},l.priceCents);
+  l.refunded=true;
+}
+
+// The bar may resolve a shortage while other drinks for the same table
+// are already in flight. Preserve the quoted slot, price and original
+// waiting clock for payroll, even if a different glass will be served.
+export function reviseGuestDrink(db:Database,party:string,seat:number,original:string,replacement?:Recipe){
+  const v=read(db,party);
+  if(!v || v.stage!=="waiting")return;
+  const l=waitingLines(v).find(l=>l.course==="drink" && (l.seat??1)===seat && l.id===original);
+  if(!l)return;
+  if(replacement){
+    const temp=replacement.temperature??recipeItem(replacement.id)?.defaultTemperatureId??"";
+    l.id=replacement.id;
+    l.label=replacement.label;
+    l.modifiers=[];
+    l.temperature=temp;
+    l.temperatureLabel=temp==="hot"?"Hot":temp==="cold"?"Cold":"";
+  }else refund(db,v,l);
+  db.prepare("UPDATE dining_visits SET lines_json=? WHERE party_id=?").run(JSON.stringify(v.lines),party);
+}
+
+// A check belongs to an individual. The physical clearing and payment task
+// remains shared, and is fired once when every diner has finished.
+function requestSettlement(db:Database,v:Visit,issue:Issue){
+  const job=db.prepare(`SELECT id FROM service_tasks WHERE party_id=?
+    AND activity_id IN ('server-two-bite-check','server-dessert-check-read')
+    AND state IN ('dining','open','claimed') LIMIT 1`).get(v.partyId);
+  change(db,v,"settling");
+  if(!job)return issue("server-split-payment",{pauseMs:0});
+  const now=Date.now();
+  db.prepare(`UPDATE service_tasks SET state='open',due_at=?+(due_at-created_at),created_at=?,updated_at=?
+    WHERE id=? AND state='dining'`).run(now,now,now,String(job.id));
+}
+
+function traysFor(lines:Line[]){
+  return lines.map((l,i)=>{
+    l.tray=i+1;
+    return {menuId:l.slot,places:[{index:l.seat!-1,side:l.sideSlot}]};
+  });
+}
+
+// Each guest commits their own order against the same menu revision. The
+// second reply releases one conversation and distinct tickets by real seat.
+// Extras keep their individual place in line and go through the ordinary
+// service path so every plate still needs stock, a cook and a runner.
+function fireShared(db:Database,v:Visit,issue:Issue){
+  const lines=waitingLines(v),first=lines[0];
+  if(!first){
+    if(v.members.every(m=>m.done))return requestSettlement(db,v,issue);
+    if(v.stage==="eating"){
+      finishDinner(db,v);
+      return;
+    }
+    change(db,v,v.stage==="starter"?"main":v.stage==="refill"?"eating":"check");
+    return;
+  }
+  const voice=JSON.parse(String(db.prepare("SELECT guest_voice FROM party_orders WHERE party_id=?").get(v.partyId)!.guest_voice));
+  let activity="server-seat-order";
+  const context:Record<string,unknown>={pauseMs:0,quantity:1,orderedAt:first.orderedAt};
+  const opening=first.course==="drink" && !first.resume;
+  const choices=opening || first.course==="main"?lines:[first];
+  voice.sharedChoices=choices.map(({orderedAt,waiter,delivered,...choice})=>choice);
+  if(opening){
+    const waiter=first.waiter;
+    if(waiter?.serverSlotId){
+      recordGreeting(db,v.partyId,npcServerId(String(waiter.serverSlotId)),String(waiter.serverName));
+      context.heardAtTable=true;
+    }else if(waiter?.serverCharacterId)recordGreeting(db,v.partyId,String(waiter.serverCharacterId));
+    activity="server-contextual-greeting";
+    voice.plan.opening=lines.map(l=>l.slot);
+    db.prepare("UPDATE party_orders SET drink_id=? WHERE party_id=?").run(first.slot,v.partyId);
+  }else if(first.course==="main"){
+    voice.side=first.sideSlot;
+    voice.trays=traysFor(lines);
+    db.prepare("UPDATE party_orders SET menu_id=?,order_cents=?,price_delta=?,quantity=1 WHERE party_id=?")
+      .run(first.slot,first.supplementCents,first.bandCents,v.partyId);
+    const course=voice.plan.starter?2:1;
+    Object.assign(context,{part:"main",menuId:first.slot,course,courses:course,tomato:false});
+  }else if(first.course==="drink"){
+    Object.assign(context,{part:"refill",item:first.slot,drinkId:first.slot,refillSeat:first.seat!-1});
+  }else{
+    voice.plan[first.course]=first.slot;
+    Object.assign(context,{part:first.course,item:first.slot});
+  }
+  db.prepare("UPDATE party_orders SET guest_voice=? WHERE party_id=?").run(JSON.stringify(voice),v.partyId);
+  change(db,v,"waiting");
+  return issue(activity,context);
+}
+
+function orderShared(db:Database,v:Visit,character:string,payload:Record<string,unknown>,issue:Issue,
+    receive?: (table:string|null)=>ReturnType<typeof visitServer>){
+  const member=v.members.find(m=>m.character===character);
+  if(!member || member.leftAt!==null || member.done || member.responded)
+    throw new ApiError(409,"Your seat has already answered.");
+  const stage=v.stage;
+  const check=payload.course==="check";
+  const skip=payload.skip===true;
+  if(stage==="eating" && payload.course==="refill"){
+    change(db,v,"refill");
+    return {costCents:0};
+  }
+  const finished=payload.course==="finished" && stage==="eating";
+  if(finished)checkDinnerTime(ownVisit(v,character));
+  if(!["drink","starter","main","dessert","refill","check"].includes(stage) && !(check && stage==="eating") && !finished)
+    throw new ApiError(409,"Wait for your current course first.");
+  if(skip && !["starter","dessert","refill"].includes(stage) ||
+     !skip && !check && !finished && (stage==="refill"?"drink":stage)!==payload.course)
+    throw new ApiError(409,"That choice isn't available for this course.");
+  const waiter=stage==="eating"?undefined:receive?.(v.tableObjectId);
+  if(waiter && !waiter.takingOrder)throw new ApiError(409,"Wait for your server to reach the table.");
+  const item=check || skip || finished?undefined:chooseCourse(v.menu,payload);
+  if(item){
+    const line:Line={...item,seat:member.seat,orderedAt:Date.now(),delivered:false,...(waiter?{waiter}:{}),
+      ...(stage==="refill"?{resume:"eating"}:{})};
+    v.lines.push(line);
+    if(item.course==="main"){
+      const voice=JSON.parse(String(db.prepare("SELECT guest_voice FROM party_orders WHERE party_id=?").get(v.partyId)!.guest_voice));
+      const stock=availableMains(db,v.house,v.shift,true,voice.board)!;
+      if(!stock.get(item.slot))throw new ApiError(409,"The kitchen just sold out of that dish.");
+      // Reserve the first plate now. Other orders, including the same dish
+      // from the other seat, must see that stock as spoken for.
+      db.prepare("UPDATE party_orders SET guest_voice=json_set(guest_voice,'$.trays',json(?)) WHERE party_id=?")
+        .run(JSON.stringify(traysFor(waitingLines(v))),v.partyId);
+    }
+    post(db,{...v,character},-item.priceCents);
+  }
+  member.responded=1;
+  member.done=Number(check);
+  db.prepare("UPDATE dining_seats SET responded=1,done=? WHERE party_id=? AND seat=?")
+    .run(member.done,v.partyId,member.seat);
+  const costCents=item?.priceCents??0;
+  if(v.members.some(m=>!m.done && !m.responded)){
+    db.prepare("UPDATE dining_visits SET lines_json=? WHERE party_id=?").run(JSON.stringify(v.lines),v.partyId);
+    return {costCents,waitingForOthers:true,waiter};
+  }
+  return {costCents,taskId:fireShared(db,v,issue),waiter};
+}
+
+// Disconnects don't call this. Explicitly leaving one seat cannot cancel a
+// peer's order, hand over their receipt or give a stranger the vacant chair.
+export function leaveSeat(db:Database,party:string,character:string,issue:Issue){
+  const v=read(db,party);
+  const me=v?.members.find(m=>m.character===character && m.leftAt===null);
+  if(!v || !me || !v.members.some(m=>m!==me && m.leftAt===null))return false;
+  db.prepare("UPDATE dining_seats SET left_at=?,done=1 WHERE party_id=? AND character_id=?")
+    .run(Date.now(),party,character);
+  me.done=1;
+  if(["drink","starter","main","dessert","check","refill","eating"].includes(v.stage)){
+    for(const l of v.lines)if(l.seat===me.seat)refund(db,v,l);
+    db.prepare("UPDATE dining_visits SET lines_json=? WHERE party_id=?").run(JSON.stringify(v.lines),party);
+    if(v.stage==="main")db.prepare("UPDATE party_orders SET guest_voice=json_set(guest_voice,'$.trays',json(?)) WHERE party_id=?")
+      .run(JSON.stringify(traysFor(waitingLines(v))),party);
+    if(v.members.every(m=>m.done || m.responded))fireShared(db,v,issue);
+  }
+  return true;
+}
+
+function checkDinnerTime(v:Visit){
+  const last=v.lines.find(l=>l.course==="main");
+  if(!last?.deliveredAt || Date.now()-last.deliveredAt<360_000 && !(v.size===1 && last.bites===8))
+    throw new ApiError(409,"Give everyone time to eat.");
+}
+
+function finishDinner(db:Database,v:Visit){
+  // Finish the dining pause only. Staff still visit and clear the plates.
+  const now=Date.now();
+  const advanced=db.prepare(`UPDATE service_tasks SET state='open',due_at=?+(due_at-created_at),created_at=?,updated_at=?
+    WHERE party_id=? AND state='dining' AND activity_id='server-dessert-check-read'`).run(now,now,now,v.partyId);
+  if(!advanced.changes && !v.members.length)throw new ApiError(409,"Your server is on the way.");
+  change(db,v,"waiting");
+}
+
 // Called inside the same transaction that publishes an ordinary service task.
 export function orderCourse(db:Database,shift:string,character:string,payload:Record<string,unknown>,issue:Issue,
     receive?:(table:string|null)=>ReturnType<typeof visitServer>){
-  const party=db.prepare(`SELECT id FROM parties WHERE id=? AND service_shift_id=? AND guest_character_id=?
-    AND departed_at IS NULL AND state<>'walked-out'`).get(String(payload.partyId),shift,character);
-  const v=party && read(db,String(party.id));
+  const party=currentParty(db,shift,character);
+  const v=party && party===payload.partyId?read(db,party):undefined;
   if(!v || v.revision!==payload.revision)throw new ApiError(409,"Your table has changed. Check the menu again.");
+  if(v.members.length)return orderShared(db,v,character,payload,issue,receive);
   const stage=v.stage;
   // A call during dinner brings the waiter back. It never selects, charges
   // or starts making a drink on the diner's behalf.
@@ -167,25 +367,11 @@ export function orderCourse(db:Database,shift:string,character:string,payload:Re
   if(payload.course==="check" && (stage==="eating" || stage==="refill")){
     // Signal the existing server to return. Keep any check-back or clearing
     // job already in progress, then go straight to payment on that visit.
-    const now=Date.now();
-    const job=db.prepare(`SELECT id FROM service_tasks WHERE party_id=?
-      AND activity_id IN ('server-two-bite-check','server-dessert-check-read')
-      AND state IN ('dining','open','claimed') LIMIT 1`).get(v.partyId);
-    change(db,v,"settling");
-    if(!job)return {taskId:issue("server-split-payment",{pauseMs:0}),costCents:0};
-    db.prepare(`UPDATE service_tasks SET state='open',due_at=?+(due_at-created_at),created_at=?,updated_at=?
-      WHERE id=? AND state='dining'`).run(now,now,now,String(job.id));
-    return {costCents:0};
+    return {taskId:requestSettlement(db,v,issue),costCents:0};
   }
   if(payload.course==="finished" && stage==="eating"){
-    const last=v.lines.find(l=>l.course==="main");
-    if(!last?.deliveredAt || Date.now()-last.deliveredAt<360_000 && !(v.size===1 && last.bites===8))throw new ApiError(409,"Give everyone time to eat.");
-    // Finish the dining pause only. The server still visits and clears the plates.
-    const now=Date.now();
-    const advanced=db.prepare(`UPDATE service_tasks SET state='open',due_at=?+(due_at-created_at),created_at=?,updated_at=?
-      WHERE party_id=? AND state='dining' AND activity_id='server-dessert-check-read'`).run(now,now,now,v.partyId);
-    if(!advanced.changes)throw new ApiError(409,"Your server is on the way.");
-    change(db,v,"waiting");
+    checkDinnerTime(v);
+    finishDinner(db,v);
     return {costCents:0};
   }
   if(payload.skip===true && stage==="refill"){
@@ -265,10 +451,46 @@ export function orderCourse(db:Database,shift:string,character:string,payload:Re
 }
 
 // True means the ordinary party chain must wait for the diner or their companions.
-export function diningHandoff(db:Database,party:string,activity:string,c:Record<string,unknown>,waitingForGroup=false){
+export function diningHandoff(db:Database,party:string,activity:string,c:Record<string,unknown>,waitingForGroup=false,issue?:Issue){
   const v=read(db,party);
-  if(!v || v.stage==="closed")return false;
+  if(!v || v.stage==="closed" || v.stage==="paid")return false;
   const line=v.lines.at(-1);
+  if(v.members.length && (activity==="server-beverage-discovery" || activity==="server-delivery-seat-match")){
+    const pending=waitingLines(v);
+    const beverage=activity==="server-beverage-discovery";
+    const seats=c.drinkSeats as number[]|undefined;
+    const selected=beverage?pending.filter(l=>l.course==="drink" &&
+      (seats?.length?seats.includes(l.seat!):l.seat===Number(c.refillSeat??0)+1)):
+      pending.filter(l=>l.course!=="drink" && (l.course==="main"?l.tray===Number(c.dinnerTray??1):l===pending[0]));
+    // The last completed source may have been voided at the well. Its
+    // refund already posted, but its place in the course still resolves.
+    const first=selected[0]??(beverage && v.stage==="waiting"?v.lines.findLast(l=>l.course==="drink" &&
+      l.refunded && (seats?.length?seats.includes(l.seat!):l.seat===Number(c.refillSeat??0)+1)):undefined);
+    if(!first)return true;
+    for(const l of selected){
+      if(c.refused || c.droppedWithoutReplacement || v.members.find(m=>m.seat===l.seat)?.leftAt!=null)refund(db,v,l);
+      else {l.delivered=true;l.deliveredAt=Date.now();}
+    }
+    if(waitingForGroup){
+      db.prepare("UPDATE dining_visits SET lines_json=? WHERE party_id=?").run(JSON.stringify(v.lines),v.partyId);
+      return true;
+    }
+    if(waitingLines(v).length && issue){
+      fireShared(db,v,issue);
+      return true;
+    }
+    if(v.members.every(m=>m.done) && issue){
+      requestSettlement(db,v,issue);
+      return true;
+    }
+    if(first.course==="main"){
+      if(!v.lines.some(l=>l.course==="main" && l.delivered)){change(db,v,"check");return true;}
+      change(db,v,"eating");
+      return false;
+    }
+    change(db,v,first.course==="drink"?first.resume??afterDrink(v):first.course==="starter"?"main":"check");
+    return true;
+  }
   if(activity==="host-busser-arrival-dialogue"){
     change(db,v,"drink");
     return true;
@@ -320,23 +542,26 @@ export function diningHandoff(db:Database,party:string,activity:string,c:Record<
     if(v.stage==="settling")return false;
     const next=v.menu.some(i=>i.course==="dessert")?"dessert":"check";
     // The server can clear the table while a second drink is being mixed.
-    if(line?.resume==="eating" && !line.delivered){
-      line.resume=next;
+    if(v.lines.some(l=>l.resume==="eating" && !l.delivered && !l.refunded)){
+      for(const glass of waitingLines(v))if(glass.resume==="eating")glass.resume=next;
+      if(v.members.length && v.stage==="refill" && issue){fireShared(db,v,issue);return true;}
       change(db,v,"waiting");
     }else change(db,v,next);
     return true;
   }
-  if(activity==="server-split-payment")change(db,v,"paid");
+  if(activity==="server-split-payment"){
+    if(v.members.length){
+      for(const member of v.members)rewardVisit(db,ownVisit(v,member.character));
+    }else rewardVisit(db,v);
+    change(db,v,"paid");
+  }
   return false;
 }
 
 export function closeVisit(db:Database,party:string){
   const v=read(db,party);
   if(!v || v.stage==="paid" || v.stage==="closed")return;
-  for(const line of v.lines)if(!line.delivered && !line.refunded){
-    post(db,v,line.priceCents);
-    line.refunded=true;
-  }
+  for(const line of v.lines)refund(db,v,line);
   change(db,v,"closed");
 }
 
@@ -407,12 +632,17 @@ type Counterpart={id:string;staffing:string;occupantCharacterId?:string;
 // The same assignment drives both physical movement and the crew scheduler.
 // A seated guest gets a server before the order exists.
 export function approachVisitors(db:Database,shift:string,slots:Counterpart[],layout?:Snapshot["layout"],calls?:Map<string,Call>){
-  const visitors=db.prepare(`SELECT p.id,t.object_id AS desk,h.greeter_id,h.server_id,v.stage,human.id AS player
-    FROM shift_presences s JOIN parties p ON p.service_shift_id=s.service_shift_id AND p.guest_character_id=s.character_id
+  const visitors=db.prepare(`SELECT DISTINCT p.id,t.object_id AS desk,h.greeter_id,h.server_id,v.stage,human.id AS player,
+      CASE WHEN h.greeter_id IS NULL AND v.stage='drink' THEN
+        (SELECT max(completed_at) FROM service_tasks WHERE party_id=p.id AND activity_id='host-busser-arrival-dialogue')
+      END seated
+    FROM shift_presences s JOIN parties p ON p.service_shift_id=s.service_shift_id AND p.guest_character_id IS NOT NULL
     JOIN dining_visits v ON v.party_id=p.id JOIN party_tables t ON t.party_id=p.id
+    LEFT JOIN dining_seats d ON d.party_id=p.id
     LEFT JOIN host_rotation h ON h.party_id=p.id
     LEFT JOIN duty_slots human ON human.service_shift_id=s.service_shift_id AND human.occupant_character_id=COALESCE(h.greeter_id,h.server_id)
     WHERE s.service_shift_id=? AND s.kind='guest' AND s.away_from_table=0 AND s.left_at IS NULL AND p.departed_at IS NULL
+      AND coalesce(d.character_id,p.guest_character_id)=s.character_id AND d.left_at IS NULL
       AND v.stage NOT IN ('seating','closed','paid') ORDER BY p.created_at`).all(shift);
   if(!visitors.length)return;
   const points=layout?.interactionPoints as Record<string,{x:number,y:number}[]>|undefined;
@@ -420,7 +650,11 @@ export function approachVisitors(db:Database,shift:string,slots:Counterpart[],la
   if(calls?.size)visitors.sort((a,b)=>(calls.get(String(b.id))?.level??0)-(calls.get(String(a.id))?.level??0));
   for(const row of visitors){
     const request=calls?.get(String(row.id));
-    const relief=request && Date.now()-request.at>=[0,60000,20000,4000][request.level]!;
+    // A scheduled employee may be busy elsewhere. Initial greeting relief
+    // starts at seating, never while waiting in line. Once greeted the
+    // original owner keeps the party unless the guest signals for help.
+    const relief=row.seated!=null && Date.now()-Number(row.seated)>=90000 ||
+      request && Date.now()-request.at>=[0,60000,20000,4000][request.level]!;
     const table=String(row.desk);
     const target=points?.[table]?.[0];
     // Keep a carrier at the same end of the table as the greeter. The
@@ -436,7 +670,8 @@ export function approachVisitors(db:Database,shift:string,slots:Counterpart[],la
     const owner=row.greeter_id??row.server_id;
     const idle=(s:Counterpart)=>s.npc && !s.npc.activityId && !s.npc.tableObjectId && !s.npc.applianceId &&
       !s.npc.pickup && !s.npc.returnTo && !s.npc.workSpot;
-    const assignedServer=servers.find(s=>npcServerId(s.id)===owner);
+    const assignedServer=slots.find(s=>s.staffing==="npc" && (s.npc?.roleId==="server" || s.npc?.roleId==="bartender") &&
+      npcServerId(s.id)===owner);
     const server=assignedServer && (!relief || idle(assignedServer))?assignedServer:servers.find(idle)
       ??(relief && request?.level===3?slots.find(s=>s.npc?.roleId==="manager" && idle(s)):undefined);
     if(!server || !idle(server))continue;
@@ -458,7 +693,7 @@ export function visitServer(state:Pick<Snapshot,"layout"|"presences"|"dutySlots"
   // A human in the service area can take the order too, including at a
   // restaurant that turned off NPC coverage.
   const points=state.layout.interactionPoints as Record<string,{x:number,y:number}[]>|undefined;
-  const worker=state.presences.find(p=>p.kind==="employee" && ["server","manager"].includes(String(p.roleId)) &&
+  const worker=state.presences.find(p=>p.kind==="employee" && ["server","manager","bartender"].includes(String(p.roleId)) &&
     points?.[table]?.some(point=>near({position_x:p.x,position_y:p.y},{...point,reach:INTERACTION_RADIUS,label:table},state.layout)));
   return worker?{serverPresent:true,serverCharacterId:worker.characterId,serverName:worker.name,takingOrder:true}:
     {serverPresent:false,takingOrder:false};
@@ -468,33 +703,34 @@ export function visitServer(state:Pick<Snapshot,"layout"|"presences"|"dutySlots"
 // clock starts on contact, never during the walk or the preceding course.
 export const ORDER_WINDOW_MS=90_000;
 type Turn={partyId:string,revision:number,character:string,until:number};
-const openCourses=prepareOnce(`SELECT v.party_id,v.revision,t.object_id,p.guest_character_id
+const openCourses=prepareOnce(`SELECT v.party_id,v.revision,t.object_id,coalesce(d.character_id,p.guest_character_id) guest_character_id,
+    d.responded,d.done
   FROM parties p JOIN dining_visits v ON v.party_id=p.id JOIN party_tables t ON t.party_id=p.id
+  LEFT JOIN dining_seats d ON d.party_id=p.id
   WHERE p.service_shift_id=? AND p.guest_character_id IS NOT NULL AND p.departed_at IS NULL
-    AND v.stage IN ('drink','starter','main','dessert','check','refill')`);
+    AND d.left_at IS NULL AND v.stage IN ('drink','starter','main','dessert','check','refill')`);
 export class DiningTurns{
   private shifts=new Map<string,Turn[]>();
   clear(shift:string){this.shifts.delete(shift)}
   sync(db:Database,shift:string,state:Snapshot,at:(slot:string,stop:string)=>boolean){
-    const before=new Map(this.shifts.get(shift)?.map(turn=>[turn.partyId,turn]));
+    const before=new Map(this.shifts.get(shift)?.map(turn=>[turn.character,turn]));
     const turns:Turn[]=[];
-    let visits:Map<string,Record<string,unknown>>|undefined;
-    for(const person of state.presences){
-      if(person.kind!=="guest" || person.awayFromTable)continue;
-      const character=String(person.characterId);
-      visits??=new Map(openCourses(db).all(shift).map(row=>[String(row.guest_character_id),row]));
-      const row=visits.get(character);
-      if(!row || !visitServer(state,String(row.object_id),at).takingOrder)continue;
+    const present=new Set(state.presences.filter(p=>p.kind==="guest" && !p.awayFromTable).map(p=>p.characterId));
+    const rows=present.size?openCourses(db).all(shift):[];
+    const occupied=new Set(rows.filter(row=>present.has(row.guest_character_id)).map(row=>row.party_id));
+    for(const row of rows){
+      if(row.done || row.responded || !occupied.has(row.party_id) || !visitServer(state,String(row.object_id),at).takingOrder)continue;
+      const character=String(row.guest_character_id);
       const partyId=String(row.party_id),revision=Number(row.revision);
-      const prior=before.get(partyId);
-      turns.push(prior?.revision===revision && prior.character===character?prior:
+      const prior=before.get(character);
+      turns.push(prior?.revision===revision && prior.partyId===partyId?prior:
         {partyId,revision,character,until:state.serverTime+ORDER_WINDOW_MS});
     }
     if(turns.length)this.shifts.set(shift,turns);
     else this.clear(shift);
   }
-  deadline(shift:string,party:string,revision:number){
-    return this.shifts.get(shift)?.find(t=>t.partyId===party && t.revision===revision)?.until;
+  deadline(shift:string,party:string,revision:number,character?:string){
+    return this.shifts.get(shift)?.find(t=>t.partyId===party && t.revision===revision && (!character || t.character===character))?.until;
   }
   expired(shift:string,now:number){
     return this.shifts.get(shift)?.filter(t=>t.until<=now)??[];

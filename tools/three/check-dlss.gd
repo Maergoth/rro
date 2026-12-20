@@ -12,6 +12,10 @@ func check(condition: bool,message: String) -> void:
 	errors+=1
 
 func run() -> void:
+	var sample:=preload("res://scripts/frame_generation.gd").new()
+	check(not sample.observe(16667,1) and not sample.observe(33334,0),"Resize should allow FG to recover")
+	check(not sample.observe(2000000,1) and not sample.observe(2060000,1) and sample.observe(2120000,1),"Persistent swapchain loop should pause FG")
+	check(sample.frames==1 and sample.resets==4,"Separate reset frame timing")
 	create_timer(75).timeout.connect(func():push_error("Graphics timeout");quit(1))
 	var args:=OS.get_cmdline_user_args()
 	Video.read_preferences(ConfigFile.new(),root)
@@ -91,6 +95,16 @@ func run() -> void:
 		check(panel.rows.has(key)==supported,"Incorrect availability "+key)
 		if supported:check(panel.rows[key].wrap.visible and panel.rows[key].wrap.get_rect().end.y<=panel.hint.position.y,"Display layout "+key)
 	if not Video.fsr_available:
+		var unsupported:=ConfigFile.new()
+		unsupported.set_value("display","renderer","RTX")
+		unsupported.set_value("display","dlss",2)
+		unsupported.set_value("display","frame_gen",true)
+		unsupported.save(Video.FILE)
+		Video.read_preferences(unsupported,root)
+		Video.values.fps=120
+		Video.save()
+		unsupported.load(Video.FILE)
+		check(unsupported.get_value("display","renderer")=="RTX" and unsupported.get_value("display","dlss")==2 and unsupported.get_value("display","frame_gen"),"Fallback erased NVIDIA settings")
 		var prefs:=ConfigFile.new()
 		for key in ["dlss","fsr"]:prefs.set_value("display",key,2)
 		prefs.set_value("display","frame_gen",true)

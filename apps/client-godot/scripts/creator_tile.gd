@@ -1,6 +1,15 @@
 extends "res://scripts/preview_surface.gd"
 ## Render this option in the player's own colors without running an idle loop.
 
+func when_visible(gallery:ScrollContainer,data:Dictionary,kind:String) -> void:
+	set_process(false)
+	mouse_filter=MOUSE_FILTER_IGNORE
+	var reveal:=func(_offset:=0.):
+		if is_instance_valid(surface) or not is_visible_in_tree():return
+		if gallery.get_global_rect().intersects(get_global_rect()):setup(data,kind)
+	gallery.get_v_scroll_bar().value_changed.connect(reveal)
+	reveal.call_deferred()
+
 func setup(data: Dictionary, kind: String) -> void:
 	var view := SubViewport.new()
 	view.own_world_3d = true

@@ -168,6 +168,7 @@ func select(field: String,id: String) -> void:
 			group[key].add_theme_stylebox_override("focus",UI.box(Color.TRANSPARENT,INK,23,3))
 	var dish: Dictionary=catalog.choices.filter(func(d):return d.id==selection.menuId)[0]
 	var drink: Dictionary=catalog.drinkChoices.filter(func(d):return d.id==selection.drinkId)[0]
+	var study:=str(dish.label)
 	course_switch.visible=dish.has("secondCourse")
 	pairing.size.x=740 if course_switch.visible else 932
 	tip.size.x=pairing.size.x
@@ -176,8 +177,7 @@ func select(field: String,id: String) -> void:
 	course_switch.text=("View main" if selection.course==1 else "View starter") if paired else "View course %d"%(3-int(selection.course))
 	if selection.course==2:dish=dish.secondCourse
 	elif paired:dish=dish.firstCourse
-	if dish.get("targetSeconds"):
-		caption.text="Table target   ·   "+Target.duration(dish.targetSeconds)+"\nPick a station to practice."
+	caption.text="Study "+study+" with "+str(drink.label)+("   ·   Table target "+Target.duration(dish.targetSeconds) if dish.get("targetSeconds") else "")+"\nChoose a station and pass each step. Retry any miss to finish the drill."
 	var layers:=PackedStringArray()
 	for ingredient in dish.garnish:layers.append(catalog.ingredients[int(ingredient)])
 	var step:="Course %d   "%selection.course if course_switch.visible else ""
@@ -241,3 +241,5 @@ func feedback(ok: bool,data: Dictionary,code: int,view) -> void:
 			advance.show()
 			note.size.x=485
 			note.text=assessment(data)
+		else:
+			caption.text="Station complete   ·   "+str(recipe.get("name",recipe.get("cut",title)))+"\nBack to menu to try another station, or repeat to improve."

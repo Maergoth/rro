@@ -75,6 +75,7 @@ export function phaseCount(task:Ticket,context:Record<string,unknown>){
   if(task.activity_id==="dishwasher-clean-distribution" && Array.isArray(context.cleanLoad))return 1;
   if(kind==="tray" && context.seatPlan)return context.drinkOnly && !context.drinkTray?1:2;
   if(context.conversation && task.activity_id==="server-contextual-greeting" && context.drinkLines)return 1+Number(context.drinkLines);
+  if(context.conversation && context.part==="refill" && Array.isArray(context.refillSeats))return context.refillSeats.length;
   if(context.conversation && context.withSide)return context.pairedSides?2:1;
   if(context.conversation)return context.pairedSides?3:["starter","dessert","refill"].includes(String(context.part))?1:2;
   if(kind==="inspect" && (context.extra || context.tomato))return Math.max(1,task.phase_index+1);
@@ -204,18 +205,8 @@ function serviceStage(task:Ticket,context:Record<string,unknown>) {
   }
 }
 
-// Divide cents once across seats, then combine the requested seats. No
-// rounding a second time and no change to the actual check or earned tip.
-export function groupedChecks(cents:number,guests:number,breaks:number[],seatCents?:number[]){
-  const each=Math.floor(cents/guests),extra=cents%guests;
-  let first=1;
-  return [...breaks,guests].map(last=>{
-    const from=first;first=last+1;
-    const due=seatCents?seatCents.slice(from-1,last).reduce((sum,n)=>sum+n,0):
-      (last-from+1)*each+Math.max(0,Math.min(last,extra)-from+1);
-    return {from,to:last,cents:due};
-  });
-}
+import {groupedChecks} from "./split-checks.js";
+export {groupedChecks};
 
 function serviceBoard(stage:NonNullable<ReturnType<typeof serviceStage>>,hash:Uint8Array,context:Record<string,unknown>) {
   const guests=Math.min(16,Math.max(1,Math.floor(Number(context.partySize))));
@@ -253,9 +244,11 @@ function serviceBoard(stage:NonNullable<ReturnType<typeof serviceStage>>,hash:Ui
   // If the guests want separate checks and someone ordered extras,
   // ask for seat groups even for a two-top. One shared bill is still valid.
   const together=hash[14]!%guests===0;
-  if(grouped || (service.seatCents && !together)){
+  const asked=Array.isArray(context.splitAfter) && context.splitAfter.length>0 &&
+    context.splitAfter.every((n,i,a)=>Number.isInteger(n) && n>(i?a[i-1]:0) && n<guests);
+  if(asked || grouped || (service.seatCents && !together)){
     const count=guests>=12?4:guests>=8?3:2;
-    const breaks=Array.from({length:count-1},(_,i)=>Math.min(guests-1,Math.floor(guests*(i+1)/count)+hash[16+i]!%2));
+    const breaks=asked?context.splitAfter as number[]:Array.from({length:count-1},(_,i)=>Math.min(guests-1,Math.floor(guests*(i+1)/count)+hash[16+i]!%2));
     service.checks=groupedChecks(service.checkCents,guests,breaks,service.seatCents);
     return {service,sequence:[...breaks,hash[15]!%2],assist:"Split after the last seat on each check. Tap a split again to undo."};
   }
@@ -861,7 +854,7 @@ export function visualChallenge(task: Ticket, context: Record<string, unknown>):
       sequence=cutGuides(cuts,hash,phase);
       const chance=Number(context.visualSafety??0);
       assist=titles[task.owner_role_id]+(timeLimitMs?` · ${timeLimitMs/1000}s per step`:"")
-        +" · Cut each line in order. "+cuts.map(i=>ingredients[i]).join(" · ")
+        +" · Remember each line, then drag to slice. "+cuts.map(i=>ingredients[i]).join(" · ")
         +(chance?` · ${chance}% chance to halve a miss`:"");
       return {kind,seed,variant,target:sequence[0]!,sequence,ingredients:cuts,tolerance:18,timeLimitMs,assist,...(recipe?{recipe}:{})};
     }

@@ -57,7 +57,13 @@ export function hostStand(db:Database,shift:string,plan:Sections) {
     // A combined party uses its primary table. A change to the floor plan
     // redirects waiting parties, without replacing a greeting already made.
     const previous=servers.get(row.serverId??"");
-    const assigned=servers.get(plan.byTable.get(row.tableId??"")?.id??"");
+    const section=plan.byTable.get(row.tableId??"");
+    if(section && !servers.has(section.id)){
+      if(section.id!==row.serverId)db.prepare("UPDATE host_rotation SET server_id=? WHERE party_id=?").run(section.id,row.partyId);
+      return {partyId:row.partyId,tableLabel:row.tableLabel,size:row.size,serverId:section.id,
+        serverName:section.name,greeterId:row.greeterId,greetedBy:row.greetedBy};
+    }
+    const assigned=servers.get(section?.id??"");
     const server=(row.greeterId?previous:assigned)??assigned??previous??queue.sort(order)[0];
     if(server && server.id!==row.serverId){
       db.prepare("UPDATE host_rotation SET server_id=? WHERE party_id=?").run(server.id,row.partyId);

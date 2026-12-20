@@ -315,6 +315,9 @@ void fragment(){
 	ALBEDO=base*(1.0+tint*polish);
 	ROUGHNESS=clamp(finish-.16*polish,.25,1.0);
 #ifdef IS_WALL
+	bool porous=finish>=.54 && steel_grade==0;
+	SPECULAR=porous?.12:.5;
+	if(porous) ROUGHNESS=max(.76,ROUGHNESS);
 	polish_steel(steel_grade,polish,METALLIC,ROUGHNESS);
 	EMISSION=steel_bounce(steel_grade,VERTEX,NORMAL,VIEW,INV_VIEW_MATRIX);
 #endif

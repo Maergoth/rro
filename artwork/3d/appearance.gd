@@ -152,6 +152,8 @@ static func palette(look: Dictionary) -> Dictionary:
 	var edge:=trim if look.apron==2 else main
 	var accent:=main.lerp(trim,.28)
 	var shadow:=main.darkened(.39)
+	var street:bool=look.get("casual",false) and look.apron==2
+	var trousers:=trim.lerp(Color("222030"),.18) if street else Color("#272530").lerp(main,.34)
 	return {
 		"skin":skin,"ear":skin.darkened(.23),"nose":skin.lerp(Color("ffc199"),.1),"cheek":skin.darkened(.16),
 		"mouth":skin.lerp(Color("#75382e"),.46),"lowerlip":skin.lerp(Color("#ae5449"),.39),
@@ -163,7 +165,7 @@ static func palette(look: Dictionary) -> Dictionary:
 		"cuff":shirt.lerp(edge,.32),"navy":edge,"inkblue":edge.darkened(.17),"fold":edge,
 		"apron":main,"bistro":main,"pocket":accent,"selvedge":accent,"strap":trim.darkened(.38),
 		"leather":trim.darkened(.24),"deep":shadow,"stripe":main,
-		"pants":Color("#272530").lerp(main,.34),"press":shadow.darkened(.19),
+		"pants":trousers,"press":trousers.darkened(.31) if street else shadow.darkened(.19),
 		"edge":trim.darkened(.47),"tea":trim.lerp(main,.30).darkened(.15),
 		"lace":trim,"shoe":Color("#3d2a26").lerp(main,.28),"sole":main.darkened(.64),
 		"rim":main,"towel":trim.lightened(.72)
@@ -178,7 +180,7 @@ static func garment_color(id:String,material:String,original:Color,dyes:Dictiona
 
 static func pigment(id: String, material: String, original: Color, dyes: Dictionary) -> Color:
 	if id=="tray":return original
-	if id=="tee" and material=="navy":return dyes.chalk.lerp(dyes.navy,.5)
+	if id=="tee" and material=="navy":return dyes.navy
 	# Keep the fabric and hardware recognizable under every personal palette.
 	if material.begins_with("cut_"):
 		if material.ends_with("_d"):return original.lerp(dyes.linen,.14)

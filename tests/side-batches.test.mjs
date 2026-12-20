@@ -243,6 +243,11 @@ test("the bain-marie combines portions at their fractional current freshness and
   finish(first);
   assert.throws(()=>store(first),/bain-marie/);
   stand(storeId);
+  assert.throws(()=>store(first),/Pick up/);
+  assert.throws(()=>side({action:"pickup",id:first.id}),/original station/);
+  stand(applianceId);
+  side({action:"pickup",id:first.id});
+  stand(storeId);
   const key=randomUUID(),held=store(first,key);
   assert.equal(held.quality,100);
   assert.deepEqual(store(first,key),held);
@@ -253,6 +258,7 @@ test("the bain-marie combines portions at their fractional current freshness and
   const more=hot(1);
   tick(more.readyAt-Date.now());
   finish(more);
+  side({action:"pickup",id:more.id});
   stand(storeId);
   const merged=store(more);
   const expected=((100-5*600500/600000)*3+100)/4;
@@ -265,15 +271,63 @@ test("the bain-marie combines portions at their fractional current freshness and
   stand("prep");
   const salad=cold(4);
   tick(salad.readyAt-Date.now());
+  side({action:"pickup",id:salad.id});
   stand(storeId);
   assert.equal(store(salad).hot,false);
   assert.deepEqual(view().kitchen.sideStores,[{id:storeId,used:8,capacity:8,wells:4}]);
   stand("prep");
   const extra=cold(1);
   tick(extra.readyAt-Date.now());
+  side({action:"pickup",id:extra.id});
   stand(storeId);
   assert.throws(()=>store(extra),/no room/);
   assert.equal(view().kitchen.sidePans.find(p=>p.id===extra.id).remaining,1);
+  stand("prep");
+  assert.ok(!side({action:"return",id:extra.id}).carrier);
+});
+
+test("a bowl reserves the last portions once, frees the bench on relief and recovers an abandoned handoff",t=>{
+  const {db,account,shift,live,view,stand,side,hire}=kitchen(t,"rr-harbor-light");
+  const {account:other}=signup(db,reg,{username:"PrepRunner",displayName:"Bay",email:"runner@test.invalid",password:randomUUID()});
+  hire(other);
+  live.join(other,shift,{kind:"employee",roleId:"cook"});
+  const assist=payload=>live.handleCommand(other,{id:randomUUID(),type:"kitchen.side",shiftId:shift,payload}).sidePan;
+  const bench=view().kitchen.benches[0];
+  stand(bench);stand(bench,other);
+  db.prepare("DELETE FROM ingredient_lots WHERE restaurant_id=? AND ingredient='cheese'").run("rr-harbor-light");
+  db.prepare(`INSERT INTO ingredient_lots(restaurant_id,ingredient,quantity,drawer_qty,expires_at,unit_cents,whole)
+    VALUES(?,'cheese',2,2,?,45,0)`).run("rr-harbor-light",Date.now()+300000);
+  const bowl={action:"begin",sideId:"caesar-side",count:2,applianceId:bench};
+  const key=randomUUID(),pan=side(bowl,key);
+  assert.ok(pan.mixing);
+  assert.deepEqual(side(bowl,key),pan);
+  assert.match(pan.supplies,/Cheese ×2/);
+  assert.equal(db.prepare("SELECT COUNT(*) total FROM ingredient_lots WHERE restaurant_id=? AND ingredient='cheese'").get("rr-harbor-light").total,0);
+  assert.throws(()=>assist(bowl),/bench/);
+  assert.throws(()=>assist({action:"relief",id:pan.id}),/bowl/);
+  const recipe=view().kitchen.sideOrders.find(s=>s.sideId===bowl.sideId).prep;
+  const measured={...bowl,action:"prep",id:pan.id,grams:recipe.ingredients.map(i=>i.grams*2),turns:recipe.turns+1};
+  assert.equal(side(measured).state,"holding");
+  assert.throws(()=>side(measured),/bowl/);
+  const need={sideOrders:[{sideId:bowl.sideId,needed:1}]};
+  assert.equal(pullSides(db,shift,need,Date.now()).plates[0].batch,pan.id);
+  assert.throws(()=>pullSides(db,shift,{sideOrders:[...need.sideOrders,...need.sideOrders]},Date.now()),/not ready/);
+  assert.equal(assist({action:"pickup",id:pan.id}).carrier,other.characterId);
+  assert.equal(sidesReady(db,shift,need),false);
+  assert.throws(()=>side({action:"pickup",id:pan.id}),/available/);
+  assert.throws(()=>assist(bowl),/return/);
+  live.leave(other,shift);
+  assert.equal(sidesReady(db,shift,need),true);
+  const ready=pullSides(db,shift,need,Date.now());
+  assert.equal(ready.portions,1);
+  assert.equal(sidesReady(db,shift,need),false);
+  live.join(other,shift,{kind:"employee",roleId:"cook"});
+  const next=side(bowl);
+  assert.ok(next.mixing);
+  live.leave(account,shift);
+  const relief=db.prepare("SELECT worker_id,ready_at FROM side_batches WHERE id=?").get(next.id);
+  assert.match(relief.worker_id,/npc:relief/);
+  assert.ok(relief.ready_at<=Date.now()+35000);
 });
 
 test("the pass rejects missing sides, then pulls once on the final plating action",t=>{

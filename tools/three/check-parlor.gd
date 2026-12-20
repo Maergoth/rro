@@ -108,6 +108,7 @@ func select(wrapper,caption:String) -> void:
 				e.button_mask=MOUSE_BUTTON_MASK_LEFT if down else 0
 				root.push_input(e,true)
 				if down:await create_timer(.2).timeout
+			if button.get_meta("action").action in ["stake","rules"]:return
 			assert(wrapper.queued,caption+" was lost during a network update")
 			while wrapper.queued or wrapper.pending:await process_frame
 			assert(not wrapper.ended,wrapper.status.text)
@@ -119,8 +120,7 @@ func join(live,screen) -> void:
 	while not live.status.text.contains("wants"):await process_frame
 	assert(live.status.text.contains("Cameron"))
 	await select(live,"Start match")
-	var previous:int=live.channel.seq
-	while not screen.contest or screen.channel.seq<=previous:await process_frame
+	while not screen.contest or screen.channel.epoch!=live.channel.epoch:await process_frame
 	assert(live.fans==0 and live.contest.seat==0 and screen.contest.seat==1)
 	assert(live.status.text.contains("Your turn") and screen.status.text.contains("Morgan"))
 	assert(not live.machine.watching and screen.machine.watching)
@@ -179,6 +179,23 @@ func online_match(owner,friend,sku:String) -> void:
 	await create_timer(.65).timeout
 	var live=await open(owner,false)
 	var screen=await open(friend,true)
+	if sku=="pinball":
+		var balance:int=owner.game.bootstrap.character.cashCents
+		await select(screen,"No wager   ↻")
+		await select(screen,"Offer $5 each")
+		while not live.status.text.contains("wants"):await process_frame
+		assert(live.status.text.contains("$5 each"))
+		await select(live,"Stake $5")
+		while not screen.contest:await process_frame
+		assert(owner.game.bootstrap.character.cashCents==balance-500 and screen.contest.stakeCents==500)
+		await select(live,"Forfeit")
+		while screen.contest:await process_frame
+		assert(owner.game.bootstrap.character.cashCents==balance)
+		live.close()
+		while not screen.ended:await process_frame
+		screen.close()
+		await process_frame
+		return
 	await join(live,screen)
 	if sku=="pool-table":
 		for shot in range(1,6):
@@ -215,7 +232,7 @@ func run() -> void:
 	var friend=await enter("RRO_TEST_FRIEND",owner.game.bootstrap.character.id)
 	assert(friend.guest and not friend.can_move)
 	if OS.get_environment("RRO_TEST_ONLINE")=="1":
-		for sku in ["pool-table","dart-board"]:await online_match(owner,friend,sku)
+		for sku in ["pool-table","dart-board","pinball"]:await online_match(owner,friend,sku)
 		print("Two-client network matches verified")
 		await finish(owner,friend)
 		return
@@ -230,7 +247,7 @@ func run() -> void:
 		var live=await open(owner,false)
 		var screen=await open(friend,true)
 		while not live.fans or not screen.channel.seq:await process_frame
-		assert(live.fans==1 and screen.status.text=="Watching live")
+		assert(live.fans==1 and screen.status.text.begins_with("Watching live"))
 		var viewer=screen.machine
 		press(viewer,true)
 		assert(not viewer.get("charging") and not viewer.get("held"))

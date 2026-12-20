@@ -70,19 +70,32 @@ func report() -> void:
 	last_report=now
 	var mode:="foot"
 	if street.driving:mode="bike" if street.bicycle else "car"
+	# A stopped vehicle must stop at the curb for observers too. Its
+	# one-second average displacement can still include a fast approach.
+	if street.driving and absf(street.speed)<=.05:velocity=Vector2.ZERO
 	var heading:float=street.yaw
 	# A walker faces where they are going, not where they are looking.
 	if mode=="foot" and velocity.length()>.4:heading=-Vector2.UP.angle_to(velocity)
 	# A passenger sits in the driver's car, so they watch without appearing.
 	var passenger:bool=street.ride!=null and street.ride.rider
 	waiting=true
-	trip.game.api.request_json(PATH,HTTPClient.METHOD_POST,{"action":"presence","regionId":trip.region,
+	var payload:={"action":"presence","regionId":trip.region,
 		"x":point.x,"z":point.y,"yaw":heading,"vx":velocity.x,"vz":velocity.y,"mode":mode,
-		"vehicle":"" if mode=="foot" else str(street.vehicle_sku),"known":others.keys(),"watch":passenger},received,true)
+		"vehicle":"" if mode=="foot" else str(street.vehicle_sku),"known":others.keys(),"watch":passenger,
+		"passenger":passenger,"outside":true,"access":true,"seat":street.ride!=null and not street.ride.get("token"),
+		"stopped":street.ride!=null and not passenger and street.ride.can_offer() and not street.automatic}
+	if street.position_2d!=point:
+		payload.laneX=street.position_2d.x
+		payload.laneZ=street.position_2d.y
+	trip.game.api.request_json(PATH,HTTPClient.METHOD_POST,payload,received,true)
 
 func received(ok:bool,data:Dictionary,_code:int) -> void:
 	waiting=false
 	if departed or not ok or not is_instance_valid(street):return
+	if street.ride and street.ride.has_method("notice") and not street.ride.token:street.ride.notice(data.get("ride",{}))
+	if data.has("keys"):
+		var homes:Array=street.places.filter(func(p):return p.kind=="home" and not p.mine and p.accessible).map(func(p):return p.id)
+		if homes!=data["keys"]:trip.refresh_places()
 	var list:Variant=data.get("players",[])
 	if list is Array:sync(list)
 
@@ -92,6 +105,7 @@ func sync(list:Array) -> void:
 	for entry:Variant in list:
 		if not entry is Dictionary or not entry.get("id") is String:continue
 		var id:String=entry.id
+		if street.ride and street.ride.rider and street.ride.get("driver_id")==id:continue
 		var g:Dictionary=others.get(id,{})
 		if g.is_empty():
 			# The server sends an outfit the first time a viewer meets someone.
@@ -114,6 +128,22 @@ func sync(list:Array) -> void:
 		tag.text=str(entry.get("name","Player"))
 	for id:String in others.keys():
 		if not seen.has(id):remove(id)
+
+func driver_at_reticle() -> String:
+	var selected:=""
+	var best:=5.5
+	for id:String in others:
+		var g:Dictionary=others[id]
+		if g.mode!="car" or not g.has("model") or street.position_2d.distance_squared_to(g.point)>36.:continue
+		var origin:Vector3=g.node.to_local(street.lens.global_position)
+		var aim:Vector3=g.node.global_basis.inverse()*-street.lens.global_basis.z
+		var size:Vector3=g.size
+		var box:=AABB(Vector3(-.5*size.x,0.,-.5*size.z),size)
+		var hit:Variant=box.intersects_ray(origin,aim)
+		if hit==null or origin.distance_to(hit)>=best:continue
+		best=origin.distance_to(hit)
+		selected=id
+	return selected
 
 func remove(id:String) -> void:
 	var g:Dictionary=others.get(id,{})
@@ -235,6 +265,7 @@ func car_step(g:Dictionary) -> void:
 	var wheels:Array=model.find_children("wheel*","Node3D",true,false)
 	g.model=model
 	g.wheels=wheels
+	g.size=Vector3(float(found.width),float(found.get("height",1.45)),float(found.length))
 	g.radius=(wheels[0] as Node3D).position.y if wheels else .33
 	job={}
 

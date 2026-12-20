@@ -4,6 +4,7 @@ extends Control
 const UI=preload("res://scripts/atlas_ui.gd")
 const Art=preload("res://scripts/housing_art.gd")
 const Globe=preload("res://scripts/world_globe.gd")
+const Finance=preload("res://scripts/home_finance.gd")
 const INK:=Color("103e5d")
 const SEA:=Color("007c80")
 const MID:=Color("466d81")
@@ -18,7 +19,7 @@ const MODES:={
 	"family":["Live with parents","cottage","Share a furnished home. Your parents handle the decorating."],
 	"rent":["Rent","loft","Furnish a rental and pay by the week."],
 	"buy":["Buy","estate","Own your home and change the floor plan."],
-	"build":["Build","plot","Start with an empty shell and design every room."]
+	"build":["Build","plot","Buy a lot and pay for construction as you build."]
 }
 const AREAS:={"country":"Country","suburb":"Suburbs","city":"City"}
 const COUNTRIES:={"us":"USA","ca":"Canada","mx":"Mexico","gb":"UK","fr":"France","jp":"Japan"}
@@ -40,6 +41,7 @@ var flags:Dictionary
 var controls:Dictionary
 var rows:Dictionary
 var busy:=false
+var quote:Panel
 
 func setup(host) -> void:
 	game=host
@@ -87,6 +89,12 @@ func new_page(title:String) -> void:
 
 func back() -> void:
 	if busy:return
+	if is_instance_valid(quote):
+		quote.queue_free()
+		quote=null
+		page.show()
+		controls.loan.grab_focus()
+		return
 	if mode:show_options()
 	else:game.car_picker.step_out()
 
@@ -234,7 +242,10 @@ func rebuild() -> void:
 			add_listing(item)
 		if selected.is_empty():
 			UI.text(details,Rect2(24,350,663,58),"No listings here",23,MID,740,CENTER)
-	controls.confirm=button(details,Rect2(29,634,653,66),"",confirm,LIME,22)
+	controls.erase("loan")
+	var financed:=mode in ["buy","build"] and selected.has("terms")
+	controls.confirm=button(details,Rect2(29,634,316 if financed else 653,66),"",confirm,LIME,21)
+	if financed:controls.loan=button(details,Rect2(357,634,325,66),"",review_loan,MINT,18)
 	controls.status=UI.text(details,Rect2(31,576,649,50),"",18,MID,660,CENTER)
 	select(selected)
 
@@ -246,7 +257,8 @@ func add_listing(item:Dictionary) -> void:
 		Art.place(details,Rect2(207,197,297,200),item)
 		UI.text(details,Rect2(24,392,663,51),item.name+"    ·    "+price,27,INK,820,CENTER)
 		UI.text(details,Rect2(24,448,663,38),info,19,SEA,700,CENTER)
-		UI.text(details,Rect2(24,489,663,64),item.description,18,MID,580,CENTER)
+		var description:=UI.text(details,Rect2(24,489,663,78),item.description,18,MID,580,CENTER)
+		description.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 		return
 	var row:=button(details,Rect2(29,201+75*rows.size(),653,69),"",select.bind(item),ICE)
 	Art.place(row,Rect2(4,3,93,62),item)
@@ -280,20 +292,50 @@ func select(item:Dictionary) -> void:
 	else:
 		status.add_theme_color_override("font_color",MID)
 		status.text="" if not amount else ("First week   " if mode=="rent" else "Due now   ")+UI.money(amount)+"     ·     "+UI.money(cash-amount)+" left"
+	if controls.has("loan"):
+		var down:=int(selected.terms.downCents)
+		accept.text="Cash   ·   "+UI.money(amount)
+		controls.loan.text="Loan   ·   "+UI.money(down)+" down"
+		controls.loan.disabled=down>cash
+		if amount>cash:
+			status.text=UI.money(down-cash)+" more needed for a loan" if down>cash else "Review a fixed loan for "+UI.money(selected.terms.paymentCents)+" / month"
+			if down<=cash:status.add_theme_color_override("font_color",SEA)
 
-func confirm() -> void:
-	if busy or controls.confirm.disabled:return
+func review_loan() -> void:
+	if busy or controls.loan.disabled or is_instance_valid(quote):return
+	page.hide()
+	quote=panel(self,Rect2(390,146,820,604),PAPER,36)
+	UI.text(quote,Rect2(38,27,744,58),"Finance "+selected.name+"?",34,INK,830,CENTER)
+	UI.text(quote,Rect2(38,87,744,42),region.name+"   ·   "+AREAS[area]+"   ·   Cash price "+UI.money(selected.priceCents),19,SEA,700,CENTER)
+	var terms:=UI.text(quote,Rect2(50,130,720,255),Finance.schedule(selected.terms),20,INK,610)
+	terms.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	var remaining:=cash-int(selected.terms.downCents)
+	UI.text(quote,Rect2(48,396,724,62),UI.money(remaining)+" left after the down payment",22,SEA,740,CENTER)
+	controls.cancel=button(quote,Rect2(42,491,292,68),"Cancel",back)
+	controls.finance=button(quote,Rect2(348,491,430,68),"Accept fixed loan",confirm.bind(true),LIME,21)
+	controls.cancel.grab_focus()
+
+func confirm(financed:=false) -> void:
+	if busy or (controls.loan.disabled if financed else controls.confirm.disabled):return
 	busy=true
 	var intent:={"action":mode,"regionId":region.id,"area":area}
 	if mode!="family":
 		intent.listingId=selected.id
 		intent.expectedCents=due()
+	if financed:
+		intent.expectedCents=int(selected.terms.downCents)
+		Finance.apply(intent,selected)
+		controls.finance.disabled=true
+		controls.cancel.disabled=true
+		controls.finance.text="Moving in…"
+	if controls.has("loan"):controls.loan.disabled=true
 	controls.confirm.disabled=true
 	controls.status.text="Moving in…"
 	game.car_picker.move_in(intent)
 
 func failed(message:String) -> void:
 	busy=false
-	controls.confirm.disabled=false
+	if is_instance_valid(quote):back()
+	select(selected)
 	controls.status.add_theme_color_override("font_color",CORAL)
 	controls.status.text=message

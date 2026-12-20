@@ -7,6 +7,8 @@ const ACTIONS:={
 	"tv":"Turn on TV","wardrobe":"Open wardrobe","dresser":"Open drawer","bookcase":"Read a recipe",
 	"fridge":"Take ingredients","range":"Make an omelet","plants":"Pick herbs",
 	"table-two":"Set the table","coffee-table":"Pour coffee","washer":"Start a wash",
+	"counter":"Pour coffee","island":"Set the island","vanity":"Run tap","counter-sink":"Run tap",
+	"rug":"Reverse the carpet","kilim":"Reverse the kilim","runner":"Reverse the runner",
 	"shower":"Run shower","sink":"Run tap","toilet":"Flush"
 }
 const RECIPES:=[
@@ -173,7 +175,7 @@ func aim(target:Dictionary,pixel:Vector2) -> String:
 	if not current:return ""
 	if current.kind=="parent":return "Talk to "+str(current.name)
 	if current.kind!="furniture":return current.get("prompt","")
-	var key:String=current.definitionId
+	var key:=activity(current.definitionId)
 	if key in ParlorArt.SIZES:return "Play or watch   ·   "+ParlorArt.TITLES[key]
 	if key=="wardrobe" and builder.guest:return "Resident’s wardrobe"
 	var node:Node3D=view.furnishings.get_node_or_null(str(current.id))
@@ -191,7 +193,7 @@ func aim(target:Dictionary,pixel:Vector2) -> String:
 		for item in pantry.recipes:
 			if item.id==dish:return "Cook "+str(item.name)
 	if key in ["table-two","coffee-table"] and meal:return "Serve "+meal
-	return ACTIONS.get(key,"")
+	return ACTIONS.get(current.definitionId,"")
 
 # Resolve the shell behind an empty crosshair. Use the same half-metre
 # scale as HomeRoom, including partitions, and never reach through a wall.
@@ -251,7 +253,7 @@ func use() -> void:
 			var cell:=Vector2i(floori(current.point.x*2.),floori(current.point.z*2.))
 			for tile in builder.draft.plan.cells:
 				if tile.x==cell.x and tile.y==cell.y:
-					builder.say(str(tile.surfaceId).replace("-"," ").capitalize())
+					builder.say("Bare slab   ·   Open Build and choose Floors to finish it." if tile.get("unfinished",false) else str(tile.surfaceId).replace("-"," ").capitalize())
 					break
 		"wall":builder.say(str(current.style).replace("-"," ").capitalize())
 	if builder.looking:builder.aim()
@@ -303,12 +305,28 @@ func new_effect(model:Node3D) -> Node3D:
 
 const ParlorArt=preload("res://scripts/parlor_art.gd")
 
+func activity(id:String) -> String:
+	match id:
+		"vanity","counter-sink":return "sink"
+		"counter":return "coffee-table"
+		"island":return "table-two"
+	return id
+
 func interact() -> void:
 	var id:String=current.id
-	var kind:String=current.definitionId
+	var kind:=activity(current.definitionId)
 	var model:Node3D=view.furnishings.get_node_or_null(id)
 	if not model:return
 	var old:=model.get_node_or_null("InUse")
+	if kind in ["rug","runner","kilim"]:
+		var def:Dictionary=view.draft.catalog[kind]
+		var reverse:=not bool(model.get_meta("reverse",false))
+		model.set_meta("reverse",reverse)
+		var carpet:=model as MeshInstance3D
+		carpet.mesh=view.art.carpet_mesh(kind,float(def.width)*.5-.044,float(def.height)*.5-.044,reverse)
+		sound("page")
+		builder.say("Showing the reverse weave." if reverse else "Original weave restored.")
+		return
 	if ordering and kind in ["range","fridge","table-two","coffee-table"]:return
 	if kind in ParlorArt.SIZES:
 		if builder.touring or not builder.session or not builder.session.visit_id:

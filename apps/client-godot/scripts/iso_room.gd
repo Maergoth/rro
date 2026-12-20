@@ -806,6 +806,9 @@ func update_snapshot(data: Dictionary,local_id:="") -> void:
 		BusTub.sync(self,actors[id],int(loads.get(id,0)))
 		serving_trays.sync(self,actors[id],{} if loads.has(id) else trays.get(id,{}))
 		Walk.track_player(actors[id],p,int(data.get("serverTime",0)),id==local_id)
+		if p.get("washingUntil"):
+			actors[id].wash_until=Time.get_ticks_msec()+int(p.washingUntil)-int(data.serverTime)
+		else:actors[id].erase("wash_until")
 		for hit in data.layout.get("impacts",[]):
 			if hit.id==id:
 				actors[id].stumble={"until":Time.get_ticks_msec()+int(hit.until-data.serverTime),"fall":hit.fall}
@@ -891,6 +894,8 @@ func _process(delta: float) -> void:
 		if actor.visible:
 			actor.pose(1,entry.stride*TAU,smoothstep(0.,1.,entry.weight),sin(elapsed*2.6))
 			Turn.pose(entry,not entry.has("tub") and not entry.has("serving"))
+			if entry.has("wash_until"):
+				preload("res://scripts/hand_wash.gd").pose(actor,ACTOR_SCALE,entry.wash_until)
 		if entry.has("tub"):BusTub.pose(entry,ACTOR_SCALE)
 		elif entry.has("serving"):serving_trays.pose(self,entry)
 		if entry.has("stumble"):_stumble(entry)

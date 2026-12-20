@@ -80,11 +80,18 @@ func placed_prop(item:Dictionary) -> Transform3D:
 
 static func prop_transform(item:Dictionary) -> Transform3D:
 	var base:=Basis(Vector3.UP,-deg_to_rad(float(item.rotation)))
+	var setback:=.5
 	# Trim props against the first row where they sit below the awning.
 	if item.y==0:
-		if item.definitionId in ["palm","cypress","cherry","maple","lamp"]:base=base.scaled(Vector3(.91,.69,.78))
-		else:base=base.scaled(Vector3(.97,1.,.78))
-	return Transform3D(base,Vector3(item.x+.5,.028,item.y+(.59 if item.y==0 else .5)))
+		# Clipped fan and espalier crowns stay in front of the bay trim,
+		# including existing gardens and quarter turns in the yard editor.
+		if item.definitionId in ["palm","cypress","cherry","maple","topiary"]:
+			base=base.scaled(Vector3(.93,.73,.52))
+			setback=.68
+		else:
+			base=base.scaled(Vector3(.97,.69 if item.definitionId=="lamp" else 1.,.78))
+			setback=.59
+	return Transform3D(base,Vector3(item.x+.5,.028,item.y+setback))
 
 func prop(id:String,turn:int=0,color_id:String="") -> Node3D:
 	var model:=Node3D.new()

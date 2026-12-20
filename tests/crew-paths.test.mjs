@@ -66,6 +66,23 @@ test("a runner walks around furniture, through the door and back without acceler
   assert.equal(crossed,2);
   assert.ok(prior.x<2 && prior.y<2);
 });
+test("a bartender can leave their well to greet a waiting counter guest, then return to mix",()=>{
+  const paths=new CrewPaths(),slot={...makeSlot("bar"),roleId:"bartender"},layout=house();
+  layout.objects[0].definitionId="bar-well";
+  layout.objects[1].definitionId="bar-pair";
+  layout.interactionPoints={bar:[{x:1.5,y:.5}],meal:[{x:6.5,y:.5}]};
+  const step=ms=>paths.update(shift,layout,[slot],[],ms);
+  step(0);
+  assert.ok(paths.at(shift,slot.id,"bar"));
+  slot.npc.tableObjectId="meal";
+  slot.npc.visitApproach=layout.interactionPoints.meal[0];
+  for(let i=1;i<=20;i++)step(i*500);
+  assert.ok(paths.at(shift,slot.id,"meal"));
+  delete slot.npc.tableObjectId;
+  delete slot.npc.visitApproach;
+  for(let i=21;i<=40;i++)step(i*500);
+  assert.ok(paths.at(shift,slot.id,"bar"));
+});
 test("bartenders face the well and runners collect from the opposite rail only",()=>{
   const paths=new CrewPaths(),bartender={...makeSlot("bar"),roleId:"bartender"},runner=makeSlot("runner");
   const layout={entrance:{x:.5,y:.5},collision:{width:7,height:7,cells:Array(49).fill(0),speed:2,boxes:[site(3,3)]},

@@ -52,7 +52,13 @@ func _routes(view,layout: Dictionary) -> void:
 		if not view.placed.has(obj.id):continue
 		var key: String=view.ids[obj.definitionId]+("-alt" if obj.get("variant","")=="alternate" else "")
 		var entry: Dictionary=view.library.index[key]
-		if not entry.get("seats",[]).is_empty():tables[obj.id]={"model":view.placed[obj.id],"entry":entry,"home":view.placed[obj.id].position,"x":obj.x,"y":obj.y}
+		if not entry.get("seats",[]).is_empty():
+			var booking:={"model":view.placed[obj.id],"entry":entry,"home":view.placed[obj.id].position,"x":obj.x,"y":obj.y}
+			if obj.definitionId=="bar-pair":
+				for i in 2:
+					var stool:=entry.merged({"seats":[entry.seats[i]]},true)
+					tables[obj.id+("/2" if i else "")]=booking.merged({"entry":stool},true)
+			else:tables[obj.id]=booking
 	var entrance: Dictionary=layout.get("entrance",{})
 	door=Vector2i(entrance.get("x",.5),entrance.get("y",.5))
 	var start:=_center(door)
@@ -679,7 +685,8 @@ func sync(view,data: Dictionary) -> void:
 	_arrange(data.layout)
 	if rebuilt:_refresh_bookings(view)
 	if visiting:_visit(view,data,visit,elapsed)
-	_sync_training(view,drills)
+	# A present employee sits in their own rig. Never put a training extra on their lap.
+	_sync_training(view,drills.filter(func(row):return not view.actors.has(row.get("characterId",""))))
 	var seen:={}
 	_queue(view,line,int(data.get("serverTime",0)),seen)
 	var waiting:=0

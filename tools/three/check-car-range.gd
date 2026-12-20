@@ -2,6 +2,7 @@ extends "check-car-cabin.gd"
 ## Exercise all personal car trims with real meshes. Passing a directory
 ## captures the entry model of each range plus the top track special.
 const Design=preload("res://scripts/car_design.gd")
+const CoachFinish=preload("res://scripts/car_paint.gd")
 
 func run() -> void:
 	root.content_scale_size=Vector2i(1600,900)
@@ -45,7 +46,8 @@ func run() -> void:
 			check(design.price>0 and design.price==roundi(variant.priceCents/100.),"Catalog "+variant.key)
 			check(design.recipe==name and design.grade==i,"Trim "+variant.key)
 			styles[design.family]=true
-			var rear:bool=design.price>=30000 or name=="comet"
+			var rear:bool=design.price>=3000 or name=="comet"
+			check(cab.touch_display()==rear,"Built-in GPS by trim "+variant.key)
 			if rear:cameras+=1
 			total+=1
 			b.speed=11.
@@ -54,13 +56,19 @@ func run() -> void:
 			look(b,-.256,-.485)
 			check(cab.cluster.speed.text=="25","Speed "+variant.key)
 			check(cab.cluster.beam_mode==2 and cab.cluster.beam_signal.visible,"High beam "+variant.key)
-			var glass:bool=name=="comet" or (name in ["wedge","hyper","muscle","tuner","rally"] and design.price>=65000)
+			var glass:bool=name=="comet" or (name in ["wedge","hyper","muscle","tuner","rally"] and design.price>=6500)
 			check(cab.cluster.digital==glass,"Instruments "+variant.key)
 			if glass:
 				digital_count+=1
 				check(cab.cluster.meter.visible and cab.cluster.meter.texture!=null,"Active meter "+variant.key)
 				check(cab.cluster.meter.region_rect.position.x==(480 if name=="comet" else 0),"Meter origin "+variant.key)
 			if not visual:
+				# Every bundled trim can sample the paint before GPU upload.
+				var source:=Street.Preparation.ArtImport.new(Street.Preparation.Art.path(item.code,i))
+				source.parse()
+				var paint:=CoachFinish.imported(source.state,i)
+				var color:=Vector3(paint.r,paint.g,paint.b)
+				check(paint.a>0. and color.distance_to(Vector3(cab.body_paint.r,cab.body_paint.g,cab.body_paint.b))<.04,"Imported paint "+variant.key)
 				var imperial:Texture2D=cab.cluster.paint.albedo_texture
 				b.hud.speed_unit="km/h"
 				b.update_camera(.08)
@@ -92,14 +100,35 @@ func run() -> void:
 			b.update_camera(.1)
 			check(not cab.navigation.display.material_override,"Navigation "+variant.key)
 			point_at(b,cab.wheel.global_position,"horn")
-			point_at(b,cab.navigation.global_position,"map")
-			check(cab.media.controls.size()==6,"All media controls present "+variant.key)
+			if cab.touch_display():point_at(b,cab.navigation.global_position,"map")
+			else:
+				check(not cab.has_gps() and not cab.navigation.screen,"radio without built-in navigation")
+				b.has_phone=true
+				b.update_camera(.1)
+				point_at(b,cab.mount.global_position,"mount")
+				click(b)
+				point_at(b,cab.phone.global_position,"map")
+			check(cab.media.controls.size()==8,"All media controls present "+variant.key)
 			for key in cab.media.controls:
 				var label:Label3D=cab.media.labels[key]
 				point_at(b,label.global_position,key)
-			for j in 3:point_at(b,cab.navigation.to_global(cab.button_at(j)),["beams","route","door0"][j])
+			for j in 3:point_at(b,cab.navigation.to_global(cab.button_at(j)),["beams","route","map" if cab.touch_display() else "mute"][j])
 			for j in 2:
 				point_at(b,cab.doors[j].to_global(Vector3((1.-2.*j)*.08,.71,.45)),"door"+str(j))
+				var pane:MeshInstance3D=cab.windows[j]
+				for swing in [0.,1.]:
+					cab.open[j]=swing>0.
+					cab.move_door(j,swing)
+					for level in [0,2,1,0]:
+						cab.lowered[j]=level==1
+						cab.cracked[j]=level==2
+						cab.animate(1.)
+						check(pane.visible==(level!=1) and pane.get_parent()==cab.doors[j],"window stays with its door")
+						if pane.visible:
+							var bounds:=pane.mesh.get_aabb()
+							check(absf(bounds.position.y+pane.position.y-.961)<.001,"glass meets seal")
+							check(absf(bounds.size.y-cab.pane_height*(.54 if level==2 else 1.))<.001,"glass travel")
+							check(bounds.size.z<1.2 and bounds.size.z>.83,"glass clears pillars")
 			b.free()
 			await process_frame
 	check(styles.size()==12 and (visual or total==72),"Full range")

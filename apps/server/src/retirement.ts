@@ -1,4 +1,5 @@
 import {authenticateSession,selectCharacter} from "./auth.js";
+import {checkWagers} from "./commerce.js";
 import {worldDate} from "./calendar.js";
 import {transaction} from "./database.js";
 import {withdrawRide} from "./shared-ride.js";
@@ -12,6 +13,8 @@ function checkObligations(db:Database,id:string,now:number){
     throw new ApiError(409,"This character still owns a restaurant. Resolve ownership before deleting them.");
   if(db.prepare("SELECT 1 FROM vehicle_contracts WHERE character_id=? AND balance>0").get(id))
     throw new ApiError(409,"Pay off or trade in financed vehicles first.");
+  if(db.prepare("SELECT 1 FROM home_loans WHERE character_id=? AND remaining>0").get(id))
+    throw new ApiError(409,"Pay off or sell the financed home first.");
   if(db.prepare("SELECT 1 FROM world_bids WHERE character_id=? AND result='pending'").get(id))
     throw new ApiError(409,"Wait for this character’s auction to settle first.");
   if(db.prepare("SELECT 1 FROM house_stock WHERE borrower=?").get(id))
@@ -70,6 +73,7 @@ export function retireCharacter(db:Database,account:AuthenticatedAccount,token:s
       ORDER BY busy,c.created_at,c.rowid LIMIT 1`).get(account.id,id);
     if(!other)throw new ApiError(409,"Keep at least one character on this account.");
     const now=Date.now();
+    checkWagers(db,id);
     checkObligations(db,id,now);
     const remaining=current.characterId===id?selectCharacter(db,current,token,String(other.id)):current;
     db.prepare("DELETE FROM sessions WHERE character_id=?").run(id);

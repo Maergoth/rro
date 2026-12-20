@@ -14,6 +14,8 @@ import {editionBonus,gearForAction,spendBoost} from "./gear-stats.js";
 import {drinkBonus,stockEffort} from "./bar-skills.js";
 import {commuteBonus} from "./commute-xp.js";
 import {dutyBonus} from "./duty-xp.js";
+import {diningXp} from "./dining-xp.js";
+import {reviseGuestDrink} from "./dining-visit.js";
 import {useRestedXp} from "./rested-xp.js";
 import {regionalTime} from "./regional-time.js";
 import {earnShiftLoot} from "./shift-loot.js";
@@ -21,6 +23,7 @@ import {condition,fatiguePenalty,spend,toll} from "./vitals.js";
 import {hygieneStep,dirtyHands} from "./hygiene.js";
 import {jobReview} from "./npc-jobs.js";
 import {training} from "./training.js";
+import {creditRefusedOrder,refreshPayment} from "./pos-checks.js";
 
 type C=Record<string,any>;
 type Glass={id:string,shift_id:string,party_id:string,seat:number,source:string|null,price:number,recipe:string,
@@ -175,11 +178,83 @@ function barSupply(stock:ReturnType<typeof inventory>,held:Recipe[]){
   return {inStock,spare};
 }
 
+// Allocate reserve and open bottles to active pours first, then to
+// complete recipes in order. An inbound case is never pourable stock.
+function shortages(rows:{r:Glass;recipe:Recipe}[],stock:ReturnType<typeof inventory>){
+  const left=new Map(stock.map(item=>[item.id,item.available+item.reserve]));
+  const shortage=new Map<string,string>();
+  for(const state of ["mixing","waiting"])for(const {r,recipe} of rows){
+    if(r.status!==state)continue;
+    const missing=recipe.ingredients.find(i=>(left.get(i.id)??0)<i.ml);
+    if(state==="waiting" && missing){
+      shortage.set(r.id,missing.label);
+      continue;
+    }
+    for(const i of recipe.ingredients)left.set(i.id,(left.get(i.id)??0)-i.ml);
+  }
+  return shortage;
+}
+
+// Called inside the same transaction as the normal bar commands. The
+// reservation and its seat survive a swap. A void removes only that glass.
+export function resolveShortage(db:Database,reg:ContentRegistry,layout:C,current:C,house:string,p:C,now:number){
+  const shift=String(current.service_shift_id),party=String(p.partyId);
+  markWorkPoints(layout,reg);
+  const rows=list(db,shift).map(r=>({r,recipe:JSON.parse(r.recipe) as Recipe}));
+  const sale=rows.find(({r})=>r.party_id===party && r.id===p.ticketId && r.status==="waiting");
+  if(!sale || !sale.r.source || sale.recipe.id!==p.original)throw new ApiError(409,"The drink order has changed.");
+  const seats=db.prepare("SELECT object_id FROM party_group_tables WHERE party_id=?").all(party);
+  if(!seats.length)seats.push(...db.prepare("SELECT object_id FROM party_tables WHERE party_id=?").all(party));
+  if(!seats.some(row=>{
+    const stop=workStop(layout,reg,"order",{},0,String(row.object_id));
+    return stop && near(current,stop,layout);
+  }))throw new ApiError(409,"Walk up to this table to discuss the order.");
+  const stock=inventory(db,house,now),{r,recipe}=sale;
+  if(!shortages(rows,stock).has(r.id))throw new ApiError(409,"Supplies are available now. The original order is still open.");
+  const guest="Seat "+r.seat+" · ";
+  if(p.action==="wait"){
+    db.prepare("UPDATE bar_glasses SET recipe=json_set(recipe,'$.awaitingDelivery',1) WHERE id=?").run(r.id);
+    return {message:guest+"Waiting for "+recipe.label+". The original order time still applies."};
+  }
+  const source=String(r.source);
+  const task=db.prepare("SELECT context_json FROM service_tasks WHERE id=? AND party_id=? AND state='open'").get(source,party);
+  if(!task)throw new ApiError(409,"This order is no longer open.");
+  const c=JSON.parse(String(task.context_json));
+  if(p.action==="substitute"){
+    // Only zero-proof alternatives. Never upgrade a soft drink to alcohol,
+    // increase its price, or take a pour reserved for another customer.
+    const item=menuFor(db,house).find(i=>i.id===p.drinkId && i.enabled && !i.alcoholic);
+    const replacement=item && barRecipe(item.id);
+    if(!replacement || replacement.id===recipe.id)throw new ApiError(400,"Select a different nonalcoholic drink.");
+    const {inStock}=barSupply(stock,rows.filter(({r:other})=>r.id!==other.id && ["waiting","mixing"].includes(other.status)).map(e=>e.recipe));
+    if(!inStock(replacement))throw new ApiError(409,"That substitute just sold out.");
+    db.prepare("UPDATE bar_glasses SET recipe=? WHERE id=?").run(JSON.stringify(replacement),r.id);
+    if(!c.barExtra)reviseGuestDrink(db,party,r.seat,recipe.id,replacement);
+    db.prepare("UPDATE pos_checks SET printed_at=NULL,printed_cents=NULL WHERE party_id=?").run(party);
+    return {message:guest+replacement.label+" instead of "+recipe.label+". Same price and order time."};
+  }
+  if(p.action!=="refund")throw new ApiError(400,"Choose a substitute, wait, or refund.");
+  db.prepare("UPDATE bar_glasses SET status='void' WHERE id=?").run(r.id);
+  if(!c.barExtra){
+    reviseGuestDrink(db,party,r.seat,recipe.id);
+    creditRefusedOrder(db,party,c,true,[r.seat]);
+    const amount=Number(c.orderCents??0),count=Number(db.prepare("SELECT COUNT(*) n FROM bar_glasses WHERE source=? AND status<>'void'").get(source)!.n);
+    c.orderCents=Math.max(0,amount-Math.round(amount/(count+1)));
+    db.prepare("UPDATE service_tasks SET context_json=? WHERE id=?").run(JSON.stringify(c),source);
+  }
+  db.prepare("UPDATE pos_checks SET printed_at=NULL,printed_cents=NULL WHERE party_id=?").run(party);
+  const finished=finishRound(db,source,now);
+  refreshPayment(db,party);
+  return {message:guest+recipe.label+" cancelled and removed from the bill.",finished};
+}
+
 export function barSnapshot(db:Database,shift:string,house:string,now:number){
   const rows=list(db,shift);
   const inventoryRows=inventory(db,house,now);
   const parsed=rows.map(r=>({r,recipe:JSON.parse(r.recipe) as Recipe}));
+  const shortagesByGlass=shortages(parsed,inventoryRows);
   const orders=parsed.map(({r,recipe})=>({id:r.id,partyId:r.party_id,seat:r.seat,label:recipe.label,status:r.status,
+    ...(shortagesByGlass.has(r.id)?{shortage:shortagesByGlass.get(r.id),original:recipe.id,waiting:!!(recipe as C).awaitingDelivery}:{}),
     priceCents:r.price,alcoholic:recipe.alcoholic}));
   const tickets=parsed.filter(({r})=>r.status==="waiting" || r.status==="mixing").map(({r,recipe})=>({
     id:r.id,tableLabel:r.table_label,seat:r.seat,label:recipe.label,server:r.server,dueAt:r.due_at,recipe,
@@ -236,9 +311,10 @@ function addOn(db:Database,reg:ContentRegistry,shift:string,house:string,worker:
   return {ticketId:id};
 }
 
+const RAIL=[1,2,3,4,5,6,7,8];
 function freeSlot(db:Database,well:string){
   const slots=db.prepare("SELECT slot FROM bar_glasses WHERE well=? AND status='ready'").all(well);
-  return [1,2,3,4].find(n=>!slots.some(r=>r.slot===n));
+  return RAIL.find(n=>!slots.some(r=>r.slot===n));
 }
 
 function keep(db:Database,house:string,glass:Glass,well:string,mixer:string,now:number,grade:{score:number,used:{id:string,ml:number}[]},make:MakeTray,bartender:boolean){
@@ -251,7 +327,7 @@ function keep(db:Database,house:string,glass:Glass,well:string,mixer:string,now:
   const c=JSON.parse(String(src?.context_json??"{}"));
   const ctx={barWell:well,barSource:glass.source,barGlass:glass.id,barExtra:!!c.barExtra || !glass.source,
     drinkOnly:true,drinkSeats:[glass.seat],drinkId:recipe.id,drinkLabel:recipe.label,
-    drinkOrderedAt:glass.ordered_at,roundId:glass.source??glass.id,part:c.part,after:c.after,
+    drinkOrderedAt:glass.ordered_at,roundId:glass.source??glass.id,part:c.part,after:c.after,openingRound:c.openingRound,
     earlyRefill:c.earlyRefill,repeatDrink:c.repeatDrink,refillSeat:c.refillSeat,mainServedAt:c.mainServedAt,
     orderCents:0,quantity:1,servingDetails:{course:"drink",id:recipe.id,slot:c.drinkId??recipe.id,modifiers:recipe.modifiers??[],
       glass:recipe.glass,color:recipe.color,garnish:recipe.garnish,
@@ -272,7 +348,7 @@ function barXP(db:Database,shift:string,worker:string,job:string,at:number,score
   jobReview(db,shift,worker,newId("bar"),"bartender",xp,score,at);
   db.prepare(`UPDATE role_progress SET xp=xp+?,tasks_completed=tasks_completed+1,level=MIN(50,1+CAST((xp+?)/500 AS INTEGER))
     WHERE character_id=? AND role_id='bartender'`).run(xp,xp,worker);
-  const personal=xp+commuteBonus(db,shift,worker,xp,at)+dutyBonus(db,shift,worker,"bartender",xp)+useRestedXp(db,worker,xp);
+  const personal=xp+commuteBonus(db,shift,worker,xp,at)+dutyBonus(db,shift,worker,"bartender",xp)+useRestedXp(db,worker,xp)+diningXp(db,worker,xp,at);
   db.prepare("UPDATE characters SET xp=xp+? WHERE id=?").run(personal,worker);
 }
 export function barCommand(db:Database,reg:ContentRegistry,layout:C,current:C,house:string,action:string,p:C,now:number,make:MakeTray){
@@ -392,7 +468,10 @@ export function serveBar(db:Database,tray:string,source:unknown,now:number){
   const changed=db.prepare(`UPDATE bar_glasses SET status='served',served_at=?,slot=NULL
     WHERE tray=? AND status IN ('ready','carried')`).run(now,tray).changes;
   if(!changed || !source)return;
-  if(db.prepare("SELECT 1 FROM bar_glasses WHERE source=? AND status<>'served'").get(String(source)))return;
+  return finishRound(db,String(source),now);
+}
+function finishRound(db:Database,source:string,now:number){
+  if(db.prepare("SELECT 1 FROM bar_glasses WHERE source=? AND status NOT IN ('served','void')").get(source))return;
   return db.prepare(`UPDATE service_tasks SET state='completed',completed_at=?,updated_at=?,
     context_json=json_set(context_json,'$.servedOrder',json_extract(context_json,'$.barExtra') IS NOT 1,'$.menuSupplyCents',0)
     WHERE id=? AND state='open' RETURNING *`).get(now,now,String(source));
@@ -413,8 +492,8 @@ export function barJobs(db:Database,shift:string,house:string,wells:string[],now
   const jobs=[];
   for(const well of wells){
     if(!waiting.length)break;
-    const spaces=4-rows.filter(r=>r.status==="ready" && r.well===well).length;
-    if(!spaces || rows.some(r=>r.status==="mixing" && r.well===well))continue;
+    const spaces=RAIL.length-rows.filter(r=>r.status==="ready" && r.well===well).length;
+    if(spaces<=0 || rows.some(r=>r.status==="mixing" && r.well===well))continue;
     // Skip a blocked recipe while its shipment is in transit. Other
     // guests can still be served in due order from the available stock.
     const next=waiting.findIndex(glass=>(JSON.parse(glass.recipe) as Recipe).ingredients.every(i=>{

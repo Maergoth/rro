@@ -174,6 +174,8 @@ func _floor_chart() -> void:
 	var points:={}
 	for key in view.diners.tables:
 		var p:Vector3=view.diners.tables[key].model.position
+		if view.diners.tables[key].entry.get("counter",false):
+			p+=view.diners.tables[key].model.basis.x*view.diners.tables[key].entry.seats[0].x*.5
 		points[key]=Vector2(p.x,p.z)
 		area=area.expand(points[key])
 	var scale_factor:=minf((chart.size.x-92.)/maxf(.1,area.size.x),(chart.size.y-106.)/maxf(.1,area.size.y))
@@ -183,7 +185,9 @@ func _floor_chart() -> void:
 	for key in points:
 		var selected:bool=key in highlight
 		var spot:Vector2=center+points[key]*scale_factor
-		var table:=Rect2(spot-Vector2(width*.5,17),Vector2(width,34))
+		var counter:bool=view.diners.tables[key].entry.get("counter",false)
+		var box:=Vector2(minf(width,scale_factor*.73),minf(34.,scale_factor*.73)) if counter else Vector2(width,34)
+		var table:=Rect2(spot-box*.5,box)
 		var row:Dictionary=floor_rows.get(key,{})
 		var color:=SectionColors.section_color(int(row.get("sectionIndex",-1)))
 		var fill:=color if labels.has(key) else color.darkened(.69)
@@ -197,7 +201,7 @@ func _floor_chart() -> void:
 		chart.draw_style_box(UI.box(fill,Color.TRANSPARENT,8),table)
 		if labels.has(key):
 			table_buttons[key]=table.grow(6.)
-			chart.draw_string(f,table.position+Vector2(0,23),labels[key],HORIZONTAL_ALIGNMENT_CENTER,width,15,INK)
+			chart.draw_string(f,table.position+Vector2(0,box.y*.5+5),labels[key],HORIZONTAL_ALIGNMENT_CENTER,box.x,mini(15,floori(box.x*.48)),INK)
 		if row.get("blocked"):
 			HostFloor.draw_marker(chart,Vector2(table.end.x,table.position.y),HostFloor.State.BLOCKED,6.)
 	var desk:=center+stand*scale_factor

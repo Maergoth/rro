@@ -32,13 +32,20 @@ func choose_starting_home() -> void:
 	picker.add_child(home_picker)
 
 func pick(cash:int,choices:Array) -> void:
-	var fee:=100000 if cash==179999 else 0
+	var fee:=100000 if cash==17_999 else 0
 	bootstrap={"character":{"name":"Sam","appearance":{},"draftRevision":"sample","cashCents":cash+fee,"creationFeeCents":fee,
 		"startingCar":{"pending":not choices.is_empty(),"choices":choices}},"inventory":{"cashCents":cash+fee}}
 	character_draft=Draft.new(self)
 	picker=Picker.new()
 	root.add_child(picker)
 	picker.setup(self)
+	var timeout:=Time.get_ticks_msec()+5000
+	while not picker.street:
+		if Time.get_ticks_msec()>=timeout:
+			push_error("Motor Row did not finish loading")
+			quit(1)
+			return
+		await process_frame
 	picker.street.set_process(false)
 	picker.street.build_more(60)
 	var d=picker.street.dealer
@@ -59,9 +66,10 @@ func run() -> void:
 		quit(1)
 		return
 	var choices:Array=payload.data
-	for cash in [400000,179999,39999,0]:
+	for cash in [40_000,17_999,3_999,0]:
 		calls.clear()
 		await pick(cash,choices if cash else [])
+		if not picker.street:return
 		var b=picker.street
 		var d=b.dealer
 		check(not d.menu_open() and b.walkable(b.position_2d),"Start on foot")
@@ -86,11 +94,11 @@ func run() -> void:
 			check(d.seated and not home_picker,"Preview does not open the map")
 			press(b,KEY_ESCAPE)
 			d.sheet.buttons.buy.pressed.emit()
-			check(not d.sheet.loan and d.sheet.buttons.confirm.disabled==(cash<400000),"Cash is default")
+			check(not d.sheet.loan and d.sheet.buttons.confirm.disabled==(cash<40_000),"Cash is default")
 			check(not d.sheet.buttons.has("trade"),"A first car has no trade")
 			d.sheet.buttons.loan.pressed.emit()
-			check(d.sheet.buttons.confirm.disabled==(cash<40000),"Validate down payment")
-			if cash==400000:
+			check(d.sheet.buttons.confirm.disabled==(cash<4_000),"Validate down payment")
+			if cash==40_000:
 				d.sheet.buttons.cash.pressed.emit()
 				d.sheet.buttons.confirm.pressed.emit()
 				check(calls.size()==1 and calls[0].sku==choices[0].sku and calls[0].financing=="cash","Cash purchase")
@@ -98,11 +106,11 @@ func run() -> void:
 				check(not d.sheet.confirming and d.error=="Balance changed" and b.bicycle,"Failure preserves the bike")
 				d.sheet.buttons.buy.pressed.emit()
 				d.sheet.buttons.confirm.pressed.emit()
-			elif cash==179999:
+			elif cash==17_999:
 				await shot("first-loan")
 				d.sheet.buttons.confirm.pressed.emit()
 				check(calls.size()==1 and calls[0].financing=="loan" and calls[0].sku==choices[0].sku,"Loan purchase")
-				check(calls[0].priceCents==400000 and calls[0].monthlyCents==choices[0].monthlyCents,"Original quote")
+				check(calls[0].priceCents==40_000 and calls[0].monthlyCents==choices[0].monthlyCents,"Original quote")
 				check(calls[0].enterWorld and calls[0].revision=="sample" and not calls[0].has("tradeSku"),"Starter revision")
 			else:
 				d.sheet.buttons.cancel.pressed.emit()
@@ -120,9 +128,9 @@ func run() -> void:
 				d.sheet.buttons.bike.pressed.emit()
 				d.sheet.buttons.take.pressed.emit()
 				check(calls.size()==1 and calls[0].bike and not calls[0].has("financing"),"Free bike")
-			var left:int=cash-(400000 if cash==400000 else 40000 if cash==179999 else 0)
+			var left:int=cash-(40_000 if cash==40_000 else 4_000 if cash==17_999 else 0)
 			reply.call(true,bootstrap.character.merged({"startingCar":{"pending":false,"choices":[]},"movingIn":true,"cashCents":left,"creationFeeCents":0},true),200)
-			check(not d.menu_open() and not d.offers and b.bicycle==(cash<40000),"Collected first vehicle")
+			check(not d.menu_open() and not d.offers and b.bicycle==(cash<4_000),"Collected first vehicle")
 			check(character_draft.wallet.cashCents==left and bootstrap.inventory.cashCents==left,"Carry housing balance")
 		b.position_2d=b.exit_point()
 		b.nearest()

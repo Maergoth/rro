@@ -4,7 +4,7 @@ import {servicePositions} from "./movement.js";
 import { canHeat } from "./burners.js";
 import {readFileSync} from "node:fs";
 import {dishPitModel} from "./dish-machine.js";
-import {barSections,diningApproach} from "./dining-tables.js";
+import {barSections,counterId,expandStools,diningApproach} from "./dining-tables.js";
 import {blockedTables} from "./table-blocks.js";
 
 type Point = { x: number; y: number };
@@ -277,7 +277,18 @@ function traceFloor(layout: Snapshot["layout"], furnitureById: ReadonlyMap<strin
     if (!working) continue;
     if (dining && door && entrance<0) continue;
     const reach=Math.max(w,h)/2+1.85;
-    if (dining) tables.push({ markerX, markerY, approaches, reach, ...(id?{tableObjectId:id}:{}), seats:def.stats.seats! });
+    if(def.id==="bar-pair" && id){
+      for(const side of [-1,1]){
+        const tableObjectId=side===1?id+"/2":id;
+        const dx=[1,0,-1,0][turn]!*side*.75,dy=[0,1,0,-1][turn]!*side*.75;
+        const close=approaches.slice().sort((a,b)=>{
+          const dist=(n:number)=>Math.hypot(center(n,width).x-markerX-dx,center(n,width).y-markerY-dy);
+          return dist(a)-dist(b);
+        });
+        if(layout.walkToWork)interactionPoints[tableObjectId]=close.map(n=>center(n,width));
+        tables.push({markerX:markerX+dx,markerY:markerY+dy,approaches:close,reach,tableObjectId,seats:1});
+      }
+    }else if (dining) tables.push({ markerX, markerY, approaches, reach, ...(id?{tableObjectId:id}:{}), seats:def.stats.seats! });
     else stations.push({ markerX, markerY, approaches, reach, rank: def.burners ? 0 : def.id.includes("prep") ? 1 : 2 });
   }
   stations.sort((a, b) => a.rank - b.rank);
@@ -327,7 +338,10 @@ export function hostFloorTables(state:Snapshot,furnitureById:ReadonlyMap<string,
     const surface=String((task.context as {surface?:string})?.surface);
     if(task.state==="claimed" && /^(chairs|table):/.test(surface))occupied.set(surface.slice(surface.indexOf(":")+1),null);
   }
-  for(const table of state.trainingTables)occupied.set(table.tableObjectId,table.tableLabel);
+  for(const table of state.trainingTables){
+    occupied.set(table.tableObjectId,table.tableLabel);
+    occupied.set(table.tableObjectId+"/2",null);
+  }
   for(const party of state.parties){
     const members=Array.isArray(party.tables) && party.tables.length?party.tables:[{tableObjectId:party.tableObjectId,label:party.tableLabel}];
     for(const member of members)if(member.tableObjectId){
@@ -351,17 +365,27 @@ export function freeTables(db:Database,shiftId:string,layout:Snapshot["layout"],
   const wiping=db.prepare(`SELECT substr(json_extract(context_json,'$.surface'),instr(json_extract(context_json,'$.surface'),':')+1) object_id, NULL AS table_label
     FROM service_tasks WHERE service_shift_id=? AND state='claimed'
     AND (json_extract(context_json,'$.surface') LIKE 'chairs:%' OR json_extract(context_json,'$.surface') LIKE 'table:%')`).all(shiftId);
-  const joined=db.prepare(`SELECT t.object_id,t.table_label FROM party_group_tables t JOIN parties p ON p.id=t.party_id
+  const joined=db.prepare(`SELECT t.party_id,t.object_id,t.table_label,t.seats,t.second_stool FROM party_group_tables t JOIN parties p ON p.id=t.party_id
     WHERE p.service_shift_id=? AND p.departed_at IS NULL AND p.state<>'walked-out'`).all(shiftId);
-  const occupied=[...wiping,...parties,...joined,...training].filter(row=>row.object_id);
-  const tables=numberTables(diningTables({...layout,walkToWork:true},furnitureById),
-    new Map(occupied.map(row=>[String(row.object_id),row.table_label?String(row.table_label):null])));
+  const assigned=new Set(joined.map(row=>row.party_id));
+  const occupied=new Map<string,string|null>();
+  for(const row of [...wiping,...training]){
+    occupied.set(String(row.object_id),row.table_label?String(row.table_label):null);
+    occupied.set(row.object_id+"/2",null);
+  }
+  for(const row of parties)if(row.object_id && !assigned.has(row.id)){
+    occupied.set(String(row.object_id),String(row.table_label));
+    if(Number(row.size)>1)occupied.set(row.object_id+"/2",null);
+  }
+  for(const row of joined)for(const t of expandStools(String(row.object_id),String(row.table_label),Number(row.seats),!!row.second_stool))
+    occupied.set(t.tableObjectId,t.label);
+  const tables=numberTables(diningTables({...layout,walkToWork:true},furnitureById),occupied);
   // In a legacy save, seat existing parties before accepting new work.
   let blocked:Set<string>|undefined;
   for(const party of parties){
     if(party.object_id)continue;
     if(party.state==="waiting")blocked??=blockedTables(db,shiftId);
-    const fits=(table:typeof tables[number])=>table.seats>=Number(party.size);
+    const fits=(table:typeof tables[number])=>table.seats>=Number(party.size) && counterId(table.tableObjectId)===table.tableObjectId;
     let index=tables.findIndex(table=>fits(table) && (party.state!=="waiting" || !blocked?.has(table.tableObjectId)));
     if(index<0)index=tables.findIndex(fits); // A human can still use a blocked table.
     if(index<0)continue;

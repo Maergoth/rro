@@ -21,6 +21,10 @@ var tabs:={}
 var cards:={}
 var categories:={}
 var category:="Walls"
+var departments:Array[String]=["All furniture"]
+var department:=0
+var browse:Control
+var section:Label
 var displayed:=""
 var wall:="painted-plaster"
 var kind:="solid"
@@ -53,6 +57,14 @@ func setup(data:Draft,room) -> void:
 		i+=1
 	note=UI.text(self,Rect2(22,110,352,53),"",15,MID,640)
 	note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	browse=Control.new()
+	UI.place(self,browse,Rect2(16,115,365,42))
+	button(browse,Rect2(0,0,48,42),"‹",browse_by.bind(-1),PALE,24)
+	button(browse,Rect2(317,0,48,42),"›",browse_by.bind(1),PALE,24)
+	section=UI.text(browse,Rect2(48,0,269,42),"",17,SEA,780,CENTER)
+	for def in draft.state.furniture:
+		var group:String=def.get("department","")
+		if group and not departments.has(group):departments.append(group)
 	scroll=ScrollContainer.new()
 	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
 	UI.place(self,scroll,Rect2(14,171,381,542))
@@ -72,6 +84,10 @@ func setup(data:Draft,room) -> void:
 	icons=room.thumbnails(definitions)
 	switch(tab)
 
+func browse_by(step:int) -> void:
+	department=posmod(department+step,departments.size())
+	switch("Furniture")
+
 func show_category(next:String) -> void:
 	category=next
 	switch("Build")
@@ -88,7 +104,9 @@ func refresh() -> void:
 	for key in categories:
 		categories[key].visible=tab=="Build"
 		skin(categories[key],Color("c8f0e3") if key==category else PALE,key==category)
-	note.visible=tab!="Build" or not categories
+	browse.visible=tab=="Furniture" and departments.size()>1
+	section.text="%s   ·   %d / %d"%[departments[department],department+1,departments.size()]
+	note.visible=not browse.visible and (tab!="Build" or not categories)
 	# Finish swatches depend on the active category only. Keep the palette
 	# and its scroll position intact through long runs of brush strokes.
 	if tab=="Build" and displayed==category:return
@@ -118,16 +136,18 @@ func refresh() -> void:
 	for def in draft.state.furniture:
 		var stock:Array=inventory.get(def.id,[])
 		if stored and stock.is_empty():continue
+		if not stored and department and def.get("department")!=departments[department]:continue
 		var serial:String=stock[0] if stored else ""
 		var issue:=draft.purchase_issue(def.id,stored)
 		var card:=make_card(def.id,choose.bind("piece",def.id,serial),172)
 		card.disabled=not issue.is_empty()
-		card.tooltip_text=issue if issue else "%s  ·  %d × %d tiles"%[def.name,def.width,def.height]
+		card.tooltip_text=issue if issue else "%s  ·  %d × %d tiles\nBuy on save. The first %d of each kind add bonuses."%[def.name,def.width,def.height,draft.state.home.bonusSlots]
+		if not issue and def.get("carpet",false):card.tooltip_text+="\nWalk on it or layer furniture over it."
 		var heading:="%d stored"%stock.size() if stored else UI.money(def.priceCents)
 		UI.text(card,Rect2(11,4,93,26),heading,15,SEA,850)
 		UI.text(card,Rect2(104,4,60,26),"%d × %d"%[def.width,def.height],14,MID,730,HORIZONTAL_ALIGNMENT_RIGHT)
 		picture(card,def.id,Rect2(33,22,108,87))
-		UI.text(card,Rect2(4,107,167,27),def.name,17,INK,790,CENTER)
+		UI.text(card,Rect2(4,107,167,27),def.name,14 if len(def.name)>16 else 17,INK,790,CENTER)
 		var bonus:="+%.1f %s"%[def.bonus,str(def.stat).capitalize()]
 		if counts.get(def.category,0)>=draft.state.home.bonusSlots:bonus="Bonus at limit"
 		if not stored and stock:bonus="%d in storage"%stock.size()
@@ -149,23 +169,29 @@ func make_card(id:String,callback:Callable,h:int) -> Button:
 	return card
 
 func build_tab() -> void:
-	note.text="Drag to repaint the floor for free. Rental walls and openings stay fixed."
+	note.text="Price per changed tile. Rental walls and openings stay fixed."
 	if category=="Walls":
 		for tool in TOOLS:
 			var b:=make_card(tool,choose.bind(tool,wall,""),44)
 			b.text=TOOLS[tool]
+			if draft.rates and tool in ["door","window"]:b.text+=" +"+UI.money(draft.rates.openings[tool])
 		for id in WALLS:
 			var b:=make_card(id,finish.bind(id),56)
 			swatch(b,id,Rect2(10,8,40,40),Color(WALLS[id][1]))
-			UI.text(b,Rect2(57,8,115,40),WALLS[id][0],16,INK,710)
+			UI.text(b,Rect2(57,4,115,24),WALLS[id][0],15,INK,710)
+			if draft.rates:UI.text(b,Rect2(57,27,115,24),UI.money(draft.rates.walls[id])+" / edge",14,SEA,700)
 		return
 	for id in FLOORS:
-		var card:=make_card(id,choose.bind("floor",id,""),89)
+		var card:=make_card(id,choose.bind("floor",id,""),109)
 		if Finishes.STYLES.has(id):
 			swatch(card,id,Rect2(50,7,75,48),Color.WHITE)
 		else:
 			picture(card,id,Rect2(48,0,80,59))
 		UI.text(card,Rect2(5,54,164,30),FLOORS[id],16,INK,730,CENTER)
+		if draft.rates:
+			var price:=UI.money(draft.rates.floors[id])+" / tile"
+			if draft.state.home.get("listingId")=="plot":price+=" + "+UI.money(draft.rates.framingCents)+" bare"
+			UI.text(card,Rect2(3,80,169,24),price,14,SEA,740,CENTER)
 
 func swatch(card:Button,id:String,rect:Rect2,fallback:Color) -> void:
 	var sample:=ColorRect.new()

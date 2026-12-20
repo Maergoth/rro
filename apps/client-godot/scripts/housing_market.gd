@@ -3,6 +3,7 @@ extends Control
 const UI=preload("res://scripts/atlas_ui.gd")
 const Art=preload("res://scripts/housing_art.gd")
 const Builder=preload("res://scripts/home_builder.gd")
+const Finance=preload("res://scripts/home_finance.gd")
 const Visits=preload("res://scripts/home_visits.gd")
 const Backdrop=preload("res://scripts/career_sky.gd")
 const PATH:="/v1/housing"
@@ -234,7 +235,7 @@ func select(listing:Dictionary) -> void:
 	if is_instance_valid(details):
 		details.hide()
 		details.queue_free()
-	for key in ["rent","buy","sell","leave","build","visit","manage","tour","exterior"]:controls.erase(key)
+	for key in ["rent","buy","loan","pay-off","sell","leave","build","visit","manage","tour","exterior"]:controls.erase(key)
 	details=ui.panel(page,Rect2(872,115,689,704),WHITE,38,true)
 	var active:=is_home(listing)
 	if controls.has("mine"):controls.mine.visible=not active
@@ -244,7 +245,9 @@ func select(listing:Dictionary) -> void:
 	if active:badge="YOUR RENTAL" if state.home.tenure=="rent" else "YOUR HOME"
 	ui.label(scene,Rect2(23,17,335,31),badge,15,SEA,880)
 	ui.label(scene,Rect2(22,47,329,50),listing.name,30,INK,860)
-	line(scene,Rect2(24,95,318,109),listing.description,17)
+	var description:String=listing.description
+	if active and state.home.get("address",""):description=state.home.address+"\n"+listing.regionName+"  ·  "+AREAS[area]
+	line(scene,Rect2(24,95,318,109),description,17)
 	var stats:=[["Lot size","%d × %d tiles"%[listing.width,listing.height]],["Furniture limit","%d pieces"%listing.objectLimit],["Bonus slots","%d per type"%listing.bonusSlots]]
 	for i in stats.size():
 		ui.label(details,Rect2(31+i*211,254,203,27),stats[i][0],16,MID,690,CENTER)
@@ -259,22 +262,31 @@ func terms(listing:Dictionary) -> void:
 	controls.tour=ui.button(details,Rect2(453,341,201,45),"      Tour home",tour,PALE,SEA,17,"play")
 	controls.tour.tooltip_text="Walk through the empty home for free"
 	var info:="Renters can change floors and furniture. Owners can also edit walls."
-	if not listing.rentCents:info="Build the rooms, choose the floors and furnish your own space."
+	if not listing.rentCents:info="The lot price excludes construction. Finish the floor under each piece before furnishing."
 	line(details,Rect2(39,381,608,60),info)
-	line(details,Rect2(39,441,608,76),"Placed furniture boosts your character’s stats at work. Larger homes let more pieces of the same type count.",17,SEA)
 	if state.home and state.home.tenure!="family":
-		line(details,Rect2(39,530,612,73),"Your home is in %s · %s. Sell it or end the lease before moving. You keep your furniture."%[state.home.regionName,AREAS[state.home.get("area","suburb")]],18,INK)
-		controls.manage=ui.button(details,Rect2(33,619,623,58),"Manage current home",my_home,LIME,INK,20)
-		return
+		var change:="Sell your home for "+cash(state.home.saleCents)+" after any loan payoff" if state.home.tenure=="own" else "End your lease"
+		line(details,Rect2(39,441,397,88),change+" when you move. Belongings that don’t fit stay in storage.",16,SEA)
+		controls.manage=ui.button(details,Rect2(442,457,213,48),"Current home",my_home,PALE,INK,17)
+	else:
+		line(details,Rect2(39,441,608,76),"Placed furniture improves your stats at work. Sell later for 90% of the purchase price, less any remaining loan.",17,SEA)
+	var financed:bool=listing.has("terms")
+	var count:=1+int(financed)+int(bool(listing.rentCents))
+	var w:=floori(636./count)-12
+	var x:=33
 	if listing.rentCents:
-		offer("rent",listing,33,302,int(listing.rentCents))
-	offer("buy",listing,353 if listing.rentCents else 33,303 if listing.rentCents else 623,int(listing.priceCents))
+		offer("rent",listing,x,w,int(listing.rentCents))
+		x+=w+12
+	offer("buy",listing,x,w,int(listing.priceCents))
+	if financed:offer("loan",listing,x+w+12,w,int(listing.terms.downCents))
 
 func offer(action:String,listing:Dictionary,x:int,width:int,price:int) -> void:
 	var rental:=action=="rent"
-	var title:="Rent   ·   %s / week"%cash(price) if rental else "Buy   ·   "+cash(price)
-	var note:="First week due now. Renews automatically every week." if rental else "Pay once. Sell later for 90% of the purchase price."
-	var shortfall:=price-int(state.cashCents)
+	var title:="Rent" if rental else "Loan" if action=="loan" else "Cash"
+	var note:=cash(price)+(" per week" if rental else " now")
+	if action=="loan":note=cash(price)+" down\n"+cash(listing.terms.paymentCents)+" / mo"
+	var credit:int=state.home.saleCents if state.home and state.home.tenure=="own" else 0
+	var shortfall:=price-int(state.cashCents)-credit
 	if shortfall>0:note="You need %s more."%cash(shortfall)
 	var label:=line(details,Rect2(x+5,533,width-10,71),note,17,CORAL if shortfall>0 else MID)
 	label.horizontal_alignment=CENTER
@@ -305,12 +317,21 @@ func residence() -> void:
 	if rental:
 		var next:="Next rent   %s   ·   %s at midnight (New York)"%[cash(home.rentCents),date(home.nextRentAt)]
 		ui.label(details,Rect2(37,573,613,41),next,17,CORAL if home.rentCents>state.cashCents else MID,710)
-		controls.leave=ui.button(details,Rect2(33,622,232,53),"Move out",review.bind("move-out",home),PALE,CORAL)
-		controls.buy=ui.button(details,Rect2(281,622,375,53),"Buy for "+cash(home.priceCents),review.bind("buy",home),GOLD,INK)
+		controls.leave=ui.button(details,Rect2(33,622,153,53),"Move out",review.bind("move-out",home),PALE,CORAL,17)
+		controls.buy=ui.button(details,Rect2(196,622,230,53),"Buy for "+cash(home.priceCents),review.bind("buy",home),GOLD,INK,17)
+		if home.has("terms"):
+			controls.loan=ui.button(details,Rect2(436,622,220,53),"Loan · "+cash(home.terms.downCents)+" down",review.bind("loan",home),LIME,INK,16)
+			controls.loan.disabled=home.terms.downCents>state.cashCents
 		if home.priceCents>state.cashCents:
 			controls.buy.disabled=true
 			controls.buy.add_theme_color_override("font_disabled_color",INK)
 			controls.buy.tooltip_text="You need %s more."%cash(home.priceCents-state.cashCents)
+	elif home.get("loan"):
+		var loan:Dictionary=home.loan
+		ui.label(details,Rect2(37,573,615,41),"%s on %s   ·   %d payments left   ·   Final %s"%[cash(loan.dueCents),date(loan.nextAt),loan.monthsLeft,cash(loan.finalCents)],16,CORAL if loan.dueCents>state.cashCents else MID,710)
+		controls["pay-off"]=ui.button(details,Rect2(33,622,302,53),"Pay off "+cash(loan.balanceCents),review.bind("pay-off",home),GOLD,INK,17)
+		controls["pay-off"].disabled=loan.balanceCents>state.cashCents
+		controls.sell=ui.button(details,Rect2(349,622,307,53),"Sell for "+cash(home.saleCents),review.bind("sell",home),PALE,CORAL,17)
 	else:
 		line(details,Rect2(38,592,302,77),"Owned outright\nNo weekly rent.",18)
 		controls.sell=ui.button(details,Rect2(309,605,347,58),"Sell for "+cash(home.saleCents),review.bind("sell",home),PALE,CORAL,18)
@@ -551,18 +572,31 @@ func review(action:String,item:Dictionary,item_id:="") -> void:
 			confirm="Start lease"
 			amount=-int(item.rentCents)
 			note="Pay the first week now. Rent renews every 7 days at midnight in New York. If shared cash falls short, the lease ends and your furniture goes into storage."
-		"buy":
+		"buy","loan":
+			payload.action="buy"
 			payload.listingId=item.id
 			title="Buy "+item.name+"?"
 			confirm="Buy home"
 			amount=-int(item.priceCents)
 			note="Pay once and customize the floor plan. If you sell later, you’ll receive 90% of the purchase price."
+			if action=="loan":
+				title="Finance "+item.name+"?"
+				confirm="Accept fixed loan"
+				amount=-int(item.terms.downCents)
+				Finance.apply(payload,item)
+				note=Finance.schedule(item.terms)
 			if is_home(item):note+=" Your lease ends immediately. You keep the current layout and furniture."
+		"pay-off":
+			title="Pay off your home loan?"
+			amount=-int(item.loan.balanceCents)
+			confirm="Pay off loan"
+			note="Pay the entire remaining balance, including the fixed surcharge. This ends all scheduled payments."
 		"move-out","sell":
 			title="Move out of "+item.name+"?" if action=="move-out" else "Sell "+item.name+"?"
 			confirm="End lease" if action=="move-out" else "Sell home"
 			amount=int(item.saleCents)
 			note="Your layout will be lost. All furniture goes into storage and its bonuses stop until placed again."
+			if item.get("loan"):note+=" Proceeds shown include a deduction of "+cash(item.loan.balanceCents)+" to clear your loan."
 			if action=="move-out":note+=" Rent already paid won’t be refunded."
 		"sell-item":
 			payload.itemId=item_id
@@ -570,26 +604,31 @@ func review(action:String,item:Dictionary,item_id:="") -> void:
 			confirm="Sell one"
 			amount=floori(item.priceCents*.5)
 			note="Remove one piece from storage and get back half its purchase price. To replace it later, you’ll need to buy another."
-	if action in ["rent","buy"] and state.home and state.home.tenure=="family":
-		note+=" Your contribution to your parents ends when you move."
+	if action in ["rent","buy","loan"] and state.home and not is_home(item):
+		if state.home.tenure=="family":note+=" Your contribution to your parents ends when you move."
+		else:
+			payload.move=true
+			amount+=int(state.home.saleCents)
+			note+="\n"+("Sell your current home for "+cash(state.home.saleCents)+" net." if state.home.tenure=="own" else "Your current lease ends without a refund.")
+			note+=" Old layout and keys are lost. Pieces move with you or go into storage."
 	if int(state.cashCents)+amount<0:return
 	payload.expectedCents=amount
 	page.hide()
 	status.text=""
-	prompt=ui.panel(self,Rect2(408,167,784,564),WHITE,42,true)
+	prompt=ui.panel(self,Rect2(408,83,784,732),WHITE,42,true)
 	ui.label(prompt,Rect2(46,31,692,57),title,34,INK,860)
 	var subtitle:String=item.regionName+"   ·   "+AREAS[area]+"   ·   Your work region stays the same." if action!="sell-item" else "Furniture storage"
 	ui.label(prompt,Rect2(48,90,688,33),subtitle,18,SEA,740)
-	line(prompt,Rect2(48,130,688,111),note,20)
-	var bill:Panel=ui.panel(prompt,Rect2(38,256,708,185),PALE,26)
+	line(prompt,Rect2(48,130,688,270),note,18)
+	var bill:Panel=ui.panel(prompt,Rect2(38,424,708,185),PALE,26)
 	var entries:=[["Shared cash",cash(state.cashCents)],["Due now" if amount<0 else "Cash back",cash(absi(amount))],["Balance after",cash(state.cashCents+amount)]]
 	for i in 3:
 		var y:=12+52*i
 		var fg:=SEA if i==2 else INK
 		ui.label(bill,Rect2(28,y,347,52),entries[i][0],20,fg,740)
 		ui.label(bill,Rect2(388,y,291,52),entries[i][1],22,fg,810,RIGHT)
-	controls.cancel=ui.button(prompt,Rect2(40,467,271,62),"Cancel",back,PALE,INK,20)
-	controls.confirm=ui.button(prompt,Rect2(332,467,412,62),confirm,submit.bind(payload),LIME if amount<0 else GOLD,INK,20)
+	controls.cancel=ui.button(prompt,Rect2(40,635,271,62),"Cancel",back,PALE,INK,20)
+	controls.confirm=ui.button(prompt,Rect2(332,635,412,62),confirm,submit.bind(payload),LIME if amount<0 else GOLD,INK,20)
 	controls.cancel.grab_focus()
 
 func submit(payload:Dictionary) -> void:

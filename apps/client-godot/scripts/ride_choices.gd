@@ -9,6 +9,7 @@ var street
 var stack:VBoxContainer
 var buttons:Dictionary={}
 var previous:Callable
+var page_title:=""
 
 func setup(host) -> void:
 	trip=host
@@ -24,6 +25,7 @@ func layout() -> void:
 	position=(trip.size-size*k)*.5
 
 func page(title:String,back:Callable,count:int) -> void:
+	page_title=title
 	for child in get_children():
 		child.hide()
 		child.queue_free()
@@ -66,7 +68,15 @@ func go_back() -> void:
 	else:trip.close_choices()
 
 func distance(place:Dictionary) -> String:
-	return street.hud.meters(street.position_2d.distance_to(street.door(place)))
+	var address:String=place.get("address","")
+	return (address+"   ·   " if address else "")+street.hud.meters(street.position_2d.distance_to(street.door(place)))
+
+func access_changed() -> void:
+	if page_title=="Visit friends":
+		var keys:Array=street.places.filter(func(p):return p.kind=="home" and p.accessible and not p.mine)
+		if keys:directory("Visit friends",keys,"home")
+		else:destinations()
+	elif not previous.is_valid() or buttons.has("manual"):destinations()
 
 func destinations() -> void:
 	var work:=[]
@@ -92,12 +102,12 @@ func destinations() -> void:
 	var can_shop:bool=trip.has_method("shop_homes")
 	page("Where to?",Callable(),1+int(can_shop)+int(shared)+int(not jobs.is_empty())+int(not dealer.is_empty())+int(not work.is_empty())+int(not food.is_empty())+int(not friends.is_empty())+int(not home.is_empty()))
 	if shared and trip.ride.peer:row("ride","player",trip.ride.peer+" is riding","End shared ride",trip.ride.stop)
-	if jobs:row("jobs","crew","Look for job","Choose a restaurant on GPS",directory.bind("Look for job",jobs,"crew"))
-	if work.size()==1:row("work","server","Go to work",work[0].name,modes.bind(work[0],destinations))
+	if jobs:row("jobs","crew","Look for job","Choose a restaurant",directory.bind("Look for job",jobs,"crew"))
+	if work.size()==1:row("work","server","Go to work",work[0].name+"   ·   "+work[0].get("address",""),modes.bind(work[0],destinations))
 	elif work:row("work","server","Go to work","",directory.bind("Work",work,"server"))
 	if food:row("dine","guest","Dine out","",directory.bind("Dine out",food,"guest"))
 	if home:
-		if here:row("home","home","Return inside","",trip.return_inside.bind(home))
+		if here:row("home","home","Return inside",home.get("address",""),trip.return_inside.bind(home))
 		else:row("home","home","Go home",distance(home),modes.bind(home,destinations))
 	if can_shop:row("homes","home","Shop homes","Tour, rent or buy",trip.shop_homes)
 	if friends:row("friends","player","Visit friends","",directory.bind("Visit friends",friends,"home"))

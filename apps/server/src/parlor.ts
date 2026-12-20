@@ -2,6 +2,10 @@ import {randomUUID} from "node:crypto";
 import {ApiError,type Database} from "./types.js";
 import {games,homeFloors,type HomeLayout} from "./home-layout.js";
 import {prepareOnce} from "./statements.js";
+import {holdStakes,recoverStakes,settleStakes} from "./parlor-stakes.js";
+import {PoolMatch} from "./parlor-pool.js";
+import {DartsMatch} from "./parlor-darts.js";
+import {PinballRound} from "./parlor-pinball.js";
 
 const venue=prepareOnce(`SELECT o.definition_id sku,o.grid_x x,o.grid_y y,o.rotation,s.id space,
   p.position_x px,p.position_y py FROM shift_presences p JOIN service_shifts s ON s.id=p.service_shift_id
@@ -14,16 +18,27 @@ const house=prepareOnce(`SELECT v.x px,v.y py,v.floor,h.version,v.owner_id space
   JOIN sessions u ON u.id=v.session_id AND u.character_id=v.character_id AND u.expires_at>?
   WHERE v.character_id=? AND v.session_id=? AND v.visit_id=? AND v.expires_at>?`);
 const plan=prepareOnce("SELECT layout_json FROM player_housing WHERE character_id=?");
-const character=prepareOnce("SELECT name FROM characters WHERE id=?");
+const character=prepareOnce("SELECT name,cash_cents FROM characters WHERE id=?");
 const leaseMs=5500, requestMs=20000, moveMs=90000;
-type Peer={session:string;at:number;lease:string;key:string;walking:string;address:Message;name:string;notice?:string;cooldown?:number};
-type Match={guest:string;turn:number;serial:number;finished:boolean;deadline:number;start:number;again?:string};
+type Peer={session:string;at:number;lease:string;key:string;walking:string;address:Message;name:string;notice?:string;cooldown?:number;refresh?:boolean};
+type Terms={rules:"nine"|"eight"|"301"|"pin";stakeCents:number};
+type Match={guest:string;turn:number;serial:number;finished:boolean;deadline:number;start:number;again?:string;
+  terms?:Terms;hold?:string;started?:boolean;draw?:boolean;pool?:PoolMatch;darts?:DartsMatch;pin?:PinballRound;scores?:number[]};
 type Game={host:string;viewers:Set<string>;frame:number[];seq:number;at:number;epoch:number;
-  request?:{id:string;guest:string;expires:number};match?:Match};
+  request?:{id:string;guest:string;expires:number;terms?:Terms};match?:Match;
+  soloReplay?:{before:number[];shot:number[];start:number}};
 type Message=Record<string,unknown>;
 
-// The active client simulates a shot or visit. Pass control only at rest,
-// never from a rolling/flight pose. No awards depend on a client's scores.
+function proposed(b:Message):Terms|undefined{
+  if(b.rules===undefined && b.stakeCents===undefined)return;
+  const choices=b.sku==="pool-table"?["nine","eight"]:b.sku==="dart-board"?["301"]:["pin"];
+  if(typeof b.rules!=="string" || !choices.includes(b.rules) || ![0,500,2500,10000].includes(b.stakeCents as number))
+    throw new ApiError(400,"Choose a game and wager.");
+  return {rules:b.rules as Terms["rules"],stakeCents:b.stakeCents as number};
+}
+
+// Pose-only compatibility for solo play and older free matches. A wager
+// always requires server-scored turns and never accepts a client score.
 function readFrame(input:unknown,pool:boolean,match?:Match,previous:number[]=[]){
   function invalid():never{throw new ApiError(400,"Invalid game frame.");}
   if(!Array.isArray(input) || !input.length || input.length>256 ||
@@ -56,43 +71,116 @@ function readFrame(input:unknown,pool:boolean,match?:Match,previous:number[]=[])
   return {frame:input as number[],turn,finished,moved:moves>old,next:pool?moves:Number(input[8+turn])};
 }
 
-// A cabinet only exists online while occupied. No physics tick, save writes,
-// awards, arbitrary strings or game data in ordinary room broadcasts.
+// No idle physics tick, cabinet data in ordinary room broadcasts or writes
+// for non-wagered games.
 export class Parlor {
+  private static worlds=new WeakMap<Database,Parlor>();
+  // Room owners and visiting editors must settle their own wagers before
+  // they can remove the cabinet or expel the other player. A third-party
+  // owner can still revoke access immediately and both players get refunds.
+  static checkHomeEdit(db:Database,id:string,owner?:string,opponent?:string){
+    const service=this.worlds.get(db),peer=service?.peers.get(id);
+    if(!service || !peer?.address.visitId)return;
+    const game=service.games.get(peer.key),m=game?.match;
+    if(!game || !m?.hold || id!==game.host && id!==m.guest)return;
+    if(owner!==undefined && JSON.parse(peer.key)[1]!==owner)return;
+    if(opponent!==undefined && opponent!==(game.host===id?m.guest:game.host))return;
+    throw new ApiError(409,"Finish your wager or forfeit before changing this room.");
+  }
   private peers=new Map<string,Peer>();
   private games=new Map<string,Game>();
   private sweep:NodeJS.Timeout|undefined;
-  constructor(private db:Database){}
+  constructor(private db:Database,private starterCash=500000){
+    recoverStakes(db);
+    Parlor.worlds.set(db,this);
+  }
   private notice(id:string,text:string){
     const peer=this.peers.get(id);
     if(peer)peer.notice=text;
   }
-  private reset(game:Game,now:number,guest?:string){
+  private settle(game:Game,winner?:number){
+    const m=game.match;
+    if(!m?.hold)return;
+    settleStakes(this.db,m.hold,winner);
+    delete m.hold;
+    for(const id of [game.host,m.guest]){
+      const p=this.peers.get(id);
+      if(p)p.refresh=true;
+    }
+  }
+  private interrupt(game:Game,id:string,now:number,revoked=false){
+    const m=game.match;
+    if(!m?.hold)return;
+    const other=id===game.host?m.guest:game.host;
+    const peer=this.peers.get(other);
+    const forfeit=m.started && !revoked && peer && now-peer.at<=leaseMs &&
+      this.location(other,peer.session,peer.address,now,peer)?.key===peer.key;
+    this.settle(game,forfeit?(other===game.host?0:1):undefined);
+    this.notice(other,forfeit?"Opponent left · You won the pot":"Game interrupted · Wager refunded");
+    this.notice(id,forfeit?"Match forfeited":"Wager refunded");
+  }
+  private reset(game:Game,now:number,guest?:string,terms?:Terms,hold?:string){
+    this.settle(game);
     delete game.request;
     delete game.match;
+    delete game.soloReplay;
     if(guest)game.match={guest,turn:0,serial:0,start:0,finished:false,deadline:now+moveMs};
     game.frame=[];game.seq++;game.epoch++;game.at=now-100;
+    if(game.match && terms){
+      const match=game.match;
+      match.terms=terms;
+      if(hold){
+        match.hold=hold;
+        for(const id of [game.host,match.guest])this.peers.get(id)!.refresh=true;
+      }
+      if(terms.rules==="pin"){
+        match.pin=new PinballRound(now);
+        match.scores=[0,0];
+        game.frame=match.pin.frame();
+      }else if(terms.rules==="301"){
+        match.darts=new DartsMatch();
+        game.frame=match.darts.frame();
+      }else{
+        match.pool=new PoolMatch(terms.rules==="eight");
+        game.frame=match.pool.frame();
+      }
+    }
   }
-  private leave(id:string){
+  private leave(id:string,now:number,revoked=false){
     const peer=this.peers.get(id);
     if(!peer)return;
-    this.peers.delete(id);
     const game=this.games.get(peer.key);
+    const paid=game?.match?.hold;
+    if(game && (game.host===id || game.match?.guest===id))this.interrupt(game,id,now,revoked);
+    this.peers.delete(id);
     if(!game)return;
     if(game.host===id){
+      if(game.match?.terms?.stakeCents && this.peers.has(game.match.guest)){
+        game.host=game.match.guest;
+        game.viewers.delete(game.host);
+        this.reset(game,now);
+        return;
+      }
       for(const watcher of game.viewers)this.peers.delete(watcher);
       this.games.delete(peer.key);
     }else{
       game.viewers.delete(id);
       if(game.request?.guest===id)delete game.request;
       if(game.match?.guest===id){
-        this.notice(game.host,peer.name+" left · Solo play");
+        if(!paid)this.notice(game.host,peer.name+" left · Solo play");
         this.reset(game,peer.at);
-      }else if(!game.viewers.size)game.frame=[];
+      }else if(!game.viewers.size){
+        game.frame=[];
+        delete game.soloReplay;
+      }
     }
   }
   private expire(now:number){
-    for(const [id,p] of this.peers)if(now-p.at>leaseMs)this.leave(id);
+    if(!this.db.isOpen){
+      if(this.sweep)clearInterval(this.sweep);
+      return;
+    }
+    for(const [id,p] of this.peers)if(now-p.at>leaseMs)this.leave(id,now);
     if(this.games.size===0 && this.sweep){
       clearInterval(this.sweep);
       this.sweep=undefined;
@@ -119,19 +207,87 @@ export class Parlor {
     if(Math.hypot(dx,dy)>3.25)return;
     return {key,walking};
   }
+  private revoked(id:string,prior:Peer,now:number){
+    const {visitId,shiftId,objectId}=prior.address;
+    if(!visitId)return !venue(this.db).get(prior.session,now,id,String(shiftId),String(objectId));
+    const row=house(this.db).get(now,id,prior.session,String(visitId),now);
+    if(row)return row.version!==JSON.parse(prior.walking)[0];
+    const owner=String(JSON.parse(prior.key)[1]);
+    // An owner cannot revoke their own access, or revoke their opponent's
+    // key while playing. Leaving a paid game that way is still a forfeit.
+    const game=this.games.get(prior.key);
+    return owner!==game?.host && owner!==game?.match?.guest;
+  }
   private nearby(id:string,key:string,now:number){
     const peer=this.peers.get(id);
     if(!peer || now-peer.at>leaseMs || this.location(id,peer.session,peer.address,now,peer)?.key!==key){
-      if(peer?.key===key)this.leave(id);
+      if(peer?.key===key)this.leave(id,now,now-peer.at<=leaseMs && this.revoked(id,peer,now));
       return false;
     }
     return true;
+  }
+  private score(game:Game,m:Match,now:number,turn:number,finished:boolean,frame:number[]){
+    const host=this.peers.get(game.host);
+    if(!host || !this.nearby(game.host,host.key,now) || !this.nearby(m.guest,host.key,now))return;
+    if(finished)this.settle(game,m.draw?undefined:turn);
+    m.turn=turn;m.finished=finished;m.deadline=now+moveMs;m.serial++;
+    game.frame=frame;game.seq++;game.at=now;
+  }
+  private pinEnd(game:Game,m:Match,now:number){
+    if(!m.pin || !m.scores)return;
+    m.scores[m.turn]=m.pin.score;
+    if(!m.turn){
+      m.pin=new PinballRound(now);
+      this.score(game,m,now,1,false,m.pin.frame());
+    }else{
+      m.draw=m.scores[0]===m.scores[1];
+      const frame=m.pin.frame();
+      frame[1]=3;
+      this.score(game,m,now,m.scores[0]!>m.scores[1]!?0:1,true,frame);
+    }
+  }
+  private verified(game:Game,m:Match,b:Message,now:number){
+    if(m.pool){
+      if(!m.pool.replay && b.shot!==undefined){
+        if(!m.pool.start(b.shot,now))throw new ApiError(400,"Invalid stroke.");
+        m.started=true;game.seq++;m.deadline=now+moveMs;
+      }
+    }else if(m.darts){
+      const released=m.darts.releasedAt;
+      if(m.darts.play(b,now)){
+        m.started=m.darts.started;
+        if(m.darts.releasedAt!==released)m.deadline=now+moveMs;
+        const frame=m.darts.frame();
+        if(m.darts.turn!==m.turn || m.darts.finished)this.score(game,m,now,m.darts.turn,m.darts.finished,frame);
+        else {game.frame=frame;game.seq++;}
+      }
+    }else if(m.pin && m.pin.run(b.inputs,now)){
+      if(m.pin.launched)m.started=true;
+      m.scores![m.turn]=m.pin.score;
+      if(m.pin.finished)this.pinEnd(game,m,now);
+      else {game.frame=m.pin.frame();game.seq++;}
+    }
   }
   private play(game:Game,id:string,peer:Peer,b:Message,now:number){
     const host=id===game.host, request=game.request, match=game.match;
     const seat=host?0:match?.guest===id?1:-1;
     if((b.epoch??0)!==game.epoch)return;
     if(b.action==="sync"){
+      if(match?.terms){
+        if(!match.finished && seat===match.turn && b.serial===match.serial)this.verified(game,match,b,now);
+        return;
+      }
+      if(!match && host && b.sku==="pool-table" && b.shot!==undefined && game.viewers.size){
+        const before=readFrame(b.before,true).frame;
+        if(![56,81].includes(before.length) || !Array.isArray(b.shot) || b.shot.length!==4 ||
+          !b.shot.every(n=>Number.isSafeInteger(n) && Math.abs(n)<32000))throw new ApiError(400,"Invalid stroke.");
+        const elapsed=b.replayMs??0;
+        if(typeof elapsed!=="number" || !Number.isSafeInteger(elapsed) || elapsed<0 || elapsed>12500)
+          throw new ApiError(400,"Invalid replay time.");
+        game.soloReplay={before,shot:b.shot,start:now-elapsed};
+        game.frame=before;game.seq++;game.at=now;
+        return;
+      }
       if(b.frame===undefined || !game.viewers.size || (match?
         seat!==match.turn || match.finished || b.serial!==match.serial:!host))return;
       const shot=readFrame(b.frame,b.sku==="pool-table",match,game.frame);
@@ -148,22 +304,26 @@ export class Parlor {
           match.deadline=now+moveMs;
         }else if(shot.moved)match.deadline=now+moveMs;
       }
+      delete game.soloReplay;
       game.frame=shot.frame;game.seq++;game.at=now;
       return;
     }
     if(match){
       if(b.action==="solo" && host){
         this.notice(match.guest,"Host returned to solo play");
+        this.interrupt(game,id,now);
         this.reset(game,now);
-      }else if(b.action==="rematch" && seat>=0 && match.finished){
-        if(match.again && match.again!==id && this.nearby(match.again,peer.key,now))this.reset(game,now,match.guest);
+      }else if(b.action==="rematch" && seat>=0 && match.finished && !match.terms?.stakeCents){
+        if(match.again && match.again!==id && this.nearby(match.again,peer.key,now))this.reset(game,now,match.guest,match.terms);
         else match.again=id;
       }
       return;
     }
-    if(b.action==="ask" && !host && !request && b.sku!=="pinball"){
+    if(b.action==="ask" && !host && !request){
+      const terms=proposed(b);
+      if(b.sku==="pinball" && !terms)return;
       if((peer.cooldown??0)>now){peer.notice="Please wait before asking again";return;}
-      game.request={id:randomUUID(),guest:id,expires:now+requestMs};
+      game.request={id:randomUUID(),guest:id,expires:now+requestMs,...(terms?{terms}:{})};
       return;
     }
     if(!request || request.id!==b.request)return;
@@ -175,8 +335,22 @@ export class Parlor {
       if(player)player.cooldown=now+8000;
       delete game.request;
     }else if(host && b.action==="accept"){
-      if(this.nearby(request.guest,peer.key,now))this.reset(game,now,request.guest);
-      else peer.notice="Player unavailable";
+      if(!this.nearby(request.guest,peer.key,now)){peer.notice="Player unavailable";return;}
+      const terms=request.terms;
+      if(terms && (terms.stakeCents!==b.stakeCents || terms.rules!==b.rules)){
+        peer.notice="Review the current wager and rules.";return;
+      }
+      if(terms?.stakeCents){
+        try{holdStakes(this.db,request.id,id,request.guest,terms.stakeCents,this.starterCash);}
+        catch(error){
+          if(!(error instanceof ApiError))throw error;
+          peer.notice=error.message;
+          this.notice(request.guest,error.message);
+          delete game.request;
+          return;
+        }
+      }
+      this.reset(game,now,request.guest,terms,terms?.stakeCents?request.id:undefined);
     }
   }
   update(id:string,session:string,b:Message,now=Date.now()){
@@ -186,23 +360,29 @@ export class Parlor {
     if(!open){
       if(!prior || prior.session!==session || prior.lease!==b.lease)return {ended:true};
       if(b.action==="leave" || now-prior.at>leaseMs){
-        this.leave(id);
-        return {ended:true};
+        this.leave(id,now);
+        return {ended:true,...this.refresh(id,prior)};
       }
       if(!["sync","ask","accept","decline","cancel","solo","rematch"].includes(String(b.action)))
         throw new ApiError(400,"Choose a game action.");
     }
     const place=this.location(id,session,b,now,prior);
     if(!place || !open && prior?.key!==place.key){
-      if(prior && !open)this.leave(id);
+      // Trust the leased address only. A player cannot switch a submitted
+      // cabinet ID or move to another floor to manufacture a refund.
+      if(prior && !open){
+        const here=this.location(id,session,prior.address,now,prior);
+        this.leave(id,now,!here && this.revoked(id,prior,now));
+        return {ended:true,message:prior.notice??"Stand close to a working machine.",...this.refresh(id,prior)};
+      }
       return {ended:true,message:"Stand close to a working machine."};
     }
     const {key,walking}=place;
     let game=this.games.get(key);
     if(open){
-      if(prior && prior.key!==key)this.leave(id);
+      if(prior && prior.key!==key)this.leave(id,now);
       // A cabinet can have been revoked before the last heartbeat expires.
-      if(game && game.host!==id && !this.nearby(game.host,key,now))game=undefined;
+      if(game && game.host!==id && !this.nearby(game.host,key,now))game=this.games.get(key);
       if(!game){
         game={host:id,viewers:new Set(),frame:[],seq:0,at:now,epoch:0};
         this.games.set(key,game);
@@ -211,9 +391,10 @@ export class Parlor {
         // A fresh open rotates the lease. Never transfer consent or resume
         // a half-simulated shot on a replacement connection.
         if(game.match)this.notice(game.match.guest,"Host returned to solo play");
+        this.interrupt(game,id,now);
         this.reset(game,now);
       }else{
-        if(prior?.key===key)this.leave(id);
+        if(prior?.key===key)this.leave(id,now);
         game.viewers.add(id);
       }
       const {objectId,sku,visitId,shiftId}=b;
@@ -223,35 +404,53 @@ export class Parlor {
       prior.at=now;
       prior.walking=walking;
       const other=id===game.host?game.match?.guest:game.host;
-      if(other && now-(this.peers.get(other)?.at??0)>leaseMs)this.leave(other);
-      if(this.games.get(key)!==game)return {ended:true};
+      if(other && now-(this.peers.get(other)?.at??0)>leaseMs)this.leave(other,now);
+      if(this.games.get(key)!==game)return {ended:true,message:prior.notice,...this.refresh(id,prior)};
       if(game.request && game.request.expires<=now){
         this.notice(game.request.guest,"Request expired");
         delete game.request;
       }
+      const active=game.match;
+      if(active?.pool?.advance(now))this.score(game,active,now,active.pool.turn,active.pool.finished,active.pool.frame());
       if(game.match && !game.match.finished && game.match.deadline<=now){
-        this.notice(game.host,"Match timed out · Solo play");
-        this.notice(game.match.guest,"Match timed out");
-        this.reset(game,now);
+        if(game.match.pin && game.match.pin.launched)this.pinEnd(game,game.match,now);
+        else{
+          this.notice(game.host,"Match timed out · Solo play");
+          this.notice(game.match.guest,"Match timed out");
+          this.interrupt(game,game.match.turn?game.match.guest:game.host,now);
+          this.reset(game,now);
+        }
       }
       this.play(game,id,prior,b,now);
     }
     const peer=this.peers.get(id);
-    if(!game || !peer)return {ended:true};
+    if(!game || !peer)return {ended:true,...(prior?{message:prior.notice,...this.refresh(id,prior)}:{})};
     const host=id===game.host, request=game.request, match=game.match;
     const seat=host?0:match?.guest===id?1:-1;
     const watching=match?match.finished || seat!==match.turn:!host;
     const notice=peer.notice;
     delete peer.notice;
     const changed=match && (match.serial!==b.serial || game.epoch!==b.epoch);
+    const replay=match?.pool?.replay??game.soloReplay;
+    const update=watching && (b.seq!==game.seq || open) || changed;
     return {watching,lease:peer.lease,epoch:game.epoch,viewers:game.viewers.size-(match?1:0),seq:game.seq,
+      hostName:this.peers.get(game.host)?.name,
+      ...this.refresh(id,peer),
       ...(notice?{notice}:{}),
       ...(!match && !request && peer.cooldown && peer.cooldown>now?{retry:Math.ceil((peer.cooldown-now)/1000)}:{}),
-      ...(request?(host || request.guest===id?{request:request.id,applicant:this.peers.get(request.guest)?.name}: {busy:true}):{}),
+      ...(request?(host || request.guest===id?{request:request.id,terms:request.terms,applicant:this.peers.get(request.guest)?.name}: {busy:true}):{}),
       ...(match?{match:{seat,turn:match.turn,serial:match.serial,finished:match.finished,
+        ...match.terms,...(match.scores?{scores:match.scores,draw:!!match.draw}:{}),
         names:[this.peers.get(game.host)?.name,this.peers.get(match.guest)?.name],
         ...(match.again?{again:match.again===id?"sent":"received"}:{}),
         ...(!match.finished && match.deadline-now<=15000?{seconds:Math.ceil((match.deadline-now)/1000)}:{})}}:{}),
-      ...((watching && b.seq!==game.seq || changed || open && watching)?{frame:game.frame}:{})};
+      ...(match?.pin && !watching && !changed && b.inputs?{snapshot:match.pin.snapshot(),frame:game.frame}:{}),
+      ...(update && replay?{replay:{before:replay.before,shot:replay.shot,elapsed:now-replay.start}}:
+        update?{frame:game.frame}:{})};
+  }
+  private refresh(id:string,peer:Peer){
+    if(!peer.refresh)return {};
+    delete peer.refresh;
+    return {cashCents:Number(character(this.db).get(id)?.cash_cents??0)};
   }
 }

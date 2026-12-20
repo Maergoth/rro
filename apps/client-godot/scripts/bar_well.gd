@@ -13,6 +13,9 @@ const GLINT:="d0eaeb"
 const DARK:="102632"
 const CREAM:="fff0c8"
 const GLASS:="87c5d3"
+# Coplanar rubber mats must not overlap even at a grazing camera angle.
+const BOTTLE_PAD:=AABB(Vector3(-.9125,.94,-.1875),Vector3(.951,.02,.135))
+const MIX_PAD:=AABB(Vector3(-.31,.94,-.04),Vector3(.7,.02,.43))
 const BOTTLES:=["174d49","953b31","bb7428","366893","663f69","2f7060","d5844f"]
 const LABELS:=["fdf0c9","ffd987","68342b","cedecb","faead6","eea461","6b2e23"]
 var stations:={}
@@ -30,19 +33,19 @@ func _disc(p:Vector3,r:float,h:float,paint:String) -> void:
 
 func _slot(i:int) -> Vector3:
 	# Slot one is on the runner's left as they face the bar.
-	return Vector3(.76-.21*i,1.05,-.33)
+	return Vector3(.8-.211*(i%4)-(.076 if i>=4 else 0.),1.052,-.406 if i<4 else -.278)
 
 func _rail() -> void:
 	_block(Vector3(.445,.965,-.342),Vector3(.91,.05,.277),WOOD)
 	_block(Vector3(.445,1.007,-.342),Vector3(.93,.062,.282),ENAMEL)
 	_block(Vector3(.445,1.04,-.342),Vector3(.94,.008,.29),BRASS)
 	_block(Vector3(.445,1.045,-.342),Vector3(.912,.002,.262),DARK)
-	for i in 4:
+	for i in 8:
 		var p:=_slot(i)
-		_disc(p-Vector3.UP*.002,.084,.004,BRASS)
-		_disc(p-Vector3.UP*.0005,.079,.002,NAVY)
+		_disc(p-Vector3.UP*.003,.061,.004,BRASS)
+		_disc(p,.056,.002,NAVY)
 		# Inlaid brass numerals face out from the lip of the rail.
-		var marks:String=["bc","abdeg","abcdg","bcfg"][i]
+		var marks:String=["bc","abdeg","abcdg","bcfg","acdfg","acdefg","abc","abcdefg"][i]
 		for j in marks.length():
 			var s:Vector2=[Vector2(0,1),Vector2(-1,.5),Vector2(-1,-.5),Vector2(0,-1),Vector2(1,-.5),Vector2(1,.5),Vector2.ZERO]["abcdefg".find(marks[j])]
 			_block(Vector3(p.x+s.x*.013,1.006+s.y*.021,-.484),
@@ -142,10 +145,10 @@ func _counter(digital:bool) -> ArrayMesh:
 	for i in 8:_block(Vector3(-.957,.33+.035*i,.0),Vector3(.008,.015,.53),DARK)
 	_block(Vector3(0,.877,0),Vector3(1.984,.035,.975),BRASS)
 	_block(Vector3(0,.916,0),Vector3(2.,.048,1.),STEEL)
-	_block(Vector3(-.437,.95,-.12),Vector3(.951,.02,.135),DARK)
-	_block(Vector3(.04,.95,.16),Vector3(.7,.02,.46),NAVY)
+	_block(BOTTLE_PAD.get_center(),BOTTLE_PAD.size,DARK)
+	_block(MIX_PAD.get_center(),MIX_PAD.size,NAVY)
 	for i in 12:
-		_block(Vector3(-.238+i*.05,.961,.16),Vector3(.004,.002,.38),DARK)
+		_block(Vector3(-.238+i*.05,.961,MIX_PAD.get_center().z),Vector3(.004,.002,.38),DARK)
 	_rail()
 	_glass_rack()
 	_cold_well()
@@ -219,7 +222,7 @@ func place(parent:Node3D,at:Vector3,rank:=1) -> Node3D:
 	pad.position=Vector3(.04,.96,.16)
 	model.add_child(pad)
 	var rail:=[]
-	for i in 4:
+	for i in 8:
 		var cup:=Glass.new()
 		cup.name="Pickup%d"%(i+1)
 		model.add_child(cup)
@@ -246,7 +249,7 @@ func sync(view,data:Dictionary) -> void:
 	for drink in bar.get("ready",[]):
 		var well:String=drink.wellId
 		var slot:=int(drink.slot)-1
-		if not stations.has(well) or slot<0 or slot>3:continue
+		if not stations.has(well) or slot<0 or slot>=stations[well].size():continue
 		var cup=stations[well][slot]
 		occupied[cup]=true
 		cup.fill_bar(drink,6,view.serving_trays)

@@ -48,8 +48,10 @@ func run() -> void:
 					var rate:=(i+1)*10000*(2 if area=="city" else 1)
 					offers.append({"regionId":region.id,"area":area,"id":kinds[i],"width":15,"height":10,
 						"name":["Market Studio","Foundry Loft","Garden Cottage","Terrace House","Hillcrest Estate","Custom Build"][i],
-						"description":"An empty shell on your own lot. Design every room from scratch.",
+						"description":"Lot only. Finish floors from $41 per tile before furnishing. Walls and openings cost extra.",
 						"floorCount":2 if i>=3 else 1,"objectLimit":20,"bonusSlots":2,"priceCents":rate*100,
+						"terms":{"downCents":rate*20,"principalCents":rate*80,"feeCents":rate*6.4,"paymentCents":rate*3.6,
+							"months":24,"finalCents":rate*3.6,"totalCents":rate*106.4},
 						"rentCents":0 if i==5 else roundi(rate*12./52.),"monthlyCents":0 if i==5 else rate})
 	for action in ["family","rent","buy","build"]:
 		var cash:=100000 if action=="family" else 14600000
@@ -87,6 +89,17 @@ func run() -> void:
 		else:assert(response.expectedCents==due and response.area=="city")
 		picker.failed("Price changed.")
 		assert(not picker.busy and picker.controls.status.text=="Price changed.")
+		if action in ["buy","build"]:
+			picker.controls.loan.pressed.emit()
+			assert(is_instance_valid(picker.quote) and not picker.page.visible)
+			picker.back()
+			assert(not picker.quote and picker.page.visible and not picker.busy)
+			picker.controls.loan.pressed.emit()
+			picker.controls.finance.pressed.emit()
+			assert(picker.busy and response.payment=="loan" and response.action==action)
+			assert(response.expectedCents==picker.selected.terms.downCents and response.loanTotalCents==picker.selected.terms.totalCents)
+			picker.failed("Balance changed.")
+			assert(not picker.quote and not picker.busy and picker.controls.status.text=="Balance changed.")
 		picker.free()
 	print("PASS family / rent / buy / build, region, area, pricing, retry and step out")
 	quit()

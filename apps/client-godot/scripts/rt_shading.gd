@@ -150,7 +150,8 @@ int material(vec3 p,vec3 n,float rough) {
 	if(rough>.46) return 0;
 	float distance_to_hit;
 	vec4 face=trace(p+.06*n,-n,.12,ROOM,distance_to_hit);
-	if(face.a>=1.) return int(face.a);
+	// Never inherit the ID of a lamp or polished floor behind a wall.
+	if(face.a>=float(STEEL) && face.a<=float(MIRROR)) return int(face.a);
 	if(rough<.1 && abs(n.y)<.05 && params.settings.w>.5) return MIRROR;
 	// A tagged matte wall is still matte where a glazed tile's grain
 	// happens to be smooth. Reserve the fallback for omitted small parts.
@@ -229,8 +230,13 @@ void main() {
 		// matte paint it projects every edge of a nearby counter onto skin.
 		// Fade out over the last few roughness codes. Fully matte actors
 		// already receive wrapped fixture light and ambient fill.
-		if((features&LIGHTING)!=0 && rough<.995)
-			result+=(1.-smoothstep(.92,.995,rough))*bounce(p,n,base.rgb);
+		// A single direction on vertical matte surfaces produces a sharp
+		// duplicate of plates, bottles and chairs. Leave broad wall fill to
+		// the room's diffuse lighting, even with reflections switched off.
+		float diffuse=(1.-smoothstep(.92,.995,rough))*
+			(1.-smoothstep(.46,.69,rough)*(1.-smoothstep(.20,.66,abs(n.y))));
+		if((features&LIGHTING)!=0 && diffuse>.001)
+			result+=diffuse*bounce(p,n,base.rgb);
 	}
 	if(kind>0 && kind<=MIRROR) result=reflection(p,n,eye,rough,kind,result);
 	// The ink pass has already drawn its near-black strokes. Avoid

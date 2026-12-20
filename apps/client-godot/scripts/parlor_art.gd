@@ -1,7 +1,7 @@
 extends "res://scripts/service_props.gd"
 ## The same authored units are used at both sites and in their previews.
 const SIZES:={"pool-table":[5,3,.86],"dart-board":[2,1,1.98],"pinball":[2,3,1.88]}
-const TITLES:={"pool-table":"Nine-ball","dart-board":"Darts","pinball":"Pinball"}
+const TITLES:={"pool-table":"Billiards","dart-board":"Darts","pinball":"Pinball"}
 const DARK:="172131"
 const EDGE:="272339"
 const WOOD:="6b3529"

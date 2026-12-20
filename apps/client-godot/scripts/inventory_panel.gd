@@ -241,6 +241,8 @@ func add_item_card(item: Dictionary) -> void:
 		buy.text="Clock out to buy"
 	buy.set_meta("item_id", str(item.get("id", "")))
 	buy.set_meta("role_id", selected_role_id)
+	buy.set_meta("expected", int(item.get("ownedQuantity",0)))
+	buy.set_meta("price", int(item.priceCents))
 	buy.pressed.connect(on_purchase_pressed.bind(buy))
 	buttons.add_child(buy)
 	if int(item.get("ownedQuantity", 0)) > 0 and str(item.get("kind", "")) == "equipment":
@@ -258,6 +260,7 @@ func add_item_card(item: Dictionary) -> void:
 		use.text = "Use one"
 		use.set_meta("item_id", str(item.get("id", "")))
 		use.set_meta("role_id", selected_role_id)
+		use.set_meta("expected", int(item.ownedQuantity))
 		use.pressed.connect(on_use_pressed.bind(use))
 		buttons.add_child(use)
 
@@ -342,7 +345,8 @@ func combined_modifiers() -> Dictionary:
 	return result
 
 func on_purchase_pressed(button: Button) -> void:
-	action_requested.emit("purchase", {"itemId": button.get_meta("item_id"), "roleId": button.get_meta("role_id"), "quantity": 1})
+	action_requested.emit("purchase", {"itemId": button.get_meta("item_id"), "roleId": button.get_meta("role_id"), "quantity": 1,
+		"expectedQuantity":button.get_meta("expected"),"expectedPriceCents":button.get_meta("price")})
 
 func on_equip_pressed(button: Button) -> void:
 	action_requested.emit("equip", {"itemId": button.get_meta("item_id"), "roleId": button.get_meta("role_id"), "slotId": button.get_meta("slot_id")})
@@ -351,4 +355,5 @@ func on_unequip_pressed(button: Button) -> void:
 	action_requested.emit("unequip", {"roleId": button.get_meta("role_id"), "slotId": button.get_meta("slot_id")})
 
 func on_use_pressed(button: Button) -> void:
-	action_requested.emit("use", {"itemId": button.get_meta("item_id"), "roleId": button.get_meta("role_id"), "quantity": 1})
+	action_requested.emit("use", {"itemId": button.get_meta("item_id"), "roleId": button.get_meta("role_id"), "quantity": 1,
+		"expectedQuantity":button.get_meta("expected")})

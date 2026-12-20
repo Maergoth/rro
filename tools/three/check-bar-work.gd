@@ -97,7 +97,7 @@ func run() -> void:
 	panel.camera.update(.5)
 	await process_frame
 	assert(panel.rack[0].id=="A" and panel.rows[0].disabled==false)
-	for i in 4:bar.ready.append({"wellId":"well"})
+	for i in 8:bar.ready.append({"wellId":"well"})
 	panel.refresh(latest_snapshot)
 	assert(panel.rows[0].disabled and panel.row_servers[0].text=="Pickup rail full")
 	bar.ready.clear()

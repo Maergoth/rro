@@ -28,7 +28,7 @@ export function diningRoom(db:Database,frame:Snapshot):Snapshot{
 // Only the menu can carry over, and only for this socket's own party.
 // Rebuild the choices, order window, wallet and messages every time.
 export function dinerView(live:LiveService,frame:Snapshot,id:string,knownMenu?:string){
-  const own=frame.parties.filter(p=>p.guestCharacterId===id);
+  const own=frame.parties.filter(p=>guestIds(p).includes(id));
   const ownTasks=own.length?frame.tasks.filter(t=>own.some(p=>p.id===t.partyId)):[];
   const {parties,tasks,social,visit}=live.view({...frame,parties:own,tasks:ownTasks},id,"dinerView",knownMenu);
   if(knownMenu && visit?.partyId===knownMenu){
@@ -39,6 +39,10 @@ export function dinerView(live:LiveService,frame:Snapshot,id:string,knownMenu?:s
 }
 
 type Location={id:string,x:number,y:number,guest:boolean,seated:boolean};
+function guestIds(p:Snapshot["parties"][number]){
+  if(Array.isArray(p.guestSeats))return p.guestSeats.map(m=>String(m.characterId));
+  return p.guestCharacterId?[String(p.guestCharacterId)]:[];
+}
 type Angle=[id:string,yaw:number,pitch:number];
 type Roster=Map<string,{row:Record<string,unknown>,appearance:string,motion:string,key:number}>;
 type State={kind:string;generation?:number;diningGeneration?:number;batch:boolean;lastLook:number;awaiting?:boolean};
@@ -50,7 +54,7 @@ export function occupants(frame:Snapshot){
   const objects=(frame.layout.objects??[]) as {id:string,x:number,y:number,width?:number,height?:number}[];
   const byId=new Map(objects.map(o=>[o.id,o]));
   const seats=new Map(frame.parties.flatMap(p=>p.guestCharacterId && p.state!=="waiting"?
-    [[String(p.guestCharacterId),byId.get(String(p.tableObjectId))] as const]:[]));
+    guestIds(p).map(id=>[id,byId.get(String(p.tableObjectId))] as const):[]));
   return frame.presences.map(p=>{
     const id=String(p.characterId),guest=p.kind==="guest",table=guest && !p.awayFromTable?seats.get(id):undefined;
     return {id,guest,seated:!!table,x:table?table.x+(table.width??1)/2:Number(p.x),

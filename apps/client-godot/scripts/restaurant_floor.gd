@@ -261,6 +261,7 @@ func _share_look() -> void:
 func _process(delta: float) -> void:
 	if build_mode or visits_blocked or not local_actor:return
 	if first_person and is_instance_valid(iso):_share_look()
+	if is_instance_valid(floor_hud) and floor_hud.staff_table:return
 	if (local_actor.get("kind")=="guest" or is_instance_valid(guest_view)) and not local_actor.get("awayFromTable",false):return
 	var direction := Input.get_vector("move_left", "move_right", "move_up", "move_down")
 	if Time.get_ticks_msec()<down_until or (is_instance_valid(floor_hud) and floor_hud.input_blocked()):direction=Vector2.ZERO

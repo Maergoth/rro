@@ -6,9 +6,34 @@ December 17, 2026 · Disposable server simulations
 
 ## What the host and crew do
 
-The host uses a rolling 15-minute seat budget from staffed pans, working burners and the current recipe mix. A stalled line can pause seating. The new bar check also holds back **new NPC walk-ins** when overdue glasses across at least two parties reach four per bartender slot. That matches the four pickup spots per well. Carried, served, canceled and departed orders are excluded. Collecting the drinks can reopen the door on the next check. Existing escorts keep moving, and a human host retains discretion. See the [seating tests](../../tests/npc-seating.test.mjs).
+The host uses a rolling 15-minute seat budget from staffed pans, working burners and the current recipe mix. A stalled line can pause seating. The bar check also holds back **new NPC walk-ins** when overdue glasses across at least two parties reach four per bartender slot. That represents half of the eight pickup spots per well. Carried, served, canceled and departed orders are excluded. Collecting the drinks can reopen the door on the next check. Existing escorts keep moving, and a human host retains discretion. See the [seating tests](../../tests/npc-seating.test.mjs).
 
 One bartender can batch identical glasses on the same ticket within a one-litre pitcher and the free rail space. The bartender measures each serving and reserves enough for in-progress pours at other wells. NPCs can carry up to four compatible glasses from the same pickup point to the same party. They still have to walk to the well and table. [Service tests](../../tests/bar-service.test.mjs) cover a bottle running short mid-trip, competing wells, two different drinks, a lost runner and partial cancellation.
+
+## December 19 dinner replay
+
+One authenticated server stayed on duty without taking any tickets. NPC coworkers had to cover service. A second account joined as a single guest 20 minutes into the rush, ordered in person, and could signal for help after 90 seconds. Both guests received all four items and left without signaling.
+
+| Venue | Table and first drink | Entry to order | Order to mix | Mix to table | Time until departure |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Chesapeake | T2, berry cooler | 47 s | 15 s | 19 s | 34 min 57 s |
+| Harbor Light | T12, watermelon cooler | 35 s | 41 s | 58 s | 43 min 29 s |
+
+The first Chesapeake replay exposed a route that kept the bartender at the well while a customer waited for service at the counter. The guest waited 2,672 seconds before ordering and nine well tickets were voided. After the [routing fix](../../tests/crew-paths.test.mjs), the same seed completed all 45 well tickets. The fixture also drains the broadcast after each simulated tick, so coworkers can actually walk between stations while the virtual clock advances.
+
+| Venue | NPCs eligible for alcohol / NPCs admitted | Parties with someone under 21 / NPC parties | Well glasses served / ordered | Alcohol served | NPC seats with a repeat drink / with a drink | Refunded parties |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Chesapeake | 91 / 102 | 9 / 45 | 45 / 45 | 17 | 47 / 100 | 0 |
+| Harbor Light | 105 / 108 | 3 / 42 | 46 / 50 | 11 | 53 / 100 | 0 |
+
+The game assigns ages 18–66. Mixed parties here include ages 18–20. Both menus offered ginger spark, peach bellini, sparkling water and citrus sour. The fifth drink differed between venues. Half-minute stock samples caught no waiting glass blocked by missing ingredients. The four unfinished Harbor Light glasses were open at the 75-minute cutoff. Median order-to-mix and mix-to-delivery times were 12 and 56 seconds at Chesapeake, 15 and 58 seconds at Harbor Light. Repeat counts include the fountain and well. Each venue has one replay, so keep the existing second-round rate until more shifts establish a pattern.
+
+After building the server, use the disposable [dinner probe](../../tools/three/dinner-drinks.mjs). The live measurements precede the forced close. Table decisions, selections and timing can change when code or menu data changes.
+
+```powershell
+node tools/three/npc-throughput.mjs chesapeake 75 42 --drinks --settle
+node tools/three/npc-throughput.mjs harbor 75 42 --drinks --settle
+```
 
 ## Measured service
 

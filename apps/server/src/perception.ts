@@ -53,7 +53,7 @@ export function forObserver(db:Database, state:Snapshot, id:string, rows?:StaffR
   const now = state.serverTime;
   const shared=rows && !state.parties.some(p=>p.guestCharacterId===id)?rows:undefined;
   const parties = shared?.redacted??state.parties.map((p:any) => {
-    if (p.guestCharacterId === id) return p;
+    if (!p.guestSeats && p.guestCharacterId === id) return p;
     const {reorder,canReorder,...order} = p.order;
     if(["host-busser-arrival-dialogue","server-contextual-greeting","server-beverage-discovery","server-seat-order"].includes(p.servicePhase)){
       delete order.main;

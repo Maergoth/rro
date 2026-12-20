@@ -150,7 +150,7 @@ function floor(t){
   return {db,id,house,party,view,live,task,row,ctx,cook,carry,at,act,hit,slip,pass,stock,bill,claim,account,wageStart,arrivalMs,send};
 }
 
-for(const manager of [false,true])test((manager?"a manager remake":"a partial return")+" clears only the old setting and can be served back to its original diner",t=>{
+for(const manager of [false,true,"quality","spill"])test((typeof manager==="string"?"a pass recook for "+manager:manager?"a manager remake":"a partial return")+" clears only the old setting and can be served back to its original diner",t=>{
   const {db,id,party,view,live,task,row,ctx,cook,carry,at,act,bill,account,send}=floor(t);
   db.prepare("UPDATE parties SET size=2 WHERE id=?").run(party);
   db.prepare(`UPDATE party_orders SET guest_voice=json_set(guest_voice,
@@ -160,7 +160,7 @@ for(const manager of [false,true])test((manager?"a manager remake":"a partial re
   cook();
   const first=carry(),original=ctx(first);
   assert.deepEqual(original.seatPlan.targets,[2,1]);
-  const oldPlate=manager?1:2;
+  const oldPlate=manager===true || manager==="spill"?1:2;
   const diner=original.seatPlan.targets[oldPlate-1]-1;
   const table=()=>view().parties.find(p=>p.id===party);
   const pieces=(number,location)=>db.prepare("SELECT COUNT(*) AS n FROM shift_dishware WHERE setting_id=? AND location=?")
@@ -173,7 +173,23 @@ for(const manager of [false,true])test((manager?"a manager remake":"a partial re
   at(task(serve));
   assert.equal(act(first,1).completed,true);
   const price=bill();
-  if(manager){
+  if(typeof manager==="string"){
+    const layout=view().layout;
+    const objectId=layout.objects.find(o=>["pass","expo-pass-heated"].includes(o.definitionId)).id;
+    const command=payload=>send("kitchen.recook",{objectId,...payload});
+    assert.throws(()=>command({}),/Walk to the pass/);
+    const p=layout.interactionPoints[objectId][0];
+    db.prepare("UPDATE shift_presences SET position_x=?,position_y=? WHERE character_id=?").run(p.x,p.y,account.characterId);
+    const choices=command({}).recookChoices.filter(r=>r.deliveryId===first);
+    assert.equal(choices.length,2);
+    const choice=choices.find(r=>r.plate===oldPlate);
+    assert.equal(choice.seat,diner+1);
+    const payload={...choice,reason:manager};
+    assert.throws(()=>command({...payload,seat:3-choice.seat}),/already has a replacement/);
+    assert.equal(command(payload).resolved,"recook");
+    assert.throws(()=>command(payload),/already has a replacement/);
+    assert.equal(bill(),price);
+  }else if(manager){
     assert.equal(table().platesOnTable,2);
     assert.equal(pieces(oldPlate,"table"),2);
     assert.equal(requestAtTable(db,id,party,account.characterId,0,0)?.kind,"remake");

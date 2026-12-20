@@ -1,5 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
+import {recoverStakes,holdStakes,settleStakes} from "../dist/server/parlor-stakes.js";
 import {mkdtempSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
@@ -136,6 +137,23 @@ test("an empty treasury never starts an account streak and a funded treasury can
   assert.equal(db.prepare("SELECT xp FROM characters WHERE id=?").get(owner.characterId).xp,427);
   assert.equal(db.prepare("SELECT owner_character_id FROM restaurants WHERE id=? AND status='active'").get(id).owner_character_id,owner.characterId);
   assert.equal(resident(),id);
+});
+
+test("a live wager blocks a reset, and the fresh grant cannot be transferred using the old career's profits",t=>{
+  const {db,owner,other,status}=fixture(t);
+  recoverStakes(db);
+  db.prepare("UPDATE account_wallets SET cash_cents=cash_cents+500").run();
+  const reset=()=>startOver(db,reg,owner.characterId,{confirm:"START OVER",generation:1});
+  const play=()=>holdStakes(db,"table",owner.characterId,other.characterId,500,reg.startingCashCents);
+  play();
+  assert.throws(reset,/wager/);
+  assert.equal(status().generation,1);
+  settleStakes(db,"table",0);
+  assert.equal(status().accountCents,reg.startingCashCents+1000);
+  reset();
+  assert.equal(status().accountCents,reg.startingCashCents);
+  assert.throws(play,/earned/);
+  assert.equal(db.prepare("SELECT count(*) n FROM parlor_stakes").get().n,0);
 });
 
 test("only a confirmed manual restart retires a solo owner's restaurant and resets their career",t=>{

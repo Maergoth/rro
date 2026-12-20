@@ -18,6 +18,7 @@ var clock:=Label.new()
 var phase:=Label.new()
 var tablet_requests:Button
 var regional:=Label.new()
+var growth:=preload("res://scripts/shift_growth.gd").new()
 var notice:=Label.new()
 var title:Label
 var last_second:=-1
@@ -45,6 +46,8 @@ func setup(host,restaurant:String) -> void:
 	glyph.size_flags_vertical=SIZE_SHRINK_CENTER
 	title=UI.text(row,Rect2(),restaurant,19,PAPER,720,HORIZONTAL_ALIGNMENT_LEFT,true)
 	title.size_flags_horizontal=SIZE_EXPAND_FILL
+	row.add_child(growth)
+	resized.connect(_fit_growth)
 	_label(clock,"Clock",17,PAPER)
 	_label(phase,"DoorState",15,GOLD)
 	_label(regional,"RegionalClock",15,MINT)
@@ -80,6 +83,15 @@ func setup(host,restaurant:String) -> void:
 	notice.hide()
 	refresh()
 
+func _fit_growth() -> void:
+	var width:=clampf((size.x-1060)*.5,64,122)
+	for i in 2:
+		growth.tracks[i].custom_minimum_size.x=width
+		growth.captions[i].size.x=width-6
+	title.visible=size.x>=1160
+	regional.visible=size.x>=1100
+	if row.has_node("NotesHint"):row.get_node("NotesHint").visible=size.x>=1030
+
 func _label(label:Label,key:String,pt:int,color:Color) -> void:
 	row.add_child(label)
 	label.name=key
@@ -109,6 +121,11 @@ func _style_button(button:Button,shortcut:="") -> void:
 	button.add_theme_color_override("font_pressed_color",PAPER)
 
 func finish(hud,people:Button) -> void:
+	if game.bootstrap.get("character",{}).get("phone",false):
+		var phone:=Button.new()
+		phone.text="Phone   P"
+		phone.pressed.connect(game.shift_phone)
+		actions.add_child(phone)
 	if is_instance_valid(hud):
 		var character:=Button.new()
 		character.text="Character"
@@ -137,6 +154,7 @@ func finish(hud,people:Button) -> void:
 	people.pressed.connect(close)
 	row.move_child(people,-1)
 	row.move_child(toggle,-1)
+	_fit_growth()
 
 func _toggle() -> void:
 	if actions.visible:close()
@@ -168,6 +186,7 @@ func refresh() -> void:
 		tablet_requests.text="POS · Guest requests" if requests else "Handheld POS"
 	clock.text=game.duty_clock()
 	var now:=Time.get_ticks_msec()+int(game.realtime.clock_offset) if game.realtime.authenticated else int(game.latest_snapshot.get("serverTime",0))
+	growth.update(game,now)
 	var until:=int(shift.prepUntil) if shift.get("prepUntil") else 0
 	var left:=maxi(0,ceili((until-now)*.001))
 	var message:="Open"

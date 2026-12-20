@@ -19,7 +19,8 @@ var cluster:Cluster
 var navigation:Navigation
 var mirrors:Mirrors
 var audio:Audio
-var media:=preload("res://scripts/car_media.gd").new()
+const Media=preload("res://scripts/car_media.gd")
+var media:Media
 var dashboard:Trim
 var build_step:=0
 var center:float
@@ -30,6 +31,13 @@ var inlay:=Color("6274898c")
 var thread:=Color("b5c6ce")
 var doors:Array[Node3D]=[]
 var windows:Array[MeshInstance3D]=[]
+var pane_height:=.648
+var window_drop:=[0.,0.]
+var cracked:=[false,false]
+var phone:Navigation
+var mount:Node3D
+var fahrenheit:=false
+var listener:=""
 var open:=[false,false]
 var lowered:=[false,false]
 var swing:=[0.,0.]
@@ -51,6 +59,9 @@ func setup(view,day:float) -> void:
 	wheel=cockpit.controls
 	var recipe:String=view.vehicle_recipe
 	roadster=recipe=="speedster"
+	pane_height=.485 if roadster else .648
+	fahrenheit=view.region.begins_with("us-")
+	listener=view.listener_id
 	design=Design.new(recipe,view.catalog_price,view.base_price,body_paint)
 	hide_color=design.leather
 	inlay=design.trim
@@ -76,6 +87,8 @@ func build_next(view) -> bool:
 		6:
 			navigation=Navigation.new()
 			console(dashboard,day)
+			if not touch_display() and view.has_phone:install_mount()
+			media=Media.new()
 			add_child(media)
 			media.build(dashboard,self)
 			dashboard.build(self,material,"Cockpit")
@@ -194,13 +207,45 @@ func instrument_panel(t,day:float) -> void:
 func touch_display() -> bool:
 	return design.luxury or design.family=="glass"
 
+func has_gps() -> bool:
+	return touch_display() or is_instance_valid(phone)
+
+func install_mount() -> void:
+	if mount or touch_display():return
+	mount=Node3D.new()
+	add_child(mount)
+	mount.transform=Transform3D(Basis.from_euler(Vector3(-.16,-.29,0.)),Vector3(center+.035,1.084,-.489))
+	var t:=Trim.new()
+	t.tube(Vector3(0.,-.093,-.104),Vector3(0.,-.061,-.104),.045,INK,18)
+	t.tube(Vector3(0.,-.075,-.104),Vector3(0.,0.,-.029),.014,EDGE,12)
+	t.plate(Vector3(0,0,-.009),.120,.072,.025,PAD,.016)
+	t.plate(Vector3(0,0,-.004),.108,.060,.008,INK,.014)
+	for side in [-1.,1.]:
+		t.plate(Vector3(.093*side,0,.008),.010,.049,.027,EDGE,.004)
+		t.plate(Vector3(.093*side,0,.009),.009,.025,.002,accent,.004)
+		t.plate(Vector3(.061*side,-.055,.008),.023,.011,.023,INK,.004)
+	t.build(mount,material,"PhoneCradle")
+
+func connect_phone() -> void:
+	if phone or not mount:return
+	var t:=Trim.new()
+	t.plate(Vector3(0,0,.006),.177,.103,.014,design.chrome,.009)
+	t.plate(Vector3(0,0,.008),.175,.101,.004,BLACK,.008)
+	t.tube(Vector3(-.083,0,.008),Vector3(-.083,0,.009),.002,EDGE,12)
+	t.build(mount,material,"Handset")
+	phone=Navigation.new()
+	mount.add_child(phone)
+	phone.position.z=.009
+	phone.scale=Vector3.ONE*.618
+	phone.setup(material.get_shader_parameter("day"),accent)
+
 func side_keys() -> bool:
 	return touch_display() and design.family in ["glass","track","blade","touring"]
 
 func button_at(i:int) -> Vector3:
-	if not touch_display():return Vector3((i-1)*.091,-.17,.008)
-	if side_keys():return Vector3(.19,.052-i*.052,.008)
-	return Vector3((i-1)*.091,-.112,.008)
+	if not touch_display():return Vector3((i-1)*.091,-.17,.01)
+	if side_keys():return Vector3(.19,.052-i*.052,.01)
+	return Vector3((i-1)*.091,-.112,.01)
 
 func console(t,day:float) -> void:
 	t.place(Vector3(center,.32,.43))
@@ -214,8 +259,11 @@ func console(t,day:float) -> void:
 		t.plate(Vector3(0,j*.141-.067,.012),.081,.081,.013,INK,.04)
 	add_child(navigation)
 	var premium:=touch_display()
-	navigation.position=Vector3(maxf(.547,center+.171),.957 if premium else .902,-.437)
-	navigation.rotation=Vector3(-.325,-.385,0.)
+	# Seat each bezel in the dashboard cross-member. A tapered backing
+	# joins both edges to the fascia, including the angled sports console.
+	var angle:=-.30 if design.sporting else -.17 if design.wood else -.22
+	navigation.position=Vector3(maxf(.506,center+.098),.934 if premium else .878,-.42)
+	navigation.rotation=Vector3(-.245 if premium else -.185,angle,0.)
 	navigation.scale=Vector3.ONE*(minf(1.14,design.screen_scale) if premium else 1.)
 	t.frame=navigation.transform
 	var housing:=Vector3(.048,0.,0.) if side_keys() else Vector3(0,-.031,0.)
@@ -229,7 +277,8 @@ func console(t,day:float) -> void:
 	var foot:=-.339 if premium else -.21
 	var top:=housing.y+span*.5
 	var panel_center:=Vector3(housing.x,(foot+top)*.5,-.111)
-	t.plate(panel_center,width+.034,top-foot+.028,.215,PAD,.024)
+	t.plate(panel_center,width+.034,top-foot+.028,.252,hide_color,.024)
+	t.plate(panel_center+Vector3.BACK*.069,width+.026,top-foot+.019,.093,inlay,.021)
 	t.plate(panel_center+Vector3.BACK*.095,width+.016,top-foot+.012,.021,design.chrome,.017)
 	t.plate(panel_center+Vector3.BACK*.101,width+.008,top-foot+.006,.014,BLACK,.014)
 	if premium:
@@ -349,11 +398,10 @@ func build_door(i:int) -> void:
 		t.plate(Vector3(-side*(.316+j*.012),-.124,.042),.005,.116,.008,INK)
 	t.build(door,material,"DoorTrim")
 	var pane:=MeshInstance3D.new()
-	var glass:=QuadMesh.new()
-	glass.size=Vector2(1.165,.657)
-	pane.mesh=glass
-	pane.position=Vector3(side*.008,1.289,.598)
-	pane.rotation.y=-side*PI*.5
+	# Share the windshield rake and beltline with the door frame. Expose
+	# only the part of the pane above its seal as it drops into the door.
+	pane.position=Vector3(0.,1.289,.598)
+	pane.mesh=window_mesh(side,1.)
 	pane.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var tint:=StandardMaterial3D.new()
 	tint.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -363,6 +411,25 @@ func build_door(i:int) -> void:
 	pane.material_override=tint
 	door.add_child(pane)
 	windows.append(pane)
+
+func window_mesh(side:float,amount:float) -> ArrayMesh:
+	var mesh:=ArrayMesh.new()
+	var bottom:=.961-1.289
+	var height:=amount*pane_height
+	var rake:=pane_height*.48
+	var front:=.008+rake*(1.-amount)-.598
+	var top:=.008+rake-.598
+	var tail:=.594
+	var vertices:=PackedVector3Array([
+		Vector3(side*.003,bottom,front),Vector3(side*.003,bottom,tail),
+		Vector3(-side*.024*amount,bottom+height,tail-.009*amount),
+		Vector3(-side*.052*amount,bottom+height,top)])
+	var arrays:=[]
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX]=vertices
+	arrays[Mesh.ARRAY_INDEX]=PackedInt32Array([0,1,2,0,2,3])
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	return mesh
 
 var high_beams:=false
 
@@ -385,8 +452,15 @@ func animate(dt:float) -> void:
 		if swing[i]!=target:
 			move_door(i,move_toward(swing[i],target,dt*2.35))
 			if swing[i]==0.:audio.door(false)
-		var y:=.622 if lowered[i] else 1.289
-		windows[i].position.y=move_toward(windows[i].position.y,y,dt*.81)
+		var drop:=1. if lowered[i] else .46 if cracked[i] else 0.
+		if window_drop[i]!=drop:
+			window_drop[i]=move_toward(window_drop[i],drop,dt*1.3)
+			var pane:=windows[i]
+			pane.visible=window_drop[i]<.998
+			if pane.visible:
+				pane.position.y=1.289
+				pane.mesh=window_mesh(i*2.-1.,1.-window_drop[i])
+			else:pane.position.y=.622
 
 # Ray in the local frame of a physical face. No input leaks through a
 # handle, the wheel or the back of an open door.
@@ -400,13 +474,16 @@ func target(lens:Camera3D) -> String:
 	var p:=aim(lens,wheel,.026)
 	if p.length()<.087:return "horn"
 	if p.length()>.16 and p.length()<.215:return ""
+	if mount:
+		var screen:=aim(lens,mount,.009)
+		if absf(screen.x)<.1 and absf(screen.y)<.064:return "map" if phone else "mount"
 	var control:=media.target(aim(lens,media,.008))
 	if control:return control
 	p=aim(lens,navigation,.004)
-	if absf(p.x)<(.14 if touch_display() else .10) and absf(p.y)<(.08 if touch_display() else .026):return "map"
+	if touch_display() and absf(p.x)<.14 and absf(p.y)<.08:return "map"
 	for i in 3:
 		var button:=button_at(i)
-		if absf(p.x-button.x)<.045 and absf(p.y-button.y)<.026:return ["beams","route","door0"][i]
+		if absf(p.x-button.x)<.045 and absf(p.y-button.y)<.026:return ["beams","route","map" if touch_display() else "mute"][i]
 	for i in 2:
 		var ray:=doors[i].global_transform.affine_inverse()*lens.global_transform
 		if absf(ray.basis.z.x)<.03:continue
@@ -421,20 +498,22 @@ func action_text(view) -> String:
 	if media.controls.has(focus):return media.hint(focus)
 	match focus:
 		"map":return "Open map"
+		"mount":return "Mount phone for GPS"
+		"mute":return "Mute radio" if media.setting else "Restore volume"
 		"horn":return "Honk"
-		"route":return "Open map" if view.dealer and view.dealer.seated else "Take control" if view.automatic else "Drive automatically" if view.destination else "Choose route"
+		"route":return "Open map" if view.dealer and view.dealer.seated else "Take control" if view.automatic else "Drive automatically" if view.destination else "Choose a destination"
 		"beams":return "Switch on low beams" if not lights else "Switch to high beams" if not high_beams else "Switch off headlights"
 		"door0","door1":
 			var i:=int(focus[-1])
 			return ("Close" if open[i] else "Open")+(" driver’s door" if i==0 else " passenger door")
 		"glass0","glass1":
 			var i:=int(focus[-1])
-			return ("Raise" if lowered[i] else "Lower")+(" driver’s window" if i==0 else " passenger window")
+			return ("Open halfway" if lowered[i] else "Raise" if cracked[i] else "Lower")+(" driver’s window" if i==0 else " passenger window")
 	return ""
 
 func snapshot() -> Dictionary:
-	return {"radio":media.station,"cue":media.cue,"fan":media.fan,"heat":media.heat,
-		"glass0":int(lowered[0]),"glass1":int(lowered[1]),"door0":int(open[0]),
+	return {"radio":media.station,"cue":media.cue,"fan":media.fan,"heat":media.heat,"volume":media.setting,
+		"glass0":2 if cracked[0] else int(lowered[0]),"glass1":2 if cracked[1] else int(lowered[1]),"door0":int(open[0]),
 		"door1":int(open[1]),"lights":2 if high_beams else int(lights)}
 
 func restore(data:Dictionary) -> void:
@@ -446,10 +525,11 @@ func restore(data:Dictionary) -> void:
 		if opening and not open[i]:audio.door(true)
 		open[i]=opening
 		lowered[i]=data["glass"+str(i)]==1
+		cracked[i]=data["glass"+str(i)]==2
 
 func available(view) -> String:
 	var key:=target(view.lens)
-	if view.ride and view.ride.rider and not media.controls.has(key) and key not in ["door1","glass1"]:return ""
+	if view.ride and view.ride.rider and not media.controls.has(key) and key not in ["door1","glass1","map","mount"]:return ""
 	return key
 
 func interact(view) -> void:
@@ -478,7 +558,16 @@ func operate(view) -> void:
 			if open[i]:audio.door(true)
 		"glass0","glass1":
 			var i:=int(focus[-1])
-			lowered[i]=not lowered[i]
+			var was_lowered:bool=lowered[i]
+			lowered[i]=not was_lowered and not cracked[i]
+			cracked[i]=was_lowered
+			audio.click()
+		"mount":
+			connect_phone()
+			audio.click()
+			view.hud.tell("Phone GPS connected")
+		"mute":
+			media.press("mute")
 			audio.click()
 		"map":
 			audio.click()
@@ -488,7 +577,8 @@ func operate(view) -> void:
 			if view.dealer and view.dealer.seated:view.hud.show_map()
 			elif view.automatic:view.manual()
 			elif view.destination:view.start_auto()
-			else:view.hud.show_map()
+			elif absf(view.speed)<.25 and view.safe_departure():view.boarded.emit()
+			else:view.hud.tell("Stop before changing destinations")
 		"horn":audio.horn()
 		"beams":cycle_lights(view,false)
 
@@ -502,6 +592,9 @@ func cycle_lights(view,send:=true) -> void:
 	if send and view.ride and view.ride.peer:view.ride.control("lights",level)
 
 func update(view,dt:float) -> void:
+	if media.listener!=view.listener_id:media.load_presets(view.listener_id)
+	if view.has_phone and not touch_display() and not mount:install_mount()
+	if phone:phone.update(view)
 	media.update(dt)
 	animate(dt)
 	cluster.update(view,dt)
@@ -509,14 +602,14 @@ func update(view,dt:float) -> void:
 	mirrors.update(view,dt)
 	focus="" if view.arrival or view.choosing or view.hud.map_open else available(view)
 	hint=action_text(view)
-	var mode:="MANUAL" if view.automatic else "AUTO" if view.destination else "MAP"
-	var door:="CLOSE" if open[0] else "DOOR"
+	var mode:="MANUAL" if view.automatic else "AUTO" if view.destination else "TRIP"
 	if view.dealer and view.dealer.seated:
-		mode="MAP"
+		mode="TRIP"
 	var lamp:="HIGH" if high_beams else "LOW" if lights else "OFF"
 	if labels[0].text!=lamp:labels[0].text=lamp
 	if labels[1].text!=mode:labels[1].text=mode
-	if labels[2].text!=door:labels[2].text=door
+	var aux:="MAP" if touch_display() else "MUTE" if media.setting else "SOUND"
+	if labels[2].text!=aux:labels[2].text=aux
 	labels[0].modulate=Cluster.HIGH if high_beams else Cluster.DIPPED if lights else Color.WHITE
 	labels[1].modulate=accent if view.automatic else Color.WHITE
-	labels[2].modulate=accent if door_open() else Color.WHITE
+	labels[2].modulate=accent if has_gps() else Color.WHITE

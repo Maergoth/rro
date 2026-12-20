@@ -54,13 +54,14 @@ func setup(floor_view) -> void:
 	UI.skin(seat_button,Color("211c19c9"),Color.TRANSPARENT,Color("453524"),16)
 	refresh(room.snapshot)
 
-static func _chair(view,table: String, booking: Dictionary,approaches:Array=[]) -> Dictionary:
+static func _chair(view,table: String, booking: Dictionary,approaches:Array=[],excluded:=-1) -> Dictionary:
 	# Favour a long sight line through the dining room, with a bonus for
 	# looking at the service aisle. Do not track staff after the first frame.
 	var best:=-INF
 	var selected:={}
 	var stations: Array=view.coworkers.stations.get("pass",[])+view.coworkers.stations.get("service-station",[])
 	for i in booking.entry.seats.size():
+		if i==excluded:continue
 		var seat: Dictionary=booking.entry.seats[i]
 		var anchor: Transform3D=booking.model.transform*Transform3D(view.library.facing(seat),view.library.hip(seat))
 		var front:=anchor.basis.z.normalized()
@@ -109,26 +110,38 @@ static func unseat(view,entry:Dictionary) -> void:
 # presence coordinates describe the entrance, not a second standing diner.
 static func seat_players(view,data:Dictionary) -> void:
 	var bookings:={}
+	var seat_numbers:={}
+	for worker in data.get("trainingTables",[]):
+		bookings[worker.characterId]=worker
 	for party in data.get("parties",[]):
-		if party.get("kind")=="player" and party.get("guestCharacterId"):
+		if party.has("guestSeats"):
+			for diner in party.guestSeats:
+				bookings[diner.characterId]=party
+				seat_numbers[diner.characterId]=int(diner.seat)
+		elif party.get("kind")=="player" and party.get("guestCharacterId"):
 			bookings[party.guestCharacterId]=party
 	var visit=data.get("visit")
 	for person in data.get("presences",[]):
 		var entry:Dictionary=view.actors[person.characterId]
-		if person.get("kind")!="guest":
+		if person.get("kind")!="guest" and not bookings.has(person.characterId):
 			unseat(view,entry)
 			continue
 		var party:Dictionary=bookings.get(person.characterId,{})
 		var table:="" if party.get("state")=="waiting" else str(party.get("tableObjectId",""))
-		if visit and (visit.get("partyId")==party.get("id") or (is_instance_valid(view.guest_view) and view.guest_view.room.local_id==person.characterId)):
-			table="" if visit.stage in ["seating","paid","closed"] else str(visit.get("tableObjectId",""))
+		if visit and person.get("kind")=="guest" and (visit.get("partyId")==party.get("id") or (is_instance_valid(view.guest_view) and view.guest_view.room.local_id==person.characterId)):
+			table="" if visit.stage in ["seating","paid","closed"] else str(party.get("tableObjectId",visit.get("tableObjectId","")))
 		if person.get("awayFromTable",false):table=""
 		var booking:Dictionary=view.diners.tables.get(table,{})
 		if entry.has("seat") and (table!=entry.seat.table or not is_instance_valid(entry.seat.model) or entry.seat.model!=booking.get("model")):
 			unseat(view,entry)
 		if booking.is_empty() or not is_instance_valid(booking.model):continue
 		if not entry.has("seat"):
-			var selected:=_chair(view,table,booking,data.get("layout",{}).get("interactionPoints",{}).get(table,[]))
+			var points:Array=data.get("layout",{}).get("interactionPoints",{}).get(table,[])
+			var selected:=_chair(view,table,booking,points)
+			# Reserve the same chair for the host even when absent, walking,
+			# or announced later in the presence list.
+			if seat_numbers.get(person.characterId,1)==2 and selected:
+				selected=_chair(view,table,booking,points,int(selected.seat))
 			if selected.is_empty():continue
 			entry.seat=selected
 			selected.actor=entry.actor
@@ -336,10 +349,10 @@ func hide_floor_markers() -> void:
 	# diners waiting in line and the inspector remain in the room.
 	for g in view.diners.guests.values():
 		if g.special:
-			g.call_label.hide()
-			g.stem.hide()
+			g.sign.hide()
+			if g.has("stem"):g.stem.hide()
 	if view.diners.inspector:
-		view.diners.inspector.call_label.hide()
+		view.diners.inspector.sign.hide()
 		view.diners.inspector.stem.hide()
 
 func camera() -> void:

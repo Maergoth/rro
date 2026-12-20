@@ -252,6 +252,8 @@ func _input(event: InputEvent) -> void:
 		close()
 
 func _process(delta: float) -> void:
+	if visible and section=="Display" and rows.has("frame_gen") and Video.generation.paused and Video.values.frame_gen and rows.frame_gen.value.text!="Paused":
+		refresh()
 	if visible and section=="Quality" and presets["Ultra RT"].visible!=Video.hardware_rt:
 		refresh()
 		if not Video.hardware_rt:hint.text="Hardware ray tracing is unavailable. The affected settings now use Ultra quality."
@@ -280,6 +282,8 @@ func explain(key: String) -> void:
 		hint.text="Choose Vulkan for AMD FSR or OpenGL for compatibility. Switching requires a restart."
 	elif key in ["aa","scale"] and Video.temporal():
 		hint.text = "Change %s under Display to control resolution and antialiasing."%("DLSS" if Video.dlss_enabled() else "FSR")
+	elif key=="frame_gen" and Video.generation.paused and Video.values.frame_gen:
+		hint.text="Frame generation paused after repeated display resets. DLSS is still on. Switch frame generation off and on to retry."
 	elif key=="frame_gen" and not Video.dlss_enabled():
 		hint.text = "Choose DLAA or a DLSS quality level to enable frame generation."
 	elif key=="sharpness" and not Video.fsr_enabled():
@@ -355,6 +359,7 @@ func refresh() -> void:
 			row.value.text = "%s  ·  %d%%"%[tech,roundi(ratio*100)] if key=="scale" else ("DLAA" if Video.values.dlss==1 else tech)
 			continue
 		match key:
+			"frame_gen":row.value.text="Paused" if Video.generation.paused and Video.values.frame_gen else INFO[key][1][int(Video.values.frame_gen)]
 			"renderer":row.value.text = renderer_label(pending_renderer)+("  ·  Restart" if pending_renderer!=Video.current_renderer else "")
 			"size":
 				var dims := DisplayServer.screen_get_size(get_window().current_screen) if locked else get_window().size
@@ -392,6 +397,7 @@ func change(key: String,direction: int) -> void:
 		Video.window_size = value
 	else:
 		Video.values[key] = value
+		if key=="frame_gen":Video.generation.paused=false
 		if key=="dlss" and Video.dlss_enabled():Video.values.fsr=0
 		if key=="fsr" and Video.fsr_enabled():Video.values.dlss=0
 		if not Video.dlss_enabled():Video.values.frame_gen=false

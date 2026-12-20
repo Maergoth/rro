@@ -41,12 +41,10 @@ func arrive() -> void:
 	game.api.post_json("/v1/commute",{"action":"start","originId":"car-shop","regionId":region},entered)
 
 func entered(ok:bool,data:Dictionary,_code:int) -> void:
-	pending=false
 	if not ok or data.origin.kind!="dealer":
+		pending=false
 		message("Motor Row",data.get("error",{}).get("message","Couldn’t open the dealership."),arrive)
 		return
-	status.queue_free()
-	status=null
 	var profile:Dictionary=game.bootstrap.character
 	var choices:Array=profile.startingCar.choices
 	var picking:bool=profile.startingCar.pending
@@ -54,9 +52,14 @@ func entered(ok:bool,data:Dictionary,_code:int) -> void:
 	data.parking={"kind":"street","x":curb.x,"z":curb.y,"yaw":-PI*.5}
 	if picking:data.vehicle="bike" # An unclaimed bike can only be inspected at the curb.
 	if profile.appearance.get("creator"):data.character_look=profile.appearance.creator
-	street=Street.new()
-	add_child(street)
-	street.setup(data)
+	var lot:=Street.new()
+	add_child(lot)
+	if not await lot.load_download(data):return
+	if not is_inside_tree():return
+	street=lot
+	pending=false
+	status.queue_free()
+	status=null
 	var d:=street.dealer
 	d.welcome(choices,int(game.character_draft.wallet.cashCents))
 	street.moved.connect(stream)
@@ -125,6 +128,8 @@ func move_in(intent:Dictionary) -> void:
 	intent.revision=game.bootstrap.character.draftRevision
 	game.api.post_json("/v1/character/starting-home",intent,func(ok:bool,result:Dictionary,_code:int):
 		if ok:
+			# The curb at Motor Row was only the starting point for this move.
+			game.force_residence=true
 			game.entering_career=true
 			game.load_bootstrap()
 			return

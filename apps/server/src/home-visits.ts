@@ -2,9 +2,11 @@ import {randomBytes} from "node:crypto";
 import {homeSnapshot} from "./home-snapshot.js";
 import {characterLook} from "./character-look.js";
 import {newId,transaction} from "./database.js";
-import {furnishings,homeFloors,storageLimit,type HomeLayout} from "./home-layout.js";
+import {streetAddress} from "./district-lots.js";
+import {furnishings,homeFloors,readHomePlan,storageLimit} from "./home-layout.js";
 import {changeHousing,ensureResidence,homeModel,housing,rearrangeHome} from "./housing.js";
 import {useWardrobe} from "./home-wardrobe.js";
+import {Parlor} from "./parlor.js";
 import {assertCanShop,styleShop} from "./style-shop.js";
 import {ApiError,type Database} from "./types.js";
 
@@ -28,13 +30,14 @@ function friendCode(db:Database,id:string){
 
 export function accessibleHomes(db:Database,id:string,now=Date.now()){
   return db.prepare(`SELECT a.owner_id,c.name AS owner_name,h.listing_id,h.region_id,r.name AS region_name,
-      a.invite_until,a.can_move,s.site_id
+      a.invite_until,a.can_move,s.site_id,s.lot
     FROM home_access a JOIN characters c ON c.id=a.owner_id JOIN player_housing h ON h.character_id=a.owner_id
     JOIN regions r ON r.id=h.region_id LEFT JOIN residential_sites s ON s.character_id=h.character_id
     WHERE a.visitor_id=? AND (a.invite_until IS NULL OR a.invite_until>?)
     ORDER BY a.invite_until DESC,c.name,a.owner_id`).all(id,now).map(row=>({
       ownerId:String(row.owner_id),ownerName:String(row.owner_name),name:homeModel(String(row.listing_id)).name,
       regionId:String(row.region_id),regionName:String(row.region_name),siteId:String(row.site_id??""),canMove:Boolean(row.can_move),
+      address:row.lot==null?"":streetAddress(Number(row.lot)),
       access:row.invite_until===null?"key" as const:"invite" as const,expiresAt:row.invite_until
     }));
 }
@@ -87,7 +90,10 @@ function grant(db:Database,id:string,body:Body,now:number){
     :contacts(db,id,now).find(c=>c.id===body.friendId);
   if(!friend||friend.id===id)throw new ApiError(404,"Choose a friend or check their code.");
   const guest=String(friend.id);
-  if(access==="none")return revoke(db,id,guest);
+  if(access==="none"){
+    Parlor.checkHomeEdit(db,id,id,guest);
+    return revoke(db,id,guest);
+  }
   // Switching a current visitor to a one-time pass lets them finish this
   // visit. Changing rearrange rights must not issue an extra admission.
   const until=access==="key"?null:currentPresence(db,guest,now)===id?0:now+invitationMs;
@@ -103,7 +109,8 @@ function arrival(db:Database,owner:string,width:number,height:number){
   const occupied=(x:number,y:number)=>people.some(p=>Math.hypot(Number(p.x)-x-.5,Number(p.y)-y-.5)<1.35);
   const x0=Math.floor(width/2),y0=height-1;
   if(!occupied(x0,y0))return [x0+.5,y0+.5] as const;
-  const plan:HomeLayout=JSON.parse(String(db.prepare("SELECT layout_json FROM player_housing WHERE character_id=?").get(owner)!.layout_json));
+  const saved=db.prepare("SELECT layout_json,tenure FROM player_housing WHERE character_id=?").get(owner)!;
+  const plan=readHomePlan(String(saved.layout_json),saved.tenure);
   const blocked=new Set<number>(),cuts=new Set<number>();
   if(plan.stairs){
     const s=plan.stairs;
@@ -113,9 +120,10 @@ function arrival(db:Database,owner:string,width:number,height:number){
     cuts.add(2*(w.y*width+w.x)+Number(w.edge==="south"));
   for(const obj of plan.objects){
     const def=furnishings.find(f=>f.id===obj.definitionId)!;
-    for(let dx=0;dx<(obj.rotation%180?def.height:def.width);dx++)
-      for(let dy=0;dy<(obj.rotation%180?def.width:def.height);dy++)
-        blocked.add((obj.y+dy)*width+obj.x+dx);
+    if(def.carpet)continue;
+    for(let x=Math.floor(obj.x);x<obj.x+(obj.rotation%180?def.height:def.width);x++)
+      for(let y=Math.floor(obj.y);y<obj.y+(obj.rotation%180?def.width:def.height);y++)
+        blocked.add(y*width+x);
   }
   const queue=new Set([y0*width+x0]);
   for(const pos of queue){
@@ -151,14 +159,22 @@ function enter(db:Database,id:string,owner:string,session:string,width:number,he
   const appearance=characterLook(profile,styleShop(db,id,String(profile.active_role_id),false).equipped);
   const visitId=newId("visit");
   if(prior)leaveHome(db,id);
-  const [x,y]=arrival(db,owner,width,height);
+  // Do not re-enter moved buildings or resume into someone else's avatar.
+  // Entering from the street clears this marker, so ordinary visits still
+  // start at the front door. Permissions are always checked above.
+  const saved=db.prepare(`SELECT d.x,d.z,d.yaw,d.floor FROM district_returns d
+    JOIN residential_sites s ON s.site_id=d.site_id JOIN player_housing h ON h.character_id=s.character_id
+    WHERE d.kind='home' AND d.character_id=? AND s.character_id=? AND h.version=d.version AND NOT EXISTS (
+      SELECT 1 FROM home_visitors v WHERE v.owner_id=s.character_id AND v.floor=d.floor AND
+        abs(v.x-d.x)<1 AND abs(v.y-d.z)<1)`).get(id,owner);
+  const [x,y]=saved?[Number(saved.x),Number(saved.z)]:arrival(db,owner,width,height);
   // Floor count never changes within a visit. Keep it with the temporary
   // pose so movement updates do not parse the floor plan five times a second.
   const levels=db.prepare("SELECT 1+coalesce(json_array_length(layout_json,'$.upperFloors'),0) AS n FROM player_housing WHERE character_id=?").get(owner)!;
   db.prepare(`INSERT INTO home_visitors
-    (character_id,owner_id,session_id,visit_id,expires_at,x,y,yaw,display_name,appearance,floor_count)
-    VALUES(?,?,?,?,?,?,?,0,?,?,?)`)
-    .run(id,owner,session,visitId,now+presenceMs,x,y,profile.name!,JSON.stringify(appearance),levels.n!);
+    (character_id,owner_id,session_id,visit_id,expires_at,x,y,yaw,display_name,appearance,floor_count,floor)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`)
+    .run(id,owner,session,visitId,now+presenceMs,x,y,saved?.yaw??0,profile.name!,JSON.stringify(appearance),levels.n!,saved?.floor??0);
   return visitId;
 }
 
@@ -189,15 +205,16 @@ function presence(db:Database,owner:string,readOnly:boolean){
 }
 
 function visitorView(db:Database,owner:string){
-  const row=db.prepare(`SELECT h.listing_id,h.region_id,h.layout_json,h.version,r.name,s.site_id,s.area FROM player_housing h
+  const row=db.prepare(`SELECT h.listing_id,h.region_id,h.layout_json,h.tenure,h.version,r.name,s.site_id,s.area,s.lot FROM player_housing h
     JOIN regions r ON r.id=h.region_id LEFT JOIN residential_sites s ON s.character_id=h.character_id
     WHERE h.character_id=?`).get(owner)!;
   const model=homeModel(String(row.listing_id));
   const {id,name,width,height,objectLimit,bonusSlots}=model;
-  const layout:HomeLayout=JSON.parse(String(row.layout_json));
+  const layout=readHomePlan(String(row.layout_json),row.tenure);
   return {version:row.version,regionId:row.region_id,home:{id,name,width,height,objectLimit,bonusSlots,listingId:id,
       ...("parents" in model?{parents:model.parents}:{}),
-      regionId:row.region_id,regionName:row.name,siteId:row.site_id,area:row.area,tenure:"visit",layout,floorCount:homeFloors(layout).length},
+      regionId:row.region_id,regionName:row.name,siteId:row.site_id,address:row.lot==null?"":streetAddress(Number(row.lot)),
+      area:row.area,tenure:"visit",layout,floorCount:homeFloors(layout).length},
     preview:false,furniture:furnishings,storageLimit,inventory:[],history:[],notice:"",bonuses:{},cashCents:0,listings:[]};
 }
 
@@ -214,16 +231,19 @@ export function homeVisit(db:Database,id:string,session:string,body:Body,now=Dat
   });
   if(typeof owner!=="string"||!owner)throw new ApiError(400,"Choose a home to visit.");
   if(action==="decline" && id!==owner)return transaction(db,()=>{
+    Parlor.checkHomeEdit(db,id,owner);
     revoke(db,owner,id);
     return visitDirectory(db,id,now);
   });
   if(action==="leave"){
+    Parlor.checkHomeEdit(db,id,owner);
     if(typeof body.visitId==="string")db.prepare(`DELETE FROM home_visitors
       WHERE owner_id=? AND character_id=? AND session_id=? AND visit_id=?`).run(owner,id,session,body.visitId);
     return {ok:true};
   }
   if(action!=="enter"&&action!=="sync"&&action!=="save"&&action!=="wardrobe")throw new ApiError(400,"Choose a visit action.");
   const perform=()=>{
+    if(action==="enter")Parlor.checkHomeEdit(db,id);
     if(action==="enter"&&owner===id)ensureResidence(db,id,now);
     const room=db.prepare(`SELECT h.version,h.listing_id,h.region_id,a.invite_until,a.can_move FROM player_housing h
       LEFT JOIN home_access a ON h.character_id=a.owner_id AND a.visitor_id=?

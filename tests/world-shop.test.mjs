@@ -19,7 +19,8 @@ import {auctionWindow,worldDate} from "../dist/server/calendar.js";
 const reg=loadContent(),hour=3600000;
 const spring=Date.parse("2027-03-14T05:00:00Z"),fall=Date.parse("2027-11-07T05:00:00Z");
 function unlock(db,who) {
-  db.prepare("INSERT INTO action_progress(character_id,node,xp,spent) VALUES(?,'cook/fundamentals',100,1)").run(who.characterId);
+  db.prepare("INSERT INTO action_progress(character_id,node,xp,spent) VALUES(?,'cook/fundamentals',200,2)").run(who.characterId);
+  db.prepare("INSERT INTO action_perks VALUES(?,'cook-fundamental-2',2)").run(who.characterId);
 }
 function player(db,n=1) {
   const user=signup(db,reg,{username:"buyer_"+n,email:"shop"+n+"@example.invalid",displayName:"Buyer "+n,password:"BlueDiner1902!"});
@@ -276,6 +277,7 @@ test("upgrading carries forward live daily bids, preserves older receipts and se
   for(const who of [a,b,c])enter.run(day,who.id,who.characterId,price,spring+hour,"pending");
   // A legacy bidder below the new minimum level can still receive a prior bid.
   db.prepare("DELETE FROM action_progress WHERE character_id=?").run(a.characterId);
+  db.prepare("DELETE FROM action_perks WHERE character_id=?").run(a.characterId);
   for(let attempt=0;attempt<2;attempt++){
     db.close();db=createDatabase(path,reg);
     const active=worldShop(db,reg,a);
@@ -343,11 +345,13 @@ test("HTTP bids use the authenticated character and reveal only that account's b
   await request(null,payload,401);
   await request(buyer,payload,409);
   for(const {account} of [buyer,other]){
+    db.prepare("DELETE FROM action_perks WHERE character_id=?").run(account.characterId);
     train(db,reg,account.characterId,{starter:true,points:1,strengths:["dexterity","dexterity","luck","stamina","intellect"],
       skills:["cook-fundamental-1"]});
     buyStartingCar(db,reg,account.characterId,{bike:true});
   }
   db.prepare("UPDATE action_progress SET xp=99,spent=0 WHERE character_id=?").run(other.account.characterId);
+  db.prepare("INSERT INTO action_perks VALUES(?,'cook-fundamental-2',1)").run(buyer.account.characterId);
   const preview=await request(other);
   assert.equal(preview.item.id,daily.item.id);
   assert.equal(preview.levelRequired,2);

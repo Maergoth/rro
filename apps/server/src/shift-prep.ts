@@ -1,4 +1,5 @@
 import {prepareOnce} from "./statements.js";
+import {trading} from "./service-bonus.js";
 import {worldDate} from "./calendar.js";
 import {transaction} from "./database.js";
 import {ApiError,type Database} from "./types.js";
@@ -87,6 +88,7 @@ export function storeDoor(db:Database,shift:string,locked:unknown){
     db.prepare(`UPDATE service_shifts SET door_locked=?,version=version+1,
       seating_limit=CASE WHEN ?=0 AND seating_limit=0 THEN 8 ELSE seating_limit END WHERE id=?`)
       .run(Number(locked),Number(locked),shift);
+    trading(db,shift,!locked);
     // People waiting outside never acquired a seat or spent regional
     // demand. Send them on their way instead of admitting a burst on unlock.
     if(locked)db.prepare("DELETE FROM opening_line WHERE shift_id=? AND admitted_at IS NULL").run(shift);

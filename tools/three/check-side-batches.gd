@@ -18,8 +18,9 @@ var snapshot:={"version":1,"serverTime":56000,"kitchen":{
 func _initialize() -> void:
 	run.call_deferred()
 
-func rail(kind:String,appliance:String) -> Panel:
+func rail(kind:String,appliance:String,worker:="") -> Panel:
 	var panel:=Batches.new()
+	panel.worker=worker
 	panel.size=Vector2(248,798) if kind=="start" else Vector2(380,700)
 	root.add_child(panel)
 	panel.setup(kind,appliance)
@@ -157,6 +158,35 @@ func run() -> void:
 	await mix_cold(prep)
 	prep.refresh(snapshot,true)
 	assert(prep.choices.all(func(b):return b.disabled))
+	# The live client waits for a bench reservation before starting the
+	# actual bowl. Leaving it transfers relief exactly once.
+	var station:=rail("prep","bench","Alex")
+	station.choices[1].pressed.emit()
+	assert(sent.pop_front()=={"action":"begin","applianceId":"bench","sideId":"slaw","count":2})
+	assert(station.bowl==null)
+	line.sidePans.append(pan.merged({"id":"mixA","sideId":"slaw","state":"cooking","applianceId":"bench",
+		"mixing":true,"amount":2,"workerId":"Alex","hot":false},true))
+	snapshot.version+=1
+	station.refresh(snapshot)
+	assert(station.bowl!=null and station.mixing_id=="mixA")
+	station.leave_bowl()
+	station.leave_bowl()
+	assert(sent.pop_front()=={"action":"relief","id":"mixA"} and sent.is_empty())
+	line.sidePans.pop_back()
+	var pickup:=rail("start","range","Alex")
+	var well:=rail("store","well","Alex")
+	assert(well.choices.is_empty() and pickup.choices[0].text=="Carry")
+	pickup.choices[0].pressed.emit()
+	assert(sent.pop_front()=={"action":"pickup","id":"sideA"})
+	pan.carrier="Alex"
+	snapshot.version+=1
+	pickup.refresh(snapshot)
+	well.refresh(snapshot)
+	assert(pickup.choices[0].text=="Return" and well.choices[0].text=="Store")
+	assert(rail("store","well","Ivan").choices.is_empty())
+	well.choices[0].pressed.emit()
+	assert(sent.pop_front()=={"action":"store","id":"sideA","applianceId":"well"})
+	pan.erase("carrier")
 	var store:=rail("store","well")
 	assert(store.choices.size()==1 and not store.choices[0].disabled)
 	store.choices[0].pressed.emit()

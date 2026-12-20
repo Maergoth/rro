@@ -11,13 +11,15 @@ import {createDatabase} from "../../dist/server/database.js";
 import {LiveService} from "../../dist/server/live-service.js";
 import {npcSeating} from "../../dist/server/npc-seating.js";
 import {PREP_MS} from "../../dist/server/shift-prep.js";
+import {drinkProbe} from "./dinner-drinks.mjs";
+import {approachVisitors} from "../../dist/server/dining-visit.js";
 
 const args=process.argv.slice(2),settle=args.includes("--settle");
 const role=args.includes("--cook")?"cook":"server";
-const [venue="chesapeake",duration="90",seedText="42"]=args.filter(arg=>arg!=="--settle" && arg!=="--cook");
+const [venue="chesapeake",duration="90",seedText="42"]=args.filter(arg=>!["--settle","--cook","--drinks"].includes(arg));
 const minutes=Number(duration),seed=Number(seedText);
 if(!["harbor","chesapeake"].includes(venue)||!Number.isSafeInteger(minutes)||minutes<1||!Number.isSafeInteger(seed))
-  throw Error("Usage: node tools/three/npc-throughput.mjs [harbor|chesapeake] [minutes] [seed] [--settle] [--cook]");
+  throw Error("Usage: node tools/three/npc-throughput.mjs [harbor|chesapeake] [minutes] [seed] [--settle] [--cook] [--drinks]");
 const house=venue==="harbor"?"rr-harbor-light":"rr-harbor-light-2";
 
 // Party/worker IDs are hashed for some decisions. Service also samples
@@ -57,6 +59,9 @@ try{
   let {layout}=live.snapshot(shift);
   const mode=db.prepare("SELECT service_mode FROM service_shifts WHERE id=?");
   const slides=db.prepare("SELECT object_id id,x,y FROM active_table_slides WHERE restaurant_id=? ORDER BY object_id");
+  // A production tick defers its broadcast to the next event-loop turn.
+  // Drain it synchronously in this virtual-clock loop or the crew never move.
+  live.scheduleFrame=()=>{};
   live.emitSnapshot=()=>{
     // Joining tables can change both collision and the approach to a table.
     if(JSON.stringify(slides.all(house))!==JSON.stringify(layout.tableSlides)){
@@ -64,7 +69,9 @@ try{
       return;
     }
     const people=live.people(shift),now=Date.now();
-    live.paths.update(shift,layout,live.liveDutySlots(shift,layout.furnitureEffects),people,now,{
+    const duty=live.liveDutySlots(shift,layout.furnitureEffects);
+    if(args.includes("--drinks"))approachVisitors(db,shift,duty,layout,live.calls.active(shift,now));
+    live.paths.update(shift,layout,duty,people,now,{
       mode:mode.get(shift).service_mode,requests:live.crewRequests.routes(shift,people,now)
     });
   };
@@ -116,13 +123,18 @@ try{
       id=>live.coworkers.carrying(shift,id));
     console.log(JSON.stringify({venue,seed,role,minute,target,paused,...counts,...seats,foodTrays,p90FoodSec,...reviews,refusedItems,refused,stages}));
   };
+  const drinks=args.includes("--drinks")?drinkProbe(db,reg,live,shift,house):null;
   for(let elapsed=1000-PREP_MS;elapsed<=minutes*60000;elapsed+=1000){
     mock.timers.tick(1000);
     if(elapsed%30000===0)live.heartbeat(account,shift);
     live.tick();
+    if(live.queuedFrames.delete(shift))live.emitSnapshot(shift);
+    drinks?.sample(elapsed);
     if(elapsed>0&&(elapsed%900000===0||elapsed===minutes*60000))report(elapsed/60000);
   }
+  if(drinks)console.log(JSON.stringify({venue,seed,minute:minutes,drinks:drinks.report()}));
   if(settle){
+    drinks?.leave();
     // Last employee clocks out now. Unpaid tables leave and relief handles
     // cleanup. The live report above excludes these forced departures.
     live.leave(account,shift);

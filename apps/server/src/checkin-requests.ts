@@ -9,6 +9,7 @@ import {returnSetting} from "./dishware.js";
 import {addCovers} from "./cleanup.js";
 import {canUsePos} from "./pos.js";
 import type {ContentRegistry} from "./content.js";
+import {trayContents} from "./service-pass.js";
 
 export function requestInfo(partyId:string,row:Record<string,unknown>){
   return {partyId,tableLabel:row.table_label,kind:row.kind,seat:row.seat,dish:row.dish,creditCents:row.credit_cents};
@@ -53,6 +54,56 @@ export function requestAtTable(db:Database,shift:string,party:string,worker:stri
 }
 
 type Staff={character_id:string,service_shift_id:string};
+
+// Restrict the pass to real place settings that are still in service. This
+// is read only when someone opens Recook or confirms a specific plate.
+function platesAtTable(db:Database,shift:string,party?:string){
+  const rows=db.prepare(`SELECT p.id,p.table_label,s.id AS delivery,s.context_json,d.setting_id
+    FROM shift_dishware d JOIN parties p ON p.id=d.party_id
+    JOIN service_tasks s ON s.id=substr(d.setting_id,1,instr(d.setting_id,'/')-1) AND s.party_id=p.id
+    WHERE d.shift_id=? AND d.location='table' AND d.setting_id IS NOT NULL AND p.departed_at IS NULL
+      AND p.unbussed_covers>0 AND p.state NOT IN ('departed','walked-out') AND s.state='completed'
+      AND s.activity_id='server-delivery-seat-match' ${party?"AND p.id=?":""}
+      AND NOT EXISTS(SELECT 1 FROM checkin_requests q WHERE q.party_id=p.id AND q.delivery_id=s.id)
+      AND NOT EXISTS(SELECT 1 FROM service_tasks t WHERE t.party_id=p.id AND
+        (t.activity_id='server-split-payment' OR (t.state IN ('open','claimed') AND t.context_json->>'reorderStage' IS NOT NULL)))
+    GROUP BY d.setting_id ORDER BY p.table_label,s.completed_at DESC`).all(shift,...(party?[party]:[]));
+  return rows.flatMap(row=>{
+    const context=JSON.parse(String(row.context_json));
+    if(context.recook || context.drinkOnly || context.guestChallenge || context.spilled || context.practice)return [];
+    const plate=Number(String(row.setting_id).split("/")[1]);
+    if(!plate || context.returnedIndices?.includes(plate))return [];
+    const meal=trayContents(context).meals[plate-1];
+    if(!meal)return [];
+    const dish=recipeItem(meal.slot,context.board);
+    const seat=Number(context.seatPlan?.targets?.[plate-1]??plate);
+    const side=context.seatPlan?.sides?.[plate-1] || (plate===2?context.secondSide:null) || context.orderSide || "";
+    return [{partyId:String(row.id),table:String(row.table_label),deliveryId:String(row.delivery),
+      seat,plate,label:dish?.label??meal.id,side,meal,context}];
+  });
+}
+
+export function passRecooks(db:Database,shift:string,restaurant:string,payload:Record<string,unknown>,refire:(c:Record<string,unknown>)=>void){
+  if(payload.deliveryId===undefined){
+    return {passId:payload.objectId,recookChoices:platesAtTable(db,shift).map(({meal,context,...row})=>row)};
+  }
+  return transaction(db,()=>{
+    const party=String(payload.partyId??"");
+    if(!party || !["spill","quality"].includes(String(payload.reason)))throw new ApiError(400,"Choose a table and a reason.");
+    const row=platesAtTable(db,shift,party).find(r=>r.deliveryId===payload.deliveryId && r.seat===payload.seat && r.plate===payload.plate);
+    if(!row)throw new ApiError(409,"This plate was cleared or already has a replacement.");
+    const {context:c,meal,plate,seat,deliveryId}=row;
+    if(meal.course==="main" && !canReplace(db,restaurant,shift,c.menuId,c.board))
+      throw new ApiError(409,"Sold out. Offer a substitution or remove the item from the bill.");
+    if(!returnSetting(db,shift,party,deliveryId,plate))throw new ApiError(409,"This plate has been cleared.");
+    db.prepare("UPDATE parties SET unbussed_covers=unbussed_covers-1 WHERE id=?").run(party);
+    addCovers(db,shift,1);
+    db.prepare(`UPDATE service_tasks SET context_json=json_set(context_json,'$.returnedIndices',json(?),
+      '$.returnReasons.'||?,?) WHERE id=?`).run(JSON.stringify([...(c.returnedIndices??[]),plate]),String(plate),String(payload.reason),deliveryId);
+    refire({...c,requestSeat:seat,requestPlate:plate,orderSide:row.side,servingDetails:meal});
+    return {resolved:"recook",message:row.table+" · Seat "+seat+" · "+row.label+" sent for recook. No extra charge."};
+  });
+}
 export function resolveRequest(db:Database,registry:ContentRegistry,layout:Record<string,unknown>,worker:Staff,
     payload:Record<string,unknown>,at:number,refire:(context:Record<string,unknown>)=>void){
   return transaction(db,()=>{

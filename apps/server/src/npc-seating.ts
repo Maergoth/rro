@@ -6,8 +6,8 @@ import {restaurantMenu} from "./menu.js";
 import type {Database} from "./types.js";
 
 const quarter=15*60_000;
-// One bartender slot per working well at opening, four pickup spots
-// each. A single delayed recipe should not close the door on its own.
+// Throttle at half a rail of overdue drinks per working bartender.
+// A single delayed recipe should not close the door on its own.
 // Use the glasses' real deadlines. Exclude canceled orders and trays
 // already on their way, even before the next cleanup pass.
 const backedUpBar=prepareOnce(`SELECT count(*) FROM bar_glasses g

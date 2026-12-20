@@ -28,6 +28,7 @@ func setup(host) -> void:
 
 func _can_order(course:String) -> bool:
 	if not available or pending or not visit.get("takingOrder",false):return false
+	if visit.has("seat"):return visit.stage==course or (course=="drink" and visit.stage=="refill")
 	return visit.stage==course or (course=="drink" and visit.stage in ["starter","main","refill","dessert","check"])
 
 func _title(course:String) -> String:
@@ -316,6 +317,7 @@ func _actions(foot:Control) -> void:
 	elif stage=="starter":
 		_button(foot,"Skip to entrées",_send.bind({"skip":true})).name="SkipStarter"
 	elif stage=="main" or stage=="dessert" or stage=="check":
+		if stage=="dessert" and visit.has("seat"):_button(foot,"No dessert",_send.bind({"skip":true}))
 		_button(foot,"Ask for the check",_send.bind({"course":"check"}),stage=="check").name="AskCheck"
 	elif stage=="eating":
 		_button(foot,"Call for a refill",_send.bind({"course":"refill"})).name="CallRefill"
@@ -327,7 +329,7 @@ func _draw_page(keep_scroll:=false) -> void:
 	var before:=scroll.scroll_vertical if keep_scroll and is_instance_valid(scroll) else 0
 	super._draw_page(keep_scroll)
 	var right:VBoxContainer=sheets[1]
-	var meta:="PARTY OF %d"%visit.size
+	var meta:="SEAT %d   /   PARTY OF %d"%[visit.seat,visit.size] if visit.has("seat") else "PARTY OF %d"%visit.size
 	if visit.stage!="seating":meta=str(visit.tableLabel).to_upper()+"     /     "+meta
 	_text(right,meta,17,RUST,CENTER,780)
 	_rule(right)

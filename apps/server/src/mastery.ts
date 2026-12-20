@@ -1,4 +1,4 @@
-import {LEVEL_FROM_ACTIONS,SKILL_POINT_XP,transaction} from "./database.js";
+import {SKILL_POINT_XP,transaction} from "./database.js";
 import {prepareOnce} from "./statements.js";
 import type {ContentRegistry} from "./content.js";
 import {ApiError,type Database,type RoleDefinition} from "./types.js";
@@ -41,8 +41,20 @@ export function ranks(db:Database,id:string){
   return result;
 }
 export function characterLevel(db:Database,id:string):number {
-  return Number(db.prepare(`SELECT ${LEVEL_FROM_ACTIONS} AS level FROM action_progress WHERE character_id=?`).get(id)!.level);
+  return Number(db.prepare("SELECT level FROM characters WHERE id=?").get(id)!.level);
 }
+export const MAX_SKILL_RANK=3;
+export function catalogSkills(reg:ContentRegistry){
+  const unique=new Set<string>();
+  for(const role of reg.content.roles){
+    for(const skill of role.skills)unique.add(skill.id);
+    for(const branch of roleTrees(role)){
+      for(const p of abilities[role.id+"/"+branch.id]??[])unique.add(p.id);
+    }
+  }
+  return [...unique];
+}
+export function maxLevel(reg:ContentRegistry){return catalogSkills(reg).length*MAX_SKILL_RANK;}
 // Several recipe steps contribute to a single completed glass. Only the
 // committed handoff pays XP, even when a player retries the same pour.
 const barTasks:Record<string,string>={
@@ -61,10 +73,10 @@ export function skillWeb(db:Database,reg:ContentRegistry,id:string){
     const actions=role.id==="bartender"?[barTasks[branch.id]!]:ids.map(a=>reg.activityById.get(a)?.label);
     const skills=role.skills.filter(s=>s.branch===branch.id).map(s=>{
       const rank=learned.get(s.id)??0;
-      const text=s.rankDescriptions?.[Math.min(rank,2)] ?? s.description;
+      const text=s.rankDescriptions?.[Math.min(rank,MAX_SKILL_RANK-1)] ?? s.description;
       const hint=s.id==="cook-stations-4"?" Also improves pan sensing, up to rank 3.":"";
-      const prefix=s.rankDescriptions ? (rank===3?"At max rank. ":"Rank "+(rank+1)+" · ") : "Per rank · ";
-      const current=rank>0 && rank<3 && s.rankDescriptions?.[rank-1];
+      const prefix=s.rankDescriptions ? (rank===MAX_SKILL_RANK?"At max rank. ":"Rank "+(rank+1)+" · ") : "Per rank · ";
+      const current=rank>0 && rank<MAX_SKILL_RANK && s.rankDescriptions?.[rank-1];
       return {id:s.id,label:s.label,effect:prefix+text+hint,...(current?{currentEffect:current+hint}:{})};
     });
     skills.unshift(...(abilities[key]??[]));
@@ -91,11 +103,15 @@ export function specialize(db:Database,reg:ContentRegistry,id:string,body:Record
     const node=skillWeb(db,reg,id).find(n=>n.key===body.node);
     const perk=node?.perks.find(p=>p.id===body.perk);
     if(!node||!perk)throw new ApiError(400,"Choose a specialization linked to that action.");
-    if(node.points<1||!perk.available||perk.level>=3||body.level!==perk.level)
+    if(!perk.available||perk.level>=MAX_SKILL_RANK||body.level!==perk.level)
       throw new ApiError(409,"Check points, path and rank before specializing.");
-    db.prepare("UPDATE action_progress SET spent=spent+1 WHERE character_id=? AND node=?").run(id,node.key);
+    if(node.points>0){
+      db.prepare("UPDATE action_progress SET spent=spent+1 WHERE character_id=? AND node=?").run(id,node.key);
+    }else if(body.useGeneral!==true || !db.prepare(`UPDATE characters SET skill_points=skill_points-1
+        WHERE id=? AND skill_points>0 AND EXISTS(SELECT 1 FROM starting_builds WHERE character_id=?)`).run(id,id).changes)
+      throw new ApiError(409,"Check points, path and rank before specializing.");
     db.prepare(`INSERT INTO action_perks VALUES(?,?,1) ON CONFLICT(character_id,perk) DO UPDATE SET ranks=ranks+1`).run(id,perk.id);
-    return {web:skillWeb(db,reg,id)};
+    return {web:skillWeb(db,reg,id),level:characterLevel(db,id),skillPoints:Number(db.prepare("SELECT skill_points FROM characters WHERE id=?").get(id)!.skill_points)};
   });
 }
 // One entry selects the primary, trigger, unit and magnitude. Each rank adds

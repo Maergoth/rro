@@ -1,25 +1,34 @@
 extends Control
-## Only the shooter runs the solver. Others interpolate ten balls until the
-## next player receives a settled table.
+## Stroke packets start the local solver. A settled packet reconciles a
+## close collision or pocket that resolved differently on another device.
 const Rack=preload("res://scripts/parlor_rack.gd")
 const Felt=preload("res://scripts/parlor_felt.gd")
 const UI=preload("res://scripts/atlas_ui.gd")
 const FRAME:=Rect2(0,0,1280,720)
+const FORMAT:=Rect2(826,9,94,36)
 const MODE:=Rect2(930,9,148,36)
 const RESET:=Rect2(1088,9,116,36)
 const RULES:=Rect2(1214,9,42,36)
 const NO:=Rect2(422,393,204,45)
 const YES:=Rect2(654,393,204,45)
 const AGAIN:=Rect2(538,393,204,45)
-const COLORS:=["fff7d9","f6b623","256bcf","ea4640","8553c8","f87928","2aaa68","9d3348","23283b","ffd158"]
+const COLORS:=["fff7d9","f6b623","256bcf","ea4640","8553c8","f87928","2aaa68","9d3348","23283b","ffd158",
+	"256bcf","ea4640","8553c8","f87928","2aaa68","9d3348"]
 const CREAM:=Color("fff1cd")
 const GOLD:=Color("ffc071")
 const MINT:=Color("87e4bd")
 const WARN:=Color("ff9886")
 const INK:=Color("0c212a")
 const TIME:=.16
-enum Dialog {NONE, RESTART, SWITCH, HOW}
+enum Dialog {NONE, RESTART, SWITCH, HOW, CHANGE}
 var table:=Rack.new()
+var names:=["You","Guest"]
+var stroke:Dictionary={}
+var stroke_start_ms:=0
+var shared_stroke:=false
+var wait_for_result:=false
+var replaying:=false
+var catch_up:=0
 var sound
 var seat:=-1
 var watching:=false:
@@ -75,6 +84,9 @@ func enable_audio() -> void:
 		players.append(player)
 
 func set_seat(player:int,read_only:bool,frame:Array) -> void:
+	wait_for_result=false
+	stroke.clear()
+	replaying=false
 	seat=player
 	dialog=Dialog.NONE
 	watching=true
@@ -135,6 +147,7 @@ func cancel() -> void:
 
 func restart(two:bool) -> void:
 	if watching:return
+	stroke.clear()
 	dialog=Dialog.NONE
 	table.rack(two)
 	axis=Vector2.RIGHT
@@ -142,8 +155,27 @@ func restart(two:bool) -> void:
 	cancel()
 
 func release() -> void:
-	if not watching and (pulling or charging):table.strike(axis,power)
+	if not watching and (pulling or charging) and power>=.035 and not axis.is_zero_approx():
+		var input:=[roundi(axis.angle()*10000.),roundi(power*1000.),roundi(table.p[0].x*8.),roundi(table.p[0].y*8.)]
+		stroke={"shot":input}
+		stroke_start_ms=Time.get_ticks_msec()
+		shared_stroke=false
+		if seat<0:stroke.before=pack_state()
+		wait_for_result=seat>=0
+		table.strike(Vector2.from_angle(input[0]/10000.),input[1]/1000.)
 	cancel()
+
+func play_replay(packet:Dictionary) -> void:
+	if not watching or not packet.get("before") or packet.get("shot",[]).size()!=4:return
+	ready_state=false
+	accept_state(packet.before)
+	if not ready_state or table.phase!=Rack.Phase.AIM:return
+	var input:Array=packet.shot
+	table.debt=0.
+	table.strike(Vector2.from_angle(input[0]/10000.),input[1]/1000.)
+	catch_up=clampi(floori(float(packet.elapsed)*.24),0,3000)
+	replaying=true
+	set_process(true)
 
 func aim(at:Vector2) -> void:
 	pointer=at
@@ -163,12 +195,18 @@ func press(at:Vector2) -> void:
 	grab_focus()
 	if dialog!=Dialog.NONE:
 		if dialog!=Dialog.HOW and YES.has_point(at):
+			if dialog==Dialog.CHANGE:table.eight=not table.eight
 			restart(not table.duo if dialog==Dialog.SWITCH else table.duo)
 		else:dialog=Dialog.NONE
 		return
 	if table.phase==Rack.Phase.ROLL:return
 	if RULES.has_point(at):
 		dialog=Dialog.HOW
+	elif seat<0 and FORMAT.has_point(at):
+		if not table.shots or table.phase==Rack.Phase.OVER:
+			table.eight=not table.eight
+			restart(table.duo)
+		else:dialog=Dialog.CHANGE
 	elif seat<0 and MODE.has_point(at):
 		if not table.shots or table.phase==Rack.Phase.OVER:restart(not table.duo)
 		else:dialog=Dialog.SWITCH
@@ -185,7 +223,7 @@ func press(at:Vector2) -> void:
 		pulling=true
 
 func _gui_input(event:InputEvent) -> void:
-	if watching or (seat>=0 and (table.turn!=seat or table.phase==Rack.Phase.OVER)):return
+	if watching or wait_for_result or (seat>=0 and (table.turn!=seat or table.phase==Rack.Phase.OVER)):return
 	if event is InputEventMouseMotion:
 		aim(event.position)
 	elif event is InputEventMouseButton:
@@ -218,6 +256,15 @@ func _gui_input(event:InputEvent) -> void:
 
 func _process(delta:float) -> void:
 	if watching:
+		if replaying:
+			var steps:=mini(catch_up,48)
+			catch_up-=steps
+			for i in steps:
+				if table.phase==Rack.Phase.ROLL:table.step()
+			table.advance(delta)
+			set_process(table.phase==Rack.Phase.ROLL)
+			queue_redraw()
+			return
 		if ready_state and clock<TIME:
 			clock+=delta
 			interpolate(minf(clock/TIME,1.))
@@ -234,20 +281,27 @@ func _process(delta:float) -> void:
 			if table.phase==Rack.Phase.AIM:axis=(table.p[table.target]-table.p[0]).normalized()
 	queue_redraw()
 
-# Version, game state, aim, cue placement, and ten (x,y,vx,vy) tuples.
-# No names, wall-clock times, physics replay or per-frame network updates.
+# Version, game state, aim, cue placement, positions, and solids seat in eight-ball.
 func pack_state() -> Array:
 	var packet:=[1,int(table.duo),table.turn,table.shots,table.phase,table.result,table.target,table.fouls[0],table.fouls[1],
 		roundi(axis.x*10000.),roundi(axis.y*10000.),roundi(power*1000.),roundi(preview.x*8.),roundi(preview.y*8.),int(pulling or charging),table.down]
-	for i in 10:
+	for i in table.p.size():
 		packet.append_array([roundi(table.p[i].x*8.),roundi(table.p[i].y*8.),roundi(table.v[i].x),roundi(table.v[i].y)])
+	if table.eight:packet.append(table.solids)
 	return packet
 
 func accept_state(state:Array) -> void:
-	if not watching or state.size()!=56:return
+	if not watching or state.size() not in [56,81]:return
 	for x in state:
 		if not (x is int or x is float) or not is_finite(float(x)) or absf(x)>20000.:return
-	if state[0]!=1 or state[2]<0 or state[2]>1 or state[4]<0 or state[4]>Rack.Phase.OVER or state[5]<0 or state[5]>Rack.Result.THREE or state[6]<1 or state[6]>9:return
+	var eight:=state.size()==81
+	if state[0]!=1 or state[2]<0 or state[2]>1 or state[4]<0 or state[4]>Rack.Phase.OVER or state[5]<0 or state[5]>Rack.Result.EARLY or state[6]<1 or state[6]>(15 if eight else 9):return
+	if replaying or table.eight!=eight:ready_state=false
+	replaying=false
+	table.eight=eight
+	table.solids=int(state[80]) if eight else 0
+	table.p.resize(16 if eight else 10)
+	table.v.resize(table.p.size())
 	var animate:bool=ready_state and table.shots<=state[3] and (table.phase==Rack.Phase.ROLL or state[4]==Rack.Phase.ROLL)
 	table.duo=bool(state[1])
 	table.turn=int(state[2])
@@ -263,9 +317,9 @@ func accept_state(state:Array) -> void:
 	table.down=int(state[15])
 	start=table.p.duplicate()
 	tangent=table.v.duplicate()
-	goal.resize(10)
-	for i in 10:
-		var off:=16+i*4
+	goal.resize(table.p.size())
+	for i in table.p.size():
+		var off:int=16+i*4
 		goal[i]=Vector2(state[off],state[off+1])/8.
 		table.v[i]=Vector2(state[off+2],state[off+3])
 		if not animate or goal[i]==Vector2.ZERO or start[i]==Vector2.ZERO:
@@ -279,7 +333,7 @@ func accept_state(state:Array) -> void:
 func interpolate(t:float) -> void:
 	# Cubic Hermite at the host's snapshot cadence. Limit tangents at
 	# collisions so a reversal never sends a ball through the rail.
-	for i in 10:
+	for i in table.p.size():
 		var gap:=goal[i]-start[i]
 		if gap==Vector2.ZERO:continue
 		var a:=(tangent[i]*TIME).limit_length(gap.length())
@@ -303,7 +357,7 @@ func sphere(at:Vector2,number:int,r:float) -> void:
 	draw_circle(at,r*.96,tint.darkened(.38),true,-1,true)
 	draw_circle(at-Vector2(.05,.115)*r,r*.863,tint,true,-1,true)
 	draw_circle(at-Vector2(.12,.20)*r,r*.69,tint.lightened(.055),true,-1,true)
-	if number==9:
+	if number>=9:
 		for s in [-1.,1.]:
 			var half:=PackedVector2Array()
 			for i in 11:
@@ -331,7 +385,7 @@ func trajectory() -> void:
 	var cue:Vector2=table.p[0]
 	var tip:Vector2=strike.point
 	var n:Vector2=strike.normal
-	var tone:=MINT if strike.number==table.target else CREAM if strike.number<0 else WARN
+	var tone:=MINT if table.legal(strike.number) else CREAM if strike.number<0 else WARN
 	var distance:float=pow(table.shot_speed(power),2.)/(2.*Rack.DRAG)
 	var short:bool=power>.035 and distance<cue.distance_to(tip)
 	if short:
@@ -362,10 +416,14 @@ func trajectory() -> void:
 func headline() -> String:
 	if table.phase==Rack.Phase.OVER:
 		if table.result==Rack.Result.OUT:return "Out of shots"
-		if table.duo:return "Player %d wins"%(table.turn+1)
+		if table.duo:return str(names[table.turn])+" wins"
+		if table.result==Rack.Result.EARLY:return "Rack lost"
 		return "Rack cleared"
 	if table.phase==Rack.Phase.ROLL:return "Break" if table.shots==1 else "Shot %d"%table.shots
 	if table.phase==Rack.Phase.HAND:return "Ball in hand"
+	if table.eight and table.target!=8:
+		if not table.solids:return "Open table"
+		return "Solids" if table.target<8 else "Stripes"
 	if table.shots==0:return "Break on the 1"
 	return "Hit the %d first"%table.target
 
@@ -377,28 +435,30 @@ func note() -> String:
 		Rack.Result.SOFT_BREAK:return "Break needs a pot or four balls to rails"
 		Rack.Result.NO_RAIL:return "No rail after contact"
 		Rack.Result.THREE:return "Three consecutive fouls"
-		Rack.Result.OUT:return "The 9 is still on the table"
+		Rack.Result.OUT:return "The %d is still on the table"%(8 if table.eight else 9)
+		Rack.Result.EARLY:return "Eight pocketed early or on a foul"
 	return "%d shots"%table.shots if table.shots!=1 else "One shot"
 
 func status() -> void:
 	draw_rect(Rect2(0,0,1280,52),Color("091922"))
 	draw_rect(Rect2(0,668,1280,52),Color("091922"))
-	var who:="Player %d"%(table.turn+1) if table.duo else "Solo   %d / %d"%[table.shots,Rack.LIMIT]
-	if table.duo and table.fouls[table.turn]==2:who+="  •  2 fouls"
+	var who:=str(names[table.turn]) if table.duo else "Solo   %d / %d"%[table.shots,Rack.LIMIT]
+	if table.duo and not table.eight and table.fouls[table.turn]==2:who+="  •  2 fouls"
 	text_box(Rect2(24,5,194,42),who,19,GOLD,label,HORIZONTAL_ALIGNMENT_LEFT)
 	text_box(Rect2(220,5,242,42),headline(),20,CREAM,label,HORIZONTAL_ALIGNMENT_LEFT)
-	for i in range(1,10):
-		var at:=Vector2(465+i*35,26)
+	for i in range(1,table.p.size()):
+		var at:=Vector2(419+i*26,26) if table.eight else Vector2(465+i*35,26)
 		if table.p[i]==Vector2.ZERO:
 			draw_circle(at,11.,Color("1b323d"),true,-1,true)
 			draw_polyline(PackedVector2Array([at+Vector2(-4,0),at+Vector2(-1,3),at+Vector2(5,-3)]),MINT,2.,true)
 		else:
-			if table.target==i:draw_arc(at,16.,0.,TAU,36,MINT,2.,true)
-			sphere(at,i,13.)
+			if table.legal(i):draw_arc(at,12. if table.eight else 16.,0.,TAU,36,MINT,2.,true)
+			sphere(at,i,11. if table.eight else 13.)
 	if seat>=0:
 		if not watching and table.phase in [Rack.Phase.AIM,Rack.Phase.HAND]:button(RULES,"?")
 	elif watching:text_box(Rect2(1000,6,244,40),"Spectating",18,MINT,label,HORIZONTAL_ALIGNMENT_RIGHT)
 	elif table.phase!=Rack.Phase.ROLL:
+		button(FORMAT,"8-ball  ↔" if table.eight else "9-ball  ↔")
 		button(MODE,"Solo" if table.duo else "Pass & play")
 		button(RESET,"Re-rack")
 		button(RULES,"?")
@@ -427,7 +487,7 @@ func card() -> void:
 	draw_rect(FRAME,Color("051421aa"))
 	if dialog==Dialog.HOW:
 		draw_style_box(UI.box(INK,Color("bc8853"),22,2),Rect2(260,139,760,442))
-		text_box(Rect2(310,164,660,58),"Nine-ball",35,GOLD,title)
+		text_box(Rect2(310,164,660,58),"Eight-ball" if table.eight else "Nine-ball",35,GOLD,title)
 		var rules:=[
 			"Hit the lowest number first. Pocket the 9 legally to win.",
 			"On the break, pocket a ball or send four object balls to rails.",
@@ -437,6 +497,13 @@ func card() -> void:
 			"your turn and three consecutive fouls lose the rack.",
 			"Fine aim with ← and →. Hold Space to charge, release to shoot."
 		]
+		if table.eight:
+			rules[0]="The first legal pot after the break sets solids and stripes."
+			rules[1]="Pot a ball or send four to rails on the break. Re-spot the 8."
+			rules[2]="Hit your group first, then pot or reach a rail. A foul gives"
+			rules[3]="ball in hand. Pot your own to keep shooting. Clear your"
+			rules[4]="group before the 8. An early or fouled 8 loses the rack."
+			rules[5]="Playing solo? Clear all fourteen, then the 8, in 20 shots."
 		for i in rules.size():
 			text_box(Rect2(303,236+34*i,674,36),rules[i],19,MINT if i==6 else CREAM,body)
 		button(Rect2(542,504,196,46),"Back to table",true)
@@ -445,6 +512,7 @@ func card() -> void:
 	var again:=dialog==Dialog.NONE
 	var top:="Play solo?" if table.duo else "Play with a friend?"
 	if dialog==Dialog.RESTART:top="Re-rack?"
+	if dialog==Dialog.CHANGE:top="Switch to nine-ball?" if table.eight else "Switch to eight-ball?"
 	text_box(Rect2(395,270,490,57),headline() if again else top,34,GOLD,title)
 	text_box(Rect2(395,325,490,44),note() if again else "This ends the current rack.",20,CREAM,body)
 	if again:
@@ -462,7 +530,7 @@ func _draw() -> void:
 		if point!=Vector2.ZERO:
 			draw_circle(point+Vector2(2.,4.),Rack.R+2.,Color("051d2444"),true,-1,true)
 			draw_circle(point+Vector2(1.,2.),Rack.R,Color("03191c88"),true,-1,true)
-	for i in 10:
+	for i in table.p.size():
 		if table.p[i]!=Vector2.ZERO:sphere(table.p[i],i,Rack.R)
 	if table.phase==Rack.Phase.HAND and Rack.FIELD.has_point(preview):
 		var valid:=table.free_at(preview)

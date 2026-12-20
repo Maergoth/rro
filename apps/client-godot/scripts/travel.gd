@@ -29,7 +29,6 @@ var report
 var request_number:=0
 var players
 var places_pending:=false
-var places_rebuild:=false
 
 func setup(host,destination:Dictionary,quick:Callable,origin:="",outside=null) -> void:
 	game=host
@@ -55,7 +54,7 @@ func setup(host,destination:Dictionary,quick:Callable,origin:="",outside=null) -
 	loading=true
 	var car=game.get("car_context")
 	if not departure and car and car.regionId==region:origin_id=car.originId
-	game.api.post_json(PATH,{"action":"start","regionId":region,"destinationId":route.get("id",""),"originId":origin_id},received)
+	game.api.post_json(PATH,{"action":"start","regionId":region,"destinationId":route.get("id",""),"originId":origin_id,"resume":route.get("resume",false)},received)
 
 func _input(event:InputEvent) -> void:
 	if game is Node and is_instance_valid(game.get("directory_view")):return
@@ -78,7 +77,7 @@ func _input(event:InputEvent) -> void:
 func attach(view) -> void:
 	street=view
 	vehicle=street.vehicle_id
-	add_child(street)
+	if street.get_parent()!=self:add_child(street)
 	ride=preload("res://scripts/ride_session.gd").new()
 	add_child(ride)
 	ride.setup(self)
@@ -101,17 +100,20 @@ func attach(view) -> void:
 	# which removes this player from everyone's street at once.
 	players=preload("res://scripts/street_players.gd").new()
 	players.setup(self)
-	var profile:Dictionary=game.bootstrap.get("character",{})
-	street.has_phone=profile.get("phone",false)
-	street.job_search=not game.bootstrap.get("employment") and profile.get("homeRegionId","")==region
+	set_profile(street)
 	if is_instance_valid(source):source.hide()
 
+func set_profile(view) -> void:
+	var profile:Dictionary=game.bootstrap.get("character",{})
+	view.listener_id=profile.get("id","")
+	view.has_phone=profile.get("phone",false)
+	view.job_search=not game.bootstrap.get("employment") and profile.get("homeRegionId","")==region
 func read_directory(channel:String,employer:Dictionary={}) -> void:
 	if leaving or loading or street.choosing:return
 	street.frozen=true
 	street.release()
 	street.hud.hide()
-	game.read_local(channel,resume_directory,employer)
+	game.read_local(channel,resume_directory,employer,street.lens)
 
 func shop_homes() -> void:
 	if leaving or loading or not is_instance_valid(choice) or not choice.visible:return
@@ -135,9 +137,7 @@ func refresh_homes(completed:Callable) -> void:
 func accessible_places() -> Array:
 	return street.places.filter(func(place):return place.get("accessible",false)).map(func(place):return place.id)
 
-func refresh_places(rebuild_choices:=false) -> void:
-	# A refresh already in flight rebuilds the opening page when it lands.
-	places_rebuild=places_rebuild or rebuild_choices
+func refresh_places() -> void:
 	if leaving or loading or places_pending or not is_instance_valid(street):return
 	places_pending=true
 	# Quiet: a failed background refresh keeps the current list without alerts.
@@ -145,16 +145,13 @@ func refresh_places(rebuild_choices:=false) -> void:
 
 func places_received(ok:bool,data:Dictionary,_code:int) -> void:
 	places_pending=false
-	var rebuild:=places_rebuild
-	places_rebuild=false
 	if leaving or not is_instance_valid(street) or not ok or data.get("regionId","")!=region:return
 	var before:=accessible_places()
 	street.update_places(data.get("places",[]))
 	if before==accessible_places():return
 	# Newly accessible homes show their interiors through the windows.
 	stream(street.position_2d.x,street.position_2d.y)
-	if rebuild and street.choosing and is_instance_valid(choice) and choice.visible and not choice.previous.is_valid():
-		choice.destinations()
+	if street.choosing and is_instance_valid(choice) and choice.visible:choice.access_changed()
 
 func resume_directory() -> void:
 	if leaving or not is_instance_valid(street):return
@@ -172,15 +169,14 @@ func resume_directory() -> void:
 
 func received(ok:bool,data:Dictionary,_code:int) -> void:
 	if leaving or not is_inside_tree():return
-	loading=false
 	if not ok:
+		loading=false
 		status.text=data.get("error",{}).get("message","Could not reach the street.")
 		if departure:
 			var retry:=UI.button(self,Rect2(675,681,250,54),"Retry",_retry_street)
 			retry.name="RetryStreet"
 		else:UI.back_button(self,Rect2(45,35,126,54),cancel)
 		return
-	status.hide()
 	data.character_look=game.bootstrap.get("character",{}).get("appearance",{})
 	var car=game.get("car_context")
 	if not departure and car and car.regionId==region and car.vehicle==data.vehicle:
@@ -191,8 +187,16 @@ func received(ok:bool,data:Dictionary,_code:int) -> void:
 		data.beside_vehicle=true
 	origin_id=data.origin.id
 	if departure:data.destination={}
-	attach(preload("res://scripts/commute_street.gd").new())
-	street.setup(data)
+	# Publish the street to rides, input and presence only after its own
+	# landing area and any restored driver are ready to play.
+	var outside:=preload("res://scripts/commute_street.gd").new()
+	set_profile(outside)
+	add_child(outside)
+	if not await outside.load_download(data):return
+	if leaving or not is_inside_tree():return
+	status.hide()
+	attach(outside)
+	loading=false
 	vehicle=data.vehicle
 	if shift_report:
 		street.frozen=true
@@ -212,7 +216,7 @@ func _retry_street() -> void:
 	loading=true
 	$RetryStreet.queue_free()
 	status.text="Heading outside…"
-	game.api.post_json(PATH,{"action":"start","regionId":region,"originId":origin_id},received)
+	game.api.post_json(PATH,{"action":"start","regionId":region,"originId":origin_id,"resume":route.get("resume",false)},received)
 
 func _report_done() -> void:
 	report.queue_free()
@@ -245,7 +249,7 @@ func choose_destination(curb:=false) -> void:
 	else:choice.destinations()
 	chosen_before_boarding=false
 	# Rebuild the opening page if a key or invitation arrived since the last refresh.
-	refresh_places(true)
+	refresh_places()
 
 func close_choices(departing:=false) -> void:
 	if ride and (ride.busy or ride.token) and ride.peer.is_empty():ride.stop()

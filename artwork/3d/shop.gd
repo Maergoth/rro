@@ -152,6 +152,8 @@ func transact(action: String) -> void:
 	if action=="equip" and item.kind=="consumable":action="use"
 	var payload:={"itemId":item.id,"roleId":role,"slotId":slot}
 	if api:
+		if action in ["purchase","use"]:payload.expectedQuantity=owned(item.id)
+		if action=="purchase":payload.expectedPriceCents=item.priceCents
 		busy=true
 		ui.status.text="Updating inventory…"
 		roles.disabled=true
@@ -175,17 +177,20 @@ func transact(action: String) -> void:
 	finish("Studio inventory updated" if file else "Unable to save practice purchase")
 
 func receipt(ok: bool, data: Dictionary, _code: int) -> void:
+	if _code==409:
+		api.get_json("/v1/character/inventory",sync_wallet.bind(data.get("error",{}).get("message","Review your inventory")))
+		return
 	if not ok:
 		finish(data.get("error",{}).get("message","Check your connection and reopen the shop"))
 		return
 	api.get_json("/v1/character/inventory",sync_wallet)
 
-func sync_wallet(ok: bool, data: Dictionary, _code: int) -> void:
+func sync_wallet(ok: bool, data: Dictionary, _code: int, message:="Inventory updated") -> void:
 	if ok:
 		wallet=data
 		ui.session.inventory=data
 		ui.session.character.cashCents=data.cashCents
-	finish("Inventory updated" if ok else "Reopen to confirm the balance")
+	finish(message if ok else "Reopen to confirm the balance")
 
 func finish(message: String) -> void:
 	busy=false

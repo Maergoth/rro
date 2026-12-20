@@ -37,7 +37,7 @@ function setup(t){
     live.practice(account,{shiftId,leave:true});
     return grade;
   }
-  const balance=()=>db.prepare(`SELECT xp,level,(SELECT SUM(xp) FROM role_progress WHERE character_id=?) AS role,
+  const balance=()=>db.prepare(`SELECT xp,level,skill_points,(SELECT SUM(xp) FROM role_progress WHERE character_id=?) AS role,
     (SELECT COALESCE(SUM(xp),0) FROM action_progress WHERE character_id=?) AS skill FROM characters WHERE id=?`).get(id,id,id);
   function work(){
     const taskId=live.createTask(shift,"server-contextual-greeting",null,null,{});
@@ -81,7 +81,9 @@ test("rested, duty and commute each apply to base XP without multiplying each ot
   assert.equal(remaining,0);
   assert.equal(commute,Math.floor(earned*8/100));
   assert.equal(balance().xp,before.xp+earned+1000+commute+Math.floor(earned/10));
-  assert.equal(balance().level,1+Math.floor(balance().skill/100),"only greetings earned skill XP");
+  assert.ok(balance().skill>=100);
+  assert.equal(balance().level,before.level,"XP and unspent points do not add learned ranks");
+  assert.equal(balance().skill_points-before.skill_points,Math.floor(balance().xp/1000)-Math.floor(before.xp/1000));
   const after=work();
   assert.equal(after.personal,after.base+after.car+after.duty);
   assert.equal(exercise().restedGranted,0);

@@ -5,7 +5,7 @@ import {offerStartingCar,paySetupFee} from "./starting-car.js";
 import {ApiError,type Database,type RoleDefinition} from "./types.js";
 import type {ContentRegistry} from "./content.js";
 
-import {ranks,primaryLabel,roleTrees} from "./mastery.js";
+import {abilities,ranks,primaryLabel,roleTrees} from "./mastery.js";
 
 const characterPoints=prepareOnce("SELECT xp,skill_points FROM characters WHERE id=?");
 const actionSpending=prepareOnce("SELECT node,spent FROM action_progress WHERE character_id=?");
@@ -67,7 +67,10 @@ export function training(db:Database,reg:ContentRegistry,id:string,
     let spent=0;
     const focus=roleTrees(role).map(b=>{
       const key=role.id+"/"+b.id;
-      const points=spending.get(key)??0;
+      // Flexible milestone points buy the same benefits as earned ranks.
+      const bought=learned.reduce((n,s)=>n+((s.branch??"fundamentals")===b.id?(unlocks.get(s.id)??0):0),0)
+        +(abilities[key]??[]).reduce((n,p)=>n+(unlocks.get(p.id)??0),0);
+      const points=Math.max(bought,spending.get(key)??0);
       spent+=points;
       treeBonus[key]=points>0 ? invested.get(b.statId)??0 : 0;
       return {id:b.id,label:primaryLabel(role.id,b.id,b.label),points};

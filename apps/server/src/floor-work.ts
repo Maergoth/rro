@@ -6,6 +6,7 @@ import {canHeat} from "./burners.js";
 import {prepCounters,passCounters,ranked} from "./equipment-ranks.js";
 import {floorAccess,INTERACTION_RADIUS} from "./floor-visits.js";
 import {wallSwitch} from "./room-lighting.js";
+import {counterId} from "./dining-tables.js";
 
 type Point={x:number,y:number};
 type Stop=Point & {label:string,reach:number,objectId?:string,objectIds?:string[]};
@@ -108,6 +109,12 @@ function cookingSurface(obj:any,reg:ContentRegistry){
   return !!reg.furnitureById.get(obj.definitionId)?.burners && canHeat(obj.state,obj.wear);
 }
 
+export function atPass(reg:ContentRegistry,worker:any,layout:any,objectId:unknown){
+  markWorkPoints(layout,reg);
+  return layout.objects.some((o:any)=>o.id===objectId && passCounters.includes(o.definitionId)
+    && canHeat(o.state??"operational",o.wear??0) && near(worker,furnitureStop(o,reg,"the pass"),layout));
+}
+
 function furnitureStop(obj:any,reg:ContentRegistry,label:string){
   const def=obj.width && obj.height?obj:ranked(reg.furnitureById.get(obj.definitionId),obj.rank);
   const side=obj.rotation%180!==0;
@@ -169,11 +176,12 @@ export function workStop(layout:any,reg:ContentRegistry,kind:string,context:any,
   }
   const obj=target==="dish-machine"?activeDishMachine<any>(objects):
     kind==="sear"?objects.find(o=>cookingSurface(o,reg) && (!context.burnerObjectId || context.burnerObjectId===o.id)):
-    objects.find(o=>id?o.id===id:o.definitionId===target);
+    objects.find(o=>id?o.id===counterId(id):o.definitionId===target);
   if(!obj)return;
   const names:Record<string,string>={"host-stand":"the host stand","dish-machine":"the dish pit",range:"the grill",pass:"the pass",
     prep:"the prep counter","service-station":"the drinks station"};
-  return furnitureStop(obj,reg,id?"the table":names[target??""]??"the table");
+  const stop=furnitureStop(obj,reg,id?"the table":names[target??""]??"the table");
+  return id && counterId(id)!==id?{...stop,objectId:id}:stop;
 }
 
 export function requireWorkPosition(db:Database,reg:ContentRegistry,worker:any,layout:any,task:any,context:any,kind:string,allStations:boolean,

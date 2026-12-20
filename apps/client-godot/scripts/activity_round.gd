@@ -134,7 +134,13 @@ func ticket_title(task: Dictionary) -> String:
 	if task.get("drinkLoads") or task.context.get("drinkLoad"):return "Drinks"
 	if task.context.get("freePour"):return task.context.drinkLabel
 	var tray: String=" · Dinner %d/%d"%[task.context.dinnerTray,task.context.dinnerTrays] if task.context.has("dinnerTray") else ""
-	if is_conversation(task):return "N   Notes"+tray
+	if is_conversation(task):
+		var splits:Array=task.context.get("splitAfter",[])
+		if splits:
+			var after:=PackedStringArray()
+			for seat in splits:after.append(str(int(seat)))
+			return "N   Notes   ·   Please split after seat "+", ".join(after)+"."
+		return "N   Notes"+tray
 	if task.context.get("turnover"):
 		var table: Dictionary=task.context.turnover
 		if table.get("prebus"):return "%s    /    %d finished    ·    Guests still seated"%[table.table,table.covers]
@@ -303,6 +309,7 @@ func _style_stove() -> void:
 		side_tab=UI.button(grill_queue,Rect2(151,15,82,41),"Sides",_show_sides.bind(true),16)
 		UI.skin(side_tab,SEA,MINT,Color("21948e"),16)
 		side_rail=SideBatches.new()
+		side_rail.worker=game.bootstrap.character.id
 		UI.place(self,side_rail,Rect2(grill_queue.position,grill_queue.size))
 		side_rail.setup("start",stove_id)
 		side_rail.hide()
@@ -883,6 +890,7 @@ func display_step() -> void:
 			workspace.attach(self)
 	elif serving:
 		workspace=TableDelivery.new()
+		workspace.bind_table(game,str(last_seen.get("partyId","")))
 		activity_title.text="Table service"
 		workspace.handed_out.connect(_save_handoff)
 		if _holding_tray():

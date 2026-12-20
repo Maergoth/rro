@@ -98,7 +98,7 @@ The server supplies the phase, permitted actions, deadlines, context, ownership,
 
 ## Character and role progression
 
-Manager, Owner, Server, Dishwasher, Chef, Cook and Host/Busser each have 28 skill nodes with prerequisites and costs. Finishing tickets earns XP on the corresponding path. Every 100 XP in a path earns one point for that path and raises your character level by one. Spending it keeps your level. Spend it on a matching perk or raise the starting passive up to rank three. Role levels unlock gear. Rested XP carries across shifts and caps at 1,000. It leaves skill XP, role XP, commute bonuses and pay unchanged. Personal duty slots hold shoes and writing gear. Open **Closet** on shift to borrow one shared item, which returns at clock-out.
+Finishing tickets earns XP on the corresponding path. Every 100 XP in a path earns one point for that path. Spend it on a matching perk or raise the starting passive up to rank three. Your character level totals all learned ranks, including the starter. Every 1,000 personal XP earns a flexible point for any tree. Unspent points leave your level unchanged. One character can learn all 624 ranks in the current catalog. Role levels unlock gear. Rested XP carries across shifts and caps at 1,000. It leaves skill XP, role XP, commute bonuses and pay unchanged. Personal duty slots hold shoes and writing gear. Open **Closet** on shift to borrow one shared item, which returns at clock-out.
 
 The current data/runtime can resolve inherited subclass definitions. Production subclass animation, matchmaking, equipment, authoring, balance, and migration support are V2 tasks—not a claim that all subclasses already ship.
 

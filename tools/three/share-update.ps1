@@ -33,6 +33,62 @@ function Get-CachedInstall {
     return $null
 }
 
+function Test-RetiredBuild([IO.DirectoryInfo]$candidate, [string]$active, [string[]]$running) {
+    # The install location can be a user-selected, shared folder. Only the
+    # launcher's own marked children may ever be removed.
+    $path = $candidate.FullName
+    if ($candidate.Parent.FullName -ne [IO.Path]::GetFullPath($root).TrimEnd('\') -or $path -eq $active) { return $false }
+    if ($candidate.Name -notmatch '^build-\d+-[a-f0-9]{16}$' -and
+        !($candidate.Name -eq $env:RRO_INITIAL_TAG -and $candidate.Name -match '^playtest-[0-9-]+$')) { return $false }
+    if (($candidate.Attributes -band [IO.FileAttributes]::ReparsePoint) -or !(Test-Install $path)) { return $false }
+    foreach ($exe in $running) {
+        if ($exe -and $exe.StartsWith($path+'\',[StringComparison]::OrdinalIgnoreCase)) { return $false }
+    }
+    $allowed = if ($kind -eq 'Client') {
+        @('game','rtx-game','rtx-engine','godot.exe','client-launch.log','godot.windows.editor.x86_64.exe')
+    } else {
+        @('app','packages','node_modules','node.exe','package.json','config.json','run')
+    }
+    $allowed += @('installed.ok','THIRD_PARTY_NOTICES.md')
+    $scan = New-Object 'System.Collections.Generic.Stack[IO.DirectoryInfo]'
+    $scan.Push($candidate)
+    while ($scan.Count) {
+        $folder = $scan.Pop()
+        foreach ($item in $folder.EnumerateFileSystemInfos()) {
+            if ($folder.FullName -eq $path -and $item.Name -notin $allowed) { return $false }
+            if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+                $item.Name -match '^(world|saves?|userdata|user_data|display\.cfg|settings\.json)$|\.(sqlite3?|db|sav)(-.+)?$') { return $false }
+            if ($item -is [IO.DirectoryInfo]) { $scan.Push($item) }
+        }
+    }
+    # Also catches an executable held open by a different Windows session.
+    foreach ($name in @('godot.exe','rtx-engine\godot.windows.editor.x86_64.exe','node.exe')) {
+        $exe = Join-Path $path $name
+        if ([IO.File]::Exists($exe)) { [IO.File]::Open($exe,'Open','ReadWrite','None').Dispose() }
+    }
+    return $true
+}
+
+function Confirm-Install($active) {
+    $script:booted = $true
+    try {
+        $base = Get-Item -LiteralPath $root
+        $active = (Get-Item -LiteralPath $active).FullName
+        if (($base.Attributes -band [IO.FileAttributes]::ReparsePoint) -or !(Test-Install $active) -or
+            (Get-CachedInstall) -ne $active -or [IO.Path]::GetDirectoryName($active) -ne $base.FullName) { return }
+        $running = @(Get-Process -Name 'godot','godot.windows.editor.x86_64','node' -ErrorAction SilentlyContinue | ForEach-Object { $_.Path })
+        foreach ($candidate in $base.EnumerateDirectories()) {
+            try {
+                if (!(Test-RetiredBuild $candidate $active $running)) { continue }
+                $target = (Resolve-Path -LiteralPath $candidate.FullName).ProviderPath
+                if ($target -ne $candidate.FullName -or [IO.Path]::GetDirectoryName($target) -ne $base.FullName -or $target -eq $active) { continue }
+                Remove-Item -LiteralPath $target -Recurse -Force -ErrorAction Stop
+                Write-Host "Retired previous $kind version $($candidate.Name)."
+            } catch { Write-Warning "Skipping $($candidate.Name). Will retry on a later launch." }
+        }
+    } catch { Write-Warning 'Old version cleanup deferred until next launch.' }
+}
+
 function Get-LatestAsset {
     $releases = if ($PinnedRelease) { @($PinnedRelease) } else { Invoke-RestMethod -Uri $api -TimeoutSec 15 -Headers @{
         Accept = 'application/vnd.github+json'
@@ -53,9 +109,12 @@ function Get-LatestAsset {
 
 function Install-Latest {
     $cached = Get-CachedInstall
+    $script:previousBuild = $cached
+    $script:booted = $false
     try {
         Write-Host 'Checking GitHub for updates...'
         $asset = Get-LatestAsset
+        if ([string]$asset.id -notmatch '^\d+$') { throw 'Invalid release asset.' }
         $digest = $asset.digest.Substring(7)
         $name = "build-$($asset.id)-$($digest.Substring(0,16))"
         $path = Join-Path $root $name
@@ -164,6 +223,18 @@ function Get-ClientRenderer($cfg,$rtxAvailable,$nvidia) {
     return 'Vulkan'
 }
 
+function New-ClientStartInfo($exe,$game,$method,$driver,$log) {
+    # CREATE_NO_WINDOW suppresses the fork's console subsystem without
+    # hiding Godot's own interactive rendering window.
+    $info = New-Object Diagnostics.ProcessStartInfo
+    $info.FileName = $exe
+    $info.WorkingDirectory = Split-Path $exe -Parent
+    $info.Arguments = '--path "' + $game + '" --rendering-method ' + $method + ' --rendering-driver ' + $driver + ' --log-file "' + $log + '"'
+    $info.UseShellExecute = $false
+    $info.CreateNoWindow = $true
+    return $info
+}
+
 function Start-Client($build) {
     # Explicit local testing remains available without exposing a server
     # address field in the ordinary player launcher.
@@ -190,13 +261,22 @@ function Start-Client($build) {
         $log = Join-Path $build 'client-launch.log'
         if (Test-Path -LiteralPath $log) { Remove-Item -LiteralPath $log -Force }
         Write-Host "Launching graphics renderer: $renderer"
-        $process = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe -Parent) -ArgumentList ('--path ' + [char]34 + $game + [char]34 + ' --rendering-method ' + $method + ' --rendering-driver ' + $driver + ' --log-file ' + [char]34 + $log + [char]34) -WindowStyle Normal -Wait -PassThru
+        $info = New-ClientStartInfo $exe $game $method $driver $log
+        $process = [Diagnostics.Process]::Start($info)
+        while (!$process.WaitForExit(600)) {
+            if ((Test-Path -LiteralPath $log) -and (Select-String -LiteralPath $log -Pattern 'Title menu ready' -Quiet -ErrorAction SilentlyContinue)) {
+                if (!$script:booted) { Confirm-Install $build }
+                $process.WaitForExit()
+                break
+            }
+        }
         if ($process.ExitCode -eq 75) {
             $next = Get-ClientRenderer $cfg $rtxAvailable $nvidia
             if ($next -eq $renderer) { return 1 }
             $renderer = $next; continue
         }
         $titleReady = (Test-Path -LiteralPath $log) -and (Select-String -LiteralPath $log -Pattern 'Title menu ready' -Quiet)
+        if ($titleReady -and !$script:booted) { Confirm-Install $build }
         if ($process.ExitCode -ne 0 -and !$titleReady -and $renderer -ne 'OpenGL') {
             $renderer = if ($renderer -eq 'RTX') { 'Vulkan' } else { 'OpenGL' }
             Write-Host "Graphics startup failed; retrying with $renderer."
@@ -319,8 +399,7 @@ function Run-GameServer($build, $port) {
     # Ctrl+C is ordinary input, leaving copy behavior to Windows Terminal.
     $interactive = $env:RRO_GUI_LAUNCHER -ne '1' -and ![Console]::IsInputRedirected
     $process = Start-Process -NoNewWindow -FilePath (Join-Path $build 'node.exe') -WorkingDirectory $build -ArgumentList '--no-warnings','app/index.js' -PassThru
-    if (!$interactive) { $process.WaitForExit(); return $process.ExitCode }
-    [Console]::TreatControlCAsInput = $true
+    if ($interactive) { [Console]::TreatControlCAsInput = $true }
     $stopping = $false
     $ready = $false
     while (!$process.HasExited) {
@@ -328,10 +407,12 @@ function Run-GameServer($build, $port) {
             $pidFile = Join-Path $build 'run\rro-server.pid'
             if ((Test-Path -LiteralPath $pidFile) -and (Get-Content -LiteralPath $pidFile -Raw).Trim() -eq [string]$process.Id) {
                 $ready = $true
+                Confirm-Install $build
+                if (!$interactive) { $process.WaitForExit(); break }
                 Write-Host 'World is running. Ctrl+C is available for copying. Press Ctrl+X to stop or close this window.'
             }
         }
-        if ([Console]::KeyAvailable) {
+        if ($interactive -and [Console]::KeyAvailable) {
             $key = [Console]::ReadKey($true)
             if (!$stopping -and $key.Key -eq [ConsoleKey]::X -and ($key.Modifiers -band [ConsoleModifiers]::Control)) {
                 $stopping = Stop-GameProcess $process $build $port
@@ -400,6 +481,9 @@ if ($env:RRO_UPDATE_LIBRARY -ne '1') {
         exit (Start-Server $build)
     } finally {
         if ($null -ne $restoreControlC) { [Console]::TreatControlCAsInput = $restoreControlC }
+        if (!$script:booted -and $script:previousBuild -and (Test-Install $script:previousBuild)) {
+            Set-Content -LiteralPath $pointer -Value (Split-Path $script:previousBuild -Leaf) -Encoding ASCII
+        }
         $lock.Dispose()
     }
 }

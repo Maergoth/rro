@@ -84,7 +84,7 @@ function aisles(map:Collision,entry:Partial<Point>,pad:Floor["dumpster"]){
 // control side of each appliance. Runners collect food opposite the chef.
 function workingSide(item:ObjectSite|undefined,role:string,box:number[]|undefined){
   if(!item || !(counters.has(item.definitionId) || dishPitModel(item.definitionId)))return;
-  const sign=passCounters.includes(item.definitionId) && role==="server"?-1:1;
+  const sign=passCounters.includes(item.definitionId) && (role==="server" || role==="bartender")?-1:1;
   const angle=(item.rotation??0)*Math.PI/180;
   const dx=-Math.round(Math.sin(angle))*sign,dy=Math.round(Math.cos(angle))*sign;
   const edge=box?(dx?box[2]!-box[0]!:box[3]!-box[1]!)/2:.5;
@@ -105,7 +105,7 @@ function station(slot:Slot,objects:ObjectSite[],map:Collision,layout:Floor,state
   const explicit=slot.npc?.returnTo??slot.npc?.stop??slot.npc?.pickup;
   const well=explicit?(role==="bartender" || explicit.endsWith(":pickup")) && objects.find(o=>o.definitionId==="bar-well" &&
     (o.id===explicit || o.id+":pickup"===explicit)):
-    role==="bartender" && !spot && !slot.npc?.returnTo?objects.filter(o=>o.definitionId==="bar-well")[slot.slotIndex]:undefined;
+    role==="bartender" && !spot && !slot.npc?.tableObjectId?objects.filter(o=>o.definitionId==="bar-well")[slot.slotIndex]:undefined;
   if(well){
     const stop=explicit??well.id;
     const positions=layout.interactionPoints?.[stop]??[];
@@ -133,7 +133,7 @@ function station(slot:Slot,objects:ObjectSite[],map:Collision,layout:Floor,state
     if(apron)return {x:apron.x,y:apron.y,stop:job,side:undefined,reach:.1};
     return {x:map.width/2,y:map.height/2,side:undefined,stop:"",reach:0};
   }
-  const table=!job && ["host-busser","server","manager"].includes(role) && slot.npc?.tableObjectId;
+  const table=!job && ["host-busser","server","manager","bartender"].includes(role) && slot.npc?.tableObjectId;
   const bases=homes[role]??["host-stand"];
   const type=job??bases[slot.slotIndex%bases.length];
   const choices=type==="dish-machine"?[]:objects.filter(o=>type==="dining"?tables.has(o.definitionId):

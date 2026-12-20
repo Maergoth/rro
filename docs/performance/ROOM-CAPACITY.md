@@ -1,6 +1,6 @@
 # Can one room support 300 players?
 
-**Status on December 17, 2026.** One flagship shift supports 29 employee positions and two human visitor parties. Each party has one human orderer. A 256-seat floor can serve 256 diners with NPCs. A crowd of 300 authenticated sockets worked on loopback in a short test. Independent human orders and payments at every seat remain untested and require a different guest model.
+**Status on December 20, 2026.** One flagship shift supports 29 employee positions and two authenticated diners. They can occupy separate tables or share a table by invitation with independent orders and checks. A 256-seat floor can serve 256 diners with NPCs. A crowd of 300 authenticated sockets worked on loopback in a short test. Larger human parties and independent orders and payments at every seat still need representative capacity and privacy tests before raising the live limit.
 
 ## What is authoritative
 
@@ -153,6 +153,8 @@ Movement and work now share the same [floor geometry](../../apps/server/src/floo
 Movement and claiming work took 30.11 and 30.55 ms of the earlier worst tick. In the latest worst tick they took 20.98 and 15.13 ms. Employee views took 19.11 ms, compression 17.62 ms, packet encoding 12.33 ms and private diner views 11.60 ms. The short samples still trigger a stall warning. A shorter tick does little for the delay before an input reaches the next batch. Measure the queue and host separately before changing the clock or the fairness allowance.
 
 The [slow reader test](../../tests/room-traffic.test.mjs) forces a high queued byte count for just one of two actual dining sockets. The affected guest still gets a command receipt. The other guest continues to receive incremental updates. The recovering guest gets a full private baseline before resuming incremental updates. This simulates a full socket buffer locally. Test real congestion and interrupted payments on a delayed connection before expanding admission.
+
+The [paired diner tests](../../tests/dining-visit.test.mjs) exercise invitation expiry, mismatched accounts and seats, concurrent orders and reconnects on both sides of a payment. The [full service fixture](../../tests/dining-shift.test.mjs) follows two authenticated guests through a shared meal with separate receipts. These are functional checks under the current admission limit. The 300-socket transport results above still describe a synthetic mix of staff, party leaders and observers.
 
 ## Reproduce
 

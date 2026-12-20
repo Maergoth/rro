@@ -7,6 +7,7 @@ import { signup } from "../dist/server/auth.js";
 import { loadContent } from "../dist/server/content.js";
 import { createDatabase } from "../dist/server/database.js";
 import { createHttpServer } from "../dist/server/http-server.js";
+import { oncePerOrder } from "../dist/server/commerce.js";
 import { LiveService } from "../dist/server/live-service.js";
 import { train } from "../dist/server/training.js";
 import { buyStartingCar } from "../dist/server/starting-car.js";
@@ -335,8 +336,26 @@ test("personal inventory purchases, loadouts, uses, and sessions persist across 
         changes:[{kind:"purchase",itemId:"server-palate-mints",roleId:"server"},{kind:"purchase",...injected}]})).status,403);
       assert.deepEqual(getInventoryState(db,auth.account),restored);
       assert.equal((await post("/v1/character/inventory/purchase", { itemId: "host-sanitizer-caddy-refill", roleId: "host-busser", quantity: 2 })).status,403);
-      const purchaseResponse = await post("/v1/character/inventory/purchase", { itemId: "manager-morale-candy-tin", roleId: "manager", quantity: 2 });
-      assert.equal(purchaseResponse.status, 201);
+      const purchase="/v1/character/inventory/purchase";
+      const sweets={itemId:"manager-morale-candy-tin",roleId:"manager",quantity:2,
+        expectedQuantity:0,operationId:"a".repeat(32)};
+      const expectedPriceCents=getInventoryCatalog(db,registry,auth.account).items.find(i=>i.id===sweets.itemId).priceCents;
+      assert.equal((await post(purchase,{...sweets,expectedPriceCents:1})).status,409);
+      assert.equal((await post(purchase,{...sweets,operationId:"a"})).status,400);
+      assert.deepEqual(getInventoryState(db,auth.account),restored);
+      // Both clicks race for the same purchase. Discard both responses and
+      // retry after reconnecting, then try a separate order with a stale count.
+      const attempts=await Promise.all([post(purchase,sweets),post(purchase,sweets)]);
+      assert.deepEqual(attempts.map(r=>r.status).sort(),[201,409]);
+      assert.equal((await post(purchase,{...sweets,expectedQuantity:2})).status,409);
+      assert.equal((await post(purchase,{...sweets,operationId:"b".repeat(32)})).status,409);
+      assert.equal(getInventoryState(db,auth.account).cashCents,restored.cashCents-expectedPriceCents*2);
+      const use="/v1/character/inventory/use",one={...sweets,expectedQuantity:2,quantity:1,operationId:"b".repeat(32)};
+      const consume=await Promise.all([post(use,one),post(use,one)]);
+      assert.deepEqual(consume.map(r=>r.status).sort(),[200,409]);
+      const snapshot=getInventoryState(db,auth.account);
+      assert.equal(snapshot.ownedItems.find(i=>i.itemId===one.itemId).quantity,1);
+      assert.equal(snapshot.queuedBoosts.filter(i=>i.itemId===one.itemId).length,1);
       const unequipResponse = await post("/v1/character/inventory/unequip", { roleId: "server", slotId: "server-order" });
       assert.equal(unequipResponse.status, 200);
       const equipResponse = await post("/v1/character/inventory/equip", { itemId: "server-click-pen", roleId: "server", slotId: "server-order" });
@@ -347,6 +366,10 @@ test("personal inventory purchases, loadouts, uses, and sessions persist across 
     } finally {
       await new Promise((resolve) => server.close(resolve));
     }
+    db.close();
+    db=createDatabase(databasePath,registry);
+    for(const letter of ["a","b"])expectApiError(409,()=>oncePerOrder(db,auth.account.id,
+      {operationId:letter.repeat(32)},()=>assert.fail("Repeated a settled order after restart")));
   } finally {
     try { db.close(); } catch { /* The first instance may already be closed during reopen testing. */ }
     rmSync(directory, { recursive: true, force: true });

@@ -410,7 +410,7 @@ func refresh(data:Dictionary) -> void:
 	_controls()
 
 func _slots() -> int:
-	var n:=4
+	var n:=8
 	for glass in bar.get("ready",[]):
 		if glass.wellId==well_id:n-=1
 	return n

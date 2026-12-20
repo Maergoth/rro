@@ -92,7 +92,7 @@ test("Only the sole carrier can serve the prepared glass. Releasing it returns t
   const history=()=>db.prepare("SELECT score_total,action_count,history_json FROM service_tasks WHERE id=?").get(a.id);
   const before=history();
   const saved=send(right,"task.action",partial);
-  assert.deepEqual(saved,{taskId:a.id,completed:false,servingSaved:true,served:1,accuracy:100});
+  assert.deepEqual(saved,{taskId:a.id,completed:false,servingSaved:true,served:1,outstanding:1,accuracy:100});
   assert.deepEqual(send(right,"task.action",partial),saved);
   assert.deepEqual(history(),before);
   assert.equal(atTable(a.partyId).drinksServed,false);

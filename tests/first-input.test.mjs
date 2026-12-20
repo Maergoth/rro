@@ -9,11 +9,22 @@ import {loadContent} from "../dist/server/content.js";
 import {createDatabase} from "../dist/server/database.js";
 import {createHttpServer} from "../dist/server/http-server.js";
 import {LiveService, nextInputTick} from "../dist/server/live-service.js";
-import {attachRealtime,timedInputs} from "../dist/server/realtime.js";
+import {attachRealtime,timedInputs,movementDeadline} from "../dist/server/realtime.js";
 
 const shift="night";
 const command=(id,issuedAt)=>({id,type:"task.claim",shiftId:shift,payload:{taskId:"table",visual:true},issuedAt});
 const message=(...commands)=>({type:"commands",sentAt:5000,shiftId:shift,commands});
+
+test("movement spreads between world ticks without extending the final settlement deadline",()=>{
+  const slots=new Set();
+  for(let received=5150;received<6150;received++){
+    const due=movementDeadline(received);
+    assert.ok(due>received && due<=received+250);
+    assert.ok(due<=nextInputTick(received));
+    slots.add(due);
+  }
+  assert.deepEqual([...slots],[5400,5650,5900,6150]);
+});
 
 test("the settlement clock bounds skew, rejects out-of-order actions and keeps late arrivals out of a closed tick",()=>{
   assert.equal(nextInputTick(5149),5150);

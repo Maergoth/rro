@@ -9,8 +9,9 @@ static func draw(canvas:CanvasItem,p:Vector2,diner:Dictionary,scale_factor:float
 	var seat:=int(diner.seat)
 	var style:=posmod(seat-1,SKIN.size())
 	var tint:=Color(diner.color)
-	var skin:=Color(SKIN[style])
-	var hair:=Color(HAIR[style])
+	var skin:=Color(diner.get("skin",SKIN[style]))
+	var hair:=Color(diner.get("hair",HAIR[style]))
+	style=posmod(int(diner.get("cut",style)),SKIN.size())
 	canvas.draw_set_transform(p,0.,Vector2.ONE*scale_factor)
 	canvas.draw_circle(Vector2.ZERO,42,INK,true,-1,true)
 	canvas.draw_circle(Vector2.ZERO,40,tint,true,-1,true)
@@ -18,7 +19,7 @@ static func draw(canvas:CanvasItem,p:Vector2,diner:Dictionary,scale_factor:float
 	if style in [1,4,6]:
 		for x in [-12,12]:canvas.draw_circle(Vector2(x,-1),14,hair,true,-1,true)
 	canvas.draw_colored_polygon(PackedVector2Array([Vector2(-26,21),Vector2(-21,15),Vector2(0,8),Vector2(21,15),
-		Vector2(26,21),Vector2(17,31),Vector2(0,36),Vector2(-17,31)]),tint)
+		Vector2(26,21),Vector2(17,31),Vector2(0,36),Vector2(-17,31)]),Color(diner.get("shirt",diner.color)))
 	canvas.draw_circle(Vector2(0,10),8,skin.darkened(.13),true,-1,true)
 	for x in [-18,18]:canvas.draw_circle(Vector2(x,-3),4.5,skin,true,-1,true)
 	canvas.draw_circle(Vector2(0,-9),20,hair,true,-1,true)

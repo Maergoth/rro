@@ -14,6 +14,12 @@ var wallet:Label
 var notice:Label
 var extra:ScrollContainer
 var dining:bool
+var invitation:=PanelContainer.new()
+var table_text:Label
+var primary:Button
+var dismiss:Button
+var table_request:Dictionary={}
+var sent_at:=-2000
 
 func setup(host,title:String,at_table:bool) -> void:
 	game=host
@@ -67,6 +73,66 @@ func setup(host,title:String,at_table:bool) -> void:
 	actions.add_theme_constant_override("separation",8)
 	trigger.hide()
 	card.hide()
+	if dining:_build_invitation()
+
+func _build_invitation() -> void:
+	invitation.name="TableInvitation"
+	add_child(invitation)
+	invitation.position=Vector2(18,16)
+	invitation.custom_minimum_size.x=290
+	var skin:=UI.box(Color("241f1bf5"),Color("f2d3964a"),14)
+	skin.set_content_margin_all(12)
+	invitation.add_theme_stylebox_override("panel",skin)
+	var box:=VBoxContainer.new()
+	invitation.add_child(box)
+	table_text=UI.text(box,Rect2(),"",15,PAPER,650,HORIZONTAL_ALIGNMENT_LEFT,true)
+	table_text.clip_text=false
+	table_text.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	var row:=HBoxContainer.new()
+	box.add_child(row)
+	primary=UI.button(row,Rect2(),"",_table_action.bind(true))
+	dismiss=UI.button(row,Rect2(),"",_table_action.bind(false))
+	for b:Button in [primary,dismiss]:
+		b.custom_minimum_size.y=34
+		b.size_flags_horizontal=SIZE_EXPAND_FILL
+		b.focus_mode=FOCUS_NONE
+		b.mouse_default_cursor_shape=CURSOR_POINTING_HAND
+		b.add_theme_font_size_override("font_size",15)
+		UI.skin(b,Color("1d6861") if b==primary else Color("473d33"),Color.TRANSPARENT,Color("645543"),9)
+	invitation.hide()
+	if "latest_snapshot" in game:sync_table(game.latest_snapshot.get("visit",{}))
+
+func sync_table(v:Dictionary) -> void:
+	if not dining:return
+	var offer:Dictionary=v.get("invitation",{})
+	var waiting:bool=v.get("waitingForOthers",false)
+	invitation.visible=not offer.is_empty() or waiting
+	if not invitation.visible:return
+	invitation.size=Vector2.ZERO
+	primary.visible=not waiting
+	dismiss.visible=offer.get("incoming",false)
+	if waiting:
+		table_text.text="Your check is requested. Waiting for your table." if v.stage=="settling" else "Order received. Waiting for your table."
+		return
+	table_request={"partyId":v.partyId,"characterId":offer.characterId,"id":offer.get("id","")}
+	if offer.get("incoming",false):
+		table_text.text="%s invited you to %s. Each guest pays their own check."%[offer.name,offer.table]
+		primary.text="Join table"
+		dismiss.text="Decline"
+	elif offer.has("id"):
+		table_text.text="Waiting for %s to join your table."%offer.name
+		primary.text="Cancel invitation"
+	else:
+		table_text.text="Dine with %s at your table?"%offer.name
+		primary.text="Invite before ordering"
+
+func _table_action(accept:bool) -> void:
+	if Time.get_ticks_msec()-sent_at<400:return
+	var action:="invite" if not table_request.id else "cancel"
+	if dismiss.visible:action="accept" if accept else "decline"
+	var key:String=game.realtime.send_command("guest.table",game.current_shift_id,table_request.merged({"action":action}))
+	if key:sent_at=Time.get_ticks_msec()
+	else:table_text.text="Still connecting. Please try again."
 
 func orders_panel() -> PanelContainer:
 	# Challenge visits have a separate order form. Keep it dismissible

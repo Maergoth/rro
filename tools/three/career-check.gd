@@ -3,9 +3,17 @@ const STARTING_CASH:=500_000
 var game
 var deadline: int
 func _initialize() -> void:
+	var feedback=preload("res://scripts/player_feedback.gd")
+	var legacy:="Character name must be at least two characters."
+	for path in ["/v1/auth/signup","/v1/auth/login"]:
+		assert(feedback.account_message(path,400,legacy).contains("update and restart"))
+		assert(feedback.account_message(path,426,"").contains("update and restart"))
+		assert(feedback.account_message(path,401,"Incorrect password")=="Incorrect password")
+	assert(feedback.account_message("/v1/character/checkout",400,legacy)==legacy)
 	run.call_deferred()
 func check(condition: Callable,step: String) -> bool:
-	while not condition.call() and Time.get_ticks_msec()<deadline:await process_frame
+	var until:=mini(deadline,Time.get_ticks_msec()+20000)
+	while not condition.call() and Time.get_ticks_msec()<until:await process_frame
 	if condition.call():return true
 	push_error("Timeout at "+step)
 	quit(1)
@@ -290,6 +298,28 @@ func all_stations(tree) -> bool:
 		quit(1)
 		return false
 	print("Verified ",tested.size()," distinct visual activities via mouse.")
+	tree.practice_role("server",true)
+	var lesson=tree.drills
+	if not await check(func():return is_instance_valid(lesson.workspace),"tableside practice"):return false
+	await drag_round(lesson.workspace,lesson.sample.run[0])
+	if not await check(func():return lesson.run_answers.size()==1,"pickup complete"):return false
+	var service=lesson.workspace
+	assert(not service.carry.visible)
+	for index in lesson.sample.run[1].parts.size():
+		var seat:=int(lesson.sample.run[1].sequence[index])
+		await move_item(service,service.source_at(index),service.mat(seat))
+	if not await check(func():return lesson.run_answers.size()==2,"delivery complete"):return false
+	await process_frame
+	var bill=lesson.workspace
+	var sequence:Array=lesson.sample.run[2].sequence
+	var split:Vector2=bill.sources[int(sequence[0])-1].get_center()
+	var receipt:Vector2=bill.targets[int(sequence[1])].get_center()
+	await move_item(bill,split,split)
+	await move_item(bill,receipt,receipt)
+	if not await check(func():return lesson.outcome.get("success",false),"payment complete"):return false
+	tree.go_back()
+	if not await check(func():return not is_instance_valid(tree.drills),"table drill closed"):return false
+	print("Verified tray pickup, individual delivery and split payment in a seated drill.")
 	return true
 
 func run() -> void:
@@ -365,6 +395,17 @@ func run() -> void:
 	guide.undo.pressed.emit()
 	if edit.look!=before:quit(1);return
 	edit.dyes.hair_primary.pressed.emit()
+	var hex:LineEdit=edit.wheel_panel.find_child("HexColor",true,false)
+	hex.text_changed.emit("xx")
+	if edit.look.hair_primary!=tint:push_error("Invalid hex changed dye");quit(1);return
+	hex.text_changed.emit("#A906BA")
+	if edit.look.hair_primary!="a906ba":push_error("Valid hex ignored");quit(1);return
+	var scroll:=InputEventMouseButton.new()
+	scroll.pressed=true
+	scroll.button_index=MOUSE_BUTTON_WHEEL_UP
+	scroll.position=Vector2(200,300)
+	guide._unhandled_input(scroll)
+	if guide.magnification<=1.:push_error("Zoom blocked by color dialog");quit(1);return
 	await shot("career-wheel")
 	edit.dye(Color("843344"),"hair_primary")
 	guide.back()
@@ -488,9 +529,13 @@ func run() -> void:
 	if train.remaining()!=0 or train.preview()!="Server · Drinks" or train.save.disabled:quit(1);return
 	await shot("career-skill-info")
 	train.nodes["server-sales-1"].pressed.emit()
-	if train.choices.size()!=1 or train.preview()!="Server · Menu Fluency":quit(1);return
+	if train.choices.size()!=1 or train.preview()!="Server · Menu Fluency":
+		push_error("Unexpected starter sales preview "+train.preview())
+		quit(1);return
 	train.clear_skill()
-	if not train.save.disabled or train.remaining()!=1:quit(1);return
+	if not train.save.disabled or train.remaining()!=1:
+		push_error("Clearing training must free the first point and disable save")
+		quit(1);return
 	train.change_page("mix")
 	train.role_buttons.cook.pressed.emit()
 	train.nodes["cook-stations-1"].pressed.emit()
@@ -499,7 +544,9 @@ func run() -> void:
 	if not await check(func():return is_instance_valid(game.car_picker) and game.car_picker.street!=null,"first car"):return
 	var lot=game.car_picker.street
 	var dealer=lot.dealer
-	if dealer.ledger.cash!=STARTING_CASH or dealer.offer(0).priceCents!=400000:quit(1);return
+	if dealer.ledger.cash!=STARTING_CASH or dealer.offer(0).priceCents!=40_000:
+		push_error("First lot must preserve the starting wallet and the $400 city car")
+		quit(1);return
 	await shot("career-car")
 	dealer.browse()
 	dealer.sheet.buttons.bike.pressed.emit()
@@ -511,6 +558,10 @@ func run() -> void:
 	if not await check(func():return is_instance_valid(game.home_picker),"first home"):return
 	game.home_picker.controls.family.pressed.emit()
 	game.home_picker.controls.confirm.pressed.emit()
+	if not await check(func():return not is_instance_valid(game.home_picker) or not game.home_picker.busy,"home purchase"):return
+	if is_instance_valid(game.home_picker):
+		push_error("Move failed: "+game.home_picker.controls.status.text)
+		quit(1);return
 	if not await check(func():return is_instance_valid(game.career_view) and is_instance_valid(game.career_view.housing_window) and is_instance_valid(game.career_view.housing_window.builder),"moving in"):return
 	game.career_view.housing_window.builder.unlock()
 	game.read_local("paper",Callable())
@@ -820,10 +871,17 @@ func run() -> void:
 	await shot("career-closet")
 	hub.close_hub()
 	await process_frame
+	var floor_hud=game.current_floor.floor_hud
+	var chairs:=func():return floor_hud.events.filter(func(event):return event.get("sit",false) and floor_hud._in_reach(event))
+	if not await check(func():return not chairs.call().is_empty(),"reachable dining chair"):return
+	floor_hud._staff_seat(chairs.call()[0].objectId)
+	if not await check(func():return game.can_train(game.latest_snapshot),"sit before training"):return
 	game.open_staff(true)
 	await shot("career-training")
 	if not await all_stations(game.staff_hub):return
 	game.staff_hub.close_hub()
+	if not game.can_train(game.latest_snapshot):push_error("Closing training must leave the employee seated");quit(1);return
+	floor_hud._staff_seat()
 	if not await check(func():return not is_instance_valid(game.staff_hub) and game.latest_snapshot.trainingTables.is_empty(),"return to service"):return
 	var worked: String=game.current_shift_id
 	game.request_leave_shift()

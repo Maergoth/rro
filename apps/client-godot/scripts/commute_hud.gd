@@ -39,7 +39,13 @@ var map_center:=Vector2.ZERO
 var factor:=1.
 var map_command:Label
 var chart:Control
-var atlas:Texture2D
+var stop_list:VBoxContainer
+var stop_signature:=""
+var last_map_tick:=0
+var last_waypoint:=Vector2.INF
+var next_direction:=""
+var direction_stop:=""
+var direction_tick:=0
 var base_factor:=1.
 var zoom_value:Button
 var active_pin:Dictionary={}
@@ -142,12 +148,17 @@ func refresh(delta:float) -> void:
 	if interval>0:return
 	interval=.05
 	var p:Vector2=view.position_2d
+	if map_open and is_instance_valid(chart) and Time.get_ticks_msec()>=last_map_tick:
+		last_map_tick=Time.get_ticks_msec()+200
+		chart.queue_redraw()
 	var target:Dictionary=view.destination
 	header.text=str(target.name) if target else region
 	caption.text=meters(p.distance_to(view.door(target)))+"    ·    "+region if target else "Free ride" if view.bicycle else "Free drive" if view.car else "On foot"
 	skip.text="R   Find a ride" if not view.driving and view.in_crew else "Space   Skip trip" if view.can_skip() else "Mouse   Look"
 	map_command.text="M   Map"
 	var in_car:bool=view.driving and not view.bicycle
+	if in_car and target and not view.cockpit.cabin_view.has_gps():
+		caption.text=directions(p,target)
 	bike_icon.visible=view.bicycle
 	car_icon.visible=not view.bicycle
 	speed_panel.visible=view.driving and view.bicycle
@@ -160,6 +171,7 @@ func refresh(delta:float) -> void:
 	elif view.doors_open():action.text="Walk left to step out" if view.cockpit.cabin_view.open[0] else "Close the passenger door"
 	elif view.automatic:action.text="Automatic    ·    F    Take control"
 	elif view.driving and view.garage:action.text="G    Park in garage"
+	elif view.driving:action.text=""
 	elif view.reading_distance:action.text="E    Read paper   ·   Jobs and shopping"
 	elif view.nearby.get("seeking",false):action.text="E    Ask about jobs at "+str(view.nearby.name)
 	elif view.nearby.get("mine",false) and view.nearby.kind=="home":action.text="E    Enter home    ·    Look down for the paper"
@@ -187,18 +199,48 @@ func refresh(delta:float) -> void:
 		skip.text="Mouse   Look"
 		if view.ride.rider:
 			caption.text="Riding with "+view.ride.peer
-			map_command.text="Passenger"
-			hint.text="Click   Radio, air or passenger door"
+			map_command.text="M   Map"
+			hint.text="Click   Radio, air or passenger door"+("   ·   P   Phone" if view.has_phone else "")
 			if view.cockpit.cabin_view.open[1]:hint.text="Walk toward the open door to exit"
 			elif view.doors_open() and not cursor.visible and timer<=0:action.text="Driver’s door open"
 	if not in_car:radar.queue_redraw()
+
+# A short written road card is usable in an older car, even without a
+# mounted phone. Recompute only as the driver moves through the junctions.
+func directions(at:Vector2,dest:Dictionary) -> String:
+	var now:=Time.get_ticks_msec()
+	if direction_stop==dest.id and (now<direction_tick or at.distance_squared_to(last_waypoint)<1.):return next_direction
+	direction_tick=now+425
+	last_waypoint=at
+	direction_stop=dest.id
+	next_direction=dest.get("address",dest.name)
+	var points:=route(at,dest)
+	var initial:=Vector2.ZERO
+	var distance:=0.
+	for i in range(1,points.size()-1):
+		var delta:=points[i]-points[i-1]
+		if delta.length()<3.:continue
+		var toward:=delta.normalized()
+		if initial==Vector2.ZERO:initial=toward
+		elif initial.dot(toward)<.9:
+			var turn:="Right" if initial.cross(toward)>0. else "Left"
+			next_direction=turn+" in "+meters(distance)+"  ·  "+next_direction
+			return next_direction
+		distance+=delta.length()
+	if initial!=Vector2.ZERO and distance>7.:
+		var cardinal:String=["E","SE","S","SW","W","NW","N","NE"][posmod(roundi(initial.angle()*4./PI),8)]
+		next_direction=cardinal+" "+meters(distance)+"  ·  "+next_direction
+	return next_direction
+
+func passenger() -> bool:
+	return view.ride!=null and view.ride.rider
 
 func route_allowed() -> bool:
 	return not view.arrival and not (view.ride and view.ride.rider) and not (view.dealer and (view.dealer.testing or view.dealer.seated))
 
 func show_map() -> void:
 	if map_open:return
-	if not route_allowed():
+	if not route_allowed() and not passenger():
 		tell("Finish the test drive first" if view.dealer and view.dealer.seated else "The driver sets the route")
 		return
 	map_open=true
@@ -230,46 +272,40 @@ func show_map() -> void:
 	chart.mouse_exited.connect(func():
 		if not panning:focus_pin({}))
 	reset_map()
-	UI.text(sheet,Rect2(117,820,888,30),"OpenFreeMap   ·   © OpenMapTiles   ·   © OpenStreetMap contributors",15,Color("bad0db"),530)
-	UI.text(sheet,Rect2(1047,65,460,52),"Choose a stop",28,MINT,780)
-	UI.text(sheet,Rect2(1049,111,450,32),"Right-click a street to drop a pin.",18,PAPER,650)
+	UI.text(sheet,Rect2(117,820,888,30),"District roads   ·   © OpenMapTiles   ·   © OpenStreetMap contributors",15,Color("bad0db"),530)
+	UI.text(sheet,Rect2(1047,65,460,52),"Explore stops" if passenger() else "Choose a stop",28,MINT,780)
+	UI.text(sheet,Rect2(1049,111,450,32),"Select a place to view it. Your driver sets the route." if passenger() else "Right-click a street to drop a pin.",18,PAPER,650)
 	UI.text(sheet,Rect2(1049,146,450,30),"Drag to pan   ·   Scroll to zoom",16,Color("bad0db"),590)
 	var list:=ScrollContainer.new()
 	list.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
 	list.follow_focus=true
 	UI.place(sheet,list,Rect2(1049,196,454,611))
-	var options:=VBoxContainer.new()
-	options.add_theme_constant_override("separation",9)
-	list.add_child(options)
+	stop_list=VBoxContainer.new()
+	stop_list.add_theme_constant_override("separation",9)
+	list.add_child(stop_list)
+	stop_signature=""
+	refresh_stops()
+
+func refresh_stops() -> void:
+	if not map_open:return
+	chart.queue_redraw()
+	var signature:String=",".join(view.places.filter(func(p):return p.get("accessible",false)).map(func(p):return p.id))+"|"+view.destination.get("id","")
+	if stop_signature==signature:return
+	stop_signature=signature
+	active_pin={}
+	for old in stop_list.get_children():
+		stop_list.remove_child(old)
+		old.queue_free()
 	var stops:Array=view.places.filter(func(p):return p.get("accessible",false) and p!=view.destination)
 	var at:Vector2=view.position_2d
 	stops.sort_custom(func(a,b):return at.distance_squared_to(view.point(a))<at.distance_squared_to(view.point(b)))
 	if view.destination:
-		add_stop(options,{},"Clear route","Explore freely")
+		if not passenger():add_stop(stop_list,{},"Clear route","Explore freely")
 		stops.push_front(view.destination)
 	for place in stops:
 		var kind:String={"pin":"Street","home":"Home","dealer":"Dealership"}.get(place.kind,"Restaurant")
-		add_stop(options,place,place.name,kind+"   ·   "+meters(at.distance_to(view.door(place))))
-	if not stops:UI.text(sheet,Rect2(1055,205,421,52),"No accessible stops nearby",19,PAPER,640)
-	var path:="res://assets/ui/districts/"+str(view.region)+".png"
-	if DisplayServer.get_name()!="headless" and view.region in CITIES and ResourceLoader.exists(path):
-		load_district(path,get_tree(),district_ready.bind(chart.get_instance_id()))
-
-static func load_district(path:String,tree:SceneTree,completed:Callable) -> void:
-	# The compressed district illustration is only used by the large map.
-	# Keep panning and the Back button responsive while it becomes available.
-	if ResourceLoader.load_threaded_request(path,"Texture2D")!=OK:return
-	while ResourceLoader.load_threaded_get_status(path)==ResourceLoader.THREAD_LOAD_IN_PROGRESS:
-		await tree.process_frame
-	if ResourceLoader.load_threaded_get_status(path)!=ResourceLoader.THREAD_LOAD_LOADED:return
-	var texture:=ResourceLoader.load_threaded_get(path) as Texture2D
-	# Collect the loader's result even if the player already entered a venue.
-	if completed.is_valid():completed.call(texture)
-
-func district_ready(texture:Texture2D,instance_id:int) -> void:
-	if map_open and chart.get_instance_id()==instance_id:
-		atlas=texture
-		chart.queue_redraw()
+		add_stop(stop_list,place,place.name,place.get("address",kind)+"   ·   "+meters(at.distance_to(view.door(place))))
+	if not stops:UI.text(stop_list,Rect2(0,0,421,52),"No accessible stops nearby",19,PAPER,640)
 
 func control(x:int,width:int,label:String,callback:Callable) -> Button:
 	var b:=UI.button(sheet,Rect2(x,72,width,48),label,callback,23 if width<70 else 17)
@@ -300,7 +336,7 @@ func close_map() -> void:
 	dragged=false
 	active_pin={}
 	labeled.clear()
-	atlas=null
+	stop_list=null
 	chart=null
 	if is_instance_valid(sheet):sheet.queue_free()
 	sheet=null
@@ -310,7 +346,14 @@ func close_map() -> void:
 	refresh(0.)
 
 func select(place:Dictionary) -> void:
-	if not map_open or not route_allowed():return
+	if not map_open:return
+	if passenger():
+		if place:
+			factor=maxf(factor,1.9)
+			recenter(view.point(place))
+			focus_pin(place)
+		return
+	if not route_allowed():return
 	if place and not (place.get("accessible",false) or place.kind=="pin" or place==view.destination):return
 	if view.destination!=place:
 		view.free_roam=true
@@ -358,7 +401,7 @@ func nearest_stop(pixel:Vector2) -> Dictionary:
 	return hit
 
 func map_click(event:InputEvent) -> void:
-	if not map_open or not route_allowed():return
+	if not map_open or not route_allowed() and not passenger():return
 	if event is InputEventMouseMotion:
 		if panning and not (event.button_mask&MOUSE_BUTTON_MASK_LEFT):panning=false
 		if panning:
@@ -384,7 +427,7 @@ func map_click(event:InputEvent) -> void:
 	if not event.pressed or panning:return
 	if event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
 		magnify(1./.75 if event.button_index==MOUSE_BUTTON_WHEEL_UP else .75,event.position)
-	elif event.button_index==MOUSE_BUTTON_RIGHT:
+	elif event.button_index==MOUSE_BUTTON_RIGHT and route_allowed():
 		var raw:Vector2=map_center+(event.position-origin)/factor
 		var slot:Dictionary=view.street_slot(raw.clamp(Vector2.ONE*8.,view.extent-Vector2.ONE*8.),view.yaw)
 		var facing:=-1 if float(slot.z)>roundf(slot.z/40.)*40. else 1
@@ -405,7 +448,7 @@ func route(from:Vector2,to:Dictionary) -> PackedVector2Array:
 	return cached_route.duplicate()
 
 # Shared north-up and heading-up map projection. Restrict detail to the
-# visible block neighbourhood. The full district image takes over at low zoom.
+# visible neighbourhood. The road mask is shared with rendering and A*.
 func paint_streets(canvas:CanvasItem,center:Vector2,ref:Vector2,scale_px:float,heading:float,viewport:Vector2,color:Color,full:=false) -> void:
 	var block:float=view.BLOCK
 	var reach:Vector2=viewport*.5/scale_px
@@ -415,7 +458,7 @@ func paint_streets(canvas:CanvasItem,center:Vector2,ref:Vector2,scale_px:float,h
 	var offset:=center-ref.rotated(heading)*scale_px
 	var arteries:=PackedVector2Array()
 	canvas.draw_set_transform(offset,heading,Vector2.ONE*scale_px)
-	if view.roads and (not full or scale_px>=.52):
+	if view.roads:
 		for x in range(lo.x,hi.x):
 			for y in range(lo.y,hi.y):
 				var base:=Vector2(x,y)*block
@@ -438,13 +481,19 @@ func paint_streets(canvas:CanvasItem,center:Vector2,ref:Vector2,scale_px:float,h
 								canvas.draw_circle(mid,8.,Color("205d52"))
 								canvas.draw_circle(mid-Vector2(1.,2.),6.,Color("56a37c"))
 					"A":
-						if scale_px>=1.:arteries.append(base)
-	var width:=6.8 if not full else minf(6.8,12./scale_px)
+						arteries.append(base)
+	# Only main roads and bridges carry weight at district scale. No
+	# independent real-world image or second, conflicting set of streets.
+	var minor:=Color(color,clampf((scale_px-.36)*.92,.06,.76)) if full else color
+	var width:=6.8 if not full else minf(6.8,clampf(scale_px*3.7,1.1,10.)/scale_px)
 	for x in range(lo.x,hi.x+1):
-		canvas.draw_line(Vector2(x,lo.y)*block,Vector2(x,hi.y)*block,color,width)
+		canvas.draw_line(Vector2(x,lo.y)*block,Vector2(x,hi.y)*block,minor,width)
 	for y in range(lo.y,hi.y+1):
-		canvas.draw_line(Vector2(lo.x,y)*block,Vector2(hi.x,y)*block,color,width)
+		canvas.draw_line(Vector2(lo.x,y)*block,Vector2(hi.x,y)*block,minor,width)
 	for base in arteries:
+		if full and scale_px<1.:
+			canvas.draw_rect(Rect2(base,Vector2.ONE*block),color,false,4.)
+			continue
 		# A short centre stripe on each approach, clear of intersections.
 		var tint:=Color("b7c49f")
 		for i in [0.,block]:
@@ -463,11 +512,7 @@ func sketch(canvas:Control,full:bool) -> void:
 	var base:=center-ref*scale_px
 	var bounds:=Rect2(Vector2.ZERO,canvas.size)
 	canvas.draw_rect(bounds,Color("153b50"))
-	if full and atlas:
-		canvas.draw_texture_rect(atlas,Rect2(base,view.extent*scale_px),false)
-		canvas.draw_rect(bounds,Color("0e273a",clampf(.31+(scale_px-.3)*.51,.31,.88)))
-	if not (full and atlas and scale_px<.52):
-		paint_streets(canvas,center,ref,scale_px,0.,canvas.size,ROAD if not full else Color("73929fce"),full)
+	paint_streets(canvas,center,ref,scale_px,0.,canvas.size,ROAD if not full else Color("73929fce"),full)
 	var named:=[]
 	if view.destination:
 		var path:=route(at,view.destination)

@@ -173,7 +173,7 @@ func refresh() -> void:
 			model=art.place(self,furnishings,draft.catalog[obj.definitionId])
 			model.name=obj.id
 		model.visible=obj.id!=moving
-		var r:=Rect2(draft.footprint(obj))
+		var r:=draft.footprint(obj)
 		position_piece(model,r,obj.rotation)
 		targets[obj.id]=AABB(Vector3(r.position.x*.5,0,r.position.y*.5),
 			Vector3(r.size.x*.5,model.get_meta("top"),r.size.y*.5))
@@ -358,13 +358,13 @@ func hold(piece:Dictionary) -> void:
 
 func preview(piece:Dictionary,aim:Vector2) -> String:
 	var span:=Vector2(draft.span(piece.definitionId,piece.rotation))
-	var start:=(aim-span*.5).round()
-	piece.x=int(start.x)
-	piece.y=int(start.y)
+	var start:=(aim-span*.5).snapped(Vector2.ONE*.5)
+	piece.x=start.x
+	piece.y=start.y
 	ghost.scale=scale_held
 	position_piece(ghost,Rect2(start,span),piece.rotation)
 	var issue:=draft.placement_issue(piece,motion.position if eye_view else Vector2.INF)
-	if not issue and nearby:
+	if not issue and nearby and not draft.carpet(piece):
 		var spot:=Rect2(start,span).grow(.35)
 		for point in nearby.values():
 			if spot.has_point(point):

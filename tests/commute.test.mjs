@@ -12,12 +12,13 @@ import {changeHousing,ensureResidence,housing} from "../dist/server/housing.js";
 import {exterior} from "../dist/server/exterior.js";
 import {foundRestaurant} from "../dist/server/layout-service.js";
 import {commute} from "../dist/server/commute.js";
-import {sharedRide} from "../dist/server/shared-ride.js";
+import {rideNotice,sharedRide} from "../dist/server/shared-ride.js";
+import {streetPresence,leaveStreet,returnLocation} from "../dist/server/street-presence.js";
 import {garage} from "../dist/server/supplier.js";
 import {homeVisit,currentPresence,visitDirectory} from "../dist/server/home-visits.js";
 import {manageCrew} from "../dist/server/crew.js";
 import {meetCrew} from "./meet-crew.mjs";
-import {location,businessLots,areaAt,width,depth} from "../dist/server/district-lots.js";
+import {location,businessLots,areaAt,width,depth,streetAddress} from "../dist/server/district-lots.js";
 import {addressPoint} from "../dist/server/market-sites.js";
 
 const reg=loadContent(),regionId="us-mid-atlantic";
@@ -39,6 +40,99 @@ function start(t,disk=false){
     act:(action,params={})=>changeHousing(db,id,{action,version:housing(db,id).version,regionId,listingId:"studio",...params}),
     travel:(params={})=>commute(db,id,{action:"start",regionId,...params})};
 }
+
+test("street addresses are stable, unique and numbered by facing sidewalk",()=>{
+  const count=width*depth/400;
+  assert.equal(new Set(Array.from({length:count},(_,n)=>streetAddress(n))).size,count);
+  assert.equal(streetAddress(width/20).split(" ").slice(1).join(" "),streetAddress(width/10).split(" ").slice(1).join(" "));
+  assert.equal(Math.abs(parseInt(streetAddress(width/20),10)-parseInt(streetAddress(width/10),10)),1);
+});
+
+test("a restart preserves indoor, walking and seated returns separately from actual parking",t=>{
+  const {db,id,other,act,travel,reopen}=start(t,true);
+  const home=act("rent").home;
+  const session=who=>db.prepare("SELECT id FROM sessions WHERE character_id=?").get(who).id;
+  const visit=(who,action,params={})=>homeVisit(db,who,session(who),{action,ownerId:id,...params});
+  const room=visit(id,"enter");
+  visit(id,"sync",{visitId:room.visitId,version:room.version,x:5.12,y:7.22,yaw:.92});
+  visit(id,"leave",{visitId:room.visitId});
+  assert.equal(returnLocation(db,id).ownerId,id);
+  const sitter=visit(id,"enter").people.find(p=>p.id===id);
+  assert.deepEqual([sitter.x,sitter.y],[5.12,7.22]);
+  assert.ok(Math.abs(sitter.yaw-.92)<1e-6);
+  visit(id,"grant",{code:visitDirectory(db,other).code,access:"key"});
+  const onFoot=()=>streetPresence(db,other,{regionId,mode:"foot",x:22,z:37,access:true});
+  assert.deepEqual(onFoot().keys,[home.siteId]);
+  visit(other,"enter");
+  assert.equal(returnLocation(db,other).ownerId,id);
+  visit(id,"grant",{code:visitDirectory(db,other).code,access:"none"});
+  assert.deepEqual(returnLocation(db,other),{},"revoked guest falls back to their own residence");
+  assert.deepEqual(onFoot().keys,[]);
+  travel({originId:home.siteId});
+  travel({action:"park",x:22,z:37.2,kind:"street",vehicle:"bike",yaw:Math.PI/2});
+  const parked=travel().parking;
+  streetPresence(db,id,{regionId,mode:"foot",x:1,z:23,yaw:1.2});
+  leaveStreet(db,id);
+  assert.equal(returnLocation(db,id).kind,"street");
+  assert.deepEqual(travel({resume:true}).resume,{x:1,z:23,yaw:1.2,vehicle:""});
+  streetPresence(db,id,{regionId,mode:"bike",vehicle:"bike",x:0,laneX:-1.5,z:42,yaw:1.6});
+  leaveStreet(db,id);
+  const restored=reopen(),next=commute(restored,id,{action:"start",regionId,resume:true});
+  assert.deepEqual(next.resume,{x:-1.5,z:42,yaw:1.6,vehicle:"bike"});
+  assert.deepEqual(next.parking,parked);
+  streetPresence(restored,id,{regionId,mode:"car",vehicle:"not-owned",x:12,z:4,yaw:0});
+  assert.equal(travel({resume:true}).resume.vehicle,"");
+});
+
+test("a pedestrian may ask a stopped driver directly, with explicit consent and fresh proximity checks",t=>{
+  const {db,id,other,account,travel}=start(t);
+  const session=who=>String(db.prepare("SELECT id FROM sessions WHERE character_id=?").get(who).id);
+  const at=Date.now(),delivery=8*21600000;
+  const lot=garage(db,reg,account,{action:"view"},delivery);
+  const {sku,priceCents,monthlyCents}=lot.offers.find(o=>o.sku==="puddlejumper-city-car-00");
+  garage(db,reg,account,{action:"buy",sku,priceCents,monthlyCents,revision:lot.revision,financing:"cash",pickupRegion:regionId},delivery);
+  const prior=travel().parking;
+  const pose={x:51,z:37.2,yaw:1,speed:0,steer:0};
+  const stand=(who,extra={})=>streetPresence(db,who,{...pose,mode:"foot",regionId,x:53,...extra},at,session(who));
+  const send=(who,operation,body,elapsed=0)=>sharedRide(db,who,session(who),{operation,regionId,...body},at+elapsed);
+  const ask=()=>send(other,"request",{driverId:id});
+  const notice=who=>rideNotice(db,who,session(who),at);
+  const drive=()=>stand(id,{mode:"car",stopped:true,vehicle:sku,x:51});
+  stand(other);
+  assert.throws(ask,{status:409});
+  drive();
+  stand(other,{x:100});
+  assert.throws(ask,{status:409});
+  stand(other);
+  const declined=ask();
+  assert.equal(notice(id).name,"Jules");
+  assert.throws(()=>send(other,"accept",{request:declined.request,pose}),{status:403});
+  assert.throws(ask,{status:409});
+  send(id,"decline",{request:declined.request});
+  assert.match(notice(other).error,/declined/);
+  const gone=ask();
+  leaveStreet(db,id);
+  assert.throws(()=>send(id,"accept",{request:gone.request,pose}),{status:409});
+  assert.match(notice(other).error,/available/);
+  drive();
+  const moved=ask();
+  assert.throws(()=>send(id,"accept",{request:moved.request,pose:{...pose,speed:10}}),{status:409});
+  const pending=ask();
+  const accepted=send(id,"accept",{request:pending.request,pose,controls:{volume:4,radio:1}});
+  const joined=notice(other);
+  assert.equal(joined.token,accepted.token);
+  assert.equal(joined.peer.name,"Rory");
+  assert.equal(joined.controls.volume,4);
+  assert.throws(ask,{status:409});
+  const {token}=accepted;
+  const reply=send(other,"sync",{token,controls:{volume:2,glass1:2}});
+  assert.equal(reply.controls.glass1,2);
+  assert.equal(reply.controls.volume,2);
+  assert.throws(()=>send(other,"sync",{token,controls:{volume:11}}),{status:400});
+  send(id,"leave",{token,pose});
+  assert.equal(send(other,"sync",{token}).ended,true);
+  assert.deepEqual(travel().parking,prior);
+});
 
 test("invited rider can control the passenger side, climate and music but never the driver or parking",t=>{
   const {db,id,other,account,travel}=start(t);

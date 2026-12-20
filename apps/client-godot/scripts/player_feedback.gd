@@ -17,5 +17,11 @@ static func record(channel:String, status:int, error:Variant={}, result:=0) -> S
 	if status==0:return OFFLINE
 	return message if expected else RETRY
 
+static func account_message(path:String,status:int,message:String) -> String:
+	if path in ["/v1/auth/signup","/v1/auth/login"]:
+		if status==426 or (status in [400,422] and "character name" in message.to_lower()):
+			return "This server still uses the old sign-up form. The host needs to update and restart the server. Choose your name later in the character creator."
+	return message
+
 static func quiet(id:String,message:String) -> bool:
 	return id.begins_with("move-") or message.begins_with("Move closer to ") or message=="Regain your footing first."

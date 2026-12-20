@@ -1,6 +1,7 @@
 extends "res://scripts/service_props.gd"
 ## Keep the serving meshes in metres. Only the worker’s pose is scaled.
 var racks:=preload("res://scripts/dish_racks.gd").new()
+var side_dishes:=preload("res://scripts/hot_hold.gd").new()
 
 func loads(data: Dictionary) -> Dictionary:
 	var result:={}
@@ -29,6 +30,8 @@ func loads(data: Dictionary) -> Dictionary:
 		if loadout:result[who]=loadout
 	if data.get("stockCarry"):
 		result[data.stockCarry.workerId]=stock_load(data.stockCarry)
+	for pan in data.get("kitchen",{}).get("sidePans",[]):
+		if pan.get("carrier"):result[pan.carrier]={"id":"side/"+pan.id,"pan":pan}
 	return result
 
 # A run is one physical tray, even when the server tracks several destinations.
@@ -121,6 +124,11 @@ func sync(view,worker: Dictionary,loadout: Dictionary) -> void:
 	actor.add_child(tray)
 	worker.serving=tray
 	worker.serving_id=key
+	if loadout.get("pan"):
+		tray.name="SidePan"
+		tray.mesh=side_dishes.side_pan(loadout.pan.sideId,loadout.pan.remaining)
+		pose(view,worker)
+		return
 	if loadout.get("stock"):
 		var stock:Dictionary=loadout.stock
 		tray.name="StockTote"

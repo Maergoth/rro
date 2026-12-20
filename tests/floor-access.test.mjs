@@ -229,7 +229,7 @@ test("a hot tea pour preserves add-ins through Keep and cannot replace a cold te
   send("task.action",{taskId:tray.id,phase:0,inputs:visualAnswer(load.challenge)});
   go(workStop(view().layout,reg,"",{},0,other));
   const result=send("table.serve",{taskId:tray.id,objectId:other});
-  assert.ok(result.remake);
+  assert.ok(result.keptOnTray);
 });
 
 function drinkRound(t,mixed=false){
@@ -431,16 +431,34 @@ test("two pours for the same lapsed reservation can share a tray and serve the r
   go(table(party));
   assert.equal(offer(original,party).taskId,original.id);
   assert.equal(request(original.id),"claimed");
-  assert.equal(offer(replacement,party).remake,true,"the first handoff already owns the request");
+  assert.equal(offer(replacement,party).keptOnTray,true,"the first handoff already owns the request");
   assert.equal(request(order),"open");
   assert.equal(xp(),before);
   assert.equal(send("task.action",{taskId:original.id,phase:1,inputs:[1,2]}).pourScore,original.context.pourScore);
   assert.equal(request(order),"completed");
   assert.equal(request(original.context.pourId),"credited");
-  assert.equal(request(replacement.id),"expired");
-  assert.equal(request(replacement.context.pourId),"expired");
+  assert.equal(request(replacement.id),"claimed");
+  assert.equal(request(replacement.context.pourId),"poured");
   assert.deepEqual(guests(party).servedDrinks.map(d=>d.id),["soda","soda"]);
   assert.ok(xp()>before);
+});
+
+for(const delay of [59_999,60_000,60_001])test("Partial drink delivery keeps the first handoff clock across retries at "+delay+" ms",t=>{
+  const {db,go,send,wait,party,table,pour,offer,xp,before,request}=drinkRound(t,true);
+  const tray=pour("soda");
+  go(table(party));
+  offer(tray,party);
+  const pass=()=>send("task.action",{taskId:tray.id,phase:1,inputs:[2,0],continueServing:true});
+  assert.equal(pass().outstanding,1);
+  assert.equal(request(),"open");
+  wait(5000);
+  assert.equal(pass().outstanding,1);
+  assert.equal(xp(),before);
+  wait(delay-5000);
+  assert.ok(send("task.action",{taskId:tray.id,phase:1,inputs:[2,1]}).completed);
+  assert.equal(request(),"completed");
+  const row=db.prepare("SELECT context_json FROM service_tasks WHERE id=?").get(tray.id);
+  assert.equal(JSON.parse(row.context_json).splitDelayMs,delay>60_000?delay:undefined);
 });
 
 test("spilling a mixed tray keeps the handed-out glass and frees only the missing seats",t=>{
@@ -494,34 +512,32 @@ test("mixed drink claims reject invalid or unavailable siblings atomically and c
   assert.equal(claim([other.id]).challenge.balance.weights.length,16);
 });
 
-test("Pour Drinks banks the chosen pour through loading and pays only on the right handoff",t=>{
-  const {go,send,party,other,guests,table,bar,soda,menu,pour,offer,before,xp,request}=drinkRound(t);
+test("A rejected drink stays on the tray, and a pass across the table settles only once",t=>{
+  const {go,send,party,other,guests,table,bar,soda,pour,offer,before,xp,request}=drinkRound(t);
   go(bar);
   assert.throws(()=>send("floor.pour",{drink:"made-up"}),{status:400});
   const first=pour(soda.id);
   assert.throws(()=>offer(first,other),{status:409});
   go(table(other));
-  assert.equal(offer(first,other).remake,true);
-  assert.throws(()=>offer(first,other),{status:409});
+  assert.equal(offer(first,other).keptOnTray,true);
+  assert.equal(offer(first,other).keptOnTray,true);
+  assert.equal(request(first.id),"claimed");
   assert.equal(guests(other).drinksServed,false);
-  const wrong=pour(menu.find(m=>m.id!==soda.id).id);
+  assert.equal(xp(),before);
   go(table(party));
-  assert.equal(offer(wrong,party).remake,true);
-  const next=pour(soda.id);
-  go(table(party));
-  assert.ok(offer(next,party).openDrink);
-  assert.equal(send("task.action",{taskId:next.id,phase:1,inputs:[1]}).remake,true);
-  assert.equal(guests(party).drinksServed,false);
-  const last=pour(soda.id);
-  go(table(party));
-  assert.ok(offer(last,party).openDrink);
-  const delivered=send("task.action",{taskId:last.id,phase:1,inputs:[2]});
-  assert.equal(delivered.pourScore,last.context.pourScore);
+  assert.ok(offer(first,party).openDrink);
+  const pass=()=>send("task.action",{taskId:first.id,phase:1,inputs:[1]});
+  const delivered=pass();
+  assert.deepEqual(delivered.servingCorrection.seats,[2]);
+  assert.equal(delivered.pourScore,first.context.pourScore);
   assert.equal(request(),"completed");
   assert.ok(xp()>before);
   assert.equal(guests(party).servedDrinks[0],null);
   assert.ok(guests(party).servedDrinks[1]);
-  assert.throws(()=>offer(last,party),{status:409});
+  const after=xp();
+  assert.throws(pass,{status:404});
+  assert.throws(()=>offer(first,party),{status:409});
+  assert.equal(xp(),after);
 });
 
 test("a replacement round retires a returned table tray without removing unassigned drinks or paying twice",t=>{

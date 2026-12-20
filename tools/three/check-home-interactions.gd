@@ -76,7 +76,7 @@ func water_check(b:Builder,item:Dictionary) -> void:
 	var prior:=cam.transform
 	var eye:=Vector3(.14,.94,.442)
 	var look:=Vector3(.048,.35,.078)
-	if fixture_id=="sink":
+	if fixture_id in ["sink","counter-sink","vanity"]:
 		eye=Vector3(.26,1.34,.61)
 		look=Vector3(0,.98,0.)
 	elif fixture_id=="shower":
@@ -115,12 +115,12 @@ func run() -> void:
 	root.content_scale_mode=Window.CONTENT_SCALE_MODE_VIEWPORT
 	var b:=Offline.new()
 	root.add_child(b)
-	var data:=fixture("furnished")
+	var data:=fixture("estate")
 	var objects:Array=data.home.layout.objects
 	objects.clear()
 	for i in data.furniture.size():
 		var key:String=data.furniture[i].id
-		objects.append({"id":"item-"+key,"definitionId":key,"rotation":0,"x":(i%5)*3,"y":floori(i/5.)*3})
+		objects.append({"id":"item-"+key,"definitionId":key,"rotation":0,"x":(i%6)*3,"y":floori(i/6.)*3})
 	b.setup(self,data,false)
 	await process_frame
 	check(not b.building and b.looking,"Use mode on entry")
@@ -142,7 +142,8 @@ func run() -> void:
 			b.interactions.use()
 	var use:=b.interactions
 	var order:=["toilet","shower","sink","bed","sofa","armchair","chair","bookcase","fridge","plants","range","range",
-		"table-two","coffee-table","wardrobe","dresser","floor-lamp","nightstand","tv","washer","desk"]
+		"table-two","coffee-table","wardrobe","dresser","floor-lamp","nightstand","tv","washer",
+		"rug","runner","kilim","counter","counter-sink","island","vanity","desk"]
 	for key in order:
 		var item:Dictionary=objects.filter(func(obj):return obj.definitionId==key).front()
 		var label:=use.aim(item.merged({"kind":"furniture"}),b.pointer)
@@ -158,9 +159,16 @@ func run() -> void:
 		elif key=="bookcase":check(use.recipe==1,"Read recipe")
 		elif key=="fridge":check(use.eggs,"Take eggs")
 		elif key=="plants":check(use.herbs,"Pick herbs")
+		elif key in ["rug","runner","kilim"]:
+			var model:=b.view.furnishings.get_node(item.id) as MeshInstance3D
+			var original:=model.mesh
+			check(model.get_meta("reverse",false),"Carpet did not reverse")
+			use.aim(item.merged({"kind":"furniture"}),b.pointer)
+			use.use()
+			check(model.mesh!=original and not model.get_meta("reverse",false),"Carpet did not restore weave")
 		elif key!="desk" and not (key=="range" and use.meal):
 			check(b.view.furnishings.get_node(item.id).has_node("InUse"),"No effect for "+key)
-			if key in ["sink","toilet","shower"]:await water_check(b,item)
+			if key in ["sink","counter-sink","vanity","toilet","shower"]:await water_check(b,item)
 			if key=="washer":await washer_check(b,item)
 			if key in ["dresser","wardrobe","nightstand"]:
 				var model:=b.view.furnishings.get_node(item.id) as Node3D
@@ -189,5 +197,5 @@ func run() -> void:
 	check(use.conversation["parent-0"]==1,"Still using objects during build")
 	b.queue_free()
 	await process_frame
-	if not errors:print("Passed 20 furniture uses, breakfast, parents and edit isolation.")
+	if not errors:print("Passed 27 furniture uses, breakfast, parents and edit isolation.")
 	quit(int(not errors.is_empty()))

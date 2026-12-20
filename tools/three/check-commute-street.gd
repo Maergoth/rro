@@ -408,14 +408,29 @@ func run() -> void:
 	var keyed:Dictionary=friend.duplicate()
 	keyed.accessible=true
 	keyed.ownerId="morgan"
+	b.hud.show_map()
+	var markers:=b.hud.stop_list.get_child_count()
+	b.hud.magnify(2.,b.hud.origin)
+	var zoom:=b.hud.factor
 	b.update_places([home,cafe,keyed])
+	check(b.hud.stop_list.get_child_count()==markers+1 and b.hud.factor==zoom,"grant refreshes the open map in place")
 	check(b.nearby.get("id","")=="friend","A refreshed key offers entry at the friend's door")
 	b.hud.timer=0.
 	b.hud.refresh(1.)
 	check(b.hud.action.text=="E    Enter Morgan’s home","The door prompt names the friend's home")
 	b.update_places([home,cafe,friend])
+	check(b.hud.stop_list.get_child_count()==markers and b.hud.map_open,"revoke updates open map")
+	b.hud.close_map()
 	check(b.nearby.is_empty(),"A revoked key removes the door prompt")
 	b.free()
+	for driving in [false,true]:
+		data=fixture(13.)
+		data.parking={"x":195.,"z":162.8,"yaw":PI*.5,"kind":"street"}
+		data.resume={"x":238.,"z":161.5,"yaw":-PI*.5,"vehicle":data.vehicle if driving else ""}
+		b=make(data)
+		check(b.position_2d.distance_to(Vector2(238.,161.5))<.01 and b.driving==driving,"return on foot or behind wheel")
+		check(b.parking==data.parking,"reconnect retains legal parking")
+		b.free()
 	await check_street_players()
 	for i in 3:await process_frame
 	print("Checked street controls, streaming, collision, garage and curb parking, entry and skip. Errors ",errors)

@@ -44,6 +44,12 @@ type SessionSocket = WebSocket & {
 // These windows divide the normal second exactly. Only an actual action
 // schedules work between simulation ticks. No polling or per-player timers.
 export const ACTION_MS=50;
+// Accept the existing 1 Hz client batches as they arrive. Four possible
+// settle slots spread room work without polling or requesting more packets.
+export const MOVE_MS=250;
+export function movementDeadline(received:number){
+  return (Math.floor((received-INPUT_GRACE)/MOVE_MS)+1)*MOVE_MS+INPUT_GRACE;
+}
 type Pending=TimedPacket & {socket:SessionSocket;single:boolean;queuedAt:number;due:number};
 type InputQueue={waiting:Pending[];due:number;timer?:NodeJS.Timeout|undefined};
 
@@ -268,7 +274,8 @@ export function attachRealtime(server: HttpServer, db: Database, live: LiveServi
     // A movement following a just-issued action cannot overtake it at the
     // regular tick, even when local and host clocks differ slightly.
     if(quick)socket.lastActionDue=actionDeadline(socket.lastStamp,received);
-    const due=quick?socket.lastActionDue!:Math.max(socket.lastActionDue??0,nextInputTick(received));
+    const moveDue=socket.quickActions && !single?movementDeadline(received):nextInputTick(received);
+    const due=quick?socket.lastActionDue!:Math.max(socket.lastActionDue??0,moveDue);
     let q=pending.get(shiftId);
     if(!q)pending.set(shiftId,q={waiting:[],due:Infinity});
     q.waiting.push({socket,account:socket.account!,single,commands,queuedAt:performance.now(),due});
