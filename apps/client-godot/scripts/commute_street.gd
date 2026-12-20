@@ -111,8 +111,9 @@ static func door(place:Dictionary) -> Vector2:
 static func garage_slot(place:Dictionary,saved:=false) -> Dictionary:
 	# The server stores the original five-metre address marker. Recover
 	# the centre of the rendered bay from the lot, never from an old pose.
-	var offset:float=Block.Facade.BAY if place.has("residential") and not saved else 5.
-	var x:float=float(place.x)+(offset if fposmod(place.x,BLOCK)<20. else -offset)
+	var x:float=float(place.x)+(5. if fposmod(place.x,BLOCK)<20. else -5.)
+	if place.has("residential") and not saved:
+		x=place.x+Block.door_offset(place)+Block.Facade.frontage_direction(place)*Block.Facade.DRIVE
 	return {"x":x,"z":place.z,"yaw":PI if place.facing>0 else 0.,"kind":"garage","placeId":place.id}
 
 func garage_position(slot:Dictionary,saved:=false) -> Dictionary:

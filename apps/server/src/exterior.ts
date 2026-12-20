@@ -33,9 +33,14 @@ function grid(value:unknown,limit:number){
     return {x,y,row};
   });
 }
-function validate(raw:unknown,home:boolean){
+function validate(raw:unknown,home:boolean,priorSide?:string){
   const input=record(raw),roof=record(input.roof);
+  // Older clients only send landscaping. Preserve an existing bay when they
+  // repaint. Only the two mirrored, clear driveway positions are buildable.
+  const garageSide=input.garageSide===undefined?priorSide:option(input.garageSide,["left","right"]);
+  check(home||!garageSide,"Only homes have a garage.");
   return {
+    ...(garageSide?{garageSide}:{}),
     roof:{styleId:option(roof.styleId,roofs),colorId:option(roof.colorId,colors)},
     wallColorId:option(input.wallColorId,colors),
     cells:grid(input.cells,60).map(({x,y,row})=>({x,y,surfaceId:option(row.surfaceId,surfaces)})),
@@ -69,8 +74,8 @@ export function exterior(db:Database,id:string,kind:unknown,site:unknown,edit?:R
     const rental=place.tenure==="rent";
     if(edit){
       if(edit.version!==version)throw new ApiError(409,"The exterior changed. Reopen to see the new design.");
-      const next=validate(edit.exterior,home);
-      if(rental&&(next.roof.styleId!==design.roof.styleId||next.roof.colorId!==design.roof.colorId||next.wallColorId!==design.wallColorId))
+      const next=validate(edit.exterior,home,design.garageSide);
+      if(rental&&(next.garageSide!==design.garageSide||next.roof.styleId!==design.roof.styleId||next.roof.colorId!==design.roof.colorId||next.wallColorId!==design.wallColorId))
         throw new ApiError(403,"Renters can customize the yard only.");
       design=next;
       version++;

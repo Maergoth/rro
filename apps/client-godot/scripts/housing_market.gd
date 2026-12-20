@@ -361,18 +361,31 @@ func open_directory() -> void:
 
 func open_exterior() -> void:
 	if busy or not state.home or is_instance_valid(exterior):return
-	page.hide()
-	status.hide()
-	controls.back.hide()
+	if is_instance_valid(builder):
+		if builder.guest or not builder.building or builder.pending:return
+		builder.hide()
+	else:
+		page.hide()
+		status.hide()
+		controls.back.hide()
 	exterior=preload("res://scripts/exterior_editor.gd").new()
 	add_child(exterior)
-	exterior.closed.connect(func():
-		exterior=null
-		page.show()
-		status.show()
-		controls.back.show()
-		controls.exterior.grab_focus())
+	exterior.closed.connect(close_exterior)
 	exterior.setup(game,"home",state.home.siteId)
+
+func close_exterior() -> void:
+	var latest:Dictionary=exterior.state
+	exterior=null
+	if is_instance_valid(builder):
+		if is_instance_valid(frontage) and latest.get("version",0)>0:
+			frontage.update_exterior(latest.exterior)
+		builder.show()
+		builder.nav.outside.grab_focus()
+		return
+	page.show()
+	status.show()
+	controls.back.show()
+	controls.exterior.grab_focus()
 
 func open_visits() -> void:
 	if busy or loading or is_instance_valid(visits):return
@@ -469,6 +482,7 @@ func open_room(editing:bool,data:Dictionary,session:Dictionary) -> void:
 	UI.place(self,builder,Rect2(0,0,1600,900))
 	builder.closed.connect(returned.bind(session.is_empty(),session.get("access","owner")!="owner"))
 	builder.manage_visits.connect(open_visits)
+	builder.edit_outside.connect(open_exterior)
 	builder.setup(game,data,editing,session.is_empty(),session)
 	if builder.view.live_address:
 		frontage=preload("res://scripts/home_frontage.gd").new()
@@ -477,6 +491,10 @@ func open_room(editing:bool,data:Dictionary,session:Dictionary) -> void:
 		arriving_street=null
 
 func returned(latest:Dictionary,touring:bool,guest:bool) -> void:
+	# A disconnected visit may end underneath the exterior studio.
+	if is_instance_valid(exterior):
+		exterior.queue_free()
+		exterior=null
 	var street:bool=builder.to_street
 	var owner_id:String=builder.owner_id
 	var message:String=builder.end_message

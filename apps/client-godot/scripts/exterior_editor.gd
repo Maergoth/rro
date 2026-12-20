@@ -95,6 +95,9 @@ func received(ok:bool,data:Dictionary,_code:int) -> void:
 
 func build() -> void:
 	controls.name.text=state.name+("    ·    Rental" if state.rental else "")
+	if kind=="home" and not state.rental and state.has("snapshot"):
+		controls.garage=Catalog.button(paper,Rect2(617,20,280,50),"",move_garage,PALE,18)
+		controls.garage.tooltip_text="Swap the garage and driveway to the other side as viewed from the street. The garden follows."
 	controls.undo=Catalog.button(paper,Rect2(918,20,119,50),"Undo",history.bind(false))
 	controls.redo=Catalog.button(paper,Rect2(1048,20,119,50),"Redo",history.bind(true))
 	controls.save=Catalog.button(paper,Rect2(1190,18,382,54),"Save changes",save,LIME,19)
@@ -205,6 +208,9 @@ func colors(label:String,section:String,top:int) -> void:
 		i+=1
 
 func refresh() -> void:
+	if controls.has("garage"):
+		controls.garage.disabled=busy
+		controls.garage.text="Move garage right" if view.model.address.flipPlan else "Move garage left"
 	controls.save.disabled=busy or (draft==state.exterior and not stale)
 	controls.save.text="Saving…" if busy else "Review update" if stale else "Save changes" if draft!=state.exterior else "Saved"
 	controls.undo.disabled=busy or undo.is_empty()
@@ -268,6 +274,17 @@ func redraw() -> void:
 	view.model.show_layout(draft)
 	aim(target)
 	refresh()
+
+func move_garage() -> void:
+	if busy or state.rental or not controls.has("garage"):return
+	cancel()
+	remember()
+	var left:bool=not view.model.address.flipPlan
+	if left==view.model.default_left and not state.exterior.has("garageSide"):draft.erase("garageSide")
+	else:draft.garageSide="left" if left else "right"
+	redraw()
+	turn(0)
+	say("Garage and driveway moved to the %s. The garden followed."%("left" if left else "right"))
 
 func roof(code:String) -> void:
 	if busy or state.rental or draft.roof.styleId==code:return
@@ -335,6 +352,7 @@ func select_item(code:String,index:=-1) -> void:
 
 func rotate_item(direction:=1) -> void:
 	if busy or not held:return
+	if view.model.address.get("flipPlan",false):direction=-direction
 	held.rotation=posmod(int(held.rotation)+90*direction,360)
 	view.hold(held)
 	aim(target)

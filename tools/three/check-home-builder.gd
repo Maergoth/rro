@@ -9,6 +9,7 @@ const RayPass=preload("res://scripts/rt_pass.gd")
 const LocalWalk=preload("res://scripts/local_walk.gd")
 const RestaurantView=preload("res://scripts/restaurant_build_view.gd")
 var api=self
+var bootstrap:={"character":{"id":"host"}}
 var payload:Dictionary
 var reply:Callable
 var output:=""
@@ -31,9 +32,46 @@ func _initialize() -> void:
 	run.call_deferred()
 
 func post_json(route:String,body:Dictionary,callback:Callable) -> void:
+	if route=="/v1/character/household":
+		callback.call(true,{"expired":false,"stale":false},200)
+		return
 	check(route=="/v1/housing" and body.action=="save","Unexpected endpoint")
 	payload=body.duplicate(true)
 	reply=callback
+
+func get_json(route:String,callback:Callable) -> void:
+	check(route.begins_with("/v1/exterior?kind=home&id="),"The builder requested the wrong property")
+	callback.call(true,{"version":0,"name":"Cottage","rental":false,
+		"snapshot":{"width":16,"height":14,"levels":[{"windows":[[],[],[],[]]}]},
+		"exterior":{"roof":{"styleId":"gable","colorId":"slate"},"wallColorId":"cream","cells":[],"objects":[]}},200)
+
+func outside_from_room() -> void:
+	var market:=preload("res://scripts/housing_market.gd").new()
+	root.add_child(market)
+	market.game=self
+	market.status=Label.new()
+	market.add_child(market.status)
+	market.controls.back=Button.new()
+	market.add_child(market.controls.back)
+	market.state=fixture("furnished")
+	market.open_room(true,market.state,{"ownerId":"host","visitId":"","access":"owner","people":[],"canMove":true})
+	var b:Builder=market.builder
+	b.session.set_process(false)
+	await process_frame
+	put(b,"nightstand",Vector2i(3,1))
+	var cost:=b.draft.costs
+	check(cost>0 and b.nav.outside.visible and not b.nav.visitors.visible,"Homeowner needs an exterior button during build")
+	b.nav.outside.pressed.emit()
+	check(is_instance_valid(market.exterior) and not b.visible,"Build mode opens the exterior studio")
+	market.exterior.move_garage()
+	market.back()
+	check(is_instance_valid(market.exterior.dialog) and not b.visible,"Unsaved garden changes require a decision")
+	market.exterior.close()
+	check(b.visible and b.building and b.draft.dirty() and b.draft.costs==cost,"Outside edits must preserve unpaid furniture")
+	b.finish_build()
+	check(not b.nav.outside.visible and b.nav.visitors.visible,"Access returns outside build mode")
+	market.free()
+	await process_frame
 
 func check(ok:bool,message:String) -> void:
 	if not ok:
@@ -594,6 +632,7 @@ func run() -> void:
 	root.content_scale_mode=Window.CONTENT_SCALE_MODE_VIEWPORT
 	await room_input()
 	await check_switch_use()
+	await outside_from_room()
 	var b:=Offline.new()
 	root.add_child(b)
 	var original:=fixture("furnished")

@@ -3,6 +3,7 @@ extends Control
 ## furnishing returns directly to aiming without losing the player's place.
 signal closed(latest:Dictionary)
 signal manage_visits
+signal edit_outside
 const UI=preload("res://scripts/atlas_ui.gd")
 const Catalog=preload("res://scripts/home_catalog.gd")
 const Draft=preload("res://scripts/home_draft.gd")
@@ -176,6 +177,9 @@ func header() -> void:
 		nav.rights=UI.text(hud,Rect2(1028,8,299,35),"",21,PAPER,780,HORIZONTAL_ALIGNMENT_RIGHT)
 	elif owner_id:
 		nav.visitors=Catalog.button(hud,Rect2(478,17,132,49),"Access",show_visitors)
+		if not family and draft.state.home.has("siteId"):
+			nav.outside=Catalog.button(hud,Rect2(464,17,147,49),"Edit outside",open_yard)
+			nav.outside.tooltip_text="Garden and paving" if draft.state.home.tenure=="rent" else "Garden, paving, garage and finishes"
 	if owner_id and not touring:
 		nav.group=Catalog.button(hud,Rect2(625,17,188,49),"Group up   G",group_up)
 
@@ -283,6 +287,14 @@ func _exit_tree() -> void:
 
 func show_visitors() -> void:
 	if not pending and not guest and not touring:manage_visits.emit()
+
+func open_yard() -> void:
+	if not building or pending or guest or family or touring or is_instance_valid(dialog):return
+	unlock()
+	erasing=false
+	filling=false
+	cancel()
+	edit_outside.emit()
 
 func group_up() -> void:
 	if pending or touring or building or not session or is_instance_valid(dialog):return
@@ -460,6 +472,10 @@ func update_controls() -> void:
 	tip.size.x=1176-tip.position.x
 	nav.build.visible=can_move and not building
 	nav.view.visible=building or touring
+	if nav.has("outside"):
+		nav.visitors.visible=not building
+		nav.outside.visible=building
+		nav.outside.disabled=pending
 	if nav.has("group"):nav.group.visible=not building
 	catalog.visible=building and not guest
 	for item in [nav.undo,nav.redo,nav.save,controls.rotate,controls.cancel]:item.visible=building

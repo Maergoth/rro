@@ -110,8 +110,32 @@ func run() -> void:
 	editor.cards.hip.pressed.emit()
 	editor.palette.roof.ocean.pressed.emit()
 	editor.palette.walls.sage.pressed.emit()
+	var before:Vector2=v.pixel(10.5,1.5)
+	editor.controls.garage.pressed.emit()
+	check(editor.draft.garageSide=="left" and v.pixel(10.5,1.5).x<before.x,"Garage and driveway should swap sides")
+	for x in 12:
+		for y in 5:
+			check(v.location(v.pixel(x+.5,y+.5))==Vector2i(x,y),"Mirrored yard must stay clickable")
+	editor.history(false)
+	check(not editor.draft.has("garageSide") and not v.model.address.flipPlan,"Undo garage relocation")
+	editor.history(true)
+	editor.tabs.Garden.pressed.emit()
+	var pick:=InputEventMouseButton.new()
+	pick.position=v.lens.unproject_position(v.model.transform*Vector3(1.5,2.1,2.5))*v.size/Vector2(v.surface.size)
+	pick.button_index=MOUSE_BUTTON_LEFT
+	pick.pressed=true
+	editor.stage_input(pick)
+	check(editor.moving==0,"Select the mirrored maple above the lavender")
+	mouse(editor,10,3)
+	check(editor.held and editor.issue!="","Relocated driveway remains clear")
+	mouse(editor,1,4)
+	check(editor.held and editor.issue!="","The fence still occupies this spot after the move")
+	mouse(editor,2,2)
+	check(not editor.held and editor.draft.objects[0].x==2,"Tree can move with garage on left")
+	editor.tabs.Building.pressed.emit()
 	await shot("exterior-building")
 	editor.controls.save.pressed.emit()
+	check(mocks.exterior.garageSide=="left" and editor.draft==editor.state.exterior,"Garage side did not persist")
 	check(calls==1 and mocks.exterior.roof.styleId=="hip" and mocks.exterior.wallColorId=="sage","Missing saved exterior")
 	editor.tabs.Garden.pressed.emit()
 	editor.cards.cypress.pressed.emit()
@@ -130,6 +154,8 @@ func run() -> void:
 	editor.close()
 	await process_frame
 	editor=open("home",true)
+	editor.move_garage()
+	check(not editor.controls.has("garage") and editor.draft==mocks.exterior,"Rental garage stays fixed")
 	editor.select_tab("Building")
 	editor.roof("shed")
 	editor.color("walls","gold")
@@ -137,6 +163,7 @@ func run() -> void:
 	editor.close()
 	await process_frame
 	editor=open("restaurant")
+	check(not editor.controls.has("garage"),"Restaurant has no home garage")
 	var shop=editor.view.model
 	check(shop.panes.size()==4 and shop.has_node("WindowDetails"),"Missing restaurant window interiors")
 	editor.select_tab("Building")

@@ -441,6 +441,9 @@ test("exterior edits validate property ownership, rentals, paths, budgets and co
   assert.throws(()=>exterior(db,other,"restaurant",business),{status:403});
   assert.throws(()=>exterior(db,other,"home",site),{status:403});
   assert.throws(()=>save({...design,wallColorId:"sky"}),{status:403});
+  assert.throws(()=>save({...design,garageSide:"left"}),{status:403});
+  assert.throws(()=>save({...design,garageSide:"street"}),{status:400});
+  assert.throws(()=>exterior(db,id,"restaurant",business,{version:0,exterior:{...design,garageSide:"left"}}),{status:400});
   for(const objects of [[tree,tree],[{...tree,x:5}],[{...tree,x:9}],[{...tree,rotation:-5}],[{...tree,definitionId:"bogus"}],Array(25).fill(tree)])
     assert.throws(()=>save({...design,objects}),{status:400});
   assert.equal(save(design).version,1);
@@ -453,6 +456,30 @@ test("exterior edits validate property ownership, rentals, paths, budgets and co
   act("sell");
   assert.equal(db.prepare("SELECT count(*) n FROM property_exteriors").get().n,1);
   assert.deepEqual(travel({destinationId:business}).destination.exterior,next);
+});
+
+test("relocating the garage preserves the saved vehicle, street address, garden and driveway after restart",t=>{
+  const {db,id,act,travel,reopen}=start(t,true);
+  const site=act("buy").home.siteId;
+  const p=travel().origin;
+  const bay={action:"park",vehicle:"bike",kind:"garage",x:p.x+(p.x%40===10?5:-5),z:p.z,placeId:site};
+  travel(bay);
+  const initial=exterior(db,id,"home",site);
+  const side=initial.flipPlan?"right":"left";
+  const garden={...initial.exterior,objects:[{definitionId:"maple",x:2,y:2,rotation:90,colorId:"gold"}]};
+  const changes={...garden,garageSide:side};
+  exterior(db,id,"home",site,{version:0,exterior:changes});
+  assert.throws(()=>exterior(db,id,"home",site,{version:0,exterior:garden}),{status:409});
+  const disk=reopen();
+  const after=travel({originId:site,action:"frontage"});
+  assert.deepEqual(after.origin.exterior,changes);
+  assert.equal(after.origin.address,p.address);
+  assert.equal(after.parking.placeId,site);
+  assert.equal(after.parking.x,bay.x);
+  assert.equal(after.parking.z,bay.z);
+  // A pre-update editor does not know the side field.
+  assert.deepEqual(exterior(disk,id,"home",site,{version:1,exterior:garden}).exterior,changes);
+  assert.throws(()=>exterior(disk,id,"home",site,{version:2,exterior:{...changes,objects:[{...garden.objects[0],x:9}]}}),{status:400});
 });
 
 test("a key granted during a drive reaches the friend's GPS places without leaving a visit",t=>{

@@ -217,11 +217,12 @@ Everyone starts with visit-only access. Enable **Move furniture** for an individ
 
 The restaurant studio has 45 floor options and 38 wall finishes. Filter floors by room use. Wall finishes also apply to doors, windows and arches. Homes have 35 floors and 36 wall finishes. Use the overhead plan for surface changes. NPC restaurants use 16 combinations of floor and wall finishes based on their menu style, with a separate accent for private dining. These are cosmetic.
 
-Open **Exterior** in the restaurant studio or home management. Renters use **Landscape**. These cosmetic changes are free, add no stats and appear on the street after saving. Buying your rental keeps the garden.
+At home, press **B** and choose **Edit outside**. You can also open **Exterior** in the restaurant studio or home management. Renters use **Landscape** in home management. The outdoor studio saves separately. Returning to the room keeps your indoor draft and its costs. Outdoor changes are free, add no stats and appear on the street after saving. Buying your rental keeps the garden.
 
 * **Garden** has 22 types of trees, flowers, fences, benches, lights and other decorations. Place up to 24 objects in the 12 × 5 yard, keeping entrances and driveways clear. This allowance is separate from indoor furniture.
 * **Ground** has eight surfaces. Click a tile, drag a rectangle or cover the entire yard.
 * **Building** lets owners choose a gable, hip, flat, shed or mansard roof. Pick from 12 colors for roof, walls and accents.
+* Homeowners can use **Move garage left** or **Move garage right** to swap sides as seen from the street. The house shifts within the lot to make room. The driveway and garden move with the garage. A vehicle parked in the garage follows it. Street parking stays put.
 * Rotate a held object with the wheel or **R**. Without an object, the wheel zooms. Turn the view with **Q/E** or drag with the middle mouse button. **X** removes a piece. Right click cancels. Use **Ctrl+Z**, **Ctrl+Y** and **Ctrl+S** to undo, redo and save.
 
 ## Prepare for service

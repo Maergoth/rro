@@ -42,6 +42,7 @@ func setup(place:Dictionary) -> void:
 	show_layout(place.get("exterior",{}))
 
 func show_layout(exterior:Dictionary) -> void:
+	address.exterior=exterior
 	for old in get_children():old.free()
 	panes.clear()
 	pivot=Transform3D.IDENTITY

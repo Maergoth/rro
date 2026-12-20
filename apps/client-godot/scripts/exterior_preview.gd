@@ -11,7 +11,18 @@ const RED:=Color("ff7864")
 # every paint preview. Saved residential plans supply their own glazing.
 class StudioModel:
 	extends Art
+	var default_left:=false
+	func setup(place:Dictionary) -> void:
+		default_left=place.get("flipPlan",false)
+		super.setup(place)
+
 	func show_layout(exterior:Dictionary) -> void:
+		if address.has("snapshot"):
+			# Yard coordinates always start opposite the drive. Turn the
+			# whole site to match the street, preserving the interior plan.
+			var left:bool=exterior.get("garageSide","left" if default_left else "right")=="left"
+			address.flipPlan=left
+			transform=Transform3D(Basis.from_scale(Vector3(-1,1,1)),Vector3(yard_x(12.),0,0)) if left else Transform3D.IDENTITY
 		super.show_layout(exterior)
 		if panes.is_empty():return
 		var windows:=preload("res://scripts/street_windows.gd").new()
@@ -70,8 +81,9 @@ func spin(amount:float) -> void:
 
 func location(p:Vector2,objects:Array=[]) -> Vector2i:
 	var pixel:=p*Vector2(surface.size)/size
-	var origin:=lens.project_ray_origin(pixel)
-	var dir:=lens.project_ray_normal(pixel)
+	var inverse:=model.transform.affine_inverse()
+	var origin:=inverse*lens.project_ray_origin(pixel)
+	var dir:=inverse.basis*lens.project_ray_normal(pixel)
 	# The finished yard batches all models for rendering. Reuse the bounds
 	# from the thumbnail atlas so a click on a tree crown also picks it up.
 	var closest:=INF
@@ -93,7 +105,7 @@ func location(p:Vector2,objects:Array=[]) -> Vector2i:
 	return tile if BOUNDS.has_point(tile) else EMPTY
 
 func pixel(x:float,y:float) -> Vector2:
-	return lens.unproject_position(Vector3(model.yard_x(x),.036,y))*size/Vector2(surface.size)
+	return lens.unproject_position(model.transform*Vector3(model.yard_x(x),.036,y))*size/Vector2(surface.size)
 
 func hold(item:Dictionary) -> void:
 	if is_instance_valid(ghost):ghost.free()
@@ -115,7 +127,7 @@ func point(tile:Vector2i,valid:bool,grid:bool,start:=EMPTY) -> void:
 				paint.albedo_color=Color(color,.54)
 				if ghost is GeometryInstance3D:ghost.material_overlay=paint
 				for part in ghost.find_children("*","GeometryInstance3D",true,false):part.material_overlay=paint
-			ghost.transform=model.placed_prop(prop_info.merged({"x":tile.x,"y":tile.y},true))
+			ghost.transform=model.transform*model.placed_prop(prop_info.merged({"x":tile.x,"y":tile.y},true))
 			ghost.show()
 	if marker!=tile or color!=tint or grid!=show_grid or brush_start!=start:
 		brush_start=start

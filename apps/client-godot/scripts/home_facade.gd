@@ -11,6 +11,9 @@ const DOOR:=1.28
 const BAY:=7.98
 const DRIVE:=BAY-DOOR
 const HALF_SPAN:=4.78
+# Keep the same parcel edges when swapping the drive to the cross-street
+# side. These are offsets from the lot address, not from the front door.
+const OUTER_BAY:=DOOR-HALF_SPAN+1.71
 const CREAM:=Color("fff3d7")
 const INK:=Color("273843")
 const BRASS:=Color("dda554")
@@ -28,6 +31,18 @@ var cover:Color
 var clear_glass:bool
 var aperture_count:=0
 var glass:SurfaceTool
+
+static func frontage_direction(place:Dictionary) -> float:
+	# World +X is street-right when the entrance faces +Z.
+	if place.has("residential") or place.has("snapshot"):
+		match place.get("exterior",{}).get("garageSide",""):
+			"left":return -float(place.facing)
+			"right":return float(place.facing)
+	return 1. if fposmod(place.x,40.)<20. else -1.
+
+static func entry_offset(place:Dictionary) -> float:
+	var inward:=1. if fposmod(place.x,40.)<20. else -1.
+	return inward*(DOOR if frontage_direction(place)==inward else OUTER_BAY+DRIVE)
 
 static func parcel_scale(tiles:int) -> float:
 	# The centre tile of even plans is a quarter metre off the centreline.

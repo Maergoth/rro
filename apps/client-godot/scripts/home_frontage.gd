@@ -10,6 +10,7 @@ var level:=-1
 var first:=false
 var exit_block:Street.Block
 var exit_lots:Array
+var pending_exterior:Dictionary
 
 func setup(owner_builder,arrival) -> void:
 	set_process(false)
@@ -79,6 +80,34 @@ func install(lot:Dictionary) -> void:
 	builder.stage.draw.connect(sync_view)
 	builder.view.canopy.visibility_changed.connect(sync_view,CONNECT_DEFERRED)
 	builder.view.resized.connect(sync_view,CONNECT_DEFERRED)
+	if pending_exterior:
+		update_exterior(pending_exterior)
+		pending_exterior={}
+	sync_view()
+	trim_blocks()
+
+func update_exterior(design:Dictionary) -> void:
+	# A fast edit can beat the initial frontage download. Only apply committed
+	# changes, including after saving a design then discarding a second draft.
+	if not street:
+		pending_exterior=design
+		return
+	if origin.get("exterior",{})==design:return
+	origin.exterior=design
+	for records in [street.places,street.map_blocks.get(Street.Preparation.cell(origin),[])]:
+		for place in records:
+			if place.id==origin.id:place.exterior=design
+	if exit_block:
+		exit_block.free()
+		exit_block=null
+		exit_lots=[]
+	street.position_2d=Street.door(origin)
+	street.deliver_paper()
+	if street.car and street.parking.get("kind")=="garage" and street.parking.placeId==origin.id:
+		street.parking=Street.garage_slot(origin)
+		street.park_model(street.parking)
+	street.replace_front(origin,origin.id)
+	level=-1
 	sync_view()
 	trim_blocks()
 
@@ -139,6 +168,9 @@ func sync_view() -> void:
 		# floor's spawn point is its stair landing, often several metres away.
 		var local:=Vector3((floorf(span.x*.5)+.5)*.5,-.045/ratio-view.WALL_HEIGHT*level,span.y*.5)
 		street.align_district(Transform3D(basis,local-basis*anchor))
+		# The parcel projection positions the bay, but an actual car must
+		# retain its dimensions even when looking out of an oversize plan.
+		if street.car:street.car.scale=Vector3.ONE*ratio
 		set_process(needs_work())
 		if first:
 			view.lens.environment.sky=street.lens.environment.sky
@@ -170,6 +202,7 @@ func depart() -> Street:
 		outside.cockpit.reparent(outside.car,false)
 	outside.district.process_mode=Node.PROCESS_MODE_INHERIT
 	outside.align_district(Transform3D.IDENTITY)
+	if outside.car:outside.car.scale=Vector3.ONE
 	outside.district.show()
 	var aligned:=Time.get_ticks_usec()
 	var latest:Dictionary=builder.newer if builder.newer else builder.draft.state

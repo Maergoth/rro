@@ -50,9 +50,25 @@ func enter_and_leave(interrupt:bool) -> void:
 	if not interrupt:check(not b.nearby_cabin() and not bridge.is_processing(),"Parked preparation finishes")
 	var cached:=bridge.exit_block
 	check(is_instance_valid(cached) and not cached.visible,"Prepared exterior stays out of the occupied room")
+	# An estate uses a compressed street parcel. The vehicle stays one metre
+	# per metre even upstairs and returns to its original scale on departure.
+	bridge.builder.draft.limit.size=Vector2i(24,20)
+	bridge.builder.draft.level=1
+	bridge.sync_view()
+	check(b.car.global_basis.get_scale().is_equal_approx(Vector3.ONE),"The estate window enlarged a parked vehicle")
+	bridge.builder.draft.limit.size=view.map_size
+	bridge.builder.draft.level=0
+	bridge.sync_view()
 	if interrupt:
 		bridge.builder.newer={"snapshot":shell.duplicate(true)}
 		bridge.builder.newer.snapshot.levels[0].windows[2]=[]
+	else:
+		var old_x:float=b.parking.x
+		bridge.update_exterior({"garageSide":"right","objects":[]})
+		check(not is_instance_valid(cached) and b.parking.x<old_x,"Relocation must replace stale exterior and parked pose")
+		check(b.position_2d.is_equal_approx(Street.door(home)) and b.parking==Street.garage_slot(home),"Driveway, garage and door stay aligned")
+		bridge.prepare_exit()
+		cached=bridge.exit_block
 	var leave:=Time.get_ticks_usec()
 	pipelines=Loading.pipeline_count()
 	b=bridge.depart()
@@ -63,6 +79,7 @@ func enter_and_leave(interrupt:bool) -> void:
 	b.update_camera()
 	var exit_us:=Time.get_ticks_usec()-leave
 	var actual=b.batches[Street.Preparation.cell(home)]
+	check(b.car.scale.is_equal_approx(Vector3.ONE),"Street car did not recover physical scale")
 	check((actual==cached)!=interrupt and actual.visible,"Reuse an unchanged block and discard a stale shell")
 	check(locate(b).get_meta("apertures")== (21 if interrupt else 27),"Door uses the last saved window layout")
 	var stamps:=[]
@@ -145,12 +162,19 @@ func check_garage(position:Vector2,facing:int,width:int) -> void:
 	check(is_equal_approx(rect.size.x/(width*.5),rect.size.y/(shell.height*.5)),"Floor plan aspect ratio")
 	if width<=18:check(is_equal_approx(ratio,1.),"Regular homes retain real dimensions")
 	check(b.garage_position(b.parking,true)==data.parking,"Server parking address unchanged")
+	var garage_side:String=home.exterior.get("garageSide","")
+	var distance:float=(b.parking.x-door.x)*facing
+	if garage_side:
+		check(is_equal_approx(distance,Street.Block.Facade.DRIVE*(1. if garage_side=="right" else -1.)),"Garage side from the street")
+	var inward:=1. if fposmod(home.x,40.)<20. else -1.
+	var center:float=home.x+inward*3.095
+	check(absf(b.parking.x-center)+1.71<6.61 and absf(door.x-center)+Street.Block.Facade.HALF_SPAN<6.61,"House and bay stay inside property")
 	check(b.car.position.distance_to(Vector3(Street.garage_slot(home).x,0,home.z))<.001,"Car centred in the garage")
 	check(b.walkable(b.boarding_point()),"Walkable garage apron")
 	check(not b.walkable(Vector2(b.parking.x+1.46,home.z)),"Solid garage wall")
 	b.hud.hide()
 	b.lens.look_at_from_position(door+Vector3(5.,2.5,11.*facing),door+Vector3(0,2.32,0))
-	await shot("home-%d-%d-%d"%[width,position.x,position.y])
+	await shot("home-%d-%d-%d-%s"%[width,position.x,position.y,garage_side])
 	var saved:=[]
 	b.parked.connect(func(slot):saved.append(slot))
 	b.position_2d=b.boarding_point()
@@ -164,6 +188,10 @@ func check_garage(position:Vector2,facing:int,width:int) -> void:
 		b.arrival.custom_step(2.)
 		check(saved==[data.parking] and b.can_board(),"Parked payload keeps original address and a usable boarding point")
 	b.replace_front(home,home.id)
+	# MultiMesh transform readback requires a real renderer.
+	if DisplayServer.get_name()=="headless":
+		b.free()
+		return
 	var art=locate(b)
 	var entry:=floorf(width*.5)*.5+.25
 	var frame:=Transform3D(Basis(Vector3.UP,PI if facing<0 else 0.).scaled(Vector3.ONE*ratio),door)
@@ -223,8 +251,8 @@ func run() -> void:
 	b.replace_front(home,"",shell)
 	check(not locate(b).has_node("Glazing"),"Private home never instantiates exposed contents")
 	b.free()
-	# Transform readback requires a real renderer.
-	if DisplayServer.get_name()!="headless":
+	for side in ["","left","right"]:
+		home.exterior={"garageSide":side} if side else {}
 		for p in [Vector2(170,170),Vector2(190,170),Vector2(170,190),Vector2(190,190)]:
 			await check_garage(p,-1 if p.y==170. else 1,18 if p.y==170. else 24)
 	await process_frame

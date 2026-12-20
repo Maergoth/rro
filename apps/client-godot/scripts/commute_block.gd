@@ -311,8 +311,8 @@ func facade(place:Dictionary,region:String) -> void:
 		_box(x-.96,1.99,front+side*.14,.25,.39,.24,LIGHT)
 
 static func door_offset(place:Dictionary) -> float:
+	if place.has("snapshot") or place.has("residential"):return Facade.entry_offset(place)
 	var inward:=1. if fposmod(place.x,40.)<20. else -1.
-	if place.has("snapshot") or place.has("residential"):return inward*Facade.DOOR
 	if not place.get("exterior",{}):return 0.
 	return inward*(1.1 if place.kind=="home" else 2.42)
 
@@ -321,7 +321,7 @@ func custom_property(place:Dictionary) -> void:
 	art.surface=_paint
 	add_child(art)
 	var house:bool=place.kind=="home"
-	var inward:=1. if fposmod(place.x,40.)<20. else -1.
+	var inward:=Facade.frontage_direction(place)
 	var side:=float(place.facing)
 	var planned:=place.has("snapshot")
 	art.setup(place.merged({"street":true,"flipPlan":inward!=side}))
@@ -334,7 +334,7 @@ func custom_property(place:Dictionary) -> void:
 	if planned:
 		var rect:Rect2=art.get_meta("footprint")
 		solids.append(Rect2(Vector2(origin.x,origin.z)+rect.position*Vector2(inward,side),rect.size*Vector2(inward,side)).abs())
-		var bay:=Vector2(place.x+inward*Facade.BAY,origin.z-3.*side)
+		var bay:=Vector2(origin.x+inward*(6.+Facade.DRIVE),origin.z-3.*side)
 		if place.mine:
 			for s in [-1,1]:solids.append(Rect2(bay+Vector2(1.46*s-.09,-2.99),Vector2(.18,5.98)))
 			solids.append(Rect2(bay+Vector2(-1.51,-2.94*side-.07),Vector2(3.02,.14)))
