@@ -32,6 +32,11 @@ for(const kind of ["Client","Server"])test("Windows updater retires only inactiv
   ];
   symlinkSync(join(scratch,"outside"),join(linked,data,"linked"),"junction");
   symlinkSync(old,join(root,"build-13-0011223344556677"),"junction");
+  // A file in an older installation is private if the new package has
+  // a directory at the same path, despite their identical names.
+  preserved.push(protect(fixture(20),data+"/my-project"));
+  mkdirSync(join(current,data,"my-project"));
+  const guarded=fixture(21),note=join(guarded,data,"retry-note.txt");
   const inventory=fixture(14);
   writeFileSync(join(inventory,data,"removed-in-next-release.data"),"");
   const entries=[data,data+"\\"+(kind==="Client"?"project.godot":"index.js"),data+"\\removed-in-next-release.data"];
@@ -72,17 +77,28 @@ for(const kind of ["Client","Server"])test("Windows updater retires only inactiv
     Confirm-Install $old.FullName
     if (!(Test-Path -LiteralPath $env:OLD)) { throw "Mismatched pointer retired the wrong build" }
     Write-Host "Resolved $kind fixture $root with active build $cached"
+    $editing=[IO.File]::Open($env:EDITING,'Open','Read','None')
     $busy=[IO.File]::Open($env:BUSY,'Open','Read','None')
     try {
       Confirm-Install (Get-CachedInstall)
       if (!(Test-Path -LiteralPath $env:BUSY)) {throw "Removed a running game"}
     } finally {$busy.Dispose()}
-    Confirm-Install (Get-CachedInstall)
+    # Hold a real exclusive handle through the first attempt only. Releasing
+    # it during backoff must retire the old build on this same launch.
+    $transient=[IO.File]::Open($env:BUSY,'Open','Read','None')
+    function Start-Sleep($Milliseconds) {
+      $transient.Dispose()
+      $editing.Dispose()
+      # An edit during a retry must invalidate the earlier inventory scan.
+      [IO.File]::WriteAllText($env:RETRY_NOTE,"keep")
+    }
+    try { Confirm-Install (Get-CachedInstall) } finally { $transient.Dispose(); $editing.Dispose() }
   `;
   const result=spawnSync("powershell.exe",["-NoProfile","-NonInteractive","-Command",script],{encoding:"utf8",windowsHide:true,
     env:{...process.env,RRO_TEST_BASE:scratch,RRO_TEST_EXPECTED:root,RRO_CLIENT_ROOT:root,RRO_KIND:kind,RRO_UPDATE_LIBRARY:"1",
-      OLD:old,OLD_EXE:join(old,basename(file)),BUSY:file}});
+      OLD:old,OLD_EXE:join(old,basename(file)),BUSY:file,EDITING:join(guarded,basename(file)),RETRY_NOTE:note}});
   assert.equal(result.status,0,result.stdout+result.stderr);
+  assert.equal(readFileSync(note,"utf8"),"keep");
   assert.deepEqual([current,old,running,mine,save,linked,inventory].map(p=>existsSync(p)),
     [true,false,false,true,true,true,false],result.stdout+result.stderr);
   assert.ok(lstatSync(join(root,"build-13-0011223344556677")).isSymbolicLink());

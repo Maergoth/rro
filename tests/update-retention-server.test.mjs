@@ -13,6 +13,7 @@ import { setTimeout as wait } from "node:timers/promises";
 // transfer are local substitutes. No release directory or live world is used.
 const launch = String.raw`
   $ErrorActionPreference = 'Stop'
+  $VerbosePreference = 'Continue'
   # CI can inherit PowerShell 7 module paths in a Windows PowerShell 5.1 host.
   $env:PSModulePath = Join-Path $PSHOME 'Modules'
   Import-Module Microsoft.PowerShell.Utility
@@ -159,7 +160,10 @@ test("Windows server carries a real world and log history across a failed startu
         assert.ok(account.characterId);
         assert.equal(current(),build(id));
         // The PID can appear up to one launcher poll before Confirm-Install.
-        if(id!==1)while(existsSync(file(1,"")) && Date.now()<deadline)await wait(100);
+        if(id!==1){
+          while(existsSync(file(1,"")) && Date.now()<deadline)await wait(100);
+          assert.equal(existsSync(file(1,"")),false,"Previous build retained after boot\n"+output);
+        }
         else await wait(300);
         if(packages)checkPlayer(scratch,origin,id===2?"updated":login?"fallback":"create");
         return account.characterId;

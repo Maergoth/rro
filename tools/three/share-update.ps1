@@ -96,8 +96,15 @@ function Test-RetiredBuild([IO.DirectoryInfo]$candidate, [string]$active, [strin
                 $shared = $relative -replace '^rtx-game\\(assets|scripts|runtime3d)(\\|$)','game\$1$2'
                 if ($inventory.Count) {
                     if (!$inventory.Contains($relative) -and !$inventory.Contains($shared)) { return $false }
-                } elseif (!(Test-Path -LiteralPath ([IO.Path]::Combine($active,$relative))) -and
-                    !(Test-Path -LiteralPath ([IO.Path]::Combine($active,$shared)))) { return $false }
+                } else {
+                    # An empty legacy marker needs the same type of entry in the
+                    # active build. Avoid a PowerShell provider call per asset.
+                    $peer = [IO.Path]::Combine($active,$relative)
+                    $alias = [IO.Path]::Combine($active,$shared)
+                    if ($directory) {
+                        if (![IO.Directory]::Exists($peer) -and ![IO.Directory]::Exists($alias)) { return $false }
+                    } elseif (![IO.File]::Exists($peer) -and ![IO.File]::Exists($alias)) { return $false }
+                }
             }
             if ($directory) { $scan.Push($item) }
         }
@@ -123,25 +130,53 @@ function Save-RetiredLogs([IO.DirectoryInfo]$candidate) {
     Write-Host "Saved previous server logs in $archive."
 }
 
-function Confirm-Install($active) {
-    $script:booted = $true
+function Remove-RetiredBuilds($active, $lastAttempt) {
+    $retry = $false
     try {
         $base = Get-Item -LiteralPath $root
         $active = (Get-Item -LiteralPath $active).FullName
         if (($base.Attributes -band [IO.FileAttributes]::ReparsePoint) -or !(Test-Install $active) -or
             (Get-CachedInstall) -ne $active -or [IO.Path]::GetDirectoryName($active) -ne $base.FullName) { return }
         $running = @(Get-Process -Name 'godot','godot.windows.editor.x86_64','node' -ErrorAction SilentlyContinue | ForEach-Object { $_.Path })
-        foreach ($candidate in $base.EnumerateDirectories()) {
+        foreach ($candidate in $base.GetDirectories()) {
             try {
-                if (!(Test-RetiredBuild $candidate $active $running)) { continue }
+                if (!(Test-RetiredBuild $candidate $active $running)) {
+                    if ($candidate.FullName -ne $active -and $candidate.Name -like 'build-*') {
+                        Write-Verbose "Kept $($candidate.Name) after checking process paths and package contents."
+                    }
+                    continue
+                }
                 $target = (Resolve-Path -LiteralPath $candidate.FullName).ProviderPath
                 if ($target -ne $candidate.FullName -or [IO.Path]::GetDirectoryName($target) -ne $base.FullName -or $target -eq $active) { continue }
                 if ($kind -eq 'Server') { Save-RetiredLogs $candidate }
                 Remove-Item -LiteralPath $target -Recurse -Force -ErrorAction Stop
                 Write-Host "Retired previous $kind version $($candidate.Name)."
-            } catch { Write-Warning "Skipping $($candidate.Name). Will retry on a later launch." }
+            } catch {
+                $reason = $_.Exception.GetBaseException()
+                if (!$lastAttempt -and ($reason -is [IO.IOException] -or $reason -is [UnauthorizedAccessException])) {
+                    $retry = $true
+                    Write-Verbose "Retrying $($candidate.Name) after $($reason.Message)"
+                } else {
+                    Write-Warning "Skipping $($candidate.Name). $($reason.Message) Will retry on a later launch."
+                }
+            }
         }
-    } catch { Write-Warning 'Old version cleanup deferred until next launch.' }
+    } catch {
+        if (!$lastAttempt) { return $true }
+        Write-Warning "Old version cleanup deferred until next launch. $($_.Exception.Message)"
+    }
+    return $retry
+}
+
+function Confirm-Install($active) {
+    $script:booted = $true
+    # A just-exited process or file scanner can briefly hold an executable
+    # or log open. Revalidate the pointer, process list and entire inventory
+    # each time. A running game or unrecognized file never qualifies.
+    foreach ($delay in @(0,150,350,750)) {
+        if ($delay) { Start-Sleep -Milliseconds $delay }
+        if (!(Remove-RetiredBuilds $active ($delay -eq 750))) { break }
+    }
 }
 
 function Get-LatestAsset {
