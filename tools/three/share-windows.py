@@ -3,16 +3,19 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import zipfile
 from pathlib import Path
 from restore_rtx import ENGINE as RTX_ENGINE, FILES as RTX_FILES, present as rtx_verified
 from windows_notices import add_notices
+from windows_patch import index_bytes
 
 ROOT = Path(__file__).resolve().parents[2]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('tag')
+parser.add_argument('--build', help='Shared Windows workflow number and attempt, e.g. 42.1')
 parser.add_argument('--out', type=Path, default=ROOT / 'release/share-windows')
 parser.add_argument('--launchers-only', action='store_true')
 args = parser.parse_args()
@@ -20,24 +23,43 @@ OUT = args.out.resolve()
 PROJECT = ROOT / 'apps/client-godot'
 RTX_PROJECT = ROOT / 'run/rtx-test/client'
 TAG = args.tag
+if not re.fullmatch(r'[A-Za-z0-9_.-]+', TAG):
+    parser.error('Invalid Windows release tag')
+BASE = json.loads((ROOT / 'package.json').read_text(encoding='utf8'))['version']
+if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?', BASE):
+    parser.error('Expected a game version without build metadata')
+BUILD = args.build or '0.0'
+if not re.fullmatch(r'(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)', BUILD) or max(map(int, BUILD.split('.'))) >= 65535:
+    parser.error('Expected a Windows build number and attempt below 65535')
+VERSION = f'{BASE}+build.{BUILD}'
+FILE_VERSION = '.'.join(BASE.split('.')[:2]) + '.' + BUILD
+RELEASE = {'tag': TAG, 'version': VERSION}
 OUT.mkdir(parents=True, exist_ok=True)
 
 
 def add_tree(z, source, target, predicate=lambda p: True):
-    for p in sorted(source.rglob('*')):
-        if p.is_file() and predicate(p):
+    # Keep volatile sidecars together so one HTTP range can update hundreds
+    # of them without transferring the large textures and audio between them.
+    sidecars = {'.uid', '.import', '.md5'}
+    for p in sorted(source.rglob('*'), key=lambda p: (p.suffix not in sidecars, p)):
+        if p.is_file() and p.suffix != '.tmp' and predicate(p):
             z.write(p, target + '/' + p.relative_to(source).as_posix())
 
 
 def launcher(kind, archive):
+    with zipfile.ZipFile(archive) as z:
+        if json.loads(z.read('rro-release.json')) != RELEASE:
+            raise ValueError(f'{kind} package does not belong to {TAG} / {VERSION}')
     with archive.open('rb') as stream:
         digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+    archive.with_suffix('.index.gz').write_bytes(index_bytes(archive, digest))
     updater = (ROOT / 'tools/three/share-update.ps1').read_text(encoding='utf8')
     bootstrap = (ROOT / 'tools/three/share-bootstrap.ps1').read_text(encoding='utf8')
     (OUT / 'RRO-Launcher.ps1').write_text(updater, encoding='utf8', newline='\r\n')
     header = f'''@echo off
 setlocal
-title Rush and Revenue Online - {kind}
+title Rush and Revenue Online - {kind} v{VERSION}
+echo RRO {kind} launcher v{VERSION}
 set "RRO_KIND={kind}"
 set "RRO_INITIAL_TAG={TAG}"
 set "RRO_INITIAL_DIGEST={digest}"
@@ -52,13 +74,12 @@ exit /b %RRO_EXIT%
 # RRO-POWERSHELL
 '''
     (OUT / f'RRO-{kind}.cmd').write_text(header + bootstrap + '\n# RRO-FALLBACK\n' + updater, encoding='ascii', newline='\r\n')
+    native_app(kind, digest)
 
 
-def native_app(kind):
-    with (OUT / f'RRO-{kind}-Windows.zip').open('rb') as stream:
-        digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+def native_app(kind, digest):
     metadata = OUT / f'{kind.lower()}-metadata.json'
-    metadata.write_text(json.dumps({'tag': TAG, 'digest': digest}), encoding='utf8')
+    metadata.write_text(json.dumps(dict(RELEASE, digest=digest)), encoding='utf8')
     csc = Path(os.environ['WINDIR']) / 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
     app = OUT / f'RRO-{kind}.exe'
     server = ['/define:SERVER', str(ROOT / 'tools/three/ServerLauncher.cs'), str(ROOT / 'tools/three/ServerPerformance.cs')] if kind == 'Server' else []
@@ -67,15 +88,21 @@ def native_app(kind):
                     f'/win32icon:{ROOT / "tools/three/rro-mark.ico"}', f'/out:{app}',
                     f'/resource:{ROOT / "tools/three/share-bootstrap.ps1"},bootstrap.ps1',
                     f'/resource:{ROOT / "tools/three/share-update.ps1"},startup.ps1',
-                    f'/resource:{metadata},metadata.json', str(ROOT / 'tools/three/ClientLauncher.cs'),
+                    f'/resource:{metadata},metadata.json', str(OUT / 'ReleaseVersion.cs'), str(ROOT / 'tools/three/ClientLauncher.cs'),
                     str(ROOT / 'tools/three/PackageCredits.cs'), *server], check=True)
     subprocess.run([str(app), '--self-test'], check=True, timeout=15)
 
 
+# Both binaries use the same Explorer properties, even if only one side changed.
+(OUT / 'ReleaseVersion.cs').write_text(
+    'using System.Reflection;\n'
+    f'[assembly: AssemblyInformationalVersion("{VERSION}")]\n'
+    f'[assembly: AssemblyFileVersion("{FILE_VERSION}")]\n',
+    encoding='ascii')
+
 if args.launchers_only:
     for kind in ('Client', 'Server'):
         launcher(kind, OUT / f'RRO-{kind}-Windows.zip')
-        native_app(kind)
     raise SystemExit(0)
 
 
@@ -113,6 +140,7 @@ with zipfile.ZipFile(OUT / 'RRO-Server-Windows.zip', 'w', zipfile.ZIP_DEFLATED, 
 
 for kind in ('Client', 'Server'):
     archive = OUT / f'RRO-{kind}-Windows.zip'
+    with zipfile.ZipFile(archive, 'a') as z:
+        z.writestr('rro-release.json', json.dumps(RELEASE))
     add_notices(archive, kind, TAG)
     launcher(kind, archive)
-    native_app(kind)

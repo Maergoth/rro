@@ -1,5 +1,7 @@
 """Smoke-test the actual Windows release archives with a disposable world."""
 import argparse
+import gzip
+import hashlib
 import json
 import os
 import socket
@@ -10,6 +12,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 from windows_notices import verify_notices
+from windows_patch import index_bytes
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--out', type=Path, default=Path(__file__).resolve().parents[2] / 'release/share-windows')
@@ -19,18 +22,29 @@ RELEASE = args.out.resolve()
 
 
 def unpack(name, target):
-    with zipfile.ZipFile(RELEASE / f'RRO-{name}-Windows.zip') as archive:
+    path = RELEASE / f'RRO-{name}-Windows.zip'
+    metadata = json.loads((RELEASE / f'{name.lower()}-metadata.json').read_text(encoding='utf8'))
+    with path.open('rb') as stream:
+        digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+    if digest != metadata.pop('digest') or gzip.decompress(path.with_suffix('.index.gz').read_bytes()) != gzip.decompress(index_bytes(path, digest)):
+        raise ValueError(f'{name} update index does not match the archive')
+    with zipfile.ZipFile(path) as archive:
+        if json.loads(archive.read('rro-release.json')) != metadata:
+            raise ValueError(f'{name} release stamp disagrees with its launcher')
         verify_notices(archive, name)
-        docs = [p for p in archive.namelist() if p.endswith(('.md', '.txt', '/LICENSE', 'sbom.cdx.json'))]
+        docs = [p for p in archive.namelist() if p.endswith(('.md', '.txt', '/LICENSE', 'sbom.cdx.json', 'rro-release.json'))]
         archive.extractall(target, members=docs if args.notices_only else None)
     subprocess.run([str(RELEASE / f'RRO-{name}.exe'), '--self-test', str(target)], check=True, timeout=30)
+    return metadata
 
 
 with tempfile.TemporaryDirectory(prefix='rro-windows-smoke-') as temporary:
     root = Path(temporary)
     client, server = root / 'client', root / 'server'
-    unpack('Client', client)
-    unpack('Server', server)
+    release = unpack('Client', client)
+    if release != unpack('Server', server):
+        raise ValueError('Client and server must ship under the same tag and version')
+    print('Matched launcher and package versions:', release)
     if args.notices_only:
         raise SystemExit(0)
     with socket.socket() as reservation:

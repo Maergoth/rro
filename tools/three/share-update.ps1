@@ -50,9 +50,13 @@ function Test-RetiredBuild([IO.DirectoryInfo]$candidate, [string]$active, [strin
     # launcher's own marked children may ever be removed.
     $path = $candidate.FullName
     if ($candidate.Parent.FullName -ne $root.TrimEnd('\') -or $path -eq $active) { return $false }
-    if ($candidate.Name -notmatch '^build-\d+-[a-f0-9]{16}$' -and
-        !($candidate.Name -eq $env:RRO_INITIAL_TAG -and $candidate.Name -match '^playtest-[0-9-]+$')) { return $false }
-    if (($candidate.Attributes -band [IO.FileAttributes]::ReparsePoint) -or !(Test-Install $path)) { return $false }
+    if ($candidate.Attributes -band [IO.FileAttributes]::ReparsePoint) { return $false }
+    $interrupted = $candidate.Name -match '^\.install-[0-9a-f]{32}$'
+    if ($interrupted) {
+        $marker = [IO.FileInfo]::new((Join-Path $path 'pending.rro'))
+        if (!$marker.Exists -or ($marker.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+            $marker.Length -gt 100 -or [IO.File]::ReadAllText($marker.FullName) -cne "$kind/$($candidate.Name)") { return $false }
+    } elseif ($candidate.Name -notmatch '^(build-\d+-[a-f0-9]{16}|playtest-\d+-\d+(-\d+)?)$' -or !(Test-Install $path)) { return $false }
     foreach ($exe in $running) {
         # Process paths can still contain an 8.3 profile alias or dot segment.
         # Match the same full-path spelling used for the root and candidate.
@@ -73,7 +77,14 @@ function Test-RetiredBuild([IO.DirectoryInfo]$candidate, [string]$active, [strin
     # New markers list the files extracted from the verified archive. Older
     # empty markers can only identify nested content shared by the new build.
     $inventory = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-    foreach ($entry in [IO.File]::ReadLines((Join-Path $path 'installed.ok'))) { [void]$inventory.Add($entry) }
+    if ($interrupted) {
+        # A killed process can leave an uncommitted download. Only allow our
+        # staging files and paths recognized by the now working package.
+        $files += @('pending.rro','download.zip','update.index.gz','update.part')
+        $inventoryPath = Join-Path $active 'installed.ok'
+    } else { $inventoryPath = Join-Path $path 'installed.ok' }
+    foreach ($entry in [IO.File]::ReadLines($inventoryPath)) { [void]$inventory.Add($entry) }
+    if ($inventory.Contains('rro-release.json')) { $files += 'rro-release.json' }
     $scan = New-Object 'System.Collections.Generic.Stack[IO.DirectoryInfo]'
     $scan.Push($candidate)
     while ($scan.Count) {
@@ -192,26 +203,180 @@ function Get-LatestAsset {
         $asset = $ready | Where-Object name -eq $assetName | Select-Object -First 1
         $uri = [Uri]$asset.browser_download_url
         if ($uri.Scheme -ne 'https' -or $uri.Host -ne 'github.com' -or !$uri.AbsolutePath.StartsWith('/Maergoth/rro/releases/download/')) { continue }
+        $index = $ready | Where-Object name -eq "RRO-$kind-Windows.index.gz" | Select-Object -First 1
+        if ($index) {
+            if ($index.browser_download_url -cne ($asset.browser_download_url -creplace '\.zip$','.index.gz')) {
+                throw 'The update index belongs to another release.'
+            }
+            $asset | Add-Member -NotePropertyName RroIndex -NotePropertyValue $index -Force
+        }
         return $asset
     }
     throw 'GitHub has no complete Windows playtest release.'
 }
 
-function Install-Package($asset,$digest,$path) {
+function Read-UpdateIndex($asset,$digest,$file) {
+    Invoke-WebRequest -UseBasicParsing -Uri $asset.RroIndex.browser_download_url -OutFile $file -TimeoutSec 60
+    if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $asset.RroIndex.digest.Substring(7)) {
+        throw 'The file index failed its SHA-256 check.'
+    }
+    $stream = [IO.File]::OpenRead($file)
+    try {
+        $gzip = [IO.Compression.GZipStream]::new($stream,[IO.Compression.CompressionMode]::Decompress)
+        $reader = [IO.StreamReader]::new($gzip)
+        try { $index = ConvertFrom-Json -InputObject $reader.ReadToEnd() } finally { $reader.Dispose() }
+    } finally { $stream.Dispose() }
+    if ($index.format -ne 1 -or $index.digest -ne $digest -or $index.length -ne $asset.size -or !$index.files.Count) {
+        throw 'The file index does not match the selected ZIP.'
+    }
+    return $index.files
+}
+
+function Read-PackageRange([ref]$url,[long]$first,[long]$last,[long]$length,$stream) {
+    $request = [Net.HttpWebRequest]::Create($url.Value)
+    $request.UserAgent = 'RRO-Windows-Launcher'
+    $request.Timeout = 30000
+    $request.ReadWriteTimeout = 60000
+    $request.AddRange($first,$last)
+    $response = $request.GetResponse()
+    try {
+        if ([int]$response.StatusCode -ne 206 -or $response.Headers['Content-Range'] -ne "bytes $first-$last/$length") {
+            throw 'Expected a partial ZIP download. Check your connection and retry.'
+        }
+        # Reuse the short-lived asset URL for this update only.
+        $url.Value = $response.ResponseUri.AbsoluteUri
+        $response.GetResponseStream().CopyTo($stream)
+    } finally { $response.Dispose() }
+}
+
+function Test-PackageHash($path,$hash,$entry) {
+    $inputFile = [IO.File]::OpenRead($path)
+    try {
+        return $inputFile.Length -eq $entry.size -and
+            [BitConverter]::ToString($hash.ComputeHash($inputFile)).Replace('-','') -eq $entry.sha
+    } finally { $inputFile.Dispose() }
+}
+
+function Install-ChangedFiles($asset,$digest,$cached,$stage) {
+    Write-Host 'Checking installed files...'
+    $indexFile = Join-Path $stage 'update.index.gz'
+    $entries = Read-UpdateIndex $asset $digest $indexFile
+    [IO.File]::Delete($indexFile)
+    $hash = [Security.Cryptography.SHA256]::Create()
+    $ranges = [Collections.Generic.List[object]]::new()
+    $range = $null
+    $last = -1L
+    $changed = 0
+    $paths = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    $directories = @{}
+    $checked = 0
+    try {
+        foreach ($entry in $entries) {
+            if (++$checked % 1000 -eq 0) { Write-Host "Checking installed files... $checked of $($entries.Count)" }
+            $name = [string]$entry.path
+            if (!$name -or $name -match '[:\\\x00]|(^|/)(\.{1,2}|)(/|$)|[. ](/|$)' -or
+                !$paths.Add($name) -or $name -in @('update.part','installed.ok','update.index.gz','pending.rro') -or
+                $entry.sha -notmatch '^[a-f0-9]{64}$' -or $entry.method -notin @(0,8) -or
+                $entry.offset -le $last -or $entry.compressed -lt 0 -or $entry.size -lt 0 -or
+                $entry.offset + $entry.compressed -gt $asset.size) { throw 'Invalid package index entry.' }
+            $last = [long]$entry.offset + $entry.compressed - 1
+            $target = [IO.Path]::GetFullPath([IO.Path]::Combine($stage,$name))
+            if (!$target.StartsWith($stage+'\',[StringComparison]::OrdinalIgnoreCase)) { throw 'Invalid staging path.' }
+            $parent = [IO.Path]::GetDirectoryName($target)
+            $source = [IO.FileInfo]::new([IO.Path]::Combine($cached,$name))
+            if (!$directories.ContainsKey($parent)) {
+                [void][IO.Directory]::CreateDirectory($parent)
+                $directories[$parent] = $true
+                for ($dir = $source.Directory; $dir -and $dir.FullName -ne $cached; $dir = $dir.Parent) {
+                    if (!$dir.Exists -or ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                        $directories[$parent] = $false
+                        break
+                    }
+                }
+            }
+            if ($directories[$parent] -and $source.Exists -and $source.Length -eq $entry.size -and !($source.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                # Hash the staged bytes. A mod, corrupt file or concurrent edit
+                # cannot leak into the verified build, even at the same size.
+                [IO.File]::Copy($source.FullName,$target)
+                [IO.File]::SetAttributes($target,[IO.FileAttributes]::Normal)
+                if (Test-PackageHash $target $hash $entry) { continue }
+                [IO.File]::Delete($target)
+            }
+            if ($entry.size -eq 0) {
+                [IO.File]::Create($target).Dispose()
+                if (!(Test-PackageHash $target $hash $entry)) { throw 'Invalid empty file.' }
+                continue
+            }
+            # Merge nearby ZIP entries so a script update needs a handful
+            # of requests instead of a request per modified file.
+            if (!$range -or $entry.offset - $range.last -gt 16384 -or $last - $range.first -gt 8MB) {
+                $range = @{first=$entry.offset; last=$last; files=[Collections.Generic.List[object]]::new()}
+                $ranges.Add($range)
+            }
+            $range.last = $last
+            $range.files.Add($entry)
+            $changed++
+        }
+        $bytes = 0L
+        foreach ($range in $ranges) { $bytes += $range.last - $range.first + 1 }
+        Write-Verbose "Updating $changed files ($bytes bytes in $($ranges.Count) requests)."
+        $size = if ($bytes -lt 1MB) { "$([Math]::Ceiling($bytes / 1KB)) KB" } else { '{0:N1} MB' -f ($bytes / 1MB) }
+        Write-Host "Downloading $size for $changed changed files..."
+        $url = $asset.browser_download_url
+        foreach ($range in $ranges) {
+            $part = [IO.FileStream]::new((Join-Path $stage 'update.part'),[IO.FileMode]::CreateNew,[IO.FileAccess]::ReadWrite,
+                [IO.FileShare]::None,65536,[IO.FileOptions]::DeleteOnClose)
+            try {
+                Read-PackageRange ([ref]$url) $range.first $range.last $asset.size $part
+                if ($part.Length -ne $range.last - $range.first + 1) { throw 'Incomplete ZIP range.' }
+                foreach ($entry in $range.files) {
+                    $part.Position = $entry.offset - $range.first
+                    $target = [IO.Path]::Combine($stage,$entry.path)
+                    $out = [IO.File]::Create($target)
+                    try {
+                        if ($entry.method -eq 8) {
+                            $raw = [IO.Compression.DeflateStream]::new($part,[IO.Compression.CompressionMode]::Decompress,$true)
+                            try { $raw.CopyTo($out) } finally { $raw.Dispose() }
+                        } else {
+                            $remaining = $entry.compressed
+                            $buffer = [byte[]]::new(65536)
+                            while ($remaining -gt 0) {
+                                $read = $part.Read($buffer,0,[Math]::Min([long]$remaining,65536L))
+                                if (!$read) { throw 'Incomplete stored ZIP entry.' }
+                                $out.Write($buffer,0,$read)
+                                $remaining -= $read
+                            }
+                        }
+                    } finally { $out.Dispose() }
+                    if (!(Test-PackageHash $target $hash $entry)) { throw "Update verification failed for $($entry.path)." }
+                }
+            } finally { $part.Dispose() }
+        }
+    } finally { $hash.Dispose() }
+}
+
+function Install-Package($asset,$digest,$path,$cached) {
     # Extract into a private staging folder. Never adopt an unmarked or
     # interrupted installation's files as part of a verified package.
     if (Test-Path -LiteralPath $path) { throw "Unrecognized install folder: $path" }
     $temporary = Join-Path $root ('.install-' + [Guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $temporary | Out-Null
     try {
-        $zip = Join-Path $temporary 'download.zip'
-        Write-Host 'Downloading the latest Rush and Revenue Online build...'
-        Invoke-WebRequest -UseBasicParsing -Uri $asset.browser_download_url -OutFile $zip -TimeoutSec 1800
-        if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $digest) { throw 'Downloaded update failed its SHA-256 check.' }
-        Write-Host 'Installing update...'
-        & tar.exe -xf $zip -C $temporary
-        if ($LASTEXITCODE) { throw 'Could not extract the update.' }
-        Remove-Item -LiteralPath $zip
+        $pending = Join-Path $temporary 'pending.rro'
+        [IO.File]::WriteAllText($pending,"$kind/$([IO.Path]::GetFileName($temporary))")
+        if ($cached -and $asset.RroIndex) {
+            Install-ChangedFiles $asset $digest $cached $temporary
+        } else {
+            $zip = Join-Path $temporary 'download.zip'
+            Write-Host 'Downloading the latest Rush and Revenue Online build...'
+            Invoke-WebRequest -UseBasicParsing -Uri $asset.browser_download_url -OutFile $zip -TimeoutSec 1800
+            if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $digest) { throw 'Downloaded update failed its SHA-256 check.' }
+            Write-Host 'Installing update...'
+            & tar.exe -xf $zip -C $temporary
+            if ($LASTEXITCODE) { throw 'Could not extract the update.' }
+            Remove-Item -LiteralPath $zip
+        }
+        [IO.File]::Delete($pending)
         $entries = [string[]](Get-InstallEntries $temporary)
         [IO.File]::WriteAllLines((Join-Path $temporary 'installed.ok'),$entries)
         if (!(Test-Install $temporary)) { throw 'The update is missing required game files.' }
@@ -243,7 +408,7 @@ function Install-Latest {
             $path = Join-Path $root $name
         }
         if (!(Test-Install $path)) {
-            Install-Package $asset $digest $path
+            Install-Package $asset $digest $path $cached
         } else { Write-Host 'Already up to date.' }
         Set-Content -LiteralPath $pointer -Value $name -Encoding ASCII
         return $path
@@ -594,6 +759,13 @@ if ($env:RRO_UPDATE_LIBRARY -ne '1') {
             [Console]::TreatControlCAsInput = $true
         }
         $build = Install-Latest
+        $stamp = Join-Path $build 'rro-release.json'
+        if (Test-Path -LiteralPath $stamp -PathType Leaf) {
+            try {
+                $version = (Get-Content -LiteralPath $stamp -Raw | ConvertFrom-Json).version
+                if ($version) { Write-Host "Starting $kind v$version" }
+            } catch { Write-Warning "Unable to read the installed $kind version." }
+        }
         if ($kind -eq 'Client') { exit (Start-Client $build) }
         exit (Start-Server $build)
     } finally {

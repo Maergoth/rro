@@ -19,6 +19,7 @@ namespace RushRevenueLauncher
         readonly Color mint = Color.FromArgb(120, 201, 171);
         readonly Color panel = Color.FromArgb(24, 48, 63);
         readonly Label status = new Label(), metrics = new Label(), notice = new Label();
+        readonly VersionLabel version = new VersionLabel();
         readonly TextBox address = new TextBox(), log = new TextBox();
         readonly ComboBox logType = new ComboBox();
         readonly ListView players = new ListView();
@@ -48,7 +49,9 @@ namespace RushRevenueLauncher
             StartPosition = FormStartPosition.Manual;
             BackColor = Color.FromArgb(12, 29, 42); ForeColor = Color.WhiteSmoke;
             Font = new Font("Segoe UI", 10f);
-            var heading = LabelAt("RUSH & REVENUE  /  SERVER", 24, 17, 820, 38, 19, mint);
+            LabelAt("RUSH & REVENUE  /  SERVER", 24, 17, 468, 38, 19, mint);
+            version.SetBounds(492, 10, 357, 48);
+            Controls.Add(version);
             credits = ButtonAt("Credits", 865, 17, 111, () => { PackageCredits.Browse(this, root); return Task.FromResult(0); });
             status = LabelAt("Checking server…", 24, 62, 930, 30, 13, Color.WhiteSmoke);
             start = ButtonAt("Start", 24, 100, 122, async () => await StartWorld());
@@ -384,6 +387,7 @@ namespace RushRevenueLauncher
             if(polling || IsDisposed) return; polling = true;
             try {
                 string build = Build(); bool running = Running(build);
+                version.ShowBuild(build, running);
                 if(restartPending && !busy) {
                     int left=Math.Max(0,(int)Math.Ceiling((restartDeadline-DateTime.UtcNow).TotalSeconds));
                     status.Text=left>0?String.Format("●  Restart in {0}:{1:00}",left/60,left%60):"●  Waiting for world shutdown…";

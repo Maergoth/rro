@@ -9,7 +9,13 @@ The [December 20 playtest](https://github.com/Maergoth/rro/releases/tag/playtest
 | Player | [RRO-Client.exe](https://github.com/Maergoth/rro/releases/download/playtest-50592022433-1/RRO-Client.exe) | Close the game, reopen the launcher and select **Play**. |
 | Host | [RRO-Server.exe](https://github.com/Maergoth/rro/releases/download/playtest-50592022433-1/RRO-Server.exe) | Use **Restart** in the [server panel](SERVER_README.md) for a countdown and package update. Reopen the launcher to refresh the panel itself. |
 
-Each EXE is a reusable downloader. On a new client choose an installation folder, optionally select **Create desktop shortcut**, then **Install & play**. The client adds a Start menu shortcut and saves the folder in `%LOCALAPPDATA%\RushRevenue\ClientLauncher\install-path.txt`. The default install is `%LOCALAPPDATA%\RushRevenue\Client`. Keep enough space for the old build, download and new extraction during an update.
+Each EXE is a reusable downloader. On a new client choose an installation folder, optionally select **Create desktop shortcut**, then **Install & play**. The client adds a Start menu shortcut and saves the folder in `%LOCALAPPDATA%\RushRevenue\ClientLauncher\install-path.txt`. The default install is `%LOCALAPPDATA%\RushRevenue\Client`.
+
+### Comparing versions
+
+Read the top right of either launcher. Both show the game version from `package.json` and the same Windows build number. For example, **v0.2.0-alpha.2 · Build 42.1** means workflow run number 42, attempt 1. A retry becomes 42.2. Client-only and server-only changes both rebuild the pair. The GitHub release title and the Windows Product version use the equivalent `0.2.0-alpha.2+build.42.1`. The longer release tag uses the run ID.
+
+An additional **Installed** or **Running** line means the launcher and local package differ, or the older package predates version stamps. Restart the world through the panel and reopen the client to apply updates. Publishing alone leaves a running world on its current version.
 
 ### Rehearse a clean installation
 
@@ -22,7 +28,7 @@ In GitHub Actions select **Publish Windows playtest → Run workflow** and expli
 1. Verify the current branch and working tree. Push work to `develop`, integrate on `test`, then promote the validated commit to `master`. Check the same commit passed Windows and Linux [CI](../.github/workflows/ci.yml) on both branches before promotion. The publication and CI jobs on `master` run independently.
 2. [Publish Windows playtest](../.github/workflows/playtest-windows.yml) runs for game, data, packaging and workflow paths on `master`, or by manual dispatch on `master`. Documentation-only changes and a change solely to `config/public-world.json` do not trigger it. It stages the assets, imports the regular Godot 4.4.1 and pinned NVIDIA projects, and runs the [packager](../tools/three/share-windows.py). Missing verified NVIDIA runtime files fail the build.
 3. Both apps run a self-test. The [package check](../tools/three/check-share-windows.py) extracts the ZIPs, boots a disposable world, checks both clients headlessly, and exercises administration, private notes, announcements and scheduled shutdown. This runs independently of rendered checks or any live Funnel.
-4. Confirm publication of the unique prerelease `playtest-<run ID>-<attempt>`. Match the tag and target commit against the validated revision. Check that the two EXEs, optional CMD counterparts, `RRO-Launcher.ps1`, `RRO-Client-Windows.zip` and `RRO-Server-Windows.zip` are uploaded with SHA-256 digests. Use tag-specific download links. The GitHub latest stable release can point to a different distribution.
+4. Confirm publication of the unique prerelease `playtest-<run ID>-<attempt>`. Match the tag and target commit against the validated revision. Check that both EXEs, the CMD counterparts, `RRO-Launcher.ps1`, both Windows ZIPs and their two `.index.gz` files are uploaded with SHA-256 digests. Use tag-specific download links. The GitHub latest stable release can point to a different distribution.
 5. Report the client changes and server changes separately. Coordinate updates to both ends before testing shared features. Reopening the game alone leaves the host running its previous build.
 
 ### Update and recovery
@@ -30,6 +36,10 @@ In GitHub Actions select **Publish Windows playtest → Run workflow** and expli
 The [native shell](../tools/three/ClientLauncher.cs) checks for a newer shell when opened. The [bootstrap](../tools/three/share-bootstrap.ps1) checks startup code, then the [updater](../tools/three/share-update.ps1) selects the newest published pair with both ZIP digests. It verifies the downloaded package against the GitHub digest before extraction. Offline checks can fall back to cached code and an installed build. Players still need a reachable world to log in.
 
 `current.txt` identifies a marked installation under the selected root. The new client must reach the title menu or the server must publish the matching process ID before cleanup. If startup exits before confirmation, the updater restores the previous valid pointer when available. A later successful launch retries eligible folders. Small launcher caches are separate from game builds.
+
+A first installation downloads the ZIP. On an update, the launcher verifies the new compressed file index against GitHub and checks its target ZIP digest. It copies unchanged files into staging, checks their hashes, then downloads the missing or changed files using byte ranges from the ZIP. Nearby entries can share one request. The index describes the complete target, so players can skip builds. The launcher can also update installations that predate the index. Releases without an index use their full ZIP.
+
+Leave space for a second extracted copy during an update. A transfer or verification failure keeps the working copy. After successful startup the launcher retires recognized old packages and abandoned staging folders, preserving world data, archived server logs, locked files and unrecognized content. The launcher also prunes superseded, hash-verified startup scripts and shell downloads.
 
 **Change after b825853.** The December 20 release skipped any old build containing `logs/server.log`. The revised updater moves that directory to `log-history/<old build>` before retirement, including rotated performance reports. A repeat visit to the same build gets a distinct archive. A failed move keeps the old build in place. Keep private world backups separately.
 

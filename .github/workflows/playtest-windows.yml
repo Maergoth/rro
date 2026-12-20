@@ -59,5 +59,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           # gh creates a draft while assets upload, then publishes the complete pair.
-          gh release create $env:RRO_TAG --target $env:GITHUB_SHA --title "Windows playtest $($env:GITHUB_SHA.Substring(0,8))" --notes "Automated Windows x64 build from commit $env:GITHUB_SHA. Existing launchers will download this update automatically." --prerelease release/share-windows/RRO-Client.exe release/share-windows/RRO-Server.exe release/share-windows/RRO-Client.cmd release/share-windows/RRO-Server.cmd release/share-windows/RRO-Launcher.ps1 release/share-windows/RRO-Client-Windows.zip release/share-windows/RRO-Server-Windows.zip
+          $version = (Get-Content -LiteralPath release/share-windows/client-metadata.json -Raw | ConvertFrom-Json).version
+          gh release create $env:RRO_TAG --target $env:GITHUB_SHA --title "Windows playtest v$version" --notes "Client and server v$version from commit $env:GITHUB_SHA. Existing launchers check for changed files automatically." --prerelease release/share-windows/RRO-Client.exe release/share-windows/RRO-Server.exe release/share-windows/RRO-Client.cmd release/share-windows/RRO-Server.cmd release/share-windows/RRO-Launcher.ps1 release/share-windows/RRO-Client-Windows.zip release/share-windows/RRO-Server-Windows.zip release/share-windows/RRO-Client-Windows.index.gz release/share-windows/RRO-Server-Windows.index.gz
           if ($LASTEXITCODE) { exit $LASTEXITCODE }

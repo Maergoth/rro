@@ -56,6 +56,18 @@ try {
         }
         $source = Get-Content -LiteralPath $path -Raw
         Set-Content -LiteralPath $pointer -Value $digest -Encoding ASCII
+        # Only prune content-addressed startup scripts after committing the
+        # new pointer. Leave anything unrecognized or still locked alone.
+        try {
+            $folder = [IO.DirectoryInfo]::new($cache)
+            if (!($folder.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                foreach ($old in $folder.GetFiles('*.ps1')) {
+                    $key = [IO.Path]::GetFileNameWithoutExtension($old.Name)
+                    if ($key -ne $digest -and !($old.Attributes -band [IO.FileAttributes]::ReparsePoint) -and
+                        (Get-VerifiedStartup $key) -eq $old.FullName) { $old.Delete() }
+                }
+            }
+        } catch { Write-Verbose 'Launcher cache cleanup deferred.' }
     } catch {
         Write-Warning "Launcher update unavailable: $($_.Exception.Message) Using installed startup logic."
         if (Test-Path -LiteralPath $pointer) {

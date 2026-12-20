@@ -49,7 +49,7 @@ runs:
         if ($LASTEXITCODE) { exit $LASTEXITCODE }
     - name: Package both Windows builds
       shell: pwsh
-      run: python tools/three/share-windows.py $env:RRO_TAG
+      run: python tools/three/share-windows.py $env:RRO_TAG --build "$env:GITHUB_RUN_NUMBER.$env:GITHUB_RUN_ATTEMPT"
     - name: Smoke test extracted packages
       shell: pwsh
       run: python tools/three/check-share-windows.py

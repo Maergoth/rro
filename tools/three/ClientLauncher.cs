@@ -23,6 +23,7 @@ namespace RushRevenueLauncher
 #endif
         internal static readonly string AppDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RushRevenue", Kind + "Launcher");
         internal static readonly string DefaultGameDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RushRevenue", Kind);
+        internal static readonly string ReleaseVersion = typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>().InformationalVersion;
 
         internal static string Resource(string name)
         {
@@ -42,6 +43,11 @@ namespace RushRevenueLauncher
             {
                 if (args.Length == 2) PackageCredits.Verify(args[1]);
                 var metadata = new JavaScriptSerializer().Deserialize<Dictionary<string, string>>(Resource("metadata.json"));
+                if (metadata["version"] != ReleaseVersion || (args.Length == 2 && VersionLabel.ReadVersion(args[1]) != ReleaseVersion)) return 1;
+                using (var form = CreateForm(true)) {
+                    var version = form.Controls.OfType<VersionLabel>().Single();
+                    if (version.Text != "Launcher  " + VersionLabel.Display(ReleaseVersion)) return 1;
+                }
 #if SERVER
                 var roster = new JavaScriptSerializer().Deserialize<Dictionary<string,object>>("{\"players\":[{\"id\":\"test\"}]}");
                 if(ServerForm.PlayerRows(roster["players"]).Single()["id"].ToString()!="test")return 1;
@@ -91,6 +97,7 @@ namespace RushRevenueLauncher
             string startupFile = Path.Combine(scripts, "startup.ps1");
             File.WriteAllText(bootstrapFile, bootstrap, new UTF8Encoding(false));
             File.WriteAllText(startupFile, startup, new UTF8Encoding(false));
+            ShellUpdate.TrimCache(scripts);
             string command = "$ErrorActionPreference='Stop'; & ([scriptblock]::Create((Get-Content -LiteralPath $env:RRO_BOOTSTRAP_FILE -Raw))) (Get-Content -LiteralPath $env:RRO_FALLBACK_FILE -Raw)";
             var info = new ProcessStartInfo("powershell.exe", "-NoProfile -NonInteractive -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(command)))
             { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
@@ -111,6 +118,38 @@ namespace RushRevenueLauncher
 
     static class ShellUpdate
     {
+        static bool Linked(FileSystemInfo item)
+        {
+            return (item.Attributes & FileAttributes.ReparsePoint) != 0;
+        }
+
+        // Never sweep an installation directory. Each cache entry must still
+        // match its content-derived name. Locked entries wait for next launch.
+        internal static void TrimCache(string currentScripts)
+        {
+            try {
+                if (Linked(new DirectoryInfo(Program.AppDirectory))) return;
+                var scripts = new DirectoryInfo(currentScripts).Parent;
+                if (!Linked(scripts)) foreach (var dir in scripts.GetDirectories()) {
+                    if (dir.Name.Length != 64 || Linked(dir) || String.Equals(dir.FullName, currentScripts, StringComparison.OrdinalIgnoreCase)) continue;
+                    var bootstrap = new FileInfo(Path.Combine(dir.FullName, "bootstrap.ps1"));
+                    var startup = new FileInfo(Path.Combine(dir.FullName, "startup.ps1"));
+                    if (!bootstrap.Exists || !startup.Exists || Linked(bootstrap) || Linked(startup) || dir.GetFileSystemInfos().Length != 2) continue;
+                    if (Program.Hash(Encoding.UTF8.GetBytes(File.ReadAllText(bootstrap.FullName) + File.ReadAllText(startup.FullName))) != dir.Name) continue;
+                    bootstrap.Delete();
+                    startup.Delete();
+                    dir.Delete();
+                }
+                var cache = new DirectoryInfo(Path.Combine(Program.AppDirectory, "shell-cache"));
+                if (!cache.Exists || Linked(cache)) return;
+                foreach (var app in cache.GetFiles("*.exe")) {
+                    if (app.Name.Length != 68 || Linked(app) || app.Length > 20 * 1024 * 1024 ||
+                        String.Equals(app.FullName, Application.ExecutablePath, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (Program.Hash(File.ReadAllBytes(app.FullName)) + ".exe" == app.Name) app.Delete();
+                }
+            } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+
         static byte[] Get(string url, int maximum)
         {
             var request = (HttpWebRequest)WebRequest.Create(url);
@@ -179,6 +218,51 @@ namespace RushRevenueLauncher
         }
     }
 
+    // The shell updates before the game. Surface a different package while it
+    // is still installed or running, including when the updater falls back.
+    sealed class VersionLabel : Label
+    {
+        string lastPath, installed;
+        internal VersionLabel()
+        {
+            Font = new Font("Segoe UI", 9);
+            ForeColor = Color.FromArgb(180, 207, 208);
+            TextAlign = ContentAlignment.MiddleRight;
+            UseMnemonic = false;
+            AutoEllipsis = true;
+            ShowBuild(null, false);
+        }
+        internal static string Display(string version)
+        {
+            return "v" + version.Replace("+build.", "   ·   Build ");
+        }
+        internal static string ReadVersion(string path)
+        {
+            try {
+                var stamp = new FileInfo(Path.Combine(path, "rro-release.json"));
+                if (stamp.Exists && stamp.Length <= 1024 && (stamp.Attributes & FileAttributes.ReparsePoint) == 0) {
+                    var data = new JavaScriptSerializer().Deserialize<Dictionary<string,string>>(File.ReadAllText(stamp.FullName));
+                    string version;
+                    if (data != null && data.TryGetValue("version", out version) && version != null &&
+                        System.Text.RegularExpressions.Regex.IsMatch(version, @"^[0-9a-zA-Z.-]+\+build\.\d+\.\d+$")) return version;
+                }
+            } catch (IOException) { } catch (UnauthorizedAccessException) { }
+              catch (ArgumentException) { } catch (InvalidOperationException) { }
+            return null;
+        }
+        internal void ShowBuild(string path, bool running)
+        {
+            if (lastPath != path) {
+                lastPath = path;
+                installed = String.IsNullOrEmpty(path) ? null : ReadVersion(path);
+            }
+            string title = "Launcher  " + Display(Program.ReleaseVersion);
+            if (!String.IsNullOrEmpty(path) && installed != Program.ReleaseVersion)
+                title += Environment.NewLine + (running ? "Running  " : "Installed  ") + (installed == null ? "Version unavailable" : Display(installed));
+            Text = title;
+        }
+    }
+
     sealed class LauncherForm : Form
     {
         readonly TextBox installPath = new TextBox();
@@ -188,6 +272,7 @@ namespace RushRevenueLauncher
         readonly Button credits = new Button();
         readonly CheckBox desktopShortcut = new CheckBox();
         readonly Label status = new Label();
+        readonly VersionLabel version = new VersionLabel();
         readonly ProgressBar progress = new ProgressBar();
         readonly string settings = Path.Combine(Program.AppDirectory, "install-path.txt");
         readonly Color mint = Color.FromArgb(120, 201, 171);
@@ -209,6 +294,8 @@ namespace RushRevenueLauncher
 
             var header = new Label { Text = "RUSH & REVENUE", UseMnemonic = false, Font = new Font("Segoe UI Semibold", 25), AutoSize = true, Location = new Point(30, 23), ForeColor = Color.FromArgb(239, 188, 84) };
             var subtitle = new Label { Text = "O N L I N E", AutoSize = true, Location = new Point(34, 71), ForeColor = mint, Font = new Font("Segoe UI Semibold", 10) };
+            version.SetBounds(318, 31, 260, 53);
+            Controls.Add(version);
             var divider = new Panel { BackColor = Color.FromArgb(46, 69, 73), Location = new Point(32, 104), Size = new Size(546, 1) };
             var location = new Label { Text = "Installation folder", AutoSize = true, Location = new Point(32, 122) };
             installPath.SetBounds(32, 151, 439, 30);
@@ -265,7 +352,9 @@ namespace RushRevenueLauncher
             try { installed = File.Exists(Path.Combine(installPath.Text, "current.txt")) || Directory.Exists(Path.Combine(installPath.Text, "playtest-2026-12-18")); } catch { }
             play.Text = installed ? "Play" : "Install & play";
             openFolder.Enabled = Directory.Exists(installPath.Text);
-            credits.Enabled = installed && PackageCredits.Installed(installPath.Text) != null;
+            string build = installed ? PackageCredits.Installed(installPath.Text) : null;
+            credits.Enabled = build != null;
+            version.ShowBuild(build, false);
         }
 
         static void CreateShortcut(string shortcut, string executable)
@@ -362,7 +451,14 @@ namespace RushRevenueLauncher
             if (String.IsNullOrWhiteSpace(message)) return;
             lastOutput = message;
             if (IsDisposed || !IsHandleCreated) return;
-            try { BeginInvoke((Action)(() => { if (!IsDisposed) { status.Text = message.Trim(); if (message.Contains("Launching Rush")) progress.Style = ProgressBarStyle.Blocks; } })); }
+            try { BeginInvoke((Action)(() => {
+                if (IsDisposed) return;
+                status.Text = message.Trim();
+                if (message.Contains("Launching Rush")) {
+                    progress.Style = ProgressBarStyle.Blocks;
+                    version.ShowBuild(PackageCredits.Installed(installPath.Text), true);
+                }
+            })); }
             catch (InvalidOperationException) { }
         }
     }
