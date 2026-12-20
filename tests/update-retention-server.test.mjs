@@ -30,6 +30,22 @@ const launch = String.raw`
   exit $LASTEXITCODE
 `;
 
+// The server inherits the launcher's pipes. Killing just PowerShell leaves a
+// live server holding them open, so even the 'close' event can wait forever.
+async function waitForLauncher(proc,closed,graceMs=15000){
+  const timer=new AbortController();
+  const exit=await Promise.race([closed,wait(graceMs,null,{signal:timer.signal})])
+    .finally(()=>timer.abort());
+  if(exit)return exit[0];
+  if(proc.pid && proc.exitCode===null && proc.signalCode===null){
+    const stop=spawnSync("taskkill.exe",["/PID",String(proc.pid),"/T","/F"],{windowsHide:true,timeout:5000});
+    if(stop.status!==0)proc.kill();
+  }
+  proc.stdout.destroy();
+  proc.stderr.destroy();
+  throw new Error("Timed out waiting for the test launcher and its server to exit");
+}
+
 test("Windows server carries a real world and log history across a failed startup and a verified update",
   {skip: process.platform !== "win32"},async t=>{
     const scratch=mkdtempSync(join(tmpdir(),"rro server update "));
@@ -50,7 +66,7 @@ test("Windows server carries a real world and log history across a failed startu
     cpSync("packages/game-data",join(source,"packages/game-data"),{recursive:true});
     writeFileSync(join(source,"config.json"),JSON.stringify(settings));
     writeFileSync(join(source,"package.json"),'{"type":"module"}');
-    const archive=spawnSync("tar.exe",["-a","-cf",zip,"-C",source,"."],{windowsHide:true});
+    const archive=spawnSync("tar.exe",["-a","-cf",zip,"-C",source,"."],{windowsHide:true,timeout:90000});
     assert.equal(archive.status,0,String(archive.stderr));
     const digest=createHash("sha256").update(readFileSync(zip)).digest("hex");
     const build=id=>"build-"+id+"-"+digest.slice(0,16);
@@ -68,14 +84,12 @@ test("Windows server carries a real world and log history across a failed startu
       const closed=once(proc,"close");
       const tokenPath=file(id,"run/rro-control.token");
       const pidPath=file(id,"run/rro-server.pid");
-      const deadline=Date.now()+45000;
+      const deadline=Date.now()+90000;
       try {
-        while(proc.exitCode===null && Date.now()<deadline && !existsSync(tokenPath))await wait(100);
+        while(proc.exitCode===null && Date.now()<deadline &&
+          !(existsSync(tokenPath) && readFileSync(tokenPath,"utf8").trim().length>=32))await wait(100);
         if(fail){
           assert.notEqual(proc.exitCode,null,output);
-          await closed;
-          assert.notEqual(proc.exitCode,0,output);
-          assert.match(output,/tickRate/);
           return;
         }
         assert.ok(existsSync(tokenPath),output);
@@ -93,14 +107,25 @@ test("Windows server carries a real world and log history across a failed startu
         else await wait(300);
         return account.characterId;
       } finally {
-        if(existsSync(tokenPath)){
-          const token=readFileSync(tokenPath,"utf8").trim();
-          const response=await call("/v1/local-admin/shutdown",{},{"x-rro-control-token":token});
-          assert.equal(response.status,202);
+        let code;
+        try {
+          if(existsSync(tokenPath)){
+            const token=readFileSync(tokenPath,"utf8").trim();
+            const response=await call("/v1/local-admin/shutdown",{},{"x-rro-control-token":token});
+            assert.equal(response.status,202,output);
+            await response.text();
+          }
+        } finally {
+          // Even a rejected shutdown or a failed boot must release the fixture.
+          code=await waitForLauncher(proc,closed).catch(error=>{
+            t.diagnostic(`Build ${id} (login=${login}, invalid config=${fail}): ${output}`);
+            throw error;
+          });
         }
-        const timer=setTimeout(()=>proc.kill(),15000);
-        const [code]=await closed.finally(()=>clearTimeout(timer));
-        if(!fail)assert.equal(code,0,output);
+        if(fail){
+          assert.notEqual(code,0,output);
+          assert.match(output,/tickRate/);
+        }else assert.equal(code,0,output);
         assert.equal(existsSync(pidPath)||existsSync(tokenPath),false,output);
       }
     }
