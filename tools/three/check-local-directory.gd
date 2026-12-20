@@ -276,6 +276,20 @@ func home_visit() -> void:
 	check(kitchen.pantry.lots.size()==2,"stock at home")
 	room.read_local("phone")
 	await until(func():return not game.directory_view.busy,"phone from kitchen")
+	if DisplayServer.get_name()!="headless":
+		await create_timer(.48).timeout
+		await choose("Camera")
+		await shot("camera-preview")
+		await choose("1.5")
+		await choose("Take photo")
+		check(game.directory_view.apps.shot!=null,"captured a photo")
+		game.directory_view.apps.caption.text="Kitchen test"
+		await choose("Share photo")
+		check(button("Delete photo")!=null,"photo in feed")
+		await shot("camera-feed")
+		await choose("Delete photo")
+		await choose("Confirm deletion")
+		check(button("Open camera")!=null,"deleted photo")
 	await choose("Close")
 	await until(func():return not kitchen.ordering,"kitchen refreshed")
 	check(room.looking and not room.hud.visible,"phone returns to free look")

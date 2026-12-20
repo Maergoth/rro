@@ -52,6 +52,7 @@ func run() -> void:
 		progress.trees["server/timing"].pressed.emit()
 		assert(progress.current_tree.points==1 and progress.current_tree.xp==240)
 		assert(progress.trees["server/timing"].get_node("Points").text.contains("1 skill point invested"))
+		assert(progress.note.text.contains("1 flexible point ") and progress.note.text.contains("460 / 1,000"))
 		if code==0:
 			progress._buy("server/timing",progress.current_tree.perks[0],false)
 			while progress.pending:await process_frame
@@ -67,10 +68,16 @@ func run() -> void:
 			event.keycode=code
 			event.pressed=true
 			root.push_input(event,true)
-		else:panel.back.pressed.emit()
+		else:
+			assert(panel.account_level==3)
+			progress._buy("server/timing",progress.current_tree.perks[0],true)
+			panel.back.pressed.emit()
 		await process_frame
 		await process_frame
 		assert(not is_instance_valid(panel))
+	var deadline:=Time.get_ticks_msec()+3000
+	while bootstrap.character.level<4 and Time.get_ticks_msec()<deadline:await process_frame
+	assert(bootstrap.character.level==4 and bootstrap.character.skillPoints==0)
 	print("Character checked. Live equipment, bag, inventory, vitals, C, Escape and back button.")
 	quit()
 

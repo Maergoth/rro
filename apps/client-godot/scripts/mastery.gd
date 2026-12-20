@@ -94,7 +94,8 @@ func render() -> void:
 	base.mouse_filter=Control.MOUSE_FILTER_STOP
 	Atlas.back_button(base,Rect2(37,24,120,53),go_back)
 	ui.label(base,Rect2(180,21,197,58),"Skill tree",37,BLUE,900)
-	ui.label(base,Rect2(388,23,1050,58),"Level %d / %d   ·   Each rank adds one level   ·   %d flexible points   ·   %d / 1,000 personal XP toward the next"%[ui.data.character.level,ui.data.character.get("levelCap",0),ui.data.character.get("skillPoints",0),int(ui.data.character.get("xp",0))%1000],17,MID,660)
+	var flexible:=preload("res://scripts/shift_growth.gd").flexible(ui.data.character.get("skillPoints",0))
+	ui.label(base,Rect2(388,23,1050,58),"Level %d / %d   ·   Each rank adds one level   ·   %s   ·   %d / 1,000 personal XP toward the next point"%[ui.data.character.level,ui.data.character.get("levelCap",0),flexible,int(ui.data.character.get("xp",0))%1000],17,MID,660)
 	var roles: Array=ui.data.character.training.roles.filter(func(r):return r.id!="owner")
 	for i in roles.size():
 		var role: Dictionary=roles[i]
@@ -189,6 +190,7 @@ func skill_details(panel: Panel,node: Dictionary,perk: Dictionary) -> void:
 	var hint: String="Each rank adds one use per shift." if perk.active else "This skill works automatically."
 	if perk.level>=3:hint="This skill has reached its highest rank."
 	elif not perk.available:hint="Learn "+str(perk.requires)+" first to unlock this skill."
+	elif node.points<1 and ui.data.character.get("skillPoints",0)>0:hint="You can spend a flexible point in any skill tree."
 	elif node.points<1:hint="Earn %d more XP in %s to get a skill point."%[100-int(node.xp)%100,node.label]
 	paragraph(panel,251,72,hint,MINT)
 	var can: bool=perk.level<3 and perk.available and (node.points>0 or ui.data.character.get("skillPoints",0)>0)

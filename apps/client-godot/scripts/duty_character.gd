@@ -124,6 +124,7 @@ func _account(ok:bool,data:Dictionary,_code:int) -> void:
 	if not ok or is_queued_for_deletion():return
 	for person in data.characters:
 		if person.id!=profile.id:continue
+		if person.level<profile.level:return
 		account_level=person.level
 		account_xp=person.xp
 		if person.has("skillPoints") and not progress.pending:profile.skillPoints=person.skillPoints

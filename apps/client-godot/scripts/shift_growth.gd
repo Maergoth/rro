@@ -8,6 +8,9 @@ var captions:Array[Label]=[]
 var bonus:Label
 var second:=-1
 
+static func flexible(points:int)->String:
+	return "1 flexible point" if points==1 else "%d flexible points"%points
+
 func _init() -> void:
 	name="Growth"
 	add_theme_constant_override("separation",8)

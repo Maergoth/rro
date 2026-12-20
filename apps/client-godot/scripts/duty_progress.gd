@@ -3,6 +3,7 @@ extends Control
 ## Never request or display private order data on a progress screen.
 const UI=preload("res://scripts/atlas_ui.gd")
 const Gear=preload("res://scripts/work_gear.gd")
+const Growth=preload("res://scripts/shift_growth.gd")
 const Scores=preload("res://scripts/work_scores.gd")
 const INK:=Color("103e5d")
 const SEA:=Color("007c84")
@@ -127,8 +128,11 @@ func _progress() -> void:
 		b.get_node("Rail/Progress").size.x=557*amount/100.
 		b.get_node("Rail/Progress").visible=amount>0
 	heading.text="%s    ·    %d skill point%s invested"%[Gear.role(chosen_role),total,"" if total==1 else "s"]
-	note.text="Level %d / %d   ·   %d flexible points   ·   %d / 1,000 personal XP\nEach rank adds one level. Earn a point for this tree at 100 tree XP or for any tree at 1,000 personal XP."%[host.account_level,host.profile.get("levelCap",0),host.profile.get("skillPoints",0),host.account_xp%1000]
-	last_tree=hash([records,host.profile.get("skillPoints",0)])
+	note.text="Level %d / %d   ·   %s   ·   %d / 1,000 personal XP\nEach rank adds one level. Earn a point for this tree at 100 tree XP or for any tree at 1,000 personal XP."%[host.account_level,host.profile.get("levelCap",0),Growth.flexible(host.profile.get("skillPoints",0)),host.account_xp%1000]
+	last_tree=_tree_state()
+
+func _tree_state()->int:
+	return hash([records,host.profile.get("skillPoints",0),host.account_level,host.account_xp])
 
 func _choose(key:String) -> void:
 	current_tree=records[key]
@@ -168,14 +172,16 @@ func _buy(key:String,perk:Dictionary,flex:bool) -> void:
 	if pending:return
 	pending=true
 	note.text="Learning "+str(perk.label)+"…"
-	host.game.api.post_json("/v1/character/specialize",{"node":key,"perk":perk.id,"level":perk.level,"useGeneral":flex},func(ok:bool,data:Dictionary,_code:int):
-		pending=false
-		if not ok:
-			note.text=data.get("error",{}).get("message","Could not save that rank. Try again.")
-			return
+	var order:={"node":key,"perk":perk.id,"level":perk.level,"useGeneral":flex}
+	host.game.api.post_json("/v1/character/specialize",order,_settle.bind(host.profile,host.game.current_task_panel,_learned.bind(perk)))
+
+# Apply the receipt to the original character even if Escape closed the panel.
+# A late response must never change a different character or a newer rank.
+static func _settle(ok:bool,data:Dictionary,_code:int,profile:Dictionary,tasks,callback:Callable)->void:
+	if ok and data.get("level",profile.level)>=profile.level:
 		var updates:={}
 		for node in data.web:updates[node.key]=node
-		for node in host.profile.web:
+		for node in profile.web:
 			if not updates.has(node.key):continue
 			var next:Dictionary=updates[node.key]
 			if node.xp>next.xp:
@@ -183,18 +189,24 @@ func _buy(key:String,perk:Dictionary,flex:bool) -> void:
 				next.xp=node.xp
 				next.rank=node.rank
 			node.merge(next,true)
-		host.profile.skillPoints=data.skillPoints
-		host.profile.level=data.get("level",host.profile.level)
-		host.account_level=host.profile.level
-		host._role_text()
-		host.profile.training=data.training
-		var tasks=host.game.current_task_panel
+		profile.skillPoints=data.skillPoints
+		profile.level=data.get("level",profile.level)
+		profile.training=data.training
 		if is_instance_valid(tasks):
-			tasks.bar_skills=preload("res://scripts/bar_tickets.gd").skills(host.profile)
+			tasks.bar_skills=preload("res://scripts/bar_tickets.gd").skills(profile)
 			for role in data.training.roles:tasks.cover_costs[role.id]=role.cover
 			tasks.last_detail=""
-		_redraw()
-		note.text="%s   ·   Rank %d learned\nLevel %d / %d   ·   %d flexible points available"%[perk.label,perk.level+1,host.account_level,host.profile.get("levelCap",0),data.skillPoints])
+	if callback.is_valid():callback.call(ok,data)
+
+func _learned(ok:bool,data:Dictionary,perk:Dictionary)->void:
+	pending=false
+	if not ok:
+		note.text=data.get("error",{}).get("message","Could not save that rank. Try again.")
+		return
+	host.account_level=host.profile.level
+	host._role_text()
+	_redraw()
+	note.text="%s   ·   Rank %d learned\nLevel %d / %d   ·   %s available"%[perk.label,perk.level+1,host.account_level,host.profile.get("levelCap",0),Growth.flexible(host.profile.skillPoints)]
 
 func _redraw() -> void:
 	_progress()
@@ -274,5 +286,5 @@ func _summary_card(list:Control,title:String,text:String) -> void:
 	list.custom_minimum_size=Vector2(594,y+156)
 
 func refresh(state:Dictionary) -> void:
-	if profession.visible and hash([records,host.profile.get("skillPoints",0)])!=last_tree:_redraw()
+	if profession.visible and not pending and _tree_state()!=last_tree:_redraw()
 	if performance.visible:_results(state)

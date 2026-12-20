@@ -14,6 +14,7 @@ import {createHttpServer} from "../../dist/server/http-server.js";
 import {LiveService} from "../../dist/server/live-service.js";
 import {spend} from "../../dist/server/vitals.js";
 import {earn,specialize} from "../../dist/server/mastery.js";
+import {train} from "../../dist/server/training.js";
 import {earnShiftLoot} from "../../dist/server/shift-loot.js";
 const reg=loadContent(),db=createDatabase(":memory:",reg),live=new LiveService(db,reg,10,5,false,true);
 const http=createHttpServer(db,reg,live);
@@ -22,6 +23,8 @@ try{
   const {account,sessionToken}=signup(db,reg,{username:"duty_profile",displayName:"Reese",email:"profile@example.invalid",password:randomUUID()+"AA9!"});
   const {id,region_id}=db.prepare("SELECT id,region_id FROM restaurants WHERE is_npc=1 AND build_width>0 ORDER BY id LIMIT 1").get();
   const who=account.characterId;
+  train(db,reg,who,{starter:true,points:1,skills:["server-sales-1"],strengths:Array(5).fill("dexterity")});
+  db.prepare("UPDATE characters SET xp=1460 WHERE id=?").run(who);
   db.prepare("INSERT INTO employments(id,character_id,restaurant_id,region_id,role_id,hired_at) VALUES(?,?,?,?,?,?)")
     .run(randomUUID(),who,id,region_id,"server",Date.now());
   for(let i=0;i<12;i++)earn(db,who,"server-beverage-discovery",true);
@@ -54,6 +57,7 @@ try{
   assert.equal(code,0);
   assert.doesNotMatch(log,/ERROR|WARNING/);
   assert.match(log,/Character checked/);
+  assert.deepEqual({...db.prepare("SELECT level,skill_points FROM characters WHERE id=?").get(who)},{level:4,skill_points:0});
   assert.equal(db.prepare("SELECT count(*) n FROM shift_presences WHERE left_at IS NULL").get().n,1);
 }finally{
   http.close();
