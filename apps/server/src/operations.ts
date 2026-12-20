@@ -6,6 +6,7 @@ import {worldDate,dateLabel,midnight,activeEvents} from "./calendar.js";
 import {marketTerms} from "./market.js";
 import {localDraw,neighborhood,pressure} from "./market-sites.js";
 import {closeMonths,settleWeeks} from "./career.js";
+import {dayAdvertising,renewAdvertising} from "./advertising.js";
 import {settleTablets} from "./pos.js";
 import {settleHousing} from "./housing.js";
 import {property,impact} from "./plots.js";
@@ -73,8 +74,10 @@ function resolveDay(db:Database,reg:ContentRegistry,day:number){
   const regions=db.prepare(`SELECT DISTINCT g.id,g.demand,g.cost_index,g.resources_json FROM regions g JOIN restaurants r
     ON r.region_id=g.id WHERE r.status='active' AND r.opened_at<? AND r.is_npc=0`).all(end);
   for(const region of regions){
-    const houses=db.prepare(`SELECT r.id,r.is_npc,r.build_width,r.rating,r.sanitation,r.inspection_warning_until,d.cell FROM restaurants r
+    const houses=db.prepare(`SELECT r.id,r.is_npc,r.build_width,r.rating,r.sanitation,r.inspection_warning_until,d.cell,
+      a.active_cents,a.renew_at,a.changed_at,a.prior_lift_ms FROM restaurants r
       JOIN district_sites d ON d.restaurant_id=r.id
+      LEFT JOIN restaurant_advertising a ON a.restaurant_id=r.id AND a.owner_id=r.owner_character_id AND r.is_npc=0
       WHERE r.status='active' AND r.region_id=? AND r.opened_at<? ORDER BY r.id`).all(region.id!,end);
     const used=db.prepare(`SELECT COALESCE(SUM(p.size),0) n FROM parties p JOIN service_shifts s ON s.id=p.service_shift_id
       JOIN restaurants r ON r.id=s.restaurant_id WHERE r.region_id=? AND r.is_npc=0 AND p.party_kind='npc'
@@ -94,13 +97,14 @@ function resolveDay(db:Database,reg:ContentRegistry,day:number){
       // use the regional default and compete for the unclaimed customers.
       const menu=!r.is_npc && source==="npc"?restaurantMenu(db,id):null;
       const plan=menu?forecast(menu,audience(db,id,reg,start)).plans.find(p=>p.id===menu.pricing):undefined;
-      return {id,seed:!!r.is_npc,source,area,attraction:inspectionDraw(r.inspection_warning_until,start),sanitation:Number(r.sanitation),weight:0,plan};
+      return {id,seed:!!r.is_npc,source,area,attraction:inspectionDraw(r.inspection_warning_until,start),
+        advertising:dayAdvertising(r,start,end),sanitation:Number(r.sanitation),weight:0,plan};
     });
     const rivals=plans.filter(p=>p.source==="npc").map(p=>p.area);
     for(const p of plans)if(p.source==="npc"){
       const draw=localDraw({demand:p.area.demand,competition:pressure(p.area,rivals)});
       const reach=p.plan?(p.plan.id==="value"?1.15:1)*p.plan.reach/100:1;
-      p.weight=p.attraction*reach*Math.max(.01,p.area.rating**2*(.5+p.sanitation/200)*impact(property(db,p.id)).arrivalRate*draw);
+      p.weight=p.attraction*p.advertising*reach*Math.max(.01,p.area.rating**2*(.5+p.sanitation/200)*impact(property(db,p.id)).arrivalRate*draw);
       total+=p.weight;
     }
     for(const {id,seed,source,weight,attraction,area,plan} of plans){
@@ -145,6 +149,9 @@ function resolveDay(db:Database,reg:ContentRegistry,day:number){
             VALUES(?,?,?,?,'date',?,?)`).run(newId("ledger"),id,category,amount,dateLabel(day),end-1);
         }
       }
+      // Include prepaid advertising in reports without billing it twice.
+      passive+=Number(db.prepare(`SELECT -TOTAL(amount_cents) amount FROM ledger_entries
+        WHERE restaurant_id=? AND category='advertising' AND created_at>=? AND created_at<?`).get(id,start,end)?.amount??0);
       db.prepare("INSERT INTO operating_days VALUES(?,?,?,?,?,?,?)").run(id,day,source,covers,revenue,expenses,passive);
     }
   }
@@ -157,7 +164,10 @@ export function catchUp(db:Database,reg:ContentRegistry,now=Date.now(),settle?:(
   let day=Number(db.prepare("SELECT value FROM application_meta WHERE key='accounting_day'").get()!.value);
   for(;day<today;day++){
     const time=midnight(day);
-    if(worldDate(time).day===1)closeMonths(db,reg,time);
+    if(worldDate(time).day===1){
+      closeMonths(db,reg,time);
+      renewAdvertising(db,time);
+    }
     settleTablets(db,time);
     settleHousing(db,time);
     settleWeeks(db,time);
@@ -168,6 +178,7 @@ export function catchUp(db:Database,reg:ContentRegistry,now=Date.now(),settle?:(
     });
   }
   closeMonths(db,reg,now);
+  renewAdvertising(db,now);
   settleTablets(db,now);
   settleHousing(db,now);
   settleWeeks(db,now);

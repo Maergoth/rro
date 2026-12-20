@@ -73,6 +73,7 @@ func install(lot:Dictionary) -> void:
 	street.stage.render_target_update_mode=SubViewport.UPDATE_DISABLED
 	street.stage.size=Vector2i(2,2)
 	street.district.reparent(builder.view.room,false)
+	builder.view.outdoor_light(street.sky_conditions)
 	# The builder invalidates its stage on movement, turns, edits and floor
 	# changes. The static street needs no per-frame observer while idle.
 	builder.stage.draw.connect(sync_view)

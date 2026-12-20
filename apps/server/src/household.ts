@@ -1,3 +1,4 @@
+import {furnitureById} from "./home-layout.js";
 import {discountPercent,retail} from "./attributes.js";
 import type {ContentRegistry} from "./content.js";
 import {transaction} from "./database.js";
@@ -78,7 +79,8 @@ export function household(db:Database,reg:ContentRegistry,id:string,session:stri
       const plan=JSON.parse(String(home.layout_json));
       const floors=[plan,...(plan.upperFloors??[])];
       const installed=(name:string,local=false)=>floors.some((floor,index)=>(!local||index===here.floor)&&
-        floor.objects.some((o:{id:string,definitionId:string})=>o.definitionId===name&&(!local||o.id===body.fixture)));
+        floor.objects.some((o:{id:string,definitionId:string})=>
+          (o.definitionId===name||furnitureById.get(o.definitionId)?.action===name)&&(!local||o.id===body.fixture)));
       if(action==="cook"){
         if(!installed("fridge")||!installed("range",true))throw new ApiError(409,"Use a range and refrigerator.");
         if(stock.meal)throw new ApiError(409,"Finish the last plate first.");

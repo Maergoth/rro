@@ -1,4 +1,5 @@
 import {ownerReports} from "./owner-report.js";
+import {advertisingPlan,setAdvertising} from "./advertising.js";
 import {randomBytes,scrypt,timingSafeEqual} from "node:crypto";
 import {promisify} from "node:util";
 import type {ContentRegistry} from "./content.js";
@@ -211,6 +212,12 @@ export async function companyComputer(db:Database,reg:ContentRegistry,live:LiveS
     if(person)requireFit(db,String(shift),worker);
     transaction(db,()=>saveSections(db,sectionBoard(db,live.snapshot(String(shift)),reg.furnitureById,true),input));
     live.sectionsChanged(String(shift));
+  }else if(action==="setAdvertising"){
+    const person=duty(db,id,worker);
+    if(before.npc || !before.unlocked || !(before.owner || person?.role_id==="manager" && before.permissions.includes("purchasing")))
+      throw new ApiError(403,"Only the owner or a manager with Purchasing access can change advertising.");
+    if(person&&!before.owner)requireFit(db,String(person.service_shift_id),worker);
+    setAdvertising(db,id,input,Date.now());
   }else if(action==="barStock" || action==="barPrice"){
     if(!before.permissions.includes("purchasing"))throw new ApiError(403,"Purchasing access required.");
     transaction(db,()=>barPurchase(db,id,input,Date.now()));
@@ -230,5 +237,8 @@ export async function companyComputer(db:Database,reg:ContentRegistry,live:LiveS
     playlist:house.playlist,canSetPlaylist:unlocked && (owner || person?.role_id==="manager"),
     grants:owner?grants:[],permissions,expiresAt:house.expires_at??null,supplierAvailable};
   if(action==="lock"&&!owner)return {...status,unlocked:false};
-  return unlocked?{...status,...dashboard(db,reg,live,id,String(house.region_id),worker,permissions.includes("equipment"),owner)}:status;
+  if(!unlocked)return status;
+  const ads=!npc && (owner || person?.role_id==="manager")?
+    {advertising:advertisingPlan(db,id,owner || permissions.includes("purchasing"),Date.now())}:{};
+  return {...status,...ads,...dashboard(db,reg,live,id,String(house.region_id),worker,permissions.includes("equipment"),owner)};
 }

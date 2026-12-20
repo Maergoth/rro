@@ -11,6 +11,16 @@ const GOLD:="fbc15f"
 const RUST:="cc583e"
 const BOOKS:=[SEA,"92bfb5",RUST,LINEN,"4c5476",GOLD,"914259"]
 const Water=preload("res://scripts/home_water.gd")
+const COLLECTIONS={
+	"arcade":preload("res://scripts/collection_arcade.gd"),
+	"tub":preload("res://scripts/collection_tub.gd"),
+	"bathroom":preload("res://scripts/collection_bathroom.gd"),
+	"appliance":preload("res://scripts/collection_appliance.gd"),
+	"interior":preload("res://scripts/collection_interior.gd"),
+	"lounge":preload("res://scripts/collection_lounge.gd"),
+	"decor":preload("res://scripts/collection_decor.gd"),
+	"kitchen":preload("res://scripts/collection_kitchen.gd")
+}
 
 func _init() -> void:
 	# Keep the box's hard, planar centre and round only the seams. Mapping
@@ -486,11 +496,25 @@ func _wash_load() -> ArrayMesh:
 			_box(p+Vector3(0,.036,.156+offset*.33),Vector3(.354,.002,.009),LINEN)
 	return _finish("linens")
 
+func collection_mesh(def:Dictionary,reverse:=false) -> ArrayMesh:
+	var key:String=def.id+("-reverse" if reverse else "")
+	if meshes.has(key):return meshes[key]
+	_start()
+	COLLECTIONS[def.family].build(self,def.id,float(def.width)*.5-.044,float(def.height)*.5-.044,reverse)
+	return _finish(key)
+
 func place(view,parent:Node3D,def:Dictionary) -> Node3D:
 	var id:String=def.id
-	if id in view.parlor_art.SIZES:return view.place_furniture(parent,id,Vector3.ZERO,{})
 	var w:=float(def.width)*.5-.044
 	var d:=float(def.height)*.5-.044
+	if def.get("family","") in COLLECTIONS:
+		var piece:=MeshInstance3D.new()
+		piece.mesh=collection_mesh(def)
+		piece.set_meta("top",piece.get_aabb().end.y)
+		if def.family not in ["kitchen","arcade"]:COLLECTIONS[def.family].mount(self,piece,id,w,d)
+		parent.add_child(piece)
+		return piece
+	if id in view.parlor_art.SIZES:return view.place_furniture(parent,id,Vector3.ZERO,{})
 	var saved:={"chair":"premium-chair","desk":"office-desk","range":"range","plants":"plants","table-two":"table-two"}
 	if id in saved:
 		var model:Node3D=view.place_furniture(parent,saved[id],Vector3.ZERO,{})

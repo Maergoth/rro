@@ -137,8 +137,10 @@ function monthlyRate(reg:ContentRegistry){
 // ownership and keep any previous editions held earlier in the month.
 export function monthlyUpkeep(db:Database,reg:ContentRegistry,id:string){
   const price=monthlyRate(reg);
+  const ads=db.prepare(`SELECT monthly_cents FROM restaurant_advertising a JOIN restaurants r
+    ON a.restaurant_id=r.id AND a.owner_id=r.owner_character_id WHERE r.id=?`).get(id);
   return db.prepare("SELECT source,sku FROM house_assets WHERE restaurant_id=? AND released_at IS NULL")
-    .all(id).reduce((total,row)=>total+price(String(row.source),String(row.sku)),property(db,id).upkeepCents);
+    .all(id).reduce((total,row)=>total+price(String(row.source),String(row.sku)),property(db,id).upkeepCents+Number(ads?.monthly_cents??0));
 }
 
 // Post inventory upkeep in the same transaction as the monthly statement.

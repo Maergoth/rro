@@ -1,6 +1,6 @@
 import {randomUUID} from "node:crypto";
 import {ApiError,type Database} from "./types.js";
-import {games,homeFloors,type HomeLayout} from "./home-layout.js";
+import {furnitureById,games,homeFloors,type HomeLayout} from "./home-layout.js";
 import {prepareOnce} from "./statements.js";
 import {holdStakes,recoverStakes,settleStakes} from "./parlor-stakes.js";
 import {PoolMatch} from "./parlor-pool.js";
@@ -199,7 +199,11 @@ export class Parlor {
     const piece=home?homeFloors(JSON.parse(String(plan(this.db).get(row.space!)!.layout_json)) as HomeLayout)
       [Number(row.floor)]?.objects.find(o=>o.id===b.objectId):row;
     const def=games.find(g=>g.id===b.sku);
-    if(!piece || !def || (home?piece.definitionId:row.sku)!==def.id)return;
+    if(!piece || !def)return;
+    // A home cabinet's saved design selects its rules. Venue games keep
+    // using the exact commercial SKU and the existing condition checks.
+    const game=home?furnitureById.get(String(piece.definitionId))?.category:row.sku;
+    if(game!==def.id)return;
     const turned=Number(piece.rotation)%180!==0;
     const w=turned?def.height:def.width,h=turned?def.width:def.height;
     const dx=Math.max(0,Math.abs(Number(row.px)-Number(piece.x)-w/2)-w/2);

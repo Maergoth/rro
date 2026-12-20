@@ -58,6 +58,7 @@ var lamps
 var district:=Node3D.new()
 var chunk_wait_ms:=0
 var route:Route
+var sky_conditions:Dictionary
 var position_2d:Vector2
 var parking:Dictionary
 var car:Node3D
@@ -410,7 +411,8 @@ func landscape(data:Dictionary) -> void:
 	sky.background_mode=Environment.BG_SKY
 	weather.setup(sky)
 	var hour:=float(data.hour)
-	weather._sample({"localTime":"%02d:%02d"%[int(hour),int(hour*60.)%60],"weather":data.get("weather",{"cloud":.31})})
+	sky_conditions={"localTime":"%02d:%02d"%[int(hour),int(hour*60.)%60],"weather":data.get("weather",{"cloud":.31})}
+	weather._sample(sky_conditions)
 	lens.environment=sky
 	paint.shader=DISTRICT_SHADER
 	paint.set_shader_parameter("sun",weather.sun)

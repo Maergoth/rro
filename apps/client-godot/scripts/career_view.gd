@@ -395,7 +395,7 @@ func show_auction_offer(offer: Dictionary) -> void:
 	auction_seconds=-1
 	if not controls.has("auction"):
 		var tile:=panel(management,Rect2(43,246,253,319),WHITE,32,true)
-		label(tile,Rect2(10,11,233,30),"WORLD AUCTION",15,Color("7435ac"),870,CENTER)
+		label(tile,Rect2(10,11,233,30),"AUCTION  ·  GEAR & HOME",14,Color("7435ac"),870,CENTER)
 		panel(tile,Rect2(16,46,221,116),Color("f3ebfc"),22)
 		controls.prize=AuctionArt.icon(tile,offer.item,Rect2(58,46,137,116))
 		controls.prize_name=label(tile,Rect2(12,166,229,51),"",18,DEEP,830,CENTER)
@@ -930,6 +930,14 @@ func show_recap(record: Dictionary) -> void:
 		if not report and (record.get("average")!=null or (progress.has("quality") and (record.tasks or offers))):
 			tasks+="   ·   %d%% average"%int(progress.get("quality",record.get("average")))
 		if record.tasks or not receipt:rows.append(["Tasks completed",tasks])
+		var merit:Dictionary=data.get("furnitureRewards",{})
+		if merit and merit.shiftId==record.get("shiftId") and merit.recent:
+			for prize in merit.recent:rows.append(["Legendary sent to storage",prize])
+		if merit.get("pending",0):
+			rows.append(["Reward waiting · Free a storage slot",merit.next])
+		elif merit.get("next"):
+			rows.append(["Next Legendary · "+str(merit.next),"%d / %d hours"%[int(merit.hours)%int(merit.interval),merit.interval]])
+			rows.append(["Each hour needs 3 completed tasks","80% avg. quality"])
 		for venue in data.get("ownedRestaurants",[]):
 			if venue.id==record.get("restaurantId"):
 				rows.append(["Restaurant treasury",money(venue.treasuryCents)])

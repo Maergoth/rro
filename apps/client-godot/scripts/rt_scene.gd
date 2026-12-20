@@ -1,6 +1,6 @@
 extends RefCounted
-## The acceleration structure uses world metres, just like the restaurant
-## camera. Each consecutive triple of vertices has one linear RGB swatch.
+## The acceleration structure uses world metres, just like the room camera.
+## Each consecutive triple of vertices has one linear RGB swatch.
 ## Alpha is a material identifier, never transparency.
 const FLOOR:=1
 const STEEL:=2
@@ -36,6 +36,8 @@ class Batch:
 		colors.append_array(batch.colors)
 
 var _meshes:={}
+var _residential:=false
+var _last_meshes:={}
 var _poses:={}
 var _walls_and_fixtures:Batch
 var _tables:={}
@@ -76,6 +78,8 @@ func _floor(out:Batch,view) -> void:
 			var first:=x
 			var finish:=cells[z*width+x]
 			while x<width and finish==cells[z*width+x]:x+=1
+			# The upstairs shell omits the open stairwell.
+			if view.residential and finish.is_empty():continue
 			var tint:=preload("res://scripts/finishes.gd").tint(finish,Color(FLOOR_FINISHES.get(finish,"514d48"))).srgb_to_linear()
 			tint.a=FLOOR if FLOOR_FINISHES.has(finish) else 0
 			out.plane(Vector3((x+first)*.25,0,z*.5+.25),Vector3.RIGHT*((x-first)*.25),Vector3.FORWARD*.25,tint)
@@ -86,7 +90,8 @@ func _walls(out:Batch,view) -> void:
 	# Panels receive a new name when instanced or batched. Recover solid
 	# wall finishes from the corresponding half-metre edge instead.
 	var styles:={}
-	for wall in view.reflections.layout.get("walls",[]):
+	var edges:Array=view.draft.plan.walls if view.residential else view.reflections.layout.get("walls",[])
+	for wall in edges:
 		var x:=int(wall.x)*2+int(wall.edge=="east")*2+int(wall.edge in ["north","south"])
 		var z:=int(wall.y)*2+int(wall.edge=="south")*2+int(wall.edge in ["west","east"])
 		styles[Vector2i(x,z)]=wall.wallStyleId
@@ -160,16 +165,21 @@ func _surface(batch:Batch,mesh:Mesh,i:int) -> void:
 func _mesh(out:Batch,piece:MeshInstance3D,pose:Transform3D,key:String) -> void:
 	if not piece.mesh:return
 	if piece.mesh.get_aabb().size.length_squared()<.018:return
-	if not _meshes.has(key):
-		var sample:=Batch.new()
-		for i in piece.mesh.get_surface_count():_surface(sample,piece.mesh,i)
-		_meshes[key]=sample
-	out.add(_meshes[key],pose)
+	var id:=str(piece.mesh.get_instance_id()) if _residential else key
+	if not _meshes.has(id):
+		var sample:Batch=_last_meshes.get(id)
+		if not sample:
+			sample=Batch.new()
+			for i in piece.mesh.get_surface_count():_surface(sample,piece.mesh,i)
+		_meshes[id]=sample
+	out.add(_meshes[id],pose)
 
 func _model(out:Batch,model:Node3D,pose:Transform3D,key:String) -> void:
 	if model is MeshInstance3D:_mesh(out,model,pose,key)
 	var inverse:=model.global_transform.affine_inverse()
+	var transient:=model.get_node_or_null("InUse") if _residential else null
 	for part:MeshInstance3D in model.find_children("*","MeshInstance3D",true,false):
+		if transient and (part==transient or transient.is_ancestor_of(part)):continue
 		if part.mesh and part.visible:
 			var local:=inverse*part.global_transform
 			var part_key:=key+"/"+str(part.name)
@@ -208,10 +218,19 @@ func _facilities(out:Batch,view) -> void:
 
 func build(view) -> Dictionary:
 	var out:=Batch.new()
+	_residential=view.residential
 	_meshes.clear()
 	_tables.clear()
 	_floor(out,view)
 	_walls(out,view)
+	if view.residential:
+		# Home furniture lives outside the shell. Use its actual scaled and
+		# rotated silhouette. Exclude placement ghosts and short-lived effects.
+		for item in view.draft.plan.objects:
+			var piece:Node3D=view.furnishings.get_node_or_null(str(item.id))
+			if not piece or not piece.visible:continue
+			_model(out,piece,piece.global_transform,item.definitionId)
+		if is_instance_valid(view.spiral):_mesh(out,view.spiral,view.spiral.global_transform,"stairs")
 	for model:Node3D in view.placed.values():
 		var key:String=model.get_meta("model_key")
 		if view.library.index.get(key,{}).get("seats",[]).is_empty():
@@ -220,15 +239,21 @@ func build(view) -> Dictionary:
 			var table:=Batch.new()
 			_model(table,model,Transform3D.IDENTITY,key)
 			_tables[model]={"batch":table,"pose":model.global_transform}
-	_facilities(out,view)
+	if not view.residential:_facilities(out,view)
 	# Mount luminous surfaces just above the emitter so a visibility ray
 	# travelling to that lamp cannot intersect its own reflector.
 	for light:SpotLight3D in view.overhead:
 		var color:=light.light_color.srgb_to_linear()
 		color.a=LAMP
-		var wide:bool=light.position.y>2.4
-		out.plane(light.global_position+Vector3.UP*.014,Vector3.RIGHT*(.4 if wide else .088),
-			Vector3.BACK*(.105 if wide else .088),color)
+		var half:=Vector2(.4,.105) if light.position.y>2.4 else Vector2(.088,.088)
+		if view.residential:half=Vector2(.155,.155)
+		out.plane(light.global_position+Vector3.UP*.014,Vector3.RIGHT*half.x,Vector3.BACK*half.y,color)
+	if view.residential:
+		# Moving a single chair shouldn't read back the meshes for an entire
+		# house. Keep only samples still present in this floor's new layout.
+		_last_meshes=_meshes
+		_meshes={}
+		return out.data()
 	_meshes.clear()
 	_walls_and_fixtures=out
 	return _with_tables()

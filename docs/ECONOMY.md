@@ -31,6 +31,14 @@ An owner sets an hourly wage for each role while the restaurant has no active sh
 
 **NPC coverage.** With relief enabled, NPCs cost the posted role rate for the time that place is uncovered during regular service. If a player arrives halfway through an hour, each side of that handoff costs half the role’s rate. An empty station costs no wages when relief is disabled. Reducing coverage can also cut the number of meals the crew can serve. The planner lets you change guest volume and task scores to test that tradeoff.
 
+## Monthly advertising
+
+Player-run restaurants start at $0. On the company computer, the owner or an on-duty Manager with **Purchasing** access can set $0 to $1,500 per month in $50 increments. Other Managers with computer access can review the plan. The restaurant treasury pays. An increase starts immediately and costs the difference between the two monthly rates prorated over the time left in the New York calendar month. The server rounds each prorated rate to cents before subtracting, with a one-cent minimum for an increase. Lowering the rate or choosing $0 changes the next renewal. The current paid benefit lasts through the month.
+
+At the start of the month the server collects the saved rate once. If funds run short, the restaurant keeps its cash and the benefit pauses. Choose **Resume advertising** after replenishing the treasury or wait for the next monthly renewal. The ledger records actual payments under **Advertising**.
+
+With a monthly rate of D dollars, the restaurant’s draw increases by `40 × D / (500 + D)` percent rounded to one decimal. A $500 campaign increases draw by 20% and a $1,500 campaign by 30%. This increases the restaurant’s weight in the same district pool and shortens the time between potential walk-ins. Admission limits, service readiness, menu prices and inspection penalties still apply. On days run by NPCs the simulation counts only the paid portion of the day. It never awards cash or changes a review directly.
+
 ## Daily service bonus
 
 The server counts actual time the doors were open to guests. The restaurant needs at least one settled check that world day. Each open hour earns **$100 for the pool, up to $1,000 per day**. Partial hours count proportionally. Overlapping openings count once. Verified regional reviews adjust the pool from 75% to 100%. Staff receive credits after the day ends, separately from the shift receipt.

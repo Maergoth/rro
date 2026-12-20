@@ -1,4 +1,12 @@
 import {newId} from "./database.js";
+import {lounge} from "./collection-lounge.js";
+import {kitchen} from "./collection-kitchen.js";
+import {decor} from "./collection-decor.js";
+import {appliance} from "./collection-appliance.js";
+import {arcade} from "./collection-arcade.js";
+import {bathroom} from "./collection-bathroom.js";
+import {tub} from "./collection-tub.js";
+import {interior} from "./collection-interior.js";
 import {ApiError} from "./types.js";
 import {homeSurfaces as surfaces,homeWallStyles as styles,floorFinishes,wallFinishes} from "./finishes.js";
 
@@ -14,6 +22,22 @@ export const construction={
 };
 
 type Stat="stamina"|"dexterity"|"intellect"|"charisma"|"luck";
+export const auctionSets=["royale","glacier","solstice"] as const;
+const grades:Record<string,string>={
+  harbor:"green",orchard:"green",metro:"blue",foundry:"blue",sakura:"blue",
+  royale:"purple",glacier:"purple",solstice:"purple"
+};
+function grade(dollars:number){
+  return dollars>=275?"blue":dollars>=100?"green":"gray";
+}
+type Design=readonly [string,string,number,number,number,Stat,number,string,string,string,string,("green"|"blue"|"purple"|"orange")?];
+function series(family:string,rows:readonly Design[]){
+  return rows.map(([id,name,width,height,dollars,stat,bonus,department,category,action,collection,tier])=>{
+    const rarity=tier??grades[collection]??grade(dollars);
+    return {id,name,width,height,priceCents:dollars*100,stat,bonus,department,category,action,collection,
+      family,rarity,auctionOnly:rarity==="purple",rewardOnly:rarity==="orange",carpet:category==="carpet"};
+  });
+}
 function item(id:string,name:string,width:number,height:number,dollars:number,stat:Stat,bonus:number){
   return {id,name,width,height,priceCents:dollars*100,category:id,stat,bonus};
 }
@@ -65,20 +89,61 @@ export const furnishings=[
 ].map(def=>{
   const department=Object.keys(departments).find(key=>departments[key]!.includes(def.id))!;
   const carpet=department==="Carpets";
-  return {...def,department,carpet,category:carpet?"carpet":def.category};
-});
-const catalog=new Map(furnishings.map(def=>[def.id,def]));
+  return {...def,department,carpet,category:carpet?"carpet":def.category,action:"",family:"",collection:"",
+    rarity:def.id==="range"?"green":grade(def.priceCents/100),auctionOnly:false,rewardOnly:false};
+}).concat(series("lounge",lounge),series("kitchen",kitchen),series("decor",decor),
+  series("appliance",appliance),series("interior",interior),
+  series("arcade",arcade),series("bathroom",bathroom),series("tub",tub));
+export const furnitureById=new Map(furnishings.map(def=>[def.id,def]));
 export type OwnedItem={id:string;definitionId:string};
 type Placement=OwnedItem & {x:number;y:number;rotation:number};
-type Wall={x:number;y:number;edge:string;openingType:string;wallStyleId:string};
+type Switch={x:number;y:number;edge:string};
+type Wall=Switch & {openingType:string;wallStyleId:string};
 type Cell={x:number;y:number;surfaceId:string;roomTag:string;walkable:true;unfinished?:true};
 type Footprint={width:number;height:number;objectLimit:number;bonusSlots:number;floorCount?:number};
-type FloorPlan={width:number;height:number;walls:Wall[];cells:Cell[];objects:Placement[]};
+type FloorPlan={width:number;height:number;walls:Wall[];cells:Cell[];objects:Placement[];switches?:Switch[]};
 type Stairs={x:number;y:number;width:number;height:number};
 export type HomeLayout=FloorPlan & {stairs?:Stairs;upperFloors?:FloorPlan[]};
 
 export function homeFloors(plan:HomeLayout):FloorPlan[]{
   return [plan,...(plan.upperFloors??[])];
+}
+
+// The stairwell has no usable wall face on its inside. The landing does.
+function canMount(wall:Wall,stairs?:Stairs){
+  return wall.openingType==="solid"&&(!stairs||wall.x<stairs.x||wall.x>=stairs.x+stairs.width||
+    wall.y<stairs.y||wall.y>=stairs.y+stairs.height-1);
+}
+
+// Match HomeDraft's fallback for older plans. Each finish gets its nearest
+// solid panel. A second switch at the far end also controls the entry finish.
+function defaultSwitches(level:FloorPlan,stairs?:Stairs,upper=false):Switch[]{
+  const {width,height,cells}=level;
+  const landing=upper?stairs:undefined;
+  const startX=landing?.x??Math.floor(width/2),startY=landing?landing.y+landing.height-1:height-1;
+  const entry=cells[startY*width+startX]!.surfaceId;
+  const nearest=new Map<string,{at:Switch;distance:number}>();
+  let farthest:Switch|undefined,longest=-1;
+  for(const wall of level.walls){
+    if(!canMount(wall,stairs))continue;
+    const {x,y,edge}=wall;
+    const finish=cells[y*width+x]!.surfaceId;
+    const dx=2*(x-startX)+Number(edge==="east")-Number(edge==="west");
+    const dy=2*(y-startY)+Number(edge==="south")-Number(edge==="north");
+    const distance=dx*dx+dy*dy,at={x,y,edge};
+    if(distance<(nearest.get(finish)?.distance??Infinity))nearest.set(finish,{at,distance});
+    if(finish===entry&&distance>=longest){farthest=at;longest=distance;}
+  }
+  const result=Array.from(nearest.values(),item=>item.at);
+  if(farthest&&farthest!==nearest.get(entry)?.at)result.push(farthest);
+  return result;
+}
+
+function withSwitches(plan:HomeLayout){
+  for(const [index,level] of homeFloors(plan).entries()){
+    level.switches??=defaultSwitches(level,plan.stairs,index>0);
+  }
+  return plan;
 }
 
 function frontOpening(x:number,width:number){
@@ -101,11 +166,12 @@ export function readHomePlan(json:string,tenure:unknown):HomeLayout{
     if(!door||!replacement||door.wallStyleId!=="painted-plaster"||replacement.wallStyleId!==door.wallStyleId||
       !room.walls.some(w=>w.x===5&&w.y===8&&w.edge==="east"&&w.wallStyleId==="oak-panel"))continue;
     if(room.objects.some(obj=>{
-      const def=catalog.get(obj.definitionId)!;
+      const def=furnitureById.get(obj.definitionId)!;
       return obj.x<5&&obj.x+(obj.rotation%180?def.height:def.width)>4&&obj.y<9&&obj.y+(obj.rotation%180?def.width:def.height)>7;
     }))continue;
     door.openingType="solid";
     replacement.openingType="door";
+    if(room.switches)room.switches=room.switches.filter(s=>wallKey(s)!==wallKey(replacement));
   }
   if(tenure==="family"){
     for(const w of plan.walls){
@@ -114,14 +180,14 @@ export function readHomePlan(json:string,tenure:unknown):HomeLayout{
       }
     }
   }
-  return plan;
+  return withSwitches(plan);
 }
 
 export function homePlan(spec:Footprint & {id:string}):HomeLayout {
   const ground=floorPlan(spec,false);
-  if(!spec.floorCount||spec.floorCount<=1)return ground;
+  if(!spec.floorCount||spec.floorCount<=1)return withSwitches(ground);
   const stairs={x:Math.floor(spec.width/2)+1,y:spec.height-5,width:2,height:3};
-  return {...ground,stairs,upperFloors:Array.from({length:spec.floorCount-1},()=>floorPlan(spec,true))};
+  return withSwitches({...ground,stairs,upperFloors:Array.from({length:spec.floorCount-1},()=>floorPlan(spec,true))});
 }
 
 function floorPlan({id,width,height}:Footprint & {id:string},upper:boolean):FloorPlan {
@@ -184,12 +250,35 @@ function at(raw:unknown,width:number,height:number,scale=1){
   return {x,y};
 }
 
+const wallKey=(w:Switch)=>[w.x,w.y,w.edge].join("/");
+
+function switchesFor(raw:unknown,before:FloorPlan,walls:Wall[],locked:boolean,stairs?:Stairs,upper=false):Switch[]{
+  const prior=before.switches??defaultSwitches(before,stairs,upper);
+  const solid=new Set(walls.filter(w=>canMount(w,stairs)).map(wallKey));
+  // Older clients omit this field when moving furniture or editing a wall.
+  // Preserve existing placements except on panels removed by that same edit.
+  if(raw===undefined)return prior.filter(s=>solid.has(wallKey(s)));
+  valid(Array.isArray(raw)&&raw.length<=solid.size,"Use at most one switch per solid wall segment.");
+  const seen=new Set<string>();
+  const rows=raw.map(value=>{
+    const {x,y}=at(value,before.width,before.height),{edge}=record(value);
+    valid(typeof edge==="string","Choose a wall for the switch.");
+    const item={x,y,edge},key=wallKey(item);
+    valid(solid.has(key),"Light switches need a solid wall outside the stairwell.");
+    valid(!seen.has(key),"That wall segment already has a switch.");
+    seen.add(key);
+    return item;
+  });
+  if(locked&&(prior.length!==rows.length||prior.some(s=>!seen.has(wallKey(s)))))
+    throw new ApiError(403,"Only owners can change light switches.");
+  return locked?prior:rows;
+}
+
 function partitions(raw:unknown,prior:FloorPlan,renting:boolean,upper:boolean,stairs?:Stairs){
   const {width,height}=prior;
   valid(Array.isArray(raw)&&raw.length<=2*width*height+width+height,"Invalid wall count.");
   const walls:Wall[]=[],seen=new Set<string>(),doors=new Set<number>(),cuts=new Set<number>();
-  const key=(w:Wall)=>[w.x,w.y,w.edge].join("/");
-  const original=new Map(prior.walls.map(w=>[key(w),w]));
+  const original=new Map(prior.walls.map(w=>[wallKey(w),w]));
   let wallCost=0;
   const entrance=upper?(stairs!.y+stairs!.height-1)*width+stairs!.x:(height-1)*width+Math.floor(width/2);
   let exterior=0;
@@ -198,7 +287,7 @@ function partitions(raw:unknown,prior:FloorPlan,renting:boolean,upper:boolean,st
     const {edge,openingType,wallStyleId}=record(line);
     valid(typeof edge==="string" && ["east","south","west","north"].includes(edge)
       && typeof openingType==="string" && typeof wallStyleId==="string" && styles.has(wallStyleId),"Unknown wall.");
-    const w={x,y,edge,openingType,wallStyleId},id=key(w);
+    const w={x,y,edge,openingType,wallStyleId},id=wallKey(w);
     valid(!seen.has(id),"Two walls share an edge.");
     seen.add(id);
     const before=original.get(id);
@@ -312,6 +401,9 @@ export function prepareHome(spec:Footprint,prior:HomeLayout,inventory:OwnedItem[
       cells[index]={x,y,surfaceId,walkable:true,roomTag:"home",...(unfinished?{unfinished:true}:{})};
     }
     const {walls,doors,cuts,entrance,steps,wallCost}=partitions(raw.walls,before,renting,upstairs,stairs);
+    if(renting&&cells.some((tile,i)=>tile.surfaceId!==before.cells[i]!.surfaceId||tile.unfinished!==before.cells[i]!.unfinished))
+      throw new ApiError(403,"Rental floors are fixed. Use carpets to change the look.");
+    const switches=switchesFor(raw.switches,before,walls,renting,stairs,upstairs);
     constructionCents+=wallCost;
     valid(Array.isArray(raw.objects)&&raw.objects.length+used.size<=spec.objectLimit,"This home holds up to "+spec.objectLimit+" pieces.");
     const occupied:Bounds[]=[],objects:Placement[]=[];
@@ -320,10 +412,14 @@ export function prepareHome(spec:Footprint,prior:HomeLayout,inventory:OwnedItem[
       const {id,definitionId,rotation}=record(entry);
       valid(typeof id==="string" && id.length>0 && id.length<=96 && !used.has(id),"Invalid or duplicate piece.");
       used.add(id);
-      const def=typeof definitionId==="string"?catalog.get(definitionId):undefined;
+      const def=typeof definitionId==="string"?furnitureById.get(definitionId):undefined;
       valid(def && typeof rotation==="number" && [0,90,180,270].includes(rotation),"Choose a valid piece and quarter turn.");
       const buy=id.startsWith("new-");
-      if(buy)cost+=def.priceCents;
+      if(buy){
+        valid(!def.auctionOnly,"Win this piece at the world auction and place it from storage.");
+        valid(!def.rewardOnly,"Earn this piece after a shift and place it from storage.");
+        cost+=def.priceCents;
+      }
       else{
         valid(owned.get(id)===def.id,"That piece is not in your collection.");
         owned.delete(id);
@@ -346,6 +442,6 @@ export function prepareHome(spec:Footprint,prior:HomeLayout,inventory:OwnedItem[
       if(count<=spec.bonusSlots)bonuses[def.stat]=Math.round(((bonuses[def.stat]??0)+def.bonus)*10)/10;
     }
     checkAccess(width,height,entrance,walls,doors,steps,occupied);
-    return {width,height,cells,walls,objects};
+    return {width,height,cells,walls,objects,switches};
   }
 }

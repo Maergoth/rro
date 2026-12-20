@@ -19,22 +19,29 @@ var display:=UI.font(850,true)
 # Bake the type into the cabinet's single vertex-coloured mesh once. No
 # per-glyph nodes, fonts in viewports or label updates in the world.
 func letters(p:Vector3,caption:String,height:float,c:String,serif:=false,turn:=0.) -> void:
-	var mesh:=TextMesh.new()
-	mesh.font=display if serif else ThemeDB.fallback_font
-	mesh.text=caption
-	mesh.font_size=48
-	mesh.depth=0.
-	mesh.curve_step=1.6
-	var arrays:=mesh.get_mesh_arrays()
-	if arrays.is_empty():return
-	var verts:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
-	var bounds:=mesh.get_aabb()
+	# The same numbered faces and marquees recur across cabinet designs.
+	# Keep their triangle data with the other reusable parts for this room.
+	var key:=("serif/" if serif else "sans/")+caption
+	if not parts.has(key):
+		var mesh:=TextMesh.new()
+		mesh.font=display if serif else ThemeDB.fallback_font
+		mesh.text=caption
+		mesh.font_size=48
+		mesh.depth=0.
+		mesh.curve_step=1.6
+		var arrays:=mesh.get_mesh_arrays()
+		if arrays.is_empty():return
+		parts[key]=[arrays[Mesh.ARRAY_VERTEX],arrays[Mesh.ARRAY_INDEX],mesh.get_aabb()]
+	var verts:PackedVector3Array=parts[key][0]
+	var indices:PackedInt32Array=parts[key][1]
+	var bounds:AABB=parts[key][2]
+	var center:=bounds.get_center()
 	var factor:=height/maxf(bounds.size.y,.001)
 	var rotation:=Basis(Vector3.RIGHT,turn)
 	surface.set_color(Color(c))
 	surface.set_normal(rotation*Vector3.BACK)
-	for i in arrays[Mesh.ARRAY_INDEX]:
-		surface.add_vertex(p+rotation*(verts[i]-bounds.get_center())*factor)
+	for i in indices:
+		surface.add_vertex(p+rotation*(verts[i]-center)*factor)
 
 static func register(ids:Dictionary,index:Dictionary) -> void:
 	for sku in SIZES:
@@ -59,18 +66,23 @@ func _pool() -> void:
 	for layer in [[.50,2.21,.08,1.22,DARK],[.594,2.27,.123,1.28,WOOD],[.652,2.31,.02,1.32,BRASS],
 			[.698,2.4,.09,1.415,WOOD],[.747,2.33,.022,1.34,TEAL]]:
 		box(Vector3(0,layer[0],0),layer[1],layer[2],layer[3],layer[4])
+	_pool_rails(TRIM,"09595c",BRASS)
+
+# The pockets, numbered rack, 301 wires and pinball playfield keep the
+# same geometry when the household builds a different cabinet around them.
+func _pool_rails(rail:String,cushion:String,pocket:String) -> void:
 	for side in [-1.,1.]:
-		box(Vector3(1.139*side,.768,0),.144,.082,1.175,TRIM)
-		box(Vector3(1.063*side,.772,0),.041,.036,1.018,"09595c")
+		box(Vector3(1.139*side,.768,0),.144,.082,1.175,rail)
+		box(Vector3(1.063*side,.772,0),.041,.036,1.018,cushion)
 		box(Vector3(0,.6,side*.645),.51,.073,.024,DARK)
 		for n in 7:disk(Vector3((n-3)*.059,.593,.663*side),.024,.014,IVORY,true)
 		for x in [-.558,.558]:
-			box(Vector3(x,.768,side*.637),1.023,.082,.157,TRIM)
-			box(Vector3(x,.772,side*.55),.947,.04,.048,"09595c")
+			box(Vector3(x,.768,side*.637),1.023,.082,.157,rail)
+			box(Vector3(x,.772,side*.55),.947,.04,.048,cushion)
 			for i in [-.265,0.,.265]:
 				box(Vector3(x+i,.81,side*.639),.016,.004,.016,IVORY,Vector3(0,.785,0))
 		for x in [-1.095,0.,1.095]:
-			disk(Vector3(x,.765,side*.59),.107,.094,BRASS)
+			disk(Vector3(x,.765,side*.59),.107,.094,pocket)
 			disk(Vector3(x,.784,side*.59),.088,.061,"101522")
 	var colors:=[IVORY,"ffcf29","216ccd",RED,"832b77","fa8e26","24744e","892121","15141f",IVORY]
 	for i in [0,1,2,3,4,9,6,7,8,5]:
@@ -99,6 +111,9 @@ func _darts() -> void:
 	for y in [.952,1.944]:
 		box(Vector3(0,y,-.017),.966,.056,.283,TRIM)
 		box(Vector3(0,y,.126),.934,.013,.006,BRASS)
+	_dart_face()
+
+func _dart_face() -> void:
 	var c:=Vector3(0,1.461,.027)
 	disk(c,.417,.058,BRASS,true)
 	disk(c,.408,.062,"110f19",true)
@@ -177,6 +192,9 @@ func _pinball() -> void:
 		for i in 3:
 			box(Vector3(x,.811,-.35+.15*i),.013,.234,.069,[MINT,PINK,BRASS][i],Vector3(.43,0,0))
 		box(Vector3(x,1.485,-.47),.021,.628,.019,MINT)
+	_playfield()
+
+func _playfield() -> void:
 	box(Vector3(0,.962,0),.817,.012,1.304,"144455")
 	box(Vector3(.335,.979,.184),.016,.021,.873,MINT)
 	for i in 3:

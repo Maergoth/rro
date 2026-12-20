@@ -530,6 +530,16 @@ CREATE TABLE IF NOT EXISTS restaurant_supplies (
   UNIQUE (restaurant_id, bay)
 );
 
+CREATE TABLE IF NOT EXISTS restaurant_advertising (
+  restaurant_id TEXT PRIMARY KEY REFERENCES restaurants(id) ON DELETE CASCADE,
+  owner_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  monthly_cents INTEGER NOT NULL CHECK(monthly_cents BETWEEN 0 AND 150000 AND monthly_cents%5000=0),
+  active_cents INTEGER NOT NULL CHECK(active_cents BETWEEN 0 AND 150000 AND active_cents%5000=0),
+  renew_at INTEGER NOT NULL, changed_at INTEGER NOT NULL, prior_lift_ms REAL NOT NULL,
+  revision TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS advertising_renewals ON restaurant_advertising(renew_at)
+  WHERE monthly_cents>0 OR active_cents>0;
 CREATE TABLE IF NOT EXISTS company_access (
   restaurant_id TEXT PRIMARY KEY REFERENCES restaurants(id) ON DELETE CASCADE,
   salt TEXT NOT NULL, password_hash TEXT NOT NULL, grants TEXT NOT NULL
@@ -804,7 +814,17 @@ CREATE TABLE IF NOT EXISTS shift_work (
   step_count INTEGER NOT NULL DEFAULT 0,
   points INTEGER NOT NULL DEFAULT 0,
   server_steps INTEGER NOT NULL DEFAULT 0,
+  hands_on INTEGER NOT NULL DEFAULT 0,
+  prize_hours INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY(shift_id,character_id)
+);
+
+CREATE TABLE IF NOT EXISTS furniture_merit (
+  character_id TEXT PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+  hours INTEGER NOT NULL DEFAULT 0,
+  delivered INTEGER NOT NULL DEFAULT 0,
+  last_shift TEXT,
+  last_count INTEGER NOT NULL DEFAULT 0
 );
 
 ${TIPS_SCHEMA}
@@ -835,6 +855,29 @@ CREATE TABLE IF NOT EXISTS world_bids (
 );
 CREATE INDEX IF NOT EXISTS world_bids_pending ON world_bids(day,bid DESC,placed_at) WHERE result='pending';
 CREATE INDEX IF NOT EXISTS world_bids_history ON world_bids(account_id,day DESC);
+CREATE TABLE IF NOT EXISTS furniture_lots (
+  round INTEGER NOT NULL,
+  collection TEXT NOT NULL,
+  item_id TEXT NOT NULL,
+  reserve INTEGER NOT NULL CHECK(reserve>0),
+  copies INTEGER NOT NULL CHECK(copies>0),
+  PRIMARY KEY(round,collection)
+);
+CREATE TABLE IF NOT EXISTS furniture_bids (
+  round INTEGER NOT NULL,
+  collection TEXT NOT NULL,
+  account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  generation INTEGER NOT NULL,
+  bid INTEGER NOT NULL CHECK(bid>0),
+  placed_at INTEGER NOT NULL,
+  result TEXT NOT NULL DEFAULT 'pending' CHECK(result IN ('pending','won','outbid','unfunded','unavailable')),
+  PRIMARY KEY(round,collection,account_id),
+  FOREIGN KEY(round,collection) REFERENCES furniture_lots(round,collection)
+);
+CREATE INDEX IF NOT EXISTS furniture_pending ON furniture_bids(round,collection,bid DESC,placed_at) WHERE result='pending';
+CREATE INDEX IF NOT EXISTS furniture_history ON furniture_bids(account_id,collection,round DESC);
+CREATE INDEX IF NOT EXISTS furniture_owner ON furniture_bids(character_id);
 
 CREATE TABLE IF NOT EXISTS station_soil (
   restaurant_id TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
@@ -1476,6 +1519,8 @@ CREATE TABLE IF NOT EXISTS ledger_entries (
 );
 CREATE INDEX IF NOT EXISTS diner_payments ON ledger_entries(reference_id,character_id)
   WHERE category IN ('meal-order','meal-refund');
+CREATE INDEX IF NOT EXISTS advertising_charges ON ledger_entries(restaurant_id,created_at)
+  WHERE category='advertising';
 
 ${RESTED_SCHEMA}
 CREATE TABLE IF NOT EXISTS duty_xp (
@@ -1926,6 +1971,9 @@ function initializeDatabase(db:Database,registry:ContentRegistry):Database{
       UPDATE shift_work SET regular_units=wage_cents*3600000 WHERE wage_cents>0;`));
   if(!db.prepare("SELECT 1 FROM pragma_table_info('shift_work') WHERE name='pending_rates_json'").get())
     db.exec("ALTER TABLE shift_work ADD COLUMN pending_rates_json TEXT");
+  if(!db.prepare("SELECT 1 FROM pragma_table_info('shift_work') WHERE name='hands_on'").get())
+    transaction(db,()=>db.exec(`ALTER TABLE shift_work ADD COLUMN hands_on INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE shift_work ADD COLUMN prize_hours INTEGER NOT NULL DEFAULT 0;`));
   // Existing task-paid sessions have already paid their workers. Their
   // last heartbeat is released at startup with no retroactive hourly pay.
   if (!db.prepare("SELECT 1 FROM pragma_table_info('duty_slots') WHERE name='hourly_cents'").get())

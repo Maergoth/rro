@@ -1,8 +1,7 @@
-import {furnishings,homeFloors,readHomePlan,type HomeLayout} from "./home-layout.js";
+import {furnitureById as catalog,homeFloors,readHomePlan,type HomeLayout} from "./home-layout.js";
 import {chunkSize,location,width,depth} from "./district-lots.js";
 import type {Database} from "./types.js";
 
-const catalog=new Map(furnishings.map(def=>[def.id,def]));
 const sides=["north","east","south","west"];
 
 // The four elevations are public. Only residents and people with access see
@@ -33,7 +32,14 @@ export function homeSnapshot(plan:HomeLayout,inside:boolean) {
     const pieces=level.objects.map(({x,y,rotation,definitionId})=>{
       const def=catalog.get(definitionId)!;
       const w=rotation%180?def.height:def.width,h=rotation%180?def.width:def.height;
-      return [definitionId,x+w/2,y+h/2,rotation,def.width,def.height];
+      const piece=[definitionId,x+w/2,y+h/2,rotation,def.width,def.height];
+      // Only the new designs need a silhouette and optional palette hint.
+      // Legacy pieces keep their six fields, including in mixed rooms.
+      if(def.family){
+        piece.push(def.category);
+        if(def.collection)piece.push(def.collection);
+      }
+      return piece;
     });
     return {windows,walls,stripes,pieces};
   });

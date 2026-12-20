@@ -5,7 +5,7 @@ const UI = preload("res://scripts/atlas_ui.gd")
 const ENDPOINT = "/v1/restaurant/computer"
 const SUPPLIER = "/v1/restaurant/supplier"
 const Records=preload("res://scripts/soundtrack.gd")
-const NAV := {"Overview":"logo","Ledger":"bag","Crew":"crew","Sections":"manager","Calendar":"clock","Orders":"cart","Bar":"server","Equipment":"sliders","Deliveries":"car","Music":"music","Access":"owner"}
+const NAV := {"Overview":"logo","Ledger":"bag","Advertising":"chat","Crew":"crew","Sections":"manager","Calendar":"clock","Orders":"cart","Bar":"server","Equipment":"sliders","Deliveries":"car","Music":"music","Access":"owner"}
 const INK:=Color("113954")
 const MID:=Color("4d6f81")
 const SEA:=Color("047777")
@@ -110,6 +110,7 @@ func _allowed(key:String) -> bool:
 	return state.get("owner",false) or key in state.get("permissions",[])
 
 func _available(section:String) -> bool:
+	if section=="Advertising":return state.get("advertising") is Dictionary and not state.advertising.is_empty()
 	if section=="Bar":return state.get("bar") is Dictionary and not state.bar.is_empty()
 	if section in ["Access","Ledger"]:return state.get("owner",false)
 	if section=="Orders":return _allowed("purchasing")
@@ -144,7 +145,15 @@ func _error(data:Dictionary,code:int) -> void:
 func _received(ok:bool,data:Dictionary,code:int,message:String,action:String) -> void:
 	if not _valid():return
 	if not ok:
+		if action=="setAdvertising":
+			var bar:=body.get_node("Budget/Monthly") as HSlider
+			bar.editable=state.advertising.canEdit
+			bar.value_changed.emit(bar.value)
 		_error(data,code)
+		if action=="setAdvertising" and code==409:
+			# A different manager or a renewal changed the quoted terms.
+			# Fetch the authoritative plan and require a fresh confirmation.
+			_request("view",{},status.text+" Review the latest budget.")
 		return
 	busy=false
 	# A staff session refreshes every minute. Keep edits only for the same floor and crew.
@@ -225,6 +234,7 @@ func _draw_screen() -> void:
 	match page:
 		"Overview":_overview()
 		"Ledger":_ledger()
+		"Advertising":_advertising()
 		"Calendar":_calendar()
 		"Crew":_crew()
 		"Sections":body.setup(self,section_edits)
@@ -234,6 +244,91 @@ func _draw_screen() -> void:
 		"Deliveries":_deliveries()
 		"Access":_access()
 		"Music":_music()
+
+func _advertising_charge(cents:int) -> int:
+	var ad:Dictionary=state.advertising
+	if cents<=ad.activeCents:return 0
+	# Round each partial month before taking the difference, as on the bill.
+	return maxi(1,roundi(cents*ad.remainingFraction)-roundi(ad.activeCents*ad.remainingFraction))
+
+func _save_advertising() -> void:
+	if busy or suspended or page!="Advertising" or not state.advertising.canEdit:return
+	var slider:=body.get_node("Budget/Monthly") as HSlider
+	var save:=body.get_node("SaveAdvertising") as Button
+	if save.disabled:return
+	var cents:=roundi(slider.value)
+	var charge:=_advertising_charge(cents)
+	if (charge>0 or cents>state.advertising.monthlyCents) and pending.get("button")!=save:
+		pending={"button":save,"text":save.text}
+		save.text="Confirm   ·   "+(_money(charge)+" now" if charge else _money(cents)+" / month")
+		return
+	pending.clear()
+	save.text="Saving…"
+	save.disabled=true
+	slider.editable=false
+	var message:="Advertising budget saved." if cents else "Advertising renewal turned off."
+	_request("setAdvertising",{"monthlyCents":cents,"revision":state.advertising.revision},message)
+
+func _advertising() -> void:
+	var ad:Dictionary=state.advertising
+	var edit:bool=ad.canEdit
+	_label(body,Rect2(0,0,1030,44),"Attract more guests",25,INK,820)
+	_label(body,Rect2(0,44,1030,36),"Advertising increases customer draw. Actual visits and sales can vary.",19,MID,610)
+	var card:=_panel(body,Rect2(0,105,1030,201),PALE)
+	card.name="Budget"
+	_label(card,Rect2(28,16,440,34),"Monthly budget",18,MID)
+	var amount:=_label(card,Rect2(28,46,440,54),"",34,INK,840)
+	var badge:=_panel(card,Rect2(674,28,326,55),MINT,15)
+	UI.mark(badge,"guest",16,12,31,SEA)
+	var boost:=_label(badge,Rect2(54,0,257,55),"",20,SEA,800,CENTER)
+	boost.name="CustomerDraw"
+	var slider:=HSlider.new()
+	slider.name="Monthly"
+	slider.max_value=ad.maximumCents
+	slider.step=ad.stepCents
+	slider.value=ad.monthlyCents
+	slider.scrollable=false
+	_style_slider(slider,edit,_slider_thumb())
+	UI.place(card,slider,Rect2(24,100,982,48))
+	_label(card,Rect2(29,149,140,34),"$0",18,MID)
+	_label(card,Rect2(215,149,600,34),_money(ad.stepCents)+" increments",17,MID,640,CENTER)
+	_label(card,Rect2(830,149,170,34),_money(ad.maximumCents),18,MID,700,RIGHT)
+	var active:="Off" if not ad.activeCents else "%s / month   ·   +%.1f%% customer draw"%[_money(ad.activeCents),ad.boostPercent]
+	if ad.paused:active="Paused   ·   The treasury couldn’t cover renewal"
+	var renewal:=Time.get_date_string_from_unix_time(int(ad.renewAt/1000.))
+	var rows:=["Current campaign","Estimated treasury charge on save","Next renewal   ·   "+renewal+" UTC"]
+	for i in rows.size():
+		var y:=320+i*54
+		_label(body,Rect2(0,y,460,54),rows[i],19,MID,640)
+		UI.block(body,Rect2(0,y+53,1030,1),PALE)
+	_label(body,Rect2(460,320,570,54),active,19,RED if ad.paused else INK,750,RIGHT)
+	var due:=_label(body,Rect2(465,374,565,54),"",21,INK,790,RIGHT)
+	due.name="DueNow"
+	var next:=_label(body,Rect2(465,428,565,54),"",20,INK,750,RIGHT)
+	next.name="NextRenewal"
+	_label(body,Rect2(0,502,701,66),"Increases are prorated for the rest of this month.\nReductions start at renewal. There are no refunds.",18,MID,620)
+	var save:=_button(body,Rect2(725,508,305,55),"Save budget",_save_advertising,SEA,WHITE,19)
+	save.name="SaveAdvertising"
+	save.visible=edit
+	if not edit:_notice("View only   ·   You need purchasing permission to change the advertising budget.")
+	slider.value_changed.connect(func(value:float):
+		var cents:=roundi(value)
+		var charge:=_advertising_charge(cents)
+		var shortfall:bool=charge>0 and charge>state.summary.treasuryCents
+		var resume:bool=ad.paused and cents==ad.monthlyCents and cents>0
+		amount.text=_money(cents)
+		boost.text="+%.1f%% customer draw"%(roundi(400.*cents/(50000.+cents))*.1)
+		due.text=_money(charge)
+		due.add_theme_color_override("font_color",RED if shortfall else SEA)
+		next.text=_money(cents)+" / month" if cents else "Off"
+		pending.clear()
+		save.text="Resume advertising" if resume else "Save budget"
+		save.disabled=not edit or shortfall or (cents==ad.monthlyCents and not resume)
+		if edit:
+			if shortfall:_notice("The treasury needs "+_money(charge-state.summary.treasuryCents)+" more to cover this increase.",true)
+			elif resume:_notice("Resume to restart the campaign at the saved monthly budget.")
+			else:_notice("The restaurant pays the monthly budget automatically from its treasury."))
+	slider.value_changed.emit(slider.value)
 
 func _music() -> void:
 	var playlist:String=state.get("playlist","mix")
@@ -484,6 +579,20 @@ func _save_policy(path:String,args:Dictionary,message:String) -> void:
 		busy=false
 		_request("view",{},message))
 
+func _slider_thumb() -> Texture2D:
+	var handle:=Image.new()
+	handle.load_svg_from_string('<svg width="26" height="26" xmlns="http://www.w3.org/2000/svg"><circle cx="13" cy="13" r="11" stroke="#103e5d" stroke-width="2.5" fill="#ffca72"/></svg>')
+	return ImageTexture.create_from_image(handle)
+
+func _style_slider(bar:HSlider,editable:bool,thumb:Texture2D) -> void:
+	bar.editable=editable
+	for part in ["slider","grabber_area","grabber_area_highlight"]:
+		var track:=UI.box(Color("d5e8ec") if part=="slider" else SEA if editable else MID,Color.TRANSPARENT,5)
+		track.content_margin_top=5
+		track.content_margin_bottom=5
+		bar.add_theme_stylebox_override(part,track)
+	for icon in ["grabber","grabber_highlight"]:bar.add_theme_icon_override(icon,thumb)
+
 func _crew() -> void:
 	var staff:Dictionary=state.get("npcStaff",{})
 	if staff:
@@ -501,9 +610,7 @@ func _crew() -> void:
 	if policy.get("barWells",0)>0:
 		roles.append("bartender")
 		if policy.has("barShareBp"):roles.append("bar-share")
-	var handle:=Image.new()
-	handle.load_svg_from_string('<svg width="26" height="26" xmlns="http://www.w3.org/2000/svg"><circle cx="13" cy="13" r="11" stroke="#103e5d" stroke-width="2.5" fill="#ffca72"/></svg>')
-	var thumb:=ImageTexture.create_from_image(handle)
+	var thumb:=_slider_thumb()
 	for i in roles.size():
 		var key:String=roles[i]
 		var share:=key=="bar-share"
@@ -519,13 +626,7 @@ func _crew() -> void:
 		bar.max_value=10000 if share else policy.maxCents
 		bar.step=1
 		bar.value=policy.barShareBp if share else rates[key]
-		bar.editable=editable
-		for part in ["slider","grabber_area","grabber_area_highlight"]:
-			var track:=UI.box(Color("d5e8ec") if part=="slider" else SEA if editable else MID,Color.TRANSPARENT,5)
-			track.content_margin_top=5
-			track.content_margin_bottom=5
-			bar.add_theme_stylebox_override(part,track)
-		for icon in ["grabber","grabber_highlight"]:bar.add_theme_icon_override(icon,thumb)
+		_style_slider(bar,editable,thumb)
 		if editable:bar.tooltip_text="Use the arrow keys for increments of 0.01%." if share else "Use the arrow keys for one-cent increments."
 		bar.value_changed.connect(func(value:float):
 			if share:

@@ -1,9 +1,11 @@
 extends RefCounted
 ## Scene-tree sampling lives here. RT resources and dispatches live exclusively
-## on the render thread in rt_pass.gd. Only a live restaurant owns this pass.
+## on the render thread in rt_pass.gd. Only live shifts and first-person
+## homes own a pass, and only when the driver exposes hardware ray queries.
 const Video=preload("res://scripts/video_settings.gd")
 const Effect=preload("res://scripts/rt_pass.gd")
 const Scene=preload("res://scripts/rt_scene.gd")
+const HOME:=2
 var effect:Effect
 var geometry:Scene
 var signature:=-1
@@ -91,7 +93,8 @@ func _disable(reason:String) -> void:
 	Video.apply_quality(view.get_window())
 
 func configure(view) -> void:
-	if not Video.rt_mask() or view.reflections.layout.is_empty():
+	var active:bool=view.eye_view if view.residential else not view.reflections.layout.is_empty()
+	if not Video.rt_mask() or not active:
 		stop(view)
 		return
 	_clear_shadows(view)
@@ -106,43 +109,57 @@ func configure(view) -> void:
 	lamp_stamp.clear()
 	update(view,1.)
 
-func _lamps(view) -> void:
+func collect_lights(view) -> bool:
 	var eye:Vector3=view.lens.global_position
 	var stamp:=[Video.rt_mask(),view.map_hash,view.mirrors.active,
 		view.lens.environment.ambient_light_energy,view.house_gain,
 		not view.overhead.is_empty() and view.overhead[0].visible]
-	if view.overhead.size()>Effect.MAX_LIGHTS:stamp.append(Vector2i(floori(eye.x),floori(eye.z)))
-	if lamp_stamp==stamp:return
+	var sources:Array=view.ray_lights if view.residential else view.overhead
+	if view.residential:stamp.append(view.light_revision)
+	if sources.size()>Effect.MAX_LIGHTS:stamp.append(Vector2i(floori(eye.x),floori(eye.z)))
+	if lamp_stamp==stamp:return false
 	lamp_stamp=stamp
-	var nearby:Array=view.overhead.duplicate()
+	var nearby:Array=sources
 	if nearby.size()>Effect.MAX_LIGHTS:
+		nearby=sources.duplicate()
 		nearby.sort_custom(func(a,b):return eye.distance_squared_to(a.global_position)<eye.distance_squared_to(b.global_position))
 		nearby.resize(Effect.MAX_LIGHTS)
 	lamps=PackedFloat32Array()
-	for light:SpotLight3D in nearby:
+	for light:Light3D in nearby:
 		if not light.visible or light.light_energy<=0.:continue
 		var p:=light.global_position
 		var rgb:=light.light_color.srgb_to_linear()*light.light_energy
-		lamps.append_array(PackedFloat32Array([p.x,p.y,p.z,light.spot_range,rgb.r,rgb.g,rgb.b,cos(deg_to_rad(light.spot_angle))]))
-	RenderingServer.call_on_render_thread(effect.update_lights.bind(Video.rt_mask(),
-		view.lens.environment.ambient_light_energy,lamps,view.mirrors.active))
+		if light is SpotLight3D:
+			var axis:=light.global_basis.z.normalized()
+			lamps.append_array(PackedFloat32Array([p.x,p.y,p.z,light.spot_range,rgb.r,rgb.g,rgb.b,
+				cos(deg_to_rad(light.spot_angle)),axis.x,axis.y,axis.z,light.spot_attenuation*.5]))
+		elif light is OmniLight3D:
+			lamps.append_array(PackedFloat32Array([p.x,p.y,p.z,light.omni_range,rgb.r,rgb.g,rgb.b,
+				-1.,0.,0.,0.,light.omni_attenuation*.5]))
+	return true
 
 func update(view,delta:float) -> void:
 	if not effect:return
 	_fixture_shadows(view,delta)
-	_lamps(view)
+	if collect_lights(view):
+		var features:=Video.rt_mask()|(HOME if view.residential else 0)
+		RenderingServer.call_on_render_thread(effect.update_lights.bind(features,
+			view.lens.environment.ambient_light_energy,lamps,view.mirrors.active))
 	# Sample after this frame's animation, on the same clock as the camera.
 	# Stationary scenes still skip the GPU acceleration structure build.
 	var room:={}
-	if signature!=view.map_hash:
-		signature=view.map_hash
+	var layout:int=view.ray_layout if view.residential else view.map_hash
+	if signature!=layout:
+		signature=layout
 		seating=view.diners.positions_key
 		room=geometry.build(view)
 	elif seating!=view.diners.positions_key:
 		seating=view.diners.positions_key
 		room=geometry.reposition()
-	var doors:=geometry.doors(view)
-	var persons:=geometry.actors(view)
+	# Only reflected rays include people. A lighting-only home has no
+	# per-frame dynamic geometry to sample or upload.
+	var doors:={} if view.residential else geometry.doors(view)
+	var persons:={} if view.residential and (Video.rt_mask()&4)==0 else geometry.actors(view)
 	if previous_doors==doors:doors={}
 	else:previous_doors=doors
 	if previous==persons:persons={}

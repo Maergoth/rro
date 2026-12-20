@@ -10,7 +10,9 @@ import { createDatabase } from "../dist/server/database.js";
 import { createHttpServer } from "../dist/server/http-server.js";
 import {ServiceAfterPrep} from "./serving.mjs";
 import { attachRealtime } from "../dist/server/realtime.js";
-import { decideLoot } from "../dist/server/shift-loot.js";
+import { decideLoot, earnShiftLoot, rollShiftLoot } from "../dist/server/shift-loot.js";
+import { changeHousing, housing } from "../dist/server/housing.js";
+import { storageLimit } from "../dist/server/home-layout.js";
 
 const reg=loadContent();
 
@@ -68,6 +70,66 @@ async function setup(t,rehearsal=false) {
   }
   return {db,live,url,owner,worker,open,shift,entry,score};
 }
+
+test("Legendary home rewards require quality and personal work, survive rejoin and cannot generate cash",async t=>{
+  const {db,worker,owner,shift}=await setup(t);
+  const id=worker.id;
+  db.prepare("INSERT OR IGNORE INTO style_profiles(character_id,role_id) VALUES(?,'server')").run(id);
+  const work=(score=100,auto=false)=>earnShiftLoot(db,shift,id,"server","server",score,auto);
+  const pay=hours=>{
+    db.prepare("UPDATE shift_work SET worked_ms=? WHERE shift_id=? AND character_id=?").run(hours*3600000,shift,id);
+    rollShiftLoot(db,reg,shift,id);
+    return housing(db,id);
+  };
+  work(30);
+  work(30);
+  work(30);
+  pay(1);
+  assert.equal((await worker.bootstrap()).furnitureRewards.hours,0);
+  for(let i=0;i<10;i++)work(100,true);
+  pay(3);
+  assert.equal((await worker.bootstrap()).furnitureRewards.hours,1,"automated completions cannot earn hours");
+  for(let i=0;i<6;i++)work();
+  const cash=housing(db,id).cashCents;
+  assert.equal(pay(2).inventory.length,0);
+  const first=pay(3);
+  assert.equal(first.cashCents,cash);
+  assert.equal(first.inventory[0].definitionId,"coronet-range");
+  assert.equal(pay(3).version,first.version);
+  const received=(await worker.bootstrap()).furnitureRewards;
+  assert.equal(received.shiftId,shift);
+  assert.deepEqual(received.recent,["Coronet grand range"]);
+  assert.equal((await owner.bootstrap()).furnitureRewards.hours,0);
+  assert.throws(()=>changeHousing(db,id,{action:"sell-item",version:first.version,regionId:first.regionId,
+    itemId:first.inventory[0].id}),/Legendary/);
+  for(let i=0;i<33;i++)work();
+  const all=pay(12);
+  assert.deepEqual(all.inventory.map(o=>o.definitionId),["coronet-range","solar-shower","crown-toilet","aurora-bath"]);
+  assert.equal(pay(14).version,all.version);
+  assert.equal((await worker.bootstrap()).furnitureRewards.next,null);
+});
+
+test("a full home banks the shift prize and fills the next slot just once",async t=>{
+  const {db,worker,shift}=await setup(t);
+  const id=worker.id;
+  db.prepare("INSERT OR IGNORE INTO style_profiles(character_id,role_id) VALUES(?,'server')").run(id);
+  const packed=Array.from({length:storageLimit},(_,i)=>({id:"p"+i,definitionId:"chair"}));
+  db.prepare("INSERT OR IGNORE INTO player_housing(character_id) VALUES(?)").run(id);
+  db.prepare("UPDATE player_housing SET storage_json=? WHERE character_id=?").run(JSON.stringify(packed),id);
+  for(let i=0;i<9;i++)earnShiftLoot(db,shift,id,"cook","cook",80);
+  db.prepare("UPDATE shift_work SET worked_ms=10800000 WHERE shift_id=? AND character_id=?").run(shift,id);
+  rollShiftLoot(db,reg,shift,id);
+  const before=housing(db,id);
+  assert.equal((await worker.bootstrap()).furnitureRewards.pending,1);
+  const sale={action:"sell-item",version:before.version,regionId:before.regionId,itemId:"p0"};
+  changeHousing(db,id,sale);
+  assert.throws(()=>changeHousing(db,id,sale),/changed/);
+  rollShiftLoot(db,reg,shift,id);
+  const after=housing(db,id);
+  assert.equal(after.inventory.length,storageLimit);
+  assert.equal(after.inventory.at(-1).definitionId,"coronet-range");
+  assert.equal((await worker.bootstrap()).furnitureRewards.pending,0);
+});
 
 test("an owner covering another job earns that job’s offers and XP like any employee",async t=>{
   const {db,owner,worker,shift,entry,score}=await setup(t);

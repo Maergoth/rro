@@ -2,6 +2,7 @@ extends Panel
 ## Shared catalog for the overhead and first-person tools.
 const UI=preload("res://scripts/atlas_ui.gd")
 const Draft=preload("res://scripts/home_draft.gd")
+const Grade=preload("res://scripts/work_gear.gd")
 const WHITE:=Color("fbfeff")
 const INK:=Color("103957")
 const SEA:=Color("007c80")
@@ -16,6 +17,10 @@ const TOOLS:={"solid":"Wall","door":"Door","window":"Window","erase":"Erase"}
 signal selected(tool:String,id:String,serial:String)
 var draft:Draft
 var icons:={}
+var room_view
+var pending:={}
+var collections:Array[String]=[]
+var series:=0
 var tab:="Furniture"
 var tabs:={}
 var cards:={}
@@ -48,13 +53,16 @@ static func skin(b:Button,fill:Color,selected:=false) -> void:
 
 func setup(data:Draft,room) -> void:
 	draft=data
+	room_view=room
 	add_theme_stylebox_override("panel",UI.box(WHITE,Color.TRANSPARENT,24))
-	title=UI.text(self,Rect2(22,10,218,43),"Build & furnish",25,INK,780,HORIZONTAL_ALIGNMENT_LEFT,true)
+	var can_build:bool=draft.state.home.tenure=="own"
+	title=UI.text(self,Rect2(22,10,218,43),"Build & furnish" if can_build else "Furnish rental",25,INK,780,HORIZONTAL_ALIGNMENT_LEFT,true)
 	total=UI.text(self,Rect2(231,12,145,40),"",16,SEA,800,HORIZONTAL_ALIGNMENT_RIGHT)
 	var i:=0
-	for label in ["Furniture","Storage","Build"]:
-		tabs[label]=button(self,Rect2(16+i*124,61,118,43),label,switch.bind(label))
-		i+=1
+	for label in ["Furniture","Sets","Storage","Build" if can_build else "Rugs"]:
+		var w:int={"Furniture":110,"Sets":64,"Storage":96,"Build":77,"Rugs":77}[label]
+		tabs[label]=button(self,Rect2(16+i,61,w,43),label,switch.bind(label),PALE,16)
+		i+=w+6
 	note=UI.text(self,Rect2(22,110,352,53),"",15,MID,640)
 	note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	browse=Control.new()
@@ -65,7 +73,11 @@ func setup(data:Draft,room) -> void:
 	for def in draft.state.furniture:
 		var group:String=def.get("department","")
 		if group and not departments.has(group):departments.append(group)
+		var slug:String=def.get("collection","")
+		if slug and slug not in collections:collections.append(slug)
+	tabs.Sets.disabled=collections.is_empty()
 	scroll=ScrollContainer.new()
+	scroll.get_v_scroll_bar().value_changed.connect(func(_value):set_process(not pending.is_empty()))
 	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
 	UI.place(self,scroll,Rect2(14,171,381,542))
 	grid=GridContainer.new()
@@ -73,30 +85,32 @@ func setup(data:Draft,room) -> void:
 	grid.add_theme_constant_override("h_separation",9)
 	grid.add_theme_constant_override("v_separation",9)
 	scroll.add_child(grid)
-	var definitions:Array=draft.state.furniture.duplicate()
-	for id in FLOORS:
-		if not Finishes.STYLES.has(id):definitions.append({"id":id})
-	if draft.state.home.tenure=="rent":
-		category="Floors"
-	else:
-		categories.Walls=button(self,Rect2(16,115,176,42),"Walls & doors",show_category.bind("Walls"))
-		categories.Floors=button(self,Rect2(199,115,182,42),"Floors",show_category.bind("Floors"))
-	icons=room.thumbnails(definitions)
+	if can_build:
+		categories.Walls=button(self,Rect2(16,115,142,42),"Walls & doors",show_category.bind("Walls"),PALE,16)
+		categories.Floors=button(self,Rect2(164,115,94,42),"Floors",show_category.bind("Floors"),PALE,16)
+		categories.Switches=button(self,Rect2(264,115,117,42),"Switches",show_category.bind("Switches"),PALE,16)
 	switch(tab)
 
 func browse_by(step:int) -> void:
+	if tab=="Sets":
+		series=posmod(series+step,collections.size())
+		switch(tab)
+		return
 	department=posmod(department+step,departments.size())
 	switch("Furniture")
 
 func show_category(next:String) -> void:
+	if not categories.has(next):return
 	category=next
 	switch("Build")
 
 func switch(next:String) -> void:
+	if not tabs.has(next):return
 	tab=next
 	scroll.scroll_vertical=0
 	selected.emit("","","")
 	refresh()
+	if tab=="Build" and category=="Switches":choose("switch","","")
 
 func refresh() -> void:
 	total.text="%d / %d placed"%[draft.placed,draft.state.home.objectLimit]
@@ -104,17 +118,19 @@ func refresh() -> void:
 	for key in categories:
 		categories[key].visible=tab=="Build"
 		skin(categories[key],Color("c8f0e3") if key==category else PALE,key==category)
-	browse.visible=tab=="Furniture" and departments.size()>1
+	browse.visible=tab=="Sets" or (tab=="Furniture" and departments.size()>1)
 	section.text="%s   ·   %d / %d"%[departments[department],department+1,departments.size()]
 	note.visible=not browse.visible and (tab!="Build" or not categories)
 	# Finish swatches depend on the active category only. Keep the palette
 	# and its scroll position intact through long runs of brush strokes.
-	if tab=="Build" and displayed==category:return
+	if tab=="Build" and displayed==category and category!="Switches":return
 	displayed=category if tab=="Build" else ""
+	grid.columns=1 if displayed=="Switches" else 2
 	for child in grid.get_children():
 		grid.remove_child(child)
 		child.queue_free()
 	cards.clear()
+	pending.clear()
 	counts.clear()
 	for item in Draft.pieces(draft.floors):
 		var group:String=draft.catalog[item.definitionId].category
@@ -128,38 +144,76 @@ func refresh() -> void:
 		if not inventory.has(id):inventory[id]=[]
 		inventory[id].append(serial)
 	var stored:=tab=="Storage"
+	var set_size:=0
+	var collected:=0
+	var owned:=draft.owned.values()
 	if stored:
 		note.text="%d stored  ·  %d / %d total pieces\nPlace a stored piece for free."%[draft.stored.size(),draft.owned.size()+draft.purchases,draft.state.storageLimit]
 		if inventory.is_empty():note.text="Storage is empty. Select an owned piece in the room and press X to store it."
+	elif tab=="Rugs":
+		note.text="Rental floors stay fixed. Lay a rug over the floor and arrange furniture on top."
 	else:
 		note.text="Buy on save. The first %d of each kind add their stat bonus."%draft.state.home.bonusSlots
 	for def in draft.state.furniture:
 		var stock:Array=inventory.get(def.id,[])
 		if stored and stock.is_empty():continue
-		if not stored and department and def.get("department")!=departments[department]:continue
-		var serial:String=stock[0] if stored else ""
-		var issue:=draft.purchase_issue(def.id,stored)
+		if tab=="Rugs" and not def.get("carpet",false):continue
+		if tab=="Furniture" and department and def.get("department")!=departments[department]:continue
+		if tab=="Sets":
+			if def.get("collection","")!=collections[series]:continue
+			set_size+=1
+			if def.id in owned:collected+=1
+		var reward:bool=def.get("rewardOnly",false)
+		var exclusive:bool=def.get("auctionOnly",false) or reward
+		var serial:String=stock[0] if stock and (stored or exclusive) else ""
+		var issue:=draft.purchase_issue(def.id,not serial.is_empty())
 		var card:=make_card(def.id,choose.bind("piece",def.id,serial),172)
 		card.disabled=not issue.is_empty()
-		card.tooltip_text=issue if issue else "%s  ·  %d × %d tiles\nBuy on save. The first %d of each kind add bonuses."%[def.name,def.width,def.height,draft.state.home.bonusSlots]
+		card.tooltip_text="%s  ·  %d × %d tiles\n"%[def.name,def.width,def.height]
+		card.tooltip_text+=issue if issue else ("Place from storage." if serial else "Buy on save.")
+		card.tooltip_text+="\nThe first %d of each kind add bonuses."%draft.state.home.bonusSlots
 		if not issue and def.get("carpet",false):card.tooltip_text+="\nWalk on it or layer furniture over it."
-		var heading:="%d stored"%stock.size() if stored else UI.money(def.priceCents)
-		UI.text(card,Rect2(11,4,93,26),heading,15,SEA,850)
-		UI.text(card,Rect2(104,4,60,26),"%d × %d"%[def.width,def.height],14,MID,730,HORIZONTAL_ALIGNMENT_RIGHT)
-		picture(card,def.id,Rect2(33,22,108,87))
+		var heading:="%d stored"%stock.size() if serial else ("Earned" if reward else ("Auction" if exclusive else UI.money(def.priceCents)))
+		UI.text(card,Rect2(10,4,85,26),heading,14,SEA,850)
+		UI.text(card,Rect2(78,4,87,26),Grade.grade(def),14,Grade.tint(def),790,HORIZONTAL_ALIGNMENT_RIGHT)
+		picture(card,def.id,Rect2(33,26,108,82))
 		UI.text(card,Rect2(4,107,167,27),def.name,14 if len(def.name)>16 else 17,INK,790,CENTER)
 		var bonus:="+%.1f %s"%[def.bonus,str(def.stat).capitalize()]
 		if counts.get(def.category,0)>=draft.state.home.bonusSlots:bonus="Bonus at limit"
 		if not stored and stock:bonus="%d in storage"%stock.size()
-		if issue:bonus="Limit reached" if not issue.begins_with("You need") else "Short on cash"
-		UI.text(card,Rect2(4,133,167,27),bonus,15,Color("ac452b") if issue else SEA,690,CENTER)
+		if issue and exclusive and not serial:bonus="Already placed" if def.id in owned else ("Shift reward" if reward else "Auction only")
+		elif issue:bonus="Short on cash" if issue.begins_with("You need") else "Limit reached"
+		var tint:=Grade.tint(def) if exclusive else (Color("ac452b") if issue else SEA)
+		UI.text(card,Rect2(4,133,167,27),bonus,15,tint,690,CENTER)
+	if tab=="Sets":section.text="%s   ·   %d / %d owned"%[collections[series].capitalize(),collected,set_size]
+
+# Bake visible thumbnails and one row ahead. Hidden rooms do no catalog work.
+func _process(_delta:float) -> void:
+	if not pending or not is_visible_in_tree():return
+	var batch:=[]
+	for id in pending:
+		var y:float=cards[id].position.y-scroll.scroll_vertical
+		if y < -200 or y > scroll.size.y+140:continue
+		batch.append(draft.catalog.get(id,{"id":id}))
+		if batch.size()==10:break
+	if batch.is_empty():
+		set_process(false)
+		return
+	icons.merge(room_view.thumbnails(batch))
+	for def in batch:
+		pending[def.id].texture=icons[def.id]
+		pending.erase(def.id)
+	set_process(not pending.is_empty())
 
 func picture(card:Button,id:String,rect:Rect2) -> void:
 	var image:=TextureRect.new()
 	image.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
 	image.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	image.mouse_filter=MOUSE_FILTER_IGNORE
-	image.texture=icons[id]
+	if id in icons:image.texture=icons[id]
+	else:
+		pending[id]=image
+		set_process(true)
 	UI.place(card,image,rect)
 
 func make_card(id:String,callback:Callable,h:int) -> Button:
@@ -169,7 +223,9 @@ func make_card(id:String,callback:Callable,h:int) -> Button:
 	return card
 
 func build_tab() -> void:
-	note.text="Price per changed tile. Rental walls and openings stay fixed."
+	if category=="Switches":
+		switch_tab()
+		return
 	if category=="Walls":
 		for tool in TOOLS:
 			var b:=make_card(tool,choose.bind(tool,wall,""),44)
@@ -193,6 +249,30 @@ func build_tab() -> void:
 			if draft.state.home.get("listingId")=="plot":price+=" + "+UI.money(draft.rates.framingCents)+" bare"
 			UI.text(card,Rect2(3,80,169,24),price,14,SEA,740,CENTER)
 
+func switch_tab() -> void:
+	var b:=make_card("switch",choose.bind("switch","",""),52)
+	b.custom_minimum_size.x=358
+	b.text="Place or remove a light switch"
+	var help:=UI.text(grid,Rect2(),"Click a solid wall to add a switch for free. Click it again to remove it.\n\nSwitches control all ceiling lights above the same floor finish on this level. Lamps have their own controls.",16,MID,640)
+	help.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	help.custom_minimum_size=Vector2(358,150)
+	var count:={}
+	for tile in draft.plan.cells:
+		if not draft.level or not draft.steps.has_point(Vector2i(tile.x,tile.y)):count[tile.surfaceId]=0
+	for wall in draft.plan.switches:
+		var id:String=draft.plan.cells[int(wall.y)*draft.limit.size.x+int(wall.x)].surfaceId
+		count[id]=count.get(id,0)+1
+	var heading:=UI.text(grid,Rect2(),"Floor %d    ·    Switches by finish"%(draft.level+1),18,INK,790)
+	heading.custom_minimum_size=Vector2(358,42)
+	for id in count:
+		var row:=Panel.new()
+		row.custom_minimum_size=Vector2(358,44)
+		row.add_theme_stylebox_override("panel",UI.box(PALE,Color.TRANSPARENT,12))
+		grid.add_child(row)
+		UI.text(row,Rect2(13,0,198,44),FLOORS.get(id,id),16,INK,690)
+		var amount:int=count[id]
+		UI.text(row,Rect2(210,0,134,44),"1 switch" if amount==1 else "%d switches"%amount,15,SEA if amount else MID,720,HORIZONTAL_ALIGNMENT_RIGHT)
+
 func swatch(card:Button,id:String,rect:Rect2,fallback:Color) -> void:
 	var sample:=ColorRect.new()
 	sample.mouse_filter=MOUSE_FILTER_IGNORE
@@ -205,6 +285,7 @@ func finish(id:String) -> void:
 	choose("solid" if kind=="erase" else kind,id,"")
 
 func choose(tool:String,id:String,serial:String) -> void:
+	if tool!="piece" and draft.state.home.tenure!="own":return
 	if tool in TOOLS:
 		kind=tool
 		id=wall

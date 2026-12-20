@@ -1,7 +1,9 @@
 extends Node
 ## Local activities belong to the visit. They never edit the purchased layout.
 const Water=preload("res://scripts/home_water.gd")
+const Bath=preload("res://scripts/home_bath.gd")
 const ACTIONS:={
+	"bath":"Run bath",
 	"bed":"Lie down","chair":"Sit down","armchair":"Sit down","sofa":"Relax",
 	"nightstand":"Switch bedside light","floor-lamp":"Switch lamp","desk":"Use home computer",
 	"tv":"Turn on TV","wardrobe":"Open wardrobe","dresser":"Open drawer","bookcase":"Read a recipe",
@@ -41,8 +43,6 @@ var sitting_at:Vector2
 var standing_look:=Vector2.ZERO
 var level:=-1
 var shades:={}
-var lights_off:=false
-var dimmed:Array=[]
 var dishes:={}
 
 func setup(screen) -> void:
@@ -85,13 +85,13 @@ func _pantry_ready(ok:bool,data:Dictionary,_code:int,action:String,model) -> voi
 	if builder.looking:builder.aim()
 
 func scroll(step:int) -> void:
-	if current.get("definitionId")=="tv":
+	if activity(str(current.get("definitionId","")))=="tv":
 		var screen=view.furnishings.get_node_or_null(str(current.id)+"/InUse/Screen")
 		if screen:
 			screen.tune(step)
 			sound("select")
 		return
-	if seated or not pantry or current.get("definitionId")!="fridge" or ordering:return
+	if seated or not pantry or activity(str(current.get("definitionId","")))!="fridge" or ordering:return
 	choice=posmod(choice+step,pantry.recipes.size())
 	sound("page")
 	builder.aim()
@@ -147,7 +147,7 @@ func _process(_dt:float) -> void:
 		meal=cooked.name
 		dishes.clear()
 		if builder.looking:builder.aim()
-	if level!=builder.draft.level or (builder.building and (seated or lights_off or shades)):
+	if level!=builder.draft.level or (builder.building and (seated or shades)):
 		level=builder.draft.level
 		reset_room()
 	if seated:
@@ -159,9 +159,25 @@ func reset_room() -> void:
 	for blind in shades.values():
 		if is_instance_valid(blind):blind.queue_free()
 	shades.clear()
-	reset_lights()
+	view.shades_changed(shades)
+
+func share_bath(pose:Dictionary) -> void:
+	if not seated:return
+	var tub:=view.furnishings.get_node_or_null(seated) as Node3D
+	if not tub or not tub.has_meta("basin") or not tub.has_node("InUse"):return
+	# Send only a pose, just as for the wardrobe. A visitor reconstructs
+	# the water line and posture from their own copy of the furniture.
+	pose.activity="bath"
+	pose.x=tub.position.x*2.
+	pose.y=tub.position.z*2.
+	pose.yaw=tub.rotation.y-PI*.5
 
 func stand() -> void:
+	if seated:
+		var bath:=view.furnishings.get_node_or_null(seated+"/InUse") as Bath
+		if bath:
+			bath.drain()
+			sound("tap")
 	seated=""
 	view.seated_eye=Vector3.ZERO
 	view.yaw=standing_look.x
@@ -170,7 +186,8 @@ func stand() -> void:
 
 func aim(target:Dictionary,pixel:Vector2) -> String:
 	current=target
-	if seated:return "Stand up   ·   Wheel to change channel" if current.get("definitionId")=="tv" and view.furnishings.has_node(str(current.id)+"/InUse") else "Stand up"
+	if seated and view.furnishings.get_node_or_null(seated+"/InUse") is Bath:return "Step out and drain"
+	if seated:return "Stand up   ·   Wheel to change channel" if activity(str(current.get("definitionId","")))=="tv" and view.furnishings.has_node(str(current.id)+"/InUse") else "Stand up"
 	if not target:current=surface(pixel)
 	if not current:return ""
 	if current.kind=="parent":return "Talk to "+str(current.name)
@@ -178,11 +195,13 @@ func aim(target:Dictionary,pixel:Vector2) -> String:
 	var key:=activity(current.definitionId)
 	if key in ParlorArt.SIZES:return "Play or watch   ·   "+ParlorArt.TITLES[key]
 	if key=="wardrobe" and builder.guest:return "Resident’s wardrobe"
+	if key=="bath" and view.occupied_baths.has(str(current.id)):return "Bath in use"
 	var node:Node3D=view.furnishings.get_node_or_null(str(current.id))
 	if node and node.has_node("InUse"):
 		if cooked and node.get_node("InUse")==plating:
 			return ("Take " if key=="range" else "Eat ")+str(cooked.name).to_lower()
 		if key=="toilet":return ""
+		if key=="bath":return node.get_node("InUse").hint()
 		if key=="washer":return node.get_node("InUse/Cycle").hint()
 		return {"wardrobe":"Close wardrobe","dresser":"Close drawer","tv":"Turn off TV   ·   Wheel to change channel",
 			"table-two":"Clear the table","coffee-table":"Finish coffee","shower":"Stop shower",
@@ -193,7 +212,7 @@ func aim(target:Dictionary,pixel:Vector2) -> String:
 		for item in pantry.recipes:
 			if item.id==dish:return "Cook "+str(item.name)
 	if key in ["table-two","coffee-table"] and meal:return "Serve "+meal
-	return ACTIONS.get(current.definitionId,"")
+	return ACTIONS.get(current.definitionId,ACTIONS.get(key,""))
 
 # Resolve the shell behind an empty crosshair. Use the same half-metre
 # scale as HomeRoom, including partitions, and never reach through a wall.
@@ -219,7 +238,8 @@ func surface(pixel:Vector2) -> Dictionary:
 		result={"kind":"wall","style":wall.wallStyleId}
 		if wall.openingType=="window" and hit.y>.83 and hit.y<2.32:
 			result={"kind":"window","id":str(i),"wall":wall,"prompt":"Raise blind" if shades.has(str(i)) else "Lower blind"}
-	return result
+	var rocker:Dictionary=view.switches.hit(origin,ray,distance)
+	return rocker if rocker else result
 
 func sound(effect:String) -> void:
 	if builder.game is Node and is_instance_valid(builder.game.get("sound")):builder.game.sound.play_effect(effect)
@@ -240,15 +260,15 @@ func use() -> void:
 		"furniture":interact()
 		"window":blind()
 		"lights":
-			if lights_off:reset_lights()
-			else:
-				for light in view.overhead:
-					if light.visible:
-						dimmed.append(light)
-						light.hide()
-				lights_off=true
+			var on:bool=not view.ceiling_on
+			view.switch_lights(on,shades)
 			sound("tap")
-			builder.say("Lights off" if lights_off else "Lights on")
+			builder.say("Lights on" if on else "Lights off")
+		"switch":
+			if not view.switches.circuits.has(current.tile):return
+			var on:bool=view.toggle_lights(current.tile)
+			sound("tap")
+			builder.say("Lights on" if on else "Lights off")
 		"floor":
 			var cell:=Vector2i(floori(current.point.x*2.),floori(current.point.z*2.))
 			for tile in builder.draft.plan.cells:
@@ -258,23 +278,20 @@ func use() -> void:
 		"wall":builder.say(str(current.style).replace("-"," ").capitalize())
 	if builder.looking:builder.aim()
 
-func reset_lights() -> void:
-	for light in dimmed:
-		if is_instance_valid(light):light.show()
-	dimmed.clear()
-	lights_off=false
-
 func blind() -> void:
 	sound("page")
 	if shades.has(current.id):
 		shades[current.id].queue_free()
 		shades.erase(current.id)
+		view.shades_changed(shades)
 		return
 	var wall:Dictionary=current.wall
 	var shade:=Node3D.new()
 	view.room.add_child(shade)
 	shades[current.id]=shade
 	var normal:Vector2=({"east":Vector2.LEFT,"west":Vector2.RIGHT,"north":Vector2.DOWN,"south":Vector2.UP})[wall.edge]
+	shade.set_meta("bay",Vector2i(wall.x*2+1-normal.x,wall.y*2+1-normal.y))
+	view.shades_changed(shades)
 	var pos:Vector2=Vector2(wall.x+.5,wall.y+.5)*.5-normal*.177
 	shade.position=Vector3(pos.x,2.28,pos.y)
 	if normal.x:shade.rotation.y=PI*.5
@@ -306,6 +323,8 @@ func new_effect(model:Node3D) -> Node3D:
 const ParlorArt=preload("res://scripts/parlor_art.gd")
 
 func activity(id:String) -> String:
+	var action:String=view.draft.catalog.get(id,{}).get("action","")
+	if action:return action
 	match id:
 		"vanity","counter-sink":return "sink"
 		"counter":return "coffee-table"
@@ -318,12 +337,41 @@ func interact() -> void:
 	var model:Node3D=view.furnishings.get_node_or_null(id)
 	if not model:return
 	var old:=model.get_node_or_null("InUse")
+	if kind=="bath":
+		if view.occupied_baths.has(id):
+			builder.say("Someone is using this bath.")
+			return
+		if not old:
+			var bath:=Bath.new()
+			bath.name="InUse"
+			model.add_child(bath)
+			bath.changed.connect(func():
+				if builder.looking and not builder.building:builder.aim())
+			bath.run(model.get_meta("basin"))
+			sound("tap")
+		elif old.draining:return
+		elif not old.full:
+			old.drain()
+			sound("tap")
+		else:
+			seated=id
+			sitting_at=view.motion.position
+			standing_look=Vector2(view.yaw,view.pitch)
+			var lengthwise:=model.basis.x.normalized()
+			view.seated_eye=model.position-lengthwise*old.basin.r.x*.49+Vector3.UP*(old.basin.height+.34)
+			view.yaw=atan2(-lengthwise.x,-lengthwise.z)
+			view.pitch=-.43
+			view.eye_camera()
+			sound("chair")
+			builder.say("Click or move to step out and drain the bath.")
+		return
 	if kind in ["rug","runner","kilim"]:
-		var def:Dictionary=view.draft.catalog[kind]
+		var def:Dictionary=view.draft.catalog[current.definitionId]
 		var reverse:=not bool(model.get_meta("reverse",false))
 		model.set_meta("reverse",reverse)
 		var carpet:=model as MeshInstance3D
-		carpet.mesh=view.art.carpet_mesh(kind,float(def.width)*.5-.044,float(def.height)*.5-.044,reverse)
+		if def.get("family",""):carpet.mesh=view.art.collection_mesh(def,reverse)
+		else:carpet.mesh=view.art.carpet_mesh(kind,float(def.width)*.5-.044,float(def.height)*.5-.044,reverse)
 		sound("page")
 		builder.say("Showing the reverse weave." if reverse else "Original weave restored.")
 		return
@@ -382,6 +430,7 @@ func interact() -> void:
 			dishes.erase(id)
 		model.remove_child(old)
 		old.queue_free()
+		if kind in ["floor-lamp","nightstand"]:view.rebound()
 		sound("ceramic" if kind in ["coffee-table","table-two","range"] else "tap")
 		return
 	match kind:
@@ -392,7 +441,7 @@ func interact() -> void:
 			# Keep the walkable return point outside the furniture collider.
 			var bed:=kind=="bed"
 			var forward:=model.basis.z.normalized()
-			view.seated_eye=model.position+forward*(-.4 if bed else .08)+Vector3.UP*(.92 if bed else 1.08)
+			view.seated_eye=model.position+forward*float(model.get_meta("eye_z",-.4 if bed else .08))+Vector3.UP*float(model.get_meta("eye_height",.92 if bed else 1.08))
 			view.yaw=atan2(-forward.x,-forward.z)
 			view.pitch=.62 if bed else -.12
 			view.eye_camera()
@@ -400,16 +449,20 @@ func interact() -> void:
 			builder.say("Click or move to get up.")
 		"floor-lamp","nightstand":
 			var light:=OmniLight3D.new()
+			light.name="Bulb"
 			new_effect(model).add_child(light)
-			light.position.y=1.43 if kind=="floor-lamp" else .85
-			light.light_color=Color("ffd782")
+			light.position=model.get_meta("light_point",Vector3.UP*(1.43 if kind=="floor-lamp" else .85))
+			light.light_color=model.get_meta("light_tint",Color("ffd782"))
 			light.omni_range=3.
 			light.light_energy=2.25
+			view.rebound()
 			sound("tap")
 		"tv":
 			var screen:=preload("res://scripts/home_tv.gd").new()
 			new_effect(model).add_child(screen)
 			screen.setup(self)
+			screen.position=model.get_meta("screen_center",screen.position)
+			screen.scale=Vector3.ONE*float(model.get_meta("screen_scale",1.))
 			sound("tap")
 		"desk":
 			if builder.guest:builder.say("Only the resident can sign in here.")

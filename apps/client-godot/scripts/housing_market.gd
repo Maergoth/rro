@@ -261,7 +261,7 @@ func terms(listing:Dictionary) -> void:
 	ui.label(details,Rect2(39,342,373,41),"Living here",24,INK,830)
 	controls.tour=ui.button(details,Rect2(453,341,201,45),"      Tour home",tour,PALE,SEA,17,"play")
 	controls.tour.tooltip_text="Walk through the empty home for free"
-	var info:="Renters can change floors and furniture. Owners can also edit walls."
+	var info:="Renters can add rugs and furniture. Owners can edit floors, walls and switches."
 	if not listing.rentCents:info="The lot price excludes construction. Finish the floor under each piece before furnishing."
 	line(details,Rect2(39,381,608,60),info)
 	if state.home and state.home.tenure!="family":
@@ -313,7 +313,7 @@ func residence() -> void:
 	if not remote_shop:
 		controls.visit=ui.button(details,Rect2(33,503,176,60),"Visit home",choose_route.bind(home,game.bootstrap.character.id,enter.bind(false)),PALE,INK,19)
 		controls.exterior=ui.button(details,Rect2(222,503,170,60),"Landscape" if rental else "Exterior",open_exterior,PALE,INK,19)
-		controls.build=ui.button(details,Rect2(405,503,251,60),"Furniture & floors" if rental else "Build & furnish",enter.bind(true),LIME,INK,19)
+		controls.build=ui.button(details,Rect2(405,503,251,60),"Furniture & rugs" if rental else "Build & furnish",enter.bind(true),LIME,INK,19)
 	if rental:
 		var next:="Next rent   %s   ·   %s at midnight (New York)"%[cash(home.rentCents),date(home.nextRentAt)]
 		ui.label(details,Rect2(37,573,613,41),next,17,CORAL if home.rentCents>state.cashCents else MID,710)
@@ -527,7 +527,7 @@ func ledger() -> void:
 	if storage:
 		var placed:=Builder.Draft.pieces(Builder.Draft.split(state.home.layout)).size() if state.home and state.home.tenure!="family" else 0
 		heading="%d stored    ·    %d placed    ·    %d total limit"%[state.inventory.size(),placed,state.storageLimit]
-		subtitle="Stored pieces give no bonuses. Place them at home or sell them for half the purchase price."
+		subtitle="Place stored pieces to activate bonuses. Sell all but Legendary rewards for half price."
 		var copies:={}
 		for item in state.inventory:
 			if not copies.has(item.definitionId):copies[item.definitionId]=[]
@@ -535,9 +535,14 @@ func ledger() -> void:
 		for item in state.furniture:
 			if not copies.has(item.id):continue
 			var row:=ledger_row(stack)
-			ui.label(row,Rect2(23,0,350,70),item.name,21,INK,810)
+			var grade=preload("res://scripts/work_gear.gd")
+			ui.label(row,Rect2(23,3,350,38),item.name,20,INK,810)
+			ui.label(row,Rect2(23,37,350,26),grade.grade(item),16,grade.tint(item),780)
 			ui.label(row,Rect2(384,0,245,70),"+%.1f %s"%[item.bonus,item.stat.capitalize()] if item.bonus else "Decorative",18,SEA,730)
 			ui.label(row,Rect2(633,0,189,70),"%d stored"%copies[item.id].size(),18,MID,700,RIGHT)
+			if item.get("rewardOnly",false):
+				ui.label(row,Rect2(856,0,274,70),"Shift reward",18,MID,780,RIGHT)
+				continue
 			var sell:Button=ui.button(row,Rect2(856,10,274,50),"Sell one   ·   "+cash(floori(item.priceCents*.5)),review.bind("sell-item",item,copies[item.id][0]),WHITE,CORAL)
 			controls[item.id]=sell
 	else:

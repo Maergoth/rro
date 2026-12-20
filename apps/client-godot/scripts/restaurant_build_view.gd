@@ -1,7 +1,7 @@
 extends RefCounted
 ## The studio uses the same half-metre movement grid as service. The lot
 ## extends the grid so the camera can also reach the patio and parking.
-const Walk=preload("res://scripts/movement.gd")
+const Walk=preload("res://scripts/local_walk.gd")
 const Room=preload("res://scripts/iso_room.gd")
 const REACH:=5.5
 const EDGES:=["north","east","south","west"]
@@ -13,7 +13,6 @@ var targets:Array[Dictionary]=[]
 var ceiling:MeshInstance3D
 var yaw:=0.
 var pitch:=-.48
-var remainder:=0.
 var looking:=false
 var aim_issue:=""
 var hidden:Node3D
@@ -102,6 +101,7 @@ func rebuild(site) -> void:
 		ceiling.position=Vector3(iso.map_size.x*.5,Room.WALL_HEIGHT+.03,iso.map_size.y*.5)
 	if not open_space(motion.position):
 		if not jump(plan,not plan.width):jump(plan,true)
+	motion.snap()
 	camera()
 
 func open_space(point:Vector2) -> bool:
@@ -135,13 +135,15 @@ func jump(plan:Dictionary,patio:bool) -> bool:
 			chosen=point
 	if best==INF:return false
 	motion.position=chosen
+	motion.snap()
 	yaw=atan2(chosen.x-centre.x,chosen.y-centre.y)
 	pitch=-.48
 	camera()
 	return true
 
 func camera() -> void:
-	iso.lens.position=Vector3(motion.position.x*.5,1.31,motion.position.y*.5)
+	var point:=motion.camera_point()
+	iso.lens.position=Vector3(point.x*.5,1.31,point.y*.5)
 	iso.lens.rotation=Vector3(pitch,yaw,0)
 	iso.renderer.strokes.set_shader_parameter("key_direction",iso.lens.basis.inverse()*iso.sunlight.basis.z)
 
@@ -152,13 +154,7 @@ func look(delta:Vector2) -> void:
 
 func advance(dt:float) -> bool:
 	var direction:=Input.get_vector("move_left","move_right","move_up","move_down").rotated(-yaw)
-	if direction.is_zero_approx():return false
-	remainder+=minf(dt,.1)
-	var before:Vector2=motion.position
-	while remainder>=1./Walk.HZ:
-		motion.step(direction)
-		remainder-=1./Walk.HZ
-	if before==motion.position:return false
+	if not motion.advance(direction,dt):return false
 	camera()
 	return true
 

@@ -1,6 +1,6 @@
 import {bumpDraftRevision,draftRevision} from "./character-checkout.js";
 import {characterLook} from "./character-look.js";
-import {homeFloors,type HomeLayout} from "./home-layout.js";
+import {furnitureById,homeFloors,type HomeLayout} from "./home-layout.js";
 import {assertOffClock,changeStyle,styleCatalog,styleShop} from "./style-shop.js";
 import {ApiError,type Database} from "./types.js";
 
@@ -15,14 +15,16 @@ export function useWardrobe(db:Database,id:string,body:Record<string,unknown>){
   const room=db.prepare(`SELECT h.layout_json,p.floor,p.x,p.y FROM player_housing h
     JOIN home_visitors p USING(character_id) WHERE h.character_id=?`).get(id)!;
   const levels=homeFloors(JSON.parse(String(room.layout_json)) as HomeLayout);
-  const cabinet=levels[Number(room.floor)]?.objects.find(o=>o.id===wardrobeId && o.definitionId==="wardrobe");
+  const wardrobe=(o:{definitionId:string})=>furnitureById.get(o.definitionId)?.category==="wardrobe";
+  const cabinet=levels[Number(room.floor)]?.objects.find(o=>o.id===wardrobeId && wardrobe(o));
   if(!cabinet)throw new ApiError(409,"That wardrobe is no longer on this floor.");
-  const [w,d]=cabinet.rotation%180?[1,2] as const:[2,1] as const;
+  const {width,height}=furnitureById.get(cabinet.definitionId)!;
+  const [w,d]=cabinet.rotation%180?[height,width] as const:[width,height] as const;
   const distance=(delta:number,span:number)=>Math.max(0,-delta,delta-span);
   if(Math.hypot(distance(Number(room.x)-cabinet.x,w),distance(Number(room.y)-cabinet.y,d))>5.31)
     throw new ApiError(409,"Walk closer to the wardrobe.");
 
-  const placed=new Set(levels.flatMap(f=>f.objects.filter(o=>o.definitionId==="wardrobe").map(o=>o.id)));
+  const placed=new Set(levels.flatMap(f=>f.objects.filter(wardrobe).map(o=>o.id)));
   const owned=db.prepare(`SELECT i.item_id AS id,s.item_id AS known,s.wardrobe_id,s.hanger FROM style_items i
     LEFT JOIN home_wardrobe_slots s USING(character_id,item_id) WHERE i.character_id=? ORDER BY i.rowid`).all(id)
     .filter(o=>garments.has(String(o.id)));

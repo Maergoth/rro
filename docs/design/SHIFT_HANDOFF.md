@@ -61,6 +61,7 @@ At work, staff need a reachable office desk or manager console. Fixed and handhe
 | Bar | Order replacement bottles, edit extra drink prices and availability. Primary drink prices follow the main menu. |
 | Equipment | Locate by station and grid position, inspect condition, repair or upgrade an installed item. Keep floor placement in the builder. |
 | Deliveries | Send an available vehicle on a valid route, track its return, collect once. Distinguish fleet revenue from incoming stock shipments. |
+| Advertising | Set one monthly budget for a player-owned venue. The owner and an on-duty Manager with Purchasing access can save. Other Managers can read the current plan after unlocking. Confirm the treasury cost before increasing it. |
 | Access | Owner sets one shared staff password per business and copies it to share privately. Enable purchases, equipment and dispatch separately. Staff unlock for 20 minutes at the computer. Changing a password or grants revokes prior sessions. NPC companies are read-only. |
 
 Access belongs on the server. Never log passwords or put them in snapshots. Test clock-out, switching characters, walking away, password rotation, insufficient funds and two workers buying the last offer. Use [company-computer.ts](../../apps/server/src/company-computer.ts), [company_computer.gd](../../apps/client-godot/scripts/company_computer.gd), [supplier](../../apps/server/src/supplier.ts) and [POS checks](../../apps/server/src/pos-checks.ts). A future staff directory or individual access keys should preserve the current revocation rules.

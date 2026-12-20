@@ -45,7 +45,7 @@ test("home plans allow the whole interior palette, reject patio and forged finis
   draft.walls[0].wallStyleId="unknown-wall";
   assert.throws(()=>prepareHome(spec,prior,[],false,draft),/Unknown wall/);
   draft.walls=prior.walls;
-  assert.deepEqual(prepareHome(spec,prior,[],true,draft).layout.cells,draft.cells);
+  assert.throws(()=>prepareHome(spec,prior,[],true,draft),/Rental floors/);
   draft.cells[0].surfaceId="sandstone-paver";
   assert.throws(()=>prepareHome(spec,prior,[],false,draft),/floor tile/);
 });

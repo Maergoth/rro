@@ -2,6 +2,8 @@
 
 **35 of 35 verified.** The current Alpha 2 checks passed on the development build. See the reports for the test setup and limits.
 
+The [expanded home catalog, lighting and auction checks](ALPHA_2_CHANGES.md#verification) extend the housing and economy coverage.
+
 [Multiplayer dinner](ALPHA_DINING.md) · [Floor service](ALPHA_FLOOR.md) · [Careers and money](ALPHA_CAREER.md) · [Kitchen, housing and Windows](ALPHA_REHEARSAL.md)
 
 See the [feature list](ALPHA_FEATURES.md) for the player experience and the [release gate](V1_RELEASE_GATE.md) for build checks. Edit [the source list](../planning/alpha-backlog.json), record the result and run `npm run generate:backlog`. The [historical review](design/ALPHA-SCOPE-REVIEW.md) stays outside the completion count.

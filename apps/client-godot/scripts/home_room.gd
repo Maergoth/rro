@@ -9,13 +9,17 @@ var spiral:MeshInstance3D
 var stair_target:AABB
 var current_level:=-1
 var live_address:=false
-var motion:=Walk.new()
+var motion:=preload("res://scripts/local_walk.gd").new()
 var furnishings:=Node3D.new()
 var canopy:=Node3D.new()
+var switches:=preload("res://scripts/home_switches.gd").new()
+var dark_floors:={}
+var ray_lights:Array[Light3D]=[]
+var ray_layout:=0
+var light_revision:=0
 var yaw:=0.
 var pitch:=-.35
 var seated_eye:=Vector3.ZERO
-var remainder:=0.
 var draft:Draft
 var ghost:Node3D
 var moving:=""
@@ -25,7 +29,21 @@ var red:=tint(Color("ff4131"))
 var targets:={}
 var barriers:Array[AABB]=[]
 var nearby:={}
+var basins:={}
+var occupied_baths:={}
 var parents:Array[Dictionary]=[]
+var ceiling_on:=true
+var diffusers:=StandardMaterial3D.new()
+var unlit:=StandardMaterial3D.new()
+var conditions:={}
+var lowered:={}
+
+func _init() -> void:
+	residential=true
+	diffusers.albedo_color=Color("f6eddc")
+	diffusers.emission_enabled=true
+	diffusers.emission=Color("ffe5ba")
+	unlit.albedo_color=Color("c8c4be")
 
 static func tint(color:Color) -> StandardMaterial3D:
 	var mat:=StandardMaterial3D.new()
@@ -38,6 +56,7 @@ func setup(data:Draft) -> void:
 	draft=data
 	room.add_child(furnishings)
 	room.add_child(canopy)
+	room.add_child(switches)
 	lens.environment.background_color=Color("12354a")
 	for relative in data.state.home.get("parents",[]):
 		var index:=parents.size()
@@ -53,6 +72,7 @@ func setup(data:Draft) -> void:
 
 func return_to_door() -> void:
 	motion.position=Vector2(draft.entry)+Vector2(.5,.5)
+	motion.snap()
 	yaw=PI if draft.level else 0.
 	pitch=-.35
 	if eye_view:eye_camera()
@@ -67,6 +87,7 @@ func occupants(people:Array,local_id:String) -> void:
 	# Share the restaurant's rig, gait interpolation and head-led turns.
 	# Home camera yaw faces -Z, while the wardrobe's forward axis is +Z.
 	nearby.clear()
+	occupied_baths.clear()
 	var stamp:=Time.get_ticks_msec()
 	for person in people+parents:
 		if person.id==local_id or int(person.get("floor",0))!=draft.level:continue
@@ -74,9 +95,19 @@ func occupants(people:Array,local_id:String) -> void:
 		nearby[id]=Vector2(person.x,person.y)
 		var face:=wrapf(float(person.yaw)+PI,-PI,PI)
 		var activity:String=person.get("activity","")
+		var tub:Node3D
+		if activity=="bath":
+			tub=basins.get(nearby[id])
+			# A layout edit can overtake a presence packet. Never pose a
+			# bather without the matching fixture on this floor.
+			if not is_instance_valid(tub) or tub.has_node("InUse") or occupied_baths.has(str(tub.name)):
+				nearby.erase(id)
+				continue
+			occupied_baths[str(tub.name)]=id
+			face=tub.rotation.y+PI*.5
 		# Rebuild only on a costume transition. Motion packets otherwise keep
 		# their live skeleton and never decode a new garment.
-		if actors.has(id) and (actors[id].activity!=activity or (not activity and actors[id].appearance!=person.appearance)):
+		if actors.has(id) and (actors[id].activity!=activity or actors[id].get("basin")!=tub or (not activity and actors[id].appearance!=person.appearance)):
 			actors[id].actor.free()
 			actors.erase(id)
 		if not actors.has(id):
@@ -93,6 +124,9 @@ func occupants(people:Array,local_id:String) -> void:
 				var private_pose:=preload("res://scripts/home_privacy.gd").new()
 				private_pose.begin(self,model,person.appearance,activity=="shower")
 				actors[id].private_pose=private_pose
+				if tub:
+					actors[id].basin=tub
+					private_pose.soak(tub.get_meta("basin"),ACTOR_SCALE)
 				if activity=="shower":
 					model.position.y=.126
 					var jets:=Node3D.new()
@@ -130,6 +164,7 @@ func _process(delta:float) -> void:
 		if entry.has("private_pose") and entry.actor.visible:
 			if entry.activity=="shower":entry.actor.position.y=.126
 			entry.private_pose.animate(lens,delta)
+	if hardware.effect:hardware.update(self,delta)
 
 func floor_base() -> Mesh:
 	if not draft.level:return super.floor_base()
@@ -166,6 +201,7 @@ func refresh() -> void:
 		refresh_camera()
 	var seen:={}
 	targets.clear()
+	basins.clear()
 	for obj in draft.plan.objects:
 		seen[obj.id]=true
 		var model:Node3D=furnishings.get_node_or_null(str(obj.id))
@@ -175,11 +211,15 @@ func refresh() -> void:
 		model.visible=obj.id!=moving
 		var r:=draft.footprint(obj)
 		position_piece(model,r,obj.rotation)
+		if model.has_meta("basin"):basins[Vector2(model.position.x,model.position.z)*2.]=model
 		targets[obj.id]=AABB(Vector3(r.position.x*.5,0,r.position.y*.5),
 			Vector3(r.size.x*.5,model.get_meta("top"),r.size.y*.5))
 	for model in furnishings.get_children():
 		if not seen.has(str(model.name)):model.free()
 	motion.map=draft.collision()
+	motion.snap()
+	ray_layout+=1
+	if eye_view:rebound()
 	for person in parents:
 		motion.map.boxes.append([person.x-.65,person.y-.65,person.x+.65,person.y+.65])
 	# Undoing a move after walking into the vacated space must never leave
@@ -191,33 +231,75 @@ func refresh() -> void:
 			break
 	if eye_view:eye_camera()
 
-func place_lights(_layout:Dictionary) -> void:
+func refresh_lighting() -> void:
+	super.refresh_lighting()
+	# Stage clears the old lights before the new shell and furniture are ready.
+	if eye_view and overhead:hardware.configure(self)
+
+func place_lights(layout:Dictionary) -> void:
+	if hardware.effect:hardware._clear_shadows(self)
 	super.place_lights({"objects":[]})
+	switches.build(layout)
+	switches.visible=eye_view
+	for finish in dark_floors.get(current_level,{}):
+		var tile:Variant=switches.circuits.find_key(finish)
+		if tile!=null:switches.set_on(tile,false)
 	if not canopy.get_child_count():
 		var lid:=MeshInstance3D.new()
 		var ceiling:=BoxMesh.new()
 		ceiling.size=Vector3(map_size.x,.06,map_size.y)
-		ceiling.material=scenery.paving(Color("e2d6bf"))
+		var plaster:=StandardMaterial3D.new()
+		plaster.albedo_color=Color("e2d6bf")
+		plaster.roughness=.94
+		ceiling.material=plaster
 		lid.mesh=ceiling
 		lid.position=Vector3(map_size.x*.5,WALL_HEIGHT+.026,map_size.y*.5)
 		canopy.add_child(lid)
 		canopy.hide()
-	# Ceiling and diffusers are only visible at eye level.
+	# Keep a regular grid, centred on actual tiles so a fixture on a seam
+	# has an unambiguous switch. Small switched finishes get a task light if
+	# the main grid missed them, even if the finish appears in several rooms.
 	var grid:=Vector2i((map_size/3.65).ceil())
+	var points:Array[Vector2i]=[]
+	var missed:Dictionary=switches.controls.duplicate()
 	for x in grid.x:
 		for y in grid.y:
-			var point:=Vector3((x+.5)*map_size.x/grid.x,WALL_HEIGHT-.038,(y+.5)*map_size.y/grid.y)
-			_downlight(point,Color("ffeccf"),1.76,4.1,53.)
-			if canopy.get_child_count()<=1+x*grid.y+y:
-				var lamp:=MeshInstance3D.new()
-				var diffuser:=CylinderMesh.new()
-				diffuser.top_radius=.183
-				diffuser.bottom_radius=.152
-				diffuser.height=.038
-				diffuser.material=scenery.paving(Color("fff2c9"))
-				lamp.mesh=diffuser
-				lamp.position=point+Vector3.UP*.018
-				canopy.add_child(lamp)
+			var tile:=Vector2i((x+.5)*layout.width/grid.x,(y+.5)*layout.height/grid.y)
+			if not switches.circuits.has(tile):continue
+			points.append(tile)
+			missed.erase(switches.circuits.get(tile))
+	var regular:=points.size()
+	if missed:
+		var candidates:={}
+		for tile:Vector2i in switches.circuits:
+			var finish:String=switches.circuits[tile]
+			if not missed.has(finish):continue
+			if not candidates.has(finish):candidates[finish]=[]
+			candidates[finish].append(tile)
+		for tiles:Array in candidates.values():
+			var centre:=Vector2.ZERO
+			for tile:Vector2i in tiles:centre+=Vector2(tile)
+			centre/=tiles.size()
+			var best:Vector2i=tiles.front()
+			for tile:Vector2i in tiles:
+				if centre.distance_squared_to(tile)<centre.distance_squared_to(best):best=tile
+			points.append(best)
+	while canopy.get_child_count()>1+points.size():canopy.get_child(-1).free()
+	for i in points.size():
+		var tile:=points[i]
+		var point:Vector3=Vector3(tile.x+.5,0,tile.y+.5)*.5+Vector3.UP*(WALL_HEIGHT-.038)
+		_downlight(point,Color("ffeccf"),1.76 if i<regular else 1.,4.1 if i<regular else 3.4,53. if i<regular else 37.)
+		overhead.back().set_meta("tile",tile)
+		if canopy.get_child_count()<=i+1:
+			var lamp:=MeshInstance3D.new()
+			var diffuser:=CylinderMesh.new()
+			diffuser.top_radius=.183
+			diffuser.bottom_radius=.152
+			diffuser.height=.038
+			diffuser.material=diffusers
+			lamp.mesh=diffuser
+			canopy.add_child(lamp)
+		canopy.get_child(i+1).position=point+Vector3.UP*.018
 	_configure_fixtures()
 
 func _configure_fixtures() -> void:
@@ -225,6 +307,86 @@ func _configure_fixtures() -> void:
 	if not eye_view:
 		# Direct sun reaches the whole cutaway already.
 		for lamp in overhead:lamp.hide()
+		if renderer:renderer.strokes.set_shader_parameter("rim_gain",1.)
+	else:rebound()
+
+func outdoor_light(service:Dictionary) -> void:
+	conditions=service
+	rebound()
+
+func switch_lights(on:bool,blinds:Dictionary) -> void:
+	switches.set_all(on)
+	dark_floors[current_level]={}
+	if not on:
+		for finish in switches.circuits.values():dark_floors[current_level][finish]=true
+	shades_changed(blinds)
+
+func toggle_lights(tile:Vector2i) -> bool:
+	var on:=not switches.is_on(tile)
+	switches.set_on(tile,on)
+	var finish:String=switches.circuits[tile]
+	if not dark_floors.has(current_level):dark_floors[current_level]={}
+	if on:dark_floors[current_level].erase(finish)
+	else:dark_floors[current_level][finish]=true
+	rebound()
+	return on
+
+func shades_changed(blinds:Dictionary) -> void:
+	lowered.clear()
+	for blind in blinds.values():
+		if is_instance_valid(blind):lowered[blind.get_meta("bay")]=true
+	rebound()
+
+# Recompute only on a switch, blind, lamp, quality or room change. Window
+# light belongs to the street's time and weather, independent of the circuit.
+func rebound() -> void:
+	if not eye_view:return
+	weather._sample(conditions)
+	var glazing:=0.
+	for light in weather.windows:
+		var bays:Array=light.get_meta("bays",[])
+		if bays.is_empty():continue
+		var open:=float(bays.size())
+		for bay in bays:
+			if lowered.has(bay):open-=.94
+		glazing+=open
+		light.light_energy*=open/bays.size()
+		light.visible=light.light_energy>.003
+	var high:=int(Video.values.get("lighting",2))>0
+	var trace:=(Video.rt_mask()&1)!=0
+	ray_lights.clear()
+	var lit:=0
+	for i in overhead.size():
+		var light:SpotLight3D=overhead[i]
+		var on:bool=switches.is_on(light.get_meta("tile"))
+		light.visible=on and high
+		if on:lit+=1
+		canopy.get_child(i+1).material_override=null if on else unlit
+		if light.visible:ray_lights.append(light)
+	ceiling_on=lit>0
+	for light in weather.windows:
+		if light.visible:ray_lights.append(light)
+	# Retain sky and a little room fill alongside the hardware bounce. Low
+	# quality has no ceiling spots, so ambient supplies their entire share.
+	var coverage:=float(lit)/maxi(1,overhead.size())
+	var electric:=(.115 if trace else .147 if high else .31)*coverage
+	var local:=0.
+	for model in furnishings.get_children():
+		var bulb:=model.get_node_or_null("InUse/Bulb") as OmniLight3D
+		if bulb and model.visible and bulb.visible:
+			ray_lights.append(bulb)
+			local+=.009 if trace else .013
+	var daylight:float=weather.daylight*(1.-.46*weather.cloud-.26*weather.rain)
+	var fill:float=.009+.032*daylight*clampf(glazing*2.4/maxf(map_size.x*map_size.y,1.),0.,1.)
+	var warm:=electric+minf(local,.045)
+	lens.environment.ambient_light_color=weather.bounce.lerp(Color("ffe5c5"),.78*warm/(warm+fill))
+	lens.environment.ambient_light_energy=fill+warm
+	# The screen-space glint has no surface lighting of its own. Keep the
+	# ink dark when the room is dark. A bedside lamp mustn't add a bright
+	# outline on every piece of furniture at the far end of the room.
+	renderer.strokes.set_shader_parameter("rim_gain",smoothstep(.03,.129,fill+.12*coverage))
+	light_revision+=1
+	hardware.last_eye=Vector3.INF
 
 func perspective(first:bool) -> void:
 	if is_instance_valid(spiral):spiral.mesh=stairs.spiral(draft.level>0,WALL_HEIGHT,not first)
@@ -233,6 +395,7 @@ func perspective(first:bool) -> void:
 		scenery.rebuild(self,{"id":draft.state.home.listingId},map_size)
 		scenery.illuminate(weather)
 	canopy.visible=first
+	switches.visible=first
 	scenery.visible=first
 	eye_level(first)
 	if first:
@@ -240,26 +403,25 @@ func perspective(first:bool) -> void:
 		lens.keep_aspect=Camera3D.KEEP_HEIGHT
 		lens.fov=73.
 		lens.near=.035
+		motion.snap()
 		eye_camera()
 	else:
 		lens.projection=Camera3D.PROJECTION_ORTHOGONAL
 		lens.keep_aspect=Camera3D.KEEP_WIDTH
 		lens.near=.05
 		refresh_camera()
+	hardware.configure(self)
 
 func eye_camera() -> void:
-	lens.position=seated_eye if seated_eye else Vector3(motion.position.x*.5,1.31,motion.position.y*.5)
+	var point:=motion.camera_point()
+	lens.position=seated_eye if seated_eye else Vector3(point.x*.5,1.31,point.y*.5)
 	lens.rotation=Vector3(pitch,yaw,0)
 	renderer.strokes.set_shader_parameter("key_direction",lens.basis.inverse()*sunlight.basis.z)
 
 func advance(delta:float) -> bool:
 	var direction:=Input.get_vector("move_left","move_right","move_up","move_down").rotated(-yaw)
+	if motion.advance(direction,delta):eye_camera()
 	if direction.is_zero_approx():return false
-	remainder+=minf(delta,.1)
-	while remainder>=1./Walk.HZ:
-		motion.step(direction)
-		remainder-=1./Walk.HZ
-	eye_camera()
 	# The motion model clamps the player's center just inside the building.
 	var door_x:=float(draft.entry.x)+.5
 	return draft.level==0 and direction.y>.3 and motion.position.y>=draft.limit.size.y-.36 and absf(motion.position.x-door_x)<.47
@@ -324,7 +486,7 @@ func target_at(pixel:Vector2,seat:="") -> Dictionary:
 		if hit!=null and origin.distance_to(hit)<best:
 			best=origin.distance_to(hit)
 			selected=obj
-		if obj.definitionId=="dresser":
+		if draft.catalog[obj.definitionId].category=="dresser":
 			# Follow the moving pull without enlarging the placement footprint
 			# or blocking the empty space below the open drawer.
 			var drawer:=furnishings.get_node(str(obj.id)+"/Drawer") as MeshInstance3D
@@ -352,7 +514,10 @@ func hold(piece:Dictionary) -> void:
 	clear_ghost()
 	moving=piece.id
 	var original:=furnishings.get_node_or_null(moving)
-	if original:original.hide()
+	if original:
+		original.hide()
+		ray_layout+=1
+		if original.has_node("InUse/Bulb"):rebound()
 	ghost=art.place(self,room,draft.catalog[piece.definitionId])
 	scale_held=ghost.scale
 
@@ -395,7 +560,10 @@ func clear_ghost() -> void:
 	if is_instance_valid(ghost):ghost.free()
 	if moving:
 		var original:=furnishings.get_node_or_null(moving)
-		if original:original.show()
+		if original:
+			original.show()
+			ray_layout+=1
+			if original.has_node("InUse/Bulb"):rebound()
 	moving=""
 
 # Render the same models once into an atlas. All item cards share one
@@ -407,7 +575,7 @@ func thumbnails(definitions:Array) -> Dictionary:
 	atlas.render_target_update_mode=SubViewport.UPDATE_ONCE
 	atlas.gui_disable_input=true
 	atlas.msaa_3d=Viewport.MSAA_2X
-	var cols:=5
+	var cols:=mini(5,definitions.size())
 	var rows:=ceili(definitions.size()/float(cols))
 	var side:=160
 	atlas.size=Vector2i(cols,rows)*side

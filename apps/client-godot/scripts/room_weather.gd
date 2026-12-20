@@ -94,6 +94,11 @@ func place_windows(view,spans:Dictionary) -> void:
 					light.spot_range=j*.5
 					break
 			light.light_specular=.12
+			if span.window:
+				var bays:Array[Vector2i]=[]
+				for bay in range(roundi(i*length/float(count)),roundi((i+1)*length/float(count))):
+					bays.append(at+step*bay)
+				light.set_meta("bays",bays)
 			light.set_meta("outward",normal)
 			light.set_meta("transmission",(.86+.46*minf(5.,float(length)/count)) if span.window else 1.5)
 			view.dressing.add_child(light)

@@ -1,4 +1,5 @@
 import {auctionWindow} from "./calendar.js";
+import {furnitureOffers,settleFurniture} from "./furniture-auction.js";
 import type {ContentRegistry} from "./content.js";
 import {AUCTION_COPIES,transaction} from "./database.js";
 import {grantShiftLoot,MAX_LOOT_QUANTITY} from "./inventory-service.js";
@@ -23,6 +24,10 @@ function featuredItem(reg:ContentRegistry,round:number) {
 // restart. A career reset disqualifies a bid from its earlier generation.
 export function settleAuctions(db:Database,reg:ContentRegistry,now=Date.now()) {
   const {round}=auctionWindow(now);
+  settleEquipment(db,reg,round,now);
+  settleFurniture(db,round,now);
+}
+function settleEquipment(db:Database,reg:ContentRegistry,round:number,now:number){
   if(!db.prepare("SELECT 1 FROM world_bids WHERE day<? AND result='pending' LIMIT 1").get(round))return;
   transaction(db,()=>{
     const auctions=db.prepare(`SELECT * FROM world_shop_days WHERE day IN
@@ -83,12 +88,13 @@ function offer(db:Database,reg:ContentRegistry,account:AuthenticatedAccount,now:
   const last=db.prepare(`SELECT d.item_id,b.result,b.bid,c.name FROM world_bids b JOIN world_shop_days d ON d.day=b.day
     JOIN characters c ON c.id=b.character_id WHERE b.account_id=? AND b.day<? AND b.result!='pending'
     ORDER BY b.day DESC LIMIT 1`).get(account.id,round);
+  const eligibility={levelRequired:LEVEL_REQUIRED,level:characterLevel(db,account.characterId),cashCents:Number(stats.cash)};
   return {id:"auction-"+round+"-"+item.id,item:editionPreview(db,reg,account.characterId)(item),roleId:item.edition.roleId,
-    levelRequired:LEVEL_REQUIRED,level:characterLevel(db,account.characterId),
+    ...eligibility,furniture:furnitureOffers(db,account,{round,endsAt},now).map(lot=>({...lot,...eligibility})),
     priceCents:Math.max(Number(row.price_cents),item.priceCents*RESERVE_MULTIPLIER),monthlyCents:item.monthlyCents??0,
     limit:Math.max(0,Number(row.stock_limit)-Number(stats.sold)),endsAt,serverTime:now,
     bidders:Number(stats.bidders),bidCents:Number(own?.bid??0),otherCharacter:!!own && own.character_id!==account.characterId,
-    purchased:Boolean(stats.purchased),cashCents:Number(stats.cash),ownedQuantity:Number(stats.owned),
+    purchased:Boolean(stats.purchased),ownedQuantity:Number(stats.owned),
     last:last?{item:reg.roleEquipmentById.get(String(last.item_id))?.name,character:last.name,result:last.result,paidCents:last.result==="won"?last.bid:0}:null};
 }
 
@@ -103,20 +109,26 @@ export function bidWorldItem(db:Database,reg:ContentRegistry,account:Authenticat
   settleAuctions(db,reg,now);
   return transaction(db,()=>{
     assertOffClock(db,account.characterId);
-    const current=offer(db,reg,account,now);
-    if(!current || body.id!==current.id)throw new ApiError(409,"This auction has closed. Refresh the shop.");
+    const board=offer(db,reg,account,now);
+    const current=board?.id===body.id?board:board?.furniture.find(lot=>lot.id===body.id);
+    if(!current)throw new ApiError(409,"This auction has closed. Refresh the shop.");
     if(current.level<current.levelRequired)throw new ApiError(403,"Reach level 2 to bid in the world auction.");
     if(current.purchased || current.otherCharacter)throw new ApiError(409,"Another character on your account already entered.");
+    if("storageFree" in current && current.storageFree<=0)throw new ApiError(409,"Free a space in home storage before bidding.");
     if(!current.limit || current.ownedQuantity>=MAX_LOOT_QUANTITY)throw new ApiError(409,"No available copy or inventory space.");
     const bid=body.bidCents;
     if(typeof bid!=="number" || !Number.isSafeInteger(bid) || bid<current.priceCents || bid%100!==0)
       throw new ApiError(400,"Enter a whole-dollar bid at or above the minimum.");
-    if(bid===current.bidCents)return current;
+    if(bid===current.bidCents)return board;
     if(bid<current.bidCents)throw new ApiError(409,"You can only raise your bid.");
     if(bid>current.cashCents)throw new ApiError(409,"Your wallet cannot cover that bid.");
     // The rowid breaks ties within a millisecond. Replace only on a raise
     // so a network retry cannot lose the original place in line.
-    db.prepare(`INSERT OR REPLACE INTO world_bids(day,account_id,character_id,generation,bid,placed_at)
+    if("storageFree" in current){
+      db.prepare(`INSERT OR REPLACE INTO furniture_bids(round,collection,account_id,character_id,generation,bid,placed_at)
+        SELECT ?,?,?,?,generation,?,? FROM careers WHERE character_id=?`)
+        .run(auctionWindow(now).round,current.lotId,account.id,account.characterId,bid,now,account.characterId);
+    }else db.prepare(`INSERT OR REPLACE INTO world_bids(day,account_id,character_id,generation,bid,placed_at)
       SELECT ?,?,?,generation,?,? FROM careers WHERE character_id=?`)
       .run(auctionWindow(now).round,account.id,account.characterId,bid,now,account.characterId);
     return offer(db,reg,account,now);

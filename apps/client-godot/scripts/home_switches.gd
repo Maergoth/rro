@@ -1,0 +1,135 @@
+extends Node3D
+## Wall plates share two baked rocker poses. A finish is one circuit across
+## the current storey, including separated patches and tiles under rugs.
+const Props=preload("res://scripts/service_props.gd")
+const Finishes=preload("res://scripts/finish_catalog.gd")
+const INWARD:={"north":Vector3.BACK,"east":Vector3.LEFT,"south":Vector3.FORWARD,"west":Vector3.RIGHT}
+const HEIGHT:=1.23
+static var _poses:={}
+static var _material:ShaderMaterial
+var circuits:={}
+var controls:={}
+var placements:Array[Dictionary]=[]
+var _plates:Array[MeshInstance3D]=[]
+var _off:={}
+
+static func _pose(on:bool) -> Mesh:
+	if _poses.has(on):return _poses[on]
+	var art:=Props.new()
+	art._start()
+	# Bed the gasket in the 44 mm wall face. The switch pivots inside the
+	# dark reveal with a small indicator at the end that is depressed.
+	art._part("box",Vector3(0,0,.042),Vector3(.065,.095,.008),"354450")
+	art._part("box",Vector3(0,0,.051),Vector3(.063,.093,.006),"c2c9c4")
+	art._part("box",Vector3(0,0,.057),Vector3(.059,.089,.003),"fffaee")
+	art._part("box",Vector3(0,0,.061),Vector3(.042,.057,.003),"778586")
+	art._part("box",Vector3(0,0,.064),Vector3(.039,.054,.002),"233238")
+	var tilt:=Vector3(-.17 if on else .17,0,0)
+	art._part("box",Vector3(0,0,.069),Vector3(.035,.05,.011),"eff8f4" if on else "ced4ce",tilt)
+	var led:=Vector3(0,0,.069)+Basis.from_euler(tilt)*Vector3(0,.033 if on else -.033,.012)
+	art._part("box",led,Vector3(.016,.004,.002),"00c69200" if on else "ff924900",tilt)
+	for y:float in [-.074,.074]:
+		art._part("button",Vector3(0,y,.061),Vector3(.005,.0016,.005),"a2aca7",Vector3(PI*.5,0,0))
+		art._part("box",Vector3(0,y,.063),Vector3(.004,.0009,.0006),"525e62",Vector3(0,0,y*6.))
+	# The locator stays visible in a dark room. Vertex alpha marks just
+	# the indicator so both poses can share one opaque surface and shader.
+	if not _material:
+		_material=ShaderMaterial.new()
+		_material.shader=Shader.new()
+		_material.shader.code="""
+shader_type spatial;
+void fragment() {
+	vec3 tint=COLOR.rgb;
+	if (!OUTPUT_IS_SRGB) tint=mix(tint/12.92,pow((tint+.055)/1.055,vec3(2.4)),step(vec3(.04045),tint));
+	ALBEDO=tint;
+	ROUGHNESS=.63;
+	EMISSION=tint*(1.-COLOR.a)*.78;
+}
+"""
+	var mesh:=art._finish("rocker")
+	mesh.surface_set_material(0,_material)
+	_poses[on]=mesh
+	return mesh
+
+func clear() -> void:
+	for plate in _plates:plate.free()
+	_plates.clear()
+	placements.clear()
+	circuits.clear()
+	controls.clear()
+	_off.clear()
+
+static func _edge(wall:Dictionary) -> Vector2i:
+	var normal:Vector3=INWARD[wall.edge]
+	return Vector2i(wall.x*2+1-normal.x,wall.y*2+1-normal.z)
+
+func build(layout:Dictionary) -> void:
+	clear()
+	for tile in layout.cells:
+		circuits[Vector2i(tile.x,tile.y)]=tile.surfaceId
+	var doors:={}
+	for edge in layout.get("walls",[]):
+		if edge.openingType=="door":doors[_edge(edge)]=true
+	# HomeDraft supplies defaults for old layouts and preserves an explicit
+	# empty list. The room may omit the cells above a stair opening.
+	for wall in layout.get("switches",[]):
+		var tile:=Vector2i(wall.x,wall.y)
+		if not circuits.has(tile):continue
+		var normal:Vector3=INWARD[wall.edge]
+		var plate:=MeshInstance3D.new()
+		plate.mesh=_pose(true)
+		# IsoRoom widens a door by 30 cm into the neighbouring panel.
+		# Centre on the remaining plaster, or fit the 10 cm pier between doors.
+		var at:=_edge(wall)
+		var step:=Vector2i(2,0) if normal.x==0. else Vector2i(0,2)
+		var left:=doors.has(at-step)
+		var right:=doors.has(at+step)
+		plate.position=Vector3(at.x*.25,HEIGHT,at.y*.25)+Vector3(step.x,0,step.y)*.075*(int(left)-int(right))
+		plate.rotation.y=atan2(normal.x,normal.z)
+		if left and right:plate.scale=Vector3(.64,.78,1.)
+		add_child(plate)
+		_plates.append(plate)
+		placements.append(wall)
+		controls[circuits[tile]]=true
+
+func is_on(tile:Vector2i) -> bool:
+	return not _off.has(circuits.get(tile))
+
+func set_on(tile:Vector2i,on:bool) -> void:
+	if not circuits.has(tile) or is_on(tile)==on:return
+	var finish:String=circuits[tile]
+	if on:_off.erase(finish)
+	else:_off[finish]=true
+	for i in placements.size():
+		var wall:Dictionary=placements[i]
+		if circuits[Vector2i(wall.x,wall.y)]==finish:_plates[i].mesh=_pose(on)
+
+func set_all(on:bool) -> void:
+	_off.clear()
+	if not on:
+		for finish in circuits.values():_off[finish]=true
+	for plate in _plates:plate.mesh=_pose(on)
+
+# The shell or nearest intervening object supplies the reach limit. Intersect
+# the front of the rocker with a little extra room around the trim for aiming.
+func hit(origin:Vector3,direction:Vector3,distance:float) -> Dictionary:
+	var ray:=direction.normalized()
+	var result:={}
+	for i in _plates.size():
+		var plate:=_plates[i]
+		var normal:=plate.basis.z
+		var dot:=normal.dot(ray)
+		if dot>=-.001:continue
+		var delta:=origin-plate.position
+		var t:=(.08-normal.dot(delta))/dot
+		if t<0. or t>distance:continue
+		var at:=delta+t*ray
+		if absf(at.y)>.14*plate.scale.y or absf(at.dot(plate.basis.x))>.11*plate.basis.x.length_squared():continue
+		var wall:Dictionary=placements[i]
+		var tile:=Vector2i(wall.x,wall.y)
+		var finish:String=circuits[tile]
+		distance=t
+		result={"kind":"switch","tile":tile,"x":tile.x,"y":tile.y,"edge":wall.edge,
+			"surfaceId":finish,"distance":t,"prompt":"Turn %s lights %s"%[
+				Finishes.FLOORS.get(finish,"ceiling"),"off" if is_on(tile) else "on"]}
+	return result

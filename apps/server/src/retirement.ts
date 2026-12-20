@@ -15,7 +15,8 @@ function checkObligations(db:Database,id:string,now:number){
     throw new ApiError(409,"Pay off or trade in financed vehicles first.");
   if(db.prepare("SELECT 1 FROM home_loans WHERE character_id=? AND remaining>0").get(id))
     throw new ApiError(409,"Pay off or sell the financed home first.");
-  if(db.prepare("SELECT 1 FROM world_bids WHERE character_id=? AND result='pending'").get(id))
+  if(db.prepare("SELECT 1 FROM world_bids WHERE character_id=? AND result='pending'").get(id)||
+     db.prepare("SELECT 1 FROM furniture_bids WHERE character_id=? AND result='pending'").get(id))
     throw new ApiError(409,"Wait for this character’s auction to settle first.");
   if(db.prepare("SELECT 1 FROM house_stock WHERE borrower=?").get(id))
     throw new ApiError(409,"Return borrowed equipment first.");
@@ -42,7 +43,7 @@ function releaseCharacter(db:Database,id:string,now:number){
   const vehicles=db.prepare(`SELECT v.sku, v.monthly_cents AS base, COALESCE(c.damage,0) AS wear
     FROM personal_vehicles v LEFT JOIN vehicle_contracts c
       ON c.character_id=v.character_id AND c.sku=v.sku WHERE v.character_id=?`).all(id);
-  for(const table of ["company_logins","crew_members","home_codes","player_housing","households","street_parking",
+  for(const table of ["company_logins","crew_members","home_codes","player_housing","furniture_merit","households","street_parking",
     "personal_vehicles","pending_character_fees","career_paths","starting_builds","rested_xp","duty_xp",
     "training_rewards","practice_drills","action_progress","action_perks","style_profiles","style_items",
     "queued_gear","character_inventory","skill_unlocks","role_progress","character_attributes"]){

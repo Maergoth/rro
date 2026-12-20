@@ -52,6 +52,7 @@ function restart(db:Database,reg:ContentRegistry,id:string,now:number) {
   db.prepare("DELETE FROM parking_reservations WHERE occupant=?").run("driver:"+id);
   db.prepare("DELETE FROM queued_gear WHERE character_id=?").run(id);
   db.prepare("DELETE FROM player_housing WHERE character_id=?").run(id);
+  db.prepare("DELETE FROM furniture_merit WHERE character_id=?").run(id);
   db.prepare("DELETE FROM households WHERE character_id=?").run(id);
   db.prepare("UPDATE personal_vehicles SET parked_at=NULL WHERE character_id=?").run(id);
   // A solo restart still replaces the entire career. Resetting one worker

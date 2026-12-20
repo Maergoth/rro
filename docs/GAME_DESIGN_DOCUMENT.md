@@ -183,7 +183,7 @@ One scored step qualifies a worker for a [guaranteed shop discount](CAREER.md#sh
 
 **Tip calculation.** The rate uses 75% service and 25% food stars. Each star above one pays five percentage points, rounded and normally capped at 20%. Friends tip 30%. If at least half the worker’s steps were on Server duty, each $1 in tips adds one reward point up to 100. After one hour use average tips per hour worked. Other duties use average step quality.
 
-**Gear and auction.** A spare costs upkeep without stacking a second stat bonus. The [World auction](CAREER.md#shop-and-world-auction) offers two copies of one Epic item globally every eight hours. Off shift, a level 2 or higher character can submit and raise the account’s sealed whole-dollar bid. The minimum is ten times list price. At close, skip unfunded bids, rank by highest amount then earliest submission and charge winners their bids. Legendary pieces come from shift offers.
+**Gear and auction.** A spare costs upkeep without stacking a second stat bonus. The [World auction](CAREER.md#shop-and-world-auction) offers two copies of one Epic work item and two copies of each of four Epic home designs globally every eight hours. Off shift, a level 2 or higher character can submit and raise the account’s sealed whole-dollar bid. The minimum is ten times list price for gear and list price for furniture. Each lot has its own bid. At close, skip unfunded bids, rank by highest amount then earliest submission and charge winners their bids. Legendary gear comes from shift offers. [Legendary furniture](ALPHA_2_CHANGES.md#furniture-and-rewards) is earned through work and delivered directly to storage.
 
 ## 3. Trace one session end to end
 

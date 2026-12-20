@@ -3,7 +3,7 @@ import {homeSnapshot} from "./home-snapshot.js";
 import {characterLook} from "./character-look.js";
 import {newId,transaction} from "./database.js";
 import {streetAddress} from "./district-lots.js";
-import {furnishings,homeFloors,readHomePlan,storageLimit} from "./home-layout.js";
+import {furnishings,furnitureById,homeFloors,readHomePlan,storageLimit} from "./home-layout.js";
 import {changeHousing,ensureResidence,homeModel,housing,rearrangeHome} from "./housing.js";
 import {useWardrobe} from "./home-wardrobe.js";
 import {Parlor} from "./parlor.js";
@@ -119,7 +119,7 @@ function arrival(db:Database,owner:string,width:number,height:number){
   for(const w of plan.walls)if(w.openingType==="solid"&&(w.edge==="east"||w.edge==="south"))
     cuts.add(2*(w.y*width+w.x)+Number(w.edge==="south"));
   for(const obj of plan.objects){
-    const def=furnishings.find(f=>f.id===obj.definitionId)!;
+    const def=furnitureById.get(obj.definitionId)!;
     if(def.carpet)continue;
     for(let x=Math.floor(obj.x);x<obj.x+(obj.rotation%180?def.height:def.width);x++)
       for(let y=Math.floor(obj.y);y<obj.y+(obj.rotation%180?def.width:def.height);y++)
@@ -189,7 +189,7 @@ function updatePose(db:Database,id:string,body:Body,width:number,height:number,f
   if(typeof x!=="number"||!(x>=0&&x<width)||typeof y!=="number"||!(y>=0&&y<height)||typeof yaw!=="number"||!Number.isFinite(yaw))
     throw new ApiError(400,"Stay inside the home.");
   // A hint for nearby viewers only. Never take meshes, outfits or text from peers.
-  const activity=body.activity==="change"||body.activity==="shower"?body.activity:null;
+  const activity=body.activity==="change"||body.activity==="shower"||body.activity==="bath"?body.activity:null;
   db.prepare("UPDATE home_visitors SET x=?,y=?,yaw=?,floor=coalesce(?,floor),expires_at=?,activity=? WHERE character_id=?")
     .run(x,y,Math.atan2(Math.sin(yaw),Math.cos(yaw)),floor??null,now+presenceMs,activity,id);
 }

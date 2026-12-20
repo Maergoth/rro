@@ -2,6 +2,7 @@ extends Control
 ## The world auction opens from the dashboard and shop. Bids are saved independently of
 ## wardrobe changes and never spend the draft's balance at submission.
 const Gear=preload("res://scripts/work_gear.gd")
+const Turntable=preload("res://scripts/home_turntable.gd")
 const UI=preload("res://scripts/atlas_ui.gd")
 const PATH:="/v1/character/world-shop"
 const INK:=Color("103957")
@@ -19,6 +20,11 @@ var role_id: String
 var money: Callable
 var leave: Callable
 var offer: Dictionary={}
+var board:Dictionary={}
+var selected:=""
+var lot_buttons:={}
+var furniture_art
+var turntable
 var panel: Panel
 var page: Control
 var timer: Label
@@ -40,12 +46,12 @@ func setup(client,inventory: Dictionary,duty: String,format_money: Callable,on_c
 	money=format_money
 	leave=on_close
 	UI.block(self,Rect2(0,0,1600,900),Color("082f4eaa"))
-	panel=box(self,Rect2(302,103,996,694),WHITE,42)
+	panel=box(self,Rect2(302,73,996,754),WHITE,42)
 	panel.mouse_filter=MOUSE_FILTER_STOP
 	close=UI.back_button(panel,Rect2(40,28,120,54),close_auction)
 	UI.text(panel,Rect2(182,23,402,64),"World auction",37,INK,860)
 	timer=UI.text(panel,Rect2(606,32,350,47),"Loading…",20,SEA,780,RIGHT)
-	info=UI.text(panel,Rect2(44,603,906,65),"",17,MUTED,650,CENTER)
+	info=UI.text(panel,Rect2(44,663,906,65),"",17,MUTED,650,CENTER)
 	info.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	refresh()
 
@@ -96,12 +102,21 @@ func loaded(ok: bool,result: Dictionary,_code: int) -> void:
 			buy.text="Refresh"
 			entry.editable=true
 		return
+	expires_at=Time.get_ticks_msec()+maxi(0,int(result.endsAt)-int(result.serverTime))
+	refresh_at=Time.get_ticks_msec()+30000
+	board=result
+	refreshed.emit(result)
+	choose_lot(selected)
+
+func choose_lot(slug:String) -> void:
+	if stale or busy or board.is_empty():return
+	var result:Dictionary=board
+	for lot in board.get("furniture",[]):
+		if lot.lotId==slug:result=lot
+	selected=result.get("lotId","")
 	var changed: bool=offer.get("id","")!=result.id or offer.get("bidCents",-1)!=result.bidCents or offer.get("level")!=result.get("level")
 	var prior: String=entry.text if is_instance_valid(entry) and not changed else ""
 	offer=result
-	refreshed.emit(result)
-	expires_at=Time.get_ticks_msec()+maxi(0,int(offer.endsAt)-int(offer.serverTime))
-	refresh_at=Time.get_ticks_msec()+30000
 	if not changed and is_instance_valid(entry) and entry.has_focus():
 		validate(prior)
 		return
@@ -112,20 +127,34 @@ func show_offer(prior: String) -> void:
 		page.hide()
 		page.queue_free()
 	page=Control.new()
-	UI.place(panel,page,Rect2(0,92,996,511))
+	UI.place(panel,page,Rect2(0,152,996,511))
+	lot_buttons.clear()
+	var slugs:=[""]
+	for lot in board.get("furniture",[]):slugs.append(lot.lotId)
+	var space:=920./slugs.size()
+	for index in slugs.size():
+		var slug:String=slugs[index]
+		var caption:="Work gear" if not slug else (slug.capitalize()+"  ·  Home" if slug!="fixtures" else "Home fixtures")
+		var btn:=button(page,Rect2(43+index*space,-57,space-10,45),caption,choose_lot.bind(slug),Color("c4eced") if slug==selected else LIGHT,16)
+		lot_buttons[slug]=btn
+	entry=null
+	buy=null
 	var item: Dictionary=offer.item
 	var purple:=Gear.tint(item)
 	var icon_bg:=box(page,Rect2(43,15,307,305),Color("f0eafb"),28)
-	Gear.icon(icon_bg,item,Rect2(33,17,241,237))
-	UI.text(icon_bg,Rect2(6,249,295,41),"Epic    ·    "+item.edition.slotLabel,19,purple,790,CENTER)
 	Gear._line(page,Rect2(380,9,570,49),item.name,31,purple,850)
-	Gear._line(page,Rect2(381,59,562,39),Gear.bonus(item,offer.roleId)+"     ·     Upkeep "+money.call(offer.monthlyCents)+" / month",19,SEA,760)
-	effects=Gear.effects(page,Rect2(377,108,574,212),item,role_id,wallet)
+	if selected:
+		show_furniture(item,icon_bg)
+	else:
+		Gear.icon(icon_bg,item,Rect2(33,17,241,237))
+		UI.text(icon_bg,Rect2(6,249,295,41),"Epic    ·    "+item.edition.slotLabel,19,purple,790,CENTER)
+		Gear._line(page,Rect2(381,59,562,39),Gear.bonus(item,offer.roleId)+"     ·     Upkeep "+money.call(offer.monthlyCents)+" / month",19,SEA,760)
+		effects=Gear.effects(page,Rect2(377,108,574,212),item,role_id,wallet)
 	UI.text(page,Rect2(44,331,910,40),"Top %d bids win    ·    Bidders worldwide  %d    ·    Minimum %s"%[offer.limit,offer.bidders,money.call(offer.priceCents)],20,INK,780,CENTER)
 	UI.text(page,Rect2(45,372,902,33),"A new item every 8 hours. Winners pay their bid at close. Earlier bids win ties.",17,MUTED,570,CENTER)
 	if offer.level<offer.levelRequired:
 		UI.text(page,Rect2(44,426,910,56),"Bidding unlocks at level %d"%offer.levelRequired,25,INK,820,CENTER)
-		info.text="Earn your second skill point by reaching 100 XP in any skill tree."
+		info.text="Earn a point at 100 XP in a skill tree, then learn a second rank to reach level 2."
 		info.add_theme_color_override("font_color",SEA)
 		return
 	var amount:=maxi(int(offer.bidCents)+100,int(offer.priceCents))
@@ -147,12 +176,30 @@ func show_offer(prior: String) -> void:
 	buy=button(page,Rect2(540,425,411,67),"Place bid",submit,Color("beef69"),22)
 	validate(entry.text)
 
+func show_furniture(item:Dictionary,background:Panel) -> void:
+	if not furniture_art:furniture_art=preload("res://scripts/home_furniture.gd").new()
+	turntable=Turntable.new()
+	UI.place(background,turntable,Rect2(11,9,285,235))
+	turntable.setup(furniture_art,item)
+	button(background,Rect2(20,248,50,40),"‹",turntable.turn.bind(-PI*.25),WHITE,23)
+	UI.text(background,Rect2(75,247,157,41),"Drag to turn",17,INK,720,CENTER)
+	button(background,Rect2(237,248,50,40),"›",turntable.turn.bind(PI*.25),WHITE,23)
+	Gear._line(page,Rect2(381,59,562,39),"Epic   ·   %s   ·   %d × %d tiles"%[item.department,item.width,item.height],19,Gear.tint(item),760)
+	effects=box(page,Rect2(377,108,574,212),LIGHT,22)
+	var group:="Epic fixtures" if selected=="fixtures" else selected.capitalize()+" collection"
+	UI.text(effects,Rect2(21,10,534,41),"%s     ·     %d of %d owned"%[group,offer.collected,offer.setSize],21,INK,820)
+	UI.text(effects,Rect2(21,54,534,36),"+%.1f %s when placed within the bonus limit"%[item.bonus,str(item.stat).capitalize()],17,SEA,740)
+	UI.text(effects,Rect2(21,91,534,33),"Copies owned   %d      ·      Free spaces   %d"%[offer.ownedQuantity,offer.storageFree],17,INK,710)
+	var delivery:=UI.text(effects,Rect2(21,127,532,74),"Auction exclusive. Winners receive one in home storage. Keep a space free and enough cash for each bid.",17,MUTED,610)
+	delivery.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+
 func validate(value: String) -> void:
 	if busy or stale:return
 	var cents:=int(value)*100 if value.is_valid_int() and value.length()<=10 else 0
 	var available:=mini(int(wallet.cashCents),int(offer.cashCents))
 	var problem:=""
 	if offer.purchased or offer.otherCharacter:problem="Another character on this account has already entered."
+	elif offer.get("storageFree",1)<1:problem="Free a space in home storage first."
 	elif offer.limit<1 or offer.ownedQuantity>=999:problem="No more copies available."
 	elif cents<int(offer.priceCents) or cents<=int(offer.bidCents):problem="Enter a higher whole-dollar bid."
 	elif cents>available:problem="Available cash   "+money.call(available)

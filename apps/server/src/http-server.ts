@@ -88,7 +88,7 @@ function bearer(req: IncomingMessage): string {
 import {training,train} from "./training.js";
 import {household,hasPhone} from "./household.js";
 import {phone} from "./phone.js";
-import {changeHousing,housing,housingOptions,housingSummary} from "./housing.js";
+import {changeHousing,furnitureProgress,housing,housingOptions,housingSummary} from "./housing.js";
 import {Parlor} from "./parlor.js";
 import {accessibleHomes,visitDirectory,homeVisit} from "./home-visits.js";
 import {characterLook} from "./character-look.js";
@@ -352,7 +352,8 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
           FROM restaurants r WHERE owner_character_id=? AND status='active'`).all(account.characterId);
         const employment = employmentDetails(db,account.characterId);
         const offers=lootOffers(db,registry,account.characterId);
-        return send(res, 200, { protocol: "rro.v1", account, housing:housingSummary(db,account.characterId), worldShop:worldShop(db,registry,account), lootOffers:offers, loot:offers[0]??null, career:careerStatus(db,account.characterId),opening:ownedRestaurants.length?schedule(db,String(ownedRestaurants[0]!.id)):null,character: characterPayload(db, registry, account), inventory: getInventoryState(db, account), content: registry.content, plots:generatePlots(account.characterId), contentManifest: registry.manifest, world: live.listWorld(), ownedRestaurants, employment,
+        const furnitureRewards=furnitureProgress(db,account.characterId);
+        return send(res, 200, { protocol: "rro.v1", account, furnitureRewards, housing:housingSummary(db,account.characterId), worldShop:worldShop(db,registry,account), lootOffers:offers, loot:offers[0]??null, career:careerStatus(db,account.characterId),opening:ownedRestaurants.length?schedule(db,String(ownedRestaurants[0]!.id)):null,character: characterPayload(db, registry, account), inventory: getInventoryState(db, account), content: registry.content, plots:generatePlots(account.characterId), contentManifest: registry.manifest, world: live.listWorld(), ownedRestaurants, employment,
           housingOptions:housingOptions(db),homeInvites:accessibleHomes(db,account.characterId).filter(h=>h.access==="invite").length,
           lastShiftReport:lastShiftReport(db,account.characterId),
           returnLocation:returnLocation(db,account.characterId),

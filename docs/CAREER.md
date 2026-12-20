@@ -181,13 +181,19 @@ Each character can have one home. Purchases and rent use the shared account bala
 
 **Financing.** Choose **Loan** on a home or building lot to review a 20% down payment and a one-time 8% fee on the amount borrowed. A $5,500 lot costs $1,100 down plus 24 payments of $198, or $5,852 total. The first payment falls at New York midnight next month on the day you bought the property. Shorter months use their last day. **Pay off** clears the remaining balance. The fee stays fixed. A missed payment sells the home, pays the balance, credits any proceeds and stores your furniture.
 
-**Moving.** Pick another listing and review the move in one transaction. The game ends your lease or sells your home for 90% of the purchase price less any loan balance. It tries to return each furnishing to its old position in the new home. Pieces that cannot fit, plus everything you had already stored, stay in **Storage**. On a bare lot, finish floors before unpacking. You can also move out or sell separately. If a move fails, you keep the old home, furniture and keys. **Storage** lets you sell a piece for half its price. **Activity** lists the last twelve transactions.
+**Moving.** Pick another listing and review the move in one transaction. The game ends your lease or sells your home for 90% of the purchase price less any loan balance. It tries to return each furnishing to its old position in the new home. Pieces that cannot fit, plus everything you had already stored, stay in **Storage**. On a bare lot, finish floors before unpacking. You can also move out or sell separately. If a move fails, you keep the old home, furniture and keys. **Storage** lets you sell ordinary and auction furniture for half its list price. Legendary rewards stay with their recipient. **Activity** lists the last twelve transactions.
 
 **Furniture.** Each character can own 200 pieces across the home and storage. Saved furniture adds its listed stat bonus to that character at work, including after logout. A second bed in a studio is decorative. In a cottage the two beds together add 0.8 Stamina. Storing a piece ends its contribution until you place it again. Furniture leaves starting points and learned skill investments unchanged.
 
-**Building.** Renters can furnish and refloor. Owners can also create rooms, move partitions, add interior doors, change finishes and fit exterior windows. Custom Build starts with an unfinished shell. Each new floor tile costs $18 for framing plus the chosen finish. Changing a finished tile costs only the finish. New or altered walls cost the selected material plus $65 for a door or $88 for a window. Check the construction and furniture total before **Save**. **Back** asks before discarding unsaved changes.
+**Building.** Renters can furnish, layer rugs and use the installed switches. Only owners can replace floors, change walls and openings or place switches. Custom Build starts with an unfinished shell. Each new floor tile costs $18 for framing plus the chosen finish. Changing a finished tile costs only the finish. New or altered walls cost the selected material plus $65 for a door or $88 for a window. Check the construction and furniture total before **Save**. **Back** asks before discarding unsaved changes.
 
 **Placement.** Furniture snaps every half tile in both views. Browse room categories to combine matching countertops and sinks. Carpets can sit under furniture. Keep the stairs, front entrance and both sides of every doorway clear, with a walkable path between rooms.
+
+**Lights.** Open **Build → Switches** and click a solid wall to install a switch for free. Click it again to remove it. Outside Build mode, use either switch to turn the matching ceiling lights on or off. All tiles of the same finish on that story share controls, even across doorways. A rug leaves the underlying circuit alone. Click a lamp separately to read at night.
+
+**Collections.** Browse **Sets** to compare matching pieces and **Storage** to place winnings without paying again. [See all eight collections and shift rewards](ALPHA_2_CHANGES.md#furniture-and-rewards).
+
+**Baths and changing.** Click the tap to fill a bath. Click during filling to cancel or once it fills to soak. Move or click to get out and drain it. You stay in first person while soaking. Other players see you seated in the tub. Changing, showering and soaking use a featureless model with privacy bars facing each viewer. Your usual outfit returns on exit.
 
 | In both studios | Controls |
 | --- | --- |
@@ -510,11 +516,13 @@ Staff need an accessible office desk or manager console. Owners can open **Compu
 
 Owners can set a separate shared staff password in **Access** and grant purchasing, equipment or delivery permissions. Share that password privately. Staff must be on duty at the computer. Access expires after 20 minutes. Lock the computer when leaving and rotate the password to revoke access. See the [page guide](design/SHIFT_HANDOFF.md#company-computer).
 
+**Advertising.** On a player-owned restaurant’s computer, open **Advertising**, drag the monthly slider, and review the charge and renewal before saving. The owner can change the budget. An on-duty Manager can view it after unlocking the computer and can edit with **Purchasing** access. A $500 monthly budget improves customer draw by 20%. A full dining room still has to turn its tables. See [how advertising is billed](ECONOMY.md#monthly-advertising).
+
 ### Shop and world auction
 
 Open the local directory from the paper outside your home, a home computer or an owned cellphone. Browse gear by slot, stat or role. Pocket items are in Accessories. Preview the item, then choose **Buy** to add it to **Inventory**. Choose **Equip** or **Unequip**, then **Save gear**. Click the balance for monthly **Upkeep**, including stored items.
 
-**World auction.** Open it from the dashboard or **Shop** while off the clock. Each eight-hour round offers two copies of one purple item worldwide. Rounds end at 05:00, 13:00 and 21:00 UTC. From character level 2, enter one sealed whole-dollar bid per account for at least ten times the catalog price. The same character can raise it. The two highest eligible bids win one copy each. Earlier bids win ties. The wallet stays available until settlement. Winners pay their bids and unfunded bids are skipped. Orange gear comes only from shift offers.
+**World auction.** Open it from the dashboard or **Shop** while off the clock. Every eight hours there are five lots of two copies each. One offers Epic gear. The others rotate through Royale, Glacier, Solstice and individual household fixtures. Rounds end at 05:00, 13:00 and 21:00 UTC. From character level 2, enter one sealed whole-dollar bid per account per lot. Gear opens at ten times its catalog price. Furniture opens at its list price. Drag the preview or use the arrows to inspect a design. Leave room in storage and enough in the wallet for each bid. Gear settles first. The same character can raise it. The two highest eligible bids win one copy each. Earlier bids win ties. The wallet stays available until settlement. Winners pay their bids and unfunded bids are skipped. Orange gear comes only from shift offers.
 
 Use `GET /v1/character/world-shop` for the quote and `POST /v1/character/world-shop` with `{id,bidCents}` to bid. Resubmitting the same bid leaves it unchanged. Check with `node --test tests/world-shop.test.mjs` and a disposable `node tools/three/menu-fixture.mjs --gear --render` run.
 
@@ -755,7 +763,7 @@ Add the combined stat bonus, [limited edition effects](#limited-editions), quali
 
 **Get up.** Press **F** to stand, walk with **WASD** and drag to look. Come back to your table and press **F** to sit down again. The original one-hour dining limit and your remaining portions carry over.
 
-**Play or watch.** Buy a pool table, dartboard or pinball machine through the home or restaurant builder. Walk up and select it. An occupied machine opens in spectator mode. Nine-ball and 301 darts have local pass-and-play. Pinball is single-player. Escape leaves the game or stops watching.
+**Play or watch.** Buy a pool table, dartboard or pinball machine in the home or restaurant builder. Walk up and select it to play or watch. Choose eight-ball or nine-ball at a pool table. Multiplayer Pool resolves shots on the server and replays them for your opponent and spectators. Check the rules and any wager before joining a match. Leaving a live wager can forfeit your stake. Escape also stops watching.
 
 **Cover another station.** With an empty queue, [Preview cover](../artwork/review/career-cover-offer.png) suggests one visible job that has waited at least four seconds. Spills and kitchen backups take priority. Previewing leaves the job available to others. Choose **Start cover** to try to claim it. The full **Cover** list remains available without waiting.
 

@@ -57,6 +57,7 @@ func _process(dt:float) -> void:
 	var pose:={"action":"sync","ownerId":owner_id,"visitId":visit_id,
 		"version":version,"x":pos.x,"y":pos.y,"yaw":builder.view.yaw,"floor":builder.draft.level}
 	builder.closet.share_pose(pose)
+	builder.interactions.share_bath(pose)
 	api.post_json(PATH,pose,synced)
 
 func synced(ok:bool,result:Dictionary,status:int) -> void:

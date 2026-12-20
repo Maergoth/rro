@@ -76,6 +76,8 @@ test("wardrobes keep six persistent hangers each and protect clothing from visit
   assert.equal(seen.activity,"change");
   visit(host,"sync",{...pose,activity:"shower"});
   assert.equal(sync().people.find(p=>p.id===host.id).activity,"shower");
+  visit(host,"sync",{...pose,activity:"bath"});
+  assert.equal(sync().people.find(p=>p.id===host.id).activity,"bath");
   visit(host,"sync",{...pose,activity:"fake"});
   assert.equal(sync().people.find(p=>p.id===host.id).activity,undefined);
   assert.equal(use("unequip","top-1",equipped.draftRevision).appearance.creator.top,0);

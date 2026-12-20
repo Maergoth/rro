@@ -36,7 +36,44 @@ var redo_stack:Array[Dictionary]=[]
 static func split(layout:Dictionary) -> Array:
 	var ground:=layout.duplicate()
 	ground.erase("upperFloors")
-	return [ground]+layout.get("upperFloors",[])
+	var levels:Array=[ground]+layout.get("upperFloors",[])
+	for index in levels.size():
+		if not levels[index].has("switches"):
+			var rows:=default_switches(levels[index],layout.get("stairs",{}),index>0)
+			levels[index]=levels[index].merged({"switches":rows})
+	return levels
+
+# Older layouts omit switches. Choose the same nearest panels and second
+# entry control as the server. An explicit empty array remains empty.
+static func default_switches(storey:Dictionary,stair:Dictionary={},upper:=false) -> Array:
+	if not storey.get("cells",[]) or not storey.get("walls",[]):return []
+	var start:=Vector2i(floori(storey.width*.5),storey.height-1)
+	var cutout:=Rect2i()
+	if stair:
+		cutout=Rect2i(stair.x,stair.y,stair.width,stair.height-1)
+		if upper:start=Vector2i(stair.x,cutout.end.y)
+	var entrance:String=storey.cells[start.y*int(storey.width)+start.x].surfaceId
+	var nearest:={}
+	var distances:={}
+	var farthest:Dictionary={}
+	var longest:=-1
+	for wall in storey.walls:
+		if wall.openingType!="solid":continue
+		var tile:=Vector2i(wall.x,wall.y)
+		if cutout.has_point(tile):continue
+		var finish:String=storey.cells[tile.y*int(storey.width)+tile.x].surfaceId
+		var delta:Vector2i=(tile-start)*2+SIDES[EDGES.find(wall.edge)]
+		var distance:=delta.length_squared()
+		var pos:={"x":wall.x,"y":wall.y,"edge":wall.edge}
+		if distance<distances.get(finish,INF):
+			distances[finish]=distance
+			nearest[finish]=pos
+		if finish==entrance and distance>=longest:
+			longest=distance
+			farthest=pos
+	var rows:=nearest.values()
+	if farthest and farthest!=nearest[entrance]:rows.append(farthest)
+	return rows
 
 static func pieces(plans:Array) -> Array:
 	var result:=[]
@@ -53,7 +90,7 @@ func setup(data:Dictionary) -> void:
 	old_floors=split(data.home.layout)
 	old_walls.clear()
 	for storey in old_floors:old_walls.append(index_walls(storey.walls))
-	floors=split(data.home.layout.duplicate(true))
+	floors=old_floors.duplicate(true)
 	select_level(level)
 	limit=Rect2i(0,0,plan.width,plan.height)
 	stairwell=Rect2i()
@@ -116,7 +153,7 @@ func wall_price(index:int,rows:Array) -> int:
 # Quote the final draft, including credit for replacing an unsaved stroke.
 # A demolition can cancel pending work, never refund an already saved wall.
 func preview_bill(tool:String,finish:String,stroke:Dictionary) -> int:
-	if not rates or not stroke:return costs
+	if not rates or not stroke or tool=="switch" or state.home.tenure!="own":return costs
 	var key:=[tool,finish,level,stroke.get("area"),stroke.get("a"),stroke.get("b")]
 	if key==preview_key:return preview_cents
 	preview_key=key
@@ -130,7 +167,7 @@ func preview_bill(tool:String,finish:String,stroke:Dictionary) -> int:
 	return preview_cents
 
 func dirty() -> bool:
-	return floors!=split(state.home.layout)
+	return floors!=old_floors
 
 func payload() -> Dictionary:
 	var layout:Dictionary=floors[0].duplicate()
@@ -150,7 +187,7 @@ func merge_saved(latest:Dictionary) -> bool:
 	if not dirty():
 		setup(latest)
 		return true
-	var prior:=split(state.home.layout)
+	var prior:=old_floors
 	var remote:=split(latest.home.layout)
 	if remote.size()!=prior.size():return false
 	var merged:=[]
@@ -178,6 +215,9 @@ func merge_saved(latest:Dictionary) -> bool:
 
 func merge_floor(current:Dictionary,prior:Dictionary,remote:Dictionary) -> Dictionary:
 	if prior.cells!=remote.cells or prior.walls!=remote.walls:return {}
+	if prior.switches!=remote.switches:
+		if current.walls!=prior.walls or (current.switches!=prior.switches and current.switches!=remote.switches):return {}
+		current=current.merged({"switches":remote.switches},true)
 	var local:=keyed(current.objects)
 	var original:=keyed(prior.objects)
 	var proposed:=keyed(remote.objects)
@@ -190,6 +230,7 @@ func merge_floor(current:Dictionary,prior:Dictionary,remote:Dictionary) -> Dicti
 	return current.merged({"objects":local.values()},true)
 
 func commit(key:String,rows:Array,transferred_id:="") -> void:
+	if key!="objects" and state.home.tenure!="own":return
 	if plan[key]==rows:return
 	# A stroke replaces one array. Immutable tile and segment records let
 	# even a large repaint share the untouched arrays with its undo history.
@@ -199,6 +240,13 @@ func commit(key:String,rows:Array,transferred_id:="") -> void:
 	floors=floors.duplicate()
 	floors[level]=plan.duplicate()
 	floors[level][key]=rows
+	if key=="walls":
+		# Demolishing the host or cutting a window removes its switch in
+		# the same history step. Repainting the panel preserves the fitting.
+		var hosts:=index_walls(rows)
+		floors[level].switches=plan.switches.filter(func(item):
+			var wall:Dictionary=hosts.get(wall_key(item),{})
+			return wall.get("openingType")=="solid")
 	if transferred_id:
 		for index in floors.size():
 			if index==level:continue
@@ -251,6 +299,8 @@ func on_other_floor(id:String) -> bool:
 	return false
 
 func purchase_issue(id:String,from_storage:bool) -> String:
+	if not from_storage and catalog[id].get("auctionOnly",false):return "World auction exclusive. Win a piece and place it from Storage."
+	if not from_storage and catalog[id].get("rewardOnly",false):return "Earn a Legendary piece every 3 qualifying work hours. Place it from Storage."
 	if placed>=state.home.objectLimit:return "Home limit reached. Store a piece first."
 	if not from_storage:
 		if owned.size()+purchases>=state.storageLimit:return "Inventory full. Sell a stored piece first."
@@ -300,12 +350,47 @@ static func finished(tile:Dictionary,finish:String) -> Dictionary:
 	return painted
 
 func repaint(area:Rect2i,finish:String) -> void:
+	if state.home.tenure!="own":return
 	var rows:Array=plan.cells.duplicate()
 	for i in rows.size():
 		var cell:Dictionary=rows[i]
 		if area.has_point(Vector2i(cell.x,cell.y)):
 			rows[i]=finished(cell,finish)
 	commit("cells",rows)
+
+func switch_stroke(point:Vector2,existing:Array) -> Dictionary:
+	var result:={"a":point,"b":point,"wall":{},"rows":existing,"issue":"","removing":false}
+	if state.home.tenure!="own":
+		result.issue="Only owners can change light switches."
+		return result
+	# Only mounted edges participate in snapping, so a nearby empty grid
+	# line cannot hide a partition. Match the canonical side used by walls.
+	var best:=.53*.53
+	for wall in plan.walls:
+		var start:=Vector2(wall.x+int(wall.edge=="east"),wall.y+int(wall.edge=="south"))
+		var end:=start+(Vector2.DOWN if wall.edge in ["east","west"] else Vector2.RIGHT)
+		var distance:=point.distance_squared_to(Geometry2D.get_closest_point_to_segment(point,start,end))
+		if distance>=best:continue
+		best=distance
+		result.a=start
+		result.b=end
+		result.wall=wall
+	var wall:Dictionary=result.wall
+	if wall.get("openingType")!="solid":
+		result.issue="Choose a solid wall for the switch."
+		return result
+	if steps.has_point(Vector2i(wall.x,wall.y)):
+		result.issue="Keep light switches out of the stairwell."
+		return result
+	var key:=wall_key(wall)
+	result.rows=existing.duplicate()
+	for i in existing.size():
+		if wall_key(existing[i])==key:
+			result.removing=true
+			result.rows.remove_at(i)
+			return result
+	result.rows.append({"x":wall.x,"y":wall.y,"edge":wall.edge})
+	return result
 
 # Walls always anchor to the tile north or west of the shared grid line.
 # A door replaces the panel at that edge. Clearing never removes the shell.

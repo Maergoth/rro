@@ -23,7 +23,7 @@ func shot(key: String) -> void:
 		quit(1)
 
 func home() -> bool:
-	return is_instance_valid(game.career_view) and game.career_view.controls.has("Gear")
+	return is_instance_valid(game.career_view) and game.career_view.controls.has("auction")
 
 func editor() -> bool:
 	return is_instance_valid(game.current_editor) and is_instance_valid(game.current_editor.guide.loadout)
@@ -95,6 +95,9 @@ func run() -> void:
 	game.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	game.title_screen.play.pressed.emit()
 	if not await ready_for(func():return is_instance_valid(game.roster),"roster"):return
+	# Exercise the off-duty dashboard used on returning from the equipment
+	# shop. The first login otherwise resumes the 3D home.
+	game.entering_career=false
 	game.roster.resume.pressed.emit()
 	if not await ready_for(home,"home"):return
 	if OS.get_environment("RRO_TEST_PREVIEW")=="1":
@@ -155,9 +158,25 @@ func run() -> void:
 	assert(preview.offer.item.id==first and preview.offer.limit==2 and preview.offer.level>=2)
 	assert(is_instance_valid(preview.entry) and is_instance_valid(preview.buy))
 	await shot("dashboard-bid")
+	for lot in ["fixtures","glacier","solstice","royale"]:
+		preview.lot_buttons[lot].pressed.emit()
+		assert(preview.selected==lot and preview.offer.item.auctionOnly and preview.offer.item.rarity=="purple")
+		assert(preview.offer.item.collection==("" if lot=="fixtures" else lot))
+		var angle:float=preview.turntable.angle
+		preview.turntable.turn(.3)
+		assert(not is_equal_approx(angle,preview.turntable.angle) and preview.turntable.bounds.has_volume())
+	var furniture_bid:=int(preview.offer.priceCents)+100
+	preview.entry.text=str(floori(furniture_bid/100.))
+	preview.entry.text_changed.emit(preview.entry.text)
+	assert(not preview.buy.disabled)
+	preview.buy.pressed.emit()
+	if not await ready_for(func():return not preview.busy and preview.offer.bidCents==furniture_bid,"furniture bid"):return
+	assert(preview.selected=="royale" and preview.offer.bidders==1)
+	preview.lot_buttons[""].pressed.emit()
+	assert(preview.offer.item.id==first and not preview.offer.bidCents)
 	preview.close.pressed.emit()
 	assert(not is_instance_valid(dashboard.sheet))
-	game.career_view.controls.Shop.pressed.emit()
+	game.open_work_shop()
 	if not await ready_for(editor,"shop"):return
 	store=game.current_editor.guide.loadout
 	var legendary_id:=OS.get_environment("RRO_TEST_LEGENDARY")

@@ -6,6 +6,8 @@ import {Parlor} from "../dist/server/parlor.js";
 import {holdStakes,recoverStakes,settleStakes} from "../dist/server/parlor-stakes.js";
 import {LiveService} from "../dist/server/live-service.js";
 import {authenticateSession} from "../dist/server/auth.js";
+import {furnishings,games} from "../dist/server/home-layout.js";
+import {changeHousing} from "../dist/server/housing.js";
 
 function fixture(t){
   const {db,host,guest,visit,saved,addGuest}=parlorFixture();
@@ -350,6 +352,33 @@ test("requests, disconnected peers and stalled turns expire on cabinet traffic a
   for(let i=0;i<2;i++){newPlayer("sync",{},4000);a()}
   assert.equal(newPlayer().match,undefined);
   assert.equal(a().watching,false);
+});
+
+test("every home arcade design opens its own game and refuses a different game on the same piece",t=>{
+  const variants=games.map(game=>furnishings.filter(def=>def.family==="arcade"&&def.category===game.id));
+  for(const group of variants)assert.equal(group.length,4);
+  for(let i=0;i<4;i++){
+    const {db,visit,saved,host,guest}=parlorFixture();
+    t.after(()=>db.close());
+    const layout=saved.home.layout;
+    layout.objects=layout.objects.map((piece,j)=>({...piece,id:"new-variant-"+j,definitionId:variants[j][i].id}));
+    const updated=changeHousing(db,host.id,{action:"save",version:saved.version,regionId:"us-mid-atlantic",layout});
+    const game=new Parlor(db);
+    const players=[host,guest].map(who=>({who,visitId:visit(who,"enter").visitId}));
+    for(const [j,piece] of updated.home.layout.objects.entries()){
+      const sku=games[j].id;
+      assert.equal(variants[j][i].action,sku);
+      for(const [seat,{who,visitId}] of players.entries()){
+        visit(who,"sync",{visitId,x:piece.x+1,y:3.5,yaw:0,floor:0,version:updated.version});
+        const open=id=>game.update(who.id,who.sessionId,{action:"open",visitId,objectId:piece.id,sku:id});
+        assert.ok(open(games[(j+1)%games.length].id).ended);
+        assert.ok(open(piece.definitionId).ended);
+        const result=open(sku);
+        assert.ok(result.lease);
+        assert.equal(result.watching,seat===1);
+      }
+    }
+  }
 });
 
 test("only current, nearby visits on the same floor can play a placed cabinet",t=>{

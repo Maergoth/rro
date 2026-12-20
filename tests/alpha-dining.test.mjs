@@ -298,7 +298,8 @@ test("Full tablet dinner splits one shared salad and one extra drink across a di
   // Pin the guests' requests before the greeting. Everything they receive,
   // including the extra drink and shared plate, must come through the kitchen.
   db.prepare("UPDATE parties SET traits_json='[]' WHERE id=?").run(p);
-  db.prepare(`UPDATE party_orders SET guest_voice=json_set(guest_voice,'$.plan.starter','garden',
+  // A random topping such as a 25-cent cherry also carries over to the refill.
+  db.prepare(`UPDATE party_orders SET guest_voice=json_set(json_remove(guest_voice,'$.npcChoice'),'$.plan.starter','garden',
     '$.plan.dessert','cake','$.plan.after','soda','$.plan.refill','','$.positions.starter',1,
     '$.positions.refill',0,'$.positions.dessert',1,'$.plan.pace.dessertMs',0) WHERE party_id=?`).run(p);
   r.coworker(p,"host-busser-arrival-dialogue");
@@ -378,7 +379,9 @@ test("Full tablet dinner splits one shared salad and one extra drink across a di
   assert.equal(original.ready,true);
   assert.equal(original.lines.length,7);
   assert.deepEqual(original.lines.filter(l=>l.shared).map(l=>l.totalCents),[551]);
-  assert.deepEqual(original.lines.filter(l=>l.label==="Plain soda").map(l=>l.seat).sort(),[1,1,2]);
+  const sodas=original.lines.filter(l=>l.label==="Plain soda");
+  assert.deepEqual(sodas.map(l=>l.seat).sort(),[1,1,2]);
+  assert.deepEqual(sodas.map(l=>l.totalCents),[267,267,267]);
   // Each cover is $26.46. Seat one pays the extra cent on the split salad.
   assert.equal(original.coverCents,5292);
   assert.deepEqual(original.seatCents,[3456,3988]);

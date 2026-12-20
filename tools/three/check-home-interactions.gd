@@ -1,5 +1,7 @@
 extends "check-home-builder.gd"
 const Wash=preload("res://scripts/home_laundry.gd")
+const Water=preload("res://scripts/home_water.gd")
+const Bath=preload("res://scripts/home_bath.gd")
 var notepad:=false
 func open_notes() -> void:notepad=true
 
@@ -109,6 +111,261 @@ func water_check(b:Builder,item:Dictionary) -> void:
 		check(not model.has_node("InUse"),"Running water did not turn off")
 	cam.transform=prior
 
+# Probe the actual mesh. A solid lid over a sink, or an ornament higher than
+# the table surface, can leave a valid interaction floating in mid-air.
+func hit_distance(faces:PackedVector3Array,from:Vector3,direction:Vector3) -> float:
+	var nearest:=INF
+	for i in range(0,faces.size(),3):
+		var hit:Variant=Geometry3D.ray_intersects_triangle(from,direction,faces[i],faces[i+1],faces[i+2])
+		if hit!=null:nearest=minf(nearest,from.distance_to(hit))
+	return nearest
+
+func appliance_cycle(b:Builder,model:MeshInstance3D,faces:PackedVector3Array) -> bool:
+	var cycle:=model.get_node_or_null("InUse/Cycle") as Wash
+	var glass:=model.get_node_or_null("Glass") as MeshInstance3D
+	var towels:=model.get_node_or_null("Towels") as MeshInstance3D
+	if not cycle or not glass or not towels or towels.visible or not glass.material_override:return false
+	for surface in [cycle.panel.position,glass.position]:
+		if hit_distance(faces,surface+Vector3.BACK*.3,Vector3.FORWARD)<.301:return false
+	cycle._process(3.)
+	press(b,KEY_F)
+	if not cycle.paused or b.action_hint!="Resume wash":return false
+	press(b,KEY_E)
+	if cycle.paused:return false
+	cycle._process(18.)
+	if b.action_hint!="Collect laundry":return false
+	press(b,KEY_F)
+	return not model.has_node("InUse") and towels.visible and not glass.material_override
+
+func use_design(b:Builder,item:Dictionary,model:MeshInstance3D,faces:PackedVector3Array) -> bool:
+	var use:=b.interactions
+	var view:=b.view
+	var key:String=item.definitionId
+	var def:Dictionary=b.draft.catalog[key]
+	# Stand on the local +Z side. The real crosshair and both action
+	# keys must still work after turning a model on the half-tile grid.
+	var depth:=float(def.height)*.25+.58
+	var eye:=model.to_global(Vector3(0,1.31,depth))
+	view.motion.position=Vector2(eye.x,eye.z)*2.
+	view.yaw=model.rotation.y
+	view.pitch=atan2(float(model.get_meta("top"))*.45-eye.y,depth)
+	view.eye_camera()
+	b.aim()
+	var hint:=b.action_hint
+	if use.current.get("id")!=item.id or hint.is_empty():return false
+	var original:=model.mesh
+	var recipe:=use.recipe
+	var ambient:=view.lens.environment.ambient_light_energy
+	use.herbs=false
+	use.eggs=false
+	if def.action=="range":
+		press(b,KEY_E)
+		if model.has_node("InUse") or not b.notice.begins_with("Get ingredients"):return false
+		use.take_ingredients()
+	if def.action=="desk":notepad=false
+	if def.action=="tv":use.pantry={"recipes":[{"name":"Omelet"}]}
+	press(b,KEY_E)
+	var effect:=model.get_node_or_null("InUse") as Node3D
+	match def.action:
+		"bed","sofa","armchair","chair":
+			var local:=model.to_local(view.lens.global_position)
+			check(use.seated==item.id and b.action_hint.begins_with("Stand up"),"Missing seated state on "+key)
+			check(is_zero_approx(local.x) and absf(local.z)<depth-.58 and local.y>.6 and local.y<1.31,"Eye outside "+key)
+			if def.action=="bed" or model.has_meta("eye_height"):
+				var mount:=Vector3(0,model.get_meta("eye_height",0.),model.get_meta("eye_z",0.))
+				check(local.is_equal_approx(mount),"Incorrect camera mount on "+key)
+			check(view.seated_eye==view.lens.position,"Camera missed seated mount on "+key)
+		"rug":
+			check(model.get_meta("reverse",false) and model.mesh!=original,"Missing reverse weave on "+key)
+			check(hash(model.mesh.surface_get_arrays(0))!=hash(original.surface_get_arrays(0)),"Identical carpet faces on "+key)
+		"plants":return use.herbs and b.notice.begins_with("Picked")
+		"bookcase":return use.recipe==recipe+1 and b.notice==use.RECIPES[recipe%use.RECIPES.size()]
+		"floor-lamp","nightstand":
+			if not effect or effect.get_child_count()!=1:return false
+			var bulb:=effect.get_child(0) as OmniLight3D
+			if not bulb or not model.has_meta("light_point") or not model.has_meta("light_tint"):return false
+			check(bulb.position==model.get_meta("light_point") and model.get_aabb().has_point(bulb.position),"Misplaced bulb on "+key)
+			check(bulb.light_color==model.get_meta("light_tint") and bulb.light_energy>0.,"Unlit lamp on "+key)
+			var index:=view.ray_lights.find(bulb)*view.hardware.Effect.LIGHT_FLOATS
+			check(view.lens.environment.ambient_light_energy>ambient and index>=0,"Missing ambient contribution on "+key)
+			check(view.hardware.collect_lights(view) and index>=0 and view.hardware.lamps[index+7]==-1.,"Missing omnidirectional lighting on "+key)
+			press(b,KEY_F)
+			return not model.has_node("InUse") and not view.ray_lights.has(bulb) and \
+				is_equal_approx(view.lens.environment.ambient_light_energy,ambient) and view.hardware.collect_lights(view)
+		"sink":
+			if not effect or effect.get_child_count()!=2 or b.action_hint!="Stop tap":return false
+			var nozzle:=Water.TAP-Vector3.UP*.001
+			check(absf(hit_distance(faces,nozzle,Vector3.UP)-.001)<.0001,"Disconnected nozzle on "+key)
+			check(absf(nozzle.y-hit_distance(faces,nozzle,Vector3.DOWN)-.737)<.002,"Blocked drain on "+key)
+		"coffee-table","table-two":
+			if not effect or effect.get_child_count()!=1 or not effect.get_child(0) is MeshInstance3D:return false
+			check(b.action_hint==("Finish coffee" if def.action=="coffee-table" else "Clear the table"),"Missing clear prompt on "+key)
+			for x in [-.25,.001,.208]:
+				var at:=effect.position+Vector3(x,.05,.003)
+				check(absf(hit_distance(faces,at,Vector3.DOWN)-.051)<.004,"Unsupported place setting on "+key)
+		"range":
+			if not effect or use.plating!=effect or use.eggs or effect.get_meta("meal","")!="omelet":return false
+			# Four supports must meet the bottom of the served skillet.
+			for i in 4:
+				var at:=effect.position+Vector3.RIGHT.rotated(Vector3.UP,PI*.5*i)*.112+Vector3.UP*.05
+				check(absf(hit_distance(faces,at,Vector3.DOWN)-.053)<.004,"Skillet missed burner on "+key)
+			press(b,KEY_F)
+			check(use.meal=="omelet" and not model.has_node("InUse"),"Cannot pick up food on "+key)
+			use.meal=""
+			use.cooked={}
+			return true
+		"fridge":
+			use.pantry={"recipes":[{"name":"Omelet"},{"name":"French toast"}]}
+			use.choice=0
+			use.scroll(1)
+			check(use.choice==1 and b.action_hint.contains("French toast"),"Recipe browsing failed on "+key)
+			use.choice=0
+			use.pantry={}
+			return use.eggs
+		"washer":return appliance_cycle(b,model,faces)
+		"desk":
+			b.capture()
+			return notepad and b.looking
+		"wardrobe","dresser":
+			if not effect or not model.has_meta("motion"):return false
+			(model.get_meta("motion") as Tween).custom_step(.55)
+			if def.action=="wardrobe":
+				check(model.get_node("Hinge1").rotation.y>1.4 and effect.get_child_count()>0,"Cannot open "+key)
+			else:check(model.get_node("Drawer").position.z>.31,"Drawer stuck in "+key)
+		"tv":
+			var screen:=model.get_node_or_null("InUse/Screen") as MeshInstance3D
+			if not screen or not model.has_meta("screen_center") or not model.has_meta("screen_scale"):return false
+			check(screen.position==model.get_meta("screen_center") and is_equal_approx(screen.scale.x,model.get_meta("screen_scale")),"Wrong display mount on "+key)
+			var channel:int=screen.get("station")
+			use.scroll(1)
+			check(screen.get("station")!=channel,"Channel change failed on "+key)
+			use.pantry={}
+		"toilet":
+			var pool:=model.get_node_or_null("Pool") as MeshInstance3D
+			if not pool or not effect or not pool.material_override:return false
+			var flush:=get_processed_tweens().back() as Tween
+			flush.custom_step(.85)
+			if pool.position.y<=Water.LEVEL:return false
+			flush.custom_step(Water.FLUSH_TIME)
+			return not pool.material_override and is_equal_approx(pool.position.y,Water.LEVEL)
+		"shower":
+			if not effect or effect.get_child_count()!=2 or b.action_hint!="Stop shower":return false
+		"bath":
+			var bath:=effect as Bath
+			if not bath or not bath.pool.mesh or not b.action_hint.contains("Click to drain"):return false
+			var start:=bath.pool.position.y
+			bath.animation.custom_step(1.)
+			if bath.pool.position.y<=start or bath.full or not bath.tap.visible:return false
+			press(b,KEY_F)
+			if not bath.draining or bath.tap.visible or not b.action_hint.begins_with("Draining"):return false
+			bath.animation.custom_step(2.)
+			if model.has_node("InUse") or b.action_hint!=hint:return false
+			press(b,KEY_E)
+			bath=model.get_node("InUse")
+			bath.animation.custom_step(4.2)
+			if not bath.full or bath.tap.visible or b.action_hint!="Soak in bath":return false
+			press(b,KEY_F)
+			if use.seated!=item.id or not b.action_hint.begins_with("Step out"):return false
+			var local:=model.to_local(view.lens.global_position)
+			check(local.x<0. and local.y>bath.pool.position.y and absf(local.z)<.02,"Bath camera outside "+key)
+			var peer:={"id":"visitor","displayName":"Ari","appearance":{}}
+			use.share_bath(peer)
+			check(peer.get("activity")=="bath","Soaking is visible to other players")
+			press(b,KEY_E)
+			if use.seated or not bath.draining:return false
+			bath.animation.custom_step(3.)
+			view.occupants([peer],"me")
+			check(view.occupied_baths.has(item.id) and view.actors.has("visitor"),"Find the matching bath for "+key)
+			if view.actors.has("visitor"):
+				var seen:Dictionary=view.actors.visitor
+				seen.private_pose.animate(view.lens,.1)
+				check(seen.private_pose.seat.y>0 and seen.actor.rig.has_node("Mannequin"),"Seated visitor for "+key)
+			peer.x=-1.
+			view.occupants([peer],"me")
+			check(not view.occupied_baths and not view.actors.has("visitor"),"Retire stale bath pose for "+key)
+			return not model.has_node("InUse") and b.action_hint==hint and view.lens.global_position.is_equal_approx(eye)
+		"pool-table","dart-board","pinball":
+			return hint.begins_with("Play or watch") and b.notice.contains("home visit")
+		_:return false
+	press(b,KEY_F)
+	if def.action in ["wardrobe","dresser"]:
+		(model.get_meta("motion") as Tween).custom_step(.55)
+		if def.action=="dresser" and not is_zero_approx(model.get_node("Drawer").position.z):return false
+		if def.action=="wardrobe" and not is_zero_approx(model.get_node("Hinge1").rotation.y):return false
+	return not use.seated and view.lens.global_position.is_equal_approx(eye) and \
+		not model.has_node("InUse") and model.mesh==original and b.action_hint==hint
+
+func collection_check(b:Builder) -> int:
+	# The estate can only hold 80 items. Rotate one owned piece at a time
+	# through the same empty room and undo each move back to storage.
+	var data:=fixture("estate")
+	var designs:Array=data.furniture.filter(func(def):return not def.get("family","").is_empty())
+	var groups:={}
+	var draft:=b.draft
+	for def in designs:
+		var exclusive:bool=def.rarity in ["purple","orange"]
+		check(def.auctionOnly==(def.rarity=="purple") and def.rewardOnly==(def.rarity=="orange"),"Incorrect source for "+def.id)
+		if def.collection:check(exclusive==(def.collection in ["royale","glacier","solstice"]),"Wrong set grade on "+def.id)
+		check(b.catalog.cards.has(def.id) and b.catalog.cards[def.id].disabled==exclusive,"Catalog availability on "+def.id)
+		check(draft.purchase_issue(def.id,false).is_empty()!=exclusive,"Direct purchase rule for "+def.id)
+		var base:Dictionary=draft.catalog.get("rug" if def.carpet else def.category,def)
+		var stat_ok:bool=def.stat in ["luck","charisma","stamina"] if def.carpet else def.stat==base.stat
+		check(stat_ok and def.bonus==base.bonus and def.action==b.interactions.activity(base.id),"Inconsistent category on "+def.id)
+		if def.collection:groups[def.collection]=groups.get(def.collection,0)+1
+	check(groups=={"harbor":10,"orchard":10,"foundry":10,"sakura":10,"metro":10,
+		"royale":10,"solstice":10,"glacier":10},"Incomplete collections. Refresh the housing fixtures.")
+	var grades:={}
+	for def in data.furniture:
+		if def.category=="range":grades[def.rarity]=grades.get(def.rarity,0)+1
+	check(grades=={"green":5,"blue":5,"purple":3,"orange":1},"Stove tiers are incomplete")
+	var base_boxes:=0
+	var geometry:={}
+	for i in designs.size():
+		if i%100==0:
+			# Keep each batch within the real home inventory limit.
+			data.inventory.clear()
+			for row in designs.slice(i,i+100):
+				data.inventory.append({"id":"owned-"+row.id,"definitionId":row.id})
+			draft.setup(data)
+			b.view.refresh()
+			b.catalog.switch("Storage")
+			base_boxes=draft.collision().boxes.size()
+		var def:Dictionary=designs[i]
+		var key:String=def.id
+		check(b.catalog.cards.has(key) and not b.catalog.cards[key].disabled,"Missing stored piece "+key)
+		var item:=draft.candidate(key,"owned-"+key)
+		item.rotation=90*(i%4)
+		item.x=3.5
+		item.y=2.5
+		check(draft.placement_issue(item).is_empty(),"Cannot place owned "+key)
+		b.view.hold(item)
+		var preview:=(b.view.ghost as MeshInstance3D).mesh
+		b.view.clear_ghost()
+		draft.move(item)
+		b.view.refresh()
+		var model:=b.view.furnishings.get_node_or_null(item.id) as MeshInstance3D
+		check(model and model.is_visible_in_tree() and model.mesh and model.mesh==preview,"Missing or inconsistent preview for "+key)
+		if model and model.mesh:
+			var faces:=model.mesh.get_faces()
+			var signature:=[hash(faces)]
+			for child in model.get_children():
+				if child is MeshInstance3D:signature.append(hash(child.mesh.get_faces()))
+			var shape:=hash(signature)
+			check(not geometry.has(shape),"Duplicate geometry for %s and %s"%[key,geometry.get(shape,"")])
+			geometry[shape]=key
+			check(model.mesh.get_surface_count()==1 and faces.size()>0,"Missing or unbatched mesh for "+key)
+			var box:=model.transform*model.get_aabb()
+			var target:AABB=b.view.targets[item.id]
+			check(box.is_finite() and target.grow(.012).encloses(box) and absf(box.position.y)<.012,"Outside footprint or off floor for %s %s"%[key,box])
+			check(box.size.x>.1 and box.size.z>.1 and box.size.y>(.001 if def.carpet else .1) and box.end.y<b.view.WALL_HEIGHT,"Invalid dimensions for "+key)
+			check(b.view.motion.map.boxes.size()==base_boxes+int(not def.carpet),"Wrong walking collision on "+key)
+			check(use_design(b,item,model,faces),"Interaction or reset failed for "+key)
+		draft.history(false)
+		check(not draft.dirty() and draft.costs==0 and draft.stored.has(item.id),"Storage or cost changed for "+key)
+	b.view.refresh()
+	check(geometry.size()==designs.size(),"Missing designs from the geometry check")
+	return geometry.size()
+
 func run() -> void:
 	root.unfocusable=true
 	root.content_scale_size=Vector2i(1600,900)
@@ -118,8 +375,10 @@ func run() -> void:
 	var data:=fixture("estate")
 	var objects:Array=data.home.layout.objects
 	objects.clear()
-	for i in data.furniture.size():
-		var key:String=data.furniture[i].id
+	for def in data.furniture:
+		if def.get("family",""):continue
+		var i:=objects.size()
+		var key:String=def.id
 		objects.append({"id":"item-"+key,"definitionId":key,"rotation":0,"x":(i%6)*3,"y":floori(i/6.)*3})
 	b.setup(self,data,false)
 	await process_frame
@@ -189,6 +448,10 @@ func run() -> void:
 	check(notepad and use.dishes.get("item-table-two")=="herb omelet","Notes and breakfast")
 	check(not b.draft.dirty() and not b.draft.costs,"Interaction changed layout or budget")
 	b.capture()
+	if DisplayServer.get_name()=="headless":
+		var designs:=collection_check(b)
+		check(designs>=199,"Refresh the housing fixtures to include all new furniture models")
+		if not errors:print("Passed all %d collection and standalone furniture checks."%designs)
 	use.aim({"id":"parent-0","kind":"parent","name":"Mom"},b.pointer)
 	use.use()
 	check(b.notice.begins_with("Mom"),"Parent dialogue")

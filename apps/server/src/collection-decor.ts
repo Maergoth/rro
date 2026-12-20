@@ -1,0 +1,37 @@
+export const decor = [
+  ["harbor-runner","Harbor fish runner",2,5,115,"luck",0.1,"Carpets","carpet","rug","harbor"],
+  ["orchard-weave","Orchard apple rug",4,3,130,"charisma",0.1,"Carpets","carpet","rug","orchard"],
+  ["metro-rug","Metro skyline rug",4,4,150,"charisma",0.1,"Carpets","carpet","rug","metro"],
+  ["foundry-runner","Foundry gear runner",2,4,105,"stamina",0.1,"Carpets","carpet","rug","foundry"],
+  ["sakura-round","Sakura blossom rug",3,3,145,"luck",0.1,"Carpets","carpet","rug","sakura"],
+  ["royale-carpet","Royale fan carpet",5,4,210,"charisma",0.1,"Carpets","carpet","rug","royale"],
+  ["glacier-weave","Glacier peak rug",5,3,190,"stamina",0.1,"Carpets","carpet","rug","glacier"],
+  ["solstice-round","Solstice sun rug",4,4,195,"luck",0.1,"Carpets","carpet","rug","solstice"],
+
+  ["harbor-beacon","Harbor beacon lamp",1,1,115,"dexterity",0.1,"Lighting","floor-lamp","floor-lamp","harbor"],
+  ["orchard-lamp","Orchard lamp stand",1,1,105,"dexterity",0.1,"Lighting","floor-lamp","floor-lamp","orchard"],
+  ["metro-tulip","Metro tulip lamp",1,1,98,"dexterity",0.1,"Lighting","floor-lamp","floor-lamp","metro"],
+  ["foundry-tripod","Foundry spotlight",1,1,95,"dexterity",0.1,"Lighting","floor-lamp","floor-lamp","foundry"],
+  ["sakura-lantern","Sakura shoji lamp",1,1,88,"dexterity",0.1,"Lighting","floor-lamp","floor-lamp","sakura"],
+  ["royale-arc","Royale arc lamp",2,1,160,"dexterity",0.1,"Lighting","floor-lamp","floor-lamp","royale"],
+  ["glacier-crystal","Glacier prism lamp",1,1,135,"dexterity",0.1,"Lighting","floor-lamp","floor-lamp","glacier"],
+  ["solstice-sundial","Solstice lamp tower",1,1,145,"dexterity",0.1,"Lighting","floor-lamp","floor-lamp","solstice"],
+
+  ["orchard-mint","Orchard mint crate",2,1,82,"luck",0.1,"Garden","plants","plants","orchard"],
+  ["foundry-sage","Foundry sage cart",3,1,135,"luck",0.1,"Garden","plants","plants","foundry"],
+  ["sakura-trellis","Sakura tea trellis",2,1,120,"luck",0.1,"Garden","plants","plants","sakura"],
+  ["solstice-chives","Solstice chive pot",2,2,155,"luck",0.1,"Garden","plants","plants","solstice"],
+  ["basil-pedestal","Basil pedestal",1,1,78,"luck",0.1,"Garden","plants","plants",""],
+  ["thyme-barrel","Thyme barrel",1,1,85,"luck",0.1,"Garden","plants","plants",""],
+  ["herb-ladder","Herb ladder",2,2,130,"luck",0.1,"Garden","plants","plants",""],
+  ["hanging-herbs","Hanging herbs",1,1,98,"luck",0.1,"Garden","plants","plants",""],
+
+  ["harbor-skiff","Harbor skiff case",2,1,170,"intellect",0.2,"Study","bookcase","bookcase","harbor"],
+  ["metro-steps","Metro step shelves",3,1,185,"intellect",0.2,"Study","bookcase","bookcase","metro"],
+  ["royale-arch","Royale arch library",2,1,235,"intellect",0.2,"Study","bookcase","bookcase","royale"],
+  ["glacier-globe","Glacier globe case",3,1,255,"intellect",0.2,"Study","bookcase","bookcase","glacier"],
+  ["cookbook-rack","Cookbook rack",2,1,135,"intellect",0.2,"Study","bookcase","bookcase",""],
+  ["folio-tower","Folio tower",1,1,145,"intellect",0.2,"Study","bookcase","bookcase",""],
+  ["book-tree","Tree bookshelf",2,1,175,"intellect",0.2,"Study","bookcase","bookcase",""],
+  ["index-bureau","Index bookcase",3,1,215,"intellect",0.2,"Study","bookcase","bookcase",""]
+] as const;

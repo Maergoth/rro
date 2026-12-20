@@ -1,6 +1,6 @@
 extends RefCounted
 ## Forward+ room pass. Keep the original cel-shaded foreground and evaluate
-## secondary visibility against the restaurant, including off-screen objects.
+## secondary visibility against the room, including off-screen objects.
 const SOURCE := """#version 460
 #extension GL_EXT_ray_query : require
 layout(local_size_x=8,local_size_y=8,local_size_z=1) in;
@@ -12,11 +12,11 @@ layout(std430,set=0,binding=4) readonly buffer Params {
 	mat4 inv_proj;
 	mat4 camera_world;
 	vec4 settings; // feature bits, lamp count, ambient energy, planar mirror active
-	vec4 lights[]; // centre, range / linear colour times energy, cone cosine
+	vec4 lights[]; // centre, range / linear colour times energy, cone cosine / axis, half attenuation
 } params;
 layout(std430,set=0,binding=5) readonly buffer Paint { vec4 colors[]; } paint;
 
-const int LIGHTING=1, REFLECTIONS=4;
+const int LIGHTING=1, HOME=2, REFLECTIONS=4;
 const int FLOOR=1, STEEL=2, GLASS=3, MIRROR=4, BULB=5;
 const uint ROOM=1u, ALL_SURFACES=3u;
 const float BOUNCE_RANGE=2.65;
@@ -49,7 +49,7 @@ void gather_lamps(vec3 p,bool valid,int features) {
 	}
 	barrier();
 	for(int i=lane;i<min(96,int(params.settings.y));i+=64) {
-		vec4 bulb=params.lights[2*i];
+		vec4 bulb=params.lights[3*i];
 		vec3 delta=max(vec3(bounds_min)/64.-bulb.xyz,bulb.xyz-vec3(bounds_max)/64.);
 		delta=max(delta,vec3(0.));
 		float reach=bulb.w+BOUNCE_RANGE+BIAS;
@@ -75,32 +75,37 @@ vec4 trace(vec3 start,vec3 direction,float limit,uint layers,out float distance_
 }
 
 bool blocked(vec3 start,int index,uint layers) {
-	vec3 to_lamp=params.lights[2*index].xyz-start;
+	vec3 to_lamp=params.lights[3*index].xyz-start;
 	float dist=length(to_lamp);
-	// End before the luminous face of the fixture itself.
-	if(dist<.095) return false;
+	// Stop outside the lamp shade. An opaque shade around a floor lamp
+	// in the simplified geometry would block all of its indirect light.
+	float stop=params.lights[3*index+1].a<0.?.29:.075;
+	if(dist<stop+.02) return false;
 	rayQueryEXT q;
 	rayQueryInitializeEXT(q,scene,gl_RayFlagsOpaqueEXT|gl_RayFlagsTerminateOnFirstHitEXT,
-		layers,start,.005,to_lamp/dist,dist-.075);
+		layers,start,.005,to_lamp/dist,dist-stop);
 	while(rayQueryProceedEXT(q)) {}
 	return rayQueryGetIntersectionTypeEXT(q,true)!=gl_RayQueryCommittedIntersectionNoneEXT;
 }
 
 float intensity(vec3 c) { return dot(c,vec3(.2126,.7152,.0722)); }
 
-// All room fixtures point down. The centre, fade and angle follow the actual
-// SpotLight3D. Rank overlapping pools by their incident light at the surface.
+// Downlights and window spill use the spot's actual axis and cone. Lamps
+// with shades radiate in all directions, indicated by a negative cone.
 vec3 lamp_at(int index,vec3 p,vec3 n) {
-	vec4 source=params.lights[index*2];
+	vec4 source=params.lights[index*3];
 	vec3 d=source.xyz-p;
 	float d2=dot(d,d);
-	if(d2>=source.w*source.w || d.y<=0.) return vec3(0.);
-	vec4 lamp=params.lights[index*2+1];
+	if(d2>=source.w*source.w) return vec3(0.);
+	vec4 lamp=params.lights[index*3+1];
+	vec4 aim=params.lights[index*3+2];
 	vec3 dir=d*inversesqrt(max(.00001,d2));
-	float cone=clamp((1.-dir.y)/max(.0001,1.-lamp.a),0.,1.);
+	float cosine=dot(dir,aim.xyz);
+	if(cosine<lamp.a) return vec3(0.);
+	float cone=lamp.a<0.?0.:clamp((1.-cosine)/max(.0001,1.-lamp.a),0.,1.);
 	float edge=d2/(source.w*source.w);
-	float power=(1.-pow(cone,1.25))*(1.-edge*edge)*(1.-edge*edge);
-	return lamp.rgb*(max(0.,dot(dir,n))*power/max(.36,pow(d2,.575)));
+	float power=(1.-pow(cone,aim.y<.95?1.45:1.25))*(1.-edge*edge)*(1.-edge*edge);
+	return lamp.rgb*(max(0.,dot(dir,n))*power/max(.36,pow(d2,aim.w)));
 }
 
 
@@ -163,10 +168,11 @@ int material(vec3 p,vec3 n,float rough) {
 // Only pixels that actually reflect an emitter need this lookup.
 float glow(vec3 hit) {
 	for(int i=0;i<int(params.settings.y);i++) {
-		vec3 p=params.lights[i*2].xyz;
+		vec3 p=params.lights[i*3].xyz;
 		vec3 local=hit-p;
 		if(abs(local.y-.014)>.003) continue;
-		vec2 uv=local.xz/(p.y>2.4?vec2(.4,.105):vec2(.088));
+		vec2 half_size=(int(params.settings.x)&HOME)!=0?vec2(.155):(p.y>2.4?vec2(.4,.105):vec2(.088));
+		vec2 uv=local.xz/half_size;
 		float d2=dot(uv,uv);
 		if(d2<1.) return 1.-smoothstep(.04,1.,d2);
 	}
@@ -235,6 +241,9 @@ void main() {
 		// the room's diffuse lighting, even with reflections switched off.
 		float diffuse=(1.-smoothstep(.92,.995,rough))*
 			(1.-smoothstep(.46,.69,rough)*(1.-smoothstep(.20,.66,abs(n.y))));
+		// Home walls and cabinets are often matte. Allow a subtle floor
+		// bounce onto those vertical faces without lighting the ink strokes.
+		if((features&HOME)!=0) diffuse=max(diffuse,.28*(1.-smoothstep(.9,.99,rough)));
 		if((features&LIGHTING)!=0 && diffuse>.001)
 			result+=diffuse*bounce(p,n,base.rgb);
 	}

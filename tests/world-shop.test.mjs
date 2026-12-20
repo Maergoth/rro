@@ -13,6 +13,8 @@ import {earnShiftLoot,lootOffers,rollShiftLoot} from "../dist/server/shift-loot.
 import {train} from "../dist/server/training.js";
 import {buyStartingCar} from "../dist/server/starting-car.js";
 import {worldShop,bidWorldItem,settleAuctions} from "../dist/server/world-shop.js";
+import {furnishings,storageLimit} from "../dist/server/home-layout.js";
+import {changeHousing,ensureResidence,housing} from "../dist/server/housing.js";
 import {MAX_LOOT_QUANTITY} from "../dist/server/inventory-service.js";
 import {auctionWindow,worldDate} from "../dist/server/calendar.js";
 
@@ -379,4 +381,196 @@ test("HTTP bids use the authenticated character and reveal only that account's b
   assert.equal(receipt.inventory.cashCents,buyerBalance-payload.bidCents);
   assert.deepEqual(receipt.inventory.ownedItems.map(i=>[i.itemId,i.quantity]),[[daily.item.id,1]]);
   assert.equal((await request(other)).last,null);
+});
+
+test("four furniture lots rotate all purple sets and loose fixtures alongside gear on the same eight-hour clock",t=>{
+  const {current,bid}=setup(t);
+  const sets=["royale","glacier","solstice","fixtures"];
+  const first=current(),seen=new Map(sets.map(set=>[set,new Set()]));
+  const expected=furnishings.filter(f=>f.auctionOnly);
+  const size=set=>expected.filter(f=>(f.collection||"fixtures")===set).length;
+  const rounds=Math.max(...sets.map(size));
+  assert.ok(rounds>1);
+  for(let i=0;i<=rounds;i++){
+    const board=current();
+    assert.equal(board.priceCents,board.item.priceCents*10);
+    assert.equal(board.endsAt,spring+(i+1)*8*hour);
+    assert.equal(new Set([board.id,...board.furniture.map(l=>l.id)]).size,5);
+    assert.deepEqual(board.furniture.map(l=>l.lotId),sets);
+    for(const [index,lot] of board.furniture.entries()){
+      const set=lot.lotId,items=seen.get(set);
+      assert.equal(lot.item.collection,set==="fixtures"?"":set);
+      assert.equal(lot.item.rarity,"purple");
+      assert.ok(lot.item.auctionOnly);
+      assert.equal(lot.priceCents,lot.item.priceCents);
+      assert.equal(lot.limit,2);
+      assert.equal(lot.endsAt,board.endsAt);
+      assert.equal(lot.serverTime,Date.now());
+      assert.equal(lot.setSize,size(set));
+      if(i<lot.setSize){
+        assert.ok(!items.has(lot.item.id));
+        items.add(lot.item.id);
+      }else if(i===lot.setSize){
+        assert.equal(lot.item.id,first.furniture[index].item.id);
+        assert.notEqual(lot.id,first.furniture[index].id);
+      }
+    }
+    t.mock.timers.setTime(board.endsAt-1);
+    assert.deepEqual(current().furniture.map(l=>l.id),board.furniture.map(l=>l.id));
+    t.mock.timers.tick(1);
+    assert.throws(()=>bid(board.furniture[0].id,board.furniture[0].priceCents),{status:409});
+  }
+  assert.deepEqual(new Set([...seen.values()].flatMap(s=>[...s])),new Set(expected.map(f=>f.id)));
+});
+
+test("furniture bids are sealed per account and lot, and a failed delivery rolls back the batch before replay",t=>{
+  const {db,account,current,bid,money}=setup(t);
+  const alt=addCharacter(db,reg,account,"Parker"),rival=player(db,2).account;
+  const [a,,,b]=current().furniture,before=money(account);
+  assert.throws(()=>bid(a.id,a.priceCents,alt),{status:403});
+  unlock(db,alt);
+  for(const bad of [a.priceCents-100,a.priceCents+1,String(a.priceCents)])
+    assert.throws(()=>bid(a.id,bad),{status:400});
+  assert.throws(()=>bid(a.id,before+100),{status:409});
+  const hidden=current(rival).furniture[0];
+  const initial=bid(a.id,a.priceCents);
+  assert.equal(initial.bidders,0);
+  assert.equal(initial.furniture[0].bidders,1);
+  assert.deepEqual(current(rival).furniture[0],{...hidden,bidders:1});
+  assert.equal(current(alt).furniture[0].otherCharacter,true);
+  assert.throws(()=>bid(a.id,a.priceCents+200,alt),{status:409});
+  const raised=bid(a.id,a.priceCents+100);
+  assert.deepEqual(bid(a.id,a.priceCents+100),raised);
+  assert.throws(()=>bid(a.id,a.priceCents),{status:409});
+  bid(b.id,b.priceCents,alt);
+  assert.equal(current().furniture[3].otherCharacter,true);
+  assert.equal(money(account),before);
+  assert.equal(housing(db,account.characterId).inventory.length,0);
+  db.exec(`CREATE TEMP TRIGGER failed_delivery BEFORE INSERT ON housing_receipts
+    WHEN (SELECT COUNT(*) FROM housing_receipts)=1
+    BEGIN SELECT RAISE(ABORT,'failed delivery'); END;`);
+  t.mock.timers.setTime(a.endsAt);
+  assert.throws(()=>settleAuctions(db,reg),/failed delivery/);
+  assert.equal(money(account),before);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM housing_receipts").get().n,0);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM furniture_bids WHERE result='pending'").get().n,2);
+  db.exec("DROP TRIGGER failed_delivery");
+  settleAuctions(db,reg);
+  settleAuctions(db,reg);
+  assert.equal(money(alt),before-a.priceCents-100-b.priceCents);
+  const board=current();
+  assert.equal(board.last,null);
+  assert.deepEqual(board.furniture[0].last,{item:a.item.name,character:"Buyer 1",result:"won",paidCents:a.priceCents+100});
+  assert.deepEqual(board.furniture[3].last,{item:b.item.name,character:"Parker",result:"won",paidCents:b.priceCents});
+  assert.ok(current(rival).furniture.every(l=>!l.last));
+  for(const [who,lot] of [[account,a],[alt,b]]){
+    const home=housing(db,who.characterId);
+    assert.deepEqual(home.inventory.map(i=>i.definitionId),[lot.item.id]);
+    assert.equal(home.history.length,1);
+  }
+});
+
+test("furniture awards skip spent gear money, full homes and prior careers before resolving price and time ties",t=>{
+  const {db,account,current,bid,money}=setup(t);
+  const entrants=[account,...Array.from({length:6},(_,i)=>player(db,i+2).account)];
+  const gear=current(),lot=gear.furniture[0],minimum=lot.priceCents;
+  const put=(i,premium)=>bid(lot.id,minimum+premium,entrants[i]);
+  bid(gear.id,gear.priceCents);
+  put(0,4000);
+  put(1,3000);
+  put(2,2500);
+  put(6,100);
+  t.mock.timers.tick(10);
+  put(4,500);
+  put(5,500);
+  put(6,500); // The raise rejoins the queue behind both same-millisecond bids.
+  t.mock.timers.tick(10);
+  put(3,2000);
+  put(4,500); // A retry must keep its place.
+  assert.equal(current().furniture[0].bidders,7);
+  const setFunds=db.prepare("UPDATE characters SET cash_cents=? WHERE id=?");
+  setFunds.run(gear.priceCents+minimum+3999,account.characterId);
+  setFunds.run(minimum+500,entrants[4].characterId);
+  const full=entrants[1].characterId;
+  ensureResidence(db,full,Date.now());
+  const packed=Array.from({length:storageLimit},(_,i)=>({id:"piece-"+i,definitionId:"chair"}));
+  db.prepare("UPDATE player_housing SET storage_json=? WHERE character_id=?").run(JSON.stringify(packed),full);
+  assert.equal(current(entrants[1]).furniture[0].storageFree,0);
+  assert.throws(()=>put(1,3100),/storage/);
+  db.prepare("UPDATE careers SET generation=generation+1 WHERE character_id=?").run(entrants[2].characterId);
+  const before=entrants.map(money);
+  t.mock.timers.setTime(lot.endsAt);
+  settleAuctions(db,reg);
+  assert.equal(current().last.paidCents,gear.priceCents);
+  assert.equal(db.prepare("SELECT quantity FROM character_inventory WHERE character_id=? AND item_id=?")
+    .get(account.characterId,gear.item.id).quantity,1);
+  const results=["unfunded","unavailable","unavailable","won","won","outbid","outbid"];
+  for(const [i,who] of entrants.entries()){
+    const last=current(who).furniture[0].last;
+    const paid=i===3?minimum+2000:i===4?minimum+500:0;
+    assert.equal(last.result,results[i],"bidder "+i);
+    assert.equal(last.paidCents,paid);
+    assert.equal(money(who),before[i]-paid-(i===0?gear.priceCents:0));
+    const inventory=housing(db,who.characterId).inventory;
+    if(i===1)assert.deepEqual(inventory,packed);
+    else assert.deepEqual(inventory.map(o=>o.definitionId),paid?[lot.item.id]:[]);
+  }
+  assert.equal(money(entrants[4]),0);
+});
+
+test("furniture deliveries survive a family move, invalidate stale saves and use owned serials at no extra cost",t=>{
+  const {db,account,current,bid,money}=setup(t);
+  const id=account.characterId,regionId="us-mid-atlantic";
+  db.prepare("DELETE FROM action_perks WHERE character_id=?").run(id);
+  train(db,reg,id,{starter:true,points:1,strengths:["dexterity","dexterity","luck","stamina","intellect"],
+    skills:["cook-fundamental-1"]});
+  buyStartingCar(db,reg,id,{bike:true});
+  db.prepare("INSERT INTO action_perks VALUES(?,'cook-fundamental-2',1)").run(id);
+  ensureResidence(db,id,Date.now(),regionId);
+  const state=()=>housing(db,id);
+  const win=()=>{
+    const lot=current().furniture[0];
+    bid(lot.id,lot.priceCents);
+    t.mock.timers.setTime(lot.endsAt);
+    settleAuctions(db,reg);
+    return lot;
+  };
+  const family=state();
+  assert.equal(family.home.tenure,"family");
+  assert.ok(family.home.layout.objects.length>0);
+  assert.equal(current().furniture[0].storageFree,storageLimit);
+  const first=win(),delivered=state(),[piece]=delivered.inventory;
+  assert.equal(delivered.version,family.version+1);
+  assert.equal(piece.definitionId,first.item.id);
+  assert.equal(delivered.history[0].amountCents,-first.priceCents);
+  assert.deepEqual(delivered.home.layout,family.home.layout);
+  const rent=version=>changeHousing(db,id,{version,regionId,action:"rent",listingId:"loft"});
+  assert.throws(()=>rent(family.version),{status:409});
+  const rental=rent(delivered.version);
+  assert.deepEqual(rental.inventory,[piece]);
+  assert.deepEqual(rental.home.layout.objects,[]);
+  const save=(prior,objects)=>changeHousing(db,id,{version:prior.version,regionId,action:"save",
+    layout:{...prior.home.layout,objects},expectedCents:0});
+  const second=win(),updated=state(),balance=money(account);
+  assert.equal(updated.version,rental.version+1);
+  assert.equal(balance,rental.cashCents-second.priceCents);
+  assert.throws(()=>save(rental,[]),{status:409});
+  const position={...piece,x:0,y:0,rotation:0};
+  assert.throws(()=>save(updated,[{...position,id:"new-forged",auctionOnly:false,priceCents:0}]),/world auction/);
+  assert.throws(()=>save(updated,[{...position,definitionId:second.item.id}]),/not in your collection/);
+  assert.deepEqual(state(),updated);
+  const placed=save(updated,[position]);
+  assert.deepEqual(placed.home.layout.objects,[position]);
+  assert.deepEqual(placed.inventory.map(o=>o.definitionId),[second.item.id]);
+  const stored=save(placed,[]);
+  assert.ok(stored.inventory.some(o=>o.id===piece.id));
+  const again=save(stored,[{...position,rotation:90}]);
+  assert.equal(again.home.layout.objects[0].id,piece.id);
+  assert.equal(money(account),balance);
+  t.mock.timers.setTime(first.endsAt+(first.setSize-1)*8*hour);
+  const returning=current().furniture[0];
+  assert.equal(returning.item.id,first.item.id);
+  assert.equal(returning.ownedQuantity,1);
+  assert.equal(returning.collected,2);
+  assert.equal(returning.storageFree,storageLimit-2);
 });

@@ -56,6 +56,9 @@ const sections=[
   ["auctionPurchases","world_shop_purchases","character_id characterId,day auction,purchased_at purchasedAt,"+
     "(SELECT item_id FROM world_shop_days WHERE day=r.day) itemId,"+
     "(SELECT bid FROM world_bids WHERE day=r.day AND account_id=r.account_id) priceCents"],
+  ["furnitureMerit","furniture_merit","character_id characterId,hours,delivered"],
+  ["furnitureBids","furniture_bids","character_id characterId,round auction,collection,bid bidCents,placed_at placedAt,result,"+
+    "(SELECT item_id FROM furniture_lots WHERE round=r.round AND collection=r.collection) itemId"],
   ["transactions","ledger_entries","character_id characterId,restaurant_id restaurantId,category,amount_cents amountCents,created_at createdAt"],
   ["upkeep","personal_statements","character_id characterId,period,billed_cents billedCents,paid_cents paidCents,closing_cents closingCents"],
   ["moderation","moderation_events","action,occurred_at occurredAt,public_reason reason","account_id=?"],

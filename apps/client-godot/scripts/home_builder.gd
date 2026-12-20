@@ -465,6 +465,7 @@ func update_controls() -> void:
 	if view.eye_view and guest:tip.text="WASD to walk   ·   Click furniture to move it   ·   Ctrl + S to save"
 	if piece:tip.text="Half-tile snap   ·   Wheel or R rotates   ·   Right click cancels"
 	if tool=="floor":tip.text="Drag across floor tiles   ·   Right click to finish"
+	if tool=="switch":tip.text="Click a solid wall to add or remove a switch   ·   Right click to finish"
 	if tool in Catalog.TOOLS:tip.text="Drag along a grid edge   ·   Right click to finish"
 	if not building:tip.text="WASD to walk   ·   Click to interact   ·   Tab for menu" if view.eye_view else "Wheel to zoom   ·   Middle drag to pan   ·   V to walk inside"
 	if access:tip.text=access
@@ -498,6 +499,7 @@ func cancel() -> void:
 
 func select(kind:String,id:String,serial:String) -> void:
 	if pending or not building or guest:return
+	if kind and kind!="piece" and draft.state.home.tenure!="own":return
 	cancel()
 	if not kind:return
 	tool=kind
@@ -578,6 +580,11 @@ func aim() -> void:
 			var target:=view.target_at(pointer,interactions.seated)
 			if interactions.seated:action_hint=interactions.aim(target,pointer)
 			elif owner_id and view.aiming_at_exit():
+				# From an angle the door's broad exit target can overlap
+				# the plate on the next panel. Give a direct hit priority.
+				if not touring and not target:
+					action_hint=interactions.aim(target,pointer)
+					if interactions.current.get("kind")=="switch":return
 				interactions.clear_target()
 				action_hint="Step outside"
 			elif target.get("kind")=="stairs":
@@ -599,7 +606,11 @@ func aim() -> void:
 	if not Rect2(draft.limit).grow(.23).has_point(start):
 		issue="Start inside the home."
 		return
-	if tool=="floor":
+	if tool=="switch":
+		stroke=draft.switch_stroke(start,draft.plan.switches)
+		issue=stroke.issue
+		if start.distance_to(point)>.45:issue="Switch placement cancelled."
+	elif tool=="floor":
 		var last:=draft.limit.size-Vector2i.ONE
 		var a:=Vector2i(start.floor()).clamp(Vector2i.ZERO,last)
 		var b:=Vector2i(point.floor()).clamp(Vector2i.ZERO,last)
@@ -612,7 +623,7 @@ func click(pressed:bool) -> void:
 	if not building:
 		if pressed and looking:
 			aim()
-			if interactions.seated:interactions.use()
+			if interactions.seated or interactions.current.get("kind")=="switch":interactions.use()
 			elif owner_id and view.aiming_at_exit():exit_to_street()
 			elif stair_destination>=0:change_level(stair_destination)
 			elif not touring:interactions.use()
@@ -635,6 +646,10 @@ func click(pressed:bool) -> void:
 		elif issue:say(issue)
 		elif stroke:
 			if tool=="floor":draft.repaint(stroke.area,option)
+			elif tool=="switch":
+				draft.commit("switches",stroke.rows)
+				say("Switch removed" if stroke.removing else "Switch added")
+				timeout=Time.get_ticks_msec()+850
 			else:draft.commit("walls",stroke.rows)
 			refresh()
 		aim()
@@ -744,11 +759,11 @@ func _process(dt:float) -> void:
 		if interactions.seated and Input.get_vector("move_left","move_right","move_up","move_down"):
 			interactions.stand()
 			aim()
-		var before:Vector2=view.motion.position
+		var before:Vector3=view.lens.position
 		if view.advance(dt) and not building and owner_id:
 			exit_to_street()
 			return
-		if before!=view.motion.position:aim()
+		if before!=view.lens.position:aim()
 	var message:=""
 	var color:=PAPER
 	if piece:
@@ -760,6 +775,15 @@ func _process(dt:float) -> void:
 	elif hover:
 		message=draft.catalog[hover.definitionId].name+"   ·   Click to move"
 		if not guest:message+="   ·   X to "+("store" if draft.owned.has(hover.id) else "remove")
+	elif tool=="switch":
+		message="Choose a solid wall for the switch."
+		if issue:
+			message=issue
+			color=RED
+		elif stroke:
+			var finish:=switch_finish(stroke.wall)
+			message=("Remove switch" if stroke.removing else "Add switch")+"   ·   "+Catalog.FLOORS.get(finish,finish)+" lights"
+			color=MINT
 	elif tool:
 		message=Catalog.FLOORS[option] if tool=="floor" else Catalog.TOOLS[tool]
 		if stroke.has("area"):message+="   ·   1 tile" if stroke.area.get_area()==1 else "   ·   %d tiles"%stroke.area.get_area()
@@ -796,6 +820,30 @@ func outline(r:Rect2,tone:Color) -> void:
 	stage.draw_colored_polygon(points,Color(tone,.19))
 	points.append(points[0])
 	stage.draw_polyline(points,tone,3.,true)
+
+func switch_finish(wall:Dictionary) -> String:
+	return draft.plan.cells[int(wall.y)*draft.limit.size.x+int(wall.x)].surfaceId
+
+func switch_marker(wall:Dictionary,tone:Color) -> void:
+	# Set the marker just inside the tile the plate faces on a partition.
+	var direction:=Vector2(Draft.SIDES[Draft.EDGES.find(wall.edge)])
+	var p:=pixel(Vector2(wall.x+.5,wall.y+.5)+direction*.39)
+	stage.draw_circle(p,9.,INK,true,-1,true)
+	stage.draw_arc(p,5.,-.93,PI+.93,24,tone,2.,true)
+	stage.draw_line(p+Vector2.UP*6.,p,tone,2.,true)
+
+func draw_switches() -> void:
+	var target:Dictionary=stroke.get("wall",{})
+	var finish:=switch_finish(target) if target and not issue else ""
+	for wall in draft.plan.switches:
+		if target and Draft.wall_key(wall)==Draft.wall_key(target):continue
+		switch_marker(wall,MINT if switch_finish(wall)==finish else PAPER)
+	if target:
+		var tone:=RED if issue or stroke.removing else GREEN
+		stage.draw_line(pixel(stroke.a),pixel(stroke.b),tone,5.,true)
+		if target.openingType=="solid":
+			outline(Rect2(Vector2(target.x,target.y),Vector2.ONE),tone)
+			switch_marker(target,tone)
 
 func draw_stage() -> void:
 	if closet.active:return
@@ -839,7 +887,8 @@ func draw_stage() -> void:
 		var arrow:=Vector2.DOWN.rotated(deg_to_rad(piece.rotation))
 		var edge:=r.get_center()+arrow*r.size*.5
 		stage.draw_colored_polygon(PackedVector2Array([pixel(edge+arrow*.48),pixel(edge+arrow.orthogonal()*.33),pixel(edge-arrow.orthogonal()*.33)]),tone)
-	if stroke.has("area"):outline(Rect2(stroke.area),tone)
+	if tool=="switch":draw_switches()
+	elif stroke.has("area"):outline(Rect2(stroke.area),tone)
 	elif stroke.has("a"):
 		var a:=pixel(stroke.a)
 		var b:=pixel(stroke.b)

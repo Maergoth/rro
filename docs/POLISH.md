@@ -1,5 +1,12 @@
 # Gameplay and visual polish queue
 
+## Alpha 2 follow-up
+
+See the [change log](ALPHA_2_CHANGES.md) for the full furniture pack, light switches, rental rules and shift rewards. Two player reports still need attention.
+
+- [ ] Verify that the Vulkan + DLSS choice stays available across restarts on the affected installation. The repeated DLSS-G enable and disable loop is a separate report and neither tester could reproduce it.
+- [ ] Compare walking against mouse look in live service. The [motion capture](design/PLAYTEST-DEC20.md#graphics-and-launch-checks) measured residual temporal softness even at similar frame times.
+
 ## December 20 status
 
 The [Windows playtest](https://github.com/Maergoth/rro/releases/tag/playtest-50592022433-1) contains client and server changes from [`b825853`](https://github.com/Maergoth/rro/commit/b8258538d66def92b3b265ed01026ce68c5f59a6). The [verification run](https://github.com/Maergoth/rro/actions/runs/50592022371) and [package checks](https://github.com/Maergoth/rro/actions/runs/50592022433) passed. Players can reopen the existing launcher. The host needs to restart through the server launcher for the new world rules to take effect. Publishing does not restart a running world.

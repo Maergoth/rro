@@ -1,6 +1,6 @@
 import {midnight,worldDate} from "./calendar.js";
-import {transaction} from "./database.js";
-import {construction,furnishings,homeFloors,homePlan,prepareHome,readHomePlan,storageLimit,type HomeLayout,type OwnedItem} from "./home-layout.js";
+import {newId,transaction} from "./database.js";
+import {construction,furnishings,furnitureById,homeFloors,homePlan,prepareHome,readHomePlan,storageLimit,type HomeLayout,type OwnedItem} from "./home-layout.js";
 import {homeTerms,loanSummary,openLoan,payInstallment} from "./home-loan.js";
 import {assertCanShop,assertOffClock} from "./style-shop.js";
 import {ApiError,type Database} from "./types.js";
@@ -104,6 +104,70 @@ function unpack(row:Residence):HomeLayout{
   return readHomePlan(row.layout_json,row.tenure);
 }
 function storage(row:Residence):OwnedItem[]{return JSON.parse(row.storage_json) as OwnedItem[];}
+function possessions(row:Residence){
+  // The family template is on loan. Only stored purchases follow the player out.
+  const placed=row.layout_json&&row.tenure!=="family"?homeFloors(unpack(row)).flatMap(f=>f.objects):[];
+  return [...storage(row),...placed];
+}
+export function ownedFurniture(db:Database,id:string){
+  const row=read(db,id);
+  return row?possessions(row).map(piece=>piece.definitionId):[];
+}
+
+// Called only by settlement, under its write transaction. Bumping the home
+// version prevents an older open builder from discarding a delivery.
+export function deliverFurniture(db:Database,id:string,itemId:string,bid:number,now:number){
+  const def=furnitureById.get(itemId);
+  if(!def?.auctionOnly)return false;
+  db.prepare("INSERT OR IGNORE INTO player_housing(character_id) VALUES(?)").run(id);
+  const row=read(db,id)!;
+  if(possessions(row).length>=storageLimit)return false;
+  row.storage_json=JSON.stringify([...storage(row),{id:newId("piece"),definitionId:itemId}]);
+  commit(db,row,now,"World auction · "+def.name+" delivered to storage",-bid);
+  return true;
+}
+// Keep this track append-only. Each character earns each prize once. Full
+// collections bank deliveries until a sale frees space, even between homes.
+const prizes=["coronet-range","solar-shower","crown-toilet","aurora-bath"];
+const prizeInterval=3;
+export function furnitureProgress(db:Database,id:string){
+  const row=db.prepare("SELECT * FROM furniture_merit WHERE character_id=?").get(id);
+  const hours=Number(row?.hours??0),delivered=Number(row?.delivered??0);
+  const last=Number(row?.last_count??0);
+  return {hours,delivered,interval:prizeInterval,shiftId:row?.last_shift??null,
+    recent:prizes.slice(delivered-last,delivered).map(key=>furnitureById.get(key)!.name),
+    next:furnitureById.get(prizes[delivered]??"")?.name??null,pending:Math.floor(hours/prizeInterval)-delivered};
+}
+
+function deliverPrizes(db:Database,id:string,at:number,shift?:string){
+  const progress=furnitureProgress(db,id);
+  if(progress.pending<=0)return;
+  db.prepare("INSERT OR IGNORE INTO player_housing(character_id) VALUES(?)").run(id);
+  const row=read(db,id)!;
+  const count=Math.min(progress.pending,storageLimit-possessions(row).length);
+  if(count<=0)return;
+  const awards=prizes.slice(progress.delivered,progress.delivered+count).map(key=>furnitureById.get(key)!);
+  row.storage_json=JSON.stringify([...storage(row),...awards.map(p=>({id:newId("piece"),definitionId:p.id}))]);
+  commit(db,row,at,"Shift reward · "+awards.map(p=>p.name).join(", ")+" delivered to storage",0);
+  db.prepare("UPDATE furniture_merit SET delivered=delivered+?,last_shift=?,last_count=? WHERE character_id=?")
+    .run(count,shift??null,count,id);
+}
+
+// Under the clock-out transaction, credit only the incremental hours of a
+// rejoined shift. Automated tasks never count towards the work requirement.
+export function creditFurniture(db:Database,id:string,shift:string,hours:number,at:number){
+  const row=db.prepare("SELECT hands_on,prize_hours FROM shift_work WHERE shift_id=? AND character_id=?").get(shift,id);
+  if(!row)return;
+  const eligible=Math.min(hours,Math.floor(Number(row.hands_on)/3));
+  const delta=eligible-Number(row.prize_hours);
+  if(delta<=0)return;
+  db.prepare("UPDATE shift_work SET prize_hours=? WHERE shift_id=? AND character_id=?").run(eligible,shift,id);
+  const maximum=prizeInterval*prizes.length;
+  db.prepare(`INSERT INTO furniture_merit(character_id,hours) VALUES(?,?)
+    ON CONFLICT(character_id) DO UPDATE SET hours=MIN(?,hours+excluded.hours)`).run(id,Math.min(maximum,delta),maximum);
+  deliverPrizes(db,id,at,shift);
+}
+
 function proceeds(price:number){return Math.floor(price*9/10);}
 
 export function homeModel(listingId:string){
@@ -269,7 +333,7 @@ function checkVisitors(db:Database,owner:string,editor:string,before:HomeLayout,
     for(const obj of level.objects){
       const prev=prior.get(obj.id);
       if(prev && prev.x===obj.x && prev.y===obj.y && prev.rotation===obj.rotation)continue;
-      const def=furnishings.find(f=>f.id===obj.definitionId)!;
+      const def=furnitureById.get(obj.definitionId)!;
       if(def.carpet)continue;
       const width=obj.rotation%180?def.height:def.width,height=obj.rotation%180?def.width:def.height;
       if(others.some(({x,y,floor})=>floor===index&&Number(x)>obj.x-.35&&Number(x)<obj.x+width+.35&&Number(y)>obj.y-.35&&Number(y)<obj.y+height+.35))
@@ -412,10 +476,12 @@ export function changeHousing(db:Database,id:string,body:Record<string,unknown>,
       }
       case "sell-item":{
         const items=storage(row),piece=items.find(o=>o.id===body.itemId);
-        const def=furnishings.find(f=>f.id===piece?.definitionId);
+        const def=piece&&furnitureById.get(piece.definitionId);
         if(!piece||!def)throw new ApiError(409,"Select a piece in storage.");
+        if(def.rewardOnly)throw new ApiError(403,"Legendary shift rewards stay with the character who earned them.");
         row.storage_json=JSON.stringify(items.filter(o=>o!==piece));
         confirm("Sold "+def.name,Math.floor(def.priceCents/2));
+        deliverPrizes(db,id,now);
         break;
       }
       case "save":{

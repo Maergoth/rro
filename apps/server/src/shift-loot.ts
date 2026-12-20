@@ -4,6 +4,7 @@ import type {ContentRegistry} from "./content.js";
 import {newId,transaction} from "./database.js";
 import {getInventoryState,grantShiftLoot,MAX_LOOT_QUANTITY} from "./inventory-service.js";
 import {serverTips} from "./server-tips.js";
+import {creditFurniture} from "./housing.js";
 import {editionPreview} from "./gear-stats.js";
 import {ApiError,type AuthenticatedAccount,type Database,type RoleEquipmentDefinition} from "./types.js";
 
@@ -16,9 +17,10 @@ const discounts={green:35,blue:25,purple:0,orange:0};
 export function earnShiftLoot(db:Database,shift:string,worker:string,role:string,duty=role,score=0,automatic=false) {
   if(!automatic)db.prepare(`INSERT INTO shift_loot(shift_id,character_id,role_id) VALUES(?,?,?)
     ON CONFLICT(shift_id,character_id,hour) DO NOTHING`).run(shift,worker,role);
-  db.prepare(`INSERT INTO shift_work(shift_id,character_id,step_count,points,server_steps) VALUES(?,?,1,?,?)
+  db.prepare(`INSERT INTO shift_work(shift_id,character_id,step_count,points,server_steps,hands_on) VALUES(?,?,1,?,?,?)
     ON CONFLICT(shift_id,character_id) DO UPDATE SET step_count=step_count+1,points=points+excluded.points,
-      server_steps=server_steps+excluded.server_steps`).run(shift,worker,score,Number(duty==="server"));
+      hands_on=hands_on+excluded.hands_on,server_steps=server_steps+excluded.server_steps`)
+    .run(shift,worker,score,Number(duty==="server"),Number(!automatic));
 }
 
 export function gradeChances(value:number) {
@@ -80,6 +82,8 @@ export function rollShiftLoot(db:Database,reg:ContentRegistry,shift:string,onlyW
   for(const worker of earned){
     const id=String(worker.character_id),role=String(worker.role_id);
     const progress=rewardProgress(db,shift,id,at);
+    // Furniture is earned separately, even when every equipment stack is full.
+    if(progress.hours && progress.quality>=80)creditFurniture(db,id,shift,progress.hours,at);
     const next=worker.state==="earned"?0:1+Number(db.prepare(
       "SELECT MAX(hour) n FROM shift_loot WHERE shift_id=? AND character_id=?").get(shift,id)!.n);
     if(next>progress.hours)continue;

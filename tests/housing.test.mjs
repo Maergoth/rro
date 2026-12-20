@@ -38,6 +38,99 @@ function fixture(t,file=":memory:"){
 const piece=(definitionId,x,y,rotation=0)=>({id:"new-"+x+"-"+y,definitionId,x,y,rotation});
 const stat=(db,id,key)=>characterAttributes(db,id).find(a=>a.attributeId===key);
 
+test("the home catalog covers every category, eight complete sets and four tiered fixture groups",t=>{
+  const {db,id}=fixture(t);
+  const {furniture}=housing(db,id);
+  assert.equal(furniture.length,229);
+  for(const key of ["id","name"])assert.equal(new Set(furniture.map(f=>f[key])).size,furniture.length);
+  const categories=Object.groupBy(furniture,f=>f.category);
+  assert.equal(Object.keys(categories).length,29);
+  for(const [name,items] of Object.entries(categories))assert.ok(items.length>=5,name);
+  for(const name of ["range","toilet","shower","bath"]){
+    const counts=Object.groupBy(categories[name],f=>f.rarity);
+    assert.deepEqual(Object.fromEntries(Object.entries(counts).map(([k,v])=>[k,v.length])),
+      {green:5,blue:5,purple:3,orange:1},name);
+  }
+  const sets={harbor:"green",orchard:"green",metro:"blue",foundry:"blue",sakura:"blue",
+    royale:"purple",glacier:"purple",solstice:"purple"};
+  const pieces=furniture.filter(f=>f.collection);
+  assert.equal(pieces.length,80);
+  for(const [slug,rarity] of Object.entries(sets)){
+    const group=pieces.filter(f=>f.collection===slug);
+    assert.equal(group.length,10,slug);
+    assert.equal(new Set(group.map(f=>f.category)).size,10,slug);
+    assert.ok(group.every(f=>f.rarity===rarity),slug);
+  }
+  const activities={carpet:"rug",counter:"coffee-table","counter-sink":"sink",island:"table-two",vanity:"sink"};
+  for(const f of furniture){
+    assert.match(f.id,/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+    assert.ok(f.name&&f.department&&f.priceCents>0&&f.priceCents%100===0,f.id);
+    assert.equal(f.auctionOnly,f.rarity==="purple",f.id);
+    assert.equal(f.rewardOnly,f.rarity==="orange",f.id);
+    assert.equal(f.carpet,f.category==="carpet",f.id);
+    if(f.family)assert.equal(f.action,activities[f.category]??f.category,f.id);
+  }
+});
+
+test("all home designs enforce acquisition, rotate from storage, grant their own bonus and pack for free",t=>{
+  const {act}=fixture(t);
+  const {home,furniture}=act("rent",{listingId:"loft"});
+  const plan=home.layout;
+  for(const f of furniture){
+    const buy=()=>prepareHome(home,plan,[],true,{...plan,objects:[{...piece(f.id,0,0),
+      priceCents:0,bonus:999,auctionOnly:false,rewardOnly:false}]});
+    if(f.auctionOnly||f.rewardOnly){
+      assert.throws(buy,f.auctionOnly?/world auction/:/after a shift/,f.id);
+    }else{
+      const purchase=buy();
+      assert.equal(purchase.cost,f.priceCents,f.id);
+      assert.deepEqual(purchase.bonuses,{[f.stat]:f.bonus},f.id);
+      assert.ok(!purchase.layout.objects[0].id.startsWith("new-"),f.id);
+    }
+    const owned={id:"stored-"+f.id,definitionId:f.id};
+    let prior=plan,inventory=[owned];
+    for(const rotation of [0,90,180,270]){
+      const item={...owned,x:.5,y:.5,rotation};
+      const placed=prepareHome(home,prior,inventory,true,{...plan,objects:[item]});
+      assert.deepEqual(placed.layout.objects,[item],f.id);
+      assert.deepEqual(placed.storage,[],f.id);
+      assert.deepEqual(placed.bonuses,{[f.stat]:f.bonus},f.id);
+      assert.equal(placed.cost,0,f.id);
+      prior=placed.layout;
+      inventory=placed.storage;
+    }
+    const stored=prepareHome(home,prior,[],true,plan);
+    assert.deepEqual(stored.storage,[owned],f.id);
+    assert.deepEqual(stored.bonuses,{},f.id);
+    assert.equal(stored.cost,0,f.id);
+    const pastEdge={...owned,x:home.width-f.height+.5,y:0,rotation:90};
+    assert.throws(()=>prepareHome(home,plan,stored.storage,true,{...plan,objects:[pastEdge]}),/whole piece/,f.id);
+  }
+});
+
+test("different designs share the same category cap, and carpets still layer beneath furniture",t=>{
+  const {act}=fixture(t);
+  const {home,furniture}=act("rent",{listingId:"loft"});
+  assert.equal(home.bonusSlots,1);
+  const plan=home.layout;
+  const place=(...items)=>{
+    const objects=items.map(([f,x])=>({id:"serial-"+f.id,definitionId:f.id,x,y:0,rotation:0}));
+    return prepareHome(home,plan,objects,true,{...plan,objects});
+  };
+  const groups=Object.groupBy(furniture,f=>f.category);
+  for(const [category,items] of Object.entries(groups)){
+    const a=items[0],b=items.at(-1);
+    assert.deepEqual(place([a,0],[b,5]).bonuses,{[a.stat]:a.bonus},category);
+    assert.deepEqual(place([b,5],[a,0]).bonuses,{[b.stat]:b.bonus},category);
+  }
+  const lamp=groups["floor-lamp"].at(-1);
+  for(const rug of groups.carpet){
+    assert.equal(place([rug,0],[lamp,0]).layout.objects.length,2);
+    const other=groups.carpet.find(f=>f.id!==rug.id);
+    assert.throws(()=>place([rug,0],[other,0]),/overlap/);
+  }
+});
+
 test("lot framing, finishes, walls and openings are charged from final changes across levels",t=>{
   const {db,id,act,funds}=fixture(t);
   funds(9000000);

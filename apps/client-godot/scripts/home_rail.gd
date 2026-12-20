@@ -46,7 +46,7 @@ func build(room,parent:Node3D) -> void:
 		hook.rotation.y=PI*.5
 		hangers.append(hook)
 	upper.text="Six hangers"
-	lower.text="Oak wardrobe"
+	lower.text=parent.get_parent().get_meta("cabinet_name","Oak wardrobe")
 	var lamp:=OmniLight3D.new()
 	lamp.position=Vector3(0,1.41,.74)
 	lamp.light_color=Color("ffdfb6")

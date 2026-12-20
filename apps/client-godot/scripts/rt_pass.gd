@@ -3,6 +3,7 @@ extends CompositorEffect
 ## secondary rays use the ray-query extension of the NVIDIA Godot build.
 const Shading=preload("res://scripts/rt_shading.gd")
 const MAX_LIGHTS:=96
+const LIGHT_FLOATS:=12
 const HEADER:=36
 # An inline query has no hit shaders. NVIDIA's TLAS validator still requires
 # a nonempty range (one record, offset zero) on every instance.
@@ -49,7 +50,7 @@ func _init() -> void:
 	access_resolved_color=true
 	access_resolved_depth=true
 	needs_normal_roughness=true
-	inputs.resize(HEADER+8*MAX_LIGHTS)
+	inputs.resize(HEADER+LIGHT_FLOATS*MAX_LIGHTS)
 
 func _fail(reason:String) -> void:
 	if failed or stopped:return
@@ -202,7 +203,7 @@ func _render_callback(_phase:int,data:RenderData) -> void:
 	_matrix(0,projection.inverse())
 	_matrix(16,Projection(scene.get_cam_transform()))
 	inputs[32]=mask
-	inputs[33]=light_data.size()/8.0
+	inputs[33]=float(light_data.size())/LIGHT_FLOATS
 	inputs[34]=ambient
 	inputs[35]=1. if mirror else 0.
 	for i in light_data.size():inputs[HEADER+i]=light_data[i]

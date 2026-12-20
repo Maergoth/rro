@@ -7,6 +7,7 @@ import {district} from "./opponents.js";
 import {mealTraffic,menuProfile} from "./meal-periods.js";
 import {regionalTime,waveBudget} from "./regional-time.js";
 import {inspectionDraw} from "./sanitation.js";
+import {advertisingBoost} from "./advertising.js";
 import {seatingNow} from "./shift-prep.js";
 import {addressPoint,distanceSquared,heightKm,localDraw,lotProfile,marketHub,neighborhood,pressure,radiusKm,weeklyListings,widthKm} from "./market-sites.js";
 import {competitionBand,estimatedBuyoutCents,propertyCards,reputationGrade} from "./market-card.js";
@@ -104,9 +105,11 @@ export function regionalMarket(db:Database,reg:ContentRegistry,region:string,now
   const used=Array.from(served.values()).reduce((a,b)=>a+b,0);
   const live=db.prepare(`SELECT r.id,r.rating,r.sanitation,r.inspection_warning_until,d.cell,s.id AS shift,s.seating_limit,s.last_seating_minutes,s.opened_at,s.closes_at,s.manual_close,s.door_locked,
       r.concept,r.is_npc,r.build_width,m.mains_json,m.drinks_json,m.pricing,m.board_json,
+      a.active_cents,a.renew_at,
       (SELECT MAX(p.created_at) FROM parties p WHERE p.service_shift_id=s.id AND p.party_kind='npc') AS lastArrival,
       (SELECT COUNT(*) FROM parties p WHERE p.service_shift_id=s.id AND p.departed_at IS NULL AND p.state<>'walked-out') AS active
       FROM restaurants r JOIN service_shifts s ON r.id=s.restaurant_id JOIN district_sites d ON d.restaurant_id=r.id
+      LEFT JOIN restaurant_advertising a ON a.restaurant_id=r.id AND a.owner_id=r.owner_character_id AND r.is_npc=0
       LEFT JOIN restaurant_menus m ON m.restaurant_id=r.id WHERE r.region_id=? AND r.status='active' AND s.state='open' AND s.service_mode='open' AND s.closes_at>? ORDER BY r.id`).all(region,now);
   const venues=estimate && live.length ? live.concat(nearbyIdle(db,region,live)) : live;
   const rivals=venues.map(r=>({...addressPoint(region,Number(r.cell)),rating:Number(r.rating)}));
@@ -128,8 +131,11 @@ export function regionalMarket(db:Database,reg:ContentRegistry,region:string,now
     const location={...area,competition:pressure(area,rivals)};
     const pace=service.period==="off"?{draw:1,intervalSeconds:90}:
       mealTraffic(menuProfile(row,terms.demand),area)[service.period];
-    draw*=pace.draw*Math.sqrt(capacityScale);
-    const nextWalkInAt=row.lastArrival==null?0:Number(row.lastArrival)+Math.round(pace.intervalSeconds*1000/capacityScale);
+    // A lone venue still benefits between walk-ins. The shared wave, check
+    // average, host admission limits and kitchen pacing never increase.
+    const reach=Number(row.renew_at)>now?1+advertisingBoost(Number(row.active_cents))/100:1;
+    draw*=pace.draw*Math.sqrt(capacityScale)*reach;
+    const nextWalkInAt=row.lastArrival==null?0:Number(row.lastArrival)+Math.round(pace.intervalSeconds*1000/(capacityScale*reach));
     const attraction=inspectionDraw(row.inspection_warning_until,now);
     const weight=attraction*Math.max(.01,draw*rating*rating*(.5+Number(row.sanitation)/200)*localDraw(location));
     const seating=idle?null:seatingNow(row,now);

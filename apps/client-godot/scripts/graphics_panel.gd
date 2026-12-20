@@ -36,8 +36,8 @@ const INFO := {
 	"characters":["Characters",["Flat","Soft","Detailed"],"All levels stay matte. Flat uses solid colors. Soft blends skin tones. Detailed adds fine texture to skin, hair and fabric."],
 }
 const RT_HINTS := {
-	"lighting":"Trace indirect light from the restaurant. Use Ultra shadows for nearby lamps.",
-	"reflections":"Hardware RT traces reflections of objects outside your view during shifts.",
+	"lighting":"Trace light bouncing off surfaces during shifts and in first-person homes. Ultra shadows add coverage around nearby lamps.",
+	"reflections":"Hardware RT traces reflections of objects outside your view during shifts and in first-person homes.",
 }
 var layout := Control.new()
 var card := Panel.new()

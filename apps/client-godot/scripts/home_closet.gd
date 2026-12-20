@@ -1,5 +1,5 @@
 extends Node
-## Owner-only rail storage and temporary, fully covered fitting/shower poses.
+## Owner-only rail storage and temporary fitting and shower poses.
 ## Browsing never touches the network. Durable changes use the live visit ID.
 const Rail=preload("res://scripts/home_rail.gd")
 const Privacy=preload("res://scripts/home_privacy.gd")

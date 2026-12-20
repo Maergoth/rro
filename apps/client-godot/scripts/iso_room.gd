@@ -41,6 +41,7 @@ var scenery:=preload("res://scripts/scenery.gd").new()
 var street_sight:=preload("res://scripts/street_sight.gd").new()
 var zoom_limit:=1.65
 var playable:=false
+var residential:=false
 var equipment:=preload("res://scripts/floor_equipment.gd").new()
 var parked:={}
 var mounts:={}
@@ -179,7 +180,7 @@ func _ready() -> void:
 	gear=load("res://runtime3d/outfit_gear.gd").new(library)
 	renderer=load("res://runtime3d/look_render.gd").new()
 	room.add_child(renderer)
-	renderer.shaders(playable)
+	renderer.shaders(playable or residential,residential)
 	renderer.strokes.set_shader_parameter("enabled",true)
 	# Never project the main lens's screen effects into a secondary view.
 	for node in renderer.get_children():
@@ -232,7 +233,7 @@ func _configure_fixtures() -> void:
 		fixture_fill=[.03,.072,.16] if local_lights else [.13,.22,.32]
 		lens.environment.ambient_light_color=weather.bounce
 	preview_dimmer(light_level)
-	viewport_3d.positional_shadow_atlas_size=(2048 if playable and Video.rt_mask()&1 else 1024) if cast_local else 0
+	viewport_3d.positional_shadow_atlas_size=(2048 if (playable or (residential and eye_view)) and Video.rt_mask()&1 else 1024) if cast_local else 0
 	for light in overhead:
 		light.visible=mode>0
 	# Keep one anchor light per room. Nearby maps fade in separately
@@ -471,7 +472,7 @@ func stage(layout: Dictionary,venue:Dictionary={}) -> void:
 	# Only compact socket packets reuse this exact array. A full replacement,
 	# preview, or in-place edit in the builder still checks the full signature.
 	if playable and layout.get("_compact_geometry",false) and is_same(staged_cells,layout.cells):return
-	staged_cells=layout.cells if playable else []
+	staged_cells=layout.cells if playable or residential else []
 	# Dish cycles change machine wear during service. Only the builder uses
 	# its state for a repair badge. Neither should rebuild the live room.
 	var fixtures:=[]
@@ -480,7 +481,7 @@ func stage(layout: Dictionary,venue:Dictionary={}) -> void:
 		fixture.erase("wear")
 		if playable:fixture.erase("state")
 		fixtures.append(fixture)
-	var signature:=hash([venue.get("id"),venue.get("isNpc"),layout.width,layout.height,layout.cells,layout.get("floorTypes"),layout.walls,fixtures,layout.get("rooms"),layout.get("restroom"),layout.get("janitorDock"),layout.get("walkIn"),layout.get("dumpster"),layout.get("lightSwitch")])
+	var signature:=hash([venue.get("id"),venue.get("isNpc"),layout.width,layout.height,layout.cells,layout.get("floorTypes"),layout.walls,fixtures,layout.get("rooms"),layout.get("restroom"),layout.get("janitorDock"),layout.get("walkIn"),layout.get("dumpster"),layout.get("lightSwitch"),layout.get("switches")])
 	if signature==map_hash:return
 	map_hash=signature
 	walls.clear()

@@ -2,6 +2,7 @@ extends RefCounted
 ## One grade and the same task effects wherever an item is inspected.
 const UI=preload("res://scripts/atlas_ui.gd")
 const GRADES={
+	"gray": ["Common",Color("476176"),Color("c0d6e4")],
 	"green": ["Uncommon",Color("126446"),Color("6de5a5")],
 	"blue": ["Rare",Color("135fb4"),Color("72c5ff")],
 	"purple": ["Epic",Color("7f38ba"),Color("d5a1ff")],

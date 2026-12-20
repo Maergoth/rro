@@ -3,6 +3,11 @@ extends SceneTree
 ## An optional output directory after -- enables captures in graphical runs.
 const Draft=preload("res://scripts/home_draft.gd")
 const Builder=preload("res://scripts/home_builder.gd")
+const Video=preload("res://scripts/video_settings.gd")
+const Rays=preload("res://scripts/rt_scene.gd")
+const RayPass=preload("res://scripts/rt_pass.gd")
+const LocalWalk=preload("res://scripts/local_walk.gd")
+const RestaurantView=preload("res://scripts/restaurant_build_view.gd")
 var api=self
 var payload:Dictionary
 var reply:Callable
@@ -120,6 +125,238 @@ func put(b:Builder,id:String,at:Vector2i,turn:=0) -> void:
 	check(b.piece.is_empty(),"Couldn’t place %s at %s (%s)"%[id,at,b.issue])
 	mouse(b,centre,false)
 
+func walking(b:Builder) -> void:
+	var view:=b.view
+	var studio:=RestaurantView.new()
+	studio.iso=view
+	var saved:=view.motion
+	var yaw:=view.yaw
+	var pitch:=view.pitch
+	# Drive both real camera handlers against the same collision grid.
+	for camera in [view,studio]:
+		var label:="Home" if camera==view else "Restaurant studio"
+		for rate in [60,144]:
+			var dt:=1./float(rate)
+			var walk:=LocalWalk.new()
+			var cells:=PackedInt32Array()
+			cells.resize(16*16)
+			walk.map={"width":16,"height":16,"speed":4.8,"cells":cells,"boxes":[]}
+			walk.position=Vector2(8.5,11.5)
+			camera.motion=walk
+			camera.yaw=0.
+			camera.pitch=-.4
+			camera.look(Vector2.ZERO)
+			var worst:=0.
+			var mouse_error:=0.
+			var turn:=Vector2(65.,8.)*dt
+			Input.action_press("move_up")
+			for frame in rate:
+				var start:=view.lens.position
+				camera.look(turn)
+				mouse_error=maxf(mouse_error,start.distance_to(view.lens.position))
+				camera.advance(dt)
+				if frame>=3:
+					worst=maxf(worst,absf(start.distance_to(view.lens.position)-2.4*dt))
+			Input.action_release("move_up")
+			check(worst<.00003 and mouse_error<.000001,"%s stutter at %d Hz"%[label,rate])
+			check(is_equal_approx(view.lens.rotation.y,-.169) and is_equal_approx(view.lens.rotation.x,-.4208),"Mouse turn lost in "+label)
+			var stopped:=walk.position
+			for frame in 4:camera.advance(dt)
+			check(walk.position==stopped and walk.camera_point()==stopped and walk.pending.is_empty(),"Release drift or queued local input in "+label)
+			walk.position=Vector2(8.5,9.5)
+			camera.yaw=0.
+			camera.look(Vector2.ZERO)
+			check(view.lens.position==Vector3(4.25,1.31,4.75),"Teleport smoothed through a wall in "+label)
+			Input.action_press("move_up")
+			for frame in rate:camera.advance(dt)
+			check(absf(walk.position.y-4.7)<.00002,"Lost collision steps at %d Hz in %s"%[rate,label])
+			cells[3*16+8]=4
+			var nearest:=INF
+			for frame in rate/2:
+				camera.advance(dt)
+				nearest=minf(nearest,view.lens.position.z*2.)
+			Input.action_release("move_up")
+			check(nearest>=4.4 and walk.position.y>=4.4 and walk.position.y<4.49,"Walked through wall in "+label)
+			print("%s at %d Hz, maximum step error %.6f mm"%[label,rate,worst*1000.])
+	view.motion=saved
+	view.yaw=yaw
+	view.pitch=pitch
+	view.eye_camera()
+
+func lighting(b:Builder) -> void:
+	# Exercise the same room and light buffers submitted to Vulkan, including
+	# on stock Godot where no rendering device or ray queries are available.
+	var view:=b.view
+	var quality:=Video.values.duplicate()
+	var env:=view.lens.environment
+	Video.values.lighting=Video.RT_LEVELS.lighting
+	view.refresh_lighting()
+	check(not Video.rt_mask() and not view.hardware.effect and not view.lens.compositor,"Unsupported RT bypassed the capability check")
+	check(view.canopy.visible and view.switches.visible and not view.sunlight.visible,"Cutaway lighting leaked into first person")
+	var rays:=Rays.new()
+	var before:=Time.get_ticks_usec()
+	var room:=rays.build(view)
+	var elapsed:=Time.get_ticks_usec()-before
+	var points:PackedVector3Array=room.vertices
+	var colors:PackedColorArray=room.colors
+	check(points.size()==3*colors.size() and colors.size()>100,"Incomplete home ray geometry")
+	var emitters:=0
+	var bed:Dictionary=b.draft.plan.objects.filter(func(obj):return obj.definitionId=="bed").front()
+	var centre:Vector3=view.targets[bed.id].get_center()
+	var mattress:=false
+	var floor_seen:=false
+	for i in colors.size():
+		# Imported appliances can have their own glowing surfaces.
+		if colors[i].a==Rays.LAMP and points[i*3].y>view.WALL_HEIGHT-.05:emitters+=1
+		if colors[i].a==Rays.FLOOR:floor_seen=true
+		if not mattress:
+			mattress=Geometry3D.segment_intersects_triangle(centre+Vector3.UP,centre-Vector3.UP*.3,
+				points[3*i],points[3*i+1],points[3*i+2])!=null
+	check(emitters==view.overhead.size()*2,"Expected %d fixture triangles, found %d"%[view.overhead.size()*2,emitters])
+	check(mattress and floor_seen,"Missing furniture or finishes in home ray geometry")
+	view.hold(bed)
+	before=Time.get_ticks_usec()
+	var moving:=rays.build(view)
+	var warm:=Time.get_ticks_usec()-before
+	check(moving.colors.size()<colors.size(),"Picked up bed left stale geometry in the ray pass")
+	view.clear_ghost()
+	check(rays.build(view)==room,"Returning the furniture changed its ray geometry")
+	print("Home RT sampling took %.2f ms at entry, %.2f ms for a move (%d triangles, %d placed items)"%[elapsed*.001,warm*.001,colors.size(),view.targets.size()])
+	var sampler:=view.hardware
+	var ambient:=env.ambient_light_energy
+	check(sampler.collect_lights(view) and not sampler.collect_lights(view),"Stationary room uploaded lights twice")
+	check(sampler.lamps.size()==view.ray_lights.size()*RayPass.LIGHT_FLOATS,"Lamp buffer stride mismatch")
+	var window:SpotLight3D=view.weather.windows.filter(func(spot):return spot.has_meta("bays")).front()
+	var index:=view.ray_lights.find(window)*RayPass.LIGHT_FLOATS
+	check(index>=0 and absf(sampler.lamps[index+9])<.95,"Window points straight down in the ray pass")
+	var open:=window.light_energy
+	var blind:=Node3D.new()
+	blind.set_meta("bay",window.get_meta("bays").front())
+	view.shades_changed({"bay":blind})
+	check(window.light_energy<open and env.ambient_light_energy<ambient and sampler.collect_lights(view),"Lowered blind left daylight unchanged")
+	view.shades_changed({})
+	blind.free()
+	check(is_equal_approx(window.light_energy,open),"Blind did not restore the window")
+	view.outdoor_light({"localTime":"01:00"})
+	check(view.ray_lights.size()==view.overhead.size() and env.ambient_light_energy<ambient,"Window spill after dark")
+	var night:=env.ambient_light_energy
+	var tile:Vector2i=view.overhead.front().get_meta("tile")
+	var revision:=view.ray_layout
+	check(not view.toggle_lights(tile),"Rocker failed to switch its lights off")
+	for i in view.overhead.size():
+		var lamp:=view.overhead[i]
+		var other:Vector2i=lamp.get_meta("tile")
+		var on:bool=view.switches.circuits[other]!=view.switches.circuits[tile]
+		check(lamp.visible==on and view.ray_lights.has(lamp)==on,"Switch leaked across floor finishes")
+		check((view.canopy.get_child(i+1).material_override==null)==on,"Diffuser and ceiling light disagree")
+	check(sampler.collect_lights(view) and view.ray_layout==revision and env.ambient_light_energy<night,"Rocker rebuilt geometry or left stale lights")
+	check(view.toggle_lights(tile) and is_equal_approx(env.ambient_light_energy,night),"Second switch failed to restore the circuit")
+	view.switch_lights(false,{})
+	check(not view.ceiling_on and view.ray_lights.is_empty() and env.ambient_light_energy>0. and env.ambient_light_energy<.02,"Missing night fill or an active ceiling light")
+	check(is_zero_approx(view.renderer.strokes.get_shader_parameter("rim_gain")),"Silhouette glint is still active in a dark room")
+	check(sampler.collect_lights(view) and sampler.lamps.is_empty(),"Darkened room retained a traced source")
+	Video.values.lighting=0
+	view.refresh_lighting()
+	view.switch_lights(true,{})
+	check(view.ray_lights.is_empty() and env.ambient_light_energy>night,"Low quality lacks ambient compensation")
+	check(is_equal_approx(view.renderer.strokes.get_shader_parameter("rim_gain"),1.),"Restoring light left the silhouette pass dimmed")
+	Video.values=quality
+	view.outdoor_light({})
+	view.refresh_lighting()
+
+func check_switch_use() -> void:
+	# The wood at the far ends is separated by a band of tile. Opposite
+	# plates must still alternate the same lights, independently of tile.
+	var data:=fixture("studio")
+	var plan:Dictionary=data.home.layout
+	for cell in plan.cells:cell.surfaceId="oak-plank" if int(cell.y) in [0,7] else "white-hex"
+	plan.switches=[{"x":4,"y":0,"edge":"north"},{"x":4,"y":7,"edge":"south"},
+		{"x":0,"y":5,"edge":"west"},{"x":9,"y":5,"edge":"east"}]
+	var b:=Offline.new()
+	root.add_child(b)
+	b.setup(self,data,false)
+	b.owner_id="resident"
+	await process_frame
+	var panels:=b.view.switches
+	var lit:Mesh=panels.get_child(0).mesh
+	for i in plan.switches.size():
+		var wall:Dictionary=plan.switches[i]
+		var tile:=Vector2i(wall.x,wall.y)
+		var facing:=Vector2(Draft.SIDES[Draft.EDGES.find(wall.edge)])
+		var centre:=Vector2(tile)+Vector2(.5,.5)-facing*2.5
+		if wall.edge=="south":
+			# The front door occupies 30 cm of the neighbouring half-metre wall.
+			centre.x-=.3
+			var plate:MeshInstance3D=panels.get_child(i)
+			check(plate.position.x+plate.get_aabb().end.x<2.2,"Switch overlaps the front door trim")
+		b.view.motion.position=centre
+		b.view.yaw=-Vector2.UP.angle_to(facing)
+		b.view.pitch=-.055
+		b.view.eye_camera()
+		b.aim()
+		var ray:Vector3=-b.view.lens.basis.z
+		var eye:=b.view.lens.position
+		check(b.interactions.current.get("tile")==tile and b.action_hint.ends_with("off" if i%2==0 else "on"),"Wrong switch prompt on "+wall.edge)
+		check(not panels.hit(eye,ray,.8) and not panels.hit(eye+ray*2.,-ray,1.),"A switch could be hit from behind or through an obstacle")
+		if i%2==0:press(b,KEY_F)
+		else:b.click(true)
+		for j in plan.switches.size():
+			var match_on:bool=i%2==1 or (i<2)!=(j<2)
+			var other:Dictionary=plan.switches[j]
+			check(panels.is_on(Vector2i(other.x,other.y))==match_on and (panels.get_child(j).mesh==lit)==match_on,"A paired switch or its rocker failed to follow its floor finish")
+	b.view.switch_lights(false,{})
+	check(panels.get_children().all(func(p):return p.mesh!=lit),"The ceiling toggle missed a wall plate")
+	b.view.switch_lights(true,{})
+	check(panels.get_children().all(func(p):return p.mesh==lit),"Ceiling toggle left rockers in the off position")
+	b.view.motion.position=Vector2(6.6,7.)
+	var toward_plate:=Vector2(4.4,7.84)-b.view.motion.position
+	b.view.yaw=-Vector2.UP.angle_to(toward_plate)
+	b.view.pitch=-atan(.16/toward_plate.length())
+	b.view.eye_camera()
+	b.aim()
+	check(b.view.aiming_at_exit() and b.interactions.current.get("kind")=="switch","An angled switch click would exit through the nearby door")
+	b.click(true)
+	check(not b.to_street and not panels.is_on(Vector2i(4,7)),"The door took priority over its light switch")
+	b.free()
+
+func check_switch_builder(b:Builder) -> void:
+	var d:=b.draft
+	var initial:Array=d.plan.switches.duplicate()
+	var baseline:=d.costs
+	var edge:=Vector2(4.5,7)
+	b.catalog.categories.Switches.pressed.emit()
+	check(b.tool=="switch" and not b.view.eye_view and b.catalog.cards.has("switch"),"Switch tool did not open")
+	for invalid:Vector2 in [Vector2(8.5,7),Vector2(5.5,0),Vector2(3.,3.)]:
+		mouse(b,invalid,true)
+		check(not b.issue.is_empty(),"Switch preview accepted a door, window or empty tile")
+		mouse(b,invalid,false)
+	mouse(b,edge,true)
+	mouse(b,edge+Vector2.RIGHT,false)
+	check(d.plan.switches==initial,"Dragging placed a stray switch")
+	mouse(b,edge,true)
+	mouse(b,edge,false)
+	check(d.costs==baseline and d.plan.switches.size()==initial.size()+1,"Switch placement changed charges or missed the wall")
+	check(d.payload().layout.switches==d.plan.switches and b.view.switches.placements==d.plan.switches,"Saved switches and plates disagree")
+	check(b.stroke.removing and b.stroke.wall.edge=="south" and b.stroke.wall.y==6,"Switch did not snap to the partition's canonical tile")
+	await process_frame
+	for row in b.catalog.grid.get_children():
+		if row is Label:check(row.get_line_count()==row.get_visible_line_count(),"Switch instructions were clipped")
+	await shot("switches")
+	mouse(b,edge,true)
+	mouse(b,edge,false)
+	check(d.plan.switches==initial,"Clicking the switch a second time did not remove it")
+	press(b,KEY_Z,true)
+	check(d.plan.switches.size()==initial.size()+1,"Undo did not restore the switch")
+	b.catalog.categories.Walls.pressed.emit()
+	b.catalog.cards.erase.pressed.emit()
+	mouse(b,edge,true)
+	mouse(b,edge,false)
+	check(d.plan.switches==initial and b.view.switches.placements==initial,"Switch remained in midair after erasing its wall")
+	press(b,KEY_Z,true)
+	check(d.plan.switches.size()==initial.size()+1,"Undoing demolition left the switch missing")
+	press(b,KEY_Z,true)
+	check(d.plan.switches==initial and d.costs==baseline,"Switch tool left a charge or an unexpected wall change")
+
 func stairs(b:Builder) -> void:
 	var d:=b.draft
 	check(d.floors.size()==2 and d.stairwell.has_area(),"Plot is missing its upper floor")
@@ -133,8 +370,10 @@ func stairs(b:Builder) -> void:
 	b.aim()
 	check(b.action_hint=="Go upstairs","Cannot look at the staircase")
 	await shot("stairs")
+	if DisplayServer.get_name()=="headless":b.view.switch_lights(false,{})
 	b.click(true)
 	check(d.level==1 and b.view.motion.position==Vector2(d.landing)+Vector2(.5,.5),"Did not arrive upstairs")
+	check(b.view.ceiling_on,"A downstairs switch extinguished the upper storey")
 	check(not b.view.aiming_at_exit(),"There is a street exit upstairs")
 	b.view.motion.position=at
 	b.view.yaw=0.
@@ -145,6 +384,9 @@ func stairs(b:Builder) -> void:
 	await shot("landing")
 	press(b,KEY_E)
 	check(d.level==0 and not d.dirty(),"Descending changed the saved home")
+	if DisplayServer.get_name()=="headless":
+		check(not b.view.ceiling_on,"Changing floors reset the lower storey’s switches")
+		b.view.switch_lights(true,{})
 	press(b,KEY_B)
 	press(b,KEY_V)
 	check(b.building and not b.view.eye_view and b.floor_buttons[0].visible,"Missing floors in build mode")
@@ -234,6 +476,7 @@ func run() -> void:
 	root.content_scale_size=Vector2i(1600,900)
 	root.content_scale_mode=Window.CONTENT_SCALE_MODE_VIEWPORT
 	await room_input()
+	await check_switch_use()
 	var b:=Offline.new()
 	root.add_child(b)
 	var original:=fixture("furnished")
@@ -241,8 +484,16 @@ func run() -> void:
 	await process_frame
 	check(b.view.targets.size()==2 and b.catalog.cards.size()==original.furniture.size() and not b.draft.dirty(),"Missing placed or catalog models")
 	b.catalog.browse_by(b.catalog.departments.find("Carpets"))
-	check(b.catalog.cards.size()==3 and b.catalog.cards.has("rug"),"Carpet category mixed with other departments")
+	check(b.catalog.cards.size()==original.furniture.filter(func(f):return f.carpet).size() and b.catalog.cards.has("rug"),"Carpet category mixed with other departments")
 	b.catalog.browse_by(-b.catalog.department)
+	b.catalog.switch("Sets")
+	check(b.catalog.collections.size()==8,"Missing matching sets")
+	for slug in b.catalog.collections:
+		for id in b.catalog.cards:
+			var piece:Dictionary=b.draft.catalog[id]
+			check(piece.collection==slug and (not piece.auctionOnly or b.catalog.cards[id].disabled),"Wrong set or auction purchase enabled")
+		b.catalog.browse_by(1)
+	b.catalog.switch("Furniture")
 	check(not b.view.targets.is_empty() and not b.access,"Valid cottage failed room access")
 	drag_bed(b)
 	put(b,"wardrobe",Vector2i(6,0))
@@ -275,6 +526,9 @@ func run() -> void:
 	mouse(b,Vector2(1.5,3),true)
 	check(b.draft.stored.is_empty() and b.draft.costs==cost,"Storage did not reuse the same ID")
 	press(b,KEY_V)
+	if DisplayServer.get_name()=="headless":
+		walking(b)
+		lighting(b)
 	b.view.look(Vector2(182.,45.))
 	b.aim()
 	await shot("inside")
@@ -341,6 +595,7 @@ func run() -> void:
 	mouse(b,Vector2(6.5,0),false)
 	check(b.draft.plan.walls.any(func(w):return w.wallStyleId=="lagoon-zellige"),"Wall finish lost")
 	await shot("walls")
+	await check_switch_builder(b)
 	b.catalog.categories.Floors.pressed.emit()
 	check(b.catalog.cards.has("maple-herringbone"),"Missing floor palette")
 	b.catalog.cards["white-hex"].pressed.emit()
@@ -378,8 +633,20 @@ func run() -> void:
 	root.add_child(b)
 	b.setup(self,fixture("loft"),true)
 	b.catalog.switch("Build")
-	check(not b.catalog.cards.has("door") and b.catalog.cards.has("terrazzo"),"Rental permissions incorrect")
+	check(not b.catalog.tabs.has("Build") and b.catalog.tab!="Build" and not b.catalog.cards.has("terrazzo"),"Rental palette offered construction")
+	check(not b.draft.plan.switches.is_empty() and b.view.switches.placements==b.draft.plan.switches,"Rental lacks its pre-installed switches")
+	b.select("floor","terrazzo","")
+	b.select("switch","","")
+	b.draft.repaint(Rect2i(0,0,2,2),"terrazzo")
+	b.draft.commit("switches",[])
+	check(b.tool.is_empty() and not b.draft.dirty(),"Rental finish or switch changed through a direct edit")
 	check(b.draft.wall_stroke(Vector2(1,1),Vector2(4,1),"solid","painted-plaster").issue!="","Rental partition accepted")
+	b.catalog.tabs.Rugs.pressed.emit()
+	check(b.catalog.cards.has("rug") and b.catalog.cards.keys().all(func(id):return b.draft.catalog[id].get("carpet",false)),"Rugs tab did not filter the rental catalog")
+	b.catalog.cards.rug.pressed.emit()
+	mouse(b,Vector2(3,2),true)
+	mouse(b,Vector2(3,2),false)
+	check(b.draft.placed==1 and b.draft.plan.cells==b.draft.old_floors[0].cells,"Rental rug placement failed or changed the underlying finish")
 	b.free()
 	b=Offline.new()
 	root.add_child(b)

@@ -164,12 +164,15 @@ void fragment(){
 	paint.shader=coach_program
 	return paint
 
-func shaders(room_lights:=false) -> void:
+func shaders(room_lights:=false,residential:=false) -> void:
 	add_to_group("cel_passes")
 	refresh_ink()
-	if not fill_programs.has(room_lights):
+	var variant:=2 if residential else int(room_lights)
+	if not fill_programs.has(variant):
 		var program:=Shader.new()
-		program.code="shader_type spatial;\n"+("#define ROOM_LIGHTS\n" if room_lights else "")+"""
+		var defines:="#define ROOM_LIGHTS\n" if room_lights else ""
+		if residential:defines+="#define HOME_LIGHTS\n"
+		program.code="shader_type spatial;\n"+defines+"""
 #ifdef ROOM_LIGHTS
 render_mode cull_disabled,specular_disabled;
 uniform bool outside=false;
@@ -336,7 +339,11 @@ void fragment(){
 	SPECULAR=0.;
 	// Preserve a soft base for readable expressions between fixtures.
 	// Street props already carry their own sky color.
+#ifdef HOME_LIGHTS
+	vec3 fill=vec3(0.);
+#else
 	vec3 fill=OUTPUT_IS_SRGB?vec3(.47,.435,.410):vec3(.18,.155,.14);
+#endif
 	EMISSION=ALBEDO*(outside?vec3(1.):fill);
 	if(outside){ ALBEDO=vec3(0.); }
 #endif
@@ -355,8 +362,8 @@ void light(){
 }
 #endif
 """
-		fill_programs[room_lights]=program
-	fills=fill_programs[room_lights]
+		fill_programs[variant]=program
+	fills=fill_programs[variant]
 	if not edge_program:
 		edge_program=Shader.new()
 		edge_program.code="""
@@ -368,6 +375,7 @@ uniform int choice;
 uniform bool enabled;
 uniform float ink_width = 1.0;
 uniform vec3 ink_color : source_color = vec3(.096,.067,.107);
+uniform float rim_gain = 1.0;
 uniform int ray_steps = 0;
 uniform float occlusion = 0.0;
 
@@ -483,7 +491,7 @@ void fragment(){
 	// Hard-edged equipment rarely has grazing normals. Catch the lit
 	// INSIDE edge of a depth break, leaving space for the outside ink.
 	float glint=0.;
-	if(here>0. && rro_cel.y>.5){
+	if(here>0. && rro_cel.y>.5 && rim_gain>0.){
 		vec2 ray=vec2(.82,-.70)*texel*max(1.,VIEWPORT_SIZE.y/630.);
 		float first=textureLod(screen_depth,SCREEN_UV+ray,0.).r-here;
 		float next=textureLod(screen_depth,SCREEN_UV+ray*2.,0.).r-here;
@@ -498,10 +506,10 @@ void fragment(){
 	// Composite ink over rim over a neutral black contact shadow. A fixed
 	// shadow pigment can brighten dark wood, especially in linear HDR.
 	float stroke=line*(look==0?1.:look==1?.97:.87);
-	float highlight=glint*(1.-stroke);
+	float highlight=glint*rim_gain*(1.-stroke);
 	float detail=stroke+highlight;
 	ALPHA=detail+shade*(1.-detail);
-	ALBEDO=(ink_color*stroke+vec3(1.,.89,.67)*highlight)/max(ALPHA,.0001);
+	ALBEDO=(ink_color*stroke*mix(.15,1.,rim_gain)+vec3(1.,.89,.67)*highlight)/max(ALPHA,.0001);
 }
 """
 	strokes.shader=edge_program
