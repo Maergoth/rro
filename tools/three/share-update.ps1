@@ -54,7 +54,9 @@ function Test-RetiredBuild([IO.DirectoryInfo]$candidate, [string]$active, [strin
         !($candidate.Name -eq $env:RRO_INITIAL_TAG -and $candidate.Name -match '^playtest-[0-9-]+$')) { return $false }
     if (($candidate.Attributes -band [IO.FileAttributes]::ReparsePoint) -or !(Test-Install $path)) { return $false }
     foreach ($exe in $running) {
-        if ($exe -and $exe.StartsWith($path+'\',[StringComparison]::OrdinalIgnoreCase)) { return $false }
+        # Process paths can still contain an 8.3 profile alias or dot segment.
+        # Match the same full-path spelling used for the root and candidate.
+        if ($exe -and [IO.Path]::GetFullPath($exe).StartsWith($path+'\',[StringComparison]::OrdinalIgnoreCase)) { return $false }
     }
     $directories = if ($kind -eq 'Client') {
         @('game','rtx-game','rtx-engine')

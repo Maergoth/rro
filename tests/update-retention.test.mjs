@@ -65,6 +65,10 @@ for(const kind of ["Client","Server"])test("Windows updater retires only inactiv
     if (!$cached -or (Split-Path $cached -Leaf) -ne 'build-3-0011223344556677') {throw "Missing current build"}
     $old=Get-Item -LiteralPath $env:OLD
     if (Test-RetiredBuild $old $cached @($env:OLD_EXE)) { throw "Retired a running process" }
+    # Get-Process and the filesystem can use different spellings for the
+    # same parent. Keep this check effective on volumes without short names.
+    $aliasPath=[IO.Path]::Combine($old.Parent.FullName,'.',$old.Name,[IO.Path]::GetFileName($env:OLD_EXE))
+    if (Test-RetiredBuild $old $cached @($aliasPath)) { throw "Lost running executable through alternate path" }
     Confirm-Install $old.FullName
     if (!(Test-Path -LiteralPath $env:OLD)) { throw "Mismatched pointer retired the wrong build" }
     Write-Host "Resolved $kind fixture $root with active build $cached"
