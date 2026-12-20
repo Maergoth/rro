@@ -12,6 +12,8 @@ import {createDatabase} from "../../dist/server/database.js";
 import {loadContent} from "../../dist/server/content.js";
 import {createHttpServer} from "../../dist/server/http-server.js";
 import {attachRealtime} from "../../dist/server/realtime.js";
+import {near,workStop} from "../../dist/server/floor-work.js";
+import {freeTables} from "../../dist/server/floor-visits.js";
 import {LiveService} from "../../dist/server/live-service.js";
 import {train} from "../../dist/server/training.js";
 import {buyStartingCar} from "../../dist/server/starting-car.js";
@@ -21,7 +23,7 @@ import {auctionWindow} from "../../dist/server/calendar.js";
 import {settleAuctions} from "../../dist/server/world-shop.js";
 const reg=loadContent();
 const db=createDatabase(":memory:",reg);
-const live=new LiveService(db,reg,10,5,false,true);
+const live=new LiveService(db,reg,10,5,false,true,true);
 const http=createHttpServer(db,reg,live);
 const ws=attachRealtime(http,db,live);
 // The in-memory fixture can advance just one practice pan. Use real
@@ -58,6 +60,23 @@ try {
   const initial=balance();
   live.start(false);
   const shift=live.openShift(house.id,null).id;
+  // Start this isolated employee beside a real chair. The client must
+  // finish walking, take the seat and stand up through normal requests.
+  live.on("snapshot",function byTable(room,state){
+    if(room!==shift || !state.presences.some(p=>p.characterId===id))return;
+    const {layout}=state;
+    for(const table of freeTables(db,shift,layout,reg.furnitureById)){
+      const stop=workStop(layout,reg,"order",{},0,table.tableObjectId);
+      const point=stop && layout.interactionPoints[stop.objectId]?.find(p=>
+        near({position_x:p.x,position_y:p.y},stop,layout));
+      if(!point)continue;
+      db.prepare("UPDATE shift_presences SET position_x=?,position_y=? WHERE service_shift_id=? AND character_id=?")
+        .run(point.x,point.y,shift,id);
+      live.off("snapshot",byTable);
+      return;
+    }
+    throw new Error("Menu training needs a reachable chair");
+  });
   http.listen(0,"127.0.0.1");
   await once(http,"listening");
   clock.listen(0,"127.0.0.1");

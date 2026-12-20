@@ -264,7 +264,9 @@ A new employee shift starts with five minutes of crew prep. Clock in, equip gear
 
 **Handoffs.** A player can take over while a coworker is preparing a ticket. Once loaded, the tray stays with its carrier. Clocking in replaces an idle worker first. A blocked runner tries to reach the party for 40 seconds, then carries the tray back to the original counter. The order stays unserved and can be picked up again. Test these cases with `node --test tests/npc-delivery.test.mjs` after the server build.
 
-**Idle venues.** A restaurant begins its full booking on first clock-in. An employee joining a shift already in play shares its clock. Walk-in visits to an idle NPC shop begin seated service for the visitor. Deliberate final clock-out or departure returns an NPC venue to estimated traffic. A dropped connection has a 90-second grace period. Player restaurants keep their booked schedule.
+**Leaving a shift open.** Your wages stop when you clock out. When the last human employee clocks out of an open restaurant, service continues for another real hour. Existing tables, the door lock and NPC staffing stay in effect. The restaurant still pays operating costs. To finish service early, [lock the doors and close](#clear-the-kitchen-and-clock-out) before leaving.
+
+For example, clock out at 10:30 and the restaurant runs until 11:30. Clock back in at 11:00 and the same shift runs until at least noon. If you leave at 11:05, it runs until 12:05. Guests can keep dining without extending the shift. A lost connection still has a 90-second reconnect window. Training-only shifts keep their fixed end time.
 
 **Opening supplies.** Before the first shift the owner can buy a sign, display, fleet vehicle or cleaning equipment instantly in **My restaurant → Opening supplies**. Once shifts begin, the clocked-in owner or on-duty Manager orders through **Computer**. The restaurant pays at purchase and upkeep starts then. After one hour, select **Set active** on the item in storage to replace the current one.
 
@@ -832,7 +834,7 @@ The six pairs below are active abilities. Bartender skills apply passively. Use 
 
 ## Keep the room clean
 
-**Read the floor.** Click a dirty spot or open [Sanitation](../artwork/review/career-inspector.png) during live service. Preview a job and start it when ready. The crew shares a single wipe per area. Every completed swipe removes only the marks under the sponge. Clear them all to restore the sanitation lost at that station. There is no timer. At close the cleaning bill removes 80% of the dirt still on each surface. The remainder carries over. Optional wipes never hold the crew in overtime. The restaurant's sanitation contributes to its share of the regional customer pool.
+**Read the floor.** Click a dirty spot or press **Tab → Find cleanup jobs** to check for spills, dirty surfaces and broken equipment in view within 2.5 metres. Preview a job and start it when ready. The crew shares a single wipe per area. Every completed swipe removes only the marks under the sponge. Clear them all to restore the sanitation lost at that station. There is no timer. At close the cleaning bill removes 80% of the dirt still on each surface. The remainder carries over. Optional wipes never hold the crew in overtime. The restaurant's sanitation contributes to its share of the regional customer pool.
 
 **Tables and chairs.** Clearing the meal removes the tableware and crumbs from the top. Resetting the table makes it available again. [Seats](../artwork/review/career-chairs.png) accumulate dirt separately by table. An occupied table is unavailable for wiping. A wipe in progress holds the table until completed or released. Choosing to seat another party first risks a complaint.
 

@@ -316,8 +316,12 @@ const readShift=prepareOnce("SELECT * FROM service_shifts WHERE id = ? AND state
 // commits from another connection, including maintenance tools.
 const changeStamp=prepareOnce("SELECT total_changes() || '/' || data_version AS stamp FROM pragma_data_version");
 type PreparedFrame={frame:Snapshot;stamp:string};
-type ServiceRoom={id:string;restaurant_id:string;state:string;service_mode:string;opened_at:number;closes_at:number};
-const serviceRooms=prepareOnce("SELECT id,restaurant_id,state,service_mode,opened_at,closes_at FROM service_shifts WHERE state IN ('crew-call','open','closing')");
+const SERVICE_HOUR=3_600_000;
+type ServiceRoom={id:string;restaurant_id:string;state:string;service_mode:string;opened_at:number;closes_at:number;unobserved?:number};
+const serviceRooms=prepareOnce(`SELECT id,restaurant_id,state,service_mode,opened_at,closes_at,
+  CASE WHEN crew_handoff THEN NOT EXISTS(SELECT 1 FROM shift_presences p
+    WHERE p.service_shift_id=s.id AND p.left_at IS NULL) ELSE 0 END AS unobserved
+  FROM service_shifts s WHERE state IN ('crew-call','open','closing')`);
 const dueDining=prepareOnce(`UPDATE service_tasks SET state='open',due_at=?+(due_at-created_at),created_at=?,updated_at=?
   WHERE service_shift_id=? AND state='dining' AND created_at<=?`);
 const latePatience=prepareOnce(`UPDATE parties SET patience = MAX(0, patience - 0.5)
@@ -752,9 +756,8 @@ export class LiveService extends EventEmitter {
     return {id:shift.id};
   }
 
-  // Production sessions use a rolling admission horizon for existing
-  // station queries. Only an explicit close or the final worker's departure
-  // turns it into the actual end of service. Unattended NPCs keep their timer.
+  // Attended service has a rolling horizon. After an intentional handoff,
+  // closes_at is a fixed deadline, including across a server restart.
   private checkStores(now:number,restart=false){
     if(!this.walkToWork || this.rehearsal)return;
     const stores=this.db.prepare(`SELECT s.id,s.state,s.opened_at,s.closes_at,
@@ -762,7 +765,7 @@ export class LiveService extends EventEmitter {
       MIN(CASE WHEN p.left_at IS NULL THEN p.last_seen_at END) oldest,
       COUNT(CASE WHEN p.character_id IS NOT NULL AND p.left_at IS NULL THEN 1 END) crew
       FROM service_shifts s LEFT JOIN shift_presences p ON p.service_shift_id=s.id AND p.kind='employee'
-      WHERE s.state IN ('open','closing') AND s.manual_close=1 GROUP BY s.id`).all();
+      WHERE s.state IN ('open','closing') AND s.manual_close=1 AND s.crew_handoff=0 GROUP BY s.id`).all();
     for(const row of stores){
       const id=String(row.id);
       const last=Number(row.last_active??row.opened_at);
@@ -778,8 +781,8 @@ export class LiveService extends EventEmitter {
       if(!crew && (restart || last+90_000<=now)){
         if(row.state==="open")this.endStore(id,last);
         else this.advanceClosing(id,now);
-      }else if(row.state==="open" && Number(row.closes_at)<now+1_800_000){
-        this.db.prepare("UPDATE service_shifts SET closes_at=? WHERE id=?").run(now+3_600_000,id);
+      }else if(row.state==="open" && Number(row.closes_at)<now+SERVICE_HOUR/2){
+        this.db.prepare("UPDATE service_shifts SET closes_at=? WHERE id=?").run(now+SERVICE_HOUR,id);
       }
     }
   }
@@ -789,6 +792,20 @@ export class LiveService extends EventEmitter {
       version=version+1 WHERE id=? AND manual_close=1 AND state='open'`).run(at,id);
     this.balances.delete(id);
     return this.advanceClosing(id,at);
+  }
+
+  // Run inside the departure transaction, after changing the presence.
+  // A dropped connection still has the short reconnect grace.
+  private handOffService(shiftId:string,now:number,clockingOut:boolean){
+    if(!this.walkToWork)return;
+    const last=this.db.prepare(`SELECT 1 FROM service_shifts s
+      WHERE s.id=? AND s.manual_close=1 AND s.state='open' AND s.closes_at>? AND NOT EXISTS(
+        SELECT 1 FROM shift_presences p WHERE p.service_shift_id=s.id AND p.kind='employee' AND p.left_at IS NULL)`)
+      .get(shiftId,now);
+    if(!last)return;
+    if(!clockingOut)storeDoor(this.db,shiftId,true);
+    else this.db.prepare("UPDATE service_shifts SET crew_handoff=1,closes_at=?,version=version+1 WHERE id=?")
+      .run(now+SERVICE_HOUR,shiftId);
   }
 
   private retireEmptyNpcShifts(now:number){
@@ -1187,9 +1204,12 @@ export class LiveService extends EventEmitter {
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
         ON CONFLICT(service_shift_id, character_id) DO UPDATE SET kind = excluded.kind, role_id = excluded.role_id, duty_slot_id = excluded.duty_slot_id, position_x = excluded.position_x, position_y = excluded.position_y, joined_at = excluded.joined_at, last_seen_at = excluded.last_seen_at, away_from_table=0, left_at = NULL`)
         .run(shiftId, account.characterId, kind, roleId, dutySlotId, spawn.x, spawn.y, now, now);
+      if(kind==="guest" && prior?.kind==="employee" && prior.left_at===null)
+        this.handOffService(shiftId,now,true);
       if(this.timedService && !this.rehearsal && kind==="employee"){
-        if(this.walkToWork && !shift.manual_close && shift.state==="open" && shift.service_mode!=="training")
-          this.db.prepare("UPDATE service_shifts SET manual_close=1,closes_at=? WHERE id=?").run(now+3_600_000,shiftId);
+        if(this.walkToWork && shift.state==="open" && shift.service_mode!=="training")
+          this.db.prepare("UPDATE service_shifts SET manual_close=1,crew_handoff=0,closes_at=? WHERE id=?")
+            .run(now+SERVICE_HOUR,shiftId);
         clockInHands(this.db,shiftId,account.characterId,shift.service_mode==="prep"?Math.max(now,shift.opened_at+PREP_MS):now);
         interruptWash(this.db,shiftId,account.characterId,now);
       }
@@ -1272,21 +1292,13 @@ export class LiveService extends EventEmitter {
     if(this.db.prepare(`SELECT 1 FROM shift_presences WHERE service_shift_id=? AND character_id=?
       AND kind='guest' AND left_at IS NOT NULL`).get(shiftId,account.characterId))return;
     const current = presence(this.db, shiftId, account.characterId);
+    const now=Date.now();
     transaction(this.db, () => {
-      this.releasePresence(current,Date.now());
+      this.releasePresence(current,now);
       if(clockingOut)rollShiftLoot(this.db,this.registry,shiftId,account.characterId);
+      if(current.kind==="employee")this.handOffService(shiftId,now,clockingOut);
     });
     this.moveIntents.delete(`${shiftId}:${account.characterId}`);
-    if(current.kind==="employee" && this.walkToWork && this.db.prepare(`SELECT 1 FROM service_shifts s
-      WHERE s.id=? AND s.manual_close=1 AND s.state='open' AND NOT EXISTS(
-        SELECT 1 FROM shift_presences p WHERE p.service_shift_id=s.id AND p.kind='employee' AND p.left_at IS NULL)`)
-      .get(shiftId)){
-      if(clockingOut){
-        if(!this.endStore(shiftId,Date.now()))this.emitSnapshot(shiftId);
-        return;
-      }
-      storeDoor(this.db,shiftId,true);
-    }
     if(clockingOut && this.estimateRivals && this.db.prepare(`SELECT 1 FROM service_shifts s JOIN restaurants r ON r.id=s.restaurant_id
       WHERE s.id=? AND s.state='open' AND s.manual_close=0 AND r.is_npc=1 AND s.closes_at>?
       AND NOT EXISTS(SELECT 1 FROM shift_presences WHERE service_shift_id=s.id AND left_at IS NULL)`).get(shiftId,Date.now())){
@@ -5968,6 +5980,9 @@ export class LiveService extends EventEmitter {
       serverTiming.stage("broadcast");
       this.snapshotAccumulator = Math.max(0,this.snapshotAccumulator-1/this.snapshotRate);
       for (const row of shifts) {
+        // NPCs still serve tables during a handoff. With no player in the
+        // room, skip assembling a client view until someone visits.
+        if(row.unobserved)continue;
         // Publish once per clock boundary, separately from settlement.
         if(this.clockedTicks){
           this.queuedFrames.set(row.id,undefined);

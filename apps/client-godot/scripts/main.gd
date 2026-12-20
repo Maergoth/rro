@@ -1151,8 +1151,10 @@ func can_train(snapshot:Dictionary) -> bool:
 	return snapshot.get("shift",{}).get("state")=="open" and snapshot.get("trainingTables",[]).any(func(t):return t.characterId==bootstrap.character.id)
 
 func open_staff(training: bool) -> void:
-	if training and not can_train(latest_snapshot):return
 	if presence_kind!="employee" or current_shift_id=="" or is_instance_valid(staff_hub) or is_instance_valid(activity_window):return
+	if training and not can_train(latest_snapshot):
+		show_status("Sit at an empty dining table, then press T to practice." if latest_snapshot.shift.state=="open" else "Training is over for this shift.")
+		return
 	send_movement(Vector2.ZERO)
 	current_floor.set_process(false)
 	staff_hub=preload("res://scripts/shift_hub.gd").new()
@@ -1270,12 +1272,6 @@ func show_shift() -> void:
 		sanitation_button=preload("res://scripts/sanitation.gd").new()
 		strip.add_child(sanitation_button)
 		sanitation_button.setup(self,latest_snapshot)
-		if compact:
-			sanitation_button.hide()
-			var inspect:=Button.new()
-			inspect.text="Look around"
-			inspect.pressed.connect(sanitation_button.toggle)
-			strip.add_child(inspect)
 		portion_button=Button.new()
 		portion_button.name="PortionMeat"
 		portion_button.tooltip_text="See daily prep targets, portion proteins and slice ingredients."
@@ -1305,6 +1301,8 @@ func show_shift() -> void:
 			strip.add_child(settings)
 	var leave:=Button.new()
 	leave.text="Clock out" if compact else "Leave table" if dining else "Leave"
+	if compact and latest_snapshot.shift.get("manualClose",false) and latest_snapshot.shift.state=="open":
+		leave.tooltip_text="Your pay stops now. Service continues for an hour after the last employee clocks out."
 	leave.pressed.connect(request_leave_shift)
 	strip.add_child(leave)
 	if presence_kind=="employee":

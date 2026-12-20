@@ -153,6 +153,9 @@ test("PAY-02 · two six-shift budgets and recovery from a missed installment",as
     live.leave(lead.account,shift);
     assert.equal(lastPay(db,shift,junior.id).wagesCents,1375);
     assert.equal(lastPay(db,shift,lead.id).wagesCents,4583);
+    t.mock.timers.tick(60*minute);
+    live.tick();
+    assert.equal(live.shiftSummary(shift).state,"closed");
     t.mock.timers.tick(10*minute);
   };
   // Only the change after the initial deposit, first rent and car down payment counts.
@@ -225,6 +228,9 @@ test("PAY-03 · the owner can reconcile two identical small services with and wi
     for(let s=0;s<48*60;s+=2){step(2000);live.tick()}
     assert.deepEqual((await computer()).reports,[]);
     live.leave(owner,shift);
+    assert.deepEqual((await computer()).reports,[]);
+    t.mock.timers.tick(60*minute);
+    live.tick();
     const result=await computer(),[report]=result.reports;
     assert.equal(result.reports.length,1);
     assert.equal(report.npcStaff,enabled);

@@ -91,6 +91,10 @@ test("only the owner can publish valid hourly rates before the shift, and a stal
   const paid={workedMs:hour/4,wagesCents:406,tipCents:0,balanceCents:startingCash+406,
     rates:[{roleId:"server",hourlyCents:1625,workedMs:hour/4}]};
   assert.deepEqual(lastPay(db,id,staff.characterId),paid);
+  assert.equal(settings(owner).locked,true);
+  assert.throws(()=>save({server:1800}),{status:409});
+  t.mock.timers.tick(hour);
+  live.tick();
   assert.equal(settings(owner).locked,false);
   save({server:2000});
   assert.deepEqual(lastPay(db,id,staff.characterId),paid);

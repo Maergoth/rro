@@ -234,6 +234,29 @@ func simultaneous_pans(book) -> bool:
 	print("Both rim gestures, retry burner and clean grill reset verified.")
 	return true
 
+func take_seat() -> bool:
+	var hud=game.current_floor.floor_hud
+	var seats:=func():return hud.events.filter(func(e):return e.get("sit",false) and hud._in_reach(e))
+	if not await ready_for(func():return not seats.call().is_empty(),"reachable practice seat"):return false
+	var table:String=seats.call()[0].objectId
+	var walk=game.current_floor.motion
+	var seq:int=walk.confirmed
+	# Start the seat interaction before the socket has sent the last step.
+	game.send_movement(Vector2.RIGHT)
+	game.current_floor.last_sent_direction=Vector2.RIGHT
+	hud._staff_seat(table)
+	assert(hud.seat_request and hud.input_blocked())
+	if not await ready_for(func():return game.can_train(game.latest_snapshot) and not hud.seat_request,"take training seat"):return false
+	assert(hud.staff_table==table and walk.confirmed==seq+2 and walk.pending.is_empty())
+	return true
+
+func leave_seat() -> bool:
+	game.staff_hub.close_hub()
+	assert(game.can_train(game.latest_snapshot))
+	var hud=game.current_floor.floor_hud
+	hud._staff_seat()
+	return await ready_for(func():return not hud.seat_request and not hud.staff_table and game.latest_snapshot.trainingTables.is_empty(),"return table to service")
+
 func run() -> void:
 	game=load("res://scripts/main.gd").new()
 	root.add_child(game)
@@ -270,6 +293,7 @@ func run() -> void:
 	assert(not supply.stock.has("eggTimer"))
 	supply.close_hub()
 	await process_frame
+	if not await take_seat():return
 	var quick=game.current_task_panel.action_box.get_children()
 	if quick.size()!=2 or quick[1].text!="Practice":push_error("Missing crew shortcuts");quit(1);return
 	quick[1].pressed.emit()
@@ -277,8 +301,8 @@ func run() -> void:
 	game.staff_hub.menu_button.pressed.emit()
 	var book=game.staff_hub.drills
 	if not await ready_for(func():return book.cards.size()==8,"all menu items"):return
-	if game.latest_snapshot.trainingTables or game.staff_hub.training_table:
-		push_error("Browsing should leave all tables available")
+	if game.latest_snapshot.trainingTables.size()!=1 or not game.staff_hub.training_table:
+		push_error("Browsing should keep just the chosen table")
 		quit(1)
 		return
 	book.cards.house.pressed.emit()
@@ -420,8 +444,7 @@ func run() -> void:
 	station.back.pressed.emit()
 	await process_frame
 	if game.latest_snapshot.trainingTables!=[held]:push_error("Station change moved a trainee");quit(1);return
-	game.staff_hub.close_hub()
-	if not await ready_for(func():return not is_instance_valid(game.staff_hub) and game.latest_snapshot.trainingTables.is_empty(),"return table to service"):return
+	if not await leave_seat():return
 	if game.latest_snapshot.tasks or game.latest_snapshot.parties:push_error("Service opened during training");quit(1);return
 	await shot("training-only")
 	game.open_menu(game.current_restaurant_id)
@@ -449,6 +472,7 @@ func run() -> void:
 	await shot("menu-editor")
 	editor.save.pressed.emit()
 	if not await ready_for(func():return not is_instance_valid(game.menu_window),"save"):return
+	if not await take_seat():return
 	game.open_staff(true)
 	game.staff_hub.menu_button.pressed.emit()
 	if not await ready_for(func():return game.staff_hub.drills.cards.size()==2,"restricted menu"):return
@@ -461,10 +485,10 @@ func run() -> void:
 			return
 	print("Seven training sound triggers verified.")
 	print("Six stations verified with a working server, edited menu and new hire.")
+	game.staff_hub.drills.back.pressed.emit()
+	await process_frame
+	if not await leave_seat():return
 	if OS.get_environment("RRO_CHECK_GEAR")=="1":
-		game.staff_hub.drills.back.pressed.emit()
-		await process_frame
-		game.staff_hub.close_hub()
 		if not await ready_for(func():return not is_instance_valid(game.staff_hub),"leave preview"):return
 		game.request_leave_shift()
 		if not await ready_for(func():return is_instance_valid(game.career_view) and game.career_view.controls.has("done"),"recap"):return

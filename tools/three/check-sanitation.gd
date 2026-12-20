@@ -53,8 +53,8 @@ func run() -> void:
 	stage="checking the room"
 	var badge=screen.sanitation_button
 	var before: int=screen.latest_snapshot.restaurant.sanitation
-	if not is_instance_valid(badge) or badge.text!="Look around" or badge.tooltip_text:
-		fail("Look around should not identify the inspector")
+	if not is_instance_valid(badge) or badge.text!="Find cleanup jobs" or not badge.tooltip_text.contains("spills"):
+		fail("The shift menu should explain what the cleanup scan finds")
 		return
 	var iso=screen.current_floor.iso
 	if not iso.diners.inspector.get("actor") or not iso.events.targets.has("prep"):
@@ -88,13 +88,16 @@ func run() -> void:
 				fail("Anonymous table has a visible marker")
 				return
 	await capture("career-visitors.png")
-	badge.toggle()
+	screen.shift_bar.toggle.pressed.emit()
+	if not badge.is_visible_in_tree():fail("Cleanup shortcut missing from Shift");return
+	badge.pressed.emit()
+	if screen.shift_bar.actions.visible or not is_instance_valid(badge.card):fail("Cleanup scan did not replace the menu");return
 	await capture("career-inspector.png")
 	stage="revealing a published critic review"
 	print("Verified anonymous meal")
 	while screen.latest_snapshot.specialReviews.is_empty():await process_frame
 	var published: Dictionary=screen.latest_snapshot.specialReviews[0]
-	if published.kind!="critic" or published.label!=reviewed_table or badge.text!="Look around" or badge.tooltip_text:
+	if published.kind!="critic" or published.label!=reviewed_table or badge.text!="Find cleanup jobs" or badge.tooltip_text.contains("inspector"):
 		fail("Incorrect review or private results on the floor")
 		return
 	print("Verified critic reveal")
@@ -108,8 +111,8 @@ func run() -> void:
 	var floor_view=screen.current_floor
 	floor_view.local_actor={"x":-50,"y":-50}
 	badge.toggle()
-	if badge.nearby or badge.preview.visible or badge.caption.text!="No mess in sight.":
-		fail("Distant work leaked through Look around")
+	if badge.nearby or badge.preview.visible or badge.caption.text!="No mess in sight" or not badge.status.text.contains("Face a spill"):
+		fail("Empty cleanup scan needs guidance without disclosing distant work")
 		return
 	badge.close()
 	var finished:=0
@@ -129,7 +132,7 @@ func run() -> void:
 			fail("Did not identify the right stain at "+str(spot))
 			return
 		if badge.card.get_global_rect().end.y>screen.size.y or badge.card.find_children("*","Label",true,false).size()!=2:
-			fail("Look around includes a report or does not fit")
+			fail("Cleanup scan includes a report or does not fit")
 			return
 		if DisplayServer.get_name()!="headless":
 			await RenderingServer.frame_post_draw

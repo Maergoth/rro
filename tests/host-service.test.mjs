@@ -729,6 +729,13 @@ for(const last of [false,true])test("a departing busser's reset load reaches "+(
   assert.equal(view().busTubs[0].pieces,4);
   assert.equal(view().cleanup.dishes,before);
   live.leave(account,shiftId);
+  assert.equal(view().shift.state,"open");
+  assert.equal(view().cleanup.dishes,before+4);
+  assert.deepEqual(view().busTubs,[]);
+  if(last){
+    t.mock.timers.tick(3600000);
+    live.tick();
+  }
   assert.equal(view().shift.state,last?"closed":"open");
   assert.equal(view().cleanup.dishes,last?0:before+4);
   assert.deepEqual(view().busTubs,[]);

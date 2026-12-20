@@ -99,8 +99,73 @@ test("Only the attending owner and manager have the door until they leave. Table
   live.leave(manager,id);assert.equal(view(host).shift.canClose,true);
   lock(false,host);assert.equal(state().doorLocked,false);
   live.leave(host,id);
+  assert.equal(state().state,"open");
+  assert.deepEqual(live.snapshot(id).parties.map(p=>p.id),tables);
+  tick(60*minute,null);
   assert.equal(state().state,"closed");
   assert.equal(db.prepare("SELECT COUNT(*) n FROM parties WHERE service_shift_id=? AND state='walked-out'").get(id).n,tables.length);
+});
+
+test("Clocking out hands service to NPCs for one hour. A returning employee extends the same shift",t=>{
+  const {live,db,house,id,owner,tick,state,join,amount,lock}=store(t);
+  const start=Date.now();
+  lock();
+  tick(30*minute);
+  live.leave(owner,id);
+  assert.equal(state().closesAt,start+90*minute);
+  let frames=0;
+  live.on("snapshot",()=>frames++);
+  tick(30*minute,null);
+  assert.equal(frames,0);
+  assert.equal(live.openShift(house,owner).id,id);
+  join();
+  assert.equal(state().closesAt,start+120*minute);
+  assert.equal(state().doorLocked,true);
+  tick(5*minute);
+  live.leave(owner,id);
+  assert.equal(state().closesAt,start+125*minute);
+  t.mock.timers.tick(15*minute);
+  const recovered=new LiveService(db,reg,10,5,false,true,true);
+  recovered.start(false);
+  recovered.stop();
+  assert.equal(state().closesAt,start+125*minute);
+  tick(45*minute-1,null);
+  assert.equal(state().state,"open");
+  tick(1,null);
+  assert.equal(state().state,"closed");
+  assert.equal(amount("staff-wages"),-Math.round(3400*35/60));
+  assert.equal(amount("shift-costs"),-Math.round(7750*125/60));
+});
+
+test("A handoff during prep opens the dining room on time and keeps serving without viewers",t=>{
+  const {live,id,owner,tick,state}=store(t,Date.UTC(2027,1,2,18),true);
+  tick(minute);
+  live.leave(owner,id);
+  const cutoff=Date.now()+60*minute;
+  tick(PREP_MS-minute,null);
+  assert.equal(state().state,"open");
+  assert.ok(live.snapshot(id).parties.length);
+  assert.equal(state().closesAt,cutoff);
+  tick(cutoff-Date.now(),null);
+  assert.equal(state().state,"closed");
+});
+
+test("Switching the final worker to a guest keeps frames coming without renewing the clock",t=>{
+  const {live,id,owner,tick,state}=store(t,Date.UTC(2027,1,2,18),true);
+  tick(PREP_MS);
+  const cutoff=Date.now()+60*minute;
+  const diner={kind:"guest",partySize:1};
+  assert.ok(live.join(owner,id,diner).partyId);
+  assert.equal(state().closesAt,cutoff);
+  let frames=0;
+  live.on("snapshot",()=>frames++);
+  tick(minute);
+  assert.ok(frames>0);
+  live.join(owner,id,{...diner,resume:true});
+  live.leave(owner,id);
+  tick(2*minute,null);
+  assert.equal(state().closesAt,cutoff);
+  assert.equal(state().state,"open");
 });
 
 test("NPC staff can lock too. Lost connection uses the last clock-out time, not an offline hour",t=>{

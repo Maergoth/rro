@@ -1,5 +1,5 @@
 extends Button
-## "Look around" calls attention to one nearby, visible problem. It never
+## Find cleanup jobs calls attention to one nearby, visible problem. It never
 ## reveals a review, an inspector result, a hidden call or a cleanliness score.
 const UI:=preload("res://scripts/atlas_ui.gd")
 const RADIUS:=2.5 # metres
@@ -23,7 +23,8 @@ var target:=Vector2.ZERO
 func setup(owner_game,data: Dictionary) -> void:
 	game=owner_game
 	name="Sanitation"
-	text="Look around"
+	text="Find cleanup jobs"
+	tooltip_text="Spot nearby spills, dirty surfaces and broken equipment in view."
 	pressed.connect(toggle)
 	set_process(false)
 	refresh(data)
@@ -76,7 +77,7 @@ func _input(event: InputEvent) -> void:
 		close()
 		get_viewport().set_input_as_handled()
 	elif event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT:
-		if not card.get_global_rect().has_point(event.position) and not get_global_rect().has_point(event.position):
+		if not card.get_global_rect().has_point(event.position) and not (is_visible_in_tree() and get_global_rect().has_point(event.position)):
 			close()
 
 func refresh(data: Dictionary) -> void:
@@ -142,15 +143,14 @@ func _present(selected: Dictionary) -> void:
 	focus=selected.get("key","")
 	ticket=selected.get("ticket","")
 	var found:=not selected.is_empty()
-	caption.text=selected.get("name","No mess in sight.")
-	status.text=selected.get("place","")
-	status.visible=found
+	caption.text=selected.get("name","No mess in sight")
+	status.text=selected.get("place","Face a spill, stain or broken fixture.")
 	swap.visible=nearby.size()>1
-	status.size.x=125 if swap.visible else 171
+	status.size.x=306 if not found else 125 if swap.visible else 171
 	preview.visible=found
 	preview.disabled=not ticket or jobs.get(ticket,{}).get("claimedByCharacterId")!=null
 	preview.text="View job" if not preview.disabled else "Being handled" if ticket else "In use"
-	card.size.y=106 if found else 56
+	card.size.y=106 if found else 94
 	var pos:=Vector2((game.size.x-card.size.x)*.5,97)
 	if found:
 		target=selected.point

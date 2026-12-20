@@ -760,6 +760,7 @@ CREATE TABLE IF NOT EXISTS service_shifts (
   seating_limit INTEGER NOT NULL DEFAULT 8 CHECK (seating_limit IN (0,3,8)),
   last_seating_minutes INTEGER NOT NULL DEFAULT 0 CHECK(last_seating_minutes IN (0,2,5)),
   manual_close INTEGER NOT NULL DEFAULT 0 CHECK(manual_close IN (0,1)),
+  crew_handoff INTEGER NOT NULL DEFAULT 0 CHECK(crew_handoff IN (0,1)),
   door_locked INTEGER NOT NULL DEFAULT 0 CHECK(door_locked IN (0,1)),
   opened_at INTEGER NOT NULL,
   dining_since INTEGER,
@@ -1946,6 +1947,8 @@ function initializeDatabase(db:Database,registry:ContentRegistry):Database{
     db.exec("ALTER TABLE service_shifts ADD COLUMN last_seating_minutes INTEGER NOT NULL DEFAULT 0 CHECK(last_seating_minutes IN (0,2,5))");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('service_shifts') WHERE name='manual_close'").get())
     db.exec("ALTER TABLE service_shifts ADD COLUMN manual_close INTEGER NOT NULL DEFAULT 0 CHECK(manual_close IN (0,1))");
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('service_shifts') WHERE name='crew_handoff'").get())
+    db.exec("ALTER TABLE service_shifts ADD COLUMN crew_handoff INTEGER NOT NULL DEFAULT 0 CHECK(crew_handoff IN (0,1))");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('service_shifts') WHERE name='dining_since'").get())
     db.exec("ALTER TABLE service_shifts ADD COLUMN dining_since INTEGER");
   if(!db.prepare("SELECT 1 FROM pragma_table_info('object_instances') WHERE name='equipment_rank'").get())
