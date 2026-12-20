@@ -97,6 +97,16 @@ function Test-RetiredBuild([IO.DirectoryInfo]$candidate, [string]$active, [strin
             $directory = $item -is [IO.DirectoryInfo]
             $relative = $item.FullName.Substring($path.Length + 1)
             if ($folder.FullName -eq $path) {
+                # Empty legacy markers have no list of packaged files. Recognize
+                # only the two-field release stamp, never arbitrary user JSON.
+                if (!$inventory.Count -and !$directory -and $item.Name -eq 'rro-release.json') {
+                    if ($item.Length -gt 512 -or ![IO.File]::Exists("$active\rro-release.json")) { return $false }
+                    try { $stamp = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($item.FullName)) }
+                    catch { return $false }
+                    if (@($stamp.PSObject.Properties).Count -ne 2 -or $stamp.tag -notmatch '^playtest-\d+-\d+$' -or
+                        $stamp.version -notmatch '^\d+\.\d+\.\d+(-[a-z0-9.-]+)?\+build\.\d+\.\d+$') { return $false }
+                    continue
+                }
                 if (($directory -and $item.Name -notin $directories) -or (!$directory -and $item.Name -notin $files)) { return $false }
             } elseif ($relative -like 'logs\*') {
                 if ($directory -or $item.Name -notmatch '^server(\.log|-(hitches|capacity)\.jsonl(\.1)?)$') { return $false }
