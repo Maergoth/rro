@@ -1,0 +1,570 @@
+{
+  "schemaVersion": 3,
+  "product": "Rush & Revenue Online",
+  "target": "Alpha 2 (0.2)",
+  "categories": [
+    {
+      "id": "Sync",
+      "name": "Playing together",
+      "focus": "Keep service responsive as coworkers join, disconnect and take over stations."
+    },
+    {
+      "id": "Career",
+      "name": "Characters and skills",
+      "focus": "Make practice and paid work improve what a character can do."
+    },
+    {
+      "id": "Service",
+      "name": "A restaurant shift",
+      "focus": "Follow a real party through the meal. Each activity changes what the next worker can do."
+    },
+    {
+      "id": "Money",
+      "name": "Income and spending",
+      "focus": "Give employees and owners different ways to get ahead. Make every recurring cost visible."
+    },
+    {
+      "id": "Home",
+      "name": "Housing and getting around",
+      "focus": "Give every character a place to start, a reason to improve it and a way to visit friends."
+    },
+    {
+      "id": "Basics",
+      "name": "A reliable game",
+      "focus": "Keep the essentials for friends playing on one persistent world."
+    }
+  ],
+  "tasks": [
+    {
+      "id": "NET-01",
+      "categoryId": "Sync",
+      "title": "One action, one result",
+      "description": "Keep movement responsive and let the server decide who owns work, items and payments.",
+      "acceptance": "Two clients race to collect a drink. Retry the winning input and check that exactly one glass changes hands. Repeat on a paid check and confirm one debit.",
+      "status": "Partial",
+      "remaining": "Repeat both races in a single two-client shift, including a disconnect during payment.",
+      "evidence": [
+        "docs/ACTIVITIES.md",
+        "tests/input-batches.test.mjs",
+        "tests/drink-pickup.test.mjs",
+        "tests/dining-visit.test.mjs"
+      ]
+    },
+    {
+      "id": "NET-02",
+      "categoryId": "Sync",
+      "title": "Nearby updates",
+      "description": "Send each player the room changes they need. Keep their orders, receipts and messages private.",
+      "acceptance": "Slow one diner’s connection. A second diner keeps getting updates and the first receives a fresh private view on recovery. Reject a revoked session before sending queued work.",
+      "status": "Verified",
+      "remaining": "",
+      "evidence": [
+        "docs/performance/DEC20-SOAK.md",
+        "tests/room-traffic.test.mjs",
+        "tests/social.test.mjs"
+      ]
+    },
+    {
+      "id": "NET-03",
+      "categoryId": "Sync",
+      "title": "Reconnect and hand off",
+      "description": "Return to the right job and station after a disconnect. Let an NPC cover abandoned work when relief is on.",
+      "acceptance": "Disconnect midway through an order. Rejoin before and after a coworker takes over. Preserve the order, completed steps and original tip owner without replaying a reward.",
+      "status": "Partial",
+      "remaining": "Run both reconnect timings across the same partially completed order.",
+      "evidence": [
+        "docs/ACTIVITIES.md",
+        "tests/npc-shift.test.mjs",
+        "tests/server-tips.test.mjs",
+        "tests/recook-flow.test.mjs"
+      ]
+    },
+    {
+      "id": "NET-04",
+      "categoryId": "Sync",
+      "title": "Busy service on one host",
+      "description": "Keep a busy room responsive without simulating every empty building. Measure work per active room and watch slow connections.",
+      "acceptance": "Run the isolated 158-client mix twice at 45 ms each way. Log tick, event-loop delay, memory, traffic, stale frames and action latency. Both runs must stay below 40 ms peak event-loop delay with no lost actions or extra charges.",
+      "status": "Verified",
+      "remaining": "",
+      "evidence": [
+        "docs/performance/DEC20-SOAK.md",
+        "tests/room-cycle.test.mjs",
+        "tests/room-traffic.test.mjs",
+        "tools/three/profile-soak.mjs",
+        "tools/three/profile-crowded.mjs"
+      ]
+    },
+    {
+      "id": "NET-05",
+      "categoryId": "Sync",
+      "title": "Find friends and work safely",
+      "description": "Meet friends, talk to coworkers, mute disruptive players and give the host basic account controls.",
+      "acceptance": "Send a private message with a third player present, mute across a shift change and reconnect after a kick or ban. Only the intended recipient should receive private messages.",
+      "status": "Partial",
+      "remaining": "Confirm mute, kick and ban behavior through two player clients and the host panel together.",
+      "evidence": [
+        "docs/SERVER_README.md",
+        "tests/social.test.mjs",
+        "tests/account-export.test.mjs"
+      ]
+    },
+    {
+      "id": "CHAR-01",
+      "categoryId": "Career",
+      "title": "Start a career",
+      "description": "Create a worker, choose a first ride and home, find a job and arrive before picking a duty.",
+      "acceptance": "Use a fresh account to reach a first clock-in. Reopen a saved character before buying transport and after moving in. Charge each choice once and resume at the right step.",
+      "status": "Partial",
+      "remaining": "Rehearse the full account-to-clock-in route and both interruptions in the same saved world.",
+      "evidence": [
+        "docs/CAREER.md",
+        "tests/account-roster.test.mjs",
+        "tests/starting-car.test.mjs",
+        "tests/family-housing.test.mjs",
+        "tests/npc-jobs.test.mjs"
+      ]
+    },
+    {
+      "id": "CHAR-02",
+      "categoryId": "Career",
+      "title": "Five useful stats",
+      "description": "Stamina supports physical health, Intellect mental health, Dexterity movement and Charisma eligible prices. Luck can soften mistakes.",
+      "acceptance": "Verify allocation limits, the effects on each matching task and the caps for movement and discounts. Confirm that a softened mistake still has a consequence.",
+      "status": "Partial",
+      "remaining": "Compare displayed health, movement and purchase quotes to server values for two different stat allocations.",
+      "evidence": [
+        "docs/CAREER.md",
+        "tests/attributes.test.mjs",
+        "tests/skill-stats.test.mjs",
+        "tests/forced-recovery.test.mjs"
+      ]
+    },
+    {
+      "id": "CHAR-03",
+      "categoryId": "Career",
+      "title": "Master all seven jobs",
+      "description": "Earn a level for every learned rank across jobs. One character can learn every skill.",
+      "acceptance": "Award the starter rank once. Advance through all 208 skills to 624 learned ranks, reopen an older character and confirm unused points never count as levels.",
+      "status": "Verified",
+      "remaining": "",
+      "evidence": [
+        "docs/CAREER.md",
+        "tests/starter-ranks.test.mjs",
+        "tests/crew-mastery.test.mjs"
+      ]
+    },
+    {
+      "id": "CHAR-04",
+      "categoryId": "Career",
+      "title": "Practice that transfers to work",
+      "description": "Practice real tasks, see useful end-of-shift feedback and earn role progress for the work performed.",
+      "acceptance": "Repeat the same mistake in practice and live service. Check that only the live order affects guests and tips. Show how to improve without revealing live quality scores.",
+      "status": "Partial",
+      "remaining": "Compare the feedback for a specific repeated error on one character in both modes.",
+      "evidence": [
+        "docs/ACTIVITIES.md",
+        "tests/practice.test.mjs",
+        "tests/duty-xp.test.mjs",
+        "tests/shift-report.test.mjs"
+      ]
+    },
+    {
+      "id": "SHIFT-01",
+      "categoryId": "Service",
+      "title": "Open and pace the room",
+      "description": "Set up stations and admit parties at a pace the kitchen can handle. Resume a busy NPC restaurant mid-service.",
+      "acceptance": "Compare a free rail with an overdue one. Admissions slow when orders back up and recover after pickup. Returning to a dormant restaurant preserves existing demand once.",
+      "status": "Verified",
+      "remaining": "",
+      "evidence": [
+        "docs/performance/SERVICE-CAPACITY.md",
+        "tests/npc-seating.test.mjs",
+        "tests/npc-mid-service.test.mjs",
+        "tests/opening-checklist.test.mjs"
+      ]
+    },
+    {
+      "id": "SHIFT-02",
+      "categoryId": "Service",
+      "title": "Host and seat",
+      "description": "Fit parties to tables, spread covers across nearby server sections and hand out menus.",
+      "acceptance": "Balance mixed table sizes, change one section manually, then seat a walk-in. The NPC host skips a blocked table. A player can override that flag. Each guest receives one menu.",
+      "status": "Partial",
+      "remaining": "Confirm manual changes propagate to the host and server map during a live seating.",
+      "evidence": [
+        "docs/ACTIVITIES.md",
+        "tests/section-planner.test.mjs",
+        "tests/blocked-seating.test.mjs",
+        "tests/host-service.test.mjs"
+      ]
+    },
+    {
+      "id": "SHIFT-03",
+      "categoryId": "Service",
+      "title": "Greet and read the guest",
+      "description": "Read expressions, choose two responses and let the first greeting establish tip ownership.",
+      "acceptance": "Race another server to greet a party. Count only the first greeting, show facial reactions to both choices and let another employee help without taking the tip.",
+      "status": "Partial",
+      "remaining": "Check that both choices are readable in the world and a covering employee’s handoff reaches the assigned server.",
+      "evidence": [
+        "docs/ACTIVITIES.md",
+        "tests/guest-reaction.test.mjs",
+        "tests/server-tips.test.mjs"
+      ]
+    },
+    {
+      "id": "SHIFT-04",
+      "categoryId": "Service",
+      "title": "Listen and enter the course",
+      "description": "Hear the whole party, remember seat changes and modifiers, and send one course through a terminal or handheld POS.",
+      "acceptance": "Enter a mixed order out of seat order, correct one item and submit twice. The kitchen and bar see the corrected items once. Resume an interrupted order without losing edits.",
+      "status": "Partial",
+      "remaining": "Repeat the same edits, cancellation and resend through both POS surfaces.",
+      "evidence": [
+        "docs/ACTIVITIES.md",
+        "tests/order-attention.test.mjs",
+        "tests/bar-pos.test.mjs",
+        "tests/kitchen-tickets.test.mjs"
+      ]
+    },
+    {
+      "id": "SHIFT-05",
+      "categoryId": "Service",
+      "title": "Bartend and make drinks",
+      "description": "Take counter orders, route mixed drinks to the bar, pour soda, brew hot drinks and stage a round before pickup.",
+      "acceptance": "Prepare a mixed round with one refusal and multiple glasses. Each station receives the right orders and a claimed glass cannot be delivered twice. Check the printer as the queue empties.",
+      "status": "Partial",
+      "remaining": "Play one full hot, fountain and mixed round through the counter and service well with printer cues.",
+      "evidence": [
+        "docs/design/BARTENDER.md",
+        "tests/bar-service.test.mjs",
+        "tests/bar-pos.test.mjs",
+        "tests/drink-pickup.test.mjs",
+        "tests/bartender.test.mjs"
+      ]
+    },
+    {
+      "id": "SHIFT-06",
+      "categoryId": "Service",
+      "title": "Stock and prep",
+      "description": "Order missing ingredients, portion cuts and use prepared stock against actual orders.",
+      "acceptance": "Reserve the last serving for one order and block a second. Prepare a replacement, release the blocked order and account for consumed portions and waste.",
+      "status": "Partial",
+      "remaining": "Follow one low-stock ingredient from purchase through prep, service and closing inventory.",
+      "evidence": [
+        "docs/ACTIVITIES.md",
+        "tests/restaurant-servings.test.mjs",
+        "tests/whole-cuts.test.mjs",
+        "tests/side-batches.test.mjs"
+      ]
+    },
+    {
+      "id": "SHIFT-07",
+      "categoryId": "Service",
+      "title": "Cook several orders",
+      "description": "Manage multiple pans, turn food on time and match each guest’s requested doneness.",
+      "acceptance": "Switch between hot cuts without resetting timers. Check that a delayed input uses its accepted time and a remake retains the requested cut and doneness.",
+      "status": "Verified",
+      "remaining": "",
+      "evidence": [
+        "docs/ACTIVITIES.md",
+        "tests/burners.test.mjs",
+        "tests/cut-doneness.test.mjs",
+        "tests/protein-orders.test.mjs"
+      ]
+    },
+    {
+      "id": "SHIFT-08",
+      "categoryId": "Service",
+      "title": "Inspect plates and run the pass",
+      "description": "The chef coordinates sides, checks quality and holds incomplete plates back from the heated pass.",
+      "acceptance": "Try to collect a plate before the last side is ready. Finish it, inspect it, request a remake and confirm the old plate cannot be collected or scored twice.",
+      "status": "Partial",
+      "remaining": "Verify the pass display and the chef’s physical inspection on a single multi-seat remake.",
+      "evidence": [
+        "docs/ACTIVITIES.md",
+        "tests/kitchen-tickets.test.mjs",
+        "tests/plate-timing.test.mjs",
+        "tests/recook-flow.test.mjs",
+        "tests/shift-replay.test.mjs"
+      ]
+    },
+    {
+      "id": "SHIFT-09",
+      "categoryId": "Service",
+      "title": "Carry and deliver",
+      "description": "Load multiple drinks or dishes, carry them level, and deliver the correct items to each seat.",
+      "acceptance": "Attempt a wrong-seat delivery, finish the round in two trips and check both sides of the one-minute grace period. Failed handoffs retain the item.",
+      "status": "Partial",
+      "remaining": "Verify camera pitch keeps the tray level while delivering a loaded round on the live floor.",
+      "evidence": [
+        "docs/ACTIVITIES.md",
+        "tests/served-meals.test.mjs",
+        "tests/drink-pickup.test.mjs",
+        "tests/tray-discard.test.mjs"
+      ]
+    },
+    {
+      "id": "SHIFT-10",
+      "categoryId": "Service",
+      "title": "Dine as a player",
+      "description": "Read a physical menu, order when the server arrives, take bites and sips, request help and ask for the check.",
+      "acceptance": "A diner can leave the chair and return. Test an order timeout, rapid hot and cold sips, an attention request and a direct check request. A missed service cannot strand or double-charge the guest.",
+      "status": "Partial",
+      "remaining": "Play through the diner and employee views together, including leaving the seat during service.",
+      "evidence": [
+        "docs/CAREER.md",
+        "tests/dining-visit.test.mjs",
+        "tests/visit-menu.test.mjs",
+        "tests/guest-experience.test.mjs",
+        "tests/visit-limit.test.mjs"
+      ]
+    },
+    {
+      "id": "SHIFT-11",
+      "categoryId": "Service",
+      "title": "Recover from a mistake",
+      "description": "Spot a missed order, call the manager and choose a remake, discount or refund tied to the actual problem.",
+      "acceptance": "Resolve one service failure twice. The second intervention cannot reissue money, stack compensation or hide the first intervention in the end-of-shift record.",
+      "status": "Partial",
+      "remaining": "Reconcile a disputed check with the manager and diner after a disconnect.",
+      "evidence": [
+        "docs/design/SERVICE_RECOVERY.md",
+        "tests/service-recovery.test.mjs",
+        "tests/manager-call.test.mjs",
+        "tests/recook-flow.test.mjs"
+      ]
+    },
+    {
+      "id": "SHIFT-12",
+      "categoryId": "Service",
+      "title": "Settle the check",
+      "description": "Split the bill, collect payment and leave the table ready to clear.",
+      "acceptance": "Split a party with a shared starter and an extra drink. Apply a permitted discount, retry one payment and reconcile the printed total, individual charges and tips to the cent.",
+      "status": "Partial",
+      "remaining": "Confirm the printed receipt and payer totals through a joint split and retry.",
+      "evidence": [
+        "docs/ACTIVITIES.md",
+        "tests/dining-visit.test.mjs",
+        "tests/server-tips.test.mjs",
+        "tests/reorders.test.mjs"
+      ]
+    },
+    {
+      "id": "SHIFT-13",
+      "categoryId": "Service",
+      "title": "Run the dish pit",
+      "description": "Scrape, scrub, rack and wash used ware. Return clean pieces to the stations that need them.",
+      "acceptance": "Change the soil level and piece type. Check scrubbing effort, rack capacity, filter wear and the return of usable ware after a wash.",
+      "status": "Verified",
+      "remaining": "",
+      "evidence": [
+        "docs/ACTIVITIES.md",
+        "tests/dish-machine.test.mjs",
+        "tests/dish-toughness.test.mjs",
+        "tests/pit-carry.test.mjs"
+      ]
+    },
+    {
+      "id": "SHIFT-14",
+      "categoryId": "Service",
+      "title": "Clean, reset and close",
+      "description": "Bus a table, handle a spill with the right equipment and reset for the next party. Close out unfinished work at last call.",
+      "acceptance": "Leave a stack on the table and try to reset. Finish the cleaning steps, release the table once and confirm abandoned cooking stops scoring after close.",
+      "status": "Partial",
+      "remaining": "Check that a player and an NPC cannot reuse the same mop or release the same table concurrently.",
+      "evidence": [
+        "docs/ACTIVITIES.md",
+        "tests/host-turnover.test.mjs",
+        "tests/cleanup.test.mjs",
+        "tests/reorders.test.mjs"
+      ]
+    },
+    {
+      "id": "PAY-01",
+      "categoryId": "Money",
+      "title": "Pay for the shift",
+      "description": "Pay real time on duty, tips to the greeter and the owner’s bar percentage to bartenders. Split daily bonuses by actual coverage.",
+      "acceptance": "With a settled check, a six-hour first-place day funds $600. With ten positions, a lone employee earns $600 with relief off or $60 with nine NPCs. Cap the pool at $1,000 and pay duty changes and bar shares once.",
+      "status": "Verified",
+      "remaining": "",
+      "evidence": [
+        "docs/ECONOMY.md",
+        "tests/hourly-pay.test.mjs",
+        "tests/service-bonus-staff.test.mjs",
+        "tests/service-bonus.test.mjs",
+        "tests/server-tips.test.mjs"
+      ]
+    },
+    {
+      "id": "PAY-02",
+      "categoryId": "Money",
+      "title": "Save for something better",
+      "description": "Make a better home, car, equipment or savings a real choice. Keep a low-cost path through family housing and a bike.",
+      "acceptance": "Compare a starter and an experienced worker after rent, finance payments and upkeep. Each starter role must have a route to a first upgrade without borrowing or receiving a grant.",
+      "status": "Partial",
+      "remaining": "Measure time to the first useful upgrade from earned income for all seven roles and check recovery after a missed payment.",
+      "evidence": [
+        "docs/design/PLAYTEST-DEC20.md",
+        "tests/family-housing.test.mjs",
+        "tests/starting-car.test.mjs",
+        "tests/personal-upkeep.test.mjs",
+        "tools/three/affordability.mjs"
+      ]
+    },
+    {
+      "id": "PAY-03",
+      "categoryId": "Money",
+      "title": "Run a restaurant",
+      "description": "Set a menu and wages, buy equipment, arrange the room and choose staffing. Show how those choices affect service and profit.",
+      "acceptance": "Run the same small venue with two staffing plans. Explain the difference in covers, labor cost, waste and closing cash from the shift report. Reject an unauthorized change.",
+      "status": "Partial",
+      "remaining": "Reconcile both runs on the owner’s actual report, including a loss.",
+      "evidence": [
+        "docs/ECONOMY.md",
+        "tests/opening-checklist.test.mjs",
+        "tests/owner-equipment.test.mjs",
+        "tests/menu-demand.test.mjs",
+        "tests/settlement.test.mjs"
+      ]
+    },
+    {
+      "id": "PAY-04",
+      "categoryId": "Money",
+      "title": "Keep the world viable",
+      "description": "Let demand, reviews, capacity and costs shape NPC businesses. Tell displaced workers when a restaurant closes and help them find work.",
+      "acceptance": "Compare a struggling and a healthy venue over repeated openings. An employer closure releases its staff and preserves earned money. Rejoining cannot count a day’s sales twice.",
+      "status": "Partial",
+      "remaining": "Trace one closure and rehire across a calendar rollover and confirm pay and inventory.",
+      "evidence": [
+        "docs/CAREER.md",
+        "tests/market-estimates.test.mjs",
+        "tests/employer-closure.test.mjs",
+        "tests/npc-jobs.test.mjs"
+      ]
+    },
+    {
+      "id": "HOME-01",
+      "categoryId": "Home",
+      "title": "Choose where to live",
+      "description": "Live with parents cheaply, rent, buy or build. Compare prices by area and move without losing belongings.",
+      "acceptance": "Check the family home is read-only. Verify regional quotes and renewal dates, then move with a loan and retry the transfer. Keep one home, one set of belongings and the right balance.",
+      "status": "Verified",
+      "remaining": "",
+      "evidence": [
+        "docs/CAREER.md",
+        "tests/family-housing.test.mjs",
+        "tests/housing.test.mjs",
+        "tests/property-market.test.mjs",
+        "tests/home-visits.test.mjs"
+      ]
+    },
+    {
+      "id": "HOME-02",
+      "categoryId": "Home",
+      "title": "Build and furnish",
+      "description": "Edit supported floors and place furniture in first person or from above. Leave build mode to interact normally.",
+      "acceptance": "Place, rotate, move and save a piece. Reload upstairs and downstairs. Reject collisions, inaccessible edits and excess objects without charging twice.",
+      "status": "Partial",
+      "remaining": "Complete the same build and interruption in both camera modes, including a failed save.",
+      "evidence": [
+        "docs/CAREER.md",
+        "tests/housing.test.mjs",
+        "tests/finishes.test.mjs",
+        "tests/floor-access.test.mjs"
+      ]
+    },
+    {
+      "id": "HOME-03",
+      "categoryId": "Home",
+      "title": "Use what you own",
+      "description": "Use a wardrobe, make breakfast and rest. Furnishings give bonuses up to each home’s limits.",
+      "acceptance": "Fill the estate to its object cap. Extra matching pieces beyond the bonus cap give no additional benefit. Verify wardrobe capacity, owner-only access and removal of a stored piece’s bonus.",
+      "status": "Partial",
+      "remaining": "Check active benefits after moving, storing and placing again on the same character.",
+      "evidence": [
+        "docs/CAREER.md",
+        "tests/housing.test.mjs",
+        "tests/home-visits.test.mjs",
+        "tests/household.test.mjs"
+      ]
+    },
+    {
+      "id": "HOME-04",
+      "categoryId": "Home",
+      "title": "Invite friends",
+      "description": "Invite a friend for a visit, give a key, revoke access or let them move existing furniture.",
+      "acceptance": "Use two accounts. Let a guest move an item, reject purchases on the owner’s behalf, expire a one-time pass and verify key access after reconnect and revocation.",
+      "status": "Verified",
+      "remaining": "",
+      "evidence": [
+        "docs/CAREER.md",
+        "tests/home-visits.test.mjs"
+      ]
+    },
+    {
+      "id": "HOME-05",
+      "categoryId": "Home",
+      "title": "Travel from your doorstep",
+      "description": "Walk to the parked vehicle, choose a destination there, drive manually, ride automatically or skip a trip. Return to where you parked.",
+      "acceptance": "Drive to work and leave through the door. Reconnect on foot, enter the same parked vehicle and go home. Skipping a trip must release the cursor and cannot teleport someone on foot.",
+      "status": "Partial",
+      "remaining": "Rehearse leaving work after clock-out, returning to the vehicle and skipping home with the map open.",
+      "evidence": [
+        "docs/CAREER.md",
+        "tests/commute.test.mjs",
+        "tests/starting-car.test.mjs",
+        "tests/street-presence.test.mjs"
+      ]
+    },
+    {
+      "id": "CORE-01",
+      "categoryId": "Basics",
+      "title": "Install, sign in and update",
+      "description": "Keep the Windows client and server launchers simple. Preserve the Linux fallback, saves and account access across upgrades.",
+      "acceptance": "Install on a clean machine. Create an account without a character name, enter the creator, return to the roster and export personal data. Interrupt an update, recover and retire the old build while preserving logs and saves.",
+      "status": "Partial",
+      "remaining": "Repeat from a clean player install through a matching host upgrade and verify the login after rollback.",
+      "evidence": [
+        "docs/WINDOWS_RELEASES.md",
+        "tests/account-roster.test.mjs",
+        "tests/account-export.test.mjs",
+        "tests/update-retention-server.test.mjs",
+        "tests/desktop-launcher.test.mjs"
+      ]
+    },
+    {
+      "id": "CORE-02",
+      "categoryId": "Basics",
+      "title": "Protect the world and the money",
+      "description": "Keep purchases, progress and inventories authoritative. Back up before upgrades and check the world after restoring.",
+      "acceptance": "Interrupt a migration and a payment. Reopen the backup, compare ledger entries, skill ranks and balances, reject a newer schema and report corrupt inventory. Reject broken content references before launch.",
+      "status": "Verified",
+      "remaining": "",
+      "evidence": [
+        "docs/WORLD_RECOVERY.md",
+        "tests/world-history.test.mjs",
+        "tests/account-roster.test.mjs",
+        "tests/content-bindings.test.mjs",
+        "tests/shift-replay.test.mjs"
+      ]
+    },
+    {
+      "id": "CORE-03",
+      "categoryId": "Basics",
+      "title": "Readable and responsive play",
+      "description": "Keep menus and station controls clear. Let players adjust the HUD and use visual and audio cues without depending on color alone.",
+      "acceptance": "Run a rush at small and large resolutions. Test saved layouts, keyboard navigation, low health, urgent handoffs, readable prompts with sound muted and first use of street materials.",
+      "status": "Partial",
+      "remaining": "Headless HUD drills and the 4K street sweep passed. Check the customized HUD in a rendered shift and verify non-color cues.",
+      "evidence": [
+        "docs/ACTIVITIES.md",
+        "tools/three/check-hud.gd",
+        "tools/three/check-shift-bar.gd",
+        "tools/three/check-street-materials.gd",
+        "docs/performance/MULTITHREADING.md"
+      ]
+    }
+  ]
+}

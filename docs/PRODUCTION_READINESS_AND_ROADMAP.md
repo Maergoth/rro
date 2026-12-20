@@ -1,6 +1,6 @@
 # Production readiness assessment and roadmap index
 
-> **Historical assessment, August 1.** For December 20 use the [playtest checklist](POLISH.md), [published results](design/PLAYTEST-DEC20.md) and [V1 release gate](V1_RELEASE_GATE.md). The Windows playtest shipped with two launchers. The assessment below records the original production requirements and priorities.
+> **Historical assessment, August 1.** For December 20 use the [playtest checklist](POLISH.md), [published results](design/PLAYTEST-DEC20.md) and [V1 release gate](V1_RELEASE_GATE.md). The Windows playtest shipped with two launchers. The assessment below records the original production requirements and priorities. The [current feature list](ALPHA_FEATURES.md) supersedes the original program below. The [scope review](design/ALPHA-SCOPE-REVIEW.md) records what changed.
 
 **Assessment baseline:** `1.0.0-alpha.2`
 **Protocol:** clean `rro.v1`  
@@ -15,9 +15,9 @@ The following table lists the documents used for this assessment.
 |---|---|
 | `GAME_DESIGN_DOCUMENT.md` | Comprehensive product, simulation, roles, minigames, world, economy, construction, social, content, UX, and acceptance design |
 | `V1_RELEASE_GATE.md` | Evidence-based boundary between implemented, runtime-unverified, and production-required work |
-| `V2_AAA_ROADMAP.md` | V2 MoSCoW scope, phases, team topology, and guardrails |
-| `V2_TEAM_BACKLOG.md` | Human-readable 240-task development inventory |
-| `planning/v2-backlog.json` | Issue-tracker-ready canonical task records with IDs, dependencies, discipline, priority, target, size, and acceptance |
+| `ALPHA_ROADMAP.md` | Current scope, rehearsal plan and limits |
+| `ALPHA_BACKLOG.md` | Current acceptance checks and evidence |
+| `planning/alpha-backlog.json` | Active player outcomes, checks, status and evidence |
 | `planning/art-production.json` | Deterministic one-to-one queue for 229 furniture sprites and 45 role-item icons, including output paths, prompt briefs, and live status |
 | `ROLE_GAMEPLAY_OPEN_SHIFTS.md` | Detailed crew-workload and drop-in shift design companion |
 
@@ -109,7 +109,7 @@ These gaps are not hidden by renaming the alpha. They are tracked in the V1 gate
 - forced four-hour sessions;
 - unsafe restaurant practices rewarded as optimal play.
 
-## V2 program shape
+## Superseded program proposal from August
 
 V2 is not “more UI on V1.” It is the team-scale program that turns a local vertical slice into an AAA MMO:
 

@@ -130,7 +130,7 @@ try {
   artifacts.push({ kind: "github-source", path: sourceZip, runnable: false, excludesLegacyV0: true });
 
   const planningParent = resolve(temp, "planning-package");
-  const planningName = `RRO-V2-AAA-Production-Plan-${VERSION}`;
+  const planningName = `RRO-Alpha2-Plan-${VERSION}`;
   const planningRoot = resolve(planningParent, planningName);
   mkdirSync(planningRoot, { recursive: true });
   // Preserve relative doc links. Keep the art and its offline viewer in the
@@ -142,7 +142,8 @@ try {
   ensureFile(resolve(planningRoot, "docs/PRODUCTION_AUDIT_AND_ROADMAP.md"), "Recovery audit");
   ensureFile(resolve(planningRoot, "planning/next-steps.json"), "Work order");
   ensureFile(resolve(planningRoot, "planning/isometric-manifest.json"), "Isometric sprite manifest");
-  const planningZip = resolve(RELEASE, `RRO-V2-AAA-Production-Plan-${VERSION}.zip`);
+  ensureFile(resolve(planningRoot, "planning/alpha-backlog.json"), "Alpha 2 work and evidence");
+  const planningZip = resolve(RELEASE, `${planningName}.zip`);
   zipDirectory(planningParent, planningName, planningZip);
   artifacts.push({ kind: "production-plan", path: planningZip, runnable: false });
 

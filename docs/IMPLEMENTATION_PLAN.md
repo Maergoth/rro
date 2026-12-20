@@ -1,14 +1,14 @@
 # Rush & Revenue Online implementation plan
 
-**Current work as of December 20.** Use the [playtest checklist](POLISH.md#december-20-status) for open work and the [release report](design/PLAYTEST-DEC20.md) for results. The two behavior gaps are daily shares when relief is off and Windows cleanup after running the server. Per-material street checks are incomplete. The multi-hour Internet trial remains deferred. Follow the [operations handoff](OPERATIONS.md) and the [V1 gate](V1_RELEASE_GATE.md) for release verification.
+**Alpha 2 (0.2)** includes the [focused feature list](ALPHA_FEATURES.md), [acceptance checks](ALPHA_BACKLOG.md), the [playtest checklist](POLISH.md) and [release checks](V1_RELEASE_GATE.md). [Published results](design/PLAYTEST-DEC20.md) cover the December 20 Windows packages. Follow the [operations handoff](OPERATIONS.md) when upgrading.
 
 ## December 12 recovery plan
 
-This was the recovery work order for the `rro.v1` source line. Start with the [README](../README.md), [production list](../planning/SPRITE_LIST.md) and [art specification](SPRITE_SPEC.md). The [August recovery audit](PRODUCTION_AUDIT_AND_ROADMAP.md) records the starting point. The sprite-first priority brought RRO-501 and RRO-502 forward, ahead of RRO-202. Use [next-steps.json](../planning/next-steps.json) for the 27 original task IDs and [v2-backlog.json](../planning/v2-backlog.json) for the larger design program. The V2 references below identify related work. Each row covers only its stated scope.
+This was the recovery work order for the `rro.v1` source line. Start with the [README](../README.md), [production list](../planning/SPRITE_LIST.md) and [art specification](SPRITE_SPEC.md). The [August recovery audit](PRODUCTION_AUDIT_AND_ROADMAP.md) records the starting point. The sprite-first priority brought RRO-501 and RRO-502 forward, ahead of RRO-202. Use [next-steps.json](../planning/next-steps.json) for the 27 original task IDs and [alpha-backlog.json](../planning/alpha-backlog.json) for all Alpha 2 work. Earlier three-digit IDs below refer to the [scope archive](design/ALPHA-SCOPE-REVIEW.md). Each row covers only its stated scope.
 
 ## 1. Verify the source artwork before changing the client
 
-Use a clean checkout of the art delivery or extract its source archive into a fresh directory. Run from the repository root with Node 24 or newer. Keep an untouched copy of the delivery for comparison. The build regenerates data, artwork status and the V2 backlog.
+Use a clean checkout of the art delivery or extract its source archive into a fresh directory. Run from the repository root with Node 24 or newer. Keep an untouched copy of the delivery for comparison. The build regenerates data, artwork status and the two Alpha 2 summaries.
 
 ```sh
 npm ci
@@ -49,7 +49,7 @@ Review the pictures by ID, including the older 20. Compare each family side by s
 
 Use [the model handoff](MODEL_HANDOFF.md) for rendering, interaction, packaging and acceptance. Section 2.1 protects the live overhead client. Sections 2.2 through 2.7 document the earlier raster plan for reference only. The active restaurant renderer uses real geometry, a 3D camera and skeletal attachments. Keep the 2D icons for menus and skills.
 
-RRO-501 and RRO-502 cover this assignment. Related V2 tasks are ART-001, ART-005, ART-009 and LIVE-002. The client scripts below live in [apps/client-godot/scripts](../apps/client-godot/scripts/). The server source lives in [apps/server/src](../apps/server/src/).
+RRO-501 and RRO-502 cover this assignment. The earlier planning references were ART-001, ART-005, ART-009 and LIVE-002. The client scripts below live in [apps/client-godot/scripts](../apps/client-godot/scripts/). The server source lives in [apps/server/src](../apps/server/src/).
 
 ### 2.1 Verify existing bindings first
 

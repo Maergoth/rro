@@ -6,7 +6,7 @@ For the December 20 update, players can reopen their launcher. The host needs to
 
 **[Playtest checklist](docs/POLISH.md#december-20-status)** · [Release results](docs/design/PLAYTEST-DEC20.md) · [Server measurements](docs/performance/DEC20-SOAK.md) · [Windows update guide](docs/WINDOWS_RELEASES.md) · [Linux x64 setup](docs/LINUX.md)
 
-The server updater can leave builds with logs behind, and daily bonuses count vacant positions when NPC cover is disabled. Per-material graphics checks remain incomplete. The long Internet test is deferred. The [V1 release gate](docs/V1_RELEASE_GATE.md) and [V2 roadmap](docs/V2_AAA_ROADMAP.md) track work beyond the playtest.
+**Alpha 2 (0.2)** focuses on a reliable shared world, seven playable jobs, skill and financial progression, and housing. Start with the [feature list](docs/ALPHA_FEATURES.md) and [acceptance checks](docs/ALPHA_BACKLOG.md). Run `npm run check:alpha` for outstanding items. The [release gate](docs/V1_RELEASE_GATE.md) separates the published Windows playtest from development. Read [world recovery](docs/WORLD_RECOVERY.md) before updating the host.
 
 **[Current handoff](docs/design/SHIFT_HANDOFF.md)** · [Gameplay review and next steps](docs/design/SYSTEMS_REVIEW.md) · [Harbor Light performance](docs/performance/README.md) · [Playing bartender](docs/design/BARTENDER.md)
 
@@ -386,7 +386,7 @@ Run `node tools/art/directory.mjs` after refreshing the gallery data. The local 
 
 The offline [model and render tools](tools/art/) have a separate dependency lock. Only install them to revise the source art. Run `npm ci --prefix tools/art`, then use `node tools/art/bake.mjs` for furniture, `node tools/art/construction.mjs` for the building set or `node tools/art/characters.mjs` for staff. Review new and superseded files by ID, including content-addressed gear overlays. Refresh the checklist with `node tools/art/plan.mjs` and offline index with `node tools/art/gallery.mjs`. Run verification again before publishing. The production PNGs, manifests and source models must travel together in the source archive.
 
-The server, Windows controls, content packs, comprehensive design document and 240-item V2 backlog remain on the Alpha 2 line. A tagged native release still requires a real Godot Windows export.
+The server, Windows controls, content packs, comprehensive design document and focused roadmap are part of Alpha 2 (0.2). A tagged native release still requires a real Godot Windows export.
 
 ## What is implemented
 
@@ -496,7 +496,8 @@ Useful commands:
 |---|---|
 | `npm run generate:data` | Rebuild the source catalogs, including 99 activity rows, 11 of which describe historical Owner work. The playable registry has 88. |
 | `npm run generate:art` | Rebuild the 229-furniture/45-item artwork queue with stable output paths, prompt briefs and live coverage status |
-| `npm run generate:backlog` | Rebuild the 240-task JSON/Markdown V2 backlog |
+| `npm run generate:backlog` | Rebuild the feature and test lists from `planning/alpha-backlog.json` |
+| `npm run check:alpha` | Check both lists and report active items still awaiting verification |
 | `npm run validate:data` | Assert content references, timing, rotation, and exact 20% world seeding |
 | `npm run validate:godot` | Parse/type-analyze every GDScript; enforce modular assets, core sprites, honest art coverage, and no baked backgrounds |
 | `npm run typecheck` | Strict-check the TypeScript server |
@@ -519,7 +520,7 @@ config/               V1 server configuration
 launchers/windows-v1/ Hidden start/stop, server controller, client launcher
 tests/                 Content, builder, live-service, HTTP/WebSocket tests
 tools/                 Data, backlog, validation, and release generators
-planning/              Issue-tracker-ready V2 backlog and deterministic art queue
+planning/              Alpha 2 acceptance records and deterministic art queue
 docs/                  GDD, architecture, runbooks, gates, roadmap, backlog
 legacy/                Audit-only V0 recovery; excluded from every V1 artifact
 ```
@@ -545,9 +546,11 @@ For a subclass, define a role with `kind: "subclass"` and `parentRoleId`; contri
 - [December 20 playtest evidence](docs/design/PLAYTEST-DEC20.md)
 - [Comprehensive game design document](docs/GAME_DESIGN_DOCUMENT.md)
 - [V1 release gate](docs/V1_RELEASE_GATE.md)
-- [V2 AAA MoSCoW roadmap](docs/V2_AAA_ROADMAP.md)
-- [240-task team backlog](docs/V2_TEAM_BACKLOG.md)
-- [Machine-readable backlog](planning/v2-backlog.json)
+- [Alpha 2 roadmap](docs/ALPHA_ROADMAP.md)
+- [What players can do](docs/ALPHA_FEATURES.md)
+- [Acceptance checks](docs/ALPHA_BACKLOG.md)
+- [Original proposals and cuts](docs/design/ALPHA-SCOPE-REVIEW.md)
+- [Machine-readable backlog](planning/alpha-backlog.json)
 - [Furniture and role-item art queue](planning/art-production.json)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Server operations](docs/SERVER_README.md)

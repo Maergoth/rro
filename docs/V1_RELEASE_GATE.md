@@ -1,10 +1,10 @@
 # V1 release gate
 
-**December 20, 2026 · `1.0.0-alpha.2` · `rro.v1`**
+**Alpha 2 (0.2) · `0.2.0-alpha.2` · `rro.v1`**
 
 The [Windows playtest](https://github.com/Maergoth/rro/releases/tag/playtest-50592022433-1) passed its [package checks](https://github.com/Maergoth/rro/actions/runs/50592022433). It bundles two Godot runtimes. The separately exported native client and full two-machine acceptance session below remain distinct gates for version 1.0. The latest [Linux check](LINUX.md) in this workflow was headless CI.
 
-Use the [playtest checklist](POLISH.md#december-20-status) for open issues. [Release evidence](design/PLAYTEST-DEC20.md) covers the client and server, earned ranks, daily payouts, the Windows updater and the local performance trials. A pass in one row applies only to its stated scope.
+**Alpha 2 remains in development.** The [143-entry checklist](POLISH.md#december-20-status) is checked on develop. The [active tracker](ALPHA_BACKLOG.md) includes work beyond that checklist. Run `npm run check:alpha` to verify the milestone. [Published playtest results](design/PLAYTEST-DEC20.md) distinguish release evidence from subsequent tests.
 
 ## Current evidence
 
@@ -13,10 +13,10 @@ Use the [playtest checklist](POLISH.md#december-20-status) for open issues. [Rel
 | Clean V1 boundary | Pass | No V0 imports/routes/schema; release filter excludes `legacy/` | Keep compatibility tests explicitly negative |
 | TypeScript server build | Pass | Strict `tsc`; declarations/source maps emitted | Keep Node 24 matrix green |
 | Authentication | Pass (local alpha) | scrypt signup/login, digested tokens, expiry, logout, protected endpoints | Email verification, recovery, MFA, breach and security review for production |
-| V1 database | Pass (local alpha) | 30+ normalized tables, foreign keys, WAL, prepared statements, persistent character inventory/loadouts and audit events | Forward migrations, backups, restore drills, retention, corruption repair |
+| V1 database | Local pass | [Revision checks, journal and restore](WORLD_RECOVERY.md) with [fault tests](../tests/world-history.test.mjs) | Validate encrypted off-host backup and regional recovery before broader deployment |
 | World seed | Pass | 6 countries, 13 regions, 650 addresses, 130 NPCs, tested 20% initial occupancy | Load-test regional subscriptions and contested placements before public launch |
 | Seasonal content | Pass | Pack manifest, dated event, active demand/resource modifiers, temporary furniture | Live schedule/rollback/entitlement tooling |
-| Shared shifts | Local pass | NPC coverage, recovery, shared dining by invitation and [mixed local rooms](performance/DEC20-SOAK.md) | Complete the manual handoff and the deferred Internet trial before raising limits |
+| Shared shifts | Local pass | NPC coverage, recovery, shared dining by invitation and [mixed local rooms](performance/DEC20-SOAK.md) | Measure handoffs and busy rooms locally before raising limits. The Internet trial remains deferred. |
 | Role workload | Catalog pass | Seven duties, 88 live activities, 16 challenge types. The 11 Owner rows serve design and compatibility purposes. | Rehearse across duties with real crews |
 | Task authority | Pass | Server validates claim, owner role, phase action, timing, score, idempotency and reward | Exploit/automation detection and binary protocol |
 | Failure and recovery | Local pass | Late or partial orders, returned drinks, recooks, sanitation, spills and guest feedback | Test service interruptions and human handoffs across machines |
@@ -26,19 +26,19 @@ Use the [playtest checklist](POLISH.md#december-20-status) for open issues. [Rel
 | Role equipment | Catalog pass | 85 loaded entries across personal, shared and reward gear | Check attachment fit, permissions and role changes |
 | Furniture economy | Catalog pass | 253 loaded furniture definitions, separate home construction charges and storage | Check turnover, financing and move-out with a staffed economy |
 | Modular layout | Local pass | Restaurant layouts and multi-floor home building, doors, finishes, collision, costs, half-grid home placement and access controls | Rehearse concurrent edits on client machines |
-| Modular art | Source and selected runtime checks | 229 original overhead textures and 45 icons, plus 3D models and selected rendered views | Finish the outdoor material check in [Polish](POLISH.md) and run visual acceptance across supported devices |
+| Modular art | Targeted pass | [Rendered outdoor materials](performance/MULTITHREADING.md#first-use-of-outdoor-materials) and selected 3D assets | Run visual acceptance across supported devices |
 | Godot parse/type quality | Pass | Godot 4 engine-model GDScript analyzer reports 0 errors and 0 warnings | Keep as CI gate; CI also imports with a real editor |
 | Godot execution | Pass within test scope | [Windows and Ubuntu CI](https://github.com/Maergoth/rro/actions/runs/50592022371) ran headless imports. Windows rendered checks included a 4K street run and targeted client captures. | Verify the full two-client scenario on target hardware |
-| Windows playtest packages | Published | Both self-updating apps, update script, two Windows archives and compatibility scripts. The extracted server passed health and control checks. Both client runtimes reached the title screen headlessly. | Fix the [retention gap after server startup](POLISH.md#launchers-sign-in-and-release-communication) and exercise the launcher UI across supported Windows versions |
+| Windows playtest packages | Published baseline, local upgrade pass | Two published self-updating apps. [Additional retirement and rollback tests](../tests/update-retention-server.test.mjs) passed on develop | Check launcher UI across supported Windows versions |
 | Versioned native export | Separate gate | [Export workflow](../.github/workflows/release.yml) and [Linux guide](LINUX.md) | Verify the exact exported files and complete the native acceptance session |
 | Automated tests | Pass at `b825853` | 1,186 local passes and one optional skip. The installed voice bank was checked separately. | Repeat after fixes and retain the regression cases |
-| Daily service bonus | Partial | [Daily pool and share math](design/PLAYTEST-DEC20.md#daily-service-bonus) | Account for positions left vacant with NPC relief disabled |
-| Responsiveness | Partial | [Local mixed-room trial](performance/DEC20-SOAK.md) peaked at 60.29 ms and exceeded 40 ms in five of 15 ten-second windows | Trace outliers and leave remote capacity unclaimed |
+| Daily service bonus | Local pass | [Daily pool](design/PLAYTEST-DEC20.md#daily-service-bonus) and [coverage tests](../tests/service-bonus-staff.test.mjs) | Recheck at turnover with a full human crew |
+| Responsiveness | Short local pass | [Mixed-room repeats](performance/DEC20-SOAK.md#repeatability-and-a-crowded-room) peaked at 33.65 and 31.93 ms. No ten-second interval reached 40 ms. | Watch fanout time. Remote player capacity remains unmeasured. |
 | Accessibility | Production required | Non-color cues and data-driven input concept only | Requirements, remapping, screen reader, timing alternatives, disabled-player tests |
 | Localization | Production required | Strings are not yet fully externalized | Localization architecture, fonts, RTL, terminology and functional QA |
 | Security/trust | Production required | Local authority and rate/body limits exist | Threat model, MFA, signing, moderation, anti-cheat, pen test, privacy/compliance |
 | Operations/SRE | Production required | Health and graceful local stop exist | Hosted SLOs, deployment, observability, on-call, DR, status and support tools |
-| AAA content volume | Production required | Vertical-slice data and modular art foundation | Staff and ship the V2 art, audio, role, region, menu and seasonal program |
+| Gameplay coverage | Alpha 2 in progress | [Seven duties and guest play](ALPHA_ROADMAP.md#one-dinner-rush-seven-jobs) | Complete end-to-end service, including the bartender and diner |
 
 ## Automated command gate
 
@@ -53,7 +53,7 @@ The command checks the project in four stages.
 
 1. [Validate the data files](../tools/validate-data.mjs), including 20% initial occupancy and the 4× clock. This step reads 234 furniture definitions from core, production and the summer pack. The [runtime catalog](ARCHITECTURE.md) loads 253 across all enabled packs.
 2. Require zero GDScript errors and warnings. Check artwork, icons, 3D assets and the generated catalogs.
-3. Generate data, art records and the V2 backlog, stage models and compile the server with strict TypeScript checks.
+3. Generate data, art records and both Alpha 2 summaries, stage models and compile the server with strict TypeScript checks.
 4. Run the Node tests for content, service, purchases, progression, housing, travel, identity, receipts, persistence and multiplayer.
 
 For changes to the [offline economy planner](economy.html), run `node tools/playtest/economy.mjs --check` after the build. This separately checks that the page matches the server rules and exercises the forecast.
@@ -93,4 +93,4 @@ Before promoting alpha to beta, record a complete session with two clients on se
 - **V1 native alpha** adds a real exported client and the native acceptance session.
 - **V1 beta** adds migrations, backups, reconnect, utility and inventory checks, accessibility review, a multi-client soak and restaurant tests with external players.
 - **V1 production 1.0** requires signing and updates, security and privacy review, licenses and a software bill of materials, crash reporting, player support, monitoring, platform certification and resolution of launch blockers.
-- The [V2 roadmap](V2_AAA_ROADMAP.md) tracks a separate development program. Open V1 requirements stay on this page.
+- **Alpha 2 (0.2)** uses the [active acceptance checks](ALPHA_BACKLOG.md). `npm run check:alpha` reports unfinished items. The [archived proposal](design/ALPHA-SCOPE-REVIEW.md) and production 1.0 criteria are outside this check.

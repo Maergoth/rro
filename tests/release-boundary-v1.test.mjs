@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
@@ -59,7 +58,10 @@ test("release tooling preserves the clean V1 artifact boundary", () => {
   const rootReadme = text("README.md");
   const gdd = text("docs/GAME_DESIGN_DOCUMENT.md");
 
-  assert.equal(packageJson.version, "1.0.0-alpha.2");
+  assert.equal(packageJson.version, "0.2.0-alpha.2");
+  assert.equal(JSON.parse(text("package-lock.json")).packages[""].version,packageJson.version);
+  assert.ok(text("apps/client-godot/scripts/main.gd").includes(`CLIENT_VERSION := "${packageJson.version}"`));
+  assert.ok(text("apps/client-godot/project.godot").includes(`config/version="${packageJson.version}"`));
   assert.doesNotMatch(JSON.stringify(packageJson.scripts), /legacy|apps\/client(?!-godot)/);
   assert.match(release, /"legacy"/);
   assert.match(release, /RRO-Standalone-Server/);
@@ -95,20 +97,34 @@ test("release tooling preserves the clean V1 artifact boundary", () => {
   assert.equal(new Set([...drills.matchAll(/^- `([a-z0-9-]+)`/gm)].map(m=>m[1])).size, 89);
 });
 
-test("generated V2 backlog is deterministic and assignable", () => {
-  const before = text("planning/v2-backlog.json");
-  const result = spawnSync(process.execPath, ["tools/generate-v2-backlog.mjs"], { cwd: new URL("..", import.meta.url), encoding: "utf8" });
-  assert.equal(result.status, 0, result.stderr);
-  const after = text("planning/v2-backlog.json");
-  assert.equal(createHash("sha256").update(after).digest("hex"), createHash("sha256").update(before).digest("hex"));
-  const backlog = JSON.parse(after);
-  assert.equal(backlog.generatorRevision, 1);
-  assert.equal(backlog.counts.categories, 28);
-  assert.equal(backlog.counts.tasks, 240);
-  assert.equal(backlog.tasks.length, 240);
-  for (const task of backlog.tasks) {
-    assert.match(task.id, /^[A-Z]+-\d{3}$/);
-    assert.ok(["Must", "Should", "Could"].includes(task.priority));
-    assert.ok(task.discipline && task.description && task.acceptance);
+test("the active Alpha 2 scope drives both views and the completion check", () => {
+  const before=text("planning/alpha-backlog.json");
+  const verify=(...flags)=>spawnSync(process.execPath,["tools/generate-alpha-backlog.mjs","--check",...flags],
+    {cwd:new URL("..",import.meta.url),encoding:"utf8"});
+  const result=verify();
+  assert.equal(result.status,0,result.stderr);
+  assert.equal(text("planning/alpha-backlog.json"),before);
+  const {target,categories,tasks}=JSON.parse(before);
+  assert.equal(target,"Alpha 2 (0.2)");
+  assert.deepEqual(categories.map(c=>c.id),["Sync","Career","Service","Money","Home","Basics"]);
+  const rows=text("docs/ALPHA_FEATURES.md").split(/\r?\n/).filter(line=>/^\| [A-Z]+-\d{2} \|/.test(line));
+  assert.deepEqual(rows,tasks.map(t=>"| "+t.id+" | **"+t.title+"** | "+t.description+" |"));
+  const remaining=tasks.filter(t=>t.status!=="Verified");
+  const gate=verify("--require-complete");
+  assert.equal(gate.status,remaining.length||/^- \[ \] /m.test(text("docs/POLISH.md"))?1:0);
+  for(const t of remaining)assert.ok(gate.stderr.includes(t.id));
+  assert.doesNotMatch(gate.stderr,/\b[A-Z]+-\d{3}\b/);
+});
+
+test("the archived scope accounts for every old ID without adding old work to the release gate",()=>{
+  const archive=text("docs/design/ALPHA-SCOPE-REVIEW.md");
+  const rows=[...archive.matchAll(/^\| ([A-Z]+-\d{3}) \| [^|]+ \| [^|]+ \| (Cut · [a-z]+|Part → [A-Z]+-\d{2}) \|/gm)];
+  assert.equal(rows.length,240);
+  assert.equal(new Set(rows.map(r=>r[1])).size,240);
+  assert.equal(rows.filter(r=>r[2].startsWith("Cut")).length,87);
+  const active=new Set(JSON.parse(text("planning/alpha-backlog.json")).tasks.map(t=>t.id));
+  for(const [,id,reason] of rows){
+    if(reason.startsWith("Part"))assert.ok(active.has(reason.split(" ").at(-1)),id);
+    else assert.ok(archive.includes("**"+reason.split(" ").at(-1)+"**"),id);
   }
 });

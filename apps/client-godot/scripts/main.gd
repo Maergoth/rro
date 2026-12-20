@@ -1,6 +1,6 @@
 extends Control
 
-const CLIENT_VERSION := "1.0.0-alpha.2"
+const CLIENT_VERSION := "0.2.0-alpha.2"
 const Feedback=preload("res://scripts/player_feedback.gd")
 const Hitches=preload("res://scripts/frame_hitches.gd")
 const UI=preload("res://scripts/atlas_ui.gd")

@@ -1,6 +1,6 @@
 # Runtime architecture
 
-**Package version** `1.0.0-alpha.2` · [December 20 Windows playtest](https://github.com/Maergoth/rro/releases/tag/playtest-50592022433-1) · [Verification and limits](design/PLAYTEST-DEC20.md)
+**Package version** `0.2.0-alpha.2` · [December 20 Windows playtest](https://github.com/Maergoth/rro/releases/tag/playtest-50592022433-1) · [Verification and limits](design/PLAYTEST-DEC20.md)
 
 **Career overrides** are defined in [the current implementation guide](CAREER.md). The desktop launcher starts the same game with a persistent local profile or connects to the configured shared world. See the guide for the crew, training, calendar and ability APIs.
 **Wire contract:** `rro.v1`  
@@ -8,7 +8,7 @@
 **Client engine:** Godot 4.4.1+  
 **Server runtime:** Node.js 24 / strict TypeScript / SQLite
 
-This document describes the source that exists now. The team-scale V2 service decomposition is planned in `V2_AAA_ROADMAP.md` and `planning/v2-backlog.json`.
+The [Alpha 2 roadmap](ALPHA_ROADMAP.md) targets a single persistent world. The [active checks](ALPHA_BACKLOG.md) cover gameplay and recovery. The save family and wire protocol remain `rro.v1`. Review [world recovery](WORLD_RECOVERY.md) before upgrading a server.
 
 ## Product and release boundaries
 
@@ -154,7 +154,7 @@ Both the local game and shared playtest host use a single SQLite world. Keep one
 
 Stable IDs are persistent references. Pack order must never be used as identity. A content removal that would orphan a saved reference is a schema/content migration and cannot be shipped as a silent deletion.
 
-The V2 content SDK/compiler must add JSON schemas, dependency declarations, generated Godot bindings, asset bundles, localization, entitlement rules, signature verification, activation/rollback, and compatibility windows.
+[Content checks](CONTENT_PACKS.md) enforce the catalog schema and dependencies, generate server and Godot bindings, and validate existing IDs. Add new content through the existing packs and ship it with the matching client and server.
 
 ## Private residences
 
@@ -206,7 +206,7 @@ The restaurant is persisted as simulation primitives, not a background image:
 - a pure bounded aggregator turns the current mixed-condition inventory into rating, happiness, cleaning/reliability, role/service and operating-economy effects with duplicate tapering;
 - add-ons increase the editable parcel within hard limits.
 
-The Godot canvas provides explicit pointer, floor, wall/opening, object, drag, and rotation modes. Utilities, egress/code compliance, flow heatmaps, undo/history, and multi-user blueprint editing remain V2 work.
+The Godot canvas provides explicit pointer, floor, wall/opening, object, drag, and rotation modes. The active scope covers placement, collision, prices, limits and persistence. Utility routing and permit simulation are outside this milestone.
 
 ## Repository boundaries
 
@@ -219,7 +219,7 @@ launchers/windows-v1/  Version-tagged HTA/VBS controls
 tools/three/           Playtest launchers, staging and integration checks
 tests/                 Content and server integration coverage
 tools/                 Generators, analyzers, and release packaging
-planning/              Assignable V2 backlog
+planning/              Assignable Alpha 2 backlog
 docs/                  Design, runbooks, gates, and ADRs
 legacy/                Audit-only V0 material; never packaged
 ```
@@ -232,9 +232,9 @@ Dependencies point inward from runtime adapters toward domain code and stable da
 
 The local release script refuses to label client source as a runnable game. If a real Godot export is absent, it emits `RRO-Godot-Client-Source-…zip`; only a present export produces `RRO-Game-Client-…zip`.
 
-## V2 evolution rule
+## Alpha 2 evolution rule
 
-V2 replaces deployment topology, not the core hospitality model. Every extracted service must preserve:
+Keep the shared simulation on one host until the measurements justify a split. Changes must preserve the following behavior.
 
 - server authority and idempotency;
 - evidence-backed money and reviews;
@@ -244,4 +244,4 @@ V2 replaces deployment topology, not the core hospitality model. Every extracted
 - role responsibility and recoverable failure;
 - local-world support through an adapter rather than a second ruleset.
 
-Service-boundary, migration, networking, security, observability, and operations tasks are enumerated in `V2_TEAM_BACKLOG.md`.
+Use the [acceptance checks](ALPHA_BACKLOG.md) to test the resulting behavior in a shared world.

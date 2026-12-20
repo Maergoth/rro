@@ -4,18 +4,18 @@
 
 The [Windows playtest](https://github.com/Maergoth/rro/releases/tag/playtest-50592022433-1) contains client and server changes from [`b825853`](https://github.com/Maergoth/rro/commit/b8258538d66def92b3b265ed01026ce68c5f59a6). The [verification run](https://github.com/Maergoth/rro/actions/runs/50592022371) and [package checks](https://github.com/Maergoth/rro/actions/runs/50592022433) passed. Players can reopen the existing launcher. The host needs to restart through the server launcher for the new world rules to take effect. Publishing does not restart a running world.
 
-**140 items checked, two behavior issues reopened, one verification incomplete and one test deferred.** The counts cover the playtest and earlier polish passes on this page. The deferred test is listed outside the checkboxes.
+**143 of 143 playtest entries checked on develop.** The Internet trial is deferred by request. The [Alpha 2 feature list](ALPHA_FEATURES.md) has a separate [acceptance checklist](ALPHA_BACKLOG.md).
 
-| Remaining work | Evidence and next check |
+| December 20 follow-up | Evidence on develop |
 | --- | --- |
-| [Daily bonus shares](#progression-and-affordability) | Configured positions count even when vacant. Compare the same crew with and without NPC coverage. |
-| [Windows server cleanup](#launchers-sign-in-and-release-communication) | A real startup creates a logs directory that blocks retirement of the old build. Exercise a full upgrade after running the server. |
-| [First use of outdoor materials](#next-multiplayer-and-performance-work) | The 4K run measured whole frames. Identify individual materials that still compile when first seen. |
+| [Daily bonus shares](#progression-and-affordability) | Simulated the same worker with relief enabled and disabled, a restart and a change of duties. |
+| [Windows server cleanup](#launchers-sign-in-and-release-communication) | Started and stopped a real server, recovered from a failed update and verified the next successful upgrade preserved accounts and logs. |
+| [First use of outdoor materials](#next-multiplayer-and-performance-work) | Tested 195 groups in the 4K street scene. Peak isolated interval was 5.16 ms. |
 | [Internet load trial](#next-multiplayer-and-performance-work) | Deferred by request. Only isolated local runs are on record. |
 
-Checkmarks record completed changes or investigations. A measured result can still fall short of a target. Five of 15 ten-second intervals in the [local server trial](performance/DEC20-SOAK.md) exceeded 40 ms. [Worker pools](performance/DEC20-SOAK.md) were benchmarked in isolation. The production server still owns world state on one thread.
+Checkmarks record completed changes or investigations. In the [local server trials](performance/DEC20-SOAK.md#alpha-2-follow-up), five ten-second intervals exceeded 40 ms at baseline and none did in the last 150-second run. The server still owns mutations on one thread.
 
-This is the playtest queue. The [V1 release gate](V1_RELEASE_GATE.md), [rehearsals](design/SYSTEMS_REVIEW.md#further-rehearsal-work) and [V2 roadmap](V2_AAA_ROADMAP.md) have separate acceptance criteria. Preserve the [December 12 recovery plan](IMPLEMENTATION_PLAN.md) as historical context.
+Use this queue and the [active checks](ALPHA_BACKLOG.md) to verify [Alpha 2 (0.2)](ALPHA_ROADMAP.md). See the [release gate](V1_RELEASE_GATE.md) and [human rehearsals](design/SYSTEMS_REVIEW.md#further-rehearsal-work). The [December 12 recovery plan](IMPLEMENTATION_PLAN.md) is historical.
 
 For visual review, start at the closest view a player can reach. Check day and night, both graphics paths, clipping and frame cost. Keep cosmetic work local to the active area. Use existing captures unless a rendered test has been requested.
 
@@ -85,7 +85,7 @@ Run both questions against each existing system and each new feature. Use dispos
 - [x] Make skill points spendable from the character progression tab while clocked in. Verify saved points and benefits after the shift.
 - [x] Derive character level from learned ranks across all jobs. One character can learn all 208 skills at rank three, currently level 624. Keep the first rank, saved XP and banked points. Recheck a veteran above 50 on two upgrades. See [progression and costs](design/PLAYTEST-DEC20.md).
 - [x] Estimate how many one-hour shifts buy a home or a nice car. Compare take-home income after recurring expenses across roles, regions and price tiers before changing payouts.
-- [ ] **Reopened · daily bonus shares.** The pool pays **$100 per open hour, up to $1,000 per restaurant per world day**. A settled check is required. Partial hours, overlapping shifts, the 75–100% regional adjustment and $100 per worker-hour ceiling are covered. [The denominator](../apps/server/src/service-bonus.ts) still counts every configured duty slot while a human works, even if NPC relief is off. Count only actual human and covering NPC time. Compare two shifts with one human worker and ten configured positions. Leave nine positions vacant on one shift and enable NPC relief on the other. See the [worked example](design/PLAYTEST-DEC20.md#daily-service-bonus).
+- [x] **Daily bonus shares.** [Payroll](ECONOMY.md) pays $100 per open hour up to $1,000 per world day with at least one settled check. [Staffing tests](../tests/service-bonus-staff.test.mjs) verify that empty slots with relief off earn no share. The server counts real worker time and NPC coverage through handoffs, clock-outs and restarts.
 - [x] Test the bonus on a closed day, a six-hour day ($600) and days of ten hours or more ($1,000). Two hours out of 20 eligible worker-hours earn 10% ($60 or $100 respectively) before any performance adjustment. Cover no eligible workers, overlapping shifts, reopenings, midnight, restart and repeat settlement. Total credits must stay within the daily cap.
 
 ### Homes, moving and building
@@ -117,7 +117,7 @@ Run both questions against each existing system and each new feature. Use dispos
 
 ### Launchers, sign-in and release communication
 
-- [ ] **Reopened · old server builds.** The [updater tests](../tests/update-retention.test.mjs) cover both package types, busy files and saved data. A normal [server startup](../apps/server/src/index.ts) creates `logs/server.log`. The [cleanup check](../tools/three/share-update.ps1) then skips the entire old build. Verify a real start → stop → update cycle, preserve diagnostic history and prove that unknown files, active processes, links, settings and saves stay protected. Keep the last working build until the new one starts.
+- [x] **Old server builds.** [Tested an upgrade](../tests/update-retention-server.test.mjs) after actual startup, including failed launch and recovery. [Log archives](WINDOWS_RELEASES.md) preserve server history outside retired builds. Running copies, unknown contents and user data remain protected.
 - [x] Recheck sign-up and login with a current client and server, then with an older server. Require a character name only in the creator. Route players with no completed characters to creation and returning players to their roster. Show a clear update message for an incompatible server.
 
 - [x] With every feature push, distinguish **client** changes from **server** changes. Report what has actually published and state separately whether players must reopen their launcher and whether the host must restart or update the server.
@@ -234,4 +234,4 @@ The ten originals are kept locally in `run/playtests/2026-12-19/`. The numbers f
 - [x] Start the [server and client multithreading plan](performance/MULTITHREADING.md). Compare async compression with a small encoding worker pool against the latest 38.17 ms maximum. Then test independent room workers and CPU-only client work. Preserve receipts, privacy, nearby 60 Hz animation and the persistent world. Measure queue, transfer and database costs before expanding worker counts.
 - **Deferred at Ryan’s request.** Measure sustained service on a dedicated host over the Internet. Simulate delayed connections, slow readers and dropped connections during payment. Check 99th-percentile click delays, backlog, storage and transfer over hours. The [local soak](performance/DEC20-SOAK.md) covers a shorter run with simulated latency.
 - [x] Support one authenticated character per guest seat, table invitations and permissions, simultaneous orders, checks and disconnect recovery. Keep the live visitor limit until actual diner load and privacy tests pass.
-- [ ] **Partly verified · outdoor materials.** Repeated the [4K street measurements](performance/MULTITHREADING.md#street-loading-on-december-20) on the RTX 5090. Driver setup peaked at 55.59 ms before and 5.55 ms after the change. Peak rejoin frame time went from 73.89 to 24.85 ms. The hidden preview rendered at 2 × 2. The visible street rendered at 3840 × 2160. One run per build leaves cache effects unresolved. The [fixture](../tools/three/check-street-loading.gd) counts pipeline creation in aggregate. Check first use of each outdoor material in an occupied neighborhood and record any hitch by material.
+- [x] **First use of outdoor materials.** [Measured 950 surfaces in 195 groups](performance/MULTITHREADING.md#first-use-of-outdoor-materials) at 3840 × 2160 on an RTX 5090. [Per-group results](performance/STREET-MATERIALS.csv) show no isolated interval above 16.67 ms. The separate initial viewport and sky draw measured 28.34 ms. A warm driver cache can affect subsequent measurements.
