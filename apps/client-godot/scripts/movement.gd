@@ -3,6 +3,7 @@ extends RefCounted
 # Mirror the host's 60 Hz solver. The host only receives normalised controls.
 # New snapshots replace the base position, then replay any samples in flight.
 const HZ := 60
+const MAX_PENDING := 3*HZ
 const WALL_RADIUS := .4
 # Health per second, mirrored from the server's vitals.ts.
 const STANDING_RECOVERY := 100.0 / 120.0
@@ -13,6 +14,7 @@ var position := Vector2.ZERO
 var sequence := 0
 var confirmed := -1
 var pending: Array[Vector2] = []
+var resyncing:=false
 var energy:=100.
 var energy_max:=100.
 var pace:=1.
@@ -26,9 +28,15 @@ func reconcile(collision: Dictionary, actor: Dictionary) -> void:
 	var ack := int(actor.get("moveSeq",0))
 	# An older acknowledgement cannot be replayed once its input samples
 	# have been retired. Rewinding to it produces a visible backward step.
-	if ack<confirmed:return
+	if ack<confirmed and not resyncing:return
 	confirmed=ack
-	var tracking:=not map.is_empty()
+	var tracking:=not map.is_empty() and not resyncing
+	# A rejected segment leaves a gap. Restart from this authoritative
+	# presence without replaying or smoothing across the missing inputs.
+	if resyncing:
+		resyncing=false
+		sequence=ack
+		fast=false
 	var previous:=position+correction
 	map = collision
 	position = Vector2(actor.x,actor.y)

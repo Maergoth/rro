@@ -84,7 +84,27 @@ func _steady_motion(fps:int) -> void:
 	assert(worst<.00005)
 	print("Walk vs steady yaw at ",fps," Hz. Maximum step error (mm) ",snappedf(worst*500.,.00001))
 
+func _rejected_walk() -> void:
+	var walk:=Walk.new()
+	var cells:=[]
+	cells.resize(256)
+	cells.fill(0)
+	var grid:={"width":16,"height":16,"speed":2.,"cells":cells,"boxes":[]}
+	var actor:={"x":3.,"y":3.,"moveSeq":27}
+	walk.reconcile(grid,actor)
+	for i in Walk.MAX_PENDING:walk.sample(Vector2.RIGHT,true)
+	assert(walk.fast and walk.pending.size()==Walk.MAX_PENDING)
+	walk.correction=Vector2.LEFT*.15
+	walk.resyncing=true
+	walk.reconcile(grid,actor)
+	assert(walk.pending.is_empty() and not walk.resyncing and not walk.fast)
+	assert(walk.sequence==27 and walk.confirmed==27 and walk.position==Vector2(3,3))
+	assert(walk.frame_offset==Vector2.ZERO and walk.correction==Vector2.ZERO)
+	walk.sample(Vector2.UP)
+	assert(walk.sequence==28 and walk.position.y<3.)
+
 func _initialize() -> void:
+	_rejected_walk()
 	for fps in [30,60,90,120,144,165,240]:_steady_motion(fps)
 	_table_corner(false)
 	_table_corner(true)

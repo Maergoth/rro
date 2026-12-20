@@ -75,9 +75,10 @@ try {
           delayed.add(socket);
           const send=socket.send.bind(socket);
           socket.send=(text,...rest)=>{
+            if(typeof text!=="string")return send(text,...rest); // Compressed snapshots.
             const packet=JSON.parse(text);
             if(packet.type==="commands.ack" && packet.replies.some(r=>r.result && r.commandId.startsWith("task.claim-")))
-              setTimeout(()=>send(text,...rest),450);
+              setTimeout(()=>send(text,...rest),550);
             else send(text,...rest);
           };
         }
@@ -130,9 +131,13 @@ try {
     assert.match(output,/Verified delayed claim/);
     assert.ok(batches.some(b=>b.filter(c=>c.type==="task.action").length===3));
     assert.ok(batches.some(b=>b.some(c=>c.type==="move" && c.payload.runs.length>=2)));
-    assert.deepEqual(batches.at(-2).map(c=>c.type),["task.claim","task.action","move"]);
-    assert.deepEqual(batches.at(-1).map(c=>c.type),["move"]);
-    assert.equal(batches.at(-2).at(-1).payload.seq+1,batches.at(-1)[0].payload.seq);
+    assert.match(output,/Verified in-shift recovery/);
+    const [boundary,turn,refused,resumed]=batches.slice(-4);
+    assert.deepEqual(boundary.map(c=>c.type),["task.claim","task.action","move"]);
+    for(const batch of [turn,refused,resumed])assert.deepEqual(batch.map(c=>c.type),["move"]);
+    assert.equal(boundary.at(-1).payload.seq+1,turn[0].payload.seq);
+    assert.equal(refused[0].payload.seq,turn[0].payload.seq+2);
+    assert.equal(resumed[0].payload.seq,turn[0].payload.seq+1);
     assert.ok(batches.flat().every(c=>Number.isSafeInteger(c.issuedAt)));
     const [claim,...steps]=batches.flat().filter(c=>c.payload.taskId===request.taskId);
     assert.equal(claim.type,"task.claim");

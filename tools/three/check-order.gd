@@ -139,6 +139,11 @@ func run() -> void:
 				fail("Expected a visible, decreasing step timer")
 				return
 			await capture("career-network.png" if network else "career-deadline.png")
+			# Start the three clicks near the beginning of a 50 ms window.
+			# The preceding countdown can end just before a send boundary.
+			if network:
+				var edge:=screen.realtime.boundary_after(Time.get_ticks_msec(),screen.realtime.action_ms)
+				while Time.get_ticks_msec()<edge:await process_frame
 			if network and (bar.visible or not activity.claim_pending):
 				fail("Keep the pending claim internal while the activity is playable")
 				return
@@ -173,12 +178,12 @@ func run() -> void:
 		stage="splitting a frame across the send boundary"
 		while client.next_send-Time.get_ticks_msec()<240:await process_frame
 		var edge:=client.next_send
-		client.send_command("task.claim",id,{"taskId":"expired-ticket","visual":true})
-		client.send_command("task.action",id,{"taskId":"expired-ticket","phase":0})
-		# Hold the flush briefly, like a slow frame. A movement sample on
-		# the boundary must not merge into the earlier movement segment.
+		# Queue the clicks and step in the same quick-action interval.
+		# Hold the flush across the boundary, like a slow frame.
 		while Time.get_ticks_msec()<edge-90:await process_frame
 		client.set_process(false)
+		client.send_command("task.claim",id,{"taskId":"expired-ticket","visual":true})
+		client.send_command("task.action",id,{"taskId":"expired-ticket","phase":0})
 		screen.send_movement(Vector2.LEFT)
 		while Time.get_ticks_msec()<edge:await process_frame
 		screen.send_movement(Vector2.RIGHT)
@@ -197,6 +202,25 @@ func run() -> void:
 			fail("Expected a neutral cleared-ticket notice, got "+bar.label.text)
 			return
 		print("Verified delayed claim, three predicted steps across batches, strict send boundary and one neutral notice")
+		stage="recovering a refused movement segment"
+		var walk:=screen.current_floor.motion
+		while walk.pending:await process_frame
+		var last_good:=walk.confirmed
+		var where:=walk.position
+		# Lose a step locally, as when a chair wins a race with a walk.
+		# The real server must reject the gap and retain its own position.
+		walk.sample(Vector2.LEFT)
+		screen.send_movement(Vector2.LEFT)
+		while client.has_inputs() or walk.pending:await process_frame
+		if rejected.size()!=2 or rejected.back()!="Movement sequence out of sync." or walk.sequence!=last_good or not walk.position.is_equal_approx(where):
+			fail("Client did not discard the rejected walk at the server position")
+			return
+		screen.send_movement(Vector2.LEFT)
+		while client.has_inputs() or walk.pending:await process_frame
+		if walk.confirmed!=last_good+1 or walk.position.x>=where.x or rejected.size()!=2:
+			fail("Movement did not resume on the same shift")
+			return
+		print("Verified in-shift recovery after a real movement conflict")
 	screen.free()
 	# The audio mixer retires the last active voices asynchronously.
 	await create_timer(.25).timeout

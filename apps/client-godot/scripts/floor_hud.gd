@@ -126,8 +126,19 @@ var face_table:=false
 func _staff_seat(table:="") -> void:
 	if seat_request:return
 	seat_request=true
-	game.send_movement(Vector2.ZERO)
 	var shift:String=game.current_shift_id
+	# Seating uses HTTP and can overtake the previous walk on the socket.
+	# Let the server finish that walk before it locks the training seat.
+	if table:
+		game.send_movement(Vector2.ZERO)
+		var deadline:=Time.get_ticks_msec()+4000
+		while game.realtime.has_inputs():
+			if Time.get_ticks_msec()>=deadline:
+				seat_request=false
+				game.show_status("Still waiting for your last move. Try sitting again.")
+				return
+			await get_tree().process_frame
+			if not is_inside_tree() or game.current_shift_id!=shift:return
 	var body:={"shiftId":shift}
 	if table:body.sit=table
 	else:body.leave=true
@@ -135,7 +146,12 @@ func _staff_seat(table:="") -> void:
 		seat_request=false
 		if not is_inside_tree() or game.current_shift_id!=shift:return
 		if not ok:game.show_status(result.get("error",{}).get("message","Couldn't change seats. Try again."))
-		elif table:game.show_status("Seated at "+str(result.tableLabel))
+		elif table:
+			# The reply can arrive before the next trainingTables snapshot.
+			staff_table=table
+			face_table=true
+			_close_picker()
+			game.show_status("Seated at "+str(result.tableLabel))
 		else:game.show_status("Table returned to service."))
 
 func refresh(s:Dictionary) -> void:
@@ -1739,7 +1755,7 @@ func _dialog_open() -> bool:
 	return (editor is LineEdit or editor is TextEdit) and editor.is_visible_in_tree()
 
 func input_blocked() -> bool:
-	return is_instance_valid(picker) or _menu_open() or _dialog_open() or _reviewing()
+	return seat_request or is_instance_valid(picker) or _menu_open() or _dialog_open() or _reviewing()
 
 func _reviewing() -> bool:
 	var note=game.get("visit_note")

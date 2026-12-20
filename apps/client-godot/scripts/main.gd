@@ -164,6 +164,7 @@ func _ready() -> void:
 	realtime.snapshot_received.connect(on_realtime_snapshot)
 	realtime.command_acknowledged.connect(on_command_ack)
 	realtime.command_rejected.connect(func(id: String,msg: String):
+		if id.begins_with("move-"):_recover_movement(msg)
 		if is_instance_valid(care_window) and care_window.command==id:care_window.reject_offer(msg)
 		if is_instance_valid(guest_orders) and guest_orders.pending==id:
 			if latest_snapshot.has("visit"):guest_orders.failed(msg)
@@ -171,6 +172,8 @@ func _ready() -> void:
 		if is_instance_valid(activity_window):activity_window.reject_input(id)
 		if not Feedback.quiet(id,msg) and not has_node("ActionBar") and not RroRealtimeClient.claim_race(id,msg):show_status(msg))
 	realtime.realtime_error.connect(func(msg: String):
+		# An entire batch can be refused without individual command IDs.
+		if realtime.connection_started:_recover_movement(msg)
 		if is_instance_valid(care_window):care_window.close()
 		if is_instance_valid(guest_orders):guest_orders.failed()
 		if is_instance_valid(activity_window) and not activity_window.finished:activity_window.close()
@@ -1422,11 +1425,26 @@ func shift_clock() -> String:
 	if shift.get("doorLocked"):return clock+"    ·    Door locked"
 	return clock
 
+func _recover_movement(reason:String) -> void:
+	if current_shift_id.is_empty() or not is_instance_valid(current_floor):return
+	var motion:RestaurantFloor.Movement=current_floor.motion
+	if motion.resyncing or motion.pending.is_empty():return
+	realtime.discard_motion(current_shift_id)
+	motion.resyncing=true
+	current_floor.last_sent_direction=Vector2.ZERO
+	# Keep raw server text, positions and account IDs out of the log.
+	var cause:="batch"
+	match reason:
+		"Movement sequence out of sync.":cause="sequence"
+		"Stand up before returning to live work.":cause="training"
+		"You’re at your table.":cause="seated"
+	print("Movement resync cause=%s pending=%d confirmed=%d"%[cause,motion.pending.size(),motion.confirmed])
+
 func send_movement(direction: Vector2) -> void:
 	if latest_snapshot.has("visit") and not latest_snapshot.visit.get("awayFromTable",false):return
 	if current_shift_id.is_empty() or not is_instance_valid(current_floor) or not realtime.connection_started:return
 	var motion=current_floor.motion
-	if motion.pending.size()>=180:return
+	if motion.resyncing or motion.pending.size()>=motion.MAX_PENDING:return
 	if direction==Vector2.ZERO and current_floor.last_sent_direction==Vector2.ZERO:return
 	motion.sample(direction,presence_kind=="employee" and Input.is_key_pressed(KEY_SHIFT))
 	realtime.queue_motion(current_shift_id,direction,motion.sequence,motion.fast)

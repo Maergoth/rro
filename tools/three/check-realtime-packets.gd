@@ -91,6 +91,19 @@ func run() -> void:
 		await process_frame
 	assert(not client.awaiting_baseline and client.pose_keys[2]=="server")
 	assert(history.back()==7 and not peer.get_available_packet_count())
+	# A rejected walk must not drop intervening clicks or change their turn.
+	client.queue_motion("simulation",Vector2.RIGHT,10)
+	var first:=client.send_command("task.claim","simulation",{"taskId":"A"})
+	var deadline:=client.next_action
+	client.queue_motion("simulation",Vector2.RIGHT,11)
+	var second:=client.send_command("task.action","simulation",{"taskId":"A"})
+	client.queue_motion("simulation",Vector2.ZERO,12)
+	client.queue_motion("other",Vector2.LEFT,1)
+	client.discard_motion("simulation")
+	assert(client.pending_commands.size()==3 and client.next_action==deadline)
+	assert(client.pending_commands[0].id==first and client.pending_commands[1].id==second)
+	assert(client.active_actions.has(first) and client.active_actions.has(second))
+	assert(client.pending_commands[2].shiftId=="other" and client.pending_commands[2].payload.seq==1)
 	# Leaving must join an outstanding worker and discard its stale result.
 	client._start_decode(JSON.stringify({"type":"snapshot","data":{"sequence":8,"content":payload}}).to_utf8_buffer())
 	client.close()

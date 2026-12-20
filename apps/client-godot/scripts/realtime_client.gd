@@ -237,16 +237,22 @@ func queue_motion(shift_id: String,direction: Vector2,seq: int,fast:=false) -> v
 	var at:=Time.get_ticks_msec()
 	var previous: Dictionary=pending_commands.back() if pending_commands else {}
 	var crossed:=authenticated and previous and int(previous.at)<next_send and at>=next_send
-	if previous.get("type")!="move" or crossed or int(previous.payload.seq)-int(previous.payload.begin)>=74:
-		send_command("move",shift_id,{"runs":[],"seq":seq,"begin":seq})
+	if previous.get("type")!="move" or previous.shiftId!=shift_id or crossed or int(previous.payload.seq)-int(previous.payload.begin)>=74:
+		var id:=send_command("move",shift_id,{"runs":[],"seq":seq,"begin":seq})
 		previous=pending_commands.back()
-	if previous.get("type")!="move":return
+		if previous.id!=id:return # Queue full. Don't extend the preceding segment.
 	var runs: Array=previous.payload.runs
 	if runs and runs.back()[0]==direction.x and runs.back()[1]==direction.y and (runs.back().size()==4)==fast:
 		runs.back()[2]+=1
 	else:runs.append([direction.x,direction.y,1,true] if fast else [direction.x,direction.y,1])
 	previous.payload.seq=seq
 	previous.at=at
+
+func discard_motion(shift_id:String) -> void:
+	# Keep ordered actions and their original send deadline intact.
+	for i in range(pending_commands.size()-1,-1,-1):
+		var item:Dictionary=pending_commands[i]
+		if item.type=="move" and item.shiftId==shift_id:pending_commands.remove_at(i)
 
 # Use monotonic time throughout a shift. A local wall-clock change must
 # never change a click's position in the crew's shared timeline.
