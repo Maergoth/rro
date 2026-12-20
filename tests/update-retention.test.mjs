@@ -21,7 +21,14 @@ for(const kind of ["Client","Server"])test("Windows updater retires only inactiv
   writeFileSync(join(root,"current.txt"),"build-3-0011223344556677");
   const file=join(running,kind==="Client"?"godot.exe":"node.exe");
   const script=String.raw`
+    # A Windows temp folder can use an alternate spelling (e.g. RUNNER~1).
+    # Exercise normalization even on a machine with 8.3 names disabled.
+    $env:LOCALAPPDATA=Join-Path $env:RRO_TEST_BASE '.'
     . .\tools\three\share-update.ps1
+    if ([IO.Path]::GetFullPath($root) -ne [IO.Path]::GetFullPath($env:RRO_TEST_EXPECTED)) {throw "Test root not isolated"}
+    $cached=Get-CachedInstall
+    if (!$cached -or (Split-Path $cached -Leaf) -ne 'build-3-0011223344556677') {throw "Missing current build"}
+    Write-Host "Resolved $kind fixture $root with active build $cached"
     $busy=[IO.File]::Open($env:BUSY,'Open','Read','None')
     try {
       Confirm-Install (Get-CachedInstall)
@@ -30,7 +37,7 @@ for(const kind of ["Client","Server"])test("Windows updater retires only inactiv
     Confirm-Install (Get-CachedInstall)
   `;
   const result=spawnSync("powershell.exe",["-NoProfile","-NonInteractive","-Command",script],{encoding:"utf8",windowsHide:true,
-    env:{...process.env,LOCALAPPDATA:scratch,RRO_CLIENT_ROOT:root,RRO_KIND:kind,RRO_UPDATE_LIBRARY:"1",BUSY:file}});
+    env:{...process.env,RRO_TEST_BASE:scratch,RRO_TEST_EXPECTED:root,RRO_CLIENT_ROOT:root,RRO_KIND:kind,RRO_UPDATE_LIBRARY:"1",BUSY:file}});
   assert.equal(result.status,0,result.stdout+result.stderr);
-  assert.deepEqual([current,old,running,mine,save].map(p=>existsSync(p)),[true,false,false,true,true],result.stdout);
+  assert.deepEqual([current,old,running,mine,save].map(p=>existsSync(p)),[true,false,false,true,true],result.stdout+result.stderr);
 });

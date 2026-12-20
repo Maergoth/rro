@@ -4,7 +4,10 @@ param($PinnedRelease = $null)
 $ErrorActionPreference = 'Stop'
 $kind = $env:RRO_KIND
 $root = Join-Path $env:LOCALAPPDATA "RushRevenue\$kind"
-if ($kind -eq 'Client' -and $env:RRO_CLIENT_ROOT) { $root = [IO.Path]::GetFullPath($env:RRO_CLIENT_ROOT) }
+if ($kind -eq 'Client' -and $env:RRO_CLIENT_ROOT) { $root = $env:RRO_CLIENT_ROOT }
+# Pointer paths and enumerated children must agree even with a short user
+# profile path. Keep the immediate-child and reparse-point checks below.
+$root = [IO.Path]::GetFullPath($root)
 if ($env:RRO_GUI_LAUNCHER -eq '1') { $ProgressPreference = 'SilentlyContinue' }
 $assetName = "RRO-$kind-Windows.zip"
 $pointer = Join-Path $root 'current.txt'
@@ -37,7 +40,7 @@ function Test-RetiredBuild([IO.DirectoryInfo]$candidate, [string]$active, [strin
     # The install location can be a user-selected, shared folder. Only the
     # launcher's own marked children may ever be removed.
     $path = $candidate.FullName
-    if ($candidate.Parent.FullName -ne [IO.Path]::GetFullPath($root).TrimEnd('\') -or $path -eq $active) { return $false }
+    if ($candidate.Parent.FullName -ne $root.TrimEnd('\') -or $path -eq $active) { return $false }
     if ($candidate.Name -notmatch '^build-\d+-[a-f0-9]{16}$' -and
         !($candidate.Name -eq $env:RRO_INITIAL_TAG -and $candidate.Name -match '^playtest-[0-9-]+$')) { return $false }
     if (($candidate.Attributes -band [IO.FileAttributes]::ReparsePoint) -or !(Test-Install $path)) { return $false }
