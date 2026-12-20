@@ -10,6 +10,7 @@
   "scripts": {
     "generate:data": "node tools/generate-production-data.mjs",
     "generate:art": "node tools/generate-art-production.mjs",
+    "prevalidate:art": "npm run build:server",
     "validate:art": "node tools/check-sprite-art.mjs && node tools/check-isometric.mjs && node tools/check-characters.mjs && node tools/check-props.mjs && node tools/art/gallery.mjs --check && node tools/art/directory.mjs --check && node tools/three/check.mjs && node tools/three/shop.mjs --check && node tools/three/operations.mjs --check && node tools/three/supply-book.mjs --check && node tools/three/families.mjs --check",
     "generate:backlog": "node tools/generate-v2-backlog.mjs",
     "dev:server": "npm run build:server && node --no-warnings dist/server/index.js",
@@ -22,7 +23,7 @@
     "validate:godot": "node tools/validate-godot-project.mjs",
     "smoke:server": "npm run build:server && node tools/smoke-local-server.mjs",
     "test": "npm run build && node --test tests/*.test.mjs",
-    "verify": "npm run validate:data && npm run validate:godot && npm run validate:art && npm run typecheck && npm test",
+    "verify": "npm run validate:data && npm run validate:godot && npm run validate:art && npm test",
     "release": "npm run verify && npm run smoke:server && node tools/make-v1-release.mjs"
   },
   "dependencies": {

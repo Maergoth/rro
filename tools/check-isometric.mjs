@@ -5,6 +5,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inspectPNG } from "./art/inspect.mjs";
+import { suppliedModels } from "./art/furniture-order.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const json = path => JSON.parse(readFileSync(resolve(root, path), "utf8"));
@@ -98,7 +99,9 @@ function directions(row, directory, assetId, alt = false) {
 const iso = json("planning/isometric-manifest.json");
 assert.equal(iso.schemaVersion, 1);
 assert.deepEqual(iso.tilePx, tile);
-const items = catalog();
+// Supply equipment uses the operations mesh and one builder PNG. Its model
+// and sprite are validated separately from the eight-view isometric sets.
+const items = catalog().filter(item => !suppliedModels.has(item.id));
 const sprites = indexById(iso.sprites, items.map(item => item.id), "furniture");
 for (const { id, assetId = id, width, height } of items) {
   const row = sprites.get(id);

@@ -1,6 +1,6 @@
-import {itemMonthlyCents} from "../../apps/server/src/ratings.ts";
-import {compileWorkItems,personalRoleSlots} from "../../apps/server/src/work-gear.ts";
-import {gearStats} from "../../apps/server/src/gear-catalog.ts";
+import {itemMonthlyCents} from "../../dist/server/ratings.js";
+import {compileWorkItems,personalRoleSlots} from "../../dist/server/work-gear.js";
+import {gearStats} from "../../dist/server/gear-catalog.js";
 // Offline dressing-room stock is a projection of the same content as bootstrap.
 import fs from "node:fs";
 import assert from "node:assert/strict";
@@ -33,6 +33,6 @@ for (const item of catalog) {
 }
 const target = "artwork/3d/shop.json";
 const bytes = JSON.stringify({startingCashCents,roleSlots,items},null,2)+"\n";
-if(process.argv.includes("--check"))assert.equal(fs.readFileSync(target,"utf8"),bytes,"Run node tools/three/shop.mjs");
+if(process.argv.includes("--check"))assert.equal(fs.readFileSync(target,"utf8").replaceAll("\r\n","\n"),bytes,"Run node tools/three/shop.mjs");
 else fs.writeFileSync(target,bytes);
 console.log("Matched",items.length,"shop items and",shiftRewards.length,"shift rewards to icons and 3D models.", Object.keys(roleSlots).length,"roles.");

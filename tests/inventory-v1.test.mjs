@@ -252,10 +252,11 @@ test("personal inventory purchases, loadouts, uses, and sessions persist across 
       skills: ["server-timing-1"],
     });
     buyStartingCar(db, registry, auth.account.characterId, { sku: "puddlejumper-city-car-00" });
-    assert.equal(getInventoryState(db,auth.account).cashCents,100_000);
+    const afterCar = initial.cashCents - 40_000;
+    assert.equal(getInventoryState(db,auth.account).cashCents,afterCar);
 
     const penPurchase = purchaseInventoryItem(db, registry, auth.account, { itemId: "server-click-pen", roleId: "server", quantity: 1 });
-    assert.equal(penPurchase.cashCents, 99_118, "Charisma 6 saves 2% on the $9 pen");
+    assert.equal(penPurchase.cashCents, afterCar - 882, "Charisma 6 saves 2% on the $9 pen");
     assert.equal(penPurchase.quantity, 1);
     const equipped = equipInventoryItem(db, registry, auth.account, { itemId: "server-click-pen", roleId: "server", slotId: "server-order" });
     assert.equal(equipped.slotId, "server-order");
@@ -287,7 +288,7 @@ test("personal inventory purchases, loadouts, uses, and sessions persist across 
     db.close();
     db = createDatabase(databasePath, registry);
     const restored = getInventoryState(db, auth.account);
-    assert.equal(restored.cashCents, 92_013);
+    assert.equal(restored.cashCents, afterCar - 7_987);
     assert.deepEqual(restored.queuedBoosts.map(row => ({ ...row })), [
       { roleId: "server", itemId: "server-palate-mints", quantity: 2 },
     ]);

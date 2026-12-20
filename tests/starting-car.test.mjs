@@ -45,8 +45,7 @@ test("a starting transport choice follows training and selects a real personal v
   assert.equal(preview.startingCar.pending,false);
   assert.equal(preview.creationFeeCents,0);
   assert.equal(preview.newCharacterFeeCents,100_000);
-  assert.deepEqual(preview.firstCars.filter(c=>c.priceCents<=preview.cashCents-preview.creationFeeCents)
-    .map(c=>c.priceCents),[400_000,500_000]);
+  assert.deepEqual(preview.firstCars.slice(0,2).map(c=>c.priceCents),[40_000,50_000]);
   await request(route,{sku:"switchback-rally-hatch-00"},409);
   await request("character/train",training);
   const initial=await character();
@@ -58,7 +57,7 @@ test("a starting transport choice follows training and selects a real personal v
     assert.ok(Number.isInteger(choice.xpPercent)&&choice.xpPercent>0);
     assert.ok(!("form" in choice)&&!("function" in choice));
   }
-  await request(route,{sku:choices[5].sku,priceCents:1},409);
+  await request(route,{sku:choices[5].sku,priceCents:1,financing:"cash"},409);
   assert.equal(initial.creationFeeCents,0);
   const {sku,priceCents,monthlyCents,xpPercent}=choices[1];
   await request("character/garage",{action:"buy",sku},409);
@@ -70,10 +69,10 @@ test("a starting transport choice follows training and selects a real personal v
     .find(c=>!choices.some(offered=>offered.sku===c.sku));
   await request(route,{sku:unavailable.sku},400);
   assert.deepEqual((await character()).startingCar,initial.startingCar);
-  db.prepare("UPDATE characters SET cash_cents=? WHERE id=?").run(initial.cashCents-1,account.characterId);
+  db.prepare("UPDATE characters SET cash_cents=? WHERE id=?").run(priceCents-1,account.characterId);
   await request(route,{sku},409);
-  assert.equal((await character()).cashCents,initial.cashCents-1);
-  db.prepare("UPDATE characters SET cash_cents=? WHERE id=?").run(initial.cashCents,account.characterId);
+  assert.equal((await character()).cashCents,priceCents-1);
+  db.prepare("UPDATE characters SET cash_cents=? WHERE id=?").run(priceCents,account.characterId);
   const purchased=await request(route,{sku,priceCents:1});
   assert.equal(initial.cashCents,500_000);
   assert.equal(purchased.cashCents,0);
@@ -118,15 +117,17 @@ test("Motor Row finances its reserved price, checks the down payment and carries
   const {sku,priceCents,monthlyCents}=before.startingCar.choices[2];
   const down=Math.ceil(priceCents/10),payment=Math.ceil((priceCents-down)*108/2400);
   const order={sku,priceCents,monthlyCents,financing:"loan",enterWorld:true,revision:before.draftRevision};
-  assert.ok(priceCents>before.cashCents && down<=before.cashCents);
+  const fund=cents=>db.prepare("UPDATE characters SET cash_cents=? WHERE id=?").run(cents,account.characterId);
+  // A fresh wallet now covers midrange cars. Use a balance just below cash price.
+  fund(priceCents-1);
+  assert.ok(down<=priceCents-1);
   await request(route,{bike:true,financing:"loan"},400);
   await request(route,{...order,tradeSku:sku,tradeCents:1},400);
   await request(route,{...order,financing:"lease"},400);
   await request(route,{...order,financing:"cash"},409);
   await request(route,{...order,priceCents:10},409);
   await request(route,{...order,monthlyCents:1},409);
-  assert.equal((await character()).cashCents,before.cashCents);
-  const fund=cents=>db.prepare("UPDATE characters SET cash_cents=? WHERE id=?").run(cents,account.characterId);
+  assert.equal((await character()).cashCents,priceCents-1);
   fund(down-1);
   await request(route,order,409);
   assert.equal((await character()).cashCents,down-1);
@@ -182,7 +183,7 @@ test("world creation checkpoints the real dealership, vehicle, then first addres
   assert.equal(collected.movingIn,true);
   assert.equal(collected.startingCar.pending,false);
   assert.equal((await request("commute",visit)).vehicle,order.sku);
-  assert.equal(collected.cashCents,100_000);
+  assert.equal(collected.cashCents,original.cashCents-entered.startingCar.choices[0].priceCents);
   await request(home,{...address,action:"rent",listingId:"studio",expectedCents:1},409);
   assert.equal((await read()).movingIn,true);
   await request(home,address);
@@ -195,13 +196,13 @@ test("world creation checkpoints the real dealership, vehicle, then first addres
   const second={...draft,revision:moved.character.draftRevision,newCharacter:true,name:"Robin"};
   await request(checkout,second);
   const fresh=await read();
-  assert.equal(fresh.cashCents,0);
+  assert.equal(fresh.cashCents,collected.cashCents-moved.character.newCharacterFeeCents);
   assert.equal(fresh.creationFeeCents,0);
   assert.deepEqual(fresh.startingCar.choices,moved.character.newCharacterCars);
   await request(ride,{bike:true,enterWorld:true,revision:fresh.draftRevision});
   assert.equal((await request("commute",visit)).vehicle,"bike");
   await request(home,{...address,revision:fresh.draftRevision});
-  assert.equal((await read()).cashCents,0);
+  assert.equal((await read()).cashCents,fresh.cashCents);
 });
 
 test("an unfinished old starter offer cannot redirect someone who already owns a car",t=>{
@@ -228,12 +229,12 @@ test("existing builds remain playable, a fresh restart earns a new offer",t=>{
     train(db,registry,id,training);
     assert.equal(startingCar(db,registry,id).pending,true);
     buyStartingCar(db,registry,id,{sku:startingCar(db,registry,id).choices[0].sku});
-    assert.equal(db.prepare("SELECT cash_cents FROM characters WHERE id=?").get(id).cash_cents,100_000,"reset stays free");
+    assert.equal(db.prepare("SELECT cash_cents FROM characters WHERE id=?").get(id).cash_cents,460_000,"reset stays free");
   }
 });
 
 test("the signup character can bike when broke or buy either starter at its exact price",t=>{
-  for(const [cash,sku] of [[0,null],[399_999,null],[500_000,null],[400_000,"puddlejumper-city-car-00"],[500_000,"boardwalk-surf-wagon-00"]]){
+  for(const [cash,sku] of [[0,null],[39_999,null],[500_000,null],[40_000,"puddlejumper-city-car-00"],[50_000,"boardwalk-surf-wagon-00"]]){
     const db=createDatabase(":memory:",registry);
     t.after(()=>db.close());
     const id=signup(db,registry,signupBody).account.characterId;
@@ -247,7 +248,7 @@ test("the signup character can bike when broke or buy either starter at its exac
       buyStartingCar(db,registry,id,{sku});
       assert.equal(db.prepare("SELECT sku FROM personal_vehicles WHERE character_id=? AND selected=1").get(id).sku,sku);
     } else {
-      if(cash<400_000)assert.throws(()=>buyStartingCar(db,registry,id,{sku:choices[0].sku}),{status:409});
+      if(cash<40_000)assert.throws(()=>buyStartingCar(db,registry,id,{sku:choices[0].sku}),{status:409});
       assert.throws(()=>buyStartingCar(db,registry,id,{walk:true}),{status:400});
       assert.throws(()=>buyStartingCar(db,registry,id,{bike:true,sku:choices[0].sku}),{status:400});
       assert.deepEqual(buyStartingCar(db,registry,id,{bike:true}),{bike:true});
@@ -276,20 +277,21 @@ test("existing pedestrians receive a bike without reopening checkout or refillin
 test("offers vary by draft and are stable across reloads with two budget cars and lower maintenance on newer models",()=>{
   const lots=new Set();
   const stock=new Map();
-  const budget=registry.startingCashCents;
+  const budget=50_000;
   for(let i=0;i<64;i++) {
     const choices=previewNewCars(registry,budget,"sample"+i);
     assert.deepEqual(choices,previewNewCars(registry,budget,"sample"+i));
     assert.equal(new Set(choices.map(c=>c.sku)).size,6);
-    assert.deepEqual(choices.filter(c=>c.priceCents<=budget).map(c=>budget-c.priceCents),[100_000,0]);
-    assert.equal(choices.filter(c=>c.priceCents<=1000000).length,4);
-    assert.equal(previewNewCars(registry,400_000,"sample"+i)[0].priceCents,400_000);
+    assert.deepEqual(choices.filter(c=>c.priceCents<=budget).map(c=>budget-c.priceCents),[10_000,0]);
+    assert.equal(choices.filter(c=>c.priceCents<=100_000).length,4);
+    assert.equal(previewNewCars(registry,40_000,"sample"+i)[0].priceCents,40_000);
+    assert.deepEqual(previewNewCars(registry,registry.startingCashCents,"sample"+i),choices);
     for(const choice of choices){
       const family=registry.supplies.find(item=>item.variants.some(v=>v.key===choice.sku));
       const variant=family.variants.find(v=>v.key===choice.sku);
       assert.equal(variant.stats.monthlyCents,choice.monthlyCents);
       assert.equal(variant.stats.age,choice.age);
-      assert.equal(choice.monthlyCents,2500+400*choice.age+50*choice.age**2);
+      assert.equal(choice.monthlyCents,250+40*choice.age+5*choice.age**2);
       assert(!("deliveryCents" in choice));
       assert(choice.priceCents<variant.priceCents);
       stock.set(family.recipe,choice);
@@ -301,8 +303,8 @@ test("offers vary by draft and are stable across reloads with two budget cars an
   assert.equal(stock.size,12);
   assert.deepEqual([...stock].filter(([,c])=>c.priceCents<=budget)
     .map(([id,c])=>[id,c.priceCents,c.listCents,c.age,c.monthlyCents,c.xpPercent]),
-    [["mini",400_000,450_000,25,43_750,3],["woody",500_000,550_000,19,28_150,6]]);
-  for(const wing of ["tuner","rally","wedge","hyper"])assert(stock.get(wing).priceCents>=1_650_000);
+    [["mini",40_000,45_000,25,4_375,3],["woody",50_000,55_000,19,2_815,6]]);
+  for(const wing of ["tuner","rally","wedge","hyper"])assert(stock.get(wing).priceCents>=165_000);
   // The cheap city car wins on cash today, the newer wagon wins over a year.
   const annual=c=>c.priceCents+12*c.monthlyCents;
   assert(annual(stock.get("mini"))>annual(stock.get("woody")));

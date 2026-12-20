@@ -1,7 +1,9 @@
-// Run after npm run generate:art. Only --write updates the reviewed manifest.
+// Run after npm run build. Only --write updates the reviewed manifest.
 import assert from "node:assert/strict";
 import { inspectPNG } from "./art/inspect.mjs";
 import { furnitureOrder } from "./art/furniture-order.mjs";
+import { barModules } from "../dist/server/dining-tables.js";
+import { games } from "../dist/server/home-layout.js";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -42,8 +44,21 @@ function buildManifest() {
   assert.equal(queue.schemaVersion, 1);
   const seen = new Map();
   const sprites = [];
+  function inspect(path) {
+    try {
+      const { pixelHash, ...info } = inspectPNG(readFileSync(resolve(root, path)));
+      assert.ok(!seen.has(pixelHash), `duplicate artwork of ${seen.get(pixelHash)}`);
+      seen.set(pixelHash, path);
+      return info;
+    } catch (error) {
+      throw new Error(`${path}: ${error.message}`, { cause: error });
+    }
+  }
   const counts = {};
   const assets = catalog();
+  // The runtime adds these builder previews outside the numbered pack queue.
+  // Check them separately so the existing F-codes and their pivots stay stable.
+  const previews = [...barModules, ...games];
   const core = assets.furniture.filter((item) => item.sourcePack === "core-hospitality" && !item.assetId.startsWith("furniture-")).length;
   assert.deepEqual(queue.counts.coreFurniture, { total: core, generated: core }, "stale core furniture count");
   for (const [group, items] of Object.entries(assets)) {
@@ -55,6 +70,7 @@ function buildManifest() {
     const folder = folders[group];
     const files = readdirSync(resolve(root, folder), { recursive: true }).filter((name) => /\.png$/i.test(name));
     const expectedFiles = items.map((item) => item.output.slice(folder.length + 1));
+    if (group === "furniture") expectedFiles.push(...previews.map(({ id }) => id + ".png"));
     // StyleArt shares this folder. Its two wearable atlases are not individual role-item sprites.
     if (group === "roleItems") expectedFiles.push("personal-0.png", "personal-1.png");
     assert.deepEqual(files.sort(), expectedFiles.sort(),
@@ -67,16 +83,14 @@ function buildManifest() {
         assert.deepEqual(entry[field], expected[field], `${item.id}: stale queue field ${field}`);
       }
       const { output: path, ...binding } = item;
-      try {
-        const { pixelHash, ...info } = inspectPNG(readFileSync(resolve(root, path)));
-        assert.ok(!seen.has(pixelHash), `duplicate artwork of ${seen.get(pixelHash)}`);
-        seen.set(pixelHash, path);
-        sprites.push({ group, ...binding, path, pivot: { x: 0.5, y: 0.5 }, ...info });
-      } catch (error) {
-        throw new Error(`${path}: ${error.message}`, { cause: error });
-      }
+      sprites.push({ group, ...binding, path, pivot: { x: 0.5, y: 0.5 }, ...inspect(path) });
     }
   }
+  for (const { id, name, width, height } of previews) {
+    const path = `${folders.furniture}/${id}.png`;
+    sprites.push({ group: "builderPreviews", id, name, footprint: { width, height }, path, ...inspect(path) });
+  }
+  counts.builderPreviews = previews.length;
   return { schemaVersion: 1, counts, sprites };
 }
 

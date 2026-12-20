@@ -54,10 +54,11 @@ test("appearance survives login, rejects unowned items and never changes the sta
   const {sku,priceCents}=before.character.firstCars[0];
   const car=await call("character/starting-car","POST",{sku});
   assert.equal(car.status,200);
-  assert.equal(priceCents,400_000);
-  assert.equal((await car.json()).cashCents,100_000);
+  assert.equal(priceCents,40_000);
+  const afterCar=saved.cashCents-priceCents;
+  assert.equal((await car.json()).cashCents,afterCar);
   const receipt=await(await call("character/inventory/purchase","POST",item)).json();
-  assert.equal(receipt.cashCents,100_000-receipt.totalCostCents);
+  assert.equal(receipt.cashCents,afterCar-receipt.totalCostCents);
   assert.equal((await call("character/inventory/equip","POST",item)).status,200);
   const login=await(await call("auth/login","POST",{login:"bistro",password:"test123456"})).json();
   const loaded=await(await call("bootstrap","GET",undefined,login.sessionToken)).json();
@@ -150,9 +151,9 @@ test("opening list and Blender exports agree on each style, price, action, dimen
           assert(v.stats.maxMph>50 && v.stats.maxMph<=80);
           assert(Number.isInteger(v.stats.xpPercent)&&v.stats.xpPercent>0&&v.stats.xpPercent<=20);
           if(j>1)assert(v.stats.xpPercent>=stock[j-2].stats.xpPercent);
-          assert.equal(v.stats.monthlyCents,2500+400*v.stats.age+50*v.stats.age**2);
-          if(v.priceCents<=450000)assert(item.recipe==="mini"&&v.stats.age>=20);
-          if(["tuner","rally","wedge","hyper"].includes(item.recipe))assert(v.priceCents>=1_650_000);
+          assert.equal(v.stats.monthlyCents,250+40*v.stats.age+5*v.stats.age**2);
+          if(v.priceCents<=45_000)assert(item.recipe==="mini"&&v.stats.age>=20);
+          if(["tuner","rally","wedge","hyper"].includes(item.recipe))assert(v.priceCents>=165_000);
         }else{
           assert.deepEqual(Object.keys(v.stats).sort(),["form","function","monthlyCents"]);
           for (const key of ["form","function"])assert(v.stats[key]>=0 && v.stats[key]<=10);
@@ -200,8 +201,8 @@ test("personal car XP is independent of parking and restaurant fleet operations"
   reject(()=>buy(sku),400);
   reject(()=>go("buy","",driver,"catering-van-00"),400);
   reject(()=>go("buy")); // A new character can't afford this car.
-  db.prepare("UPDATE characters SET cash_cents=? WHERE id=?").run(7_100_000,driver.characterId);
-  assert.equal(go("buy").cash,600_000);
+  db.prepare("UPDATE characters SET cash_cents=? WHERE id=?").run(710_000,driver.characterId);
+  assert.equal(go("buy").cash,60_000);
   reject(()=>go("buy"));
   for(const action of ["park","home","send","collect"])reject(()=>go(action),400);
   assert.equal(frontage(db,r.id).driver0,undefined);

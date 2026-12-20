@@ -71,7 +71,7 @@ test("five friends choose builds before purchase, cover different seats together
     const price=car?.priceCents??0;
     const driver=await api(i,"character/starting-car",car?{sku:car.sku}:{bike:true});
     assert.equal(driver.cashCents,reg.startingCashCents-price);
-    if(car)assert.ok(driver.cashCents>=0 && driver.cashCents<=100_000);
+    if(car)assert.equal(driver.cashCents,460_000);
     return {...build,price};
   }));
   assert.equal(new Set(init.map(r=>r.classLabel)).size,5);

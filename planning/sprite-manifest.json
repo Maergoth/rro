@@ -2,7 +2,8 @@
   "schemaVersion": 1,
   "counts": {
     "furniture": 234,
-    "roleItems": 45
+    "roleItems": 45,
+    "builderPreviews": 5
   },
   "sprites": [
     {
@@ -5853,7 +5854,7 @@
         "width": 450,
         "height": 333
       },
-      "sha256": "47cf799d6568b82f84014cbef51f90087f49bc0e305460d1015c61ed58a5af2f"
+      "sha256": "969feb10dc63e4f3c95e3142edd365e133cda4d4ecede3e5c19319f7618ac238"
     },
     {
       "group": "roleItems",
@@ -6754,6 +6755,101 @@
         "height": 249
       },
       "sha256": "c4250b1e20b00abb62165882a0a8592416124321f8536b08ea9c7c75c6beac00"
+    },
+    {
+      "group": "builderPreviews",
+      "id": "bar-seat",
+      "name": "Bar counter · one stool",
+      "footprint": {
+        "width": 2,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/bar-seat.png",
+      "width": 544,
+      "height": 408,
+      "alphaBounds": {
+        "x": 140,
+        "y": 6,
+        "width": 313,
+        "height": 371
+      },
+      "sha256": "2fed2431466324e385ba447615696ef4e9053a6e3481eee0bb0671526033b459"
+    },
+    {
+      "group": "builderPreviews",
+      "id": "bar-pair",
+      "name": "Bar counter · two stools",
+      "footprint": {
+        "width": 3,
+        "height": 2
+      },
+      "path": "apps/client-godot/assets/objects/generated/bar-pair.png",
+      "width": 544,
+      "height": 408,
+      "alphaBounds": {
+        "x": 90,
+        "y": 6,
+        "width": 410,
+        "height": 379
+      },
+      "sha256": "8d5700bf08a0ae799e412ed63b5e9420e15ca430b3d117ea6c3312f45e6cd9f8"
+    },
+    {
+      "group": "builderPreviews",
+      "id": "pool-table",
+      "name": "Billiards · nine-ball",
+      "footprint": {
+        "width": 5,
+        "height": 3
+      },
+      "path": "apps/client-godot/assets/objects/generated/pool-table.png",
+      "width": 544,
+      "height": 408,
+      "alphaBounds": {
+        "x": 51,
+        "y": 50,
+        "width": 442,
+        "height": 289
+      },
+      "sha256": "5def379262ec651c5aaf943e8941fdbfd2a0d8cdb2be400d9d27a428e59311b6"
+    },
+    {
+      "group": "builderPreviews",
+      "id": "dart-board",
+      "name": "Darts · 301",
+      "footprint": {
+        "width": 2,
+        "height": 1
+      },
+      "path": "apps/client-godot/assets/objects/generated/dart-board.png",
+      "width": 544,
+      "height": 408,
+      "alphaBounds": {
+        "x": 185,
+        "y": 22,
+        "width": 174,
+        "height": 358
+      },
+      "sha256": "bcdd615bf338b2b6ed5ea720f9e9f0b3e76ec64f32b04aa1431dff67bec5785f"
+    },
+    {
+      "group": "builderPreviews",
+      "id": "pinball",
+      "name": "Pinball machine",
+      "footprint": {
+        "width": 2,
+        "height": 3
+      },
+      "path": "apps/client-godot/assets/objects/generated/pinball.png",
+      "width": 544,
+      "height": 408,
+      "alphaBounds": {
+        "x": 144,
+        "y": 11,
+        "width": 258,
+        "height": 391
+      },
+      "sha256": "2b56f02a131d9ba08b358df875436ed1dcb9cfdef298c2d253fc7cb204fcc0e3"
     }
   ]
 }

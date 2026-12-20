@@ -25,7 +25,7 @@ function buyCityCar(db,account){
   return garage(db,reg,account,{action:"buy",revision:stock.revision,financing:"cash",
     ...stock.offers.find(v=>v.sku==="puddlejumper-city-car-00")},now);
 }
-const wagonRate=28150,cityRate=43750;
+const wagonRate=2815,cityRate=4375;
 const starter={starter:true,points:1,strengths:["dexterity","dexterity","luck","stamina","intellect"],
   skills:["cook-fundamental-1"]};
 
@@ -44,10 +44,10 @@ function fixture(t,file=false) {
   assert.deepEqual(info(),{period:worldDate().period,totalCents:0,items:[],last:null});
   train(db,reg,id,starter,"test61");
   buyStartingCar(db,reg,id,car);
-  assert.equal(cash(),0);
+  assert.equal(cash(),450_000);
   assert.equal(info().totalCents,wagonRate);
   // These later-career cases cover multiple cars, ownership and months of bills.
-  db.prepare("UPDATE characters SET cash_cents=cash_cents+? WHERE id=?").run(750_000,id);
+  db.prepare("UPDATE characters SET cash_cents=? WHERE id=?").run(750_000,id);
   return {db,account,id,cash,info,count,
     reopen:()=>{db.close();db=createDatabase(path,reg);return db;},
     at:stamp=>{t.mock.timers.setTime(Date.parse(stamp));catchUp(db,reg);}};

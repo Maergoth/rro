@@ -1,8 +1,9 @@
-import {itemMonthlyCents,furnitureUpkeep,furnitureRatings,floorRatings} from "../../apps/server/src/ratings.ts";
-import {compileWorkItems,EGG_TIMER_ID,personalSlot} from "../../apps/server/src/work-gear.ts";
-import {gearStats} from "../../apps/server/src/gear-catalog.ts";
-import {GEAR_PER_ATTRIBUTE} from "../../apps/server/src/attributes.ts";
-import {mapLegacyGear} from "../../apps/server/src/ownership.ts";
+import {itemMonthlyCents,furnitureUpkeep,furnitureRatings,floorRatings} from "../../dist/server/ratings.js";
+import {compileWorkItems,EGG_TIMER_ID,personalSlot} from "../../dist/server/work-gear.js";
+import {gearStats} from "../../dist/server/gear-catalog.js";
+import {GEAR_PER_ATTRIBUTE} from "../../dist/server/attributes.js";
+import {mapLegacyGear} from "../../dist/server/ownership.js";
+import {loadContent} from "../../dist/server/content.js";
 // Run from the project root. Refresh library.js first when catalog definitions change.
 import fs from "node:fs";
 import assert from "node:assert/strict";
@@ -37,15 +38,19 @@ for(const o of objects){
     img:o.standard[0][0],views:views(o.standard),alt:views(o.alternate),top:o.top,fields,
     keys:[queue.find(entry=>entry.id===o.id).assetId,f.eventId,...f.tags,o.w+"x"+o.d,collection].join(" ")});
 }
-// These five builder objects use the live operations meshes. Keep their
-// thumbnail entries separate so existing F-codes retain their model IDs.
-for(const [i,entry] of queue.filter(o=>o.modelSource==="operations").entries()){
-  const f=pack.find(o=>o.id===entry.id),ratings=furnitureRatings(f.stats);
+// The runtime also registers the bar modules and games outside the packs.
+// Append their previews after the operations meshes to preserve existing codes.
+const runtime=loadContent().furnitureById;
+const previewRows=read("planning/sprite-manifest").sprites.filter(row=>row.group==="builderPreviews")
+  .map(row=>({...row,assetId:row.id,tier:"core",output:row.path}));
+const singles=[...queue.filter(o=>o.modelSource==="operations"),...previewRows];
+for(const [i,entry] of singles.entries()){
+  const f=runtime.get(entry.id),ratings=furnitureRatings(f.stats);
   const {width,height}=entry.footprint;
   add({code:code("O",i+1),name:f.name,id:f.id,kind:"Furniture",group:f.category,price:f.costCents,
-    tier:words(entry.tier),tag:entry.style,roles:Object.keys(f.roleEffects||{}),img:entry.output,
+    tier:words(entry.tier),tag:f.style,roles:Object.keys(f.roleEffects||{}),img:entry.output,
     fields:{Ratings:{Form:ratings.form,Function:ratings.function,Upkeep:money(furnitureUpkeep(f))+" / month"},
-      Placement:{Footprint:width+" × "+height+" cells",Style:entry.style},"Restaurant stats":nice(f.stats)},
+      Placement:{Footprint:width+" × "+height+" cells",Style:f.style},"Restaurant stats":nice(f.stats)},
     keys:[entry.assetId,...f.tags,width+"x"+height].join(" ")});
 }
 const roleMap=new Map(core("roles").map(role=>[role.id,role]));
@@ -140,15 +145,25 @@ for(const [i,c] of characters.entries()){
   add({code:code("C",i+1),id:c.outfit+"-"+c.person,kind:"Crew",name:words(c.outfit)+" · Staff "+(c.person+1),group:words(c.outfit),
     img:c.uniforms[0].views[4][0],person:i,keys:palettes.join(" "),fields:{"Wardrobe":{Uniform:words(c.outfit),Palettes:palettes.length,Views:"Front + four angles"}}});
 }
-for(const [i,path] of files.filter(f=>f.endsWith(".svg")).entries()){
+// Additional wall prints follow the original twelve vector IDs.
+const extraPrint=path=>path.includes("/print-") && !/print-(grove|harbor)\.svg$/.test(path);
+const vectors=files.filter(f=>f.endsWith(".svg")).sort((a,b)=>Number(extraPrint(a))-Number(extraPrint(b)));
+for(const [i,path] of vectors.entries()){
   const id=path.split("/").pop().slice(0,-4);
+  if(id.startsWith("print-")){
+    add({code:code("V",i+1),id:"original-"+id,kind:"Originals",group:"Wall art",img:path,
+      name:words(id.slice(6)),note:"Framed restaurant print.",keys:path});
+    continue;
+  }
   add({code:code("V",i+1),id:"original-"+id,kind:"Originals",group:id==="rro-mark"?"Brand":id==="spill"?"Incident":"Furniture fallback",img:path,
     name:({"rro-mark":"Rush & Revenue mark","table-two":"Two-top","table-four":"Four-top"})[id]||words(id),note:"Original vector artwork from the overhead client.",keys:path});
 }
 // The first page samples the different departments. Catalog ordering remains available.
 const feature=["F057","F065","F111","I019","I057","F004","F048","I052","F007","I002","B008","C008","F203","F014","P015","I080","F015","F011","F227","I017","F073","I050","F030","F228"];
 const data={rows,characters,palettes,roles:Object.keys(roles),feature};
-assert.equal(new Set(rows.map(x=>x.code)).size,441+editions.length);
+assert.equal(new Set(rows.map(x=>x.code)).size,rows.length,"Directory codes must be unique");
+assert.equal(rows.length,objects.length+singles.length+items.length+editions.length+
+  construction.models.length+build.surfaces.length+props.length+characters.length+vectors.length);
 const paths=new Set(rows.flatMap(x=>[x.img,x.top,...(x.views||[]),...(x.alt||[])]).filter(Boolean));
 for(const c of characters)for(const v of [...c.uniforms,...c.gear].flatMap(x=>x.views))if(v)paths.add(v[0]);
 assert.deepEqual([...paths].sort(),[...files,...editionIcons].sort());
