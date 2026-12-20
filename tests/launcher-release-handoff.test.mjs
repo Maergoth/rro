@@ -32,7 +32,10 @@ class Probe {
     }
     static void Main() {
         var root = Environment.GetEnvironmentVariable("TEST_ROOT");
-        if (!Program.AppDirectory.StartsWith(Directory.GetCurrentDirectory(),StringComparison.OrdinalIgnoreCase))
+        // Windows runners can pass an 8.3 TEMP path while the working
+        // directory uses the expanded spelling. Compare canonical paths.
+        string testDir = Path.GetFullPath(Directory.GetCurrentDirectory()) + Path.DirectorySeparatorChar;
+        if (!Path.GetFullPath(Program.AppDirectory).StartsWith(testDir,StringComparison.OrdinalIgnoreCase))
             throw new Exception("Test profile must be isolated.");
         if (ShellUpdate.FindNewShell() != null || requests != 1) throw new Exception("Expected one current shell lookup.");
         var first = Program.StartupProcess(root);
@@ -125,7 +128,8 @@ for(const kind of ["Client","Server"])test("Windows "+kind+" shell reuses one re
       .replace(/Get\("https:\/\/api\.github\.com\/repos\/Maergoth\/rro\/releases[^"]*", 8 \* 1024 \* 1024\)/,"Probe.Fetch()");
     assert.ok(shell.includes("Probe.Fetch()"));
     write("ClientLauncher.cs",shell);
-    const env={...process.env,LOCALAPPDATA:dir,TEST_ROOT:root,TEST_UPDATER:join(tools,"share-update.ps1"),
+    // Exercise alternate spellings even where 8.3 names are disabled.
+    const env={...process.env,LOCALAPPDATA:dir+"\\.",TEST_ROOT:root,TEST_UPDATER:join(tools,"share-update.ps1"),
       RRO_KIND:kind,RRO_GUI_LAUNCHER:"1",RRO_FULL_SCAN:"1",
       RRO_CLIENT_ROOT:kind==="Client"?root:"",TEST_RELEASES:join(dir,"releases.json"),TEST_REQUESTS:join(dir,"requests"),TEST_OFFLINE:""};
     function invoke(program,args,extra={},expected=0){

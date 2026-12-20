@@ -64,8 +64,9 @@ for(const kind of ["Client","Server"])test("Index patch and repair with an inter
   const script=String.raw`
     $ErrorActionPreference="Stop"
     $env:PSModulePath=Join-Path $PSHOME 'Modules'
-    $before=$env:OLD_PATH
-    $after=$env:NEW_PATH
+    # Compare the same canonical paths that the updater returns for 8.3 TEMP aliases.
+    $before=[IO.Path]::GetFullPath($env:OLD_PATH)
+    $after=[IO.Path]::GetFullPath($env:NEW_PATH)
     $folder=[IO.Path]::GetDirectoryName($before)
     $release=ConvertFrom-Json -InputObject ([IO.File]::ReadAllText("$folder\source.json"))
     . .\tools\three\share-update.ps1 -PinnedRelease $release

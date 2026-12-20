@@ -92,7 +92,9 @@ namespace RushRevenueLauncher
             string bootstrap = Resource("bootstrap.ps1");
             string startup = Resource("startup.ps1");
             var metadata = new JavaScriptSerializer().Deserialize<Dictionary<string, string>>(Resource("metadata.json"));
-            string scripts = Path.Combine(AppDirectory, "scripts", Hash(Encoding.UTF8.GetBytes(bootstrap + startup)));
+            // DirectoryInfo.FullName expands short profile aliases during cleanup.
+            // Use that same absolute path so we never prune the scripts just written.
+            string scripts = Path.GetFullPath(Path.Combine(AppDirectory, "scripts", Hash(Encoding.UTF8.GetBytes(bootstrap + startup))));
             Directory.CreateDirectory(scripts);
             string bootstrapFile = Path.Combine(scripts, "bootstrap.ps1");
             string startupFile = Path.Combine(scripts, "startup.ps1");
