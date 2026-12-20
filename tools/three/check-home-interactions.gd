@@ -186,6 +186,7 @@ func use_design(b:Builder,item:Dictionary,model:MeshInstance3D,faces:PackedVecto
 			if not bulb or not model.has_meta("light_point") or not model.has_meta("light_tint"):return false
 			check(bulb.position==model.get_meta("light_point") and model.get_aabb().has_point(bulb.position),"Misplaced bulb on "+key)
 			check(bulb.light_color==model.get_meta("light_tint") and bulb.light_energy>0.,"Unlit lamp on "+key)
+			check((model.layers&bulb.shadow_caster_mask)==0 and (model.layers&view.lens.cull_mask)!=0,"Shade blocks its bulb or became invisible on "+key)
 			var index:=view.ray_lights.find(bulb)*view.hardware.Effect.LIGHT_FLOATS
 			check(view.lens.environment.ambient_light_energy>ambient and index>=0,"Missing ambient contribution on "+key)
 			check(view.hardware.collect_lights(view) and index>=0 and view.hardware.lamps[index+7]==-1.,"Missing omnidirectional lighting on "+key)

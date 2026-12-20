@@ -218,7 +218,6 @@ func refresh_lighting() -> void:
 
 func _configure_fixtures() -> void:
 	var mode:=int(Video.values.get("lighting",2))
-	var cast_local:bool=mode>0 and Video.values.get("shadows",2)==3
 	var local_lights:=mode>0 and not overhead.is_empty()
 	var building:=not playable and not eye_view
 	sunlight.visible=building
@@ -233,11 +232,13 @@ func _configure_fixtures() -> void:
 		fixture_fill=[.03,.072,.16] if local_lights else [.13,.22,.32]
 		lens.environment.ambient_light_color=weather.bounce
 	preview_dimmer(light_level)
-	viewport_3d.positional_shadow_atlas_size=(2048 if (playable or (residential and eye_view)) and Video.rt_mask()&1 else 1024) if cast_local else 0
 	for light in overhead:
 		light.visible=mode>0
-	# Keep one anchor light per room. Nearby maps fade in separately
-	# when the hardware lighting pass is active.
+	# Homes select from switched lights after applying the blinds and circuits.
+	if residential:return
+	var cast_local:bool=mode>0 and Video.values.get("shadows",2)==3
+	viewport_3d.positional_shadow_atlas_size=(2048 if playable and Video.rt_mask()&1 else 1024) if cast_local else 0
+	# Restaurants keep one anchor light. The hardware pass adds nearby maps.
 	var center:=map_size*.5
 	var distance:=INF
 	var best:SpotLight3D

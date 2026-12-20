@@ -15,6 +15,13 @@ var canopy:=Node3D.new()
 var switches:=preload("res://scripts/home_switches.gd").new()
 var dark_floors:={}
 var ray_lights:Array[Light3D]=[]
+# Two atlas slots for a bulb, one for a window or a ceiling spot.
+const SHADOW_SLOTS:=[0,2,4,8]
+const SHADOW_ATLAS:=[0,1024,2048,4096]
+const LAMP_HOUSING:=1<<16
+var shadow_lights:Array[Light3D]=[]
+var shadow_focus:=Vector3.INF
+var shadow_slots:=0
 var ray_layout:=0
 var light_revision:=0
 var yaw:=0.
@@ -206,7 +213,10 @@ func refresh() -> void:
 		seen[obj.id]=true
 		var model:Node3D=furnishings.get_node_or_null(str(obj.id))
 		if not model:
-			model=art.place(self,furnishings,draft.catalog[obj.definitionId])
+			var def:Dictionary=draft.catalog[obj.definitionId]
+			model=art.place(self,furnishings,def)
+			if def.get("action","") in ["nightstand","floor-lamp"] or def.id in ["nightstand","floor-lamp"]:
+				model.layers=LAMP_HOUSING
 			model.name=obj.id
 		model.visible=obj.id!=moving
 		var r:=draft.footprint(obj)
@@ -237,7 +247,6 @@ func refresh_lighting() -> void:
 	if eye_view and overhead:hardware.configure(self)
 
 func place_lights(layout:Dictionary) -> void:
-	if hardware.effect:hardware._clear_shadows(self)
 	super.place_lights({"objects":[]})
 	switches.build(layout)
 	switches.visible=eye_view
@@ -304,11 +313,52 @@ func place_lights(layout:Dictionary) -> void:
 
 func _configure_fixtures() -> void:
 	super._configure_fixtures()
+	var quality:=int(Video.values.get("shadows",2)) if eye_view else 0
+	shadow_slots=SHADOW_SLOTS[quality]
+	viewport_3d.positional_shadow_atlas_size=SHADOW_ATLAS[quality]
 	if not eye_view:
 		# Direct sun reaches the whole cutaway already.
 		for lamp in overhead:lamp.hide()
+		_update_shadows(true)
 		if renderer:renderer.strokes.set_shader_parameter("rim_gain",1.)
 	else:rebound()
+
+# Select direct shadows independently of the optional ray compositor. Aim a
+# metre ahead so a nearby worktop gets priority over the space behind us.
+func _update_shadows(force:=false) -> void:
+	var target:Vector3=lens.position-lens.basis.z
+	if not force and (not shadow_slots or shadow_focus.distance_squared_to(target)<.04):return
+	shadow_focus=target
+	var selected:Array[Light3D]=[]
+	var scores:Array[float]=[]
+	if shadow_slots:
+		for light in ray_lights:
+			var d:=light.global_position.distance_squared_to(target)
+			if d>30.25 or light.light_energy<=0.:continue
+			# Prefer the current lights near a tie. A dim window behind a
+			# blind shouldn't displace a ceiling fixture above the player.
+			var score:=(d+.25)*(.85 if shadow_lights.has(light) else 1.)/minf(light.light_energy,1.)
+			var slot:=scores.bsearch(score)
+			if slot>=shadow_slots:continue
+			scores.insert(slot,score)
+			selected.insert(slot,light)
+			if scores.size()>shadow_slots:
+				scores.pop_back()
+				selected.pop_back()
+		var remaining:=shadow_slots
+		var i:=0
+		while i<selected.size():
+			var cost:=2 if selected[i] is OmniLight3D else 1
+			if cost>remaining:selected.remove_at(i)
+			else:
+				remaining-=cost
+				i+=1
+	# Replace maps in the same frame, leaving retained maps untouched.
+	for light in shadow_lights:
+		if is_instance_valid(light) and not selected.has(light):light.shadow_enabled=false
+	for light in selected:
+		if not light.shadow_enabled:light.shadow_enabled=true
+	shadow_lights=selected
 
 func outdoor_light(service:Dictionary) -> void:
 	conditions=service
@@ -386,7 +436,7 @@ func rebound() -> void:
 	# outline on every piece of furniture at the far end of the room.
 	renderer.strokes.set_shader_parameter("rim_gain",smoothstep(.03,.129,fill+.12*coverage))
 	light_revision+=1
-	hardware.last_eye=Vector3.INF
+	_update_shadows(true)
 
 func perspective(first:bool) -> void:
 	if is_instance_valid(spiral):spiral.mesh=stairs.spiral(draft.level>0,WALL_HEIGHT,not first)
@@ -416,6 +466,7 @@ func eye_camera() -> void:
 	var point:=motion.camera_point()
 	lens.position=seated_eye if seated_eye else Vector3(point.x*.5,1.31,point.y*.5)
 	lens.rotation=Vector3(pitch,yaw,0)
+	_update_shadows()
 	renderer.strokes.set_shader_parameter("key_direction",lens.basis.inverse()*sunlight.basis.z)
 
 func advance(delta:float) -> bool:

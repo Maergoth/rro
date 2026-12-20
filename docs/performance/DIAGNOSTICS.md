@@ -37,6 +37,14 @@ Play.cmd hosts the simulation in [career.mjs](../../tools/three/career.mjs). The
 - **Server** starts at the validated input queue and ends immediately before sending the receipt. This includes time waiting for the shared tick and earlier actions. Compare against `server-capacity.jsonl` to isolate busy ticks.
 - **Transport and polling** is the rest of the time through client dispatch. Network transit, socket buffering and client stalls can all contribute. Older hosts omit their internal duration. The report leaves both parts blank in that case.
 
+### Looking works but walking stops
+
+Check the client log for `WS move status=409`. A conflict alone doesn't identify the cause. The next `Movement resync` entry classifies it as a sequence gap, training seat, dining seat or other batch failure. It records the number of pending steps and the last confirmed sequence without player identifiers or coordinates.
+
+The client can predict up to 180 steps at 60 Hz. A rejected step invalidates the following steps. The client drops unsent movement for that shift, preserves queued interactions and resumes at the position and sequence in the next server snapshot that includes the player. A training seat request waits for outstanding inputs to finish. If the wait exceeds four seconds, the request is cancelled and the player can try again.
+
+Run `node tools/three/order-fixture.mjs --network` with the built server and Godot available to reproduce a rejected step and verify the next step on the same shift. The fixture uses a local, in-memory world.
+
 ## Match the clocks
 
 1. Find the client event with the long `frame_ms`. Its UTC interval runs from `utc_ms - frame_ms` to `utc_ms`. Compare against `baseline_ms`. An unfocused window can be throttled intentionally.
@@ -129,7 +137,11 @@ The character check places a worker and a diner beside a counter. It switches be
 
 The kitchen check compares each hardware effect with the same raster view. Mask 1 enables indirect lighting, 4 enables reflections and 5 combines them. The old hardware shadow flag is retired. Both Ultra presets use the raster shadow atlas and contact shading. It also checks a moving person, removing the last person, switching MSAA, resizing and releasing resources. Near mirrors use a dedicated reflected camera. The hardware pass skips reflection on those pixels to prevent double images. A separate plaster comparison toggles the first-person proxy. Before separating the actor mask it changed 12,294 pixels at 640 × 400. The same comparison now changes zero. The renderer keeps its original cel-shaded primary view. The separate Room Grid mode uses a short software ray on steel. The hardware reflection path disables both Room Grid and screen-space reflections.
 
-The [room controller](../../apps/client-godot/scripts/room_rt.gd) uploads up to 96 nearby lamps. In Ultra, one stable lamp and up to three additional nearby fixtures cast shadows. Room triangles stay resident between changes. Doors and people are sampled every rendered frame, skipping unchanged buffers. Diffuse bounce rays trace the room and doors. Steel reflections also see people. People within four metres use posed parts when available. Other people within twelve metres have simpler silhouettes. Look for `rt_scene` in hitch reports for that CPU work. Compare viewport GPU time and frame gaps separately. If setup fails, the client lowers hardware settings for the session.
+The [room controller](../../apps/client-godot/scripts/room_rt.gd) uploads up to 96 nearby lamps. In restaurants, Ultra shadows enable one fixed lamp. Hardware lighting adds up to three nearby shadow casters. Room triangles stay resident between changes. Doors and people are sampled every rendered frame, skipping unchanged buffers. Diffuse bounce rays trace the room and doors. Steel reflections also see people. People within four metres use posed parts when available. Other people within twelve metres have simpler silhouettes. Look for `rt_scene` in hitch reports for that CPU work. Compare viewport GPU time and frame gaps separately. If setup fails, the client lowers hardware settings for the session.
+
+In [first-person homes](../../apps/client-godot/scripts/home_room.gd), the Shadows setting controls nearby lights independently of hardware lighting. Off, Low, High and Ultra allow 0, 2, 4 and 8 shadow map slots respectively. A ceiling light or window uses one slot and an omnidirectional lamp uses two. Changes to switches, blinds and the nearest fixtures apply without a fade. Low **Lighting** uses ambient fill for the ceiling. Choose Medium or higher to see direct ceiling shadows. The overhead builder view uses sunlight instead.
+
+To check a home, face a faucet under a ceiling light with Shadows set to High and hardware lighting off. Move across the house and back, then toggle the circuit. The faucet shadow should follow the light immediately. With hardware lighting enabled, matte walls retain soft room fill without projecting a detailed copy of nearby objects. The headless `check-home-builder.gd` and `check-home-interactions.gd` checks cover the quality levels, camera movement, switches, daylight and lamp shades.
 
 For a fixed 2560 × 1440 replay with 256 guests and 27 NPC staff, first generate the disposable snapshot described in [the performance notes](README.md). Use the same camera, renderer, upscaling, and frame generation settings, and close other GPU workloads. The test holds scale at 100% for both presets. The user-facing presets normally choose 150% when upscaling is off.
 

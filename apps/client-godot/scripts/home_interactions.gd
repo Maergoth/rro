@@ -450,6 +450,9 @@ func interact() -> void:
 		"floor-lamp","nightstand":
 			var light:=OmniLight3D.new()
 			light.name="Bulb"
+			# The opaque shade surrounds the emitter. It still casts shadows
+			# from overhead lights, but must not black out its own bulb.
+			light.shadow_caster_mask&=~view.LAMP_HOUSING
 			new_effect(model).add_child(light)
 			light.position=model.get_meta("light_point",Vector3.UP*(1.43 if kind=="floor-lamp" else .85))
 			light.light_color=model.get_meta("light_tint",Color("ffd782"))

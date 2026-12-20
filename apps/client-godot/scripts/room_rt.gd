@@ -140,7 +140,7 @@ func collect_lights(view) -> bool:
 
 func update(view,delta:float) -> void:
 	if not effect:return
-	_fixture_shadows(view,delta)
+	if not view.residential:_fixture_shadows(view,delta)
 	if collect_lights(view):
 		var features:=Video.rt_mask()|(HOME if view.residential else 0)
 		RenderingServer.call_on_render_thread(effect.update_lights.bind(features,

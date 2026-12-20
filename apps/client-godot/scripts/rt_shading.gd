@@ -241,9 +241,6 @@ void main() {
 		// the room's diffuse lighting, even with reflections switched off.
 		float diffuse=(1.-smoothstep(.92,.995,rough))*
 			(1.-smoothstep(.46,.69,rough)*(1.-smoothstep(.20,.66,abs(n.y))));
-		// Home walls and cabinets are often matte. Allow a subtle floor
-		// bounce onto those vertical faces without lighting the ink strokes.
-		if((features&HOME)!=0) diffuse=max(diffuse,.28*(1.-smoothstep(.9,.99,rough)));
 		if((features&LIGHTING)!=0 && diffuse>.001)
 			result+=diffuse*bounce(p,n,base.rgb);
 	}

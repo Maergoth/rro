@@ -30,13 +30,13 @@ const INFO := {
 	"ink":["Ink outlines",["Off","Fine","Medium","Bold"],"Trace silhouettes and overlapping objects with dark ink."],
 	"rim":["Rim light",["Off","Soft","Bright"],"Add a thin highlight around silhouettes."],
 	"lighting":["Lighting",["Low","Medium","High","Ultra","Hardware RT"],"Low keeps window light and soft room lighting. Medium adds lamps. High and Ultra deepen shading under furniture and in corners."],
-	"shadows":["Shadows",["Off","Low","High","Ultra"],"Ultra adds contact shadows and lamp shadows. Hardware lighting extends coverage to nearby fixtures."],
+	"shadows":["Shadows",["Off","Low","High","Ultra"],"At home, higher settings let more nearby lights cast shadows. Use Medium lighting or higher for ceiling lights. Ultra adds contact shadows."],
 	"surfaces":["Surface detail",["Original","Fine detail","Normal maps","Parallax"],"Add grain, light the grooves with normal maps, or use parallax for extra depth at an angle."],
 	"reflections":["Reflections",["Off","Screen Space","Room Grid","Hardware RT"],"Screen Space adds steel reflections and live mirrors. Room Grid adds off-screen objects on steel using a simplified room."],
 	"characters":["Characters",["Flat","Soft","Detailed"],"All levels stay matte. Flat uses solid colors. Soft blends skin tones. Detailed adds fine texture to skin, hair and fabric."],
 }
 const RT_HINTS := {
-	"lighting":"Trace light bouncing off surfaces during shifts and in first-person homes. Ultra shadows add coverage around nearby lamps.",
+	"lighting":"Trace indirect light in restaurants and homes. At home, Shadows controls lamp shadows independently.",
 	"reflections":"Hardware RT traces reflections of objects outside your view during shifts and in first-person homes.",
 }
 var layout := Control.new()
@@ -429,8 +429,8 @@ func set_preset(preset: String) -> void:
 		"Performance":"Fewer pixels and simpler lighting for a faster frame rate.",
 		"Balanced":"Native resolution, 2× MSAA and fine surface textures.",
 		"High":"Room lights, soft corner shading, sharp sun shadows and normal maps.",
-		"Ultra":"Adds contact shadows, a shadow under a fixed lamp and parallax detail.",
-		"Ultra RT":"Traces indirect light and reflections. Adds nearby lamp shadows and finer contact shadows."
+		"Ultra":"Adds contact shadows, wider shadow coverage at home and parallax detail.",
+		"Ultra RT":"Traces indirect light and reflections. Adds shadows under nearby restaurant lights."
 	}[preset]
 	apply(false)
 

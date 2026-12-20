@@ -183,6 +183,54 @@ func walking(b:Builder) -> void:
 	view.pitch=pitch
 	view.eye_camera()
 
+func home_shadows(b:Builder) -> void:
+	var view:=b.view
+	var saved:=Video.values.duplicate()
+	var pos:=view.motion.position
+	var pitch:=view.pitch
+	Video.values.lighting=2
+	Video.values.reflections=0
+	view.outdoor_light({"localTime":"01:00"})
+	view.pitch=-1.3
+	var first:SpotLight3D=view.overhead.front()
+	var last:=first
+	# Additional circuit lights can follow the grid in any order.
+	for light:SpotLight3D in view.overhead:
+		if first.position.distance_squared_to(light.position)>first.position.distance_squared_to(last.position):last=light
+	check(first.position.distance_to(last.position)>6.,"Expected opposite ends of a furnished cottage")
+	for level in [1,2,3,0,2]:
+		Video.values.shadows=level
+		view.refresh_lighting()
+		check(not view.hardware.effect and not view.shadow_owner,"Home shadows require RT or a fixed lamp")
+		check(view.viewport_3d.positional_shadow_atlas_size==[0,1024,2048,4096][level],"Wrong home shadow atlas")
+		for lamp:SpotLight3D in [first,last]:
+			view.motion.position=Vector2(lamp.position.x,lamp.position.z)*2.
+			view.eye_camera()
+			var lights:=view.overhead.filter(func(light):return light.shadow_enabled)
+			check(lights.size()<=[0,2,4,8][level] and lights.has(lamp)==(level>0),"Nearby fixture missing or too many maps")
+			check(lights.all(func(light):return light.visible and light.shadow_opacity==1.),"Home shadows faded in late")
+		check(not first.shadow_enabled,"Walking across the house left the distant lamp shadowed")
+	var tile:Vector2i=last.get_meta("tile")
+	view.toggle_lights(tile)
+	check(not last.shadow_enabled,"Switched-off fixture retained a shadow map")
+	view.toggle_lights(tile)
+	check(last.shadow_enabled,"Switched-on fixture needs a camera movement")
+	view.switch_lights(false,{})
+	check(view.shadow_lights.is_empty(),"A dark house is still drawing shadow maps")
+	view.outdoor_light({"localTime":"12:00"})
+	view.motion.position=Vector2(view.weather.windows.front().position.x,view.weather.windows.front().position.z)*2.
+	view.eye_camera()
+	check(view.weather.windows.any(func(light):return light.shadow_enabled),"Window spill does not cast shadows")
+	view.perspective(false)
+	check(not view.shadow_lights and view.viewport_3d.positional_shadow_atlas_size==0 and view.sunlight.visible,"Cutaway retained indoor shadow maps")
+	view.motion.position=pos
+	view.pitch=pitch
+	view.perspective(true)
+	view.switch_lights(true,{})
+	Video.values=saved
+	view.outdoor_light({})
+	view.refresh_lighting()
+
 func lighting(b:Builder) -> void:
 	# Exercise the same room and light buffers submitted to Vulkan, including
 	# on stock Godot where no rendering device or ray queries are available.
@@ -528,6 +576,7 @@ func run() -> void:
 	press(b,KEY_V)
 	if DisplayServer.get_name()=="headless":
 		walking(b)
+		home_shadows(b)
 		lighting(b)
 	b.view.look(Vector2(182.,45.))
 	b.aim()
