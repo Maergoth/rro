@@ -38,7 +38,11 @@ async function fixture(t){
   const leave=id=>api(guest,"shifts/"+id+"/leave",{});
   const open=async()=>{
     await apply(worker,home);
-    return api(worker,"restaurants/"+home.id+"/shifts",{},201);
+    const shift=await api(worker,"restaurants/"+home.id+"/shifts",{},201);
+    // An empty NPC shift retires after 90 seconds, before five-minute prep
+    // finishes. Keep the hire on duty when the simulated clock advances.
+    await api(worker,"shifts/"+shift.id+"/join",{kind:"employee",roleId:home.jobOpenings[0]});
+    return shift;
   };
   return {db,live,guest,worker,api,list,home,other,apply,visit,join,leave,open};
 }
@@ -76,16 +80,18 @@ test("the first walk-in can start an empty district but its shift ID does not gr
 });
 
 test("an NPC hire's prep blocks both visit paths, then guests join the active shift directly",async t=>{
-  const {db,guest,worker,home,other,apply,visit,join,leave,open,api,list}=await fixture(t);
+  const {db,live,guest,worker,home,other,apply,visit,join,leave,open,api,list}=await fixture(t);
   await apply(guest,other);
   const shift=await open();
   assert.equal(shift.prepUntil,Date.now()+PREP_MS);
   t.mock.timers.tick(PREP_MS-1);
+  live.heartbeat(worker.account,shift.id);
+  live.tick();
   await visit(home.id,409);
   await join(shift.id,409);
   assert.equal(db.prepare("SELECT count(*) n FROM parties").get().n,0);
   t.mock.timers.tick(1);
-  await api(worker,"shifts/"+shift.id+"/join",{kind:"employee",roleId:home.jobOpenings[0]});
+  live.tick();
   const active=(await list()).find(h=>h.id===home.id);
   assert.equal(active.serving,true);
   assert.equal((await join(active.liveShift.id)).shiftId,shift.id);
@@ -121,12 +127,12 @@ test("last seating blocks new NPC walk-ins and direct arrivals while seated gues
 });
 
 test("a table for two turns an idle rival live, then the last guest's departure returns it to estimates",async t=>{
-  const {db,live,guest,worker,home,other,apply,visit,join,leave,open,api,list}=await fixture(t);
+  const {db,live,guest,worker,other,apply,visit,join,leave,open,list}=await fixture(t);
   await apply(guest,other);
   // A real nearby shift keeps the neighborhood competition active after the visit.
   const anchor=await open();
   t.mock.timers.tick(PREP_MS);
-  await api(worker,"shifts/"+anchor.id+"/join",{kind:"employee",roleId:home.jobOpenings[0]});
+  live.heartbeat(worker.account,anchor.id);
   // Settle the opening arrival pulse before measuring estimates. The
   // neighborhood may already have sent an NPC party to this same rival.
   live.tick();

@@ -873,8 +873,16 @@ test("a dinner for two only needs one order for a shared starter, dessert and re
   };
   const pour="server-beverage-discovery",plate="chef-plate-inspection";
   sendOrder("drink",2,taskId);
-  npc(pour);
-  npc(delivery);
+  // A customized first soda travels separately. Both seats still have to
+  // receive their drinks before the shared starter order can appear.
+  const pours=db.prepare(`SELECT context_json FROM service_tasks
+    WHERE party_id=? AND activity_id=? AND state='open'`).all(party,pour);
+  assert.deepEqual(pours.flatMap(row=>JSON.parse(row.context_json).drinkSeats).sort(),[1,2]);
+  for(const _ of pours){
+    assert.equal(job(order,party),undefined);
+    npc(pour);
+    npc(delivery);
+  }
   sendOrder("starter",1);
   sendOrder("main",2);
   db.prepare("UPDATE protein_lots SET drawer_qty=MIN(portions,4) WHERE restaurant_id=?").run(house);
