@@ -8,9 +8,9 @@ This is the current V1 authoring contract and the safe extension boundary. It is
 
 | Content type | V1 status |
 |---|---|
-| Core base roles | Loaded from `core/roles.json` |
-| Base-role progression | Generated as 28 nodes per base role in `core/role-progression.json` |
-| Activities/minigame phases | Generated in `core/activities.json`; 89 activities, 12 grammars |
+| Base roles | [Content loading](../apps/server/src/content.ts) exposes seven playable jobs. Owner remains a property relationship. |
+| Base-role progression | Each playable job has four trees with 28 passive skills in total. [Mastery](../apps/server/src/mastery.ts) adds 12 active abilities across the catalog. The 208 skills allow 624 learned ranks. |
+| Activities/minigame phases | The 99 generated rows in `core/activities.json` use 12 design grammars. Removing 11 Owner rows leaves [88 live activities](ACTIVITIES.md#activity-directory) across 16 challenge types. |
 | Furniture/decor | Additive pack definitions; persistent stable IDs |
 | Construction surfaces/walls | Core data in `core/construction.json` |
 | Appearance | Core silhouettes/palettes in `core/appearance.json` |
@@ -19,7 +19,7 @@ This is the current V1 authoring contract and the safe extension boundary. It is
 | Hot activation | Not supported; restart and content-hash change required |
 | Signed downloadable packs | V2 work |
 | Pack assets/localization/entitlements | V2 work |
-| Save/content migrations | V2 work; V1 is a clean schema line |
+| Save/content migrations | The server upgrades specific data such as learned ranks and banked points. General pack migration tooling remains V2 work. |
 
 ## Manifest
 

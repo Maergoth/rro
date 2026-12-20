@@ -94,10 +94,12 @@ details{margin-top:18px}summary{cursor:pointer;color:var(--teal)}details p,foote
 <fieldset><legend>One month</legend><div id="expenses"></div></fieldset>
 <fieldset><legend>One worker</legend>
 <label>Clocked in as<select id="role"></select></label>
-<div id="tipFields"><div id="tipRate"></div><div id="sharing"></div><small>Tip sharing is an experiment here. The game pays the lead server.</small></div>
+<div id="tipFields"><div id="tipRate"></div><div id="sharing"></div><small>Tip sharing is an experiment here. The game pays the first employee to finish the greeting.</small></div>
 </fieldset>
 <fieldset><legend>New character</legend>
 <label>Shared balance<span class="money"><input id="cash" type="number" min="0" max="1000000" step=".01" required></span></label>
+<label>Additional character<input id="additional" type="checkbox"></label>
+<small>The first character is free. Shown below are six sample cash offers from Motor Row.</small>
 <label>Commute<select id="car"></select></label>
 <label>Include starter outfit<input id="kit" type="checkbox"></label>
 </fieldset></aside>
@@ -126,7 +128,8 @@ details{margin-top:18px}summary{cursor:pointer;color:var(--teal)}details p,foote
 <p>Each bar holds staffing, length and quality fixed and varies paid guests. The gold bar shows your selection. The example uses demand 80, cost index 75 and supply pressure 35. Price adjustments change the check per guest. Demand, fatigue, incidents and staffing shortfalls can affect how many guests the crew can serve.</p>
 <p>Tips use the selected share of checks and guest score. Live tips round by table. The optional sharing experiment divides a percentage of player tips evenly. With two player servers, assume they handle all checks together. With one, only that player’s section contributes. Sharing keeps restaurant funds unchanged.</p>
 <p>The monthly view repeats this shift on separate dates. Other dates are closed. Set upkeep to the sum for property, menu and equipment. Loan payments are capped at $250 per shift, prorated below an hour, and limited by outstanding debt. The model assumes enough cash to make each payment. Figures exclude resale, interest, rebates, special guests, remakes and rival challenges. Wardrobe and vehicle upkeep assume a full month of ownership. The game prorates purchases.</p>
-<p>The one-time fee and commute come from the shared wallet when creation succeeds. Monthly wallet change shows earnings minus recurring upkeep. If the proposed purchases exceed the budget, the earnings shown assume the worker later has enough to buy them.</p>
+<p>The nine-place example has no bar. Monthly wallet change includes hourly pay and estimated tips less vehicle and outfit upkeep. It excludes the separately settled daily service bonus, housing, family contributions, discounts, vehicle damage and personal loans.</p>
+<p>The shared wallet pays any creation fee when you save the character. Choosing a ride and shopping for clothes happen separately in the world. The lot keeps the same sample offers as you compare budgets. Your actual lineup may differ. If the proposed purchases exceed the budget, the earnings shown assume you later have enough to buy them.</p>
 </details><footer>Change any input to model a different crew. This page reads no accounts and never writes to the game.</footer>
 </main>
 <script id="rules">
@@ -134,14 +137,14 @@ const STAFF_QUALITY=80,
 STAFF_SHARE=0.75,
 STAFF_HOUR_CENTS=23250,
 LIVE_HOUR_CENTS=31000,
-DEFAULT_RATES={"host-busser":3000,"server":1500,"cook":3400,"dishwasher":3400,"manager":3800,"chef":4000},
+DEFAULT_RATES={"host-busser":3000,"server":1500,"cook":3400,"dishwasher":3400,"manager":3800,"chef":4000,"bartender":3200},
 ROLE_SLOT_COUNTS={"manager":1,"server":2,"dishwasher":1,"chef":1,"cook":2,"host-busser":2},
 MIN_RATE_CENTS=1000,
 MAX_RATE_CENTS=7500,
 CHARACTER_CREATION_CENTS=100000,
 startingCashCents=500000,
-cars=[{"sku":"puddlejumper-city-car-00","age":25,"priceCents":400000,"label":"Puddlejumper city car","xpPercent":3,"listCents":450000,"monthlyCents":43750},{"sku":"boardwalk-surf-wagon-00","age":19,"priceCents":500000,"label":"Boardwalk surf wagon","xpPercent":6,"listCents":550000,"monthlyCents":28150}],
-gear=[{"id":"top-2","field":"top","value":2,"kind":"clothes","label":"Spill-resistant denim","priceCents":6500,"rating":{"stat":"charisma","value":8},"preferredRoleIds":["server","manager","host-busser"],"effect":"+0.32 Charisma","worn":false,"monthlyCents":65},{"id":"legs-1","field":"legs","value":1,"kind":"clothes","label":"Chinos","priceCents":5000,"rating":{"stat":"charisma","value":7},"preferredRoleIds":["server","manager","host-busser"],"effect":"+0.28 Charisma","worn":false,"monthlyCents":100},{"id":"shoes-1","field":"shoes","value":1,"kind":"clothes","label":"Court shoes","priceCents":7500,"rating":{"stat":"dexterity","value":9},"preferredRoleIds":["cook","chef","dishwasher"],"effect":"+0.36 Dexterity","worn":false,"monthlyCents":150}];
+cars=[{"sku":"puddlejumper-city-car-00","age":25,"priceCents":40000,"label":"Canto - Pip","xpPercent":3,"listCents":45000,"monthlyCents":4375},{"sku":"boardwalk-surf-wagon-00","age":19,"priceCents":50000,"label":"Bracken - Jetty","xpPercent":6,"listCents":55000,"monthlyCents":2815},{"sku":"highpass-trail-suv-00","age":14,"priceCents":64000,"label":"Bracken - Ridgeline","xpPercent":8,"listCents":75000,"monthlyCents":1790},{"sku":"comet-electric-fastback-00","age":9,"priceCents":97000,"label":"Canto - Volta","xpPercent":9,"listCents":115000,"monthlyCents":1015},{"sku":"redline-muscle-coupe-00","age":8,"priceCents":135000,"label":"Fairweather - Redline","xpPercent":9,"listCents":155000,"monthlyCents":890},{"sku":"meridian-grand-tourer-00","age":4,"priceCents":300000,"label":"Vela - Meridian","xpPercent":10,"listCents":345000,"monthlyCents":490}],
+gear=[{"id":"top-2","field":"top","value":2,"kind":"clothes","label":"Spill-resistant denim","priceCents":6500,"rating":{"stat":"charisma","value":7.5},"preferredRoleIds":["server","manager","host-busser"],"effect":"+0.3 Charisma","worn":false,"monthlyCents":65},{"id":"legs-1","field":"legs","value":1,"kind":"clothes","label":"Chinos","priceCents":5000,"rating":{"stat":"charisma","value":7.5},"preferredRoleIds":["server","manager","host-busser"],"effect":"+0.3 Charisma","worn":false,"monthlyCents":100},{"id":"shoes-1","field":"shoes","value":1,"kind":"clothes","label":"Court shoes","priceCents":7500,"rating":{"stat":"dexterity","value":10},"preferredRoleIds":["cook","chef","dishwasher","bartender"],"effect":"+0.4 Dexterity","worn":false,"monthlyCents":150}];
 function hourlyPay(rateCents, elapsedMs) {
     return Math.round(rateCents * Math.max(0, elapsedMs) / 3_600_000);
 }
@@ -210,13 +213,14 @@ function forecast(p){
   const tips=Math.round((p.role==="server"?section:0)*(1-pool)+allTips*pool/staff);
   const car=cars[p.car],outfit=p.kit?gear:[];
   const clothing=outfit.reduce((s,i)=>s+i.priceCents,0);
-  const start=p.cash-CHARACTER_CREATION_CENTS-(car?.priceCents||0)-clothing;
+  const fee=p.additional?CHARACTER_CREATION_CENTS:0;
+  const start=p.cash-fee-(car?.priceCents||0)-clothing;
   const upkeep=(car?.monthlyCents||0)+outfit.reduce((s,i)=>s+i.monthlyCents,0);
   const visits=p.training?1:p.visits;
   const bills=p.monthly*100+Math.min(visits*Math.round(25000*Math.min(1,hours)),p.loan*100);
   const personal=visits*(worker+tips)-upkeep;
   return {sales,npc,wages,worker,other,profit,tips,start,upkeep,bills,personal,house:profit*visits-bills,
-    minutes,staff,car,clothing,pool,visits};
+    minutes,staff,car,clothing,pool,visits,fee};
 }
 </script>
 <script>
@@ -293,7 +297,7 @@ function rows(data){
 function render(preset){
   for(const btn of el("presets").children)btn.setAttribute("aria-pressed",btn.textContent===preset);
   const p={car:+el("car").value,cash:cents("cash"),players:{},rates:{}};
-  for(const k of ["relief","rush","kit","training"])p[k]=el(k).checked;
+  for(const k of ["relief","rush","kit","training","additional"])p[k]=el(k).checked;
   el("service").hidden=el("npcOption").hidden=el("visits").parentNode.hidden=p.training;
   el("trainingInfo").hidden=!p.training;
   for(const job of positions){
@@ -356,10 +360,10 @@ function render(preset){
   put("takeHome",m.worker+m.tips);
   el("payNote").textContent=p.role==="server" && !p.training?"Later tips go straight to your wallet.":"Pay accrues while clocked in.";
   el("funds").textContent=usd(p.cash)+" available";
-  const purchases=[["Character creation",CHARACTER_CREATION_CENTS],[m.car?.label??"Used bike",m.car?.priceCents??0]];
+  const purchases=[["Character creation",m.fee],[m.car?.label??"Used bike",m.car?.priceCents??0]];
   if(p.kit)purchases.push(["Starter outfit",m.clothing]);
   el("purchases").innerHTML=rows(purchases);
-  el("balanceLabel").textContent=m.start<0?"Over budget":"Wallet after checkout";
+  el("balanceLabel").textContent=m.start<0?"Over budget":"Wallet after purchases";
   put("start",m.start);put("wallet",m.personal);
   el("kitNote").textContent=m.start<0?"Save "+usd(-m.start)+" more to complete this purchase.":
     [p.kit?gear.map(g=>g.label).join(" · "):"",!m.car?"Cycling costs 15 Physical Health at clock-in.":""].filter(Boolean).join(" · ");

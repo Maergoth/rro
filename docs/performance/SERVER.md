@@ -1,5 +1,7 @@
 # Harbor Light server load test
 
+This earlier single-room reference measures one manager view during a synthetic opening. For the December 20 build see the [mixed-room server trials](DEC20-SOAK.md), [bar replays and geometry changes](SERVICE-CAPACITY.md) and [current admission limits](ROOM-CAPACITY.md). The figures below describe the original fixture. Staff counts now vary with venue size and usable bar wells.
+
 Run from the project root with Node 25 and an existing output directory for the optional replay file.
 
 ```powershell
@@ -17,7 +19,7 @@ node --cpu-prof --cpu-prof-dir=run tools/three/profile-flagship.mjs 120
 
 ## Workload
 
-The harness opens a career shift at Harbor Light Grill, joins one manager and advances through pre-service. It seats a full room at once by skipping the arrival wait and escort travel. It uses the server's admission, orders, seating and rotation code, and checks for 256 guests across 50 unique tables. One more admission must fail. The test venue has 28 duty slots including the manager, and 22 working burners.
+The harness opens a career shift at Harbor Light Grill, joins one manager and advances through pre-service. It seats a full room at once by skipping the arrival wait and escort travel. It uses the server's admission, orders, seating and rotation code, and checks for 256 guests across 50 unique tables. One more admission must fail. The measured venue had 28 duty slots including the manager, and 22 working burners.
 
 After seating, each simulated second runs a full service tick, including paced NPC work, crew paths, a real snapshot, manager permissions and the production compact packet encoder. The test counts UTF-8 bytes and calculates the equivalent full packet size outside the measured tick. All timing samples are in milliseconds of wall time. The report includes every tick, including the first full packet.
 

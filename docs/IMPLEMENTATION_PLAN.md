@@ -1,8 +1,10 @@
 # Rush & Revenue Online implementation plan
 
-**Current assignment** — Read [the service stories](design/SERVICE.md), [crew drills](design/DRILLS.md) and [operations handoff](OPERATIONS.md) first. Run Dinner Rush through a win and a loss before extending the simulation. Focus on a physical table handoff, specialist minigames, scheduled grouping, stock-backed delivery and recoverable incidents. Preserve the room, role IDs, account balances, employment, evidence, leases and regional customer accounting. The implementation steps below record an earlier baseline.
+**Current work as of December 20.** Use the [playtest checklist](POLISH.md#december-20-status) for open work and the [release report](design/PLAYTEST-DEC20.md) for results. The two behavior gaps are daily shares when relief is off and Windows cleanup after running the server. Per-material street checks are incomplete. The multi-hour Internet trial remains deferred. Follow the [operations handoff](OPERATIONS.md) and the [V1 gate](V1_RELEASE_GATE.md) for release verification.
 
-This is a work order for the `rro.v1` source line. Start with the [README](../README.md), [production list](../planning/SPRITE_LIST.md) and [art specification](SPRITE_SPEC.md). The [August recovery audit](PRODUCTION_AUDIT_AND_ROADMAP.md) records the starting point. The sprite-first priority brings RRO-501 and RRO-502 forward, ahead of RRO-202. Use [next-steps.json](../planning/next-steps.json) for task IDs and [v2-backlog.json](../planning/v2-backlog.json) for the larger design program. The V2 references below identify related work. Each row covers only its stated scope.
+## December 12 recovery plan
+
+This was the recovery work order for the `rro.v1` source line. Start with the [README](../README.md), [production list](../planning/SPRITE_LIST.md) and [art specification](SPRITE_SPEC.md). The [August recovery audit](PRODUCTION_AUDIT_AND_ROADMAP.md) records the starting point. The sprite-first priority brought RRO-501 and RRO-502 forward, ahead of RRO-202. Use [next-steps.json](../planning/next-steps.json) for the 27 original task IDs and [v2-backlog.json](../planning/v2-backlog.json) for the larger design program. The V2 references below identify related work. Each row covers only its stated scope.
 
 ## 1. Verify the source artwork before changing the client
 

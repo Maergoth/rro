@@ -1,6 +1,6 @@
 # From opening checks to the last rack
 
-**Design goal.** Let five friends follow one table through the restaurant. A player who finishes a ticket should see who can act next and what is still waiting. Keep the seven roles, [17 games](../ACTIVITIES.md) and [five weighted stats per role](../CAREER.md#draft-a-starting-build). **Career** marks implemented rules. **Build** marks recommendations.
+**Design goal.** Let five friends follow one table through the restaurant. A player who finishes a ticket should see who can act next and what is still waiting. Keep the seven roles, [16 ticket challenge kinds](../ACTIVITIES.md#activity-directory) and [five weighted stats per role](../CAREER.md#draft-a-starting-build). **Career** marks implemented rules. **Build** marks recommendations.
 
 ## What happens in a restaurant
 
@@ -18,7 +18,7 @@ These are examples of full-service workflows. The sources describe operations. T
 
 ### 1. Follow one order through the rush
 
-**Career.** The [live party sequence](../../apps/server/src/live-service.ts) has 12 stages and one final review. The crew can filter the queue, follow the table and see the next station. A party can carry a separate paid rival request. A ticket can change hands after a step.
+**Career.** A [party](../../apps/server/src/live-service.ts) can generate separate tickets by course, seat and station. The [Bartender](BARTENDER.md) can mix drinks at the same time as a server pours at the fountain. Preserve progress through handoffs. A single guest review follows service, including any requests that outlast the meal.
 
 **Build.** Keep the party ID as the key. A table label can recur. Carry one dish icon, seat reference and order detail through the existing ticket context. Use them to draw the next challenge. Preserve its server-generated correct answer when changing the illustration.
 

@@ -4,12 +4,14 @@
 
 A short-staffed café has $500 to refit the twelve cells in front of its hot line. Rubber costs $432 and saves a cook almost 17 fatigue points in an hour versus sealed concrete. Concrete costs $144 and gets the runner through the same strip faster. Quarry tile costs $264, holds up to heavy traffic and leaves enough money for a second priority. Let the owner see all three outcomes before confirming. Let the cook notice the result during service.
 
-## What already works
+## Baseline when the proposal was written
+
+The comparison below uses the equipment counts and timing assumptions of the original proposal. For the December 20 shift rules and equipment use the [activity guide](ACTIVITIES.md) and [career review](design/CAREER_AUDIT.md).
 
 - [Construction](../packages/game-data/core/construction.json) sets costs and floor sanitation and ambience. [Layout service](../apps/server/src/layout-service.ts) charges each distinct painted cell or wall edge to the restaurant treasury. Wall stats, surface wear and the local effects below are new proposals.
 - [Furniture effects](../apps/server/src/furniture-effects.ts) already aggregates comfort, appearance, cleanability, reliability, workload, risk, service support and role effects. [Live service](../apps/server/src/live-service.ts) uses that result for party happiness, review baselines and task support. Keep its existing diminishing returns and maintenance accounting.
-- Live movement is 2 cells per second with swept checks every 0.2 cells or less. The server currently schedules a four-hour shift. Compare real 60-minute periods, independent of the 4× in-game clock.
-- [Role equipment](../packages/game-data/core/role-equipment.json) defines 31 tools and 14 consumables. [Inventory service](../apps/server/src/inventory-service.ts) checks ownership, purchases, slots and uses. It records consumable effects. These effects and the new fatigue model have no current live scoring path.
+- The comparison used two cells per second with sweeps every 0.2 cells or less and a four-hour booking. Compare real 60-minute periods separately from the world calendar.
+- [Role equipment](../packages/game-data/core/role-equipment.json) supplied the original sample of 31 tools and 14 consumables. [Inventory service](../apps/server/src/inventory-service.ts) checks ownership, purchases, slots and uses. It records consumable effects. The proposed material-specific effects remain outside live scoring.
 
 - The [live menu](CAREER.md#choose-which-order-to-save) controls workload. For floor tests hold prices, rating, regional demand and seats constant. Compare a burger and plain soda (one pour and one grill step) with the onion steak duo and Sunset cocktail (three pours, grilled tomato, then three steak heat steps). Record attempts and accepted parties separately. Premium adds $3 to the check and can turn away guests before they enter. The order weights depend on budget and available pairs.
 

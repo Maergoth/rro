@@ -1,6 +1,6 @@
 # Where service slows down
 
-December 17, 2026 · Disposable server simulations
+December 17, 2026 opening and full-room samples · [December 19 dinner replays](#december-19-dinner-replay) · [December 20 mixed-room trial](DEC20-SOAK.md)
 
 **Keep pacing enabled.** A normal Harbor Light opening had 40 guests after 22½ simulated minutes. A new bar order took a median 10 seconds to reach the rail and a glass spent another 59 seconds there before delivery. With all 256 seats filled immediately, the median time to make a drink rose to 537 seconds. The kitchen also had 63 heat tickets waiting. Increasing the arrival rate would make both queues worse.
 

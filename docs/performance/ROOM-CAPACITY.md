@@ -5,7 +5,7 @@
 ## What is authoritative
 
 - A clocked client can request `quickActions` and receive `actionMs=50` at sign-in. Actions and their preceding steps then use 50 ms windows with a 150 ms arrival allowance. The first valid greeting determines tip ownership. The server sorts individual commands by bounded click time, breaks ties by receipt order and returns the recorded result on a retry. Once a window has settled, late inputs cannot reopen a contest. Older peers retain one-second batching.
-- Local movement prediction and remote interpolation hide the time between movement updates. They cannot eliminate the wait for a contested action. A snapshot age of 71 ms says how long a published update took to arrive. A click can still wait most of a second to enter that update.
+- Local movement prediction and remote interpolation hide the time between movement updates. With quick actions, movement can settle at four boundaries per second while respecting preceding actions. The world advances once per second. A snapshot age of 71 ms says how long a published update took to arrive. A receipt can arrive well before the corresponding visual change. See the [December 20 receipt measurements](DEC20-SOAK.md#paced-mixed-room-results).
 - An employee sees a filtered view with their own checks, skills, equipment, messages, work and challenges. Reuse of queries and task locations lasts only for one synchronous publication. Consecutive moves can reuse static collision geometry. Moving bodies and worker capabilities stay live.
 - A seated diner sees a shared public room followed immediately by a private update for the same shift and tick. Retain public rows separately before merging the player's choices, wallet and messages. First connections, changes to the layout and skipped frames re-establish baselines. Old clients can keep receiving full snapshots.
 - Cosmetic gaze uses a 14-tile neighborhood. Each viewer tracks at most 16 people, with priority for eight staff. Seated guests skip other guests' gaze. Small rooms batch the most recent pose over 90 ms. Clocked rooms with at least 64 sockets use ten slots per second starting 70 ms after the simulation tick. A slot only needs a timer when a pose is waiting. Clients send moving gaze at most every 100 ms for staff and 500 ms for guests. Compact keys are local to a room and never reused during its lifetime. Character appearance is resent only on change. Movement includes the full current path or clears it. A receiver behind on data can miss a replaceable update. Receipts and final pay follow a separate delivery rule.
@@ -190,6 +190,8 @@ See [diagnostics](DIAGNOSTICS.md) for client and server hitch logs. Every 30 sec
 
 ## Hosting estimate
 
+These figures are historical planning assumptions for the December 17 fixtures. The December 20 loopback trial used different workloads and did not measure a cloud bill. Recheck pricing and actual sustained transfer before choosing a host.
+
 A useful first benchmark target is the [Lightsail Linux public IPv4 bundle](https://aws.amazon.com/lightsail/pricing/) at $84/month, with four vCPUs, 16 GB RAM, 320 GB SSD and 6 TB transfer in Northern Virginia. The $44 and $164 bundles are comparison points. Verify sustained performance before selecting one. A single Node process will still stall when one synchronous tick is expensive.
 
 | Average concurrent users, 730 hours | Monthly base per concurrent player | Base per player-hour |
@@ -206,7 +208,7 @@ Including the 38 private visits above raised measured traffic to 48,292,435 byte
 
 ## Before raising the public cap
 
-1. Replace party-level ownership with explicit seat membership, invitations, access checks, synchronized course choices, per-person payments and reconnect or departure handling. Preserve the current single-orderer flow when companions are NPCs.
+1. Retain the [two-diner behavior](../../tests/dining-visit.test.mjs) for explicit seat membership, invitations, access checks, synchronized course choices, per-person payments and reconnect or departure handling. Check those rules at larger party sizes before admitting more players. Preserve NPC companion behavior.
 2. Exercise hundreds of real seat-level commands, including repeated submissions, conflicting check splits, privacy between guests, connection loss during payment and a rush of simultaneous joins. Keep checking staff outcomes on every socket.
-3. Run a full service against file-backed storage on the target machine with latency and slow clients. Trace the longest input, snapshot and serialization stages. Benchmark Godot separately with moving human avatars. Include CPU credits, disk writes, actual transfer and 99th-percentile delays over hours. The short load harness deliberately ends after at most 20 seconds of inputs. A sustained test needs agents that can progress through full orders and checkout.
+3. When the deferred Internet trial resumes, use file-backed storage on an isolated target host. Trace the longest input, snapshot and serialization stages. Benchmark Godot separately with moving human avatars. Include disk writes, actual transfer and 99th-percentile delays over hours. The [local mixed-room trial](DEC20-SOAK.md) covered simulated delay, reconnects, a paused reader and a retried charge. The final timed run lasted 150 seconds.
 4. If a single process cannot sustain several busy rooms, assign entire shifts to workers. Keep one writer per shift and transactional settlement for shared balances. More processes must never independently award the same tip or charge the same guest.

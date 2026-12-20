@@ -13,12 +13,13 @@ import {operatingResult,ingredientCost,STAFF_SHARE,STAFF_HOUR_CENTS,LIVE_HOUR_CE
 
 const registry=loadContent();
 const {startingCashCents}=registry;
-const cars=previewNewCars(registry,startingCashCents-CHARACTER_CREATION_CENTS,"economy").filter(c=>c.priceCents<=startingCashCents);
+// Keep a stable six-offer lot, including models a smaller wallet cannot afford.
+const cars=previewNewCars(registry,startingCashCents,"economy");
 const gear=styleCatalog.filter(i=>i.id==="top-2"||i.id==="legs-1"||i.id==="shoes-1");
 const defs={STAFF_QUALITY,STAFF_SHARE,STAFF_HOUR_CENTS,LIVE_HOUR_CENTS,
   DEFAULT_RATES,ROLE_SLOT_COUNTS,MIN_RATE_CENTS,MAX_RATE_CENTS,CHARACTER_CREATION_CENTS,startingCashCents,cars,gear};
 const code="const "+Object.entries(defs).map(([k,v])=>k+"="+JSON.stringify(v)).join(",\n")+";\n"+
-  [hourlyPay,ingredientCost,operatingResult,checkPremium,gratuity].map(f=>f.toString()).join("\n");
+  [hourlyPay,ingredientCost,operatingResult,checkPremium,gratuity].map(f=>f.toString().replaceAll("\r\n","\n")).join("\n");
 const path="docs/economy.html";
 const source=readFileSync(path,"utf8").replaceAll("\r\n","\n");
 const output=source.replace(/<script id="rules">[^]*?<\/script>/,()=>'<script id="rules">\n'+code+'\n</script>');
@@ -28,7 +29,7 @@ else writeFileSync(path,output);
 const script=output.split('<script id="forecast">')[1].split("</script>")[0];
 const {calc,plans}=runInNewContext(code+"\n"+script+"\n({calc:forecast,plans})");
 const group={...plans["Five friends"],minutes:60,monthly:500,visits:12,rating:4,car:0,loan:0,
-  cash:startingCashCents,role:"server",kit:false};
+  cash:startingCashCents,role:"server",kit:false,additional:false};
 const capacity=Object.entries(ROLE_SLOT_COUNTS).reduce((sum,[role,n])=>sum+DEFAULT_RATES[role]*n,0);
 let cases=0;
 for(const players of [{server:1},...Object.values(plans).map(p=>p.players),ROLE_SLOT_COUNTS])
@@ -44,10 +45,19 @@ for(const players of [{server:1},...Object.values(plans).map(p=>p.players),ROLE_
     cases++;
   }
 const lead=calc(group),support=calc({...group,role:"dishwasher"});
-assert.equal(lead.start,0);
-assert.equal(calc({...group,car:cars.length}).start,startingCashCents-CHARACTER_CREATION_CENTS);
-assert.ok(calc({...group,kit:true}).start<0);
-assert.equal(calc({...group,cash:600000,car:1}).start,0);
+assert.equal(cars.length,6);
+assert.equal(gear.length,3);
+for(const additional of [false,true])for(const kit of [false,true])for(let car=0;car<=cars.length;car++){
+  const fee=additional?CHARACTER_CREATION_CENTS:0;
+  const cost=fee+(cars[car]?.priceCents??0)+(kit?gear.reduce((sum,item)=>sum+item.priceCents,0):0);
+  const upkeep=(cars[car]?.monthlyCents??0)+(kit?gear.reduce((sum,item)=>sum+item.monthlyCents,0):0);
+  const sample={...group,additional,kit,car};
+  const budget=calc(sample);
+  assert.equal(budget.start,startingCashCents-cost);
+  assert.equal(budget.upkeep,upkeep);
+  assert.equal(calc({...sample,cash:cost}).start,0);
+  if(cost>0)assert.equal(calc({...sample,cash:cost-1}).start,-1);
+}
 assert.equal(support.tips,0);
 assert.ok(lead.tips>0);
 assert.ok(lead.worker<support.worker);

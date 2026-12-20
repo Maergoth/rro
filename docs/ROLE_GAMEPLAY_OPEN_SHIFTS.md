@@ -2,7 +2,7 @@
 
 ## Continuous Role Gameplay, Minigame Catalog, and Open-Shift Design
 
-This reference preserves the earlier role catalog. Use the [gameplay contracts](design/SERVICE.md) and [activity cases](design/DRILLS.md) for current rules, scope and acceptance checks.
+This July proposal preserves the original role catalog and scheduling design. The [December 20 release](design/PLAYTEST-DEC20.md) has seven working duties including [Bartender](design/BARTENDER.md). The owner fills a regular duty. [Live activity controls](ACTIVITIES.md) and [career setup](CAREER.md) describe the shipped experience. The proposed public directory, recurring rosters and activity ideas here have separate acceptance criteria.
 
 **Planning baseline:** 1.1  
 **Date:** 2026-07-31  
@@ -12,7 +12,7 @@ This reference preserves the earlier role catalog. Use the [gameplay contracts](
 
 ## 1. The crew model
 
-Start with the [service stories](design/SERVICE.md) and [station drills](design/DRILLS.md). The [design book](../output/pdf/RRO-Game-Design.pdf) pairs every target activity below with its current three phases and risky choices. [The implementation handoff](OPERATIONS.md) separates working local grouping from future scheduled invitations.
+Use [service contracts](design/SERVICE.md) and [station drills](design/DRILLS.md) to compare the design with active gameplay. The [design book](../output/pdf/RRO-Game-Design.pdf) preserves earlier phase and risk choices. Live scoring uses a single action path. The [implementation handoff](OPERATIONS.md) covers working local grouping and planned scheduling.
 
 Every table draws on a finite regional audience. People who work elsewhere in the same region can choose to spend personal earnings on a tougher service encounter. The serving crew can overcome the request. Its performance changes the review evidence and therefore the next draw. The owner carries the property debt. Employees retain their own earnings and kit.
 

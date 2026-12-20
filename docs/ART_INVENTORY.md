@@ -72,12 +72,12 @@ The [character manifest](../planning/character-manifest.json) maps 600 reference
 
 Check the same actor at rest, walking, turning, carrying, sitting and standing. Swap a head and garment independently. Confirm hair dyes leave skin untouched and the clothing channels follow each equipped piece. Changing a duty must preserve the character’s chosen build and style.
 
-`roles.json` supplies seven role identities. Each row lists the four authored slot IDs. `inventory-service.ts` filters personal loadouts to two slots per role. Restaurant loans use a separate reservation. Guests have their own visit context.
+The [live registry](../apps/server/src/content.ts) loads seven working roles. Four authored slots per role describe compatible art. Restaurant loans use a separate reservation. Legacy Owner IDs in source artwork refer to the original catalog. Owners now work one of the duties below.
 
 | Role | Identity | Branch IDs | Slot IDs |
 |---|---|---|---|
 | `manager` | ◆ `#6fb0a1` | `flow`, `people`, `compliance` | `manager-operations`, `manager-reference`, `manager-attire`, `manager-kit` |
-| `owner` | ◇ `#e3ad38` | `hospitality`, `capital`, `expansion` | `owner-portfolio`, `owner-tech`, `owner-attire`, `owner-accessory` |
+| `bartender` | ▽ `#bf7cca` | `mixing`, `frozen`, `stock` | `bar-book`, `bar-uniform`, `bar-attire`, `bar-utility` |
 | `server` | ● `#d94c38` | `timing`, `sales`, `recovery` | `server-order`, `server-carry`, `server-attire`, `server-utility` |
 | `dishwasher` | ▦ `#69a7c2` | `flow`, `chemistry`, `reliability` | `dish-wash`, `dish-chemistry`, `dish-protective`, `dish-utility` |
 | `chef` | ▲ `#f0d59a` | `cuisine`, `expo`, `leadership` | `chef-blade`, `chef-precision`, `chef-attire`, `chef-reference` |
@@ -139,6 +139,8 @@ The table records source rig mounts and slot compatibility. Restaurant tools use
 | I045 | `host-guest-activity-pack` | consumable | — | — | Guest hand-off pack |
 
 ### Limited editions I046–I080
+
+These IDs index the original art set. The live equipment registry has 85 entries, including five Bartender items. Look up `nightcap-tool`, `bartender-aurora-shoes`, `nightcap-shirt`, `bartender-nightcap-shoes` and `bartender-nightcap-tin` by stable ID.
 
 The 80 inventory entries have 45 original models and 35 unique skinned editions. The regular personal shop sells six green or blue items. The restaurant closet holds the other 39 base items. Qualifying shift offers and the World shop supply the 28 personal editions. The house buys seven Epic tools through the closet. Preserve each purchase ID, price and monthly upkeep. In the [item directory](../artwork/directory.html#I046), open any Epic piece and choose **View all four** to see its set. The source directory also offers a **Save 3D model** link. The standalone HTML keeps the rendered icons.
 
@@ -352,22 +354,22 @@ The live [floor event layer](../apps/client-godot/scripts/floor_events.gd) displ
 
 ### Activity map
 
-The live [activity reference](ACTIVITIES.md) maps 89 activity IDs to 17 games. See [activity_round.gd](../apps/client-godot/scripts/activity_round.gd) for station routing. Wash and spill use continuous strokes. Rack and trash use three drag targets. Maintenance requires fitting and turning a part. Plating and traying use components from the order. The table below retains the original 12 design categories for source-art lookup.
+The [live activity directory](ACTIVITIES.md#activity-directory) maps 88 playable IDs to 16 challenge types. The table groups those same IDs by their 12 source grammars. The core file retains 11 Owner records for older designs. See [content loading](../apps/server/src/content.ts) and [station routing](../apps/client-godot/scripts/activity_round.gd).
 
 | Source category | Prototype drawing | Count | Activity IDs |
 |---|---|---|---|
-| `dialogue` | Three connected conversation steps | 10 | `manager-guest-recovery`, `manager-coaching-intervention`, `owner-vendor-negotiation`, `owner-community-hosting`, `server-contextual-greeting`, `server-beverage-discovery`, `server-menu-interview`, `server-recovery-conversation`, `chef-kitchen-coaching`, `host-busser-arrival-dialogue` |
+| `dialogue` | Three connected conversation steps | 8 | `manager-guest-recovery`, `manager-coaching-intervention`, `server-contextual-greeting`, `server-beverage-discovery`, `server-menu-interview`, `server-recovery-conversation`, `chef-kitchen-coaching`, `host-busser-arrival-dialogue` |
 | `orchestration` | Five queue bars | 9 | `manager-operations-board`, `manager-seating-throttle`, `manager-incident-command`, `server-course-conductor`, `dishwasher-pit-priority`, `chef-ticket-rail`, `chef-refire-recovery`, `cook-mise-plan`, `host-busser-seating-graph` |
-| `allocation` | Reserve meter | 7 | `manager-lineup-deployment`, `owner-cash-runway`, `owner-capital-portfolio`, `owner-purchase-authorization`, `owner-maintenance-portfolio`, `chef-availability-control`, `chef-yield-order-guide` |
+| `allocation` | Reserve meter | 4 | `manager-lineup-deployment`, `bartender-restock`, `chef-availability-control`, `chef-yield-order-guide` |
 | `scheduling` | Shift timeline | 2 | `manager-labor-breaks`, `host-busser-reservation-graph` |
-| `evidence` | Record checklist | 13 | `manager-comp-void-control`, `manager-incident-reconstruction`, `manager-close-control`, `owner-policy-desk`, `owner-insurance-lease`, `server-allergy-confirmation`, `server-split-payment`, `server-checkout-handoff`, `dishwasher-pit-close`, `chef-haccp-decision`, `chef-waste-review`, `cook-product-rotation`, `cook-station-handoff` |
-| `diagnosis` | Symptom and test diagram | 16 | `manager-sanitation-walk`, `owner-brand-watch`, `server-two-bite-check`, `server-dessert-check-read`, `dishwasher-intake-triage`, `dishwasher-soil-treatment`, `dishwasher-clean-inspection`, `dishwasher-breakage-containment`, `chef-line-check`, `chef-plate-inspection`, `chef-taste-calibration`, `cook-doneness-read`, `cook-equipment-anomaly`, `host-busser-wait-forecast`, `host-busser-room-scan`, `host-busser-restroom-entry-standard` |
-| `memory` | Six numbered cards | 5 | `server-party-pre-read`, `server-seat-order`, `server-delivery-seat-match`, `chef-call-acknowledgment`, `cook-batch-scaling` |
-| `precision` | Moving point and target | 4 | `server-pour-setup`, `dishwasher-scrape-waste`, `dishwasher-specialty-ware`, `cook-knife-prep` |
-| `packing` | Two-row rack | 3 | `dishwasher-rack-geometry`, `cook-plating-assembly`, `host-busser-stack-balance` |
+| `evidence` | Record checklist | 11 | `manager-comp-void-control`, `manager-incident-reconstruction`, `manager-close-control`, `server-allergy-confirmation`, `server-split-payment`, `server-checkout-handoff`, `dishwasher-pit-close`, `chef-haccp-decision`, `chef-waste-review`, `cook-product-rotation`, `cook-station-handoff` |
+| `diagnosis` | Symptom and test diagram | 15 | `manager-sanitation-walk`, `server-two-bite-check`, `server-dessert-check-read`, `dishwasher-intake-triage`, `dishwasher-soil-treatment`, `dishwasher-clean-inspection`, `dishwasher-breakage-containment`, `chef-line-check`, `chef-plate-inspection`, `chef-taste-calibration`, `cook-doneness-read`, `cook-equipment-anomaly`, `host-busser-wait-forecast`, `host-busser-room-scan`, `host-busser-restroom-entry-standard` |
+| `memory` | Six numbered cards | 6 | `bartender-service`, `server-party-pre-read`, `server-seat-order`, `server-delivery-seat-match`, `chef-call-acknowledgment`, `cook-batch-scaling` |
+| `precision` | Moving point and target | 7 | `bartender-pour`, `bartender-garnish`, `bartender-blend`, `server-pour-setup`, `dishwasher-scrape-waste`, `dishwasher-specialty-ware`, `cook-knife-prep` |
+| `packing` | Two-row rack | 5 | `bartender-glassware`, `bartender-pickup`, `dishwasher-rack-geometry`, `cook-plating-assembly`, `host-busser-stack-balance` |
 | `route` | Linked stops | 7 | `server-tray-route`, `server-attention-circuit`, `dishwasher-clean-distribution`, `cook-clean-as-you-go`, `host-busser-escort-handoff`, `host-busser-prebus-circuit`, `host-busser-closing-room` |
-| `process` | Gauge and needle | 9 | `dishwasher-machine-setup`, `dishwasher-cycle-cadence`, `dishwasher-preventative-maintenance`, `chef-pickup-orchestration`, `cook-heat-control`, `cook-allergy-lane`, `cook-pickup-sync`, `host-busser-reset-sequence`, `host-busser-spill-containment` |
-| `construction` | Clearance grid | 4 | `owner-menu-engineering`, `owner-site-expansion`, `cook-station-setup`, `host-busser-table-combine` |
+| `process` | Gauge and needle | 12 | `bartender-mix`, `bartender-ice`, `bartender-clean`, `dishwasher-machine-setup`, `dishwasher-cycle-cadence`, `dishwasher-preventative-maintenance`, `chef-pickup-orchestration`, `cook-heat-control`, `cook-allergy-lane`, `cook-pickup-sync`, `host-busser-reset-sequence`, `host-busser-spill-containment` |
+| `construction` | Clearance grid | 2 | `cook-station-setup`, `host-busser-table-combine` |
 
 `task-modes.json` describes ten prototype modes. Use [role design](ROLE_GAMEPLAY_OPEN_SHIFTS.md) to trace their original workstation concepts.
 
@@ -398,7 +400,7 @@ The live [activity reference](ACTIVITIES.md) maps 89 activity IDs to 17 games. S
 
 ### All progression nodes
 
-The five shared stats are stamina, intellect, dexterity, charisma and luck. Each role has a fundamentals path and three named branches. The 196 passive skills below plus 14 active abilities make 210 specializations across 28 paths. `skillWeb` provides prerequisites, ranks and linked stats. Label action progress **XP** and spendable currency **skill points**.
+The five shared stats are Stamina, Intellect, Dexterity, Charisma and Luck. Each job has Fundamentals and three named branches. The table lists 196 passive skills. [Mastery](../apps/server/src/mastery.ts) also supplies 12 active abilities for 208 skills across 28 paths. All have three ranks. Show earned **XP**, unspent **skill points** and the sum of learned ranks as **character level**, up to 624 with this catalog.
 
 | Role | Track | Skill IDs |
 |---|---|---|
@@ -406,10 +408,10 @@ The five shared stats are stamina, intellect, dexterity, charisma and luck. Each
 | `manager` | `flow` | `manager-flow-1`, `manager-flow-2`, `manager-flow-3`, `manager-flow-4`, `manager-flow-5`, `manager-flow-6`, `manager-flow-7`, `manager-flow-8` |
 | `manager` | `people` | `manager-people-1`, `manager-people-2`, `manager-people-3`, `manager-people-4`, `manager-people-5`, `manager-people-6`, `manager-people-7`, `manager-people-8` |
 | `manager` | `compliance` | `manager-compliance-1`, `manager-compliance-2`, `manager-compliance-3`, `manager-compliance-4`, `manager-compliance-5`, `manager-compliance-6`, `manager-compliance-7`, `manager-compliance-8` |
-| `owner` | `fundamentals` | `owner-fundamental-1`, `owner-fundamental-2`, `owner-fundamental-3`, `owner-fundamental-4` |
-| `owner` | `hospitality` | `owner-hospitality-1`, `owner-hospitality-2`, `owner-hospitality-3`, `owner-hospitality-4`, `owner-hospitality-5`, `owner-hospitality-6`, `owner-hospitality-7`, `owner-hospitality-8` |
-| `owner` | `capital` | `owner-capital-1`, `owner-capital-2`, `owner-capital-3`, `owner-capital-4`, `owner-capital-5`, `owner-capital-6`, `owner-capital-7`, `owner-capital-8` |
-| `owner` | `expansion` | `owner-expansion-1`, `owner-expansion-2`, `owner-expansion-3`, `owner-expansion-4`, `owner-expansion-5`, `owner-expansion-6`, `owner-expansion-7`, `owner-expansion-8` |
+| `bartender` | `fundamentals` | `bartender-fundamental-1`, `bartender-fundamental-2`, `bartender-fundamental-3`, `bartender-fundamental-4` |
+| `bartender` | `mixing` | `bartender-mixing-1`, `bartender-mixing-2`, `bartender-mixing-3`, `bartender-mixing-4`, `bartender-mixing-5`, `bartender-mixing-6`, `bartender-mixing-7`, `bartender-mixing-8` |
+| `bartender` | `frozen` | `bartender-frozen-1`, `bartender-frozen-2`, `bartender-frozen-3`, `bartender-frozen-4`, `bartender-frozen-5`, `bartender-frozen-6`, `bartender-frozen-7`, `bartender-frozen-8` |
+| `bartender` | `stock` | `bartender-stock-1`, `bartender-stock-2`, `bartender-stock-3`, `bartender-stock-4`, `bartender-stock-5`, `bartender-stock-6`, `bartender-stock-7`, `bartender-stock-8` |
 | `server` | `fundamentals` | `server-fundamental-1`, `server-fundamental-2`, `server-fundamental-3`, `server-fundamental-4` |
 | `server` | `timing` | `server-timing-1`, `server-timing-2`, `server-timing-3`, `server-timing-4`, `server-timing-5`, `server-timing-6`, `server-timing-7`, `server-timing-8` |
 | `server` | `sales` | `server-sales-1`, `server-sales-2`, `server-sales-3`, `server-sales-4`, `server-sales-5`, `server-sales-6`, `server-sales-7`, `server-sales-8` |

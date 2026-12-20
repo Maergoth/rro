@@ -2,11 +2,13 @@
 
 **The Server had 585 finishes in a dinner shift. The Chef had 101. The Manager had one assigned drill.** A Manager can respond to live complaints, limit admissions or ask someone to cover. The best next experiment is moving one *real* responsibility off a busy Server while keeping direct service simple for a new player.
 
-[All 89 activity IDs](ACTIVITY-COVERAGE.md) · [Host and Server research](FRONT-OF-HOUSE-AUDIT.md) · [Kitchen and dish research](KITCHEN-AUDIT.md) · [Leadership research](LEADERSHIP-AUDIT.md)
+[Original 89-ID replay](ACTIVITY-COVERAGE.md) · [Host and Server research](FRONT-OF-HOUSE-AUDIT.md) · [Kitchen and dish research](KITCHEN-AUDIT.md) · [Leadership research](LEADERSHIP-AUDIT.md)
+
+These scripted runs used the earlier roster with an Owner duty. The December 20 build has [88 working activity IDs](../ACTIVITIES.md#activity-directory), including ten for [Bartender](../design/BARTENDER.md). A titleholder now fills an ordinary duty. The [latest service results](../performance/SERVICE-CAPACITY.md) use different scenarios. Keep the original table counts and timings with their original roster.
 
 ## First shift
 
-[Find work](../../artwork/review/career-district-jobs.png) → accept a posted job → clock in → equip or practice → [watch the line enter](../../artwork/review/career-npc-prep.png). An NPC employer usually has one or two entry jobs. A filled opening disappears. An alternate duty unlocks here after 200 job XP and an average of 80% on up to ten recent matching tickets. The employee can cover another station in the meantime. Player-owned houses choose their own duties and can turn NPC help off.
+[Find work](../../artwork/review/career-district-jobs.png) → accept a posted job → clock in → equip or [sit down to train](../ACTIVITIES.md#train-during-open-service) → [watch the line enter](../../artwork/review/career-npc-prep.png). An NPC employer usually has one or two entry jobs. A filled opening disappears. An alternate duty unlocks here after 200 job XP and an average of 80% on up to ten recent matching tickets. The employee can cover another station in the meantime. Player-owned houses choose their own duties and can turn NPC help off.
 
 The first employee at an inactive venue gets the entire booking. At 4:59 the two waiting groups have zero tickets and occupy zero seats. At 5:00 the first two can enter. At 5:10 the next three can follow. A training-only hour clears the queue. An employee joining an active team gets the same clock as everyone else.
 

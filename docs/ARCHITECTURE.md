@@ -1,6 +1,6 @@
 # Runtime architecture
 
-**Baseline:** `1.0.0-alpha.2`
+**Package version** `1.0.0-alpha.2` · [December 20 Windows playtest](https://github.com/Maergoth/rro/releases/tag/playtest-50592022433-1) · [Verification and limits](design/PLAYTEST-DEC20.md)
 
 **Career overrides** are defined in [the current implementation guide](CAREER.md). The desktop launcher starts the same game with a persistent local profile or connects to the configured shared world. See the guide for the crew, training, calendar and ability APIs.
 **Wire contract:** `rro.v1`  
@@ -20,7 +20,9 @@ flowchart TB
   S --> P["Core and seasonal packs"]
 ```
 
-The client, server, source repository, and production plan are separate artifacts. The standalone server contains no Godot project or client executable. The game-client package contains no server implementation or database. The source archive contains both development trees but excludes the audit-only `legacy/` tree.
+The [Windows playtest](WINDOWS_RELEASES.md) ships separate client and server launchers. The client resolves the world from the GitHub directory, with a mirror and cached address available. HTTPS and secure WebSocket traffic go to the host through Funnel. The server listens on loopback. The downloader verifies the published asset digests. The server has no Godot client. The Windows client has no world database.
+
+The local [source and Linux launchers](LINUX.md) can start a private server or read a remote origin from `world.cfg`. The [version-tagged archives](WINDOWS_RELEASES.md#version-tagged-v1-distribution) use a separate export workflow.
 
 V1 deliberately has no V0 database migration, route facade, browser client, or save compatibility. Stable V1 IDs begin a new contract.
 
@@ -50,8 +52,8 @@ There is no command that accepts a final player score. A work item is created by
 1. The server loads `config/server.v1.json` and all enabled packs from `packages/game-data/manifest.json`.
 2. The content compiler resolves role inheritance, validates the base-role workload, and calculates a SHA-256 content hash.
 3. SQLite opens with foreign-key enforcement and WAL. A brand-new V1 world is seeded if absent.
-4. Seed six countries, 13 regions and 130 NPC restaurants across 650 addresses (20%). A persistent restaurant owns a unique region and cell pair in `district_sites`. A shift references one house, ten working seats and at most one `rival_attempts` row. See [S01, S29 and S32–34](design/SERVICE.md) for the boundary between the shared map and private shifts.
-5. With `autoOpenNpcShifts`, one public NPC-covered shift opens in each region.
+4. Seed six countries, 13 regions and 130 NPC restaurants across 650 addresses (20%). A persistent restaurant owns a unique region and cell pair in `district_sites`. A shift references one venue, its staffing plan and at most one `rival_attempts` row. See [S01, S29 and S32–34](design/SERVICE.md) for the boundary between the shared map and private shifts.
+5. The default [configuration](../config/server.v1.json) enables `estimateNpcRivals`. Inactive competitors can consume regional demand through estimates. Visiting an idle NPC venue can populate a room already in service. Opening a new work booking and joining an existing shift use different clocks.
 6. The HTTP and WebSocket interfaces listen on loopback by default.
 7. Active shifts resolve pending player actions, run one simulation tick and publish one periodic snapshot per second by default.
 8. Graceful shutdown stops accepting commands, closes sockets, stops simulation timers, closes SQLite, and removes the per-run PID/control markers.
@@ -63,7 +65,7 @@ Public endpoints are intentionally small:
 | Method | Route | Purpose |
 |---|---|---|
 | GET | `/health` | Protocol, schema, content hash, and uptime |
-| POST | `/v1/auth/signup` | Create a local account and character awaiting appearance and starting choices |
+| POST | `/v1/auth/signup` | Create the account and first draft using username, email and password. The creator asks for a character name. |
 | POST | `/v1/auth/login` | Create a bearer session |
 | GET | `/v1/content/manifest` | Content compatibility metadata |
 
@@ -73,13 +75,17 @@ Authenticated endpoints cover bootstrap, logout, appearance, skill unlocks, pers
 
 `GET /v1/characters` returns the account's `cashCents`, `selectedId` and character summaries. Post `{ "id": "…" }` to `/v1/characters/select` to switch that session. Both workers must be off shift. A new session defaults to the first character. Other sessions keep their selection. Logging out or changing workers invalidates the old socket.
 
-Draft an extra character locally and submit `newCharacter: true` with the completed build at `/v1/character/checkout`. The server creates the worker, buys gear and selects that worker in one transaction. A late error rolls everything back. Account signup funds the wallet once and waives the first worker’s creation fee. Subsequent workers pay $1,000 at successful checkout. Skills, appearances, equipment, vehicles and restaurant treasuries remain separate. Every character has access to the whole account balance. Earnings credit the same wallet that pays for all workers’ purchases and bills.
+With no completed character the client opens creation. Returning players see the roster. The [checkout transaction](../apps/server/src/character-checkout.ts) checks the draft revision, name, look and starter choices. Extra workers use `newCharacter: true`. With `enterWorld: true`, checkout records the setup fee and saves the move-in checkpoint. Vehicle selection, the housing map and later shopping are separate steps. A reconnect can resume after the vehicle purchase. Account creation funds the wallet once and waives the first worker’s fee. Each additional worker costs $1,000 on successful creation.
+
+Each worker has separate learned skills, appearance, gear, vehicles and restaurant treasury. [Mastery](../apps/server/src/mastery.ts) sums learned ranks, including the starter once. The current catalog has 196 passive and 12 active skills across seven jobs. Three ranks each give a maximum of 624. The [database](../apps/server/src/database.ts) tracks spent points and personal milestones separately. Each 100 tree XP earns a tree point and each 1,000 personal XP earns a flexible point. Banking either leaves character level unchanged. Role equipment level is separate. See [migration and full-rank coverage](../tests/starter-ranks.test.mjs).
 
 The calendar tracks [weekly hardship and bankruptcy](ECONOMY.md#weeks-without-funds) once per account, independently of monthly expenses and restaurant treasuries. Increment the counter every seven consecutive days that the shared wallet stays at zero. Cap it at 12 weeks. A positive wallet balance immediately clears the counter and penalties for every character. Bankruptcy preserves characters, sessions, employment and plot ownership.
 
 SQLite stores one balance per account in `account_wallets`. Guarded triggers keep each worker's `cash_cents` synchronized with it, including legacy debit and payout paths. Read the wallet once when reporting balances. For saves that previously split funds, add each character’s former reserve to the account balance exactly once. Exclude mirrored spendable totals from that sum. Reopening the world preserves the merged balance and roster references.
 
-`POST /v1/local-admin/shutdown` is not a gameplay API. It accepts only loopback requests carrying the random `X-RRO-Control-Token` written for that process under `run/`.
+The [server panel](SERVER_README.md) uses `/v1/local-admin/` for account lookup, grants, moderation, announcements, countdowns and shutdown. All these routes check the loopback peer and the per-process `X-RRO-Control-Token` under `run/`. The token must stay on the host.
+
+Authenticated `/v1/character/notepad` reads and saves private pages. The [phone service](../apps/server/src/phone.ts) checks phone ownership and friendship for messages and rechecks access when loading the feed. Posting a 320 × 180 RGB photo requires a nonce and allows one post every 30 seconds. The newest 12 photos per author persist. Live camera previews and phone games run on the client.
 
 HTTP request bodies are bounded. Authentication tokens are random bearer secrets whose digests—not raw values—are stored in SQLite. Passwords are stored with per-account salted scrypt derivation.
 
@@ -89,7 +95,7 @@ After upgrading at `/v1/realtime`, send `{ "type": "auth", "token": "…", "cloc
 
 Send `{ "type": "subscribe", "shiftId": "…", "compact": true }` after authentication. The first snapshot includes the room and collision data. Compact clients keep this layout until the server sends a replacement.
 
-At each whole second on the estimated server clock, send one `commands` packet for work recorded strictly before that boundary. Keep inputs at or after the boundary for the next packet, even when a slow render frame spans both intervals. Supply `shiftId`, integer `sentAt` in server epoch milliseconds and an ordered `commands` array of up to 32 inputs. Each input contains a unique `id`, `shiftId`, `type`, `payload` and integer `issuedAt` captured when the player acted. Include `ageMs` in the range 0–1,000 for compatibility.
+For the baseline clocked protocol, send one `commands` packet at each whole second on the estimated server clock for work recorded strictly before that boundary. Keep inputs at or after the boundary for the next packet, even when a slow render frame spans both intervals. Supply `shiftId`, integer `sentAt` in server epoch milliseconds and an ordered `commands` array of up to 32 inputs. Each input contains a unique `id`, `shiftId`, `type`, `payload` and integer `issuedAt` captured when the player acted. Include `ageMs` in the range 0–1,000 for compatibility.
 
 The host waits 150 ms after the boundary for packets in transit. It checks timestamps against receipt time, subscription time and prior input order, then sorts individual actions across the shift by their accepted time. The first valid action wins each contested ticket or burner. Exact ties keep arrival order and the sender's order within each packet. A late packet can enter the next tick but cannot undo a result. Clock estimates and client-supplied times have limited precision. Validate ownership, phase, availability, timing and scores on the host.
 
@@ -98,9 +104,9 @@ Clocked clients advertising `quickActions` can send an action ahead of the next 
 | Constraint | Behavior |
 | --- | --- |
 | Movement | Sample at 60 Hz. Run-length encode consecutive equal controls as `[dx,dy,frames]` in `payload.runs`. Send cumulative frame index `payload.seq`. Replace the prediction with the host position and replay only frames past `moveSeq`. The host accrues travel through each segment’s accepted end time, even when multiple packets arrive together, and caps stored credit at 75 frames. |
-| Collision | The join and layout updates include `layout.collision`. Cells use bits 1, 2, 4 and 8 for solid north, east, south and west edges, and 16 for an unwalkable cell. Furniture supplies padded rectangles. Check both faces and move one axis at a time to slide along walls. |
+| Collision | The join and layout updates include `layout.collision`. Cells use bits 1, 2, 4 and 8 for solid north, east, south and west edges, and 16 for an unwalkable cell. [Movement](../apps/server/src/movement.ts) checks table shapes and chair clearances separately. Check both faces and move one axis at a time to slide along walls. |
 | Activities | An employee receives prepared `steps` for visible tickets. Selecting a ticket previews it. Start queues the claim and opens the first step locally. Inputs advance to the next step while the batch is pending. A failed claim closes only its own activity. Sensing rolls and unattended pan clocks stay private. `kitchen.focus` switches between owned cuts atomically. Each task retains its original heat clock, burner, angle and owner. |
-| Feedback | Show a small progress bar for non-movement actions until the host replies. Allow follow-up steps across packets. On a lost ticket, close its activity, discard queued steps for that ticket and show one warning. Continue resolving unrelated inputs. Private `assessment` receipts feed **My scores**. Reconstruct `scorecard` from finished actions on reconnect. Never include unearned sensing cues. |
+| Feedback | Show progress until the host replies. Allow follow-up steps across packets. On a lost ticket, close its activity, discard queued steps for that ticket and show one warning. Continue resolving unrelated inputs. Reserve performance ratings and review feedback for the shift summary. Keep unearned sensing cues private. |
 | Responses | A `commands.ack` contains one result or error per `commandId`. Accept snapshots before or after receipts without rewinding local steps. Clocking out waits for pending inputs for up to four seconds. |
 
 Typical commands include the following.
@@ -118,19 +124,11 @@ The server still accepts single `command` messages with `command.ack` for legacy
 
 ## Simulation model
 
-An open restaurant is a shared crewed system:
+[Crew defaults](../apps/server/src/crew.ts) supply nine positions at player restaurants. [NPC venues](../apps/server/src/npc-venues.ts) can use larger crews. Each accessible bar well adds a bartender position. An employee takes over a slot without restarting service. The live limit is **two authenticated diners per shift**. A shared party still needs one authenticated seat per participant, with separate orders and payments. The [room tests](performance/ROOM-CAPACITY.md) use additional simulated connections to measure load.
 
-- seven role duty slots remain covered by NPC simulation until claimed;
-- an employee join transfers a selected slot without resetting the restaurant;
-- guests become physical parties and can spend earnings on same-region, task-targeted, capped challenges with visible counterplay;
-- each role receives work in `now`, `next`, `prevent`, and `admin` lanes;
-- every activity has three phases and maps to one of 12 reusable minigame grammars;
-- incidents create spatial or operational debt rather than a detached popup;
-- placed furniture changes arrival satisfaction, role/task support, review baselines and effective public rating;
-- shift settlement writes wages, XP, furniture-adjusted revenue, itemized upkeep/cleaning/repair reserve, wear transitions, reviews, and viability effects;
-- unsuccessful NPC restaurants can close permanently, and underserved regions can spawn replacements.
+Service integrates kitchen capacity, seating, task ownership, guest requests, equipment and incidents. Settlement records wages, XP, itemized expenses, revenue, wear and review evidence. The [daily restaurant bonus](design/PLAYTEST-DEC20.md#daily-service-bonus) counts distinct open time and eligible worker-hours separately from shift pay. NPC restaurants can close and new businesses can take vacant sites.
 
-The current tick is a production-oriented vertical-slice loop, not a horizontally scalable MMO shard. V2 adds isolated shift workers, regional routing, interest management, deltas, deterministic replay, and hosted datastores.
+Room publication yields between groups of recipients. SQLite, settlement and the simulation still share one authority. The [worker comparisons](performance/DEC20-SOAK.md) replay independent CPU work after capture. They do not enable production room workers.
 
 ## Persistence
 
@@ -146,11 +144,11 @@ SQLite tables are grouped by domain:
 | Consequence | review evidence, restaurant reviews, ledger entries |
 | Reliability | application metadata, idempotent command log |
 
-The database is a single-player/local-world storage choice. It is not the V2 hosted datastore. V1 production promotion still requires forward migrations, verified backups/restores, corruption repair, retention, and upgrade tests.
+Both the local game and shared playtest host use a single SQLite world. Keep one server process per world. In addition to the records above it holds private notes, contacts and photos, homes, storage, addresses, vehicle ownership and return points. [Host backups](SERVER_README.md#players-logs-and-saves) must include the complete persistent world. Distributed storage, repair and operational recovery drills remain future work.
 
 ## Content architecture
 
-`packages/game-data/manifest.json` selects enabled content packs. The server compiles a single deterministic runtime registry and content hash. Today, enabled packs can contribute furniture, role equipment and seasonal events. The role resolver supports inheritance for subclasses. Generated core data supplies 196 skill nodes, 89 activities, construction surfaces, avatar palettes, a 229-item furniture registry, 80 equipment entries spanning six personal shop items, 39 shared supplies and 35 limited editions. See [the shift offer contract](CAREER.md#shift-loot) for eligibility, persistence, hourly odds, tip attribution and the shared daily stock transaction.
+`packages/game-data/manifest.json` selects enabled content packs. The server compiles a single deterministic runtime registry and content hash. Enabled packs can contribute furniture, role equipment and seasonal events. The role resolver supports inheritance for subclasses. At `b825853`, [loadContent](../apps/server/src/content.ts) resolves seven working roles, 88 working-duty activities, 253 furniture entries and 85 equipment entries. [Mastery](../apps/server/src/mastery.ts) also includes active abilities when calculating the skill cap. See [the shift offer contract](CAREER.md#shift-loot) for eligibility, persistence, hourly odds, tip attribution and the shared daily stock transaction.
 
 [Equipment scoring](../apps/server/src/gear-stats.ts) reads owned items in the duty outfit currently worn. The seven four-piece sets each activate once at two distinct pieces. Seven standalone orange items activate individually. The server evaluates both effects against activity tags and step conditions, including work covering another station. Profile skills and the item's theme never gate activation. Combined edition bonuses add at most eight quality per action. Base gear ratings are separate. [Regression tests](../tests/gear-editions.test.mjs) cover cross-station effects, saved outfits and duplicate copies.
 
@@ -164,7 +162,7 @@ The [housing service](../apps/server/src/housing.ts) reads the character from th
 
 `POST /v1/housing` accepts a region, the last read version and a housing action. A purchase or lease identifies the listing. A furniture sale identifies a stored item. A save supplies the complete plan. The [validator](../apps/server/src/home-layout.ts) rebuilds footprints, checks the shell and door paths, matches existing IDs against that character’s collection and replaces each `new-` ID with a permanent server ID. Omitted pieces go into storage. The server derives prices and compares them with the client’s quoted transaction amount. The wallet, ownership, layout, bonuses, version and receipt commit together. Stale versions cannot replay a charge.
 
-Home offers include server-calculated [loan terms](../apps/server/src/home-loan.ts). Financed purchases require `payment: "loan"`, the quoted `loanTotalCents` and the signed net wallet change in `expectedCents`. Replacing a home also requires `move: true`. Clearing the old loan, selling the previous property, releasing visits, reassignment and restoring compatible furniture positions share the purchase transaction. The housing version protects a quoted payoff or move from a simultaneous renewal.
+Home offers include server-calculated [loan terms](../apps/server/src/home-loan.ts) with 20% down, an 8% fixed surcharge on the financed principal and 24 monthly payments. Financed purchases require `payment: "loan"`, the quoted `loanTotalCents` and the signed net wallet change in `expectedCents`. Replacing a home also requires `move: true`. Clearing the old loan, selling the previous property, releasing visits, reassignment and restoring compatible furniture positions share the purchase transaction. Items that do not fit stay in storage. The housing version protects a quoted payoff or move from a simultaneous renewal.
 
 Calendar catch-up processes weekly leases and monthly loans together in due-date order using indexed `due_day` columns. Attribute reads use the saved bonus projection. Neither operation instantiates a room. The [career guide](CAREER.md#find-and-furnish-a-home) covers prices, billing, construction and bonus rules.
 
@@ -179,7 +177,9 @@ An occupied home has [client-driven sync](../apps/client-godot/scripts/home_sess
 [Travel](../apps/client-godot/scripts/travel.gd) delays clock-in, dining and home entry until arrival. Skip invokes the destination directly. Automatic follows a street route, parks and waits for acknowledgement. Manual allows walking and driving. A front-door exit releases the interior client and its subscriptions. The restaurant's usual server rules still apply to other players and timed shifts.
 
 * [Addresses](../apps/server/src/district-lots.ts) map the market's coordinates to a 3,000 × 2,240 m district on 20 m lots. Reserving all business cells in order keeps locations stable through closures and openings. Residential sites use opaque IDs, a unique lot and an area. Unauthorized players can see a house from outside without receiving its owner ID or name.
-* [Commute](../apps/server/src/commute.ts) serves `POST /v1/commute` for start, nearby chunks and parking. Background buildings are persisted on first exploration as lot, style and story count. Real buildings take precedence. The client receives a district snapshot plus at most nine 160 m chunks per request. It builds nearby blocks progressively and releases distant ones. Street movement runs locally. Exterior lights, weather and business availability reflect the snapshot at trip start. Access and service are checked again on entry. There is no moving traffic, shared outdoor avatar simulation or road between regions.
+* [Commute](../apps/server/src/commute.ts) serves `POST /v1/commute` for start, nearby chunks and parking. Background buildings are persisted on first exploration as lot, style and story count. Real buildings take precedence. The client receives a district snapshot plus at most nine 160 m chunks per request. It builds nearby blocks progressively and releases distant ones. Traffic, pedestrians, rendering and driving run locally. The server rechecks access on entry.
+* [Street presence](../apps/server/src/street-presence.ts) uses smaller 40 m blocks. It shares visible players in the current block and its eight neighbors. Entries expire after five seconds. Presence can also refresh access to homes. The saved return point is separate from temporary presence and the parked vehicle.
+* [Shared rides](../apps/server/src/shared-ride.ts) validate the driver, passenger and vehicle. A nearby pedestrian can request a ride from a stopped driver. The driver alone sends motion. The passenger can operate their own door and glass, radio and climate controls. Clients interpolate motion and draw their own instruments.
 * Curb parking and a resident's own garage are checked server-side and saved per character and selected vehicle. Free drive resumes saved parking in the region. A trip from a distant address brings the vehicle to a nearby curb. This feature does not change the commute XP calculation.
 * [Exterior](../apps/server/src/exterior.ts) uses GET and POST on `/v1/exterior` with property kind and ID. Each design has a separate revision, a roof, colors, a 12 × 5 yard surface grid and up to 24 ornaments. The server validates the owner or tenant, positions, uniqueness, entrances, driveway, colors and rotation. A rental conversion preserves the site. Exterior decoration and restaurant service patio equipment have independent limits.
 * [Finish definitions](../apps/server/src/finishes.ts) feed construction and housing. Run `node tools/three/finish-catalog.mjs` to regenerate the Godot catalog after changes. The renderer reuses meshes per finish and batches tiles. [NPC dining palettes](../apps/client-godot/scripts/venue_finishes.gd) choose coordinated materials when building a scene. This keeps saved plans, floor functions, appraisals and player edits intact.
@@ -191,6 +191,7 @@ Build the server, then run `node --test tests/housing.test.mjs tests/home-visits
 * `node tools/three/check-housing-live.mjs` exercises rent, purchase, landscaping, indoor finishes, furniture storage and a separate restaurant treasury.
 * `node tools/three/check-home-visits.mjs` connects two clients to check entry, presence, furniture rights and revocation.
 * `node tools/three/check-commute-live.mjs` exercises travel choices, parking, a restaurant exterior and a guest round trip from the street to an NPC restaurant and home. It checks that the old scene and subscription are released. Append `--capture` for OpenGL images.
+* `node tools/three/check-shared-ride.mjs` exercises the crew ride path. Use `--directory` for a street request and the phone. With no capture directory both checks run headlessly.
 
 For offline replays generate fixtures with `node tools/three/home-fixtures.mjs`. Run Godot with `--headless --audio-driver Dummy --path apps/client-godot --script ../../tools/three/check-home-builder.gd`. The same command accepts `check-housing-ui.gd`, `check-restaurant-placement.gd`, `check-back-navigation.gd`, `check-finishes.gd` and `check-commute-street.gd`.
 
@@ -214,7 +215,8 @@ apps/client-godot/     Native presentation and interaction client
 apps/server/           Authoritative HTTP/WebSocket simulation service
 packages/game-data/    Versioned core and seasonal definitions
 config/                Runtime configuration
-launchers/windows-v1/  Console-free player/server controls
+launchers/windows-v1/  Version-tagged HTA/VBS controls
+tools/three/           Playtest launchers, staging and integration checks
 tests/                 Content and server integration coverage
 tools/                 Generators, analyzers, and release packaging
 planning/              Assignable V2 backlog
@@ -226,7 +228,7 @@ Dependencies point inward from runtime adapters toward domain code and stable da
 
 ## Verification and release
 
-`npm run verify` regenerates deterministic data/backlog outputs, validates game data and explicit artwork coverage, runs full GDScript static analysis, strict-checks TypeScript, builds the server, and executes 29 integration tests. Godot 4.4.1 Linux headless import, main-scene launch, and Windows client export are recorded for alpha 2. CI repeats real editor imports on Linux/Windows; tagged release CI installs Windows export templates and exports the native client before packaging.
+`npm run verify` regenerates data and backlog outputs, validates game data and artwork coverage, runs GDScript checks, builds the TypeScript server and executes the Node test suite. [CI](../.github/workflows/ci.yml) also checks generated files and imports Godot on Linux and Windows. Promote verified changes from `develop` through `test` to `master`. The [Windows playtest workflow](../.github/workflows/playtest-windows.yml) packages and smoke-tests both clients and the separate server on gameplay updates to `master`.
 
 The local release script refuses to label client source as a runnable game. If a real Godot export is absent, it emits `RRO-Godot-Client-Source-…zip`; only a present export produces `RRO-Game-Client-…zip`.
 

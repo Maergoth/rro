@@ -1,5 +1,7 @@
 # Front of house · From first drink to next seating
 
+These replay times, handoffs and tips describe an earlier build. For current rules see the [front-of-house walkthrough](../design/FOH_AUDIT.md) and the [bar guide](../design/BARTENDER.md). The greeter now keeps the table tip. A different runner can deliver the order. The bar sales share is a separate payment.
+
 **The best pressure came from choosing which table needed me.** During the dinner replay I could recover from overpouring one cocktail ingredient. The most frustrating task was clearing the same dishes twice. On all six Host visits the Server had already cleared the meal, yet turnover demanded three rounds of sorting generic items. That work is now tied to the actual table.
 
 ## What happened in play

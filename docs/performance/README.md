@@ -1,4 +1,18 @@
-# Harbor Light performance checkpoint
+# Performance checkpoints
+
+## December 20, 2026
+
+| Question | Measurement and boundary |
+| --- | --- |
+| Did faster input help? | In the [mixed-room trials](DEC20-SOAK.md) with 158 local clients, movement receipt p99 fell from 1,068 to 345 ms. Click p99 finished at 252 ms. The fixture adds 45 ms each way. |
+| Are stalls below 40 ms? | Five of 15 ten-second windows in the final run crossed 40 ms. The longest delay was 60.29 ms. See [sampled causes](DEC20-SOAK.md#what-still-stalls) and [diagnostics](DIAGNOSTICS.md). |
+| Is simulation distributed? | [Worker benchmarks](DEC20-SOAK.md) measured encoding and independent work after room capture. Live simulation and writes still run on the host. |
+| How does street loading behave? | One [4K rejoin comparison](MULTITHREADING.md#street-loading-on-december-20) on the RTX 5090 peaked at 73.89 ms before and 24.85 ms after. Cache state and other work can affect either capture. |
+| Did staff keep up? | In [two 75-minute service replays](SERVICE-CAPACITY.md#december-19-dinner-replay), Chesapeake delivered 45 of 45 bar drinks and Harbor Light delivered 46 of 50. Four were still open at cutoff. Neither run refunded a party. |
+
+The sustained Internet trial was deferred. The [300-connection exercise](ROOM-CAPACITY.md) used synthetic observers and bypassed live guest admission. Neither it nor the 158-client run establishes a safe public concurrency limit. The current shift limit remains two authenticated guests, with employee slots determined separately.
+
+## Earlier Harbor Light measurements
 
 **Multiplayer** · [Room capacity, employee coordination, simultaneous orders and hosting costs](ROOM-CAPACITY.md)
 
@@ -6,7 +20,7 @@
 
 **December 15, 2026** · [Gameplay handoff](../design/SHIFT_HANDOFF.md) · [Server replay](SERVER.md) · [Reading hitch logs](DIAGNOSTICS.md)
 
-The test target is the existing 256-seat Harbor Light Grill in Baltimore. Keep this as the reference ceiling for now. The full dining view is expensive even when the server is completely disconnected. In this sample the CPU spent considerably more time submitting the scene than the RTX 5090 spent rendering it. A separate source of stalls was concentrated work on the client as each server update arrived. Average FPS misses both bursts and late simulation ticks.
+The historical reference fixture uses a 256-seat Harbor Light Grill in Baltimore. The full dining view was expensive even with the server completely disconnected. In this sample the CPU spent considerably more time submitting the scene than the RTX 5090 spent rendering it. A separate source of stalls was concentrated work on the client as each server update arrived. Average FPS misses both bursts and late simulation ticks.
 
 ## Matched graphics comparison
 

@@ -1,5 +1,7 @@
 # Server trials, December 20
 
+**Local validation only.** The final 150-second run simulated 158 clients and 45 ms of delay in each direction. The 40 ms stall goal remains open. A multi-hour Internet run was deferred. These results do not establish how many players a particular laptop or remote server can sustain.
+
 ## Scope and reproduction
 
 Run these commands from the repo root with the existing Node toolchain. Every world uses disposable accounts and a separate database. The paced tests accept no remote address. Their traffic stays on loopback. Each profile prints its own report path beneath `run/diagnostics`.

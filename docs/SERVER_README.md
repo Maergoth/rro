@@ -1,15 +1,37 @@
-# Rush & Revenue Online — standalone server
+# Rush & Revenue Online server guide
 
-This package is the separate authoritative local-world server for protocol `rro.v1`. It includes a pinned Windows x64 Node.js 24.14.0 runtime, compiled server source, the production WebSocket dependency, game data, configuration, and graphical controls. A player does not install Node or run `npm`.
+## Windows playtest host
 
-It does not include the Godot client. It does not load or migrate a V0 world.
+Use [RRO-Server.exe](https://github.com/Maergoth/rro/releases/download/playtest-50592022433-1/RRO-Server.exe) on the machine hosting the shared world. Players use [RRO-Client.exe](https://github.com/Maergoth/rro/releases/download/playtest-50592022433-1/RRO-Client.exe). These links point to the [December 20 playtest](https://github.com/Maergoth/rro/releases/tag/playtest-50592022433-1). Both launchers check GitHub for updates. The host bundles Node and the client bundles Godot. See [Windows release operations](WINDOWS_RELEASES.md) for installation and version checks.
+
+### Start, update and stop a shared world
+
+1. Open **RRO-Server.exe**. The panel checks for updates and starts the world automatically if it is stopped. Allow the Tailscale installer, sign in and approve Funnel if prompted on first use. The launcher reapplies the background HTTPS route to the configured local port on each public start.
+2. Check **World online** and the public address. Compare the address with [the directory on master](https://github.com/Maergoth/rro/blob/master/config/public-world.json) on first setup or after changing hosts. A mismatch requires a directory update before automatic connections go to the new address. The panel also saves the address in `world\public-address.txt`.
+3. Keep the panel open. Closing it requests a server stop. **Announce** sends a message. **Restart** schedules a 30–600 second countdown, saves, stops and starts with the newest available package. **Cancel restart** clears a pending countdown. A GitHub publication alone leaves a running world untouched. Players reopen their launchers to update.
+4. For maintenance or a backup, select **Stop** and wait for **World stopped**. Use **Start** to bring it back. The background Funnel route can outlive the game process. Reserve its port for this world.
+
+The Windows client resolves the public origin from GitHub, with a wiki mirror and cached address as fallbacks. Login, service, character data and real-time connections go through the HTTPS tunnel to the host. Players do not need Tailscale. The normal host setup creates a public endpoint even though the game process listens on loopback. For a private developer world use the [source instructions](#developer-operation). The optional server CMD's `--local` skips tunnel setup but uses the stored bind address, which may be `0.0.0.0`.
+
+### Players, logs and saves
+
+* **Players & accounts** shows connected players and their locations. **All accounts** also searches offline records. Select a row to grant money to its account, grant skill points to a character or ban or unban the account. **Kick account** and **Return home** require a connected player. Confirm the account and character before applying a grant. Characters share a wallet.
+* **Performance** charts samples from the running server, including CPU use, memory, tick time, peak delay and outbound traffic. **Live logs** switches between the server log, hitch reports and startup output. A 40 ms pause is worth investigating even when a one-second tick finishes on time. See [the measured limits](performance/DEC20-SOAK.md).
+* **World files** opens `%LOCALAPPDATA%\RushRevenue\Server\world`. With the server stopped, back up the complete folder, including `rro-v1.sqlite`, any sidecars and `config.json`. Restore a consistent copy while stopped. A custom database path needs its own backup. Accounts, characters, closed notepad saves and gameplay state live on this host. Keep the data private.
+* The active build is named by `%LOCALAPPDATA%\RushRevenue\Server\current.txt`. Its `logs` folder holds `server.log`, `server-hitches.jsonl` and `server-capacity.jsonl`. Its `run` folder contains the PID and local control token. Never share this token. Use **Open logs** to locate diagnostics. See the [known server cleanup issue](WINDOWS_RELEASES.md#update-and-recovery) if older builds remain.
+
+The playtest launcher copies a default configuration to `world\config.json` only when missing. The default database path `../world/rro-v1.sqlite` resolves from the active build folder. A public start writes `world\public-runtime.json` with a loopback bind and forwards the configured port, normally 8788. Edit the persistent config while stopped. The generated runtime copy is replaced at startup.
+
+## Version-tagged standalone ZIP
+
+These instructions apply to `RRO-Standalone-Server-<version>-windows-x64.zip` from the separate V1 release workflow. This local distribution includes protocol `rro.v1`, a pinned Node.js 24.14.0 runtime, the compiled server, WebSocket dependency, game data and HTA/VBS controls. It excludes the client and has no V0 importer. Its folder layout differs from the shared playtest host.
 
 ## Start and stop on Windows
 
 1. Extract the complete ZIP to a normal writable folder. Do not run it inside the ZIP viewer.
 2. Double-click **RRO Server Control.hta**.
 3. Select **Start server**. The runtime starts hidden and the status changes to online.
-4. Leave the server running while playing; the control window itself may be closed.
+4. Leave the server running while playing. The HTA window itself may be closed.
 5. Select **Stop gracefully** before backing up, moving, updating, or deleting the folder.
 
 `Start RRO Server.vbs` and `Stop RRO Server.vbs` provide the same console-free actions. The normal stop path uses a loopback-only, per-process control token. It closes the live simulation, WebSockets, HTTP listener, and SQLite before exiting. Only if that endpoint cannot be reached does the stop script target the exact PID recorded by this installation.
@@ -32,7 +54,7 @@ Deleting `data\rro-v1.sqlite` while stopped intentionally creates a brand-new wo
 
 ## Configuration
 
-The packaged configuration is `config\server.v1.json`:
+The standalone ZIP and source checkout use `config\server.v1.json` by default.
 
 ```json
 {
@@ -41,41 +63,41 @@ The packaged configuration is `config\server.v1.json`:
   "database": "data/rro-v1.sqlite",
   "tickRate": 1,
   "snapshotRate": 1,
-  "autoOpenNpcShifts": true,
+  "estimateNpcRivals": true,
   "logLevel": "info"
 }
 ```
 
 - Keep `host` on `127.0.0.1` for a private local world.
-- `tickRate` accepts 1–30 Hz. The default is one simulation step per second. Local walking runs at 60 Hz and inputs travel together each second. See the [realtime contract](ARCHITECTURE.md#realtime-contract).
+- `tickRate` accepts 1–30 Hz. The normal world ticks once per second. Modern clients can send actions into 50 ms windows with 150 ms of grace. Local walking is sampled at 60 Hz. See the [realtime contract](ARCHITECTURE.md#realtime-contract).
 - `snapshotRate` must be at least 1 and no greater than `tickRate`.
-- A port change also requires a client configuration/code change in this alpha.
-- `autoOpenNpcShifts` ensures each seeded region has a public NPC-covered shift.
+- Match the client origin and any control scripts to the chosen port.
+- `estimateNpcRivals` enables estimates for idle rivals. Full service runs on demand. A legacy `autoOpenNpcShifts: false` disables estimates if the newer option is absent.
 
-The standalone package is designed for one trusted player machine. Binding it to a LAN or public interface is not a supported hosted-MMO deployment: TLS, firewall policy, account recovery, moderation, distributed storage, gateway routing, rate protection, and security review remain V2 work.
+The standalone ZIP defaults to one trusted machine. Use the playtest host above for the configured shared world. Distributed hosting, account recovery and production security review remain separate work.
 
 ## Health and diagnosis
 
-The controller checks:
+Check local health on the configured port. The default address is
 
 ```text
 http://127.0.0.1:8788/health
 ```
 
-A healthy response contains `ok: true`, protocol `rro.v1`, schema version, content hash, and uptime. If startup fails:
+A healthy response contains `ok: true`, protocol `rro.v1`, schema version, content hash and uptime. For the standalone ZIP, use this startup checklist.
 
-1. confirm the ZIP was fully extracted;
-2. confirm `runtime\node.exe`, `app\server\index.js`, `packages\game-data`, and `config\server.v1.json` exist;
-3. confirm another process is not using port 8788;
-4. read the final entries in `logs\server.log`;
-5. use **Stop gracefully**, then start once more;
-6. keep `data` and re-extract the remaining package if runtime files are damaged.
+1. Confirm the ZIP was fully extracted.
+2. Check for `runtime\node.exe`, `app\server\index.js`, `packages\game-data` and `config\server.v1.json`.
+3. Confirm the configured port is free.
+4. Read the final entries in `logs\server.log`.
+5. Use **Stop gracefully**, then start once more.
+6. Keep `data` and re-extract the remaining package if runtime files are damaged.
 
 After a successful stop, the health endpoint must be unreachable and the two files under `run\` must disappear. At that point the old extracted folder can be renamed or deleted.
 
 ## Developer operation
 
-From the GitHub source tree, with Node.js 24+:
+Use Node.js 24 or newer from the source tree. These commands start a local developer host.
 
 ```bash
 npm ci
@@ -83,20 +105,20 @@ npm run verify
 npm run dev:server
 ```
 
-The developer process uses the same config, protocol, data packs, and database rules as the packaged server. Set `RRO_V1_CONFIG` to an alternate JSON file for an isolated development world. Use `:memory:` for tests through the server APIs rather than the player config.
+Set `RRO_V1_CONFIG` to an alternate JSON file with a separate database and port for an isolated world. Relative database paths resolve from the server's working directory. For a disposable test use `:memory:` through the server APIs. Point a source client at an explicit origin via `world.cfg` as described in [operations](OPERATIONS.md#play-the-first-loop).
 
 ## Security boundary
 
 - Passwords use salted scrypt derivation.
-- Raw session tokens are returned only to the authenticated client; SQLite stores their SHA-256 digests.
+- SQLite stores SHA-256 digests of session tokens. Keep raw tokens private.
 - Sessions expire and logout revokes the token.
 - Gameplay APIs require a bearer session except health, signup, login, and the content manifest.
-- JSON bodies are limited to 256 KiB; WebSocket messages to 64 KiB.
-- Realtime clients must authenticate within five seconds and are limited to 40 messages per second.
+- The default JSON request limit is 256 KiB. Incoming WebSocket messages are limited to 64 KiB.
+- Realtime clients must authenticate within five seconds. The server limits messages and commands separately to 64 each per second.
 - Money, movement resolution, layout legality, tasks, scores, incidents, reviews, and progression remain server-owned.
 
-These are strong local-alpha defaults, not a completed internet threat model. See `V1_RELEASE_GATE.md` and the security section of the V2 backlog before any public hosting.
+The shared playtest host retains the same server authority. Treat its public endpoint and every host backup as sensitive. The V1 release gate and V2 backlog track production readiness separately.
 
 ## Distribution integrity
 
-The release manifest and `SHA256SUMS.txt` identify the server ZIP. `runtime\RUNTIME_SOURCE.txt` records the pinned Node runtime source package and verified tarball SHA-512. Production 1.0 still requires code signing, an installer/uninstaller, SBOM generation, and supported Windows runtime acceptance.
+For a version-tagged ZIP, the release manifest and `SHA256SUMS.txt` identify the server build. `runtime\RUNTIME_SOURCE.txt` records the pinned Node runtime source package and verified tarball SHA-512. The playtest launchers use the digests on the individual GitHub assets.

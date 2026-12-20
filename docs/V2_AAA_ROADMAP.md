@@ -1,5 +1,7 @@
 # V2 AAA roadmap
 
+The [240 V2 tasks](V2_TEAM_BACKLOG.md) describe the longer-term program. Their generated initial status is independent of the [December playtest queue](POLISH.md). For shipped behavior use the [December 20 report](design/PLAYTEST-DEC20.md) and [V1 gate](V1_RELEASE_GATE.md).
+
 ## Product objective
 
 V2 turns the V1 native vertical slice into a long-lived restaurant MMORPG operated by a full development and live-service organization. It must preserve the unusual center of the game: authentic restaurant competence and interdependent crew play. Scale, content volume, graphics, and monetization are supporting systems; they cannot replace that center.

@@ -11,6 +11,8 @@ Compare slow frames with the client action log and the server timing files. Logs
 
 The default Windows client path is `%APPDATA%\Godot\app_userdata\Rush & Revenue Online\logs\frame-hitches.jsonl`. A launcher can override the profile directory. The client records up to eight events per half-second batch, with additional count and peak time when capped. The server writes at most once every five seconds and includes the suppressed count on the next line. A quiet log can reflect sampling or work below a threshold.
 
+On the [Windows playtest host](../SERVER_README.md#players-logs-and-saves), **Open logs** opens the active build's logs. Use **Performance** for an overview and **Live logs** to read hitches. `%LOCALAPPDATA%\RushRevenue\Server\current.txt` identifies the running build after startup. Pair a player's local frame and action files with the host's hitch and capacity files from the same time period. The repository's `run/logs` may belong to a different local world.
+
 Separate startup from gameplay by checking `scene.loading_phase`. The values `shaders`, `frame_generation` and `sync` mark frames under the loading screen. They describe when a hitch occurred. Use [the entry probe](CROWD-RESULTS.md#loading-before-control) to compare cold and repeated entries.
 
 ## Quick report on this PC

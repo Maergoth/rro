@@ -1,6 +1,6 @@
 # Gameplay contracts
 
-Read [the campaign](CAMPAIGN.md) first. Career is the persistent game. Use [the walkthrough](../CAREER.md) for live controls, [the activity contract](../ACTIVITIES.md) for exact input rules and [service recovery](SERVICE_RECOVERY.md) for evidence and tuning cases. Build marks an unimplemented rule.
+Read [the campaign](CAMPAIGN.md) for the design and the [December 20 report](PLAYTEST-DEC20.md) for verified release behavior. Career is the persistent game. Use the [walkthrough](../CAREER.md) for live controls, the [activity guide](../ACTIVITIES.md) for exact inputs and [service recovery](SERVICE_RECOVERY.md) for tuning cases. A **Build** section describes a target. A **Check** describes a test to perform, even if the corresponding feature has shipped.
 
 ## S01 | Shared world, bounded services | Architecture
 
@@ -8,7 +8,7 @@ Choose a site, defend it in a small team and compete for customers across the re
 
 **World** One authoritative map contains country, region, address, restaurant ID and public status. A region owns its guest budget. A restaurant owns its plot, rating and rival wins. A shift owns its seats, parties and tickets. An account owns its wallet and equipment.
 
-**Capacity** Each shift has ten working seats and two visiting seats. Rejoining an active visit keeps its party. Additional restaurants create additional instances. A regional spectator subscribes to map changes, never to private tickets. Hosted subscriptions and public matchmaking are build work.
+**Capacity** A regular player restaurant has nine base working seats plus one Bartender per working well. NPC restaurant rosters vary with venue size. The live limit remains two visiting players. They may [share a table](ALPHA-SERVICE.md#dining-visits) and keep separate orders and payment receipts. Each restaurant has its own service instance. Larger [simulated crowds](../performance/ROOM-CAPACITY.md) exercise the server independently of live admission limits.
 
 **Check** Open A and B in the same region. A receives none of B's orders or movement. A party of four at B subtracts four from the remaining demand both read. Region C is unchanged.
 
@@ -38,9 +38,9 @@ Select a building → inspect Staff → accept a job or manage a property you ow
 
 **Staff** Player properties list their owner and active hires. NPC properties generate stable employees based on concept and size. A player hire replaces a matching NPC when available. The public roster shows name, job and NPC or player. Covering another duty leaves this list unchanged.
 
-**Ownership** Only the titleholder can build or borrow. Any invited worker can cover the Owner duty. Each account starts with $5,000 in one wallet shared by all its characters. Pay for personal gear, vehicles and monthly bills from that wallet. Charge construction, site upkeep and debt to the restaurant.
+**Ownership** Only the titleholder can build or borrow. The owner works a regular duty. Each account starts with $5,000 in one wallet shared by all its characters. Pay for personal gear, vehicles and monthly bills from that wallet. Charge construction, site upkeep and debt to the restaurant.
 
-**Check** An invited teammate covers Owner duty. Verify that they cannot paint the floor. Pay them for a ticket, buy gear and change employers. Their balance, purchases and monthly bill follow them.
+**Check** An invited teammate works as Manager while the owner cooks. Verify that they cannot paint the floor. Pay them for a ticket, buy gear and change employers. Their balance, purchases and monthly bill follow them.
 
 ## S05 | Book a recurring crew | Build
 
@@ -56,7 +56,7 @@ Captain submits restaurant, start instant, duration, cadence, roster and preferr
 
 Pick a job at clock-in. Its tasks give 10% extra character XP. Carry fractions across shifts. Skill XP follows the action.
 
-**Roster** Share the crew code. Ready accepts a job and holds it for ten minutes. Two Server, Cook and Host slots each. One Manager, Owner, Dishwasher and Chef each. Two visitors. Titleholder owes the loan.
+**Roster** Gather at a home with the crew leader accepting members. Join through **Group up**. A ready worker holds a duty for ten minutes. Reserve two Server, Cook and Host / Busser slots each and one Manager, Dishwasher and Chef. Available wells add Bartender slots. The titleholder owes the loan.
 
 **Clock** Book 1–24 hours on open dates. Prep takes the first five minutes at player houses. Reuse active shifts. NPCs cover vacancies. A second seat waits 15 seconds for tickets or 105 for table calls. Once per month the owner or Manager can declare a one-hour training shift in prep. Guests stay out. Costs continue.
 
@@ -86,21 +86,21 @@ Extend the live Manager priority game so a choice can move an idle NPC to an unc
 
 Start ordinary guest tickets at 75 seconds. Use the same targets for each guest personality and meal period. Greet within two minutes of seating. Check for orders two minutes after drinks and check back two minutes after delivering the main.
 
-**Transitions** Reserve a reachable table. Host seats, Server greets and mixes the drinks, then records the meal. Pull portions in expiry order. Slice missing ingredients. Grill and plate. Server delivers. Serve grilled tomato in 8 minutes, then start the steak’s 15 minutes. Finish checkback, dessert, payment and Host reset. Resolve extra requests before the review.
+**Transitions** Reserve a reachable table. The Host seats the party. The greeter keeps the tip. Send one order for the seats ready for that course. The drink station and well can work in parallel. Pull portions in expiry order, slice missing ingredients, grill and plate. Serve the starter within eight minutes. Taking the main order starts its own 15-minute target. Finish a split delivery within 60 seconds of the first saved handoff. A [pass recook](../ACTIVITIES.md#follow-an-order-to-the-pass) preserves the seat, order time and price. Finish check-back, dessert, payment and reset. Resolve extra requests before the review.
 
-**Menu** Owner or working Chef picks from three mains and five drinks at −$2, base or +$3. Weight affordable pairs by rating and demand. Roll 20% for enabled, affordable doubles with stock. Lock at seating. The [first purchase](../ACTIVITIES.md#order-kitchen-stock) arrives instantly. After that, count only uncommitted ready portions. Guests can leave for a rival.
+**Menu** Before opening, the owner sets [recipes and prices](../ACTIVITIES.md#set-the-menu). During service the working owner, Chef or Manager can update them. Keep the offered menu and prices with each seated party. The [first purchase](../ACTIVITIES.md#order-kitchen-stock) arrives instantly. After that, count only uncommitted ready portions. Guests can leave for a rival.
 
 **Check** Buy one $14 strip loin. Before prep, steak is unavailable. Any employee can [portion it](../ACTIVITIES.md#portion-meat) in four swipes for five steaks and 10 Mise en Place XP. Seat a double and remove steak from the menu. Both tickets stay. After both cook, expect three steaks left, one inspection and one review at reset.
 
 ## S10 | Score a phase | Career
 
-Start activity or Start cover → play the ticket’s 1–3 steps → receive a ticket score.
+Start activity or Start cover → complete the steps on the ticket → see the handoff or correction. The shift recap includes the performance assessment.
 
 **Input** Pour, slice or drag to plates and trays. Preview the finish and standard time. Choose a stocked thickness from −12% to +12% before heating. The first valid start takes one piece. Estimate the return, turn 90° and judge the crust. Wipe dishes and spills in any order without a deadline.
 
-**Formula** Start at 87 controlled or 42 risky. Add the game result, skills, room, clothing, bag and stat bonus. Average 5 × (stat − 5) + gear rating / 5 using the ticket’s five weights. Round once, halves up. Subtract cover and S28 kitchen pressure. Late party steps outside timed meal courses lose 2 per full second up to 30. Other house steps lose 3 per full five seconds up to 28. Apply training relief and clamp to 5–100.
+**Formula** Start at 87 for a normal step. Add the game result, skills, room, clothing, bag and stat bonus. Average 5 × (stat − 5) + gear rating / 5 using the ticket’s five weights. Round once, halves up. Account for cover, fatigue, proficiency and S28 kitchen pressure. Late party steps outside timed meal courses lose 2 per full second up to 30. Other house steps lose 3 per full five seconds up to 28. Apply training relief and clamp to 5–100.
 
-**Check** Give a Server Intellect 6, Stamina 9, Dexterity 5, Steady Pour, a pen and an overshirt. Isolate one correct controlled pour. Expect 87 + 8 + 4 + 1 = 100. Remove the shirt for 99, then the pen for 98. A repeated step cannot advance twice.
+**Check** Give a Server Intellect 6, Stamina 9, Dexterity 5, Steady Pour, a pen and an overshirt. Isolate one correct pour. Expect 87 + 8 + 4 + 1 = 100. Remove the shirt for 99, then the pen for 98. A repeated step cannot advance twice.
 
 ## S11 | Purchase a rival challenge | Career
 
@@ -116,11 +116,11 @@ A visiting worker modifies an untouched ticket for their party or requests extra
 
 Compare execution against the purchased intensity. Resolve order revenue separately.
 
-**Win** Require every action controlled and an average of at least 72, 76 or 80 for Light, Focused or Expert. If defended, credit $1.50 and 10 XP, $3.25 and 22 XP, or $5.50 and 36 XP respectively. Paid pressure changes the game. Neither purchase nor defense modifies scores or reviews directly.
+**Win** Require at least one action and a [rounded average](../../apps/server/src/rivalry.ts) of at least 72, 76 or 80 for Light, Focused or Expert. If defended, credit $1.50 and 10 XP, $3.25 and 22 XP, or $5.50 and 36 XP respectively. Paid pressure changes the game. Neither purchase nor defense modifies scores or reviews directly.
 
 **Order** Budget 80% of the base price for supplies on each completed priced ticket. Deduct prepaid cuts before charging the balance. Earn its base price only after departure at 70+ with no missed steps or full seconds late. An unfinished challenge stays unresolved. A visitor's win alone cannot fail service.
 
-**Check** Three clean controlled scores of 75, 76 and 77 beat Focused. Change one to risky at the same mean. No defender bonus. Both earn $12 for the S11 split after departure and owe $9.60.
+**Check** Scores of 75, 76 and 77 beat Focused with an average of 76. Scores of 74, 75 and 76 fall short. A change to the legacy action label alone must leave the outcome unchanged. Settle the base order independently.
 
 ## S13 | Convert performance into demand | Career
 
@@ -158,29 +158,31 @@ Resolve actual service, unattended service or a closed day for each property.
 
 **Crew** Charge $77.50 per hour in overhead plus actual payroll, covers, incidents, cleaning, repair and S28 closing time. Quality changes sales and waste. Above 44 covers per hour charge 55% of the standard check per excess cover. Count S13 recovery once. Repay up to $250 of principal from positive funds.
 
+**Service bonus** A settled check qualifies the restaurant for a daily pool of $100 per open hour, capped at $1,000 before the regional rating adjustment. Count overlapping intervals once. Split by eligible worker-hours and keep NPC portions unissued. See [payout examples](PLAYTEST-DEC20.md#daily-service-bonus).
+
 **Away** A shift touching two dates suppresses NPC service on both. Otherwise open, built houses split one NPC hour of remaining district demand at quality 80. Cap at 90 guests per venue. Closed and unbuilt sites still owe passive costs. Settle owned items at month-end by time held.
 
 **Check** Miss two days. Close only the first. See one upkeep-only date and one NPC date. Reopen the save and verify the same two receipts and balance.
 
 ## S17 | Create and equip a character | Career
 
-Appearance → role → path → stats → skills → commute → gear → save → crew.
+Sign up without a character name → name and design a character in the creator → choose stats and a starter skill → save → visit Motor Row → choose housing → shop from home or an owned phone. Returning players with completed characters start at their roster.
 
-**Draft** Compare three ways to play a role. Dotted green outlines suggest two stats and one skill. Explain each stat’s benefit across roles. All duties use the same five stats. Start at 5 in every stat. Spend five points with + and −. Reset refunds the current page only. Pick a skill for its benefit. Another pick moves the point. Changing paths clears both allocations. Reopening the same path preserves them.
+**Draft** Compare starting paths for seven jobs. Dotted green outlines suggest two stats and one skill. Explain each stat’s benefit across roles. All duties use the same five stats. Start at 5 in every stat. Spend five points with + and −. Reset refunds the current page only. Pick a skill for its benefit. Another pick moves the point. Changing paths clears both allocations. Reopening the same path preserves them.
 
-**Equipment** Keep the draft local. Commit it and charge the shared wallet at checkout. Show personal slots for the most invested duty. Validate role, level, ownership and slot. Wear two distinct pieces of a four-piece Epic set or one Legendary to enable both effects. Check the work performed across jobs. Cap the quality bonus at eight.
+**Equipment** The first character is free. Additional characters cost $1,000 each. Treat vehicle, home and equipment purchases as separate transactions. Show personal slots for the most invested duty. Validate role, level, ownership and slot. Wear two distinct pieces of a four-piece Epic set or one Legendary to enable both effects. Check the work performed across jobs. Cap the quality bonus at eight.
 
-**Check** Reject a towel purchase before training. Buy the $4,250 wagon and $30 towel. Expect $5,720 left. Packing the 2 × 2 towel adds 3 to house actions. Storing it removes the bonus. Both states incur upkeep.
+**Check** Create the first character and leave the lot with the free bike. Verify the $5,000 starting balance before shopping. Check another character costs $1,000 once on the same account. Reload each setup step and check for duplicate purchases.
 
 ## S18 | Rank the work performed | Career
 
 A completed ticket advances its own primary skill. Clock-out pays accumulated time on duty and confirmed tips. For staffing rates and NPC coverage, see [hourly wages](../ECONOMY.md#hourly-pay).
 
-**Rewards** Base XP = max(8, round(quality / 4)). Rested XP matches base character XP up to the balance. Add commute and defense separately. Action XP is 20 at tables or 10 on house work. Every 100 grants one point on that skill.
+**Rewards** Base XP = max(8, round(quality / 4)). Apply rested, matching-duty, commute, [dining](PLAYTEST-DEC20.md#what-players-will-see) and defense bonuses where eligible. Table work grants 20 tree XP and house work grants 10. Each 100 tree XP earns a point in that tree. Each 1,000 personal XP earns a flexible point.
 
-**Skills** The most invested duty names the class. Ties give All-rounder. Learning any perk in a tree adds one point per linked stat above 5 on matching live steps. Apply it once, ignoring gear and rank count. Each permanent Luck point above 5 and each safety rank for the task’s duty adds 10 percentage points to the chance of halving a miss penalty in practice or service, up to 100%. Perks cap at rank three.
+**Skills** Character level is the sum of learned ranks, including the starter once. All 208 skills can reach rank three on one character, giving level 624. The catalog determines the cap. Unspent points and XP alone do not raise character level. Role requirements for equipment remain separate. The most invested duty names the class. Ties give All-rounder. Learning any perk in a tree adds one point per linked stat above 5 on matching live steps. Apply it once, ignoring gear and rank count. Each permanent Luck point above 5 and each safety rank for the task’s duty adds 10 percentage points to the chance of halving a miss penalty in practice or service, up to 100%. Perks cap at rank three.
 
-**Check** Five table drink orders earn 100 Drinks XP. Spend the skill point on Floater. Upgrade three drinks and complete the visit for $12 extra. Retry the command and verify one receipt.
+**Check** Five primary table orders in Drinks earn 100 tree XP. Spend the point from **C → Profession** and check the character gains one level. Replaying the same rank request must leave points and level unchanged. [Rank tests](../../tests/starter-ranks.test.mjs) also cover all seven jobs and reopening a migrated career twice.
 
 ## S19 | Generate property offers | Career
 
@@ -254,11 +256,11 @@ Click a bay for Standard ($48) or Accessible ($85). Replacing the marking costs 
 
 ## S26 | Choose a car and dispatch orders | Career
 
-After Skills, walk for free or choose from six cars. Compare price, monthly upkeep and route access.
+Once the character is saved, visit the lot for six starting offers or the free bike. Compare purchase price, financing and monthly upkeep.
 
 **Offers** Neighborhood 1 / $27 / 120s, office 4 / $62 / 210s, wedding 7 / $145 / 360s, desserts 10 / $194 / 450s. Each Function point above 1 saves 5% of base time. Pay a personal driver 70% of the quote and the venue the rest. Fleet jobs pay the full quote to the venue. Prorate monthly maintenance by time owned.
 
-**Decision** Show both budget cars, two midrange and two premium. The $2,800 city car costs $437.50 monthly. The $4,250 wagon costs $281.50. After ten full months the wagon saves $110 overall. Each Form or Function point adds 1% personal XP in the first shift hour.
+**Decision** The [starter selection](../../apps/server/src/starting-car.ts) includes two budget, two midrange and two premium offers. The first two cash offers cost $400 and $500. Compare monthly maintenance, loan payments and collision wear separately. The first clock-in fixes the commute bonus for an hour. A bicycle costs 15 Physical Health once per shift and gives no vehicle XP bonus.
 
 **Check** With no frontage bonus, send the same $27 lunch at Function 1 and 6. The first takes 120 seconds and the second takes 90. Both pay $18.90 to the driver and $8.10 to the house. Reject an office lunch at Function 1 before starting a timer.
 
@@ -294,7 +296,7 @@ Client subscribes to a region. Joining a shift creates a second, restricted subs
 
 ## S30 | Reduce interface load | Career + build
 
-Free drills hold a table until exit, disconnect or closing. First success per shift refills 1,000 rested XP for live work.
+Sitting at an empty dining table reserves it until the employee stands, clocks out, disconnects or the shift closes. Press **T** while seated to train. Closing the drill keeps the seat. The first successful exercise per shift fills the rested XP reserve to 1,000.
 
 **Market** Colored land means available. Gray means unavailable. A flag offers the same destination as a land hit. A regional board distinguishes player houses, active NPCs, remaining rivals and available addresses. Names and marker shapes provide a second cue beyond hue.
 

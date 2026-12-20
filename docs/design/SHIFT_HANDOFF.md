@@ -1,12 +1,16 @@
-# Harbor Light and business operations
+# December 20 handoff
+
+[Playtest checklist](../POLISH.md#december-20-status) · [Windows release and evidence](PLAYTEST-DEC20.md) · [Performance measurements](../performance/DEC20-SOAK.md) · [Server updates](../WINDOWS_RELEASES.md)
+
+Start with the reopened bonus and cleanup cases. Preserve logs and saves when verifying upgrades. The outdoor graphics trial still needs per-material evidence. Leave the multi-hour Internet run deferred. Keep automated game checks headless, with disposable accounts and local databases. Use existing captures for visual review unless a rendered test is explicitly requested.
 
 Use this as the checkpoint when resuming work. Source files and tests are authoritative. Preserve saves, active shifts and player-edited floor plans. Do profiling with a disposable in-memory shift and a test Godot profile. The current server and renderer can run on the same PC.
 
 ## Where to start
 
-1. **Open the [systems review](SYSTEMS_REVIEW.md).** The detailed audits cover [front of house](FOH_AUDIT.md), [kitchen, storage and cleaning](BOH_AUDIT.md) and [careers and ownership](CAREER_AUDIT.md). Each lists working behavior, concrete gaps and tests. Check those lists before starting a new feature.
-2. **Check the busiest shift.** Find Work highlights large venues. Harbor Light Grill in Baltimore D2 in the Mid-Atlantic has 256 seats, 22 burners and 29 staff slots. The fixed 1440p replay improved from 22.10 to 9.64 ms median. Use the [paired stress run](../performance/README.md) for live traffic and the [log guide](../performance/DIAGNOSTICS.md) after a Play.cmd session. Keep the original player save intact.
-3. **Trace one whole party.** See [bar service](BARTENDER.md) for the well, table and office paths. Two WebSocket employees now cover contested claims, retries and disconnects in an automated test. The next manual check is a player shift with two game windows, a partially served tray, a replacement runner and the same open check. Verify the greeter receives the tip.
+1. **Open the [systems review](SYSTEMS_REVIEW.md).** The detailed audits cover [front of house](FOH_AUDIT.md), [kitchen, storage and cleaning](BOH_AUDIT.md) and [careers and ownership](CAREER_AUDIT.md). Treat the [playtest checklist](../POLISH.md) as the record of this pass. The reviews also include follow-up rehearsals.
+2. **Check the busiest shift.** Find Work highlights large venues. The original Harbor Light Grill fixture in Baltimore D2 in the Mid-Atlantic has 256 seats, 22 burners and 29 staff slots. The fixed 1440p replay improved from 22.10 to 9.64 ms median. Use the [paired stress run](../performance/README.md) for live traffic and the [log guide](../performance/DIAGNOSTICS.md) after a Play.cmd session. Keep the original player save intact.
+3. **Trace one whole party.** See [bar service](BARTENDER.md) for the well, table and office paths. Two WebSocket employees now cover contested claims, retries and disconnects in an automated test. The next manual check is a player shift with two game windows, a partially served tray, a replacement runner and the same open check. Verify the greeter receives the tip. In the [75-minute Chesapeake replay](../performance/SERVICE-CAPACITY.md), routing the bartender to the counter restored all 45 well deliveries. The second venue still had four glasses open at the cutoff.
 
 ## Current implementation and decisions
 
@@ -19,7 +23,7 @@ Use this as the checkpoint when resuming work. Source files and tests are author
 - **Host stand.** Section colors follow the assigned server across the stand, POS and office. Seating a party fills the circle. A cross marks a block. Any employee at the stand can mark one physical table for the shift, including an occupied table or one in a joined group. NPC hosts reroute until they start escorting. Players can still choose a marked table. Check [the shared state tests](../../tests/table-blocks.test.mjs) and run `node tools/three/host-floor-fixture.mjs --harbor` for the 50-table view.
 - **Greetings.** Hover or use the arrows to preview the guest’s face. Submit two distinct lines together. A pair of smiles or frowns changes satisfaction by four points either way. A mixed pair is neutral. The server keeps the impression across a handoff. Check `tools/three/conversation-fixture.mjs` and `tools/three/check-guest-reaction.gd` for order transitions and a guest still reading.
 - **Light and weather.** The shift snapshot supplies simulated regional weather, local sunrise and sunset. Use `tools/three/check-weather.gd` with an isolated Harbor Light fixture to compare the same windows at dawn, noon, dusk and night, then check rain and the dimmer. Use `tools/three/check-prints.gd` to check the 16 framed prints.
-- **Indoor light.** With local lights enabled, the dimmer uses ambient energies of 0.03, 0.072 and 0.16. Direct fixture strength stays at 54%, 76% and 100% respectively. Keep one fixed local shadow caster on Ultra. Compare the dark plaster between Harbor Light’s bar sconces, the tabletop under a pendant and the windows at noon. Low lighting has a separate fill for visibility without fixture lights.
+- **Indoor light.** With local lights enabled, the dimmer uses ambient energies of 0.03, 0.072 and 0.16. Direct fixture strength stays at 54%, 76% and 100% respectively. Ultra shadows use one fixed lamp. [Hardware lighting](../../apps/client-godot/scripts/room_rt.gd) can add shadows from up to three nearby lamps. Compare the dark plaster between Harbor Light’s bar sconces, the tabletop under a pendant and the windows at noon. Low lighting has a separate fill for visibility without fixture lights.
 
 - **Dining rooms.** The two finishes of F004 now have a continuous six-seat top. Round and square sets cover 2–8 seats. The server registers footprints and service positions in `dining-tables.ts`. Client seating, floor plans and icons use `dining_tables.gd`. Stock NPC halls exchange pairs of banquettes between shifts, preserving table IDs, wear and total capacity. Leave edited and owner layouts alone.
 - **Walking past tables.** The six- to eight-seat sets retain their placement footprint. Movement checks the tabletop and chair groups separately. Keep client prediction and server collision in sync with `tools/three/check-walk-playback.gd` and `tests/room-plans.test.mjs`.
@@ -63,7 +67,7 @@ Access belongs on the server. Never log passwords or put them in snapshots. Test
 
 ## Verification after a context change
 
-- Compile with `node node_modules/typescript/bin/tsc -p apps/server/tsconfig.json`. Test with `node --test --test-concurrency=2 tests/*.test.mjs` under a disposable TEMP directory. Include the local guest voice bank when installed.
+- Run `npm run verify` for the full gate. For focused work, compile with `npm run build:server`. Test with `node --test --test-concurrency=2 tests/*.test.mjs` under a disposable TEMP directory. Include the local guest voice bank when installed.
 - Set GODOT to the Godot 4.4.1 console executable. Use isolated APPDATA and LOCALAPPDATA. Run `node tools/validate-godot-project.mjs` and the `computer`, `host-floor`, `drink-tray`, `stove` and `menu` scripts as `node tools/three/<name>-fixture.mjs`. Check logs for script errors even on exit code zero.
 - Exercise the in-world stove with the stove fixture. Run `node tools/three/pan-fixture.mjs --shared` for two cooks, six full burners, handoff and retained heat.
-- Launch via Play.cmd to pick up changes. Inspect a newly opened NPC shift. Keep the currently running session intact during profiling.
+- Use the [Windows playtest launchers](../WINDOWS_RELEASES.md) for the published game. `Play.cmd` creates a local source session. Keep the running world intact during profiling.

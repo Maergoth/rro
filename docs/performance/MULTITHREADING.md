@@ -1,6 +1,10 @@
 # Multithreading plan
 
-December 18, 2026. See the [December 20 server trials](DEC20-SOAK.md) for measured worker costs, mixed service, and the movement changes.
+Plan from December 18, 2026. Updated December 20 after the [server trials](DEC20-SOAK.md) and [street measurements](#street-loading-on-december-20).
+
+**Shipped in the December 20 playtest.** Movement can settle four times a second between world ticks. The host reuses static movement geometry and frequently prepared SQL. The client can prepare a returning driver's outfit alongside the district job. The world, payments and NPC simulation still run under one authority. Peak loop delay reached 60.29 ms in the final mixed-room trial, above the 40 ms target.
+
+**Benchmark only.** The [worker trial](DEC20-SOAK.md#worker-trial) compared synchronous encoding, asynchronous gzip, one to eight encoding workers and one to four workers with fixed room assignments. Each worker processed views already captured by the host. It did not run a full service or own a writable database. No worker pool is enabled for normal play.
 
 ## Goals and baseline
 
@@ -97,6 +101,19 @@ Three fresh headless runs of the 17-address district used a 3840 × 2160 layout.
 | Home frontage | 21.18 | 7.89 | 18.70 | 29.72 |
 
 In an authorized rendered check on the RTX 5090, the 19-address fixture ran at 3840 × 2160, Vulkan, Ultra RT, 2× MSAA, DLSS and a 240 fps cap. The first staged run reached 55.59 ms in driver setup and a 73.89 ms peak frame. The next build started the outfit alongside the street and read the vehicle’s paint from the private import arrays before GPU upload. Driver setup peaked at 5.55 ms and the longest rejoin frame took 24.85 ms. The 220-frame traffic sample after rejoining measured 5.99 ms at p99 and 16.32 ms maximum. Each build had one rendered run. GPU cache state and concurrent system activity can affect the difference.
+
+The [street fixture](../../tools/three/check-street-loading.gd) measured the following stages separately. The hidden preview used a 2 × 2 street viewport inside a 4K window. From the front door onward the visible street used the full 3840 × 2160 viewport.
+
+| Stage | First run peak frame, ms | Revised peak frame, ms | New pipelines in revised run |
+| --- | ---: | ---: | ---: |
+| Hidden home preview | 17.89 | 18.76 | 53 |
+| Front door, 12 frames | 9.77 | 6.81 | 0 |
+| Boarding, 16 frames | 7.96 | 7.30 | 29 |
+| Traffic after boarding, 220 frames | 9.00 | 8.17 | 4 |
+| Rejoin in car | 73.89 | 24.85 | 39 |
+| Traffic after rejoining, 220 frames | 21.29 | 16.32 | 49 |
+
+The pipeline counter totals new pipelines per stage. It cannot identify which individual material caused a compilation or establish that every outdoor material was activated. The live Internet test and a separate laptop comparison remain outside this sample.
 
 The [passenger timing test](../../tools/three/check-ride-timing.gd) replays the same drive at 60 fps. At the 105 ms update interval, buffering reduced average frame-to-frame speed variation from 0.106 to 0.070 m/s and the worst step under simulated loss from 0.397 to 0.275 m. An 80 ms interval reached 0.405 m in that loss fixture and raised combined JSON traffic from 4,964 to 6,468 bytes/s per car without loss. These estimates exclude HTTP and TLS. Keep the 105 ms interval and validate real network behavior before increasing traffic.
 

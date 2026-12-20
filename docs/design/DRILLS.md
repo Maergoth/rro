@@ -1,6 +1,6 @@
 # Station mechanics and acceptance fixtures
 
-These are build targets. Career binds each listed activity ID to its three existing phases and common timing check. Each case defines a proposed input, a state change and an observable test. Times use the service clock. Scores are local points out of 100 before S10 modifiers.
+These 47 cases describe design targets and proposed inputs. They preserve the earlier catalog, including Owner scenarios. The December 20 release uses seven working duties including [Bartender](BARTENDER.md), and owners work a regular duty. For the live controls and [88 working-duty IDs](../ACTIVITIES.md#activity-directory), follow the activity guide. Times below use the service clock. Scores are local points out of 100 before S10 modifiers.
 
 ## Manager
 

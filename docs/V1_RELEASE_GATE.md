@@ -1,10 +1,10 @@
 # V1 release gate
 
-**Baseline:** `1.0.0-alpha.2`
-**Protocol/database line:** clean `rro.v1` / schema 1  
-**Decision:** production-foundation source alpha and Linux native launch are verified; Windows binary 1.0 is not yet signed off
+**December 20, 2026 · `1.0.0-alpha.2` · `rro.v1`**
 
-This gate prevents “source exists” from being confused with “production game is shipped.” A row is **Pass** only when its evidence exists in the repository or an automated check. **Runtime required** means a platform-specific execution/export still needs evidence. **Production required** means a staffed operational capability is still missing.
+The [Windows playtest](https://github.com/Maergoth/rro/releases/tag/playtest-50592022433-1) passed its [package checks](https://github.com/Maergoth/rro/actions/runs/50592022433). It bundles two Godot runtimes. The separately exported native client and full two-machine acceptance session below remain distinct gates for version 1.0. The latest [Linux check](LINUX.md) in this workflow was headless CI.
+
+Use the [playtest checklist](POLISH.md#december-20-status) for open issues. [Release evidence](design/PLAYTEST-DEC20.md) covers the client and server, earned ranks, daily payouts, the Windows updater and the local performance trials. A pass in one row applies only to its stated scope.
 
 ## Current evidence
 
@@ -16,24 +16,24 @@ This gate prevents “source exists” from being confused with “production ga
 | V1 database | Pass (local alpha) | 30+ normalized tables, foreign keys, WAL, prepared statements, persistent character inventory/loadouts and audit events | Forward migrations, backups, restore drills, retention, corruption repair |
 | World seed | Pass | 6 countries, 13 regions, 650 addresses, 130 NPCs, tested 20% initial occupancy | Load-test regional subscriptions and contested placements before public launch |
 | Seasonal content | Pass | Pack manifest, dated event, active demand/resource modifiers, temporary furniture | Live schedule/rollback/entitlement tooling |
-| Shared shifts | Pass | Public discovery, employee/guest join, duty slots, NPC handoff, authoritative snapshot | Multi-machine concurrency, reconnect, prediction and large soak |
-| Role workload | Pass (breadth baseline) | 7 roles, 196 skills, 89 activities, four lanes, three phases per activity | Expert-authentic depth, more activity variants, balance and certification |
+| Shared shifts | Local pass | NPC coverage, recovery, shared dining by invitation and [mixed local rooms](performance/DEC20-SOAK.md) | Complete the manual handoff and the deferred Internet trial before raising limits |
+| Role workload | Catalog pass | Seven duties, 88 live activities, 16 challenge types. The 11 Owner rows serve design and compatibility purposes. | Rehearse across duties with real crews |
 | Task authority | Pass | Server validates claim, owner role, phase action, timing, score, idempotency and reward | Exploit/automation detection and binary protocol |
-| Failure/consequence | Pass (slice) | Risky choices, lateness, off-role penalty, spill, sanitation, patience, furniture wear/breakage and evidence review | Full food/ticket/ingredient/safety/maintenance propagation |
+| Failure and recovery | Local pass | Late or partial orders, returned drinks, recooks, sanitation, spills and guest feedback | Test service interruptions and human handoffs across machines |
 | Guest rivalry | Pass (targeted slice) | Visiting local rivals spend earned cash to choose a live party task, one of five difficulty dimensions and three intensities; telegraphing, cooldown/caps, counterplay and upside are server-owned | Consent tiers, moderation, matchmaking, collusion controls and competition balance |
-| Character creation | Pass | Five points above five base stats, one starting skill, optional gear, outfit colors | Production avatar breadth, animation, accessibility and persistence QA |
-| Skill trees | Pass (data/runtime) | 28 nodes per base role, prerequisites, cost, unlock endpoint | Skill-effect integration, loadouts, respec economy and subclasses |
-| Role equipment | Pass (slice) | 80 entries across six shop items, 39 shared supplies, 28 purple set pieces and seven orange items. Two-piece effects and standalone bonuses apply to matching work across duties. | Check all outfit combinations for clipping, tune effects and test long-term upkeep. |
-| Furniture economy | Pass (slice) | 229 inventory definitions with non-linear price/stat tradeoffs; live rating, happiness, workload, role/task, revenue/upkeep, wear, broken-state and owner repair effects | Balance/telemetry, utilities, placement storage, maintenance staffing and isometric integration |
-| Modular layout | Pass (slice) | 24×16 cells, surfaces, room tags, walls/openings, objects, drag, 4 rotations with rotating artwork, collision, sale, add-on and repair | Utilities, code/clearance, undo, collaboration, nav/flow heatmap |
-| Modular art | Source pass, integration pending | 229 overhead textures and 45 icons resolved in headless Godot. All 3,668 game PNGs pass the [asset checks](../README.md#maintain-the-artwork). | Complete the isometric, layered wardrobe, graphics and export checks in the [implementation plan](IMPLEMENTATION_PLAN.md). |
+| Character creation | Local pass | Signup needs no character name. The creator assigns five stat points and one starter rank. The first vehicle, home and personal purchases follow in the world. | Check accessibility and interrupted setup on supported hardware |
+| Skill trees | Pass | [One character can reach 624](../tests/starter-ranks.test.mjs) by learning three ranks in each of 196 passive and 12 active skills across 28 trees. Reopening an upgraded save does not replay the milestone credit. | Recheck existing characters whenever the catalog changes |
+| Role equipment | Catalog pass | 85 loaded entries across personal, shared and reward gear | Check attachment fit, permissions and role changes |
+| Furniture economy | Catalog pass | 253 loaded furniture definitions, separate home construction charges and storage | Check turnover, financing and move-out with a staffed economy |
+| Modular layout | Local pass | Restaurant layouts and multi-floor home building, doors, finishes, collision, costs, half-grid home placement and access controls | Rehearse concurrent edits on client machines |
+| Modular art | Source and selected runtime checks | 229 original overhead textures and 45 icons, plus 3D models and selected rendered views | Finish the outdoor material check in [Polish](POLISH.md) and run visual acceptance across supported devices |
 | Godot parse/type quality | Pass | Godot 4 engine-model GDScript analyzer reports 0 errors and 0 warnings | Keep as CI gate; CI also imports with a real editor |
-| Godot native execution | Pass (Linux headless) | Godot 4.4.1 imported all assets, registered the inventory UI and launched the main scene with exit code 0 | Complete graphical/two-client acceptance on target Windows hardware |
-| Windows client export | Runtime required | Tagged workflow installs Godot/templates and exports preset | Produce, hash and launch real EXE on Windows; no source-only substitution |
-| Windows server controller | Source pass / runtime required | Hidden start, health, graceful loopback-token stop, exact-PID fallback | Execute start/stop/delete/restart tests on supported Windows versions |
-| Standalone server artifact | Pass after release | Pinned Node 24.14.0 PE runtime with SHA-512 verification, app/data/config/control, separate ZIP | Windows runtime smoke and malware/signature pipeline |
-| Separate distribution | Pass | Server, GitHub source, planning and client runtime/source artifacts have distinct names/manifests | Preserve separation in CI publishing |
-| Automated server tests | Pass | 33 content, furniture, inventory, layout, live simulation, rivalry, persistence and HTTP/WebSocket tests | Add chaos, persistence upgrade, security, load, property and replay tests |
+| Godot execution | Pass within test scope | [Windows and Ubuntu CI](https://github.com/Maergoth/rro/actions/runs/50592022371) ran headless imports. Windows rendered checks included a 4K street run and targeted client captures. | Verify the full two-client scenario on target hardware |
+| Windows playtest packages | Published | Both self-updating apps, update script, two Windows archives and compatibility scripts. The extracted server passed health and control checks. Both client runtimes reached the title screen headlessly. | Fix the [retention gap after server startup](POLISH.md#launchers-sign-in-and-release-communication) and exercise the launcher UI across supported Windows versions |
+| Versioned native export | Separate gate | [Export workflow](../.github/workflows/release.yml) and [Linux guide](LINUX.md) | Verify the exact exported files and complete the native acceptance session |
+| Automated tests | Pass at `b825853` | 1,186 local passes and one optional skip. The installed voice bank was checked separately. | Repeat after fixes and retain the regression cases |
+| Daily service bonus | Partial | [Daily pool and share math](design/PLAYTEST-DEC20.md#daily-service-bonus) | Account for positions left vacant with NPC relief disabled |
+| Responsiveness | Partial | [Local mixed-room trial](performance/DEC20-SOAK.md) peaked at 60.29 ms and exceeded 40 ms in five of 15 ten-second windows | Trace outliers and leave remote capacity unclaimed |
 | Accessibility | Production required | Non-color cues and data-driven input concept only | Requirements, remapping, screen reader, timing alternatives, disabled-player tests |
 | Localization | Production required | Strings are not yet fully externalized | Localization architecture, fonts, RTL, terminology and functional QA |
 | Security/trust | Production required | Local authority and rate/body limits exist | Threat model, MFA, signing, moderation, anti-cheat, pen test, privacy/compliance |
@@ -42,22 +42,23 @@ This gate prevents “source exists” from being confused with “production ga
 
 ## Automated command gate
 
-The following must pass from a clean dependency install:
+Run the automated checks from a clean dependency install.
 
 ```bash
 npm ci
 npm run verify
 ```
 
-`verify` performs:
+The command checks the project in four stages.
 
-1. production-data validation, including exact world occupancy, 229 furniture items and the 4× clock;
-2. full GDScript parse/type diagnostics with zero errors/warnings plus explicit furniture/item artwork coverage;
-3. strict TypeScript type checking;
-4. deterministic content generation and server compilation;
-5. 33 Node tests for content, furniture effects/wear/repair, persistent role equipment, building, role work, targeted rivalry, HTTP auth, and WebSockets.
+1. [Validate the data files](../tools/validate-data.mjs), including 20% initial occupancy and the 4× clock. This step reads 234 furniture definitions from core, production and the summer pack. The [runtime catalog](ARCHITECTURE.md) loads 253 across all enabled packs.
+2. Require zero GDScript errors and warnings. Check artwork, icons, 3D assets and the generated catalogs.
+3. Generate data, art records and the V2 backlog, stage models and compile the server with strict TypeScript checks.
+4. Run the Node tests for content, service, purchases, progression, housing, travel, identity, receipts, persistence and multiplayer.
 
-The release build additionally requires:
+For changes to the [offline economy planner](economy.html), run `node tools/playtest/economy.mjs --check` after the build. This separately checks that the page matches the server rules and exercises the forecast.
+
+The [Windows playtest workflow](../.github/workflows/playtest-windows.yml) runs on matching changes to `master`. It imports and tests the packaged runtimes before publishing. The separate versioned export check uses the following commands.
 
 ```bash
 npm run smoke:server
@@ -70,26 +71,26 @@ The release tool will not create a runtime-named client ZIP if the EXE is absent
 
 ## Native acceptance session
 
-Before promoting alpha to beta, record one complete test with at least two client processes:
+Before promoting alpha to beta, record a complete session with two clients on separate machines. Use an isolated test world.
 
-1. start and stop the standalone server through the Windows control UI;
-2. create two accounts and verify persistent relogin;
-3. select a country and region and compare restaurant stats/resources;
-4. apply to a restaurant;
-5. join the same live shift in two roles and observe NPC handoffs;
-6. move, collide with equipment, claim owned work, and complete all three phases;
-7. deliberately perform a risky route/process choice and recover the resulting incident;
-8. leave/rejoin without duplicating rewards or claims;
-9. visit a local rival as a guest, target a visible party task, choose its difficulty dimension/intensity, and verify telegraphing, counterplay, caps, rewards and review evidence;
-10. buy, equip, unequip and use role inventory; restart and confirm the persistent loadout and quantities;
-11. found a restaurant, paint/zone, wall, door, place mixed furniture, verify rating/workload/economy changes, advance wear, repair, drag, rotate, sell and expand;
-12. close client and server, restart, and verify the same account/world/layout/inventory;
-13. stop gracefully and immediately rename/delete the extracted old folder.
+1. Start and stop the standalone server through the Windows control panel. Start it again.
+2. Create two accounts, complete character creation and verify both can log back in.
+3. Select a country and region. Compare restaurant statistics and resources.
+4. Apply to a restaurant.
+5. Join the same shift in two roles and watch NPC handoffs.
+6. Move around equipment, check collisions, claim a task and complete all three phases.
+7. Miss a service step, recover the item or request a recook. Verify the guest pays once.
+8. Disconnect and rejoin. Check that claims and rewards appear only once.
+9. Visit a local rival as a guest. Target a visible party task, choose a difficulty dimension and intensity, and verify the warning, response options, caps, rewards and review.
+10. Buy, equip, unequip and use role items. Restart and confirm the saved loadout and quantities.
+11. Found a restaurant. Paint zones, build walls and doors, and place different pieces of furniture. Check the effects on rating, workload and costs. Advance wear, repair, drag, rotate, sell and expand.
+12. Restart both clients and the server. Check that accounts, world, layout and inventory persist.
+13. Stop the server gracefully. Retain the test world and verify that the next update preserves the save and retires the inactive build.
 
 ## Promotion policy
 
-- **V1 source alpha:** current `alpha.2` baseline when `npm run verify` and the recorded headless Godot import/launch pass.
-- **V1 native alpha:** requires a real exported client and the native acceptance session.
-- **V1 beta:** requires migrations/backups, reconnect, utility/inventory depth, accessibility pass, multi-client soak and external restaurant-role tests.
-- **V1 production 1.0:** requires signing/updating, security and privacy review, full licenses/SBOM, crash/support/observability, platform certification and resolved launch blockers.
-- **V2:** the team-scale AAA program in `docs/V2_AAA_ROADMAP.md`; it is not a label applied to unfinished V1 work.
+- The **V1 source alpha** gate requires `npm run verify` and a recorded headless Godot import and launch.
+- **V1 native alpha** adds a real exported client and the native acceptance session.
+- **V1 beta** adds migrations, backups, reconnect, utility and inventory checks, accessibility review, a multi-client soak and restaurant tests with external players.
+- **V1 production 1.0** requires signing and updates, security and privacy review, licenses and a software bill of materials, crash reporting, player support, monitoring, platform certification and resolution of launch blockers.
+- The [V2 roadmap](V2_AAA_ROADMAP.md) tracks a separate development program. Open V1 requirements stay on this page.

@@ -17,7 +17,7 @@
 
 [Salty Señorita’s staff manual, page 146](https://eservices.scottsdaleaz.gov/bldgresources/EDM/Viewer?docId=11729263&docName=Staff+Training+Manual+%282808928-v1%29&fileExt=pdf#page=146) allows 8 minutes for appetizers and 15 for entrées from ordering. [Margaritaville’s operating guide, page 25](https://s3.amazonaws.com/busites_www/resourceville/1-brand/52-resourceville/220318_three_meal_f_b_operational_brand_guidelines_final_89__1678312315.pdf#page=25) sets a 7–12 minute appetizer window and 15 minutes for entrées. It calls for a manager visit if starters pass 12 minutes or mains will pass 18. These are house standards. The following curve is our game rule.
 
-A course gets a single clock from acceptance to table delivery. Serve the grilled tomato starter within 8 real minutes. The onion steak gets its own 15 minutes starting when the starter reaches the table. A single main or an additional steak gets 15 minutes from acceptance. Serve earlier when ready. The team can work other tables in between. A pan still burns on its own clock and a finished plate can cool.
+The [course clock](../../apps/server/src/meal-delivery.ts) starts when the kitchen receives the order. The grilled tomato starter has eight minutes and the main has fifteen. The main’s clock can start later when taken separately. On a paired order, use the actual fire time for the second course. A pan can burn and a plate can cool independently of this deadline.
 
 **Wait loss**. Let T be the course target, G the greater of 60 seconds or 10% of T and D the elapsed time beyond T + G. Up to and including that boundary the wait costs nothing. On the current menu, divide D by T − G to get the fraction of the gradual rise completed. Square that fraction and multiply by 12. Beyond twice T add 14 points to 12 for each further 10% of T, continuously. Use the base menu price multiplier below. Round up once and cap at 40. The [implementation](../../apps/server/src/meal-delivery.ts) also preserves a gradual rise for short custom targets.
 
@@ -32,6 +32,8 @@ A course gets a single clock from acceptance to table delivery. Serve the grille
 | 33:00 | 40 | Maximum loss |
 
 Each delivery uses the greater of its wait deduction and its ordinary execution loss. A remake charges only the increase in the cumulative wait penalty. Preparation, searing, inspection and running the tray cannot each issue a complaint for the same delay. Pan technique, lamp exposure, paid challenges and the separate 120-second response clock for an extra order still matter. No course expires just because it missed its target.
+
+**Partial service.** The first saved handoff starts a separate 60-second window for the rest of the round. The [split check](../../apps/server/src/service-pass.ts) follows the table across runners and stations. Exactly one minute is allowed. More than a minute costs four service points once. [Boundary tests](../../tests/floor-access.test.mjs) cover 59,999, 60,000 and 60,001 ms, including retries. At the pass, [Recook](../ACTIVITIES.md#follow-an-order-to-the-pass) replaces the affected seat’s plate without selling it again.
 
 ## Alpha tuning to test
 

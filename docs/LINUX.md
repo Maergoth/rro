@@ -1,5 +1,7 @@
 # Rush & Revenue Online on Linux
 
+The [December 20 playtest](https://github.com/Maergoth/rro/releases/tag/playtest-50592022433-1) published Windows client and server packages only. Linux passed the code checks and headless editor import. To try that revision on Linux, use a source checkout of `b825853` and the steps under [Building from source](#building-from-source). The archive instructions apply to a release with the Linux archive attached.
+
 The x86-64 archive includes Godot 4.4.1, the game pack, Node 24.14.0, ws and the local world. Use a desktop with a working Vulkan or OpenGL driver. Extract the entire folder onto an executable filesystem. Run the launcher so the world starts with the game.
 
 ```sh
@@ -11,7 +13,7 @@ cd RushRevenue
 
 The first launch uses Vulkan Forward+. Use `./Play.sh --gl` for OpenGL compatibility or `./Play.sh --vulkan` to force Vulkan. The launcher reads the saved graphics choice on later launches. If Vulkan exits with a startup error before the client starts, the launcher tries OpenGL once. You can always force OpenGL manually. This build omits RTX, DLSS and frame generation.
 
-The local server listens on loopback. Opening the launcher again joins another seat on the same machine. For a remote world, place a `world.cfg` containing the server origin beside the launcher.
+The local server listens on loopback. Opening the launcher again joins another seat on the same machine. For a remote world, place a `world.cfg` beside the launcher with just the HTTPS origin from [the world directory](https://github.com/Maergoth/rro/blob/master/config/public-world.json). A remote login uses the host's accounts and saves. Remove `world.cfg` to resume local play.
 
 ## Saves and logs
 
@@ -25,7 +27,7 @@ The game honors `XDG_DATA_HOME` and `XDG_STATE_HOME`. Close all game windows bef
 
 ## Building from source
 
-Windows and Linux share the same Godot project, gameplay scripts, assets, server and database migrations. A version tag triggers the normal Windows release, followed by an Ubuntu job that builds, verifies and adds the Linux archive and checksum to that release. If the Linux job fails, the Windows download remains available. Retry just the failed job. When upgrading Godot or the bundled Node runtime, refresh the pinned archive hashes in `tools/three/pack-linux.py`.
+Windows and Linux share the same Godot project, gameplay scripts, assets, server and database migrations. The [version-tag workflow](../.github/workflows/release.yml) requires a `v<package version>` tag on a commit reachable from `master`. It runs a Windows export followed by an Ubuntu job that builds, verifies and adds the Linux archive and checksum to that release. If the Linux job fails, the Windows download remains available. Retry just the failed job. The [Windows playtest channel](WINDOWS_RELEASES.md) has its own workflow. When upgrading Godot or the bundled Node runtime, refresh the pinned archive hashes in `tools/three/pack-linux.py`.
 
 Run `npm ci` with Node 24 or newer in the repository. Set `GODOT` to the Godot 4.4.1 stable editor executable. To run the checkout use `sh Play.sh`. To build the archive with Python 3.11 or newer, use the following command.
 
@@ -40,7 +42,7 @@ The first build caches official Godot templates and Node in `run/linux-build`. T
 From the source directory on Linux, run the following command with the path to your extracted folder.
 
 ```sh
-sh tools/three/check-linux.sh /path/to/RushRevenue --graphics
+sh tools/three/check-linux.sh /path/to/RushRevenue
 ```
 
-This uses a disposable profile, checks character creation against the bundled server and SQLite database, forces a Vulkan startup failure to exercise the OpenGL retry, and uses the title screen’s Options menu to restart from Vulkan into OpenGL. Omit `--graphics` on a headless machine. The script prints the location of the temporary save and logs.
+This uses a disposable profile, checks character creation against the bundled server and SQLite database, and simulates Vulkan startup failure to exercise the OpenGL retry. The script prints the location of the temporary save and logs. Only append `--graphics` for a requested rendered test. That path also uses the title screen’s Options menu to restart from Vulkan into OpenGL.

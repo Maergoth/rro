@@ -1,6 +1,6 @@
 # Gameplay review and implementation queue
 
-Updated December 17, 2026. Start at the [shift handoff](SHIFT_HANDOFF.md) for venue details, office controls and verification commands. This file links the cross-system decisions and sets the next order of work. The three focused reviews contain the station-level findings and acceptance cases.
+Updated December 20, 2026. The [playtest checklist](../POLISH.md#december-20-status) records what shipped and the remaining findings. The [release report](PLAYTEST-DEC20.md) gives reproduction details. Start at the [shift handoff](SHIFT_HANDOFF.md) for venue details, office controls and verification commands.
 
 - [Front of house](FOH_AUDIT.md) covers host charts, escort, menu placement, spoken orders, notes, POS, checkbacks, handoffs and split checks.
 - [Back of house](BOH_AUDIT.md) covers receiving, storage, prep, cooking, holding, bar equipment, dish flow, hygiene and waste.
@@ -34,7 +34,15 @@ Updated December 17, 2026. Start at the [shift handoff](SHIFT_HANDOFF.md) for ve
 - The [dinner replays](../performance/SERVICE-CAPACITY.md) trace an authenticated guest and NPC coworkers in two large venues through payment. They exposed a bartender who could be assigned to a waiting visitor while still targeting the well.
 - The [front-of-house audit](FOH_AUDIT.md) records the early split, partial handoff and seated practice changes.
 
+## December 20 review
+
+The [release report](PLAYTEST-DEC20.md) links the tests for the 624-rank progression system, meal bonuses, service handoffs, moving, phone privacy and multiplayer stakes. The Chesapeake replay in [service capacity](../performance/SERVICE-CAPACITY.md) now completes all 45 well drinks. The [mixed-room trial](../performance/DEC20-SOAK.md) cut 99th-percentile movement receipt time from 1,068 to 345 ms. Five of 15 measurement windows still crossed the 40 ms stall threshold.
+
+Review the [open items](../POLISH.md#december-20-status) before reporting completion. The server cleanup check skipped folders containing normal logs. The service payout still includes empty positions when NPC coverage is off. The outdoor measurements cover a route, with individual material checks outstanding. Keep the Internet trial deferred.
+
 ## Further rehearsal work
+
+These are separate acceptance scenarios. Automated component checks cover portions of them. They still need an end-to-end rehearsal before sign-off.
 
 1. **Repeat the dinner rush with a disconnected runner.** Compare held, served and missing orders through payment and refunds. Include cross-section relief and a handoff after a disconnect. Keep player discretion and the existing physical trips.
 2. **Connect the remaining business decisions.** Keep one shared player wallet and a distinct treasury for each business. Give late tip credits and hardship restrictions a visible reason in the existing account history. Preserve private staff access, owner-only tools, revocation and wage locks.
@@ -50,6 +58,6 @@ Updated December 17, 2026. Start at the [shift handoff](SHIFT_HANDOFF.md) for ve
 | Feedback and training | Keep detailed results in the existing report. Sit at an empty dining table to train. Run the three well drills and then rehearse pickup, guest delivery and closing with **Run a table**. Verify that standing frees the seat. |
 | [Display](../../apps/client-godot/scripts/video_settings.gd) and performance | Measure a fixed view before testing upscaling. Compare application frame intervals against perceived smoothness separately. FSR2 and supported Streamline DLSS paths have different capabilities. Frame generation requires an available supported backend. Check restart and fallback on the installed build. The paired measurements used no frame generation. |
 
-The last full automated run passed 889 server tests. The isolated Godot career walkthrough reached all 17 training activities, including beer and wine, mixed drinks and frozen drinks. The Godot analyzer checked 157 scripts. Run these checks again when changing the service chain.
+The earlier isolated Godot walkthrough reached 17 training activities, including beer and wine, mixed drinks and frozen drinks. For current counts use the [release evidence](PLAYTEST-DEC20.md#release-and-scope). Rerun the relevant checks when changing the service chain.
 
 Keep player progress out of synthetic runs. Update the relevant review when a gap closes, with a failing case, fix, and measured outcome where available.

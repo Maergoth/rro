@@ -1,6 +1,6 @@
 # Rush & Revenue Online: Production Audit and Roadmap
 
-> **Historical audit.** The August counts and order below describe the recovery snapshot. For the December sprite delivery and revised implementation order, start with the [current handoff](../README.md#coding-agent-handoff).
+> **Historical audit.** The counts and sequencing below describe the August recovery snapshot. For current play, check the [December 20 results](design/PLAYTEST-DEC20.md), [open findings](POLISH.md#december-20-status) and [V1 gate](V1_RELEASE_GATE.md).
 
 **Audit date:** 2026-08-02
 

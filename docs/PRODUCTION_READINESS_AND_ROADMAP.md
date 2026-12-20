@@ -1,5 +1,7 @@
 # Production readiness assessment and roadmap index
 
+> **Historical assessment, August 1.** For December 20 use the [playtest checklist](POLISH.md), [published results](design/PLAYTEST-DEC20.md) and [V1 release gate](V1_RELEASE_GATE.md). The Windows playtest shipped with two launchers. The assessment below records the original production requirements and priorities.
+
 **Assessment baseline:** `1.0.0-alpha.2`
 **Protocol:** clean `rro.v1`  
 **Assessment date:** 2026-08-01
@@ -7,7 +9,7 @@
 
 This file replaces the pre-migration assessment. The React/browser prototype described by older revisions has been retired to the unshipped `legacy/` audit tree. The production gameplay line is now Godot plus an authoritative TypeScript server.
 
-Use the following documents as the current planning set:
+The following table lists the documents used for this assessment.
 
 | Document | Authority |
 |---|---|

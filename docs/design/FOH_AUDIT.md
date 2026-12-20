@@ -4,13 +4,13 @@ Scope includes the host stand, table conversation, notes, POS, handoff, service,
 
 ## Walkthrough for the next playtest
 
-1. **Host.** At Harbor Light Grill, try a small party and then a party needing joined tables. Click a table on the chart. Click again to cycle overlapping groups and confirm the group from the list. Walk the party over. Compare placing menus at each occupied place setting with piling them up before anyone sits. Return to the stand and compare assignment with greeting status.
-2. **Server without a tablet.** Greet, wait for menus to come down, then take an order. The portrait reaction describes the earlier greeting. Asking for a repeat costs 2 satisfaction. For alcohol, check the party's IDs before taking notes. Open notes with N, record seats and modifiers, go to the POS, select the table and send the order. Compare the charge with the spoken request. A mistaken drink selection currently prompts a correction and bills the intended drink.
+1. **Host.** At Harbor Light Grill, try a small party and then a party needing joined tables. Click a table on the chart. Click again to cycle overlapping groups and confirm the group from the list. Walk the party over. Compare placing menus at each occupied place setting with piling them up before anyone sits. Return to the stand and check section colors and **Empty**, **Sat** and **Blocked**. An NPC must skip a blocked table. A human can choose to seat it.
+2. **Server without a tablet.** Greet, take an immediate drink order and compare a menu-curious party that needs more time. The portrait reaction describes the earlier greeting. Asking for a repeat costs 2 satisfaction. For alcohol, check the party's IDs before taking notes. Open notes with N, record seats and modifiers, go to the POS, select the table and send the order. Compare the charge with the spoken request. A mistaken drink selection currently prompts a correction and bills the intended drink.
 3. **Server with a tablet.** Repeat at a venue with active handheld service. Try interrupting an order and returning to it. The interrupted order costs 4 satisfaction. The greeter keeps the table tip even if another employee runs the tray.
 4. **Second round.** Have an NPC start a table. During the meal, select it on the POS and open Bar round. Choose a seat, check ID for alcohol and send. Confirm the seat shows its pending drink and the receipt reflects the order. A second order at that seat must wait for delivery. Test an underage seat, the two-drink limit, a frozen nonalcoholic alternative and a depleted ingredient. After service, verify one charge and the original order time.
-5. **Bartender.** Compare a single pour, a multi-ingredient drink and a frozen drink. Release too early, then overpour a spirit. Inspect the rejected measure before using Redo. Keep a valid mix, check the four pickup positions, collect from the opposite side and deliver. Try a second employee taking over after a released claim. Confirm restocking consumes reserve and a rejected attempt consumes only time.
+5. **Bartender.** Compare a single pour, a multi-ingredient drink and a frozen drink. Release too early, then overpour a spirit. Inspect the rejected measure before using Redo. Fill all eight pickup positions. Select four glasses from the runner’s side, deliver and return for the rest. Check the paper before and after the last pickup. Try a second employee taking over after a released claim. Confirm restocking consumes reserve and a rejected attempt consumes only time.
 6. **Close.** Print, discount and recheck the amount. Order an extra drink on a still-open check, then verify that the old printout needs replacing. When the guests request a split, move the boundary across the seat with the extra drink. Its charge should move to the other check. Complete payment and confirm the bar tab is unavailable. Compare the paid total, discount and individual additions against the receipt.
-7. **Training.** Run all three bar drills from Bartender or Manager practice. Fail a blend, redo it, pass and leave. Check that the exercise changed no live ticket, reserve, check or guest. The threshold is 85 points. Rested XP is awarded at most once per shift and the bank caps at 1,000.
+7. **Training.** At an empty dining table, sit with **E** and open training with **T**. Run all three bar drills from Bartender or Manager practice. Fail a blend, redo it, pass and close the drill. Stand with **E**. Confirm the table opens for seating. Check that the exercise changed no live ticket, reserve, check or guest. The threshold is 85 points. Rested XP is awarded at most once per shift and the bank caps at 1,000.
 
 ## Fixes in this pass
 
@@ -27,16 +27,16 @@ Scope includes the host stand, table conversation, notes, POS, handoff, service,
 
 - [A requested split](../../tests/bar-pos.test.mjs) starts at greeting. Its seat boundaries persist through close. Discounts and voids recompute the displayed amounts.
 - [Shortage handling](../../tests/bar-service.test.mjs) keeps the original guest, price and clock. If stock arrives before a substitution, the original order stands. [Shared tables](../../tests/dining-visit.test.mjs) refund only the affected seat.
-- [Handoff checks](../../tools/three/check-service-actions.gd) project actual seat locations from eight directions. [Partial delivery](../../tests/floor-access.test.mjs) tests both sides of the one-minute grace period, interruptions and duplicate clicks.
+- [Handoff checks](../../tools/three/check-service-actions.gd) project a root beer order from eight angles around a booth joined to a two-top. The same test checks the disappearing cut guide and interrupted handwashing. [Partial delivery](../../tests/floor-access.test.mjs) tests both sides of the one-minute grace period, interruptions and duplicate clicks.
 - Seated training includes a pickup, seat delivery and closing sequence. The three well drills still run independently of the physical tray exercise.
 
-## Prioritized gaps
+## Follow-up ideas outside the December 20 checklist
 
 | Priority | Observation | Implementation and acceptance test |
 | --- | --- | --- |
-| 1 | A drink entered incorrectly is automatically corrected. The typed destination can still be wrong. These mistakes have different consequences. | Show the correction and let the server fix the line before sending. In `order_pad.gd` keep the speaker's requested line and the server's draft separate. Test correction, cancellation, a wrong table and notes re-entry without revealing the right table in the conversation. |
+| 1 | A drink entered incorrectly is automatically corrected. A worker can select the wrong destination. These mistakes have different consequences. | Show the correction and let the server fix the line before sending. In `order_pad.gd` keep the speaker's requested line and the server's draft separate. Test correction, cancellation, a wrong table and notes re-entry without revealing the right table in the conversation. |
 | 2 | A two-bite visit infers the need for spare utensils from the actual meal. The extra supplies and side water have no persistent table props. | Track napkin use and dropped cutlery per place setting before introducing more requests. Show a side glass without replacing the original drink. Check clearing, a returning guest and a table with no needs. |
-| 2 | The host practice exercise does not rehearse the full escort and placement sequence. Bar drills start at the well and omit the POS and runner. | Add one isolated visit to `practice.ts` and `practice.gd` that reuses live interaction controls. Exercise a host escort, server with notes, ID check, frozen drink, pickup and correct seat. Show one actionable reason after a failed step. |
+| 2 | The host practice exercise does not rehearse the full escort and placement sequence. Mixing and tray practice are individual exercises. A full run from the POS to the guest would connect them. | Add one isolated visit to `practice.ts` and `practice.gd` that reuses live interaction controls. Exercise a host escort, server with notes, ID check, frozen drink, pickup and correct seat. Show one actionable reason after a failed step. |
 | 2 | A crowded chart remains difficult at small resolutions. The live host escort chart and stand use different drawing paths. | Share geometry and hit testing between `host_escort.gd` and `host_floor.gd`. Test the 256-seat venue at 1280×720 with keyboard and mouse. Add pan or focused zoom only if labels still overlap. |
 | 3 | Restocking moves measured stock through a button. Ice and garnish have no separate inventory. Patrons can sit at modular counter seats. | Start with a physical bottle pickup from the reserve rack. Test interruption, dropped bottles and nearby staff. Plan direct bar tabs and tips separately before changing payroll. |
 
@@ -54,6 +54,7 @@ node --test --test-concurrency=2 tests/served-meals.test.mjs tests/restaurant-se
 node tools/validate-godot-project.mjs
 & $env:GODOT --headless --path apps/client-godot --script ../../tools/three/check-bar-work.gd
 & $env:GODOT --headless --path apps/client-godot --script ../../tools/three/check-order-entry.gd
+& $env:GODOT --headless --path apps/client-godot --script ../../tools/three/check-service-actions.gd
 node tools/three/host-floor-fixture.mjs
 node tools/three/stove-fixture.mjs --host
 ```
