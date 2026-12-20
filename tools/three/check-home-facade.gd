@@ -12,6 +12,8 @@ class Inside extends Control:
 	var yaw:=0.
 	var pitch:=0.
 	var street_sight=self
+	var conditions:Dictionary
+	func outdoor_light(service:Dictionary) -> void:conditions=service
 	func can_see(_camera,_size,_height)->bool:return false
 	func _ready() -> void:
 		add_child(room)
@@ -35,6 +37,7 @@ func enter_and_leave(interrupt:bool) -> void:
 	var pipelines:=Loading.pipeline_count()
 	await bridge.received(true,data,200)
 	var b:=bridge.street
+	check(is_same(view.conditions,b.sky_conditions),"The home receives the current street lighting on arrival")
 	print("Parked preview %.2f ms, %d new pipelines"%[(Time.get_ticks_usec()-start)*.001,Loading.pipeline_count()-pipelines])
 	var peak:=0.
 	for frame in 180:

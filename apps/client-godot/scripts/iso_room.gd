@@ -468,6 +468,9 @@ func floor_base() -> Mesh:
 	box.material=mat
 	return box
 
+func surface_finishes(layout:Dictionary,venue:Dictionary) -> Dictionary:
+	return preload("res://scripts/venue_finishes.gd").materials(layout,venue)
+
 func stage(layout: Dictionary,venue:Dictionary={}) -> void:
 	if layout.is_empty():return
 	# Only compact socket packets reuse this exact array. A full replacement,
@@ -500,7 +503,7 @@ func stage(layout: Dictionary,venue:Dictionary={}) -> void:
 	dressing.add_child(base)
 	base.position=Vector3(focus.x,-.119,focus.z)
 	var panels=preload("res://scripts/wall_tiles.gd").new() if playable else null
-	var finishes_for_room:=preload("res://scripts/venue_finishes.gd").materials(layout,venue)
+	var finishes_for_room:=surface_finishes(layout,venue)
 	place_walls(finishes_for_room.walls,layout.restroom if layout.get("restroom") else {},panels)
 	for zone in layout.get("rooms",[]):
 		var plaque:=Node3D.new()

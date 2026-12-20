@@ -273,7 +273,8 @@ func use() -> void:
 			var cell:=Vector2i(floori(current.point.x*2.),floori(current.point.z*2.))
 			for tile in builder.draft.plan.cells:
 				if tile.x==cell.x and tile.y==cell.y:
-					builder.say("Bare slab   ·   Open Build and choose Floors to finish it." if tile.get("unfinished",false) else str(tile.surfaceId).replace("-"," ").capitalize())
+					var surface:="Bare slab" if builder.draft.level else "Bare earth"
+					builder.say(surface+"   ·   Build → Floors to finish it." if tile.get("unfinished",false) else str(tile.surfaceId).replace("-"," ").capitalize())
 					break
 		"wall":builder.say(str(current.style).replace("-"," ").capitalize())
 	if builder.looking:builder.aim()

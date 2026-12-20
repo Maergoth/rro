@@ -3,7 +3,13 @@ extends "res://scripts/finish_catalog.gd"
 ## owns a single mesh per combination of geometry/finish, including batches.
 const OPENINGS:=["solid","door","service-door","window","arch"]
 const PATTERNS:=["plaster","plank","chevron","parquet","checker","star","scallop","penny",
-	"marble","chip","glaze","weave","brick","flutes","bead","stripe","trellis"]
+	"marble","chip","glaze","weave","brick","flutes","bead","stripe","trellis","soil","slab"]
+# Presentation only. These finishes never enter the catalog, pricing or saves.
+const SHELL:={
+	"site-earth":["pattern-cement","soil","765038","b48b59","54392b"],
+	"site-slab":["pattern-cement","slab","858583","aba99f","656364"],
+	"site-plaster":["painted-plaster","plaster","aaa9a6","cecac4","777a7d"]
+}
 const MAPS:={"plank":"timber","chevron":"timber","parquet":"timber","flutes":"timber","bead":"timber",
 	"weave":"woven","brick":"clay","glaze":"glazed","penny":"glazed","marble":"glazed","chip":"glazed"}
 const WALL_LABELS:={"plaster":"Painted plaster","glaze":"Glazed tile","brick":"Brick","flutes":"Fluted wood",
@@ -25,7 +31,7 @@ static func wall_label(id:String) -> String:
 	return WALL_LABELS.get(STYLES[id][1],"")
 
 static func _palette(material:ShaderMaterial,id:String) -> void:
-	var info:Array=STYLES[id]
+	var info:Array=STYLES[id] if STYLES.has(id) else SHELL[id]
 	material.set_shader_parameter("motif",PATTERNS.find(info[1]))
 	material.set_shader_parameter("base_tint",Color(info[2]))
 	material.set_shader_parameter("second_tint",Color(info[3]))
@@ -54,6 +60,11 @@ func register(ids:Dictionary,index:Dictionary) -> void:
 				_alias(ids,index,id,"wall-"+id+"-"+opening,"wall-"+base+"-"+opening)
 		else:
 			_alias(ids,index,id,id,base)
+
+func register_shell(ids:Dictionary,index:Dictionary) -> void:
+	for opening:String in ["solid","window","door"]:
+		_alias(ids,index,"site-plaster","wall-site-plaster-"+opening,"wall-painted-plaster-"+opening)
+	for id:String in ["site-earth","site-slab"]:_alias(ids,index,id,id,SHELL[id][0])
 
 func _alias(ids:Dictionary,index:Dictionary,id:String,label:String,source:String) -> void:
 	if not ids.has(source):return
@@ -96,17 +107,21 @@ func _material(library,id:String) -> ShaderMaterial:
 	paint.resource_name="Finish-"+id
 	paint.shader=_shader
 	_palette(paint,id)
-	paint.set_shader_parameter("wall",WALLS.has(id))
-	var detail:String=MAPS.get(STYLES[id][1],"plaster")
-	paint.set_shader_parameter("polish",.46 if detail=="glazed" else .74)
+	paint.set_shader_parameter("wall",WALLS.has(id) or id=="site-plaster")
+	var detail:=_detail(id)
+	paint.set_shader_parameter("polish",.96 if SHELL.has(id) else .46 if detail=="glazed" else .74)
 	_bind(paint,detail,library.relief)
 	_paint[id]=paint
 	return paint
 
+func _detail(id:String) -> String:
+	if SHELL.has(id):return "clay" if id=="site-earth" else "plaster"
+	return MAPS.get(STYLES[id][1],"plaster")
+
 func refresh(library) -> void:
 	if _quality==library.relief.level:return
 	_quality=library.relief.level
-	for id in _paint:_bind(_paint[id],MAPS.get(STYLES[id][1],"plaster"),library.relief)
+	for id in _paint:_bind(_paint[id],_detail(id),library.relief)
 
 func _bind(paint:ShaderMaterial,detail:String,relief) -> void:
 	paint.set_shader_parameter("quality",relief.level)
@@ -124,6 +139,12 @@ float dice(vec2 seed){
 	vec3 q=fract(seed.xyx*vec3(.1031,.1030,.0973));
 	q+=dot(q,q.yzx+33.33);
 	return fract((q.x+q.y)*q.z);
+}
+float mottling(vec2 p){
+	vec2 q=floor(p),f=fract(p);
+	f=f*f*(3.-2.*f);
+	return mix(mix(dice(q),dice(q+vec2(1.,0.)),f.x),
+		mix(dice(q+vec2(0.,1.)),dice(q+vec2(1.)),f.x),f.y);
 }
 float joint(float d,float radius,float pixel){
 	return 1.-smoothstep(radius-pixel,radius+pixel,d);
@@ -233,6 +254,16 @@ vec3 finish(vec2 p){
 		color=mix(color,a,joint(radius,.087,aa*3.));
 		color=mix(color,c,joint(abs(radius-.087),.013,aa*3.));
 		color=mix(color,c,joint(radius,.03,aa*3.));
+	}else if(motif==17 || motif==18){
+		// World-space soil patches, fine aggregate and occasional pebbles.
+		float shade=.62*mottling(p*1.8)+.26*mottling(p*8.)+.12*mottling(p*36.);
+		color=mix(a,b,smoothstep(.15,.86,shade));
+		vec2 gravel=p*21.;
+		float n=dice(floor(gravel));
+		float size=.018+.19*n*n;
+		float stone=joint(length((fract(gravel)-.5)*vec2(.94,1.33)),size,aa*21.);
+		color=mix(color,n>.7?b:c,stone*(motif==17?.76:.24)*(1.-smoothstep(.004,.022,aa)));
+		if(motif==18)color=mix(color,c,.38*joint(grid_seam(p,vec2(1.5)),.003,aa));
 	}
 	return mix(color,mix(a,b,.43),smoothstep(.03,.1,aa));
 }

@@ -37,6 +37,15 @@ var access:=""
 var notice:=""
 var timeout:=0
 var anchor:=Vector2.INF
+var erasing:=false
+var filling:=false
+var drag_tool:=""
+var room_fill:=false
+var brush:String:
+	get:
+		if anchor!=Vector2.INF:return drag_tool
+		if erasing and not piece and building and not guest and not view.eye_view and draft.state.home.tenure=="own":return "erase"
+		return tool
 var stroke:Dictionary={}
 var looking:=false
 var touring:=false
@@ -265,6 +274,9 @@ func _notification(what:int) -> void:
 		hit={}
 		dragging=false
 		anchor=Vector2.INF
+		erasing=false
+		filling=false
+		if draft.state:aim()
 
 func _exit_tree() -> void:
 	unlock()
@@ -327,7 +339,7 @@ func back() -> void:
 	if is_instance_valid(dialog):
 		dismiss()
 		return
-	if tool or hit:
+	if tool or hit or anchor!=Vector2.INF:
 		cancel()
 		return
 	if looking:
@@ -474,9 +486,10 @@ func update_controls() -> void:
 	if view.eye_view:tip.text="WASD to walk   ·   Mouse to aim   ·   B to open the catalog"
 	if view.eye_view and guest:tip.text="WASD to walk   ·   Click furniture to move it   ·   Ctrl + S to save"
 	if piece:tip.text="Half-tile snap   ·   Wheel or R rotates   ·   Right click cancels"
-	if tool=="floor":tip.text="Drag across floor tiles   ·   Right click to finish"
+	if tool=="floor":tip.text="Drag tiles   ·   Shift + click fills the room   ·   Ctrl erases walls"
 	if tool=="switch":tip.text="Click a solid wall to add or remove a switch   ·   Right click to finish"
-	if tool in Catalog.TOOLS:tip.text="Drag along a grid edge   ·   Right click to finish"
+	if tool in Catalog.TOOLS:tip.text="Drag along a grid edge   ·   Ctrl erases walls   ·   Right click to finish"
+	if tool=="solid":tip.text="Drag from a corner   ·   Shift + click paints the room   ·   Ctrl erases"
 	if not building:tip.text="WASD to walk   ·   Click to interact   ·   Tab for menu" if view.eye_view else "Wheel to zoom   ·   Middle drag to pan   ·   V to walk inside"
 	if access:tip.text=access
 	if draft.costs>draft.state.cashCents:tip.text="Over budget by "+UI.money(draft.costs-draft.state.cashCents)+"   ·   Undo to reduce the bill"
@@ -608,7 +621,8 @@ func aim() -> void:
 		if inside():issue=view.preview(piece,view.grid(pointer)+offset)
 		return
 	if not inside() and anchor==Vector2.INF:return
-	if not tool:
+	var kind:=brush
+	if not kind:
 		hover=view.pick(pointer)
 		return
 	var point:=view.grid(pointer)
@@ -616,17 +630,23 @@ func aim() -> void:
 	if not Rect2(draft.limit).grow(.23).has_point(start):
 		issue="Start inside the home."
 		return
-	if tool=="switch":
+	if kind in ["solid","floor"] and (filling if anchor==Vector2.INF else room_fill):
+		stroke=draft.room_stroke(start,kind,option)
+		issue=stroke.issue
+		var end:=Vector2i(point.floor())
+		if not issue and (not draft.limit.has_point(end) or not stroke.members.has(end.x+end.y*draft.limit.size.x)):
+			issue="Release in the selected room."
+	elif kind=="switch":
 		stroke=draft.switch_stroke(start,draft.plan.switches)
 		issue=stroke.issue
 		if start.distance_to(point)>.45:issue="Switch placement cancelled."
-	elif tool=="floor":
+	elif kind=="floor":
 		var last:=draft.limit.size-Vector2i.ONE
 		var a:=Vector2i(start.floor()).clamp(Vector2i.ZERO,last)
 		var b:=Vector2i(point.floor()).clamp(Vector2i.ZERO,last)
 		stroke={"area":Rect2i(a.min(b),abs(a-b)+Vector2i.ONE)}
 	else:
-		stroke=draft.wall_stroke(start,point,tool,option)
+		stroke=draft.wall_stroke(start,point,kind,option)
 		issue=stroke.issue
 
 func click(pressed:bool) -> void:
@@ -642,7 +662,11 @@ func click(pressed:bool) -> void:
 		timeout=0
 		if piece:
 			place()
-		elif tool:
+		elif brush:
+			# A modifier released before the mouse must not change the
+			# material or turn a demolition into a construction stroke.
+			drag_tool=brush
+			room_fill=filling
 			anchor=view.grid(pointer)
 			aim()
 		elif hover:
@@ -655,8 +679,9 @@ func click(pressed:bool) -> void:
 		if not inside():say("Stroke cancelled.")
 		elif issue:say(issue)
 		elif stroke:
-			if tool=="floor":draft.repaint(stroke.area,option)
-			elif tool=="switch":
+			if stroke.has("members"):draft.commit(stroke.key,stroke.rows)
+			elif drag_tool=="floor":draft.repaint(stroke.area,option)
+			elif drag_tool=="switch":
 				draft.commit("switches",stroke.rows)
 				say("Switch removed" if stroke.removing else "Switch added")
 				timeout=Time.get_ticks_msec()+850
@@ -675,6 +700,8 @@ func stage_input(event:InputEvent) -> void:
 		if event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT:capture()
 		return
 	pointer=event.position
+	erasing=event.ctrl_pressed
+	filling=event.shift_pressed
 	if hit and pointer.distance_to(click_origin)>5:pick(hit,true)
 	if piece and event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
 		rotate_piece(1 if event.button_index==MOUSE_BUTTON_WHEEL_UP else -1)
@@ -689,6 +716,11 @@ func stage_input(event:InputEvent) -> void:
 
 func _input(event:InputEvent) -> void:
 	if not is_visible_in_tree() or not draft.state or is_queued_for_deletion():return
+	if event is InputEventKey and event.keycode in [KEY_CTRL,KEY_SHIFT] and not event.echo:
+		if event.keycode==KEY_CTRL:erasing=event.pressed
+		else:filling=event.pressed
+		if building and not view.eye_view and not pending and not is_instance_valid(dialog):aim()
+		return
 	# The account notebook is a separate full-screen overlay. Do not let
 	# typing notes rotate a piece or move the first-person camera.
 	if game is Node and (is_instance_valid(game.get("game_menu")) or is_instance_valid(game.get("notebook")) or (not touring and is_instance_valid(game.get("directory_view")))):return
@@ -776,6 +808,7 @@ func _process(dt:float) -> void:
 		if before!=view.lens.position:aim()
 	var message:=""
 	var color:=PAPER
+	var kind:=brush
 	if piece:
 		var def:Dictionary=draft.catalog[option]
 		message=def.name+"   ·   %d°   ·   "%piece.rotation
@@ -785,7 +818,7 @@ func _process(dt:float) -> void:
 	elif hover:
 		message=draft.catalog[hover.definitionId].name+"   ·   Click to move"
 		if not guest:message+="   ·   X to "+("store" if draft.owned.has(hover.id) else "remove")
-	elif tool=="switch":
+	elif kind=="switch":
 		message="Choose a solid wall for the switch."
 		if issue:
 			message=issue
@@ -794,14 +827,16 @@ func _process(dt:float) -> void:
 			var finish:=switch_finish(stroke.wall)
 			message=("Remove switch" if stroke.removing else "Add switch")+"   ·   "+Catalog.FLOORS.get(finish,finish)+" lights"
 			color=MINT
-	elif tool:
-		message=Catalog.FLOORS[option] if tool=="floor" else Catalog.TOOLS[tool]
+	elif kind:
+		message=Catalog.FLOORS[option] if kind=="floor" else Catalog.TOOLS[kind]
+		if stroke.has("members"):
+			message+="   ·   %d tiles"%stroke.members.size() if kind=="floor" else "   ·   Paint %d panels"%stroke.boundary.size()
 		if stroke.has("area"):message+="   ·   1 tile" if stroke.area.get_area()==1 else "   ·   %d tiles"%stroke.area.get_area()
 		if issue:
 			message=issue
 			color=RED
 		elif stroke and draft.rates:
-			var quote:=draft.preview_bill(tool,option,stroke)
+			var quote:=draft.preview_bill(kind,option,stroke)
 			message+="   ·   "+UI.money(quote)+" total after placement"
 			if quote>draft.state.cashCents:color=RED
 	elif closet.active:message=closet.prompt
@@ -874,7 +909,8 @@ func draw_stage() -> void:
 		stage.draw_string(label_face,Vector2(38,50),text,HORIZONTAL_ALIGNMENT_LEFT,-1,17,PAPER)
 		return
 	var dims:=draft.limit.size
-	if tool:
+	var kind:=brush
+	if kind:
 		var faint:=Color("f5ffff59")
 		if piece:
 			for x in dims.x:stage.draw_line(pixel(Vector2(x+.5,0)),pixel(Vector2(x+.5,dims.y)),Color(faint,.13),1.,true)
@@ -882,22 +918,25 @@ func draw_stage() -> void:
 		for x in dims.x+1:stage.draw_line(pixel(Vector2(x,0)),pixel(Vector2(x,dims.y)),faint,1.,true)
 		for y in dims.y+1:stage.draw_line(pixel(Vector2(0,y)),pixel(Vector2(dims.x,y)),faint,1.,true)
 		if draft.stairwell.has_area():outline(Rect2(draft.stairwell),MIST)
-	for wall in draft.plan.walls:
+	var tone:=RED if issue else GREEN
+	for index in draft.plan.walls.size():
+		var wall:Dictionary=draft.plan.walls[index]
 		var door:bool=wall.openingType=="door"
-		if not tool and not door:continue
+		if not kind and not door:continue
 		var start:=Vector2(wall.x+int(wall.edge=="east"),wall.y+int(wall.edge=="south"))
 		var end:=start+(Vector2.RIGHT if wall.edge in ["north","south"] else Vector2.DOWN)
 		stage.draw_line(pixel(start),pixel(end),INK,6.,true)
 		stage.draw_line(pixel(start),pixel(end),MINT if door else Color("7fc8fd") if wall.openingType=="window" else Color("f3bf82"),3.,true)
+		if stroke.has("boundary") and stroke.boundary.has(index):
+			stage.draw_line(pixel(start),pixel(end),tone,5.,true)
 	if hover:outline(draft.footprint(hover),MINT)
-	var tone:=RED if issue else GREEN
 	if piece and view.ghost.visible:
 		var r:=draft.footprint(piece)
 		outline(r,tone)
 		var arrow:=Vector2.DOWN.rotated(deg_to_rad(piece.rotation))
 		var edge:=r.get_center()+arrow*r.size*.5
 		stage.draw_colored_polygon(PackedVector2Array([pixel(edge+arrow*.48),pixel(edge+arrow.orthogonal()*.33),pixel(edge-arrow.orthogonal()*.33)]),tone)
-	if tool=="switch":draw_switches()
+	if kind=="switch":draw_switches()
 	elif stroke.has("area"):outline(Rect2(stroke.area),tone)
 	elif stroke.has("a"):
 		var a:=pixel(stroke.a)

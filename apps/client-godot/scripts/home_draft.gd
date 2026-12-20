@@ -26,6 +26,7 @@ var old_floors:Array=[]
 var old_walls:Array[Dictionary]=[]
 var preview_key:=[]
 var preview_cents:=0
+var room_brush:={}
 var purchases:=0
 var serial:=0
 var last_check:=[]
@@ -83,6 +84,7 @@ static func pieces(plans:Array) -> Array:
 func select_level(index:int) -> void:
 	level=clampi(index,0,floors.size()-1)
 	last_check.clear()
+	room_brush={}
 
 func setup(data:Dictionary) -> void:
 	state=data
@@ -111,6 +113,7 @@ func setup(data:Dictionary) -> void:
 func account() -> void:
 	last_check.clear()
 	preview_key.clear()
+	room_brush={}
 	stored=owned.duplicate()
 	build_cost=0
 	if rates:
@@ -154,11 +157,14 @@ func wall_price(index:int,rows:Array) -> int:
 # A demolition can cancel pending work, never refund an already saved wall.
 func preview_bill(tool:String,finish:String,stroke:Dictionary) -> int:
 	if not rates or not stroke or tool=="switch" or state.home.tenure!="own":return costs
-	var key:=[tool,finish,level,stroke.get("area"),stroke.get("a"),stroke.get("b")]
+	var key:=[tool,finish,level,stroke.get("area"),stroke.get("a"),stroke.get("b"),stroke.get("seed")]
 	if key==preview_key:return preview_cents
 	preview_key=key
 	preview_cents=costs
-	if stroke.has("area"):
+	if stroke.get("key")=="cells":
+		for i in stroke.members:
+			preview_cents+=tile_price(level,stroke.rows[i])-tile_price(level,plan.cells[i])
+	elif stroke.has("area"):
 		for cell in plan.cells:
 			if stroke.area.has_point(Vector2i(cell.x,cell.y)):
 				preview_cents+=tile_price(level,finished(cell,finish))-tile_price(level,cell)
@@ -358,6 +364,52 @@ func repaint(area:Rect2i,finish:String) -> void:
 			rows[i]=finished(cell,finish)
 	commit("cells",rows)
 
+# Room boundaries follow the plan, not the walking mesh. Furniture must
+# never split a room, and an open doorway still divides the two finishes.
+func room_stroke(point:Vector2,kind:String,finish:String) -> Dictionary:
+	if state.home.tenure!="own":return {"issue":"Rental finishes are fixed."}
+	var start:=Vector2i(point.floor())
+	if not limit.has_point(start):return {"issue":"Aim inside the room."}
+	var start_index:=start.x+start.y*limit.size.x
+	var key:="cells" if kind=="floor" else "walls"
+	if room_brush.get("key")==key and room_brush.finish==finish and room_brush.members.has(start_index):return room_brush
+	var edges:={}
+	for i in plan.walls.size():
+		var w:Dictionary=plan.walls[i]
+		var cell:=Vector2i(w.x,w.y)
+		var side:Vector2i=SIDES[EDGES.find(w.edge)]
+		# A doubled tile coordinate plus a normal identifies the same
+		# segment when approached from either side.
+		edges[cell*2+side]=i
+	var members:={start_index:true}
+	var queue:Array[Vector2i]=[start]
+	var boundary:={}
+	while queue:
+		var here:Vector2i=queue.pop_back()
+		for side in SIDES:
+			var segment:Vector2i=here*2+side
+			if edges.has(segment):
+				boundary[edges[segment]]=true
+				continue
+			var next:Vector2i=here+side
+			if not limit.has_point(next):return {"issue":"Enclose the room first."}
+			var index:=next.x+next.y*limit.size.x
+			if not members.has(index):
+				members[index]=true
+				queue.append(next)
+	var rows:Array=plan[key].duplicate()
+	if key=="cells":
+		for i in members:rows[i]=finished(rows[i],finish)
+	else:
+		# Leave installed doors and windows intact, including their prices.
+		for i in boundary.keys():
+			if rows[i].openingType!="solid":boundary.erase(i)
+			else:rows[i]=rows[i].merged({"wallStyleId":finish},true)
+		if not boundary:return {"issue":"No solid walls to paint here."}
+	room_brush={"seed":start_index,"members":members,"boundary":boundary,"key":key,
+		"finish":finish,"rows":rows,"issue":""}
+	return room_brush
+
 func switch_stroke(point:Vector2,existing:Array) -> Dictionary:
 	var result:={"a":point,"b":point,"wall":{},"rows":existing,"issue":"","removing":false}
 	if state.home.tenure!="own":
@@ -396,6 +448,11 @@ func switch_stroke(point:Vector2,existing:Array) -> Dictionary:
 # A door replaces the panel at that edge. Clearing never removes the shell.
 func wall_stroke(start:Vector2,end:Vector2,kind:String,finish:String) -> Dictionary:
 	var across:=absf(start.y-roundf(start.y))<=absf(start.x-roundf(start.x))
+	# At a junction the drag disambiguates the edge. A click still picks
+	# one segment. Openings always snap to the original wall.
+	var delta:=end-start
+	var junction:=kind in ["solid","erase"] and start.distance_to(start.round())<.38 and delta.length()>.22
+	if junction:across=absf(delta.x)>=absf(delta.y)
 	var line:=roundi(start.y if across else start.x)
 	var outer:=line<=0 or line>=(limit.size.y if across else limit.size.x)
 	var edge:=("north" if line==0 else "south") if across else ("west" if line==0 else "east")
@@ -405,10 +462,16 @@ func wall_stroke(start:Vector2,end:Vector2,kind:String,finish:String) -> Diction
 	var stop:=anchor if kind=="door" else clampi(floori(end.x if across else end.y),0,last)
 	var low:=mini(anchor,stop)
 	var high:=maxi(anchor,stop)
+	if junction:
+		var vertex:=clampi(roundi(start.x if across else start.y),0,last+1)
+		var direction:=1 if (delta.x if across else delta.y)>0. else -1
+		var target:=clampi(vertex+direction*maxi(1,roundi(absf((end.x if across else end.y)-vertex))),0,last+1)
+		low=mini(vertex,target)
+		high=maxi(vertex,target)-1
 	var result:={"a":Vector2(low,line) if across else Vector2(line,low),
 		"b":Vector2(high+1,line) if across else Vector2(line,high+1),"issue":"","rows":[]}
 	if state.home.tenure!="own":result.issue="Rental walls are fixed."
-	elif line<0 or line>(limit.size.y if across else limit.size.x):result.issue="Choose a grid edge."
+	elif high<low or line<0 or line>(limit.size.y if across else limit.size.x):result.issue="Choose a grid edge."
 	elif outer and kind not in ["solid","window"]:result.issue="Only walls and windows fit on the exterior."
 	elif not outer and kind=="window":result.issue="Choose an exterior wall for a window."
 	elif not level and across and line==limit.size.y and low<=entry.x and high>=entry.x:result.issue="Keep the front door clear."

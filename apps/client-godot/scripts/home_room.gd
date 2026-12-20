@@ -177,6 +177,82 @@ func floor_base() -> Mesh:
 	if not draft.level:return super.floor_base()
 	return stairs.slab(map_size,Rect2(Vector2(draft.steps.position)*.5,Vector2(draft.steps.size)*.5))
 
+# The saved substrate carries the construction charge and light circuit.
+# Substitute only the visible skin, once per rebuild of this storey.
+func surface_finishes(layout:Dictionary,_venue:Dictionary) -> Dictionary:
+	var raw:={}
+	var tiles:Array=layout.cells.duplicate()
+	for index in tiles.size():
+		var cell:Dictionary=tiles[index]
+		if not cell.get("unfinished",false):continue
+		raw[Vector2i(cell.x,cell.y)]=true
+		tiles[index]=cell.merged({"surfaceId":"site-slab" if current_level else "site-earth"},true)
+	if not raw:return layout
+	if not ids.has("site-earth"):finishes.register_shell(ids,library.index)
+	var sides:Array=layout.walls.duplicate()
+	for index in sides.size():
+		var panel:Dictionary=sides[index]
+		var tile:=Vector2i(panel.x,panel.y)
+		var other:Vector2i=tile+Draft.SIDES[Draft.EDGES.find(panel.edge)]
+		if not draft.limit.has_point(other) and raw.has(tile) and panel.wallStyleId=="painted-plaster":
+			sides[index]=panel.merged({"wallStyleId":"site-plaster"},true)
+	if not current_level:_scrub()
+	return {"cells":tiles,"walls":sides}
+
+const Grove:=preload("res://scripts/street_grove.gd")
+
+func ground_cover(colors:PackedColorArray) -> Array[Transform3D]:
+	# A site's plants stay put as nearby cells are finished. Each crown
+	# fits inside its own half-metre tile. Keep paths and the landing clear.
+	var doors:={}
+	for panel in draft.plan.walls:
+		if panel.openingType!="door":continue
+		var tile:=Vector2i(panel.x,panel.y)
+		doors[tile]=true
+		doors[tile+Draft.SIDES[Draft.EDGES.find(panel.edge)]]=true
+	var rng:=RandomNumberGenerator.new()
+	var tufts:Array[Transform3D]=[]
+	for tile in draft.plan.cells:
+		if not tile.get("unfinished",false):continue
+		var cell:=Vector2i(tile.x,tile.y)
+		if doors.has(cell) or draft.stairwell.has_point(cell):continue
+		rng.seed=hash(Vector3i(cell.x,cell.y,881))
+		var margin:=cell.x==0 or cell.y==0 or cell.x==draft.limit.size.x-1 or cell.y==draft.limit.size.y-1
+		if rng.randf()>(.43 if margin else .068):continue
+		var patch:=Vector3(cell.x+.5,0.,cell.y+.5)*.5
+		var palette:Array=Grove.PALETTES[rng.randi_range(0,2)]
+		var turn:=rng.randf()*TAU
+		for i in 3:
+			var angle:=turn+i*2.31
+			var radius:=rng.randf_range(.12,.18) if i else .22
+			var height:=radius*rng.randf_range(.58,1.03)
+			var at:=patch+Vector3(cos(angle)*.082 if i else 0.,height*.32,sin(angle)*.082 if i else 0.)
+			tufts.append(Transform3D(Basis(Vector3.UP,angle).scaled(Vector3(radius,height,radius)),at))
+			colors.append(Color(palette[3 if not i else rng.randi_range(1,4)]))
+	return tufts
+
+func _scrub() -> void:
+	var colors:=PackedColorArray()
+	var tufts:=ground_cover(colors)
+	if not tufts:return
+	var foliage:=MultiMesh.new()
+	foliage.mesh=Grove.cluster()
+	foliage.transform_format=MultiMesh.TRANSFORM_3D
+	foliage.use_colors=true
+	foliage.instance_count=tufts.size()
+	for i in tufts.size():
+		foliage.set_instance_transform(i,tufts[i])
+		foliage.set_instance_color(i,colors[i])
+	var mat:=StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo=true
+	mat.roughness=1.
+	mat.metallic_specular=0.
+	var patch:=MultiMeshInstance3D.new()
+	patch.name="GroundCover"
+	patch.multimesh=foliage
+	patch.material_override=mat
+	dressing.add_child(patch)
+
 func refresh() -> void:
 	if current_level!=draft.level:
 		if current_level>=0:

@@ -56,8 +56,10 @@ func press(b:Builder,key:Key,ctrl:=false) -> void:
 	event.ctrl_pressed=ctrl
 	b._input(event)
 
-func mouse(b:Builder,pos:Vector2,down:bool) -> void:
+func mouse(b:Builder,pos:Vector2,down:bool,ctrl:=false,shift:=false) -> void:
 	var event:=InputEventMouseButton.new()
+	event.ctrl_pressed=ctrl
+	event.shift_pressed=shift
 	event.button_index=MOUSE_BUTTON_LEFT
 	event.pressed=down
 	event.position=b.pixel(pos)
@@ -367,6 +369,52 @@ func check_switch_use() -> void:
 	check(not b.to_street and not panels.is_on(Vector2i(4,7)),"The door took priority over its light switch")
 	b.free()
 
+func check_brushes(b:Builder) -> void:
+	var d:=b.draft
+	var start:=Vector2(4.,3.)
+	for direction in [Vector2.DOWN,Vector2.RIGHT,Vector2.UP,Vector2.LEFT]:
+		var finish:Vector2=start+direction*2.
+		var stroke:=d.wall_stroke(start+Vector2(.05,.02),finish,"solid","painted-plaster")
+		check(not stroke.issue and stroke.a==start.min(finish) and stroke.b==start.max(finish),"Wrong junction drag "+str(direction))
+	var prior:=d.plan.duplicate(true)
+	var cost:=d.costs
+	b.select("solid","painted-plaster","")
+	mouse(b,start,true)
+	mouse(b,start+Vector2.DOWN*2.,false)
+	check(d.plan.walls.size()==prior.walls.size()+2,"Vertical wall has a missing or extra end segment")
+	mouse(b,start,true,true)
+	mouse(b,start+Vector2.DOWN*2.,false)
+	check(d.plan==prior and b.tool=="solid" and b.brush=="solid" and d.costs==cost,"Ctrl eraser lost the brush, price or endpoint on release")
+	mouse(b,Vector2(4.,7.),true,true)
+	b._notification(NOTIFICATION_APPLICATION_FOCUS_OUT)
+	mouse(b,Vector2(6.,7.),false)
+	check(d.plan==prior and b.brush=="solid","Focus loss committed an erase stroke")
+	b.select("floor","white-hex","")
+	mouse(b,start,true,false,true)
+	mouse(b,Vector2(5.,9.),false)
+	check(d.plan==prior,"Releasing a room fill across a door painted another room")
+	mouse(b,start,true,false,true)
+	var quote:=d.preview_bill(b.tool,b.option,b.stroke)
+	check(b.stroke.get("members",{}).size()==154,"Room fill passed through the door")
+	mouse(b,start,false)
+	check(d.costs==quote and d.plan.cells.filter(func(c):return c.surfaceId=="white-hex" and not c.has("unfinished")).size()==154,"Room quote and finished tiles disagree")
+	check_ground_cover(b,7)
+	press(b,KEY_Z,true)
+	check(d.plan==prior and d.costs==cost,"Undo lost the unfinished surface")
+	b.select("solid","oak-panel","")
+	mouse(b,start,true,false,true)
+	quote=d.preview_bill(b.tool,b.option,b.stroke)
+	mouse(b,start,false)
+	check(d.costs==quote and d.costs!=cost,"Room wall quote incorrect")
+	for i in d.plan.walls.size():
+		var old:Dictionary=prior.walls[i]
+		var wall:Dictionary=d.plan.walls[i]
+		if old.y<7 and old.openingType=="solid":check(wall.wallStyleId=="oak-panel","Room skipped a solid panel")
+		else:check(wall==old,"Painting a room changed a door, window or unrelated wall")
+	check(d.plan.switches==prior.switches,"Painting changed the switches")
+	press(b,KEY_Z,true)
+	check(d.plan==prior and d.costs==cost,"Room paint was not one history entry")
+
 func check_switch_builder(b:Builder) -> void:
 	var d:=b.draft
 	var initial:Array=d.plan.switches.duplicate()
@@ -405,10 +453,29 @@ func check_switch_builder(b:Builder) -> void:
 	press(b,KEY_Z,true)
 	check(d.plan.switches==initial and d.costs==baseline,"Switch tool left a charge or an unexpected wall change")
 
+func check_ground_cover(b:Builder,min_y:int) -> void:
+	var cover:MultiMeshInstance3D=b.view.dressing.get_node_or_null("GroundCover")
+	check(is_instance_valid(cover),"Unfinished ground is missing its scrub")
+	if not cover:return
+	check(cover.multimesh.instance_count>0 and cover.multimesh.instance_count%3==0,"Incomplete shrub clusters")
+	# The dummy renderer returns identity for every MultiMesh transform.
+	var colors:=PackedColorArray()
+	var positions:=b.view.ground_cover(colors)
+	check(positions.size()==cover.multimesh.instance_count and colors.size()==positions.size(),"Lost a ground cover instance or tint")
+	for i in positions.size():
+		var at:=positions[i].origin
+		if DisplayServer.get_name()!="headless":check(at.is_equal_approx(cover.multimesh.get_instance_transform(i).origin),"Shrub upload mismatch")
+		var tile:=Vector2i(floori(at.x*2.),floori(at.z*2.))
+		check(tile.y>=min_y and tile!=b.draft.entry and not b.draft.stairwell.has_point(tile),"Shrub on finished floor, stairs or threshold")
+
 func stairs(b:Builder) -> void:
 	var d:=b.draft
 	check(d.floors.size()==2 and d.stairwell.has_area(),"Plot is missing its upper floor")
 	if d.floors.size()!=2:return
+	check_ground_cover(b,0)
+	var paint:Dictionary=b.view.finishes._paint
+	check(paint.has("site-earth") and paint.has("site-plaster"),"A raw plot looks finished")
+	check(not JSON.stringify(d.payload()).contains("site-"),"Visual surface IDs entered a purchase")
 	check(not b.building and b.looking and b.view.eye_view,"Entered a home in edit mode")
 	var at:=Vector2(d.landing)+Vector2(1.,1.9)
 	b.view.motion.position=at
@@ -421,6 +488,7 @@ func stairs(b:Builder) -> void:
 	if DisplayServer.get_name()=="headless":b.view.switch_lights(false,{})
 	b.click(true)
 	check(d.level==1 and b.view.motion.position==Vector2(d.landing)+Vector2(.5,.5),"Did not arrive upstairs")
+	check(paint.has("site-slab") and not b.view.dressing.has_node("GroundCover"),"Ground cover or soil leaked upstairs")
 	check(b.view.ceiling_on,"A downstairs switch extinguished the upper storey")
 	check(not b.view.aiming_at_exit(),"There is a street exit upstairs")
 	b.view.motion.position=at
@@ -432,6 +500,7 @@ func stairs(b:Builder) -> void:
 	await shot("landing")
 	press(b,KEY_E)
 	check(d.level==0 and not d.dirty(),"Descending changed the saved home")
+	check_ground_cover(b,0)
 	if DisplayServer.get_name()=="headless":
 		check(not b.view.ceiling_on,"Changing floors reset the lower storey’s switches")
 		b.view.switch_lights(true,{})
@@ -644,6 +713,7 @@ func run() -> void:
 	mouse(b,Vector2(6.5,0),false)
 	check(b.draft.plan.walls.any(func(w):return w.wallStyleId=="lagoon-zellige"),"Wall finish lost")
 	await shot("walls")
+	check_brushes(b)
 	await check_switch_builder(b)
 	b.catalog.categories.Floors.pressed.emit()
 	check(b.catalog.cards.has("maple-herringbone"),"Missing floor palette")
@@ -690,6 +760,10 @@ func run() -> void:
 	b.draft.commit("switches",[])
 	check(b.tool.is_empty() and not b.draft.dirty(),"Rental finish or switch changed through a direct edit")
 	check(b.draft.wall_stroke(Vector2(1,1),Vector2(4,1),"solid","painted-plaster").issue!="","Rental partition accepted")
+	check(b.draft.room_stroke(Vector2(1,1),"floor","white-hex").issue!="","Rental room fill accepted")
+	mouse(b,Vector2(1,1),true,true)
+	check(b.brush.is_empty(),"Ctrl unlocked rental walls")
+	mouse(b,Vector2(1,1),false)
 	b.catalog.tabs.Rugs.pressed.emit()
 	check(b.catalog.cards.has("rug") and b.catalog.cards.keys().all(func(id):return b.draft.catalog[id].get("carpet",false)),"Rugs tab did not filter the rental catalog")
 	b.catalog.cards.rug.pressed.emit()
