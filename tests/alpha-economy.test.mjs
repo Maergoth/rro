@@ -225,12 +225,24 @@ test("PAY-03 · the owner can reconcile two identical small services with and wi
     assert.equal(cut.trim,1);
     // Control demand only. Leave service, cleanup, pay, reviews and cash posting to the simulation.
     const step=fixedArrivals(t,db,live,[{shift,account:owner,parties:[2,2]}]);
-    for(let s=0;s<48*60;s+=2){step(2000);live.tick()}
+    // Run service at its real cadence. A two-second time jump advances
+    // deadlines twice as fast as staff can perform one tick of work.
+    const stillDining=db.prepare("SELECT 1 FROM parties WHERE service_shift_id=? AND departed_at IS NULL LIMIT 1");
+    const runUntil=(end,present)=>{
+      while(Date.now()<end){
+        const advance=stillDining.get(shift)?Math.min(1000,end-Date.now()):end-Date.now();
+        if(present)step(advance);
+        else t.mock.timers.tick(advance);
+        live.tick();
+      }
+    };
+    runUntil(Date.now()+48*minute,true);
     assert.deepEqual((await computer()).reports,[]);
     live.leave(owner,shift);
     assert.deepEqual((await computer()).reports,[]);
-    t.mock.timers.tick(60*minute);
-    live.tick();
+    // The manager can clock out before a slow table has settled. Continue
+    // the remaining tickets during the handoff before reading the report.
+    runUntil(Date.now()+60*minute,false);
     const result=await computer(),[report]=result.reports;
     assert.equal(result.reports.length,1);
     assert.equal(report.npcStaff,enabled);
