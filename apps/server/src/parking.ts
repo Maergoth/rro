@@ -152,7 +152,9 @@ function coversRoom(box:Box,w:number,h:number){
 
 export function checkBuilding(db:Database,reg:ContentRegistry,id:string,w:number,h:number) {
   const lot=lotSize(db,id);
-  if(w>lot.width || h>lot.height-2)throw new ApiError(409,"This wing would cross the property line or block the entrance.");
+  // The sidewalk is beyond the parcel. Expansion carries the exterior door
+  // onto the new boundary, so the last metre is buildable too.
+  if(w>lot.width || h>lot.height)throw new ApiError(409,"This wing would cross the property line.");
   if(parking(db,id).some(b=>b.space&&w*.5>b.index*4&&h*.5>lot.street))
     throw new ApiError(409,"Clear the marked bays in the path of this wing first.");
   if(lot.obstacles.some(o=>coversRoom({x:o.x,z:o.z,w:o.span,d:o.span},w,h)))throw new ApiError(409,"Clear obstacles in the building footprint first.");

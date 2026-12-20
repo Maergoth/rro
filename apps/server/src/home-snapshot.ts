@@ -4,17 +4,32 @@ import type {Database} from "./types.js";
 
 const sides=["north","east","south","west"];
 
+// Additional ground-floor entrances use the same side and tile numbering
+// as windows. The fixed front door is implicit, including on legacy plans.
+export function exteriorDoor(plan:HomeLayout,wall:HomeLayout["walls"][number]){
+  if(wall.openingType!=="door")return;
+  const {x,y,edge}=wall;
+  if(edge==="north"&&y===0)return [0,x] as const;
+  if(edge==="east"&&x===plan.width-1)return [1,y] as const;
+  if(edge==="south"&&y===plan.height-1&&x!==Math.floor(plan.width/2))return [2,x] as const;
+  if(edge==="west"&&x===0)return [3,y] as const;
+}
+
 // The four elevations are public. Only residents and people with access see
 // through the glass. Never include owner IDs, saved item IDs or occupancy.
 export function homeSnapshot(plan:HomeLayout,inside:boolean) {
   const {width,height}=plan;
-  const levels=homeFloors(plan).map(level=>{
+  const doors:number[][]=[[],[],[],[]];
+  const levels=homeFloors(plan).map((level,index)=>{
     const windows:number[][]=[[],[],[],[]];
     const walls:number[][]=[];
     for(const w of level.walls){
       if(w.openingType==="window"){
         const side=sides.indexOf(w.edge);
         windows[side]!.push(side%2?w.y:w.x);
+      }else if(index===0&&w.openingType==="door"){
+        const door=exteriorDoor(plan,w);
+        if(door)doors[door[0]]!.push(door[1]);
       }else if(inside&&w.openingType==="solid"){
         if(w.edge==="east"&&w.x+1<width)walls.push([w.x+1,w.y,0,1]);
         if(w.edge==="south"&&w.y+1<height)walls.push([w.x,w.y+1,1,0]);
@@ -33,7 +48,7 @@ export function homeSnapshot(plan:HomeLayout,inside:boolean) {
       const def=catalog.get(definitionId)!;
       const w=rotation%180?def.height:def.width,h=rotation%180?def.width:def.height;
       const piece=[definitionId,x+w/2,y+h/2,rotation,def.width,def.height];
-      // Only the new designs need a silhouette and optional palette hint.
+      // The street renderer maps this category to the same room mesh family.
       // Legacy pieces keep their six fields, including in mixed rooms.
       if(def.family){
         piece.push(def.category);
@@ -43,7 +58,8 @@ export function homeSnapshot(plan:HomeLayout,inside:boolean) {
     });
     return {windows,walls,stripes,pieces};
   });
-  return {width,height,levels};
+  for(const edge of doors)edge.sort((a,b)=>a-b);
+  return {width,height,levels,...(doors.some(edge=>edge.length)?{doors}:{})};
 }
 
 type Snapshot=ReturnType<typeof homeSnapshot>;

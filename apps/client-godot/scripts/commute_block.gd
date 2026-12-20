@@ -16,7 +16,12 @@ const DARK="243b45"
 const WHITE="fff2d7"
 const GLASS="40606c"
 var solids:Array[Rect2]=[]
+var house_doors:Dictionary={}
 var windows:Windows
+var interiors:Array[Facade.Contents]=[]
+
+func window_detail(nearby:bool) -> void:
+	for interior in interiors:interior.set_near(nearby)
 
 const Exterior=preload("res://scripts/exterior_art.gd")
 
@@ -61,6 +66,7 @@ func build(origin:Vector2,places:Array,surface:ShaderMaterial,district:String,in
 			if not inside_id or place.get("id","")!=inside_id:facade(place,district)
 			elif place.has("snapshot"):custom_property(place.merged({"fromInside":true}))
 			occupied[Vector2(place.x,place.z)]=true
+			if place.has("parcelShape"):extra_grounds(place,occupied)
 		for x in [10.,30.]:
 			for z in [10.,30.]:
 				var plot:=origin+Vector2(x,z)
@@ -195,6 +201,60 @@ func quays(p:Vector2) -> void:
 			_box(berth.x,.381,berth.y+.69*d,1.31,.082,.3,WOOD)
 			_box(berth.x+s*.87,.282,berth.y+1.13*d,.19,.51,.185,INK)
 
+# A garden replaces the ordinary vacant-lot trees on each attached square.
+# Keep the six-metre public strip free, even after a garage swap. The studio
+# and streamed block use the same deterministic geometry and collision data.
+func extra_grounds(place:Dictionary,occupied:Dictionary) -> void:
+	var start:=Vector2(place.x,place.z)
+	var inward:=Vector2(1. if fposmod(start.x,40.)<20. else -1.,-float(place.facing))
+	var home:=start+inward*3.
+	var original_seed:int=_rng.seed
+	var old:int=_rng.state
+	var design:String=place.exterior.get("grounds","lawn")
+	for offset:Vector2 in [Vector2.RIGHT,Vector2.DOWN,Vector2.ONE]:
+		if (place.parcelShape=="wide" and offset.y) or (place.parcelShape=="deep" and offset.x):continue
+		occupied[start+inward*offset*20.]=true
+		var center:=home+inward*offset*14.
+		_rng.seed=hash([place.id,center])
+		_box(center.x,.002,center.y,13.42,.02,13.42,"6d9c56")
+		for n in 6:
+			_box(center.x-5.5+n*2.2,.014,center.y,1.1,.008,13.36,"72a45b")
+		if design=="lawn":continue
+		for s in [-1.,1.]:
+			var side:=center+Vector2(3.8*s,0.)
+			if design=="orchard":
+				for t in [-1.,1.]:
+					var trunk:=side+Vector2(0.,3.56*t)
+					Grove.tree(self,trunk.x,trunk.y,.86,"",.02)
+					solids.append(Rect2(trunk-Vector2.ONE*.2,Vector2.ONE*.4))
+					for i in 7:
+						var angle:float=i*TAU/7.
+						_crown(trunk.x+1.18*sin(angle),2.53+.18*cos(angle*3.),trunk.y+1.18*cos(angle),.21,.23,.21,"de7137")
+			elif design=="flowers":
+				for t in [-1.,1.]:
+					var bed:=center+Vector2(s*2.95,t*2.95)
+					_box(bed.x,.157,bed.y,3.6,.315,4.2,WOOD)
+					_box(bed.x,.316,bed.y,3.42,.033,4.03,"704a38")
+					solids.append(Rect2(bed-Vector2(1.8,2.1),Vector2(3.6,4.2)))
+					for n in [-1,1]:
+						flowers(bed+Vector2(.69*n,0.),.33,_pick(["eb7f7f","fed482","ffedcc","cf88cc"]))
+			elif design=="terrace":
+				bench(side-Vector2(s*1.67,0.),s)
+				for t in [-1.,1.]:
+					var post:=center+Vector2(2.89*s,2.89*t)
+					_box(post.x,1.49,post.y,.19,2.98,.19,WOOD)
+					solids.append(Rect2(post-Vector2.ONE*.11,Vector2.ONE*.22))
+				_box(side.x-.91*s,3.,side.y,.21,.28,6.74,WOOD)
+		if design=="terrace":
+			for n in 10:
+				_box(center.x,.043,center.y+(n-4.5)*.668,6.68,.061,.655,STONE)
+				_box(center.x,3.21,center.y+(n-4.5)*.666,6.8,.16,.212,CREAM)
+			_box(center.x,.451,center.y,.29,.88,.29,WOOD)
+			_box(center.x,.898,center.y,1.68,.11,2.33,WOOD)
+			solids.append(Rect2(center-Vector2(.84,1.165),Vector2(1.68,2.33)))
+	_rng.seed=original_seed
+	_rng.state=old
+
 func green_space(center:Vector2,region:String) -> void:
 	# Empty lots retain their address and greenery until the server returns
 	# an owner. Decoration never touches a road or the entrance spawn.
@@ -325,6 +385,8 @@ func custom_property(place:Dictionary) -> void:
 	var side:=float(place.facing)
 	var planned:=place.has("snapshot")
 	art.setup(place.merged({"street":true,"flipPlan":inward!=side}))
+	var interior:=art.get_node_or_null("WindowInterior") as Facade.Contents
+	if interior:interiors.append(interior)
 	var horizontal:=inward if house else side*.96
 	var origin:=Vector3(float(place.x)+door_offset(place)-horizontal*(6.6 if house and not planned else 6.),0.,float(place.z)+side*2.67)
 	art.transform=Transform3D(Basis.from_scale(Vector3(horizontal,1.,side)),origin)
@@ -334,6 +396,14 @@ func custom_property(place:Dictionary) -> void:
 	if planned:
 		var rect:Rect2=art.get_meta("footprint")
 		solids.append(Rect2(Vector2(origin.x,origin.z)+rect.position*Vector2(inward,side),rect.size*Vector2(inward,side)).abs())
+		if art.doors:
+			var entrances:Dictionary={}
+			for key:Vector2i in art.doors:
+				var frame:Transform3D=art.transform*art.doors[key]
+				var normal:=Vector2(frame.basis.z.x,frame.basis.z.z).normalized()
+				var center:=Vector2(frame.origin.x,frame.origin.z)
+				entrances[key]=Transform2D(Vector2(frame.basis.x.x,frame.basis.x.z),normal,center)
+			house_doors[place.id]=entrances
 		var bay:=Vector2(origin.x+inward*(6.+Facade.DRIVE),origin.z-3.*side)
 		if place.mine:
 			for s in [-1,1]:solids.append(Rect2(bay+Vector2(1.46*s-.09,-2.99),Vector2(.18,5.98)))
@@ -346,7 +416,7 @@ func custom_property(place:Dictionary) -> void:
 		var factor:=.8 if house else .96
 		var x:float=place.x+door_offset(place)+(item.x-5.5)*(inward if house else side)*factor
 		if planned:x=origin.x+art.yard_x(item.x+.5)*inward
-		var z:float=origin.z+side*(item.y+.5)*.61
+		var z:float=origin.z+side*((item.y+.5)*.61+art.path_depth)
 		solids.append(Rect2(x-.30,z-.20,.6,.40))
 
 func window(x:float,y:float,z:float,side:float,w:float,glass:String,trim:String,place:Dictionary={},slot:=0) -> void:

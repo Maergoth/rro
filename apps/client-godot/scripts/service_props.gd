@@ -59,7 +59,7 @@ func _finish(key: String) -> ArrayMesh:
 	meshes[key]=mesh
 	return mesh
 
-func _part(shape: String,at: Vector3,radii: Vector3,tint: String,angles:=Vector3.ZERO) -> void:
+func _prepare_shape(shape:String) -> void:
 	if not parts.has(shape):
 		var piece: PrimitiveMesh
 		if shape=="box":
@@ -88,6 +88,9 @@ func _part(shape: String,at: Vector3,radii: Vector3,tint: String,angles:=Vector3
 			ball.rings=3 if shape=="pearl" else 5
 			piece=ball
 		parts[shape]=piece.get_mesh_arrays()
+
+func _part(shape: String,at: Vector3,radii: Vector3,tint: String,angles:=Vector3.ZERO) -> void:
+	if not parts.has(shape):_prepare_shape(shape)
 	var arrays: Array=parts[shape]
 	var basis:=Basis.from_euler(angles)
 	var shade:=Color(tint)

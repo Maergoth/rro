@@ -845,6 +845,8 @@ func _process(dt:float) -> void:
 			color=MINT
 	elif kind:
 		message=Catalog.FLOORS[option] if kind=="floor" else Catalog.TOOLS[kind]
+		if kind=="door" and not draft.level:
+			message="Exterior door" if stroke.get("exterior_door",false) else "Door   ·   Choose an interior or exterior wall"
 		if stroke.has("members"):
 			message+="   ·   %d tiles"%stroke.members.size() if kind=="floor" else "   ·   Paint %d panels"%stroke.boundary.size()
 		if stroke.has("area"):message+="   ·   1 tile" if stroke.area.get_area()==1 else "   ·   %d tiles"%stroke.area.get_area()

@@ -1,5 +1,5 @@
 import {randomBytes} from "node:crypto";
-import {homeSnapshot} from "./home-snapshot.js";
+import {exteriorDoor,homeSnapshot} from "./home-snapshot.js";
 import {characterLook} from "./character-look.js";
 import {newId,transaction} from "./database.js";
 import {streetAddress} from "./district-lots.js";
@@ -104,13 +104,27 @@ function grant(db:Database,id:string,body:Body,now:number){
 
 // Search from the entrance, staying on the entry side of internal walls.
 // This also avoids placing the camera inside a friend who just came in.
-function arrival(db:Database,owner:string,width:number,height:number){
+function arrival(db:Database,owner:string,width:number,height:number,door:unknown){
   const people=db.prepare("SELECT x,y FROM home_visitors WHERE owner_id=? AND floor=0").all(owner);
   const occupied=(x:number,y:number)=>people.some(p=>Math.hypot(Number(p.x)-x-.5,Number(p.y)-y-.5)<1.35);
-  const x0=Math.floor(width/2),y0=height-1;
-  if(!occupied(x0,y0))return [x0+.5,y0+.5] as const;
+  let x0=Math.floor(width/2),y0=height-1,yaw=0;
+  const front=door===undefined||Array.isArray(door)&&door.length===2&&door[0]===2&&door[1]===x0;
+  if(front&&!occupied(x0,y0))return [x0+.5,y0+.5,yaw] as const;
   const saved=db.prepare("SELECT layout_json,tenure FROM player_housing WHERE character_id=?").get(owner)!;
   const plan=readHomePlan(String(saved.layout_json),saved.tenure);
+  if(!front){
+    // The street may still show a removed door. Never accept coordinates
+    // or an interior partition, and roll back a one-use invite on failure.
+    const wall=Array.isArray(door)&&door.length===2&&plan.walls.find(w=>{
+      const key=exteriorDoor(plan,w);
+      return key&&key[0]===door[0]&&key[1]===door[1];
+    });
+    if(!wall)throw new ApiError(409,"That entrance has changed. Use the front door.");
+    x0=wall.x;
+    y0=wall.y;
+    yaw=[Math.PI,Math.PI/2,0,-Math.PI/2][door[0]]!;
+    if(!occupied(x0,y0))return [x0+.5,y0+.5,yaw] as const;
+  }
   const blocked=new Set<number>(),cuts=new Set<number>();
   if(plan.stairs){
     const s=plan.stairs;
@@ -128,17 +142,17 @@ function arrival(db:Database,owner:string,width:number,height:number){
   const queue=new Set([y0*width+x0]);
   for(const pos of queue){
     const x=pos%width,y=Math.floor(pos/width);
-    if(!occupied(x,y))return [x+.5,y+.5] as const;
+    if(!occupied(x,y))return [x+.5,y+.5,yaw] as const;
     const step=(n:number,edge:number)=>{if(!blocked.has(n)&&!cuts.has(edge))queue.add(n);};
     if(y)step(pos-width,2*(pos-width)+1);
     if(x)step(pos-1,2*(pos-1));
     if(x<width-1)step(pos+1,2*pos);
     if(y<height-1)step(pos+width,2*pos+1);
   }
-  return [x0+.5,y0+.5] as const;
+  return [x0+.5,y0+.5,yaw] as const;
 }
 
-function enter(db:Database,id:string,owner:string,session:string,width:number,height:number,now:number){
+function enter(db:Database,id:string,owner:string,session:string,width:number,height:number,now:number,door:unknown){
   assertCanShop(db,id);
   if(db.prepare("SELECT 1 FROM shift_presences WHERE character_id=? AND left_at IS NULL").get(id))
     throw new ApiError(409,"Leave the restaurant before visiting a home.");
@@ -160,21 +174,20 @@ function enter(db:Database,id:string,owner:string,session:string,width:number,he
   const visitId=newId("visit");
   if(prior)leaveHome(db,id);
   // Do not re-enter moved buildings or resume into someone else's avatar.
-  // Entering from the street clears this marker, so ordinary visits still
-  // start at the front door. Permissions are always checked above.
-  const saved=db.prepare(`SELECT d.x,d.z,d.yaw,d.floor FROM district_returns d
+  // An explicit street entrance takes precedence over a return marker.
+  const saved=door!==undefined?undefined:db.prepare(`SELECT d.x,d.z,d.yaw,d.floor FROM district_returns d
     JOIN residential_sites s ON s.site_id=d.site_id JOIN player_housing h ON h.character_id=s.character_id
     WHERE d.kind='home' AND d.character_id=? AND s.character_id=? AND h.version=d.version AND NOT EXISTS (
       SELECT 1 FROM home_visitors v WHERE v.owner_id=s.character_id AND v.floor=d.floor AND
         abs(v.x-d.x)<1 AND abs(v.y-d.z)<1)`).get(id,owner);
-  const [x,y]=saved?[Number(saved.x),Number(saved.z)]:arrival(db,owner,width,height);
+  const [x,y,yaw]=saved?[Number(saved.x),Number(saved.z),Number(saved.yaw)] as const:arrival(db,owner,width,height,door);
   // Floor count never changes within a visit. Keep it with the temporary
   // pose so movement updates do not parse the floor plan five times a second.
   const levels=db.prepare("SELECT 1+coalesce(json_array_length(layout_json,'$.upperFloors'),0) AS n FROM player_housing WHERE character_id=?").get(owner)!;
   db.prepare(`INSERT INTO home_visitors
     (character_id,owner_id,session_id,visit_id,expires_at,x,y,yaw,display_name,appearance,floor_count,floor)
     VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`)
-    .run(id,owner,session,visitId,now+presenceMs,x,y,saved?.yaw??0,profile.name!,JSON.stringify(appearance),levels.n!,saved?.floor??0);
+    .run(id,owner,session,visitId,now+presenceMs,x,y,yaw,profile.name!,JSON.stringify(appearance),levels.n!,saved?.floor??0);
   return visitId;
 }
 
@@ -205,10 +218,11 @@ function presence(db:Database,owner:string,readOnly:boolean){
 }
 
 function visitorView(db:Database,owner:string){
-  const row=db.prepare(`SELECT h.listing_id,h.region_id,h.layout_json,h.tenure,h.version,r.name,s.site_id,s.area,s.lot FROM player_housing h
+  const row=db.prepare(`SELECT h.listing_id,h.region_id,h.layout_json,h.tenure,h.version,r.name,s.site_id,s.area,s.lot,p.shape FROM player_housing h
     JOIN regions r ON r.id=h.region_id LEFT JOIN residential_sites s ON s.character_id=h.character_id
+    LEFT JOIN residential_parcels p ON p.site_id=s.site_id
     WHERE h.character_id=?`).get(owner)!;
-  const model=homeModel(String(row.listing_id));
+  const model=homeModel(String(row.listing_id),row.shape??"single");
   const {id,name,width,height,objectLimit,bonusSlots}=model;
   const layout=readHomePlan(String(row.layout_json),row.tenure);
   return {version:row.version,regionId:row.region_id,home:{id,name,width,height,objectLimit,bonusSlots,listingId:id,
@@ -245,12 +259,13 @@ export function homeVisit(db:Database,id:string,session:string,body:Body,now=Dat
   const perform=()=>{
     if(action==="enter")Parlor.checkHomeEdit(db,id);
     if(action==="enter"&&owner===id)ensureResidence(db,id,now);
-    const room=db.prepare(`SELECT h.version,h.listing_id,h.region_id,a.invite_until,a.can_move FROM player_housing h
+    const room=db.prepare(`SELECT h.version,h.listing_id,h.region_id,a.invite_until,a.can_move,p.shape FROM player_housing h
+      LEFT JOIN residential_sites s ON s.character_id=h.character_id LEFT JOIN residential_parcels p ON p.site_id=s.site_id
       LEFT JOIN home_access a ON h.character_id=a.owner_id AND a.visitor_id=?
       WHERE h.character_id=? AND h.tenure IS NOT NULL AND (h.character_id=? OR a.visitor_id IS NOT NULL)`).get(id,owner,id);
     if(!room)throw new ApiError(403,"This home is unavailable.");
-    const {width,height}=homeModel(String(room.listing_id));
-    const visitId=action==="enter"?enter(db,id,owner,session,width,height,now):body.visitId;
+    const {width,height}=homeModel(String(room.listing_id),room.shape??"single");
+    const visitId=action==="enter"?enter(db,id,owner,session,width,height,now,body.door):body.visitId;
     const here=typeof visitId==="string" && db.prepare(`SELECT display_name,floor_count FROM home_visitors
       WHERE owner_id=? AND character_id=? AND session_id=? AND visit_id=?`).get(owner,id,session,visitId);
     if(!here)throw new ApiError(403,"Your visit has ended.");

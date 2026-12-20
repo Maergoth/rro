@@ -44,11 +44,14 @@ static func entry_offset(place:Dictionary) -> float:
 	var inward:=1. if fposmod(place.x,40.)<20. else -1.
 	return inward*(DOOR if frontage_direction(place)==inward else OUTER_BAY+DRIVE)
 
-static func parcel_scale(tiles:int) -> float:
+static func parcel_scale(tiles:int,doors:Array=[]) -> float:
 	# The centre tile of even plans is a quarter metre off the centreline.
 	# Most homes fit at 1:1. Keep the same proportions on larger estates,
 	# including glazed openings, furniture, storeys and the roof pitch.
-	return minf(1.,HALF_SPAN/(floorf(tiles*.5)*.5+.25))
+	# A side entrance needs a walkable passage even after moving the garage.
+	var passage:bool=doors and (doors[1] or doors[3])
+	var span:=DRIVE-1.55-.86 if passage else HALF_SPAN
+	return minf(1.,span/(floorf(tiles*.5)*.5+.25))
 
 static func yard_x(tile:float,street:bool) -> float:
 	if tile<6.:return 6.+(tile-6.)*(.8 if street else 1.)
@@ -64,13 +67,14 @@ func build(artist,plan:Dictionary,paint:Color,roof:String,tiles:Color) -> void:
 	depth=plan.height*.5
 	height=STOREY*plan.levels.size()+.12
 	entry=floorf(plan.width*.5)*.5+.25
-	var ratio:=parcel_scale(plan.width)
+	var doors:Array=plan.get("doors",[])
+	var ratio:=parcel_scale(plan.width,doors)
 	var direction:float=-1. if kit.address.get("flipPlan",false) else 1.
 	var frame:=Transform3D(Basis.from_scale(Vector3(direction,1.,1.)*ratio),Vector3(6.-direction*entry*ratio,.055,-depth*ratio))
 	var left:=minf(frame.origin.x,(frame*(Vector3.RIGHT*width)).x)
 	kit.set_meta("footprint",Rect2(left,-depth*ratio,width*ratio,depth*ratio))
 	if not kit.address.get("fromInside",false):
-		var contents:=Contents.new()
+		var contents:Contents
 		for i in plan.levels.size():
 			var floor_frame:=frame.translated_local(Vector3.UP*(i*STOREY))
 			var level:Dictionary=plan.levels[i]
@@ -78,7 +82,12 @@ func build(artist,plan:Dictionary,paint:Color,roof:String,tiles:Color) -> void:
 			kit.pivot=floor_frame
 			if clear_glass:
 				inside(level)
-				contents.stage(kit,floor_frame,level.pieces)
+				if level.pieces and level.windows.any(func(edge):return not edge.is_empty()):
+					if not contents:
+						contents=Contents.new()
+						contents.name="WindowInterior"
+						kit.add_child(contents)
+					contents.stage(floor_frame,level.pieces)
 			else:
 				part(width*.5,STOREY*.5,depth*.5,width-.1,STOREY-.05,depth-.1,INK)
 			for side in 4:
@@ -89,18 +98,11 @@ func build(artist,plan:Dictionary,paint:Color,roof:String,tiles:Color) -> void:
 				var reverse:=side<2
 				# HTTP JSON indices arrive as floats. Array.has compares types,
 				# so normalize before matching wall tile numbers.
-				elevation(span,PackedInt32Array(level.windows[side]),reverse,i==0 and side==2)
+				var entrances:=PackedInt32Array(doors[side]) if i==0 and doors else PackedInt32Array()
+				if i==0 and side==2:entrances.append(floori(plan.width*.5))
+				elevation(span,PackedInt32Array(level.windows[side]),reverse,side,entrances)
 		kit.pivot=frame.translated_local(Vector3.UP*(height-3.54-.01))*Transform3D(Basis.from_scale(Vector3(1.,1.,depth/6.)),Vector3.BACK*depth)
 		kit.roofline(true,width,roof,cover,trim)
-		# Keep the entrance at human scale even on a reduced estate.
-		kit.pivot=Transform3D(Basis.from_scale(Vector3(direction,1.,1.)),Vector3(6.,.055,0.))
-		part(0,1.056,.057,.862,2.112,.071,CREAM)
-		part(0,1.025,.101,.758,2.05,.058,cover)
-		part(0,1.49,.142,.576,.817,.032,INK)
-		for i in 3:part(0,1.237+i*.254,.161,.51,.221,.016,Color("68898a"))
-		part(0,.599,.139,.576,.72,.032,cover.darkened(.28))
-		part(0,.599,.163,.517,.658,.022,cover)
-		part(.288,1.057,.182,.046,.211,.065,BRASS)
 		kit.set_meta("apertures",aperture_count)
 		if glass:
 			kit.add_child(glazing(glass))
@@ -138,21 +140,48 @@ func inside(level:Dictionary) -> void:
 			part(x,STOREY-.093,z,.44,.068,.44,INK)
 			part(x,STOREY-.133,z,.4,.021,.4,BULB)
 
-func elevation(span:float,windows:PackedInt32Array,reverse:bool,has_entry:bool) -> void:
+func doorway(x:float,key:Vector2i,clear:bool) -> void:
+	# Capture the actual rendered frame before batching. Both street picking
+	# and walk-out use it, including reversed tile order and a mirrored lot.
+	var elevation_frame:Transform3D=kit.pivot
+	var frame:=elevation_frame.translated_local(Vector3.RIGHT*x)
+	# Keep the porch door at human scale. Adjacent doors and windows leave
+	# only half a metre for each leaf, so fit the trim between those panels.
+	var primary:=key==Vector2i(2,roundi(2.*entry-.5))
+	if primary:frame.basis=frame.basis.orthonormalized()
+	if not clear:frame.basis.x=elevation_frame.basis.x*.55
+	kit.doors[key]=frame
+	kit.pivot=frame
+	part(0,1.056,.057,.862,2.112,.071,CREAM)
+	part(0,1.025,.101,.758,2.05,.058,cover)
+	part(0,1.49,.142,.576,.817,.032,INK)
+	for i in 3:part(0,1.237+i*.254,.161,.51,.221,.016,Color("68898a"))
+	part(0,.599,.139,.576,.72,.032,cover.darkened(.28))
+	part(0,.599,.163,.517,.658,.022,cover)
+	part(.288,1.057,.182,.046,.211,.065,BRASS)
+	if not primary:part(0,.012,.146,.92,.05,.37,trim)
+	kit.pivot=elevation_frame
+
+func elevation(span:float,windows:PackedInt32Array,reverse:bool,side:int,doors:PackedInt32Array) -> void:
 	# Long blank runs use a single wall. Merge adjacent panes into one
 	# continuous opening with a mullion on each original tile boundary.
 	var count:=roundi(span*2.)
 	var start:=0
 	while start<count:
-		var is_entry:=has_entry and start==roundi(2.*entry-.5)
-		var pane:=windows.has(count-1-start if reverse else start)
+		var tile:=count-1-start if reverse else start
+		var is_entry:=doors.has(tile)
+		var pane:=windows.has(tile)
 		var end:=start+1
-		while not is_entry and end<count and not (has_entry and end==roundi(2.*entry-.5)) and pane==windows.has(count-1-end if reverse else end):
+		while not is_entry and end<count:
+			var next:=count-1-end if reverse else end
+			if doors.has(next) or pane!=windows.has(next):break
 			end+=1
 		var x:=(start+end)*.25
 		var w:=(end-start)*.5
 		if is_entry:
 			part(x,1.29,0,w,2.58,.083,trim)
+			var clear:=tile>0 and tile<count-1 and not (doors.has(tile-1) or doors.has(tile+1) or windows.has(tile-1) or windows.has(tile+1))
+			doorway(x,Vector2i(side,tile),clear)
 		elif pane:
 			window(x,w,end-start)
 		else:
@@ -206,7 +235,7 @@ static func glazing(mesh:SurfaceTool) -> MeshInstance3D:
 	coat.shader=preload("res://scripts/home_glazing.gdshader")
 	windows.material_override=coat
 	windows.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	windows.visibility_range_end=44.
+	windows.visibility_range_end=Contents.RANGE
 	return windows
 
 static func sample_pane() -> MeshInstance3D:

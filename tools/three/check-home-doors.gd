@@ -1,0 +1,223 @@
+extends "check-commute-street.gd"
+## Uses the standard studio and townhouse from home-fixtures.mjs.
+const Builder=preload("res://scripts/home_builder.gd")
+const Draft=Builder.Draft
+const Frontage=preload("res://scripts/home_frontage.gd")
+const KEYS:=[Vector2i(0,2),Vector2i(1,5),Vector2i(2,7),Vector2i(3,3),Vector2i(2,5)]
+const WALLS:=[Vector2(2.5,0),Vector2(10,5.5),Vector2(7.5,8),Vector2(0,3.5),Vector2(5.5,8)]
+var bootstrap:={"character":{"id":"host"}}
+var api=self
+var requested:Dictionary={}
+
+func post_json(path:String,body:Dictionary,_callback:Callable) -> void:
+	check(path=="/v1/housing/visits","Only the existing visit call should carry the entrance")
+	requested=body
+
+func layout(name:String) -> Dictionary:
+	return JSON.parse_string(FileAccess.get_file_as_string("res://../../run/housing-test/"+name+".json"))
+
+func owned_studio() -> Dictionary:
+	var data:=layout("studio")
+	var draft:=Draft.new()
+	draft.setup(data)
+	var price:int=draft.rates.walls["painted-plaster"]+draft.rates.openings.door
+	for index in 4:
+		var at:Vector2=WALLS[index]
+		var stroke:=draft.wall_stroke(at,at,"door","painted-plaster")
+		check(not stroke.issue and stroke.exterior_door,"Ground-floor door stroke "+str(index))
+		draft.commit("walls",stroke.rows)
+		check(draft.costs==price*(index+1) and not draft.access_issue(),"Door cost and access "+str(index))
+		var tile:=at-Vector2(Draft.SIDES[index])*.5-Vector2(.5,.5)
+		var chair:={"id":"new-test","definitionId":"chair","x":tile.x,"y":tile.y,"rotation":0}
+		check(draft.placement_issue(chair).contains("doorway"),"Block furniture at "+str(tile))
+	draft.history(false)
+	check(draft.costs==price*3,"Undo doorway")
+	draft.history(true)
+	check(draft.costs==price*4,"Redo doorway")
+	check(not draft.wall_stroke(WALLS[4],WALLS[4],"solid","painted-plaster").issue.is_empty(),"Keep front door")
+	data.home.layout=draft.plan
+	data.snapshot={"width":10,"height":8,"doors":[[2],[5],[7],[3]],"levels":[{"windows":[[3,8,9],[3],[1,2,8],[]]}]}
+	draft.setup(data)
+	var divider:=draft.wall_stroke(Vector2(4,.5),Vector2(4,7.5),"solid","painted-plaster")
+	draft.commit("walls",divider.rows)
+	check(draft.access_issue().contains("enclosed"),"Exits cannot connect two sealed rooms")
+	draft.setup(layout("townhouse"))
+	draft.select_level(1)
+	check(draft.wall_stroke(WALLS[0],WALLS[0],"door","painted-plaster").issue.contains("ground floor"),"No upstairs exits")
+	draft.state.home.tenure="rent"
+	draft.select_level(0)
+	check(draft.wall_stroke(WALLS[0],WALLS[0],"door","painted-plaster").issue.contains("Rental"),"Rental walls stay fixed")
+	return data
+
+func street_data(shell:Dictionary,facing:int,garage_side:String) -> Dictionary:
+	home.residential=true
+	home.ownerId="host"
+	home.facing=facing
+	home.z=170 if facing==-1 else 190
+	home.exterior={"garageSide":garage_side,"objects":[{"x":4,"y":0,"definitionId":"planter","rotation":0,"colorId":"cream"}]}
+	var data:=fixture(12.)
+	data.vehicle=""
+	data.frontages={home.id:JSON.parse_string(JSON.stringify(shell))}
+	return data
+
+func facing_angle(direction:Vector2) -> float:
+	return -Vector2.UP.angle_to(direction)
+
+func check_street(shell:Dictionary,facing:int,drive:String) -> void:
+	# Also cover the fresh street load used when leaving before the window
+	# preview has finished downloading.
+	var data:=street_data(shell,facing,drive)
+	data.exit_door={"site":home.id,"key":KEYS[0],"yaw":PI,"pitch":-.23}
+	var b:=make(data)
+	var doors:=b.house_entrances(home)
+	check(doors.size()==5,"All door frames on street")
+	var north:Transform2D=doors[KEYS[0]]
+	check(b.position_2d.distance_to(north.origin+north.y*.46)<.001 and is_equal_approx(b.pitch,-.23),"Early exit preserves the rear threshold")
+	var ratio:=Street.Block.Facade.parcel_scale(shell.width,shell.doors)
+	var anchor:=Street.point(home)+Vector2(Street.Block.door_offset(home),facing*2.67)
+	var front:=Vector2(floorf(shell.width*.5)+.5,shell.height)
+	for key:Vector2i in doors:
+		var frame:Transform2D=doors[key]
+		var normal:=Vector2(Draft.SIDES[key.x])*facing
+		var tile:Vector2=[Vector2(key.y+.5,0),Vector2(shell.width,key.y+.5),Vector2(key.y+.5,shell.height),Vector2(0,key.y+.5)][key.x]
+		var expected:=anchor+(tile-front)*.5*ratio*facing
+		check(frame.origin.distance_to(expected)<.001 and frame.y.distance_to(normal)<.001,"Correct mirrored frame for "+str(key))
+		b.leave_house(home,key,facing_angle(normal*facing),-.12)
+		check(b.walkable(b.position_2d) and b.position_2d.distance_to(expected+normal*.46)<.002,"Clear landing at "+str(key))
+		check(Street.forward(b.yaw).distance_to(normal)<.001,"Look direction preserved")
+		b.nearest()
+		check(not b.nearby,"No prompt behind the player")
+		b.yaw=facing_angle(-normal)
+		for i in 20:b.walk(Vector2.UP,1./90.)
+		check((b.position_2d-frame.origin).dot(normal)>=Street.WALK_RADIUS-.001,"Solid until entry accepted")
+		b.nearest()
+		check(b.nearby_door==key and b.nearby.get("id")==home.id,"Street reticle selects "+str(key))
+		var old:=events.size()
+		press(b,KEY_E)
+		check(events.size()==old+1 and b.entering_door==key,"E crosses only the selected door")
+		b.frozen=false
+		b.update_places([home.merged({"accessible":false},true)])
+		check(not b.nearby,"A revoked key removes all entrances")
+		b.update_places([home,cafe])
+		b.position_2d=expected+normal*3.
+		b.nearest()
+		check(not b.nearby,"Out of reach")
+	b.position_2d=north.origin+north.y*1.6
+	b.yaw=facing_angle(-north.y)
+	var block:Street.Block=b.batches[Street.Preparation.cell(home)]
+	block.solids.append(Rect2(north.origin+north.y*.85-Vector2(.1,.1),Vector2(.2,.2)))
+	b.nearest()
+	check(not b.nearby,"No access through a solid obstacle")
+	block.solids.pop_back()
+	b.nearest()
+	check(b.nearby_door==KEYS[0],"Restored approach")
+	if facing==1 and drive=="right" and shell.width==36:
+		var then:=Time.get_ticks_usec()
+		for i in 1000:b.nearest()
+		print("Street door prompt over 1,000 frames averaged %.2f us"%((Time.get_ticks_usec()-then)*.001))
+	b.position_2d+=north.x.normalized()*ratio*.5
+	b.nearest()
+	check(not b.nearby,"No prompt through the adjacent panel")
+	b.position_2d=Vector2(425,425)
+	b.stream()
+	check(not is_instance_valid(block) and not b.house_entrances(home),"Thresholds unload with their block")
+	b.free()
+
+func round_trip(data:Dictionary,index:int) -> void:
+	var key:Vector2i=KEYS[index]
+	var one_visit:=index==3
+	home.mine=not one_visit
+	home.accessible=true
+	home.name="Morgan’s home" if one_visit else "My home"
+	if one_visit:
+		data=data.duplicate(true)
+		data.snapshot.levels[0].merge({"pieces":[["chair",6.5,4.5,0,1,1]],"stripes":[[0,0,10,"oak-plank"]],"walls":[]})
+	var b:=make(street_data(data.snapshot,-1,"left"))
+	var frame:Transform2D=b.house_entrances(home)[key]
+	b.position_2d=frame.origin+frame.y*.46
+	b.yaw=facing_angle(-frame.y)+.07
+	b.pitch=-.11
+	press(b,KEY_E)
+	var market:=preload("res://scripts/housing_market.gd").new()
+	root.add_child(market)
+	market.game=self
+	market.status=Label.new()
+	market.add_child(market.status)
+	market.page=Control.new()
+	market.add_child(market.page)
+	market.arriving_street=b
+	market.enter(false,{},"host")
+	check(requested.get("door",[])==[key.x,key.y],"Send the precise entrance in the authenticated visit")
+	market.free()
+	var builder:=Builder.new()
+	root.add_child(builder)
+	builder.setup(self,data,false)
+	builder.owner_id="host"
+	builder.admission="invite" if one_visit else "owner"
+	var view:=builder.view
+	check(view.exits.size()==5 and view.exits.get(key)==WALLS[index],"Only perimeter openings lead outside")
+	var normal:=Vector2(Draft.SIDES[key.x])
+	view.motion.position=WALLS[index]-normal*.5
+	var bridge:=Frontage.new()
+	builder.add_child(bridge)
+	bridge.setup(builder,b)
+	check(Street.forward(view.yaw).distance_to(-Street.forward(b.yaw))<.001 and view.pitch==b.pitch,"Keep approach angle indoors")
+	check(b.frozen and not b.house_entrances(home),"Remove duplicate shell while inside")
+	bridge.prepare_exit()
+	var prepared:=bridge.exit_block
+	if index==1:
+		# A co-builder's committed door removal invalidates the already
+		# prepared block while keeping the selected east entrance.
+		var changed:=data.duplicate(true)
+		changed.snapshot.doors[0]=[]
+		for panel in changed.home.layout.walls:
+			if panel.edge=="north" and panel.x==2:panel.openingType="solid"
+		builder.draft.setup(changed)
+		builder.refresh()
+		bridge.sync_view()
+		check(not is_instance_valid(prepared) and not view.exits.has(KEYS[0]),"Committed edit drops stale doors inside and outside")
+		bridge.prepare_exit()
+		prepared=bridge.exit_block
+	var facing:=facing_angle(normal)
+	view.yaw=facing
+	view.eye_camera()
+	builder.aim()
+	check(view.aiming_at_exit() and view.exit_door==key and builder.action_hint=="Step outside","Inside prompt at "+str(key))
+	var crossing:=view.advance(.1,Vector2.UP)
+	check(crossing and view.exit_door==key,"Walking through %s at %s heading %f from %s"%[key,view.motion.position,view.yaw,view.exits[key]])
+	view.motion.position=Vector2(1.5,.5)
+	view.yaw=0.
+	view.eye_camera()
+	check(not view.advance(.1,Vector2.UP) and not view.aiming_at_exit(),"No walk-out through plaster")
+	view.motion.position=WALLS[index]-normal*.5
+	view.yaw=facing
+	view.eye_camera()
+	var transitions:=[]
+	builder.closed.connect(func(_state):transitions.append(bridge.depart()))
+	builder.click(true)
+	check(transitions==[b] and b.batches.get(Street.Preparation.cell(home))==prepared,"Click reuses the correct prepared block")
+	root.add_child(b)
+	check(b.position_2d.distance_to(frame.origin+frame.y*.46)<.001 and Street.forward(b.yaw).distance_to(frame.y)<.001,"Exit stays on the chosen threshold")
+	if index==1:check(not b.house_entrances(home).has(KEYS[0]),"A removed door cannot be reused")
+	if one_visit:
+		b.yaw=facing_angle(-frame.y)
+		b.nearest()
+		check(not b.nearby and not b.places[0].accessible and b.places[0].ownerId=="" and b.places[0].name=="Private home","Spent invite cannot offer re-entry")
+		for record in b.map_blocks[Street.Preparation.cell(home)]:
+			if record.id==home.id:
+				check(record.snapshot.levels[0].keys()==["windows"] and record.snapshot.doors==data.snapshot.doors,"Public elevations only after the invite")
+		check(prepared.interiors.is_empty() and data.snapshot.levels[0].has("pieces"),"No hidden private models or mutation of the saved home")
+	b.free()
+	await process_frame
+
+func run() -> void:
+	if not configure_benchmark():return
+	var data:=owned_studio()
+	home.id=data.home.siteId
+	for facing in [-1,1]:
+		for driveway in ["left","right"]:
+			check_street(data.snapshot,facing,driveway)
+			check_street(data.snapshot.merged({"width":36,"height":28},true),facing,driveway)
+	for index in 5:await round_trip(data,index)
+	print("Home exterior door checks ",errors)
+	quit(0 if errors.is_empty() else 1)

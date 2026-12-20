@@ -95,17 +95,22 @@ static func _join_wall(source:Mesh) -> ArrayMesh:
 		panel.surface_set_material(i,source.surface_get_material(i))
 	return panel
 
-func instantiate(key: String, cache := true) -> Node3D:
-	if cache and templates.has(key):
-		return templates[key].instantiate()
+# Street windows reuse the actual prefab geometry with a shared street
+# material. Importing it doesn't need a second room shader or relief atlas.
+static func geometry(path: String) -> Node3D:
 	var importer := GLTFDocument.new()
 	var state := GLTFState.new()
-	var path := base_path + str(index[key].file)
 	var status := importer.append_from_buffer(FileAccess.get_file_as_bytes(path),path.get_base_dir(),state) if path.ends_with(".bin") else importer.append_from_file(path,state)
 	if status != OK:
 		push_error("Could not load " + path)
 		return null
-	var scene := importer.generate_scene(state) as Node3D
+	return importer.generate_scene(state) as Node3D
+
+func instantiate(key: String, cache := true) -> Node3D:
+	if cache and templates.has(key):
+		return templates[key].instantiate()
+	var scene := geometry(base_path + str(index[key].file))
+	if not scene:return null
 	scene.name = key
 	var wall:=key.begins_with("B") and str(index[key].id).begins_with("wall-")
 	for obj in scene.find_children("*","MeshInstance3D",true,false):

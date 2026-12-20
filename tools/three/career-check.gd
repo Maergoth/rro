@@ -557,6 +557,9 @@ func run() -> void:
 	lot.interact()
 	if not await check(func():return is_instance_valid(game.home_picker),"first home"):return
 	game.home_picker.controls.family.pressed.emit()
+	game.home_picker.controls.parcel.pressed.emit()
+	if not await check(func():return not game.home_picker.picker.controls.confirm.disabled,"family addresses"):return
+	game.home_picker.picker.controls.confirm.pressed.emit()
 	game.home_picker.controls.confirm.pressed.emit()
 	if not await check(func():return not is_instance_valid(game.home_picker) or not game.home_picker.busy,"home purchase"):return
 	if is_instance_valid(game.home_picker):

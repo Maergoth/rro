@@ -12,6 +12,8 @@ import {buyStartingCar} from "../dist/server/starting-car.js";
 import {changeStyle,styleRatings} from "../dist/server/style-shop.js";
 import {changeHousing,housing,settleHousing} from "../dist/server/housing.js";
 import {accessibleHomes,currentPresence,homeVisit,leaveHome,visitDirectory} from "../dist/server/home-visits.js";
+import {homeSnapshot} from "../dist/server/home-snapshot.js";
+import {homePlan,prepareHome} from "../dist/server/home-layout.js";
 import {createHttpServer} from "../dist/server/http-server.js";
 import {LiveService} from "../dist/server/live-service.js";
 
@@ -38,6 +40,59 @@ function fixture(t,file=":memory:"){
   const grant=(access,canMove=false,now)=>visit(host,"grant",{code:guest.code,access,canMove},now);
   return {db,host,guest,visit,grant,act};
 }
+
+test("ground-floor exits persist, protect their landing and admit invited visitors at the chosen opening",t=>{
+  const {db,host,guest,visit,grant,act}=fixture(t);
+  const layout=housing(db,host.id).home.layout;
+  const positions=[["north",2,0],["east",9,5],["south",7,7],["west",0,3]];
+  for(const [edge,x,y] of positions)
+    layout.walls.find(w=>w.edge===edge&&w.x===x&&w.y===y).openingType="door";
+  assert.throws(()=>act("save",{layout}),/Rental/);
+  db.prepare("UPDATE characters SET cash_cents=? WHERE id=?").run(100000000,host.id);
+  const bought=act("buy",{listingId:"studio"});
+  const save=change=>act("save",{layout:{...layout,...change}});
+  assert.throws(()=>save({objects:[{...layout.objects[0],x:2,y:0}]}),/door clear/);
+  assert.throws(()=>save({walls:layout.walls.map(w=>w.x===5&&w.y===7&&w.edge==="south"?{...w,openingType:"solid"}:w)}),/front door/);
+  const divider=Array.from({length:8},(_,y)=>({x:3,y,edge:"east",openingType:"solid",wallStyleId:"oak-panel"}));
+  assert.throws(()=>save({walls:layout.walls.concat(divider)}),/enclosed room/);
+  const state=save({});
+  assert.equal(bought.cashCents-state.cashCents,4*(state.construction.openings.door+state.construction.walls["painted-plaster"]));
+  const plan=housing(db,host.id).home.layout;
+  const snap=homeSnapshot(plan,false);
+  assert.deepEqual(snap.doors,[[2],[5],[7],[3]]);
+  assert.deepEqual(Object.keys(snap.levels[0]),["windows"]);
+  assert.throws(()=>visit(guest,"enter",{door:[0,2]}),{status:403});
+  grant("invite");
+  for(const door of [[0,1],[3,8],[1,5.5],[2,"7"],[1,5,1],null])
+    assert.throws(()=>visit(guest,"enter",{door}),{status:409});
+  assert.equal(currentPresence(db,guest.id),null);
+  const first=visit(guest,"enter",{door:[0,2]});
+  assert.deepEqual(first.data.snapshot.doors,snap.doors);
+  const other=visit(host,"enter",{door:[0,2]});
+  assert.ok(Math.hypot(...["x","y"].map(k=>other.people[0][k]-other.people[1][k]))>1);
+  visit(host,"leave",{visitId:other.visitId});
+  visit(guest,"leave",{visitId:first.visitId});
+  assert.throws(()=>visit(guest,"enter",{door:[0,2]}),{status:403});
+  grant("key");
+  for(const [side,[,x,y]] of positions.entries()){
+    const arrival=visit(guest,"enter",{door:[side,side%2?y:x]});
+    const person=arrival.people.find(p=>p.id===guest.id);
+    assert.deepEqual([person.x,person.y,person.floor,person.yaw],[x+.5,y+.5,0,[Math.PI,Math.PI/2,0,-Math.PI/2][side]]);
+    visit(guest,"leave",{visitId:arrival.visitId});
+  }
+  const resumed=visit(guest,"enter");
+  assert.deepEqual([resumed.people[0].x,resumed.people[0].y],[.5,3.5]);
+  visit(guest,"leave",{visitId:resumed.visitId});
+  const normal=visit(guest,"enter",{door:[2,5]});
+  assert.deepEqual([normal.people[0].x,normal.people[0].y],[5.5,7.5]);
+});
+
+test("upper storeys never lead directly onto the street",()=>{
+  const spec={id:"townhouse",width:18,height:16,floorCount:2,objectLimit:64,bonusSlots:1};
+  const before=homePlan(spec),edit=structuredClone(before);
+  edit.upperFloors[0].walls.find(w=>w.edge==="north"&&w.x===2).openingType="door";
+  assert.throws(()=>prepareHome(spec,before,[],false,edit),/ground floor/);
+});
 
 test("wardrobes keep six persistent hangers each and protect clothing from visitors and stale changes",t=>{
   const {db,host,guest,visit,grant,act}=fixture(t);

@@ -33,14 +33,32 @@ func run() -> void:
 	var market=game.career_view.housing_window
 	while market.loading:await process_frame
 	assert(market.selected=="studio")
+	market.controls.parcel.pressed.emit()
+	var picker=market.picker
+	picker.choices.wide.pressed.emit()
+	while picker.controls.confirm.disabled:await process_frame
+	picker.controls.next.pressed.emit()
+	var chosen:String=picker.address.text
+	picker.controls.confirm.pressed.emit()
+	assert(market.parcel.shape=="wide")
 	market.controls.rent.pressed.emit()
 	market.controls.confirm.pressed.emit()
 	while market.busy:await process_frame
-	assert(market.state.home.tenure=="rent")
+	assert(market.state.home.tenure=="rent" and market.state.home.address==chosen)
 	market.controls.exterior.pressed.emit()
 	var editor=market.exterior
 	while editor.busy:await process_frame
 	assert(editor.tabs.Building.disabled)
+	editor.controls.grounds.pressed.emit()
+	editor.controls.designs.terrace.pressed.emit()
+	editor.back()
+	assert(not editor.draft.has("grounds"))
+	editor.controls.grounds.pressed.emit()
+	editor.controls.designs.orchard.pressed.emit()
+	editor.controls.apply_grounds.pressed.emit()
+	editor.controls.undo.pressed.emit()
+	assert(not editor.draft.has("grounds"))
+	editor.controls.redo.pressed.emit()
 	editor.cards.roses.pressed.emit()
 	editor.aim(Vector2i(1,2))
 	editor.drop()
@@ -114,7 +132,7 @@ func run() -> void:
 	editor=market.exterior
 	while editor.busy:await process_frame
 	assert(not editor.tabs.Building.disabled)
-	assert(editor.draft.objects[0].definitionId=="roses")
+	assert(editor.draft.objects[0].definitionId=="roses" and editor.draft.grounds=="orchard")
 	editor.tabs.Building.pressed.emit()
 	editor.cards.hip.pressed.emit()
 	editor.save()

@@ -1,5 +1,12 @@
 # Rush & Revenue Online · Alpha 2 (0.2)
 
+## Neighborhoods and the phone arcade
+
+- Choose a vacant address on the map at move-in. Juniper Ranch, Harbor Gallery and Linden Manor join the home listings. Four lot sizes reach 3.10 acres at regional map scale. Check floor-plan dimensions separately. Larger sites have room for expanded custom builds and an orchard, dining terrace, flower beds or lawn.
+- Add exterior doors on the ground floor. Walk out to the matching spot on the street. Nearby windows show the same furniture designs as the rooms you can access. Private homes keep their contents hidden. Regular house shadows now work independently of ray-traced lighting.
+- Play Kite Post, Glass Kiln, Pearl Tide or Salt Crypt on the phone. Collect upgrades for the current run and compete for the top seven scores in each game. The server checks submitted plays and keeps your best score. Use **Classics** for the original games.
+- Keep walking as you aim the phone camera. Restaurant movement now recovers from a rejected step. NPCs continue service for an hour after the last employee clocks out. Staff can ask an NPC manager to check stock. Restaurant construction can reach the sidewalk once obstacles and bays are clear.
+
 ## Playing together
 
 - Dinner service shares orders, station handoffs and settlement results. After a disconnect, the returning worker sees the current order and any handoff to relief. Retrying a completed pickup or payment leaves a single result. Managers can recover a disputed check without duplicating the credit.

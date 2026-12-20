@@ -35,6 +35,9 @@ var green:=tint(Color("37ff82"))
 var red:=tint(Color("ff4131"))
 var targets:={}
 var barriers:Array[AABB]=[]
+# Ground-floor exterior openings use the same (side, tile) as the street.
+var exits:={}
+var exit_door:=Vector2i(-1,-1)
 var nearby:={}
 var basins:={}
 var occupied_baths:={}
@@ -85,10 +88,18 @@ func return_to_door() -> void:
 	if eye_view:eye_camera()
 
 func aiming_at_exit() -> bool:
+	exit_door=Vector2i(-1,-1)
 	if draft.level or not eye_view or pitch<-.93 or pitch>.87:return false
-	var to_door:Vector2=Vector2(draft.entry)+Vector2(.5,1.)-motion.position
 	var look_direction:=Vector2.UP.rotated(-yaw)
-	return to_door.length()<=2.8 and look_direction.y>.35 and absf(look_direction.cross(to_door))<.55 and look_direction.dot(to_door)>0. and wall_distance()>to_door.length()*.5
+	var best:=.55
+	for key:Vector2i in exits:
+		var to_door:Vector2=exits[key]-motion.position
+		if to_door.length_squared()>2.8*2.8 or look_direction.dot(Vector2(Draft.SIDES[key.x]))<=.35:continue
+		var miss:=absf(look_direction.cross(to_door))
+		if miss>=best or look_direction.dot(to_door)<=0. or wall_distance()<=to_door.length()*.5:continue
+		exit_door=key
+		best=miss
+	return exit_door.x>=0
 
 func occupants(people:Array,local_id:String) -> void:
 	# Share the restaurant's rig, gait interpolation and head-led turns.
@@ -276,10 +287,19 @@ func refresh() -> void:
 			dressing.add_child(spiral)
 			stair_target=AABB(corner,Vector3(1.,.98 if draft.level else WALL_HEIGHT,1.))
 		barriers.clear()
+		exits.clear()
+		exit_door=Vector2i(-1,-1)
 		for wall in draft.plan.walls:
 			var start:=Vector3(wall.x+int(wall.edge=="east"),0,wall.y+int(wall.edge=="south"))*.5
 			var span:=Vector3(.5,WALL_HEIGHT,0) if wall.edge in ["north","south"] else Vector3(0,WALL_HEIGHT,.5)
-			if wall.openingType!="door":barriers.append(AABB(start,span).grow(.008))
+			if wall.openingType!="door":
+				barriers.append(AABB(start,span).grow(.008))
+			elif not draft.level:
+				var side:int=Draft.EDGES.find(wall.edge)
+				var tile:=Vector2i(wall.x,wall.y)
+				var normal:Vector2i=Draft.SIDES[side]
+				if not draft.limit.has_point(tile+normal):
+					exits[Vector2i(side,tile.y if side%2 else tile.x)]=Vector2(tile)+Vector2(.5,.5)+Vector2(normal)*.5
 		_update_eye_fixtures()
 		refresh_camera()
 	var seen:={}
@@ -548,10 +568,17 @@ func eye_camera() -> void:
 func advance(delta:float,walk:=Input.get_vector("move_left","move_right","move_up","move_down")) -> bool:
 	var direction:=walk.rotated(-yaw)
 	if motion.advance(direction,delta):eye_camera()
-	if direction.is_zero_approx():return false
-	# The motion model clamps the player's center just inside the building.
-	var door_x:=float(draft.entry.x)+.5
-	return draft.level==0 and direction.y>.3 and motion.position.y>=draft.limit.size.y-.36 and absf(motion.position.x-door_x)<.47
+	if draft.level or direction.is_zero_approx():return false
+	# The solver clamps at .35 tiles. A float32 clamp can round just outside
+	# its bounds, so allow the last valid 60 Hz step before the threshold.
+	var reach:float=.3501+float(motion.map.speed)/motion.HZ
+	for key:Vector2i in exits:
+		var normal:=Vector2(Draft.SIDES[key.x])
+		var offset:Vector2=exits[key]-motion.position
+		if direction.dot(normal)>.3 and offset.dot(normal)<=reach and absf(offset.cross(normal))<.4:
+			exit_door=key
+			return true
+	return false
 
 func look(delta:Vector2) -> void:
 	yaw-=delta.x*.0026

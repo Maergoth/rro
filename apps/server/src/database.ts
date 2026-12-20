@@ -442,6 +442,12 @@ CREATE TABLE IF NOT EXISTS residential_sites (
   site_id TEXT NOT NULL UNIQUE,
   UNIQUE(region_id,lot)
 );
+-- Single addresses need no extra row. The sale/eviction cascade also
+-- releases the garden plots without changing an old street or garage ID.
+CREATE TABLE IF NOT EXISTS residential_parcels (
+  site_id TEXT PRIMARY KEY REFERENCES residential_sites(site_id) ON DELETE CASCADE,
+  shape TEXT NOT NULL CHECK(shape IN ('wide','deep','block'))
+) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS street_chunks (
   region_id TEXT NOT NULL REFERENCES regions(id),
   x INTEGER NOT NULL, z INTEGER NOT NULL, buildings_json TEXT NOT NULL,

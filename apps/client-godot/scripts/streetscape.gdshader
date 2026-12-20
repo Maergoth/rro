@@ -12,7 +12,11 @@ uniform float wet = 0.;
 void fragment() {
 	vec3 n = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.)).xyz);
 	vec3 base = COLOR.rgb;
-	if (OUTPUT_IS_SRGB) {
+	bool indoor = COLOR.a > .55 && COLOR.a < .8;
+	bool procedural = abs(COLOR.a - .6) < .01;
+	if (procedural && !OUTPUT_IS_SRGB) {
+		base = mix(base / 12.92, pow((base + .055) / 1.055, vec3(2.4)), step(vec3(.04045),base));
+	} else if (!procedural && OUTPUT_IS_SRGB) {
 		base = mix(base * 12.92, 1.055 * pow(max(base, vec3(0.)), vec3(1./2.4)) - .055, step(vec3(.0031308), base));
 	}
 	vec3 lit = base * (fill * (.86 + .14 * n.y) + direct * max(0., dot(n, sun)));
@@ -21,5 +25,6 @@ void fragment() {
 		lit = mix(lit, lit * .66 + fill * grazing * .25, wet);
 	}
 	// The instance alpha marks inhabited windows and street lamps only.
-	ALBEDO = mix(lit, vec3(1., .69, .33), (1. - COLOR.a) * lamps);
+	ALBEDO = indoor ? base * mix(vec3(.72), vec3(.89,.66,.43), lamps) * (.91+.085*n.y+.055*n.x)
+	                 : mix(lit, vec3(1., .69, .33), (1. - COLOR.a) * lamps);
 }

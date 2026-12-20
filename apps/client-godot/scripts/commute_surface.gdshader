@@ -70,7 +70,8 @@ void fragment() {
 				base=mix(base,vec3(.31,.51,.235),smoothstep(6.,7.,min(local.x,local.y))*smoothstep(1.07,1.2,min(p.x,p.y)));
 			}
 		}
-	} else {
+	} else if (COLOR.a < .59 || COLOR.a > .61) {
+		// The normal procedural home meshes already carry sRGB vertex colors.
 		base=mix(base*12.92,1.055*pow(max(base,vec3(0.)),vec3(1./2.4))-.055,step(vec3(.0031308),base));
 	}
 	vec3 ambient=mix(vec3(.29,.34,.52),vec3(.71,.74,.83),day);

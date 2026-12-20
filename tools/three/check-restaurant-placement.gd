@@ -51,6 +51,11 @@ func run() -> void:
 	plan.walls.append({"x":8,"y":15,"edge":"south","openingType":"door","wallStyleId":"painted-plaster"})
 	update()
 	await process_frame
+	assert(site.issue(plan.lot.width,plan.lot.height).is_empty())
+	assert(not site.issue(plan.lot.width,plan.lot.height+1).is_empty())
+	plan.parking[0].space="marked-parking-bay-00"
+	assert(site.issue(plan.lot.width,plan.lot.height).contains("parking bay"))
+	plan.parking[0].space=""
 	assert(not site.clear_floor({"id":""},Rect2(4,3,2,1)))
 	assert(not site.clear_floor({"id":""},Rect2(8,15,1,1)))
 	assert(not site.clear_floor({"id":""},Rect2(3,1,1,1)))

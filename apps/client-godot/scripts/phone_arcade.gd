@@ -1,140 +1,367 @@
 extends Control
-## Short solo rounds stay on the device. Leaving a page cancels the round.
+## Device-local play, authenticated start and finish. Changing phone pages
+## abandons an unfinished run. Late replies never overwrite the new page.
 const UI=preload("res://scripts/atlas_ui.gd")
+const Rules=preload("res://scripts/phone_run.gd")
+const Art=preload("res://scripts/phone_arcade_art.gd")
+const Classics=preload("res://scripts/phone_classics.gd")
 const INK:=Color("112f3a")
-const GOLD:=Color("ffcd81")
 const SEA:=Color("006657")
-const LABELS:=["Match pairs","Lights out","Quick serve"]
+const GOLD:=Color("ffd589")
+const MINT:=Color("c3efde")
+const TAN:=Color("eee6d1")
+const TAGS:=["Fly the skyline","Chain falling glass","Aim and ricochet","Raid the vault"]
+const GUIDES:=[
+	"Tap to climb.\nThread the gates.\nGold adds 50.\n\n4 gates per level",
+	"Link 4 of a color\nacross or down.\nChains multiply.\n\n6 drops per level",
+	"Aim and tap.\nCatch a pearl to\nuse it again.\n\n+4 on level up",
+	"Tap to walk.\nBolts auto-fire.\nBurst hits nearby\nfoes.\n\nClear the room."]
+const HINTS:=[
+	"Tap the sky or press Space to lift. A shield absorbs one crash.",
+	"Use Left and Right to move, Up to turn and Space to drop.",
+	"Move the pointer or use Left and Right to aim. Click or press Space to launch.",
+	"Click to walk or use WASD. Space casts a burst. Elite guards appear every third room."]
 var host
-var board:Control
-var status:Label
-var deck:Array=[]
-var buttons:Array[Button]=[]
-var moves:=0
+var run
+var field:Control
 var mode:=0
-var selected:=-1
-var solved:=0
-var pause:=0
-var deadline:=0
-var last_clock:=-1
-var over:=false
-var rng:=RandomNumberGenerator.new()
+var phase:="menu"
+var ticket:=""
+var version:=0
+var timer:=0.
+var waiting:Array[int]=[]
+var keys:={}
+var stats:Label
+var score:Label
+var special:Button
+var aim_left:Button
+var aim_right:Button
+var controls:Control
+var overlay:Control
+var focused:=true
+var perks:Dictionary={}
 
 func setup(device) -> void:
 	host=device
 	position=Vector2(45,122)
 	size=Vector2(890,565)
-	for i in LABELS.size():
-		host.action(self,Rect2(i*230,0,216,50),LABELS[i],start.bind(i))
-	host.action(self,Rect2(715,0,166,50),"Play again",func():start(mode),true)
-	status=UI.text(self,Rect2(4,60,880,54),"",22,INK,770,HORIZONTAL_ALIGNMENT_CENTER)
-	start(0)
+	host.notice.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	_menu()
 
-func start(id:int) -> void:
-	if board:board.queue_free()
-	board=Control.new()
-	UI.place(self,board,Rect2(78,126,734,425))
-	mode=id
-	buttons.clear()
-	deck.clear()
-	moves=0
-	solved=0
-	selected=-1
-	over=false
-	deadline=0
-	pause=0
-	last_clock=-1
-	for i in 16:
-		var b:Button=host.action(board,Rect2(i%4*184,floori(i/4.)*106,170,94),"",tap.bind(i),true,25)
-		buttons.append(b)
-		deck.append(int(i/2.) if mode==0 else 0)
+func _active() -> bool:
+	return _current() and host.phone.is_visible_in_tree() and not is_instance_valid(host.game.get("game_menu"))
+
+func _current() -> bool:
+	return is_instance_valid(host) and not host.is_queued_for_deletion() and get_parent()==host.page and is_visible_in_tree()
+
+func _reset(next:String,notice:String) -> void:
+	version+=1
+	set_process(false)
+	set_process_input(false)
+	phase=next
+	waiting.clear()
+	keys.clear()
+	timer=0.
+	for node in get_children():
+		remove_child(node)
+		node.queue_free()
+	host.notice.text=notice
+	host.phone.refresh()
+
+func _button(parent:Control,at:Rect2,text:String,fn:Callable,accent:=false,pt:=19) -> Button:
+	var b:Button=host.action(parent,at,text,fn,accent,pt)
+	b.focus_mode=Control.FOCUS_NONE
+	return b
+
+func _menu() -> void:
+	_reset("menu","Serverwide best scores   ·   Pick a new perk each level. Runs last up to 4 minutes.")
+	run=null
+	ticket=""
+	for i in 4:
+		var x:=i%2*454
+		var y:=floori(i*.5)*249
+		UI.block(self,Rect2(x,y,436,232),TAN)
+		var preview:=Art.new()
+		preview.run=Rules.create(i,98371)
+		UI.place(self,preview,Rect2(x+13,y+13,216,130))
+		UI.text(self,Rect2(x+245,y+27,184,46),Rules.TITLES[i],28,INK,840,HORIZONTAL_ALIGNMENT_LEFT,true)
+		UI.text(self,Rect2(x+245,y+76,186,55),TAGS[i],18,SEA,700).autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		_button(self,Rect2(x+13,y+159,202,58),"Play",_request.bind(i,"start"),true,22)
+		_button(self,Rect2(x+227,y+159,196,58),"Leaderboard",_request.bind(i,"board"))
+	_button(self,Rect2(0,504,196,55),"Classics",_classics)
+	UI.text(self,Rect2(215,504,669,55),"Local games   ·   Match pairs, Lights out and Quick serve",19,SEA,680)
+
+func _classics() -> void:
+	hide()
+	_button(host.page,Rect2(573,34,224,46),"‹ Ranked games",host.apps.open.bind("games"))
+	var classic:=Classics.new()
+	host.page.add_child(classic)
+	classic.setup(host)
+
+func _request(game:int,op:String) -> void:
+	var payload:={"character":host.game.bootstrap.character.id,"action":"arcade-"+op,"game":Rules.IDS[game]}
+	if op=="finish":
+		payload.merge({"ticket":ticket,"ticks":run.ticks,"tape":run.tape})
+	else:
+		run=null
+		ticket=""
+	mode=game
+	_reset("loading","Checking your score…" if op=="finish" else "Connecting to the arcade…")
+	var token:=version
+	UI.text(self,Rect2(0,178,890,72),Rules.TITLES[mode],36,INK,810,HORIZONTAL_ALIGNMENT_CENTER,true)
+	UI.text(self,Rect2(0,250,890,70),host.notice.text,24,SEA,690,HORIZONTAL_ALIGNMENT_CENTER)
+	_button(self,Rect2(325,380,240,54),"Back to games",_menu)
+	host.game.api.request_json("/v1/character/phone",HTTPClient.METHOD_POST,payload,func(ok:bool,data:Dictionary,code:int):
+		if token!=version or not _current():return
+		if not ok:
+			_error(op,data.get("error",{}).get("message","Connection failed."),code)
+		elif op=="start":
+			ticket=data.ticket
+			_play(Rules.create(mode,int(data.seed)))
+		else:_board(data),true)
+
+func _error(op:String,message:String,code:int) -> void:
+	_reset("error",message)
+	var caption:="Score pending   ·   %d pts"%run.points if op=="finish" else "Arcade unavailable"
+	var retry:=op!="finish" or code==0 or code==429 or code>=500
+	if not retry:caption="Score unsaved   ·   %d pts"%run.points
+	UI.text(self,Rect2(0,146,890,72),caption,34,INK,800,HORIZONTAL_ALIGNMENT_CENTER)
+	_button(self,Rect2(192,280,238,62),"Back to games",_menu)
+	_button(self,Rect2(456,280,238,62),"Retry" if retry else "New run",_request.bind(mode,op if retry else "start"),true)
+
+func _board(data:Dictionary) -> void:
+	_reset("board","Serverwide top 7   ·   Only your highest score counts. Earlier scores win ties.")
+	UI.text(self,Rect2(0,0,350,55),Rules.TITLES[mode],32,INK,820,HORIZONTAL_ALIGNMENT_LEFT,true)
+	_button(self,Rect2(470,0,196,55),"‹ Games",_menu)
+	_button(self,Rect2(680,0,210,55),"Play again" if run else "Play",_request.bind(mode,"start"),true,20)
+	UI.block(self,Rect2(0,75,890,66),INK)
+	var result:="Leaderboard"
+	if data.has("result"):
+		var outcome:String=["Crash","Kiln full","Out of pearls","Fallen"][mode] if run.ended else "Saved"
+		if run.ticks==Rules.LIMIT:outcome="Time up"
+		result="%s   ·   %d pts"%[outcome,int(data.result)]
+	UI.text(self,Rect2(20,76,396,64),result,24,GOLD,760)
+	UI.text(self,Rect2(418,76,451,64),"Your best   %d pts"%int(data.best),24,MINT,760,HORIZONTAL_ALIGNMENT_RIGHT)
+	if data.rows.is_empty():
+		UI.text(self,Rect2(0,235,890,75),"No scores yet. Be the first to score!",25,SEA,770,HORIZONTAL_ALIGNMENT_CENTER)
+	for i in data.rows.size():
+		var row:Dictionary=data.rows[i]
+		var y:int=153+58*i
+		UI.block(self,Rect2(0,y,890,53),MINT if row.mine else TAN)
+		UI.text(self,Rect2(13,y,61,53),"#%d"%(i+1),21,SEA,800)
+		UI.text(self,Rect2(89,y,555,53),row.name+("   (you)" if row.mine else ""),22,INK,720)
+		UI.text(self,Rect2(645,y,225,53),"%d pts"%int(row.points),22,INK,780,HORIZONTAL_ALIGNMENT_RIGHT)
+
+func _play(model) -> void:
+	_reset("ready",HINTS[mode]+"\nPause to save early. Leaving the arcade discards an unfinished run.")
+	run=model
+	perks.clear()
+	UI.text(self,Rect2(0,0,213,50),Rules.TITLES[mode],30,INK,820,HORIZONTAL_ALIGNMENT_LEFT,true)
+	score=UI.text(self,Rect2(217,0,433,50),"",21,SEA,770,HORIZONTAL_ALIGNMENT_RIGHT)
+	_button(self,Rect2(676,0,214,50),"Pause",_pause)
+	field=Art.new()
+	field.run=run
+	UI.place(self,field,Rect2(0,63,660,396))
+	field.mouse_filter=MOUSE_FILTER_STOP
+	field.mouse_default_cursor_shape=CURSOR_CROSS
+	field.gui_input.connect(_pointer)
+	UI.block(self,Rect2(676,63,214,396),TAN)
+	stats=UI.text(self,Rect2(685,67,196,152),"",22,SEA,790,HORIZONTAL_ALIGNMENT_CENTER)
+	UI.block(self,Rect2(696,218,174,2),INK)
+	UI.text(self,Rect2(685,222,196,231),GUIDES[mode],19,INK,680,HORIZONTAL_ALIGNMENT_CENTER)
+	controls=Control.new()
+	UI.place(self,controls,Rect2(0,479,890,72))
 	match mode:
-		0:
-			deck.shuffle()
-			host.notice.text="Turn over two cards at a time. Find all eight pairs in as few moves as possible."
+		0:_button(controls,Rect2(0,0,890,72),"Lift   ·   Space",_command.bind(1),true,24)
 		1:
-			while not deck.has(1):
-				for n in 9:_toggle(rng.randi_range(0,15))
-			host.notice.text="Switch off every light. Each tap also flips its neighbors above, below and to either side."
+			for i in 4:_button(controls,Rect2(i*225,0,215,72),["Left","Right","Turn","Drop"][i],_command.bind(i+1),i==3,22)
 		2:
-			_target()
-			host.notice.text="Tap the highlighted tables. Your first tap starts a 20-second round. A miss costs a point."
-	_draw_board()
+			aim_left=_button(controls,Rect2(0,0,212,72),"Aim left",_aim.bind(-1))
+			special=_button(controls,Rect2(226,0,438,72),"Launch",_launch,true,22)
+			aim_right=_button(controls,Rect2(678,0,212,72),"Aim right",_aim.bind(1))
+		3:
+			UI.text(controls,Rect2(0,0,435,72),"Tap to walk   ·   Bolt on sight",22,SEA,770)
+			special=_button(controls,Rect2(450,0,440,72),"Burst",_command.bind(1),true,22)
+	set_process_input(true)
+	_refresh()
 
-func _toggle(i:int) -> void:
-	for j in 16:
-		if absi(j%4-i%4)+absi(floori(j/4.)-floori(i/4.))<=1:deck[j]=1-deck[j]
-
-func _target() -> void:
-	selected=(maxi(0,selected)+rng.randi_range(1,15))%16
-
-func tap(i:int) -> void:
-	if pause or over or not is_visible_in_tree():return
+func _refresh() -> void:
+	var seconds:=ceili((Rules.LIMIT-run.ticks)*Rules.STEP)
+	var timer_text:="Ready" if phase=="ready" else "%d:%02d"%[floori(seconds/60.),seconds%60]
+	score.text="%s    ·    Lv %d    ·    %d pts"%[timer_text,run.level,run.points]
 	match mode:
-		0:
-			if selected==i or deck[i]<0:return
-			buttons[i].text=["Espresso","Mint","Cherry","Mango","Mocha","Lime","Vanilla","Honey"][deck[i]]
-			if selected<0:selected=i
-			else:
-				moves+=1
-				if deck[i]==deck[selected]:
-					deck[i]=-1
-					deck[selected]=-1
-					solved+=1
-					selected=-1
-					over=solved==8
-				else:pause=Time.get_ticks_msec()+730
-		1:
-			_toggle(i)
-			moves+=1
-			over=not deck.has(1)
+		0:stats.text="%d gates\n%d shields\n%d pts per gate"%[run.gates,run.shield,60+run.bonus]
+		1:stats.text="%d drops\n%d pts per tile\n+%d per clear"%[run.placed,20+run.bonus,run.chain]
 		2:
-			var now:=Time.get_ticks_msec()
-			if not deadline:deadline=now+20000
-			if deadline<=now:return
-			if selected==i:
-				solved+=1
-				_target()
-			else:solved=maxi(0,solved-1)
-	host.game.sound.play_effect("complete" if over else "tap")
-	_draw_board()
+			stats.text="%d pearls\n%d / %d pegs\n%d-hit chain"%[run.balls,run.cleared,run.target(),run.streak]
+			special.disabled=run.age>0
+			special.text="In flight" if run.age else "Launch   ·   Space"
+			aim_left.disabled=run.age>0 or field.aim==1
+			aim_right.disabled=run.age>0 or field.aim==29
+		3:
+			stats.text="%d HP\n%d damage\n%d guards"%[run.hp,run.damage,run.enemies.size()]
+			special.disabled=run.cooldown>0
+			special.text="Charging   %.1f s"%(run.cooldown*Rules.STEP) if run.cooldown>0 else "Burst   ·   Space"
+	field.queue_redraw()
+	host.phone.refresh()
 
-func _process(_dt:float) -> void:
-	if over or not is_visible_in_tree():return
-	var now:=Time.get_ticks_msec()
-	if pause and pause<=now:
-		selected=-1
-		pause=0
-		_draw_board()
-	if deadline:
-		var seconds:=maxi(0,ceili((deadline-now)*.001))
-		if seconds==last_clock:return
-		last_clock=seconds
-		over=seconds==0
-		if over:host.game.sound.play_effect("complete")
-		_draw_board()
+func _pointer(event:InputEvent) -> void:
+	if not phase in ["ready","playing"] or not event is InputEventMouse:return
+	var p:Vector2=event.position/field.size*Art.FIELD
+	if mode==2 and not run.age:
+		var aim:=clampi(roundi((p.x-300)/20.)+15,1,29)
+		if field.aim!=aim:
+			field.aim=aim
+			_refresh()
+	if event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT:
+		match mode:
+			0:_command(1)
+			1:_command(1 if p.x<188 else 2 if p.x>412 else 3)
+			2:_launch()
+			3:_command(_destination(p))
 
-func _draw_board() -> void:
-	for i in 16:
-		var b:=buttons[i]
-		var lit:=false
+func _destination(p:Vector2) -> int:
+	return 2+clampi(int(p.x),0,599)+600*clampi(int(p.y),0,359)
+
+func _launch() -> void:
+	_command(field.aim)
+
+func _aim(by:int) -> void:
+	if run.age:return
+	field.aim=clampi(field.aim+by,1,29)
+	_refresh()
+
+func _command(action:int) -> void:
+	if not phase in ["ready","playing"] or not focused or not _active():return
+	if mode==2 and (run.age or waiting):return
+	if mode==3 and action==1 and run.cooldown>0:return
+	if phase=="ready":
+		phase="playing"
+		set_process(true)
+	if waiting.size()<4:waiting.append(action)
+
+func _input(event:InputEvent) -> void:
+	if not event is InputEventKey or not _active() or not focused:return
+	var k:int=event.keycode
+	if not event.pressed:
+		keys.erase(k)
+		return
+	if event.echo and (mode!=1 or not k in [KEY_LEFT,KEY_RIGHT]):return
+	if phase=="draft" and k in [KEY_1,KEY_2,KEY_3]:_select(k-KEY_1)
+	elif k==KEY_ENTER:
+		if phase=="paused":_resume()
+		elif phase in ["ready","playing"]:_pause()
+	elif phase in ["ready","playing"]:
 		match mode:
 			0:
-				if deck[i]<0:b.text="✓"
-				elif selected!=i and not pause:b.text="?"
-				lit=b.text!="?"
+				if k in [KEY_SPACE,KEY_UP]:_command(1)
 			1:
-				lit=deck[i]>0
-				b.text="ON" if lit else "·"
+				if k in [KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN,KEY_SPACE]:
+					_command({KEY_LEFT:1,KEY_RIGHT:2,KEY_UP:3,KEY_DOWN:4,KEY_SPACE:4}[k])
 			2:
-				lit=i==selected and not over
-				b.text="Serve  T%d"%(i+1) if lit else "T%d"%(i+1)
-		var fill:=GOLD if lit else SEA
-		UI.skin(b,fill,Color.TRANSPARENT,fill.lightened(.1),18)
-		for color in ["font_color","font_hover_color","font_pressed_color","font_focus_color"]:b.add_theme_color_override(color,INK if lit else Color.WHITE)
-	match mode:
-		0:status.text="%d / 8 pairs    ·    %d moves"%[solved,moves]
-		1:status.text="%d lights left    ·    %d moves"%[deck.count(1),moves]
-		2:status.text="%d served    ·    %d seconds"%[solved,20 if not deadline else maxi(0,ceili((deadline-Time.get_ticks_msec())*.001))]
-	if over:status.text="Round complete    ·    "+status.text
-	host.phone.refresh()
+				if k==KEY_LEFT:_aim(-1)
+				if k==KEY_RIGHT:_aim(1)
+				if k==KEY_SPACE:_launch()
+			3:
+				if k==KEY_SPACE:_command(1)
+				if k in [KEY_W,KEY_A,KEY_S,KEY_D]:
+					keys[k]=true
+					if phase=="ready":_command(_walk())
+	get_viewport().set_input_as_handled()
+
+func _walk() -> int:
+	var d:=Vector2(int(keys.has(KEY_D))-int(keys.has(KEY_A)),int(keys.has(KEY_S))-int(keys.has(KEY_W)))
+	return _destination(Vector2(run.hero)+d*7) if d else 0
+
+func _process(dt:float) -> void:
+	if phase!="playing":return
+	if not _current():
+		set_process(false)
+		return
+	if not _active() or not focused:
+		_pause()
+		return
+	timer+=minf(dt,.15)
+	var changed:=false
+	while timer>=Rules.STEP:
+		timer-=Rules.STEP
+		var action:int=waiting.pop_front() if waiting else _walk() if mode==3 else 0
+		if mode==3 and action==1 and run.cooldown>0:action=0
+		var points:int=run.points
+		run.tick(action)
+		if run.ended:
+			_finish()
+			return
+		if run.draft>=0:
+			_draft()
+			return
+		if (mode==0 and run.grace==16) or (mode==3 and run.hurt==18):host.game.sound.play_effect("miss")
+		elif points!=run.points:host.game.sound.play_effect("glass" if mode==1 else "tap")
+		elif action and mode==0:host.game.sound.play_effect("wind")
+		elif action and mode==1:host.game.sound.play_effect("tap")
+		elif action and mode==2:host.game.sound.play_effect("splash")
+		elif action==1 and mode==3:host.game.sound.play_effect("sweep")
+		# Glass only moves on gravity, a command or a short clear animation.
+		if mode!=1 or action or not run.fall or run.ticks<=run.lit_until+1 or run.ticks%20==1:changed=true
+	if changed:_refresh()
+
+func _cover(state:String,title:String,notice:String) -> void:
+	phase=state
+	set_process(false)
+	waiting.clear()
+	keys.clear()
+	timer=0.
+	controls.hide()
+	overlay=Control.new()
+	UI.place(self,overlay,Rect2(0,0,890,565))
+	UI.block(overlay,Rect2(0,0,890,565),Color("081b2be8"))
+	UI.text(overlay,Rect2(10,66,870,80),title,36,GOLD,820,HORIZONTAL_ALIGNMENT_CENTER,true)
+	host.notice.text=notice
+	_refresh()
+
+func _draft() -> void:
+	_cover("draft","Level %d   ·   Choose a perk"%run.level,"Pick 1, 2 or 3. Your perks last for this run.")
+	host.game.sound.play_effect("complete")
+	for i in 3:
+		_button(overlay,Rect2(145,167+i*94,600,74),"%d     %s"%[i+1,run.perk_name(i)],_select.bind(i),true,24)
+
+func _select(index:int) -> void:
+	if phase!="draft":return
+	var perk:String=run.perk_name(index)
+	perks[perk]=int(perks.get(perk,0))+1
+	run.tick(index+1)
+	if run.ended:_finish()
+	else:
+		_resume()
+		host.notice.text=perk+"   ·   "+HINTS[mode]
+
+func _pause() -> void:
+	if not phase in ["ready","playing"]:return
+	_cover("paused","Paused   ·   %d pts"%run.points,"Resume with Enter. Changing apps or closing the phone abandons the run.")
+	_button(overlay,Rect2(240,172,410,70),"Resume",_resume,true,22)
+	_button(overlay,Rect2(240,262,410,70),"Finish and save",_finish,false,22).disabled=run.ticks==0
+	_button(overlay,Rect2(240,352,410,70),"Abandon run",_menu,false,22)
+	var chosen:=PackedStringArray()
+	for perk in perks:chosen.append(str(perk)+(" ×%d"%perks[perk] if perks[perk]>1 else ""))
+	var summary:="   ·   ".join(chosen) if chosen else "Earn perks by reaching the next level."
+	UI.text(overlay,Rect2(34,442,822,95),summary,20,MINT,730,HORIZONTAL_ALIGNMENT_CENTER).autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+
+func _resume() -> void:
+	if not phase in ["paused","draft"]:return
+	overlay.hide()
+	overlay.queue_free()
+	controls.show()
+	host.notice.text=HINTS[mode]
+	phase="playing" if run.ticks else "ready"
+	set_process(phase=="playing")
+	_refresh()
+
+func _finish() -> void:
+	host.game.sound.play_effect("complete")
+	_request(mode,"finish")
+
+func _notification(what:int) -> void:
+	if what==NOTIFICATION_APPLICATION_FOCUS_OUT:
+		focused=false
+		if phase=="playing" and _current():_pause()
+	elif what==NOTIFICATION_APPLICATION_FOCUS_IN:focused=true

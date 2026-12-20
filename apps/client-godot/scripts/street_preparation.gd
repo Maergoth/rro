@@ -36,6 +36,15 @@ static func select_model(items:Array,sku:String) -> Dictionary:
 static func cell(place:Dictionary) -> Vector2i:
 	return Vector2i((Vector2(place.x,place.z)/BLOCK).floor())
 
+# A places refresh can arrive ahead of its chunks after a move. Suppress
+# old scenery anywhere on the new parcel, including the rear and side.
+static func occupies(lot:Dictionary,place:Dictionary) -> bool:
+	match lot.get("parcelShape","single"):
+		"block":return true
+		"wide":return lot.z==place.z
+		"deep":return lot.x==place.x
+	return lot.x==place.x and lot.z==place.z
+
 # Keep precise real addresses and substitute their snapshots only where
 # the server returned a visible frontage. Never overlay a generated lot.
 static func partition(data:Dictionary,places:Array) -> Dictionary:
@@ -53,7 +62,7 @@ static func partition(data:Dictionary,places:Array) -> Dictionary:
 		for place in chunk.buildings:
 			var key:=cell(place)
 			if not blocks_by_cell.has(key):continue
-			if real.has(key) and real[key].any(func(lot):return lot.x==place.x and lot.z==place.z):continue
+			if real.has(key) and real[key].any(func(lot):return occupies(lot,place)):continue
 			blocks_by_cell[key].append(place)
 	for key in real:
 		if blocks_by_cell.has(key):blocks_by_cell[key].append_array(real[key])

@@ -174,7 +174,10 @@ func refresh(delta:float) -> void:
 	elif view.driving:action.text=""
 	elif view.reading_distance:action.text="E    Read paper   ·   Jobs and shopping"
 	elif view.nearby.get("seeking",false):action.text="E    Ask about jobs at "+str(view.nearby.name)
-	elif view.nearby.get("mine",false) and view.nearby.kind=="home":action.text="E    Enter home    ·    Look down for the paper"
+	elif view.nearby.get("mine",false) and view.nearby.kind=="home":
+		action.text="E    Enter home"
+		if view.doorstep and p.distance_squared_to(Vector2(view.doorstep.position.x,view.doorstep.position.z))<4.8:
+			action.text+="    ·    Look down for the paper"
 	elif view.nearby:action.text="E    Enter "+str(view.nearby.name)
 	elif view.can_board():action.text="E    Ride bicycle" if view.bicycle else "E    Drive"
 	elif not view.driving and view.car:

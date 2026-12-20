@@ -95,6 +95,22 @@ func _draw() -> void:
 			wing(.8,1.7,8.4,3.9,2,TRIM,ROOF,false,false)
 			wing(2.9,4,4.2,3.3,2,Color("f1b37c"),ROOF,true)
 			box(3.4,7.4,3.2,.8,1.6,TRIM)
+		"ranch":
+			wing(.9,2.,8.2,4.4,1,Color("f1bf96"),Color("36766e"),true)
+			box(1.,6.5,7.8,.91,1.3,TRIM)
+			for x in [1.3,3.6,6.4,8.3]:box(x,7.1,.14,.17,11.,TRIM)
+			box(.9,6.27,8.1,1.1,1.3,Color("36766e"),11.)
+		"gallery":
+			wing(1.2,1.55,7.6,4.8,2,Color("c97956"),Color("394a58"),false)
+			box(1.9,2.05,5.4,1.6,4.3,GLASS,39.4)
+			for n in 5:box(2.2+n*1.17,2.,.11,1.75,.4,TRIM,43.72)
+			box(1.33,6.45,7.35,.93,1.5,Color("326868"),16.)
+		"manor":
+			wing(.92,1.45,8.16,4.7,2,TRIM,Color("465565"),false)
+			for x in [.7,6.46]:wing(x,4.28,2.84,3.01,2,Color("e8cfb8"),ROOF,true,false)
+			box(3.47,6.24,3.,1.02,2.,TRIM)
+			for x in [3.71,6.11]:box(x,6.96,.25,.25,17.,TRIM)
+			box(3.44,6.21,3.04,1.15,1.7,ROOF,17.)
 		"plot":
 			box(1.5,1.4,7,6,0,Color("ebd199"))
 			for i in 8:draw_line(point(1.5+i,1.4),point(1.5+i,7.4),TRIM,1,true)

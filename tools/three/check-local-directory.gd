@@ -123,6 +123,24 @@ func run() -> void:
 	await until(func():return not game.directory_view.busy,"read social contacts")
 	check(game.directory_view.tab=="people" and game.directory_view.notice.text.contains("friends"),"phone contacts")
 	await tap("Arcade")
+	var ranked=game.directory_view.page.get_child(-1)
+	await tap("Play")
+	if not await until(func():return ranked.phase=="ready","ranked phone run"):
+		quit(1)
+		return
+	# One lift uses the starting shield and clears the first gate, then
+	# the next crash should submit the tape to the real local server.
+	await tap("Lift")
+	if not await until(func():return ranked.phase=="board","ranked phone result"):
+		quit(1)
+		return
+	check(ranked.run.points>0,"scoring gate")
+	var persisted:=false
+	for label in ranked.find_children("*","Label",true,false):
+		if label.text=="Your best   %d pts"%ranked.run.points:persisted=true
+	check(persisted,"verified score in serverwide leaderboard")
+	await tap("‹ Games")
+	await tap("Classics")
 	var arcade=game.directory_view.page.get_child(-1)
 	check(arcade.buttons.size()==16,"memory board")
 	for mode in [0,1,2]:
@@ -218,6 +236,9 @@ func shop_on_street() -> void:
 	if not await market_ready():return
 	check(not market.controls.has("visits") and market.area=="city","remote area filter")
 	await shot("local-homes")
+	market.controls.parcel.pressed.emit()
+	if not await until(func():return not market.picker.controls.confirm.disabled,"local vacancies"):return
+	market.picker.controls.confirm.pressed.emit()
 	market.controls.rent.pressed.emit()
 	await escape_menu()
 	check(not market.prompt and not trip.choice.visible,"escape closes quote only")

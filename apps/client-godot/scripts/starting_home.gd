@@ -5,6 +5,7 @@ const UI=preload("res://scripts/atlas_ui.gd")
 const Art=preload("res://scripts/housing_art.gd")
 const Globe=preload("res://scripts/world_globe.gd")
 const Finance=preload("res://scripts/home_finance.gd")
+const Parcels=preload("res://scripts/parcel_picker.gd")
 const INK:=Color("103e5d")
 const SEA:=Color("007c80")
 const MID:=Color("466d81")
@@ -13,6 +14,7 @@ const ICE:=Color("e6f3f7")
 const MINT:=Color("d7f7ee")
 const LIME:=Color("beef69")
 const CORAL:=Color("a23e25")
+const GOLD:=Color("ffe3a1")
 const CENTER:=HORIZONTAL_ALIGNMENT_CENTER
 const RIGHT:=HORIZONTAL_ALIGNMENT_RIGHT
 const MODES:={
@@ -27,6 +29,12 @@ const COUNTRIES:={"us":"USA","ca":"Canada","mx":"Mexico","gb":"UK","fr":"France"
 var game
 var cash:int
 var offers:Array
+var sizes:Array
+var parcel:Dictionary={}
+var quoted:Array=[]
+var picker:Parcels
+var stack:VBoxContainer
+var scroll:ScrollContainer
 var family_rate:String
 var mode:=""
 var country:Dictionary
@@ -48,6 +56,7 @@ func setup(host) -> void:
 	cash=game.character_draft.wallet.cashCents
 	var options:Dictionary=game.bootstrap.housingOptions
 	offers=options.listings
+	sizes=options.get("parcelSizes",[])
 	family_rate="%d%% of shift income"%options.incomePercent
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	# Keep the view through the windshield live behind the road atlas.
@@ -89,6 +98,9 @@ func new_page(title:String) -> void:
 
 func back() -> void:
 	if busy:return
+	if is_instance_valid(picker):
+		picker.back()
+		return
 	if is_instance_valid(quote):
 		quote.queue_free()
 		quote=null
@@ -145,6 +157,8 @@ func open_map(action:String) -> void:
 	mode=action
 	area="suburb" if mode=="family" else "country"
 	selected={}
+	parcel={}
+	quoted=[]
 	new_page({"family":"Your parents’ home","rent":"Homes for rent","buy":"Homes for sale","build":"Build your home"}[mode])
 	# A neighborhood can fill up between characters on the same account.
 	# Keep each map limited to the current set of available addresses.
@@ -193,18 +207,39 @@ func show_country(entry:Dictionary) -> void:
 
 func show_region(entry:Dictionary) -> void:
 	if busy:return
+	if entry.get("id")!=region.get("id"):
+		parcel={}
+		quoted=[]
 	region=entry
 	var available:Array=areas_by_region[region.id]
-	if mode=="family" and "suburb" in available:area="suburb"
 	if area not in available:area=available[0]
 	globe.region_id=entry.id
 	globe.queue_redraw()
 	rebuild()
 
 func choose_area(key:String) -> void:
-	if busy:return
+	if busy or key==area:return
+	parcel={}
+	quoted=[]
 	area=key
 	rebuild()
+
+func open_lots() -> void:
+	if busy or is_instance_valid(picker):return
+	page.hide()
+	picker=Parcels.new()
+	UI.place(self,picker,Rect2(0,0,1600,900))
+	picker.closed.connect(lot_chosen)
+	picker.setup(game.api,region.id,region.name,area,sizes,selected.get("id",""),mode,parcel)
+
+func lot_chosen(next:Dictionary,listings:Array) -> void:
+	picker=null
+	page.show()
+	if next:
+		parcel=next
+		quoted=listings
+		rebuild()
+	controls.parcel.grab_focus()
 
 func rebuild() -> void:
 	if is_instance_valid(details):
@@ -214,7 +249,6 @@ func rebuild() -> void:
 	UI.flag(details,country.id,34,33,41)
 	UI.text(details,Rect2(91,16,580,58),country.name,29,INK,820)
 	for group in ["regions","areas"]:
-		if group=="areas" and mode=="family":continue
 		var options:Array=country.regions if group=="regions" else AREAS.keys().filter(func(id):return id in areas_by_region[region.id])
 		var width:=655./options.size()
 		controls[group]={}
@@ -230,16 +264,27 @@ func rebuild() -> void:
 	rows.clear()
 	var previous:String=selected.get("id","")
 	selected={}
+	if sizes:
+		var caption:="Change lot    ·    "+Parcels.caption(parcel) if parcel else "Choose an address" if mode=="family" else "Choose a vacant lot & size"
+		controls.parcel=button(details,Rect2(29,194,653,48),caption,open_lots,MINT if parcel else GOLD,18)
 	if mode=="family":
-		Art.place(details,Rect2(181,146,349,237),{"id":"cottage"})
-		UI.text(details,Rect2(20,390,671,54),"Live with parents",32,INK,840,CENTER)
+		Art.place(details,Rect2(235,248,241,161),{"id":"cottage"})
+		UI.text(details,Rect2(20,400,671,48),"Live with parents",29,INK,840,CENTER)
 		UI.text(details,Rect2(20,444,671,41),family_rate+"   ·   No upfront cost",21,SEA,730,CENTER)
 		UI.text(details,Rect2(20,496,671,71),"You can move out later.\nYou can’t edit your parents’ house.",19,MID,580,CENTER)
 	else:
-		for item in offers:
+		scroll=ScrollContainer.new()
+		scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+		scroll.follow_focus=true
+		UI.place(details,scroll,Rect2(29,250,653,321))
+		stack=VBoxContainer.new()
+		stack.add_theme_constant_override("separation",6)
+		scroll.add_child(stack)
+		for item in (quoted if quoted else offers):
 			if item.regionId!=region.id or item.area!=area or not matches(item,mode):continue
 			if selected.is_empty() or item.id==previous:selected=item
 			add_listing(item)
+		if rows.has(previous):scroll.ensure_control_visible.call_deferred(rows[previous])
 		if selected.is_empty():
 			UI.text(details,Rect2(24,350,663,58),"No listings here",23,MID,740,CENTER)
 	controls.erase("loan")
@@ -254,13 +299,14 @@ func add_listing(item:Dictionary) -> void:
 	var info:="%d × %d tiles   ·   %d items   ·   %d %s per type"%[item.width,item.height,item.objectLimit,item.bonusSlots,"bonus" if item.bonusSlots==1 else "bonuses"]
 	if item.get("floorCount",1)>1:info="%d floors   ·   "%item.floorCount+info
 	if mode=="build":
-		Art.place(details,Rect2(207,197,297,200),item)
+		Art.place(details,Rect2(238,247,235,155),item)
 		UI.text(details,Rect2(24,392,663,51),item.name+"    ·    "+price,27,INK,820,CENTER)
 		UI.text(details,Rect2(24,448,663,38),info,19,SEA,700,CENTER)
 		var description:=UI.text(details,Rect2(24,489,663,78),item.description,18,MID,580,CENTER)
 		description.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 		return
-	var row:=button(details,Rect2(29,201+75*rows.size(),653,69),"",select.bind(item),ICE)
+	var row:=button(stack,Rect2(),"",select.bind(item),ICE)
+	row.custom_minimum_size=Vector2(631,69)
 	Art.place(row,Rect2(4,3,93,62),item)
 	UI.text(row,Rect2(107,3,319,34),item.name,20,INK,780)
 	UI.text(row,Rect2(107,34,492,28),info,15,MID,630)
@@ -300,13 +346,20 @@ func select(item:Dictionary) -> void:
 		if amount>cash:
 			status.text=UI.money(down-cash)+" more needed for a loan" if down>cash else "Review a fixed loan for "+UI.money(selected.terms.paymentCents)+" / month"
 			if down<=cash:status.add_theme_color_override("font_color",SEA)
+	if sizes and not parcel and not missing:
+		accept.text="Choose a lot"
+		accept.disabled=false
+		accept.mouse_default_cursor_shape=CURSOR_POINTING_HAND
+		status.text="Pick a street address to continue." if mode=="family" else "Standard lot prices shown. Choose your lot to confirm the total."
+		status.add_theme_color_override("font_color",MID)
+		if controls.has("loan"):controls.loan.disabled=true
 
 func review_loan() -> void:
 	if busy or controls.loan.disabled or is_instance_valid(quote):return
 	page.hide()
 	quote=panel(self,Rect2(390,146,820,604),PAPER,36)
 	UI.text(quote,Rect2(38,27,744,58),"Finance "+selected.name+"?",34,INK,830,CENTER)
-	UI.text(quote,Rect2(38,87,744,42),region.name+"   ·   "+AREAS[area]+"   ·   Cash price "+UI.money(selected.priceCents),19,SEA,700,CENTER)
+	UI.text(quote,Rect2(38,87,744,42),(Parcels.caption(parcel) if parcel else region.name+"   ·   "+AREAS[area])+"   ·   Cash price "+UI.money(selected.priceCents),19,SEA,700,CENTER)
 	var terms:=UI.text(quote,Rect2(50,130,720,255),Finance.schedule(selected.terms),20,INK,610)
 	terms.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	var remaining:=cash-int(selected.terms.downCents)
@@ -317,8 +370,12 @@ func review_loan() -> void:
 
 func confirm(financed:=false) -> void:
 	if busy or (controls.loan.disabled if financed else controls.confirm.disabled):return
+	if sizes and not parcel:
+		open_lots()
+		return
 	busy=true
 	var intent:={"action":mode,"regionId":region.id,"area":area}
+	if parcel:intent.parcel={"lot":parcel.lot,"shape":parcel.shape}
 	if mode!="family":
 		intent.listingId=selected.id
 		intent.expectedCents=due()

@@ -1,7 +1,8 @@
 import {transaction} from "./database.js";
-import {areaAt,businessLots,carShop,chunkSize,dealerLots,depth,location,seed,streetAddress,width} from "./district-lots.js";
+import {areaAt,businessLots,carShop,chunkSize,dealerLots,depth,location,occupiedHomes,parcelLots,seed,streetAddress,width} from "./district-lots.js";
 import {accessibleHomes,leaveHome} from "./home-visits.js";
 import {nearbyFrontages} from "./home-snapshot.js";
+import {modelFacade} from "./exterior.js";
 import {regionalTime} from "./regional-time.js";
 import {restaurantWeather} from "./restaurant-weather.js";
 import {seatingNow} from "./shift-prep.js";
@@ -121,8 +122,7 @@ export function commute(db:Database,id:string,body:Request,now=Date.now()){
       const center={x:streamCoordinate(body.x,width),z:streamCoordinate(body.z,depth)};
       for(const row of db.prepare("SELECT cell FROM district_sites WHERE region_id=?").all(region))
         occupied.add(lots[Number(row.cell)]!);
-      for(const row of db.prepare("SELECT lot FROM residential_sites WHERE region_id=?").all(region))
-        occupied.add(Number(row.lot));
+      occupiedHomes(db,region,occupied);
       return {chunks:scenery(db,region,center,occupied,night),frontages:nearbyFrontages(db,region,id,now,center)};
     }
     const canDine=!!db.prepare("SELECT 1 FROM employments WHERE character_id=? AND region_id=? AND status='active'").get(id,region);
@@ -151,17 +151,19 @@ export function commute(db:Database,id:string,body:Request,now=Date.now()){
         roleId:b.role_id??"",isNpc:!!b.is_npc,shiftId:b.shift_id??"",serving};
     });
     const invited=new Map(accessibleHomes(db,id,now).map(v=>[v.ownerId,v.ownerName]));
-    const homes=db.prepare(`SELECT s.character_id,s.site_id,s.lot,s.area,h.listing_id,f.design,
-      CASE WHEN h.listing_id IN ('townhouse','estate','plot') THEN json_array_length(h.layout_json,'$.upperFloors') END AS upper
+    const homes=db.prepare(`SELECT s.character_id,s.site_id,s.lot,s.area,h.listing_id,f.design,p.shape,
+      CASE WHEN h.listing_id IN ('townhouse','estate','gallery','manor','plot') THEN json_array_length(h.layout_json,'$.upperFloors') END AS upper
       FROM residential_sites s JOIN player_housing h ON s.character_id=h.character_id
+      LEFT JOIN residential_parcels p ON p.site_id=s.site_id
       LEFT JOIN property_exteriors f ON f.home_id=s.site_id WHERE s.region_id=? ORDER BY s.lot`).all(region)
       .map(row=>{
         const owner=String(row.character_id),mine=owner===id,friend=invited.get(owner);
         const lot=Number(row.lot);
-        occupied.add(lot);
+        for(const ground of parcelLots(lot,row.shape))occupied.add(ground);
         return {id:String(row.site_id),kind:"home",residential:true,name:mine?"My home":friend?friend+"’s home":"Private home",
+          ...(row.shape?{parcelShape:row.shape}:{}),
           ...location(lot),address:streetAddress(lot),area:row.area,style:seed(String(row.listing_id))%10,stories:1+Number(row.upper??0),
-          lit:night,mine,accessible:mine||!!friend,ownerId:mine||friend?owner:"",exterior:row.design?JSON.parse(String(row.design)):{}};
+          lit:night,mine,accessible:mine||!!friend,ownerId:mine||friend?owner:"",exterior:row.design?JSON.parse(String(row.design)):modelFacade(row.listing_id)??{}};
       });
     const places=[...homes,...shops,...(dealer.length?[carShop(dealer[0]!)]:[])];
     // Keys and invitations can change during a drive. A light refresh returns

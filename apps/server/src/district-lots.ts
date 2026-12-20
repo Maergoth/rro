@@ -24,6 +24,47 @@ export function areaAt(x:number,z:number) {
   const distance=Math.hypot(x/width-.5,z/depth-.5);
   return distance<.21?"city":distance<.42?"suburb":"country";
 }
+// The regional atlas covers 12 km in 3 km of street travel. The public
+// road and walk take the outside 6 m on each edge of a 40 m street block.
+// This leaves four 14 m squares, each 56 m across on the regional map.
+export const parcelSizes=[
+  {shape:"single",name:"Standard",across:1,back:1},
+  {shape:"wide",name:"Wide",across:2,back:1},
+  {shape:"deep",name:"Deep",across:1,back:2},
+  {shape:"block",name:"Full block",across:2,back:2}
+].map(p=>({...p,widthM:56*p.across,depthM:56*p.back,acres:Math.round(100*56*56*p.across*p.back/4046.8564224)/100}));
+export function parcelSize(shape:unknown){
+  const size=parcelSizes.find(s=>s.shape===shape);
+  if(!size)throw new ApiError(400,"Select a listed lot size.");
+  return size;
+}
+export function parcelAt(lot:number,shape:unknown){
+  const size=parcelSize(shape);
+  if(!Number.isInteger(lot)||lot<0||lot>=count)throw new ApiError(400,"Choose a valid street address.");
+  return {...size,lot,address:streetAddress(lot)};
+}
+export function requestedParcel(raw:unknown){
+  if(raw===undefined)return undefined;
+  if(!raw||typeof raw!=="object"||Array.isArray(raw))throw new ApiError(400,"Choose a vacant lot on the map.");
+  const {lot,shape}=raw as Record<string,unknown>;
+  if(typeof lot!=="number")throw new ApiError(400,"Choose a valid street address.");
+  return parcelAt(lot,shape);
+}
+// Grow inwards from any corner. Every cell shares a road-bounded block,
+// including when the selected address is at the edge of the district.
+export function parcelLots(lot:number,shape:unknown){
+  if(!shape||shape==="single")return [lot];
+  const side=lot%2?-1:1,back=Math.floor(lot/cols)%2?-cols:cols;
+  if(shape==="wide")return [lot,lot+side];
+  if(shape==="deep")return [lot,lot+back];
+  return [lot,lot+side,lot+back,lot+side+back];
+}
+export function occupiedHomes(db:Database,region:string,taken:Set<number>){
+  for(const row of db.prepare(`SELECT s.lot,p.shape FROM residential_sites s
+    LEFT JOIN residential_parcels p ON p.site_id=s.site_id WHERE s.region_id=?`).all(region)){
+    for(const lot of parcelLots(Number(row.lot),row.shape))taken.add(lot);
+  }
+}
 export function seed(key:string) {
   let value=2166136261;
   for(let i=0;i<key.length;i++)value=Math.imul(value^key.charCodeAt(i),16777619);
@@ -62,7 +103,7 @@ export function dealerLots(db:Database,region:string,capacity:number){
   const saved=db.prepare("SELECT first_lot FROM district_dealers WHERE region_id=?").get(region);
   if(saved)return block(Number(saved.first_lot));
   const taken=new Set(businessLots(region,capacity));
-  for(const row of db.prepare("SELECT lot FROM residential_sites WHERE region_id=?").all(region))taken.add(Number(row.lot));
+  occupiedHomes(db,region,taken);
   const angle=seed("dealer/"+region)/0x100000000*2*Math.PI;
   const targetX=cols*(.5+.13*Math.cos(angle)),targetZ=rows*(.5+.13*Math.sin(angle));
   let best=-1,score=Infinity;
@@ -83,7 +124,7 @@ export function carShop(first:number){
     area:areaAt(p.x+10,p.z),accessible:true,lit:true,mine:false,style:0,stories:1};
 }
 
-// The creation map can quote all six layouts wherever one real residential
+// The creation map can quote all layouts wherever one real residential
 // lot remains. Count by area instead of scanning every lot per bootstrap.
 const lotsByArea={city:0,suburb:0,country:0};
 for(let lot=0;lot<count;lot++){
@@ -96,25 +137,52 @@ export function availableAreas(db:Database,region:string,capacity:number){
     const p=location(lot);
     remaining[areaAt(p.x,p.z)]--;
   }
-  for(const row of db.prepare("SELECT area,count(*) AS occupied FROM residential_sites WHERE region_id=? GROUP BY area").all(region))
+  for(const row of db.prepare(`SELECT area,sum(CASE WHEN p.shape='block' THEN 4 WHEN p.shape IS NULL THEN 1 ELSE 2 END) AS occupied
+    FROM residential_sites s LEFT JOIN residential_parcels p ON p.site_id=s.site_id WHERE region_id=? GROUP BY area`).all(region))
     remaining[row.area as keyof typeof remaining]-=Number(row.occupied);
   return (Object.keys(remaining) as (keyof typeof remaining)[]).filter(area=>remaining[area]>0);
 }
 
-export function assignAddress(db:Database,id:string,region:string,area:string){
+function unavailable(db:Database,region:string){
   const capacity=Number(db.prepare("SELECT capacity FROM regions WHERE id=?").get(region)!.capacity);
   const taken=new Set(businessLots(region,capacity));
   for(const lot of dealerLots(db,region,capacity))taken.add(lot);
-  for(const row of db.prepare("SELECT lot FROM residential_sites WHERE region_id=?").all(region))taken.add(Number(row.lot));
+  occupiedHomes(db,region,taken);
+  return taken;
+}
+const districts=Array.from({length:count},(_,lot)=>{
+  const p=location(lot);
+  return areaAt(p.x,p.z);
+});
+function free(lot:number,shape:string,taken:Set<number>,area:string){
+  return parcelLots(lot,shape).every(cell=>districts[cell]===area&&!taken.has(cell));
+}
+
+// Sent only when opening the address picker. A row has one street name
+// and sequential house numbers, so the wire format needs no repeated strings.
+export function vacancyMap(db:Database,region:string,area:string,shape:string){
+  const taken=unavailable(db,region),vacant:number[]=[];
+  for(let lot=0;lot<count;lot++){
+    if(districts[lot]===area&&free(lot,shape,taken,area))vacant.push(lot);
+  }
+  return {cols,rows,vacant,rowAddresses:Array.from({length:rows},(_,row)=>streetAddress(row*cols))};
+}
+
+export function assignAddress(db:Database,id:string,region:string,area:string,parcel?:ReturnType<typeof parcelAt>){
+  const taken=unavailable(db,region);
+  const shape=parcel?.shape??"single";
   const start=seed(region+"-"+id+"-"+area)%count;
-  for(let i=0;i<count;i++){
+  for(let i=0;i<(parcel?1:count);i++){
     // A stride coprime to the lot count visits every lot once.
-    const lot=(start+1031*i)%count,{x,z}=location(lot);
-    if(taken.has(lot)||areaAt(x,z)!==area)continue;
+    const lot=parcel?.lot??(start+1031*i)%count;
+    if(!free(lot,shape,taken,area))continue;
+    const site=randomUUID();
     db.prepare("INSERT INTO residential_sites(character_id,region_id,lot,area,site_id) VALUES(?,?,?,?,?)")
-      .run(id,region,lot,area,randomUUID());
+      .run(id,region,lot,area,site);
+    if(shape!=="single")db.prepare("INSERT INTO residential_parcels(site_id,shape) VALUES(?,?)").run(site,shape);
     return;
   }
+  if(parcel)throw new ApiError(409,"That lot is no longer available. Choose another address.");
   throw new ApiError(409,"No more homes in this area. Try another neighbourhood.");
 }
 

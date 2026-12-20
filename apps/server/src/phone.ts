@@ -1,10 +1,12 @@
 import {transaction} from "./database.js";
+import {arcade,installArcade} from "./arcade.js";
 import {hasPhone} from "./household.js";
 import {ApiError,type Database} from "./types.js";
 
 // Social data is never part of a room snapshot. A thread or one photo is
 // requested only while the phone is open. No user-supplied files or codecs.
 export function installPhone(db:Database){
+  installArcade(db);
   db.exec(`
     CREATE TABLE IF NOT EXISTS contacts(
       low TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
@@ -57,6 +59,7 @@ export function phone(db:Database,me:string,input:Record<string,unknown>,now=Dat
   if(!hasPhone(db,me))throw new ApiError(403,"Buy a phone through the newspaper or a home computer first.");
   if(input.character!==me)throw new ApiError(409,"Reopen the phone for your current character.");
   const op=input.action;
+  if(op==="arcade-board" || op==="arcade-start" || op==="arcade-finish")return arcade(db,me,input,now);
   if(op==="people")return people(db,me,now);
   if(op==="feed"){
     // Page backwards through friends' posts. Verify friendship on every read.

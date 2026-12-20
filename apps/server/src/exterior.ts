@@ -10,6 +10,13 @@ const surfaces=["grass","stone","brick","gravel","slate","timber","sand","tile"]
 const props=["maple","cypress","palm","cherry","topiary","hedge","lavender","roses","urn","planter","bench",
   "chair","lamp","lantern","fountain","birdbath","mailbox","fence","rock","bistro","sign","bollard"];
 
+export function modelFacade(model:unknown){
+  if(model==="ranch")return {roof:{styleId:"hip",colorId:"pine"},wallColorId:"sand"};
+  if(model==="gallery")return {roof:{styleId:"flat",colorId:"slate"},wallColorId:"terracotta"};
+  if(model==="manor")return {roof:{styleId:"mansard",colorId:"ocean"},wallColorId:"cream"};
+  return undefined;
+}
+
 function check(ok:unknown,message:string):asserts ok{
   if(!ok)throw new ApiError(400,message);
 }
@@ -33,14 +40,17 @@ function grid(value:unknown,limit:number){
     return {x,y,row};
   });
 }
-function validate(raw:unknown,home:boolean,priorSide?:string){
+function validate(raw:unknown,home:boolean,expanded:boolean,priorSide?:string,priorGarden?:string){
   const input=record(raw),roof=record(input.roof);
   // Older clients only send landscaping. Preserve an existing bay when they
   // repaint. Only the two mirrored, clear driveway positions are buildable.
   const garageSide=input.garageSide===undefined?priorSide:option(input.garageSide,["left","right"]);
   check(home||!garageSide,"Only homes have a garage.");
+  const grounds=input.grounds===undefined?priorGarden:option(input.grounds,["lawn","orchard","terrace","flowers"]);
+  check(expanded||!grounds,"Select a larger home lot to landscape the extra grounds.");
   return {
     ...(garageSide?{garageSide}:{}),
+    ...(grounds?{grounds}:{}),
     roof:{styleId:option(roof.styleId,roofs),colorId:option(roof.colorId,colors)},
     wallColorId:option(input.wallColorId,colors),
     cells:grid(input.cells,60).map(({x,y,row})=>({x,y,surfaceId:option(row.surfaceId,surfaces)})),
@@ -59,8 +69,9 @@ export function exterior(db:Database,id:string,kind:unknown,site:unknown,edit?:R
   return transaction(db,()=>{
     // Scope grants to the current property, including when a lease changes.
     // A key or permission to move furniture never grants exterior edits.
-    const place=home?db.prepare(`SELECT h.listing_id AS type,h.tenure,s.area,s.lot,r.name,h.layout_json
+    const place=home?db.prepare(`SELECT h.listing_id AS type,h.tenure,s.area,s.lot,r.name,h.layout_json,s.region_id,p.shape
       FROM residential_sites s JOIN player_housing h ON s.character_id=h.character_id JOIN regions r ON r.id=s.region_id
+      LEFT JOIN residential_parcels p ON p.site_id=s.site_id
       WHERE s.site_id=? AND s.character_id=?`).get(site,id)
     :db.prepare(`SELECT r.name,r.concept AS type,d.cell,d.region_id,g.capacity FROM restaurants r
       JOIN district_sites d ON d.restaurant_id=r.id JOIN regions g ON g.id=d.region_id
@@ -70,11 +81,12 @@ export function exterior(db:Database,id:string,kind:unknown,site:unknown,edit?:R
     const saved=db.prepare(`SELECT version,design FROM property_exteriors WHERE ${home?"home_id":"restaurant_id"}=?`).get(site);
     let version=Number(saved?.version??0);
     let design:ReturnType<typeof validate>=saved?JSON.parse(String(saved.design)):
-      {roof:{styleId:home?"gable":"flat",colorId:"slate"},wallColorId:"cream",cells:[],objects:[]};
+      {roof:{styleId:home?"gable":"flat",colorId:"slate"},wallColorId:"cream",
+        ...(home?modelFacade(place.type):{}),cells:[],objects:[]};
     const rental=place.tenure==="rent";
     if(edit){
       if(edit.version!==version)throw new ApiError(409,"The exterior changed. Reopen to see the new design.");
-      const next=validate(edit.exterior,home,design.garageSide);
+      const next=validate(edit.exterior,home,!!place.shape,design.garageSide,design.grounds);
       if(rental&&(next.garageSide!==design.garageSide||next.roof.styleId!==design.roof.styleId||next.roof.colorId!==design.roof.colorId||next.wallColorId!==design.wallColorId))
         throw new ApiError(403,"Renters can customize the yard only.");
       design=next;
@@ -92,6 +104,7 @@ export function exterior(db:Database,id:string,kind:unknown,site:unknown,edit?:R
     const address=home?location(Number(place.lot)):undefined;
     const flipPlan=address?(address.x%40<20?1:-1)!==address.facing:undefined;
     return {version,name:home?"My home":place.name,style:seed(String(place.type))%10,area,
+      ...(place.shape?{parcelShape:place.shape,regionId:place.region_id,...address}:{}),
       stories:snapshot?.levels.length??1,snapshot,flipPlan,rental,exterior:design};
   });
 }

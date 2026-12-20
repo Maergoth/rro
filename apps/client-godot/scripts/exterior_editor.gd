@@ -4,6 +4,9 @@ extends Control
 signal closed
 const UI=preload("res://scripts/atlas_ui.gd")
 const Preview=preload("res://scripts/exterior_preview.gd")
+const Grounds=preload("res://scripts/commute_block.gd")
+const GroundsView=preload("res://scripts/preview_surface.gd")
+const DESIGNS:={"lawn":"Open lawn","orchard":"Orchard","terrace":"Dining terrace","flowers":"Flower beds"}
 const Art=preload("res://scripts/exterior_art.gd")
 const Catalog=preload("res://scripts/home_catalog.gd")
 const PATH:="/v1/exterior"
@@ -114,6 +117,8 @@ func build() -> void:
 	badge.add_theme_stylebox_override("panel",UI.box(Color("103957df"),Color.TRANSPARENT,21))
 	UI.place(sky,badge,Rect2(24,21,197,43))
 	count=UI.text(badge,Rect2(0,0,197,43),"",17,WHITE,720,CENTER)
+	if state.has("parcelShape"):
+		controls.grounds=Catalog.button(sky,Rect2(816,21,258,48),"Landscape grounds",open_grounds,LIME,17)
 	for i in 3:
 		var item:Button=Catalog.button(paper,Rect2(23+i*95,836,86,47),["Q   Left","Fit","E   Right"][i],turn.bind(i-1))
 		item.tooltip_text=["Rotate left","Reset view","Rotate right"][i]
@@ -130,6 +135,67 @@ func build() -> void:
 			tabs[label].disabled=true
 			tabs[label].tooltip_text="Rental walls and roofs stay fixed."
 	select_tab("Garden")
+
+func open_grounds() -> void:
+	if busy or dialog:return
+	cancel()
+	dialog=UI.block(paper,Rect2(0,0,1600,900),Color("041b32b8"))
+	dialog.mouse_filter=MOUSE_FILTER_STOP
+	var box:=Panel.new()
+	box.add_theme_stylebox_override("panel",UI.box(WHITE,Color.TRANSPARENT,32))
+	UI.place(dialog,box,Rect2(143,81,1314,738))
+	UI.text(box,Rect2(36,12,1230,70),"Landscape the "+("full block" if state.parcelShape=="block" else "side garden" if state.parcelShape=="wide" else "back garden"),32,INK,850)
+	var stage:=GroundsView.new()
+	UI.place(box,stage,Rect2(32,96,853,606))
+	var surface:=SubViewport.new()
+	surface.own_world_3d=true
+	stage.mount(surface)
+	var lens:=Camera3D.new()
+	surface.add_child(lens)
+	lens.projection=Camera3D.PROJECTION_ORTHOGONAL
+	lens.size=35.
+	var focus:=Vector3(floorf(float(state.x)/40.)*40.+20.,.7,floorf(float(state.z)/40.)*40.+20.)
+	if state.parcelShape=="wide":focus.z+=float(state.facing)*7.
+	if state.parcelShape=="deep":focus.x+=7. if float(state.x)>focus.x else -7.
+	lens.look_at_from_position(focus+Vector3(3.,16.,float(state.facing)*9.),focus)
+	UI.text(box,Rect2(918,93,360,88),"Choose a design for the extra land. Your front yard stays as you placed it.",18,MID,610).autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	var buttons:={}
+	controls.designs=buttons
+	for design in DESIGNS:
+		buttons[design]=Catalog.button(box,Rect2(918,201+76*buttons.size(),357,62),DESIGNS[design],preview_grounds.bind(design,surface),PALE,19)
+	Catalog.button(box,Rect2(918,557,357,59),"Cancel",dismiss,PALE,19)
+	controls.apply_grounds=Catalog.button(box,Rect2(918,634,357,64),"Use design",apply_grounds,LIME,20)
+	var current:String=draft.get("grounds","lawn")
+	preview_grounds(current,surface)
+	buttons[current].grab_focus()
+
+func preview_grounds(design:String,surface:SubViewport) -> void:
+	for child in surface.get_children():
+		if child is Grounds:child.free()
+	dialog.set_meta("design",design)
+	for key in controls.designs:Catalog.skin(controls.designs[key],LIME if key==design else PALE)
+	var block:=Grounds.new()
+	surface.add_child(block)
+	block._paint=ShaderMaterial.new()
+	block._paint.shader=preload("res://scripts/commute_surface.gdshader")
+	block._paint.set_shader_parameter("sun",Vector3(-.37,.81,.58).normalized())
+	block._paint.set_shader_parameter("day",1.)
+	var place:=state.merged({"kind":"home","id":id,"mine":true,"exterior":draft.merged({"grounds":design},true)},true)
+	block.custom_property(place)
+	block.extra_grounds(place,{})
+	var x:=float(state.x)+(3. if fposmod(state.x,40.)<20. else -3.)
+	block._box(x,-.04,float(state.z)-float(state.facing)*3.,13.4,.07,13.4,"6d9c56")
+	block._bake(block)
+	surface.render_target_update_mode=SubViewport.UPDATE_ONCE
+
+func apply_grounds() -> void:
+	var design:String=dialog.get_meta("design")
+	dismiss()
+	if design==draft.get("grounds","lawn"):return
+	remember()
+	draft.grounds=design
+	redraw()
+	say(DESIGNS[design]+" selected. Save changes to update the grounds.")
 
 func select_tab(next:String) -> void:
 	if busy or (next=="Building" and state.rental):return
@@ -208,6 +274,9 @@ func colors(label:String,section:String,top:int) -> void:
 		i+=1
 
 func refresh() -> void:
+	if controls.has("grounds"):
+		controls.grounds.text="Grounds   ·   "+DESIGNS[draft.get("grounds","lawn")]
+		controls.grounds.disabled=busy
 	if controls.has("garage"):
 		controls.garage.disabled=busy
 		controls.garage.text="Move garage right" if view.model.address.flipPlan else "Move garage left"
@@ -516,6 +585,8 @@ func reload_latest() -> void:
 	load_property()
 
 func dismiss() -> void:
+	controls.erase("designs")
+	controls.erase("apply_grounds")
 	dialog.queue_free()
 	dialog=null
 

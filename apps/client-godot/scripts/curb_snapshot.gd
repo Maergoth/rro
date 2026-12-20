@@ -20,13 +20,29 @@ func capture(street,place:Dictionary) -> void:
 	center=Vector2(place.x+Block.door_offset(place),place.z+side*10.)
 	var opposite:=center.y+side*10.
 	var nearby:={}
+	var source:=Vector2i((Vector2(place.x,place.z)/street.BLOCK).floor())
 	for offset in range(-2,3):
 		var key:=Vector2i((Vector2(center.x,opposite)/street.BLOCK).floor())+Vector2i(offset,0)
 		for lot in street.map_blocks.get(key,[]):
 			if lot.z==opposite and absf(lot.x-center.x)<=60.:nearby[lot.x]=lot
 	# A skipped journey can arrive before the last scenery response.
 	for lot in street.places:
-		if lot.z==opposite and absf(lot.x-center.x)<=60.:nearby[lot.x]=lot
+		if lot.z!=opposite or absf(lot.x-center.x)>60.:continue
+		# The address list has no saved plan. Preserve the streamed snapshot,
+		# but never keep a private interior after the viewer lost a key.
+		var current:Dictionary=nearby.get(lot.x,{})
+		if current.get("id")!=lot.id or not current.has("snapshot"):
+			nearby[lot.x]=lot
+		elif not lot.get("accessible",false) and not lot.get("mine",false):
+			var shell:Dictionary=current.duplicate(true)
+			for floor_plan in shell.snapshot.levels:
+				for field in ["pieces","walls","stripes"]:floor_plan.erase(field)
+			nearby[lot.x]=shell
+	for x in nearby:
+		var key:=Vector2i((Vector2(x,opposite)/street.BLOCK).floor())
+		if (key-source).length_squared()>2 and nearby[x].has("snapshot"):
+			nearby[x]=nearby[x].duplicate()
+			nearby[x].erase("snapshot")
 	for lot in nearby.values():row.append(lot.duplicate(true))
 	if street.car and street.parking.get("kind")=="street":
 		slot=(street.point(street.parking)-center)*side
@@ -50,5 +66,8 @@ func mount(scene,host,width:float,depth:float) -> void:
 	block._paint=scene._paint
 	var turn:=Basis(Vector3.UP,PI if side<0. else 0.)
 	block.transform=Transform3D(turn,midpoint-turn*Vector3(center.x,0.,center.y))
-	for lot in row:block.facade(lot,region)
+	for lot in row:
+		block.facade(lot,region)
+		if lot.has("parcelShape") and lot.has("snapshot"):block.extra_grounds(lot,{})
 	block._bake(block)
+	block.window_detail(true)

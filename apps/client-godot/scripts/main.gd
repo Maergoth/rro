@@ -879,17 +879,19 @@ func leave_vehicle() -> void:
 	if not car_context:return
 	step_outside(car_context.originId,car_context.regionId,car_context.parking)
 
-func step_outside(address:String,region:String,parked:={},outside=null,resume:=false) -> void:
+func step_outside(address:String,region:String,parked:={},outside=null,resume:=false,exit_door:={}) -> void:
 	if current_shift_id:return
 	car_context={}
 	current_home_id=""
 	clear_screen()
 	travel=preload("res://scripts/travel.gd").new()
 	add_child(travel)
-	travel.setup(self,{"regionId":region,"kind":"roam","outside":true,"parked":parked,"resume":resume},Callable(),address,outside)
+	var route:={"regionId":region,"kind":"roam","outside":true,"parked":parked,"resume":resume}
+	if exit_door:route.exit_door=exit_door
+	travel.setup(self,route,Callable(),address,outside)
 
-func exit_home_to_street(_owner_id:String,region_id:String,site_id:="",outside=null) -> void:
-	step_outside(site_id,region_id,{},outside)
+func exit_home_to_street(_owner_id:String,region_id:String,site_id:="",outside=null,exit_door:={}) -> void:
+	step_outside(site_id,region_id,{},outside,false,exit_door)
 
 func exit_restaurant_to_street() -> void:
 	if current_shift_id.is_empty() or leaving_shift:return

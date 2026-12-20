@@ -7,12 +7,13 @@ import {housing,changeHousing} from "../../dist/server/housing.js";
 import fs from "node:fs";
 const reg=loadContent(),db=createDatabase(":memory:",reg);
 const {account:{characterId:id}}=signup(db,reg,{username:"house_viewer",password:"TesterTest123!",email:"guest@example.invalid",displayName:"Marigold"});
-fs.mkdirSync("run/housing-test",{recursive:true});
+const output=process.env.RRO_HOUSING_TEST_ROOT??"run/housing-test";
+fs.mkdirSync(output,{recursive:true});
 db.prepare("INSERT INTO style_profiles(character_id,role_id) VALUES(?,'cook')").run(id);
-db.prepare("UPDATE characters SET cash_cents=15000000 WHERE id=?").run(id);
+db.prepare("UPDATE characters SET cash_cents=25000000 WHERE id=?").run(id);
 let d=housing(db,id);
 function action(action,params={}){d=changeHousing(db,id,{regionId:d.regionId,version:d.version,action,...params});}
-function out(name){fs.writeFileSync("run/housing-test/"+name+".json",JSON.stringify(d));}
+function out(name){fs.writeFileSync(output+"/"+name+".json",JSON.stringify(d));}
 out("empty");
 for(const {id:listingId} of d.listings){
   const rent=listingId==="loft";

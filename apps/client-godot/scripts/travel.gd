@@ -187,6 +187,7 @@ func received(ok:bool,data:Dictionary,_code:int) -> void:
 		data.beside_vehicle=true
 	origin_id=data.origin.id
 	if departure:data.destination={}
+	if route.has("exit_door"):data.exit_door=route.exit_door
 	# Publish the street to rides, input and presence only after its own
 	# landing area and any restored driver are ready to play.
 	var outside:=preload("res://scripts/commute_street.gd").new()
@@ -348,7 +349,7 @@ func arrive(place:Dictionary) -> void:
 		scene.capture(street,place)
 		game.restaurant_curb=scene
 		curb_arrival=place
-	if place.get("kind")=="home" and place.get("ownerId") and not direct.is_valid():
+	if place.get("kind")=="home" and place.get("ownerId") and (not direct.is_valid() or street.entering_door.x>=0):
 		# Hold the street view until the home session has actually opened.
 		street.hud.hide()
 		finish(game.open_address.bind(region,place.ownerId))

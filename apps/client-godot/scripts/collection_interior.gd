@@ -74,13 +74,17 @@ static func mount(art,model:MeshInstance3D,id:String,w:float,d:float) -> void:
 		model.set_meta("screen_center",DISPLAYS[id][0])
 		model.set_meta("screen_scale",DISPLAYS[id][1])
 
-static func _panel(a,id:String,w:float,d:float,side:int) -> MeshInstance3D:
+static func panel_geometry(a,id:String,w:float,d:float,side:int) -> String:
 	var key:=id+"-panel"+str(side)
 	if not a.meshes.has(key):
 		a._start()
 		if side:_door(a,id,side)
 		else:_drawer(a,id,w,d)
 		a._finish(key)
+	return key
+
+static func _panel(a,id:String,w:float,d:float,side:int) -> MeshInstance3D:
+	var key:=panel_geometry(a,id,w,d,side)
 	var panel:=MeshInstance3D.new()
 	panel.mesh=a.meshes[key]
 	return panel

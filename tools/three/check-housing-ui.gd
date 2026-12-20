@@ -50,13 +50,22 @@ func _initialize() -> void:
 func read_state(file:String) -> Dictionary:
 	return JSON.parse_string(FileAccess.get_file_as_string(files.path_join(file+".json")))
 
+func choose_lot(market,api:PendingApi) -> void:
+	market.controls.parcel.pressed.emit()
+	assert(api.path_now.begins_with("/v1/housing/parcels?"))
+	api.send({"size":market.state.parcelSizes[0],"cols":2,"rows":2,"rowAddresses":["101 Alder Street","102 Bay Street"],
+		"vacant":[0,1,3],"listings":market.state.listings})
+	market.picker.select(1)
+	market.picker.controls.confirm.pressed.emit()
+	assert(market.parcel.address=="103 Alder Street")
+
 func profile() -> Dictionary:
 	var district:={"id":"us-mid-atlantic","name":"Mid-Atlantic","demand":82,"costIndex":71,"sites":[],"capacity":10,"restaurantCount":3,
 		"service":{"localTime":"11:45","label":"Lunch","nextLabel":"Dinner","changeTime":"17:00","timeZone":"America/New_York"}}
 	var coast:=district.merged({"id":"us-pacific-northwest","name":"Pacific Northwest"},true)
 	return {"character":{"id":"fixture","homeRegionId":coast.id,"name":"Alex","appearance":{},"level":1,"draftRevision":1,"chooseTeam":false,
-		"training":{"classLabel":"Chef","starter":false},"cashCents":15000000},
-		"ownedRestaurants":[],"inventory":{},"employment":null,"career":{"notice":"","aprBps":500,"accountCents":15000000,"streak":0},
+		"training":{"classLabel":"Chef","starter":false},"cashCents":25000000},
+		"ownedRestaurants":[],"inventory":{},"employment":null,"career":{"notice":"","aprBps":500,"accountCents":25000000,"streak":0},
 		"world":{"calendar":{"month":1,"day":1,"year":2026,"season":"Winter"},"activeEvents":[],"countries":[{"id":"us","name":"United States","regions":[coast,district]}]}}
 
 func shot(title:String) -> void:
@@ -97,7 +106,7 @@ func run() -> void:
 	ui.controls.retry.pressed.emit()
 	var empty:=read_state("empty")
 	api.send(empty)
-	assert(ui.rows.size()==6 and not ui.controls.rent.disabled)
+	assert(ui.rows.size()==9 and not ui.controls.rent.disabled)
 	ui.controls.areas.city.pressed.emit()
 	assert(api.path_now=="/v1/housing?regionId=us-mid-atlantic&area=city")
 	api.send(empty.merged({"area":"city"},true))
@@ -123,6 +132,7 @@ func run() -> void:
 	assert(not ui.controls.has("rent") and ui.controls.has("buy"))
 	await shot("plot")
 	ui.rows.loft.pressed.emit()
+	choose_lot(ui,api)
 	ui.controls.rent.pressed.emit()
 	assert(ui.prompt)
 	await shot("review")
@@ -133,11 +143,11 @@ func run() -> void:
 	ui.controls.confirm.pressed.emit()
 	world.back()
 	assert(api.posts==1 and ui.busy and world.sheet)
-	assert(api.path_now=="/v1/housing" and api.body=={"regionId":empty.regionId,"area":"suburb","version":empty.version,"action":"rent","listingId":"loft","expectedCents":-int(empty.listings[1].rentCents)})
+	assert(api.path_now=="/v1/housing" and api.body=={"regionId":empty.regionId,"area":"suburb","version":empty.version,"action":"rent","listingId":"loft","parcel":{"lot":1,"shape":"single"},"expectedCents":-int(empty.listings[1].rentCents)})
 	var rental:=read_state("loft")
 	api.send(rental)
 	assert(ui.controls.has("leave") and ui.controls.has("visit") and ui.controls.has("build"))
-	assert(ui.controls.build.text.contains("floors"))
+	assert(ui.controls.build.text.contains("Furniture"))
 	await shot("rental")
 	ui.controls.buy.pressed.emit()
 	ui.controls.confirm.pressed.emit()
@@ -156,6 +166,7 @@ func run() -> void:
 	ui.refresh()
 	api.send(empty)
 	ui.rows.cottage.pressed.emit()
+	choose_lot(ui,api)
 	ui.controls.buy.pressed.emit()
 	ui.controls.confirm.pressed.emit()
 	var furnished:=read_state("furnished")
@@ -178,6 +189,7 @@ func run() -> void:
 	assert(not ui.builder and ui.state.home.id=="cottage")
 	ui.rows.estate.pressed.emit()
 	assert(ui.controls.has("manage") and ui.controls.has("buy") and ui.controls.has("loan"))
+	choose_lot(ui,api)
 	ui.controls.loan.pressed.emit()
 	assert(ui.prompt and not ui.busy)
 	world.back()
@@ -199,6 +211,7 @@ func run() -> void:
 	assert(ui.tab=="storage" and not ui.controls.has("bed"))
 	world.back()
 	ui.rows.plot.pressed.emit()
+	choose_lot(ui,api)
 	ui.controls.buy.pressed.emit()
 	ui.controls.confirm.pressed.emit()
 	var plot:=read_state("plot")
@@ -256,6 +269,7 @@ func run() -> void:
 	away.home=null
 	api.send(away)
 	assert(ui.selected=="estate" and ui.controls.has("buy"))
+	choose_lot(ui,api)
 	ui.controls.rent.pressed.emit()
 	ui.controls.confirm.pressed.emit()
 	assert(api.body.regionId=="us-pacific-northwest" and api.body.listingId=="estate")

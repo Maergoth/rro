@@ -150,7 +150,11 @@ Choose **Car shop** from your car or bicycle, then drive manually, use automatic
 
 **House hunting later.** Choose a region under **World** and select **Shop homes**, or choose **Manage → Homes** or **My home**. Pick **City**, **Suburbs** or **Country** and tour an empty listing for free. Use the top-left **Back** button to return to the selected region. Moving later leaves your career region and job unchanged.
 
-Each character can have one home. Purchases and rent use the shared account balance. Game prices start at one tenth of the design reference amounts. Each region adjusts for its local cost index. Within the region, city rates are 40% above suburban rates and country rates are 25% below, before rounding. These are the Mid-Atlantic suburban prices.
+**Choose your address.** Select a green square on the street map or use **Previous lot** and **Next lot**. That square is the front door. Check the street address, highlighted grounds, price and building dimensions before choosing **Use this lot**. Someone else can still take it until you finish the move. If that happens, pick another address. Your previous home and money stay intact.
+
+Standard lots cover 0.77 acres on the regional map. Wide and Deep each cover 1.55 acres and a Full block covers 3.10 acres. The street compresses distances for travel. The separate floor plan gives the actual buildable space. A two-story Custom Build starts at 22 × 18 tiles per floor. Wide adds 14 tiles across, Deep adds 10 tiles behind and Full block gives you both, up to 36 × 28 tiles and 125 pieces. The family home uses a standard lot.
+
+Each character can have one home. Purchases and rent use the shared account balance. Game prices start at one tenth of the design reference amounts. Each region adjusts for its local cost index. Within the region, city rates are 40% above suburban rates and country rates are 25% below, before rounding. The table shows standard lots in the Mid-Atlantic suburbs. Each extra square adds $3,500 to the purchase price or about $45 a month to rent there, rounded when billed weekly.
 
 | Home | Floor area | Pieces | Bonuses per type | Weekly rent | Buy |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -158,7 +162,10 @@ Each character can have one home. Purchases and rent use the shared account bala
 | Foundry Loft | 35 m² | 22 | 1 | $37 | $18,500 |
 | Garden Cottage | 56 m² | 34 | 2 | $46 | $26,500 |
 | Terrace House | 2 × 72 m² | 44 | 3 | $58 | $38,500 |
+| Juniper Ranch | 126 m² | 58 | 3 | $67 | $45,000 |
 | Hillcrest Estate | 2 × 120 m² | 80 | 5 | $96 | $74,000 |
+| Harbor Gallery | 2 × 165 m² | 96 | 5 | $114 | $89,500 |
+| Linden Manor | 2 × 252 m² | 128 | 6 | $159 | $128,000 |
 | Custom Build | 2 × 99 m² | 65 | 4 | Purchase only | $5,500 lot |
 
 **At home.** You arrive in first person. Aim at a furnishing and click or press **F** to use it. Press **B** to start building if you have permission. Inside Build mode, **V** toggles between the floor plan and first person.
@@ -169,7 +176,14 @@ Each character can have one home. Purchases and rent use the shared account bala
 
 - **Friends** lists other online phone owners and your contacts. Send a request. Once accepted, either of you can send private messages up to 200 characters long. The latest 80 messages per conversation persist across shifts. Removing or blocking someone clears the conversation for both people and ends photo sharing. [Shift chat](#meet-the-crew) has its own history.
 - **Camera** captures your view in the world. Press **P**, open **Camera**, and drag inside the preview to aim. Walk with **WASD** at home, on the street or on the restaurant floor. Seated diners and vehicle occupants can look around in place. Lower the dining menu before using the phone. Choose 1×, 1.5× or 2× for finer control. Select **Take photo**, then review it and choose **Retake** or **Share photo**. Your friends can see your latest 12 posts in **Photos**. You can delete your own posts. Wait 30 seconds between shares.
-- **Arcade** offers **Match pairs**, **Lights out** and **Quick serve**. They run locally. Leaving the game page ends the round.
+- **Arcade** offers four games with a new layout each run. Choose a perk as you advance. Each run lasts up to four minutes of play. To save early, choose **Pause** and **Finish and save**. Closing the phone abandons an unfinished run. Open **Leaderboard** to see your best and the top seven characters on the server for that game. Earlier scores win ties. **Classics** keeps **Match pairs**, **Lights out** and **Quick serve** available for local play.
+
+| Game | Goal | Controls |
+| --- | --- | --- |
+| Kite Post | Fly through four gates per level and collect gold. | Tap or press **Space** to climb. |
+| Glass Kiln | Connect four or more tiles of one color along their edges. Chain clears for more points. | **Left/Right** move, **Up** turns and **Space** drops. |
+| Pearl Tide | Bounce pearls through pegs and catch returning shots in the net. | Aim with the pointer or arrow keys, then click or press **Space**. |
+| Salt Crypt | Clear each room and survive an elite guard every third room. | Click or use **WASD** to move. Bolts fire automatically. **Space** casts a burst. |
 
 **Wardrobes.** Each rail has six slots. Scroll or use the arrow keys to browse. **Tab** switches between the rail and packed clothing. Click or press **F** to hang, wear or take off the selected item. Press **R** to pack it. Walk away or press **Esc** to exit.
 
@@ -186,6 +200,8 @@ Each character can have one home. Purchases and rent use the shared account bala
 **Furniture.** Each character can own 200 pieces across the home and storage. Saved furniture adds its listed stat bonus to that character at work, including after logout. A second bed in a studio is decorative. In a cottage the two beds together add 0.8 Stamina. Storing a piece ends its contribution until you place it again. Furniture leaves starting points and learned skill investments unchanged.
 
 **Building.** Renters can furnish, layer rugs and use the installed switches. Only owners can replace floors, change walls and openings or place switches. Custom Build starts with an unfinished shell. Each new floor tile costs $18 for framing plus the chosen finish. Changing a finished tile costs only the finish. New or altered walls cost the selected material plus $65 for a door or $88 for a window. Check the construction and furniture total before **Save**. **Back** asks before discarding unsaved changes.
+
+**Exterior doors.** Keep the original front door. Add another door on a ground-floor outside wall and save. Walk through it to arrive beside that same door in the street. You can return through it with the same access you need at the front. Keep the approach clear of furniture and stairs. Upstairs exterior walls can have windows.
 
 **Finishing a room.** Bare earth and shrubs mark unfinished ground. Upstairs, look for the bare slab. In the floor plan, drag from a grid intersection to draw a wall in either direction. Hold **Ctrl** to erase a partition, then release it to return to your brush. With a floor finish or solid wall selected, **Shift + click** inside a room to paint its floor or solid panels in one step. Doors and windows bound the room and keep their fittings. A shared partition has one finish on both sides. Use **Ctrl + Z** to undo the entire stroke.
 
@@ -221,6 +237,7 @@ At home, press **B** and choose **Edit outside**. You can also open **Exterior**
 
 * **Garden** has 22 types of trees, flowers, fences, benches, lights and other decorations. Place up to 24 objects in the 12 × 5 yard, keeping entrances and driveways clear. This allowance is separate from indoor furniture.
 * **Ground** has eight surfaces. Click a tile, drag a rectangle or cover the entire yard.
+* On larger lots, **Landscape grounds** previews an open lawn, orchard, dining terrace or flower beds for the extra land. Choose **Use design** and save. The front yard keeps its individual decorations.
 * **Building** lets owners choose a gable, hip, flat, shed or mansard roof. Pick from 12 colors for roof, walls and accents.
 * Homeowners can use **Move garage left** or **Move garage right** to swap sides as seen from the street. The house shifts within the lot to make room. The driveway and garden move with the garage. A vehicle parked in the garage follows it. Street parking stays put.
 * Rotate a held object with the wheel or **R**. Without an object, the wheel zooms. Turn the view with **Q/E** or drag with the middle mouse button. **X** removes a piece. Right click cancels. Use **Ctrl+Z**, **Ctrl+Y** and **Ctrl+S** to undo, redo and save.
@@ -342,7 +359,7 @@ The district values each NPC restaurant’s actual furnishings and finishes befo
 The owner opens **My restaurant**. A friend on Manager duty can handle service while the owner cooks. Construction rights and loan controls stay with the owner. Each successful edit affects the restaurant treasury. Dragging a preview costs nothing. Releasing a valid placement commits the edit. **Esc** or right-click cancels a preview.
 
 1. On vacant land use **Build first room** to choose a size. The smallest is 4 × 4 m, or 64 half-metre cells at $18 each. Select a red obstacle to see the clearance price. Click the quoted option to pay.
-2. Drag a mint edge or its arrow east or south to add up to 6 m in half-metre steps. Check added area and cost before releasing. A blocked preview names the obstacle, bay or property limit. Keep both approaches to the automatic connecting door clear.
+2. Drag a mint edge or its arrow east or south to add up to 6 m in half-metre steps. You can build all the way to the sidewalk. Remove any marked bays, furniture or obstacles in the way first. Check added area and cost before releasing. Keep both approaches to the automatic connecting door clear.
 3. **Focus restaurant** brings the interior closer. Use the wheel to zoom, middle-drag to pan, **Q / E** to rotate, and **Home** or **Fit** to reframe the property. **Anchors** toggles the attachment markers. Zoom out to see passing cars, city pedestrians or grazing cattle. The mint dashed boundary marks the buildable parcel. Scenery outside it is decorative.
 4. Choose **Floors** and drag a rectangle. Choose **Walls** and draw along a grid line. An opening tool places one door, arch or window per click. Only changed tiles and wall segments count toward the price. Painting across a protected doorway fails as one transaction.
 5. Search **Build & furnish** by name, category or tier. Click an item and then a location, or drag the card onto the floor. **R** turns the preview. The footprint turns red on a conflict. Click an installed piece for move, turn, repair when needed, or sale at the quoted refund. The kitchen count reflects working equipment. Choose **Patio** for outside items. Click for styles, or drag to place the base style.

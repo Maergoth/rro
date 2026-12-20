@@ -13,7 +13,7 @@ class Client:
 		api.get_json("/v1/bootstrap",func(ok:bool,response:Dictionary,_code:int):
 			assert(ok)
 			bootstrap=response)
-	func exit_home_to_street(owner_id:String,region_id:String,site_id:="",outside=null) -> void:
+	func exit_home_to_street(owner_id:String,region_id:String,site_id:="",outside=null,_exit_door:={}) -> void:
 		if outside:outside.queue_free()
 		set_meta("address",[owner_id,region_id,site_id])
 	func choose_trip(destination:Dictionary,direct:Callable) -> void:

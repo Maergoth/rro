@@ -22,7 +22,10 @@ const COLLECTIONS={
 	"kitchen":preload("res://scripts/collection_kitchen.gd")
 }
 
-func _init() -> void:
+func _init(prepared:Dictionary={}) -> void:
+	if prepared:
+		parts=prepared.duplicate()
+		return
 	# Keep the box's hard, planar centre and round only the seams. Mapping
 	# its subdivided shell once also gives every cushion smooth corner normals.
 	var cube:=BoxMesh.new()
@@ -184,7 +187,7 @@ func _volume(at:Vector3,yaw:float,index:int) -> void:
 	_box(at+Vector3.UP*.039,Vector3(.033,.002,.033),GOLD,Vector3(0,yaw+.785,0))
 	_box(at+basis*Vector3(.072,.019,.104),Vector3(.019,.002,.058),RUST,t)
 
-func _ceramic(p:Vector3) -> void:
+func _ceramic(p:Vector3,prepare_only:=false) -> void:
 	# Wheel-thrown shoulder, narrow neck and a dark, recessed mouth.
 	var profile:=[Vector2(.066,0),Vector2(.062,.017),Vector2(.09,.04),Vector2(.111,.102),
 		Vector2(.108,.146),Vector2(.09,.18),Vector2(.051,.22),Vector2(.038,.247),Vector2(.042,.28),Vector2(.05,.295)]
@@ -202,7 +205,9 @@ func _ceramic(p:Vector3) -> void:
 			ring.cap_bottom=false
 			ring.cap_top=false
 			parts[key]=ring.get_mesh_arrays()
+		if prepare_only:continue
 		_part(key,p+Vector3.UP*(a.y+b.y)*.5,Vector3.ONE,["bf803c","145261",SEA,"237d80","298887","268783",SEA,"115367","dba854"][j])
+	if prepare_only:return
 	_part("disk",p+Vector3.UP*.27,Vector3(.04,.002,.04),"142333")
 	for band in [Vector2(.11,.112),Vector2(.141,.11),Vector2(.181,.091),Vector2(.295,.051)]:
 		_part("rim",p+Vector3.UP*band.x,Vector3(band.y,.057,band.y),GOLD)
@@ -503,21 +508,25 @@ func collection_mesh(def:Dictionary,reverse:=false) -> ArrayMesh:
 	COLLECTIONS[def.family].build(self,def.id,float(def.width)*.5-.044,float(def.height)*.5-.044,reverse)
 	return _finish(key)
 
-func place(view,parent:Node3D,def:Dictionary) -> Node3D:
+const PREFABS:={"chair":"premium-chair","desk":"office-desk","range":"range","plants":"plants","table-two":"table-two"}
+
+func place(view,parent:Node3D,def:Dictionary,still:=false) -> Node3D:
 	var id:String=def.id
 	var w:=float(def.width)*.5-.044
 	var d:=float(def.height)*.5-.044
 	if def.get("family","") in COLLECTIONS:
 		var piece:=MeshInstance3D.new()
 		piece.mesh=collection_mesh(def)
-		piece.set_meta("top",piece.get_aabb().end.y)
-		if def.family not in ["kitchen","arcade"]:COLLECTIONS[def.family].mount(self,piece,id,w,d)
+		if not still:piece.set_meta("top",piece.get_aabb().end.y)
+		# A street snapshot needs the actual closet doors and drawer fronts,
+		# but has no occupants, running water, appliance motors or interactions.
+		if def.family=="interior" or (not still and def.family not in ["kitchen","arcade"]):
+			COLLECTIONS[def.family].mount(self,piece,id,w,d)
 		parent.add_child(piece)
 		return piece
 	if id in view.parlor_art.SIZES:return view.place_furniture(parent,id,Vector3.ZERO,{})
-	var saved:={"chair":"premium-chair","desk":"office-desk","range":"range","plants":"plants","table-two":"table-two"}
-	if id in saved:
-		var model:Node3D=view.place_furniture(parent,saved[id],Vector3.ZERO,{})
+	if id in PREFABS:
+		var model:Node3D=view.place_furniture(parent,PREFABS[id],Vector3.ZERO,{})
 		var entry:Dictionary=view.library.index[model.get_meta("model_key")]
 		if id=="table-two":
 			# The commercial GLB includes two loose chairs. Home chairs have
@@ -534,24 +543,7 @@ func place(view,parent:Node3D,def:Dictionary) -> Node3D:
 		model.scale=Vector3(minf(1.,w/(entry.max[0]-entry.min[0])),1.,minf(1.,d/(entry.max[1]-entry.min[1])))
 		model.set_meta("top",entry.max[2])
 		return model
-	if def.get("carpet",false):carpet_mesh(id,w,d,false)
-	elif not meshes.has(id):
-		_start()
-		match id:
-			"bed":_bed(w,d)
-			"armchair","sofa":_sofa(w,d,id=="armchair")
-			"wardrobe","bookcase","nightstand","dresser","tv":_cabinet(id,w,d)
-			"floor-lamp":_lamp(0.,1.637)
-			"fridge","sink":_kitchen(id,w,d)
-			"counter","counter-sink","island","vanity":_worktop(id,float(def.width)*.5-.001,d)
-			"toilet","shower","washer":_bath(id)
-			"coffee-table":
-				_feet(w*.5-.095,d*.5-.088,.423)
-				_soft(Vector3(0,.416,0),Vector3(w,.062,d),OAK)
-				_box(Vector3(0,.145,0),Vector3(w-.12,.034,d-.11),WALNUT)
-				_volume(Vector3(-.08,.162,0),.18,2)
-				_volume(Vector3(-.06,.202,0),-.13,0)
-		_finish(id)
+	_basic_mesh(def,w,d)
 	var model:=MeshInstance3D.new()
 	model.mesh=meshes[id]
 	if id=="dresser" or id=="wardrobe":
@@ -561,8 +553,31 @@ func place(view,parent:Node3D,def:Dictionary) -> Node3D:
 			panel.mesh=_moving_panel(id,w,d,side)
 			if side:panel.position=Vector3(side*(w*.5-.04),0,d*.5-.017)
 			model.add_child(panel)
-	model.set_meta("top",model.get_aabb().end.y)
-	if id=="toilet":Water.mount_pool(model)
-	if id=="washer":preload("res://scripts/home_laundry.gd").mount(model,_wash_load())
+	if not still:model.set_meta("top",model.get_aabb().end.y)
+	if not still and id=="toilet":Water.mount_pool(model)
+	if not still and id=="washer":preload("res://scripts/home_laundry.gd").mount(model,_wash_load())
 	parent.add_child(model)
 	return model
+
+func _basic_mesh(def:Dictionary,w:float,d:float) -> void:
+	var id:String=def.id
+	if meshes.has(id):return
+	if def.get("carpet",false):
+		carpet_mesh(id,w,d,false)
+		return
+	_start()
+	match id:
+		"bed":_bed(w,d)
+		"armchair","sofa":_sofa(w,d,id=="armchair")
+		"wardrobe","bookcase","nightstand","dresser","tv":_cabinet(id,w,d)
+		"floor-lamp":_lamp(0.,1.637)
+		"fridge","sink":_kitchen(id,w,d)
+		"counter","counter-sink","island","vanity":_worktop(id,float(def.width)*.5-.001,d)
+		"toilet","shower","washer":_bath(id)
+		"coffee-table":
+			_feet(w*.5-.095,d*.5-.088,.423)
+			_soft(Vector3(0,.416,0),Vector3(w,.062,d),OAK)
+			_box(Vector3(0,.145,0),Vector3(w-.12,.034,d-.11),WALNUT)
+			_volume(Vector3(-.08,.162,0),.18,2)
+			_volume(Vector3(-.06,.202,0),-.13,0)
+	_finish(id)

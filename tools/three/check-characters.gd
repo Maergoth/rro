@@ -177,6 +177,9 @@ func create(i: int) -> bool:
 		if not is_instance_valid(homes) or homes.mode!="":return fail("Escape skipped the home options")
 		homes.controls.family.pressed.emit()
 	var region_id:String=homes.region.id
+	homes.controls.parcel.pressed.emit()
+	if not await wait_for(func():return not homes.picker.controls.confirm.disabled,"available homes"):return false
+	homes.picker.controls.confirm.pressed.emit()
 	homes.controls.confirm.pressed.emit()
 	if not await wait_for(func():return is_instance_valid(game.career_view) and game.bootstrap.housing!=null,"home entry"):return false
 	if game.bootstrap.character.cashCents!=budget:return fail("Unexpected address charge")

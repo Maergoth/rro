@@ -9,6 +9,7 @@ signal boarded
 signal garage_request(body:Dictionary)
 signal directory_requested(source:String)
 signal places_wanted
+signal loading_step
 var doorstep:Node3D
 var reading_distance:=false
 var has_phone:=false
@@ -93,6 +94,8 @@ var paint:=ShaderMaterial.new()
 var asphalt:ShaderMaterial
 var hud:=HUD.new()
 var nearby:Dictionary={}
+var nearby_door:=Vector2i(-1,-1)
+var entering_door:=Vector2i(-1,-1)
 var garage:Dictionary={}
 var parking_before:Dictionary={}
 var orbit_delay:=0.
@@ -193,6 +196,9 @@ func setup(data:Dictionary,indoors:=false) -> void:
 # Only the scene owner may turn that preparation into a playable street.
 func load_download(data:Dictionary,indoors:=false) -> bool:
 	var tree:=get_tree()
+	# A player can close the tour while this street is still being prepared.
+	# Resume our own waiters on cancellation as well as on the next frame.
+	tree.process_frame.connect(advance_load)
 	var mode:=process_mode
 	process_mode=Node.PROCESS_MODE_DISABLED
 	hide()
@@ -211,7 +217,7 @@ func load_download(data:Dictionary,indoors:=false) -> bool:
 		driver.prefetch(vehicle_renderer)
 	while preparation and not WorkerThreadPool.is_task_completed(preparation.task):
 		if immediate:driver.advance(vehicle_renderer)
-		await tree.process_frame
+		await loading_step
 	if not preparation or not is_inside_tree():return false
 	preparation.join()
 	var started:=Time.get_ticks_usec()
@@ -219,14 +225,14 @@ func load_download(data:Dictionary,indoors:=false) -> bool:
 		"pickup_us":started-preparation.finished,"attach_us":0,"peak_us":0}
 	setup_site(data,indoors)
 	finish_slice(started)
-	await tree.process_frame
+	await loading_step
 	if not preparation or not is_inside_tree():return false
 	started=Time.get_ticks_usec()
 	setup_vehicle(data,indoors)
 	finish_slice(started)
 	var target:=mini(pending.size(),2 if indoors else 5)
 	while batches.size()<target or (immediate and (driver!=null or building_cabin)):
-		await tree.process_frame
+		await loading_step
 		if not preparation or not is_inside_tree():return false
 		started=Time.get_ticks_usec()
 		if immediate:
@@ -235,6 +241,7 @@ func load_download(data:Dictionary,indoors:=false) -> bool:
 				if driver and driver.task>=0:break
 		while batches.size()<target and Time.get_ticks_usec()-started<1700:build_more(1)
 		finish_slice(started)
+	tree.process_frame.disconnect(advance_load)
 	if immediate:
 		await warm_cabin()
 		if not preparation or not is_inside_tree():return false
@@ -244,6 +251,9 @@ func load_download(data:Dictionary,indoors:=false) -> bool:
 		show()
 		activate(data)
 	return true
+
+func advance_load() -> void:
+	loading_step.emit()
 
 func finish_slice(started:int) -> void:
 	var took:=Time.get_ticks_usec()-started
@@ -344,6 +354,8 @@ func activate(data:Dictionary) -> void:
 			var clear:=safe_exit(position_2d,yaw,0.,0.,false,false)
 			position_2d=clear if clear.is_finite() else door(data.origin)
 	elif car and not walkable(position_2d):position_2d=exit_point()
+	if data.has("exit_door") and data.origin.id==data.exit_door.site:
+		leave_house(data.origin,data.exit_door.key,data.exit_door.yaw,data.exit_door.pitch)
 	if data.get("automatic",false) and destination:start_auto(true)
 	elif data.get("boarded",false) and car:board()
 	nearest()
@@ -585,6 +597,8 @@ func refresh_ring() -> void:
 		if (key-last_block).length_squared()>20 or not map_blocks.has(key):
 			batches[key].free()
 			batches.erase(key)
+		else:
+			batches[key].window_detail((key-last_block).length_squared()<=2)
 	pending.clear()
 	for key:Vector2i in map_blocks:
 		if batches.has(key) or (key-last_block).length_squared()>16:continue
@@ -604,6 +618,7 @@ func build_more(count:int) -> void:
 
 func build_block(block:Block,key:Vector2i,lots:Array,omit:String="") -> void:
 	block.build(Vector2(key)*BLOCK,lots,paint,region,omit,roads.at(key))
+	block.window_detail((key-last_block).length_squared()<=2)
 
 func walkable(p:Vector2) -> bool:
 	if not Rect2(Vector2.ZERO,extent).has_point(p):return false
@@ -733,6 +748,8 @@ func step_out() -> void:
 
 func interact() -> void:
 	if automatic or boarding_deadline:return
+	# A mouse turn and click can arrive in one input frame.
+	if not driving:nearest()
 	if driving and not bicycle:
 		var cabin=cockpit.cabin_view
 		if absf(speed)>.05:
@@ -757,7 +774,7 @@ func interact() -> void:
 			return
 		park(slot)
 	elif nearby:
-		send_enter(nearby)
+		send_enter(nearby,nearby_door)
 	elif can_board():
 		if driver or building_cabin:
 			boarding_deadline=Time.get_ticks_msec()+5000
@@ -978,8 +995,43 @@ func disembark() -> void:
 	pitch=-.21
 	update_camera()
 
+func house_entrances(place:Dictionary) -> Dictionary:
+	var block:=batches.get(Preparation.cell(place)) as Block
+	return block.house_doors.get(place.id,{}) if block else {}
+
+func leave_house(place:Dictionary,key:Vector2i,heading:float,tilt:float) -> void:
+	yaw=wrapf(heading+(PI if place.facing<0 else 0.),-PI,PI)
+	pitch=tilt
+	var entrances:=house_entrances(place)
+	if not entrances.has(key):return
+	var frame:Transform2D=entrances[key]
+	# Stay on the selected side even when a car or garden piece is close.
+	for gap in [.46,.36,.62,.82]:
+		var step:Vector2=frame.origin+frame.y*gap
+		if walkable(step):
+			position_2d=step
+			return
+
+func door_reach(frame:Transform2D) -> float:
+	var offset:=position_2d-frame.origin
+	if offset.length_squared()>2.65*2.65:return INF
+	var depth:=offset.dot(frame.y)
+	var aim:=forward(yaw)
+	var facing:=-aim.dot(frame.y)
+	if depth<.25 or facing<=.35 or pitch<-.99 or pitch>.8:return INF
+	var miss:=absf((offset+aim*(depth/facing)).cross(frame.y))
+	if miss>.45*frame.x.length():return INF
+	# Check only the short final approach. A solid garage, fence or parked
+	# car must not let the reticle reach a door on the far side.
+	var landing:=frame.origin+frame.y*(WALK_RADIUS+.02)
+	var samples:=ceili(position_2d.distance_to(landing)/.35)
+	for i in range(1,samples+1):
+		if not walkable(position_2d.lerp(landing,float(i)/samples)):return INF
+	return miss+depth*.1
+
 func nearest() -> void:
 	nearby={}
+	nearby_door=Vector2i(-1,-1)
 	garage={}
 	reading_distance=false
 	if doorstep and not driving:
@@ -1000,14 +1052,28 @@ func nearest() -> void:
 			if (point(bay)+forward(bay.yaw)*8.45).distance_to(position_2d)<4.36:garage=bay
 		var ask:bool=job_search and place.kind=="restaurant" and not place.mine and not place.roleId
 		if driving or not (ask or place.get("accessible",false)):continue
+		if place.kind=="home" and place.has("residential"):
+			if position_2d.distance_squared_to(point(place))>16.*16.:continue
+			var entrances:=house_entrances(place)
+			for key:Vector2i in entrances:
+				var score:=door_reach(entrances[key])
+				if score<best:
+					best=score
+					nearby=place
+					nearby_door=key
+			# A new key can precede the next scenery download. The fixed
+			# front address stays usable until its actual shell is available.
+			if entrances:continue
 		var gap:=position_2d.distance_to(door(place))
 		var face:Vector2=point(place)+Vector2(Block.door_offset(place),0.)-position_2d
 		if gap<best and (not can_board() or face.dot(forward(yaw))>0.):
 			nearby=place.merged({"seeking":true}) if ask else place
+			nearby_door=Vector2i(-1,-1)
 			best=gap
 
-func send_enter(place:Dictionary) -> void:
+func send_enter(place:Dictionary,key:=Vector2i(-1,-1)) -> void:
 	if dealer and dealer.seated:return
+	entering_door=key
 	frozen=true
 	release()
 	enter.emit(place)
@@ -1139,6 +1205,9 @@ func _exit_tree() -> void:
 	if preparation:
 		preparation.join()
 		preparation=null
+		if get_tree().process_frame.is_connected(advance_load):
+			get_tree().process_frame.disconnect(advance_load)
+			advance_load()
 		driver=null
 		# Interruptions can occur before setup_site or setup_vehicle has
 		# transferred these initially detached nodes to the scene tree.

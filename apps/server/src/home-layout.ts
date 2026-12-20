@@ -193,19 +193,20 @@ export function homePlan(spec:Footprint & {id:string}):HomeLayout {
 function floorPlan({id,width,height}:Footprint & {id:string},upper:boolean):FloorPlan {
   const walls:Wall[]=[],cells:Cell[]=[];
   const entry=Math.floor(width/2),cut=Math.floor(width*.57),depth=Math.floor(height*.54);
-  const loft=id==="loft",open=loft||id==="studio"||id==="plot";
-  const bathWidth=id==="studio"?3:loft||id==="cottage"?4:id==="townhouse"?5:id==="estate"?6:0;
-  const bathDepth=id==="estate"?6:4;
-  function wall(x:number,y:number,edge:string,openingType:string,wallStyleId=loft?"exposed-brick":"painted-plaster"){
+  const ranch=id==="ranch",gallery=id==="gallery",manor=id==="manor";
+  const loft=id==="loft",open=loft||id==="studio"||id==="plot"||gallery||ranch||manor;
+  const bathWidth=id==="studio"?3:loft||id==="cottage"?4:id==="townhouse"||ranch?5:id==="estate"||gallery||manor?6:0;
+  const bathDepth=id==="estate"||manor?6:4;
+  function wall(x:number,y:number,edge:string,openingType:string,wallStyleId=loft||gallery?"exposed-brick":"painted-plaster"){
     walls.push({x,y,edge,openingType,wallStyleId});
   }
   for(let y=0;y<height;y++){
     wall(0,y,"west",y%7===3?"window":"solid");
     wall(width-1,y,"east",y%7===3?"window":"solid");
     for(let x=0;x<width;x++){
-      const kitchen=!upper && !open && x>=cut && y<depth;
-      const wood=id==="estate"||loft?"walnut-plank":"oak-plank";
-      const bath=x>=width-bathWidth && y<bathDepth;
+      const kitchen=!upper&&((!open||ranch)&&x>=cut&&y<depth||gallery&&x<10&&y<8||manor&&x>=12&&x<24&&y<9);
+      const wood=id==="estate"||loft||manor?"walnut-plank":gallery&&!upper?"slate-tile":"oak-plank";
+      const bath=(x>=width-bathWidth||manor&&x<bathWidth)&&y<bathDepth;
       cells.push({x,y,roomTag:"home",surfaceId:id==="plot"?"pattern-cement":bath?"white-hex":kitchen?"terrazzo":wood,walkable:true,
         ...(id==="plot"?{unfinished:true}:{} )});
       if(!y)wall(x,y,"north",x%6===2||x%6===3?"window":"solid");
@@ -232,6 +233,26 @@ function floorPlan({id,width,height}:Footprint & {id:string},upper:boolean):Floo
       wall(entry-4,y,"east",y===height-4?"door":"solid","oak-panel");
       if(id==="estate")wall(entry+3,y,"east",y===height-4?"door":"solid","oak-panel");
     }
+  }
+  // The ranch's two bedrooms both open into the great room. Harbor
+  // keeps its exhibition floor clear and divides only the upper studio.
+  if(ranch){
+    for(let y=0;y<height;y++)wall(10,y,"east",y===4||y===13?"door":"solid","oak-panel");
+    for(let x=0;x<=10;x++)wall(x,8,"south","solid","oak-panel");
+  }
+  if(gallery&&upper){
+    for(let y=0;y<height;y++)wall(11,y,"east",y===12?"door":"solid");
+    for(let x=12;x<width;x++)wall(x,8,"south",x===17||x===25?"door":"solid");
+  }
+  if(manor){
+    for(const x of [11,23])for(let y=0;y<height;y++)
+      wall(x,y,"east",y===10||y===20?"door":"solid","oak-panel");
+    for(let x=0;x<width;x++){
+      if(x<12||x>=24)wall(x,13,"south",x===6||x===29?"door":"solid");
+      else wall(x,8,"south",x===entry?"door":"solid","oak-panel");
+    }
+    for(let y=0;y<bathDepth;y++)wall(bathWidth-1,y,"east","solid","subway-tile");
+    for(let x=0;x<bathWidth;x++)wall(x,bathDepth-1,"south",x===2?"door":"solid","subway-tile");
   }
   return {width,height,cells,walls,objects:[]};
 }
@@ -297,8 +318,10 @@ function partitions(raw:unknown,prior:FloorPlan,renting:boolean,upper:boolean,st
     if(outer){
       exterior++;
       const entry=!upper && index===entrance && edge==="south";
-      valid(entry ? openingType==="door" : openingType==="solid"||openingType==="window","Keep the front door and exterior intact.");
-      if(entry)doors.add(index);
+      valid(!entry||openingType==="door","Keep the front door intact.");
+      valid(openingType==="solid"||openingType==="window"||(!upper&&openingType==="door"),
+        "Exterior doors must be on the ground floor.");
+      if(openingType==="door")doors.add(index);
     }else{
       valid((edge==="east"||edge==="south")&&(openingType==="solid"||openingType==="door"),"Use a partition or door between rooms.");
       const across=edge==="east"?1:width;
@@ -338,8 +361,11 @@ function checkAccess(width:number,height:number,entrance:number,walls:Wall[],doo
     const n=w.edge==="east"||w.edge==="west"?stride:1;
     blocked[i]=blocked[i+n]=blocked[i+2*n]=1;
   }
-  // The exterior door is a starting point, never an extra path off the lot.
+  // Even with exits on every side, every doorway must be reachable from
+  // the front door without walking outside or wrapping into the next row.
+  blocked.fill(1,0,stride);
   blocked.fill(1,last);
+  for(let i=stride;i<last;i+=stride)blocked[i]=blocked[i+stride-1]=1;
   const reachable=()=>{
     const seen=new Uint8Array(blocked.length);
     const queue=[center(entrance)];

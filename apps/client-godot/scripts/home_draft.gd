@@ -472,10 +472,12 @@ func wall_stroke(start:Vector2,end:Vector2,kind:String,finish:String) -> Diction
 		"b":Vector2(high+1,line) if across else Vector2(line,high+1),"issue":"","rows":[]}
 	if state.home.tenure!="own":result.issue="Rental walls are fixed."
 	elif high<low or line<0 or line>(limit.size.y if across else limit.size.x):result.issue="Choose a grid edge."
-	elif outer and kind not in ["solid","window"]:result.issue="Only walls and windows fit on the exterior."
+	elif outer and kind=="door" and level:result.issue="Exterior doors must be on the ground floor."
+	elif outer and kind not in ["solid","window","door"]:result.issue="Replace the opening with a wall to close it."
 	elif not outer and kind=="window":result.issue="Choose an exterior wall for a window."
 	elif not level and across and line==limit.size.y and low<=entry.x and high>=entry.x:result.issue="Keep the front door clear."
 	if result.issue:return result
+	result.exterior_door=outer and kind=="door"
 	for wall in plan.walls:
 		var pos:=int(wall.x if across else wall.y)
 		if wall.edge==edge and (wall.y if across else wall.x)==tile and pos>=low and pos<=high:continue

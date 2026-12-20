@@ -30,6 +30,8 @@ const GOLD:=Color("efa84e")
 const BULB:=Color(Color("ffda81"),0.)
 var rows:Dictionary={}
 var panes:Array[Transform3D]=[]
+var doors:Dictionary={}
+var path_depth:=0.
 var meshes:Dictionary={}
 var pivot:=Transform3D.IDENTITY
 var yard:=false
@@ -45,6 +47,8 @@ func show_layout(exterior:Dictionary) -> void:
 	address.exterior=exterior
 	for old in get_children():old.free()
 	panes.clear()
+	doors.clear()
+	path_depth=0.
 	pivot=Transform3D.IDENTITY
 	yard=false
 	var house:bool=address.get("kind")=="home"
@@ -54,6 +58,13 @@ func show_layout(exterior:Dictionary) -> void:
 	var cover:=swatch(roof.get("colorId","slate"))
 	if house and address.has("snapshot"):
 		Facade.new().build(self,address.snapshot,paint,style,cover)
+		# Reserve an apron for extra garden exits without moving a saved
+		# plant onto a neighbouring cell or narrowing the main path.
+		if address.get("street",false) and address.snapshot.has("doors") and address.snapshot.doors[2]:
+			path_depth=.81
+			var left:=yard_x(0.)
+			var span:=yard_x(9.)-left
+			part("box",left+span*.5,0.,path_depth*.5,span,.042,path_depth,Color(FLOORS.stone))
 	else:structure(house,paint,style,cover)
 	yard=true
 	var paving:={}
@@ -70,6 +81,11 @@ func show_layout(exterior:Dictionary) -> void:
 		pivot=placed_prop(item)
 		detail(item.definitionId,swatch(item.colorId))
 	bake(self)
+	var interior:=get_node_or_null("WindowInterior") as Facade.Contents
+	if interior:
+		interior.paint=surface
+		# Street blocks decide when to stream. The editor shows just this lot.
+		if not address.get("street",false):interior.set_near(true)
 
 func yard_x(x:float) -> float:
 	return Facade.yard_x(x,address.get("street",false)) if address.has("snapshot") else x
@@ -182,7 +198,7 @@ func enqueue(id:String,pose:Transform3D,color:Color) -> void:
 			pose.origin.x=9.+(pose.origin.x-9.)*.8
 			pose.basis=pose.basis.scaled(Vector3(.8,1.,1.))
 		var depth:=.61 if yard else 1. if address.has("snapshot") else .89
-		pose.origin.z*=depth
+		pose.origin.z=pose.origin.z*depth+(path_depth if yard else 0.)
 		pose.basis=pose.basis.scaled(Vector3(1.,1.,depth))
 	if not rows.has(id):rows[id]=[]
 	rows[id].append([pose,color.srgb_to_linear()])

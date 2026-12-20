@@ -230,7 +230,7 @@ func start_expansion(axis: String) -> void:
 	update_stroke(pointer)
 
 func issue(w: int,h: int) -> String:
-	if w>mini(64,int(plan.lot.width)) or h>mini(64,int(plan.lot.height)-2):return "Past the lot or entry limit"
+	if w>mini(64,int(plan.lot.width)) or h>mini(64,int(plan.lot.height)):return "Past the property line"
 	for ob in plan.lot.obstacles:
 		if ob.x-ob.span*.5<w*.5+.4 and ob.z-ob.span*.5<h*.5+.95:return "Clear the "+str(ob.kind).to_lower()+" first"
 	for b in plan.parking:
@@ -325,7 +325,7 @@ func draw_work() -> void:
 		for key in ["east","south"]:
 			var line:=edge_points(key)
 			var hot: bool=hover.get("slot")==key
-			var locked: bool=plan.width>=plan.lot.width if key=="east" else plan.height>=plan.lot.height-2
+			var locked: bool=plan.width>=plan.lot.width if key=="east" else plan.height>=plan.lot.height
 			if not locked:draw_line(line[0],line[1],GOLD if hot else Color(MINT,.75),5 if hot else 3,true)
 		return
 	if not brush:return
@@ -419,7 +419,7 @@ func rebuild_pins() -> void:
 		pin(Vector3(2.,0,2.),"build",0,"")
 		return
 	if plan.width<plan.lot.width:pin(Vector3(iso.map_size.x+.52,0,iso.map_size.y*.5),"east",0,"")
-	if plan.height+2<plan.lot.height:pin(Vector3(iso.map_size.x*.5,0,iso.map_size.y+.52),"south",0,"")
+	if plan.height<plan.lot.height:pin(Vector3(iso.map_size.x*.5,0,iso.map_size.y+.52),"south",0,"")
 
 func object_hit(pos: Vector2) -> Dictionary:
 	var p:=ground(pos)

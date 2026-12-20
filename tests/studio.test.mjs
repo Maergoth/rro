@@ -118,6 +118,24 @@ test("floor and wall strokes are atomic, server-priced, and skip unchanged cells
   assert.deepEqual(ledger().sort(),[-24*2200,-4*2200,-4*8200,-2*8200].sort());
 });
 
+test("a cleared lot builds to the sidewalk and keeps the public entrance",t=>{
+  const {view,apply,ledger}=studio(t);
+  const {lot,parking,width,height}=view();
+  const extend=delta=>apply(expandRestaurant,delta).layout;
+  const add={addWidth:lot.width-width,addHeight:12};
+  assert.throws(()=>extend(add),/marked bays/);
+  for(const b of parking.filter(b=>b.space))
+    apply(editParking,{bay:b.index,slot:"space",replaceSku:b.space,remove:true,clearFittings:true});
+  const wing=extend(add);
+  const full=extend({addHeight:lot.height-wing.height});
+  assert.equal(full.cells.length,lot.width*lot.height);
+  assert.ok(full.entrance && (full.entrance.y===.5||full.entrance.y===lot.height-.5));
+  assert.ok(full.parking.every(b=>b.blocked&&!b.space));
+  assert.equal(ledger().reduce((sum,value)=>sum+value,0),-(lot.width*lot.height-width*height)*lot.buildRate);
+  for(const step of [{addWidth:1},{addHeight:1}])assert.throws(()=>extend(step),/property line/);
+  assert.deepEqual(view().entrance,full.entrance);
+});
+
 test("whole-bay removal cleans up old fittings only on request and protects a parked vehicle",t=>{
   const {view,apply,reserve}=studio(t);
   for(const bay of [0,1]){

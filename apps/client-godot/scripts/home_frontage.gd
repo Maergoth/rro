@@ -11,6 +11,7 @@ var first:=false
 var exit_block:Street.Block
 var exit_lots:Array
 var pending_exterior:Dictionary
+var door_layout:Array=[]
 
 func setup(owner_builder,arrival) -> void:
 	set_process(false)
@@ -60,6 +61,16 @@ func install(lot:Dictionary) -> void:
 	origin=lot
 	builder.interactions.district=street
 	turn=PI if lot.facing<0 else 0.
+	if street.entering_door.x>=0:
+		# The visit supplies the unoccupied landing tile. Keep looking
+		# in the same world direction after crossing the selected threshold.
+		builder.view.yaw=wrapf(street.yaw-turn,-PI,PI)
+		builder.view.pitch=street.pitch
+		street.entering_door=Vector2i(-1,-1)
+		builder.view.eye_camera()
+		builder.aim()
+	for place in street.map_blocks.get(Street.Preparation.cell(origin),[]):
+		if place.id==origin.id:door_layout=place.get("snapshot",{}).get("doors",[])
 	street.frozen=true
 	street.process_mode=Node.PROCESS_MODE_DISABLED
 	street.district.process_mode=Node.PROCESS_MODE_DISABLED
@@ -129,13 +140,29 @@ func needs_work() -> bool:
 	return first and (not street.pending.is_empty() or (street.nearby_cabin() and level==0) or
 		(not exit_block and street.map_blocks.has(Street.Preparation.cell(origin))))
 
+func exit_snapshot(lots:Array) -> Dictionary:
+	var latest:Dictionary=builder.newer if builder.newer else builder.draft.state
+	var snapshot:Dictionary=latest.get("snapshot",{})
+	if builder.get("admission")!="invite":return snapshot
+	# A one-use invitation is spent on entry. Restore the public address
+	# and opaque windows before either the cached or live block can show.
+	for place in lots:
+		if place.id!=origin.id:continue
+		place.accessible=false
+		place.ownerId=""
+		place.name="Private home"
+		if not snapshot:snapshot=place.get("snapshot",{})
+	if not snapshot:return {}
+	var outside:=snapshot.duplicate()
+	outside.levels=snapshot.levels.map(func(storey):return {"windows":storey.windows})
+	return outside
+
 func prepare_exit() -> void:
 	# Keep one extra static block under this bridge. It includes the shell
 	# omitted from the window view, and dies with the bridge on cancellation.
 	var key:=Street.Preparation.cell(origin)
-	var latest:Dictionary=builder.newer if builder.newer else builder.draft.state
 	exit_lots=street.map_blocks[key].duplicate(true)
-	Street.apply_front_snapshot(exit_lots,origin,latest.get("snapshot",{}).duplicate(true))
+	Street.apply_front_snapshot(exit_lots,origin,exit_snapshot(exit_lots).duplicate(true))
 	exit_block=Street.Block.new()
 	exit_block.hide()
 	add_child(exit_block)
@@ -153,6 +180,19 @@ func _process(_delta:float) -> void:
 func sync_view() -> void:
 	if not is_instance_valid(street) or not is_inside_tree():return
 	var view=builder.view
+	var snapshot:Dictionary=builder.draft.state.get("snapshot",{})
+	var doors:Array=snapshot.get("doors",[])
+	if door_layout!=doors:
+		# Only a committed edit can change the outside landing clearance.
+		# Discard the previous prepared shell along with its old thresholds.
+		door_layout=doors
+		level=-1
+		if exit_block:
+			exit_block.free()
+			exit_block=null
+			exit_lots=[]
+		street.replace_front(origin,origin.id,snapshot)
+		trim_blocks()
 	if level!=builder.draft.level or first!=view.eye_view:
 		level=builder.draft.level
 		first=view.eye_view
@@ -160,7 +200,7 @@ func sync_view() -> void:
 		# garage, car and the other street geometry stay in registration
 		# through every window, including on the estate's upper floors.
 		var span:Vector2i=builder.draft.limit.size
-		var ratio:=Street.Block.Facade.parcel_scale(span.x) if origin.has("residential") else 1.
+		var ratio:=Street.Block.Facade.parcel_scale(span.x,doors) if origin.has("residential") else 1.
 		var basis:=Basis(Vector3.UP,turn).scaled(Vector3.ONE/ratio)
 		var front:=2.67 if origin.get("exterior") or origin.has("residential") else 3.38
 		var anchor:=Vector3(origin.x+Street.Block.door_offset(origin),0.,origin.z+front*origin.facing)
@@ -205,11 +245,12 @@ func depart() -> Street:
 	if outside.car:outside.car.scale=Vector3.ONE
 	outside.district.show()
 	var aligned:=Time.get_ticks_usec()
-	var latest:Dictionary=builder.newer if builder.newer else builder.draft.state
-	outside.replace_front(origin,"",latest.get("snapshot",{}),exit_block,exit_lots)
+	var lots:Array=outside.map_blocks.get(Street.Preparation.cell(origin),[])
+	if builder.get("admission")=="invite":lots=lots+outside.places
+	outside.replace_front(origin,"",exit_snapshot(lots),exit_block,exit_lots)
 	var rebuilt:=Time.get_ticks_usec()
-	outside.yaw=wrapf(builder.view.yaw+turn,-PI,PI)
-	outside.pitch=builder.view.pitch
+	var key:Vector2i=builder.view.exit_door if "exit_door" in builder.view else Vector2i(-1,-1)
+	outside.leave_house(origin,key,builder.view.yaw,builder.view.pitch)
 	if not outside.walkable(outside.position_2d) and outside.car:
 		outside.position_2d=outside.exit_point()
 	outside.update_camera()

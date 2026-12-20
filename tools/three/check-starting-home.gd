@@ -2,16 +2,100 @@ extends SceneTree
 ## Exercise all housing options, including purchases beyond the initial wallet.
 const Draft=preload("res://scripts/character_draft.gd")
 const Picker=preload("res://scripts/starting_home.gd")
+const Block=preload("res://scripts/commute_block.gd")
+const Preparation=preload("res://scripts/street_preparation.gd")
 var bootstrap:Dictionary
 var character_draft:Draft
 var picker:Picker
 var car_picker
 var response:Dictionary
 var next_step:=""
+var api
+var pending:Array[Callable]=[]
 
 func _initialize() -> void:
 	car_picker=self
+	api=self
 	run.call_deferred()
+
+func get_json(path:String,callback:Callable) -> void:
+	assert(path.begins_with("/v1/housing/parcels?"))
+	pending.append(callback)
+
+func check_parcels() -> void:
+	var sizes:=[{"shape":"single","name":"Standard","across":1,"back":1,"acres":.77,"widthM":56,"depthM":56},
+		{"shape":"block","name":"Full block","across":2,"back":2,"acres":3.1,"widthM":112,"depthM":112}]
+	bootstrap.housingOptions.parcelSizes=sizes
+	enter_bike()
+	picker.controls.build.pressed.emit()
+	picker.controls.confirm.pressed.emit()
+	var map:=picker.picker
+	assert(not picker.page.visible and map.controls.confirm.disabled)
+	picker.back()
+	assert(picker.page.visible and not picker.parcel)
+	pending.pop_back().call(false,{},409)
+	picker.controls.parcel.pressed.emit()
+	map=picker.picker
+	map.choices.block.pressed.emit()
+	pending.pop_front().call(false,{"error":{"message":"Stale reply"}},409)
+	assert(not map.status.text.contains("Stale"))
+	var quote:=picker.selected.duplicate(true)
+	quote.width=36
+	quote.height=28
+	quote.priceCents+=100000
+	var data:={"size":sizes[1],"cols":4,"rows":2,"rowAddresses":["101 Alder Street","102 Bay Street"],
+		"vacant":[],"listings":[quote]}
+	pending.pop_front().call(true,data,200)
+	assert(map.controls.confirm.disabled and map.status.text.contains("No lots"))
+	map.choices.block.pressed.emit()
+	pending.pop_front().call(false,{"error":{"message":"Interrupted"}},409)
+	assert(map.status.text.contains("retry"))
+	map.choices.block.pressed.emit()
+	data.vacant=[0.,1.,4.,5.]
+	pending.pop_front().call(true,data,200)
+	map.controls.more.pressed.emit()
+	assert(map.zoom==2.)
+	map.controls.fit.pressed.emit()
+	var event:=InputEventMouseButton.new()
+	event.position=Vector2(14.,14.)
+	event.pressed=true
+	event.button_index=MOUSE_BUTTON_LEFT
+	map.map_input(event)
+	assert(map.address.text=="101 Alder Street")
+	map.controls.next.pressed.emit()
+	assert(map.address.text=="103 Alder Street")
+	map.controls.confirm.pressed.emit()
+	assert(picker.selected.width==36 and picker.selected.height==28 and picker.due()==quote.priceCents)
+	picker.controls.confirm.pressed.emit()
+	assert(response.parcel=={"lot":1,"shape":"block"} and response.expectedCents==quote.priceCents)
+	picker.failed("Choose another address")
+	picker.controls.areas.city.pressed.emit()
+	assert(not picker.parcel and not picker.quoted)
+	picker.free()
+
+func check_grounds() -> void:
+	for shape in ["wide","deep","block"]:
+		for design in ["lawn","orchard","terrace","flowers"]:
+			for x in [10.,30.]:
+				for z in [10.,30.]:
+					var place:={"id":"test","x":x,"z":z,"facing":-1 if z<20 else 1,
+						"parcelShape":shape,"exterior":{"grounds":design}}
+					var block:=Block.new()
+					block._rng.seed=4821
+					block._rng.randf()
+					var before:int=block._rng.state
+					var occupied:={}
+					block.extra_grounds(place,occupied)
+					assert(block._rng.state==before and block._rng.seed==4821)
+					assert(occupied.size()==(3 if shape=="block" else 1) and not occupied.has(Vector2(x,z)))
+					var corners:=[{"x":10,"z":10},{"x":30,"z":10},{"x":10,"z":30},{"x":30,"z":30}]
+					var sites:=Preparation.partition({"chunks":[{"x":0,"z":0,"buildings":corners}]},[place])
+					assert(sites[Vector2i.ZERO].size()==4-occupied.size())
+					assert(not block._boxes.is_empty())
+					for solid in block.solids:
+						assert(Rect2(6,6,28,28).encloses(solid))
+						assert(solid.get_center().distance_to(Vector2(x,z))>8.)
+					block.free()
 
 func enter_bike() -> void:
 	next_step="housing"
@@ -101,5 +185,7 @@ func run() -> void:
 			picker.failed("Balance changed.")
 			assert(not picker.quote and not picker.busy and picker.controls.status.text=="Balance changed.")
 		picker.free()
-	print("PASS family / rent / buy / build, region, area, pricing, retry and step out")
+	check_parcels()
+	check_grounds()
+	print("PASS starting homes, address map, zoom, stale quotes, retry, landscaping, collision bounds and RNG")
 	quit()

@@ -88,7 +88,7 @@ function bearer(req: IncomingMessage): string {
 import {training,train} from "./training.js";
 import {household,hasPhone} from "./household.js";
 import {phone} from "./phone.js";
-import {changeHousing,furnitureProgress,housing,housingOptions,housingSummary} from "./housing.js";
+import {changeHousing,furnitureProgress,housing,housingOptions,housingParcels,housingSummary} from "./housing.js";
 import {Parlor} from "./parlor.js";
 import {accessibleHomes,visitDirectory,homeVisit} from "./home-visits.js";
 import {characterLook} from "./character-look.js";
@@ -334,16 +334,19 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
         return send(res,200,decideLoot(db,registry,account,await readBody(req)));
       if(method==="POST" && url.pathname==="/v1/parlor")
         return send(res,200,parlor.update(account.characterId,sessionId,await readBody(req,4096)));
+      if(method==="GET" && url.pathname==="/v1/housing/parcels")
+        return send(res,200,housingParcels(db,url.searchParams.get("regionId")??"",url.searchParams.get("area")??"",
+          url.searchParams.get("shape")??"single"));
       if(method==="GET" && url.pathname==="/v1/housing/visits")
         return send(res,200,visitDirectory(db,account.characterId));
       if(method==="POST" && url.pathname==="/v1/housing/visits")
-        return send(res,200,homeVisit(db,account.characterId,sessionId,await readBody(req,2*MAX_BODY_BYTES)));
+        return send(res,200,homeVisit(db,account.characterId,sessionId,await readBody(req,4*MAX_BODY_BYTES)));
       if (method==="GET" && url.pathname==="/v1/housing")
         return send(res,200,housing(db,account.characterId,url.searchParams.get("regionId")??undefined,
-          url.searchParams.get("preview")??undefined,url.searchParams.get("area")??undefined));
+          url.searchParams.get("preview")??undefined,url.searchParams.get("area")??undefined,url.searchParams.get("shape")??undefined));
       if (method==="POST" && url.pathname==="/v1/housing"){
-        // A fully partitioned estate can submit two complete floor plans.
-        const body=await readBody(req,2*MAX_BODY_BYTES);
+        // Large custom homes submit two floors of up to 36 × 28 tiles, walls and switches.
+        const body=await readBody(req,4*MAX_BODY_BYTES);
         return send(res,200,changeHousing(db,account.characterId,body));
       }
       if (method === "GET" && url.pathname === "/v1/bootstrap") {

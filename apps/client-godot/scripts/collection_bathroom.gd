@@ -45,7 +45,7 @@ static func _disc(art,p:Vector3,r:float,h:float,tint:String) -> void:
 	art._part("disk",p,Vector3(r,h*.5,r),tint)
 
 # Collars wrap solid pipes. The hidden caps are omitted.
-static func _band(art,p:Vector3,r:float,h:float,tint:String) -> void:
+static func prepare_collar(art) -> void:
 	if not art.parts.has("pipe-band"):
 		var collar:=CylinderMesh.new()
 		collar.cap_bottom=false
@@ -55,6 +55,9 @@ static func _band(art,p:Vector3,r:float,h:float,tint:String) -> void:
 		collar.radial_segments=10
 		collar.rings=0
 		art.parts["pipe-band"]=collar.get_mesh_arrays()
+
+static func _band(art,p:Vector3,r:float,h:float,tint:String) -> void:
+	prepare_collar(art)
 	art._part("pipe-band",p,Vector3(r,h*.5,r),tint)
 
 static func _penny(art,p:Vector3,tint:String) -> void:
