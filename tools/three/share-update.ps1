@@ -14,11 +14,14 @@ $pointer = Join-Path $root 'current.txt'
 $api = 'https://api.github.com/repos/Maergoth/rro/releases?per_page=100'
 
 function Test-Install($path) {
-    if (!$path -or !(Test-Path -LiteralPath (Join-Path $path 'installed.ok'))) { return $false }
-    if ($kind -eq 'Client') {
-        return (Test-Path -LiteralPath (Join-Path $path 'godot.exe')) -and (Test-Path -LiteralPath (Join-Path $path 'game\project.godot'))
+    if (!$path -or ![IO.Directory]::Exists($path) -or
+        ([IO.File]::GetAttributes($path) -band [IO.FileAttributes]::ReparsePoint)) { return $false }
+    $required = if ($kind -eq 'Client') { @('godot.exe','game\project.godot') } else { @('node.exe','app\index.js') }
+    foreach ($name in $required + 'installed.ok') {
+        $file = Join-Path $path $name
+        if (![IO.File]::Exists($file) -or ([IO.File]::GetAttributes($file) -band [IO.FileAttributes]::ReparsePoint)) { return $false }
     }
-    return (Test-Path -LiteralPath (Join-Path $path 'node.exe')) -and (Test-Path -LiteralPath (Join-Path $path 'app\index.js'))
+    return $true
 }
 
 function Get-CachedInstall {
@@ -36,6 +39,12 @@ function Get-CachedInstall {
     return $null
 }
 
+function Get-InstallEntries([string]$path) {
+    foreach ($file in [IO.Directory]::EnumerateFileSystemEntries($path,'*','AllDirectories')) {
+        $file.Substring($path.Length + 1)
+    }
+}
+
 function Test-RetiredBuild([IO.DirectoryInfo]$candidate, [string]$active, [string[]]$running) {
     # The install location can be a user-selected, shared folder. Only the
     # launcher's own marked children may ever be removed.
@@ -47,29 +56,69 @@ function Test-RetiredBuild([IO.DirectoryInfo]$candidate, [string]$active, [strin
     foreach ($exe in $running) {
         if ($exe -and $exe.StartsWith($path+'\',[StringComparison]::OrdinalIgnoreCase)) { return $false }
     }
-    $allowed = if ($kind -eq 'Client') {
-        @('game','rtx-game','rtx-engine','godot.exe','client-launch.log','godot.windows.editor.x86_64.exe')
+    $directories = if ($kind -eq 'Client') {
+        @('game','rtx-game','rtx-engine')
     } else {
-        @('app','packages','node_modules','node.exe','package.json','config.json','run')
+        @('app','packages','node_modules','run','logs')
     }
-    $allowed += @('installed.ok','THIRD_PARTY_NOTICES.md')
+    $files = if ($kind -eq 'Client') {
+        @('godot.exe','client-launch.log','godot.windows.editor.x86_64.exe')
+    } else {
+        @('node.exe','package.json','config.json')
+    }
+    $directories += 'licenses'
+    $files += @('installed.ok','THIRD_PARTY_NOTICES.md','sbom.cdx.json')
+    # New markers list the files extracted from the verified archive. Older
+    # empty markers can only identify nested content shared by the new build.
+    $inventory = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($entry in [IO.File]::ReadLines((Join-Path $path 'installed.ok'))) { [void]$inventory.Add($entry) }
     $scan = New-Object 'System.Collections.Generic.Stack[IO.DirectoryInfo]'
     $scan.Push($candidate)
     while ($scan.Count) {
         $folder = $scan.Pop()
         foreach ($item in $folder.EnumerateFileSystemInfos()) {
-            if ($folder.FullName -eq $path -and $item.Name -notin $allowed) { return $false }
             if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
                 $item.Name -match '^(world|saves?|userdata|user_data|display\.cfg|settings\.json)$|\.(sqlite3?|db|sav)(-.+)?$') { return $false }
-            if ($item -is [IO.DirectoryInfo]) { $scan.Push($item) }
+            $directory = $item -is [IO.DirectoryInfo]
+            $relative = $item.FullName.Substring($path.Length + 1)
+            if ($folder.FullName -eq $path) {
+                if (($directory -and $item.Name -notin $directories) -or (!$directory -and $item.Name -notin $files)) { return $false }
+            } elseif ($relative -like 'logs\*') {
+                if ($directory -or $item.Name -notmatch '^server(\.log|-(hitches|capacity)\.jsonl(\.1)?)$') { return $false }
+            } elseif ($relative -like 'run\*') {
+                if ($directory -or $item.Name -notin @('rro-server.pid','rro-control.token')) { return $false }
+            } elseif (!$directory -and $relative -eq 'rtx-game\shared-assets.ready') {
+                continue
+            } else {
+                # The NVIDIA runtime hydrates a second copy of the shared assets.
+                $shared = $relative -replace '^rtx-game\\(assets|scripts|runtime3d)(\\|$)','game\$1$2'
+                if ($inventory.Count) {
+                    if (!$inventory.Contains($relative) -and !$inventory.Contains($shared)) { return $false }
+                } elseif (!(Test-Path -LiteralPath ([IO.Path]::Combine($active,$relative))) -and
+                    !(Test-Path -LiteralPath ([IO.Path]::Combine($active,$shared)))) { return $false }
+            }
+            if ($directory) { $scan.Push($item) }
         }
     }
     # Also catches an executable held open by a different Windows session.
-    foreach ($name in @('godot.exe','rtx-engine\godot.windows.editor.x86_64.exe','node.exe')) {
+    foreach ($name in @('godot.exe','godot.windows.editor.x86_64.exe','rtx-engine\godot.windows.editor.x86_64.exe','node.exe')) {
         $exe = Join-Path $path $name
         if ([IO.File]::Exists($exe)) { [IO.File]::Open($exe,'Open','ReadWrite','None').Dispose() }
     }
     return $true
+}
+
+function Save-RetiredLogs([IO.DirectoryInfo]$candidate) {
+    $logs = Join-Path $candidate.FullName 'logs'
+    if (![IO.Directory]::Exists($logs)) { return }
+    $history = [IO.Directory]::CreateDirectory((Join-Path $root 'log-history'))
+    if ($history.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Linked log history.' }
+    $archive = Join-Path $history.FullName $candidate.Name
+    if (Test-Path -LiteralPath $archive) { $archive += '-' + [Guid]::NewGuid().ToString('N') }
+    # A same-volume rename keeps the logs together even if interrupted. If
+    # moving fails, leave the entire build in place for the next startup.
+    [IO.Directory]::Move($logs,$archive)
+    Write-Host "Saved previous server logs in $archive."
 }
 
 function Confirm-Install($active) {
@@ -85,6 +134,7 @@ function Confirm-Install($active) {
                 if (!(Test-RetiredBuild $candidate $active $running)) { continue }
                 $target = (Resolve-Path -LiteralPath $candidate.FullName).ProviderPath
                 if ($target -ne $candidate.FullName -or [IO.Path]::GetDirectoryName($target) -ne $base.FullName -or $target -eq $active) { continue }
+                if ($kind -eq 'Server') { Save-RetiredLogs $candidate }
                 Remove-Item -LiteralPath $target -Recurse -Force -ErrorAction Stop
                 Write-Host "Retired previous $kind version $($candidate.Name)."
             } catch { Write-Warning "Skipping $($candidate.Name). Will retry on a later launch." }
@@ -110,6 +160,36 @@ function Get-LatestAsset {
     throw 'GitHub has no complete Windows playtest release.'
 }
 
+function Install-Package($asset,$digest,$path) {
+    # Extract into a private staging folder. Never adopt an unmarked or
+    # interrupted installation's files as part of a verified package.
+    if (Test-Path -LiteralPath $path) { throw "Unrecognized install folder: $path" }
+    $temporary = Join-Path $root ('.install-' + [Guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $temporary | Out-Null
+    try {
+        $zip = Join-Path $temporary 'download.zip'
+        Write-Host 'Downloading the latest Rush and Revenue Online build...'
+        Invoke-WebRequest -UseBasicParsing -Uri $asset.browser_download_url -OutFile $zip -TimeoutSec 1800
+        if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $digest) { throw 'Downloaded update failed its SHA-256 check.' }
+        Write-Host 'Installing update...'
+        & tar.exe -xf $zip -C $temporary
+        if ($LASTEXITCODE) { throw 'Could not extract the update.' }
+        Remove-Item -LiteralPath $zip
+        $entries = [string[]](Get-InstallEntries $temporary)
+        [IO.File]::WriteAllLines((Join-Path $temporary 'installed.ok'),$entries)
+        if (!(Test-Install $temporary)) { throw 'The update is missing required game files.' }
+        [IO.Directory]::Move($temporary,$path)
+    } finally {
+        if ([IO.Directory]::Exists($temporary)) {
+            $stage = Get-Item -LiteralPath $temporary
+            if ($stage.FullName -eq $temporary -and $stage.Parent.FullName -eq $root.TrimEnd('\') -and
+                !($stage.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                Remove-Item -LiteralPath $stage.FullName -Recurse -Force
+            }
+        }
+    }
+}
+
 function Install-Latest {
     $cached = Get-CachedInstall
     $script:previousBuild = $cached
@@ -126,17 +206,7 @@ function Install-Latest {
             $path = Join-Path $root $name
         }
         if (!(Test-Install $path)) {
-            New-Item -ItemType Directory -Force -Path $path | Out-Null
-            $zip = Join-Path $path 'download.zip'
-            Write-Host 'Downloading the latest Rush and Revenue Online build...'
-            Invoke-WebRequest -UseBasicParsing -Uri $asset.browser_download_url -OutFile $zip -TimeoutSec 1800
-            if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $digest) { throw 'Downloaded update failed its SHA-256 check.' }
-            Write-Host 'Installing update...'
-            & tar.exe -xf $zip -C $path
-            if ($LASTEXITCODE) { throw 'Could not extract the update.' }
-            Remove-Item -LiteralPath $zip
-            New-Item -ItemType File -Force -Path (Join-Path $path 'installed.ok') | Out-Null
-            if (!(Test-Install $path)) { throw 'The update is missing required game files.' }
+            Install-Package $asset $digest $path
         } else { Write-Host 'Already up to date.' }
         Set-Content -LiteralPath $pointer -Value $name -Encoding ASCII
         return $path
@@ -401,7 +471,10 @@ function Run-GameServer($build, $port) {
     # The child shares the console so closing its window also ends its session.
     # Ctrl+C is ordinary input, leaving copy behavior to Windows Terminal.
     $interactive = $env:RRO_GUI_LAUNCHER -ne '1' -and ![Console]::IsInputRedirected
+    # Keep the child handle even on early startup failure. Windows PowerShell
+    # can otherwise report a successful launch for a server that already died.
     $process = Start-Process -NoNewWindow -FilePath (Join-Path $build 'node.exe') -WorkingDirectory $build -ArgumentList '--no-warnings','app/index.js' -PassThru
+    $null = $process.Handle
     if ($interactive) { [Console]::TreatControlCAsInput = $true }
     $stopping = $false
     $ready = $false
@@ -411,7 +484,7 @@ function Run-GameServer($build, $port) {
             if ((Test-Path -LiteralPath $pidFile) -and (Get-Content -LiteralPath $pidFile -Raw).Trim() -eq [string]$process.Id) {
                 $ready = $true
                 Confirm-Install $build
-                if (!$interactive) { $process.WaitForExit(); break }
+                if (!$interactive) { break }
                 Write-Host 'World is running. Ctrl+C is available for copying. Press Ctrl+X to stop or close this window.'
             }
         }
@@ -424,7 +497,11 @@ function Run-GameServer($build, $port) {
         }
         Start-Sleep -Milliseconds 200
     }
-    return $process.ExitCode
+    $process.WaitForExit()
+    $code = $process.ExitCode
+    $process.Dispose()
+    if (!$ready -and !$code) { return 1 }
+    return $code
 }
 
 function Start-Server($build) {

@@ -40,6 +40,7 @@ namespace RushRevenueLauncher
         {
             if (args.Contains("--self-test"))
             {
+                if (args.Length == 2) PackageCredits.Verify(args[1]);
                 var metadata = new JavaScriptSerializer().Deserialize<Dictionary<string, string>>(Resource("metadata.json"));
 #if SERVER
                 var roster = new JavaScriptSerializer().Deserialize<Dictionary<string,object>>("{\"players\":[{\"id\":\"test\"}]}");
@@ -52,7 +53,7 @@ namespace RushRevenueLauncher
             Application.SetCompatibleTextRenderingDefault(false);
             if (args.Length == 2 && args[0] == "--render-preview")
             {
-                using (var form = CreateForm())
+                using (var form = CreateForm(true))
                 using (var image = new Bitmap(form.ClientSize.Width, form.ClientSize.Height))
                 {
                     var handle = form.Handle;
@@ -70,12 +71,12 @@ namespace RushRevenueLauncher
             return 0;
         }
 
-        static Form CreateForm()
+        static Form CreateForm(bool preview = false)
         {
 #if SERVER
             return new ServerForm();
 #else
-            return new LauncherForm();
+            return new LauncherForm(preview);
 #endif
         }
 
@@ -184,6 +185,7 @@ namespace RushRevenueLauncher
         readonly Button browse = new Button();
         readonly Button play = new Button();
         readonly Button openFolder = new Button();
+        readonly Button credits = new Button();
         readonly CheckBox desktopShortcut = new CheckBox();
         readonly Label status = new Label();
         readonly ProgressBar progress = new ProgressBar();
@@ -192,7 +194,7 @@ namespace RushRevenueLauncher
         readonly Color ink = Color.FromArgb(13, 29, 35);
         bool busy;
 
-        public LauncherForm()
+        public LauncherForm(bool preview = false)
         {
             Text = "Rush & Revenue Online";
             StartPosition = FormStartPosition.CenterScreen;
@@ -213,10 +215,18 @@ namespace RushRevenueLauncher
             installPath.BackColor = Color.FromArgb(27, 48, 55);
             installPath.ForeColor = ForeColor;
             installPath.BorderStyle = BorderStyle.FixedSingle;
-            installPath.Text = File.Exists(settings) ? File.ReadAllText(settings).Trim() : Program.DefaultGameDirectory;
+            installPath.Text = Program.DefaultGameDirectory;
+            if (!preview && File.Exists(settings)) {
+                try { installPath.Text = File.ReadAllText(settings).Trim(); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
             StyleButton(browse, "Browse…", 481, 149, 97, 31, false);
             browse.Click += Browse;
             StyleButton(openFolder, "Open folder", 32, 195, 120, 30, false);
+            StyleButton(credits, "Credits", 481, 195, 97, 30, false);
+            credits.Enabled = false;
+            credits.Click += (sender, e) => PackageCredits.Browse(this, installPath.Text);
             openFolder.Click += (sender, e) => { if (Directory.Exists(installPath.Text)) Process.Start("explorer.exe", "\"" + installPath.Text + "\""); };
             desktopShortcut.Text = "Create desktop shortcut";
             desktopShortcut.AutoSize = true;
@@ -231,7 +241,7 @@ namespace RushRevenueLauncher
             StyleButton(play, "Install & play", 430, 247, 148, 59, true);
             play.Enabled = false;
             play.Click += Play;
-            Controls.AddRange(new Control[] { header, subtitle, divider, location, installPath, browse, openFolder, desktopShortcut, status, progress, play });
+            Controls.AddRange(new Control[] { header, subtitle, divider, location, installPath, browse, openFolder, desktopShortcut, credits, status, progress, play });
             Shown += async (sender, e) => await CheckShell();
             installPath.TextChanged += (sender, e) => RefreshPlayLabel();
         }
@@ -255,6 +265,7 @@ namespace RushRevenueLauncher
             try { installed = File.Exists(Path.Combine(installPath.Text, "current.txt")) || Directory.Exists(Path.Combine(installPath.Text, "playtest-2026-12-18")); } catch { }
             play.Text = installed ? "Play" : "Install & play";
             openFolder.Enabled = Directory.Exists(installPath.Text);
+            credits.Enabled = installed && PackageCredits.Installed(installPath.Text) != null;
         }
 
         static void CreateShortcut(string shortcut, string executable)

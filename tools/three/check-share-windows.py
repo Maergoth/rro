@@ -1,4 +1,5 @@
 """Smoke-test the actual Windows release archives with a disposable world."""
+import argparse
 import json
 import os
 import socket
@@ -8,13 +9,21 @@ import time
 import urllib.request
 import zipfile
 from pathlib import Path
+from windows_notices import verify_notices
 
-RELEASE = Path(__file__).resolve().parents[2] / 'release/share-windows'
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--out', type=Path, default=Path(__file__).resolve().parents[2] / 'release/share-windows')
+parser.add_argument('--notices-only', action='store_true', help='Check software inventories and launcher credits only')
+args = parser.parse_args()
+RELEASE = args.out.resolve()
 
 
 def unpack(name, target):
     with zipfile.ZipFile(RELEASE / f'RRO-{name}-Windows.zip') as archive:
-        archive.extractall(target)
+        verify_notices(archive, name)
+        docs = [p for p in archive.namelist() if p.endswith(('.md', '.txt', '/LICENSE', 'sbom.cdx.json'))]
+        archive.extractall(target, members=docs if args.notices_only else None)
+    subprocess.run([str(RELEASE / f'RRO-{name}.exe'), '--self-test', str(target)], check=True, timeout=30)
 
 
 with tempfile.TemporaryDirectory(prefix='rro-windows-smoke-') as temporary:
@@ -22,6 +31,8 @@ with tempfile.TemporaryDirectory(prefix='rro-windows-smoke-') as temporary:
     client, server = root / 'client', root / 'server'
     unpack('Client', client)
     unpack('Server', server)
+    if args.notices_only:
+        raise SystemExit(0)
     with socket.socket() as reservation:
         reservation.bind(('127.0.0.1', 0))
         port = reservation.getsockname()[1]

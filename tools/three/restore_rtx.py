@@ -42,8 +42,8 @@ def present():
     return all((ENGINE / name).is_file() and digest(ENGINE / name) == expected for name, expected in FILES.items())
 
 
-def download(url, filename, expected):
-    path = CACHE / filename
+def download(url, filename, expected, cache=CACHE):
+    path = cache / filename
     if path.is_file() and digest(path) == expected:
         return path
     request = urllib.request.Request(url, headers={'User-Agent': 'RRO-Windows-Build'})

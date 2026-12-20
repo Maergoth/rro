@@ -1,6 +1,6 @@
 # Third-party notices
 
-This notice reflects the clean native V1 source line. The retired React/Vite prototype is under the unshipped `legacy/` audit tree and is not part of a generated V1 artifact.
+This file covers the source tree and its distribution targets. The Windows playtest [notice generator](tools/three/windows_notices.py) produces separate client and server notices. Each ZIP carries `THIRD_PARTY_NOTICES.md`, a CycloneDX 1.5 inventory named `sbom.cdx.json` and license texts. Open **Credits** in the installed launcher to view the documents. See [Windows package checks](docs/WINDOWS_RELEASES.md#package-credits-and-software-inventories).
 
 ## Runtime components
 
@@ -8,7 +8,9 @@ The Linux x64 game bundles Godot 4.4.1 and Node.js 24.14.0. Their license notice
 
 ### Godot Engine
 
-The Windows release additionally incorporates the NVIDIA Godot Vulkan fork at commit `49a825dc52c0f1892ff5ce5cdbbe7572c638d41a` and NVIDIA Streamline 2.10.0 production binaries for DLSS, Reflex and hardware ray queries. Their license and third-party notices are included under `rtx-engine` in the client package. NVIDIA, RTX and DLSS are marks of NVIDIA Corporation. The SDK components remain subject to their included licenses and are distributed as part of the R&R game client. This software contains source code provided by NVIDIA Corporation.
+The Windows playtest client includes Godot's compiled engine notices in `licenses/Godot.txt`. It also incorporates the [NVIDIA Godot Vulkan fork](https://github.com/NVIDIA-RTX/godot/tree/49a825dc52c0f1892ff5ce5cdbbe7572c638d41a) and [NVIDIA Streamline 2.10.0](https://github.com/NVIDIA-RTX/Streamline/releases/tag/v2.10.0) production binaries. Their license and third-party notices are included under `rtx-engine`. NVIDIA, RTX and DLSS are marks of NVIDIA Corporation. This software contains source code provided by NVIDIA Corporation.
+
+The Windows playtest ships the two Direct3D runtime DLLs included with the NVIDIA engine. The packager matches their hashes to [Direct3D 12 Agility SDK 1.618.5](https://www.nuget.org/packages/Microsoft.Direct3D.D3D12/1.618.5) and includes its terms in `licenses/Direct3D.txt`.
 
 The native game client is built with Godot Engine 4.4.1 or a compatible later 4.x release.
 
@@ -18,13 +20,13 @@ Godot Engine is available under the MIT License. Official source and full third-
 
 ### Node.js
 
-The standalone Windows server package bundles the Node.js 24.14.0 Windows x64 runtime. Node.js is copyright Node.js contributors and is available under the MIT License. Node.js also contains third-party components under their own compatible licenses.
+The Windows playtest workflow uses Node.js 24.14.0. Local playtest builds record the actual runtime version and ship the matching license bundle in `licenses/Node.txt`. Node.js is copyright Node.js contributors and is available under the MIT License. The bundle includes notices for embedded dependencies.
 
-Runtime provenance and the verified npm tarball digest are recorded in `runtime/RUNTIME_SOURCE.txt` inside the standalone server. The complete Node.js license bundle and source are available from <https://github.com/nodejs/node/tree/v24.14.0>.
+The separate version-tagged standalone server records runtime provenance and the verified npm tarball digest in `runtime/RUNTIME_SOURCE.txt`. The [Node.js 24.14.0 source](https://github.com/nodejs/node/tree/v24.14.0) includes the complete license bundle.
 
 ### ws 8.21.1
 
-The standalone server includes the `ws` WebSocket implementation under the MIT License.
+The server bundles [ws](https://github.com/websockets/ws/tree/8.21.1) and its MIT License in `node_modules/ws/LICENSE`.
 
 Copyright © 2011 Einar Otto Stangvik.  
 Copyright © 2013 Arnout Kazemier and contributors.  
@@ -44,14 +46,14 @@ Guest lines were synthesized locally with [Kokoro-82M v1.0](https://huggingface.
 
 ## Development-only components
 
-The GitHub source declares these tools; they are not embedded as game logic in the standalone server:
+The source tree uses the following development tools.
 
-- TypeScript 5.9.3 — Apache License 2.0, Microsoft Corporation;
-- `@gdscript-analyzer/core` 0.6.1 — MIT OR Apache-2.0, Yaniv Kalfa and contributors;
-- Node.js type declarations — MIT, DefinitelyTyped contributors;
+- TypeScript 5.9.3 — Apache License 2.0, Microsoft Corporation.
+- `@gdscript-analyzer/core` 0.6.1 — MIT OR Apache-2.0, Yaniv Kalfa and contributors.
+- Node.js type declarations — MIT, DefinitelyTyped contributors.
 - `@types/ws` — MIT, DefinitelyTyped contributors.
 
-CI uses third-party GitHub Actions and a Godot setup action under their respective repository licenses. A production publishing pipeline must generate a per-artifact SBOM and collect exact transitive license texts; this alpha notice is not a substitute for that release gate.
+CI uses third-party GitHub Actions and a Godot setup action under their respective repository licenses. The Windows playtest inventory covers bundled runtime files and content dependencies. Development tools and the separately installed Tailscale service are outside those ZIPs.
 
 ## MIT License
 

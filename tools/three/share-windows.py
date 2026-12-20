@@ -1,19 +1,25 @@
 """Package the current Windows client and dedicated server for a GitHub playtest release."""
+import argparse
 import hashlib
 import json
 import os
 import shutil
 import subprocess
-import sys
 import zipfile
 from pathlib import Path
 from restore_rtx import ENGINE as RTX_ENGINE, FILES as RTX_FILES, present as rtx_verified
+from windows_notices import add_notices
 
 ROOT = Path(__file__).resolve().parents[2]
-OUT = ROOT / 'release' / 'share-windows'
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('tag')
+parser.add_argument('--out', type=Path, default=ROOT / 'release/share-windows')
+parser.add_argument('--launchers-only', action='store_true')
+args = parser.parse_args()
+OUT = args.out.resolve()
 PROJECT = ROOT / 'apps/client-godot'
 RTX_PROJECT = ROOT / 'run/rtx-test/client'
-TAG = sys.argv[1]
+TAG = args.tag
 OUT.mkdir(parents=True, exist_ok=True)
 
 
@@ -61,15 +67,16 @@ def native_app(kind):
                     f'/win32icon:{ROOT / "tools/three/rro-mark.ico"}', f'/out:{app}',
                     f'/resource:{ROOT / "tools/three/share-bootstrap.ps1"},bootstrap.ps1',
                     f'/resource:{ROOT / "tools/three/share-update.ps1"},startup.ps1',
-                    f'/resource:{metadata},metadata.json', str(ROOT / 'tools/three/ClientLauncher.cs'), *server], check=True)
+                    f'/resource:{metadata},metadata.json', str(ROOT / 'tools/three/ClientLauncher.cs'),
+                    str(ROOT / 'tools/three/PackageCredits.cs'), *server], check=True)
     subprocess.run([str(app), '--self-test'], check=True, timeout=15)
 
 
-if '--launchers-only' in sys.argv:
+if args.launchers_only:
     for kind in ('Client', 'Server'):
         launcher(kind, OUT / f'RRO-{kind}-Windows.zip')
         native_app(kind)
-    sys.exit(0)
+    raise SystemExit(0)
 
 
 with zipfile.ZipFile(OUT / 'RRO-Client-Windows.zip', 'w', zipfile.ZIP_DEFLATED, compresslevel=2) as z:
@@ -80,7 +87,6 @@ with zipfile.ZipFile(OUT / 'RRO-Client-Windows.zip', 'w', zipfile.ZIP_DEFLATED, 
     z.write(PROJECT / '.godot/global_script_class_cache.cfg', 'game/.godot/global_script_class_cache.cfg')
     for name in ('main.tscn', 'project.godot'):
         z.write(PROJECT / name, 'game/' + name)
-    z.write(ROOT / 'THIRD_PARTY_NOTICES.md', 'THIRD_PARTY_NOTICES.md')
     if not rtx_verified():
         raise RuntimeError('The verified NVIDIA runtime is required for Windows client releases.')
     for name in RTX_FILES:
@@ -104,8 +110,9 @@ with zipfile.ZipFile(OUT / 'RRO-Server-Windows.zip', 'w', zipfile.ZIP_DEFLATED, 
     config = json.loads((ROOT / 'config/server.v1.json').read_text())
     config.update(host='0.0.0.0', database='../world/rro-v1.sqlite')
     z.writestr('config.json', json.dumps(config, indent=2))
-    z.write(ROOT / 'THIRD_PARTY_NOTICES.md', 'THIRD_PARTY_NOTICES.md')
 
 for kind in ('Client', 'Server'):
-    launcher(kind, OUT / f'RRO-{kind}-Windows.zip')
+    archive = OUT / f'RRO-{kind}-Windows.zip'
+    add_notices(archive, kind, TAG)
+    launcher(kind, archive)
     native_app(kind)

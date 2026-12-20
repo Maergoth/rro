@@ -27,7 +27,7 @@ namespace RushRevenueLauncher
         readonly ComboBox playerScope = new ComboBox();
         readonly TextBox playerSearch = new TextBox();
         readonly Label pageLabel = new Label();
-        readonly Button start, stop, restart, cancelRestart, announce, grant, skills, respawn, kick, ban, unban, previousPage, nextPage, search;
+        readonly Button start, stop, restart, cancelRestart, announce, grant, skills, respawn, kick, ban, unban, previousPage, nextPage, search, credits;
         readonly ServerPerformance performance = new ServerPerformance();
         readonly Timer timer = new Timer();
         readonly JavaScriptSerializer json = new JavaScriptSerializer();
@@ -48,7 +48,8 @@ namespace RushRevenueLauncher
             StartPosition = FormStartPosition.Manual;
             BackColor = Color.FromArgb(12, 29, 42); ForeColor = Color.WhiteSmoke;
             Font = new Font("Segoe UI", 10f);
-            var heading = LabelAt("RUSH & REVENUE  /  SERVER", 24, 17, 900, 38, 19, mint);
+            var heading = LabelAt("RUSH & REVENUE  /  SERVER", 24, 17, 820, 38, 19, mint);
+            credits = ButtonAt("Credits", 865, 17, 111, () => { PackageCredits.Browse(this, root); return Task.FromResult(0); });
             status = LabelAt("Checking server…", 24, 62, 930, 30, 13, Color.WhiteSmoke);
             start = ButtonAt("Start", 24, 100, 122, async () => await StartWorld());
             stop = ButtonAt("Stop", 156, 100, 122, async () => await StopWorld());
@@ -351,6 +352,7 @@ namespace RushRevenueLauncher
         }
         void UpdateActions()
         {
+            credits.Enabled = PackageCredits.Installed(root) != null;
             bool running = Running(Build()); start.Enabled = !busy && !restartPending && !running && !Starting; stop.Enabled = !busy && !restartPending && (running || Starting); restart.Enabled = !busy && !restartPending && running;
             cancelRestart.Enabled=!busy && restartPending && running;announce.Enabled=!busy && running;
             bool selected=!busy && running && players.SelectedItems.Count==1;

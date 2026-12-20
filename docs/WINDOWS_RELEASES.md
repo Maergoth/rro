@@ -23,9 +23,27 @@ Each EXE is a reusable downloader. On a new client choose an installation folder
 
 The [native shell](../tools/three/ClientLauncher.cs) checks for a newer shell when opened. The [bootstrap](../tools/three/share-bootstrap.ps1) checks startup code, then the [updater](../tools/three/share-update.ps1) selects the newest published pair with both ZIP digests. It verifies the downloaded package against the GitHub digest before extraction. Offline checks can fall back to cached code and an installed build. Players still need a reachable world to log in.
 
-`current.txt` identifies a marked installation under the selected root. The new client must reach the title menu or the server must publish the matching process ID before cleanup. If startup exits before confirmation, the updater restores the previous valid pointer when available. It leaves running builds, links, unrecognized top-level contents, saves and settings alone. A later successful launch retries eligible folders. Small launcher caches are separate from game builds.
+`current.txt` identifies a marked installation under the selected root. The new client must reach the title menu or the server must publish the matching process ID before cleanup. If startup exits before confirmation, the updater restores the previous valid pointer when available. A later successful launch retries eligible folders. Small launcher caches are separate from game builds.
 
-**Known issue in b825853.** The server creates a top-level `logs` folder that the [retirement check](../tools/three/share-update.ps1) does not recognize. Previously launched server builds can therefore remain on disk after a successful update. The [retention test](../tests/update-retention.test.mjs) covers simulated installs. Back up the persistent world independently of the build directories.
+**Change after b825853.** The December 20 release skipped any old build containing `logs/server.log`. The revised updater moves that directory to `log-history/<old build>` before retirement, including rotated performance reports. A repeat visit to the same build gets a distinct archive. A failed move keeps the old build in place. Keep private world backups separately.
+
+The updated installer extracts each download to a fresh directory and lists the packaged paths in `installed.ok` before renaming it into place. Cleanup skips running packages, linked directories, settings, saves and unfamiliar files at any depth. For older empty markers it checks nested paths against the active package. An old package with unrecognized content can remain for manual inspection. The updater never merges an unmarked folder into an installation.
+
+Run `node --test tests/update-retention*.test.mjs` on Windows after building the server. The [folder tests](../tests/update-retention.test.mjs) cover client and server protections. The [loopback test](../tests/update-retention-server.test.mjs) installs a disposable server, creates a character, stops cleanly, forces a startup failure and verifies the next update preserves the account, world and logs.
+
+### Package credits and software inventories
+
+In packages built with the updated [Windows packager](../tools/three/share-windows.py), choose **Credits** in either installed launcher. The overview links to component sources. The selector opens full license texts and the installed software inventory without an Internet connection.
+
+The [notice generator](../tools/three/windows_notices.py) writes `THIRD_PARTY_NOTICES.md` and `sbom.cdx.json` inside each ZIP before computing its release digest. The CycloneDX 1.5 inventory records the release tag, bundled components, versions where known, source or distribution links and SHA-256 file hashes. It covers runtime binaries, shipped dependencies, fonts and map data. The game’s original assets and development toolchain are outside this inventory.
+
+The build reads Godot credits headlessly from the actual engine. It uses the installed `ws` license and verifies its metadata against the lockfile. It checks the exact Node license, Direct3D SDK and database license against pinned digests. A Node version change requires a corresponding license digest. The [archive check](../tools/three/check-share-windows.py) rejects missing or altered files and uncovered binaries, then opens the credit documents in both launcher self-tests. For an isolated check, use the same output directory with both commands.
+
+```powershell
+$output = Join-Path $env:TEMP ("rro-check-" + [guid]::NewGuid())
+python tools/three/share-windows.py playtest-0-1 --out $output
+python tools/three/check-share-windows.py --notices-only --out $output
+```
 
 ### Graphics and world selection
 
@@ -45,7 +63,7 @@ The following sections apply to the separate `v<package version>` workflow and l
 | `RRO-Game-Client-<version>-windows-x64.zip` | Real Godot Windows Desktop export and graphical launcher | Runnable; produced only when the export exists |
 | `RRO-Godot-Client-Source-<version>.zip` | Godot project, assets, export preset, launcher source | Not runnable; intentionally emitted when no export exists |
 | `RRO-GitHub-Source-<version>.zip` | Dev-friendly server/client/data/tests/tools/docs/workflows | Source; excludes dependencies, builds, saves, release output, and V0 legacy |
-| `RRO-V2-AAA-Production-Plan-<version>.zip` | GDD, README, V1 gate, MoSCoW roadmap, Markdown/JSON backlog | Planning material |
+| `RRO-Alpha2-Plan-<version>.zip` | Design guide, README, V1 gate, Alpha 2 (0.2) roadmap and backlog | Planning material |
 | `SHA256SUMS.txt` | SHA-256 for each ZIP | Integrity metadata |
 | `release-manifest.json` | Protocol, clean-break flag, size, hash, kind, and runnable truth | Machine-readable release inventory |
 
@@ -93,7 +111,7 @@ The standalone server bundles `node.exe` from `node-win-x64@24.14.0`. The packag
 
 `runtime\RUNTIME_SOURCE.txt` in the artifact records the package, version, and digest. The `ws` production module is copied beside the compiled server. No system Node installation or `npm install` is required for players.
 
-The production readiness plan still calls for a generated SBOM, complete per-artifact license texts/source offers, antivirus scanning, provenance attestation and code signing.
+The [Windows playtest inventories](#package-credits-and-software-inventories) cover the two playtest packages. The version-tagged archives have separate checks. Antivirus scanning, provenance attestation and code signing remain release concerns.
 
 ## Graphical launch path
 
@@ -110,7 +128,7 @@ Game package:
 - In a source-client archive, it can open a locally installed Godot editor; otherwise it explains that a native export is required.
 - **Server Setup** detects a co-located development controller or directs the player to the separate server folder. It does not pretend a server control exists in the client ZIP.
 
-The version-tagged V1 tools retain HTA/VBS. The V2 backlog tracks signing, accessibility, uninstallation, repair, crash reporting and service ownership.
+The version-tagged V1 tools retain HTA/VBS. The Windows playtest uses native launcher applications. [Current install and recovery checks](ALPHA_BACKLOG.md) cover those launchers. Store certification and a new distribution platform are outside Alpha 2.
 
 ## Player acceptance on Windows
 
