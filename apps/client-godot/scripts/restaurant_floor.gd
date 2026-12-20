@@ -401,9 +401,6 @@ func _gui_input(event: InputEvent) -> void:
 			build_action_requested.emit("move", {"id": dragging_object.get("id", ""), "x": drag_preview_cell.x, "y": drag_preview_cell.y, "rotation": build_rotation})
 			dragging_object = {}
 		queue_redraw(); accept_event(); return
-	if event is InputEventKey and event.pressed and event.physical_keycode == KEY_R:
-		build_rotation = (build_rotation + 90) % 360
-		queue_redraw(); accept_event(); return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		var cell := screen_to_grid(event.position)
 		if not inside_grid(cell): return
@@ -580,5 +577,5 @@ func draw_incident(incident: Dictionary) -> void:
 func draw_hud() -> void:
 	draw_rect(Rect2(16, 16, 226, 54), Color("0c1518", .9), true)
 	draw_string(ThemeDB.fallback_font, Vector2(30, 40), "BUILD MODE", HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color("efbc54"))
-	var hint := "Left drag/place • drag objects • right-click/R rotate"
+	var hint := "Left drag/place • drag objects • right-click to rotate"
 	draw_string(ThemeDB.fallback_font, Vector2(30, 59), hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("9aabaa"))

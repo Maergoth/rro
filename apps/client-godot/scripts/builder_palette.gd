@@ -27,6 +27,8 @@ var group_buttons: Dictionary={}
 var summary:=Label.new()
 var limits:Label
 var perspective:Button
+var turn_left:Button
+var turn_right:Button
 var site
 var choices: Array=[]
 var selected: Dictionary={}
@@ -105,6 +107,15 @@ func _ready() -> void:
 	cards.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	cards.add_theme_constant_override("separation",6)
 	scroll.add_child(cards)
+	var turns:=HBoxContainer.new()
+	add_child(turns)
+	turn_left=UI.button(turns,Rect2(),"Turn −90°",site.rotate_held.bind(-1),15)
+	turn_right=UI.button(turns,Rect2(),"Turn +90°",site.rotate_held.bind(1),15)
+	for button in [turn_left,turn_right]:
+		button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		button.custom_minimum_size.y=36
+	turns.hide()
+	site.holding_piece.connect(func(active:bool):turns.visible=active and site.iso.eye_view)
 	var tools:=HBoxContainer.new()
 	add_child(tools)
 	perspective=UI.button(tools,Rect2(),"First person   ·   V",site.toggle_view,15)

@@ -7,6 +7,7 @@ var art:=preload("res://scripts/home_furniture.gd").new()
 var stairs:=preload("res://scripts/home_stairs.gd").new()
 var spiral:MeshInstance3D
 var stair_target:AABB
+var built_steps:=Rect2i()
 var current_level:=-1
 var live_address:=false
 var motion:=preload("res://scripts/local_walk.gd").new()
@@ -18,6 +19,7 @@ var ray_lights:Array[Light3D]=[]
 # Two atlas slots for a bulb, one for a window or a ceiling spot.
 const SHADOW_SLOTS:=[0,2,4,8]
 const SHADOW_ATLAS:=[0,1024,2048,4096]
+const SHADOW_REACH:=[0.,7.,10.,14.]
 const LAMP_HOUSING:=1<<16
 var shadow_lights:Array[Light3D]=[]
 var shadow_focus:=Vector3.INF
@@ -274,6 +276,11 @@ func refresh() -> void:
 		current_level=draft.level
 		scenery.position.y=-WALL_HEIGHT*current_level
 	var shell:=draft.plan.merged({"objects":[]},true)
+	# The shared room cache hashes cells and walls. Moving only the stairs
+	# also changes the lower ceiling, upper slab and spiral hit volume.
+	if built_steps!=draft.steps:
+		built_steps=draft.steps
+		map_hash=-1
 	if draft.level:
 		shell.cells=shell.cells.filter(func(cell):return not draft.steps.has_point(Vector2i(cell.x,cell.y)))
 	var previous:=map_hash
@@ -370,7 +377,7 @@ func place_lights(layout:Dictionary) -> void:
 	for x in grid.x:
 		for y in grid.y:
 			var tile:=Vector2i((x+.5)*layout.width/grid.x,(y+.5)*layout.height/grid.y)
-			if not switches.circuits.has(tile):continue
+			if draft.steps.has_point(tile) or not switches.circuits.has(tile):continue
 			points.append(tile)
 			missed.erase(switches.circuits.get(tile))
 	var regular:=points.size()
@@ -378,7 +385,7 @@ func place_lights(layout:Dictionary) -> void:
 		var candidates:={}
 		for tile:Vector2i in switches.circuits:
 			var finish:String=switches.circuits[tile]
-			if not missed.has(finish):continue
+			if draft.steps.has_point(tile) or not missed.has(finish):continue
 			if not candidates.has(finish):candidates[finish]=[]
 			candidates[finish].append(tile)
 		for tiles:Array in candidates.values():
@@ -419,21 +426,37 @@ func _configure_fixtures() -> void:
 		if renderer:renderer.strokes.set_shader_parameter("rim_gain",1.)
 	else:rebound()
 
-# Select direct shadows independently of the optional ray compositor. Aim a
-# metre ahead so a nearby worktop gets priority over the space behind us.
+# Rank the lit part of a room. A window can be several metres behind the
+# stairs it lights. Stepping back from the stairs mustn't cost it its map.
+func _pool(light:Light3D) -> Vector3:
+	var source:=light.global_position
+	if light is SpotLight3D:
+		var axis:Vector3=-light.global_basis.z.normalized()
+		# Stop at worktop height or the end of a short fixture's beam.
+		return source+axis*clampf((source.y-.45)/maxf(.01,-axis.y),0.,light.spot_range*.83)
+	return source
+
 func _update_shadows(force:=false) -> void:
-	var target:Vector3=lens.position-lens.basis.z
+	var eye:Vector3=lens.global_position
+	var gaze:Vector3=-lens.global_basis.z
+	var target:Vector3=eye+gaze
 	if not force and (not shadow_slots or shadow_focus.distance_squared_to(target)<.04):return
 	shadow_focus=target
 	var selected:Array[Light3D]=[]
 	var scores:Array[float]=[]
 	if shadow_slots:
+		var reach:float=SHADOW_REACH[int(Video.values.get("shadows",2))]
 		for light in ray_lights:
-			var d:=light.global_position.distance_squared_to(target)
-			if d>30.25 or light.light_energy<=0.:continue
-			# Prefer the current lights near a tie. A dim window behind a
-			# blind shouldn't displace a ceiling fixture above the player.
-			var score:=(d+.25)*(.85 if shadow_lights.has(light) else 1.)/minf(light.light_energy,1.)
+			if not light.visible or light.light_energy<=0.:continue
+			var offset:Vector3=_pool(light)-eye
+			var distance:float=offset.length()
+			if distance>=reach:continue
+			# Keep close work surfaces, then prefer shadows ahead of the
+			# camera. Retain the incumbent when two fixtures nearly tie.
+			var facing:=gaze.dot(offset)/maxf(.01,distance)
+			if distance>5.5 and facing<.42:continue
+			var weight:=lerpf(1.,.18,smoothstep(-.2,.84,facing))
+			var score:float=(offset.length_squared()+.25)*weight*(.8 if shadow_lights.has(light) else 1.)/minf(light.light_energy,1.)
 			var slot:=scores.bsearch(score)
 			if slot>=shadow_slots:continue
 			scores.insert(slot,score)
@@ -447,6 +470,8 @@ func _update_shadows(force:=false) -> void:
 			var cost:=2 if selected[i] is OmniLight3D else 1
 			if cost>remaining:selected.remove_at(i)
 			else:
+				var d:=_pool(selected[i]).distance_to(eye)
+				selected[i].shadow_opacity=1.-smoothstep(reach*.8,reach,d)
 				remaining-=cost
 				i+=1
 	# Replace maps in the same frame, leaving retained maps untouched.
@@ -605,6 +630,16 @@ func stair_distance(origin:Vector3,ray:Vector3) -> float:
 	if not draft.steps.has_area():return INF
 	var hit:Variant=stair_target.intersects_ray(origin,ray)
 	return origin.distance_to(hit) if hit!=null else INF
+
+func points_at_stairs(pixel:Vector2) -> bool:
+	if not draft.steps.has_area() or eye_view:return false
+	var uv:=pixel*Vector2(viewport_3d.size)/size.max(Vector2.ONE)
+	return stair_distance(lens.project_ray_origin(uv),lens.project_ray_normal(uv))<INF
+
+func preview_stairs(at:Vector2i,paint:Material=null) -> void:
+	if not is_instance_valid(spiral):return
+	spiral.position=Vector3(at.x+1,0,at.y+1)*.5
+	spiral.material_overlay=paint
 
 func pick(pixel:Vector2) -> Dictionary:
 	var uv:=pixel*Vector2(viewport_3d.size)/size.max(Vector2.ONE)

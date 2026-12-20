@@ -10,15 +10,18 @@ import {interior} from "./collection-interior.js";
 import {ApiError} from "./types.js";
 import {homeSurfaces as surfaces,homeWallStyles as styles,floorFinishes,wallFinishes} from "./finishes.js";
 
-// Residential rates are per half-metre tile / edge. A building lot supplies
-// the footprint. Finishing its bare cells pays for the structure by area.
+// A residential shell is paid for at purchase. Use the material price
+// ranking from the shared palette, with five residential finish tiers.
+function tilePrice(costCents:number){
+  return 100*Math.max(1,Math.min(5,Math.round(costCents/2000)));
+}
 export const construction={
-  floors:{...Object.fromEntries(floorFinishes.filter(s=>surfaces.has(s.id)).map(s=>[s.id,s.costCents])),
-    "oak-plank":3800,"walnut-plank":5200,"white-hex":2900,"slate-tile":4500,"terrazzo":4800,"pattern-cement":3200} as Record<string,number>,
+  floors:{...Object.fromEntries(floorFinishes.filter(s=>surfaces.has(s.id)).map(s=>[s.id,tilePrice(s.costCents)])),
+    "oak-plank":200,"walnut-plank":300,"white-hex":100,"slate-tile":200,"terrazzo":300,"pattern-cement":200} as Record<string,number>,
   walls:{...Object.fromEntries(wallFinishes.map(s=>[s.id,s.costCents])),
     "painted-plaster":3000,"exposed-brick":4600,"oak-panel":5200,"subway-tile":4200} as Record<string,number>,
   openings:{solid:0,door:6500,window:8800} as Record<string,number>,
-  framingCents:1800
+  framingCents:0 // Older builders also read this field when quoting bare cells.
 };
 
 type Stat="stamina"|"dexterity"|"intellect"|"charisma"|"luck";
@@ -95,6 +98,12 @@ export const furnishings=[
   series("appliance",appliance),series("interior",interior),
   series("arcade",arcade),series("bathroom",bathroom),series("tub",tub));
 export const furnitureById=new Map(furnishings.map(def=>[def.id,def]));
+export function saleValue(definitionId:string){
+  const def=furnitureById.get(definitionId);
+  if(!def)throw new ApiError(409,"That piece is no longer available.");
+  if(def.rewardOnly)throw new ApiError(403,"Legendary shift rewards stay with the character who earned them.");
+  return Math.floor(def.priceCents/2);
+}
 export type OwnedItem={id:string;definitionId:string};
 type Placement=OwnedItem & {x:number;y:number;rotation:number};
 type Switch={x:number;y:number;edge:string};
@@ -339,9 +348,9 @@ function partitions(raw:unknown,prior:FloorPlan,renting:boolean,upper:boolean,st
     for(let dy=0;dy<stairs.height;dy++)for(let dx=0;dx<stairs.width;dx++){
       const index=(stairs.y+dy)*width+stairs.x+dx;
       valid(!(dx&&cuts.has(2*(index-1))||dy&&cuts.has(2*(index-width)+1)),"Keep walls out of the stairwell.");
+      valid(!doors.has(index),"Keep doors away from the stairs and landing.");
       if(dy===stairs.height-1)doors.add(index);
       else{
-        valid(!doors.has(index),"Keep doors away from the stairs.");
         steps.add(index);
       }
     }
@@ -382,34 +391,54 @@ function checkAccess(width:number,height:number,entrance:number,walls:Wall[],doo
   };
   const empty=reachable();
   for(let n=0;n<width*height;n++)valid(empty[center(n)],"Add a door to each enclosed room.");
-  for(const i of steps)pieces.push({x:i%width,y:Math.floor(i/width),w:1,h:1,carpet:false});
+  // A staircase across a narrow passage can split an otherwise open room.
+  // Check the structure separately so furniture may still sit against a wall.
+  if(steps.size){
+    for(const i of steps){
+      const n=center(i);
+      for(const row of [n-stride,n,n+stride])blocked.fill(1,row-1,row+2);
+    }
+    const standing=reachable();
+    for(let i=0;i<width*height;i++)valid(steps.has(i)||standing[center(i)],"Keep a path around the stairs.");
+  }
   for(const {x,y,w,h,carpet} of pieces)if(!carpet)
     for(let iy=y*2;iy<=(y+h)*2;iy++)blocked.fill(1,iy*stride+x*2,iy*stride+(x+w)*2+1);
   const open=reachable();
   valid([...doors].every(n=>open[center(n)]),"Leave a path from the front door to each room.");
 }
 
-export function prepareHome(spec:Footprint,prior:HomeLayout,inventory:OwnedItem[],renting:boolean,input:unknown){
+export function prepareHome(spec:Footprint,prior:HomeLayout,inventory:OwnedItem[],renting:boolean,input:unknown,saleIds:unknown=[]){
   const {width,height}=spec;
   const raw=record(input);
   const floors=homeFloors(prior);
-  // Existing one-storey homes keep their custom walls and furniture. Only
-  // the server's purchased layout controls the number and location of levels.
-  const stairs=prior.stairs;
+  // One shared stair descriptor cuts both floors. Only its position changes.
+  let stairs=prior.stairs;
   if(raw.stairs!==undefined){
     const proposed=record(raw.stairs);
-    valid(stairs&&proposed.x===stairs.x&&proposed.y===stairs.y&&proposed.width===stairs.width&&proposed.height===stairs.height,
-      "The staircase cannot be moved.");
+    valid(stairs&&floors.length>1&&proposed.width===stairs.width&&proposed.height===stairs.height,
+      "Keep the original number and size of staircases.");
+    const {x,y}=at(proposed,width-stairs.width+1,height-stairs.height+1);
+    valid(!renting||x===stairs.x&&y===stairs.y,"The staircase cannot be moved without ownership.");
+    stairs={...stairs,x,y};
   }
   const upper=raw.upperFloors===undefined?prior.upperFloors??[]:raw.upperFloors;
   valid(Array.isArray(upper)&&upper.length===floors.length-1,"Keep all the floors of this home.");
   const owned=new Map([...inventory,...floors.flatMap(f=>f.objects)].map(o=>[o.id,o.definitionId]));
+  valid(Array.isArray(saleIds)&&saleIds.length<=storageLimit,"Choose owned furniture to sell.");
+  let saleCents=0;
+  for(const id of saleIds){
+    const definition=typeof id==="string"&&owned.get(id);
+    valid(definition,"Choose each owned piece for sale only once.");
+    saleCents+=saleValue(definition);
+    // A sold ID cannot also be placed on either floor or returned to storage.
+    owned.delete(id);
+  }
   const used=new Set<string>(),counts=new Map<string,number>(),bonuses:Record<string,number>={};
   let cost=0,constructionCents=0;
   const [ground,...upperFloors]=floors.map((before,index)=>prepareFloor(before,index?record(upper[index-1]):raw,index>0));
   valid(owned.size+used.size<=storageLimit,"Sell a stored piece before buying more furniture.");
   const layout:HomeLayout=stairs?{...ground!,stairs,upperFloors}:ground!;
-  return {layout,cost:cost+constructionCents,constructionCents,bonuses,storage:Array.from(owned,([id,definitionId])=>({id,definitionId}))};
+  return {layout,cost:cost+constructionCents,constructionCents,saleCents,bonuses,storage:Array.from(owned,([id,definitionId])=>({id,definitionId}))};
 
   function prepareFloor(before:FloorPlan,raw:Record<string,unknown>,upstairs:boolean):FloorPlan{
     if(upstairs)valid(raw.upperFloors===undefined&&raw.stairs===undefined,"Choose an existing floor.");
@@ -423,7 +452,7 @@ export function prepareHome(spec:Footprint,prior:HomeLayout,inventory:OwnedItem[
       const old=before.cells[index]!;
       valid(unfinished===undefined || (unfinished===true&&old.unfinished&&surfaceId===old.surfaceId),"Invalid unfinished floor.");
       if(old.surfaceId!==surfaceId||old.unfinished!==unfinished)
-        constructionCents+=construction.floors[surfaceId]!+(old.unfinished?construction.framingCents:0);
+        constructionCents+=construction.floors[surfaceId]!;
       cells[index]={x,y,surfaceId,walkable:true,roomTag:"home",...(unfinished?{unfinished:true}:{})};
     }
     const {walls,doors,cuts,entrance,steps,wallCost}=partitions(raw.walls,before,renting,upstairs,stairs);

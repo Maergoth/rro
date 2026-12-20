@@ -25,7 +25,7 @@ var action:Label
 var cursor:Control
 var compass:Control
 var hint:Label
-var skip:Label
+var look_command:Label
 var map_open:=false
 var sheet:Control
 var card:Control
@@ -88,7 +88,7 @@ func setup(host,data:Dictionary) -> void:
 	var commands:=panel(card,Rect2(1240,30,330,54),INK,27)
 	map_command=UI.text(commands,Rect2(13,1,118,51),"M   Map",18,MINT,750,CENTER)
 	UI.block(commands,Rect2(131,14,1,25),ROAD)
-	skip=UI.text(commands,Rect2(133,1,181,51),"",18,PAPER,710,CENTER)
+	look_command=UI.text(commands,Rect2(133,1,181,51),"",18,PAPER,710,CENTER)
 	var beacon:=panel(card,Rect2(30,635,236,235),INK,24)
 	radar=Control.new()
 	radar.mouse_filter=MOUSE_FILTER_IGNORE
@@ -154,7 +154,7 @@ func refresh(delta:float) -> void:
 	var target:Dictionary=view.destination
 	header.text=str(target.name) if target else region
 	caption.text=meters(p.distance_to(view.door(target)))+"    ·    "+region if target else "Free ride" if view.bicycle else "Free drive" if view.car else "On foot"
-	skip.text="R   Find a ride" if not view.driving and view.in_crew else "Space   Skip trip" if view.can_skip() else "Mouse   Look"
+	look_command.text="R   Find a ride" if not view.driving and view.in_crew else "Mouse   Look"
 	map_command.text="M   Map"
 	var in_car:bool=view.driving and not view.bicycle
 	if in_car and target and not view.cockpit.cabin_view.has_gps():
@@ -172,6 +172,7 @@ func refresh(delta:float) -> void:
 	elif view.automatic:action.text="Automatic    ·    F    Take control"
 	elif view.driving and view.garage:action.text="G    Park in garage"
 	elif view.driving:action.text=""
+	elif view.angling and view.angling.prompt():action.text="E    "+view.angling.prompt()
 	elif view.reading_distance:action.text="E    Read paper   ·   Jobs and shopping"
 	elif view.nearby.get("seeking",false):action.text="E    Ask about jobs at "+str(view.nearby.name)
 	elif view.nearby.get("mine",false) and view.nearby.kind=="home":
@@ -189,7 +190,7 @@ func refresh(delta:float) -> void:
 	# Leave the rider's hands, handlebars and instruments clear.
 	hint.get_parent().position.y=30 if view.driving else 813
 	action.position=Vector2(30,124) if in_car else Vector2(543,96 if view.driving else 742)
-	hint.text="WASD   Ride     ·     Shift   Sprint     ·     E   Dismount" if view.driving else "WASD   Walk      ·      Shift   Run      ·      E   Interact"
+	hint.text="WASD   Ride     ·     Shift   Sprint     ·     E   Dismount" if view.driving else "WASD   Walk     ·     Shift   Run     ·     E   Interact     ·     T   Tackle"
 	if view.automatic:hint.text="Mouse   Look around       ·       F   Take control"
 	elif view.destination:hint.text+="      ·      F   Auto"
 	if view.driving and not view.automatic and absf(view.speed)<.25:hint.text+="      ·      V   Destinations"
@@ -199,7 +200,7 @@ func refresh(delta:float) -> void:
 		if absf(view.speed)<.25:hint.text+="     ·     V   Destinations"
 	if view.dealer:view.dealer.update_hud(self)
 	if view.ride and view.ride.peer:
-		skip.text="Mouse   Look"
+		look_command.text="Mouse   Look"
 		if view.ride.rider:
 			caption.text="Riding with "+view.ride.peer
 			map_command.text="M   Map"
@@ -306,7 +307,7 @@ func refresh_stops() -> void:
 		if not passenger():add_stop(stop_list,{},"Clear route","Explore freely")
 		stops.push_front(view.destination)
 	for place in stops:
-		var kind:String={"pin":"Street","home":"Home","dealer":"Dealership"}.get(place.kind,"Restaurant")
+		var kind:String={"pin":"Street","home":"Home","dealer":"Dealership","fishing":"Fishing"}.get(place.kind,"Restaurant")
 		add_stop(stop_list,place,place.name,place.get("address",kind)+"   ·   "+meters(at.distance_to(view.door(place))))
 	if not stops:UI.text(stop_list,Rect2(0,0,421,52),"No accessible stops nearby",19,PAPER,640)
 
@@ -321,7 +322,7 @@ func add_stop(list:VBoxContainer,place:Dictionary,title:String,detail:String) ->
 	btn.custom_minimum_size=Vector2(420,78)
 	var active:bool=view.destination==place
 	UI.skin(btn,Color("13635e") if active else BLUE,MINT if active else ROAD,Color("246580"),16)
-	var symbol:String={"home":"home","dealer":"car","pin":"earth"}.get(place.get("kind",""),"server" if place else "left")
+	var symbol:String={"home":"home","dealer":"car","pin":"earth","fishing":"earth"}.get(place.get("kind",""),"server" if place else "left")
 	UI.mark(btn,symbol,18,23,31,LIME if active else PAPER)
 	var name_label:=UI.text(btn,Rect2(67,6,334,36),title,20,PAPER,740)
 	name_label.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -534,13 +535,14 @@ func sketch(canvas:Control,full:bool) -> void:
 		if not place.get("accessible",false):
 			if not full or scale_px>1.:canvas.draw_circle(pt,3.,Color("8b9ca1"),true,-1.,true)
 			continue
-		var group:=MINT if place.kind=="home" else LIME if place.kind=="dealer" else GOLD
+		var group:=MINT if place.kind=="home" else LIME if place.kind=="dealer" else Color("61daff") if place.kind=="fishing" else GOLD
 		canvas.draw_circle(pt,8. if full else 7.,INK,true,-1.,true)
 		canvas.draw_circle(pt,6. if full else 5.,group,true,-1.,true)
 		if full:
 			if active_pin==place:canvas.draw_circle(pt,12.,INK,false,2.,true)
-			if place.get("mine") or place.kind=="dealer":named.push_front(place)
+			if place.get("mine") or place.kind in ["dealer","fishing"]:named.push_front(place)
 			else:named.append(place)
+	if view.angling:view.angling.mark_map(canvas,base,scale_px)
 	if view.car and not view.driving:
 		var spot:Vector2=base+view.point(view.parking)*scale_px
 		canvas.draw_rect(Rect2(spot-Vector2(6,6),Vector2(12,12)),INK)

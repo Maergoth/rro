@@ -32,7 +32,8 @@ func refresh(places:Array) -> bool:
 
 func resolve_cells(places:Array) -> bool:
 	var lots:={}
-	for place in places:lots[Vector2i((Vector2(place.x,place.z)/BLOCK).floor())]=true
+	for place in places:
+		lots[Vector2i((Vector2(place.x,place.z)/BLOCK).floor())]=place.get("kind")=="fishing"
 	if mask and lots==protected:return false
 	protected=lots
 	graph=null
@@ -50,6 +51,7 @@ func install() -> void:
 	else:mask=ImageTexture.create_from_image(image)
 
 func at(k:Vector2i) -> String:
+	if protected.get(k,false):return "W"
 	if k.x<0 or k.y<0 or k.x>=cells.x or k.y>=cells.y or k.y>=rows.size() or k.x>=rows[k.y].length():return "."
 	var code:String=rows[k.y][k.x]
 	if code!="A" and protected.has(k):return "."

@@ -195,18 +195,26 @@ func _pinball() -> void:
 	_playfield()
 
 func _playfield() -> void:
+	const Pin=preload("res://scripts/parlor_pinball.gd")
 	box(Vector3(0,.962,0),.817,.012,1.304,"144455")
 	box(Vector3(.335,.979,.184),.016,.021,.873,MINT)
 	for i in 3:
-		var p:=Vector3(-.026+.142*(i-1),.997,.014 if i==1 else -.178)
-		disk(p,.083,.055,[MINT,"ffcb61","ff6d6e"][i])
+		var color:String=[MINT,"ffcb61","ff6d6e"][i]
+		var p:=Vector3(-.026+.00156*(Pin.LIGHTS[i].x-612.),.997,.014+.00204*(Pin.LIGHTS[i].y-311.))
+		disk(p,.083,.055,color)
 		disk(p+Vector3.UP*.03,.065,.009,DARK)
 		letters(p+Vector3.UP*.037,"BAY"[i],.071,IVORY,false,-PI*.5)
+		for x in Pin.BANK_X:
+			var tab:=Vector3(-.026+(x-612.)*.00156,.98,.014+(Pin.BANK_Y[i]-311.)*.00204)
+			box(tab,.037,.024,.083,DARK)
+			box(tab+Vector3.UP*.015,.03,.012,.072,color)
+			letters(tab+Vector3.UP*.023,str(i+1),.028,DARK,false,-PI*.5)
 		for side in [-1.,1.]:
 			var x:float=side*(.107+i*.041)
 			box(Vector3(x,.97,.23-.039*i),.04,.003,.011,"5ca5ab",Vector3(0,side*.43,0))
 	letters(Vector3(-.023,.97,.226),"+300",.043,MINT,false,-PI*.5)
 	for side in [-1.,1.]:
+		box(Vector3(-.026+side*.07,.981,-.348),.012,.027,.068,BRASS)
 		box(Vector3(side*.132,.996,.479),.212,.036,.048,BRASS,Vector3(0,side*.39,0))
 		box(Vector3(side*.285,.987,.351),.165,.026,.029,PINK,Vector3(0,side*.66,0))
 	_part("ball",Vector3(.378,.993,.506),Vector3.ONE*.026,"d3fbff")

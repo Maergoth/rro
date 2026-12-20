@@ -28,6 +28,8 @@ var waiting:=false
 var departed:=false
 var last_point:=Vector2.INF
 var last_report:=0.
+var last_on_foot:=false
+signal position_reported
 
 func setup(owner_trip) -> void:
 	trip=owner_trip
@@ -60,6 +62,16 @@ func _process(dt:float) -> void:
 		if now-float(g.heard)>QUIET_AFTER:remove(id)
 		else:advance(g,dt,now)
 
+## A player can reach a counter or bank in less than a presence interval.
+## Finish an in-flight report before moving the next one forward.
+func confirm_walk() -> void:
+	if waiting:await position_reported
+	if departed or not is_instance_valid(street) or street.driving:return
+	if last_on_foot and last_point.is_equal_approx(street.position_2d) and Time.get_ticks_msec()*.001-last_report<INTERVAL:return
+	clock=INTERVAL
+	report()
+	if waiting:await position_reported
+
 func report() -> void:
 	var now:=Time.get_ticks_msec()*.001
 	# Perimeter lanes run past the district edge; the server serves only the inside.
@@ -78,6 +90,7 @@ func report() -> void:
 	if mode=="foot" and velocity.length()>.4:heading=-Vector2.UP.angle_to(velocity)
 	# A passenger sits in the driver's car, so they watch without appearing.
 	var passenger:bool=street.ride!=null and street.ride.rider
+	last_on_foot=mode=="foot" and not passenger
 	waiting=true
 	var payload:={"action":"presence","regionId":trip.region,
 		"x":point.x,"z":point.y,"yaw":heading,"vx":velocity.x,"vz":velocity.y,"mode":mode,
@@ -87,11 +100,17 @@ func report() -> void:
 	if street.position_2d!=point:
 		payload.laneX=street.position_2d.x
 		payload.laneZ=street.position_2d.y
+	if street.angling:
+		if mode=="foot" and not passenger and street.angling.at_pier():payload.quay=true
+		else:street.angling.sync_chests([])
 	trip.game.api.request_json(PATH,HTTPClient.METHOD_POST,payload,received,true)
 
 func received(ok:bool,data:Dictionary,_code:int) -> void:
 	waiting=false
+	if not ok:last_on_foot=false
+	position_reported.emit()
 	if departed or not ok or not is_instance_valid(street):return
+	if street.angling:street.angling.sync_chests(data.get("chests",[]))
 	if street.ride and street.ride.has_method("notice") and not street.ride.token:street.ride.notice(data.get("ride",{}))
 	if data.has("keys"):
 		var homes:Array=street.places.filter(func(p):return p.kind=="home" and not p.mine and p.accessible).map(func(p):return p.id)

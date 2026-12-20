@@ -4,6 +4,7 @@ import { generatePlots } from "./plots.js";
 import { characterAttributes, roleFit } from "./attributes.js";
 import { depart } from "./parking.js";
 import {commute} from "./commute.js";
+import {fishing,nearbyChests} from "./fishing.js";
 import {sharedRide,rideNotice,withdrawRide} from "./shared-ride.js";
 import {leaveStreet,streetPresence,returnLocation} from "./street-presence.js";
 import {exterior} from "./exterior.js";
@@ -300,12 +301,15 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
         const body=await readBody(req);
         return send(res,200,exterior(db,account.characterId,body.kind,body.id,body));
       }
+      if(method==="POST" && url.pathname==="/v1/fishing")
+        return send(res,200,fishing(db,account.characterId,sessionId,await readBody(req,4096)));
       if(method==="POST" && url.pathname==="/v1/commute"){
         const body=await readBody(req);
         if(body.action==="ride")return send(res,200,sharedRide(db,account.characterId,sessionId,body));
         if(body.action==="presence"){
           const presence=streetPresence(db,account.characterId,body,Date.now(),sessionId);
-          return send(res,200,{...presence,ride:body.seat===true&&!body.leave?rideNotice(db,account.characterId,sessionId):undefined});
+          const chests=body.quay===true&&!body.leave?nearbyChests(db,account.characterId,Date.now()):undefined;
+          return send(res,200,{...presence,chests,ride:body.seat===true&&!body.leave?rideNotice(db,account.characterId,sessionId):undefined});
         }
         return send(res,200,commute(db,account.characterId,body));
       }

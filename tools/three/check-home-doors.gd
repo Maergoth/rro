@@ -73,8 +73,8 @@ func check_street(shell:Dictionary,facing:int,drive:String) -> void:
 	check(doors.size()==5,"All door frames on street")
 	var north:Transform2D=doors[KEYS[0]]
 	check(b.position_2d.distance_to(north.origin+north.y*.46)<.001 and is_equal_approx(b.pitch,-.23),"Early exit preserves the rear threshold")
-	var ratio:=Street.Block.Facade.parcel_scale(shell.width,shell.doors)
-	var anchor:=Street.point(home)+Vector2(Street.Block.door_offset(home),facing*2.67)
+	var ratio:=Street.Block.Facade.parcel_scale(shell.width,shell.height)
+	var anchor:=Street.point(home)+Vector2(Street.Block.door_offset(home),facing*Street.Block.Facade.FRONT)
 	var front:=Vector2(floorf(shell.width*.5)+.5,shell.height)
 	for key:Vector2i in doors:
 		var frame:Transform2D=doors[key]

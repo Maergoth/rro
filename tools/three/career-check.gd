@@ -792,7 +792,7 @@ func run() -> void:
 	assert(game.career_view.team_room.duty_buttons.is_empty() and not game.career_view.team_room.ready_button)
 	game.career_view.team_room.open_button.pressed.emit()
 	if not await check(func():return is_instance_valid(game.travel.street),"crew commute"):return
-	preload("board-trip.gd").skip(game.travel)
+	await preload("board-trip.gd").drive(game.travel)
 	if not await check(func():return is_instance_valid(game.career_view) and is_instance_valid(game.career_view.team_room) and is_instance_valid(game.career_view.team_room.ready_button),"ready check"):return
 	var crew_room=game.career_view.team_room
 	if not await check(func():return not crew_room.wage_loading,"crew wages"):return

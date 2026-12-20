@@ -62,8 +62,20 @@ export function homeSnapshot(plan:HomeLayout,inside:boolean) {
   return {width,height,levels,...(doors.some(edge=>edge.length)?{doors}:{})};
 }
 
-type Snapshot=ReturnType<typeof homeSnapshot>;
-type Cached={version:number;outside?:Snapshot;inside?:Snapshot};
+// Keep the address directory small. The same nearby blocks that have a
+// facade get the actual yard, with runs of identical paving sent once.
+function streetYard(raw:string){
+  const {cells,...design}=JSON.parse(raw) as {cells:{x:number,y:number,surfaceId:string}[],objects:unknown[]};
+  const paving:[number,number,number,string][]=[];
+  for(const {x,y,surfaceId} of cells.sort((a,b)=>a.y-b.y||a.x-b.x)){
+    const last=paving.at(-1);
+    if(last&&last[1]===y&&last[0]+last[2]===x&&last[3]===surfaceId)last[2]++;
+    else paving.push([x,y,1,surfaceId]);
+  }
+  return {...design,paving};
+}
+type Snapshot=ReturnType<typeof homeSnapshot>&{exterior?:ReturnType<typeof streetYard>};
+type Cached={version:number;outside?:Snapshot;inside?:Snapshot;garden?:number;exterior?:ReturnType<typeof streetYard>};
 const caches=new WeakMap<Database,Map<string,Cached>>();
 
 // Project at most the same neighbourhood as the returned street chunks.
@@ -75,13 +87,15 @@ export function nearbyFrontages(db:Database,region:string,visitor:string,now:num
   const result:Record<string,Snapshot>={};
   const cx=Math.floor(Math.min(center.x,width-1)/chunkSize),cz=Math.floor(Math.min(center.z,depth-1)/chunkSize);
   const columns=width/20,span=chunkSize/20;
-  const sites=db.prepare(`SELECT s.site_id, s.lot, h.version, s.character_id=? OR a.visitor_id IS NOT NULL AS allowed
+  const sites=db.prepare(`SELECT s.site_id, s.lot, h.version, f.version AS garden, s.character_id=? OR a.visitor_id IS NOT NULL AS allowed
     FROM residential_sites s JOIN player_housing h ON h.character_id=s.character_id
+    LEFT JOIN property_exteriors f ON f.home_id=s.site_id
     LEFT JOIN home_access a ON a.owner_id=s.character_id AND a.visitor_id=? AND (a.invite_until IS NULL OR a.invite_until>?)
     WHERE s.region_id=? AND s.lot BETWEEN ? AND ? AND (s.lot % ?) BETWEEN ? AND ?`).all(visitor,visitor,now,region,
       (cz-1)*span*columns,(cz+2)*span*columns-1,columns,(cx-1)*span,(cx+2)*span-1);
   const read=db.prepare(`SELECT h.layout_json,h.tenure FROM residential_sites s
     JOIN player_housing h ON h.character_id=s.character_id WHERE s.site_id=?`);
+  const garden=db.prepare("SELECT design FROM property_exteriors WHERE home_id=?");
   for(const row of sites){
     const p=location(Number(row.lot));
     if(Math.abs(Math.floor(p.x/chunkSize)-cx)>1||Math.abs(Math.floor(p.z/chunkSize)-cz)>1)continue;
@@ -97,7 +111,11 @@ export function nearbyFrontages(db:Database,region:string,visitor:string,now:num
       const home=read.get(site)!;
       cached[access]=homeSnapshot(readHomePlan(String(home.layout_json),home.tenure),!!row.allowed);
     }
-    result[site]=cached[access]!;
+    if(row.garden&&cached.garden!==row.garden){
+      cached.garden=Number(row.garden);
+      cached.exterior=streetYard(String(garden.get(site)!.design));
+    }
+    result[site]=row.garden?{...cached[access]!,exterior:cached.exterior!}:cached[access]!;
   }
   return result;
 }

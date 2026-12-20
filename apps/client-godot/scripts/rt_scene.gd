@@ -275,6 +275,16 @@ func reposition() -> Dictionary:
 		if model.global_transform!=_tables[model].pose:return _with_tables()
 	return {}
 
+func blinds(lowered:Dictionary) -> Dictionary:
+	# One plane per covered bay in the moving door buffer. Zero triangles
+	# clears the last blind without rebuilding the fixed house geometry.
+	var out:=Batch.new()
+	for bay:Vector2i in lowered:
+		var along:=Vector3.RIGHT if bay.x%2 else Vector3.BACK
+		out.plane(Vector3(bay.x*.25,1.565,bay.y*.25),along*.25,Vector3.UP*.715,
+			Color(Color("dac59c").srgb_to_linear(),0.))
+	return out.data()
+
 func doors(view) -> Dictionary:
 	var out:=Batch.new()
 	# Read the actual moving leaf transforms. No closed panel remains in

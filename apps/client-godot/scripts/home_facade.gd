@@ -5,15 +5,13 @@ extends RefCounted
 const Contents=preload("res://scripts/window_furniture.gd")
 const Finishes=preload("res://scripts/finish_catalog.gd")
 const STOREY:=2.65
-# On a 40 m block a house shares half the frontage with its neighbour.
-# Put the bay next to the centre line, leaving the cross-street walk clear.
-const DOOR:=1.28
-const BAY:=7.98
-const DRIVE:=BAY-DOOR
-const HALF_SPAN:=4.78
-# Keep the same parcel edges when swapping the drive to the cross-street
-# side. These are offsets from the lot address, not from the front door.
-const OUTER_BAY:=DOOR-HALF_SPAN+1.71
+# One 14 m square starts behind the six-metre public strip on each side
+# of the street. Measured from the front-left corner, the porch is at
+# (5.5, 6) and the bay at (11.5, 9). The opposite layout mirrors both.
+const LOT:=14
+const FRONT:=-2.
+const DRIVE:=6.
+const HALF_SPAN:=3.6
 const CREAM:=Color("fff3d7")
 const INK:=Color("273843")
 const BRASS:=Color("dda554")
@@ -42,21 +40,12 @@ static func frontage_direction(place:Dictionary) -> float:
 
 static func entry_offset(place:Dictionary) -> float:
 	var inward:=1. if fposmod(place.x,40.)<20. else -1.
-	return inward*(DOOR if frontage_direction(place)==inward else OUTER_BAY+DRIVE)
+	return inward*3.-frontage_direction(place)*1.5
 
-static func parcel_scale(tiles:int,doors:Array=[]) -> float:
-	# The centre tile of even plans is a quarter metre off the centreline.
-	# Most homes fit at 1:1. Keep the same proportions on larger estates,
-	# including glazed openings, furniture, storeys and the roof pitch.
-	# A side entrance needs a walkable passage even after moving the garage.
-	var passage:bool=doors and (doors[1] or doors[3])
-	var span:=DRIVE-1.55-.86 if passage else HALF_SPAN
-	return minf(1.,span/(floorf(tiles*.5)*.5+.25))
-
-static func yard_x(tile:float,street:bool) -> float:
-	if tile<6.:return 6.+(tile-6.)*(.8 if street else 1.)
-	if tile<9.:return 6.+(tile-6.)*(DRIVE-1.71)/3.
-	return 6.+DRIVE+(tile-10.5)*1.14
+static func parcel_scale(tiles:int,rows:int) -> float:
+	# Apply one uniform projection to the structure and its contents only.
+	# Keep a passage for side and rear exits even on a deep custom build.
+	return minf(1.,minf(HALF_SPAN/(floorf(tiles*.5)*.5+.25),6.75/(rows*.5)))
 
 func build(artist,plan:Dictionary,paint:Color,roof:String,tiles:Color) -> void:
 	kit=artist
@@ -68,7 +57,7 @@ func build(artist,plan:Dictionary,paint:Color,roof:String,tiles:Color) -> void:
 	height=STOREY*plan.levels.size()+.12
 	entry=floorf(plan.width*.5)*.5+.25
 	var doors:Array=plan.get("doors",[])
-	var ratio:=parcel_scale(plan.width,doors)
+	var ratio:=parcel_scale(plan.width,plan.height)
 	var direction:float=-1. if kit.address.get("flipPlan",false) else 1.
 	var frame:=Transform3D(Basis.from_scale(Vector3(direction,1.,1.)*ratio),Vector3(6.-direction*entry*ratio,.055,-depth*ratio))
 	var left:=minf(frame.origin.x,(frame*(Vector3.RIGHT*width)).x)

@@ -39,8 +39,10 @@ static func cell(place:Dictionary) -> Vector2i:
 # A places refresh can arrive ahead of its chunks after a move. Suppress
 # old scenery anywhere on the new parcel, including the rear and side.
 static func occupies(lot:Dictionary,place:Dictionary) -> bool:
+	if lot.get("kind") in ["dealer","fishing"]:return true
 	match lot.get("parcelShape","single"):
 		"block":return true
+		"corner":return lot.x==place.x or lot.z==place.z
 		"wide":return lot.z==place.z
 		"deep":return lot.x==place.x
 	return lot.x==place.x and lot.z==place.z
@@ -54,7 +56,12 @@ static func partition(data:Dictionary,places:Array) -> Dictionary:
 	for place in places:
 		var k:=cell(place)
 		if not real.has(k):real[k]=[]
-		real[k].append(place.merged({"snapshot":facades[place.id]}) if facades.has(place.id) else place)
+		if facades.has(place.id):
+			var shell:Dictionary=facades[place.id]
+			var entry:Dictionary=place.merged({"snapshot":shell})
+			if shell.has("exterior"):entry.exterior=shell.exterior
+			real[k].append(entry)
+		else:real[k].append(place)
 	for chunk in data.chunks:
 		var start:=Vector2i(int(chunk.x),int(chunk.z))*CHUNK_BLOCKS
 		for x in CHUNK_BLOCKS:

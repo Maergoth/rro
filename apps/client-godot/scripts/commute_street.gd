@@ -16,6 +16,8 @@ var has_phone:=false
 var job_search:=false
 const Dealer=preload("res://scripts/car_dealer.gd")
 var dealer:Dealer
+var angling
+var dealerships:Array=[]
 var ride
 var in_crew:=false
 var character_style:Dictionary
@@ -41,7 +43,6 @@ var region:String
 var extent:Vector2
 var places:Array
 var destination:Dictionary
-var chosen_id:=""
 var owns_cursor:=false
 var free_roam:bool
 var automatic:=false
@@ -109,15 +110,23 @@ static func point(place:Dictionary) -> Vector2:
 
 static func door(place:Dictionary) -> Vector2:
 	if place.get("kind")=="pin":return point(place)
-	return point(place)+Vector2(Block.door_offset(place),4.87*float(place.facing))
+	if place.get("kind")=="fishing":return point(place)+Vector2(0.,-3.5)
+	var step:float=Block.Facade.FRONT+1.8 if place.has("residential") else 4.87
+	return point(place)+Vector2(Block.door_offset(place),step*float(place.facing))
 
 static func garage_slot(place:Dictionary,saved:=false) -> Dictionary:
 	# The server stores the original five-metre address marker. Recover
 	# the centre of the rendered bay from the lot, never from an old pose.
 	var x:float=float(place.x)+(5. if fposmod(place.x,BLOCK)<20. else -5.)
+	var z:=float(place.z)
 	if place.has("residential") and not saved:
 		x=place.x+Block.door_offset(place)+Block.Facade.frontage_direction(place)*Block.Facade.DRIVE
-	return {"x":x,"z":place.z,"yaw":PI if place.facing>0 else 0.,"kind":"garage","placeId":place.id}
+		z+=(Block.Facade.FRONT-3.)*float(place.facing)
+	return {"x":x,"z":z,"yaw":PI if place.facing>0 else 0.,"kind":"garage","placeId":place.id}
+
+static func garage_to_road(p:Vector2,angle:float) -> float:
+	var road:=roundf(p.y/BLOCK)*BLOCK
+	return (road-p.y)*forward(angle).y
 
 func garage_position(slot:Dictionary,saved:=false) -> Dictionary:
 	if slot.get("kind")=="garage":
@@ -142,7 +151,7 @@ func refresh_addresses(data:Dictionary) -> void:
 	if parking.get("kind")!="garage" or available.call(parking.placeId):return
 	# A move invalidates garage parking. Keep the old street and place
 	# the vehicle at its curb rather than inside the new lot's walls.
-	var curb:=point(parking)+forward(parking.yaw)*7.
+	var curb:=point(parking)+forward(parking.yaw)*(garage_to_road(point(parking),parking.yaw)-CURB)
 	parking=street_slot(curb,-PI*.5)
 	park_model(parking)
 	if in_garage:
@@ -159,11 +168,28 @@ func request_places() -> void:
 # markers and door prompts without rebuilding the loaded street.
 func update_places(list:Array) -> void:
 	places=list
+	index_dealers()
 	roads.refresh(places)
 	if destination.get("kind")=="home" and not places.any(func(place):return place.id==destination.get("id") and place.accessible):
 		set_destination({})
 	nearest()
 	if hud.map_open and is_instance_valid(hud.chart):hud.refresh_stops()
+
+func index_dealers() -> void:
+	dealerships=places.filter(func(place):return place.kind=="dealer")
+	if dealerships and not dealer:dealer=Dealer.new(self,dealerships.front(),garage_request.emit)
+	nearest_dealer()
+
+func nearest_dealer() -> void:
+	if not dealer or dealerships.is_empty():return
+	var best:Dictionary=dealerships[0]
+	var distance:=INF
+	for shop:Dictionary in dealerships:
+		var gap:=position_2d.distance_squared_to(point(shop)+Vector2(0,10))
+		if gap<distance:
+			best=shop
+			distance=gap
+	dealer.select_shop(best)
 
 static func forward(angle:float) -> Vector2:
 	return Vector2.UP.rotated(-angle)
@@ -276,14 +302,11 @@ func setup_site(data:Dictionary,indoors:bool) -> void:
 		roads.install()
 	else:roads.setup(region,extent,places)
 	in_crew=data.get("inCrew",false)
-	for place in places:
-		if place.kind=="dealer":
-			dealer=Dealer.new(self,place,garage_request.emit)
-			break
 	destination=data.get("destination",{})
 	free_roam=destination.is_empty()
 	var origin:Dictionary=data.origin
 	position_2d=door(origin)
+	index_dealers()
 	yaw=PI if origin.facing>0 else 0.
 	parking=garage_position(data.get("parking",{}))
 	var frame:=Screen.new()
@@ -533,8 +556,9 @@ func park_model(slot:Dictionary) -> void:
 func align_district(offset:Transform3D) -> void:
 	district.transform=offset
 	for surface in [paint,asphalt]:surface.set_shader_parameter("to_street",offset.affine_inverse())
-	if dealer and dealer.lot():
-		batches[dealer.block]._paint.set_shader_parameter("to_street",offset.affine_inverse())
+	for shop:Dictionary in dealerships:
+		var key:=Preparation.cell(shop)
+		if batches.has(key):batches[key]._paint.set_shader_parameter("to_street",offset.affine_inverse())
 
 static func apply_front_snapshot(lots:Array,lot:Dictionary,snapshot:Dictionary) -> void:
 	if snapshot:
@@ -562,6 +586,7 @@ func update_chunks(data:Dictionary,prepared:Preparation=null) -> void:
 	var started:=Time.get_ticks_usec()
 	if data.has("places") and not prepared:
 		places=data.places
+		index_dealers()
 		roads.refresh(places)
 	var center:=Vector2i((position_2d.clamp(Vector2.ZERO,extent-Vector2.ONE*.01)/CHUNK).floor())
 	var blocks:=prepared.blocks if prepared else Preparation.partition(data,places)
@@ -593,6 +618,7 @@ func stream() -> void:
 func refresh_ring() -> void:
 	var started:=Time.get_ticks_usec()
 	last_block=Vector2i((position_2d/BLOCK).floor())
+	nearest_dealer()
 	for key:Vector2i in batches.keys():
 		if (key-last_block).length_squared()>20 or not map_blocks.has(key):
 			batches[key].free()
@@ -761,6 +787,9 @@ func interact() -> void:
 			if ride and ride.peer:ride.control("door0",1)
 		return
 	if dealer and dealer.interact():return
+	if not driving and angling and angling.prompt():
+		angling.open_box()
+		return
 	if reading_distance and not driving:
 		directory_requested.emit("paper")
 		return
@@ -848,7 +877,7 @@ func leave_garage() -> void:
 	if in_garage:
 		in_garage=false
 		# Leave the drive nose-first before giving steering control back.
-		var street:=position_2d+forward(yaw)*7.65
+		var street:=position_2d+forward(yaw)*(garage_to_road(position_2d,yaw)-2.35)
 		var heading:=-PI*.5 if destination.is_empty() or destination.x>=position_2d.x else PI*.5
 		animate_slot({"kind":"street","x":street.x,"z":street.y,"yaw":heading},false)
 
@@ -861,7 +890,6 @@ func start_auto(initial:=false) -> void:
 		return
 	automatic=true
 	if not driving and car:board()
-	if driving:chosen_id=destination.get("id","")
 	if not arrival:plan_route()
 
 func plan_route() -> void:
@@ -884,11 +912,38 @@ func finish_route() -> void:
 	else:arrive()
 
 func arrive() -> void:
+	if not destination:return
+	if destination.get("kind")=="fishing":
+		var shop:=int(destination.pier)==0
+		yaw=-Vector2.UP.angle_to(point(destination)-position_2d)
+		pitch=-.1
+		set_destination({})
+		free_roam=true
+		nearest()
+		update_camera()
+		hud.tell("Walk up to the shop counter and press E" if shop else "Walk to the water and press E to fish")
+		return
 	if destination.get("kind")=="pin":
 		set_destination({})
 		hud.tell("Reached your pin")
 		return
+	if destination.get("kind")=="home":
+		arrive_outside(destination)
+		return
 	send_enter(destination)
+
+# Parking and a visit are separate decisions. Keep the real dismount
+# position and point toward the house. Only an interaction at an accessible
+# door may start a visit or consume a one-time invitation.
+func arrive_outside(home:Dictionary) -> void:
+	set_destination({})
+	free_roam=true
+	var entrance:=point(home)+Vector2(Block.door_offset(home),Block.Facade.FRONT*float(home.facing))
+	yaw=-Vector2.UP.angle_to(entrance-position_2d)
+	pitch=-.1
+	nearest()
+	update_camera()
+	hud.tell("Arrived   ·   Walk to a door and press E to enter")
 
 func park(slot:Dictionary,complete:=false) -> void:
 	if dealer and dealer.seated:return
@@ -982,7 +1037,6 @@ func finish_exit() -> bool:
 	return true
 
 func disembark() -> void:
-	chosen_id=""
 	if ride and ride.token:ride.stop()
 	if doors_open():cockpit.cabin_view.latch()
 	camera_cut()
@@ -1046,10 +1100,11 @@ func nearest() -> void:
 	if dealer and dealer.seated:return
 	var best:=2.05
 	for place in places:
-		if dealer and dealer.first_visit and (place.kind!="dealer" or not dealer.offers):continue
+		if dealer and dealer.first_visit and (place.id!=dealer.shop.id or not dealer.offers):continue
+		if place.kind=="fishing":continue
 		if place.kind=="home" and place.get("mine",false) and driving:
 			var bay:=garage_slot(place)
-			if (point(bay)+forward(bay.yaw)*8.45).distance_to(position_2d)<4.36:garage=bay
+			if (point(bay)+forward(bay.yaw)*(garage_to_road(point(bay),bay.yaw)-1.55)).distance_to(position_2d)<4.36:garage=bay
 		var ask:bool=job_search and place.kind=="restaurant" and not place.mine and not place.roleId
 		if driving or not (ask or place.get("accessible",false)):continue
 		if place.kind=="home" and place.has("residential"):
@@ -1080,41 +1135,9 @@ func send_enter(place:Dictionary,key:=Vector2i(-1,-1)) -> void:
 
 func set_destination(place:Dictionary) -> void:
 	destination=place
-	chosen_id=place.get("id","") if driving else ""
 	if automatic and not arrival:
 		if destination:plan_route()
 		else:manual()
-
-func can_skip() -> bool:
-	return driving and not chosen_id.is_empty() and destination.get("id","")==chosen_id \
-		and destination.get("kind")!="pin" and not (frozen or choosing or boarding_deadline or (dealer and dealer.seated))
-
-func skip() -> void:
-	if not can_skip():return
-	if ride and ride.peer:
-		hud.tell("Finish the shared ride before skipping")
-		return
-	if not arrival and not safe_departure():return
-	if hud.map_open:hud.close_map()
-	if arrival:
-		arrival.custom_step(2.)
-		if not can_skip():return
-	chosen_id=""
-	var end:=point(destination)+Vector2(0.,(10.-CURB)*float(destination.facing))
-	manual()
-	parking_before=parking
-	parking=street_slot(end,yaw)
-	park_model(parking)
-	parked.emit(parking)
-	position_2d=door(destination)
-	driving=false
-	speed=0.
-	yaw=PI if destination.facing>0 else 0.
-	pitch=-.14
-	orbit=0.
-	stream()
-	update_camera()
-	arrive()
 
 func resume_trip(message:String) -> void:
 	frozen=false
@@ -1141,9 +1164,10 @@ func _process(delta:float) -> void:
 		finish_exit()
 		return
 	var riding:bool=ride!=null and ride.rider
-	if (frozen or not focused and not automatic and not arrival) and not riding:return
+	if frozen and not riding:return
 	prepare_driver()
 	stream()
+	if angling and angling.visible:return
 	if ride and ride.rider:
 		ride.follow(delta)
 		return
@@ -1154,7 +1178,12 @@ func _process(delta:float) -> void:
 		if driving and not bicycle:cockpit.cabin_view.update(self,delta)
 		return
 	if not automatic:
-		if not focused or editing_text():return
+		if not focused:
+			# Gauges and moving doors keep up without accepting input.
+			if driving:update_camera(delta)
+			hud.refresh(delta)
+			return
+		if editing_text():return
 		if Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED and not preload("res://scripts/pointer_capture.gd").simulated(self):return
 	var input:=Vector2.ZERO if automatic else Input.get_vector("move_left","move_right","move_up","move_down")
 	var remaining:=minf(.75 if automatic else .12,delta)
@@ -1183,7 +1212,7 @@ func editing_text() -> bool:
 	return active is TextEdit or active is LineEdit
 
 func capture() -> void:
-	if focused and not frozen and not choosing and not hud.map_open and is_visible_in_tree():
+	if focused and not frozen and not choosing and not hud.map_open and is_visible_in_tree() and not (angling and angling.visible):
 		owns_cursor=preload("res://scripts/pointer_capture.gd").capture(self)
 
 func release() -> void:
@@ -1195,6 +1224,11 @@ func release() -> void:
 func _notification(what:int) -> void:
 	if what==NOTIFICATION_APPLICATION_FOCUS_OUT:
 		focused=false
+		if driving and not automatic and not arrival and not (ride and ride.rider):
+			# Detach manual controls without leaving the car rolling or
+			# resuming at the last throttle position on focus return.
+			speed=0.
+			steering=0.
 		cancel_boarding()
 		release()
 	if what==NOTIFICATION_APPLICATION_FOCUS_IN:
@@ -1225,6 +1259,7 @@ func _input(event:InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if frozen or pending_exit or choosing or not focused or not is_visible_in_tree() or editing_text():return
+	if angling and angling.visible:return
 	if event is InputEventMouseMotion and not hud.map_open:
 		if Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED:return
 		turn_view(event.relative)
@@ -1253,10 +1288,11 @@ func _input(event:InputEvent) -> void:
 			return
 		if hud.map_open:
 			if event.keycode in [KEY_ESCAPE,KEY_M]:hud.close_map()
-			elif event.keycode==KEY_SPACE:skip()
 			else:return
 		else:
 			match event.keycode:
+				KEY_T:
+					if angling and not driving and not arrival:angling.open_box(false)
 				KEY_P:
 					if not has_phone or automatic or arrival or absf(speed)>.1 or (dealer and dealer.seated):return
 					directory_requested.emit("phone")
@@ -1264,7 +1300,6 @@ func _input(event:InputEvent) -> void:
 					frozen=true
 					release()
 					back.emit()
-				KEY_SPACE:skip()
 				KEY_V:
 					if driving and not automatic and not arrival and absf(speed)<.25 and not (dealer and dealer.seated) and safe_departure():
 						boarded.emit()

@@ -2,6 +2,7 @@ import {creatorPatch,tailoring} from "./creator.js";
 import {STARTER_SKILL_POINTS} from "./database.js";
 import {requireStartingCar} from "./starting-car.js";
 import {itemMonthlyCents} from "./ratings.js";
+import {workCharm} from "./fishing-gear.js";
 import {ApiError, type Database} from "./types.js";
 import {characterHardship} from "./hardship.js";
 
@@ -205,6 +206,8 @@ export function changeStyle(db:Database,id:string,body:Record<string,unknown>):v
 export function styleRatings(db:Database,id:string){
   const result:Record<string,number>={};
   if(characterHardship(db,id).styleDisabled)return result;
+  const charm=workCharm(db,id);
+  if(charm)result[charm.stat]=charm.value;
   const rows=db.prepare(`SELECT i.item_id,i.slot,c.creator_json FROM style_items i
     JOIN characters c ON c.id=i.character_id WHERE i.character_id=?`).all(id);
   const look=rows[0]?.creator_json ? JSON.parse(String(rows[0].creator_json)) : {};

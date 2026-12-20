@@ -41,6 +41,82 @@ function fixture(t,file=":memory:"){
   return {db,host,guest,visit,grant,act};
 }
 
+test("confirmed builder sales settle once with the final layout and preserve unselected storage",t=>{
+  const {db,host,guest,visit,grant,act}=fixture(t);
+  const before=housing(db,host.id),{layout}=before.home;
+  const chair=layout.objects[0],price=before.furniture.find(f=>f.id===chair.definitionId).priceCents;
+  const refund=Math.floor(price/2),empty={...layout,objects:[]};
+  const award={id:"piece-reward",definitionId:before.furniture.find(f=>f.rewardOnly).id};
+  db.prepare("UPDATE player_housing SET storage_json=? WHERE character_id=?").run(JSON.stringify([award]),host.id);
+  const sale={layout:empty,saleIds:[chair.id],expectedSaleCents:refund,expectedCents:refund};
+  const initial=housing(db,host.id);
+  for(const patch of [
+    {saleIds:[chair.id,chair.id]},{saleIds:["new-unpaid"]},{saleIds:[guest.id]},{saleIds:{}},{layout},
+    {expectedSaleCents:refund+1},{expectedCents:undefined},{expectedCents:refund+1}
+  ])assert.throws(()=>act("save",{...sale,...patch}));
+  assert.throws(()=>act("save",{...sale,saleIds:[award.id]}),/Legendary/);
+  assert.deepEqual(housing(db,host.id),initial);
+  grant("key",true);
+  const guestRoom=visit(guest,"enter");
+  assert.throws(()=>visit(guest,"save",{...sale,visitId:guestRoom.visitId,version:initial.version}),{status:403});
+  const room=visit(host,"enter");
+  const sold=visit(host,"save",{...sale,visitId:room.visitId,version:room.version}).data;
+  assert.equal(sold.cashCents,initial.cashCents+refund);
+  assert.deepEqual(sold.home.layout.objects,[]);
+  assert.deepEqual(sold.inventory,[award]);
+  assert.deepEqual(sold.bonuses,{});
+  assert.throws(()=>act("save",{...sale,version:room.version}),{status:409});
+  assert.throws(()=>act("save",sale),/owned piece/);
+  assert.throws(()=>act("sell-item",{itemId:chair.id}),{status:409});
+  assert.equal(housing(db,host.id).cashCents,sold.cashCents);
+  const bought=act("save",{layout:{...empty,objects:[{...chair,id:"new-replacement"}]}});
+  const replacement=bought.home.layout.objects[0];
+  const exchanged=act("save",{...sale,saleIds:[replacement.id],expectedCents:refund-price,
+    layout:{...empty,objects:[{...chair,id:"new-exchange"}]}});
+  assert.equal(exchanged.cashCents,bought.cashCents+refund-price);
+  assert.notEqual(exchanged.home.layout.objects[0].id,replacement.id);
+  assert.deepEqual(exchanged.inventory,[award]);
+});
+
+test("owner stairs update both floors and sync to visitors after validation and restart",t=>{
+  const dir=mkdtempSync(join(tmpdir(),"rro-stairs-"));
+  const file=join(dir,"world.sqlite");
+  const {db,host,guest,visit,grant,act}=fixture(t,file);
+  t.after(()=>{if(db.isOpen)db.close();rmSync(dir,{recursive:true,force:true})});
+  act("move-out");
+  db.prepare("UPDATE characters SET cash_cents=25000000 WHERE id=?").run(host.id);
+  const purchased=act("buy",{listingId:"plot"}),original=purchased.home.layout;
+  const stairs={...original.stairs,x:3,y:4},upper=original.upperFloors[0];
+  const layout={...original,stairs};
+  const wall=(x,y,edge)=>({x,y,edge,openingType:"solid",wallStyleId:"painted-plaster"});
+  const bad=(patch,pattern)=>assert.throws(()=>act("save",{layout:{...layout,...patch}}),pattern);
+  for(const patch of [{x:-1},{x:3.5},{y:original.height-2},{height:1},{width:3}])
+    bad({stairs:{...stairs,...patch}},/inside|size/);
+  bad({upperFloors:[{...upper,stairs}]},/existing floor/);
+  bad({upperFloors:[{...upper,walls:[...upper.walls,wall(3,4,"east")]}]},/stairwell/);
+  bad({walls:[...layout.walls,wall(2,3,"south"),wall(2,4,"south"),wall(1,4,"east")]},/path around/);
+  bad({stairs:{...stairs,x:Math.floor(layout.width/2),y:layout.height-3}},/doors away/);
+  bad({upperFloors:[{...upper,objects:[{id:"new-lamp",definitionId:"floor-lamp",x:3,y:5,rotation:0}]}]},/staircase/);
+  assert.deepEqual(housing(db,host.id).home.layout,original);
+  grant("key",true);
+  const visitor=visit(guest,"enter"),visitId=visitor.visitId;
+  assert.throws(()=>visit(guest,"save",{visitId,version:visitor.version,layout:{objects:[],stairs}}),/cannot be moved/);
+  visit(guest,"sync",{visitId,x:3.5,y:4.5,yaw:0,floor:1});
+  assert.throws(()=>act("save",{layout}),/standing on/);
+  visit(guest,"sync",{visitId,x:1.5,y:1.5,yaw:0,floor:1});
+  const saved=act("save",{layout,expectedCents:0});
+  assert.equal(saved.cashCents,purchased.cashCents);
+  assert.deepEqual(saved.home.layout.stairs,stairs);
+  assert.equal(saved.home.layout.upperFloors[0].stairs,undefined);
+  const update=visit(guest,"sync",{visitId,version:visitor.version});
+  assert.deepEqual(update.data.home.layout.stairs,stairs);
+  assert.equal(update.version,saved.version);
+  db.close();
+  const reopened=createDatabase(file,reg);
+  try { assert.deepEqual(housing(reopened,host.id).home.layout,saved.home.layout); }
+  finally { reopened.close(); }
+});
+
 test("ground-floor exits persist, protect their landing and admit invited visitors at the chosen opening",t=>{
   const {db,host,guest,visit,grant,act}=fixture(t);
   const layout=housing(db,host.id).home.layout;

@@ -84,36 +84,40 @@ func destinations() -> void:
 	var friends:=[]
 	var jobs:=[]
 	var jobless:bool="game" in trip and trip.game and "bootstrap" in trip.game and not trip.game.bootstrap.get("employment") and trip.game.bootstrap.get("character",{}).get("homeRegionId","")==street.region
-	var dealer:Dictionary={}
+	var dealers:=[]
+	var piers:=[]
 	var home:Dictionary={}
 	for place in street.places:
 		if jobless and place.kind=="restaurant" and not place.mine and not place.roleId:
 			jobs.append(place.merged({"seeking":true}))
 		if not place.accessible:continue
-		if place.kind=="dealer":dealer=place
+		if place.kind=="dealer":dealers.append(place)
+		elif place.kind=="fishing":piers.append(place)
 		elif place.kind=="home":
 			if place.mine:home=place
 			else:friends.append(place)
 		elif place.kind=="restaurant":
 			if place.mine or place.roleId or place.get("crew"):work.append(place)
 			elif place.serving or place.isNpc:food.append(place)
-	var here:bool=home and street.parked_address()==home.id
+	var here:bool=home and parked_at(home)
 	var shared:bool="ride" in trip and trip.ride and street.driving
 	var can_shop:bool=trip.has_method("shop_homes")
-	page("Where to?",Callable(),1+int(can_shop)+int(shared)+int(not jobs.is_empty())+int(not dealer.is_empty())+int(not work.is_empty())+int(not food.is_empty())+int(not friends.is_empty())+int(not home.is_empty()))
+	page("Where to?",Callable(),1+int(can_shop)+int(shared)+int(not jobs.is_empty())+int(not dealers.is_empty())+int(not piers.is_empty())+int(not work.is_empty())+int(not food.is_empty())+int(not friends.is_empty())+int(not home.is_empty()))
 	if shared and trip.ride.peer:row("ride","player",trip.ride.peer+" is riding","End shared ride",trip.ride.stop)
 	if jobs:row("jobs","crew","Look for job","Choose a restaurant",directory.bind("Look for job",jobs,"crew"))
 	if work.size()==1:row("work","server","Go to work",work[0].name+"   ·   "+work[0].get("address",""),modes.bind(work[0],destinations))
 	elif work:row("work","server","Go to work","",directory.bind("Work",work,"server"))
 	if food:row("dine","guest","Dine out","",directory.bind("Dine out",food,"guest"))
 	if home:
-		if here:row("home","home","Return inside",home.get("address",""),trip.return_inside.bind(home))
+		if here:row("home","home","Get out at home",home.get("address",""),trip.get_out.bind(home))
 		else:row("home","home","Go home",distance(home),modes.bind(home,destinations))
 	if can_shop:row("homes","home","Shop homes","Tour, rent or buy",trip.shop_homes)
 	if friends:row("friends","player","Visit friends","",directory.bind("Visit friends",friends,"home"))
 	if shared and not trip.ride.peer:row("ride","crew","Carpool","Check for an open seat" if street.bicycle else "Offer a seat or find a ride nearby",share)
 	row("drive","earth","Ride around" if street.bicycle else "Drive around","",trip.choose.bind({},"manual"))
-	if dealer:row("dealer","car","Car shop","Browse vehicles   ·   "+distance(dealer),modes.bind(dealer,destinations))
+	if dealers.size()==1:row("dealer","car","Car shop","Browse vehicles   ·   "+distance(dealers[0]),modes.bind(dealers[0],destinations))
+	elif dealers:row("dealer","car","Car shops","%d locations   ·   Vehicles and repairs"%dealers.size(),directory.bind("Car shops",dealers,"car"))
+	if piers:row("fishing","earth","Fishing","Tackle, bait and fishing piers",directory.bind("Fishing",piers,"earth"))
 
 func directory(title:String,places:Array,icon:String) -> void:
 	page(title,destinations,places.size())
@@ -121,15 +125,16 @@ func directory(title:String,places:Array,icon:String) -> void:
 	places.sort_custom(func(a,b):return p.distance_squared_to(street.point(a))<p.distance_squared_to(street.point(b)))
 	for place in places:row(place.id,icon,place.name,distance(place),modes.bind(place,directory.bind(title,places,icon)))
 
+func parked_at(place:Dictionary) -> bool:
+	return street.driving and street.parked_address()==place.id and street.position_2d.distance_to(street.point(street.parking))<.5
+
 func modes(place:Dictionary,back:Callable) -> void:
-	if street.parked_address()==place.id and street.position_2d.distance_to(street.point(street.parking))<.5:
-		trip.return_inside(place)
+	if parked_at(place):
+		trip.get_out(place)
 		return
-	var shared:bool="ride" in trip and trip.ride and not trip.ride.peer.is_empty()
-	page(place.name,back,2 if shared else 3)
+	page(place.name,back,2)
 	row("manual","car","Manual",distance(place),trip.choose.bind(place,"manual"))
 	row("automatic","earth","Automatic","",trip.choose.bind(place,"automatic"))
-	if not shared and street.driving:row("skip","arrow","Skip","",trip.choose.bind(place,"skip"))
 
 func note(message:String) -> void:
 	var detail:=UI.text(stack,Rect2(),message,18,MINT,620,HORIZONTAL_ALIGNMENT_CENTER)

@@ -8,7 +8,7 @@ import {createDatabase} from "../dist/server/database.js";
 import {signup} from "../dist/server/auth.js";
 import {buyStartingCar} from "../dist/server/starting-car.js";
 import {train} from "../dist/server/training.js";
-import {changeHousing,ensureResidence,housing} from "../dist/server/housing.js";
+import {changeHousing,ensureResidence,housing,housingParcels} from "../dist/server/housing.js";
 import {exterior} from "../dist/server/exterior.js";
 import {foundRestaurant} from "../dist/server/layout-service.js";
 import {commute} from "../dist/server/commute.js";
@@ -18,7 +18,7 @@ import {garage} from "../dist/server/supplier.js";
 import {homeVisit,currentPresence,visitDirectory} from "../dist/server/home-visits.js";
 import {manageCrew} from "../dist/server/crew.js";
 import {meetCrew} from "./meet-crew.mjs";
-import {location,businessLots,areaAt,width,depth,streetAddress} from "../dist/server/district-lots.js";
+import {location,businessLots,areaAt,width,depth,streetAddress,parcelLots} from "../dist/server/district-lots.js";
 import {addressPoint} from "../dist/server/market-sites.js";
 
 const reg=loadContent(),regionId="us-mid-atlantic";
@@ -237,7 +237,13 @@ test("authored addresses map to distinct plots, all active NPC and player busine
     }
     const snapshot=travel({regionId});
     const active=db.prepare("SELECT id FROM restaurants WHERE status='active' AND region_id=?").all(regionId);
-    assert.deepEqual(snapshot.places.map(p=>p.id).sort(),[...active.map(p=>p.id),"car-shop"].sort());
+    assert.deepEqual(snapshot.places.map(p=>p.id).sort(),[...active.map(p=>p.id),
+      "car-shop","car-shop-2","car-shop-3","car-shop-4","car-shop-5","pier-0","pier-1","pier-2"].sort());
+    const dealers=snapshot.places.filter(p=>p.kind==="dealer");
+    assert.equal(new Set(dealers.map(p=>p.name)).size,5);
+    assert.equal(new Set(dealers.slice(1).map(p=>[p.x>width/2,p.z>depth/2].join())).size,4);
+    for(const shop of dealers)for(const other of dealers)
+      if(shop!==other)assert.ok(Math.hypot(other.x-shop.x,other.z-shop.z)>320);
   }
   const target=travel({destinationId:business.id}).destination;
   assert.ok(target.mine&&target.accessible);
@@ -384,32 +390,106 @@ test("parking persists, validates selected vehicle and curbs, and releases the g
   assert.deepEqual(travel().parking,{});
 });
 
-test("one walkable dealership block persists, masks scenery and avoids property sites",t=>{
+test("five walkable dealership blocks persist, mask scenery and avoid property sites",t=>{
   const {db,travel,other,act,reopen}=start(t,true);
   act("rent",{area:"city"});
-  const shop=travel({destinationId:"car-shop"}).destination;
-  assert.equal(shop.kind,"dealer");
-  assert.equal(shop.x%40,20);
-  assert.equal(shop.z%40,10);
-  assert.deepEqual(commute(db,other,{action:"start",regionId,destinationId:shop.id}).destination,shop);
-  const inBlock=p=>Math.floor(p.x/40)===Math.floor(shop.x/40)&&Math.floor(p.z/40)===Math.floor(shop.z/40);
-  assert.equal(travel().places.filter(inBlock).length,1);
+  const shops=travel().places.filter(p=>p.kind==="dealer");
+  assert.equal(shops.length,5);
   const capacity=Number(db.prepare("SELECT capacity FROM regions WHERE id=?").get(regionId).capacity);
-  assert.equal(businessLots(regionId,capacity).map(location).some(inBlock),false);
-  assert.equal(travel({action:"chunks",x:shop.x,z:shop.z}).chunks.flatMap(c=>c.buildings).some(inBlock),false);
+  for(const shop of shops){
+    assert.equal(shop.x%40,20);
+    assert.equal(shop.z%40,10);
+    assert.ok(shop.address);
+    assert.deepEqual(commute(db,other,{action:"start",regionId,destinationId:shop.id}).destination,shop);
+    const inBlock=p=>Math.floor(p.x/40)===Math.floor(shop.x/40)&&Math.floor(p.z/40)===Math.floor(shop.z/40);
+    assert.equal(travel().places.filter(inBlock).length,1);
+    assert.equal(businessLots(regionId,capacity).map(location).some(inBlock),false);
+    assert.equal(travel({action:"chunks",x:shop.x,z:shop.z}).chunks.flatMap(c=>c.buildings).some(inBlock),false);
+  }
   reopen();
-  assert.deepEqual(travel({destinationId:shop.id}).destination,shop);
+  assert.deepEqual(travel({action:"places"}).places.filter(p=>p.kind==="dealer"),shops);
+});
+
+test("legacy single dealer and home parcel records migrate without relocating either address",t=>{
+  const {db,travel,act,reopen}=start(t,true);
+  const area="city",shape="deep";
+  const {vacant,listings}=housingParcels(db,regionId,area,shape);
+  const lot=vacant[0];
+  const home=act("buy",{area,parcel:{lot,shape},expectedCents:-listings[0].priceCents}).home;
+  const oldShop=travel({destinationId:"car-shop"}).destination;
+  db.exec(`
+    ALTER TABLE district_dealers RENAME TO shops;
+    CREATE TABLE district_dealers(region_id TEXT PRIMARY KEY REFERENCES regions(id) ON DELETE CASCADE,first_lot INTEGER NOT NULL) WITHOUT ROWID;
+    INSERT INTO district_dealers SELECT region_id,first_lot FROM shops WHERE branch=0;
+    DROP TABLE shops;
+    ALTER TABLE residential_parcels RENAME TO parcels;
+    CREATE TABLE residential_parcels(site_id TEXT PRIMARY KEY REFERENCES residential_sites(site_id) ON DELETE CASCADE,
+      shape TEXT NOT NULL CHECK(shape IN ('wide','deep','block'))) WITHOUT ROWID;
+    INSERT INTO residential_parcels SELECT * FROM parcels;
+    DROP TABLE parcels;`);
+  const disk=reopen();
+  const fresh=travel({originId:home.siteId,destinationId:"car-shop"});
+  assert.equal(fresh.origin.address,home.address);
+  assert.equal(fresh.origin.parcelShape,shape);
+  assert.deepEqual(fresh.destination,oldShop);
+  assert.equal(fresh.places.filter(p=>p.kind==="dealer").length,5);
+  assert.deepEqual(disk.prepare("PRAGMA foreign_key_check").all(),[]);
+  assert.ok(housingParcels(disk,regionId,area,"corner").vacant.length);
+});
+
+test("an L-shaped garden keeps clear setbacks, saves both wings, streams nearby and excludes the fourth address",t=>{
+  const {db,id,other,act,travel,reopen}=start(t,true);
+  const area="suburb",shape="corner";
+  const lot=housingParcels(db,regionId,area,"block").vacant[0];
+  const price=housingParcels(db,regionId,area,shape).listings[0].priceCents;
+  const site=act("buy",{area,parcel:{lot,shape},expectedCents:-price}).home.siteId;
+  const singles=housingParcels(db,regionId,area,"single");
+  const quarters=parcelLots(lot,"block");
+  assert.deepEqual(quarters.map(q=>singles.vacant.includes(q)),[false,false,false,true]);
+  changeHousing(db,other,{action:"rent",listingId:"studio",version:0,regionId,area,
+    parcel:{shape:"single",lot:quarters[3]},expectedCents:-singles.listings[0].rentCents});
+  const {yard,exterior:base}=exterior(db,id,"home",site);
+  assert.equal(yard.parcel.squares,3);
+  assert.ok(yard.house.left>0&&yard.house.right<10&&yard.house.back> -9);
+  const tile=([x,y])=>({x,y,surfaceId:"stone"});
+  const lamp=([x,y])=>({x,y,definitionId:"lamp",rotation:0,colorId:"gold"});
+  const save=(design,version=0)=>exterior(db,id,"home",site,{version,exterior:{...base,...design}});
+  for(const pos of [[28,0],[0,-24],[14,-10],[27,-23],[11,-2],[5,-2],[-1,0],[12,5]]){
+    assert.throws(()=>save({cells:[tile(pos)]}),{status:400});
+    assert.throws(()=>save({objects:[lamp(pos)]}),{status:400});
+  }
+  for(const pos of [[1,-1],[10,1],[6,2],[9,-3],[5,-1]])
+    assert.throws(()=>save({objects:[lamp(pos)]}),{status:400});
+  assert.throws(()=>save({cells:[tile([0,-9]),tile([0,-9])]}),{status:400});
+  const cells=[[0,-2],[13,-6],[12,-9],[27,4],[14,4],[0,-23],[2,-23],[1,-23]].map(tile);
+  const objects=[[0,-3],[11,-9],[13,2],[27,-9],[0,-23]].map(lamp);
+  const design={...base,garageSide:"left",cells,objects};
+  assert.deepEqual(save(design).exterior,design);
+  const snapshot=travel({originId:site});
+  const front=snapshot.frontages[site];
+  assert.equal(snapshot.origin.exterior.cells,undefined);
+  assert.equal(snapshot.origin.exterior.objects,undefined);
+  assert.deepEqual(front.exterior.objects,objects);
+  assert.deepEqual(front.exterior.paving[0],[0,-23,3,"stone"]);
+  const far=travel({action:"chunks",x:snapshot.origin.x<width/2?width:0,z:0});
+  assert.equal(far.frontages[site],undefined);
+  const changed={...design,objects:objects.slice(1),garageSide:"right"};
+  save(changed,1);
+  assert.deepEqual(travel({originId:site}).frontages[site].exterior.objects,changed.objects);
+  assert.deepEqual(exterior(reopen(),id,"home",site).exterior,changed);
 });
 
 test("a lot purchase charges once and collects the selected car outside without moving other vehicles",t=>{
   const {db,travel,account,id,reopen}=start(t,true);
-  const shop=travel({destinationId:"car-shop"}).destination;
+  const shop=travel({destinationId:"car-shop-4"}).destination;
   const delivery=8*21600000;
   const view=()=>garage(db,reg,account,{action:"view"},delivery);
   const initial=view();
   const deal=initial.offers.find(o=>o.sku==="puddlejumper-city-car-00");
   const offer={...deal,key:deal.sku};
-  const opts={action:"buy",sku:deal.sku,revision:initial.revision,financing:"cash",priceCents:deal.priceCents,monthlyCents:deal.monthlyCents,pickupRegion:regionId};
+  const opts={action:"buy",sku:deal.sku,revision:initial.revision,financing:"cash",priceCents:deal.priceCents,monthlyCents:deal.monthlyCents,pickupRegion:regionId,pickupShop:shop.id};
+  assert.throws(()=>garage(db,reg,account,{...opts,pickupShop:"car-shop-6"},delivery),{status:409});
+  assert.throws(()=>garage(db,reg,account,{...opts,pickupRegion:undefined},delivery),{status:400});
   travel({action:"park",vehicle:"bike",kind:"street",x:10,z:2.8,yaw:Math.PI/2});
   assert.throws(()=>garage(db,reg,account,{...opts,priceCents:1},delivery),{status:409});
   assert.throws(()=>garage(db,reg,account,{...opts,monthlyCents:0},delivery),{status:409});
@@ -448,7 +528,10 @@ test("exterior edits validate property ownership, rentals, paths, budgets and co
     assert.throws(()=>save({...design,objects}),{status:400});
   assert.equal(save(design).version,1);
   assert.throws(()=>save(design),{status:409});
-  assert.deepEqual(travel().places.find(p=>p.id===site).exterior,design);
+  const street=travel({originId:site});
+  const {objects,cells,...finishes}=design;
+  assert.deepEqual(street.places.find(p=>p.id===site).exterior,finishes);
+  assert.deepEqual(street.frontages[site].exterior,{...finishes,objects,paving:[[5,2,1,"brick"]]});
   const next={...design,roof:{styleId:"hip",colorId:"terracotta"}};
   act("buy");
   assert.equal(exterior(db,id,"home",site,{version:1,exterior:next}).version,2);
@@ -472,7 +555,8 @@ test("relocating the garage preserves the saved vehicle, street address, garden 
   assert.throws(()=>exterior(db,id,"home",site,{version:0,exterior:garden}),{status:409});
   const disk=reopen();
   const after=travel({originId:site,action:"frontage"});
-  assert.deepEqual(after.origin.exterior,changes);
+  assert.deepEqual(after.frontages[site].exterior.objects,changes.objects);
+  assert.equal(after.origin.exterior.garageSide,changes.garageSide);
   assert.equal(after.origin.address,p.address);
   assert.equal(after.parking.placeId,site);
   assert.equal(after.parking.x,bay.x);

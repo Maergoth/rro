@@ -24,9 +24,11 @@ func own(sku:String,active:=true) -> Dictionary:
 func run() -> void:
 	root.content_scale_size=Vector2i(1600,900)
 	root.content_scale_mode=Window.CONTENT_SCALE_MODE_VIEWPORT
-	var shop:={"id":"car-shop","kind":"dealer","name":"Car shop","accessible":true,
+	var shop:={"id":"car-shop-3","kind":"dealer","name":"Car shop · Northeast Motors","branchName":"Northeast Motors","accessible":true,
 		"x":220,"z":250,"facing":-1,"mine":false}
 	var data:=fixture(14.)
+	var original:=shop.merged({"id":"car-shop","branchName":"Motor Row","x":820,"z":810},true)
+	data.places.append(original)
 	data.places.append(shop)
 	data.destination=shop
 	data.vehicle="bike"
@@ -40,7 +42,7 @@ func run() -> void:
 		if body.action=="view":d.received(true,quote.duplicate(true),body)
 	)
 	b.enter.connect(func(place):
-		if place.id==shop.id:d.arrive()
+		if place.id==shop.id:d.arrive(place)
 	)
 	play_route(b)
 	var display_ms:=[]
@@ -101,12 +103,10 @@ func run() -> void:
 	d.sheet.buttons.seat.pressed.emit()
 	check(b.max_mph==quote.offers[11].maxMph,"Preview speed")
 	check(d.seated and not b.bicycle and b.hud.car_icon.visible,"Preview from bike")
-	var cab=b.cockpit.cabin_view
-	point_at(b,cab.navigation.to_global(cab.button_at(2)),"door0")
-	click(b)
+	press(b,KEY_E)
 	b.update_camera(.55)
 	b.drive(Vector2.LEFT,.01)
-	check(not d.seated and d.sheet.inspecting and b.car==bike,"Dashboard returns to the same bay")
+	check(not d.seated and d.sheet.inspecting and b.car==bike,"Stepping out returns to the same bay")
 	d.sheet.buttons.test.pressed.emit()
 	for key in [KEY_G,KEY_SPACE,KEY_F]:press(b,key)
 	check(d.testing and b.driving and not b.automatic and not b.arrival,"Demo cannot park, skip or auto-drive")
@@ -114,6 +114,7 @@ func run() -> void:
 	b.position_2d=far
 	b.stream()
 	b.update_chunks({"chunks":[]})
+	check(d.shop.id==shop.id,"Another shop cannot take over an active test drive")
 	check(not d.lot() and not b.map_blocks.has(d.block),"Long drive unloads the dealership")
 	press(b,KEY_ESCAPE)
 	check(d.menu_open() and d.sheet.inspecting and d.near()==11 and d.lot().built[11]==5,"Back to chosen display and trim after unloading")
@@ -125,6 +126,7 @@ func run() -> void:
 	d.sheet.buttons.confirm.pressed.emit()
 	press(b,KEY_ESCAPE)
 	check(calls.size()==2 and d.pending=="buy" and d.menu_open(),"One pending transaction")
+	check(calls.back().pickupShop==shop.id,"Checkout uses the branch where the car was inspected")
 	check(calls.back().revision==quote.revision and calls.back().priceCents==quote.offers[11].priceCents and calls.back().financing=="cash","Exact cash quote")
 	d.received(false,{"error":{"message":"Price changed"}},calls.back())
 	check(d.sheet.buttons.has("retry") and not d.sheet.confirming and b.car==bike,"Rejected purchase preserves the old vehicle")
@@ -181,6 +183,16 @@ func run() -> void:
 	b.position_2d=entrance-Vector2(1.,5.)
 	press(b,KEY_TAB)
 	check(not d.menu_open(),"No shop UI across the road")
+	b.position_2d=Street.door(original)
+	b.stream()
+	check(d.shop.id==original.id and d.branch_name()=="Motor Row" and not d.lot(),"Select the nearest dealership without loading it remotely")
+	b.update_chunks({"chunks":[{"x":5,"z":5,"buildings":[]}]})
+	b.build_more(5)
+	check(d.at_shop() and d.lot().origin==Vector2(820,800),"Second shop uses its own streamed display and entrance")
+	check(not d.parked_here(),"A car at another shop is unavailable for repairs")
+	press(b,KEY_TAB)
+	check(d.menu_open(),"Walk-in directory at another dealership")
+	press(b,KEY_ESCAPE)
 	b.free()
 	await process_frame
 	print("Dealership checks ",trims.size()," variants, errors ",errors)

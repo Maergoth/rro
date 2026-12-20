@@ -168,6 +168,20 @@ CREATE TRIGGER IF NOT EXISTS clear_home_access AFTER UPDATE OF tenure ON player_
 WHEN NEW.tenure IS NULL BEGIN DELETE FROM home_access WHERE owner_id=OLD.character_id; END;
 `;
 
+const PARCEL_SCHEMA=`
+CREATE TABLE IF NOT EXISTS residential_parcels (
+  site_id TEXT PRIMARY KEY REFERENCES residential_sites(site_id) ON DELETE CASCADE,
+  shape TEXT NOT NULL CHECK(shape IN ('wide','deep','corner','block'))
+) WITHOUT ROWID;`;
+const DEALER_SCHEMA=`
+CREATE TABLE IF NOT EXISTS district_dealers (
+  region_id TEXT NOT NULL REFERENCES regions(id) ON DELETE CASCADE,
+  branch INTEGER NOT NULL DEFAULT 0 CHECK(branch BETWEEN 0 AND 4),
+  first_lot INTEGER NOT NULL,
+  PRIMARY KEY(region_id,branch),
+  UNIQUE(region_id,first_lot)
+) WITHOUT ROWID;`;
+
 const SCHEMA = `
 PRAGMA foreign_keys = ON;
 PRAGMA busy_timeout = 5000;
@@ -444,19 +458,32 @@ CREATE TABLE IF NOT EXISTS residential_sites (
 );
 -- Single addresses need no extra row. The sale/eviction cascade also
 -- releases the garden plots without changing an old street or garage ID.
-CREATE TABLE IF NOT EXISTS residential_parcels (
-  site_id TEXT PRIMARY KEY REFERENCES residential_sites(site_id) ON DELETE CASCADE,
-  shape TEXT NOT NULL CHECK(shape IN ('wide','deep','block'))
-) WITHOUT ROWID;
+${PARCEL_SCHEMA}
 CREATE TABLE IF NOT EXISTS street_chunks (
   region_id TEXT NOT NULL REFERENCES regions(id),
   x INTEGER NOT NULL, z INTEGER NOT NULL, buildings_json TEXT NOT NULL,
   PRIMARY KEY(region_id,x,z)
 ) WITHOUT ROWID;
-CREATE TABLE IF NOT EXISTS district_dealers (
-  region_id TEXT PRIMARY KEY REFERENCES regions(id) ON DELETE CASCADE,
-  first_lot INTEGER NOT NULL
+${DEALER_SCHEMA}
+CREATE TABLE IF NOT EXISTS district_quays (
+  region_id TEXT NOT NULL REFERENCES regions(id) ON DELETE CASCADE,
+  pier INTEGER NOT NULL CHECK(pier BETWEEN 0 AND 2),
+  first_lot INTEGER NOT NULL,
+  PRIMARY KEY(region_id,pier),
+  UNIQUE(region_id,first_lot)
 ) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS fishing_gear (
+  character_id TEXT PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+  version INTEGER NOT NULL, gear TEXT NOT NULL
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS buried_chests (
+  id TEXT PRIMARY KEY, region_id TEXT NOT NULL REFERENCES regions(id) ON DELETE CASCADE,
+  finder TEXT REFERENCES characters(id) ON DELETE SET NULL,
+  pier INTEGER NOT NULL, x REAL NOT NULL, z REAL NOT NULL, expires INTEGER NOT NULL
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS chest_location ON buried_chests(region_id,pier,expires);
+CREATE INDEX IF NOT EXISTS chest_map ON buried_chests(finder,region_id,expires);
+CREATE INDEX IF NOT EXISTS chest_expiry ON buried_chests(expires);
 -- A return point is independent of a vehicle's last legal parking spot.
 CREATE TABLE IF NOT EXISTS district_returns (
   character_id TEXT PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
@@ -1837,6 +1864,22 @@ export function createDatabase(path: string, registry: ContentRegistry): Databas
 
 function initializeDatabase(db:Database,registry:ContentRegistry):Database{
   db.exec(SCHEMA);
+  // Keep the original pickup block and all existing home/garage identities.
+  if(!db.prepare("SELECT 1 FROM pragma_table_info('district_dealers') WHERE name='branch'").get()){
+    transaction(db,()=>db.exec(`
+      ALTER TABLE district_dealers RENAME TO previous_dealers;
+      ${DEALER_SCHEMA}
+      INSERT INTO district_dealers(region_id,first_lot) SELECT region_id,first_lot FROM previous_dealers;
+      DROP TABLE previous_dealers;`));
+  }
+  const parcels=db.prepare("SELECT sql FROM sqlite_schema WHERE type='table' AND name='residential_parcels'").get()!;
+  if(!String(parcels.sql).includes("'corner'")){
+    transaction(db,()=>db.exec(`
+      ALTER TABLE residential_parcels RENAME TO previous_parcels;
+      ${PARCEL_SCHEMA}
+      INSERT INTO residential_parcels(site_id,shape) SELECT site_id,shape FROM previous_parcels;
+      DROP TABLE previous_parcels;`));
+  }
   // Widen the tenure constraint in place. Preserve addresses, keys, receipts
   // and garages that would otherwise cascade on dropping the old parent.
   const homes=db.prepare("SELECT sql FROM sqlite_schema WHERE type='table' AND name='player_housing'").get()!;

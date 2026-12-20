@@ -19,6 +19,10 @@ var entry:Vector2i:
 var catalog:={}
 var owned:={}
 var stored:={}
+var sales:={}
+var sale_cents:=0
+var checked_stair:=Vector2i(-1,-1)
+var stair_warning:=""
 var costs:=0
 var build_cost:=0
 var rates:Dictionary={}
@@ -86,6 +90,54 @@ func select_level(index:int) -> void:
 	last_check.clear()
 	room_brush={}
 
+func sync_stairs() -> void:
+	if floors.size()<2:
+		set_stairwell(Rect2i())
+		return
+	var stair:Dictionary=floors[0].stairs
+	set_stairwell(Rect2i(stair.x,stair.y,stair.width,stair.height))
+
+func set_stairwell(area:Rect2i) -> void:
+	stairwell=area
+	steps=Rect2i(area.position,area.size-Vector2i.DOWN) if area.has_area() else Rect2i()
+	landing=Vector2i(steps.position.x,steps.end.y)
+
+func stair_issue(at:Vector2i) -> String:
+	if state.home.tenure!="own" or not stairwell.has_area():return "Only homeowners can move the stairs."
+	var area:=Rect2i(at,stairwell.size)
+	if not limit.encloses(area):return "Keep the stairs and landing inside the house."
+	if checked_stair!=at:
+		checked_stair=at
+		stair_warning=check_stairs(area)
+	return stair_warning
+
+func check_stairs(area:Rect2i) -> String:
+	var cutout:=Rect2i(area.position,steps.size)
+	for index in floors.size():
+		var prefix:="Floor %d   ·   "%(index+1)
+		for obj in floors[index].objects:
+			if footprint(obj).intersects(Rect2(area)):return prefix+"Move the furniture clear of the stairs and landing."
+		for wall in floors[index].walls:
+			var a:=Vector2i(wall.x,wall.y)
+			var b:Vector2i=a+SIDES[EDGES.find(wall.edge)]
+			if area.has_point(a) and area.has_point(b):return prefix+"A wall crosses the stairwell."
+			if wall.openingType=="door" and (area.has_point(a) or area.has_point(b)):return prefix+"Keep the stairs clear of doors."
+		for plate in floors[index].switches:
+			if cutout.has_point(Vector2i(plate.x,plate.y)):return prefix+"Move the light switch first."
+	var prior:=stairwell
+	set_stairwell(area)
+	var problem:=all_access_issue()
+	set_stairwell(prior)
+	return problem
+
+func move_stairs(at:Vector2i) -> bool:
+	if at==stairwell.position or stair_issue(at):return false
+	remember()
+	floors=floors.duplicate()
+	floors[0]=floors[0].merged({"stairs":floors[0].stairs.merged({"x":at.x,"y":at.y},true)},true)
+	account()
+	return true
+
 func setup(data:Dictionary) -> void:
 	state=data
 	rates=data.get("construction",{})
@@ -95,13 +147,7 @@ func setup(data:Dictionary) -> void:
 	floors=old_floors.duplicate(true)
 	select_level(level)
 	limit=Rect2i(0,0,plan.width,plan.height)
-	stairwell=Rect2i()
-	steps=Rect2i()
-	if floors.size()>1:
-		var stair:Dictionary=floors[0].stairs
-		stairwell=Rect2i(stair.x,stair.y,stair.width,stair.height)
-		steps=Rect2i(stairwell.position,stairwell.size-Vector2i.DOWN)
-		landing=Vector2i(steps.position.x,steps.end.y)
+	sales={}
 	catalog.clear()
 	owned.clear()
 	undo_stack.clear()
@@ -111,10 +157,16 @@ func setup(data:Dictionary) -> void:
 	account()
 
 func account() -> void:
+	sync_stairs()
+	checked_stair=Vector2i(-1,-1)
 	last_check.clear()
 	preview_key.clear()
 	room_brush={}
 	stored=owned.duplicate()
+	sale_cents=0
+	for id in sales:
+		stored.erase(id)
+		sale_cents+=int(sales[id])
 	build_cost=0
 	if rates:
 		for index in floors.size():
@@ -122,7 +174,7 @@ func account() -> void:
 			for tile in storey.cells:
 				build_cost+=tile_price(index,tile)
 			build_cost+=wall_price(index,storey.walls)
-	costs=build_cost
+	costs=build_cost-sale_cents
 	purchases=0
 	var items:=pieces(floors)
 	placed=items.size()
@@ -173,13 +225,17 @@ func preview_bill(tool:String,finish:String,stroke:Dictionary) -> int:
 	return preview_cents
 
 func dirty() -> bool:
-	return floors!=old_floors
+	return not sales.is_empty() or floors!=old_floors
 
 func payload() -> Dictionary:
 	var layout:Dictionary=floors[0].duplicate()
 	if floors.size()>1:layout.upperFloors=floors.slice(1)
-	return {"action":"save","regionId":state.regionId,"area":state.get("area","suburb"),"version":state.version,
+	var data:={"action":"save","regionId":state.regionId,"area":state.get("area","suburb"),"version":state.version,
 		"expectedCents":-costs,"layout":layout}
+	if sales:
+		data.saleIds=sales.keys()
+		data.expectedSaleCents=sale_cents
+	return data
 
 func keyed(objects:Array) -> Dictionary:
 	var result:={}
@@ -196,6 +252,9 @@ func merge_saved(latest:Dictionary) -> bool:
 	var prior:=old_floors
 	var remote:=split(latest.home.layout)
 	if remote.size()!=prior.size():return false
+	if remote[0].get("stairs")!=prior[0].get("stairs"):return false
+	if sales and latest.inventory!=state.inventory:return false
+	var pending_sales:=sales
 	var merged:=[]
 	var active:=level
 	for index in floors.size():
@@ -213,9 +272,10 @@ func merge_saved(latest:Dictionary) -> bool:
 				return false
 	select_level(active)
 	setup(latest)
-	if merged!=floors:
-		undo_stack.append({"floors":floors,"level":level})
+	if merged!=floors or pending_sales:
+		remember()
 		floors=merged
+		sales=pending_sales
 		account()
 	return true
 
@@ -235,14 +295,23 @@ func merge_floor(current:Dictionary,prior:Dictionary,remote:Dictionary) -> Dicti
 		elif local.get(id)!=proposed[id]:return {}
 	return current.merged({"objects":local.values()},true)
 
-func commit(key:String,rows:Array,transferred_id:="") -> void:
+func snapshot() -> Dictionary:
+	return {"floors":floors,"level":level,"sales":sales}
+
+func remember() -> void:
+	undo_stack.append(snapshot())
+	if undo_stack.size()>64:undo_stack.pop_front()
+	redo_stack.clear()
+
+func commit(key:String,rows:Array,transferred_id:="",sold_id:="") -> void:
 	if key!="objects" and state.home.tenure!="own":return
 	if plan[key]==rows:return
 	# A stroke replaces one array. Immutable tile and segment records let
 	# even a large repaint share the untouched arrays with its undo history.
-	undo_stack.append({"floors":floors,"level":level})
-	if undo_stack.size()>64:undo_stack.pop_front()
-	redo_stack.clear()
+	remember()
+	if sold_id:
+		sales=sales.duplicate()
+		sales[sold_id]=sale_value(sold_id)
 	floors=floors.duplicate()
 	floors[level]=plan.duplicate()
 	floors[level][key]=rows
@@ -265,9 +334,10 @@ func history(forward:bool) -> void:
 	var source:=redo_stack if forward else undo_stack
 	if source.is_empty():return
 	var target:=undo_stack if forward else redo_stack
-	target.append({"floors":floors,"level":level})
+	target.append(snapshot())
 	var previous:Dictionary=source.pop_back()
 	floors=previous.floors
+	sales=previous.sales
 	select_level(previous.level)
 	account()
 
@@ -287,7 +357,20 @@ func candidate(definition:String,id:="") -> Dictionary:
 		id="new-%d"%serial
 	return {"id":id,"definitionId":definition,"x":0,"y":0,"rotation":0}
 
+func sale_value(id:String) -> int:
+	if state.home.tenure not in ["own","rent"] or not owned.has(id) or sales.has(id):return 0
+	var def:Dictionary=catalog[owned[id]]
+	return 0 if def.get("rewardOnly",false) else floori(float(def.priceCents)*.5)
+
+func sell(id:String) -> bool:
+	if not sale_value(id):return false
+	var rows:Array=plan.objects.filter(func(obj):return obj.id!=id)
+	if rows.size()==plan.objects.size():return false
+	commit("objects",rows,"",id)
+	return true
+
 func move(obj:Dictionary,remove:=false) -> void:
+	if sales.has(obj.id):return
 	var rows:Array=plan.objects.duplicate()
 	for i in rows.size():
 		if rows[i].id==obj.id:
@@ -309,12 +392,13 @@ func purchase_issue(id:String,from_storage:bool) -> String:
 	if not from_storage and catalog[id].get("rewardOnly",false):return "Earn a Legendary piece every 3 qualifying work hours. Place it from Storage."
 	if placed>=state.home.objectLimit:return "Home limit reached. Store a piece first."
 	if not from_storage:
-		if owned.size()+purchases>=state.storageLimit:return "Inventory full. Sell a stored piece first."
+		if owned.size()-sales.size()+purchases>=state.storageLimit:return "Inventory full. Sell a piece first."
 		var gap:=costs+int(catalog[id].priceCents)-int(state.cashCents)
 		if gap>0:return "You need %s more."%UI.money(gap)
 	return ""
 
 func placement_issue(obj:Dictionary,eye:=Vector2.INF) -> String:
+	if sales.has(obj.id):return "Undo the pending sale before placing this piece."
 	var bounds:=footprint(obj)
 	if bounds.position.snapped(Vector2.ONE*.5)!=bounds.position:return "Use half-tile steps."
 	if not Rect2(limit).encloses(bounds):return "Keep the whole piece inside the room."
@@ -410,23 +494,26 @@ func room_stroke(point:Vector2,kind:String,finish:String) -> Dictionary:
 		"finish":finish,"rows":rows,"issue":""}
 	return room_brush
 
-func switch_stroke(point:Vector2,existing:Array) -> Dictionary:
-	var result:={"a":point,"b":point,"wall":{},"rows":existing,"issue":"","removing":false}
-	if state.home.tenure!="own":
-		result.issue="Only owners can change light switches."
-		return result
+func nearest_panel(point:Vector2,reach:float) -> Dictionary:
 	# Only mounted edges participate in snapping, so a nearby empty grid
 	# line cannot hide a partition. Match the canonical side used by walls.
-	var best:=.53*.53
+	var best:=reach*reach
+	var result:={}
 	for wall in plan.walls:
 		var start:=Vector2(wall.x+int(wall.edge=="east"),wall.y+int(wall.edge=="south"))
 		var end:=start+(Vector2.DOWN if wall.edge in ["east","west"] else Vector2.RIGHT)
 		var distance:=point.distance_squared_to(Geometry2D.get_closest_point_to_segment(point,start,end))
 		if distance>=best:continue
 		best=distance
-		result.a=start
-		result.b=end
-		result.wall=wall
+		result={"a":start,"b":end,"wall":wall}
+	return result
+
+func switch_stroke(point:Vector2,existing:Array) -> Dictionary:
+	var result:={"a":point,"b":point,"wall":{},"rows":existing,"issue":"","removing":false}
+	if state.home.tenure!="own":
+		result.issue="Only owners can change light switches."
+		return result
+	result.merge(nearest_panel(point,.53),true)
 	var wall:Dictionary=result.wall
 	if wall.get("openingType")!="solid":
 		result.issue="Choose a solid wall for the switch."
@@ -478,9 +565,12 @@ func wall_stroke(start:Vector2,end:Vector2,kind:String,finish:String) -> Diction
 	elif not level and across and line==limit.size.y and low<=entry.x and high>=entry.x:result.issue="Keep the front door clear."
 	if result.issue:return result
 	result.exterior_door=outer and kind=="door"
+	if kind=="erase":result.removed=[]
 	for wall in plan.walls:
 		var pos:=int(wall.x if across else wall.y)
-		if wall.edge==edge and (wall.y if across else wall.x)==tile and pos>=low and pos<=high:continue
+		if wall.edge==edge and (wall.y if across else wall.x)==tile and pos>=low and pos<=high:
+			if kind=="erase":result.removed.append(wall)
+			continue
 		result.rows.append(wall)
 	if kind=="erase":return result
 	for pos in range(low,high+1):
@@ -489,7 +579,7 @@ func wall_stroke(start:Vector2,end:Vector2,kind:String,finish:String) -> Diction
 		if stairwell.has_area():
 			var a:=Vector2i(wall.x,wall.y)
 			var b:Vector2i=a+SIDES[EDGES.find(edge)]
-			if (stairwell.has_point(a) and stairwell.has_point(b)) or (kind=="door" and (steps.has_point(a) or steps.has_point(b))):
+			if (stairwell.has_point(a) and stairwell.has_point(b)) or (kind=="door" and (stairwell.has_point(a) or stairwell.has_point(b))):
 				result.issue="Keep the stairwell clear."
 				return result
 		for obj in plan.objects:
@@ -573,8 +663,15 @@ func access_issue(preview:Dictionary={}) -> String:
 		var empty:=flood(blocked,stride)
 		for tile in plan.cells:
 			if empty[center_index(Vector2i(tile.x,tile.y),stride)]!=2:return "Add a door to each enclosed room."
+	if steps.has_area():
+		for x in range(steps.position.x*2,steps.end.x*2+1):
+			for y in range(steps.position.y*2,steps.end.y*2+1):blocked[x+y*stride]=1
+		if not preview:
+			var standing:=flood(blocked,stride)
+			for tile in plan.cells:
+				var at:=Vector2i(tile.x,tile.y)
+				if not steps.has_point(at) and standing[center_index(at,stride)]!=2:return "Keep a path around the stairs."
 	var obstacles:Array[Rect2]=[]
-	if steps.has_area():obstacles.append(Rect2(steps))
 	for obj in plan.objects+[preview]:
 		if not obj or carpet(obj) or (preview and obj.id==preview.id and not is_same(obj,preview)):continue
 		obstacles.append(footprint(obj))

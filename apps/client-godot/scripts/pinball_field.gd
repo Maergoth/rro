@@ -14,6 +14,7 @@ const HOT:=Color("ff6d6e")
 const GOLD:=Color("ffcb61")
 const PURPLE:=Color("bb9bff")
 const PEARLS:=[MINT,GOLD,HOT]
+const AWARDS:=["","BUOY","BAY BONUS","SKILL SHOT","SLING","TARGET","BEACON LIT","JACKPOT"]
 const UNDER:=Vector2(0,4)
 const BOARD:=Rect2(355,9,566,702)
 var machine
@@ -24,6 +25,7 @@ var tight:=UI.font(850,false,2)
 var badge:=UI.box(Color("17334b"),Color("307680"),17,2)
 var ready_lamp:=UI.box(GOLD,CREAM,17,2)
 var fire_lamp:=UI.box(HOT,CREAM,17,2)
+var key_down:=UI.box(MINT,CREAM,12,2)
 
 func prepare(device) -> void:
 	machine=device
@@ -92,17 +94,16 @@ func _draw() -> void:
 	text(self,184,494,"BEST THIS SESSION",14,SKY,tight)
 	line_rule(64,304,550)
 	text(self,183,589,"BALL",16,SKY,tight)
-	text(self,1097,85,"LIGHT THE BAY",22,CREAM,tight)
-	text(self,1097,181,"Hit each buoy to light it.",18,SKY,fine)
-	text(self,1097,209,"All three score 2,500",18,CREAM)
-	text(self,1097,234,"and raise your multiplier.",18,CREAM)
-	line_rule(963,1229,266)
-	text(self,1097,306,"MULTIPLIER",16,SKY,tight)
-	line_rule(963,1229,403)
-	text(self,1097,443,"FLIPPERS",16,SKY,tight)
+	text(self,1097,78,"LIGHT THE BAY",21,CREAM,tight)
+	text(self,1097,162,"All three earn 2,500 and +1×",17,CREAM)
+	text(self,1097,184,"Flips rotate the lit letters.",16,SKY,fine)
+	text(self,1055,224,"MULTIPLIER",15,SKY,tight)
+	line_rule(963,1229,246)
+	line_rule(963,1229,393)
+	text(self,1097,422,"FLIPPERS",16,SKY,tight)
 	for i in 2:
-		panel(Rect2(981+126*i,462,102,41),NIGHT,STEEL,12)
-		text(self,1032+126*i,489,"A   /   ←" if not i else "D   /   →",18,CREAM)
+		panel(Rect2(963+141*i,435,127,63),NIGHT,STEEL,12)
+	text(self,1097,521,"A / D or arrow keys",16,SKY,fine)
 	draw_launcher()
 	for poly in machine.slings:
 		draw_colored_polygon(poly,Color("182745"))
@@ -135,8 +136,10 @@ func _draw() -> void:
 	for i in 6:
 		var p:=Vector2(612,385)+Vector2.from_angle(i*PI/5.-PI)*116.
 		draw_circle(p,3,Color("63b5ad"))
-	text(self,612,408,"HIGH TIDE",20,Color("5ca5ab"),display)
-	text(self,612,444,"+300",22,Color("72bcb9"),tight)
+	for x in machine.BANK_X:
+		for y in machine.BANK_Y:
+			panel(Rect2(x-14,y-25,28,50),NIGHT,STEEL,7)
+			for dy in [-18,18]:draw_circle(Vector2(x,y+dy),2.5,STEEL)
 	for i in 3:
 		for s in [-1.,1.]:
 			var p:=Vector2(612+s*(55.+i*10.),451.-i*19.)
@@ -187,21 +190,37 @@ func harbor() -> void:
 		draw_polyline(wave,MINT,2,true)
 
 func instruments(c) -> void:
-	text(c,612,127,"+750",16,STEEL if c.skill_lit else GOLD,tight)
+	text(c,612,127,"+%d"%(750*c.multiplier),16,STEEL if c.skill_lit else GOLD,tight)
 	text(c,612,148,"▼",11,STEEL if c.skill_lit else CREAM,tight)
 	text(c,183,422,"%08d"%c.score,39,GOLD,bold)
 	text(c,183,534,"%08d"%c.best,29,CREAM)
+	text(c,183,664,"JACKPOTS   %d"%c.jackpots,14,GOLD if c.jackpots else STEEL,tight)
+	var current:int=c.BEACONS[c.jackpots%3]
+	var pulse:float=.5+.5*sin(c.shimmer*5.)
+	if c.celebration:
+		# Keep the lighthouse lit even when another hit replaces the score popup.
+		var glow:=minf(1.,c.celebration*2.5)
+		c.draw_circle(Vector2(185,101),24.+7.*pulse,Color(GOLD,glow*.35))
+		for i in 10:
+			var point:=Vector2(185,111)+Vector2.from_angle(i*TAU*.1+c.shimmer)*Vector2(108,53)
+			star(c,point,glow*(5.+4.*pulse),GOLD)
+		text(c,183,325,"JACKPOT!",19,Color(GOLD,glow),tight)
+	target_bank(c,current,pulse)
 	for i in 3:
 		var life:=Vector2(133+50*i,620)
 		if i+1>=c.ball_number and c.phase!=c.OVER:ball(c,life,13)
 		else:c.draw_circle(life,11,STEEL,false,2,true)
 		var tint:Color=PEARLS[i]
 		var on:=bool(c.lamps&(1<<i))
-		var lamp:=Vector2(1036+61*i,127)
+		var lamp:=Vector2(1036+61*i,115)
 		c.draw_circle(lamp,22,tint if on else NIGHT)
 		c.draw_circle(lamp,20,tint,false,2,true)
 		text(c,lamp.x,lamp.y+8,["B","A","Y"][i],22,NIGHT if on else tint)
 		var pos:Vector2=c.LIGHTS[i]
+		if c.beacon and i==current:
+			c.draw_circle(lamp,25,GOLD,false,2,true)
+			c.draw_circle(pos,46.+4.*pulse,Color(GOLD,.56+pulse*.36),false,3,true)
+			for j in 5:star(c,pos+Vector2.from_angle(c.shimmer*1.6+j*TAU*.2)*51.,5.+pulse*3.,GOLD)
 		var glow:float=c.lit[i]/.36
 		var r:float=30.+glow*6.
 		if glow:
@@ -219,7 +238,11 @@ func instruments(c) -> void:
 		if glow:c.draw_colored_polygon(kick,Color(HOT,glow*.83))
 		c.draw_line(kick[0],kick[1],CREAM if glow else HOT,6,true)
 		flipper(c,c.PIVOTS[i],c.bat_tip(i))
-	text(c,1097,377,"%d×"%c.multiplier,60,MINT,display)
+		var down:bool=c.angles[i]<.1
+		if down:c.draw_style_box(key_down,Rect2(963+141*i,435,127,63))
+		text(c,1026+141*i,461,"Left click" if not i else "Right click",17,NIGHT if down else CREAM)
+		text(c,1026+141*i,484,"Left Shift" if not i else "Right Shift",16,DARK if down else SKY,fine)
+	text(c,1197,230,"%d×"%c.multiplier,37,MINT,display)
 	if c.gate:c.draw_line(Vector2(842,187),Vector2(890,186),GOLD,4,true)
 	var can_launch:bool=c.phase==c.READY or c.phase==c.OVER and c.seat<0
 	c.draw_style_box(badge if not can_launch or c.watching else fire_lamp if c.charging else ready_lamp,Rect2(968,542,258,92))
@@ -229,10 +252,19 @@ func instruments(c) -> void:
 	if c.phase==c.LOST:title="BALL SAVED" if c.saved else "BALL OUT"
 	if c.phase==c.OVER and c.seat>=0:title="ROUND OVER"
 	text(c,1097,582,title,22,hint,tight)
-	var detail:="Hold Space or click" if can_launch else "Click left or right"
+	var detail:="Hold Space or click here" if can_launch else "Aim for the glowing buoy" if c.beacon else "Aim for the rail targets"
 	if c.charging:detail="Power   %d%%"%roundi(c.power*100.)
+	if c.phase==c.LOST:detail="Same ball returns" if c.saved else "Ball %d"%c.ball_number
+	if c.phase==c.OVER and c.seat>=0:detail="%d pts"%c.score
 	if c.watching:detail="Watching"
 	text(c,1097,613,detail,17,hint,fine)
+	if can_launch:
+		c.draw_rect(Rect2(976,645,242,7),NIGHT)
+		c.draw_rect(Rect2(976,645,242*c.power,7),HOT)
+		c.draw_rect(Rect2(1028,642,9,13),MINT)
+		var needle:float=976.+242.*c.power
+		c.draw_line(Vector2(needle,640),Vector2(needle,657),CREAM,3)
+		text(c,1097,674,"Mint aims for the top lane",15,SKY,fine)
 	if c.phase!=c.OVER:
 		var top:float=587.+c.power*52.
 		for i in 10:
@@ -244,8 +276,11 @@ func instruments(c) -> void:
 	if c.phase==c.ROLLING:
 		for i in c.trail.size():
 			c.draw_circle(c.trail[i],3.+i*.67,Color(MINT,.032*i))
-		if c.saver>0.:text(c,612,521,"BALL SAVE   %d"%ceili(c.saver),15,MINT,tight)
-		if c.flash>0.:text(c,612,481.-(1.-c.flash)*11.,"+%s"%c.high_water,24,Color(GOLD,minf(1.,c.flash*5.)))
+		if c.saver>0.:text(c,612,533,"BALL SAVE   %d"%ceili(c.saver),15,MINT,tight)
+		if c.flash>0.:
+			var strength:=minf(1.,c.flash*5.)
+			text(c,612,473,AWARDS[c.award],15,Color(CREAM,strength),tight)
+			text(c,612,502,"+%s"%c.high_water,25,Color(GOLD,strength))
 	if c.phase==c.OVER:
 		c.draw_style_box(badge,Rect2(469,375,286,99))
 		text(c,612,418,"GAME OVER",25,CREAM,tight)
@@ -253,6 +288,45 @@ func instruments(c) -> void:
 	elif c.phase!=c.LOST:
 		if c.phase==c.READY:c.draw_circle(c.position_ball,15.+sin(c.shimmer*6.),GOLD,false,1.6,true)
 		ball(c,c.position_ball,c.RADIUS)
+
+func target_bank(c,current:int,pulse:float) -> void:
+	# Each number is wired to a pair of retracting targets. The two rails
+	# share progress, so a player can shoot either bank from either flipper.
+	for i in 3:
+		var down:bool=bool(c.drops&(1<<i))
+		var tint:Color=PEARLS[i]
+		for x in c.BANK_X:
+			var p:=Vector2(x,c.BANK_Y[i])
+			if down:
+				c.draw_line(p-Vector2(7,0),p+Vector2(7,0),STEEL,3,true)
+				continue
+			c.draw_rect(Rect2(p-Vector2(11,20),Vector2(22,40)),tint.darkened(.4))
+			c.draw_rect(Rect2(p-Vector2(11,20),Vector2(22,36)),tint)
+			c.draw_line(p-Vector2(9,18),p+Vector2(9,-18),CREAM,2)
+			text(c,p.x,p.y+5,str(i+1),19,NIGHT)
+			var delta:=22 if x<612 else -22
+			c.draw_polyline(PackedVector2Array([p+Vector2(delta*1.42,-6),p+Vector2(delta,0),p+Vector2(delta*1.42,6)]),tint,2,true)
+		if not c.beacon:
+			var led:=Vector2(1043+54*i,309)
+			c.draw_circle(led,17,tint if down else NIGHT)
+			c.draw_circle(led,16,tint,false,1.7,true)
+			text(c,led.x,315,str(i+1),17,NIGHT if down else tint)
+	if c.beacon:
+		var target:String="BAY"[current]
+		text(c,1097,276,"BEACON JACKPOT",18,GOLD,tight)
+		text(c,1097,308,"Hit %s for +%d"%[target,c.jackpot_value()*c.multiplier],21,CREAM)
+		c.draw_rect(Rect2(981,323,232,7),NIGHT)
+		c.draw_rect(Rect2(981,323,232.*c.beacon/c.BEACON_TIME,7),GOLD.lerp(HOT,1.-float(c.beacon)/c.BEACON_TIME))
+		text(c,1097,352,"Plus 3s of ball save",16,SKY,fine)
+		text(c,1097,375,"Next jackpot grows" if c.jackpots<3 else "Maximum jackpot",15,MINT,fine)
+		text(c,612,407,"SHOOT   "+target,20,GOLD.lerp(CREAM,pulse),tight)
+		text(c,612,436,"%d s"%ceili(c.beacon/240.),21,CREAM)
+	else:
+		text(c,1097,276,"BEACON RUN",18,GOLD,tight)
+		text(c,1097,352,"Hit 1, 2 and 3 on either rail.",17,CREAM)
+		text(c,1097,375,"Then hit the glowing buoy.",16,SKY,fine)
+		text(c,612,407,"HIGH TIDE",20,Color("75b9bf"),display)
+		text(c,612,435,"+%d"%(300*c.multiplier),21,Color("72bcb9"),tight)
 
 func flipper(c,a:Vector2,b:Vector2) -> void:
 	c.draw_line(a+UNDER,b+UNDER,NIGHT,25,true)

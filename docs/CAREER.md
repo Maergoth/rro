@@ -96,9 +96,9 @@ Open **World** from home. Choose a country and region, then **Explore** followed
 
 ## Choose a destination
 
-Once you have a home, your first day starts inside. When you sign back in, the game checks for an active shift or dinner, then your last home, street or driving position. A home you visited needs a permanent key and a free visitor spot to let you back in. If that access is gone, you return to your own home. Parking saves separately from where you last stood. The street outside your windows is the same block you walk onto. Go through the door, approach your parked car or bike and press **E** to board. **Where to?** floats over the view from your seat. Choose work, dining, home or a friend’s place. If you’re parked at home, **Return inside** takes you through the door. Without a job, choose **Look for job** to set a route. Walk to the restaurant on arrival to see current openings and apply. The paper, phone and home computer also list openings.
+Once you have a home, your first day starts inside. When you sign back in, the game checks for an active shift or dinner, then your last home, street or driving position. A home you visited needs a permanent key and a free visitor spot to let you back in. If that access is gone, you return to your own home. Parking saves separately from where you last stood. The street outside your windows is the same block you walk onto. Go through the door, approach your parked car or bike and press **E** to board. **Where to?** floats over the view from your seat. Choose work, dining, home or a friend’s place. If you’re parked at home, **Get out at home** leaves you beside your vehicle. Without a job, choose **Look for job** to set a route. Walk to the restaurant on arrival to see current openings and apply. The paper, phone and home computer also list openings.
 
-Choose a stop to see the travel options. **Manual** lets you steer in first person. **Automatic** drives on the right and parks for you, even when you switch to another application. **Skip** goes straight to the destination. **Drive around** or **Ride around** starts in manual control with no route. At work, choose a role and clock in after you arrive. Visiting a friend uses a one-time invitation when you enter.
+Choose a stop to see the travel options. **Manual** lets you steer in first person. **Automatic** drives on the right and parks for you, even when you switch to another application. **Drive around** or **Ride around** starts in manual control with no route. At work, choose a role and clock in after you arrive. At your house or a friend’s, you arrive on foot outside. Walk to a door, face it and press **E** to enter. A one-time invitation is used when you enter.
 
 The mouse lets you look around independently while driving or cycling. Look down to see your hands follow the wheel or handlebars. On a bike, two fingers cover each brake lever and squeeze as you brake. Nearby traffic and pedestrians vary by district and time of day. City streets are busiest around rush hour and quieter overnight. The game simulates street activity only around you.
 
@@ -110,10 +110,23 @@ The mouse lets you look around independently while driving or cycling. Look down
 | Park in your own garage | Slow down beside the driveway and press **G**. |
 | See the route | **M** opens the district map. Select a stop or right-click to drop a pin on the nearest street. At a stop, **V** reopens destinations. |
 | Switch between automatic and manual | **F** with a destination selected. |
-| Skip the trip | **Space** while driving to a named stop. A dropped pin requires driving. |
+| Enter a house | On foot, face an accessible door and press **E**. |
+| Fish, shop or dig | Press **E** at a waterside rail, at Tide & Timber or beside a buried chest. Open tackle anywhere on foot with **T**. |
 | Return | **Esc** closes the map or goes back one choice. On **Where to?** at your parking spot it steps out beside the vehicle. During automatic travel it returns steering to you. |
 
 Face your front door and click or press **F** to step outside. From a restaurant, hold **F** facing the entrance in first person to clock out and walk outside. You can also choose **Head outside** on the shift report. Regional drives are local to the destination district. You can see other players on your block and its eight neighbors. Use the street address to meet a friend outside their home. Keys and invitations update your available destinations while you travel.
+
+**Alt+Tab** releases the controls. A vehicle you drive manually stops where it is. Automatic trips and passenger rides continue, and the traffic, pedestrians and signals on the active street keep moving.
+
+### Fish the district
+
+Select **Tide & Timber** on the map, park and walk to the counter. Buy a Willow creek rod for up to $8. Upgraded rods give you a wider strike window, lines forgive mistakes and optional bait shifts the catch toward larger species. Buying equips the item. A pack covers ten casts, including casts you abandon.
+
+Stand beside the water at the store, Heron Quay, Lantern Basin or another canal. Press **E** and choose **Cast line**. If you can still reach the shop, choose **Tackle** to cast. Click or press **Space** once per green ring. Early clicks and missed rings both count against you. **Esc** reels in. Look under **Catch** for your eight species records and current basket. Sell the basket at the counter to keep the records and collect the money.
+
+Larger fish and harder catches build a separate fishing skill. You see it on level-up. Higher ranks improve timing and the odds of a difficult catch.
+
+Each landed fish has a 1 in 250 chance to reveal a treasure map when you have no active map in the district. Choose **Mark search area on map**. Search both banks around the X for the corner of a wooden chest in the dirt. The map lasts up to 48 hours. Anyone can dig first, including a player who never found the map. The first dig awards up to $1,000 plus tackle or work trinkets. You can wear one trinket at a time. The legendary Crown of Tides, Polaris chronometer and Blue Marlin brooch add 25 to your Charisma, Intellect and Dexterity work ratings respectively.
 
 ### At a restaurant as a guest
 
@@ -123,7 +136,7 @@ Press **Esc** or move the pointer to the top right and click **•••** for *
 
 ### Inside your car
 
-Look at a control until the dot appears and click. Each front door has a silver handle and a window switch. Stop in manual mode to open a door. The instrument panel shows a red door light until both doors latch. You can still step out at a parking space. Close the doors before pulling away, starting an automatic trip or skipping.
+Look at a control until the dot appears and click. Each front door has a silver handle and a window switch. Stop in manual mode to open a door. The instrument panel shows a red door light until both doors latch. You can still step out at a parking space. Close the doors before pulling away or starting an automatic trip.
 
 To ride with a friend, approach their stopped car on foot and click it. The driver can accept with **Y** or decline with **N**. One passenger can ride up front. Passengers can open their phone with **P**, view the map with **M**, tune the radio, change the climate and operate their own window. To get out, wait for a stop, click your door handle and walk toward the opening.
 
@@ -135,7 +148,7 @@ Sport models and combustion cars listed at $2,500 or above have an upshift light
 
 ### Shop for a car
 
-Choose **Car shop** from your car or bicycle, then drive manually, use automatic travel or skip. You can also walk into Motor Row from the street. Press **Tab** on the lot to open the directory.
+Choose **Car shops** from your car or bicycle. Each district has five branches, listed nearest first. Pick one and drive manually or use automatic travel. You can also walk onto the lot and press **Tab** for the directory. Collect a purchase at the branch you chose. Bring your vehicle to that branch for repairs or a trade.
 
 1. Compare twelve models. The lot carries one of six trims per model and refreshes every six hours. Rare, Epic and Legendary deliveries have a 12%, 3.2% and 0.8% chance per model. They add 1, 2 or 4 percentage points of commute XP and cut normal upkeep by 5%, 15% or 30%.
 2. Pick **Find bay** and walk to the marked display. Facing into the lot, row A is on your left and row B is on your right. Click the car or press **E**. Drag to look around, scroll to zoom.
@@ -152,7 +165,7 @@ Choose **Car shop** from your car or bicycle, then drive manually, use automatic
 
 **Choose your address.** Select a green square on the street map or use **Previous lot** and **Next lot**. That square is the front door. Check the street address, highlighted grounds, price and building dimensions before choosing **Use this lot**. Someone else can still take it until you finish the move. If that happens, pick another address. Your previous home and money stay intact.
 
-Standard lots cover 0.77 acres on the regional map. Wide and Deep each cover 1.55 acres and a Full block covers 3.10 acres. The street compresses distances for travel. The separate floor plan gives the actual buildable space. A two-story Custom Build starts at 22 × 18 tiles per floor. Wide adds 14 tiles across, Deep adds 10 tiles behind and Full block gives you both, up to 36 × 28 tiles and 125 pieces. The family home uses a standard lot.
+Your lot includes the house, garage and yard up to the marked boundary. The sidewalk stays public. One Standard square covers 0.77 acres on the regional map. Wide adds one square beside it and Deep adds one behind it, for 1.55 acres each. L-shaped includes both additional squares for 2.32 acres, leaving the opposite corner available to another household. Full block includes all four squares for 3.10 acres. The street compresses distances for travel. The separate floor plan gives the actual indoor building space. A two-story Custom Build starts at 22 × 18 tiles per floor. Wide adds 14 tiles across, Deep adds 10 tiles behind and both L-shaped and Full block give you 36 × 28 tiles and up to 125 pieces. The family home uses a standard lot.
 
 Each character can have one home. Purchases and rent use the shared account balance. Game prices start at one tenth of the design reference amounts. Each region adjusts for its local cost index. Within the region, city rates are 40% above suburban rates and country rates are 25% below, before rounding. The table shows standard lots in the Mid-Atlantic suburbs. Each extra square adds $3,500 to the purchase price or about $45 a month to rent there, rounded when billed weekly.
 
@@ -191,6 +204,8 @@ Each character can have one home. Purchases and rent use the shared account bala
 
 **Upstairs.** New Terrace Houses, Hillcrest Estates and custom builds have two floors. Older single-floor layouts keep their original dimensions. Look at the spiral stairs and click or press **F** to change floors. Only people on your floor appear. In Build mode or during a tour, use **Page Up** and **Page Down** or the floor buttons. To move a piece upstairs, pick it up, change floors, then place it. The placement and bonus limits apply across both floors together. Keep the stairs and landing clear. The street exit is downstairs.
 
+Owners can drag the spiral staircase in the floor plan or choose **Build → Walls & doors → Move stairs**. The stairs, opening and landing move together on both floors at no charge. A red preview identifies a conflict, including furniture, doors, switches or a blocked path on the other floor. Right-click to cancel or use **Ctrl + Z** to undo the move.
+
 **Renting.** Pay the first week up front. The next payment falls at New York midnight seven calendar days later. Renewals run even when you are away. If the account cannot cover the full amount, the lease ends, the account keeps its remaining balance and every piece goes to storage. Buy your current rental to keep its layout and end renewals. Rent already paid is nonrefundable.
 
 **Financing.** Choose **Loan** on a home or building lot to review a 20% down payment and a one-time 8% fee on the amount borrowed. A $5,500 lot costs $1,100 down plus 24 payments of $198, or $5,852 total. The first payment falls at New York midnight next month on the day you bought the property. Shorter months use their last day. **Pay off** clears the remaining balance. The fee stays fixed. A missed payment sells the home, pays the balance, credits any proceeds and stores your furniture.
@@ -199,7 +214,9 @@ Each character can have one home. Purchases and rent use the shared account bala
 
 **Furniture.** Each character can own 200 pieces across the home and storage. Saved furniture adds its listed stat bonus to that character at work, including after logout. A second bed in a studio is decorative. In a cottage the two beds together add 0.8 Stamina. Storing a piece ends its contribution until you place it again. Furniture leaves starting points and learned skill investments unchanged.
 
-**Building.** Renters can furnish, layer rugs and use the installed switches. Only owners can replace floors, change walls and openings or place switches. Custom Build starts with an unfinished shell. Each new floor tile costs $18 for framing plus the chosen finish. Changing a finished tile costs only the finish. New or altered walls cost the selected material plus $65 for a door or $88 for a window. Check the construction and furniture total before **Save**. **Back** asks before discarding unsaved changes.
+**Building.** Renters can furnish, layer rugs and use the installed switches. Only owners can replace floors, change walls and openings or place switches. Custom Build includes the land and both storeys of the unfinished shell in the purchase price. The local price depends on the lot and interior area. Each tile costs $1–$5 to finish or replace, including on existing lots. New or altered walls cost the selected material plus $65 for a door or $88 for a window. Check the construction and furniture total before **Save**. **Back** asks before discarding unsaved changes.
+
+On the floor plan, hold **Ctrl** over furniture to see a red highlight and a **$+** cursor with the amount. Click an owned piece and choose **Sell** to receive half its catalog price when you save, or **Store instead** to keep it. **X** stores a piece directly. Legendary rewards can only be stored. Removing an unpaid purchase cancels its full charge. Undo a sale with **Ctrl + Z** before saving. The save total includes both purchases and sale proceeds.
 
 **Exterior doors.** Keep the original front door. Add another door on a ground-floor outside wall and save. Walk through it to arrive beside that same door in the street. You can return through it with the same access you need at the front. Keep the approach clear of furniture and stairs. Upstairs exterior walls can have windows.
 
@@ -219,7 +236,7 @@ Each character can have one home. Purchases and rent use the shared account bala
 | Walk and aim | **WASD** and mouse |
 | Open the catalog or return to mouse look | **Tab** or **B** |
 | Pick up or place a piece | Left click. Green permits placement. Red shows an obstruction or limit. |
-| Rotate or cancel | **R** or mouse wheel to rotate, right click to cancel |
+| Rotate or cancel | Use the **−90°** and **+90°** buttons, or the mouse wheel while aiming in first person. Right click cancels. |
 | Home only | **X** to store, **Ctrl+Z** and **Ctrl+Y** for undo and redo, **Ctrl+S** to save |
 | Restaurant only | **G** switches between indoors and the patio. Successful placements save immediately. |
 
@@ -235,12 +252,12 @@ The restaurant studio has 45 floor options and 38 wall finishes. Filter floors b
 
 At home, press **B** and choose **Edit outside**. You can also open **Exterior** in the restaurant studio or home management. Renters use **Landscape** in home management. The outdoor studio saves separately. Returning to the room keeps your indoor draft and its costs. Outdoor changes are free, add no stats and appear on the street after saving. Buying your rental keeps the garden.
 
-* **Garden** has 22 types of trees, flowers, fences, benches, lights and other decorations. Place up to 24 objects in the 12 × 5 yard, keeping entrances and driveways clear. This allowance is separate from indoor furniture.
+* **Garden** has 22 types of trees, flowers, fences, benches, lights and other decorations. Every home lot square has a 14 × 14 outdoor grid. Use **Overhead** to see the border and place decorations around the house and garage. Keep doors and driveways clear. Each square adds room for 24 objects, up to 96 on a full block. Restaurant yards have a 12 × 5 grid and room for 24 objects. This allowance is separate from indoor furniture.
 * **Ground** has eight surfaces. Click a tile, drag a rectangle or cover the entire yard.
-* On larger lots, **Landscape grounds** previews an open lawn, orchard, dining terrace or flower beds for the extra land. Choose **Use design** and save. The front yard keeps its individual decorations.
+* On larger lots, **Landscape grounds** previews an open lawn, orchard, dining terrace or flower beds for the extra land. Choose **Use design** and save. Choose **Open lawn** to edit the extra land tile by tile. Switching to a preset hides those edits until you return to Open lawn. The main yard keeps its individual decorations.
 * **Building** lets owners choose a gable, hip, flat, shed or mansard roof. Pick from 12 colors for roof, walls and accents.
 * Homeowners can use **Move garage left** or **Move garage right** to swap sides as seen from the street. The house shifts within the lot to make room. The driveway and garden move with the garage. A vehicle parked in the garage follows it. Street parking stays put.
-* Rotate a held object with the wheel or **R**. Without an object, the wheel zooms. Turn the view with **Q/E** or drag with the middle mouse button. **X** removes a piece. Right click cancels. Use **Ctrl+Z**, **Ctrl+Y** and **Ctrl+S** to undo, redo and save.
+* Rotate a held object with **−90°**, **+90°** or the wheel. Without an object, the wheel zooms. Turn the view with **Q/E** or drag with the middle mouse button. **X** removes a piece. Right click cancels. Use **Ctrl+Z**, **Ctrl+Y** and **Ctrl+S** to undo, redo and save.
 
 ## Prepare for service
 
@@ -362,7 +379,7 @@ The owner opens **My restaurant**. A friend on Manager duty can handle service w
 2. Drag a mint edge or its arrow east or south to add up to 6 m in half-metre steps. You can build all the way to the sidewalk. Remove any marked bays, furniture or obstacles in the way first. Check added area and cost before releasing. Keep both approaches to the automatic connecting door clear.
 3. **Focus restaurant** brings the interior closer. Use the wheel to zoom, middle-drag to pan, **Q / E** to rotate, and **Home** or **Fit** to reframe the property. **Anchors** toggles the attachment markers. Zoom out to see passing cars, city pedestrians or grazing cattle. The mint dashed boundary marks the buildable parcel. Scenery outside it is decorative.
 4. Choose **Floors** and drag a rectangle. Choose **Walls** and draw along a grid line. An opening tool places one door, arch or window per click. Only changed tiles and wall segments count toward the price. Painting across a protected doorway fails as one transaction.
-5. Search **Build & furnish** by name, category or tier. Click an item and then a location, or drag the card onto the floor. **R** turns the preview. The footprint turns red on a conflict. Click an installed piece for move, turn, repair when needed, or sale at the quoted refund. The kitchen count reflects working equipment. Choose **Patio** for outside items. Click for styles, or drag to place the base style.
+5. Search **Build & furnish** by name, category or tier. Click an item, use **Turn −90°** or **Turn +90°** to adjust its orientation and click a location. You can also drag a card onto the floor. The footprint turns red on a conflict. Click an installed piece for move, turn, repair when needed, or sale at the quoted refund. The kitchen count reflects working equipment. Choose **Patio** for outside items. Click for styles, or drag to place the base style.
 6. Click a parking space and choose **Standard** for $48 or **Accessible** for $85. Changing the designation costs the new marking price. **Remove bay** frees the land without a refund and clears any older fittings together. Move the vehicle home first if the space is occupied.
 
 **Acceptance check.** Start with a 24 × 16 building. Drag east by 1.5 m. The preview adds 48 cells, or 12 m², for $864. Release and check for the new connection. Drag south across a marked bay. Verify the blocked preview, unchanged treasury and original footprint. Run `node tools/three/try-restaurant.mjs --test --design --render` in a staged source checkout for this check and catalog placement.

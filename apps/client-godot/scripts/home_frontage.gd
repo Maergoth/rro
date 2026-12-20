@@ -29,7 +29,7 @@ func setup(owner_builder,arrival) -> void:
 				street.manual()
 				street.replace_front(lot,lot.id)
 				install(lot)
-				# A skipped trip can reach the door before the last scenery request
+				# A traveller can reach the door before the last scenery request
 				# returns. Its callback belongs to the now closed travel screen.
 				if not street.map_blocks.has(street.last_block):
 					builder.game.api.post_json("/v1/commute",{"action":"chunks","regionId":street.region,
@@ -200,9 +200,9 @@ func sync_view() -> void:
 		# garage, car and the other street geometry stay in registration
 		# through every window, including on the estate's upper floors.
 		var span:Vector2i=builder.draft.limit.size
-		var ratio:=Street.Block.Facade.parcel_scale(span.x,doors) if origin.has("residential") else 1.
+		var ratio:=Street.Block.Facade.parcel_scale(span.x,span.y) if origin.has("residential") else 1.
 		var basis:=Basis(Vector3.UP,turn).scaled(Vector3.ONE/ratio)
-		var front:=2.67 if origin.get("exterior") or origin.has("residential") else 3.38
+		var front:float=Street.Block.Facade.FRONT if origin.has("residential") else 2.67 if origin.get("exterior") else 3.38
 		var anchor:=Vector3(origin.x+Street.Block.door_offset(origin),0.,origin.z+front*origin.facing)
 		# Every floor lines up with the ground-floor entrance. The upper
 		# floor's spawn point is its stair landing, often several metres away.

@@ -68,7 +68,7 @@ static func label_3d(host:Node3D,at:Vector3,heading:float,value:String,tint:Stri
 	host.add_child(title)
 	return title
 
-static func frontage(block,x:float,z:float) -> void:
+static func frontage(block,x:float,z:float,branch:="Motor Row") -> void:
 	for s:float in [-1.,1.]:
 		var a:=x+s*POST_X
 		block._box(a,1.965,z,.26,3.93,.37,DARK)
@@ -80,13 +80,13 @@ static func frontage(block,x:float,z:float) -> void:
 	for n in 3:
 		block._box(x+4.27-n*.35,4.02,z-.305,.20,.56,.04,AQUA if n!=1 else MILK,.45)
 		block._box(x-4.27+n*.35,4.02,z-.306,.20,.56,.04,GOLD if n!=1 else MILK,.45)
-	label_3d(block,Vector3(x,4.04,z-.301),PI,"MOTOR  ROW",MILK,.82,6.14)
+	label_3d(block,Vector3(x,4.04,z-.301),PI,branch.to_upper(),MILK,.82,6.14)
 
-func build(block,base:Vector2) -> void:
+func build(block,base:Vector2,branch:="Motor Row") -> void:
 	origin=base
 	var x:=base.x
 	var z:=base.y
-	frontage(block,x,z+6.97)
+	frontage(block,x,z+6.97,branch)
 	block._box(x,.007,z+20.,26.6,.014,LOT_DEPTH,TARMAC)
 	block._box(x,.016,z+19.93,7.7,.009,26.82,"465869")
 	for n in 10:
@@ -145,8 +145,8 @@ func build(block,base:Vector2) -> void:
 		block._box(x, .12+n*.165,z+32.988,21.72,.093,.056,"765443")
 	block._box(x,2.52,z+33.12,21.9,.07,.32,LAMP)
 	block._box(x,1.46,z+32.918,7.2,1.54,.121,DARK)
-	label_3d(self,Vector3(x,1.47,z+32.836),PI,"MOTOR  ROW",MILK,.78,6.)
-	label_3d(self,Vector3(x,1.53,z+33.246),0.,"MOTOR  ROW",MILK,.78,6.)
+	label_3d(self,Vector3(x,1.47,z+32.836),PI,branch.to_upper(),MILK,.78,6.)
+	label_3d(self,Vector3(x,1.53,z+33.246),0.,branch.to_upper(),MILK,.78,6.)
 
 func contains(p:Vector2) -> bool:
 	# Include the near sidewalk. The automatic parking step lands at 4.97 m.

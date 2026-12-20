@@ -282,6 +282,7 @@ export function homeVisit(db:Database,id:string,session:string,body:Body,now=Dat
     if(action==="save"){
       if(readOnly)throw new ApiError(403,"Family furniture stays in place.");
       if(!canMove)throw new ApiError(403,"Ask for permission to rearrange furniture.");
+      if(owner!==id&&body.saleIds!==undefined)throw new ApiError(403,"Only the resident can sell furniture.");
       if(owner===id)data=changeHousing(db,id,{...body,regionId:room.region_id},now);
       else rearrangeHome(db,owner,id,String(here.display_name),body.version,body.layout,now);
     }

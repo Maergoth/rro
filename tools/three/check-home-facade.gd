@@ -157,21 +157,21 @@ func check_garage(position:Vector2,facing:int,width:int) -> void:
 	var b:=make(data)
 	await process_frame
 	var rect:Rect2=locate(b).get_meta("footprint")
-	var ratio:=Street.Block.Facade.parcel_scale(width)
-	var door:=Vector3(home.x+Street.Block.door_offset(home),0,home.z+facing*2.67)
+	var ratio:=Street.Block.Facade.parcel_scale(width,shell.height)
+	var door:=Vector3(home.x+Street.Block.door_offset(home),0,home.z+facing*Street.Block.Facade.FRONT)
 	check(is_equal_approx(rect.size.x/(width*.5),rect.size.y/(shell.height*.5)),"Floor plan aspect ratio")
-	if width<=18:check(is_equal_approx(ratio,1.),"Regular homes retain real dimensions")
+	check(rect.size.y<=6.751,"Keep a yard behind deep floor plans")
 	check(b.garage_position(b.parking,true)==data.parking,"Server parking address unchanged")
 	var garage_side:String=home.exterior.get("garageSide","")
 	var distance:float=(b.parking.x-door.x)*facing
 	if garage_side:
 		check(is_equal_approx(distance,Street.Block.Facade.DRIVE*(1. if garage_side=="right" else -1.)),"Garage side from the street")
 	var inward:=1. if fposmod(home.x,40.)<20. else -1.
-	var center:float=home.x+inward*3.095
-	check(absf(b.parking.x-center)+1.71<6.61 and absf(door.x-center)+Street.Block.Facade.HALF_SPAN<6.61,"House and bay stay inside property")
-	check(b.car.position.distance_to(Vector3(Street.garage_slot(home).x,0,home.z))<.001,"Car centred in the garage")
+	var center:float=home.x+inward*3.
+	check(absf(b.parking.x-center)+1.71<6.25 and absf(door.x-center)+Street.Block.Facade.HALF_SPAN<6.25,"House and bay keep a setback inside property")
+	check(b.car.position.distance_to(Vector3(Street.garage_slot(home).x,0,home.z-5.*facing))<.001,"Car centred in the garage")
 	check(b.walkable(b.boarding_point()),"Walkable garage apron")
-	check(not b.walkable(Vector2(b.parking.x+1.46,home.z)),"Solid garage wall")
+	check(not b.walkable(Vector2(b.parking.x+1.46,b.parking.z)),"Solid garage wall")
 	b.hud.hide()
 	b.lens.look_at_from_position(door+Vector3(5.,2.5,11.*facing),door+Vector3(0,2.32,0))
 	await shot("home-%d-%d-%d-%s"%[width,position.x,position.y,garage_side])
@@ -220,7 +220,7 @@ func run() -> void:
 	var art=locate(b)
 	check(art!=null and art.get_meta("apertures")==27,"All windows on both floors")
 	check(art.has_node("Glazing"),"Transparent resident glazing")
-	check(b.walkable(Street.door(home)) and not b.walkable(Street.point(home)),"Walkable door and solid home")
+	check(b.walkable(Street.door(home)) and not b.walkable(Street.door(home)+Vector2.DOWN*2.),"Walkable door and solid home")
 	check(b.walkable(Vector2(Street.garage_slot(home).x,170)),"Garage still open to owner")
 	b.lens.look_at_from_position(Vector3(166,2.1,157),Vector3(172,2.25,168))
 	await shot("street-facade")

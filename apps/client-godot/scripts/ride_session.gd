@@ -317,7 +317,7 @@ func return_to_street() -> void:
 	var spot:=Vector2(car.position.x,car.position.z)
 	var forward:Vector2=street.forward(car.rotation.y)
 	var out:=Vector2(-forward.y,forward.x)
-	var garage:bool=street.places.any(func(p):return p.kind=="home" and absf(p.z-spot.y)<.5 and absf(p.x-spot.x)<8.)
+	var garage:bool=street.places.any(func(p):return p.kind=="home" and street.point(street.garage_slot(p)).distance_squared_to(spot)<1.)
 	street.pending_exit={"point":spot,"angle":car.rotation.y,"width":street.car_width,"length":street.car_length,"garage":garage}
 	street.driving=false
 	street.speed=0.

@@ -121,7 +121,7 @@ func test_market(game: Demo) -> void:
 	game.owner_shift.pressed.emit()
 	while not is_instance_valid(game.travel.street) and Time.get_ticks_msec()<deadline:await process_frame
 	if not is_instance_valid(game.travel.street):fail("Could not start work commute");return
-	preload("board-trip.gd").skip(game.travel)
+	await preload("board-trip.gd").drive(game.travel)
 	while is_instance_valid(game.travel) and Time.get_ticks_msec()<deadline:await process_frame
 	if not is_instance_valid(game.career_view.team_room):fail("Did not arrive at work");return
 	var crew=game.career_view.team_room

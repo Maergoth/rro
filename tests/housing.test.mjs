@@ -45,7 +45,7 @@ const stat=(db,id,key)=>characterAttributes(db,id).find(a=>a.attributeId===key);
 test("each neighbourhood offers addressable lots of every size, with area and acreage pricing",t=>{
   const {db,id}=fixture(t);
   const {parcelSizes}=housing(db,id);
-  assert.deepEqual(parcelSizes.map(p=>p.shape),["single","wide","deep","block"]);
+  assert.deepEqual(parcelSizes.map(p=>p.shape),["single","wide","deep","corner","block"]);
   const capacity=db.prepare("SELECT capacity FROM regions WHERE id=?").get(regionId).capacity;
   const blocked=new Set([...businessLots(regionId,capacity),...dealerLots(db,regionId,capacity)]);
   const rates=[];
@@ -54,12 +54,13 @@ test("each neighbourhood offers addressable lots of every size, with area and ac
     for(const size of parcelSizes){
       const page=housingParcels(db,regionId,area,size.shape);
       assert.ok(page.vacant.length);
-      const {widthM,depthM,acres}=page.size;
-      assert.equal(acres,Math.round(widthM*depthM*100/4046.8564224)/100);
+      const {widthM,depthM,acres,squares}=page.size;
+      assert.equal(acres,Math.round((widthM*depthM-(size.shape==="corner"?56*56:0))*100/4046.8564224)/100);
       for(const lot of page.vacant){
         const cells=parcelLots(lot,size.shape);
         const pos=location(lot);
-        assert.equal(cells.length,size.across*size.back);
+        assert.equal(cells.length,squares);
+        if(size.shape==="corner")assert.deepEqual(cells,parcelLots(lot,"block").slice(0,3));
         for(const cell of cells){
           assert.ok(!blocked.has(cell));
           const next=location(cell);
@@ -73,9 +74,11 @@ test("each neighbourhood offers addressable lots of every size, with area and ac
       prices.push([plot.priceCents,page.listings[0].rentCents]);
     }
     for(const i of [0,1]){
-      assert.ok(prices[0][i]<prices[1][i] && prices[1][i]===prices[2][i] && prices[2][i]<prices[3][i]);
+      assert.ok(prices[0][i]<Math.min(prices[1][i],prices[2][i]));
+      assert.ok(Math.max(prices[1][i],prices[2][i])<prices[3][i]&&prices[3][i]<prices[4][i]);
     }
-    rates.push(prices[3][0]);
+    assert.equal(prices[1][1],prices[2][1]);
+    rates.push(prices[4][0]);
   }
   assert.ok(rates[0]<rates[1]&&rates[1]<rates[2]);
   assert.throws(()=>housingParcels(db,regionId,"city","bogus"),{status:400});
@@ -265,13 +268,31 @@ test("different designs share the same category cap, and carpets still layer ben
   }
 });
 
-test("lot framing, finishes, walls and openings are charged from final changes across levels",t=>{
+test("custom homes include both storeys and cost about as much per area as a comparable finished home",t=>{
+  const {db,id}=fixture(t);
+  const {construction:rates,parcelSizes}=housing(db,id);
+  assert.equal(rates.framingCents,0);
+  assert.deepEqual([...new Set(Object.values(rates.floors))].sort(),[100,200,300,400,500]);
+  const areaOf=spec=>spec.width*spec.height*spec.floorCount;
+  for(const area of ["city","suburb","country"])for(const {shape} of parcelSizes){
+    const {listings}=housingParcels(db,regionId,area,shape);
+    const plot=listings.find(x=>x.id==="plot");
+    const built=listings.find(x=>x.id===(shape==="single"?"townhouse":shape==="block"?"manor":"gallery"));
+    const partitions=2*(plot.width+plot.height)*rates.walls["painted-plaster"]+6*rates.openings.door;
+    const finished=plot.priceCents+areaOf(plot)*rates.floors["oak-plank"]+partitions;
+    const relative=(finished/areaOf(plot))/(built.priceCents/areaOf(built));
+    assert.ok(relative>.8&&relative<1.2,area+" "+shape+" price ratio "+relative);
+    assert.equal(plot.terms.downCents+plot.terms.principalCents,plot.priceCents);
+  }
+});
+
+test("lot finishes, walls and openings are charged from final changes across levels",t=>{
   const {db,id,act,funds}=fixture(t);
   funds(9000000);
   const {listings,construction:rates}=housing(db,id);
   const plot=listings.find(x=>x.id==="plot");
-  assert.ok(listings.filter(x=>x.id!=="plot").every(x=>x.priceCents>plot.priceCents));
   const start=act("buy",{listingId:"plot"});
+  assert.equal(start.cashCents,9000000-plot.priceCents);
   const baseline=start.home.layout;
   assert.ok(baseline.cells.every(c=>c.unfinished));
   assert.throws(()=>act("save",{layout:{...baseline,objects:[piece("chair",1,1)]}}),/Finish the floor/);
@@ -284,7 +305,7 @@ test("lot framing, finishes, walls and openings are charged from final changes a
     delete tile.unfinished;
     tile.surfaceId="white-hex";
   }
-  const quote=rates.walls["oak-panel"]+rates.openings.door+2*(rates.framingCents+rates.floors["white-hex"]);
+  const quote=rates.walls["oak-panel"]+rates.openings.door+2*100;
   assert.throws(()=>act("save",{layout,expectedCents:0}),/price changed/);
   assert.deepEqual(housing(db,id),start);
   const paid=act("save",{layout,expectedCents:-quote});

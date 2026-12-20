@@ -3,6 +3,7 @@ Run after districts.py with the same offline environment. No image files are mod
 """
 import concurrent.futures
 import math
+import subprocess
 from pathlib import Path
 import districts
 
@@ -65,3 +66,4 @@ if __name__=="__main__":
             lines.append('\t],')
             print(name, {c:"".join(rows).count(c) for c in "WPAXY"},flush=True)
     OUTPUT.write_text("\n".join(lines)+"\n}\n",encoding="utf8",newline="\n")
+    subprocess.run(["node", "tools/three/waterfront.mjs"], check=True)

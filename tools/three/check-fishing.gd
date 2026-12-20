@@ -1,0 +1,476 @@
+extends "check-commute-street.gd"
+## Headless street, real controls, deferred transport. Replay callbacks in
+## arbitrary order without moving the mouse, waiting on a cast or using a save.
+const Fishing=preload("res://scripts/fishing.gd")
+const Travel=preload("res://scripts/travel.gd")
+const SHOP:=Vector2(170,210)
+const PIER:=Vector2(210,210)
+const RAIL:=Vector2(228,220)
+const CHEST:={"id":"first","x":232.55,"z":223.1}
+const OTHER:={"id":"second","x":232.55,"z":216.9}
+const CAST:={"token":"line-7","marks":[2400,3900,5550,7100,8580,10180,11800],"difficulty":1,"window":421,"misses":1}
+const CATALOG:=[
+	{"kind":"rod","id":"willow","name":"Willow creek rod","detail":"Light tackle for your first cast","cents":800},
+	{"kind":"rod","id":"surf","name":"Drift surf rod","detail":"+45 ms on every strike","cents":4200},
+	{"kind":"line","id":"braid","name":"Braided line","detail":"Tolerates one extra missed strike","cents":1800},
+	{"kind":"bait","id":"worms","name":"Worms","detail":"10 casts","cents":125},
+	{"kind":"bait","id":"shrimp","name":"River shrimp","detail":"10 casts","cents":270}]
+const TRINKET:={"id":"gull","kind":"trinket","name":"Sea glass gull","grade":"rare","stat":"dexterity","value":10}
+
+class PierApi:
+	var requests:Array=[]
+	func request_json(path:String,method:int,body:Dictionary,callback:Callable,quiet:bool) -> void:
+		requests.append({"path":path,"method":method,"body":body.duplicate(true),"callback":callback,"quiet":quiet})
+
+class Cues:
+	var effects:Array=[]
+	func play_effect(cue:String) -> void:effects.append(cue)
+
+class Session:
+	var api:=PierApi.new()
+	var sound:=Cues.new()
+	var bootstrap:={"character":{"cashCents":0},"inventory":{"cashCents":0}}
+
+class PierStreet extends Offline:
+	var captures:=0
+	var releases:=0
+	func capture() -> void:captures+=1
+	func release() -> void:releases+=1
+
+var trip:=Travel.new()
+var session:=Session.new()
+var view:=PierStreet.new()
+var box:Fishing
+var presence:StreetPlayers
+var requests:Array=session.api.requests
+var fixtures:Array=[]
+
+func pier(index:int,p:Vector2) -> Dictionary:
+	return {"kind":"fishing","id":"pier-"+str(index),"name":["Tide & Timber · Tackle","Heron Quay","Lantern Basin"][index],
+		"address":"100 Dock Street","x":p.x,"z":p.y,"facing":-1,"pier":index,"lit":true,
+		"mine":false,"accessible":true,"stories":1,"style":0,"area":"city"}
+
+func state(changes:Dictionary={}) -> Dictionary:
+	var data:={"catalog":CATALOG,"charms":[TRINKET],"owned":["willow"],"equipped":{"rod":"willow"},"bait":{},
+		"version":4,"water":box.water(),"shop":box.shop(),"cashCents":3200,"basket":{},"result":{}}
+	return data.merged(changes,true)
+
+func take(action:String) -> Dictionary:
+	check(not requests.is_empty(),"Missing "+action)
+	if not requests:return {"callback":Callable(),"body":{}}
+	var request:Dictionary=requests.pop_front()
+	var body:Dictionary=request.body
+	check(request.method==HTTPClient.METHOD_POST and request.quiet,"Quiet POST for "+action)
+	check(body.action==action,"Expected "+action+" got "+str(body))
+	if action in ["presence","places"]:check(request.path=="/v1/commute","Street endpoints")
+	else:
+		check(request.path=="/v1/fishing" and body.regionId==trip.region,"Fishing uses active region")
+		check(body.version==box.data.get("version",0),"Version on "+action)
+	return request
+
+func deliver(request:Dictionary,data:Dictionary,ok:=true) -> void:
+	# Match request_json's decoded types, including JSON floats.
+	if request.callback.is_valid():request.callback.call(ok,JSON.parse_string(JSON.stringify(data)),200 if ok else 409)
+
+func reply(action:String,changes:Dictionary={}) -> void:
+	deliver(take(action),state(changes))
+
+func find_button(prefix:String) -> Button:
+	for button:Button in box.find_children("*","Button",true,false):
+		if button.is_visible_in_tree() and button.text.begins_with(prefix):return button
+	return null
+
+func click(prefix:String) -> void:
+	var button:=find_button(prefix)
+	check(button!=null and not button.disabled,"Enabled "+prefix)
+	if button and not button.disabled:button.pressed.emit()
+
+func has_text(fragment:String) -> bool:
+	for label:Label in box.find_children("*","Label",true,false):
+		if label.is_visible_in_tree() and label.text.contains(fragment):return true
+	return false
+
+func key(code:Key) -> void:
+	var event:=InputEventKey.new()
+	event.pressed=true
+	event.keycode=code
+	root.push_input(event,true)
+	event=event.duplicate()
+	event.pressed=false
+	root.push_input(event,true)
+
+func visit(p:Vector2) -> void:
+	view.focused=true
+	view.position_2d=p
+	# Most scenarios start after the existing walking report has settled.
+	presence.last_point=p
+	presence.last_report=Time.get_ticks_msec()*.001
+	presence.last_on_foot=true
+	view.nearest()
+	view.update_camera()
+	view.hud.interval=0.
+	view.hud.refresh(1.)
+
+func route() -> void:
+	check(box.piers.size()==3,"Pier directory")
+	trip.choose_destination()
+	deliver(take("places"),{"regionId":trip.region,"places":view.places})
+	check(trip.choice.buttons.has("fishing"),"Fishing appears in the trip directory")
+	trip.choice.buttons.fishing.pressed.emit()
+	check(trip.choice.buttons.size()==4,"Three pier destinations and back")
+	trip.choice.buttons["pier-1"].pressed.emit()
+	trip.choice.buttons.manual.pressed.emit()
+	check(not view.choosing and view.destination.id=="pier-1","Set a real pier route")
+	for destination in fixtures:
+		var center:=Street.point(destination)+Vector2(10.,10.)
+		check(view.roads.at(Fishing.block_at(center))=="W","Quay overrides ordinary lots")
+		check(not view.walkable(center),"Cannot walk on the water")
+		check(view.walkable(center+Vector2(8.,0.)),"Reachable east bank")
+	visit(PIER+Vector2(10,10))
+	check(not box.water(),"No casting from inside water")
+	visit(PIER+Vector2(19.3,10))
+	check(not box.water(),"No casting beyond the railing")
+	visit(PIER+Vector2(18.95,24.45))
+	check(not box.water(),"Corner uses radial reach")
+	visit(RAIL)
+	check(box.water() and view.hud.action.text.contains("Fish"),"On-foot waterside prompt")
+	check(view.nearby.is_empty(),"Pier never opens as a restaurant")
+	view.arrive()
+	check(view.free_roam and not view.destination and view.hud.toast.contains("fish"),"GPS hands back control at a pier")
+	visit(Street.door(fixtures[0]))
+	view.set_destination(fixtures[0])
+	view.arrive()
+	check(view.hud.toast.contains("shop") and view.walkable(view.position_2d),"Shop route ends on land")
+	check(box.shop() and box.prompt().contains("Tide"),"Shop entrance")
+	view.driving=true
+	key(KEY_T)
+	view.driving=false
+	view.frozen=true
+	box.open_box()
+	view.frozen=false
+	check(not requests and not box.visible,"No fishing in a vehicle or during a transition")
+
+func parked_at_pier() -> void:
+	# Already here. A GPS selection should get the rider out by the shop,
+	# without trying to transfer into a building or closing this trip.
+	view.parking={"kind":"street","x":170.,"z":203.,"yaw":PI*.5}
+	view.position_2d=Street.point(view.parking)
+	view.bicycle=true
+	view.driving=true
+	check(view.parked_address()=="pier-0","Parked beside the tackle shop")
+	trip.choose_destination()
+	deliver(take("places"),{"regionId":trip.region,"places":view.places})
+	trip.choice.buttons.fishing.pressed.emit()
+	view.enter.disconnect(trip.arrive)
+	var entered:=func(place):events.append(place.id)
+	view.enter.connect(entered)
+	trip.choice.buttons["pier-0"].pressed.emit()
+	check(not events and not view.driving and not view.frozen and not view.choosing,"Exit at a parked pier remains outdoors")
+	view.enter.disconnect(entered)
+	view.enter.connect(trip.arrive)
+	view.frozen=false
+	view.bicycle=false
+	view.parking={}
+
+func shop() -> void:
+	var before:=view.releases
+	presence.last_point=RAIL
+	key(KEY_E)
+	var position_update:=take("presence")
+	check(not requests and box.busy and Street.point(position_update.body)==view.position_2d,"Reaching the counter before the next broadcast resyncs first")
+	deliver(position_update,{"players":[]})
+	check(box.visible and not view.hud.visible and view.releases>before,"E opens the counter and releases street input")
+	check(box.tab=="Shop" and box.busy,"Shop context")
+	click("Refresh")
+	check(requests.size()==1,"Concurrent requests suppressed")
+	reply("view",{"owned":[],"equipped":{},"cashCents":4000,"bait":{"shrimp":250}})
+	check(has_text("Willow creek rod") and not has_text("Sea glass gull"),"Catalog excludes treasure")
+	check(not find_button("Buy   $42") and has_text("Full"),"Unaffordable tackle and capped bait unavailable")
+	var sell:=find_button("Sell catch")
+	check(sell!=null and sell.disabled,"Empty basket disables sale")
+	click("Buy   $8")
+	click("Buy   $8")
+	var buy:=take("buy")
+	check(buy.body.get("item")=="willow" and buy.body.get("cents")==800 and not requests,"One purchase at quoted price")
+	deliver(buy,state({"version":5,"result":{"message":"Equipped Willow creek rod"}}))
+	check(has_text("Owned") and box.info.text.contains("Equipped"),"Owned rod and purchase feedback")
+	check(trip.game.bootstrap.character.cashCents==3200 and trip.game.bootstrap.inventory.cashCents==3200,"Confirmed wallet refresh")
+	click("Buy   $1.25")
+	var bait:=take("buy")
+	check(bait.body.get("item")=="worms","Bait purchase")
+	deliver(bait,state({"version":6,"cashCents":3075,"bait":{"worms":10},"equipped":{"rod":"willow","bait":"worms"}}))
+	click("Tackle")
+	check(has_text("Worms   × 10") and not has_text("Drift surf"),"Tackle only lists owned items")
+	click("Unequip")
+	var equip:=take("equip")
+	check(equip.body.get("item")=="willow","Toggle selected rod")
+	deliver(equip,state({"version":7,"equipped":{}}))
+	click("Equip")
+	reply("equip",{"version":8})
+	click("Catch")
+	check(has_text("No fish yet"),"Empty catch page")
+	click("Close")
+	visit(RAIL)
+	key(KEY_E)
+	reply("view",{"owned":[],"equipped":{}})
+	var locked:=find_button("Rod required")
+	check(locked!=null and locked.disabled,"A rod is required at the rail")
+	key(KEY_ESCAPE)
+	check(not box.visible and view.hud.visible,"Escape returns to street")
+
+func run() -> void:
+	if not configure_benchmark():return
+	var data:=fixture(14.)
+	data.vehicle=""
+	cafe.roleId=""
+	cafe.serving=true
+	cafe.isNpc=true
+	fixtures=[pier(0,SHOP),pier(1,PIER),pier(2,Vector2(170,130))]
+	data.places.append_array(fixtures)
+	root.add_child(trip)
+	trip.size=Vector2(1600.,900.)
+	trip.region=data.regionId
+	trip.game=session
+	trip.add_child(view)
+	view.setup(data)
+	view.build_more(100)
+	view.set_process(false)
+	trip.attach(view)
+	box=view.angling
+	presence=trip.players
+	presence.set_process(false)
+	await process_frame
+	route()
+	parked_at_pier()
+	visit(Street.door(fixtures[0]))
+	shop()
+	await process_frame
+	catch_fish()
+	await process_frame
+	sell()
+	await process_frame
+	await treasures()
+	await process_frame
+	interruptions()
+	await process_frame
+	await cleanup()
+	trip.free()
+	await process_frame
+	print("Fishing checks ",errors)
+	quit(1 if errors else 0)
+
+func cast_line():
+	visit(RAIL)
+	view.yaw=.92
+	view.pitch=.18
+	view.update_camera()
+	key(KEY_E)
+	reply("view")
+	click("Cast line")
+	check(requests.size()==1 and not box.round_view,"Local cast waits for approval")
+	reply("cast",{"cast":CAST,"version":5})
+	var line:=box.round_view
+	check(line!=null and not box.busy,"A server challenge starts the float")
+	if not line:return null
+	line.set_process(false)
+	check(is_equal_approx(view.pitch,-.31) and Street.forward(view.yaw).dot(Vector2.LEFT)>.999,"Aim camera at the water")
+	return line
+
+func catch_fish() -> void:
+	var line=cast_line()
+	if not line:return
+	line.started=Time.get_ticks_msec()-CAST.marks[0]
+	key(KEY_SPACE)
+	check(line.next==1 and line.taps.size()==1,"Space strikes")
+	check(not line.strike(line.taps[0]+74) and not line.cost,"Debounced taps never enter the score")
+	line.started=Time.get_ticks_msec()-CAST.marks[1]
+	var mouse:=InputEventMouseButton.new()
+	mouse.button_index=MOUSE_BUTTON_LEFT
+	mouse.position=Vector2(803,498)
+	mouse.pressed=true
+	root.push_input(mouse,true)
+	mouse=mouse.duplicate()
+	mouse.pressed=false
+	root.push_input(mouse,true)
+	check(line.next==2 and trip.game.sound.effects==["splash","splash"],"Click and keyboard trigger the same cue")
+	for i in range(2,CAST.marks.size()):
+		var t:int=CAST.marks[i]+(CAST.window if i%2==0 else -CAST.window)
+		check(line.strike(t),"Inclusive mark "+str(i))
+	var end:int=CAST.marks[-1]+CAST.window
+	check(not requests,"No per-strike traffic")
+	line.tick(end+1)
+	line.tick(end+800)
+	check(line.submitted and not line.cost and requests.size()==1,"One finish after the final window")
+	var submitted:=take("finish")
+	var payload:Dictionary=submitted.body
+	check(payload.get("token")==CAST.token and payload.get("taps",[]).size()==7,"Send the live token and observed taps")
+	check(not payload.has("grams") and not payload.has("value") and not payload.has("hits"),"No client-declared rewards")
+	var loot:={"name":"Yellow perch","grams":750,"value":29,"record":true,"level":2,"map":true}
+	var chart:={"pier":1,"expires":roundi(Time.get_unix_time_from_system()*1000.)+48*3600000}
+	deliver(submitted,state({"version":6,"map":chart,"result":loot}))
+	check(box.tab=="Map" and box.target==fixtures[1] and has_text("Heron Quay"),"Treasure points at the correct public pier")
+	check(box.info.text.contains("0.75 kg") and box.info.text.contains("Personal best") and box.info.text.contains("level 2"),"Catch record and progression")
+	click("Mark search area")
+	deliver(take("places"),{"regionId":trip.region,"places":view.places,"treasureMap":chart})
+	check(box.target==fixtures[1],"GPS keeps unclaimed marker")
+	check(not box.visible and view.hud.visible and view.hud.map_open,"Mark opens street map")
+	check(view.destination==fixtures[1] and view.hud.map_center.is_equal_approx(PIER+Vector2(10,10)),"Map frames the search area")
+	check(is_equal_approx(view.yaw,.92) and is_equal_approx(view.pitch,.18),"Leaving tackle restores camera")
+	key(KEY_M)
+	check(not view.hud.map_open,"Return from map")
+	trip.refresh_places()
+	deliver(take("places"),{"regionId":trip.region,"places":view.places})
+	check(not box.target,"GPS removes a marker claimed by another player")
+	view.set_destination({})
+
+func sell() -> void:
+	visit(Street.door(fixtures[0]))
+	key(KEY_E)
+	var basket:={"Yellow perch":{"count":2,"largest":750,"value":53},"Brook trout":{"count":1,"largest":1060,"value":50}}
+	reply("view",{"version":6,"basket":basket})
+	click("Catch")
+	check(has_text("Yellow perch") and has_text("0.75 kg") and has_text("2 in basket"),"Species record in basket")
+	click("Sell catch")
+	var offer:=take("sell")
+	check(offer.body.get("cents")==103,"Quote totals the basket once")
+	deliver(offer,state({"version":7,"cashCents":3303,"result":{"cash":103}}))
+	check(box.info.text.contains("$1.03") and trip.game.bootstrap.inventory.cashCents==3303,"Confirmed sale and wallet")
+	key(KEY_ESCAPE)
+	# The shop range overlaps the western railing.
+	visit(SHOP+Vector2(1.65,2.))
+	check(box.shop() and box.water(),"Pier ranges overlap")
+	key(KEY_E)
+	reply("view",{"basket":basket})
+	check(box.tab=="Shop" and find_button("Sell catch")!=null,"Counter can sell even near water")
+	click("Tackle")
+	check(find_button("Cast line")!=null,"Tackle can cast even near the shop")
+	key(KEY_ESCAPE)
+
+func sightings(rows:Array) -> void:
+	presence.report()
+	var report:=take("presence")
+	check(report.body.get("quay",false) and report.body.mode=="foot","Only request treasure on approach")
+	deliver(report,{"players":[],"chests":rows})
+
+func treasures() -> void:
+	visit(Street.point(CHEST)+Vector2(2.16,0))
+	sightings([CHEST,OTHER])
+	var chest=box.chests.get(CHEST.id)
+	check(is_instance_valid(chest) and chest.get_parent()==view.district and not chest.is_processing(),"Streamed static chest")
+	check(box.chest_at().is_empty(),"Out of dig range")
+	sightings([CHEST,OTHER])
+	check(chest==box.chests.get(CHEST.id),"Unchanged report reuses the mound")
+	visit(Street.point(CHEST)+Vector2(1.,0))
+	check(box.prompt().contains("Dig") and view.hud.action.text.contains("Dig"),"Press E near a chest")
+	key(KEY_E)
+	check(requests.size()==1,"Opening a chest first reads current tackle")
+	reply("view",{"version":8})
+	var dig:=take("dig")
+	check(dig.body.get("chest")==CHEST.id and dig.body.get("version")==8,"Dig the selected chest at the current version")
+	var reward:={"chest":CHEST.id,"cash":12945,"item":"Sea glass gull","grade":"rare","quantity":20,"bait":"Worms"}
+	deliver(dig,state({"cashCents":16248,"version":9,"result":reward,"owned":["gull","willow"],"bait":{"worms":20}}))
+	check(not box.chests.has(CHEST.id) and box.chests.has(OTHER.id),"Dig removes only the opened mound")
+	check(not box.target and not find_button("Map") and box.info.text.contains("20 Worms") and has_text("Sea glass gull"),"Map clears and reward is equipable")
+	check(has_text("+10 dexterity") and trip.game.bootstrap.character.cashCents==16248,"Charm effect and confirmed money")
+	for b:Button in box.find_children("*","Button",true,false):
+		if not b.is_visible_in_tree() or b.text!="Equip":continue
+		if b.get_parent().find_children("*","Label",false,false).any(func(child):return child.text=="Sea glass gull"):
+			b.pressed.emit()
+			break
+	var equip:=take("equip")
+	check(equip.body.get("item")=="gull","Equip the treasure charm")
+	deliver(equip,state({"version":10,"owned":["gull","willow"],"equipped":{"rod":"willow","trinket":"gull"}}))
+	key(KEY_ESCAPE)
+	await process_frame
+	check(not is_instance_valid(chest),"Old mound released")
+	visit(Street.point(OTHER))
+	sightings([OTHER])
+	key(KEY_E)
+	reply("view")
+	deliver(take("dig"),{"error":{"message":"That chest was claimed."}},false)
+	check(box.info.text.contains("claimed") and find_button("Refresh")!=null,"Concurrent dig surfaces server refusal")
+	click("Refresh")
+	reply("view")
+	check(not requests,"Refresh does not auto-dig twice")
+	key(KEY_ESCAPE)
+	presence.report()
+	var late:=take("presence")
+	visit(Vector2(123,123))
+	deliver(late,{"players":[],"chests":[CHEST]})
+	check(not box.chests,"Late report cannot repopulate a distant pier")
+	presence.report()
+	var out:=take("presence")
+	check(not out.body.get("quay",false) and not box.chests,"No treasure subscriptions off the quay")
+	deliver(out,{"players":[]})
+
+func interruptions() -> void:
+	visit(Vector2(123,123))
+	presence.last_on_foot=false
+	key(KEY_T)
+	var step:=take("presence")
+	key(KEY_ESCAPE)
+	deliver(step,{"players":[]})
+	check(not requests and not box.visible,"Closing during position confirmation cancels opening")
+	key(KEY_T)
+	var stale:=take("view")
+	check(box.tab=="Tackle","T opens tackle on foot away from a pier")
+	key(KEY_ESCAPE)
+	key(KEY_T)
+	reply("view",{"version":11,"cashCents":1358})
+	deliver(stale,state({"version":2,"cashCents":2}))
+	check(box.data.version==11 and trip.game.bootstrap.inventory.cashCents==1358,"Late reply cannot overwrite a newer box or wallet")
+	key(KEY_ESCAPE)
+	key(KEY_T)
+	reply("view",{"cast":CAST})
+	check(find_button("Reel in")!=null and not box.round_view and box.info.text.contains("previous"),"Interrupted cast offers recovery")
+	click("Reel in")
+	check(take("cancel").body.get("token")==CAST.token,"Recover only the matching line")
+	key(KEY_ESCAPE)
+	var line=cast_line()
+	if not line:return
+	var attempted:=view.position_2d
+	view._process(.016)
+	key(KEY_M)
+	check(view.position_2d==attempted and not view.hud.map_open,"Street controls are suspended while fishing")
+	line.started=Time.get_ticks_msec()-100
+	key(KEY_SPACE)
+	check(line.cost==1 and not line.success and trip.game.sound.effects[-1]=="miss","Stray taps tax the line")
+	line.tick(CAST.marks[1]+CAST.window+1)
+	check(line.cost==3 and line.next==2,"Each missed ring costs once")
+	line.tick(CAST.marks[-1]+CAST.window+1)
+	reply("finish",{"result":{"escaped":true}})
+	check(box.info.text.contains("slipped"),"Lost fish feedback")
+	key(KEY_ESCAPE)
+	line=cast_line()
+	if not line:return
+	for i in 64:line.strike(i*75)
+	check(line.taps.size()==48,"Strike history bound")
+	key(KEY_ESCAPE)
+	var cancel:=take("cancel")
+	check(cancel.body.get("token")==CAST.token and box.busy and not line.is_processing(),"Esc reels in without leaving the box")
+	deliver(cancel,state({"version":6}))
+	check(box.visible and not box.round_view and box.info.text.contains("reeled"),"Cancel settles before a new cast")
+	var captures:=view.captures
+	key(KEY_ESCAPE)
+	check(view.captures>captures and view.hud.visible and not box.visible,"Camera and input ownership restored")
+	line=cast_line()
+	if not line:return
+	box.close()
+	var after:=take("cancel")
+	var cash:int=trip.game.bootstrap.character.cashCents
+	deliver(after,state({"cashCents":1}))
+	check(not box.visible and not box.busy and trip.game.bootstrap.character.cashCents==cash,"Late cancellation after exit is inert")
+
+func cleanup() -> void:
+	visit(Street.point(CHEST))
+	sightings([CHEST])
+	var mound=box.chests.get(CHEST.id)
+	key(KEY_T)
+	var pending:=take("view")
+	box.free()
+	await process_frame
+	check(not is_instance_valid(mound) and view.angling==null,"Leaving releases mounds and detaches the street")
+	check(not pending.callback.is_valid(),"Pending response cannot target a destroyed overlay")
+	presence.free()
+	var goodbye:=take("presence")
+	check(goodbye.body.get("leave",false) and not requests,"Leaving stops presence")

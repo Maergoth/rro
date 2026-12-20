@@ -531,7 +531,7 @@ func run() -> void:
 		if not await ready_for(func():return is_instance_valid(game.career_view) and game.career_view.controls.has("work"),"shop exit"):return
 		game.career_view.controls.work.pressed.emit()
 		if not await ready_for(func():return is_instance_valid(game.travel.street),"work commute"):return
-		preload("board-trip.gd").skip(game.travel)
+		await preload("board-trip.gd").drive(game.travel)
 		if not await ready_for(func():return is_instance_valid(game.career_view) and is_instance_valid(game.career_view.team_room),"arrive at work"):return
 		await shot("shop-duty")
 		assert(game.career_view.team_room.find_children("*","Button").all(func(b):return b.text!="Shop"))

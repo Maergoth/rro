@@ -92,12 +92,14 @@ func received(ok:bool,data:Dictionary,_code:int) -> void:
 	stale=false
 	if not is_instance_valid(view):build()
 	else:
-		view.model.show_layout(draft)
+		view.model.setup(state.merged({"kind":kind,"id":id},true))
+		view.camera()
 		select_tab(tab)
 	refresh()
 
 func build() -> void:
 	controls.name.text=state.name+("    ·    Rental" if state.rental else "")
+	if state.has("yard"):controls.name.text+="    ·    %s    ·    %.2f acres"%[state.yard.parcel.name,state.yard.parcel.acres]
 	if kind=="home" and not state.rental and state.has("snapshot"):
 		controls.garage=Catalog.button(paper,Rect2(617,20,280,50),"",move_garage,PALE,18)
 		controls.garage.tooltip_text="Swap the garage and driveway to the other side as viewed from the street. The garden follows."
@@ -117,12 +119,15 @@ func build() -> void:
 	badge.add_theme_stylebox_override("panel",UI.box(Color("103957df"),Color.TRANSPARENT,21))
 	UI.place(sky,badge,Rect2(24,21,197,43))
 	count=UI.text(badge,Rect2(0,0,197,43),"",17,WHITE,720,CENTER)
+	if state.has("snapshot"):
+		controls.overhead=Catalog.button(sky,Rect2(235,21,170,46),"Overhead",toggle_overhead,PALE,17)
+		controls.overhead.tooltip_text="See the full lot and paint around the back of the house."
 	if state.has("parcelShape"):
 		controls.grounds=Catalog.button(sky,Rect2(816,21,258,48),"Landscape grounds",open_grounds,LIME,17)
 	for i in 3:
-		var item:Button=Catalog.button(paper,Rect2(23+i*95,836,86,47),["Q   Left","Fit","E   Right"][i],turn.bind(i-1))
+		var item:Button=Catalog.button(paper,Rect2(23+i*95,836,86,47),["Q   Left","Fit","E   Right"][i],turn_button.bind(i-1))
 		item.tooltip_text=["Rotate left","Reset view","Rotate right"][i]
-	controls.rotate=Catalog.button(paper,Rect2(1291,836,132,47),"R   Rotate",rotate_item)
+		if i!=1:controls["turn_left" if i==0 else "turn_right"]=item
 	controls.delete=Catalog.button(paper,Rect2(1435,836,139,47),"X   Remove",remove_item)
 	panel=Panel.new()
 	panel.add_theme_stylebox_override("panel",UI.box(WHITE,Color.TRANSPARENT,28))
@@ -144,7 +149,7 @@ func open_grounds() -> void:
 	var box:=Panel.new()
 	box.add_theme_stylebox_override("panel",UI.box(WHITE,Color.TRANSPARENT,32))
 	UI.place(dialog,box,Rect2(143,81,1314,738))
-	UI.text(box,Rect2(36,12,1230,70),"Landscape the "+("full block" if state.parcelShape=="block" else "side garden" if state.parcelShape=="wide" else "back garden"),32,INK,850)
+	UI.text(box,Rect2(36,12,1230,70),"Landscape the "+("full block" if state.parcelShape=="block" else "L-shaped lot" if state.parcelShape=="corner" else "side garden" if state.parcelShape=="wide" else "back garden"),32,INK,850)
 	var stage:=GroundsView.new()
 	UI.place(box,stage,Rect2(32,96,853,606))
 	var surface:=SubViewport.new()
@@ -158,7 +163,7 @@ func open_grounds() -> void:
 	if state.parcelShape=="wide":focus.z+=float(state.facing)*7.
 	if state.parcelShape=="deep":focus.x+=7. if float(state.x)>focus.x else -7.
 	lens.look_at_from_position(focus+Vector3(3.,16.,float(state.facing)*9.),focus)
-	UI.text(box,Rect2(918,93,360,88),"Choose a design for the extra land. Your front yard stays as you placed it.",18,MID,610).autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	UI.text(box,Rect2(918,93,360,88),"Open lawn lets you edit all the land. Other designs hide your extra yard edits until you switch back.",17,MID,610).autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	var buttons:={}
 	controls.designs=buttons
 	for design in DESIGNS:
@@ -183,8 +188,6 @@ func preview_grounds(design:String,surface:SubViewport) -> void:
 	var place:=state.merged({"kind":"home","id":id,"mine":true,"exterior":draft.merged({"grounds":design},true)},true)
 	block.custom_property(place)
 	block.extra_grounds(place,{})
-	var x:=float(state.x)+(3. if fposmod(state.x,40.)<20. else -3.)
-	block._box(x,-.04,float(state.z)-float(state.facing)*3.,13.4,.07,13.4,"6d9c56")
 	block._bake(block)
 	surface.render_target_update_mode=SubViewport.UPDATE_ONCE
 
@@ -284,9 +287,11 @@ func refresh() -> void:
 	controls.save.text="Saving…" if busy else "Review update" if stale else "Save changes" if draft!=state.exterior else "Saved"
 	controls.undo.disabled=busy or undo.is_empty()
 	controls.redo.disabled=busy or redo.is_empty()
-	controls.rotate.disabled=busy or not held
+	controls.turn_left.text="−90°" if held else "Q   Left"
+	controls.turn_right.text="+90°" if held else "E   Right"
+	for button in [controls.turn_left,controls.turn_right]:button.disabled=busy
 	controls.delete.disabled=busy or moving<0 and hovered<0
-	count.text="%d / 24 placed"%draft.objects.size()
+	count.text="%d / %d placed"%[draft.objects.size(),object_limit()]
 	for code in cards:
 		var active:bool=code==held.get("definitionId") if tab=="Garden" else code==brush if tab=="Ground" else code==draft.roof.styleId
 		Catalog.skin(cards[code],LIME if active else PALE,active)
@@ -305,7 +310,7 @@ func hint() -> void:
 	var text:="Choose a decoration, or click one in the yard to move it."
 	if tab=="Building":text="Choose a roof and siding. Use Q and E to turn the view."
 	elif tab=="Ground":text="Click a tile or drag across the yard to lay "+str(Art.GROUND[brush]).to_lower()+"."
-	elif held:text="Wheel or R   Rotate     ·     Click   Place     ·     Right click   Cancel"
+	elif held:text="±90° or wheel   Rotate     ·     Click   Place     ·     Right click   Cancel"
 	elif hovered>=0:text="Click to move   ·   X to remove"
 	elif state.rental:text="Decorate the yard. Rental roofs and walls stay fixed."
 	if issue:text=issue
@@ -341,8 +346,18 @@ func history(forward:bool) -> void:
 
 func redraw() -> void:
 	view.model.show_layout(draft)
+	view.camera()
 	aim(target)
 	refresh()
+
+func toggle_overhead() -> void:
+	if busy:return
+	view.overhead=not view.overhead
+	controls.overhead.text="Angled view" if view.overhead else "Overhead"
+	turn(0)
+
+func object_limit() -> int:
+	return 24*int(state.get("yard",{}).get("parcel",{}).get("squares",1))
 
 func move_garage() -> void:
 	if busy or state.rental or not controls.has("garage"):return
@@ -386,19 +401,25 @@ func choose_brush(code:String) -> void:
 
 func clear_ground() -> void:
 	if busy or not draft.cells:return
+	var keep:Array=draft.cells.filter(func(c):return not view.model.visible_prop(c))
+	if keep.size()==draft.cells.size():return
 	remember()
-	draft.cells=[]
+	draft.cells=keep
 	redraw()
 
 func fill() -> void:
-	if not busy:paint(Vector2i.ZERO,Vector2i(11,4))
+	if not busy:paint(view.model.boundary.position,view.model.boundary.end-Vector2i.ONE)
 
 func paint(a:Vector2i,b:Vector2i) -> void:
 	var area:=Rect2i(a.min(b),abs(a-b)+Vector2i.ONE)
-	var rows:Array=draft.cells.filter(func(c):return not area.has_point(Vector2i(c.x,c.y)))
+	var rows:Array=draft.cells.filter(func(c):
+		var tile:=view.model.local_cell(Vector2i(c.x,c.y))
+		return not area.has_point(tile) or not view.model.can_pave(tile))
 	for y in range(area.position.y,area.end.y):
 		for x in range(area.position.x,area.end.x):
-			rows.append({"x":x,"y":y,"surfaceId":brush})
+			if not view.model.can_pave(Vector2i(x,y)):continue
+			var coord:=view.model.saved_cell(Vector2i(x,y))
+			rows.append({"x":coord.x,"y":coord.y,"surfaceId":brush})
 	if draft.cells==rows:return
 	remember()
 	draft.cells=rows
@@ -454,14 +475,13 @@ func aim(tile:Vector2i) -> void:
 	if tile!=Preview.EMPTY and tab=="Garden":
 		for i in draft.objects.size():
 			var item:Dictionary=draft.objects[i]
-			if moving!=i and Vector2i(item.x,item.y)==tile:
+			if moving!=i and view.model.local_cell(Vector2i(item.x,item.y))==tile:
 				hovered=i
 				break
 		if held:
-			if tile.x in [5,6]:issue="Keep the front walk clear."
-			elif kind=="home" and tile.x>=9:issue="Keep the garage entrance clear."
-			elif hovered>=0:issue="That spot is taken."
-			elif moving<0 and draft.objects.size()>=24:issue="All 24 spaces are in use. Remove a piece first."
+			issue=view.model.prop_issue(tile)
+			if hovered>=0:issue="That spot is taken."
+			elif moving<0 and draft.objects.size()>=object_limit():issue="All %d spaces are in use. Remove a piece first."%object_limit()
 	var show_grid:=not held.is_empty() or tab=="Ground"
 	view.reserved=not held.is_empty()
 	view.point(tile if show_grid or hovered>=0 else Preview.EMPTY,not issue,show_grid,paint_start)
@@ -471,17 +491,22 @@ func aim(tile:Vector2i) -> void:
 func drop() -> void:
 	if not held or target==Preview.EMPTY or issue or busy:return
 	remember()
-	var item:=held.merged({"x":target.x,"y":target.y},true)
+	var coord:=view.model.saved_cell(target)
+	var item:=held.merged({"x":coord.x,"y":coord.y},true)
 	if moving>=0:draft.objects[moving]=item
 	else:draft.objects.append(item)
 	moving=-1
 	cancel()
 	redraw()
 
+func turn_button(direction:int) -> void:
+	if held and direction:rotate_item(direction)
+	else:turn(direction)
+
 func turn(direction:int) -> void:
 	if not direction:
 		view.zoom=1.
-		view.yaw=-.28
+		view.yaw=0. if view.overhead else -.28
 	view.spin(direction*.25)
 	aim(Preview.EMPTY)
 
@@ -532,7 +557,6 @@ func _input(event:InputEvent) -> void:
 			KEY_Q:turn(-1)
 			KEY_E:turn(1)
 			KEY_HOME:turn(0)
-			KEY_R:rotate_item()
 			KEY_X,KEY_DELETE:remove_item()
 			_:return
 	get_viewport().set_input_as_handled()

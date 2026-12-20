@@ -198,6 +198,7 @@ test("wear is bounded, debounces collisions, affects the real bill and can only 
   const max=view().items.find(v=>v.bay);
   assert.equal(max.wearCents,car.monthlyCents);
   const repair={action:"repair",sku,pickupRegion,repairCents:max.repairCents};
+  assert.throws(()=>request({...repair,pickupShop:"car-shop-2"}),{status:409});
   assert.throws(()=>request({...repair,repairCents:damaged.repairCents}),{status:409});
   const place=parked(sku);
   db.prepare("UPDATE street_parking SET x=x+37 WHERE character_id=? AND sku=?").run(id,sku);

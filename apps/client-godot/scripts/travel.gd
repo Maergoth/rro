@@ -58,8 +58,7 @@ func setup(host,destination:Dictionary,quick:Callable,origin:="",outside=null) -
 
 func _input(event:InputEvent) -> void:
 	if game is Node and is_instance_valid(game.get("directory_view")):return
-	# Space skips a selected trip. Don't let ui_accept also choose the
-	# first focused destination just as the driver sits down.
+	# Avoid choosing the first focused destination as the driver sits down.
 	if is_instance_valid(choice) and event is InputEventKey and event.keycode==KEY_SPACE and not get_viewport().gui_get_focus_owner() is LineEdit:
 		get_viewport().set_input_as_handled()
 		return
@@ -78,6 +77,9 @@ func attach(view) -> void:
 	street=view
 	vehicle=street.vehicle_id
 	if street.get_parent()!=self:add_child(street)
+	if is_instance_valid(street.angling):street.angling.queue_free()
+	street.angling=preload("res://scripts/fishing.gd").new()
+	street.angling.setup(self)
 	ride=preload("res://scripts/ride_session.gd").new()
 	add_child(ride)
 	ride.setup(self)
@@ -141,13 +143,17 @@ func refresh_places() -> void:
 	if leaving or loading or places_pending or not is_instance_valid(street):return
 	places_pending=true
 	# Quiet: a failed background refresh keeps the current list without alerts.
-	game.api.request_json(PATH,HTTPClient.METHOD_POST,{"action":"places","regionId":region},places_received,true)
+	var stamp:int=street.angling.sequence if street.angling else -1
+	game.api.request_json(PATH,HTTPClient.METHOD_POST,{"action":"places","regionId":region},places_received.bind(stamp),true)
 
-func places_received(ok:bool,data:Dictionary,_code:int) -> void:
+func places_received(ok:bool,data:Dictionary,_code:int,stamp:=-1) -> void:
 	places_pending=false
 	if leaving or not is_instance_valid(street) or not ok or data.get("regionId","")!=region:return
 	var before:=accessible_places()
 	street.update_places(data.get("places",[]))
+	# A GPS reply sent before a new catch must not clear the new chart.
+	if street.angling and not street.angling.visible and street.angling.sequence==stamp:
+		street.angling.set_chart(data.get("treasureMap",{}))
 	if before==accessible_places():return
 	# Newly accessible homes show their interiors through the windows.
 	stream(street.position_2d.x,street.position_2d.y)
@@ -197,6 +203,7 @@ func received(ok:bool,data:Dictionary,_code:int) -> void:
 	if leaving or not is_inside_tree():return
 	status.hide()
 	attach(outside)
+	street.angling.set_chart(data.get("treasureMap",{}))
 	loading=false
 	vehicle=data.vehicle
 	if shift_report:
@@ -269,23 +276,24 @@ func close_choices(departing:=false) -> void:
 
 func choose(place:Dictionary,mode:String) -> void:
 	if waiting or leaving or not street.choosing:return
-	if ride and (ride.rider or (ride.peer and mode=="skip")):return
+	if mode not in ["manual","automatic"] or (ride and ride.rider):return
 	street.manual()
 	street.set_destination(place)
 	if route.get("id","")!=place.get("id",""):
 		direct=Callable()
 		route=place
 	street.free_roam=true
-	if mode=="skip":street.in_garage=false
 	close_choices(true)
 	if mode=="automatic":street.start_auto()
-	elif mode=="skip":street.skip()
 
-func return_inside(home:Dictionary) -> void:
+func get_out(place:Dictionary) -> void:
+	if waiting or leaving or not street.choosing or (ride and ride.rider):return
+	if not choice.parked_at(place):return
 	street.in_garage=false
 	close_choices(true)
 	street.disembark()
-	street.send_enter(home)
+	street.set_destination(place)
+	street.arrive()
 
 func stream(x:float,z:float) -> void:
 	request_number+=1
@@ -339,7 +347,7 @@ func arrive(place:Dictionary) -> void:
 		queued=place
 		return
 	if place.get("kind")=="dealer" and street.dealer:
-		street.dealer.arrive()
+		street.dealer.arrive(place)
 		return
 	if place.get("kind")=="restaurant" and (place.get("seeking",false) or (street.job_search and not place.mine and not place.roleId and not place.get("crew",false))):
 		read_directory("door",place)

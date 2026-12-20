@@ -1,11 +1,16 @@
 extends SceneTree
 ## Isolated device check. Requires the Vulkan ray-query renderer.
 const Video=preload("res://scripts/video_settings.gd")
-var room:=preload("res://scripts/iso_room.gd").new()
+const IsoRoom=preload("res://scripts/iso_room.gd")
+var room:IsoRoom
 var failed:=false
+
+func make_room() -> IsoRoom:
+	return IsoRoom.new()
 
 func _initialize() -> void:
 	root.unfocusable=true
+	room=make_room()
 	create_timer(45.).timeout.connect(quit.bind(1))
 	run.call_deferred()
 

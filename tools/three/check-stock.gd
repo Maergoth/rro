@@ -153,7 +153,7 @@ func run() -> void:
 	if key=="stock":assert(game.career_view.controls.treasury.text.contains("$937.65"))
 	game.travel_to_work(house,"chef")
 	if not await ready_for(func():return is_instance_valid(game.travel.street),"work commute"):return
-	preload("board-trip.gd").skip(game.travel)
+	await preload("board-trip.gd").drive(game.travel)
 	if not await ready_for(func():return is_instance_valid(game.career_view) and is_instance_valid(game.career_view.team_room),"arrive at work"):return
 	var room=game.career_view.team_room
 	assert(room.duty_bonus.text.contains("+10% character XP") and room.duty_bonus.text.contains("Chef"))

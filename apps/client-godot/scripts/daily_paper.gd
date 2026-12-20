@@ -6,7 +6,8 @@ static func deliver(parent:Node3D,door:Vector2,facing:float) -> Node3D:
 	sheet.name="MorningEdition"
 	parent.add_child(sheet)
 	sheet.mesh=art.fold()
-	sheet.position=Vector3(door.x+.43*facing,.145,door.y+.98*facing)
+	# Within reading range from both the threshold and the front walk.
+	sheet.position=Vector3(door.x+.43*facing,.145,door.y+.6*facing)
 	sheet.rotation.y=(PI if facing<0 else 0.)-.18
 	sheet.visibility_range_end=30.
 	var title:=Label3D.new()

@@ -30,7 +30,7 @@ The score has three time scales. Finish a ticket before its deadline. Win the sh
 
 A visitor is a player on the other side of the encounter. The visitor pays to create a harder decision. A skilled defending crew can turn the expense into a reward. The server resolves the result from play.
 
-**Choose the destination** Pick a restaurant and travel manually, automatically or by skipping the route. Walk into the restaurant from the street. An eligible party can use one of the two player guest seats and invite another diner. Paid pressure requires a different owner and employer. Each participating player house must have three distinct NPC wins. Ordinary visits and competition for NPCs start earlier.
+**Choose the destination** Pick a restaurant and travel manually or automatically. Walk into the restaurant from the street. An eligible party can use one of the two player guest seats and invite another diner. Paid pressure requires a different owner and employer. Each participating player house must have three distinct NPC wins. Ordinary visits and competition for NPCs start earlier.
 
 **Commit a personal resource** A visitor with $50 buys a Focused split check with timing pressure for their party. The $12 base times 1.6 rounds to $19, leaving $31. An untouched ticket with 40 seconds now has 24. Each step allows 6.25 seconds. The request changes the work. A purchase alone leaves scores and patience intact. Allow two challenge tickets per visit, three per party and eight per shift. A pair uses both visit slots. Separate challenge purchases need 45 seconds between them. Regular repeat orders have no challenge cost or cooldown.
 

@@ -10,6 +10,9 @@ func run() -> void:
 	data.width=360
 	data.depth=360
 	var street:=make(data)
+	# Check the normal lane without a parked vehicle diverting traffic.
+	# check-traffic.gd separately exercises the lateral clearance at the curb.
+	street.in_garage=true
 	var traffic:Activity
 	for child in street.get_children():
 		if child is Activity:traffic=child
@@ -18,10 +21,15 @@ func run() -> void:
 	traffic.rng.seed=348
 	traffic.signal_clock=0.
 	for step in 1200:
+		# make() disables the normal street loop. The player and walkers
+		# share a skeleton, so finish the player import just as the loop does.
+		street.prepare_driver()
 		traffic._process(.02)
 		if traffic.cars.size()==peak.x and traffic.walkers.size()==peak.y:break
-		if traffic.outfit and traffic.outfit.task>=0:await process_frame
-	check(traffic.cars.size()==peak.x and traffic.walkers.size()==peak.y,"City did not populate")
+		# Vehicle decoding runs independently and can outlast the last outfit.
+		if traffic.task>=0 or (traffic.outfit and traffic.outfit.task>=0) or (street.driver and street.driver.task>=0):await process_frame
+	check(traffic.cars.size()==peak.x and traffic.walkers.size()==peak.y,
+		"City expected %s, got %d cars and %d walkers"%[peak,traffic.cars.size(),traffic.walkers.size()])
 	for entry in traffic.cars+traffic.walkers:
 		check(entry.point.distance_to(street.position_2d)<91.,"Distant agent")
 		var cross:float=entry.dir.cross(entry.point)
@@ -29,6 +37,7 @@ func run() -> void:
 		if entry in traffic.cars:check(absf(x-1.7)<.005,"Car lane")
 		else:check(x>5.5 and x<6.,"Walkway")
 	# Face along the sidewalk, with enough time to see the walk cycles.
+	street.in_garage=false
 	street.position_2d=Vector2(169.,165.5)
 	street.yaw=-PI/2
 	street.pitch=-.06

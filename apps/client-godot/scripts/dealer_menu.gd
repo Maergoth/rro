@@ -168,7 +168,7 @@ func bike_terms(board:Panel,busy:bool) -> void:
 
 func directory() -> void:
 	panel(table,Rect2(60,37,923,826),Color("0c2939fc"),28)
-	UI.text(table,Rect2(267,64,503,58),"Motor Row",40,WHITE,850,HORIZONTAL_ALIGNMENT_LEFT,true)
+	UI.text(table,Rect2(267,64,503,58),dealer.branch_name(),40,WHITE,850,HORIZONTAL_ALIGNMENT_LEFT,true)
 	if dealer.first_visit:UI.text(table,Rect2(610,71,334,42),"6 offers   /   Free bicycle",18,PALE,720,RIGHT)
 	UI.block(table,Rect2(99,139,844,2),Color("23495c"))
 	UI.text(table,Rect2(102,153,370,34),"A    /    First-car offers" if dealer.first_visit else "A    /    Everyday",21,SEA,810)
@@ -217,7 +217,7 @@ func redraw() -> void:
 		bike_terms(board,dealer.committing())
 		return
 	if not dealer.ledger:
-		UI.text(board,Rect2(31,56,470,71),"Motor Row",34,WHITE,820)
+		UI.text(board,Rect2(31,56,470,71),dealer.branch_name(),34,WHITE,820)
 		message(board,150,dealer.error if dealer.error else "Checking the lot…",GOLD if dealer.error else SEA)
 		if dealer.error:button(board,"retry",Rect2(30,646,474,62),"Refresh quote",dealer.request.bind("view"),true)
 		button(board,"back",Rect2(30,728,474,65),"Back",back)

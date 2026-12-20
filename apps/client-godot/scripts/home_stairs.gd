@@ -4,6 +4,8 @@ const IRON:="173e46"
 const OAK:="b16b3f"
 const BRASS:="f6c16b"
 const TREADS:=16
+var slab_size:=Vector2.ZERO
+var slab_opening:=Rect2()
 
 func _rail(a:Vector3,b:Vector3) -> void:
 	_part("box",(a+b)*.5,Vector3(.024,.024,a.distance_to(b)*.5+.008),OAK,Basis.looking_at(b-a).get_euler())
@@ -65,7 +67,11 @@ func spiral(above:bool,height:float,cutaway:bool) -> Mesh:
 	return _finish(key)
 
 func slab(size:Vector2,opening:Rect2) -> Mesh:
-	if meshes.has("slab"):return meshes.slab
+	# Keep just the current floor opening. A move replaces the old mesh,
+	# while walking between floors can still reuse it.
+	if meshes.has("slab") and size==slab_size and opening==slab_opening:return meshes.slab
+	slab_size=size
+	slab_opening=opening
 	_start()
 	var a:=opening.position
 	var b:=opening.end
@@ -76,6 +82,7 @@ func slab(size:Vector2,opening:Rect2) -> Mesh:
 	return _finish("slab")
 
 func _strip(size:Vector2,a:Vector2,b:Vector2) -> void:
+	if b.x<=a.x or b.y<=a.y:return
 	var p:=(a+b-size)*.5
 	var span:=(b-a)*.5
 	_part("box",Vector3(p.x,0,p.y),Vector3(span.x,.079,span.y),"ad814a")

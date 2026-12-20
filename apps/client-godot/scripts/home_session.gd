@@ -13,6 +13,7 @@ var until_sync:=PERIOD
 var connected_at:=0
 var offline:=false
 var invitation:=""
+var people:Array=[]
 
 func setup(screen,joined:Dictionary) -> void:
 	builder=screen
@@ -33,7 +34,8 @@ func setup(screen,joined:Dictionary) -> void:
 func receive(snapshot:Dictionary) -> void:
 	connected_at=Time.get_ticks_msec()
 	offline=false
-	builder.view.occupants(snapshot.people,local_id)
+	people=snapshot.people
+	builder.view.occupants(people,local_id)
 	var open:=""
 	for person in snapshot.people:
 		if person.id!=local_id and person.get("gathering",false):
@@ -45,6 +47,7 @@ func receive(snapshot:Dictionary) -> void:
 	builder.permissions(snapshot.canMove,snapshot.access)
 	if snapshot.has("data") and snapshot.version>builder.draft.state.version:
 		builder.receive_layout(snapshot.data)
+	elif builder.tool=="stairs":builder.aim()
 
 func _process(dt:float) -> void:
 	if not visit_id or waiting or builder.pending:return

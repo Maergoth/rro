@@ -175,13 +175,25 @@ func arrive_home() -> void:
 	warm.nearest()
 	assert(not warm.reading_distance)
 	await board()
+	# A dashboard opened while parked at home must leave the player on
+	# the street as well, without reopening the room or consuming a key.
+	assert(game.travel.choice.parked_at(lot))
+	game.travel.choice.buttons.home.pressed.emit()
+	await process_frame
+	assert(game.travel.street==warm and not warm.choosing and not warm.driving and warm.can_board())
+	await board()
 
 func visit_dealer(trip,street) -> void:
-	print("Shopping on Motor Row")
+	print("Shopping at branch three")
 	var dealer=street.dealer
 	trip.choice.buttons.dealer.pressed.emit()
-	trip.choice.buttons.skip.pressed.emit()
+	assert(trip.choice.page_title=="Car shops")
+	trip.choice.buttons["car-shop-3"].pressed.emit()
+	assert(not trip.choice.buttons.has("skip"))
+	trip.choice.buttons.automatic.pressed.emit()
+	await preload("board-trip.gd").follow_route(street)
 	while not dealer.menu_open() or dealer.pending or not dealer.lot():await process_frame
+	assert(dealer.shop.id=="car-shop-3")
 	var prior:Dictionary=street.parking
 	var starting_cash:int=dealer.ledger.cash
 	assert(not street.driving and dealer.stock.size()==12 and trip.vehicle=="boardwalk-surf-wagon-00")
@@ -264,6 +276,24 @@ func visit_dealer(trip,street) -> void:
 	assert(street.vehicle_sku==sku and not dealer.seated)
 	print("Bought and boarded ",sku)
 
+func finish_home_route(street) -> void:
+	var home:Dictionary=street.destination
+	assert(home.kind=="home")
+	await preload("board-trip.gd").follow_route(street)
+	while game.travel.waiting or not street.house_entrances(home):await process_frame
+	assert(game.travel.street==street and not street.frozen and street.free_roam)
+	assert(not street.driving and not street.destination)
+	var step:Vector2=street.door(home)
+	street.yaw=-Vector2.UP.angle_to(step-street.position_2d)
+	for i in 200:
+		if street.position_2d.distance_to(step)<.1:break
+		street.walk(Vector2.UP,.02)
+	street.yaw=PI if home.facing<0 else 0.
+	street.nearest()
+	assert(street.nearby.get("id")==home.id,"Walk to the door from %s toward %s"%[street.position_2d,step])
+	street.interact()
+	print("Entered home at the door")
+
 func run() -> void:
 	# The offscreen check sends all its own commands. Keep unrelated keyboard
 	# input from accepting focused destinations during screenshot delays.
@@ -313,10 +343,7 @@ func run() -> void:
 	assert(not game.career_view and street.size==Vector2(1600,900))
 	await create_timer(.15).timeout
 	await shot("drive")
-	for i in 6400:
-		if not street.automatic:break
-		street._process(.11)
-		if i%60==0:await process_frame
+	await preload("board-trip.gd").follow_route(street)
 	while game.travel:await process_frame
 	var team=game.career_view.team_room
 	assert(team.arrived and not game.current_shift_id)
@@ -353,7 +380,7 @@ func run() -> void:
 	space.keycode=KEY_SPACE
 	space.pressed=true
 	street._input(space)
-	assert(not street.can_skip() and street.position_2d==sidewalk and not street.driving)
+	assert(street.position_2d==sidewalk and not street.driving)
 	# Drop all client state. The saved curb and vehicle must both come from the host.
 	var previous:WeakRef=weakref(street)
 	game.queue_free()
@@ -374,10 +401,14 @@ func run() -> void:
 	game.travel.choice.buttons.home.pressed.emit()
 	game.travel.choice.buttons.manual.pressed.emit()
 	street.hud.show_map()
-	assert(street.hud.map_open and street.can_skip())
+	assert(street.hud.map_open and not street.automatic)
+	var origin:Vector2=street.position_2d
 	street.focused=true
 	street._input(space)
-	assert(not street.hud.map_open and not street.owns_cursor)
+	assert(street.hud.map_open and street.driving and street.position_2d==origin)
+	street.hud.close_map()
+	street.start_auto()
+	await finish_home_route(street)
 	while game.travel:await process_frame
 	while not is_instance_valid(game.career_view.housing_window.builder):await process_frame
 	var room=game.career_view.housing_window.builder
@@ -430,7 +461,8 @@ func run() -> void:
 	var picker=game.travel.choice
 	picker.buttons.dine.pressed.emit()
 	picker.buttons[venue.id].pressed.emit()
-	picker.buttons.skip.pressed.emit()
+	picker.buttons.automatic.pressed.emit()
+	await preload("board-trip.gd").follow_route(outside)
 	while not game.current_shift_id:await process_frame
 	assert(game.presence_kind=="guest" and game.current_restaurant_id==venue.id)
 	while not game.realtime.authenticated:await process_frame
@@ -462,7 +494,8 @@ func run() -> void:
 	await board()
 	assert(game.travel.street==outside and game.travel.choice.buttons.has("home"))
 	game.travel.choice.buttons.home.pressed.emit()
-	game.travel.choice.buttons.skip.pressed.emit()
+	game.travel.choice.buttons.automatic.pressed.emit()
+	await finish_home_route(outside)
 	while game.travel:await process_frame
 	while not is_instance_valid(game.career_view.housing_window.builder):await process_frame
 	assert(game.career_view.housing_window.builder.owner_id==game.bootstrap.character.id)

@@ -218,7 +218,7 @@ Owner drags a mint edge in My restaurant → preview area and price → release 
 
 Search Build & furnish. Drag furniture into place, or click a card and then a location.
 
-**Placement** R rotates the preview. Esc cancels. Reject overlaps and blocked door approaches. Click a placed piece to move, turn, repair or sell it. A tabletop attachment follows the table. The owner can swap it at full price.
+**Placement** Use the −90° and +90° controls to turn a held piece. Esc cancels. Reject overlaps and blocked door approaches. Click a placed piece to move, turn, repair or sell it. A tabletop attachment follows the table. The owner can swap it at full price.
 
 **Service** Reserve one reachable table with enough seats. Block its resale and movement during the visit. Route visible guests through the entrance to the actual seat anchors. Play chair slide, sitting, eating and exit locally. Build separate seat transfers later.
 

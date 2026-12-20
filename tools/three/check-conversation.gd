@@ -114,7 +114,7 @@ func run() -> void:
 	if not await ready_for(func():return is_instance_valid(game.career_view) and game.career_view.controls.has("work"),"home"):return
 	game.career_view.controls.work.pressed.emit()
 	if not await ready_for(func():return is_instance_valid(game.travel.street),"work commute"):return
-	preload("board-trip.gd").skip(game.travel)
+	await preload("board-trip.gd").drive(game.travel)
 	if not await ready_for(func():return is_instance_valid(game.career_view) and is_instance_valid(game.career_view.team_room),"arrive at work"):return
 	var room=game.career_view.team_room
 	if not await ready_for(func():return is_instance_valid(room.open_button) and not room.open_button.disabled,"forecast and wages"):return

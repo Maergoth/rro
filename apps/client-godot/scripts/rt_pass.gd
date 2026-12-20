@@ -4,7 +4,7 @@ extends CompositorEffect
 const Shading=preload("res://scripts/rt_shading.gd")
 const MAX_LIGHTS:=96
 const LIGHT_FLOATS:=12
-const HEADER:=36
+const HEADER:=48 # two camera matrices, settings, sun axis, linear light, room extents
 # An inline query has no hit shaders. NVIDIA's TLAS validator still requires
 # a nonempty range (one record, offset zero) on every instance.
 const QUERY_RANGE:=1<<32
@@ -165,11 +165,16 @@ func update_scene(room:Dictionary,panels:Dictionary,persons:Dictionary) -> void:
 		return
 	builds+=1
 
-func update_lights(features:int,fill:float,lamps:PackedFloat32Array,active_mirror:bool) -> void:
+func update_lights(features:int,fill:float,lamps:PackedFloat32Array,active_mirror:bool,
+		sun:Vector3,sunlight:Color,bounds:Vector3) -> void:
 	mask=features
 	ambient=fill
 	light_data=lamps
 	mirror=active_mirror
+	for i in 3:
+		inputs[36+i]=sun[i]
+		inputs[40+i]=sunlight[i]
+		inputs[44+i]=bounds[i]
 
 func _matrix(offset:int,m:Projection) -> void:
 	for i in 4:

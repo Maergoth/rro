@@ -9,6 +9,7 @@ var daylight:=1.
 var cloud:=0.
 var rain:=0.
 var sun:=Vector3.UP
+var sunlight:=Color.BLACK
 var horizon:=Color("d1f2ff")
 var _stamp:=-1
 var _shower:MultiMeshInstance3D
@@ -51,6 +52,10 @@ func _sample(service:Dictionary) -> void:
 	bounce=Color("bbb4ba").lerp(Color("edeff6"),daylight).lerp(Color("edc4b6"),twilight*.64)
 	var radiance:=daylight*(1.-.46*cloud-.26*rain)
 	var tint:=Color("e7f4ff").lerp(warm,twilight*(1.-overcast)).lerp(Color("c3d5e7"),overcast)
+	# The sky still supplies diffuse spill on a cloudy day. Direct rays
+	# need a visible sun above the horizon and an opening in this room.
+	var beam:=radiance*(1.-cloud)*(1.-rain)*smoothstep(.01,.20,sun.y)
+	sunlight=Color(Color("fff1da").lerp(warm,twilight).srgb_to_linear()*beam,1.) if windows else Color.BLACK
 	for light in windows:
 		var facing:=maxf(0.,Vector3(light.get_meta("outward")).dot(sun))
 		light.light_color=tint

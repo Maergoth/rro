@@ -12,6 +12,7 @@ var signature:=-1
 var seating:=-1
 var previous:={}
 var previous_doors:={}
+var last_blinds:={}
 var lamp_stamp:=[]
 var lamps:=PackedFloat32Array()
 var room_ref:WeakRef
@@ -81,6 +82,7 @@ func stop(view) -> void:
 	signature=-1
 	previous={}
 	previous_doors={}
+	last_blinds={}
 	lamp_stamp.clear()
 	lamps.clear()
 
@@ -113,15 +115,19 @@ func collect_lights(view) -> bool:
 	var eye:Vector3=view.lens.global_position
 	var stamp:=[Video.rt_mask(),view.map_hash,view.mirrors.active,
 		view.lens.environment.ambient_light_energy,view.house_gain,
-		not view.overhead.is_empty() and view.overhead[0].visible]
-	var sources:Array=view.ray_lights if view.residential else view.overhead
+		not view.overhead.is_empty() and view.overhead[0].visible,
+		view.weather.sun,view.weather.sunlight,view.weather.daylight,view.weather.cloud,view.weather.rain]
+	var count:int=view.ray_lights.size() if view.residential else view.overhead.size()+view.weather.windows.size()
 	if view.residential:stamp.append(view.light_revision)
-	if sources.size()>Effect.MAX_LIGHTS:stamp.append(Vector2i(floori(eye.x),floori(eye.z)))
+	if count>Effect.MAX_LIGHTS:stamp.append(Vector2i(floori(eye.x),floori(eye.z)))
 	if lamp_stamp==stamp:return false
 	lamp_stamp=stamp
-	var nearby:Array=sources
+	# Include spill from exterior bays even when the restaurant is dimmed.
+	# Filter first, so dark fixtures cannot crowd out lit ones at the cap.
+	var nearby:Array=view.ray_lights if view.residential else view.overhead+view.weather.windows
 	if nearby.size()>Effect.MAX_LIGHTS:
-		nearby=sources.duplicate()
+		nearby=nearby.filter(func(light):return light.visible and light.light_energy>0.)
+	if nearby.size()>Effect.MAX_LIGHTS:
 		nearby.sort_custom(func(a,b):return eye.distance_squared_to(a.global_position)<eye.distance_squared_to(b.global_position))
 		nearby.resize(Effect.MAX_LIGHTS)
 	lamps=PackedFloat32Array()
@@ -143,8 +149,10 @@ func update(view,delta:float) -> void:
 	if not view.residential:_fixture_shadows(view,delta)
 	if collect_lights(view):
 		var features:=Video.rt_mask()|(HOME if view.residential else 0)
+		var bounds:=Vector3(view.map_size.x,view.WALL_HEIGHT,view.map_size.y)
 		RenderingServer.call_on_render_thread(effect.update_lights.bind(features,
-			view.lens.environment.ambient_light_energy,lamps,view.mirrors.active))
+			view.lens.environment.ambient_light_energy,lamps,view.mirrors.active,
+			view.weather.sun,view.weather.sunlight,bounds))
 	# Sample after this frame's animation, on the same clock as the camera.
 	# Stationary scenes still skip the GPU acceleration structure build.
 	var room:={}
@@ -158,10 +166,16 @@ func update(view,delta:float) -> void:
 		room=geometry.reposition()
 	# Only reflected rays include people. A lighting-only home has no
 	# per-frame dynamic geometry to sample or upload.
-	var doors:={} if view.residential else geometry.doors(view)
+	var doors:={}
+	if view.residential:
+		if last_blinds!=view.lowered:
+			last_blinds=view.lowered.duplicate()
+			doors=geometry.blinds(last_blinds)
+	else:
+		doors=geometry.doors(view)
+		if previous_doors==doors:doors={}
+		else:previous_doors=doors
 	var persons:={} if view.residential and (Video.rt_mask()&4)==0 else geometry.actors(view)
-	if previous_doors==doors:doors={}
-	else:previous_doors=doors
 	if previous==persons:persons={}
 	else:previous=persons
 	if not room and not doors and not persons:return

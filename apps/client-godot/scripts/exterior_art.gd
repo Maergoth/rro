@@ -1,7 +1,7 @@
 extends Node3D
 ## The editor and visible properties in the commute share a model.
-## Coordinates are local metres. The front yard starts at (0,0) and the
-## entrance is centred just behind cells 5 and 6.
+## Positive Z points toward the curb. The original front yard starts at
+## (0,0). Negative rows continue around the building to the back fence.
 const PROPS:={"maple":"Amber maple","cypress":"Cypress","palm":"Palm","cherry":"Flowering cherry",
 	"topiary":"Topiary","hedge":"Box hedge","lavender":"Lavender","roses":"Rose bush","urn":"Garden urn",
 	"planter":"Flower box","bench":"Slatted bench","chair":"Garden chair","lamp":"Street lamp","lantern":"Lantern",
@@ -22,6 +22,7 @@ var surface:ShaderMaterial
 const UI=preload("res://scripts/atlas_ui.gd")
 const Facade=preload("res://scripts/home_facade.gd")
 const Grove=preload("res://scripts/street_grove.gd")
+const Garden=preload("res://scripts/garden_mesh.gd")
 const INK:=Color("243645")
 const OAK:=Color("935c37")
 const CREAM:=Color("fff0ca")
@@ -31,7 +32,12 @@ const BULB:=Color(Color("ffda81"),0.)
 var rows:Dictionary={}
 var panes:Array[Transform3D]=[]
 var doors:Dictionary={}
-var path_depth:=0.
+const FRONT_YARD:=Rect2i(0,0,12,5)
+const PRIMARY:=Rect2i(0,-9,14,14)
+const YARD_ORIGIN:=Vector2(.5,1.)
+var sections:Array[Rect2i]=[]
+var boundary:Rect2i
+var extra_left:=false
 var meshes:Dictionary={}
 var pivot:=Transform3D.IDENTITY
 var yard:=false
@@ -48,7 +54,6 @@ func show_layout(exterior:Dictionary) -> void:
 	for old in get_children():old.free()
 	panes.clear()
 	doors.clear()
-	path_depth=0.
 	pivot=Transform3D.IDENTITY
 	yard=false
 	var house:bool=address.get("kind")=="home"
@@ -58,26 +63,27 @@ func show_layout(exterior:Dictionary) -> void:
 	var cover:=swatch(roof.get("colorId","slate"))
 	if house and address.has("snapshot"):
 		Facade.new().build(self,address.snapshot,paint,style,cover)
-		# Reserve an apron for extra garden exits without moving a saved
-		# plant onto a neighbouring cell or narrowing the main path.
-		if address.get("street",false) and address.snapshot.has("doors") and address.snapshot.doors[2]:
-			path_depth=.81
-			var left:=yard_x(0.)
-			var span:=yard_x(9.)-left
-			part("box",left+span*.5,0.,path_depth*.5,span,.042,path_depth,Color(FLOORS.stone))
 	else:structure(house,paint,style,cover)
 	yard=true
+	configure_lot()
 	var paving:={}
-	for item in exterior.get("cells",[]):paving[Vector2i(item.x,item.y)]=item.surfaceId
-	for x in 12:
-		if address.has("snapshot"):
-			var left:=yard_x(x)
-			var width:=yard_x(x+1)-left
-			pivot=Transform3D(Basis.from_scale(Vector3(width,1.,1.)),Vector3(left-x*width,0,0))
-		for z in 5:
-			var base:="stone" if x in [5,6] or house and x>=9 else "grass" if house else "slate"
-			flooring(x,z,paving.get(Vector2i(x,z),base))
+	if address.has("snapshot"):
+		pivot=Transform3D(Basis.IDENTITY,Vector3(YARD_ORIGIN.x,0,YARD_ORIGIN.y))
+		for section in sections:lawn(section)
+		for x in [5,6,10,11,12]:
+			for y in range(-1,5):paving[Vector2i(x,y)]="stone"
+	else:
+		for x in 12:
+			for y in 5:paving[Vector2i(x,y)]="stone" if x in [5,6] or house and x>=9 else "grass" if house else "slate"
+	for run in exterior.get("paving",[]):
+		for i in int(run[2]):paving[local_cell(Vector2i(int(run[0])+i,run[1]))]=run[3]
+	for item in exterior.get("cells",[]):paving[local_cell(Vector2i(item.x,item.y))]=item.surfaceId
+	if address.has("snapshot"):
+		for section in sections:lawn_tufts(section,paving)
+	for tile:Vector2i in paving:
+		if on_lot(tile):flooring(tile.x,tile.y,paving[tile])
 	for item in exterior.get("objects",[]):
+		if not visible_prop(item):continue
 		pivot=placed_prop(item)
 		detail(item.definitionId,swatch(item.colorId))
 	bake(self)
@@ -87,12 +93,101 @@ func show_layout(exterior:Dictionary) -> void:
 		# Street blocks decide when to stream. The editor shows just this lot.
 		if not address.get("street",false):interior.set_near(true)
 
-func yard_x(x:float) -> float:
-	return Facade.yard_x(x,address.get("street",false)) if address.has("snapshot") else x
+func configure_lot() -> void:
+	sections.clear()
+	if not address.has("snapshot"):
+		boundary=FRONT_YARD
+		sections.append(boundary)
+		return
+	# A garage swap mirrors the front garden but never crosses a property
+	# line. The adjoining square stays on the inward side of the block.
+	var inward:=1. if fposmod(float(address.get("x",10)),40.)<20. else -1.
+	var direction:=float(address.get("facing",1))*(-1. if address.get("flipPlan",false) else 1.)
+	extra_left=inward!=direction
+	var shape:String=address.get("parcelShape","single") if address.exterior.get("grounds","lawn")=="lawn" else "single"
+	boundary=PRIMARY
+	for offset:Vector2i in [Vector2i.ZERO,Vector2i.RIGHT,Vector2i.UP,Vector2i(1,-1)]:
+		if offset.x and shape not in ["wide","block","corner"]:continue
+		if offset.y and shape not in ["deep","block","corner"]:continue
+		if shape=="corner" and offset.x and offset.y:continue
+		var section:=PRIMARY
+		if extra_left:offset.x=-offset.x
+		section.position+=offset*Facade.LOT
+		sections.append(section)
+		boundary=boundary.merge(section)
+
+func local_cell(tile:Vector2i) -> Vector2i:
+	if extra_left and tile.x>=Facade.LOT:tile.x=Facade.LOT-1-tile.x
+	return tile
+
+func saved_cell(tile:Vector2i) -> Vector2i:
+	if extra_left and tile.x<0:tile.x=Facade.LOT-1-tile.x
+	return tile
+
+func on_lot(tile:Vector2i) -> bool:
+	for section in sections:
+		if section.has_point(tile):return true
+	return false
+
+func can_pave(tile:Vector2i) -> bool:
+	if not on_lot(tile):return false
+	if not address.has("snapshot") or not PRIMARY.has_point(tile) or tile.y>=-1:return true
+	if tile.y>=-7 and tile.x>=10 and tile.x<13:return false
+	var box:Dictionary=address.get("yard",{}).get("house",{"left":1,"right":10,"back":-8})
+	return tile.x<box.left or tile.x>=box.right or tile.y<box.back
+
+func prop_issue(tile:Vector2i) -> String:
+	if not can_pave(tile):return "Keep the building clear."
+	if not PRIMARY.has_point(tile):return ""
+	if tile.y>=0:
+		if tile.x in [5,6]:return "Keep the front walk clear."
+		if address.kind=="home" and tile.x in [9,10,11,12]:return "Keep the garage entrance clear."
+		return ""
+	if tile.y==-1:return "Keep the doors clear."
+	var box:Dictionary=address.get("yard",{}).get("access",{"left":1,"right":10,"back":-9})
+	if tile.x>=9 and tile.y>=-8 or tile.x>=box.left and tile.x<box.right and tile.y>=box.back:return "Leave a passage around the house and garage."
+	return ""
+
+func visible_prop(item:Dictionary) -> bool:
+	return on_lot(local_cell(Vector2i(item.x,item.y)))
+
+func lawn(section:Rect2i) -> void:
+	# A continuous grass base is cheaper than hundreds of individual
+	# unpainted tiles. Add edging only where the plot meets public land
+	# or a neighbour. The flush border leaves all approaches walkable.
+	var p:=Vector2(section.get_center())
+	part("box",p.x,-.001,p.y,14.,.026,14.,Color("72a454"))
+	for i in 7:part("box",p.x+i*2.-6.5,.013,p.y,1.,.002,13.98,Color("75a858"))
+	for side:Vector2i in [Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP,Vector2i.DOWN]:
+		if on_lot(section.get_center()+side*Facade.LOT):continue
+		var edge:=p+Vector2(side)*6.94
+		part("box",edge.x,.022,edge.y,.12 if side.x else 14.,.012,14. if side.x else .12,Color("c7bf9c"))
+
+func lawn_tufts(section:Rect2i,paving:Dictionary) -> void:
+	# Sparse accents over the continuous base. Keep the grass off painted
+	# and occupied surfaces, including extra plots and mirrored driveways.
+	for i in 22:
+		var cell:=section.position+Vector2i(posmod(i*5+floori(i/7.),14),posmod(i*11+floori(i/3.),14))
+		if not paving.has(cell) and can_pave(cell):tufts(cell.x,cell.y,.015)
+
+func tufts(x:int,z:int,y:float) -> void:
+	var seed_angle:=x*2.682+z*4.362
+	var size_x:=.81+.13*sin(seed_angle)
+	var pose:=Basis(Vector3.UP,seed_angle).scaled(Vector3(size_x,.9+.28*cos(seed_angle),size_x))
+	garden("turf",Color.WHITE,Transform3D(pose,Vector3(x+.5,y,z+.5)))
 
 func placed_prop(item:Dictionary) -> Transform3D:
-	var pose:=prop_transform(item)
-	pose.origin.x=yard_x(pose.origin.x)
+	var pose:Transform3D
+	if address.has("snapshot"):
+		var tile:=local_cell(Vector2i(item.x,item.y))
+		var center:=Vector2(tile)+YARD_ORIGIN+Vector2.ONE*.5
+		pose=Transform3D(Basis(Vector3.UP,-deg_to_rad(float(item.rotation))),Vector3(center.x,.028,center.y))
+	else:pose=prop_transform(item)
+	if item.definitionId=="rock":
+		# Keep adjacent clusters distinct. The preview, pick bounds and
+		# street share this transform, including the player's quarter turn.
+		var vein:=sin(item.x*1.815+item.y*4.271)
+		pose.basis=pose.basis*Basis(Vector3.UP,vein*.137)*Basis.from_scale(Vector3(.91,.966+.238*vein,.94))
 	return pose
 
 static func prop_transform(item:Dictionary) -> Transform3D:
@@ -116,9 +211,11 @@ func prop(id:String,turn:int=0,color_id:String="") -> Node3D:
 	detail(id,swatch(color_id if color_id else "ocean"))
 	# The renderer may not have calculated batch bounds yet on first frame.
 	var bounds:=AABB()
-	for parts in rows.values():
-		for entry in parts:
-			var extent:AABB=entry[0]*AABB(-Vector3.ONE*.5,Vector3.ONE)
+	for key in rows:
+		if not meshes.has(key):meshes[key]=primitive(key)
+		var local:AABB=meshes[key].get_aabb()
+		for entry in rows[key]:
+			var extent:AABB=entry[0]*local
 			bounds=bounds.merge(extent) if bounds.has_surface() else extent
 	model.set_meta("bounds",bounds)
 	bake(model)
@@ -188,17 +285,22 @@ func part(id:String,x:float,y:float,z:float,w:float,h:float,d:float,color:Color,
 	var pose:=pivot*Transform3D(orientation*Basis.from_scale(Vector3(w,h,d)),Vector3(x,y,z))
 	enqueue(id,pose,color)
 
+func garden(id:String,color:=Color.WHITE,pose:=Transform3D.IDENTITY) -> void:
+	var key:="garden/"+id
+	if not meshes.has(key):meshes[key]=Garden.mesh(id)
+	enqueue(key,pivot*pose,color)
+
 func enqueue(id:String,pose:Transform3D,color:Color) -> void:
 	# Mirroring a plan must preserve front-face winding in a MultiMesh.
 	if pose.basis.determinant()<0.:pose.basis.x=-pose.basis.x
-	if address.get("street",false):
+	if address.get("street",false) and not address.has("snapshot"):
 		# Compress the garden to the setback, preserving the width and depth
 		# needed for every model in the personal garage.
 		if not address.has("snapshot") and address.kind=="home" and pose.origin.x<9.:
 			pose.origin.x=9.+(pose.origin.x-9.)*.8
 			pose.basis=pose.basis.scaled(Vector3(.8,1.,1.))
-		var depth:=.61 if yard else 1. if address.has("snapshot") else .89
-		pose.origin.z=pose.origin.z*depth+(path_depth if yard else 0.)
+		var depth:=.61 if yard else .89
+		pose.origin.z*=depth
 		pose.basis=pose.basis.scaled(Vector3(1.,1.,depth))
 	if not rows.has(id):rows[id]=[]
 	rows[id].append([pose,color.srgb_to_linear()])
@@ -356,8 +458,10 @@ func flooring(x:int,z:int,id:String) -> void:
 	var tint:=tile_color(id)
 	var cx:=x+.5
 	var cz:=z+.5
-	part("box",cx,.0,cz,.999,.042,.999,tint)
-	if id in ["grass","gravel","sand"]:
+	var width:=1. if id=="grass" else .999
+	part("box",cx,.0,cz,width,.042,width,tint)
+	if id=="grass":tufts(x,z,.022)
+	elif id in ["gravel","sand"]:
 		for i in 4:
 			var a:=sin(15.*x+27.*z+21.*i)
 			var b:=cos(19.*x+57.*z+43.*i)
@@ -367,25 +471,16 @@ func flooring(x:int,z:int,id:String) -> void:
 			part("box",cx,.023,z+i*.25,.99,.003,.014,tint.darkened(.46))
 			if id=="brick":part("box",x+.5*(i%2),.023,z+.125+i*.25,.016,.003,.247,tint.darkened(.46))
 	else:
-		for i in 2:
-			part("box",cx,.024,z+i*.5,.996,.005,.013,tint.darkened(.31))
-			part("box",x+i*.5,.024,cz,.013,.005,.996,tint.darkened(.32))
+		part("box",cx,.024,z+.008,.996,.005,.016,tint.darkened(.31))
+		part("box",x+.008,.024,cz,.016,.005,.996,tint.darkened(.32))
 
 func canopy(id:String) -> void:
 	if id=="palm":
-		# Drooping lower fronds and an upright second fan share the same
-		# leaf mesh. Rotate around the trunk before applying lot scale.
-		for i in 6:
-			part("tube",0,.59+i*.243,0,.138,.047,.138,OAK.darkened(.36))
-		var base:=pivot
-		for i in 11:
-			pivot=base*Transform3D(Basis(Vector3.UP,TAU*i/11.),Vector3.ZERO)
-			var tip:=.33 if i%2 else .16
-			var tint:=Color("6ca44c") if i%2 else Color("3e8452")
-			part("leaf",.172,2.04+tip*.5,0,.61,.175,.28,tint,.12+tip*1.66)
-			part("leaf",.44,2.03+tip,0,.41,.12,.235,tint.lightened(.15),-.61+tip)
-		pivot=base
-		part("leaf",0,2.31,0,.31,.68,.37,Color("91b849"))
+		for i in 13:
+			var tilt:float=[-.27,.3,.78][i%3]+sin(i*1.43)*.13
+			var axis:=Basis(Vector3.UP,i*2.4)*Basis(Vector3.BACK,tilt)
+			var tint:Color=[Color("b7d9c6"),Color("ddedc3"),Color.WHITE][i%3]
+			garden("frond",tint,Transform3D(axis,Vector3.UP*(2.+.024*(i%3))))
 	elif id=="cypress":
 		for i in 5:
 			var w:=.93-.124*i
@@ -411,55 +506,28 @@ func detail(id:String,color:Color) -> void:
 	match id:
 		"maple","cherry","cypress","palm","topiary":
 			var top:=1.42 if id=="topiary" else 2.06
-			part("pot",0,.21,0,.61,.42,.61,color)
-			part("tube",0,.084,0,.49,.085,.49,dark)
-			part("tube",0,.365,0,.606,.044,.606,light)
-			part("tube",0,.426,0,.67,.076,.67,dark)
-			part("tube",0,.469,0,.57,.015,.57,OAK.darkened(.5))
-			part("tube",0,top*.5+.2,0,.116,top-.4,.116,OAK)
+			garden("ceramic",light)
+			garden("mulch")
+			garden("trunk",Color.WHITE,Transform3D(Basis.from_scale(Vector3(1,top-.417,1)),Vector3.UP*.417))
 			canopy(id)
 		"roses","lavender","hedge","planter":
-			part("box",0,.156,0,.87,.312,.51,color)
-			part("box",0,.295,0,.961,.107,.59,dark)
-			part("box",0,.079,0,.909,.044,.549,dark)
-			for x in [-.328,0.,.328]:part("box",x,.191,0,.054,.156,.539,light)
-			if id=="hedge":
-				for i in 3:
-					for side in [-1,1]:
-						part("leaf",.288*(i-1),.588,.12*side,.48,.735,.53,GREEN)
-					part("leaf",.291*(i-1),.811,0,.47,.47,.742,GREEN.lightened(.14+.036*(i%2)))
-			else:
-				var bloom:=Color("e75561") if id=="roses" else Color("ba91e3") if id=="lavender" else Color("ffae41")
-				for i in 9:
-					var x:=(i%3-1)*.289
-					var z:=(floorf(i/3.)-1.)*.183
-					var h:=.49+.079*((i*5)%4)
-					part("leaf",x,.43,z,.39,.35,.31,GREEN.lightened(.073*(i%3)))
-					part("tube",x,h,z,.028,.23,.028,GREEN)
-					part("ball",x,h+.108,z,.136 if id=="lavender" else .205,.31 if id=="lavender" else .17,.164,bloom.lightened(.105*(i%3)))
-		"urn","fountain","birdbath":
+			garden("boxwood",color)
+			garden("bed")
+			garden(id)
+		"urn":
+			garden("amphora",light)
+			garden("handles")
+		"fountain","birdbath":
 			part("tube",0,.067,0,.65,.134,.65,dark)
 			part("tube",0,.36,0,.23,.57,.23,color)
-			if id=="urn":
-				part("tube",0,.195,0,.376,.123,.376,light)
-				part("ball",0,.66,0,.73,.78,.73,color)
-				part("tube",0,.704,0,.747,.096,.747,dark)
-				for y in [.646,.762]:part("tube",0,y,0,.74,.027,.74,GOLD)
-				part("pot",0,1.,0,.68,.34,.68,light)
-				part("tube",0,1.171,0,.709,.061,.709,dark)
-				part("tube",0,1.205,0,.587,.013,.587,INK)
-				for s in [-1,1]:
-					part("tube",s*.437,.902,0,.059,.264,.063,GOLD)
-					for y in [.794,1.01]:part("box",s*.35,y,0,.18,.056,.055,GOLD)
-			else:
-				part("pot",0,.63,0,.947,.213,.947,color)
-				part("tube",0,.746,0,.84,.029,.84,Color("6fcde1"))
-				if id=="fountain":
-					part("tube",0,.98,0,.106,.56,.106,dark)
-					part("ball",0,1.19,0,.26,.24,.26,GOLD)
-					for i in 6:
-						var t:=TAU*i/6.
-						part("tube",.24*sin(t),.963,.24*cos(t),.033,.51,.034,Color("aee8f1"),.45*sin(t),-.45*cos(t))
+			part("pot",0,.63,0,.947,.213,.947,color)
+			part("tube",0,.746,0,.84,.029,.84,Color("6fcde1"))
+			if id=="fountain":
+				part("tube",0,.98,0,.106,.56,.106,dark)
+				part("ball",0,1.19,0,.26,.24,.26,GOLD)
+				for i in 6:
+					var t:=TAU*i/6.
+					part("tube",.24*sin(t),.963,.24*cos(t),.033,.51,.034,Color("aee8f1"),.45*sin(t),-.45*cos(t))
 		"bench","chair","bistro":
 			var w:=.96 if id=="bench" else .59
 			if id=="bistro":
@@ -511,14 +579,11 @@ func detail(id:String,color:Color) -> void:
 			part("box",.24,1.43,-.119,.046,.41,.035,INK)
 			part("box",.24,1.592,-.028,.054,.119,.19,Color("eb5233"))
 		"fence":
-			for n in 5:
-				part("box",(n-2)*.199,.43,0,.139,.86,.138,color)
-				part("point",(n-2)*.199,.926,0,.169,.14,.169,light)
-			for n in [.27,.69]:part("box",0,n,-.086,1.,.112,.08,dark)
+			garden("pickets",light)
+			garden("hardware")
 		"rock":
-			part("ball",-.09,.227,-.115,.738,.726,.662,dark,.195)
-			part("ball",.187,.153,.196,.51,.47,.47,color)
-			part("ball",-.181,.126,.247,.422,.37,.397,light)
+			garden("outcrop",light.lerp(Color("afb8bd"),.27))
+			garden("scree")
 		"sign":
 			for s in [-1,1]:
 				for t in [-1,1]:part("box",s*.36,.555,t*.15,.075,1.13,.072,color,0.,-.23*t)

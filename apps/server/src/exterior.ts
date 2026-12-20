@@ -1,5 +1,5 @@
 import {transaction} from "./database.js";
-import {areaAt,businessLots,location,seed} from "./district-lots.js";
+import {areaAt,businessLots,location,parcelAt,seed} from "./district-lots.js";
 import {homeSnapshot} from "./home-snapshot.js";
 import {readHomePlan} from "./home-layout.js";
 import {ApiError,type Database} from "./types.js";
@@ -28,34 +28,63 @@ function option(value:unknown,allowed:string[]){
   check(typeof value==="string"&&allowed.includes(value),"Choose a finish from the catalog.");
   return value;
 }
-function grid(value:unknown,limit:number){
+// The original front garden keeps its coordinates. Rows run back through
+// the house into its rear yard, then into any adjoining land. The first
+// extra column is always 14, even when the garage is moved to the outside.
+function homeYard(lot:number,shape:unknown,width:number,height:number){
+  const parcel=parcelAt(lot,shape??"single");
+  const entry=Math.floor(width/2)*.5+.25;
+  const scale=Math.min(1,3.6/entry,6.75/(height*.5));
+  // Reserve both orientations of an asymmetric floor plan. Switching the
+  // garage can never move an approved tile or prop into a wall or exit.
+  const span=entry*scale,depth=height*.5*scale;
+  const envelope=(gap:number)=>({
+    left:Math.floor(5.5-span-gap),right:Math.ceil(5.5+span+gap),back:-1-Math.ceil(depth+gap)
+  });
+  return {parcel,house:envelope(0),access:envelope(.85)};
+}
+type Yard=ReturnType<typeof homeYard>;
+function grid(value:unknown,limit:number,yard?:Yard,props=false){
   check(Array.isArray(value)&&value.length<=limit,"Too many items in the yard.");
   const used=new Set<number>();
   return value.map(item=>{
     const row=record(item),{x,y}=row;
-    check(typeof x==="number"&&Number.isInteger(x)&&x>=0&&x<12&&typeof y==="number"&&Number.isInteger(y)&&y>=0&&y<5,
+    check(typeof x==="number"&&Number.isInteger(x)&&x>=0&&typeof y==="number"&&Number.isInteger(y)&&y<5,
       "Keep the design inside the yard.");
-    check(!used.has(x+12*y),"This space is already taken.");
-    used.add(x+12*y);
+    if(yard){
+      const {parcel}=yard;
+      check(x<14*parcel.across&&y>=5-14*parcel.back&&!(parcel.shape==="corner"&&x>=14&&y< -9),
+        "Keep the design inside the lot boundary.");
+      if(x<14&&y>=-9){
+        const box=props?yard.access:yard.house;
+        check(y>=-1||y<box.back||x<box.left||x>=box.right,"Keep the house and its exits clear.");
+        check(y>=-1||y<(props?-8:-7)||x<(props?9:10)||(!props&&x===13),"Keep the garage clear.");
+        if(props)check(y!==-1&&(y<0||x!==5&&x!==6&&(x<9||x===13)),"Keep the entrance and driveway clear.");
+      }
+    }else{
+      check(x<12&&y>=0,"Keep the design inside the yard.");
+      if(props)check(x!==5&&x!==6,"Keep the entrance clear.");
+    }
+    check(!used.has(x+28*y),"This space is already taken.");
+    used.add(x+28*y);
     return {x,y,row};
   });
 }
-function validate(raw:unknown,home:boolean,expanded:boolean,priorSide?:string,priorGarden?:string){
+function validate(raw:unknown,yard?:Yard,priorSide?:string,priorGarden?:string){
   const input=record(raw),roof=record(input.roof);
   // Older clients only send landscaping. Preserve an existing bay when they
   // repaint. Only the two mirrored, clear driveway positions are buildable.
   const garageSide=input.garageSide===undefined?priorSide:option(input.garageSide,["left","right"]);
-  check(home||!garageSide,"Only homes have a garage.");
+  check(yard||!garageSide,"Only homes have a garage.");
   const grounds=input.grounds===undefined?priorGarden:option(input.grounds,["lawn","orchard","terrace","flowers"]);
-  check(expanded||!grounds,"Select a larger home lot to landscape the extra grounds.");
+  check((yard?.parcel.squares??1)>1||!grounds,"Select a larger home lot to landscape the extra grounds.");
   return {
     ...(garageSide?{garageSide}:{}),
     ...(grounds?{grounds}:{}),
     roof:{styleId:option(roof.styleId,roofs),colorId:option(roof.colorId,colors)},
     wallColorId:option(input.wallColorId,colors),
-    cells:grid(input.cells,60).map(({x,y,row})=>({x,y,surfaceId:option(row.surfaceId,surfaces)})),
-    objects:grid(input.objects,24).map(({x,y,row})=>{
-      check(x!==5&&x!==6&&(!home||x<9),"Keep the entrance and driveway clear.");
+    cells:grid(input.cells,yard?196*yard.parcel.squares:60,yard).map(({x,y,row})=>({x,y,surfaceId:option(row.surfaceId,surfaces)})),
+    objects:grid(input.objects,24*(yard?.parcel.squares??1),yard,true).map(({x,y,row})=>{
       const rotation=row.rotation;
       check(typeof rotation==="number"&&[0,90,180,270].includes(rotation),"Rotate in quarter turns.");
       return {x,y,definitionId:option(row.definitionId,props),rotation,colorId:option(row.colorId,colors)};
@@ -84,9 +113,11 @@ export function exterior(db:Database,id:string,kind:unknown,site:unknown,edit?:R
       {roof:{styleId:home?"gable":"flat",colorId:"slate"},wallColorId:"cream",
         ...(home?modelFacade(place.type):{}),cells:[],objects:[]};
     const rental=place.tenure==="rent";
+    const snapshot=home?homeSnapshot(readHomePlan(String(place.layout_json),place.tenure),true):undefined;
+    const yard=snapshot?homeYard(Number(place.lot),place.shape,snapshot.width,snapshot.height):undefined;
     if(edit){
       if(edit.version!==version)throw new ApiError(409,"The exterior changed. Reopen to see the new design.");
-      const next=validate(edit.exterior,home,!!place.shape,design.garageSide,design.grounds);
+      const next=validate(edit.exterior,yard,design.garageSide,design.grounds);
       if(rental&&(next.garageSide!==design.garageSide||next.roof.styleId!==design.roof.styleId||next.roof.colorId!==design.roof.colorId||next.wallColorId!==design.wallColorId))
         throw new ApiError(403,"Renters can customize the yard only.");
       design=next;
@@ -100,11 +131,10 @@ export function exterior(db:Database,id:string,kind:unknown,site:unknown,edit?:R
       const p=location(lot);
       area=areaAt(p.x,p.z);
     }
-    const snapshot=home?homeSnapshot(readHomePlan(String(place.layout_json),place.tenure),true):undefined;
     const address=home?location(Number(place.lot)):undefined;
     const flipPlan=address?(address.x%40<20?1:-1)!==address.facing:undefined;
     return {version,name:home?"My home":place.name,style:seed(String(place.type))%10,area,
-      ...(place.shape?{parcelShape:place.shape,regionId:place.region_id,...address}:{}),
+      ...(home?{yard,regionId:place.region_id,...address}:{}),...(place.shape?{parcelShape:place.shape}:{}),
       stories:snapshot?.levels.length??1,snapshot,flipPlan,rental,exterior:design};
   });
 }

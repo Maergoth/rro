@@ -17,6 +17,9 @@ const MINT:=Color("88f0c8")
 const MIST:=Color("bedae9")
 const GREEN:=Color("51fa99")
 const RED:=Color("ff836d")
+const REMOVE:=Color("ff524a")
+static var dollar:ImageTexture
+static var cursor_owner:=0
 const CENTER:=HORIZONTAL_ALIGNMENT_CENTER
 var game
 var draft:=Draft.new()
@@ -28,6 +31,8 @@ var nav:={}
 var controls:={}
 var floor_buttons:Array[Button]=[]
 var stair_destination:=-1
+var stair_hover:=false
+var stair_grab:=false
 var pointer:=Vector2(-1,-1)
 var hover:Dictionary={}
 var piece:Dictionary={}
@@ -42,10 +47,20 @@ var erasing:=false
 var filling:=false
 var drag_tool:=""
 var room_fill:=false
+var erase_item:=""
+var marked_item:=""
+var marked_parts:={}
+var erase_delta:=0
+var price_box:=UI.box(Color("082b42f2"),REMOVE,12,2)
+var deleting:bool:
+	get:
+		if not building or not can_move or guest or pending or view.eye_view or piece or hit or tool=="stairs" or is_instance_valid(dialog):return false
+		if anchor!=Vector2.INF:return drag_tool=="erase"
+		return erasing or tool=="erase"
 var brush:String:
 	get:
 		if anchor!=Vector2.INF:return drag_tool
-		if erasing and not piece and building and not guest and not view.eye_view and draft.state.home.tenure=="own":return "erase"
+		if deleting and draft.state.home.tenure=="own":return "erase"
 		return tool
 var stroke:Dictionary={}
 var looking:=false
@@ -186,8 +201,8 @@ func header() -> void:
 func footer() -> void:
 	tools=UI.block(hud,Rect2(0,824,1600,76),INK)
 	tools.mouse_filter=MOUSE_FILTER_STOP
-	controls.left=Catalog.button(tools,Rect2(20,14,90,48),"Q   Left",camera.bind(KEY_Q))
-	controls.right=Catalog.button(tools,Rect2(117,14,104,48),"E   Right",camera.bind(KEY_E))
+	controls.left=Catalog.button(tools,Rect2(20,14,90,48),"Q   Left",turn_button.bind(-1))
+	controls.right=Catalog.button(tools,Rect2(117,14,104,48),"E   Right",turn_button.bind(1))
 	controls.fit=Catalog.button(tools,Rect2(228,14,77,48),"Fit",camera.bind(KEY_HOME))
 	controls.focus=Catalog.button(tools,Rect2(20,14,135,48),"Resume",capture)
 	controls.entry=Catalog.button(tools,Rect2(163,14,140,48),"Front door",camera.bind(KEY_HOME))
@@ -197,28 +212,25 @@ func footer() -> void:
 			b.tooltip_text="Page Up / Page Down"
 			floor_buttons.append(b)
 	tip=UI.text(tools,Rect2(320,0,856,73),"",17,MIST,670,CENTER)
-	controls.rotate=Catalog.button(tools,Rect2(1190,14,122,48),"R   Rotate",rotate_piece)
 	controls.store=Catalog.button(tools,Rect2(1320,14,134,48),"X   Store",store)
 	controls.cancel=Catalog.button(tools,Rect2(1462,14,121,48),"Cancel",cancel)
 	if guest:controls.store.hide()
 	if touring:
-		for node in [controls.rotate,controls.store,controls.cancel]:node.hide()
+		for node in [controls.store,controls.cancel]:node.hide()
 	toast=UI.text(self,Rect2(0,0,0,0),"",17,PAPER,720,CENTER)
 	toast.add_theme_stylebox_override("normal",UI.box(Color("082b42ed"),Color.TRANSPARENT,18))
 
 func switch_view(first:bool) -> void:
 	if pending:return
 	if first and tool and not piece:cancel()
+	reset_drag()
 	unlock()
-	anchor=Vector2.INF
-	hit={}
-	dragging=false
 	offset=Vector2.ZERO
 	hover={}
 	nav.view.text="Floor plan   V" if first else "First person   V"
 	controls.focus.visible=first
 	controls.entry.visible=first
-	for b in [controls.left,controls.right,controls.fit]:b.visible=not first
+	controls.fit.visible=not first
 	stage.position=Vector2.ZERO if first else Vector2(0,83)
 	stage.size=Vector2(1600,900) if first else Vector2(1180 if building and not guest else 1600,741)
 	view.perspective(first)
@@ -235,10 +247,8 @@ func toggle_view() -> void:
 func change_level(index:int) -> void:
 	if pending or is_instance_valid(dialog) or draft.level==index or index<0 or index>=draft.floors.size():return
 	interactions.clear_target()
-	hit={}
-	dragging=false
+	reset_drag()
 	offset=Vector2.ZERO
-	anchor=Vector2.INF
 	draft.select_level(index)
 	refresh()
 	if session:session.until_sync=0.
@@ -272,17 +282,34 @@ func unlock() -> void:
 	looking=false
 	if is_instance_valid(hud):hud.show()
 
+func reset_drag() -> void:
+	if tool=="stairs":
+		view.preview_stairs(draft.steps.position)
+		offset=Vector2.ZERO
+	stair_grab=false
+	stair_hover=false
+	hit={}
+	dragging=false
+	anchor=Vector2.INF
+	drag_tool=""
+	erase_item=""
+	erase_delta=0
+	erasing=false
+	filling=false
+	stroke={}
+	mark_item("")
+	erase_cursor(false)
+
 func _notification(what:int) -> void:
-	if what==NOTIFICATION_APPLICATION_FOCUS_OUT and is_node_ready():
-		unlock()
-		hit={}
-		dragging=false
-		anchor=Vector2.INF
-		erasing=false
-		filling=false
-		if draft.state:aim()
+	if what!=NOTIFICATION_APPLICATION_FOCUS_OUT and (what!=NOTIFICATION_VISIBILITY_CHANGED or is_visible_in_tree()):return
+	if not is_node_ready():return
+	if what==NOTIFICATION_APPLICATION_FOCUS_OUT:unlock()
+	reset_drag()
+	pointer=Vector2(-1,-1)
+	if draft.state:aim()
 
 func _exit_tree() -> void:
+	reset_drag()
 	unlock()
 
 func show_visitors() -> void:
@@ -291,8 +318,6 @@ func show_visitors() -> void:
 func open_yard() -> void:
 	if not building or pending or guest or family or touring or is_instance_valid(dialog):return
 	unlock()
-	erasing=false
-	filling=false
 	cancel()
 	edit_outside.emit()
 
@@ -332,6 +357,7 @@ func permissions(allowed:bool,kind:String) -> void:
 
 func receive_layout(latest:Dictionary) -> void:
 	if newer and latest.version<=newer.version:return
+	if is_instance_valid(dialog) and dialog.has_meta("sale"):dismiss()
 	if closet.active:closet.close()
 	if not draft.merge_saved(latest):
 		newer=latest
@@ -339,7 +365,7 @@ func receive_layout(latest:Dictionary) -> void:
 		say("This room changed. Review the update before saving.")
 		return
 	newer={}
-	if tool or hit:cancel()
+	if tool or hit or anchor!=Vector2.INF:cancel()
 	# The cabinet lease checks the revised plan. A visitor's game can keep
 	# running across unrelated furniture edits and rearrangement permissions.
 	if is_instance_valid(dialog) and not dialog is GamePanel and not draft.dirty():dismiss()
@@ -351,7 +377,7 @@ func back() -> void:
 	if is_instance_valid(dialog):
 		dismiss()
 		return
-	if tool or hit or anchor!=Vector2.INF:
+	if tool or hit or anchor!=Vector2.INF or deleting:
 		cancel()
 		return
 	if looking:
@@ -361,6 +387,7 @@ func back() -> void:
 		if building and not opened_as_editor:finish_build()
 		else:close()
 		return
+	reset_drag()
 	dialog=UI.block(self,Rect2(0,0,1600,900),Color("041b32b8"))
 	dialog.mouse_filter=MOUSE_FILTER_STOP
 	var box:=Panel.new()
@@ -373,9 +400,12 @@ func back() -> void:
 
 func dismiss() -> void:
 	if dialog is GamePanel:dialog.close()
-	else:dialog.queue_free()
+	else:
+		dialog.hide()
+		dialog.queue_free()
 	dialog=null
 	to_street=false
+	if building:aim()
 
 func discard() -> void:
 	if opened_as_editor:
@@ -415,6 +445,7 @@ func save() -> void:
 
 func review_update() -> void:
 	if is_instance_valid(dialog):return
+	reset_drag()
 	unlock()
 	dialog=UI.block(self,Rect2(0,0,1600,900),Color("041b32b8"))
 	dialog.mouse_filter=MOUSE_FILTER_STOP
@@ -440,7 +471,7 @@ func saved(ok:bool,data:Dictionary,_code:int) -> void:
 		draft.setup(data)
 		refresh()
 		finish_build()
-		say("Home saved"+("   ·   Paid "+UI.money(charge) if charge else ""))
+		say("Home saved"+("   ·   Received "+UI.money(-charge) if charge<0 else "   ·   Paid "+UI.money(charge) if charge else ""))
 	else:
 		say(data.get("error",{}).get("message","Couldn’t save. Your draft is still here."))
 		update_controls()
@@ -450,6 +481,7 @@ func say(message:String) -> void:
 	timeout=Time.get_ticks_msec()+3400
 
 func refresh() -> void:
+	mark_item("")
 	view.refresh()
 	access=draft.all_access_issue()
 	if not touring and not guest and not family:
@@ -469,7 +501,7 @@ func update_controls() -> void:
 	controls.entry.text="Landing" if draft.level else "Front door"
 	controls.entry.tooltip_text=controls.entry.text+"   ·   Home"
 	tip.position.x=516 if show_floors else 320
-	tip.size.x=1176-tip.position.x
+	tip.size.x=(1100 if view.eye_view and piece else 1176)-tip.position.x
 	nav.build.visible=can_move and not building
 	nav.view.visible=building or touring
 	if nav.has("outside"):
@@ -478,14 +510,15 @@ func update_controls() -> void:
 		nav.outside.disabled=pending
 	if nav.has("group"):nav.group.visible=not building
 	catalog.visible=building and not guest
-	for item in [nav.undo,nav.redo,nav.save,controls.rotate,controls.cancel]:item.visible=building
+	for item in [nav.undo,nav.redo,nav.save,controls.cancel]:item.visible=building
 	controls.store.visible=building and not guest
 	nav.balance.visible=building or guest or family
 	nav.undo.disabled=pending or not draft.undo_stack
 	nav.redo.disabled=pending or not draft.redo_stack
 	nav.save.disabled=pending or (not newer and draft.dirty() and (not access.is_empty() or draft.costs>draft.state.cashCents))
-	nav.save.tooltip_text="Construction %s   ·   Furniture %s   ·   Ctrl + S"%[UI.money(draft.build_cost),UI.money(draft.costs-draft.build_cost)]
-	nav.save.text="Saving…" if pending else "Save   ·   "+UI.money(draft.costs) if draft.costs else "Save changes" if draft.dirty() else "Done"
+	nav.save.tooltip_text="Construction %s   ·   Furniture %s   ·   Sales +%s   ·   Ctrl + S"%[UI.money(draft.build_cost),UI.money(draft.costs-draft.build_cost+draft.sale_cents),UI.money(draft.sale_cents)]
+	var total:="+"+UI.money(-draft.costs) if draft.costs<0 else UI.money(draft.costs)
+	nav.save.text="Saving…" if pending else "Save   ·   "+total if draft.costs else "Save changes" if draft.dirty() else "Done"
 	if newer:nav.save.text="Review update"
 	nav.money.text=UI.money(draft.state.cashCents)+" cash"
 	nav.balance.text=UI.money(draft.state.cashCents-draft.costs)+" after save"
@@ -493,19 +526,29 @@ func update_controls() -> void:
 	if guest:
 		nav.rights.text="House key" if admission=="key" else "One visit"
 		nav.balance.text="Can move furniture" if can_move else "Visit only"
-	controls.rotate.disabled=not piece
+	controls.left.position.x=1110 if view.eye_view else 20
+	controls.right.position.x=1207 if view.eye_view else 117
+	controls.left.text="−90°" if piece else "Q   Left"
+	controls.right.text="+90°" if piece else "E   Right"
+	for turn in [controls.left,controls.right]:
+		turn.visible=not view.eye_view or not piece.is_empty()
+		turn.disabled=pending
+		turn.tooltip_text="Rotate furniture" if piece else "Turn the camera"
 	controls.store.disabled=not piece or not view.targets.has(piece.id)
 	controls.store.text="X   Remove" if piece and not draft.owned.has(piece.id) else "X   Store"
 	controls.cancel.disabled=not tool
 	tip.text="Wheel to zoom   ·   Middle drag to pan   ·   Click furniture to move"
+	if building and not guest:tip.text="Click to move   ·   Ctrl to remove   ·   Wheel to zoom   ·   Middle drag to pan"
 	if at_limit and not guest:tip.text="Placement limit reached. Select a piece and press X to free space."
 	if view.eye_view:tip.text="WASD to walk   ·   Mouse to aim   ·   B to open the catalog"
 	if view.eye_view and guest:tip.text="WASD to walk   ·   Click furniture to move it   ·   Ctrl + S to save"
-	if piece:tip.text="Half-tile snap   ·   Wheel or R rotates   ·   Right click cancels"
+	if piece:tip.text="Half-tile snap   ·   Turn with ±90° or the wheel   ·   Right click cancels"
 	if tool=="floor":tip.text="Drag tiles   ·   Shift + click fills the room   ·   Ctrl erases walls"
 	if tool=="switch":tip.text="Click a solid wall to add or remove a switch   ·   Right click to finish"
 	if tool in Catalog.TOOLS:tip.text="Drag along a grid edge   ·   Ctrl erases walls   ·   Right click to finish"
 	if tool=="solid":tip.text="Drag from a corner   ·   Shift + click paints the room   ·   Ctrl erases"
+	if tool=="erase":tip.text="Drag over walls or click furniture   ·   Right click to finish"
+	if tool=="stairs":tip.text="Move stairs on both floors   ·   Click to place   ·   Right click cancels"
 	if not building:tip.text="WASD to walk   ·   Click to interact   ·   Tab for menu" if view.eye_view else "Wheel to zoom   ·   Middle drag to pan   ·   V to walk inside"
 	if access:tip.text=access
 	if draft.costs>draft.state.cashCents:tip.text="Over budget by "+UI.money(draft.costs-draft.state.cashCents)+"   ·   Undo to reduce the bill"
@@ -521,14 +564,11 @@ func history(forward:bool) -> void:
 
 func cancel() -> void:
 	if pending:return
+	reset_drag()
 	tool=""
 	option=""
 	timeout=0
 	issue=""
-	anchor=Vector2.INF
-	stroke={}
-	hit={}
-	dragging=false
 	offset=Vector2.ZERO
 	piece={}
 	view.clear_ghost()
@@ -539,6 +579,7 @@ func cancel() -> void:
 func select(kind:String,id:String,serial:String) -> void:
 	if pending or not building or guest:return
 	if kind and kind!="piece" and draft.state.home.tenure!="own":return
+	if kind=="stairs" and not draft.stairwell.has_area():return
 	cancel()
 	if not kind:return
 	tool=kind
@@ -569,20 +610,56 @@ func pick(obj:Dictionary,drag:=false) -> void:
 	update_controls()
 	aim()
 
+func turn_button(direction:int) -> void:
+	if piece:rotate_piece(direction)
+	else:camera(KEY_Q if direction<0 else KEY_E)
+
 func rotate_piece(direction:=1) -> void:
 	if pending or not piece:return
 	piece.rotation=posmod(int(piece.rotation)+90*direction,360)
 	aim()
 
 func store() -> void:
-	if pending or not building or guest:return
+	if pending or not building or not can_move or guest:return
 	var obj:=piece if piece else hover
 	if not obj or not view.targets.has(obj.id):return
 	var owned:bool=draft.owned.has(obj.id)
 	draft.move(obj,true)
-	cancel()
+	if piece:cancel()
 	refresh()
 	say("Moved to storage" if owned else "Removed from purchase")
+
+func review_sale(obj:Dictionary) -> void:
+	if pending or guest or not building or not can_move or is_instance_valid(dialog):return
+	var refund:=draft.sale_value(obj.id)
+	if not refund:return
+	reset_drag()
+	dialog=UI.block(self,Rect2(0,0,1600,900),Color("041b32b8"))
+	dialog.mouse_filter=MOUSE_FILTER_STOP
+	dialog.set_meta("sale",obj.id)
+	var card:=Panel.new()
+	card.name="Sale"
+	card.add_theme_stylebox_override("panel",UI.box(PAPER,Color.TRANSPARENT,24))
+	UI.place(dialog,card,Rect2(452,320,696,260))
+	UI.text(card,Rect2(20,18,656,54),"Sell "+draft.catalog[obj.definitionId].name+"?",25,INK,810,CENTER,true)
+	UI.text(card,Rect2(20,76,656,36),"Receive "+UI.money(refund)+" on save, half the catalog price.",19,INK,700,CENTER)
+	UI.text(card,Rect2(20,115,656,33),"You can undo until you save. Storage keeps the piece for later.",17,INK,560,CENTER)
+	Catalog.button(card,Rect2(28,178,154,54),"Cancel",dismiss).grab_focus()
+	Catalog.button(card,Rect2(194,178,195,54),"Store instead",resolve_sale.bind(obj,refund,false)).name="Store"
+	Catalog.button(card,Rect2(401,178,267,54),"Sell for "+UI.money(refund),resolve_sale.bind(obj,refund,true),LIME).name="Confirm"
+	stage.queue_redraw()
+
+func resolve_sale(obj:Dictionary,refund:int,sell:bool) -> void:
+	if not is_instance_valid(dialog) or dialog.get_meta("sale","")!=obj.id:return
+	dismiss()
+	if pending or guest or not building or not can_move or not view.targets.has(obj.id) or draft.sale_value(obj.id)!=refund:return
+	if sell:
+		if not draft.sell(obj.id):return
+		say("Sale on save   ·   +"+UI.money(refund)+"   ·   Ctrl + Z to undo")
+	else:
+		draft.move(obj,true)
+		say("Moved to storage")
+	refresh()
 
 func place() -> void:
 	if issue:
@@ -592,6 +669,20 @@ func place() -> void:
 	cancel()
 	draft.move(obj)
 	refresh()
+
+func place_stairs() -> void:
+	if not inside():
+		cancel()
+		return
+	if issue:
+		say(issue)
+		return
+	if not stroke.has("stairs") or guest or not can_move:return
+	var moved:=draft.move_stairs(stroke.stairs)
+	cancel()
+	if moved:
+		refresh()
+		say("Stairs moved on both floors")
 
 func camera(key:int) -> void:
 	if pending or anchor!=Vector2.INF:return
@@ -603,17 +694,82 @@ func inside() -> bool:
 	return Rect2(Vector2.ZERO,stage.size).has_point(pointer)
 
 func leave_stage() -> void:
-	if not looking and anchor==Vector2.INF and not hit:
+	if not looking and not hit:
 		pointer=Vector2(-1,-1)
 		aim()
 
+func erase_cursor(active:bool) -> void:
+	if active==(stage.mouse_default_cursor_shape==CURSOR_CAN_DROP):return
+	stage.mouse_default_cursor_shape=CURSOR_CAN_DROP if active else CURSOR_ARROW
+	if active:
+		if not dollar:
+			var icon:=Image.new()
+			icon.load_svg_from_string('<svg xmlns="http://www.w3.org/2000/svg" width="39" height="36"><circle cx="16" cy="16" r="14.5" fill="#082b42" stroke="#ff524a" stroke-width="2.5"/><path d="M16 5v22M21 10Q19 8 16 8C9 8 8 14 16 16S23 24 16 24Q12 24 10 22" stroke="#fbfeff" stroke-width="2.6" stroke-linecap="round" fill="none"/><circle cx="30" cy="27" r="8" fill="#88f0c8" stroke="#082b42" stroke-width="2"/><path d="M30 23v8M26 27h8" stroke="#082b42" stroke-width="2.5" stroke-linecap="round"/></svg>')
+			dollar=ImageTexture.create_from_image(icon)
+		cursor_owner=get_instance_id()
+		if DisplayServer.get_name()!="headless":Input.set_custom_mouse_cursor(dollar,Input.CURSOR_CAN_DROP,Vector2(16,16))
+	elif cursor_owner==get_instance_id():
+		cursor_owner=0
+		if DisplayServer.get_name()!="headless":Input.set_custom_mouse_cursor(null,Input.CURSOR_CAN_DROP)
+	# Modifier keys can toggle the tool without any mouse motion.
+	if is_inside_tree() and DisplayServer.get_name()!="headless":get_viewport().update_mouse_cursor_state()
+
+# Keep the existing model and any prior overlays. Moving the cursor within
+# the same object does not require rebuilding or revisiting its meshes.
+func mark_item(id:String) -> void:
+	if marked_item==id:return
+	for mesh in marked_parts:
+		if is_instance_valid(mesh):mesh.material_overlay=marked_parts[mesh]
+	marked_parts.clear()
+	marked_item=id
+	if not id:return
+	var model:Node=view.furnishings.get_node_or_null(id)
+	if not model:return
+	var parts:Array=model.find_children("*","MeshInstance3D",true,false)
+	if model is MeshInstance3D:parts.append(model)
+	for mesh in parts:
+		marked_parts[mesh]=mesh.material_overlay
+		mesh.material_overlay=view.red
+
+func wall_vertex(point:Vector2) -> Vector2:
+	# The plan grid is drawn just above the floor. Undo its projection
+	# offset so the nearest corner stays the same after rotating the view.
+	point-=view.grid(pixel(Vector2.ZERO))
+	var size_tiles:=Vector2(draft.limit.size)
+	var node:=point.round().clamp(Vector2.ZERO,size_tiles)
+	# Break half-tile ties toward the edge when spanning the whole house.
+	for axis in 2:
+		if point[axis]<.501:node[axis]=0.
+		elif point[axis]>size_tiles[axis]-.501:node[axis]=size_tiles[axis]
+	return node
+
 func aim() -> void:
+	find_target()
+	if tool=="stairs":
+		if stroke.has("stairs"):view.preview_stairs(stroke.stairs,view.red if issue else view.green)
+		else:view.preview_stairs(draft.steps.position)
+	var active:bool=deleting and inside() and (not hover.is_empty() or draft.state.home.tenure=="own")
+	if active and hover and draft.owned.has(hover.id) and not draft.sale_value(hover.id):
+		issue="Legendary rewards stay with you. Press X to store this piece."
+		active=false
+	erase_cursor(active)
+	mark_item(hover.id if active and hover else "")
+	erase_delta=0
+	if not active or issue:return
+	if hover:
+		erase_delta=-draft.sale_value(hover.id) if draft.owned.has(hover.id) else -int(draft.catalog[hover.definitionId].priceCents)
+	elif stroke.has("removed"):
+		erase_delta=draft.preview_bill("erase",option,stroke)-draft.costs
+
+func find_target() -> void:
 	hover={}
+	stair_hover=false
 	issue=""
 	stroke={}
 	stage.queue_redraw()
 	action_hint=""
 	stair_destination=-1
+	if building and (pending or is_instance_valid(dialog)):return
 	if not building:
 		if looking:
 			var target:=view.target_at(pointer,interactions.seated)
@@ -636,12 +792,37 @@ func aim() -> void:
 		view.ghost.visible=inside()
 		if inside():issue=view.preview(piece,view.grid(pointer)+offset)
 		return
-	if not inside() and anchor==Vector2.INF:return
+	if not inside():return
 	var kind:=brush
-	if not kind:
+	if not kind and not deleting:
 		hover=view.pick(pointer)
+		if not hover and not guest and draft.state.home.tenure=="own":stair_hover=view.points_at_stairs(pointer)
 		return
 	var point:=view.grid(pointer)
+	if kind=="stairs":
+		var at:=Vector2i((point-view.grid(pixel(Vector2.ZERO))-Vector2(draft.steps.size)*.5+offset).round())
+		stroke={"stairs":at}
+		issue=draft.stair_issue(at)
+		if not issue and session and at!=draft.steps.position:
+			var area:=Rect2(Vector2(at),Vector2(draft.stairwell.size)).grow(.35)
+			for person in session.people:
+				if person.id!=session.local_id and area.has_point(Vector2(person.x,person.y)):
+					issue="Someone is standing on the proposed stairs or landing."
+					break
+		return
+	if deleting:
+		if anchor==Vector2.INF:
+			# A wall tool should still reach the panel behind a tall cabinet.
+			hover=view.pick(pointer)
+			if hover and (tool not in Catalog.TOOLS or not draft.nearest_panel(point,.2)):return
+			hover={}
+			if not kind:return
+		elif erase_item:
+			hover=view.pick(pointer)
+			if hover.get("id","")!=erase_item:
+				hover={}
+				issue="Release over the same piece to remove it."
+			return
 	var start:=point if anchor==Vector2.INF else anchor
 	if not Rect2(draft.limit).grow(.23).has_point(start):
 		issue="Start inside the home."
@@ -661,9 +842,28 @@ func aim() -> void:
 		var a:=Vector2i(start.floor()).clamp(Vector2i.ZERO,last)
 		var b:=Vector2i(point.floor()).clamp(Vector2i.ZERO,last)
 		stroke={"area":Rect2i(a.min(b),abs(a-b)+Vector2i.ONE)}
+	elif kind=="solid":
+		var vertex:=wall_vertex(start)
+		var target:=wall_vertex(point)
+		var delta:=point-start
+		if absf(delta.x)>=absf(delta.y):target.y=vertex.y
+		else:target.x=vertex.x
+		if delta.length()<.22 or vertex==target:
+			stroke={"vertex":vertex}
+			return
+		stroke=draft.wall_stroke(vertex,target,kind,option)
+		issue=stroke.issue
 	else:
+		if kind=="erase" and start.distance_to(point)<.22:
+			var panel:=draft.nearest_panel(start,.4)
+			if not panel:
+				issue="Point at an interior wall or a piece of furniture."
+				return
+			start=(panel.a+panel.b)*.5
+			point=start
 		stroke=draft.wall_stroke(start,point,kind,option)
 		issue=stroke.issue
+		if kind=="erase" and not issue and not stroke.removed:issue="No interior walls in this selection."
 
 func click(pressed:bool) -> void:
 	if not building:
@@ -678,10 +878,19 @@ func click(pressed:bool) -> void:
 		timeout=0
 		if piece:
 			place()
-		elif brush:
+		elif stair_hover:
+			select("stairs","","")
+			stair_grab=true
+			click_origin=pointer
+			offset=Rect2(draft.steps).get_center()-view.grid(pointer)+view.grid(pixel(Vector2.ZERO))
+			aim()
+		elif tool=="stairs":
+			place_stairs()
+		elif brush or (deleting and hover):
 			# A modifier released before the mouse must not change the
 			# material or turn a demolition into a construction stroke.
-			drag_tool=brush
+			erase_item=hover.id if deleting and hover else ""
+			drag_tool="erase" if erase_item else brush
 			room_fill=filling
 			anchor=view.grid(pointer)
 			aim()
@@ -690,11 +899,18 @@ func click(pressed:bool) -> void:
 			else:
 				hit=hover
 				click_origin=pointer
+	elif stair_grab:
+		stair_grab=false
+		if click_origin.distance_to(pointer)>5.:place_stairs()
 	elif anchor!=Vector2.INF:
 		anchor=Vector2.INF
 		if not inside():say("Stroke cancelled.")
 		elif issue:say(issue)
-		elif stroke:
+		elif erase_item:
+			if hover.get("id")==erase_item:
+				if draft.owned.has(erase_item):review_sale(hover)
+				else:store()
+		elif stroke and not stroke.has("vertex"):
 			if stroke.has("members"):draft.commit(stroke.key,stroke.rows)
 			elif drag_tool=="floor":draft.repaint(stroke.area,option)
 			elif drag_tool=="switch":
@@ -703,6 +919,7 @@ func click(pressed:bool) -> void:
 				timeout=Time.get_ticks_msec()+850
 			else:draft.commit("walls",stroke.rows)
 			refresh()
+		erase_item=""
 		aim()
 	elif dragging:
 		dragging=false
@@ -790,7 +1007,6 @@ func _input(event:InputEvent) -> void:
 			KEY_F:
 				if looking and not building:click(true)
 				else:return
-			KEY_R:rotate_piece()
 			KEY_X,KEY_DELETE:store()
 			KEY_E:
 				if looking and not building:click(true)
@@ -831,9 +1047,26 @@ func _process(dt:float) -> void:
 		if not issue and not draft.owned.has(piece.id) and not view.targets.has(piece.id) and not draft.on_other_floor(piece.id):message+=UI.money(def.priceCents)+" on save   ·   "
 		message+=issue if issue else "Click to place" if inside() else "Aim at the floor"
 		color=RED if issue else GREEN if inside() else PAPER
+	elif deleting and (hover or kind=="erase"):
+		if issue:message=issue
+		elif hover:
+			message=("Sell " if draft.owned.has(hover.id) else "Cancel purchase   ·   ")+draft.catalog[hover.definitionId].name
+		elif stroke.has("removed"):
+			var count:int=stroke.removed.size()
+			message="Remove 1 panel" if count==1 else "Remove %d panels"%count
+		else:message="Point at an interior wall or a piece of furniture."
+		if (hover or stroke.has("removed")) and not issue:
+			var total:int=draft.costs+erase_delta
+			message+="   ·   "+("Receive "+UI.money(-total)+" on save" if total<0 else UI.money(total)+" due on save")
+		color=RED
 	elif hover:
 		message=draft.catalog[hover.definitionId].name+"   ·   Click to move"
 		if not guest:message+="   ·   X to "+("store" if draft.owned.has(hover.id) else "remove")
+	elif stair_hover:
+		message="Stairs   ·   Click or drag to move on both floors"
+	elif kind=="stairs":
+		message=issue if issue else "Move stairs   ·   Both floors and the landing move together   ·   Free"
+		color=RED if issue else GREEN
 	elif kind=="switch":
 		message="Choose a solid wall for the switch."
 		if issue:
@@ -850,7 +1083,8 @@ func _process(dt:float) -> void:
 		if stroke.has("members"):
 			message+="   ·   %d tiles"%stroke.members.size() if kind=="floor" else "   ·   Paint %d panels"%stroke.boundary.size()
 		if stroke.has("area"):message+="   ·   1 tile" if stroke.area.get_area()==1 else "   ·   %d tiles"%stroke.area.get_area()
-		if issue:
+		if stroke.has("vertex"):message+="   ·   Drag from this corner"
+		elif issue:
 			message=issue
 			color=RED
 		elif stroke and draft.rates:
@@ -864,10 +1098,10 @@ func _process(dt:float) -> void:
 		if session:message+="      ·      G   Group up"
 		if can_move:message+="      ·      B   Build"
 		if action_hint:message="Click or press F   ·   "+action_hint
-	if looking and piece:message+="     /     Wheel or R   Rotate     /     Right click   Cancel"
+	if looking and piece:message+="     /     Wheel   Rotate     /     Right click   Cancel"
 	if newer:message="Home changed   ·   Ctrl + S to review"
 	if pending:message="Saving home…"
-	elif timeout>Time.get_ticks_msec():message=notice
+	elif timeout>Time.get_ticks_msec() and not (deleting and (hover or stroke.has("removed"))):message=notice
 	toast.visible=not message.is_empty() and not is_instance_valid(dialog)
 	if toast.text!=message:
 		toast.text=message
@@ -908,8 +1142,31 @@ func draw_switches() -> void:
 			outline(Rect2(Vector2(target.x,target.y),Vector2.ONE),tone)
 			switch_marker(target,tone)
 
+func draw_panel(a:Vector2,b:Vector2,tone:Color) -> void:
+	var start:=pixel(a)
+	var end:=pixel(b)
+	var rise:=view.grid_to_screen(Vector2.ZERO,1.6)-pixel(Vector2.ZERO)
+	stage.draw_colored_polygon(PackedVector2Array([start,end,end+rise,start+rise]),Color(tone,.39 if tone==REMOVE else .29))
+	stage.draw_line(start,end,tone,6.,true)
+
+func erase_price() -> String:
+	if hover and draft.owned.has(hover.id):return "+"+UI.money(-erase_delta)+" sale"
+	if erase_delta<0:return UI.money(-erase_delta)+" less due"
+	if erase_delta>0:return UI.money(erase_delta)+" more due"
+	return "$0 change"
+
+func draw_erase_price() -> void:
+	var text:=erase_price()
+	var extent:=Vector2(label_face.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x+24,32)
+	var at:=pointer+Vector2(21,14)
+	at.y=maxf(62.,at.y)
+	if at.x+extent.x>stage.size.x-3:at.x=pointer.x-extent.x-21
+	if at.y+extent.y>stage.size.y-3:at.y=pointer.y-extent.y-14
+	stage.draw_style_box(price_box,Rect2(at,extent))
+	stage.draw_string(label_face,at+Vector2(12,22),text,HORIZONTAL_ALIGNMENT_LEFT,-1,16,PAPER)
+
 func draw_stage() -> void:
-	if closet.active:return
+	if closet.active or is_instance_valid(dialog) or pending:return
 	if view.eye_view:
 		if not looking:return
 		var p:=pointer
@@ -935,8 +1192,8 @@ func draw_stage() -> void:
 			for y in dims.y:stage.draw_line(pixel(Vector2(0,y+.5)),pixel(Vector2(dims.x,y+.5)),Color(faint,.13),1.,true)
 		for x in dims.x+1:stage.draw_line(pixel(Vector2(x,0)),pixel(Vector2(x,dims.y)),faint,1.,true)
 		for y in dims.y+1:stage.draw_line(pixel(Vector2(0,y)),pixel(Vector2(dims.x,y)),faint,1.,true)
-		if draft.stairwell.has_area():outline(Rect2(draft.stairwell),MIST)
-	var tone:=RED if issue else GREEN
+		if draft.stairwell.has_area() and kind!="stairs":outline(Rect2(draft.stairwell),MIST)
+	var tone:=REMOVE if deleting else RED if issue else GREEN
 	for index in draft.plan.walls.size():
 		var wall:Dictionary=draft.plan.walls[index]
 		var door:bool=wall.openingType=="door"
@@ -947,7 +1204,11 @@ func draw_stage() -> void:
 		stage.draw_line(pixel(start),pixel(end),MINT if door else Color("7fc8fd") if wall.openingType=="window" else Color("f3bf82"),3.,true)
 		if stroke.has("boundary") and stroke.boundary.has(index):
 			stage.draw_line(pixel(start),pixel(end),tone,5.,true)
-	if hover:outline(draft.footprint(hover),MINT)
+	if hover:outline(draft.footprint(hover),REMOVE if deleting and not issue else MINT)
+	if stair_hover:outline(Rect2(draft.stairwell),MINT)
+	if stroke.has("stairs"):
+		outline(Rect2(Vector2(stroke.stairs),Vector2(draft.steps.size)),tone)
+		outline(Rect2(Vector2(stroke.stairs)+Vector2.DOWN*draft.steps.size.y,Vector2(draft.steps.size.x,1)),RED if issue else MINT)
 	if piece and view.ghost.visible:
 		var r:=draft.footprint(piece)
 		outline(r,tone)
@@ -956,9 +1217,15 @@ func draw_stage() -> void:
 		stage.draw_colored_polygon(PackedVector2Array([pixel(edge+arrow*.48),pixel(edge+arrow.orthogonal()*.33),pixel(edge-arrow.orthogonal()*.33)]),tone)
 	if kind=="switch":draw_switches()
 	elif stroke.has("area"):outline(Rect2(stroke.area),tone)
-	elif stroke.has("a"):
-		var a:=pixel(stroke.a)
-		var b:=pixel(stroke.b)
-		var rise:=view.grid_to_screen(Vector2.ZERO,1.6)-pixel(Vector2.ZERO)
-		stage.draw_colored_polygon(PackedVector2Array([a,b,b+rise,a+rise]),Color(tone,.29))
-		stage.draw_line(a,b,tone,6.,true)
+	elif stroke.has("vertex"):
+		var node:=pixel(stroke.vertex)
+		stage.draw_circle(node,8.,INK,true,-1,true)
+		stage.draw_arc(node,6.,0,TAU,32,tone,2.,true)
+		stage.draw_circle(node,2.5,tone,true,-1,true)
+	elif deleting:
+		if issue or not inside():return
+		for wall in stroke.get("removed",[]):
+			var start:=Vector2(wall.x+int(wall.edge=="east"),wall.y+int(wall.edge=="south"))
+			draw_panel(start,start+(Vector2.RIGHT if wall.edge in ["north","south"] else Vector2.DOWN),REMOVE)
+		if hover or stroke.has("removed"):draw_erase_price()
+	elif stroke.has("a"):draw_panel(stroke.a,stroke.b,tone)

@@ -35,12 +35,16 @@ func post_json(path:String,payload:Dictionary,callback:Callable) -> void:
 	mocks.exterior=payload.exterior.duplicate(true)
 	callback.call(true,mocks.duplicate(true),200)
 
-func open(kind:String,rented:=false) -> Editor:
+func open(kind:String,rented:=false,corner:=false) -> Editor:
 	property_kind=kind
 	mocks={"exterior":{"objects":[],"cells":[],"roof":{"styleId":"gable" if kind=="home" else "flat","colorId":"slate"},"wallColorId":"cream"},"rental":rented,"style":2,"version":0,"name":"My home" if kind=="home" else "The Bristol","area":"suburb","stories":1}
 	if kind=="home":
 		mocks.snapshot={"width":24,"height":20,"levels":[{"windows":[[4,5,17,18],[6,7,12],[2,3,4,18,19,20],[7,8]]},
 			{"windows":[[4,5,17,18],[6,7,12],[2,3,4,8,9,14,15,18,19,20],[7,8]]}]}
+	if corner:
+		mocks.merge({"parcelShape":"corner","x":10,"z":10,"facing":-1,"flipPlan":true,
+			"yard":{"parcel":{"squares":3,"name":"L-shaped","acres":2.32},
+				"house":{"left":1,"right":10,"back":-7},"access":{"left":1,"right":10,"back":-8}}})
 	var editor:=Editor.new()
 	root.add_child(editor)
 	editor.setup(self,kind,"site")
@@ -61,6 +65,48 @@ func shot(label:String) -> void:
 	await RenderingServer.frame_post_draw
 	check(root.get_texture().get_image().save_png(output.path_join(label+".png"))==OK,"Couldn’t capture "+label)
 
+func check_lot() -> void:
+	reject=false
+	var editor:=open("home",false,true)
+	await process_frame
+	editor.controls.overhead.pressed.emit()
+	var v:=editor.view
+	v.prepare_grid()
+	check(v.grid_sections==v.model.sections and v.grid_lines.size()>1900 and v.passage_marks.size()>20,"Projected grid includes both wings and passages")
+	check(v.overhead and v.model.sections.size()==3 and editor.object_limit()==72,"L-shaped lot area and decoration allowance")
+	var step:=v.pixel(1.,0.).distance_to(v.pixel(0.,0.))
+	for x in 28:
+		var pitch:=v.pixel(x,0.).distance_to(v.pixel(x+1,0.))
+		check(absf(step-pitch)<.1 and absf(step-v.pixel(x,0.).distance_to(v.pixel(x,1.)))<.1,"Square garden, path and driveway tiles")
+	for tile in [Vector2i(5,-3),Vector2i(11,-2),Vector2i(14,-10),Vector2i(27,-23),Vector2i(0,-24)]:
+		check(v.location(v.pixel(tile.x+.5,tile.y+.5))==v.EMPTY,"House, garage, neighbour and lot edges must reject edits")
+	for tile in [Vector2i(27,4),Vector2i(0,-23),Vector2i(13,2),Vector2i(11,-9),Vector2i(0,-4)]:
+		editor.cards.lamp.pressed.emit()
+		mouse(editor,tile.x,tile.y)
+		check(not editor.held,"Every wing, side passage and rear yard can be decorated")
+	editor.controls.garage.pressed.emit()
+	v.prepare_grid()
+	check(v.grid_sections==v.model.sections,"Garage swap refreshes the garden grid")
+	check(v.model.local_cell(Vector2i(27,4))==Vector2i(-14,4),"Opposite driveway leaves the annex on the same property")
+	mouse(editor,-14,4)
+	mouse(editor,-13,3)
+	check(editor.draft.objects.front().x==26 and editor.draft.objects.front().y==3,"Mirrored wing persists in saved coordinates")
+	editor.select_tab("Ground")
+	editor.choose_brush("brick")
+	editor.fill()
+	var count:=0
+	for y in range(-23,5):
+		for x in range(-14,14):
+			var tile:=Vector2i(x,y)
+			if not v.model.can_pave(tile):continue
+			count+=1
+			check(v.model.local_cell(v.model.saved_cell(tile))==tile,"Mirrored ground coordinate")
+	check(editor.draft.cells.size()==count and count>490,"Cover only owned, unobstructed tiles")
+	editor.save()
+	check(mocks.exterior.cells.size()==count and mocks.exterior.objects.size()==5,"Save rear garden and both wings")
+	editor.close()
+	await process_frame
+
 func run() -> void:
 	var editor:=open("home")
 	await process_frame
@@ -79,10 +125,14 @@ func run() -> void:
 	check(editor.held.rotation==270,"Wheel direction")
 	mouse(editor,1,1,MOUSE_BUTTON_WHEEL_UP)
 	check(editor.held.rotation==0,"Wheel rotation")
+	editor.controls.turn_left.pressed.emit()
+	check(editor.held.rotation==270,"Decoration button should turn left")
+	editor.controls.turn_right.pressed.emit()
+	check(editor.held.rotation==0,"Decoration button should turn right")
 	mouse(editor,1,1)
 	check(editor.draft.objects.size()==1 and not editor.held,"Place prop")
 	var v=editor.view
-	var crown:Vector2=v.lens.unproject_position(Vector3(1.5,2.1,1.5))*v.size/Vector2(v.surface.size)
+	var crown:Vector2=v.lens.unproject_position(v.model.placed_prop(editor.draft.objects[0])*Vector3(0,2.1,0))*v.size/Vector2(v.surface.size)
 	check(v.location(crown,editor.draft.objects)==Vector2i(1,1),"Clicking the tree must select it")
 	mouse(editor,1,1)
 	mouse(editor,5,3)
@@ -121,7 +171,7 @@ func run() -> void:
 	editor.history(true)
 	editor.tabs.Garden.pressed.emit()
 	var pick:=InputEventMouseButton.new()
-	pick.position=v.lens.unproject_position(v.model.transform*Vector3(1.5,2.1,2.5))*v.size/Vector2(v.surface.size)
+	pick.position=v.lens.unproject_position(v.model.transform*v.model.placed_prop(editor.draft.objects[0])*Vector3(0,2.1,0))*v.size/Vector2(v.surface.size)
 	pick.button_index=MOUSE_BUTTON_LEFT
 	pick.pressed=true
 	editor.stage_input(pick)
@@ -185,5 +235,6 @@ func run() -> void:
 	check(editor.draft.objects.size()==13,"Restaurant should allow props on the right")
 	editor.close()
 	await process_frame
+	await check_lot()
 	print("Exterior checks complete. Failures ",failures)
 	quit(int(failures!=0))

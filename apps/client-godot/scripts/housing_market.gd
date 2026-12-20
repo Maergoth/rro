@@ -311,7 +311,7 @@ func terms(listing:Dictionary) -> void:
 	controls.tour=ui.button(details,Rect2(453,341,201,45),"      Tour home",tour,PALE,SEA,17,"play")
 	controls.tour.tooltip_text="Walk through the empty home for free"
 	var info:="Renters can add rugs and furniture. Owners can edit floors, walls and switches."
-	if not listing.rentCents:info="The lot price excludes construction. Finish the floor under each piece before furnishing."
+	if not listing.rentCents:info="Land and the shell are included. Finish floors for $1–$5 per tile before placing furniture."
 	line(details,Rect2(39,381,608,60),info)
 	if state.home and state.home.tenure!="family":
 		var change:="Sell your home for "+cash(state.home.saleCents)+" after any loan payoff" if state.home.tenure=="own" else "End your lease"
@@ -472,8 +472,10 @@ func visit_friend(owner_id:String) -> void:
 
 func choose_route(home:Dictionary,owner_id:String,direct:Callable) -> void:
 	var car=game.get("car_context")
-	if game.get("current_home_id")==owner_id or (car and car.originId==home.get("siteId")):
+	if game.get("current_home_id")==owner_id:
 		direct.call()
+	elif car and car.originId==home.get("siteId"):
+		game.leave_vehicle()
 	elif game.has_method("choose_trip") and home.get("siteId"):
 		game.choose_trip({"kind":"home","regionId":home.regionId,"name":home.name,"id":home.siteId,"ownerId":owner_id},direct)
 	else:direct.call()

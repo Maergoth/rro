@@ -50,7 +50,7 @@ func run() -> void:
 	var pin=Vector2(611.,321.)
 	var expected=b.street_slot(h.map_center+(pin-h.origin)/h.factor,b.yaw)
 	mouse(h,pin,2)
-	check(not h.map_open and b.destination.kind=="pin" and b.destination.slot==expected and not b.can_skip(),"pin overrides preset")
+	check(not h.map_open and b.destination.kind=="pin" and b.destination.slot==expected,"pin overrides preset")
 	b.start_auto()
 	b.update_camera()
 	h.show_map()

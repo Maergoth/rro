@@ -1,0 +1,255 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {execFileSync} from "node:child_process";
+import {once} from "node:events";
+import {loadContent} from "../dist/server/content.js";
+import {createDatabase} from "../dist/server/database.js";
+import {signup} from "../dist/server/auth.js";
+import {train} from "../dist/server/training.js";
+import {buyStartingCar} from "../dist/server/starting-car.js";
+import {commute} from "../dist/server/commute.js";
+import {streetPresence} from "../dist/server/street-presence.js";
+import {fishing,nearbyChests} from "../dist/server/fishing.js";
+import {businessLots,dealerLots,fishingSites,parcelLots,location,naturalWater} from "../dist/server/district-lots.js";
+import {wallet} from "../dist/server/wallet.js";
+import {styleRatings} from "../dist/server/style-shop.js";
+import {createHttpServer} from "../dist/server/http-server.js";
+import {LiveService} from "../dist/server/live-service.js";
+
+const registry=loadContent(),regionId="us-mid-atlantic";
+function world(t){
+  const db=createDatabase(":memory:",registry);
+  t.after(()=>db.close());
+  let now=Date.now();
+  function player(name){
+    const {account,sessionToken}=signup(db,registry,{username:"quay"+name,email:name+"@example.invalid",displayName:name,password:"Quay123test!"});
+    const id=account.characterId;
+    train(db,registry,id,{starter:true,points:1,strengths:["dexterity","dexterity","luck","stamina","intellect"],skills:["cook-fundamental-1"]});
+    buyStartingCar(db,registry,id,{bike:true});
+    db.prepare("UPDATE characters SET home_region_id=?,cash_cents=80000 WHERE id=?").run(regionId,id);
+    const start=commute(db,id,{action:"start",regionId},now);
+    const [shop,pier]=start.places.filter(p=>p.kind==="fishing");
+    const atShop={x:shop.x,z:shop.z-3.5},rail={x:pier.x+2,z:pier.z+10};
+    let at=atShop,version=0;
+    const go=(point,mode="foot")=>{
+      at=point;
+      streetPresence(db,id,{regionId,mode,outside:true,...at},now,name);
+    };
+    function act(action,fields={},roll=n=>n-1){
+      const result=fishing(db,id,name,{action,regionId,version,...fields},now,roll);
+      version=result.version;
+      return result;
+    }
+    const buy=item=>act("buy",{item,cents:act("view").catalog.find(i=>i.id===item).cents});
+    function cast(){
+      go(rail);
+      const {cast}=act("cast");
+      now+=cast.marks.at(-1)+cast.window+50;
+      go(rail);
+      return {token:cast.token,taps:cast.marks};
+    }
+    return {id,sessionToken,go,act,buy,cast,atShop,rail,shop,pier};
+  }
+  const one=player("Rory");
+  return {db,one,second:()=>player("Annie"),now:()=>now,add:t=>now+=t};
+}
+
+test("water mask agrees with the client and protected quays never overlap businesses or dealerships",t=>{
+  execFileSync(process.execPath,["tools/three/waterfront.mjs","--check"]);
+  const {db}=world(t);
+  for(const {id,capacity} of db.prepare("SELECT id,capacity FROM regions").all()){
+    const reserved=new Set([...businessLots(id,capacity),...dealerLots(db,id,capacity)]);
+    const piers=fishingSites(db,id,capacity);
+    assert.equal(piers.length,3);
+    assert.deepEqual(fishingSites(db,id,capacity),piers);
+    for(const first of piers){
+      for(const cell of parcelLots(first,"block")){
+        assert.ok(!reserved.has(cell));
+        reserved.add(cell);
+      }
+    }
+    assert.ok(piers.some(n=>naturalWater(id,location(n).x,location(n).z)));
+  }
+});
+
+test("tackle requires a fresh walk to the store, guarded wallet quotes and a real shoreline",t=>{
+  const {one:p,add,db,now}=world(t);
+  assert.throws(()=>p.act("view"),/outside/);
+  p.go(p.rail);
+  assert.throws(()=>p.act("cast"),/rod/);
+  assert.throws(()=>p.buy("willow"),/Visit/);
+  p.go(p.atShop,"bike");
+  assert.throws(()=>p.act("view"),/foot/);
+  p.go(p.atShop);
+  const open=p.act("view"),quote=open.catalog[0].cents;
+  assert.throws(()=>p.act("buy",{item:"willow",cents:0}),/price/);
+  assert.throws(()=>p.act("equip",{item:"crown"}),/own/);
+  const bought=p.buy("willow");
+  assert.equal(open.cashCents-bought.cashCents,quote);
+  assert.throws(()=>p.act("buy",{item:"willow",cents:quote,version:open.version}),/changed/);
+  assert.throws(()=>p.buy("willow"),/already/);
+  assert.throws(()=>p.act("cast"),/railing/);
+  p.go({x:p.pier.x+10,z:p.pier.z+10});
+  assert.throws(()=>p.act("cast"),/railing/);
+  p.go(p.rail);
+  assert.throws(()=>fishing(db,p.id,"wrong",{action:"view",regionId},now()),/foot/);
+  assert.throws(()=>p.act("view",{regionId:"gb-london"}),/foot/);
+  add(5200);
+  assert.throws(()=>p.act("cast"),/foot/);
+});
+
+test("server settles timed casts once, retains records after sale and reveals the hidden skill only on increase",t=>{
+  const {one:p,db}=world(t);
+  p.go(p.atShop);
+  p.buy("carbon");p.buy("leader");p.buy("lure");
+  const first=p.cast();
+  assert.throws(()=>p.act("finish",{...first,taps:[1,1]}),/timing/);
+  const landed=p.act("finish",first);
+  assert.equal(landed.result.name,"Lake sturgeon");
+  assert.equal(landed.result.grams,38000);
+  assert.equal(landed.bait.lure,9);
+  assert.equal(landed.level,undefined);
+  assert.equal(landed.experience,undefined);
+  assert.equal(landed.result.level,undefined);
+  assert.throws(()=>p.act("finish",first),/line/);
+  const next=p.act("finish",p.cast());
+  assert.equal(next.result.level,2);
+  assert.equal(next.result.record,false);
+  const miss=p.act("finish",{...p.cast(),taps:[]});
+  assert.ok(miss.result.escaped);
+  assert.equal(miss.basket["Lake sturgeon"].count,2);
+  const cents=2*landed.result.value;
+  assert.throws(()=>p.act("sell",{cents}),/Take your fish/);
+  p.go(p.atShop);
+  assert.throws(()=>p.act("sell",{cents:100000}),/offer/);
+  const sold=p.act("sell",{cents});
+  assert.equal(sold.basket["Lake sturgeon"].largest,38000);
+  assert.equal(sold.cashCents,miss.cashCents+cents);
+  assert.throws(()=>p.act("sell",{cents}),/offer/);
+  assert.equal(wallet(db,p.id).cashCents,sold.cashCents);
+});
+
+test("early, expired, abandoned and moved casts cannot grant catches or replenish bait",t=>{
+  const {one:p,add}=world(t);
+  p.go(p.atShop);
+  p.buy("surf");p.buy("worms");
+  p.go(p.rail);
+  const {cast}=p.act("cast");
+  assert.throws(()=>p.act("finish",{token:cast.token,taps:cast.marks}),/time window/);
+  assert.throws(()=>p.act("cast"),/current cast/);
+  assert.equal(p.act("cancel",{token:cast.token}).bait.worms,9);
+  const left=p.cast();
+  p.go({...p.rail,z:p.rail.z+5});
+  assert.throws(()=>p.act("finish",left),/line/);
+  add(15000);
+  p.go(p.rail);
+  assert.throws(()=>p.act("finish",left),/line/);
+  assert.equal(p.act("view").bait.worms,8);
+  assert.deepEqual(p.act("view").basket,{});
+});
+
+test("a rare map spawns a public, single-claim chest on another quay with a cash cap and wearable work loot",t=>{
+  const {one:p,second,db,now}=world(t);
+  const friend=second();
+  p.go(p.atShop);
+  p.buy("carbon");
+  const won=p.act("finish",p.cast(),()=>0);
+  assert.ok(won.result.map);
+  assert.deepEqual(Object.keys(won.map).sort(),["expires","pier"]);
+  const gps=id=>commute(db,id,{action:"places",regionId},now()).treasureMap;
+  assert.deepEqual(gps(p.id),won.map);
+  assert.equal(gps(friend.id),undefined);
+  assert.notEqual(won.map.pier,p.pier.pier);
+  assert.deepEqual(nearbyChests(db,p.id,now()),[]);
+  const chest=db.prepare("SELECT id,x,z FROM buried_chests").get();
+  const dig={chest:chest.id};
+  assert.throws(()=>p.act("dig",dig),/closer/);
+  friend.go(chest);
+  p.go(chest);
+  assert.deepEqual(nearbyChests(db,friend.id,now()).map(c=>c.id),[chest.id]);
+  const before=friend.act("view");
+  assert.equal(before.map,undefined);
+  assert.equal(before.charms.filter(c=>c.grade==="legendary").length,3);
+  const found=friend.act("dig",dig,n=>n===99001?99000:2);
+  assert.equal(found.result.chest,chest.id);
+  assert.equal(gps(p.id),undefined);
+  assert.equal(found.cashCents,before.cashCents+100000);
+  assert.equal(found.result.grade,"legendary");
+  assert.throws(()=>p.act("dig",dig),/closer/);
+  assert.throws(()=>friend.act("dig",dig),/closer/);
+  assert.equal(p.act("view").map,undefined);
+  assert.deepEqual(nearbyChests(db,p.id,now()),[]);
+  const worn=friend.act("equip",{item:"crown"});
+  assert.equal(worn.equipped.trinket,"crown");
+  assert.equal(styleRatings(db,friend.id).charisma,25);
+  friend.act("equip",{item:"crown"});
+  assert.equal(styleRatings(db,friend.id).charisma,undefined);
+});
+
+test("a chart survives a new trip and expires together with its public chest",t=>{
+  const {db,one:p,add,now}=world(t);
+  p.go(p.atShop);
+  p.buy("willow");
+  const chart=p.act("finish",p.cast(),()=>0).map;
+  assert.equal(chart.expires,now()+48*3600000);
+  assert.deepEqual(commute(db,p.id,{action:"start",regionId},now()).treasureMap,chart);
+  const chest=db.prepare("SELECT id,x,z FROM buried_chests").get();
+  add(chart.expires-now()-1);
+  p.go(chest);
+  assert.equal(nearbyChests(db,p.id,now()).length,1);
+  add(1);
+  assert.equal(commute(db,p.id,{action:"places",regionId},now()).treasureMap,undefined);
+  assert.deepEqual(nearbyChests(db,p.id,now()),[]);
+  assert.throws(()=>p.act("dig",{chest:chest.id}),/closer/);
+  assert.ok(p.act("finish",p.cast(),()=>0).map);
+  assert.equal(db.prepare("SELECT count(*) count FROM buried_chests").get().count,1);
+});
+
+test("optional bait runs out after ten casts, including reeling in, and casting still works",t=>{
+  const {one:p}=world(t);
+  p.go(p.atShop);
+  p.buy("willow");
+  p.buy("lure");
+  for(let i=9;i>=0;i--){
+    const state=p.act("cancel",p.cast());
+    assert.equal(state.bait.lure,i);
+    assert.equal(state.equipped.bait,i?"lure":undefined);
+  }
+  assert.throws(()=>p.act("equip",{item:"lure"}),/own/);
+  assert.equal(p.act("finish",p.cast()).result.name,"Chinook salmon");
+});
+
+test("two HTTP clients reaching the same mound together receive just one treasure payment",async t=>{
+  const {db,one:p,second}=world(t);
+  const players=[p,second()];
+  p.go(p.atShop);
+  p.buy("willow");
+  p.act("finish",p.cast(),()=>0);
+  const chest=db.prepare("SELECT id,x,z FROM buried_chests").get();
+  const server=createHttpServer(db,registry,new LiveService(db,registry,1,1));
+  server.listen(0,"127.0.0.1");
+  await once(server,"listening");
+  t.after(()=>server.close());
+  const url="http://127.0.0.1:"+server.address().port+"/v1/";
+  async function post(player,route,body){
+    const response=await fetch(url+route,{method:"POST",body:JSON.stringify({regionId,...body}),
+      headers:{authorization:"Bearer "+player.sessionToken,"content-type":"application/json"}});
+    return {status:response.status,data:await response.json()};
+  }
+  const report=player=>post(player,"commute",{action:"presence",outside:true,mode:"foot",x:chest.x,z:chest.z,quay:true});
+  const before=await Promise.all(players.map(async player=>{
+    const nearby=await report(player);
+    assert.deepEqual(nearby.data.chests.map(c=>c.id),[chest.id]);
+    const {status,data}=await post(player,"fishing",{action:"view"});
+    assert.equal(status,200);
+    return data;
+  }));
+  const claims=await Promise.all(players.map((player,i)=>post(player,"fishing",
+    {action:"dig",chest:chest.id,version:before[i].version})));
+  assert.deepEqual(claims.map(c=>c.status).sort(),[200,409]);
+  for(const [i,claim] of claims.entries()){
+    const paid=claim.status===200?claim.data.result.cash:0;
+    assert.equal(wallet(db,players[i].id).cashCents,before[i].cashCents+paid);
+    assert.deepEqual((await report(players[i])).data.chests,[]);
+  }
+});

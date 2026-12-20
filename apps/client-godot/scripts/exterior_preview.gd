@@ -3,8 +3,7 @@ extends "res://scripts/preview_surface.gd"
 ## exterior kit as the street. No interior or character scene is created.
 const Art=preload("res://scripts/exterior_art.gd")
 const UI=preload("res://scripts/atlas_ui.gd")
-const BOUNDS:=Rect2i(0,0,12,5)
-const EMPTY:=Vector2i(-10,-10)
+const EMPTY:=Vector2i(-99,-99)
 const GREEN:=Color("51fa99")
 const RED:=Color("ff7864")
 # Use the street's actual glass dimensions and interior illustrations for
@@ -22,7 +21,7 @@ class StudioModel:
 			# whole site to match the street, preserving the interior plan.
 			var left:bool=exterior.get("garageSide","left" if default_left else "right")=="left"
 			address.flipPlan=left
-			transform=Transform3D(Basis.from_scale(Vector3(-1,1,1)),Vector3(yard_x(12.),0,0)) if left else Transform3D.IDENTITY
+			transform=Transform3D(Basis.from_scale(Vector3(-1,1,1)),Vector3(15.,0,0)) if left else Transform3D.IDENTITY
 		super.show_layout(exterior)
 		if panes.is_empty():return
 		var windows:=preload("res://scripts/street_windows.gd").new()
@@ -46,6 +45,10 @@ var tint:=GREEN
 var show_grid:=false
 var reserved:=false
 var home:=false
+var overhead:=false
+var grid_sections:Array[Rect2i]=[]
+var grid_lines:=PackedVector2Array()
+var passage_marks:=PackedVector2Array()
 
 func setup(place:Dictionary) -> void:
 	var view:=SubViewport.new()
@@ -65,18 +68,20 @@ func setup(place:Dictionary) -> void:
 func camera() -> void:
 	var focus:=Vector3(6.,2.,-.4).lerp(Vector3(6.,.65,2.15),clampf((zoom-1.)/.53,0.,1.))
 	lens.size=(12.9+minf(.83,absf(yaw))*5.)/zoom
-	if model.address.has("snapshot"):
-		var plot:Rect2=model.get_meta("footprint")
-		var wide:=clampf((1.53-zoom)/.53,0.,1.)
-		focus.x=model.yard_x(12.)*.5
-		focus.z=lerpf(focus.z,plot.get_center().y+2.5,wide)
-		lens.size+=2.8*wide
 	var from:=Vector3(0,14.5+zoom*3.,22.).rotated(Vector3.UP,yaw)
+	if model.address.has("snapshot"):
+		var center:Vector2=Vector2(model.boundary.get_center())+Art.YARD_ORIGIN
+		var extent:=Vector2(model.boundary.size)
+		var projected_x:=absf(cos(yaw))*extent.x+absf(sin(yaw))*extent.y
+		var projected_y:=absf(sin(yaw))*extent.x+absf(cos(yaw))*extent.y
+		focus=model.transform*Vector3(center.x,0. if overhead else 1.7,center.y)
+		from=Vector3(0.,42.,.01 if overhead else 38.).rotated(Vector3.UP,yaw)
+		lens.size=maxf(projected_x*.71+1.,projected_y*(1. if overhead else .75)+(2. if overhead else 5.))/zoom
 	lens.look_at_from_position(focus+from,focus)
 	queue_redraw()
 
 func spin(amount:float) -> void:
-	yaw=wrapf(yaw+amount,-PI,PI) if home and not show_grid else clampf(yaw+amount,-.83,.83)
+	yaw=wrapf(yaw+amount,-PI,PI) if home else clampf(yaw+amount,-.83,.83)
 	camera()
 
 func location(p:Vector2,objects:Array=[]) -> Vector2i:
@@ -89,23 +94,23 @@ func location(p:Vector2,objects:Array=[]) -> Vector2i:
 	var closest:=INF
 	var selected:=EMPTY
 	for item in objects:
+		if not model.visible_prop(item):continue
 		var bounds:AABB=model.placed_prop(item)*prop_bounds[item.definitionId]
 		var hit=bounds.intersects_ray(origin,dir)
 		if hit!=null and origin.distance_squared_to(hit)<closest:
 			closest=origin.distance_squared_to(hit)
-			selected=Vector2i(item.x,item.y)
+			selected=model.local_cell(Vector2i(item.x,item.y))
 	if selected!=EMPTY:return selected
-	var point:=origin-dir*origin.y/dir.y
-	if model.address.has("snapshot") and point.x>=0.:
-		for col in 13:
-			if col==12 or point.x<model.yard_x(col+1):
-				point.x=col
-				break
-	var tile:=Vector2i(floori(point.x),floori(point.z))
-	return tile if BOUNDS.has_point(tile) else EMPTY
+	var point:=origin-dir*(origin.y-.025)/dir.y
+	var coord:=Vector2(point.x,point.z)
+	if model.address.has("snapshot"):coord-=Art.YARD_ORIGIN
+	var tile:=Vector2i(coord.floor())
+	return tile if model.can_pave(tile) else EMPTY
 
 func pixel(x:float,y:float) -> Vector2:
-	return lens.unproject_position(model.transform*Vector3(model.yard_x(x),.036,y))*size/Vector2(surface.size)
+	var p:=Vector2(x,y)
+	if model.address.has("snapshot"):p+=Art.YARD_ORIGIN
+	return lens.unproject_position(model.transform*Vector3(p.x,.025,p.y))*size/Vector2(surface.size)
 
 func hold(item:Dictionary) -> void:
 	if is_instance_valid(ghost):ghost.free()
@@ -127,31 +132,65 @@ func point(tile:Vector2i,valid:bool,grid:bool,start:=EMPTY) -> void:
 				paint.albedo_color=Color(color,.54)
 				if ghost is GeometryInstance3D:ghost.material_overlay=paint
 				for part in ghost.find_children("*","GeometryInstance3D",true,false):part.material_overlay=paint
-			ghost.transform=model.transform*model.placed_prop(prop_info.merged({"x":tile.x,"y":tile.y},true))
+			var coord:=model.saved_cell(tile)
+			ghost.transform=model.transform*model.placed_prop(prop_info.merged({"x":coord.x,"y":coord.y},true))
 			ghost.show()
 	if marker!=tile or color!=tint or grid!=show_grid or brush_start!=start:
 		brush_start=start
 		marker=tile
 		show_grid=grid
-		if show_grid and absf(yaw)>.83:spin(0.)
 		tint=color
 		queue_redraw()
 
+# The outdoor editor stays on the same property until it closes. Cache
+# its tile geometry across brush motion and camera changes. A driveway
+# swap or landscape preset may change the visible sections.
+func prepare_grid() -> void:
+	if grid_sections==model.sections:return
+	grid_sections=model.sections.duplicate()
+	grid_lines.clear()
+	passage_marks.clear()
+	for section in grid_sections:
+		for x in range(section.position.x,section.end.x):
+			for y in range(section.position.y,section.end.y):
+				var tile:=Vector2i(x,y)
+				if not model.can_pave(tile):continue
+				var p:=Vector2(tile)
+				grid_lines.append(p)
+				grid_lines.append(p+Vector2.RIGHT)
+				grid_lines.append(p)
+				grid_lines.append(p+Vector2.DOWN)
+				if not model.can_pave(tile+Vector2i.RIGHT):
+					grid_lines.append(p+Vector2.RIGHT)
+					grid_lines.append(p+Vector2.ONE)
+				if not model.can_pave(tile+Vector2i.DOWN):
+					grid_lines.append(p+Vector2.DOWN)
+					grid_lines.append(p+Vector2.ONE)
+				if model.prop_issue(tile):
+					passage_marks.append(p+Vector2.ONE*.18)
+					passage_marks.append(p+Vector2.ONE*.82)
+
 func _draw() -> void:
 	if show_grid:
-		var stroke:=Color("efffff71")
-		for x in 13:draw_line(pixel(x,0),pixel(x,5),stroke,1.,true)
-		for y in 6:draw_line(pixel(0,y),pixel(12,y),stroke,1.,true)
-		if reserved:
-			for x in ([5,6,9,10,11] if home else [5,6]):
-				for y in 5:draw_line(pixel(x+.18,y+.18),pixel(x+.82,y+.82),Color("ffe0b185"),1.5,true)
+		prepare_grid()
+		# Orthographic projection is affine across the entire lawn.
+		var anchor:=pixel(0,0)
+		var projection:=Transform2D(pixel(1,0)-anchor,pixel(0,1)-anchor,anchor)
+		draw_multiline(projection*grid_lines,Color("efffff71"),1.,true)
+		if reserved and not passage_marks.is_empty():draw_multiline(projection*passage_marks,Color("ffe0b185"),1.5,true)
 	if marker==EMPTY:return
 	var a:=marker.min(brush_start) if brush_start!=EMPTY else marker
 	var b:=(marker.max(brush_start) if brush_start!=EMPTY else marker)+Vector2i.ONE
-	var points:=PackedVector2Array([pixel(a.x,a.y),pixel(b.x,a.y),pixel(b.x,b.y),pixel(a.x,b.y)])
-	draw_colored_polygon(points,Color(tint,.26))
-	points.append(points[0])
-	draw_polyline(points,tint,2.6,true)
+	for y in range(a.y,b.y):
+		var start_x:=a.x
+		for x in range(a.x,b.x+1):
+			if x<b.x and model.can_pave(Vector2i(x,y)):continue
+			if x>start_x:
+				var points:=PackedVector2Array([pixel(start_x,y),pixel(x,y),pixel(x,y+1),pixel(start_x,y+1)])
+				draw_colored_polygon(points,Color(tint,.26))
+				points.append(points[0])
+				draw_polyline(points,tint,1.6,true)
+			start_x=x+1
 
 func make_atlas() -> void:
 	var atlas:=SubViewport.new()

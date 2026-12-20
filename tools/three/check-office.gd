@@ -23,7 +23,34 @@ func shot(key: String) -> void:
 	assert(root.get_texture().get_image().save_png(folder.path_join("career-office-"+key+".png"))==OK)
 
 func loaded() -> bool:
-	return is_instance_valid(game.menu_window) and not game.menu_window.editor.pending and not game.menu_window.editor.ledger.is_empty()
+	return is_instance_valid(game.menu_window) and "editor" in game.menu_window and not game.menu_window.editor.pending and not game.menu_window.editor.ledger.is_empty()
+
+func open_catalogue(terminal:Button) -> Control:
+	if not terminal.is_visible_in_tree():game.find_child("ShiftMenu",true,false).pressed.emit()
+	assert(terminal.is_visible_in_tree() and not terminal.disabled)
+	terminal.pressed.emit()
+	if not await ready_for(func():return is_instance_valid(game.menu_window) and not game.menu_window.busy,"office computer"):return null
+	var office=game.menu_window
+	assert(office.state.owner and office.state.unlocked and game.current_floor.visits_blocked)
+	office.frame.get_node("PageOrders").pressed.emit()
+	if not await ready_for(func():return not office.busy and office.ledger.has("pos"),"orders ledger"):return null
+	for button:Button in office.body.find_children("*","Button",true,false):
+		if button.text=="Open catalogue":
+			assert(button.is_visible_in_tree() and not button.disabled)
+			button.pressed.emit()
+			assert(office.suspended and not office.frame.visible)
+			if not await ready_for(loaded,"supply catalogue"):return null
+			return office
+	push_error("No supply catalogue in the Orders page")
+	quit(1)
+	return null
+
+func leave_office(office:Control,tablets:bool) -> bool:
+	if not await ready_for(func():return game.menu_window==office and not office.suspended and not office.busy,"return to Orders"):return false
+	assert(office.frame.is_visible_in_tree() and office.page=="Orders" and game.current_floor.visits_blocked)
+	assert(office.ledger.pos.tablets==tablets and office.ledger.items.any(func(item):return item.sku=="open-sign-10" and item.arrivesAt!=null))
+	press(KEY_ESCAPE)
+	return await ready_for(func():return not is_instance_valid(game.menu_window),"Escape from office")
 
 func go_back(vendor) -> void:
 	var back=vendor.top.get_child(-1)
@@ -39,7 +66,7 @@ func press(key: Key) -> void:
 
 func arrive_at_work() -> bool:
 	if not await ready_for(func():return is_instance_valid(game.travel.street),"work commute"):return false
-	preload("board-trip.gd").skip(game.travel)
+	await preload("board-trip.gd").drive(game.travel)
 	return await ready_for(func():return is_instance_valid(game.career_view) and is_instance_valid(game.career_view.team_room),"arrive at work")
 
 func forecast(job: String) -> void:
@@ -154,6 +181,10 @@ func forecast(job: String) -> void:
 	if not await ready_for(func():return hud.looking,"mouse look after guide"):return
 	var shift_id: String=game.current_shift_id
 	press(KEY_ESCAPE)
+	assert(is_instance_valid(game.game_menu) and game.current_floor.visits_blocked and not hud.looking)
+	game.game_menu.card.get_node("Resume").pressed.emit()
+	if not await ready_for(func():return hud.looking and not game.current_floor.visits_blocked,"resume shift"):return
+	press(KEY_TAB)
 	var settings=game.find_child("ShiftSettings",true,false)
 	assert(settings.is_visible_in_tree() and not hud.looking)
 	settings.pressed.emit()
@@ -248,8 +279,8 @@ func run() -> void:
 	assert(terminal and terminal.is_visible_in_tree() and not terminal.disabled)
 	var shift: String=game.current_shift_id
 	await shot("clocked-in")
-	terminal.pressed.emit()
-	if not await ready_for(loaded,"office computer"):return
+	var office:=await open_catalogue(terminal)
+	if not office:return
 	vendor=game.menu_window.editor
 	assert(game.current_floor.visits_blocked and not vendor.initial_setup and vendor.ledger.shippingMs==3600000)
 	vendor.focus_sku("open-sign-10")
@@ -261,10 +292,11 @@ func run() -> void:
 	assert(vendor.shipments.visible and not vendor.buy.visible)
 	await shot("transit")
 	go_back(vendor)
+	if not await leave_office(office,false):return
 	await process_frame
 	assert(not game.current_floor.visits_blocked and game.current_shift_id==shift and game.realtime.authenticated)
-	terminal.pressed.emit()
-	if not await ready_for(loaded,"reopen computer"):return
+	office=await open_catalogue(terminal)
+	if not office:return
 	vendor=game.menu_window.editor
 	assert(vendor.shipments.visible and vendor.shipments.item_count==2)
 	vendor.shipments.item_selected.emit(1)
@@ -285,7 +317,7 @@ func run() -> void:
 	assert(vendor.ledger.cash==balance-price and vendor.tablet_note.text.contains("Renews"))
 	assert(vendor.shipments.item_count==2)
 	press(KEY_ESCAPE)
-	if not await ready_for(func():return not is_instance_valid(game.menu_window),"Escape from office"):return
+	if not await leave_office(office,true):return
 	assert(game.current_shift_id==shift and not game.current_floor.visits_blocked)
 	if not await ready_for(func():return game.latest_snapshot.layout.pos.tablets,"crew has tablets"):return
 	print("Office ordering verified. Returned to the same live shift with a single shipment in transit.")

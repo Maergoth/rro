@@ -7,6 +7,7 @@ const Grove=preload("res://scripts/street_grove.gd")
 const Facade=preload("res://scripts/home_facade.gd")
 const Architecture=preload("res://scripts/district_architecture.gd")
 const Lot=preload("res://scripts/dealer_lot.gd")
+const Waterfront=preload("res://scripts/waterfront_art.gd")
 var dealer_lot:Lot
 const PAINT=["ad5c49","e7a158","809eb4","d6af89","f4d4a1","b56c50","d5a585","968a8e","ccc4a1","94aa9e"]
 const SIGN=["134e52","ab3b3a","224b63","825047","346759","953f36","315371","743e57","4d503f","1c5369"]
@@ -43,13 +44,17 @@ func build(origin:Vector2,places:Array,surface:ShaderMaterial,district:String,in
 	set_process(false)
 	_paint=surface
 	_rng.seed=hash([origin,district])
+	var pier:=-1
 	for place in places:
+		if place.kind=="fishing":
+			pier=int(place.pier)
+			break
 		if place.kind=="dealer":
 			_paint=surface.duplicate() as ShaderMaterial
 			_paint.set_shader_parameter("showroom",true)
 			dealer_lot=Lot.new()
 			add_child(dealer_lot)
-			dealer_lot.build(self,origin+Vector2(20.,0.))
+			dealer_lot.build(self,origin+Vector2(20.,0.),place.get("branchName","Motor Row"))
 			# Anchor the showroom to the avenue with the same local species
 			# in the existing planter beds. Keep the central sight line clear.
 			for s in [-1.,1.]:
@@ -57,9 +62,9 @@ func build(origin:Vector2,places:Array,surface:ShaderMaterial,district:String,in
 					Grove.tree(self,origin.x+20.+12.43*s,origin.y+8.95+n*6.97,1.14,district,.604)
 			_bake(self)
 			return
-	var special:=zoning in ["W","P","X","Y"] and places.all(func(place):return place.kind=="scenery")
+	var special:=pier>=0 or (zoning in ["W","P","X","Y"] and places.all(func(place):return place.kind=="scenery"))
 	if special:
-		open_space(origin,district,zoning)
+		open_space(origin,district,"W" if pier>=0 else zoning,pier)
 	else:
 		var occupied:={}
 		for place in places:
@@ -97,12 +102,14 @@ func build(origin:Vector2,places:Array,surface:ShaderMaterial,district:String,in
 
 # Alternate blocks use the same two Multimeshes as a regular block. Keep
 # the diagonals open to traffic and the outer 6.5 m clear for crossings.
-func open_space(origin:Vector2,region:String,zone:String) -> void:
+func open_space(origin:Vector2,region:String,zone:String,pier:=-1) -> void:
 	var p:=origin+Vector2(20,20)
 	if zone=="W":
 		quays(p)
+		if pier>=0:Waterfront.build(self,origin,pier)
 		for side in [-1.,1.]:
 			for end in [-1.,1.]:
+				if pier==0 and side<0. and end<0.:continue
 				var tree:=p+Vector2(side*11.5,end*8.)
 				Grove.tree(self,tree.x,tree.y,1.16,region)
 				solids.append(Rect2(tree-Vector2(.21,.21),Vector2(.42,.42)))
@@ -213,10 +220,12 @@ func extra_grounds(place:Dictionary,occupied:Dictionary) -> void:
 	var design:String=place.exterior.get("grounds","lawn")
 	for offset:Vector2 in [Vector2.RIGHT,Vector2.DOWN,Vector2.ONE]:
 		if (place.parcelShape=="wide" and offset.y) or (place.parcelShape=="deep" and offset.x):continue
+		if place.parcelShape=="corner" and offset==Vector2.ONE:continue
 		occupied[start+inward*offset*20.]=true
+		if design=="lawn" and place.has("snapshot"):continue
 		var center:=home+inward*offset*14.
 		_rng.seed=hash([place.id,center])
-		_box(center.x,.002,center.y,13.42,.02,13.42,"6d9c56")
+		_box(center.x,.002,center.y,14.,.02,14.,"6d9c56")
 		for n in 6:
 			_box(center.x-5.5+n*2.2,.014,center.y,1.1,.008,13.36,"72a45b")
 		if design=="lawn":continue
@@ -272,8 +281,12 @@ func green_space(center:Vector2,region:String) -> void:
 # Keep the street address at the doorway. A parcel is wider towards
 # the middle of the block, leaving the cross street and sidewalk clear.
 func facade(place:Dictionary,region:String) -> void:
+	if place.kind=="fishing":
+		# The restaurant across the street builds only the facing row.
+		open_space(Vector2(place.x-10.,place.z-10.),region,"W",int(place.pier))
+		return
 	if place.kind=="dealer":
-		Lot.frontage(self,place.x,place.z-3.03)
+		Lot.frontage(self,place.x,place.z-3.03,place.get("branchName","Motor Row"))
 		return
 	if place.has("snapshot") or place.get("exterior",{}):
 		custom_property(place)
@@ -384,11 +397,11 @@ func custom_property(place:Dictionary) -> void:
 	var inward:=Facade.frontage_direction(place)
 	var side:=float(place.facing)
 	var planned:=place.has("snapshot")
-	art.setup(place.merged({"street":true,"flipPlan":inward!=side}))
+	art.setup(place.merged({"street":true,"flipPlan":inward!=side},true))
 	var interior:=art.get_node_or_null("WindowInterior") as Facade.Contents
 	if interior:interiors.append(interior)
 	var horizontal:=inward if house else side*.96
-	var origin:=Vector3(float(place.x)+door_offset(place)-horizontal*(6.6 if house and not planned else 6.),0.,float(place.z)+side*2.67)
+	var origin:=Vector3(float(place.x)+door_offset(place)-horizontal*(6.6 if house and not planned else 6.),0.,float(place.z)+side*(Facade.FRONT if planned else 2.67))
 	art.transform=Transform3D(Basis.from_scale(Vector3(horizontal,1.,side)),origin)
 	for i in art.panes.size():
 		var pane:Transform3D=art.transform*art.panes[i]
@@ -413,10 +426,14 @@ func custom_property(place:Dictionary) -> void:
 		var left:=minf(origin.x+(1.8 if house else 0.)*horizontal,origin.x+12.*horizontal)
 		solids.append(Rect2(left,place.z-2.67,10.2 if house else 11.52,5.34))
 	for item in place.get("exterior",{}).get("objects",[]):
+		if not art.visible_prop(item):continue
 		var factor:=.8 if house else .96
 		var x:float=place.x+door_offset(place)+(item.x-5.5)*(inward if house else side)*factor
-		if planned:x=origin.x+art.yard_x(item.x+.5)*inward
-		var z:float=origin.z+side*((item.y+.5)*.61+art.path_depth)
+		var z:float=origin.z+side*(item.y+.5)*.61
+		if planned:
+			var center:Vector3=art.transform*art.placed_prop(item).origin
+			x=center.x
+			z=center.z
 		solids.append(Rect2(x-.30,z-.20,.6,.40))
 
 func window(x:float,y:float,z:float,side:float,w:float,glass:String,trim:String,place:Dictionary={},slot:=0) -> void:

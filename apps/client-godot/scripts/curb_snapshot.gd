@@ -25,13 +25,14 @@ func capture(street,place:Dictionary) -> void:
 		var key:=Vector2i((Vector2(center.x,opposite)/street.BLOCK).floor())+Vector2i(offset,0)
 		for lot in street.map_blocks.get(key,[]):
 			if lot.z==opposite and absf(lot.x-center.x)<=60.:nearby[lot.x]=lot
-	# A skipped journey can arrive before the last scenery response.
+	# A traveller can arrive before the last scenery response.
 	for lot in street.places:
 		if lot.z!=opposite or absf(lot.x-center.x)>60.:continue
 		# The address list has no saved plan. Preserve the streamed snapshot,
 		# but never keep a private interior after the viewer lost a key.
 		var current:Dictionary=nearby.get(lot.x,{})
-		if current.get("id")!=lot.id or not current.has("snapshot"):
+		var key:=Vector2i((Vector2(lot.x,opposite)/street.BLOCK).floor())
+		if current.get("id")!=lot.id or not current.has("snapshot") or (key-source).length_squared()>2:
 			nearby[lot.x]=lot
 		elif not lot.get("accessible",false) and not lot.get("mine",false):
 			var shell:Dictionary=current.duplicate(true)

@@ -49,9 +49,19 @@ func welcome(choices:Array,cash:int) -> void:
 func _init(view,place:Dictionary,request_garage:Callable) -> void:
 	street=view
 	send=request_garage
+	select_shop(place)
+
+# Offers are shared across the district. Only the current, streamed lot
+# needs displays. A test drive must always return to its original bay.
+func select_shop(place:Dictionary) -> void:
+	if shop==place or first_visit or seated or menu_open() or committing():return
+	if target>=0:guide(-1)
 	shop=place
 	entrance=Vector2(shop.x,shop.z-10.)
 	block=Vector2i((entrance/40.).floor())
+
+func branch_name() -> String:
+	return shop.get("branchName","Motor Row")
 
 func lot() -> Lot:
 	if not street.batches.has(block):return null
@@ -213,8 +223,14 @@ func face(p:Vector2,pitch:float) -> void:
 	street.update_camera()
 	street.hud.refresh(1.)
 
-func arrive() -> void:
+func arrive(place:Dictionary={}) -> void:
+	if place:select_shop(place)
 	street.manual()
+	# The driver's door can open on the traffic side of the car. Finish
+	# automatic arrivals on the dealership sidewalk before browsing.
+	var sidewalk:Vector2=street.door(shop)
+	if not at_shop() and sidewalk.distance_to(street.position_2d)<8. and (not lot() or street.walkable(sidewalk)):
+		street.position_2d=sidewalk
 	street.frozen=false
 	street.free_roam=true
 	street.destination={}
@@ -262,6 +278,7 @@ func request(action:String) -> void:
 	elif action!="view":
 		if not menu_open() or not sheet.confirming or not at_shop():return
 		body.pickupRegion=street.region
+		body.pickupShop=shop.id
 		if action=="buy":
 			var key:String=offer(chosen).key
 			if not within_reach(chosen) or not offers.has(key):return
@@ -457,7 +474,7 @@ func update_hud(hud) -> void:
 	if seated:
 		hud.header.text=stock[chosen].name
 		hud.caption.text=("Test drive" if testing else "Preview")+"   ·   "+offer(chosen).tier+" "+offer(chosen).style
-		hud.skip.text="Esc   Return"
+		hud.look_command.text="Esc   Return"
 		hud.hint.text="WASD   Drive     ·     Esc   End test drive" if testing else "Click   Controls     ·     T   Test drive     ·     E   Door"
 		if hud.timer<=0. and not hud.cursor.visible:
 			hud.action.visible=street.doors_open()
@@ -467,14 +484,14 @@ func update_hud(hud) -> void:
 		hud.header.text="Your new ride"
 		hud.caption.text="Get on your bike to find a home" if street.bicycle else "Get in your car to find a home"
 		hud.map_command.text="E   Board"
-		hud.skip.text="Esc   Pause"
+		hud.look_command.text="Esc   Pause"
 		return
 	if not at_shop() and not first_visit:return
 	var i:=near()
-	hud.header.text="Motor Row"
+	hud.header.text=branch_name()
 	hud.caption.text="Car shop" if target<0 else "Bay "+Lot.number(target)+"   ·   "+stock[target].name
 	hud.hint.text="WASD   Walk     ·     Tab   Lot directory     ·     E   Interact"
-	hud.skip.text="Tab   Directory"
+	hud.look_command.text="Tab   Directory"
 	if first_visit:
 		hud.map_command.text="B   Bike"
 		if target<0:hud.caption.text="First cars   ·   Row A"

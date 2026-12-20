@@ -40,7 +40,7 @@ func setup(host,management:Control) -> void:
 		row(0,"go_work","server","Find work","Explore local restaurants",game.show_find_work)
 	row(1,"dine","guest","Dine out","Choose a restaurant" if job else "Requires a local job",ui.open_district.bind(ui.home,"Back to destinations"))
 	if address and game.car_context.originId==address.get("siteId",""):
-		row(2,"go_home","home","Return inside",address.name+"   ·   "+address.regionName,game.enter_residence)
+		row(2,"go_home","home","Get out at home",address.name+"   ·   "+address.regionName,game.leave_vehicle)
 	elif address:
 		row(2,"go_home","home","Go home",address.name+"   ·   "+address.regionName,go_home)
 	else:

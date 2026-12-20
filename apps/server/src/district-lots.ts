@@ -1,5 +1,6 @@
 import {randomUUID} from "node:crypto";
 import {addressPoint} from "./market-sites.js";
+import {waterways} from "./district-water.js";
 import {ApiError,type Database} from "./types.js";
 
 // One lot per 20 m square. Roads straddle alternate seams. The 12 x 9 km
@@ -31,8 +32,12 @@ export const parcelSizes=[
   {shape:"single",name:"Standard",across:1,back:1},
   {shape:"wide",name:"Wide",across:2,back:1},
   {shape:"deep",name:"Deep",across:1,back:2},
+  {shape:"corner",name:"L-shaped",across:2,back:2},
   {shape:"block",name:"Full block",across:2,back:2}
-].map(p=>({...p,widthM:56*p.across,depthM:56*p.back,acres:Math.round(100*56*56*p.across*p.back/4046.8564224)/100}));
+].map(p=>{
+  const squares=p.shape==="corner"?3:p.across*p.back;
+  return {...p,squares,widthM:56*p.across,depthM:56*p.back,acres:Math.round(100*56*56*squares/4046.8564224)/100};
+});
 export function parcelSize(shape:unknown){
   const size=parcelSizes.find(s=>s.shape===shape);
   if(!size)throw new ApiError(400,"Select a listed lot size.");
@@ -57,6 +62,7 @@ export function parcelLots(lot:number,shape:unknown){
   const side=lot%2?-1:1,back=Math.floor(lot/cols)%2?-cols:cols;
   if(shape==="wide")return [lot,lot+side];
   if(shape==="deep")return [lot,lot+back];
+  if(shape==="corner")return [lot,lot+side,lot+back];
   return [lot,lot+side,lot+back,lot+side+back];
 }
 export function occupiedHomes(db:Database,region:string,taken:Set<number>){
@@ -96,31 +102,81 @@ export function businessLots(region:string,capacity:number){
   return lots;
 }
 
-// A single open-air dealership occupies a whole block. Allocate once, including
-// in existing saves, without shifting any business slot or residential address.
-export function dealerLots(db:Database,region:string,capacity:number){
-  const block=(n:number)=>[n,n+1,n+cols,n+cols+1];
-  const saved=db.prepare("SELECT first_lot FROM district_dealers WHERE region_id=?").get(region);
-  if(saved)return block(Number(saved.first_lot));
-  const taken=new Set(businessLots(region,capacity));
+// Keep Motor Row's original entrance. Pick one seeded target in each outer
+// quadrant, moving to the nearest free whole block if a target is occupied.
+// Never re-roll an address when a neighbour sells or an owner returns.
+function dealerBlock(n:number){return [n,n+1,n+cols,n+cols+1];}
+export function dealerSites(db:Database,region:string,capacity:number){
+  const sites=db.prepare("SELECT first_lot FROM district_dealers WHERE region_id=? ORDER BY branch")
+    .all(region).map(row=>Number(row.first_lot));
+  if(sites.length===5)return sites;
+  const taken=new Set([...businessLots(region,capacity),...sites.flatMap(dealerBlock)]);
   occupiedHomes(db,region,taken);
   const angle=seed("dealer/"+region)/0x100000000*2*Math.PI;
-  const targetX=cols*(.5+.13*Math.cos(angle)),targetZ=rows*(.5+.13*Math.sin(angle));
-  let best=-1,score=Infinity;
-  for(let z=2;z<rows-2;z+=2)for(let x=2;x<cols-2;x+=2){
-    const distance=(x+1-targetX)**2+(z+1-targetZ)**2;
-    if(distance>=score||block(x+z*cols).some(n=>taken.has(n)))continue;
-    best=x+z*cols;
-    score=distance;
+  for(let branch=sites.length;branch<5;branch++){
+    const fraction=(axis:string)=>.12+.18*seed(`dealer/${region}/${branch}/${axis}`)/0x100000000;
+    const u=fraction("x"),v=fraction("z");
+    const targetX=cols*(branch===0?.5+.13*Math.cos(angle):branch%2?u:1-u);
+    const targetZ=rows*(branch===0?.5+.13*Math.sin(angle):branch<=2?v:1-v);
+    let best=-1,score=Infinity;
+    for(let z=2;z<rows-2;z+=2)for(let x=2;x<cols-2;x+=2){
+      const distance=(x+1-targetX)**2+(z+1-targetZ)**2;
+      if(distance>=score||dealerBlock(x+z*cols).some(n=>taken.has(n)))continue;
+      best=x+z*cols;
+      score=distance;
+    }
+    if(best<0)break;
+    db.prepare("INSERT INTO district_dealers(region_id,branch,first_lot) VALUES(?,?,?)").run(region,branch,best);
+    sites.push(best);
+    for(const lot of dealerBlock(best))taken.add(lot);
   }
-  if(best<0)return [];
-  db.prepare("INSERT INTO district_dealers(region_id,first_lot) VALUES(?,?)").run(region,best);
-  return block(best);
+  return sites;
 }
 
-export function carShop(first:number){
+export function dealerLots(db:Database,region:string,capacity:number){
+  return dealerSites(db,region,capacity).flatMap(dealerBlock);
+}
+
+const waterMask=new Map(Object.entries(waterways).map(([id,bits])=>[id,Buffer.from(bits,"base64")]));
+export function naturalWater(region:string,x:number,z:number){
+  const i=Math.floor(z/40)*(cols/2)+Math.floor(x/40);
+  return x>=0&&z>=0&&x<width&&z<depth&&!!((waterMask.get(region)?.[i>>3]??0)&1<<(i%8));
+}
+
+// Reserve three permanent public waterfronts. Pick existing canals first,
+// skipping all addresses already reserved by a player, business or dealer.
+export function fishingSites(db:Database,region:string,capacity:number){
+  const sites=db.prepare("SELECT first_lot FROM district_quays WHERE region_id=? ORDER BY pier")
+    .all(region).map(r=>Number(r.first_lot));
+  if(sites.length===3)return sites;
+  const taken=new Set([...businessLots(region,capacity),...dealerLots(db,region,capacity),...sites.flatMap(dealerBlock)]);
+  occupiedHomes(db,region,taken);
+  for(const [u,v] of [[.5,.5],[.2,.23],[.8,.77]].slice(sites.length) as [number,number][]){
+    let best=-1,score=Infinity;
+    for(let z=2;z<rows-2;z+=2)for(let x=2;x<cols-2;x+=2){
+      const lot=x+z*cols;
+      const cost=(x+1-u*cols)**2+(z+1-v*rows)**2+(naturalWater(region,x*20,z*20)?0:10000);
+      if(cost>=score||dealerBlock(lot).some(n=>taken.has(n)))continue;
+      best=lot;
+      score=cost;
+    }
+    if(best<0)break;
+    db.prepare("INSERT INTO district_quays VALUES(?,?,?)").run(region,sites.length,best);
+    sites.push(best);
+    for(const n of dealerBlock(best))taken.add(n);
+  }
+  return sites;
+}
+export function fishingPier(lot:number,pier:number){
+  const p=location(lot);
+  return {id:"pier-"+pier,kind:"fishing",pier,name:["Tide & Timber · Tackle","Heron Quay","Lantern Basin"][pier]!,
+    address:streetAddress(lot),...p,area:areaAt(p.x,p.z),accessible:true,lit:true,mine:false,style:0,stories:1};
+}
+export function carShop(first:number,branch=0){
   const p=location(first);
-  return {id:"car-shop",kind:"dealer",name:"Car shop",x:p.x+10,z:p.z,facing:-1,
+  const branchName=["Motor Row","Northwest Motors","Northeast Motors","Southwest Motors","Southeast Motors"][branch]!;
+  return {id:branch?`car-shop-${branch+1}`:"car-shop",kind:"dealer",branchName,name:"Car shop · "+branchName,
+    address:streetAddress(first),x:p.x+10,z:p.z,facing:-1,
     area:areaAt(p.x+10,p.z),accessible:true,lit:true,mine:false,style:0,stories:1};
 }
 
@@ -133,11 +189,11 @@ for(let lot=0;lot<count;lot++){
 }
 export function availableAreas(db:Database,region:string,capacity:number){
   const remaining={...lotsByArea};
-  for(const lot of [...businessLots(region,capacity),...dealerLots(db,region,capacity)]){
+  for(const lot of [...businessLots(region,capacity),...dealerLots(db,region,capacity),...fishingSites(db,region,capacity).flatMap(dealerBlock)]){
     const p=location(lot);
     remaining[areaAt(p.x,p.z)]--;
   }
-  for(const row of db.prepare(`SELECT area,sum(CASE WHEN p.shape='block' THEN 4 WHEN p.shape IS NULL THEN 1 ELSE 2 END) AS occupied
+  for(const row of db.prepare(`SELECT area,sum(CASE WHEN p.shape='block' THEN 4 WHEN p.shape='corner' THEN 3 WHEN p.shape IS NULL THEN 1 ELSE 2 END) AS occupied
     FROM residential_sites s LEFT JOIN residential_parcels p ON p.site_id=s.site_id WHERE region_id=? GROUP BY area`).all(region))
     remaining[row.area as keyof typeof remaining]-=Number(row.occupied);
   return (Object.keys(remaining) as (keyof typeof remaining)[]).filter(area=>remaining[area]>0);
@@ -147,6 +203,7 @@ function unavailable(db:Database,region:string){
   const capacity=Number(db.prepare("SELECT capacity FROM regions WHERE id=?").get(region)!.capacity);
   const taken=new Set(businessLots(region,capacity));
   for(const lot of dealerLots(db,region,capacity))taken.add(lot);
+  for(const lot of fishingSites(db,region,capacity))for(const n of dealerBlock(lot))taken.add(n);
   occupiedHomes(db,region,taken);
   return taken;
 }

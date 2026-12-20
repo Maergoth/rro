@@ -24,8 +24,8 @@ Windows includes the regular and NVIDIA Vulkan runtimes. Supported systems start
 
 1. **Create a character.** Choose an appearance and name. Compare seven jobs and their three specializations. Dotted outlines suggest two stats and a skill. Allocate five points above the starting stat values of five, then select one starting passive. **Create & play** saves your build. The first character is free. Each additional character costs $1,000 from the shared account. All characters share the original $5,000.
 2. **Visit Motor Row.** Inspect six offers in person. Try the controls from inside, take a test drive or take the free used bike. Compare cash and loan payments before confirming. The Canto - Pip costs $400 up front and $43.75 per full month at the introductory cash price. The Bracken - Jetty costs $500 and $28.15 a month. The bike costs 15 Physical Health at clock-in. See [vehicle terms](CAREER.md#shop-for-a-car).
-3. **Choose a home from your vehicle.** Live with parents for 2% of shift income, rent, buy or build. Select a vacant street address on the map. For your own place, choose Standard, Wide, Deep or Full block and check the price before moving. Your first address sets your work region. The newspaper is on the ground outside the front door. Use it or a home computer to look up jobs and buy gear, groceries or a phone. See [homes, financing and moving](CAREER.md#find-and-furnish-a-home).
-4. **Get to work.** Board your parked vehicle and select **Look for job** to route to a restaurant. Walk up to the entrance to see vacancies and apply. Once employed, choose work as your destination. Use manual driving, automatic travel or skip to a named stop. Pick a duty and clock in at the restaurant.
+3. **Choose a home from your vehicle.** Live with parents for 2% of shift income, rent, buy or build. Select a vacant street address on the map. For your own place, choose Standard, Wide, Deep, L-shaped or Full block and check the price before moving. Your first address sets your work region. The newspaper is on the ground outside the front door. Use it or a home computer to look up jobs and buy gear, groceries or a phone. See [homes, financing and moving](CAREER.md#find-and-furnish-a-home).
+4. **Get to work.** Board your parked vehicle and select **Look for job** to route to a restaurant. Walk up to the entrance to see vacancies and apply. Once employed, choose work as your destination. Choose manual driving or automatic travel. Pick a duty and clock in at the restaurant.
 5. **Learn a station.** During prep or service, walk up to an empty dining table with your hands free. Press **E** to sit and **T** for **Training**. Keep the table while trying more drills. Close the drill and press **E** to stand and free the table. The first successful exercise per shift refills your rested XP to 1,000.
 6. **Work a shift.** Walk up to a table or station, aim at it and press **E** or click. The [activity guide](ACTIVITIES.md) explains each task. When finished, clock out to see personal performance and reviews. Go outside on foot to find your parked vehicle.
 
@@ -42,12 +42,12 @@ In the character list, **My data → Choose folder & save** exports [your accoun
 | Walk, steer and look | **WASD** and mouse. **Shift** runs, sprints on the bike or accelerates a car to its model limit. |
 | Use a furnishing or exit your home | Face it and click or press **F**. |
 | Board a vehicle | **E** or click on foot. To exit a stopped car, open the door and walk toward it. |
-| Navigate | **M** for the map. Right-click a street to set a destination. **F** toggles automatic travel on a route. **Space** skips eligible trips to named stops. |
+| Navigate | **M** for the map. Right-click a street to set a destination. **F** toggles automatic travel on a route. At a house, approach a door and press **E** to enter. |
 | Request a ride | Click another driver’s stopped car. The driver accepts with **Y** or declines with **N**. |
 | Use a phone | **P** when you own one. Put it away to return to play. |
 | On duty | **E** or click to interact, **C** to see your character, **N** for your private notepad, **Tab** for shift controls. |
 | As a diner | **M** for the menu when available, **R** to call the server, **F** to stand or return to your seat. |
-| Build at home | **B** enters Build mode with permission. **V** switches camera, **R** or wheel rotates a held piece and **Save** returns to play. |
+| Build at home | **B** enters Build mode with permission. **V** switches camera. Rotate furniture with **−90°**, **+90°** or the wheel. **Ctrl + click** reviews a sale, **X** stores a piece and **Save** returns to play. |
 | Back out | **Esc** closes the active panel first. With no panel open it brings up the game menu. |
 
 ## What the current V1 client supports

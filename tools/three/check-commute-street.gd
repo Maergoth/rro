@@ -196,6 +196,27 @@ func run() -> void:
 	root.content_scale_mode=Window.CONTENT_SCALE_MODE_VIEWPORT
 	var b:=make(fixture(13.))
 	await process_frame
+	var traffic:=b.activity
+	var before:=b.position_2d
+	var hour:=traffic.hour
+	var clock:=traffic.signal_clock
+	b.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	for frame in 12:
+		b._process(1./60.)
+		traffic._process(1./60.)
+	check(not b.focused and b.position_2d==before,"Unfocused walker moved")
+	check(is_equal_approx(traffic.signal_clock,clock+.2) and traffic.hour>hour,"Street clock and signals froze in the background")
+	clock=traffic.signal_clock
+	b.hide()
+	traffic._process(.25)
+	b.show()
+	b.frozen=true
+	traffic._process(.25)
+	b.frozen=false
+	check(traffic.signal_clock==clock,"A hidden or suspended street kept simulating")
+	b.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
+	traffic._process(.016)
+	check(is_equal_approx(traffic.signal_clock,clock+.016),"Focus return caught up a suspended street")
 	check(b.walkable(b.position_2d) and not b.walkable(Street.point(home)),"Walkable spawn and solid facade")
 	check(b.batches.size()<=49 and b.map_blocks.size()<=144,"Bounded district")
 	check(b.can_board(),"Start close enough to board")
@@ -223,7 +244,12 @@ func run() -> void:
 	var start:=b.position_2d
 	for i in 88:b.drive(Vector2.UP,1./90.)
 	check(b.position_2d.x>start.x+1. and b.speed>3.,"Accelerate along road")
-	b.speed=0.
+	var road_position:=b.position_2d
+	b.steering=.2
+	b.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	b._process(.15)
+	b.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
+	check(b.position_2d==road_position and not b.speed and not b.steering,"Manual throttle or steering survived a focus change")
 	b.nearest()
 	press(b,KEY_G)
 	if b.arrival:b.arrival.custom_step(2.)
@@ -283,21 +309,23 @@ func run() -> void:
 	b.board(true)
 	b.destination={"id":"car-shop","kind":"dealer","name":"Car shop","x":10,"z":10,"facing":-1}
 	press(b,KEY_SPACE)
-	check(b.driving and not b.frozen and not b.can_skip(),"An implicit dealer marker is not a trip")
+	check(b.driving and not b.frozen,"A dealer marker cannot move the driver")
 	b.set_destination({})
 	press(b,KEY_SPACE)
 	check(b.driving and not b.frozen,"Roaming cannot skip")
 	b.set_destination({"kind":"pin","name":"Pin","x":14,"z":25,"facing":1})
-	check(not b.can_skip(),"Cannot skip to a navigation pin")
+	var seated_at:=b.position_2d
+	press(b,KEY_SPACE)
+	check(b.position_2d==seated_at,"Cannot skip to a navigation pin")
 	b.set_destination(cafe)
 	b.hud.show_map()
-	check(b.can_skip() and b.hud.map_open,"Active trip selected")
-	press(b,KEY_SPACE)
-	check(events.back()==cafe.id and not b.hud.map_open and not b.driving and not b.can_skip(),"Skip clears cursor map and arrives on foot")
+	check(b.destination==cafe and b.hud.map_open,"Active trip selected")
 	var count:=events.size()
-	b.frozen=false
 	press(b,KEY_SPACE)
-	check(events.size()==count,"Space cannot replay a completed trip")
+	check(events.size()==count and b.hud.map_open and b.driving and b.position_2d==seated_at,"Space leaves the driver and map in place")
+	b.hud.close_map()
+	press(b,KEY_SPACE)
+	check(events.size()==count and b.driving and b.position_2d==seated_at,"Space cannot jump to a named stop")
 	var held:WeakRef=weakref(b.stage)
 	b.free()
 	await process_frame
@@ -309,10 +337,10 @@ func run() -> void:
 	check(b.automatic and b.driving,"Automatic starts at the wheel")
 	var lane:=b.route.right_lane(PackedVector2Array([Vector2(8,40),Vector2(40,40),Vector2(40,80),Vector2(12,80)]))
 	check(lane[0].y>40. and lane[1].x<40. and lane[2].x<40. and lane[3].y<80.,"Automatic keeps right on both axes")
-	b.focused=false
+	b.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
 	b._process(.25)
 	check(b.route.distance>.1,"Automatic keeps moving when unfocused")
-	b.focused=true
+	b.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
 	press(b,KEY_F)
 	check(not b.automatic and b.driving,"Manual takeover")
 	press(b,KEY_F)
@@ -327,15 +355,42 @@ func run() -> void:
 	data.origin=cafe
 	b=make(data)
 	play_route(b)
-	check(events.slice(-2)==["garage","home"],"Return to own garage")
+	check(events.back()=="garage" and not b.driving and not b.frozen and b.free_roam and not b.destination,"Arrive on foot at own garage without entering")
+	b.position_2d=Street.door(home)
+	b.yaw=PI
+	b.nearest()
+	press(b,KEY_E)
+	check(events.back()=="home","Enter only after interacting at home")
 	b.free()
+	var guest_home:=home.merged({"mine":false,"name":"Friend’s home","ownerId":"friend"},true)
+	data.places=[guest_home,cafe]
+	data.destination=guest_home
+	data.vehicle="bike"
+	b=make(data)
+	play_route(b)
+	check(events.back()=="street" and not b.frozen and not b.driving and b.free_roam,"Leave a friend's invitation unused after automatic parking")
+	b.free()
+	data.vehicle=""
+	b=make(data)
+	count=events.size()
+	play_route(b)
+	check(events.size()==count and not b.frozen and b.position_2d.distance_to(Street.door(guest_home))<.1,"An automatic walk stops at the friend's front door")
+	b.update_places([guest_home.merged({"accessible":false},true),cafe])
+	press(b,KEY_E)
+	check(events.size()==count,"Revoked key after arrival prevents entry")
+	b.update_places([guest_home,cafe])
+	press(b,KEY_E)
+	check(events.back()=="home","Enter a friend's house by interaction")
+	b.free()
+	data.places=[home,cafe]
+	data.vehicle="vesper-wedge-supercar-00"
 	data.parking=Street.garage_slot(home)
 	data.origin=home
 	data.destination={}
 	b=make(data)
 	check(not b.automatic and b.destination.is_empty(),"Free driving never invents a destination")
 	b.start_auto()
-	b.skip()
+	press(b,KEY_SPACE)
 	check(not b.automatic and not b.frozen and not b.driving,"No auto or skip without a destination")
 	b.free()
 	data.parking={}
@@ -433,5 +488,5 @@ func run() -> void:
 		b.free()
 	await check_street_players()
 	for i in 3:await process_frame
-	print("Checked street controls, streaming, collision, garage and curb parking, entry and skip. Errors ",errors)
+	print("Checked street controls, streaming, collision, garage and curb parking and explicit entry. Errors ",errors)
 	quit(1 if errors else 0)

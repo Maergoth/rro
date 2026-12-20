@@ -147,8 +147,9 @@ func refresh() -> void:
 	var set_size:=0
 	var collected:=0
 	var owned:=draft.owned.values()
+	for id in draft.sales:owned.erase(draft.owned[id])
 	if stored:
-		note.text="%d stored  ·  %d / %d total pieces\nPlace a stored piece for free."%[draft.stored.size(),draft.owned.size()+draft.purchases,draft.state.storageLimit]
+		note.text="%d stored  ·  %d / %d total pieces\nPlace a stored piece for free."%[draft.stored.size(),draft.owned.size()-draft.sales.size()+draft.purchases,draft.state.storageLimit]
 		if inventory.is_empty():note.text="Storage is empty. Select an owned piece in the room and press X to store it."
 	elif tab=="Rugs":
 		note.text="Rental floors stay fixed. Lay a rug over the floor and arrange furniture on top."
@@ -231,6 +232,12 @@ func build_tab() -> void:
 			var b:=make_card(tool,choose.bind(tool,wall,""),44)
 			b.text=TOOLS[tool]
 			if draft.rates and tool in ["door","window"]:b.text+=" +"+UI.money(draft.rates.openings[tool])
+		if draft.stairwell.has_area():
+			var stairs:=make_card("stairs",choose.bind("stairs","",""),44)
+			stairs.text="Move stairs"
+			stairs.tooltip_text="Move the staircase and landing on both floors together."
+			var scope:=UI.text(grid,Rect2(),"Both floors   ·   Free",15,SEA,680,CENTER)
+			scope.custom_minimum_size=Vector2(175,44)
 		for id in WALLS:
 			var b:=make_card(id,finish.bind(id),56)
 			swatch(b,id,Rect2(10,8,40,40),Color(WALLS[id][1]))
@@ -246,7 +253,7 @@ func build_tab() -> void:
 		UI.text(card,Rect2(5,54,164,30),FLOORS[id],16,INK,730,CENTER)
 		if draft.rates:
 			var price:=UI.money(draft.rates.floors[id])+" / tile"
-			if draft.state.home.get("listingId")=="plot":price+=" + "+UI.money(draft.rates.framingCents)+" bare"
+			if draft.state.home.get("listingId")=="plot" and draft.rates.framingCents>0:price+=" + "+UI.money(draft.rates.framingCents)+" bare"
 			UI.text(card,Rect2(3,80,169,24),price,14,SEA,740,CENTER)
 
 func switch_tab() -> void:

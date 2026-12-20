@@ -23,6 +23,7 @@ var task:=-1
 var hour:=0.
 var next_density:=0.
 var signal_clock:=0.
+var background_time:=0.
 var next_spawn:=0.
 var counts:=Vector2i.ZERO
 var anchor:=Vector2i(-1,-1)
@@ -312,7 +313,16 @@ func move_group(group:Array[Dictionary],pedestrian:bool,limit:int,dt:float) -> v
 			roll(person,braking,dist<42.*42.,dt)
 
 func _process(dt:float) -> void:
-	if not street.is_visible_in_tree() or street.frozen or (not street.focused and not street.automatic):return
+	if not street.is_visible_in_tree() or street.frozen:
+		background_time=0.
+		return
+	# Keep the occupied street alive behind other windows. Batch local
+	# traffic at 20 Hz when idle, keeping the automatic driver's normal
+	# collision cadence and carrying any fraction over on focus return.
+	background_time+=dt
+	if not street.focused and not street.automatic and background_time<.05:return
+	dt=background_time
+	background_time=0.
 	hour=fposmod(hour+dt/3600.,24.)
 	next_density-=dt
 	if next_density<=0. or Vector2i((street.position_2d/ROAD).floor())!=anchor:refresh_density()
@@ -327,9 +337,15 @@ func _process(dt:float) -> void:
 		elif ready_to_walk:
 			add_one(walkers,true)
 			next_spawn=.16
-	var started:=Time.get_ticks_usec()
-	move_group(cars,false,counts.x,minf(dt,.12))
-	Hitches.street_event(street,&"traffic_update",started)
-	started=Time.get_ticks_usec()
-	move_group(walkers,true,counts.y,minf(dt,.12))
-	Hitches.street_event(street,&"pedestrian_update",started)
+	# A throttled window can deliver longer frames. Keep car movement
+	# bounded per step without accumulating a backlog after system sleep.
+	var remaining:=minf(dt,.48)
+	while remaining>0.:
+		var step:=minf(remaining,.12)
+		var started:=Time.get_ticks_usec()
+		move_group(cars,false,counts.x,step)
+		Hitches.street_event(street,&"traffic_update",started)
+		started=Time.get_ticks_usec()
+		move_group(walkers,true,counts.y,step)
+		Hitches.street_event(street,&"pedestrian_update",started)
+		remaining-=step

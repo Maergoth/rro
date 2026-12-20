@@ -74,7 +74,7 @@ func check_parcels() -> void:
 	picker.free()
 
 func check_grounds() -> void:
-	for shape in ["wide","deep","block"]:
+	for shape in ["wide","deep","corner","block"]:
 		for design in ["lawn","orchard","terrace","flowers"]:
 			for x in [10.,30.]:
 				for z in [10.,30.]:
@@ -87,7 +87,8 @@ func check_grounds() -> void:
 					var occupied:={}
 					block.extra_grounds(place,occupied)
 					assert(block._rng.state==before and block._rng.seed==4821)
-					assert(occupied.size()==(3 if shape=="block" else 1) and not occupied.has(Vector2(x,z)))
+					assert(occupied.size()==(3 if shape=="block" else 2 if shape=="corner" else 1) and not occupied.has(Vector2(x,z)))
+					if shape=="corner":assert(not occupied.has(Vector2(40.-x,40.-z)))
 					var corners:=[{"x":10,"z":10},{"x":30,"z":10},{"x":10,"z":30},{"x":30,"z":30}]
 					var sites:=Preparation.partition({"chunks":[{"x":0,"z":0,"buildings":corners}]},[place])
 					assert(sites[Vector2i.ZERO].size()==4-occupied.size())
@@ -132,7 +133,7 @@ func run() -> void:
 					var rate:=(i+1)*10000*(2 if area=="city" else 1)
 					offers.append({"regionId":region.id,"area":area,"id":kinds[i],"width":15,"height":10,
 						"name":["Market Studio","Foundry Loft","Garden Cottage","Terrace House","Hillcrest Estate","Custom Build"][i],
-						"description":"Lot only. Finish floors from $41 per tile before furnishing. Walls and openings cost extra.",
+						"description":"Includes land and a two-storey shell. Floors cost $1–$5 per tile. Interior walls and openings cost extra.",
 						"floorCount":2 if i>=3 else 1,"objectLimit":20,"bonusSlots":2,"priceCents":rate*100,
 						"terms":{"downCents":rate*20,"principalCents":rate*80,"feeCents":rate*6.4,"paymentCents":rate*3.6,
 							"months":24,"finalCents":rate*3.6,"totalCents":rate*106.4},

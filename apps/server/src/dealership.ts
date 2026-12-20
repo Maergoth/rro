@@ -1,5 +1,5 @@
 import type {ContentRegistry} from "./content.js";
-import {seed,carShop,dealerLots} from "./district-lots.js";
+import {seed,carShop,dealerSites} from "./district-lots.js";
 import {ApiError,type Database} from "./types.js";
 import {chargeVehicle,purchaseVehicle,vehicleTerms} from "./vehicle-terms.js";
 import {discountPercent,retail} from "./attributes.js";
@@ -79,13 +79,15 @@ export function garage(db:Database,reg:ContentRegistry,id:string,body:Record<str
       db.prepare("SELECT 1 FROM shift_presences WHERE character_id=? AND left_at IS NULL").get(id))
       throw new ApiError(409,"Leave the restaurant before collecting a car.");
     const region=body.pickupRegion;
+    if(body.pickupShop!==undefined&&region===undefined)throw new ApiError(400,"Choose a district for this car shop.");
     if(region!==undefined){
       if(typeof region!=="string")throw new ApiError(400,"Choose a district.");
       const city=db.prepare("SELECT capacity FROM regions WHERE id=?").get(region);
       if(!city)throw new ApiError(404,"Unknown district.");
-      const first=dealerLots(db,region,Number(city.capacity))[0];
-      if(first===undefined)throw new ApiError(409,"There is no car shop here.");
-      const shop=carShop(first);
+      // Legacy requests without a branch still collect from Motor Row.
+      const shopId=body.pickupShop===undefined?"car-shop":body.pickupShop;
+      const shop=dealerSites(db,region,Number(city.capacity)).map(carShop).find(s=>s.id===shopId);
+      if(!shop)throw new ApiError(409,"Choose an available car shop in this district.");
       pickup={x:shop.x+6,z:shop.z-10+2.8,yaw:-Math.PI/2,kind:"street",placeId:""};
     }
     const broughtIn=(key:string)=>{

@@ -103,6 +103,18 @@ func mouse(b:Builder,pos:Vector2,down:bool,ctrl:=false,shift:=false) -> void:
 	event.position=b.pixel(pos)
 	b.stage_input(event)
 
+func point_at(b:Builder,pos:Vector2,ctrl:=false) -> void:
+	var event:=InputEventMouseMotion.new()
+	event.ctrl_pressed=ctrl
+	event.position=b.pixel(pos)
+	b.stage_input(event)
+
+func release_ctrl(b:Builder) -> void:
+	var event:=InputEventKey.new()
+	event.keycode=KEY_CTRL
+	event.pressed=false
+	b._input(event)
+
 func room_input() -> void:
 	for use_mouse in [false,true]:
 		var room:=Offline.new()
@@ -159,11 +171,101 @@ func drag_bed(b:Builder) -> void:
 
 func put(b:Builder,id:String,at:Vector2i,turn:=0) -> void:
 	b.select("piece",id,"")
-	if turn:press(b,KEY_R)
+	if turn:b.controls.right.pressed.emit()
 	var centre:=Vector2(at)+Vector2(b.draft.span(id,turn))*.5
 	mouse(b,centre,true)
 	check(b.piece.is_empty(),"Couldn’t place %s at %s (%s)"%[id,at,b.issue])
 	mouse(b,centre,false)
+
+func check_remove(b:Builder) -> void:
+	var d:=b.draft
+	var bed:Dictionary=d.plan.objects[0]
+	var centre:=d.footprint(bed).get_center()
+	var model:MeshInstance3D=b.view.furnishings.get_node(bed.id)
+	var old:=model.material_overlay
+	var refund:=floori(d.catalog.bed.priceCents*.5)
+	point_at(b,centre)
+	press(b,KEY_CTRL,true)
+	check(b.marked_item==bed.id and model.material_overlay==b.view.red,"Pressing Ctrl over a stationary piece did not highlight it")
+	check(b.stage.mouse_default_cursor_shape==Control.CURSOR_CAN_DROP and Builder.dollar and b.erase_delta==-refund,"Selling an owned piece needs a refund and dollar cursor")
+	b._process(0.)
+	check(b.toast.text.contains("Sell") and b.erase_price()=="+"+Builder.UI.money(refund)+" sale","Owned item lacks its sale preview")
+	release_ctrl(b)
+	check(model.material_overlay==old and b.stage.mouse_default_cursor_shape==Control.CURSOR_ARROW,"Ctrl release left a tint or dollar cursor")
+	press(b,KEY_CTRL,true)
+	press(b,KEY_ESCAPE)
+	check(not b.deleting and not b.is_queued_for_deletion() and model.material_overlay==old,"Escape closed the room instead of clearing Ctrl")
+	mouse(b,centre,true,true)
+	mouse(b,Vector2(6,10),false,true)
+	check(not d.dirty() and model.material_overlay==old,"Dragging off an item removed it")
+	mouse(b,centre,true,true)
+	b._notification(NOTIFICATION_APPLICATION_FOCUS_OUT)
+	mouse(b,centre,false)
+	check(not d.dirty() and not b.deleting and model.material_overlay==old,"Interrupted removal left a tint or committed a change")
+	point_at(b,centre,true)
+	b.leave_stage()
+	check(b.stage.mouse_default_cursor_shape==Control.CURSOR_ARROW and not b.marked_item,"A catalog hover kept the demolition cursor")
+	mouse(b,centre,true,true)
+	b.hide()
+	b.show()
+	mouse(b,centre,false)
+	check(not b.deleting and not d.dirty() and model.material_overlay==old,"Hiding the builder left a pending demolition")
+	mouse(b,centre,true,true)
+	mouse(b,centre,false)
+	check(is_instance_valid(b.dialog) and not d.dirty(),"Ctrl sold without confirmation")
+	press(b,KEY_ESCAPE)
+	check(not d.dirty() and not d.sales and b.view.targets.has(bed.id),"Cancelling a sale changed ownership")
+	mouse(b,centre,true,true)
+	mouse(b,centre,false)
+	b.dialog.get_node("Sale/Store").pressed.emit()
+	check(d.stored.has(bed.id) and not d.sales and not d.costs and not b.view.targets.has(bed.id),"Storage caused a sale")
+	press(b,KEY_Z,true)
+	check(not d.dirty() and b.view.targets.has(bed.id),"Undo did not restore stored furniture")
+	mouse(b,centre,true,true)
+	mouse(b,centre,false)
+	b.dialog.get_node("Sale/Confirm").pressed.emit()
+	var request:=d.payload()
+	d.move(bed)
+	check(d.placement_issue(bed).contains("pending sale") and d.payload()==request,"A stale placement resurrected furniture marked for sale")
+	check(request.saleIds==[bed.id] and request.expectedCents==refund and request.expectedSaleCents==refund,"Sale quote and payload disagree")
+	check(not d.stored.has(bed.id) and not d.sell(bed.id) and d.costs==-refund and b.nav.save.text.contains("+"),"Sold piece remained available or duplicated")
+	press(b,KEY_S,true)
+	check(b.pending and payload==request,"Save lost the pending sale")
+	reply.call(false,{"error":{"message":"Try again."}},503)
+	check(d.sales.has(bed.id) and d.costs==-refund and not b.pending,"Failed save lost the pending refund")
+	press(b,KEY_Z,true)
+	check(not d.dirty() and not d.sales and not d.costs and b.view.targets.has(bed.id),"Undo failed to cancel a sale")
+	press(b,KEY_Y,true)
+	check(d.sales.has(bed.id) and d.costs==-refund,"Redo changed the sale proceeds")
+	press(b,KEY_Z,true)
+	d.catalog.bed.rewardOnly=true
+	point_at(b,centre,true)
+	check(not d.sell(bed.id) and not b.marked_item and not b.erase_delta and b.issue.contains("Legendary"),"A protected piece could be sold")
+	d.catalog.bed.rewardOnly=false
+	point_at(b,Vector2(9,1.5),true)
+	check(b.stroke.get("removed",[]).size()==1 and not b.erase_delta,"Removing a saved wall offered a refund")
+	mouse(b,Vector2(9,1.5),true,true)
+	mouse(b,Vector2(9,1.5),false)
+	check(not d.costs and d.dirty(),"Saved wall removal charged money")
+	press(b,KEY_Z,true)
+	put(b,"nightstand",Vector2i(3,1))
+	var target:=d.footprint(d.plan.objects.back()).get_center()
+	var price:int=d.catalog.nightstand.priceCents
+	b.select("solid","painted-plaster","")
+	point_at(b,target,true)
+	check(b.erase_delta==-price and b.erase_price()==Builder.UI.money(price)+" less due","Ctrl did not quote the pending purchase")
+	mouse(b,target,true,true)
+	release_ctrl(b)
+	mouse(b,target,false)
+	check(not d.dirty() and not d.costs and b.brush=="solid","Releasing Ctrl changed a pending removal into a wall edit")
+	b.cancel()
+	b.guest=true
+	point_at(b,centre,true)
+	check(not b.deleting and not b.marked_item and not b.brush,"A guest could target furniture or walls for deletion")
+	press(b,KEY_DELETE)
+	b.guest=false
+	release_ctrl(b)
+	check(not d.dirty(),"A guest removed a piece")
 
 func walking(b:Builder) -> void:
 	var view:=b.view
@@ -261,6 +363,26 @@ func home_shadows(b:Builder) -> void:
 	view.motion.position=Vector2(view.weather.windows.front().position.x,view.weather.windows.front().position.z)*2.
 	view.eye_camera()
 	check(view.weather.windows.any(func(light):return light.shadow_enabled),"Window spill does not cast shadows")
+	var entry:SpotLight3D=view.weather.windows.filter(func(spot):return not spot.has_meta("bays")).front()
+	var old_pose:=view.lens.transform
+	# Walk backwards from the front doorway while keeping the threshold
+	# in frame. Previously a 5.5 m emitter cutoff dropped the stair shadow.
+	for quality in [1,2,3]:
+		Video.values.shadows=quality
+		view.refresh_lighting()
+		for step in 12:
+			var origin:=entry.position-Vector3(entry.get_meta("outward"))*(4.5+.15*step)
+			origin.y=1.31
+			view.lens.look_at_from_position(origin,view._pool(entry))
+			view._update_shadows()
+			check(entry.shadow_enabled and entry.shadow_opacity>.98,"Door lost a visible shadow while backing away on tier %s"%quality)
+		# Distance is measured to the lit surface, several metres inside
+		# the doorway. Walk beyond the close-range band before turning.
+		view.lens.position-=Vector3(entry.get_meta("outward"))*1.65
+		view.lens.rotate_y(PI)
+		view._update_shadows()
+		check(not entry.shadow_enabled,"A distant off-camera doorway kept its shadow")
+	view.lens.transform=old_pose
 	view.perspective(false)
 	check(not view.shadow_lights and view.viewport_3d.positional_shadow_atlas_size==0 and view.sunlight.visible,"Cutaway retained indoor shadow maps")
 	view.motion.position=pos
@@ -318,14 +440,31 @@ func lighting(b:Builder) -> void:
 	var index:=view.ray_lights.find(window)*RayPass.LIGHT_FLOATS
 	check(index>=0 and absf(sampler.lamps[index+9])<.95,"Window points straight down in the ray pass")
 	var open:=window.light_energy
+	check(view.weather.sunlight.r>.9,"A clear noon with exterior openings has no sun")
 	var blind:=Node3D.new()
 	blind.set_meta("bay",window.get_meta("bays").front())
 	view.shades_changed({"bay":blind})
 	check(window.light_energy<open and env.ambient_light_energy<ambient and sampler.collect_lights(view),"Lowered blind left daylight unchanged")
+	var shutters:=rays.blinds(view.lowered)
+	var at:Vector2i=blind.get_meta("bay")
+	var center:=Vector3(at.x*.25,1.5,at.y*.25)
+	var normal:=Vector3.BACK if at.x%2 else Vector3.RIGHT
+	var panel:PackedVector3Array=shutters.vertices
+	check(panel.size()==6 and (Geometry3D.segment_intersects_triangle(center-normal,center+normal,panel[0],panel[1],panel[2])!=null or
+		Geometry3D.segment_intersects_triangle(center-normal,center+normal,panel[3],panel[4],panel[5])!=null),"The lowered blind left a hole for the sun")
 	view.shades_changed({})
 	blind.free()
 	check(is_equal_approx(window.light_energy,open),"Blind did not restore the window")
+	check(rays.blinds(view.lowered).vertices.is_empty(),"Raising the last blind left a stale blocker")
+	view.outdoor_light({"localTime":"08:00","weather":{"cloud":1.}})
+	check(view.weather.sunlight==Color.BLACK and window.light_energy>0.,"Clouds should preserve diffuse sky but hide the sun")
+	view.outdoor_light({"localTime":"08:00"})
+	var morning:=view.weather.sun
+	check(morning.x>.5 and sampler.collect_lights(view),"Missing sunrise direction")
+	view.outdoor_light({"localTime":"16:00"})
+	check(view.weather.sun.x<-.5 and sampler.collect_lights(view) and not sampler.collect_lights(view),"Sun direction did not follow the sky")
 	view.outdoor_light({"localTime":"01:00"})
+	check(view.weather.sunlight==Color.BLACK,"Sunlight at night")
 	check(view.ray_lights.size()==view.overhead.size() and env.ambient_light_energy<ambient,"Window spill after dark")
 	var night:=env.ambient_light_energy
 	var tile:Vector2i=view.overhead.front().get_meta("tile")
@@ -417,12 +556,34 @@ func check_brushes(b:Builder) -> void:
 	var prior:=d.plan.duplicate(true)
 	var cost:=d.costs
 	b.select("solid","painted-plaster","")
+	for i in 4:
+		point_at(b,start+Vector2(.46,-.39))
+		check(b.stroke=={"vertex":start},"Wall hover did not snap to a single intersection at camera angle %d"%i)
+		b.camera(KEY_Q)
+	mouse(b,start,true)
+	point_at(b,start+Vector2(.03,.02))
+	check(b.stroke=={"vertex":start},"Pressing the mouse previewed a panel before dragging")
+	mouse(b,start,false)
+	check(d.plan==prior and d.costs==cost,"A click without a drag built a stray wall")
+	mouse(b,start,true)
+	point_at(b,start+Vector2.RIGHT*2.)
+	check(b.stroke.a==start and b.stroke.b==start+Vector2.RIGHT*2.,"Wall drag skipped its starting intersection")
+	press(b,KEY_ESCAPE)
+	mouse(b,start+Vector2.RIGHT*2.,false)
+	check(d.plan==prior and b.anchor==Vector2.INF,"Escape committed a wall drag")
+	b.select("solid","painted-plaster","")
 	mouse(b,start,true)
 	mouse(b,start+Vector2.DOWN*2.,false)
 	check(d.plan.walls.size()==prior.walls.size()+2,"Vertical wall has a missing or extra end segment")
 	mouse(b,start,true,true)
+	point_at(b,start+Vector2.DOWN*2.,true)
+	check(b.stroke.get("removed",[]).size()==2 and b.erase_delta==cost-d.costs and b.erase_delta<0,"Ctrl did not highlight and credit both panels")
 	mouse(b,start+Vector2.DOWN*2.,false)
 	check(d.plan==prior and b.tool=="solid" and b.brush=="solid" and d.costs==cost,"Ctrl eraser lost the brush, price or endpoint on release")
+	mouse(b,Vector2(3.5,0),true,true)
+	check(b.issue!="" and not b.stroke.has("removed") and b.erase_delta==0,"Protected exterior offered a demolition credit")
+	mouse(b,Vector2(3.5,0),false)
+	check(d.plan==prior,"Ctrl removed an outside wall")
 	mouse(b,Vector2(4.,7.),true,true)
 	b._notification(NOTIFICATION_APPLICATION_FOCUS_OUT)
 	mouse(b,Vector2(6.,7.),false)
@@ -505,6 +666,73 @@ func check_ground_cover(b:Builder,min_y:int) -> void:
 		if DisplayServer.get_name()!="headless":check(at.is_equal_approx(cover.multimesh.get_instance_transform(i).origin),"Shrub upload mismatch")
 		var tile:=Vector2i(floori(at.x*2.),floori(at.z*2.))
 		check(tile.y>=min_y and tile!=b.draft.entry and not b.draft.stairwell.has_point(tile),"Shrub on finished floor, stairs or threshold")
+
+func has_slab(b:Builder,point:Vector2) -> bool:
+	var vertices:=b.view.floor_base().get_faces()
+	var p:=Vector3(point.x-b.view.map_size.x,0,point.y-b.view.map_size.y)*.5
+	for i in range(0,vertices.size(),3):
+		if Geometry3D.segment_intersects_triangle(p+Vector3.UP,p+Vector3.DOWN,vertices[i],vertices[i+1],vertices[i+2])!=null:return true
+	return false
+
+func move_stairs(b:Builder) -> void:
+	var d:=b.draft
+	var original:=d.stairwell
+	var at:=Vector2i(3,3)
+	var destination:=Vector2(at)+Vector2.ONE
+	var initial:=Rect2(d.steps).get_center()
+	b.catalog.switch("Build")
+	check(b.catalog.cards.has("stairs"),"A two-floor owner has no stair control")
+	b.catalog.cards.stairs.pressed.emit()
+	point_at(b,Vector2(0,0))
+	check(b.issue!="" and b.view.spiral.material_overlay==b.view.red,"Out-of-bounds stairs were not blocked")
+	point_at(b,destination)
+	check(not b.issue and b.view.spiral.material_overlay==b.view.green and d.stairwell==original,"Stair preview changed the saved geometry")
+	press(b,KEY_ESCAPE)
+	check(not d.dirty() and b.view.spiral.material_overlay==null and b.view.spiral.position==Vector3(initial.x,0,initial.y)*.5,"Cancelling left a moved staircase")
+	mouse(b,initial,true)
+	check(b.stair_grab,"Clicking the spiral did not pick up the stairs")
+	mouse(b,destination,false)
+	check(d.steps.position==at and d.landing==at+Vector2i(0,2) and d.costs==0,"Dragging the staircase did not move the landing")
+	var payload_after:Dictionary=d.payload().layout
+	check(payload_after.stairs.x==at.x and not payload_after.upperFloors[0].has("stairs"),"Two floors must share one saved stair descriptor")
+	for index in [1,0]:
+		b.change_level(index)
+		var collision:=d.collision()
+		check(b.view.stair_target.position==Vector3(at.x,0,at.y)*.5 and is_equal_approx(collision.boxes[0][0],at.x-.33),"Stair collision or hit volume did not move on floor "+str(index))
+		for lamp in b.view.overhead:check(not d.steps.has_point(lamp.get_meta("tile")),"A ceiling light was inside the stair opening")
+		check(d.all_access_issue()=="" and b.view.motion.position==Vector2(d.landing)+Vector2(.5,.5),"New landing is inaccessible on floor "+str(index))
+	b.change_level(1)
+	check(has_slab(b,initial) and not has_slab(b,destination),"The upstairs floor was not cut at the moved spiral")
+	b.catalog.cards.stairs.pressed.emit()
+	mouse(b,Vector2(6,5),true)
+	mouse(b,Vector2(6,5),false)
+	check(d.steps.position==Vector2i(5,4) and d.level==1,"Could not reposition the stairs from upstairs")
+	check(has_slab(b,destination) and not has_slab(b,Vector2(6,5)),"The old opening stayed in the upstairs slab after a second move")
+	press(b,KEY_Z,true)
+	check(d.steps.position==at and d.level==1,"Undo lost the shared stairs upstairs")
+	press(b,KEY_Z,true)
+	check(d.stairwell==original and d.level==0 and not d.dirty(),"Undo did not restore the original stair placement")
+	press(b,KEY_Y,true)
+	check(d.steps.position==at and b.view.stair_target.position.x==at.x*.5,"Redo left stale stairs in the same room")
+	press(b,KEY_Z,true)
+	b.change_level(1)
+	var lamp:=d.candidate("floor-lamp")
+	lamp.x=at.x
+	lamp.y=at.y+2
+	d.move(lamp)
+	b.change_level(0)
+	check(d.stair_issue(at).begins_with("Floor 2") and not d.move_stairs(at),"A hidden-floor furnishing did not block the landing")
+	press(b,KEY_Z,true)
+	b.change_level(0)
+	var newer:=d.state.duplicate(true)
+	newer.home.layout=payload_after
+	newer.version+=1
+	var prior:=d.state.duplicate(true)
+	prior.version=newer.version+1
+	b.receive_layout(newer)
+	check(d.steps.position==at and b.view.stair_target.position.x==at.x*.5,"Live room update did not move the staircase")
+	b.receive_layout(prior)
+	check(d.stairwell==original and not d.dirty(),"Synced stairs did not return to the original placement")
 
 func stairs(b:Builder) -> void:
 	var d:=b.draft
@@ -594,6 +822,11 @@ func half_tiles(b:Builder) -> void:
 	check(d.placed==1 and d.plan.objects[0].x==1. and d.plan.objects[0].y==1.,"Overhead rounding failed")
 	b.select("piece","counter-sink","")
 	press(b,KEY_R)
+	check(b.piece.rotation==0,"R still rotates home furniture")
+	b.controls.left.pressed.emit()
+	check(b.piece.rotation==270,"Left rotation button did not turn a piece")
+	b.controls.right.pressed.emit()
+	b.controls.right.pressed.emit()
 	mouse(b,Vector2(4.02,1.48),true)
 	mouse(b,Vector2(4.02,1.48),false)
 	check(d.placed==2 and d.plan.objects[1].x==3.5 and d.plan.objects[1].y==.5 and d.plan.objects[1].rotation==90,"Half tile rotation failed")
@@ -651,6 +884,7 @@ func run() -> void:
 		b.catalog.browse_by(1)
 	b.catalog.switch("Furniture")
 	check(not b.view.targets.is_empty() and not b.access,"Valid cottage failed room access")
+	check_remove(b)
 	drag_bed(b)
 	put(b,"wardrobe",Vector2i(6,0))
 	put(b,"nightstand",Vector2i(3,1))
@@ -734,6 +968,7 @@ func run() -> void:
 	root.add_child(b)
 	b.setup(self,fixture("plot"),true)
 	await process_frame
+	move_stairs(b)
 	b.catalog.switch("Build")
 	check(b.catalog.categories.Walls.visible and b.catalog.cards.has("lagoon-zellige"),"Missing wall palette")
 	b.catalog.cards["lagoon-zellige"].pressed.emit()
@@ -809,6 +1044,10 @@ func run() -> void:
 	mouse(b,Vector2(3,2),true)
 	mouse(b,Vector2(3,2),false)
 	check(b.draft.placed==1 and b.draft.plan.cells==b.draft.old_floors[0].cells,"Rental rug placement failed or changed the underlying finish")
+	var carpet:=b.draft.footprint(b.draft.plan.objects[0]).get_center()
+	mouse(b,carpet,true,true)
+	mouse(b,carpet,false)
+	check(not b.draft.dirty(),"Rental Ctrl removal should only cancel the unpaid rug")
 	b.free()
 	b=Offline.new()
 	root.add_child(b)

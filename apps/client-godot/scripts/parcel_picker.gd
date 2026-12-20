@@ -72,11 +72,11 @@ func setup(client,region:String,region_name:String,area:String,sizes:Array,model
 	for entry in sizes:
 		if mode=="family" and entry.shape!="single":continue
 		var title:="%s   ·   %.2f ac"%[entry.name,entry.acres]
-		var b:=button(card,Rect2(970+(i%2)*266,122+floori(i/2.)*63,254,54),title,load_shape.bind(entry.shape))
+		var b:=button(card,Rect2(970+(i%2)*266,105+floori(i/2.)*50,254,44),title,load_shape.bind(entry.shape))
 		choices[entry.shape]=b
-		b.tooltip_text="%d × %d m on the regional map"%[entry.widthM,entry.depthM]
+		b.tooltip_text="Three adjoining 56 m squares. The opposite corner stays separate." if entry.shape=="corner" else "%d × %d m on the regional map"%[entry.widthM,entry.depthM]
 		i+=1
-	status=UI.text(card,Rect2(970,248,527,50),"",17,SEA,690)
+	status=UI.text(card,Rect2(970,253,527,48),"",17,SEA,690)
 	status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	address=UI.text(card,Rect2(970,304,520,50),"",29,INK,850)
 	dimensions=UI.text(card,Rect2(970,356,520,38),"",19,SEA,730)
@@ -151,9 +151,12 @@ func draw_overlay() -> void:
 	var corner:=point(current)
 	var inside:=Vector2(int(corner.x)%2,int(corner.y)%2)
 	var span:=Vector2(data.size.across,data.size.back)
-	var rect:=Rect2((corner-inside*(span-Vector2.ONE))*unit,span*unit)
-	texture.draw_rect(rect,Color("ffb04a"))
-	texture.draw_rect(rect,INK,false,1.)
+	for x in int(span.x):
+		for y in int(span.y):
+			if data.size.shape=="corner" and x and y:continue
+			var rect:=Rect2((corner+(Vector2.ONE-inside*2.)*Vector2(x,y))*unit,unit)
+			texture.draw_rect(rect,Color("ffb04a"))
+			texture.draw_rect(rect,INK,false,1.)
 	var pin:=(corner+Vector2.ONE*.5)*unit
 	texture.draw_circle(pin,2.,INK)
 	texture.draw_circle(pin,16.,INK,false,3.,true)
@@ -197,7 +200,8 @@ func select(lot:int) -> void:
 	var p:=point(current)
 	var first:PackedStringArray=data.rowAddresses[int(p.y)].split(" ",true,1)
 	address.text=str(int(first[0])+int(p.x)*2)+" "+first[1]
-	dimensions.text="%d × %d m    ·    %.2f acres"%[data.size.widthM,data.size.depthM,data.size.acres]
+	var land:="3 adjoining 56 m squares" if data.size.shape=="corner" else "%d × %d m"%[data.size.widthM,data.size.depthM]
+	dimensions.text="%s    ·    %.2f acres"%[land,data.size.acres]
 	status.text="%d available addresses    ·    North is up"%data.vacant.size()
 	if mode=="family":
 		summary.text="Family home"

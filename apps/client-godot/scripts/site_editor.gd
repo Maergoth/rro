@@ -8,6 +8,7 @@ const GOLD=Color("ffc267")
 const RED=Color("ff8670")
 signal tool_changed(tool: String,id: String)
 signal view_changed(first_person:bool)
+signal holding_piece(active:bool)
 const LABELS={"clear":"Clear land","build":"First room","space":"Parking","tabletop":"Tabletop","outdoor":"Patio","indoor":"Furniture","east":"East wing","south":"South wing"}
 signal edit(action: String,payload: Dictionary)
 var iso:=Room.new()
@@ -158,6 +159,7 @@ func cancel() -> void:
 	ghost=null
 	choices=[]
 	target={}
+	if drag:holding_piece.emit(false)
 	drag={}
 	held={}
 	preview={}
@@ -537,6 +539,9 @@ func button_at(rect: Rect2,label: String,action: String,active:=false,locked:=fa
 	text_at(rect.get_center(),label,14,INK if active else Color("78918b") if locked else PALE,rect.size.x-4)
 	buttons.append({"rect":rect,"action":action,"locked":locked})
 
+func rotation_button(direction:int) -> Rect2:
+	return Rect2(size.x-(158 if direction<0 else 110),12,43,36)
+
 func draw_toolbar() -> void:
 	buttons=[]
 	var cx:=size.x*.5
@@ -555,8 +560,8 @@ func draw_toolbar() -> void:
 	if plan.get("area"):
 		text_at(Vector2(141,90),"%d sq ft   ·   Kitchen %d sq ft (%d%%)"%[plan.area.totalSqFt,plan.area.kitchenSqFt,plan.area.kitchenPercent],12,PALE,248)
 	button_at(Rect2(size.x-276,12,113,36),"Anchors","pins",snap_visible)
-	button_at(Rect2(size.x-158,12,43,36),"↶","left")
-	button_at(Rect2(size.x-110,12,43,36),"↷","right")
+	button_at(rotation_button(-1),"−90°" if drag else "↶","left",not drag.is_empty())
+	button_at(rotation_button(1),"+90°" if drag else "↷","right",not drag.is_empty())
 	button_at(Rect2(size.x-62,12,46,36),"Fit","reset")
 	var hint: String="Drag a mint edge to expand   ·   Click a bay to mark it"
 	if hover:
@@ -577,7 +582,7 @@ func draw_toolbar() -> void:
 		elif hover.slot=="space":label="Bay %d   ·   Click to choose a parking type"%(hover.ref+1)
 		elif hover.slot in ["east","south"]:label="Drag outward to expand    ·    A door is included"
 		hint=label
-	if drag:hint="Drop to place   ·   R turns   ·   Esc cancels" if ok else (reason if reason else "Blocked")+"   ·   R turns   ·   Esc cancels"
+	if drag:hint="Drop to place   ·   ±90° turns   ·   Esc cancels" if ok else (reason if reason else "Blocked")+"   ·   ±90° turns   ·   Esc cancels"
 	if brush:
 		if brush in ["east","south"]:hint="Drag outward and release to build    ·    Esc cancels"
 		elif brush=="floor":hint="Drag a rectangle of tiles    ·    Esc cancels"
@@ -843,6 +848,7 @@ func begin_drag(hit: Dictionary,by_mouse: bool) -> void:
 	cancel()
 	drag=hit.duplicate(true)
 	drag.rotation=int(drag.get("entry",{}).get("rotation",0))
+	holding_piece.emit(true)
 	drag.cost=0
 	dragging_mouse=by_mouse
 	if drag.slot=="outdoor":
@@ -979,7 +985,7 @@ func draw_first_person() -> void:
 	box(Rect2(center.x-span*.5,y-37.,span,75),Color("102c2bf5"),16,color)
 	text_at(Vector2(center.x,y-14.),hint,16,color,span-16.)
 	var help:="WASD   Move       Mouse   Look       V   Overhead view"
-	if drag:help="WASD   Move       Scroll / R   Rotate       Right click / Esc   Cancel"
+	if drag:help="WASD   Move       Wheel   Rotate       Right click / Esc   Cancel"
 	text_at(Vector2(center.x,y+14.),help,14,PALE,span-16.)
 	if choices:draw_ring()
 
@@ -998,8 +1004,6 @@ func first_person_input(event:InputEvent) -> bool:
 				if drag or choices:cancel()
 				elif walk.looking:walk.capture(false)
 				else:toggle_view()
-			KEY_R:
-				if drag:rotate_held(1)
 			_:return false
 		return true
 	if not iso.eye_view or not walk.looking:return false
@@ -1025,8 +1029,9 @@ func first_person_input(event:InputEvent) -> bool:
 	return true
 
 func rotate_held(step:int) -> void:
+	if not drag or pending or (blocked.is_valid() and blocked.call()):return
 	drag.rotation=posmod(int(drag.rotation)+90*step,360)
-	refresh_drag(pointer)
+	refresh_drag(size*.5 if iso.eye_view else pointer)
 
 func _draw() -> void:
 	if plan.is_empty() or not is_instance_valid(iso):return
@@ -1059,6 +1064,13 @@ func _draw() -> void:
 
 func _gui_input(event: InputEvent) -> void:
 	if plan.is_empty() or pending:return
+	if drag and not iso.eye_view and not catalog_drag and not dragging_mouse and event is InputEventMouse:
+		for step in [-1,1]:
+			if rotation_button(step).has_point(event.position):
+				if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT:
+					if event.pressed:rotate_held(step)
+					return
+				if event is InputEventMouseMotion:return
 	if event is InputEventMouse:pointer=event.position
 	if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_RIGHT and event.pressed:
 		cancel()
@@ -1156,9 +1168,6 @@ func _input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo:return
 	if event.keycode==KEY_ESCAPE and (choices or drag or held or brush):
 		cancel()
-		get_viewport().set_input_as_handled()
-	elif event.keycode==KEY_R and drag:
-		rotate_held(1)
 		get_viewport().set_input_as_handled()
 	elif event.keycode in [KEY_Q,KEY_E,KEY_HOME] and not choices and not stroke:
 		iso.key_input(event.keycode)

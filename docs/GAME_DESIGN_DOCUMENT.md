@@ -217,7 +217,7 @@ During service use the [realtime contract](ARCHITECTURE.md#realtime-contract). W
 
 ## 5. Next playable work
 
-Start with the [two-crew comparison in C04](design/CAMPAIGN.md#c04--build-the-next-campaign-decisions--build). Extend the district's current guest figures with a settlement comparison of target share, actual arrivals and time at capacity. Use the same recorded shift to compare time spent defending the camp with time spent away. Use the saved vehicle to travel manually, automatically or by skipping the trip. Enter the restaurant on arrival. Measure travel time separately from the dining visit.
+Start with the [two-crew comparison in C04](design/CAMPAIGN.md#c04--build-the-next-campaign-decisions--build). Extend the district's current guest figures with a settlement comparison of target share, actual arrivals and time at capacity. Use the same recorded shift to compare time spent defending the camp with time spent away. Use the saved vehicle to travel manually or automatically. Enter the restaurant on arrival. Measure travel time separately from the dining visit.
 
 The wash station already affects Cook and Chef scores. Follow [the flow study](design/RESTAURANT_FLOW.md) to carry one pictured order through the remaining stations and keep each ticket under player control.
 

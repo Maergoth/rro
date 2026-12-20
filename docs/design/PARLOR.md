@@ -11,6 +11,23 @@ The first player to use a cabinet hosts it. Other people nearby can open the sam
 * In High Tide, each player gets one ball and up to 90 seconds. The higher score wins. A tie returns each player's stake.
 * Both players must agree to a free rematch. Every paid match needs a new offer. **End match** returns the host to solo play. **Leave** or Escape closes the game.
 
+## High Tide pinball
+
+Solo play gives you three balls. Hold **Space**, **Down** or the **Launch** button to pull the spring. Release to shoot. The mint mark on the power gauge helps aim for the top lane. Pass down through its posts for 750 points once per launch. The first four seconds of a fresh ball are protected. If it drains during a save, you can relaunch that ball without spending another. The free relaunch starts without protection.
+
+| Flipper | Mouse | Keyboard |
+| --- | --- | --- |
+| Left | Left click | Left Shift, A or Left arrow |
+| Right | Right click | Right Shift, D or Right arrow |
+
+During play, either mouse button works anywhere on the cabinet. You can hold both flippers independently. Let a flipper return to rest before pressing it again to move the lit BAY letters one position in that direction.
+
+* **Light the bay.** Each buoy lights its letter and scores 300. Completing BAY scores 2,500 on that hit and raises the multiplier by one, up to 5×. The new multiplier applies to subsequent hits.
+* **Start a beacon run.** Knock down targets 1, 2 and 3 in any order for 500 each. A hit on either rail drops the matching number on both sides. You then have 12 seconds of play to hit the glowing buoy. If time runs out, the targets rise again.
+* **Collect the jackpot.** Aim for A first, then B, then Y, repeating that order. The jackpot adds 5,000 to the scoring hit and grows by 1,000 per win to a maximum of 8,000 before the multiplier. Each win also gives you at least three seconds of ball save.
+
+The buoys kick at different angles. The lower slingshots score 75 and aim upfield. If the ball bounces between them three times in a row, the last sling feeds it back to the flippers.
+
 ## Wagers
 
 Each player can put up $5, $25 or $100 in earned game cash. The world verifies both players' consent, funds and eligibility. Alternate characters on one wallet cannot bet against each other. The opening grant alone does not qualify. Each account can have one outstanding wager. Accepting debits both stakes in one transaction. Declining and unaffordable offers leave both balances alone.
@@ -29,13 +46,16 @@ Solo play without observers uses a one-second heartbeat. Only players who open t
 
 ## Headless verification
 
-After compiling the server, run the following from the repository root. Set `GODOT` to the Godot 4.4 console executable if it is outside PATH. Each integration run uses an in-memory database and an ephemeral loopback port.
+After compiling the server, run the following from the repository root. If Godot 4.4 is outside PATH, use the console executable's path in place of `godot` and set `GODOT` to that path for the Node integration checks. Each integration run uses an in-memory database and an ephemeral loopback port.
 
 ```
-node --test tests/parlor.test.mjs
+godot --headless --audio-driver Dummy --path apps/client-godot --script ../../tools/three/check-parlor-pinball.gd
+node --test tests/parlor.test.mjs tests/pinball.test.mjs
 node tools/three/check-parlor.mjs
 node tools/three/check-parlor.mjs --online
 node tools/three/check-parlor.mjs --restaurant
 ```
 
 The online fixture runs two independently authenticated clients in one headless scene tree. It exercises actual UI presses, a complete rack, rematch votes, darts handoffs, leaving and rejoining. The server tests separately cover out-of-turn submissions, stale leases, revoked access, expiry, competing observers and cabinet failure.
+
+The pinball checks exercise all 182 launch strengths, the former repeating slingshot path, independent flippers, focus loss, spectator updates and timed jackpots. To compare client prediction against server results every 40 physics steps, set `RRO_PINBALL_TRACES` to the same absolute, writable JSON file for the Godot and Node checks. The Godot check writes the file and the Node test reads it.

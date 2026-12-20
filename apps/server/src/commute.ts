@@ -1,8 +1,9 @@
 import {transaction} from "./database.js";
-import {areaAt,businessLots,carShop,chunkSize,dealerLots,depth,location,occupiedHomes,parcelLots,seed,streetAddress,width} from "./district-lots.js";
+import {areaAt,businessLots,carShop,chunkSize,dealerSites,depth,fishingPier,fishingSites,location,occupiedHomes,parcelLots,seed,streetAddress,width} from "./district-lots.js";
 import {accessibleHomes,leaveHome} from "./home-visits.js";
 import {nearbyFrontages} from "./home-snapshot.js";
 import {modelFacade} from "./exterior.js";
+import {treasureMap} from "./fishing.js";
 import {regionalTime} from "./regional-time.js";
 import {restaurantWeather} from "./restaurant-weather.js";
 import {seatingNow} from "./shift-prep.js";
@@ -116,8 +117,9 @@ export function commute(db:Database,id:string,body:Request,now=Date.now()){
     const [h,m]=regionalTime(region,now).localTime.split(":").map(Number);
     const hour=h!+m!/60,night=hour<6||hour>=18;
     const lots=businessLots(region,Number(city.capacity));
-    const dealer=dealerLots(db,region,Number(city.capacity));
-    const occupied=new Set(dealer);
+    const dealers=dealerSites(db,region,Number(city.capacity));
+    const piers=fishingSites(db,region,Number(city.capacity));
+    const occupied=new Set([...dealers,...piers].flatMap(first=>parcelLots(first,"block")));
     if(body.action==="chunks"){
       const center={x:streamCoordinate(body.x,width),z:streamCoordinate(body.z,depth)};
       for(const row of db.prepare("SELECT cell FROM district_sites WHERE region_id=?").all(region))
@@ -151,7 +153,8 @@ export function commute(db:Database,id:string,body:Request,now=Date.now()){
         roleId:b.role_id??"",isNpc:!!b.is_npc,shiftId:b.shift_id??"",serving};
     });
     const invited=new Map(accessibleHomes(db,id,now).map(v=>[v.ownerId,v.ownerName]));
-    const homes=db.prepare(`SELECT s.character_id,s.site_id,s.lot,s.area,h.listing_id,f.design,p.shape,
+    const homes=db.prepare(`SELECT s.character_id,s.site_id,s.lot,s.area,h.listing_id,
+      json_remove(f.design,'$.cells','$.objects') AS design,p.shape,
       CASE WHEN h.listing_id IN ('townhouse','estate','gallery','manor','plot') THEN json_array_length(h.layout_json,'$.upperFloors') END AS upper
       FROM residential_sites s JOIN player_housing h ON s.character_id=h.character_id
       LEFT JOIN residential_parcels p ON p.site_id=s.site_id
@@ -165,10 +168,12 @@ export function commute(db:Database,id:string,body:Request,now=Date.now()){
           ...location(lot),address:streetAddress(lot),area:row.area,style:seed(String(row.listing_id))%10,stories:1+Number(row.upper??0),
           lit:night,mine,accessible:mine||!!friend,ownerId:mine||friend?owner:"",exterior:row.design?JSON.parse(String(row.design)):modelFacade(row.listing_id)??{}};
       });
-    const places=[...homes,...shops,...(dealer.length?[carShop(dealer[0]!)]:[])];
+    const places=[...homes,...shops,...dealers.map(carShop),...piers.map(fishingPier)];
     // Keys and invitations can change during a drive. A light refresh returns
     // the GPS places alone, without scenery, frontages or leaving a home.
-    if(body.action==="places")return {regionId:region,places};
+    const chart=treasureMap(db,id,region,now);
+    const gps={places,...(chart?{treasureMap:chart}:{})};
+    if(body.action==="places")return {regionId:region,...gps};
     const target=places.find(p=>p.id===body.destinationId);
     if(body.destinationId&&!target?.accessible)throw new ApiError(409,"That address is no longer available.");
     const parked=parking(db,id,sku,region);
@@ -189,6 +194,6 @@ export function commute(db:Database,id:string,body:Request,now=Date.now()){
         .run(id,region,origin.id);
     }
     return {regionId:region,regionName:city.name,width,depth,hour,weather:restaurantWeather(region,now),vehicle:sku,origin,destination:target??{},
-      parking:parked??{},...(resume?{resume}:{}),places,inCrew:!!crew,chunks:scenery(db,region,origin,occupied,night),frontages:nearbyFrontages(db,region,id,now,origin)};
+      parking:parked??{},...(resume?{resume}:{}),...gps,inCrew:!!crew,chunks:scenery(db,region,origin,occupied,night),frontages:nearbyFrontages(db,region,id,now,origin)};
   });
 }

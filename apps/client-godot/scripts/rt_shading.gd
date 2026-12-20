@@ -12,6 +12,9 @@ layout(std430,set=0,binding=4) readonly buffer Params {
 	mat4 inv_proj;
 	mat4 camera_world;
 	vec4 settings; // feature bits, lamp count, ambient energy, planar mirror active
+	vec4 sun;
+	vec4 sunlight;
+	vec4 room_max;
 	vec4 lights[]; // centre, range / linear colour times energy, cone cosine / axis, half attenuation
 } params;
 layout(std430,set=0,binding=5) readonly buffer Paint { vec4 colors[]; } paint;
@@ -74,6 +77,14 @@ vec4 trace(vec3 start,vec3 direction,float limit,uint layers,out float distance_
 	return paint.colors[face];
 }
 
+bool occluded(vec3 start,vec3 direction,float reach,uint layers) {
+	rayQueryEXT q;
+	rayQueryInitializeEXT(q,scene,gl_RayFlagsOpaqueEXT|gl_RayFlagsTerminateOnFirstHitEXT,
+		layers,start,.005,direction,reach);
+	while(rayQueryProceedEXT(q)) {}
+	return rayQueryGetIntersectionTypeEXT(q,true)!=gl_RayQueryCommittedIntersectionNoneEXT;
+}
+
 bool blocked(vec3 start,int index,uint layers) {
 	vec3 to_lamp=params.lights[3*index].xyz-start;
 	float dist=length(to_lamp);
@@ -81,11 +92,24 @@ bool blocked(vec3 start,int index,uint layers) {
 	// in the simplified geometry would block all of its indirect light.
 	float stop=params.lights[3*index+1].a<0.?.29:.075;
 	if(dist<stop+.02) return false;
-	rayQueryEXT q;
-	rayQueryInitializeEXT(q,scene,gl_RayFlagsOpaqueEXT|gl_RayFlagsTerminateOnFirstHitEXT,
-		layers,start,.005,to_lamp/dist,dist-stop);
-	while(rayQueryProceedEXT(q)) {}
-	return rayQueryGetIntersectionTypeEXT(q,true)!=gl_RayQueryCommittedIntersectionNoneEXT;
+	return occluded(start,to_lamp/dist,dist-stop,layers);
+}
+
+// Trace toward the sun only where that ray can reach an exterior wall
+// below the ceiling. The actual jambs, mullions, blinds and room geometry
+// determine visibility, independently of the camera or shadow-map budget.
+vec3 sun_at(vec3 start,vec3 normal) {
+	vec3 dir=params.sun.xyz;
+	float falloff=dot(normal,dir);
+	if(params.sunlight.r<=0. || falloff<=0. || (int(params.settings.x)&LIGHTING)==0) return vec3(0.);
+	vec3 extent=params.room_max.xyz;
+	if(any(lessThan(start,vec3(0.))) || any(greaterThan(start,extent))) return vec3(0.);
+	vec2 edge=mix(start.xz,extent.xz-start.xz,greaterThanEqual(dir.xz,vec2(0.)));
+	vec2 travel=edge/max(abs(dir.xz),vec2(.000001));
+	float wall=min(travel.x,travel.y);
+	if(start.y+wall*dir.y>=extent.y) return vec3(0.);
+	if(occluded(start,dir,wall+.12,ROOM)) return vec3(0.);
+	return params.sunlight.rgb*falloff;
 }
 
 float intensity(vec3 c) { return dot(c,vec3(.2126,.7152,.0722)); }
@@ -129,7 +153,9 @@ vec3 radiance(vec4 surface,vec3 p,vec3 outgoing,float distance_to_hit,uint layer
 			if(level>best) { best=level; direct=candidate; source=i; }
 		}
 	}
-	if(source>=0 && blocked(p+outgoing*BIAS,source,layers)) direct=vec3(0.);
+	vec3 origin=p+outgoing*BIAS;
+	if(source>=0 && blocked(origin,source,layers)) direct=vec3(0.);
+	direct+=sun_at(origin,n);
 	return surface.rgb*(params.settings.z+.68*direct);
 }
 
@@ -231,6 +257,7 @@ void main() {
 	vec4 base=imageLoad(frame,pixel);
 	int kind=(features&REFLECTIONS)!=0?material(p,n,rough):0;
 	vec3 result=base.rgb;
+	vec3 sunlight=vec3(0.);
 	if(kind!=MIRROR && kind!=BULB) {
 		// A single ray cannot integrate a broad diffuse lobe. On curved
 		// matte paint it projects every edge of a nearby counter onto skin.
@@ -241,13 +268,20 @@ void main() {
 		// the room's diffuse lighting, even with reflections switched off.
 		float diffuse=(1.-smoothstep(.92,.995,rough))*
 			(1.-smoothstep(.46,.69,rough)*(1.-smoothstep(.20,.66,abs(n.y))));
-		if((features&LIGHTING)!=0 && diffuse>.001)
-			result+=diffuse*bounce(p,n,base.rgb);
+		if((features&LIGHTING)!=0) {
+			if(diffuse>.001) result+=diffuse*bounce(p,n,base.rgb);
+			// Recover the material hue even where the indoor lamps are off.
+			vec3 pigment=base.rgb*inversesqrt(max(.006,intensity(base.rgb)));
+			sunlight=min(pigment,vec3(.8))*sun_at(p+n*.006,n);
+		}
 	}
 	if(kind>0 && kind<=MIRROR) result=reflection(p,n,eye,rough,kind,result);
 	// The ink pass has already drawn its near-black strokes. Avoid
 	// replacing an outline with the reflection of a bright wall.
 	float coverage=smoothstep(.009,.028,intensity(base.rgb));
-	imageStore(frame,pixel,vec4(mix(base.rgb,result,coverage),base.a));
+	// Shadowed wood at the threshold is much darker than a glossy
+	// highlight. Suppress ink separately so it can still receive sunlight.
+	vec3 lit=mix(base.rgb,result,coverage)+sunlight*smoothstep(.0013,.004,intensity(base.rgb));
+	imageStore(frame,pixel,vec4(lit,base.a));
 }
 """
