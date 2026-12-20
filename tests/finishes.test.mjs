@@ -7,8 +7,25 @@ import {createDatabase} from "../dist/server/database.js";
 import {floorFinishes,wallFinishes,homeSurfaces,homeWallStyles} from "../dist/server/finishes.js";
 import {homePlan,prepareHome} from "../dist/server/home-layout.js";
 import {foundRestaurant,getLayout,paintFloor,upsertWall} from "../dist/server/layout-service.js";
+import {building} from "../tools/art/building.mjs";
 
 const reg=loadContent();
+test("window bays carry adjoining base mouldings and lower panels through to the sill",()=>{
+  function boxes(wall,kind){
+    const pieces=[];
+    building({wall,kind,box:(...dimensions)=>pieces.push(dimensions),rod:()=>{}});
+    return pieces;
+  }
+  for(const {id} of JSON.parse(readFileSync("packages/game-data/core/construction.json","utf8")).wallStyles){
+    const solid=boxes(id,"solid"),bay=boxes(id,"window");
+    // Include both faces, the recessed fields and the trim above the skirting.
+    const height=["painted-plaster","oak-panel"].includes(id)?1.43:.18;
+    const bands=solid.filter(([,,z,,,h])=>z+h/2<=height);
+    assert.ok(bands.length>=2,id);
+    for(const band of bands)assert.ok(bay.some(b=>b.every((v,i)=>v===band[i])),id+" missing "+band);
+  }
+});
+
 test("every generated wall and floor swatch matches the server catalog and its space type",()=>{
   const gd=readFileSync("apps/client-godot/scripts/finish_catalog.gd","utf8");
   function dictionary(name){

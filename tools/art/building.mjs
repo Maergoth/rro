@@ -52,15 +52,37 @@ export function building(s) {
     }
   }
 
+  // The window interrupts the upper field only. Keep both faces of the
+  // lower panel, chair rail and base moulding aligned with the next bay.
+  function plasterPanel() {
+    bar(.725, 1.138, .135, skirt);
+    skins(0, .717, .826, .864, "#34554d");
+    skins(0, .717, .769, .802, "#709783", .077, .013);
+    bar(1.329, .131, .179, frame);
+    bar(1.387, .036, .18, edge);
+  }
+  function oakPanel(z, h) {
+    skins(0, z, .834, h, frame);
+    skins(0, z, .768, h - .078, "oak", .074, .014);
+    skins(0, z, .656, h - .197, "#985d35", .081, .011);
+  }
+  function oakRail() {
+    bar(1.363, .115, .175, frame);
+    bar(1.413, .029, .18, edge);
+  }
+  function plinth() {
+    bar(.082, .164, .17, skirt);
+    bar(.159, .032, .176, frame);
+  }
+  function steelKick() {
+    bar(.335, .323, .144, "#77838e");
+    bar(.559, .057, .164, edge);
+  }
   function solidFace() {
     if (oak) {
-      for (const [z, h] of [[.72, .985], [2.73, 2.483]]) {
-        skins(0, z, .834, h, frame);
-        skins(0, z, .768, h - .078, "oak", .074, .014);
-        skins(0, z, .656, h - .197, "#985d35", .081, .011);
-      }
-      bar(1.363, .115, .175, frame);
-      bar(1.413, .029, .18, edge);
+      oakPanel(.72, .985);
+      oakPanel(2.73, 2.483);
+      oakRail();
     } else if (glass) {
       // Opaque teal glazing with reflected ceiling strips and a frost band.
       for (const a of signs) {
@@ -81,8 +103,7 @@ export function building(s) {
           rod(a * .381, -.08, z, a * .381, .08, z, .03, "iron");
         }
       }
-      bar(.335, .323, .144, "#77838e");
-      bar(.559, .057, .164, edge);
+      steelKick();
       bar(1.653, .147, .174, frame);
       bar(1.673, .04, .177, edge);
       for (let i = 0; i < 5; i++) {
@@ -90,15 +111,10 @@ export function building(s) {
         skins(0, 3.167 + i * .116, .711, .032, edge, .079);
       }
     } else if (!brick && !tiled) {
-      bar(.725, 1.138, .135, skirt);
-      skins(0, .717, .826, .864, "#34554d");
-      skins(0, .717, .769, .802, "#709783", .077, .013);
-      bar(1.329, .131, .179, frame);
-      bar(1.387, .036, .18, edge);
+      plasterPanel();
       bar(3.925, .071, .16, edge);
     }
-    bar(.082, .164, .17, skirt);
-    bar(.159, .032, .176, frame);
+    plinth();
   }
 
   function pillars(h) {
@@ -157,14 +173,21 @@ export function building(s) {
   function windowBay() {
     const sill = 1.512, z = (lintel + sill) / 2;
     bar(sill / 2, sill, .12, fill);
-    bar(.081, .162, .168, skirt);
-    if (oak || steel || glass) {
+    plinth();
+    if (oak) {
+      oakPanel(.72, .985);
+      oakRail();
+    } else if (steel) {
+      steelKick();
+      for (const a of signs) {
+        skins(a * .465, .77, .022, 1.31, frame);
+        for (const level of [.226, 1.296]) rod(a * .381, -.08, level, a * .381, .08, level, .03, "iron");
+      }
+    } else if (glass) {
       skins(0, .777, .867, 1.014, frame);
       skins(0, .777, .773, .932, fill, .074, .012);
     } else if (!brick && !tiled) {
-      bar(.721, 1.156, .137, skirt);
-      skins(0, .721, .771, .819, "#709783", .073);
-      bar(1.338, .122, .162, frame);
+      plasterPanel();
     }
     // Open pane centers keep the view through the wall. The sill and
     // lower wall remain visible to indicate that the cell edge blocks paths.
