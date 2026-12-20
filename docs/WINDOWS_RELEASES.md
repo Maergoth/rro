@@ -2,14 +2,16 @@
 
 ## Windows playtest channel
 
-The [December 20 playtest](https://github.com/Maergoth/rro/releases/tag/playtest-50592022433-1) was published from `master` at [b825853](https://github.com/Maergoth/rro/commit/b8258538d66def92b3b265ed01026ce68c5f59a6). Both Windows packages passed the extracted-package checks. Publication tells us the files are available. Check the host separately to see which build is running.
+The following links use the reusable [Build 21.1 launchers](https://github.com/Maergoth/rro/releases/tag/playtest-50657744802-1). They update themselves from the newest complete Windows release on GitHub. Check the host separately to see which build is running.
 
 | Who | First download | Getting an update |
 | --- | --- | --- |
-| Player | [RRO-Client.exe](https://github.com/Maergoth/rro/releases/download/playtest-50592022433-1/RRO-Client.exe) | Close the game, reopen the launcher and select **Play**. |
-| Host | [RRO-Server.exe](https://github.com/Maergoth/rro/releases/download/playtest-50592022433-1/RRO-Server.exe) | Use **Restart** in the [server panel](SERVER_README.md) for a countdown and package update. Reopen the launcher to refresh the panel itself. |
+| Player | [RRO-Client.exe](https://github.com/Maergoth/rro/releases/download/playtest-50657744802-1/RRO-Client.exe) | Close the game and reopen the launcher. Saved installations start automatically by default. |
+| Host | [RRO-Server.exe](https://github.com/Maergoth/rro/releases/download/playtest-50657744802-1/RRO-Server.exe) | Use **Restart** in the [server panel](SERVER_README.md) for a countdown and package update. Reopen the launcher to refresh the panel itself. |
 
 Each EXE is a reusable downloader. On a new client choose an installation folder, optionally select **Create desktop shortcut**, then **Install & play**. The client adds a Start menu shortcut and saves the folder in `%LOCALAPPDATA%\RushRevenue\ClientLauncher\install-path.txt`. The default install is `%LOCALAPPDATA%\RushRevenue\Client`.
+
+To manage a saved client, open **Rush & Revenue Online Settings** from Start, hold **Shift** while opening the launcher, or run `RRO-Client.exe --settings`. Clear **Launch automatically on open** to wait for **Play** on future launches. Choose **Full file scan** to check the installed files against the latest release, repair damage and stay in the launcher. This requires a connection to GitHub. It also verifies the shared NVIDIA copies if present.
 
 ### Comparing versions
 
@@ -33,17 +35,19 @@ In GitHub Actions select **Publish Windows playtest → Run workflow** and expli
 
 ### Update and recovery
 
-The [native shell](../tools/three/ClientLauncher.cs) checks for a newer shell when opened. The [bootstrap](../tools/three/share-bootstrap.ps1) checks startup code, then the [updater](../tools/three/share-update.ps1) selects the newest published pair with both ZIP digests. It verifies the downloaded package against the GitHub digest before extraction. Offline checks can fall back to cached code and an installed build. Players still need a reachable world to log in.
+The [native shell](../tools/three/ClientLauncher.cs) checks GitHub when opened. The [bootstrap](../tools/three/share-bootstrap.ps1) and [updater](../tools/three/share-update.ps1) can reuse that release information once within 60 seconds. Subsequent launches and server restarts check again. Offline launches can use cached code and an installed build. Players still need a reachable world to log in.
 
-`current.txt` identifies a marked installation under the selected root. The new client must reach the title menu or the server must publish the matching process ID before cleanup. If startup exits before confirmation, the updater restores the previous valid pointer when available. A later successful launch retries eligible folders. Small launcher caches are separate from game builds.
+`current.txt` identifies the installed build by asset ID and a digest prefix. If the version matches, the launcher checks the installation marker and required startup files. Changes to other files on disk are detected during **Full file scan**.
 
-A first installation downloads the ZIP. On an update, the launcher verifies the new compressed file index against GitHub and checks its target ZIP digest. It copies unchanged files into staging, checks their hashes, then downloads the missing or changed files using byte ranges from the ZIP. Nearby entries can share one request. The index describes the complete target, so players can skip builds. The launcher can also update installations that predate the index. Releases without an index use their full ZIP.
+A first install downloads the ZIP and verifies its SHA-256 digest before extraction. For an indexed update the launcher checks each compressed file index against its GitHub digest and ZIP identity. It compares the installed and target releases in memory, even across skipped builds. Only new or changed files need downloads. Nearby ZIP ranges can share a request. The updater verifies each downloaded file, refreshes affected NVIDIA copies and removes retired package files. Unchanged files stay in place. If the prior index is unavailable in the release list, the launcher can scan and stage a separate copy. A target release without an index requires a full ZIP.
 
-Leave space for a second extracted copy during an update. A transfer or verification failure keeps the working copy. After successful startup the launcher retires recognized old packages and abandoned staging folders, preserving world data, archived server logs, locked files and unrecognized content. The launcher also prunes superseded, hash-verified startup scripts and shell downloads.
+The updater stages the patch before modifying the installation. A recovery journal and backups of replaced or retired files allow rollback on failure or interruption. Startup confirms the patch when the client reaches the title menu or the server publishes the matching process ID. A manual repair confirms after verification. The launcher then removes the temporary backups. An interrupted patch rolls back on the next launch. Keep extra space for a second copy if upgrading a legacy build.
 
-**Change after b825853.** The December 20 release skipped any old build containing `logs/server.log`. The revised updater moves that directory to `log-history/<old build>` before retirement, including rotated performance reports. A repeat visit to the same build gets a distinct archive. A failed move keeps the old build in place. Keep private world backups separately.
+In-place patches preserve the server's log directory. When retiring a separate build, the updater archives logs and rotated performance reports in `log-history/<old build>`. A repeat visit to the same build gets a distinct archive. A failed move keeps the old build in place. Keep private world backups separately.
 
-The updated installer extracts each download to a fresh directory and lists the packaged paths in `installed.ok` before renaming it into place. Cleanup skips running packages, linked directories, settings, saves and unfamiliar files at any depth. For older empty markers it checks nested paths and file types against the active package. If a temporary file lock interferes, the updater retries three times and repeats the safety checks on every attempt. A persistent lock or unrecognized file can leave a build in place. The updater never merges an unmarked folder into an installation.
+The installer records packaged paths in `installed.ok`. Cleanup skips running packages, linked directories, settings, saves and unfamiliar files at any depth. For older empty markers it checks nested paths and file types against the active package. A persistent lock or unrecognized file can leave a build in place. The updater never merges an unmarked folder into an installation.
+
+Run `node --test tests/update-delta.test.mjs tests/launcher-release-handoff.test.mjs tests/windows-client-launcher.test.mjs` on Windows to exercise indexed updates, rollback, repair, release lookup reuse and client controls in temporary profiles.
 
 Run `node --test tests/update-retention*.test.mjs` on Windows after building the server. The [folder tests](../tests/update-retention.test.mjs) cover client and server protections. The [loopback test](../tests/update-retention-server.test.mjs) installs a disposable server, creates a character, stops cleanly, forces a startup failure and verifies the next update preserves the account, world and logs.
 

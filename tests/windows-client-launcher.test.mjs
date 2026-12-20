@@ -1,0 +1,223 @@
+import assert from "node:assert/strict";
+import {spawnSync} from "node:child_process";
+import {existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join, resolve} from "node:path";
+import {test} from "node:test";
+
+test("Windows client launch, settings, full scan and retry", {skip: process.platform !== "win32"}, t => {
+  const root = mkdtempSync(join(tmpdir(), "rro launcher "));
+  t.after(() => rmSync(root, {recursive: true, force: true, maxRetries: 3}));
+  const compiler = join(process.env.WINDIR, "Microsoft.NET", "Framework64", "v4.0.30319", "csc.exe");
+  const launcher = readFileSync("tools/three/ClientLauncher.cs", "utf8");
+  // Compile the real controls with a local shell check, disposable special folders
+  // and a child that records its mode. Never show a window or start a game.
+  const imports = launcher.slice(0, launcher.indexOf("namespace RushRevenueLauncher"));
+  const controls = launcher.slice(launcher.indexOf("    sealed class VersionLabel"));
+  const fixture = join(root, "Fixture.cs"), exe = join(root, "Fixture.exe");
+  writeFileSync(fixture, imports + "namespace RushRevenueLauncher {\n" + harness + controls);
+  const env = {...process.env, APPDATA: root, LOCALAPPDATA: root};
+  delete env.RRO_FULL_SCAN;
+  const options = {cwd: root, env, windowsHide: true, timeout: 20000, encoding: "utf8"};
+  const compile = spawnSync(compiler, ["/nologo", "/langversion:5", "/platform:x64", "/target:winexe",
+    "/reference:System.Windows.Forms.dll", "/reference:System.Drawing.dll", "/reference:System.Web.Extensions.dll",
+    "/reference:Microsoft.CSharp.dll", "/out:" + exe, fixture, resolve("tools/three/PackageCredits.cs")], options);
+  assert.equal(compile.status, 0, compile.error?.message || compile.stdout + compile.stderr);
+  const run = spawnSync(exe, ["--harness"], options);
+  const error = join(root, "failure.txt");
+  assert.equal(run.status, 0, existsSync(error) ? readFileSync(error, "utf8") : run.error?.message);
+});
+
+const harness = String.raw`
+    static class Environment
+    {
+        public enum SpecialFolder { Programs, DesktopDirectory }
+        public static string NewLine = System.Environment.NewLine;
+        public static string GetFolderPath(SpecialFolder folder) {
+            return Directory.CreateDirectory(folder.ToString()).FullName;
+        }
+    }
+
+    static class ShellUpdate
+    {
+        public static string Update;
+        public static System.Threading.ManualResetEventSlim Resume = new System.Threading.ManualResetEventSlim(true);
+        public static string FindNewShell() { Resume.Wait(5000); return Update; }
+    }
+
+    static class Program
+    {
+        public const string ReleaseVersion = "0.2.0+build.1.1", Kind = "Client";
+        public static readonly string AppDirectory = Directory.CreateDirectory("settings").FullName;
+        public static readonly string DefaultGameDirectory = Path.GetFullPath("Game path");
+        public static string Resource(string file) { return "{\"tag\":\"playtest-1-1\"}"; }
+        public static string Hash(byte[] bytes) { return Convert.ToBase64String(bytes); }
+        public static ProcessStartInfo StartupProcess(string destination) {
+            Check(destination == DefaultGameDirectory, "Updater received the wrong installation folder.");
+            return new ProcessStartInfo(Application.ExecutablePath, "--updater") {
+                UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true
+            };
+        }
+
+        static void Check(bool test, string message) {
+            if (!test) throw new Exception(message);
+        }
+        static void Wait(Func<bool> done, string message) {
+            var timer = Stopwatch.StartNew();
+            while (!done()) {
+                Check(timer.ElapsedMilliseconds < 5000, message);
+                Application.DoEvents();
+                System.Threading.Thread.Sleep(10);
+            }
+        }
+        static void Raise(Control control, string name) {
+            control.GetType().GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic).Invoke(control, new object[] { EventArgs.Empty });
+        }
+        static LauncherForm Open(bool settings = false) {
+            var form = new LauncherForm(false, settings);
+            var handle = form.Handle;
+            Check(!Button(form, "Play").Enabled, "Play must wait for the shell check.");
+            Raise(form, "OnShown");
+            return form;
+        }
+        static Button Button(Form form, string name) {
+            return form.Controls.OfType<Button>().Single(b => b.Text.EndsWith(name, StringComparison.OrdinalIgnoreCase));
+        }
+        static bool Status(Form form, string message) {
+            return form.Controls.OfType<Label>().Any(c => c.Text.Contains(message));
+        }
+        static void Ready(Form form) {
+            Wait(() => Button(form, "play").Enabled, "Launcher did not become ready.");
+        }
+
+        static void Exercise() {
+            var saved = Path.Combine(AppDirectory, "install-path.txt");
+            var build = Path.Combine(DefaultGameDirectory, "build-1-1234567890abcdef");
+            var menu = @"Programs\Rush & Revenue Online Settings.lnk";
+            var desktop = @"DesktopDirectory\Rush & Revenue Online.lnk";
+            var play = @"Programs\Rush & Revenue Online.lnk";
+            var shell = Path.Combine(DefaultGameDirectory, "RRO-Launcher.exe");
+            using (var first = Open()) {
+                Ready(first);
+                Check(Button(first, "play").Text == "Install & play" && !Button(first, "scan").Enabled, "First run must offer installation.");
+                Check(!File.Exists(saved) && !File.Exists("actions"), "First run silently launched.");
+                Raise(Button(first, "play"), "OnClick");
+                Ready(first);
+                Check(File.ReadAllText(saved) == DefaultGameDirectory && File.Exists(play) && File.Exists(desktop), "Manual install did not save the path or shortcuts.");
+            }
+            Directory.CreateDirectory(Path.Combine(build, "game"));
+            File.WriteAllText(Path.Combine(DefaultGameDirectory, "current.txt"), Path.GetFileName(build));
+            File.WriteAllText(Path.Combine(build, "installed.ok"), "ok");
+            File.WriteAllText(Path.Combine(build, "godot.exe"), "");
+            File.WriteAllText(Path.Combine(build, "THIRD_PARTY_NOTICES.md"), "test");
+            using (var damaged = Open()) {
+                Ready(damaged);
+                Check(Button(damaged, "scan").Enabled && File.ReadAllText("actions") == "P", "Interrupted install must wait for repair.");
+            }
+            File.WriteAllText(Path.Combine(build, @"game\project.godot"), "");
+            File.Delete(saved);
+            using (var noSavedPath = Open()) {
+                Ready(noSavedPath);
+                Check(File.ReadAllText("actions") == "P", "A default folder without a saved choice must wait for Play.");
+            }
+            File.WriteAllText(saved, DefaultGameDirectory);
+            File.Delete(menu);
+            File.WriteAllText(shell, "old");
+            var unchanged = new DateTime(2015, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+            foreach (string path in new[] { desktop, play, saved }) File.SetLastWriteTimeUtc(path, unchanged);
+            using (var auto = Open()) {
+                Wait(() => auto.IsDisposed, "A successful automatic session should close.");
+                Check(File.ReadAllText("actions") == "PP", "Auto launch did not enter play mode.");
+            }
+            Check(File.Exists(menu) && File.ReadAllBytes(shell).SequenceEqual(File.ReadAllBytes(Application.ExecutablePath)), "Existing installation did not gain the updated launcher.");
+            dynamic wsh = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+            dynamic link = wsh.CreateShortcut(Path.GetFullPath(menu));
+            Check(link.Arguments == "--settings" && link.TargetPath == shell, "Settings shortcut must open the stable launcher in settings mode.");
+            File.SetLastWriteTimeUtc(menu, unchanged);
+            using (var options = Open(true)) {
+                Ready(options);
+                Check(Button(options, "Credits").Enabled && File.ReadAllText("actions") == "PP", "Settings should not launch the game.");
+                foreach (string path in new[] { desktop, play, saved, menu })
+                    Check(File.GetLastWriteTimeUtc(path) == unchanged, "Automatic start rewrote " + path);
+                var toggle = options.Controls.OfType<CheckBox>().Single(c => c.Text.Contains("automatically"));
+                Raise(toggle, "OnClick");
+                File.WriteAllText("hold", "");
+                Raise(Button(options, "scan"), "OnClick");
+                Wait(() => Status(options, "Repairing"), "Scan progress was not displayed.");
+                Check(!Button(options, "play").Enabled && !toggle.Enabled, "Scan allowed conflicting edits.");
+                options.Close();
+                Check(!options.IsDisposed, "Closing interrupted a scan.");
+                File.Delete("hold");
+                Ready(options);
+                Check(Status(options, "scan complete") && File.ReadAllText("actions") == "PPS", "A scan must stay in the launcher without starting a game.");
+            }
+            using (var optedOut = Open()) {
+                Ready(optedOut);
+                Check(File.ReadAllText("actions") == "PPS", "The auto launch opt-out was lost.");
+                File.WriteAllText("fail", "");
+                Raise(Button(optedOut, "scan"), "OnClick");
+                Ready(optedOut);
+                Check(Status(optedOut, "scan failed. Check game & index.") && !Status(optedOut, "CLIXML"), "Show a useful error before retry.");
+                File.Delete("fail");
+                Raise(Button(optedOut, "play"), "OnClick");
+                Ready(optedOut);
+                Check(File.ReadAllText("actions") == "PPSSP" && Status(optedOut, "play again"), "Manual Play after scan failed.");
+                Raise(optedOut.Controls.OfType<CheckBox>().Single(c => c.Text.Contains("automatically")), "OnClick");
+            }
+            File.WriteAllText("fail", "");
+            using (var failed = Open()) {
+                Ready(failed);
+                Check(Status(failed, "error") && Button(failed, "scan").Enabled, "Failed auto start must offer repair and retry.");
+                File.Delete("fail");
+                File.WriteAllText("hold", "");
+                var start = typeof(LauncherForm).GetMethod("StartClient", BindingFlags.Instance | BindingFlags.NonPublic);
+                var session = (Task)start.Invoke(failed, new object[] { false, false });
+                Wait(() => Status(failed, "Launching Rush"), "Missing game launch progress.");
+                failed.Close();
+                Check(failed.IsDisposed, "A running session should allow the launcher to close.");
+                File.Delete("hold");
+                Wait(() => session.IsCompleted, "Closed session did not return.");
+                session.GetAwaiter().GetResult();
+            }
+            ShellUpdate.Update = Application.ExecutablePath;
+            ShellUpdate.Resume.Reset();
+            using (var pending = new LauncherForm()) {
+                var handle = pending.Handle;
+                var check = typeof(LauncherForm).GetMethod("CheckShell", BindingFlags.Instance | BindingFlags.NonPublic);
+                var checking = (Task)check.Invoke(pending, null);
+                pending.Close();
+                ShellUpdate.Resume.Set();
+                Wait(() => checking.IsCompleted, "Closing during a shell check did not return.");
+                checking.GetAwaiter().GetResult();
+                Check(!File.Exists("handoff"), "Closing during a check restarted the shell.");
+            }
+            using (var updated = Open(true)) {
+                Wait(() => updated.IsDisposed && File.Exists("handoff"), "Updated shell was not started.");
+                Check(File.ReadAllText("handoff") == "--settings", "Shell refresh lost the requested settings mode.");
+            }
+        }
+
+        [STAThread]
+        static int Main(string[] args) {
+            try {
+                if (args.Contains("--updater")) {
+                    bool scan = System.Environment.GetEnvironmentVariable("RRO_FULL_SCAN") == "1";
+                    File.AppendAllText("actions", scan ? "S" : "P");
+                    Console.WriteLine(scan ? "Repairing" : "Launching Rush & Revenue Online...");
+                    Wait(() => !File.Exists("hold"), "Hold timeout");
+                    if (!File.Exists("fail")) return 0;
+                    Console.Error.WriteLine("#< CLIXML");
+                    Console.Error.WriteLine("<Objs Version=\"1.1.0.1\"><S S=\"Error\">Check game &amp; index._x000D__x000A_</S></Objs>");
+                    return 3;
+                }
+                if (!args.Contains("--harness")) {
+                    File.WriteAllText("handoff.tmp", string.Join(" ", args));
+                    File.Move("handoff.tmp", "handoff");
+                    return 0;
+                }
+                Exercise();
+                return 0;
+            } catch (Exception e) { File.WriteAllText("failure.txt", e.ToString()); return 1; }
+        }
+    }
+`;

@@ -1,8 +1,8 @@
 # Rush & Revenue Online
 
-**Windows playtest** · [Client launcher](https://github.com/Maergoth/rro/releases/download/playtest-50592022433-1/RRO-Client.exe) · [Server control panel](https://github.com/Maergoth/rro/releases/download/playtest-50592022433-1/RRO-Server.exe) · [All releases](https://github.com/Maergoth/rro/releases)
+**Windows playtest** · [Client launcher](https://github.com/Maergoth/rro/releases/download/playtest-50657744802-1/RRO-Client.exe) · [Server control panel](https://github.com/Maergoth/rro/releases/download/playtest-50657744802-1/RRO-Server.exe) · [All releases](https://github.com/Maergoth/rro/releases)
 
-For the December 20 update, players can reopen their launcher. The host needs to restart through the server launcher. The two apps fetch the newest complete pair. Publishing does not restart a running world.
+Players can reopen their launcher to update and play. Hold **Shift** while opening it for settings and **Full file scan**. Both apps fetch the newest complete Windows release. Hosts control when to restart a running world through the server panel.
 
 **[Playtest checklist](docs/POLISH.md#december-20-status)** · [Release results](docs/design/PLAYTEST-DEC20.md) · [Server measurements](docs/performance/DEC20-SOAK.md) · [Windows update guide](docs/WINDOWS_RELEASES.md) · [Linux x64 setup](docs/LINUX.md)
 

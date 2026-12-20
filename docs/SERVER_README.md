@@ -2,7 +2,7 @@
 
 ## Windows playtest host
 
-Use [RRO-Server.exe](https://github.com/Maergoth/rro/releases/download/playtest-50592022433-1/RRO-Server.exe) on the machine hosting the shared world. Players use [RRO-Client.exe](https://github.com/Maergoth/rro/releases/download/playtest-50592022433-1/RRO-Client.exe). These links point to the [December 20 playtest](https://github.com/Maergoth/rro/releases/tag/playtest-50592022433-1). Both launchers check GitHub for updates. The host bundles Node and the client bundles Godot. See [Windows release operations](WINDOWS_RELEASES.md) for installation and version checks.
+Use [RRO-Server.exe](https://github.com/Maergoth/rro/releases/download/playtest-50657744802-1/RRO-Server.exe) on the machine hosting the shared world. Players use [RRO-Client.exe](https://github.com/Maergoth/rro/releases/download/playtest-50657744802-1/RRO-Client.exe). Both launchers check GitHub for updates and apply indexed patches in place. The host bundles Node and the client bundles Godot. See [Windows release operations](WINDOWS_RELEASES.md) for installation and version checks.
 
 ### Start, update and stop a shared world
 

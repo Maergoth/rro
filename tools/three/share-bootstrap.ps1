@@ -1,6 +1,12 @@
 # The stable launcher loads verified startup logic from GitHub before every launch.
-param([string]$FallbackSource)
+param([string]$FallbackSource, [string]$ReleaseJson)
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+# Prefer the matching built-ins (Get-FileHash, Expand-Archive) even if the
+# launching process inherited an incompatible PowerShell 7 module path.
+if (($env:PSModulePath -split ';')[0] -ne "$PSHOME\Modules") {
+    $env:PSModulePath = "$PSHOME\Modules;" + $env:PSModulePath
+}
 $root = Join-Path $env:LOCALAPPDATA "RushRevenue\$($env:RRO_KIND)"
 if ($env:RRO_KIND -eq 'Client' -and $env:RRO_CLIENT_ROOT) { $root = [IO.Path]::GetFullPath($env:RRO_CLIENT_ROOT) }
 $cache = Join-Path $root 'launcher-cache'
@@ -16,20 +22,60 @@ function Get-VerifiedStartup($digest) {
     return $null
 }
 
+function Get-PreviousRelease($history) {
+    # This is only a hint for the updater. A missing or changing pointer must
+    # never prevent a first install or a full package download.
+    $current = [IO.FileInfo]::new((Join-Path $root 'current.txt'))
+    if (!$current.Exists -or $current.Length -gt 128 -or ($current.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return }
+    $build = [IO.File]::ReadAllText($current.FullName).Trim()
+    if ($build -notmatch '^build-[0-9]+-[0-9a-f]{16}$') { return }
+    $package = "RRO-$($env:RRO_KIND)-Windows"
+    for ($i = 1; $i -lt $history.Count; $i++) {
+        $release = $history[$i]
+        $zip = $null
+        $index = $null
+        foreach ($item in $release.assets) {
+            if ($item.state -ne 'uploaded' -or $item.digest -notmatch '^sha256:[0-9a-f]{64}$') { continue }
+            if ($item.name -ceq "$package.zip") { $zip = $item }
+            if ($item.name -ceq "$package.index.gz") { $index = $item }
+        }
+        if (!$zip -or !$index -or $build -ne "build-$($zip.id)-$($zip.digest.Substring(7,16))") { continue }
+        $url = [Uri]$zip.browser_download_url
+        if ($url.Scheme -ne 'https' -or $url.Host -ne 'github.com' -or !$url.AbsolutePath.StartsWith('/Maergoth/rro/releases/download/') -or
+            !$url.AbsolutePath.EndsWith("/$package.zip") -or $index.browser_download_url -cne ($zip.browser_download_url -creplace '\.zip$','.index.gz')) { continue }
+        return $release
+    }
+}
+
 $selectedRelease = $null
 $source = $null
 $lock = [IO.File]::Open((Join-Path $cache 'update.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
 try {
     try {
-        $releases = Invoke-RestMethod -Uri 'https://api.github.com/repos/Maergoth/rro/releases?per_page=100' -TimeoutSec 15 -Headers @{
-            Accept = 'application/vnd.github+json'
-            'User-Agent' = 'RRO-Windows-Launcher'
+        # The native GUI may supply the result it just fetched. Legacy shells,
+        # command files and subsequent starts still perform the normal lookup.
+        $releases = $null
+        if ($ReleaseJson -and $env:RRO_GUI_LAUNCHER -eq '1') {
+            try { $releases = ConvertFrom-Json -InputObject $ReleaseJson }
+            catch { Write-Verbose 'Refreshing release information.' }
+        }
+        if (!$releases) {
+            $releases = Invoke-RestMethod -Uri 'https://api.github.com/repos/Maergoth/rro/releases?per_page=100' -TimeoutSec 15 -Headers @{
+                Accept = 'application/vnd.github+json'
+                'User-Agent' = 'RRO-Windows-Launcher'
+            }
         }
         $complete = @($releases | Where-Object { !$_.draft -and $_.published_at } | Sort-Object published_at -Descending | Where-Object {
             $ready = @($_.assets | Where-Object { $_.state -eq 'uploaded' -and $_.digest -match '^sha256:[0-9a-f]{64}$' })
             ($ready.name -contains 'RRO-Client-Windows.zip') -and ($ready.name -contains 'RRO-Server-Windows.zip')
         })
-        if ($complete.Count) { $selectedRelease = $complete[0] }
+        if ($complete.Count) {
+            $selectedRelease = $complete[0]
+            try {
+                $prior = Get-PreviousRelease $complete
+                if ($prior) { Add-Member -InputObject $selectedRelease -NotePropertyName RroPrevious -NotePropertyValue $prior -Force }
+            } catch { Write-Verbose 'Previous package metadata unavailable.' }
+        }
         $asset = $null
         foreach ($release in $complete) {
             $asset = $release.assets | Where-Object { $_.name -eq 'RRO-Launcher.ps1' -and $_.state -eq 'uploaded' -and $_.digest -match '^sha256:[0-9a-f]{64}$' } | Select-Object -First 1
@@ -79,4 +125,10 @@ try {
 } finally { $lock.Dispose() }
 
 if (!$source) { $source = $FallbackSource }
+if ($env:RRO_FULL_SCAN -eq '1' -and (!$source -or !$source.Contains('RRO_FULL_SCAN'))) {
+    if (!$FallbackSource -or !$FallbackSource.Contains('RRO_FULL_SCAN')) {
+        throw 'This launcher does not support a full file scan. Install the latest Windows launcher and try again.'
+    }
+    $source = $FallbackSource
+}
 & ([scriptblock]::Create($source)) $selectedRelease

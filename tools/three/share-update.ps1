@@ -12,6 +12,8 @@ if ($env:RRO_GUI_LAUNCHER -eq '1') { $ProgressPreference = 'SilentlyContinue' }
 $assetName = "RRO-$kind-Windows.zip"
 $pointer = Join-Path $root 'current.txt'
 $api = 'https://api.github.com/repos/Maergoth/rro/releases?per_page=100'
+$fullScan = $env:RRO_FULL_SCAN -eq '1'
+$script:pendingPatch = $null
 
 function Test-Install($path) {
     if (!$path -or ![IO.Directory]::Exists($path) -or
@@ -180,6 +182,12 @@ function Remove-RetiredBuilds($active, $lastAttempt) {
 }
 
 function Confirm-Install($active) {
+    if ($script:pendingPatch) {
+        $patch = $script:pendingPatch
+        [IO.File]::Move("$patch\patch.json","$patch\applied.json")
+        $script:pendingPatch = $null
+        try { Remove-Patch $patch } catch { Write-Warning 'Patch cleanup deferred until next launch.' }
+    }
     $script:booted = $true
     # A just-exited process or file scanner can briefly hold an executable
     # or log open. Revalidate the pointer, process list and entire inventory
@@ -190,8 +198,8 @@ function Confirm-Install($active) {
     }
 }
 
-function Get-LatestAsset {
-    $releases = if ($PinnedRelease) { @($PinnedRelease) } else { Invoke-RestMethod -Uri $api -TimeoutSec 15 -Headers @{
+function Get-LatestAsset($releaseInfo = $PinnedRelease) {
+    $releases = if ($releaseInfo) { @($releaseInfo) } else { Invoke-RestMethod -Uri $api -TimeoutSec 15 -Headers @{
         Accept = 'application/vnd.github+json'
         'User-Agent' = 'RRO-Windows-Launcher'
     } }
@@ -216,9 +224,12 @@ function Get-LatestAsset {
 }
 
 function Read-UpdateIndex($asset,$digest,$file) {
-    Invoke-WebRequest -UseBasicParsing -Uri $asset.RroIndex.browser_download_url -OutFile $file -TimeoutSec 60
-    if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $asset.RroIndex.digest.Substring(7)) {
-        throw 'The file index failed its SHA-256 check.'
+    $expected = $asset.RroIndex.digest.Substring(7)
+    if (![IO.File]::Exists($file) -or (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $expected) {
+        Invoke-WebRequest -UseBasicParsing -Uri $asset.RroIndex.browser_download_url -OutFile $file -TimeoutSec 60
+        if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $expected) {
+            throw 'The file index failed its SHA-256 check.'
+        }
     }
     $stream = [IO.File]::OpenRead($file)
     try {
@@ -229,7 +240,7 @@ function Read-UpdateIndex($asset,$digest,$file) {
     if ($index.format -ne 1 -or $index.digest -ne $digest -or $index.length -ne $asset.size -or !$index.files.Count) {
         throw 'The file index does not match the selected ZIP.'
     }
-    return $index.files
+    return ,$index.files
 }
 
 function Read-PackageRange([ref]$url,[long]$first,[long]$last,[long]$length,$stream) {
@@ -257,44 +268,281 @@ function Test-PackageHash($path,$hash,$entry) {
     } finally { $inputFile.Dispose() }
 }
 
-function Install-ChangedFiles($asset,$digest,$cached,$stage) {
-    Write-Host 'Checking installed files...'
-    $indexFile = Join-Path $stage 'update.index.gz'
-    $entries = Read-UpdateIndex $asset $digest $indexFile
-    [IO.File]::Delete($indexFile)
+# The two release indexes are authenticated by the asset digests in GitHub's
+# release feed. Comparing them works even if the user missed several updates.
+# Never use the writable local file list as a source of trusted hashes.
+function Get-IndexMap($asset,$file) {
+    $entries = Read-UpdateIndex $asset $asset.digest.Substring(7) $file
+    $map = @{}
+    $last = -1L
+    foreach ($entry in $entries) {
+        $name = [string]$entry.path
+        if (!$name -or $name -match '[:\\\x00]|(^|/)(\.{1,2}|)(/|$)|[. ](/|$)' -or
+            $map.ContainsKey($name) -or $name -match '^(update\.part|installed\.ok|update\.index\.gz|pending\.rro|patch\.json|applied\.json)$' -or
+            $entry.sha -notmatch '^[a-f0-9]{64}$' -or $entry.method -notin @(0,8) -or
+            $entry.offset -le $last -or $entry.compressed -lt 0 -or $entry.size -lt 0 -or
+            $entry.offset + $entry.compressed -gt $asset.size) { throw 'Invalid package index entry.' }
+        $last = [long]$entry.offset + $entry.compressed - 1
+        $map.Add($name,$entry)
+    }
+    return $map
+}
+
+function Get-PatchFile($directory,$name) {
+    # Only called on the paths being changed, or during an explicit repair.
+    if (!$name -or $name -match '[:\\\x00]|(^|/)(\.{1,2}|)(/|$)|[. ](/|$)' -or
+        $name -match '(^|/)(world|userdata|user_data|saves?)(/|$)|\.(db|sav|sqlite3?)(-.+)?$') {
+        throw "Invalid patch path: $name"
+    }
+    $item = [IO.FileInfo]::new([IO.Path]::Combine($directory,$name))
+    if (!$item.FullName.StartsWith($directory+'\',[StringComparison]::OrdinalIgnoreCase)) { throw 'Invalid patch location.' }
+    for ($dir=$item.Directory; $dir; $dir=$dir.Parent) {
+        if ($dir.Attributes -ne -1 -and ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw "Cannot patch through a linked folder: $name"
+        }
+        if ($dir.FullName -eq $directory) { break }
+    }
+    if (!$dir -or ($item.Attributes -ne -1 -and ($item.Attributes -band [IO.FileAttributes]::ReparsePoint))) {
+        throw "Cannot patch a linked file: $name"
+    }
+    return $item
+}
+
+# A staged package is separate from the current installation. Downloads and
+# digest checks finish before the first rename. On the fast path only the
+# files being replaced or retired need a rollback copy.
+function Test-PatchFolder($stage) {
+    $folder = [IO.DirectoryInfo]::new($stage)
+    if ($folder.Parent.FullName -ne $root.TrimEnd('\') -or $folder.Name -notmatch '^\.install-[a-f0-9]{32}$' -or
+        !$folder.Exists -or ($folder.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return $false }
+    $marker = [IO.FileInfo]::new("$stage\pending.rro")
+    return $marker.Exists -and !($marker.Attributes -band [IO.FileAttributes]::ReparsePoint) -and
+        $marker.Length -le 100 -and [IO.File]::ReadAllText($marker.FullName) -ceq "$kind/$($folder.Name)"
+}
+
+function Remove-Patch($stage) {
+    if (!(Test-PatchFolder $stage)) { throw 'Unrecognized update folder.' }
+    $target = (Resolve-Path -LiteralPath $stage).ProviderPath
+    if ($target -ne $stage -or [IO.Path]::GetDirectoryName($target) -ne $root.TrimEnd('\')) { throw 'Invalid update folder.' }
+    # A previous launch may have been killed during download or cleanup.
+    # Never retire a linked directory or anything outside the patch inventory.
+    $owned = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($file in 'pending.rro','update.index.gz','previous.gz','patch.tmp','applied.json','delta.list','new\update.part') {
+        [void]$owned.Add($file)
+    }
+    $list = Get-PatchFile $stage 'delta.list'
+    if ($list.Exists) {
+        foreach ($name in [IO.File]::ReadLines($list.FullName)) {
+            $relative = $name.Replace('/','\')
+            [void]$owned.Add("old\$relative")
+            [void]$owned.Add("new\$relative")
+        }
+    }
+    $scan = [Collections.Generic.Stack[IO.DirectoryInfo]]::new()
+    $scan.Push([IO.DirectoryInfo]::new($stage))
+    while ($scan.Count) {
+        foreach ($item in $scan.Pop().EnumerateFileSystemInfos()) {
+            if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { return }
+            if ($item -is [IO.DirectoryInfo]) { $scan.Push($item); continue }
+            if (!$owned.Contains($item.FullName.Substring($stage.Length+1))) { return }
+        }
+    }
+    Remove-Item -LiteralPath $target -Recurse -Force -ErrorAction Stop
+}
+
+function Undo-Patch($stage) {
+    if (!(Test-PatchFolder $stage)) { throw 'Unrecognized rollback folder.' }
+    $journal = Get-PatchFile $stage 'patch.json'
+    $plan = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($journal.FullName))
+    if ($plan.before -notmatch '^build-\d+-[a-f0-9]{16}$' -or $plan.after -notmatch '^build-\d+-[a-f0-9]{16}$') {
+        throw 'Unknown patch target. The recovery files have been preserved.'
+    }
+    $active = Join-Path $root $plan.before
+    $next = Join-Path $root $plan.after
+    if (![IO.Directory]::Exists($active)) {
+        if (!(Test-Install $next)) { throw 'Unable to locate the interrupted installation.' }
+        [IO.Directory]::Move($next,$active)
+    }
+    foreach ($change in $plan.files) {
+        $dst = Get-PatchFile $active $change.path
+        $old = Get-PatchFile $stage ("old/"+$change.path)
+        $new = Get-PatchFile $stage ("new/"+$change.path)
+        if ($old.Exists -or (!$change.existed -and !$new.Exists)) {
+            if ($dst.Exists) {
+                [void][IO.Directory]::CreateDirectory($new.DirectoryName)
+                [IO.File]::Move($dst.FullName,$new.FullName)
+            }
+            if ($old.Exists) { [IO.File]::Move($old.FullName,$dst.FullName) }
+        }
+    }
+    Set-Content -LiteralPath $pointer -Value $plan.before -Encoding ASCII
+    [IO.File]::Move($journal.FullName,"$stage\applied.json")
+    $script:pendingPatch = $null
+    Remove-Patch $stage
+}
+
+function Restore-InterruptedPatch {
+    foreach ($stage in [IO.Directory]::EnumerateDirectories($root,'.install-*')) {
+        if (!(Test-PatchFolder $stage)) { continue }
+        if ([IO.File]::Exists("$stage\patch.json")) {
+            Write-Host 'Restoring the previous build after an interrupted patch...'
+            Undo-Patch $stage
+        } elseif ([IO.File]::Exists("$stage\applied.json") -or [IO.File]::Exists("$stage\delta.list")) {
+            try { Remove-Patch $stage } catch { Write-Warning 'Previous patch cleanup deferred.' }
+        }
+    }
+}
+
+function Set-PatchFiles($stage,$cached,$path,$changes,$old,$copies) {
+    $files = [Collections.Generic.List[object]]::new()
+    foreach ($name in $changes.Keys) {
+        $dst = Get-PatchFile $cached $name
+        if (!$dst.Exists -and !$changes[$name]) { continue }
+        if ($dst.Exists -and $name -ne 'installed.ok' -and !$old.ContainsKey($name) -and
+            !($copies -and $name -match '^rtx-game/(assets|runtime3d|scripts)/' -and $old.ContainsKey($name.Substring(4)))) {
+            throw "A personal file occupies a new game path: $name"
+        }
+        $files.Add(@{path=$name;existed=$dst.Exists;write=$changes[$name]})
+    }
+    if (!$files.Count) { return }
+    $before = [IO.Path]::GetFileName($cached)
+    $after = [IO.Path]::GetFileName($path)
+    if ($before -notmatch '^build-\d+-[a-f0-9]{16}$' -or $after -notmatch '^build-\d+-[a-f0-9]{16}$') { throw 'Unexpected patch target.' }
+    $plan = ConvertTo-Json -InputObject @{before=$before;after=$after;files=$files.ToArray()} -Depth 4 -Compress
+    [IO.File]::WriteAllText("$stage\patch.tmp",$plan)
+    [IO.File]::Move("$stage\patch.tmp","$stage\patch.json")
+    $script:pendingPatch = $stage
+    Write-Host "Applying $($files.Count) changes..."
+    foreach ($file in $files) {
+        $name = $file.path
+        $dest = [IO.Path]::Combine($cached,$name)
+        if ($file.existed) {
+            $backup = [IO.Path]::Combine("$stage\old",$name)
+            [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($backup))
+            [IO.File]::Move($dest,$backup)
+        }
+        if ($file.write) {
+            [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($dest))
+            [IO.File]::Move([IO.Path]::Combine("$stage\new",$name),$dest)
+        }
+    }
+    if (!(Test-Install $cached)) { throw 'Missing required files after update.' }
+    if ($cached -ne $path) { [IO.Directory]::Move($cached,$path) }
+}
+
+function Install-IndexDelta($asset,$previous,$cached,$path,$stage) {
+    if ($cached -ne $path -and (Test-Path -LiteralPath $path)) { throw 'Update destination already exists.' }
+    foreach ($exe in @('godot.exe','rtx-engine/godot.windows.editor.x86_64.exe','node.exe')) {
+        $file = Get-PatchFile $cached $exe
+        if ($file.Exists) { [IO.File]::Open($file.FullName,'Open','Read','None').Dispose() }
+    }
+    if ($fullScan) { Write-Host 'Full file scan in progress...' }
+    else { Write-Host 'Comparing release indexes...' }
+    $cache = [IO.Directory]::CreateDirectory((Join-Path $root 'launcher-cache'))
+    if ($cache.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Linked index cache.' }
+    $indexFile = (Get-PatchFile $cache.FullName "$kind.index.gz").FullName
+    $new = Get-IndexMap $asset "$stage\update.index.gz"
+    $old = $new
+    if ($cached -ne $path) {
+        if ([IO.File]::Exists($indexFile)) { [IO.File]::Copy($indexFile,"$stage\previous.gz") }
+        $old = Get-IndexMap $previous "$stage\previous.gz"
+    }
+    $changes = @{}
+    $mirrors = @{}
+    $copies = $kind -eq 'Client' -and (Get-PatchFile $cached 'rtx-game/shared-assets.ready').Exists
+    $needed = [Collections.Generic.List[object]]::new()
+    $inventory = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    $hash = [Security.Cryptography.SHA256]::Create()
+    $target = [IO.Directory]::CreateDirectory("$stage\new").FullName
+    try {
+        foreach ($entry in $new.Values) {
+            $name = $entry.path
+            $rel = $name.Replace('/','\')
+            [void]$inventory.Add($rel)
+            $dir = [IO.Path]::GetDirectoryName($rel)
+            while ($dir -and $inventory.Add($dir)) { $dir = [IO.Path]::GetDirectoryName($dir) }
+            $prior = $old[$name]
+            $same = $prior -and $prior.sha -eq $entry.sha
+            if ($fullScan) {
+                $file = Get-PatchFile $cached $name
+                $same = $file.Exists -and (Test-PackageHash $file.FullName $hash $entry)
+            }
+            if (!$same) {
+                $changes[$name] = $true
+                $needed.Add($entry)
+            }
+            if ($copies -and $name -match '^game/(assets|runtime3d|scripts)/') {
+                $alias = 'rtx-'+$name
+                if (!$new.ContainsKey($alias)) {
+                    $refresh = !$same -or $old.ContainsKey($alias)
+                    if ($fullScan -and !$refresh) {
+                        $file = Get-PatchFile $cached $alias
+                        $refresh = !$file.Exists -or !(Test-PackageHash $file.FullName $hash $entry)
+                    }
+                    if ($refresh) { $mirrors[$alias] = $name }
+                }
+            }
+        }
+        foreach ($name in $old.Keys) {
+            if ($new.ContainsKey($name)) { continue }
+            $changes[$name] = $false
+            if ($copies -and $name -match '^game/(assets|runtime3d|scripts)/' -and !$new.ContainsKey('rtx-'+$name)) {
+                $changes['rtx-'+$name] = $false
+            }
+        }
+        if ($cached -ne $path) { $changes['installed.ok'] = $true }
+        foreach ($alias in $mirrors.Keys) { $changes[$alias] = $true }
+        [IO.File]::WriteAllLines("$stage\delta.list",[string[]]$changes.Keys)
+        if ($needed.Count) {
+            Install-ChangedFiles $asset $target ($needed | Sort-Object offset)
+        }
+        foreach ($alias in $mirrors.Keys) {
+            $name = $mirrors[$alias]
+            $src = if ($changes[$name]) { $target } else { $cached }
+            $dest = Get-PatchFile $target $alias
+            [void][IO.Directory]::CreateDirectory($dest.DirectoryName)
+            [IO.File]::Copy((Get-PatchFile $src $name).FullName,$dest.FullName)
+            if (!(Test-PackageHash $dest.FullName $hash $new[$name])) { throw "Shared asset mismatch: $alias" }
+        }
+        if ($cached -ne $path) {
+            [IO.File]::WriteAllLines("$target\installed.ok",[string[]]$inventory)
+        }
+        Set-PatchFiles $stage $cached $path $changes $old $copies
+        try {
+            # Never write through a hard link. A cache miss costs one small index request.
+            [IO.File]::Delete($indexFile)
+            [IO.File]::Move("$stage\update.index.gz",$indexFile)
+        } catch { Write-Verbose 'Index will be fetched on the next patch.' }
+    } finally { $hash.Dispose() }
+}
+
+function Install-ChangedFiles($asset,$stage,$entries,$cached=$null) {
     $hash = [Security.Cryptography.SHA256]::Create()
     $ranges = [Collections.Generic.List[object]]::new()
     $range = $null
-    $last = -1L
     $changed = 0
-    $paths = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     $directories = @{}
     $checked = 0
     try {
         foreach ($entry in $entries) {
             if (++$checked % 1000 -eq 0) { Write-Host "Checking installed files... $checked of $($entries.Count)" }
             $name = [string]$entry.path
-            if (!$name -or $name -match '[:\\\x00]|(^|/)(\.{1,2}|)(/|$)|[. ](/|$)' -or
-                !$paths.Add($name) -or $name -in @('update.part','installed.ok','update.index.gz','pending.rro') -or
-                $entry.sha -notmatch '^[a-f0-9]{64}$' -or $entry.method -notin @(0,8) -or
-                $entry.offset -le $last -or $entry.compressed -lt 0 -or $entry.size -lt 0 -or
-                $entry.offset + $entry.compressed -gt $asset.size) { throw 'Invalid package index entry.' }
             $last = [long]$entry.offset + $entry.compressed - 1
             $target = [IO.Path]::GetFullPath([IO.Path]::Combine($stage,$name))
             if (!$target.StartsWith($stage+'\',[StringComparison]::OrdinalIgnoreCase)) { throw 'Invalid staging path.' }
             $parent = [IO.Path]::GetDirectoryName($target)
-            $source = [IO.FileInfo]::new([IO.Path]::Combine($cached,$name))
+            if ($cached) { $source = [IO.FileInfo]::new([IO.Path]::Combine($cached,$name)) }
             if (!$directories.ContainsKey($parent)) {
                 [void][IO.Directory]::CreateDirectory($parent)
                 $directories[$parent] = $true
-                for ($dir = $source.Directory; $dir -and $dir.FullName -ne $cached; $dir = $dir.Parent) {
+                for ($dir = $source.Directory; $cached -and $dir -and $dir.FullName -ne $cached; $dir = $dir.Parent) {
                     if (!$dir.Exists -or ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
                         $directories[$parent] = $false
                         break
                     }
                 }
             }
-            if ($directories[$parent] -and $source.Exists -and $source.Length -eq $entry.size -and !($source.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            if ($cached -and $directories[$parent] -and $source.Exists -and $source.Length -eq $entry.size -and !($source.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
                 # Hash the staged bytes. A mod, corrupt file or concurrent edit
                 # cannot leak into the verified build, even at the same size.
                 [IO.File]::Copy($source.FullName,$target)
@@ -355,17 +603,23 @@ function Install-ChangedFiles($asset,$digest,$cached,$stage) {
     } finally { $hash.Dispose() }
 }
 
-function Install-Package($asset,$digest,$path,$cached) {
+function Install-Package($asset,$digest,$path,$cached,$previous=$null) {
     # Extract into a private staging folder. Never adopt an unmarked or
     # interrupted installation's files as part of a verified package.
-    if (Test-Path -LiteralPath $path) { throw "Unrecognized install folder: $path" }
+    if ($path -ne $cached -and (Test-Path -LiteralPath $path)) { throw "Unrecognized install folder: $path" }
     $temporary = Join-Path $root ('.install-' + [Guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $temporary | Out-Null
     try {
         $pending = Join-Path $temporary 'pending.rro'
         [IO.File]::WriteAllText($pending,"$kind/$([IO.Path]::GetFileName($temporary))")
-        if ($cached -and $asset.RroIndex) {
-            Install-ChangedFiles $asset $digest $cached $temporary
+        if ($previous) {
+            Install-IndexDelta $asset $previous $cached $path $temporary
+            return
+        } elseif ($cached -and $asset.RroIndex) {
+            Write-Host 'Checking installed files for an older release...'
+            $map = Get-IndexMap $asset "$temporary\update.index.gz"
+            [IO.File]::Delete("$temporary\update.index.gz")
+            Install-ChangedFiles $asset $temporary ($map.Values | Sort-Object offset) $cached
         } else {
             $zip = Join-Path $temporary 'download.zip'
             Write-Host 'Downloading the latest Rush and Revenue Online build...'
@@ -382,7 +636,7 @@ function Install-Package($asset,$digest,$path,$cached) {
         if (!(Test-Install $temporary)) { throw 'The update is missing required game files.' }
         [IO.Directory]::Move($temporary,$path)
     } finally {
-        if ([IO.Directory]::Exists($temporary)) {
+        if ($temporary -ne $script:pendingPatch -and [IO.Directory]::Exists($temporary)) {
             $stage = Get-Item -LiteralPath $temporary
             if ($stage.FullName -eq $temporary -and $stage.Parent.FullName -eq $root.TrimEnd('\') -and
                 !($stage.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
@@ -393,6 +647,7 @@ function Install-Package($asset,$digest,$path,$cached) {
 }
 
 function Install-Latest {
+    if (!$script:pendingPatch) { Restore-InterruptedPatch }
     $cached = Get-CachedInstall
     $script:previousBuild = $cached
     $script:booted = $false
@@ -403,17 +658,41 @@ function Install-Latest {
         $digest = $asset.digest.Substring(7)
         $name = "build-$($asset.id)-$($digest.Substring(0,16))"
         $path = Join-Path $root $name
-        if ($digest -eq $env:RRO_INITIAL_DIGEST -and (Test-Install (Join-Path $root $env:RRO_INITIAL_TAG))) {
+        if (!$fullScan -and $digest -eq $env:RRO_INITIAL_DIGEST -and (Test-Install (Join-Path $root $env:RRO_INITIAL_TAG))) {
             $name = $env:RRO_INITIAL_TAG
             $path = Join-Path $root $name
         }
-        if (!(Test-Install $path)) {
-            Install-Package $asset $digest $path $cached
+        # A damaged launch executable can make Test-Install fail. A marked
+        # installation can still be repaired against the official index.
+        if ($fullScan -and !$asset.RroIndex) { throw 'This release has no file index for repair.' }
+        if ($fullScan -and !$cached -and [IO.File]::Exists($pointer)) {
+            $current = [IO.File]::ReadAllText($pointer).Trim()
+            if ($current -match '^build-\d+-[a-f0-9]{16}$') {
+                $marked = Join-Path $root $current
+                if ((Get-PatchFile $marked 'installed.ok').Exists) { $cached = $marked }
+            }
+        }
+        if ($fullScan -and !$cached) { throw 'Select an installed game to scan.' }
+        if ($fullScan -or !(Test-Install $path)) {
+            $prior = $null
+            if ($cached -and $asset.RroIndex -and $name -like 'build-*') {
+                if ($cached -eq $path) {
+                    $prior = $asset
+                } elseif ($PinnedRelease.RroPrevious) {
+                    $candidate = Get-LatestAsset $PinnedRelease.RroPrevious
+                    if ($candidate.RroIndex -and [string]$candidate.id -match '^\d+$' -and
+                        [IO.Path]::GetFileName($cached) -eq "build-$($candidate.id)-$($candidate.digest.Substring(7,16))") {
+                        $prior = $candidate
+                    }
+                }
+            }
+            Install-Package $asset $digest $path $cached $prior
         } else { Write-Host 'Already up to date.' }
-        Set-Content -LiteralPath $pointer -Value $name -Encoding ASCII
+        if ($cached -ne $path) { Set-Content -LiteralPath $pointer -Value $name -Encoding ASCII }
         return $path
     } catch {
-        if (!$cached) { throw }
+        if ($script:pendingPatch) { Undo-Patch $script:pendingPatch }
+        if ($fullScan -or !$cached -or !(Test-Install $cached)) { throw }
         Write-Warning "Update unavailable: $($_.Exception.Message) Starting the installed version."
         return $cached
     }
@@ -494,6 +773,9 @@ function Get-ClientRenderer($cfg,$rtxAvailable,$nvidia) {
             return $renderer
         }
     }
+    if ($rtxAvailable -and $null -eq $nvidia) {
+        try { $nvidia = [bool](Get-CimInstance Win32_VideoController -ErrorAction Stop | Where-Object { $_.Name -match 'NVIDIA' }) } catch { $nvidia = $false }
+    }
     if ($rtxAvailable -and $nvidia) { return 'RTX' }
     return 'Vulkan'
 }
@@ -516,14 +798,10 @@ function Start-Client($build) {
     if ($env:RRO_RUN_LOCAL -eq '1') { $env:RRO_REMOTE_WORLD = 'http://127.0.0.1:8788' }
     else { $env:RRO_REMOTE_WORLD = Read-PublicWorld $root }
     $rtxAvailable = Test-RTXRuntime $build
-    $nvidia = $false
-    if ($rtxAvailable) {
-        try { $nvidia = [bool](Get-CimInstance Win32_VideoController -ErrorAction Stop | Where-Object { $_.Name -match 'NVIDIA' }) } catch { }
-    }
     $env:RRO_RENDERERS = if ($rtxAvailable) { 'OpenGL,Vulkan,RTX' } else { 'OpenGL,Vulkan' }
     $cfg = Join-Path $env:APPDATA 'Godot\app_userdata\Rush & Revenue Online\display.cfg'
     Write-Host 'Launching Rush & Revenue Online...'
-    $renderer = Get-ClientRenderer $cfg $rtxAvailable $nvidia
+    $renderer = Get-ClientRenderer $cfg $rtxAvailable
     while ($true) {
         $method = if ($renderer -eq 'OpenGL') { 'gl_compatibility' } else { 'forward_plus' }
         $driver = if ($renderer -eq 'OpenGL') { 'opengl3' } else { 'vulkan' }
@@ -546,7 +824,7 @@ function Start-Client($build) {
             }
         }
         if ($process.ExitCode -eq 75) {
-            $next = Get-ClientRenderer $cfg $rtxAvailable $nvidia
+            $next = Get-ClientRenderer $cfg $rtxAvailable
             if ($next -eq $renderer) { return 1 }
             $renderer = $next; continue
         }
@@ -766,10 +1044,19 @@ if ($env:RRO_UPDATE_LIBRARY -ne '1') {
                 if ($version) { Write-Host "Starting $kind v$version" }
             } catch { Write-Warning "Unable to read the installed $kind version." }
         }
+        if ($fullScan) {
+            Confirm-Install $build
+            Write-Host 'Full file scan complete. All package files verified.'
+            exit 0
+        }
         if ($kind -eq 'Client') { exit (Start-Client $build) }
         exit (Start-Server $build)
     } finally {
         if ($null -ne $restoreControlC) { [Console]::TreatControlCAsInput = $restoreControlC }
+        if (!$script:booted -and $script:pendingPatch) {
+            if ($kind -eq 'Server') { Set-Location -LiteralPath $root }
+            Undo-Patch $script:pendingPatch
+        }
         if (!$script:booted -and $script:previousBuild -and (Test-Install $script:previousBuild)) {
             Set-Content -LiteralPath $pointer -Value (Split-Path $script:previousBuild -Leaf) -Encoding ASCII
         }

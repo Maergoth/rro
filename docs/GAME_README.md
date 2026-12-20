@@ -2,9 +2,11 @@
 
 ## Play the Windows build
 
-1. Download [RRO-Client.exe](https://github.com/Maergoth/rro/releases/download/playtest-50592022433-1/RRO-Client.exe) from the [December 20 playtest](https://github.com/Maergoth/rro/releases/tag/playtest-50592022433-1). Pick an installation folder and optionally select **Create desktop shortcut**. Choose **Install & play**. The launcher downloads the client and looks up the public world.
+1. Download [RRO-Client.exe](https://github.com/Maergoth/rro/releases/download/playtest-50657744802-1/RRO-Client.exe). Pick an installation folder and optionally select **Create desktop shortcut**. Choose **Install & play**. The launcher downloads the client and looks up the public world.
 2. Create an account with a username, email and password, or log in. The character creator opens if you have no finished characters. Otherwise choose a character from your roster. Character names belong in the creator.
-3. When an update ships, close the game and reopen the same launcher. Select **Play**. The host updates the world separately through [RRO-Server.exe](https://github.com/Maergoth/rro/releases/download/playtest-50592022433-1/RRO-Server.exe). A server restart disconnects players after the countdown.
+3. Reopen the same launcher to update and play automatically. The host updates the world separately through [RRO-Server.exe](https://github.com/Maergoth/rro/releases/download/playtest-50657744802-1/RRO-Server.exe). A server restart disconnects players after the countdown.
+
+To open the launcher without starting the game, hold **Shift** while opening it or choose **Rush & Revenue Online Settings** in the Start menu. You can turn off **Launch automatically on open** or run **Full file scan** to repair missing or damaged files. The scan needs an internet connection and leaves you in the launcher.
 
 Windows includes the regular and NVIDIA Vulkan runtimes. Supported systems start with Vulkan and DLSS Quality unless a saved choice takes precedence. Open **Options** at the title or **Settings → Graphics & display** in the game. See [graphics settings](CAREER.md#graphics-and-display), [Windows releases](WINDOWS_RELEASES.md) or [Linux setup](LINUX.md).
 

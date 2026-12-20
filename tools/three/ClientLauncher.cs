@@ -54,6 +54,7 @@ namespace RushRevenueLauncher
 #endif
                 return Resource("bootstrap.ps1").Contains("Get-VerifiedStartup") && Resource("startup.ps1").Contains("Start-" + Kind) && metadata["digest"].Length == 64 ? 0 : 1;
             }
+            bool settingsOnly = args.Contains("--settings") || (Control.ModifierKeys & Keys.Shift) != 0;
             ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
@@ -73,16 +74,16 @@ namespace RushRevenueLauncher
                 }
                 return 0;
             }
-            Application.Run(CreateForm());
+            Application.Run(CreateForm(false, settingsOnly));
             return 0;
         }
 
-        static Form CreateForm(bool preview = false)
+        static Form CreateForm(bool preview = false, bool settingsOnly = false)
         {
 #if SERVER
             return new ServerForm();
 #else
-            return new LauncherForm(preview);
+            return new LauncherForm(preview, settingsOnly);
 #endif
         }
 
@@ -98,11 +99,13 @@ namespace RushRevenueLauncher
             File.WriteAllText(bootstrapFile, bootstrap, new UTF8Encoding(false));
             File.WriteAllText(startupFile, startup, new UTF8Encoding(false));
             ShellUpdate.TrimCache(scripts);
-            string command = "$ErrorActionPreference='Stop'; & ([scriptblock]::Create((Get-Content -LiteralPath $env:RRO_BOOTSTRAP_FILE -Raw))) (Get-Content -LiteralPath $env:RRO_FALLBACK_FILE -Raw)";
-            var info = new ProcessStartInfo("powershell.exe", "-NoProfile -NonInteractive -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(command)))
+            string command = "$ProgressPreference='SilentlyContinue'; $ErrorActionPreference='Stop'; & ([scriptblock]::Create([IO.File]::ReadAllText($env:RRO_BOOTSTRAP_FILE))) ([IO.File]::ReadAllText($env:RRO_FALLBACK_FILE))";
+            command += ShellUpdate.StartupArgument(destination);
+            var info = new ProcessStartInfo("powershell.exe", "-NoProfile -NonInteractive -OutputFormat Text -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(command)))
             { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
             info.EnvironmentVariables["RRO_KIND"] = Kind;
             info.EnvironmentVariables["RRO_GUI_LAUNCHER"] = "1";
+            info.EnvironmentVariables.Remove("RRO_FULL_SCAN");
 #if !SERVER
             info.EnvironmentVariables["RRO_CLIENT_ROOT"] = destination;
 #endif
@@ -154,6 +157,8 @@ namespace RushRevenueLauncher
         {
             var request = (HttpWebRequest)WebRequest.Create(url);
             request.UserAgent = "RRO-Windows-Launcher";
+            request.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
+            request.CachePolicy = new System.Net.Cache.RequestCachePolicy(System.Net.Cache.RequestCacheLevel.NoCacheNoStore);
             request.Timeout = 10000;
             request.ReadWriteTimeout = 15000;
             using (var response = (HttpWebResponse)request.GetResponse())
@@ -182,18 +187,89 @@ namespace RushRevenueLauncher
             return Text(asset, "state") == "uploaded" && System.Text.RegularExpressions.Regex.IsMatch(Text(asset, "digest"), "^sha256:[0-9a-f]{64}$");
         }
 
+        sealed class Release
+        {
+            readonly Dictionary<string, object> data;
+            readonly List<Dictionary<string, object>> assets;
+            internal Release(Dictionary<string, object> release)
+            {
+                // Do not retain full descriptions, author profiles and unrelated
+                // assets in a launcher window that may sit idle for hours.
+                data = Fields(release, "id", "tag_name", "draft", "published_at");
+                var names = new[] { "RRO-Client-Windows.zip", "RRO-Server-Windows.zip", "RRO-" + Program.Kind + ".exe",
+                    "RRO-" + Program.Kind + "-Windows.index.gz", "RRO-Launcher.ps1" };
+                assets = ((object[])release["assets"]).Cast<Dictionary<string, object>>()
+                    .Where(a => names.Contains(Text(a, "name")) && Ready(a))
+                    .Select(a => Fields(a, "name", "id", "size", "state", "digest", "browser_download_url")).ToList();
+            }
+            internal Dictionary<string, object> Asset(string name)
+            {
+                return assets.FirstOrDefault(a => Text(a, "name") == name);
+            }
+            static Dictionary<string, object> Fields(Dictionary<string, object> item, params string[] keys)
+            {
+                return keys.Where(item.ContainsKey).ToDictionary(k => k, k => item[k]);
+            }
+            internal object ForStartup()
+            {
+                data["assets"] = assets.Where(a => Text(a, "name") != "RRO-" + Program.Kind + ".exe").ToArray();
+                return data;
+            }
+        }
+
+        // Only the first start following a successful online check can consume
+        // its result. A later Play or server restart always checks again.
+        static Tuple<Stopwatch, List<Release>> pending;
+
+        static Release PriorRelease(string root, List<Release> history)
+        {
+            try {
+                var pointer = new FileInfo(Path.Combine(root, "current.txt"));
+                if (!pointer.Exists || Linked(pointer) || pointer.Length > 128) return null;
+                string active = File.ReadAllText(pointer.FullName).Trim();
+                foreach (var release in history.Skip(1)) {
+                    var zip = release.Asset("RRO-" + Program.Kind + "-Windows.zip");
+                    if (String.Equals(active, "build-" + Text(zip, "id") + "-" + Text(zip, "digest").Substring(7, 16),
+                                      StringComparison.OrdinalIgnoreCase)) return release;
+                }
+            } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            return null;
+        }
+
+        internal static string StartupArgument(string destination)
+        {
+            var snapshot = System.Threading.Interlocked.Exchange(ref pending, null);
+            if (snapshot == null || snapshot.Item1.Elapsed.TotalSeconds > 60) return "";
+            var history = snapshot.Item2;
+            var startup = history.FirstOrDefault(r => r.Asset("RRO-Launcher.ps1") != null);
+            var previous = PriorRelease(destination, history);
+            var rows = new[] { history[0], startup, previous }.Where(r => r != null).Distinct().Select(r => r.ForStartup()).ToArray();
+            // No writable sidecar or inherited environment variable is trusted
+            // as release metadata. Never splice raw GitHub text into PowerShell.
+            string json = new JavaScriptSerializer { MaxJsonLength = 8 * 1024 * 1024 }.Serialize(rows);
+            string data = Convert.ToBase64String(Encoding.UTF8.GetBytes(json));
+            // EncodedCommand base64-encodes the whole command again as UTF-16.
+            // Stay below Windows' 32767-character limit even for oversized URLs.
+            if (data.Length > 10000) return "";
+            return " ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" + data + "')))";
+        }
+
         internal static string FindNewShell()
         {
+            System.Threading.Interlocked.Exchange(ref pending, null);
             var serializer = new JavaScriptSerializer { MaxJsonLength = 8 * 1024 * 1024 };
             var releases = (object[])serializer.DeserializeObject(Encoding.UTF8.GetString(Get("https://api.github.com/repos/Maergoth/rro/releases?per_page=100", 8 * 1024 * 1024)));
-            foreach (var release in releases.Cast<Dictionary<string, object>>().Where(r => !Convert.ToBoolean(r["draft"]) && !String.IsNullOrEmpty(Text(r, "published_at"))).OrderByDescending(r => Text(r, "published_at")))
+            var history = releases.Cast<Dictionary<string, object>>()
+                .Where(r => !Convert.ToBoolean(r["draft"]) && !String.IsNullOrEmpty(Text(r, "published_at")))
+                .OrderByDescending(r => Text(r, "published_at"))
+                .Select(r => new Release(r))
+                .Where(r => r.Asset("RRO-Client-Windows.zip") != null && r.Asset("RRO-Server-Windows.zip") != null).ToList();
+            foreach (var release in history)
             {
-                var assets = ((object[])release["assets"]).Cast<Dictionary<string, object>>().Where(Ready).ToList();
-                if (!assets.Any(a => Text(a, "name") == "RRO-Client-Windows.zip") || !assets.Any(a => Text(a, "name") == "RRO-Server-Windows.zip")) continue;
-                var app = assets.FirstOrDefault(a => Text(a, "name") == "RRO-" + Program.Kind + ".exe");
+                var app = release.Asset("RRO-" + Program.Kind + ".exe");
                 if (app == null) continue;
                 string digest = Text(app, "digest").Substring(7);
-                if (Program.Hash(File.ReadAllBytes(Application.ExecutablePath)) == digest) return null;
+                if (Program.Hash(File.ReadAllBytes(Application.ExecutablePath)) == digest) break;
                 var url = new Uri(Text(app, "browser_download_url"));
                 if (url.Scheme != "https" || url.Host != "github.com" || !url.AbsolutePath.StartsWith("/Maergoth/rro/releases/download/", StringComparison.Ordinal)) throw new InvalidDataException("Unexpected launcher update URL.");
                 string cache = Path.Combine(Program.AppDirectory, "shell-cache");
@@ -214,6 +290,7 @@ namespace RushRevenueLauncher
                 }
                 return destination;
             }
+            if (history.Count > 0) System.Threading.Interlocked.Exchange(ref pending, Tuple.Create(Stopwatch.StartNew(), history));
             return null;
         }
     }
@@ -268,24 +345,32 @@ namespace RushRevenueLauncher
         readonly TextBox installPath = new TextBox();
         readonly Button browse = new Button();
         readonly Button play = new Button();
+        readonly Button scan = new Button();
         readonly Button openFolder = new Button();
         readonly Button credits = new Button();
+        readonly CheckBox autoPlay = new CheckBox();
         readonly CheckBox desktopShortcut = new CheckBox();
         readonly Label status = new Label();
         readonly VersionLabel version = new VersionLabel();
         readonly ProgressBar progress = new ProgressBar();
         readonly string settings = Path.Combine(Program.AppDirectory, "install-path.txt");
+        readonly string autoPlayFile = Path.Combine(Program.AppDirectory, "auto-play.txt");
+        readonly bool settingsOnly;
+        readonly string savedPath;
+        readonly string initialTag = new JavaScriptSerializer().Deserialize<Dictionary<string, string>>(Program.Resource("metadata.json"))["tag"];
         readonly Color mint = Color.FromArgb(120, 201, 171);
         readonly Color ink = Color.FromArgb(13, 29, 35);
-        bool busy;
+        bool checking = true, busy, running, closing;
+        int attempt;
 
-        public LauncherForm(bool preview = false)
+        public LauncherForm(bool preview = false, bool settingsOnly = false)
         {
-            Text = "Rush & Revenue Online";
+            this.settingsOnly = settingsOnly;
+            Text = settingsOnly ? "Rush & Revenue Online Settings" : "Rush & Revenue Online";
             StartPosition = FormStartPosition.CenterScreen;
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
-            ClientSize = new Size(610, 338);
+            ClientSize = new Size(610, 402);
             BackColor = ink;
             ForeColor = Color.FromArgb(231, 229, 213);
             Font = new Font("Segoe UI", 10);
@@ -304,33 +389,54 @@ namespace RushRevenueLauncher
             installPath.BorderStyle = BorderStyle.FixedSingle;
             installPath.Text = Program.DefaultGameDirectory;
             if (!preview && File.Exists(settings)) {
-                try { installPath.Text = File.ReadAllText(settings).Trim(); }
-                catch (IOException) { }
-                catch (UnauthorizedAccessException) { }
+                try {
+                    savedPath = Destination(File.ReadAllText(settings));
+                    installPath.Text = savedPath;
+                } catch (Exception) { /* Ask for a folder again if the last path is unreadable. */ }
             }
             StyleButton(browse, "Browse…", 481, 149, 97, 31, false);
             browse.Click += Browse;
             StyleButton(openFolder, "Open folder", 32, 195, 120, 30, false);
-            StyleButton(credits, "Credits", 481, 195, 97, 30, false);
-            credits.Enabled = false;
+            StyleButton(credits, "Credits", 164, 195, 97, 30, false);
             credits.Click += (sender, e) => PackageCredits.Browse(this, installPath.Text);
             openFolder.Click += (sender, e) => { if (Directory.Exists(installPath.Text)) Process.Start("explorer.exe", "\"" + installPath.Text + "\""); };
+            StyleButton(scan, "Full file scan", 430, 195, 148, 30, false);
+            scan.Click += async (sender, e) => await StartClient(true, false);
+            autoPlay.Text = "Launch automatically on open";
+            autoPlay.AutoSize = true;
+            autoPlay.Location = new Point(32, 241);
+            autoPlay.Checked = true;
+            if (!preview && File.Exists(autoPlayFile)) {
+                try { autoPlay.Checked = File.ReadAllText(autoPlayFile).Trim() == "1"; }
+                catch (IOException) { autoPlay.Checked = false; }
+                catch (UnauthorizedAccessException) { autoPlay.Checked = false; }
+            }
+            autoPlay.Click += SaveAutoPlay;
             desktopShortcut.Text = "Create desktop shortcut";
             desktopShortcut.AutoSize = true;
             desktopShortcut.Checked = true;
-            desktopShortcut.Location = new Point(175, 201);
-            status.SetBounds(32, 247, 374, 45);
+            desktopShortcut.Location = new Point(391, 241);
+            var hint = new Label { Text = "Hold Shift when opening the launcher for settings and repairs.", AutoSize = true, Location = new Point(32, 271), ForeColor = mint };
+            status.SetBounds(32, 311, 374, 45);
             status.UseMnemonic = false;
+            status.AutoEllipsis = true;
             status.Text = "Checking for launcher updates…";
             status.ForeColor = Color.FromArgb(180, 199, 200);
-            progress.SetBounds(32, 299, 374, 7);
+            progress.SetBounds(32, 363, 374, 7);
             progress.Style = ProgressBarStyle.Marquee;
-            StyleButton(play, "Install & play", 430, 247, 148, 59, true);
-            play.Enabled = false;
-            play.Click += Play;
-            Controls.AddRange(new Control[] { header, subtitle, divider, location, installPath, browse, openFolder, desktopShortcut, credits, status, progress, play });
-            Shown += async (sender, e) => await CheckShell();
-            installPath.TextChanged += (sender, e) => RefreshPlayLabel();
+            StyleButton(play, "Install & play", 430, 311, 148, 59, true);
+            play.Click += async (sender, e) => await StartClient(false, false);
+            Controls.AddRange(new Control[] { header, subtitle, divider, location, installPath, browse, openFolder, desktopShortcut, credits, scan, autoPlay, hint, status, progress, play });
+            if (preview) {
+                scan.Enabled = credits.Enabled = openFolder.Enabled = false;
+                progress.Style = ProgressBarStyle.Blocks;
+                status.Text = "Choose an installation folder to get started.";
+            } else {
+                UpdateControls();
+                Shown += async (sender, e) => await CheckShell();
+                installPath.TextChanged += (sender, e) => UpdateControls();
+                FormClosing += ClosingLauncher;
+            }
         }
 
         void StyleButton(Button button, string text, int x, int y, int width, int height, bool primary)
@@ -344,35 +450,117 @@ namespace RushRevenueLauncher
             button.BackColor = primary ? mint : Color.FromArgb(27, 48, 55);
             button.ForeColor = primary ? ink : ForeColor;
             button.Font = new Font("Segoe UI Semibold", primary ? 12 : 10);
+            // WinForms otherwise paints disabled flat buttons black on dark teal.
+            if (!primary) button.Paint += (sender, e) => {
+                if (button.Enabled) return;
+                var bounds = Rectangle.Inflate(button.ClientRectangle, -1, -1);
+                using (var background = new SolidBrush(button.BackColor)) e.Graphics.FillRectangle(background, bounds);
+                TextRenderer.DrawText(e.Graphics, button.Text, button.Font, bounds, Color.FromArgb(143, 167, 169),
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+            };
         }
 
-        void RefreshPlayLabel()
+        static string Destination(string path)
         {
-            bool installed = false;
-            try { installed = File.Exists(Path.Combine(installPath.Text, "current.txt")) || Directory.Exists(Path.Combine(installPath.Text, "playtest-2026-12-18")); } catch { }
-            play.Text = installed ? "Play" : "Install & play";
-            openFolder.Enabled = Directory.Exists(installPath.Text);
-            string build = installed ? PackageCredits.Installed(installPath.Text) : null;
-            credits.Enabled = build != null;
-            version.ShowBuild(build, false);
+            path = path.Trim();
+            if (String.IsNullOrEmpty(path) || Path.GetPathRoot(path).Length < 3)
+                throw new IOException("Choose an absolute installation folder.");
+            return Path.GetFullPath(path);
         }
 
-        static void CreateShortcut(string shortcut, string executable)
+        void SaveAutoPlay(object sender, EventArgs e)
+        {
+            try {
+                Directory.CreateDirectory(Program.AppDirectory);
+                File.WriteAllText(autoPlayFile, autoPlay.Checked ? "1" : "0");
+                status.Text = autoPlay.Checked ? "The game will start automatically on the next launch." : "The launcher will wait for you to press Play.";
+            } catch (Exception error) {
+                autoPlay.Checked = !autoPlay.Checked;
+                status.Text = "Could not save automatic launch. " + error.Message;
+            }
+        }
+
+        // Match the updater's inexpensive Test-Install check. Leave damaged
+        // installs available for a scan, without starting them automatically.
+        static bool Complete(string build)
+        {
+            if (!Directory.Exists(build) || (File.GetAttributes(build) & FileAttributes.ReparsePoint) != 0) return false;
+            foreach (string name in new[] { "installed.ok", "godot.exe", @"game\project.godot" }) {
+                string path = Path.Combine(build, name);
+                if (!File.Exists(path) || (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) return false;
+            }
+            return true;
+        }
+
+        string InstalledBuild(string root, out bool canRepair)
+        {
+            canRepair = false;
+            if (!Directory.Exists(root)) return null;
+            try {
+                string pointer = Path.Combine(root, "current.txt");
+                canRepair = File.Exists(pointer);
+                if (canRepair) {
+                    string tag = File.ReadAllText(pointer).Trim();
+                    if (System.Text.RegularExpressions.Regex.IsMatch(tag, @"^[a-zA-Z0-9_-]+$")) {
+                        string build = Path.Combine(root, tag);
+                        if (Complete(build)) return build;
+                    }
+                }
+                string initial = Path.Combine(root, initialTag);
+                canRepair |= Directory.Exists(initial) || Directory.Exists(Path.Combine(root, "playtest-2026-12-18"));
+                if (Complete(initial)) return initial;
+            } catch (IOException) { } catch (UnauthorizedAccessException) { }
+              catch (ArgumentException) { } catch (NotSupportedException) { }
+            return null;
+        }
+
+        void UpdateControls()
+        {
+            bool ready = !checking && !busy;
+            play.Enabled = browse.Enabled = installPath.Enabled = autoPlay.Enabled = desktopShortcut.Enabled = ready;
+            bool canRepair;
+            string build = InstalledBuild(installPath.Text, out canRepair);
+            play.Text = build == null ? "Install & play" : "Play";
+            scan.Enabled = ready && canRepair;
+            openFolder.Enabled = ready && Directory.Exists(installPath.Text);
+            credits.Enabled = ready && canRepair && PackageCredits.Installed(installPath.Text) != null;
+            version.ShowBuild(build, running);
+        }
+
+        static void CreateShortcut(string shortcut, string executable, string arguments = "")
         {
             dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
             dynamic link = shell.CreateShortcut(shortcut);
+            if (File.Exists(shortcut) && String.Equals((string)link.TargetPath, executable, StringComparison.OrdinalIgnoreCase) &&
+                (string)link.Arguments == arguments) return;
             link.TargetPath = executable;
             link.WorkingDirectory = Path.GetDirectoryName(executable);
-            link.Description = "Rush & Revenue Online";
+            link.Description = arguments == "--settings" ? "Rush & Revenue Online Settings" : "Rush & Revenue Online";
+            link.Arguments = arguments;
             link.Save();
         }
 
-        void InstallShell(string destination)
+        void InstallShell(string destination, bool manual)
         {
             string executable = Path.Combine(destination, "RRO-Launcher.exe");
-            if (!String.Equals(executable, Application.ExecutablePath, StringComparison.OrdinalIgnoreCase))
-                File.Copy(Application.ExecutablePath, executable, true);
-            CreateShortcut(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Rush & Revenue Online.lnk"), executable);
+            if (!String.Equals(executable, Application.ExecutablePath, StringComparison.OrdinalIgnoreCase) &&
+                (!File.Exists(executable) || Program.Hash(File.ReadAllBytes(executable)) != Program.Hash(File.ReadAllBytes(Application.ExecutablePath))))
+            {
+                string staged = Path.Combine(destination, Guid.NewGuid().ToString("N") + ".tmp");
+                File.Copy(Application.ExecutablePath, staged);
+                try {
+                    if (File.Exists(executable)) File.Replace(staged, executable, null);
+                    else File.Move(staged, executable);
+                } finally { if (File.Exists(staged)) File.Delete(staged); }
+            }
+
+            string menu = Environment.GetFolderPath(Environment.SpecialFolder.Programs);
+            string options = Path.Combine(menu, "Rush & Revenue Online Settings.lnk");
+            // Existing players already have a normal shortcut. Add the new
+            // one only once, and leave their desktop alone on automatic starts.
+            if (manual || !File.Exists(options)) CreateShortcut(options, executable, "--settings");
+            if (!manual) return;
+            CreateShortcut(Path.Combine(menu, "Rush & Revenue Online.lnk"), executable);
             if (desktopShortcut.Checked) CreateShortcut(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Rush & Revenue Online.lnk"), executable);
         }
 
@@ -381,18 +569,43 @@ namespace RushRevenueLauncher
             try
             {
                 string update = await Task.Run(() => ShellUpdate.FindNewShell());
+                if (closing || IsDisposed) return;
                 if (update != null)
                 {
-                    Process.Start(new ProcessStartInfo(update) { UseShellExecute = true });
+                    Process.Start(new ProcessStartInfo(update, settingsOnly ? "--settings" : "") { UseShellExecute = true });
                     Close();
                     return;
                 }
-                status.Text = "Ready to play. Updates install automatically.";
+                status.Text = savedPath == null ? "Choose an installation folder to get started." :
+                    "Full file scan checks and repairs installed files without starting the game.";
             }
-            catch { status.Text = "Launcher update unavailable. You can still start the game."; }
+            catch {
+                if (closing || IsDisposed) return;
+                status.Text = "Launcher update unavailable. You can still start the game.";
+            }
+
+            checking = false;
+            bool canRepair;
+            if (savedPath != null && InstalledBuild(savedPath, out canRepair) != null) {
+                try { InstallShell(savedPath, false); }
+                catch (Exception) { status.Text = "Settings shortcut unavailable. Hold Shift to open settings."; }
+                if (!settingsOnly && autoPlay.Checked) {
+                    await StartClient(false, true);
+                    return;
+                }
+            }
             progress.Style = ProgressBarStyle.Blocks;
-            play.Enabled = true;
-            RefreshPlayLabel();
+            UpdateControls();
+        }
+
+        void ClosingLauncher(object sender, FormClosingEventArgs e)
+        {
+            if (busy && !running && e.CloseReason == CloseReason.UserClosing) {
+                e.Cancel = true;
+                status.Text = "Please wait for the update or scan to finish before closing.";
+                return;
+            }
+            closing = true;
         }
 
         void Browse(object sender, EventArgs e)
@@ -401,62 +614,83 @@ namespace RushRevenueLauncher
                 if (dialog.ShowDialog(this) == DialogResult.OK) installPath.Text = dialog.SelectedPath;
         }
 
-        async void Play(object sender, EventArgs e)
+        async Task StartClient(bool scanOnly, bool automatic)
         {
-            if (busy) return;
-            string destination;
-            try
-            {
-                if (String.IsNullOrWhiteSpace(installPath.Text) || !Path.IsPathRooted(installPath.Text)) throw new IOException("Choose an absolute installation folder.");
-                destination = Path.GetFullPath(installPath.Text.Trim());
-                Directory.CreateDirectory(destination);
-                Directory.CreateDirectory(Program.AppDirectory);
-                File.WriteAllText(settings, destination, Encoding.UTF8);
-                InstallShell(destination);
-            }
-            catch (Exception error) { MessageBox.Show(this, error.Message, "Installation folder", MessageBoxButtons.OK, MessageBoxIcon.Warning); return; }
+            if (checking || busy || closing) return;
             busy = true;
-            play.Enabled = browse.Enabled = installPath.Enabled = false;
+            int current = ++attempt;
+            UpdateControls();
             progress.Style = ProgressBarStyle.Marquee;
-            status.Text = "Checking for game updates…";
+            status.Text = scanOnly ? "Scanning installed files…" : "Checking for game updates…";
+            bool success = false;
             try
             {
-                int code = await Task.Run(() => RunGame(destination));
-                status.Text = code == 0 ? "Ready to play again." : "Game could not start. Check the details below.";
-                if (code != 0) MessageBox.Show(this, lastOutput ?? "The game launcher exited with an error.", "Rush & Revenue Online", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                string destination = Destination(installPath.Text);
+                if (!scanOnly && !automatic) {
+                    Directory.CreateDirectory(destination);
+                    Directory.CreateDirectory(Program.AppDirectory);
+                    InstallShell(destination, true);
+                    File.WriteAllText(settings, destination, Encoding.UTF8);
+                }
+                string error = await Task.Run(() => RunUpdater(destination, scanOnly, current));
+                if (closing || IsDisposed) return;
+                success = error == null;
+                if (success) status.Text = scanOnly ? "Full file scan complete. Ready to play." : "Ready to play again.";
+                else status.Text = (scanOnly ? "File scan failed. " : "Game stopped with an error. ") + error;
             }
-            catch (Exception error) { status.Text = "Unable to start the game."; MessageBox.Show(this, error.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning); }
-            finally { busy = false; play.Enabled = browse.Enabled = installPath.Enabled = true; progress.Style = ProgressBarStyle.Blocks; RefreshPlayLabel(); }
+            catch (Exception error) {
+                if (!closing && !IsDisposed) status.Text = (scanOnly ? "File scan failed. " : "Unable to launch. ") + error.Message;
+            }
+            finally {
+                busy = running = false;
+                if (!closing && !IsDisposed) {
+                    progress.Style = ProgressBarStyle.Blocks;
+                    version.ShowBuild(null, false);
+                    UpdateControls();
+                }
+            }
+            if (success && automatic && !closing) Close();
         }
 
-        string lastOutput;
-        int RunGame(string destination)
+        // Windows PowerShell duplicates Write-Host messages on its XML error
+        // stream. Only surface the first error, without the host metadata.
+        static string ErrorMessage(string line)
+        {
+            if (String.IsNullOrWhiteSpace(line) || line == "#< CLIXML") return null;
+            if (!line.StartsWith("<Objs ", StringComparison.Ordinal)) return line.Trim();
+            var match = System.Text.RegularExpressions.Regex.Match(line, "<S S=\"Error\">([^<]+)</S>");
+            if (!match.Success) return null;
+            return WebUtility.HtmlDecode(match.Groups[1].Value.Replace("_x000D_", "").Replace("_x000A_", " ")).Trim();
+        }
+
+        string RunUpdater(string destination, bool scanOnly, int current)
         {
             var info = Program.StartupProcess(destination);
-            lastOutput = null;
+            if (scanOnly) info.EnvironmentVariables["RRO_FULL_SCAN"] = "1";
+            string failure = null;
             using (var process = new Process { StartInfo = info })
             {
-                process.OutputDataReceived += (sender, e) => ShowOutput(e.Data);
-                process.ErrorDataReceived += (sender, e) => ShowOutput(e.Data);
+                process.OutputDataReceived += (sender, e) => ShowOutput(e.Data, scanOnly, current);
+                process.ErrorDataReceived += (sender, e) => { if (failure == null) failure = ErrorMessage(e.Data); };
                 process.Start();
                 process.BeginOutputReadLine();
                 process.BeginErrorReadLine();
                 process.WaitForExit();
-                return process.ExitCode;
+                return process.ExitCode == 0 ? null : failure ?? "Check the installation folder and try again.";
             }
         }
 
-        void ShowOutput(string message)
+        void ShowOutput(string message, bool scanOnly, int current)
         {
-            if (String.IsNullOrWhiteSpace(message)) return;
-            lastOutput = message;
-            if (IsDisposed || !IsHandleCreated) return;
+            if (String.IsNullOrWhiteSpace(message) || IsDisposed || !IsHandleCreated) return;
             try { BeginInvoke((Action)(() => {
-                if (IsDisposed) return;
+                if (closing || IsDisposed || !busy || attempt != current) return;
                 status.Text = message.Trim();
-                if (message.Contains("Launching Rush")) {
+                if (!scanOnly && !running && message.StartsWith("Launching Rush & Revenue Online", StringComparison.Ordinal)) {
+                    running = true;
                     progress.Style = ProgressBarStyle.Blocks;
-                    version.ShowBuild(PackageCredits.Installed(installPath.Text), true);
+                    bool canRepair;
+                    version.ShowBuild(InstalledBuild(installPath.Text, out canRepair), true);
                 }
             })); }
             catch (InvalidOperationException) { }
