@@ -272,7 +272,6 @@ export interface Snapshot {
     floorTables: Array<ReturnType<typeof import("./floor-visits.js").hostFloorTables>[number] &
       ReturnType<typeof import("./server-sections.js").tableSection> & {sat:boolean;blocked:boolean}>
   };
-  posHistory?: ReturnType<typeof import("./pos-history.js").posHistory>;
   posChecks?: ReturnType<typeof import("./pos-checks.js").openChecks>;
   presences: Array<Record<string, unknown>>;
   trainingTables: Array<{tableLabel:string;tableObjectId:string;characterId:string;displayName:string}>;

@@ -12,7 +12,7 @@ import {servedDrinks} from "../dist/server/service-pass.js";
 import {openingDrinks} from "../dist/server/meal-sequence.js";
 import {allAdults,npcMix} from "../dist/server/bar-service.js";
 import {visualChallenge,groupedChecks,judgeStep} from "../dist/server/visual-tasks.js";
-import {refreshPayment,paymentContext,changeCheck} from "../dist/server/pos-checks.js";
+import {refreshPayment,paymentContext,changeCheck,paidBarSales,openChecks,posAdjustment,creditRefusedOrder} from "../dist/server/pos-checks.js";
 import {checkbackNeeds} from "../dist/server/checkback.js";
 import {visualAnswer} from "./visual-inputs.mjs";
 
@@ -207,6 +207,101 @@ function setup(t,primary=false,round){
   return {db,house,party,worker,account,shift,view,live,go,spot,objectId,action,reg};
 }
 
+function correction(t){
+  const ctx=setup(t);
+  const {db,live,shift,party,objectId,action}=ctx;
+  const other=live.createParty(shift,"npc",null,2);
+  assert.ok(other);
+  live.createTask(shift,"server-contextual-greeting",other,null,{});
+  db.prepare("UPDATE parties SET state='dining',service_phase='server-two-bite-check' WHERE id IN (?,?)").run(party,other);
+  db.prepare("UPDATE service_tasks SET state='completed',completed_at=?,history_json='[]' WHERE party_id IN (?,?) AND activity_id='server-contextual-greeting'")
+    .run(Date.now(),party,other);
+  const read=id=>openChecks(db,shift).find(c=>c.partyId===id);
+  const move=(from,to,seat,item=read(from).lines[0])=>({objectId,action:"move",partyId:from,totalCents:read(from).totalCents,
+    lineId:item.lineId,revision:item.revision,toPartyId:to,toTotalCents:read(to).totalCents,seat});
+  const submit=request=>action("table.receipt",request);
+  const payment=id=>live.createTask(shift,"server-split-payment",id,null,paymentContext(db,id));
+  return {...ctx,other,read,move,submit,payment};
+}
+
+test("one item follows a seat correction and a table transfer without replay, double billing or changing the kitchen",t=>{
+  const {db,live,party,other,shift,read,move,submit,objectId,payment}=correction(t);
+  const task=live.createTask(shift,"server-seat-order",party,null,{part:"main"});
+  const order={posEntry:true,seat:1,quantity:1,totalCents:550,unitCents:550,label:"Salmon",modifier:"No onions"};
+  const history=JSON.stringify([{order}]);
+  db.prepare("UPDATE service_tasks SET state='completed',history_json=? WHERE id=?").run(history,task);
+  const amount=()=>read(party).totalCents+read(other).totalCents;
+  const total=amount(),before=read(party).seatCents;
+  const a=payment(party),b=payment(other);
+  for(const id of [party,other])submit({objectId,action:"print",partyId:id,totalCents:read(id).totalCents});
+  const same=move(party,party,2);
+  assert.throws(()=>submit({...same,seat:3}),/seat/);
+  assert.throws(()=>submit({...same,lineId:"made-up"}),/changed/);
+  submit(same);
+  assert.equal(read(party).printedAt,null);
+  assert.deepEqual(read(party).seatCents,[before[0]-550,before[1]+550]);
+  assert.throws(()=>submit(same),/changed/);
+  const cross=move(party,other,1);
+  assert.throws(()=>submit({...cross,toTotalCents:1}),/updated/);
+  assert.throws(()=>submit({...cross,toPartyId:"another-shift"}),/closed/);
+  submit(cross);
+  assert.equal(amount(),total);
+  assert.deepEqual(read(party).lines,[]);
+  assert.equal(read(other).printedAt,null);
+  assert.equal(read(other).lines[0].modifier,"No onions");
+  assert.equal(read(other).lines[0].seat,1);
+  assert.equal(read(other).lines[0].revision,2);
+  assert.equal(db.prepare("SELECT history_json FROM service_tasks WHERE id=?").get(task).history_json,history);
+  assert.throws(()=>submit(cross),/updated/);
+  for(const [id,p] of [[a,party],[b,other]]){
+    const payment=JSON.parse(db.prepare("SELECT context_json FROM service_tasks WHERE id=?").get(id).context_json);
+    assert.equal(payment.checkCents,read(p).totalCents);
+    assert.deepEqual(payment.checkSeatCents??null,paymentContext(db,p).checkSeatCents);
+  }
+  const reverse=move(other,party,1);
+  db.prepare("UPDATE service_tasks SET state='claimed' WHERE id=?").run(a);
+  assert.throws(()=>submit(reverse),/payment/);
+  db.prepare("UPDATE service_tasks SET state='completed' WHERE id=?").run(a);
+  assert.throws(()=>submit(reverse),/closed/);
+  assert.equal(read(other).lines.length,1);
+  db.prepare("UPDATE parties SET departed_at=? WHERE id IN (?,?)").run(Date.now(),party,other);
+  assert.equal(posAdjustment(db,shift),550);
+});
+
+test("a refused meal credits the moved charge once, even after its original party leaves",t=>{
+  const {db,live,party,other,shift,read,move,submit}=correction(t);
+  const source=live.createTask(shift,"server-seat-order",party,null,{part:"main"});
+  db.prepare("UPDATE service_tasks SET state='completed',history_json=? WHERE id=?")
+    .run(JSON.stringify([{order:{posEntry:true,seat:1,quantity:1,totalCents:550,unitCents:550,label:"Salmon"}}]),source);
+  const otherTotal=read(other).totalCents;
+  submit(move(party,other,2));
+  const context=JSON.parse(db.prepare("SELECT context_json FROM service_tasks WHERE id=?").get(source).context_json);
+  for(let i=0;i<2;i++)creditRefusedOrder(db,party,context,false,[1]);
+  assert.ok(JSON.parse(db.prepare("SELECT history_json FROM service_tasks WHERE id=?").get(source).history_json)[0].order.refunded);
+  assert.equal(read(party).creditCents,0);
+  db.prepare("UPDATE parties SET departed_at=? WHERE id=?").run(Date.now(),party);
+  assert.equal(read(other).creditCents,550);
+  assert.equal(read(other).totalCents,otherTotal);
+  assert.equal(read(other).lines[0].refunded,true);
+});
+
+test("a transferred bar glass pays commission on just the receiving check and keeps its service ticket",t=>{
+  const {db,party,other,shift,read,move,submit,view,action,objectId,payment}=correction(t);
+  const item=view().bar.menu.find(r=>!r.alcoholic && r.frozen);
+  const {ticketId}=action("bar.order",{objectId,partyId:party,seat:2,drinkId:item.id,verified:false});
+  const before=read(other).totalCents;
+  submit(move(party,other,1));
+  assert.equal(read(other).totalCents,before+item.priceCents);
+  assert.equal(read(other).lines[0].modifier,"Seat 1");
+  db.prepare("UPDATE bar_glasses SET mixer='npc/test',bartender=1,status='served' WHERE id=?").run(ticketId);
+  assert.equal(db.prepare("SELECT party_id FROM bar_glasses WHERE id=?").get(ticketId).party_id,party);
+  for(const p of [party,other])db.prepare("UPDATE service_tasks SET state='completed' WHERE id=?").run(payment(p));
+  assert.deepEqual(paidBarSales(db,party),[]);
+  assert.deepEqual(paidBarSales(db,other),[{worker:"npc/test",sales:item.priceCents}]);
+  db.prepare("UPDATE parties SET departed_at=? WHERE id IN (?,?)").run(Date.now(),party,other);
+  assert.equal(posAdjustment(db,shift),item.priceCents);
+});
+
 test("a server can add a round to an NPC-started check mid-meal and see its seat, price and original time",t=>{
   const {db,party,shift,view,live,objectId,action}=setup(t);
   const check=()=>view().posChecks.find(c=>c.partyId===party);
@@ -224,7 +319,8 @@ test("a server can add a round to an NPC-started check mid-meal and see its seat
   const after=check();
   assert.equal(after.totalCents,bill.totalCents+item.priceCents);
   assert.ok(after.lines.some(line=>line.label===item.label && line.modifier==="Seat 2"));
-  assert.ok(view().posHistory.some(row=>row.label===item.label && row.orderedAt===placed && row.modifier==="Seat 2"));
+  assert.equal(view().posHistory,undefined);
+  assert.equal(db.prepare("SELECT ordered_at FROM bar_glasses WHERE id=?").get(ticketId).ordered_at,placed);
   assert.ok(view().bar.orders.some(row=>row.id===ticketId && row.status==="waiting"));
   assert.throws(send,/Deliver/);
   live.createTask(shift,"server-split-payment",party,null,{});

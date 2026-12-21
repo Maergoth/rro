@@ -101,7 +101,7 @@ test("only a working bar hires, pays and trains a bartender on its own duty",asy
   assert.equal(staffedHour(DEFAULT_RATES,1)-staffedHour(),DEFAULT_RATES.bartender);
   for(const [action,node] of Object.entries({pour:"mixing",blend:"frozen",restock:"stock",pickup:"fundamentals"}))
     assert.equal(earn(db,id,role+"-"+action,false).node,role+"/"+node);
-  assert.ok(skillWeb(db,reg,id).filter(n=>n.role===role).every(n=>n.xp===10));
+  assert.ok(skillWeb(db,reg,id).filter(n=>n.role===role).every(n=>n.xp===40));
 });
 test("player job listings quote the owner's wages and refuse a bar job without a well",async t=>{
   const {db,live,other,worker,apply,list,api}=await fixture(t);

@@ -270,7 +270,6 @@ func check_pos(data:Dictionary) -> void:
 	guest.checkInRequest={"partyId":guest.id}
 	var place:Dictionary=hud.events.filter(func(e):return e.get("objectId")==terminals[0]).front()
 	var stop:={"objectId":terminals[0],"objectIds":terminals,"x":place.point.x*2.,"y":place.point.z*2.,"reach":place.reach}
-	s.posHistory=[]
 	s.posChecks=[{"partyId":guest.id,"totalCents":1100,"creditCents":0,"discountCents":0,"percent":0,
 		"printedAt":s.serverTime,"lines":[],"locked":false}]
 	s.tasks=[{"id":"check","partyId":guest.id,"label":"Payment","challengeKind":"payment","phaseIndex":0,"context":{"checkCents":1100},"stop":stop},

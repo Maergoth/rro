@@ -287,6 +287,8 @@ test("a server covering prep turns one loin into five actual thicknesses and ret
   assert.deepEqual(live.handleCommand(owner,slice("steak",lines(),cut.payload.runId)),result);
   const earned=db.prepare("SELECT xp FROM action_progress WHERE character_id=? AND node=?")
     .get(owner.characterId,result.growth.node);
+  assert.equal(result.growth.role,"cook");
+  assert.equal(result.growth.node,"cook/mise");
   assert.equal(earned.xp,result.growth.amount);
   assert.throws(()=>live.handleCommand(cook,{...cut,id:randomUUID()}),{status:409});
   assert.throws(()=>live.handleCommand(owner,slice("patty",lines(),cut.payload.runId)),{status:409});

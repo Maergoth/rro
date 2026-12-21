@@ -172,6 +172,14 @@ func load_station(view,step:Dictionary) -> bool:
 		if i==2:await shot("activity-"+str(step.kind))
 	return true
 
+func bar_pointer(view,button:=false,down:=false)->void:
+	var event:InputEventMouse=InputEventMouseButton.new() if button else InputEventMouseMotion.new()
+	event.position=view.stage.get_global_transform_with_canvas()*view.gestures.target
+	if button:
+		event.button_index=MOUSE_BUTTON_RIGHT
+		event.pressed=down
+	view._input(event)
+
 func all_stations(tree) -> bool:
 	var expected:=["order","pour","tray","rack","trash","scrub","spill","maintenance","prep","sear",
 		"inspect","reset","seat","restock","draw","mix","blend"]
@@ -256,14 +264,20 @@ func all_stations(tree) -> bool:
 				for part in view.recipe.ingredients:
 					var tap:int=view.order.find_custom(func(row):return row.id==part.id)
 					var hold_ms:=roundi(1000.*float(part.ml)/float(part.mlPerSec))
-					view._down(tap)
+					view.bottles[tap].button_down.emit()
+					bar_pointer(view)
+					bar_pointer(view,true,true)
+					if view.gestures.held!=tap or view.pressed!=tap:
+						push_error("Could not aim "+str(part.id)+" in "+kind+" practice")
+						quit(1)
+						return false
 					while Time.get_ticks_msec()-view.started<hold_ms:await process_frame
-					view._up(tap)
+					bar_pointer(view,true,false)
 				if view.recipe.blendMs:
-					view._down(0)
+					view.taps[0].button_down.emit()
 					while Time.get_ticks_msec()-view.started<view.recipe.blendMs:await process_frame
-					view._up(0)
-				if view.recipe.garnish:view._down(view.GARNISH.find(view.recipe.garnish))
+					view.taps[0].button_up.emit()
+				if view.recipe.garnish:view.taps[view.GARNISH.find(view.recipe.garnish)].button_down.emit()
 				if not await check(func():return not view.keep.disabled,"complete "+kind):return false
 				await shot("activity-"+kind)
 				view.keep.pressed.emit()
@@ -687,10 +701,11 @@ func run() -> void:
 	if not await from_home("resume after shop"):return
 	game.career_view.controls.Skills.pressed.emit()
 	await shot("career-skills")
-	var practice=game.career_view.training_view
-	practice.choose_role("server")
-	practice.choose_primary("server/timing")
-	practice.options["drink-forgiveness"].pressed.emit()
+	var practice=game.career_view.training_view.web
+	assert(practice.graph.zoom==practice.graph.min_zoom and practice.roles.size()==7)
+	practice.roles.server.pressed.emit()
+	practice.list.item_selected.emit(practice.list_ids["drink-forgiveness"])
+	assert(practice.graph.selected=="drink-forgiveness" and practice.detail.get_parsed_text().contains("drink ticket"))
 	await shot("career-drinks")
 	game.career_view.dismiss()
 	screen=game.career_view

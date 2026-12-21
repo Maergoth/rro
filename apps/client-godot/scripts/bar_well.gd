@@ -232,6 +232,32 @@ func place(parent:Node3D,at:Vector3,rank:=1) -> Node3D:
 	model.set_meta("rail",rail)
 	return model
 
+func _pass_ticket(cup:Node3D,drink:Dictionary) -> void:
+	# Reuse the same little ticket on this coaster for later rounds.
+	var label:=cup.get_node_or_null("PassSlip/Seat") as Label3D
+	if not label:
+		if not meshes.has("pass_slip"):
+			_start()
+			_block(Vector3.ZERO,Vector3(.107,.002,.069),"fff4d9")
+			_block(Vector3(0,.0014,-.025),Vector3(.093,.0005,.006),ENAMEL)
+			for i in 13:
+				_block(Vector3(-.042+i*.007,.0014,.023),Vector3(.002 if i%3 else .004,.0005,.011),DARK)
+			meshes.pass_slip=_finish("pass_slip")
+		var paper:=_piece(cup,"PassSlip",Vector3(-.067,.003,-.017),meshes.pass_slip)
+		paper.rotation.y=.18
+		label=Label3D.new()
+		label.name="Seat"
+		label.pixel_size=.00057
+		label.font_size=34
+		label.outline_size=0
+		label.modulate=Color("172734")
+		label.rotation=Vector3(-PI*.5,PI,0.)
+		label.position.y=.002
+		label.double_sided=false
+		paper.add_child(label)
+	var caption:="%s / %d"%[str(drink.get("tableLabel","")).trim_prefix("Table "),int(drink.get("seat",1))]
+	if caption!=label.text:label.text=caption
+
 func sync(view,data:Dictionary) -> void:
 	if not stations:
 		if is_instance_valid(orders):
@@ -253,5 +279,6 @@ func sync(view,data:Dictionary) -> void:
 		var cup=stations[well][slot]
 		occupied[cup]=true
 		cup.fill_bar(drink,6,view.serving_trays)
+		_pass_ticket(cup,drink)
 	for cups in stations.values():
 		for cup in cups:cup.visible=occupied.has(cup)

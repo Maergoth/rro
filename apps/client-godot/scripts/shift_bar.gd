@@ -96,9 +96,27 @@ func _label(label:Label,key:String,pt:int,color:Color) -> void:
 	row.add_child(label)
 	label.name=key
 	label.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
-	label.add_theme_font_override("font",UI.font(730))
+	var face:=UI.font(730)
+	face.opentype_features={TextServerManager.get_primary_interface().name_to_tag("tnum"):1}
+	label.add_theme_font_override("font",face)
 	label.add_theme_font_size_override("font_size",pt)
 	label.add_theme_color_override("font_color",color)
+
+# Reserve the widest digits even when a fallback face has no tabular figures.
+# Measure only when the surrounding text or the digit count changes.
+static func set_time(label:Label,value:String) -> void:
+	if label.text==value:return
+	var pattern:=""
+	for c in value:pattern+="#" if c>="0" and c<="9" else c
+	if pattern!=label.get_meta("clock_pattern",""):
+		var face:=label.get_theme_font("font")
+		var pt:=label.get_theme_font_size("font_size")
+		var widest:=0.
+		for digit in "0123456789":
+			widest=maxf(widest,face.get_string_size(pattern.replace("#",digit),HORIZONTAL_ALIGNMENT_LEFT,-1,pt).x)
+		label.custom_minimum_size.x=ceilf(widest)+label.get_theme_stylebox("normal").get_minimum_size().x+2
+		label.set_meta("clock_pattern",pattern)
+	label.text=value
 
 func _style_button(button:Button,shortcut:="") -> void:
 	var primary:=button==toggle
@@ -189,7 +207,7 @@ func refresh() -> void:
 		tablet_requests.visible=game.latest_snapshot.get("layout",{}).get("pos",{}).get("tablets",false)
 		var requests:bool=game.latest_snapshot.get("parties",[]).any(func(p):return p.get("checkInRequest"))
 		tablet_requests.text="POS · Guest requests" if requests else "Handheld POS"
-	clock.text=game.duty_clock()
+	set_time(clock,game.duty_clock())
 	var now:=Time.get_ticks_msec()+int(game.realtime.clock_offset) if game.realtime.authenticated else int(game.latest_snapshot.get("serverTime",0))
 	growth.update(game,now)
 	var until:=int(shift.prepUntil) if shift.get("prepUntil") else 0
@@ -198,7 +216,7 @@ func refresh() -> void:
 	if shift.get("state")=="closing":message="Closing"
 	elif shift.get("closedTraining"):message="Training"
 	elif shift.get("doorLocked"):message="Door locked"
-	elif left:message="Doors in %d:%02d"%[floori(left/60.),left%60]
+	elif left:message="Doors in %02d:%02d"%[floori(left/60.),left%60]
 	elif shift.get("seatingLocked"):message="Last seating"
 	elif shift.get("seatingLimit",8)==0:message="Seating paused"
 	for task in game.latest_snapshot.get("tasks",[]):
@@ -207,7 +225,6 @@ func refresh() -> void:
 			message=("Menus  ·  " if escort.has("sittingAt") else "Leading to ")+str(escort.table)
 			break
 	if phase.text==message:return
-	phase.text=message
 	phase.add_theme_color_override("font_color",MINT if message=="Open" else GOLD)
 	var style:=UI.box(Color("124940") if message=="Open" else Color("504233"),Color.TRANSPARENT,14)
 	style.content_margin_left=12
@@ -216,3 +233,4 @@ func refresh() -> void:
 	phase.custom_minimum_size.y=28
 	phase.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	phase.add_theme_stylebox_override("normal",style)
+	set_time(phase,message)

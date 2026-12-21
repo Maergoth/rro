@@ -238,12 +238,13 @@ func run() -> void:
 	latest_snapshot.tasks=[{"id":"pickup","label":"Pick up","activityId":"server-delivery-seat-match","challengeKind":"tray","partyId":"group",
 		"context":{"barWell":"pro","drinkOnly":true,"drinkLabel":"Latte","barGlass":"A"},"phaseIndex":0}]
 	update()
-	assert(paper.visible and plain.get_node("Receipt").visible and printer.count==1 and pro.get_node("Pickup1").visible)
+	assert(not paper.visible and not plain.get_node("Receipt").visible and printer.count==0)
+	assert(pro.get_node("Pickup1/PassSlip/Seat").is_visible_in_tree())
 	var stale:=latest_snapshot.duplicate(true)
 	stale.serverTime-=700
 	stale.bar.tickets.append(hot)
 	iso.bar_art.sync(iso,stale)
-	assert(paper.visible and printer.count==1)
+	assert(not paper.visible and printer.count==0)
 	aim("pro",pro.get_node("Pickup1").position,Vector3(0,1.61,-.96))
 	click()
 	assert(hud.actions.size()==1 and "Latte" in hud.actions[0].text)

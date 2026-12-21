@@ -2,7 +2,8 @@ import {randomBytes} from "node:crypto";
 import {exteriorDoor,homeSnapshot} from "./home-snapshot.js";
 import {characterLook} from "./character-look.js";
 import {newId,transaction} from "./database.js";
-import {streetAddress} from "./district-lots.js";
+import {location,streetAddress} from "./district-lots.js";
+import {streetPlayer} from "./street-presence.js";
 import {furnishings,furnitureById,homeFloors,readHomePlan,storageLimit} from "./home-layout.js";
 import {changeHousing,ensureResidence,homeModel,housing,rearrangeHome} from "./housing.js";
 import {useWardrobe} from "./home-wardrobe.js";
@@ -232,13 +233,33 @@ function visitorView(db:Database,owner:string){
     preview:false,furniture:furnishings,storageLimit,inventory:[],history:[],notice:"",bonuses:{},cashCents:0,listings:[]};
 }
 
+// A nearby pedestrian can stage one static ground floor. This is not a visit.
+// Never return inventory, occupants, account details or the full build catalog.
+function approach(db:Database,id:string,owner:string,site:unknown,session:string,now:number){
+  const walker=streetPlayer(db,id,now);
+  if(!walker||walker.mode!=="foot"||walker.session!==session||typeof site!=="string")
+    throw new ApiError(409,"Walk up to the house first.");
+  const address=db.prepare(`SELECT s.lot FROM residential_sites s
+    WHERE s.character_id=? AND s.region_id=? AND s.site_id=? AND (s.character_id=? OR EXISTS (
+      SELECT 1 FROM home_access WHERE owner_id=s.character_id AND visitor_id=? AND (invite_until IS NULL OR invite_until>?)
+    ))`).get(owner,walker.regionId,site,id,id,now);
+  if(!address)throw new ApiError(403,"This home is unavailable.");
+  const point=location(Number(address.lot));
+  if(Math.hypot(point.x-walker.x,point.z-walker.z)>40)throw new ApiError(409,"Walk up to the house first.");
+  const {version,home}=visitorView(db,owner);
+  const {upperFloors:_,...layout}=home.layout;
+  const placed=new Set(layout.objects.map(piece=>piece.definitionId));
+  return {version,home:{siteId:site,layout},inventory:[],furniture:furnishings.filter(item=>placed.has(item.id))};
+}
+
 export function homeVisit(db:Database,id:string,session:string,body:Body,now=Date.now()){
   // Body upload is asynchronous. Re-check the selected character and session
   // before changing grants, consuming a pass or editing another player's room.
   if(!db.prepare("SELECT 1 FROM sessions WHERE id=? AND character_id=? AND expires_at>?").get(session,id,now))
     throw new ApiError(401,"Sign in to this character again.");
-  db.prepare("DELETE FROM home_visitors WHERE expires_at<=?").run(now);
   const {action,ownerId:owner}=body;
+  if(action==="approach"&&typeof owner==="string")return approach(db,id,owner,body.siteId,session,now);
+  db.prepare("DELETE FROM home_visitors WHERE expires_at<=?").run(now);
   if(action==="grant")return transaction(db,()=>{
     grant(db,id,body,now);
     return visitDirectory(db,id,now);
@@ -259,11 +280,13 @@ export function homeVisit(db:Database,id:string,session:string,body:Body,now=Dat
   const perform=()=>{
     if(action==="enter")Parlor.checkHomeEdit(db,id);
     if(action==="enter"&&owner===id)ensureResidence(db,id,now);
-    const room=db.prepare(`SELECT h.version,h.listing_id,h.region_id,a.invite_until,a.can_move,p.shape FROM player_housing h
+    const room=db.prepare(`SELECT h.version,h.listing_id,h.region_id,s.site_id,a.invite_until,a.can_move,p.shape FROM player_housing h
       LEFT JOIN residential_sites s ON s.character_id=h.character_id LEFT JOIN residential_parcels p ON p.site_id=s.site_id
       LEFT JOIN home_access a ON h.character_id=a.owner_id AND a.visitor_id=?
       WHERE h.character_id=? AND h.tenure IS NOT NULL AND (h.character_id=? OR a.visitor_id IS NOT NULL)`).get(id,owner,id);
     if(!room)throw new ApiError(403,"This home is unavailable.");
+    if(action==="enter"&&body.siteId!==undefined&&room.site_id!==body.siteId)
+      throw new ApiError(409,"This address has changed. Check the map again.");
     const {width,height}=homeModel(String(room.listing_id),room.shape??"single");
     const visitId=action==="enter"?enter(db,id,owner,session,width,height,now,body.door):body.visitId;
     const here=typeof visitId==="string" && db.prepare(`SELECT display_name,floor_count FROM home_visitors

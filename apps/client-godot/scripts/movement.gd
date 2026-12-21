@@ -20,6 +20,7 @@ var energy_max:=100.
 var pace:=1.
 var fast:=false
 var exhausted:=false
+var zen:=false
 # Presentation only. Movement, collision and interaction always use position.
 var frame_offset:=Vector2.ZERO
 var correction:=Vector2.ZERO
@@ -153,7 +154,7 @@ func step(direction: Vector2) -> void:
 	if nx!=position.x and allowed(Vector2(nx,position.y)):position.x=nx
 	if ny!=position.y and allowed(Vector2(position.x,ny)):position.y=ny
 	var travel:=before.distance_to(position)
-	if boost and travel>0.:
+	if boost and travel>0. and not zen:
 		energy=maxf(0.,energy-travel*FAST_DRAIN/speed)
 	elif not exhausted:
 		energy=minf(energy_max,energy+(WALKING_RECOVERY if travel>0. else STANDING_RECOVERY)/HZ)

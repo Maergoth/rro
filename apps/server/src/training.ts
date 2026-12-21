@@ -6,10 +6,9 @@ import {ApiError,type Database,type RoleDefinition} from "./types.js";
 import type {ContentRegistry} from "./content.js";
 
 import {abilities,ranks,primaryLabel,roleTrees} from "./mastery.js";
+import {webTalents} from "./web-talents.js";
 
 const characterPoints=prepareOnce("SELECT xp,skill_points FROM characters WHERE id=?");
-const actionSpending=prepareOnce("SELECT node,spent FROM action_progress WHERE character_id=?");
-const learnedRanks=prepareOnce("SELECT skill_id,ranks FROM skill_unlocks WHERE character_id=?");
 const starterBuild=prepareOnce("SELECT 1 FROM starting_builds WHERE character_id=?");
 
 function roleEffects(role:RoleDefinition,unlocks:Map<string,number>,luck:number){
@@ -48,29 +47,21 @@ export function training(db:Database,reg:ContentRegistry,id:string,
   attributeValues:ReturnType<typeof characterAttributes> = characterAttributes(db,id)){
   // Only permanent investments power a learned tree. Gear contributes to the
   // separate role-wide attribute calculation, never to this bonus or Luck.
-  const invested=new Map(attributeValues.map(a=>[a.attributeId,Math.max(0,Math.round(a.value-(a.homeBonus??0))-BASE_ATTRIBUTE)]));
+  const invested=new Map(attributeValues.map(a=>[a.attributeId,Math.max(0,Math.round(a.value-(a.homeBonus??0)-(a.webBonus??0))-BASE_ATTRIBUTE)]));
   const luck=invested.get("luck")??0;
   const character=characterPoints(db).get(id)!;
   const unlocks=ranks(db,id);
-  const spending=new Map(actionSpending(db).all(id)
-    .map(r=>[String(r.node),Number(r.spent)]));
-  const base=new Map(learnedRanks(db).all(id).map(r=>[String(r.skill_id),Number(r.ranks)]));
   const roles=reg.content.roles.filter(r=>r.kind==="base").map(role=>{
     const learned=role.skills.filter(s=>unlocks.has(s.id));
-    // Starter ranks are separate from earned points. The latter include
-    // active abilities and are already counted once in action_progress.
-    for(const skill of learned){
-      const key=role.id+"/"+(skill.branch??"fundamentals");
-      spending.set(key,(spending.get(key)??0)+skill.cost*(base.get(skill.id)??0));
-    }
     const treeBonus:Record<string,number>={};
     let spent=0;
     const focus=roleTrees(role).map(b=>{
       const key=role.id+"/"+b.id;
-      // Flexible milestone points buy the same benefits as earned ranks.
-      const bought=learned.reduce((n,s)=>n+((s.branch??"fundamentals")===b.id?(unlocks.get(s.id)??0):0),0)
-        +(abilities[key]??[]).reduce((n,p)=>n+(unlocks.get(p.id)??0),0);
-      const points=Math.max(bought,spending.get(key)??0);
+      // Specialization belongs to the skills bought, regardless of which
+      // class funded them. Starter and milestone ranks count the same.
+      const points=learned.reduce((n,s)=>n+((s.branch??"fundamentals")===b.id?(unlocks.get(s.id)??0):0),0)
+        +(abilities[key]??[]).reduce((n,p)=>n+(unlocks.get(p.id)??0),0)
+        +(webTalents[key]??[]).reduce((n,p)=>n+(unlocks.get(p.id)??0),0);
       spent+=points;
       treeBonus[key]=points>0 ? invested.get(b.statId)??0 : 0;
       return {id:b.id,label:primaryLabel(role.id,b.id,b.label),points};
@@ -79,8 +70,9 @@ export function training(db:Database,reg:ContentRegistry,id:string,
     return {id:role.id,label:role.label,spent,branch,treeBonus,...roleEffects(role,unlocks,luck)};
   });
   const sorted=roles.slice().sort((a,b)=>b.spent-a.spent);
-  const best=sorted[0]!;
-  const classLabel=!best.spent?"Rookie":best.spent===sorted[1]?.spent?"All-rounder":
+  const best=sorted[0]!,second=sorted[1];
+  const classLabel=!best.spent?"Rookie":best.spent===sorted[2]?.spent?"All-rounder":
+    best.spent===second?.spent?best.label+" + "+second.label:
     best.label+(best.branch?" · "+best.branch:"");
   const starter=!starterBuild(db).get(id)
     && character.xp===0 && character.skill_points===STARTER_SKILL_POINTS && !unlocks.size;
@@ -88,12 +80,12 @@ export function training(db:Database,reg:ContentRegistry,id:string,
 }
 
 // Each repeated stat ID adds one point. Only the initial rank of a single
-// passive is free. Later ranks use points earned in that skill's tree.
+// passive is free. Later ranks use points earned across all classes.
 export function train(db:Database,reg:ContentRegistry,id:string,body:Record<string,unknown>,carSeed?:string){
   return transaction(db,()=>{
     if(!db.prepare("SELECT 1 FROM characters WHERE id=? AND length(trim(name))>=2").get(id))throw new ApiError(409,"Choose your character name in the creator first.");
     const profile=training(db,reg,id);
-    if(!profile.starter)throw new ApiError(409,"Spend earned skill points in their own tree.");
+    if(!profile.starter)throw new ApiError(409,"Spend earned skill points in the skill web.");
     if(body.starter!==profile.starter || body.points!==STARTER_SKILL_POINTS)throw new ApiError(409,"Your training changed. Reopen Skills.");
     const choices=body.skills;
     if(!Array.isArray(choices)||choices.length!==STARTER_SKILL_POINTS)throw new ApiError(400,"Choose one starting skill.");

@@ -276,7 +276,7 @@ func visit_dealer(trip,street) -> void:
 	assert(street.vehicle_sku==sku and not dealer.seated)
 	print("Bought and boarded ",sku)
 
-func finish_home_route(street) -> void:
+func finish_home_route(street,walk_in:=false) -> void:
 	var home:Dictionary=street.destination
 	assert(home.kind=="home")
 	await preload("board-trip.gd").follow_route(street)
@@ -291,7 +291,55 @@ func finish_home_route(street) -> void:
 	street.yaw=PI if home.facing<0 else 0.
 	street.nearest()
 	assert(street.nearby.get("id")==home.id,"Walk to the door from %s toward %s"%[street.position_2d,step])
-	street.interact()
+	if walk_in:
+		var trip=game.travel
+		var threshold=trip.threshold
+		var original:Dictionary=game.bootstrap.character.get("webEffects",{})
+		game.bootstrap.character.webEffects={"speed":10.}
+		trip.set_profile(street)
+		assert(is_equal_approx(street.walk_scale,1.1))
+		# Simulate a key vanishing at the moment of entry. Keep the street,
+		# prevent held movement from resubmitting and allow a fresh attempt.
+		street.frozen=true
+		trip.loading=true
+		trip.admitted(false,{"error":{"message":"Access changed."}},403)
+		assert(not street.frozen and not trip.loading and not street.walk_through_door(Vector2.UP))
+		street.walk_through_door(Vector2.ZERO)
+		while not threshold.staged:await process_frame
+		assert(not threshold.staged.can_process() and not threshold.staged.visible)
+		assert(threshold.staged.viewport_3d.render_target_update_mode==SubViewport.UPDATE_DISABLED)
+		assert(threshold.staged.actors.is_empty() and threshold.staged.draft.floors.size()==1)
+		var old:WeakRef=weakref(threshold.staged)
+		var pos:Vector2=street.position_2d
+		street.position_2d+=Vector2(90.,0.)
+		threshold._process(.3)
+		assert(not threshold.staged)
+		street.position_2d=pos
+		await process_frame
+		assert(not old.get_ref())
+		while not threshold.staged:await process_frame
+		var prepared=threshold.staged
+		var door:Vector2i=street.nearby_door
+		var yaw:float=street.yaw
+		assert(not street.walk_through_door(Vector2.RIGHT) and not street.frozen)
+		street.focused=true
+		street.capture()
+		Input.action_press("move_up")
+		for i in 100:
+			street._process(.016)
+			if street.frozen:break
+		Input.action_release("move_up")
+		assert(street.frozen and trip.loading and street.is_visible_in_tree() and street.entering_door==door)
+		while game.travel:await process_frame
+		var market=game.career_view.housing_window
+		assert(not market.loading and not market.page and market.builder.view==prepared)
+		assert(is_equal_approx(prepared.motion.map.speed,4.8*1.1))
+		game.bootstrap.character.webEffects=original
+		assert(prepared.can_process() and prepared.is_visible_in_tree() and prepared.draft.floors.size()==2)
+		assert(is_equal_approx(cos(prepared.yaw+(PI if home.facing<0 else 0.)-yaw),1.))
+		assert(market.builder.session and not market.builder.touring and market.builder.interactions)
+		print("Walk-in reused dormant floor, live session and street")
+	else:street.interact()
 	print("Entered home at the door")
 
 func run() -> void:
@@ -408,7 +456,7 @@ func run() -> void:
 	assert(street.hud.map_open and street.driving and street.position_2d==origin)
 	street.hud.close_map()
 	street.start_auto()
-	await finish_home_route(street)
+	await finish_home_route(street,true)
 	while game.travel:await process_frame
 	while not is_instance_valid(game.career_view.housing_window.builder):await process_frame
 	var room=game.career_view.housing_window.builder

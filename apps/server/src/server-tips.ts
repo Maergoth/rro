@@ -109,6 +109,7 @@ export function tipReceipts(db:Database,shift:string,worker:string,ids:string[])
 }
 
 import {checkCents,paidCheckCents} from "./pos-checks.js";
+import {webEffects} from "./web-talents.js";
 export {checkCents};
 
 export function gratuity(check:number,service:number,food:number,friendly=false){
@@ -130,7 +131,9 @@ export function payServerTip(db:Database,partyId:string) {
   if(!party)return;
   const check=paidCheckCents(db,partyId);
   if(check===undefined)return;
-  const {percent,amount}=gratuity(check,Number(party.service),Number(party.food??party.service),!!party.friendly);
+  const {percent,amount:base}=gratuity(check,Number(party.service),Number(party.food??party.service),!!party.friendly);
+  // Preserve the guest's percentage. Apply the employee's bonus only to their receipt.
+  const amount=Math.round(base*(100+webEffects(db,worker).tips)/100);
   // The party is the idempotency key. Guest tips are separate from house
   // sales and from any amount the guest spent to increase the difficulty.
   transaction(db,()=>{

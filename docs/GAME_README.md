@@ -71,9 +71,11 @@ In the character list, **My data → Choose folder & save** exports [your accoun
 
 ## Character and role progression
 
-Your level counts learned skill ranks. The free starter rank counts once. All **208 skills** across seven jobs can reach rank three on one character, currently **level 624**. Unspent points leave your level unchanged. Existing saves retain skills, XP and banked points. A separate role level unlocks equipment.
+**Your level counts learned ranks.** One character can master all 278 skills across seven jobs and reach level 694. The free starter rank counts once. Unspent points leave your level unchanged. Existing saves retain skills, XP and banked points. A separate role level unlocks equipment.
 
-- Earn one point per 100 tree XP for that tree. Each 1,000 personal XP earns a flexible point for any tree. On shift, press **C** and open **Profession** to spend points. Hover over the header bars for progress toward the next points.
+- Each job has one class XP bar. Complete a guest ticket for 20 class XP or a house task for 10. Every 100 class XP or 1,000 personal XP earns a point you can use in any job.
+- Open **Skills** or press **C → Profession** on shift. Click a job to center the web, drag to pan and scroll to zoom. Pick a skill on the map or from the list and choose **Learn**. Any point can buy any available rank, even in a different job.
+- The 196 original passives and 12 active abilities have three ranks each. The 70 additional passives have one rank each. Check the tradeoffs on ornate skills before spending a point. **My bonuses** shows how these effects combine.
 - Matching your clocked-in duty adds 10% personal XP. Travel, rested XP and a qualifying meal at another restaurant can also increase personal XP. See [character growth](CAREER.md#character-growth).
 - Posted wages apply to time on duty. Tips follow the first greeting. Bartenders can earn commission on eligible sales. A separate daily bonus pool earns $100 per open hour up to $1,000 per restaurant, subject to a settled check, regional performance and time worked. See [pay and bonuses](ECONOMY.md).
 

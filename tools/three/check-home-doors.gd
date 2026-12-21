@@ -93,6 +93,11 @@ func check_street(shell:Dictionary,facing:int,drive:String) -> void:
 		b.nearest()
 		check(b.nearby_door==key and b.nearby.get("id")==home.id,"Street reticle selects "+str(key))
 		var old:=events.size()
+		check(not b.walk_through_door(Vector2.RIGHT),"Strafing cannot admit a player")
+		check(b.walk_through_door(Vector2.UP) and events.size()==old+1 and b.entering_door==key,"Walk into the selected door")
+		check(not b.walk_through_door(Vector2.UP),"Only one admission per crossing")
+		b.frozen=false
+		old=events.size()
 		press(b,KEY_E)
 		check(events.size()==old+1 and b.entering_door==key,"E crosses only the selected door")
 		b.frozen=false

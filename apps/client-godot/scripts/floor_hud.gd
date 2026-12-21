@@ -486,13 +486,12 @@ func _pos_state(place:Dictionary) -> Array:
 	return [place.get("terminal"),place.get("tablet"),place.get("requests"),place.get("pos_job")]
 
 func _plan_changed(snapshot:Dictionary) -> bool:
-	if picker.has_meta("checks") and picker.get_meta("checks")!=snapshot.get("posChecks",[]):return true
+	if picker.has_meta("checks") and picker.get_meta("checks")!=[snapshot.has("posChecks"),snapshot.get("posChecks",[])]:return true
 	if picker.has_meta("round"):
 		var choice:Dictionary=picker.get_meta("round")
 		if choice.get("data",[])!=PosOrders.round_data(snapshot,choice.get("party","")):return true
 	if picker.has_meta("tablet_map") and picker.get_meta("ids")!=_tablet().jobs.map(func(t):return t.id):return true
 	if picker.get_meta("rotation",{})!=snapshot.get("hostStand",{}):return true
-	if picker.has_meta("orders_history") and (picker.get_meta("loaded")!=snapshot.has("posHistory") or picker.get_meta("orders_history")!=snapshot.get("posHistory",[])):return true
 	if picker.has_node("HostFloor"):picker.get_node("HostFloor").update_layout(room,snapshot.layout)
 	return false
 
@@ -782,9 +781,7 @@ func _select(place:Dictionary,refreshing:=false) -> void:
 	if stand:picker.set_meta("rotation",stand)
 	if place.key=="host-stand":picker.set_meta("host_staff",_host_employee())
 	if terminal:
-		picker.set_meta("loaded",data.has("posHistory"))
-		picker.set_meta("orders_history",data.get("posHistory",[]))
-		picker.set_meta("checks",data.get("posChecks",[]))
+		picker.set_meta("checks",[data.has("posChecks"),data.get("posChecks",[])])
 	if place.key=="service-tablet":picker.set_meta("tablet_map",true)
 	var heading:=UI.text(picker,Rect2(20,8,290,46),"Drink pickup" if rail and not (bar and not aboard) else "Pour Drinks" if bar else place.title,23,GOLD,820)
 	var font:=heading.get_theme_font("font")

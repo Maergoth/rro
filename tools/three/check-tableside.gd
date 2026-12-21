@@ -91,7 +91,7 @@ func _deferred_tablet() -> void:
 	var snap:Dictionary=game.latest_snapshot
 	snap.layout.pos.tablets=true
 	snap.serverTime=Time.get_ticks_msec()
-	snap.posHistory=[]
+	snap.posChecks=[]
 	snap.hostStand.tables=[{"partyId":"party","tableLabel":"T3"}]
 	pad=game.open(true)
 	assert(game.activity_window.panel.visible and pad.deferred)

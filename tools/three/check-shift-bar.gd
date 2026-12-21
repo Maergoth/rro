@@ -199,7 +199,7 @@ func run() -> void:
 	var hud=game.current_floor.floor_hud
 	await frame("prep")
 	assert(hud.looking and not bar.actions.visible)
-	assert(bar.phase.text=="Doors in 1:00")
+	assert(bar.phase.text=="Doors in 01:00")
 	assert(bar.clock.text.contains("00:04:00"))
 	assert(not hud._orb_hovered(hud.get_local_mouse_position()))
 	for button in bar.find_children("*","Button",true,false):assert(not button.text.contains("Tickets"))

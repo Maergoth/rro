@@ -57,11 +57,36 @@ func shot(label:String) -> void:
 	DirAccess.make_dir_recursive_absolute(dir)
 	assert(root.get_texture().get_image().save_png(dir.path_join("bar-"+label+".png"))==OK)
 
+func pointer(point:Vector2,button:int=0,down:=false) -> void:
+	var event:InputEventMouse=InputEventMouseButton.new() if button else InputEventMouseMotion.new()
+	event.position=panel.stage.get_global_transform_with_canvas()*point
+	if button:
+		event.button_index=button
+		event.pressed=down
+	panel._input(event)
+
+func grab(i:int) -> void:
+	panel.bottles[i].button_down.emit()
+	assert(panel.gestures.held==i and panel.pressed==-1)
+	pointer(Vector2(25,20),MOUSE_BUTTON_RIGHT,true)
+	assert(panel.pressed==-1)
+	pointer(panel.gestures.target)
+	pointer(panel.gestures.target,MOUSE_BUTTON_RIGHT,true)
+	assert(panel.pressed==i and panel.camera._stream.visible)
+
+func drag(from:Vector2,to:Vector2) -> void:
+	pointer(from,MOUSE_BUTTON_LEFT,true)
+	pointer(to)
+	pointer(to,MOUSE_BUTTON_LEFT,false)
+
 func press(i:int,ms:int) -> void:
-	panel.taps[i].button_down.emit()
+	var blend:bool=panel._phase()=="blend"
+	if blend:panel.taps[i].button_down.emit()
+	else:grab(i)
 	assert(panel.pressed==i)
 	panel.started=Time.get_ticks_msec()-ms
-	panel.taps[i].button_up.emit()
+	if blend:panel.taps[i].button_up.emit()
+	else:pointer(panel.gestures.target,MOUSE_BUTTON_RIGHT,false)
 	assert(panel.pressed<0)
 
 func run() -> void:
@@ -123,11 +148,14 @@ func run() -> void:
 	panel.redo.pressed.emit()
 	assert(sent.size()==2 and not panel.pours)
 	await shot("station")
-	panel._down(2)
+	grab(2)
+	panel._notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	assert(panel.pressed<0 and panel.gestures.held==-1 and panel.pours.is_empty())
+	grab(2)
 	panel.started=Time.get_ticks_msec()-600
 	await shot("measure")
 	panel.started=Time.get_ticks_msec()-1000
-	panel._up(2)
+	pointer(panel.gestures.target,MOUSE_BUTTON_RIGHT,false)
 	press(1,1333)
 	press(0,333)
 	assert(panel._phase()=="blend")
@@ -146,8 +174,14 @@ func run() -> void:
 	bar.inventory[0].available=760
 	panel.refresh(latest_snapshot)
 	assert(not panel.keep.disabled and panel.garnish=="Lime")
-	panel.keep.pressed.emit()
-	assert(sent.size()==3 and sent.back()[0]=="bar.keep" and sent.back()[1].pours[1].id=="pineapple")
+	var hand=panel.gestures
+	assert(not panel.keep.visible)
+	drag(hand.glass,Vector2(100,100))
+	assert(not hand.staged and sent.size()==2)
+	drag(hand.glass,hand.rail.get_center())
+	assert(sent.size()==2 and hand.staged==hand.CUP)
+	drag(hand.ticket,hand.rail.get_center())
+	assert(sent.size()==3 and sent.back()[0]=="bar.keep" and sent.back()[1].pours[1].id=="pineapple" and sent.back()[1].destination=="pass")
 	command_rejected.emit("3","Measure again before serving.")
 	assert(panel.keep.disabled and not panel.redo.disabled and panel.pours.size()==3)
 	panel.redo.pressed.emit()
@@ -156,17 +190,25 @@ func run() -> void:
 	press(0,3400)
 	panel._down(0)
 	assert(panel._phase()=="done")
-	panel.keep.pressed.emit()
+	drag(hand.ticket,hand.rail.get_center())
+	assert(hand.staged==hand.TICKET and sent.size()==3)
+	drag(hand.glass,hand.rail.get_center())
 	command_acknowledged.emit("4",{})
 	bar.tickets.erase(ticket)
 	panel.refresh(latest_snapshot)
 	assert(sent.back()==["bar.claim",{"wellId":"well","ticketId":"B"}])
 	next.wellId="well"
+	next.counterWells=["well"]
 	next.claimedByCharacterId="bartender"
 	command_acknowledged.emit("5",{})
 	panel.refresh(latest_snapshot)
 	press(0,1667)
 	assert(panel._phase()=="done")
+	assert(hand.guest.has_area())
+	drag(hand.glass,hand.guest.get_center())
+	assert(sent.size()==6 and sent.back()[1].destination=="guest" and sent.back()[1].seat==3)
+	command_rejected.emit("6","Guest left")
+	assert(not hand.staged and not hand.destination)
 	panel.close()
 	assert(not current_floor.has_meta("overhead_grill") and sent.back()[0]=="bar.release")
 	await process_frame
@@ -222,7 +264,7 @@ func _test_pos() -> void:
 	root.add_child(controls)
 	var state:Dictionary={}
 	var data:Dictionary={"serverTime":1000,"hostStand":{"tables":[{"partyId":"g","tableLabel":"T1"}]},
-		"posHistory":[],"posChecks":[{"partyId":"g","totalCents":2000,"coverCents":2000,"creditCents":0,
+		"posChecks":[{"partyId":"g","totalCents":2000,"coverCents":2000,"creditCents":0,
 			"discountCents":0,"printedAt":null,"locked":false,"percent":0,"lines":[],"canOrderBar":true}],
 		"parties":[{"id":"g","size":2}],"bar":{"menu":[
 			{"id":"lager","label":"Lager","priceCents":820,"frozen":false,"alcoholic":true},
@@ -265,12 +307,10 @@ func _test_pos() -> void:
 	controls._show_table(["T1"])
 	assert(controls.find_children("*","Button",true,false).all(func(b):return b.text!="Bar round"))
 	var has_line:=func(prefix:String):return controls.find_children("*","Label",true,false).any(func(l):return l.text.begins_with(prefix))
-	assert(has_line.call("Seat 1 · Steak") and has_line.call("Table · Nachos") and has_line.call("Seat 2 · Tea"))
+	assert(has_line.call("Steak") and has_line.call("Table · Nachos") and has_line.call("Tea"))
 	assert(not has_line.call("    Seat 2"))
-	controls.find_children("*","Button",true,false).filter(func(b):return b.text=="By seat")[0].pressed.emit()
 	assert(has_line.call("Seat 1     $11.50") and has_line.call("Seat 2     $8.50") and has_line.call("Total     $20.00"))
-	controls.find_children("*","Button",true,false).filter(func(b):return b.text=="Items")[0].pressed.emit()
-	assert(has_line.call("Seat 1 · Steak"))
+	assert(not has_line.call("Order history"))
 	controls.queue_free()
 	plan.queue_free()
 	var payment=preload("res://scripts/table_service.gd").new()

@@ -2,6 +2,7 @@ import {checkOpening,employerClosure,employmentDetails,requireLocalJob} from "./
 import {houseBarWells} from "./bar-access.js";
 import { generatePlots } from "./plots.js";
 import { characterAttributes, roleFit } from "./attributes.js";
+import {webEffects} from "./web-talents.js";
 import { depart } from "./parking.js";
 import {commute} from "./commute.js";
 import {fishing,nearbyChests} from "./fishing.js";
@@ -116,13 +117,14 @@ function roster(db:Database,registry:ContentRegistry,account:AuthenticatedAccoun
 
 function characterPayload(db: Database, registry: ContentRegistry, account: AuthenticatedAccount): Record<string, unknown> {
   const character = db.prepare("SELECT * FROM characters WHERE id = ?").get(account.characterId) as any;
-  const attributes = characterAttributes(db, account.characterId);
+  const effects=webEffects(db,account.characterId);
+  const attributes = characterAttributes(db, account.characterId,effects);
   const roleProgress = db.prepare("SELECT role_id AS roleId, level, xp, tasks_completed AS tasksCompleted, failures_recovered AS failuresRecovered FROM role_progress WHERE character_id = ? ORDER BY role_id").all(account.characterId);
   const skills = db.prepare("SELECT role_id AS roleId, skill_id AS skillId, ranks, unlocked_at AS unlockedAt FROM skill_unlocks WHERE character_id = ? ORDER BY unlocked_at").all(account.characterId);
   const path=db.prepare("SELECT p.choice FROM starting_builds s LEFT JOIN career_paths p USING(character_id) WHERE s.character_id=?").get(account.characterId);
   const chooseTeam=path?.choice===null;
   const shop=styleShop(db,account.characterId,character.active_role_id,chooseTeam);
-  const build=training(db,registry,account.characterId);
+  const build=training(db,registry,account.characterId,attributes);
   const commute=startingCar(db,registry,account.characterId);
   const funds=wallet(db,account.characterId);
   return {
@@ -150,6 +152,7 @@ function characterPayload(db: Database, registry: ContentRegistry, account: Auth
     appearance:characterLook(character,shop.equipped),
     styleShop:shop,
     attributes,
+    webEffects:effects,
     roleProgress,
     unlockedSkills: skills,
     training:build,
@@ -266,8 +269,12 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
         return send(res,200,rehearsal(account,await readBody(req)));
       if(method==="POST" && url.pathname==="/v1/character/practice")
         return send(res,200,live.practice(account,await readBody(req)));
-      if(method==="POST" && url.pathname==="/v1/character/specialize")
-        return send(res,200,{...specialize(db,registry,account.characterId,await readBody(req)),training:training(db,registry,account.characterId)});
+      if(method==="POST" && url.pathname==="/v1/character/specialize"){
+        const result=specialize(db,registry,account.characterId,await readBody(req));
+        const effects=webEffects(db,account.characterId);
+        const attributes=characterAttributes(db,account.characterId,effects);
+        return send(res,200,{...result,levelCap:maxLevel(registry),training:training(db,registry,account.characterId,attributes),attributes,webEffects:effects});
+      }
       if(method==="POST" && url.pathname==="/v1/character/train")
         return send(res,200,train(db,registry,account.characterId,await readBody(req)));
       if(method==="POST" && url.pathname==="/v1/character/checkout"){

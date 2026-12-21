@@ -10,7 +10,7 @@ var pad
 var sent:Array=[]
 var next_guest:=0
 var draft:={}
-var snapshot:={"serverTime":1000,"posHistory":[],
+var snapshot:={"serverTime":1000,"posChecks":[],
 	"hostStand":{"tables":[{"partyId":"party","tableLabel":"T3+T7"}],"floorTables":[]},
 	"layout":{"width":14,"height":9,"objects":[],"walls":[]}}
 var line:={"part":"main","withSide":true,"reaction":"","seen":true,"line":"",

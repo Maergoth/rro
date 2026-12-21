@@ -54,7 +54,7 @@ var show_directory:=false
 var remote_shop:=false
 const AREAS:={"city":"City","suburb":"Suburbs","country":"Country"}
 
-func setup(host,region:String) -> void:
+func setup(host,region:String,crossing:Dictionary={}) -> void:
 	ui=host
 	game=ui.game
 	region_id=region
@@ -65,6 +65,11 @@ func setup(host,region:String) -> void:
 	status=ui.label(self,Rect2(45,823,1510,67),"",18,INK,750,CENTER)
 	status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	game.status_label=status
+	if crossing:
+		arrived_from_street=true
+		arriving_street=crossing.street
+		joined(true,crossing.session,200,false,crossing.session.ownerId,crossing.view)
+		return
 	refresh()
 
 func back() -> void:
@@ -510,7 +515,7 @@ func enter(editing:bool,preview:Dictionary={},owner_id:="") -> void:
 		if key.x>=0:request.door=[key.x,key.y]
 	game.api.post_json(Visits.PATH,request,joined.bind(editing,owner_id))
 
-func joined(ok:bool,payload:Dictionary,_code:int,editing:bool,owner_id:String) -> void:
+func joined(ok:bool,payload:Dictionary,_code:int,editing:bool,owner_id:String,prepared=null) -> void:
 	if not is_inside_tree():return
 	busy=false
 	if not ok:
@@ -528,12 +533,12 @@ func joined(ok:bool,payload:Dictionary,_code:int,editing:bool,owner_id:String) -
 		# The server can have created a family home for an older character.
 		state=payload.data
 		game.bootstrap.housing=state.home
-	open_room(editing,payload.data,payload)
+	open_room(editing,payload.data,payload,prepared)
 
-func open_room(editing:bool,data:Dictionary,session:Dictionary) -> void:
+func open_room(editing:bool,data:Dictionary,session:Dictionary,prepared=null) -> void:
 	status.hide()
 	controls.back.hide()
-	builder=Builder.new()
+	builder=Builder.new(prepared)
 	UI.place(self,builder,Rect2(0,0,1600,900))
 	builder.closed.connect(returned.bind(session.is_empty(),session.get("access","owner")!="owner"))
 	builder.manage_visits.connect(open_visits)

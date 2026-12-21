@@ -662,7 +662,7 @@ func select_task(task: Dictionary) -> void:
 		if task.rivalry:consequence_label.text="Rival  ·  "+str(task.rivalry.challengeLabel)+"   /   "+str(task.rivalry.intensity)+"\n"+str(task.rivalry.counterplay.strategy)
 		var node: Dictionary=primaries.get(task.get("primary",""),{})
 		if not task.rivalry and not node.is_empty():
-			consequence_label.text="%s  ·  Rank %d  ·  %d / 100 XP\nFinish for +%d XP. Every 100 XP earns 1 skill point.\nSpace to claim and play. Tab switches tickets."%[node.label,node.rank,int(node.xp)%100,20 if task.partyId else 10]
+			consequence_label.text="%s  ·  Rank %d  ·  %d / 100 XP\nFinish for +%d XP. Every 100 XP earns 1 skill point.\nSpace to claim and play. Tab switches tickets."%[node.role.capitalize(),node.rank,int(node.xp)%100,20 if task.partyId else 10]
 			if task.context.get("ability"):consequence_label.text+="   "+str(task.context.ability).capitalize()+" active."
 	for child in action_box.get_children(): child.queue_free()
 	if talking:

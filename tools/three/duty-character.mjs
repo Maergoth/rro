@@ -27,7 +27,7 @@ try{
   db.prepare("UPDATE characters SET xp=1460 WHERE id=?").run(who);
   db.prepare("INSERT INTO employments(id,character_id,restaurant_id,region_id,role_id,hired_at) VALUES(?,?,?,?,?,?)")
     .run(randomUUID(),who,id,region_id,"server",Date.now());
-  for(let i=0;i<12;i++)earn(db,who,"server-beverage-discovery",true);
+  for(let i=0;i<17;i++)earn(db,who,"server-beverage-discovery",true);
   specialize(db,reg,who,{node:"server/timing",perk:"drink-forgiveness",level:0});
   db.prepare("UPDATE character_attributes SET value=8 WHERE character_id=? AND attribute_id='dexterity'").run(who);
   db.prepare("INSERT INTO style_items VALUES(?,'lucky-coin',1600,'coin',0,0),(?,'socks',1400,'socks',0,0)").run(who,who);
@@ -57,7 +57,10 @@ try{
   assert.equal(code,0);
   assert.doesNotMatch(log,/ERROR|WARNING/);
   assert.match(log,/Character checked/);
-  assert.deepEqual({...db.prepare("SELECT level,skill_points FROM characters WHERE id=?").get(who)},{level:4,skill_points:0});
+  assert.deepEqual({...db.prepare("SELECT level,skill_points FROM characters WHERE id=?").get(who)},{level:5,skill_points:0});
+  assert.equal(db.prepare("SELECT sum(spent) AS n FROM action_progress WHERE character_id=? AND node GLOB 'server/*'").get(who).n,3);
+  assert.deepEqual(db.prepare("SELECT perk FROM action_perks WHERE character_id=? AND perk GLOB 'web-*' ORDER BY perk").all(who).map(row=>row.perk),
+    ["web-bartender-mixing-large","web-chef-leadership-ornate"]);
   assert.equal(db.prepare("SELECT count(*) n FROM shift_presences WHERE left_at IS NULL").get().n,1);
 }finally{
   http.close();

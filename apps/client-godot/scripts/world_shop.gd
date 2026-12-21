@@ -154,7 +154,7 @@ func show_offer(prior: String) -> void:
 	UI.text(page,Rect2(45,372,902,33),"A new item every 8 hours. Winners pay their bid at close. Earlier bids win ties.",17,MUTED,570,CENTER)
 	if offer.level<offer.levelRequired:
 		UI.text(page,Rect2(44,426,910,56),"Bidding unlocks at level %d"%offer.levelRequired,25,INK,820,CENTER)
-		info.text="Earn a point at 100 XP in a skill tree, then learn a second rank to reach level 2."
+		info.text="Earn 100 class XP in any job and learn a skill on the web. Each rank adds one level."
 		info.add_theme_color_override("font_color",SEA)
 		return
 	var amount:=maxi(int(offer.bidCents)+100,int(offer.priceCents))

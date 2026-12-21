@@ -288,7 +288,7 @@ func open_district(region: Dictionary,back_label: String) -> void:
 	board.setup(self,region,back_label)
 	sheet_back=board.go_back
 
-func open_housing(region:="",owner_id:="",directory:=false) -> void:
+func open_housing(region:="",owner_id:="",directory:=false,crossing:Dictionary={}) -> void:
 	if first_home or is_instance_valid(sheet):return
 	var parent:=overlay()
 	# Keep Tab and gamepad navigation inside the active screen.
@@ -312,7 +312,8 @@ func open_housing(region:="",owner_id:="",directory:=false) -> void:
 		dismiss())
 	var region_id:String=market.id if is_instance_valid(globe) else home.id
 	if not is_instance_valid(globe) and data.get("housing"):region_id=data.housing.regionId
-	housing_window.setup(self,region if region else region_id)
+	housing_window.setup(self,region if region else region_id,crossing)
+	if crossing:return
 	if owner_id:housing_window.enter_address(owner_id)
 	elif directory:housing_window.open_directory()
 

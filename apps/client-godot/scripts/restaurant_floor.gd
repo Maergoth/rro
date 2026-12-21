@@ -95,6 +95,7 @@ func set_snapshot(value: Dictionary) -> void:
 			motion.energy_max=float(health.get("physicalMax",100.))
 			motion.energy=clampf(health.get("physical",100.),0.,motion.energy_max)
 			motion.exhausted=bool(health.get("exhausted",false))
+			motion.zen=bool(health.get("zen",false))
 			var collision:Dictionary=layout.collision.duplicate()
 			if layout.get("walkToWork"):
 				collision.people=[]

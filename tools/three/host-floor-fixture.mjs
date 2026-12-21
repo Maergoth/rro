@@ -40,17 +40,26 @@ try{
   }
   const active=live.view(live.snapshot(id),account.characterId);
   if(harbor){
-    assert.equal(active.hostStand.floorTables.length,50);
+    const stools=active.layout.objects.find(o=>o.definitionId==="bar-pair");
+    assert.equal(active.hostStand.floorTables.filter(t=>t.tableObjectId.startsWith(stools.id)).length,2);
+    assert.equal(active.hostStand.floorTables.length,51); // 49 tables and two individual stools
     assert.equal(active.hostStand.rotation.length,10);
   }
   const joined=active.parties.find(p=>p.tables?.length>1);
   assert.ok(joined);
-  // Test the order list independently of guest choice randomization.
-  active.posHistory=[
-    {label:"Lemonade",quantity:1,orderedAt:active.serverTime-82000},
-    {label:"Grilled salmon",quantity:2,modifier:"No onions",orderedAt:active.serverTime-29000},
-    {label:"House salad",quantity:1,orderedAt:active.serverTime-11000}
-  ].map(item=>({...item,tableObjectId:joined.tableObjectId}));
+  // Stable seat allocations for both the terminal and handheld POS.
+  const other=active.parties.find(p=>p.id!==joined.id && p.tableObjectId);
+  const tab=(p,lines=[])=>{
+    const seatCents=Array(p.size).fill(1100);
+    for(const line of lines)seatCents[line.seat-1]+=line.totalCents;
+    return {partyId:p.id,lines,seatCents,totalCents:seatCents.reduce((a,b)=>a+b),
+      coverCents:p.size*1100,creditCents:0,percent:0,discountCents:0,locked:false,editable:true};
+  };
+  active.posChecks=[tab(joined,[
+    {label:"Lemonade",quantity:1,lineId:"a",revision:0,seat:1,totalCents:200},
+    {label:"Grilled salmon",quantity:2,lineId:"b",revision:0,seat:1,totalCents:900,modifier:"No onions"},
+    {label:"House salad",quantity:1,lineId:"c",revision:0,seat:3,totalCents:400}
+  ]),tab(other)];
   const furniture=[...reg.furnitureById.values()].map(({id,width,height})=>({id,width,height}));
   const file=join(scratch,"floor.json");
   const menu=staffMenu(db,reg,venue,account.characterId);

@@ -62,7 +62,7 @@ test("bar cards use actual quantities and never relax rejection limits",t=>{
   assert.equal(drinkBonus(b,shake,mix,blended,true,true)-drinkBonus(b,shake,mix,blended,false,false),9);
 });
 
-test("a bartender earns promotion credit, character XP and action XP from kept drinks once",t=>{
+test("a bartender earns promotion credit, character XP and class XP from kept drinks once",t=>{
   t.mock.timers.enable({apis:["Date"],now:Date.UTC(2027,3,16,16)});
   const {db,id,account}=worker(t),live=LiveService.career(db,reg);
   t.after(()=>live.stop());
@@ -94,8 +94,10 @@ test("a bartender earns promotion credit, character XP and action XP from kept d
     assert.throws(()=>send("bar.keep"),/Finish the pour/);
     t.mock.timers.tick(4000);
     const key=randomUUID();
-    send("bar.keep",key);
-    send("bar.keep",key);
+    const receipt=send("bar.keep",key);
+    assert.deepEqual(send("bar.keep",key),receipt);
+    assert.deepEqual(receipt.growth,{node:"bartender/mixing",role,amount:20,xp:seat*20,
+      rank:Math.floor(seat/5),points:Math.floor(seat/5),rankUp:seat%5===0});
     // Free the rail without awarding this mixer any pickup or delivery XP.
     return db.prepare("UPDATE bar_glasses SET status='served',slot=NULL WHERE id=? RETURNING score").get(ticketId).score;
   }

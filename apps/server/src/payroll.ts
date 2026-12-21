@@ -76,7 +76,8 @@ export function payBarCommission(db:Database,party:string){
     JOIN service_shifts s ON s.id=p.service_shift_id
     LEFT JOIN restaurant_bar_pay b ON b.restaurant_id=s.restaurant_id
     WHERE p.id=? AND p.state='departed' AND p.departed_at IS NOT NULL AND s.service_mode<>'training'
-      AND EXISTS(SELECT 1 FROM bar_glasses WHERE party_id=p.id AND bartender=1 AND status='served')
+      AND (EXISTS(SELECT 1 FROM bar_glasses WHERE party_id=p.id AND bartender=1 AND status='served')
+        OR EXISTS(SELECT 1 FROM pos_line_moves WHERE billed=p.id))
       AND NOT EXISTS(SELECT 1 FROM bar_commissions WHERE party_id=p.id)`).get(party);
   if(!row)return;
   const bp=Number(row.share_bp??DEFAULT_BAR_SHARE_BP);

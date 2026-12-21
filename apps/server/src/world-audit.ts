@@ -1,5 +1,6 @@
 import {Worker} from "node:worker_threads";
 import type {Database} from "./types.js";
+import {skillRankLimit} from "./web-talents.js";
 
 // Always run on a read-only connection in a short-lived worker. Each query
 // checks a consistent SQLite view and returns only an issue category.
@@ -25,17 +26,19 @@ export function inspectWorld(db:Database,skills:string[],maxRank:number){
   check("layout",`SELECT 1 FROM object_instances o JOIN restaurants r ON r.id=o.restaurant_id
     WHERE o.grid_x<0 OR o.grid_y<0 OR o.grid_x>=r.build_width OR o.grid_y>=r.build_height
       OR o.rotation NOT IN (0,90,180,270) LIMIT 1`);
-  check("progression",`WITH learned AS (
+  check("progression",`WITH caps AS MATERIALIZED (SELECT key,value FROM json_each(?)), learned AS (
     SELECT character_id,skill_id id,ranks FROM skill_unlocks
     UNION ALL SELECT character_id,perk,ranks FROM action_perks
   ), totals AS (
-    SELECT character_id,id,SUM(ranks) ranks FROM learned WHERE id IN (SELECT value FROM json_each(?))
-    GROUP BY character_id,id
+    SELECT character_id,learned.id,SUM(ranks) ranks,caps.value cap
+    FROM learned JOIN caps ON learned.id=caps.key
+    GROUP BY character_id,learned.id
   ), levels AS (
-    SELECT character_id,SUM(ranks) expected,MIN(ranks) lo,MAX(ranks) hi FROM totals GROUP BY character_id
+    SELECT character_id,SUM(ranks) expected,MIN(ranks) lo,MAX(ranks-cap) overcap FROM totals GROUP BY character_id
   )
   SELECT 1 FROM characters c LEFT JOIN levels l ON l.character_id=c.id
-   WHERE c.level<>MAX(1,COALESCE(l.expected,0)) OR l.lo<1 OR l.hi>? LIMIT 1`,JSON.stringify(skills),maxRank);
+   WHERE c.level<>MAX(1,COALESCE(l.expected,0)) OR l.lo<1 OR l.overcap>0 LIMIT 1`,
+    JSON.stringify(Object.fromEntries(skills.map(id=>[id,Math.min(maxRank,skillRankLimit(id))]))));
   return issues;
 }
 

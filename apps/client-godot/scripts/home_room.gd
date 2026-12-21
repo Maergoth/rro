@@ -11,6 +11,7 @@ var built_steps:=Rect2i()
 var current_level:=-1
 var live_address:=false
 var motion:=preload("res://scripts/local_walk.gd").new()
+var walk_scale:=1.
 var furnishings:=Node3D.new()
 var canopy:=Node3D.new()
 var switches:=preload("res://scripts/home_switches.gd").new()
@@ -64,12 +65,17 @@ static func tint(color:Color) -> StandardMaterial3D:
 	mat.albedo_color=Color(color,.59)
 	return mat
 
-func setup(data:Draft) -> void:
+func setup(data:Draft,staging:=false) -> void:
 	draft=data
-	room.add_child(furnishings)
-	room.add_child(canopy)
-	room.add_child(switches)
+	if not furnishings.get_parent():
+		room.add_child(furnishings)
+		room.add_child(canopy)
+		room.add_child(switches)
 	lens.environment.background_color=Color("12354a")
+	if staging:
+		# The street stages static meshes only. No NPCs, input, visits or simulation.
+		refresh_shell()
+		return
 	for relative in data.state.home.get("parents",[]):
 		var index:=parents.size()
 		var look:Dictionary=appearance.visitor(str(data.state.home.get("siteId","family")),index)
@@ -266,7 +272,7 @@ func _scrub() -> void:
 	patch.material_override=mat
 	dressing.add_child(patch)
 
-func refresh() -> void:
+func refresh_shell() -> void:
 	if current_level!=draft.level:
 		if current_level>=0:
 			occupants([],"")
@@ -309,18 +315,25 @@ func refresh() -> void:
 					exits[Vector2i(side,tile.y if side%2 else tile.x)]=Vector2(tile)+Vector2(.5,.5)+Vector2(normal)*.5
 		_update_eye_fixtures()
 		refresh_camera()
+
+func furnish(obj:Dictionary) -> Node3D:
+	var model:Node3D=furnishings.get_node_or_null(str(obj.id))
+	if not model:
+		var def:Dictionary=draft.catalog[obj.definitionId]
+		model=art.place(self,furnishings,def)
+		if def.get("action","") in ["nightstand","floor-lamp"] or def.id in ["nightstand","floor-lamp"]:
+			model.layers=LAMP_HOUSING
+		model.name=obj.id
+	return model
+
+func refresh() -> void:
+	refresh_shell()
 	var seen:={}
 	targets.clear()
 	basins.clear()
 	for obj in draft.plan.objects:
 		seen[obj.id]=true
-		var model:Node3D=furnishings.get_node_or_null(str(obj.id))
-		if not model:
-			var def:Dictionary=draft.catalog[obj.definitionId]
-			model=art.place(self,furnishings,def)
-			if def.get("action","") in ["nightstand","floor-lamp"] or def.id in ["nightstand","floor-lamp"]:
-				model.layers=LAMP_HOUSING
-			model.name=obj.id
+		var model:=furnish(obj)
 		model.visible=obj.id!=moving
 		var r:=draft.footprint(obj)
 		position_piece(model,r,obj.rotation)
@@ -330,6 +343,7 @@ func refresh() -> void:
 	for model in furnishings.get_children():
 		if not seen.has(str(model.name)):model.free()
 	motion.map=draft.collision()
+	motion.map.speed*=walk_scale
 	motion.snap()
 	ray_layout+=1
 	if eye_view:rebound()

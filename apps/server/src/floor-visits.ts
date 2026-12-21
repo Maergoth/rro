@@ -215,6 +215,7 @@ function traceFloor(layout: Snapshot["layout"], furnitureById: ReadonlyMap<strin
   // A broken blender does not remove seated guests or split the counter.
   const bars=fixtures.filter(o=>o.def.id==="bar-well" || barSections.has(o.def.id));
   const attached=new Set<string>();
+  const counterWells:Record<string,string[]>={};
   if(bars.some(o=>o.def.id!=="bar-well")){
     const joints=new Map<string,typeof bars[number]>();
     for(const o of bars)joints.set([o.turn,o.x,o.y].join(),o);
@@ -230,10 +231,16 @@ function traceFloor(layout: Snapshot["layout"], furnitureById: ReadonlyMap<strin
       links.set(o,[...links.get(o)??[],next]);
       links.set(next,[...links.get(next)??[],o]);
     }
-    for(const o of queue){
-      if(!o.id || attached.has(o.id))continue;
-      attached.add(o.id);
-      queue.push(...links.get(o)??[]);
+    for(const well of queue){
+      if(!well.id || attached.has(well.id))continue;
+      const component=[well],wellIds:string[]=[];
+      for(const o of component){
+        if(!o.id || attached.has(o.id))continue;
+        attached.add(o.id);
+        if(o.def.id==="bar-well")wellIds.push(o.id);
+        else counterWells[o.id]=wellIds;
+        component.push(...links.get(o)??[]);
+      }
     }
   }
   // A worker stands at an open edge of a rotated footprint. Prefer the
@@ -293,7 +300,7 @@ function traceFloor(layout: Snapshot["layout"], furnitureById: ReadonlyMap<strin
   }
   stations.sort((a, b) => a.rank - b.rank);
   tables.sort((a,b)=>a.markerY-b.markerY || a.markerX-b.markerX);
-  return {width,height,room,index,reached,reachable,tables:tables as readonly Table[],stations,fixtures,blocked,interactionPoints};
+  return {width,height,room,index,reached,reachable,tables:tables as readonly Table[],stations,fixtures,blocked,interactionPoints,counterWells};
 }
 
 export function accessibleStalls(layout:Snapshot["layout"], furnitureById:ReadonlyMap<string,FurnitureDefinition>) {

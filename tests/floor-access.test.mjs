@@ -321,7 +321,10 @@ test("a mixed drink tray loads once, credits each table separately and discards 
   assert.ok(match.openDrink);
   assert.equal(match.taskId,second.id);
   assert.equal(xp(),before);
-  assert.equal(deliver(second,[1]).pourScore,second.context.pourScore);
+  const delivered=deliver(second,[1]);
+  assert.equal(delivered.pourScore,second.context.pourScore);
+  assert.equal(delivered.growth.role,"server");
+  assert.equal(delivered.growth.amount,40,"both the held pour and its delivery earn Server XP once");
   assert.equal(request(otherOrder),"completed");
   assert.equal(request(second.context.pourId),"credited");
   assert.equal(request(order),"open");
@@ -702,10 +705,10 @@ test("a physical POS checks reach on claim and submission, tablets move the chec
   assert.equal(stop.objectIds.length,2);
   assert.deepEqual(stop.objectIds,layout.pos.terminalIds);
   const [a,b]=stop.objectIds;
-  assert.equal(view().posHistory,undefined,"out of reach");
+  assert.equal(view().posChecks,undefined,"out of reach");
   assert.throws(()=>send("task.claim",{taskId,visual:true}),/POS terminal/);
   go(workStop(layout,reg,"",{},0,b));
-  assert.deepEqual(view().posHistory,[],"no order taken yet");
+  assert.deepEqual(view().posChecks.find(c=>c.partyId===party).lines,[],"no order taken yet");
   assert.ok(canUsePos(layout,reg,worker(pos()),b));
   assert.equal(canUsePos(layout,reg,worker(pos()),a),false);
   assert.equal(canUsePos(layout,reg,worker(pos()),"made-up"),false);
@@ -713,9 +716,9 @@ test("a physical POS checks reach on claim and submission, tablets move the chec
   const payload={taskId,phase:0,inputs:visualAnswer(job(activity,party).challenge)};
   go(job("server-contextual-greeting",party).stop);
   assert.throws(()=>send("task.action",payload),/POS terminal/);
-  assert.equal(view().posHistory,undefined);
+  assert.equal(view().posChecks,undefined);
   db.prepare("INSERT INTO restaurant_supplies(restaurant_id,sku) VALUES(?,?)").run(house,TABLET_SKU);
-  assert.deepEqual(view().posHistory,[],"tablet can view orders from a table");
+  assert.deepEqual(view().posChecks.find(c=>c.partyId===party).lines,[],"tablet can view orders from a table");
   assert.equal(job(activity,party).stop.label,"the table");
   assert.ok(canUsePos(view().layout,reg,worker(pos())));
   assert.ok(send("task.action",payload).success);
@@ -1183,7 +1186,8 @@ test("hear the entire ticket before entering the main and side at the same termi
   assert.throws(()=>submit({deferOrder:true}),/notes/);
   assert.throws(()=>submit({repeatOrder:true}),/guest/);
   assert.equal(mood(),before-5,"one contact and two requests to repeat");
-  assert.deepEqual(view().posHistory,[],"a repeat, deferred ticket and invalid attempts are not orders");
+  assert.equal(view().posHistory,undefined,"the terminal receives only current checks");
+  assert.deepEqual(view().posChecks.flatMap(c=>c.lines),[],"a repeat, deferred ticket and invalid attempts are not orders");
   wait(1000);
   const wrong=submit({...request,inputs:["house",detail,-1,other.id,other.modifiers.length?0:-1]});
   assert.equal(wrong.success,false,"a valid but incorrect side needs a guest correction");
@@ -1192,7 +1196,8 @@ test("hear the entire ticket before entering the main and side at the same termi
   const dressing=side.modifiers[sequence[4]];
   const modifier=[line.modifiers[sequence[1]],side.label,dressing==="As served"?"":dressing].filter(Boolean).join(" · ");
   const main={tableObjectId,label:meal.label,quantity:1,orderedAt:Date.now(),modifier,seat:line.speaker.seat};
-  assert.deepEqual(view().posHistory,[main],"one entry includes the corrected side from the original menu");
+  assert.deepEqual(posHistory(db,id),[main],"one entry includes the corrected side from the original menu");
+  assert.deepEqual(view().posChecks.flatMap(c=>c.lines.map(l=>l.modifier)),[modifier]);
   assert.equal(ticket(),undefined);
   db.prepare("UPDATE parties SET departed_at=? WHERE id=?").run(Date.now(),party);
   assert.deepEqual(posHistory(db,id),[],"a new party should not see the previous party's orders");

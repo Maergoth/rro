@@ -43,7 +43,7 @@ Earn one qualifying hour for each full hour worked with three personal task step
 
 ## Careers and updates
 
-Character level totals learned skill ranks. A single character can learn all 208 skills to rank three, currently level 624. Account history can be exported from the character list. See [career validation](ALPHA_CAREER.md).
+Character level totals learned skill ranks. The seven jobs share a [skill web](CAREER.md#character-growth) with 278 skills and a maximum level of 694. Earn one point per 100 class XP or 1,000 personal XP and spend it in any job. Account history can be exported from the character list. See [career validation](ALPHA_CAREER.md).
 
 Both Windows launchers check for the latest production package when opened. Restart the server launcher first, then reopen the client launcher. Updates preserve the world and server logs. A running process can temporarily keep a previous build locked. The launcher checks again after it exits.
 

@@ -78,7 +78,7 @@ test("a veteran above fifty migrates to learned levels and can resume without a 
   t.after(()=>{if(db.isOpen)db.close();rmSync(dir,{recursive:true,force:true});});
   const id=signup(db,reg,credentials).account.characterId;
   train(db,reg,id,draft(pour));
-  const skills=skillWeb(db,reg,id).flatMap(node=>node.perks).filter(p=>!p.level);
+  const skills=skillWeb(db,reg,id).flatMap(node=>node.perks).filter(p=>!p.level && p.maxRank===3);
   const learn=db.prepare("INSERT INTO action_perks VALUES(?,?,3)");
   for(const p of skills.slice(0,20))learn.run(id,p.id);
   assert.equal(characterLevel(db,id),61);
@@ -112,7 +112,7 @@ test("a single worker can master every active and passive rank using ordinary ta
   for(const branch of web){
     assert.ok(branch.ids.length,branch.key);
     for(const p of branch.perks){
-      for(let rank=p.level;rank<3;rank++){
+      for(let rank=p.level;rank<p.maxRank;rank++){
         for(let i=0;i<10;i++)assert.equal(earn(db,id,branch.ids[0],false).node,branch.key);
         assert.equal(characterLevel(db,id),level);
         const result=specialize(db,reg,id,{node:branch.key,perk:p.id,level:rank});
@@ -122,15 +122,15 @@ test("a single worker can master every active and passive rank using ordinary ta
     assert.throws(()=>specialize(db,reg,id,{node:branch.key,perk:branch.perks[0].id,level:3,useGeneral:true}),{status:409});
   }
   assert.equal(level,maxLevel(reg));
-  assert.equal(level,624);
-  assert.ok(skillWeb(db,reg,id).every(n=>n.perks.every(p=>p.level===3)));
+  assert.equal(level,624+70);
+  assert.ok(skillWeb(db,reg,id).every(n=>n.perks.every(p=>p.level===p.maxRank)));
   assert.equal(points(db,id),0);
   startOver(db,reg,id,{confirm:"START OVER",generation:1});
   assert.equal(points(db,id),1);
   assert.equal(characterLevel(db,id),1);
 });
 
-test("one starter rank is free and the next two ranks cost points in the matching tree", t => {
+test("one starter rank is free and the next two ranks accept points from any action", t => {
   const db = createDatabase(":memory:",reg);
   t.after(() => db.close());
   const id = signup(db,reg,credentials).account.characterId;
@@ -144,13 +144,13 @@ test("one starter rank is free and the next two ranks cost points in the matchin
   assert.equal(traits().pourMs,40);
   assert.equal(node().perks.find(p => p.id===pour).level,1);
   assert.ok(skillWeb(db,reg,id).every(n => n.xp===0 && n.points===0));
-  for(let i=0;i<10;i++) earn(db,id,"server-seat-order",false);
   assert.throws(() => spend(1), /points/);
-  for(let i=0;i<30;i++) earn(db,id,"server-pour-setup",false);
+  for(let i=0;i<10;i++) earn(db,id,"server-seat-order",false);
   spend(1);
   assert.equal(traits().spent,2);
   assert.equal(traits().pourMs,80);
   assert.throws(() => spend(1), /rank/);
+  for(let i=0;i<20;i++) earn(db,id,"server-pour-setup",false);
   assert.equal(node().points,2);
   spend(2);
   assert.equal(ranks(db,id).get(pour),3);
@@ -287,4 +287,17 @@ test("the retired unlock route cannot bypass either budget, and bootstrap return
   assert.deepEqual(character.unlockedSkills.map(s=>[s.skillId,s.ranks]),[[pour,1]]);
   assert.equal(character.attributes.find(a=>a.attributeId==="intellect").value,7);
   assert.equal(character.attributes.reduce((total,a)=>total+a.value-5,0),5);
+  // Two simultaneous purchases compete for one point from mixed bar work.
+  for(const job of ["pour","blend","pickup","blend","pour"])earn(db,account.characterId,"bartender-"+job,true);
+  const buy=(node,perk)=>request("character/specialize",{node,perk,level:0});
+  const replies=await Promise.all([buy("manager/fundamentals","web-manager-fundamentals-tiny"),buy("chef/leadership","web-chef-leadership-ornate")]);
+  assert.deepEqual(replies.map(r=>r.status).sort(),[200,409]);
+  const learned=await replies.find(r=>r.ok).json();
+  assert.equal(learned.level,3);
+  assert.equal(learned.levelCap,maxLevel(reg));
+  assert.equal(learned.skillPoints,0);
+  assert.ok(learned.web.every(n=>n.points===0));
+  assert.equal(learned.training.roles.find(r=>r.id==="bartender").spent,0);
+  const saved=(await (await request("bootstrap")).json()).character;
+  for(const field of ["web","level","training","attributes","webEffects"])assert.deepEqual(learned[field],saved[field],field);
 });

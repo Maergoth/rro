@@ -90,6 +90,7 @@ func _stow() -> void:
 
 func clear() -> void:
 	_stow()
+	if is_instance_valid(_cup):_cup.position=MAT
 	if is_instance_valid(_jar):_jar.show()
 	if not is_instance_valid(_rig):return
 	for item in _rig.get_children():item.hide()
@@ -127,6 +128,37 @@ func anchor(local:Vector3) -> Vector2:
 
 func bottle_at(index:int) -> Vector2:
 	return anchor(Vector3(-.84+.135*index,1.15,-.12))
+
+# Project the mouse onto a plane parallel to the camera, just in front of
+# the counter. This also works with rotated wells and scaled subviewports.
+func _lift(at:Vector2) -> Vector3:
+	var pixel:Vector2=_view.get_global_transform_with_canvas().affine_inverse()*at
+	pixel*=Vector2(_view.viewport_3d.size)/_view.size.max(Vector2.ONE)
+	var lens:Camera3D=_view.lens
+	return _rig.to_local(lens.project_position(pixel,lens.near+.34))
+
+func carry_bottle(i:int,at:Vector2,aimed:bool,frozen:bool) -> void:
+	if not is_instance_valid(_rig):return
+	if i!=_source:
+		_stow()
+		_source=i
+		_bottle=_rig.get_parent().get_node_or_null("Bottle"+str(i))
+		if is_instance_valid(_bottle):_rest=_bottle.transform
+	if not is_instance_valid(_bottle):return
+	_bottle.rotation.z=-1.38 if aimed else -.38
+	var target:=JAR if frozen else MAT
+	_bottle.position=target+Vector3.UP*.33-_bottle.basis.y*.31 if aimed else _lift(at)-_bottle.basis.y*.13
+
+func carry_glass(at:Vector2) -> void:
+	if is_instance_valid(_cup):_cup.position=_lift(at)-Vector3.UP*.078 if at.is_finite() else MAT
+
+func guest_anchor(ticket:Dictionary) -> Vector2:
+	if not is_instance_valid(_view) or not ticket.has("partyId") or not _view.diners:return OFFSCREEN
+	var guest:Dictionary=_view.diners.guests.get("%s/%d"%[ticket.partyId,int(ticket.seat)-1],{})
+	if not guest or not is_instance_valid(guest.actor):return OFFSCREEN
+	var point:Vector3=guest.actor.global_position+Vector3.UP*1.12
+	if _view.lens.is_position_behind(point):return OFFSCREEN
+	return _view.get_global_transform_with_canvas()*_view.project_to_floor(point)
 
 func paint(drink:Dictionary,amount:float,source:int,stream_color:Color,blend:float,spinning:bool,finished:bool) -> void:
 	if not is_instance_valid(_rig):return

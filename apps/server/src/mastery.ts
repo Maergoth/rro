@@ -2,6 +2,8 @@ import {SKILL_POINT_XP,transaction} from "./database.js";
 import {prepareOnce} from "./statements.js";
 import type {ContentRegistry} from "./content.js";
 import {ApiError,type Database,type RoleDefinition} from "./types.js";
+import {webTalents,skillRankLimit,MAX_SKILL_RANK} from "./web-talents.js";
+export {MAX_SKILL_RANK};
 
 // Each action has one primary. Use stable IDs, never the player's current seat.
 const groups:Record<string,Record<string,string>>={
@@ -43,18 +45,31 @@ export function ranks(db:Database,id:string){
 export function characterLevel(db:Database,id:string):number {
   return Number(db.prepare("SELECT level FROM characters WHERE id=?").get(id)!.level);
 }
-export const MAX_SKILL_RANK=3;
 export function catalogSkills(reg:ContentRegistry){
   const unique=new Set<string>();
   for(const role of reg.content.roles){
     for(const skill of role.skills)unique.add(skill.id);
     for(const branch of roleTrees(role)){
-      for(const p of abilities[role.id+"/"+branch.id]??[])unique.add(p.id);
+      const key=role.id+"/"+branch.id;
+      for(const p of abilities[key]??[])unique.add(p.id);
+      for(const p of webTalents[key]??[])unique.add(p.id);
     }
   }
   return [...unique];
 }
-export function maxLevel(reg:ContentRegistry){return catalogSkills(reg).length*MAX_SKILL_RANK;}
+export function maxLevel(reg:ContentRegistry){return catalogSkills(reg).reduce((total,id)=>total+skillRankLimit(id),0);}
+
+// Keep each action's source for old saves and task lookups. Pool XP before
+// rounding, so partial progress from different jobs in a class carries over.
+const classTotals=prepareOnce(`SELECT substr(node,1,instr(node,'/')-1) role,SUM(xp) xp,SUM(spent) spent
+  FROM action_progress WHERE character_id=? GROUP BY role`);
+const oneClass=prepareOnce("SELECT SUM(xp) xp,SUM(spent) spent FROM action_progress WHERE character_id=? AND node GLOB ?");
+const recordAction=prepareOnce(`INSERT INTO action_progress(character_id,node,xp) VALUES(?,?,?)
+  ON CONFLICT(character_id,node) DO UPDATE SET xp=xp+excluded.xp`);
+function balance(xp:number,spent:number){
+  const rank=Math.floor(xp/SKILL_POINT_XP);
+  return {xp,rank,points:Math.max(0,rank-spent)};
+}
 // Several recipe steps contribute to a single completed glass. Only the
 // committed handoff pays XP, even when a player retries the same pour.
 const barTasks:Record<string,string>={
@@ -65,10 +80,10 @@ const barTasks:Record<string,string>={
 };
 export function skillWeb(db:Database,reg:ContentRegistry,id:string){
   const learned=ranks(db,id);
-  const log=new Map(db.prepare("SELECT * FROM action_progress WHERE character_id=?").all(id).map(r=>[String(r.node),r]));
+  const log=new Map(classTotals(db).all(id).map(r=>[String(r.role),balance(Number(r.xp),Number(r.spent))]));
   return reg.content.roles.flatMap(role=>roleTrees(role).map(branch=>{
     const key=role.id+"/"+branch.id,label=primaryLabel(role.id,branch.id,branch.label);
-    const xp=Number(log.get(key)?.xp??0),rank=Math.floor(xp/SKILL_POINT_XP),points=rank-Number(log.get(key)?.spent??0);
+    const {xp,rank,points}=log.get(role.id)??balance(0,0);
     const ids=role.activityIds.filter(a=>actionNode.get(a)===key);
     const actions=role.id==="bartender"?[barTasks[branch.id]!]:ids.map(a=>reg.activityById.get(a)?.label);
     const skills=role.skills.filter(s=>s.branch===branch.id).map(s=>{
@@ -80,10 +95,10 @@ export function skillWeb(db:Database,reg:ContentRegistry,id:string){
       return {id:s.id,label:s.label,effect:prefix+text+hint,...(current?{currentEffect:current+hint}:{})};
     });
     skills.unshift(...(abilities[key]??[]));
-    const perks=skills.map((s,i)=>{
-      const parent=i>=2?skills[i-2]!:null;
-      return {...s,active:(abilities[key]??[]).some(p=>p.id===s.id),level:learned.get(s.id)??0,requires:parent?.label??"",available:learned.has(s.id)||!parent||learned.has(parent.id)};
-    });
+    const perks=[...skills,...(webTalents[key]??[])].map(s=>({
+      ...s,active:(abilities[key]??[]).some(p=>p.id===s.id),level:learned.get(s.id)??0,
+      maxRank:skillRankLimit(s.id),requires:"",available:true
+    }));
     return {key,role:role.id,label,statId:branch.statId,actions,ids,xp,rank,points,perks};
   }));
 }
@@ -93,23 +108,30 @@ export function earn(db:Database,id:string,activity:string,guest:boolean){
   const node=actionNode.get(activity);
   if(!node)throw new Error("Unmapped action "+activity);
   const amount=guest?20:10;
-  const row=db.prepare(`INSERT INTO action_progress(character_id,node,xp) VALUES(?,?,?)
-    ON CONFLICT(character_id,node) DO UPDATE SET xp=xp+excluded.xp RETURNING xp,spent`).get(id,node,amount)!;
-  const xp=Number(row.xp),rank=Math.floor(xp/SKILL_POINT_XP);
-  return {node,amount,xp,rank,points:rank-Number(row.spent),rankUp:xp%SKILL_POINT_XP<amount};
+  const role=node.split("/")[0]!;
+  recordAction(db).run(id,node,amount);
+  const row=oneClass(db).get(id,role+"/*")!;
+  const xp=Number(row.xp);
+  return {node,role,amount,...balance(xp,Number(row.spent)),rankUp:xp%SKILL_POINT_XP<amount};
 }
 export function specialize(db:Database,reg:ContentRegistry,id:string,body:Record<string,unknown>){
   return transaction(db,()=>{
-    const node=skillWeb(db,reg,id).find(n=>n.key===body.node);
+    const web=skillWeb(db,reg,id);
+    const node=web.find(n=>n.key===body.node);
     const perk=node?.perks.find(p=>p.id===body.perk);
     if(!node||!perk)throw new ApiError(400,"Choose a specialization linked to that action.");
-    if(!perk.available||perk.level>=MAX_SKILL_RANK||body.level!==perk.level)
-      throw new ApiError(409,"Check points, path and rank before specializing.");
-    if(node.points>0){
-      db.prepare("UPDATE action_progress SET spent=spent+1 WHERE character_id=? AND node=?").run(id,node.key);
-    }else if(body.useGeneral!==true || !db.prepare(`UPDATE characters SET skill_points=skill_points-1
-        WHERE id=? AND skill_points>0 AND EXISTS(SELECT 1 FROM starting_builds WHERE character_id=?)`).run(id,id).changes)
-      throw new ApiError(409,"Check points, path and rank before specializing.");
+    if(perk.level>=perk.maxRank||body.level!==perk.level)
+      throw new ApiError(409,"Check the current skill rank before specializing.");
+    // Each group mirrors its class balance. Debit a single class just once,
+    // preferring the skill's own class before drawing from another one.
+    const source=node.points>0?node:web.find(n=>n.points>0);
+    const paid=body.useGeneral===true
+      ? db.prepare(`UPDATE characters SET skill_points=skill_points-1
+          WHERE id=? AND skill_points>0 AND EXISTS(SELECT 1 FROM starting_builds WHERE character_id=?)`).run(id,id).changes
+      : source && db.prepare(`UPDATE action_progress SET spent=spent+1 WHERE character_id=? AND node=(
+        SELECT node FROM action_progress WHERE character_id=? AND node GLOB ?
+        ORDER BY xp-spent*? DESC,node LIMIT 1)`).run(id,id,source.role+"/*",SKILL_POINT_XP).changes;
+    if(!paid)throw new ApiError(409,"No skill points left. Earn 100 XP in any class to gain a point.");
     db.prepare(`INSERT INTO action_perks VALUES(?,?,1) ON CONFLICT(character_id,perk) DO UPDATE SET ranks=ranks+1`).run(id,perk.id);
     return {web:skillWeb(db,reg,id),level:characterLevel(db,id),skillPoints:Number(db.prepare("SELECT skill_points FROM characters WHERE id=?").get(id)!.skill_points)};
   });

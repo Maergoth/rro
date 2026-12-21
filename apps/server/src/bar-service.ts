@@ -28,7 +28,7 @@ import {creditRefusedOrder,refreshPayment} from "./pos-checks.js";
 type C=Record<string,any>;
 type Glass={id:string,shift_id:string,party_id:string,seat:number,source:string|null,price:number,recipe:string,
   server:string,ordered_at:number,due_at:number,well:string,started:number,slot:number,mixer:string,status:string,
-  label:string,table_label:string,attempts:number};
+  label:string,table_label:string,attempts:number,table_object:string};
 type MakeTray=(party:string,ctx:C)=>string;
 const limit=2; // House policy, per person per visit. Wine, beer and cocktails all count.
 
@@ -149,7 +149,8 @@ function wellStock(db:Database,house:string,now:number,rows:WorkGlass[]){
   return stock;
 }
 function list(db:Database,shift:string){
-  return db.prepare(`SELECT g.*,p.table_label FROM bar_glasses g JOIN parties p ON p.id=g.party_id
+  return db.prepare(`SELECT g.*,p.table_label,pt.object_id AS table_object FROM bar_glasses g JOIN parties p ON p.id=g.party_id
+    LEFT JOIN party_tables pt ON pt.party_id=p.id
     LEFT JOIN service_tasks src ON src.id=g.source
     WHERE g.shift_id=? AND p.departed_at IS NULL AND p.state<>'walked-out' AND g.status<>'void'
     AND (g.status='served' OR g.source IS NULL OR src.state='open') ORDER BY g.due_at,g.rowid`).all(shift) as unknown as Glass[];
@@ -248,7 +249,7 @@ export function resolveShortage(db:Database,reg:ContentRegistry,layout:C,current
   return {message:guest+recipe.label+" cancelled and removed from the bill.",finished};
 }
 
-export function barSnapshot(db:Database,shift:string,house:string,now:number){
+export function barSnapshot(db:Database,shift:string,house:string,now:number,layout:C={}){
   const rows=list(db,shift);
   const inventoryRows=inventory(db,house,now);
   const parsed=rows.map(r=>({r,recipe:JSON.parse(r.recipe) as Recipe}));
@@ -257,8 +258,8 @@ export function barSnapshot(db:Database,shift:string,house:string,now:number){
     ...(shortagesByGlass.has(r.id)?{shortage:shortagesByGlass.get(r.id),original:recipe.id,waiting:!!(recipe as C).awaitingDelivery}:{}),
     priceCents:r.price,alcoholic:recipe.alcoholic}));
   const tickets=parsed.filter(({r})=>r.status==="waiting" || r.status==="mixing").map(({r,recipe})=>({
-    id:r.id,tableLabel:r.table_label,seat:r.seat,label:recipe.label,server:r.server,dueAt:r.due_at,recipe,
-    claimedByCharacterId:r.mixer,wellId:r.well
+    id:r.id,partyId:r.party_id,tableLabel:r.table_label,seat:r.seat,label:recipe.label,server:r.server,dueAt:r.due_at,recipe,
+    claimedByCharacterId:r.mixer,wellId:r.well,counterWells:layout.counterWells?.[r.table_object]
   }));
   const ready=parsed.filter(({r})=>r.status==="ready").map(({r,recipe})=>({
     id:r.id,tableLabel:r.table_label,seat:r.seat,label:recipe.label,drinkId:recipe.id,glass:recipe.glass,
@@ -318,9 +319,9 @@ function freeSlot(db:Database,well:string){
   return RAIL.find(n=>!slots.some(r=>r.slot===n));
 }
 
-function keep(db:Database,house:string,glass:Glass,well:string,mixer:string,now:number,grade:{score:number,used:{id:string,ml:number}[]},make:MakeTray,bartender:boolean){
-  const slot=freeSlot(db,well);
-  if(!slot)throw new ApiError(409,"Clear a pickup spot first.");
+function keep(db:Database,house:string,glass:Glass,well:string,mixer:string,now:number,grade:{score:number,used:{id:string,ml:number}[]},make:MakeTray,bartender:boolean,direct=false){
+  const slot=direct?null:freeSlot(db,well)??null;
+  if(!slot && !direct)throw new ApiError(409,"Clear a pickup spot first.");
   const take=db.prepare("UPDATE bar_stock SET loaded=loaded-? WHERE restaurant_id=? AND item=? AND loaded>=?");
   for(const i of grade.used)if(!take.run(i.ml,house,i.id,i.ml).changes)throw new ApiError(409,"Restock the "+i.id+" first.");
   const recipe=JSON.parse(glass.recipe) as Recipe;
@@ -333,15 +334,15 @@ function keep(db:Database,house:string,glass:Glass,well:string,mixer:string,now:
     orderCents:0,quantity:1,servingDetails:{course:"drink",id:recipe.id,slot:c.drinkId??recipe.id,modifiers:recipe.modifiers??[],
       glass:recipe.glass,color:recipe.color,garnish:recipe.garnish,
       temperature:recipe.blendMs?"frozen":recipe.temperature??(recipe.glass==="mug"?"hot":"cold")}};
-  const tray=make(glass.party_id,ctx);
+  const tray=make(glass.party_id,direct?{...ctx,counterHandoff:true}:ctx);
   hygieneStep(db,{activity_id:BEVERAGE,party_id:glass.party_id,service_shift_id:glass.shift_id},ctx,mixer,now,true);
   db.prepare(`UPDATE bar_glasses SET status='ready',well=?,slot=?,mixed_at=?,mixer=?,score=?,tray=?,bartender=?
     WHERE id=?`).run(well,slot,now,mixer,grade.score,tray,Number(bartender),glass.id);
-  return {kept:true,ticketId:glass.id};
+  return {kept:true,ticketId:glass.id,...(direct?{handoff:tray}:{})};
 }
 
 function barXP(db:Database,shift:string,worker:string,job:string,at:number,score:number,duty?:string){
-  earn(db,worker,job,job!=="bartender-restock");
+  const growth=earn(db,worker,job,job!=="bartender-restock");
   // A pickup already contributes its tray score through the normal task.
   // A kept glass or a refill has no separate task to count toward offers.
   if(duty)earnShiftLoot(db,shift,worker,"bartender",duty,score);
@@ -351,6 +352,7 @@ function barXP(db:Database,shift:string,worker:string,job:string,at:number,score
     WHERE character_id=? AND role_id='bartender'`).run(xp,xp,worker);
   const personal=xp+commuteBonus(db,shift,worker,xp,at)+dutyBonus(db,shift,worker,"bartender",xp)+useRestedXp(db,worker,xp)+diningXp(db,worker,xp,at);
   db.prepare("UPDATE characters SET xp=xp+? WHERE id=?").run(personal,worker);
+  return growth;
 }
 export function barCommand(db:Database,reg:ContentRegistry,layout:C,current:C,house:string,action:string,p:C,now:number,make:MakeTray){
   const shift=current.service_shift_id,worker=current.character_id;
@@ -377,19 +379,23 @@ export function barCommand(db:Database,reg:ContentRegistry,layout:C,current:C,ho
     const cost=stockEffort(skill.bar??{},result.unitMl);
     dirtyHands(db,shift,worker,"Restocking",now,cost.soil);
     spend(db,shift,worker,now,cost.physical,cost.mental);
-    barXP(db,shift,worker,"bartender-restock",now,Math.min(100,90+(skill.bar?.refill??0)+(skill.treeBonus["bartender/stock"]??0)),current.role_id);
-    return result;
+    const growth=barXP(db,shift,worker,"bartender-restock",now,Math.min(100,90+(skill.bar?.refill??0)+(skill.treeBonus["bartender/stock"]??0)),current.role_id);
+    return {...result,growth};
   }
   const drink=list(db,shift).find(r=>r.id===p.ticketId);
   if(!drink)throw new ApiError(409,"That round has closed.");
+  const atCounter=layout.counterWells?.[drink.table_object]?.includes(well);
   if(action==="bar.claim"){
     if(drink.status!=="waiting" || db.prepare(`SELECT 1 FROM bar_glasses WHERE shift_id=?
       AND status='mixing' AND (well=? OR mixer=?)`).get(shift,well,worker))throw new ApiError(409,"The drink or well is already in use.");
-    if(!freeSlot(db,well))throw new ApiError(409,"All four glasses are waiting for pickup.");
+    if(!atCounter && !freeSlot(db,well))throw new ApiError(409,"The drink pass is full.");
     db.prepare("UPDATE bar_glasses SET status='mixing',mixer=?,well=?,started=? WHERE id=?").run(worker,well,now,drink.id);
     return {ticketId:drink.id};
   }
   if(drink.status!=="mixing" || drink.well!==well || drink.mixer!==worker)throw new ApiError(409,"Claim this drink first.");
+  const direct=p.destination==="guest";
+  if(direct && (!atCounter || p.seat!==drink.seat))throw new ApiError(409,"Only hand this drink to the guest who ordered it at this bar.");
+  if(!direct && p.destination!==undefined && p.destination!=="pass")throw new ApiError(400,"Choose the drink pass or the ordering guest.");
   const recipe=JSON.parse(drink.recipe) as Recipe;
   const job=recipe.blendMs?"bartender-blend":"bartender-pour";
   const attributes=characterAttributes(db,worker);
@@ -419,13 +425,13 @@ export function barCommand(db:Database,reg:ContentRegistry,layout:C,current:C,ho
   const fatigue=fatiguePenalty(condition(db,shift,worker,now),strain);
   if(grade.score<100 && skill && Math.random()*100<skill.resist)grade.score=Math.round((100+grade.score)/2);
   grade.score=Math.min(100,Math.max(5,grade.score+technique-fatigue-(current.role_id==="bartender"?0:skill?.cover??18)));
-  const result=keep(db,house,drink,well,worker,now,grade,make,current.role_id==="bartender");
+  const result=keep(db,house,drink,well,worker,now,grade,make,current.role_id==="bartender",direct);
   if(gear.boost)spendBoost(db,gear.boost);
   if(gear.consume)db.prepare("DELETE FROM house_stock WHERE id=? AND shift_id=? AND borrower=?")
     .run(gear.consume,shift,worker);
   spend(db,shift,worker,now,strain.physical,strain.mental);
-  barXP(db,shift,worker,job,now,grade.score,current.role_id);
-  return result;
+  const growth=barXP(db,shift,worker,job,now,grade.score,current.role_id);
+  return {...result,growth};
 }
 
 export function barCleanup(db:Database,shift:string,now:number,carrying?:(id:string)=>boolean){
@@ -453,7 +459,7 @@ export function barPickup(db:Database,reg:ContentRegistry,tray:string,shift:stri
   const changes=db.prepare("UPDATE bar_glasses SET status='carried',slot=NULL WHERE tray=? AND status='ready'").run(tray).changes;
   if(worker && changes){
     const skill=training(db,reg,worker).roles.find(r=>r.id==="bartender")!;
-    barXP(db,shift,worker,"bartender-pickup",at,Math.min(100,90+(skill.bar?.pickup??0)+(skill.treeBonus["bartender/fundamentals"]??0)));
+    return barXP(db,shift,worker,"bartender-pickup",at,Math.min(100,90+(skill.bar?.pickup??0)+(skill.treeBonus["bartender/fundamentals"]??0)));
   }
 }
 export function remakeGlass(db:Database,tray:string,at:number,missing?:number[]){

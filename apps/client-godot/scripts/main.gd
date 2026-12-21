@@ -924,10 +924,10 @@ func work_at_door(restaurant_id:String,role_id:String,with_crew:=false) -> void:
 	show_home(true)
 	career_view.open_team("" if with_crew else restaurant_id,role_id,1,restaurant_id)
 
-func open_address(region:String,id:String) -> void:
+func open_address(region:String,id:String,crossing:Dictionary={}) -> void:
 	car_context={}
 	show_home(true)
-	career_view.open_housing(region,id)
+	career_view.open_housing(region,id,false,crossing)
 
 func clock_in_to_job(employment: Dictionary) -> void:
 	travel_to_work(employment.restaurantId,employment.roleId)
@@ -1175,7 +1175,7 @@ func refresh_service_clock() -> void:
 	var service: Dictionary=shift.get("service",{})
 	local_service.visible=not service.is_empty() and shift.get("state")!="closing" and not shift.get("closedTraining",false)
 	if not local_service.visible:return
-	local_service.text=ServiceClock.headline(service)
+	ShiftBar.set_time(local_service,ServiceClock.headline(service))
 	local_service.tooltip_text=""
 	local_service.add_theme_color_override("font_color",Color("ffcc79") if service.rush else Color("a4e7d7"))
 
@@ -1581,14 +1581,9 @@ func on_command_ack(command_id: String, result: Dictionary) -> void:
 		if is_instance_valid(activity_window) and activity_window.task_id==result.taskId:activity_window.reaction=cut
 	var practicing:bool=is_instance_valid(activity_window) and activity_window.task_id==result.get("taskId") and activity_window.last_seen.get("context",{}).get("practice",false)
 	if is_instance_valid(activity_window):activity_window.acknowledge(command_id,result)
-	if result.get("growth") and is_instance_valid(current_task_panel):
-		var growth: Dictionary=result.growth
-		var skill: Dictionary=current_task_panel.primaries.get(growth.node,{})
-		if skill and growth.xp>skill.xp:
-			var spent:=maxi(int(skill.rank-skill.points),int(growth.rank-growth.points))
-			skill.xp=growth.xp
-			skill.rank=growth.rank
-			skill.points=growth.rank-spent
+	if result.get("growth") and bootstrap.get("character"):
+		for key in ["growth","additionalGrowth"]:
+			if result.get(key):preload("res://scripts/shift_growth.gd").apply_receipt(bootstrap.character,result[key])
 	if result.has("runId") and result.has("growth") and is_instance_valid(current_task_panel):
 		var discarded:=int(result.get("discarded",0))
 		show_status("%d portions added"%result.get("portions",5-discarded)+("   ·   %d discarded"%discarded if discarded else ""))

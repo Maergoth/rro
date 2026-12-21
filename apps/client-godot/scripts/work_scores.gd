@@ -10,7 +10,8 @@ var previous:=-1
 static func reward(data: Dictionary) -> String:
 	var line:="+%d character XP"%data.get("personalXp",0)
 	if data.get("dutyBonus"):line+=" (includes +%d on duty)"%data.dutyBonus
-	if data.get("growth"):line+="   ·   +%d skill XP"%data.growth.amount
+	for key in ["growth","additionalGrowth"]:
+		if data.get(key):line+="   ·   +%d %s XP"%[data[key].amount,str(data[key].get("role","skill")).capitalize()]
 	return line
 
 static func practice_receipt(data: Dictionary) -> String:

@@ -2,7 +2,7 @@
 
 ## Play a table
 
-Walk the floor in first person with **WASD**. Aim at a table or station. Approach its working side and press **E** when prompted. A missed attempt briefly marks the available positions. Pick an action with the arrow keys and **E**, or click it. **N** opens [private notes for orders and split checks](CAREER.md#notes-and-pos) and **C** shows your [profession](../artwork/review/duty-profession.png) and performance. Reading a sheet never pauses cooking or guest waits.
+Walk the floor in first person with **WASD**. Aim at a table or station. Approach its working side and press **E** when prompted. A missed attempt briefly marks the available positions. Pick an action with the arrow keys and **E**, or click it. **N** opens [private notes for orders and split checks](CAREER.md#notes-and-pos) and **C** shows your [profession](CAREER.md#character-growth) and performance. Reading a sheet never pauses cooking or guest waits.
 
 ### Customize your shift HUD
 
@@ -402,9 +402,9 @@ Live steps start at 87. A failed action can score 5. Add the challenge modifier,
 
 Both **Prep ahead** tabs use Cook duty and `round(quality / 10)` base character XP. A perfect batch pays 11 character XP to a Cook and 10 to a covering Server. Both earn 10 Mise en Place XP. No role XP, cash, commute, rested draw, reviews or loot come from the batch.
 
-A completed table ticket earns 20 XP for its skill tree. House work, including cleanup, earns 10. Every 100 tree XP grants one point for that tree. Every 1,000 personal XP grants a flexible point. **C → Profession** lets you spend points during service. The header shows the two closest trees and active bonuses. Hover for details.
+A completed table ticket earns 20 class XP in its job. House work, including cleanup, earns 10. All four groups within a job share one bar. Every 100 class XP or 1,000 personal XP grants one point usable in any job. Press **C → Profession** to browse the [skill web](CAREER.md#character-growth) and learn a rank during service. Hover over the header for current progress and bonus details.
 
-Each learned rank adds one character level. Unspent points do not increase it. A starter rank counts once, so learning Steady Pour twice more completes its three ranks. A character can learn [all 624 ranks](design/PLAYTEST-DEC20.md) across 208 skills and seven jobs. Equipment uses its own role requirement. Practice builds rested XP, which increases personal XP on live work without multiplying skill or role progress.
+Each learned rank adds one character level. Unspent points do not increase it. A starter rank counts once, so learning Steady Pour twice more completes its three ranks. A character can learn [all 694 ranks](ALPHA_CAREER.md#char-03--one-skill-web) across 278 skills and seven jobs. Equipment uses its own role requirement. Practice builds rested XP, which increases personal XP on live work without multiplying skill or role progress.
 
 ### Clean plates and spills
 

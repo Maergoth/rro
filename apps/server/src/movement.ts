@@ -284,7 +284,7 @@ export class Movement {
           }
           momentum=travel>0?Math.min(2,momentum+travel):0;
         }else momentum=0;
-        if(quick && travel>0){
+        if(quick && travel>0 && !v.zen){
           const drain=Math.min(energy,travel*FAST_DRAIN/map.speed);
           cost+=drain;
           energy=energy-drain<1e-8?0:energy-drain;

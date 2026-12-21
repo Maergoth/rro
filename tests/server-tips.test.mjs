@@ -13,6 +13,7 @@ import {jobReview} from "../dist/server/npc-jobs.js";
 import {lastPay} from "../dist/server/payroll.js";
 import {ensureResidence} from "../dist/server/housing.js";
 import {payServerTip,serverTips,tipRecipient} from "../dist/server/server-tips.js";
+import {earn,specialize} from "../dist/server/mastery.js";
 import {tableContact,tableWork} from "../dist/server/table-contact.js";
 import {recordGreeting,serviceCoverage} from "../dist/server/host-rotation.js";
 import {earnShiftLoot,lootOffers,rewardProgress} from "../dist/server/shift-loot.js";
@@ -463,6 +464,24 @@ test("Server loot uses $1 per point, then tips per actual hour worked, never tim
   assert.equal(second.score,96);
   assert.equal(second.tipCents,19200);
   assert.equal(second.scoredTipCents,9600);
+});
+
+test("Lovable increases the server receipt once without changing the guest's tip percentage",t=>{
+  const {db,a,base,cash,tips,table,ticket,review,live,shift}=setup(t);
+  const before=cash(a),id=a.characterId;
+  for(let i=0;i<5;i++)earn(db,id,"bartender-pour",true);
+  specialize(db,registry,id,{node:"server/timing",perk:"web-server-timing-large",level:0});
+  const party=table(1);
+  ticket(party,[step(a)]);
+  review(party,5);
+  const expected=Math.round(Math.round(base*.2)*1.05);
+  payServerTip(db,party);
+  payServerTip(db,party);
+  assert.deepEqual(tips(a),{tables:1,tipCents:expected});
+  assert.equal(db.prepare("SELECT percent FROM server_tips WHERE party_id=?").get(party).percent,20);
+  live.leave(a,shift);
+  payServerTip(db,party);
+  assert.equal(cash(a),before+expected);
 });
 
 test("poor service can erase a table's tip without reversing earlier earnings",t=>{

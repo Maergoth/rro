@@ -6,6 +6,7 @@ var authenticated:=false
 const HostFloor=preload("res://scripts/host_floor.gd")
 const SectionColors=preload("res://scripts/section_colors.gd")
 var room:=preload("res://scripts/restaurant_floor.gd").new()
+var current_floor=room
 var hud:=preload("res://scripts/floor_hud.gd").new()
 var current_role_id:="server"
 var current_shift_id:="test"
@@ -67,6 +68,33 @@ func click(id:String) -> void:
 		root.push_input(event,true)
 	await process_frame
 	assert(plan.selected==id)
+
+func drag_line(text:String,target:Vector2) -> void:
+	var source:Label=hud.picker.find_children("*","Label",true,false).filter(func(l):return text in l.text).front()
+	var start:Vector2=source.get_global_rect().get_center()
+	if hud.handheld:
+		start=hud.handheld.to_screen(start)
+		target=hud.handheld.to_screen(target)
+	var press:=InputEventMouseButton.new()
+	press.button_index=MOUSE_BUTTON_LEFT
+	press.button_mask=MOUSE_BUTTON_MASK_LEFT
+	press.position=start
+	press.pressed=true
+	root.push_input(press,true)
+	var previous:=start
+	for point in [start+Vector2(20.,0.),target]:
+		var move:=InputEventMouseMotion.new()
+		move.button_mask=MOUSE_BUTTON_MASK_LEFT
+		move.position=point
+		move.relative=point-previous
+		previous=point
+		root.push_input(move,true)
+		await process_frame
+	var release:=InputEventMouseButton.new()
+	release.button_index=MOUSE_BUTTON_LEFT
+	release.position=target
+	root.push_input(release,true)
+	await process_frame
 
 func check_table_shapes() -> void:
 	var plan:=HostFloor.new()
@@ -299,17 +327,27 @@ func run() -> void:
 	assert(hud.picker.find_child("SectionKey",true,false) and not hud.picker.find_child("HostBlock",true,false))
 	for id in file.joined:
 		await click(id)
-		assert(has_text("2 × Grilled salmon") and has_text("No onions") and has_text("1m ") and has_text("s ago"))
+		assert(has_text("2 × Grilled salmon") and has_text("No onions") and not has_text("Order history"))
+		assert(has_text("Seat 1     $22.00") and has_text("Seat 2     $11.00"))
+	await process_frame
+	var second=hud.picker.find_children("*","Label",true,false).filter(func(l):return l.text.begins_with("Seat 2     ")).front()
+	await drag_line("Lemonade",second.get_global_rect().get_center())
+	assert(sent.size()==1 and sent[0][1].lineId=="a" and sent[0][1].seat==2 and sent[0][1].action=="move")
+	command_rejected.emit("1","Check changed.")
+	assert(has_text("Check changed."))
+	sent.clear()
 	await capture("career-pos-floor")
 	await click(empty.tableObjectId)
 	assert(has_text("No orders entered") and not has_text("salmon"))
 	await click(file.joined[0])
 	var updated:=data.duplicate(true)
-	updated.posHistory.pop_back()
+	updated.posChecks[0].lines.pop_back()
+	updated.posChecks[0].totalCents-=400
+	updated.posChecks[0].seatCents[2]-=400
 	hud.refresh(updated)
 	assert(has_text("Lemonade") and not has_text("House salad"))
 	var moving:=updated.duplicate(true)
-	moving.erase("posHistory")
+	moving.erase("posChecks")
 	hud.refresh(moving)
 	assert(has_text("Checking orders") and not has_text("Lemonade"))
 	hud.refresh(updated)
@@ -322,6 +360,22 @@ func run() -> void:
 	await process_frame
 	await click(file.joined[1])
 	assert(has_text("Handheld POS") and has_text("Grilled salmon"))
+	await process_frame
+	var tablet_plan=hud.picker.get_node("HostFloor")
+	var other:String=updated.posChecks[1].partyId
+	var target=tablet_plan.tables[tablet_plan.groups[other][0]]
+	var at:Vector2=tablet_plan._px(target.grid).get_center()+tablet_plan.global_position
+	await drag_line("Lemonade",at)
+	assert(has_text("Move Lemonade"))
+	action("Cancel").pressed.emit()
+	assert(sent.is_empty() and has_text("OPEN CHECK"))
+	await process_frame
+	await drag_line("Lemonade",at)
+	action("Seat 2").pressed.emit()
+	assert(sent.size()==1 and sent[0][1].toPartyId==other and sent[0][1].seat==2 and sent[0][1].revision==0)
+	command_acknowledged.emit("1",{"moved":true})
+	assert(has_text("Moved Lemonade"))
+	sent.clear()
 	var party:String=hud.picker.get_node("HostFloor").tables[file.joined[1]].party
 	updated.posChecks=[{"partyId":party,"printedAt":null,"totalCents":4810,"coverCents":4610,"creditCents":0,"percent":0,
 		"discountCents":0,"locked":false,"lines":[{"label":"Lemonade","quantity":2,"totalCents":200}]}]

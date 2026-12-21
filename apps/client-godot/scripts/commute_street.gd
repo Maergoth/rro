@@ -38,6 +38,8 @@ const CHUNK:=160.
 const BLOCK:=40.
 const CURB:=2.8
 const WALK_RADIUS:=.30
+var walk_scale:=1.
+var door_blocked:=false
 var roads:=preload("res://scripts/district_roads.gd").new()
 var region:String
 var extent:Vector2
@@ -659,7 +661,7 @@ func walkable(p:Vector2) -> bool:
 	return true
 
 func walk(input:Vector2,dt:float) -> void:
-	var step:=input.rotated(-yaw)*dt*(5.8 if Input.is_key_pressed(KEY_SHIFT) else 3.55)
+	var step:=input.rotated(-yaw)*dt*walk_scale*(5.8 if Input.is_key_pressed(KEY_SHIFT) else 3.55)
 	if walkable(position_2d+Vector2(step.x,0.)):position_2d.x+=step.x
 	if walkable(position_2d+Vector2(0.,step.y)):position_2d.y+=step.y
 
@@ -1126,11 +1128,27 @@ func nearest() -> void:
 			nearby_door=Vector2i(-1,-1)
 			best=gap
 
+func walk_through_door(input:Vector2) -> bool:
+	# Only pushing through the actual opening counts. Walking alongside a
+	# wall, looking down at the newspaper, or stopping at the curb never does.
+	if not input or nearby_door.x<0:
+		door_blocked=false
+		return false
+	if driving or frozen or door_blocked or reading_distance or not nearby.get("accessible",false):return false
+	var doors:=house_entrances(nearby)
+	if not doors.has(nearby_door):return false
+	var frame:Transform2D=doors[nearby_door]
+	var offset:=position_2d-frame.origin
+	if offset.dot(frame.y)>WALK_RADIUS+.09 or absf(offset.cross(frame.y))>.42*frame.x.length():return false
+	if input.rotated(-yaw).dot(frame.y)>-.45:return false
+	send_enter(nearby,nearby_door)
+	return true
+
 func send_enter(place:Dictionary,key:=Vector2i(-1,-1)) -> void:
 	if dealer and dealer.seated:return
 	entering_door=key
 	frozen=true
-	release()
+	if key.x<0:release()
 	enter.emit(place)
 
 func set_destination(place:Dictionary) -> void:
@@ -1204,6 +1222,7 @@ func _process(delta:float) -> void:
 		orbit_delay-=delta
 		if orbit_delay<0. and absf(speed)>.5:orbit=lerp_angle(orbit,0.,1.-exp(-delta*5.))
 	nearest()
+	if not driving and walk_through_door(input):return
 	update_camera(delta)
 	hud.refresh(delta)
 

@@ -13,6 +13,8 @@ import {changeStyle,styleRatings} from "../dist/server/style-shop.js";
 import {changeHousing,housing,settleHousing} from "../dist/server/housing.js";
 import {accessibleHomes,currentPresence,homeVisit,leaveHome,visitDirectory} from "../dist/server/home-visits.js";
 import {homeSnapshot} from "../dist/server/home-snapshot.js";
+import {location} from "../dist/server/district-lots.js";
+import {streetPresence} from "../dist/server/street-presence.js";
 import {homePlan,prepareHome} from "../dist/server/home-layout.js";
 import {createHttpServer} from "../dist/server/http-server.js";
 import {LiveService} from "../dist/server/live-service.js";
@@ -40,6 +42,42 @@ function fixture(t,file=":memory:"){
   const grant=(access,canMove=false,now)=>visit(host,"grant",{code:guest.code,access,canMove},now);
   return {db,host,guest,visit,grant,act};
 }
+
+test("only a nearby permitted walker can stage a home, without spending an invite or creating presence",t=>{
+  const {db,host,guest,visit,grant}=fixture(t);
+  const {lot,site_id:siteId}=db.prepare("SELECT lot,site_id FROM residential_sites WHERE character_id=?").get(host.id);
+  const point=location(lot);
+  const here=(mode="foot",offset=0)=>streetPresence(db,guest.id,{regionId,x:point.x+offset,z:point.z,yaw:0,vx:0,vz:0,mode},Date.now(),guest.sessionId);
+  const look=()=>visit(guest,"approach",{siteId});
+  assert.throws(look,{status:409});
+  here();
+  assert.throws(look,{status:403});
+  grant("invite");
+  here("car");
+  assert.throws(look,{status:409});
+  here("foot",point.x<100?60:-60);
+  assert.throws(look,{status:409});
+  here();
+  assert.throws(()=>visit(guest,"approach",{siteId:"wrong"}),{status:403});
+  const preview=look();
+  assert.deepEqual(Object.keys(preview.home).sort(),["layout","siteId"]);
+  assert.deepEqual(preview.inventory,[]);
+  assert.equal(preview.home.layout.upperFloors,undefined);
+  assert.deepEqual(new Set(preview.furniture.map(x=>x.id)),new Set(preview.home.layout.objects.map(x=>x.definitionId)));
+  assert.deepEqual(look(),preview);
+  assert.equal(currentPresence(db,guest.id),null);
+  assert.throws(()=>visit(guest,"enter",{siteId:"wrong"}),{status:409});
+  grant("none");
+  assert.throws(look,{status:403});
+  assert.throws(()=>visit(guest,"enter",{siteId}),{status:403});
+  grant("invite");
+  look();
+  const joined=visit(guest,"enter",{siteId});
+  assert.equal(joined.access,"invite");
+  visit(guest,"leave",{visitId:joined.visitId});
+  assert.throws(look,{status:403});
+  assert.throws(()=>visit(guest,"enter",{siteId}),{status:403});
+});
 
 test("confirmed builder sales settle once with the final layout and preserve unselected storage",t=>{
   const {db,host,guest,visit,grant,act}=fixture(t);

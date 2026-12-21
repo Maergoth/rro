@@ -130,7 +130,7 @@ func _entry(ticket:Dictionary,now:int,stock:Dictionary) -> Dictionary:
 	return {"table":str(ticket.tableLabel),"seat":int(ticket.seat),"label":str(ticket.label),
 		"note":note(recipe),"status":status}
 
-func _queue(tickets:Array,shift:String,now:int,inventory:Array,ready:Array=[]) -> bool:
+func _queue(tickets:Array,shift:String,now:int,inventory:Array) -> bool:
 	if shift_id!=shift:
 		known.clear()
 		shift_id=shift
@@ -149,15 +149,10 @@ func _queue(tickets:Array,shift:String,now:int,inventory:Array,ready:Array=[]) -
 			known[ticket.id]=true
 			fresh=live
 		if next.size()<4:next.append(_entry(ticket,now,stock))
-	# Paper goes with the sale. Clear one line on pickup and retain any
-	# remaining glasses until the runner actually takes them from the rail.
-	for glass in ready:
-		if next.size()>=4:break
-		next.append({"table":str(glass.get("tableLabel","")),"seat":int(glass.get("seat",1)),
-			"label":str(glass.get("label","Drink")),"note":"","status":["Ready  %d"%int(glass.slot),MINT]})
-	if count!=tickets.size()+ready.size() or rows!=next:
+	# Staged glasses have their own paper on the pass.
+	if count!=tickets.size() or rows!=next:
 		rows=next
-		count=tickets.size()+ready.size()
+		count=tickets.size()
 		canvas.queue_redraw()
 		render_target_update_mode=UPDATE_ONCE
 	return fresh
@@ -171,7 +166,7 @@ func sync(view,data:Dictionary,stations:Dictionary) -> void:
 	# A reconnect or a view that lost access must not replay the queue or
 	# leave the last employee's order details on an unattended screen.
 	if not live:silence()
-	var fresh:bool=live and _queue(bar.tickets,str(shift.get("id","")),now,bar.get("inventory",[]),bar.get("ready",[]))
+	var fresh:bool=live and _queue(bar.tickets,str(shift.get("id","")),now,bar.get("inventory",[]))
 	var layout:Dictionary=data.layout
 	var objects:Array=layout.objects
 	var receipts:=[]

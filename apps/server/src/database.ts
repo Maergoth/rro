@@ -1,7 +1,8 @@
 import {migrateOwnerRole} from "./ownership.js";
 import {installBonuses} from "./service-bonus.js";
 import {installPhone} from "./phone.js";
-import {catalogSkills,MAX_SKILL_RANK} from "./mastery.js";
+import {catalogSkills} from "./mastery.js";
+import {skillRankLimit} from "./web-talents.js";
 import {migrateFreshness,migrateProduceDays} from "./freshness.js";
 import {cuts} from "./protein-cuts.js";
 import {syncSites} from "./opponents.js";
@@ -1507,6 +1508,19 @@ CREATE TABLE IF NOT EXISTS pos_checks (
   printed_at INTEGER,
   printed_cents INTEGER
 );
+-- Only corrections need rows. The kitchen ticket or glass remains the
+-- sole source of quantity, price, delivery status and any later refusal.
+CREATE TABLE IF NOT EXISTS pos_line_moves (
+  line_id TEXT PRIMARY KEY,
+  origin TEXT NOT NULL REFERENCES parties(id) ON DELETE CASCADE,
+  billed TEXT NOT NULL REFERENCES parties(id) ON DELETE CASCADE,
+  seat INTEGER NOT NULL CHECK(seat>0),
+  revision INTEGER NOT NULL DEFAULT 1,
+  worker TEXT NOT NULL,
+  moved_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS pos_origin ON pos_line_moves(origin);
+CREATE INDEX IF NOT EXISTS pos_billed ON pos_line_moves(billed);
 CREATE TABLE IF NOT EXISTS checkin_requests (
   party_id TEXT PRIMARY KEY REFERENCES parties(id) ON DELETE CASCADE,
   worker TEXT NOT NULL,
@@ -1735,20 +1749,20 @@ function migrateAttributes(db:Database) {
 }
 
 // Only learned ranks affect level. Personal XP, including duty, meals, rest
-// and commute bonuses, earns flexible points without inflating tree XP.
+// and commute bonuses, earns flexible points without inflating class XP.
 function trackCharacterLevels(db:Database,reg:ContentRegistry) {
   const catalog=catalogSkills(reg);
-  db.exec(`CREATE TEMP TABLE rank_catalog(skill TEXT PRIMARY KEY);
+  db.exec(`CREATE TEMP TABLE rank_catalog(skill TEXT PRIMARY KEY,cap INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS level_milestones(
       character_id TEXT PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE, awarded INTEGER NOT NULL);`);
-  const add=db.prepare("INSERT INTO rank_catalog VALUES(?)");
-  for(const skill of catalog)add.run(skill);
-  const sync=`UPDATE characters SET level=MAX(1,COALESCE((SELECT SUM(MIN(${MAX_SKILL_RANK},total)) FROM (
+  const add=db.prepare("INSERT INTO rank_catalog VALUES(?,?)");
+  for(const skill of catalog)add.run(skill,skillRankLimit(skill));
+  const sync=`UPDATE characters SET level=MAX(1,COALESCE((SELECT SUM(MIN(c.cap,owned.total)) FROM (
     SELECT skill,SUM(ranks) total FROM (
       SELECT skill_id skill,ranks FROM skill_unlocks WHERE character_id=characters.id
       UNION ALL SELECT perk,ranks FROM action_perks WHERE character_id=characters.id
-    ) WHERE skill IN rank_catalog GROUP BY skill
-  )),0))`;
+    ) GROUP BY skill
+  ) owned JOIN rank_catalog c ON c.skill=owned.skill),0))`;
   db.exec(`CREATE TEMP TRIGGER level_rewards AFTER UPDATE OF xp,level ON main.characters
     WHEN NEW.xp>=1000 AND (NEW.xp/1000<>OLD.xp/1000 OR NEW.xp=OLD.xp)
       AND NEW.xp/1000>COALESCE((SELECT awarded FROM level_milestones WHERE character_id=NEW.id),0)
@@ -1759,7 +1773,7 @@ function trackCharacterLevels(db:Database,reg:ContentRegistry) {
         (SELECT awarded FROM level_milestones WHERE character_id=NEW.id)) WHERE id=NEW.id;
       UPDATE level_milestones SET awarded=MAX(awarded,NEW.xp/1000) WHERE character_id=NEW.id;
     END;`);
-  const revision="learned-xp:"+reg.manifest.contentHash;
+  const revision="class-web-v1:"+reg.manifest.contentHash;
   if(db.prepare("INSERT INTO application_meta VALUES('skill_point_levels',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE value<>excluded.value").run(revision).changes)
     db.exec(sync);
   for(const [label,table] of [["action","action_perks"],["starter","skill_unlocks"]]){

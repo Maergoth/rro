@@ -116,7 +116,8 @@ test("a human bartender can ask the nearby NPC manager to order every missing mi
   t.mock.timers.tick(1);
   assert.ok(stock().every(p=>!p.incoming && p.reserve===p.unitMl*3));
   at(wellId);
-  send("bar.restock",{item:"cola",wellId});
+  const restock=send("bar.restock",{item:"cola",wellId});
+  assert.deepEqual(restock.growth,{node:"bartender/stock",role:"bartender",amount:10,xp:10,rank:0,points:0,rankUp:false});
   assert.equal(stock().find(p=>p.id==="cola").available,2000);
 });
 
@@ -253,7 +254,10 @@ test("eight ready drinks leave numbered rail slots in two selective trips",t=>{
     at(wellId+":pickup");
     const [taskId,...drinkLoads]=group.map(i=>trays[i]);
     const {challenge}=send("task.claim",{taskId,drinkLoads,visual:true});
-    send("task.action",{taskId,phase:0,inputs:visualAnswer(challenge)});
+    const receipt=send("task.action",{taskId,phase:0,inputs:visualAnswer(challenge)});
+    const xp=group[0]===1?240:320;
+    assert.deepEqual(receipt.growth,{node:"bartender/fundamentals",role:"bartender",amount:80,xp,
+      rank:Math.floor(xp/100),points:Math.floor(xp/100),rankUp:true});
     assert.equal(view().bar.ready.length,group[0]===1?4:0);
     for(const i of group){
       serve(trays[i],[i+1]);
@@ -496,6 +500,35 @@ test("separate bar pickups share the first handoff clock for an opening round",t
   serve(second,[2]);
   assert.equal(JSON.parse(task(second).context_json).splitDelayMs,60_001);
   assert.equal(task(source).state,"completed");
+});
+
+test("counter handoff serves only the ordering stool, even alongside a matching glass waiting on the pass",t=>{
+  const {db,live,party,shift,at,send,view,task,wellId,glass,mix}=floor(t,"quiet","bartender");
+  const pair=view().layout.objects.find(o=>o.definitionId==="bar-pair").id;
+  db.prepare(`UPDATE party_orders SET drink_id='lime',guest_voice=json_set(guest_voice,'$.board.variations.lime','peach-tea') WHERE party_id=?`).run(party);
+  const source=live.createTask(shift,beverage,party,null,{drinkId:"lime"});
+  const [one,two]=view().bar.tickets.filter(t=>t.recipe.id==="peach-tea");
+  const pass=mix(one.id);
+  send("bar.claim",{wellId,ticketId:two.id});
+  t.mock.timers.tick(18000);
+  const payload={wellId,ticketId:two.id,...ideal(two.recipe),destination:"guest",seat:two.seat};
+  assert.throws(()=>send("bar.keep",payload),/at this bar/);
+  db.prepare("UPDATE party_tables SET object_id=? WHERE party_id=?").run(pair,party);
+  assert.ok(view().bar.tickets.find(t=>t.id===two.id).counterWells.includes(wellId));
+  assert.throws(()=>send("bar.keep",{...payload,seat:one.seat}),/ordering|ordered/);
+  assert.equal(glass(two.id).status,"mixing");
+  const key=randomUUID();
+  const reply=send("bar.keep",payload,key);
+  assert.equal(reply.growth.role,"bartender");
+  assert.equal(glass(two.id).status,"served");
+  assert.equal(glass(two.id).slot,null);
+  assert.equal(task(reply.handoff).state,"completed");
+  assert.equal(task(source).state,"open");
+  assert.deepEqual(view().bar.ready.map(g=>g.id),[one.id]);
+  assert.equal(view().bar.tickets.length,0);
+  assert.deepEqual(JSON.parse(task(pass).context_json).drinkSeats,[one.seat]);
+  assert.equal(send("bar.keep",payload,key).handoff,reply.handoff);
+  assert.throws(()=>send("bar.keep",payload),{status:409});
 });
 
 test("nonalcoholic first round and refill route to the well, never the fountain, without an ID check",t=>{

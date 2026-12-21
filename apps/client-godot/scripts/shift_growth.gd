@@ -1,5 +1,5 @@
 extends HBoxContainer
-## The two nearest skill ranks and active personal modifiers share one compact strip.
+## The current class and the next closest class rank share one compact strip.
 const UI=preload("res://scripts/atlas_ui.gd")
 const MINT:=Color("9de8ce")
 const GOLD:=Color("ffd080")
@@ -10,6 +10,16 @@ var second:=-1
 
 static func flexible(points:int)->String:
 	return "1 flexible point" if points==1 else "%d flexible points"%points
+
+static func apply_receipt(character:Dictionary,receipt:Dictionary) -> void:
+	var role:=str(receipt.get("role",str(receipt.get("node","")).get_slice("/",0)))
+	for skill in character.get("web",[]):
+		if skill.role!=role or receipt.xp<=skill.xp:continue
+		# A purchase may have arrived while the acknowledgement was in flight.
+		var spent:=maxi(int(skill.rank-skill.points),int(receipt.rank-receipt.points))
+		skill.xp=receipt.xp
+		skill.rank=receipt.rank
+		skill.points=receipt.rank-spent
 
 func _init() -> void:
 	name="Growth"
@@ -33,23 +43,25 @@ func update(game,now:int) -> void:
 	var slice:=floori(now/1000.)
 	if second==slice:return
 	second=slice
-	var web:Array=game.bootstrap.get("character",{}).get("web",[]).filter(func(branch):
-		return branch.perks.any(func(p):return p.level<3))
+	var classes:={}
+	for branch in game.bootstrap.get("character",{}).get("web",[]):
+		if not classes.has(branch.role):classes[branch.role]=branch
+	var web:=classes.values()
 	var role:String=game.current_role_id
 	web.sort_custom(func(a,b):
+		if a.role!=b.role and (a.role==role or b.role==role):return a.role==role
 		var da:=int(a.xp)%100
 		var db:=int(b.xp)%100
 		if da!=db:return da>db
-		if a.role!=b.role and (a.role==role or b.role==role):return a.role==role
 		return a.key<b.key)
 	for i in 2:
 		tracks[i].visible=web.size()>i
 		if web.size()<=i:continue
 		var n:Dictionary=web[i]
 		tracks[i].value=int(n.xp)%100
-		var title:String=n.label if n.key.get_slice("/",1)!="fundamentals" else n.role.capitalize()
+		var title:String=n.role.capitalize()
 		captions[i].text=title
-		tracks[i].tooltip_text="%s   ·   %s\n%d / 100 XP   ·   %d banked\n%d lifetime XP"%[n.role.capitalize(),n.label,tracks[i].value,n.points,n.xp]
+		tracks[i].tooltip_text="%s   ·   Rank %d\n%d / 100 XP   ·   %d banked\n%d lifetime XP"%[title,n.rank,tracks[i].value,n.points,n.xp]
 	var state:Dictionary=game.latest_snapshot
 	var sources:=PackedStringArray()
 	var percent:=0

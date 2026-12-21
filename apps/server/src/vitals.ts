@@ -3,13 +3,18 @@ import {ApiError,type Database} from "./types.js";
 import {recoverySpot} from "./recovery-spots.js";
 import {characterHardship} from "./hardship.js";
 import {BASE_ATTRIBUTE,characterAttributes} from "./attributes.js";
+import {webEffects} from "./web-talents.js";
 
-function limits(db:Database,id:string,stats=characterAttributes(db,id)){
+function limits(db:Database,id:string,stats?:ReturnType<typeof characterAttributes>){
+  const web=webEffects(db,id);
+  const values=stats??characterAttributes(db,id,web);
   const caps=characterHardship(db,id);
-  const bonus=(key:string)=>Math.max(0,(stats.find(a=>a.attributeId===key)?.value??BASE_ATTRIBUTE)-BASE_ATTRIBUTE);
-  return {physicalMax:Math.round(caps.physicalMax*(1+.05*bonus("stamina"))),
-    mentalMax:Math.round(caps.mentalMax*(1+.05*bonus("intellect"))),
-    speed:1+Math.min(.30,bonus("dexterity")*.03)};
+  const bonus=(key:string)=>Math.max(0,(values.find(a=>a.attributeId===key)?.value??BASE_ATTRIBUTE)-BASE_ATTRIBUTE);
+  // Scale before rounding so 5.1 Stamina grants the intended half point on a 100 HP base.
+  const maximum=(base:number,key:string)=>Math.round(base*(20000+Math.round(1000*bonus(key)))/20000);
+  return {physicalMax:maximum(caps.physicalMax,"stamina")+web.physical,
+    mentalMax:maximum(caps.mentalMax,"intellect")+web.mental,
+    speed:(1+Math.min(.30,bonus("dexterity")*.03))*(1+web.speed/100),zen:web.zen};
 }
 
 // Health per second. Mirror the prediction values in movement.gd.
@@ -68,13 +73,13 @@ export function interruptRecovery(db:Database,shift:string,id:string){
 // so duplicate commands, lag and reconnects can't change the balance.
 export function condition(db:Database,shift:string,id:string,now:number,standUntil=now,layout?:Record<string,unknown>,stats?:ReturnType<typeof characterAttributes>){
   const lock=recovery(db,shift,id,now,standUntil,layout);
-  const {physicalMax,mentalMax,speed}=limits(db,id,stats);
+  const {physicalMax,mentalMax,speed,zen}=limits(db,id,stats);
   const row=vitalsRead(db).get(shift,id);
   const rest=Math.max(0,now-Number(row?.changed??now)-5000)/1000;
   const bodyAt=Number(row?.body_at??row?.changed??0);
   const physical=Math.min(physicalMax,lock?.body??Number(row?.body??physicalMax)+Math.max(0,standUntil-bodyAt)*STANDING_RECOVERY/1000);
   const mental=Math.min(mentalMax,lock?.focus??Number(row?.focus??mentalMax)+rest*.25);
-  return {physical,mental,physicalMax,mentalMax,speed,bodyAt,physicalCost:Number(row?.physical_cost??0),mentalCost:Number(row?.mental_cost??0),
+  return {physical,mental,physicalMax,mentalMax,speed,...(zen?{zen}:{}),bodyAt,physicalCost:Number(row?.physical_cost??0),mentalCost:Number(row?.mental_cost??0),
     at:Number(row?.changed??0),exhausted:!!lock,recoverySpot:lock?.shift_id===shift?lock.spot:null,
     recoveryUntil:lock?.shift_id===shift?lock.ready_at:0};
 }
@@ -85,6 +90,10 @@ export function spend(db:Database,shift:string,id:string,now:number,physical:num
 export function settleVitals(db:Database,shift:string,id:string,now:number,v:ReturnType<typeof condition>,
     balance:number,physical:number,mental:number){
   if(v.exhausted)return false;
+  if(v.zen){
+    balance=Math.max(v.physical,balance+physical);
+    physical=mental=0;
+  }
   const body=balance>v.physicalMax-1e-8?v.physicalMax:balance<1e-8?0:balance;
   const bodyAt=Math.max(v.bodyAt,now);
   // Ordinary walking changes physical recovery without restarting the
@@ -131,7 +140,8 @@ export function toll(kind:string,failed:boolean,spill:boolean,attributes:{attrib
 }
 
 // A depleted resource matters in proportion to what the job actually uses.
-export function fatiguePenalty(energy:{physical:number,mental:number},load:{physical:number,mental:number}){
+export function fatiguePenalty(energy:{physical:number,mental:number,zen?:boolean},load:{physical:number,mental:number}){
+  if(energy.zen)return 0;
   const deficit=(v:number)=>Math.max(0,20-v);
   const weighted=deficit(energy.physical)*load.physical+deficit(energy.mental)*load.mental;
   return Math.ceil(weighted/(4*Math.max(.01,load.physical+load.mental)));

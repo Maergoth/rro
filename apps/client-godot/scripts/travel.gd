@@ -28,6 +28,8 @@ var shift_report:Dictionary={}
 var report
 var request_number:=0
 var players
+const Threshold=preload("res://scripts/home_threshold.gd")
+var threshold:Threshold
 var places_pending:=false
 
 func setup(host,destination:Dictionary,quick:Callable,origin:="",outside=null) -> void:
@@ -102,11 +104,15 @@ func attach(view) -> void:
 	# which removes this player from everyone's street at once.
 	players=preload("res://scripts/street_players.gd").new()
 	players.setup(self)
+	threshold=Threshold.new()
+	threshold.trip=self
+	add_child(threshold)
 	set_profile(street)
 	if is_instance_valid(source):source.hide()
 
 func set_profile(view) -> void:
 	var profile:Dictionary=game.bootstrap.get("character",{})
+	view.walk_scale=1.+float(profile.get("webEffects",{}).get("speed",0.))/100.
 	view.listener_id=profile.get("id","")
 	view.has_phone=profile.get("phone",false)
 	view.job_search=not game.bootstrap.get("employment") and profile.get("homeRegionId","")==region
@@ -358,13 +364,16 @@ func arrive(place:Dictionary) -> void:
 		game.restaurant_curb=scene
 		curb_arrival=place
 	if place.get("kind")=="home" and place.get("ownerId") and (not direct.is_valid() or street.entering_door.x>=0):
-		# Hold the street view until the home session has actually opened.
-		street.hud.hide()
-		finish(game.open_address.bind(region,place.ownerId))
-		var market=game.career_view.housing_window
-		if is_instance_valid(market):
-			street.reparent(market,false)
-			market.arriving_street=street
+		# Keep the same street visible until the server grants entry. Never
+		# open the listings screen, and never consume an invite on approach.
+		if not Threshold.Room.available():
+			street.resume_trip("Repair the installation to restore the 3D home files.")
+			return
+		loading=true
+		var request:={"action":"enter","ownerId":place.ownerId,"siteId":place.id}
+		var door:Vector2i=street.entering_door
+		if door.x>=0:request.door=[door.x,door.y]
+		game.api.request_json(Threshold.PATH,HTTPClient.METHOD_POST,request,admitted,true)
 	elif place.get("id")==route.get("id") and direct.is_valid():
 		finish(direct)
 	elif place.get("kind")=="home" and place.get("ownerId"):
@@ -381,6 +390,19 @@ func arrive(place:Dictionary) -> void:
 			game.api.post_json("/v1/restaurants/%s/visit"%place.id,{"partySize":1},visit_received)
 		else:street.resume_trip("This restaurant is closed.")
 	else:cancel()
+
+func admitted(ok:bool,data:Dictionary,_code:int) -> void:
+	if leaving or not is_inside_tree() or not is_instance_valid(street):return
+	loading=false
+	if not ok:
+		threshold.discard()
+		street.entering_door=Vector2i(-1,-1)
+		street.door_blocked=true
+		street.resume_trip(data.get("error",{}).get("message","The door is locked."))
+		refresh_places()
+		return
+	var crossing:={"session":data,"street":street,"view":threshold.take(data)}
+	finish(game.open_address.bind(region,data.ownerId,crossing))
 
 func garage_request(body:Dictionary) -> void:
 	game.api.post_json("/v1/character/garage",body,garage_received.bind(body))

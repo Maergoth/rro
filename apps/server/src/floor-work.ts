@@ -22,6 +22,7 @@ export function markWorkPoints(layout:Record<string,unknown>,reg:ContentRegistry
   layout.interactionRadius=INTERACTION_RADIUS;
   const floor=floorAccess(layout,reg.furnitureById);
   layout.interactionPoints=floor?.interactionPoints??{};
+  if(floor && Object.keys(floor.counterWells).length)layout.counterWells=floor.counterWells;
   layout.lightSwitch=wallSwitch(layout,floor);
 }
 

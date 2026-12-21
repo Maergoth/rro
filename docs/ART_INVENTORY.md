@@ -400,7 +400,7 @@ The [live activity directory](ACTIVITIES.md#activity-directory) maps 88 playable
 
 ### All progression nodes
 
-The five shared stats are Stamina, Intellect, Dexterity, Charisma and Luck. Each job has Fundamentals and three named branches. The table lists 196 passive skills. [Mastery](../apps/server/src/mastery.ts) also supplies 12 active abilities for 208 skills across 28 paths. All have three ranks. Show earned **XP**, unspent **skill points** and the sum of learned ranks as **character level**, up to 624 with this catalog.
+The five shared stats are Stamina, Intellect, Dexterity, Charisma and Luck. Each job has Fundamentals and three named groups. The table lists the 196 original passive skills. [Mastery](../apps/server/src/mastery.ts) adds 12 active abilities. All 208 can reach three ranks. [Shared passives](../apps/server/src/web-talents.ts) add 70 single-rank skills, raising the level cap to 694. [The interactive web](../apps/client-godot/scripts/skill_graph.gd) draws job colors, rank marks, lightning bolts for abilities and four sizes of shared passives directly on its canvas.
 
 | Role | Track | Skill IDs |
 |---|---|---|

@@ -43,20 +43,38 @@ func run() -> void:
 		assert(panel.wallet.text.begins_with("$"))
 		panel.sections.Profession.pressed.emit()
 		var progress=panel.progress
-		assert(progress.roles.size()==7 and progress.roles.has("bartender") and progress.trees.size()==4)
-		for role in progress.roles:
-			assert(progress.roles[role].get_rect().end.x<=progress.profession.size.x)
-			progress.roles[role].pressed.emit()
-			assert(progress.chosen_role==role and progress.trees.size()==4)
-		progress.roles.server.pressed.emit()
-		progress.trees["server/timing"].pressed.emit()
-		assert(progress.current_tree.points==1 and progress.current_tree.xp==240)
-		assert(progress.trees["server/timing"].get_node("Points").text.contains("1 skill point invested"))
-		assert(progress.note.text.contains("1 flexible point ") and progress.note.text.contains("460 / 1,000"))
+		var web=progress.profession
+		await process_frame
+		assert(web.role=="server" and web.roles.size()==7 and web.roles.has("bartender"))
+		if code==KEY_C:check_graph(web)
+		web.roles.server.pressed.emit()
+		var node:Dictionary=web.graph.stars["drink-forgiveness"].group
+		assert(node.points==2 and node.xp==340 and web.earned==2)
+		assert(web.wallet.text=="3 points available" and web.progress.text.contains("460 / 1,000"))
+		web.select("drink-forgiveness")
+		assert(web.rank.text.contains("Rank 1 / 3") and not web.spend.disabled)
 		if code==0:
-			progress._buy("server/timing",progress.current_tree.perks[0],false)
+			web.spend.pressed.emit()
+			assert(progress.pending and web.spend.disabled)
+			web.spend.pressed.emit()
 			while progress.pending:await process_frame
-			assert(progress.current_tree.points==0 and progress.current_tree.perks[0].level==2)
+			assert(node.points==1 and node.perks[0].level==2)
+			assert(web.rank.text.contains("Rank 2 / 3") and web.wallet.text=="2 points available")
+			# A server's remaining point can buy a passive in an untouched job.
+			web.roles.bartender.pressed.emit()
+			web.list.item_selected.emit(web.list_ids["web-bartender-mixing-large"])
+			assert(web.rank.text.contains("Large passive") and web.rank.text.contains("0 / 1"))
+			web.spend.pressed.emit()
+			panel.sections.Performance.pressed.emit()
+			while progress.pending:await process_frame
+			panel.sections.Profession.pressed.emit()
+			assert(node.points==0 and web.wallet.text=="1 point available" and web.spend.disabled)
+			assert(web.rank.text.contains("1 / 1") and web.profile.webEffects.mental==15)
+			web.bonus.button_pressed=true
+			web.bonus.pressed.emit()
+			assert(web.detail.get_parsed_text().contains("Dexterity   +1"))
+			panel._refresh()
+			assert(panel.stat_totals.dexterity.get_parent().tooltip_text.contains("Skill web   +1.0"))
 		if code==KEY_C:await capture("duty-profession")
 		panel.sections.Performance.pressed.emit()
 		assert(progress.promotion and progress.performance.visible)
@@ -69,17 +87,90 @@ func run() -> void:
 			event.pressed=true
 			root.push_input(event,true)
 		else:
-			assert(panel.account_level==3)
-			progress._buy("server/timing",progress.current_tree.perks[0],true)
+			assert(panel.account_level==4)
+			panel.sections.Profession.pressed.emit()
+			web.select("web-chef-leadership-ornate")
+			assert(web.rank.text.contains("Ornate passive") and not web.spend.disabled)
+			web.spend.pressed.emit()
 			panel.back.pressed.emit()
 		await process_frame
 		await process_frame
 		assert(not is_instance_valid(panel))
 	var deadline:=Time.get_ticks_msec()+3000
-	while bootstrap.character.level<4 and Time.get_ticks_msec()<deadline:await process_frame
-	assert(bootstrap.character.level==4 and bootstrap.character.skillPoints==0)
-	print("Character checked. Live equipment, bag, inventory, vitals, C, Escape and back button.")
+	while bootstrap.character.level<5 and Time.get_ticks_msec()<deadline:await process_frame
+	assert(bootstrap.character.level==5 and bootstrap.character.skillPoints==0 and bootstrap.character.webEffects.zen)
+	check_late_receipt()
+	print("Character checked. Equipment, vitals, connected skill web, cross-job spending, late receipts and dismissal.")
 	quit()
+
+func press(graph,pos:Vector2,button:int,down:bool)->void:
+	var event:=InputEventMouseButton.new()
+	event.position=pos
+	event.button_index=button
+	event.pressed=down
+	graph._gui_input(event)
+
+func check_graph(web)->void:
+	var graph=web.graph
+	var count:=0
+	for role in web.roles:
+		assert(web.roles[role].get_rect().end.x<=web.size.x)
+		web.roles[role].pressed.emit()
+		assert(web.role==role and graph.zones[role].rings.size()==4)
+		for id in graph.zones[role].ids:
+			var point:Vector2=graph.screen(graph.stars[id].pos)
+			assert(Rect2(Vector2.ZERO,graph.size).has_point(point) and graph._hit(point)==id)
+			count+=1
+	assert(count==graph.stars.size() and count==278)
+	graph.fit()
+	assert(web.zoom_out.disabled)
+	for star in graph.stars.values():
+		assert(Rect2(Vector2.ZERO,graph.size).has_point(graph.screen(star.pos)))
+	# There must be a path to every skill. Switching focus must never swap maps.
+	var neighbors:={}
+	for id in graph.stars:neighbors[id]=[]
+	for pair in graph.lines:
+		neighbors[pair[0]].append(pair[1])
+		neighbors[pair[1]].append(pair[0])
+	var queue:=["drink-forgiveness"]
+	var seen:={}
+	while queue:
+		var id=queue.pop_back()
+		if id in seen:continue
+		seen[id]=true
+		queue.append_array(neighbors[id])
+	assert(seen.size()==count)
+	web.roles.server.pressed.emit()
+	var at:Vector2=graph.screen(graph.stars.floater.pos)
+	var origin:Vector2=graph.center
+	press(graph,at,MOUSE_BUTTON_WHEEL_UP,true)
+	assert(graph.screen(graph.stars.floater.pos).distance_to(at)<.01 and graph.center!=origin)
+	press(graph,at,MOUSE_BUTTON_LEFT,true)
+	press(graph,at,MOUSE_BUTTON_LEFT,false)
+	assert(graph.selected=="floater" and web.list.get_item_metadata(web.list.selected)=="floater")
+	press(graph,at,MOUSE_BUTTON_LEFT,true)
+	var motion:=InputEventMouseMotion.new()
+	motion.position=at+Vector2(40,50)
+	graph._gui_input(motion)
+	press(graph,motion.position,MOUSE_BUTTON_LEFT,false)
+	assert(graph.selected=="floater" and graph.screen(graph.stars.floater.pos).distance_to(motion.position)<.01)
+	web.list.item_selected.emit(web.list_ids["drink-forgiveness"])
+	assert(graph.selected=="drink-forgiveness" and graph.zoom>=1.35)
+	var arrow:=InputEventKey.new()
+	arrow.pressed=true
+	arrow.keycode=KEY_RIGHT
+	graph._gui_input(arrow)
+	assert(graph.selected!="drink-forgiveness" and graph.selected==web.list.get_item_metadata(web.list.selected))
+
+func check_late_receipt()->void:
+	var live:={"key":"server/timing","xp":420,"rank":4,"points":2}
+	var account:={"level":3,"web":[live]}
+	var receipt:={"level":4,"web":[{"key":"server/timing","xp":340,"rank":3,"points":0}]}
+	var web=preload("res://scripts/skill_web.gd")
+	web._settle(true,receipt,200,account,null,Callable())
+	assert(live.xp==420 and live.rank==4 and live.points==1 and account.level==4)
+	web._settle(true,{"level":2,"web":[]},200,account,null,Callable())
+	assert(account.level==4)
 
 func capture(label:String) -> void:
 	if DisplayServer.get_name()=="headless":return

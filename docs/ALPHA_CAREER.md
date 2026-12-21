@@ -13,6 +13,12 @@ Two new accounts complete character creation, visit the vehicle lot, rent a stud
 
 The Godot check reads the HUD text, takes a movement step from each actual floor snapshot and presses the gear button in the shop. The second build saves 6%. [Attribute tests](../tests/attributes.test.mjs) cover the 126 legal allocations and reject invalid builds. [Household checks](../tests/household.test.mjs) exercise lifting, pouring, dispatch and order taking, along with the 1.30× movement and 20% discount caps. [Visual task tests](../tests/visual-tasks.test.mjs) confirm that a softened mistake still incurs a penalty.
 
+## CHAR-03 · One skill web
+
+A Server starts with one rank and completes 17 guest drink tickets for 340 class XP. A separate 1,460 personal XP yields one more point. The worker invests two class points in Drink Forgiveness and a third in the Bartender passive Steady hands. The updated character gains 1 Dexterity and 15 Mental Health. Finally, the worker buys the Chef passive Zen with the personal point and closes the panel before the server replies. The saved character ends at level 5 with no banked points.
+
+Run `node tools/three/duty-character.mjs` after compiling the server and setting `GODOT`. The [headless client check](../tools/three/check-duty-character.gd) verifies all 278 skills lie on a connected map, the mouse and keyboard can navigate it, and a double click spends only one point. [Server tests](../tests/starter-ranks.test.mjs) cover reaching level 694 and reopening saved characters.
+
 ## CHAR-04 · Correcting a drink handoff
 
 One server gives a drink to the wrong person at a two-top in practice, then repeats the error in service. Practice identifies the right seat and leaves customer mood, service XP and tips unchanged. In the live round the guest reacts, the handoff costs time, and satisfaction falls. The test settles the check, verifies the greeter’s tip against the actual service and food ratings, and reads the end-of-shift review. The guest says “Someone else got my drink.” The headless client checks the coaching text and verifies that live play hides the task score.

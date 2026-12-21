@@ -1,18 +1,20 @@
 import type { Database, RoleDefinition } from "./types.js";
 import {prepareOnce} from "./statements.js";
+import {webEffects} from "./web-talents.js";
 
 export const BASE_ATTRIBUTE = 5;
 const SCORE_PER_POINT = 5;
 const RATINGS_PER_SCORE = 5;
 export const GEAR_PER_ATTRIBUTE=SCORE_PER_POINT*RATINGS_PER_SCORE;
 
-type Attribute = { attributeId: string; value: number; potential: number; homeBonus?: number };
+type Attribute = { attributeId: string; value: number; potential: number; homeBonus?: number; webBonus?:number };
 
 // Shop quotes are locked to permanent points (including furniture). Don't
 // re-price a basket when an accessory in that basket is put on or removed.
 export function discountPercent(db:Database,id:string){
-  const charisma=characterAttributes(db,id).find(a=>a.attributeId==="charisma")?.value??BASE_ATTRIBUTE;
-  return Math.min(20,Math.max(0,Math.floor((charisma-BASE_ATTRIBUTE)*2)));
+  const web=webEffects(db,id);
+  const charisma=characterAttributes(db,id,web).find(a=>a.attributeId==="charisma")?.value??BASE_ATTRIBUTE;
+  return Math.min(20,Math.max(0,Math.floor((charisma-BASE_ATTRIBUTE)*2)))+web.discount;
 }
 
 export function retail(cents:number,discount:number){
@@ -23,12 +25,14 @@ export function retail(cents:number,discount:number){
 const attributeRows=prepareOnce(`SELECT attribute_id AS attributeId,value,potential,
     json_extract(h.bonuses_json,'$.'||attribute_id) AS homeBonus FROM character_attributes a
     LEFT JOIN player_housing h USING(character_id) WHERE a.character_id=? ORDER BY attribute_id`);
-export function characterAttributes(db: Database, characterId: string): Attribute[] {
+export function characterAttributes(db: Database, characterId: string,web=webEffects(db,characterId)): Attribute[] {
   const rows=attributeRows(db).all(characterId);
-  return rows.map(({attributeId,value,potential,homeBonus})=>({
-    attributeId:String(attributeId),value:Number(value)+Number(homeBonus),potential:Number(potential),
-    ...(homeBonus?{homeBonus:Number(homeBonus)}:{})
-  }));
+  return rows.map(({attributeId,value,potential,homeBonus})=>{
+    const stat=String(attributeId);
+    const extra=stat==="stamina"||stat==="intellect"||stat==="charisma"||stat==="dexterity"?web[stat]:0;
+    return {attributeId:stat,value:Math.round((Number(value)+Number(homeBonus)+extra)*10)/10,potential:Number(potential),
+      ...(homeBonus?{homeBonus:Number(homeBonus)}:{}),...(extra?{webBonus:extra}:{})};
+  });
 }
 
 // Each tenth of an attribute is exactly 2.5 rating units. Weight the ratings

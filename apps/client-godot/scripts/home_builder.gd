@@ -23,7 +23,7 @@ static var cursor_owner:=0
 const CENTER:=HORIZONTAL_ALIGNMENT_CENTER
 var game
 var draft:=Draft.new()
-var view:=Room.new()
+var view:Room
 var catalog:=Catalog.new()
 var stage:=Control.new()
 var hud:=Control.new()
@@ -91,6 +91,9 @@ var to_street:=false
 var end_message:=""
 var newer:={}
 
+func _init(prepared:Room=null) -> void:
+	view=prepared if prepared else Room.new()
+
 func setup(host,data:Dictionary,editing:bool,preview:=false,joined:Dictionary={}) -> void:
 	game=host
 	touring=preview or data.get("preview",false) or data.home.tenure=="preview"
@@ -112,7 +115,14 @@ func setup(host,data:Dictionary,editing:bool,preview:=false,joined:Dictionary={}
 	# its first draw leaks two radiance textures in Godot 4.4 OpenGL.
 	view.live_address=not touring and not owner_id.is_empty() and data.home.has("siteId") and game.has_method("exit_home_to_street")
 	view.weather.own_sky=not view.live_address
-	stage.add_child(view)
+	var bootstrap:Dictionary=game.get("bootstrap") if game.get("bootstrap") is Dictionary else {}
+	view.walk_scale=1.+float(bootstrap.get("character",{}).get("webEffects",{}).get("speed",0.))/100.
+	if view.get_parent():
+		view.reparent(stage,false)
+		view.process_mode=PROCESS_MODE_INHERIT
+		view.viewport_3d.render_target_update_mode=SubViewport.UPDATE_WHEN_VISIBLE
+		view.show()
+	else:stage.add_child(view)
 	view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	view.show_behind_parent=true
 	view.setup(draft)

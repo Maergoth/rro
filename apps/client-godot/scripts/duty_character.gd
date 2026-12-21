@@ -17,6 +17,7 @@ const CENTER:=HORIZONTAL_ALIGNMENT_CENTER
 const RIGHT:=HORIZONTAL_ALIGNMENT_RIGHT
 var game
 var profile:Dictionary
+var title:Label
 var card:Control
 var role_label:Label
 var job:String
@@ -89,7 +90,7 @@ func setup(host) -> void:
 	identity.mouse_filter=MOUSE_FILTER_IGNORE
 	card=identity
 	_panel(card,Rect2(36,121,375,641),Color("d6f0f1"),29)
-	var title:=UI.text(card,Rect2(47,130,353,34),str(profile.training.classLabel),19,INK,820,CENTER)
+	title=UI.text(card,Rect2(47,130,353,34),str(profile.training.classLabel),19,INK,820,CENTER)
 	title.mouse_filter=MOUSE_FILTER_STOP
 	title.tooltip_text="Your title follows your skill investments. Your current job appears under your name."
 	if Room.available():
@@ -162,6 +163,7 @@ func _stats() -> void:
 		var y:=394+i*44
 		var row:=_panel(area,Rect2(18,y,324,40),Color("1c4969") if i%2==0 else INK,14)
 		row.tooltip_text=attr.description
+		row.set_meta("base_tip",attr.description)
 		UI.text(row,Rect2(11,0,239,40),attr.label,18,PAPER,650)
 		stat_totals[attr.id]=UI.text(row,Rect2(202,0,107,40),"—",21,Color("adf7dc"),820,RIGHT)
 		i+=1
@@ -299,6 +301,8 @@ func _process(delta:float) -> void:
 	if is_instance_valid(game):_refresh()
 
 func _role_text() -> void:
+	title.text=profile.training.classLabel
+	account_level=maxi(account_level,profile.level)
 	role_label.text=job+"   ·   Level %d   ·   %d XP"%[account_level,account_xp]
 
 func _health(vitals:Dictionary) -> void:
@@ -311,6 +315,7 @@ func _health(vitals:Dictionary) -> void:
 		row.fill.size.x=308.*value/maxf(1.,cap)
 		row.fill.visible=value>0.
 		row.value.text=("%d%%"%roundi(value) if vitals else "—")
+		if cap>100.:row.value.text="%d/%d"%[roundi(value),cap]
 		if cap<100.:
 			limited=true
 			row.value.text="%d/%d"%[roundi(value),cap]
@@ -329,7 +334,7 @@ func _refresh() -> void:
 		if p.characterId==profile.id:
 			person=p
 			break
-	var token:=hash([person.get("roleId"),person.get("equippedItemIds"),person.get("accessories"),person.get("creator"),profile.name])
+	var token:=hash([person.get("roleId"),person.get("equippedItemIds"),person.get("accessories"),person.get("creator"),profile.name,profile.level])
 	if signature==token:return
 	signature=token
 	role_id=str(person.get("roleId",game.current_role_id))
@@ -355,10 +360,10 @@ func _refresh() -> void:
 		var key:String=stat.attributeId
 		if not stat_totals.has(key):continue
 		stat_totals[key].text=Gear.stat_points(extra.get(key,0),stat.value)
-		if stat.get("homeBonus",0)>0:
-			var line:Control=stat_totals[key].get_parent()
-			var detail:="Home furniture   +%.1f"%stat.homeBonus
-			if not line.tooltip_text.contains(detail):line.tooltip_text+="\n"+detail
+		var line:Control=stat_totals[key].get_parent()
+		line.tooltip_text=line.get_meta("base_tip")
+		if stat.get("homeBonus",0)>0:line.tooltip_text+="\nHome furniture   +%.1f"%stat.homeBonus
+		if stat.get("webBonus",0)>0:line.tooltip_text+="\nSkill web   +%.1f"%stat.webBonus
 	if viewer and person:viewer.show_person(person)
 	_list()
 

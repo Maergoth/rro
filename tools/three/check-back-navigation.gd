@@ -57,7 +57,7 @@ func shift_menus(game: OfflineClient) -> void:
 	plan.tables={"t1":{"party":"p","label":"T1"}}
 	var orders:=preload("res://scripts/pos_orders.gd").new()
 	game.add_child(orders)
-	orders.setup(plan,{"hostStand":{"tables":[]},"serverTime":0,"posHistory":[],
+	orders.setup(plan,{"hostStand":{"tables":[]},"serverTime":0,
 		"posChecks":[{"partyId":"p","totalCents":1250,"creditCents":0,"discountCents":0,"percent":0,"locked":false}]},"t1")
 	orders.discount_choices.show()
 	assert(orders.step_back() and plan.selected=="t1" and not orders.discount_choices.visible)

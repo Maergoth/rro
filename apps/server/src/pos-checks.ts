@@ -8,9 +8,13 @@ type CheckItem={
   label:string;modifier?:string;quantity:number;totalCents?:number;unitCents?:number;
   posEntry?:boolean;slot?:string;seat?:number;openingDrink?:boolean;refunded?:boolean;shared?:boolean;
 };
+type Charge=CheckItem & {lineId:string;origin:string;sourceSeat?:number;revision:number;totalCents:number};
+type Glass=Charge & {seat:number};
+type Allocation={entries:Charge[];barLines:Glass[];itemized:boolean;refund:number};
 
 function individual(line:CheckItem,seats=Number.MAX_SAFE_INTEGER){
-  return !line.shared && line.quantity===1 && Number.isSafeInteger(line.seat) && line.seat!>0 && line.seat!<=seats;
+  return !line.shared && (line.quantity===1 || ("revision" in line && Number(line.revision)>0)) &&
+    Number.isSafeInteger(line.seat) && line.seat!>0 && line.seat!<=seats;
 }
 
 // Keep the quoted price on the original ticket across recooks and tray
@@ -95,20 +99,22 @@ function checks(db:Database,scope:"party"|"open"|"closed"|"settled",id:string) {
   const where=scope==="party" || scope==="settled"?"p.id=?":scope==="open"?
     "p.service_shift_id=? AND p.departed_at IS NULL AND p.state<>'walked-out'":
     "p.service_shift_id=? AND p.departed_at IS NOT NULL";
-  const rows=db.prepare(`WITH selected AS MATERIALIZED (
+  const rows=db.prepare(`WITH requested AS MATERIALIZED (SELECT id FROM parties p WHERE ${where}),
+    selected AS MATERIALIZED (
       SELECT p.id,p.size,p.created_at,p.table_label,coalesce(o.price_delta,0) price,
-        r.demand,v.lines_json
+        r.demand,v.lines_json,p.id IN requested AS requested,
+        (SELECT json_group_object(m.line_id,json_array(m.billed,m.seat,m.revision))
+          FROM pos_line_moves m WHERE m.origin=p.id) moves
       FROM parties p JOIN service_shifts s ON s.id=p.service_shift_id
       JOIN restaurants h ON h.id=s.restaurant_id JOIN regions r ON r.id=h.region_id
       LEFT JOIN party_orders o ON o.party_id=p.id LEFT JOIN dining_visits v ON v.party_id=p.id
-      WHERE ${where}
+      WHERE p.id IN requested OR p.id IN (SELECT origin FROM pos_line_moves WHERE billed IN requested)
     ), tickets AS (
-      SELECT t.party_id,t.activity_id,t.context_json,t.history_json,t.state FROM selected p
+      SELECT t.id,t.party_id,t.activity_id,t.context_json,t.history_json,t.state FROM selected p
         JOIN service_tasks t ON t.party_id=p.id
     ), items AS (
-      SELECT t.party_id,json_group_array(json(CASE WHEN json_extract(t.context_json,'$.part')='starter'
-        THEN json_set(json_extract(h.value,'$.order'),'$.shared',1)
-        ELSE json_extract(h.value,'$.order') END)) items
+      SELECT t.party_id,json_group_array(json_set(json_extract(h.value,'$.order'),
+        '$.lineId','order:'||t.id||':'||h.key,'$.shared',t.context_json->>'part'='starter')) items
       FROM tickets t JOIN json_each(t.history_json) h
       WHERE t.activity_id IN ('server-contextual-greeting','server-seat-order')
         AND json_type(h.value,'$.order')='object'
@@ -128,7 +134,7 @@ function checks(db:Database,scope:"party"|"open"|"closed"|"settled",id:string) {
     )
     SELECT p.*,i.items,s.extras,s.pos_refund,s.ready,s.locked,s.paid,s.greeted,s.split_after,s.settling,c.discount_cents,c.percent,c.printed_at,c.printed_cents,
       rec.cost_cents AS recovery,
-      (SELECT json_group_array(json_object('label',json_extract(b.recipe,'$.label'),'quantity',1,
+      (SELECT json_group_array(json_object('lineId','bar:'||b.id,'label',json_extract(b.recipe,'$.label'),'quantity',1,
          'modifier','Seat '||b.seat,'totalCents',b.price,'seat',b.seat)) FROM bar_glasses b
          LEFT JOIN service_tasks round ON round.id=b.source WHERE b.party_id=p.id
          AND (b.source IS NULL OR json_extract(round.context_json,'$.barExtra')=1)
@@ -139,22 +145,50 @@ function checks(db:Database,scope:"party"|"open"|"closed"|"settled",id:string) {
     FROM selected p LEFT JOIN items i ON i.party_id=p.id LEFT JOIN sales s ON s.party_id=p.id
     LEFT JOIN service_recoveries rec ON rec.party_id=p.id
     LEFT JOIN pos_checks c ON c.party_id=p.id`).all(id,Number(scope==="closed" || scope==="settled"));
-  return rows.map(r=>{
-    const entries=JSON.parse(String(r.items??"[]")) as CheckItem[];
+  // Route charges once, independently of the party that ordered the food.
+  // A settled source table can still have a charge on a different open check.
+  const allocation=new Map<string,Allocation>();
+  for(const row of rows)allocation.set(String(row.id),{entries:[],barLines:[],itemized:false,refund:0});
+  for(const row of rows){
+    const origin=String(row.id),source=allocation.get(origin)!;
+    const moves=JSON.parse(String(row.moves)) as Record<string,[string,number,number]>;
+    const items=JSON.parse(String(row.items??"[]")) as Charge[];
+    source.itemized=!row.lines_json && items.some(l=>l.posEntry||l.openingDrink) && items.every(l=>Number.isSafeInteger(l.totalCents));
+    if(source.itemized)source.refund+=Number(row.pos_refund);
+    function send(line:Charge,glass:boolean){
+      const move=moves[line.lineId];
+      const target=move?allocation.get(move[0]):source;
+      if(move && line.refunded)source.refund-=line.totalCents;
+      if(!target)return;
+      line.origin=origin;
+      if(line.seat!==undefined)line.sourceSeat=line.seat;
+      line.revision=move?.[2]??0;
+      if(move){
+        line.seat=move[1];
+        line.shared=false;
+        if(glass)line.modifier="Seat "+line.seat;
+        if(line.refunded)target.refund+=line.totalCents;
+      }
+      if(glass)target.barLines.push(line as Glass);
+      else target.entries.push(line);
+    }
+    if(source.itemized)for(const item of items)send(item,false);
+    for(const glass of JSON.parse(String(row.bar_items)))send(glass,true);
+  }
+  return rows.filter(r=>r.requested).map(r=>{
+    const {entries,barLines,itemized,refund}=allocation.get(String(r.id))!;
     const visit=!!r.lines_json;
     const visitLines=visit?JSON.parse(String(r.lines_json)) as VisitLine[]:[];
-    const itemized=!visit && entries.some(line=>line.posEntry || line.openingDrink) && entries.every(line=>Number.isSafeInteger(line.totalCents));
     const visitItems=visit?visitSeatItems(db,String(r.id),Number(r.size),visitLines):[];
     const seatItems=visit?visitItems:
-      itemized?entries.filter(l=>individual(l,Number(r.size)) && !l.refunded):[];
+      entries.filter(l=>individual(l,Number(r.size)) && !l.refunded);
     const extras=Number(r.extras??0);
     const cover=Math.round(Number(r.size)*(1700+11*Number(r.demand)+Number(r.price)));
-    const barLines=JSON.parse(String(r.bar_items)) as {seat:number,label:string,modifier:string,quantity:number,totalCents:number}[];
     const barSales=barLines.reduce((sum,line)=>sum+line.totalCents!,0);
-    const supplements=itemized?entries.reduce((sum,line)=>sum+line.totalCents!,0):extras;
+    const supplements=entries.reduce((sum,line)=>sum+line.totalCents,itemized?0:extras);
     const gross=(visit?seatItems.reduce((sum,line)=>sum+line.totalCents!,0)
       :cover+supplements)+barSales;
-    const posRefund=itemized?Math.min(supplements,Number(r.pos_refund)):0;
+    const posRefund=Math.max(0,Math.min(supplements,refund));
     const waivers=visit?[]:JSON.parse(String(r.waivers)) as [number,number][];
     // The manager already paid for this offer from the treasury. Lower the
     // printed tab and tip basis here without expensing it again at close.
@@ -170,13 +204,16 @@ function checks(db:Database,scope:"party"|"open"|"closed"|"settled",id:string) {
       printedAt:r.printed_cents===total?Number(r.printed_at):null,locked:!!r.locked,paid:!!r.paid,
       // An employee can inherit a party from an NPC server. Those checks
       // have a cover but may have no handwritten order entries at all.
-      ready:!!r.ready,started:!!r.ready || !!r.greeted || entries.length>0 || visit,itemized,
+      ready:!!r.ready,started:!!r.ready || !!r.greeted || itemized || entries.length>0 || visit,itemized,
       canOrderBar:!!r.greeted && !r.settling && !r.lines_json,barSales,recoveryCents,
       guests:Number(r.size),barLines,seatItems,waivers,undiscounted:gross-posRefund,
       visitCovers:visit?visitItems.filter(item=>item.course==="main").length:undefined,
-      lines:[...(itemized?entries.map(line=>({label:line.label,modifier:line.modifier,quantity:line.quantity,totalCents:line.totalCents,
-        ...(individual(line,Number(r.size))?{seat:line.seat}:line.shared?{shared:true}:{}),...(line.refunded?{refunded:true}:{})})):[]),
-        ...(visit?seatItems:[]),...barLines],
+      charges:[...entries,...barLines],
+      lines:[...(visit?seatItems:[]),...[...entries,...barLines].map(line=>({
+        label:line.label,modifier:line.modifier,quantity:line.quantity,totalCents:line.totalCents,
+        ...(individual(line,Number(r.size))?{seat:line.seat}:{shared:true}),...(line.refunded?{refunded:true}:{}),
+        ...(!line.refunded?{lineId:line.lineId,revision:line.revision}:{})}))],
+      legacyCents:!itemized&&!visit?extras:0,
       coverCents:visit?0:cover,supplements:supplements-posRefund,extras,
       settlement:scope==="settled"?{visit,visitLines,entries,beforeCredits:gross-posRefund}:undefined};
   });
@@ -225,7 +262,7 @@ export function apportion(totalCents:number,amounts:number[]){
 export function paidBarSales(db:Database,party:string){
   // Match the greeter rule for solo and shared dining accounts. Keep their
   // glass in the denominator so a second mixer can't inherit its commission.
-  const rows=db.prepare(`SELECT b.mixer,b.seat,b.source,b.price,
+  const rows=db.prepare(`SELECT b.id,b.party_id,b.mixer,b.seat,b.source,b.price,
       b.bartender AND (b.mixer LIKE 'npc/%' OR (mixer.id IS NOT NULL AND mixer.account_id IS NOT guest.account_id
         AND NOT EXISTS(SELECT 1 FROM dining_seats d JOIN characters c ON c.id=d.character_id
           WHERE d.party_id=b.party_id AND c.account_id=mixer.account_id))) bartender,
@@ -238,21 +275,23 @@ export function paidBarSales(db:Database,party:string){
     JOIN parties p ON p.id=b.party_id
     LEFT JOIN characters guest ON guest.id=p.guest_character_id
     LEFT JOIN characters mixer ON mixer.id=b.mixer
-    WHERE b.party_id=? AND b.status='served' ORDER BY b.ordered_at,b.seat,b.rowid`).all(party);
+    WHERE b.party_id IN (SELECT ? UNION SELECT origin FROM pos_line_moves WHERE billed=?)
+      AND b.status='served' ORDER BY b.ordered_at,b.seat,b.rowid`).all(party,party);
   if(!rows.some(row=>row.bartender))return [];
   const bill=checks(db,"settled",party)[0];
   if(!bill?.paid || !bill.totalCents || !bill.settlement)return [];
   const {visit,visitLines,entries,beforeCredits}=bill.settlement;
   const gross=rows.map(row=>{
-    if(!row.source || row.extra)return Number(row.price);
+    if(!row.source || row.extra)return bill.barLines.some(l=>l.lineId==="bar:"+row.id)?Number(row.price):0;
     if(visit){
       const line=visitLines.find(l=>l.course==="drink" && l.slot===row.slot && l.delivered && !l.refunded && (l.seat??1)===row.seat);
       if(!line)return 0;
       line.delivered=false; // Consume this receipt once, including repeated refills.
       return line.priceCents;
     }
-    if(bill.itemized){
-      const line=entries.find(l=>!l.refunded && l.slot===row.slot && (!l.seat || l.seat===row.seat) && l.quantity>0);
+    if(bill.itemized || row.party_id!==party){
+      const line=entries.find(l=>l.origin===row.party_id && !l.refunded && l.slot===row.slot &&
+        (!l.sourceSeat || l.sourceSeat===row.seat) && l.quantity>0);
       if(!line)return 0;
       const amount=Math.round(line.totalCents!/line.quantity);
       line.quantity--;
@@ -288,14 +327,23 @@ export function refreshPayment(db:Database,party:string,bill?:ReturnType<typeof 
     .run(JSON.stringify(paymentContext(db,party,bill)),party);
 }
 
+type Bill=ReturnType<typeof checks>[number];
+function editable(bill:Bill){
+  return !bill.locked && !bill.paid && bill.visitCovers===undefined && !bill.percent && !bill.creditCents;
+}
+
 export function openChecks(db:Database,shift:string){
-  return checks(db,"open",shift).filter(c=>c.started && !c.paid).map(c=>({
+  return checks(db,"open",shift).filter(c=>c.started && !c.paid).map(c=>{
+    const seatCents=paymentAmounts(c)??Array.from({length:c.guests},(_,i)=>
+      Math.floor(c.totalCents/c.guests)+Number(i<c.totalCents%c.guests));
+    return {
     partyId:c.partyId,totalCents:c.totalCents,creditCents:c.creditCents,discountCents:c.discountCents,
-    percent:c.percent,printedAt:c.printedAt,locked:c.locked,ready:c.ready,lines:c.lines,seatCents:paymentAmounts(c),
-    ...(c.splitAfter?{requestedChecks:groupedChecks(c.totalCents,c.guests,c.splitAfter,paymentAmounts(c))}:{}),
+    percent:c.percent,printedAt:c.printedAt,locked:c.locked,ready:c.ready,lines:c.lines,seatCents,editable:editable(c),
+    ...(c.legacyCents?{legacyCents:c.legacyCents}:{}),
+    ...(c.splitAfter?{requestedChecks:groupedChecks(c.totalCents,c.guests,c.splitAfter,seatCents)}:{}),
     ...(c.recoveryCents?{recoveryCents:c.recoveryCents}:{}),
     coverCents:c.coverCents,canOrderBar:c.canOrderBar
-  }));
+  }});
 }
 
 // The regular cover includes the house entree and drink. Only reconcile
@@ -306,7 +354,7 @@ export function posSettlement(db:Database,shift:string){
   let delta=0,visitCovers=0,visitSales=0;
   for(const bill of checks(db,"closed",shift)){
     delta+=bill.barSales-bill.discountCents;
-    if(bill.itemized)delta+=bill.supplements-bill.extras;
+    if(bill.visitCovers===undefined)delta+=bill.supplements-bill.extras;
     if(bill.visitCovers!==undefined){
       // Guests prepay the menu quote. Use their delivered items, including
       // companion plates, instead of estimating sales from party size.
@@ -322,13 +370,42 @@ export function posAdjustment(db:Database,shift:string){
   return posSettlement(db,shift).adjustment;
 }
 
+function activeBill(db:Database,shift:string,party:string,total:unknown){
+  if(!db.prepare(`SELECT 1 FROM parties WHERE id=? AND service_shift_id=?
+    AND departed_at IS NULL AND state<>'walked-out'`).get(party,shift))throw new ApiError(409,"This check is closed.");
+  const bill=checks(db,"party",party)[0];
+  if(!bill?.started || bill.paid)throw new ApiError(409,"This check is closed.");
+  if(total!==bill.totalCents)throw new ApiError(409,"Review the updated check.");
+  return bill;
+}
+
+function moveCharge(db:Database,shift:string,worker:string,payload:Record<string,unknown>,at:number,from:Bill){
+  const {lineId,revision,seat}=payload;
+  const to=activeBill(db,shift,String(payload.toPartyId??""),payload.toTotalCents);
+  if(!editable(from)||!editable(to))throw new ApiError(409,"Use open checks before credits, discounts or payment.");
+  if(typeof seat!=="number"||!Number.isSafeInteger(seat)||seat<1||seat>to.guests)
+    throw new ApiError(400,"Choose a seat on the receiving check.");
+  const line=from.charges.find(l=>l.lineId===lineId);
+  if(!line || line.refunded || line.revision!==revision)throw new ApiError(409,"This item changed. Review the updated check.");
+  if(from.partyId===to.partyId && individual(line) && line.seat===seat)
+    throw new ApiError(409,"Choose a different seat.");
+  // A correction updates one pointer, never the order, payment or food.
+  // The revision protects moves back to the same seat and equal-price races.
+  db.prepare(`INSERT INTO pos_line_moves(line_id,origin,billed,seat,worker,moved_at) VALUES(?,?,?,?,?,?)
+    ON CONFLICT(line_id) DO UPDATE SET billed=excluded.billed,seat=excluded.seat,worker=excluded.worker,
+      moved_at=excluded.moved_at,revision=revision+1`).run(line.lineId,line.origin,to.partyId,seat,worker,at);
+  for(const party of new Set([from.partyId,to.partyId])){
+    db.prepare("UPDATE pos_checks SET printed_at=NULL,printed_cents=NULL WHERE party_id=?").run(party);
+    refreshPayment(db,party);
+  }
+  return {moved:true,partyId:to.partyId,seat,revision:line.revision+1};
+}
+
 export function changeCheck(db:Database,shift:string,worker:string,payload:Record<string,unknown>,at:number){
   const party=String(payload.partyId??"");
   return transaction(db,()=>{
-    const bill=checks(db,"party",party)[0];
-    if(!bill?.started || bill.paid || !db.prepare(`SELECT 1 FROM parties WHERE id=? AND service_shift_id=?
-      AND departed_at IS NULL AND state<>'walked-out'`).get(party,shift))throw new ApiError(409,"This check is closed.");
-    if(payload.totalCents!==bill.totalCents)throw new ApiError(409,"Review the updated check.");
+    const bill=activeBill(db,shift,party,payload.totalCents);
+    if(payload.action==="move")return moveCharge(db,shift,worker,payload,at,bill);
     if(payload.action==="print"){
       db.prepare(`INSERT INTO pos_checks(party_id,printed_at,printed_cents) VALUES(?,?,?)
         ON CONFLICT(party_id) DO UPDATE SET printed_at=excluded.printed_at,printed_cents=excluded.printed_cents`)
