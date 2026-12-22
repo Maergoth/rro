@@ -10,6 +10,7 @@ import { LiveService } from "../dist/server/live-service.js";
 import { createHttpServer } from "../dist/server/http-server.js";
 import { editParking, getLayout } from "../dist/server/layout-service.js";
 import { garage,supplier,frontage,bay } from "../dist/server/supplier.js";
+import { silhouette,shapeDifference } from "./supplier-shape.mjs";
 
 const registry=loadContent();
 function create(db,name) {
@@ -177,8 +178,16 @@ test("all six finishes of the rebuilt supply designs retain their geometry and w
   for(const item of index.items.filter(v=>codes.has(v.code))){
     const glb=readFileSync(folder+item.code+".glb");
     const model=JSON.parse(glb.subarray(20,20+glb.readUInt32LE(12)));
+    const bin=glb.subarray(28+glb.readUInt32LE(12));
+    const masks=[];
     for(const [i,root] of model.scenes[0].nodes.entries()){
       const nodes=model.nodes[root].children.map(n=>model.nodes[n]);
+      const mask=silhouette(model,bin,nodes,item.metres);
+      for(const [j,other] of masks.entries()){
+        const changed=shapeDifference(mask,other);
+        assert(changed>=.05,`${item.variants[i].key} and ${item.variants[j].key} differ by only ${(changed*100).toFixed(1)}% in silhouette`);
+      }
+      masks.push(mask);
       const pieces=nodes.flatMap(node=>model.meshes[node.mesh].primitives);
       const triangles=pieces.reduce((n,p)=>n+model.accessors[p.indices].count/3,0);
       const [x,y,z]=item.variants[i].size;

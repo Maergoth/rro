@@ -27,6 +27,7 @@ scene.world=bpy.data.worlds.new("Supply book")
 scene.world.color=(.880,.847,.784)
 shade=scene.display.shading
 shade.light="STUDIO"
+shade.studio_light="paint.sl"
 shade.color_type="VERTEX"
 shade.show_cavity=True
 shade.cavity_type="WORLD"

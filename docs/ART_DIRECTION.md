@@ -34,7 +34,11 @@ After staging, run `node tools/three/audit-assets.mjs` to refresh the measuremen
 
 ### Supplier models
 
-The [supplier catalog](../artwork/supplies.html) shows the six finishes for each product. Fleet vehicles use the same curved panels, wheel wells and automotive material as the garage. Commercial fixtures use fitted cases with moving leaves, shelves and hinge points. The kitchen, street and vehicle recipes are in [casework.py](../tools/three/casework.py), [operations.py](../tools/three/operations.py) and [fleet.py](../tools/three/fleet.py).
+The [supplier catalog](../artwork/supplies.html) shows six variants of each product. Read across the columns for Patchwork, Service and Signature, with Line above Arc. Keep the same purpose and usable footprint across the family. Give each variant an identifiable profile at thumbnail size. Vary the stance, cabin, roof, storage, support structure or working face. For example, the wagon family includes a surf carrier, a spare-wheel tourer and a low panoramic roof. Give the bodywork a clear hue, contrast it with the inset panels and reserve smaller accents for trim and hardware.
+
+Fleet vehicles use the same curved panels, wheel wells and automotive material as the garage. Commercial fixtures use fitted cases with moving leaves, shelves and hinge points. The kitchen, street and vehicle recipes are in [casework.py](../tools/three/casework.py), [operations.py](../tools/three/operations.py) and [fleet.py](../tools/three/fleet.py). Non-vehicle paint combinations live in [supplier_finishes.py](../tools/three/supplier_finishes.py).
+
+For the 50 rebuilt families, the [supplier tests](../tests/operations.test.mjs) check all 15 pairs per family against front, side and angled silhouette masks at a common scale. They flag pairs where less than 5% of the combined occupied area differs. Review the sheets in color and grayscale too. A difference in size alone can pass the mask test while leaving the designs visually repetitive.
 
 After rebuilding the operations source, run `blender -b --factory-startup --disable-autoexec --python-exit-code 1 -P tools/three/stock_review.py -- O007 O055` to review specific designs in background Blender. It writes six-view WebP sheets under `run/repo-verify/stock/sheets`. Inspect each tier before copying the approved sheets to `artwork/review/supplies`. Stage the models again to refresh the placement thumbnails. Use the headless supplier check to exercise grip alignment and hinge movement through pause and resume.
 
