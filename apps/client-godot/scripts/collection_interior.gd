@@ -385,10 +385,21 @@ static func _media(a,id:String,w:float,d:float) -> void:
 			for side:float in SIDES:
 				Forms._rail(a,Vector3(side*.514,.013,.143),Vector3(side*.146,1.529,-.069),.072,.058,OAK)
 				Forms._rod(a,Vector3(side*.381,.57,.069),Vector3(0,.57,-.13),.013,INK)
+				a._joint(Vector3(side*.514,.019,.143),Vector3(.096,.038,.084),EBONY)
+				a._joint(Vector3(side*.514,.042,.143),Vector3(.088,.013,.076),BRASS,.004)
+				_knob(a,Vector3(side*.377,.566,.112),.026,BRASS)
 			Forms._rail(a,Vector3(0,.003,-.194),Vector3(0,1.51,-.069),.097,.062,OAK)
-			a._box(Vector3(0,.676,.017),Vector3(w-.131,.071,.245),ASH)
-			a._box(Vector3(0,1.427,-.073),Vector3(.864,.092,.104),TEAK)
-			a._box(Vector3(0,1.503,.006),Vector3(.317,.095,.14),OAK)
+			a._joint(Vector3(0,.019,-.19),Vector3(.112,.038,.076),EBONY)
+			a._joint(Vector3(0,.676,.017),Vector3(w-.131,.071,.245),ASH,.012)
+			a._joint(Vector3(0,1.427,-.073),Vector3(.864,.092,.104),TEAK)
+			a._joint(Vector3(0,1.503,.006),Vector3(.317,.095,.14),OAK,.012)
+			# A shallow speaker rail is carried by the easel shelf. Keep
+			# the animated screen and its original frame unobstructed.
+			a._joint(Vector3(0,.676,.133),Vector3(w-.209,.049,.034),EBONY)
+			for side:float in SIDES:
+				for i in 14:
+					a._box(Vector3(side*(.214+.024*i),.676,.151),Vector3(.013,.023,.004),INK)
+				a._box(Vector3(side*.594,.676,.152),Vector3(.006,.034,.008),BRASS)
 			for side:float in SIDES:_knob(a,Vector3(.095*side,1.508,.082),.021,BRASS)
 		"tower-tv":
 			a._box(Vector3.UP*.048,Vector3(w-.157,.096,d-.082),INK)
@@ -423,7 +434,7 @@ static func _media(a,id:String,w:float,d:float) -> void:
 			for i in 21:a._box(Vector3((i-10)*.077,.414,.014),Vector3(.041,.146,.019),EBONY)
 	var width:=1.222*zoom
 	var height:=.688*zoom
-	a._box(p-Vector3.BACK*.047,Vector3(width+.079,height+.079,.074),trim)
+	a._joint(p-Vector3.BACK*.047,Vector3(width+.079,height+.079,.074),trim,.015)
 	a._box(p-Vector3.BACK*.011,Vector3(width+.017,height+.017,.014),"0e1a23")
 	a._box(p+Vector3(0,-height*.5-.021,-.008),Vector3(.068,.008,.009),BRASS if id=="tube-tv" else CYAN)
 

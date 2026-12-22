@@ -42,7 +42,7 @@ func topology(id:String,mesh:Mesh) -> void:
 
 func catalog() -> void:
 	var art:=Yard.new()
-	for id in PIECES:
+	for id in PIECES+["mailbox","birdbath","fountain","bistro","bench","chair","lamp","lantern","bollard","sign"]:
 		var model:=art.prop(id,0,"slate")
 		var bounds:AABB=model.get_meta("bounds")
 		check(bounds.position.y>=-.001 and bounds.size.y>.46,id+" grounded")

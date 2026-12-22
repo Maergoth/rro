@@ -13,6 +13,7 @@ const EDGE:="bee7ed"
 const FOOT:="78aec1"
 const SEGMENTS:=16
 const MenuGlass=preload("res://scripts/menu_glass.gd")
+const Meal=preload("res://scripts/meal_finish.gd")
 
 static func style_key(info:Dictionary) -> int:
 	return hash([info.get("drinkId",info.get("id")),info.get("glass"),info.get("color"),info.get("garnish"),info.get("modifiers",[])])
@@ -31,6 +32,7 @@ static func _point(v:Vector2,theta:float) -> Vector3:
 
 static func _band(tool:SurfaceTool,a:Vector2,b:Vector2,paint:Color) -> void:
 	var slope:=(a.y-b.y)/(b.x-a.x)
+	tool.set_uv(Vector2(0,Meal.LIQUID))
 	tool.set_color(paint)
 	for j in SEGMENTS:
 		var t:=TAU*j/SEGMENTS
@@ -62,19 +64,21 @@ static func _accent(art,shape:String,drink:String,r:float,h:float,top:float,name
 		for i in [-1,0,1]:
 			art._part("pearl",Vector3(i*.013,top+.007,.016),Vector3(.011,.005,.02),"5d9a42",Vector3(.25,.56*i,0))
 	if shape=="rocks":
+		art.meal_coat=Meal.CHILLED
 		for i in 3:
 			art._part("box",Vector3(.022*cos(i*2.),top+.002,.022*sin(i*2.)),Vector3.ONE*.01,"d8edf3",Vector3(.17,i,.24))
 
 static func make(art,info:Dictionary,level:int) -> ArrayMesh:
 	var key:="bar/%s/%d"%[style_key(info),level]
 	if art.meshes.has(key):return art.meshes[key]
-	art._start()
+	art._start(true)
 	var shape:String=info.get("glass","tall")
 	var drink:String=info.get("drinkId",info.get("id",""))
 	if shape=="mug":
 		MenuGlass.build(art,drink,"hot",info.get("modifiers",[]),level)
 		return art._finish(key)
 	var profile:Array=SHAPES.get(shape,SHAPES.tall)
+	art.meal_coat=Meal.CHILLED
 	var v:=vessel(info)
 	var h:float=v.h
 	var r:float=v.w
@@ -104,18 +108,22 @@ static func make(art,info:Dictionary,level:int) -> ArrayMesh:
 			var t:=TAU*j/4.+.49
 			art._part("box",_point(mid,t),Vector3(.0017,length,.0012),EDGE if j%2 else FOOT,Vector3(tilt,t,0))
 	if v.straw:
+		art.meal_coat=Meal.BASE
 		var half:=(h*1.3-bottom)*.5
 		var at:=Vector3(.017,bottom+half,.005)
 		art._part("button",at,Vector3(.004,half,.004),"d34a53",Vector3(0,0,-.18))
 		art._part("button",at+Vector3(.014,half*.83,0),Vector3(.0044,.006,.0044),"fff5cf",Vector3(0,0,-.18))
 	if level:
 		var foam:=shape=="pint"
+		art.meal_coat=Meal.FOAM if foam or drink.ends_with("-shake") else Meal.LIQUID
 		art._part("disk",Vector3.UP*top,Vector3(radius,.008 if foam else .001,radius),"fff0c4" if foam else color.lightened(.21).to_html(false))
 		if drink.ends_with("-shake") or drink=="island":
 			art._part("ball",Vector3.UP*top,Vector3(radius,.015,radius),"fff1df" if drink.ends_with("-shake") else color.lightened(.3).to_html(false))
 		var extras:Array=info.get("modifiers",[])
 		var garnish:String=info.get("garnish","")
 		if garnish.to_lower() in extras or garnish.to_lower()+"-wedge" in extras:garnish=""
+		art.meal_coat=Meal.GARNISH
 		_accent(art,shape,drink,r,h,top,garnish)
+		art.meal_coat=Meal.GARNISH
 		if extras:MenuGlass.toppings(art,extras,h,top+(.014 if drink.ends_with("-shake") else .004))
 	return art._finish(key)

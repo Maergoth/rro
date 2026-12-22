@@ -97,22 +97,24 @@ static func _join_wall(source:Mesh) -> ArrayMesh:
 
 # Street windows reuse the actual prefab geometry with a shared street
 # material. Importing it doesn't need a second room shader or relief atlas.
-static func geometry(path: String) -> Node3D:
+static func geometry(path: String,cloth:=false) -> Node3D:
 	var importer := GLTFDocument.new()
 	var state := GLTFState.new()
 	var status := importer.append_from_buffer(FileAccess.get_file_as_bytes(path),path.get_base_dir(),state) if path.ends_with(".bin") else importer.append_from_file(path,state)
 	if status != OK:
 		push_error("Could not load " + path)
 		return null
+	if cloth:preload("world_finish.gd").prepare_cloth(state)
 	return importer.generate_scene(state) as Node3D
 
 func instantiate(key: String, cache := true) -> Node3D:
 	if cache and templates.has(key):
 		return templates[key].instantiate()
-	var scene := geometry(base_path + str(index[key].file))
+	var scene := geometry(base_path + str(index[key].file),key.begins_with("C"))
 	if not scene:return null
 	scene.name = key
 	var wall:=key.begins_with("B") and str(index[key].id).begins_with("wall-")
+	var prop:=key.left(1) in ["I","T","P"] or str(index[key].id).begins_with("utility-")
 	for obj in scene.find_children("*","MeshInstance3D",true,false):
 		if wall:obj.mesh=_join_wall(obj.mesh)
 		for i in obj.mesh.get_surface_count():
@@ -125,10 +127,13 @@ func instantiate(key: String, cache := true) -> Node3D:
 				original.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 				relief.track(obj.mesh,i,index[key].id,original)
 			elif original.resource_name.begins_with("Dye_"):
-				original.vertex_color_use_as_albedo = false
+				obj.mesh.surface_set_material(i,relief.props.material(relief,index[key].id,original))
 			# Some glTF loaders leave the first material's color flag off.
 			# The vertex stream is authoritative for these baked finishes.
 			elif obj.mesh.surface_get_format(i) & Mesh.ARRAY_FORMAT_COLOR:
+				if prop and original.resource_name!="Glow":
+					obj.mesh.surface_set_material(i,relief.props.material(relief,index[key].id,original))
+					continue
 				var paint := ShaderMaterial.new()
 				paint.shader = pigment
 				paint.resource_name = original.resource_name
@@ -203,9 +208,7 @@ func dye(actor: Node3D, primary: Color, secondary: Color) -> void:
 		for i in part.mesh.get_surface_count():
 			var mat: Material = part.mesh.surface_get_material(i)
 			if mat.resource_name == "Dye_Primary" or mat.resource_name == "Dye_Trim":
-				var dye := mat.duplicate() as StandardMaterial3D
-				dye.albedo_color = primary if mat.resource_name == "Dye_Primary" else secondary
-				part.set_surface_override_material(i, dye)
+				relief.props.dye(part,i,mat,primary if mat.resource_name=="Dye_Primary" else secondary)
 
 static func sample(actor: Node3D, clip: String, seconds: float) -> void:
 	var player := actor.get_node("AnimationPlayer") as AnimationPlayer

@@ -1,0 +1,36 @@
+extends RefCounted
+## Food, drinks and crockery share one material and one linear, mipmapped
+## pore map. Only the guest's bite state and aging buckets need overrides.
+const Look=preload("res://runtime3d/look_render.gd")
+const SERVED=preload("res://scripts/held_food.gdshader")
+enum {BASE,CHILLED,LIQUID,FOAM,GARNISH}
+static var common:WeakRef
+static var live:Dictionary={}
+
+static func served() -> ShaderMaterial:
+	var paint:ShaderMaterial=common.get_ref() if common else null
+	if not paint:
+		paint=ShaderMaterial.new()
+		paint.shader=SERVED
+		paint.set_shader_parameter("browning",0.)
+		bind(paint)
+		common=weakref(paint)
+	return paint
+
+static func apply(paint:ShaderMaterial,level:int) -> void:
+	var page:=Look.surface_map("meal") if level>0 else null
+	paint.set_shader_parameter("meal_map",page)
+	paint.set_shader_parameter("meal_quality",level if page else 0)
+
+static func bind(paint:ShaderMaterial) -> void:
+	if live.size()%32==31:prune()
+	live[paint.get_instance_id()]=weakref(paint)
+	apply(paint,int(Engine.get_meta("rro_video",{}).get("surfaces",2)))
+
+static func prune() -> void:
+	for id in live.keys():
+		if not live[id].get_ref():live.erase(id)
+
+static func refresh(level:int) -> void:
+	prune()
+	for ref:WeakRef in live.values():apply(ref.get_ref(),level)

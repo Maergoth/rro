@@ -153,7 +153,7 @@ export function commute(db:Database,id:string,body:Request,now=Date.now()){
         roleId:b.role_id??"",isNpc:!!b.is_npc,shiftId:b.shift_id??"",serving};
     });
     const invited=new Map(accessibleHomes(db,id,now).map(v=>[v.ownerId,v.ownerName]));
-    const homes=db.prepare(`SELECT s.character_id,s.site_id,s.lot,s.area,h.listing_id,
+    const homes=db.prepare(`SELECT s.character_id,s.site_id,s.lot,s.area,s.address,h.listing_id,
       json_remove(f.design,'$.cells','$.objects') AS design,p.shape,
       CASE WHEN h.listing_id IN ('townhouse','estate','gallery','manor','plot') THEN json_array_length(h.layout_json,'$.upperFloors') END AS upper
       FROM residential_sites s JOIN player_housing h ON s.character_id=h.character_id
@@ -165,7 +165,7 @@ export function commute(db:Database,id:string,body:Request,now=Date.now()){
         for(const ground of parcelLots(lot,row.shape))occupied.add(ground);
         return {id:String(row.site_id),kind:"home",residential:true,name:mine?"My home":friend?friend+"’s home":"Private home",
           ...(row.shape?{parcelShape:row.shape}:{}),
-          ...location(lot),address:streetAddress(lot),area:row.area,style:seed(String(row.listing_id))%10,stories:1+Number(row.upper??0),
+          ...location(lot),address:String(row.address??streetAddress(lot)),area:row.area,style:seed(String(row.listing_id))%10,stories:1+Number(row.upper??0),
           lit:night,mine,accessible:mine||!!friend,ownerId:mine||friend?owner:"",exterior:row.design?JSON.parse(String(row.design)):modelFacade(row.listing_id)??{}};
       });
     const places=[...homes,...shops,...dealers.map(carShop),...piers.map(fishingPier)];

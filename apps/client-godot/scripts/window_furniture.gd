@@ -3,6 +3,8 @@ extends Node3D
 ## placements, share the actual room meshes, and release them at the edge of
 ## the nearby player ring. Nothing in a private home reaches this class.
 const Furniture=preload("res://scripts/home_furniture.gd")
+const Stairs=preload("res://scripts/home_stairs.gd")
+const STOREY:=2.65
 const Parlor=preload("res://scripts/parlor_art.gd")
 const Library=preload("res://runtime3d/library.gd")
 const FAMILIES:={
@@ -76,7 +78,7 @@ class Design:
 	const parlor_art=Parlor
 
 	func place_furniture(parent:Node3D,id:String,point:Vector3,_entry:Dictionary) -> Node3D:
-		if id in Parlor.SIZES:return Parlor.new().place(parent,point,id)
+		if id in Parlor.SIZES:return Parlor.new().place(parent,point,id,null,true)
 		if prefab_index.is_empty():
 			for entry in JSON.parse_string(FileAccess.get_file_as_string(Library.ROOT+"catalog.json")).models:
 				if entry.key==entry.code and entry.id in Furniture.PREFABS.values():prefab_index[entry.id]=entry
@@ -125,13 +127,17 @@ static func drain() -> void:
 		WorkerThreadPool.wait_for_task_completion(design.task)
 	jobs.clear()
 
-func stage(frame:Transform3D,pieces:Array) -> void:
+func stage(frame:Transform3D,pieces:Array,steps:=Rect2i(),upper:=false) -> void:
 	# Keep the reflection in the parent transform so the renderer can
 	# reverse winding once, including on lots facing the other sidewalk.
 	if not floors:transform=frame
-	floors.append([transform.affine_inverse()*frame,pieces])
+	floors.append([transform.affine_inverse()*frame,pieces,steps,upper])
 
-func prepare(local:Transform3D,pieces:Array) -> void:
+func prepare(local:Transform3D,pieces:Array,steps:Rect2i,upper:bool) -> void:
+	if steps.has_area():
+		var landing:="$landing" if upper else "$spiral"
+		definitions[landing]={"landing":upper}
+		poses[landing]=[local.translated_local(Vector3(steps.get_center().x,0,steps.get_center().y)*.5)]
 	for row in pieces:
 		var id:String=row[0]
 		if not definitions.has(id):
@@ -157,7 +163,7 @@ func set_near(enabled:bool) -> void:
 	if near==enabled:return
 	near=enabled
 	if enabled:
-		for floor_plan in floors:prepare(floor_plan[0],floor_plan[1])
+		for floor_plan in floors:prepare(floor_plan[0],floor_plan[1],floor_plan[2],floor_plan[3])
 	else:
 		for batch in get_children():batch.free()
 		loaded.clear()
@@ -191,7 +197,11 @@ func request_design(id:String) -> Design:
 			design=Design.new()
 			cache[id]=weakref(design)
 			# Native model import and font outlines belong on the main thread.
-			if id in Furniture.PREFABS or id in Parlor.SIZES or definitions[id].family=="arcade":
+			if definitions[id].has("landing"):
+				var spiral:=Stairs.new().spiral(definitions[id].landing,STOREY,false,true)
+				design.parts.append([spiral,Transform3D.IDENTITY])
+				design.ready=true
+			elif id in Furniture.PREFABS or id in Parlor.SIZES or definitions[id].family=="arcade":
 				design.bake(definitions[id])
 				design.ready=true
 				remaining=1

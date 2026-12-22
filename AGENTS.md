@@ -2,6 +2,8 @@
 
 ## Standing direction from Ryan
 
+For new or revised models, textures and maps, use the shared 100+ word [art brief](docs/ART_DIRECTION.md) and the project reference captures. Run `node tools/art/brief.mjs` with the asset type and subject to get the full prompt and reference paths. Supply the references alongside the prompt for visual generation.
+
 Keep automated game checks headless. Do not launch windowed, offscreen or minimized Godot tests that can grab desktop focus or the mouse. Use existing captures for visual review unless Ryan specifically asks for a rendered test. This does not change a request to play or launch the game.
 
 No placeholders. Build detailed, fully functional additions on the first pass. A visible control needs a real action and feedback. Connect the feature to the actual simulation, input, state and persistence where applicable. Keep the experience consistent across entry points. Exercise normal use, interruptions and edge cases, and inspect rendered results for visual changes. Call out remaining limitations explicitly. When scope is tight, finish a coherent working feature before adding more surface area.

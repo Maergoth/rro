@@ -54,6 +54,34 @@ function world(t){
   return {db,one,second:()=>player("Annie"),now:()=>now,add:t=>now+=t};
 }
 
+test("Inventory includes only the requesting player's possessions on demand, without exposing an active cast",async t=>{
+  const {db,one:p,second}=world(t);
+  const other=second();
+  p.go(p.atShop);
+  p.buy("willow");
+  p.act("finish",p.cast());
+  p.act("cast");
+  const before=db.prepare("SELECT * FROM fishing_gear").all();
+  const server=createHttpServer(db,registry,new LiveService(db,registry,1,1));
+  server.listen(0,"127.0.0.1");
+  await once(server,"listening");
+  t.after(()=>server.close());
+  const read=async(player,query="?fishing=1")=>{
+    const response=await fetch("http://127.0.0.1:"+server.address().port+"/v1/character/inventory"+query,
+      {headers:{authorization:"Bearer "+player.sessionToken}});
+    assert.equal(response.status,200);
+    return (await response.json()).fishing;
+  };
+  assert.equal(await read(p,""),undefined);
+  assert.deepEqual((await read(other,"?fishing=1&characterId="+p.id)).owned,[]);
+  const contents=await read(p);
+  assert.deepEqual(Object.keys(contents).sort(),["bait","basket","catalog","charms","equipped","owned"]);
+  assert.deepEqual(contents.owned,["willow"]);
+  assert.equal(contents.equipped.rod,"willow");
+  assert.equal(Object.values(contents.basket).length,1);
+  assert.deepEqual(db.prepare("SELECT * FROM fishing_gear").all(),before);
+});
+
 test("water mask agrees with the client and protected quays never overlap businesses or dealerships",t=>{
   execFileSync(process.execPath,["tools/three/waterfront.mjs","--check"]);
   const {db}=world(t);

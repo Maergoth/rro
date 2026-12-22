@@ -93,7 +93,7 @@ static func plate(art,p:Vector3,id:String,temp:String) -> float:
 				art._part("ball",p+Vector3(.02*i,.011,.088),Vector3(.018,.011,.035),"d7321d",Vector3(.12,.56*i,.0))
 			return .071
 		"chicken-fajitas","veg-fajitas":
-			art._part("bowl",p+Vector3.UP*.012,Vector3(.079,.012,.119),"2a363a")
+			art._crock(p+Vector3.UP*.012,Vector3(.079,.012,.119),"2a363a")
 			for i in 16:
 				var color:String=["ea4532","569339","ffb335","d887ae","efad62" if id=="chicken-fajitas" else "9b592a"][i%5]
 				art._part("box",p+Vector3(.033*sin(i*2.4),.027+i*.0017,.055*cos(i*2.4)),Vector3(.009,.008,.046),color,Vector3(.12,i*.61,.18))
@@ -133,7 +133,7 @@ static func starter(art,p:Vector3,id:String) -> float:
 			for i in 9:art._part("pearl" if id=="beet" else "box",p+Vector3(.06*cos(i*2.4),.076,.05*sin(i*2.4)),Vector3(.013,.011,.015),colors[i%2],Vector3(.12,i,.16))
 		return .099 if id=="wedge" else .084
 	if id=="shrimp-cocktail":
-		art._part("bowl",p+Vector3.UP*.048,Vector3(.066,.048,.066),"b7e8e9")
+		art._crock(p+Vector3.UP*.048,Vector3(.066,.048,.066),"b7e8e9")
 		art._part("disk",p+Vector3.UP*.096,Vector3(.06,.002,.06),"a92913")
 		for i in 7:
 			var a:=TAU*i/7.
@@ -162,7 +162,7 @@ static func sweets(art,p:Vector3,id:String) -> float:
 		var single:=id in ["vanilla-scoop","lemon-sorbet"]
 		var split:=id=="banana-split"
 		var peaches:=id=="peaches"
-		art._part("bowl",p+Vector3.UP*.025,Vector3(.114 if split else .068 if single else .082,.025,.077),"487c84")
+		art._crock(p+Vector3.UP*.025,Vector3(.114 if split else .068 if single else .082,.025,.077),"487c84")
 		if split or peaches:
 			for i in [-1,1]:art._part("ball",p+Vector3(0,.056,i*.043),Vector3(.102,.023,.024),"ffe17d" if split else "f38f47")
 		var flavors:Array=["feefb8" if id!="lemon-sorbet" else "f7da43","f58794","7a3924"]

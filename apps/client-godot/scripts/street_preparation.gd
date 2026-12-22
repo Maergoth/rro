@@ -5,9 +5,12 @@ extends RefCounted
 const Art=preload("res://scripts/vehicle_art.gd")
 const ArtImport=preload("res://runtime3d/look_render.gd").ArtImport
 const Roads=preload("res://scripts/district_roads.gd")
+const Surfaces=preload("res://scripts/outdoor_surfaces.gd")
 const BLOCK:float=Roads.BLOCK
 const CHUNK_BLOCKS:=4
 var roads:=Roads.new()
+var ground:Array[Image]=[]
+var read_ground:=false
 var blocks:={}
 var stock:Dictionary
 var model:Dictionary
@@ -76,12 +79,15 @@ static func partition(data:Dictionary,places:Array) -> Dictionary:
 	return blocks_by_cell
 
 func launch(data:Dictionary) -> void:
+	read_ground=not Surfaces.current() and int(Engine.get_meta("rro_video",{}).get("surfaces",2))>0
 	queued=Time.get_ticks_usec()
 	task=WorkerThreadPool.add_task(prepare.bind(data),false,"District, road mask and vehicle")
 
 func prepare(data:Dictionary) -> void:
 	started=Time.get_ticks_usec()
-	roads.prepare(data.regionId,Vector2(data.width,data.depth),data.places)
+	if read_ground:ground=Surfaces.read_pages()
+	roads.prepare(data.regionId,Vector2(data.width,data.depth),data.places,data)
+	roads._build()
 	blocks=partition(data,data.places)
 	stock=catalogue()
 	var sku:String=data.get("vehicle","")

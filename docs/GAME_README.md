@@ -33,7 +33,7 @@ Returning players resume an active shift or visit first. Otherwise the game chec
 
 ## Controls
 
-In Alpha 2, press **Tab → HUD layout** during a shift to move and resize panels. Save a separate layout for each job. Critical health and handoff cues stay visible. The [HUD guide](ACTIVITIES.md#customize-your-shift-hud) describes the filters.
+Open **Options → Graphics → Edit UI** to scale the interface or move and resize individual panels. Press **Tab → Edit UI** on shift to customize your role. The [HUD guide](ACTIVITIES.md#customize-your-shift-hud) covers snapping, shortcuts and filters. Use **I → Fishing** in the shared Inventory to review your gear.
 
 In the character list, **My data → Choose folder & save** exports [your account records](CAREER.md#export-your-account-data) to a private JSON file. It contains your email and purchase history. Keep it separate from files you share.
 

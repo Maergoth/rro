@@ -18,7 +18,7 @@ import {garage} from "../dist/server/supplier.js";
 import {homeVisit,currentPresence,visitDirectory} from "../dist/server/home-visits.js";
 import {manageCrew} from "../dist/server/crew.js";
 import {meetCrew} from "./meet-crew.mjs";
-import {location,businessLots,areaAt,width,depth,streetAddress,parcelLots} from "../dist/server/district-lots.js";
+import {location,businessLots,areaAt,width,depth,streetAddress,parcelLots,streetFront,naturalWater} from "../dist/server/district-lots.js";
 import {addressPoint} from "../dist/server/market-sites.js";
 
 const reg=loadContent(),regionId="us-mid-atlantic";
@@ -46,6 +46,38 @@ test("street addresses are stable, unique and numbered by facing sidewalk",()=>{
   assert.equal(new Set(Array.from({length:count},(_,n)=>streetAddress(n))).size,count);
   assert.equal(streetAddress(width/20).split(" ").slice(1).join(" "),streetAddress(width/10).split(" ").slice(1).join(" "));
   assert.equal(Math.abs(parseInt(streetAddress(width/20),10)-parseInt(streetAddress(width/10),10)),1);
+});
+
+test("surveyed lots use real street labels while older deeds retain their number and road",t=>{
+  const {db,act,travel,id,reopen}=start(t,true);
+  const area="city",shape="single";
+  const page=housingParcels(db,regionId,area,shape);
+  const occupied=new Set();
+  for(const lot of page.vacant){
+    const p=location(lot);
+    assert.ok(streetFront(regionId,lot));
+    assert.ok(!naturalWater(regionId,p.x,p.z));
+    const address=streetAddress(lot,regionId);
+    assert.ok(!occupied.has(address),address);
+    occupied.add(address);
+  }
+  const lot=page.vacant.find(n=>streetAddress(n,regionId)!==streetAddress(n));
+  const p=location(lot);
+  const [offset,name]=page.frontLabels[(p.z+p.facing*10)/40*(page.cols/2+1)+Math.floor(p.x/40)];
+  const address=(parseInt(streetAddress(lot),10)+offset)+" "+name;
+  const buy=n=>act("buy",{area,parcel:{lot:n,shape},expectedCents:-page.listings[0].priceCents});
+  const blocked=Array.from({length:page.rows*page.cols},(_,n)=>n).find(n=>{
+    const point=location(n);
+    return areaAt(point.x,point.z)===area&&!streetFront(regionId,n);
+  });
+  assert.throws(()=>buy(blocked),/no longer available/);
+  assert.equal(buy(lot).home.parcel.address,address);
+  assert.equal(travel().origin.address,address);
+  // Reopen an old database from before the nullable deed field existed.
+  db.exec("ALTER TABLE residential_sites DROP COLUMN address");
+  const disk=reopen();
+  assert.equal(housing(disk,id).home.address,streetAddress(lot));
+  assert.equal(commute(disk,id,{action:"start",regionId}).origin.address,streetAddress(lot));
 });
 
 test("a restart preserves indoor, walking and seated returns separately from actual parking",t=>{
@@ -477,6 +509,21 @@ test("an L-shaped garden keeps clear setbacks, saves both wings, streams nearby 
   save(changed,1);
   assert.deepEqual(travel({originId:site}).frontages[site].exterior.objects,changed.objects);
   assert.deepEqual(exterior(reopen(),id,"home",site).exterior,changed);
+});
+
+test("a legacy border planting can be repainted but its tile is reserved once moved",t=>{
+  const {db,id,act}=start(t);
+  const site=act("buy",{listingId:"townhouse",area:"city"}).home.siteId;
+  const {exterior:base}=exterior(db,id,"home",site);
+  const lamp={definitionId:"lamp",x:0,y:-5,rotation:0,colorId:"gold"};
+  const save=(prop,version)=>exterior(db,id,"home",site,{version,exterior:{...base,objects:[prop]}});
+  assert.throws(()=>save(lamp,0),{status:400});
+  db.prepare("INSERT INTO property_exteriors(home_id,version,design) VALUES(?,1,?)")
+    .run(site,JSON.stringify({...base,objects:[lamp]}));
+  const repainted={...lamp,colorId:"sage"};
+  assert.deepEqual(save(repainted,1).exterior.objects,[repainted]);
+  assert.equal(save({...repainted,y:2},2).version,3);
+  assert.throws(()=>save(lamp,3),{status:400});
 });
 
 test("a lot purchase charges once and collects the selected car outside without moving other vehicles",t=>{

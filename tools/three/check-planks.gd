@@ -21,7 +21,8 @@ func run() -> void:
 	sun.rotation_degrees=Vector3(-66,35,0)
 	root.add_child(sun)
 	var args:=OS.get_cmdline_user_args()
-	for key in ["B005","B006"]:
+	for key in ["B004","B005","B006"]:
+		var stone:bool=key=="B004"
 		var tiles:=Node3D.new()
 		root.add_child(tiles)
 		var source:=library.instantiate(key)
@@ -35,15 +36,24 @@ func run() -> void:
 			Engine.set_meta("rro_video",{"surfaces":tier})
 			library.refresh_surfaces()
 			var paint:=mesh.surface_get_material(0) as ShaderMaterial
-			var count:=4 if key=="B005" else 3
-			check(paint and paint.get_shader_parameter("boards")==count,"Whole boards at every quality level")
+			var count:=9 if stone else 6
+			check(paint and (paint.get_shader_parameter("slate")==true if stone else paint.get_shader_parameter("boards")==count),"Whole tiles at every quality level")
 			if not paint:continue
-			# Every plank footprint must have a small buffer from both ends
-			# of the source sheet and cannot cross a photographed seam.
-			var joints:=[75,260,126,293] if key=="B005" else [91,294,236]
+			var sheet:Texture2D=paint.get_shader_parameter("albedo_tex")
+			var pitch:Vector2=paint.get_shader_parameter("tiles_per_metre")
+			var bounds:Vector4=paint.get_shader_parameter("uv_rect")
+			var n:=1254 if stone else 1024
+			check(sheet.get_size()==Vector2(n,n),"Full-length source atlas")
+			var sample_px:Vector4=bounds*n
+			check(sample_px.is_equal_approx(Vector4(9,9,400,400) if stone else Vector4(12,12,1000,144)),"World-space sample alignment")
+			check(minf(pitch.x*sample_px.z,pitch.y*sample_px.w)>=799.99,"At least 800 texels per metre")
+			if tier>=2:
+				var height:Texture2D=paint.get_shader_parameter("height_tex")
+				check(height!=sheet and height.get_size()==sheet.get_size(),"Matched pigment and relief sheets")
 			for strip in count:
-				var rect:Vector4=paint.get_shader_parameter("strip%d"%strip)*364.
-				check(rect.x>2 and rect.x+rect.z<=360 and (rect.x>joints[strip]+2 or rect.x+rect.z<joints[strip]-2),"Cropped source end joint")
+				var offset:=Vector2i(strip%3,floori(strip/3.))*418 if stone else Vector2i(0,strip*168)
+				var rect:=Rect2i(offset+Vector2i(roundi(sample_px.x),roundi(sample_px.y)),Vector2i(roundi(sample_px.z),roundi(sample_px.w)))
+				check(Rect2i(0,0,n,n).encloses(rect.grow(9 if stone else 12)),"Filter guard bands")
 			if args and DisplayServer.get_name()!="headless":
 				for i in 4:await process_frame
 				await RenderingServer.frame_post_draw

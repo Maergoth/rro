@@ -172,7 +172,11 @@ static func _panel(art,suite:String,x:float,y:float,z:float,w:float,h:float) -> 
 			var half:=Vector3(w*.5-.016,h*.5-.014,0)
 			for i in 4:
 				_triangle(art,peak,p+corners[i]*half,p+corners[(i+1)%4]*half,[SILVER,"5185b2","5364a8","7cbccf"][i],away)
-			art._box(p+Vector3.UP*(h*.5-.031)+away*.017,Vector3(w-.021,.018,.028),CYAN)
+			# A folded aluminium finger pull with recessed end caps.
+			var grip:=p+Vector3.UP*(h*.5-.031)+away*.022
+			art._joint(grip,Vector3(w-.03,.018,.029),CYAN,.005)
+			for s in [-1.,1.]:
+				art._joint(grip+Vector3.RIGHT*(w*.5-.034)*s-away*.012,Vector3(.038,.028,.04),SILVER,.006)
 		"solstice":
 			art._box(p+away*.003,Vector3(w-.027,h-.029,.01),CLAY)
 			art._box(p+away*.009,Vector3(w-.082,h-.084,.009),JADE)
@@ -180,7 +184,7 @@ static func _panel(art,suite:String,x:float,y:float,z:float,w:float,h:float) -> 
 			_knob(art,p+Vector3.UP*h*.345,BRASS)
 
 static func _layer(art,w:float,d:float,opening:Vector2,y:float,h:float,shade:String) -> void:
-	if opening==Vector2.ZERO:art._box(Vector3.UP*y,Vector3(w,h,d),shade)
+	if opening==Vector2.ZERO:art._joint(Vector3.UP*y,Vector3(w,h,d),shade,.004)
 	else:art._counter_frame(y,Vector2(w,d),opening,h,shade)
 
 static func _top(art,suite:String,w:float,d:float,hole:Vector2) -> void:
@@ -262,6 +266,13 @@ static func _kitchen(art,suite:String,w:float,d:float,sink:bool,island:bool) -> 
 	# The body ends below the drain. Only the thin frame above it has a hole.
 	art._box(Vector3.UP*((bottom+.723)*.5),Vector3(width,.723-bottom,d-.114),stock)
 	_layer(art,width,d-.114,opening,.771,.096,stock)
+	if suite=="glacier":
+		for s in [-1.,1.]:
+			var x:float=(width*.5+.002)*s
+			art._joint(Vector3(x,.453,0),Vector3(.012,.71,d-.129),"5374a7",.004)
+			for i in 5:
+				var z:float=(i-2)*(d-.171)*.208
+				art._box(Vector3(x+s*.007,.453,z),Vector3(.005,.65,.014),INDIGO)
 	if not island:
 		art._box(Vector3(0,(bottom+.817)*.5,-d*.5+.037),Vector3(width,.817-bottom,.041),stock)
 	var count:=4 if island and suite=="royale" else 3 if width>1.25 else 2
@@ -441,18 +452,22 @@ static func _trestle(art,w:float,d:float) -> void:
 	# Twin crossed trestles, wedged through-tenons and breadboard ends.
 	for s in [-1.,1.]:
 		var x:float=w*.333*s
-		art._box(Vector3(x,.045,0),Vector3(.134,.09,d-.162),SAGE)
+		art._joint(Vector3(x,.045,0),Vector3(.134,.09,d-.162),SAGE,.015)
 		art._box(Vector3(x,.651,0),Vector3(.128,.089,d-.102),SAGE)
 		for t in [-1.,1.]:
 			_beam(art,Vector3(x+.035*t,.07,-.29*t),Vector3(x+.035*t,.646,.29*t),.044,SAGE)
+			for y in [.079,.633]:
+				var pin:=Vector3(x+.081*s,y,t*.272)
+				art._part("button",pin,Vector3(.018,.012,.018),WALNUT,ACROSS)
+			art._joint(Vector3(x,.086,t*(d*.5-.134)),Vector3(.145,.034,.092),HONEY,.009)
 		art._part("button",Vector3(x+s*.077,.35,0),Vector3(.027,.015,.027),BRASS,ACROSS)
 		art._box(Vector3(x+.104*s,.196,0),Vector3(.033,.156,.044),WALNUT,Vector3(0,0,.12*s))
-		art._box(Vector3((w*.5-.043)*s,.726,0),Vector3(.086,.064,d),HONEY)
+		art._joint(Vector3((w*.5-.043)*s,.726,0),Vector3(.086,.064,d),HONEY)
 		for j in 5:
 			art._part("button",Vector3(s*(w*.5-.058),.754,d*(j-2)*.196),Vector3(.01,.004,.01),WALNUT)
 	art._box(Vector3.UP*.196,Vector3(w*.81,.089,.09),HONEY)
 	for j in 7:
-		art._box(Vector3(0,.726,d*(j-3)/7.),Vector3(w-.172,.064,d/7.),[HONEY,"d79756","e8ac68","d39855"][j%4])
+		art._joint(Vector3(0,.726,d*(j-3)/7.),Vector3(w-.172,.064,d/7.),[HONEY,"d79756","e8ac68","d39855"][j%4],.003)
 
 static func _oval(art,w:float,d:float) -> void:
 	# A pair of opposing V frames under a thin elliptical walnut top.
@@ -478,18 +493,18 @@ static func _oval(art,w:float,d:float) -> void:
 static func _banquet(art,w:float,d:float) -> void:
 	for s in [-1.,1.]:
 		var x:float=s*w*.266
-		art._box(Vector3(x,.035,0),Vector3(.354,.07,.695),WALNUT)
-		art._box(Vector3(x,.081,0),Vector3(.306,.032,.64),GOLD)
-		art._box(Vector3(x,.375,0),Vector3(.175,.57,.344),PLUM)
+		art._joint(Vector3(x,.035,0),Vector3(.354,.07,.695),WALNUT,.023)
+		art._joint(Vector3(x,.081,0),Vector3(.306,.032,.64),GOLD,.012)
+		art._joint(Vector3(x,.375,0),Vector3(.175,.57,.344),PLUM,.021)
 		for j in 5:
 			art._box(Vector3(x+(j-2)*.037,.368,0),Vector3(.014,.529,.353),GOLD)
 		for side in [-1.,1.]:
 			_beam(art,Vector3(x,.202,side*.118),Vector3(x,.645,side*.305),.04,WALNUT)
 			_fan(art,Vector3(x,.16,side*.179),.157,.298)
-		art._box(Vector3(x,.641,0),Vector3(.272,.062,.694),GOLD)
-	art._box(Vector3.UP*.686,Vector3(w-.063,.064,d-.071),WALNUT)
-	art._box(Vector3.UP*.715,Vector3(w,.028,d),GOLD)
-	art._box(Vector3.UP*.739,Vector3(w-.009,.026,d-.009),PLUM)
+		art._joint(Vector3(x,.641,0),Vector3(.272,.062,.694),GOLD,.014)
+	art._joint(Vector3.UP*.686,Vector3(w-.063,.064,d-.071),WALNUT,.013)
+	art._joint(Vector3.UP*.715,Vector3(w,.028,d),GOLD,.009)
+	art._joint(Vector3.UP*.739,Vector3(w-.009,.026,d-.009),PLUM,.007)
 	art._box(Vector3.UP*.751,Vector3(w-.069,.005,d-.069),GOLD)
 	art._box(Vector3.UP*.754,Vector3(w-.087,.004,d-.087),"864d3e")
 	for s in [-1.,1.]:
@@ -503,17 +518,39 @@ static func _banquet(art,w:float,d:float) -> void:
 
 static func _octagon(art,w:float) -> void:
 	var r:=w*.5
-	var sections:=[Vector2(.256,0),Vector2(.256,.039),Vector2(.201,.099),Vector2(.104,.411),
-		Vector2(.126,.435),Vector2(.245,.666),Vector2(r-.031,.705),Vector2(r,.729),Vector2(r,.75)]
-	var shades:=[[INDIGO],[SILVER,"819fba"],[INDIGO,"6294bb"],[CYAN],[SILVER,"81b3d3"],[INDIGO],[CYAN],[SILVER]]
+	# A recessed foot, flanged collar around the two halves of the stem
+	# and a separate mounting plate under the stone.
+	var sections:=[Vector2(.246,0),Vector2(.246,.009),Vector2(.256,.014),Vector2(.256,.024),
+		Vector2(.261,.029),Vector2(.261,.039),Vector2(.201,.099),Vector2(.194,.114),
+		Vector2(.104,.396),Vector2(.117,.403),Vector2(.117,.416),Vector2(.109,.419),
+		Vector2(.126,.435),Vector2(.126,.444),Vector2(.245,.666),Vector2(r-.05,.69),
+		Vector2(r-.05,.701),Vector2(r-.031,.705),Vector2(r,.729),Vector2(r,.744),Vector2(r-.007,.75)]
+	var shades:=[[NAVY],[SILVER],[INDIGO],[CYAN],[SILVER],[SILVER,"819fba"],[INDIGO],[INDIGO,"6294bb"],
+		[INDIGO],[SILVER],[NAVY],[CYAN],[INDIGO],[SILVER,"81b3d3"],[INDIGO],[NAVY],[SILVER],[CYAN],[SILVER],["d3ebff"]]
 	for i in sections.size()-1:
 		_facet_band(art,sections[i],sections[i+1],8,shades[i])
 	for i in 8:
 		var a:=Vector3.RIGHT.rotated(Vector3.UP,(i-.5)*PI*.25)/cos(PI*.125)
 		var b:=Vector3.RIGHT.rotated(Vector3.UP,(i+.5)*PI*.25)/cos(PI*.125)
-		_triangle(art,Vector3.ZERO,a*.256,b*.256,INDIGO,Vector3.DOWN)
+		_triangle(art,Vector3.ZERO,a*.246,b*.246,INDIGO,Vector3.DOWN)
 		var centre:=Vector3.UP*.75
-		_triangle(art,centre,centre+a*r,centre+b*r,"e6f9fd",Vector3.UP)
+		_triangle(art,centre,centre+a*(r-.007),centre+b*(r-.007),"e6f9fd",Vector3.UP)
+		# Faceted glass inlays on the stem, cut to match the top.
+		var axis:=(a+b)*.5
+		# Four short steel braces seat into the underside of the rim.
+		if i%2==0:
+			var socket:=axis*.185+Vector3.UP*.557
+			var joint:=axis*(r-.113)+Vector3.UP*.688
+			_beam(art,socket,joint,.014,STEEL)
+			_beam(art,socket.lerp(joint,.77),joint,.021,SILVER)
+		var right:=axis.cross(Vector3.UP)
+		var low:=axis*.194+Vector3.UP*.115
+		var high:=axis*.105+Vector3.UP*.395
+		var crest:=low.lerp(high,.44)+axis*.032
+		var middle:=low.lerp(high,.52)
+		for s in [-1.,1.]:
+			_triangle(art,low,middle+right*.044*s,crest,CYAN if s<0 else SILVER,axis)
+			_triangle(art,high,middle+right*.044*s,crest,SILVER if s<0 else "7196c6",axis)
 		var p:=centre+a*(r-.028)+Vector3.UP*.001
 		var q:=centre+b*(r-.028)+Vector3.UP*.001
 		var inward:=((a+b)*.5)*-.076
@@ -571,6 +608,12 @@ static func _trolley(art,w:float,d:float) -> void:
 		art._box(Vector3(0,.199,(i-2)*.052),Vector3(w-.202,.024,.029),IRON)
 		art._box(Vector3(0,.421,(i-2)*(d-.062)/5.),Vector3(w,.048,(d-.062)/5.),[SADDLE,"c5744e","924831"][i%3])
 
+static func _fold(r:float,u:float,t:float) -> Vector3:
+	var extent:=r-.018-.078*t
+	# Gather each segment at the top and bottom welt and let its
+	# belly hang away from the frame between the seam lines.
+	return Vector3((u*2.-1.)*extent,.106+.222*t,extent+(.5-.5*cos(TAU*7.*u))*.015*sin(PI*t))
+
 static func _kotatsu(art,w:float) -> void:
 	var r:=w*.5
 	for s in [-1.,1.]:
@@ -578,17 +621,29 @@ static func _kotatsu(art,w:float) -> void:
 			art._box(Vector3(.289*s,.157,.289*t),Vector3(.067,.314,.067),INK)
 	_facet_band(art,Vector2(r,.048),Vector2(r-.012,.086),4,[INK])
 	_facet_band(art,Vector2(r-.012,.086),Vector2(r-.018,.106),4,[ASH])
-	_facet_band(art,Vector2(r-.018,.106),Vector2(r-.096,.328),4,[BLUSH,"de959e"])
+	if not art.snapshot_only:art.surface.set_uv(Vector2(art.Finish.CLOTH,0))
 	for side in 4:
 		var basis:=Basis(Vector3.UP,side*PI*.5)
+		var tint:=BLUSH if side%2==0 else "de959e"
+		for j in 4:
+			for k in 28:
+				var a:=basis*_fold(r,k/28.,j*.25)
+				var b:=basis*_fold(r,(k+1)/28.,j*.25)
+				var c:=basis*_fold(r,(k+1)/28.,(j+1)*.25)
+				var d:=basis*_fold(r,k/28.,(j+1)*.25)
+				_triangle(art,a,b,c,tint,basis.z)
+				_triangle(art,a,c,d,tint,basis.z)
 		for i in 7:
-			var p:=basis*Vector3((i-3)*.112,.21,r-.052)
-			var rise:=basis*Vector3(0,.059,-.0207)
-			var edge:=basis*Vector3.RIGHT*.038
-			_triangle(art,p+rise,p+edge,p-rise,IVORY,basis.z)
-			_triangle(art,p+rise,p-edge,p-rise,INK,basis.z)
-	art._box(Vector3.UP*.318,Vector3(w-.177,.038,w-.177),INK)
-	art._box(Vector3.UP*.353,Vector3(w-.139,.043,w-.139),ASH)
+			var u:=(i+.5)/7.
+			var p:=basis*_fold(r,u,.5)+basis.z*.002
+			var high:=basis*_fold(r,u,.75)+basis.z*.002
+			var low:=basis*_fold(r,u,.25)+basis.z*.002
+			for s in [-1.,1.]:
+				var edge:=basis*_fold(r,u+s/28.,.5)+basis.z*.002
+				_triangle(art,p,edge,high,IVORY if s<0 else INK,basis.z)
+				_triangle(art,p,low,edge,IVORY if s<0 else INK,basis.z)
+	art._joint(Vector3.UP*.318,Vector3(w-.177,.038,w-.177),INK)
+	art._joint(Vector3.UP*.353,Vector3(w-.139,.043,w-.139),ASH,.012)
 	for s in [-1.,1.]:
 		art._box(Vector3(.337*s,.375,0),Vector3(.009,.002,.683),INK)
 		art._box(Vector3(0,.375,.337*s),Vector3(.666,.002,.009),INK)

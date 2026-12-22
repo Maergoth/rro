@@ -168,6 +168,33 @@ test("opening list and Blender exports agree on each style, price, action, dimen
   assert.equal(keys.size,1584);
 });
 
+test("all six finishes of the rebuilt supply designs retain their geometry and working joints",()=>{
+  const folder="artwork/3d/operations/";
+  const index=JSON.parse(readFileSync(folder+"index.json","utf8"));
+  const codes=new Set("O003 O004 O005 O006 O007 O008 O009 O010 O013 O015 O017 O020 O021 O022 O023 O025 O026 O027 O029 O031 O035 O036 O038 O042 O047 O055 O056 O057 O058 O059 O060 O062 O087 O101 O109 O111 O138 O140 O185 O201 O204 O206 O208 O212 O214 O219 O230 O231 O238 O251".split(" "));
+  const hinges=new Map([["O057","lid"],["O059","lid"],["O101","drop"],["O219","drop"],["O015","gate"],["O208","rotor"]]);
+  let count=0;
+  for(const item of index.items.filter(v=>codes.has(v.code))){
+    const glb=readFileSync(folder+item.code+".glb");
+    const model=JSON.parse(glb.subarray(20,20+glb.readUInt32LE(12)));
+    for(const [i,root] of model.scenes[0].nodes.entries()){
+      const nodes=model.nodes[root].children.map(n=>model.nodes[n]);
+      const pieces=nodes.flatMap(node=>model.meshes[node.mesh].primitives);
+      const triangles=pieces.reduce((n,p)=>n+model.accessors[p.indices].count/3,0);
+      const [x,y,z]=item.variants[i].size;
+      // In square metres, the same bounding surface used in ASSET_AUDIT.
+      assert(triangles/(2*(x*y+x*z+y*z))>=87.7,item.variants[i].key);
+      if(hinges.has(item.code))assert(nodes.some(n=>n.name===hinges.get(item.code)),item.id);
+      if(item.bay==="fleet"||item.bay==="display"){
+        assert.equal(nodes.filter(n=>/^wheel[0-3]$/.test(n.name)).length,4);
+        assert(pieces.every(p=>model.materials[p.material].name==="Coachwork"&&p.attributes.NORMAL!==undefined));
+      }
+      count++;
+    }
+  }
+  assert.equal(count,300);
+});
+
 
 test("personal car XP is independent of parking and restaurant fleet operations",t=>{
   const db=createDatabase(":memory:",registry);

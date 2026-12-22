@@ -2,6 +2,8 @@ shader_type spatial;
 render_mode unshaded, cull_disabled;
 uniform float day=1.;
 uniform float light=1.;
+uniform bool painted=false;
+uniform sampler2D coat_map : filter_linear_mipmap_anisotropic,repeat_enable;
 varying vec3 local;
 varying vec3 camera;
 void vertex(){
@@ -37,6 +39,12 @@ void fragment(){
 			vec2 cell=floor(grain*1140.);
 			float seed=fract(52.982*fract(dot(cell,vec2(.06711,.005837))));
 			finish*=1.+(seed-.5)*.092;
+		}
+		// The bicycle has powder-coated tubing and moulded tyres. The
+		// handlebar, crank and wheel phases follow their own local axes.
+		if(painted && COLOR.a>=.4 && length(eye)<7.){
+			float pore=texture(coat_map,grain*2.2).b-.55;
+			finish*=1.+pore*(COLOR.a>.9?.24:.105)*(1.-smoothstep(2.,7.,length(eye)));
 		}
 		finish*=level*gain;
 		finish+=vec3(.038,.058,.075)*(1.-day)*max(0.,n.z)*light;

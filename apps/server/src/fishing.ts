@@ -1,7 +1,7 @@
 import {randomInt} from "node:crypto";
 import {discountPercent,retail} from "./attributes.js";
 import {newId,transaction} from "./database.js";
-import {businessLots,dealerLots,fishingSites,location,naturalWater,occupiedHomes} from "./district-lots.js";
+import {businessLots,dealerLots,fishingSites,location,nearShore,occupiedHomes} from "./district-lots.js";
 import {charms,tackle} from "./fishing-gear.js";
 import {prepareOnce} from "./statements.js";
 import {streetPlayer} from "./street-presence.js";
@@ -21,6 +21,15 @@ type Gear={owned:string[];bait:Record<string,number>;equipped:Record<string,stri
   catch:Record<string,{count:number;largest:number;value:number}>;cast?:Cast};
 type Pos={x:number;z:number};
 type Cmd=Record<string,unknown>;
+// Explicit inventory reads can inspect possessions without a street session.
+// Never expose a pending cast (including the outcome), location or action token.
+export function fishingInventory(db:Database,id:string){
+  const row=db.prepare("SELECT gear FROM fishing_gear WHERE character_id=?").get(id);
+  const gear:Gear|undefined=row?JSON.parse(String(row.gear)):undefined;
+  return {catalog:tackle,charms,owned:gear?.owned??[],bait:gear?.bait??{},
+    equipped:gear?.equipped??{},basket:gear?.catch??{}};
+}
+
 const life=48*3600_000;
 const level=(xp:number)=>Math.min(50,1+Math.floor(Math.sqrt(xp/32)));
 const distance=(a:Pos,b:Pos)=>Math.hypot(a.x-b.x,a.z-b.z);
@@ -39,13 +48,11 @@ function requireThat(condition:unknown,message:string,status=409):asserts condit
   if(!condition)throw new ApiError(status,message);
 }
 
-// Use the same 14.34 x 26.58 m collision rail as the rendered quay.
-// Existing buildings override decorative canal tiles in the street renderer.
+// Named piers use a physical rail. Everywhere else use the actual bank.
 function atWater(db:Database,region:string,capacity:number,sites:number[],p:Pos){
   const middle=centre(p),dx=Math.abs(p.x-middle.x)-7.17,dz=Math.abs(p.z-middle.z)-13.29;
-  if(Math.max(dx,dz)<0||Math.hypot(Math.max(0,dx),Math.max(0,dz))>1.95)return false;
-  if(sites.some(lot=>block(location(lot))===block(p)))return true;
-  if(!naturalWater(region,p.x,p.z))return false;
+  if(sites.some(lot=>block(location(lot))===block(p)))return Math.max(dx,dz)>=0&&Math.hypot(Math.max(0,dx),Math.max(0,dz))<=1.95;
+  if(!nearShore(region,p.x,p.z))return false;
   const taken=new Set(dealerLots(db,region,capacity));
   occupiedHomes(db,region,taken);
   const lots=businessLots(region,capacity);

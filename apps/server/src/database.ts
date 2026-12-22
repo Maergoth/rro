@@ -455,6 +455,7 @@ CREATE TABLE IF NOT EXISTS residential_sites (
   area TEXT NOT NULL CHECK(area IN ('city','suburb','country')),
   lot INTEGER NOT NULL,
   site_id TEXT NOT NULL UNIQUE,
+  address TEXT,
   UNIQUE(region_id,lot)
 );
 -- Single addresses need no extra row. The sale/eviction cascade also
@@ -1948,6 +1949,8 @@ function initializeDatabase(db:Database,registry:ContentRegistry):Database{
   if (!db.prepare("SELECT 1 FROM pragma_table_info('characters') WHERE name='creator_json'").get()) {
     db.exec("ALTER TABLE characters ADD COLUMN creator_json TEXT");
   }
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('residential_sites') WHERE name='address'").get())
+    db.exec("ALTER TABLE residential_sites ADD COLUMN address TEXT");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('host_rotation') WHERE name='last_visit_at'").get())
     db.exec("ALTER TABLE host_rotation ADD COLUMN last_visit_at INTEGER");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('training_tables') WHERE name='next_step'").get())

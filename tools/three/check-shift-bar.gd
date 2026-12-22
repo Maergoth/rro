@@ -2,6 +2,11 @@ extends SceneTree
 ## Replay both snapshots through the real employee screen without a live account.
 const Layout=preload("res://scripts/shift_layout.gd")
 const Editor=preload("res://scripts/hud_editor.gd")
+const Common=preload("res://scripts/ui_layout.gd")
+class Items extends RroApiClient:
+	func request_json(path:String,method:int,_payload:Dictionary,callback:Callable,quiet:=false) -> void:
+		assert(path=="/v1/character/inventory?fishing=1" and method==HTTPClient.METHOD_GET and quiet)
+		callback.call(true,{"cashCents":100,"fishing":{"catalog":[],"charms":[],"equipped":{},"basket":{}}},200)
 class Fixture:
 	extends "res://scripts/main.gd"
 	var loading_home:=false
@@ -88,6 +93,10 @@ func check_editor(strip:InputEventKey,escape:InputEventKey) -> void:
 	var drag:=InputEventMouseMotion.new()
 	drag.position=editor.preview.size-Vector2.ONE
 	editor._drag(drag)
+	assert(editor.drafts.manager.physical.center[0]>.9 and editor.drafts.manager.mental==Layout.profile().mental)
+	down.pressed=false
+	editor._drag(down)
+	editor.slots[3].pressed.emit()
 	assert(editor.drafts.manager.physical.slot==3 and editor.drafts.manager.mental.slot==2)
 	# Exercise swap, then save the usual left / right order with custom filters.
 	editor.slots[2].pressed.emit()
@@ -181,6 +190,37 @@ func check_rush(active:Dictionary) -> void:
 	AudioServer.set_bus_mute(0,muted)
 	print("Verified saved server HUD with low health, silent handoff and recovery prompt.")
 
+func inventory_check() -> void:
+	var bar=game.shift_bar
+	var hud=game.current_floor.floor_hud
+	var area:=game.get_global_rect().grow(1)
+	game.api=Items.new()
+	game.add_child(game.api)
+	for percent in [75,150]:
+		Common.restore({"zoom":percent,"panels":{"header":{"scale":percent},"inventory":{"scale":percent,"center":[.5,.5]}}})
+		call_group("ui_scale_views","refresh_ui_scale")
+		for i in 3:await process_frame
+		assert(area.encloses(bar.row.get_global_rect()))
+		assert(bar.inventory_button.is_visible_in_tree() and area.encloses(bar.inventory_button.get_global_rect()))
+		var key:=InputEventKey.new()
+		key.pressed=true
+		key.keycode=KEY_I
+		if percent==75:hud._input(key)
+		else:bar.inventory_button.pressed.emit()
+		var sheet=hud.sheet
+		assert(is_instance_valid(sheet) and hud.input_blocked())
+		sheet.page("Fishing")
+		await process_frame
+		assert(sheet.tab=="Fishing" and sheet.angler==null)
+		assert(area.encloses(sheet.inventory_panel.get_global_rect()))
+		if percent==150:key.keycode=KEY_ESCAPE
+		sheet._input(key)
+		await process_frame
+		assert(not is_instance_valid(hud.sheet) and not hud.input_blocked())
+	Common.restore({})
+	call_group("ui_scale_views","refresh_ui_scale")
+	print("Verified shared header, Shift inventory access, read-only fishing, scale limits and input release.")
+
 func run() -> void:
 	create_timer(24.).timeout.connect(quit.bind(1))
 	check_profiles()
@@ -221,6 +261,7 @@ func run() -> void:
 	game.on_realtime_snapshot(data.active)
 	await frame("open")
 	assert(bar.phase.text=="Open" and not bar.actions.is_visible_in_tree())
+	await inventory_check()
 	await check_rush(data.active)
 	var request:Dictionary=data.active.duplicate(true)
 	request.parties[0].checkInRequest={"partyId":request.parties[0].id}

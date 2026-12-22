@@ -34,19 +34,25 @@ function option(value:unknown,allowed:string[]){
 function homeYard(lot:number,shape:unknown,width:number,height:number){
   const parcel=parcelAt(lot,shape??"single");
   const entry=Math.floor(width/2)*.5+.25;
-  const scale=Math.min(1,3.6/entry,6.75/(height*.5));
+  // Match HomeFacade's metre footprint and half-cell porch setback. The
+  // parked address is stable even though its rendered garage moved over.
+  const scale=Math.min(1,4.75/entry,8/(height*.5));
   // Reserve both orientations of an asymmetric floor plan. Switching the
   // garage can never move an approved tile or prop into a wall or exit.
   const span=entry*scale,depth=height*.5*scale;
   const envelope=(gap:number)=>({
-    left:Math.floor(5.5-span-gap),right:Math.ceil(5.5+span+gap),back:-1-Math.ceil(depth+gap)
+    left:Math.floor(5.15-span-gap),right:Math.ceil(5.15+span+gap),back:Math.floor(-.5-depth-gap)
   });
   return {parcel,house:envelope(0),access:envelope(.85)};
 }
 type Yard=ReturnType<typeof homeYard>;
-function grid(value:unknown,limit:number,yard?:Yard,props=false){
+type PriorGarden={cells:{x:number;y:number}[];objects:{x:number;y:number}[]};
+function grid(value:unknown,limit:number,yard?:Yard,props=false,prior?:PriorGarden){
   check(Array.isArray(value)&&value.length<=limit,"Too many items in the yard.");
   const used=new Set<number>();
+  // Old plots allowed a few extra border cells. Preserve saved landscaping
+  // on repaint. Once a piece is moved, its old tile remains reserved.
+  const retained=new Set((props?prior?.objects:prior?.cells)?.map(({x,y})=>x+28*y));
   return value.map(item=>{
     const row=record(item),{x,y}=row;
     check(typeof x==="number"&&Number.isInteger(x)&&x>=0&&typeof y==="number"&&Number.isInteger(y)&&y<5,
@@ -55,7 +61,7 @@ function grid(value:unknown,limit:number,yard?:Yard,props=false){
       const {parcel}=yard;
       check(x<14*parcel.across&&y>=5-14*parcel.back&&!(parcel.shape==="corner"&&x>=14&&y< -9),
         "Keep the design inside the lot boundary.");
-      if(x<14&&y>=-9){
+      if(x<14&&y>=-9&&!retained.has(x+28*y)){
         const box=props?yard.access:yard.house;
         check(y>=-1||y<box.back||x<box.left||x>=box.right,"Keep the house and its exits clear.");
         check(y>=-1||y<(props?-8:-7)||x<(props?9:10)||(!props&&x===13),"Keep the garage clear.");
@@ -70,7 +76,7 @@ function grid(value:unknown,limit:number,yard?:Yard,props=false){
     return {x,y,row};
   });
 }
-function validate(raw:unknown,yard?:Yard,priorSide?:string,priorGarden?:string){
+function validate(raw:unknown,yard?:Yard,priorSide?:string,priorGarden?:string,prior?:PriorGarden){
   const input=record(raw),roof=record(input.roof);
   // Older clients only send landscaping. Preserve an existing bay when they
   // repaint. Only the two mirrored, clear driveway positions are buildable.
@@ -83,8 +89,8 @@ function validate(raw:unknown,yard?:Yard,priorSide?:string,priorGarden?:string){
     ...(grounds?{grounds}:{}),
     roof:{styleId:option(roof.styleId,roofs),colorId:option(roof.colorId,colors)},
     wallColorId:option(input.wallColorId,colors),
-    cells:grid(input.cells,yard?196*yard.parcel.squares:60,yard).map(({x,y,row})=>({x,y,surfaceId:option(row.surfaceId,surfaces)})),
-    objects:grid(input.objects,24*(yard?.parcel.squares??1),yard,true).map(({x,y,row})=>{
+    cells:grid(input.cells,yard?196*yard.parcel.squares:60,yard,false,prior).map(({x,y,row})=>({x,y,surfaceId:option(row.surfaceId,surfaces)})),
+    objects:grid(input.objects,24*(yard?.parcel.squares??1),yard,true,prior).map(({x,y,row})=>{
       const rotation=row.rotation;
       check(typeof rotation==="number"&&[0,90,180,270].includes(rotation),"Rotate in quarter turns.");
       return {x,y,definitionId:option(row.definitionId,props),rotation,colorId:option(row.colorId,colors)};
@@ -117,7 +123,7 @@ export function exterior(db:Database,id:string,kind:unknown,site:unknown,edit?:R
     const yard=snapshot?homeYard(Number(place.lot),place.shape,snapshot.width,snapshot.height):undefined;
     if(edit){
       if(edit.version!==version)throw new ApiError(409,"The exterior changed. Reopen to see the new design.");
-      const next=validate(edit.exterior,yard,design.garageSide,design.grounds);
+      const next=validate(edit.exterior,yard,design.garageSide,design.grounds,home?design:undefined);
       if(rental&&(next.garageSide!==design.garageSide||next.roof.styleId!==design.roof.styleId||next.roof.colorId!==design.roof.colorId||next.wallColorId!==design.wallColorId))
         throw new ApiError(403,"Renters can customize the yard only.");
       design=next;

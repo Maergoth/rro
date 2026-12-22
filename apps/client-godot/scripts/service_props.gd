@@ -4,6 +4,7 @@ extends RefCounted
 const Mains=preload("res://scripts/menu_mains.gd")
 const Sides=preload("res://scripts/menu_sides.gd")
 const Drinks=preload("res://scripts/menu_glass.gd")
+const Meal=preload("res://scripts/meal_finish.gd")
 const DRESSINGS:={
 	"ranch":"fff1d1","caesar":"f4d694","balsamic":"683a29","honey-mustard":"f9af26",
 	"blue-cheese":"dce4e4","italian":"ebbb65","thousand-island":"f4805e","french":"eb4f1e",
@@ -16,6 +17,7 @@ var parts:={}
 var surface: SurfaceTool
 var mark_food:=false
 var food_part:=false
+var meal_coat:=Meal.BASE
 
 # Both the menu grip and the hand reaching for a glass use the same
 # first-person skin tones, independent of the table's overhead lamp.
@@ -41,15 +43,18 @@ void fragment() {
 func _start(serving_mesh:=false) -> void:
 	mark_food=serving_mesh
 	food_part=false
+	meal_coat=Meal.BASE
 	surface=SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 
 func _finish(key: String) -> ArrayMesh:
-	var material:=StandardMaterial3D.new()
-	material.vertex_color_use_as_albedo=true
-	material.vertex_color_is_srgb=true
-	material.roughness=.72
-	surface.set_material(material)
+	if mark_food:surface.set_material(Meal.served())
+	else:
+		var material:=StandardMaterial3D.new()
+		material.vertex_color_use_as_albedo=true
+		material.vertex_color_is_srgb=true
+		material.roughness=.72
+		surface.set_material(material)
 	# The small props share repeated rim and face vertices. Keep only recent
 	# combinations in the cache, any visible plate retains its own reference.
 	surface.index()
@@ -94,9 +99,8 @@ func _part(shape: String,at: Vector3,radii: Vector3,tint: String,angles:=Vector3
 	var arrays: Array=parts[shape]
 	var basis:=Basis.from_euler(angles)
 	var shade:=Color(tint)
-	# These opaque dishes have no texture. Use UV.x as a stable food mask
-	# so two plates of the same recipe can age without new geometry.
-	if mark_food:surface.set_uv(Vector2.RIGHT if food_part else Vector2.ZERO)
+	# The food mask stays independent of the finish on the same triangle.
+	if mark_food:surface.set_uv(Vector2(float(food_part),meal_coat))
 	var points: PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
 	var normals: PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
 	surface.set_color(shade)
@@ -104,13 +108,21 @@ func _part(shape: String,at: Vector3,radii: Vector3,tint: String,angles:=Vector3
 		surface.set_normal((basis*(normals[i]/radii)).normalized())
 		surface.add_vertex(at+basis*(points[i]*radii))
 
+# Preserve serving vessels when the food inside them ages or is eaten.
+func _crock(at:Vector3,radii:Vector3,tint:String) -> void:
+	var edible:=food_part
+	food_part=false
+	_part("bowl",at,radii,tint)
+	food_part=edible
+
 func _glass(id:String,toppings:Array=[],temperature:="",level:=6) -> ArrayMesh:
 	var key:="glass/%s/%s/%s/%d"%[id,temperature,",".join(toppings),level]
 	if meshes.has(key):return meshes[key]
 	var separate: Array=[]
 	var extras:=_portions(toppings,separate)
-	_start()
+	_start(true)
 	Drinks.build(self,id,temperature,extras,level)
+	meal_coat=Meal.BASE
 	for i in separate.size():
 		_ramekin(Vector3(-.081,0.,.055*(i-1)),separate[i])
 	return _finish(key)
@@ -304,11 +316,12 @@ func _bowl(p:Vector3,id:String) -> float:
 	var custard:=id in ["flan","lava-cake"]
 	var radius:=.077 if rice else .098
 	var fill: String={"tomato-soup":"db471c","gazpacho":"c33c28","chowder":"f0dba7","chicken-noodle":"efb243","spinach-dip":"669747","leek-soup":"afd26e","onion-soup":"9c5322","flan":"d27921","creme-brulee":"c6761b","lava-cake":"541f1a","mousse":"6e3428","cobbler":"593759","hummus":"ddb679"}.get(id,"f8e4bc")
-	var edible:=food_part
-	if not custard:food_part=false
-	_part("bowl",p+Vector3.UP*.038,Vector3(radius,.038,radius),("f0ae45" if id=="flan" else fill) if custard else "397776")
-	food_part=edible
+	var bowl:=Vector3(radius,.038,radius)
+	if custard:_part("bowl",p+Vector3.UP*.038,bowl,"f0ae45" if id=="flan" else fill)
+	else:_crock(p+Vector3.UP*.038,bowl,"397776")
+	if id in ["tomato-soup","gazpacho","chowder","chicken-noodle","leek-soup","onion-soup"]:meal_coat=Meal.LIQUID
 	_part("disk",p+Vector3.UP*.076,Vector3(radius*.93,.003,radius*.93),fill)
+	meal_coat=Meal.BASE
 	for i in 6:
 		var at:=p+Vector3(.04*cos(i*1.05),.082,.04*sin(i*1.05))
 		var shade: String=("ff8959" if id=="salmon-bowl" else "8d4026") if rice else "ffe2a0" if id in ["chicken-noodle","onion-soup","cobbler"] else "fff8da"
@@ -359,9 +372,12 @@ func _portions(raw:Array,separate:Array) -> Array:
 func _ramekin(at:Vector3,id:String) -> void:
 	_part("bowl",at+Vector3.UP*.013,Vector3(.027,.013,.027),"ffeed2")
 	_part("disk",at+Vector3.UP*.026,Vector3(.023,.001,.023),"e2c9ac")
+	var prior:=meal_coat
+	meal_coat=Meal.LIQUID if DRESSINGS.has(id) else Meal.GARNISH
 	if id=="sliced-tomato" or DRESSINGS.has(id):
 		_part("disk",at+Vector3.UP*.028,Vector3(.022,.003,.022),DRESSINGS.get(id,"e6402f"))
 	else:_garnish(at+Vector3.UP*.03,[id],.47)
+	meal_coat=prior
 
 func _garnish(p:Vector3,extras:Array,factor:float) -> void:
 	for n in extras.size():

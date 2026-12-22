@@ -3,6 +3,13 @@ import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
 import {readFileSync, readdirSync} from "node:fs";
 import {join} from "node:path";
+import {recipeBrief} from "../art/brief.mjs";
+
+// Check the prompt and original visual inputs without writing authoring
+// files, calling image generation, or loading any of this in the game.
+for (const name of readdirSync("planning/art-references")) {
+  if (name.endsWith(".json")) recipeBrief(name.slice(0,-5),false);
+}
 
 globalThis.window = {};
 await import("../../artwork/directory-data.js");

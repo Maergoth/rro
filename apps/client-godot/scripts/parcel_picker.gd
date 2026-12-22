@@ -3,6 +3,7 @@ extends Control
 ## expands towards the centre of its block, never across a public road.
 signal closed(parcel:Dictionary,listings:Array)
 const UI=preload("res://scripts/atlas_ui.gd")
+const Grid=preload("res://scripts/district_grid.gd")
 const INK:=Color("103957")
 const SEA:=Color("007c80")
 const PAPER:=Color("fbfeff")
@@ -28,6 +29,26 @@ var price:Label
 var status:Label
 var generation:=0
 var zoom:=1.
+var land_map:ImageTexture
+var thoroughfares:=PackedVector2Array()
+var side_streets:=PackedVector2Array()
+
+func load_district(region:String) -> void:
+	if not Grid.EDGES.has(region):return
+	var extent:=Vector2i(75,56)
+	var dims:Vector2i=extent*Grid.SAMPLES
+	var raw:=Marshalls.base64_to_raw(Grid.LAND_USE[region]).decompress(dims.x*dims.y*3,FileAccess.COMPRESSION_DEFLATE)
+	land_map=ImageTexture.create_from_image(Image.create_from_data(dims.x,dims.y,false,Image.FORMAT_RGB8,raw))
+	var stride:=extent.x+1
+	var links:=Marshalls.base64_to_raw(Grid.EDGES[region]).decompress(stride*(extent.y+1),FileAccess.COMPRESSION_DEFLATE)
+	for n in links.size():
+		if not links[n]:continue
+		var start:=Vector2(n%stride,floori(float(n)/stride))*2.
+		for j in 4:
+			if not (links[n]&(1<<j)):continue
+			var line:=thoroughfares if links[n]&(16<<j) else side_streets
+			line.append(start)
+			line.append(start+[Vector2.RIGHT,Vector2.DOWN,Vector2.ONE,Vector2(-1,1)][j]*2.)
 
 static func caption(parcel:Dictionary) -> String:
 	return "%s    ·    %.2f acres"%[parcel.address,parcel.acres]
@@ -62,10 +83,12 @@ func setup(client,region:String,region_name:String,area:String,sizes:Array,model
 	atlas.mouse_default_cursor_shape=CURSOR_CROSS
 	atlas.gui_input.connect(map_input)
 	texture=TextureRect.new()
-	texture.texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
+	texture.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+	load_district(region)
 	texture.mouse_filter=MOUSE_FILTER_IGNORE
 	UI.place(atlas,texture,Rect2(Vector2.ZERO,atlas.size))
 	texture.draw.connect(draw_overlay)
+	UI.text(card,Rect2(32,706,900,31),"OpenFreeMap   ·   © OpenMapTiles   ·   © OpenStreetMap contributors",14,INK,560)
 	UI.text(card,Rect2(970,19,521,52),"Choose a street address",29,INK,840)
 	UI.text(card,Rect2(970,68,521,35),"Select a green square for your front door.",18,SEA,650)
 	var i:=0
@@ -116,18 +139,15 @@ func loaded(ok:bool,result:Dictionary,_code:int,ticket:int) -> void:
 		return
 	# JSON parses numbers as floats. Match integer pointer picks exactly.
 	data=result.merged({"vacant":PackedInt32Array(result.vacant)},true)
-	var grid:=Image.create(int(data.cols),int(data.rows),false,Image.FORMAT_RGB8)
-	grid.fill(Color("cbdde2"))
 	var closest:=INF
 	var next:=-1
 	var target:=point(current) if current>=0 else Vector2(data.cols*.5,data.rows*.5)
 	for cell in data.vacant:
 		var p:=point(int(cell))
-		grid.set_pixel(int(p.x),int(p.y),Color("47a77e"))
 		if p.distance_squared_to(target)<closest:
 			next=int(cell)
 			closest=p.distance_squared_to(target)
-	texture.texture=ImageTexture.create_from_image(grid)
+	texture.texture=land_map
 	if next<0:
 		status.text="No lots of that size remain here. Try another size or neighbourhood."
 		texture.queue_redraw()
@@ -143,11 +163,14 @@ func point(lot:int) -> Vector2:
 func draw_overlay() -> void:
 	if not data:return
 	var unit:=texture.size/Vector2(data.cols,data.rows)
-	for x in range(0,int(data.cols)+1,1 if zoom>1. else 2):
-		texture.draw_line(Vector2(x*unit.x,0),Vector2(x*unit.x,texture.size.y),PAPER,1. if x%2 else zoom)
-	for y in range(0,int(data.rows)+1,1 if zoom>1. else 2):
-		texture.draw_line(Vector2(0,y*unit.y),Vector2(texture.size.x,y*unit.y),PAPER,1. if y%2 else zoom)
+	texture.draw_set_transform(Vector2.ZERO,0.,unit)
+	if side_streets:texture.draw_multiline(side_streets,Color("658495"),.17,true)
+	if thoroughfares:texture.draw_multiline(thoroughfares,Color("a6bac3"),.278,true)
+	texture.draw_set_transform(Vector2.ZERO,0.)
 	if not data.vacant:return
+	for n in data.vacant:
+		var spot:=Rect2(point(n)*unit,unit)
+		texture.draw_rect(spot.grow(-.14*unit.x),Color("65d7a3"))
 	var corner:=point(current)
 	var inside:=Vector2(int(corner.x)%2,int(corner.y)%2)
 	var span:=Vector2(data.size.across,data.size.back)
@@ -199,7 +222,11 @@ func select(lot:int) -> void:
 	current=lot
 	var p:=point(current)
 	var first:PackedStringArray=data.rowAddresses[int(p.y)].split(" ",true,1)
-	address.text=str(int(first[0])+int(p.x)*2)+" "+first[1]
+	var edge:=floori((p.y+1.)*.5)*int(data.cols*.5+1.)+floori(p.x*.5)
+	var name_data:Array=data.get("frontLabels",{}).get(str(edge),[0,first[1]])
+	address.text=str(int(first[0])+int(p.x)*2+int(name_data[0]))+" "+str(name_data[1])
+	address.add_theme_font_size_override("font_size",clampi(int(870./maxi(1,address.text.length())),16,29))
+	address.tooltip_text=address.text
 	var land:="3 adjoining 56 m squares" if data.size.shape=="corner" else "%d × %d m"%[data.size.widthM,data.size.depthM]
 	dimensions.text="%s    ·    %.2f acres"%[land,data.size.acres]
 	status.text="%d available addresses    ·    North is up"%data.vacant.size()

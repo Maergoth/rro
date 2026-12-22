@@ -50,12 +50,16 @@ func enter_and_leave(interrupt:bool) -> void:
 	if not interrupt:check(not b.nearby_cabin() and not bridge.is_processing(),"Parked preparation finishes")
 	var cached:=bridge.exit_block
 	check(is_instance_valid(cached) and not cached.visible,"Prepared exterior stays out of the occupied room")
-	# An estate uses a compressed street parcel. The vehicle stays one metre
-	# per metre even upstairs and returns to its original scale on departure.
+	var anchor:=Vector3(home.x+Street.Block.door_offset(home),Street.Block.Facade.FLOOR,home.z+Street.Block.Facade.FRONT*home.facing)
+	check(b.district.basis.get_scale().is_equal_approx(Vector3.ONE),"Terrace streets are full size through the windows")
+	check(Street.Block.Facade.parcel_scale(18,16,[{"x":0,"y":-5}])<1.,"Retain clearance around an existing plant beside an older home")
+	check(Street.Block.Facade.parcel_scale(18,16,[{"x":0,"y":2}])==1.,"A plant in the front yard must not shrink a home")
+	check((b.district.transform*anchor).distance_to(Vector3(4.75,0.,8.))<.001,"Outside door frame sits on the interior threshold")
 	bridge.builder.draft.limit.size=Vector2i(24,20)
 	bridge.builder.draft.level=1
 	bridge.sync_view()
 	check(b.car.global_basis.get_scale().is_equal_approx(Vector3.ONE),"The estate window enlarged a parked vehicle")
+	check(is_equal_approx(b.district.basis.y.length(),1.) and is_zero_approx((b.district.transform*(anchor+Vector3.UP*view.WALL_HEIGHT)).y),"Second storey keeps the real-world horizon")
 	bridge.builder.draft.limit.size=view.map_size
 	bridge.builder.draft.level=0
 	bridge.sync_view()
@@ -123,7 +127,8 @@ func snapshot() -> Dictionary:
 		var stripes:=[]
 		for z in 16:stripes.append([0,z,18,"walnut-plank" if n else "oak-plank"])
 		levels.append({"windows":[[2,3,8,9,14,15],[3,10],[2,3,4,13,14,15] if n==0 else [9],[3,10]],
-			"walls":[[5,7,0,1],[5,8,0,1]],"stripes":stripes,"pieces":[]})
+			"steps":[10,11],"controls":[252],"lining":[[0,0,18,"sage-plaster"]],
+			"walls":[[5,7,0,1],[5,8,0,1,"oak-panel"]],"stripes":stripes,"pieces":[]})
 	levels[0].pieces=[["floor-lamp",4.5,14.5,0,1,1],["sofa",2.5,12,0,4,2],["dresser",1,9.5,0,2,1],
 		["bookcase",2.5,8.5,0,2,1],["plants",9.5,11.5,0,3,1],["table-two",14.5,13,0,2,2],
 		["chair",16.5,13,90,1,1],["chair",12.5,13,270,1,1],["coffee-table",3,13.5,0,2,1],
@@ -160,7 +165,10 @@ func check_garage(position:Vector2,facing:int,width:int) -> void:
 	var ratio:=Street.Block.Facade.parcel_scale(width,shell.height)
 	var door:=Vector3(home.x+Street.Block.door_offset(home),0,home.z+facing*Street.Block.Facade.FRONT)
 	check(is_equal_approx(rect.size.x/(width*.5),rect.size.y/(shell.height*.5)),"Floor plan aspect ratio")
-	check(rect.size.y<=6.751,"Keep a yard behind deep floor plans")
+	check(rect.size.y<=8.001,"Keep a passage behind deep floor plans")
+	if width==18:check(rect.size.is_equal_approx(Vector2(9.,8.)),"Family and terrace plans need their full footprint")
+	var facade=locate(b)
+	check(is_equal_approx(facade.get_node("WindowInterior").basis.y.length(),1.),"Furnishings retain full height even on large plots")
 	check(b.garage_position(b.parking,true)==data.parking,"Server parking address unchanged")
 	var garage_side:String=home.exterior.get("garageSide","")
 	var distance:float=(b.parking.x-door.x)*facing
@@ -168,7 +176,8 @@ func check_garage(position:Vector2,facing:int,width:int) -> void:
 		check(is_equal_approx(distance,Street.Block.Facade.DRIVE*(1. if garage_side=="right" else -1.)),"Garage side from the street")
 	var inward:=1. if fposmod(home.x,40.)<20. else -1.
 	var center:float=home.x+inward*3.
-	check(absf(b.parking.x-center)+1.71<6.25 and absf(door.x-center)+Street.Block.Facade.HALF_SPAN<6.25,"House and bay keep a setback inside property")
+	check(absf(b.parking.x-center)+1.71<7. and absf(door.x-center)+Street.Block.Facade.HALF_SPAN<6.7,"House and bay stay within the 14 m property")
+	check(absf(b.parking.x-door.x)-1.55-Street.Block.Facade.HALF_SPAN>.76,"Walkable side passage between garage and house")
 	check(b.car.position.distance_to(Vector3(Street.garage_slot(home).x,0,home.z-5.*facing))<.001,"Car centred in the garage")
 	check(b.walkable(b.boarding_point()),"Walkable garage apron")
 	check(not b.walkable(Vector2(b.parking.x+1.46,b.parking.z)),"Solid garage wall")
@@ -194,7 +203,7 @@ func check_garage(position:Vector2,facing:int,width:int) -> void:
 		return
 	var art=locate(b)
 	var entry:=floorf(width*.5)*.5+.25
-	var frame:=Transform3D(Basis(Vector3.UP,PI if facing<0 else 0.).scaled(Vector3.ONE*ratio),door)
+	var frame:=Transform3D(Basis(Vector3.UP,PI if facing<0 else 0.).scaled(Vector3(ratio,1.,ratio)),door)
 	var interior:=AABB(Vector3(-entry,.12,.04-shell.height*.5),Vector3(width*.5,4.8,shell.height*.5-.08))
 	var hits:=0
 	for batch in art.get_children():
@@ -204,6 +213,32 @@ func check_garage(position:Vector2,facing:int,width:int) -> void:
 				if absf(pose.origin.x)>2. and interior.intersects(pose*batch.multimesh.mesh.get_aabb()):hits+=1
 	check(hits==0,"Garage intersects room at "+str(position)+" with "+str(hits)+" parts")
 	b.free()
+
+func check_floor_strips(art:Node) -> void:
+	# The headless backend discards MultiMesh buffers. Exercise the same
+	# encoder there and also check the upload on a real renderer.
+	var sample:=preload("res://scripts/exterior_art.gd").new()
+	var facade:=Street.Block.Facade.new()
+	facade.kit=sample
+	facade.flooring(0,18,0,"oak-plank")
+	sample.pivot=Transform3D(Basis.from_scale(Vector3(-1,1,1)),Vector3.ZERO)
+	facade.flooring(4,18,1,"walnut-plank")
+	var rows:Array=sample.rows.floor_strip
+	check(rows[0][2]==Color(4.5,.25,9.,1.) and rows[1][2]==Color(5.5,.75,-7.,2.),"Cut and mirrored boards retain their saved coordinates and pitches")
+	sample.free()
+	var courses:={}
+	var strips:=0
+	for node in art.get_children():
+		if node is MultiMeshInstance3D and node.multimesh.use_custom_data:
+			strips+=node.multimesh.instance_count
+			if DisplayServer.get_name()=="headless":continue
+			for i in node.multimesh.instance_count:
+				var stripe:Color=node.multimesh.get_instance_custom_data(i)
+				courses[roundi(stripe.a)]=true
+				check(absf(stripe.b)>.49 and stripe.g>0.,"Floor strips keep local width and row origin")
+	check(strips>0,"Saved home includes batched flooring")
+	if DisplayServer.get_name()!="headless":
+		check(courses.has(1) and courses.has(2),"Oak and walnut window views retain their distinct board pitches")
 
 func run() -> void:
 	if not configure_benchmark():return
@@ -220,14 +255,28 @@ func run() -> void:
 	var art=locate(b)
 	check(art!=null and art.get_meta("apertures")==27,"All windows on both floors")
 	check(art.has_node("Glazing"),"Transparent resident glazing")
+	check_floor_strips(art)
+	var contents:=art.get_node("WindowInterior") as Street.Block.Facade.Contents
+	for frame in 240:
+		if not contents.pending:break
+		await process_frame
+	check(contents.near and not contents.pending and contents.loaded.has("$spiral") and contents.loaded.has("$landing"),"Spiral and upper guard stream with the visible furniture")
+	if contents.loaded.has("$spiral"):
+		check(contents.poses["$spiral"][0].origin.is_equal_approx(Vector3(5.5,0.,6.)) and contents.poses["$landing"][0].origin.is_equal_approx(Vector3(5.5,2.65,6.)),"Aligned stair opening on both floors")
 	check(b.walkable(Street.door(home)) and not b.walkable(Street.door(home)+Vector2.DOWN*2.),"Walkable door and solid home")
 	check(b.walkable(Vector2(Street.garage_slot(home).x,170)),"Garage still open to owner")
 	b.lens.look_at_from_position(Vector3(166,2.1,157),Vector3(172,2.25,168))
 	await shot("street-facade")
-	# The negative-facing side looks along +Z. Grid column 3 is on the
-	# right from the pavement. The contents must follow the plan.
-	b.lens.look_at_from_position(Vector3(174.23,1.54,166.68),Vector3(174.43,1.22,169.31))
+	# Previous relocation checks can reverse the bay. Frame the actual
+	# model-space panes, spiral and threshold on either side of the road.
+	var frame:=contents.global_transform
+	var eye:=Street.Walking.EYE-Street.Block.Facade.FLOOR
+	b.lens.look_at_from_position(frame*Vector3(6.94,eye,8.61),frame*Vector3(5.5,1.44,6.))
 	await shot("street-pane")
+	b.lens.look_at_from_position(frame*Vector3(4.58,eye,9.55),frame*Vector3(5.13,1.24,6.15))
+	await shot("street-threshold")
+	b.lens.look_at_from_position(frame*Vector3(4.75,eye,.26+8.),frame*Vector3(5.48,1.34,6.1))
+	await shot("street-entrance")
 	var rect:Rect2=art.get_meta("footprint")
 	print("Snapshot area ",rect,"  meshes ",art.get_child_count())
 	b.replace_front(home,home.id)

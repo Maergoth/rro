@@ -4,8 +4,12 @@ shader_type spatial;
 // Roll the near edge of a portion back onto its cut face as bites disappear.
 uniform float eaten : hint_range(0.,1.) = 0.;
 uniform bool soup = false;
+#define DINING_PORTION
+#include "res://scripts/meal_detail.gdshaderinc"
 
 void vertex(){
+	plated=VERTEX;
+	face=NORMAL;
 	if (!OUTPUT_IS_SRGB) {
 		COLOR.rgb=mix(COLOR.rgb/12.92,pow((COLOR.rgb+.055)/1.055,vec3(2.4)),step(vec3(.04045),COLOR.rgb));
 	}
@@ -22,10 +26,4 @@ void vertex(){
 			}
 		}
 	}
-}
-
-void fragment(){
-	if (UV.x>.5 && eaten>=.999)discard;
-	ALBEDO=COLOR.rgb;
-	ROUGHNESS=.82;
 }

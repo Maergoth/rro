@@ -82,6 +82,7 @@ func setup(host,view,queue: Control) -> void:
 	info.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	info.add_theme_stylebox_override("normal",UI.box(Color("102b39bd"),Color("71b7ac96"),18))
 	resized.connect(_layout)
+	add_to_group("ui_scale_views")
 	layouts.read()
 	refresh(room.snapshot)
 	_enter_first_person()
@@ -89,6 +90,10 @@ func setup(host,view,queue: Control) -> void:
 
 func _reconnect_bar() -> void:
 	if is_instance_valid(room) and is_instance_valid(room.iso):room.iso.bar_art.reconnect()
+
+func refresh_ui_scale() -> void:
+	layouts.read()
+	apply_layout()
 
 func apply_layout() -> void:
 	active_role=str(game.get("current_role_id"))
@@ -1936,6 +1941,10 @@ func _input(event:InputEvent) -> void:
 		if event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT and not picker.get_global_rect().has_point(event.position):
 			_close_picker()
 			get_viewport().set_input_as_handled()
+		return
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_I:
+		_sheet("field_inventory")
+		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_TAB and is_instance_valid(shift_toggle):
 		_unlock()

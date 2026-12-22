@@ -3,6 +3,7 @@ extends "check-commute-street.gd"
 ## arbitrary order without moving the mouse, waiting on a cast or using a save.
 const Fishing=preload("res://scripts/fishing.gd")
 const Travel=preload("res://scripts/travel.gd")
+const Layout=preload("res://scripts/ui_layout.gd")
 const SHOP:=Vector2(170,210)
 const PIER:=Vector2(210,210)
 const RAIL:=Vector2(228,220)
@@ -29,7 +30,7 @@ class Cues:
 class Session:
 	var api:=PierApi.new()
 	var sound:=Cues.new()
-	var bootstrap:={"character":{"cashCents":0},"inventory":{"cashCents":0}}
+	var bootstrap:={"character":{"cashCents":0},"inventory":{"cashCents":0},"content":{"roleEquipment":{"items":[{"id":"test-tool","name":"Test Tool","description":"Kitchen equipment"}]}}}
 
 class PierStreet extends Offline:
 	var captures:=0
@@ -74,6 +75,22 @@ func deliver(request:Dictionary,data:Dictionary,ok:=true) -> void:
 
 func reply(action:String,changes:Dictionary={}) -> void:
 	deliver(take(action),state(changes))
+
+func inventory() -> void:
+	var character:Dictionary=trip.game.bootstrap.character
+	character.appearance={"creator":{"top":2}}
+	character.styleShop={
+		"catalog":[{"id":"top-2","kind":"clothes","field":"top","value":2,"label":"Linen shirt","effect":"+0.4 Charisma"},
+			{"id":"belt","label":"Canvas belt"},{"id":"book","label":"Pocket book"}],
+		"owned":["top-2","belt","book"],"equipped":["belt","book"],"carried":[{"itemId":"book"}]
+	}
+	key(KEY_I)
+	check(requests.size()==1 and requests[0].method==HTTPClient.METHOD_GET and requests[0].path=="/v1/character/inventory","One private read when opening inventory")
+	if not requests:return
+	deliver(requests.pop_front(),{"cashCents":3200,"ownedItems":[{"itemId":"test-tool","quantity":2}]})
+	check(box.tab=="Items" and has_text("Test Tool   × 2"),"Inventory lists work gear before opening Fishing")
+	check(has_text("Worn") and has_text("Equipped") and has_text("Carried") and has_text("+0.4 Charisma"),"Outfit, accessories and bag items reflect their actual slots")
+	click("Fishing")
 
 func find_button(prefix:String) -> Button:
 	for button:Button in box.find_children("*","Button",true,false):
@@ -143,7 +160,7 @@ func route() -> void:
 	check(view.hud.toast.contains("shop") and view.walkable(view.position_2d),"Shop route ends on land")
 	check(box.shop() and box.prompt().contains("Tide"),"Shop entrance")
 	view.driving=true
-	key(KEY_T)
+	key(KEY_I)
 	view.driving=false
 	view.frozen=true
 	box.open_box()
@@ -199,7 +216,7 @@ func shop() -> void:
 	var bait:=take("buy")
 	check(bait.body.get("item")=="worms","Bait purchase")
 	deliver(bait,state({"version":6,"cashCents":3075,"bait":{"worms":10},"equipped":{"rod":"willow","bait":"worms"}}))
-	click("Tackle")
+	click("Fishing")
 	check(has_text("Worms   × 10") and not has_text("Drift surf"),"Tackle only lists owned items")
 	click("Unequip")
 	var equip:=take("equip")
@@ -217,6 +234,47 @@ func shop() -> void:
 	check(locked!=null and locked.disabled,"A rod is required at the rail")
 	key(KEY_ESCAPE)
 	check(not box.visible and view.hud.visible,"Escape returns to street")
+
+func header_check() -> void:
+	# A single doorway can offer both the threshold and the newspaper.
+	var hud:=view.hud
+	var bar:=hud.bar
+	visit(Street.door(home))
+	view.nearby=home
+	view.nearby_door=Vector2i(1,1)
+	view.reading_distance=false
+	hud.timer=0.
+	hud.refresh(1.)
+	await process_frame
+	check(hud.action.text.contains("Enter home") and hud.action.text.contains("paper") and hud.action.get_visible_line_count()>=2,"Doorway and paper fit without clipping")
+	check(bar.inventory_button.is_visible_in_tree() and bar.character_button.is_visible_in_tree(),"Shared street actions on foot")
+	await shot("street-header")
+	key(KEY_TAB)
+	await process_frame
+	check(hud.menu_open and hud.hint.visible,"Tab releases the street cursor and shows shortcuts")
+	await shot("street-commands")
+	bar.inventory_button.pressed.emit()
+	check(not hud.menu_open and box.visible and requests.size()==1,"Header opens the same inventory as I")
+	if not requests:return
+	deliver(requests.pop_front(),{"cashCents":3200,"ownedItems":[{"itemId":"test-tool","quantity":1}]})
+	click("Fishing")
+	reply("view",{"bait":{"worms":12,"shrimp":4},"owned":["willow","braid","gull"]})
+	await shot("inventory-fishing")
+	Layout.restore({"zoom":150,"panels":{"inventory":{"scale":150,"center":[.1,.9]},"header":{"scale":150,"center":[.5,.5]}}})
+	call_group("ui_scale_views","refresh_ui_scale")
+	await process_frame
+	check(Rect2(-1,-1,1602,902).encloses(box.inventory_panel.get_global_rect()),"Inventory remains fully on screen")
+	key(KEY_I)
+	key(KEY_TAB)
+	await process_frame
+	check(not box.visible and hud.menu_open,"I dismisses, Tab reopens cursor")
+	check(Rect2(-1,-1,1602,902).encloses(bar.get_global_rect()) and bar.position.y>300 and bar.toggle.get_global_rect().end.x<=1601,"Repositioned, enlarged header fits")
+	key(KEY_ESCAPE)
+	check(not hud.menu_open and not view.frozen,"Escape returns street control")
+	Layout.restore({})
+	call_group("ui_scale_views","refresh_ui_scale")
+	await process_frame
+	check(bar.position==Vector2.ZERO and bar.scale==Vector2.ONE,"Header reset")
 
 func run() -> void:
 	if not configure_benchmark():return
@@ -240,6 +298,7 @@ func run() -> void:
 	presence=trip.players
 	presence.set_process(false)
 	await process_frame
+	await header_check()
 	route()
 	parked_at_pier()
 	visit(Street.door(fixtures[0]))
@@ -342,7 +401,7 @@ func sell() -> void:
 	key(KEY_E)
 	reply("view",{"basket":basket})
 	check(box.tab=="Shop" and find_button("Sell catch")!=null,"Counter can sell even near water")
-	click("Tackle")
+	click("Fishing")
 	check(find_button("Cast line")!=null,"Tackle can cast even near the shop")
 	key(KEY_ESCAPE)
 
@@ -407,20 +466,22 @@ func interruptions() -> void:
 	visit(Vector2(123,123))
 	presence.last_on_foot=false
 	key(KEY_T)
+	check(not box.visible and not requests,"No separate Tackle shortcut")
+	inventory()
 	var step:=take("presence")
 	key(KEY_ESCAPE)
 	deliver(step,{"players":[]})
 	check(not requests and not box.visible,"Closing during position confirmation cancels opening")
-	key(KEY_T)
+	inventory()
 	var stale:=take("view")
-	check(box.tab=="Tackle","T opens tackle on foot away from a pier")
+	check(box.tab=="Fishing","Inventory opens fishing on foot away from a pier")
 	key(KEY_ESCAPE)
-	key(KEY_T)
+	inventory()
 	reply("view",{"version":11,"cashCents":1358})
 	deliver(stale,state({"version":2,"cashCents":2}))
 	check(box.data.version==11 and trip.game.bootstrap.inventory.cashCents==1358,"Late reply cannot overwrite a newer box or wallet")
 	key(KEY_ESCAPE)
-	key(KEY_T)
+	inventory()
 	reply("view",{"cast":CAST})
 	check(find_button("Reel in")!=null and not box.round_view and box.info.text.contains("previous"),"Interrupted cast offers recovery")
 	click("Reel in")
@@ -465,7 +526,7 @@ func cleanup() -> void:
 	visit(Street.point(CHEST))
 	sightings([CHEST])
 	var mound=box.chests.get(CHEST.id)
-	key(KEY_T)
+	inventory()
 	var pending:=take("view")
 	box.free()
 	await process_frame

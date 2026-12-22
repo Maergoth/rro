@@ -40,7 +40,7 @@ func _bake(root:Node3D) -> void:
 		windows.bake(root,_paint)
 		windows=null
 
-func build(origin:Vector2,places:Array,surface:ShaderMaterial,district:String,inside_id:="",zoning:=".") -> void:
+func build(origin:Vector2,places:Array,surface:ShaderMaterial,district:String,inside_id:="",zoning:=".",roads=null) -> void:
 	set_process(false)
 	_paint=surface
 	_rng.seed=hash([origin,district])
@@ -51,6 +51,7 @@ func build(origin:Vector2,places:Array,surface:ShaderMaterial,district:String,in
 			break
 		if place.kind=="dealer":
 			_paint=surface.duplicate() as ShaderMaterial
+			Surfaces.bind(_paint)
 			_paint.set_shader_parameter("showroom",true)
 			dealer_lot=Lot.new()
 			add_child(dealer_lot)
@@ -62,12 +63,29 @@ func build(origin:Vector2,places:Array,surface:ShaderMaterial,district:String,in
 					Grove.tree(self,origin.x+20.+12.43*s,origin.y+8.95+n*6.97,1.14,district,.604)
 			_bake(self)
 			return
+	var sides:int=roads.sides_at(Vector2i(origin/40.)) if roads else 15
+	# Only the three named piers have a walled-in marina. Open water uses
+	# the surveyed coastline. Keep its bridges open at either end.
+	if roads and zoning=="W" and pier<0:
+		riverbank(origin,district,sides,roads)
+		_bake(self)
+		return
 	var special:=pier>=0 or (zoning in ["W","P","X","Y"] and places.all(func(place):return place.kind=="scenery"))
 	if special:
-		open_space(origin,district,"W" if pier>=0 else zoning,pier)
+		if roads and zoning=="P" and _rng.randi_range(0,5)>0:
+			# Leave room between natural groves for a continuous walking trail.
+			for direction in [Vector2(1,1),Vector2(1,-1),Vector2(-1,1),Vector2(-1,-1)]:
+				green_space(origin+Vector2.ONE*20.+direction*_rng.randf_range(6.1,9.1),district)
+		else:
+			open_space(origin,district,"W" if pier>=0 else zoning,pier)
 	else:
 		var occupied:={}
 		for place in places:
+			# Retain the persisted shell selection but only put a shopfront
+			# on an actual street. No building may obstruct a bend or river.
+			if place.kind=="scenery":
+				if not (sides&(1 if place.facing<0 else 4)):continue
+				if roads and roads.water(Vector2(place.x,place.z)):continue
 			if not inside_id or place.get("id","")!=inside_id:facade(place,district)
 			elif place.has("snapshot"):custom_property(place.merged({"fromInside":true}))
 			occupied[Vector2(place.x,place.z)]=true
@@ -75,10 +93,11 @@ func build(origin:Vector2,places:Array,surface:ShaderMaterial,district:String,in
 		for x in [10.,30.]:
 			for z in [10.,30.]:
 				var plot:=origin+Vector2(x,z)
-				if not occupied.has(plot):
+				if not occupied.has(plot) and (not roads or not roads.water(plot)):
 					green_space(plot+Vector2(3. if x==10. else -3.,2. if z==10. else -2.),district)
 	for side:int in [-1,1]:
 		var p:=origin+Vector2(20.,20.)
+		if not (sides&(1 if side<0 else 4)):continue
 		var z:=p.y+15.45*side
 		_box(p.x,1.98,z,.12,3.96,.12,INK)
 		_box(p.x,.36,z,.27,.72,.27,DARK)
@@ -86,7 +105,7 @@ func build(origin:Vector2,places:Array,surface:ShaderMaterial,district:String,in
 		_box(p.x,3.94,z+side*1.15,.59,.15,.66,INK)
 		_box(p.x,3.84,z+side*1.15,.51,.08,.61,LIGHT)
 		solids.append(Rect2(p.x-.14,z-.14,.28,.28))
-		if special:continue
+		if special or not (sides&(8 if side<0 else 2)):continue
 		# The long side of each corner shop faces a tree-lined avenue.
 		for offset in [-9.,9.]:
 			# Residential facades extend to the sidewalk and have their own landscaping.
@@ -100,8 +119,47 @@ func build(origin:Vector2,places:Array,surface:ShaderMaterial,district:String,in
 			solids.append(Rect2(x-.183,y-.183,.366,.366))
 	_bake(self)
 
-# Alternate blocks use the same two Multimeshes as a regular block. Keep
-# the diagonals open to traffic and the outer 6.5 m clear for crossings.
+func riverbank(origin:Vector2,region:String,sides:int,roads) -> void:
+	var center:=origin+Vector2.ONE*20.
+	for i in 4:
+		var out:Vector2=[Vector2.UP,Vector2.RIGHT,Vector2.DOWN,Vector2.LEFT][i]
+		var tangent:=out.orthogonal()
+		var edge:=center+out*13.84
+		if sides&(1<<i) and roads.water(edge-out*1.9):
+			# Stone coping and two brass rails on the water side of a bridge.
+			var low:=20. if roads.through(edge-tangent*20.) else 13.
+			var high:=20. if roads.through(edge+tangent*20.) else 13.
+			var length:=tangent.abs()*(low+high)
+			edge+=tangent*(high-low)*.5
+			solids.append(Rect2(edge-length*.5-Vector2.ONE*.11,length+Vector2.ONE*.22))
+			_box(edge.x,.104,edge.y,length.x+.22,.21,length.y+.22,STONE)
+			for h in [.58,1.02]:_box(edge.x,h,edge.y,length.x+.08,.07,length.y+.08,"c49550")
+			_box(edge.x,.977,edge.y,length.x+.092,.034,length.y+.092,INK)
+			_box(edge.x,.218,edge.y,length.x+.233,.042,length.y+.233,"b8bda7")
+			var count:=ceili((low+high)/2.)
+			for j in count:
+				var post:=edge+tangent*((j+.5)/count-.5)*(low+high)
+				_box(post.x,.59,post.y,.114,.98,.114,INK)
+				_box(post.x,1.11,post.y,.175,.097,.175,"d7b87b")
+				_box(post.x,.28,post.y,.182,.129,.182,DARK)
+				_box(post.x,.364,post.y,.146,.039,.146,"c49550")
+				if j==(count>>1):
+					# Fluted lantern piers repeat at span seams. The warm
+					# insert reuses the existing emissive street-light batch.
+					_box(post.x,.72,post.y,.38,1.12,.38,STONE)
+					_box(post.x,1.31,post.y,.44,.105,.44,"b8bda7")
+					_box(post.x,1.45,post.y,.29,.17,.29,DARK)
+					_box(post.x,1.77,post.y,.222,.49,.222,LIGHT)
+					_box(post.x,2.04,post.y,.36,.085,.36,INK)
+					_box(post.x,2.113,post.y,.26,.069,.26,"c49550")
+					for sx in [-1.,1.]:
+						for sy in [-1.,1.]:_box(post.x+.113*sx,1.77,post.y+.113*sy,.036,.49,.036,DARK)
+		var tree:Vector2=center+out*9.+tangent*_rng.randf_range(-6.,6.)
+		if not roads.water(tree) and not roads.contains(tree,8.):
+			Grove.tree(self,tree.x,tree.y,_rng.randf_range(.88,1.3),region)
+			solids.append(Rect2(tree-Vector2.ONE*.2,Vector2.ONE*.4))
+
+# Town squares, surveyed bends and the three named marinas share batched art.
 func open_space(origin:Vector2,region:String,zone:String,pier:=-1) -> void:
 	var p:=origin+Vector2(20,20)
 	if zone=="W":
@@ -401,7 +459,8 @@ func custom_property(place:Dictionary) -> void:
 	var interior:=art.get_node_or_null("WindowInterior") as Facade.Contents
 	if interior:interiors.append(interior)
 	var horizontal:=inward if house else side*.96
-	var origin:=Vector3(float(place.x)+door_offset(place)-horizontal*(6.6 if house and not planned else 6.),0.,float(place.z)+side*(Facade.FRONT if planned else 2.67))
+	var door_x:float=Facade.PORCH+Facade.YARD_ORIGIN.x if planned else 6.6 if house else 6.
+	var origin:=Vector3(float(place.x)+door_offset(place)-horizontal*door_x,0.,float(place.z)+side*(Facade.FRONT if planned else 2.67))
 	art.transform=Transform3D(Basis.from_scale(Vector3(horizontal,1.,side)),origin)
 	for i in art.panes.size():
 		var pane:Transform3D=art.transform*art.panes[i]
@@ -417,7 +476,7 @@ func custom_property(place:Dictionary) -> void:
 				var center:=Vector2(frame.origin.x,frame.origin.z)
 				entrances[key]=Transform2D(Vector2(frame.basis.x.x,frame.basis.x.z),normal,center)
 			house_doors[place.id]=entrances
-		var bay:=Vector2(origin.x+inward*(6.+Facade.DRIVE),origin.z-3.*side)
+		var bay:=Vector2(origin.x+inward*(door_x+Facade.DRIVE),origin.z-Facade.BAY_DEPTH*side)
 		if place.mine:
 			for s in [-1,1]:solids.append(Rect2(bay+Vector2(1.46*s-.09,-2.99),Vector2(.18,5.98)))
 			solids.append(Rect2(bay+Vector2(-1.51,-2.94*side-.07),Vector2(3.02,.14)))

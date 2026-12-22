@@ -82,7 +82,7 @@ void fragment(){
 		// keeps its grain aligned with the front edge.
 		if(kind==1 && dining && !top && pos.y<.68){ vec3 old=u; u=v; v=old; }
 		vec2 freq=vec2(2.0,2.0);
-		if(kind==1)freq=vec2(1.12,1.73);
+		if(kind==1)freq=vec2(1.34,1.73);
 		if(kind==2)freq=vec2(2.2,3.9);
 		if(kind==3)freq=vec2(4.8);
 		vec2 uv=vec2(dot(pos,u),dot(pos,v))*freq;

@@ -1,5 +1,5 @@
 extends Control
-## Read-only shift sheet. Live presence owns equipped gear and loans.
+## Shared character sheet. On duty, live presence owns equipment and loans.
 ## The private inventory endpoint supplies reserves only when requested.
 const UI=preload("res://scripts/atlas_ui.gd")
 const Gear=preload("res://scripts/work_gear.gd")
@@ -52,6 +52,7 @@ var identity:Control
 var account_level:int
 var account_xp:int
 var section:="Character"
+var on_duty:=true
 
 func _panel(parent:Control,area:Rect2,tint:Color,radius:int) -> Panel:
 	var panel:=Panel.new()
@@ -62,16 +63,19 @@ func _panel(parent:Control,area:Rect2,tint:Color,radius:int) -> Panel:
 func setup(host) -> void:
 	game=host
 	profile=game.bootstrap.character
+	on_duty=game.latest_snapshot.has("vitals") and game.get("presence_kind")!="guest"
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter=MOUSE_FILTER_STOP
 	z_index=60
 	UI.block(self,Rect2(0,0,1600,900),Color("082a49ad"))
 	card=_panel(self,Rect2(120,50,1360,800),PAPER,41)
-	back=UI.back_button(card,Rect2(36,30,178,55),close,"Back to shift")
-	back.tooltip_text="Close with C or Escape. Service continues while you look."
+	add_to_group("ui_scale_views")
+	resized.connect(refresh_ui_scale)
+	back=UI.back_button(card,Rect2(36,30,178,55),close,"Back to shift" if on_duty else "Back")
+	back.tooltip_text="Close with C or Escape."
 	UI.text(card,Rect2(231,16,371,57),profile.name,34,INK,840,HORIZONTAL_ALIGNMENT_LEFT,true)
 	role_label=UI.text(card,Rect2(232,72,370,29),"",18,SEA,780)
-	for key in ["Character","Profession","Performance"]:
+	for key in (["Character","Profession","Performance"] if on_duty else ["Character","Profession"]):
 		var b:=UI.button(card,Rect2(610+sections.size()*164,30,154,55),key,_section.bind(key),17)
 		sections[key]=b
 		for mode in ["font_color","font_hover_color","font_pressed_color","font_focus_color"]:b.add_theme_color_override(mode,INK)
@@ -115,6 +119,14 @@ func setup(host) -> void:
 	progress.setup(self)
 	_refresh()
 	_section("Character")
+	refresh_ui_scale()
+
+func refresh_ui_scale() -> void:
+	if not is_instance_valid(identity):return
+	var frame:=identity.get_parent_control()
+	var ratio:=minf(preload("res://scripts/video_settings.gd").ui_scale(),minf(size.x/1360.,size.y/800.))
+	frame.scale=Vector2.ONE*ratio
+	frame.position=(size-frame.size*ratio)*.5
 
 func _cash(amount:int) -> void:
 	var whole:=str(floori(absi(amount)/100.))
@@ -145,17 +157,19 @@ func _section(key:String) -> void:
 
 func _stats() -> void:
 	var area:=_panel(card,Rect2(431,121,360,641),INK,29)
-	UI.text(area,Rect2(24,12,309,45),"Condition",24,PAPER,840)
-	for id in ["physical","mental"]:
-		var y:=65+meters.size()*78
-		UI.text(area,Rect2(24,y,187,27),"Physical Health" if id=="physical" else "Mental Health",18,PAPER,760)
-		var total:=UI.text(area,Rect2(185,y,148,27),"",17,PAPER,750,RIGHT)
-		var track:=_panel(area,Rect2(25,y+37,308,14),Color("325976"),7)
-		var fill:=_panel(track,Rect2(0,0,308,14),Color("ff7980") if id=="physical" else Color("32bfea"),7)
-		meters[id]={"fill":fill,"value":total}
-	UI.text(area,Rect2(24,222,204,35),"Walking speed",18,PAPER,720)
-	speed=UI.text(area,Rect2(224,222,109,35),"",20,Color("8df4d5"),790,RIGHT)
-	condition_note=UI.text(area,Rect2(24,263,310,65),"",16,Color("d6f0f1"),600)
+	if on_duty:_condition(area)
+	else:
+		UI.text(area,Rect2(24,12,309,45),"Career",24,PAPER,840)
+		var jobs:Array=profile.get("roleProgress",[])
+		var completed:=0
+		for job_record in jobs:completed+=int(job_record.tasksCompleted)
+		var lines:=[["Active role",Gear.role(profile.activeRoleId)],["Tasks completed",str(completed)],
+			["Reputation",str(profile.reputation)],["Walking speed","%d%%"%roundi(100.+float(profile.get("webEffects",{}).get("speed",0.)))]]
+		for i in lines.size():
+			UI.text(area,Rect2(24,63+i*48,162,43),lines[i][0],16,PAPER,680)
+			UI.text(area,Rect2(182,63+i*48,151,43),lines[i][1],16,Color("8df4d5"),790,RIGHT)
+		var hint:=UI.text(area,Rect2(24,264,310,58),"Open Profession to spend skill points in any job.",16,Color("d6f0f1"),600)
+		hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	UI.block(area,Rect2(23,333,312,1),Color("52728c"))
 	UI.text(area,Rect2(24,346,300,39),"Stats",23,PAPER,810)
 	var i:=0
@@ -167,6 +181,19 @@ func _stats() -> void:
 		UI.text(row,Rect2(11,0,239,40),attr.label,18,PAPER,650)
 		stat_totals[attr.id]=UI.text(row,Rect2(202,0,107,40),"—",21,Color("adf7dc"),820,RIGHT)
 		i+=1
+
+func _condition(area:Panel) -> void:
+	UI.text(area,Rect2(24,12,309,45),"Condition",24,PAPER,840)
+	for id in ["physical","mental"]:
+		var y:=65+meters.size()*78
+		UI.text(area,Rect2(24,y,187,27),"Physical Health" if id=="physical" else "Mental Health",18,PAPER,760)
+		var total:=UI.text(area,Rect2(185,y,148,27),"",17,PAPER,750,RIGHT)
+		var track:=_panel(area,Rect2(25,y+37,308,14),Color("325976"),7)
+		var fill:=_panel(track,Rect2(0,0,308,14),Color("ff7980") if id=="physical" else Color("32bfea"),7)
+		meters[id]={"fill":fill,"value":total}
+	UI.text(area,Rect2(24,222,204,35),"Walking speed",18,PAPER,720)
+	speed=UI.text(area,Rect2(224,222,109,35),"",20,Color("8df4d5"),790,RIGHT)
+	condition_note=UI.text(area,Rect2(24,263,310,65),"",16,Color("d6f0f1"),600)
 
 func _items() -> void:
 	for key in ["Equipped","Inventory"]:
@@ -328,9 +355,10 @@ func _health(vitals:Dictionary) -> void:
 func _refresh() -> void:
 	var state:Dictionary=game.latest_snapshot
 	if progress.visible:progress.refresh(state)
-	_health(state.get("vitals",{}))
+	if on_duty:_health(state.get("vitals",{}))
 	var person:Dictionary={}
-	for p in state.get("presences",[]):
+	if not on_duty:person=profile.get("appearance",{})
+	for p in state.get("presences",[]) if on_duty else []:
 		if p.characterId==profile.id:
 			person=p
 			break
@@ -338,7 +366,8 @@ func _refresh() -> void:
 	if signature==token:return
 	signature=token
 	role_id=str(person.get("roleId",game.current_role_id))
-	job="Guest" if person.get("kind")=="guest" else Gear.role(role_id)
+	if not on_duty:role_id=profile.activeRoleId
+	job=Gear.role(role_id) if on_duty else "Off duty"
 	_role_text()
 	equipped=person.get("equippedItemIds",[]).duplicate()
 	for id in person.get("accessories",profile.get("styleShop",{}).get("equipped",[])):
@@ -368,7 +397,7 @@ func _refresh() -> void:
 	_list()
 
 func _input(event:InputEvent) -> void:
-	if get_viewport().gui_get_focus_owner() is TextEdit:return
+	if not is_visible_in_tree() or get_viewport().gui_get_focus_owner() is TextEdit:return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_C,KEY_ESCAPE]:
 		get_viewport().set_input_as_handled()
 		close()

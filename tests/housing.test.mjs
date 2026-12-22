@@ -102,7 +102,7 @@ test("first move reserves all four corners, rejects stale offers and keeps the l
   assert.equal(housing(db,id).home,null);
   chooseStartingHome(db,id,purchase);
   const state=housing(db,id);
-  assert.equal(state.home.address,streetAddress(lot));
+  assert.equal(state.home.address,streetAddress(lot,regionId));
   assert.equal(state.home.parcel.acres,3.1);
   assert.equal(state.cashCents,50000000-plot.priceCents);
   const cells=parcelLots(lot,"block");
@@ -156,7 +156,7 @@ test("moving the same model to another address reprices the lease and preserves 
   assert.deepEqual(housingSummary(db,id).parcel,first.home.parcel);
   const next=act("rent",move);
   assert.notEqual(first.home.siteId,next.home.siteId);
-  assert.equal(next.home.address,streetAddress(parcel.lot));
+  assert.equal(next.home.address,streetAddress(parcel.lot,regionId));
   assert.equal(next.home.rentCents,offer.rentCents);
   assert.throws(()=>act("buy",{listingId,area,parcel:{...parcel,shape:"single"},expectedCents:-first.home.priceCents}),{status:409});
   const own=act("buy",{listingId,area,parcel,payment:"loan",expectedCents:-offer.terms.downCents,loanTotalCents:offer.terms.totalCents});

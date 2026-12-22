@@ -52,7 +52,7 @@ func fill_with(id:String,details:Dictionary={},now:=0,art=null) -> void:
 				add_child(condiments)
 			var sides_key:="glass-sides/"+",".join(sides)
 			if not art.meshes.has(sides_key):
-				art._start()
+				art._start(true)
 				for i in sides.size():
 					art._ramekin(Vector3(-.081,0.,.055*(i-1)),sides[i].trim_prefix("side-"))
 				art._finish(sides_key)

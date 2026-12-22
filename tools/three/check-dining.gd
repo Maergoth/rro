@@ -126,6 +126,18 @@ func run() -> void:
 		if modal.confirm or not room.visits_blocked:return fail("Cancel didn't return to game menu")
 	await escape()
 	if is_instance_valid(screen.game_menu) or room.visits_blocked:return fail("Esc should resume")
+	for button in [options.bar.inventory_button,options.bar.character_button]:
+		click_at(button.get_global_rect().get_center())
+		await process_frame
+		if not is_instance_valid(options.sheet) or not room.visits_blocked:return fail("Guest header did not open "+button.text)
+		if button==options.bar.inventory_button:
+			while options.sheet.busy:await process_frame
+			if not options.sheet.data.has("catalog"):return fail("Guest fishing inventory unavailable")
+			options.sheet.page("Fishing")
+			await capture("guest-fishing.png")
+		elif options.sheet.on_duty:return fail("Guest received shift controls")
+		await escape()
+		if is_instance_valid(options.sheet) or room.visits_blocked:return fail("Guest input blocked after "+button.text)
 	if was_open and not panel.raised:panel.toggle_book()
 	click_at(options.trigger.get_global_rect().get_center())
 	await process_frame

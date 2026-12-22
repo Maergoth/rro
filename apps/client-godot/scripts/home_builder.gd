@@ -5,6 +5,7 @@ signal closed(latest:Dictionary)
 signal manage_visits
 signal edit_outside
 const UI=preload("res://scripts/atlas_ui.gd")
+const Layout=preload("res://scripts/ui_layout.gd")
 const Catalog=preload("res://scripts/home_catalog.gd")
 const Draft=preload("res://scripts/home_draft.gd")
 const Room=preload("res://scripts/home_room.gd")
@@ -27,6 +28,8 @@ var view:Room
 var catalog:=Catalog.new()
 var stage:=Control.new()
 var hud:=Control.new()
+const Header=preload("res://scripts/play_header.gd")
+var bar:Header
 var nav:={}
 var controls:={}
 var floor_buttons:Array[Button]=[]
@@ -139,6 +142,7 @@ func setup(host,data:Dictionary,editing:bool,preview:=false,joined:Dictionary={}
 		catalog.selected.connect(select)
 	header()
 	footer()
+	add_to_group("ui_scale_views")
 	add_child(interactions)
 	interactions.setup(self)
 	add_child(closet)
@@ -151,7 +155,7 @@ func setup(host,data:Dictionary,editing:bool,preview:=false,joined:Dictionary={}
 		add_child(session)
 		session.setup(self,joined)
 		if not guest:interactions.update_pantry()
-		hud.show()
+		if not looking:hud.show()
 
 func read_local(channel:String) -> void:
 	if building or touring or pending or closet.active:return
@@ -176,40 +180,81 @@ func photo_input(turn:Vector2,walk:Vector2,dt:float) -> void:
 		exit_to_street()
 
 func header() -> void:
-	var head:=UI.block(hud,Rect2(0,0,1600,83),INK)
-	head.mouse_filter=MOUSE_FILTER_STOP
-	nav.back=UI.back_button(hud,Rect2(21,16,122,51),back)
-	UI.text(hud,Rect2(165,6,430,42),draft.state.home.name,29,PAPER,780,HORIZONTAL_ALIGNMENT_LEFT,true)
+	bar=Header.new()
+	add_child(bar)
+	bar.build(draft.state.home.name,"home")
+	nav.back=bar.command("Back",back)
+	bar.row.move_child(nav.back,0)
 	var line:="Tour" if touring else "Renting" if draft.state.home.tenure=="rent" else "Owned"
 	if family:line="With parents"
 	if guest:line="Visiting"
-	nav.room=UI.text(hud,Rect2(166,42,444,31),"%s    ·    %.1f m²    ·    %s"%[line,draft.limit.get_area()*.25*draft.floors.size(),draft.state.home.regionName],16,MIST,630)
-	nav.view=Catalog.button(hud,Rect2(625,17,188,49),"",toggle_view)
-	nav.undo=Catalog.button(hud,Rect2(828,17,89,49),"Undo",history.bind(false))
-	nav.redo=Catalog.button(hud,Rect2(924,17,89,49),"Redo",history.bind(true))
-	nav.undo.tooltip_text="Undo   ·   Ctrl + Z"
-	nav.redo.tooltip_text="Redo   ·   Ctrl + Y"
-	nav.money=UI.text(hud,Rect2(1028,8,299,35),"",22,PAPER,790,HORIZONTAL_ALIGNMENT_RIGHT)
-	nav.balance=UI.text(hud,Rect2(1028,42,299,30),"",16,MINT,690,HORIZONTAL_ALIGNMENT_RIGHT)
-	nav.save=Catalog.button(hud,Rect2(1351,15,226,53),"Save",save,LIME,19)
-	nav.save.tooltip_text="Save this home   ·   Ctrl + S"
-	nav.build=Catalog.button(hud,Rect2(1351,15,226,53),"Build   B",start_build,LIME,19)
+	nav.room=bar.readout("Home","%s    ·    %.1f m²    ·    %s"%[line,draft.limit.get_area()*.25*draft.floors.size(),draft.state.home.regionName])
+	nav.money=bar.readout("Cash","",bar.GOLD)
+	nav.balance=bar.readout("Balance","")
 	if touring:
-		for node in [nav.save,nav.money,nav.balance,nav.redo,nav.undo]:node.hide()
-		UI.text(hud,Rect2(920,18,625,47),"Preview only    ·    Room for %d pieces"%draft.state.home.objectLimit,20,PAPER,700,HORIZONTAL_ALIGNMENT_RIGHT)
+		nav.money.hide()
+		bar.readout("Preview","Preview only    ·    Room for %d pieces"%draft.state.home.objectLimit)
 	elif guest:
 		nav.money.hide()
-		nav.rights=UI.text(hud,Rect2(1028,8,299,35),"",21,PAPER,780,HORIZONTAL_ALIGNMENT_RIGHT)
-	elif owner_id:
-		nav.visitors=Catalog.button(hud,Rect2(478,17,132,49),"Access",show_visitors)
-		if not family and draft.state.home.has("siteId"):
-			nav.outside=Catalog.button(hud,Rect2(464,17,147,49),"Edit outside",open_yard)
-			nav.outside.tooltip_text="Garden and paving" if draft.state.home.tenure=="rent" else "Garden, paving, garage and finishes"
-	if owner_id and not touring:
-		nav.group=Catalog.button(hud,Rect2(625,17,188,49),"Group up   G",group_up)
+		nav.rights=bar.readout("Permission","",bar.GOLD)
+	bar.personal(open_sheet.bind("duty_character"),open_sheet.bind("field_inventory"))
+	if not touring and owner_id:
+		if not guest:
+			nav.visitors=bar.command("Access",show_visitors)
+			if not family and draft.state.home.has("siteId"):
+				nav.outside=bar.command("Edit outside",open_yard)
+				# The exterior studio restores keyboard focus to its launcher.
+				nav.outside.focus_mode=FOCUS_ALL
+				nav.outside.tooltip_text="Garden and paving" if draft.state.home.tenure=="rent" else "Garden, paving, garage and finishes"
+		nav.group=bar.command("Group up",group_up,"G")
+		nav.phone=bar.command("Phone",read_local.bind("phone"),"P")
+	nav.view=bar.command("",toggle_view,"V")
+	nav.undo=bar.command("Undo",history.bind(false))
+	nav.redo=bar.command("Redo",history.bind(true))
+	nav.undo.tooltip_text="Undo   ·   Ctrl + Z"
+	nav.redo.tooltip_text="Redo   ·   Ctrl + Y"
+	nav.save=bar.command("Save",save)
+	nav.build=bar.command("Build",start_build,"B")
+	bar.menu("Home",toggle_menu)
+	bar.resized.connect(fit_header)
+	hud.visibility_changed.connect(fit_header)
+
+func fit_header() -> void:
+	if not nav.has("build") or not is_instance_valid(bar):return
+	bar.visible=looking or hud.visible
+	bar.expanded(hud.visible)
+	bar.toggle.visible=view.eye_view
+	bar.toggle.text="Resume" if hud.visible else "Catalog" if building else "Home"
+	nav.back.visible=hud.visible
+	# The floor, capacity and purchase quote belong to the header. The old
+	# first-person label at the top of the stage was behind the new bar.
+	var prefix:="Floor %d   ·   "%(draft.level+1) if floor_buttons else ""
+	if building:prefix+="%d / %d pieces   ·   "%[draft.placed,draft.state.home.objectLimit]
+	bar.title.text=prefix+draft.state.home.name
+	bar.title.tooltip_text=bar.title.text
+	nav.room.visible=not building and bar.size.x>=1420
+	nav.money.visible=not touring and not guest and bar.size.x>=1180
+	nav.balance.visible=(building and bar.size.x>=1240) or guest or family
+	if nav.has("phone"):nav.phone.visible=not building and game.bootstrap.character.get("phone",false)
+
+func toggle_menu() -> void:
+	if not view.eye_view or pending or is_instance_valid(dialog):return
+	if looking:unlock()
+	else:capture()
+
+func open_sheet(file:String) -> void:
+	if building or touring or pending or closet.active or not session or is_instance_valid(dialog):return
+	var resume:=looking
+	unlock()
+	dialog=bar.panel_for(file)
+	add_child(dialog)
+	dialog.setup(game)
+	dialog.tree_exited.connect(func():
+		dialog=null
+		if resume and is_inside_tree() and not is_queued_for_deletion() and is_visible_in_tree():capture(),CONNECT_ONE_SHOT)
 
 func footer() -> void:
-	tools=UI.block(hud,Rect2(0,824,1600,76),INK)
+	tools=UI.block(hud,Rect2(0,824,1600,76),bar.NAVY)
 	tools.mouse_filter=MOUSE_FILTER_STOP
 	controls.left=Catalog.button(tools,Rect2(20,14,90,48),"Q   Left",turn_button.bind(-1))
 	controls.right=Catalog.button(tools,Rect2(117,14,104,48),"E   Right",turn_button.bind(1))
@@ -228,7 +273,41 @@ func footer() -> void:
 	if touring:
 		for node in [controls.store,controls.cancel]:node.hide()
 	toast=UI.text(self,Rect2(0,0,0,0),"",17,PAPER,720,CENTER)
-	toast.add_theme_stylebox_override("normal",UI.box(Color("082b42ed"),Color.TRANSPARENT,18))
+	toast.add_theme_stylebox_override("normal",UI.box(bar.NAVY,Color.TRANSPARENT,14))
+	tip.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+
+func refresh_ui_scale() -> void:
+	if not is_instance_valid(tools) or not hud.size.x:return
+	# Keep the controls around a wrapping tip. Aiming and floor-plan input
+	# continue to use the original stage dimensions at every zoom.
+	var width:=hud.size.x
+	var height:=hud.size.y
+	var minimum_width:=1300. if building and view.eye_view and piece else 1130. if building else 890.
+	var k:=minf(Layout.bar_scale("home_tools"),width/minimum_width)
+	tools.scale=Vector2.ONE*k
+	tools.size.x=width/k
+	tools.position=Vector2(0,height-tools.size.y*k)
+	Layout.place(tools,"home_tools",hud.size)
+	controls.left.position.x=tools.size.x-490 if view.eye_view else 20.
+	controls.right.position.x=controls.left.position.x+97.
+	controls.store.position.x=tools.size.x-280
+	controls.cancel.position.x=tools.size.x-138
+	tip.position.x=516. if floor_buttons and (building or touring) else 320.
+	var space:=500. if view.eye_view and piece else 290. if building else 20.
+	tip.size.x=maxf(10.,tools.size.x-space-tip.position.x)
+	var top:=maxf(90.,bar.size.y*bar.scale.y+6.)
+	var bottom:=height-tools.size.y*k-4.
+	var fit:=minf(Layout.factor(),(bottom-top)/catalog.size.y)
+	catalog.scale=Vector2.ONE*fit
+	catalog.position=Vector2(width-15.-catalog.size.x*fit,top)
+	Layout.place(catalog,"catalog",hud.size)
+	fit_header()
+	position_tip()
+
+func position_tip() -> void:
+	toast.scale=Vector2.ONE*minf(Layout.factor(),(stage.size.x-20.)/maxf(1.,toast.size.x))
+	toast.position=Vector2((stage.size.x-toast.size.x*toast.scale.x)*.5,867.-toast.size.y*toast.scale.y if looking else maxf(96.,bar.size.y*bar.scale.y+6.))
+	Layout.place(toast,"home_tip",hud.size)
 
 func switch_view(first:bool) -> void:
 	if pending:return
@@ -237,7 +316,7 @@ func switch_view(first:bool) -> void:
 	unlock()
 	offset=Vector2.ZERO
 	hover={}
-	nav.view.text="Floor plan   V" if first else "First person   V"
+	nav.view.text="Floor plan" if first else "First person"
 	controls.focus.visible=first
 	controls.entry.visible=first
 	controls.fit.visible=not first
@@ -510,19 +589,17 @@ func update_controls() -> void:
 		Catalog.skin(b,LIME if index==draft.level else Catalog.PALE)
 	controls.entry.text="Landing" if draft.level else "Front door"
 	controls.entry.tooltip_text=controls.entry.text+"   ·   Home"
-	tip.position.x=516 if show_floors else 320
-	tip.size.x=(1100 if view.eye_view and piece else 1176)-tip.position.x
+	bar.show_personal(not touring and not building and not owner_id.is_empty())
 	nav.build.visible=can_move and not building
 	nav.view.visible=building or touring
+	if nav.has("visitors"):nav.visitors.visible=not building
 	if nav.has("outside"):
-		nav.visitors.visible=not building
 		nav.outside.visible=building
 		nav.outside.disabled=pending
 	if nav.has("group"):nav.group.visible=not building
 	catalog.visible=building and not guest
 	for item in [nav.undo,nav.redo,nav.save,controls.cancel]:item.visible=building
 	controls.store.visible=building and not guest
-	nav.balance.visible=building or guest or family
 	nav.undo.disabled=pending or not draft.undo_stack
 	nav.redo.disabled=pending or not draft.redo_stack
 	nav.save.disabled=pending or (not newer and draft.dirty() and (not access.is_empty() or draft.costs>draft.state.cashCents))
@@ -536,8 +613,6 @@ func update_controls() -> void:
 	if guest:
 		nav.rights.text="House key" if admission=="key" else "One visit"
 		nav.balance.text="Can move furniture" if can_move else "Visit only"
-	controls.left.position.x=1110 if view.eye_view else 20
-	controls.right.position.x=1207 if view.eye_view else 117
 	controls.left.text="−90°" if piece else "Q   Left"
 	controls.right.text="+90°" if piece else "E   Right"
 	for turn in [controls.left,controls.right]:
@@ -563,6 +638,7 @@ func update_controls() -> void:
 	if access:tip.text=access
 	if draft.costs>draft.state.cashCents:tip.text="Over budget by "+UI.money(draft.costs-draft.state.cashCents)+"   ·   Undo to reduce the bill"
 	tip.add_theme_color_override("font_color",RED if access or draft.costs>draft.state.cashCents else MIST)
+	refresh_ui_scale()
 	stage.queue_redraw()
 
 func history(forward:bool) -> void:
@@ -1010,9 +1086,11 @@ func _input(event:InputEvent) -> void:
 			_:return
 	else:
 		match event.keycode:
+			KEY_C:open_sheet("duty_character")
+			KEY_I:open_sheet("field_inventory")
 			KEY_G:group_up()
 			KEY_P:
-				if not looking or building or not session:return
+				if building or not session:return
 				read_local("phone")
 			KEY_F:
 				if looking and not building:click(true)
@@ -1030,10 +1108,7 @@ func _input(event:InputEvent) -> void:
 				if not building:start_build()
 				elif looking:unlock()
 				elif view.eye_view:capture()
-			KEY_TAB:
-				if not view.eye_view:return
-				if looking:unlock()
-				else:capture()
+			KEY_TAB:toggle_menu()
 			_:return
 	window_view.set_input_as_handled()
 
@@ -1117,7 +1192,7 @@ func _process(dt:float) -> void:
 		toast.text=message
 		toast.size=Vector2(minf(1130,toast.get_theme_font("font").get_string_size(message,HORIZONTAL_ALIGNMENT_LEFT,-1,17).x+46),42)
 	if toast.get_theme_color("font_color")!=color:toast.add_theme_color_override("font_color",color)
-	toast.position=Vector2((stage.size.x-toast.size.x)*.5,825 if looking else 96)
+	position_tip()
 
 func pixel(p:Vector2) -> Vector2:
 	return view.grid_to_screen(p,.025)
@@ -1184,14 +1259,6 @@ func draw_stage() -> void:
 		stage.draw_circle(p,6,Color("132532ab"),true,-1,true)
 		stage.draw_circle(p,3,tone,true,-1,true)
 		stage.draw_arc(p,11,0,TAU,36,tone,1.7,true)
-		var text:="%d / %d pieces    ·    %s due    ·    Ctrl + S to save"%[draft.placed,draft.state.home.objectLimit,UI.money(draft.costs)]
-		if not building:text=draft.state.home.name
-		if touring:text="%s    ·    Preview only"%draft.state.home.name
-		if guest:text=draft.state.home.name+("    ·    Ctrl + S to save moves" if building else "    ·    Visiting")
-		if floor_buttons:text="Floor %d    ·    "%(draft.level+1)+text
-		var card_width:=label_face.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,17).x+34
-		stage.draw_style_box(UI.box(Color("082b42dc"),Color.TRANSPARENT,18),Rect2(21,21,card_width,47))
-		stage.draw_string(label_face,Vector2(38,50),text,HORIZONTAL_ALIGNMENT_LEFT,-1,17,PAPER)
 		return
 	var dims:=draft.limit.size
 	var kind:=brush

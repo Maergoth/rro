@@ -95,7 +95,29 @@ static func _carpet(art,id:String,w:float,d:float,reverse:bool) -> void:
 	var circular:=id.ends_with("-round")
 	var half:=Vector2(w,d if circular else d-.1)*.5
 	if circular:
-		art._part("disk",Vector3(0,.004,0),Vector3(half.x,.003,half.y),ground)
+		# A twenty-sided base cut through the outer stitched border.
+		# The rolled binding now follows the full circumference at floor level.
+		var surf:SurfaceTool=art.surface
+		var first:=Vector3.RIGHT*half.x
+		var path:=[Vector2(.994,.001),Vector2(1.,.004),Vector2(.998,.007),Vector2(.989,.009),Vector2(.981,.007)]
+		for i in 96:
+			var angle:=(i+1)*TAU/96.
+			var last:=Vector3(half.x*cos(angle),0.,half.y*sin(angle))
+			for j in 4:
+				var low:Vector2=path[j]
+				var high:Vector2=path[j+1]
+				surf.set_color(Color(thread if j==1 and i%2==0 else trim))
+				var n:Vector3=((first+last).normalized()*(high.y-low.y)+Vector3.UP*(low.x-high.x)*half.x).normalized()
+				surf.set_normal(n)
+				var a:=first*low.x+Vector3.UP*low.y
+				var b:=last*low.x+Vector3.UP*low.y
+				var c:=last*high.x+Vector3.UP*high.y
+				var e:=first*high.x+Vector3.UP*high.y
+				for p in [a,b,c,a,c,e]:surf.add_vertex(p)
+			surf.set_color(Color(ground))
+			surf.set_normal(Vector3.UP)
+			for p in [first*.981,last*.981,Vector3.ZERO]:surf.add_vertex(p+Vector3.UP*.007)
+			first=last
 	else:
 		art._box(Vector3(0,.004,0),Vector3(w,.006,d-.1),ground)
 	var q:=Weave.new(art.surface,half)
@@ -271,6 +293,12 @@ static func _carpet(art,id:String,w:float,d:float,reverse:bool) -> void:
 					var x:=.867-i*.095
 					q.block(4,trim if i%2 else accent,Vector2(0,.333+i*.095),Vector2(x,.032))
 					q.block(5,thread,Vector2(x*.445,.333+i*.095),Vector2(.133,.032))
+				# Short wind-blown trails and snow glints in the open sky.
+				for i in 7:
+					var p:=Vector2(-.778+.047*i,-.542-.104*sin(i*.413))
+					q.link(5,trim,p,p+Vector2(.029,-.016),.009)
+				for p in [Vector2(-.34,-.68),Vector2(.76,-.628),Vector2(-.59,-.766)]:
+					q.star(5,thread,p,Vector2(.031,.055),4,.31)
 		"solstice-round":
 			if reverse:
 				q.arc(3,accent,Vector2.ZERO,Vector2.ONE*.623,.968,0.,TAU,48)

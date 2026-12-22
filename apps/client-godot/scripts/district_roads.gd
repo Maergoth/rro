@@ -1,28 +1,78 @@
 extends RefCounted
-## Condensed district features from the same vector tiles as the regional map.
-## Existing curb addresses always win over decorative blocks.
+## One source of truth for the satnav, road paint, parked cars and traffic.
+## Coordinates remain tied to existing deeds. The graph is sparse, even at
+## the edge of town, and only the current district is decompressed.
 const GRID=preload("res://scripts/district_grid.gd")
 const BLOCK:=40.
 const KINDS:=".XYWPA"
+const N:=1
+const E:=2
+const S:=4
+const W:=8
+const SE:=16
+const SW:=32
+const DRY:=64
+const RADIUS:=4.8
+const SAMPLES:int=GRID.SAMPLES
+const EXTENT:=Vector2i(75,56)
+
 var cells:=Vector2i.ZERO
 var rows:Array=[]
+var labels:Array=[]
 var protected:={}
+var access:={}
 var mask:ImageTexture
+var terrain:ImageTexture
+var chart:ImageTexture
+var land_use:PackedByteArray
 var zones:=PackedByteArray()
+var banks:=PackedByteArray()
+var base:=PackedByteArray()
+var links:=PackedByteArray()
+var arms:=PackedByteArray()
+var junctions:=PackedByteArray()
+var straight:=PackedByteArray()
+var turns:=PackedByteArray()
+var captions:Array=[]
+var revision:=0
 var graph:AStar2D
 var stride:=0
 
-func setup(region:String,extent:Vector2,places:Array) -> void:
-	prepare(region,extent,places)
+func setup(region:String,extent:Vector2,places:Array,trip:Dictionary={}) -> void:
+	prepare(region,extent,places,trip)
 	install()
 
-# Resolve the whole CPU mask on a detached road map. The caller attaches
-# the texture once, on the same thread as the street shader.
-func prepare(region:String,extent:Vector2,places:Array) -> void:
-	rows=GRID.REGIONS.get(region,[])
+func prepare(region:String,extent:Vector2,places:Array,trip:Dictionary={}) -> void:
 	cells=Vector2i((extent/BLOCK).round())
 	stride=cells.x+1
+	rows=[]
+	labels=[]
+	base.clear()
+	banks.clear()
+	land_use.clear()
+	if cells==EXTENT and GRID.EDGES.has(region):
+		rows=GRID.REGIONS[region]
+		var data:=Marshalls.base64_to_raw(GRID.LABELS[region]).decompress_dynamic(512*1024,FileAccess.COMPRESSION_DEFLATE)
+		labels=JSON.parse_string(data.get_string_from_utf8())
+		base=Marshalls.base64_to_raw(GRID.EDGES[region]).decompress(stride*(cells.y+1),FileAccess.COMPRESSION_DEFLATE)
+		banks=Marshalls.base64_to_raw(GRID.BANKS[region]).decompress(cells.x*cells.y*SAMPLES*SAMPLES,FileAccess.COMPRESSION_DEFLATE)
+		land_use=Marshalls.base64_to_raw(GRID.LAND_USE[region]).decompress(3*banks.size(),FileAccess.COMPRESSION_DEFLATE)
+	# A stored street stop from the earlier map remains driveable. Preserve
+	# that one curb and the short connection back to the main network.
+	access.clear()
+	if base:
+		for item:Dictionary in [trip.get("parking",{}),trip.get("resume",{}),trip.get("origin",{})]:
+			if not item.has("x") or item.get("kind","") not in ["street","start",""]:continue
+			var p:=Vector2(item.x,item.z)
+			var anchor:=(p/BLOCK).round()
+			var d:=(anchor*BLOCK-p).abs()
+			if item.get("kind")=="start" or d.y<=d.x:
+				access[Vector2i(clampi(floori(p.x/BLOCK),0,cells.x-1),clampi(int(anchor.y),0,cells.y))]=1
+			else:
+				access[Vector2i(clampi(int(anchor.x),0,cells.x),clampi(floori(p.y/BLOCK),0,cells.y-1))]=2
 	mask=null
+	terrain=null
+	chart=null
 	resolve_cells(places)
 
 func refresh(places:Array) -> bool:
@@ -30,87 +80,309 @@ func refresh(places:Array) -> bool:
 	install()
 	return true
 
+func install() -> void:
+	if cells.x<=0 or cells.y<=0:return
+	var image:=Image.create_from_data(cells.x,cells.y,false,Image.FORMAT_RGBA8,zones)
+	if mask:mask.update(image)
+	else:mask=ImageTexture.create_from_image(image)
+	if not terrain:
+		var field:=Image.create_from_data(cells.x*SAMPLES,cells.y*SAMPLES,false,Image.FORMAT_R8,banks) if banks else Image.create(1,1,false,Image.FORMAT_R8)
+		terrain=ImageTexture.create_from_image(field)
+	if land_use:
+		chart=ImageTexture.create_from_image(Image.create_from_data(cells.x*SAMPLES,cells.y*SAMPLES,false,Image.FORMAT_RGB8,land_use))
+		land_use.clear()
+
 func resolve_cells(places:Array) -> bool:
 	var lots:={}
 	for place in places:
-		lots[Vector2i((Vector2(place.x,place.z)/BLOCK).floor())]=place.get("kind")=="fishing"
+		var k:=Vector2i((Vector2(place.x,place.z)/BLOCK).floor())
+		if k.x<0 or k.y<0 or k.x>=cells.x or k.y>=cells.y:continue
+		var front:=1 if place.get("facing",-1)<0 else 2
+		if place.get("kind")=="fishing":front|=4
+		lots[k]=int(lots.get(k,0))|front
 	if mask and lots==protected:return false
 	protected=lots
 	graph=null
 	if cells.x<=0 or cells.y<=0:return false
-	zones.resize(cells.x*cells.y)
+	links=base.duplicate()
+	var count:=stride*(cells.y+1)
+	if not links:
+		# Small standalone training lots have no regional survey.
+		links.resize(count)
+		for y in cells.y+1:
+			for x in cells.x+1:
+				var i:=y*stride+x
+				links[i]|=(1 if x<cells.x else 0)|(2 if y<cells.y else 0)
+				var k:=Vector2i(x,y)
+				if protected.has(k) or y>=rows.size() or x>=rows[y].length():continue
+				match rows[y][x]:
+					"X":links[i]|=4
+					"Y":links[i+1]|=8
+	else:
+		for k:Vector2i in protected:
+			if protected[k]&1:_frontage(k,1)
+			if protected[k]&2:_frontage(k+Vector2i.DOWN,1)
+		for k:Vector2i in access:_frontage(k,access[k])
+		_resolve_frontages()
+	var degree:=PackedByteArray()
+	degree.resize(count)
+	for i in count:
+		var edge:=links[i]
+		if edge&1:
+			degree[i]+=1
+			degree[i+1]+=1
+		if edge&2:
+			degree[i]+=1
+			degree[i+stride]+=1
+		if edge&4:
+			degree[i]+=1
+			degree[i+stride+1]+=1
+		if edge&8:
+			degree[i]+=1
+			degree[i+stride-1]+=1
+	zones.resize(cells.x*cells.y*4)
+	straight.resize(count)
+	turns.resize(count)
+	for i in count:
+		straight[i]=0
+		turns[i]=0
+		if degree[i]!=2:continue
+		if (links[i]&1 and i%stride and links[i-1]&1) or (i>=stride and links[i]&2 and links[i-stride]&2):
+			straight[i]=1
+		elif i%stride<cells.x and i<cells.y*stride:
+			var row:=E if links[i]&1 else W if i%stride and links[i-1]&1 else 0
+			var col:=S if links[i]&2 else N if i>=stride and links[i-stride]&2 else 0
+			if row and col:turns[i]=row|col
+	arms.resize(cells.x*cells.y)
+	junctions.resize(arms.size())
 	for y in cells.y:
 		for x in cells.x:
-			zones[y*cells.x+x]=maxi(0,KINDS.find(at(Vector2i(x,y))))
+			var j:=y*cells.x+x
+			var i:=y*stride+x
+			var a:=links[i]
+			var b:=links[i+1]
+			var c:=links[i+stride]
+			var sides:=(a&1)|(b&2)|((c&1)<<2)|((a&2)<<2)
+			if a&4:sides|=SE
+			elif b&8:sides|=SW
+			var major:=((a&16)>>4)|((b&32)>>4)|((c&16)>>2)|((a&32)>>2)
+			if a&64:major|=SE
+			if b&128:major|=SW
+			var k:=Vector2i(x,y)
+			var zone:=_classify(k,sides)
+			if protected.has(k):major|=DRY
+			var corners:=0
+			for t in 4:
+				var n:=i+(1 if t==1 or t==2 else 0)+(stride if t>=2 else 0)
+				var d:=degree[n]
+				if d and not straight[n]:corners|=1<<t
+				if d>=3:corners|=16<<t
+			arms[j]=sides
+			junctions[j]=corners
+			zones[4*j]=KINDS.find(zone)|(turns[i]<<3)
+			zones[4*j+1]=sides
+			zones[4*j+2]=major
+			zones[4*j+3]=corners
+	captions.clear()
+	for label:Array in labels:
+		for id in label[7]:
+			var n:=absi(int(id))-1
+			var x:=(n%stride)*BLOCK
+			var y:=floorf(float(n)/stride)*BLOCK
+			if id>0:captions.append([x+20.,y,0.,label[3],label[4]])
+			else:captions.append([x,y+20.,-PI*.5,label[3],label[4]])
+	revision+=1
 	return true
 
-func install() -> void:
-	if cells.x<=0 or cells.y<=0:return
-	var image:=Image.create_from_data(cells.x,cells.y,false,Image.FORMAT_R8,zones)
-	if mask:mask.update(image)
-	else:mask=ImageTexture.create_from_image(image)
+# An old door or saved stop can require a new curb next to a surveyed
+# bend. Route the bend around that block, sharing the new curb. Check only
+# the remaining bends if an adjoining approach needs the same treatment.
+func _resolve_frontages() -> void:
+	var bends:=PackedInt32Array()
+	for i in links.size():
+		if links[i]&4:bends.append(i)
+		if links[i]&8:bends.append(-i)
+	var changed:=true
+	while changed:
+		changed=false
+		for id in bends:
+			var a:=absi(id)
+			var right:=id>=0
+			if not links[a]&(4 if right else 8):continue
+			var i:=a if right else a-1
+			var top:=i+1 if right else i
+			var bottom:=i if right else i+1
+			var above:=bool((links[i]&1) or (links[top]&2))
+			if not above and not (links[i+stride]&1 or links[bottom]&2):continue
+			links[a]&=~68 if right else ~136
+			links[i if above else i+stride]|=1
+			links[top if above else bottom]|=2
+			changed=true
+
+func _attached(i:int) -> bool:
+	if links[i]:return true
+	var west:=i%stride>0
+	if west and links[i-1]&1:return true
+	if i<stride:return false
+	return bool(links[i-stride]&2) or (west and bool(links[i-stride-1]&4)) or (i%stride<cells.x and bool(links[i-stride+1]&8))
+
+func _frontage(k:Vector2i,flag:int) -> void:
+	var i:=k.y*stride+k.x
+	if links[i]&flag:return
+	var other:=i+(1 if flag==1 else stride)
+	if not _attached(i) and not _attached(other):
+		# A legacy site can be inland from a street. Find the nearest
+		# connected node before adding its approach, without touching A*.
+		var nearest:=Vector2i.ZERO
+		var best:=INF
+		for r in maxi(cells.x,cells.y)+1:
+			if r*r>best:break
+			for y in range(maxi(0,k.y-r),mini(cells.y,k.y+r)+1):
+				for x in range(maxi(0,k.x-r),mini(cells.x,k.x+r)+1):
+					if maxi(absi(x-k.x),absi(y-k.y))!=r or not _attached(y*stride+x):continue
+					var d:int=(x-k.x)*(x-k.x)+(y-k.y)*(y-k.y)
+					if d<best:
+						best=d
+						nearest=Vector2i(x,y)
+		for x in range(mini(k.x,nearest.x),maxi(k.x,nearest.x)):links[nearest.y*stride+x]|=1
+		for y in range(mini(k.y,nearest.y),maxi(k.y,nearest.y)):links[y*stride+k.x]|=2
+	links[i]|=flag
+
+func _classify(k:Vector2i,sides:int) -> String:
+	if protected.has(k):return "W" if protected[k]&4 else "."
+	if sides&SE:return "X"
+	if sides&SW:return "Y"
+	if k.y<rows.size() and k.x<rows[k.y].length():return rows[k.y][k.x]
+	return "."
 
 func at(k:Vector2i) -> String:
-	if protected.get(k,false):return "W"
-	if k.x<0 or k.y<0 or k.x>=cells.x or k.y>=cells.y or k.y>=rows.size() or k.x>=rows[k.y].length():return "."
-	var code:String=rows[k.y][k.x]
-	if code!="A" and protected.has(k):return "."
-	return code
+	if k.x<0 or k.y<0 or k.x>=cells.x or k.y>=cells.y:return "."
+	return KINDS[zones[(k.x+k.y*cells.x)*4]&7]
+
+func sides_at(k:Vector2i) -> int:
+	if k.x<0 or k.y<0 or k.x>=cells.x or k.y>=cells.y:return 0
+	return arms[k.x+k.y*cells.x]
+
+func through(point:Vector2) -> bool:
+	var k:=Vector2i((point/BLOCK).round())
+	return straight[k.x+k.y*stride]==1
 
 func diagonal(p:Vector2) -> bool:
 	var k:=Vector2i((p/BLOCK).floor())
 	var local:=p-Vector2(k)*BLOCK
-	match at(k):
-		"X":return absf(local.x-local.y)<5.657
-		"Y":return absf(local.x+local.y-BLOCK)<5.657
+	var sides:=sides_at(k)
+	return (sides&SE and absf(local.x-local.y)<5.657) or (sides&SW and absf(local.x+local.y-BLOCK)<5.657)
+
+# Test straight sections, then the circular caps where roads end or turn.
+# Sampling the same arms as the shader keeps the gaps between streets solid.
+func contains(p:Vector2,r:float) -> bool:
+	var x:=clampi(floori(p.x/BLOCK),0,cells.x-1)
+	var y:=clampi(floori(p.y/BLOCK),0,cells.y-1)
+	var j:=y*cells.x+x
+	var a:=arms[j]
+	var u:=p.x-x*BLOCK
+	var v:=p.y-y*BLOCK
+	if minf(u,40.-u)<RADIUS and minf(v,40.-v)<RADIUS:
+		var i:=y*stride+x+(1 if u>20. else 0)+(stride if v>20. else 0)
+		var turn:=turns[i]
+		if turn:
+			var relative:=Vector2(u if u<20. else u-40.,v if v<20. else v-40.)
+			var center:=Vector2(RADIUS if turn&E else -RADIUS,RADIUS if turn&S else -RADIUS)
+			# Widen the outside of the curve for a vehicle's front overhang.
+			var edge:=absf(relative.distance_to(center)-RADIUS)
+			return minf(edge,maxf(2.5,relative.length()-1.1))<=r
+	if (a&N and absf(v)<=r) or (a&S and absf(v-BLOCK)<=r) or (a&W and absf(u)<=r) or (a&E and absf(u-BLOCK)<=r):return true
+	if (a&SE and absf(u-v)<=r*1.414214) or (a&SW and absf(u+v-BLOCK)<=r*1.414214):return true
+	var corner:=1 if u<20. and v<20. else 2 if v<20. else 8 if u<20. else 4
+	return bool(junctions[j]&corner) and Vector2(minf(u,40.-u),minf(v,40.-v)).length_squared()<=(r+1.1)*(r+1.1)
+
+func water(p:Vector2) -> bool:
+	if not banks:return false
+	var k:=Vector2i((p/BLOCK).floor())
+	if protected.has(k):return false
+	var n:=Vector2i((p*(SAMPLES/BLOCK)).floor()).clamp(Vector2i.ZERO,cells*SAMPLES-Vector2i.ONE)
+	return banks[n.x+n.y*cells.x*SAMPLES]==255 and not contains(p,6.36)
+
+func shore(p:Vector2) -> bool:
+	if not banks or protected.has(Vector2i((p/BLOCK).floor())):return false
+	var scale:=SAMPLES/BLOCK
+	var at:=p*scale
+	var tile:=Vector2i(at.floor())
+	var size:=cells*SAMPLES
+	for i in range(maxi(0,tile.x-1),mini(size.x,tile.x+2)):
+		for j in range(maxi(0,tile.y-1),mini(size.y,tile.y+2)):
+			if Vector2i(i,j)==tile or banks[i+j*size.x]!=255:continue
+			var delta:=((at-Vector2(i+.5,j+.5)).abs()-Vector2.ONE*.5).max(Vector2.ZERO)
+			if delta.length()<=1.95*scale:return true
 	return false
 
 func _build() -> void:
 	graph=AStar2D.new()
-	graph.reserve_space(stride*(cells.y+1)+2)
-	# Reuse the protected cells already resolved for the ground shader.
-	# Adjacent junctions share two quadrants, including at the outer edge.
-	var arterial:=KINDS.find("A")
-	var water:=KINDS.find("W")
-	var falling:=KINDS.find("X")
-	var rising:=KINDS.find("Y")
-	for y in cells.y+1:
-		var nw:=0
-		var sw:=0
-		for x in cells.x+1:
-			var i:=y*stride+x
-			var offset:=y*cells.x+x
-			var ne:=zones[offset-cells.x] if x<cells.x and y>0 else 0
-			var se:=zones[offset] if x<cells.x and y<cells.y else 0
-			var cost:=1.17
-			if se==arterial or sw==arterial or ne==arterial or nw==arterial:cost=1.
-			elif se==water or sw==water or ne==water or nw==water:cost=1.38
-			graph.add_point(i,Vector2(x,y)*BLOCK,cost)
-			if x:graph.connect_points(i,i-1)
-			if y:graph.connect_points(i,i-stride)
-			if nw==falling:graph.connect_points(i,i-stride-1)
-			elif nw==rising:graph.connect_points(i-1,i-stride)
-			nw=ne
-			sw=se
+	graph.reserve_space(links.size()+2)
+	for i in links.size():
+		if _attached(i):graph.add_point(i,Vector2(i%stride,floori(float(i)/stride))*BLOCK,1. if links[i]&240 else 1.13)
+	for i in links.size():
+		var arms_here:=links[i]
+		if arms_here&1:graph.connect_points(i,i+1)
+		if arms_here&2:graph.connect_points(i,i+stride)
+		if arms_here&4:graph.connect_points(i,i+stride+1)
+		if arms_here&8:graph.connect_points(i,i+stride-1)
 
-# Insert the exact entrance on its road segment, including a car changing
-# destination partway along a diagonal. Never round through a building.
-func _project(p:Vector2) -> Array:
+# Insert the exact stop on its segment. For a dropped pin far from a street,
+# search only as many rings as needed. Parking avoids junctions and bends.
+func _project(p:Vector2,curb:=false) -> Array:
 	var k:=Vector2i((p/BLOCK).floor()).clamp(Vector2i.ZERO,cells-Vector2i.ONE)
-	var i:=k.y*stride+k.x
-	var edges:=[[i,i+1],[i,i+stride],[i+1,i+1+stride],[i+stride,i+stride+1]]
-	match at(k):
-		"X":edges.append([i,i+stride+1])
-		"Y":edges.append([i+1,i+stride])
 	var distance:=INF
 	var best:Array=[]
-	for pair in edges:
-		var pos:=Geometry2D.get_closest_point_to_segment(p,graph.get_point_position(pair[0]),graph.get_point_position(pair[1]))
-		var score:=pos.distance_squared_to(p)
-		if score<distance:
-			distance=score
-			best=[pos,pair]
+	for r in maxi(cells.x,cells.y)+1:
+		if r*r*BLOCK*BLOCK>distance:break
+		for x in range(maxi(0,k.x-r),mini(cells.x-1,k.x+r)+1):
+			for y in range(maxi(0,k.y-r),mini(cells.y-1,k.y+r)+1):
+				if maxi(absi(x-k.x),absi(y-k.y))!=r:continue
+				var j:int=y*cells.x+x
+				var i:int=y*stride+x
+				var sides:=arms[j]
+				var start:=Vector2(x,y)*BLOCK
+				for flag in [N,S,W,E,SE,SW]:
+					if not sides&flag or (curb and flag>=SE):continue
+					var a:=start+Vector2(0.,BLOCK if flag==S else 0.)
+					var dir:=Vector2.RIGHT
+					var left:int=i+(stride if flag==S else 0)
+					var right:int=left+1
+					match flag:
+						W,E:
+							if flag==E:
+								a.x+=BLOCK
+								left+=1
+							right=left+stride
+							dir=Vector2.DOWN
+						SE:
+							dir=Vector2.ONE
+							right+=stride
+						SW:
+							a.x+=BLOCK
+							dir=Vector2(-1.,1.)
+							left+=1
+							right=i+stride
+					var pos:=Geometry2D.get_closest_point_to_segment(p,a+dir*(8. if curb else 0.),a+dir*(32. if curb else BLOCK))
+					var score:=pos.distance_squared_to(p)
+					if score<distance:
+						distance=score
+						best=[pos,[left,right]]
 	return best
+
+func curb_point(p:Vector2) -> Vector2:
+	return _project(p,true)[0]
+
+func street_name(p:Vector2) -> String:
+	var best:=55.
+	var road:=""
+	for tag in captions:
+		var d:=(p-Vector2(tag[0],tag[1])).rotated(-float(tag[2])).abs()
+		if d.y>5. or d.x>=best:continue
+		best=d.x
+		road=tag[4]
+	return "Route "+road if road.is_valid_int() else road
 
 func path(start:Vector2,end:Vector2) -> PackedVector2Array:
 	if cells.x<=0 or cells.y<=0:return PackedVector2Array([start,end])

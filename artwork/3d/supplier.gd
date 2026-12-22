@@ -603,6 +603,7 @@ func _process(dt: float) -> void:
 		for part in model.get_children():
 			match str(part.name):
 				"lid":part.rotation.x=-.98*v
+				"drop":part.rotation.x=1.48*v
 				"door":part.rotation.y=-1.14*v
 				"gate":part.rotation.z=1.42*v
 				"rotor":part.rotation.z=clock*(-.59 if chosen.motion=="tick" else 3.2)

@@ -2,6 +2,7 @@ extends Control
 ## North-up street guide and destination picker. Only real addresses with
 ## access are selectable. Passing a restaurant does not start its simulation.
 const UI=preload("res://scripts/atlas_ui.gd")
+const Layout=preload("res://scripts/ui_layout.gd")
 const Route=preload("res://scripts/commute_route.gd")
 const CITIES=preload("res://scripts/neighborhood.gd").CITIES
 const INK:=Color("0b293cf2")
@@ -22,6 +23,7 @@ var speed_panel:Panel
 var bike_icon:Control
 var car_icon:Control
 var action:Label
+var last_prompt:=""
 var cursor:Control
 var compass:Control
 var hint:Label
@@ -37,7 +39,11 @@ var font:=UI.font(800)
 var origin:=Vector2(444.,332.)
 var map_center:=Vector2.ZERO
 var factor:=1.
-var map_command:Label
+var map_command:Button
+var phone_command:Button
+const Header=preload("res://scripts/play_header.gd")
+var bar:Header
+var menu_open:=false
 var chart:Control
 var stop_list:VBoxContainer
 var stop_signature:=""
@@ -58,6 +64,7 @@ var font_label:=UI.font(700)
 var cached_route:=PackedVector2Array()
 var cached_stop:Dictionary={}
 var cached_start:=Vector2.INF
+var cached_revision:=-1
 var label_panel:=UI.box(INK,Color("81a8b6"),8,1)
 var highlight_panel:=UI.box(MINT,INK,8,2)
 
@@ -77,18 +84,27 @@ func setup(host,data:Dictionary) -> void:
 	card=Control.new()
 	card.mouse_filter=MOUSE_FILTER_IGNORE
 	UI.place(self,card,Rect2(0,0,1600,900))
-	var nameplate:=panel(card,Rect2(30,28,418,84),INK)
+	bar=Header.new()
+	add_child(bar)
+	bar.build(region,"car" if view.car else "player")
+	car_icon=bar.glyph
 	bike_icon=Control.new()
 	bike_icon.mouse_filter=MOUSE_FILTER_IGNORE
-	UI.place(nameplate,bike_icon,Rect2(0,0,75,84))
+	bike_icon.custom_minimum_size=Vector2(30,26)
+	bike_icon.size_flags_vertical=SIZE_SHRINK_CENTER
+	bar.row.add_child(bike_icon)
+	bar.row.move_child(bike_icon,0)
 	bike_icon.draw.connect(bicycle_icon.bind(bike_icon))
-	car_icon=UI.mark(nameplate,"car" if view.car else "player",19,22,38,MINT)
-	header=UI.text(nameplate,Rect2(75,7,324,40),"",24,PAPER,790,HORIZONTAL_ALIGNMENT_LEFT,true)
-	caption=UI.text(nameplate,Rect2(76,43,327,30),"",17,MINT,690)
-	var commands:=panel(card,Rect2(1240,30,330,54),INK,27)
-	map_command=UI.text(commands,Rect2(13,1,118,51),"M   Map",18,MINT,750,CENTER)
-	UI.block(commands,Rect2(131,14,1,25),ROAD)
-	look_command=UI.text(commands,Rect2(133,1,181,51),"",18,PAPER,710,CENTER)
+	header=bar.title
+	caption=bar.readout("Location","")
+	caption.size_flags_horizontal=SIZE_EXPAND_FILL
+	caption.clip_text=true
+	caption.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	look_command=bar.readout("Controls","",bar.GOLD)
+	bar.personal(open_character,open_inventory)
+	map_command=bar.command("Map",show_map,"M")
+	phone_command=bar.command("Phone",open_phone,"P")
+	bar.menu("Street",toggle_menu)
 	var beacon:=panel(card,Rect2(30,635,236,235),INK,24)
 	radar=Control.new()
 	radar.mouse_filter=MOUSE_FILTER_IGNORE
@@ -97,20 +113,26 @@ func setup(host,data:Dictionary) -> void:
 	radar.draw.connect(sketch.bind(radar,false))
 	speed_panel=panel(card,Rect2(1416,801,154,68),INK,30)
 	speed=UI.text(speed_panel,Rect2(0,0,154,66),"",23,PAPER,830,CENTER)
-	action=UI.text(card,Rect2(543,742,514,54),"",21,LIME,785,CENTER)
-	action.add_theme_stylebox_override("normal",UI.box(INK,Color.TRANSPARENT,27))
+	action=UI.text(card,Rect2(392,783,816,58),"",19,bar.GOLD,760,CENTER)
+	action.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	action.add_theme_stylebox_override("normal",UI.box(bar.NAVY,Color.TRANSPARENT,14))
 	compass=Control.new()
-	UI.place(action,compass,Rect2(55,13,28,28))
+	UI.place(action,compass,Rect2(285,15,28,28))
 	compass.mouse_filter=MOUSE_FILTER_IGNORE
 	compass.draw.connect(vehicle_arrow)
-	hint=UI.text(panel(card,Rect2(477,813,646,53),INK,26),Rect2(0,0,646,52),"",17,PAPER,700,CENTER)
+	hint=UI.text(bar,Rect2(),"",16,bar.PAPER,700,CENTER)
+	hint.custom_minimum_size.y=38
+	hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	hint.add_theme_stylebox_override("normal",UI.box(Color("0d2e40fa"),Color.TRANSPARENT,0))
 	cursor=panel(card,Rect2(795,445,10,10),PAPER,5)
 	cursor.add_theme_stylebox_override("panel",UI.box(PAPER,INK,5,2))
 	resized.connect(layout)
+	add_to_group("ui_scale_views")
 	layout()
 	refresh(0.)
 
 func bicycle_icon(plate:Control) -> void:
+	plate.draw_set_transform(Vector2(-12,-17),0.,Vector2(.71,.71))
 	for x in [26,50]:
 		plate.draw_circle(Vector2(x,48),8.,MINT,false,2.7,true)
 	plate.draw_polyline([Vector2(26,48),Vector2(33,37),Vector2(44,37),Vector2(37,48),
@@ -125,6 +147,89 @@ func layout() -> void:
 		if is_instance_valid(element):
 			element.scale=Vector2.ONE*k
 			element.position=(size-Vector2(1600,900)*k)*.5
+	refresh_ui_scale()
+
+func refresh_ui_scale() -> void:
+	if not is_instance_valid(radar):return
+	var k:=Layout.factor()
+	var beacon:Panel=radar.get_parent()
+	beacon.scale=Vector2.ONE*k
+	beacon.position=Vector2(30,870.-beacon.size.y*k)
+	Layout.place(beacon,"radar",card.size)
+	speed_panel.scale=Vector2.ONE*k
+	speed_panel.position=Vector2(1570,869)-speed_panel.size*k
+	Layout.place(speed_panel,"speed",card.size)
+	position_action()
+
+func position_action() -> void:
+	if not action.visible:return
+	var prompt:=action.text+(" >" if compass.visible else "")
+	if prompt!=last_prompt:
+		last_prompt=prompt
+		var width:=0.
+		var face:=action.get_theme_font("font")
+		for line in action.text.split("\n"):
+			width=maxf(width,face.get_string_size(line,HORIZONTAL_ALIGNMENT_LEFT,-1,19).x)
+		action.size.x=minf(816.,width+(105. if compass.visible else 44.))
+		action.size.y=maxf(45.,12.+action.get_line_height()*action.get_line_count()+3.*(action.get_line_count()-1))
+		compass.position=Vector2(14.,(action.size.y-compass.size.y)*.5)
+	var k:=Layout.factor()
+	if not view.driving:k=minf(k,(card.size.x-2.*(45.+236.*k))/action.size.x)
+	action.scale=Vector2.ONE*k
+	action.position=Vector2((card.size.x-action.size.x*k)*.5,102. if view.driving else 841.-action.size.y*k)
+	Layout.place(action,"action",card.size)
+
+func at_dealer() -> bool:
+	return view.dealer and not view.dealer.seated and (view.dealer.first_visit or view.dealer.at_shop())
+
+func can_inventory() -> bool:
+	return is_instance_valid(view.angling) and not view.driving and not passenger() and not view.arrival
+
+func open_inventory() -> void:
+	if can_inventory() and not map_open:view.angling.open_box(false)
+
+func open_character() -> void:
+	if not can_inventory() or map_open or view.frozen:return
+	release_menu()
+	view.release()
+	view.frozen=true
+	var sheet_view:=bar.panel_for("duty_character")
+	view.angling.trip.add_child(sheet_view)
+	sheet_view.setup(view.angling.trip.game)
+	sheet_view.tree_exited.connect(resume_character,CONNECT_ONE_SHOT)
+
+func resume_character() -> void:
+	if not is_inside_tree() or not is_visible_in_tree():return
+	view.frozen=false
+	view.capture()
+
+func can_phone() -> bool:
+	return view.has_phone and not view.arrival and (passenger() or (not view.automatic and absf(view.speed)<=.1 and not (view.dealer and view.dealer.seated)))
+
+func open_phone() -> void:
+	if not can_phone() or map_open:return
+	release_menu()
+	view.directory_requested.emit("phone")
+
+func toggle_menu() -> void:
+	if map_open or view.arrival:return
+	if at_dealer():
+		view.dealer.browse()
+		return
+	if menu_open:
+		release_menu()
+		view.capture()
+	else:
+		menu_open=true
+		view.release()
+		bar.expanded(true)
+	refresh(1.)
+
+func release_menu() -> void:
+	if not menu_open:return
+	menu_open=false
+	bar.expanded(false)
+	hint.hide()
 
 func tell(message:String) -> void:
 	toast=message
@@ -153,9 +258,13 @@ func refresh(delta:float) -> void:
 		chart.queue_redraw()
 	var target:Dictionary=view.destination
 	header.text=str(target.name) if target else region
-	caption.text=meters(p.distance_to(view.door(target)))+"    ·    "+region if target else "Free ride" if view.bicycle else "Free drive" if view.car else "On foot"
+	caption.text=meters(p.distance_to(view.door(target)))+"    ·    "+region if target else "On foot" if not view.driving else "Free ride" if view.bicycle else "Free drive"
 	look_command.text="R   Find a ride" if not view.driving and view.in_crew else "Mouse   Look"
-	map_command.text="M   Map"
+	bar.show_personal(can_inventory())
+	phone_command.visible=can_phone()
+	map_command.visible=not view.arrival and not (view.dealer and (view.dealer.seated or view.dealer.first_visit))
+	bar.toggle.visible=not view.arrival and not (view.dealer and (view.dealer.seated or view.dealer.first_visit and not view.dealer.offers))
+	bar.toggle.text="Directory" if at_dealer() else "Ride" if view.driving else "Street"
 	var in_car:bool=view.driving and not view.bicycle
 	if in_car and target and not view.cockpit.cabin_view.has_gps():
 		caption.text=directions(p,target)
@@ -178,7 +287,7 @@ func refresh(delta:float) -> void:
 	elif view.nearby.get("mine",false) and view.nearby.kind=="home":
 		action.text="Walk in   ·   E    Enter home" if view.nearby_door.x>=0 else "E    Enter home"
 		if view.doorstep and p.distance_squared_to(Vector2(view.doorstep.position.x,view.doorstep.position.z))<4.8:
-			action.text+="    ·    Look down for the paper"
+			action.text+="\nLook down to read the paper"
 	elif view.nearby:action.text=("Walk in   ·   " if view.nearby_door.x>=0 else "")+"E    Enter "+str(view.nearby.name)
 	elif view.can_board():action.text="E    Ride bicycle" if view.bicycle else "E    Drive"
 	elif not view.driving and view.car:
@@ -187,10 +296,10 @@ func refresh(delta:float) -> void:
 		action.text=("Bicycle" if view.bicycle else "Car")+"   ·   "+meters(p.distance_to(view.boarding_point()))
 	else:action.text=""
 	action.visible=not action.text.is_empty()
-	# Leave the rider's hands, handlebars and instruments clear.
-	hint.get_parent().position.y=30 if view.driving else 813
-	action.position=Vector2(30,124) if in_car else Vector2(543,96 if view.driving else 742)
-	hint.text="WASD   Ride     ·     Shift   Sprint     ·     E   Dismount" if view.driving else "WASD   Walk     ·     Shift   Run     ·     E   Interact     ·     T   Tackle"
+	# Keep the immediate action by the reticle. Longer directions get a
+	# second line and the shortcut list lives under the shared header.
+	hint.visible=menu_open or at_dealer() or (view.dealer and view.dealer.seated)
+	hint.text="WASD   Ride     ·     Shift   Sprint     ·     E   Dismount" if view.driving else "WASD   Walk     ·     Shift   Run     ·     E   Interact"
 	if view.automatic:hint.text="Mouse   Look around       ·       F   Take control"
 	elif view.destination:hint.text+="      ·      F   Auto"
 	if view.driving and not view.automatic and absf(view.speed)<.25:hint.text+="      ·      V   Destinations"
@@ -203,10 +312,11 @@ func refresh(delta:float) -> void:
 		look_command.text="Mouse   Look"
 		if view.ride.rider:
 			caption.text="Riding with "+view.ride.peer
-			map_command.text="M   Map"
 			hint.text="Click   Radio, air or passenger door"+("   ·   P   Phone" if view.has_phone else "")
 			if view.cockpit.cabin_view.open[1]:hint.text="Walk toward the open door to exit"
 			elif view.doors_open() and not cursor.visible and timer<=0:action.text="Driver’s door open"
+	look_command.visible=bar.size.x>=1000 and not at_dealer()
+	position_action()
 	if not in_car:radar.queue_redraw()
 
 # A short written road card is usable in an older car, even without a
@@ -247,6 +357,8 @@ func show_map() -> void:
 	if not route_allowed() and not passenger():
 		tell("Finish the test drive first" if view.dealer and view.dealer.seated else "The driver sets the route")
 		return
+	release_menu()
+	bar.hide()
 	map_open=true
 	view.release()
 	# Show keys and invitations granted since this drive began.
@@ -276,7 +388,7 @@ func show_map() -> void:
 	chart.mouse_exited.connect(func():
 		if not panning:focus_pin({}))
 	reset_map()
-	UI.text(sheet,Rect2(117,820,888,30),"District roads   ·   © OpenMapTiles   ·   © OpenStreetMap contributors",15,Color("bad0db"),530)
+	UI.text(sheet,Rect2(117,820,888,30),"OpenFreeMap   ·   © OpenMapTiles   ·   © OpenStreetMap contributors",15,Color("bad0db"),530)
 	UI.text(sheet,Rect2(1047,65,460,52),"Explore stops" if passenger() else "Choose a stop",28,MINT,780)
 	UI.text(sheet,Rect2(1049,111,450,32),"Select a place to view it. Your driver sets the route." if passenger() else "Right-click a street to drop a pin.",18,PAPER,650)
 	UI.text(sheet,Rect2(1049,146,450,30),"Drag to pan   ·   Scroll to zoom",16,Color("bad0db"),590)
@@ -336,6 +448,7 @@ func add_stop(list:VBoxContainer,place:Dictionary,title:String,detail:String) ->
 func close_map() -> void:
 	if not map_open:return
 	map_open=false
+	bar.show()
 	panning=false
 	dragged=false
 	active_pin={}
@@ -435,12 +548,18 @@ func map_click(event:InputEvent) -> void:
 		var raw:Vector2=map_center+(event.position-origin)/factor
 		var slot:Dictionary=view.street_slot(raw.clamp(Vector2.ONE*8.,view.extent-Vector2.ONE*8.),view.yaw)
 		var facing:=-1 if float(slot.z)>roundf(slot.z/40.)*40. else 1
-		select({"kind":"pin","id":"pin","name":"Dropped pin","slot":slot,"x":slot.x,"z":slot.z,"facing":facing})
+		var stop:={"kind":"pin","id":"pin","name":"Dropped pin","slot":slot,"x":slot.x,"z":slot.z,"facing":facing}
+		if view.roads:
+			var road:String=view.roads.street_name(Vector2(slot.x,slot.z))
+			if road:stop.address=road
+		select(stop)
 
 func route(from:Vector2,to:Dictionary) -> PackedVector2Array:
 	# Reuse the same street path for the dash, miniradar and atlas. Keep
 	# the current marker exact while a driver is sitting at a light.
-	if cached_start!=from or cached_stop!=to:
+	var revision:int=view.roads.revision if view.roads else 0
+	if cached_start!=from or cached_stop!=to or cached_revision!=revision:
+		cached_revision=revision
 		cached_stop=to
 		cached_start=from
 		var target:=Route.target(to)
@@ -453,6 +572,11 @@ func route(from:Vector2,to:Dictionary) -> PackedVector2Array:
 
 # Shared north-up and heading-up map projection. Restrict detail to the
 # visible neighbourhood. The road mask is shared with rendering and A*.
+static func segment(way:PackedVector2Array,from:Vector2,to:Vector2,turns:PackedByteArray,a:int,b:int,r:float) -> void:
+	var dir:=(to-from).normalized()
+	way.append(from+dir*(r if turns and turns[a] else -.42))
+	way.append(to-dir*(r if turns and turns[b] else -.42))
+
 func paint_streets(canvas:CanvasItem,center:Vector2,ref:Vector2,scale_px:float,heading:float,viewport:Vector2,color:Color,full:=false) -> void:
 	var block:float=view.BLOCK
 	var reach:Vector2=viewport*.5/scale_px
@@ -460,49 +584,71 @@ func paint_streets(canvas:CanvasItem,center:Vector2,ref:Vector2,scale_px:float,h
 	var lo:=Vector2i(((ref-reach)/block).floor().max(Vector2.ZERO))
 	var hi:=Vector2i(((ref+reach)/block).ceil().min(view.extent/block))
 	var offset:=center-ref.rotated(heading)*scale_px
-	var arteries:=PackedVector2Array()
 	canvas.draw_set_transform(offset,heading,Vector2.ONE*scale_px)
-	if view.roads:
-		for x in range(lo.x,hi.x):
-			for y in range(lo.y,hi.y):
-				var base:=Vector2(x,y)*block
-				var kind:String=view.roads.at(Vector2i(x,y))
-				match kind:
-					"X","Y":
-						var start:Vector2=base if kind=="X" else base+Vector2.RIGHT*block
-						var end:Vector2=base+Vector2.ONE*block if kind=="X" else base+Vector2.DOWN*block
-						canvas.draw_line(start,end,color,6.8,true)
-					"W","P":
-						var patch:=Rect2(base,Vector2.ONE*block).grow(-4.)
-						canvas.draw_rect(patch,Color("1a709a") if kind=="W" else Color("347865"))
-						if scale_px>=1.6:
-							var mid:=patch.get_center()
-							if kind=="W":
-								for j in [-1,1]:
-									var p:=mid+Vector2(-10.,j*3.)
-									canvas.draw_polyline([p,p+Vector2(5.,-2.),p+Vector2(10.,1.),p+Vector2(15.,-2.),p+Vector2(20.,0.)],Color("61abc6"),1.,true)
-							else:
-								canvas.draw_circle(mid,8.,Color("205d52"))
-								canvas.draw_circle(mid-Vector2(1.,2.),6.,Color("56a37c"))
-					"A":
-						arteries.append(base)
-	# Only main roads and bridges carry weight at district scale. No
-	# independent real-world image or second, conflicting set of streets.
-	var minor:=Color(color,clampf((scale_px-.36)*.92,.06,.76)) if full else color
-	var width:=6.8 if not full else minf(6.8,clampf(scale_px*3.7,1.1,10.)/scale_px)
-	for x in range(lo.x,hi.x+1):
-		canvas.draw_line(Vector2(x,lo.y)*block,Vector2(x,hi.y)*block,minor,width)
-	for y in range(lo.y,hi.y+1):
-		canvas.draw_line(Vector2(lo.x,y)*block,Vector2(hi.x,y)*block,minor,width)
-	for base in arteries:
-		if full and scale_px<1.:
-			canvas.draw_rect(Rect2(base,Vector2.ONE*block),color,false,4.)
-			continue
-		# A short centre stripe on each approach, clear of intersections.
-		var tint:=Color("b7c49f")
-		for i in [0.,block]:
-			canvas.draw_line(base+Vector2(6.,i),base+Vector2(block-6.,i),tint,maxf(.65,1./scale_px))
-			canvas.draw_line(base+Vector2(i,6.),base+Vector2(i,block-6.),tint,maxf(.65,1./scale_px))
+	var roads=view.roads
+	if roads and roads.chart:canvas.draw_texture_rect(roads.chart,Rect2(Vector2.ZERO,view.extent),false)
+	var arterial:=PackedVector2Array()
+	var streets:=PackedVector2Array()
+	var turns:PackedByteArray=roads.turns if roads else PackedByteArray()
+	var stride:int=roads.stride if roads else 0
+	# Keep road bends legible at both the district and street scales.
+	var radius:=clampf(4.5/scale_px,4.8,13.)
+	for x in range(lo.x,hi.x):
+		for y in range(lo.y,hi.y):
+			var base:=Vector2(x,y)*block
+			var k:=Vector2i(x,y)
+			var active:bool=roads and x<roads.cells.x and y<roads.cells.y
+			var edge:int=roads.sides_at(k) if active else 15
+			var main:int=roads.zones[(x+y*roads.cells.x)*4+2] if active else 0
+			if active and roads.protected.has(k):
+				canvas.draw_rect(Rect2(base+Vector2.ONE*5.,Vector2.ONE*30.),Color("267692") if roads.protected[k]&4 else Color("415e6e"))
+			if scale_px>=1.25 and active and roads.at(k)==".":
+				for place:Dictionary in view.map_blocks.get(k,[]):
+					if place.kind=="scenery" and not edge&(1 if place.facing<0 else 4):continue
+					var p:Vector2=view.point(place)
+					var dims:=Vector2(12.,7.) if place.kind!="dealer" else Vector2(25.,12.)
+					p.x+=2.7 if fposmod(p.x,block)<20. else -2.7
+					canvas.draw_rect(Rect2(p-dims*.5,dims),Color("536878") if place.kind=="scenery" else Color("849ba1"))
+			var right:=Vector2(block,0.)
+			var down:=Vector2(0.,block)
+			var idx:int=x+y*stride
+			if active and turns[idx]:
+				var a:=Vector2.RIGHT if turns[idx]&2 else Vector2.LEFT
+				var b:=Vector2.DOWN if turns[idx]&4 else Vector2.UP
+				var corner:=base+(a+b)*radius
+				var major:bool=roads.links[idx]&48 or (x>0 and roads.links[idx-1]&16) or (y>0 and roads.links[idx-stride]&32)
+				var way:=arterial if major else streets
+				var previous:=base+a*radius
+				for n in range(1,6):
+					var point:=corner-(a*sin(n*PI*.1)+b*cos(n*PI*.1))*radius
+					way.append(previous)
+					way.append(point)
+					previous=point
+			if edge&1:
+				segment(arterial if main&1 else streets,base,base+right,turns,idx,idx+1,radius)
+			if edge&8:
+				segment(arterial if main&8 else streets,base,base+down,turns,idx,idx+stride,radius)
+			if edge&48:
+				var way:=arterial if main&48 else streets
+				way.append(base+(right if edge&32 else Vector2.ZERO))
+				way.append(base+down+(right if edge&16 else Vector2.ZERO))
+			if edge&2 and x==hi.x-1:
+				streets.append(base+right)
+				streets.append(base+down+right)
+			if edge&4 and y==hi.y-1:
+				streets.append(base+down)
+				streets.append(base+down+right)
+	var line_width:=clampf(3.5*scale_px,.9,9.)/scale_px if full else 6.6
+	var major_width:=clampf(5.2*scale_px,1.6,13.)/scale_px if full else 7.4
+	if streets:
+		var minor:=Color(color,clampf(.69*scale_px+.19,.34,.88)) if full else color
+		canvas.draw_multiline(streets,minor,line_width,true)
+	if arterial:
+		var tint:=Color("d2c9ae") if full else color.lightened(.23)
+		if full and scale_px>=.72:
+			canvas.draw_multiline(arterial,Color("254453"),major_width+1.8/scale_px,true)
+		canvas.draw_multiline(arterial,tint,major_width,true)
+		if scale_px>=1.1:canvas.draw_multiline(arterial,Color("fbe5ad"),.78,true)
 	canvas.draw_set_transform(Vector2.ZERO,0.,Vector2.ONE)
 
 func sketch(canvas:Control,full:bool) -> void:
@@ -550,6 +696,9 @@ func sketch(canvas:Control,full:bool) -> void:
 	var player:=base+at*scale_px
 	if full:
 		if view.destination:named.push_front(view.destination)
+		if active_pin and active_pin in named:
+			named.erase(active_pin)
+			named.push_front(active_pin)
 		draw_names(canvas,named,base,player)
 		draw_scale(canvas)
 	var direction:Vector2=view.forward(view.yaw)
@@ -571,17 +720,48 @@ func draw_names(canvas:Control,named:Array,base:Vector2,player:Vector2) -> void:
 		if not free.has_point(anchor):continue
 		var selected:bool=place==active_pin or place==view.destination
 		var label:String=place.name
-		var w:=minf(204.,font_label.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,15).x+20.)
-		var box:=Rect2(Vector2.ZERO,Vector2(w,27))
-		for shift in [Vector2(12,-13),Vector2(-12-w,-13),Vector2(-w*.5,-40),Vector2(-w*.5,13)]:
+		var address:String=place.get("address","") if selected or factor>=1.15 else ""
+		var w:=minf(248.,maxf(font_label.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,15).x,font_label.get_string_size(address,HORIZONTAL_ALIGNMENT_LEFT,-1,13).x)+20.)
+		var h:=46. if address else 27.
+		var box:=Rect2(Vector2.ZERO,Vector2(w,h))
+		for shift in [Vector2(12,-h*.5),Vector2(-12-w,-h*.5),Vector2(-w*.5,-h-13),Vector2(-w*.5,13)]:
 			box.position=(anchor+shift).round()
 			if not free.encloses(box) or taken.any(func(r):return box.intersects(r)):continue
 			taken.append(box.grow(3.))
 			labeled[box]=place
 			canvas.draw_style_box(highlight_panel if selected else label_panel,box)
 			canvas.draw_string(font_label,box.position+Vector2(10,19),label,HORIZONTAL_ALIGNMENT_LEFT,w-16.,15,INK if selected else PAPER)
+			if address:canvas.draw_string(font_label,box.position+Vector2(10,36),address,HORIZONTAL_ALIGNMENT_LEFT,w-16.,13,BLUE if selected else MINT)
 			break
 		if labeled.size()>=20:break
+	# Venue and player labels win first. Bring in surveyed road names with
+	# zoom without making them block a click on the street behind them.
+	if not view.roads or factor<.4:return
+	var used:={}
+	for tag:Array in view.roads.captions:
+		var rank:=int(tag[3])
+		if (rank<3 and factor<.87) or (rank<2 and factor<1.4):continue
+		var at:=Vector2(tag[0],tag[1])
+		if not free.has_point(base+at*factor):continue
+		var text:String=tag[4]
+		if text.is_valid_int():text="Route "+text
+		if used.has(text):continue
+		var font_size:=14 if factor>=1. else 13
+		var width:=font_label.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x
+		if width>210.:continue
+		var angle:=wrapf(float(tag[2]),-PI*.5,PI*.5)
+		var extent:=Vector2(absf(cos(angle)),absf(sin(angle)))*(width+7.)+Vector2(absf(sin(angle)),absf(cos(angle)))*18.
+		var point:=base+at*factor
+		var rect:=Rect2(point-extent*.5,extent)
+		if not free.encloses(rect) or taken.any(func(r):return rect.intersects(r)):continue
+		taken.append(rect.grow(15.))
+		canvas.draw_set_transform(point,angle)
+		var where:=Vector2(-width*.5,4.)
+		canvas.draw_string_outline(font_label,where,text,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size,5,INK)
+		canvas.draw_string(font_label,where,text,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size,Color("e8ede9"))
+		used[text]=true
+		if used.size()>=14:break
+	canvas.draw_set_transform(Vector2.ZERO,0.)
 
 func draw_scale(canvas:Control) -> void:
 	var units:=1.

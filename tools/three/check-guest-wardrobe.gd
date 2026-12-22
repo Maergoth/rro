@@ -21,6 +21,7 @@ func signatures(diners) -> Array:
 			for i in piece.mesh.get_surface_count():
 				var paint=piece.get_surface_override_material(i)
 				var colors=paint.get_shader_parameter("dyes") if paint is ShaderMaterial else null
+				if colors:assert(paint.get_shader_parameter("tailor_map")==Renderer.surface_map("tailoring"))
 				surfaces.append([piece.mesh.surface_get_array_len(i),piece.mesh.surface_get_array_index_len(i),colors])
 			pieces.append(surfaces)
 		rows.append([guest.identity,guest.style,guest.actor.position,guest.seat,guest.table,guest.queued,pieces])
@@ -46,6 +47,7 @@ func check_surfaces(cache) -> void:
 	var paint:ShaderMaterial=panel.get_surface_override_material(0)
 	assert(panel.skin and panel.find_blend_shape_by_name("Broad")>=0)
 	assert(paint.get_shader_parameter("actor_paint") and paint.get_shader_parameter("finish")>0.)
+	assert(paint.get_shader_parameter("tailor_map").get_width()==512)
 	assert(panel.mesh.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV]!=null)
 	shirt.free()
 

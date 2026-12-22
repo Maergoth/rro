@@ -1,5 +1,5 @@
 extends RefCounted
-## Both the GPS and driver follow the same grid. Only the final short stretch
+## Both the GPS and driver follow the same streets. Only the final short stretch
 ## leaves the public street, to park or to walk across the pavement.
 var line:=Curve2D.new()
 var turns:=PackedFloat32Array()
@@ -47,7 +47,7 @@ static func streets(start:Vector2,end:Vector2) -> PackedVector2Array:
 		for i in via.size():via[i]=Vector2(via[i].y,via[i].x)
 	return via
 
-static func right_lane(path:PackedVector2Array) -> PackedVector2Array:
+static func right_lane(path:PackedVector2Array,margin:=LANE) -> PackedVector2Array:
 	# Local +X is east, +Y is south. Intersect the offset lanes at each
 	# corner before rounding it, so left turns follow the wider arc.
 	var lanes:=PackedVector2Array()
@@ -55,8 +55,8 @@ static func right_lane(path:PackedVector2Array) -> PackedVector2Array:
 	for i in range(1,path.size()):
 		var delta:=path[i]-path[i-1]
 		if delta.length()<.05:continue
-		var offset:=Vector2(-delta.y,delta.x).normalized()*LANE
-		var denom:=1.+previous.dot(offset)/(LANE*LANE)
+		var offset:=Vector2(-delta.y,delta.x).normalized()*margin
+		var denom:=1.+previous.dot(offset)/(margin*margin)
 		var shift:=(previous+offset)/denom if denom>.2 else offset
 		lanes.append(path[i-1]+shift)
 		previous=offset

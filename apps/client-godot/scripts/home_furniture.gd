@@ -11,6 +11,15 @@ const GOLD:="fbc15f"
 const RUST:="cc583e"
 const BOOKS:=[SEA,"92bfb5",RUST,LINEN,"4c5476",GOLD,"914259"]
 const Water=preload("res://scripts/home_water.gd")
+const Relief=preload("res://runtime3d/surface_relief.gd")
+const Finish=preload("res://scripts/home_finish.gd")
+const HARDWARE:=[GOLD,"e5b456","cf8c40","9dbcc6","dca05b","26343d","a9c1c8","c0deea","d08250","a7c1cd",
+	"e7b056","a4c3d0","edb756","bc6941","adbfcb","a9bbc2","d5e2e5","425564","e9af56","ffc75e","ba6141"]
+const TIMBER:=[OAK,WALNUT,EDGE,"d8a36b","764534","e9c492","e5ba83","77432f","edd3a9","edc58f","bc7842",
+	"804632","422536","eac696","714032","d39550","935435","5c3630","e1b472","c88547","78402c"]
+var finish:=Finish.WOOD
+var paint:ShaderMaterial
+var snapshot_only:=false
 const COLLECTIONS={
 	"arcade":preload("res://scripts/collection_arcade.gd"),
 	"tub":preload("res://scripts/collection_tub.gd"),
@@ -24,6 +33,7 @@ const COLLECTIONS={
 
 func _init(prepared:Dictionary={}) -> void:
 	if prepared:
+		snapshot_only=true
 		parts=prepared.duplicate()
 		return
 	# Keep the box's hard, planar centre and round only the seams. Mapping
@@ -44,6 +54,62 @@ func _init(prepared:Dictionary={}) -> void:
 	arrays[Mesh.ARRAY_VERTEX]=vertices
 	arrays[Mesh.ARRAY_NORMAL]=normals
 	parts.soft=arrays
+	# A separate edge profile for joinery. A 6 mm bevel stays 6 mm on
+	# both edges of a wide slab. Share the topology with street workers.
+	cube.subdivide_depth=2
+	cube.subdivide_width=2
+	cube.subdivide_height=2
+	var frame:=cube.get_mesh_arrays()
+	var corners:=PackedVector3Array()
+	var bevels:=PackedVector3Array()
+	for point:Vector3 in frame[Mesh.ARRAY_VERTEX]:
+		corners.append(point.sign())
+		bevels.append((point-point.clampf(-.5,.5)).normalized())
+	parts.joint=[corners,bevels,frame[Mesh.ARRAY_INDEX]]
+
+# The room owns the relief cache. A standalone auction preview can borrow
+# the same four pages for the lifetime of its material. Street geometry is
+# produced in a worker that overrides _finish and never touches materials.
+func refresh_surfaces(relief:Relief) -> void:
+	paint=Finish.bind_pages(paint,relief)
+
+func _finish(key:String) -> ArrayMesh:
+	if snapshot_only:return super._finish(key)
+	if not paint:paint=Finish.bind_pages(paint)
+	var mesh:=super._finish(key)
+	mesh.surface_set_material(0,paint)
+	return mesh
+
+func _start(serving_mesh:=false) -> void:
+	super._start(serving_mesh)
+	if not snapshot_only:surface.set_uv(Vector2(finish,0))
+
+func _coat(shape:String,radii:Vector3,tint:String) -> void:
+	var kind:=finish
+	if tint in ["0e1a23","101721"]:kind=Finish.PLAIN
+	elif shape=="upholstery":kind=Finish.CLOTH
+	elif tint in HARDWARE:kind=Finish.ALLOY
+	elif tint in TIMBER:kind=Finish.WOOD
+	elif finish==Finish.WOOD and shape=="soft":kind=Finish.CLOTH
+	elif finish in [Finish.WOOD,Finish.ENAMEL] and tint in ["e0e5cc","514654","f5e4d0","def5f8","eed2a0","e6f9fd"]:kind=Finish.STONE
+	surface.set_uv(Vector2(kind,1. if radii.y>maxf(radii.x,radii.z) else 0.))
+
+func _part(shape:String,at:Vector3,radii:Vector3,tint:String,angles:=Vector3.ZERO) -> void:
+	if not snapshot_only:_coat(shape,radii,tint)
+	super._part(shape,at,radii,tint,angles)
+	if not snapshot_only:surface.set_uv(Vector2(finish,0))
+
+func _joint(at:Vector3,size:Vector3,tint:String,radius:=.008) -> void:
+	var corners:PackedVector3Array=parts.joint[0]
+	var bevels:PackedVector3Array=parts.joint[1]
+	var r:=minf(radius,size[size.min_axis_index()]*.45)
+	var inset:=size*.5-Vector3.ONE*r
+	if not snapshot_only:_coat("joint",size,tint)
+	surface.set_color(Color(tint))
+	for i:int in parts.joint[2]:
+		surface.set_normal(bevels[i])
+		surface.add_vertex(at+inset*corners[i]+bevels[i]*r)
+	if not snapshot_only:surface.set_uv(Vector2(finish,0))
 
 func _box(at:Vector3,size:Vector3,tint:String,tilt:=Vector3.ZERO) -> void:
 	_part("box",at,size*.5,tint,tilt)
@@ -295,23 +361,23 @@ func _worktop(id:String,w:float,d:float) -> void:
 	var sink:=id in ["counter-sink","vanity"]
 	var vanity:=id=="vanity"
 	var island:=id=="island"
-	var paint:="486983" if vanity else "176561" if island else "a25436"
+	var lacquer:="486983" if vanity else "176561" if island else "a25436"
 	var rail:="6d8999" if vanity else "2e8176" if island else "c97a4c"
 	var top:="e1e5de" if vanity else "dca369"
 	_box(Vector3(0,.054,0),Vector3(w-.13,.108,d-.14),INK)
-	_box(Vector3(0,.405,-.01),Vector3(w-.044,.622,d-.088),paint)
+	_box(Vector3(0,.405,-.01),Vector3(w-.044,.622,d-.088),lacquer)
 	var size:=w/(3 if island else 2)
 	for col in (3 if island else 2):
 		var x:=-w*.5+(col+.5)*size
 		for side:float in ([-1.,1.] if island else [1.]):
 			var z:=(d*.5-.051)*side
 			_box(Vector3(x,.46,z),Vector3(size-.031,.672,.021),rail)
-			_box(Vector3(x,.436,z+.012*side),Vector3(size-.091,.55,.009),paint)
+			_box(Vector3(x,.436,z+.012*side),Vector3(size-.091,.55,.009),lacquer)
 			for dx in [-.068,.068]:
 				_part("disk",Vector3(x+dx,.728,z+.026*side),Vector3(.009,.013,.009),GOLD,Vector3(PI*.5,0,0))
 			_soft(Vector3(x,.728,z+.04*side),Vector3(.165,.014,.014),GOLD)
 	if not sink:
-		_box(Vector3(0,.763,-.01),Vector3(w-.044,.095,d-.088),paint)
+		_box(Vector3(0,.763,-.01),Vector3(w-.044,.095,d-.088),lacquer)
 		_soft(Vector3(0,.815,0),Vector3(w,.046,d),EDGE)
 		var count:=12 if island else 6
 		for i in count:
@@ -322,7 +388,7 @@ func _worktop(id:String,w:float,d:float) -> void:
 	var opening:=Vector2(.598,.27)
 	var well:=Vector2(.561,.24)
 	var inner:="f6f1e2" if vanity else "93adb9"
-	_counter_frame(.769,Vector2(w-.044,d-.088),opening,.112,paint)
+	_counter_frame(.769,Vector2(w-.044,d-.088),opening,.112,lacquer)
 	_counter_frame(.85,Vector2(w,d),opening,.05,top)
 	_counter_frame(.801,opening,well,.15,inner)
 	_counter_frame(.877,opening+Vector2(.032,.024),well,.012,inner)
@@ -343,6 +409,7 @@ func _worktop(id:String,w:float,d:float) -> void:
 func carpet_mesh(id:String,w:float,d:float,reverse:bool) -> ArrayMesh:
 	var key:=id+"-reverse" if reverse else id
 	if meshes.has(key):return meshes[key]
+	finish=Finish.CLOTH
 	_start()
 	var colors:Array={"rug":["164360","c56e41","ecccc0"],"runner":["bb692b","11484e","f9d781"],
 		"kilim":["8d3633","1d5c63","ffd696"]}[id]
@@ -430,18 +497,18 @@ func _bowl_shell() -> void:
 	_part("disk",Vector3(0,.214,Water.BOWL_Z),Vector3(.04,.003,.056),INK)
 
 func _bath(id:String) -> void:
-	const ENAMEL:="f7f7ed"
+	const WHITE_ENAMEL:="f7f7ed"
 	const STEEL:="b4cad1"
 	const FRONT:=Vector3(PI*.5,0,0)
 	match id:
 		"toilet":
-			_soft(Vector3(0,.462,-.302),Vector3(.409,.729,.195),ENAMEL)
+			_soft(Vector3(0,.462,-.302),Vector3(.409,.729,.195),WHITE_ENAMEL)
 			_soft(Vector3(0,.826,-.302),Vector3(.438,.058,.224),STEEL)
 			_part("disk",Vector3(0,.859,-.302),Vector3(.037,.006,.037),INK)
-			_part("disk",Vector3(0,.103,Water.BOWL_Z),Vector3(.139,.103,.19),ENAMEL)
+			_part("disk",Vector3(0,.103,Water.BOWL_Z),Vector3(.139,.103,.19),WHITE_ENAMEL)
 			_bowl_shell()
 		"shower":
-			_soft(Vector3(0,.059,0),Vector3(.947,.118,.947),ENAMEL)
+			_soft(Vector3(0,.059,0),Vector3(.947,.118,.947),WHITE_ENAMEL)
 			_box(Vector3(0,.117,0),Vector3(.859,.009,.859),"b6dcdd")
 			_part("disk",Vector3(0,.125,0),Vector3(.07,.005,.07),INK)
 			_box(Vector3(0,1.097,-.45),Vector3(.933,2.19,.04),SEA)
@@ -465,7 +532,7 @@ func _bath(id:String) -> void:
 			_soft(Vector3(0,1.027,-.366),Vector3(.415,.057,.06),INK)
 		"washer":
 			_box(Vector3(0,.048,0),Vector3(.84,.096,.79),INK)
-			_soft(Vector3(0,.501,-.05),Vector3(.91,.906,.826),ENAMEL)
+			_soft(Vector3(0,.501,-.05),Vector3(.91,.906,.826),WHITE_ENAMEL)
 			_box(Vector3(0,.819,.365),Vector3(.859,.16,.029),SEA)
 			_box(Vector3(-.228,.821,.387),Vector3(.292,.08,.021),INK)
 			_box(Vector3(-.227,.821,.403),Vector3(.25,.053,.017),"0d212d")
@@ -491,6 +558,7 @@ func _bath(id:String) -> void:
 
 func _wash_load() -> ArrayMesh:
 	if meshes.has("linens"):return meshes.linens
+	finish=Finish.CLOTH
 	_start()
 	for i in 3:
 		var p:=Vector3(.15,.99+i*.071,-.024)
@@ -504,6 +572,11 @@ func _wash_load() -> ArrayMesh:
 func collection_mesh(def:Dictionary,reverse:=false) -> ArrayMesh:
 	var key:String=def.id+("-reverse" if reverse else "")
 	if meshes.has(key):return meshes[key]
+	finish=Finish.WOOD
+	if def.get("carpet",false) or def.family=="lounge":finish=Finish.CLOTH
+	elif def.family in ["appliance","bathroom","tub"]:finish=Finish.ENAMEL
+	elif def.id=="glacier-facet":finish=Finish.STONE
+	elif def.family=="kitchen" and def.id.begins_with("glacier-"):finish=Finish.ENAMEL
 	_start()
 	COLLECTIONS[def.family].build(self,def.id,float(def.width)*.5-.044,float(def.height)*.5-.044,reverse)
 	return _finish(key)
@@ -565,6 +638,7 @@ func _basic_mesh(def:Dictionary,w:float,d:float) -> void:
 	if def.get("carpet",false):
 		carpet_mesh(id,w,d,false)
 		return
+	finish=Finish.ENAMEL if id in ["fridge","toilet","shower","washer","sink"] else Finish.WOOD
 	_start()
 	match id:
 		"bed":_bed(w,d)

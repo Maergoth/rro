@@ -206,6 +206,7 @@ func refresh_lighting() -> void:
 	if library:
 		library.refresh_surfaces()
 		finishes.refresh(library)
+		parlor_art.refresh_surfaces(library.relief)
 	Video.configure_reflections(lens.environment)
 	if playable and library:
 		reflections.enable(self,lens.environment.ssr_enabled and Video.values.get("reflections",0)==2)
@@ -331,7 +332,7 @@ func place_furniture(parent:Node3D,id:String,point:Vector3,entry:Dictionary) -> 
 			mop.rotation.z=.13
 		model.scale=Vector3.ONE*(1.+.018*(float(entry.get("rank",1))-1.))
 	elif id in parlor_art.SIZES:
-		model=parlor_art.place(parent,point,id)
+		model=parlor_art.place(parent,point,id,library.relief)
 	elif id=="bar-well":
 		model=bar_art.place(parent,point,int(entry.get("rank",1)))
 	elif library.index[key].get("counter",false):
@@ -691,6 +692,22 @@ func load_supplies() -> void:
 			for v in item.variants.size():
 				supply_index[item.variants[v].key]={"code":item.code,"index":v,"size":item.variants[v].size,"recipe":item.recipe}
 
+# Both variants are packed into one file. Keep only their mesh references for
+# the duration of this build. Clearing a plot releases every unused variant.
+static func landform(art,paint:ShaderMaterial,cache:Dictionary,kind:String,variant:int) -> MeshInstance3D:
+	if not cache.has(kind):
+		var pack:Node3D=art._model(MODEL_ROOT+"land-"+kind+".bin")
+		cache[kind]=[]
+		for i in 2:
+			var body:MeshInstance3D=pack.get_node("V%d"%i).get_child(0)
+			cache[kind].append([body.mesh,body.transform])
+		pack.free()
+	var instance:=MeshInstance3D.new()
+	instance.mesh=cache[kind][variant][0]
+	instance.transform=cache[kind][variant][1]
+	instance.material_override=paint
+	return instance
+
 func set_frontage(items: Dictionary,bays: Array,props: Array,site: Dictionary) -> void:
 	var signature:=hash([map_size,items,bays,props,site])
 	site_width=float(site.get("width",map_size.x*2))*.5
@@ -709,11 +726,19 @@ func set_frontage(items: Dictionary,bays: Array,props: Array,site: Dictionary) -
 	obstacles.clear()
 	if not bays.is_empty():
 		lot_block(Vector3(site_width,.15,site_depth),Vector3(site_width*.5,-.112,site_depth*.5),Color("897864"))
+		var land:Dictionary={}
 		for ob in site.get("obstacles",[]):
-			var obstacle: Node3D=renderer.load_art(MODEL_ROOT+"land-"+ob.kind+".bin",0)
+			var variant:=1-int(ob.x*2+ob.z*2)%2
+			var obstacle:=landform(renderer,scenery._paint,land,ob.kind,variant)
 			lot.add_child(obstacle)
-			obstacle.get_node("V"+str(int(ob.x*2+ob.z*2)%2)).free()
-			obstacle.position=Vector3(ob.x,-.028,ob.z)
+			var bounds:=obstacle.get_aabb()
+			var center:=Vector3(bounds.get_center().x,bounds.position.y,bounds.get_center().z)
+			var contact:=Node3D.new()
+			obstacle.add_child(contact)
+			contact.position=center
+			var footprint:=Vector2(bounds.size.x,bounds.size.z)*(.57 if ob.kind=="Tree" else 1.08)
+			preload("res://scripts/vehicle_art.gd").contact(contact,footprint,.001,true)
+			obstacle.position+=Vector3(ob.x,-.028,ob.z)
 			obstacles[ob.id]=obstacle
 		for i in ceili(site_width):
 			lot_block(Vector3(.018,.008,site_depth),Vector3(i,-.034,site_depth*.5),Color("746354"))

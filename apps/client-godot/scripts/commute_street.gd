@@ -24,6 +24,7 @@ var character_style:Dictionary
 const Block=preload("res://scripts/commute_block.gd")
 const Screen=preload("res://scripts/preview_surface.gd")
 const Weather=preload("res://scripts/room_weather.gd")
+const Walking=preload("res://scripts/local_walk.gd")
 const Look=preload("res://runtime3d/look_render.gd")
 const HUD=preload("res://scripts/commute_hud.gd")
 const Route=preload("res://scripts/commute_route.gd")
@@ -76,6 +77,7 @@ var driver:Outfit
 var building_cabin:=false
 var boarding_deadline:=0
 var driving:=false
+var driving_lens:=false
 var speed:=0.
 var max_mph:=80
 var yaw:=0.
@@ -123,7 +125,7 @@ static func garage_slot(place:Dictionary,saved:=false) -> Dictionary:
 	var z:=float(place.z)
 	if place.has("residential") and not saved:
 		x=place.x+Block.door_offset(place)+Block.Facade.frontage_direction(place)*Block.Facade.DRIVE
-		z+=(Block.Facade.FRONT-3.)*float(place.facing)
+		z+=(Block.Facade.FRONT-Block.Facade.BAY_DEPTH)*float(place.facing)
 	return {"x":x,"z":z,"yaw":PI if place.facing>0 else 0.,"kind":"garage","placeId":place.id}
 
 static func garage_to_road(p:Vector2,angle:float) -> float:
@@ -197,9 +199,12 @@ static func forward(angle:float) -> Vector2:
 	return Vector2.UP.rotated(-angle)
 
 func street_slot(p:Vector2,angle:float) -> Dictionary:
+	var requested:=p
+	if roads and roads.base:p=roads.curb_point(p)
 	var center:=(p/BLOCK).round()*BLOCK
 	var offset:=p-center
 	var horizontal:=absf(offset.y)<=absf(offset.x)
+	offset=requested-center
 	# Avoid the crossings even when requesting parking immediately after a turn.
 	if horizontal:
 		var x:=floorf(p.x/BLOCK)*BLOCK+clampf(fposmod(p.x,BLOCK),8.,32.)
@@ -302,7 +307,7 @@ func setup_site(data:Dictionary,indoors:bool) -> void:
 	if preparation:
 		roads=preparation.roads
 		roads.install()
-	else:roads.setup(region,extent,places)
+	else:roads.setup(region,extent,places,data)
 	in_crew=data.get("inCrew",false)
 	destination=data.get("destination",{})
 	free_roam=destination.is_empty()
@@ -324,9 +329,8 @@ func setup_site(data:Dictionary,indoors:bool) -> void:
 	stage.add_child(lens)
 	stage.add_child(district)
 	deliver_paper()
-	lens.near=.062
+	Walking.standing_lens(lens)
 	lens.far=132.
-	lens.fov=76.
 	landscape(data)
 	create_renderer()
 
@@ -340,6 +344,10 @@ func setup_vehicle(data:Dictionary,indoors:bool) -> void:
 			parking=street_slot(street,-PI*.5 if east else PI*.5)
 		var vehicle_start:=Time.get_ticks_usec()
 		spawn_vehicle(vehicle_id,character_style,preparation)
+		# Prepare the parked driver's known outfit while the first ring and
+		# street shaders are loading. Attaching the rig still happens a part
+		# at a time, and a vehicle parked elsewhere never starts the job.
+		if indoors and driver and nearby_cabin():driver.prefetch(vehicle_renderer)
 		Hitches.street_event(self,&"player_vehicle",vehicle_start)
 		if saved and (origin.kind=="start" or data.get("beside_vehicle")):position_2d=exit_point()
 		var toward:=boarding_point()-position_2d
@@ -453,6 +461,10 @@ func landscape(data:Dictionary) -> void:
 	weather._sample(sky_conditions)
 	lens.environment=sky
 	paint.shader=DISTRICT_SHADER
+	if preparation:
+		Preparation.Surfaces.bind(paint,preparation.ground)
+		preparation.ground.clear()
+	else:Preparation.Surfaces.bind(paint)
 	paint.set_shader_parameter("sun",weather.sun)
 	paint.set_shader_parameter("horizon",weather.horizon)
 	paint.set_shader_parameter("day",weather.daylight)
@@ -463,8 +475,10 @@ func landscape(data:Dictionary) -> void:
 	ground.mesh=plane
 	ground.position=Vector3(extent.x*.5,0.,extent.y*.5)
 	asphalt=paint.duplicate() as ShaderMaterial
+	Preparation.Surfaces.bind(asphalt)
 	asphalt.set_shader_parameter("ground",true)
 	asphalt.set_shader_parameter("zoning",roads.mask)
+	asphalt.set_shader_parameter("terrain",roads.terrain)
 	ground.material_override=asphalt
 	district.add_child(ground)
 
@@ -645,11 +659,12 @@ func build_more(count:int) -> void:
 		Hitches.street_event(self,&"block_build",started)
 
 func build_block(block:Block,key:Vector2i,lots:Array,omit:String="") -> void:
-	block.build(Vector2(key)*BLOCK,lots,paint,region,omit,roads.at(key))
+	block.build(Vector2(key)*BLOCK,lots,paint,region,omit,roads.at(key),roads if roads.base else null)
 	block.window_detail((key-last_block).length_squared()<=2)
 
 func walkable(p:Vector2) -> bool:
 	if not Rect2(Vector2.ZERO,extent).has_point(p):return false
+	if roads and roads.water(p):return false
 	var block:=batches.get(Vector2i((p/BLOCK).floor())) as Block
 	if not block:return false
 	if block.dealer_lot and block.dealer_lot.blocked(p,WALK_RADIUS):return false
@@ -671,8 +686,8 @@ func turn_view(turn:Vector2) -> void:
 		orbit_delay=1.24
 		pitch=clampf(pitch-turn.y*.0025,-1.27,.66)
 	else:
-		yaw=wrapf(yaw-turn.x*.0026,-PI,PI)
-		pitch=clampf(pitch-turn.y*.0025,-1.23,1.18)
+		yaw=wrapf(yaw-turn.x*Walking.LOOK,-PI,PI)
+		pitch=clampf(pitch-turn.y*Walking.LOOK,-1.42,1.23)
 
 func photo_input(turn:Vector2,movement:Vector2,dt:float) -> void:
 	if not frozen or not focused or not is_visible_in_tree() or pending_exit or arrival or choosing:return
@@ -699,6 +714,9 @@ func legal_pose(p:Vector2,angle:float) -> bool:
 	for i in [-1.,0.,1.]:
 		for j in [-1.,1.]:
 			var q:Vector2=p+half_length*i+half_width*j
+			if roads and roads.base:
+				if not roads.contains(q,ROAD_HALF):return false
+				continue
 			var d:Vector2=(q-(q/BLOCK).round()*BLOCK).abs()
 			if minf(d.x,d.y)>ROAD_HALF and (not roads or not roads.diagonal(q)):return false
 	return true
@@ -745,11 +763,17 @@ func update_camera(dt:=0.) -> void:
 		cockpit.visible=driving
 		exterior_model.visible=not driving or bicycle
 		if bicycle:exterior_model.riding(driving)
+	if driving_lens!=driving:
+		driving_lens=driving
+		if driving:
+			lens.fov=76.
+			lens.near=.062
+		else:Walking.standing_lens(lens)
 	if driving:
 		cockpit.update(self,dt)
 		contacts.jolt(lens,dt)
 	else:
-		lens.position=Vector3(position_2d.x,1.65,position_2d.y)
+		lens.position=Vector3(position_2d.x,Walking.EYE,position_2d.y)
 		lens.rotation=Vector3(pitch,yaw,0.)
 	if lamps:lamps.update(self,driving and cockpit.cabin_view.lights,driving and cockpit.cabin_view.high_beams)
 
@@ -1192,7 +1216,7 @@ func _process(delta:float) -> void:
 	if arrival:
 		update_camera(delta)
 		return
-	if choosing or hud.map_open:
+	if choosing or hud.map_open or (hud.menu_open and not automatic):
 		if driving and not bicycle:cockpit.cabin_view.update(self,delta)
 		return
 	if not automatic:
@@ -1231,7 +1255,7 @@ func editing_text() -> bool:
 	return active is TextEdit or active is LineEdit
 
 func capture() -> void:
-	if focused and not frozen and not choosing and not hud.map_open and is_visible_in_tree() and not (angling and angling.visible):
+	if focused and not frozen and not choosing and not hud.map_open and not hud.menu_open and is_visible_in_tree() and not (angling and angling.visible):
 		owns_cursor=preload("res://scripts/pointer_capture.gd").capture(self)
 
 func release() -> void:
@@ -1274,11 +1298,25 @@ func _input(event:InputEvent) -> void:
 		if event is InputEventKey or event is InputEventMouseButton:get_viewport().set_input_as_handled()
 		return
 	if frozen and not (dealer and dealer.menu_open()):return
+	if angling and angling.visible:return
+	if hud.menu_open and is_visible_in_tree() and focused and not frozen and not choosing:
+		if event is InputEventKey and event.pressed and not event.echo:
+			match event.keycode:
+				KEY_ESCAPE,KEY_TAB:hud.toggle_menu()
+				KEY_C:hud.open_character()
+				KEY_I:hud.open_inventory()
+				KEY_P:hud.open_phone()
+				KEY_M:hud.show_map()
+				_:return
+			get_viewport().set_input_as_handled()
+		elif event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT and not hud.bar.get_global_rect().has_point(event.position):
+			hud.toggle_menu()
+			get_viewport().set_input_as_handled()
+		return
 	if dealer and is_visible_in_tree() and focused and dealer.handle(event):
 		get_viewport().set_input_as_handled()
 		return
 	if frozen or pending_exit or choosing or not focused or not is_visible_in_tree() or editing_text():return
-	if angling and angling.visible:return
 	if event is InputEventMouseMotion and not hud.map_open:
 		if Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED:return
 		turn_view(event.relative)
@@ -1289,6 +1327,10 @@ func _input(event:InputEvent) -> void:
 			elif not driving and ride and ride.ask_at_reticle():return
 			else:interact()
 	elif event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode==KEY_TAB and not hud.map_open:
+			hud.toggle_menu()
+			get_viewport().set_input_as_handled()
+			return
 		if ride and ride.rider:
 			if event.keycode==KEY_F8:return
 			if hud.map_open:
@@ -1310,11 +1352,9 @@ func _input(event:InputEvent) -> void:
 			else:return
 		else:
 			match event.keycode:
-				KEY_T:
-					if angling and not driving and not arrival:angling.open_box(false)
-				KEY_P:
-					if not has_phone or automatic or arrival or absf(speed)>.1 or (dealer and dealer.seated):return
-					directory_requested.emit("phone")
+				KEY_C:hud.open_character()
+				KEY_I:hud.open_inventory()
+				KEY_P:hud.open_phone()
 				KEY_ESCAPE:
 					frozen=true
 					release()

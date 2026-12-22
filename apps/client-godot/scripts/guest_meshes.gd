@@ -338,6 +338,8 @@ func _cache(actor,ids:PackedStringArray) -> Dictionary:
 		var part:MeshInstance3D=parts[p]
 		for i in part.mesh.get_surface_count():
 			var material:StandardMaterial3D=part.mesh.surface_get_material(i)
+			var shader:=part.get_surface_override_material(i) as ShaderMaterial
+			if shader.get_shader_parameter("accessory_map"):recipe.has_gear=true
 			recipe.colors.append([owners[p],material.resource_name,material.albedo_color])
 			if material.resource_name.begins_with("portrait_"):recipe.face=material.albedo_texture
 		part.free()
@@ -374,6 +376,9 @@ func dress(view,actor,style:Dictionary) -> void:
 		var paint:=ShaderMaterial.new()
 		paint.shader=view.renderer.fills
 		paint.set_shader_parameter("guest_fabric",true)
+		paint.set_shader_parameter("tailor_map",preload("res://runtime3d/look_render.gd").surface_map("tailoring"))
+		if recipe.get("has_gear",false):
+			paint.set_shader_parameter("accessory_map",preload("res://runtime3d/look_render.gd").surface_map("accessory"))
 		var colors:=PackedColorArray()
 		colors.resize(32)
 		for k in recipe.colors.size():

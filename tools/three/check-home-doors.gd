@@ -142,6 +142,10 @@ func round_trip(data:Dictionary,index:int) -> void:
 	b.position_2d=frame.origin+frame.y*.46
 	b.yaw=facing_angle(-frame.y)+.07
 	b.pitch=-.11
+	b.update_camera()
+	var pavement_eye:=b.lens.position.y
+	var pavement_fov:=b.lens.fov
+	var pavement_near:=b.lens.near
 	press(b,KEY_E)
 	var market:=preload("res://scripts/housing_market.gd").new()
 	root.add_child(market)
@@ -167,6 +171,7 @@ func round_trip(data:Dictionary,index:int) -> void:
 	builder.add_child(bridge)
 	bridge.setup(builder,b)
 	check(Street.forward(view.yaw).distance_to(-Street.forward(b.yaw))<.001 and view.pitch==b.pitch,"Keep approach angle indoors")
+	check(is_equal_approx(pavement_eye,view.lens.position.y) and is_equal_approx(pavement_fov,view.lens.fov) and is_equal_approx(pavement_near,view.lens.near),"Standing eyes, FOV and clip plane match on both sides")
 	check(b.frozen and not b.house_entrances(home),"Remove duplicate shell while inside")
 	bridge.prepare_exit()
 	var prepared:=bridge.exit_block

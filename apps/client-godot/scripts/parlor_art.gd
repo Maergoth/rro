@@ -13,8 +13,34 @@ const RED:="eb5056"
 const PINK:="f55a92"
 const MINT:="6dfbe0"
 const Board=preload("res://scripts/parlor_dartboard.gd")
+const Finish=preload("res://scripts/home_finish.gd")
+const Relief=preload("res://runtime3d/surface_relief.gd")
 const UI=preload("res://scripts/atlas_ui.gd")
 var display:=UI.font(850,true)
+var cabinet_material:ShaderMaterial
+
+func refresh_surfaces(relief:Relief) -> void:
+	if cabinet_material:cabinet_material=Finish.bind_pages(cabinet_material,relief)
+
+# Cabinetry and playing surfaces share the same pages as their surroundings.
+# The numbered balls and printed type are left clear for readability.
+func _part(shape:String,at:Vector3,radii:Vector3,tint:String,angles:=Vector3.ZERO) -> void:
+	var kind:=Finish.ENAMEL
+	if tint in [BRASS,"adbfcb","92a3b0","c5d5d8","d3fbff"]:kind=Finish.ALLOY
+	elif tint in [WOOD,TRIM,"e1b472","502640"]:kind=Finish.WOOD
+	elif tint in [TEAL,"09595c","39734e","175c84","1a8b98","912c47"]:kind=Finish.CLOTH
+	elif shape=="ball" or tint in [DARK,"101522","110f19"]:kind=Finish.PLAIN
+	var high:=shape=="disk" and maxf(radii.x,radii.z)>.32
+	if high and not parts.has("face"):
+		var plate:=CylinderMesh.new()
+		plate.radial_segments=80
+		plate.rings=0
+		plate.bottom_radius=1.
+		plate.top_radius=1.
+		parts.face=plate.get_mesh_arrays()
+	surface.set_uv(Vector2(kind,1. if radii.y>maxf(radii.x,radii.z) else 0.))
+	super._part("face" if high else shape,at,radii,tint,angles)
+	surface.set_uv(Vector2.ZERO)
 
 # Bake the type into the cabinet's single vertex-coloured mesh once. No
 # per-glyph nodes, fonts in viewports or label updates in the world.
@@ -38,6 +64,7 @@ func letters(p:Vector3,caption:String,height:float,c:String,serif:=false,turn:=0
 	var center:=bounds.get_center()
 	var factor:=height/maxf(bounds.size.y,.001)
 	var rotation:=Basis(Vector3.RIGHT,turn)
+	surface.set_uv(Vector2.ZERO)
 	surface.set_color(Color(c))
 	surface.set_normal(rotation*Vector3.BACK)
 	for i in indices:
@@ -72,7 +99,15 @@ func _pool() -> void:
 # same geometry when the household builds a different cabinet around them.
 func _pool_rails(rail:String,cushion:String,pocket:String) -> void:
 	for side in [-1.,1.]:
+		# Inlaid apron and side sights. The dot pattern matches the long rails.
+		box(Vector3(0,.538,side*.646),2.196,.011,.014,pocket)
+		box(Vector3(1.138*side,.587,0),.022,.018,1.21,pocket)
+		for end in [-1.,1.]:
+			box(Vector3(end*.276,.598,side*.649),.03,.084,.022,pocket)
+			disk(Vector3(end*.276,.598,side*.662),.007,.006,DARK,true)
 		box(Vector3(1.139*side,.768,0),.144,.082,1.175,rail)
+		for z in [-.24,0.,.24]:
+			box(Vector3(1.139*side,.81,z),.018,.004,.018,IVORY,Vector3(0,.785,0))
 		box(Vector3(1.063*side,.772,0),.041,.036,1.018,cushion)
 		box(Vector3(0,.6,side*.645),.51,.073,.024,DARK)
 		for n in 7:disk(Vector3((n-3)*.059,.593,.663*side),.024,.014,IVORY,true)
@@ -83,6 +118,7 @@ func _pool_rails(rail:String,cushion:String,pocket:String) -> void:
 				box(Vector3(x+i,.81,side*.639),.016,.004,.016,IVORY,Vector3(0,.785,0))
 		for x in [-1.095,0.,1.095]:
 			disk(Vector3(x,.765,side*.59),.107,.094,pocket)
+			_part("rim",Vector3(x,.812,side*.59),Vector3(.101,.082,.101),pocket)
 			disk(Vector3(x,.784,side*.59),.088,.061,"101522")
 	var colors:=[IVORY,"ffcf29","216ccd",RED,"832b77","fa8e26","24744e","892121","15141f",IVORY]
 	for i in [0,1,2,3,4,9,6,7,8,5]:
@@ -122,19 +158,29 @@ func _dart_face() -> void:
 	for i in 20:
 		var angle:=i*TAU/20.
 		for bed in range(1,5):
-			var a:=angle-.154
-			var b:=angle+.154
 			var rings:Array=[RED,"129575"] if bed%2==0 else [DARK,IVORY]
 			surface.set_color(Color(rings[i%2]))
+			surface.set_uv(Vector2(Finish.CLOTH,0))
 			surface.set_normal(Vector3.BACK)
-			for k in [0,1,2,0,2,3]:
-				var theta:=a if k<2 else b
-				var radius:float=Board.WIRES[bed+int(k in [1,2])]*ratio
-				surface.add_vertex(c+Vector3(sin(theta),cos(theta),0)*radius+Vector3.BACK*.033)
+			for arc in 4:
+				for k in [0,1,2,0,2,3]:
+					var theta:float=angle-.154+.077*(arc+int(k>=2))
+					var radius:float=Board.WIRES[bed+int(k in [1,2])]*ratio
+					surface.add_vertex(c+Vector3(sin(theta),cos(theta),0)*radius+Vector3.BACK*.033)
 		var out:=Vector3(sin(angle),cos(angle),0)
 		letters(c+out*.366+Vector3.BACK*.034,str(Board.BEDS[i]),.041,IVORY)
 		var divider:=angle+PI/20.
 		box(c+Vector3(sin(divider),cos(divider),0)*.18+Vector3.BACK*.035,.0026,.303,.002,BRASS,Vector3(0,0,-divider))
+	if not parts.has("wire"):
+		var wire:=TorusMesh.new()
+		wire.inner_radius=.994
+		wire.outer_radius=1.006
+		wire.rings=80
+		wire.ring_segments=4
+		parts.wire=wire.get_mesh_arrays()
+	for band in range(2,6):
+		var radius:float=Board.WIRES[band]*ratio
+		_part("wire",c+Vector3.BACK*.034,Vector3(radius,.18,radius),BRASS,Vector3(PI*.5,0.,0.))
 	disk(c+Vector3.BACK*.034,Board.WIRES[1]*ratio,.008,"158467",true)
 	disk(c+Vector3.BACK*.04,Board.WIRES[0]*ratio,.008,RED,true)
 	for i in 6:
@@ -178,21 +224,37 @@ func _pinball() -> void:
 		for z in [-.55,.55]:
 			box(Vector3(x,.382,z),.067,.725,.077,"92a3b0")
 			disk(Vector3(x,.035,z),.064,.061,EDGE)
-	box(Vector3(0,.793,0),.872,.336,1.389,EDGE)
-	box(Vector3(0,.777,.7),.326,.243,.046,DARK)
-	for x in [-.07,.07]:
-		box(Vector3(x,.818,.73),.059,.088,.02,RED)
-		box(Vector3(x,.825,.742),.011,.038,.006,DARK)
-	disk(Vector3(.336,.834,.73),.042,.085,BRASS,true)
+	box(Vector3(0,.793,-.026),.872,.336,1.389,EDGE)
+	_coin_panel(.668)
 	box(Vector3(0,1.391,-.594),.947,.861,.224,EDGE)
 	_harbor()
 	for x in [-.437,.437]:
-		disk(Vector3(x,.884,.508),.047,.082,RED)
+		_part("disk",Vector3(x,.884,.508),Vector3(.047,.041,.047),RED,Vector3(0,0,PI*.5))
 		box(Vector3(x,.989,0),.043,.065,1.416,"c5d5d8")
 		for i in 3:
 			box(Vector3(x,.811,-.35+.15*i),.013,.234,.069,[MINT,PINK,BRASS][i],Vector3(.43,0,0))
 		box(Vector3(x,1.485,-.47),.021,.628,.019,MINT)
 	_playfield()
+
+func _coin_panel(front:float) -> void:
+	var chrome:="c5d5d8"
+	box(Vector3(0,.777,front),.356,.264,.027,chrome)
+	box(Vector3(0,.777,front+.018),.332,.241,.023,DARK)
+	for side in [-1.,1.]:
+		var x:float=side*.077
+		box(Vector3(x,.819,front+.033),.073,.096,.014,chrome)
+		box(Vector3(x,.819,front+.042),.059,.082,.01,RED)
+		box(Vector3(x,.823,front+.049),.011,.051,.005,DARK)
+		box(Vector3(x,.716,front+.032),.077,.053,.014,chrome)
+		box(Vector3(x,.716,front+.041),.061,.038,.008,"101522")
+		for y in [.676,.879]:disk(Vector3(side*.146,y,front+.03),.006,.005,chrome,true)
+	disk(Vector3(0,.792,front+.032),.018,.009,BRASS,true)
+	box(Vector3(0,.792,front+.037),.004,.019,.003,DARK)
+	var pull:=Vector3(.336,.834,front)
+	disk(pull,.056,.023,chrome,true)
+	disk(pull+Vector3.BACK*.026,.017,.054,DARK,true)
+	disk(pull+Vector3.BACK*.061,.042,.032,BRASS,true)
+	disk(pull+Vector3.BACK*.078,.029,.005,RED,true)
 
 func _playfield() -> void:
 	const Pin=preload("res://scripts/parlor_pinball.gd")
@@ -219,14 +281,17 @@ func _playfield() -> void:
 		box(Vector3(side*.285,.987,.351),.165,.026,.029,PINK,Vector3(0,side*.66,0))
 	_part("ball",Vector3(.378,.993,.506),Vector3.ONE*.026,"d3fbff")
 
-func place(parent:Node3D,point:Vector3,key:String) -> MeshInstance3D:
+func place(parent:Node3D,point:Vector3,key:String,relief:Relief=null,snapshot:=false) -> MeshInstance3D:
 	if not meshes.has(key):
 		_start()
 		match key:
 			"pool-table":_pool()
 			"dart-board":_darts()
 			"pinball":_pinball()
-		_finish(key)
+		var shell:=_finish(key)
+		if not snapshot:
+			cabinet_material=Finish.bind_pages(cabinet_material,relief)
+			shell.surface_set_material(0,cabinet_material)
 	var model:=MeshInstance3D.new()
 	model.mesh=meshes[key]
 	model.name=key

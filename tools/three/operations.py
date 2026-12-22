@@ -8,6 +8,11 @@ from pathlib import Path
 from mathutils import Vector, Quaternion
 from collections import defaultdict
 assert bpy.app.background and not bpy.data.filepath
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+from coachwork import Coach
+from fleet import Fleet, FLEET
+import casework
+sys.path.pop(0)
 bpy.ops.wm.read_factory_settings(use_empty=True)
 out=Path("artwork/3d/operations")
 out.mkdir(parents=True,exist_ok=True)
@@ -30,14 +35,14 @@ def piece(v,f,color,axis=None,loc=(0,0,0)):
     else:vs.extend([tuple(axis@Vector(pt)+Vector(loc)) for pt in v])
     cs.extend([rgb(color)]*len(v))
     fs.extend([tuple(start+i for i in face) for face in f])
-def rings(layers,c,loc,q=None):
+def rings(layers,c,loc,q=None,open_ends=False):
     n=len(layers[0])
-    faces=[tuple(reversed(range(n)))]
+    faces=[] if open_ends else [tuple(reversed(range(n)))]
     for k in range(len(layers)-1):
         for j in range(n):
             i=k*n+j; h=k*n+(j+1)%n
             faces.append((i,h,h+n,i+n))
-    faces.append(tuple(range((len(layers)-1)*n,len(layers)*n)))
+    if not open_ends:faces.append(tuple(range((len(layers)-1)*n,len(layers)*n)))
     piece(sum(layers,[]),faces,c,q,loc)
 def rect(w,d,z,k):
     a,b=w*.5,d*.5
@@ -84,110 +89,8 @@ def label(x,y,z,w,h):
     else:
         box(x,y-.018,z,h*.4,.012,h*.4,T,q=Quaternion((0,1,0),pi/4))
         for a in [-1,1]:seg(x+a*w*.28,y-.018,z,w*.225,h*.086,T)
-def vehicle():
-    # Four wheels sit on a common street plane. All measurements here are
-    # relative to the wheelbase and project to a single family length.
-    truck=k in ("reefer","truck","van")
-    cargo=k in ("truck","reefer")
-    width=.37 if truck else .435
-    r=.071 if truck else .079
-    x1=-.32 if truck else -.314
-    for i,x in enumerate([x1,.317]):
-        for j,side in enumerate([-1,1]):tread(x,side*(width*.5-.005),r,r,2*i+j)
-    box(0,0,.105,.95,width-.048,.074,K,.026)
-    box(0,0,.172,1,width,.122,C,E)
-    box(-.005,0,.118,1.015,width+.004,.029,T,.02)
-    box(.329,0,.229,.313,width*.974,.032,C,E)
-    if cargo:
-        box(-.173,0,.334,.639,width+.01,.35,A,.016)
-        box(-.173,0,.51,.655,width+.021,.025,T,.01)
-        box(-.173,0,.276,.642,width+.02,.042,C)
-        for sign in [-1,1]:
-            if k=="truck":
-                box(-.184,sign*(width*.5+.011),.387,.474,.017,.174,I)
-                box(-.184,sign*(width*.5+.045),.479,.518,.118,.017,C)
-                for j in range(7):box(-.41+j*.075,sign*(width*.5+.046),.485,.04,.122,.009,W)
-                box(-.184,sign*(width*.5+.038),.297,.48,.089,.014,T)
-                for x in [-.39,-.24,-.08,.04]:box(x,sign*(width*.5+.02),.38,.01,.01,.17,T)
-            else:
-                for i in range(7):box(-.431+i*.077,sign*(width*.5+.012),.379,.01,.013,.209,T)
-        if k=="reefer":
-            label(-.17,-width*.5-.025,.39,.27,.14)
-            box(.065,0,.539,.135,.32,.05,M,.012)
-    elif k=="pickup":
-        box(-.271,0,.246,.437,width,.085,C,.024)
-        box(-.27,0,.284,.394,width-.044,.022,K)
-        for j in range(4):box(-.389+j*.079,0,.305,.028,width-.075,.025,H)
-    length,start=(.251,.174) if cargo else (.812,-.45) if k=="van" else (.326,-.052) if k=="pickup" else (.563,-.328) if k=="hatch" else (.641,-.406) if k=="wagon" else (.505,-.244)
-    h=.195 if truck else .105 if k=="coupe" else .155 if s else .134
-    slope=.85 if truck else .71 if s else .64
-    center=start+length*.5
-    box(center,0,.229+h*.5,length,width*.974,h,C,E,scale=slope,shift=-.024)
-    box(center,0,.248+h*.44,length+.005,width*.99,h*.83,I,.014,scale=slope,shift=-.024)
-    for side in [-1,1]:
-        y=side*width*.5
-        for j in range(3 if length>.4 else 2):
-            off=length*(j/(2 if length>.4 else 1)-.5)
-            rod((center+off,y,.245),(center-.024+off*slope,y*slope,.232+h),.009,C)
-        for j in range(1 if length<.4 else 2):
-            box(center-length*.395+j*length*.49,y,.216,.053,.011,.009,T)
-        box(center+length*.43,y*1.11,.259,.044,.055,.03,T,.01)
-        if k=="van":box(center-.123,y*.937,.323,.424,.045,.17,C,.013)
-        if t==0:
-            for i in range(3):box(-.12+i*.038,y*1.02,.179,.028,.01,.073,"d6b883",q=Quaternion((0,1,0),.36))
-        else:
-            box(0,y*1.02,.153,.922,.009,.018 if s else .01,T)
-            if t==2:box(0,y*1.02,.176,.922,.009,.006,W)
-    box(center-.024,0,.234+h,length*slope+.022,width*slope+.036,.022,A if s or t==2 else C,E)
-    if k=="wagon" or s and truck:
-        for i in range(3):box(center-.125+i*.092,0,.253+h,.016,width*slope,.018,T)
-    for sign in [-1,1]:
-        if s:
-            rod((.479,.149*sign,.192),(.51,.149*sign,.192),.032,W,14)
-        else:box(.499,.139*sign,.191,.02,.073,.043,W,.006)
-        box(-.499,.136*sign,.183,.018,.052,.067,R)
-    box(.501,0,.17,.013,.198,.077,D)
-    for i in range(3+t):box(.51,0,.144+i*.013,.008,.17,.005,T)
-    box(.52,0,.114,.01,.092,.035,W)
-    if t==2:
-        for j in [-1,1]:box(.377,j*.052,.248,.18,.022,.007,T)
-        if k=="coupe":box(-.44,0,.282,.09,width,.017,K,.012)
-    # Mismatched repair panels, working fleet roof pods and coach-built details.
-    if t==0:
-        box(.407,0,.249,.136,width*.86,.011,"897864" if s else "917566",.008)
-        for side in [-1,1]:
-            y=side*(width*.5+.009)
-            box(-.344,y,.188,.128,.012,.064,"745345",.002)
-            for u in [-.046,.046]:
-                for v in [-.017,.017]:disk(-.344+u,y+side*.008,.188+v,.005,.007,M)
-            box(.12,y,.19,.054,.012,.052,A,q=Quaternion((0,1,0),.18))
-        box(.52,-.058,.103,.015,.088,.038,"d4cabb",q=Quaternion((1,0,0),-.253))
-        if not cargo:
-            top=.27+h
-            box(center-.04,0,top,length*.55,width*.66,.05,H,.012)
-            for x in [-1,1]:box(center-.04+x*.16*length,0,top+.01,.023,width*.68,.059,D)
-    elif t==1 and k in ("van","hatch","pickup","sedan"):
-        box(center-.022,0,.27+h,.15,width*.47,.063,A,.019,scale=.83)
-        for a in [-1,1]:box(center-.018,a*width*.234,.269+h,.086,.012,.024,C)
-    elif t==2:
-        for a in [-1,1]:
-            y=a*width*.511
-            box(0,y,.091,.429,.065,.014,T,.006)
-            for x in [x1,.317]:
-                line([(x-.088,y,.112),(x-.06,y,.154),(x+.052,y,.154),(x+.087,y,.112)],.009,T)
-            box(.032,y,.191,.057,.014,.059,T,q=Quaternion((0,1,0),.785))
-            disk(.032,y+a*.009,.192,.018,.007,K)
-        if not cargo:box(center-.024,0,.249+h,length*slope*.711,width*slope*.72,.012,I,.023)
-        for j in [-1,1]:
-            box(.498,j*.124,.225,.039,.086,.014,T,.006)
-            box(-.497,j*.131,.192,.03,.027,.067,T)
-    if k in ("hatch","van","sedan"):label(-.02,-width*.5-.012,.19,.137,.064)
-
-def personal_car(index):
-    sys.path.insert(0,str(Path(__file__).resolve().parent))
-    from coachwork import Coach
-    sys.path.pop(0)
-    car=Coach(k,index)
+def motor_car(index,personal):
+    car=Coach(k,index) if personal else Fleet(k,index,C,A)
     for key,mesh in car.parts.items():
         parts[key]=(mesh.vertices,mesh.faces,mesh.colors)
         pivots[key]=car.pivots[key]
@@ -241,6 +144,16 @@ def cleaning():
             box(0,-.01,.015,width+.028,.161 if mech else .094,.025,K if k!="flatmop" else M,E)
             if k=="broom":
                 for i in range(15):rod((-.114+i*.016,0,.04),(-.143+i*.02,-.045,.007),.012,A if i%2 else O)
+            if k=="flatmop":
+                # Stitch the washable pad below the rotating yoke. Keep the
+                # shaft pivot and floor contact independent of the fringe.
+                rod((-.054,0,.058),(.054,0,.058),.019,T,12)
+                for sign in (-1,1):
+                    box(sign*.048,0,.046,.019,.049,.038,C,.006)
+                    box(sign*.107,0,.059,.033,.068,.012,T,.004)
+                    for j in range(17):
+                        x=(j-8)*.015
+                        box(x,.048*sign,.015,.009,.014,.016,A if j%2 else W,.002)
             if mech:
                 for j,a in enumerate([-1,1]):tread(.0,a*.088,.055,.052,j)
                 box(0,-.085,.045,width*.72,.015,.014,T)
@@ -316,6 +229,20 @@ def cleaning():
             cyl(0,0,.886,.315,.02,K)
             if k=="bucketplain":line([(-.32,0,.76),(-.24,0,1.),(.24,0,1.),(.32,0,.76)],.019,S)
             if k=="bagbin":cyl(0,0,.97,.133,.17,K,.062)
+            if k=="barrel":
+                for x in (-.19,.19):
+                    cyl(x,0,.905,.063,.022,S,n=16)
+                    cyl(x,0,.926,.044,.025,T,n=6)
+                    box(x,0,.941,.058,.016,.009,D,.005)
+                for z in (.256,.552):cyl(0,0,z,.306+.088*z,.024,D,n=22)
+            if k=="ash":
+                # Spun snuffer with a dished opening and ribs around the grate.
+                rings([[(r*cos(i*tau/24),r*sin(i*tau/24),z) for i in range(24)]
+                    for z,r in ((.865,.35),(.944,.274),(.974,.215),(.974,.186),(.901,.139))],S,(0,0,0))
+                cyl(0,0,.906,.135,.011,K,n=20)
+                for j in range(7):
+                    x=.032*(j-3)
+                    rod((x,-.124,.937),(x,.124,.937),.009,D,8)
             label(0,-.365,.405,.376,.243)
             return
         wheels=k in ("bucket","wheelbin","hamper","dumpster")
@@ -331,20 +258,417 @@ def cleaning():
             part("lid",(0,.316,z+h+.047))
             box(0,0,z+h+.08,w,.635,.065,A,E)
             box(0,-.297,z+h+.136,.286,.071,.063,T,E)
+            if k=="dumpster":
+                for j in range(8):box(.113*(j-3.5),0,z+h+.123,.041,.492,.031,C,.012,scale=.81)
+                for x in (-.361,.361):rod((x-.071,.316,z+h+.047),(x+.071,.316,z+h+.047),.028,D,12)
+            if k=="trap":
+                for x in (-.415,.415):
+                    for y in (-.25,0,.25):cyl(x,y,z+h+.124,.026,.031,D,n=6)
+                line([(-.13,0,.647),(-.13,0,.719),(.13,0,.719),(.13,0,.647)],.015,T)
             part()
+        if k=="trap":
+            for a in (-1,1):
+                rod((a*.433,0,.305),(a*.572,0,.305),.096,S,18)
+                rod((a*.557,0,.305),(a*.594,0,.305),.123,T,18)
+                rod((a*.591,0,.305),(a*.596,0,.305),.089,K,18)
+        if k=="dumpster":
+            for a in (-1,1):
+                for y in (-.126,.126):
+                    box(.459*a,y,.441,.079,.109,.331,T,.013,shift=.032*a)
+                for y in (-.239,.239):
+                    box(.361*a,y,.379,.044,.088,.491,C,.007,shift=.041*a)
         if wheels:
             for j in range(4):tread((j%2-.5)*w*.68,(-1 if j<2 else 1)*.254,.077,.077,j)
         label(0,-.298,z+h*.51,w*.53,h*.33)
 
-def street():
-    if k in ("stripe","access","ramp","curb","pallet","drain"):
+def dock_ramp():
+    # Continuous fluted deck with raised guide channels. Both the approach lip
+    # and the flat loading end retain their original handling and floor contact.
+    def channel(y,d,profile,c):
+        n=len(profile)
+        v=[(x,y+side*d*.5,z) for side in (-1,1) for x,z in profile]
+        fs=[tuple(range(n)),tuple(reversed(range(n,2*n)))]
+        fs.extend((i,i+n,(i+1)%n+n,(i+1)%n) for i in range(n))
+        piece(v,fs,c)
+    channel(0,.673,[(-.5,.007),(.501,.007),(.501,.19),(.427,.19),(-.5,.02)],D)
+    channel(0,.672,[(-.5,.02),(.427,.19),(.427,.197),(-.5,.027)],S)
+    box(.464,0,.1935,.074,.672,.007,M)
+    pitch=Quaternion((0,1,0),-math.atan2(.17,.927))
+    count=10+t*2
+    for j in range(count):
+        a=(j+.55)/count
+        x=-.5+.927*a
+        z=.028+.17*a
+        for side in (-1,1):
+            box(x,.168*side,z,.022,.301,.006,D,.004,q=pitch)
+            box(x+.005,.168*side,z+.004,.006,.298,.003,M,q=pitch)
+    for side in (-1,1):
+        y=side*.3495
+        channel(y,.028,[(-.497,.007),(.501,.007),(.501,.211),(.433,.211),(-.479,.046)],C)
+        # Inlaid reflectors follow the incline, with a bolt at either end.
+        for j in range(7):
+            x=-.406+j*.129
+            z=.0447+(x+.479)*.181
+            box(x,y,z,.12,.024,.004,Y if not j%2 else K,q=pitch)
+        for j in range(4):
+            x=-.244+j*.188
+            disk(x,.363*side,.037+j*.012,.011,.004,T)
+        for x in (.45,.484):cyl(x,y,.209,.01,.004,T,n=8)
+    for i in range(t+1):
+        box(.452+i*.013,0,.198,.008,.125,.002,K)
+
+def parking_arm():
+    # The housing sits behind the boom so it can swing freely from its
+    # original live hinge, all the way to the nearly vertical stop.
+    cyl(0,0,.022,.155,.044,D,.143)
+    box(0,0,.055,.255,.221,.032,T,.025)
+    box(0,0,.216,.203,.177,.302,C,.026 if s else .012,scale=.91)
+    box(0,0,.366,.197,.171,.024,D,.012)
+    box(0,.058,.411,.173,.051,.116,C,.014)
+    box(0,-.087,.214,.146,.012,.229,D,.005)
+    box(0,-.095,.214,.131,.009,.211,C,.004)
+    for i in range(4):box(0,-.101,.133+i*.014,.085,.006,.007,K)
+    disk(.041,-.101,.244,.011,.008,T)
+    box(0,-.101,.286,.098,.009,.033,K)
+    for i in range(t+1):box(-.032+.031*i,-.107,.286,.015,.005,.014,G)
+    for x in [-.109,.109]:
+        for y in [-.087,.087]:cyl(x,y,.074,.01,.008,S,n=6)
+    cyl(-.045,.076,.659,.026,.392,D,.02,n=16)
+    for z in [.49,.811]:cyl(-.045,.076,z,.039,.023,T,n=16)
+    cyl(-.045,.076,.857,.035,.071,Y,.028,n=16)
+    cyl(-.045,.076,.8955,.031,.007,K,.021,n=16)
+    # Reinforced access hatch, reader, lock cylinder and service raceway.
+    for side in (-1,1):
+        x=.101*side
+        box(x,0,.212,.013,.119,.194,D,.005)
+        box(x*1.064,0,.225,.009,.109,.148,S,.004)
+        for i in range(7):
+            box(x*1.124,.0,.172+i*.017,.009,.094,.009,K,.004)
+        for z in (.129,.302):
+            for y in (-.041,.041):rod((x,y,z),(x*1.12,y,z),.006,T,6)
+        rod((x*.74,.071,.082),(x*.74,.071,.365),.012,S,12)
+        for z in (.11,.316):cyl(x*.74,.071,z,.016,.021,T,n=12)
+    for side in (-1,1):
+        for z in (.126,.305):disk(.055*side,-.103,z,.006,.008,M)
+    disk(.041,-.108,.244,.007,.009,K)
+    box(-.023,-.104,.232,.055,.028,.052,C,.009)
+    box(-.023,-.119,.233,.046,.009,.037,K,.004)
+    for i in range(3):
+        box(-.023,-.125,.229+i*.007,.013+i*.007,.004,.003,L)
+    for j in range(6):
+        a=j*tau/6
+        rod((-.045+.034*cos(a),.076+.034*sin(a),.819),(-.045+.03*cos(a),.076+.03*sin(a),.894),.003,D,6)
+    for z in (.835,.877):cyl(-.045,.076,z,.036,.005,T,n=20)
+    part("gate",(0,0,.433))
+    box(.42,0,.433,.933,.042,.059,W,.006)
+    box(.445,0,.406,.867,.046,.008,D,.004)
+    box(.88,0,.433,.013,.05,.061,K,.003)
+    for i in range(6):
+        x=.095+.137*i
+        box(x,0,.435,.071,.046,.055,R,.002,shift=.018 if s else 0.)
+        box(x,0,.443,.025,.049,.011,"ffb283")
+    disk(0,.003,.433,.035,.053,T)
+    disk(0,-.024,.433,.024,.006,D)
+    disk(0,-.027,.433,.013,.005,M)
+    for j in range(6):
+        a=tau*j/6
+        disk(cos(a)*.018,-.031,.433+sin(a)*.018,.003,.006,S)
+    for side in (-1,1):
+        for j in range(6):
+            x=.095+.137*j
+            box(x,.024*side,.423,.049,.004,.007,W,.002)
+        box(.046,.023*side,.434,.073,.009,.067,D,.006)
+    part()
+
+def parking_lantern():
+    # Tiered plinth, tapered fluted column, glazed cage and rolled eaves.
+    cyl(0,0,.024,.155,.048,D,.15,n=24)
+    cyl(0,0,.056,.142,.023,T,.118,n=24)
+    cyl(0,0,.097,.117,.063,C,.071,n=24)
+    cyl(0,0,.155,.067,.058,D,.056,n=20)
+    cyl(0,0,.439,.048,.527,C,.026,n=20)
+    for i in range(8):
+        a=tau*i/8
+        rod((.047*cos(a),.047*sin(a),.19),(.028*cos(a),.028*sin(a),.667),.0035,A,6)
+    for j in range(t+1):cyl(0,0,.184+j*.017,.052,.008,T,n=20)
+    for j in range(4):
+        a=pi*.25+pi*.5*j
+        cyl(.12*cos(a),.12*sin(a),.055,.011,.014,S,n=6)
+    cyl(0,0,.696,.042,.031,D,.057,n=24)
+    cyl(0,0,.727,.055,.032,C,.12,n=24)
+    cyl(0,0,.751,.126,.019,T,n=28)
+    cyl(0,0,.835,.099,.153,"ffdb92",.127,n=32)
+    for i in range(8 if s else 6):
+        a=tau*i/(8 if s else 6)
+        rod((.104*cos(a),.104*sin(a),.758),(.134*cos(a),.134*sin(a),.911),.008,C)
+    for z,r in ((.772,.108),(.897,.132)):cyl(0,0,z,r,.009,D,n=32)
+    cyl(0,0,.914,.142,.019,C,.16,n=28)
+    cyl(0,0,.926,.17,.009,T)
+    cyl(0,0,.945,.163,.03,C,.099,n=28)
+    cyl(0,0,.964,.104,.011,D,.061,n=24)
+    cyl(0,0,.979,.046,.02,T,.023,n=20)
+
+def patio_canopy():
+    panels=10 if s else 8
+    # Keep the reinforced ferrule at the original rib tip and the skirt
+    # inside the polygon spanned by the tips, even as the awning sways.
+    cyl(0,0,.024,.149,.048,D,.144,n=24)
+    cyl(0,0,.06,.14,.026,C,.069,n=24)
+    cyl(0,0,.097,.057,.055,T,.039,n=20)
+    cyl(0,0,.538,.022,.864,D,.016,n=20)
+    for z in [.162,.559,.632,.89]:cyl(0,0,z,.034,.024,T,n=20)
+    disk(0,-.026,.593,.027,.036,T)
+    rod((0,-.047,.593),(.061,-.047,.564),.007,S)
+    disk(.061,-.061,.564,.012,.044,H)
+    peak=1.0064276456832886
+    cyl(0,0,peak-.014,.025,.028,T,.012,n=20)
+    def strip(a,b,c):
+        n=len(a)
+        piece(a+b,[(j,n+j,n+j+1,j+1) for j in range(n-1)],c)
+    for panel in range(panels):
+        a=tau*panel/panels
+        edge=tau/panels
+        def gore(u,z,drape=0):
+            row=[]
+            for j in range(7):
+                f=j/6
+                p=.501*u
+                row.append((p*((1-f)*cos(a)+f*cos(a+edge)),p*((1-f)*sin(a)+f*sin(a+edge)),z+drape*sin(pi*f)))
+            return row
+        tint=C if (panel%2==0 or not t) else A
+        levels=[gore(.025,.984),gore(.25,.969,.006),gore(.64,.888,.019),gore(1,.795,.013)]
+        levels.extend((gore(1,.781,.013),gore(1,.751,-.025),gore(1,.744,-.025)))
+        # Supply shaders are two-sided. Share the skin with the underside.
+        for lo,hi,hue in zip(levels,levels[1:],[tint,tint,tint,T,tint,A]):
+            strip(lo,hi,hue)
+        line([row[0] for row in levels[:3]]+[(.495*cos(a),.495*sin(a),.798)],.004,T)
+        rod((0,0,.914),(.483*cos(a),.483*sin(a),.79),.006,D)
+        rod((0,0,.63),(.258*cos(a),.258*sin(a),.846),.005,S)
+        cyl(.258*cos(a),.258*sin(a),.846,.009,.013,T,n=8)
+        # Fabric binding follows the curved valance and terminates in a rib cap.
+        line(levels[-1],.0027,T)
+        rod((.476*cos(a),.476*sin(a),.801),(.505*cos(a),.505*sin(a),.793),.006,S,8)
+        cyl(.501*cos(a),.501*sin(a),.786,.006,.018,T,n=8)
+
+def cloche(x,y,z,r,metal):
+    # Covered dish crest repeated on the projecting sign, menu and fabric banner.
+    line([(x+r*cos(a*pi/12),y,z+r*.84*sin(a*pi/12)) for a in range(13)],r*.084,metal)
+    rod((x-r*1.25,y,z-r*.13),(x+r*1.25,y,z-r*.13),r*.094,metal)
+    disk(x,y,z+r*.96,r*.148,r*.17,metal)
+
+def shop_sign(pickup):
+    tall=k in ("sign","marquee","banner")
+    if tall:
+        cyl(0,0,.029,.153,.058,D,.145,n=24)
+        cyl(0,0,.062,.139,.026,C,.091,n=24)
+        cyl(0,0,.088,.069,.041,T,.04,n=20)
+        for i in range(4):
+            cyl(.114*cos(i*pi/2),.114*sin(i*pi/2),.07,.008,.012,S,n=6)
+        rod((0,0,.09),(0,0,.967 if k=="banner" else .826),.023,D,16)
+        for z in (.131,.435,.476):cyl(0,0,z,.032,.023,T,n=16)
+    if k=="banner":
+        # A tensioned feather flag. Both edges, seams and printed field follow
+        # the same curved section to keep the hem attached from either side.
+        def fabric(u,v,d=0):
+            width=.276+.027*sin(pi*v)-.147*v**8
+            return (.017+u*width,-.019+u*(.036*sin(7*v+3*u)+.009*u)-d,.174+v*.801+.058*(1-v)*u-.041*u*u)
+        for j,hue in enumerate([C,T,C,A,C,T,C]):
+            u1,u2=[(0,.047),(.047,.078),(.078,.19),(.19,.77),(.77,.925),(.925,.956),(.956,1)][j]
+            rows=[[fabric(u,v/16) for u in (u1,(u1+u2)/2,u2)] for v in range(17)]
+            piece(sum(rows,[]),[(p,p+1,p+4,p+3) for p in range(48) if p%3!=2],hue)
+        for v in (0,1):line([fabric(j/12,v) for j in range(13)],.004,T)
+        for z in (.197,.551,.922):cyl(0,0,z,.026,.036,T,n=12)
+        for v in (.213,.27,.327,.696,.753):
+            line([fabric(u,v+.048*(1-abs(u-.48)*4),.007) for u in (.245,.48,.718)],.008,(W if not t else C))
+        line([fabric(.484+.169*cos(j*pi/8),.49+.071*sin(j*pi/8),.007) for j in range(17)],.007,(W if not t else C))
+        cyl(0,0,.976,.027,.025,T,n=16)
+        return
+    if k=="board":
+        for a in (-1,1):
+            for b in (-1,1):
+                rod((a*.262,b*.228,.006),(a*.262,0,.965),.022,H,10)
+                box(a*.262,b*.223,.026,.069,.069,.052,D,.014)
+            rod((a*.257,-.155,.301),(a*.257,.155,.301),.009,T)
+            disk(a*.262,-.016,.94,.028,.063,T)
+        box(0,0,.949,.59,.081,.059,O,.014)
+        # Both chalk faces lean with the frame. Trays, price dots and a stick
+        # of chalk follow the front face, with no overlap at the hinge.
+        for side in (-1,1):
+            q=Quaternion((1,0,0),side*.226)
+            box(0,.109*side,.524,.525,.047,.803,O,.015,q)
+            box(0,.136*side,.524,.465,.021,.731,"244044",.008,q)
+        for j in range(5):
+            z=.626-j*.094
+            y=-.154+(z-.524)*.231
+            box(-.061,y,z,.26+.055*sin(13*j),.01,.011,W,q=Quaternion((1,0,0),-.226))
+            box(.152,y,z,.059,.012,.017,A)
+        cloche(0,-.122,.747,.076,T)
+        box(0,-.224,.158,.562,.093,.036,C,.009)
+        rod((.038,-.244,.184),(.154,-.244,.184),.009,W)
+        return
+    blade=k=="blade"
+    marquee=k=="marquee"
+    if blade:
+        box(.451,0,.344,.073,.193,.679,D,.015)
+        box(-.011,0,.644,1,.064,.049,T,.014)
+        rod((.412,0,.376),(.188,0,.652),.018,S)
+        for x in (-.361,.217):cyl(x,0,.574,.012,.121,D,n=14)
+    w=.871 if blade else .594 if marquee else .55
+    h=.48 if marquee else .446 if blade else .335
+    x=-.056 if blade else 0.
+    z=.293 if blade else .727
+    y=.0 if blade else -.052
+    box(x,y,z,w,.081,h,C,.026 if s else .012)
+    for a in (-1,1):
+        box(x,y+a*.04,z,w*.959,.015,h*.941,T,.007)
+        box(x,y+a*.049,z,w*.893,.011,h*.841,I,.004)
+        f=y+a*.061
+        if marquee:
+            cloche(x,f,z+.01,.098,W)
+            for j in range(3):box(x,f,z-.073-j*.03,.25+.057*(j%2),.012,.012,A)
+        elif blade:cloche(x,f,z-.046,.126,W)
+        elif pickup:
+            box(-.098,f,z-.012,.117,.008,.122,A,.014)
+            line([(-.132,f,z+.043),(-.13,f,z+.093),(-.067,f,z+.093),(-.065,f,z+.043)],.011,W)
+        if k=="sign":
+            x0=.111 if pickup else 0.
+            rod((x0-(.061 if pickup else .174),f,z),(x0+.089,f,z),.016,W)
+            for dir in [-1,1]:rod((x0+.106,f,z),(x0+.011,f,z+dir*.081),.014,W)
+        if marquee:
+            for j in range(10):
+                disk(x+w*(j/9-.5)*.81,f,z+.446*a*h,.012,.016,Y)
+                disk(x+w*(j/9-.5)*.81,f,z-.446*a*h,.012,.016,Y)
+        else:
+            for i in [-1,1]:
+                for j in [-1,1]:disk(x+w*.457*i,y+a*.05,z+h*.405*j,.009,.009,M)
+    if marquee:
+        for a in (-1,1):
+            box(a*.293,y,z,.021,.103,h*.978,T,.009)
+            cyl(a*.292,y,z+.216,.018,.075,S,.012,n=12)
+        box(x,y,z+h*.494,w*1.07,.141,.042,C,.017,scale=.9)
+    if not blade:
+        for a in (-1,1):
+            line([(0,0,.39),(a*.151,0,z-h*.502),(a*.151,y,z-h*.466)],.012,S)
+    if t:
+        box(x,y,z-h*.492,w*.814,.085,.019,A,.007)
+
+def veranda():
+    if k=="awning":
+        # Telescoping arms, geared roller, sewn stripes and scalloped edging.
+        rod((-.50,0,.242),(.50,0,.242),.026,D,14)
+        rod((-.493,-.33,.108),(.493,-.33,.108),.012,T,12)
+        for a in (-1,1):
+            x=a*.428
+            box(x,.006,.161,.056,.032,.236,S,.007)
+            line([(x,0,.066),(x*.82,-.159,.089),(x,-.33,.108)],.011,T)
+            disk(x*.82,-.159,.089,.018,.028,D)
+            rod((x,0,.168),(x*.882,-.159,.087),.007,M)
+            for z in (.074,.247):disk(x,-.016,z,.007,.009,K)
+        for i in range(11):
+            x=(i-5)*.089
+            hue=C if i%2 else A
+            def seam(f):
+                u=f/6
+                return (x+.089*(u-.5),-.34,.038+.022*(1-sin(pi*u)))
+            box(x,-.166,.19,.089,.371,.014,hue,q=Quaternion((1,0,0),.393))
+            v=[(seam(j)[0],-.34,.119) for j in range(7)]+[seam(j) for j in range(7)]
+            piece(v,[(j+7,j+8,j+1,j) for j in range(6)],hue)
+            line(v[7:],.0037,T)
+        return
+    if k=="heater":
+        cyl(0,0,.027,.157,.054,D,.143,24)
+        cyl(0,0,.163,.121,.227,C,.104,24)
+        for z in (.077,.267):cyl(0,0,z,.124 if z<.18 else .11,.023,T,n=24)
+        cyl(0,0,.293,.103,.04,T,.046,n=24)
+        cyl(0,0,.514,.032,.432,S,.027,20)
+        for z in (.353,.654):cyl(0,0,z,.041,.022,D,n=16)
+        cyl(0,0,.737,.107,.088,C,.125,24)
+        disk(0,-.123,.744,.021,.018,K)
+        cyl(0,0,.838,.089,.14,Y,n=24)
+        for z in (.782,.811,.846,.879,.912):cyl(0,0,z,.103,.009,T,n=24)
+        for j in range(12):
+            a=tau*j/12
+            cyl(.102*cos(a),.102*sin(a),.848,.005,.129,D,n=6)
+        cyl(0,0,.924,.214,.017,T,n=32)
+        cyl(0,0,.957,.213,.054,S,.076,32)
+        cyl(0,0,.989,.073,.017,T,.05,20)
+        return
+    if k=="tree":
+        cyl(0,0,.028,.208,.053,D,.18,22)
+        cyl(0,0,.059,.153,.033,C,.061,22)
+        cyl(0,0,.45,.038,.761,O,.027,18)
+        for z in (.091,.481,.715,.827):cyl(0,0,z,.048,.022,T,n=16)
+        for i in range(6):
+            a=i*tau/6
+            def p(r,z):return (r*cos(a),r*sin(a),z)
+            line([p(.02,.689),p(.119,.799),p(.162,.805),p(.197,.867)],.015,H)
+            line([p(.02,.826),p(.089,.871),p(.125,.961)],.016,C)
+            for r,z in ((.197,.867),(.125,.961)):oval(*p(r,z),.024,.024,.023,T)
+        oval(0,0,.892,.038,.038,.072,C)
+        return
+    if k=="rail":
+        for a in [-1,1]:
+            for z in (.123,.562):cyl(.448*a,0,z,.042,.037,C,n=16)
+            for x in (-.043,.043):cyl(.448*a+x,0,.055,.009,.018,T,n=6)
+        for i in range(7):
+            x=.104*(i-3)
+            rod((x,0,.267),(x,0,.586),.012,D)
+            box(x,0,.48,.044,.028,.044,T,.004,Quaternion((0,1,0),pi/4))
+        box(0,0,.659,.984,.088,.038,O,.017)
+
+
+def street(item):
+    if k=="ramp":return dock_ramp()
+    if k in ("marquee","sign","board","blade","banner"):return shop_sign(item["id"]=="pickup-zone-sign")
+    if k in ("tree","awning","heater"):return veranda()
+    if item["id"]=="patio-rail":veranda()
+    if k=="kiosk":
+        # A check-in portrait screen tipped toward the guest, above a
+        # receipt slot. Keep the paper attached to the throat of the printer.
+        box(0,0,.035,.398,.281,.07,D,.043,scale=.89)
+        box(0,.032,.389,.201,.134,.677,C,.023,scale=.74)
+        box(0,-.035,.26,.148,.013,.308,A,.009)
+        box(0,0,.522,.316,.266,.132,C,.022)
+        box(0,-.138,.54,.251,.036,.052,K,.007)
+        box(-.031,-.181,.523,.131,.084,.006,W,q=Quaternion((1,0,0),.522))
+        disk(.089,-.157,.54,.009,.009,G)
+        box(0,-.085,.463,.324,.213,.029,T,.009)
+        tilt=Quaternion((1,0,0),-.266)
+        def screen(x,y,z,w,d,h,hue):
+            center=tilt@Vector((x,y,z))+Vector((0,.022,.795))
+            box(*center,w,d,h,hue,.009,tilt)
+        screen(0,0,0,.318,.078,.442,T)
+        screen(0,-.041,0,.299,.022,.419,K)
+        screen(0,-.053,0,.269,.007,.362,I)
+        screen(0,-.059,.128,.221,.007,.046,A)
+        for j in range(3):
+            screen(-.079,-.059,.057-.056*j,.032,.005,.032,L)
+            screen(.025,-.059,.057-.056*j,.133,.005,.012,W)
+        screen(0,-.059,-.128,.177,.006,.038,G)
+        return
+    if k=="gate":return parking_arm()
+    if k=="lamp":return parking_lantern()
+    if k=="parasol":return patio_canopy()
+    if k in ("stripe","access","curb","pallet","drain"):
         if k=="pallet":
-            for x in [-.397,0,.397]:box(x,0,.066,.109,.8,.094,H)
-            for j in range(6):box(0,-.357+j*.143,.13,1,.114,.044,O if not j%2 else C)
-        elif k=="ramp":box(0,0,.109,1,.73,.204,S,.01,scale=.03,shift=.486)
+            for x in [-.397,0,.397]:
+                box(x,0,.012,.125,.824,.024,H,.006)
+                for y in [-.34,0,.34]:box(x,y,.059,.111,.128,.075,C,.009)
+                box(x,0,.104,.125,.824,.023,H,.004)
+            for j in range(6):
+                y=-.357+j*.143
+                box(0,y,.133,1,.114,.035,O if not j%2 else C,.005)
+                for x in (-.397,0,.397):
+                    for i in (-1,1):cyl(x+.029*i,y,.151,.007,.004,D,n=7)
         elif k=="curb":
-            box(0,0,.066,1,.135,.132,D,.03,scale=.92)
-            for j in [-1,0,1]:seg(.319*j,-.071,.06,.16,.07,Y)
+            rings([rect(1,.169,0,.022),rect(1,.169,.043,.022),rect(.924,.085,.116,.014),
+                   rect(.897,.074,.127,.011)],D,(0,0,0))
+            for a in (-1,1):
+                for j in [-1,0,1]:
+                    box(.327*j,.065*a,.079,.158,.014,.074,Y,.006,q=Quaternion((1,0,0),.522*a))
+                    box(.327*j,.074*a,.079,.099,.007,.024,W,q=Quaternion((1,0,0),.522*a))
+                cyl(.203*a,0,.128,.025,.009,K,n=12)
+                cyl(.203*a,0,.134,.016,.009,S,n=6)
         else:
             box(0,0,.006,1,.538,.012,D if k!="access" else B)
             for j in [-1,1]:box(0,j*.257,.015,1,.022,.008,W)
@@ -354,27 +678,22 @@ def street():
                 for i in range(15):rod((.09*cos(i*.4),.09*sin(i*.4),.02),(.09*cos((i+1)*.4),.09*sin((i+1)*.4),.02),.009,W)
                 cyl(-.088,0,.02,.027,.02,W)
                 line([(-.076,0,.02),(.02,0,.02),(.07,.096,.02)],.009,W)
-        for j in range(t+1):box(-.432+j*.056,0,.168 if k=="pallet" else .032,.025,.206,.014,T)
-    elif k in ("sign","marquee","blade","open","exit","banner","warning","board","frame","calendar","mirror","menu","binder","clipboard","panel"):
-        tall=k in ("sign","marquee","banner","warning","board")
+        if k not in ("pallet","curb"):
+            for j in range(t+1):box(-.432+j*.056,0,.032,.025,.206,.014,T)
+    elif k in ("open","exit","warning","frame","calendar","menu","binder","clipboard","panel"):
+        tall=k=="warning"
         w=.58 if tall else 1.
-        if k=="banner":w=.32
         if k in ("menu","binder","clipboard","frame","panel"):w=.735
-        h=.48 if k in ("sign","marquee","exit","blade","open") else .791 if tall else .922
+        h=.48 if k in ("exit","open") else .791 if tall else .922
         z=1.-.5*h if tall else .5*h+.016
-        if k in ("warning","board"):
+        if tall:
             for j in [-1,1]:
                 for a in [-1,1]:rod((a*w*.46,j*.234,0),(a*w*.46,0,.987),.029,T)
                 rod((-w*.46,j*.215,.094),(w*.46,j*.215,.094),.028,T)
-        elif tall:
-            cyl(0,0,.027,.14,.054,D)
-            cyl(0,0,.464,.032,.91,T)
-        elif k=="blade":
-            box(.444,0,.266,.087,.25,.537,D)
-        front=-.224 if k in ("warning","board") else -.063
+        front=-.224 if tall else -.063
         box(0,front+.044,z,w,.083,h,C,E)
-        seg(0,front-.003,z,w*.887,h*.88,Y if k=="warning" else L if k=="mirror" else W if k in ("calendar","clipboard","menu","binder","frame") else G if k=="exit" else I)
-        if k in ("sign","exit","blade"):
+        seg(0,front-.003,z,w*.887,h*.88,Y if k=="warning" else W if k in ("calendar","clipboard","menu","binder","frame") else G if k=="exit" else I)
+        if k=="exit":
             seg(0,front-.012,z,w*.51,.044,W)
             for a in [-1,1]:rod((.266*w,front-.015,z),(.05*w,front-.015,z+a*.106),.021,W)
         elif k=="warning":
@@ -390,15 +709,15 @@ def street():
             seg(-.033,front-.02,z+.055,.022,.112,Y)
             seg(.094,front-.02,z,.133,.021,Y)
             rod((.219,front-.022,z+.103),(.349,front-.022,z-.103),.011,Y)
-        elif k!="mirror":
+        else:
             label(0,front-.017,z+h*.21,w*.71,h*.26)
-            for i in range(3+t):seg(-.028,front-.014,z-h*(i*.065+.026),w*(.46+.15*(i%2)),.017,T if k in ("board","marquee","banner") else D)
+            for i in range(3+t):seg(-.028,front-.014,z-h*(i*.065+.026),w*(.46+.15*(i%2)),.017,D)
         if t==2:
             for j in [-1,1]:
                 for i in range(8):disk((i/7-.5)*w*.85,front-.012,z+j*h*.46,.011,.012,Y)
         elif not t:box(-w*.342,front-.038,z-h*.313,.073,.02,.177,O,q=Quaternion((0,1,0),-.46))
         if s:box(0,front,z+h*.49,w*1.04,.118,.049,T,.018)
-    elif k in ("gate","lamp","post","heater","parasol","stand","tree","meter","charger","punch","kiosk","barrier","rack","rail","ladder"):
+    elif k in ("post","stand","meter","charger","punch","barrier","rack","rail","ladder"):
         if k in ("barrier","rail","rack","ladder"):
             a=.258 if k=="ladder" else .448
             h=.98 if k=="ladder" else .655
@@ -412,40 +731,38 @@ def street():
             if k=="rack":
                 for x in [-.28,-.14,0,.14,.28]:rod((x,0,.19),(x,0,.612),.019,T)
             return
-        r=.067 if k in ("heater","post","meter") else .029
+        r=.067 if k in ("post","meter") else .029
         cyl(0,0,.036,.155,.072,D,.123)
         cyl(0,0,.465,r,.868,C,r*.675)
         for j in range(t+1):cyl(0,0,.205+j*.054,r+.019,.023,T)
-        if k=="gate":
-            box(0,0,.224,.165,.165,.448,C,E)
-            part("gate",(0,0,.433))
-            box(.42,0,.433,.933,.056,.067,W)
-            for i in range(6):box(.084+.143*i,0,.433,.072,.059,.07,R)
-            part()
-        elif k=="parasol":
-            cyl(0,0,.895,.5,.199,C,.037,10 if s else 8)
-            cyl(0,0,.773,.501,.066,T,n=10 if s else 8)
-            for j in range(8):rod((0,0,1),(.473*sin(j*pi/4),.473*cos(j*pi/4),.796),.007,A)
-        elif k in ("heater","lamp","post"):
+        if k=="post":
             cyl(0,0,.843,.11,.183,Y,.125)
             cyl(0,0,.953,.17,.072,T,.063)
-        elif k=="tree":
-            for a in range(6):rod((0,0,.715),(.242*sin(a),.242*cos(a),.952),.017,T)
         else:
             box(0,0,.753,.449,.14,.493,C,E)
             seg(0,-.075,.795,.371,.238,I)
             label(0,-.091,.796,.284,.104)
-            if k=="charger":line([(.231,0,.72),(.345,0,.343),(.3,0,.202),(.18,0,.275),(.187,0,.601)],.018,K)
-    elif k in ("awning","lights"):
+            if k=="charger":
+                box(0,0,.508,.472,.175,.029,T,.013)
+                box(0,-.048,.999,.478,.236,.034,C,.013)
+                box(0,-.146,.986,.437,.042,.015,T,.006)
+                box(0,-.078,.604,.34,.038,.076,D,.012)
+                for j in range(3):disk(.045*j+.038,-.099,.607,.015,.014,G if j==1 else M)
+                box(-.071,-.099,.604,.113,.019,.026,K,.004)
+                for i in range(6):box(-.227,0,.668+i*.039,.012,.084,.014,D)
+                box(0,.002,.302,.119,.128,.364,C,.014)
+                box(0,-.065,.303,.076,.009,.244,D,.003)
+                line([(.218,0,.776),(.278,0,.739),(.313,0,.591),(.344,0,.307),(.321,0,.201),
+                    (.266,0,.162),(.188,0,.164),(.127,0,.22),(.122,0,.327),(.171,0,.454),(.223,-.077,.631)],.015,K)
+                rod((.183,-.059,.511),(.247,-.081,.627),.022,T)
+                rod((.247,-.081,.627),(.216,-.008,.672),.033,D,12)
+                box(.216,-.08,.638,.045,.028,.063,G,.009)
+    elif k=="lights":
         rod((-.5,0,.23),(.5,0,.23),.021,D)
         for i in range(11):
             x=-.45+i*.09
-            if k=="awning":
-                box(x,-.16,.156,.09,.357,.022,C if i%2 else A,q=Quaternion((1,0,0),.388))
-                box(x,-.32,.066,.09,.026,.088,C if i%2 else A)
-            else:
-                rod((x,0,.23),(x,0,.1+.042*(i%2)),.005,K)
-                oval(x,0,.083+.042*(i%2),.024,.024,.038,Y if i%2 else C)
+            rod((x,0,.23),(x,0,.1+.042*(i%2)),.005,K)
+            oval(x,0,.083+.042*(i%2),.024,.024,.038,Y if i%2 else C)
 
 def small():
     if k in ("fork","spoon","ladle","whisk","peeler","brush","pin","scoop","scraper","scanner","panbrush","stamp","thermo","iron"):
@@ -578,24 +895,90 @@ def packaged():
         for j in range(4):
             for l in range(11):disk(-.394+l*.081,-.359,.058+j*.08,.024,.016,D)
 
+def break_sofa():
+    # Smooth upholstered corners and welt seams, keeping a firm frame.
+    def pad(x,y,z,w,d,h,cloth,trim,back=False):
+        def contour(spread,lift):
+            a,b=spread*w*.5,spread*d*.5
+            r=min(a,b)*(.3 if s else .18)
+            row=[]
+            for j,(sx,sy) in enumerate(((1,1),(-1,1),(-1,-1),(1,-1))):
+                for i in range(4):
+                    angle=j*pi*.5+i*pi/6
+                    row.append((sx*(a-r)+r*cos(angle),sy*(b-r)+r*sin(angle),lift*h))
+            return row
+        q=Quaternion((1,0,0),pi*.5-.11) if back else None
+        rings([contour(w,z) for w,z in ((.86,-.5),(.97,-.38),(1,-.17),(1,.21),(.96,.4),(.84,.5))],cloth,(x,y,z),q)
+        rings([contour(1,.185),contour(1.008,.214),contour(1,.248)],trim,(x,y,z),q)
+    # Capped feet meet the floor on the same plane as the old angled legs.
+    for side in (-1,1):
+        for end in (-1,1):
+            x,y=side*.437,end*.186
+            foot=-.00660298764705658
+            cyl(x,y,foot+.01,.036,.02,D,n=16)
+            cyl(x,y,.064,.027,.105,H,.045,n=12)
+            cyl(x,y,.1,.046,.016,T,n=16)
+    box(0,0,.131,.949,.462,.061,H,.026)
+    box(0,0,.166,.96,.463,.024,T,.014)
+    box(0,0,.203,.984,.495,.067,C,.032)
+    box(0,.213,.436,.949,.099,.514,C,.037,scale=.986)
+    for side in (-1,1):
+        box(side*.448,-.009,.302,.104,.454,.268,C,.026)
+        pad(side*.441,-.012,.434,.113,.445,.095,A,T)
+        if t>0:box(side*.446,-.239,.32,.052,.012,.164,A,.005)
+    count=3 if s else 2
+    w=.78/count
+    for i in range(count):
+        x=(i-(count-1)*.5)*w
+        pad(x,-.041,.281,w-.006,.409,.115,C,A)
+        pad(x,.128,.505,w-.004,.35,.116,C,A,True)
+        if t:
+            for j in range(t):
+                disk(x+(j-(t-1)*.5)*.104,.069,.501,.013,.011,T)
+    if t==2:
+        for side in (-1,1):
+            pad(.286*side,-.021,.429,.176,.172,.083,A,C,True)
+            disk(.286*side,-.064,.429,.011,.008,C)
+
 def furniture():
-    if k in ("bench","sofa","booster","highchair","wc"):
-        if k=="wc":
-            box(0,.219,.619,.567,.259,.611,C,E)
-            cyl(0,-.058,.214,.21,.428,W,.324,ratio=1.195)
-            cyl(0,-.062,.47,.343,.074,T,ratio=1.191)
-            cyl(0,-.062,.51,.249,.017,I,ratio=1.187)
-            return
+    if k=="sofa":return break_sofa()
+    if k=="bench":
+        for x in (-.391,.391):
+            for sign in (-1,1):
+                rod((x,sign*.149,.02),(x,sign*.105,.231),.023,D,10)
+                cyl(x,sign*.149,.016,.035,.032,T,n=12)
+            box(x,0,.206,.05,.344,.036,T,.008)
+            rod((x,.118,.22),(x,.181,.521),.019,D,10)
+            line([(x,-.114,.227),(x,-.121,.324),(x,-.091,.359),(x,.129,.368)],.015,T)
+            box(x,.013,.367,.054,.242,.026,H,.014)
+        rod((-.39,0,.145),(.39,0,.145),.016,D)
+        for i in range(5):
+            y=(i-2)*.064
+            box(0,y,.249+.49*y*y,1,.059,.042,O if i%2 else C,.007)
+            for x in (-.391,.391):cyl(x,y,.271+.49*y*y,.006,.006,T,n=8)
+        for i in range(3):
+            box(0,.137+i*.014,.317+i*.077,.99,.041,.072,C if i!=1 else O,.009,q=Quaternion((1,0,0),-.178))
+        box(0,.171,.521,1,.056,.035,T,.011)
+        return
+    if k in ("booster","highchair"):
         h=.607 if k=="highchair" else .276
         for j in [-1,1]:
             for i in [-1,1]:rod((.437*i,.186*j,0),(.386*i,.162*j,h),.033,T)
         box(0,0,h,1,.495,.122,C,E)
         box(0,.206,h+.193,.975,.113,.448,C,E)
-        if k=="bench":
-            for j in range(4):box(0,.135,h+.069+j*.091,.97,.046,.073,A,E)
-        else:
-            for j in [-1,1]:box(j*.431,0,h+.093,.098,.435,.176,A,E)
-        if k=="highchair":box(0,-.241,h+.216,.855,.222,.055,T,E)
+        for j in [-1,1]:box(j*.431,0,h+.093,.098,.435,.176,A,E)
+        if k=="highchair":
+            box(0,-.241,h+.216,.855,.222,.055,T,E)
+            box(0,-.241,h+.244,.791,.189,.012,W,.016)
+            box(0,-.213,h+.135,.072,.068,.154,D,.018)
+            box(0,-.185,h*.49,.824,.161,.042,H,.015)
+            for x in (-.416,.416):
+                rod((x,-.181,.27),(x,.181,.27),.021,S)
+                disk(x,-.222,h+.093,.037,.019,T)
+            box(0,.134,h+.243,.627,.078,.241,A,.033)
+            for a in (-1,1):
+                line([(a*.22,.107,h+.3),(a*.159,.062,h+.205),(0,.013,h+.081)],.018,D)
+            box(0,.009,h+.091,.085,.053,.048,T,.008)
         if t==2:
             for i in range(5):disk((i-2)*.187,.128,h+.272,.018,.03,T)
     elif k in ("jack","cart","shelf","trolley"):
@@ -723,34 +1106,142 @@ def furniture():
         label(-w*.219,y-.036,base+h*.928,w*.283,h*.106)
         for j in range(1+t):disk(w*.349-j*.069,y-.035,base+h*.933,.019,.027,G if j else Y)
 
-def landform():
-    if k=="Tree":
-        rod((0,0,.07),(.056,0,1.82),.137,H,8,.075)
-        for j in range(6):
-            a=j*1.77
-            u,v=cos(a),sin(a)
-            rod((u*.29,v*.29,.025),(0,0,.28),.041,"674130",6,.088)
-            rod((0,0,.92+.118*j),(.46*u,.46*v,1.69+.118*j),.071,O,7,.032)
-        if s:
-            for j in range(4):
-                cyl(0,0,1.27+.44*j,.895-.115*j,1.27,["23574a","338163","539751","93b04b"][j],.02,9)
-        else:
-            for j in range(7):
-                a=j*1.77
-                oval(.44*cos(a),.44*sin(a),1.68+.10*j,.5,.49,.97,["427953","588f48","98aa48"][j//3])
-            oval(.04,0,2.36,.57,.57,1.04,"aac052")
-    elif k=="Rock":
-        for j,(x,y,z,r) in enumerate([(0,0,.3,.56),(.48,-.17,.15,.26),(-.44,.28,.11,.18),(-.27,-.45,.08,.115)]):
-            cyl(x,y,z,r,z*2,["656574","928278"][s],r*.76,7)
-            cyl(x,y,z*2.22,r*.76,z*.45,["a39b9c","bda782"][s],r*.48,7)
+# Preserve both footprints in the editor. The server reserves a 2.0, 1.5 or
+# 1.25 m square respectively. The fourth pigment byte matches OutdoorSurfaces.
+LAND_SIZE={
+    "Tree":((1.5625,1.5414,2.88),(1.4549,1.5689,2.88)),
+    "Rock":((1.45,1.1971,.7924),(1.45,1.2713,.844)),
+    "Debris":((1.1578,1.16,.5986),(1.0902,1.16,.6003))
+}
+def surface(h,kind):return h+f"{(kind+1)*8:02x}"
+
+def strata(at,span,turn,profile,kind,n=10,ruffle=0):
+    # Build contiguous rings with matching strata even where a face slopes.
+    # The varying outline is shared vertically for deliberate plane breaks.
+    layers=[];tones=[]
+    u,v=cos(turn),sin(turn)
+    for height,width,lean,color in profile:
+        loop=[]
+        for j in range(n):
+            a=tau*j/n
+            r=width*(1+.084*sin(3*a+turn)+.056*cos(4*a-turn))
+            x=r*cos(a)*span[0];y=r*sin(a)*span[1]
+            z=height+lean*(r*cos(a-.29)+.32*sin(3*a+turn))
+            if ruffle:z+=ruffle*width*(j%2)*sin(pi*height)
+            loop.append((x*u-y*v,x*v+y*u,z*span[2]))
+            tones.append(rgb(surface(color,kind)))
+        layers.append(loop)
+    rings(layers,profile[0][3],at)
+    parts[current][2][-len(tones):]=tones
+
+def outcrop():
+    # Cool limestone and iron-rich sandstone, each with a narrow mineral seam.
+    dark,mid,light,vein=(("575462","807d82","c2b4a4","d4c2a1"),
+                         ("6c5755","aa8265","d9b37e","efcc96"))[s]
+    field=([(0,.12,.43,.42,.80,2.44),(-.42,-.10,.30,.23,.52,-.72),
+            (.35,-.22,.31,.26,.38,.82),(-.04,-.37,.22,.15,.18,2.53)],
+           [(-.22,-.03,.44,.45,.77,-.35),(.28,.18,.40,.31,.53,2.13),
+            (.18,-.26,.32,.24,.32,1.04),(-.37,.31,.19,.14,.21,.14)])[s]
+    for i,(x,y,w,d,h,angle) in enumerate(field):
+        seam=.405+.108*sin(3.6*i+s)
+        tilt=.077*cos(angle)
+        strata((x,y,0),(w,d,h),angle,[(0,.79,0,dark),(.12,.98,.026,mid),
+            (seam,.98,tilt,mid),(seam+.009,.963,tilt,dark),(seam+.013,.98,tilt,vein),
+            (seam+.026,.997,tilt,vein),(seam+.031,.997,tilt,mid),
+            (.77,.92,-.089,mid),(.89,.87,-.142,light),(1,.52-.05*(i%2),-.20,light)],6,9)
+    # Small chips on the perimeter break up the footprint.
+    for j in range(9):
+        a=2.4*j+s
+        r=.036+.01*(j%4)
+        strata((.54*cos(a),.44*sin(a),0),(r*1.48,r,r*1.29),a*.73,
+               [(0,.86,0,dark),(.51,1,.09,mid),(1,.53,.14,light)],6,6)
+
+def bough(at,span,angle,hues):
+    a,b,c=hues
+    strata(at,span,angle,[(0,.47,0,a),(.23,.91,-.11,a),(.45,1,.08,b),
+            (.82,.78,-.04,b),(1,.33,.05,c)],0,10,.18)
+
+def sapling():
+    # Flared roots and an off-axis fork under either a deciduous crown or a fir.
+    bark=surface("79503d",4)
+    strata((0,0,0),(.17,.155,2.20),.75,[(0,1.35,0,"4c3432"),(.08,.94,.018,"704633"),
+        (.29,.74,.04,"916342"),(.43,.81,.01,"7b4f33"),(.47,.72,.008,"9b7149"),
+        (.65,.56,-.03,"66402e"),(1,.20,.01,"68412f")],4,11)
+    for j in range(6):
+        a=j*2.39
+        u,v=cos(a),sin(a)
+        tip=(.38*u,.38*v,.026)
+        rod(tip,(.07*u,.07*v,.19),.026,bark,7,.089)
+        rod(tip,(.46*u,.44*v,.012),.026,bark,6,.01)
+        p=(.025*u,.025*v,.95-.28*s+.11*j)
+        elbow=(.22*u,.22*v,p[2]+.23)
+        rod(p,elbow,.074,bark,8,.047)
+        rod(elbow,(.45*u,.45*v,elbow[2]+.27),.047,bark,7,.022)
+        rod(elbow,(.31*u-.13*v,.31*v+.13*u,elbow[2]+.32),.038,bark,6,.014)
+    # Vary the bark around its axis. Two healed branch collars sit outside
+    # the contour, facing different directions around the trunk.
+    for a,h in [(-1.8,.68),(.83,.45)]:
+        u,v=cos(a),sin(a)
+        rod((0,0,h-.1),(.147*u,.147*v,h),.075,bark,9,.052)
+        rod((.143*u,.143*v,h-.004),(.152*u,.152*v,h+.004),.045,surface("ae7946",4),9,.041)
+        rod((.151*u,.151*v,h+.002),(.154*u,.154*v,h+.005),.027,surface("694232",4),8,.026)
+    if s:
+        # Discrete sweeps of low, pendant sprays. Stagger tiers to keep
+        # negative space between branch tips from a pedestrian's viewpoint.
+        for j,(h,r,hues) in enumerate([
+            (.85,.77,("184a44","29725a","67944e")),(1.31,.62,("1f5b4f","3b8364","7fa44f")),
+            (1.73,.48,("255f4c","57965a","9ab94e")),(2.12,.33,("337457","73a54e","b7c961"))]):
+            a,b,c=hues
+            strata((0,0,h),(r*.76,r*.76,1.-.08*j),j*1.51,
+                   [(0,.56,0,a),(.21,1,.06,b),(.7,.48,.08,b),(1,.08,0,c)],0,14,.21)
+            for i in range(7-j):
+                angle=tau*i/(7-j)+.33+j*.92
+                # Broad at the eaves, tapering inwards towards the next tier.
+                layers=[(0,.22,0,a),(.16,.87,.09,a),(.35,1,.18,b),(.58,.69,.12,c),(1,.15,.02,c)]
+                strata((r*.56*cos(angle),r*.56*sin(angle),h-.12+.083*cos(i*3.1)),
+                        (r*.41,r*.29,.62-.095*j),angle,layers,0,7,.16)
     else:
-        for j in range(7):
-            a=j*1.59
-            box(.29*cos(a),.28*sin(a),.064,.246,.146,.12,["8e4935","b76649","ab9a8a"][j%3],.016,q=Quaternion((0,0,1),a))
-        for j in range(4):
-            box(.012,.05,.135+j*.056,.91,.124,.06,[O,H,"dfb980",D][j],.01,q=Quaternion((0,0,1),(.18+j*.51)*(-1 if s else 1)))
-        cyl(-.19,-.16,.36,.1,.21,R if s else Y,.12,9)
-        cyl(-.19,-.16,.466,.123,.021,D,n=9)
+        for i in range(7):
+            a=i*2.39
+            bough((.435*cos(a),.43*sin(a),1.36+.076*i),(.418,.362,.79),a,
+                  [("265747","478150","99ac4b"),("335f44","679143","b0bf5e")][i%2])
+        bough((-.08,.06,1.87),(.57,.54,1.02),1.36,("467042","8eac43","c5d164"))
+        for j in range(8):
+            a=j*1.58
+            bough((.63*cos(a),.565*sin(a),1.56+.09*j),(.16,.19,.32),a,
+                  ("41714b","699847","bed062"))
+    # Low shoots around the roots, leaving a clear view of the fork.
+    for j in range(5):
+        a=j*2.32+.6
+        for n in range(3):
+            turn=a+.68*(n-1)
+            u,v=cos(turn),sin(turn)
+            d=.105 if n!=1 else .065
+            piece([(0,0,0),(u*d-v*.045,v*d+u*.045,.08),(u*d,v*d,.11),
+                   (u*d+v*.045,v*d-u*.045,.08),(u*d*1.5,v*d*1.5,.26-.051*abs(n-1))],
+                  [(0,2,1),(0,3,2),(1,2,4),(2,3,4),(0,1,4),(0,4,3)],
+                  surface(["548145","93ab4e","78a14a"][n],0),loc=(.23*cos(a),.23*sin(a),0))
+
+def landform():
+    if k=="Tree":return sapling()
+    if k=="Rock":return outcrop()
+    flip=-1 if s else 1
+    for j,(x,y,a) in enumerate([(-.24,.005,.77),(.04,-.10,.17),(.3,-.1,-.86),(-.08,-.31,-.65),
+                                 (.265,.187,.31),(.072,.02,1.43),(-.32,-.24,-.83)]):
+        box(x,y*flip,.06,.246,.146,.12,surface(["8e4935","b76649","ab9a8a"][j%3],6),.016,q=Quaternion((0,0,1),a*flip))
+    for j,angle in enumerate([.16,-.41,.095,.51]):
+        turn=angle*flip
+        box(.012,.005,.15+j*.060,.91,.124,.06,surface([O,H,"dfb980",D][j],4),.01,q=Quaternion((0,0,1),turn))
+        for d in (-.39,.39):
+            cyl(.012+d*cos(turn),.005+d*sin(turn),.18+j*.060,.009,.005,surface(S,9),n=8)
+    # A scuffed paint tin on the ground with a rolled lip and hinged bail.
+    x,y=-.26,.323*flip
+    cyl(x,y,.12,.099,.234,surface(R if s else Y,5),.119,16)
+    cyl(x,y,.11,.114,.071,surface("f4dbab",5),.115,16)
+    for z,r in ((.006,.103),(.224,.122),(.238,.119)):
+        cyl(x,y,z,r,.012,surface(S,9),n=16)
+    cyl(x,y,.24,.11,.013,surface(D,9),n=16)
+    line([(x+.123*cos(i*pi/12),y,.194+.133*sin(i*pi/12)) for i in range(13)],.005,surface(M,9))
 
 def build(item,index):
     global parts,current,pivots,t,s,C,A,T,E,k
@@ -765,17 +1256,18 @@ def build(item,index):
         ("202f49","d4ae6d","f3bd69"),("722944","ffdfad","e8ac52")][index]
     E=.008 if not s else .045
     if k in ("Tree","Rock","Debris"):landform()
-    elif item["bay"]=="personal":personal_car(index)
+    elif item["id"] in casework.CASEWORK:
+        casework.build(item["id"],index,(C,A,T),(box,cyl,disk,rod,line,part,rings,rect))
+    elif item["bay"]=="personal" or k in FLEET:motor_car(index,item["bay"]=="personal")
     elif k in ("bike","scooter"):cycle()
-    elif k in ("coupe","sedan","wagon","van","hatch","pickup","truck","reefer"):vehicle()
     elif k in "mop flatmop broom vacuum scrubber duster squeegee canister sponge cloth stack glove pad spray bucket bucketplain bin barrel wheelbin hamper dumpster tub ash trap bagbin".split():cleaning()
-    elif k in "stripe access ramp curb pallet drain sign marquee blade open exit banner warning board frame calendar mirror menu binder clipboard panel gate lamp post heater parasol stand tree meter charger punch kiosk barrier rack rail ladder awning lights".split():street()
+    elif k in "stripe access ramp curb pallet drain sign marquee blade open exit banner warning board frame calendar mirror menu binder clipboard panel gate lamp post heater parasol stand tree meter charger punch kiosk barrier rack rail ladder awning lights".split():street(item)
     elif k in "fork spoon ladle whisk peeler brush pin scoop scraper scanner panbrush stamp thermo iron bowl plate pot pan wok sheet sieve rackpan bath basket cup kettle pitcher mug jug presspot cake dish salad bottle jar can spice strip candle bulb stem glass vase water bell soap ext pair roll lantern shaker".split():small()
     elif k in "carton bag hotbag sack bread eggs fish meat kit toolbox cooler box case crate greens caddy grate".split():packaged()
     else:furniture()
     part()
     # Side variations also change aspect, edge profile and base construction.
-    if item["bay"]!="personal" and k not in ("bike","scooter","coupe","sedan","wagon","van","hatch","pickup","truck","reefer"):
+    if item["bay"]!="personal" and k not in FLEET and k not in ("bike","scooter") and item["id"] not in casework.CASEWORK:
         if k in "rack rail barrier ladder shelf cart trolley jack pallet ramp mop flatmop broom squeegee vacuum canister scrubber bucket bucketplain warning board spray brush duster pin whisk fork spoon".split():
             pass
         elif k in "bottle jar can strip candle bulb stem glass vase water bell soap ext pair roll lantern shaker mug bowl plate sieve pot pan wok cup kettle jug pitcher presspot salad dish cake".split():
@@ -794,6 +1286,8 @@ def build(item,index):
     low=[min(p[j] for vs,_,_ in parts.values() for p in vs) for j in range(3)]
     high=[max(p[j] for vs,_,_ in parts.values() for p in vs) for j in range(3)]
     aspect=(1.,1.,1.) if not s or item["bay"]=="personal" else (.984,1.045,1.048)
+    if k=="highchair":aspect=(.60*aspect[0],aspect[1],aspect[2])
+    if k in LAND_SIZE:aspect=tuple(dim/(b-a) for a,b,dim in zip(low,high,LAND_SIZE[k][s]))
     scale=item["metres"]/max((b-a)*u for a,b,u in zip(low,high,aspect))
     origin=[(a+b)/2 for a,b in zip(low,high)]
     origin[2]=low[2]
@@ -802,6 +1296,7 @@ def build(item,index):
 
 def gltf(p):return (p[0],p[2],-p[1])
 def glb(item):
+    automotive=item["bay"]=="personal" or item["recipe"] in FLEET
     data=bytearray()
     meshes=[];nodes=[];views=[];attrs=[];roots=[]
     def accessor(blob,kind,count,typ,**more):
@@ -823,20 +1318,35 @@ def glb(item):
             for j in range(3):dims[j].extend(v[j] for v in vs)
             v=[tuple(v[j]-pivot[j] for j in range(3)) for v in vs]
             points=list(map(gltf,v))
+            # Retain the sharp planes of broken stone and timber in the
+            # exported mesh. The Blender original keeps editable rings.
+            solids=item["recipe"] in ("Rock","Debris")
+            if solids:
+                normals=[];corners=[]
+                for face in fs:
+                    a,b,c=(Vector(points[i]) for i in face[:3])
+                    normal=tuple((b-a).cross(c-a).normalized())
+                    normals.extend([normal]*len(face))
+                    corners.append(tuple(range(len(normals)-len(face),len(normals))))
+                points=[points[i] for face in fs for i in face]
             # The opaque automotive shader decodes the finish from the fourth byte.
             col=[tuple(round(255*((u/255)/12.92 if u<=10 else ((u/255+.055)/1.055)**2.4)) for u in rgb[:3])+(rgb[3] if len(rgb)>3 else 255,) for rgb in cs]
-            positions=accessor(b"".join(struct.pack("<3f",*p) for p in points),5126,len(v),"VEC3",min=list(map(min,zip(*points))),max=list(map(max,zip(*points))))
-            colors=accessor(b"".join(bytes(rgba) for rgba in col),5121,len(v),"VEC4",normalized=True)
-            tri=[x for face in fs for j in range(2,len(face)) for x in (face[0],face[j-1],face[j])]
+            if solids:col=[col[i] for face in fs for i in face]
+            positions=accessor(b"".join(struct.pack("<3f",*p) for p in points),5126,len(points),"VEC3",min=list(map(min,zip(*points))),max=list(map(max,zip(*points))))
+            colors=accessor(b"".join(bytes(rgba) for rgba in col),5121,len(col),"VEC4",normalized=True)
+            tri=[x for face in (corners if solids else fs) for j in range(2,len(face)) for x in (face[0],face[j-1],face[j])]
             indices=accessor(struct.pack("<%dH"%len(tri),*tri),5123,len(tri),"SCALAR")
             group["children"].append(len(nodes))
             nodes.append(dict(name=name,mesh=len(meshes),translation=gltf(pivot)))
             meshes.append(dict(primitives=[dict(attributes=dict(POSITION=positions,COLOR_0=colors),indices=indices,material=0)]))
-            if preview and item["bay"]!="personal":continue
+            if solids:
+                blob=b"".join(struct.pack("<3f",*p) for p in normals)
+                meshes[-1]["primitives"][0]["attributes"]["NORMAL"]=accessor(blob,5126,len(normals),"VEC3")
+            if preview and not automotive:continue
             mesh=bpy.data.meshes.new(item["code"]+"_"+key+"_"+name)
             mesh.from_pydata(v,[],fs)
             mesh.update()
-            if item["bay"]=="personal":
+            if automotive:
                 mesh.shade_smooth()
                 blob=b"".join(struct.pack("<3f",*gltf(p.normal)) for p in mesh.vertices)
                 meshes[-1]["primitives"][0]["attributes"]["NORMAL"]=accessor(blob,5126,len(v),"VEC3")
@@ -860,7 +1370,7 @@ def glb(item):
         variant["size"]=[round(max(a)-min(a),4) for a in dims]
         variant["pivots"]=list(elements)
     doc=dict(asset=dict(version="2.0",generator="RRO Operations"),scene=0,scenes=[dict(nodes=roots)],nodes=nodes,meshes=meshes,
-        materials=[dict(name="Coachwork" if item["bay"]=="personal" else "Enamel",pbrMetallicRoughness=dict(metallicFactor=0,roughnessFactor=.65))],
+        materials=[dict(name="Coachwork" if automotive else "Enamel",pbrMetallicRoughness=dict(metallicFactor=0,roughnessFactor=.65))],
         buffers=[dict(byteLength=len(data))],bufferViews=views,accessors=attrs)
     blob=json.dumps(doc,separators=(",",":")).encode()
     blob+=b" "*((-len(blob))%4)

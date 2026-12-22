@@ -111,7 +111,9 @@ The mouse lets you look around independently while driving or cycling. Look down
 | See the route | **M** opens the district map. Select a stop or right-click to drop a pin on the nearest street. At a stop, **V** reopens destinations. |
 | Switch between automatic and manual | **F** with a destination selected. |
 | Enter a house | On foot, face an accessible door and press **E**. |
-| Fish, shop or dig | Press **E** at a waterside rail, at Tide & Timber or beside a buried chest. Open tackle anywhere on foot with **T**. |
+| Use the header | **Tab** releases the cursor for the street controls. At the dealership, **Tab** opens the lot directory. Press **Esc** to resume. |
+| Check your character or inventory | On foot, at home, at a restaurant or on shift, use **C** for Character and **I** for Inventory. Choose **Items** for personal and work gear, **Fishing** for tackle or **Catch** for your basket and records. |
+| Fish, shop or dig | Equip fishing gear under **Inventory → Fishing** while walking outside. Press **E** at a waterside rail, at Tide & Timber or beside a buried chest. |
 | Return | **Esc** closes the map or goes back one choice. On **Where to?** at your parking spot it steps out beside the vehicle. During automatic travel it returns steering to you. |
 
 Walk through the front door to step outside. You can also face the door and click or press **F**. From a restaurant, hold **F** facing the entrance in first person to clock out and walk outside. You can also choose **Head outside** on the shift report. Regional drives are local to the destination district. You can see other players on your block and its eight neighbors. Use the street address to meet a friend outside their home. Keys and invitations update your available destinations while you travel.
@@ -122,7 +124,7 @@ Walk through the front door to step outside. You can also face the door and clic
 
 Select **Tide & Timber** on the map, park and walk to the counter. Buy a Willow creek rod for up to $8. Upgraded rods give you a wider strike window, lines forgive mistakes and optional bait shifts the catch toward larger species. Buying equips the item. A pack covers ten casts, including casts you abandon.
 
-Stand beside the water at the store, Heron Quay, Lantern Basin or another canal. Press **E** and choose **Cast line**. If you can still reach the shop, choose **Tackle** to cast. Click or press **Space** once per green ring. Early clicks and missed rings both count against you. **Esc** reels in. Look under **Catch** for your eight species records and current basket. Sell the basket at the counter to keep the records and collect the money.
+Stand beside the water at the store, Heron Quay, Lantern Basin or another canal. Press **E** and choose **Cast line**. If you can still reach the shop, choose **Fishing** to cast. Click or press **Space** once per green ring. Early clicks and missed rings both count against you. **Esc** reels in. Look under **Catch** for your eight species records and current basket. Sell the basket at the counter to keep the records and collect the money.
 
 Larger fish and harder catches build a separate fishing skill. You see it on level-up. Higher ranks improve timing and the odds of a difficult catch.
 

@@ -125,14 +125,14 @@ class Panel:
         if cap:self.face(rows[-1],color,finish,axis)
 
 class Coach:
-    def __init__(self,key,index):
+    def __init__(self,key,index,plan=None,paint=None):
         self.key=key
         self.tier,self.arc=divmod(index,2)
-        (self.ax,self.w,self.r,self.base,self.h,self.nose,self.back,self.c,self.a,self.front,self.roof)=PLANS[key]
+        (self.ax,self.w,self.r,self.base,self.h,self.nose,self.back,self.c,self.a,self.front,self.roof)=plan or PLANS[key]
         self.race=key in ("hyper","wedge")
         self.retro=key in ("tailfin","woody","mini","speedster")
         self.tall=key in ("trail","woody","rally","mini")
-        self.paint=PAINTS[key][index]
+        self.paint=paint or PAINTS[key][index]
         self.dark=tint(self.paint,.62)
         self.trim=(STEEL,"c2ced2","ffdfab" if self.retro else "d6dce7")[self.tier]
         self.piping=("b1c5d0","e7eee4","ffb537","f1f6eb","dfb66e","ffd966")[index]
@@ -256,14 +256,15 @@ class Coach:
             out=(0,s,0)
             for f in ([1] if k=="speedster" else [0,1]):
                 b.bead([side(f,u,s) for u in vertical],.006 if f else .011,self.trim if self.retro else self.paint,PAINT)
-            many=k in ("woody","trail","rally","comet")
+            short_cab=rear>-.1
+            many=k in ("woody","trail","rally","comet") and not short_cab
             split=.54 if many else .34
             if k!="speedster":
                 for u in (0,1):
                     b.bead([side(t,u,s) for t in span(0,1,12)],.005,self.trim if self.retro else self.paint,METAL if self.retro else PAINT)
                 # Glazing and pillars are adjacent strips on the same curved panel.
                 cuts=[(0,.065 if self.tall else .16,self.paint,PAINT)]
-                if k in ("woody","trail"):cuts.append((.255,.279,INK,MATTE))
+                if k in ("woody","trail") and not short_cab:cuts.append((.255,.279,INK,MATTE))
                 cuts.extend([(split-.019,split+.019,INK,MATTE),(.975,1,self.paint,PAINT)])
                 prev=0
                 for lo,hi,col,finish in cuts:
@@ -275,7 +276,7 @@ class Coach:
                     prev=hi
                 b.bead([side(t,.082,s,.002) for t in span(.047,.977,12)],.0023,self.trim,METAL)
             # Wrap handles, recessed door shuts and rocker return around the skin.
-            start=-.18 if many else max(-.18,mix(rear,front,split))
+            start=rear+.018 if short_cab else -.18 if many else max(-.18,mix(rear,front,split))
             stop=min(.185,front-.021)
             joints=[start,stop]
             if many:joints.insert(1,mix(rear,front,split))

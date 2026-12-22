@@ -8,6 +8,7 @@ const Rays=preload("res://scripts/rt_scene.gd")
 const RayPass=preload("res://scripts/rt_pass.gd")
 const LocalWalk=preload("res://scripts/local_walk.gd")
 const RestaurantView=preload("res://scripts/restaurant_build_view.gd")
+const Layout=preload("res://scripts/ui_layout.gd")
 var api=self
 var bootstrap:={"character":{"id":"host"}}
 var payload:Dictionary
@@ -45,9 +46,31 @@ func get_json(route:String,callback:Callable) -> void:
 		"snapshot":{"width":16,"height":14,"levels":[{"windows":[[],[],[],[]]}]},
 		"exterior":{"roof":{"styleId":"gable","colorId":"slate"},"wallColorId":"cream","cells":[],"objects":[]}},200)
 
+func request_json(route:String,method:int,_body:Dictionary,callback:Callable,quiet:bool) -> void:
+	check(route=="/v1/character/inventory?fishing=1" and method==HTTPClient.METHOD_GET and quiet,"At home, read the player's equipment without a street action")
+	callback.call(true,{"cashCents":7300,"ownedItems":[],"fishing":{"catalog":[{"id":"willow","kind":"rod","name":"Willow creek rod"}],"charms":[],"bait":{},"owned":["willow"],"equipped":{"rod":"willow"},"basket":{}}},200)
+
+func check_header_scale(b:Builder) -> void:
+	var area:=b.get_global_rect().grow(1.)
+	for percent in [75,150]:
+		Layout.restore({"zoom":percent,"panels":{"header":{"scale":percent},"home_tools":{"scale":percent}}})
+		call_group("ui_scale_views","refresh_ui_scale")
+		for i in 3:await process_frame
+		check(area.encloses(b.bar.row.get_global_rect()),"Home header fits at "+str(percent))
+		for button:Button in b.bar.row.get_children().filter(func(n):return n is Button and n.is_visible_in_tree()):
+			check(area.encloses(button.get_global_rect()),"Visible header action "+button.text)
+		if b.building:
+			check(area.encloses(b.catalog.get_global_rect()) and area.encloses(b.tools.get_global_rect()),"Build tools fit on screen")
+			check(not b.catalog.get_global_rect().intersects(b.tools.get_global_rect()),"Catalog clears the footer")
+			check(not b.catalog.get_global_rect().intersects(b.bar.row.get_global_rect()),"Catalog clears the header")
+	Layout.restore({})
+	call_group("ui_scale_views","refresh_ui_scale")
+	await process_frame
+
 func outside_from_room() -> void:
 	var market:=preload("res://scripts/housing_market.gd").new()
 	root.add_child(market)
+	market.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	market.game=self
 	market.status=Label.new()
 	market.add_child(market.status)
@@ -61,6 +84,8 @@ func outside_from_room() -> void:
 	put(b,"nightstand",Vector2i(3,1))
 	var cost:=b.draft.costs
 	check(cost>0 and b.nav.outside.visible and not b.nav.visitors.visible,"Homeowner needs an exterior button during build")
+	check(b.bar.title.text.contains("%d / %d pieces"%[b.draft.placed,b.draft.state.home.objectLimit]) and b.nav.save.text.contains(Builder.UI.money(cost)),"Header shows capacity and purchase quote")
+	await check_header_scale(b)
 	b.nav.outside.pressed.emit()
 	check(is_instance_valid(market.exterior) and not b.visible,"Build mode opens the exterior studio")
 	market.exterior.move_garage()
@@ -70,6 +95,28 @@ func outside_from_room() -> void:
 	check(b.visible and b.building and b.draft.dirty() and b.draft.costs==cost,"Outside edits must preserve unpaid furniture")
 	b.finish_build()
 	check(not b.nav.outside.visible and b.nav.visitors.visible,"Access returns outside build mode")
+	await process_frame
+	check(b.looking and b.bar.is_visible_in_tree() and b.bar.inventory_button.is_visible_in_tree(),"Home keeps the shared header in first person")
+	check(b.size==Vector2(1600,900) and b.bar.get_global_rect().size.x>=1599.,"Live home uses the full player viewport")
+	check(not b.bar.title.text.contains("pieces"),"Leaving build mode clears the capacity readout")
+	await check_header_scale(b)
+	await shot("home-header")
+	press(b,KEY_I)
+	check(b.dialog!=null and not b.looking,"Inventory suspends home interaction")
+	if b.dialog:
+		b.dialog.page("Fishing")
+		await process_frame
+		var labels:=b.dialog.find_children("*","Label",true,false)
+		check(labels.any(func(l):return l.is_visible_in_tree() and l.text=="Willow creek rod"),"Home inventory shows equipped fishing gear")
+		for button:Button in b.dialog.find_children("*","Button",true,false):
+			if button.is_visible_in_tree():check(button.text in ["Close","Items","Fishing","Catch"],"No fishing actions in the house")
+		b.dialog.close()
+		await process_frame
+		check(not is_instance_valid(b.dialog) and b.looking,"Closing inventory resumes the home view")
+		press(b,KEY_TAB)
+		check(not b.looking and b.hud.visible,"Home Tab exposes controls")
+		press(b,KEY_TAB)
+		check(b.looking and not b.hud.visible,"Resume from the header")
 	market.free()
 	await process_frame
 

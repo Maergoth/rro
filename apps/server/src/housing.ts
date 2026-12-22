@@ -82,9 +82,9 @@ type Residence={
   storage_json:string;bonuses_json:string;notice:string;
 };
 function homeAddress(db:Database,id:string){
-  const site=db.prepare(`SELECT s.site_id,s.lot,p.shape FROM residential_sites s LEFT JOIN residential_parcels p
+  const site=db.prepare(`SELECT s.site_id,s.lot,s.address,p.shape FROM residential_sites s LEFT JOIN residential_parcels p
     ON p.site_id=s.site_id WHERE s.character_id=?`).get(id);
-  const parcel=site?parcelAt(Number(site.lot),site.shape??"single"):null;
+  const parcel=site?parcelAt(Number(site.lot),site.shape??"single",site.address):null;
   return {siteId:String(site?.site_id??""),address:parcel?.address??"",parcel};
 }
 function residenceArea(db:Database,id:string) {

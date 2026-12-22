@@ -1199,7 +1199,7 @@ func _blocking_panel_open(ignore_directory:=false) -> bool:
 	if not ignore_directory and is_instance_valid(directory_view):return true
 	if is_instance_valid(game_menu) or is_instance_valid(parlor):return true
 	if is_instance_valid(shift_loading):return true
-	if is_instance_valid(guest_controls) and guest_controls.dining and guest_controls.card.visible:return true
+	if is_instance_valid(guest_controls) and (is_instance_valid(guest_controls.sheet) or (guest_controls.dining and guest_controls.card.visible)):return true
 	if is_instance_valid(bar_work):return true
 	return is_instance_valid(notebook) or is_instance_valid(video_panel) or is_instance_valid(staff_hub) or is_instance_valid(activity_window) \
 		or is_instance_valid(menu_window) or is_instance_valid(care_window) or is_instance_valid(portion_board) \

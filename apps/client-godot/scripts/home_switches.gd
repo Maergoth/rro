@@ -51,6 +51,39 @@ void fragment() {
 	_poses[on]=mesh
 	return mesh
 
+# Use exactly the same ceiling positions for the playable room and its
+# street window. The latter needs only tile finishes and switched circuits.
+static func ceiling_layout(size:Vector2i,steps:Rect2i,finish_by_tile:Dictionary,switched:Dictionary) -> Dictionary:
+	# Keep a regular grid, centred on actual tiles so a fixture on a seam
+	# has an unambiguous switch. Small switched finishes get a task light if
+	# the main grid missed them, even if the finish appears in several rooms.
+	var grid:=Vector2i((Vector2(size)*.5/3.65).ceil())
+	var points:Array[Vector2i]=[]
+	var missed:Dictionary=switched.duplicate()
+	for x in grid.x:
+		for y in grid.y:
+			var tile:=Vector2i((x+.5)*size.x/grid.x,(y+.5)*size.y/grid.y)
+			if steps.has_point(tile) or not finish_by_tile.has(tile):continue
+			points.append(tile)
+			missed.erase(finish_by_tile.get(tile))
+	var regular:=points.size()
+	if missed:
+		var candidates:={}
+		for tile:Vector2i in finish_by_tile:
+			var finish:String=finish_by_tile[tile]
+			if steps.has_point(tile) or not missed.has(finish):continue
+			if not candidates.has(finish):candidates[finish]=[]
+			candidates[finish].append(tile)
+		for tiles:Array in candidates.values():
+			var centre:=Vector2.ZERO
+			for tile:Vector2i in tiles:centre+=Vector2(tile)
+			centre/=tiles.size()
+			var best:Vector2i=tiles.front()
+			for tile:Vector2i in tiles:
+				if centre.distance_squared_to(tile)<centre.distance_squared_to(best):best=tile
+			points.append(best)
+	return {"points":points,"regular":regular}
+
 func clear() -> void:
 	for plate in _plates:plate.free()
 	_plates.clear()

@@ -11,7 +11,7 @@ const Racks=preload("res://scripts/dish_racks.gd")
 var racks:=Racks.new()
 var signature:=0
 var hold_materials:={}
-const HeldFood=preload("res://scripts/held_food.gdshader")
+const Meal=preload("res://scripts/meal_finish.gd")
 const Hitches=preload("res://scripts/frame_hitches.gd")
 var floor_points:={}
 var floor_key:=0
@@ -332,9 +332,11 @@ func _mesh(view,key: String,mesh: ArrayMesh,point: Vector3,ticket: String) -> Me
 func _age(obj:MeshInstance3D,loss:float) -> void:
 	# Shared materials also work on renderers without per-instance uniforms.
 	var bucket:=clampi(roundi(loss*4.),0,400)
+	if not bucket and not hold_materials.has(0):hold_materials[0]=Meal.served()
 	if not hold_materials.has(bucket):
 		var mat:=ShaderMaterial.new()
-		mat.shader=HeldFood
+		mat.shader=Meal.SERVED
+		Meal.bind(mat)
 		mat.set_shader_parameter("browning",1.-exp(-bucket*.006))
 		hold_materials[bucket]=mat
 	if obj.material_override!=hold_materials[bucket]:obj.material_override=hold_materials[bucket]

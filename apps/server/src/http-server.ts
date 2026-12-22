@@ -5,7 +5,7 @@ import { characterAttributes, roleFit } from "./attributes.js";
 import {webEffects} from "./web-talents.js";
 import { depart } from "./parking.js";
 import {commute} from "./commute.js";
-import {fishing,nearbyChests} from "./fishing.js";
+import {fishing,fishingInventory,nearbyChests} from "./fishing.js";
 import {sharedRide,rideNotice,withdrawRide} from "./shared-ride.js";
 import {leaveStreet,streetPresence,returnLocation} from "./street-presence.js";
 import {exterior} from "./exterior.js";
@@ -399,7 +399,11 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
         const input=await readBody(req),apply=()=>closet(db,registry,account.characterId,input);
         return send(res,200,input.action==="buy"?oncePerOrder(db,account.id,input,apply):apply());
       }
-      if (method === "GET" && url.pathname === "/v1/character/inventory") return send(res, 200, getInventoryState(db, account));
+      if (method === "GET" && url.pathname === "/v1/character/inventory") {
+        const state=getInventoryState(db,account);
+        if(url.searchParams.get("fishing")==="1")state.fishing=fishingInventory(db,account.characterId);
+        return send(res,200,state);
+      }
       if (method === "GET" && url.pathname === "/v1/character/inventory/catalog") return send(res, 200, getInventoryCatalog(db, registry, account));
       if (method === "POST" && ["/v1/character/inventory/purchase","/v1/character/inventory/equip"].includes(url.pathname)) {
         const input=await readBody(req);

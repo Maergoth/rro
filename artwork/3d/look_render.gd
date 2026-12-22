@@ -5,6 +5,8 @@ extends Node3D
 static var fill_programs:Dictionary={}
 static var edge_program:Shader
 static var coach_program:Shader
+static var supply_recipes:Dictionary={}
+static var material_maps:Dictionary={}
 var fills:Shader
 var strokes := ShaderMaterial.new()
 var contours: Array = []
@@ -14,13 +16,16 @@ func refresh_ink() -> void:
 	var video: Dictionary = Engine.get_meta("rro_video",{})
 	var cel := Vector2(video.get("cel",1),video.get("rim",0))
 	var characters:=float(video.get("characters",2))
+	var surfaces:=float(video.get("surfaces",2))
 	if not Engine.has_meta("rro_cel_initialized"):
 		RenderingServer.global_shader_parameter_add("rro_cel",RenderingServer.GLOBAL_VAR_TYPE_VEC2,cel)
 		RenderingServer.global_shader_parameter_add("rro_characters",RenderingServer.GLOBAL_VAR_TYPE_FLOAT,characters)
+		RenderingServer.global_shader_parameter_add("rro_stock_detail",RenderingServer.GLOBAL_VAR_TYPE_FLOAT,surfaces)
 		Engine.set_meta("rro_cel_initialized",true)
 	else:
 		RenderingServer.global_shader_parameter_set("rro_cel",cel)
 		RenderingServer.global_shader_parameter_set("rro_characters",characters)
+		RenderingServer.global_shader_parameter_set("rro_stock_detail",surfaces)
 	if strokes.shader:
 		strokes.set_shader_parameter("ink_width",[0.,1.,2.,3.2][video.get("ink",1)])
 		strokes.set_shader_parameter("ray_steps",[0,12,28][video.get("rays",0)])
@@ -57,6 +62,10 @@ static func _finish(name:String,uniform_shirt:bool) -> float:
 	if name=="denim" or name.begins_with("cut_indigo_") or name.begins_with("cut_jeans_"):return .14
 	if name.begins_with("cut_"):return .075
 	if uniform_shirt and name.ends_with("_base"):return .08
+	if name in ["waffle","lace","fray"]:return .093
+	if name in ["gold","tray","rim","duct"] or name.ends_with("_metal"):return -4.
+	if name in ["leather","rubber","sole","shoe","grip","mucky","vent","faded"] or name.ends_with("_base"):return -5.
+	if name in ["glaze","ruby","mint","clover","cupband"] or name.ends_with("_enamel") or name.ends_with("_stone"):return -6.
 	if name in ["linen","chalk","cuff","navy","inkblue","fold","apron","bistro","pocket","selvedge","strap","deep","stripe","pants","press","tea","towel","sport"]:return .085
 	return 0.
 
@@ -89,10 +98,38 @@ func _model(path: String, parsed:ArtImport=null) -> Node3D:
 		if template.pack(model)==OK:wardrobe_templates[path]=template
 	return model
 
+static func stock_finish(path:String) -> String:
+	var code:=path.get_file().get_basename().trim_prefix("supply-").get_slice("-",0)
+	# Two-wheelers use enamel. The four-wheel fleet shares the garage clear coat.
+	if code>="O001" and code<="O002":return "coat"
+	if code<"O011" or code>"O252":return ""
+	if supply_recipes.is_empty():
+		var catalog:Dictionary=JSON.parse_string(FileAccess.get_file_as_string("res://operations/index.json"))
+		for item in catalog.items:supply_recipes[item.code]=item.recipe
+	match supply_recipes.get(code,""):
+		"cloth","sack","bag","hotbag","banner","parasol","awning","sofa","glove","hamper","stack","sponge","pad","duster":return "woven"
+		"pallet","crate","bench","board","boardflat","pin","highchair","booster","drawer","frame","tree","stand","shelf","caddy":return "timber"
+		"bowl","wc","plate","cup","jug","mug","glass","pitcher","jar","stem","bottle","vase","dispenser","soap","candle","mirror":return "glazed"
+		"curb","ramp","bagbin","carton","case","box","wrap","greens","fish","meat","eggs","bread","cake","dish","salad","menu","paper","roll","ticket","binder","calendar","card","clipboard":return "plaster"
+	return "steel"
+
+static func surface_map(finish:String) -> Texture2D:
+	# Share each page until its last visible material unloads.
+	var image:Texture2D=material_maps[finish].get_ref() if material_maps.has(finish) else null
+	if not image:
+		var relief:=preload("surface_relief.gd").new()
+		relief.root="res://models/"
+		image=relief.load_map(finish)
+		if image:material_maps[finish]=weakref(image)
+	return image
+
 func load_art(path: String, idx: int, parsed:ArtImport=null) -> Node3D:
 	var model:=_model(path,parsed)
 	var coach:ShaderMaterial
 	var wearable:=path.contains("wardrobe/") or path.get_file().begins_with("wear-")
+	var stock:=path.contains("operations/") or path.contains("supply-")
+	var finish:=stock_finish(path) if stock else ""
+	var detail:=surface_map(finish) if finish else null
 	for part in model.find_children("*","MeshInstance3D",true,false):
 		for i in part.mesh.get_surface_count():
 			var base: StandardMaterial3D=part.mesh.surface_get_material(i)
@@ -104,14 +141,22 @@ func load_art(path: String, idx: int, parsed:ArtImport=null) -> Node3D:
 				continue
 			var paint:=ShaderMaterial.new()
 			paint.shader=fills
-			paint.set_shader_parameter("supply",path.contains("operations/") or path.contains("supply-"))
+			paint.set_shader_parameter("supply",stock)
+			if detail:
+				paint.set_shader_parameter("detail_map",detail)
+				var strength:float={"steel":.18,"woven":.37,"timber":.46,"plaster":.28,"glazed":.13,"coat":.17}[finish]
+				paint.set_shader_parameter("grain_strength",strength)
 			if base.resource_name.begins_with("portrait_"):
 				paint.set_shader_parameter("portrait",true)
 				paint.set_shader_parameter("ink_map",base.albedo_texture)
 			paint.set_shader_parameter("pigment",base.albedo_color)
 			if wearable:
 				paint.set_shader_parameter("actor_paint",true)
-				paint.set_shader_parameter("finish",_finish(base.resource_name,path.contains("ed_shirt_")))
+				var type:=_finish(base.resource_name,path.contains("ed_shirt_"))
+				paint.set_shader_parameter("finish",type)
+				if type<=-4.:paint.set_shader_parameter("accessory_map",surface_map("accessory"))
+				elif type!=0. or base.resource_name.begins_with("portrait_"):
+					paint.set_shader_parameter("tailor_map",surface_map("tailoring"))
 			paint.set_shader_parameter("use_vertex",bool(part.mesh.surface_get_format(i) & Mesh.ARRAY_FORMAT_COLOR))
 			paint.set_shader_parameter("look",idx)
 			paint.set_shader_parameter("flat_pigment",base.resource_name in ["stripe","towel","cheek","stroke","crease","fold","iris","eye","glint","nose","lock","shine","ear","liplight","gold","lips","pleat"])
@@ -129,6 +174,10 @@ shader_type spatial;
 render_mode unshaded, cull_disabled;
 uniform vec3 outdoor_tint : source_color = vec3(1.);
 uniform float braking=0.;
+global uniform float rro_stock_detail;
+uniform sampler2D coat_map : filter_linear_mipmap_anisotropic,repeat_enable;
+varying vec3 shell;
+void vertex(){shell=VERTEX;}
 void fragment(){
 	int finish=int(round(COLOR.a*255.));
 	vec3 n=normalize(mat3(INV_VIEW_MATRIX)*NORMAL);
@@ -153,6 +202,12 @@ void fragment(){
 	} else if(finish==6){
 		base=COLOR.rgb*(.46+.45*lit+.23*rim);
 	}
+	// Keep the reflection continuous. Pigment sits beneath the clear coat.
+	if((finish==1 || finish==3 || finish==6) && rro_stock_detail>.5 && length(VERTEX)<7.){
+		vec2 lacquer=vec2(shell.x+.52*shell.z,shell.y+.78*shell.z)*2.2;
+		float pigment=texture(coat_map,lacquer).b-.55;
+		base*=1.+pigment*(finish==6?.29:.13)*(1.-smoothstep(2.,7.,length(VERTEX)));
+	}
 	base*=outdoor_tint;
 	if(finish==4)base=COLOR.rgb*(.83+.27*lit);
 	if(finish==5)base=COLOR.rgb*(.46+.83*braking)+vec3(.12,.034,.012)*braking;
@@ -162,6 +217,7 @@ void fragment(){
 """
 	var paint:=ShaderMaterial.new()
 	paint.shader=coach_program
+	paint.set_shader_parameter("coat_map",surface_map("coat"))
 	return paint
 
 func shaders(room_lights:=false,residential:=false) -> void:
@@ -181,6 +237,15 @@ render_mode unshaded,cull_disabled;
 #endif
 global uniform vec2 rro_cel;
 global uniform float rro_characters;
+global uniform float rro_stock_detail;
+uniform sampler2D detail_map : filter_linear_mipmap_anisotropic,repeat_enable;
+uniform sampler2D tailor_map : filter_linear_mipmap_anisotropic,repeat_enable;
+uniform sampler2D accessory_map : filter_linear_mipmap_anisotropic,repeat_enable;
+uniform float grain_strength=0.;
+varying vec3 stock_pos;
+void vertex(){
+	stock_pos=VERTEX;
+}
 uniform vec4 pigment: source_color;
 uniform bool use_vertex;
 uniform bool supply;
@@ -260,18 +325,24 @@ void fragment(){
 	// OpenGL compatibility shades in display space. Approximate the
 	// linear renderer's pigment changes without doubling the contrast.
 	float pigment_scale=OUTPUT_IS_SRGB?.5:1.;
-	if(actor && rro_characters>1.5){
+	if(actor && rro_characters>1.5 && fabric< -3.5){
+		vec3 detail=texture(accessory_map,UV*4.).rgb-.5;
+		float fleck=fabric< -5.5?detail.b*.15:(fabric< -4.5?detail.g*.23:detail.r*.17);
+		rgb*=1.+pigment_scale*fleck;
+	} else if(actor && rro_characters>1.5 && (fabric!=0. || face_ink)){
 		// Pattern the pigment in rest coordinates. Perturbing the normal
 		// instead would break up the large shapes when the camera moves.
+		// Garment UVs are in metres, skin uses a 185.6 mm swatch.
+		// The merged guest cut and the separate wardrobe use this same pass.
+		vec2 cloth_uv=skin?UV:UV*vec2(1.88,2.45);
+		vec3 fibers=texture(tailor_map,cloth_uv).rgb-.5;
 		if(fabric>0.){
-			vec2 loom=UV*vec2(184.,240.);
-			float twill=thread(loom.x+loom.y)*.27+thread(loom.x-loom.y)*.14;
-			rgb*=1.+pigment_scale*fabric*(twill+.58*grain(loom*.46));
+			rgb*=1.+pigment_scale*fabric*(fibers.r+.15*grain(cloth_uv*43.));
 		} else if(fabric< -2.5){
 			float lock=UV.x+.0025*sin(UV.y*46.+UV.x*21.);
-			rgb*=1.+pigment_scale*(.019*thread(lock*93.)+.034*thread(lock*281.+.19*sin(UV.y*92.)));
+			rgb*=1.+pigment_scale*(.019*thread(lock*93.)+.16*fibers.g);
 		} else if(skin){
-			rgb*=1.+pigment_scale*(1.-flat_color)*(.045*grain(UV*48.)+.03*grain(UV*113.));
+			rgb*=1.+pigment_scale*(1.-flat_color)*(.045*grain(UV*48.)+.057*fibers.b);
 		}
 	}
 	vec3 cel_normal=normalize(NORMAL);
@@ -322,6 +393,23 @@ void fragment(){
 		float a=dot(n,normalize(vec3(-.55,.8,.25)));
 		float tone=smoothstep(-.22,-.16,a)*.165+smoothstep(.29,.35,a)*.20+smoothstep(.64,.68,a)*.10;
 		base=rgb*(vec3(.648,.655,.706)+vec3(tone,tone*.98,tone*.88));
+		// Use local coordinates, so wood, fabric and enamel stay put on
+		// hinged parts and turntables. Apply fine relief after cel lighting
+		// to preserve the silhouette and the broad planes of the shadow.
+		if(grain_strength>0. && rro_stock_detail>.5){
+			vec3 dx=dFdx(stock_pos), dy=dFdy(stock_pos);
+			vec3 face=abs(cross(dx,dy));
+			bool top=face.y>=max(face.z,face.x);
+			vec3 u=!top && face.x>face.z?vec3(0.,0.,1.):vec3(1.,0.,0.);
+			vec3 v=top?vec3(0.,0.,1.):vec3(0.,-1.,0.);
+			vec2 uv=vec2(dot(u,stock_pos),dot(v,stock_pos))*1.6;
+			vec2 du=vec2(dot(u,dx),dot(v,dx))*1.6;
+			vec2 dv=vec2(dot(u,dy),dot(v,dy))*1.6;
+			vec3 map=textureGrad(detail_map,uv,du,dv).rgb;
+			float fleck=map.b-.55;
+			if(rro_stock_detail>1.5)fleck+=dot(map.rg-.502,vec2(.33,-.52));
+			base*=1.+fleck*grain_strength*pigment_scale*(1.-smoothstep(4.,13.,length(VERTEX)));
+		}
 	}
 	// Actors keep the silhouette pass but never get a moving surface rim.
 	if(rro_cel.y>.5 && !actor && !face_ink && !supply){

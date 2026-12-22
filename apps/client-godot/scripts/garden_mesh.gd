@@ -38,6 +38,22 @@ func build(id:String) -> void:
 		"hedge":hedge()
 		"amphora":amphora()
 		"handles":handles()
+		"basin":basin()
+		"inlay":inlay()
+		"wren":wren()
+		"pool":pool()
+		"jets":jets()
+		"spout":spout()
+		"letterbox":letterbox()
+		"post":post()
+		"brackets":brackets()
+		"table":table()
+		"bouquet":bouquet()
+		"seat":seat()
+		"ironwork":ironwork()
+		"easel":easel()
+		"lamp_stem":lamp_stem()
+		"lantern_cap":lantern_cap()
 		"lavender","roses","planter":flowers(id)
 
 # The outlines run from +X towards +Z. Emit clockwise triangles and keep
@@ -386,6 +402,226 @@ func amphora() -> void:
 		[COLD,body,Color.WHITE,mid,COLD,body,COLD,Color.WHITE,body,Color.WHITE,mid,
 			COLD,mid,body,Color.WHITE,WARM,WARM,COLD,Color("1f2739")],14)
 	lid(circle(Vector3.UP*1.024,.151,14),Vector3.UP*1.017,COLD,Color("0e1f26"))
+
+func basin() -> void:
+	# Turned stone foot, tapered spindle and a continuous rolled rim. Keep
+	# the inside shoulder above the water, even in the compressed front row.
+	var body:=Color("c4d2e0")
+	var lip:=Color("fff2d8")
+	lathe([Vector2(.284,0),Vector2(.304,.023),Vector2(.304,.067),Vector2(.285,.085),
+		Vector2(.249,.091),Vector2(.226,.127),Vector2(.159,.148),Vector2(.106,.199),
+		Vector2(.101,.236),Vector2(.077,.427),Vector2(.085,.47),Vector2(.159,.53),Vector2(.181,.559)],
+		[COLD,COLD,body,lip,body,Color.WHITE,body,body,COLD,Color.WHITE,body,Color.WHITE,body],24)
+	lathe([Vector2(.124,.518),Vector2(.246,.548),Vector2(.369,.609),Vector2(.432,.672),
+		Vector2(.442,.69),Vector2(.473,.714),Vector2(.475,.753),Vector2(.458,.772),
+		Vector2(.42,.773),Vector2(.406,.757),Vector2(.401,.72),Vector2(.343,.65),Vector2(.123,.589)],
+		[COLD,body,body,Color.WHITE,COLD,body,Color.WHITE,lip,lip,body,COLD,body,COLD],40)
+	lid(circle(Vector3.UP*.589,.123,40),Vector3.UP*.586,COLD,body)
+
+func inlay() -> void:
+	lathe([Vector2(.432,.678),Vector2(.454,.685),Vector2(.456,.704),Vector2(.449,.712)],
+		[BRONZE,GOLD,WARM,BRONZE],40)
+	lathe([Vector2(.446,.771),Vector2(.446,.775),Vector2(.435,.775)],[BRONZE,WARM,GOLD],40)
+	for at in [Vector2(.105,.216),Vector2(.101,.486)]:
+		lathe([at-Vector2(.008,.02),at+Vector2(.009,-.011),at+Vector2(.009,.012),at+Vector2(-.008,.019)],
+			[BRONZE,GOLD,WARM,BRONZE],24)
+	for i in 20:
+		var axis:=Basis(Vector3.UP,i*PI*.1)
+		var a:=axis*Vector3(.375,.614,0)
+		var b:=axis*Vector3(.431,.674,0)
+		var c:=axis*Vector3(.416,.645,.034)
+		var d:=axis*Vector3(.416,.645,-.034)
+		tri(a,c,b,BRONZE,GOLD,WARM)
+		tri(b,d,a,WARM,GOLD,BRONZE)
+
+func wren() -> void:
+	# A cast brass bird on the far lip, leaning in to drink.
+	var teal:=Color("31757d")
+	var breast:=Color("cf8745")
+	var at:=Vector3(.054,.772,-.435)
+	for x in [-.023,.023]:
+		timber(at+Vector3(x,.023,.003),Vector3(.012,.046,.033),.003,BRONZE)
+	var last:=PackedVector3Array()
+	for row in [[.03,.029,.0,BRONZE],[.058,.052,.0,breast],[.118,.076,.025,GOLD],
+		[.147,.065,.044,WARM],[.153,.045,.063,teal],[.188,.054,.08,teal],[.219,.042,.08,GOLD],[.233,.019,.079,WARM]]:
+		var ring:=circle(at+Vector3(0.,row[0],row[2]),row[1],12)
+		if last:join(last,ring,row[3].darkened(.28),row[3])
+		last=ring
+	lid(last,at+Vector3(0,.236,.078),WARM,GOLD)
+	for side in [-1.,1.]:
+		timber(at+Vector3(.045*side,.195,.099),Vector3(.013,.018,.014),.003,Color("132636"))
+		vane(at+Vector3(.06*side,.12,.062),at+Vector3(.049*side,.144,-.052),
+			Vector3(0,.036,0),Vector3(.042*side,.006,0),teal,Color("92cebe"))
+		vane(at+Vector3(0,.187,.117),at+Vector3(0,.169,.188),Vector3(.023,0,0),
+			Vector3(0.,.022*side,0.),BRONZE,GOLD)
+		vane(at+Vector3(.006*side,.115,-.002),at+Vector3(.029*side,.183,-.061),
+			Vector3(.016,0,0),Vector3(0,.009,0),teal,GOLD)
+
+func pool() -> void:
+	var ring:=circle(Vector3.UP*.738,.404,40)
+	var center:=Color("4d98ac")
+	var edge:=Color("a4ede2")
+	for i in ring.size():
+		for p:Vector3 in [Vector3.UP*.738,ring[i],ring[(i+1)%ring.size()]]:
+			tool.set_uv(Vector2(p.x,p.z)/.404)
+			tool.set_normal(Vector3.UP)
+			tool.set_color((center if p.x==0. else edge if i%2 else Color("91e4e7")).srgb_to_linear())
+			tool.add_vertex(p)
+
+func spout() -> void:
+	lathe([Vector2(.119,.707),Vector2(.115,.774),Vector2(.064,.798),Vector2(.049,1.04),
+		Vector2(.139,1.082),Vector2(.154,1.104),Vector2(.138,1.139),Vector2(.068,1.152),
+		Vector2(.052,1.188),Vector2(.092,1.26),Vector2(.063,1.301),Vector2(.012,1.345)],
+		[BRONZE,GOLD,BRONZE,GOLD,BRONZE,WARM,GOLD,BRONZE,GOLD,GOLD,WARM,BRONZE],24)
+	lid(circle(Vector3.UP*1.345,.012,24),Vector3.UP*1.349,GOLD,WARM)
+
+func jets() -> void:
+	for i in 6:
+		var axis:=Basis(Vector3.UP,TAU*i/6.)
+		var last:=PackedVector3Array()
+		for j in 13:
+			var t:=j/12.
+			var point:=Vector3(.126+.206*t,1.111+.176*t-.562*t*t,0)
+			var tilt:=atan2(-.206,.176-1.124*t)
+			var ring:=PackedVector3Array()
+			for p in circle(Vector3.ZERO,.012-.005*t,6):
+				ring.append(axis*(point+p.rotated(Vector3.BACK,tilt)))
+			if j:
+				for k in ring.size():
+					var next:=(k+1)%ring.size()
+					var strip:=[last[next],last[k],ring[k],ring[next]]
+					var normal:Vector3=(last[k]-last[next]).cross(ring[k]-last[next]).normalized()
+					for corner in [0,2,1,0,3,2]:
+						tool.set_normal(normal)
+						tool.set_color((Color("85bcc6") if corner<2 else WARM if j%2 else Color.WHITE).srgb_to_linear())
+						tool.set_uv(Vector2(0,(j-1)/12. if corner<2 else t))
+						tool.add_vertex(strip[corner])
+			last=ring
+
+func letterbox() -> void:
+	# Arched folded-steel shell with a proud front lip and recessed door.
+	var last:=PackedVector3Array()
+	for step in [[-.292,.94],[-.274,1.],[.268,1.],[.29,1.04],[.314,1.04],[.314,.935],[.297,.935]]:
+		var ring:=PackedVector3Array()
+		for i in 15:
+			var angle:=PI*i/14.
+			ring.append(Vector3(cos(angle)*.207*step[1],1.183+sin(angle)*.184*step[1],step[0]))
+		for side in [-1.,1.]:ring.append(Vector3(.207*side*step[1],1.183-.195*step[1],step[0]))
+		if last:join(ring,last,COLD if step[0]>.3 else Color("ccd6ee"),WARM)
+		if not last:lid(ring,Vector3(0,1.18,step[0]),COLD,Color.WHITE)
+		last=ring
+	last.reverse()
+	lid(last,Vector3(0,1.18,.297),Color("98a8be"),Color.WHITE)
+
+func post() -> void:
+	timber(Vector3(0,.477,-.101),Vector3(.153,.954,.147),.014,Color("966040"))
+	timber(Vector3(0,.918,.012),Vector3(.34,.143,.574),.022,Color("b6794d"))
+	timber(Vector3(0,.073,-.101),Vector3(.224,.146,.224),.021,Color("354851"))
+	timber(Vector3(0,.837,-.101),Vector3(.178,.046,.178),.007,GOLD)
+
+func brackets() -> void:
+	timber(Vector3(0,1.242,.313),Vector3(.279,.058,.031),.008,GOLD)
+	timber(Vector3(0,1.242,.332),Vector3(.244,.031,.014),.003,Color("192b42"))
+	timber(Vector3(0,1.033,.317),Vector3(.298,.03,.025),.004,BRONZE)
+	for side in [-1.,1.]:
+		timber(Vector3(side*.117,1.033,.32),Vector3(.045,.044,.039),.008,WARM)
+		timber(Vector3(side*.108,1.152,.309),Vector3(.013,.008,.019),.003,GOLD)
+	timber(Vector3(.224,1.315,-.094),Vector3(.024,.41,.044),.005,BRONZE)
+	timber(Vector3(.225,1.495,-.024),Vector3(.034,.105,.184),.007,Color("f95937"))
+	timber(Vector3(.222,1.121,-.094),Vector3(.046,.091,.087),.013,GOLD)
+
+func seat() -> void:
+	# Four bowed seat slats and a stepped, slightly reclined backrest.
+	for i in 4:
+		var t:=float(i)-1.5
+		timber(Vector3(0,.463+.006*t*t,t*.118),Vector3(.96,.064,.109),.011,
+			WARM if i==3 else Color.WHITE if i%2 else Color("d6e3ea"))
+	for i in 3:
+		var row:=Vector3(0,.628+i*.126,-.164-.023*i)
+		timber(row,Vector3(.96,.108,.049),.01,Color.WHITE if i!=1 else Color("e0eee8"))
+	timber(Vector3(0,.957,-.229),Vector3(.978,.045,.079),.012,WARM)
+
+func ironwork() -> void:
+	var ink:=Color("233341")
+	var enamel:=Color("3a5560")
+	for side in [-1.,1.]:
+		var base:=Vector3(0,0,side*.203)
+		var knee:=Vector3(0,.275,side*.151)
+		timber(base+Vector3.UP*.018,Vector3(.093,.036,.1),.012,ink)
+		join(rectangle(base,.025,.031,.007),rectangle(knee,.031,.034,.01),ink,enamel)
+		join(rectangle(knee,.031,.034,.01),rectangle(Vector3(0,.413,.181*side),.04,.049,.012),enamel,ink)
+		timber(base.lerp(knee,.203),Vector3(.06,.026,.074),.005,GOLD)
+	timber(Vector3(0,.405,0),Vector3(.083,.068,.455),.011,ink)
+	timber(Vector3(0,.269,0),Vector3(.049,.056,.331),.009,enamel)
+	join(rectangle(Vector3(0,.406,-.172),.024,.03,.009),
+		rectangle(Vector3(0,.951,-.269),.03,.031,.01),ink,enamel)
+	timber(Vector3(0,.585,.165),Vector3(.044,.185,.048),.009,enamel)
+	timber(Vector3(0,.69,.013),Vector3(.087,.057,.453),.015,ink)
+	timber(Vector3(0,.718,.016),Vector3(.064,.012,.405),.004,BRONZE)
+	for i in 3:plate(Vector3(0,.628+i*.126,-.139-.023*i),.014,.013,1.,GOLD)
+
+func easel() -> void:
+	# Angled legs meet at a brass hinge, with a chalk tray on each face.
+	for side in [-1.,1.]:
+		for t in [-1.,1.]:
+			var foot:=Vector3(side*.351,0,t*.281)
+			var top:=Vector3(side*.351,1.108,t*.039)
+			var cap:=rectangle(top,.038,.032,.008)
+			join(rectangle(foot,.038,.039,.008),cap,COLD,WARM)
+			lid(cap,top,WARM,Color.WHITE)
+			timber(foot+Vector3.UP*.017,Vector3(.09,.034,.09),.007,COLD)
+		timber(Vector3(0,.39,.236*side),Vector3(.851,.039,.121),.01,WARM)
+		timber(Vector3(side*.351,.372,0),Vector3(.028,.031,.406),.006,COLD)
+	timber(Vector3(0,1.113,0),Vector3(.808,.052,.115),.012,WARM)
+
+func lamp_stem() -> void:
+	lathe([Vector2(.178,0),Vector2(.182,.034),Vector2(.174,.051),Vector2(.137,.063),
+		Vector2(.118,.104),Vector2(.103,.291),Vector2(.074,.336),Vector2(.058,.351),
+		Vector2(.05,.793),Vector2(.072,.835),Vector2(.074,.878),Vector2(.108,.923),
+		Vector2(.162,.953),Vector2(.163,1.)],
+		[COLD,Color.WHITE,WARM,COLD,Color.WHITE,Color("abbaca"),WARM,Color.WHITE,
+		Color.WHITE,COLD,Color.WHITE,Color.WHITE,COLD,WARM],20)
+	lid(circle(Vector3.UP,.163,20),Vector3.UP,WARM,Color.WHITE)
+
+func lantern_cap() -> void:
+	lathe([Vector2(.228,.418),Vector2(.258,.429),Vector2(.261,.451),
+		Vector2(.228,.474),Vector2(.127,.523),Vector2(.078,.59),Vector2(.075,.616),
+		Vector2(.046,.637),Vector2(.058,.665),Vector2(.038,.718),Vector2(.012,.755)],
+		[COLD,COLD,Color.WHITE,WARM,Color.WHITE,Color("afc9d9"),WARM,COLD,Color.WHITE,WARM,Color.WHITE],16)
+	lid(circle(Vector3.UP*.755,.012,16),Vector3.UP*.767,WARM,Color.WHITE)
+	var shade:=circle(Vector3.UP*.418,.228,16)
+	shade.reverse()
+	lid(shade,Vector3.UP*.418,COLD,Color("b69b82"))
+
+func table() -> void:
+	lathe([Vector2(.274,0),Vector2(.284,.035),Vector2(.262,.065),Vector2(.132,.085),
+		Vector2(.067,.16),Vector2(.044,.211),Vector2(.041,.706),Vector2(.075,.759),Vector2(.162,.825)],
+		[COLD,Color.WHITE,WARM,Color.WHITE,COLD,Color.WHITE,Color.WHITE,COLD,Color.WHITE],24)
+	lathe([Vector2(.41,.815),Vector2(.462,.826),Vector2(.476,.852),Vector2(.476,.913),Vector2(.457,.929)],
+		[COLD,COLD,Color.WHITE,Color.WHITE,WARM],40)
+	lid(circle(Vector3.UP*.929,.457,40),Vector3.UP*.929,WARM,Color.WHITE)
+	var under:=circle(Vector3.UP*.815,.41,40)
+	under.reverse()
+	lid(under,Vector3.UP*.815,COLD,COLD.darkened(.22))
+
+func bouquet() -> void:
+	# A fluted bud vase with an inturned gilt lip and three open camellias.
+	lathe([Vector2(.049,.929),Vector2(.057,.937),Vector2(.055,.947),Vector2(.073,.981),
+		Vector2(.071,1.018),Vector2(.033,1.082),Vector2(.039,1.103),Vector2(.031,1.103),Vector2(.024,1.08)],
+		[COLD,GOLD,WARM,Color("73baba"),Color("30948d"),WARM,GOLD,WARM,SHADE],20)
+	lid(circle(Vector3.UP*1.082,.028,20),Vector3.UP*1.08,SHADE,SOIL)
+	for i in 3:
+		var x:=(i-1)*.076
+		var stem:=Vector3(x*.149,1.084,.0)
+		var tip:=Vector3(x,1.293-absf(x)*.91,.037 if i==2 else -.015)
+		join(circle(stem,.004,5),circle(tip,.003,5),SHADE,LEAF)
+		sprig(stem.lerp(tip,.31),.07,1.73*i,3)
+		var tone:=Color(["fa9475","ffe489","df5362"][i])
+		for j in 8:
+			var ray:=Vector3(cos(TAU*j/8.+i),0,sin(TAU*j/8.+i))
+			vane(tip,tip+ray*.057+Vector3.UP*(.028+.012*cos(j*2.37)),ray.cross(Vector3.UP)*.03,
+				Vector3.UP*.008,tone.darkened(.32),tone.lightened(.27))
+		lid(circle(tip+Vector3.UP*.016,.022,8),tip+Vector3.UP*.038,BRONZE,WARM)
 
 func handles() -> void:
 	lathe([Vector2(.358,.638),Vector2(.369,.652),Vector2(.378,.697),Vector2(.365,.724)],

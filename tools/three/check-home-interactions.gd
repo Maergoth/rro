@@ -355,6 +355,7 @@ func collection_check(b:Builder) -> int:
 			check(not geometry.has(shape),"Duplicate geometry for %s and %s"%[key,geometry.get(shape,"")])
 			geometry[shape]=key
 			check(model.mesh.get_surface_count()==1 and faces.size()>0,"Missing or unbatched mesh for "+key)
+			check(model.mesh.surface_get_material(0)==b.view.art.paint,"Room finish missing on "+key)
 			var box:=model.transform*model.get_aabb()
 			var target:AABB=b.view.targets[item.id]
 			check(box.is_finite() and target.grow(.012).encloses(box) and absf(box.position.y)<.012,"Outside footprint or off floor for %s %s"%[key,box])

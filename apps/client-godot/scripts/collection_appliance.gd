@@ -335,16 +335,23 @@ static func _fridge(art,line:String,w:float,d:float) -> void:
 	if french:
 		for s in [-1.,1.]:
 			var x:float=(w*.5-.021)*s
-			art._box(Vector3(x,1.,-.059),Vector3(.042,1.83,d-.124),IRON)
-			art._box(Vector3(w*.249*s,1.293,front-.014),Vector3(w*.481,1.221,.096),color)
+			art._joint(Vector3(x,1.,-.059),Vector3(.042,1.83,d-.124),IRON,.011)
+			art._joint(Vector3(w*.249*s,1.293,front-.014),Vector3(w*.481,1.221,.096),color,.018)
 			art._box(Vector3((w*.5-.034)*s,1.282,front+.035),Vector3(.022,1.205,.005),SILVER)
 			_pull(art,Vector3(.074*s,1.207,front+.026),.774,IRON,true)
+			art._joint(Vector3(s*(w*.5-.079),1.896,front-.073),Vector3(.112,.038,.132),SILVER)
+			art._part("button",Vector3(s*(w*.5-.079),1.912,front-.075),Vector3(.022,.004,.022),IRON)
+			for j in 3:
+				art._box(Vector3(.21*s,.049+.021*j,front+.005),Vector3(.366,.009,.012),BLACK)
 		for y in [.257,.534]:
-			art._box(Vector3(0,y,front-.016),Vector3(w-.018,.259,.09),STEEL)
+			art._joint(Vector3(0,y,front-.016),Vector3(w-.018,.259,.09),STEEL,.018)
 			_pull(art,Vector3(0,y+.067,front+.024),w*.727,IRON)
-		art._box(Vector3(-.267,1.344,front+.035),Vector3(.218,.371,.007),IRON)
+		art._joint(Vector3(-.267,1.344,front+.033),Vector3(.218,.371,.013),IRON,.005)
 		art._box(Vector3(-.267,1.295,front+.041),Vector3(.195,.249,.008),BLACK)
 		art._box(Vector3(-.267,1.168,front+.048),Vector3(.204,.021,.024),SILVER)
+		art._part("disk",Vector3(-.267,1.409,front+.054),Vector3(.018,.013,.013),SILVER)
+		art._joint(Vector3(-.267,1.309,front+.047),Vector3(.052,.115,.008),IRON,.003)
+		for i in 7:art._box(Vector3(-.267+(i-3)*.024,1.179,front+.05),Vector3(.007,.003,.017),INK)
 		_vents(art,Vector3(-.267,1.466,front+.041),.134,3,SILVER)
 		return
 	art._soft(Vector3(0,(height+.08)*.5,-.067),Vector3(w,height-.076,d-.137),color)

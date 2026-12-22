@@ -23,6 +23,7 @@ const UI=preload("res://scripts/atlas_ui.gd")
 const Facade=preload("res://scripts/home_facade.gd")
 const Grove=preload("res://scripts/street_grove.gd")
 const Garden=preload("res://scripts/garden_mesh.gd")
+const Surfaces=preload("res://scripts/outdoor_surfaces.gd")
 const INK:=Color("243645")
 const OAK:=Color("935c37")
 const CREAM:=Color("fff0ca")
@@ -34,7 +35,7 @@ var panes:Array[Transform3D]=[]
 var doors:Dictionary={}
 const FRONT_YARD:=Rect2i(0,0,12,5)
 const PRIMARY:=Rect2i(0,-9,14,14)
-const YARD_ORIGIN:=Vector2(.5,1.)
+const YARD_ORIGIN:Vector2=Facade.YARD_ORIGIN
 var sections:Array[Rect2i]=[]
 var boundary:Rect2i
 var extra_left:=false
@@ -70,7 +71,7 @@ func show_layout(exterior:Dictionary) -> void:
 	if address.has("snapshot"):
 		pivot=Transform3D(Basis.IDENTITY,Vector3(YARD_ORIGIN.x,0,YARD_ORIGIN.y))
 		for section in sections:lawn(section)
-		for x in [5,6,10,11,12]:
+		for x in [4,5,10,11,12,13]:
 			for y in range(-1,5):paving[Vector2i(x,y)]="stone"
 	else:
 		for x in 12:
@@ -156,8 +157,8 @@ func lawn(section:Rect2i) -> void:
 	# unpainted tiles. Add edging only where the plot meets public land
 	# or a neighbour. The flush border leaves all approaches walkable.
 	var p:=Vector2(section.get_center())
-	part("box",p.x,-.001,p.y,14.,.026,14.,Color("72a454"))
-	for i in 7:part("box",p.x+i*2.-6.5,.013,p.y,1.,.002,13.98,Color("75a858"))
+	part("box",p.x,-.001,p.y,14.,.026,14.,Surfaces.tagged(Color("72a454"),0))
+	for i in 7:part("box",p.x+i*2.-6.5,.013,p.y,1.,.002,13.98,Surfaces.tagged(Color("75a858"),0))
 	for side:Vector2i in [Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP,Vector2i.DOWN]:
 		if on_lot(section.get_center()+side*Facade.LOT):continue
 		var edge:=p+Vector2(side)*6.94
@@ -227,16 +228,19 @@ func bake(parent:Node3D) -> void:
 		surface.shader=preload("res://scripts/commute_surface.gdshader")
 		surface.set_shader_parameter("sun",Vector3(-.37,.81,.58).normalized())
 		surface.set_shader_parameter("day",1.)
+	Surfaces.bind(surface)
 	for id in rows:
 		if not meshes.has(id):meshes[id]=primitive(id)
 		var batch:=MultiMesh.new()
 		batch.transform_format=MultiMesh.TRANSFORM_3D
 		batch.use_colors=true
+		batch.use_custom_data=id=="floor_strip"
 		batch.mesh=meshes[id]
 		batch.instance_count=rows[id].size()
 		for i in batch.instance_count:
 			batch.set_instance_transform(i,rows[id][i][0])
 			batch.set_instance_color(i,rows[id][i][1])
+			if batch.use_custom_data:batch.set_instance_custom_data(i,rows[id][i][2])
 		var draw:=MultiMeshInstance3D.new()
 		draw.multimesh=batch
 		draw.material_override=surface
@@ -245,19 +249,14 @@ func bake(parent:Node3D) -> void:
 	rows.clear()
 
 func primitive(id:String) -> Mesh:
-	if id=="box":return BoxMesh.new()
+	if id=="box" or id=="floor_strip":return BoxMesh.new()
 	if id=="leaf":return Grove.cluster()
-	if id=="ball":
-		var ball:=SphereMesh.new()
-		ball.radial_segments=10
-		ball.rings=5
-		return ball
-	if id in ["tube","pot","point"]:
+	if id in ["tube","pot"]:
 		var post:=CylinderMesh.new()
 		post.height=1.
-		post.radial_segments=12
+		post.radial_segments=32
 		post.rings=0
-		post.top_radius=0. if id=="point" else .5
+		post.top_radius=.5
 		post.bottom_radius=.35 if id=="pot" else .5
 		return post
 	# Roof frustums with a ridge, flat cap or one higher edge.
@@ -287,10 +286,15 @@ func part(id:String,x:float,y:float,z:float,w:float,h:float,d:float,color:Color,
 
 func garden(id:String,color:=Color.WHITE,pose:=Transform3D.IDENTITY) -> void:
 	var key:="garden/"+id
+	if id in ["trunk","pickets","boxwood","post","table","seat","easel"]:color=Surfaces.tagged(color,Surfaces.WOOD)
+	elif id in ["scree","outcrop"]:color=Surfaces.tagged(color,Surfaces.ROCK)
+	elif id in ["ceramic","amphora","basin"]:color=Surfaces.tagged(color,Surfaces.GLAZE)
+	elif id in ["hardware","handles","inlay","spout","letterbox","brackets","wren","ironwork","lamp_stem","lantern_cap"]:color=Surfaces.tagged(color,Surfaces.METAL)
+	elif id=="jets":color=Surfaces.tagged(color,Surfaces.JET)
 	if not meshes.has(key):meshes[key]=Garden.mesh(id)
 	enqueue(key,pivot*pose,color)
 
-func enqueue(id:String,pose:Transform3D,color:Color) -> void:
+func enqueue(id:String,pose:Transform3D,color:Color,strip:=Color.TRANSPARENT) -> void:
 	# Mirroring a plan must preserve front-face winding in a MultiMesh.
 	if pose.basis.determinant()<0.:pose.basis.x=-pose.basis.x
 	if address.get("street",false) and not address.has("snapshot"):
@@ -303,7 +307,9 @@ func enqueue(id:String,pose:Transform3D,color:Color) -> void:
 		pose.origin.z*=depth
 		pose.basis=pose.basis.scaled(Vector3(1.,1.,depth))
 	if not rows.has(id):rows[id]=[]
-	rows[id].append([pose,color.srgb_to_linear()])
+	var row:=[pose,color.srgb_to_linear()]
+	if id=="floor_strip":row.append(strip)
+	rows[id].append(row)
 
 func structure(house:bool,wall:Color,roof:String,cover:Color) -> void:
 	var width:=8.88 if house else 12.
@@ -434,7 +440,12 @@ func garage(wall:Color,cover:Color,glass:Color) -> void:
 			part("box",10.5,2.263,-5.94+.092*side,1.52,.57,.061,wall.darkened(.36))
 			for i in 3:part("box",10.029+.471*i,2.263,-5.94+.139*side,.43,.468,.043,glass)
 			for i in 7:part("box",10.5,2.051+i*.069,-5.94+.171*side,1.416,.03,.034,CREAM,.0,.4*side)
-		part("box",10.5,.0,-3.,3.1,.021,6.,INK)
+		# The grass base rises 14 mm above zero. Set the concrete slab
+		# flush with the driveway and finish its edge with a drain.
+		part("box",10.5,.003,-3.,3.1,.04,6.,Surfaces.tagged(Color("9a9ea2"),Surfaces.FLOOR.stone))
+		for i in 2:part("box",10.5,.024,-2.-2.*i,2.67,.002,.014,Color("62676c"))
+		part("box",10.5,.025,-.183,2.65,.006,.099,INK)
+		for i in 3:part("box",10.5,.029,-.215+i*.032,2.655,.004,.013,Surfaces.tagged(Color("959ea4"),Surfaces.METAL))
 	else:
 		part("box",10.45,1.54,-3.,3.1,3.08,5.98,wall)
 		part("box",10.5,1.31,.006,2.86,2.62,.087,INK)
@@ -455,7 +466,7 @@ func window(x:float,w:float,pane:Color,frame:Color) -> void:
 	part("box",x,.53,.063,w+.28,.124,.25,frame)
 
 func flooring(x:int,z:int,id:String) -> void:
-	var tint:=tile_color(id)
+	var tint:=Surfaces.tagged(tile_color(id),Surfaces.FLOOR.get(id,1))
 	var cx:=x+.5
 	var cz:=z+.5
 	var width:=1. if id=="grass" else .999
@@ -518,66 +529,52 @@ func detail(id:String,color:Color) -> void:
 			garden("amphora",light)
 			garden("handles")
 		"fountain","birdbath":
-			part("tube",0,.067,0,.65,.134,.65,dark)
-			part("tube",0,.36,0,.23,.57,.23,color)
-			part("pot",0,.63,0,.947,.213,.947,color)
-			part("tube",0,.746,0,.84,.029,.84,Color("6fcde1"))
+			garden("basin",light)
+			garden("inlay")
+			garden("pool",Surfaces.tagged(Color.WHITE,Surfaces.FOUNTAIN if id=="fountain" else Surfaces.WATER))
 			if id=="fountain":
-				part("tube",0,.98,0,.106,.56,.106,dark)
-				part("ball",0,1.19,0,.26,.24,.26,GOLD)
-				for i in 6:
-					var t:=TAU*i/6.
-					part("tube",.24*sin(t),.963,.24*cos(t),.033,.51,.034,Color("aee8f1"),.45*sin(t),-.45*cos(t))
+				garden("spout")
+				garden("jets")
+			else:garden("wren")
 		"bench","chair","bistro":
 			var w:=.96 if id=="bench" else .59
 			if id=="bistro":
-				part("tube",0,.045,0,.54,.09,.54,INK)
-				part("tube",0,.12,0,.236,.082,.236,GOLD)
-				part("tube",0,.441,0,.087,.88,.087,INK)
-				part("pot",0,.786,0,.35,.164,.35,INK)
-				part("tube",0,.913,0,.94,.119,.94,color)
-				part("tube",0,.951,0,.954,.019,.954,GOLD)
+				garden("table",light)
+				part("tube",0,.125,0,.187,.025,.187,GOLD)
+				part("tube",0,.89,0,.96,.018,.96,GOLD)
 				for s in [-1,1]:
-					part("tube",s*.231,.985,0,.312,.024,.312,CREAM)
-					part("tube",s*.231,.999,0,.246,.01,.246,Color("e4c796"))
-					part("box",s*.214,.985,.211,.223,.018,.081,INK)
-					part("box",s*.214,.997,.211,.037,.011,.087,GOLD)
-				part("pot",0,1.063,-.114,.139,.177,.139,CREAM)
-				for i in 3:
-					var x:=(i-1)*.059
-					var y:=1.338-absf(x)
-					part("tube",x*.5,1.2,-.114,.014,.22,.014,GREEN,-x*5.)
-					part("ball",x,y,-.114,.107,.105,.125,Color(["fa9475","ffe489","df5362"][i]))
+					part("tube",s*.231,.941,0,.312,.024,.312,CREAM)
+					part("tube",s*.231,.955,0,.246,.01,.246,Color("e4c796"))
+					part("box",s*.214,.938,.211,.223,.018,.081,INK)
+					part("box",s*.214,.95,.211,.037,.011,.087,GOLD)
+				garden("bouquet",Color.WHITE,Transform3D(Basis.IDENTITY,Vector3(0,0,-.114)))
 			else:
+				garden("seat",light,Transform3D(Basis.from_scale(Vector3(w/.96,1,1)),Vector3.ZERO))
 				for s in [-1,1]:
-					for t in [-1,1]:part("box",s*w*.39,.216,t*.195,.062,.43,.084,INK)
-					part("box",s*w*.39,.68,-.209,.064,.59,.064,INK)
-					part("box",s*w*.39,.593,.167,.037,.211,.037,INK)
-					part("box",s*w*.39,.701,0,.068,.056,.474,dark)
-				for i in 4:
-					part("box",0,.468,i*.124-.19,w,.079,.109,color if i%2 else light)
-					if i<3:
-						part("box",0,.654+i*.127,-.169,w,.104,.041,color)
-						for s in [-1,1]:part("box",s*w*.39,.654+i*.127,-.144,.028,.028,.014,GOLD)
+					garden("ironwork",Color.WHITE,Transform3D(Basis.IDENTITY,Vector3(s*w*.393,0,0)))
+				part("box",0,.269,0,w*.78,.043,.061,INK)
 		"lamp","lantern","bollard":
 			var h:=2.06 if id=="lamp" else .69 if id=="bollard" else .29
-			part("tube",0,.08,0,.36,.16,.36,dark)
-			part("tube",0,h*.5,0,.19 if id=="bollard" else .109,h,.147,color)
-			part("tube",0,h,0,.301,.134,.301,dark)
+			garden("lamp_stem",color,Transform3D(Basis.from_scale(Vector3(1,h,1)),Vector3.ZERO))
+			part("tube",0,h-.016,0,.335,.024,.335,GOLD)
 			if id=="bollard":
-				part("tube",0,h+.076,0,.249,.048,.249,BULB)
+				part("tube",0,h+.051,0,.268,.102,.268,BULB)
+				part("tube",0,h+.124,0,.319,.044,.319,dark)
+				for i in 4:
+					var a:=TAU*(i+.5)/4.
+					part("tube",cos(a)*.137,h+.051,sin(a)*.137,.021,.11,.021,INK)
 			else:
-				part("box",0,h+.257,0,.294,.39,.294,BULB)
+				part("tube",0,h+.022,0,.431,.046,.431,dark)
+				part("tube",0,h+.233,0,.327,.378,.327,BULB)
 				for s in [-1,1]:
-					for t in [-1,1]:part("box",s*.14,h+.26,t*.14,.045,.421,.045,dark)
-				part("point",0,h+.56,0,.66,.27,.66,color)
-				part("ball",0,h+.703,0,.117,.117,.117,GOLD)
+					for t in [-1,1]:part("box",s*.126,h+.226,t*.126,.032,.397,.032,dark)
+				part("tube",0,h+.117,0,.376,.026,.376,GOLD)
+				part("tube",0,h+.376,0,.379,.023,.379,dark)
+				garden("lantern_cap",color,Transform3D(Basis.IDENTITY,Vector3.UP*h))
 		"mailbox":
-			part("box",0,.52,0,.13,1.04,.13,OAK)
-			part("box",0,1.17,0,.45,.34,.61,color)
-			part("box",0,1.23,.316,.31,.055,.028,INK)
-			part("box",.24,1.43,-.119,.046,.41,.035,INK)
-			part("box",.24,1.592,-.028,.054,.119,.19,Color("eb5233"))
+			garden("post")
+			garden("letterbox",color)
+			garden("brackets")
 		"fence":
 			garden("pickets",light)
 			garden("hardware")
@@ -585,16 +582,29 @@ func detail(id:String,color:Color) -> void:
 			garden("outcrop",light.lerp(Color("afb8bd"),.27))
 			garden("scree")
 		"sign":
-			for s in [-1,1]:
-				for t in [-1,1]:part("box",s*.36,.555,t*.15,.075,1.13,.072,color,0.,-.23*t)
-			part("box",0,.751,.149,.838,.737,.088,color)
-			part("box",0,.754,.198,.699,.628,.038,INK)
-			# A steaming espresso cup, saucer and a pair of chalk flourishes.
-			part("pot",0,.783,.222,.274,.176,.02,CREAM)
-			part("box",0,.665,.223,.416,.023,.019,GOLD)
-			for y in [.74,.834]:part("box",.162,y,.223,.113,.023,.019,CREAM)
-			part("box",.213,.787,.223,.027,.11,.019,CREAM)
-			for s in [-1,1]:
-				part("box",s*.051,.956,.223,.023,.11,.019,CREAM,.27)
-				part("box",s*.142,.56,.223,.21,.018,.019,CREAM,s*.095)
-			part("box",0,.558,.223,.049,.049,.019,GOLD,PI*.25)
+			garden("easel",light)
+			var base:=pivot
+			for i in 2:
+				part("box",.5*(i*2.-1.)*.51,1.131,0,.124,.04,.122,GOLD)
+				pivot=base*Transform3D(Basis(Vector3.UP,i*PI),Vector3.ZERO)*Transform3D(
+					Basis(Vector3.RIGHT,-.215),Vector3(0,.744,.128))
+				sign_face(color)
+				pivot=base
+
+func sign_face(color:Color) -> void:
+	part("box",0,0,0,.806,.701,.065,Surfaces.tagged(color,Surfaces.WOOD))
+	part("box",0,0,.035,.696,.612,.017,INK)
+	for s in [-1,1]:
+		part("box",s*.354,0,.042,.012,.636,.011,GOLD)
+		part("box",0,s*.313,.042,.701,.009,.011,GOLD)
+		part("box",s*.238,-.331,.072,.137,.021,.022,CREAM,0.,.21)
+	# Raised steam strokes and a pair of ruled chalk flourishes.
+	part("pot",-.029,.017,.049,.274,.161,.019,CREAM)
+	part("box",0,-.089,.049,.416,.023,.019,GOLD)
+	for y in [-.029,.051]:part("box",.137,y,.049,.092,.019,.018,CREAM)
+	part("box",.18,.011,.049,.024,.103,.018,CREAM)
+	for s in [-1,1]:
+		for i in 5:
+			part("box",s*.051+.009*sin(i*1.39),.14+i*.023,.049,.016,.032,.017,CREAM,-.44*cos(i*1.39))
+		part("box",s*.142,-.196,.049,.21,.018,.019,CREAM,s*.095)
+	part("box",0,-.198,.049,.049,.049,.019,GOLD,PI*.25)

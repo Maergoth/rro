@@ -40,6 +40,8 @@ func _layout() -> void:
 	words.size.y=words.get_line_count()*words.get_line_height()+8.
 	size=Vector2(width,words.size.y+header+15.)
 	position=Vector2((area.x-width)*.5,area.y-size.y-lane.inset if lane.bottom else lane.inset).round()
+	if lane.get("center"):
+		position=preload("res://scripts/ui_layout.gd").positioned(Rect2(position,size),area,lane.center).position
 
 func _end() -> void:
 	hide()

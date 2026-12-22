@@ -29,16 +29,17 @@ func setup(sheet) -> void:
 	for page in [profession,performance]:
 		UI.place(self,page,Rect2(0,0,1286,641))
 		page.hide()
+	hide()
+	if not host.on_duty:return
 	var job=host.game.bootstrap.get("employment")
 	if job and job.get("promotion") and job.restaurantId==host.game.latest_snapshot.shift.restaurantId:promotion=job.promotion
 	_build_results()
-	hide()
 
 func open(page:String) -> void:
 	profession.visible=page=="Profession"
 	performance.visible=page=="Performance"
 	if profession.visible and not profession.profile:
-		profession.setup(host.game,host.profile,host.role_id,true)
+		profession.setup(host.game,host.profile,host.role_id,host.on_duty)
 		profession.learned.connect(_learned)
 	if performance.visible and promotion:host.game.api.get_json("/v1/character/employment",_job)
 	last_status=0

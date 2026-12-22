@@ -4,19 +4,28 @@ const IRON:="173e46"
 const OAK:="b16b3f"
 const BRASS:="f6c16b"
 const TREADS:=16
+const Finish=preload("res://scripts/home_finish.gd")
 var slab_size:=Vector2.ZERO
 var slab_opening:=Rect2()
+
+func _part(shape:String,at:Vector3,radii:Vector3,tint:String,angles:=Vector3.ZERO) -> void:
+	surface.set_uv(Vector2(Finish.ALLOY if tint in [IRON,BRASS] else Finish.WOOD,0.))
+	super._part(shape,at,radii,tint,angles)
 
 func _rail(a:Vector3,b:Vector3) -> void:
 	_part("box",(a+b)*.5,Vector3(.024,.024,a.distance_to(b)*.5+.008),OAK,Basis.looking_at(b-a).get_euler())
 
-func spiral(above:bool,height:float,cutaway:bool) -> Mesh:
+func spiral(above:bool,height:float,cutaway:bool,whole_house:=false) -> Mesh:
 	var key:="upstairs" if above else "downstairs"
 	if cutaway:key+="-plan"
+	if whole_house:key+="-through"
 	if meshes.has(key):return meshes[key]
 	_start()
 	var offset:=-height if above else 0.
 	var bottom:=-.54 if above and cutaway else offset
+	# When the street sees both floors together, the lower run already
+	# supplies every tread. The upper level contributes the guard only.
+	if whole_house and above:bottom=0.
 	var top:=.91 if above else height
 	var post_base:=Vector3.UP*bottom
 	_part("disk",post_base,Vector3(.14,.044,.14),IRON)
@@ -52,6 +61,7 @@ func spiral(above:bool,height:float,cutaway:bool) -> Mesh:
 				var p:=edge+along*(1.-i*.4)
 				_part("disk",p+Vector3.UP*.43,Vector3(.018,.43,.018),IRON)
 				_part("pearl",p+Vector3.UP*.86,Vector3.ONE*.035,BRASS)
+		if whole_house:return _finish(key)
 		# A short shaft behind the steps hides the unloaded floor beneath.
 		_part("box",post_base,Vector3(.5,.012,.5),"24232b")
 		for index in 4:
@@ -59,7 +69,7 @@ func spiral(above:bool,height:float,cutaway:bool) -> Mesh:
 			var panel:=Vector3(sin(angle)*.5,bottom*.5,cos(angle)*.5)
 			_part("box",panel,Vector3(.51,-bottom*.5,.012),"50362d",Vector3(0,angle,0))
 	elif not cutaway:
-		_part("box",Vector3.UP*(height-.031),Vector3(.515,.019,.515),"24232b")
+		if not whole_house:_part("box",Vector3.UP*(height-.031),Vector3(.515,.019,.515),"24232b")
 		for index in 4:
 			var angle:=index*PI*.5
 			var trim:=Vector3(sin(angle)*.51,height-.055,cos(angle)*.51)

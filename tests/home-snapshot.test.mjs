@@ -11,7 +11,9 @@ test("street windows show authorized designs at their rotated centers without ex
   const empty=homeSnapshot(plan,true);
   for(const [index,level] of empty.levels.entries()){
     assert.deepEqual(outside.levels[index],{windows:level.windows});
-    assert.deepEqual(Object.keys(level).sort(),["pieces","stripes","walls","windows"]);
+    assert.deepEqual(level.steps,[plan.stairs.x,plan.stairs.y]);
+    assert.deepEqual(level.controls,[...new Set(floors[index].switches.map(s=>s.y*plan.width+s.x))]);
+    assert.deepEqual(Object.keys(level).sort(),["controls","pieces","steps","stripes","walls","windows"]);
   }
   for(const [i,item] of furnishings.entries()){
     const floor=i%floors.length;
@@ -27,4 +29,14 @@ test("street windows show authorized designs at their rotated centers without ex
     assert.deepEqual(levels[1-floor].pieces,[],item.id);
     floors[floor].objects=[];
   }
+});
+
+test("window snapshots group matching wall finishes and hide them from strangers",()=>{
+  const plan=homePlan(homeModel("townhouse"));
+  for(const wall of plan.walls)if(wall.edge==="north"&&wall.y===0)wall.wallStyleId="lilac-plaster";
+  plan.walls.push({edge:"east",x:4,y:5,wallStyleId:"oak-panel",openingType:"solid"});
+  const [inside]=homeSnapshot(plan,true).levels;
+  assert.deepEqual(inside.lining,[[0,0,plan.width,"lilac-plaster"]]);
+  assert.ok(inside.walls.some(row=>row[4]==="oak-panel"));
+  assert.deepEqual(homeSnapshot(plan,false).levels[0],{windows:inside.windows});
 });

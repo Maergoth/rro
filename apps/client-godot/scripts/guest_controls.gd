@@ -2,6 +2,12 @@ extends Control
 ## Table actions float over the scene. The floor keeps the full viewport,
 ## including when the book is raised or the roster is open.
 const UI=preload("res://scripts/atlas_ui.gd")
+const Layout=preload("res://scripts/ui_layout.gd")
+const Header=preload("res://scripts/play_header.gd")
+var bar:Header
+var sheet:Control
+var book:Button
+var seat:Button
 const PAPER=Color("fff4dd")
 const GOLD=Color("efd49d")
 var game
@@ -27,42 +33,26 @@ func setup(host,title:String,at_table:bool) -> void:
 	name="GuestControls"
 	mouse_filter=MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
-	trigger=UI.button(self,Rect2(0,0,46,40),"",toggle)
+	bar=Header.new()
+	add_child(bar)
+	bar.build(title,"guest")
+	regional=bar.readout("RegionalClock","")
+	bar.personal(open_sheet.bind("duty_character"),open_sheet.bind("field_inventory"))
+	trigger=bar.menu("Table" if dining else "Visit",toggle)
 	trigger.name="TableOptions"
-	trigger.tooltip_text="Table options"
-	trigger.focus_mode=FOCUS_NONE
-	trigger.mouse_default_cursor_shape=CURSOR_POINTING_HAND
-	UI.skin(trigger,Color("211c19ab"),Color.TRANSPARENT,Color("352c24f2"),20)
-	trigger.set_anchors_preset(PRESET_TOP_RIGHT)
-	trigger.offset_left=-64
-	trigger.offset_right=-18
-	trigger.offset_top=16
-	trigger.offset_bottom=56
-	trigger.draw.connect(func():
-		if card.visible:
-			trigger.draw_line(Vector2(17,14),Vector2(29,26),PAPER,2.,true)
-			trigger.draw_line(Vector2(17,26),Vector2(29,14),PAPER,2.,true)
-		else:
-			for x in [14,23,32]:trigger.draw_circle(Vector2(x,20),2.4,PAPER,true,-1.,true))
+	trigger.tooltip_text="Table options" if dining else "Visit options"
 	add_child(card)
 	card.custom_minimum_size.x=328 if dining else 434
 	card.mouse_filter=MOUSE_FILTER_STOP
-	card.set_anchors_preset(PRESET_TOP_RIGHT)
-	card.grow_horizontal=GROW_DIRECTION_BEGIN
-	card.offset_right=-18
-	card.offset_left=-346 if dining else -452
-	card.offset_top=64
-	card.offset_bottom=64
-	var surface:=UI.box(Color("241f1bf5"),Color("f2d3964a"),18)
+	var surface:=UI.box(bar.NAVY,Color("59898e"),14)
 	surface.set_content_margin_all(16)
 	card.add_theme_stylebox_override("panel",surface)
 	card.add_child(stack)
 	stack.add_theme_constant_override("separation",9)
-	var venue:=UI.text(stack,Rect2(),title,21,PAPER,750,HORIZONTAL_ALIGNMENT_LEFT,true)
-	venue.clip_text=false
-	venue.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	venue.custom_minimum_size.y=29
-	regional=UI.text(stack,Rect2(),"",15,GOLD,650)
+	if dining:
+		book=menu_item("Menu",menu_book,"M")
+		seat=menu_item("Stand up",change_seat,"F")
+	if host.bootstrap.character.get("phone",false):menu_item("Phone",phone,"P")
 	if not dining:
 		var person:Dictionary=host.bootstrap.character
 		wallet=UI.text(stack,Rect2(),"%s  ·  LV %d  ·  $%.2f"%[person.name,person.level,person.cashCents/100.],16,PAPER,650)
@@ -71,16 +61,73 @@ func setup(host,title:String,at_table:bool) -> void:
 		notice.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	stack.add_child(actions)
 	actions.add_theme_constant_override("separation",8)
-	trigger.hide()
 	card.hide()
 	if dining:_build_invitation()
+	resized.connect(refresh_ui_scale)
+	card.resized.connect(refresh_ui_scale)
+	add_to_group("ui_scale_views")
+	refresh_ui_scale()
+
+func menu_item(caption:String,callback:Callable,shortcut:String) -> Button:
+	var b:=Button.new()
+	b.text=caption
+	b.pressed.connect(callback)
+	stack.add_child(b)
+	bar._style_button(b,shortcut)
+	return b
+
+func refresh_ui_scale() -> void:
+	if not size.x or not size.y:return
+	for p in [card,invitation]:
+		if not p.is_inside_tree() or not p.size.x or not p.size.y:continue
+		var top:=bar.position.y+bar.size.y*bar.scale.y+11.
+		var zoom:=minf(Layout.factor(),minf((size.x-36.)/p.size.x,(size.y-28.)/p.size.y))
+		p.scale=Vector2.ONE*zoom
+		var h:float=p.size.y*zoom
+		if top+h>size.y:top=maxf(0.,bar.position.y-11.-h)
+		p.position=Vector2(18. if p==invitation else size.x-p.size.x*zoom-18.,top)
+		Layout.place(p,"invitation" if p==invitation else "guest_card",size)
+
+func open_sheet(file:String) -> void:
+	if is_instance_valid(sheet):return
+	if card.visible:close()
+	if game.floor_dialog_open():return
+	sheet=bar.panel_for(file)
+	game.current_floor.visits_blocked=true
+	game.add_child(sheet)
+	sheet.setup(game)
+	sheet.tree_exited.connect(resume,CONNECT_ONE_SHOT)
+
+func resume() -> void:
+	sheet=null
+	if is_inside_tree() and is_instance_valid(game.current_floor):game.current_floor.visits_blocked=game._blocking_panel_open()
+
+func menu_book() -> void:
+	close()
+	if is_instance_valid(game.guest_orders):game.guest_orders.toggle_book()
+
+func phone() -> void:
+	close()
+	game.shift_phone()
+
+func change_seat() -> void:
+	close()
+	game.current_floor.guest_view.toggle_seat()
+
+func sync_controls() -> void:
+	if not dining or not is_instance_valid(game.current_floor):return
+	var visit=game.current_floor.guest_view
+	book.visible=is_instance_valid(game.guest_orders) and game.guest_orders.available
+	if book.visible:book.text="Lower menu" if game.guest_orders.raised else "Read menu"
+	seat.visible=is_instance_valid(visit) and visit.seat_button.visible
+	if seat.visible:seat.text="Return to seat" if visit.walking else "Stand up"
 
 func _build_invitation() -> void:
 	invitation.name="TableInvitation"
 	add_child(invitation)
-	invitation.position=Vector2(18,16)
+	invitation.resized.connect(refresh_ui_scale)
 	invitation.custom_minimum_size.x=290
-	var skin:=UI.box(Color("241f1bf5"),Color("f2d3964a"),14)
+	var skin:=UI.box(bar.NAVY,Color("59898e"),14)
 	skin.set_content_margin_all(12)
 	invitation.add_theme_stylebox_override("panel",skin)
 	var box:=VBoxContainer.new()
@@ -103,6 +150,7 @@ func _build_invitation() -> void:
 	if "latest_snapshot" in game:sync_table(game.latest_snapshot.get("visit",{}))
 
 func sync_table(v:Dictionary) -> void:
+	if card.visible:sync_controls()
 	if not dining:return
 	var offer:Dictionary=v.get("invitation",{})
 	var waiting:bool=v.get("waitingForOthers",false)
@@ -154,40 +202,50 @@ func fit_orders() -> void:
 	card.size.y=0.
 
 func finish(people:Button) -> void:
-	actions.move_child(people,0)
+	people.reparent(bar.row,false)
+	bar._style_button(people)
+	bar.row.move_child(trigger,-1)
 	for button:Button in actions.get_children():
-		button.focus_mode=FOCUS_NONE
-		button.mouse_default_cursor_shape=CURSOR_POINTING_HAND
-		button.custom_minimum_size.y=41
 		button.size_flags_horizontal=SIZE_EXPAND_FILL
-		button.add_theme_font_override("font",UI.font(680))
-		button.add_theme_font_size_override("font_size",16)
-		UI.skin(button,Color("473d33"),Color.TRANSPARENT,Color("645543"),10)
-		if button!=people:button.pressed.connect(close)
+		bar._style_button(button)
+		button.pressed.connect(close)
 	if not dining:toggle()
 
 func toggle() -> void:
 	if card.visible:
 		close()
 		return
+	if game.floor_dialog_open():return
+	sync_controls()
 	card.show()
-	trigger.show()
-	trigger.queue_redraw()
+	bar.expanded(true)
+	refresh_ui_scale()
 	mouse_filter=MOUSE_FILTER_STOP
 	if dining:game.current_floor.visits_blocked=true
 
 func close() -> void:
 	card.hide()
-	trigger.hide()
-	trigger.queue_redraw()
+	bar.expanded(false)
 	mouse_filter=MOUSE_FILTER_IGNORE
 	if dining and is_instance_valid(game.current_floor):
 		game.current_floor.visits_blocked=game._blocking_panel_open()
 
 func _input(event:InputEvent) -> void:
-	if not event is InputEventMouseMotion or card.visible or not is_visible_in_tree():return
-	var p:Vector2=make_input_local(event).position
-	trigger.visible=not event.button_mask and p.x>size.x-110. and p.y<90.
+	if not event is InputEventKey or not event.pressed or event.echo or not is_visible_in_tree():return
+	if event.get_modifiers_mask() or (game.floor_dialog_open() and not card.visible):return
+	if get_viewport().gui_get_focus_owner() is LineEdit or get_viewport().gui_get_focus_owner() is TextEdit:return
+	match event.keycode:
+		KEY_TAB:toggle()
+		KEY_I:open_sheet("field_inventory")
+		KEY_C:open_sheet("duty_character")
+		KEY_M:
+			if not dining or not card.visible or not book.visible:return
+			menu_book()
+		KEY_F:
+			if not dining or not card.visible or not seat.visible:return
+			change_seat()
+		_:return
+	get_viewport().set_input_as_handled()
 
 func _gui_input(event:InputEvent) -> void:
 	if card.visible and event is InputEventMouseButton and event.pressed:

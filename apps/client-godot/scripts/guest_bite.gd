@@ -21,6 +21,7 @@ func setup(owner_view) -> void:
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	mouse_filter=MOUSE_FILTER_IGNORE
 	portion.shader=preload("res://scripts/dining_portion.gdshader")
+	preload("res://scripts/meal_finish.gd").bind(portion)
 	guest.plate.material_override=portion
 	set_process(false)
 	refresh(guest.room.snapshot)
@@ -73,7 +74,7 @@ func make_utensil() -> void:
 		for part in [utensil,morsel,sleeve]:
 			part.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			part.layers=1<<18
-			part.material_override=preload("res://scripts/service_props.gd").hand_material()
+			if part!=morsel:part.material_override=preload("res://scripts/service_props.gd").hand_material()
 			part.hide()
 			guest.setting.add_child(part)
 	var art=guest.view.serving_trays
@@ -106,7 +107,8 @@ func make_utensil() -> void:
 	var shade:="dca052" if spoon else "7ea453" if dish.id in ["tomato","garden","cobb","greek","wedge"] else "bf704a" if dish.course=="main" else "ebbf81"
 	key="morsel/"+shade
 	if not art.meshes.has(key):
-		art._start()
+		art._start(true)
+		art.food_part=true
 		art._part("ball",Vector3(0,.016,.012),Vector3(.016,.011,.014),shade)
 		art._part("ball",Vector3(-.008,.024,.009),Vector3(.008,.005,.007),"f5db9b")
 		art._finish(key)

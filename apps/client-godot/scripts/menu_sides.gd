@@ -22,7 +22,7 @@ static func slot(id:String) -> String:
 static func serve(art,p:Vector3,id:String,in_pan:=false) -> float:
 	if BOWLS.has(id):
 		if in_pan:p.y-=.046
-		else:art._part("bowl",p+Vector3.UP*.024,Vector3(.05,.024,.05),"27646b")
+		else:art._crock(p+Vector3.UP*.024,Vector3(.05,.024,.05),"27646b")
 		art._part("disk",p+Vector3.UP*.049,Vector3(.046,.003,.046),BOWLS[id])
 		for i in 12:
 			var q:=p+Vector3(.031*sin(i*2.4),.055,.03*cos(i*2.4)) if i<9 else p+Vector3(.012*sin(i*2.4),.059,.011*cos(i*2.4))

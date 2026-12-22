@@ -361,13 +361,27 @@ static func _canopy(a,w:float,d:float) -> void:
 			_crystal(a,post+Vector3.UP*2.25,.061)
 			for y in [.14,1.107,2.13]:
 				a._box(post+Vector3.UP*y,Vector3(.106,.064,.106),INDIGO)
-		# A gathered curtain leaves both long edges open to the room.
-		for i in 3:
-			var p:=Vector3(x-side*(.037+.037*(i%2)),0,-d*.5+.121)
-			var draw:=Vector3.BACK*i*.126
-			var drape:=PackedVector3Array([p+draw+Vector3.UP*.266,p+draw*.34+Vector3.UP*1.103,p+draw+Vector3.UP*2.174])
-			_band(a,drape,Vector3.BACK*.154,.022,ICE if i%2 else "def3f2",STEEL)
-		a._box(Vector3(x-side*.049,1.104,-d*.5+.175),Vector3(.118,.068,.255),INDIGO)
+		# Draw each pleat into a common tie, then let it fan out at the
+		# hem. Keep clear of the pillow and the walkable sides of the bed.
+		for i in 6:
+			var p:=Vector3(x-side*(.018+.038*(i%2)),0,-d*.5+.122)
+			var draw:=Vector3.BACK*i*.064
+			var drape:=PackedVector3Array()
+			for j in 11:
+				var t:=j*.1
+				var fall:=absf(t-.45)/(.55 if t>.45 else .45)
+				var hem:=.26+.013*cos(i*PI*.66)
+				var sweep:=side*.015*sin(PI*t*2.+i*.41)
+				drape.append(p+draw*(.36+.64*pow(fall,.65))+Vector3(sweep,lerpf(hem,2.174,t),.012*sin(TAU*t)))
+			_band(a,drape,Vector3.BACK*.082,.021,ICE if i%2 else "def3f2",STEEL)
+			a._part("rim",p+draw+Vector3.UP*2.154,Vector3(.043,.074,.043),CHROME,Z_AXIS)
+		a._joint(Vector3(x-side*.036,1.104,-d*.5+.175),Vector3(.118,.068,.255),INDIGO,.016)
+		for y in [1.079,1.129]:
+			a._joint(Vector3(x-side*.036,y,-d*.5+.175),Vector3(.121,.008,.26),STEEL,.003)
+		var clasp:=Vector3(x-side*.036,1.104,-d*.5+.311)
+		_crystal(a,clasp,.034)
+		_rod(a,clasp,clasp-Vector3.UP*.12,.004,CHROME)
+		_crystal(a,clasp-Vector3.UP*.149,.026)
 	for y in [.692,.918]:
 		a._box(Vector3(0,y,-d*.5+.063),Vector3(w-.126,.047,.059),STEEL)
 	for i in 7:

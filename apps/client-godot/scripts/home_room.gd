@@ -10,7 +10,8 @@ var stair_target:AABB
 var built_steps:=Rect2i()
 var current_level:=-1
 var live_address:=false
-var motion:=preload("res://scripts/local_walk.gd").new()
+const Walking=preload("res://scripts/local_walk.gd")
+var motion:=Walking.new()
 var walk_scale:=1.
 var furnishings:=Node3D.new()
 var canopy:=Node3D.new()
@@ -295,6 +296,7 @@ func refresh_shell() -> void:
 		if draft.steps.has_area():
 			spiral=MeshInstance3D.new()
 			spiral.mesh=stairs.spiral(draft.level>0,WALL_HEIGHT,not eye_view)
+			spiral.material_override=art.paint
 			var corner:=Vector3(draft.steps.position.x,0,draft.steps.position.y)*.5
 			spiral.position=corner+Vector3(.5,0,.5)
 			dressing.add_child(spiral)
@@ -360,6 +362,8 @@ func refresh() -> void:
 
 func refresh_lighting() -> void:
 	super.refresh_lighting()
+	if library:art.refresh_surfaces(library.relief)
+	if is_instance_valid(spiral):spiral.material_override=art.paint
 	# Stage clears the old lights before the new shell and furniture are ready.
 	if eye_view and overhead:hardware.configure(self)
 
@@ -382,34 +386,9 @@ func place_lights(layout:Dictionary) -> void:
 		lid.position=Vector3(map_size.x*.5,WALL_HEIGHT+.026,map_size.y*.5)
 		canopy.add_child(lid)
 		canopy.hide()
-	# Keep a regular grid, centred on actual tiles so a fixture on a seam
-	# has an unambiguous switch. Small switched finishes get a task light if
-	# the main grid missed them, even if the finish appears in several rooms.
-	var grid:=Vector2i((map_size/3.65).ceil())
-	var points:Array[Vector2i]=[]
-	var missed:Dictionary=switches.controls.duplicate()
-	for x in grid.x:
-		for y in grid.y:
-			var tile:=Vector2i((x+.5)*layout.width/grid.x,(y+.5)*layout.height/grid.y)
-			if draft.steps.has_point(tile) or not switches.circuits.has(tile):continue
-			points.append(tile)
-			missed.erase(switches.circuits.get(tile))
-	var regular:=points.size()
-	if missed:
-		var candidates:={}
-		for tile:Vector2i in switches.circuits:
-			var finish:String=switches.circuits[tile]
-			if draft.steps.has_point(tile) or not missed.has(finish):continue
-			if not candidates.has(finish):candidates[finish]=[]
-			candidates[finish].append(tile)
-		for tiles:Array in candidates.values():
-			var centre:=Vector2.ZERO
-			for tile:Vector2i in tiles:centre+=Vector2(tile)
-			centre/=tiles.size()
-			var best:Vector2i=tiles.front()
-			for tile:Vector2i in tiles:
-				if centre.distance_squared_to(tile)<centre.distance_squared_to(best):best=tile
-			points.append(best)
+	var lighting:=switches.ceiling_layout(Vector2i(layout.width,layout.height),draft.steps,switches.circuits,switches.controls)
+	var points:Array[Vector2i]=lighting.points
+	var regular:int=lighting.regular
 	while canopy.get_child_count()>1+points.size():canopy.get_child(-1).free()
 	for i in points.size():
 		var tile:=points[i]
@@ -584,10 +563,7 @@ func perspective(first:bool) -> void:
 	scenery.visible=first
 	eye_level(first)
 	if first:
-		lens.projection=Camera3D.PROJECTION_PERSPECTIVE
-		lens.keep_aspect=Camera3D.KEEP_HEIGHT
-		lens.fov=73.
-		lens.near=.035
+		Walking.standing_lens(lens)
 		motion.snap()
 		eye_camera()
 	else:
@@ -599,7 +575,7 @@ func perspective(first:bool) -> void:
 
 func eye_camera() -> void:
 	var point:=motion.camera_point()
-	lens.position=seated_eye if seated_eye else Vector3(point.x*.5,1.31,point.y*.5)
+	lens.position=seated_eye if seated_eye else Vector3(point.x*.5,Walking.EYE,point.y*.5)
 	lens.rotation=Vector3(pitch,yaw,0)
 	_update_shadows()
 	renderer.strokes.set_shader_parameter("key_direction",lens.basis.inverse()*sunlight.basis.z)
@@ -620,8 +596,8 @@ func advance(delta:float,walk:=Input.get_vector("move_left","move_right","move_u
 	return false
 
 func look(delta:Vector2) -> void:
-	yaw-=delta.x*.0026
-	pitch=clampf(pitch-delta.y*.0026,-1.42,1.23)
+	yaw-=delta.x*Walking.LOOK
+	pitch=clampf(pitch-delta.y*Walking.LOOK,-1.42,1.23)
 	eye_camera()
 
 func grid(pixel:Vector2) -> Vector2:

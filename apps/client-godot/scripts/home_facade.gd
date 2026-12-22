@@ -1,23 +1,35 @@
 extends RefCounted
 ## Committed home elevations, shared by the garden editor and the streamed lot.
-## In these coordinates +Z faces the garden, and the entry sits at (6,0,0).
+## In these coordinates +Z faces the garden.
 ## The garage occupies its own strip of the lot. Never instantiate a room here.
 const Contents=preload("res://scripts/window_furniture.gd")
 const Finishes=preload("res://scripts/finish_catalog.gd")
-const STOREY:=2.65
-# One 14 m square starts behind the six-metre public strip on each side
-# of the street. Measured from the front-left corner, the porch is at
-# (5.5, 6) and the bay at (11.5, 9). The opposite layout mirrors both.
+const Switches=preload("res://scripts/home_switches.gd")
+const STOREY:float=Contents.STOREY
+# Same model-space heights as the playable frames in tools/art/building.mjs.
+const UNIT:float=STOREY/4.25
+const SILL:float=1.512*UNIT
+const LINTEL:float=3.68*UNIT
+const MIDDLE:float=(LINTEL+SILL)*.5
+const OPENING:float=LINTEL-SILL
+# A 14 m square starts behind the six-metre public strip. Keep a 5.5 m
+# garden, 8 m for the house and half a metre behind it. Leave at least .8 m
+# between the largest wall and the garage for side doors and pedestrians.
 const LOT:=14
-const FRONT:=-2.
-const DRIVE:=6.
-const HALF_SPAN:=3.6
+const FRONT:=-1.5
+const PORCH:=5.15
+const DRIVE:=7.1
+const BAY_DEPTH:=3.5
+const HALF_SPAN:=4.75
+const FLOOR:=.055
+const YARD_ORIGIN:=Vector2(.5,.5)
 const CREAM:=Color("fff3d7")
 const INK:=Color("273843")
 const BRASS:=Color("dda554")
 const BULB:=Color(Color("ffdf99"),0.)
 const BASE:={"oak-plank":"b57940","walnut-plank":"704530","terrazzo":"c8b6a7","white-hex":"e4e1dd",
 	"slate-tile":"526672","commercial-vinyl":"5d504a","pattern-cement":"728487","sealed-concrete":"7c8482"}
+const FLOOR_MOTIFS:={"oak-plank":1,"walnut-plank":2,"slate-tile":3,"plank":4,"chevron":5,"parquet":6,"checker":7}
 var kit
 var width:float
 var depth:float
@@ -40,12 +52,23 @@ static func frontage_direction(place:Dictionary) -> float:
 
 static func entry_offset(place:Dictionary) -> float:
 	var inward:=1. if fposmod(place.x,40.)<20. else -1.
-	return inward*3.-frontage_direction(place)*1.5
+	return inward*3.+frontage_direction(place)*(PORCH-LOT*.5)
 
-static func parcel_scale(tiles:int,rows:int) -> float:
-	# Apply one uniform projection to the structure and its contents only.
-	# Keep a passage for side and rear exits even on a deep custom build.
-	return minf(1.,minf(HALF_SPAN/(floorf(tiles*.5)*.5+.25),6.75/(rows*.5)))
+static func parcel_scale(tiles:int,rows:int,objects:Array=[]) -> float:
+	# Studios through terrace/family homes fit at their true size. Even
+	# when a larger plan must fit the allotted footprint, never shorten
+	# storeys, furniture or a window's sight line.
+	var span:=floorf(tiles*.5)*.5+.25
+	var deep:=rows*.5
+	var fit:=minf(1.,minf(HALF_SPAN/span,8./deep))
+	# Saved gardens can predate the wider building envelope. Leave those
+	# pieces and the walking path intact until the resident moves them.
+	for obj in objects:
+		if obj.y>=-1 or obj.x>=14 or obj.y< -9:continue
+		var side:float=(absf(obj.x+.5-PORCH)-1.15)/span
+		var rear:float=(-obj.y-1.-1.15)/deep
+		fit=minf(fit,maxf(side,rear))
+	return fit
 
 func build(artist,plan:Dictionary,paint:Color,roof:String,tiles:Color) -> void:
 	kit=artist
@@ -57,9 +80,10 @@ func build(artist,plan:Dictionary,paint:Color,roof:String,tiles:Color) -> void:
 	height=STOREY*plan.levels.size()+.12
 	entry=floorf(plan.width*.5)*.5+.25
 	var doors:Array=plan.get("doors",[])
-	var ratio:=parcel_scale(plan.width,plan.height)
+	var ratio:=parcel_scale(plan.width,plan.height,kit.address.exterior.get("objects",[]))
 	var direction:float=-1. if kit.address.get("flipPlan",false) else 1.
-	var frame:=Transform3D(Basis.from_scale(Vector3(direction,1.,1.)*ratio),Vector3(6.-direction*entry*ratio,.055,-depth*ratio))
+	var door_x:=PORCH+YARD_ORIGIN.x
+	var frame:=Transform3D(Basis.from_scale(Vector3(direction*ratio,1.,ratio)),Vector3(door_x-direction*entry*ratio,FLOOR,-depth*ratio))
 	var left:=minf(frame.origin.x,(frame*(Vector3.RIGHT*width)).x)
 	kit.set_meta("footprint",Rect2(left,-depth*ratio,width*ratio,depth*ratio))
 	if not kit.address.get("fromInside",false):
@@ -70,13 +94,15 @@ func build(artist,plan:Dictionary,paint:Color,roof:String,tiles:Color) -> void:
 			clear_glass=level.has("pieces")
 			kit.pivot=floor_frame
 			if clear_glass:
-				inside(level)
-				if level.pieces and level.windows.any(func(edge):return not edge.is_empty()):
+				var steps:=Rect2i()
+				if level.get("steps"):steps=Rect2i(level.steps[0],level.steps[1],2,2)
+				inside(level,steps,i>0)
+				if (level.pieces or steps.has_area()) and (i==0 or level.windows.any(func(edge):return not edge.is_empty())):
 					if not contents:
 						contents=Contents.new()
 						contents.name="WindowInterior"
 						kit.add_child(contents)
-					contents.stage(floor_frame,level.pieces)
+					contents.stage(floor_frame,level.pieces,steps,i>0)
 			else:
 				part(width*.5,STOREY*.5,depth*.5,width-.1,STOREY-.05,depth-.1,INK)
 			for side in 4:
@@ -89,122 +115,190 @@ func build(artist,plan:Dictionary,paint:Color,roof:String,tiles:Color) -> void:
 				# so normalize before matching wall tile numbers.
 				var entrances:=PackedInt32Array(doors[side]) if i==0 and doors else PackedInt32Array()
 				if i==0 and side==2:entrances.append(floori(plan.width*.5))
-				elevation(span,PackedInt32Array(level.windows[side]),reverse,side,entrances)
+				elevation(span,PackedInt32Array(level.windows[side]),reverse,side,entrances,level.get("lining",[]))
 		kit.pivot=frame.translated_local(Vector3.UP*(height-3.54-.01))*Transform3D(Basis.from_scale(Vector3(1.,1.,depth/6.)),Vector3.BACK*depth)
 		kit.roofline(true,width,roof,cover,trim)
 		kit.set_meta("apertures",aperture_count)
 		if glass:
 			kit.add_child(glazing(glass))
 	# Seeing out and looking back from the pavement use the very same porch.
-	kit.pivot=Transform3D.IDENTITY
-	part(6.,.043,.203,1.28,.085,.52,trim)
-	part(6.,2.383,.277,1.48,.112,.77,cover)
-	part(6.,2.319,.276,1.39,.037,.738,CREAM)
+	kit.pivot=Transform3D(Basis.IDENTITY,Vector3.RIGHT*door_x)
+	part(0,.043,.203,1.28,.085,.52,trim)
+	part(0,2.482,.277,1.48,.112,.77,cover)
+	part(0,2.418,.276,1.39,.037,.738,CREAM)
 	for s in [-1,1]:
-		part(6.+s*.478,2.19,.161,.044,.368,.051,trim,.0,-.84)
-		part(6.+s*.51,1.926,.075,.115,.347,.15,INK)
-		part(6.+s*.51,1.929,.106,.103,.268,.137,BULB)
-	kit.pivot=Transform3D(Basis.IDENTITY,Vector3(DRIVE-4.5,0,0))
+		part(s*.578,2.289,.161,.044,.368,.051,trim,.0,-.84)
+		part(s*.61,2.025,.075,.115,.347,.15,INK)
+		part(s*.61,2.028,.106,.103,.268,.137,BULB)
+	# The garage mesh is centred on (10.5, -3) in the common exterior kit.
+	kit.pivot=Transform3D(Basis.IDENTITY,Vector3(door_x+DRIVE-10.5,0,3.-BAY_DEPTH))
 	kit.garage(wall,cover,Color("617a82"))
 	kit.pivot=Transform3D.IDENTITY
 
 func part(x:float,y:float,z:float,w:float,h:float,d:float,tint:Color,roll:=0.,pitch:=0.) -> void:
 	kit.part("box",x,y,z,w,h,d,tint,roll,pitch)
 
-func inside(level:Dictionary) -> void:
-	part(width*.5,STOREY-.032,depth*.5,width,.06,depth,Color("eddfcb",.7))
+func inside(level:Dictionary,steps:Rect2i,upper:bool) -> void:
+	# Cut the same metre-square stair opening out of the lower ceiling
+	# and upper floor. The guard and spiral stream with the furnishings.
+	if upper or not steps.has_area():
+		ceiling(0.,width,0.,depth)
+	else:
+		var left:=steps.position.x*.5
+		var back:=steps.position.y*.5
+		ceiling(0.,left,0.,depth)
+		ceiling(left+1.,width,0.,depth)
+		ceiling(left,left+1.,0.,back)
+		ceiling(left,left+1.,back+1.,depth)
+	var circuits:={}
+	var switched:={}
+	var size:=Vector2i(width*2.,depth*2.)
 	for strip in level.stripes:
 		var style:String=strip[3]
-		var color:String=Finishes.STYLES[style][2] if Finishes.STYLES.has(style) else BASE.get(style,"a47554")
-		part((strip[0]+strip[2]*.5)*.5,-.014,strip[1]*.5+.25,strip[2]*.5,.029,.5,Color(color,.7))
+		var first:=int(strip[0])
+		var y:=int(strip[1])
+		var end:=first+int(strip[2])
+		for x in range(first,end):circuits[Vector2i(x,y)]=style
+		if upper and steps.position.y<=y and y<steps.end.y:
+			flooring(first,mini(end,steps.position.x),y,style)
+			flooring(maxi(first,steps.end.x),end,y,style)
+		else:flooring(first,end,y,style)
 	for cut in level.walls:
 		var x:float=(cut[0]+cut[2]*.5)*.5
 		var z:float=(cut[1]+cut[3]*.5)*.5
-		part(x,STOREY*.5,z,cut[2]*.429+.071,STOREY,cut[3]*.429+.071,Color("d5c4ae",.7))
-		part(x,.396,z,cut[2]*.417+.083,.791,cut[3]*.417+.083,Color("294f50",.7))
-	for row in ceili(depth/4.):
-		var z:=(row+.5)*depth/ceili(depth/4.)
-		for col in ceili(width/4.):
-			var x:=(col+.5)*width/ceili(width/4.)
-			part(x,STOREY-.093,z,.44,.068,.44,INK)
-			part(x,STOREY-.133,z,.4,.021,.4,BULB)
+		var finish:String=cut[4] if cut.size()>4 else "painted-plaster"
+		part(x,STOREY*.5,z,cut[2]*.429+.071,STOREY,cut[3]*.429+.071,interior_color(finish))
+		if finish=="painted-plaster":
+			part(x,.396,z,cut[2]*.417+.083,.791,cut[3]*.417+.083,Color("294f50",.7))
+	for index in level.get("controls",[]):
+		var tile:=Vector2i(int(index)%size.x,floori(float(index)/size.x))
+		if circuits.has(tile):switched[circuits[tile]]=true
+	var lighting:=Switches.ceiling_layout(size,steps,circuits,switched)
+	for tile:Vector2i in lighting.points:
+		kit.part("tube",tile.x*.5+.25,STOREY-.02,tile.y*.5+.25,.33,.038,.33,BULB)
 
-func doorway(x:float,key:Vector2i,clear:bool) -> void:
-	# Capture the actual rendered frame before batching. Both street picking
-	# and walk-out use it, including reversed tile order and a mirrored lot.
-	var elevation_frame:Transform3D=kit.pivot
-	var frame:=elevation_frame.translated_local(Vector3.RIGHT*x)
-	# Keep the porch door at human scale. Adjacent doors and windows leave
-	# only half a metre for each leaf, so fit the trim between those panels.
-	var primary:=key==Vector2i(2,roundi(2.*entry-.5))
-	if primary:frame.basis=frame.basis.orthonormalized()
-	if not clear:frame.basis.x=elevation_frame.basis.x*.55
-	kit.doors[key]=frame
-	kit.pivot=frame
-	part(0,1.056,.057,.862,2.112,.071,CREAM)
-	part(0,1.025,.101,.758,2.05,.058,cover)
-	part(0,1.49,.142,.576,.817,.032,INK)
-	for i in 3:part(0,1.237+i*.254,.161,.51,.221,.016,Color("68898a"))
-	part(0,.599,.139,.576,.72,.032,cover.darkened(.28))
-	part(0,.599,.163,.517,.658,.022,cover)
-	part(.288,1.057,.182,.046,.211,.065,BRASS)
-	if not primary:part(0,.012,.146,.92,.05,.37,trim)
-	kit.pivot=elevation_frame
+func ceiling(x0:float,x1:float,z0:float,z1:float) -> void:
+	if x1>x0 and z1>z0:part((x0+x1)*.5,STOREY-.022,(z0+z1)*.5,x1-x0,.03,z1-z0,Color("eddfcb",.7))
 
-func elevation(span:float,windows:PackedInt32Array,reverse:bool,side:int,doors:PackedInt32Array) -> void:
-	# Long blank runs use a single wall. Merge adjacent panes into one
-	# continuous opening with a mullion on each original tile boundary.
+func flooring(first:int,end:int,y:int,style:String) -> void:
+	if end<=first:return
+	var info:Array=Finishes.STYLES.get(style,[])
+	var color:=Color(info[2] if info else BASE.get(style,"a47554"),.745)
+	var motif:int=FLOOR_MOTIFS.get(info[1] if info else style,0)
+	var center:=Vector3((first+end)*.25,-.014,y*.5+.25)
+	var span:=(end-first)*.5
+	var pose:Transform3D=kit.pivot*Transform3D(Basis.from_scale(Vector3(span,.029,.5)),center)
+	# The box winding is reversed on mirrored lots. Restore the original
+	# saved coordinates in the shader so stair cutouts never reset a board.
+	var signed_span:=-span if pose.basis.determinant()<0. else span
+	kit.enqueue("floor_strip",pose,color,Color(center.x,center.z,signed_span,motif))
+
+static func interior_color(style:String) -> Color:
+	return Color(Finishes.WALLS.get(style,Finishes.WALLS["painted-plaster"])[1],.7)
+
+func doorway(x:float,w:float) -> void:
+	# An accessible home has the same walk-through opening as the room.
+	# Private homes retain closed doors as well as the privacy blinds.
+	part(x,(STOREY+LINTEL)*.5,0,w,STOREY-LINTEL,.088,wall)
+	part(x,LINTEL-.076*UNIT,.001,w,.16*UNIT,.099,trim)
+	part(x,LINTEL-.154*UNIT,.002,w,.041*UNIT,.103,CREAM)
+	part(x,.012,.014,w,.024,.171,trim)
+	for s in [-1,1]:
+		part(x+s*.442*w,LINTEL*.5,0,.116*w,LINTEL,.093,trim)
+		part(x+s*.398*w,LINTEL*.5,0,.026*w,LINTEL,.097,CREAM)
+		part(x+s*.436*w,.146*UNIT,0,.128*w,.292*UNIT,.104,trim)
+	if clear_glass:return
+	part(x,1.10,.002,w*.78,2.20,.061,cover)
+	part(x,1.49,.04,w*.576,.817,.032,INK)
+	for i in 3:part(x,1.237+i*.254,.061,w*.51,.221,.016,Color("68898a"))
+	part(x,.599,.039,w*.576,.72,.032,cover.darkened(.28))
+	part(x,.599,.063,w*.517,.658,.022,cover)
+	part(x+.288*w,1.057,.082,.046,.211,.065,BRASS)
+
+# Apply IsoRoom's shoulder clearance on both sides of every opening.
+# Saved route anchors stay at the centre of their own half-metre tiles.
+static func margin(tile:int,step:int,count:int,doors:PackedInt32Array) -> float:
+	if tile+step<0 or tile+step>=count:return 0.
+	var entry_tile:=doors.has(tile)
+	if entry_tile==doors.has(tile+step):return 0.
+	var beyond:=tile+step*2 if entry_tile else tile-step
+	var space:=.2 if doors.has(beyond) else .3
+	return space if entry_tile else -space
+
+func elevation(span:float,windows:PackedInt32Array,reverse:bool,side:int,doors:PackedInt32Array,lining:Array) -> void:
 	var count:=roundi(span*2.)
+	var step:=-1 if reverse else 1
+	var paint:={}
+	for run in lining:
+		if int(run[0])!=side:continue
+		for i in int(run[2]):paint[int(run[1])+i]=run[3]
 	var start:=0
 	while start<count:
 		var tile:=count-1-start if reverse else start
 		var is_entry:=doors.has(tile)
 		var pane:=windows.has(tile)
+		var finish:String=paint.get(tile,"painted-plaster")
 		var end:=start+1
-		while not is_entry and end<count:
+		while end<count:
 			var next:=count-1-end if reverse else end
-			if doors.has(next) or pane!=windows.has(next):break
+			if doors.has(next)!=is_entry:break
+			if not is_entry and (pane!=windows.has(next) or finish!=paint.get(next,"painted-plaster")):break
 			end+=1
-		var x:=(start+end)*.25
-		var w:=(end-start)*.5
+		var first:=margin(tile,-step,count,doors)
+		var last:=margin(tile+(end-start-1)*step,step,count,doors)
+		var x:=(start+end)*.25+(last-first)*.5
+		var w:=(end-start)*.5+first+last
 		if is_entry:
-			part(x,1.29,0,w,2.58,.083,trim)
-			var clear:=tile>0 and tile<count-1 and not (doors.has(tile-1) or doors.has(tile+1) or windows.has(tile-1) or windows.has(tile+1))
-			doorway(x,Vector2i(side,tile),clear)
-		elif pane:
-			window(x,w,end-start)
+			for i in range(start,end):
+				var frame:Transform3D=kit.pivot.translated_local(Vector3.RIGHT*(i+.5)*.5)
+				if end-start>1:frame.basis.x*=.55
+				kit.doors[Vector2i(side,count-1-i if reverse else i)]=frame
+			doorway(x,w)
 		else:
-			part(x,STOREY*.5,0,w,STOREY,.088,wall)
-			if w>1.:
-				# Shallow shadow lines break up the long siding between openings.
-				for i in 10:
-					part(x,.382+i*.212,.047,w,.016,.012,wall.darkened(.16))
-					part(x,.395+i*.212,.048,w,.01,.013,wall.lightened(.07))
-			part(x,.396,-.047,w,.791,.017,Color("38615e",.7))
-			part(x,.785,-.057,w,.04,.017,Color("714a35",.7))
+			part(x,.109,.012,w,.219,.121,trim)
+			part(x,.23,.032,w,.038,.118,CREAM)
+			if pane:window(x,w,end-start,first,last,finish)
+			else:
+				part(x,STOREY*.5,0,w,STOREY,.088,wall)
+				if w>1.:
+					for i in 10:
+						part(x,.382+i*.212,.047,w,.016,.012,wall.darkened(.16))
+						part(x,.395+i*.212,.048,w,.01,.013,wall.lightened(.07))
+			if clear_glass:
+				var h:float=SILL if pane else STOREY
+				part(x,h*.5,-.046,w,h,.008,interior_color(finish))
+				if finish=="painted-plaster":
+					part(x,.396,-.054,w,.791,.017,Color("38615e",.7))
+					part(x,.845,-.058,w,.081,.025,Color("714a35",.7))
 		start=end
-	part(span*.5,.109,.012,span,.219,.121,trim)
-	part(span*.5,.23,.032,span,.038,.118,CREAM)
-	part(span*.5,STOREY-.126,.009,span,.251,.103,wall)
+	part(span*.5,STOREY-.126,.05,span,.251,.015,wall)
 	part(span*.5,STOREY-.018,.052,span,.092,.076,trim)
 	for x in [.043,span-.043]:
 		part(x,STOREY*.5,.04,.087,STOREY,.061,CREAM)
 		part(x,.173,.068,.13,.346,.067,trim)
 
-func window(x:float,w:float,panes:int) -> void:
+func window(x:float,w:float,panes:int,first:float,last:float,finish:String) -> void:
 	aperture_count+=panes
-	part(x,.443,0,w,.887,.088,wall)
-	part(x,2.387,0,w,.526,.088,wall)
-	part(x,.865,.026,w+.089,.086,.204,trim)
-	part(x,2.134,.034,w+.059,.087,.125,CREAM)
-	part(x,2.185,.05,w+.101,.032,.155,trim)
-	for i in panes+1:
-		part(x-w*.5+.028+i*(w-.056)/panes,1.5,.014,.056,1.23,.109,CREAM)
-	part(x,1.783,.019,w-.048,.048,.105,CREAM)
+	part(x,SILL*.5,0,w,SILL,.088,wall)
+	part(x,(STOREY+LINTEL)*.5,0,w,STOREY-LINTEL,.088,wall)
+	part(x,SILL,.026,w+.035,.165*UNIT,.204,trim)
+	part(x,SILL+.077*UNIT,.026,w+.029,.045*UNIT,.206,CREAM)
+	part(x,LINTEL-.067*UNIT,.014,w+.026,.142*UNIT,.126,trim)
+	part(x,LINTEL-.14*UNIT,.014,w+.021,.03*UNIT,.128,CREAM)
+	part(x,3.088*UNIT,.009,w,.078*UNIT,.085,CREAM)
+	var transom:=finish in ["glass-partition","stainless-kitchen"]
+	if transom:part(x,3.353*UNIT,0,w,.455*UNIT,.054,Color("8fabb2"))
+	else:part(x,2.282*UNIT,.009,w,.056*UNIT,.084,CREAM)
+	var left:=x-w*.5
+	for i in panes:
+		var wide:=.5+(first if i==0 else 0.)+(last if i==panes-1 else 0.)
+		for side in [.048,.952]:part(left+wide*side,MIDDLE,0,.096*wide,OPENING,.093,trim)
+		if not transom:part(left+wide*.5,MIDDLE,0,.051*wide,OPENING,.048,CREAM)
+		left+=wide
 	if not clear_glass:
-		part(x,1.5,.008,w,1.245,.031,Color("45606a"))
+		part(x,MIDDLE,-.044,w,OPENING,.028,Color("45606a"))
 		for i in 11:
-			part(x,1.019+i*.095,.022,w-.049,.051,.017,Color("88a4a1"),.0,.62)
+			part(x,SILL+.106+i*.109,-.019,w-.01,.051,.017,Color("88a4a1"),.0,.62)
 		return
 	if not glass:
 		glass=SurfaceTool.new()
@@ -214,7 +308,7 @@ func window(x:float,w:float,panes:int) -> void:
 static func append_pane(mesh:SurfaceTool,frame:Transform3D,x:float,w:float) -> void:
 	for sign_v in [Vector2(-1,1),Vector2(1,1),Vector2(1,-1),Vector2(-1,1),Vector2(1,-1),Vector2(-1,-1)]:
 		mesh.set_normal(frame.basis.z.normalized())
-		mesh.add_vertex(frame*Vector3(x+(w*.5-.022)*sign_v.x,1.5+.612*sign_v.y,.012))
+		mesh.add_vertex(frame*Vector3(x+(w*.5-.01)*sign_v.x,MIDDLE+OPENING*.5*sign_v.y,.012))
 
 static func glazing(mesh:SurfaceTool) -> MeshInstance3D:
 	var windows:=MeshInstance3D.new()
@@ -232,5 +326,5 @@ static func sample_pane() -> MeshInstance3D:
 	pane.begin(Mesh.PRIMITIVE_TRIANGLES)
 	append_pane(pane,Transform3D.IDENTITY,0.,1.)
 	var draw:=glazing(pane)
-	draw.position=Vector3(0.,-1.5,-1.)
+	draw.position=Vector3(0.,-MIDDLE,-1.)
 	return draw

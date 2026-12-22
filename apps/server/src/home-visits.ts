@@ -31,14 +31,14 @@ function friendCode(db:Database,id:string){
 
 export function accessibleHomes(db:Database,id:string,now=Date.now()){
   return db.prepare(`SELECT a.owner_id,c.name AS owner_name,h.listing_id,h.region_id,r.name AS region_name,
-      a.invite_until,a.can_move,s.site_id,s.lot
+      a.invite_until,a.can_move,s.site_id,s.lot,s.address
     FROM home_access a JOIN characters c ON c.id=a.owner_id JOIN player_housing h ON h.character_id=a.owner_id
     JOIN regions r ON r.id=h.region_id LEFT JOIN residential_sites s ON s.character_id=h.character_id
     WHERE a.visitor_id=? AND (a.invite_until IS NULL OR a.invite_until>?)
     ORDER BY a.invite_until DESC,c.name,a.owner_id`).all(id,now).map(row=>({
       ownerId:String(row.owner_id),ownerName:String(row.owner_name),name:homeModel(String(row.listing_id)).name,
       regionId:String(row.region_id),regionName:String(row.region_name),siteId:String(row.site_id??""),canMove:Boolean(row.can_move),
-      address:row.lot==null?"":streetAddress(Number(row.lot)),
+      address:row.lot==null?"":String(row.address??streetAddress(Number(row.lot))),
       access:row.invite_until===null?"key" as const:"invite" as const,expiresAt:row.invite_until
     }));
 }
@@ -219,7 +219,7 @@ function presence(db:Database,owner:string,readOnly:boolean){
 }
 
 function visitorView(db:Database,owner:string){
-  const row=db.prepare(`SELECT h.listing_id,h.region_id,h.layout_json,h.tenure,h.version,r.name,s.site_id,s.area,s.lot,p.shape FROM player_housing h
+  const row=db.prepare(`SELECT h.listing_id,h.region_id,h.layout_json,h.tenure,h.version,r.name,s.site_id,s.area,s.lot,s.address,p.shape FROM player_housing h
     JOIN regions r ON r.id=h.region_id LEFT JOIN residential_sites s ON s.character_id=h.character_id
     LEFT JOIN residential_parcels p ON p.site_id=s.site_id
     WHERE h.character_id=?`).get(owner)!;
@@ -228,7 +228,7 @@ function visitorView(db:Database,owner:string){
   const layout=readHomePlan(String(row.layout_json),row.tenure);
   return {version:row.version,regionId:row.region_id,home:{id,name,width,height,objectLimit,bonusSlots,listingId:id,
       ...("parents" in model?{parents:model.parents}:{}),
-      regionId:row.region_id,regionName:row.name,siteId:row.site_id,address:row.lot==null?"":streetAddress(Number(row.lot)),
+      regionId:row.region_id,regionName:row.name,siteId:row.site_id,address:row.lot==null?"":String(row.address??streetAddress(Number(row.lot))),
       area:row.area,tenure:"visit",layout,floorCount:homeFloors(layout).length},
     preview:false,furniture:furnishings,storageLimit,inventory:[],history:[],notice:"",bonuses:{},cashCents:0,listings:[]};
 }

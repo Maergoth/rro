@@ -483,7 +483,7 @@ func update_hud(hud) -> void:
 	if first_visit and not offers:
 		hud.header.text="Your new ride"
 		hud.caption.text="Get on your bike to find a home" if street.bicycle else "Get in your car to find a home"
-		hud.map_command.text="E   Board"
+		hud.hint.text="E   Board     ·     Esc   Pause"
 		hud.look_command.text="Esc   Pause"
 		return
 	if not at_shop() and not first_visit:return
@@ -491,9 +491,7 @@ func update_hud(hud) -> void:
 	hud.header.text=branch_name()
 	hud.caption.text="Car shop" if target<0 else "Bay "+Lot.number(target)+"   ·   "+stock[target].name
 	hud.hint.text="WASD   Walk     ·     Tab   Lot directory     ·     E   Interact"
-	hud.look_command.text="Tab   Directory"
 	if first_visit:
-		hud.map_command.text="B   Bike"
 		if target<0:hud.caption.text="First cars   ·   Row A"
 		hud.hint.text="WASD   Walk     ·     Tab   Directory     ·     B   Free bike     ·     E   Interact"
 	if hud.timer>0:return

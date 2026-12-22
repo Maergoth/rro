@@ -11,7 +11,7 @@ var first:=false
 var exit_block:Street.Block
 var exit_lots:Array
 var pending_exterior:Dictionary
-var door_layout:Array=[]
+var committed:Dictionary={}
 
 func setup(owner_builder,arrival) -> void:
 	set_process(false)
@@ -69,8 +69,7 @@ func install(lot:Dictionary) -> void:
 		street.entering_door=Vector2i(-1,-1)
 		builder.view.eye_camera()
 		builder.aim()
-	for place in street.map_blocks.get(Street.Preparation.cell(origin),[]):
-		if place.id==origin.id:door_layout=place.get("snapshot",{}).get("doors",[])
+	committed=builder.draft.state.get("snapshot",{})
 	street.frozen=true
 	street.process_mode=Node.PROCESS_MODE_DISABLED
 	street.district.process_mode=Node.PROCESS_MODE_DISABLED
@@ -180,37 +179,40 @@ func _process(_delta:float) -> void:
 func sync_view() -> void:
 	if not is_instance_valid(street) or not is_inside_tree():return
 	var view=builder.view
-	var snapshot:Dictionary=builder.draft.state.get("snapshot",{})
-	var doors:Array=snapshot.get("doors",[])
-	if door_layout!=doors:
-		# Only a committed edit can change the outside landing clearance.
-		# Discard the previous prepared shell along with its old thresholds.
-		door_layout=doors
-		level=-1
+	var latest:Dictionary=builder.newer if builder.newer else builder.draft.state
+	var snapshot:Dictionary=latest.get("snapshot",{})
+	if snapshot and not is_same(committed,snapshot):
+		# The occupied block has no shell. Rebuild the hidden exit copy
+		# after any committed edit, including stairs, finishes and furniture.
+		# Compare references only, never hash the whole layout on mouse look.
+		committed=snapshot
 		if exit_block:
 			exit_block.free()
 			exit_block=null
 			exit_lots=[]
-		street.replace_front(origin,origin.id,snapshot)
-		trim_blocks()
+		set_process(needs_work())
 	if level!=builder.draft.level or first!=view.eye_view:
 		level=builder.draft.level
 		first=view.eye_view
-		# Reverse the uniform parcel projection around the threshold. The
-		# garage, car and the other street geometry stay in registration
-		# through every window, including on the estate's upper floors.
+		# Only an oversize plan needs a horizontal fit. Ground, storeys,
+		# neighbours and the vehicle always keep their true heights.
 		var span:Vector2i=builder.draft.limit.size
-		var ratio:=Street.Block.Facade.parcel_scale(span.x,span.y) if origin.has("residential") else 1.
-		var basis:=Basis(Vector3.UP,turn).scaled(Vector3.ONE/ratio)
+		var ratio:=1.
+		if origin.has("residential"):
+			var garden:Dictionary=origin.get("exterior",{})
+			for place in street.map_blocks.get(Street.Preparation.cell(origin),[]):
+				if place.id==origin.id:garden=place.get("exterior",{})
+			ratio=Street.Block.Facade.parcel_scale(span.x,span.y,garden.get("objects",[]))
+		var basis:=Basis(Vector3.UP,turn).scaled(Vector3(1./ratio,1.,1./ratio))
 		var front:float=Street.Block.Facade.FRONT if origin.has("residential") else 2.67 if origin.get("exterior") else 3.38
 		var anchor:=Vector3(origin.x+Street.Block.door_offset(origin),0.,origin.z+front*origin.facing)
 		# Every floor lines up with the ground-floor entrance. The upper
 		# floor's spawn point is its stair landing, often several metres away.
-		var local:=Vector3((floorf(span.x*.5)+.5)*.5,-.045/ratio-view.WALL_HEIGHT*level,span.y*.5)
+		var local:=Vector3((floorf(span.x*.5)+.5)*.5,-Street.Block.Facade.FLOOR-view.WALL_HEIGHT*level,span.y*.5)
 		street.align_district(Transform3D(basis,local-basis*anchor))
 		# The parcel projection positions the bay, but an actual car must
 		# retain its dimensions even when looking out of an oversize plan.
-		if street.car:street.car.scale=Vector3.ONE*ratio
+		if street.car:street.car.scale=Vector3(ratio,1.,ratio)
 		set_process(needs_work())
 		if first:
 			view.lens.environment.sky=street.lens.environment.sky

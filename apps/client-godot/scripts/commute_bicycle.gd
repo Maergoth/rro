@@ -31,6 +31,12 @@ var head:Vector3
 var spin:=0.
 static var parts:Dictionary={}
 
+func refresh_quality() -> void:
+	var level:=int(Engine.get_meta("rro_video",{}).get("surfaces",2))
+	var page:=preload("res://runtime3d/look_render.gd").surface_map("coat") if level>0 else null
+	material.set_shader_parameter("coat_map",page)
+	material.set_shader_parameter("painted",page!=null)
+
 func assembly(parent:Node3D,at:Vector3,title:String,yaw:=0.) -> Node3D:
 	var pivot:=Node3D.new()
 	parent.add_child(pivot)
@@ -60,6 +66,8 @@ func setup(index:int,day:float) -> Node3D:
 	frame.rotation.y=-PI*.5
 	add_child(frame)
 	material.shader=Trim.MATERIAL
+	add_to_group("scaled_views")
+	refresh_quality()
 	material.set_shader_parameter("day",day)
 	color=Color(["167f80","d46237","33486b"][clampi(index>>1,0,2)]+ "8c")
 	head=BAR+Vector3.UP*(.076 if index%2 else 0.)

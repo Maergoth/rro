@@ -9,9 +9,11 @@ var _meshes: Array = []
 var _materials := {}
 var _shaders := {}
 var _maps := {}
+var _pigments := {}
 var _board_base := {}
 const Furniture = preload("furniture_finish.gd")
 const Steel = preload("brushed_steel.gd")
+var props:=preload("world_finish.gd").new()
 
 # Detail type, fine tint, normal strength, relief depth in millimetres,
 # roughness. Lacquer and polished floors get very little actual relief.
@@ -19,7 +21,7 @@ const FLOOR := {
 	"sealed-concrete": ["plaster",.24,.46,1.4,.73],
 	"quarry-tile": ["clay",.28,.84,4.0,.63],
 	"white-hex": ["glazed",.12,.81,3.2,.44],
-	"slate-tile": ["clay",.32,.70,2.9,.71],
+	"slate-tile": ["clay",.14,.62,1.8,.84],
 	"oak-plank": ["timber",.28,.63,2.8,.50],
 	"walnut-plank": ["timber",.34,.60,2.8,.50],
 	"terrazzo": ["glazed",.14,.54,1.7,.42],
@@ -44,6 +46,7 @@ func refresh(quality: int) -> void:
 	_materials.clear()
 	_shaders.clear()
 	if level == 0:_maps.clear()
+	props.refresh(self)
 	for entry in _meshes:
 		var mesh: Mesh=entry[0].get_ref()
 		if mesh:_apply(mesh,entry[1],entry[2],entry[3])
@@ -58,29 +61,30 @@ func track(mesh: Mesh, surface: int, name: String, original: Material) -> void:
 	_apply(mesh,surface,name,original)
 
 func load_map(name: String) -> Texture2D:
-	if not _maps.has(name):
+	# Pigments are also used on Low. Keep them across detail switches and
+	# release all of them when the last room using this library goes away.
+	var cache:=_pigments if name.ends_with("-color") else _maps
+	if not cache.has(name):
 		var path := root+"relief-"+name+".bin"
 		var img:=Image.new()
 		if not FileAccess.file_exists(path) or img.load_webp_from_buffer(FileAccess.get_file_as_bytes(path))!=OK:
 			push_warning("Missing surface data for "+name)
-			_maps[name]=null
+			cache[name]=null
 			return null
 		img.generate_mipmaps()
-		_maps[name]=ImageTexture.create_from_image(img)
-	return _maps[name]
+		cache[name]=ImageTexture.create_from_image(img)
+	return cache[name]
 
 func _apply(mesh: Mesh, i: int, name: String, plain: Material) -> void:
-	var board:=name=="oak-plank" or name=="walnut-plank"
+	var board:=name in ["oak-plank","walnut-plank","slate-tile"]
 	if level == 0:
-		# The GLB has a square crop through several planks. Keep the world
-		# projection even with relief disabled, without loading any maps.
+		# Keep the same grain and joints even with relief disabled.
 		if board:
 			if not _board_base.has(name):
 				var bare:=ShaderMaterial.new()
 				bare.resource_name=plain.resource_name
 				bare.shader=Shader.new()
 				bare.shader.code="shader_type spatial;\n#define FLAT_BOARDS\n"+CODE
-				bare.set_shader_parameter("albedo_tex",plain.albedo_texture)
 				bare.set_shader_parameter("finish",FLOOR[name][4])
 				_board_base[name]=bare
 				_boards(bare,name)
@@ -150,15 +154,18 @@ func _apply(mesh: Mesh, i: int, name: String, plain: Material) -> void:
 		_materials[key]=paint
 	mesh.surface_set_material(i,_materials[key])
 
-static func _boards(paint:ShaderMaterial,name:String) -> void:
-	# Each rectangle is the uninterrupted run between a physical joint and
-	# the crop. Leave a few texels on every edge for anisotropic filtering.
-	var oak:=name=="oak-plank"
-	var runs:=([Vector4(80,58,279,56),Vector4(5,123,250,56),Vector4(131,188,228,57),Vector4(5,254,283,58)]
-		if oak else [Vector4(96,75,263,72),Vector4(5,156,284,72),Vector4(5,237,226,72)])
-	paint.set_shader_parameter("boards",runs.size())
-	paint.set_shader_parameter("tiles_per_metre",Vector2(.81,8. if oak else 6.))
-	for i in runs.size():paint.set_shader_parameter("strip%d"%i,runs[i]/364.)
+func _boards(paint:ShaderMaterial,name:String) -> void:
+	# Albedo and relief share the same full-length strips, including the
+	# low preset where only the colour texture is needed.
+	paint.set_shader_parameter("albedo_tex",load_map(name+"-color"))
+	if name=="slate-tile":
+		paint.set_shader_parameter("slate",true)
+		paint.set_shader_parameter("tiles_per_metre",Vector2(2,2))
+		paint.set_shader_parameter("uv_rect",Vector4(9,9,400,400)/1254.)
+		return
+	paint.set_shader_parameter("uv_rect",Vector4(12,12,1000,144)/1024.)
+	paint.set_shader_parameter("boards",6)
+	paint.set_shader_parameter("tiles_per_metre",Vector2(.81,8. if name=="oak-plank" else 6.))
 
 const CODE := """
 render_mode cull_disabled;
@@ -169,10 +176,7 @@ uniform bool vertical_grain;
 #else
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform int boards = 0;
-uniform vec4 strip0;
-uniform vec4 strip1;
-uniform vec4 strip2;
-uniform vec4 strip3;
+uniform bool slate;
 uniform bool quarry;
 #endif
 uniform vec4 uv_rect = vec4(0.0,0.0,1.0,1.0);
@@ -247,18 +251,23 @@ void fragment(){
 #else
 	// A change of grain only occurs underneath a staggered joint. Take
 	// derivatives before shifting the rows to keep mip LOD stable.
-	if(boards>0){
-		uv.x+=floor(uv.y)*.381966;
+	if(boards>0 || slate){
+		if(!slate)uv.x+=floor(uv.y)*.381966;
 		float seed=fract(dot(floor(uv),vec2(.4341,.6763)));
-		int pick=int(floor(seed*float(boards)));
-		rect=pick==0?strip0:(pick==1?strip1:(pick==2?strip2:strip3));
+		if(slate){
+			float pick=floor(9.*seed);
+			rect.xy+=vec2(mod(pick,3.),floor(pick/3.))/3.;
+		} else {
+			rect.y+=floor(seed*float(boards))*168./1024.;
+		}
 		vec2 edge=abs(fract(uv+.5)-.5)/tiles_per_metre;
 		vec2 footprint=(abs(dx)+abs(dy))/tiles_per_metre;
 		float joint=min(edge.x,edge.y);
 		float aa=clamp((edge.x<edge.y?footprint.x:footprint.y)*.52,.00018,.035);
-		float groove=1.-smoothstep(.0012-aa,.0012+aa,joint);
-		float lip=1.-smoothstep(.0012,.0036,joint);
-		grain=(.96+.08*fract(seed*13.59))*(1.+(.125*lip-.65*groove)*min(1.,.002/aa));
+		float cut=slate?.002:.0012;
+		float groove=1.-smoothstep(cut-aa,cut+aa,joint);
+		float lip=1.-smoothstep(cut,cut*3.,joint);
+		grain=(.96+.08*fract(seed*13.59))*(1.+(.125*lip-(slate?.43:.65)*groove)*min(1.,1.67*cut/aa));
 	}
 #endif
 	dx*=rect.zw;
@@ -271,11 +280,12 @@ void fragment(){
 #ifdef USE_PARALLAX
 	if(weight>.005){
 		vec2 slope=vec2(dot(VIEW,dir_u),dot(VIEW,dir_v))/max(.28,abs(dot(NORMAL,VIEW)));
-		float lod=max(0.0,.5*log2(max(dot(dx,dx),dot(dy,dy))*132496.0+0.001));
+		vec2 pixels=vec2(textureSize(height_tex,0));
+		float lod=max(0.0,.5*log2(max(dot(dx*pixels,dx*pixels),dot(dy*pixels,dy*pixels))+0.001));
 		vec2 moved=displaced(uv,slope*(depth_m*weight)*tiles_per_metre,lod,rect);
 #ifndef IS_WALL
 		// Never wrap a displaced sample onto the opposite end of the plank.
-		if(boards>0)moved=clamp(moved,floor(uv)+.0001,floor(uv)+.9999);
+		if(boards>0 || slate)moved=clamp(moved,floor(uv)+.0001,floor(uv)+.9999);
 #endif
 		uv=moved;
 	}

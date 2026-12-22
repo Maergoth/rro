@@ -22,7 +22,11 @@ export function homeSnapshot(plan:HomeLayout,inside:boolean) {
   const doors:number[][]=[[],[],[],[]];
   const levels=homeFloors(plan).map((level,index)=>{
     const windows:number[][]=[[],[],[],[]];
-    const walls:number[][]=[];
+    const walls:[number,number,number,number,string?][]=[];
+    const paint:[number,number,number,string][]=[];
+    const addWall=(x:number,y:number,dx:number,dy:number,style:string)=>{
+      walls.push(style==="painted-plaster"?[x,y,dx,dy]:[x,y,dx,dy,style]);
+    };
     for(const w of level.walls){
       if(w.openingType==="window"){
         const side=sides.indexOf(w.edge);
@@ -31,8 +35,12 @@ export function homeSnapshot(plan:HomeLayout,inside:boolean) {
         const door=exteriorDoor(plan,w);
         if(door)doors[door[0]]!.push(door[1]);
       }else if(inside&&w.openingType==="solid"){
-        if(w.edge==="east"&&w.x+1<width)walls.push([w.x+1,w.y,0,1]);
-        if(w.edge==="south"&&w.y+1<height)walls.push([w.x,w.y+1,1,0]);
+        if(w.edge==="east"&&w.x+1<width)addWall(w.x+1,w.y,0,1,w.wallStyleId);
+        if(w.edge==="south"&&w.y+1<height)addWall(w.x,w.y+1,1,0,w.wallStyleId);
+      }
+      if(inside&&w.wallStyleId!=="painted-plaster"){
+        const side=sides.indexOf(w.edge);
+        if([w.y,width-1-w.x,height-1-w.y,w.x][side]===0)paint.push([side,side%2?w.y:w.x,1,w.wallStyleId]);
       }
     }
     for(const edge of windows)edge.sort((a,b)=>a-b);
@@ -56,7 +64,17 @@ export function homeSnapshot(plan:HomeLayout,inside:boolean) {
       }
       return piece;
     });
-    return {windows,walls,stripes,pieces};
+    // A window needs the stair opening, interior finishes and switched
+    // surfaces for the same light layout. Never transmit live switch state.
+    const lining:typeof paint=[];
+    for(const row of paint.sort((a,b)=>a[0]-b[0]||a[1]-b[1])){
+      const prev=lining.at(-1);
+      if(prev&&prev[0]===row[0]&&prev[1]+prev[2]===row[1]&&prev[3]===row[3])prev[2]++;
+      else lining.push(row);
+    }
+    const controls=[...new Set(level.switches?.map(s=>s.y*width+s.x))];
+    return {windows,walls,stripes,pieces,...(plan.stairs?{steps:[plan.stairs.x,plan.stairs.y]}:{}),
+      ...(lining.length?{lining}:{}),...(controls.length?{controls}:{})};
   });
   for(const edge of doors)edge.sort((a,b)=>a-b);
   return {width,height,levels,...(doors.some(edge=>edge.length)?{doors}:{})};

@@ -187,8 +187,8 @@ func add_one(group:Array[Dictionary],pedestrian:bool) -> void:
 
 func spawn(person:Dictionary,group:Array[Dictionary],pedestrian:bool) -> void:
 	var center:Vector2=street.position_2d
-	var lane:float=Route.LANE if not pedestrian else rng.randf_range(5.54,5.92)
-	for attempt in 12:
+	var lane:float=Route.LANE if not pedestrian else rng.randf_range(5.54,5.76)
+	for attempt in 24:
 		var dir:Vector2=[Vector2.UP,Vector2.RIGHT,Vector2.DOWN,Vector2.LEFT][rng.randi_range(0,3)]
 		var right:=Vector2(-dir.y,dir.x)
 		var line:float=roundf(center.dot(right)/ROAD)*ROAD+lane+rng.randi_range(-1,1)*ROAD
@@ -200,6 +200,11 @@ func spawn(person:Dictionary,group:Array[Dictionary],pedestrian:bool) -> void:
 			var parked:=Vector2(street.car.position.x,street.car.position.z)
 			if p.distance_squared_to(parked)<36.:continue
 		if group.any(func(other):return other.node.visible and p.distance_squared_to(other.point)<(3. if pedestrian else 85.)):continue
+		if street.roads and street.roads.base:
+			var road_point:=p-lane*right
+			var lead:=fposmod(-road_point.dot(dir),ROAD)
+			if lead<8. or lead>32. or not street.roads.contains(road_point,.04):continue
+			if not itinerary(person,road_point,dir,lane,lead):continue
 		person.point=p
 		person.dir=dir
 		person.lane=line
@@ -208,6 +213,84 @@ func spawn(person:Dictionary,group:Array[Dictionary],pedestrian:bool) -> void:
 		if not pedestrian:pass_curb(person,0.)
 		person.node.show()
 		return
+
+# Nearby actors take a short walk through the shared graph. No road
+# search per frame, no traffic simulation beyond the existing radius.
+func itinerary(actor:Dictionary,from:Vector2,dir:Vector2,lane:float,lead:float) -> bool:
+	var roads=street.roads
+	if not roads.graph:roads._build()
+	var graph:AStar2D=roads.graph
+	var cell:=Vector2i(((from+dir*lead)/ROAD).round())
+	var node:int=cell.y*roads.stride+cell.x
+	var prev:int=node-int(dir.x)-int(dir.y)*roads.stride
+	if not graph.has_point(node) or not graph.has_point(prev) or not graph.are_points_connected(node,prev):return false
+	var chain:=PackedVector2Array([from,graph.get_point_position(node)])
+	var crossings:=PackedVector2Array()
+	for j in 8:
+		var joins:=graph.get_point_connections(node)
+		if joins.size()>2:crossings.append(chain[-1])
+		if joins.size()<2:break
+		var straight:=node+(node-prev)
+		var pick:=straight
+		if not joins.has(straight) or rng.randf()<.19:
+			joins.remove_at(joins.find(prev))
+			pick=joins[rng.randi_range(0,joins.size()-1)]
+		chain.append(graph.get_point_position(pick))
+		prev=node
+		node=pick
+	if chain.size()<3:return false
+	var path:=Route.right_lane(chain,lane)
+	# Two angled streets can meet at the very tip of a triangular island.
+	# Ease walkers toward the junction instead of clipping that island.
+	if lane>4.:
+		for j in range(1,path.size()):
+			var before:=(chain[j]-chain[j-1]).abs()
+			var after:=(chain[j+1]-chain[j]).abs() if j+1<chain.size() else Vector2.ZERO
+			if minf(before.x,before.y)>0. or minf(after.x,after.y)>0.:
+				path[j]=chain[j].lerp(path[j],4.35/lane)
+	var curve:=Curve2D.new()
+	curve.bake_interval=.45
+	curve.add_point(path[0])
+	for j in range(1,path.size()-1):
+		var before:=path[j]-path[j-1]
+		var after:=path[j+1]-path[j]
+		if before.normalized().dot(after.normalized())>.99:continue
+		# A walker needs a tight inside turn to stay on the pavement.
+		# On the outside sweep around the curve at the lane's radius.
+		var arc:=4.5
+		if lane>4.:arc=1.4 if before.cross(after)>0. else lane
+		var radius:=minf(arc,minf(before.length(),after.length())*.43)
+		var a:=before.normalized()*radius
+		var b:=after.normalized()*radius
+		curve.add_point(path[j]-a,Vector2.ZERO,a*.58)
+		curve.add_point(path[j]+b,-b*.58)
+	curve.add_point(path[-1])
+	var signals:=[]
+	for point in crossings:signals.append(curve.get_closest_offset(point))
+	actor.itinerary=curve
+	actor.map_revision=roads.revision
+	actor.junctions=signals
+	actor.progress=0.
+	actor.lateral=0.
+	return true
+
+func follow(actor:Dictionary,pedestrian:bool,dt:float) -> void:
+	var curve:Curve2D=actor.itinerary
+	actor.progress+=actor.speed*dt
+	var offset:float=actor.progress
+	if offset>=curve.get_baked_length()-1.:
+		actor.node.hide()
+		return
+	var p:=curve.sample_baked(offset)
+	var dir:=(curve.sample_baked(offset+.48)-p).normalized()
+	var right:=Vector2(-dir.y,dir.x)
+	actor.dir=dir
+	actor.lane=p.dot(right)
+	actor.point=p+right*float(actor.lateral)
+	if pedestrian:actor.node.rotation.y=-Vector2.UP.angle_to(dir)+PI
+	else:
+		pass_curb(actor,dt)
+		actor.lateral=(actor.point-p).dot(right)
 
 func pass_curb(person:Dictionary,dt:float) -> void:
 	# The curb cuts into the nominal travel lane. Bend both directions
@@ -240,7 +323,10 @@ func speed_at(person:Dictionary,group:Array[Dictionary],pedestrian:bool) -> floa
 	var dir:Vector2=person.dir
 	var along:=p.dot(dir)
 	var to_junction:=fposmod(-along,ROAD)
-	var phase:=fposmod(signal_clock+(9. if dir.x==0. else 0.),18.)
+	if person.has("itinerary"):
+		while person.junctions and person.junctions[0]<=person.progress:person.junctions.pop_front()
+		to_junction=person.junctions[0]-person.progress if person.junctions else INF
+	var phase:=fposmod(signal_clock+(9. if absf(dir.x)<absf(dir.y) else 0.),18.)
 	var stop_distance:=5.75 if pedestrian else 6.16+float(person.length)*.5
 	var gap:=to_junction-stop_distance
 	var target:float=person.cruise
@@ -266,7 +352,7 @@ func speed_at(person:Dictionary,group:Array[Dictionary],pedestrian:bool) -> floa
 				var distance:=front+.5*(float(street.car_length)*cosine+float(street.car_width)*sine)
 				target=minf(target,maxf(0.,ahead-distance-.382)*2.)
 	for other in group:
-		if is_same(other,person) or not other.node.visible or other.dir!=dir:continue
+		if is_same(other,person) or not other.node.visible or dir.dot(other.dir)<.92:continue
 		var offset:Vector2=other.point-p
 		if offset.dot(dir)>0. and absf(offset.cross(dir))<.95:
 			var gap_needed:=.74 if pedestrian else front+float(other.length)*.5+1.02
@@ -290,6 +376,7 @@ func move_group(group:Array[Dictionary],pedestrian:bool,limit:int,dt:float) -> v
 		var person:Dictionary=group[index]
 		var body:Node3D=person.node
 		var dist:float=street.position_2d.distance_squared_to(person.point)
+		if person.has("map_revision") and person.map_revision!=street.roads.revision:body.hide()
 		if body.visible and (dist>RADIUS*RADIUS or not Rect2(Vector2.ZERO,street.extent).has_point(person.point) or (index>=limit and dist>3200.)):
 			body.hide()
 		if not body.visible:
@@ -299,8 +386,10 @@ func move_group(group:Array[Dictionary],pedestrian:bool,limit:int,dt:float) -> v
 		var desired:=speed_at(person,group,pedestrian)
 		var braking:=desired<float(person.speed)-.025
 		person.speed=minf(desired,float(person.speed)+dt*(3. if pedestrian else 4.8))
-		person.point+=person.dir*person.speed*dt
-		if not pedestrian:pass_curb(person,dt)
+		if person.has("itinerary"):follow(person,pedestrian,dt)
+		else:
+			person.point+=person.dir*person.speed*dt
+			if not pedestrian:pass_curb(person,dt)
 		body.position=Vector3(person.point.x,.008 if pedestrian else .027,person.point.y)
 		if pedestrian:
 			person.tick+=dt

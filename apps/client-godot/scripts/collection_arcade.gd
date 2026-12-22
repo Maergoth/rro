@@ -27,6 +27,8 @@ const PAINT:={
 static func build(art,id:String,w:float,d:float,_reverse:bool) -> void:
 	var unit:=new()
 	unit.surface=art.surface
+	# Trestles and sculpted bases can emit vertices before the first rail.
+	unit.surface.set_uv(Vector2.ZERO)
 	unit.parts=art.parts
 	var line:=id.get_slice("-",0)
 	match id.get_slice("-",1):
@@ -179,11 +181,7 @@ func _machine(line:String,w:float,d:float) -> void:
 		box(Vector3(0,.259,0),.69,.087,1.115,trim)
 	box(Vector3(0,.793,-.027),.858,.336,1.351,base)
 	box(Vector3(0,.641,-.027),.864,.034,1.361,trim)
-	box(Vector3(0,.782,.659),.341,.237,.032,DARK)
-	for x in [-.078,.078]:
-		box(Vector3(x,.819,.686),.063,.088,.029,RED)
-		box(Vector3(x,.824,.704),.009,.045,.012,DARK)
-	disk(Vector3(.341,.85,.682),.042,.078,BRASS,true)
+	_coin_panel(.648)
 	box(Vector3(0,1.39,-.588),w-.016,.865,.221,base)
 	box(Vector3(0,1.794,-.546),w-.003,.057,.241,trim)
 	_harbor()

@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "promptSha256": "c676b8ff03c04c913b0b5926579dcafe50260b3394413725cd52bfc056e8c9ba",
+  "kind": "texture",
+  "subject": "Restyle the surface in input 1, the existing dark slate material. Keep its cool charcoal blue gray family but simplify and lighten the field a little. The goal is ONE continuous fine honed stone material filling the entire square 1024x1024. No grout, tile divisions or borders, the game engine will cut this sheet into 50 cm tiles and add joints. Make quiet planar patches with a few delicate broken mineral bands and subtle color shifts, restrained smooth painterly chisel facets seen in close-up. Soft blue gray slate faces, occasional warm flecks, low contrast and even value edge to edge. Pure flat diffuse albedo. Natural yet hand-painted. Inputs 2 and 3 are style references only. Use their visual language, never include the objects, plants, vehicle, silhouettes, environments, labels or scenes. Output just the square slate material filling all pixels.",
+  "source": "artwork/3d/models/construction/B004-slate-tile.glb#images/0",
+  "sourceSha256": "076f27e6e608f7ef6b875008c80458522d19882047a86ca0d38cde5d0fee1155",
+  "styleReferences": [
+    "outcrop.png",
+    "rally.png"
+  ],
+  "result": "artwork/3d/sources/honed-slate.png",
+  "resultSha256": "19ee71762cb888d3ecbe9a25fec9c347a44c19b58b8e97b231faa94ef18fddbf",
+  "physicalSizeMetres": [
+    1.5,
+    1.5
+  ],
+  "bake": "node tools/art/relief.mjs --slate"
+}

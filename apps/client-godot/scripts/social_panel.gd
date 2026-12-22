@@ -61,6 +61,7 @@ func setup(host,bar: Container,before_open:=Callable()) -> void:
 	if before_open.is_valid():people.pressed.connect(before_open)
 	people.pressed.connect(roster)
 	resized.connect(layout)
+	add_to_group("ui_scale_views")
 	game.realtime.command_acknowledged.connect(accepted)
 	game.realtime.command_rejected.connect(rejected)
 	game.realtime.realtime_error.connect(disconnect_chat)
@@ -157,9 +158,12 @@ func _gui_input(event: InputEvent) -> void:
 		close()
 		accept_event()
 
+func refresh_ui_scale() -> void:
+	layout()
+
 func layout() -> void:
 	if not is_instance_valid(card):return
-	var factor:=minf(1.,minf((size.x-32.)/card.size.x,(size.y-32.)/card.size.y))
+	var factor:=minf(preload("res://scripts/video_settings.gd").ui_scale(),minf((size.x-32.)/card.size.x,(size.y-32.)/card.size.y))
 	card.scale=Vector2.ONE*factor
 	var extent:=card.size*factor
 	card.position=((size-extent)*.5).round()

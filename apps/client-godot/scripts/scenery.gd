@@ -12,6 +12,10 @@ const INK := "374953"
 const STONE := "c7c4ad"
 const CREAM := "fff0c4"
 const WOOD := "926244"
+const Surfaces=preload("res://scripts/outdoor_surfaces.gd")
+const FINISHES:={"96b96c":0,"6e8e55":0,"6d9c56":0,"72a45b":0,"71894b":0,"658349":0,
+	"85a856":0,"96ae5c":0,"90aa4e":0,"c7c4ad":1,"b8bda7":1,"a8a38c":1,"c8bda4":1,
+	"545d67":2,"59616a":2,"926244":4,"d6c399":7}
 
 var _seed:=-1
 var curb_view:RefCounted
@@ -149,13 +153,11 @@ func _crown(x: float,y: float,z: float,w: float,h: float,d: float,tone: String) 
 	_foliage.append([Transform3D(Basis.from_scale(Vector3(w,h,d)),Vector3(x,y,z)),tone])
 
 func _foliage_mesh() -> Mesh:
-	var sphere:=SphereMesh.new()
-	sphere.radial_segments=8
-	sphere.rings=4
-	return sphere
+	return preload("res://scripts/street_grove.gd").cluster()
 
 # Each group costs at most two draw calls, regardless of street length.
 func _bake(root: Node3D) -> void:
+	Surfaces.bind(_paint)
 	for rows in [_boxes,_foliage]:
 		if rows.is_empty():continue
 		var batch:=MultiMesh.new()
@@ -169,6 +171,7 @@ func _bake(root: Node3D) -> void:
 			var tone:=Color(rows[i][1]).srgb_to_linear()
 			if rows[i][1]=="ffda81" or (rows[i][1] in ["4d7181","557987","4c626e"] and i%5<3):
 				tone.a=0.
+			elif FINISHES.has(rows[i][1]):tone=Surfaces.tagged(tone,FINISHES[rows[i][1]])
 			batch.set_instance_color(i,tone)
 		var display:=MultiMeshInstance3D.new()
 		display.multimesh=batch

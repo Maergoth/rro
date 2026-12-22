@@ -21,6 +21,8 @@ func setup(host,restore:Callable) -> void:
 	Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
 	add_child(card)
 	card.set_anchors_preset(PRESET_CENTER)
+	add_to_group("ui_scale_views")
+	resized.connect(refresh_ui_scale)
 	card.add_theme_stylebox_override("panel",UI.box(Color("102636"),Color("375163"),26,2))
 	_display()
 
@@ -45,6 +47,7 @@ func _display(destination:="") -> void:
 	card.offset_right=222
 	card.offset_top=-h*.5
 	card.offset_bottom=h*.5
+	refresh_ui_scale()
 	var title:="Game menu"
 	if confirm:title="Quit to desktop?" if confirm=="quit" else "Return to main menu?"
 	UI.text(card,Rect2(8,23,428,53),title,30 if confirm else 35,UI.PAPER,790,CENTER,true)
@@ -62,6 +65,11 @@ func _display(destination:="") -> void:
 		_button("Main menu",_display.bind("title"),238)
 		_button("Quit to desktop",_display.bind("quit"),308)
 		UI.text(card,Rect2(12,370,420,27),"The world stays live",15,UI.DIM,540,CENTER)
+
+func refresh_ui_scale() -> void:
+	if card.size.x<=0 or card.size.y<=0:return
+	card.pivot_offset=card.size*.5
+	card.scale=Vector2.ONE*minf(preload("res://scripts/video_settings.gd").ui_scale(),minf(size.x/card.size.x,size.y/card.size.y))
 
 func _leave() -> void:
 	if busy:return

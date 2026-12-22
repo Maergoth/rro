@@ -1,6 +1,7 @@
 extends RefCounted
 ## A career, a local co-op seat and a remote character share this machine's video settings.
 const FILE := "user://display.cfg"
+const UILayout=preload("res://scripts/ui_layout.gd")
 const QUALITY := ["scale","aa","lighting","shadows","surfaces","reflections","characters"]
 const APPEARANCE := ["ink","cel","rim"]
 const RT_LEVELS := {"lighting":4,"reflections":3}
@@ -163,6 +164,9 @@ static func current_preset(ignore_surfaces := false) -> String:
 		if matched:return name
 	return "Custom"
 
+static func ui_scale() -> float:
+	return UILayout.factor()
+
 static func render_scale() -> float:
 	if temporal():return 1.
 	return float(values.get("scale",100)) / 100.0
@@ -183,6 +187,7 @@ static func sizes(window: Window) -> Array[Vector2i]:
 	return choices
 
 static func read_preferences(prefs: ConfigFile, window: Window) -> void:
+	UILayout.load_local()
 	detect_features()
 	values = {"fps":0,"show_fps":false,"mode":"Windowed","vsync":true,"renderer":current_renderer}
 	reset_upscaling()
@@ -261,6 +266,8 @@ static func apply_quality(window: Window) -> void:
 	shader_settings.rays = (2 if rt_mask()&1 else 1) if values.shadows==3 else 0
 	shader_settings.ao = clampi(values.lighting-1,0,2)
 	Engine.set_meta("rro_video",shader_settings)
+	preload("res://scripts/outdoor_surfaces.gd").refresh(values.surfaces)
+	preload("res://scripts/meal_finish.gd").refresh(values.surfaces)
 	var tree := window.get_tree()
 	tree.call_group("cel_passes","refresh_ink")
 	tree.call_group("room_lights","refresh_lighting")

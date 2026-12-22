@@ -6,13 +6,17 @@ Walk the floor in first person with **WASD**. Aim at a table or station. Approac
 
 ### Customize your shift HUD
 
-**Physical** starts on the left and **Mental** on the right. Low meters show their names and remaining points even when the game is muted. If a saved layout has them reversed, **Reset this role** and **Save layouts** restore the defaults for that job.
+The shared header follows you at home, on the street, at a table and on shift. Use **C** for your character or **I** for Inventory, including **Fishing** and **Catch**. Open **Tab** to see the controls for your current activity.
 
-Press **Tab → HUD layout** during a shift. Choose a role and a panel. Drag a health meter to a corner or move action prompts and crew captions to the top or bottom of the preview. The position buttons do the same thing. Moving a meter onto another meter swaps their corners. Use **−** and **+** to choose a size from 80% to 140%. The floor scales oversized panels down when space is tight and restores the requested size when space returns.
+Open **Graphics → Edit UI** in Options, or **Tab → Edit UI** on a shift. **Overall scale** changes the size of the interface. Choose **Shift**, **Street**, **Home**, **Dining** or **Bag** to adjust individual panels. The header is shared across activities. Both scale controls cover 75% to 150%. Large panels shrink to fit small screens.
+
+Drag a panel across the grid. Mint guides mark edges and red guides mark the center as it snaps into alignment. Hold **Alt** to drag freely. The arrow keys nudge by one pixel, or ten with **Shift**. Resize with the mouse wheel, the gold corner grip or **−** and **+**. Use **Move panel** to get the controls out of your way.
+
+**Physical** starts on the left and **Mental** on the right. Low meters show their names and remaining points even when the game is muted. Choosing an occupied corner with an anchor button swaps the meters. Free dragging moves just the selected meter.
 
 - Each meter can appear **Always**, **After a cost** or at **Low only**. Both appear in the Shift menu and during exhaustion. A meter at or below a quarter of its maximum always appears on the active floor.
 - **Essential only** hides routine prompts. You can still press **E** and see clock-out, washing, recovery and timer cues. **Handoffs only** skips nearby coaching and keeps direct messages when another employee greets your table.
-- **Copy current role here** copies the layout from the role you’re working into the selected role. **Reset this role** restores its defaults. **Save layouts** applies all edits and remembers them on this device in `user://shift-hud.json`. Changing duty loads that role’s layout. **Cancel** or **Escape** discards unsaved edits. A failed save leaves the editor open so you can retry.
+- **Copy active role** copies the layout from the role you’re working into the selected role. **Reset role** restores its defaults. **Save layout** applies all edits and remembers them on this device in `user://shift-hud.json`. Changing duty loads that role’s layout. **Cancel** or **Escape** discards unsaved edits. A failed save leaves the editor open so you can retry.
 
 ### Working the floor
 
