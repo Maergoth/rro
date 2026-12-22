@@ -11,7 +11,10 @@ const SHELL:={
 	"site-plaster":["painted-plaster","plaster","aaa9a6","cecac4","777a7d"]
 }
 const MAPS:={"plank":"timber","chevron":"timber","parquet":"timber","flutes":"timber","bead":"timber",
-	"weave":"woven","brick":"clay","glaze":"glazed","penny":"glazed","marble":"glazed","chip":"glazed"}
+	"weave":"woven","brick":"clay","glaze":"glazed","penny":"glazed","marble":"honed","chip":"honed",
+	"checker":"glazed","star":"clay","stripe":"paper","trellis":"paper","scallop":"paper"}
+const JOINTS:=["plank","chevron","parquet","checker","star","scallop","penny","marble",
+	"glaze","weave","brick","flutes","bead","trellis","slab"]
 const WALL_LABELS:={"plaster":"Painted plaster","glaze":"Glazed tile","brick":"Brick","flutes":"Fluted wood",
 	"bead":"Beadboard","stripe":"Striped wallpaper","trellis":"Trellis wallpaper","scallop":"Fan wallpaper","marble":"Marble"}
 var _aliases:={}
@@ -109,13 +112,13 @@ func _material(library,id:String) -> ShaderMaterial:
 	_palette(paint,id)
 	paint.set_shader_parameter("wall",WALLS.has(id) or id=="site-plaster")
 	var detail:=_detail(id)
-	paint.set_shader_parameter("polish",.96 if SHELL.has(id) else .46 if detail=="glazed" else .74)
+	paint.set_shader_parameter("polish",.96 if SHELL.has(id) else .46 if detail in ["glazed","honed"] else .74)
 	_bind(paint,detail,library.relief)
 	_paint[id]=paint
 	return paint
 
 func _detail(id:String) -> String:
-	if SHELL.has(id):return "clay" if id=="site-earth" else "plaster"
+	if SHELL.has(id):return "sand" if id=="site-earth" else "rock" if id=="site-slab" else "plaster"
 	return MAPS.get(STYLES[id][1],"plaster")
 
 func refresh(library) -> void:
@@ -124,6 +127,10 @@ func refresh(library) -> void:
 	for id in _paint:_bind(_paint[id],_detail(id),library.relief)
 
 func _bind(paint:ShaderMaterial,detail:String,relief) -> void:
+	var motif:String=PATTERNS[paint.get_shader_parameter("motif")]
+	var contour:Texture2D=relief.load_map("joint-"+motif) if relief.level>=2 and motif in JOINTS else null
+	paint.set_shader_parameter("joint_map",contour)
+	paint.set_shader_parameter("has_joint",contour!=null)
 	paint.set_shader_parameter("quality",relief.level)
 	paint.set_shader_parameter("detail_map",relief.load_map(detail) if relief.level>0 else null)
 
@@ -272,10 +279,29 @@ const SPATIAL:="""
 uniform bool wall;
 uniform int quality;
 uniform float polish;
+uniform bool has_joint=false;
+uniform sampler2D joint_map : filter_linear_mipmap_anisotropic,repeat_enable;
 uniform sampler2D detail_map : filter_linear_mipmap_anisotropic,repeat_enable;
 varying vec2 point;
 varying vec3 across;
 varying vec3 down;
+
+// Match the pattern's physical pitch. Parquet rotates by quarter-turns,
+// chevrons bend at their apex and staggered boards shift by row.
+vec2 bevel(vec2 p,vec2 dx,vec2 dy){
+	vec2 scale=vec2(1.);
+	if(motif==1)p.x+=floor(p.y*8.)*.38196;
+	if(motif==2)scale.x=1./.75;
+	bool turn=motif==3 && mod(dot(floor(p*2.),vec2(1.)),2.)>.5;
+	mat2 frame=mat2(1.);
+	if(turn)frame=mat2(vec2(0.,1.),vec2(1.,0.));
+	if(motif==4)frame=mat2(vec2(.707107,-.707107),vec2(.707107,.707107));
+	if(motif==7)scale=1./vec2(.72,.64);
+	if(motif==16)scale=vec2(2.,1.6);
+	if(motif==18)scale=vec2(1./1.5);
+	vec2 rg=textureGrad(joint_map,(frame*p)*scale,(frame*dx)*scale,(frame*dy)*scale).rg;
+	return transpose(frame)*((rg*255.-128.)/127.);
+}
 
 void vertex(){
 	vec3 pos=(MODEL_MATRIX*vec4(VERTEX,1.)).xyz;
@@ -288,6 +314,7 @@ void vertex(){
 void fragment(){
 	vec3 color=finish(point);
 	vec3 plane=cross(across,down);
+	float face_weight=1.;
 	if(wall){
 		// Keep frame details on painted-plaster openings. The green lower
 		// panel uses the new trim pigment, preserving its moulding contrast.
@@ -299,17 +326,29 @@ void fragment(){
 			color=mix(base_tint.rgb,trim.rgb,.54)*(.51+COLOR.g*1.74);
 		}else if(COLOR.r<.65 || COLOR.r>.85 || COLOR.g<.54){
 			color=original;
+			face_weight=0.;
 		}
 		vec3 face=cross(dFdx(VERTEX),dFdy(VERTEX));
 		if(abs(dot(face,plane))>.9999*length(face))NORMAL=plane*sign(dot(plane,VIEW));
 	}
 	if(quality>0){
-		vec3 grain=texture(detail_map,point*1.6).rgb;
+		vec2 dx=dFdx(point),dy=dFdy(point);
+		mat2 grain_dir=mat2(1.);
+		if(motif==3 && mod(dot(floor(point*2.),vec2(1.)),2.)>.5 || motif==13 || motif==14){
+			grain_dir=mat2(vec2(0.,1.),vec2(1.,0.));
+		}else if(motif==2){
+			float side=mod(point.x,.75)<.375?-1.:1.;
+			grain_dir=mat2(vec2(.707107,side*.707107),vec2(-side*.707107,.707107));
+		}
+		vec3 grain=textureGrad(detail_map,grain_dir*point*1.6,grain_dir*dx*1.6,grain_dir*dy*1.6).rgb;
 		color*=1.+.22*(grain.b-.5);
 		if(quality>1){
-			vec2 bump=(grain.rg-vec2(128./255.))*(quality>2?.75:.45);
+			vec2 bump=transpose(grain_dir)*(grain.rg-vec2(128./255.))*(quality>2?.75:.45);
 			float strength=smoothstep(.7,.97,abs(dot(NORMAL,plane)));
-			NORMAL=normalize(NORMAL+strength*(across*bump.x+down*bump.y));
+			float fade=1.-smoothstep(.008,.04,max(length(dx),length(dy)));
+			if(has_joint && fade>0.)bump+=bevel(point,dx,dy)*face_weight*(quality>2?.9:.68);
+			vec3 slope=across*bump.x+down*bump.y;
+			NORMAL=normalize(NORMAL+strength*fade*(slope-NORMAL*dot(slope,NORMAL)));
 		}
 	}
 	ALBEDO=color;

@@ -35,7 +35,7 @@ func run() -> void:
 		surfaces.refresh(level)
 		view.art.refresh_surfaces(surfaces)
 		check(material.get_shader_parameter("quality")==level,"Quality change did not reach placed furniture")
-		for key in ["timber","woven","glazed","steel"]:
+		for key in ["timber","woven","glazed","steel","honed"]:
 			var page:=material.get_shader_parameter(key) as Texture2D
 			check((page!=null)==(level>0),"Unexpected detail map at quality %d for %s"%[level,key])
 			if page:check(page.get_width()>=384 and page.get_height()>=384,"Low-resolution page "+key)

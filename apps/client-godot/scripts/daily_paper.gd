@@ -39,4 +39,4 @@ func fold() -> ArrayMesh:
 		_part("box",Vector3(-.16+.026*i,.025,.038-h),Vector3(.011,.0005,h),"1a3849")
 	for x in [-.186,.186]:
 		_part("box",Vector3(x,.012,0),Vector3(.006,.012,.144),"d16b3f")
-	return _finish("paper")
+	return _textured("paper","paper")

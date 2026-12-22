@@ -2,6 +2,8 @@
 // foam and garnish from the base ceramic and food. Keep object coordinates
 // from before a bite so the pattern follows the serving through each pose.
 uniform sampler2D meal_map : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D wet_map : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D dish_map : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform int meal_quality = 0;
 varying vec3 plated;
 varying vec3 face;
@@ -36,8 +38,15 @@ void fragment() {
 			cold ? beads*.42 : liquid ? pores*.10+beads*.08 : pores*.069;
 		ALBEDO*=1.+gain*fade;
 		if (meal_quality>=2) {
-			float weight=solid ? .53 : foam ? .42 : cold ? abs(beads)*1.3 : liquid ? .095 : .07;
-			vec2 slope=2.*(relief.rg-.502);
+			float weight=solid ? .53 : foam ? .37 : cold ? .28 : liquid ? .21 : .11;
+			vec2 slope=relief.rg;
+			if (foam || cold || liquid) {
+				vec4 wet=textureGrad(wet_map,uv,du,dv);
+				slope=liquid ? wet.ba : wet.rg;
+			} else if (!solid) {
+				slope=textureGrad(dish_map,uv,du,dv).rg;
+			}
+			slope=(slope*255.-128.)/127.;
 			// Tray and menu previews rescale the same mesh. Preserve slope.
 			mat3 basis=mat3(VIEW_MATRIX)*mat3(MODEL_MATRIX);
 			vec3 bump=normalize(basis*u)*slope.x+normalize(basis*v)*slope.y;

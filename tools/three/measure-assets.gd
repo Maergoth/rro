@@ -18,14 +18,16 @@ var library:Library
 var studio:=Look.new()
 
 class Sample:
-	# home_finish.gdshader shares its four pages between pieces. Only
+	# home_finish.gdshader shares its five pages between pieces. Only
 	# include the ones actually addressed by each mesh's UV.x finish IDs.
-	const HOME_PAGES:=["","timber","steel","woven","glazed","glazed"]
-	const HOME_PITCH:={"timber":Vector2(1.48,1.96),"steel":Vector2(2.1,3.8),"woven":Vector2(3.78,3.78),"glazed":Vector2(1.4,1.4)}
+	const HOME_PAGES:=["","timber","steel","woven","glazed","honed"]
+	const HOME_PITCH:={"timber":Vector2(1.48,1.96),"steel":Vector2(2.1,3.8),"woven":Vector2(3.78,3.78),"glazed":Vector2(1.4,1.4),"honed":Vector2(1.4,1.4)}
 	var box:=AABB()
 	var triangles:=0
 	var surfaces:=0
 	var mapped:=0
+	var normals:=0
+	var without_normals:={}
 	var textures:={}
 	var facets:={}
 	var world_area:=0.
@@ -36,22 +38,32 @@ class Sample:
 
 	# Mirror the dominant-axis UV pitch and layer dispatch in
 	# outdoor_detail.gdshaderinc. Only count maps bound to this material.
+	static func finish_id(alpha:float) -> int:
+		if alpha<.018 or (alpha>.52 and alpha<.54) or (alpha>.85 and alpha<.91):return Outdoor.CLEAR
+		return roundi(alpha*255./8.)-1 if alpha<.514 else -1
+
 	func yard_map() -> bool:
-		if kind>=Outdoor.WATER:
+		if kind==Outdoor.CLEAR:return false
+		if kind in [Outdoor.WATER,Outdoor.JET,Outdoor.FOUNTAIN]:
 			water+=1
 			return false
 		var slot:String
 		var picture
 		var pitch:Vector2
-		if kind==Outdoor.WOOD or kind==Outdoor.METAL:
+		if kind<0 or (kind>=5 and kind<=8) or kind>=13:
+			var layer:=7 if kind<0 else kind-9 if kind>=13 else kind-5
+			slot=Outdoor.Normals.SETS[Outdoor.Normals.YARD][layer]
+			picture=outdoor.get_shader_parameter("normal_pages")
+			if not picture or not outdoor.get_shader_parameter("has_normals") or picture.get_layers()<=layer:return false
+			pitch=Vector2(1.34,1.66) if kind==8 else Vector2.ONE*(3.78 if kind==15 else 1.6)
+		elif kind==Outdoor.WOOD or kind==Outdoor.METAL:
 			slot="wood_map" if kind==Outdoor.WOOD else "metal_map"
 			picture=outdoor.get_shader_parameter(slot)
 			pitch=Vector2(1.34,1.75)
 		else:
-			slot="lawn" if kind==0 else "asphalt" if kind==2 else "gravel" if kind in [3,7] else "paving"
-			if kind<0 or kind==Outdoor.GLAZE:slot+="_fine"
+			slot="lawn" if kind==0 else "asphalt" if kind==2 else "gravel" if kind==3 else "paving"
 			picture=outdoor.get_shader_parameter("outdoor_maps")
-			pitch=Vector2.ONE*(2./3. if kind==3 else .85 if kind<0 or kind==Outdoor.GLAZE else .5)
+			pitch=Vector2.ONE*(2./3. if kind==3 else .5)
 		if not picture:return false
 		var w:int=picture.get_width()
 		var h:int=picture.get_height()
@@ -79,17 +91,21 @@ class Sample:
 			triangles+=floori(count/3.)
 			var mat:=model.get_active_material(i) if model else mesh.surface_get_material(i)
 			var sampled:=false
-			if outdoor:sampled=yard_map()
+			var relief:=false
+			if outdoor:
+				sampled=yard_map()
+				relief=sampled and outdoor.get_shader_parameter("detail_level")>=2
 			elif mat is ShaderMaterial and mat.shader==preload("res://scripts/streetscape.gdshader"):
 				# Land art uses one pass with a finish byte per vertex.
 				# A pass only counts as mapped if every finish has its page.
 				var tags:={}
-				for color in mesh.surface_get_arrays(i)[Mesh.ARRAY_COLOR]:tags[roundi(color.a*255./8.)-1]=true
+				for color in mesh.surface_get_arrays(i)[Mesh.ARRAY_COLOR]:tags[finish_id(color.a)]=true
 				sampled=not tags.is_empty()
 				outdoor=mat
 				for finish:int in tags:
 					kind=finish
 					sampled=yard_map() and sampled
+				relief=sampled and outdoor.get_shader_parameter("detail_level")>=2
 				outdoor=null
 			elif mat is ShaderMaterial:
 				var home:bool=mat.shader==preload("res://scripts/home_finish.gdshader")
@@ -97,10 +113,22 @@ class Sample:
 				if home:
 					var uv:PackedVector2Array=mesh.surface_get_arrays(i)[Mesh.ARRAY_TEX_UV]
 					for tag in uv:used[HOME_PAGES[roundi(tag.x)]]=true
-				for slot in ["ink_map","albedo_tex","detail_tex","height_tex","detail_map","timber","woven","steel","glazed","coat_map","tailor_map","meal_map","accessory_map"]:
+				# A bound array is only a normal source when the shader takes
+				# its slope path. Flat ink can still have a pigment texture.
+				var pages:Texture2DArray=mat.get_shader_parameter("normal_pages")
+				if pages and mat.get_shader_parameter("has_normals") and not mat.get_shader_parameter("flat_pigment"):
+					relief=true
+					sampled=true
+					var name:="actor" if pages.get_layers()==3 else "trim"
+					textures[name+"_normals"]=[pages.get_width(),pages.get_height()]
+				for slot in ["ink_map","albedo_tex","detail_tex","height_tex","detail_map","timber","woven","steel","glazed","coat_map","tailor_map","meal_map","accessory_map","honed","resin","wet_map","dish_map","joint_map"]:
 					if home and not used.has(slot):continue
 					var picture:Texture2D=mat.get_shader_parameter(slot)
 					if not picture:continue
+					if slot in ["timber","woven","steel","glazed","honed","resin","detail_tex","height_tex","detail_map","joint_map"]:
+						relief=true
+					if slot=="meal_map" and mat.get_shader_parameter("meal_quality")>=2:
+						relief=mat.get_shader_parameter("wet_map")!=null and mat.get_shader_parameter("dish_map")!=null
 					sampled=true
 					var w:=picture.get_width()
 					var h:=picture.get_height()
@@ -112,10 +140,10 @@ class Sample:
 						"timber":pitch=Vector2(1.34,1.73)
 						"woven":pitch=Vector2.ONE*4.8
 						"steel":pitch=Vector2(2.2,3.9)
-						"glazed":pitch=Vector2.ONE*2.
+						"glazed","honed","resin":pitch=Vector2.ONE*2.
 						"detail_map":pitch=mat.get_shader_parameter("pitch") if mat.has_meta("page") else Vector2.ONE*1.6
 						"coat_map":pitch=Vector2.ONE*2.2
-						"meal_map","accessory_map":pitch=Vector2.ONE*4.
+						"meal_map","wet_map","dish_map","accessory_map":pitch=Vector2.ONE*4.
 						"tailor_map":pitch=Vector2.ONE/.1856 if mat.get_shader_parameter("finish")==-2. or mat.get_shader_parameter("portrait") else Vector2(1.88,2.45)
 						"detail_tex":pitch=Vector2.ONE*(6.3 if mat.get_shader_parameter("albedo_tex") else 1.4)
 					if home:pitch=HOME_PITCH[slot]
@@ -128,10 +156,26 @@ class Sample:
 					var tag:="home_" if home else ""
 					if slot=="detail_map" and mat.has_meta("page"):tag=str(mat.get_meta("page"))+"_"
 					textures[tag+slot]=dims
-			elif mat is BaseMaterial3D and mat.albedo_texture:
-				textures.albedo=[mat.albedo_texture.get_width(),mat.albedo_texture.get_height()]
-				sampled=true
+			elif mat is BaseMaterial3D:
+				if mat.albedo_texture:
+					textures.albedo=[mat.albedo_texture.get_width(),mat.albedo_texture.get_height()]
+					sampled=true
+				if mat.normal_enabled and mat.normal_texture and mat.normal_scale>0.:
+					textures.normal=[mat.normal_texture.get_width(),mat.normal_texture.get_height()]
+					sampled=true
+					relief=true
 			if sampled:mapped+=1
+			if relief:normals+=1
+			else:
+				var name:=mat.resource_name if mat else ""
+				if outdoor:name="Window or lamp" if kind==Outdoor.CLEAR else "Water" if kind>=10 and kind<=12 else "Missing outdoor map"
+				elif mat is ShaderMaterial and mat.shader==Look.coach_program:name="Missing vehicle map"
+				elif mat is ShaderMaterial and mat.get_shader_parameter("actor_paint"):
+					name=mesh.surface_get_material(i).resource_name
+				elif not name:
+					if model and model.name in ["Receipt","OrderDisplay","Glass","Pool"]:name=model.name
+					else:name=mat.get_class() if mat else "Unassigned"
+				without_normals[name]=without_normals.get(name,0)+1
 
 	func portrait(data:Array,pose:Transform3D,pixels:int) -> void:
 		# Exclude degenerate UVs. The palette indices on a face do not
@@ -156,7 +200,8 @@ class Sample:
 
 	func record(id:String) -> Dictionary:
 		var out:={"key":id,"span":[box.size.x,box.size.y,box.size.z],"triangles":triangles,
-			"surfaces":surfaces,"mapped":mapped,"textures":textures}
+			"surfaces":surfaces,"mapped":mapped,"normals":normals,"textures":textures}
+		if without_normals:out.without_normals=without_normals
 		if facets:out.facets=facets
 		if water:out.water=water
 		if world_area>0.:out.uv_density=sqrt(pixel_area/world_area)
@@ -193,7 +238,7 @@ func yard() -> void:
 			if not mesh:mesh=exterior.primitive(key)
 			for part in exterior.rows[key]:
 				var alpha:float=part[1].a
-				sample.kind=roundi(alpha*255./8.)-1 if alpha>.018 and alpha<.4 else -1
+				sample.kind=Sample.finish_id(alpha)
 				sample.survey(mesh,part[0])
 		records.append(sample.record("garden/"+id))
 		exterior.rows.clear()
@@ -224,9 +269,9 @@ func measure_block(block:Scenery,id:String) -> void:
 	Outdoor.bind(sample.outdoor)
 	for rows in [block._boxes,block._foliage]:
 		var mesh:=BoxMesh.new() if is_same(rows,block._boxes) else block._foliage_mesh()
-		for row in rows:
-			sample.kind=Scenery.FINISHES.get(row[1],-1)
-			sample.survey(mesh,row[0])
+		for i in rows.size():
+			sample.kind=Scenery.surface_kind(rows[i][1],is_same(rows,block._foliage),i)
+			sample.survey(mesh,rows[i][0])
 	records.append(sample.record(id))
 	block.free()
 

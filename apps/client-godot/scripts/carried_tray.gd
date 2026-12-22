@@ -81,7 +81,7 @@ func _tote(kind:String) -> ArrayMesh:
 	for side in [-1.,1.]:
 		_part("box",Vector3(.205*side,.01,0),Vector3(.016,.013,.066),trim)
 		_part("box",Vector3(0,.081,.108*side),Vector3(.19,.004,.005),trim)
-	return _finish(key)
+	return _textured(key,"resin")
 
 func _platter() -> ArrayMesh:
 	if meshes.has("tray"):return meshes.tray
@@ -90,7 +90,7 @@ func _platter() -> ArrayMesh:
 	_part("disk",Vector3.ZERO,Vector3(.239,.007,.239),"d49142")
 	_part("disk",Vector3.UP*.007,Vector3(.231,.004,.231),"304456")
 	_part("disk",Vector3.UP*.011,Vector3(.212,.002,.212),"415665")
-	return _finish("tray")
+	return _textured("tray","rubber")
 
 # Drink meshes share the same recipe and level cache as the dining room.
 

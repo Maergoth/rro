@@ -32,7 +32,7 @@ func _shell() -> Mesh:
 	for i in 9:
 		var angle:float=lerpf(-2.26,2.26,i/8.)
 		_part("box",Vector3(.094+.049*sin(angle),.049*cos(angle),.035),Vector3(.0017,.003,.001),"3b5050",Vector3(0.,0.,-angle))
-	return _finish("timer")
+	return _textured("timer","resin")
 
 func _mount(model:Node3D) -> Dictionary:
 	var cells:Array=view.library.index[model.get_meta("model_key")].footprint

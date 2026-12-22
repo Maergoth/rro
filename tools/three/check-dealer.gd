@@ -21,6 +21,22 @@ func own(sku:String,active:=true) -> Dictionary:
 		"tradeCents":-120010,"monthlyCents":64250,"wearCents":750,"damage":30,
 		"bay":"personal" if active else null,"repairCents":11355,"xpPercent":12,"maxMph":75,"rarity":"Rare"}
 
+func verify_offer(d,i:int) -> void:
+	var v:Dictionary=d.offer(i)
+	var terms:Dictionary=d.offers[v.key]
+	var names:=[]
+	for label:Label in d.sheet.table.find_children("*","Label",true,false):
+		names.append(label.text)
+		if "Rainbow Sheen" in label.text or "Matte" in label.text:
+			var font:=label.get_theme_font("font")
+			var width:=font.get_string_size(label.text,HORIZONTAL_ALIGNMENT_LEFT,-1,label.get_theme_font_size("font_size")).x
+			check(width<=label.size.x,"Full finish label fits "+label.text)
+	check(d.stock[i].name in names and Menu.UI.money(terms.priceCents) in names,"Model and price agree with quote "+v.key)
+	var expected:="Rainbow Sheen" if i==11 else "Matte" if i==10 else "Satin" if i==0 else ""
+	if expected:
+		check(names.any(func(t):return t.ends_with("·  "+expected)),"Inspection finish "+v.key)
+	if i==0:check(terms.priceCents<50000 and "25 yr" in names,"Entry Pip price in cents and age")
+
 func run() -> void:
 	root.content_scale_size=Vector2i(1600,900)
 	root.content_scale_mode=Window.CONTENT_SCALE_MODE_VIEWPORT
@@ -84,6 +100,7 @@ func run() -> void:
 		check(d.near()==i,"Target "+Lot.number(i))
 		press(b,KEY_E)
 		check(d.sheet.inspecting and d.chosen==i and not is_instance_valid(d.marker),"Inspect "+Lot.number(i))
+		verify_offer(d,i)
 		var j:=i%6
 		var offer:Dictionary=d.offer(i)
 		trims[offer.key]=true
@@ -174,10 +191,13 @@ func run() -> void:
 	quote.items[0]=own(quote.offers[11].sku)
 	d.received(true,quote.merged({"pickup":spot},true),calls.back())
 	check(b.vehicle_id==quote.offers[11].sku and not d.menu_open(),"Purchased car")
+	var purchased:ShaderMaterial=b.exterior_model.get_child(0).get_child(0).get_active_material(0)
+	check(purchased.get_shader_parameter("rainbow"),"Collected the inspected Zenith finish")
 	quote.merge(inventory(d,1),true)
 	d.stock_due=Time.get_ticks_msec()
 	d.stream()
 	check(d.offer(11).key==quote.offers[11].sku and not d.lot().built.has(11),"Stock refresh")
+	check(purchased.get_shader_parameter("rainbow") and d.catalog[b.vehicle_id].finish=="Rainbow Sheen","Garage finish survives refresh")
 	press(b,KEY_TAB)
 	press(b,KEY_ESCAPE)
 	b.position_2d=entrance-Vector2(1.,5.)

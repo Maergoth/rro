@@ -18,7 +18,7 @@ static func create(library, dining: bool, original: ShaderMaterial) -> ShaderMat
 	paint.set_shader_parameter("worktop",original.resource_name=="Worktop")
 	paint.set_shader_parameter("metal",original.get_shader_parameter("metal"))
 	paint.set_shader_parameter("finish",original.get_shader_parameter("finish"))
-	for kind in ["timber","woven","steel","glazed"]:
+	for kind in ["timber","woven","steel","glazed","honed","resin"]:
 		var map: Texture2D=library.load_map(kind)
 		if not map:return original
 		paint.set_shader_parameter(kind,map)
@@ -31,6 +31,8 @@ uniform float finish;
 uniform sampler2D timber : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D woven : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D steel : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D honed : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D resin : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D glazed : filter_linear_mipmap_anisotropic, repeat_enable;
 varying vec3 pos;
 varying vec3 axis_normal;
@@ -47,7 +49,12 @@ void vertex(){
 	kind=0;
 	if(worktop){
 		COLOR.rgb=worktop_linear(rgb);
-		kind=steel_grade>0?2:0;
+		// Bar cabinetry and hot counters share a vertex-color mesh.
+		// Reflections can be disabled independently of the brushed finish.
+		ivec3 code=ivec3(round(255.*rgb));
+		if(code==ivec3(98,56,45) || code==ivec3(159,83,52))kind=1;
+		else if(steel_swatch(rgb)>0 || code==ivec3(232,176,91) || code==ivec3(255,220,138))kind=2;
+		else if(code==ivec3(34,99,106))kind=5;
 	}else if(alloy || distance(swatch,vec3(58.,65.,73.))<6.0)kind=2;
 	else if(distance(swatch,vec3(114.,64.,42.))<6.0 ||
 		distance(swatch,vec3(195.,136.,78.))<6.0 ||
@@ -77,7 +84,7 @@ void fragment(){
 	float visibility=1.-smoothstep(2.4,6.0,distance_m);
 	float matte=finish;
 	float grain=0.;
-	if(kind!=0 && visibility>.001){
+	if(visibility>.001){
 		// Only turn the timber on narrow upright pieces. A wide tabletop
 		// keeps its grain aligned with the front edge.
 		if(kind==1 && dining && !top && pos.y<.68){ vec3 old=u; u=v; v=old; }
@@ -111,8 +118,11 @@ void fragment(){
 			data=textureGrad(woven,uv,du,dv).rgb;
 			strength=.57;tint=.51;matte=.87;
 		}else{
-			data=textureGrad(glazed,uv,du,dv).rgb;
-			strength=.12;tint=.13;matte=.34;
+			if(kind==4)data=textureGrad(honed,uv,du,dv).rgb;
+			else if(kind==0)data=textureGrad(resin,uv,du,dv).rgb;
+			else data=textureGrad(glazed,uv,du,dv).rgb;
+			strength=kind==4?.26:.12;tint=kind==0?.06:.13;
+			if(kind!=0)matte=.34;
 			if(kind==4){
 				// Veins are pigment below the polish, not etched grooves.
 				float vein=1.-smoothstep(.0,.038,abs(data.b-.49));
@@ -124,8 +134,9 @@ void fragment(){
 		matte=mix(finish,matte,visibility)-fleck*.19;
 #ifdef NORMALS
 		vec2 grad=(data.rg-vec2(128./255.))*2.;
-		vec3 slope=mat3(VIEW_MATRIX)*mat3(MODEL_MATRIX)*(u*grad.x+v*grad.y);
-		NORMAL=normalize(NORMAL+slope*strength*visibility);
+		mat3 basis=mat3(VIEW_MATRIX)*mat3(MODEL_MATRIX);
+		vec3 slope=normalize(basis*u)*grad.x+normalize(basis*v)*grad.y;
+		NORMAL=normalize(NORMAL+(slope-NORMAL*dot(slope,NORMAL))*strength*visibility);
 #endif
 	}
 	ALBEDO=base;

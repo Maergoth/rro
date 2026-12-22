@@ -335,6 +335,8 @@ func setup_site(data:Dictionary,indoors:bool) -> void:
 	create_renderer()
 
 func setup_vehicle(data:Dictionary,indoors:bool) -> void:
+	if preparation and preparation.normals.has(Preparation.Normals.TRIM):
+		vehicle_renderer.trim_pages=preparation.take_normals(Preparation.Normals.TRIM)
 	var origin:Dictionary=data.origin
 	if data.get("vehicle",""):
 		var saved:=not parking.is_empty()
@@ -462,6 +464,7 @@ func landscape(data:Dictionary) -> void:
 	lens.environment=sky
 	paint.shader=DISTRICT_SHADER
 	if preparation:
+		var _yard:=preparation.take_normals(Preparation.Normals.YARD)
 		Preparation.Surfaces.bind(paint,preparation.ground)
 		preparation.ground.clear()
 	else:Preparation.Surfaces.bind(paint)

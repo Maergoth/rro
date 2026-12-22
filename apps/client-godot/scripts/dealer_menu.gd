@@ -190,8 +190,11 @@ func directory() -> void:
 		var terms:String=UI.money(quote.priceCents) if quote else "Preview"
 		if dealer.owned(v.key):terms="Owned"
 		var rarity:String=quote.get("rarity","Standard")
-		if rarity!="Standard":terms+="    ·    "+rarity
-		UI.text(bay,Rect2(80,43,244,31),terms,17,tint if rarity=="Standard" else RARITIES[rarity],710)
+		var coat:String=dealer.catalog[v.key].finish
+		var special:=coat in ["Matte","Rainbow Sheen"]
+		if special:terms+="  ·  "+coat
+		elif rarity!="Standard":terms+="    ·    "+rarity
+		UI.text(bay,Rect2(80,43,244,31),terms,16 if special else 17,tint if rarity=="Standard" else RARITIES[rarity],710)
 		bay.disabled=confirming or dealer.committing()
 		if pick:UI.mark(bay,"right",324,32,23,tint)
 	var pin:Vector2=dealer.street.position_2d-dealer.entrance
@@ -247,8 +250,9 @@ func redraw() -> void:
 	UI.text(board,Rect2(31,68,472,52),dealer.catalog[v.key].name,31,WHITE,820,HORIZONTAL_ALIGNMENT_LEFT,true)
 	var rarity:String=entry.get("rarity","Standard")
 	var trim:String=v.tier+"  /  "+v.style
-	if not dealer.first_visit:trim=rarity+"     ·     "+trim
-	UI.text(board,Rect2(31,120,474,39),trim,19,tint,760)
+	if not dealer.first_visit:trim=rarity+"  ·  "+trim
+	trim+="  ·  "+dealer.catalog[v.key].finish
+	UI.text(board,Rect2(31,120,474,39),trim,18,tint,760)
 	if garage:service(board,have)
 	elif confirming:checkout(board,quote)
 	else:showcase(board,v,have,quote,tint)
@@ -366,7 +370,7 @@ func garage_list() -> void:
 		car.disabled=confirming
 		UI.skin(car,Color("20505a") if active else Color("153b4c"),tint if active else Color("234c5e"),Color("285361"),13)
 		UI.text(car,Rect2(22,7,588,36),row.name,22,WHITE,780)
-		UI.text(car,Rect2(22,41,588,31),entry.rarity+"    ·    "+row.variant.tier+"  /  "+row.variant.style,17,tint,710)
+		UI.text(car,Rect2(22,41,588,31),entry.rarity+"    ·    "+row.variant.tier+"  /  "+row.variant.style+"    ·    "+row.finish,17,tint,710)
 		UI.text(car,Rect2(580,0,236,85),"Current ride" if entry.bay else "In storage",18,SEA if entry.bay else PALE,720,RIGHT)
 	if first>0:button(table,"prev",Rect2(99,774,162,54),"Previous",manage.bind(items[first-1].sku)).disabled=confirming
 	if first+PAGE_SIZE<items.size():button(table,"next",Rect2(782,774,162,54),"Next",manage.bind(items[first+PAGE_SIZE].sku)).disabled=confirming

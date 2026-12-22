@@ -282,11 +282,15 @@ func primitive(id:String) -> Mesh:
 func part(id:String,x:float,y:float,z:float,w:float,h:float,d:float,color:Color,roll:=0.,pitch:=0.) -> void:
 	var orientation:=Basis(Vector3.BACK,roll)*Basis(Vector3.RIGHT,pitch)
 	var pose:=pivot*Transform3D(orientation*Basis.from_scale(Vector3(w,h,d)),Vector3(x,y,z))
-	enqueue(id,pose,color)
+	enqueue(id,pose,Surfaces.tagged(color,Surfaces.LEAVES) if id=="leaf" else color)
 
 func garden(id:String,color:=Color.WHITE,pose:=Transform3D.IDENTITY) -> void:
 	var key:="garden/"+id
-	if id in ["trunk","pickets","boxwood","post","table","seat","easel"]:color=Surfaces.tagged(color,Surfaces.WOOD)
+	if id=="trunk":color=Surfaces.tagged(color,Surfaces.BARK)
+	elif id in ["roses","lavender","hedge","planter","bouquet"]:color=Surfaces.tagged(color,Surfaces.LEAVES)
+	elif id=="turf":color=Surfaces.tagged(color,0)
+	elif id in ["bed","mulch"]:color=Surfaces.tagged(color,3)
+	elif id in ["pickets","boxwood","post","table","seat","easel"]:color=Surfaces.tagged(color,Surfaces.WOOD)
 	elif id in ["scree","outcrop"]:color=Surfaces.tagged(color,Surfaces.ROCK)
 	elif id in ["ceramic","amphora","basin"]:color=Surfaces.tagged(color,Surfaces.GLAZE)
 	elif id in ["hardware","handles","inlay","spout","letterbox","brackets","wren","ironwork","lamp_stem","lantern_cap"]:color=Surfaces.tagged(color,Surfaces.METAL)
@@ -506,7 +510,7 @@ func canopy(id:String) -> void:
 			var rise:=i*.114
 			var limb:=Vector3(.352*cos(t),.617+rise,.352*sin(t))
 			var axes:=Basis(Quaternion(Vector3.UP,limb.normalized()))*Basis.from_scale(Vector3(.063,limb.length(),.063))
-			enqueue("tube",pivot*Transform3D(axes,Vector3.UP*1.42+limb*.5),OAK.darkened(.17))
+			enqueue("tube",pivot*Transform3D(axes,Vector3.UP*1.42+limb*.5),Surfaces.tagged(OAK.darkened(.17),Surfaces.BARK))
 			part("leaf",limb.x,2.106+rise,limb.z,.736,.883,.661,Color(palette[i%2+1]))
 			part("leaf",limb.x*.71,2.412+rise,limb.z*.71,.639,.74,.679,Color(palette[i%2+2]))
 		part("leaf",0,2.776,0,.842,.88,.851,Color(palette[4]))

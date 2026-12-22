@@ -126,8 +126,8 @@ func instantiate(key: String, cache := true) -> Node3D:
 					original.albedo_texture = ImageTexture.create_from_image(picture)
 				original.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 				relief.track(obj.mesh,i,index[key].id,original)
-			elif original.resource_name.begins_with("Dye_"):
-				obj.mesh.surface_set_material(i,relief.props.material(relief,index[key].id,original))
+			elif original.resource_name.begins_with("Dye_") or (key.begins_with("C") and original.resource_name in ["Alloy","Glaze"]):
+				obj.mesh.surface_set_material(i,relief.props.material(relief,index[key].id,original,true))
 			# Some glTF loaders leave the first material's color flag off.
 			# The vertex stream is authoritative for these baked finishes.
 			elif obj.mesh.surface_get_format(i) & Mesh.ARRAY_FORMAT_COLOR:

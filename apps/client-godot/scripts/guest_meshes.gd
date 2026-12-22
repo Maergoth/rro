@@ -376,6 +376,8 @@ func dress(view,actor,style:Dictionary) -> void:
 		var paint:=ShaderMaterial.new()
 		paint.shader=view.renderer.fills
 		paint.set_shader_parameter("guest_fabric",true)
+		const Normals=preload("res://runtime3d/normal_pages.gd")
+		Normals.bind(paint,Normals.ACTOR)
 		paint.set_shader_parameter("tailor_map",preload("res://runtime3d/look_render.gd").surface_map("tailoring"))
 		if recipe.get("has_gear",false):
 			paint.set_shader_parameter("accessory_map",preload("res://runtime3d/look_render.gd").surface_map("accessory"))

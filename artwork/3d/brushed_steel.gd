@@ -26,8 +26,7 @@ varying flat int steel_grade;
 // Alloy is a single draw call shared by steel, chrome, brass, gold, copper
 // and teal glass. Identify the two silver swatches once per vertex. glTF
 // supplies linear colors, with up to one byte of importer quantization.
-int steel_pigment(vec3 c) {
-	if (rro_steel < .5) return 0;
+int steel_swatch(vec3 c) {
 	if (alloy) {
 		if (distance(c,vec3(.49693,.53328,.55834)) < .012) return 1;
 		if (distance(c,vec3(.66539,.77582,.84687)) < .012) return 2;
@@ -42,6 +41,10 @@ int steel_pigment(vec3 c) {
 		if (rgb==ivec3(232,238,242)) return 2;
 	}
 	return 0;
+}
+
+int steel_pigment(vec3 c) {
+	return rro_steel < .5 ? 0 : steel_swatch(c);
 }
 
 vec3 worktop_linear(vec3 c) {

@@ -64,6 +64,14 @@ func _finish(key: String) -> ArrayMesh:
 	meshes[key]=mesh
 	return mesh
 
+# Opt in only rigid props. Food uses its serving shader and surfaces that
+# are replaced by an emissive or interactive screen keep their own UVs.
+func _textured(key:String,page:String) -> ArrayMesh:
+	var mesh:=_finish(key)
+	if page:
+		preload("res://runtime3d/normal_pages.gd").bind_solid(mesh.surface_get_material(0),page)
+	return mesh
+
 func _prepare_shape(shape:String) -> void:
 	if not parts.has(shape):
 		var piece: PrimitiveMesh
@@ -449,7 +457,7 @@ func shelf(width: float,base_height: float) -> ArrayMesh:
 	for sign_x in [-1,1]:
 		for sign_z in [-1,1]:
 			_part("box",Vector3((width-.02)*sign_x,-base_height*.5,.15*sign_z),Vector3(.014,base_height*.5,.014),"475462")
-	return _finish(key)
+	return _textured(key,"steel")
 
 func dirt(station: String) -> ArrayMesh:
 	var key:="crumbs" if station.begins_with("chairs:") else station

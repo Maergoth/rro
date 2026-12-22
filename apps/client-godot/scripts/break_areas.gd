@@ -126,7 +126,7 @@ func _cooler(section:Node3D,w:float,d:float,x:float) -> void:
 		_mount(door,panel,Vector3(side*.209,0,0))
 
 func _mount_finish(key:String) -> void:
-	var mat:=_finish(key).surface_get_material(0) as StandardMaterial3D
+	var mat:=_textured(key,"steel").surface_get_material(0) as StandardMaterial3D
 	mat.roughness=.52
 	mat.metallic=.2
 

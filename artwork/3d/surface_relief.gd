@@ -8,6 +8,7 @@ var level := -1
 var _meshes: Array = []
 var _materials := {}
 var _shaders := {}
+static var _shared:Dictionary={}
 var _maps := {}
 var _pigments := {}
 var _board_base := {}
@@ -21,13 +22,13 @@ const FLOOR := {
 	"sealed-concrete": ["plaster",.24,.46,1.4,.73],
 	"quarry-tile": ["clay",.28,.84,4.0,.63],
 	"white-hex": ["glazed",.12,.81,3.2,.44],
-	"slate-tile": ["clay",.14,.62,1.8,.84],
+	"slate-tile": ["rock",.14,.62,1.8,.84],
 	"oak-plank": ["timber",.28,.63,2.8,.50],
 	"walnut-plank": ["timber",.34,.60,2.8,.50],
-	"terrazzo": ["glazed",.14,.54,1.7,.42],
+	"terrazzo": ["honed",.14,.54,1.7,.42],
 	"pattern-cement": ["plaster",.18,.58,2.0,.62],
-	"commercial-vinyl": ["glazed",.16,.42,1.1,.57],
-	"rubber-kitchen": ["woven",.33,.90,4.0,.86],
+	"commercial-vinyl": ["resin",.16,.42,1.1,.57],
+	"rubber-kitchen": ["rubber",.33,.90,4.0,.86],
 	"entry-mat": ["woven",.34,.76,3.9,.95],
 	"outdoor-paver": ["clay",.30,.83,4.6,.75],
 }
@@ -66,6 +67,10 @@ func load_map(name: String) -> Texture2D:
 	var cache:=_pigments if name.ends_with("-color") else _maps
 	if not cache.has(name):
 		var path := root+"relief-"+name+".bin"
+		var active:Texture2D=_shared[path].get_ref() if _shared.has(path) else null
+		if active:
+			cache[name]=active
+			return active
 		var img:=Image.new()
 		if not FileAccess.file_exists(path) or img.load_webp_from_buffer(FileAccess.get_file_as_bytes(path))!=OK:
 			push_warning("Missing surface data for "+name)
@@ -73,6 +78,7 @@ func load_map(name: String) -> Texture2D:
 			return null
 		img.generate_mipmaps()
 		cache[name]=ImageTexture.create_from_image(img)
+		_shared[path]=weakref(cache[name])
 	return cache[name]
 
 func _apply(mesh: Mesh, i: int, name: String, plain: Material) -> void:

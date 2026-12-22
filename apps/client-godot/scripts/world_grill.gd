@@ -232,7 +232,7 @@ func _side_pan(id:String,count:int) -> ArrayMesh:
 		var angle:=TAU*i/count
 		var p:=Vector3(sin(angle),0.,cos(angle))*(.069 if count>1 else 0.)
 		Sides.serve(self,p,Sides.slot(id),true)
-	return _finish(key)
+	return _textured(key,"steel")
 
 func _update_cut(row:Dictionary) -> void:
 	var cut:Array=row.cut
@@ -297,7 +297,7 @@ func _pan(skillet:bool,lit:bool,action:String) -> ArrayMesh:
 			var a:=i*2.4
 			var r:=.098+.029*sin(i*1.6)
 			_part("pearl",Vector3(sin(a)*r,.021 if skillet else .002,cos(a)*r),Vector3(.005,.002,.004),"fff1a8" if baste else "d99856")
-	return _finish(key)
+	return _textured(key,"steel")
 
 func _food(art:String,family:String,action:String,level:int,marks:="none") -> ArrayMesh:
 	var key:="cut/%s/%s/%s/%s/%s"%[art,family,action,level,marks]
@@ -312,7 +312,7 @@ func _food(art:String,family:String,action:String,level:int,marks:="none") -> Ar
 			var p:=Vector3(.029*sqrt(i)*sin(j),.011+i*.001,.029*sqrt(i)*cos(j))
 			_part("ring",p,Vector3(.034,.029,.025),amber,Vector3(.22,j,.33))
 			_part("rim",p+Vector3.UP*.004,Vector3(.031,.02,.021),Color(amber).lightened(.22).to_html(false),Vector3(.22,j,.33))
-		return _finish(key)
+		return _textured(key,"rind")
 	var raw:="c74548"
 	var seared:="984622"
 	if art=="tomato":raw="ff6241";seared="b1321b"
@@ -396,4 +396,7 @@ func _food(art:String,family:String,action:String,level:int,marks:="none") -> Ar
 		_part("box",Vector3(.027,h+.015,.009),Vector3(.022,.008,size),"ffdb59",Vector3(0,.36,0))
 		for i in 6:
 			_part("pearl",Vector3(.027+.017*sin(i*4.),h+.024,.009+.007*cos(i)),Vector3(.003,.001,.004),"437935")
-	return _finish(key)
+	var page:="rind"
+	if family in ["Breakfast","Sandwich","Folded tortilla","Wrap"]:page="crumb"
+	elif family=="Fish":page="scales"
+	return _textured(key,page)

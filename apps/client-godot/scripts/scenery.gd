@@ -15,7 +15,17 @@ const WOOD := "926244"
 const Surfaces=preload("res://scripts/outdoor_surfaces.gd")
 const FINISHES:={"96b96c":0,"6e8e55":0,"6d9c56":0,"72a45b":0,"71894b":0,"658349":0,
 	"85a856":0,"96ae5c":0,"90aa4e":0,"c7c4ad":1,"b8bda7":1,"a8a38c":1,"c8bda4":1,
-	"545d67":2,"59616a":2,"926244":4,"d6c399":7}
+	"545d67":2,"59616a":2,"926244":4,"d6c399":7,
+	"644638":14,"715543":14,"74523d":14,"57463b":14,"86523e":4,
+	"263c46":9,"e3ac5b":9,"374953":9,"bf6043":5,"405066":6,
+	"ad5c49":8,"b56c50":8,"40606c":-2,"4d7181":-2,"557987":-2,"4c626e":-2}
+
+static func surface_kind(tone:String,foliage:bool,index:int) -> int:
+	if tone=="ffda81" or (tone in ["4d7181","557987","4c626e"] and index%5<3):return Surfaces.CLEAR
+	if foliage:return 0 if tone=="698d5c" else Surfaces.LEAVES
+	if tone in BRICK:return Surfaces.FLOOR.brick
+	if tone in AWNING:return Surfaces.FABRIC
+	return FINISHES.get(tone,-1)
 
 var _seed:=-1
 var curb_view:RefCounted
@@ -169,9 +179,9 @@ func _bake(root: Node3D) -> void:
 		for i in rows.size():
 			batch.set_instance_transform(i,rows[i][0])
 			var tone:=Color(rows[i][1]).srgb_to_linear()
-			if rows[i][1]=="ffda81" or (rows[i][1] in ["4d7181","557987","4c626e"] and i%5<3):
-				tone.a=0.
-			elif FINISHES.has(rows[i][1]):tone=Surfaces.tagged(tone,FINISHES[rows[i][1]])
+			var kind:=surface_kind(rows[i][1],is_same(rows,_foliage),i)
+			if kind==Surfaces.CLEAR:tone.a=0.
+			elif kind!=-1:tone=Surfaces.tagged(tone,kind)
 			batch.set_instance_color(i,tone)
 		var display:=MultiMeshInstance3D.new()
 		display.multimesh=batch
@@ -213,7 +223,7 @@ func _street() -> void:
 
 func _tree(x: float,z: float,s: float) -> void:
 	_crown(x+.32*s,-.087,z+.17*s,3.3*s,.02,2.2*s,"698d5c")
-	_box(x,.94*s,z,.31*s,2.15*s,.31*s,WOOD)
+	_box(x,.94*s,z,.31*s,2.15*s,.31*s,"644638")
 	_crown(x,2.32*s,z,2.72*s,2.5*s,2.54*s,_pick(LEAVES))
 	_crown(x-.42*s,3.19*s,z-.23*s,1.92*s,1.95*s,1.92*s,_pick(LEAVES))
 	_crown(x+.82*s,2.15*s,z+.47*s,1.71*s,1.87*s,1.71*s,_pick(LEAVES))

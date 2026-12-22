@@ -61,7 +61,7 @@ func serve(parent:Node3D,recipe:String,pan:bool,herbs:=false) -> void:
 				var angle:=i*2.4
 				var r:=.117*sqrt(i/32.)
 				_part("box",Vector3(r*cos(angle),y+.024+cos(angle*2.)*.009,r*sin(angle)),Vector3(.023,.014,.02),["b94727","4d8348","984732","e4853c"][i%4],Vector3(.24,angle,.2))
-	prop.mesh=_finish(key)
+	prop.mesh=_textured(key,"steel" if pan else "glazed" if recipe=="coffee" else "crumb")
 
 func _omelet(y:float,herbs:bool) -> void:
 	# Two folded lips around a softer centre. The garnish follows the arch

@@ -233,7 +233,7 @@ func hand_rack(items:Array) -> ArrayMesh:
 			2:_spoon(p)
 			3:_pan(p,.103,true,i,false)
 			_:_upright(p,.104,false,i)
-	return _finish(key)
+	return _textured(key,"glazed")
 
 func shelf_stack(big:bool,count:int,pans:=0) -> ArrayMesh:
 	# Nest skillets on the right, keeping room under the serving counter.
@@ -282,7 +282,7 @@ func sack() -> ArrayMesh:
 	_part("bowl",Vector3.UP*.459,Vector3(.068,.029,.054),"344b58")
 	for side in [-1,1]:
 		_part("ring",Vector3(.038*side,.462,0),Vector3(.039,.013,.051),"ffbf4a",Vector3(PI*.5,.24*side,0))
-	return _finish("sack")
+	return _textured("sack","woven")
 
 # Hollow liner with a rolled lip. The scraps collect in the bottom,
 # become visible through the opening and crest the rim when the can fills.
@@ -303,7 +303,7 @@ func bin_mesh() -> ArrayMesh:
 	_part("rim",Vector3.UP*.567,Vector3(.192,.091,.192),"26374a")
 	for sign_x in [-1,1]:
 		_part("box",Vector3(.194*sign_x,.421,0),Vector3(.019,.014,.058),"233848")
-	return _finish(key)
+	return _textured(key,"resin")
 
 func scraps(full:bool) -> ArrayMesh:
 	var key:="scraps/full" if full else "scraps"
@@ -320,4 +320,4 @@ func scraps(full:bool) -> ArrayMesh:
 	if full:
 		_part("tumbler",Vector3(.04,.024,.016),Vector3(.045,.049,.045),"f4f1df",Vector3(1.09,.65,0))
 		_part("tumbler",Vector3(.04,.024,.016),Vector3(.046,.025,.046),"c24830",Vector3(1.09,.65,0))
-	return _finish(key)
+	return _textured(key,"crumb")

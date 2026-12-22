@@ -3,16 +3,20 @@
 uniform sampler2DArray outdoor_maps : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D wood_map : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D metal_map : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2DArray normal_pages : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform bool has_normals=false;
 uniform int detail_level = 0;
 
 int finish_id(float channel) {
-	return (channel>.018 && channel<.43) ? int(round(channel*255./8.))-1 : -1;
+	// Keep windows, lamps and canal clear. 8-byte finish steps end at 128.
+	if (channel<.018 || (channel>.52 && channel<.54) || (channel>.85 && channel<.91)) return -2;
+	return channel<.514 ? int(round(channel*255./8.))-1 : -1;
 }
 
 void street_finish(int kind, vec3 p, vec3 eye, inout vec3 pigment, inout vec3 n) {
 	vec3 dx=dFdx(p), dy=dFdy(p);
 	float reach=1.-smoothstep(10.,30.,length(eye));
-	if (detail_level==0 || reach<.001 || kind>=10) return;
+	if (detail_level==0 || reach<.001 || kind==-2 || (kind>=10 && kind<=12)) return;
 	// Stable dominant-axis projection for the vertical sides of kerbs, rock,
 	// planters, walls and fences. Normals use the same two axes as the grain.
 	vec3 a=abs(n);
@@ -22,11 +26,24 @@ void street_finish(int kind, vec3 p, vec3 eye, inout vec3 pigment, inout vec3 n)
 	bool fibre=kind==4 || kind==9;
 	vec2 freq=fibre ? vec2(1.34,1.75) : vec2(kind==3 ? .666667 : .5);
 	if(kind<0 || kind==5) freq*=1.7;
+	// The original four ground fields remain at 1024. Dedicated 384 px
+	// swatches use a shorter repeat so even rock is above 512 texels/m.
+	bool swatch=has_normals && (kind<0 || (kind>=5 && kind<=8) || kind>=13);
+	if(swatch) freq=kind==8?vec2(1.34,1.66):kind==15?vec2(3.78):vec2(1.6);
 	vec2 uv=vec2(dot(u,p),dot(v,p))*freq;
 	vec2 du=vec2(dot(u,dx),dot(v,dx))*freq, dv=vec2(dot(u,dy),dot(v,dy))*freq;
 	float layer=kind==0 ? 0. : kind==2 ? 2. : kind==3 || kind==7 ? 3. : 1.;
 	vec4 field;
-	if (fibre) {
+	if (swatch) {
+		float page=kind<0 ? 7. : kind>=13 ? float(kind-9) : float(kind-5);
+		field=textureGrad(normal_pages,vec3(uv,page),du,dv);
+		field.a=.79;
+		if(detail_level>=3 && top && length(eye)<8. && (kind==6 || kind==7 || kind==8)){
+			vec2 shift=vec2(dot(u,eye),dot(v,eye))/max(.36,abs(dot(n,eye)));
+			uv+=clamp(shift,vec2(-2.5),vec2(2.5))*(field.b-.55)*.012*(1.-smoothstep(4.,8.,length(eye)));
+			field.rgb=textureGrad(normal_pages,vec3(uv,page),du,dv).rgb;
+		}
+	} else if (fibre) {
 		field=kind==4 ? textureGrad(wood_map,uv,du,dv) : textureGrad(metal_map,uv,du,dv);
 		field.a=kind==4 ? .72 : .45;
 	} else {
@@ -37,8 +54,8 @@ void street_finish(int kind, vec3 p, vec3 eye, inout vec3 pigment, inout vec3 n)
 			field=textureGrad(outdoor_maps,vec3(uv,layer),du,dv);
 		}
 	}
-	float mid=kind==0 ? .42 : kind==2 ? .52 : kind==3 || kind==7 ? .45 : .5;
-	float weight=kind<0 ? .24 : kind==5 ? .36 : kind==7 ? .38 : kind==4 ? .76 : kind==9 ? .25 : 1.;
+	float mid=swatch ? .55 : kind==0 ? .42 : kind==2 ? .52 : kind==3 || kind==7 ? .45 : .5;
+	float weight=kind>=13 ? .56 : kind<0 ? .24 : kind==5 ? .36 : kind==7 ? .38 : kind==4 ? .76 : kind==9 ? .25 : 1.;
 	float tint=field.b-mid;
 	if (kind==0) {
 		// Long waves interrupt the repeated short blades. Fescue tips are
@@ -48,7 +65,7 @@ void street_finish(int kind, vec3 p, vec3 eye, inout vec3 pigment, inout vec3 n)
 	}
 	pigment*=1.+reach*weight*(tint*.96+(.79-field.a)*.085);
 	if (detail_level>=2) {
-		vec2 slope=field.rg*2.-1.;
+		vec2 slope=swatch || fibre ? (field.rg*255.-128.)/127. : field.rg*2.-1.;
 		vec3 perturb=u*slope.x+v*slope.y;
 		n=normalize(n+reach*weight*.75*(perturb-n*dot(n,perturb)));
 	}

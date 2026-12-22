@@ -11,6 +11,8 @@ const CHUNK_BLOCKS:=4
 var roads:=Roads.new()
 var ground:Array[Image]=[]
 var read_ground:=false
+const Normals=Surfaces.Normals
+var normals:Dictionary={}
 var blocks:={}
 var stock:Dictionary
 var model:Dictionary
@@ -80,12 +82,16 @@ static func partition(data:Dictionary,places:Array) -> Dictionary:
 
 func launch(data:Dictionary) -> void:
 	read_ground=not Surfaces.current() and int(Engine.get_meta("rro_video",{}).get("surfaces",2))>0
+	if int(Engine.get_meta("rro_video",{}).get("surfaces",2))>=2:
+		for group in [Normals.YARD,Normals.TRIM]:
+			if not Normals.current(group):normals[group]=[]
 	queued=Time.get_ticks_usec()
 	task=WorkerThreadPool.add_task(prepare.bind(data),false,"District, road mask and vehicle")
 
 func prepare(data:Dictionary) -> void:
 	started=Time.get_ticks_usec()
 	if read_ground:ground=Surfaces.read_pages()
+	for group:int in normals:normals[group]=Normals.read_pages(group)
 	roads.prepare(data.regionId,Vector2(data.width,data.depth),data.places,data)
 	roads._build()
 	blocks=partition(data,data.places)
@@ -98,6 +104,14 @@ func prepare(data:Dictionary) -> void:
 			parsed.parse()
 			if parsed.state:finish=preload("res://scripts/car_paint.gd").imported(parsed.state,model.index)
 	finished=Time.get_ticks_usec()
+
+# The caller holds the result until the new material has its own reference.
+func take_normals(group:int) -> Texture2DArray:
+	if not normals.has(group):return null
+	var images:Array[Image]=normals[group]
+	normals.erase(group)
+	if not images or int(Engine.get_meta("rro_video",{}).get("surfaces",2))<2:return null
+	return Normals.acquire(group,images)
 
 func join() -> void:
 	if task<0:return

@@ -172,7 +172,7 @@ func _jar() -> ArrayMesh:
 		_block(Vector3(-.014,-.041+.025*i,.079+.002*i),Vector3(.037 if i%2==0 else .021,.005,.006),GLINT)
 	_disc(Vector3(0,.092,0),.096,.015,NAVY)
 	_disc(Vector3(0,.101,0),.045,.009,BRASS)
-	return _finish("jar")
+	return _textured("jar","glazed")
 
 func _bottle(i:int) -> ArrayMesh:
 	var key:="bottle%d"%i
@@ -189,7 +189,7 @@ func _bottle(i:int) -> ArrayMesh:
 	_disc(Vector3(0,.051,0),.044,.007,BRASS)
 	_part("button",Vector3(0,.096,.042),Vector3(.02,.003,.021),BOTTLES[i],Vector3(PI/2.,0,0))
 	_block(Vector3(.029,.091,.032),Vector3(.004,.152,.003),GLINT)
-	return _finish(key)
+	return _textured(key,"glazed")
 
 func _piece(parent:Node3D,key:String,at:Vector3,mesh:ArrayMesh) -> MeshInstance3D:
 	var part:=MeshInstance3D.new()
@@ -242,7 +242,7 @@ func _pass_ticket(cup:Node3D,drink:Dictionary) -> void:
 			_block(Vector3(0,.0014,-.025),Vector3(.093,.0005,.006),ENAMEL)
 			for i in 13:
 				_block(Vector3(-.042+i*.007,.0014,.023),Vector3(.002 if i%3 else .004,.0005,.011),DARK)
-			meshes.pass_slip=_finish("pass_slip")
+			meshes.pass_slip=_textured("pass_slip","paper")
 		var paper:=_piece(cup,"PassSlip",Vector3(-.067,.003,-.017),meshes.pass_slip)
 		paper.rotation.y=.18
 		label=Label3D.new()

@@ -34,7 +34,7 @@ func _initialize() -> void:
 					ok=false
 				continue
 			if row[3]:
-				for kind in ["timber","steel","woven","glazed"]:
+				for kind in ["timber","steel","woven","glazed","honed","resin"]:
 					if not material.get_shader_parameter(kind):
 						print("Missing ",kind," on ",row[4],"/",row[2].resource_name)
 						ok=false
@@ -46,10 +46,13 @@ func _initialize() -> void:
 				continue
 			if quality>1 and not material.get_shader_parameter("height_tex"):ok=false
 			if material.shader.code.contains("#define USE_PARALLAX")!=(quality==3):ok=false
-		if quality>=2 and library.relief._maps.size()!=18:ok=false
+		if quality>0:
+			var expected:=["timber","steel","woven","glazed","plaster","clay","rock","honed","resin","rubber"]
+			if quality>=2:expected.append_array(Library.Relief.FLOOR.keys())
+			if not library.relief._maps.has_all(expected) or library.relief._maps.size()!=expected.size():ok=false
 		if quality==0 and not library.relief._maps.is_empty():ok=false
 		print("Level ",quality," maps ",library.relief._maps.size()," status ",ok)
 	for model in models:model.free()
-	if ok:print("Passed 42 floor and wall variants, ",furniture," furniture variants, 18 maps, live switching and restoration")
+	if ok:print("Passed 42 floor and wall variants, ",furniture," furniture variants, 22 maps, live switching and restoration")
 	else:push_error("Surface material coverage failed")
 	quit(0 if ok else 1)

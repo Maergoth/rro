@@ -2,12 +2,17 @@ extends Node3D
 ## Shared cel surfaces, face pigment lookup and silhouette pass.
 # Compiling the same programs for every portrait, vehicle and room can
 # stall the render thread. Keep material parameters local to each view.
+const Normals=preload("normal_pages.gd")
 static var fill_programs:Dictionary={}
 static var edge_program:Shader
 static var coach_program:Shader
-static var coach_finishes:Dictionary={}
+const Coach=preload("coach_finish.gd")
 static var supply_recipes:Dictionary={}
 static var material_maps:Dictionary={}
+# Keep this small set across car swaps within one showroom or street.
+# Releasing the renderer releases the cache even when a menu is closed.
+var trim_pages:Texture2DArray
+var coat_page:Texture2D
 var fills:Shader
 var strokes := ShaderMaterial.new()
 var contours: Array = []
@@ -18,6 +23,7 @@ func refresh_ink() -> void:
 	var cel := Vector2(video.get("cel",1),video.get("rim",0))
 	var characters:=float(video.get("characters",2))
 	var surfaces:=float(video.get("surfaces",2))
+	if surfaces<2:trim_pages=null
 	if not Engine.has_meta("rro_cel_initialized"):
 		RenderingServer.global_shader_parameter_add("rro_cel",RenderingServer.GLOBAL_VAR_TYPE_VEC2,cel)
 		RenderingServer.global_shader_parameter_add("rro_characters",RenderingServer.GLOBAL_VAR_TYPE_FLOAT,characters)
@@ -63,7 +69,7 @@ static func _finish(name:String,uniform_shirt:bool) -> float:
 	if name=="denim" or name.begins_with("cut_indigo_") or name.begins_with("cut_jeans_"):return .14
 	if name.begins_with("cut_"):return .075
 	if uniform_shirt and name.ends_with("_base"):return .08
-	if name in ["waffle","lace","fray"]:return .093
+	if name in ["waffle","lace","fray","laceup","edge"]:return .093
 	if name in ["gold","tray","rim","duct"] or name.ends_with("_metal"):return -4.
 	if name in ["leather","rubber","sole","shoe","grip","mucky","vent","faded"] or name.ends_with("_base"):return -5.
 	if name in ["glaze","ruby","mint","clover","cupband"] or name.ends_with("_enamel") or name.ends_with("_stone"):return -6.
@@ -106,12 +112,29 @@ static func stock_finish(path:String) -> String:
 	if code<"O011" or code>"O252":return ""
 	if supply_recipes.is_empty():
 		var catalog:Dictionary=JSON.parse_string(FileAccess.get_file_as_string("res://operations/index.json"))
-		for item in catalog.items:supply_recipes[item.code]=item.recipe
+		# Some items share the same shape recipe but have a different finish.
+		for item in catalog.items:
+			match item.id:
+				"rubber-gloves","window-squeegee":supply_recipes[item.code]="rubber"
+				"menu-folder","check-presenter":supply_recipes[item.code]="leather"
+				"ticket-printer","rinse-aid","degreaser","dish-soap","hand-soap-pump":supply_recipes[item.code]="resin"
+				"mailbox","cash-drawer","pickup-shelf","towel-dispenser":supply_recipes[item.code]="steel"
+				"vanity-basin","tea-caddy":supply_recipes[item.code]="glazed"
+				_:supply_recipes[item.code]=item.recipe
 	match supply_recipes.get(code,""):
-		"cloth","sack","bag","hotbag","banner","parasol","awning","sofa","glove","hamper","stack","sponge","pad","duster":return "woven"
+		"rubber":return "rubber"
+		"leather":return "leather"
+		"stripe","access":return "rock"
+		"cloth","sack","mop","flatmop","brush","broom","bag","hotbag","banner","parasol","awning","sofa","glove","hamper","stack","sponge","pad","duster":return "woven"
 		"pallet","crate","bench","board","boardflat","pin","highchair","booster","drawer","frame","tree","stand","shelf","caddy":return "timber"
-		"bowl","wc","plate","cup","jug","mug","glass","pitcher","jar","stem","bottle","vase","dispenser","soap","candle","mirror":return "glazed"
-		"curb","ramp","bagbin","carton","case","box","wrap","greens","fish","meat","eggs","bread","cake","dish","salad","menu","paper","roll","ticket","binder","calendar","card","clipboard":return "plaster"
+		"bowl","wc","plate","cup","jug","mug","glass","pitcher","jar","stem","bottle","vase","dispenser","soap","candle","mirror","pair","glazed":return "glazed"
+		"curb","ramp":return "rock"
+		"box","carton","menu","paper","roll","ticket","binder","calendar","card","clipboard","wrap":return "paper"
+		"fish":return "scales"
+		"greens","salad":return "leaf"
+		"meat","eggs":return "rind"
+		"bread","cake","dish":return "crumb"
+		"resin","cooler","timer","printer","alarm","kiosk","stamp","changer","thermo","vacuum","canister","scrubber","panbrush","case","bagbin","bucket","bucketplain","spray","tub","bin","wheelbin","pager","warning","scanner","phone","computer","radio","router","speaker","kit":return "resin"
 	return "steel"
 
 static func surface_map(finish:String) -> Texture2D:
@@ -143,7 +166,7 @@ func load_art(path: String, idx: int, parsed:ArtImport=null, only_variant:int=-1
 				var trim:String=part.get_parent().name
 				if not coaches.has(trim):
 					var code:=path.get_file().get_basename().trim_prefix("supply-").get_slice("-",0)
-					coaches[trim]=coach_paint(coach_finish(code,trim))
+					coaches[trim]=coach_paint(Coach.for_car(code+"-"+trim))
 					contours.append(coaches[trim])
 				part.set_surface_override_material(i,coaches[trim])
 				continue
@@ -152,7 +175,8 @@ func load_art(path: String, idx: int, parsed:ArtImport=null, only_variant:int=-1
 			paint.set_shader_parameter("supply",stock)
 			if detail:
 				paint.set_shader_parameter("detail_map",detail)
-				var strength:float={"steel":.18,"woven":.37,"timber":.46,"plaster":.28,"glazed":.13,"coat":.17}[finish]
+				var strength:float={"steel":.18,"woven":.37,"timber":.46,"rock":.28,"glazed":.13,"coat":.17,
+					"paper":.21,"leather":.34,"rubber":.32,"scales":.25,"leaf":.30,"rind":.28,"crumb":.42,"resin":.19}[finish]
 				paint.set_shader_parameter("grain_strength",strength)
 			if base.resource_name.begins_with("portrait_"):
 				paint.set_shader_parameter("portrait",true)
@@ -162,50 +186,58 @@ func load_art(path: String, idx: int, parsed:ArtImport=null, only_variant:int=-1
 				paint.set_shader_parameter("actor_paint",true)
 				var type:=_finish(base.resource_name,path.contains("ed_shirt_"))
 				paint.set_shader_parameter("finish",type)
+				if type!=0. or base.resource_name.begins_with("portrait_"):Normals.bind(paint,Normals.ACTOR)
 				if type<=-4.:paint.set_shader_parameter("accessory_map",surface_map("accessory"))
 				elif type!=0. or base.resource_name.begins_with("portrait_"):
 					paint.set_shader_parameter("tailor_map",surface_map("tailoring"))
 			paint.set_shader_parameter("use_vertex",bool(part.mesh.surface_get_format(i) & Mesh.ARRAY_FORMAT_COLOR))
 			paint.set_shader_parameter("look",idx)
-			paint.set_shader_parameter("flat_pigment",base.resource_name in ["stripe","towel","cheek","stroke","crease","fold","iris","eye","glint","nose","lock","shine","ear","liplight","gold","lips","pleat"])
+			paint.set_shader_parameter("flat_pigment",base.resource_name in ["stripe","cheek","stroke","crease","fold","iris","eye","glint","nose","lock","shine","ear","liplight","lips","pleat"])
 			contours.append(paint)
 			part.set_surface_override_material(i,paint)
 	return model
 
-# The catalog price travels with the trim. Financing, discounts and wear
-# never change the finish seen by another driver. Cache only the scalar.
-static func coach_finish(code:String,trim:String) -> float:
-	if coach_finishes.is_empty():
-		var catalog:="res://runtime3d/data/vehicles.bin"
-		if not FileAccess.file_exists(catalog):catalog="res://operations/index.json"
-		var stock:Dictionary=JSON.parse_string(FileAccess.get_file_as_string(catalog))
-		for item in stock.items:
-			if item.get("bay","") not in ["fleet","display","personal"]:continue
-			for i in item.variants.size():
-				var cents:=float(item.variants[i].priceCents)
-				# Satin at entry prices, half gloss at $5,000, gradually
-				# approaching a polished finish on the most expensive trims.
-				coach_finishes[item.code+"-V"+str(i)]=cents/(cents+500000.)
-	return coach_finishes.get(code+"-"+trim,.5)
-
 # Glass, bodywork, brightwork and optics share an opaque surface. A smooth
 # environment ramp in world space avoids a probe or capture per vehicle.
-static func coach_paint(gloss:float) -> ShaderMaterial:
+func coach_paint(profile:Dictionary) -> ShaderMaterial:
 	if not coach_program:
 		coach_program=Shader.new()
 		coach_program.code="""
 shader_type spatial;
 render_mode unshaded, cull_disabled;
+"""+Normals.FRAME+"""
 uniform vec3 outdoor_tint : source_color = vec3(1.);
 uniform float braking=0.;
-uniform float clear_coat=.5;
+uniform float clear_coat=.06;
+uniform bool rainbow=false;
 global uniform float rro_stock_detail;
 uniform sampler2D coat_map : filter_linear_mipmap_anisotropic,repeat_enable;
 varying vec3 shell;
 void vertex(){shell=VERTEX;}
 void fragment(){
 	int finish=int(round(COLOR.a*255.));
-	vec3 n=normalize(mat3(INV_VIEW_MATRIX)*NORMAL);
+	vec3 panel=normalize(NORMAL);
+	float distance_m=length(VERTEX);
+	float pigment=0.;
+	vec2 lacquer=vec2(shell.x+.52*shell.z,shell.y+.78*shell.z)*2.2;
+	vec3 vx=dFdx(VERTEX),vy=dFdy(VERTEX);
+	vec2 dx=dFdx(lacquer),dy=dFdy(lacquer);
+	if((finish==1 || finish==3 || finish==6) && rro_stock_detail>.5 && distance_m<7.){
+		float fade=1.-smoothstep(2.,7.,distance_m);
+		vec3 page=textureGrad(coat_map,lacquer,dx,dy).rgb;
+		if(has_normals){
+			// Preserve the long polished highlight. Satin paint has a
+			// slightly stronger orange peel than the premium clear coat.
+			float strength=mix(.071,.018,clear_coat);
+			if(finish!=1){
+				page=textureGrad(normal_pages,vec3(lacquer,finish==6?1.:0.),dx,dy).rgb;
+				strength=finish==6?.46:.075;
+			}
+			panel=mapped_normal(panel,vx,vy,dx,dy,page.rg,fade*strength);
+		}
+		pigment=(page.b-.55)*(finish==6?.29:.13)*fade;
+	}
+	vec3 n=normalize(mat3(INV_VIEW_MATRIX)*panel);
 	vec3 eye=mat3(INV_VIEW_MATRIX)*VIEW;
 	vec3 ray=reflect(-eye,n);
 	float key=dot(n,normalize(vec3(-.41,.82,.47)));
@@ -222,8 +254,21 @@ void fragment(){
 	vec3 env=mix(vec3(.032,.025,.029),mix(vec3(.52,.72,.84),vec3(.074,.22,.46),max(ray.y,0.)),up);
 	env+=strip*vec3(.5,.5,.45)+sun*vec3(1.2,1.,.69);
 	if(finish==1){
-		base*=.86+.14*up;
-		base+=env*(mix(.012,.085,gloss)+mix(.10,.43,gloss)*rim)+sun*mix(.05,.34,gloss);
+		// Matte retains only the diffuse lighting and grain above. Both
+		// sky and sun fall to zero together, including grazing angles.
+		if(gloss>0.){
+			float face=clamp(dot(eye,n),0.,1.);
+			if(rainbow){
+				// A thin film shifts with incidence, never with time or
+				// world position. Preserve the paint beneath the sheen.
+				vec3 film=.5+.5*cos(6.283185*(vec3(.04,.707,.373)+1.15*face));
+				base*=mix(vec3(1.),.56+.87*film,.47);
+				env=mix(env,env*(.23+1.54*film),.83);
+				base+=film*(.035+.105*(1.-face))*(.48+.52*lit);
+			}
+			base*=1.-.14*gloss*(1.-up);
+			base+=gloss*(env*(.09+.45*rim)+sun*.36);
+		}
 	} else if(finish==2){
 		base=COLOR.rgb*(.54+.76*lit)+env*(.074+.42*rim)+strip*.027;
 	} else if(finish==3){
@@ -231,13 +276,7 @@ void fragment(){
 	} else if(finish==6){
 		base=COLOR.rgb*(.46+.45*lit+.23*rim);
 	}
-	// Keep the reflection continuous. Pigment sits beneath the clear coat.
-	if((finish==1 || finish==3 || finish==6) && rro_stock_detail>.5 && length(VERTEX)<7.){
-		vec2 lacquer=vec2(shell.x+.52*shell.z,shell.y+.78*shell.z)*2.2;
-		float pigment=texture(coat_map,lacquer).b-.55;
-		base*=1.+pigment*(finish==6?.29:.13)*(1.-smoothstep(2.,7.,length(VERTEX)));
-	}
-	base*=outdoor_tint;
+	base*=(1.+pigment)*outdoor_tint;
 	if(finish==4)base=COLOR.rgb*(.83+.27*lit);
 	if(finish==5)base=COLOR.rgb*(.46+.83*braking)+vec3(.12,.034,.012)*braking;
 	if(OUTPUT_IS_SRGB)base=mix(12.92*base,1.055*pow(max(base,vec3(0.)),vec3(1./2.4))-.055,step(vec3(.0031308),base));
@@ -246,8 +285,12 @@ void fragment(){
 """
 	var paint:=ShaderMaterial.new()
 	paint.shader=coach_program
-	paint.set_shader_parameter("clear_coat",gloss)
-	paint.set_shader_parameter("coat_map",surface_map("coat"))
+	if not coat_page:coat_page=surface_map("coat")
+	paint.set_shader_parameter("clear_coat",profile.gloss)
+	paint.set_shader_parameter("rainbow",profile.rainbow)
+	paint.set_shader_parameter("coat_map",coat_page)
+	Normals.bind(paint,Normals.TRIM)
+	trim_pages=paint.get_shader_parameter("normal_pages")
 	return paint
 
 func shaders(room_lights:=false,residential:=false) -> void:
@@ -265,6 +308,7 @@ uniform bool outside=false;
 #else
 render_mode unshaded,cull_disabled;
 #endif
+"""+Normals.FRAME+"""
 global uniform vec2 rro_cel;
 global uniform float rro_characters;
 global uniform float rro_stock_detail;
@@ -299,8 +343,7 @@ vec4 ink(vec2 uv){
 	int pigment_id=int(round(textureLod(ink_map,uv,0.).r*255.0));
 	return texelFetch(ink_palette,ivec2(pigment_id,0),0);
 }
-// Filter details before they become subpixel. Keep the original cel
-// normals intact so fine patterns never split a shadow into tiny bands.
+// Filter details before they become subpixel.
 float thread(float phase){
 	return (1.-smoothstep(.18,.46,fwidth(phase)))*sin(phase*6.283185);
 }
@@ -355,13 +398,24 @@ void fragment(){
 	// OpenGL compatibility shades in display space. Approximate the
 	// linear renderer's pigment changes without doubling the contrast.
 	float pigment_scale=OUTPUT_IS_SRGB?.5:1.;
+	vec3 vx=dFdx(VERTEX),vy=dFdy(VERTEX);
+	vec2 tx=dFdx(UV),ty=dFdy(UV);
+	float fade=1.-smoothstep(1.35,5.,length(VERTEX));
+	// Use bind-pose UVs for both pigment and slope, including the combined
+	// guest mesh. The portrait ink and flat details stay perfectly smooth.
+	if(actor && has_normals && fade>0. && (fabric!=0. || face_ink)){
+		bool gear=fabric< -3.5;
+		float layer=gear?clamp(-fabric-4.,0.,2.):(skin?2.:fabric< -2.5?1.:0.);
+		vec2 pitch=gear?vec2(4.):skin?vec2(1.):vec2(1.88,2.45);
+		vec4 fields=textureGrad(normal_pages,vec3(UV*pitch,layer),tx*pitch,ty*pitch);
+		float weight=gear?(layer==1.?.39:.145):skin?.052:fabric>0.?1.85*fabric:.16;
+		NORMAL=mapped_normal(normalize(NORMAL),vx,vy,tx*pitch,ty*pitch,gear?fields.ba:fields.rg,weight*fade*(1.-flat_color));
+	}
 	if(actor && rro_characters>1.5 && fabric< -3.5){
 		vec3 detail=texture(accessory_map,UV*4.).rgb-.5;
 		float fleck=fabric< -5.5?detail.b*.15:(fabric< -4.5?detail.g*.23:detail.r*.17);
 		rgb*=1.+pigment_scale*fleck;
 	} else if(actor && rro_characters>1.5 && (fabric!=0. || face_ink)){
-		// Pattern the pigment in rest coordinates. Perturbing the normal
-		// instead would break up the large shapes when the camera moves.
 		// Garment UVs are in metres, skin uses a 185.6 mm swatch.
 		// The merged guest cut and the separate wardrobe use this same pass.
 		vec2 cloth_uv=skin?UV:UV*vec2(1.88,2.45);
@@ -418,14 +472,13 @@ void fragment(){
 		}
 	}
 	if(supply){
-		vec3 n=normalize(cross(dFdx(VERTEX),dFdy(VERTEX)));
+		vec3 n=normalize(cross(vx,vy));
 		if(n.z<0.) n=-n;
 		float a=dot(n,normalize(vec3(-.55,.8,.25)));
 		float tone=smoothstep(-.22,-.16,a)*.165+smoothstep(.29,.35,a)*.20+smoothstep(.64,.68,a)*.10;
 		base=rgb*(vec3(.648,.655,.706)+vec3(tone,tone*.98,tone*.88));
-		// Use local coordinates, so wood, fabric and enamel stay put on
-		// hinged parts and turntables. Apply fine relief after cel lighting
-		// to preserve the silhouette and the broad planes of the shadow.
+		// Keep the cel boundaries broad. Fine normals affect the light
+		// within each band and the actual room light response.
 		if(grain_strength>0. && rro_stock_detail>.5){
 			vec3 dx=dFdx(stock_pos), dy=dFdy(stock_pos);
 			vec3 face=abs(cross(dx,dy));
@@ -437,8 +490,13 @@ void fragment(){
 			vec2 dv=vec2(dot(u,dy),dot(v,dy))*1.6;
 			vec3 map=textureGrad(detail_map,uv,du,dv).rgb;
 			float fleck=map.b-.55;
-			if(rro_stock_detail>1.5)fleck+=dot(map.rg-.502,vec2(.33,-.52));
-			base*=1.+fleck*grain_strength*pigment_scale*(1.-smoothstep(4.,13.,length(VERTEX)));
+			float strength=grain_strength*(1.-smoothstep(4.,13.,length(VERTEX)));
+			if(rro_stock_detail>1.5){
+				// Many stock solids have only positions and pigment.
+				NORMAL=mapped_normal(n,vx,vy,du,dv,map.rg,strength);
+				base*=1.+pigment_scale*.64*dot(NORMAL-n,normalize(vec3(-.55,.8,.25)));
+			}
+			base*=1.+fleck*strength*pigment_scale;
 		}
 	}
 	// Actors keep the silhouette pass but never get a moving surface rim.

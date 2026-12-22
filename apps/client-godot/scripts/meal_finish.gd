@@ -1,6 +1,6 @@
 extends RefCounted
-## Food, drinks and crockery share one material and one linear, mipmapped
-## pore map. Only the guest's bite state and aging buckets need overrides.
+## Plates, food and drinks share a material. Pores, droplets, liquid and
+## glazed dishes use separate slopes. Only bites and aging need overrides.
 const Look=preload("res://runtime3d/look_render.gd")
 const SERVED=preload("res://scripts/held_food.gdshader")
 enum {BASE,CHILLED,LIQUID,FOAM,GARNISH}
@@ -20,6 +20,8 @@ static func served() -> ShaderMaterial:
 static func apply(paint:ShaderMaterial,level:int) -> void:
 	var page:=Look.surface_map("meal") if level>0 else null
 	paint.set_shader_parameter("meal_map",page)
+	paint.set_shader_parameter("wet_map",Look.surface_map("beads") if level>=2 else null)
+	paint.set_shader_parameter("dish_map",Look.surface_map("glazed") if level>=2 else null)
 	paint.set_shader_parameter("meal_quality",level if page else 0)
 
 static func bind(paint:ShaderMaterial) -> void:

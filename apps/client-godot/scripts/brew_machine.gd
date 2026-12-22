@@ -75,7 +75,8 @@ var tea:=false
 func _piece(key:String,p:Vector3) -> MeshInstance3D:
 	var piece:=MeshInstance3D.new()
 	piece.name=key
-	piece.mesh=_finish(key)
+	var page:String={"Cup":"glazed","Infuser":"paper","Tamper":"steel","Portafilter":"steel","Pump":"steel"}.get(key,"")
+	piece.mesh=_textured(key,page)
 	piece.position=p
 	piece.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	body.add_child(piece)

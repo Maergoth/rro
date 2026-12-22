@@ -60,6 +60,10 @@ func _init(model:String,dollars:int,base:int,exterior:Color) -> void:
 	chrome=Color("d1b98d98") if (wood and luxury) or grade==5 else Color("b7c9d996") if luxury or family in ["scuttle","wing","timber"] else Color("7e8d9a9e")
 	stitch=accent.lerp(Color.WHITE,.48) if piping else leather.lightened(.27)
 	rim=trim if family in ["scuttle","timber"] else Color("e6d8be") if family=="wing" else Color("19212b")
+	# Alpha is the cabin material tag. Reserve opaque for molded resin.
+	leather.a=.94
+	stitch.a=.84
+	if rim.a>.98:rim.a=.94
 	screen_scale=clampf(.80+.073*log(maxf(1.,price/480.))+.017*grade,.8,1.14)
 	if family=="glass":screen_scale=maxf(1.14,screen_scale)
 	if family in ["wing","scuttle"]:screen_scale=minf(.93,screen_scale)

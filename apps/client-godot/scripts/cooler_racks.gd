@@ -39,7 +39,7 @@ func _rack(aisle:Node3D,center:Vector3,yaw:float,bays:int,produce:bool) -> void:
 				_box(Vector3((i+.5)*.5-width*.5,y+.002,.189),Vector3(.096,.033,.008),"ffdd98")
 		_box(Vector3(0,1.993,0),Vector3(width+.036,.079,.35),FRAME)
 		_box(Vector3(0,1.997,.177),Vector3(width,.054,.01),strip)
-		_finish(key)
+		_textured(key,"steel")
 	rack.mesh=meshes[key]
 	for level in LEVELS:
 		for i in bays:
@@ -75,7 +75,7 @@ func _case(kind:String) -> ArrayMesh:
 	_box(Vector3(0,.11,.154),Vector3(.145,.085,.008),"fff8e6")
 	_box(Vector3(-.045,.11,.159),Vector3(.035,.066,.004),"7eb940" if open else "1878a7")
 	for i in 3:_box(Vector3(.023,.129-i*.018,.159),Vector3(.074 if i!=2 else .041,.006,.004),DARK)
-	return _finish(kind)
+	return _textured(kind,"resin")
 
 func build(parent:Node3D,w:float,d:float) -> void:
 	positions={"case":[],"whole":[],"produce":[],"greens":[]}

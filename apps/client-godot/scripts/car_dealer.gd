@@ -1,6 +1,7 @@
 extends RefCounted
 ## Street-local inventory and test drives. The player's parked scene stays
 ## where it is. Only a successful garage transaction ever changes its keys.
+const Coach=preload("res://runtime3d/coach_finish.gd")
 const Lot=preload("res://scripts/dealer_lot.gd")
 const Menu=preload("res://scripts/dealer_menu.gd")
 const Hitches=preload("res://scripts/frame_hitches.gd")
@@ -75,7 +76,7 @@ func load_stock() -> void:
 	stock.sort_custom(func(a,b):return a.variants[0].priceCents<b.variants[0].priceCents)
 	trims.resize(stock.size())
 	for model in stock:
-		for v in model.variants:catalog[v.key]={"name":model.name,"variant":v}
+		for v in model.variants:catalog[v.key]={"name":model.name,"variant":v,"finish":Coach.for_car(v.key).name}
 
 static func money(cents:int) -> String:
 	return Lot.UI.money(cents)

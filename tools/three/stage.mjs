@@ -11,17 +11,20 @@ const from = "artwork/3d", dest = "apps/client-godot/runtime3d";
 const catalog = JSON.parse(fs.readFileSync(path.join(from,"models/catalog.json"),"utf8"));
 const sha = file => createHash("sha256").update(fs.readFileSync(file)).digest("hex");
 fs.mkdirSync(path.join(dest,"data"), {recursive:true});
-for(const f of ["library.gd","work.gd","motion.gd","surface_relief.gd","furniture_finish.gd","brushed_steel.gd","world_finish.gd"]){
+for(const f of ["library.gd","work.gd","motion.gd","surface_relief.gd","furniture_finish.gd","brushed_steel.gd","world_finish.gd","normal_pages.gd","coach_finish.gd"]){
   const target=path.join(dest,f);
   const script=fs.readFileSync(path.join(from,f),"utf8").replaceAll("res://models/","res://runtime3d/data/");
   if(!fs.existsSync(target)||script!==fs.readFileSync(target,"utf8")) fs.writeFileSync(target,script);
 }
 // The prebaked RGB normal/height textures are data, not sRGB art imports.
 const {surfaces}=JSON.parse(fs.readFileSync("packages/game-data/core/construction.json","utf8"));
-for(const name of [...surfaces.map(s=>s.id),"oak-plank-color","walnut-plank-color","slate-tile-color","timber","clay","plaster","glazed","steel","woven","coat","tailoring","accessory","meal"]){
+const normals=["leather","rubber","resin","paper","cork","honed","rock","sand","brick","bark","leaf","rind","crumb","scales",
+  "threads","locks","pores","beads",...["plank","chevron","parquet","checker","star","scallop","penny","marble",
+    "glaze","weave","brick","flutes","bead","trellis","slab"].map(id=>"joint-"+id)];
+for(const name of [...normals,...surfaces.map(s=>s.id),"oak-plank-color","walnut-plank-color","slate-tile-color","timber","clay","plaster","glazed","steel","woven","coat","tailoring","accessory","meal"]){
   const f="relief-"+name+".bin";
   const source=path.join(from,"models",f), target=path.join(dest,"data",f);
-  assert(fs.existsSync(source),"Rebake missing "+f+" with node tools/art/relief.mjs");
+  assert(fs.existsSync(source),"Rebake missing "+f+" with node tools/art/"+(normals.includes(name)?"material-normals":"relief")+".mjs");
   if(!fs.existsSync(target)||sha(target)!==sha(source))fs.copyFileSync(source,target);
 }
 // Outdoor pages are raw linear RGBA8 with all eleven mip levels.

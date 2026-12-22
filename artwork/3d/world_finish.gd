@@ -4,6 +4,12 @@ extends RefCounted
 
 # Repeats per metre, height tint, normal strength, roughness, metalness.
 const PROFILES:={
+	"leather":[Vector2(2.9,2.9),.32,.36,.8,0.],
+	"paper":[Vector2(2.65,2.65),.21,.17,.92,0.],
+	"rubber":[Vector2(2.4,2.4),.27,.34,.88,0.],
+	"cork":[Vector2(2.2,2.2),.44,.36,.93,0.],
+	"rind":[Vector2(2.6,2.6),.28,.26,.78,0.],
+	"rock":[Vector2(1.6,1.6),.35,.45,.89,0.],
 	"timber":[Vector2(1.64,2.25),.5,.34,.78,0.],
 	"steel":[Vector2(2.4,3.9),.29,.19,.60,.23],
 	"woven":[Vector2(4.8,4.8),.57,.44,.91,0.],
@@ -21,15 +27,17 @@ static func profile(id:String,material:String) -> String:
 	if material=="Glaze":return "glazed"
 	if material in DYES:return "woven"
 	match id:
-		"manager-service-clipboard","server-cork-tray","chef-forged-knife","cook-fish-turner",\
-			"resource-produce","map-heritage","map-natural":return "timber"
-		"economy-nonslip-shoes","compression-service-shoes","owner-leather-ledger","dish-steam-gauntlets",\
-			"dish-deliming-pouch","chef-tasting-spoon-wallet","cook-bottle-holster","cook-chainmail-cut-glove",\
+		"manager-service-clipboard","chef-forged-knife","cook-fish-turner","map-heritage","map-natural":return "timber"
+		"server-cork-tray":return "cork"
+		"resource-produce":return "rind"
+		"economy-nonslip-shoes","dish-steam-gauntlets":return "rubber"
+		"owner-leather-ledger","chef-tasting-spoon-wallet","cook-bottle-holster":return "leather"
+		"compression-service-shoes","dish-deliming-pouch","cook-chainmail-cut-glove",\
 			"cook-pan-seasoning-wipe","host-bus-tub-harness","resource-labor","incident-cleanup":return "woven"
 		"manager-floor-plan-folio","manager-recovery-cards","owner-tasting-notebook","owner-networking-cards",\
 			"owner-market-scout-pass","server-waterproof-order-pad","host-reservation-book","host-guest-activity-pack",\
-			"service-ticket","service-check","inspection","map-license","shift-tips","street-fair-week":return "plaster"
-		"utility-drain","chef-diamond-sharpening-strip","map-sanitation-infrastructure":return "clay"
+			"service-ticket","service-check","inspection","map-license","shift-tips","street-fair-week":return "paper"
+		"utility-drain","chef-diamond-sharpening-strip","map-sanitation-infrastructure":return "rock"
 		"utility-ventilation","map-industrial":return "steel"
 	return "glazed"
 
@@ -39,7 +47,8 @@ static func prepare_cloth(state:GLTFState) -> void:
 	for part in state.meshes:
 		var mesh:ImporterMesh=part.mesh
 		for i in mesh.get_surface_count():
-			if mesh.get_surface_material(i).resource_name not in DYES:continue
+			var label:=mesh.get_surface_material(i).resource_name
+			if label not in DYES and label not in ["Alloy","Glaze"]:continue
 			var arrays:=mesh.get_surface_arrays(i)
 			if arrays[Mesh.ARRAY_TEX_UV]!=null:continue
 			var points:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
@@ -60,11 +69,11 @@ func refresh(pages) -> void:
 	_dyed=_dyed.filter(func(ref):return ref.get_ref()!=null)
 	for ref in _dyed:_bind(ref.get_ref(),pages)
 
-func material(pages,id:String,source:StandardMaterial3D) -> ShaderMaterial:
+func material(pages,id:String,source:StandardMaterial3D,skinned:=false) -> ShaderMaterial:
 	var label:=source.resource_name
 	var page:=profile(id,label)
 	var dyeable:=label in DYES
-	var key:=page+"/"+label
+	var key:=page+"/"+label+("/rig" if skinned else "")
 	if dyeable:key+="/"+source.albedo_color.to_html()
 	if _shared.has(key):return _shared[key]
 	if not _program:
@@ -78,6 +87,7 @@ func material(pages,id:String,source:StandardMaterial3D) -> ShaderMaterial:
 	paint.set_shader_parameter("pitch",style[0])
 	paint.set_shader_parameter("response",Vector4(style[1],style[2],style[3],style[4]))
 	paint.set_shader_parameter("dyeable",dyeable)
+	paint.set_shader_parameter("rest_uv",skinned or dyeable)
 	if dyeable:paint.set_shader_parameter("fabric_tint",source.albedo_color)
 	_bind(paint,pages)
 	_shared[key]=paint
@@ -99,6 +109,7 @@ uniform int detail_level;
 uniform vec2 pitch;
 uniform vec4 response;
 uniform bool dyeable;
+uniform bool rest_uv;
 uniform vec4 fabric_tint : source_color = vec4(1.0);
 varying vec3 point;
 varying vec3 axis;
@@ -117,11 +128,11 @@ void fragment(){
 		vec3 a=abs(axis);
 		bool top=a.y>max(a.x,a.z);
 		bool end=!top && a.z<a.x;
-		vec2 tex=(dyeable?UV:vec2(end?point.z:point.x,top?point.z:-point.y))*pitch;
+		vec2 tex=(rest_uv?UV:vec2(end?point.z:point.x,top?point.z:-point.y))*pitch;
 		// Differentiate the continuous coordinates before choosing a face.
 		vec3 x=dFdx(point),y=dFdy(point);
-		vec2 dx=(dyeable?dFdx(UV):vec2(end?x.z:x.x,top?x.z:-x.y))*pitch;
-		vec2 dy=(dyeable?dFdy(UV):vec2(end?y.z:y.x,top?y.z:-y.y))*pitch;
+		vec2 dx=(rest_uv?dFdx(UV):vec2(end?x.z:x.x,top?x.z:-x.y))*pitch;
+		vec2 dy=(rest_uv?dFdy(UV):vec2(end?y.z:y.x,top?y.z:-y.y))*pitch;
 		vec3 vx=dFdx(VERTEX),vy=dFdy(VERTEX);
 		if(fade>.001){
 			vec3 detail=textureGrad(detail_map,tex,dx,dy).rgb;
@@ -135,7 +146,7 @@ void fragment(){
 				vec3 u=h*dx.x+v*dy.x,w=h*dx.y+v*dy.y;
 				float norm=inversesqrt(max(1e-14,max(dot(u,u),dot(w,w))));
 				vec2 slope=(detail.rg-vec2(128./255.))*2.;
-				NORMAL=normalize(NORMAL+(u*slope.x+w*slope.y)*norm*response.y*fade);
+				NORMAL=normalize(NORMAL+(u*slope.x+w*slope.y)*sign(dot(vx,h))*norm*response.y*fade);
 			}
 		}
 	}

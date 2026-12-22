@@ -47,7 +47,15 @@ func _mesh(parent:Node3D,key:String,at:=Vector3.ZERO,yaw:=0.,flat:=false) -> Mes
 	node.position=at
 	node.rotation.y=yaw
 	if not meshes.has(key):
-		var made:=_finish(key)
+		var page:=""
+		if not flat:
+			if key in ["HostSign","Shelf","WalnutFrame","HouseClock","CofferedCeiling"]:page="timber"
+			elif key.begins_with("Setting-"):page="woven"
+			elif key=="OrderSlip":page="paper"
+			elif key=="Seasoning":page="glazed"
+			elif key in ["Extractor","Fountain","TicketRail","Sconce"] or key.begins_with("Pendant-"):page="steel"
+			elif key in ["LightSwitch","Slider"] or key.begins_with("ServicePOS"):page="resin"
+		var made:=_textured(key,page)
 		var mat:=made.surface_get_material(0) as StandardMaterial3D
 		mat.vertex_color_is_srgb=true
 		if flat:mat.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -228,7 +236,7 @@ func _table(model:Node3D,obj:Dictionary,library) -> void:
 		if not meshes.has("Setting-single"):
 			_start()
 			_setting(Vector3.ZERO,1.,false)
-			_finish("Setting-single")
+			_textured("Setting-single","woven")
 		_start()
 		match id:
 			"table-two":

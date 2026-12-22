@@ -269,6 +269,12 @@ func _tint_detail(node: MeshInstance3D, slot: int, shade: Color, flat: bool) -> 
 			mat.set_shader_parameter("portrait",false)
 			mat.set_shader_parameter("use_vertex",false)
 			mat.set_shader_parameter("finish",-3. if node==hair_piece else 0.)
+			if node==hair_piece:
+				const Normals=preload("normal_pages.gd")
+				Normals.bind(mat,Normals.ACTOR)
+			else:
+				mat.set_shader_parameter("normal_pages",null)
+				mat.set_shader_parameter("has_normals",false)
 		else:
 			mat.cull_mode=BaseMaterial3D.CULL_DISABLED
 		detail_materials.append(mat)

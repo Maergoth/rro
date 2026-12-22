@@ -83,6 +83,40 @@ test("one stable offer per model per delivery, with real rank bonuses, varied sp
   assert.deepEqual(discounted.offers,opening.offers.map(v=>({...v,priceCents:Math.round(v.priceCents*.93)})));
 });
 
+test("limited Altair paint editions stay separately collectible at quoted prices through stock turnover",t=>{
+  const {request,view,purchase,parked,at}=fixture(t);
+  const targets=new Map();
+  for(const model of ["vesper-wedge-supercar","zenith-track-special"]){
+    targets.set(model+"-20","Epic");
+    targets.set(model+"-21","Legendary");
+  }
+  const acquired=new Set();
+  let balance=cash;
+  for(let i=0;i<1460&&acquired.size<targets.size;i++){
+    const now=start+i*rotation;
+    for(const car of lineup(reg,now,0).offers){
+      if(!targets.has(car.sku)||acquired.has(car.sku))continue;
+      at(now);
+      assert.equal(car.rarity,targets.get(car.sku));
+      const result=request(purchase(car));
+      balance-=car.priceCents;
+      assert.equal(result.cash,balance);
+      assert.equal(result.items.find(v=>v.bay)?.sku,car.sku);
+      assert.equal(parked(car.sku).sku,car.sku);
+      acquired.add(car.sku);
+    }
+  }
+  assert.equal(acquired.size,targets.size);
+  at(view().refreshAt);
+  const saved=view();
+  assert.deepEqual(new Map(saved.items.map(v=>[v.sku,v.rarity])),targets);
+  for(const sku of targets.keys()){
+    const selected=request({action:"select",sku,pickupRegion});
+    assert.equal(selected.items.find(v=>v.bay)?.sku,sku);
+    assert.equal(selected.cash,balance);
+  }
+});
+
 test("stale revisions, changed prices, unlisted trims and invalid payment choices never debit the wallet",t=>{
   const {at,request,view,purchase}=fixture(t);
   const stock=view();

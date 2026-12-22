@@ -6,6 +6,7 @@ uniform int quality = 0;
 uniform sampler2D timber : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D steel : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D woven : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D honed : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D glazed : filter_linear_mipmap_anisotropic, repeat_enable;
 varying vec3 point;
 varying vec3 axis;
@@ -66,9 +67,9 @@ void fragment() {
 			contrast=.61;
 			strength=.51;
 		} else {
-			detail=textureGrad(glazed,uv,du,dv).rgb;
+			detail=kind==5 ? textureGrad(honed,uv,du,dv).rgb : textureGrad(glazed,uv,du,dv).rgb;
 			contrast=.19;
-			strength=.14;
+			strength=kind==5?.26:.14;
 			if (kind==5) {
 				float vein=1.-smoothstep(.0,.043,abs(detail.b-.49));
 				base*=1.-vec3(.11,.13,.14)*vein*fade;
@@ -79,7 +80,7 @@ void fragment() {
 		rough-=grain*.21;
 		if (quality>=2) {
 			vec2 slope=(detail.rg-vec2(128./255.))*2.;
-			vec3 bump=mat3(VIEW_MATRIX)*mat3(MODEL_MATRIX)*(u*slope.x+v*slope.y);
+			vec3 bump=mat3(VIEW_MATRIX)*(normalize(mat3(MODEL_MATRIX)*u)*slope.x+normalize(mat3(MODEL_MATRIX)*v)*slope.y);
 			NORMAL=normalize(NORMAL+(bump-NORMAL*dot(bump,NORMAL))*strength*fade);
 		}
 	}

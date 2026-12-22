@@ -55,7 +55,7 @@ func setup(view,day:float) -> void:
 	var cockpit=get_parent()
 	half=clampf(view.car_width*.43,.80,1.055)
 	center=-cockpit.position.x
-	body_paint=Color(preload("res://scripts/car_paint.gd").finish(view.exterior_model),.55)
+	body_paint=Color(preload("res://scripts/car_paint.gd").finish(view.exterior_model),.46)
 	wheel=cockpit.controls
 	var recipe:String=view.vehicle_recipe
 	roadster=recipe=="speedster"
@@ -68,6 +68,11 @@ func setup(view,day:float) -> void:
 	thread=design.stitch
 	accent=design.accent
 	material.shader=Trim.MATERIAL
+	var paint:=preload("res://runtime3d/coach_finish.gd").for_car(view.vehicle_sku)
+	material.set_shader_parameter("clear_coat",paint.gloss)
+	material.set_shader_parameter("rainbow",paint.rainbow)
+	const Normals=preload("res://runtime3d/normal_pages.gd")
+	Normals.bind(material,Normals.TRIM)
 	material.set_shader_parameter("day",day)
 	lights=day<.72
 

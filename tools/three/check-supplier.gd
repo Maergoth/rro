@@ -14,15 +14,21 @@ func _initialize() -> void:
 func check_finish(renderer:Render,code:String,index:int,obj:Node3D,v:Dictionary) -> void:
 	var paint:ShaderMaterial=obj.get_child(0).get_active_material(0)
 	var gloss:float=paint.get_shader_parameter("clear_coat")
-	var cents:=float(v.priceCents)
-	check(gloss>0. and gloss<1. and is_equal_approx(gloss,cents/(cents+500000.)),v.key+" list price finish")
+	var premium:=code in ["O253","O257"]
+	var rainbow:bool=paint.get_shader_parameter("rainbow")
+	check(rainbow==(premium and index==5),v.key+" exclusive iridescence")
+	if premium and index==4:check(gloss==0. and not rainbow,v.key+" matte has no coat")
+	elif premium:check(gloss>=.8 and gloss<=1.,v.key+" polished Altair")
+	elif code>="O260":check(gloss>0. and gloss<.1,v.key+" entry paint stays satin at all rarities")
+	else:check(gloss>0. and gloss<=.66,v.key+" restrained lacquer")
+	check(paint.get_shader_parameter("has_normals"),v.key+" mapped paint and tyres")
 	for part in obj.get_children():
 		check(part.get_active_material(0)==paint,v.key+" shared body and wheel material")
 	var street:=VehicleArt.instance(renderer,code,index)
 	check(street.get_child_count()==1 and renderer.contours.size()==1,v.key+" only the selected vehicle")
 	var road_paint:ShaderMaterial=street.get_child(0).get_child(0).get_active_material(0)
 	check(road_paint==renderer.contours.back() and road_paint!=paint,v.key+" isolated brake lights")
-	check(road_paint.get_shader_parameter("clear_coat")==gloss,v.key+" street matches showroom")
+	check(road_paint.get_shader_parameter("clear_coat")==gloss and road_paint.get_shader_parameter("rainbow")==rainbow,v.key+" street matches showroom")
 	renderer.contours.clear()
 	street.free()
 

@@ -42,6 +42,9 @@ func run() -> void:
 			b.hud.hide()
 			var cab=b.cockpit.cabin_view
 			var design=cab.design
+			var shell:ShaderMaterial=b.exterior_model.get_child(0).get_child(0).get_active_material(0)
+			for param in ["clear_coat","rainbow"]:
+				check(cab.material.get_shader_parameter(param)==shell.get_shader_parameter(param),"Cabin finish "+variant.key+" "+param)
 			var name:String=item.recipe
 			check(design.price>0 and design.price==roundi(variant.priceCents/100.),"Catalog "+variant.key)
 			check(design.recipe==name and design.grade==i,"Trim "+variant.key)

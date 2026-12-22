@@ -94,7 +94,7 @@ vec3 land(vec2 coord,float feature,float dist,inout int kind) {
 	basin+=vec3(.32,.38,.34)*smoothstep(1.53,1.99,wave+chop)*smoothstep(-.7,1.1,swell);
 	basin=mix(basin,horizon,.14+.06*wave+.05*swell);
 	lawn=mix(lawn,vec3(.84,.77,.58),smoothstep(.48,.62,feature));
-	if(water>.5 && dist>6.35)kind=10;
+	if(dist>6.35 && feature>.56)kind=water>.5?10:7;
 	return mix(lawn,basin,water);
 }
 

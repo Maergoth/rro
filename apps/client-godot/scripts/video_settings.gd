@@ -266,6 +266,7 @@ static func apply_quality(window: Window) -> void:
 	shader_settings.rays = (2 if rt_mask()&1 else 1) if values.shadows==3 else 0
 	shader_settings.ao = clampi(values.lighting-1,0,2)
 	Engine.set_meta("rro_video",shader_settings)
+	preload("res://runtime3d/normal_pages.gd").refresh(shader_settings)
 	preload("res://scripts/outdoor_surfaces.gd").refresh(values.surfaces)
 	preload("res://scripts/meal_finish.gd").refresh(values.surfaces)
 	var tree := window.get_tree()

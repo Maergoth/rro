@@ -12,6 +12,11 @@ const METAL:=9
 const WATER:=10
 const JET:=11
 const FOUNTAIN:=12
+const LEAVES:=13
+const BARK:=14
+const FABRIC:=15
+const CLEAR:=-2
+const Normals=preload("res://runtime3d/normal_pages.gd")
 class Library:
 	var pages:=Texture2DArray.new()
 	var timber:Texture2D
@@ -23,7 +28,7 @@ static var tracked:Dictionary={}
 # The street batch already uses alpha 0 for lamps and .6 to 1 for interiors,
 # canals and opaque objects. Reserve exact byte values in the unused range.
 static func tagged(color:Color,finish:int) -> Color:
-	return Color(color,(finish+1)*8./255.)
+	return Color(color,.53 if finish==CLEAR else (finish+1)*8./255.)
 
 static func current() -> Library:
 	return shared.get_ref() if shared else null
@@ -55,6 +60,7 @@ static func apply(mat:ShaderMaterial,quality:int,prepared:Array[Image]=[]) -> vo
 	var maps:=current() if quality>0 else null
 	if quality>0 and not maps:maps=upload(prepared if prepared else read_pages())
 	mat.set_meta(&"outdoor_library",maps)
+	Normals.apply(mat,Normals.YARD,{"surfaces":quality if maps else 0})
 	mat.set_shader_parameter("detail_level",quality if maps else 0)
 	mat.set_shader_parameter("outdoor_maps",maps.pages if maps else null)
 	mat.set_shader_parameter("wood_map",maps.timber if maps else null)

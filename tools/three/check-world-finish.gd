@@ -39,10 +39,11 @@ func run() -> void:
 			for i in part.mesh.get_surface_count():
 				var mat:=part.mesh.surface_get_material(i) as ShaderMaterial
 				if crew:
-					if not mat or not mat.resource_name.begins_with("Dye_"):continue
+					if not mat or not (mat.resource_name.begins_with("Dye_") or mat.resource_name in ["Alloy","Glaze"]):continue
 					var uv:PackedVector2Array=part.mesh.surface_get_arrays(i)[Mesh.ARRAY_TEX_UV]
 					check(uv.size()==part.mesh.surface_get_array_len(i),key+" rest coordinates")
-					mat=part.get_surface_override_material(i)
+					if mat.resource_name.begins_with("Dye_"):mat=part.get_surface_override_material(i)
+					check(mat.get_shader_parameter("rest_uv"),key+" anchored rig map")
 				if mat.resource_name=="Glow":
 					check(mat.get_shader_parameter("glow")>.3 and not mat.has_meta("page"),key+" emissive coating")
 					lights+=1

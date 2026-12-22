@@ -30,12 +30,12 @@ func build(room,parent:Node3D) -> void:
 		_part("box",Vector3(s*.078,-.096,0),Vector3(.087,.009,.013),OAK,Vector3(0,0,-s*.29))
 		_part("button",Vector3(s*.155,-.119,0),Vector3(.009,.013,.009),OAK,Vector3(PI*.5,0,0))
 	_part("disk",Vector3(0,-.117,0),Vector3(.004,.153,.004),BRASS,Vector3(0,0,PI*.5))
-	var hanger:=_finish("hook")
+	var hanger:=_textured("hook","timber")
 	_start()
 	_part("box",Vector3(0,.067,-.219),Vector3(.017,.01,.243),BRASS)
 	_part("disk",Vector3(0,.036,0),Vector3(.008,.036,.008),BRASS)
 	_part("disk",Vector3(0,0,0),Vector3(.01,.018,.01),BRASS,Vector3(PI*.5,0,0))
-	track=add_mesh(parent,_finish("track"))
+	track=add_mesh(parent,_textured("track","steel"))
 	track.position=Vector3(0,1.43,.457)
 	track.visible=false
 	upper=label(.239,CREAM)
@@ -114,11 +114,11 @@ func cut(item:Dictionary) -> Node3D:
 			_part("box",Vector3(.093*s,-.198,-.081),Vector3(.009,.093,.004),BRASS)
 			_part("box",Vector3(.093*s,-.327,0),Vector3(.081,.004,.088),OAK)
 			_part("box",Vector3(.093*s,-.31,.084),Vector3(.081,.014,.004),BRASS)
-		add_mesh(pivot,_finish("shoe-bar"))
+		add_mesh(pivot,_textured("shoe-bar","steel"))
 	if item.field=="legs":
 		_start()
 		for s in [-1.,1.]:_part("box",Vector3(.111*s,-.127,.078),Vector3(.018,.031,.009),BRASS)
-		add_mesh(pivot,_finish("clips"))
+		add_mesh(pivot,_textured("clips","steel"))
 	return pivot
 
 func set_contents(slots:Array,items:Dictionary,look:Dictionary) -> void:
