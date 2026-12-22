@@ -1,5 +1,7 @@
 extends SceneTree
 ## Exercise imported geometry and the same subviewport path the client uses.
+const VehicleArt=preload("res://scripts/vehicle_art.gd")
+const Render=preload("res://runtime3d/look_render.gd")
 var errors:=0
 func check(ok: bool, why: String) -> void:
 	if ok:return
@@ -9,9 +11,27 @@ func check(ok: bool, why: String) -> void:
 func _initialize() -> void:
 	run.call_deferred()
 
+func check_finish(renderer:Render,code:String,index:int,obj:Node3D,v:Dictionary) -> void:
+	var paint:ShaderMaterial=obj.get_child(0).get_active_material(0)
+	var gloss:float=paint.get_shader_parameter("clear_coat")
+	var cents:=float(v.priceCents)
+	check(gloss>0. and gloss<1. and is_equal_approx(gloss,cents/(cents+500000.)),v.key+" list price finish")
+	for part in obj.get_children():
+		check(part.get_active_material(0)==paint,v.key+" shared body and wheel material")
+	var street:=VehicleArt.instance(renderer,code,index)
+	check(street.get_child_count()==1 and renderer.contours.size()==1,v.key+" only the selected vehicle")
+	var road_paint:ShaderMaterial=street.get_child(0).get_child(0).get_active_material(0)
+	check(road_paint==renderer.contours.back() and road_paint!=paint,v.key+" isolated brake lights")
+	check(road_paint.get_shader_parameter("clear_coat")==gloss,v.key+" street matches showroom")
+	renderer.contours.clear()
+	street.free()
+
 func run() -> void:
 	var directory=load("res://runtime3d/supplier.gd").new()
 	root.add_child(directory)
+	var renderer:=Render.new()
+	renderer.shaders()
+	var finishes:=0
 	var contacts:=0
 	var worst:=0.
 	var variants:=0
@@ -40,6 +60,9 @@ func run() -> void:
 			check(obj.get_child_count()==v.pivots.size(),v.key)
 			for node in obj.get_children():
 				check(node is MeshInstance3D and node.name in v.pivots,v.key)
+			if directory.chosen.bay=="personal" or (directory.chosen.code>="O003" and directory.chosen.code<="O010"):
+				check_finish(renderer,directory.chosen.code,i,obj,v)
+				finishes+=1
 			if directory.chosen.code<="O252":
 				var paint:ShaderMaterial=obj.get_child(0).get_active_material(0)
 				var coachwork:bool=directory.chosen.code>="O003" and directory.chosen.code<="O010"
@@ -60,6 +83,8 @@ func run() -> void:
 				directory.single=false
 	check(variants==1584,"Supplier options")
 	check(mapped==1512,"Stock surface maps")
+	check(finishes==120,"Personal cars, commercial fleet and display vehicles")
+	renderer.free()
 	directory.free()
-	print("Supplier variants ",variants,", grip checks ",contacts,", max palm error ",worst," m, errors ",errors)
+	print("Supplier variants ",variants,", finishes ",finishes,", grip checks ",contacts,", max palm error ",worst," m, errors ",errors)
 	quit(int(errors!=0))

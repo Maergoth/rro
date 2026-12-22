@@ -9,10 +9,7 @@ static func path(code:String,index:int) -> String:
 	return single if FileAccess.file_exists(single) else BASE+code+".bin"
 
 static func instance(renderer,code:String,index:int,parsed=null) -> Node3D:
-	var model:Node3D=renderer.load_art(path(code,index),0,parsed)
-	for variant in model.get_children():
-		if variant.name!="V"+str(index):variant.free()
-	return model
+	return renderer.load_art(path(code,index),0,parsed,index)
 
 # Local +X follows the car's length. One quad covers the underbody and
 # the four tire contacts, with no real-time light or shadow cascades.

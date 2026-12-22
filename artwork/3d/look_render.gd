@@ -5,6 +5,7 @@ extends Node3D
 static var fill_programs:Dictionary={}
 static var edge_program:Shader
 static var coach_program:Shader
+static var coach_finishes:Dictionary={}
 static var supply_recipes:Dictionary={}
 static var material_maps:Dictionary={}
 var fills:Shader
@@ -123,9 +124,14 @@ static func surface_map(finish:String) -> Texture2D:
 		if image:material_maps[finish]=weakref(image)
 	return image
 
-func load_art(path: String, idx: int, parsed:ArtImport=null) -> Node3D:
+func load_art(path: String, idx: int, parsed:ArtImport=null, only_variant:int=-1) -> Node3D:
 	var model:=_model(path,parsed)
-	var coach:ShaderMaterial
+	# A street car can fall back to a six-car file. Discard the other trims
+	# before registering materials so tint and brake lights target the chosen car.
+	if only_variant>=0:
+		for variant in model.get_children():
+			if variant.name!="V"+str(only_variant):variant.free()
+	var coaches:Dictionary={}
 	var wearable:=path.contains("wardrobe/") or path.get_file().begins_with("wear-")
 	var stock:=path.contains("operations/") or path.contains("supply-")
 	var finish:=stock_finish(path) if stock else ""
@@ -134,10 +140,12 @@ func load_art(path: String, idx: int, parsed:ArtImport=null) -> Node3D:
 		for i in part.mesh.get_surface_count():
 			var base: StandardMaterial3D=part.mesh.surface_get_material(i)
 			if base.resource_name=="Coachwork":
-				if not coach:
-					coach=coach_paint()
-					contours.append(coach)
-				part.set_surface_override_material(i,coach)
+				var trim:String=part.get_parent().name
+				if not coaches.has(trim):
+					var code:=path.get_file().get_basename().trim_prefix("supply-").get_slice("-",0)
+					coaches[trim]=coach_paint(coach_finish(code,trim))
+					contours.append(coaches[trim])
+				part.set_surface_override_material(i,coaches[trim])
 				continue
 			var paint:=ShaderMaterial.new()
 			paint.shader=fills
@@ -164,9 +172,25 @@ func load_art(path: String, idx: int, parsed:ArtImport=null) -> Node3D:
 			part.set_surface_override_material(i,paint)
 	return model
 
+# The catalog price travels with the trim. Financing, discounts and wear
+# never change the finish seen by another driver. Cache only the scalar.
+static func coach_finish(code:String,trim:String) -> float:
+	if coach_finishes.is_empty():
+		var catalog:="res://runtime3d/data/vehicles.bin"
+		if not FileAccess.file_exists(catalog):catalog="res://operations/index.json"
+		var stock:Dictionary=JSON.parse_string(FileAccess.get_file_as_string(catalog))
+		for item in stock.items:
+			if item.get("bay","") not in ["fleet","display","personal"]:continue
+			for i in item.variants.size():
+				var cents:=float(item.variants[i].priceCents)
+				# Satin at entry prices, half gloss at $5,000, gradually
+				# approaching a polished finish on the most expensive trims.
+				coach_finishes[item.code+"-V"+str(i)]=cents/(cents+500000.)
+	return coach_finishes.get(code+"-"+trim,.5)
+
 # Glass, bodywork, brightwork and optics share an opaque surface. A smooth
 # environment ramp in world space avoids a probe or capture per vehicle.
-static func coach_paint() -> ShaderMaterial:
+static func coach_paint(gloss:float) -> ShaderMaterial:
 	if not coach_program:
 		coach_program=Shader.new()
 		coach_program.code="""
@@ -174,6 +198,7 @@ shader_type spatial;
 render_mode unshaded, cull_disabled;
 uniform vec3 outdoor_tint : source_color = vec3(1.);
 uniform float braking=0.;
+uniform float clear_coat=.5;
 global uniform float rro_stock_detail;
 uniform sampler2D coat_map : filter_linear_mipmap_anisotropic,repeat_enable;
 varying vec3 shell;
@@ -188,13 +213,17 @@ void fragment(){
 	vec3 base=COLOR.rgb*mix(vec3(.38,.445,.59),vec3(1.27,1.18,1.06),lit);
 	float up=smoothstep(-.12,.15,ray.y);
 	float rim=pow(clamp(1.-dot(eye,n),0.,1.),3.);
-	float strip=smoothstep(.055,.18,ray.y)*(1.-smoothstep(.21,.39,ray.y));
-	float sun=pow(max(dot(ray,normalize(vec3(.54,.72,-.43))),0.),48.);
+	// Tighten the sky band and sun glint only on painted panels. At .5
+	// glass and brightwork retain the original reflection profile.
+	float gloss=finish==1?clear_coat:.5;
+	float blur=(.5-gloss)*.10;
+	float strip=smoothstep(.055-blur,.18+blur,ray.y)*(1.-smoothstep(.21-blur,.39+blur,ray.y));
+	float sun=pow(max(dot(ray,normalize(vec3(.54,.72,-.43))),0.),16.+128.*gloss*gloss);
 	vec3 env=mix(vec3(.032,.025,.029),mix(vec3(.52,.72,.84),vec3(.074,.22,.46),max(ray.y,0.)),up);
 	env+=strip*vec3(.5,.5,.45)+sun*vec3(1.2,1.,.69);
 	if(finish==1){
 		base*=.86+.14*up;
-		base+=env*(.038+.25*rim)+sun*.19;
+		base+=env*(mix(.012,.085,gloss)+mix(.10,.43,gloss)*rim)+sun*mix(.05,.34,gloss);
 	} else if(finish==2){
 		base=COLOR.rgb*(.54+.76*lit)+env*(.074+.42*rim)+strip*.027;
 	} else if(finish==3){
@@ -217,6 +246,7 @@ void fragment(){
 """
 	var paint:=ShaderMaterial.new()
 	paint.shader=coach_program
+	paint.set_shader_parameter("clear_coat",gloss)
 	paint.set_shader_parameter("coat_map",surface_map("coat"))
 	return paint
 
