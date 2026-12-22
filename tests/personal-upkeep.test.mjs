@@ -96,7 +96,7 @@ test("existing starter quotes and legacy garage rates survive migration, month c
   const before=cash();
   // Simulate the old schema and the original 13-year-old Boardwalk's terms.
   db.prepare("UPDATE starting_car_terms SET age_years=13,monthly_cents=15300 WHERE character_id=?").run(id);
-  db.exec("ALTER TABLE personal_vehicles DROP COLUMN monthly_cents");
+  db.exec("ALTER TABLE personal_vehicles DROP COLUMN monthly_cents; ALTER TABLE personal_vehicles DROP COLUMN paint_seed");
   const current=reopen();
   const locked=info();
   const items=garage(current,reg,account,{action:"view"}).items;
@@ -107,7 +107,10 @@ test("existing starter quotes and legacy garage rates survive migration, month c
   assert.equal(locked.totalCents,16950);
   assert.equal(cash(),before);
   at("2027-02-01T05:00:00Z");
-  reopen();
+  const next=reopen();
+  const colors=rows=>rows.map(v=>[v.sku,v.paintSeed]).sort();
+  assert.ok(items.every(v=>v.paintSeed>0));
+  assert.deepEqual(colors(garage(next,reg,account,{action:"view"}).items),colors(items));
   assert.equal(info().totalCents,16950);
   assert.equal(info().last.paidCents,16950);
   assert.equal(cash(),before-16950);

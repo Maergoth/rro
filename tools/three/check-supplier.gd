@@ -24,9 +24,21 @@ func check_finish(renderer:Render,code:String,index:int,obj:Node3D,v:Dictionary)
 	check(paint.get_shader_parameter("has_normals"),v.key+" mapped paint and tyres")
 	for part in obj.get_children():
 		check(part.get_active_material(0)==paint,v.key+" shared body and wheel material")
-	var street:=VehicleArt.instance(renderer,code,index)
+	var roll:=VehicleArt.Coach.business_seed("test-restaurant",v.key)
+	var street:=VehicleArt.instance(renderer,code,index,null,roll)
 	check(street.get_child_count()==1 and renderer.contours.size()==1,v.key+" only the selected vehicle")
 	var road_paint:ShaderMaterial=street.get_child(0).get_child(0).get_active_material(0)
+	check(road_paint.get_shader_parameter("paint_reference").w>0. and street.get_meta("paint_seed",0)==roll,v.key+" has an independent body color")
+	# Check what the Godot importer actually supplied to the vertex shader.
+	var primary:Vector4=road_paint.get_shader_parameter("paint_reference")
+	var body:MeshInstance3D=street.find_child("body*",true,false)
+	var colors:PackedColorArray=body.mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR]
+	var panels:=0
+	for c in colors:
+		if c.a8==1 and c.r8==primary.x and c.g8==primary.y and c.b8==primary.z:panels+=1
+	check(panels>500,v.key+" tagged panels match staged pigment")
+	if code<="O010":
+		check(road_paint.get_shader_parameter("body_rgb")==paint.get_shader_parameter("body_rgb"),v.key+" supplier matches parking lot")
 	check(road_paint==renderer.contours.back() and road_paint!=paint,v.key+" isolated brake lights")
 	check(road_paint.get_shader_parameter("clear_coat")==gloss and road_paint.get_shader_parameter("rainbow")==rainbow,v.key+" street matches showroom")
 	renderer.contours.clear()
@@ -34,6 +46,7 @@ func check_finish(renderer:Render,code:String,index:int,obj:Node3D,v:Dictionary)
 
 func run() -> void:
 	var directory=load("res://runtime3d/supplier.gd").new()
+	directory.current_id="test-restaurant"
 	root.add_child(directory)
 	var renderer:=Render.new()
 	renderer.shaders()

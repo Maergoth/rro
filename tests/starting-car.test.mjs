@@ -83,7 +83,8 @@ test("a starting transport choice follows training and selects a real personal v
   await request(route,{sku:choices[2].sku},409);
   const garage=await request("character/garage",{action:"view"});
   assert.equal(garage.cash,purchased.cashCents);
-  assert.deepEqual(garage.items,[{sku,monthlyCents,xpPercent,bay:"personal",baseCents:monthlyCents,damage:0,
+  assert.ok(choices.every(c=>Number.isInteger(c.paintSeed)&&c.paintSeed>0&&c.paintSeed<=65535));
+  assert.deepEqual(garage.items,[{sku,paintSeed:choices[1].paintSeed,monthlyCents,xpPercent,bay:"personal",baseCents:monthlyCents,damage:0,
     paymentCents:0,payoffCents:0,wearCents:0,repairCents:0,tradeCents:Math.floor(priceCents*.6),rarity:"Standard",maxMph:66}]);
   assert.equal(garage.offers.length,12);
   assert.deepEqual(Object.keys(garage).sort(),["cash","items","offers","refreshAt","revision"]);

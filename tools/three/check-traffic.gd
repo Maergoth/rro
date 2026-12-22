@@ -64,7 +64,10 @@ func run() -> void:
 		if activity.cars.size()==12:break
 	check(activity.cars.size()==12,"Full traffic pool")
 	var models:={}
+	var paints:={}
 	for car in activity.cars:
+		check(car.paint_seed>0 and car.paint.get_shader_parameter("paint_reference").w>0.,"Painted traffic")
+		paints[car.paint.get_shader_parameter("body_rgb")]=true
 		models[car.code]=true
 		check(car.wheels.size()==4 and car.radius>.28,"Actual wheel pivots")
 		check(car.length>=3.1 and car.width>=1.5,"Real vehicle bounds")
@@ -76,6 +79,7 @@ func run() -> void:
 		activity.roll(car,false,true,.5)
 		check(car.paint.get_shader_parameter("braking")==0.,"Lamps release")
 		car.node.hide()
+	check(paints.size()>1,"Varied traffic colors")
 	check(models.size()>=5,"Varied silhouettes")
 	print("Traffic checks models ",models.keys()," peak us ",peak)
 	if activity.cars:

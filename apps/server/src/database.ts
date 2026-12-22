@@ -645,6 +645,7 @@ CREATE TABLE IF NOT EXISTS personal_vehicles (
   selected INTEGER NOT NULL DEFAULT 0,
   parked_at TEXT REFERENCES restaurants(id) ON DELETE SET NULL,
   monthly_cents INTEGER CHECK(monthly_cents>=0),
+  paint_seed INTEGER NOT NULL DEFAULT 0 CHECK(paint_seed BETWEEN 0 AND 65535),
   PRIMARY KEY(character_id,sku)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS one_commuter ON personal_vehicles(character_id) WHERE selected=1;

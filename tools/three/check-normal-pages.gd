@@ -71,7 +71,7 @@ func inspect() -> void:
 		if pattern in Finishes.JOINTS:joints[pattern]=mat
 	check(joints.has_all(Finishes.JOINTS),"Registered joint pages")
 	validate(kit._shader,["detail_map","joint_map","has_joint"])
-	validate(car.shader,["rainbow","clear_coat","coat_map","normal_pages"])
+	validate(car.shader,["rainbow","clear_coat","coat_map","normal_pages","paint_reference","body_rgb"])
 	validate(bike.material.shader,["rainbow","clear_coat","normal_pages"])
 	validate(food.shader,["meal_map","dish_map","wet_map"])
 	validate(district.shader,["outdoor_maps","normal_pages"])

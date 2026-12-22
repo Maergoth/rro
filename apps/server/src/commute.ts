@@ -64,8 +64,9 @@ function scenery(db:Database,region:string,center:Position,occupied:Set<number>,
   return chunks;
 }
 function vehicle(db:Database,id:string){
-  return String(db.prepare("SELECT sku FROM personal_vehicles WHERE character_id=? AND selected=1").get(id)?.sku??
-    (db.prepare("SELECT 1 FROM starting_car_offers WHERE character_id=? AND sku='bike'").get(id)?"bike":""));
+  const car=db.prepare("SELECT sku,paint_seed FROM personal_vehicles WHERE character_id=? AND selected=1").get(id);
+  if(car)return {sku:String(car.sku),paintSeed:Number(car.paint_seed)};
+  return {sku:db.prepare("SELECT 1 FROM starting_car_offers WHERE character_id=? AND sku='bike'").get(id)?"bike":"",paintSeed:0};
 }
 function parking(db:Database,id:string,sku:string,region:string){
   const row=db.prepare("SELECT x,z,yaw,garage_id FROM street_parking WHERE character_id=? AND sku=? AND region_id=?").get(id,sku,region);
@@ -112,8 +113,7 @@ export function commute(db:Database,id:string,body:Request,now=Date.now()){
     if(!city)throw new ApiError(404,"Unknown district.");
     if(db.prepare("SELECT 1 FROM shift_presences WHERE character_id=? AND left_at IS NULL").get(id))
       throw new ApiError(409,"Leave the restaurant before heading out.");
-    const sku=vehicle(db,id);
-    if(body.action==="park")return park(db,id,region,sku,body);
+    if(body.action==="park")return park(db,id,region,vehicle(db,id).sku,body);
     const [h,m]=regionalTime(region,now).localTime.split(":").map(Number);
     const hour=h!+m!/60,night=hour<6||hour>=18;
     const lots=businessLots(region,Number(city.capacity));
@@ -176,6 +176,7 @@ export function commute(db:Database,id:string,body:Request,now=Date.now()){
     if(body.action==="places")return {regionId:region,...gps};
     const target=places.find(p=>p.id===body.destinationId);
     if(body.destinationId&&!target?.accessible)throw new ApiError(409,"That address is no longer available.");
+    const {sku,paintSeed}=vehicle(db,id);
     const parked=parking(db,id,sku,region);
     const exit=places.find(p=>p.id===body.originId);
     const residence=homes.find(p=>p.mine);
@@ -193,7 +194,7 @@ export function commute(db:Database,id:string,body:Request,now=Date.now()){
       if(!resume)db.prepare("INSERT OR REPLACE INTO district_returns(character_id,kind,region_id,site_id) VALUES(?,'street',?,?)")
         .run(id,region,origin.id);
     }
-    return {regionId:region,regionName:city.name,width,depth,hour,weather:restaurantWeather(region,now),vehicle:sku,origin,destination:target??{},
+    return {regionId:region,regionName:city.name,width,depth,hour,weather:restaurantWeather(region,now),vehicle:sku,paintSeed,origin,destination:target??{},
       parking:parked??{},...(resume?{resume}:{}),...gps,inCrew:!!crew,chunks:scenery(db,region,origin,occupied,night),frontages:nearbyFrontages(db,region,id,now,origin)};
   });
 }

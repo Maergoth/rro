@@ -1,6 +1,17 @@
 import type {ContentRegistry} from "./content.js";
+import {seed} from "./district-lots.js";
 import {vehicleMonthlyCents} from "./ratings.js";
 import {ApiError,type Database} from "./types.js";
+
+// A separate draw keeps paint independent of trim, rarity and discounts.
+// Only the small stable seed travels with the car. Zero means original artwork.
+export function paintSeed(key:string){
+  return 1+seed("paint/"+key)%65535;
+}
+
+export function ownedPaint(db:Database,id:string,sku:string){
+  return Number(db.prepare("SELECT paint_seed FROM personal_vehicles WHERE character_id=? AND sku=?").get(id,sku)?.paint_seed??0);
+}
 
 export function chargeVehicle(db:Database,id:string,cents:number){
   if(!db.prepare("UPDATE characters SET cash_cents=cash_cents-? WHERE id=? AND cash_cents>=?")
@@ -9,14 +20,15 @@ export function chargeVehicle(db:Database,id:string,cents:number){
 
 // Call inside the purchase transaction with a server-validated offer and
 // appraisal. Trade equity changes the amount financed, never the car's value.
-export function purchaseVehicle(db:Database,id:string,offer:{sku:string,priceCents:number,monthlyCents:number},
+export function purchaseVehicle(db:Database,id:string,offer:{sku:string,priceCents:number,monthlyCents:number,paintSeed:number},
     financing:unknown,net=offer.priceCents,edition=0){
   if(financing!=="loan"&&financing!=="cash")throw new ApiError(400,"Choose cash or a loan.");
   if(financing==="loan"&&net<=0)throw new ApiError(409,"Your trade covers the purchase. Choose cash.");
   const down=financing==="loan"?Math.ceil(net/10):net;
   const payment=Math.ceil((net-down)*108/2400);
   chargeVehicle(db,id,down);
-  db.prepare("INSERT INTO personal_vehicles(character_id,sku,monthly_cents) VALUES(?,?,?)").run(id,offer.sku,offer.monthlyCents);
+  db.prepare("INSERT INTO personal_vehicles(character_id,sku,monthly_cents,paint_seed) VALUES(?,?,?,?)")
+    .run(id,offer.sku,offer.monthlyCents,offer.paintSeed);
   db.prepare(`INSERT INTO vehicle_contracts(character_id,sku,edition,price,payment,balance,start_period)
     VALUES(?,?,?,?,?,?,(SELECT period FROM careers WHERE character_id=?))`)
     .run(id,offer.sku,edition,offer.priceCents,payment,payment*24,id);
@@ -25,6 +37,12 @@ export function purchaseVehicle(db:Database,id:string,offer:{sku:string,priceCen
 // Preserve existing purchases when upgrading a garage that computed its
 // monthly bill from the old list price. A starter's signed quote takes priority.
 export function migrateVehicleTerms(db:Database,reg:ContentRegistry) {
+  if(!db.prepare("SELECT 1 FROM pragma_table_info('personal_vehicles') WHERE name='paint_seed'").get()){
+    db.exec("ALTER TABLE personal_vehicles ADD COLUMN paint_seed INTEGER NOT NULL DEFAULT 0 CHECK(paint_seed BETWEEN 0 AND 65535)");
+    const assign=db.prepare("UPDATE personal_vehicles SET paint_seed=? WHERE character_id=? AND sku=?");
+    for(const row of db.prepare("SELECT character_id,sku FROM personal_vehicles").all())
+      assign.run(paintSeed("garage/"+row.character_id+"/"+row.sku),row.character_id!,row.sku!);
+  }
   // A used bike replaces the old free commute. Leave balances and cars alone.
   db.exec("UPDATE starting_car_offers SET sku='bike' WHERE sku='walk'");
   // Retire legacy personal trips in the same transaction as the credits.

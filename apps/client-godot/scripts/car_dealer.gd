@@ -84,6 +84,13 @@ static func money(cents:int) -> String:
 func offer(i:int) -> Dictionary:
 	return stock[i].variants[trims[i]]
 
+func display_seed(i:int) -> int:
+	var key:String=offer(i).key
+	if offers.has(key):return int(offers[key].get("paintSeed",0))
+	# The back row of the starter lot is only there for test drives.
+	if first_visit and offers:return 1+posmod(hash([int(offers.values()[0].get("paintSeed",0)),key]),65535)
+	return 0
+
 func owned(key:String) -> Dictionary:
 	for item in ledger.get("items",[]):
 		if item.sku==key:return item
@@ -155,7 +162,7 @@ func show_car(i:int) -> void:
 	var yard:=lot()
 	if not yard:return
 	var started:=Time.get_ticks_usec()
-	yard.display(street.vehicle_renderer,stock[i],trims[i],i,street.paint.get_shader_parameter("day"))
+	yard.display(street.vehicle_renderer,stock[i],trims[i],i,street.paint.get_shader_parameter("day"),display_seed(i))
 	yard.bodies[i].visible=not seated or i!=chosen
 	var v:=offer(i)
 	var listing:Dictionary=offers.get(v.key,{})
@@ -179,7 +186,14 @@ func apply_stock(result:Dictionary) -> bool:
 	var yard:=lot()
 	if yard:
 		for i in lineup.size():
-			if trims[i]==lineup[i] and offers:continue
+			if trims[i]==lineup[i] and offers:
+				# A new shipment can repeat the trim with a different color.
+				# Keep the same collision bounds and player position.
+				if display_seed(i)!=int(quotes[offer(i).key].get("paintSeed",0)):
+					yard.built.erase(i)
+					if yard.bodies.has(i):yard.bodies[i].hide()
+					yard.tags[i].text=""
+				continue
 			var variant:Dictionary=stock[i].variants[lineup[i]]
 			var size:=Vector2(variant.size[0],variant.size[1])
 			var box:=Rect2(entrance+Lot.location(i)-size*.5,size)
@@ -330,7 +344,8 @@ func collect(key:String,slot:Dictionary) -> void:
 	release_car()
 	street.vehicle_id=key
 	street.parking=slot
-	street.spawn_vehicle(key,street.character_style)
+	var car:Dictionary=offers.get(key,{}) if first_visit else owned(key)
+	street.spawn_vehicle(key,street.character_style,null,int(car.get("paintSeed",0)))
 	street.destination={}
 	street.nearest()
 	face(street.point(slot),-.09)
@@ -365,7 +380,7 @@ func sit(drive_now:=false) -> void:
 	var p:=entrance+Lot.location(chosen)
 	street.parking={"kind":"display","x":p.x,"z":p.y,"yaw":Lot.angle(chosen)}
 	if lot().bodies.has(chosen):lot().bodies[chosen].hide()
-	street.spawn_vehicle(offer(chosen).key,street.character_style)
+	street.spawn_vehicle(offer(chosen).key,street.character_style,null,display_seed(chosen))
 	street.max_mph=int(offers.get(offer(chosen).key,{}).get("maxMph",street.max_mph))
 	street.board(true)
 	street.pitch=-.37

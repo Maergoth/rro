@@ -1,6 +1,33 @@
 import assert from "node:assert/strict";
 import {readFileSync,writeFileSync} from "node:fs";
 
+// The body, trim and glass share one draw. Read the dominant linear RGB
+// tagged PAINT during staging, before the mesh reaches a GPU. One reference
+// per trim lets all cars reuse the same geometry and keep their original
+// stripe, roof, tire and lamp pigments.
+export function coachPigments(source){
+  const bytes=readFileSync(source),end=20+bytes.readUInt32LE(12);
+  const art=JSON.parse(bytes.subarray(20,end));
+  return art.scenes[art.scene].nodes.map((root,i)=>{
+    const node=art.nodes[root];
+    assert.equal(node.name,"V"+i);
+    const body=node.children.map(id=>art.nodes[id]).find(p=>p.name.startsWith("body"));
+    const surface=art.meshes[body.mesh].primitives[0];
+    const colors=art.accessors[surface.attributes.COLOR_0],view=art.bufferViews[colors.bufferView];
+    assert(colors.type==="VEC4"&&colors.componentType===5121&&colors.normalized);
+    const offset=end+8+(view.byteOffset??0)+(colors.byteOffset??0),counts=new Map();
+    for(let j=0;j<colors.count;j++){
+      const p=offset+j*(view.byteStride??4);
+      if(bytes[p+3]!==1)continue;
+      const key=bytes.readUIntBE(p,3);
+      counts.set(key,(counts.get(key)??0)+1);
+    }
+    const [rgb,count]=[...counts].sort((a,b)=>b[1]-a[1])[0]??[];
+    assert(count>500&&rgb>0,"Missing coachwork pigment "+source+" V"+i);
+    return [rgb>>>16,(rgb>>8)&255,rgb&255];
+  });
+}
+
 // The supplier turntable needs all six cars in a GLB. Walking the dealership
 // only needs one. Package the selected tree with its original paint and wheels.
 export function stageCarBays(source,target,count){

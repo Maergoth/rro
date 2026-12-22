@@ -238,6 +238,9 @@ func pick(i: int) -> void:
 	root.add_child(pivot)
 	for j in 6:
 		var obj:=pivot.get_node("V"+str(j)) as Node3D
+		if current_id and chosen.bay in ["display","fleet"]:
+			var seed_value:=Coach.business_seed(current_id,chosen.variants[j].key)
+			Coach.apply_color(obj.get_child(0).get_active_material(0),chosen.code+"-V"+str(j),seed_value)
 		# GLTFDocument may suffix duplicate names across sibling variants.
 		for index in obj.get_child_count():
 			obj.get_child(index).name=chosen.variants[j].pivots[index]

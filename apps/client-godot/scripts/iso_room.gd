@@ -676,9 +676,9 @@ func lot_block(span: Vector3,origin: Vector3,tone: Color) -> void:
 	piece.position=origin
 	lot.add_child(piece)
 
-func mounted_art(parent: Node3D,sku: String,origin: Vector3,turn:=false) -> Node3D:
+func mounted_art(parent: Node3D,sku: String,origin: Vector3,turn:=false,paint_seed:=0) -> Node3D:
 	var entry: Dictionary=supply_index[sku]
-	var model:=preload("res://scripts/vehicle_art.gd").instance(renderer,entry.code,entry.index)
+	var model:=preload("res://scripts/vehicle_art.gd").instance(renderer,entry.code,entry.index,null,paint_seed)
 	parent.add_child(model)
 	model.position=origin
 	if turn:model.rotation.y=PI*.5
@@ -708,8 +708,8 @@ static func landform(art,paint:ShaderMaterial,cache:Dictionary,kind:String,varia
 	instance.material_override=paint
 	return instance
 
-func set_frontage(items: Dictionary,bays: Array,props: Array,site: Dictionary) -> void:
-	var signature:=hash([map_size,items,bays,props,site])
+func set_frontage(items: Dictionary,bays: Array,props: Array,site: Dictionary,restaurant_id:="") -> void:
+	var signature:=hash([map_size,items,bays,props,site,restaurant_id])
 	site_width=float(site.get("width",map_size.x*2))*.5
 	site_depth=float(site.get("height",map_size.y*2))*.5
 	street=float(site.get("street",map_size.y))
@@ -769,7 +769,12 @@ func set_frontage(items: Dictionary,bays: Array,props: Array,site: Dictionary) -
 			var sku: String=items.get(occupant,"")
 			if supply_index.has(sku):
 				var front: float=z+bay.noseZ+supply_index[sku].size[0]*.5
-				parked[occupant]=mounted_art(lot,sku,Vector3(x,.015,front),true)
+				# Display and fleet cars stay tied to this business. Commuters
+				# bring their own color even if their assigned bay changes.
+				var paint_seed:=int(items.get("paintSeeds",{}).get(occupant,0))
+				if occupant in ["display","fleet"]:
+					paint_seed=preload("res://runtime3d/coach_finish.gd").business_seed(restaurant_id,sku)
+				parked[occupant]=mounted_art(lot,sku,Vector3(x,.015,front),true,paint_seed)
 		if map_size.x>0 and items.has("sign") and supply_index.has(items.sign):
 			var sign_node:=mounted_art(lot,items.sign,Vector3(minf(map_size.x,site_width)*.5,.075,map_size.y+.46))
 			if supply_index[items.sign].recipe in ["open","blade"]:
@@ -805,7 +810,7 @@ func update_snapshot(data: Dictionary,local_id:="") -> void:
 		_configure_fixtures()
 	if playable:interiors.service(data)
 	washroom.restock_state(data)
-	set_frontage(data.get("restaurant",{}).get("frontage",{}),data.layout.get("parking",[]),data.layout.get("outside",[]),data.layout.get("lot",{}))
+	set_frontage(data.get("restaurant",{}).get("frontage",{}),data.layout.get("parking",[]),data.layout.get("outside",[]),data.layout.get("lot",{}),str(data.layout.get("restaurantId","")))
 	if playable:weather.update(self,shift.get("service",{}))
 	sample=Hitches.record(&"interior",sample)
 	diners.sync(self,data)

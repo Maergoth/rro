@@ -2,13 +2,14 @@ import {randomBytes} from "node:crypto";
 import {characterLook} from "./character-look.js";
 import {depth,width} from "./district-lots.js";
 import {styleShop} from "./style-shop.js";
+import {ownedPaint} from "./vehicle-terms.js";
 import {streetPlayer} from "./street-presence.js";
 import {ApiError,type Database} from "./types.js";
 
 type Body=Record<string,unknown>;
 type Member={id:string,session:string,last:number,profile:{name:string,appearance:ReturnType<typeof characterLook>}};
 type Ride={
-  crew:string,token:string,region:string,vehicle:string,expires:number,checked:number,
+  crew:string,token:string,region:string,vehicle:string,paintSeed:number,expires:number,checked:number,
   driver:Member,passenger?:Member,ended?:boolean,pose:ReturnType<typeof pose>,
   revision:number,controls:Record<string,number>
 };
@@ -118,7 +119,7 @@ export function rideNotice(db:Database,id:string,session:string,now=Date.now()){
   if(ride&&!ride.crew&&!ride.ended&&!expired(ride,now)&&ride.passenger){
     const driver=ride.driver.id===id;
     if((driver?ride.driver:ride.passenger).session===session)return {
-      token:ride.token,vehicle:ride.vehicle,driverId:ride.driver.id,driver,
+      token:ride.token,vehicle:ride.vehicle,paintSeed:ride.paintSeed,driverId:ride.driver.id,driver,
       peer:driver?ride.passenger.profile:ride.driver.profile,pose:ride.pose,revision:ride.revision,controls:ride.controls};
   }
   const r=index.requests.get(id);
@@ -170,7 +171,7 @@ function directRequest(db:Database,index:Directory,id:string,session:string,body
     cancel(index,r,"Seat no longer available.");
     throw new ApiError(409,"Seat no longer available.");
   }
-  const ride:Ride={crew:"",region:r.region,vehicle:r.vehicle,token:randomBytes(12).toString("hex"),
+  const ride:Ride={crew:"",region:r.region,vehicle:r.vehicle,paintSeed:ownedPaint(db,id,r.vehicle),token:randomBytes(12).toString("hex"),
     expires:r.expires,checked:now,driver:profile(db,id,session,now),passenger:profile(db,r.passenger,r.riderSession,now),
     pose:sample,revision:1,controls:{}};
   inputs(ride,body,true,now);
@@ -212,7 +213,7 @@ export function sharedRide(db:Database,id:string,session:string,body:Body,now=Da
         throw new ApiError(409,"Get in your selected car to offer a seat.");
       if(!db.prepare("SELECT 1 FROM crew_members WHERE leader_id=? AND character_id<>?").get(crew,id))
         throw new ApiError(409,"Invite a crew member at home first.");
-      const r:Ride={crew,token:randomBytes(12).toString("hex"),region:regionId,vehicle,expires:now+90_000,
+      const r:Ride={crew,token:randomBytes(12).toString("hex"),region:regionId,vehicle,paintSeed:ownedPaint(db,id,vehicle),expires:now+90_000,
         checked:now,driver:profile(db,id,session,now),pose:pose(body.pose,now),
         revision:1,controls:{radio:0,cue:0,fan:0,heat:2,glass0:0,glass1:0,door0:0,door1:0,lights:0}};
       if(Math.abs(r.pose.speed)>.05||r.pose.locked)throw new ApiError(409,"Stop the car first.");
@@ -224,7 +225,7 @@ export function sharedRide(db:Database,id:string,session:string,body:Body,now=Da
     if(!r || !nearby(r))throw new ApiError(404,"No open seat here. Meet the driver at the curb.");
     r.passenger=profile(db,id,session,now);
     index.byCharacter.set(id,r);
-    return {token:r.token,vehicle:r.vehicle,driverId:r.driver.id,peer:r.driver.profile,revision:r.revision,controls:r.controls,pose:r.pose};
+    return {token:r.token,vehicle:r.vehicle,paintSeed:r.paintSeed,driverId:r.driver.id,peer:r.driver.profile,revision:r.revision,controls:r.controls,pose:r.pose};
   }
   const r=index.byCharacter.get(id);
   if(!r||r.token!==body.token||r.region!==regionId)throw new ApiError(409,"This ride has ended.");

@@ -100,14 +100,14 @@ export function depart(db:Database, character:string) {
 // A free marked bay may show an employee's car while they are clocked in.
 // These cosmetic cars never reserve space or affect XP or construction.
 export function parkedDrivers(db:Database,id:string){
-  const drivers=db.prepare(`SELECT v.sku FROM shift_presences p
+  const drivers=db.prepare(`SELECT v.sku,v.paint_seed FROM shift_presences p
     JOIN service_shifts s ON s.id=p.service_shift_id
     JOIN personal_vehicles v ON v.character_id=p.character_id AND v.selected=1
     WHERE s.restaurant_id=? AND s.state IN ('open','closing') AND p.kind='employee' AND p.left_at IS NULL
     ORDER BY p.joined_at,p.character_id`).all(id);
   if(!drivers.length)return [];
   const free=parking(db,id).filter(bay=>bay.space&&!bay.blocked&&!bay.vehicle);
-  return drivers.slice(0,free.length).map(({sku},i)=>({bay:"driver"+free[i]!.index,sku:sku!}));
+  return drivers.slice(0,free.length).map(({sku,paint_seed},i)=>({bay:"driver"+free[i]!.index,sku:sku!,paintSeed:Number(paint_seed)}));
 }
 
 

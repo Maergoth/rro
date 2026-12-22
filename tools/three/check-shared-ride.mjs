@@ -34,7 +34,7 @@ const people=["Rory","Jules"].map(name=>{
 });
 const {account}=people[0],now=8*21600000;
 const lot=garage(db,registry,account,{action:"view"},now);
-const {sku,priceCents,monthlyCents}=lot.offers.find(o=>o.sku==="puddlejumper-city-car-00");
+const {sku,priceCents,monthlyCents,paintSeed}=lot.offers.find(o=>o.sku==="puddlejumper-city-car-00");
 garage(db,registry,account,{action:"buy",sku,priceCents,monthlyCents,revision:lot.revision,financing:"cash",pickupRegion},now);
 if(directory)foundRestaurant(db,registry,account,{name:"Lantern Cafe",regionId:pickupRegion,finance:true});
 else {
@@ -57,7 +57,7 @@ try{
   const args=["--path","apps/client-godot","--script",directory?"../../tools/three/check-local-directory.gd":"../../tools/three/check-shared-ride.gd",
     ...(images?["--position","-32000,-32000","--resolution","1280x720"]:["--headless",...(process.env.RRO_VERBOSE?["--verbose"]:[])]),
     "--max-fps","60","--audio-driver","Dummy","--quit-after",directory?"2400":"1200","--",...(images?[images]:[])];
-  const env={...process.env,RIDE_PORT:String(server.address().port),RIDE_A:people[0].sessionToken,RIDE_B:people[1].sessionToken};
+  const env={...process.env,RIDE_PORT:String(server.address().port),RIDE_PAINT:String(paintSeed),RIDE_A:people[0].sessionToken,RIDE_B:people[1].sessionToken};
   const child=spawn(process.env.GODOT||"godot",args,{env,windowsHide:true,timeout:60000});
   let messages="";
   for(const pipe of [child.stdout,child.stderr])pipe.on("data",data=>{

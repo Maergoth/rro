@@ -83,6 +83,39 @@ test("one stable offer per model per delivery, with real rank bonuses, varied sp
   assert.deepEqual(discounted.offers,opening.offers.map(v=>({...v,priceCents:Math.round(v.priceCents*.93)})));
 });
 
+test("paint varies independently across every model and trim and stays with the purchased car",t=>{
+  const paints=new Map(),models=new Map();
+  for(let i=0;i<1800;i++){
+    for(const {sku,paintSeed} of lineup(reg,i*rotation,0).offers){
+      assert.ok(Number.isInteger(paintSeed)&&paintSeed>0&&paintSeed<=65535);
+      const slot=(paintSeed-1)%32;
+      const model=sku.slice(0,-3);
+      if(!paints.has(sku))paints.set(sku,new Set());
+      if(!models.has(model))models.set(model,new Set());
+      paints.get(sku).add(slot);
+      models.get(model).add(slot);
+    }
+  }
+  assert.equal(paints.size,72);
+  for(const [sku,slots] of paints)assert.ok(slots.size>1,sku);
+  for(const [model,slots] of models)assert.equal(slots.size,32,model);
+  const {request,view,purchase,at}=fixture(t);
+  const [car]=view().offers;
+  const bought=request(purchase(car,{paintSeed:0,financing:"loan"}));
+  assert.equal(bought.items.find(o=>o.bay).paintSeed,car.paintSeed);
+  for(let i=1;i<100;i++){
+    const next=start+i*rotation;
+    const replacement=lineup(reg,next,0).offers.find(o=>o.sku===car.sku);
+    if(!replacement||replacement.paintSeed%32===car.paintSeed%32)continue;
+    at(next);
+    const stock=view();
+    assert.equal(stock.offers.find(o=>o.sku===car.sku).paintSeed,replacement.paintSeed);
+    assert.equal(stock.items.find(o=>o.sku===car.sku).paintSeed,car.paintSeed);
+    return;
+  }
+  assert.fail("Expected this model to return in another color");
+});
+
 test("limited Altair paint editions stay separately collectible at quoted prices through stock turnover",t=>{
   const {request,view,purchase,parked,at}=fixture(t);
   const targets=new Map();

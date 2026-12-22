@@ -102,7 +102,8 @@ func prepare(data:Dictionary) -> void:
 		if model.item.recipe!="bike":
 			parsed=ArtImport.new(Art.path(model.item.code,model.index))
 			parsed.parse()
-			if parsed.state:finish=preload("res://scripts/car_paint.gd").imported(parsed.state,model.index)
+			if parsed.state and not data.get("paintSeed",0):
+				finish=preload("res://scripts/car_paint.gd").imported(parsed.state,model.index)
 	finished=Time.get_ticks_usec()
 
 # The caller holds the result until the new material has its own reference.

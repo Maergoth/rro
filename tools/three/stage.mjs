@@ -5,7 +5,7 @@ import path from "node:path";
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
 import {bakeCrowd} from "./crowd-lods.mjs";
-import {stageCarBays} from "./car-bays.mjs";
+import {stageCarBays,coachPigments} from "./car-bays.mjs";
 
 const from = "artwork/3d", dest = "apps/client-godot/runtime3d";
 const catalog = JSON.parse(fs.readFileSync(path.join(from,"models/catalog.json"),"utf8"));
@@ -73,7 +73,11 @@ for(const item of supply.items) {
 fs.copyFileSync(path.join(from,"operations/index.json"),path.join(dest,"data/supply.json"));
 // Commute uses the same list price as the garage to select the interior trim.
 const vehicles=supply.items.filter(item=>["ride","drive","park"].includes(item.motion))
-  .map(({code,recipe,name,bay,variants})=>({code,recipe,name,bay,variants:variants.map(({key,size,priceCents,stats,tier,style})=>({key,size,priceCents,stats,tier,style}))}));
+  .map(({code,recipe,name,bay,variants})=>{
+    const pigments=["bike","scooter"].includes(recipe)?[]:coachPigments(path.join(from,"operations",code+".glb"));
+    return {code,recipe,name,bay,variants:variants.map(({key,size,priceCents,stats,tier,style},i)=>
+      ({key,size,priceCents,stats,tier,style,pigment:pigments[i]}))};
+  });
 fs.writeFileSync(path.join(dest,"data/vehicles.bin"),JSON.stringify({items:vehicles}));
 for (const name of ["supplier","wardrobe","appearance","finery","look_render","atelier","outfit_gear","dye_wheel","fitting","shop"]) {
   const script=fs.readFileSync(path.join(from,name+".gd"),"utf8")

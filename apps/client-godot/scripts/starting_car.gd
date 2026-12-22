@@ -100,8 +100,8 @@ func paid(ok:bool,result:Dictionary,_code:int,key:String) -> void:
 	game.bootstrap.character=result
 	game.bootstrap.inventory.cashCents=result.cashCents
 	game.character_draft=preload("res://scripts/character_draft.gd").new(game)
-	d.offers.clear()
 	d.collect(key,street.parking)
+	d.offers.clear()
 	if not result.movingIn:
 		game.entering_career=true
 		game.load_bootstrap()

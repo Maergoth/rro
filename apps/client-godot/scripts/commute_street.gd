@@ -345,7 +345,7 @@ func setup_vehicle(data:Dictionary,indoors:bool) -> void:
 			var east:bool=destination.is_empty() or destination.x>=origin.x
 			parking=street_slot(street,-PI*.5 if east else PI*.5)
 		var vehicle_start:=Time.get_ticks_usec()
-		spawn_vehicle(vehicle_id,character_style,preparation)
+		spawn_vehicle(vehicle_id,character_style,preparation,int(data.get("paintSeed",0)))
 		# Prepare the parked driver's known outfit while the first ring and
 		# street shaders are loading. Attaching the rig still happens a part
 		# at a time, and a vehicle parked elsewhere never starts the job.
@@ -498,7 +498,7 @@ func create_renderer() -> void:
 	renderer.strokes.set_shader_parameter("enabled",true)
 	renderer.strokes.set_shader_parameter("choice",0)
 
-func spawn_vehicle(sku:String,character_look:Dictionary,prepared:Preparation=null) -> void:
+func spawn_vehicle(sku:String,character_look:Dictionary,prepared:Preparation=null,paint_seed:=0) -> void:
 	if not vehicle_renderer:create_renderer()
 	var renderer:=vehicle_renderer
 	car=Node3D.new()
@@ -523,8 +523,8 @@ func spawn_vehicle(sku:String,character_look:Dictionary,prepared:Preparation=nul
 		model.riding(false)
 		car_width=maxf(.64,car_width)
 	else:
-		model=Block.Lot.Art.instance(renderer,found.code,index,prepared.parsed if prepared else null)
-		if prepared and prepared.finish.a:model.set_meta("coach_finish",prepared.finish)
+		model=Block.Lot.Art.instance(renderer,found.code,index,prepared.parsed if prepared else null,paint_seed)
+		if not paint_seed and prepared and prepared.finish.a:model.set_meta("coach_finish",prepared.finish)
 	Hitches.street_event(self,&"vehicle_model",load_started)
 	car.add_child(model)
 	exterior_model=model

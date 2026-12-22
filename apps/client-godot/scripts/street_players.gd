@@ -97,6 +97,8 @@ func report() -> void:
 		"vehicle":"" if mode=="foot" else str(street.vehicle_sku),"known":others.keys(),"watch":passenger,
 		"passenger":passenger,"outside":true,"access":true,"seat":street.ride!=null and not street.ride.get("token"),
 		"stopped":street.ride!=null and not passenger and street.ride.can_offer() and not street.automatic}
+	if mode=="car" and street.dealer and street.dealer.seated:
+		payload.previewPaint=street.exterior_model.get_meta("paint_seed",0)
 	if street.position_2d!=point:
 		payload.laneX=street.position_2d.x
 		payload.laneZ=street.position_2d.y
@@ -142,7 +144,10 @@ func sync(list:Array) -> void:
 		if shown.distance_to(g.target)>SNAP:g.point=g.target
 		var mode:String=str(entry.get("mode","foot"))
 		var vehicle:String=str(entry.get("vehicle",""))
-		if mode!=str(g.mode) or vehicle!=str(g.vehicle):rebuild(g,mode,vehicle)
+		var paint_seed:=int(entry.get("paintSeed",0))
+		if mode!=str(g.mode) or vehicle!=str(g.vehicle) or g.get("paint_seed",0)!=paint_seed:
+			g.paint_seed=paint_seed
+			rebuild(g,mode,vehicle)
 		var tag:Label3D=g.tag
 		tag.text=str(entry.get("name","Player"))
 	for id:String in others.keys():
@@ -275,7 +280,7 @@ func car_step(g:Dictionary) -> void:
 		WorkerThreadPool.wait_for_task_completion(task)
 		job.task=-1
 	var found:Dictionary=job.found
-	var model:=Art.instance(renderer(),str(found.code),int(found.index),job.pending)
+	var model:=Art.instance(renderer(),str(found.code),int(found.index),job.pending,int(g.get("paint_seed",0)))
 	model.rotation.y=PI*.5 # Supply models face local +X.
 	Art.contact(model,Vector2(float(found.length),float(found.width)),-.011)
 	var root:Node3D=g.node

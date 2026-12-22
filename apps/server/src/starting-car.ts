@@ -2,7 +2,7 @@ import type {ContentRegistry} from "./content.js";
 import {transaction} from "./database.js";
 import {createHash} from "node:crypto";
 import {ApiError,type Database} from "./types.js";
-import {purchaseVehicle} from "./vehicle-terms.js";
+import {paintSeed,purchaseVehicle} from "./vehicle-terms.js";
 
 export const CHARACTER_CREATION_CENTS=100_000;
 
@@ -82,7 +82,7 @@ export function previewNewCars(reg:ContentRegistry,cash:number,seed:string) {
     for(const item of reg.supplies){
       if(item.bay!=="personal")continue;
       const v=item.variants.find(variant=>variant.key===sku);
-      if(v)return {sku,age:v.stats.age!,priceCents,label:item.name,xpPercent:v.stats.xpPercent!,
+      if(v)return {sku,paintSeed:paintSeed("first/"+seed+"/"+item.id),age:v.stats.age!,priceCents,label:item.name,xpPercent:v.stats.xpPercent!,
         listCents:v.priceCents,monthlyCents:v.stats.monthlyCents!};
     }
     throw new Error("Missing personal vehicle "+sku);

@@ -3,13 +3,21 @@ extends RefCounted
 static var shade:ShaderMaterial
 static var cycle_shade:ShaderMaterial
 const BASE:="res://runtime3d/data/supply-"
+const Coach=preload("res://runtime3d/coach_finish.gd")
 
 static func path(code:String,index:int) -> String:
 	var single:=BASE+code+"-V"+str(index)+".bin"
 	return single if FileAccess.file_exists(single) else BASE+code+".bin"
 
-static func instance(renderer,code:String,index:int,parsed=null) -> Node3D:
-	return renderer.load_art(path(code,index),0,parsed,index)
+static func instance(renderer,code:String,index:int,parsed=null,paint_seed:=0) -> Node3D:
+	var model:Node3D=renderer.load_art(path(code,index),0,parsed,index)
+	if paint_seed>0 and model.get_child_count()>0:
+		# Each imported car has one local material for the body and wheels.
+		var body:=Coach.apply_color(renderer.contours.back(),code+"-V"+str(index),paint_seed)
+		if body.a>0.:
+			model.set_meta("coach_finish",body)
+			model.set_meta("paint_seed",paint_seed)
+	return model
 
 # Local +X follows the car's length. One quad covers the underbody and
 # the four tire contacts, with no real-time light or shadow cascades.

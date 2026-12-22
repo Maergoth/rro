@@ -172,10 +172,10 @@ func reach(p:Vector2,forward:Vector2) -> int:
 			weight=score
 	return best
 
-func display(renderer,stock:Dictionary,index:int,i:int,day:float) -> void:
-	if built.get(i)==index:return
+func display(renderer,stock:Dictionary,index:int,i:int,day:float,paint_seed:=0) -> void:
+	if built.get(i)==index and bodies[i].get_meta("paint_seed",0)==paint_seed:return
 	var variant:Dictionary=stock.variants[index]
-	var model:=Art.instance(renderer,stock.code,index,parsed if task<0 else null)
+	var model:=Art.instance(renderer,stock.code,index,parsed if task<0 else null,paint_seed)
 	for mat in renderer.contours:
 		mat.set_shader_parameter("outdoor_tint",Color("cdd9e1").lerp(Color.WHITE,day))
 	renderer.contours.clear()

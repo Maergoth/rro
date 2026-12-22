@@ -253,6 +253,9 @@ test("personal car XP is independent of parking and restaurant fleet operations"
   const joined=live.join(driver,shift.id,{kind:"employee",roleId:"server"});
   assert.equal(joined.carXp.percent,10);
   assert.equal(joined.snapshot.restaurant.frontage.driver0,sku);
+  const paint=go("view").items.find(v=>v.sku===sku).paintSeed;
+  assert.ok(paint>0);
+  assert.equal(joined.snapshot.restaurant.frontage.paintSeeds.driver0,paint);
   assert.equal(joined.snapshot.layout.parking[0].vehicle,"");
   assert.equal(build(0,"front","",true).layout.parking[0].front,"");
   assert.equal(layout().parking[0].side,"ev-charger-00");
@@ -265,6 +268,7 @@ test("personal car XP is independent of parking and restaurant fleet operations"
   reject(()=>buy("cargo-bicycle-00","store"));
   build(2,"space","accessible-parking-bay-00");
   assert.equal(frontage(db,r.id).driver2,sku);
+  assert.equal(frontage(db,r.id).paintSeeds.driver2,paint);
   now=a.order.returnsAt;
   buy("","collect");
   assert.equal(buy("cargo-bicycle-00","send").order.payoutCents,a.order.payoutCents);

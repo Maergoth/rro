@@ -31,6 +31,7 @@ func client(driver:bool) -> TestGame:
 	var data:=fixture(14.)
 	data.places[1].merge({"roleId":"","serving":true,"isNpc":true})
 	data.vehicle="puddlejumper-city-car-00" if driver else "bike"
+	if driver:data.paintSeed=int(OS.get_environment("RIDE_PAINT"))
 	data.boarded=true
 	data.inCrew=true
 	data.parking={"x":170. if driver else 188.,"z":162.8,"kind":"street","yaw":-PI*.5}
@@ -80,6 +81,8 @@ func direct_ride(host:TestGame,visitor:TestGame) -> void:
 	await report(b)
 	if not await until(func():return b.players.others and b.players.others.values()[0].has("model"),"shared car model"):return
 	var driver_id:String=b.players.others.keys()[0]
+	var paint_seed:=int(car.exterior_model.get_meta("paint_seed",0))
+	check(paint_seed>0 and b.players.others[driver_id].model.get_meta("paint_seed",0)==paint_seed,"pedestrian sees the driver's paint")
 	# The previous shared trip ended six metres away. Wait for the visible
 	# model to settle at this curb before aiming at the driver's actual car.
 	if not await until(func():return b.players.others.has(driver_id) and b.players.others[driver_id].point.distance_to(car.position_2d)<.08,"parked car settles"):return
@@ -97,6 +100,7 @@ func direct_ride(host:TestGame,visitor:TestGame) -> void:
 	if not await until(func():return a.ride.invitation!="","second driver request"):return
 	a.ride.answer(true)
 	if not await until(func():return b.ride.rider and a.ride.peer,"accept"):return
+	check(foot.exterior_model.get_meta("paint_seed",0)==paint_seed,"passenger keeps the same body color")
 	check(b.ride.driver_id==driver_id and b.players.others.is_empty(),"no duplicate driver mesh")
 	foot.has_phone=true
 	visitor.bootstrap.character.phone=true

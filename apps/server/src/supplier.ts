@@ -29,7 +29,10 @@ function resolveSku(reg: ContentRegistry, sku: string, personal=false) {
 export function frontage(db: Database, restaurant: string) {
   const rows = db.prepare(`SELECT s.bay,s.sku FROM restaurant_supplies s LEFT JOIN restaurant_dispatch d ON s.restaurant_id=d.restaurant_id
     WHERE s.restaurant_id=? AND s.bay IN ('display','sign','fleet') AND (d.vehicle IS NULL OR d.vehicle<>s.sku)`).all(restaurant);
-  return Object.fromEntries(rows.concat(parkedDrivers(db,restaurant)).map(row=>[row.bay,row.sku]));
+  const drivers=parkedDrivers(db,restaurant);
+  const items=Object.fromEntries([...rows,...drivers].map(row=>[row.bay,row.sku]));
+  if(drivers.length)items.paintSeeds=Object.fromEntries(drivers.map(row=>[row.bay,row.paintSeed]));
+  return items;
 }
 
 function offers(db:Database,reg:ContentRegistry,id:string) {

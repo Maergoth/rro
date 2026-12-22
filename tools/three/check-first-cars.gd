@@ -131,6 +131,7 @@ func run() -> void:
 			var left:int=cash-(40_000 if cash==40_000 else 4_000 if cash==17_999 else 0)
 			reply.call(true,bootstrap.character.merged({"startingCar":{"pending":false,"choices":[]},"movingIn":true,"cashCents":left,"creationFeeCents":0},true),200)
 			check(not d.menu_open() and not d.offers and b.bicycle==(cash<4_000),"Collected first vehicle")
+			if not b.bicycle:check(b.exterior_model.get_meta("paint_seed",0)==choices[0].paintSeed,"First car keeps the quoted color")
 			check(character_draft.wallet.cashCents==left and bootstrap.inventory.cashCents==left,"Carry housing balance")
 		b.position_2d=b.exit_point()
 		b.nearest()

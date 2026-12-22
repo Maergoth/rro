@@ -44,7 +44,7 @@ const sections=[
   ["purchases","character_inventory_events","character_id characterId,item_id itemId,role_id roleId,"+
     "quantity_delta quantity,-cash_delta_cents priceCents,created_at purchasedAt",own+" AND action='purchase'"],
   ["wardrobe","style_items","character_id characterId,item_id itemId,price_cents priceCents,slot"],
-  ["vehicles","personal_vehicles","character_id characterId,sku,selected,monthly_cents monthlyCents"],
+  ["vehicles","personal_vehicles","character_id characterId,sku,selected,monthly_cents monthlyCents,paint_seed paintSeed"],
   ["vehicleContracts","vehicle_contracts","character_id characterId,sku,edition,price priceCents,payment paymentCents,balance balanceCents"],
   ["homes","player_housing","character_id characterId,region_id regionId,listing_id listingId,tenure,price_cents priceCents,rent_cents rentCents"],
   ["homeLoans","home_loans","character_id characterId,principal principalCents,fee feeCents,payment paymentCents,remaining balanceCents"],

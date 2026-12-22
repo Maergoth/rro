@@ -81,7 +81,9 @@ func choose_fleet(stock:Dictionary={}) -> void:
 			var size:Array=item.variants[index].size
 			pool.append({"code":item.code,"trim":index,"length":float(size[0]),"width":float(size[1])})
 	for n in mini(MAX_CARS,pool.size()):
-		fleet.append(pool.pop_at(rng.randi_range(0,pool.size()-1)))
+		var car:Dictionary=pool.pop_at(rng.randi_range(0,pool.size()-1))
+		car.paint_seed=rng.randi_range(1,65535)
+		fleet.append(car)
 
 func car_ready() -> bool:
 	# Limit the work in flight to the single body needed next. All file I/O
@@ -101,7 +103,7 @@ func car_ready() -> bool:
 func make_car() -> Dictionary:
 	var car:Dictionary=fleet[cars.size()]
 	var root:=Node3D.new()
-	var model:=Art.instance(renderer,car.code,car.trim,pending)
+	var model:=Art.instance(renderer,car.code,car.trim,pending,car.paint_seed)
 	pending=null
 	root.add_child(model)
 	model.rotation.y=PI*.5

@@ -1,7 +1,7 @@
 import type {ContentRegistry} from "./content.js";
 import {seed,carShop,dealerSites} from "./district-lots.js";
 import {ApiError,type Database} from "./types.js";
-import {chargeVehicle,purchaseVehicle,vehicleTerms} from "./vehicle-terms.js";
+import {chargeVehicle,paintSeed,purchaseVehicle,vehicleTerms} from "./vehicle-terms.js";
 import {discountPercent,retail} from "./attributes.js";
 
 const SIX_HOURS=21600000;
@@ -19,7 +19,7 @@ export function lineup(reg:ContentRegistry,now:number,discount:number){
     const v=item.variants[edition===3?5:edition===2?4:edition===1?2+(draw>>>12)%2:(draw>>>12)%2]!;
     const bonus=boost[edition]!;
     const monthlyCents=Math.round(v.stats.monthlyCents!*[1,.95,.85,.70][edition]!);
-    return {sku:v.key,priceCents:retail(v.priceCents,discount),monthlyCents,rarity:editions[edition],
+    return {sku:v.key,paintSeed:paintSeed("lot/"+revision+"/"+item.id),priceCents:retail(v.priceCents,discount),monthlyCents,rarity:editions[edition],
       maxMph:v.stats.maxMph!,xpPercent:v.stats.xpPercent!+bonus,
       perk:bonus?"+"+bonus+"% commute XP · "+[0,5,15,30][edition]+"% less upkeep":""};
   });
@@ -27,7 +27,7 @@ export function lineup(reg:ContentRegistry,now:number,discount:number){
 }
 
 export function appraisal(db:Database,reg:ContentRegistry,id:string,sku:string){
-  const row=db.prepare(`SELECT v.selected,c.*,o.price_cents AS starter FROM personal_vehicles v
+  const row=db.prepare(`SELECT v.selected,v.paint_seed,c.*,o.price_cents AS starter FROM personal_vehicles v
     LEFT JOIN vehicle_contracts c USING(character_id,sku)
     LEFT JOIN starting_car_offers o USING(character_id,sku) WHERE v.character_id=? AND v.sku=?`).get(id,sku);
   if(!row)throw new ApiError(409,"This car isn't in your garage.");
@@ -39,7 +39,7 @@ export function appraisal(db:Database,reg:ContentRegistry,id:string,sku:string){
   const wearCents=Math.round(baseCents*damage/100);
   const repairCents=Math.round(price*damage/500);
   const payoffCents=Number(row.balance??0),paymentCents=Math.min(payoffCents,Number(row.payment??0));
-  return {sku,bay:row.selected?"personal":null,monthlyCents:baseCents+wearCents+paymentCents,
+  return {sku,paintSeed:Number(row.paint_seed),bay:row.selected?"personal":null,monthlyCents:baseCents+wearCents+paymentCents,
     baseCents,wearCents,repairCents,tradeCents:Math.floor(price*.6)-repairCents-payoffCents,
     payoffCents,paymentCents,damage,rarity:editions[edition],maxMph:variant.stats.maxMph!,
     xpPercent:variant.stats.xpPercent!+boost[edition]!};

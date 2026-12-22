@@ -195,7 +195,7 @@ func join(data:Dictionary) -> void:
 	street.nearby={}
 	street.garage={}
 	street.parking={"kind":"street","x":data.pose.x,"z":data.pose.z,"yaw":data.pose.yaw}
-	street.spawn_vehicle(data.vehicle,data.peer.appearance)
+	street.spawn_vehicle(data.vehicle,data.peer.appearance,null,int(data.get("paintSeed",0)))
 	street.board(true)
 	street.cockpit.seat_passenger(street.vehicle_renderer,street.character_style)
 	street.activity.tint_new_meshes()

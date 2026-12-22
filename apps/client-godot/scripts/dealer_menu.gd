@@ -1,6 +1,7 @@
 extends Control
 ## A plan of the actual lot, facing in from the entrance. At a car the
 ## directory folds away, leaving the real display and a draggable camera.
+const Coach=preload("res://runtime3d/coach_finish.gd")
 const Lot=preload("res://scripts/dealer_lot.gd")
 const UI=preload("res://scripts/atlas_ui.gd")
 const INK=Color("0d2938")
@@ -166,6 +167,12 @@ func bike_terms(board:Panel,busy:bool) -> void:
 	button(board,"take",Rect2(30,656,474,65),"Collecting…" if busy else "Take the free bike",dealer.request.bind("bike"),true).disabled=busy
 	button(board,"cancel",Rect2(30,735,474,57),"Cancel",back).disabled=busy
 
+func swatch(parent:Control,x:int,y:int,roll:int) -> void:
+	if roll<=0:return
+	var rim:=panel(parent,Rect2(x,y,22,16),PALE,6)
+	panel(rim,Rect2(1,1,20,14),Coach.color(roll),5)
+	if parent is Button:parent.tooltip_text=Coach.color_name(roll)
+
 func directory() -> void:
 	panel(table,Rect2(60,37,923,826),Color("0c2939fc"),28)
 	UI.text(table,Rect2(267,64,503,58),dealer.branch_name(),40,WHITE,850,HORIZONTAL_ALIGNMENT_LEFT,true)
@@ -185,6 +192,7 @@ func directory() -> void:
 		UI.skin(bay,Color("20505a") if pick else Color("153b4c"),tint if pick else Color("234c5e"),Color("285361"),13)
 		panel(bay,Rect2(14,16,52,54),tint if pick else DARK,13)
 		UI.text(bay,Rect2(14,15,52,54),Lot.number(i),21,INK if pick else tint,900,CENTER)
+		swatch(bay,29,60,dealer.display_seed(i))
 		UI.text(bay,Rect2(80,7,272,38),model.name,19,WHITE,780)
 		var quote:Dictionary=dealer.offers.get(v.key,{})
 		var terms:String=UI.money(quote.priceCents) if quote else "Preview"
@@ -247,12 +255,17 @@ func redraw() -> void:
 	var source:="MY GARAGE" if garage else "BAY  "+Lot.number(i)
 	UI.text(board,Rect2(31,26,150,34),source,18,tint,840)
 	UI.text(board,Rect2(190,26,313,34),"Balance    "+UI.money(dealer.ledger.cash),17,PALE,720,RIGHT)
-	UI.text(board,Rect2(31,68,472,52),dealer.catalog[v.key].name,31,WHITE,820,HORIZONTAL_ALIGNMENT_LEFT,true)
+	UI.text(board,Rect2(31,63,472,47),dealer.catalog[v.key].name,31,WHITE,820,HORIZONTAL_ALIGNMENT_LEFT,true)
 	var rarity:String=entry.get("rarity","Standard")
 	var trim:String=v.tier+"  /  "+v.style
 	if not dealer.first_visit:trim=rarity+"  ·  "+trim
-	trim+="  ·  "+dealer.catalog[v.key].finish
-	UI.text(board,Rect2(31,120,474,39),trim,18,tint,760)
+	UI.text(board,Rect2(31,108,474,28),trim,18,tint,760)
+	var roll:int=int(have.get("paintSeed",0)) if garage else dealer.display_seed(i)
+	var finish:String=dealer.catalog[v.key].finish
+	if roll>0:
+		swatch(board,31,145,roll)
+		finish=Coach.color_name(roll)+"  ·  "+finish
+	UI.text(board,Rect2(62 if roll else 31,138,440,30),finish,18,WHITE,720)
 	if garage:service(board,have)
 	elif confirming:checkout(board,quote)
 	else:showcase(board,v,have,quote,tint)
@@ -369,7 +382,10 @@ func garage_list() -> void:
 		var car:=button(table,"car"+str(j),Rect2(99,159+(j-first)*98,845,85),"",manage.bind(entry.sku))
 		car.disabled=confirming
 		UI.skin(car,Color("20505a") if active else Color("153b4c"),tint if active else Color("234c5e"),Color("285361"),13)
-		UI.text(car,Rect2(22,7,588,36),row.name,22,WHITE,780)
+		var roll:=int(entry.get("paintSeed",0))
+		swatch(car,22,17,roll)
+		var title:String=row.name+("   ·   "+Coach.color_name(roll) if roll else "")
+		UI.text(car,Rect2(54 if roll else 22,7,540,36),title,22,WHITE,780)
 		UI.text(car,Rect2(22,41,588,31),entry.rarity+"    ·    "+row.variant.tier+"  /  "+row.variant.style+"    ·    "+row.finish,17,tint,710)
 		UI.text(car,Rect2(580,0,236,85),"Current ride" if entry.bay else "In storage",18,SEA if entry.bay else PALE,720,RIGHT)
 	if first>0:button(table,"prev",Rect2(99,774,162,54),"Previous",manage.bind(items[first-1].sku)).disabled=confirming

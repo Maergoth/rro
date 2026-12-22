@@ -8,12 +8,14 @@ var center:Vector2
 var side:float
 var row:Array[Dictionary]=[]
 var sku:=""
+var paint_seed:=0
 var slot:Vector2
 var yaw:=0.
 
 func capture(street,place:Dictionary) -> void:
 	row.clear()
 	sku=""
+	paint_seed=0
 	id=place.id
 	region=street.region
 	side=place.facing
@@ -49,6 +51,7 @@ func capture(street,place:Dictionary) -> void:
 		slot=(street.point(street.parking)-center)*side
 		if absf(slot.y)<3.1 and absf(slot.x)<52.:
 			sku=street.vehicle_sku
+			if street.exterior_model:paint_seed=int(street.exterior_model.get_meta("paint_seed",0))
 			yaw=street.parking.yaw+PI*.5+(PI if side<0. else 0.)
 
 func mount(scene,host,width:float,depth:float) -> void:
@@ -56,7 +59,7 @@ func mount(scene,host,width:float,depth:float) -> void:
 	# Align the road centreline and preserve the side, heading and offset.
 	var midpoint:=Vector3(width*.5,-.04,depth+6.1)
 	if sku and host.supply_index.has(sku):
-		var car:Node3D=host.mounted_art(scene,sku,midpoint+Vector3(slot.x,0.,slot.y))
+		var car:Node3D=host.mounted_art(scene,sku,midpoint+Vector3(slot.x,0.,slot.y),false,paint_seed)
 		car.name="CurbVehicle"
 		car.rotation.y=yaw
 	if row.is_empty():return

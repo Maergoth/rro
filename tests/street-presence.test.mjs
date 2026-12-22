@@ -26,6 +26,22 @@ function world(t){
   return {db,people,otherRegion,report,seen,tick:ms=>{now+=ms},now:()=>now};
 }
 
+test("observers see the driver’s saved paint again after returning a dealer preview",t=>{
+  const {db,people,report,tick}=world(t);
+  const vehicle="puddlejumper-city-car-00";
+  db.prepare("INSERT INTO personal_vehicles(character_id,sku,selected,paint_seed) VALUES(?,?,1,37)").run(people.Avery,vehicle);
+  const observed=(extra={})=>{
+    tick(250);
+    report("Avery",20,20,{mode:"car",vehicle,paintSeed:12,...extra});
+    return report("Blake",25,20).players.find(p=>p.id===people.Avery).paintSeed;
+  };
+  assert.equal(observed(),37);
+  assert.equal(observed({previewPaint:99}),99);
+  assert.equal(observed(),37);
+  assert.equal(observed({previewPaint:70000}),37);
+  assert.equal(observed({mode:"foot",vehicle:""}),undefined);
+});
+
 test("players see others in their block and the eight around it, never further",t=>{
   const {people,report,seen}=world(t);
   const at=n=>n*STREET_BLOCK+20; // the middle of block n

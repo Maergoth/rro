@@ -2,6 +2,7 @@ extends "check-car-cabin.gd"
 ## Exercise all personal car trims with real meshes. Passing a directory
 ## captures the entry model of each range plus the top track special.
 const Design=preload("res://scripts/car_design.gd")
+const Paint=preload("res://runtime3d/coach_finish.gd")
 const CoachFinish=preload("res://scripts/car_paint.gd")
 
 func run() -> void:
@@ -9,6 +10,9 @@ func run() -> void:
 	root.content_scale_mode=Window.CONTENT_SCALE_MODE_VIEWPORT
 	var items:Array=JSON.parse_string(FileAccess.get_file_as_string("res://runtime3d/data/vehicles.bin")).items
 	items.sort_custom(func(a,b):return a.variants[0].priceCents<b.variants[0].priceCents)
+	var colors:={}
+	for roll in range(1,33):colors[Paint.color_name(roll)]=Paint.color(roll)
+	check(colors.size()==24 and colors.has_all(["White","Grey","Black"]),"Shared car paint palette")
 	var total:=0
 	var cameras:=0
 	var styles:={}
@@ -23,6 +27,7 @@ func run() -> void:
 			var data:=fixture(11.)
 			if visual and i!=0 and not (item.recipe=="hyper" and i==5):continue
 			data.vehicle=variant.key
+			if not visual:data.paintSeed=total%24+1
 			# Some players get in while the cabin is still being assembled.
 			data.boarded=visual or i==0
 			data.destination=cafe
@@ -70,8 +75,13 @@ func run() -> void:
 				var source:=Street.Preparation.ArtImport.new(Street.Preparation.Art.path(item.code,i))
 				source.parse()
 				var paint:=CoachFinish.imported(source.state,i)
-				var color:=Vector3(paint.r,paint.g,paint.b)
-				check(paint.a>0. and color.distance_to(Vector3(cab.body_paint.r,cab.body_paint.g,cab.body_paint.b))<.04,"Imported paint "+variant.key)
+				check(paint.a>0.,"Legacy paint sample "+variant.key)
+				var reference:Vector4=shell.get_shader_parameter("paint_reference")
+				check(reference.w>0. and reference==Paint.paint_reference(item.code+"-V"+str(i)),"Body mask "+variant.key)
+				var color:=Paint.color(data.paintSeed)
+				var linear:=color.srgb_to_linear()
+				check(shell.get_shader_parameter("body_rgb")==Vector3(linear.r,linear.g,linear.b),"Paint uniform "+variant.key)
+				check(Color(color,.46).is_equal_approx(cab.body_paint),"Hood and doors "+variant.key)
 				var imperial:Texture2D=cab.cluster.paint.albedo_texture
 				b.hud.speed_unit="km/h"
 				b.update_camera(.08)

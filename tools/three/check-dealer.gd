@@ -9,7 +9,7 @@ func inventory(d,rotation:=0) -> Dictionary:
 	for i:int in d.stock.size():
 		var j:=(i+rotation)%6
 		var v:Dictionary=d.stock[i].variants[j]
-		offers.append({"sku":v.key,"priceCents":v.priceCents-11,"monthlyCents":v.stats.monthlyCents-2,
+		offers.append({"sku":v.key,"paintSeed":1+i+17*rotation,"priceCents":v.priceCents-11,"monthlyCents":v.stats.monthlyCents-2,
 			"maxMph":v.stats.maxMph,"xpPercent":v.stats.xpPercent+1,
 			"rarity":["Standard","Standard","Rare","Rare","Epic","Legendary"][j],
 			"perk":"+1% commute XP · 5% less upkeep" if j>1 else ""})
@@ -17,7 +17,7 @@ func inventory(d,rotation:=0) -> Dictionary:
 		"refreshAt":int(Time.get_unix_time_from_system()*1000.)+9321000}
 
 func own(sku:String,active:=true) -> Dictionary:
-	return {"sku":sku,"baseCents":2500,"paymentCents":61000,"payoffCents":610000,
+	return {"sku":sku,"paintSeed":44,"baseCents":2500,"paymentCents":61000,"payoffCents":610000,
 		"tradeCents":-120010,"monthlyCents":64250,"wearCents":750,"damage":30,
 		"bay":"personal" if active else null,"repairCents":11355,"xpPercent":12,"maxMph":75,"rarity":"Rare"}
 
@@ -32,6 +32,7 @@ func verify_offer(d,i:int) -> void:
 			var width:=font.get_string_size(label.text,HORIZONTAL_ALIGNMENT_LEFT,-1,label.get_theme_font_size("font_size")).x
 			check(width<=label.size.x,"Full finish label fits "+label.text)
 	check(d.stock[i].name in names and Menu.UI.money(terms.priceCents) in names,"Model and price agree with quote "+v.key)
+	check(names.has(Menu.Coach.color_name(terms.paintSeed)+"  ·  "+d.catalog[v.key].finish),"Color and finish agree with quote "+v.key)
 	var expected:="Rainbow Sheen" if i==11 else "Matte" if i==10 else "Satin" if i==0 else ""
 	if expected:
 		check(names.any(func(t):return t.ends_with("·  "+expected)),"Inspection finish "+v.key)
@@ -106,6 +107,7 @@ func run() -> void:
 		trims[offer.key]=true
 		var body:Node3D=d.lot().bodies[i]
 		check(not d.sheet.buttons.has("trim0") and offer.key==quote.offers[i].sku,"Limited selection")
+		check(body.get_meta("paint_seed",0)==quote.offers[i].paintSeed,"Lot paint "+offer.key)
 		check(body.has_node("V"+str(j)) and body.visible and d.lot().built[i]==j,"Show "+offer.key)
 		check(d.lot().bounds[i].size==Vector2(offer.size[0],offer.size[1]),"Dimensions "+offer.key)
 		check(d.within_reach(i) and b.walkable(b.position_2d),"Safe to approach "+offer.key)
@@ -118,6 +120,7 @@ func run() -> void:
 	press(b,KEY_E)
 	var original_speed:int=b.max_mph
 	d.sheet.buttons.seat.pressed.emit()
+	check(b.exterior_model.get_meta("paint_seed",0)==quote.offers[11].paintSeed,"Test drive matches the lot")
 	check(b.max_mph==quote.offers[11].maxMph,"Preview speed")
 	check(d.seated and not b.bicycle and b.hud.car_icon.visible,"Preview from bike")
 	press(b,KEY_E)
@@ -165,6 +168,7 @@ func run() -> void:
 	var spot:={"kind":"street","x":entrance.x+6,"z":entrance.y+2.8,"yaw":-PI*.5}
 	quote.items[0].bay="personal"
 	d.received(true,quote.merged({"pickup":spot},true),calls.back())
+	check(b.exterior_model.get_meta("paint_seed",0)==44,"Collect paint from garage")
 	check(b.vehicle_id==sku and b.max_mph==75,"Current ride and speed")
 	press(b,KEY_TAB)
 	d.sheet.buttons.garage.pressed.emit()
@@ -189,10 +193,21 @@ func run() -> void:
 	check(calls.back().financing=="loan" and calls.back().tradeSku==sku and calls.back().tradeCents==-120010,"Trade with payoff")
 	check(calls.back().monthlyCents==quote.offers[11].monthlyCents,"Send quoted upkeep")
 	quote.items[0]=own(quote.offers[11].sku)
+	quote.items[0].paintSeed=quote.offers[11].paintSeed
 	d.received(true,quote.merged({"pickup":spot},true),calls.back())
 	check(b.vehicle_id==quote.offers[11].sku and not d.menu_open(),"Purchased car")
 	var purchased:ShaderMaterial=b.exterior_model.get_child(0).get_child(0).get_active_material(0)
 	check(purchased.get_shader_parameter("rainbow"),"Collected the inspected Zenith finish")
+	check(b.exterior_model.get_meta("paint_seed",0)==12,"Pickup uses actual offer paint")
+	d.show_car(11)
+	quote.offers=quote.offers.duplicate(true)
+	quote.offers[11].paintSeed=1
+	var player_pos:=b.position_2d
+	check(d.apply_stock(quote.duplicate(true)) and not d.lot().built.has(11),"New paint on the same trim invalidates the display")
+	d.show_car(11)
+	check(b.position_2d==player_pos and d.lot().bodies[11].get_meta("paint_seed",0)==1,"Same trim repainted without moving player")
+	var original_paint:=Menu.Coach.color(12).srgb_to_linear()
+	check(b.exterior_model.get_meta("paint_seed",0)==12 and purchased.get_shader_parameter("body_rgb")==Vector3(original_paint.r,original_paint.g,original_paint.b),"No repaint on owned car")
 	quote.merge(inventory(d,1),true)
 	d.stock_due=Time.get_ticks_msec()
 	d.stream()

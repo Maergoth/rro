@@ -210,10 +210,28 @@ uniform vec3 outdoor_tint : source_color = vec3(1.);
 uniform float braking=0.;
 uniform float clear_coat=.06;
 uniform bool rainbow=false;
+uniform vec4 paint_reference=vec4(0.);
+uniform vec3 body_rgb=vec3(0.);
 global uniform float rro_stock_detail;
 uniform sampler2D coat_map : filter_linear_mipmap_anisotropic,repeat_enable;
 varying vec3 shell;
-void vertex(){shell=VERTEX;}
+void vertex(){
+	shell=VERTEX;
+	// Recolor before interpolation. The original linear RGB encodes both
+	// pigment and baked shading. Keep the darker panel seams and folds.
+	// Only paint (1) and its dark seam ink (0) can follow the base color.
+	if(paint_reference.w>0. && COLOR.a*255.<1.5){
+		vec3 source=round(COLOR.rgb*255.);
+		// coachwork.py uses the same trim on the dark arches and window
+		// frames. Its packed bytes can coincide with a shaded navy panel.
+		bool trim=source==vec3(8.,10.,17.) || source==vec3(1.,2.,5.);
+		float shade=dot(source,paint_reference.xyz)*paint_reference.w;
+		vec3 residual=source-paint_reference.xyz*shade;
+		bool panel=COLOR.a*255.>.5;
+		if(!trim && shade>.275 && shade<(panel?1.02:.46) && dot(residual,residual)<(panel?8.:5.))
+			COLOR.rgb=body_rgb*shade;
+	}
+}
 void fragment(){
 	int finish=int(round(COLOR.a*255.));
 	vec3 panel=normalize(NORMAL);

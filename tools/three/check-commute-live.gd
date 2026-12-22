@@ -249,6 +249,8 @@ func visit_dealer(trip,street) -> void:
 	assert(not street.driving and street.vehicle_sku==trip.vehicle and street.parking==prior)
 	assert(dealer.ledger.cash==starting_cash and not trip.waiting)
 	assert(dealer.offer(0).key==sku)
+	var quoted_paint:int=dealer.display_seed(0)
+	assert(quoted_paint>0 and dealer.lot().bodies[0].get_meta("paint_seed",0)==quoted_paint)
 	dealer.sheet.buttons.buy.pressed.emit()
 	assert(dealer.sheet.confirming and not dealer.pending)
 	dealer.sheet.buttons.loan.pressed.emit()
@@ -263,6 +265,7 @@ func visit_dealer(trip,street) -> void:
 	while dealer.pending:await process_frame
 	assert(not dealer.menu_open() and street.vehicle_id==sku and trip.vehicle==sku)
 	assert(street.vehicle_sku==sku and dealer.ledger.cash==starting_cash-price)
+	assert(street.exterior_model.get_meta("paint_seed",0)==quoted_paint)
 	assert(street.parking.x==dealer.shop.x+6)
 	await shot("shop-keys")
 	# Approach through the open forecourt, then board the purchased car.
@@ -399,9 +402,12 @@ func run() -> void:
 	print("Arrived at work without clocking in")
 	var address:String=team.arrived
 	var saved_car=game.restaurant_curb
+	assert(saved_car.paint_seed>0)
 	team.open_button.pressed.emit()
 	while not game.current_shift_id:await process_frame
 	while not game.realtime.authenticated:await process_frame
+	await process_frame
+	assert(game.current_floor.iso.scenery.get_node("CurbVehicle").get_meta("paint_seed",0)==saved_car.paint_seed)
 	print("Clocked in at ",address)
 	game.request_leave_shift()
 	while not game.travel or not is_instance_valid(game.travel.report):await process_frame
@@ -411,7 +417,7 @@ func run() -> void:
 	var venue_stop:Dictionary=street.places.filter(func(p):return p.id==address).front()
 	assert(street.position_2d.distance_to(street.door(venue_stop))<.2)
 	assert(street.point(street.parking).distance_to(street.door(venue_stop))<6.)
-	assert(saved_car.sku==street.vehicle_id)
+	assert(saved_car.sku==street.vehicle_id and street.exterior_model.get_meta("paint_seed",0)==saved_car.paint_seed)
 	await shot("shift-curb-report")
 	var close:=InputEventKey.new()
 	close.keycode=KEY_ESCAPE
@@ -444,7 +450,8 @@ func run() -> void:
 	assert(street.vehicle_id==saved_car.sku and street.point(street.parking).distance_to(street.point(parked))<.05)
 	assert(street.position_2d.distance_to(sidewalk)<.2,"%s expected %s"%[street.position_2d,sidewalk])
 	assert(street.position_2d.distance_to(street.door(venue_stop))<.3)
-	print("Restored street, owned vehicle and parking on a fresh client")
+	assert(street.exterior_model.get_meta("paint_seed",0)==saved_car.paint_seed)
+	print("Restored street, owned vehicle paint and parking on a fresh client")
 	await board()
 	game.travel.choice.buttons.home.pressed.emit()
 	game.travel.choice.buttons.manual.pressed.emit()

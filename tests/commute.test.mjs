@@ -152,6 +152,8 @@ test("a pedestrian may ask a stopped driver directly, with explicit consent and 
   const pending=ask();
   const accepted=send(id,"accept",{request:pending.request,pose,controls:{volume:4,radio:1}});
   const joined=notice(other);
+  assert.equal(joined.paintSeed,lot.offers.find(o=>o.sku===sku).paintSeed);
+  assert.equal(travel().paintSeed,joined.paintSeed);
   assert.equal(joined.token,accepted.token);
   assert.equal(joined.peer.name,"Rory");
   assert.equal(joined.controls.volume,4);
@@ -192,6 +194,8 @@ test("invited rider can control the passenger side, climate and music but never 
   assert.deepEqual(send(other,"nearby",curb).rides,[{driverId:id,vehicle:sku,name:"Rory",distance:2}]);
   assert.deepEqual(send(id,"sync",{token}),{waiting:true});
   const joined=send(other,"join",curb);
+  assert.equal(joined.paintSeed,lot.offers.find(o=>o.sku===sku).paintSeed);
+  assert.equal(travel().paintSeed,joined.paintSeed);
   assert.equal(joined.token,token);
   assert.equal(joined.vehicle,sku);
   assert.equal(joined.controls.glass0,1);
