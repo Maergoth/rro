@@ -314,14 +314,16 @@ function addOn(db:Database,reg:ContentRegistry,shift:string,house:string,worker:
 }
 
 const RAIL=[1,2,3,4,5,6,7,8];
-function freeSlot(db:Database,well:string){
+function freeSlot(db:Database,well:string,requested?:number){
   const slots=db.prepare("SELECT slot FROM bar_glasses WHERE well=? AND status='ready'").all(well);
-  return RAIL.find(n=>!slots.some(r=>r.slot===n));
+  return RAIL.find(n=>(requested===undefined || n===requested) && !slots.some(r=>r.slot===n));
 }
 
-function keep(db:Database,house:string,glass:Glass,well:string,mixer:string,now:number,grade:{score:number,used:{id:string,ml:number}[]},make:MakeTray,bartender:boolean,direct=false){
-  const slot=direct?null:freeSlot(db,well)??null;
-  if(!slot && !direct)throw new ApiError(409,"Clear a pickup spot first.");
+function keep(db:Database,house:string,glass:Glass,well:string,mixer:string,now:number,grade:{score:number,used:{id:string,ml:number}[]},make:MakeTray,bartender:boolean,placement?:{destination:"guest"|"carry"|"pass";slot?:number}){
+  const direct=placement?.destination==="guest",carry=placement?.destination==="carry";
+  const requested=placement?.slot;
+  const slot=direct || carry?null:freeSlot(db,well,requested)??null;
+  if(!slot && !direct && !carry)throw new ApiError(409,requested?"Spot "+requested+" is occupied. Choose another pad.":"Clear a pickup spot first.");
   const take=db.prepare("UPDATE bar_stock SET loaded=loaded-? WHERE restaurant_id=? AND item=? AND loaded>=?");
   for(const i of grade.used)if(!take.run(i.ml,house,i.id,i.ml).changes)throw new ApiError(409,"Restock the "+i.id+" first.");
   const recipe=JSON.parse(glass.recipe) as Recipe;
@@ -334,11 +336,11 @@ function keep(db:Database,house:string,glass:Glass,well:string,mixer:string,now:
     orderCents:0,quantity:1,servingDetails:{course:"drink",id:recipe.id,slot:c.drinkId??recipe.id,modifiers:recipe.modifiers??[],
       glass:recipe.glass,color:recipe.color,garnish:recipe.garnish,
       temperature:recipe.blendMs?"frozen":recipe.temperature??(recipe.glass==="mug"?"hot":"cold")}};
-  const tray=make(glass.party_id,direct?{...ctx,counterHandoff:true}:ctx);
+  const tray=make(glass.party_id,direct?{...ctx,counterHandoff:true}:carry?{...ctx,barHandCarry:true}:ctx);
   hygieneStep(db,{activity_id:BEVERAGE,party_id:glass.party_id,service_shift_id:glass.shift_id},ctx,mixer,now,true);
   db.prepare(`UPDATE bar_glasses SET status='ready',well=?,slot=?,mixed_at=?,mixer=?,score=?,tray=?,bartender=?
     WHERE id=?`).run(well,slot,now,mixer,grade.score,tray,Number(bartender),glass.id);
-  return {kept:true,ticketId:glass.id,...(direct?{handoff:tray}:{})};
+  return {kept:true,ticketId:glass.id,...(direct?{handoff:tray}:carry?{carrying:tray}:{slot})};
 }
 
 function barXP(db:Database,shift:string,worker:string,job:string,at:number,score:number,duty?:string){
@@ -388,14 +390,21 @@ export function barCommand(db:Database,reg:ContentRegistry,layout:C,current:C,ho
   if(action==="bar.claim"){
     if(drink.status!=="waiting" || db.prepare(`SELECT 1 FROM bar_glasses WHERE shift_id=?
       AND status='mixing' AND (well=? OR mixer=?)`).get(shift,well,worker))throw new ApiError(409,"The drink or well is already in use.");
-    if(!atCounter && !freeSlot(db,well))throw new ApiError(409,"The drink pass is full.");
+    // Even a full rail permits a bartender to walk a glass out by hand.
     db.prepare("UPDATE bar_glasses SET status='mixing',mixer=?,well=?,started=? WHERE id=?").run(worker,well,now,drink.id);
     return {ticketId:drink.id};
   }
   if(drink.status!=="mixing" || drink.well!==well || drink.mixer!==worker)throw new ApiError(409,"Claim this drink first.");
   const direct=p.destination==="guest";
   if(direct && (!atCounter || p.seat!==drink.seat))throw new ApiError(409,"Only hand this drink to the guest who ordered it at this bar.");
-  if(!direct && p.destination!==undefined && p.destination!=="pass")throw new ApiError(400,"Choose the drink pass or the ordering guest.");
+  const carry=p.destination==="carry";
+  if(!direct && !carry && p.destination!=="pass")throw new ApiError(400,"Choose the drink pass, carry the glass or serve the ordering guest.");
+  // Only simulated staff use the first available pad. Never move a player’s
+  // paired glass and ticket to a different pad after a stale snapshot.
+  if(p.destination==="pass" || p.slot!==undefined || p.ticketSlot!==undefined){
+    if(carry || direct || !RAIL.includes(p.slot) || p.slot!==p.ticketSlot)
+      throw new ApiError(400,"Place the drink and ticket on the same numbered pad.");
+  }
   const recipe=JSON.parse(drink.recipe) as Recipe;
   const job=recipe.blendMs?"bartender-blend":"bartender-pour";
   const attributes=characterAttributes(db,worker);
@@ -425,7 +434,7 @@ export function barCommand(db:Database,reg:ContentRegistry,layout:C,current:C,ho
   const fatigue=fatiguePenalty(condition(db,shift,worker,now),strain);
   if(grade.score<100 && skill && Math.random()*100<skill.resist)grade.score=Math.round((100+grade.score)/2);
   grade.score=Math.min(100,Math.max(5,grade.score+technique-fatigue-(current.role_id==="bartender"?0:skill?.cover??18)));
-  const result=keep(db,house,drink,well,worker,now,grade,make,current.role_id==="bartender",direct);
+  const result=keep(db,house,drink,well,worker,now,grade,make,current.role_id==="bartender",{destination:p.destination,slot:p.slot});
   if(gear.boost)spendBoost(db,gear.boost);
   if(gear.consume)db.prepare("DELETE FROM house_stock WHERE id=? AND shift_id=? AND borrower=?")
     .run(gear.consume,shift,worker);

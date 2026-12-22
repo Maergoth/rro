@@ -51,7 +51,7 @@ func received(ok:bool,data:Dictionary,_status:int) -> void:
 		feedback.text=data.get("error",{}).get("message","You’re no longer in this home.")
 		refresh_in=1.5
 		return
-	feedback.text="R   Find open seats at the curb. Drivers can offer a seat from their car." if data.joined else "You keep your own money, gear and job."
+	feedback.text="Face a friend’s stopped car and press E to ask for a ride." if data.joined else "You keep your own money, gear and job."
 	if crew==data and not confirming:return
 	crew=data
 	room.group_state=crew

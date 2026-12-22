@@ -28,6 +28,7 @@ var game
 var room
 const FloorEquipment=preload("res://scripts/floor_equipment.gd")
 var equipment:FloorEquipment
+var pickups:=preload("res://scripts/drink_pickup.gd").new()
 var timers:=preload("res://scripts/egg_timer.gd").new()
 var shift_toggle:Button
 var shift_strip:Control
@@ -403,6 +404,7 @@ func refresh(s:Dictionary) -> void:
 		light={"key":"light-switch","title":"Light switch","point":center,"bounds":AABB(center-extent,2.*extent),
 			"front":Vector2(wall.dx,wall.dy),"level":int(s.shift.lightLevel),"jobs":[],"party":""}
 		events.append(light)
+	pickups.sync(self)
 	sample=Hitches.record(&"hud_targets",sample)
 	if is_instance_valid(menu_copy):
 		# Keep their page through ordinary arrivals and floor plan changes.
@@ -632,6 +634,15 @@ const ParlorArt=preload("res://scripts/parlor_art.gd")
 func _select(place:Dictionary,refreshing:=false) -> void:
 	if place.get("preview"):return
 	if place.has("point") and not _in_reach(place):return
+	if place.key=="tray-stack":
+		if refreshing:return
+		_close_picker()
+		if place.operation=="blocked":
+			game.show_status(place.title)
+			return
+		game.send_movement(Vector2.ZERO)
+		game.realtime.send_command("floor.tray",game.current_shift_id,{"objectId":place.objectId,"size":place.size,"operation":place.operation})
+		return
 	if place.get("sit"):
 		if not refreshing:_staff_seat(place.objectId)
 		return
@@ -644,15 +655,20 @@ func _select(place:Dictionary,refreshing:=false) -> void:
 	if place.key=="computer":
 		_computer(place.objectId)
 		return
+	if place.has("pickup"):
+		pickups.take(self,place,Input.is_key_pressed(KEY_SHIFT))
+		return
 	if place.key=="bar-well":
 		var point:Vector3=place.point
 		if _at_object(place.objectId,Vector2(point.x,point.z)*2.,place.reach):
 			_close_picker()
 			game.open_bar(place.objectId)
 			return
-		if not place.jobs:
-			game.show_status("No glasses ready for pickup.")
-			return
+		game.show_status("Aim at a glass or a ticket to pick it up." if place.get("glasses") else "No glasses ready for pickup.")
+		return
+	if place.key=="service-station" and place.get("glasses") and not refreshing and (_glasses_aboard() or not data.get("pourMenu")) and place.jobs.all(func(job):return _drink_pickup(job)):
+		game.show_status("Aim at a glass or a ticket to pick it up.")
+		return
 	if place.get("tool"):
 		_equipment(place.tool,"return" if equipment.held.get(place.tool)==room.local_id else "take")
 		return
@@ -683,7 +699,11 @@ func _select(place:Dictionary,refreshing:=false) -> void:
 	if place.key=="table" and not refreshing:
 		var loose:=""
 		for job in jobs:
-			if job.get("challengeKind")!="tray" or not job.context.get("drinkOnly") or job.get("claimedByCharacterId")!=room.local_id:continue
+			if job.get("challengeKind")!="tray" or job.get("claimedByCharacterId")!=room.local_id:continue
+			if _food_drop(job) and (job.get("partyId")==place.party or job.context.get("writtenTableId")==place.objectId):
+				_start(job.id,place.objectId)
+				return
+			if not job.context.get("drinkOnly"):continue
 			# Resume a partial round here before matching another pour on the same tray.
 			if job.get("partyId") and job.partyId==place.party and (job.phaseIndex>0 or job.context.get("drinkCarried")):
 				_start(job.id,place.objectId)
@@ -715,8 +735,7 @@ func _select(place:Dictionary,refreshing:=false) -> void:
 	var bar:bool=place.key=="service-station" and not data.get("pourMenu",[]).is_empty()
 	var rail:bool=place.key in ["service-station","bar-well"]
 	var aboard:=_glasses_aboard() if rail else 0
-	var batch:=_drink_batch(jobs,16-aboard) if rail else {}
-	amount+=int(not batch.is_empty())
+	if rail:amount-=jobs.filter(_drink_pickup).size()
 	if bar:
 		extras+=1
 		amount+=data.pourMenu.size() if not aboard else 1
@@ -788,7 +807,7 @@ func _select(place:Dictionary,refreshing:=false) -> void:
 	if terminal:
 		picker.set_meta("checks",[data.has("posChecks"),data.get("posChecks",[])])
 	if place.key=="service-tablet":picker.set_meta("tablet_map",true)
-	var heading:=UI.text(picker,Rect2(20,8,290,46),"Drink pickup" if rail and not (bar and not aboard) else "Pour Drinks" if bar else place.title,23,GOLD,820)
+	var heading:=UI.text(picker,Rect2(20,8,290,46),"Pour drinks" if bar else place.title,23,GOLD,820)
 	var font:=heading.get_theme_font("font")
 	var width:=font.get_string_size(place.title,HORIZONTAL_ALIGNMENT_LEFT,-1,23).x
 	if width>290.:heading.add_theme_font_size_override("font_size",maxi(15,floori(23.*290./width)))
@@ -841,13 +860,7 @@ func _select(place:Dictionary,refreshing:=false) -> void:
 		orders.setup(plan,data,selected,jobs)
 		plan.table_selected.connect(func(_ids):scroll.scroll_vertical=0)
 	if grill:_grill_status(rows)
-	if batch:
-		_choice(rows,("Add to tray" if aboard else "Load tray")+"  ·  %d drinks"%batch.count,_load_drinks.bind(place.objectId,batch),true)
-		var glasses:=PackedStringArray()
-		for job in jobs:
-			if job.id in batch.ids:glasses.append(_drink_label(job))
-		actions.back().tooltip_text="\n".join(glasses)
-	if aboard:_host_line(rows,"%d / 16 on tray"%aboard,GOLD)
+	if aboard:_host_line(rows,"%d / %d on tray"%[aboard,_tray_capacity()],GOLD)
 	elif bar:
 		for drink in data.pourMenu:_choice(rows,drink.label,_pour.bind(drink.id),true)
 	if place.get("details"):_host_line(rows,place.details,WHITE)
@@ -879,11 +892,6 @@ func _select(place:Dictionary,refreshing:=false) -> void:
 		_choice(rows,"Seat %d   ·   %s unavailable"%[order.seat,order.label],_shortage.bind(order),true)
 	if place.key=="bain-marie":_choice(rows,"Store sides",_side_picker.bind(place.objectId),false)
 	if cold:_choice(rows,"Cold sides",_side_picker.bind(place.objectId,"prep"),false)
-	# Keep the handoff discoverable even during a manager recovery or a
-	# partial drop. A second E opens the same seat map as a fresh tray.
-	if place.key=="table":
-		for job in jobs:
-			if _food_drop(job):_choice(rows,"Deliver food",_start.bind(job.id,place.objectId),true)
 	if spot:
 		var check:="Check table" if place.key=="table" else "Check "+str(place.title)
 		if data.parties.any(func(p):return p.id==spot and p.get("drinksServed",false)):
@@ -903,14 +911,9 @@ func _select(place:Dictionary,refreshing:=false) -> void:
 			continue
 		if t.context.get("cleanLoad"):label="Store clean dishes" if t.context.get("cleanCarried") else "Pick up clean dishes"
 		if t.context.get("drinkOnly"):
-			label="Pick up drinks" if _drink_pickup(t) else "Serve drinks"
-			if t.context.get("drinkTray") and t.phaseIndex==0:label="Load drink tray"
-			if _drink_pickup(t):
-				if aboard+int(t.context.get("drinkTray",1))>16:
-					_host_line(rows,_drink_label(t)+"  ·  Tray full",WHITE)
-					continue
-				label=("Add" if aboard else "Load")+"  ·  "+_drink_label(t)
-			elif t.context.get("freePour"):label+="  ·  "+str(t.context.drinkLabel)
+			if _drink_pickup(t) and rail:continue
+			label="Serve drinks" if not _drink_pickup(t) else _drink_label(t)
+			if t.context.get("freePour") and not _drink_pickup(t):label+="  ·  "+str(t.context.drinkLabel)
 		elif t.context.get("freePour"):label="Pour "+str(t.context.drinkLabel)
 		elif t.challengeKind=="tray":label="Deliver food" if t.phaseIndex else "Load tray"
 		elif t.challengeKind=="sear":label="Check pan" if t.context.get("panActive") else "Start cooking"
@@ -932,7 +935,7 @@ func _select(place:Dictionary,refreshing:=false) -> void:
 				_host_line(rows,label,WHITE)
 				for side in missing:_host_line(rows,side,GOLD)
 				continue
-		if place.key!="table" or not _food_drop(t):
+		if place.key!="table" or not (_food_drop(t) or t.context.get("drinkCarried")):
 			_choice(rows,label,_start.bind(t.id,place.get("objectId","")),true)
 		if t.get("rackSteps"):_choice(rows,"Wash a rack",_rack.bind(t),false)
 		# Retain active abilities and manager cover at their actual station.
@@ -1209,9 +1212,53 @@ func open_drinks() -> bool:
 	if data.get("vitals",{}).get("exhausted") or not data.get("pourMenu"):return false
 	for place in events:
 		if place.key=="service-station" and _in_reach(place):
-			_select(place)
+			game.show_status("Drink ready. Aim at the glass or pour another.")
 			return true
 	return false
+
+func _tray_worker() -> Dictionary:
+	for p in data.get("presences",[]):
+		if p.characterId==room.local_id:return p
+	return {}
+
+func _tray_capacity() -> int:
+	var worker:=_tray_worker()
+	if worker.get("trayAt"):return 0
+	return {"large":16,"small":4}.get(worker.get("traySize",""),1)
+
+func _require_tray(count:int,meal:=false,plates:=1) -> bool:
+	if not data.get("layout",{}).get("walkToWork"):return true
+	var capacity:=_tray_capacity()
+	if count<=capacity and not (meal and plates>1 and capacity==4):return true
+	if not capacity:game.show_status("Pick up your tray where you set it down.")
+	elif capacity==16:game.show_status("A large tray holds 16 glasses. Serve some before adding more.")
+	elif capacity==4 or count>4 or (meal and plates>1):game.show_status("Take a large tray from the kitchen pass or drinks station.")
+	else:game.show_status("One item by hand. Take a tray at the kitchen pass or drinks station to carry more.")
+	return false
+
+func _meal_fits(t:Dictionary) -> bool:
+	if t.get("challengeKind")!="tray" or t.context.get("practice") or t.context.get("guestChallenge"):return true
+	if t.get("phaseIndex",0)>0 or t.context.get("drinkCarried"):return _require_tray(1)
+	if t.context.get("drinkOnly"):return _require_tray(_glasses_aboard()+int(t.context.get("drinkTray",1)))
+	var plates:=int(t.context.get("quantity",1))
+	return _require_tray(plates+int(bool(t.context.get("includeDrink",false))),true,plates)
+
+func _tray_event(place:Dictionary,hit:Dictionary) -> Dictionary:
+	var worker:=_tray_worker()
+	var picked_size:String=hit.size
+	var operation:="take"
+	var title:="Take a large tray  ·  16 glasses" if picked_size=="large" else "Take a small tray  ·  4 glasses"
+	if worker.get("trayAt"):
+		operation="lift" if worker.trayAt==place.objectId and hit.owner==room.local_id else "blocked"
+		title="Pick up your "+picked_size+" tray" if operation=="lift" else "Pick up the tray you set down first."
+	elif worker.get("traySize"):
+		operation="return"
+		title="Put down your "+worker.traySize+" tray"
+	elif hit.owner:
+		operation="blocked"
+		title="Another server's tray"
+	return {"key":"tray-stack","title":title,"size":picked_size,"operation":operation,"point":place.point,
+		"objectId":place.objectId,"reach":place.reach,"jobs":[],"party":""}
 
 func _glasses_aboard() -> int:
 	var count:=0
@@ -1233,14 +1280,19 @@ func _drink_label(task:Dictionary) -> String:
 			if party.id==task.partyId:return label+"  ·  "+str(party.tableLabel)
 	return label
 
-func _drink_batch(jobs:Array,capacity:=16) -> Dictionary:
-	# Keep each round together. Fill up to 16 glasses while leaving single
-	# rounds available independently, including a full 16-top.
+func _drink_batch(jobs:Array,capacity:=16,first:="") -> Dictionary:
+	# Keep the selected order and fit whole rounds around it.
 	var groups:={0:[]}
+	if first:
+		var chosen:=jobs.filter(func(t):return t.id==first and t.get("state")=="open" and not t.phaseIndex)
+		if not chosen:return {}
+		var used:=int(chosen[0].context.get("drinkTray",0))
+		if used<=0 or used>=capacity:return {}
+		groups={used:[first]}
 	var best:=0
 	for task in jobs:
 		var ctx:Dictionary=task.context
-		if task.get("challengeKind")!="tray" or task.phaseIndex!=0 or task.get("state")!="open" or not _drink_pickup(task):continue
+		if task.id==first or task.get("challengeKind")!="tray" or task.phaseIndex!=0 or task.get("state")!="open" or not _drink_pickup(task):continue
 		if ctx.get("guestChallenge") or ctx.get("practice"):continue
 		if ctx.get("freePour"):
 			if ctx.get("pouredBy")!=room.local_id or task.get("partyId"):continue
@@ -1252,22 +1304,6 @@ func _drink_batch(jobs:Array,capacity:=16) -> Dictionary:
 			groups[count+n]=groups[count]+[task.id]
 			if count>0:best=maxi(best,count+n)
 	return {"ids":groups[best],"count":best} if best else {}
-
-func _load_drinks(station:String,batch:Dictionary) -> void:
-	# A teammate can take a staged glass while the mouse button is held.
-	if not is_instance_valid(picker) or picker.get_meta("counter","")!=station:return
-	for place in events:
-		if place.get("objectId")!=station or place.key not in ["service-station","bar-well"] or not _in_reach(place):continue
-		if _drink_batch(place.jobs,16-_glasses_aboard())!=batch:
-			_select(place,true)
-			return
-		var ids:Array=batch.ids
-		for task in place.jobs:
-			if task.id==ids[0]:
-				_close_picker()
-				game.begin_activity(task.merged({"drinkLoads":ids.slice(1)}))
-				return
-	_close_picker()
 
 func _pour(id:String) -> void:
 	_close_picker()
@@ -1527,6 +1563,7 @@ func _rack(task:Dictionary) -> void:
 
 func can_start(t:Dictionary) -> bool:
 	if data.get("vitals",{}).get("exhausted"):return false
+	if not _meal_fits(t):return false
 	if t.context.get("panActive"):
 		if not _available(t) or (t.get("stop") and not _at_stop(t.stop)):return false
 	elif t.get("challengeKind")=="sear" and t.get("applianceId"):
@@ -1567,6 +1604,7 @@ func _start(id:String,object_id:String="") -> void:
 	_close_picker()
 	for t in data.tasks:
 		if t.id==id and _available(t):
+			if not _meal_fits(t):return
 			if object_id and object_id==t.context.get("writtenTableId") and t.challengeKind=="tray" and _station(t)=="table":
 				for place in events:
 					if place.get("objectId")==object_id and place.party!=t.partyId:
@@ -1649,7 +1687,19 @@ func _hover() -> Dictionary:
 	var closest:=4.5
 	for place in events:
 		var point:Vector3=place.point
+		if place.has("glasses") and lens.position.distance_squared_to(point)<9. and _in_reach(place):
+			var hit:=pickups.aimed(place,lens)
+			if hit and hit.hit_distance<closest:
+				closest=hit.hit_distance
+				selected=hit
+				continue
 		if place.has("bounds"):
+			if place.key in ["pass","service-station"] and data.get("layout",{}).get("walkToWork"):
+				var tray:Dictionary=room.iso.serving_trays.hit(place.objectId,lens)
+				if tray and tray.distance<closest and _reachable(Vector2(point.x,point.z)*2.,INF):
+					closest=tray.distance
+					selected=_tray_event(place,tray)
+					continue
 			var hit=place.bounds.intersects_ray(lens.position,-lens.basis.z)
 			var title:=""
 			if place.has("order_bounds"):
@@ -2065,7 +2115,7 @@ func _process(delta:float) -> void:
 			info.show()
 		var lens:Camera3D=room.iso.lens
 		for key in room.iso.events.targets:
-			if focus.get("key") in ["walk-in","egg-timer"] or focus.get("canId") or _drawer_target(focus):break
+			if focus.has("pickup") or focus.get("key") in ["walk-in","egg-timer"] or focus.get("canId") or _drawer_target(focus):break
 			var obj:Node3D=room.iso.events.props.get(key)
 			if not is_instance_valid(obj):continue
 			var ray:=obj.position-lens.position
@@ -2077,7 +2127,7 @@ func _process(delta:float) -> void:
 				focus={"id":room.iso.events.targets[key],"title":"Inspect","jobs":[]}
 				break
 		var manager:=_stock_manager()
-		if manager:focus={"key":"manager-stock","slot":manager,"title":"Ask manager to check stock","jobs":[]}
+		if manager and not focus.has("pickup"):focus={"key":"manager-stock","slot":manager,"title":"Ask manager to check stock","jobs":[]}
 		if focus:
 			info.text="E   "+str(focus.title)
 			if focus.get("key")=="egg-timer":info.text=str(focus.title)

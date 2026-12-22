@@ -48,7 +48,7 @@ func setup(host,management:Control) -> void:
 	var count:=int(ui.data.get("homeInvites",0))
 	var message:="Invitations and keys" if not count else ("%d invitation"%count if count==1 else "%d invitations"%count)
 	row(3,"friends","player","Visit friends",message,ui.open_housing.bind("","",true))
-	row(4,"drive","car","Drive around","Explore the district",drive)
+	ui.label(page,Rect2(26,473,647,72),"Close destinations to explore the district freely.",18,MID,640,HORIZONTAL_ALIGNMENT_CENTER)
 	quick=ui.panel(self,Rect2(819,795,699,76),Color("155d86"),38)
 	for i in 3:
 		var entry:Array=[["World","earth",game.navigate_to.bind(game.show_market_screen)],["Group up","player",ui.open_team],["Settings","info",ui.settings]][i]
@@ -72,7 +72,7 @@ func select(managing:bool) -> void:
 	page.visible=not managing
 	quick.visible=not managing
 	if ui.controls.has("back"):
-		ui.controls.back.tooltip_text="Back to destinations" if managing else "Get out"
+		ui.controls.back.tooltip_text="Back to destinations" if managing else "Close destinations"
 	for b:Button in [destinations,manage]:
 		var selected:bool=b==manage if managing else b==destinations
 		UI.skin(b,WHITE if selected else Color("155d86"),Color.TRANSPARENT,WHITE if selected else Color("206993"),30)
@@ -83,6 +83,3 @@ func go_home() -> void:
 	var home:Dictionary=ui.data.housing
 	var id:String=ui.data.character.id
 	game.choose_trip({"kind":"home","id":home.get("siteId",""),"name":home.name,"ownerId":id,"regionId":home.regionId},game.open_address.bind(home.regionId,id))
-
-func drive() -> void:
-	game.choose_trip({"kind":"roam","regionId":ui.home.id,"name":ui.home.name},Callable())

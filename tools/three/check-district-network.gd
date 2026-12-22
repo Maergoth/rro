@@ -3,6 +3,22 @@ extends "check-commute-street.gd"
 const Roads=preload("res://scripts/district_roads.gd")
 const SIZE:=Vector2(3000,2240)
 
+func check_corridors(roads:Roads,region:String) -> void:
+	var dry:=0
+	var served:=0
+	var isolated:=0
+	for i in roads.base.size():
+		var edge:=roads.base[i]
+		var x:=i%roads.stride
+		var y:=floori(float(i)/roads.stride)
+		if edge&16 and not (x and roads.base[i-1]&16 or roads.base[i+1]&16):isolated+=1
+		if edge&32 and not (y and roads.base[i-roads.stride]&32 or roads.base[i+roads.stride]&32):isolated+=1
+		if x==roads.cells.x or y==roads.cells.y or roads.rows[y][x]!=".":continue
+		dry+=2
+		served+=(edge&1)+(roads.base[i+roads.stride]&1)
+	check(isolated==0,region+" marked a single block as a main road")
+	check(served>.85*dry,region+" lost residential street frontage")
+
 func check_traffic(roads:Roads,region:String) -> void:
 	var fleet:=preload("res://scripts/commute_activity.gd").new()
 	fleet.street={"roads":roads}
@@ -33,6 +49,7 @@ func check_network() -> void:
 		var roads:=Roads.new()
 		var park:={"x":82.8,"z":171.,"kind":"street"}
 		roads.setup(region,SIZE,[home,cafe],{"parking":park})
+		check_corridors(roads,region)
 		roads._build()
 		var ids:=roads.graph.get_point_ids()
 		var visited:={}
@@ -73,6 +90,25 @@ func check_network() -> void:
 				break
 	print("Districts ",Roads.GRID.REGIONS.size()," segments ",total," labels ",names)
 
+func drive_bridge() -> void:
+	# Stream the 3D bridge and both approaches while driving in the
+	# eastbound lane. The pedestrian rails must leave the roadway clear.
+	var data:=gulf()
+	data.vehicle=fixture(13.).vehicle
+	data.resume={"vehicle":data.vehicle,"x":1690.,"z":1441.7,"yaw":-PI*.5}
+	var b:=make(data)
+	b.activity.set_process(false)
+	b.driving=true
+	b.speed=12.
+	for i in 900:
+		b.drive(Vector2.UP,1./90.)
+		if i%30==0:
+			b.stream()
+			b.build_more(100)
+			check(b.legal_pose(b.position_2d,b.yaw) and not b.roads.water(b.position_2d),"Bridge lane left the road")
+	check(b.position_2d.x>1890. and b.speed>20.,"Manual driving stopped on Gulf bridge "+str(b.position_2d))
+	b.free()
+
 func gulf() -> Dictionary:
 	var data:=fixture(13.)
 	data.regionId="us-gulf-coast"
@@ -98,6 +134,7 @@ func gulf() -> Dictionary:
 func run() -> void:
 	if not configure_benchmark():return
 	check_network()
+	drive_bridge()
 	var b:=make(gulf())
 	b.activity.set_process(false)
 	b.hud.show_map()

@@ -354,7 +354,8 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
         return send(res,200,homeVisit(db,account.characterId,sessionId,await readBody(req,4*MAX_BODY_BYTES)));
       if (method==="GET" && url.pathname==="/v1/housing")
         return send(res,200,housing(db,account.characterId,url.searchParams.get("regionId")??undefined,
-          url.searchParams.get("preview")??undefined,url.searchParams.get("area")??undefined,url.searchParams.get("shape")??undefined));
+          url.searchParams.get("preview")??undefined,url.searchParams.get("area")??undefined,url.searchParams.get("shape")??undefined,
+          url.searchParams.has("lot")?Number(url.searchParams.get("lot")||NaN):undefined));
       if (method==="POST" && url.pathname==="/v1/housing"){
         // Large custom homes submit two floors of up to 36 × 28 tiles, walls and switches.
         const body=await readBody(req,4*MAX_BODY_BYTES);

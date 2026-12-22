@@ -204,7 +204,8 @@ for(const delay of [60_000,60_001])test("hot, fountain and well drinks reach the
     send(mix,"bar.claim",{ticketId,wellId});
     const pours=recipe.ingredients.map(i=>({id:i.id,ms:Math.round(i.ml*1000/i.mlPerSec)}));
     tick(18000);
-    send(mix,"bar.keep",{pours,garnish:recipe.garnish,blendMs:recipe.blendMs,ticketId,wellId});
+    const slot=queued.bar.tickets.findIndex(t=>t.id===ticketId)+1;
+    send(mix,"bar.keep",{pours,garnish:recipe.garnish,blendMs:recipe.blendMs,ticketId,wellId,destination:"pass",slot,ticketSlot:slot});
   }
   const ready=view(mix);
   assert.equal(ready.bar.tickets.length,0);
@@ -223,6 +224,7 @@ for(const delay of [60_000,60_001])test("hot, fountain and well drinks reach the
     return view(Nico).tasks.find(r=>r.context.pourId===taskId).id;
   };
   const mug=prepare("espresso"),soda=prepare("soda");
+  send(Nico,"floor.tray",{objectId:station,operation:"take",size:"large"});
   const load=(taskId,drinkLoads)=>{
     const {challenge}=send(Nico,"task.claim",{taskId,visual:true,drinkLoads});
     send(Nico,"task.action",{taskId,phase:0,inputs:visualAnswer(challenge)});

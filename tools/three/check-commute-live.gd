@@ -76,7 +76,8 @@ func board() -> void:
 	street.interact()
 	while street.boarding_deadline:await process_frame
 	assert(game.travel.street==street and street.choosing and street.driving)
-	assert(game.travel.choice.buttons.has("drive") and not game.travel.choice.buttons.has("automatic"))
+	assert(game.travel.choice.page_title=="Where to?" and not game.travel.choice.buttons.has("automatic"))
+	assert(not game.travel.choice.buttons.has("drive") and not game.travel.choice.buttons.has("ride"))
 	await process_frame
 
 func arrive_home() -> void:
@@ -111,8 +112,11 @@ func arrive_home() -> void:
 	while not dashboard.housing_window.frontage.street:await process_frame
 	var warm=dashboard.housing_window.frontage.street
 	assert(warm.lens.environment.sky and room.view.lens.environment.sky==warm.lens.environment.sky)
-	assert(warm.district.get_parent()==room.view.room and not warm.is_visible_in_tree())
-	assert(warm.activity.cars.is_empty() and warm.activity.walkers.is_empty())
+	assert(warm.district.get_parent()==warm.stage and not warm.is_visible_in_tree())
+	assert(warm.stage.find_world_3d()==room.view.viewport_3d.find_world_3d())
+	var home_block=warm.batches[warm.last_block]
+	var residence=room.view
+	assert(warm.frozen and warm.process_mode==Node.PROCESS_MODE_DISABLED)
 	var front:Array=room.draft.state.snapshot.levels[0].windows[2]
 	assert(PackedInt32Array(front)==PackedInt32Array([2,3,14,15]),str(front))
 	var spawn:Vector2=room.view.motion.position
@@ -123,6 +127,20 @@ func arrive_home() -> void:
 	room.view.eye_camera()
 	dashboard.housing_window.frontage.sync_view()
 	assert(warm.district.visible)
+	var exterior=dashboard.housing_window.frontage
+	assert(exterior.looking_out() and exterior.is_processing())
+	var tick:float=warm.activity.signal_clock
+	for i in 240:
+		exterior._process(.05)
+		if (warm.activity.cars or not warm.activity.counts.x) and (warm.activity.walkers or not warm.activity.counts.y):break
+		await process_frame
+	assert(warm.activity.signal_clock>tick)
+	assert((warm.activity.cars or not warm.activity.counts.x) and (warm.activity.walkers or not warm.activity.counts.y))
+	for person in warm.activity.cars+warm.activity.walkers:
+		assert(person.node.get_parent()==warm.district)
+		if person.node.visible:
+			assert(warm.activity._in_frontage(person.point))
+			assert(person.node.global_position.is_equal_approx(warm.district.to_global(person.node.position)))
 	await shot("family-window" if room.family else "terrace-window")
 	room.view.motion.position=spawn
 	room.view.pitch=tilt
@@ -136,6 +154,9 @@ func arrive_home() -> void:
 	var lot=warm.places.filter(func(p):return p.kind=="home" and p.mine).front()
 	var visit_key:=Vector2i((warm.point(lot)/warm.BLOCK).floor())
 	var address:Dictionary=warm.map_blocks[visit_key].filter(func(p):return p.id==lot.id).front()
+	assert(warm.batches[visit_key]==home_block and game.travel.threshold.staged==residence)
+	assert(warm.lens.environment==residence.lens.environment)
+	assert(residence.room.get_world_3d()==warm.district.get_world_3d() and residence.room.is_visible_in_tree())
 	assert(address.snapshot.levels[0].windows[2]==front)
 	assert(address.snapshot.levels[0].pieces.size()==room.draft.state.home.layout.objects.size())
 	var expected:=0
@@ -320,8 +341,11 @@ func finish_home_route(street,walk_in:=false) -> void:
 		street.position_2d=pos
 		await process_frame
 		assert(not old.get_ref())
-		while not threshold.staged:await process_frame
+		while not threshold.staged or threshold.cursor>=0:await process_frame
 		var prepared=threshold.staged
+		assert(prepared.room.get_world_3d()==street.district.get_world_3d() and prepared.room.is_visible_in_tree())
+		assert(street.lens.environment==prepared.lens.environment)
+		var street_block=street.batches[street.Preparation.cell(home)]
 		var door:Vector2i=street.nearby_door
 		var yaw:float=street.yaw
 		assert(not street.walk_through_door(Vector2.RIGHT) and not street.frozen)
@@ -336,6 +360,8 @@ func finish_home_route(street,walk_in:=false) -> void:
 		while game.travel:await process_frame
 		var market=game.career_view.housing_window
 		assert(not market.loading and not market.page and market.builder.view==prepared)
+		assert(street.batches[street.Preparation.cell(home)]==street_block)
+		assert(prepared.room.get_world_3d()==street.district.get_world_3d())
 		assert(is_equal_approx(prepared.motion.map.speed,4.8*1.1))
 		game.bootstrap.character.webEffects=original
 		assert(prepared.can_process() and prepared.is_visible_in_tree() and prepared.draft.floors.size()==2)
@@ -360,11 +386,8 @@ func run() -> void:
 	var trip=game.travel
 	var street=trip.street
 	var curb:Dictionary=street.parking
-	trip.choice.go_back()
-	assert(not street.choosing and not street.driving and street.can_board() and not street.arrival,"Cancelled destination left vehicle at %s with driver at %s, choosing=%s driving=%s"%[street.parking,street.position_2d,street.choosing,street.driving])
-	await board()
-	trip.choice.buttons.drive.pressed.emit()
-	assert(street.driving and not street.automatic and not street.destination and not street.choosing)
+	escape()
+	assert(street.driving and street.free_roam and not street.automatic and not street.destination and not street.choosing)
 	assert(street.position_2d==street.point(curb))
 	await street_menu(street,true)
 	var destinations:=InputEventKey.new()
@@ -372,8 +395,8 @@ func run() -> void:
 	destinations.pressed=true
 	street._input(destinations)
 	await process_frame
-	assert(street.choosing and trip.choice.buttons.has("drive"))
-	trip.choice.buttons.drive.pressed.emit()
+	assert(street.choosing and trip.choice.page_title=="Where to?")
+	trip.choice.buttons.back.pressed.emit()
 	assert(street.driving and not street.choosing and not street.automatic)
 	street.interact()
 	street.update_camera(.55)
@@ -387,7 +410,7 @@ func run() -> void:
 	assert(trip.choice.buttons.has("automatic"))
 	await shot("choices")
 	trip.choice.buttons.back.pressed.emit()
-	assert(trip.choice.buttons.has("drive"))
+	assert(trip.choice.page_title=="Where to?")
 	trip.choice.buttons.work.pressed.emit()
 	trip.choice.buttons.automatic.pressed.emit()
 	assert(street.automatic and street.driving and not game.current_shift_id)

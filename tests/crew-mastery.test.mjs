@@ -207,9 +207,10 @@ function room(t){
 
 test("greetings and drinks earn Server ranks, Forgiveness waits for food, Floater pays once at departure",t=>{
   const {db,live,id,shift,command,complete,active,drinks}=room(t);
+  train(db,reg,id,starter("server"));
   const web=()=>skillWeb(db,reg,id);
   const node="server/timing";
-  const spend=(perk,level=0)=>specialize(db,reg,id,{node,perk,level});
+  const spend=perk=>specialize(db,reg,id,{node,perk,level:0});
   const activate=(task,perk,key)=>command("task.perk",{taskId:task.id,perk},key);
   const stat=()=>web().find(n=>n.key===node);
   for(let i=0;i<2;i++)complete(drinks());
@@ -218,10 +219,11 @@ test("greetings and drinks earn Server ranks, Forgiveness waits for food, Floate
   complete(drinks());
   assert.equal(stat().xp,120);
   assert.equal(stat().points,1);
-  assert.ok(stat().perks.every(p=>p.available && !p.requires));
+  assert.ok(stat().perks.find(p=>p.id==="floater").available);
+  assert.ok(!stat().perks.find(p=>p.id==="floater~2").available);
   assert.throws(()=>spend("signature"),/linked/);
   spend("drink-forgiveness");
-  assert.throws(()=>spend("drink-forgiveness",1),/points/);
+  assert.throws(()=>spend("drink-forgiveness~2"),/points/);
   const first=drinks(),party=first.partyId;
   const read=()=>live.snapshot(shift).parties.find(p=>p.id===party);
   const satisfaction=read().satisfaction;
@@ -245,12 +247,13 @@ test("greetings and drinks earn Server ranks, Forgiveness waits for food, Floate
   assert.equal(uses(db,id,shift).floater,0);
   assert.equal(uses(db,id,"another").floater,1);
   for(let i=0;i<4;i++)complete(drinks());
-  spend("floater",1);
+  spend("floater~2");
   assert.equal(uses(db,id,shift).floater,1);
 });
 
 test("a deferred cocktail on the food tray is billed exactly once at the seated price",t=>{
   const {db,id,house,shift,command,complete,active,drinks}=room(t);
+  train(db,reg,id,starter("server"));
   for(let i=0;i<5;i++)earn(db,id,"server-beverage-discovery",true);
   specialize(db,reg,id,{node:"server/timing",perk:"drink-forgiveness",level:0});
   const menu=setMenu(db,house,id,{mains:["house"],drinks:["sunset"],bulk:false,pricing:"premium"});
@@ -278,8 +281,12 @@ test("all actions have a primary, 12 actives, 196 passives and 70 talents across
   const nodes=skillWeb(db,reg,id);
   assert.equal(nodes.length,28);
   assert(nodes.every(n=>n.ids.length>0));
-  assert.equal(nodes.flatMap(n=>n.perks).filter(p=>!p.tier && p.maxRank===3).length,208);
-  assert.equal(nodes.flatMap(n=>n.perks).filter(p=>p.tier && p.maxRank===1).length,70);
+  const all=nodes.flatMap(n=>n.perks);
+  assert.equal(all.filter(p=>p.tier==="passive").length,196);
+  assert.equal(all.filter(p=>p.active).length,12);
+  assert.equal(all.filter(p=>p.id.startsWith("web-")).length,70);
+  assert.equal(new Set(all.map(p=>p.id)).size,694);
+  assert.ok(all.every(p=>p.maxRank===1));
   assert.equal(Object.values(abilities).flat().length,12);
   const choice=starter("server");
   assert.throws(()=>train(db,reg,id,{...choice,strengths:["intellect","intellect"]}),/five stat points/);
@@ -292,13 +299,16 @@ test("all actions have a primary, 12 actives, 196 passives and 70 talents across
   assert.equal(before.score,0);
   assert.equal(before.cover,18);
   assert.ok(!("mastery" in before));
-  for(let i=0;i<30;i++)earn(db,id,"cook-heat-control",true);
+  for(let i=0;i<35;i++)earn(db,id,"cook-heat-control",true);
   const pick=(node,perk,level)=>specialize(db,reg,id,{node,perk,level});
-  for(let i=0;i<3;i++)pick("cook/stations","steady-heat",i);
-  assert.throws(()=>pick("cook/stations","steady-heat",3),/rank/);
-  for(let i=0;i<3;i++)pick("cook/stations","hot-pass",i);
+  assert.throws(()=>pick("cook/stations","steady-heat",0),/connected/);
+  pick("cook/stations","cook-stations-1",0);
+  for(const skill of ["steady-heat","hot-pass"]){
+    for(const suffix of ["","~2","~3"])pick("cook/stations",skill+suffix,0);
+    assert.throws(()=>pick("cook/stations",skill,3),/changed/);
+  }
   assert.throws(()=>pick("server/timing","floater",0),/points/);
-  assert.deepEqual(cook(),{...before,spent:6,branch:"Station Timing",treeBonus:{...before.treeBonus,"cook/stations":1}});
+  assert.deepEqual(cook(),{...before,spent:7,branch:"Station Timing",treeBonus:{...before.treeBonus,"cook/stations":1}});
   assert.equal(training(db,reg,id).classLabel,"Cook · Station Timing");
   assert.throws(()=>startOver(db,reg,id,{confirm:"START OVER",generation:1}),/shift/);
 });
@@ -311,27 +321,33 @@ test("100 XP across a role awards one point anywhere, retaining the remainder wi
   const spend=(key,perk)=>specialize(db,reg,id,{node:key,perk,level:0});
   for(let i=0;i<9;i++)earn(db,id,"server-seat-order",false);
   assert.equal(node(drinks).points,0);
-  assert.throws(()=>spend(drinks,"floater"),/points/);
+  assert.throws(()=>spend(drinks,"server-timing-1"),/points/);
   const award=earn(db,id,"server-beverage-discovery",true);
   assert.deepEqual(award,{node:drinks,role:"server",amount:20,xp:110,rank:1,points:1,rankUp:true});
   assert.equal(node(other).xp,110);
   assert.equal(node(other).points,1);
   assert.throws(()=>spend(drinks,"steady-heat"),/linked/);
-  spend("cook/stations","steady-heat");
+  spend("cook/stations","cook-stations-1");
   assert.equal(node(drinks).xp,110);
   assert.equal(node(drinks).points,0);
-  assert.equal(node("cook/stations").perks.find(p=>p.id==="steady-heat").level,1);
+  assert.equal(node("cook/stations").perks.find(p=>p.id==="steady-heat").available,true);
   const roles=training(db,reg,id).roles;
   assert.equal(roles.find(r=>r.id==="server").spent,0);
   assert.equal(roles.find(r=>r.id==="cook").spent,1);
   assert.throws(()=>spend(other,node(other).perks[0].id),/points/);
-  assert.throws(()=>spend(drinks,"drink-forgiveness"),/points/);
+  assert.throws(()=>spend(drinks,"drink-forgiveness"),/connected/);
 });
 
 test("all five other duties have two working limited-use examples driven by the same paths",t=>{
   const {db,live,id,shift,house,command,active,complete}=room(t);
+  train(db,reg,id,starter("server"));
   const play=(ticket,perk)=>{
     const node=actionNode.get(ticket.activityId);
+    const root=skillWeb(db,reg,id).find(n=>n.key===node).perks[0];
+    if(!root.level){
+      for(let i=0;i<5;i++)earn(db,id,ticket.activityId,true);
+      specialize(db,reg,id,{node,perk:root.id,level:0});
+    }
     for(let i=0;i<5;i++)earn(db,id,ticket.activityId,true);
     specialize(db,reg,id,{node,perk,level:0});
     const first=command("task.perk",{taskId:ticket.id,perk});

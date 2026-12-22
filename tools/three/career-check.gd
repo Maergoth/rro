@@ -172,11 +172,11 @@ func load_station(view,step:Dictionary) -> bool:
 		if i==2:await shot("activity-"+str(step.kind))
 	return true
 
-func bar_pointer(view,button:=false,down:=false)->void:
+func bar_pointer(view,point:Vector2,button:=0,down:=false)->void:
 	var event:InputEventMouse=InputEventMouseButton.new() if button else InputEventMouseMotion.new()
-	event.position=view.stage.get_global_transform_with_canvas()*view.gestures.target
+	event.position=view.stage.get_global_transform_with_canvas()*point
 	if button:
-		event.button_index=MOUSE_BUTTON_RIGHT
+		event.button_index=button
 		event.pressed=down
 	view._input(event)
 
@@ -264,15 +264,23 @@ func all_stations(tree) -> bool:
 				for part in view.recipe.ingredients:
 					var tap:int=view.order.find_custom(func(row):return row.id==part.id)
 					var hold_ms:=roundi(1000.*float(part.ml)/float(part.mlPerSec))
-					view.bottles[tap].button_down.emit()
-					bar_pointer(view)
-					bar_pointer(view,true,true)
+					var grip:Vector2=view.gestures._local(view.camera.bottle_at(tap))
+					bar_pointer(view,grip,MOUSE_BUTTON_LEFT,true)
+					bar_pointer(view,view.gestures.target)
+					bar_pointer(view,view.gestures.target,MOUSE_BUTTON_RIGHT,true)
 					if view.gestures.held!=tap or view.pressed!=tap:
 						push_error("Could not aim "+str(part.id)+" in "+kind+" practice")
 						quit(1)
 						return false
 					while Time.get_ticks_msec()-view.started<hold_ms:await process_frame
-					bar_pointer(view,true,false)
+					bar_pointer(view,view.gestures.target,MOUSE_BUTTON_RIGHT,false)
+					bar_pointer(view,grip)
+					await create_timer(.26).timeout
+					bar_pointer(view,grip,MOUSE_BUTTON_LEFT,false)
+					if view.gestures.held>=0:
+						push_error("Could not return bottle to rack")
+						quit(1)
+						return false
 				if view.recipe.blendMs:
 					view.taps[0].button_down.emit()
 					while Time.get_ticks_msec()-view.started<view.recipe.blendMs:await process_frame

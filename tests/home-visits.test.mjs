@@ -14,7 +14,7 @@ import {changeHousing,housing,settleHousing} from "../dist/server/housing.js";
 import {accessibleHomes,currentPresence,homeVisit,leaveHome,visitDirectory} from "../dist/server/home-visits.js";
 import {homeSnapshot} from "../dist/server/home-snapshot.js";
 import {location} from "../dist/server/district-lots.js";
-import {streetPresence} from "../dist/server/street-presence.js";
+import {STREET_STALE_MS,streetPlayer,streetPresence} from "../dist/server/street-presence.js";
 import {homePlan,prepareHome} from "../dist/server/home-layout.js";
 import {createHttpServer} from "../dist/server/http-server.js";
 import {LiveService} from "../dist/server/live-service.js";
@@ -42,6 +42,44 @@ function fixture(t,file=":memory:"){
   const grant=(access,canMove=false,now)=>visit(host,"grant",{code:guest.code,access,canMove},now);
   return {db,host,guest,visit,grant,act};
 }
+
+test("window sync uses the visited lot's public street footprint and caches looks without registering a visitor outdoors",t=>{
+  const {db,host,guest,visit,grant}=fixture(t);
+  const {lot}=db.prepare("SELECT lot FROM residential_sites WHERE character_id=?").get(host.id);
+  const point=location(lot),sign=point.x>140?-1:1;
+  const now=Date.now();
+  const report=(who,extra={})=>streetPresence(db,who.id,{regionId,x:point.x,z:point.z,mode:"foot",...extra},now,who.sessionId);
+  grant("key");
+  report(guest);
+  const {visitId,version}=visit(guest,"enter",{},now);
+  const sync=(known,at=now)=>visit(guest,"sync",{visitId,version,streetKnown:known,regionId:"wrong",streetX:point.x+sign*80},at);
+  assert.equal(streetPlayer(db,guest.id,now),undefined);
+  assert.throws(()=>visit(guest,"sync",{visitId:"expired",streetKnown:[]}),{status:403});
+  assert.equal(report(host).players.length,0);
+  assert.equal(sync().streetPlayers,undefined);
+  assert.equal(sync("bad").streetPlayers,undefined);
+  const first=sync([]);
+  assert.equal(first.data,undefined);
+  assert.deepEqual(first.streetPlayers.map(p=>p.id),[host.id]);
+  assert.ok(first.streetPlayers[0].look);
+  for(const key of ["session","sessionId","accountId","ownerId","checkpoint","regionId","inventory","cashCents"])
+    assert.equal(Object.hasOwn(first.streetPlayers[0],key),false);
+  assert.equal(sync([host.id]).streetPlayers[0].look,undefined);
+  report(host,{mode:"bike",vehicle:"bike",x:point.x+sign*40});
+  assert.equal(sync([host.id]).streetPlayers[0].mode,"bike");
+  report(host,{mode:"car",vehicle:"car",x:point.x+sign*80});
+  assert.deepEqual(sync([]).streetPlayers,[]);
+  const other=String(db.prepare("SELECT id FROM regions WHERE id<>? LIMIT 1").get(regionId).id);
+  report(host,{regionId:other});
+  assert.deepEqual(sync([]).streetPlayers,[]);
+  report(host,{watch:true,passenger:true});
+  assert.deepEqual(sync([]).streetPlayers,[]);
+  report(host);
+  assert.deepEqual(sync([],now+STREET_STALE_MS+1).streetPlayers,[]);
+  assert.equal(streetPlayer(db,guest.id,now),undefined);
+  visit(guest,"leave",{visitId});
+  assert.throws(()=>sync([]),{status:403});
+});
 
 test("only a nearby permitted walker can stage a home, without spending an invite or creating presence",t=>{
   const {db,host,guest,visit,grant}=fixture(t);
@@ -74,7 +112,9 @@ test("only a nearby permitted walker can stage a home, without spending an invit
   look();
   const joined=visit(guest,"enter",{siteId});
   assert.equal(joined.access,"invite");
+  assert.equal(streetPlayer(db,guest.id,Date.now()),undefined);
   visit(guest,"leave",{visitId:joined.visitId});
+  here();
   assert.throws(look,{status:403});
   assert.throws(()=>visit(guest,"enter",{siteId}),{status:403});
 });

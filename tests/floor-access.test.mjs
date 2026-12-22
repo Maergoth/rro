@@ -253,6 +253,10 @@ function drinkRound(t,mixed=false){
   assert.ok(soda,JSON.stringify(menu));
   const table=p=>workStop(view().layout,reg,"",{},0,guests(p).tableObjectId);
   const bar=workStop(view().layout,reg,"pour",{},0);
+  if(mixed){
+    go(bar);
+    send("floor.tray",{objectId:bar.objectId,operation:"take",size:"large"});
+  }
   const before=xp();
   const stage=drink=>{
     go(bar);
@@ -1376,6 +1380,7 @@ test("on a joined table, drinks travel from the bar, mixed sides from the pass a
   const drink=job(delivery,party);
   assert.equal(drink.stop.label,"the drinks station");
   assert.throws(()=>send("floor.pickup",{taskId:drink.id}),/tray/);
+  send("floor.tray",{objectId:drink.stop.objectId,operation:"take",size:"large"});
   const loaded=send("task.claim",{taskId:drink.id,visual:true});
   assert.ok(loaded.challenge.balance);
   send("task.action",{taskId:drink.id,phase:0,inputs:visualAnswer(loaded.challenge)});
@@ -1408,6 +1413,8 @@ test("on a joined table, drinks travel from the bar, mixed sides from the pass a
   assert.equal(send("task.action",drop).completed,true);
   const before=view().cleanup.dishes;
   assert.deepEqual(job(PREBUS).stop,carrying.stop);
+  go(tray.stop);
+  send("floor.tray",{objectId:tray.stop.objectId,operation:"return"});
   assert.equal(play(PREBUS).bussed,4);
   assert.equal(view().cleanup.dishes,before);
   assert.throws(()=>send("floor.unload"),/Walk to the dish pit/);

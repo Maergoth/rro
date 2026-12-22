@@ -85,8 +85,11 @@ test("only a working bar hires, pays and trains a bartender on its own duty",asy
   assert.equal(before.roles.find(r=>r.id===role).pourMs,40);
   const mix=skillWeb(db,reg,id).find(n=>n.key==="bartender/mixing");
   assert.deepEqual(mix.actions,["Finish a drink without the blender"]);
-  assert.match(mix.perks[0].currentEffect,/40 ms/);
-  assert.match(mix.perks[0].effect,/80 ms/);
+  assert.match(mix.perks[0].effect,/40 ms/);
+  assert.equal(mix.perks[0].level,1);
+  assert.equal(mix.perks[1].requires,mix.perks[0].id);
+  assert.equal(mix.perks[1].available,true);
+  assert.match(mix.perks[1].effect,/80 ms/);
   await apply(role,409,worker,cafe.id);
   const {employment}=await apply(role,201,worker,house.id);
   assert.equal(employment.roleId,role);

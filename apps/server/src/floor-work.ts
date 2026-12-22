@@ -116,6 +116,53 @@ export function atPass(reg:ContentRegistry,worker:any,layout:any,objectId:unknow
     && canHeat(o.state??"operational",o.wear??0) && near(worker,furnitureStop(o,reg,"the pass"),layout));
 }
 
+// Empty trays nest back in either stack. A loaded one occupies the landing
+// shelf until its carrier comes back. The orders never change hands here.
+export function handleServingTray(db:Database,reg:ContentRegistry,worker:any,layout:any,payload:Record<string,unknown>){
+  const {objectId,operation,size}=payload;
+  const {service_shift_id:shift,character_id:person,serving_tray:tray,tray_at:parked}=worker;
+  if(typeof objectId!=="string" || typeof operation!=="string" || !["take","return","lift"].includes(operation))
+    throw new ApiError(400,"Choose a tray at the pass or drinks station.");
+  markWorkPoints(layout,reg);
+  const station=layout.objects.find((o:any)=>o.id===objectId && (passCounters.includes(o.definitionId) || o.definitionId==="service-station"));
+  if(!station || !near(worker,furnitureStop(station,reg,"the tray stack"),layout))
+    throw new ApiError(409,"Walk up to the tray stack at the pass or drinks station.");
+  if(db.prepare("SELECT 1 FROM floor_tools WHERE shift_id=? AND worker=?").get(shift,person))
+    throw new ApiError(409,"Return the cleaning tool before taking a tray.");
+  const orders=db.prepare(`SELECT activity_id,phase_index,json_extract(context_json,'$.drinkCarried') drinks
+    FROM service_tasks WHERE service_shift_id=? AND claimed_by_character_id=? AND state='claimed'
+    AND NOT COALESCE(json_extract(context_json,'$.deferredOrder'),0)
+    AND (json_extract(context_json,'$.panAt') IS NULL OR json_extract(context_json,'$.panAttended')=1)`).all(shift,person);
+  if(orders.some(o=>o.activity_id!=="server-delivery-seat-match" || (!o.drinks && !o.phase_index)))
+    throw new ApiError(409,"Finish or release the current task first.");
+  let held=tray,at=null,message="";
+  if(operation==="take"){
+    if(size!=="small" && size!=="large")throw new ApiError(400,"Choose a small or large tray.");
+    if(tray || orders.length)throw new ApiError(409,"Put down what you're carrying first.");
+    if(db.prepare("SELECT 1 FROM shift_presences WHERE service_shift_id=? AND left_at IS NULL AND tray_at=? AND serving_tray=?")
+        .get(shift,objectId,size))throw new ApiError(409,"Another server's tray is on that stack.");
+    held=size;
+    message=size==="small"?"Small tray · 4 glasses or a plate and a drink.":"Large tray · 16 glasses or two plates and a drink.";
+  }else if(operation==="return"){
+    if(!tray || parked)throw new ApiError(409,"You aren't holding a tray.");
+    if(orders.length){
+      if(db.prepare("SELECT 1 FROM shift_presences WHERE service_shift_id=? AND left_at IS NULL AND tray_at=?").get(shift,objectId))
+        throw new ApiError(409,"Another tray is on that shelf.");
+      at=objectId;
+      message="Tray set down. Pick it back up here to serve.";
+    }else{
+      held=null;
+      message="Tray returned to the stack.";
+    }
+  }else{
+    if(!tray || parked!==objectId)throw new ApiError(409,"Only the server who set down this tray can take it.");
+    message="Tray picked up.";
+  }
+  db.prepare("UPDATE shift_presences SET serving_tray=?,tray_at=? WHERE service_shift_id=? AND character_id=?")
+    .run(held,at,shift,person);
+  return {traySize:held,trayAt:at,message};
+}
+
 function furnitureStop(obj:any,reg:ContentRegistry,label:string){
   const def=obj.width && obj.height?obj:ranked(reg.furnitureById.get(obj.definitionId),obj.rank);
   const side=obj.rotation%180!==0;

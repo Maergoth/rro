@@ -176,7 +176,7 @@ func back(from_escape:=false) -> void:
 	elif controls.has("destinations") and management.visible:
 		controls.destinations.pressed.emit()
 	elif controls.has("destinations") and game.get("car_context"):
-		game.leave_vehicle()
+		game.choose_trip({"kind":"roam","regionId":game.car_context.regionId},Callable())
 	elif is_instance_valid(globe) and not first_home:game.navigate_back()
 	elif from_escape:
 		# The career dashboard sits above normal play. Escape resumes it.

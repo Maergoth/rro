@@ -1,6 +1,6 @@
 extends "res://scripts/scenery.gd"
-## One street block, baked into two batches plus nearby window detail. No interior, AI or physics
-## objects live here. Foot traffic uses the same rectangles as the facade.
+## A streamed block owns its parcels, doors and the distance representations
+## of each home. The nearest permitted parcel can show its full room in place.
 const UI=preload("res://scripts/atlas_ui.gd")
 const Windows=preload("res://scripts/street_windows.gd")
 const Grove=preload("res://scripts/street_grove.gd")
@@ -18,6 +18,17 @@ const WHITE="fff2d7"
 const GLASS="40606c"
 var solids:Array[Rect2]=[]
 var house_doors:Dictionary={}
+var properties:Dictionary={}
+
+func reveal(id:String,live:bool,indoors:=false) -> void:
+	var art:=properties.get(id) as Node3D
+	if not art:return
+	for layer in ["Shell","Glazing","GroundProxy","WindowInterior"]:
+		var piece:=art.get_node_or_null(layer) as Node3D
+		if piece:piece.visible=not indoors and (layer!="GroundProxy" or not live)
+	var contents:=art.get_node_or_null("WindowInterior") as Facade.Contents
+	if contents:contents.show_ground(live)
+
 var windows:Windows
 var interiors:Array[Facade.Contents]=[]
 
@@ -86,8 +97,8 @@ func build(origin:Vector2,places:Array,surface:ShaderMaterial,district:String,in
 			if place.kind=="scenery":
 				if not (sides&(1 if place.facing<0 else 4)):continue
 				if roads and roads.water(Vector2(place.x,place.z)):continue
-			if not inside_id or place.get("id","")!=inside_id:facade(place,district)
-			elif place.has("snapshot"):custom_property(place.merged({"fromInside":true}))
+			if place.has("snapshot") or not inside_id or place.get("id","")!=inside_id:facade(place,district)
+			if inside_id and place.get("id","")==inside_id:reveal(inside_id,true,true)
 			occupied[Vector2(place.x,place.z)]=true
 			if place.has("parcelShape"):extra_grounds(place,occupied)
 		for x in [10.,30.]:
@@ -353,7 +364,7 @@ func facade(place:Dictionary,region:String) -> void:
 	var z:=float(place.z)
 	var inward:=1. if fposmod(x,40.)<20. else -1.
 	var side:=float(place.facing)
-	var home:bool=place.kind=="home"
+	var home:bool=place.kind=="home" or place.has("listingId")
 	var eatery:bool=place.kind=="restaurant"
 	var style:=posmod(int(place.style),PAINT.size())
 	var wall:String=PAINT[style]
@@ -466,6 +477,8 @@ func custom_property(place:Dictionary) -> void:
 		var pane:Transform3D=art.transform*art.panes[i]
 		glimpse(place,pane*Vector3(0.,0.,.5),pane.basis.z.normalized(),pane.basis.x.length(),pane.basis.y.length(),i)
 	if planned:
+		art.address.snapshot=place.snapshot.duplicate(true)
+		properties[place.id]=art
 		var rect:Rect2=art.get_meta("footprint")
 		solids.append(Rect2(Vector2(origin.x,origin.z)+rect.position*Vector2(inward,side),rect.size*Vector2(inward,side)).abs())
 		if art.doors:

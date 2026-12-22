@@ -23,6 +23,8 @@ var waiting:=false
 var queued:Dictionary={}
 var departure:=false
 var parked_again:=false
+var tow_notice:=""
+var tow_count:=0
 var origin_id:=""
 var shift_report:Dictionary={}
 var report
@@ -121,16 +123,19 @@ func read_directory(channel:String,employer:Dictionary={}) -> void:
 	street.frozen=true
 	street.release()
 	street.hud.hide()
-	game.read_local(channel,resume_directory,employer,street.lens,street.photo_input)
+	game.read_local(channel,resume_directory,street.realty.target if channel=="sign" else employer,street.lens,street.photo_input)
 
 func shop_homes() -> void:
 	if leaving or loading or not is_instance_valid(choice) or not choice.visible:return
-	choice.hide()
-	game.read_local("gps",func():
-		if leaving or not is_instance_valid(choice):return
-		choice.show()
-		choice.destinations()
-		choice.buttons.homes.grab_focus())
+	street.shopping_homes=not street.shopping_homes
+	close_choices()
+	if street.shopping_homes:
+		street.hud.tell("Look for FOR SALE signs. Walk up and press E to inspect.")
+		stream(street.position_2d.x,street.position_2d.y)
+	else:
+		street.realty.refresh(street)
+		street.hud.tell("For-sale signs hidden")
+
 
 func refresh_homes(completed:Callable) -> void:
 	# Only a change of address needs new GPS places. Keep the street,
@@ -212,6 +217,11 @@ func received(ok:bool,data:Dictionary,_code:int) -> void:
 	street.angling.set_chart(data.get("treasureMap",{}))
 	loading=false
 	vehicle=data.vehicle
+	if tow_notice:
+		street.hud.tell(tow_notice)
+		street.hud.timer=7.
+		street.hud.refresh(0.)
+		tow_notice=""
 	if shift_report:
 		street.frozen=true
 		street.hud.hide()
@@ -223,6 +233,8 @@ func received(ok:bool,data:Dictionary,_code:int) -> void:
 		shift_report={}
 		return
 	chosen_before_boarding=not street.destination.is_empty()
+	# The career dashboard already dismissed its destination menu.
+	if not departure and street.driving and not chosen_before_boarding and route.get("kind")=="roam":return
 	if street.driving or (not street.car and chosen_before_boarding):choose_destination()
 
 func _retry_street() -> void:
@@ -249,7 +261,7 @@ func resume_street() -> void:
 func street_back() -> void:
 	game.open_game_menu(resume_street)
 
-func choose_destination(curb:=false) -> void:
+func choose_destination() -> void:
 	if leaving or street.choosing:return
 	street.choosing=true
 	street.release()
@@ -257,17 +269,25 @@ func choose_destination(curb:=false) -> void:
 	choice=preload("res://scripts/ride_choices.gd").new()
 	add_child(choice)
 	choice.setup(self)
-	if curb:choice.share()
-	elif chosen_before_boarding and street.destination:
+	if chosen_before_boarding and street.destination:
 		choice.modes(street.destination,choice.destinations)
 	else:choice.destinations()
 	chosen_before_boarding=false
 	# Rebuild the opening page if a key or invitation arrived since the last refresh.
 	refresh_places()
 
-func close_choices(departing:=false) -> void:
-	if ride and (ride.busy or ride.token) and ride.peer.is_empty():ride.stop()
-	if street.doors_open():street.cockpit.cabin_view.latch()
+func close_choices(departing:=true) -> void:
+	if not street.choosing or not is_instance_valid(choice):return
+	if street.doors_open():
+		street.cockpit.cabin_view.latch()
+		if ride and ride.peer:
+			ride.control("door0",0)
+			ride.control("door1",0)
+	# Dismounting is an explicit action. Closing the GPS keeps the current
+	# route, or hands control straight back to the driver with no route.
+	if departing and street.driving and not street.destination:
+		street.manual()
+		street.free_roam=true
 	street.choosing=false
 	choice.hide()
 	choice.queue_free()
@@ -275,10 +295,7 @@ func close_choices(departing:=false) -> void:
 	street.hud.show()
 	street.hud.refresh(1.)
 	street.capture()
-	if departing and street.in_garage:street.leave_garage()
-	elif not departing and street.driving and street.position_2d.distance_to(street.point(street.parking))<.5:
-		street.disembark()
-		street.nearest()
+	if departing and street.driving and street.in_garage:street.leave_garage()
 
 func choose(place:Dictionary,mode:String) -> void:
 	if waiting or leaving or not street.choosing:return
@@ -289,14 +306,13 @@ func choose(place:Dictionary,mode:String) -> void:
 		direct=Callable()
 		route=place
 	street.free_roam=true
-	close_choices(true)
+	close_choices()
 	if mode=="automatic":street.start_auto()
 
 func get_out(place:Dictionary) -> void:
 	if waiting or leaving or not street.choosing or (ride and ride.rider):return
 	if not choice.parked_at(place):return
-	street.in_garage=false
-	close_choices(true)
+	close_choices(false)
 	street.disembark()
 	street.set_destination(place)
 	street.arrive()
@@ -310,7 +326,7 @@ func stream(x:float,z:float) -> void:
 func send_chunk(x:float,z:float,sequence:int,retry:int) -> void:
 	if leaving or sequence!=request_number:return
 	# Quiet: the street shows its own reconnect notice instead of a failure sound per retry.
-	game.api.request_json(PATH,HTTPClient.METHOD_POST,{"action":"chunks","regionId":region,"x":x,"z":z},chunks_received.bind(x,z,sequence,retry),true)
+	game.api.request_json(PATH,HTTPClient.METHOD_POST,{"action":"chunks","regionId":region,"x":x,"z":z,"shopHomes":street.shopping_homes},chunks_received.bind(x,z,sequence,retry),true)
 
 func chunks_received(ok:bool,result:Dictionary,_code:int,x:float,z:float,sequence:int,retry:int) -> void:
 	if leaving or sequence!=request_number:return
@@ -337,7 +353,7 @@ func park_received(ok:bool,result:Dictionary,_code:int) -> void:
 	queued={}
 	street.park_result(ok)
 	if not ok:
-		if street.choosing:close_choices()
+		if street.choosing:close_choices(false)
 		if street.driving:street.disembark()
 		street.resume_trip(result.get("error",{}).get("message","Try a different parking spot."))
 		return
@@ -405,11 +421,56 @@ func admitted(ok:bool,data:Dictionary,_code:int) -> void:
 	finish(game.open_address.bind(region,data.ownerId,crossing))
 
 func garage_request(body:Dictionary) -> void:
-	game.api.post_json("/v1/character/garage",body,garage_received.bind(body))
+	if body.action=="flood":
+		tow_count+=1
+		loading=true
+		await players.confirm_driver()
+		send_tow(body)
+		return
+	game.api.post_json("/v1/character/garage",body,garage_received.bind(body,tow_count))
 
-func garage_received(ok:bool,data:Dictionary,_code:int,body:Dictionary) -> void:
+func send_tow(body:Dictionary,attempt:=0) -> void:
+	if leaving or not is_instance_valid(street) or not street.recovering:return
+	game.api.request_json("/v1/character/garage",HTTPClient.METHOD_POST,body,tow_received.bind(body,attempt),true)
+
+func tow_received(ok:bool,data:Dictionary,code:int,body:Dictionary,attempt:int) -> void:
+	if leaving or not is_instance_valid(street) or not street.recovering:return
+	if not ok and (code==0 or code>=500) and attempt<2:
+		street.hud.tell("Car flooded   ·   Reconnecting for tow…")
+		street.hud.refresh(0.)
+		get_tree().create_timer(1.+attempt).timeout.connect(send_tow.bind(body,attempt+1))
+		return
+	var notice:String=data.get("error",{}).get("message","Couldn’t confirm tow. Checking saved parking.")
+	var slot:Dictionary=data.get("parking",{})
+	if ok:
+		var where:="home" if slot.kind=="garage" else "to Motor Row"
+		notice="Flooded   ·   Towed %s   ·   %d%% damage   ·   Repair $%.2f"%[where,data.damage,data.repairCents/100.]
+	# Reload the authoritative street if the driver moved districts, changed
+	# houses elsewhere, or lost the connection and cannot confirm the move.
+	if not ok or data.regionId!=region or (slot.kind=="garage" and not street.places.any(func(p):return p.id==slot.placeId and p.mine)):
+		leaving=true
+		street.release()
+		game.step_outside("",data.get("regionId",region))
+		game.travel.tow_notice=notice
+		return
+	loading=false
+	request_number+=1
+	parked_again=true
+	origin_id=slot.placeId
+	game.car_context={}
+	direct=Callable()
+	route={}
+	queued={}
+	curb_arrival={}
+	if street.dealer:street.dealer.quoted_at=-31000
+	players.last_point=Vector2.INF
+	players.clock=0.
+	street.complete_tow(slot,notice)
+
+func garage_received(ok:bool,data:Dictionary,_code:int,body:Dictionary,prior_tows:int) -> void:
 	if leaving or not is_instance_valid(street):return
 	if body.action=="impact":
+		if prior_tows!=tow_count:return
 		if not ok:
 			street.hud.tell(data.get("error",{}).get("message","Couldn’t update vehicle damage"))
 			return

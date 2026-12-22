@@ -65,6 +65,7 @@ var cached_route:=PackedVector2Array()
 var cached_stop:Dictionary={}
 var cached_start:=Vector2.INF
 var cached_revision:=-1
+var cached_driving:=false
 var label_panel:=UI.box(INK,Color("81a8b6"),8,1)
 var highlight_panel:=UI.box(MINT,INK,8,2)
 
@@ -259,7 +260,7 @@ func refresh(delta:float) -> void:
 	var target:Dictionary=view.destination
 	header.text=str(target.name) if target else region
 	caption.text=meters(p.distance_to(view.door(target)))+"    ·    "+region if target else "On foot" if not view.driving else "Free ride" if view.bicycle else "Free drive"
-	look_command.text="R   Find a ride" if not view.driving and view.in_crew else "Mouse   Look"
+	look_command.text="Mouse   Look"
 	bar.show_personal(can_inventory())
 	phone_command.visible=can_phone()
 	map_command.visible=not view.arrival and not (view.dealer and (view.dealer.seated or view.dealer.first_visit))
@@ -272,15 +273,18 @@ func refresh(delta:float) -> void:
 	car_icon.visible=not view.bicycle
 	speed_panel.visible=view.driving and view.bicycle
 	radar.get_parent().visible=not in_car
-	cursor.visible=in_car and not view.cockpit.cabin_view.focus.is_empty()
+	var can_ask:bool=not view.driving and view.ride and not view.ride.rider and view.ride.driver_at_reticle()
+	cursor.visible=can_ask or (in_car and not view.cockpit.cabin_view.focus.is_empty())
 	compass.hide()
 	speed.text="%d  %s"%[roundi(absf(view.speed)*(2.23694 if speed_unit=="mph" else 3.6)),speed_unit]
 	if timer>0:action.text=toast
+	elif can_ask:action.text="E    Ask for a ride"
 	elif cursor.visible:action.text="Click   ·   "+view.cockpit.cabin_view.hint
 	elif view.doors_open():action.text="Walk left to step out" if view.cockpit.cabin_view.open[0] else "Close the passenger door"
 	elif view.automatic:action.text="Automatic    ·    F    Take control"
 	elif view.driving and view.garage:action.text="G    Park in garage"
 	elif view.driving:action.text=""
+	elif view.shopping_homes and view.realty.target:action.text="E    Inspect    ·    "+str(view.realty.target.title)
 	elif view.angling and view.angling.prompt():action.text="E    "+view.angling.prompt()
 	elif view.reading_distance:action.text="E    Read paper   ·   Jobs and shopping"
 	elif view.nearby.get("seeking",false):action.text="E    Ask about jobs at "+str(view.nearby.name)
@@ -309,7 +313,8 @@ func refresh(delta:float) -> void:
 		if absf(view.speed)<.25:hint.text+="     ·     V   Destinations"
 	if view.dealer:view.dealer.update_hud(self)
 	if view.ride and view.ride.peer:
-		look_command.text="Mouse   Look"
+		if not view.ride.rider and not view.arrival and not view.automatic and absf(view.speed)<=.05:
+			look_command.text="N   End ride"
 		if view.ride.rider:
 			caption.text="Riding with "+view.ride.peer
 			hint.text="Click   Radio, air or passenger door"+("   ·   P   Phone" if view.has_phone else "")
@@ -558,16 +563,21 @@ func route(from:Vector2,to:Dictionary) -> PackedVector2Array:
 	# Reuse the same street path for the dash, miniradar and atlas. Keep
 	# the current marker exact while a driver is sitting at a light.
 	var revision:int=view.roads.revision if view.roads else 0
-	if cached_start!=from or cached_stop!=to or cached_revision!=revision:
+	if cached_start!=from or cached_stop!=to or cached_revision!=revision or cached_driving!=view.driving:
 		cached_revision=revision
+		cached_driving=view.driving
 		cached_stop=to
 		cached_start=from
 		var target:=Route.target(to)
+		var finish:Vector2=view.door(to)
+		if view.driving and to.kind=="home" and to.get("mine",false):
+			finish=view.point(view.garage_slot(to))
+			target.x=finish.x
 		var path:PackedVector2Array=view.roads.path(from,target) if view.roads and view.roads.cells.x>0 else Route.streets(from,target)
 		cached_route=PackedVector2Array([from])
 		for point in path:
 			if point.distance_squared_to(cached_route[-1])>.001:cached_route.append(point)
-		cached_route.append(view.door(to))
+		cached_route.append(finish)
 	return cached_route.duplicate()
 
 # Shared north-up and heading-up map projection. Restrict detail to the
@@ -591,6 +601,7 @@ func paint_streets(canvas:CanvasItem,center:Vector2,ref:Vector2,scale_px:float,h
 	var streets:=PackedVector2Array()
 	var turns:PackedByteArray=roads.turns if roads else PackedByteArray()
 	var stride:int=roads.stride if roads else 0
+	var links:PackedByteArray=roads.links if roads else PackedByteArray()
 	# Keep road bends legible at both the district and street scales.
 	var radius:=clampf(4.5/scale_px,4.8,13.)
 	for x in range(lo.x,hi.x):
@@ -624,31 +635,32 @@ func paint_streets(canvas:CanvasItem,center:Vector2,ref:Vector2,scale_px:float,h
 					way.append(previous)
 					way.append(point)
 					previous=point
-			if edge&1:
-				segment(arterial if main&1 else streets,base,base+right,turns,idx,idx+1,radius)
-			if edge&8:
-				segment(arterial if main&8 else streets,base,base+down,turns,idx,idx+stride,radius)
+			# Draw a street as one stroke through all its intersections.
+			# This also avoids alpha seams every 40 m on the zoomed-out map.
+			if edge&1 and (not active or x==lo.x or (links[idx-1]&17)!=(links[idx]&17)):
+				var blocks:=1
+				while active and x+blocks<hi.x and (links[idx+blocks]&17)==(links[idx]&17):blocks+=1
+				segment(arterial if main&1 else streets,base,base+right*blocks,turns,idx,idx+blocks,radius)
+			if edge&8 and (not active or y==lo.y or (links[idx-stride]&34)!=(links[idx]&34)):
+				var blocks:=1
+				while active and y+blocks<hi.y and (links[idx+blocks*stride]&34)==(links[idx]&34):blocks+=1
+				segment(arterial if main&8 else streets,base,base+down*blocks,turns,idx,idx+blocks*stride,radius)
 			if edge&48:
 				var way:=arterial if main&48 else streets
 				way.append(base+(right if edge&32 else Vector2.ZERO))
 				way.append(base+down+(right if edge&16 else Vector2.ZERO))
 			if edge&2 and x==hi.x-1:
-				streets.append(base+right)
-				streets.append(base+down+right)
+				segment(arterial if main&2 else streets,base+right,base+down+right,turns,idx+1,idx+stride+1,radius)
 			if edge&4 and y==hi.y-1:
-				streets.append(base+down)
-				streets.append(base+down+right)
+				segment(arterial if main&4 else streets,base+down,base+down+right,turns,idx+stride,idx+stride+1,radius)
 	var line_width:=clampf(3.5*scale_px,.9,9.)/scale_px if full else 6.6
 	var major_width:=clampf(5.2*scale_px,1.6,13.)/scale_px if full else 7.4
 	if streets:
-		var minor:=Color(color,clampf(.69*scale_px+.19,.34,.88)) if full else color
+		var minor:=Color(color,clampf(.62*scale_px+.34,.53,1.)) if full else color
 		canvas.draw_multiline(streets,minor,line_width,true)
 	if arterial:
-		var tint:=Color("d2c9ae") if full else color.lightened(.23)
-		if full and scale_px>=.72:
-			canvas.draw_multiline(arterial,Color("254453"),major_width+1.8/scale_px,true)
+		var tint:=Color("a6bac3") if full else color.lightened(.2)
 		canvas.draw_multiline(arterial,tint,major_width,true)
-		if scale_px>=1.1:canvas.draw_multiline(arterial,Color("fbe5ad"),.78,true)
 	canvas.draw_set_transform(Vector2.ZERO,0.,Vector2.ONE)
 
 func sketch(canvas:Control,full:bool) -> void:

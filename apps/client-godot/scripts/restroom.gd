@@ -1,5 +1,8 @@
 extends RefCounted
-## Supplier models use metres. Only the fixed millwork and sign are local.
+## The bank uses the same tap geometry and surface library as home sinks.
+const Stand=preload("res://scripts/washstand.gd")
+var cabinet:Stand
+var taps:Array[Node3D]=[]
 const TILE=Color("d8e9ea")
 const INK=Color("193b52")
 const TEAL=Color("207b7a")
@@ -43,6 +46,7 @@ static func sign_at(parent:Node3D,p:Vector3,word:String,tint:Color,span:float) -
 		nameplate.double_sided=false
 
 func place(view,layout:Dictionary) -> void:
+	taps.clear()
 	cubicles.clear()
 	dispensers.clear()
 	door=null
@@ -113,9 +117,23 @@ func _basin(view,bank:Node3D) -> void:
 	# narrow trim keeps the back low and the front fully open in cutaway.
 	block(bank,Vector3(1.927,.958,1.49),Vector3(.049,1.88,.94),TILE)
 	block(bank,Vector3(1.927,1.903,1.49),Vector3(.072,.03,.96),TEAL)
-	var mirror:Node3D=view.mounted_art(bank,"wall-mirror-10",Vector3(1.866,1.016,1.49))
-	mirror.rotation.y=-PI*.5
-	mirror.scale=Vector3.ONE*.9
+	if not cabinet:cabinet=Stand.new()
+	cabinet.refresh_surfaces(view.library.relief)
+	var sink:=MeshInstance3D.new()
+	bank.add_child(sink)
+	sink.name="HandSink"
+	sink.mesh=cabinet.millwork()
+	sink.position=Vector3(1.636,0.,1.49)
+	sink.rotation.y=-PI*.5
+	var water:=Node3D.new()
+	water.name="Faucet"
+	sink.add_child(water)
+	Stand.Water.mount(water,false)
+	water.hide()
+	taps.append(water)
+	var mirror:=Node3D.new()
+	sink.add_child(mirror)
+	mirror.position=Stand.MOUNT
 	# A shielded vanity strip under the trim lights the user's face.
 	block(bank,Vector3(1.824,1.851,1.49),Vector3(.19,.044,.636),INK)
 	block(bank,Vector3(1.755,1.829,1.49),Vector3(.057,.025,.574),BRASS)
@@ -127,16 +145,7 @@ func _basin(view,bank:Node3D) -> void:
 	lamp.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	bank.add_child(lamp)
 	view.mirrors.mount(mirror,lamp)
-	block(bank,Vector3(1.63,.326,1.49),Vector3(.51,.65,.82),TEAL)
-	block(bank,Vector3(1.615,.648,1.49),Vector3(.57,.058,.87),FOAM)
-	for side in [-1,1]:
-		block(bank,Vector3(1.366,.33,1.49+.193*side),Vector3(.026,.54,.364),Color("3b9890"))
-		block(bank,Vector3(1.341,.47,1.49+.081*side),Vector3(.044,.031,.066),BRASS)
-	var sink:Node3D=view.mounted_art(bank,"vanity-basin-10",Vector3(1.636,.66,1.49))
-	sink.name="HandSink"
-	sink.rotation.y=-PI*.5
-	sink.scale=Vector3(1.,.67,1.)
-	var pump:Node3D=view.mounted_art(bank,"hand-soap-pump-10",Vector3(1.735,.678,1.836))
+	var pump:Node3D=view.mounted_art(bank,"hand-soap-pump-10",Vector3(1.735,.874,1.836))
 	pump.scale=Vector3.ONE*.72
 	dispensers.append(pump)
 	soap=pump
@@ -188,6 +197,18 @@ func _close_stalls(view,delta:float) -> void:
 
 func restock_state(data:Dictionary) -> void:
 	if not is_instance_valid(door):return
+	for tap in taps:tap.hide()
+	for worker in data.get("presences",[]):
+		if int(worker.get("washingUntil",0))<=int(data.get("serverTime",0)):continue
+		var at:=Vector3(worker.x*.5,0.,worker.y*.5)
+		var reach:=1.25
+		var sink:Node3D
+		for tap in taps:
+			var distance:=tap.global_position.distance_squared_to(at)
+			if distance<reach:
+				reach=distance
+				sink=tap
+		if sink:sink.show()
 	var low:=false
 	var out:=false
 	for station in data.get("sanitation",{}).get("stations",[]):

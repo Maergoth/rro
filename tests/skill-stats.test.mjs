@@ -69,21 +69,21 @@ test("permanent points add quality once per matching action, regardless of rank,
   assert.deepEqual(pour.map(s=>s.proficiency),[3,3,3]);
   assert.deepEqual(play("server-seat-order").map(s=>s.proficiency),[0,0,0]);
   for(let i=0;i<20;i++) earn(db,id,"server-pour-setup",false);
-  for(const level of [1,2]) specialize(db,reg,id,{node:"server/timing",perk:"server-timing-1",level});
+  for(const perk of ["server-timing-1~2","server-timing-1~3"])specialize(db,reg,id,{node:"server/timing",perk,level:0});
   assert.deepEqual(play("server-pour-setup").map(s=>s.proficiency),[3,3,3]);
 
-  // Earned XP alone cannot activate a tree. Buying an active skill does,
-  // even without activating it or changing out of the Server duty.
-  for(let i=0;i<20;i++) earn(db,id,"cook-station-setup",false);
+  // Earned XP alone cannot activate a tree. Learn the root, then an active
+  // and its extra use, all without changing out of the Server duty.
+  for(let i=0;i<30;i++) earn(db,id,"cook-station-setup",false);
   assert.deepEqual(play("cook-station-setup").map(s=>s.proficiency),[0,0,0]);
-  for(const level of [0,1]) {
-    specialize(db,reg,id,{node:"cook/stations",perk:"steady-heat",level});
+  for(const perk of ["cook-stations-1","steady-heat","steady-heat~2"]) {
+    specialize(db,reg,id,{node:"cook/stations",perk,level:0});
     const covered = play("cook-station-setup");
     assert.ok(covered.every(s=>s.rolePenalty>0));
     assert.deepEqual(covered.map(s=>s.proficiency),[3,3,3]);
   }
   assert.deepEqual(play("cook-knife-prep").map(s=>s.proficiency),[0,0,0]);
-  assert.equal(training(db,reg,id).classLabel,"Server · Drinks");
+  assert.equal(training(db,reg,id).classLabel,"Server + Cook");
 });
 
 test("the skill cards quote the actual step bonus and chance at each rank", t => {

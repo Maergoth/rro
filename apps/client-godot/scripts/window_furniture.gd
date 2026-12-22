@@ -28,6 +28,7 @@ var poses:Dictionary={}
 var loaded:Dictionary={}
 var pending:Array=[]
 var near:=false
+var ground_live:=false
 var paint:ShaderMaterial
 var floors:Array=[]
 
@@ -159,11 +160,20 @@ func _ready() -> void:
 func sync_processing() -> void:
 	set_process(near and not pending.is_empty() and is_visible_in_tree())
 
+func show_ground(live:bool) -> void:
+	if ground_live==live:return
+	ground_live=live
+	if near:
+		set_near(false)
+		set_near(true)
+
 func set_near(enabled:bool) -> void:
 	if near==enabled:return
 	near=enabled
 	if enabled:
-		for floor_plan in floors:prepare(floor_plan[0],floor_plan[1],floor_plan[2],floor_plan[3])
+		for floor_plan in floors:
+			if ground_live and not floor_plan[3]:continue
+			prepare(floor_plan[0],floor_plan[1],floor_plan[2],floor_plan[3])
 	else:
 		for batch in get_children():batch.free()
 		loaded.clear()

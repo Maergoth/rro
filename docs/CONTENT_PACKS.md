@@ -9,7 +9,7 @@ The current compiler covers repository-authored packs. The roadmap tracks the br
 | Content type | V1 status |
 |---|---|
 | Base roles | [Content loading](../apps/server/src/content.ts) exposes seven playable jobs. Owner remains a property relationship. |
-| Base-role progression | Each playable job has 28 three-rank passive skills in four activity groups. [Mastery](../apps/server/src/mastery.ts) adds 12 three-rank active abilities across the catalog. The [shared skill web](../apps/server/src/web-talents.ts) adds ten one-rank passives per job. The current 278 skills allow 694 learned ranks. |
+| Base-role progression | Each job has 28 techniques in four groups. [Mastery](../apps/server/src/mastery.ts) gives each one a Practice and a Mastery node. The 12 active abilities have two extra use nodes apiece. Ten [shared passives](../apps/server/src/web-talents.ts) per job bring the total to 694 single-purchase skills. |
 | Activities/minigame phases | The 99 generated rows in `core/activities.json` use 12 design grammars. Removing 11 Owner rows leaves [88 live activities](ACTIVITIES.md#activity-directory) across 16 challenge types. |
 | Furniture/decor | Additive pack definitions with persistent IDs and placement dimensions |
 | Construction surfaces/walls | Core data in `core/construction.json` |

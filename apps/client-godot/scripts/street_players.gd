@@ -26,15 +26,24 @@ var job:Dictionary={}
 var clock:=0.
 var waiting:=false
 var departed:=false
+var observing:=false
 var last_point:=Vector2.INF
 var last_report:=0.
 var last_on_foot:=false
+var last_vehicle:=""
 signal position_reported
 
 func setup(owner_trip) -> void:
 	trip=owner_trip
 	street=trip.street
 	trip.add_child(self)
+
+# A home visitor receives a public roster with their ordinary visit sync.
+# The indoor viewer has no travel controller, outgoing reports or ride input.
+func watch_frontage(outside) -> void:
+	street=outside
+	observing=true
+	set_process(false)
 
 func _exit_tree() -> void:
 	depart()
@@ -50,11 +59,15 @@ func depart() -> void:
 		trip.game.api.request_json(PATH,HTTPClient.METHOD_POST,{"action":"presence","leave":true},Callable(),true)
 
 func _process(dt:float) -> void:
-	if departed or not is_instance_valid(street):return
+	if departed or observing or not is_instance_valid(street):return
 	clock-=dt
-	if clock<=0. and not waiting and not trip.leaving and not trip.loading:
+	if clock<=0. and not waiting and not trip.leaving and not trip.loading and not street.pending_exit:
 		clock=INTERVAL
 		report()
+	animate(dt)
+
+func animate(dt:float) -> void:
+	if departed or not is_instance_valid(street):return
 	build_step()
 	var now:=Time.get_ticks_msec()*.001
 	for id:String in others.keys():
@@ -69,6 +82,15 @@ func confirm_walk() -> void:
 	if departed or not is_instance_valid(street) or street.driving:return
 	if last_on_foot and last_point.is_equal_approx(street.position_2d) and Time.get_ticks_msec()*.001-last_report<INTERVAL:return
 	clock=INTERVAL
+	report()
+	if waiting:await position_reported
+
+# A tow invalidates the driver's return point. Finish any previous report
+# first, and only advance the ordinary cadence if boarding was very recent.
+func confirm_driver() -> void:
+	if waiting:await position_reported
+	if departed or not is_instance_valid(street) or not street.recovering:return
+	if last_vehicle==street.vehicle_id and Time.get_ticks_msec()*.001-last_report<2. and last_point.distance_squared_to(street.position_2d)<80.*80.:return
 	report()
 	if waiting:await position_reported
 
@@ -91,12 +113,13 @@ func report() -> void:
 	# A passenger sits in the driver's car, so they watch without appearing.
 	var passenger:bool=street.ride!=null and street.ride.rider
 	last_on_foot=mode=="foot" and not passenger
+	last_vehicle=street.vehicle_sku if mode=="car" and not passenger and not (street.dealer and street.dealer.seated) else ""
 	waiting=true
 	var payload:={"action":"presence","regionId":trip.region,
 		"x":point.x,"z":point.y,"yaw":heading,"vx":velocity.x,"vz":velocity.y,"mode":mode,
 		"vehicle":"" if mode=="foot" else str(street.vehicle_sku),"known":others.keys(),"watch":passenger,
 		"passenger":passenger,"outside":true,"access":true,"seat":street.ride!=null and not street.ride.get("token"),
-		"stopped":street.ride!=null and not passenger and street.ride.can_offer() and not street.automatic}
+		"stopped":street.ride!=null and not passenger and street.ride.can_pick_up()}
 	if mode=="car" and street.dealer and street.dealer.seated:
 		payload.previewPaint=street.exterior_model.get_meta("paint_seed",0)
 	if street.position_2d!=point:
@@ -109,7 +132,9 @@ func report() -> void:
 
 func received(ok:bool,data:Dictionary,_code:int) -> void:
 	waiting=false
-	if not ok:last_on_foot=false
+	if not ok:
+		last_on_foot=false
+		last_vehicle=""
 	position_reported.emit()
 	if departed or not ok or not is_instance_valid(street):return
 	if street.angling:street.angling.sync_chests(data.get("chests",[]))
@@ -121,12 +146,13 @@ func received(ok:bool,data:Dictionary,_code:int) -> void:
 	if list is Array:sync(list)
 
 func sync(list:Array) -> void:
+	if departed:return
 	var now:=Time.get_ticks_msec()*.001
 	var seen:={}
 	for entry:Variant in list:
 		if not entry is Dictionary or not entry.get("id") is String:continue
 		var id:String=entry.id
-		if street.ride and street.ride.rider and street.ride.get("driver_id")==id:continue
+		if not observing and street.ride and street.ride.rider and street.ride.get("driver_id")==id:continue
 		var g:Dictionary=others.get(id,{})
 		if g.is_empty():
 			# The server sends an outfit the first time a viewer meets someone.
@@ -139,6 +165,7 @@ func sync(list:Array) -> void:
 		g.target=Vector2(float(entry.x),float(entry.z))
 		g.velocity=Vector2(float(entry.get("vx",0.)),float(entry.get("vz",0.)))
 		g.yaw=float(entry.yaw)
+		g.stopped=entry.get("stopped",false)
 		g.heard=now-float(entry.get("ageMs",0.))*.001
 		var shown:Vector2=g.point
 		if shown.distance_to(g.target)>SNAP:g.point=g.target
@@ -158,7 +185,7 @@ func driver_at_reticle() -> String:
 	var best:=5.5
 	for id:String in others:
 		var g:Dictionary=others[id]
-		if g.mode!="car" or not g.has("model") or street.position_2d.distance_squared_to(g.point)>36.:continue
+		if g.mode!="car" or not g.stopped or not g.has("model") or street.position_2d.distance_squared_to(g.point)>36.:continue
 		var origin:Vector3=g.node.to_local(street.lens.global_position)
 		var aim:Vector3=g.node.global_basis.inverse()*-street.lens.global_basis.z
 		var size:Vector3=g.size
@@ -173,7 +200,9 @@ func remove(id:String) -> void:
 	var g:Dictionary=others.get(id,{})
 	others.erase(id)
 	queue.erase(id)
-	if g.has("node") and is_instance_valid(g.node):g.node.queue_free()
+	if g.has("node") and is_instance_valid(g.node):
+		g.node.hide()
+		g.node.queue_free()
 
 func renderer():
 	if not street.vehicle_renderer:street.create_renderer()
@@ -208,7 +237,7 @@ func rebuild(g:Dictionary,mode:String,vehicle:String) -> void:
 	if g.has("node") and is_instance_valid(g.node):g.node.queue_free()
 	for key:String in ["body","model","wheels"]:g.erase(key)
 	var root:=Node3D.new()
-	street.stage.add_child(root)
+	street.district.add_child(root)
 	var tag:=Label3D.new()
 	tag.font_size=32
 	tag.pixel_size=.0009
@@ -216,7 +245,9 @@ func rebuild(g:Dictionary,mode:String,vehicle:String) -> void:
 	tag.outline_size=9
 	tag.modulate=Color("c2f8f0")
 	tag.billboard=BaseMaterial3D.BILLBOARD_ENABLED
-	tag.no_depth_test=true
+	# A floating street label must never be readable through interior walls.
+	tag.no_depth_test=not observing
+	tag.visible=not observing
 	tag.position.y=2.05 if mode=="foot" else 2.3
 	root.add_child(tag)
 	g.node=root
@@ -235,6 +266,7 @@ func rebuild(g:Dictionary,mode:String,vehicle:String) -> void:
 
 func place(g:Dictionary) -> void:
 	var root:Node3D=g.node
+	if observing:root.scale=street.activity.window_scale
 	var point:Vector2=g.point
 	var lift:=.008 if g.mode=="foot" else .027 if g.mode=="car" else 0.
 	root.position=Vector3(point.x,lift,point.y)

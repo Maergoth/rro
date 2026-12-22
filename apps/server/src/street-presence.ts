@@ -90,8 +90,26 @@ export function returnLocation(db:Database,id:string){
   return prior;
 }
 
-export function streetPresence(db:Database,id:string,body:Record<string,unknown>,now=Date.now(),session=""){
+// An indoor observer reads the same public nine-block roster as an outdoor
+// player. Never register the observer, checkpoint them or disclose passengers.
+export function nearbyStreetPlayers(db:Database,id:string,region:string,x:number,z:number,knownIds:unknown,now:number){
   const {entries,profiles}=roster(db);
+  const known=new Set(Array.isArray(knownIds)?knownIds.slice(0,64).filter((v):v is string=>typeof v==="string"):[]);
+  const bx=block(x),bz=block(z),players=[];
+  for(const [other,entry] of entries){
+    if(other===id||entry.regionId!==region||entry.watch||now-entry.at>STREET_STALE_MS)continue;
+    if(Math.abs(block(Math.max(0,entry.x))-bx)>1||Math.abs(block(Math.max(0,entry.z))-bz)>1)continue;
+    const who=profile(db,profiles,other,now);
+    if(!who){entries.delete(other);continue;}
+    players.push({id:other,name:who.name,...(known.has(other)?{}:{look:who.look}),
+      x:entry.x,z:entry.z,yaw:entry.yaw,vx:entry.vx,vz:entry.vz,mode:entry.mode,vehicle:entry.vehicle,
+      ...(entry.stopped?{stopped:true}:{}),...(entry.paintSeed?{paintSeed:entry.paintSeed}:{}),ageMs:now-entry.at});
+  }
+  return players;
+}
+
+export function streetPresence(db:Database,id:string,body:Record<string,unknown>,now=Date.now(),session=""){
+  const {entries}=roster(db);
   for(const [key,entry] of entries)if(now-entry.at>STREET_STALE_MS)leaveStreet(db,key);
   if(body.leave===true){
     leaveStreet(db,id,session);
@@ -137,17 +155,7 @@ export function streetPresence(db:Database,id:string,body:Record<string,unknown>
     entries.set(id,entry);
     if(!prior||prior.mode!==entry.mode||prior.watch!==watch||now-entry.checkpoint>=20_000)checkpoint(db,id,entry);
   }
-  // A client that already shows someone keeps their outfit; send it once.
-  const known=new Set(Array.isArray(body.known)?body.known.filter((v):v is string=>typeof v==="string").slice(0,64):[]);
-  const bx=block(x),bz=block(z),players=[];
-  for(const [other,entry] of entries){
-    if(other===id||entry.regionId!==region||entry.watch)continue;
-    if(Math.abs(block(Math.max(0,entry.x))-bx)>1||Math.abs(block(Math.max(0,entry.z))-bz)>1)continue;
-    const who=profile(db,profiles,other,now);
-    if(!who){entries.delete(other);continue;}
-    players.push({id:other,name:who.name,...(known.has(other)?{}:{look:who.look}),
-      x:entry.x,z:entry.z,yaw:entry.yaw,vx:entry.vx,vz:entry.vz,mode:entry.mode,vehicle:entry.vehicle,...(entry.paintSeed?{paintSeed:entry.paintSeed}:{}),ageMs:now-entry.at});
-  }
+  const players=nearbyStreetPlayers(db,id,region,x,z,body.known,now);
   const keys=body.access===true?db.prepare(`SELECT s.site_id FROM home_access a JOIN residential_sites s ON s.character_id=a.owner_id
       WHERE a.visitor_id=? AND s.region_id=? AND (a.invite_until IS NULL OR a.invite_until>?) ORDER BY s.lot`).all(id,region,now).map(r=>r.site_id):null;
   return {players,serverTime:now,...(keys?{keys}:{})};

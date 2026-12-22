@@ -1,6 +1,6 @@
 extends Control
 ## The career screen and in-shift character sheet share this inspector and
-## transaction path. Class buttons move the camera on one persistent canvas.
+## transaction path. Job tabs show progression. Skill cards focus on one purchase.
 const UI=preload("res://scripts/atlas_ui.gd")
 const Graph=preload("res://scripts/skill_graph.gd")
 const SHELL:=Color("142e48")
@@ -24,9 +24,12 @@ var spend:Button
 var heading:Label
 var note:Label
 var progress:Label
-var rank:Label
+var status:Label
+var focus:Button
+var route:Button
+var route_target:=""
 var wallet:Label
-var level:Label
+var job_name:Label
 var detail:RichTextLabel
 var bonus:Button
 var zoom_in:Button
@@ -55,7 +58,6 @@ func setup(game,character:Dictionary,initial:String,in_shift:=false)->void:
 	_inspector()
 	refresh(profile.level,profile.xp)
 	jump(initial if groups.has(initial) else groups.keys()[0])
-	if not in_shift:graph.fit()
 
 func _controls()->void:
 	var step:=1294./groups.size()
@@ -70,11 +72,11 @@ func _controls()->void:
 	UI.block(self,Rect2(0,580,839,61),SHELL)
 	zoom_out=UI.button(self,Rect2(11,590,43,41),"−",graph.magnify.bind(1./1.22),23)
 	zoom_in=UI.button(self,Rect2(60,590,43,41),"+",graph.magnify.bind(1.22),23)
-	UI.button(self,Rect2(112,590,105,41),"Full web",graph.fit,16)
-	UI.button(self,Rect2(225,590,92,41),"Focus",func():graph.focus_skill(graph.selected),16)
+	UI.button(self,Rect2(112,590,105,41),"Fit tree",graph.fit,16)
+	focus=UI.button(self,Rect2(225,590,92,41),"Focus",func():graph.focus_skill(graph.selected),16)
 	var tips:=UI.text(self,Rect2(320,589,505,44),"Drag to pan    ·    Scroll to zoom    ·    Select a skill for details",16,TINT,620,RIGHT)
 	tips.mouse_filter=MOUSE_FILTER_STOP
-	tips.tooltip_text="On the map use arrow keys to move, Enter to focus or Home to see the whole web."
+	tips.tooltip_text="On the map use arrow keys to move, Enter to focus or Home to fit the tree."
 	zoom_out.tooltip_text="Zoom out"
 	zoom_in.tooltip_text="Zoom in"
 
@@ -86,7 +88,7 @@ func _inspector()->void:
 	var pane:=Panel.new()
 	pane.add_theme_stylebox_override("panel",UI.box(SHELL,Color.TRANSPARENT,18))
 	UI.place(self,pane,Rect2(853,62,433,579))
-	level=UI.text(pane,Rect2(20,10,182,38),"",19,Color.WHITE,810)
+	job_name=UI.text(pane,Rect2(20,10,182,38),"",19,Color.WHITE,810)
 	wallet=UI.text(pane,Rect2(200,10,213,38),"",18,UI.GOLD,810,RIGHT)
 	wallet.mouse_filter=MOUSE_FILTER_STOP
 	UI.block(pane,Rect2(20,56,393,1),Color("3c5871"))
@@ -104,8 +106,8 @@ func _inspector()->void:
 	list.mouse_default_cursor_shape=CURSOR_POINTING_HAND
 	UI.skin(list,Color("214362"),Color("47718c"),Color("29516e"),10)
 	UI.place(pane,list,Rect2(20,99,393,49))
-	rank=UI.text(pane,Rect2(20,154,252,38),"",16,UI.GOLD,780)
-	bonus=UI.button(pane,Rect2(276,156,137,36),"My bonuses",_toggle_bonus,15)
+	status=UI.text(pane,Rect2(20,154,252,38),"",16,UI.GOLD,780)
+	bonus=UI.button(pane,Rect2(276,156,137,36),"My bonuses",_show_skill,15)
 	bonus.toggle_mode=true
 	detail=RichTextLabel.new()
 	detail.add_theme_font_override("normal_font",UI.font(590))
@@ -119,20 +121,23 @@ func _inspector()->void:
 	note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	spend=UI.button(pane,Rect2(20,507,393,53),"",_buy,19)
 	UI.primary(spend)
+	route=UI.button(pane,Rect2(20,507,393,53),"",_follow,17)
+	route.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 
 func jump(id:String)->void:
+	if role!=id:
+		role=id
+		_index_role()
 	graph.focus_role(id)
-	var pick:String=graph.zones[id].get("last","")
-	if not pick:
-		var ids:Array=graph.zones[id].ids
-		pick=ids[0]
-		for key in ids:
-			if graph.perk_for(key).get("active",false):
-				pick=key
-				break
-	select(pick)
+	list.select(0)
+	bonus.button_pressed=false
+	if not pending:_note("")
+	_show_skill()
 
 func _index_pick(index:int)->void:
+	if index==0:
+		jump(role)
+		return
 	var id:String=list.get_item_metadata(index)
 	select(id)
 	graph.focus_skill(id)
@@ -141,8 +146,10 @@ func _index_role()->void:
 	for id in roles:
 		var tint:Color=graph.zones[id].tint
 		UI.skin(roles[id],SHELL.lerp(tint,.22) if id==role else SHELL,tint if id==role else SHELL,SHELL.lerp(tint,.3),11)
+	job_name.text=titles[role]
 	list.clear()
 	list_ids.clear()
+	list.add_item("Browse skills")
 	for group in groups[role]:
 		list.add_separator(group.label)
 		for perk in group.perks:
@@ -154,50 +161,93 @@ func _index_role()->void:
 
 func select(id:String)->void:
 	var star:Dictionary=graph.stars[id]
-	graph.selected=id
-	graph.queue_redraw()
-	if role!=star.group.role:
-		role=star.group.role
-		_index_role()
-	graph.zones[role].last=id
+	if role!=star.group.role:jump(star.group.role)
+	graph.pick(id)
 	list.select(list_ids[id])
 	bonus.button_pressed=false
-	if not pending:_note("Any job can fund this skill." if earned+profile.skillPoints>0 else "Earn a point in any job to learn another rank.")
+	if not pending:_note("")
 	_show_skill()
 
-func _toggle_bonus()->void:
-	_show_skill()
+func _follow()->void:
+	if not route_target:return
+	var target:=route_target
+	select(target)
+	graph.focus_skill(target)
+
+func _overview()->void:
+	var learned_count:=0
+	for id in graph.zones[role].ids:
+		var perk:=graph.perk_for(id)
+		if perk.level:learned_count+=1
+		elif perk.available and not route_target:route_target=id
+	var xp:int=groups[role][0].xp
+	heading.text="%d of %d skills learned"%[learned_count,graph.zones[role].ids.size()]
+	heading.add_theme_color_override("font_color",graph.zones[role].tint)
+	list.tooltip_text="Browse all "+titles[role]+" skills"
+	status.text="%s XP   ·   %d total"%[titles[role],xp]
+	progress.visible=true
+	progress.text="%d / 100 job XP   ·   %d / 1,000 personal XP\nEach milestone earns one skill point."%[xp%100,last_xp%1000]
+	if not bonus.button_pressed:
+		for group in groups[role]:
+			detail.push_color(UI.MINT)
+			detail.add_text(group.label+"   ")
+			detail.pop()
+			detail.add_text(", ".join(group.actions)+"\n")
+	route.position.y=507.
+	route.visible=not route_target.is_empty() and not bonus.button_pressed
+	if route.visible:
+		route.text="Find a skill to learn"
+		route.tooltip_text=graph.perk_for(route_target).label
+		if not pending:_note("Start near the plate. Follow a line to unlock the next skill.")
+	elif not pending:_note("" if bonus.button_pressed else "All skills learned in "+titles[role]+".")
 
 func _show_skill()->void:
+	detail.clear()
+	route_target=""
+	route.visible=false
+	spend.disabled=true
+	spend.visible=false
+	progress.visible=false
+	progress.text=""
+	focus.disabled=graph.selected.is_empty()
+	bonus.text="Go back" if bonus.button_pressed else "My bonuses"
+	if bonus.button_pressed:_bonuses()
+	if not graph.selected:
+		_overview()
+	else:
+		_card()
+	detail.scroll_to_line(0)
+
+func _card()->void:
 	var star:Dictionary=graph.stars[graph.selected]
 	var perk:=graph.perk_for(graph.selected)
-	var cap:int=perk.get("maxRank",3)
-	heading.text="%s    /    %s"%[titles[role],star.group.label]
+	heading.text=star.group.label+"   ·   "+str(star.group.statId).capitalize()
 	heading.add_theme_color_override("font_color",star.tint)
 	list.tooltip_text=perk.label+"   ·   Browse all "+titles[role]+" skills"
-	var kind:=str(star.tier).capitalize()
-	if perk.has("tier"):kind+=" passive"
-	rank.text="%s    ·    Rank %d / %d"%[kind,perk.level,cap]
-	detail.clear()
-	bonus.text="Skill details" if bonus.button_pressed else "My bonuses"
-	if bonus.button_pressed:
-		_bonuses()
-	else:
-		detail.add_text(perk.effect)
-		if perk.get("currentEffect"):_line("Current rank   "+str(perk.currentEffect))
-		if perk.get("active",false) and not "per shift" in perk.effect:_line("Each rank adds one use per shift.")
-		var tasks_for_xp:=PackedStringArray()
-		for action in star.group.actions:
-			if action:tasks_for_xp.append(action)
-		if tasks_for_xp.size():_line("Class XP   ·   "+", ".join(tasks_for_xp))
-	detail.scroll_to_line(0)
-	progress.text="%s   ·   %d / 100 class XP\n%d / 1,000 personal XP   ·   1 point at each goal"%[titles[role],int(star.group.xp)%100,last_xp%1000]
-	var maxed:bool=perk.level>=cap
-	spend.disabled=pending or maxed or earned+profile.skillPoints<=0 or bonus.button_pressed
+	var kind:String={"passive":"Technique","practice":"Practice","mastery":"Mastery","active":"Ability","use":"Extra use",
+		"tiny":"Attribute","small":"Passive","large":"Notable","ornate":"Keystone"}[star.tier]
+	var state:="Learned" if perk.level else ("Available" if perk.available else "Locked")
+	status.text=kind+"    ·    "+state
+	if bonus.button_pressed:return
+	detail.add_text(perk.effect)
+	if perk.requires:
+		_line("Requires   "+str(graph.perk_for(perk.requires).label))
+	spend.visible=true
 	if pending:spend.text="Learning…"
-	elif maxed:spend.text="Fully learned"
-	elif bonus.button_pressed:spend.text="Review skill details to learn"
-	else:spend.text="Learn rank %d    ·    1 point"%[perk.level+1]
+	elif perk.level:spend.text="Learned"
+	elif not perk.available:
+		spend.text="Locked"
+		for id in graph.path:
+			if graph.perk_for(id).available:route_target=id
+		if route_target:
+			route.visible=true
+			route.position.y=387.
+			route.tooltip_text=graph.perk_for(route_target).label
+			route.text="Go to "+route.tooltip_text
+	elif earned+profile.skillPoints<=0:spend.text="1 point needed"
+	else:
+		spend.disabled=false
+		spend.text="Learn skill    ·    1 point"
 
 func _line(value:String)->void:
 	detail.push_color(TINT)
@@ -215,7 +265,7 @@ func _bonuses()->void:
 		rows.append("%s   %s%s%s"%[title,"+" if amount>0 else "",str(snappedf(amount,.1)),units])
 	if effects.get("zen"):rows.append("Zen   ·   Immune to physical and mental damage")
 	detail.add_text("Shared passive bonuses\n")
-	detail.add_text("\n".join(rows) if rows else "No bonuses yet. Look for the dot, diamond and sunburst skills. Their effects carry over between jobs.")
+	detail.add_text("\n".join(rows) if rows else "No bonuses yet. Follow the small branches leading from the first skill on each path.")
 
 func _note(message:String,failed:=false)->void:
 	note.text=message
@@ -240,24 +290,23 @@ func refresh(current_level:int,xp:int)->void:
 		var tab:Button=roles[key]
 		var bar:ColorRect=tab.get_node("Progress")
 		bar.size.x=(tab.size.x-24.)*(int(group.xp)%100)*.01
-		tab.tooltip_text="Center on %s   ·   %d total XP   ·   %d unspent points"%[titles[key],group.xp,group.points]
-	level.text="Level %d / %d"%[last_level,profile.get("levelCap",0)]
+		tab.tooltip_text="View %s   ·   %d total XP   ·   %d unspent points"%[titles[key],group.xp,group.points]
+	graph.overall=last_level
 	var points:int=earned+int(profile.skillPoints)
 	wallet.text="1 point available" if points==1 else "%d points available"%points
-	wallet.tooltip_text="%d from jobs   ·   %d from personal XP\nEvery rank adds one character level."%[earned,profile.skillPoints]
-	if graph.selected:
-		graph.queue_redraw()
-		_show_skill()
+	wallet.tooltip_text="%d from jobs   ·   %d from personal XP\nEach new skill adds one character level."%[earned,profile.skillPoints]
+	graph.queue_redraw()
+	if role:_show_skill()
 
 func _buy()->void:
-	if pending or spend.disabled:return
+	if pending or spend.disabled or not graph.selected:return
 	var star:Dictionary=graph.stars[graph.selected]
 	var perk:=graph.perk_for(graph.selected)
 	pending=true
 	_note("Learning "+str(perk.label)+"…")
 	_show_skill()
 	var order:={"node":star.group.key,"perk":perk.id,"level":perk.level,"useGeneral":earned==0}
-	api.post_json("/v1/character/specialize",order,_settle.bind(profile,tasks,_learned.bind(perk.label,int(perk.level)+1)))
+	api.post_json("/v1/character/specialize",order,_settle.bind(profile,tasks,_learned.bind(perk.label)))
 
 # The receipt belongs to the character that spent the point. It must survive
 # Escape or a changed selection without applying to another character or
@@ -282,12 +331,12 @@ static func _settle(ok:bool,data:Dictionary,_code:int,character:Dictionary,panel
 			panel.last_detail=""
 	if callback.is_valid():callback.call(ok,data)
 
-func _learned(ok:bool,data:Dictionary,title:String,new_rank:int)->void:
+func _learned(ok:bool,data:Dictionary,title:String)->void:
 	pending=false
 	if ok:
 		refresh(profile.level,last_xp)
-		_note("%s   ·   Rank %d learned"%[title,new_rank])
+		_note(title+" learned")
 		learned.emit()
-	else:_note(data.get("error",{}).get("message","Could not learn that rank. Try again."),true)
+	else:_note(data.get("error",{}).get("message","Could not learn that skill. Try again."),true)
 	_show_skill()
 	settled.emit()

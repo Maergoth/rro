@@ -14,6 +14,8 @@ var doorstep:Node3D
 var reading_distance:=false
 var has_phone:=false
 var job_search:=false
+var shopping_homes:=false
+var realty:=preload("res://scripts/street_realty.gd").new()
 const Dealer=preload("res://scripts/car_dealer.gd")
 var dealer:Dealer
 var angling
@@ -52,6 +54,11 @@ var automatic:=false
 var choosing:=false
 var in_garage:=false
 var inside_id:=""
+var ground_id:=""
+var retained_room
+var street_sky:Environment
+var street_atlas:=0
+var light_states:Dictionary={}
 var vehicle_id:=""
 var listener_id:=""
 var pending_exit:={}
@@ -87,6 +94,9 @@ var steering:=0.
 var bicycle:=false
 var car_length:=4.
 var car_width:=2.
+var water_entry:=Vector2.INF
+var recovering:=false
+const WATER_WARNING:="Open water   ·   Steer back to shore"
 var frozen:=false
 var last_chunk:=Vector2i(-1,-1)
 var last_block:=Vector2i(-1,-1)
@@ -323,7 +333,7 @@ func setup_site(data:Dictionary,indoors:bool) -> void:
 		# MSAA) for the first draw of a hidden home preview.
 		frame.size=Vector2(160,90)
 	else:frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	stage.own_world_3d=true
+	stage.world_3d=World3D.new()
 	frame.mount(stage)
 	if not indoors:Hitches.watch(self,stage)
 	stage.add_child(lens)
@@ -428,7 +438,7 @@ func warm_cabin() -> void:
 	# once without boarding, advancing the radio or running traffic. At
 	# home only the hidden cockpit leaves the house viewport for this draw.
 	if DisplayServer.get_name()=="headless" or bicycle or not cockpit or not cockpit.cabin_view:return
-	var at_home:=district.get_parent()!=stage
+	var at_home:=not inside_id.is_empty()
 	var previous_size:=stage.size
 	var previous_mode:=stage.render_target_update_mode
 	if at_home:cockpit.reparent(stage,false)
@@ -462,6 +472,8 @@ func landscape(data:Dictionary) -> void:
 	sky_conditions={"localTime":"%02d:%02d"%[int(hour),int(hour*60.)%60],"weather":data.get("weather",{"cloud":.31})}
 	weather._sample(sky_conditions)
 	lens.environment=sky
+	street_sky=sky
+	street_atlas=stage.positional_shadow_atlas_size
 	paint.shader=DISTRICT_SHADER
 	if preparation:
 		var _yard:=preparation.take_normals(Preparation.Normals.YARD)
@@ -584,21 +596,60 @@ static func apply_front_snapshot(lots:Array,lot:Dictionary,snapshot:Dictionary) 
 		for entry in lots:
 			if entry.id==lot.id:entry.snapshot=snapshot
 
-func replace_front(lot:Dictionary,omit:String,snapshot:Dictionary={},prepared:Block=null,prepared_lots:Array=[]) -> void:
+# One world per streamed district. Both cameras use the same light sources and
+# the same meshes. Changing the active camera never requires a second block.
+func room_frame(lot:Dictionary,span:Vector2i,level:=0) -> Transform3D:
+	var garden:Dictionary=lot.get("exterior",{})
+	for entry in map_blocks.get(Preparation.cell(lot),[]):
+		if entry.id==lot.id:garden=entry.get("exterior",{})
+	return Block.Facade.to_street(lot,span,level,Block.door_offset(lot),garden)
+
+func bind_world(view) -> void:
+	var previous:World3D=view.viewport_3d.world_3d
+	# Keep the previous scenario referenced until the viewport has detached.
+	if previous!=stage.world_3d:view.viewport_3d.world_3d=stage.world_3d
+
+func show_room(lot:Dictionary,view) -> void:
+	if view:
+		ground_id=lot.id
+		bind_world(view)
+		view.room.transform=room_frame(lot,view.draft.limit.size)
+		view.lens.environment.sky=street_sky.sky
+		view.lens.environment.background_mode=Environment.BG_SKY
+		view.outdoor_light(sky_conditions)
+		view.renderer.hide()
+		lens.environment=view.lens.environment
+		stage.positional_shadow_atlas_size=view.viewport_3d.positional_shadow_atlas_size
+	else:
+		ground_id=""
+		lens.environment=street_sky
+		stage.positional_shadow_atlas_size=street_atlas
+	var block:=batches.get(Preparation.cell(lot)) as Block
+	if block:block.reveal(lot.id,view!=null)
+
+func replace_front(lot:Dictionary,omit:String,snapshot:Dictionary={},edited:=false) -> void:
 	inside_id=omit
 	var key:=Preparation.cell(lot)
-	apply_front_snapshot(map_blocks.get(key,[]),lot,snapshot)
-	if batches.has(key):
-		batches[key].free()
-		batches.erase(key)
-	# Only reuse a complete match, including neighbours' current privacy
-	# and the player's last committed furnishing and window edits.
-	if prepared and map_blocks.get(key)==prepared_lots:
-		prepared.reparent(district,false)
-		prepared.show()
-		batches[key]=prepared
+	var lots:Array=map_blocks.get(key,[])
+	var block:=batches.get(key) as Block
+	for entry in lots:
+		if entry.id!=lot.id:continue
+		if snapshot and (not block or not block.properties.has(lot.id) or snapshot!=block.properties[lot.id].address.snapshot):
+			entry.snapshot=snapshot
+			edited=true
+		break
+	if block and not edited and block.properties.has(lot.id):
+		block.reveal(lot.id,omit!="",omit!="")
+	else:
+		if block:
+			block.free()
+			batches.erase(key)
+		if map_blocks.has(key):
+			block=Block.new()
+			district.add_child(block)
+			build_block(block,key,lots,inside_id)
+			batches[key]=block
 	refresh_ring()
-	if not batches.has(key):build_more(1)
 
 func update_chunks(data:Dictionary,prepared:Preparation=null) -> void:
 	if data.get("regionId",region)!=region:return
@@ -609,6 +660,7 @@ func update_chunks(data:Dictionary,prepared:Preparation=null) -> void:
 		roads.refresh(places)
 	var center:=Vector2i((position_2d.clamp(Vector2.ZERO,extent-Vector2.ONE*.01)/CHUNK).floor())
 	var blocks:=prepared.blocks if prepared else Preparation.partition(data,places)
+	if shopping_homes and data.chunks and data.chunks[0].has("sales"):realty.read(data.chunks,roundi(extent.x/20.))
 	for key:Vector2i in map_blocks.keys():
 		var delta:Vector2i=(key/4-center).abs()
 		if maxi(delta.x,delta.y)>1:map_blocks.erase(key)
@@ -649,6 +701,7 @@ func refresh_ring() -> void:
 		if batches.has(key) or (key-last_block).length_squared()>16:continue
 		pending.append(key)
 	pending.sort_custom(func(a,b):return position_2d.distance_squared_to((Vector2(a)+Vector2.ONE*.5)*BLOCK)<position_2d.distance_squared_to((Vector2(b)+Vector2.ONE*.5)*BLOCK))
+	if shopping_homes:realty.refresh(self)
 	Hitches.street_event(self,&"block_culling",started)
 
 func build_more(count:int) -> void:
@@ -659,10 +712,12 @@ func build_more(count:int) -> void:
 		district.add_child(block)
 		build_block(block,key,map_blocks[key],inside_id)
 		batches[key]=block
+		if shopping_homes:realty.build(self,key)
 		Hitches.street_event(self,&"block_build",started)
 
 func build_block(block:Block,key:Vector2i,lots:Array,omit:String="") -> void:
 	block.build(Vector2(key)*BLOCK,lots,paint,region,omit,roads.at(key),roads if roads.base else null)
+	if ground_id and not omit:block.reveal(ground_id,true)
 	block.window_detail((key-last_block).length_squared()<=2)
 
 func walkable(p:Vector2) -> bool:
@@ -725,6 +780,7 @@ func legal_pose(p:Vector2,angle:float) -> bool:
 	return true
 
 func drive(input:Vector2,dt:float) -> void:
+	if recovering:return
 	if doors_open():
 		speed=0.
 		var cabin=cockpit.cabin_view
@@ -752,6 +808,63 @@ func drive(input:Vector2,dt:float) -> void:
 		contacts.stop(self,hit)
 	car.position=Vector3(position_2d.x,0.,position_2d.y)
 	car.rotation.y=yaw
+	if hit.is_empty():check_water(contacts.previous)
+
+# Sample only accepted physics steps. Measure displacement from the last
+# shoreline, so rocking back and forth or dipping twice cannot add up.
+func check_water(previous:Vector2) -> void:
+	if not driving or bicycle or not vehicle_id or (dealer and dealer.seated) or (ride and ride.rider) or recovering:return
+	if not roads.water(position_2d):
+		if water_entry.is_finite() and hud.toast==WATER_WARNING:hud.timer=0.
+		water_entry=Vector2.INF
+		return
+	if not water_entry.is_finite():
+		# Resolve just the first wet step to avoid a speed-dependent grace
+		# distance. The deck of a bridge counts as dry ground.
+		water_entry=position_2d
+		for i in 8:
+			var mid:=(previous+water_entry)*.5
+			if roads.water(mid):water_entry=mid
+			else:previous=mid
+		hud.tell(WATER_WARNING)
+	if position_2d.distance_squared_to(water_entry)<car_length*car_length:return
+	recovering=true
+	manual()
+	speed=0.
+	steering=0.
+	contacts.recoil=0.
+	if ride and ride.token:ride.stop()
+	if hud.menu_open:hud.release_menu()
+	hud.tell("Car flooded   ·   Calling for a tow…")
+	hud.refresh(0.)
+	garage_request.emit({"action":"flood","sku":vehicle_id,"regionId":region,"x":position_2d.x,"z":position_2d.y,
+		"entryX":water_entry.x,"entryZ":water_entry.y})
+
+func complete_tow(slot:Dictionary,message:String) -> void:
+	recovering=false
+	water_entry=Vector2.INF
+	parking_before={}
+	parking=garage_position(slot)
+	park_model(parking)
+	position_2d=point(parking)
+	driving=false
+	in_garage=false
+	orbit=0.
+	orbit_delay=0.
+	pitch=-.21
+	destination={}
+	free_roam=true
+	garage={}
+	pending_exit={"point":position_2d,"angle":parking.yaw,"width":car_width,"length":car_length,
+		"garage":parking.kind=="garage","tow":message}
+	if not map_blocks.has(Vector2i((position_2d/BLOCK).floor())):last_chunk=Vector2i(-1,-1)
+	stream()
+	if not finish_exit():
+		if blend:blend.kill()
+		veil.modulate.a=.75
+		veil.show()
+		hud.tell("Returning to the street…")
+		hud.refresh(0.)
 
 func doors_open() -> bool:
 	return driving and not bicycle and cockpit.cabin_view.door_open()
@@ -804,7 +917,9 @@ func step_out() -> void:
 func interact() -> void:
 	if automatic or boarding_deadline:return
 	# A mouse turn and click can arrive in one input frame.
-	if not driving:nearest()
+	if not driving:
+		if ride and ride.ask_at_reticle():return
+		nearest()
 	if driving and not bicycle:
 		var cabin=cockpit.cabin_view
 		if absf(speed)>.05:
@@ -814,6 +929,9 @@ func interact() -> void:
 			cabin.focus="door0"
 			cabin.operate(self)
 			if ride and ride.peer:ride.control("door0",1)
+		return
+	if shopping_homes and not driving and realty.target:
+		directory_requested.emit("sign")
 		return
 	if dealer and dealer.interact():return
 	if not driving and angling and angling.prompt():
@@ -886,6 +1004,7 @@ func camera_cut() -> void:
 	fade_cabin(0.)
 
 func board(at_rest:=false) -> void:
+	water_entry=Vector2.INF
 	prepare_driver(true)
 	camera_cut()
 	position_2d=point(parking)
@@ -1054,9 +1173,15 @@ func exit_point() -> Vector2:
 	return result if result.is_finite() else position_2d
 
 func finish_exit() -> bool:
-	var pos:=safe_exit(pending_exit.point,pending_exit.angle,pending_exit.width,pending_exit.length,true,pending_exit.garage)
+	var tow:String=pending_exit.get("tow","")
+	if tow and not batches.has(last_block):return false
+	var pos:=safe_exit(pending_exit.point,pending_exit.angle,pending_exit.width,pending_exit.length,not tow,pending_exit.garage)
 	if not pos.is_finite():return false
 	position_2d=pos
+	if tow:
+		yaw=-Vector2.UP.angle_to(point(parking)-position_2d)
+		hud.tell(tow)
+		hud.timer=7.
 	pending_exit={}
 	camera_cut()
 	nearest()
@@ -1079,6 +1204,7 @@ func disembark() -> void:
 	update_camera()
 
 func house_entrances(place:Dictionary) -> Dictionary:
+	if inside_id and inside_id==place.id:return {}
 	var block:=batches.get(Preparation.cell(place)) as Block
 	return block.house_doors.get(place.id,{}) if block else {}
 
@@ -1126,6 +1252,7 @@ func nearest() -> void:
 			var aim:=forward(yaw)*((1.65-doorstep.position.y)/tan(-pitch))
 			reading_distance=aim.distance_squared_to(offset)<.36
 	elif doorstep:doorstep.visible=false
+	if shopping_homes:realty.aim(self)
 	if dealer and dealer.seated:return
 	var best:=2.05
 	for place in places:
@@ -1191,7 +1318,7 @@ func resume_trip(message:String) -> void:
 	hud.tell(message)
 
 func _process(delta:float) -> void:
-	if not hud.view:return
+	if not hud.view or recovering:return
 	if dealer and is_visible_in_tree() and (not frozen or dealer.menu_open()):dealer.stream()
 	if boarding_deadline:
 		if frozen or not focused or not is_visible_in_tree() or not can_board():
@@ -1235,12 +1362,16 @@ func _process(delta:float) -> void:
 	while remaining>0.:
 		var dt:=minf(remaining,1./90.)
 		if automatic:
-			if route.advance(self,dt):
+			var before:=position_2d
+			var done:=route.advance(self,dt)
+			if driving and before!=position_2d:check_water(before)
+			if recovering:return
+			if done:
 				finish_route()
 				return
 		elif driving:
 			drive(input,dt)
-			if not driving or arrival:return
+			if recovering or not driving or arrival:return
 		elif input:walk(input,dt)
 		remaining-=dt
 	if not automatic and destination.get("kind")=="pin" and position_2d.distance_to(point(destination))<4.5:
@@ -1296,6 +1427,7 @@ func _exit_tree() -> void:
 	release()
 
 func _input(event:InputEvent) -> void:
+	if recovering and not event.is_action_pressed("ui_cancel"):return
 	if boarding_deadline:
 		if event.is_action_pressed("ui_cancel"):cancel_boarding()
 		if event is InputEventKey or event is InputEventMouseButton:get_viewport().set_input_as_handled()
@@ -1327,7 +1459,6 @@ func _input(event:InputEvent) -> void:
 		if Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED:capture()
 		elif not arrival:
 			if driving and not bicycle:cockpit.cabin_view.interact(self)
-			elif not driving and ride and ride.ask_at_reticle():return
 			else:interact()
 	elif event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode==KEY_TAB and not hud.map_open:
@@ -1372,8 +1503,8 @@ func _input(event:InputEvent) -> void:
 					if driving and not bicycle:cockpit.cabin_view.cycle_lights(self)
 				KEY_M:
 					if not arrival:hud.show_map()
-				KEY_R:
-					if not driving and ride and not arrival and not (dealer and dealer.seated):ride.at_curb()
+				KEY_N:
+					if ride and ride.peer and not arrival and not automatic and absf(speed)<=.05:ride.stop("Ride ended")
 				KEY_E:
 					if not arrival:interact()
 				KEY_G:

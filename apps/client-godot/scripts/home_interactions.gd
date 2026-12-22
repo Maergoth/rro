@@ -48,6 +48,10 @@ var dishes:={}
 func setup(screen) -> void:
 	builder=screen
 	view=builder.view
+	if view.saved_shades:
+		shades=view.saved_shades
+		view.saved_shades={}
+		level=builder.draft.level
 
 func update_pantry(action:="view",model:Node3D=null) -> void:
 	if ordering or not builder.session or builder.guest:return

@@ -1,10 +1,9 @@
 extends RefCounted
 ## One reflection view per room, shared by the coplanar glass over the sinks.
-## The frame and vanity body remain the supplier's O214 model.
+## The frame follows the dimensions of the glass, including the bevel.
 const MAIN_ONLY:=1<<18
 const REFLECTION_ONLY:=1<<19
-const GLASS_SIZE:=Vector2(.7628,.6977)
-const GLASS_CENTER:=Vector3(0,.39646,.0415)
+const GLASS_SIZE:=Vector2(.693,.672)
 const MIN_CAPTURE:=Vector2(1920,1080)
 const RANGE:=3.5
 
@@ -45,7 +44,6 @@ func mount(mirror:Node3D,lamp:MeshInstance3D) -> void:
 	quad.size=GLASS_SIZE
 	quad.material=backing
 	face.name="SilveredGlass"
-	face.position=GLASS_CENTER
 	face.layers=MAIN_ONLY
 	face.mesh=quad
 	face.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

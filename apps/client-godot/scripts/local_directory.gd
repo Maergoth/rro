@@ -59,7 +59,7 @@ func setup(host,source:String,resume:Callable,venue:Dictionary,eye:Camera3D=null
 	fit()
 	game.sound.play_effect("page" if channel=="paper" else "tap")
 	if at_work:apps.open("people")
-	elif channel=="gps":homes()
+	elif channel in ["gps","sign"]:homes()
 	elif employer:jobs()
 	else:request({"action":"view"})
 
@@ -311,6 +311,7 @@ func homes() -> void:
 	market=load("res://scripts/housing_market.gd").new()
 	UI.place(market_bounds,market,Rect2(0,0,1600,900))
 	market.remote_shop=true
+	if channel=="sign":market.street_offer=employer
 	market.closed.connect(leave_market)
 	var region:String=game.travel.region if is_instance_valid(game.travel) else game.bootstrap.character.homeRegionId
 	market.setup(market_bounds,region)
@@ -355,7 +356,13 @@ func resume_market(changed:bool) -> void:
 	market_bounds.queue_free()
 	market=null
 	market_bounds=null
-	if channel=="gps":
+	if channel in ["gps","sign"]:
+		if channel=="sign" and is_instance_valid(game.travel):
+			var trip=game.travel
+			if changed and game.bootstrap.get("housing") and game.bootstrap.housing.siteId!=address_before:
+				trip.street.hud.tell("Moved to "+str(game.bootstrap.housing.address))
+			elif trip.street.shopping_homes:
+				trip.stream(trip.street.position_2d.x,trip.street.position_2d.y)
 		close()
 		return
 	(phone if phone else bounds).show()

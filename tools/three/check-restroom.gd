@@ -22,6 +22,14 @@ func run() -> void:
 		frame.layout.walls.append({"x":7,"y":y,"edge":"east","wallStyleId":"painted-plaster","openingType":"door" if y in [1,2] else "solid"})
 	view.update_snapshot(frame)
 	var room=view.washroom
+	if room.taps.size()!=1 or view.mirrors.panes.size()!=1:return fail("One pane per basin")
+	var first=view.mirrors.panes[0]
+	if first.name!="SilveredGlass" or first.mesh.size!=room.Stand.Glass.GLASS_SIZE:return fail("Fitted mirror")
+	if not first.global_position.is_equal_approx(room.taps[0].get_parent().to_global(room.Stand.MOUNT)):return fail("Mirror insert off frame")
+	room.restock_state({"serverTime":10,"presences":[{"x":11,"y":3,"washingUntil":20}]})
+	if not room.taps[0].visible:return fail("Wash did not open faucet")
+	room.restock_state({"serverTime":11,"presences":[{"x":11,"y":3}]})
+	if room.taps[0].visible:return fail("Cancelled wash left water on")
 	if not room.door or room.opening>0.:return fail("Restroom must start closed")
 	view.eye_view=true
 	view.lens.position=room.door.global_position+Vector3(-.8,1.5,0)
@@ -65,6 +73,14 @@ func run() -> void:
 	frame.layout.restroom={"x":0,"y":0,"width":12,"height":4,"sinks":[{"x":1,"y":.75},{"x":3,"y":.75}],
 		"sink":{"x":1,"y":.75},"stalls":[{"x":5},{"x":7},{"x":9},{"x":11}]}
 	view.update_snapshot(frame)
+	if room.taps.size()!=2 or view.mirrors.panes.size()!=2:return fail("Paired basin mirrors")
+	var workers:=[{"x":3,"y":.75,"washingUntil":20},{"x":1,"y":.75,"washingUntil":17},{"x":15,"y":2,"washingUntil":60}]
+	room.restock_state({"serverTime":15,"presences":workers})
+	if not room.taps[0].visible or not room.taps[1].visible:return fail("Simultaneous basin wash")
+	room.restock_state({"serverTime":18,"presences":workers})
+	if room.taps[0].visible or not room.taps[1].visible:return fail("Wrong sink or timer")
+	room.restock_state({"serverTime":20,"presences":workers})
+	if room.taps[0].visible or room.taps[1].visible:return fail("Distant wash opened a tap")
 	if room.cubicles.size()!=4 or room.dispensers.size()!=6:return fail("Missing cubicles or sinks")
 	view.eye_view=true
 	view.lens.position=Vector3(3.6,1.57,.75)

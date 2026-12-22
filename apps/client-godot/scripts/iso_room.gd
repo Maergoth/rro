@@ -144,7 +144,8 @@ func _ready() -> void:
 	cutaway.vertex_color_use_as_albedo=true
 	cutaway.albedo_color=Color(1,1,1,.18)
 	cutaway.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
-	viewport_3d.own_world_3d=true
+	if residential:viewport_3d.world_3d=World3D.new()
+	else:viewport_3d.own_world_3d=true
 	viewport_3d.audio_listener_enable_3d=true
 	mount(viewport_3d)
 	viewport_3d.add_child(room)
@@ -207,6 +208,7 @@ func refresh_lighting() -> void:
 		library.refresh_surfaces()
 		finishes.refresh(library)
 		parlor_art.refresh_surfaces(library.relief)
+		if washroom.cabinet:washroom.cabinet.refresh_surfaces(library.relief)
 	Video.configure_reflections(lens.environment)
 	if playable and library:
 		reflections.enable(self,lens.environment.ssr_enabled and Video.values.get("reflections",0)==2)
@@ -823,6 +825,7 @@ func update_snapshot(data: Dictionary,local_id:="") -> void:
 	var seen: Dictionary={}
 	var loads:={}
 	var trays:=serving_trays.loads(data)
+	if playable:serving_trays.sync_stacks(self,data,trays)
 	for tub in data.get("busTubs",[]):loads[tub.workerId]=int(loads.get(tub.workerId,0))+int(tub.pieces)
 	for p in data.get("presences",[]):
 		var id: String=p.characterId

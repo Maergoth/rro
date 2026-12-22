@@ -25,9 +25,15 @@ function worker(t,path=":memory:"){
   const id=account.characterId;
   train(db,reg,id,{starter:true,points:1,skills:["server-timing-1"],strengths:Array(5).fill("luck")});
   const learn=(node,tier)=>{
-    const perk=webTalents[node].find(p=>p.tier===tier).id;
-    for(let i=0;i<5;i++)earn(db,id,"bartender-pour",true);
-    return specialize(db,reg,id,{node,perk,level:0});
+    const path=skillWeb(db,reg,id).find(n=>n.key===node).perks;
+    const lookup=id=>path.find(p=>p.id===id);
+    const target=webTalents[node].find(p=>p.tier===tier).id;
+    const missing=[];
+    for(let p=lookup(target);p;p=lookup(p.requires))if(!p.level)missing.unshift(p.id);
+    for(const perk of missing){
+      for(let i=0;i<5;i++)earn(db,id,"bartender-pour",true);
+      specialize(db,reg,id,{node,perk,level:0});
+    }
   };
   const vitals=()=>condition(db,"shift",id,Date.now());
   return {db,id,account,learn,vitals};
@@ -44,9 +50,17 @@ test("legacy XP fragments form a single class balance and a cross-role talent pe
   assert.equal(bars(db).length,4);
   assert.ok(bars(db).every(n=>n.xp===200 && n.rank===2 && n.points===1));
   assert.throws(()=>specialize(db,reg,id,{...choice,node:"chef/expo"}),{status:400});
-  assert.equal(specialize(db,reg,id,choice).level,3);
+  assert.throws(()=>specialize(db,reg,id,choice),/connected/);
+  // An old save may own a deep node without its preceding path.
+  const add=db.prepare("INSERT INTO action_perks VALUES(?,?,1)");
+  add.run(id,"web-chef-leadership-small");
+  assert.throws(()=>specialize(db,reg,id,choice),/connected/);
+  assert.ok(bars(db).every(n=>n.points===1));
+  add.run(id,"chef-leadership-1");
+  add.run(id,"web-chef-leadership-tiny");
+  assert.equal(specialize(db,reg,id,choice).level,6);
   assert.equal(training(db,reg,id).roles.find(r=>r.id==="bartender").spent,1);
-  assert.equal(training(db,reg,id).roles.find(r=>r.id==="chef").spent,1);
+  assert.equal(training(db,reg,id).roles.find(r=>r.id==="chef").spent,4);
   db.close();
   const resumed=createDatabase(path,reg);
   try{
@@ -55,11 +69,11 @@ test("legacy XP fragments form a single class balance and a cross-role talent pe
     for(let i=0;i<10;i++)earn(resumed,id,"bartender-restock",false);
     for(const level of [0,1])assert.throws(()=>specialize(resumed,reg,id,{...choice,level}),{status:409});
     assert.ok(bars(resumed).every(n=>n.points===1));
-    assert.equal(characterLevel(resumed,id),3);
+    assert.equal(characterLevel(resumed,id),6);
     const audit=()=>inspectWorld(resumed,catalogSkills(reg),MAX_SKILL_RANK);
     assert.ok(!audit().includes("progression"));
     resumed.prepare("UPDATE action_perks SET ranks=2 WHERE character_id=? AND perk=?").run(id,choice.perk);
-    assert.equal(characterLevel(resumed,id),3,"invalid talent ranks cannot inflate character level");
+    assert.equal(characterLevel(resumed,id),6,"invalid talent ranks cannot inflate character level");
     assert.ok(audit().includes("progression"));
   }finally{resumed.close();}
 });
@@ -70,7 +84,7 @@ test("tiny attributes and small movement bonuses affect a working character imme
   assert.equal(vitals().physicalMax,100);
   assert.equal(vitals().speed,1);
   learn("manager/fundamentals","tiny");
-  assert.match(training(db,reg,id).classLabel,/^(Manager \+ Server|Server \+ Manager)$/);
+  assert.equal(training(db,reg,id).classLabel,"Manager");
   assert.equal(stats().stamina.value,5.1);
   assert.equal(stats().stamina.webBonus,.1);
   assert.equal(vitals().physicalMax,101);
@@ -110,13 +124,14 @@ test("ornate talents apply drawbacks to the same balances as their bonuses",t=>{
   assert.equal(vitals().mentalMax,80);
   learn("manager/compliance","ornate");
   assert.equal(discountPercent(db,id),10);
-  assert.equal(webEffects(db,id).tips,10);
+  assert.equal(webEffects(db,id).tips,25+2-15); // Good company leads to Lean operation.
   learn("cook/tempo","ornate");
-  assert.equal(vitals().physicalMax,75);
-  assert.equal(vitals().speed,1.12);
+  // The path to Showstopper also adds +0.1 stamina and Long stride.
+  assert.equal(vitals().physicalMax,101+10-25);
+  assert.equal(vitals().speed,1.13);
   learn("dishwasher/reliability","ornate");
-  assert.equal(vitals().physicalMax,135);
-  assert.equal(vitals().speed,1.06);
+  assert.equal(vitals().physicalMax,101+10-25+60);
+  assert.equal(vitals().speed,1.07);
 });
 
 test("Zen prevents task damage and sprint drain while keeping its movement penalty",t=>{
@@ -136,13 +151,14 @@ test("Zen prevents task damage and sprint drain while keeping its movement penal
   assert.equal(vitals().physical,95);
   assert.equal(vitals().mental,90);
   assert.equal(vitals().exhausted,false);
-  assert.equal(vitals().speed,.90);
+  const speed=1.003*.91; // +0.1 dexterity and Quick step on the way to Zen.
+  assert.ok(Math.abs(vitals().speed-speed)<1e-8);
   assert.equal(fatiguePenalty({...vitals(),physical:1,mental:1},{physical:4,mental:4}),0);
   const actor=db.prepare("SELECT * FROM shift_presences WHERE service_shift_id='shift' AND character_id=?").get(id);
   const motion=new Movement(db,reg);
   t.mock.timers.tick(500);
   const moved=motion.apply(actor,house,{seq:10,runs:[[1,0,10,true]]});
-  assert.ok(Math.abs(moved.x-x-reg.walkCellsPerSecond*.9*1.55*10/INPUT_HZ)<1e-8);
+  assert.ok(Math.abs(moved.x-x-reg.walkCellsPerSecond*speed*1.55*10/INPUT_HZ)<1e-8);
   assert.ok(vitals().physical>=95);
   assert.equal(vitals().mental,90);
 });

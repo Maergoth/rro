@@ -76,8 +76,8 @@ func _seat_map() -> bool:
 
 func setup(challenge:Dictionary,phase:int) -> void:
 	super.setup(challenge,phase)
+	_prepare_handoffs(challenge)
 	by_seat.clear()
-	guests=ticket.serving.seats
 	_surface.clear()
 	if not _seat_map():
 		var top:=ceili(guests.size()*.5)
@@ -89,10 +89,6 @@ func setup(challenge:Dictionary,phase:int) -> void:
 			var x:=622.+(index-(count-1)*.5)*minf(237.,639./count)
 			by_seat[int(guests[i].seat)]={"person":guests[i],"face":Vector2(x,52 if above else 405),
 				"mat":Vector2(x,163 if above else 293)}
-	placements.resize(food.size())
-	placements.fill(0)
-	var saved:Array=challenge.get("handedOut",[])
-	if saved.size()==food.size():placements.assign(saved)
 	instruction="Drag each item to its guest. Each handoff is final."
 	if ticket.get("drinkCount") and food.size()==guests.size() and food.size()>1:
 		instruction="Drag one glass to each guest. Each handoff is final."
@@ -104,12 +100,19 @@ func setup(challenge:Dictionary,phase:int) -> void:
 	carry.disabled=not started_serving()
 	carry.visible=food.size()>1
 
+func _prepare_handoffs(challenge:Dictionary) -> void:
+	guests=ticket.serving.seats
+	placements.resize(food.size())
+	placements.fill(0)
+	var saved:Array=challenge.get("handedOut",[])
+	if saved.size()==food.size():placements.assign(saved)
+
 func started_serving() -> bool:
 	return placements.count(0)<placements.size()
 
 func _available_seat(p:Vector2) -> int:
 	var seat:=_at(p)
-	if seat and guests.size()>1:
+	if seat and (guests.size()>1 or food[source].kind=="drink"):
 		for i in placements.size():
 			if placements[i]==seat and food[i].kind==food[source].kind:return 0
 	return seat
@@ -174,18 +177,20 @@ func _gui_input(event:InputEvent) -> void:
 					source=i
 					break
 		elif source>=0:
-			var seat:=_available_seat(cursor)
-			if seat:
-				placements[source]=seat
-				get_tree().call_group("rro_audio","play_effect","glass" if food[source].kind=="drink" else "ceramic")
-			source=-1
-			hover=0
-			if seat:
-				if 0 in placements:handed_out.emit(placements.duplicate())
-				else:_deliver()
+			_handoff(_available_seat(cursor))
 		carry.disabled=_done or source>=0 or not started_serving()
 		accept_event()
 		queue_redraw()
+
+func _handoff(seat:int) -> void:
+	if seat:
+		placements[source]=seat
+		get_tree().call_group("rro_audio","play_effect","glass" if food[source].kind=="drink" else "ceramic")
+	source=-1
+	hover=0
+	if seat:
+		if 0 in placements:handed_out.emit(placements.duplicate())
+		else:_deliver()
 
 func _deliver() -> void:
 	if _done or not started_serving() or source>=0:return

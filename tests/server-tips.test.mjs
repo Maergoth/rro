@@ -469,8 +469,10 @@ test("Server loot uses $1 per point, then tips per actual hour worked, never tim
 test("Lovable increases the server receipt once without changing the guest's tip percentage",t=>{
   const {db,a,base,cash,tips,table,ticket,review,live,shift}=setup(t);
   const before=cash(a),id=a.characterId;
-  for(let i=0;i<5;i++)earn(db,id,"bartender-pour",true);
-  specialize(db,registry,id,{node:"server/timing",perk:"web-server-timing-large",level:0});
+  for(const perk of ["server-timing-1","web-server-timing-tiny","web-server-timing-small","web-server-timing-large"]){
+    for(let i=0;i<5;i++)earn(db,id,"bartender-pour",true);
+    specialize(db,registry,id,{node:"server/timing",perk,level:0});
+  }
   const party=table(1);
   ticket(party,[step(a)]);
   review(party,5);

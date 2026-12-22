@@ -87,7 +87,7 @@ test("a bartender earns promotion credit, character XP and class XP from kept dr
     const ticketId=randomUUID();
     db.prepare(`INSERT INTO bar_glasses(id,shift_id,party_id,seat,recipe,price,ordered_at,due_at)
       VALUES(?,?,?,?,?,600,?,?)`).run(ticketId,shift,party,seat,JSON.stringify(recipe),Date.now(),Date.now()+60000);
-    const payload={ticketId,wellId,...ideal(recipe)};
+    const payload={ticketId,wellId,destination:"pass",slot:1,ticketSlot:1,...ideal(recipe)};
     payload.pours[0].ms=Math.round(payload.pours[0].ms*ratio);
     const send=(type,key=randomUUID())=>live.handleCommand(account,{id:key,type,shiftId:shift,payload});
     send("bar.claim");

@@ -1,17 +1,18 @@
 extends Node
-## The saved block doubles as the view out of the house. Only the district
-## geometry crosses the threshold. Simulation and input belong to one side.
+## Bind the interior controls to the already streamed city block. Entering a
+## home changes input and multiplayer presence, not the district instance.
+const Room=preload("res://scripts/home_room.gd")
 const Street=preload("res://scripts/commute_street.gd")
+const StreetPlayers=preload("res://scripts/street_players.gd")
 var builder
 var street:Street
 var origin:Dictionary
 var turn:=0.
 var level:=-1
 var first:=false
-var exit_block:Street.Block
-var exit_lots:Array
 var pending_exterior:Dictionary
 var committed:Dictionary={}
+var observers:StreetPlayers
 
 func setup(owner_builder,arrival) -> void:
 	set_process(false)
@@ -59,6 +60,11 @@ func received(ok:bool,data:Dictionary,_code:int) -> void:
 
 func install(lot:Dictionary) -> void:
 	origin=lot
+	if is_instance_valid(builder.get("session")):
+		observers=StreetPlayers.new()
+		add_child(observers)
+		observers.watch_frontage(street)
+		builder.session.frontage=self
 	builder.interactions.district=street
 	turn=PI if lot.facing<0 else 0.
 	if street.entering_door.x>=0:
@@ -83,10 +89,13 @@ func install(lot:Dictionary) -> void:
 	frame.size=Vector2.ZERO
 	street.stage.render_target_update_mode=SubViewport.UPDATE_DISABLED
 	street.stage.size=Vector2i(2,2)
-	street.district.reparent(builder.view.room,false)
+	if "viewport_3d" in builder.view:
+		street.bind_world(builder.view)
+		builder.view.room.transform=Transform3D.IDENTITY
+		builder.view.renderer.show()
+	else:street.district.reparent(builder.view.room,false)
 	builder.view.outdoor_light(street.sky_conditions)
-	# The builder invalidates its stage on movement, turns, edits and floor
-	# changes. The static street needs no per-frame observer while idle.
+	# Recheck sightlines on movement, turns, edits and floor changes.
 	builder.stage.draw.connect(sync_view)
 	builder.view.canopy.visibility_changed.connect(sync_view,CONNECT_DEFERRED)
 	builder.view.resized.connect(sync_view,CONNECT_DEFERRED)
@@ -107,16 +116,12 @@ func update_exterior(design:Dictionary) -> void:
 	for records in [street.places,street.map_blocks.get(Street.Preparation.cell(origin),[])]:
 		for place in records:
 			if place.id==origin.id:place.exterior=design
-	if exit_block:
-		exit_block.free()
-		exit_block=null
-		exit_lots=[]
 	street.position_2d=Street.door(origin)
 	street.deliver_paper()
 	if street.car and street.parking.get("kind")=="garage" and street.parking.placeId==origin.id:
 		street.parking=Street.garage_slot(origin)
 		street.park_model(street.parking)
-	street.replace_front(origin,origin.id)
+	street.replace_front(origin,origin.id,{},true)
 	level=-1
 	sync_view()
 	trim_blocks()
@@ -135,9 +140,10 @@ func trim_blocks() -> void:
 func needs_work() -> bool:
 	# The vehicle is already part of the view out the window. Assemble its
 	# hidden driver and dashboard once, only when parked by this entrance.
-	# No actors advance and no traffic spawns while the district is asleep.
-	return first and (not street.pending.is_empty() or (street.nearby_cabin() and level==0) or
-		(not exit_block and street.map_blocks.has(Street.Preparation.cell(origin))))
+	return first and (street.district.visible or not street.pending.is_empty() or (street.nearby_cabin() and level==0))
+
+func looking_out() -> bool:
+	return first and is_instance_valid(street) and street.district.visible and builder.view.is_visible_in_tree()
 
 func exit_snapshot(lots:Array) -> Dictionary:
 	var latest:Dictionary=builder.newer if builder.newer else builder.draft.state
@@ -156,24 +162,15 @@ func exit_snapshot(lots:Array) -> Dictionary:
 	outside.levels=snapshot.levels.map(func(storey):return {"windows":storey.windows})
 	return outside
 
-func prepare_exit() -> void:
-	# Keep one extra static block under this bridge. It includes the shell
-	# omitted from the window view, and dies with the bridge on cancellation.
-	var key:=Street.Preparation.cell(origin)
-	exit_lots=street.map_blocks[key].duplicate(true)
-	Street.apply_front_snapshot(exit_lots,origin,exit_snapshot(exit_lots).duplicate(true))
-	exit_block=Street.Block.new()
-	exit_block.hide()
-	add_child(exit_block)
-	street.build_block(exit_block,key,exit_lots)
-
-func _process(_delta:float) -> void:
+func _process(delta:float) -> void:
 	if not street:return
 	if street.pending:street.build_more(1)
-	elif not exit_block and street.map_blocks.has(Street.Preparation.cell(origin)):prepare_exit()
 	elif street.focused and street.nearby_cabin() and level==0:
 		street.prepare_driver()
 		if not street.nearby_cabin():street.warm_cabin()
+	if looking_out():
+		var elapsed:=street.activity.advance(delta,true)
+		if elapsed>0. and observers:observers.animate(elapsed)
 	if not needs_work():set_process(false)
 
 func sync_view() -> void:
@@ -182,47 +179,38 @@ func sync_view() -> void:
 	var latest:Dictionary=builder.newer if builder.newer else builder.draft.state
 	var snapshot:Dictionary=latest.get("snapshot",{})
 	if snapshot and not is_same(committed,snapshot):
-		# The occupied block has no shell. Rebuild the hidden exit copy
-		# after any committed edit, including stairs, finishes and furniture.
-		# Compare references only, never hash the whole layout on mouse look.
+		# A saved edit, unlike crossing a door, may actually change mesh data.
 		committed=snapshot
-		if exit_block:
-			exit_block.free()
-			exit_block=null
-			exit_lots=[]
-		set_process(needs_work())
+		street.replace_front(origin,origin.id,snapshot)
+		trim_blocks()
 	if level!=builder.draft.level or first!=view.eye_view:
 		level=builder.draft.level
 		first=view.eye_view
 		# Only an oversize plan needs a horizontal fit. Ground, storeys,
 		# neighbours and the vehicle always keep their true heights.
 		var span:Vector2i=builder.draft.limit.size
-		var ratio:=1.
-		if origin.has("residential"):
-			var garden:Dictionary=origin.get("exterior",{})
-			for place in street.map_blocks.get(Street.Preparation.cell(origin),[]):
-				if place.id==origin.id:garden=place.get("exterior",{})
-			ratio=Street.Block.Facade.parcel_scale(span.x,span.y,garden.get("objects",[]))
-		var basis:=Basis(Vector3.UP,turn).scaled(Vector3(1./ratio,1.,1./ratio))
-		var front:float=Street.Block.Facade.FRONT if origin.has("residential") else 2.67 if origin.get("exterior") else 3.38
-		var anchor:=Vector3(origin.x+Street.Block.door_offset(origin),0.,origin.z+front*origin.facing)
-		# Every floor lines up with the ground-floor entrance. The upper
-		# floor's spawn point is its stair landing, often several metres away.
-		var local:=Vector3((floorf(span.x*.5)+.5)*.5,-Street.Block.Facade.FLOOR-view.WALL_HEIGHT*level,span.y*.5)
-		street.align_district(Transform3D(basis,local-basis*anchor))
+		var frame:=street.room_frame(origin,span,level)
+		var ratio:=frame.basis.x.length()
+		street.align_district(frame.affine_inverse())
 		# The parcel projection positions the bay, but an actual car must
 		# retain its dimensions even when looking out of an oversize plan.
 		if street.car:street.car.scale=Vector3(ratio,1.,ratio)
-		set_process(needs_work())
+		street.activity.fit_window(ratio,true)
 		if first:
 			view.lens.environment.sky=street.lens.environment.sky
 			view.lens.environment.background_mode=Environment.BG_SKY
 		else:view.lens.environment.background_mode=Environment.BG_COLOR
 	street.district.visible=first and view.street_sight.can_see(view.lens,view.map_size,view.WALL_HEIGHT)
+	set_process(needs_work())
 
 func depart() -> Street:
 	if not street:return null
 	set_process(false)
+	if observers:
+		observers.depart()
+		observers.queue_free()
+		observers=null
+	if is_instance_valid(builder.get("session")):builder.session.frontage=null
 	var outside:=street
 	street=null
 	# This district may have been assembled before a visitor joined a crew.
@@ -238,18 +226,31 @@ func depart() -> Street:
 			if place.crew or previous:
 				place.accessible=place.crew or (builder.game.bootstrap.get("employment")!=null and (place.serving or place.isNpc))
 	var start:=Time.get_ticks_usec()
-	outside.district.reparent(outside.stage,false)
+	if outside.district.get_parent()!=outside.stage:outside.district.reparent(outside.stage,false)
 	if outside.cockpit and outside.cockpit.get_parent()==outside.stage:
 		outside.cockpit.hide()
 		outside.cockpit.reparent(outside.car,false)
 	outside.district.process_mode=Node.PROCESS_MODE_INHERIT
 	outside.align_district(Transform3D.IDENTITY)
+	outside.activity.fit_window(1.,false)
 	if outside.car:outside.car.scale=Vector3.ONE
 	outside.district.show()
 	var aligned:=Time.get_ticks_usec()
 	var lots:Array=outside.map_blocks.get(Street.Preparation.cell(origin),[])
 	if builder.get("admission")=="invite":lots=lots+outside.places
-	outside.replace_front(origin,"",exit_snapshot(lots),exit_block,exit_lots)
+	outside.replace_front(origin,"",exit_snapshot(lots))
+	var active=builder.view
+	if active is Room and builder.get("admission") in ["owner","key"] and not builder.newer and not active.draft.level and active.eye_view:
+		# The owner or a permanent keyholder can turn straight back around.
+		# End the visit, release actors and retain only the room in the block.
+		builder.hide()
+		active.stow(builder.interactions)
+		active.reparent(outside,false)
+		outside.retained_room=active
+		outside.light_states[origin.id]=active.dark_floors.duplicate(true)
+		outside.show_room(origin,active)
+	elif "room" in builder.view:
+		active.room.hide()
 	var rebuilt:=Time.get_ticks_usec()
 	var key:Vector2i=builder.view.exit_door if "exit_door" in builder.view else Vector2i(-1,-1)
 	outside.leave_house(origin,key,builder.view.yaw,builder.view.pitch)

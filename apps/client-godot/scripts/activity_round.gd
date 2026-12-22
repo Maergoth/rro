@@ -4,6 +4,8 @@ const GrillQueue=preload("res://scripts/grill_queue.gd")
 const SideBatches=preload("res://scripts/side_batches.gd")
 const PassStatus=preload("res://scripts/pass_status.gd")
 const TableDelivery=preload("res://scripts/table_delivery.gd")
+const TablesideDelivery=preload("res://scripts/tableside_delivery.gd")
+const TrayBalance=preload("res://scripts/tray_balance.gd")
 const TablesideOrder=preload("res://scripts/tableside_order.gd")
 ## Created exclusively by Start activity. A snapshot may update a round the
 ## player already opened, but can never create one or change the ticket ID.
@@ -257,6 +259,9 @@ func setup(host,task: Dictionary) -> void:
 		footer.position=Vector2(304,756)
 		footer.add_theme_stylebox_override("panel",UI.box(Color("102b39ed"),Color("467083"),20,1))
 	if task.context.get("escortRequired"):panel.hide()
+	if TrayBalance.available(host,task) or TablesideDelivery.can_open(host,task):
+		panel.hide()
+		if is_instance_valid(shade):shade.hide()
 	if task.context.get("panActive"):
 		_focus_pan(task,false)
 	elif task.claimedByCharacterId==game.bootstrap.character.id and task.get("challenge"):
@@ -351,6 +356,7 @@ func _exit_tree() -> void:
 	_leave_stove()
 
 func _leave_stove() -> void:
+	if is_instance_valid(workspace) and workspace is TrayBalance:workspace.finish()
 	if pouring:
 		fountain.finish()
 		if is_instance_valid(game) and is_instance_valid(game.current_floor):
@@ -427,7 +433,7 @@ func _claim(task: Dictionary) -> void:
 	last_seen=task
 	# A staged ticket's preview only includes its own round. The server
 	# assembles the combined board once all the drinks are reserved.
-	if task.has("drinkLoads"):
+	if task.has("drinkLoads") or TrayBalance.available(game,task):
 		help.text="Gathering drinks…"
 		return
 	# Seating options can change while this click is in flight. Don't play
@@ -439,8 +445,8 @@ func _claim(task: Dictionary) -> void:
 		show_local_step(int(task.phaseIndex))
 		update_burners()
 
-# Only include a pan if its cook passed the sense check. A burn is a result
-# rather than a prediction and is always reported to the affected worker.
+# Only a successful perception roll can interrupt another activity.
+# Settled failures remain on the cook’s manually inspected cards.
 static func pan_messages(snapshot: Dictionary,worker: String,except: String="",hide_tables:=false) -> Array[String]:
 	var lines: Array[String]=[]
 	for ticket in snapshot.get("tasks",[]):
@@ -449,11 +455,6 @@ static func pan_messages(snapshot: Dictionary,worker: String,except: String="",h
 			var label:String=ticket.context.panLabel
 			if hide_tables:label=label.get_slice("·",0).strip_edges()
 			lines.append(label+"  ·  "+ticket.context.panCue)
-	for notice in snapshot.get("panNotices",[]):
-		var message:String=notice.message
-		if hide_tables and message.count("·")>1:
-			message=message.get_slice("·",0).strip_edges()+" · "+message.rsplit("·",true,1)[1].strip_edges()
-		lines.append(message)
 	return lines
 
 static func pan_summary(lines: Array[String]) -> String:
@@ -499,7 +500,7 @@ func watch_other_tickets(tasks: Array) -> void:
 	cue.visible=not message.is_empty()
 	cue.text=message
 	if cue.visible:
-		cue.add_theme_color_override("font_color",UI.GOLD if game.latest_snapshot.get("panNotice") else MINT)
+		cue.add_theme_color_override("font_color",UI.GOLD if pans else MINT)
 		var width:=clampf(cue.get_theme_font("font").get_string_size(message,HORIZONTAL_ALIGNMENT_LEFT,-1,18).x+72.,280.,1536.)
 		cue.size.x=width
 		cue.position.x=roundf(800.-width*.5)
@@ -879,6 +880,8 @@ func display_step() -> void:
 	var live_order:=_at_table(last_seen)
 	var reuse:=live_order and is_instance_valid(workspace) and workspace is TablesideOrder
 	if is_instance_valid(workspace) and not reuse:
+		if workspace is TrayBalance:workspace.finish()
+		if workspace is TablesideDelivery:workspace.restore()
 		workspace.hide()
 		workspace.queue_free()
 	var challenge: Dictionary=last_seen.challenge
@@ -896,9 +899,14 @@ func display_step() -> void:
 			workspace=TablesideOrder.new()
 			add_child(workspace)
 			workspace.attach(self)
+	elif challenge.has("balance") and TrayBalance.available(game,last_seen):
+		workspace=TrayBalance.new()
+		workspace.activity=self
 	elif serving:
-		workspace=TableDelivery.new()
-		workspace.bind_table(game,str(last_seen.get("partyId","")))
+		if TablesideDelivery.can_open(game,last_seen):workspace=TablesideDelivery.new()
+		else:
+			workspace=TableDelivery.new()
+			workspace.bind_table(game,str(last_seen.get("partyId","")))
 		activity_title.text="Table service"
 		workspace.handed_out.connect(_save_handoff)
 		if _holding_tray():
@@ -906,7 +914,8 @@ func display_step() -> void:
 			release.tooltip_text="Leave the table with the tray. You can return or discard its contents at a trash can."
 		if last_seen.context.get("handedOut"):
 			challenge=challenge.merged({"handedOut":last_seen.context.handedOut})
-			release.hide()
+			# A cancelled glass can leave only zeroes on the tray.
+			release.visible=not last_seen.context.handedOut.any(func(seat):return int(seat)>0)
 	elif challenge.has("turnover"):workspace=preload("res://scripts/turnover.gd").new()
 	elif challenge.has("service") or challenge.has("seating"):workspace=preload("res://scripts/table_service.gd").new()
 	elif stove_id:workspace=StoveControls.new()
@@ -916,6 +925,10 @@ func display_step() -> void:
 	if live_order:
 		shade.hide()
 		panel.hide()
+	elif workspace is TrayBalance or workspace is TablesideDelivery:
+		if is_instance_valid(shade):shade.hide()
+		panel.hide()
+		UI.place(self,workspace,Rect2(0,0,1600,900))
 	elif stove_id:_mount_stove()
 	elif pouring:
 		UI.place(self,workspace,Rect2(0,0,1600,900))
@@ -960,15 +973,15 @@ func display_step() -> void:
 			challenge.conversation.laughAtMs=0
 		heard[key]=true
 		board.set_meta("heard_orders",heard)
-		var seat:=maxi(1,int(challenge.conversation.get("speaker",{}).get("seat",1)))
-		if not live_order:workspace.guest_style=preload("res://scripts/guest_reaction.gd").guest_style(game,str(last_seen.get("partyId","")),seat)
+		var speaker_seat:=maxi(1,int(challenge.conversation.get("speaker",{}).get("seat",1)))
+		if not live_order:workspace.guest_style=preload("res://scripts/guest_reaction.gd").guest_style(game,str(last_seen.get("partyId","")),speaker_seat)
 	var pieces:Array=last_seen.context.get("washPieces",[])
 	var pan_wash:bool=challenge.get("stains",{}).get("pan",false)
 	if challenge.kind=="scrub" and not challenge.has("washLoad") and last_seen.context.get("cleanup")=="dishes" and not challenge.get("stains",{}).has("pan"):
 		pan_wash=pieces[phase].residue=="pan" if phase<pieces.size() else game.latest_snapshot.get("cleanup",{}).get("pans",0)>phase
-	if challenge.has("balance") and last_seen.context.get("freePour"):
+	if challenge.has("balance") and not workspace is TrayBalance and last_seen.context.get("freePour"):
 		workspace.load_action="Carry to table"
-	elif challenge.has("balance") and last_seen.phaseCount>1 and last_seen.get("partyId"):
+	elif challenge.has("balance") and not workspace is TrayBalance and last_seen.phaseCount>1 and last_seen.get("partyId"):
 		workspace.load_action="Carry to table"
 		workspace.load_seats=last_seen.context.get("loadSeats",[])
 		if is_instance_valid(game.current_task_panel):
@@ -1294,7 +1307,7 @@ func acknowledge(id: String, data: Dictionary) -> void:
 		return
 	if id==claim_pending:
 		claim_pending=""
-		if not finished and data.get("claimed") and (data.get("challenge",{}).has("seating") or last_seen.context.get("cleanup")=="dishes" or last_seen.has("drinkLoads")):
+		if not finished and data.get("claimed") and (data.get("challenge",{}).has("seating") or last_seen.context.get("cleanup")=="dishes" or last_seen.has("drinkLoads") or TrayBalance.available(game,last_seen)):
 			seating_version=maxi(seating_version,int(data.get("claimVersion",0)))
 			if not received:
 				last_seen=last_seen.duplicate()
@@ -1380,18 +1393,21 @@ func acknowledge(id: String, data: Dictionary) -> void:
 		return
 	if not data.has("score"):return
 	if data.get("completed") and last_seen.get("challengeKind")=="pour" and last_seen.context.get("freePour") and not last_seen.context.get("practice"):
-		# Keep leaves this round at the fountain. Pick the next recipe
-		# or take any ready drinks without a second confirmation.
+		# The glass stays on the physical counter until it is collected.
 		var hud=game.current_floor.get("floor_hud") if is_instance_valid(game.current_floor) else null
 		close()
 		if is_instance_valid(hud) and not data.get("exhausted"):hud.open_drinks()
+		return
+	if workspace is TrayBalance and (data.get("traySpilled") or data.get("completed")):
+		game.show_status("You spilled some of the order. Finish the delivery." if data.get("traySpilled") else data.get("message","Pickup complete."))
+		close()
 		return
 	if _leaving_pass() and not data.get("completed"):
 		if last_seen.context.get("freePour"):
 			close()
 			return
 		var table:String=last_seen.context.get("ticketLabel",game.current_task_panel.table_names.get(last_seen.partyId,"the table"))
-		game.show_status("Take the tray to "+table+".")
+		game.show_status(("Take the order to " if workspace is TrayBalance and workspace.bare else "Take the tray to ")+table+".")
 		close()
 		return
 	if pan_active:
@@ -1447,6 +1463,7 @@ func acknowledge(id: String, data: Dictionary) -> void:
 			effect.text+=table+"   /   "+data.handoff
 		if data.get("guestResult",{}).get("cents") and not data.guestResult.served:effect.text="Order lost."
 		finished=true
+		if workspace is TablesideDelivery:workspace.show_receipt(report,data)
 		if correction:
 			for seconds in range(ceili(float(correction.seconds)),0,-1):
 				countdown.text="Correcting   %ds"%seconds
@@ -1454,6 +1471,7 @@ func acknowledge(id: String, data: Dictionary) -> void:
 				if not is_inside_tree():return
 			countdown.text=""
 			help.text="Order corrected"
+			if workspace is TablesideDelivery:result.text=help.text
 			if report:help.text+="\n"+report
 		if is_instance_valid(reaction):await reaction.tree_exited
 		if not is_inside_tree():return
@@ -1567,6 +1585,9 @@ func _interrupts_order() -> bool:
 	return (activity=="server-seat-order" or (activity=="server-contextual-greeting" and phase>0)) and context.get("conversation",false) and not context.get("practice") and not context.get("guestChallenge") and not context.get("deferredOrder")
 
 func go_back() -> void:
+	if workspace is TablesideDelivery and workspace.source>=0:
+		workspace.cancel_drag()
+		return
 	if is_instance_valid(side_rail) and side_rail.visible:
 		_show_sides(false)
 		return
@@ -1607,7 +1628,7 @@ func return_ticket() -> void:
 	close()
 
 func close() -> void:
-	if workspace is HostEscort:workspace.restore()
+	if workspace is HostEscort or workspace is TablesideDelivery:workspace.restore()
 	_leave_stove()
 	finished=true
 	if is_instance_valid(game.current_floor):

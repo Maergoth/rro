@@ -98,7 +98,7 @@ Open **World** from home. Choose a country and region, then **Explore** followed
 
 Once you have a home, your first day starts inside. When you sign back in, the game checks for an active shift or dinner, then your last home, street or driving position. A home you visited needs a permanent key and a free visitor spot to let you back in. If that access is gone, you return to your own home. Parking saves separately from where you last stood. The street outside your windows is the same block you walk onto. Go through the door, approach your parked car or bike and press **E** to board. **Where to?** floats over the view from your seat. Choose work, dining, home or a friend’s place. If you’re parked at home, **Get out at home** leaves you beside your vehicle. Without a job, choose **Look for job** to set a route. Walk to the restaurant on arrival to see current openings and apply. The paper, phone and home computer also list openings.
 
-Choose a stop to see the travel options. **Manual** lets you steer in first person. **Automatic** drives on the right and parks for you, even when you switch to another application. **Drive around** or **Ride around** starts in manual control with no route. At work, choose a role and clock in after you arrive. At your house or a friend’s, you arrive on foot outside. Walk straight through an accessible door or face it and press **E**. The nearest accessible ground floor can load as you approach on foot. A one-time invitation is used only when you enter.
+Choose a stop to see the travel options. **Manual** lets you steer in first person. **Automatic** drives on the right and parks for you, even when you switch to another application. Close **Where to?** without selecting a stop to drive or cycle freely. At work, choose a role and clock in after you arrive. At your house or a friend’s, you arrive on foot outside. Walk straight through an accessible door or face it and press **E**. The nearest accessible ground floor can load as you approach on foot. A one-time invitation is used only when you enter.
 
 The mouse lets you look around independently while driving or cycling. Look down to see your hands follow the wheel or handlebars. On a bike, two fingers cover each brake lever and squeeze as you brake. Nearby traffic and pedestrians vary by district and time of day. City streets are busiest around rush hour and quieter overnight. The game simulates street activity only around you.
 
@@ -110,15 +110,20 @@ The mouse lets you look around independently while driving or cycling. Look down
 | Park in your own garage | Slow down beside the driveway and press **G**. |
 | See the route | **M** opens the district map. Select a stop or right-click to drop a pin on the nearest street. At a stop, **V** reopens destinations. |
 | Switch between automatic and manual | **F** with a destination selected. |
+| Shop on the street | Select **Shop Homes** in the vehicle. Follow **FOR SALE** signs on vacant lots and listed houses. Step out, face a sign and click or press **E** to review that address and its price. |
 | Enter a house | On foot, face an accessible door and press **E**. |
 | Use the header | **Tab** releases the cursor for the street controls. At the dealership, **Tab** opens the lot directory. Press **Esc** to resume. |
 | Check your character or inventory | On foot, at home, at a restaurant or on shift, use **C** for Character and **I** for Inventory. Choose **Items** for personal and work gear, **Fishing** for tackle or **Catch** for your basket and records. |
 | Fish, shop or dig | Equip fishing gear under **Inventory → Fishing** while walking outside. Press **E** at a waterside rail, at Tide & Timber or beside a buried chest. |
-| Return | **Esc** closes the map or goes back one choice. On **Where to?** at your parking spot it steps out beside the vehicle. During automatic travel it returns steering to you. |
+| Return | **Esc** closes the map or goes back one choice. Closing **Where to?** keeps you seated and preserves an existing route. |
 
 Walk through the front door to step outside. You can also face the door and click or press **F**. From a restaurant, hold **F** facing the entrance in first person to clock out and walk outside. You can also choose **Head outside** on the shift report. Regional drives are local to the destination district. You can see other players on your block and its eight neighbors. Use the street address to meet a friend outside their home. Keys and invitations update your available destinations while you travel.
 
 **Alt+Tab** releases the controls. A vehicle you drive manually stops where it is. Automatic trips and passenger rides continue, and the traffic, pedestrians and signals on the active street keep moving.
+
+**Driving into water.** A full car length into open water puts the car at maximum damage and returns it to your home. With no home yet, recover it at Motor Row. Shallow approaches and bridge decks do not trigger recovery.
+
+**At the front door.** The ground floor of a nearby home you can enter loads as you approach on foot. Walk through to keep the same block, street lighting, traffic and neighboring buildings. The door still checks your access. A closed private home keeps its interior private.
 
 ### Fish the district
 
@@ -140,7 +145,7 @@ Press **Esc** or move the pointer to the top right and click **•••** for *
 
 Look at a control until the dot appears and click. Each front door has a silver handle and a window switch. Stop in manual mode to open a door. The instrument panel shows a red door light until both doors latch. You can still step out at a parking space. Close the doors before pulling away or starting an automatic trip.
 
-To ride with a friend, approach their stopped car on foot and click it. The driver can accept with **Y** or decline with **N**. One passenger can ride up front. Passengers can open their phone with **P**, view the map with **M**, tune the radio, change the climate and operate their own window. To get out, wait for a stop, click your door handle and walk toward the opening.
+To ride with a friend, approach their stopped car on foot, face the car and press **E** or click. The driver can accept with **Y** or decline with **N**. One passenger can ride up front. Passengers can open their phone with **P**, view the map with **M**, tune the radio, change the climate and operate their own window. To get out, wait for a stop, click your door handle and walk toward the opening. A stopped driver can end the ride with **N**.
 
 Click the steering wheel hub to sound the horn. Cars with navigation have a map display. In other cars you can click your mounted phone for GPS. Without GPS, follow the written directions above the windshield. Speed and temperature use local units. The headlight switch cycles through low beams, high beams and off. Your lights start on in dim conditions. The radio cycles through 100 instrumental tracks. Its power, station and volume settings follow each character on this device. You share the station with your passenger, and each listener can adjust volume independently. When the track changes, its title scrolls briefly in the header or floats over the view.
 
@@ -410,9 +415,10 @@ The catalog has 88 activity IDs, including the bar. Several can use the same int
 | Host / Busser | Clear the table | Bus the dishes still on the table, wipe the settings and return the tub to the dish pit. |
 | Host / Busser | Refill dispensers | A **Refill** sign means the reserve is in use. Match the soap, towels and paper at the sink. Anyone can cover a refill or clean the sink. Wash hands after cleaning. |
 | Server | Take the order | Select **Greet** at the table. Most parties can order drinks immediately. If someone is still reading, come back when the menus go down. Use a service tablet as the guest speaks or [take notes](#notes-and-pos). |
-| Server | Load the tray | Balance items around the center, select **Carry to table** and approach the party. Press **E** or click to start serving. Drag each item to a guest. |
-| Server | Drinks station | Select **Pour Drinks**. Hold and release the right tap in the target band. Follow the hot preparation steps for coffee or tea. Set finished drinks aside to load together. |
-| Bartender | [Work a well](design/BARTENDER.md) | Click the printer for orders. Left click to pick up a bottle, aim and hold right click to pour. Drag the glass and ticket to the pass or hand the glass straight to the guest at the counter. |
+| Server | Load the tray | Carry a single item by hand. For more, take a tray from the kitchen pass or drinks station. The small tray holds four glasses or one plate and a drink. The large tray holds 16 glasses or two plates and a drink. Drag items into balance on the tray and press **E** to carry. You can set it down and pick it back up. |
+| Server | Serve the table | Approach the party and click or press **E**. In the overhead view, drag each plate or glass from the tray to a guest or their place setting. **Save and leave** keeps your progress. |
+| Server | Drinks station | Select **Pour Drinks**. Hold and release the right tap in the target band. Follow the hot preparation steps for coffee or tea. Aim at a finished glass or ticket and click or press **E**. **Shift + E** adds other orders that fit. |
+| Bartender | [Work a well](design/BARTENDER.md) | Click the printer for orders. Hold left to drag a bottle, aim inside the rim and hold right to pour. Release right, return the bottle to its ring and hold steady before releasing left. Drop the glass and its ticket on the same numbered pad. You can also drag the glass straight to a counter guest or to the screen edge to walk it out. |
 | Cook and Chef | Prep the order | Study the target cut before it fades. Swipe across each missing ingredient in recipe order. Accuracy determines the result. |
 | Cook | Work the grill | Pick a cut and a burner. Check temperature with **F**, flip once if prompted and choose **Finish** at the target. Start hot sides early. |
 | Chef | Plate the order | Match the reference picture. Place the prepared main, requested side and finish. Check the table before releasing the tray. |
@@ -428,7 +434,7 @@ The catalog has 88 activity IDs, including the bar. Several can use the same int
 
 **Review your work.** Live work contributes to your personal shift report. At clock-out check **Your task quality**, the number of scored steps and reviews from guests you helped. The report excludes idle time and other employees’ actions from your average. Practice gives immediate grades.
 
-**Tray test.** Take a loaded tray with two or more items to the table. Press **E** and drag the first item to a guest. Click **Continue** to return to the floor with the remaining items. Approach the party again and verify that the first handoff is still recorded. Hand out the last item and check that it submits automatically. The final result has its own **Continue** button. Repeat a drink handoff to a wrong seat. Check whether the guest passes it on or rejects it. Verify a rejection leaves the glass on the tray.
+**Tray test.** Take a loaded tray with two or more items to the table. Press **E** and drag the first item to a guest. Click **Save and leave** to return to the floor with the remaining items. Approach the party again and verify that the first handoff is still recorded. Hand out the last item and check that it submits automatically. The final result has its own **Continue** button. Repeat a drink handoff to a wrong seat. Check whether the guest passes it on or rejects it. Verify a rejection leaves the glass on the tray.
 
 ## Draft a starting build
 
@@ -449,7 +455,7 @@ In each pair, the first stat is **linked** to the path. Learning a perk in that 
 The [training screen](../apps/client-godot/scripts/training.gd) keeps your manual choices if you select the same path again. Choosing a different path clears both allocations. You can work any duty later. Only the restaurant’s titleholder can borrow or build.
 
 1. **Stats** explains each stat’s benefit and which other roles rely on it. Point to a stat or focus it with the keyboard. Use **+** to spend a point and **−** to take it back. A stat can reach 10. **Reset** refunds this page’s stat points and keeps your skill choice. See [a Dishwasher who chose Stamina and Dexterity](../artwork/review/career-dish-example.png).
-2. **Skills** starts with no selection. Choose one of four rows to spend the point on a rank-one passive. Pick a different row to move the point. **Reset** refunds the skill point and keeps your stats. **Other roles** lets you browse other duties without spending anything. The skill you select determines your initial class. Your stat allocation stays intact.
+2. **Skills** starts with no selection. Choose one of four rows to spend the point on a starting passive. Pick a different row to move the point. **Reset** refunds the skill point and keeps your stats. **Other roles** lets you browse other duties without spending anything. The skill you select determines your initial class. Your stat allocation stays intact.
 3. Confirm your five stat points and one skill with **Create & play**. Your next stop is the walkable car lot.
 
 ### How the five stats help
@@ -466,7 +472,7 @@ All seven roles use the same stats. Your stats stay with you when you switch job
 
 **Choose how you want to play.** On the dish station, try Rack Flow to keep clean plates moving, Chemistry to tackle stubborn messes, or Reliability to keep the station running through breakdowns. If you also want to cook, Dexterity helps at both stations. Choose Deep Scrub to clean a wider strip with each pass of the sponge, or Pan Sense under Cook if you'd prefer an early warning while food browns.
 
-**Build on a skill.** Start with Steady Pour and complete five drink orders for 100 Server XP. Learn rank two to increase your release tolerance from 40 to 80 ms. You can earn your next point by doing a different job. Spend it on rank three or any other skill on the web.
+**Build on a skill.** Start with Steady Pour and complete five drink orders for 100 Server XP. Learn Steady Pour · Practice to increase your release tolerance from 40 to 80 ms. Earn another point in any job to unlock Steady Pour · Mastery or continue along the path.
 
 ## Choose a car and gear
 
@@ -654,23 +660,23 @@ The towel and notebook fill two rows side by side. The watch fits on the last ro
 
 ## Character growth
 
-Open **Skills** or press **C → Profession** on shift. Both show one connected web. A job button moves the view without changing your duty. **Full web** shows all seven jobs. Drag to pan, scroll to zoom around the pointer, or choose a skill by name from the list. After clicking the map, use arrow keys to move between skills, Enter to focus and Home to zoom out.
+Open **Skills** or press **C → Profession** on shift. Select a job to see its four paths, activities and XP. The plate in the center tracks your level and total skills learned. Select it to return to the job overview. Drag to pan, scroll to zoom around the pointer, or choose a skill by name from the list. After clicking the tree, use arrow keys to move between skills, Enter to focus and Home to fit the tree.
 
-Each group lists the activities that earn XP and the related stat. A lightning bolt marks an active ability. Dots below a skill show learned ranks. The tiny circles, small diamonds and larger starbursts mark one-rank passives. Read the tradeoffs before learning an ornate skill. For example, **Zen** prevents physical and mental damage and reduces movement speed by 10%. **My bonuses** totals the shared passive effects.
+Start at any of the four circles nearest the plate. Each line marks a required step. Small Practice nodes open the next technique and a side path to Mastery. A lightning bolt grants an ability and the plus signs give extra uses. Smaller stat bonuses can lead to powerful shared passives. For example, **Zen** prevents physical and mental damage and reduces movement speed by 10%. **My bonuses** totals the shared effects.
 
-The lines help you find related skills. You can spend a point anywhere on the web, regardless of your job or adjacent ranks. Choose **Learn** to buy the displayed rank. Your level increases when the server accepts it, even if you close the panel before the receipt arrives. On shift, hover over the header bars to see your current job and the other class closest to earning a point.
+Select a skill to trace the path to it. For a locked skill, use **Go to** to select the first step you still need. Choose **Learn skill** to buy an available skill for one point. Each skill can be learned once. Your level increases when the server accepts the purchase, even if you close the panel before the receipt arrives.
 
-When you load an older save, the server recalculates your level from your learned ranks. It preserves your skills, saved XP and banked points, then credits any outstanding personal XP milestones once. A previously displayed level can change. Role level still controls equipment. [Progression tests](../tests/starter-ranks.test.mjs) cover a second load and a single character learning every rank.
+Each rank from an older save counts as one learned skill. Your existing effects, saved XP and banked points carry over. If an older character has a skill whose path is incomplete, fill in the missing steps before buying a skill beyond it. Role level still controls equipment. [Progression tests](../tests/starter-ranks.test.mjs) cover save upgrades and a single character learning every skill.
 
 | State | Rule |
 | --- | --- |
 | Class XP | [The action map](../apps/server/src/mastery.ts) groups activities by job. All four groups in a job contribute to one XP bar. For example, 80 Server XP from drink orders and 20 from a food order earn a point together. |
 | Credit | Finish a human ticket at a table for 20 class XP. House work gives 10. Partial steps, NPC actions, duplicate requests and deferred tickets give zero. The completing player earns the XP. |
-| Skill points | Every 100 class XP or 1,000 personal XP grants one point. Surplus XP carries forward. The starter point buys one passive rank and grants zero XP. |
-| Specialize | Choose a starter from the four starting passives in any job. After creation, a point can raise an existing rank or learn any new skill. The web contains 196 three-rank passives, 12 three-rank active abilities and 70 [single-rank passives](../apps/server/src/web-talents.ts). |
+| Skill points | Every 100 class XP or 1,000 personal XP grants one point. Surplus XP carries forward. The starter point buys one starting passive and grants zero XP. |
+| Specialize | Choose one of the four starting passives in a job. Every job remains available. The tree has 196 techniques with Practice and Mastery, 12 abilities with two extra uses each and 70 [shared passives](../apps/server/src/web-talents.ts). |
 | Class label | The role with most skill points invested wins. A tie for the lead gives All-rounder. Within the winning role a unique leading specialization supplies the subtitle. Fundamentals have no subtitle. Changing duty never changes the label by itself. |
 | Live XP | Each completed live ticket also gives ordinary XP of at least 8, normally rounded quality divided by four, plus defense bonuses. The task's role levels every 500 XP to 50. The [clock-in bonus](#clock-in-bonus) adds personal XP. |
-| Character level | Every learned rank adds one level. The starter counts once. Banking points leaves your level unchanged. One character can reach level 694 by learning every rank of all 278 skills. |
+| Character level | Every learned skill adds one level. The starter counts once. Banking points leaves your level unchanged. One character can learn all 694 skills. |
 | Personal pay | Clocked time at the posted hourly rate plus confirmed tips and bar commission. Payments that settle after clock-out go directly to the shared wallet. [Daily service bonuses](ECONOMY.md#daily-service-bonus) settle separately. Item upkeep settles at month-end. |
 
 ### Clock-in bonus
@@ -695,7 +701,7 @@ Order and pay for a main at another restaurant. Settling your meal grants 5% ext
 
 ### What the starting skills do
 
-For implementation, match the three path columns to the [primary stats table](#draft-a-starting-build). Fundamentals is always an alternative to the highlighted skill. Values are per passive rank, up to three. The effect applies to that duty’s tickets, including when a teammate covers them. A cue gives information while the player is busy elsewhere. It leaves the ticket deadline unchanged.
+For implementation, match the three path columns to the [primary stats table](#draft-a-starting-build). Fundamentals is always an alternative to the highlighted skill. For the scoring formulas below, each learned step of a technique counts as one rank, up to three with Practice and Mastery. The effect applies to that duty’s tickets, including when a teammate covers them. A cue gives information while the player is busy elsewhere. It leaves the ticket deadline unchanged.
 
 | Duty | Fundamentals | First path | Second path | Third path |
 | --- | --- | --- | --- | --- |
@@ -866,7 +872,7 @@ Multiply that loss by 1.5 for tier 1 or by 2 for tier 2. Round up and cap at 18 
 
 ## Working abilities
 
-Choose an ability from the ticket preview before the first step. Each rank permits one use per person per shift. One ticket accepts one activation. The server rejects guest actions, another person's claim, mismatched activities, exhausted charges and challenged requests. Activating spends the charge and ordinarily reserves the work. Open the game explicitly to finish it. Drink Forgiveness defers the task instead. Leaving and rejoining never refills charges.
+Choose an ability from the ticket preview before the first step. Each ability starts with one use per shift. Its two connected upgrades allow a second and third use. One ticket accepts one activation. The server rejects guest actions, another person's claim, mismatched activities, exhausted charges and challenged requests. Activating spends the charge and ordinarily reserves the work. Open the game explicitly to finish it. Drink Forgiveness defers the task instead. Leaving and rejoining never refills charges.
 
 The six pairs below are active abilities. Bartender skills apply passively. Use the Server pair on a table’s regular drink ticket. Bar rounds must be finished at the well.
 
@@ -979,7 +985,7 @@ Compare the [shift budget](economy.html) with the [live payroll rules](ECONOMY.m
 | Play | Send `task.claim` with the chosen task ID and `visual: true`. Submit `task.action` with the same task ID, zero-based phase, listed action and inputs. `task.release` takes the task ID. Check the claimant and current phase before accepting input. |
 | Floor and orders | Read `hostStand.floorTables` for physical table numbers and `hostStand.tables` for assignments. Employee snapshots include `posHistory` within reach of a terminal or with service tablets. Use `task.action` with `deferOrder: true` to advance speech or `repeatOrder: true` to ask again. These actions omit inputs. Submit the selected `tableNumber`, current `taskId` and `phase`, and one `courseLines` array of seat, inputs and optional modifier labels. Wait for `courseSent` before clearing the draft. |
 | Produce | In `pantry[].batches`, `date` and `expiresOn` use the restaurant’s local date. Use `expiresAt` for exact remaining time. Compare `prepTargets.ingredients` with the portions shown in the drawer. |
-| Earn and spend | A completed task returns growth for its class. The four groups of a class mirror a single balance. Count it once. `POST /v1/character/specialize` takes node, perk and expected current rank in `level`. The client spends a class point first, using the chosen job’s balance if possible. If no class has points, the client sends `useGeneral: true` to spend a personal XP point. The response includes the updated web, level, training, attributes and shared bonuses. Stale or mismatched purchases reject before spending. |
+| Earn and spend | A completed task returns growth for its class. The four groups of a class mirror a single balance. Count it once. `POST /v1/character/specialize` takes `node` (group key), `perk` (exact skill ID) and `level: 0`. The server checks the full `requires` path and refuses repeat purchases. The client spends a class point first, using the chosen job’s balance if possible. If no class has points, the client sends `useGeneral: true` to spend a personal XP point. The response includes the updated web, level, training, attributes and shared bonuses. Stale or mismatched purchases reject before spending. |
 | Notes | `GET /v1/character/notepad` returns the character ID, revision, current page and pages. `PUT` saves those fields. An identical retry is safe. A conflicting edit needs an updated revision. |
 | Activate | Send `task.perk` with shift ID, unique command ID, task ID and perk ID. Check the returned use count. Replaying a command returns its original receipt. |
 | Guest care | Read `parties[].recovery`. The on-duty Manager sends `manager.recover` with `partyId` and `choice` of `apology`, `dish` or `comp`. Verify a single [recovery receipt](../apps/server/src/service-recovery.ts) after replay or restart. |

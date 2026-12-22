@@ -80,8 +80,18 @@ func run() -> void:
 		assert(cup.mesh==full)
 		cup.free()
 	for i in 4:on_rail.append(on_rail[i].merged({"slot":i+5},true))
+	for i in 8:
+		on_rail[i].label="Cherry cola"
+		on_rail[i].tableLabel="T%d"%(i+1)
+		on_rail[i].seat=i+2
+		on_rail[i].id="ticket%d"%i
 	art.sync(self,{"bar":{"ready":on_rail}})
 	assert(art.stations.west.size()==8)
+	for i in 8:
+		var at:Vector3=art.stations.west[i].position
+		assert(art.stations.west[i].get_node("PassSlip/Seat").text=="Cherry cola\nT%d · Seat %d"%[i+1,i+2])
+		if i:assert(at.x<art.stations.west[i-1].position.x)
+		assert(is_equal_approx(at.z,-.406 if i%2==0 else -.278))
 	for cup in art.stations.west:assert(cup.visible and cup.mesh)
 	if shots:
 		var path:="res://../../run/models/"

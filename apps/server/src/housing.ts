@@ -7,7 +7,7 @@ import {ApiError,type Database} from "./types.js";
 import {wallet} from "./wallet.js";
 import {Parlor} from "./parlor.js";
 
-import {assignAddress,availableAreas,parcelAt,parcelSize,parcelSizes,requestedParcel,vacancyMap} from "./district-lots.js";
+import {assignAddress,availableAreas,inspectParcel,parcelAt,parcelSize,parcelSizes,requestedParcel,vacancyMap} from "./district-lots.js";
 
 // Game values are a tenth of our reference prices. Rent is quoted monthly
 // in the model and billed weekly, including in a short calendar month.
@@ -209,11 +209,12 @@ export function housingSummary(db:Database,id:string){
   return {name:homeModel(String(row.listing_id)).name,area:residenceArea(db,id),...homeAddress(db,id),regionId:row.regionId,regionName:row.regionName,tenure:row.tenure};
 }
 
-export function housing(db:Database,id:string,regionId?:string,preview?:string,area?:string,shape?:string){
+export function housing(db:Database,id:string,regionId?:string,preview?:string,area?:string,shape?:string,streetLot?:number){
   const row=read(db,id);
   const region=regionId||row?.region_id||String(db.prepare("SELECT home_region_id FROM characters WHERE id=?").get(id)?.home_region_id??"us-mid-atlantic");
   const currentArea=residenceArea(db,id);
-  const offers=listings(db,region,area??currentArea,shape);
+  const parcel=streetLot===undefined?undefined:inspectParcel(db,region,streetLot,shape??"single");
+  const offers=listings(db,region,parcel?.area??area??currentArea,shape);
   const tour=offers.find(m=>m.id===preview);
   if(preview!==undefined&&!tour)throw new ApiError(404,"This home is unavailable.");
   const plan=row?.region_id&&!tour?unpack(row):undefined;
@@ -230,7 +231,7 @@ export function housing(db:Database,id:string,regionId?:string,preview?:string,a
   }:null;
   const history=db.prepare(`SELECT occurred_at AS at,description,amount_cents AS amountCents
     FROM housing_receipts WHERE character_id=? ORDER BY version DESC LIMIT 12`).all(id);
-  return {version:row?.version??0,area:offers[0]!.area,regionId:region,cashCents:wallet(db,id).cashCents,listings:offers,home,parcelSizes,
+  return {version:row?.version??0,area:offers[0]!.area,...(parcel?{streetParcel:parcel}:{}),regionId:region,cashCents:wallet(db,id).cashCents,listings:offers,home,parcelSizes,
     preview:!!tour,furniture:furnishings,construction,storageLimit,inventory:row&&!tour?storage(row):[],
     bonuses:tour?{}:JSON.parse(row?.bonuses_json??"{}") as Record<string,number>,
     history,notice:row?.notice??""};

@@ -318,9 +318,8 @@ func build_skills(role: Dictionary) -> void:
 		ui.label(row,Rect2(85,9,333,26),str(track.label).to_upper()+"   ·   "+str(attributes[track.statId].label).to_upper(),14,GREEN,800)
 		ui.label(row,Rect2(84,32,312,37),skill.label,21,BLUE,820)
 		paragraph(row,Rect2(422,4,591,75),skill.description,18,BLUE if picked else MID,640)
-		ui.label(row,Rect2(1040,6,216,40),"Rank 1 / 3" if picked else "Recommended" if key==suggested_skill else "Choose",17,GREEN if picked or key==suggested_skill else MID,790,CENTER)
-		for j in 3:ui.panel(row,Rect2(1085+43*j,52,39,9),GREEN if j==0 and picked else Color("b6d6e0"),6)
-		row.tooltip_text="Rank 2   ·   "+str(skill.rankDescriptions[1])+"\nRank 3   ·   "+str(skill.rankDescriptions[2])
+		ui.label(row,Rect2(1040,23,216,40),"Selected" if picked else "Recommended" if key==suggested_skill else "Choose",17,GREEN if picked or key==suggested_skill else MID,790,CENTER)
+		row.tooltip_text="Practice   ·   "+str(skill.rankDescriptions[1])+"\nMastery   ·   "+str(skill.rankDescriptions[2])
 		remember_focus(row,key)
 		nodes[key]=row
 	var spent:=remaining()==0

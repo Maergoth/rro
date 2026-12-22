@@ -43,7 +43,12 @@ func run() -> void:
 	check_entry_labels()
 	game.latest_snapshot.panNotices=[{"message":"Pan 1 · T3 + T5 · Overcooked"}]
 	game.activity_window.watch_other_tickets([])
-	assert(game.activity_window.cue.text.contains("Pan 1") and game.activity_window.cue.text.contains("Overcooked"))
+	assert(not game.activity_window.cue.visible)
+	var own:Dictionary={"id":"burner","claimedByCharacterId":game.bootstrap.character.id,"context":{"panLabel":"Pan 1 · T3 + T5","panCue":"Almost ready"}}
+	game.latest_snapshot.tasks=[own]
+	game.activity_window.watch_other_tickets([])
+	assert(game.activity_window.cue.visible and game.activity_window.cue.text=="Pan 1  ·  Almost ready")
+	game.latest_snapshot.erase("tasks")
 	check_entry_labels()
 	game.latest_snapshot.erase("panNotices")
 	game.activity_window.watch_other_tickets([])

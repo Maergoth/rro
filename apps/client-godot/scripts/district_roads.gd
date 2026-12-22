@@ -1,7 +1,7 @@
 extends RefCounted
 ## One source of truth for the satnav, road paint, parked cars and traffic.
-## Coordinates remain tied to existing deeds. The graph is sparse, even at
-## the edge of town, and only the current district is decompressed.
+## Coordinates remain tied to existing deeds. Only the current district
+## is decompressed and the satnav and traffic follow the same links.
 const GRID=preload("res://scripts/district_grid.gd")
 const BLOCK:=40.
 const KINDS:=".XYWPA"
@@ -13,6 +13,8 @@ const SE:=16
 const SW:=32
 const DRY:=64
 const RADIUS:=4.8
+const TURN_COST:=32.
+const LOCAL_COST:=1.04
 const SAMPLES:int=GRID.SAMPLES
 const EXTENT:=Vector2i(75,56)
 
@@ -36,6 +38,8 @@ var turns:=PackedByteArray()
 var captions:Array=[]
 var revision:=0
 var graph:AStar2D
+var navigation:AStar3D
+var last_path:=PackedVector2Array()
 var stride:=0
 
 func setup(region:String,extent:Vector2,places:Array,trip:Dictionary={}) -> void:
@@ -63,13 +67,19 @@ func prepare(region:String,extent:Vector2,places:Array,trip:Dictionary={}) -> vo
 	if base:
 		for item:Dictionary in [trip.get("parking",{}),trip.get("resume",{}),trip.get("origin",{})]:
 			if not item.has("x") or item.get("kind","") not in ["street","start",""]:continue
+			if not item.get("kind","") and not item.get("vehicle",""):continue
 			var p:=Vector2(item.x,item.z)
 			var anchor:=(p/BLOCK).round()
 			var d:=(anchor*BLOCK-p).abs()
-			if item.get("kind")=="start" or d.y<=d.x:
-				access[Vector2i(clampi(floori(p.x/BLOCK),0,cells.x-1),clampi(int(anchor.y),0,cells.y))]=1
-			else:
-				access[Vector2i(clampi(int(anchor.x),0,cells.x),clampi(floori(p.y/BLOCK),0,cells.y-1))]=2
+			var k:=Vector2i((p/BLOCK).floor()).clamp(Vector2i.ZERO,cells-Vector2i.ONE)
+			var i:=k.x+k.y*stride
+			if item.get("vehicle","") and (base[i]&4 or base[i+1]&8):
+				var uv:=p-Vector2(k)*BLOCK
+				if absf(uv.x-uv.y if base[i]&4 else uv.x+uv.y-BLOCK)<5.657:continue
+			var horizontal:bool=item.get("kind")=="start" or d.y<=d.x
+			if horizontal:k.y=clampi(int(anchor.y),0,cells.y)
+			else:k.x=clampi(int(anchor.x),0,cells.x)
+			access[k]=int(access.get(k,0))|(1 if horizontal else 2)
 	mask=null
 	terrain=null
 	chart=null
@@ -103,6 +113,8 @@ func resolve_cells(places:Array) -> bool:
 	if mask and lots==protected:return false
 	protected=lots
 	graph=null
+	navigation=null
+	last_path.clear()
 	if cells.x<=0 or cells.y<=0:return false
 	links=base.duplicate()
 	var count:=stride*(cells.y+1)
@@ -122,7 +134,9 @@ func resolve_cells(places:Array) -> bool:
 		for k:Vector2i in protected:
 			if protected[k]&1:_frontage(k,1)
 			if protected[k]&2:_frontage(k+Vector2i.DOWN,1)
-		for k:Vector2i in access:_frontage(k,access[k])
+		for k:Vector2i in access:
+			if access[k]&1:_frontage(k,1)
+			if access[k]&2:_frontage(k,2)
 		_resolve_frontages()
 	var degree:=PackedByteArray()
 	degree.resize(count)
@@ -219,18 +233,22 @@ func _resolve_frontages() -> void:
 			links[top if above else bottom]|=2
 			changed=true
 
-func _attached(i:int) -> bool:
-	if links[i]:return true
+func _directions(i:int) -> int:
+	# Include the incoming half of each street and its road class.
+	var flags:=links[i]
 	var west:=i%stride>0
-	if west and links[i-1]&1:return true
-	if i<stride:return false
-	return bool(links[i-stride]&2) or (west and bool(links[i-stride-1]&4)) or (i%stride<cells.x and bool(links[i-stride+1]&8))
+	if west:flags|=links[i-1]&17
+	if i>=stride:
+		flags|=links[i-stride]&34
+		if west:flags|=links[i-stride-1]&68
+		if i%stride<cells.x:flags|=links[i-stride+1]&136
+	return flags
 
 func _frontage(k:Vector2i,flag:int) -> void:
 	var i:=k.y*stride+k.x
 	if links[i]&flag:return
 	var other:=i+(1 if flag==1 else stride)
-	if not _attached(i) and not _attached(other):
+	if not _directions(i) and not _directions(other):
 		# A legacy site can be inland from a street. Find the nearest
 		# connected node before adding its approach, without touching A*.
 		var nearest:=Vector2i.ZERO
@@ -239,7 +257,7 @@ func _frontage(k:Vector2i,flag:int) -> void:
 			if r*r>best:break
 			for y in range(maxi(0,k.y-r),mini(cells.y,k.y+r)+1):
 				for x in range(maxi(0,k.x-r),mini(cells.x,k.x+r)+1):
-					if maxi(absi(x-k.x),absi(y-k.y))!=r or not _attached(y*stride+x):continue
+					if maxi(absi(x-k.x),absi(y-k.y))!=r or not _directions(y*stride+x):continue
 					var d:int=(x-k.x)*(x-k.x)+(y-k.y)*(y-k.y)
 					if d<best:
 						best=d
@@ -317,16 +335,43 @@ func shore(p:Vector2) -> bool:
 	return false
 
 func _build() -> void:
+	var n:=links.size()
 	graph=AStar2D.new()
-	graph.reserve_space(links.size()+2)
-	for i in links.size():
-		if _attached(i):graph.add_point(i,Vector2(i%stride,floori(float(i)/stride))*BLOCK,1. if links[i]&240 else 1.13)
-	for i in links.size():
+	graph.reserve_space(n)
+	# Traffic needs the ordinary intersections. For GPS, the third
+	# coordinate measures the cost of changing direction at the same
+	# intersection. Staying on a street costs only the distance covered.
+	# This keeps the whole search native, including the turn penalties.
+	navigation=AStar3D.new()
+	navigation.reserve_space(n*2+2)
+	for i in n:
+		var flags:=_directions(i)
+		if not flags:continue
+		var p:=Vector2(i%stride,floori(float(i)/stride))*BLOCK
+		graph.add_point(i,p)
+		if flags&1:
+			navigation.add_point(i,Vector3(p.x,p.y,0.),1. if flags&16 else LOCAL_COST)
+		if flags&2:
+			navigation.add_point(n+i,Vector3(p.x,p.y,TURN_COST),1. if flags&32 else LOCAL_COST)
+			if flags&1:navigation.connect_points(i,n+i)
+		if flags&12:
+			navigation.add_point(2*n+i,Vector3(p.x,p.y,TURN_COST*.5),1. if flags&192 else LOCAL_COST)
+			if flags&1:navigation.connect_points(i,2*n+i)
+			if flags&2:navigation.connect_points(n+i,2*n+i)
+	for i in n:
 		var arms_here:=links[i]
-		if arms_here&1:graph.connect_points(i,i+1)
-		if arms_here&2:graph.connect_points(i,i+stride)
-		if arms_here&4:graph.connect_points(i,i+stride+1)
-		if arms_here&8:graph.connect_points(i,i+stride-1)
+		if arms_here&1:
+			graph.connect_points(i,i+1)
+			navigation.connect_points(i,i+1)
+		if arms_here&2:
+			graph.connect_points(i,i+stride)
+			navigation.connect_points(n+i,n+i+stride)
+		if arms_here&4:
+			graph.connect_points(i,i+stride+1)
+			navigation.connect_points(2*n+i,2*n+i+stride+1)
+		if arms_here&8:
+			graph.connect_points(i,i+stride-1)
+			navigation.connect_points(2*n+i,2*n+i+stride-1)
 
 # Insert the exact stop on its segment. For a dropped pin far from a street,
 # search only as many rings as needed. Parking avoids junctions and bends.
@@ -384,24 +429,41 @@ func street_name(p:Vector2) -> String:
 		road=tag[4]
 	return "Route "+road if road.is_valid_int() else road
 
+func _insert_stop(id:int,stop:Array) -> void:
+	var p:Vector2=stop[0]
+	var pair:Array=stop[1]
+	var span:int=pair[1]-pair[0]
+	var layer:=(0 if span==1 else 1 if span==stride else 2)*links.size()
+	var cost:=navigation.get_point_position(layer+pair[0]).z
+	navigation.add_point(id,Vector3(p.x,p.y,cost))
+	for i in pair:navigation.connect_points(id,layer+i)
+
 func path(start:Vector2,end:Vector2) -> PackedVector2Array:
 	if cells.x<=0 or cells.y<=0:return PackedVector2Array([start,end])
 	if not graph:_build()
 	var a:=_project(start)
 	var b:=_project(end)
 	if a[1]==b[1]:return PackedVector2Array([a[0],b[0]])
-	var n:=stride*(cells.y+1)
-	graph.add_point(n,a[0])
-	graph.add_point(n+1,b[0])
-	for i in a[1]:graph.connect_points(n,i)
-	for i in b[1]:graph.connect_points(n+1,i)
+	# On a moving radar the start changes every frame. A driver still on
+	# the first leg of this route only needs an updated start point.
+	if last_path.size()>1 and last_path[-1]==b[0] and last_path[1]!=a[0]:
+		var nearest:=Geometry2D.get_closest_point_to_segment(a[0],last_path[0],last_path[1])
+		if nearest.distance_squared_to(a[0])<.0001:
+			var remaining:=last_path.duplicate()
+			remaining[0]=a[0]
+			return remaining
+	var n:=3*links.size()
+	_insert_stop(n,a)
+	_insert_stop(n+1,b)
 	var result:=PackedVector2Array()
-	for p in graph.get_point_path(n,n+1):
+	for node in navigation.get_point_path(n,n+1):
+		var p:=Vector2(node.x,node.y)
 		if result and p.distance_squared_to(result[-1])<.01:continue
 		if result.size()>1 and (result[-1]-result[-2]).normalized().dot((p-result[-1]).normalized())>.999:
 			result[-1]=p
 		else:result.append(p)
-	graph.remove_point(n)
-	graph.remove_point(n+1)
+	navigation.remove_point(n)
+	navigation.remove_point(n+1)
 	if result.size()<2:return PackedVector2Array([a[0],b[0]])
+	last_path=result
 	return result

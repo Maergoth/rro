@@ -14,6 +14,8 @@ var connected_at:=0
 var offline:=false
 var invitation:=""
 var people:Array=[]
+var frontage
+var next_street_ms:=0
 
 func setup(screen,joined:Dictionary) -> void:
 	builder=screen
@@ -36,6 +38,8 @@ func receive(snapshot:Dictionary) -> void:
 	offline=false
 	people=snapshot.people
 	builder.view.occupants(people,local_id)
+	if snapshot.has("streetPlayers") and is_instance_valid(frontage) and frontage.looking_out():
+		frontage.observers.sync(snapshot.streetPlayers)
 	var open:=""
 	for person in snapshot.people:
 		if person.id!=local_id and person.get("gathering",false):
@@ -61,6 +65,12 @@ func _process(dt:float) -> void:
 		"version":version,"x":pos.x,"y":pos.y,"yaw":builder.view.yaw,"floor":builder.draft.level}
 	builder.closet.share_pose(pose)
 	builder.interactions.share_bath(pose)
+	# Piggyback only when a first-person sightline reaches the street. Keep
+	# outfit cache hints at the same cadence as an ordinary trip.
+	var now:=Time.get_ticks_msec()
+	if now>=next_street_ms and is_instance_valid(frontage) and frontage.looking_out():
+		next_street_ms=now+1000
+		pose.streetKnown=frontage.observers.others.keys().slice(0,64)
 	api.post_json(PATH,pose,synced)
 
 func synced(ok:bool,result:Dictionary,status:int) -> void:

@@ -52,6 +52,8 @@ function floor(t,roleId="server"){
     const ticket=task(activity);
     assert.ok(ticket,activity);
     at(ticket);
+    if(activity===serve && !view().presences.find(p=>p.characterId===worker).traySize)
+      send("floor.tray",{objectId:ticket.stop.objectId,operation:"take",size:"large"});
     send("task.claim",{taskId:ticket.id,visual:true});
     return ticket.id;
   };

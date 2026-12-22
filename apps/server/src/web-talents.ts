@@ -57,6 +57,8 @@ for(const [i,[role,paths,large,ornate]] of routes.entries()){
   }
 }
 
+// Storage limits for the original source IDs. The tree exposes each
+// increment separately, with one purchase per node including old saves.
 export const MAX_SKILL_RANK=3;
 const talentLimits=new Map(Object.values(webTalents).flat().map(t=>[t.id,t.maxRank]));
 export function skillRankLimit(id:string){return talentLimits.get(id)??MAX_SKILL_RANK;}

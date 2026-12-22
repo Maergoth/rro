@@ -111,11 +111,11 @@ Account signup requires only a username, email and password. Passwords are salte
 
    Your stats travel with you. Learn a skill and its linked stat helps more with matching tasks. For example, Dexterity helps a Cook time a pan. Learn Steady Pour as well and that same Dexterity helps with drinks when you cover for a Server. Each point invested in Luck and each safety rank for the current task’s duty adds 10 percentage points to your chance of halving a mistake penalty, up to 100%.
 
-   **Your level is the sum of your learned ranks.** Your starter counts once. One character can master all **278 skills** across seven jobs and reach **level 694**. The 196 original passives and 12 active abilities have three ranks each. The 70 new passives have one rank each. Existing characters keep learned ranks, XP and banked points. Equipment can still require a specific role level.
+   **Each skill adds one level.** Start with one passive, then follow the connected skills in each job. One character can learn all **694 skills** across seven jobs. Every skill costs one point and can be learned once. Existing characters keep their progress, XP and banked points. Equipment can still require a specific role level.
 
-   Earn 10 class XP for a house task or 20 for a guest ticket. Each job combines its activities into one XP total. Every 100 class XP or 1,000 personal XP earns a point you can spend anywhere. For example, five Server drink orders can fund a second rank of Steady Pour or a Bartender skill such as Steady hands.
+   Earn 10 job XP for a house task or 20 for a guest ticket. Every 100 XP in a job or 1,000 personal XP earns a skill point. For example, if you started with Steady Pour, five Server drink orders can pay for its Practice step or the Bartender starting skill Measured Pour.
 
-   Open **Skills** or press **C → Profession** during a shift. Choose a job to center the map. Drag to pan, scroll to zoom, and pick a skill on the web or by name in the list. **My bonuses** shows the combined effects of shared passives. [How to read the skill web](docs/CAREER.md#character-growth)
+   Open **Skills** or press **C → Profession** during a shift. Choose a job to view its XP and four paths. The center plate tracks overall progress. Drag to pan, scroll to zoom, and select a skill on the tree or by name to trace its prerequisites. **My bonuses** totals the effects of shared passives. [How to read the tree](docs/CAREER.md#character-growth)
 3. **Start at Motor Row.** After saving a new character, walk the lot, inspect cars and pick cash, financing or the free bicycle. Choose a home in the region where you intend to work. Shop through the newspaper outside, a computer or a phone.
 4. **Meet at home.** Players on the same server can gather in one home. Press **G** and choose **Start a crew here**. Friends can join at the house. Crew members keep separate vehicles. Characters on the same account share its wallet.
 5. **Choose a destination.** Travel together or separately. Open the district map with **M** and right-click to set a custom destination. Use **V** to pick another stop when stationary and **F** to toggle automatic travel on a route. At work, choose a duty and clock in. [Playing together](docs/CAREER.md#play-a-five-person-opening).
@@ -397,7 +397,7 @@ The server, Windows controls, content packs, comprehensive design document and f
 | World | 3D globe, 13 real street maps, weekly listings, 650 addresses, 130 initial NPC restaurants, local dinner rush and distance-based competition |
 | Persistence | New V1 SQLite schema; accounts, sessions, characters, attributes, role progress, personal inventory/loadouts/audits, restaurants, layouts, live shifts, tasks, incidents, reviews, and ledgers |
 | Multiplayer | Authenticated WebSocket snapshots/commands, shared live shifts, shared dining by invitation, passenger requests, home keys, phone contacts and photos, NPC vacancy coverage, duty handoff, recorded command IDs |
-| Roles | Seven duties, seated training, one interconnected web with 266 passives and 12 active abilities. One character can learn all 694 ranks. |
+| Roles | Seven duties, seated training and 694 single-purchase skills, including 12 active abilities with extra uses. |
 | Work | 88 live activities across 16 challenge types, recipe-specific steps, elective cover and role assistance |
 | Consequences | Late pressure, partial failure, spills, sanitation loss/recovery, party patience/satisfaction, evidence-based reviews, wages and XP |
 | Guest competition | Five paid requests with three intensity budgets, real input deadlines, automatic scoring, limited recovery and personal defense payouts |

@@ -1,5 +1,7 @@
 import type {ContentRegistry} from "./content.js";
-import {seed,carShop,dealerSites} from "./district-lots.js";
+import {seed,carShop,dealerSites,openWater} from "./district-lots.js";
+import {towHome} from "./commute.js";
+import {leaveStreet,streetPlayer} from "./street-presence.js";
 import {ApiError,type Database} from "./types.js";
 import {chargeVehicle,paintSeed,purchaseVehicle,vehicleTerms} from "./vehicle-terms.js";
 import {discountPercent,retail} from "./attributes.js";
@@ -50,24 +52,59 @@ export function commuteRate(db:Database,id:string,sku:string,base:number){
   return base+boost[Number(row?.edition??0)]!;
 }
 
+function flood(db:Database,id:string,sku:string,length:number,body:Record<string,unknown>,now:number){
+  const {regionId,x,z,entryX,entryZ}=body;
+  if(typeof regionId!=="string"||typeof x!=="number"||typeof z!=="number"||typeof entryX!=="number"||typeof entryZ!=="number"||
+      !openWater(regionId,x,z)||!openWater(regionId,entryX,entryZ))
+    throw new ApiError(400,"The car must be in open water.");
+  // Two samples are sufficient. The client checks every intervening physics
+  // step and can overshoot by one step. Never accept a client-supplied length.
+  const distance=Math.hypot(x-entryX,z-entryZ);
+  if(distance<length-.001||distance>length+1)
+    throw new ApiError(400,"The car must be a full car length into the water.");
+  const driver=streetPlayer(db,id,now);
+  if(!driver){
+    // A response can be lost after the tow committed. Acknowledge the
+    // actual, unchanged recovery without damaging or moving anything again.
+    const saved=db.prepare(`SELECT p.* FROM street_parking p JOIN vehicle_contracts c USING(character_id,sku)
+      JOIN district_returns d USING(character_id,region_id) WHERE p.character_id=? AND p.sku=? AND c.damage=100
+      AND d.kind='street' AND d.x IS NULL AND d.site_id=coalesce(p.garage_id,'')`).get(id,sku);
+    if(saved)return {regionId:String(saved.region_id),parking:{kind:saved.garage_id?"garage":"street",placeId:saved.garage_id??"",
+      x:saved.x,z:saved.z,yaw:saved.yaw},replayed:true};
+  }
+  if(!driver||driver.regionId!==regionId||driver.mode!=="car"||driver.preview||driver.vehicle!==sku||
+      Math.hypot(x-driver.x,z-driver.z)>90||
+      !db.prepare(`SELECT 1 FROM district_returns WHERE character_id=? AND kind='street' AND region_id=?
+        AND NOT EXISTS(SELECT 1 FROM shift_presences WHERE character_id=? AND left_at IS NULL)
+        AND NOT EXISTS(SELECT 1 FROM home_visitors WHERE character_id=? AND expires_at>?)`).get(id,regionId,id,id,now))
+    throw new ApiError(409,"Only the current driver can recover this car.");
+  // Drain any dirty return point before installing the new one. The next
+  // presence report will be a pedestrian at the destination.
+  leaveStreet(db,id);
+  return {...towHome(db,id,regionId,sku),replayed:false};
+}
+
 export function garage(db:Database,reg:ContentRegistry,id:string,body:Record<string,unknown>,now:number){
   const action=body.action,sku=String(body.sku);
-  if(action==="impact"){
+  if(action==="impact"||action==="flood"){
     // Damage may only be added to the driver's own active car. Cap the
     // magnitude and debounce a continuing contact, including retried sends.
-    const rate=body.mph;
-    if(typeof rate!=="number"||!Number.isFinite(rate)||rate<4||rate>81)
-      throw new ApiError(400,"Invalid impact speed.");
     const active=db.prepare("SELECT 1 FROM personal_vehicles WHERE character_id=? AND sku=? AND selected=1").get(id,sku);
     if(!active)throw new ApiError(409,"Your selected vehicle changed.");
-    const added=Math.min(40,Math.ceil(rate*rate/150));
-    const price=reg.supplies.find(i=>i.variants.some(v=>v.key===sku))?.variants.find(v=>v.key===sku)?.priceCents;
-    if(!price)throw new ApiError(404,"Unknown vehicle.");
+    const car=reg.supplies.find(i=>i.bay==="personal"&&i.variants.some(v=>v.key===sku));
+    if(!car)throw new ApiError(404,"Unknown vehicle.");
+    const price=car.variants.find(v=>v.key===sku)!.priceCents;
+    const tow=action==="flood"?flood(db,id,sku,car.metres,body,now):null;
+    if(tow?.replayed)return {...appraisal(db,reg,id,sku),...tow};
+    const rate=body.mph;
+    if(!tow&&(typeof rate!=="number"||!Number.isFinite(rate)||rate<4||rate>81))
+      throw new ApiError(400,"Invalid impact speed.");
+    const added=tow?100:Math.min(40,Math.ceil(Number(rate)**2/150));
     db.prepare(`INSERT INTO vehicle_contracts(character_id,sku,price,damage,last_impact)
       VALUES(?,?,COALESCE((SELECT price_cents FROM starting_car_offers WHERE character_id=? AND sku=?),?),?,?)
       ON CONFLICT(character_id,sku) DO UPDATE SET damage=min(100,damage+excluded.damage),last_impact=excluded.last_impact
-      WHERE last_impact<=?`).run(id,sku,id,sku,price,added,now,now-1800);
-    return appraisal(db,reg,id,sku);
+      WHERE excluded.damage=100 OR last_impact<=?`).run(id,sku,id,sku,price,added,now,now-1800);
+    return {...appraisal(db,reg,id,sku),...tow};
   }
   const stock=lineup(reg,now,discountPercent(db,id));
   let pickup:{x:number,z:number,yaw:number,kind:string,placeId:string}|undefined;

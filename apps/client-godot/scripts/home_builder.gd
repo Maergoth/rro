@@ -220,7 +220,7 @@ func header() -> void:
 	hud.visibility_changed.connect(fit_header)
 
 func fit_header() -> void:
-	if not nav.has("build") or not is_instance_valid(bar):return
+	if not nav.has("build") or not is_instance_valid(bar) or not is_instance_valid(view):return
 	bar.visible=looking or hud.visible
 	bar.expanded(hud.visible)
 	bar.toggle.visible=view.eye_view
@@ -1251,7 +1251,7 @@ func draw_erase_price() -> void:
 	stage.draw_string(label_face,at+Vector2(12,22),text,HORIZONTAL_ALIGNMENT_LEFT,-1,16,PAPER)
 
 func draw_stage() -> void:
-	if closet.active or is_instance_valid(dialog) or pending:return
+	if not is_instance_valid(view) or closet.active or is_instance_valid(dialog) or pending:return
 	if view.eye_view:
 		if not looking:return
 		var p:=pointer

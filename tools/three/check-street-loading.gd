@@ -122,9 +122,11 @@ func run() -> void:
 	print("Cold load ",kind," · ",root.size," · street ",b.stage.size," · ",packet.places.size()," addresses · wall ms ",setup_ms,
 		" · max frame ms ",peak_frame*.001," · new pipelines ",Loading.pipeline_count()-pipelines," · worker ",b.load_times," · peak stages us ",peaks)
 	if kind=="home":
+		var lot_key:=Street.Preparation.cell(packet.origin)
+		var resident:Street.Block=b.batches[lot_key]
 		var start_exit:=Time.get_ticks_usec()
 		b=bridge.depart()
-		assert(b.batches[Street.Preparation.cell(packet.origin)]==bridge.exit_block)
+		assert(b.batches.has(lot_key) and (not packet.get("frontages",{}).has(packet.origin.id) or b.batches[lot_key]==resident))
 		var departed:=Time.get_ticks_usec()
 		root.add_child(b)
 		var attached:=Time.get_ticks_usec()

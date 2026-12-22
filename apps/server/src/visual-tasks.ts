@@ -762,12 +762,17 @@ export function visualChallenge(task: Ticket, context: Record<string, unknown>):
     if(kind==="tray" && recipe && (phase===0 || meal.serving)){
       const plan=context.seatPlan as SeatPlan|undefined;
       const pours=phase===0 && context.drinkLoad
-        ?(context.drinkLoad as DrinkLoad).flatMap(d=>Array.from({length:d.count},()=>d)):undefined;
-      if(pours)meal.drinkCount=pours.length;
+        ?(context.drinkLoad as DrinkLoad).flatMap(d=>Array.from({length:d.count},()=>d)):[];
+      const existing=phase===0 && context.trayPrior
+        ?(context.trayPrior as DrinkLoad).flatMap(d=>Array.from({length:d.count},()=>d)):[];
+      const incoming=pours.length || meal.drinkCount || 0;
+      if(pours.length || existing.length)meal.drinkCount=incoming+existing.length;
       const board=loadTray(meal,Number(context.trayDirt??0));
-      const parts=board.parts.map((p,i)=>pours?.[i]
-        ? {...p,label:pours[i].label,drinkArt:pours[i].drinkArt}:p.kind==="plate" && plan?.sides[i]
-        ? {...p,label:p.label+" · "+plan.sides[i],side:plan.sides[i]}:p);
+      const parts=board.parts.map((p,i)=>{
+        const pour=pours[i]??existing[i-incoming];
+        return pour?{...p,label:pour.label,drinkArt:pour.drinkArt}:p.kind==="plate" && plan?.sides[i]
+          ? {...p,label:p.label+" · "+plan.sides[i],side:plan.sides[i]}:p;
+      });
       if(meal.serving && plan){
         return {kind,seed,variant,parts:context.drinkOnly && !context.drinkTray?[{kind:"drink",label:meal.drink,plate:1}]:parts,
           sequence:plan.targets,target:0,tolerance:0,timeLimitMs:0,recipe:meal,assist:"Serve each guest their order."};

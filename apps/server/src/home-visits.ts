@@ -3,7 +3,7 @@ import {exteriorDoor,homeSnapshot} from "./home-snapshot.js";
 import {characterLook} from "./character-look.js";
 import {newId,transaction} from "./database.js";
 import {location,streetAddress} from "./district-lots.js";
-import {streetPlayer} from "./street-presence.js";
+import {leaveStreet,nearbyStreetPlayers,streetPlayer} from "./street-presence.js";
 import {furnishings,furnitureById,homeFloors,readHomePlan,storageLimit} from "./home-layout.js";
 import {changeHousing,ensureResidence,homeModel,housing,rearrangeHome} from "./housing.js";
 import {useWardrobe} from "./home-wardrobe.js";
@@ -280,7 +280,7 @@ export function homeVisit(db:Database,id:string,session:string,body:Body,now=Dat
   const perform=()=>{
     if(action==="enter")Parlor.checkHomeEdit(db,id);
     if(action==="enter"&&owner===id)ensureResidence(db,id,now);
-    const room=db.prepare(`SELECT h.version,h.listing_id,h.region_id,s.site_id,a.invite_until,a.can_move,p.shape FROM player_housing h
+    const room=db.prepare(`SELECT h.version,h.listing_id,h.region_id,s.site_id,s.lot,a.invite_until,a.can_move,p.shape FROM player_housing h
       LEFT JOIN residential_sites s ON s.character_id=h.character_id LEFT JOIN residential_parcels p ON p.site_id=s.site_id
       LEFT JOIN home_access a ON h.character_id=a.owner_id AND a.visitor_id=?
       WHERE h.character_id=? AND h.tenure IS NOT NULL AND (h.character_id=? OR a.visitor_id IS NOT NULL)`).get(id,owner,id);
@@ -311,9 +311,15 @@ export function homeVisit(db:Database,id:string,session:string,body:Body,now=Dat
     }
     if(!data && (action!=="sync"||room.version!==body.version))
       data=owner===id?housing(db,id):visitorView(db,owner);
+    if(action==="enter")leaveStreet(db,id);
+    // Only a validated visitor may watch this doorway. The parcel supplies
+    // the region and block, independent of camera position and request data.
+    const anchor=action==="sync" && Array.isArray(body.streetKnown) && room.lot!=null?location(Number(room.lot)):null;
+    const streetPlayers=anchor?nearbyStreetPlayers(db,id,String(room.region_id),anchor.x,anchor.z,body.streetKnown,now):null;
     // The reused street can rebuild the frontage on exit directly from the
     // latest committed save, even if a co-builder rearranged the furniture.
     return {ownerId:owner,visitId,access,canMove,version:data?.version??room.version,people:presence(db,owner,readOnly),
+      ...(streetPlayers?{streetPlayers}:{}),
       data:data?.home?{...data,snapshot:homeSnapshot(data.home.layout,true)}:data};
   };
   // Sync only touches ephemeral presence. Keep regular motion off the world

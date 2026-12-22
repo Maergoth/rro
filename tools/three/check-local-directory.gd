@@ -230,27 +230,63 @@ func shop_on_street() -> void:
 	var paper:int=street.doorstep.get_instance_id()
 	await shot("local-gps")
 	push(trip,"homes")
-	if not await market_ready():return
-	var market=game.directory_view.market
-	market.controls.areas.city.pressed.emit()
-	if not await market_ready():return
-	check(not market.controls.has("visits") and market.area=="city","remote area filter")
-	await shot("local-homes")
-	market.controls.parcel.pressed.emit()
-	if not await until(func():return not market.picker.controls.confirm.disabled,"local vacancies"):return
-	market.picker.controls.confirm.pressed.emit()
-	market.controls.rent.pressed.emit()
-	await escape_menu()
-	check(not market.prompt and not trip.choice.visible,"escape closes quote only")
-	var expected:int=market.state.cashCents-market.state.listings[0].rentCents
-	market.controls.rent.pressed.emit()
-	market.controls.confirm.pressed.emit()
-	if not await until(func():return not market.busy and market.controls.has("leave"),"lease signed"):return
-	check(not market.controls.has("build") and not market.controls.has("visit"),"no remote editing")
-	await escape_menu()
-	if not await until(func():return trip.choice.visible and not game.directory_view,"GPS restored"):return
-	check(street.driving and street.choosing and street.parking==parked,"stayed seated and kept parking")
+	check(street.driving and street.free_roam and not trip.choice and not game.directory_view,"looking for homes keeps control of the car")
+	if not await until(func():return not street.realty.parcels.is_empty(),"nearby properties"):return
+	check(street.parking==parked,"shopping kept parking")
+	street.disembark()
+	# Inspect both kinds in a residential neighborhood. Aiming the other
+	# way, or approaching in a vehicle, must not open a remote quote.
+	street.position_2d=Vector2(640.,960.)
+	street.stream()
+	var request:int=trip.request_number
+	if not await until(func():return not street.pending and street.realty.shown,"neighborhood signs"):return
+	var home:Dictionary={}
+	var plot:Dictionary={}
+	for block in street.realty.parcels:
+		if block not in street.map_blocks:continue
+		for offer in street.realty.parcels[block]:
+			if offer.listingId=="plot":
+				if not plot or plot.shape=="single":plot=offer
+			elif not home or offer.listingId=="studio":home=offer
+	check(home and plot,"street includes homes and vacant parcels")
+	if not home or not plot:return
+	var expected:=0
+	for offer:Dictionary in [plot,home]:
+		var side:=-1. if fposmod(offer.point.y,40.)<20. else 1.
+		street.position_2d=offer.point+Vector2(0,1.6*side)
+		street.stream()
+		street.yaw=PI if side>0 else 0.
+		street.pitch=-.21
+		street.nearest()
+		check(not street.realty.target,"sign is behind player")
+		street.yaw+=PI
+		if not await until(func():
+			street.nearest()
+			return street.realty.target.get("lot")==offer.lot,"aim at "+offer.title):return
+		check(street.realty.shown.size()<=9,"only nearby signs are built")
+		street.interact()
+		if not await market_ready():return
+		var market=game.directory_view.market
+		check(market.parcel.lot==offer.lot and market.parcel.shape==offer.shape and market.selected==offer.listingId,"offer matches board")
+		check(not market.controls.has("parcel") and not market.controls.has("visits"),"quote tied to its physical lot")
+		if offer==plot:
+			await escape_menu()
+			check(not game.directory_view and not street.driving and not street.frozen,"back at sign")
+			continue
+		await shot("local-homes")
+		market.controls.rent.pressed.emit()
+		await escape_menu()
+		check(not market.prompt and not trip.choice,"escape closes quote only")
+		var terms:Dictionary=market.state.listings.filter(func(row):return row.id==home.listingId)[0]
+		expected=int(market.state.cashCents-terms.rentCents)
+		market.controls.rent.pressed.emit()
+		market.controls.confirm.pressed.emit()
+	if not await until(func():return not game.directory_view and game.bootstrap.housing.siteId!=old,"lease signed"):return
+	check(not street.driving and not street.frozen and not trip.choice,"stayed on foot")
 	check(game.bootstrap.inventory.cashCents==expected and game.bootstrap.housing.tenure=="rent","lease charged once")
+	if not await until(func():
+		return not street.realty.parcels.values().any(func(group):return group.any(func(o):return o.lot==home.lot)),"occupied parcel removed"):return
+	check(trip.request_number>request,"refreshed chunk after move")
 	var new_id:String=game.bootstrap.housing.siteId
 	check(old!=new_id and street.places.any(func(p):return p.mine and p.id==new_id),"new home available on GPS")
 	check(street.doorstep and street.doorstep.get_instance_id()!=paper,"paper delivered to new address")

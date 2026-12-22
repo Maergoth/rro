@@ -52,6 +52,7 @@ var returning_to_visits:=false
 var arrived_from_street:=false
 var show_directory:=false
 var remote_shop:=false
+var street_offer:Dictionary={}
 const AREAS:={"city":"City","suburb":"Suburbs","country":"Country"}
 
 func setup(host,region:String,crossing:Dictionary={}) -> void:
@@ -119,7 +120,9 @@ func refresh(message:="") -> void:
 	game.api.get_json(query(),loaded.bind(message))
 
 func query() -> String:
-	return PATH+"?regionId="+region_id.uri_encode()+("&area="+area.uri_encode() if area else "")
+	var url:=PATH+"?regionId="+region_id.uri_encode()
+	if street_offer:return url+"&lot=%d&shape=%s"%[street_offer.lot,street_offer.shape]
+	return url+("&area="+area.uri_encode() if area else "")
 
 func choose_area(next:String) -> void:
 	if loading or busy or next==area:return
@@ -142,6 +145,12 @@ func loaded(ok:bool,result:Dictionary,_code:int,message:String) -> void:
 	parcel={}
 	quoted=[]
 	area=state.get("area","suburb")
+	if street_offer:
+		if not state.get("streetParcel"):
+			status.text="This district needs a newer server to show street listings."
+			return
+		parcel=state.streetParcel
+		selected=street_offer.listingId
 	if address:
 		var owner_id:=address
 		address=""
@@ -168,7 +177,7 @@ func show_page(section:String) -> void:
 	new_page()
 	tab=section
 	status.text=""
-	var title:String="Homes in "+state.listings[0].regionName
+	var title:String="For sale" if street_offer else "Homes in "+state.listings[0].regionName
 	if tab=="storage":title="Furniture storage"
 	if tab=="activity":title="Housing activity"
 	ui.label(page,Rect2(198,22,486,74),title,32,WHITE,880)
@@ -185,19 +194,21 @@ func show_page(section:String) -> void:
 
 func comparison() -> void:
 	var pad:Panel=ui.panel(page,Rect2(39,115,810,704),WHITE,38,true)
-	ui.label(pad,Rect2(30,12,213,62),"Compare homes",25,INK,860)
+	ui.label(pad,Rect2(30,12,746,62),parcel.address if street_offer else "Compare homes",25,INK,860)
 	controls.areas={}
 	var start:=249
-	for id in AREAS:
+	for id in ([] if street_offer else AREAS.keys()):
 		var width:=87 if id=="city" else 115
 		var button:Button=ui.button(pad,Rect2(start,19,width,47),AREAS[id],choose_area.bind(id),INK if area==id else PALE,WHITE if area==id else MID,17)
 		controls.areas[id]=button
 		start+=7+width
-	if state.home and state.home.tenure!="family":
+	if not street_offer and state.home and state.home.tenure!="family":
 		controls.mine=ui.button(pad,Rect2(595,19,187,47),"      My home",my_home,MINT,SEA,18,"home")
 		controls.mine.tooltip_text=state.home.name+"   ·   "+AREAS[state.home.get("area","suburb")]+"   ·   "+state.home.regionName
 		if selected.is_empty() and state.home.regionId==region_id:selected=state.home.listingId
-	if state.get("parcelSizes",[]):
+	if street_offer:
+		ui.label(pad,Rect2(28,75,748,56),"%s    ·    %.2f acres    ·    %s    ·    %s"%[parcel.name,parcel.acres,AREAS[area],street_offer.title],19,SEA,780)
+	elif state.get("parcelSizes",[]):
 		var title:="Change lot    ·    "+Parcels.caption(parcel) if parcel else "Choose a vacant lot & size    ·    Standard lot prices shown"
 		controls.parcel=ui.button(pad,Rect2(22,80,766,50),title,open_lots,MINT if parcel else GOLD,INK,18)
 	for col in [["Home",37,208],["Rent / week",357,118],["Buy",478,143],["Bonus slots",629,118]]:
@@ -321,7 +332,7 @@ func terms(listing:Dictionary) -> void:
 	if state.home and state.home.tenure!="family":
 		var change:="Sell your home for "+cash(state.home.saleCents)+" after any loan payoff" if state.home.tenure=="own" else "End your lease"
 		line(details,Rect2(39,441,397,88),change+" when you move. Belongings that don’t fit stay in storage.",16,SEA)
-		controls.manage=ui.button(details,Rect2(442,457,213,48),"Current home",my_home,PALE,INK,17)
+		if not street_offer:controls.manage=ui.button(details,Rect2(442,457,213,48),"Current home",my_home,PALE,INK,17)
 	else:
 		line(details,Rect2(39,441,608,76),"Placed furniture improves your stats at work. Sell later for 90% of the purchase price, less any remaining loan.",17,SEA)
 	var financed:bool=listing.has("terms")
@@ -398,7 +409,7 @@ func tour() -> void:
 	new_page()
 	loading=true
 	status.text="Opening tour…"
-	game.api.get_json(query()+"&preview="+selected.uri_encode()+("&shape="+parcel.shape if parcel else ""),tour_loaded)
+	game.api.get_json(query()+"&preview="+selected.uri_encode()+("&shape="+parcel.shape if parcel and not street_offer else ""),tour_loaded)
 
 func tour_loaded(ok:bool,result:Dictionary,_code:int) -> void:
 	if not is_inside_tree() or busy:return
@@ -741,5 +752,11 @@ func submitted(ok:bool,result:Dictionary,code:int) -> void:
 	changed=true
 	controls.back.disabled=false
 	back()
-	if ok:loaded(true,result,code,"")
+	if ok and street_offer:
+		busy=true
+		page.hide()
+		controls.back.disabled=true
+		status.text="Updating your address…"
+		closed.emit(true)
+	elif ok:loaded(true,result,code,"")
 	else:refresh(result.get("error",{}).get("message","Couldn’t confirm the change. Check Activity."))

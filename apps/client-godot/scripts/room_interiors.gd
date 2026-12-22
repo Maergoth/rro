@@ -284,6 +284,18 @@ func _hood(point:Vector3,yaw:float) -> void:
 func _fountain(model:Node3D) -> void:
 	if not meshes.has("Fountain"):
 		_start()
+		# The front shelf is below the tap sightline. Leave headroom for
+		# a full glass and its straw, with both tray stacks over the taps.
+		_box(Vector3(0,.902,.233),Vector3(.926,.035,.431),STEEL)
+		_box(Vector3(0,.922,.233),Vector3(.91,.004,.414),INK)
+		_box(Vector3(0,.903,.451),Vector3(.916,.018,.005),ENAMEL)
+		for side in [-1.,1.]:
+			_box(Vector3(side*.424,.797,.228),Vector3(.025,.178,.389),STEEL)
+			_box(Vector3(side*.445,.861,.233),Vector3(.021,.052,.42),COPPER)
+		for slot in 8:
+			var pad:=Vector3(-.374+.217*(slot%4),.924,.34-.2*(slot>>2))
+			_round(pad,.127,.0019,"264b53")
+			_box(pad+Vector3(.103,0.,.03),Vector3(.085,.002,.004),GOLD)
 		# One stationary mesh for both the hot brewer and cold taps.
 		preload("res://scripts/brew_machine.gd").shell(self)
 		_box(Vector3(.191,1.057,-.232),Vector3(.354,.034,.266),INK)

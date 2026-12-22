@@ -71,7 +71,9 @@ func run() -> void:
 	for actor in b.activity.cars:actor.node.hide()
 	# Existing saves and standalone clients without any precomputed roads.
 	var legacy:=Route.new()
-	var old_pin:=pin(b.street_slot(Vector2(42.8,184.),0.))
+	# Use the saved curb verbatim. Projecting it onto today's map first
+	# would move the legacy stop if that district's cross street moved.
+	var old_pin:=pin({"kind":"street","x":42.8,"z":184.,"yaw":0.})
 	legacy.plan({"driving":true,"speed":0.,"destination":old_pin,"position_2d":Vector2(157.2,224.),"yaw":0.})
 	check(legacy.slot==old_pin.slot and legacy.length>140.,"Legacy view without a road graph")
 	b.roads=Roads.new()
@@ -83,6 +85,20 @@ func run() -> void:
 		var begin:=Time.get_ticks_usec()
 		b.roads._build()
 		graph_peak=maxi(graph_peak,Time.get_ticks_usec()-begin)
+		if region=="us-gulf-coast":
+			var start:=Vector2(330.,920.)
+			var finish:=Vector2(1130.,600.)
+			var path:=b.roads.path(start,finish)
+			check(path.size()==4,"Earhart trip should need two turns, got "+str(path))
+			check(b.roads.path(Vector2(1120.,1440.),Vector2(2100.,1440.)).size()==2,"Gulf crossing needs a detour")
+			test(b,b.street_slot(start,-PI*.5),pin(b.street_slot(finish,-PI*.5)))
+			check(b.route.turns.size()==2,"Automatic trip took extra turns")
+			test(b,b.street_slot(Vector2(1120.,1440.),0.),pin(b.street_slot(Vector2(2100.,1440.),0.)))
+			test(b,b.street_slot(start,0.),home)
+			var hud_path:=b.hud.route(b.position_2d,home)
+			check(hud_path[-1]==Street.point(b.route.slot),"Satnav and driver disagree on the garage")
+		elif region=="ca-british-columbia":
+			test(b,b.street_slot(Vector2(1550.,40.),0.),pin(b.street_slot(Vector2(1210.,800.),0.)))
 		for i in 5:test(b,random_slot(b),pin(random_slot(b)) if i%2 else cafe if i==0 else home)
 	# Force the turn combinations that take the short lane out of an angled street.
 	b.extent=Vector2(400,400)

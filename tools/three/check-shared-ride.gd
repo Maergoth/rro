@@ -55,6 +55,63 @@ func until(condition:Callable,label:String) -> bool:
 func push(trip,key:String) -> void:
 	trip.choice.buttons[key].pressed.emit()
 
+func check_fit(trip) -> void:
+	var panel:Rect2=trip.choice.pad.get_global_rect()
+	check(Rect2(Vector2.ZERO,trip.size).encloses(panel),"GPS panel fits "+str(trip.size))
+	var occupied:Array[Rect2]=[]
+	for button:Button in trip.choice.buttons.values():
+		var area:=button.get_global_rect()
+		check(button.is_visible_in_tree() and panel.grow(.1).encloses(area),"GPS button fits "+button.tooltip_text)
+		check(not occupied.any(func(other):return area.intersects(other)),"GPS buttons do not overlap")
+		occupied.append(area)
+
+func choices(trip) -> void:
+	var street:Street=trip.street
+	var saved:=street.places
+	street.places=[home,home.merged({"id":"friend","mine":false},true),cafe,cafe.merged({"id":"job","mine":true},true),
+		cafe.merged({"id":"cars","kind":"dealer"},true),cafe.merged({"id":"pier","kind":"fishing"},true)]
+	trip.choice.destinations()
+	for key in ["jobs","work","home","homes","friends","dine","dealer","fishing"]:
+		check(trip.choice.buttons.has(key),"GPS category "+key)
+	check(trip.choice.buttons.size()==9,"Only destinations and close")
+	check_fit(trip)
+	var stops:=[]
+	for i in 73:
+		stops.append(cafe.merged({"id":"shop-%d"%i,"name":"Restaurant %d"%i,"x":230.+i},true))
+	for dimensions:Vector2 in [Vector2(1280,720),Vector2(1024,768),Vector2(2560,1080)]:
+		trip.size=dimensions
+		for size in [10,14,30,31,70,73]:
+			trip.choice.directory("Dine out",stops.slice(0,size),"guest")
+			check_fit(trip)
+			if size<=70:check(trip.choice.buttons.size()==size+1,"Every district stop is visible")
+	push(trip,"next")
+	check_fit(trip)
+	push(trip,"shop-72")
+	push(trip,"back")
+	check(trip.choice.buttons.has("shop-72"),"Back retains the same directory page")
+	push(trip,"prior")
+	check(trip.choice.buttons.has("shop-0"),"Previous directory page")
+	trip.size=Vector2(1600,900)
+	street.places=saved
+	trip.choice.destinations()
+
+func departure(trip) -> void:
+	var street:Street=trip.street
+	street.disembark()
+	var slot:=Street.garage_slot(home)
+	street.parking=slot
+	street.park_model(slot)
+	street.take_seat()
+	check(street.in_garage and street.choosing,"Driver starts in garage")
+	push(trip,"back")
+	check(not street.choosing and street.driving and not street.in_garage and street.arrival!=null,"Closing starts garage exit")
+	await until(func():return not street.arrival,"pull out")
+	check(not street.destination and street.free_roam and street.parking==slot and street.position_2d!=Street.point(slot),"Free drive leaves parking intact")
+	street.set_destination(cafe)
+	press(street,KEY_V)
+	push(trip,"back")
+	check(street.driving and street.destination==cafe,"Closing a reopened GPS keeps its route")
+
 func report(trip) -> void:
 	await until(func():return not trip.players.waiting,"presence ready")
 	trip.players.report()
@@ -133,7 +190,7 @@ func direct_ride(host:TestGame,visitor:TestGame) -> void:
 	car.park_model(bay)
 	car.position_2d=Street.point(bay)
 	car.yaw=bay.yaw
-	a.ride.stop()
+	press(car,KEY_N)
 	await until(func():return not b.ride.rider,"end at garage")
 	for i in 90:
 		foot._process(.016)
@@ -191,33 +248,35 @@ func run() -> void:
 	host.add_child(music)
 	var a=host.trip
 	var driver:Street=a.street
-	push(a,"ride")
-	if not await until(func():return a.choice.buttons.has("offer"),"crew seat listing"):
-		quit(1)
-		return
-	push(a,"offer")
-	if not await until(func():return a.choice.buttons.has("close_seat"),"open front seat"):
-		quit(1)
-		return
-	check(not a.choice.buttons.has("code"),"no code entry")
-	await shot("invitation")
+	await until(func():return not a.places_pending,"GPS ready")
+	choices(a)
 	var visitor:=client(false)
 	var b=visitor.trip
 	var rider:Street=b.street
 	var parked:=rider.parking.duplicate()
-	push(b,"ride")
-	if not await until(func():return b.choice.buttons.has("refresh"),"curb search"):quit(1);return
-	check(b.choice.buttons.size()==2,"no far-away offers")
-	push(b,"back")
 	b.close_choices()
-	rider.position_2d=Vector2(174.,162.8)
-	b.ride.at_curb()
-	if not await until(func():return b.choice.buttons.has("refresh"),"nearby ride search"):quit(1);return
-	var nearby=b.choice.buttons.keys().filter(func(key):return key not in ["back","refresh"])
-	check(nearby.size()==1,"only available crew cars")
-	if not nearby:quit(1);return
-	await shot("nearby")
-	push(b,nearby[0])
+	check(rider.driving and rider.bicycle and not rider.destination,"Closing keeps a cyclist riding")
+	rider.disembark()
+	await report(a)
+	await report(b)
+	if not await until(func():return b.players.others and b.players.others.values()[0].has("model"),"driver visible"):quit(1);return
+	var other:Dictionary=b.players.others.values()[0]
+	rider.lens.look_at(other.node.global_position+Vector3.UP*.84)
+	check(not b.ride.ask_at_reticle(),"distant car out of reach")
+	rider.position_2d=driver.position_2d+Vector2(0,2.5)
+	rider.update_camera()
+	rider.lens.look_at(other.node.global_position+Vector3.UP*.84)
+	rider.hud.timer=0.
+	rider.hud.refresh(1.)
+	check(rider.hud.action.text.contains("Ask for a ride"),"pedestrian boarding prompt")
+	press(rider,KEY_E)
+	if not await until(func():return a.ride.invitation!="","direct crew request"):quit(1);return
+	check(not rider.driving and b.ride.waiting_for_driver and driver.choosing,"No boarding before consent")
+	await shot("invitation")
+	var accept:=InputEventKey.new()
+	accept.keycode=KEY_Y
+	accept.pressed=true
+	a.ride._input(accept)
 	if not await until(func():return b.ride.rider and a.ride.peer!="","peer sync"):
 		quit(1)
 		return
@@ -225,7 +284,9 @@ func run() -> void:
 	check(rider.car!=driver.car and rider.vehicle_sku==driver.vehicle_sku,"matching local vehicle models")
 	check(rider.cockpit.passenger!=null and driver.cockpit.passenger!=null,"second body")
 	check(rider.cockpit.from_right and not driver.cockpit.from_right,"right-hand view")
-	push(a,"drive")
+	check(driver.choosing and not a.choice.buttons.has("ride"),"Accepting retains GPS without a ride menu")
+	push(a,"back")
+	check(driver.driving and not driver.destination and not driver.automatic,"Closing starts free drive with passenger")
 	var stopped:=driver.position_2d
 	a.read_directory("phone")
 	host.phone_input.call(Vector2(10.,8.),Vector2.UP,.1)
@@ -309,6 +370,7 @@ func run() -> void:
 	check(driver.cockpit.passenger==null,"passenger body released")
 	await direct_ride(host,visitor)
 	await district(host,visitor)
+	await departure(a)
 	host.free()
 	visitor.free()
 	for i in 12:await process_frame

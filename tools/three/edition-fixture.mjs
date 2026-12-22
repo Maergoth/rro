@@ -54,7 +54,7 @@ try{
   db.prepare("INSERT INTO shift_loot(shift_id,character_id,hour,role_id,offer_id,item_id,price_cents,discount_percent,details_json,state) VALUES(?,?,1,'cook',?,?,?,0,?,'open')")
     .run(shift.id,id,randomUUID(),second.id,second.priceCents,details);
   db.prepare("INSERT INTO action_progress(character_id,node,xp) VALUES(?,'cook/fundamentals',?)").run(id,preview?99:100);
-  if(!preview)specialize(db,reg,id,{node:"cook/fundamentals",perk:"cook-fundamental-1",level:1});
+  if(!preview)specialize(db,reg,id,{node:"cook/fundamentals",perk:"cook-fundamental-1~2",level:0});
   const {round,endsAt}=auctionWindow();
   db.prepare("INSERT INTO world_shop_days(day,item_id,price_cents,stock_limit) VALUES(?,?,?,2)")
     .run(round,first.id,first.priceCents*10);

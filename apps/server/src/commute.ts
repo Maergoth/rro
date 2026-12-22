@@ -1,5 +1,5 @@
 import {transaction} from "./database.js";
-import {areaAt,businessLots,carShop,chunkSize,dealerSites,depth,fishingPier,fishingSites,location,occupiedHomes,parcelLots,seed,streetAddress,width} from "./district-lots.js";
+import {areaAt,businessLots,carShop,chunkSize,dealerSites,depth,fishingPier,fishingSites,location,occupiedHomes,parcelLots,seed,streetAddress,streetOffers,width} from "./district-lots.js";
 import {accessibleHomes,leaveHome} from "./home-visits.js";
 import {nearbyFrontages} from "./home-snapshot.js";
 import {modelFacade} from "./exterior.js";
@@ -43,7 +43,7 @@ function createChunk(region:string,cx:number,cz:number){
 
 // The saved layer contains background shells only. Real occupants mask the
 // corresponding lot, so re-opening a district never duplicates a building.
-function scenery(db:Database,region:string,center:Position,occupied:Set<number>,night:boolean){
+function scenery(db:Database,region:string,center:Position,occupied:Set<number>,night:boolean,reserved?:ReadonlySet<number>){
   const cx=Math.floor(Math.min(center.x,width-1)/chunkSize),cz=Math.floor(Math.min(center.z,depth-1)/chunkSize);
   const read=db.prepare("SELECT buildings_json FROM street_chunks WHERE region_id=? AND x=? AND z=?");
   const write=db.prepare("INSERT INTO street_chunks(region_id,x,z,buildings_json) VALUES(?,?,?,?)");
@@ -53,12 +53,19 @@ function scenery(db:Database,region:string,center:Position,occupied:Set<number>,
       const saved=read.get(region,x,z);
       const lots:Building[]=saved?JSON.parse(String(saved.buildings_json)):createChunk(region,x,z);
       if(!saved)write.run(region,x,z,JSON.stringify(lots));
+      const stock=reserved?new Map<number,string>():undefined;
       const buildings=lots.filter(([lot])=>!occupied.has(lot)).map(([lot,style,stories])=>{
         const p=location(lot);
-        return {id:"lot-"+lot,kind:"scenery",name:"",...p,area:areaAt(p.x,p.z),style,stories,
+        // Houses on quieter streets and business frontages share the saved
+        // scenery seed. Shopping never changes what is actually on the lot.
+        const listingId=stories<=2 && style!==9
+          ?(stories===1?["studio","loft","cottage","ranch"]:["townhouse","estate","gallery","manor"])[style%4]!
+          :"";
+        stock?.set(lot,listingId);
+        return {id:"lot-"+lot,kind:"scenery",name:"",...p,area:areaAt(p.x,p.z),style,stories,...(listingId?{listingId}:{}),
           lit:night&&lot%5!==0,mine:false,accessible:false};
       });
-      chunks.push({x,z,buildings});
+      chunks.push({x,z,buildings,...(stock?{sales:streetOffers(region,x,z,reserved!,stock)}:{})});
     }
   }
   return chunks;
@@ -74,6 +81,11 @@ function parking(db:Database,id:string,sku:string,region:string){
   return {x:Number(row.x),z:Number(row.z),yaw:Number(row.yaw),kind:row.garage_id?"garage":"street",placeId:row.garage_id??""};
 }
 
+function garageSlot(site:Record<string,unknown>){
+  const p=location(Number(site.lot));
+  return {kind:"garage",placeId:String(site.site_id),x:p.x+(p.x%40===10?5:-5),z:p.z,yaw:p.facing===1?Math.PI:0};
+}
+
 function park(db:Database,id:string,region:string,sku:string,input:Request){
   if(!sku||input.vehicle!==sku)throw new ApiError(409,"Your selected vehicle changed.");
   const {kind}=input;
@@ -82,10 +94,10 @@ function park(db:Database,id:string,region:string,sku:string,input:Request){
   if(kind==="garage"){
     const home=db.prepare("SELECT site_id,lot FROM residential_sites WHERE character_id=? AND region_id=?").get(id,region);
     if(!home || home.site_id!==input.placeId)throw new ApiError(403,"Use your own garage.");
-    const p=location(Number(home.lot));
-    if(x!==p.x+(p.x%40===10?5:-5)||z!==p.z)throw new ApiError(400,"Move closer to your garage.");
-    garage=String(home.site_id);
-    yaw=p.facing===1?Math.PI:0;
+    const bay=garageSlot(home);
+    if(x!==bay.x||z!==bay.z)throw new ApiError(400,"Move closer to your garage.");
+    garage=bay.placeId;
+    yaw=bay.yaw;
   }else if(kind==="street"){
     const curb=(n:number)=>Math.abs(Math.abs(n-40*Math.round(n/40))-2.8)<.01;
     const segment=(n:number)=>n%40>=8&&n%40<=32;
@@ -102,6 +114,25 @@ function park(db:Database,id:string,region:string,sku:string,input:Request){
     ON CONFLICT(character_id,sku) DO UPDATE SET region_id=excluded.region_id,x=excluded.x,z=excluded.z,
     yaw=excluded.yaw,garage_id=excluded.garage_id`).run(id,sku,region,x,z,yaw,garage);
   return {ok:true};
+}
+
+// Called in the damage transaction. Never accept a destination from the
+// driver. A legacy character without a house can collect at Motor Row.
+export function towHome(db:Database,id:string,region:string,sku:string){
+  const home=db.prepare("SELECT site_id,region_id,lot FROM residential_sites WHERE character_id=?").get(id);
+  let slot:ReturnType<typeof garageSlot>;
+  if(home){
+    region=String(home.region_id);
+    slot=garageSlot(home);
+  }else{
+    const city=db.prepare("SELECT capacity FROM regions WHERE id=?").get(region)!;
+    const shop=carShop(dealerSites(db,region,Number(city.capacity))[0]!);
+    slot={kind:"street",placeId:"",x:shop.x+6,z:shop.z-10+2.8,yaw:-Math.PI/2};
+  }
+  park(db,id,region,sku,{...slot,vehicle:sku});
+  db.prepare("INSERT OR REPLACE INTO district_returns(character_id,kind,region_id,site_id) VALUES(?,'street',?,?)")
+    .run(id,region,slot.placeId);
+  return {regionId:region,parking:slot};
 }
 
 export function commute(db:Database,id:string,body:Request,now=Date.now()){
@@ -125,7 +156,8 @@ export function commute(db:Database,id:string,body:Request,now=Date.now()){
       for(const row of db.prepare("SELECT cell FROM district_sites WHERE region_id=?").all(region))
         occupied.add(lots[Number(row.cell)]!);
       occupiedHomes(db,region,occupied);
-      return {chunks:scenery(db,region,center,occupied,night),frontages:nearbyFrontages(db,region,id,now,center)};
+      const reserved=body.shopHomes===true?new Set([...occupied,...lots]):undefined;
+      return {chunks:scenery(db,region,center,occupied,night,reserved),frontages:nearbyFrontages(db,region,id,now,center)};
     }
     const canDine=!!db.prepare("SELECT 1 FROM employments WHERE character_id=? AND region_id=? AND status='active'").get(id,region);
     // Crew members choose a job at the entrance. This only grants a route to

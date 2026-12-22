@@ -5,6 +5,8 @@ var current_role_id:="manager"
 var bootstrap:={"character":{}}
 var realtime
 var current_shift_id:="test"
+var status:=""
+func show_status(message:String) -> void:status=message
 var attempted:=""
 var exits:=0
 func exit_restaurant_to_street() -> void:
@@ -775,10 +777,6 @@ func check_destinations(data:Dictionary) -> void:
 		hud.refresh(s)
 		var target:Dictionary=hud.events.filter(func(e):return e.get("objectId")==place.objectId).front()
 		use_place(target)
-		assert(is_instance_valid(hud.picker) and not started and not attempted)
-		assert(hud.actions.front().text=="Deliver food" and root.gui_get_focus_owner()==hud.actions.front())
-		assert(hud.actions.filter(func(button):return button.text=="Deliver food").size()==1)
-		key(KEY_E)
 		assert(not is_instance_valid(hud.picker))
 		if place==wrong:
 			assert(started=="" and attempted=="table.redirect" and attempted_body=={"taskId":"tray"})
@@ -789,9 +787,6 @@ func check_destinations(data:Dictionary) -> void:
 		ticket.context=context
 		hud.refresh(s)
 		use_place(hud.events.filter(func(e):return e.party==party.id).front())
-		if not context.get("drinkOnly"):
-			assert(is_instance_valid(hud.picker) and hud.actions.front().text=="Deliver food")
-			hud.actions.front().pressed.emit()
 		assert(not is_instance_valid(hud.picker) and started=="tray" and not attempted)
 		started=""
 	# A replacement follows the original party to both ends of joined tables.
@@ -800,8 +795,7 @@ func check_destinations(data:Dictionary) -> void:
 	ticket.stop={"tableIds":[correct.objectId,wrong.objectId],"x":correct.point.x*2.,"y":correct.point.z*2.,"reach":correct.reach}
 	hud.refresh(s)
 	use_place(hud.events.filter(func(e):return e.get("objectId")==wrong.objectId).front())
-	assert(hud.can_start(ticket) and hud.actions.front().text=="Deliver food")
-	key(KEY_E)
+	assert(hud.can_start(ticket) and not is_instance_valid(hud.picker))
 	assert(started=="tray" and not attempted)
 	started=""
 	ticket.claimedByCharacterId="coworker"
@@ -841,29 +835,41 @@ func check_free_pour(data:Dictionary) -> void:
 	s.tasks=[other,lime]
 	hud.refresh(s)
 	approach(bar)
-	assert(hud.open_drinks())
-	assert(not hud.actions.any(func(b):return b.text.begins_with("Load tray")))
-	assert(hud.actions.any(func(b):return b.text.contains("2 × Lime soda")))
+	assert(hud.open_drinks() and not is_instance_valid(hud.picker))
+	assert(status.contains("Drink ready"))
+	s.presences=[{"characterId":room.local_id,"traySize":"large","kind":"employee"}]
 	s.tasks.append(orange)
 	hud.refresh(s)
-	assert(hud.actions.front().text=="Load tray  ·  5 drinks")
-	assert(hud.actions.front().tooltip_text=="2 × Lime soda\n3 × Orange fizz")
-	assert(hud.actions[1].text=="Orange fizz")
-	assert(hud.actions.any(func(b):return b.text.contains("3 × Orange fizz")))
-	var stale:Button=hud.actions.front()
+	bar=hud.events.filter(func(e):return e.key=="service-station").front()
+	assert(bar.glasses.size()==2 and bar.glasses[0].title.contains("2 × Lime soda"))
+	assert(hud._drink_batch(bar.rounds,16,"orange")=={"ids":["orange","lime"],"count":5})
+	# The target is the actual glass or the little printed ticket below it.
+	var at:Vector3=bar.glasses[1].paper.get_center()
+	room.iso.lens.look_at(at)
+	var stale:=hud.pickups.aimed(bar,room.iso.lens)
+	assert(stale.pickup=="orange" and stale.title.contains("Orange fizz"))
 	s.tasks.pop_back()
 	hud.refresh(s)
-	stale.pressed.emit()
-	assert(not started and not attempted and not hud.actions.any(func(b):return b.text.begins_with("Load tray")))
+	hud._select(stale)
+	assert(not started and not attempted and not is_instance_valid(hud.picker))
 	s.tasks.append(orange)
 	hud.refresh(s)
-	hud.actions.front().pressed.emit()
-	assert(not is_instance_valid(hud.picker) and started=="lime" and drink_loads==["orange"] and not lime.has("drinkLoads"))
+	bar=hud.events.filter(func(e):return e.key=="service-station").front()
+	var current:=hud.pickups.aimed(bar,room.iso.lens)
+	hud.pickups.take(hud,current,true)
+	assert(not is_instance_valid(hud.picker) and started=="orange" and drink_loads==["lime"] and not orange.has("drinkLoads"))
 	started=""
-	assert(hud.open_drinks())
-	hud.actions.filter(func(b):return b.text.contains("3 × Orange fizz")).front().pressed.emit()
+	hud._select(current)
 	assert(started=="orange" and drink_loads.is_empty())
 	started=""
+	s.presences[0].traySize="small"
+	hud.pickups.take(hud,current,true)
+	assert(started=="orange" and drink_loads.is_empty())
+	started=""
+	s.presences[0].erase("traySize")
+	hud._select(current)
+	assert(not started and "kitchen pass" in status)
+	s.presences[0].traySize="large"
 	var large:=lime.duplicate(true)
 	large.id="large"
 	large.context.drinkTray=14
@@ -889,10 +895,31 @@ func check_free_pour(data:Dictionary) -> void:
 	s.layout.interactionPoints["B"]=[]
 	s.layout.interactionPoints["B:pickup"]=[{"x":room.motion.position.x,"y":room.motion.position.y}]
 	hud.events=[rail]
-	hud._select(rail)
-	assert(hud.actions.front().text=="Load tray  ·  2 drinks")
-	hud.actions.front().pressed.emit()
-	assert(started=="lime" and drink_loads==["hot"])
+	# Resolve both physical cups of one shared task without counting the
+	# task twice or routing a click to a different free coaster.
+	var well:Node3D=room.iso.bar_art.place(room.iso.room,rail.point)
+	room.iso.placed.B=well
+	room.iso.bar_art.stations.B=well.get_meta("rail")
+	cold.context.barGlasses=["A","A2"]
+	cold.context.drinkTray=2
+	var drinks:=[]
+	for n in 3:
+		drinks.append({"wellId":"B","id":["A","C","A2"][n],"slot":[2,4,7][n],"drinkId":"peach-tea",
+			"glass":"tall","color":"ab874a","label":"Vanilla latte" if n==1 else "Peach tea","tableLabel":"T6","seat":n+1})
+	room.iso.bar_art.sync(room.iso,{"bar":{"ready":drinks}})
+	hud.pickups.sync(hud)
+	assert(rail.glasses.size()==3 and rail.rounds.size()==2)
+	var before:Transform3D=room.iso.lens.global_transform
+	room.iso.lens.global_position=well.to_global(Vector3(.3,1.58,-1.2))
+	room.iso.lens.look_at(well.get_node("Pickup7").global_position+Vector3.UP*.07)
+	var selected:=hud.pickups.aimed(rail,room.iso.lens)
+	assert(selected.pickup==cold.id and selected.title.contains("Seat 3"))
+	hud.pickups.take(hud,selected,true)
+	room.iso.lens.global_transform=before
+	room.iso.placed.erase("B")
+	room.iso.bar_art.stations.erase("B")
+	well.free()
+	assert(not is_instance_valid(hud.picker) and started=="lime" and drink_loads==["hot"])
 	started=""
 	var job:={"id":"loose","label":"Drinks","phaseIndex":1,"challengeKind":"tray","partyId":null,
 		"claimedByCharacterId":room.local_id,"context":{"drinkOnly":true,"freePour":true,

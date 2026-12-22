@@ -14,6 +14,7 @@ import type { ActivityDefinition, FurnitureDefinition, GameContent, RoleDefiniti
 
 export interface SupplierItem {
   bay: "display" | "fleet" | "sign" | "clean" | "personal" | null;
+  metres: number;
   id: string; ground?:[number,number]; socket?:"bay"|"front"|"side"|"tabletop"; recipe: string; zone: string; motion: string; name: string; variants: Array<{key: string; tier:string; style:string; priceCents: number; stats: Record<string,number>}>;
 }
 

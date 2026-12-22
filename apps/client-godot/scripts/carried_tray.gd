@@ -2,6 +2,10 @@ extends "res://scripts/service_props.gd"
 ## Keep the serving meshes in metres. Only the worker’s pose is scaled.
 var racks:=preload("res://scripts/dish_racks.gd").new()
 var side_dishes:=preload("res://scripts/hot_hold.gd").new()
+const BIG:=.239
+const SMALL:=.169
+const SURFACE:=.014
+var stacks:={}
 
 func loads(data: Dictionary) -> Dictionary:
 	var result:={}
@@ -28,6 +32,12 @@ func loads(data: Dictionary) -> Dictionary:
 	for who in runs:
 		var loadout:=_drink_run(runs[who])
 		if loadout:result[who]=loadout
+	for p in data.get("presences",[]):
+		if not p.get("traySize"):continue
+		var who:String=p.characterId
+		if not result.has(who):
+			result[who]={"id":"empty/"+p.traySize,"meal":{},"ctx":{"emptyTray":true,"traySize":p.traySize}}
+		if p.get("trayAt"):result[who].trayAt=p.trayAt
 	if data.get("stockCarry"):
 		result[data.stockCarry.workerId]=stock_load(data.stockCarry)
 	for pan in data.get("kitchen",{}).get("sidePans",[]):
@@ -44,15 +54,22 @@ func _drink_run(tickets:Array) -> Dictionary:
 	var run:String=tickets[0].context.drinkRun
 	var drinks:=[]
 	var handed:=[]
+	var positions:=[]
+	var tickets_by_item:=[]
+	var indices:=[]
 	var ids:=[]
 	for ticket in tickets:
 		var ctx:Dictionary=ticket.context
 		if ctx.drinkRun!=run:continue
 		ids.append(ticket.id)
 		var given:Array=ctx.get("handedOut",[])
+		var saved:Array=ctx.get("trayPositions",[])
 		for i in ctx.drinks.size():
 			drinks.append(ctx.drinks[i])
 			handed.append(int(given[i]) if i<given.size() else 0)
+			positions.append(int(saved[i]) if i<saved.size() else 0)
+			tickets_by_item.append(ticket.id)
+			indices.append(i)
 	if not handed.has(0):return {}
 	# A partial handoff can free space for another round. Reuse empty
 	# places before the renderer's 16-glass limit can hide a new drink.
@@ -61,8 +78,13 @@ func _drink_run(tickets:Array) -> Dictionary:
 			if handed[i]:
 				handed.remove_at(i)
 				drinks.remove_at(i)
+				positions.remove_at(i)
+				tickets_by_item.remove_at(i)
+				indices.remove_at(i)
 	return {"id":"run/%s/%s"%[run,hash([ids,drinks])],"meal":{},
-		"ctx":{"drinkOnly":true,"drinks":drinks,"handedOut":handed}}
+		"ctx":{"drinkOnly":true,"drinks":drinks,"handedOut":handed,"trayPositions":positions,
+			"trayCup":tickets[0].context.get("trayCup",28 if drinks.size()>9 else 36),
+			"ticketIds":tickets_by_item,"ticketIndices":indices,"traySize":tickets[0].context.get("traySize","large")}}
 
 func stock_load(carry:Dictionary) -> Dictionary:
 	return {"id":"stock/%s/%s/%d"%[carry.kind,carry.item,carry.count],"stock":carry}
@@ -83,23 +105,160 @@ func _tote(kind:String) -> ArrayMesh:
 		_part("box",Vector3(0,.081,.108*side),Vector3(.19,.004,.005),trim)
 	return _textured(key,"resin")
 
-func _platter() -> ArrayMesh:
-	if meshes.has("tray"):return meshes.tray
+static func radius_for(size:String) -> float:
+	return SMALL if size=="small" else BIG
+
+func _platter(size:="large") -> ArrayMesh:
+	var key:="tray/"+size
+	if meshes.has(key):return meshes[key]
+	var r:=radius_for(size)
+	var band:="52c9b4" if size=="small" else "e6a959"
 	_start()
-	_part("bowl",Vector3(0,-.011,0),Vector3(.239,.012,.239),"233444")
-	_part("disk",Vector3.ZERO,Vector3(.239,.007,.239),"d49142")
-	_part("disk",Vector3.UP*.007,Vector3(.231,.004,.231),"304456")
-	_part("disk",Vector3.UP*.011,Vector3(.212,.002,.212),"415665")
-	return _textured("tray","rubber")
+	_part("tumbler",Vector3.DOWN*.008,Vector3(r,.01,r),"233444")
+	_part("disk",Vector3.ZERO,Vector3(r,.005,r),band)
+	_part("disk",Vector3.UP*.007,Vector3(r-.004,.004,r-.004),"243948")
+	_part("rim",Vector3.UP*.011,Vector3(r-.004,.091,r-.004),"687e88")
+	_part("disk",Vector3.UP*.011,Vector3(r*.91,.002,r*.91),"405664")
+	_part("disk",Vector3.UP*.013,Vector3(r*.085,.0004,r*.085),band)
+	_part("disk",Vector3.UP*.0135,Vector3(r*.065,.0003,r*.065),"304252")
+	for i in 8:
+		var axis:=Vector3.FORWARD.rotated(Vector3.UP,i*PI*.25)
+		_part("box",axis*r*.86+Vector3.UP*.013,Vector3(.009,.0005,.002),band,Vector3.UP*i*PI*.25)
+	return _textured(key,"rubber")
 
 # Drink meshes share the same recipe and level cache as the dining room.
 
-func _item(parent: Node3D,mesh: ArrayMesh,at: Vector3,factor: float) -> void:
+static func on_tray(point:Vector2,r:float) -> Vector3:
+	return Vector3(point.x-540.,0,point.y-252.)*(r*.91/176.)+Vector3.UP*SURFACE
+
+func _item(parent:Node3D,mesh:ArrayMesh,at:Vector3,factor:float,index:int,ctx:Dictionary,units:float) -> void:
 	var item:=MeshInstance3D.new()
 	item.mesh=mesh
 	parent.add_child(item)
+	item.set_meta("index",index)
+	if index<ctx.get("ticketIds",[]).size():
+		item.set_meta("task_id",ctx.ticketIds[index])
+		item.set_meta("ticket_index",int(ctx.ticketIndices[index]))
+	var locs:Array=ctx.get("trayPositions",[])
+	var size:String=ctx.get("traySize","large")
+	var r:=radius_for(size)
+	if not size:
+		at=Vector3.ZERO
+		factor=1.
+	elif index<locs.size() and locs[index]:
+		var packed:=int(locs[index])
+		at=on_tray(Vector2(packed%1024,packed>>10),r)
+		var extent:=mesh.get_aabb().size
+		factor=minf(1.,units*r*.91/176.*1.96/maxf(extent.x,extent.z))
+	elif size=="small":
+		at=Vector3(at.x*SMALL/BIG,at.y,at.z*SMALL/BIG)
+		factor*=SMALL/BIG
 	item.position=at
 	item.scale=Vector3.ONE*factor
+
+func make_load(parent:Node3D,row:Dictionary,ctx:Dictionary) -> MeshInstance3D:
+	var tray:=MeshInstance3D.new()
+	parent.add_child(tray)
+	_fill(tray,row,ctx)
+	return tray
+
+# A pair of nesting stacks on a raised stainless rack. Keep the pass, receipts
+# and fountain rail clear below, with space for a loaded tray on the top pair.
+func _rack(model:Node3D,fountain:bool) -> Dictionary:
+	var key:="glass-rack" if fountain else "pass-rack"
+	if not meshes.has(key):
+		_start()
+		var height:=.592 if fountain else .52
+		for side in [-1.,1.]:
+			for z in [-.18,.18]:
+				_part("box",Vector3(side*.45,-height*.5,z),Vector3(.011,height*.5,.011),"68828a")
+				_part("box",Vector3(side*.45,-height+.01,z),Vector3(.021,.011,.022),"283e49")
+			_part("box",Vector3(side*.45,-.057,.151),Vector3(.008,.06,.009),"bdc8c4",Vector3(-.63,0,0))
+		_part("box",Vector3.DOWN*.013,Vector3(.47,.013,.249),"819899")
+		_part("box",Vector3(0,-.019,.251),Vector3(.469,.02,.005),"183543")
+		_part("box",Vector3(0,-.003,.257),Vector3(.47,.003,.003),"d6e3dc")
+		for i in 2:
+			var x:=-.19 if i==0 else .256
+			var r:=BIG if i==0 else SMALL
+			var tint:="e6a959" if i==0 else "52c9b4"
+			_part("box",Vector3(x,-.035,.257),Vector3(r,.003,.002),tint)
+			_part("disk",Vector3(x,.002,0),Vector3(r,.003,r),"2e434d")
+		_textured(key,"steel")
+	var rack:=MeshInstance3D.new()
+	model.add_child(rack)
+	rack.mesh=meshes[key]
+	rack.name="TrayShelf"
+	rack.position=Vector3(0,1.61,-.221) if fountain else Vector3(0,1.22,0)
+	var bounds:={}
+	for size in ["large","small"]:
+		var radius:=radius_for(size)
+		var x:=-.19 if size=="large" else .256
+		var nest:=MultiMeshInstance3D.new()
+		var batch:=MultiMesh.new()
+		batch.transform_format=MultiMesh.TRANSFORM_3D
+		batch.mesh=_platter(size)
+		batch.instance_count=3
+		for i in batch.instance_count:
+			batch.set_instance_transform(i,Transform3D(Basis.IDENTITY,Vector3(x,.023+.027*i,0)))
+		nest.multimesh=batch
+		rack.add_child(nest)
+		bounds[size]=AABB(Vector3(x-radius,-.041,-radius),Vector3(radius*2.,.14,radius*2.))
+		var tag:=Label3D.new()
+		tag.text="LARGE    /    16" if size=="large" else "SMALL    /    4"
+		tag.pixel_size=.0007
+		tag.font_size=32
+		tag.outline_size=0
+		tag.position=Vector3(x,-.019,.259)
+		rack.add_child(tag)
+	return {"node":rack,"bounds":bounds,"key":0}
+
+func sync_stacks(view,data:Dictionary,trays:Dictionary) -> void:
+	var parked:={}
+	for person in trays:
+		var held:Dictionary=trays[person]
+		if held.get("trayAt"):parked[held.trayAt]={"person":person,"load":held}
+	var active:={}
+	for obj in data.get("layout",{}).get("objects",[]):
+		if obj.definitionId not in ["pass","expo-pass-heated","service-station"] or not view.placed.has(obj.id):continue
+		var model:Node3D=view.placed[obj.id]
+		if not stacks.has(obj.id) or not is_instance_valid(stacks[obj.id].node) or stacks[obj.id].node.get_parent()!=model:
+			stacks[obj.id]=_rack(model,obj.definitionId=="service-station")
+		active[obj.id]=true
+		var stack:Dictionary=stacks[obj.id]
+		var on_shelf:Dictionary=parked.get(obj.id,{})
+		var key:=hash(on_shelf)
+		if stack.key==key:continue
+		stack.key=key
+		if is_instance_valid(stack.get("loaded")):stack.loaded.free()
+		stack.owner=on_shelf.get("person","")
+		stack.size=""
+		if on_shelf:
+			var held:Dictionary=on_shelf.load
+			stack.loaded=make_load(stack.node,held.meal,held.ctx)
+			stack.size=held.ctx.traySize
+			stack.loaded.position=Vector3(-.19 if stack.size=="large" else .256,.106,0)
+	for id in stacks.keys():
+		if active.has(id):continue
+		if is_instance_valid(stacks[id].node):stacks[id].node.queue_free()
+		stacks.erase(id)
+
+func hit(id:String,lens:Camera3D) -> Dictionary:
+	if not stacks.has(id):return {}
+	var rack:Dictionary=stacks[id]
+	if not is_instance_valid(rack.node):return {}
+	var inverse:Transform3D=rack.node.global_transform.affine_inverse()
+	var ray:=inverse*lens.global_position
+	var dir:Vector3=inverse.basis*(-lens.global_basis.z)
+	var best:={}
+	for size in rack.bounds:
+		var bound:AABB=rack.bounds[size]
+		if size==rack.size:bound.size.y+=.17
+		var point=bound.intersects_ray(ray,dir)
+		if point==null:continue
+		var distance:=ray.distance_to(point)
+		if distance<best.get("distance",4.5):
+			best={"distance":distance,"size":size,"owner":rack.owner if size==rack.size else ""}
+	return best
 
 func clear(worker: Dictionary) -> void:
 	if worker.has("serving"):
@@ -108,9 +267,11 @@ func clear(worker: Dictionary) -> void:
 		worker.erase("serving_id")
 
 func sync(view,worker: Dictionary,loadout: Dictionary) -> void:
+	if loadout.get("trayAt"):loadout={}
 	var handed:Array=loadout.get("ctx",{}).get("handedOut",[])
 	var key:String=loadout.get("id","")
 	if handed:key+=str(handed)
+	if loadout.has("ctx"):key+=str(hash([loadout.ctx.get("traySize"),loadout.ctx.get("trayPositions"),loadout.ctx.get("trayCup")]))
 	if worker.get("serving_id","")==key:return
 	clear(worker)
 	var actor=worker.actor
@@ -149,9 +310,15 @@ func sync(view,worker: Dictionary,loadout: Dictionary) -> void:
 		tray.mesh=racks.sack() if loadout.get("trashBag") else racks.hand_rack(loadout.cleanLoad)
 		pose(view,worker)
 		return
-	tray.mesh=_platter()
-	var row:Dictionary=loadout.meal
-	var ctx:Dictionary=loadout.ctx
+	_fill(tray,loadout.meal,loadout.ctx)
+	pose(view,worker)
+
+func _fill(tray:MeshInstance3D,row:Dictionary,ctx:Dictionary) -> void:
+	var size:String=ctx.get("traySize","large")
+	if size:tray.mesh=_platter(size)
+	tray.set_meta("size",size)
+	if ctx.get("emptyTray"):return
+	var handed:Array=ctx.get("handedOut",[])
 	var meals:Array=ctx.get("meals",row.get("meals",[]))
 	var beverages:Array=ctx.get("drinks",[])
 	var plates:=0 if ctx.get("drinkOnly") else clampi(meals.size() if meals else int(row.get("quantity",1)),1,2)
@@ -166,7 +333,7 @@ func sync(view,worker: Dictionary,loadout: Dictionary) -> void:
 		var sides:Array=ctx.get("seatPlan",{}).get("sides",[])
 		if sides.size()>i:part.side=str(sides[i])
 		var x:float=(i-.5)*.218 if plates>1 else 0.
-		_item(tray,serving(part,i),Vector3(x,.014,.025 if glass else 0.),.68 if plates>1 else .88)
+		_item(tray,serving(part,i),Vector3(x,.014,.025 if glass else 0.),.68 if plates>1 else .88,i,ctx,70.)
 	if glass:
 		var count:=clampi(beverages.size() if beverages else int(ctx.get("npcGlasses",1)),1,16)
 		for i in count:
@@ -181,8 +348,7 @@ func sync(view,worker: Dictionary,loadout: Dictionary) -> void:
 				var x:=i%columns-(mini(columns,count-n*columns)-1)*.5
 				var z:=n-(ceili(float(count)/columns)-1)*.5
 				at+=Vector3(x,0,z)*spacing
-			_item(tray,cup,at,.91 if count<=4 else .76 if count<=9 else .59)
-	pose(view,worker)
+			_item(tray,cup,at,.91 if count<=4 else .76 if count<=9 else .59,plates+i,ctx,float(ctx.get("trayCup",28 if count>9 else 36)))
 
 func pose(view,worker: Dictionary) -> void:
 	var tray:Node3D=worker.serving
@@ -215,6 +381,9 @@ func pose(view,worker: Dictionary) -> void:
 		return
 	var center:=Vector3(0,.918,.374)+sway
 	tray.position=center/view.ACTOR_SCALE
+	var grip_width:=.215
+	if tray.has_meta("size"):
+		grip_width=radius_for(tray.get_meta("size"))*.9 if tray.get_meta("size") else .064
 	for direction in [-1.,1.]:
-		var point:=center+Vector3(direction*.215,-.016,-.035)
+		var point:=center+Vector3(direction*grip_width,-.016,-.035)
 		worker.actor.grip("_L" if direction>0 else "_R",point/view.ACTOR_SCALE,Vector3(-direction*.037,-.009,.068))

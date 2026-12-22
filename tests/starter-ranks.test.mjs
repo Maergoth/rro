@@ -46,7 +46,7 @@ test("character level counts learned ranks across trees, independent of banked p
   level(1);
   earn(db,id,"server-pour-setup",true);
   level(1);
-  specialize(db,reg,id,{node:drinks,perk:pour,level:1});
+  specialize(db,reg,id,{node:drinks,perk:pour+"~2",level:0});
   level(2);
   earn(db,id,"cook-knife-prep",false);
   level(2);
@@ -54,7 +54,7 @@ test("character level counts learned ranks across trees, independent of banked p
   level(2);
   assert.equal(skillWeb(db,reg,id).find(n=>n.key===drinks).points,99,"banked points survive");
   const skills=skillWeb(db,reg,id).find(n=>n.key===drinks).perks;
-  for(const p of skills.slice(0,4))for(let rank=p.level;rank<3;rank++)specialize(db,reg,id,{node:drinks,perk:p.id,level:rank});
+  for(const p of skills.slice(0,12))if(!p.level)specialize(db,reg,id,{node:drinks,perk:p.id,level:0});
   level(12);
   assert.equal(points(db,id),0);
   db.prepare("UPDATE characters SET xp=xp+1 WHERE id=?").run(id);
@@ -63,7 +63,7 @@ test("character level counts learned ranks across trees, independent of banked p
   const target=skillWeb(db,reg,id).find(n=>n.key==="server/sales");
   const choice={node:target.key,perk:target.perks[0].id,level:0,useGeneral:true};
   assert.equal(specialize(db,reg,id,choice).skillPoints,0);
-  assert.throws(()=>specialize(db,reg,id,choice),/rank/);
+  assert.throws(()=>specialize(db,reg,id,choice),/changed/);
   db.prepare("UPDATE action_progress SET xp=xp+100 WHERE character_id=?").run(id);
   assert.equal(points(db,id),0);
   startOver(db,reg,id,{confirm:"START OVER",generation:1});
@@ -78,7 +78,7 @@ test("a veteran above fifty migrates to learned levels and can resume without a 
   t.after(()=>{if(db.isOpen)db.close();rmSync(dir,{recursive:true,force:true});});
   const id=signup(db,reg,credentials).account.characterId;
   train(db,reg,id,draft(pour));
-  const skills=skillWeb(db,reg,id).flatMap(node=>node.perks).filter(p=>!p.level && p.maxRank===3);
+  const skills=skillWeb(db,reg,id).flatMap(node=>node.perks).filter(p=>!p.level && p.tier==="passive");
   const learn=db.prepare("INSERT INTO action_perks VALUES(?,?,3)");
   for(const p of skills.slice(0,20))learn.run(id,p.id);
   assert.equal(characterLevel(db,id),61);
@@ -102,7 +102,7 @@ test("a veteran above fifty migrates to learned levels and can resume without a 
   assert.equal(points(db,id),13);
 });
 
-test("a single worker can master every active and passive rank using ordinary tasks in all seven roles",t=>{
+test("a single worker can master every single-purchase node using ordinary tasks in all seven roles",t=>{
   const db=createDatabase(":memory:",reg);
   t.after(()=>db.close());
   const id=signup(db,reg,credentials).account.characterId;
@@ -112,12 +112,12 @@ test("a single worker can master every active and passive rank using ordinary ta
   for(const branch of web){
     assert.ok(branch.ids.length,branch.key);
     for(const p of branch.perks){
-      for(let rank=p.level;rank<p.maxRank;rank++){
-        for(let i=0;i<10;i++)assert.equal(earn(db,id,branch.ids[0],false).node,branch.key);
-        assert.equal(characterLevel(db,id),level);
-        const result=specialize(db,reg,id,{node:branch.key,perk:p.id,level:rank});
-        assert.equal(result.level,++level);
-      }
+      assert.equal(p.maxRank,1);
+      if(p.level)continue;
+      for(let i=0;i<10;i++)assert.equal(earn(db,id,branch.ids[0],false).node,branch.key);
+      assert.equal(characterLevel(db,id),level);
+      const result=specialize(db,reg,id,{node:branch.key,perk:p.id,level:0});
+      assert.equal(result.level,++level);
     }
     assert.throws(()=>specialize(db,reg,id,{node:branch.key,perk:branch.perks[0].id,level:3,useGeneral:true}),{status:409});
   }
@@ -136,7 +136,7 @@ test("one starter rank is free and the next two ranks accept points from any act
   const id = signup(db,reg,credentials).account.characterId;
   const node = () => skillWeb(db,reg,id).find(n => n.key === drinks);
   const traits = () => training(db,reg,id).roles.find(r => r.id === "server");
-  const spend = level => specialize(db,reg,id,{node:drinks,perk:pour,level});
+  const spend = step => specialize(db,reg,id,{node:drinks,perk:pour+"~"+(step+1),level:0});
   assert.equal(points(db,id),1);
   assert.equal(train(db,reg,id,draft(pour)).classLabel,"Server · Drinks");
   assert.equal(points(db,id),0);
@@ -149,14 +149,14 @@ test("one starter rank is free and the next two ranks accept points from any act
   spend(1);
   assert.equal(traits().spent,2);
   assert.equal(traits().pourMs,80);
-  assert.throws(() => spend(1), /rank/);
+  assert.throws(() => spend(1), /changed/);
   for(let i=0;i<20;i++) earn(db,id,"server-pour-setup",false);
   assert.equal(node().points,2);
   spend(2);
   assert.equal(ranks(db,id).get(pour),3);
   assert.equal(traits().spent,3);
   assert.equal(traits().pourMs,120);
-  assert.throws(() => spend(3), /rank/);
+  assert.throws(() => spend(3), {status:400});
   assert.equal(node().points,1);
   assert.equal(skillWeb(db,reg,id).find(n => n.key==="server/sales").points,1);
   startOver(db,reg,id,{confirm:"START OVER",generation:1});
@@ -257,7 +257,7 @@ test("two-point saves preserve stacked starter ranks and previous stat choices",
   assert.equal(training(db,reg,id).roles.find(r=>r.id==="server").spent,2);
   assert.equal(db.prepare("SELECT SUM(value-5) AS total FROM character_attributes WHERE character_id=?").get(id).total,2);
   for(let i=0;i<10;i++) earn(db,id,"server-pour-setup",false);
-  specialize(db,reg,id,{node:drinks,perk:pour,level:2});
+  specialize(db,reg,id,{node:drinks,perk:pour+"~3",level:0});
   assert.equal(ranks(db,id).get(pour),3);
 });
 
@@ -281,7 +281,9 @@ test("the retired unlock route cannot bypass either budget, and bootstrap return
   assert.equal(character.level,1);
   for(let i=0;i<5;i++)earn(db,account.characterId,"server-pour-setup",true);
   assert.equal((await (await request("bootstrap")).json()).character.level,1);
-  assert.equal((await request("character/specialize",{node:drinks,perk:pour,level:1})).status,200);
+  assert.equal((await request("character/specialize",{node:drinks,perk:pour,level:1})).status,409);
+  assert.equal((await request("character/specialize",{node:drinks,perk:pour+"~3",level:0})).status,409);
+  assert.equal((await request("character/specialize",{node:drinks,perk:pour+"~2",level:0})).status,200);
   assert.equal((await (await request("bootstrap")).json()).character.level,2);
   assert.equal((await (await request("characters")).json()).characters[0].level,2);
   assert.deepEqual(character.unlockedSkills.map(s=>[s.skillId,s.ranks]),[[pour,1]]);
@@ -290,7 +292,8 @@ test("the retired unlock route cannot bypass either budget, and bootstrap return
   // Two simultaneous purchases compete for one point from mixed bar work.
   for(const job of ["pour","blend","pickup","blend","pour"])earn(db,account.characterId,"bartender-"+job,true);
   const buy=(node,perk)=>request("character/specialize",{node,perk,level:0});
-  const replies=await Promise.all([buy("manager/fundamentals","web-manager-fundamentals-tiny"),buy("chef/leadership","web-chef-leadership-ornate")]);
+  assert.equal((await buy("chef/leadership","web-chef-leadership-ornate")).status,409);
+  const replies=await Promise.all([buy("manager/fundamentals","manager-fundamental-1"),buy("chef/leadership","chef-leadership-1")]);
   assert.deepEqual(replies.map(r=>r.status).sort(),[200,409]);
   const learned=await replies.find(r=>r.ok).json();
   assert.equal(learned.level,3);

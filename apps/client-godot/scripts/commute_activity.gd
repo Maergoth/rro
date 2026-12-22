@@ -32,6 +32,8 @@ var outfit:Import
 var next_look:Dictionary
 var next_walker:Actor
 var next_parts:PackedStringArray
+var window_scale:=Vector3.ONE
+var window_mode:=false
 
 func setup(owner_street,hour_local:float) -> void:
 	street=owner_street
@@ -116,7 +118,7 @@ func make_car() -> Dictionary:
 	car.braking=false
 	tint_new_meshes()
 	root.hide()
-	street.stage.add_child(root)
+	street.district.add_child(root)
 	return car
 
 static func roll(car:Dictionary,decelerating:bool,nearby:bool,dt:float) -> void:
@@ -151,7 +153,7 @@ func stage_body(actor:Actor,parts:PackedStringArray) -> bool:
 func wardrobe_ready() -> bool:
 	# Both roles require the same base skeleton. Let the driver's import
 	# finish first instead of decoding and installing it twice on arrival.
-	if street.driver:return false
+	if street.driver and not window_mode:return false
 	var started:=Time.get_ticks_usec()
 	if not outfit:
 		next_look=Appearance.visitor(street.region+"/pedestrian/"+str(walkers.size()),walkers.size())
@@ -162,7 +164,7 @@ func wardrobe_ready() -> bool:
 		if not next_walker:
 			next_walker=Actor.new()
 			next_walker.hide()
-			street.stage.add_child(next_walker)
+			street.district.add_child(next_walker)
 		done=stage_body(next_walker,next_parts)
 	Hitches.street_event(street,&"walker_part",started)
 	return done
@@ -181,6 +183,8 @@ func make_walker() -> Node3D:
 func add_one(group:Array[Dictionary],pedestrian:bool) -> void:
 	var started:=Time.get_ticks_usec()
 	var person:Dictionary={"node":make_walker()} if pedestrian else make_car()
+	person.normal_scale=person.node.scale
+	person.node.scale=person.normal_scale*window_scale
 	person.merge({"point":Vector2.ZERO,"dir":Vector2.RIGHT,"speed":0.,
 		"cruise":rng.randf_range(1.1,1.64) if pedestrian else rng.randf_range(7.4,10.6),
 		"phase":rng.randf()*TAU,"tick":0.,"fresh":true})
@@ -195,8 +199,10 @@ func spawn(person:Dictionary,group:Array[Dictionary],pedestrian:bool) -> void:
 		var right:=Vector2(-dir.y,dir.x)
 		var line:float=roundf(center.dot(right)/ROAD)*ROAD+lane+rng.randi_range(-1,1)*ROAD
 		var distance:=rng.randf_range(12.,58.) if person.fresh else rng.randf_range(64.,74.)
+		if window_mode and not person.fresh:distance=rng.randf_range(39.,53.)
 		var p:Vector2=right*line+dir*(center.dot(dir)-distance)
 		if not Rect2(Vector2.ZERO,street.extent).grow(-.1).has_point(p):continue
+		if window_mode and not _in_frontage(p):continue
 		if p.distance_squared_to(center)>RADIUS*RADIUS:continue
 		if not pedestrian and street.car and not street.driving:
 			var parked:=Vector2(street.car.position.x,street.car.position.z)
@@ -338,7 +344,7 @@ func speed_at(person:Dictionary,group:Array[Dictionary],pedestrian:bool) -> floa
 	var front:=.37 if pedestrian else float(person.length)*.5
 	var side:=.37 if pedestrian else float(person.width)*.5
 	var clearance:=.36 if not street.driving else float(street.car_width)*.5
-	if player.dot(dir)>0. and absf(player.cross(dir))<side+clearance:
+	if not window_mode and player.dot(dir)>0. and absf(player.cross(dir))<side+clearance:
 		var spacing:=front+(float(street.car_length)*.5+1.06 if street.driving else .36 if pedestrian else 1.45)
 		target=minf(target,maxf(0.,player.dot(dir)-spacing)*2.)
 	if not pedestrian and street.car and not street.driving and not street.in_garage:
@@ -379,6 +385,7 @@ func move_group(group:Array[Dictionary],pedestrian:bool,limit:int,dt:float) -> v
 		var body:Node3D=person.node
 		var dist:float=street.position_2d.distance_squared_to(person.point)
 		if person.has("map_revision") and person.map_revision!=street.roads.revision:body.hide()
+		if window_mode and not _in_frontage(person.point):body.hide()
 		if body.visible and (dist>RADIUS*RADIUS or not Rect2(Vector2.ZERO,street.extent).has_point(person.point) or (index>=limit and dist>3200.)):
 			body.hide()
 		if not body.visible:
@@ -393,6 +400,7 @@ func move_group(group:Array[Dictionary],pedestrian:bool,limit:int,dt:float) -> v
 			person.point+=person.dir*person.speed*dt
 			if not pedestrian:pass_curb(person,dt)
 		body.position=Vector3(person.point.x,.008 if pedestrian else .027,person.point.y)
+		if window_mode and not _in_frontage(person.point):body.hide()
 		if pedestrian:
 			person.tick+=dt
 			var cadence:=1./60. if dist<225. else 1./24. if dist<900. else 1./12.
@@ -407,11 +415,28 @@ func _process(dt:float) -> void:
 	if not street.is_visible_in_tree() or street.frozen:
 		background_time=0.
 		return
+	advance(dt)
+
+func _in_frontage(p:Vector2) -> bool:
+	var key:=Vector2i((p/ROAD).floor())
+	return (key-street.last_block).length_squared()<=2 and street.batches.has(key)
+
+func fit_window(ratio:float,inside:bool) -> void:
+	# Compensate for a wide house's parcel transform without scaling a
+	# pedestrian's height. Restore exact original scales on the way out.
+	window_mode=inside
+	window_scale=Vector3(ratio,1.,ratio)
+	for person in cars+walkers:
+		person.node.scale=person.get("normal_scale",Vector3.ONE)*window_scale
+		if inside and not _in_frontage(person.point):person.node.hide()
+
+func advance(dt:float,window:=false) -> float:
+	window_mode=window
 	# Keep the occupied street alive behind other windows. Batch local
 	# traffic at 20 Hz when idle, keeping the automatic driver's normal
 	# collision cadence and carrying any fraction over on focus return.
 	background_time+=dt
-	if not street.focused and not street.automatic and background_time<.05:return
+	if (window or (not street.focused and not street.automatic)) and background_time<.05:return 0.
 	dt=background_time
 	background_time=0.
 	hour=fposmod(hour+dt/3600.,24.)
@@ -440,3 +465,4 @@ func _process(dt:float) -> void:
 		move_group(walkers,true,counts.y,step)
 		Hitches.street_event(street,&"pedestrian_update",started)
 		remaining-=step
+	return minf(dt,.48)

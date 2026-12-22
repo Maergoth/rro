@@ -1,7 +1,7 @@
 extends RefCounted
 ## Committed home elevations, shared by the garden editor and the streamed lot.
 ## In these coordinates +Z faces the garden.
-## The garage occupies its own strip of the lot. Never instantiate a room here.
+## The garage occupies its own strip of the lot. The block owns both the shell and the room.
 const Contents=preload("res://scripts/window_furniture.gd")
 const Finishes=preload("res://scripts/finish_catalog.gd")
 const Switches=preload("res://scripts/home_switches.gd")
@@ -41,6 +41,17 @@ var cover:Color
 var clear_glass:bool
 var aperture_count:=0
 var glass:SurfaceTool
+var lining:Dictionary={}
+
+# Both the outside camera and the walkable room use this exact parcel frame.
+static func to_street(place:Dictionary,span:Vector2i,level:int,doors:float,garden:Dictionary) -> Transform3D:
+	var side:=float(place.facing)
+	var fit:=parcel_scale(span.x,span.y,garden.get("objects",[])) if place.has("residential") or place.has("snapshot") else 1.
+	var front:=FRONT if place.has("residential") or place.has("snapshot") else 2.67 if garden else 3.38
+	var anchor:=Vector3(place.x+doors,FLOOR+STOREY*level,place.z+front*side)
+	var local:=Vector3(floorf(span.x*.5)*.5+.25,0.,span.y*.5)
+	var axes:=Basis.from_scale(Vector3(side*fit,1.,side*fit))
+	return Transform3D(axes,anchor-axes*local)
 
 static func frontage_direction(place:Dictionary) -> float:
 	# World +X is street-right when the entrance faces +Z.
@@ -96,7 +107,12 @@ func build(artist,plan:Dictionary,paint:Color,roof:String,tiles:Color) -> void:
 			if clear_glass:
 				var steps:=Rect2i()
 				if level.get("steps"):steps=Rect2i(level.steps[0],level.steps[1],2,2)
-				inside(level,steps,i>0)
+				if i==0:
+					var exterior:Dictionary=kit.rows
+					kit.rows=lining
+					inside(level,steps,false)
+					kit.rows=exterior
+				else:inside(level,steps,true)
 				if (level.pieces or steps.has_area()) and (i==0 or level.windows.any(func(edge):return not edge.is_empty())):
 					if not contents:
 						contents=Contents.new()
@@ -115,10 +131,22 @@ func build(artist,plan:Dictionary,paint:Color,roof:String,tiles:Color) -> void:
 				# so normalize before matching wall tile numbers.
 				var entrances:=PackedInt32Array(doors[side]) if i==0 and doors else PackedInt32Array()
 				if i==0 and side==2:entrances.append(floori(plan.width*.5))
-				elevation(span,PackedInt32Array(level.windows[side]),reverse,side,entrances,level.get("lining",[]))
+				elevation(span,PackedInt32Array(level.windows[side]),reverse,side,entrances,level.get("lining",[]),i==0)
 		kit.pivot=frame.translated_local(Vector3.UP*(height-3.54-.01))*Transform3D(Basis.from_scale(Vector3(1.,1.,depth/6.)),Vector3.BACK*depth)
 		kit.roofline(true,width,roof,cover,trim)
 		kit.set_meta("apertures",aperture_count)
+		# Keep the roof, upstairs, street-facing trim and porch in the block.
+		# Only the cheap ground-floor representation yields to the walkable one.
+		if lining:
+			var shell:=Node3D.new()
+			shell.name="Shell"
+			kit.add_child(shell)
+			kit.bake(shell)
+			var proxy:=Node3D.new()
+			proxy.name="GroundProxy"
+			kit.add_child(proxy)
+			kit.rows=lining
+			kit.bake(proxy)
 		if glass:
 			kit.add_child(glazing(glass))
 	# Seeing out and looking back from the pavement use the very same porch.
@@ -225,11 +253,11 @@ static func margin(tile:int,step:int,count:int,doors:PackedInt32Array) -> float:
 	var space:=.2 if doors.has(beyond) else .3
 	return space if entry_tile else -space
 
-func elevation(span:float,windows:PackedInt32Array,reverse:bool,side:int,doors:PackedInt32Array,lining:Array) -> void:
+func elevation(span:float,windows:PackedInt32Array,reverse:bool,side:int,doors:PackedInt32Array,finishes:Array,ground:bool) -> void:
 	var count:=roundi(span*2.)
 	var step:=-1 if reverse else 1
 	var paint:={}
-	for run in lining:
+	for run in finishes:
 		if int(run[0])!=side:continue
 		for i in int(run[2]):paint[int(run[1])+i]=run[3]
 	var start:=0
@@ -265,11 +293,14 @@ func elevation(span:float,windows:PackedInt32Array,reverse:bool,side:int,doors:P
 						part(x,.382+i*.212,.047,w,.016,.012,wall.darkened(.16))
 						part(x,.395+i*.212,.048,w,.01,.013,wall.lightened(.07))
 			if clear_glass:
+				var outside:Dictionary=kit.rows
+				if ground:kit.rows=lining
 				var h:float=SILL if pane else STOREY
 				part(x,h*.5,-.046,w,h,.008,interior_color(finish))
 				if finish=="painted-plaster":
 					part(x,.396,-.054,w,.791,.017,Color("38615e",.7))
 					part(x,.845,-.058,w,.081,.025,Color("714a35",.7))
+				kit.rows=outside
 		start=end
 	part(span*.5,STOREY-.126,.05,span,.251,.015,wall)
 	part(span*.5,STOREY-.018,.052,span,.092,.076,trim)

@@ -1,8 +1,9 @@
 """Build the driveable atlas offline from the same OpenFreeMap snapshot as districts.py.
 
 Use the districts.py generator environment and tile cache. Coordinates are in
-old 40 m address intervals. Only the frontage endpoints have to stay on that
-lattice. Roads between them are chosen by street direction and coverage.
+old 40 m address intervals. Plan whole streets between geographic barriers.
+Project surveyed corridors onto the deed grid and keep road bridges aligned
+with river crossings. No in-game or per-player road generation.
 """
 import base64
 import concurrent.futures
@@ -55,7 +56,8 @@ def tiles(name):
                 for line in coords if kind == "MultiLineString" else [coords]:
                     if len(line) >= 2:
                         names = label, props.get("name", label), props.get("ref", "")
-                        yield (names if key == "transportation_name" else "road"), RANK[tag], convert(line)
+                        road = "bridge" if props.get("brunnel") == "bridge" else "road"
+                        yield (names if key == "transportation_name" else road), RANK[tag], convert(line)
 
 
 def fill(field, rings, value=1):
@@ -79,144 +81,175 @@ def fill(field, rings, value=1):
             field[j, x:stop] = value
 
 
-def scores(samples):
-    # Integrate directional support along each potential road, rather than
-    # selecting a single winning heading for a whole block of unrelated streets.
-    x, y, u, v, w = np.asarray(samples).T
-    score = np.zeros((2, H+1, W+1, 4))
-    for k, (a, b) in enumerate([(1, 0), (0, 1), (1, 1), (1, -1)]):
-        i = np.floor(x + (a == 0)*.5).astype(int)
-        j = np.floor(y + (b == 0)*.5).astype(int)
-        dist = abs((x-i)*b-(y-j-int(b < 0))*a)/math.hypot(a, b)
-        align = np.maximum(0, (abs(a*u+b*v)/math.hypot(a, b)-.64)/.36)
-        mass = align * np.maximum(0, 1-dist*1.7) * w
-        np.add.at(score[0, :, :, k], (j, i), mass)
-        np.add.at(score[1, :, :, k], (j, i), mass * (w >= 2))
-    return score
+def runs(mask):
+    """All maximal runs, with an exclusive end. Both axes use this convention."""
+    change = np.diff(np.pad(mask.astype(np.int8), ((0, 0), (1, 1))), axis=1)
+    rows, starts = np.where(change == 1)
+    _, stops = np.where(change == -1)
+    return zip(rows.tolist(), starts.tolist(), stops.tolist())
 
 
-def street_graph(samples, water, parks):
-    mass, main = scores(samples)
-    stride = W+1
-    # A weighted spanning forest favours continuous stretches of surveyed
-    # street. Most junctions are tees. Close loops along the busiest streets.
-    edges = []
-    graph = [set() for _ in range(stride*(H+1))]
-    parent = list(range(len(graph)))
-    arterial = set()
+def survey(samples, water, green, vertical):
+    """Lay each axis out as rows. Measure support in blocks, not vertex counts."""
+    x, y, dx, dy, rank, length, bridge = samples.T
+    if vertical:
+        x, y, dx, dy = y, x, dy, dx
+        water, green = water.T, green.T
+    h, w = water.shape[0]//S, water.shape[1]//S
+    fields = np.zeros((3, h+1, w))
+    # A source bridge must actually cross water. Ignore flyovers, ramps
+    # over other streets and traffic on the road parallel to the bank.
+    river = water[(y*S).astype(int), (x*S).astype(int)]
+    span = bridge * river * length * (abs(dx) >= abs(dy))
+    along = np.floor(x).astype(int)
+    for shift in (-1, 0, 1):
+        row = np.rint(y).astype(int) + shift
+        inside = (row >= 0) & (row <= h)
+        index = row[inside], along[inside]
+        weight = length * dx**2 * np.maximum(0, 1-abs(y-row))
+        np.add.at(fields[0], index, weight[inside])
+        np.add.at(fields[1], index, (weight * np.maximum(0, rank-1))[inside])
+        np.add.at(fields[2], index, (span * np.maximum(0, 1-abs(y-row)*.72))[inside])
+    street, highway, crossing = fields
 
-    def root(n):
-        while parent[n] != n:
-            parent[n] = parent[parent[n]]
-            n = parent[n]
-        return n
-
-    def add(a, b, major):
-        graph[a].add(b)
-        graph[b].add(a)
-        if major:
-            arterial.add((min(a, b), max(a, b)))
-
-    def remove(a, b):
-        graph[a].remove(b)
-        graph[b].remove(a)
-        arterial.discard((min(a, b), max(a, b)))
-
-    def covered(field, x, y):
-        return field[min(H*S-1, int(y*S)), min(W*S-1, int(x*S))]
-
-    for y in range(H+1):
-        for x in range(W+1):
-            for k, (dx, dy) in enumerate(((1, 0), (0, 1))):
-                if x+dx > W or y+dy > H:
-                    continue
-                a = x+y*stride
-                b = a+dx+dy*stride
-                support = mass[y, x, k]
-                major = main[y, x, k] > 5.5
-                wet = sum(int(covered(water, x+dx*t, y+dy*t)) for t in (.12, .36, .64, .88))
-                forest = covered(parks, x+dx*.5, y+dy*.5)
-                score = support - wet * (1 if major else 7) - (2 if forest else 0)
-                # Proximity to continuation on either side resolves close ties.
-                score += sum(min(4, mass[y+s*dy, x+s*dx, k])*.3 for s in (-1, 1)
-                             if 0 <= x+s*dx <= W and 0 <= y+s*dy <= H)
-                edges.append((-score, a, b, major, support))
-
-    for cost, a, b, major, support in sorted(edges):
-        if root(a) != root(b):
-            parent[root(b)] = root(a)
-        elif not (major or support >= 5) or cost > -3:
+    # Both sidewalks share a street. Leave the middle of a park intact.
+    def coverage(layer):
+        return layer.reshape(h, S, w, S).mean((1, 3))
+    dry = (coverage(water) < .26) & (coverage(green & ~water) < .45)
+    frontage = np.pad(dry, ((1, 0), (0, 0))) | np.pad(dry, ((0, 1), (0, 0)))
+    banks = np.arange(h+1)[:, None]*S + [-1, 0]
+    wet = water.take(banks, mode="clip", axis=0).reshape(h+1, 2, w, S).mean((1, 3))
+    # A snapped centreline can miss an oblique crossing by part of a block.
+    # Rank complete bank-to-bank spans and merge parallel carriageways.
+    channel = wet > .12
+    bridges = np.zeros_like(channel)
+    candidates = []
+    for row, a, b in runs(channel):
+        if not a or b == w:
             continue
-        add(a, b, major)
+        support = crossing[row, max(0, a-1):b+1].sum()
+        if support >= .24*wet[row, a:b].sum():
+            candidates.append((-support/(b-a), row, a, b))
+    for _, row, a, b in sorted(candidates):
+        if not bridges[max(0, row-1):row+2, a:b].any():
+            bridges[row, a:b] = True
+    possible = ((frontage | (highway > 1.2)) & ~channel) | bridges
+    return possible, street, highway, bridges
 
-    # Remove isolated driveways into the sea and insignificant dead ends.
-    # Existing addresses add back only the frontage they really use.
-    stack = [n for n, links in enumerate(graph) if len(links) == 1]
-    while stack:
-        n = stack.pop()
-        if len(graph[n]) != 1:
-            continue
-        other = next(iter(graph[n]))
-        remove(n, other)
-        if len(graph[other]) == 1:
-            stack.append(other)
 
-    # Follow angled boulevards where a quiet elbow can be rounded off.
-    # Never lay an extra road over a junction, cross two shortcuts, or
-    # create a fork below 90 degrees. Every cut replaces *two* old arms.
-    bends = []
-    for y in range(H):
-        for x in range(W):
-            for k in (2, 3):
-                if mass[y, x, k] > 1.55:
-                    bends.append((-mass[y, x, k], x, y, k))
-    for _, x, y, k in sorted(bends):
-        i = x+y*stride
-        a, b, c, d = i, i+stride+1, i+1, i+stride
-        if k == 3:
-            a, b, c, d = c, d, a, b
-        if len(graph[a]) > 3 or len(graph[b]) > 3:
+def streets(possible, street, highway, bridges, vertical):
+    # Doors face east-west streets. Select north-south cross streets as
+    # continuous corridors, with room for longer blocks on quieter roads.
+    # Prefer lines that already carry surveyed traffic over a long run.
+    ranked = []
+    for row, a, b in runs(possible):
+        if b-a < 2:
             continue
-        for corner, opposite in [(c, d), (d, c)]:
-            if graph[corner] != {a, b} or opposite in graph[a] or opposite in graph[b]:
+        score = np.minimum(1.5, street[row, a:b]).sum() + np.minimum(3, highway[row, a:b]).sum()
+        span = int(bridges[row, a:b].any() or row in (0, len(possible)-1))
+        ranked.append((-span, -score, row, a, b))
+    roads = np.zeros_like(possible)
+    for bridge, _, row, a, b in sorted(ranked):
+        if vertical and not bridge:
+            gap = 2 if street[row, a:b].mean() >= 1.55 else 3
+            near = roads[max(0, row-gap+1):row+gap, a:b].any(axis=0)
+            if near.mean() > .4:
                 continue
-            # A run of matching angled segments is a single boulevard.
-            # Reject only acute forks, including at a previous bend.
-            def acute(end, next_node):
-                dx, dy = next_node % stride - end % stride, next_node//stride-end//stride
-                return any(dx*(n % stride-end % stride) + dy*(n//stride-end//stride) > 0
-                           for n in graph[end] if n != corner)
-            if acute(a, b) or acute(b, a):
-                continue
-            remove(a, corner)
-            remove(corner, b)
-            add(a, b, main[y, x, k] > 4)
+        roads[row, a:b] = True
+    return roads
+
+
+def label_corridors(roads, highway, bridges):
+    """One road class from end to end, never a stripe on a single link."""
+    main = np.zeros_like(roads)
+    corridors = []
+    for row, a, b in runs(roads):
+        if b-a < 7:
+            continue
+        score = np.minimum(4, highway[row, a:b]).sum() + bridges[row, a:b].sum()*4
+        if score >= .25*(b-a):
+            corridors.append((-score, row, a, b))
+    for _, row, a, b in sorted(corridors):
+        near = main[max(0, row-4):row+5, a:b].any(axis=0)
+        if near.mean() < .3:
+            main[row, a:b] = True
+    return main
+
+
+def mainland(codes):
+    # Offshore islands with no way to drive ashore do not get residential
+    # streets. Keep the connected mainland and every bridged neighbourhood.
+    roads = codes.ravel()
+    neighbors = defaultdict(list)
+    for a in np.flatnonzero(roads):
+        for arm, step in enumerate((1, W+1, W+2, W)):
+            if roads[a] & (1 << arm):
+                neighbors[a].append(a+step)
+                neighbors[a+step].append(a)
+    connected = set()
+    remaining = set(neighbors)
+    while remaining:
+        explore = [remaining.pop()]
+        seen = set()
+        while explore:
+            i = explore.pop()
+            seen.add(i)
+            for j in neighbors[i]:
+                if j in remaining:
+                    remaining.remove(j)
+                    explore.append(j)
+        if len(seen) > len(connected):
+            connected = seen
+    assert len(connected) >= .98*len(neighbors), "A neighbourhood has lost its bridge"
+    for i in neighbors.keys()-connected:
+        roads[i] = 0
+
+
+def street_graph(samples, water, parks, name):
+    samples = np.asarray(samples)
+    east = survey(samples, water, parks, False)
+    south = survey(samples, water, parks, True)
+    horizontal = streets(*east, False)
+    vertical = streets(*south, True)
+    # A short cross street along a waterfront can join the ends of two
+    # longer streets. Only follow the bank as far as the next intersection.
+    ends = np.diff(np.pad(horizontal.astype(int), ((0, 0), (1, 1))), axis=1).T != 0
+    for col, a, b in runs(south[0]):
+        banks = np.flatnonzero(ends[col, a:b+1])+a
+        for left, right in zip(banks, banks[1:]):
+            if right-left <= 3:
+                vertical[col, left:right] = True
+    # Trim streets back to their final crossing. Do not leave orphaned
+    # driveways when the next cross street falls in a park or in water.
+    while True:
+        degree = np.zeros((H+1, W+1), np.int8)
+        degree[:, :-1] += horizontal
+        degree[:, 1:] += horizontal
+        degree[:-1] += vertical.T
+        degree[1:] += vertical.T
+        if not np.any(degree == 1):
             break
-
-    # Bridge one-block gaps within a named main road. Paint uninterrupted
-    # survey corridors and avoid gold stripes on single isolated stubs.
-    corridors = set()
-    for a, links in enumerate(graph):
-        for b in links:
-            if a >= b:
-                continue
-            d = b-a
-            previous, following = (a-d, a) in arterial, (b, b+d) in arterial
-            if (previous and following) or ((previous or following) and (a, b) in arterial):
-                corridors.add((a, b))
-    codes = bytearray(len(graph))
-    for i, links in enumerate(graph):
-        if not links:
-            continue
-        assert 1 < len(links) <= 4
-        for j in links:
-            if i < j:
-                flag = {1: 1, stride: 2, stride+1: 4, stride-1: 8}[j-i]
-                codes[i] |= flag
-                if (i, j) in corridors:
-                    codes[i] |= flag << 4
-    return codes
-
+        horizontal &= (degree[:, 1:] > 1) & (degree[:, :-1] > 1)
+        vertical &= (degree[1:] > 1).T & (degree[:-1] > 1).T
+    codes = np.zeros_like(degree, dtype=np.uint8)
+    codes[:, :-1] = horizontal
+    codes[:-1] |= vertical.T.astype(np.uint8) << 1
+    codes[:, :-1] |= label_corridors(horizontal, east[2], east[3]).astype(np.uint8) << 4
+    codes[:-1] |= label_corridors(vertical, south[2], south[3]).T.astype(np.uint8) << 5
+    if name == "ca-british-columbia":
+        # The Lions Gate crossing and its parkway have no frontages to
+        # connect. Keep one straight, railed deck across the channel and
+        # follow the two diagonal approaches through Stanley Park.
+        codes[1, 29:38] |= 17
+        codes[1:7, 29] |= 34
+        for i in range(3):
+            codes[7+i, 29-i] |= 136
+        codes[10:12, 26] |= 34
+        for i in range(4):
+            codes[12+i, 26+i] |= 68
+        codes[16:20, 30] |= 34
+    mainland(codes)
+    return codes.tobytes()
 
 def compressed(raw):
     return base64.b64encode(zlib.compress(raw, 9)).decode("ascii")
@@ -274,7 +307,7 @@ def district(name):
             length = math.hypot(dx, dy)
             if not length or min(x, u) >= W or min(y, v) >= H or max(x, u) < 0 or max(y, v) < 0:
                 continue
-            if tag != "road":
+            if tag not in ("road", "bridge"):
                 segments.append((tag, rank, x, y, dx, dy, length))
                 if labels.get(tag, (0,))[0] < length and 1 < x < W-1 and 1 < y < H-1:
                     labels[tag] = (length, rank, (x+u)*.5, (y+v)*.5, math.atan2(dy, dx))
@@ -284,8 +317,8 @@ def district(name):
                 a = x+dx*(n+.5)/steps
                 b = y+dy*(n+.5)/steps
                 if 0 <= a < W and 0 <= b < H:
-                    samples.append((a, b, dx/length, dy/length, rank))
-    roads = street_graph(samples, water, green)
+                    samples.append((a, b, dx/length, dy/length, rank, length/steps, tag == "bridge"))
+    roads = street_graph(samples, water, green, name)
     edges = name_edges(roads, segments)
     # Preserve source names and highway references, even in parts of the
     # map too crowded to draw every label at low zoom.

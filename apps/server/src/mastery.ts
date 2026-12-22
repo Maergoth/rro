@@ -29,8 +29,8 @@ export function roleTrees(role:RoleDefinition){
   return [{id:"fundamentals",label:"Fundamentals",statId:role.fundamentalStatId},...role.branches];
 }
 const drinks=[
-  {id:"drink-forgiveness",label:"Drink Forgiveness",effect:"Skip the drink ticket. The table gets its drinks with the mains, with no delay penalty. One use per rank per shift."},
-  {id:"floater",label:"Floater",effect:"Finish the table’s drink round and their visit for $4 extra per guest. One use per rank per shift."}
+  {id:"drink-forgiveness",label:"Drink Forgiveness",effect:"Skip the drink ticket. The table gets its drinks with the mains, with no delay penalty."},
+  {id:"floater",label:"Floater",effect:"Finish the table’s drink round and their visit for $4 extra per guest."}
 ];
 const skillRanks=prepareOnce("SELECT skill_id,ranks FROM skill_unlocks WHERE character_id=?");
 const actionRanks=prepareOnce("SELECT perk,ranks FROM action_perks WHERE character_id=?");
@@ -78,28 +78,67 @@ const barTasks:Record<string,string>={
   frozen:"Finish a frozen drink or milkshake",
   stock:"Restock the bar from its reserve"
 };
-export function skillWeb(db:Database,reg:ContentRegistry,id:string){
-  const learned=ranks(db,id);
-  const log=new Map(classTotals(db).all(id).map(r=>[String(r.role),balance(Number(r.xp),Number(r.spent))]));
+// One independently purchased node per effect. The three steps use the
+// original counter so starter choices, saved games and live abilities keep
+// their existing IDs. Only this catalogue maps client IDs to stored rows.
+type NodeSpec={
+  source:string;step:number;
+  item:{id:string;label:string;effect:string;tier:string;requires:string;active:boolean};
+};
+const trees=new WeakMap<ContentRegistry,ReturnType<typeof buildTrees>>();
+function buildTrees(reg:ContentRegistry){
   return reg.content.roles.flatMap(role=>roleTrees(role).map(branch=>{
     const key=role.id+"/"+branch.id,label=primaryLabel(role.id,branch.id,branch.label);
-    const {xp,rank,points}=log.get(role.id)??balance(0,0);
     const ids=role.activityIds.filter(a=>actionNode.get(a)===key);
-    const actions=role.id==="bartender"?[barTasks[branch.id]!]:ids.map(a=>reg.activityById.get(a)?.label);
-    const skills=role.skills.filter(s=>s.branch===branch.id).map(s=>{
-      const rank=learned.get(s.id)??0;
-      const text=s.rankDescriptions?.[Math.min(rank,MAX_SKILL_RANK-1)] ?? s.description;
-      const hint=s.id==="cook-stations-4"?" Also improves pan sensing, up to rank 3.":"";
-      const prefix=s.rankDescriptions ? (rank===MAX_SKILL_RANK?"At max rank. ":"Rank "+(rank+1)+" · ") : "Per rank · ";
-      const current=rank>0 && rank<MAX_SKILL_RANK && s.rankDescriptions?.[rank-1];
-      return {id:s.id,label:s.label,effect:prefix+text+hint,...(current?{currentEffect:current+hint}:{})};
-    });
-    skills.unshift(...(abilities[key]??[]));
-    const perks=[...skills,...(webTalents[key]??[])].map(s=>({
-      ...s,active:(abilities[key]??[]).some(p=>p.id===s.id),level:learned.get(s.id)??0,
-      maxRank:skillRankLimit(s.id),requires:"",available:true
-    }));
-    return {key,role:role.id,label,statId:branch.statId,actions,ids,xp,rank,points,perks};
+    const actions=role.id==="bartender"?[barTasks[branch.id]!]:ids.map(a=>reg.activityById.get(a)!.label);
+    const perks:NodeSpec[]=[];
+    function add(source:string,step:number,label:string,effect:string,tier:string,requires:string){
+      const id=step===1?source:source+"~"+step;
+      perks.push({source,step,item:{id,label,effect,tier,requires,active:tier==="active"}});
+      return id;
+    }
+    const skills=role.skills.filter(s=>s.branch===branch.id);
+    const root=skills[0]!.id;
+    for(const s of skills){
+      // The middle step opens the next technique and an optional mastery.
+      const hint=s.id==="cook-stations-4"?" Also improves pan sensing up to its limit.":"";
+      const effect=(i:number)=>(s.rankDescriptions?.[i]??((i?"Additional bonus. ":"")+s.description))+hint;
+      add(s.id,1,s.label,effect(0),"passive",s.requires?s.requires+"~2":"");
+      const practice=add(s.id,2,s.label+" · Practice",effect(1),"practice",s.id);
+      add(s.id,3,s.label+" · Mastery",effect(2),"mastery",practice);
+    }
+    for(const p of abilities[key]??[]){
+      add(p.id,1,p.label,p.effect+" One use per shift.","active",root);
+      const extra=add(p.id,2,p.label+" · Extra use","Use "+p.label+" twice per shift.","use",p.id);
+      add(p.id,3,p.label+" · Reserve use","Use "+p.label+" three times per shift.","use",extra);
+    }
+    let previous=root;
+    for(const p of webTalents[key]??[])previous=add(p.id,1,p.label,p.effect,p.tier,previous);
+    return {key,role:role.id,label,statId:branch.statId,actions,ids,perks};
+  }));
+}
+function paths(reg:ContentRegistry){
+  if(!trees.has(reg))trees.set(reg,buildTrees(reg));
+  return trees.get(reg)!;
+}
+function balances(db:Database,id:string){
+  return new Map(classTotals(db).all(id).map(r=>[String(r.role),balance(Number(r.xp),Number(r.spent))]));
+}
+function branchState(branch:NodeSpec[],learned:Map<string,number>){
+  // A grandfathered purchase keeps its effects. It cannot open a shortcut
+  // to a new node while a required step toward the center is still missing.
+  const connected=new Set([""]);
+  return branch.map(({source,step,item})=>{
+    const level=(learned.get(source)??0)>=step?1:0;
+    const reachable=connected.has(item.requires);
+    if(level&&reachable)connected.add(item.id);
+    return {...item,level,maxRank:1,available:!level&&reachable};
+  });
+}
+export function skillWeb(db:Database,reg:ContentRegistry,id:string){
+  const learned=ranks(db,id),log=balances(db,id);
+  return paths(reg).map(({perks,...branch})=>({
+    ...branch,...(log.get(branch.role)??balance(0,0)),perks:branchState(perks,learned)
   }));
 }
 
@@ -116,23 +155,27 @@ export function earn(db:Database,id:string,activity:string,guest:boolean){
 }
 export function specialize(db:Database,reg:ContentRegistry,id:string,body:Record<string,unknown>){
   return transaction(db,()=>{
-    const web=skillWeb(db,reg,id);
-    const node=web.find(n=>n.key===body.node);
-    const perk=node?.perks.find(p=>p.id===body.perk);
-    if(!node||!perk)throw new ApiError(400,"Choose a specialization linked to that action.");
-    if(perk.level>=perk.maxRank||body.level!==perk.level)
-      throw new ApiError(409,"Check the current skill rank before specializing.");
+    const tree=paths(reg),node=tree.find(n=>n.key===body.node);
+    const index=node?.perks.findIndex(p=>p.item.id===body.perk)??-1;
+    if(!node||index<0)throw new ApiError(400,"Choose a specialization linked to that action.");
+    const perk=node.perks[index]!,learned=ranks(db,id);
+    if(body.level!==0||(learned.get(perk.source)??0)>=perk.step)
+      throw new ApiError(409,"That skill changed. Check your tree before learning it.");
+    if(!branchState(node.perks,learned)[index]!.available)
+      throw new ApiError(409,"Learn the connected skills leading here first.");
     // Each group mirrors its class balance. Debit a single class just once,
     // preferring the skill's own class before drawing from another one.
-    const source=node.points>0?node:web.find(n=>n.points>0);
+    const log=balances(db,id);
+    const funded=(n:typeof node)=>(log.get(n.role)?.points??0)>0;
+    const source=funded(node)?node:tree.find(funded);
     const paid=body.useGeneral===true
       ? db.prepare(`UPDATE characters SET skill_points=skill_points-1
           WHERE id=? AND skill_points>0 AND EXISTS(SELECT 1 FROM starting_builds WHERE character_id=?)`).run(id,id).changes
       : source && db.prepare(`UPDATE action_progress SET spent=spent+1 WHERE character_id=? AND node=(
         SELECT node FROM action_progress WHERE character_id=? AND node GLOB ?
         ORDER BY xp-spent*? DESC,node LIMIT 1)`).run(id,id,source.role+"/*",SKILL_POINT_XP).changes;
-    if(!paid)throw new ApiError(409,"No skill points left. Earn 100 XP in any class to gain a point.");
-    db.prepare(`INSERT INTO action_perks VALUES(?,?,1) ON CONFLICT(character_id,perk) DO UPDATE SET ranks=ranks+1`).run(id,perk.id);
+    if(!paid)throw new ApiError(409,"No skill points left.");
+    db.prepare(`INSERT INTO action_perks VALUES(?,?,1) ON CONFLICT(character_id,perk) DO UPDATE SET ranks=ranks+1`).run(id,perk.source);
     return {web:skillWeb(db,reg,id),level:characterLevel(db,id),skillPoints:Number(db.prepare("SELECT skill_points FROM characters WHERE id=?").get(id)!.skill_points)};
   });
 }

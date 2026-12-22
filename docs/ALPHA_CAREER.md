@@ -15,9 +15,9 @@ The Godot check reads the HUD text, takes a movement step from each actual floor
 
 ## CHAR-03 · One skill web
 
-A Server starts with one rank and completes 17 guest drink tickets for 340 class XP. A separate 1,460 personal XP yields one more point. The worker invests two class points in Drink Forgiveness and a third in the Bartender passive Steady hands. The updated character gains 1 Dexterity and 15 Mental Health. Finally, the worker buys the Chef passive Zen with the personal point and closes the panel before the server replies. The saved character ends at level 5 with no banked points.
+A Server starts with Steady Pour and earns 940 job XP from 47 guest drink tickets. The worker spends two points on Drink Forgiveness and its extra use, then learns the four skills from Measured Pour to Steady hands in Bartender. This grants 1 Dexterity and 15 Mental Health. The last three job points open the path to Zen in Chef. The worker spends the point from 1,460 personal XP on Zen and closes the panel before the server replies. The saved character ends at level 11 with no banked points.
 
-Run `node tools/three/duty-character.mjs` after compiling the server and setting `GODOT`. The [headless client check](../tools/three/check-duty-character.gd) verifies all 278 skills lie on a connected map, the mouse and keyboard can navigate it, and a double click spends only one point. [Server tests](../tests/starter-ranks.test.mjs) cover reaching level 694 and reopening saved characters.
+Run `node tools/three/duty-character.mjs` after compiling the server and setting `GODOT`. The [headless client check](../tools/three/check-duty-character.gd) checks all 694 skills, the endpoints and spacing of the 666 prerequisite lines, mouse and keyboard navigation and a double click that spends only one point. [Server tests](../tests/starter-ranks.test.mjs) cover reaching level 694 and reopening saved characters.
 
 ## CHAR-04 · Correcting a drink handoff
 

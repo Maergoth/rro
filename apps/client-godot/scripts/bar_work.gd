@@ -48,7 +48,6 @@ var amounts:Array[Label]=[]
 var redo:Button
 var keep:Button
 var taps:Array[Button]=[]
-var bottles:Array[Button]=[]
 var bar:Dictionary
 var supply:Dictionary={}
 var active:Dictionary
@@ -74,6 +73,7 @@ var _clear_after:=0
 var _start_next:=false
 var _clock:=0
 var _measure:=0.
+var _last_sample:=-16
 var _goal:=0.
 var _chosen:=-1
 var _keyboard:Button
@@ -112,7 +112,7 @@ func setup_training(host,drink:Dictionary) -> void:
 	_setup_controls()
 	left.hide()
 	leave.text="All stations"
-	assessment=UI.text(stage,Rect2(22,65,298,96),"Practice   ·   85 to pass",18,PAPER,750,MIDDLE)
+	assessment=UI.text(stage,Rect2(22,65,298,198),"Practice   ·   85 to pass\n\nHold left to drag a bottle.\nAim inside the rim and hold right to pour. Release right, then steady the bottle in its ring before releasing left.",17,PAPER,730,MIDDLE)
 	assessment.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	assessment.add_theme_stylebox_override("normal",UI.box(INK,SEA,16))
 	active={"id":drink.id,"label":drink.label}
@@ -191,18 +191,10 @@ func _build() -> void:
 	tools.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	for i in 4:
 		var b:=_button(tools,Rect2(),"",func():pass)
-		b.button_down.connect(_select_tool.bind(i))
+		b.button_down.connect(_down.bind(i))
 		b.button_up.connect(func():
 			if blending:_up(i))
 		taps.append(b)
-		# The buttons above the counter are also attached to the physical bottles.
-		var hit:=Button.new()
-		hit.flat=true
-		hit.focus_mode=Control.FOCUS_NONE
-		hit.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
-		hit.button_down.connect(_select_tool.bind(i))
-		UI.place(stage,hit,Rect2(0,0,62,136))
-		bottles.append(hit)
 	notice=UI.text(stage,Rect2(462,73,676,46),"",18,PAPER,750,MIDDLE)
 	notice.add_theme_stylebox_override("normal",UI.box(INK,SEA,20))
 	notice.hide()
@@ -291,10 +283,10 @@ func _list() -> void:
 			mine=active.get("id")==item.id
 			var claimed:bool=item.get("claimedByCharacterId")!=null and item.get("claimedByCharacterId")!=""
 			var blocked:=full_rail and not at_counter(item)
-			row.disabled=pending!="" or selection!="" or not active.is_empty() or occupied or claimed or _start_next or blocked
+			row.disabled=pending!="" or selection!="" or not active.is_empty() or occupied or claimed or _start_next
 			row_details[i].text="%s   ·   Seat %d"%[item.tableLabel,int(item.seat)]
 			var missing:=_shortage(item.recipe)
-			var reason:="Pickup rail full" if blocked else _stock_hint(missing) if missing and not claimed else ""
+			var reason:=_stock_hint(missing) if missing and not claimed else "Hand carry only" if blocked else ""
 			row_servers[i].text=reason if reason else str(item.get("server",""))
 			row_servers[i].add_theme_color_override("font_color",GOLD if reason else MUTED)
 			row.tooltip_text="Another employee is working here." if occupied else reason
@@ -343,7 +335,12 @@ func _ack(id:String,result:Dictionary) -> void:
 	pending=""
 	if operation=="keep":
 		get_tree().call_group("rro_audio","play_effect","glass_load")
-		_message("Served at the bar" if result.get("handoff") else "Drink and ticket on the pass")
+		if result.get("carrying"):
+			operation=""
+			_reset()
+			close()
+			return
+		_message("Served at the bar" if result.get("handoff") else "Drink and ticket on pad %d"%gestures.slot)
 		_start_next=true
 		_reset()
 	elif operation=="restock":
@@ -426,6 +423,7 @@ func _slots() -> int:
 	return n
 
 func _recipe() -> void:
+	camera.prepare(recipe)
 	recipe_name.text=active.label
 	recipe_name.tooltip_text=active.label
 	var notes:=BarTickets.note(recipe,false)
@@ -459,7 +457,7 @@ func _reset() -> void:
 	camera.clear()
 
 func _redo() -> void:
-	if not _available() or not active:return
+	if not _available() or not active or gestures.held>=0:return
 	_fresh()
 	get_tree().call_group("rro_audio","play_effect","splash")
 
@@ -471,6 +469,9 @@ func _fresh() -> void:
 	pours.clear()
 	order=recipe.ingredients.duplicate()
 	order.sort_custom(func(a,b):return a.label.naturalnocasecmp_to(b.label)<0)
+	for i in recipe.ingredients.size():
+		var part:Dictionary=recipe.ingredients[i]
+		parts[i].text="%d   %s"%[order.find(part)+1,part.label]
 	blended=0
 	garnish=""
 	_controls()
@@ -478,7 +479,7 @@ func _fresh() -> void:
 
 func _phase() -> String:
 	if not active:return ""
-	if pours.size()<recipe.ingredients.size():return "pour"
+	if gestures.held>=0 or pours.size()<recipe.ingredients.size():return "pour"
 	if recipe.blendMs and not blended:return "blend"
 	if recipe.garnish and garnish.is_empty():return "garnish"
 	return "done"
@@ -500,37 +501,35 @@ func _controls() -> void:
 				reserved="Redo   ·   "+part.label+" reserved"
 				break
 			if supply.has(part.id) and supply[part.id].available<ml:missing=supply[part.id]
-	var n:int=order.size() if pouring else 1 if phase=="blend" else 4 if phase=="garnish" else 0
+	# Only blending and garnish use the lower controls. Ingredients are
+	# selected by dragging the physical bottle, including in practice.
+	var n:int=1 if phase=="blend" else 4 if phase=="garnish" else 0
+	tools.visible=n>0
 	for i in 4:
 		taps[i].visible=i<n
-		bottles[i].visible=pouring and i<n and camera.settled
 		if i>=n:continue
 		taps[i].size=Vector2(204,61)
 		taps[i].position=Vector2((932.-n*216.)*.5+216*i,12)
-		taps[i].text=order[i].label if pouring else "Hold to blend" if phase=="blend" else GARNISH[i]
-		var used:=pouring and pours.any(func(p):return p.id==order[i].id)
-		taps[i].disabled=not enabled or used or not missing.is_empty()
-		bottles[i].disabled=taps[i].disabled
-		bottles[i].tooltip_text=taps[i].text if pouring else ""
-		taps[i].tooltip_text="Left click to pick up. Aim, then hold right click to pour." if pouring else ""
-		var tint:=_ink(order[i]) if pouring else MINT if phase=="blend" else _garnish_ink(GARNISH[i])
+		taps[i].text="Hold to blend" if phase=="blend" else GARNISH[i]
+		taps[i].disabled=not enabled or not missing.is_empty()
+		var tint:=MINT if phase=="blend" else _garnish_ink(GARNISH[i])
 		UI.skin(taps[i],INK,tint,SEA,14)
 	if not active:return
 	var taken:int=pours.size()+int(blended>0)+int(not garnish.is_empty())
 	for i in parts.size():
 		parts[i].add_theme_color_override("font_color",SEA if i<taken else INK)
 		amounts[i].add_theme_color_override("font_color",SEA if i<taken else INK)
-	hint.text="Poured / target (ml)" if failed_measure else "Left click to pick up a bottle" if pouring else "Blend over ice" if phase=="blend" else "Add garnish" if phase=="garnish" else "Check your mix" if training else "Drag glass to guest or pass" if at_counter(active) else "Pickup rail full" if _slots()<=0 else "Drag glass and ticket to pass"
-	if gestures.held>=0:hint.text="Hold right click to pour" if gestures.aimed else "Aim inside the ring"
+	hint.text="Poured / target (ml)" if failed_measure else "Left-drag a bottle to the rim" if pouring else "Blend over ice" if phase=="blend" else "Add garnish" if phase=="garnish" else "Check your mix" if training else "Guest, pad or screen edge" if at_counter(active) else "Drag glass to screen edge" if _slots()<=0 else "Glass + ticket on one pad"
+	if gestures.held>=0:hint.text=gestures.bottle_hint()
 	if failed_measure:
 		for i in pours.size():
 			if pours[i].id!=recipe.ingredients[i].id:hint.text="Recipe / actual pour order"
 	elif reserved:hint.text=reserved
 	elif missing:hint.text="Stock   ·   "+_stock_hint(missing)
-	keep.disabled=not enabled or phase!="done" or (_slots()<=0 and not at_counter(active)) or failed_measure or not missing.is_empty() or not reserved.is_empty()
+	keep.disabled=not enabled or phase!="done" or failed_measure or not missing.is_empty() or not reserved.is_empty()
 	if keep.disabled and gestures.dragging:gestures.reset()
 	gestures.layout()
-	redo.disabled=not enabled or (pours.is_empty() and pressed<0)
+	redo.disabled=not enabled or gestures.held>=0 or (pours.is_empty() and pressed<0)
 	if _keyboard and not _keyboard.is_visible_in_tree():_keyboard=null
 
 func _garnish_ink(name_in:String) -> Color:
@@ -545,13 +544,14 @@ func _ink(part:Dictionary) -> Color:
 	if "ice" in label or "vodka" in label or "water" in label:return Color("c4f4ff")
 	return Color(str(recipe.color)).lightened(.17)
 
-func _select_tool(i:int) -> void:
-	if not _available() or pressed>=0 or not camera.settled or not taps[i].visible or taps[i].disabled:return
-	if _phase()=="pour":gestures.pick(i)
-	else:_down(i)
+func can_pick(i:int) -> bool:
+	if not _available() or not camera.settled or camera.framing() or pressed>=0:return false
+	if _phase()!="pour" or i<0 or i>=order.size() or _shortage(recipe):return false
+	return not pours.any(func(p):return p.id==order[i].id)
 
 func _down(i:int) -> void:
-	if not _available() or pressed>=0 or not camera.settled or not taps[i].visible or taps[i].disabled:return
+	if not _available() or pressed>=0 or not camera.settled:return
+	if _phase()!="pour" and (not taps[i].visible or taps[i].disabled):return
 	match _phase():
 		"garnish":
 			garnish=GARNISH[i]
@@ -564,20 +564,30 @@ func _down(i:int) -> void:
 			_goal=float(recipe.blendMs)*.001
 			_motor()
 		"pour":
-			if gestures.held!=i or not gestures.aimed:return
+			if not can_pick(i) or gestures.held!=i or not gestures.aimed:return
 			_goal=float(recipe.ingredients[pours.size()].ml)
 			get_tree().call_group("rro_audio","play_effect","pour")
 		_:return
 	pressed=i
 	started=Time.get_ticks_msec()
+	_last_sample=0
 	gauge.show()
 	_paint()
 
 func _up(i:int) -> void:
 	if pressed<0 or i!=pressed:return
 	var ms:=clampi(Time.get_ticks_msec()-started,1,LIMIT)
-	if blending:blended=ms
-	else:pours.append({"id":order[i].id,"ms":ms})
+	if not blending:
+		pours.append({"id":order[i].id,"ms":ms})
+		_end_measure()
+		gestures.start_return()
+		_controls()
+		_paint()
+		return
+	blended=ms
+	finish_step()
+
+func finish_step() -> void:
 	_stop()
 	_controls()
 	_paint()
@@ -585,13 +595,23 @@ func _up(i:int) -> void:
 
 func _stop() -> void:
 	gestures.reset()
+	_end_measure()
+
+func _end_measure() -> void:
 	if pressed>=0:get_tree().call_group("rro_audio","end_pour")
 	if rotor.playing:rotor.stop()
 	pressed=-1
 	blending=false
 	elapsed=0
 	gauge.hide()
-	_last_render=[]
+
+func _interrupt() -> void:
+	if gestures.held>=0:
+		_end_measure()
+		gestures.start_return(true)
+	else:_stop()
+	_controls()
+	_paint()
 
 func _keep() -> void:
 	if keep.disabled or failed_measure or not _available() or _phase()!="done" or _shortage(recipe):return
@@ -606,7 +626,11 @@ func _keep() -> void:
 	if gestures.destination=="guest":
 		if not at_counter(active):return
 		mix.seat=int(active.seat)
-	elif gestures.destination!="pass" or _slots()<=0:return
+	elif gestures.destination=="pass":
+		if not gestures.slot or gestures.blocked.has(gestures.slot) or gestures.staged!=(gestures.CUP|gestures.TICKET):return
+		mix.slot=gestures.slot
+		mix.ticketSlot=gestures.slot
+	elif gestures.destination!="carry":return
 	mix.destination=gestures.destination
 	mix.ticketId=active.id
 	_send("keep",mix)
@@ -638,7 +662,6 @@ func _paint() -> void:
 	var drink:Dictionary={"drinkId":recipe.get("id",active.get("drinkId",active.id)),"color":recipe.color,"glass":recipe.glass,"garnish":garnish,"blendMs":recipe.blendMs}
 	var mixed:=clampf(float(elapsed if blending else blended)/maxf(1.,recipe.blendMs),0.,1.)
 	camera.paint(drink,sum/maxf(1.,target),source,tint,mixed,blending,blended>0)
-	if gestures.held>=0 and pressed<0:gestures.move(gestures.cursor)
 
 func _draw_measure() -> void:
 	# The measuring line gives a quantity, never a verdict or an error band.
@@ -682,7 +705,11 @@ func _motor() -> void:
 
 func _process(delta:float) -> void:
 	if finished:return
+	var moving:=camera.framing()
 	camera.update(delta)
+	if moving and camera.active:
+		gestures.rack.clear()
+		gestures.layout()
 	if not camera.active:
 		close()
 		return
@@ -693,23 +720,27 @@ func _process(delta:float) -> void:
 	if not active or not camera.settled:return
 	var signature:=[camera._rig.get_instance_id(),size]
 	if signature!=_last_render:
+		if _last_render and (gestures.carrying or gestures.dragging):_interrupt()
 		_last_render=signature
+		gestures.rack.clear()
 		_controls()
-		var inverse:=stage.get_global_transform_with_canvas().affine_inverse()
-		for i in bottles.size():bottles[i].position=inverse*camera.bottle_at(i)-bottles[i].size*.5
 		_paint()
-	if not _available() and (pressed>=0 or gestures.held>=0 or gestures.dragging):
-		_stop()
-		_paint()
+	if not _available() and (pressed>=0 or gestures.carrying or gestures.dragging):
+		_interrupt()
 		return
+	if gestures.carrying:gestures.lower()
 	if pressed<0:return
 	elapsed=clampi(Time.get_ticks_msec()-started,0,LIMIT)
 	if blending:
 		var mixer=get_tree().get_first_node_in_group("rro_audio")
 		rotor.volume_db=mixer.level("effects",.62*mixer.duck) if mixer else -35.
 		rotor.pitch_scale=.58+.44*smoothstep(0.,210.,elapsed)+.066*sin(elapsed*.008)
+	# The release time remains exact. Only rebuilding the liquid and gauge
+	# is rate-limited, independently of pointer movement and frame rate.
 	if elapsed>=LIMIT:_up(pressed)
-	else:_paint()
+	elif elapsed-_last_sample>=16:
+		_last_sample=elapsed
+		_paint()
 
 func _input(event:InputEvent) -> void:
 	if finished or not is_visible_in_tree() or not _available():return
@@ -718,6 +749,7 @@ func _input(event:InputEvent) -> void:
 func _unhandled_key_input(event:InputEvent) -> void:
 	if not event is InputEventKey or event.echo or not _available():return
 	if event.keycode!=KEY_E:return
+	if gestures.held>=0:return
 	if event.pressed:
 		_keyboard=get_viewport().gui_get_focus_owner() as Button
 		if not _keyboard or not is_ancestor_of(_keyboard) or not _keyboard.visible or _keyboard.disabled:
@@ -729,16 +761,14 @@ func _unhandled_key_input(event:InputEvent) -> void:
 					break
 		if not _keyboard:return
 		_keyboard.grab_focus()
-		if _keyboard in taps:_select_tool(taps.find(_keyboard))
+		if _keyboard in taps:_down(taps.find(_keyboard))
 		else:_keyboard.pressed.emit()
 	elif blending:_up(pressed)
 	get_viewport().set_input_as_handled()
 
 func _notification(what:int) -> void:
-	if what==NOTIFICATION_APPLICATION_FOCUS_OUT and (pressed>=0 or gestures.held>=0 or gestures.dragging):
-		_stop()
-		_controls()
-		_paint()
+	if what==NOTIFICATION_APPLICATION_FOCUS_OUT and (pressed>=0 or gestures.carrying or gestures.dragging):
+		_interrupt()
 
 func close() -> void:
 	if finished:return

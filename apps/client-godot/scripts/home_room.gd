@@ -89,6 +89,23 @@ func setup(data:Draft,staging:=false) -> void:
 	refresh()
 	if parents:occupants([],"")
 
+var saved_shades:Dictionary={}
+
+func stow(actions) -> void:
+	parents.clear()
+	occupants([],"")
+	saved_shades=actions.shades
+	actions.shades={}
+	seated_eye=Vector3.ZERO
+	clear_ghost()
+	for model in furnishings.get_children():
+		var use:=model.get_node_or_null("InUse")
+		if use and not use.has_node("Bulb"):use.free()
+	process_mode=PROCESS_MODE_DISABLED
+	hide()
+	viewport_3d.render_target_update_mode=SubViewport.UPDATE_DISABLED
+	viewport_3d.size=Vector2i(2,2)
+
 func return_to_door() -> void:
 	motion.position=Vector2(draft.entry)+Vector2(.5,.5)
 	motion.snap()
@@ -429,9 +446,10 @@ func _pool(light:Light3D) -> Vector3:
 		return source+axis*clampf((source.y-.45)/maxf(.01,-axis.y),0.,light.spot_range*.83)
 	return source
 
-func _update_shadows(force:=false) -> void:
-	var eye:Vector3=lens.global_position
-	var gaze:Vector3=-lens.global_basis.z
+func _update_shadows(force:=false,observer:Camera3D=null) -> void:
+	var camera:Camera3D=observer if observer else lens
+	var eye:Vector3=camera.global_position
+	var gaze:Vector3=-camera.global_basis.z
 	var target:Vector3=eye+gaze
 	if not force and (not shadow_slots or shadow_focus.distance_squared_to(target)<.04):return
 	shadow_focus=target

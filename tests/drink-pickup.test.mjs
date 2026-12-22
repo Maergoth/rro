@@ -43,9 +43,19 @@ test("Only the sole carrier can serve the prepared glass. Releasing it returns t
   assert.equal(serve.label,"the table");
   const request={taskId:a.id},claim={...request,visual:true};
   place(left,serve);
+  const tray=(person,operation,size="large",objectId=pickup.objectId)=>send(person,"floor.tray",{operation,size,objectId});
+  assert.throws(()=>tray(left,"take"),/Walk up/);
   assert.throws(()=>send(left,"task.claim",claim),/drinks station/);
   assert.throws(()=>send(left,"floor.pickup",request),/tray/);
   place(left,pickup);place(right,pickup);
+  assert.throws(()=>send(left,"task.claim",claim),/Take a tray/);
+  assert.throws(()=>tray(left,"take","bottomless"),{status:400});
+  assert.throws(()=>tray(left,"take","small",tableId),{status:409});
+  assert.equal(tray(left,"take","small").traySize,"small");
+  assert.throws(()=>tray(left,"take"),/Put down/);
+  assert.equal(tray(left,"return").traySize,null);
+  assert.equal(tray(left,"take").traySize,"large");
+  assert.equal(tray(right,"take").traySize,"large");
   const key=randomUUID();
   const load=(worker,task)=>{
     const {challenge}=send(worker,"task.claim",{taskId:task.id,visual:true});
@@ -65,11 +75,22 @@ test("Only the sole carrier can serve the prepared glass. Releasing it returns t
   assert.equal(waiting().context.drinkCarried,true);
   assert.equal(atTable(a.partyId).drinksServed,false);
   assert.equal(waiting().phaseIndex,1);
+  const savedPositions=waiting().context.trayPositions;
+  assert.equal(savedPositions.length,atTable(a.partyId).size);
+  assert.equal(tray(left,"return").trayAt,pickup.objectId);
+  assert.equal(read().presences.find(p=>p.characterId===left.characterId).trayAt,pickup.objectId);
+  assert.throws(()=>tray(right,"lift"),/Only the server/);
+  assert.throws(()=>send(left,"task.claim",{taskId:b.id,visual:true}),/set down/);
+  assert.throws(()=>send(left,"task.action",{taskId:a.id,phase:1,inputs:[1]}),/set down/);
+  live.onImpact(id,left.characterId,{force:1,fall:true},{});
+  assert.deepEqual(waiting().context.trayPositions,savedPositions);
+  assert.equal(tray(left,"lift").trayAt,null);
   assert.throws(()=>send(right,"floor.pickup",request),/coworker/);
   // A second drink ticket can be added, and cancelling that balance step
   // leaves the first round on the tray.
   assert.ok(send(left,"task.claim",{taskId:b.id,visual:true}).challenge.balance);
   send(left,"task.release",{taskId:b.id});
+  assert.deepEqual(waiting().context.trayPositions,savedPositions);
   assert.equal(waiting().context.drinkCarried,true);
   assert.throws(()=>send(left,"task.claim",claim),/the table/);
   assert.throws(()=>send(left,"task.action",{taskId:a.id,phase:1,inputs:[1]}),/table/);

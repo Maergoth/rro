@@ -32,8 +32,8 @@ func _disc(p:Vector3,r:float,h:float,paint:String) -> void:
 	_part("disk",p,Vector3(r,h*.5,r),paint)
 
 func _slot(i:int) -> Vector3:
-	# Slot one is on the runner's left as they face the bar.
-	return Vector3(.8-.211*(i%4)-(.076 if i>=4 else 0.),1.052,-.406 if i<4 else -.278)
+	# Number along the runner-facing lip. Alternate depths without moving a pad.
+	return Vector3(.8-.211*(i>>1)-.076*(i%2),1.052,-.406 if i%2==0 else -.278)
 
 func _rail() -> void:
 	_block(Vector3(.445,.965,-.342),Vector3(.91,.05,.277),WOOD)
@@ -232,31 +232,36 @@ func place(parent:Node3D,at:Vector3,rank:=1) -> Node3D:
 	model.set_meta("rail",rail)
 	return model
 
-func _pass_ticket(cup:Node3D,drink:Dictionary) -> void:
-	# Reuse the same little ticket on this coaster for later rounds.
+# One folded ticket per coaster, angled toward the runner. The same
+# lettering and glass identity drive the in-world label and the pickup.
+func pass_ticket(cup:Node3D,title:String,where:String,offset:Vector3,front:float) -> void:
 	var label:=cup.get_node_or_null("PassSlip/Seat") as Label3D
 	if not label:
 		if not meshes.has("pass_slip"):
 			_start()
-			_block(Vector3.ZERO,Vector3(.107,.002,.069),"fff4d9")
-			_block(Vector3(0,.0014,-.025),Vector3(.093,.0005,.006),ENAMEL)
+			_block(Vector3.ZERO,Vector3(.103,.002,.073),"fff4d9")
+			_block(Vector3(0,.0014,-.031),Vector3(.093,.0005,.005),ENAMEL)
 			for i in 13:
-				_block(Vector3(-.042+i*.007,.0014,.023),Vector3(.002 if i%3 else .004,.0005,.011),DARK)
+				_block(Vector3(-.042+i*.007,.0014,.029),Vector3(.002 if i%3 else .004,.0005,.008),DARK)
 			meshes.pass_slip=_textured("pass_slip","paper")
-		var paper:=_piece(cup,"PassSlip",Vector3(-.067,.003,-.017),meshes.pass_slip)
-		paper.rotation.y=.18
+		var paper:=_piece(cup,"PassSlip",offset,meshes.pass_slip)
+		paper.rotation=Vector3(.78,PI if front<0 else 0.,0.)
 		label=Label3D.new()
 		label.name="Seat"
-		label.pixel_size=.00057
-		label.font_size=34
+		label.font=preload("res://scripts/atlas_ui.gd").font(790)
+		label.font_size=42
 		label.outline_size=0
 		label.modulate=Color("172734")
-		label.rotation=Vector3(-PI*.5,PI,0.)
-		label.position.y=.002
+		label.rotation.x=-PI*.5
+		label.position=Vector3(0,.002,-.001)
 		label.double_sided=false
 		paper.add_child(label)
-	var caption:="%s / %d"%[str(drink.get("tableLabel","")).trim_prefix("Table "),int(drink.get("seat",1))]
-	if caption!=label.text:label.text=caption
+	var caption:=title+"\n"+where
+	if caption!=label.text:
+		label.text=caption
+		var bounds:=label.font.get_multiline_string_size(caption,HORIZONTAL_ALIGNMENT_CENTER,-1.,42)
+		label.pixel_size=minf(.092/bounds.x,.049/bounds.y)
+	cup.set_meta("ticket",title+"  ·  "+where)
 
 func sync(view,data:Dictionary) -> void:
 	if not stations:
@@ -279,6 +284,8 @@ func sync(view,data:Dictionary) -> void:
 		var cup=stations[well][slot]
 		occupied[cup]=true
 		cup.fill_bar(drink,6,view.serving_trays)
-		_pass_ticket(cup,drink)
+		var destination:="%s · Seat %d"%[drink.get("tableLabel","Bar"),int(drink.get("seat",1))]
+		pass_ticket(cup,drink.get("label",str(drink.drinkId).capitalize()),destination,Vector3(-.105 if slot%2==0 else .105,.03,0.),-1.)
+		cup.set_meta("glass_id",drink.get("id",""))
 	for cups in stations.values():
 		for cup in cups:cup.visible=occupied.has(cup)

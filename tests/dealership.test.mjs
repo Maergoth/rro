@@ -3,6 +3,8 @@ import test from "node:test";
 import {signup} from "../dist/server/auth.js";
 import {closeMonths} from "../dist/server/career.js";
 import {commuteBonus,startCommute} from "../dist/server/commute-xp.js";
+import {commute} from "../dist/server/commute.js";
+import {streetPresence} from "../dist/server/street-presence.js";
 import {loadContent} from "../dist/server/content.js";
 import {createDatabase} from "../dist/server/database.js";
 import {lineup} from "../dist/server/dealership.js";
@@ -281,6 +283,36 @@ test("wear is bounded, debounces collisions, affects the real bill and can only 
   assert.deepEqual(parked(sku),place);
   assert.deepEqual(fixed.items.find(v=>v.bay),old);
   assert.throws(()=>request(repair),{status:409});
+});
+
+test("only the nearby driver of a selected personal car can report a full length in open water",t=>{
+  const {db,id,view,request,purchase,parked}=fixture(t);
+  const regionId="us-gulf-coast";
+  const [car,spare]=view().offers;
+  const {sku}=car;
+  const length=reg.supplies.find(s=>s.variants.some(v=>v.key===sku)).metres;
+  request(purchase(spare));
+  const before=request(purchase(car)),bay=parked(sku);
+  const trip=commute(db,id,{action:"start",regionId});
+  const pose={regionId,vehicle:sku,mode:"car",x:1780,z:1451};
+  const drive=(changes={})=>streetPresence(db,id,{...pose,...changes});
+  const flood=(changes={})=>request({action:"flood",sku,regionId,x:1780,z:1447+length,entryX:1780,entryZ:1447,...changes});
+  for(const mode of [{mode:"foot"},{watch:true,passenger:true},{previewPaint:1},{x:100},{vehicle:spare.sku}]){
+    drive(mode);
+    assert.throws(()=>flood(),{status:409});
+  }
+  drive();
+  for(const changes of [{sku:spare.sku},{sku:"bike"},{z:1447+length-.01},{entryX:NaN},{x:-100},{z:1460},
+      {entryZ:1440,z:1440,x:1780+length},{entryZ:60,z:60+length,x:40,entryX:40}])
+    assert.throws(()=>flood(changes));
+  assert.deepEqual(parked(sku),bay);
+  assert.equal(view().cash,before.cash);
+  assert.equal(view().items.find(v=>v.bay).damage,0);
+  const result=flood();
+  const shop=trip.places.find(p=>p.id==="car-shop");
+  assert.deepEqual(result.parking,{kind:"street",x:shop.x+6,z:shop.z-10+2.8,yaw:-Math.PI/2,placeId:""});
+  assert.equal(result.damage,100);
+  assert.equal(view().items.find(v=>!v.bay).damage,0);
 });
 
 test("underwater trade pays off the old loan exactly once and rolls the difference into the new loan",t=>{

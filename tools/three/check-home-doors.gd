@@ -137,6 +137,8 @@ func round_trip(data:Dictionary,index:int) -> void:
 	if one_visit:
 		data=data.duplicate(true)
 		data.snapshot.levels[0].merge({"pieces":[["chair",6.5,4.5,0,1,1]],"stripes":[[0,0,10,"oak-plank"]],"walls":[]})
+	data=data.duplicate(true)
+	data.snapshot=JSON.parse_string(JSON.stringify(data.snapshot))
 	var b:=make(street_data(data.snapshot,-1,"left"))
 	var frame:Transform2D=b.house_entrances(home)[key]
 	b.position_2d=frame.origin+frame.y*.46
@@ -173,8 +175,7 @@ func round_trip(data:Dictionary,index:int) -> void:
 	check(Street.forward(view.yaw).distance_to(-Street.forward(b.yaw))<.001 and view.pitch==b.pitch,"Keep approach angle indoors")
 	check(is_equal_approx(pavement_eye,view.lens.position.y) and is_equal_approx(pavement_fov,view.lens.fov) and is_equal_approx(pavement_near,view.lens.near),"Standing eyes, FOV and clip plane match on both sides")
 	check(b.frozen and not b.house_entrances(home),"Remove duplicate shell while inside")
-	bridge.prepare_exit()
-	var prepared:=bridge.exit_block
+	var prepared:Street.Block=b.batches[Street.Preparation.cell(home)]
 	if index==1:
 		# A co-builder's committed door removal invalidates the already
 		# prepared block while keeping the selected east entrance.
@@ -186,8 +187,7 @@ func round_trip(data:Dictionary,index:int) -> void:
 		builder.refresh()
 		bridge.sync_view()
 		check(not is_instance_valid(prepared) and not view.exits.has(KEYS[0]),"Committed edit drops stale doors inside and outside")
-		bridge.prepare_exit()
-		prepared=bridge.exit_block
+		prepared=b.batches[Street.Preparation.cell(home)]
 	var facing:=facing_angle(normal)
 	view.yaw=facing
 	view.eye_camera()
@@ -205,7 +205,7 @@ func round_trip(data:Dictionary,index:int) -> void:
 	var transitions:=[]
 	builder.closed.connect(func(_state):transitions.append(bridge.depart()))
 	builder.click(true)
-	check(transitions==[b] and b.batches.get(Street.Preparation.cell(home))==prepared,"Click reuses the correct prepared block")
+	check(transitions==[b] and (one_visit or b.batches.get(Street.Preparation.cell(home))==prepared),"Click retains the current block unless privacy changed")
 	root.add_child(b)
 	check(b.position_2d.distance_to(frame.origin+frame.y*.46)<.001 and Street.forward(b.yaw).distance_to(frame.y)<.001,"Exit stays on the chosen threshold")
 	if index==1:check(not b.house_entrances(home).has(KEYS[0]),"A removed door cannot be reused")
@@ -216,7 +216,7 @@ func round_trip(data:Dictionary,index:int) -> void:
 		for record in b.map_blocks[Street.Preparation.cell(home)]:
 			if record.id==home.id:
 				check(record.snapshot.levels[0].keys()==["windows"] and record.snapshot.doors==data.snapshot.doors,"Public elevations only after the invite")
-		check(prepared.interiors.is_empty() and data.snapshot.levels[0].has("pieces"),"No hidden private models or mutation of the saved home")
+		check(b.batches[Street.Preparation.cell(home)].interiors.is_empty() and data.snapshot.levels[0].has("pieces"),"No hidden private models or mutation of the saved home")
 	b.free()
 	await process_frame
 

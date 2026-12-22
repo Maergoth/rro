@@ -48,8 +48,8 @@ func enter_and_leave(interrupt:bool) -> void:
 	check(b.activity.cars.is_empty() and b.activity.walkers.is_empty(),"No traffic sim inside")
 	check(b.stage.render_target_update_mode==SubViewport.UPDATE_DISABLED,"Parked preparation releases viewport")
 	if not interrupt:check(not b.nearby_cabin() and not bridge.is_processing(),"Parked preparation finishes")
-	var cached:=bridge.exit_block
-	check(is_instance_valid(cached) and not cached.visible,"Prepared exterior stays out of the occupied room")
+	var cached:Street.Block=b.batches[Street.Preparation.cell(home)]
+	check(is_instance_valid(cached) and not locate(b).get_node("GroundProxy").visible,"The block stays resident without a second interior")
 	var anchor:=Vector3(home.x+Street.Block.door_offset(home),Street.Block.Facade.FLOOR,home.z+Street.Block.Facade.FRONT*home.facing)
 	check(b.district.basis.get_scale().is_equal_approx(Vector3.ONE),"Terrace streets are full size through the windows")
 	check(Street.Block.Facade.parcel_scale(18,16,[{"x":0,"y":-5}])<1.,"Retain clearance around an existing plant beside an older home")
@@ -71,8 +71,7 @@ func enter_and_leave(interrupt:bool) -> void:
 		bridge.update_exterior({"garageSide":"right","objects":[]})
 		check(not is_instance_valid(cached) and b.parking.x<old_x,"Relocation must replace stale exterior and parked pose")
 		check(b.position_2d.is_equal_approx(Street.door(home)) and b.parking==Street.garage_slot(home),"Driveway, garage and door stay aligned")
-		bridge.prepare_exit()
-		cached=bridge.exit_block
+		cached=b.batches[Street.Preparation.cell(home)]
 	var leave:=Time.get_ticks_usec()
 	pipelines=Loading.pipeline_count()
 	b=bridge.depart()
@@ -228,8 +227,8 @@ func check_floor_strips(art:Node) -> void:
 	sample.free()
 	var courses:={}
 	var strips:=0
-	for node in art.get_children():
-		if node is MultiMeshInstance3D and node.multimesh.use_custom_data:
+	for node in art.find_children("*","MultiMeshInstance3D",true,false):
+		if node.multimesh.use_custom_data:
 			strips+=node.multimesh.instance_count
 			if DisplayServer.get_name()=="headless":continue
 			for i in node.multimesh.instance_count:
@@ -280,7 +279,7 @@ func run() -> void:
 	var rect:Rect2=art.get_meta("footprint")
 	print("Snapshot area ",rect,"  meshes ",art.get_child_count())
 	b.replace_front(home,home.id)
-	check(not locate(b).has_meta("apertures"),"Interior hides duplicate shell")
+	check(locate(b)==art and not art.get_node("Shell").visible,"Room uses the same lot with exterior proxy hidden")
 	shell.levels[0].windows[2]=[]
 	b.replace_front(home,"",shell)
 	check(locate(b).get_meta("apertures")==21,"Last save applied on walk-out")

@@ -23,11 +23,11 @@ try{
   const {account,sessionToken}=signup(db,reg,{username:"duty_profile",displayName:"Reese",email:"profile@example.invalid",password:randomUUID()+"AA9!"});
   const {id,region_id}=db.prepare("SELECT id,region_id FROM restaurants WHERE is_npc=1 AND build_width>0 ORDER BY id LIMIT 1").get();
   const who=account.characterId;
-  train(db,reg,who,{starter:true,points:1,skills:["server-sales-1"],strengths:Array(5).fill("dexterity")});
+  train(db,reg,who,{starter:true,points:1,skills:["server-timing-1"],strengths:Array(5).fill("dexterity")});
   db.prepare("UPDATE characters SET xp=1460 WHERE id=?").run(who);
   db.prepare("INSERT INTO employments(id,character_id,restaurant_id,region_id,role_id,hired_at) VALUES(?,?,?,?,?,?)")
     .run(randomUUID(),who,id,region_id,"server",Date.now());
-  for(let i=0;i<17;i++)earn(db,who,"server-beverage-discovery",true);
+  for(let i=0;i<47;i++)earn(db,who,"server-beverage-discovery",true);
   specialize(db,reg,who,{node:"server/timing",perk:"drink-forgiveness",level:0});
   db.prepare("UPDATE character_attributes SET value=8 WHERE character_id=? AND attribute_id='dexterity'").run(who);
   db.prepare("INSERT INTO style_items VALUES(?,'lucky-coin',1600,'coin',0,0),(?,'socks',1400,'socks',0,0)").run(who,who);
@@ -57,10 +57,12 @@ try{
   assert.equal(code,0);
   assert.doesNotMatch(log,/ERROR|WARNING/);
   assert.match(log,/Character checked/);
-  assert.deepEqual({...db.prepare("SELECT level,skill_points FROM characters WHERE id=?").get(who)},{level:5,skill_points:0});
-  assert.equal(db.prepare("SELECT sum(spent) AS n FROM action_progress WHERE character_id=? AND node GLOB 'server/*'").get(who).n,3);
+  assert.deepEqual({...db.prepare("SELECT level,skill_points FROM characters WHERE id=?").get(who)},{level:11,skill_points:0});
+  assert.equal(db.prepare("SELECT sum(spent) AS n FROM action_progress WHERE character_id=? AND node GLOB 'server/*'").get(who).n,9);
+  assert.equal(db.prepare("SELECT ranks FROM action_perks WHERE character_id=? AND perk='drink-forgiveness'").get(who).ranks,2);
   assert.deepEqual(db.prepare("SELECT perk FROM action_perks WHERE character_id=? AND perk GLOB 'web-*' ORDER BY perk").all(who).map(row=>row.perk),
-    ["web-bartender-mixing-large","web-chef-leadership-ornate"]);
+    ["web-bartender-mixing-large","web-bartender-mixing-small","web-bartender-mixing-tiny",
+      "web-chef-leadership-ornate","web-chef-leadership-small","web-chef-leadership-tiny"]);
   assert.equal(db.prepare("SELECT count(*) n FROM shift_presences WHERE left_at IS NULL").get().n,1);
 }finally{
   http.close();

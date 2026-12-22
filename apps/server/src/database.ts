@@ -2120,6 +2120,12 @@ function initializeDatabase(db:Database,registry:ContentRegistry):Database{
   if (!db.prepare("SELECT 1 FROM pragma_table_info('shift_presences') WHERE name='away_from_table'").get()) {
     db.exec("ALTER TABLE shift_presences ADD COLUMN away_from_table INTEGER NOT NULL DEFAULT 0");
   }
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('shift_presences') WHERE name='serving_tray'").get()) {
+    db.exec("ALTER TABLE shift_presences ADD COLUMN serving_tray TEXT CHECK(serving_tray IN ('small','large'))");
+  }
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('shift_presences') WHERE name='tray_at'").get()) {
+    db.exec("ALTER TABLE shift_presences ADD COLUMN tray_at TEXT");
+  }
   if (!db.prepare("SELECT 1 FROM pragma_table_info('party_orders') WHERE name='drink_id'").get()) {
     db.exec("ALTER TABLE party_orders ADD COLUMN drink_id TEXT NOT NULL DEFAULT 'orange'");
   }

@@ -41,7 +41,10 @@ function floor(t){
   };
   const bin=cleanup.cans.find(b=>b.id==="prep");
   const carry=taskId=>{
-    at(workStop(layout,reg,"tray",ctx(taskId),0,table));
+    const stop=workStop(layout,reg,"tray",ctx(taskId),0,table);
+    at(stop);
+    if(!view().presences.find(p=>p.characterId===worker).traySize)
+      send("floor.tray",{objectId:stop.objectId,operation:"take",size:"large"});
     const {challenge}=send("task.claim",{taskId,visual:true});
     send("task.action",{taskId,phase:0,inputs:visualAnswer(challenge)});
     assert.equal(row(taskId).phase_index,1);

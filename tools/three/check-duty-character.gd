@@ -49,27 +49,42 @@ func run() -> void:
 		if code==KEY_C:check_graph(web)
 		web.roles.server.pressed.emit()
 		var node:Dictionary=web.graph.stars["drink-forgiveness"].group
-		assert(node.points==2 and node.xp==340 and web.earned==2)
-		assert(web.wallet.text=="3 points available" and web.progress.text.contains("460 / 1,000"))
+		assert(node.points==8 and node.xp==940 and web.earned==8)
+		assert(web.wallet.text=="9 points available" and web.progress.text.contains("460 / 1,000"))
 		web.select("drink-forgiveness")
-		assert(web.rank.text.contains("Rank 1 / 3") and not web.spend.disabled)
+		assert(web.status.text.contains("Learned") and web.spend.disabled)
+		assert(not web.progress.visible and not web.progress.text and not web.detail.get_parsed_text().contains("XP"))
+		assert(not web.note.text and not web.status.text.contains("Rank"))
 		if code==0:
+			web.select("drink-forgiveness~2")
+			assert(web.status.text.contains("Extra use") and not web.spend.disabled)
 			web.spend.pressed.emit()
 			assert(progress.pending and web.spend.disabled)
 			web.spend.pressed.emit()
 			while progress.pending:await process_frame
-			assert(node.points==1 and node.perks[0].level==2)
-			assert(web.rank.text.contains("Rank 2 / 3") and web.wallet.text=="2 points available")
-			# A server's remaining point can buy a passive in an untouched job.
+			assert(node.points==7 and web.graph.perk_for("drink-forgiveness~2").level==1)
+			assert(web.graph.overall==3 and web.status.text.contains("Learned") and web.wallet.text=="8 points available")
+			# The role tab is the only card with earning details.
 			web.roles.bartender.pressed.emit()
+			assert(web.job_name.text=="Bartender" and web.progress.visible and web.status.text.contains("Bartender XP"))
+			assert(web.detail.get_parsed_text().contains("Finish a frozen drink"))
 			web.list.item_selected.emit(web.list_ids["web-bartender-mixing-large"])
-			assert(web.rank.text.contains("Large passive") and web.rank.text.contains("0 / 1"))
+			assert(web.status.text.contains("Notable") and web.status.text.contains("Locked"))
+			assert(web.spend.disabled and web.route.visible and web.graph.path.size()==4)
+			web.spend.pressed.emit()
+			assert(not progress.pending)
+			web.route.pressed.emit()
+			assert(web.graph.selected=="bartender-mixing-1")
+			for perk in ["bartender-mixing-1","web-bartender-mixing-tiny","web-bartender-mixing-small"]:
+				await buy(web,perk)
+			web.select("web-bartender-mixing-large")
+			assert(not web.spend.disabled and not web.route.visible)
 			web.spend.pressed.emit()
 			panel.sections.Performance.pressed.emit()
 			while progress.pending:await process_frame
 			panel.sections.Profession.pressed.emit()
-			assert(node.points==0 and web.wallet.text=="1 point available" and web.spend.disabled)
-			assert(web.rank.text.contains("1 / 1") and web.profile.webEffects.mental==15)
+			assert(node.points==3 and web.wallet.text=="4 points available" and web.spend.disabled)
+			assert(web.status.text.contains("Learned") and web.profile.webEffects.mental==15)
 			web.bonus.button_pressed=true
 			web.bonus.pressed.emit()
 			assert(web.detail.get_parsed_text().contains("Dexterity   +1"))
@@ -87,21 +102,31 @@ func run() -> void:
 			event.pressed=true
 			root.push_input(event,true)
 		else:
-			assert(panel.account_level==4)
+			assert(panel.account_level==7)
 			panel.sections.Profession.pressed.emit()
+			for perk in ["chef-leadership-1","web-chef-leadership-tiny","web-chef-leadership-small"]:
+				await buy(web,perk)
+			assert(node.points==0 and web.wallet.text=="1 point available")
 			web.select("web-chef-leadership-ornate")
-			assert(web.rank.text.contains("Ornate passive") and not web.spend.disabled)
+			assert(web.status.text.contains("Keystone") and not web.spend.disabled)
 			web.spend.pressed.emit()
 			panel.back.pressed.emit()
 		await process_frame
 		await process_frame
 		assert(not is_instance_valid(panel))
 	var deadline:=Time.get_ticks_msec()+3000
-	while bootstrap.character.level<5 and Time.get_ticks_msec()<deadline:await process_frame
-	assert(bootstrap.character.level==5 and bootstrap.character.skillPoints==0 and bootstrap.character.webEffects.zen)
+	while bootstrap.character.level<11 and Time.get_ticks_msec()<deadline:await process_frame
+	assert(bootstrap.character.level==11 and bootstrap.character.skillPoints==0 and bootstrap.character.webEffects.zen)
 	check_late_receipt()
 	print("Character checked. Equipment, vitals, connected skill web, cross-job spending, late receipts and dismissal.")
 	quit()
+
+func buy(web,perk:String)->void:
+	web.select(perk)
+	assert(not web.spend.disabled)
+	web.spend.pressed.emit()
+	while web.pending:await process_frame
+	assert(web.spend.disabled and web.graph.perk_for(perk).level==1)
 
 func press(graph,pos:Vector2,button:int,down:bool)->void:
 	var event:=InputEventMouseButton.new()
@@ -116,31 +141,42 @@ func check_graph(web)->void:
 	for role in web.roles:
 		assert(web.roles[role].get_rect().end.x<=web.size.x)
 		web.roles[role].pressed.emit()
-		assert(web.role==role and graph.zones[role].rings.size()==4)
-		for id in graph.zones[role].ids:
-			var point:Vector2=graph.screen(graph.stars[id].pos)
-			assert(Rect2(Vector2.ZERO,graph.size).has_point(point) and graph._hit(point)==id)
+		var zone:Dictionary=graph.zones[role]
+		assert(web.role==role and zone.branches.size()==4 and graph.selected=="")
+		assert(web.progress.visible and not web.spend.visible and graph.overall==2)
+		assert(graph.lines.size()==zone.ids.size()-4 and graph.lines.size()<100)
+		var children:={}
+		for pair in graph.lines:
+			var ends:PackedVector2Array=graph.link_ends(pair)
+			assert(graph.perk_for(pair[1]).requires==pair[0] and not children.has(pair[1]))
+			children[pair[1]]=true
+			for index in 2:
+				var star:Dictionary=graph.stars[pair[index]]
+				assert(is_equal_approx(ends[index].distance_to(graph.screen(star.pos)),star.r+1.))
+			for id in zone.ids:
+				if id in pair:continue
+				var other:Dictionary=graph.stars[id]
+				var pos:Vector2=graph.screen(other.pos)
+				assert(pos.distance_to(Geometry2D.get_closest_point_to_segment(pos,ends[0],ends[1]))>other.r+3.)
+		for id in zone.ids:
+			var star:Dictionary=graph.stars[id]
+			var point:Vector2=graph.screen(star.pos)
+			assert(Rect2(Vector2.ZERO,graph.size).grow(-star.r-5.).has_point(point) and graph._hit(point)==id)
+			assert(graph.perk_for(id).maxRank==1 and (graph.perk_for(id).requires!="" or not children.has(id)))
+			assert(star.pos.length()>graph.PLATE+star.r+5.)
+			for other in zone.ids:
+				if id==other:continue
+				assert(star.pos.distance_to(graph.stars[other].pos)>star.r+graph.stars[other].r+7.)
 			count+=1
-	assert(count==graph.stars.size() and count==278)
+	assert(count==graph.stars.size() and count==694)
 	graph.fit()
 	assert(web.zoom_out.disabled)
-	for star in graph.stars.values():
-		assert(Rect2(Vector2.ZERO,graph.size).has_point(graph.screen(star.pos)))
-	# There must be a path to every skill. Switching focus must never swap maps.
-	var neighbors:={}
-	for id in graph.stars:neighbors[id]=[]
-	for pair in graph.lines:
-		neighbors[pair[0]].append(pair[1])
-		neighbors[pair[1]].append(pair[0])
-	var queue:=["drink-forgiveness"]
-	var seen:={}
-	while queue:
-		var id=queue.pop_back()
-		if id in seen:continue
-		seen[id]=true
-		queue.append_array(neighbors[id])
-	assert(seen.size()==count)
 	web.roles.server.pressed.emit()
+	web.select("floater")
+	var plate:Vector2=graph.screen(Vector2.ZERO)
+	press(graph,plate,MOUSE_BUTTON_LEFT,true)
+	press(graph,plate,MOUSE_BUTTON_LEFT,false)
+	assert(graph.selected=="" and web.progress.visible)
 	var at:Vector2=graph.screen(graph.stars.floater.pos)
 	var origin:Vector2=graph.center
 	press(graph,at,MOUSE_BUTTON_WHEEL_UP,true)

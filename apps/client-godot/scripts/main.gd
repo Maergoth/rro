@@ -1456,7 +1456,9 @@ var drink_ticket:=""
 
 func _open_drink() -> void:
 	for t in latest_snapshot.get("tasks",[]):
-		if t.id==drink_ticket and t.get("challenge") and t.claimedByCharacterId==bootstrap.character.id:
+		# A pour can already have a challenge while it is still unassigned.
+		# The table.serve receipt and the snapshot can arrive in either order.
+		if t.id==drink_ticket and t.get("partyId") and t.get("challenge") and t.claimedByCharacterId==bootstrap.character.id:
 			drink_ticket=""
 			_open_station(t)
 			return
