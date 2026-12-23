@@ -23,18 +23,37 @@ func run() -> void:
 		var data:=fixture(23. if night else 11.)
 		data.vehicle="vesper-wedge-supercar-00" if night else "boardwalk-surf-wagon-00"
 		data.boarded=true
+		data.damage=53
 		data.destination=cafe
 		var b:=make(data)
 		var cab=b.cockpit.cabin_view
+		var art:=b.exterior_model
+		var hood:MeshInstance3D=cab.get_node("Bonnet")
+		check(hood.mesh==art.find_child("body*",true,false).mesh,"driver sees exterior body mesh")
+		check(hood.material_override.get_shader_parameter("bonnet")>0.,"exterior clipped behind dashboard")
+		var folded:Vector4=hood.material_override.get_shader_parameter("deformation")
+		check(folded.x>0. and folded==art.get_meta("coach_material").get_shader_parameter("deformation"),"saved damage on hood and exterior")
+		Street.Block.Lot.Art.damage(art,0)
+		check(hood.material_override.get_shader_parameter("deformation").x==0.,"repair straightens driver hood")
 		if b.blend:b.blend.kill()
 		b.veil.hide()
 		b.speed=14.
 		look(b,0.,-.14)
+		check(b.hud.crosshair.visible and b.hud.crosshair.modulate.a<.5,"faint driving aim mark")
+		check(not b.hud.cursor.visible and not b.hud.action.text.begins_with("Click"),"no action on open road")
 		await shot("night" if night else "road")
 		look(b,-.19,-.56)
 		await shot("nightdash" if night else "dash")
 		check(cab.cluster.speed.text=="31","actual mph")
 		check(cab.media.labels.temp.text=="70°F","regional climate")
+		b.set_destination({})
+		b.update_camera(.1)
+		check(cab.labels[1].text=="°C","temperature control when driving freely")
+		point_at(b,cab.navigation.to_global(cab.button_at(1)),"route")
+		click(b)
+		check(cab.media.labels.temp.text=="21°C" and not b.choosing and not b.hud.map_open,"temperature switch does not open directions")
+		click(b)
+		b.set_destination(cafe)
 		cab.media.press("quieter")
 		check(cab.media.setting==5,"volume control")
 		cab.media.press("mute")
@@ -42,12 +61,15 @@ func run() -> void:
 		check(cab.media.setting==5,"restore muted volume")
 		check(cab.cluster.engine_rpm>900.,"running engine")
 		point_at(b,cab.wheel.global_position,"horn")
+		check(not b.hud.crosshair.visible and b.hud.cursor.visible,"live control replaces idle crosshair")
 		click(b)
 		if cab.touch_display():point_at(b,cab.navigation.global_position,"map")
 		else:
 			check(not cab.has_gps() and b.hud.directions(b.position_2d,cafe).length()>0,"written directions")
 			b.has_phone=true
+			b.phone_model="ridge"
 			b.update_camera(.1)
+			check(cab.mounted_model=="ridge","the cradle matches the selected case")
 			point_at(b,cab.mount.global_position,"mount")
 			click(b)
 			check(cab.has_gps() and cab.phone.screen!=null,"phone GPS")
@@ -118,8 +140,17 @@ func run() -> void:
 		click(b)
 		b.update_camera(.55)
 		check(b.driving and cab.open[0],"opening the door alone keeps you seated")
+		var start:=b.lens.position
 		b.drive(Vector2.LEFT,.01)
+		check(b.exit_motion and b.arrival and b.lens.position==start and not b.veil.visible,"exit starts at the seat without a cut")
+		if b.arrival:b.arrival.custom_step(.31)
+		check(b.lens.position.y<start.y and b.lens.position.distance_to(start)>.08 and b.cockpit.visible,"duck through the door")
+		if b.arrival:b.arrival.custom_step(.48)
+		check(b.lens.position.y>start.y and not cab.door_open() and b.exterior_model.visible,"rise outside the closing door")
+		if b.arrival:b.arrival.custom_step(.56)
+		check(not b.exit_motion and not b.arrival and is_equal_approx(b.lens.position.y,b.Walking.EYE),"stand and unlock control")
 		check(not b.driving and not b.lamps.visible and not b.cockpit.visible,"stop cockpit")
+		check(not b.hud.crosshair.visible,"no driving crosshair on foot")
 		if cab.mirrors.capture:check(cab.mirrors.capture.render_target_update_mode==SubViewport.UPDATE_DISABLED,"mirror idle")
 		b.free()
 	print("Cabin checks ",errors)

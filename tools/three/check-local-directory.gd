@@ -89,10 +89,15 @@ func run() -> void:
 		if house.name=="Lantern Cafe":vacancy=house
 	check(not vacancy.is_empty(),"hiring notice")
 	var balance:int=game.bootstrap.inventory.cashCents
-	balance-=int(panel.supplies.device)
-	await choose("Buy cellphone")
-	check(panel.supplies.phone and game.bootstrap.character.phone,"phone activated")
-	check(not button("Buy cellphone") and balance==game.bootstrap.inventory.cashCents,"no duplicate charge")
+	await choose("Phones & tablets")
+	check(panel.tab=="devices" and panel.supplies.devices.size()==4,"paper lists devices")
+	panel.page.find_child("tide",true,false).pressed.emit()
+	check(button("Buy Tide Mini")!=null and game.bootstrap.inventory.cashCents==balance,"preview has no charge")
+	panel.page.find_child("ridge",true,false).pressed.emit()
+	balance-=int(panel.supplies.devices[2].price)
+	await choose("Buy Ridge Pro")
+	check(panel.supplies.phone and game.bootstrap.character.phoneModel=="ridge","phone activated")
+	check(panel.page.find_child("ridge",true,false).disabled and balance==game.bootstrap.inventory.cashCents,"no duplicate charge")
 	await choose("Groceries")
 	check(button("Order").disabled,"no empty orders")
 	panel.supplies.revision-=1
@@ -114,6 +119,7 @@ func run() -> void:
 	panel._input(key)
 	check(resumed==1 and game.directory_view==null,"escape returns to street")
 	await open("phone")
+	check(game.directory_view.phone.model=="ridge","selected phone is held")
 	check(game.directory_view.supplies.phone and game.directory_view.supplies.lots.size()==2,"phone shares pantry")
 	if not await until(func():return game.directory_view.phone.lift==1.,"raise phone"):
 		quit(1)
@@ -190,6 +196,11 @@ func run() -> void:
 	check("top-1" in game.bootstrap.character.styleShop.owned and balance==game.bootstrap.inventory.cashCents,"clothing purchased")
 	await open("desk")
 	check(game.directory_view.supplies.cash==balance,"desk matches phone")
+	await choose("Devices")
+	game.directory_view.page.find_child("harbor",true,false).pressed.emit()
+	balance-=int(game.directory_view.supplies.devices[3].price)
+	await choose("Replace your device with Harbor Tab")
+	check(game.bootstrap.character.phoneModel=="harbor" and game.bootstrap.character.cashCents==balance,"desk replaces phone with personal tablet")
 	await choose("Homes")
 	if not await market_ready():
 		quit(1)
@@ -226,6 +237,12 @@ func shop_on_street() -> void:
 	street.position_2d=street.boarding_point()
 	street.take_seat()
 	if not await until(func():return trip.choice and trip.choice.buttons.has("homes"),"shop homes on GPS"):return
+	push(trip,"back")
+	street.hud.open_phone()
+	if not await until(func():return game.directory_view and not game.directory_view.busy and game.directory_view.phone.lift==1.,"tablet in vehicle"):return
+	check(game.directory_view.phone.model=="harbor","purchased tablet is held")
+	await tap("Directions")
+	check(not game.directory_view and trip.choice and trip.choice.buttons.has("homes"),"tablet hands off to driver directions")
 	var parked:Dictionary=street.parking.duplicate()
 	var paper:int=street.doorstep.get_instance_id()
 	await shot("local-gps")
@@ -234,6 +251,7 @@ func shop_on_street() -> void:
 	if not await until(func():return not street.realty.parcels.is_empty(),"nearby properties"):return
 	check(street.parking==parked,"shopping kept parking")
 	street.disembark()
+	if street.exit_motion:street.arrival.custom_step(2.)
 	# Inspect both kinds in a residential neighborhood. Aiming the other
 	# way, or approaching in a vehicle, must not open a remote quote.
 	street.position_2d=Vector2(640.,960.)

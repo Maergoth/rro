@@ -29,13 +29,19 @@ const models=[
   {id:"manor",name:"Linden Manor",width:36,height:28,objectLimit:128,bonusSlots:6,rent:6900,price:1280000,
     description:"Two floors of suites around a grand hall, with twin baths and a library wing."},
   {id:"plot",name:"Custom Build",width:22,height:18,objectLimit:65,bonusSlots:4,rent:0,price:55000,
-    description:"Includes land and a two-storey shell. Floors cost $1–$5 per tile. Interior walls and openings cost extra."}
+    description:"Start with empty land. Lay floors and build walls, doors and stairs to suit your plans."}
 ].map(model=>({...model,floorCount:["townhouse","estate","gallery","manor","plot"].includes(model.id)?2:1}));
 
-function onParcel(model:typeof models[number],shape:unknown){
-  if(model.id!=="plot"||shape==="single")return model;
-  const {across,back}=parcelSize(shape);
-  return {...model,width:across===2?36:22,height:back===2?28:18,objectLimit:across===back?125:95};
+function onParcel(model:typeof models[number],shape:unknown,area:unknown="suburb"){
+  if(area==="city"){
+    if(model.id==="studio")return {...model,width:12,height:8,name:"Studio apartment"};
+    if(model.id==="loft")return {...model,width:14,height:9,name:"Loft apartment"};
+  }
+  if(model.id!=="plot")return model;
+  const {across,back,squares}=parcelSize(shape);
+  const width=area==="country"?(across===2?56:36):22*across;
+  const height=area==="country"?(back===2?44:28):(back===2?34:18);
+  return {...model,width,height,objectLimit:squares===1?65:squares===2?95:125};
 }
 
 const family={
@@ -97,14 +103,17 @@ function listings(db:Database,regionId:string,area:unknown,shape:unknown="single
   const factor=Math.pow(2,(Number(region.cost_index)-72)/40)*({city:1.4,suburb:1,country:.75})[area];
   const size=parcelSize(shape),extra=size.squares-1;
   return models.map(model=>{
-    const {price,rent,...spec}=onParcel(model,shape);
+    const {price,rent,...spec}=onParcel(model,shape,area);
     // The base price includes the first square. Price each adjoining
     // garden at the same local land rate, including when renting.
     const rentCents=rent?100*Math.round((rent+extra*450)*factor*12/520):0;
-    // At the base local rate a custom shell costs $55 per half-metre
-    // square. Include both storeys in the quote, financing and resale.
-    const shell=spec.id==="plot"?spec.width*spec.height*spec.floorCount*550:0;
-    const priceCents=10000*Math.round((price+shell+extra*35000)*factor/1000);
+    // Value the survey, not the density of its construction grid. A roomier
+    // country site keeps its original purchase, financing and resale basis.
+    const rights=spec.id==="plot"?(size.across===2?36:22)*(size.back===2?28:18)*1100:0;
+    const priceCents=10000*Math.round((price+rights+extra*35000)*factor/1000);
+    if(area==="city"&&(spec.id==="studio"||spec.id==="loft")){
+      spec.description=`${Math.round(spec.width*spec.height*0.25/0.09290304)} sq ft with a private street entrance and curb parking. ${spec.description}`;
+    }
     return {...spec,regionId,area,regionName:String(region.name),rentCents,
       monthlyCents:Math.round(rentCents*52/12),priceCents,terms:homeTerms(priceCents)};
   });
@@ -198,8 +207,8 @@ export function creditFurniture(db:Database,id:string,shift:string,hours:number,
 
 function proceeds(price:number){return Math.floor(price*9/10);}
 
-export function homeModel(listingId:string,shape:unknown="single"){
-  return listingId==="family"?family:onParcel(models.find(m=>m.id===listingId)!,shape);
+export function homeModel(listingId:string,shape:unknown="single",area:unknown="suburb"){
+  return listingId==="family"?family:onParcel(models.find(m=>m.id===listingId)!,shape,area);
 }
 
 export function housingSummary(db:Database,id:string){
@@ -225,7 +234,7 @@ export function housing(db:Database,id:string,regionId?:string,preview?:string,a
     ...family,...housingSummary(db,id)!,listingId:"family",rentCents:0,monthlyCents:0,priceCents:0,saleCents:0,nextRentAt:null,layout:plan!
   }:row?.region_id ? {
     ...listings(db,row.region_id,currentArea,row.shape??"single").find(m=>m.id===row.listing_id)!,
-    listingId:row.listing_id,...homeAddress(db,id),tenure:row.tenure,rentCents:row.rent_cents,loan,
+    width:plan!.width,height:plan!.height,listingId:row.listing_id,...homeAddress(db,id),tenure:row.tenure,rentCents:row.rent_cents,loan,
     ...(row.tenure==="own"?{priceCents:row.price_cents}:{}),saleCents:row.tenure==="own"?proceeds(row.price_cents)-(loan?.balanceCents??0):0,
     nextRentAt:row.due_day===null?null:midnight(row.due_day),layout:plan!,floorCount:homeFloors(plan!).length
   }:null;
@@ -269,7 +278,7 @@ export function ensureResidence(db:Database,id:string,now:number,regionId?:strin
   const row=prior??read(db,id)!;
   const parcel=requestedParcel(choice);
   if(parcel&&parcel.shape!=="single")throw new ApiError(400,"Choose a standard lot for your parents’ home.");
-  assignAddress(db,id,region,district,parcel);
+  assignAddress(db,id,region,district,parcel,now);
   row.tenure="family";
   row.region_id=region;
   row.listing_id=family.id;
@@ -365,7 +374,7 @@ function checkVisitors(db:Database,owner:string,editor:string,before:HomeLayout,
     throw new ApiError(409,"Someone is standing on the proposed stairs or landing.");
   const priorFloors=homeFloors(before);
   for(const [index,level] of homeFloors(after).entries()){
-    const prior=new Map(priorFloors[index]!.objects.map(o=>[o.id,o]));
+    const prior=new Map(priorFloors[index]?.objects.map(o=>[o.id,o]));
     for(const obj of level.objects){
       const prev=prior.get(obj.id);
       if(prev && prev.x===obj.x && prev.y===obj.y && prev.rotation===obj.rotation)continue;
@@ -490,7 +499,7 @@ export function changeHousing(db:Database,id:string,body:Record<string,unknown>,
         row.rent_cents=offer.rentCents;
         row.due_day=rent?worldDate(now).ordinal+7:null;
         if(!convert){
-          assignAddress(db,id,offer.regionId,offer.area,parcel);
+          assignAddress(db,id,offer.regionId,offer.area,parcel,now);
           furnish(row,offer);
         }
         const debit=finance?openLoan(db,id,offer.priceCents,worldDate(now).ordinal,body.loanTotalCents):rent?offer.rentCents:offer.priceCents;
@@ -533,6 +542,8 @@ export function changeHousing(db:Database,id:string,body:Record<string,unknown>,
           &&(body.expectedSaleCents!==edit.saleCents||body.expectedCents!==edit.saleCents-edit.cost))
           throw new ApiError(409,"Review the furniture sale and the new total before saving.");
         checkVisitors(db,id,id,plan,edit.layout,now);
+        if(!plan.stairs&&edit.layout.stairs)
+          db.prepare("UPDATE home_visitors SET floor_count=2 WHERE owner_id=?").run(id);
         row.storage_json=JSON.stringify(edit.storage);
         row.layout_json=JSON.stringify(edit.layout);
         row.bonuses_json=JSON.stringify(edit.bonuses);

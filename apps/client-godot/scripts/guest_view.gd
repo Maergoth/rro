@@ -1,4 +1,5 @@
 extends Control
+const Bindings=preload("res://scripts/control_bindings.gd")
 ## A guest uses the furniture's actual chair and the same dishes as the runner.
 ## The booking survives a walk. Only a confirmed seat transition moves the camera.
 signal play_requested(object_id:String,sku:String)
@@ -212,7 +213,7 @@ func refresh(data: Dictionary) -> void:
 	seat_button.visible=visit!=null and visit.get("stage","") not in ["seating","paid","closed"]
 	var signal_state:Dictionary=room.local_actor.get("tableCall",{})
 	attention.sync(seat_button.visible and not walking,signal_state)
-	if seat_button.visible:seat_button.text=("Sit at %s"%visit.get("tableLabel","table") if walking else "Stand up")+"    [F]"
+	if seat_button.visible:seat_button.text=("Sit at %s"%visit.get("tableLabel","table") if walking else "Stand up")+Bindings.hint("    [F]")
 	if next.is_empty():
 		if view.actors.has(room.local_id):view.actors[room.local_id].actor.hide()
 		camera()

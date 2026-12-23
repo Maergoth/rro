@@ -41,7 +41,7 @@ func discard() -> void:
 func nearest() -> Dictionary:
 	var street=trip.street
 	if not street.is_visible_in_tree() or (street.ride and street.ride.rider):return {}
-	if street.driving and not staged:return {}
+	# Let the owner stage while parking. Passing other dwellings never loads their rooms.
 	var best:=REACH
 	var found:Dictionary={}
 	for x in range(-1,2):
@@ -49,7 +49,7 @@ func nearest() -> Dictionary:
 			var block:Vector2i=street.last_block+Vector2i(x,z)
 			if not street.batches.has(block):continue
 			for lot in street.map_blocks.get(block,[]):
-				if street.driving and lot.id!=candidate.get("id"):continue
+				if street.driving and not lot.get("mine",false):continue
 				if lot.get("kind")!="home" or not lot.get("ownerId") or not lot.get("accessible",false):continue
 				var distance:float=street.position_2d.distance_to(street.point(lot))
 				if distance>=REACH:continue
@@ -63,8 +63,29 @@ func nearest() -> Dictionary:
 		if place.id==found.id and place.get("ownerId")==found.ownerId and place.accessible:return found
 	return {}
 
+# Bind the exact committed payload for this doorway to the request. Never
+# claim an edited draft or another property's cached furniture as current.
+func cached_entry(place:Dictionary,request:Dictionary) -> Dictionary:
+	if not staged or candidate.get("id")!=place.id or candidate.get("ownerId")!=place.ownerId:return {}
+	var data:=staged.draft.state
+	request.stagedVersion=data.version
+	request.hasCatalog=data.has("storageLimit")
+	return data
+
 func _process(dt:float) -> void:
 	if trip.leaving or not is_instance_valid(trip.street):return
+	if trip.loading:
+		# While the visit is being admitted the existing block stays live.
+		# Follow the hinge up to the sill without granting early access.
+		var street=trip.street
+		if staged and street.entering_door==Vector2i(2,staged.draft.entry.x) and is_instance_valid(staged.front_leaf):
+			staged.front_leaf.swing(true,dt)
+			var frame:Transform2D=street.house_entrances(candidate).get(street.entering_door,Transform2D.IDENTITY)
+			if cursor<0 and frame!=Transform2D.IDENTITY:
+				var p:Vector2=frame.origin+frame.y*.10
+				var lens:Camera3D=street.lens
+				lens.position=lens.position.move_toward(Vector3(p.x,lens.position.y,p.y),dt*2.4)
+		return
 	clock-=dt
 	if clock<=0.:
 		clock=.25
@@ -72,15 +93,24 @@ func _process(dt:float) -> void:
 		if candidate.get("id")!=place.get("id") or candidate.get("ownerId")!=place.get("ownerId"):
 			discard()
 			candidate=place
-		if not candidate or trip.loading or trip.street.frozen:return
+		if not candidate or trip.street.frozen:return
 		var walker=trip.players
-		if not trip.street.driving and not staged and not pending and not walker.waiting and walker.last_on_foot and Time.get_ticks_msec()>=retry_at:
+		var at_home:bool=candidate.get("mine",false)
+		if (at_home or walker.last_on_foot) and not staged and not pending and not walker.waiting and Time.get_ticks_msec()>=retry_at:
 			if walker.last_point.distance_to(trip.street.point(candidate))>39. or Time.get_ticks_msec()*.001-walker.last_report>3.:return
 			pending=true
 			trip.game.api.request_json(PATH,HTTPClient.METHOD_POST,{"action":"approach",
 				"siteId":candidate.id,"ownerId":candidate.ownerId},received.bind(candidate),true)
 	if not staged or trip.street.frozen:return
 	if cursor<0:
+		if is_instance_valid(staged.front_leaf):
+			var door:=Vector2i(2,staged.draft.entry.x)
+			var street=trip.street
+			var on_porch:bool=street.nearby_door==door and street.nearby.get("id")==candidate.id
+			if on_porch:
+				var frame:Transform2D=street.house_entrances(candidate).get(door,Transform2D.IDENTITY)
+				on_porch=street.position_2d.distance_squared_to(frame.origin)<1.35
+			staged.front_leaf.swing(on_porch,dt)
 		staged._update_shadows(false,trip.street.lens)
 		return
 	var objects:Array=staged.draft.plan.objects

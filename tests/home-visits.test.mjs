@@ -43,6 +43,28 @@ function fixture(t,file=":memory:"){
   return {db,host,guest,visit,grant,act};
 }
 
+test("admission can reuse only a current authorised ground floor and catalog",t=>{
+  const {db,host,guest,visit,act}=fixture(t);
+  const {siteId,layout}=housing(db,host.id).home;
+  const current=housing(db,host.id).version;
+  const params={siteId,stagedVersion:current};
+  assert.throws(()=>visit(guest,"enter",params),{status:403});
+  const warm=visit(host,"enter",params);
+  assert.equal(warm.reuseGround,true);
+  assert.deepEqual(warm.data.home.layout,{});
+  assert.ok(warm.data.furniture.length>1);
+  assert.equal(warm.data.cashCents,housing(db,host.id).cashCents);
+  const repeat=visit(host,"enter",{...params,hasCatalog:true});
+  assert.equal(repeat.data.furniture,undefined);
+  const [chair]=layout.objects;
+  chair.x=2;
+  const changed=act("save",{layout});
+  const stale=visit(host,"enter",{...params,hasCatalog:true});
+  assert.equal(stale.reuseGround,undefined);
+  assert.deepEqual(stale.data.home.layout,changed.home.layout);
+  assert.ok(stale.data.furniture.length>1);
+});
+
 test("window sync uses the visited lot's public street footprint and caches looks without registering a visitor outdoors",t=>{
   const {db,host,guest,visit,grant}=fixture(t);
   const {lot}=db.prepare("SELECT lot FROM residential_sites WHERE character_id=?").get(host.id);
@@ -87,6 +109,10 @@ test("only a nearby permitted walker can stage a home, without spending an invit
   const point=location(lot);
   const here=(mode="foot",offset=0)=>streetPresence(db,guest.id,{regionId,x:point.x+offset,z:point.z,yaw:0,vx:0,vz:0,mode},Date.now(),guest.sessionId);
   const look=()=>visit(guest,"approach",{siteId});
+  // Only the owner's own ground floor can be staged while parking.
+  streetPresence(db,host.id,{regionId,x:point.x,z:point.z,yaw:0,vx:0,vz:0,mode:"car"},Date.now(),host.sessionId);
+  assert.equal(visit(host,"approach",{siteId}).home.siteId,siteId);
+  assert.equal(currentPresence(db,host.id),null);
   assert.throws(look,{status:409});
   here();
   assert.throws(look,{status:403});
@@ -163,7 +189,15 @@ test("owner stairs update both floors and sync to visitors after validation and 
   t.after(()=>{if(db.isOpen)db.close();rmSync(dir,{recursive:true,force:true})});
   act("move-out");
   db.prepare("UPDATE characters SET cash_cents=25000000 WHERE id=?").run(host.id);
-  const purchased=act("buy",{listingId:"plot"}),original=purchased.home.layout;
+  const purchased=act("buy",{listingId:"plot"}),site=purchased.home.layout;
+  assert.equal(site.stairs,undefined);
+  assert.deepEqual(homeSnapshot(site,false).levels[0].gaps,[[0,0,22],[1,0,18],[2,0,22],[3,0,18]]);
+  grant("key",true);
+  const arriving=visit(guest,"enter");
+  assert.throws(()=>visit(guest,"sync",{visitId:arriving.visitId,x:1,y:1,yaw:0,floor:1}),{status:400});
+  const original=act("save",{layout:{...site,stairs:{x:12,y:13,width:2,height:3},upperFloors:[site]},expectedCents:0}).home.layout;
+  visit(guest,"sync",{visitId:arriving.visitId,x:1,y:1,yaw:0,floor:1});
+  visit(guest,"leave",{visitId:arriving.visitId});
   const stairs={...original.stairs,x:3,y:4},upper=original.upperFloors[0];
   const layout={...original,stairs};
   const wall=(x,y,edge)=>({x,y,edge,openingType:"solid",wallStyleId:"painted-plaster"});

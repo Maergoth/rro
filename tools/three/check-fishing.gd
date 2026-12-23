@@ -294,6 +294,7 @@ func run() -> void:
 	view.build_more(100)
 	view.set_process(false)
 	trip.attach(view)
+	view.has_phone=true
 	box=view.angling
 	presence=trip.players
 	presence.set_process(false)

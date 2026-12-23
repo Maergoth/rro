@@ -12,6 +12,10 @@ const TEAL=Color("bdeede")
 const ORANGE=Color("ffe4a3")
 const CENTER=HORIZONTAL_ALIGNMENT_CENTER
 const Atlas=preload("res://scripts/atlas_ui.gd")
+const Devices=preload("res://scripts/personal_devices.gd")
+var device_id:=""
+var device_button:Button
+var picker:Devices
 const GOLD=Color("ffcf80")
 const MINT=Color("8ef1d4")
 const NAVY=Color("0e243d")
@@ -103,6 +107,7 @@ func go_back() -> void:
 	if saving:return
 	match page:
 		"mix":change_page("skills")
+		"devices":change_page("skills")
 		"skills":change_page("stats")
 		"stats":change_page("presets")
 		"presets":change_page("roles")
@@ -325,10 +330,38 @@ func build_skills(role: Dictionary) -> void:
 	var spent:=remaining()==0
 	ui.label(base,Rect2(50,567,538,38),"1 / 1 skill point spent" if spent else "1 skill point left",21,GREEN,820)
 	ui.label(base,Rect2(596,567,728,38),"Class    "+preview() if spent else "",20,BLUE,760,HORIZONTAL_ALIGNMENT_RIGHT)
-	advice=ui.label(base,Rect2(50,607,1276,41),"Next stop   ·   Motor Row. Walk the lot, test drive a car or take a free bike.",18,MID,660)
-	ui.button(base,Rect2(294,665,224,60),"Reset",clear_skill,PALE).disabled=not spent
-	save=ui.button(base,Rect2(918,665,407,60),"Create & play" if spent else "Choose a skill",submit,LIME if spent else PALE,BLUE,21)
-	save.disabled=not spent
+	var offer:=device_offer()
+	var balance:=int(profile.get("cashCents",0))-int(offer.get("price",0))
+	var help:="Next stop   ·   Motor Row. Drive freely or add a phone or tablet for GPS. You can buy one later at home."
+	if offer:help="After buying %s you’ll have %s for your ride and home."%[offer.name,Atlas.money(balance)] if balance>=0 else "Change your device or continue without one to stay within budget."
+	advice=ui.label(base,Rect2(50,607,1276,41),help,18,MID,660)
+	ui.button(base,Rect2(294,665,145,60),"Reset",clear_skill,PALE).disabled=not spent
+	if profile.get("starterDevices",[]):
+		var caption:="%s   ·   %s   ·   Change"%[offer.name,Atlas.money(offer.price)] if offer else "Add phone or tablet   ·   Optional"
+		device_button=ui.button(base,Rect2(454,665,448,60),caption,change_page.bind("devices"),TEAL,BLUE,19)
+	save=ui.button(base,Rect2(918,665,407,60),"Review device" if balance<0 else "Create & play" if spent else "Choose a skill",submit,LIME if spent and balance>=0 else PALE,BLUE,21)
+	save.disabled=not spent or balance<0
+
+func device_offers() -> Array:
+	var offers:Array=profile.get("starterDevices",[]).duplicate(true)
+	for offer in offers:offer.price=roundi(offer.price*(100-2*strengths.count("charisma"))/100.)
+	return offers
+
+func device_offer() -> Dictionary:
+	for offer in device_offers():
+		if offer.id==device_id:return offer
+	return {}
+
+func build_devices() -> void:
+	header("OPTIONAL","Phone or tablet","Choose a device for GPS or pick one up later. You have "+Atlas.money(profile.cashCents)+" to spend.")
+	picker=Devices.new()
+	Atlas.place(base,picker,Rect2(245,196,886,465))
+	picker.setup(device_offers(),profile.cashCents,device_id,pick_device,true)
+
+func pick_device(id:String) -> void:
+	if saving:return
+	device_id=id
+	change_page("skills")
 
 func redraw() -> void:
 	var previous:=get_viewport().gui_get_focus_owner()
@@ -346,6 +379,7 @@ func redraw() -> void:
 		"presets":presets()
 		"stats":build_stats(roles_by_id[role_id])
 		"skills":build_skills(roles_by_id[role_id])
+		"devices":build_devices()
 	if focus_targets.has(restore):
 		if focus_targets[restore].disabled:
 			restore=restore.left(-1)+("-" if restore.ends_with("+") else "+")
@@ -375,6 +409,6 @@ func choose_skill(key: String) -> void:
 	redraw()
 
 func submit() -> void:
-	if saving or strengths.size()!=STAT_BUDGET or remaining()!=0:return
+	if saving or strengths.size()!=STAT_BUDGET or remaining()!=0 or save.disabled:return
 	saving=true
 	ui.game.character_draft.select_skills(self)

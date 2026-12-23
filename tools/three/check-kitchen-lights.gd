@@ -14,6 +14,16 @@ func check(ok:bool,message:String) -> void:
 		push_error(message)
 		failures+=1
 
+func check_fixture(fixture:Node3D,kitchen:bool) -> void:
+	var glass:=0
+	for part:MeshInstance3D in fixture.find_children("*","MeshInstance3D",true,false):
+		for i in part.mesh.get_surface_count():
+			if part.mesh.surface_get_material(i).resource_name=="Glow":
+				glass+=1
+				check(part.get_active_material(i)==(room.interiors.kitchen_lens if kitchen else room.interiors.dining_lens),"Wrong circuit for "+fixture.name)
+			else:check(not part.get_surface_override_material(i),"Translucent fixture hardware on "+fixture.name)
+	check(glass>0,"No diffuser on "+fixture.name)
+
 func run() -> void:
 	Video.values={"fps":60,"vsync":false,"lighting":3,"shadows":3,"reflections":0}
 	room.playable=true
@@ -40,6 +50,8 @@ func run() -> void:
 	check(lights[0].position.x>7. and lights[1].position.x<7.,"Missing purchased pendants")
 	for level in [0.,.4,1.,1.5,2.,0.]:
 		room.preview_dimmer(level)
+		check(is_equal_approx(room.interiors.dining_lens.get_shader_parameter("power"),room.house_gain),"Dining glass missed dimmer")
+		check(room.interiors.kitchen_lens.get_shader_parameter("power")==1.,"Kitchen glass dimmed")
 		check(is_equal_approx(room.interiors.dimmer.position.y,-.073+.053*level),"Switch stopped tracking")
 		for lamp in lights:
 			var kitchen:bool=lamp.position.x>=7.
@@ -52,11 +64,20 @@ func run() -> void:
 	for node:MeshInstance3D in art.high.find_children("*","MeshInstance3D",true,false):
 		var panel:bool=node.mesh==art.meshes.KitchenDiffusers
 		if not panel and node.mesh not in [art.meshes.Diffusers,art.meshes.TaskLight,art.meshes.FrostedGlass]:continue
-		var white:bool=node.get_active_material(0).albedo_color==Color.WHITE
+		var white:bool
+		if node.mesh==art.meshes.FrostedGlass:
+			var lens:=node.get_active_material(0) as ShaderMaterial
+			check(lens and lens.shader==preload("res://scripts/lamp_shade.gdshader"),"Opaque dining globe")
+			white=lens==art.kitchen_lens
+		else:white=node.get_active_material(0).albedo_color==Color.WHITE
 		check(white==(panel or node.position.x>=7.),"Wrong visible brightness on "+node.name)
 		glass_count+=1
 	check(glass_count==8,"Expected two diffuser groups, two hood lights and four bar pendants")
 	for offset in [14,0]:
+		check_fixture(room.placed["pendant-light"+str(offset)],offset==14)
+		art._sconce(Vector3(offset*.5+.3,1.8,.3),0.)
+		var glass:=art.high.get_child(-1).get_node("MilkGlass") as MeshInstance3D
+		check(glass.get_active_material(0)==(art.kitchen_lens if offset else art.dining_lens),"Sconce on wrong circuit")
 		var strip:ShaderMaterial=room.placed["bar-well"+str(offset)].material_overlay
 		check(is_equal_approx(strip.get_shader_parameter("power"),1. if offset else room.house_gain),"Counter strip on wrong circuit")
 	# Inspect lamp data before it reaches the steel shader. A change in house
@@ -80,6 +101,7 @@ func run() -> void:
 	check(is_equal_approx(lights[0].light_energy,2.15) and lights[1].light_energy<2.15,"Quality change reset the dimmer")
 	layout.floorTypes["quarry-tile"]="dining"
 	room.stage(layout)
+	check_fixture(room.placed["pendant-light14"],false)
 	check(room.overhead[0].light_energy<2.15,"Floor finish change did not reassign the lamp")
 	# The host light follows the desk in X/Z but stays on the ceiling.
 	layout.objects=[{"id":"desk","definitionId":"host-stand","x":4,"y":1,"rotation":90}]
@@ -88,6 +110,7 @@ func run() -> void:
 	layout.objects.append({"id":"owned","definitionId":"essential-acoustic-light","x":4,"y":1,"rotation":0})
 	room.stage(layout)
 	check(room.interiors.pendants.is_empty(),"Duplicate host pendant")
+	check_fixture(room.placed["owned"],false)
 	check(room.overhead[0].position.y>1.87 and room.overhead[0].position.y<2.,"Hanging lamp at face height")
 	room.queue_free()
 	await process_frame

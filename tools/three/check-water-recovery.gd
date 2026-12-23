@@ -69,6 +69,16 @@ func run() -> void:
 	var host:=make_trip("puddlejumper-city-car-00")
 	var trip:=host.trip
 	var b:Street=trip.street
+	var original:=b.position_2d
+	for edge in [Vector2.LEFT,Vector2.RIGHT,Vector2.UP,Vector2.DOWN]:
+		var edge_center:Vector2=b.extent*(Vector2.ONE+edge)*.5
+		var heading:float=Vector2.UP.angle_to(edge)*-1.
+		check(not b.roads.water(edge_center+edge*6.35),"Keep the edge sidewalk dry")
+		for depth in [6.4,8.,12.]:
+			var wet:Vector2=edge_center+edge*depth
+			check(b.roads.water(wet) and not b.contacts.contact(b,wet,heading),"Car cannot reach open sea on "+str(edge))
+		check(b.contacts.contact(b,edge_center+edge*16.,heading)=="District boundary","Driving beyond recovery area")
+	b.position_2d=original
 	b.speed=12.
 	for i in 48:b.drive(Vector2.UP,1./90.)
 	check(b.position_2d.x>1784. and not b.water_entry.is_finite(),"Gulf bridge is dry")
@@ -131,6 +141,7 @@ func run() -> void:
 	var slot:=Street.garage_slot(b.places.back(),true)
 	var ack:={"damage":100,"repairCents":4050,"regionId":b.region,"parking":slot}
 	host.api.tow.call(true,ack,200)
+	check(b.exterior_model.get_meta("damage")==100,"Maximum visible damage after flood")
 	check(b.pending_exit and not b.driving and host.api.chunk.is_valid(),"Wait for remote home block")
 	host.api.chunk.call(true,{"chunks":[{"x":1,"z":1,"buildings":[]}]},200)
 	b._process(.016)

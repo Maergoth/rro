@@ -1,4 +1,5 @@
 extends Control
+const Bindings=preload("res://scripts/control_bindings.gd")
 ## Device-local play, authenticated start and finish. Changing phone pages
 ## abandons an unfinished run. Late replies never overwrite the new page.
 const UI=preload("res://scripts/atlas_ui.gd")
@@ -153,7 +154,7 @@ func _board(data:Dictionary) -> void:
 		UI.text(self,Rect2(645,y,225,53),"%d pts"%int(row.points),22,INK,780,HORIZONTAL_ALIGNMENT_RIGHT)
 
 func _play(model) -> void:
-	_reset("ready",HINTS[mode]+"\nPause to save early. Leaving the arcade discards an unfinished run.")
+	_reset("ready",Bindings.hint(HINTS[mode])+"\nPause to save early. Leaving the arcade discards an unfinished run.")
 	run=model
 	perks.clear()
 	UI.text(self,Rect2(0,0,213,50),Rules.TITLES[mode],30,INK,820,HORIZONTAL_ALIGNMENT_LEFT,true)
@@ -242,7 +243,7 @@ func _command(action:int) -> void:
 
 func _input(event:InputEvent) -> void:
 	if not event is InputEventKey or not _active() or not focused:return
-	var k:int=event.keycode
+	var k:int=Bindings.code(event)
 	if not event.pressed:
 		keys.erase(k)
 		return
@@ -333,7 +334,7 @@ func _select(index:int) -> void:
 	if run.ended:_finish()
 	else:
 		_resume()
-		host.notice.text=perk+"   ·   "+HINTS[mode]
+		host.notice.text=perk+"   ·   "+Bindings.hint(HINTS[mode])
 
 func _pause() -> void:
 	if not phase in ["ready","playing"]:return
@@ -351,7 +352,7 @@ func _resume() -> void:
 	overlay.hide()
 	overlay.queue_free()
 	controls.show()
-	host.notice.text=HINTS[mode]
+	host.notice.text=Bindings.hint(HINTS[mode])
 	phase="playing" if run.ticks else "ready"
 	set_process(phase=="playing")
 	_refresh()

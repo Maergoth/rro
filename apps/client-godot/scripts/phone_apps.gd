@@ -1,4 +1,5 @@
 extends Node
+const Bindings=preload("res://scripts/control_bindings.gd")
 ## Keep private messages and photographs out of shift and street streams.
 const UI=preload("res://scripts/atlas_ui.gd")
 const INK:=Color("112f3a")
@@ -292,7 +293,7 @@ func _camera() -> void:
 			scene.position=(preview.size-scene.size)*.5
 			host.phone.refresh())
 	host.action(host.page,Rect2(581,599,296,59),"Take photo",_capture,true,21)
-	host.notice.text="Drag to look around   ·   WASD to walk on foot   ·   Review before sharing"
+	host.notice.text=Bindings.hint("Drag to look around   ·   WASD to walk on foot   ·   Review before sharing")
 
 func _capture() -> void:
 	if not is_instance_valid(host.lens):return

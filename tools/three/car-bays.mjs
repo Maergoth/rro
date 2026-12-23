@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {readFileSync,writeFileSync} from "node:fs";
 
-// The body, trim and glass share one draw. Read the dominant linear RGB
+// The body and trim share one draw, separate from the glass. Read the dominant linear RGB
 // tagged PAINT during staging, before the mesh reaches a GPU. One reference
 // per trim lets all cars reuse the same geometry and keep their original
 // stripe, roof, tire and lamp pigments.

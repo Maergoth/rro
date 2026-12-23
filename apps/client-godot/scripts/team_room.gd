@@ -1,4 +1,5 @@
 extends Control
+const Bindings=preload("res://scripts/control_bindings.gd")
 
 const BLUE=Color("114565")
 const MID=Color("466d81")
@@ -205,12 +206,12 @@ func intro() -> void:
 	var left=ui.panel(roster,Rect2(44,118,626,500),Color("e0f8f3"),33)
 	ui.mark(left,38,34,76,"owner",LIME,BLUE)
 	ui.label(left,Rect2(37,127,550,58),"Start a restaurant together",32,BLUE,850)
-	paragraph(left,37,197,543,"Choose a property when you're ready. You keep the business, sign the loan and set opening days. Press G at home to invite people who are there.")
+	paragraph(left,37,197,543,Bindings.hint("Choose a property when you're ready. You keep the business, sign the loan and set opening days. Press G at home to invite people who are there."))
 	create_button=ui.button(left,Rect2(38,385,550,68),"Create crew",post.bind("create"),LIME,BLUE,22)
 	var right=ui.panel(roster,Rect2(692,118,635,500),PALE,33)
 	ui.mark(right,38,34,76,"player",TEAL,BLUE)
 	ui.label(right,Rect2(37,127,550,58),"Join friends",32,BLUE,850)
-	paragraph(right,37,193,544,"Meet at someone’s home. Press G to join their crew, then take your own vehicle or share an open seat at the curb.")
+	paragraph(right,37,193,544,Bindings.hint("Meet at someone’s home. Press G to join their crew, then take your own vehicle or share an open seat at the curb."))
 	ui.button(right,Rect2(38,385,554,68),"Back",close,TEAL,BLUE,22)
 
 func paragraph(parent,x: int,y: int,w: int,value: String) -> void:

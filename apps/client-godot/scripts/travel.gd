@@ -1,4 +1,5 @@
 extends Control
+const Bindings=preload("res://scripts/control_bindings.gd")
 ## Boarding, choosing a stop and driving share the same street and camera.
 const UI=preload("res://scripts/atlas_ui.gd")
 const PATH:="/v1/commute"
@@ -24,7 +25,7 @@ var queued:Dictionary={}
 var departure:=false
 var parked_again:=false
 var tow_notice:=""
-var tow_count:=0
+var damage_epoch:=0 # Ignore impact replies predating a tow, repair or change of vehicle.
 var origin_id:=""
 var shift_report:Dictionary={}
 var report
@@ -91,6 +92,7 @@ func attach(view) -> void:
 	street.enter.connect(arrive)
 	street.parked.connect(park)
 	street.boarded.connect(choose_destination)
+	street.shop_homes_requested.connect(shop_homes)
 	street.back.connect(street_back)
 	street.garage_request.connect(garage_request)
 	street.directory_requested.connect(read_directory)
@@ -116,7 +118,11 @@ func set_profile(view) -> void:
 	var profile:Dictionary=game.bootstrap.get("character",{})
 	view.walk_scale=1.+float(profile.get("webEffects",{}).get("speed",0.))/100.
 	view.listener_id=profile.get("id","")
+	if view.exterior_model and not (view.dealer and view.dealer.seated) and not (view.ride and view.ride.rider):
+		preload("res://scripts/vehicle_art.gd").identify(view.exterior_model,view.listener_id)
 	view.has_phone=profile.get("phone",false)
+	view.has_tablet=profile.get("workTablet",false)
+	view.phone_model=profile.get("phoneModel","")
 	view.job_search=not game.bootstrap.get("employment") and profile.get("homeRegionId","")==region
 func read_directory(channel:String,employer:Dictionary={}) -> void:
 	if leaving or loading or street.choosing:return
@@ -126,11 +132,12 @@ func read_directory(channel:String,employer:Dictionary={}) -> void:
 	game.read_local(channel,resume_directory,street.realty.target if channel=="sign" else employer,street.lens,street.photo_input)
 
 func shop_homes() -> void:
-	if leaving or loading or not is_instance_valid(choice) or not choice.visible:return
+	if leaving or loading or not street.driving or (ride and ride.rider):return
+	if street.has_navigation() and (not is_instance_valid(choice) or not choice.visible):return
 	street.shopping_homes=not street.shopping_homes
 	close_choices()
 	if street.shopping_homes:
-		street.hud.tell("Look for FOR SALE signs. Walk up and press E to inspect.")
+		street.hud.tell(Bindings.hint("Look for FOR SALE signs. Walk up and press E to inspect."))
 		stream(street.position_2d.x,street.position_2d.y)
 	else:
 		street.realty.refresh(street)
@@ -172,8 +179,7 @@ func places_received(ok:bool,data:Dictionary,_code:int,stamp:=-1) -> void:
 
 func resume_directory() -> void:
 	if leaving or not is_instance_valid(street):return
-	street.has_phone=game.bootstrap.character.get("phone",false)
-	street.job_search=not game.bootstrap.get("employment") and game.bootstrap.character.homeRegionId==region
+	set_profile(street)
 	for place in street.places:
 		if game.bootstrap.get("employment") and place.id==game.bootstrap.employment.restaurantId:
 			place.roleId=game.bootstrap.employment.roleId
@@ -263,6 +269,11 @@ func street_back() -> void:
 
 func choose_destination() -> void:
 	if leaving or street.choosing:return
+	if not street.has_navigation():
+		chosen_before_boarding=false
+		street.free_roam=true
+		if not street.in_garage:street.hud.tell(Bindings.hint("V   Shop homes   ·   Get a phone or tablet from the paper for GPS"))
+		return
 	street.choosing=true
 	street.release()
 	street.hud.hide()
@@ -295,10 +306,9 @@ func close_choices(departing:=true) -> void:
 	street.hud.show()
 	street.hud.refresh(1.)
 	street.capture()
-	if departing and street.driving and street.in_garage:street.leave_garage()
 
 func choose(place:Dictionary,mode:String) -> void:
-	if waiting or leaving or not street.choosing:return
+	if waiting or leaving or not street.choosing or not street.has_navigation():return
 	if mode not in ["manual","automatic"] or (ride and ride.rider):return
 	street.manual()
 	street.set_destination(place)
@@ -310,12 +320,12 @@ func choose(place:Dictionary,mode:String) -> void:
 	if mode=="automatic":street.start_auto()
 
 func get_out(place:Dictionary) -> void:
-	if waiting or leaving or not street.choosing or (ride and ride.rider):return
+	if waiting or leaving or not street.choosing or not street.has_navigation() or (ride and ride.rider):return
 	if not choice.parked_at(place):return
 	close_choices(false)
-	street.disembark()
 	street.set_destination(place)
-	street.arrive()
+	street.disembark(true)
+	if not street.exit_motion:street.arrive()
 
 func stream(x:float,z:float) -> void:
 	request_number+=1
@@ -389,7 +399,8 @@ func arrive(place:Dictionary) -> void:
 		var request:={"action":"enter","ownerId":place.ownerId,"siteId":place.id}
 		var door:Vector2i=street.entering_door
 		if door.x>=0:request.door=[door.x,door.y]
-		game.api.request_json(Threshold.PATH,HTTPClient.METHOD_POST,request,admitted,true)
+		var cached:=threshold.cached_entry(place,request)
+		game.api.request_json(Threshold.PATH,HTTPClient.METHOD_POST,request,admitted.bind(cached),true)
 	elif place.get("id")==route.get("id") and direct.is_valid():
 		finish(direct)
 	elif place.get("kind")=="home" and place.get("ownerId"):
@@ -407,27 +418,34 @@ func arrive(place:Dictionary) -> void:
 		else:street.resume_trip("This restaurant is closed.")
 	else:cancel()
 
-func admitted(ok:bool,data:Dictionary,_code:int) -> void:
+func admitted(ok:bool,data:Dictionary,_code:int,cached:Dictionary={}) -> void:
 	if leaving or not is_inside_tree() or not is_instance_valid(street):return
 	loading=false
 	if not ok:
 		threshold.discard()
 		street.entering_door=Vector2i(-1,-1)
 		street.door_blocked=true
+		street.update_camera()
 		street.resume_trip(data.get("error",{}).get("message","The door is locked."))
 		refresh_places()
 		return
+	if data.get("reuseGround",false):
+		data.data.home.layout=cached.home.layout.merged(data.data.home.layout,true)
+		if not data.data.has("furniture"):data.data.furniture=cached.furniture
 	var crossing:={"session":data,"street":street,"view":threshold.take(data)}
 	finish(game.open_address.bind(region,data.ownerId,crossing))
 
 func garage_request(body:Dictionary) -> void:
+	if body.action=="service":
+		await players.confirm_driver(true)
+		if leaving or not is_instance_valid(street):return
 	if body.action=="flood":
-		tow_count+=1
+		damage_epoch+=1
 		loading=true
 		await players.confirm_driver()
 		send_tow(body)
 		return
-	game.api.post_json("/v1/character/garage",body,garage_received.bind(body,tow_count))
+	game.api.post_json("/v1/character/garage",body,garage_received.bind(body,damage_epoch))
 
 func send_tow(body:Dictionary,attempt:=0) -> void:
 	if leaving or not is_instance_valid(street) or not street.recovering:return
@@ -443,7 +461,8 @@ func tow_received(ok:bool,data:Dictionary,code:int,body:Dictionary,attempt:int) 
 	var notice:String=data.get("error",{}).get("message","Couldn’t confirm tow. Checking saved parking.")
 	var slot:Dictionary=data.get("parking",{})
 	if ok:
-		var where:="home" if slot.kind=="garage" else "to Motor Row"
+		var home_curb:bool=slot.kind=="street" and street.places.any(func(p):return p.kind=="home" and p.mine and Vector2(p.x,p.z).distance_to(Vector2(slot.x,slot.z))<8.)
+		var where:="home" if slot.kind=="garage" or home_curb else "to Motor Row"
 		notice="Flooded   ·   Towed %s   ·   %d%% damage   ·   Repair $%.2f"%[where,data.damage,data.repairCents/100.]
 	# Reload the authoritative street if the driver moved districts, changed
 	# houses elsewhere, or lost the connection and cannot confirm the move.
@@ -465,19 +484,32 @@ func tow_received(ok:bool,data:Dictionary,code:int,body:Dictionary,attempt:int) 
 	if street.dealer:street.dealer.quoted_at=-31000
 	players.last_point=Vector2.INF
 	players.clock=0.
+	apply_damage(body.sku,int(data.damage))
 	street.complete_tow(slot,notice)
 
-func garage_received(ok:bool,data:Dictionary,_code:int,body:Dictionary,prior_tows:int) -> void:
+func apply_damage(sku:String,amount:int) -> void:
+	# An impact reply can arrive after boarding another player's car or a demo.
+	var parked:Dictionary={}
+	if street.dealer and street.dealer.seated:parked=street.dealer.original
+	elif street.ride and street.ride.rider:parked=street.ride.original
+	if parked.get("vehicle_sku",street.vehicle_sku)==sku:
+		var car:Node3D=parked.get("exterior_model",street.exterior_model)
+		if is_instance_valid(car) and amount>=int(car.get_meta("damage",0)):
+			preload("res://scripts/vehicle_art.gd").damage(car,amount)
+
+func garage_received(ok:bool,data:Dictionary,_code:int,body:Dictionary,epoch:int) -> void:
 	if leaving or not is_instance_valid(street):return
 	if body.action=="impact":
-		if prior_tows!=tow_count:return
+		if epoch!=damage_epoch:return
 		if not ok:
 			street.hud.tell(data.get("error",{}).get("message","Couldn’t update vehicle damage"))
 			return
 		if street.dealer:street.dealer.quoted_at=-31000
+		apply_damage(body.sku,int(data.damage))
 		street.hud.tell("Damage %d%%   ·   +$%.2f / month   ·   Repair $%.2f"%[data.damage,data.wearCents/100.,data.repairCents/100.])
 		return
 	if ok:
+		if body.action in ["repair","service","buy","select"]:damage_epoch+=1
 		game.bootstrap.character.cashCents=data.cash
 		if game.bootstrap.has("inventory"):game.bootstrap.inventory.cashCents=data.cash
 		if data.has("pickup"):

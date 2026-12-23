@@ -6,6 +6,28 @@ func _initialize() -> void:
 	root.unfocusable=true
 	run.call_deferred()
 
+func plate_check(model:Node3D,cam:Camera3D,hover:Label3D) -> void:
+	var plate:Vector4=model.get_meta("plate_rect")
+	var target:=model.to_global(Vector3(plate.x,plate.y,0.))
+	cam.position=target+Vector3(-3.,.75,.5)
+	cam.look_at(target)
+	var px:=cam.unproject_position(target)
+	hover.aim(cam,px)
+	assert(not hover.visible,"No player IDs on unsold stock")
+	Art.identify(model,"character_a713bdfa-f6b1-4018-8048-6605cb92a477")
+	hover.aim(cam,px)
+	assert(hover.visible and hover.text=="Player ID    A713-BDFA-F6B1" and not hover.no_depth_test)
+	hover.aim(cam,cam.unproject_position(target+Vector3.UP*.326))
+	assert(not hover.visible,"The trunk is not the plate")
+	cam.position=target+Vector3.RIGHT*7.
+	cam.look_at(target)
+	hover.aim(cam,cam.unproject_position(target))
+	assert(not hover.visible,"No reading through the front")
+	cam.position=target+Vector3.LEFT*16.
+	cam.look_at(target)
+	hover.aim(cam,cam.unproject_position(target))
+	assert(not hover.visible,"No distant IDs")
+
 func run() -> void:
 	var stage:=Render.new()
 	root.add_child(stage)
@@ -17,6 +39,8 @@ func run() -> void:
 	cam.environment.background_color=Color("839bac")
 	cam.fov=31.
 	cam.current=true
+	var hover:=preload("res://scripts/car_plate.gd").new()
+	cam.add_child(hover)
 	var deck:=MeshInstance3D.new()
 	deck.mesh=PlaneMesh.new()
 	deck.scale=Vector3(120,1,120)
@@ -44,11 +68,26 @@ func run() -> void:
 			stage.add_child(model)
 			assert(model.get_child_count()==1 and stage.contours.size()==1)
 			stage.contours.clear()
+			if DisplayServer.get_name()=="headless":plate_check(model,cam,hover)
 			var parts:=model.find_children("*","MeshInstance3D",true,false)
 			assert(parts.size()==5)
 			var budget:=0
 			for part:MeshInstance3D in parts:
-				assert(part.mesh.get_surface_count()==1 and part.mesh.surface_get_format(0)&Mesh.ARRAY_FORMAT_NORMAL)
+				var body:=part.name.begins_with("body")
+				assert(part.mesh.get_surface_count()==(2 if body else 1) and part.mesh.surface_get_format(0)&Mesh.ARRAY_FORMAT_NORMAL)
+				if body:
+					assert(part.get_active_material(1)==stage.coach_glass())
+					assert(part.mesh.surface_get_array_index_len(1)>0)
+					budget+=part.mesh.surface_get_array_index_len(1)
+					var paint:ShaderMaterial=part.get_active_material(0)
+					assert(paint==model.get_meta("coach_material"))
+					Art.damage(model,45)
+					var partial:Vector4=paint.get_shader_parameter("deformation")
+					assert(partial.x>0. and partial.x<1.)
+					Art.damage(model,100)
+					assert(paint.get_shader_parameter("deformation").x==1.)
+					Art.damage(model,0)
+					assert(paint.get_shader_parameter("deformation").x==0.)
 				budget+=part.mesh.surface_get_array_index_len(0)
 			largest=maxi(budget,largest)
 			var size:Array=car.variants[j].size

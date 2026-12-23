@@ -180,6 +180,9 @@ func _model(out:Batch,model:Node3D,pose:Transform3D,key:String) -> void:
 	var transient:=model.get_node_or_null("InUse") if _residential else null
 	for part:MeshInstance3D in model.find_children("*","MeshInstance3D",true,false):
 		if transient and (part==transient or transient.is_ancestor_of(part)):continue
+		# The hardware pass treats triangles as opaque. Leave the transmitting
+		# shell out, while retaining the lamp stand, ribs, cap and socket.
+		if _residential and part.name=="Shade" and model.has_meta("shade_lit"):continue
 		if part.mesh and part.visible:
 			var local:=inverse*part.global_transform
 			var part_key:=key+"/"+str(part.name)

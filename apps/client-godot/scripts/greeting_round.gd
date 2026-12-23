@@ -1,4 +1,5 @@
 extends Control
+const Bindings=preload("res://scripts/control_bindings.gd")
 ## The guest previews each line with their expression. Send both choices
 ## together so stepping away halfway through never claims the tip.
 signal line_chosen(count:int)
@@ -145,6 +146,6 @@ func _input(event:InputEvent) -> void:
 			if not choices[i].disabled:
 				_preview(i)
 				break
-	elif event.keycode in [KEY_E,KEY_ENTER,KEY_KP_ENTER,KEY_SPACE] and preview>=0:pick(preview)
+	elif Bindings.code(event) in [KEY_E,KEY_ENTER,KEY_KP_ENTER,KEY_SPACE] and preview>=0:pick(preview)
 	else:return
 	get_viewport().set_input_as_handled()

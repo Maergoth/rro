@@ -22,6 +22,21 @@ export function homeSnapshot(plan:HomeLayout,inside:boolean) {
   const doors:number[][]=[[],[],[],[]];
   const levels=homeFloors(plan).map((level,index)=>{
     const windows:number[][]=[[],[],[],[]];
+    const runs:number[][]=[];
+    if(level.buildSite){
+      // Public gaps in each elevation. No private interior information.
+      const built=new Set(level.walls.map(w=>`${w.edge}:${w.x}:${w.y}`));
+      for(let side=0;side<4;side++){
+        for(let i=0;i<(side%2?height:width);i++){
+          const x=side===1?width-1:side===3?0:i,y=side===0?0:side===2?height-1:i;
+          if(built.has(`${sides[side]}:${x}:${y}`))continue;
+          const last=runs.at(-1);
+          if(last&&last[0]===side&&last[1]! + last[2]! === i)last[2]=last[2]!+1;
+          else runs.push([side,i,1]);
+        }
+      }
+    }
+    const elevation={windows,...(runs.length?{gaps:runs}:{})};
     const walls:[number,number,number,number,string?][]=[];
     const paint:[number,number,number,string][]=[];
     const addWall=(x:number,y:number,dx:number,dy:number,style:string)=>{
@@ -44,10 +59,11 @@ export function homeSnapshot(plan:HomeLayout,inside:boolean) {
       }
     }
     for(const edge of windows)edge.sort((a,b)=>a-b);
-    if(!inside)return {windows};
+    if(!inside)return elevation;
     // Encode contiguous stripes, including non-default bathroom and kitchen finishes.
     const stripes:Array<[number,number,number,string]>=[];
-    for(const {x,y,surfaceId} of level.cells){
+    for(const {x,y,surfaceId:finish,unfinished} of level.cells){
+      const surfaceId=unfinished?(index?"site-slab":"site-earth"):finish;
       const last=stripes.at(-1);
       if(last&&last[1]===y&&last[0]+last[2]===x&&last[3]===surfaceId)last[2]++;
       else stripes.push([x,y,1,surfaceId]);
@@ -73,11 +89,11 @@ export function homeSnapshot(plan:HomeLayout,inside:boolean) {
       else lining.push(row);
     }
     const controls=[...new Set(level.switches?.map(s=>s.y*width+s.x))];
-    return {windows,walls,stripes,pieces,...(plan.stairs?{steps:[plan.stairs.x,plan.stairs.y]}:{}),
+    return {...elevation,walls,stripes,pieces,...(plan.stairs?{steps:[plan.stairs.x,plan.stairs.y]}:{}),
       ...(lining.length?{lining}:{}),...(controls.length?{controls}:{})};
   });
   for(const edge of doors)edge.sort((a,b)=>a-b);
-  return {width,height,levels,...(doors.some(edge=>edge.length)?{doors}:{})};
+  return {width,height,levels,...(plan.buildSite?{buildSite:true}:{}),...(doors.some(edge=>edge.length)?{doors}:{})};
 }
 
 // Keep the address directory small. The same nearby blocks that have a

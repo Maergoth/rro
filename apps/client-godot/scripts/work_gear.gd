@@ -35,7 +35,7 @@ static func slot(item: Dictionary,stock: Dictionary,role_id: String) -> String:
 const GEAR_PER_ATTRIBUTE:=25.0
 
 static func stat_points(raw:float,base:=0.0) -> String:
-	return String.num(base+raw/GEAR_PER_ATTRIBUTE,1)
+	return String.num(base+raw/GEAR_PER_ATTRIBUTE,2 if roundi(base*100.)%10 else 1)
 
 static func bonus(item: Dictionary,role_id: String,show_duty:=true) -> String:
 	var boosts: Dictionary=item.roleStats.get(role_id,item.roleStats.values()[0])

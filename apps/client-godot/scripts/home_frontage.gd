@@ -48,6 +48,7 @@ func received(ok:bool,data:Dictionary,_code:int) -> void:
 	if not is_inside_tree() or not ok or data.origin.id!=builder.draft.state.home.siteId:return
 	data.character_look=builder.game.bootstrap.character.get("appearance",{})
 	var preview:=Street.new()
+	preview.listener_id=builder.game.bootstrap.character.get("id","")
 	add_child(preview)
 	if not await preview.load_download(data,true):return
 	if not is_inside_tree() or data.origin.id!=builder.draft.state.home.siteId:
@@ -72,6 +73,8 @@ func install(lot:Dictionary) -> void:
 		# in the same world direction after crossing the selected threshold.
 		builder.view.yaw=wrapf(street.yaw-turn,-PI,PI)
 		builder.view.pitch=street.pitch
+		if is_instance_valid(builder.view.front_leaf) and street.entering_door==Vector2i(2,builder.draft.entry.x):
+			builder.view.front_leaf.swing(true,1.)
 		street.entering_door=Vector2i(-1,-1)
 		builder.view.eye_camera()
 		builder.aim()
@@ -200,7 +203,7 @@ func sync_view() -> void:
 			view.lens.environment.sky=street.lens.environment.sky
 			view.lens.environment.background_mode=Environment.BG_SKY
 		else:view.lens.environment.background_mode=Environment.BG_COLOR
-	street.district.visible=first and view.street_sight.can_see(view.lens,view.map_size,view.WALL_HEIGHT)
+	street.district.visible=first and (view.get("open_site") or view.street_sight.can_see(view.lens,view.map_size,view.WALL_HEIGHT))
 	set_process(needs_work())
 
 func depart() -> Street:

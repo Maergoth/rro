@@ -315,6 +315,9 @@ func contains(p:Vector2,r:float) -> bool:
 	return bool(junctions[j]&corner) and Vector2(minf(u,40.-u),minf(v,40.-v)).length_squared()<=(r+1.1)*(r+1.1)
 
 func water(p:Vector2) -> bool:
+	if cells.x>0:
+		var edge:=maxf(maxf(-p.x,-p.y),maxf(p.x-cells.x*BLOCK,p.y-cells.y*BLOCK))
+		if edge>0.:return edge>6.36
 	if not banks:return false
 	var k:=Vector2i((p/BLOCK).floor())
 	if protected.has(k):return false

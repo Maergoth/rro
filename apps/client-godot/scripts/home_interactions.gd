@@ -132,8 +132,10 @@ func cook(model:Node3D,plate:Dictionary) -> void:
 	var pan:=new_effect(model)
 	plating=pan
 	pan.set_meta("meal",plate.name)
-	# Centre the skillet on the front middle grate of the six-burner range.
-	pan.position=Vector3(0,float(model.get_meta("top"))+.003,.222)
+	# Aim the handle out of the mini range, clear of adjacent appliances.
+	var single:=model.has_meta("single_burner")
+	pan.position=Vector3(0,float(model.get_meta("top"))+.003,0. if single else .222)
+	if single:pan.rotation.y=-PI*.5
 	breakfast.serve(pan,plate.id,true,plate.name.to_lower().begins_with("herb"))
 	builder.timeout=0
 	eggs=false
@@ -457,8 +459,8 @@ func interact() -> void:
 		"floor-lamp","nightstand":
 			var light:=OmniLight3D.new()
 			light.name="Bulb"
-			# The opaque shade surrounds the emitter. It still casts shadows
-			# from overhead lights, but must not black out its own bulb.
+			# Light passes through the shade. Keep the bulb and metal socket
+			# from casting a shadow over their own emitter.
 			light.shadow_caster_mask&=~view.LAMP_HOUSING
 			new_effect(model).add_child(light)
 			light.position=model.get_meta("light_point",Vector3.UP*(1.43 if kind=="floor-lamp" else .85))

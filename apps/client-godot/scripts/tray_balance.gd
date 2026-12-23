@@ -1,4 +1,5 @@
 extends Control
+const Bindings=preload("res://scripts/control_bindings.gd")
 ## Arrange the real servings above the worker's hand. Only the center of
 ## gravity and the grabbed item's footprint are drawn in screen space.
 const UI=preload("res://scripts/atlas_ui.gd")
@@ -335,7 +336,7 @@ func _notification(what:int) -> void:
 
 func _unhandled_key_input(event:InputEvent) -> void:
 	if not home or submitted or not event is InputEventKey or not event.pressed or event.echo:return
-	if event.keycode in [KEY_E,KEY_ENTER,KEY_KP_ENTER]:
+	if Bindings.code(event) in [KEY_E,KEY_ENTER,KEY_KP_ENTER]:
 		get_viewport().set_input_as_handled()
 		_carry()
 	elif event.keycode==KEY_ESCAPE:

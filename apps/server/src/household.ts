@@ -4,6 +4,7 @@ import type {ContentRegistry} from "./content.js";
 import {transaction} from "./database.js";
 import {RESTED_XP_LIMIT,restedXp} from "./rested-xp.js";
 import {assertOffClock} from "./style-shop.js";
+import {buyDevice,deviceCatalog,deviceModel} from "./personal-devices.js";
 import {ApiError,type Database} from "./types.js";
 
 // Shelf life in days, breakfast portions per supplier pack.
@@ -32,15 +33,16 @@ export function household(db:Database,reg:ContentRegistry,id:string,session:stri
     const home=db.prepare("SELECT layout_json FROM player_housing WHERE character_id=? AND tenure IS NOT NULL").get(id);
     if(!home)throw new ApiError(409,"Move into a home first.");
     const row=db.prepare("SELECT * FROM households WHERE character_id=?").get(id);
-    let revision=Number(row?.revision??0),phone=!!row?.phone,last=Number(row?.breakfast_at??0),earned=0,expired=0;
-    const stock:Stock=row?JSON.parse(String(row.provisions)):{lots:[{key:"egg-carton",portions:2,until:now+14*day}]};
+    let revision=Number(row?.revision??0),phone=Number(row?.phone??0),last=Number(row?.breakfast_at??0),earned=0,expired=0;
+    const pantry=row?JSON.parse(String(row.provisions)):null;
+    const stock:Stock=pantry?.lots?pantry:{lots:[{key:"egg-carton",portions:2,until:now+14*day}]};
     const discount=discountPercent(db,id);
     const catalog=Object.entries(packs).map(([key,[days,portions]])=>{
       const item=reg.supplies.find(s=>s.id===key)!;
       const variant=item.variants[0]!;
       return {key,sku:variant.key,name:item.name,price:retail(variant.priceCents,discount),days,portions};
     });
-    const device=retail(15900,discount);
+    const devices=deviceCatalog(discount),device=devices[0]!.price;
     const action=body.action;
     if(action!=="view"&&body.revision!==revision)throw new ApiError(409,"The pantry changed. Check your supplies again.");
     if(body.source==="phone"&&!phone)throw new ApiError(403,"Get a cellphone from the paper first.");
@@ -57,9 +59,8 @@ export function household(db:Database,reg:ContentRegistry,id:string,session:stri
         throw new ApiError(409,"Insufficient shared funds.");
     };
     if(action==="phone"){
-      if(phone)throw new ApiError(409,"You already own a cellphone.");
-      debit(device);
-      phone=true;
+      // Older newspaper clients offered just the Slate One.
+      phone=buyDevice(db,id,body.model===undefined?{...body,model:"slate"}:body,phone,discount);
     }else if(action==="order"){
       if(!Array.isArray(body.items)||!body.items.length||body.items.length>12||stock.lots.length+body.items.length>24)
         throw new ApiError(400,"Order up to 12 packs. The pantry holds 24.");
@@ -109,12 +110,12 @@ export function household(db:Database,reg:ContentRegistry,id:string,session:stri
       }
     }else if(action!=="view")throw new ApiError(400,"Choose a household action.");
     // No calendar job or heartbeat. Reconcile dated batches on entry and use.
-    if(!row||expired||stale||action!=="view"){
+    if(!pantry?.lots||expired||stale||action!=="view"){
       db.prepare(`INSERT INTO households(character_id,revision,phone,provisions,breakfast_at) VALUES(?,?,?,?,?)
         ON CONFLICT(character_id) DO UPDATE SET revision=excluded.revision,phone=excluded.phone,
-        provisions=excluded.provisions,breakfast_at=excluded.breakfast_at`).run(id,++revision,Number(phone),JSON.stringify(stock),last);
+        provisions=excluded.provisions,breakfast_at=excluded.breakfast_at`).run(id,++revision,phone,JSON.stringify(stock),last);
     }
     const cash=Number(db.prepare("SELECT cash_cents FROM characters WHERE id=?").get(id)!.cash_cents);
-    return {revision,phone,device,discount,expired,stale,earned,cash,now,bonusAt:last?last+8*3600000:0,catalog,recipes,...stock};
+    return {revision,phone:!!phone,phoneModel:deviceModel(phone),device,devices,discount,expired,stale,earned,cash,now,bonusAt:last?last+8*3600000:0,catalog,recipes,...stock};
   });
 }

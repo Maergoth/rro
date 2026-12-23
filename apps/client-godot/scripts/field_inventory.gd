@@ -1,4 +1,5 @@
 extends Control
+const Bindings=preload("res://scripts/control_bindings.gd")
 ## Live, owner-only inventory. The same sheet opens in each setting. Street
 ## fishing actions only exist while the player is actually walking outside.
 const UI=preload("res://scripts/atlas_ui.gd")
@@ -64,7 +65,7 @@ func items_received(ok:bool,state:Dictionary,_code:int,stamp:int) -> void:
 func _input(event:InputEvent) -> void:
 	if not is_visible_in_tree() or not event is InputEventKey or not event.pressed or event.echo:return
 	get_viewport().set_input_as_handled()
-	if event.keycode in [KEY_ESCAPE,KEY_I]:close()
+	if Bindings.code(event) in [KEY_ESCAPE,KEY_I]:close()
 
 func close() -> void:
 	hide()

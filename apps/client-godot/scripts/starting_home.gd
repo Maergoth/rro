@@ -297,7 +297,7 @@ func rebuild() -> void:
 func add_listing(item:Dictionary) -> void:
 	var price:=UI.money(item.monthlyCents)+" / month" if mode=="rent" else UI.money(item.priceCents)
 	var info:="%d × %d tiles   ·   %d items   ·   %d %s per type"%[item.width,item.height,item.objectLimit,item.bonusSlots,"bonus" if item.bonusSlots==1 else "bonuses"]
-	if item.get("floorCount",1)>1:info="%d floors   ·   "%item.floorCount+info
+	if item.id!="plot" and item.get("floorCount",1)>1:info="%d floors   ·   "%item.floorCount+info
 	if mode=="build":
 		Art.place(details,Rect2(238,247,235,155),item)
 		UI.text(details,Rect2(24,392,663,51),item.name+"    ·    "+price,27,INK,820,CENTER)

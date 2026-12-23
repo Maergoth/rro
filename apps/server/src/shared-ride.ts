@@ -2,7 +2,6 @@ import {randomBytes} from "node:crypto";
 import {characterLook} from "./character-look.js";
 import {depth,width} from "./district-lots.js";
 import {styleShop} from "./style-shop.js";
-import {ownedPaint} from "./vehicle-terms.js";
 import {streetPlayer} from "./street-presence.js";
 import {ApiError,type Database} from "./types.js";
 
@@ -109,6 +108,7 @@ export function rideNotice(db:Database,id:string,session:string,now=Date.now()){
     const driver=ride.driver.id===id;
     if((driver?ride.driver:ride.passenger).session===session)return {
       token:ride.token,vehicle:ride.vehicle,paintSeed:ride.paintSeed,driverId:ride.driver.id,driver,
+      damage:streetPlayer(db,ride.driver.id,now)?.damage,
       peer:driver?ride.passenger.profile:ride.driver.profile,pose:ride.pose,revision:ride.revision,controls:ride.controls};
   }
   const r=index.requests.get(id);
@@ -160,7 +160,7 @@ function directRequest(db:Database,index:Directory,id:string,session:string,body
     cancel(index,r,"Seat no longer available.");
     throw new ApiError(409,"Seat no longer available.");
   }
-  const ride:Ride={region:r.region,vehicle:r.vehicle,paintSeed:ownedPaint(db,id,r.vehicle),token:randomBytes(12).toString("hex"),
+  const ride:Ride={region:r.region,vehicle:r.vehicle,paintSeed:driver.paintSeed,token:randomBytes(12).toString("hex"),
     checked:now,driver:profile(db,id,session,now),passenger:profile(db,r.passenger,r.riderSession,now),
     pose:sample,revision:1,controls:{radio:0,cue:0,fan:0,heat:2,glass0:0,glass1:0,door0:0,door1:0,lights:0,volume:5}};
   inputs(ride,body,true,now);

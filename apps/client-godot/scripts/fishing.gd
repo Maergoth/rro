@@ -217,7 +217,7 @@ func cancel_cast() -> void:
 func _input(event:InputEvent) -> void:
 	if not visible or not street.focused:return
 	var key:bool=event is InputEventKey and event.pressed and not event.echo
-	if key and event.keycode in [KEY_ESCAPE,KEY_I]:
+	if key and Bindings.code(event) in [KEY_ESCAPE,KEY_I]:
 		get_viewport().set_input_as_handled()
 		if round_view and not busy:cancel_cast()
 		else:close()
@@ -228,7 +228,7 @@ func _input(event:InputEvent) -> void:
 
 func locate() -> void:
 	if not target:return
-	street.set_destination(target)
+	if street.hud.route_allowed():street.set_destination(target)
 	close()
 	street.hud.show_map()
 	street.hud.factor=4.
@@ -251,11 +251,11 @@ func fishing_actions(panel:Control) -> void:
 		UI.primary(sell)
 		sell.disabled=amount==0
 		UI.text(panel,Rect2(355,662,457,50),"New gear equips on purchase.",18,PAPER)
-	else:UI.text(panel,Rect2(32,662,774,50),"Find Tide & Timber on the map. Press E by a waterside railing to cast.",18,PAPER)
+	else:UI.text(panel,Rect2(32,662,774,50),Bindings.hint("Find Tide & Timber on the map. Press E by a waterside railing to cast."),18,PAPER)
 
 func treasure(panel:Control) -> void:
 	UI.text(panel,Rect2(32,144,767,62),target.name+"    ·    "+target.address,25,GOLD,750)
-	var note:=UI.text(panel,Rect2(32,226,741,137),"Search both banks inside the marked circle for a wooden lid poking out of the dirt. Walk up and press E to dig. Anyone can claim the chest first.",23,PAPER)
+	var note:=UI.text(panel,Rect2(32,226,741,137),Bindings.hint("Search both banks inside the marked circle for a wooden lid poking out of the dirt. Walk up and press E to dig. Anyone can claim the chest first."),23,PAPER)
 	note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	var hours:=maxi(0,ceili((float(data.map.expires)*.001-Time.get_unix_time_from_system())/3600.))
 	UI.text(panel,Rect2(32,399,740,42),"Up to %d hours left   ·   Public treasure"%hours,20,SKY)

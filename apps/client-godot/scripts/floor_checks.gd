@@ -1,4 +1,5 @@
 extends Control
+const Bindings=preload("res://scripts/control_bindings.gd")
 ## This layer knows physical locations and our own walk. It never reads ticket
 ## availability, patience, complaints, or the results of another player's check.
 signal requested(spot_id: String)
@@ -94,10 +95,10 @@ func update_state(snapshot: Dictionary) -> void:
 				style.content_margin_left=31
 				style.content_margin_right=10
 		queue_redraw()
-	_hint.text="Click to walk and check   ·   WASD move"
-	if _walking:_hint.text="Walking to "+_spots[_walking].label+"   ·   WASD to stop"
+	_hint.text=Bindings.hint("Click to walk and check   ·   WASD move")
+	if _walking:_hint.text="Walking to "+_spots[_walking].label+Bindings.hint("   ·   WASD to stop")
 	_near.disabled=nearest_id.is_empty()
-	_near.text="F    Check nearby" if not nearest_id else "F    Check "+_spots[nearest_id].label
+	_near.text=Bindings.hint("F    Check nearby") if not nearest_id else Bindings.hint("F    Check ")+_spots[nearest_id].label
 
 func _sync_buttons() -> void:
 	for id in badges.keys():

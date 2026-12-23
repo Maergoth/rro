@@ -2212,6 +2212,7 @@ function initializeDatabase(db:Database,registry:ContentRegistry):Database{
       character_id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, session_id TEXT NOT NULL,
       visit_id TEXT NOT NULL, expires_at INTEGER NOT NULL,
       floor INTEGER NOT NULL DEFAULT 0, floor_count INTEGER NOT NULL DEFAULT 1,
+      map_width INTEGER NOT NULL, map_height INTEGER NOT NULL,
       x REAL NOT NULL, y REAL NOT NULL, yaw REAL NOT NULL,
       display_name TEXT NOT NULL, appearance TEXT NOT NULL, activity TEXT,
       gathering INTEGER NOT NULL DEFAULT 0

@@ -82,6 +82,11 @@ func run() -> void:
 				var linear:=color.srgb_to_linear()
 				check(shell.get_shader_parameter("body_rgb")==Vector3(linear.r,linear.g,linear.b),"Paint uniform "+variant.key)
 				check(Color(color,.46).is_equal_approx(cab.body_paint),"Hood and doors "+variant.key)
+				check(cab.frame.open==(name=="speedster") and cab.half>=cab.frame.half,"Cabin fit "+variant.key)
+				check(shell.get_shader_parameter("upholstery")==design.leather,"Same upholstery in both views "+variant.key)
+				check(shell.get_shader_parameter("inlay")==design.trim,"Same inlay in both views "+variant.key)
+				var hood:ShaderMaterial=b.exterior_model.get_meta("hood_material")
+				check(hood.get_shader_parameter("body_rgb")==shell.get_shader_parameter("body_rgb"),"Same hood color "+variant.key)
 				var imperial:Texture2D=cab.cluster.paint.albedo_texture
 				b.hud.speed_unit="km/h"
 				b.update_camera(.08)

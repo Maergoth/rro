@@ -4,7 +4,7 @@ import {signup} from "../dist/server/auth.js";
 import {closeMonths} from "../dist/server/career.js";
 import {commuteBonus,startCommute} from "../dist/server/commute-xp.js";
 import {commute} from "../dist/server/commute.js";
-import {streetPresence} from "../dist/server/street-presence.js";
+import {streetPlayer,streetPresence} from "../dist/server/street-presence.js";
 import {loadContent} from "../dist/server/content.js";
 import {createDatabase} from "../dist/server/database.js";
 import {lineup} from "../dist/server/dealership.js";
@@ -283,6 +283,64 @@ test("wear is bounded, debounces collisions, affects the real bill and can only 
   assert.deepEqual(parked(sku),place);
   assert.deepEqual(fixed.items.find(v=>v.bay),old);
   assert.throws(()=>request(repair),{status:409});
+});
+
+test("drive-in repairs require a fresh stopped driver in the correct bay and never move saved parking",t=>{
+  const {db,id,view,request,purchase,parked,at,fund}=fixture(t);
+  const [car,spare]=view().offers;
+  request(purchase(spare));
+  const {sku}=car;
+  const initial=request(purchase(car,{financing:"loan"})).items.find(v=>v.bay);
+  const place=parked(sku);
+  const lot=commute(db,id,{action:"start",regionId:pickupRegion}).places.filter(p=>p.kind==="dealer");
+  assert.equal(lot.length,5);
+  const shop=lot[2],pose={regionId:pickupRegion,x:shop.x,z:shop.z+18.5,yaw:Math.PI,
+    mode:"car",vehicle:sku,stopped:true};
+  const drive=(changes={},session="")=>streetPresence(db,id,{...pose,...changes},Date.now(),session);
+  const hit={action:"impact",sku,mph:45};
+  const bill=request(hit);
+  const service={action:"service",sku,pickupRegion,pickupShop:shop.id,repairAt:bill.repairAt,repairCents:bill.repairCents};
+  const balance=view().cash;
+  assert.throws(()=>request({...service,...pose}),{status:409},"a submitted location cannot stand in for street presence");
+  drive({},"wrong-session");
+  assert.throws(()=>request(service),{status:409});
+  for(const change of [{x:shop.x+1.51},{z:shop.z+19.76},{yaw:Math.PI/2},{stopped:false},{mode:"foot"},
+      {previewPaint:12},{watch:true,passenger:true},{vehicle:spare.sku},{regionId:"us-gulf-coast"}]){
+    drive(change);
+    assert.throws(()=>request(service),{status:409});
+  }
+  drive();
+  for(const change of [{pickupShop:lot[0].id},{pickupShop:undefined},{sku:spare.sku},
+      {repairCents:0},{repairAt:undefined},{pickupRegion:undefined}])
+    assert.throws(()=>request({...service,...change}));
+  at(start+5001);
+  assert.throws(()=>request(service),{status:409});
+  assert.equal(view().cash,balance);
+  // A passenger can stay in the car while the driver approves service.
+  drive({seat:false,damage:100});
+  assert.equal(streetPlayer(db,id,Date.now()).damage,bill.damage);
+  fund(bill.repairCents-1);
+  assert.throws(()=>request(service),{status:409});
+  assert.equal(view().items.find(v=>v.bay).damage,bill.damage);
+  fund(balance);
+  const receipt=request(service);
+  assert.equal(streetPlayer(db,id,Date.now()).damage,0);
+  assert.equal(receipt.cash,balance-bill.repairCents);
+  assert.deepEqual(receipt.items.find(v=>v.bay),initial);
+  assert.ok(!receipt.pickup);
+  assert.throws(()=>request(service),{status:409});
+  for(const branch of lot){
+    at(Date.now()+2000);
+    const next=request(hit);
+    assert.equal(streetPlayer(db,id,Date.now()).damage,next.damage);
+    assert.equal(next.repairCents,bill.repairCents);
+    drive({x:branch.x,z:branch.z+18.5,yaw:0});
+    const here={...service,pickupShop:branch.id};
+    assert.throws(()=>request(here),{status:409},"identically priced later damage requires a new quote");
+    assert.equal(request({...here,repairAt:next.repairAt}).items.find(v=>v.bay).damage,0);
+  }
+  assert.equal(view().cash,balance-bill.repairCents*(1+lot.length));
+  assert.deepEqual(parked(sku),place);
 });
 
 test("only the nearby driver of a selected personal car can report a full length in open water",t=>{

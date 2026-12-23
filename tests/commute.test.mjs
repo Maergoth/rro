@@ -15,7 +15,7 @@ import {train} from "../dist/server/training.js";
 import {changeHousing,ensureResidence,housing,housingParcels} from "../dist/server/housing.js";
 import {exterior} from "../dist/server/exterior.js";
 import {foundRestaurant} from "../dist/server/layout-service.js";
-import {commute} from "../dist/server/commute.js";
+import {commute,towHome} from "../dist/server/commute.js";
 import {rideNotice,sharedRide} from "../dist/server/shared-ride.js";
 import {streetPresence,leaveStreet,returnLocation} from "../dist/server/street-presence.js";
 import {garage} from "../dist/server/supplier.js";
@@ -23,7 +23,7 @@ import {personalCosts} from "../dist/server/personal-upkeep.js";
 import {homeVisit,currentPresence,visitDirectory} from "../dist/server/home-visits.js";
 import {manageCrew} from "../dist/server/crew.js";
 import {meetCrew} from "./meet-crew.mjs";
-import {location,businessLots,dealerLots,fishingSites,areaAt,width,depth,chunkSize,streetAddress,parcelLots,streetFront,naturalWater} from "../dist/server/district-lots.js";
+import {location,businessLots,dealerLots,fishingSites,areaAt,width,depth,chunkSize,streetAddress,parcelLots,streetFront,naturalWater,openWater} from "../dist/server/district-lots.js";
 import {coastlines,samples} from "../dist/server/district-water.js";
 import {addressPoint} from "../dist/server/market-sites.js";
 
@@ -40,6 +40,7 @@ function start(t,disk=false){
     const id=account.characterId;
     train(db,reg,id,{starter:true,points:1,strengths:["dexterity","dexterity","luck","stamina","intellect"],skills:["cook-fundamental-1"]});
     buyStartingCar(db,reg,id,{bike:true});
+    db.prepare("INSERT INTO households(character_id,phone,provisions) VALUES(?,1,'{}')").run(id);
     db.prepare("UPDATE characters SET home_region_id=?,cash_cents=20000000 WHERE id=?").run(regionId,id);
     return account;
   });
@@ -48,6 +49,17 @@ function start(t,disk=false){
     act:(action,params={})=>changeHousing(db,id,{action,version:housing(db,id).version,regionId,listingId:"studio",...params}),
     travel:(params={})=>commute(db,id,{action:"start",regionId,...params})};
 }
+
+test("free driving works without a device and explicit routes require a phone or tablet",t=>{
+  const {db,id,travel}=start(t);
+  const route=()=>travel({destinationId:"car-shop"}).destination.id;
+  assert.equal(route(),"car-shop");
+  db.prepare("DELETE FROM households WHERE character_id=?").run(id);
+  assert.ok(travel().origin);
+  assert.throws(route,{status:403});
+  db.prepare("INSERT INTO character_inventory VALUES(?, 'host-seating-tablet',1,?,?)").run(id,Date.now(),Date.now());
+  assert.equal(route(),"car-shop");
+});
 
 test("street addresses are stable, unique and numbered by facing sidewalk",()=>{
   const count=width*depth/400;
@@ -151,6 +163,48 @@ test("street sales partition dry frontages without altering normal scenery or li
   }
   assert.deepEqual([...shapes].sort(),["block","corner","deep","single","wide"]);
   assert.ok(homes>0);
+});
+
+test("daily city listings leave permanent neighbours, apartments retain their address and park at the curb",t=>{
+  const {db,id,travel,act}=start(t);
+  db.prepare("UPDATE characters SET cash_cents=90000000 WHERE id=?").run(id);
+  const now=Date.now(),center={x:width/2,z:depth/2};
+  const stocks=Array.from({length:4},(_,i)=>commute(db,id,{action:"chunks",regionId,...center,shopHomes:true},now+i*86400000).chunks);
+  const listings=stocks.map(chunks=>chunks.flatMap(c=>c.sales).filter(([, ,kind])=>kind!=="plot"));
+  const all=listings.flat().map(([n])=>n);
+  assert.equal(all.length,new Set(all).size);
+  for(const day of listings)assert.ok(day.length>0&&day.length<all.length*.5);
+  const [lot,shape,listingId]=listings[0][0];
+  const address=location(lot);
+  const before=stocks[0].flatMap(c=>c.buildings).find(p=>p.id==="lot-"+lot);
+  assert.ok(before.apartmentStories>=3&&!before.hasGarage);
+  const off=listings[1][0][0];
+  assert.throws(()=>housing(db,id,regionId,undefined,undefined,"single",off),{status:409});
+  assert.throws(()=>act("buy",{area:"city",listingId,parcel:{lot:off,shape}}),{status:409});
+  const offer=housing(db,id,regionId,undefined,undefined,shape,lot).listings.find(o=>o.id===listingId);
+  assert.match(offer.name,/apartment/);
+  const {home}=act("buy",{area:"city",listingId,parcel:{lot,shape},expectedCents:-offer.priceCents});
+  const {origin}=travel({originId:home.siteId});
+  assert.equal(origin.apartmentStories,before.stories);
+  assert.deepEqual([origin.x,origin.z,origin.hasGarage],[address.x,address.z,false]);
+  const yard=exterior(db,id,"home",home.siteId);
+  assert.equal(yard.hasGarage,false);
+  assert.throws(()=>exterior(db,id,"home",home.siteId,{version:0,exterior:{...yard.exterior,garageSide:"left"}}),/no garage/);
+  assert.throws(()=>travel({action:"park",vehicle:"bike",kind:"garage",x:origin.x,z:origin.z,placeId:home.siteId}),/curb/);
+  const {parking}=towHome(db,id,regionId,"bike");
+  assert.equal(parking.kind,"street");
+  assert.deepEqual(travel().parking,parking);
+  assert.equal(Math.abs(+(parking.z-origin.z).toFixed(1)),7.2);
+  db.prepare("UPDATE street_parking SET garage_id=?,x=1,z=1 WHERE character_id=?").run(home.siteId,id);
+  assert.deepEqual(travel().parking,parking);
+});
+
+test("the outer pavement stays dry on every coast and a full car length fits offshore",()=>{
+  for(const point of [n=>[-n,100],n=>[width+n,100],n=>[100,-n],n=>[100,depth+n],n=>[-n,depth+n]]){
+    for(const n of [0.01,4,6.35])assert.equal(openWater(regionId,...point(n)),false);
+    for(const n of [6.37,8,12,15.9])assert.equal(openWater(regionId,...point(n)),true);
+    assert.equal(openWater(regionId,...point(17)),false);
+  }
 });
 
 test("an exact street quote uses the deed's region and area, and two simultaneous buyers pay for one parcel once",async t=>{
@@ -283,6 +337,7 @@ test("water recovery overrides impact debounce and restores the selected car and
   assert.deepEqual({...returnLocation(db,id)},{kind:"street",regionId,siteId:home.id});
   const disk=reopen(),trip=travel({resume:true,originId:home.id});
   assert.deepEqual(trip.parking,result.parking);
+  assert.equal(trip.damage,100);
   assert.equal(trip.resume,undefined);
   assert.equal(garage(disk,reg,account,{action:"view"}).items.find(v=>v.bay).damage,100);
   assert.deepEqual(travel({regionId:away,action:"frontage"}).parking,{});

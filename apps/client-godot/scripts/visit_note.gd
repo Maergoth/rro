@@ -1,4 +1,5 @@
 extends Panel
+const Bindings=preload("res://scripts/control_bindings.gd")
 ## A reading is a sample taken on arrival. Only perception supplies ongoing notices.
 const UI=preload("res://scripts/atlas_ui.gd")
 const Round=preload("res://scripts/activity_round.gd")
@@ -250,12 +251,12 @@ func update_state(snapshot: Dictionary) -> void:
 				var k:Dictionary=snapshot.kitchen
 				caption.text+="\n%d of %d burners free"%[k.available,k.capacity]
 			else:caption.text+="   ·   "+("Just checked" if age==0 else "%ds ago"%age)
-		if cards:caption.text+="   ·   F to check again"
+		if cards:caption.text+=Bindings.hint("   ·   F to check again")
 		action.visible=not cards and sample.has("taskId")
-		action.text="E   View ticket"
+		action.text=Bindings.hint("E   View ticket")
 		for ticket in snapshot.get("tasks",[]):
 			if ticket.id==sample.get("taskId") and ticket.get("context",{}).get("part")=="refill":
-				action.text="E   Refill"
+				action.text=Bindings.hint("E   Refill")
 				break
 	elif messages:
 		reading={"id":"cue","cue":true}

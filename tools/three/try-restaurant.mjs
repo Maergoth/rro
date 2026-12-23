@@ -17,6 +17,7 @@ const server=createHttpServer(db,reg,live),socket=attachRealtime(server,db,live)
 const test=process.argv.includes("--test"),market=process.argv.includes("--market"),headless=test&&!process.argv.includes("--render");
 try{
   const {account,sessionToken}=signup(db,reg,{username:"studio_driver",displayName:"River",email:"river@example.invalid",password:randomUUID()});
+  db.prepare("INSERT INTO households(character_id,phone,provisions) VALUES(?,1,'{}')").run(account.characterId);
   if(market){
     db.prepare("UPDATE characters SET home_region_id='us-mid-atlantic' WHERE id=?").run(account.characterId);
   }else{

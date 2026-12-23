@@ -35,6 +35,7 @@ try{
   const id=account.characterId,regionId="us-mid-atlantic";
   train(db,reg,id,{starter:true,points:1,strengths:["dexterity","dexterity","luck","stamina","intellect"],skills:["cook-fundamental-1"]});
   buyStartingCar(db,reg,id,{bike:true});
+  db.prepare("INSERT INTO households(character_id,phone,provisions) VALUES(?,1,'{}')").run(id);
   db.prepare("UPDATE style_profiles SET pending=0 WHERE character_id=?").run(id);
   db.prepare("INSERT INTO career_paths VALUES(?,?)").run(id,"solo");
   db.prepare("UPDATE characters SET home_region_id=? WHERE id=?").run(regionId,id);

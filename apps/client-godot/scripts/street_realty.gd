@@ -16,6 +16,9 @@ var target:Dictionary={}
 func read(chunks:Array,columns:int) -> void:
 	parcels.clear()
 	for chunk in chunks:
+		var apartments:={}
+		for item in chunk.get("buildings",[]):
+			if item.has("apartmentStories"):apartments[item.id]=true
 		for sale in chunk.get("sales",[]):
 			var lot:=int(sale[0])
 			var ix:=lot%columns
@@ -23,8 +26,10 @@ func read(chunks:Array,columns:int) -> void:
 			var block:=Vector2i(ix>>1,iz>>1)
 			if not parcels.has(block):parcels[block]=[]
 			var point:=Vector2(10+20*ix+(1.38 if ix%2==0 else -1.38),10+20*iz+(5.48 if iz%2 else -5.48))
+			var caption:String=LAND[sale[1]] if sale[2]=="plot" else NAMES[sale[2]]
+			if apartments.has("lot-"+str(lot)):caption="Loft apartment" if sale[2]=="loft" else "Studio apartment"
 			parcels[block].append({"lot":lot,"shape":sale[1],"listingId":sale[2],"point":point,
-				"title":LAND[sale[1]] if sale[2]=="plot" else NAMES[sale[2]]})
+				"title":caption})
 
 func refresh(street) -> void:
 	for key:Vector2i in shown.keys():

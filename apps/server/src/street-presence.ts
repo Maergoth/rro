@@ -1,4 +1,4 @@
-import {ownedPaint} from "./vehicle-terms.js";
+import {vehicleAppearance} from "./vehicle-terms.js";
 import {characterLook} from "./character-look.js";
 import {depth,width} from "./district-lots.js";
 import {styleShop} from "./style-shop.js";
@@ -13,8 +13,8 @@ export const STREET_STALE_MS=5000;
 const PROFILE_MS=60_000;
 const MODES=["foot","car","bike"] as const;
 type Mode=typeof MODES[number];
-type Entry={regionId:string;x:number;z:number;yaw:number;vx:number;vz:number;mode:Mode;vehicle:string;paintSeed:number;preview:boolean;at:number;
-  session:string;stopped:boolean;checkpoint:number;dirty:boolean;watch:boolean};
+type Entry={regionId:string;x:number;z:number;yaw:number;vx:number;vz:number;mode:Mode;vehicle:string;paintSeed:number;damage:number;preview:boolean;at:number;
+  session:string;stopped:boolean;stationary:boolean;checkpoint:number;dirty:boolean;watch:boolean};
 type Profile={name:string;look:ReturnType<typeof characterLook>;at:number};
 type Roster={entries:Map<string,Entry>;profiles:Map<string,Profile>};
 const rosters=new WeakMap<Database,Roster>();
@@ -103,7 +103,8 @@ export function nearbyStreetPlayers(db:Database,id:string,region:string,x:number
     if(!who){entries.delete(other);continue;}
     players.push({id:other,name:who.name,...(known.has(other)?{}:{look:who.look}),
       x:entry.x,z:entry.z,yaw:entry.yaw,vx:entry.vx,vz:entry.vz,mode:entry.mode,vehicle:entry.vehicle,
-      ...(entry.stopped?{stopped:true}:{}),...(entry.paintSeed?{paintSeed:entry.paintSeed}:{}),ageMs:now-entry.at});
+      ...(entry.stopped?{stopped:true}:{}),...(entry.paintSeed?{paintSeed:entry.paintSeed}:{}),
+      ...(entry.damage?{damage:entry.damage}:{}),ageMs:now-entry.at});
   }
   return players;
 }
@@ -142,15 +143,18 @@ export function streetPresence(db:Database,id:string,body:Record<string,unknown>
     const lane=(key:string,at:number,limit:number)=>body.mode!=="foot"&&typeof body[key]==="number"
       &&(at===0||at===limit)&&Math.abs(body[key]-at)<=4?body[key]:at;
     const px=lane("laneX",x,width),pz=lane("laneZ",z,depth);
-    const stopped=body.stopped===true&&body.mode==="car";
+    // A repair can be made with a passenger on board. Only advertise
+    // stopped cars for ride requests if the passenger seat is available.
+    const stationary=body.stopped===true&&body.mode==="car";
+    const stopped=stationary&&body.seat!==false;
     // A test drive can show a different delivery of a car the driver already
     // owns. Its preview paint never changes the garage or the return point.
     const preview=body.mode==="car"&&typeof body.previewPaint==="number"&&Number.isInteger(body.previewPaint)
       &&body.previewPaint>0&&body.previewPaint<=65535;
-    const paintSeed=!vehicle||body.mode!=="car"?0:preview?Number(body.previewPaint):
-      prior?.vehicle===vehicle&&prior.mode==="car"&&!prior.preview&&prior.session===session?prior.paintSeed:ownedPaint(db,id,vehicle);
-    const entry:Entry={regionId:region,x:Math.max(-4,px),z:Math.max(-4,pz),yaw,vx:stopped?0:bounded(body.vx,60),vz:stopped?0:bounded(body.vz,60),
-      mode:body.mode as Mode,vehicle,paintSeed,preview,at:now,session,watch,stopped,
+    const {paintSeed,damage}=!vehicle||body.mode!=="car"||preview?{paintSeed:preview?Number(body.previewPaint):0,damage:0}:
+      prior?.vehicle===vehicle&&prior.mode==="car"&&!prior.preview&&prior.session===session?prior:vehicleAppearance(db,id,vehicle);
+    const entry:Entry={regionId:region,x:Math.max(-4,px),z:Math.max(-4,pz),yaw,vx:stationary?0:bounded(body.vx,60),vz:stationary?0:bounded(body.vz,60),
+      mode:body.mode as Mode,vehicle,paintSeed,damage,preview,at:now,session,watch,stopped,stationary,
       checkpoint:prior?.checkpoint??0,dirty:!prior||prior.dirty||prior.x!==px||prior.z!==pz||prior.yaw!==yaw||prior.vehicle!==vehicle};
     entries.set(id,entry);
     if(!prior||prior.mode!==entry.mode||prior.watch!==watch||now-entry.checkpoint>=20_000)checkpoint(db,id,entry);

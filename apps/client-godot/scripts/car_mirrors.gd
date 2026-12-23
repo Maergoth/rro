@@ -14,11 +14,11 @@ var capture:SubViewport
 var camera:Camera3D
 var rear:=Transform3D.IDENTITY
 
-func setup(_view,center:float,half:float,left:Node3D,right:Node3D,day:float) -> void:
+func setup(_view,center:float,half:float,left:Node3D,right:Node3D,day:float,pane_height:=.648,rake:=.31) -> void:
 	trim.shader=Trim.MATERIAL
 	trim.set_shader_parameter("day",day)
 	var bracket:=Trim.new()
-	var at:=Vector3(center*.60,1.503,-.70)
+	var at:=Vector3(center*.7,.866+pane_height,-.65+rake-.309)
 	bracket.place(at)
 	# The open-top car has a windscreen header but no roof liner.
 	bracket.panel(Vector3(0,.119,.324),Vector3(.056,.029,.237),HOUSING,.013)

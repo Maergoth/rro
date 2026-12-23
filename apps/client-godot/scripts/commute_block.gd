@@ -26,6 +26,8 @@ func reveal(id:String,live:bool,indoors:=false) -> void:
 	for layer in ["Shell","Glazing","GroundProxy","WindowInterior"]:
 		var piece:=art.get_node_or_null(layer) as Node3D
 		if piece:piece.visible=not indoors and (layer!="GroundProxy" or not live)
+	var door:=art.get_node_or_null("FrontDoor") as Node3D
+	if door:door.visible=not live and not indoors
 	var contents:=art.get_node_or_null("WindowInterior") as Facade.Contents
 	if contents:contents.show_ground(live)
 
@@ -364,7 +366,8 @@ func facade(place:Dictionary,region:String) -> void:
 	var z:=float(place.z)
 	var inward:=1. if fposmod(x,40.)<20. else -1.
 	var side:=float(place.facing)
-	var home:bool=place.kind=="home" or place.has("listingId")
+	var home:bool=place.kind=="home" or place.get("dwelling",place.has("listingId"))
+	var apartments:=place.has("apartmentStories")
 	var eatery:bool=place.kind=="restaurant"
 	var style:=posmod(int(place.style),PAINT.size())
 	var wall:String=PAINT[style]
@@ -388,12 +391,21 @@ func facade(place:Dictionary,region:String) -> void:
 	var glass:=LIGHT if place.get("lit",false) else GLASS
 	var design:Architecture
 	if home:
-		for i in [-1,1]:
-			_box(center+width*.25*i,top+width*.078,z,width*.53,.17,7.21,roof,.302*i)
-		for i in 9:
-			_box(center,top+width*.016*(i+.5),front,width*(.99-i*.105),width*.017,.035,wall)
-		_box(center+width*.28,top+.66,z,.68,1.97,.62,wall)
-		_box(center+width*.28,top+1.67,z,.75,.13,.70,trim)
+		if apartments:
+			_box(center,top+.09,z,width+.24,.23,7.01,trim)
+			for level in range(1,levels):
+				var ledge:float=level*3.02+.57
+				_box(center,ledge,front+side*.36,width*.77,.15,.94,trim)
+				_box(center,ledge+.87,front+side*.79,width*.77,.075,.085,roof)
+				for rail in 15:
+					_box(center+(rail-7)*width*.054,ledge+.46,front+side*.79,.042,.86,.05,roof)
+		else:
+			for i in [-1,1]:
+				_box(center+width*.25*i,top+width*.078,z,width*.53,.17,7.21,roof,.302*i)
+			for i in 9:
+				_box(center,top+width*.016*(i+.5),front,width*(.99-i*.105),width*.017,.035,wall)
+			_box(center+width*.28,top+.66,z,.68,1.97,.62,wall)
+			_box(center+width*.28,top+1.67,z,.75,.13,.70,trim)
 	else:
 		design=Architecture.new(self,place,region,Vector3(center,top,front),inward,wall,trim,glass)
 		design.skyline()
@@ -437,7 +449,7 @@ func facade(place:Dictionary,region:String) -> void:
 			else:design.upper(y,level)
 	if home:
 		for d in [-1,1]:window(x+2.08*d,1.59,front,side,1.26,glass,trim,place,0 if d<0 else 1)
-		garage(x+inward*5.,z,side,wall,trim,place.get("mine",false))
+		if place.get("hasGarage",true):garage(x+inward*5.,z,side,inward,wall,trim,place.get("mine",false))
 		_box(x,2.74,front+side*.38,2.25,.18,.83,roof)
 	else:
 		design.fascia(place)
@@ -490,10 +502,11 @@ func custom_property(place:Dictionary) -> void:
 				entrances[key]=Transform2D(Vector2(frame.basis.x.x,frame.basis.x.z),normal,center)
 			house_doors[place.id]=entrances
 		var bay:=Vector2(origin.x+inward*(door_x+Facade.DRIVE),origin.z-Facade.BAY_DEPTH*side)
-		if place.mine:
-			for s in [-1,1]:solids.append(Rect2(bay+Vector2(1.46*s-.09,-2.99),Vector2(.18,5.98)))
-			solids.append(Rect2(bay+Vector2(-1.51,-2.94*side-.07),Vector2(3.02,.14)))
-		else:solids.append(Rect2(bay-Vector2(1.55,2.99),Vector2(3.1,5.98)))
+		if place.get("hasGarage",true):
+			if place.mine:
+				for s in [-1,1]:solids.append(Rect2(bay+Vector2(1.46*s-.09,-2.99),Vector2(.18,5.98)))
+				solids.append(Rect2(bay+Vector2(-1.51,-2.94*side-.07),Vector2(3.02,.14)))
+			else:solids.append(Rect2(bay-Vector2(1.55,2.99),Vector2(3.1,5.98)))
 	else:
 		var left:=minf(origin.x+(1.8 if house else 0.)*horizontal,origin.x+12.*horizontal)
 		solids.append(Rect2(left,place.z-2.67,10.2 if house else 11.52,5.34))
@@ -516,10 +529,14 @@ func window(x:float,y:float,z:float,side:float,w:float,glass:String,trim:String,
 	_box(x,y-.94,z+side*.117,w+.25,.105,.31,WHITE)
 	if place:glimpse(place,Vector3(x,y,z+side*.1575),Vector3.BACK*side,w,1.75,slot)
 
-func garage(x:float,z:float,side:float,wall:String,trim:String,open:bool) -> void:
+func garage(x:float,z:float,side:float,inward:float,wall:String,trim:String,open:bool) -> void:
 	for i in [-1,1]:
 		_box(x+i*1.73,1.46,z,.18,2.92,6.42,wall)
-	_box(x,2.94,z,3.84,.26,6.76,trim)
+	# The house wall ends 1.5 m from the centre of the bay. Stop the
+	# flashing there and keep each fascia proud of the 6.76 m wall.
+	var outer:=1.92
+	var inner:=1.50
+	_box(x+inward*(outer-inner)*.5,2.94,z,outer+inner,.26,6.90,trim)
 	_box(x,1.43,z-side*3.13,3.51,2.84,.18,DARK)
 	_box(x,-.02,z+.36*side,3.38,.056,7.41,INK)
 	if not open:

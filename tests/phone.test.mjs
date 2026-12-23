@@ -13,7 +13,7 @@ test("phone contacts require consent, DMs are private and photos follow current 
   const when=Date.now();
   const call=(character,action,peer,fields={},at=when)=>phone(db,character,{character,action,peer,...fields},at);
   assert.throws(()=>call(a,"people"),{status:403});
-  for(const id of [a,b,c])db.prepare("INSERT INTO households(character_id,phone,provisions) VALUES(?,1,'{}')").run(id);
+  for(const [id,code] of [[a,1],[b,3],[c,4]])db.prepare("INSERT INTO households(character_id,phone,provisions) VALUES(?,?,'{}')").run(id,code);
   assert.equal(call(a,"people").people.length,2);
   assert.equal(call(a,"request",b).people.find(p=>p.id===b).relation,"sent");
   assert.throws(()=>call(a,"accept",b),{status:409});

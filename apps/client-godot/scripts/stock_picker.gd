@@ -1,4 +1,5 @@
 extends Panel
+const Bindings=preload("res://scripts/control_bindings.gd")
 ## The walk-in shows stock on the shelf and at each workstation separately.
 ## The server reserves capacity for the trip when it accepts a pickup.
 signal picked(kind:String,item:String,count:int)
@@ -149,7 +150,7 @@ func _choose(index:int) -> void:
 		summary.text="Carry   %d / %d space"%[space,TRIP]
 		if space>_free(drawer):summary.text+="   ·   Other stock returns to the walk-in."
 		summary.add_theme_color_override("font_color",GOLD if space>_free(drawer) else PALE)
-		take.text="E    Take to "+("grill" if kind=="protein" else "prep")
+		take.text=Bindings.hint("E    Take to ")+("grill" if kind=="protein" else "prep")
 		UI.primary(take)
 	else:
 		summary.text="No reserve left." if not row or int(row.reserve)<=0 else "No room for another portion of this item."
@@ -177,7 +178,7 @@ func _submit() -> void:
 
 func navigate(event:InputEventKey) -> bool:
 	if not event.pressed:return false
-	match event.keycode:
+	match Bindings.code(event):
 		KEY_E,KEY_ENTER,KEY_KP_ENTER:
 			if not event.echo:_submit()
 		KEY_TAB:

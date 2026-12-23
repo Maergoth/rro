@@ -28,6 +28,8 @@ func setup(art,item:Dictionary) -> void:
 	stage.add_child(pivot)
 	var model:MeshInstance3D=art.place(null,pivot,item)
 	bounds=model.get_aabb()
+	var shade:=model.get_node_or_null("Shade") as MeshInstance3D
+	if shade:bounds=bounds.merge(shade.get_aabb())
 	model.position=-bounds.get_center()
 	bounds.position=model.position
 	if item.carpet:pitch=1.15

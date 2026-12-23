@@ -8,6 +8,7 @@ import {loadContent} from "../dist/server/content.js";
 import {createDatabase,transaction} from "../dist/server/database.js";
 import {signup,login,addCharacter,authenticateToken,selectCharacter} from "../dist/server/auth.js";
 import {wallet} from "../dist/server/wallet.js";
+import {deviceProfile} from "../dist/server/personal-devices.js";
 import {createHttpServer} from "../dist/server/http-server.js";
 import {checkout,draftRevision} from "../dist/server/character-checkout.js";
 import {LiveService} from "../dist/server/live-service.js";
@@ -219,6 +220,30 @@ test("pool old reserves once, preserve broke weeks and never duplicate mirrored 
     // already mirrors the full balance.
     if(i===1)db.prepare("DELETE FROM account_wallets WHERE account_id=?").run(account.id);
   }
+});
+
+test("a starter phone is optional, priced after training and rolls back with the character",t=>{
+  const db=createDatabase(":memory:",reg);
+  t.after(()=>db.close());
+  const {account,sessionToken}=signup(db,reg,credentials);
+  const id=account.characterId;
+  const body={revision:draftRevision(db,id),training:{...starter,strengths:["charisma",...starter.strengths.slice(1)]},
+    creator,enterWorld:true,changes:[]};
+  const offer={model:"tide",price:19502};
+  const save=(device,apply=()=>{})=>checkout(db,reg,account,sessionToken,{...body,device},apply);
+  assert.throws(()=>save({...offer,model:"unknown"}),{status:400});
+  assert.throws(()=>save({...offer,price:1}),{status:409});
+  db.prepare("UPDATE characters SET cash_cents=? WHERE id=?").run(offer.price-1,id);
+  assert.throws(()=>save(offer),{status:409});
+  money(db,account,offer.price-1);
+  db.prepare("UPDATE characters SET cash_cents=? WHERE id=?").run(reg.startingCashCents,id);
+  assert.throws(()=>save(offer,()=>{throw Error("cancel")}),/cancel/);
+  assert.equal(wallet(db,id).cashCents,reg.startingCashCents);
+  assert.equal(deviceProfile(db,id).phone,false);
+  save(offer);
+  assert.equal(deviceProfile(db,id).phoneModel,"tide");
+  assert.throws(()=>save(offer),{status:409});
+  assert.equal(wallet(db,id).cashCents,reg.startingCashCents-offer.price);
 });
 
 test("the first character is free and additional characters pay once on successful checkout",t=>{

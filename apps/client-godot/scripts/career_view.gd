@@ -1,4 +1,5 @@
 extends Control
+const Bindings=preload("res://scripts/control_bindings.gd")
 const UI=preload("res://scripts/atlas_ui.gd")
 const Town=preload("res://scripts/neighborhood.gd")
 const Backdrop=preload("res://scripts/career_sky.gd")
@@ -1012,7 +1013,7 @@ func start_steps(parent) -> void:
 	label(box,Rect2(56,154,1193,46),data.character.training.classLabel+"    ·    Shared cash "+money(data.character.cashCents)+"    ·    You can change crews later.",20,MID)
 	var entries: Array=[
 		["create","owner","Start a crew","Invite friends with G at home. Buy a property when you’re ready. You take the loan and keep owner controls on any job.","Create crew",LIME],
-		["solo","chef","Start on your own","Find work, buy a restaurant or meet at someone’s place and press G to join their crew.","Continue",AMBER]]
+		["solo","chef","Start on your own",Bindings.hint("Find work, buy a restaurant or meet at someone’s place and press G to join their crew."),"Continue",AMBER]]
 	for i in entries.size():
 		var entry: Array=entries[i]
 		var tile:=panel(box,Rect2(51+618*i,227,598,349),PALE,34)

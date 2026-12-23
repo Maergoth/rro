@@ -13,6 +13,12 @@ const LAMP="ffda81"
 const STEP:=4.08
 const LOT_DEPTH:=27.
 const POST_X:=6.14
+# Vehicle center tolerance, measured from the centerline of the front
+# street. The server checks the same bounds against the last driver report.
+const REPAIR_Z:=28.5
+const REPAIR_TOLERANCE:=Vector2(1.5,1.25)
+const REPAIR_ANGLE:=.35
+var service_sign:Label3D
 var origin:Vector2
 var bodies:Dictionary={}
 var tags:Dictionary={}
@@ -89,7 +95,7 @@ func build(block,base:Vector2,branch:="Motor Row") -> void:
 	frontage(block,x,z+6.97,branch)
 	block._box(x,.007,z+20.,26.6,.014,LOT_DEPTH,TARMAC)
 	block._box(x,.016,z+19.93,7.7,.009,26.82,"465869")
-	for n in 10:
+	for n in 6:
 		for s:float in [-1.,1.]:
 			block._box(x+.22*s,.025,z+8.68+n*2.41,.52,.005,.09,"aec2bb")
 	for s:float in [-1.,1.]:
@@ -144,9 +150,80 @@ func build(block,base:Vector2,branch:="Motor Row") -> void:
 	for n in 14:
 		block._box(x, .12+n*.165,z+32.988,21.72,.093,.056,"765443")
 	block._box(x,2.52,z+33.12,21.9,.07,.32,LAMP)
-	block._box(x,1.46,z+32.918,7.2,1.54,.121,DARK)
-	label_3d(self,Vector3(x,1.47,z+32.836),PI,branch.to_upper(),MILK,.78,6.)
 	label_3d(self,Vector3(x,1.53,z+33.246),0.,branch.to_upper(),MILK,.78,6.)
+	repair_garage(block,x,z)
+
+# Span the two display canopies. Leave the sidewalks alongside the lift
+# open for people walking up to A5–6 and B5–6. Everything except the two
+# signs bakes into the same block batch as the showroom.
+func repair_garage(block,x:float,z:float) -> void:
+	var front:=z+23.6
+	var rear:=z+33.
+	var track:=z+REPAIR_Z
+	var steel:="263c46"
+	var enamel:="bf6043"
+	block._box(x,3.26,front+4.81,8.26,.19,9.65,steel)
+	block._box(x,3.37,front+4.81,8.16,.055,9.65,"a1b4bd")
+	block._box(x,2.82,rear+.12,8.16,.6,.22,steel)
+	block._box(x,3.22,front,9.37,1.09,.39,DARK)
+	block._box(x,3.79,front,9.46,.095,.51,AQUA)
+	block._box(x,2.68,front,9.35,.065,.46,GOLD)
+	label_3d(self,Vector3(x,3.23,front-.208),PI,"REPAIRS",MILK,.82,4.4)
+	block._box(x,1.54,rear-.09,4.45,1.22,.15,steel)
+	block._box(x,1.54,rear-.18,4.24,.99,.038,"0c2333")
+	service_sign=label_3d(self,Vector3(x,1.54,rear-.21),PI,"DRIVE IN",AQUA,.51,3.99)
+	# Recessed alignment deck with painted approach arrows and low runways.
+	block._box(x,.026,track,5.86,.01,7.42,"545d67")
+	block._box(x,.034,track,3.16,.009,7.22,steel)
+	for j in 4:
+		block._box(x,3.076,front+1.05+j*2.35,8.13,.16,.14,"405066")
+	for s:float in [-1.,1.]:
+		var post:=x+4.52*s
+		block._box(post,1.36,front,.23,2.72,.26,steel)
+		block._box(post,.48,front,.32,.96,.34,GOLD)
+		block.solids.append(Rect2(post-.16,front-.17,.32,.34))
+		for i in 3:
+			block._box(post,.21+.28*i,front,.325,.103,.345,steel)
+			block._box(x+s*(2.95+.37*i),3.22,front-.215,.175,.62,.056,GOLD if i!=1 else MILK,s*.44)
+			var stripe:=Basis(Vector3.UP,s*.52)*Basis.from_scale(Vector3(1.06,.01,.15))
+			block._boxes.append([Transform3D(stripe,Vector3(x+.45*s,.031,front-2.35+i*.74)),GOLD])
+		var side_wall:=x+s*3.78
+		block._box(side_wall,1.59,rear-1.12,.18,3.18,2.24,steel)
+		block.solids.append(Rect2(side_wall-.09,rear-2.24,.18,2.24))
+		block._box(side_wall-s*.104,1.59,rear-1.12,.034,1.26,2.15,"a1b4bd")
+		block._box(side_wall-s*.124,1.09,rear-1.12,.014,.148,2.15,enamel)
+		block._box(x+s*2.27,2.97,track,.26,.09,7.83,steel)
+		block._box(x+s*2.27,2.913,track,.15,.04,7.62,LAMP)
+		block._box(x+s*1.5,.044,track,.119,.013,7.14,GOLD)
+		block._box(x+s*.92,.047,track,.57,.02,6.53,"405066")
+		for i in 6:
+			block._box(x+s*.92,.06,track+(i-2.5)*1.2,.5,.012,.05,"87969c")
+		# Fitted rear tool drawers, handles and a high task light.
+		var cabinet:=x+s*2.96
+		block._box(cabinet,.52,rear-.2,1.37,1.04,.43,steel)
+		block._box(cabinet,1.044,rear-.2,1.42,.068,.49,"a1b4bd")
+		block.solids.append(Rect2(cabinet-.71,rear-.445,1.42,.49))
+		for i in 4:
+			block._box(cabinet,.21+i*.226,rear-.424,1.27,.205,.059,enamel)
+			block._box(cabinet,.264+i*.226,rear-.477,.72,.034,.049,MILK)
+		block._box(cabinet,2.2,rear-.24,1.38,.087,.32,steel)
+		block._box(cabinet,2.146,rear-.24,1.18,.037,.142,LAMP)
+
+func in_bay(p:Vector2,angle:float) -> bool:
+	var delta:=(p-origin-Vector2(0.,REPAIR_Z)).abs()
+	return delta.x<=REPAIR_TOLERANCE.x and delta.y<=REPAIR_TOLERANCE.y and absf(sin(angle))<=REPAIR_ANGLE
+
+func guide_driver(p:Vector2,angle:float,driving:bool,stopped:bool) -> void:
+	var local:=p-origin
+	var caption:="DRIVE IN"
+	if driving and absf(local.x)<4. and local.y>14. and local.y<33.:
+		if absf(local.x)>REPAIR_TOLERANCE.x or absf(sin(angle))>REPAIR_ANGLE:caption="LINE UP"
+		elif local.y>REPAIR_Z+REPAIR_TOLERANCE.y:caption="BACK UP"
+		elif local.y>=REPAIR_Z-REPAIR_TOLERANCE.y:caption="READY" if stopped else "STOP"
+		else:caption="SLOW"
+	if service_sign.text==caption:return
+	service_sign.text=caption
+	service_sign.modulate=Color(AQUA if caption in ["READY","DRIVE IN"] else GOLD)
 
 func contains(p:Vector2) -> bool:
 	# Include the near sidewalk. The automatic parking step lands at 4.97 m.

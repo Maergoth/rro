@@ -1,4 +1,5 @@
 extends Control
+const Bindings=preload("res://scripts/control_bindings.gd")
 const Content=preload("res://scripts/content_bindings.gd")
 const GrillQueue=preload("res://scripts/grill_queue.gd")
 const SideBatches=preload("res://scripts/side_batches.gd")
@@ -144,8 +145,8 @@ func ticket_title(task: Dictionary) -> String:
 		if splits:
 			var after:=PackedStringArray()
 			for seat in splits:after.append(str(int(seat)))
-			return "N   Notes   ·   Please split after seat "+", ".join(after)+"."
-		return "N   Notes"+tray
+			return Bindings.hint("N   Notes   ·   Please split after seat ")+", ".join(after)+"."
+		return Bindings.hint("N   Notes")+tray
 	if task.context.get("turnover"):
 		var table: Dictionary=task.context.turnover
 		if table.get("prebus"):return "%s    /    %d finished    ·    Guests still seated"%[table.table,table.covers]
@@ -399,17 +400,17 @@ func toggle_order_notes() -> bool:
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if is_instance_valid(keep_pour) and keep_pour.is_visible_in_tree() and not is_instance_valid(notebook):
-		if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_E:
+		if event is InputEventKey and event.pressed and not event.echo and Bindings.code(event)==KEY_E:
 			get_viewport().set_input_as_handled()
 			_keep_pour()
 		return
 	if is_instance_valid(continue_button) and not is_instance_valid(notebook) and is_visible_in_tree():
-		if event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_E,KEY_ENTER,KEY_KP_ENTER]:
+		if event is InputEventKey and event.pressed and not event.echo and Bindings.code(event) in [KEY_E,KEY_ENTER,KEY_KP_ENTER]:
 			get_viewport().set_input_as_handled()
 			dismiss_result()
 		return
 	if stove_id and event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode in [KEY_UP,KEY_DOWN,KEY_E]:
+		if Bindings.code(event) in [KEY_UP,KEY_DOWN,KEY_E]:
 			var choices:Array=[]
 			if not between_orders and is_instance_valid(workspace):
 				choices.append(workspace.buttons[0])
@@ -1013,7 +1014,7 @@ func display_step() -> void:
 			workspace.conversation.greeting.line_chosen.connect(func(count:int):step_label.text="LINES  %d / 2"%count)
 			help.text=workspace.conversation.instruction
 			result.text="Hover or use the arrows to see their reaction."
-			effect.text="Click, press E or use 1–4."
+			effect.text=Bindings.hint("Click, press E or use 1–4.")
 		else:
 			var pad=workspace.conversation
 			pad.repeat_requested.connect(_order_action.bind("repeatOrder"))

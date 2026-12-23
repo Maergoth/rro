@@ -42,6 +42,22 @@ test("observers see the driver’s saved paint again after returning a dealer pr
   assert.equal(observed({mode:"foot",vehicle:""}),undefined);
 });
 
+test("saved damage follows a car without denting the dealer preview or trusting client damage",t=>{
+  const {db,people,report,tick}=world(t);
+  const vehicle="puddlejumper-city-car-00";
+  db.prepare("INSERT INTO personal_vehicles(character_id,sku,selected) VALUES(?,?,1)").run(people.Avery,vehicle);
+  db.prepare("INSERT INTO vehicle_contracts(character_id,sku,price,damage) VALUES(?,?,50000,36)").run(people.Avery,vehicle);
+  const seen=extra=>{
+    tick(250);
+    report("Avery",20,20,{mode:"car",vehicle,damage:99,...extra});
+    return report("Blake",25,20).players.find(p=>p.id===people.Avery).damage;
+  };
+  assert.equal(seen(),36);
+  assert.equal(seen({previewPaint:99}),undefined);
+  assert.equal(seen(),36);
+  assert.equal(seen({mode:"foot",vehicle:""}),undefined);
+});
+
 test("players see others in their block and the eight around it, never further",t=>{
   const {people,report,seen}=world(t);
   const at=n=>n*STREET_BLOCK+20; // the middle of block n

@@ -2,6 +2,7 @@ import {prepareOnce} from "./statements.js";
 import {STARTER_SKILL_POINTS,STARTER_STAT_POINTS,transaction} from "./database.js";
 import {BASE_ATTRIBUTE,characterAttributes} from "./attributes.js";
 import {offerStartingCar,paySetupFee} from "./starting-car.js";
+import {startingDevice} from "./personal-devices.js";
 import {ApiError,type Database,type RoleDefinition} from "./types.js";
 import type {ContentRegistry} from "./content.js";
 
@@ -81,7 +82,7 @@ export function training(db:Database,reg:ContentRegistry,id:string,
 
 // Each repeated stat ID adds one point. Only the initial rank of a single
 // passive is free. Later ranks use points earned across all classes.
-export function train(db:Database,reg:ContentRegistry,id:string,body:Record<string,unknown>,carSeed?:string){
+export function train(db:Database,reg:ContentRegistry,id:string,body:Record<string,unknown>,carSeed?:string,device?:Record<string,unknown>){
   return transaction(db,()=>{
     if(!db.prepare("SELECT 1 FROM characters WHERE id=? AND length(trim(name))>=2").get(id))throw new ApiError(409,"Choose your character name in the creator first.");
     const profile=training(db,reg,id);
@@ -104,6 +105,8 @@ export function train(db:Database,reg:ContentRegistry,id:string,body:Record<stri
     const setStat=db.prepare("UPDATE character_attributes SET value=? WHERE character_id=? AND attribute_id=?");
     for(const [key,value] of values)setStat.run(value,id,key);
     db.prepare("INSERT INTO starting_builds VALUES(?,?)").run(id,Date.now());
+    // Price after the new stats are validated, before locking in affordable cars.
+    if(device)startingDevice(db,id,device);
     // A worker who already owns transport skips the commute step.
     if(!offerStartingCar(db,id,carSeed))paySetupFee(db,id);
     db.prepare("INSERT INTO style_profiles(character_id,role_id) VALUES(?,?)").run(id,role.id);

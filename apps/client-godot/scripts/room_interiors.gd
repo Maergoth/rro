@@ -10,6 +10,7 @@ const ENAMEL:="175654"
 const STEEL:="9eacb1"
 const TABLES:=["table-two","table-four","booth","banquette","precision-dining-booth","bar-seat","bar-pair"]
 const UI=preload("res://scripts/atlas_ui.gd")
+const Shade=preload("res://scripts/lamp_shade.gd")
 var high:Node3D
 var pendants:Array[Vector3]=[]
 var diffusers:Array[Vector3]=[]
@@ -17,6 +18,8 @@ var hood_lights:Array[Vector3]=[]
 var sconces:Array[Vector3]=[]
 var spaces:Dictionary={}
 var house_glass:StandardMaterial3D
+var dining_lens:=Shade.glass(1.)
+var kitchen_lens:=Shade.glass(1.)
 var counter_strip:ShaderMaterial
 var kitchen_strip:ShaderMaterial
 var minute_hands:Array[Node3D]=[]
@@ -35,10 +38,22 @@ func _bulb(node:MeshInstance3D,at:Vector3) -> void:
 	node.material_override=house_glass
 
 func dim_bulbs(gain:float) -> void:
+	dining_lens.set_shader_parameter("power",gain)
 	if counter_strip:counter_strip.set_shader_parameter("power",gain)
 	if house_glass:
 		var value:=lerpf(.82,1.,gain)
 		house_glass.albedo_color=Color(value,value,value)
+
+func _lens(node:MeshInstance3D,at:Vector3,index:=0) -> void:
+	node.set_surface_override_material(index,kitchen_lens if in_kitchen(at) else dining_lens)
+
+func _hanging_light(fixture:Node3D) -> void:
+	# Purchased pendants and acoustic lights mark only the actual glass as
+	# Glow. Keep their enamel, brass and acoustic backing on the stock finish.
+	for part:MeshInstance3D in fixture.find_children("*","MeshInstance3D",true,false):
+		for i in part.mesh.get_surface_count():
+			var mat:=part.mesh.surface_get_material(i)
+			if mat and mat.resource_name=="Glow":_lens(part,fixture.position,i)
 
 func _mesh(parent:Node3D,key:String,at:=Vector3.ZERO,yaw:=0.,flat:=false) -> MeshInstance3D:
 	var node:=MeshInstance3D.new()
@@ -102,11 +117,13 @@ func _pendant(parent:Node3D,point:Vector3,finish:String) -> void:
 	_mesh(parent,key,point)
 	if not meshes.has("FrostedGlass"):
 		_start()
-		# Light the reflector with the bulb, leaving the exterior enamel dark.
+		# UV.y=2 keeps the opaque backing in the same draw as the globe.
+		surface.set_uv(Vector2(0,2))
 		_profile(Vector3.ZERO,[Vector2(.229,0),Vector2(.208,.009),Vector2(.161,.07),Vector2(.09,.094)],
 			["c68442","eda953","ffdb95"],32)
+		surface.set_uv(Vector2.ZERO)
 		_part("ball",Vector3(0,.063,0),Vector3(.099,.085,.099),"fff8d6")
-	_bulb(_mesh(parent,"FrostedGlass",point,0.,true),point)
+	_lens(_mesh(parent,"FrostedGlass",point,0.,true),point)
 
 # The bar's concealed strip sits in the brass lip below the worktop.
 # Keep its warm falloff on the cabinet, out of neighbouring aisles.
@@ -624,7 +641,7 @@ func _sconce(p:Vector3,yaw:float) -> void:
 	if not meshes.has("MilkGlass"):
 		_start()
 		_round(Vector3(0,.157,.155),.108,.174,"ffedc1")
-	_bulb(_mesh(obj,"MilkGlass",Vector3.ZERO,0.,true),sconces.back())
+	_lens(_mesh(obj,"MilkGlass",Vector3.ZERO,0.,true),sconces.back())
 
 func _walls(layout:Dictionary,cells:Dictionary,blocked:Dictionary={}) -> void:
 	# Only full exterior stretches, leaving doors, windows and their jambs
@@ -736,6 +753,7 @@ func build(view,layout:Dictionary) -> void:
 	for obj in layout.objects:
 		if not view.placed.has(obj.id):continue
 		if view.placed[obj.id].has_meta("hanger"):
+			_hanging_light(view.placed[obj.id])
 			lights.append(view.placed[obj.id].position)
 			continue
 		var data:Dictionary=view.library.index[view.placed[obj.id].get_meta("model_key")]

@@ -1,6 +1,6 @@
 extends "res://scripts/service_props.gd"
-## Each furnishing bakes into a single mesh shared by the room, the catalog
-## and the cursor. Local +Z is the front, dimensions are in metres.
+## Furnishings share a baked opaque mesh across the room, catalog and cursor.
+## Only lamps need an extra translucent shell. Local +Z is the front, in metres.
 const OAK:="c78650"
 const WALNUT:="794333"
 const EDGE:="522c2b"
@@ -13,6 +13,11 @@ const BOOKS:=[SEA,"92bfb5",RUST,LINEN,"4c5476",GOLD,"914259"]
 const Water=preload("res://scripts/home_water.gd")
 const Relief=preload("res://runtime3d/surface_relief.gd")
 const Finish=preload("res://scripts/home_finish.gd")
+const Shade=preload("res://scripts/lamp_shade.gd")
+var shades:={}
+var _housing:SurfaceTool
+var _diffuser:SurfaceTool
+var _stand_bulb:Vector3
 const HARDWARE:=[GOLD,"e5b456","cf8c40","9dbcc6","dca05b","26343d","a9c1c8","c0deea","d08250","a7c1cd",
 	"e7b056","a4c3d0","edb756","bc6941","adbfcb","a9bbc2","d5e2e5","425564","e9af56","ffc75e","ba6141"]
 const TIMBER:=[OAK,WALNUT,EDGE,"d8a36b","764534","e9c492","e5ba83","77432f","edd3a9","edc58f","bc7842",
@@ -72,12 +77,36 @@ func _init(prepared:Dictionary={}) -> void:
 # produced in a worker that overrides _finish and never touches materials.
 func refresh_surfaces(relief:Relief) -> void:
 	paint=Finish.bind_pages(paint,relief)
+	for shade:Shade in shades.values():shade.refresh(paint)
+
+# Keep one transparent batch across every globe on a fitting. Distant,
+# unoccupied street snapshots retain a single batch including the shade.
+func _begin_shade() -> void:
+	if snapshot_only:return
+	_housing=surface
+	if not _diffuser:
+		_diffuser=SurfaceTool.new()
+		_diffuser.begin(Mesh.PRIMITIVE_TRIANGLES)
+		_diffuser.set_uv(Vector2.ZERO)
+	surface=_diffuser
+
+func _end_shade() -> void:
+	if snapshot_only:return
+	surface=_housing
+	_housing=null
 
 func _finish(key:String) -> ArrayMesh:
 	if snapshot_only:return super._finish(key)
 	if not paint:paint=Finish.bind_pages(paint)
 	var mesh:=super._finish(key)
 	mesh.surface_set_material(0,paint)
+	if _diffuser:
+		var light:Array=COLLECTIONS.decor.LIGHTS.get(key,COLLECTIONS.interior.LIGHTS.get(key,[_stand_bulb,"ffd782"]))
+		_diffuser.index()
+		var shade:=Shade.new(_diffuser.commit(),light[0],Color(light[1]),key in ["nightstand","floor-lamp","orchard-lamp","sakura-lantern","royale-arc"])
+		_diffuser=null
+		shade.refresh(paint)
+		shades[key]=shade
 	return mesh
 
 func _start(serving_mesh:=false) -> void:
@@ -337,13 +366,21 @@ func _lamp(y:float,h:float) -> void:
 	var r:=minf(.198,h*.297)
 	_part("disk",Vector3(0,y+.02,0),Vector3(r*.84,.02,r*.84),INK)
 	_part("disk",Vector3(0,y+.044,0),Vector3(r*.73,.006,r*.73),GOLD)
-	_part("disk",Vector3(0,y+h*.492,0),Vector3(.016,h*.462,.016),INK)
+	var center:=Vector3(0,y+h-r*.724,0)
+	_stand_bulb=center
+	var stem:=center.y-r*.32-y
+	_part("disk",Vector3(0,y+stem*.5,0),Vector3(.016,stem*.5,.016),INK)
 	for j in 3:
 		_part("tumbler",Vector3(0,y+.067+j*.039,0),Vector3(.049-j*.009,.021,.049-j*.009),SEA)
 		_part("rim",Vector3(0,y+.084+j*.039,0),Vector3(.051-j*.009,.034,.051-j*.009),GOLD)
-	_part("bowl",Vector3(0,y+h-r*.724,0),Vector3(r,r*.724,r),LINEN,Vector3(PI,0,0))
+	_part("disk",center-Vector3.UP*r*.34,Vector3(.029,.024,.029),GOLD)
+	_part("ball",center,Vector3(r*.23,r*.34,r*.23),"fff8e3")
+	_begin_shade()
+	_part("bowl",center,Vector3(r,r*.724,r),LINEN,Vector3(PI,0,0))
+	_end_shade()
 	_part("rim",Vector3(0,y+h-r*1.441,0),Vector3(r,r,r),GOLD)
 	_part("rim",Vector3(0,y+h,0),Vector3(r*.686,r*.62,r*.686),GOLD)
+	for j in 2:_box(Vector3(0,y+h-.004,0),Vector3(r*1.32,.004,.005),GOLD,Vector3(0,j*PI*.5,0))
 	for j in 16:
 		var a:=TAU*j/16.
 		_part("disk",Vector3(r*.834*sin(a),y+h-r*.724,r*.834*cos(a)),Vector3(.0017,r*.734,.0017),"dfb67b",Vector3(-.222,a,0))
@@ -596,6 +633,7 @@ func place(view,parent:Node3D,def:Dictionary,still:=false) -> Node3D:
 		# but has no occupants, running water, appliance motors or interactions.
 		if def.family=="interior" or (not still and def.family not in ["kitchen","arcade"]):
 			COLLECTIONS[def.family].mount(self,piece,id,w,d)
+		if shades.has(id):shades[id].mount(piece)
 		parent.add_child(piece)
 		return piece
 	if id in view.parlor_art.SIZES:return view.place_furniture(parent,id,Vector3.ZERO,{})
@@ -639,6 +677,7 @@ func place(view,parent:Node3D,def:Dictionary,still:=false) -> Node3D:
 			if side:panel.position=Vector3(side*(w*.5-.04),0,d*.5-.017)
 			model.add_child(panel)
 	if not still:model.set_meta("top",model.get_aabb().end.y)
+	if shades.has(id):shades[id].mount(model)
 	if not still and id in ["sofa","armchair"]:model.set_meta("seat_height",.456)
 	if not still and id=="toilet":Water.mount_pool(model)
 	if not still and id=="washer":preload("res://scripts/home_laundry.gd").mount(model,_wash_load())

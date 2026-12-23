@@ -229,6 +229,7 @@ func comparison() -> void:
 		ui.label(row,Rect2(122,9,211,36),listing.name,20,INK,850)
 		var detail:="%d × %d tiles"%[listing.width,listing.height]
 		if is_home(listing):detail+="   ·   "+("Owned" if state.home.tenure=="own" else "Renting")
+		elif listing.id=="plot":detail+="   ·   Land"
 		elif listing.get("floorCount",1)>1:detail+="   ·   %d floors"%listing.floorCount
 		ui.label(row,Rect2(122,44,220,32),detail,16,SEA,730)
 		ui.label(row,Rect2(335,0,118,88),cash(listing.rentCents) if listing.rentCents else "Buy only",18,MID,690,CENTER)
@@ -327,7 +328,7 @@ func terms(listing:Dictionary) -> void:
 	controls.tour=ui.button(details,Rect2(453,341,201,45),"      Tour home",tour,PALE,SEA,17,"play")
 	controls.tour.tooltip_text="Walk through the empty home for free"
 	var info:="Renters can add rugs and furniture. Owners can edit floors, walls and switches."
-	if not listing.rentCents:info="Land and the shell are included. Finish floors for $1–$5 per tile before placing furniture."
+	if not listing.rentCents:info="Empty lot. Lay floors ($1–$5 per tile) and draw walls in Build. Add upstairs from Walls."
 	line(details,Rect2(39,381,608,60),info)
 	if state.home and state.home.tenure!="family":
 		var change:="Sell your home for "+cash(state.home.saleCents)+" after any loan payoff" if state.home.tenure=="own" else "End your lease"
@@ -371,7 +372,7 @@ func residence() -> void:
 	ui.label(details,Rect2(407,341,247,40),"%d placed   ·   %d stored"%[count,state.inventory.size()],17,MID,710,RIGHT)
 	var names:=PackedStringArray()
 	for stat in state.bonuses:
-		if state.bonuses[stat]>0:names.append("+%.1f %s"%[state.bonuses[stat],stat.capitalize()])
+		if state.bonuses[stat]>0:names.append("+%s %s"%[state.bonuses[stat],stat.capitalize()])
 	var bonuses:="     ".join(names) if names else "Place furniture to improve your stats at work."
 	line(details,Rect2(37,379,615,57),bonuses,18,SEA)
 	line(details,Rect2(37,435,615,59),"Only your character gets these bonuses. They last while the furniture is placed, even when you leave home.",17)
@@ -633,7 +634,7 @@ func ledger() -> void:
 			var grade=preload("res://scripts/work_gear.gd")
 			ui.label(row,Rect2(23,3,350,38),item.name,20,INK,810)
 			ui.label(row,Rect2(23,37,350,26),grade.grade(item),16,grade.tint(item),780)
-			ui.label(row,Rect2(384,0,245,70),"+%.1f %s"%[item.bonus,item.stat.capitalize()] if item.bonus else "Decorative",18,SEA,730)
+			ui.label(row,Rect2(384,0,245,70),"+%s %s"%[item.bonus,item.stat.capitalize()] if item.bonus else "Decorative",18,SEA,730)
 			ui.label(row,Rect2(633,0,189,70),"%d stored"%copies[item.id].size(),18,MID,700,RIGHT)
 			if item.get("rewardOnly",false):
 				ui.label(row,Rect2(856,0,274,70),"Shift reward",18,MID,780,RIGHT)

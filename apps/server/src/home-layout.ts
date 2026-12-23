@@ -38,7 +38,8 @@ function series(family:string,rows:readonly Design[]){
   return rows.map(([id,name,width,height,dollars,stat,bonus,department,category,action,collection,tier])=>{
     const rarity=tier??grades[collection]??grade(dollars);
     return {id,name,width,height,priceCents:dollars*100,stat,bonus,department,category,action,collection,
-      family,rarity,auctionOnly:rarity==="purple",rewardOnly:rarity==="orange",carpet:category==="carpet"};
+      family,rarity,auctionOnly:rarity==="purple",rewardOnly:rarity==="orange",carpet:category==="carpet",
+      ...(family==="appliance"&&id.startsWith("mini-")?{compact:true}:{})};
   });
 }
 function item(id:string,name:string,width:number,height:number,dollars:number,stat:Stat,bonus:number){
@@ -110,7 +111,7 @@ type Switch={x:number;y:number;edge:string};
 type Wall=Switch & {openingType:string;wallStyleId:string};
 type Cell={x:number;y:number;surfaceId:string;roomTag:string;walkable:true;unfinished?:true};
 type Footprint={width:number;height:number;objectLimit:number;bonusSlots:number;floorCount?:number};
-type FloorPlan={width:number;height:number;walls:Wall[];cells:Cell[];objects:Placement[];switches?:Switch[]};
+type FloorPlan={width:number;height:number;walls:Wall[];cells:Cell[];objects:Placement[];switches?:Switch[];buildSite?:true};
 type Stairs={x:number;y:number;width:number;height:number};
 export type HomeLayout=FloorPlan & {stairs?:Stairs;upperFloors?:FloorPlan[]};
 
@@ -194,16 +195,23 @@ export function readHomePlan(json:string,tenure:unknown):HomeLayout{
 
 export function homePlan(spec:Footprint & {id:string}):HomeLayout {
   const ground=floorPlan(spec,false);
-  if(!spec.floorCount||spec.floorCount<=1)return withSwitches(ground);
+  if(ground.buildSite||!spec.floorCount||spec.floorCount<=1)return withSwitches(ground);
   const stairs={x:Math.floor(spec.width/2)+1,y:spec.height-5,width:2,height:3};
   return withSwitches({...ground,stairs,upperFloors:Array.from({length:spec.floorCount-1},()=>floorPlan(spec,true))});
 }
 
 function floorPlan({id,width,height}:Footprint & {id:string},upper:boolean):FloorPlan {
+  // The grid reserves the buildable area only. Existing homes (including
+  // plots sold with a shell) keep their saved walls and staircase.
+  if(id==="plot")return {
+    width,height,buildSite:true,walls:[],switches:[],objects:[],
+    cells:Array.from({length:width*height},(_,i)=>({x:i%width,y:Math.floor(i/width),
+      roomTag:"home",surfaceId:"pattern-cement",walkable:true,unfinished:true}))
+  };
   const walls:Wall[]=[],cells:Cell[]=[];
   const entry=Math.floor(width/2),cut=Math.floor(width*.57),depth=Math.floor(height*.54);
   const ranch=id==="ranch",gallery=id==="gallery",manor=id==="manor";
-  const loft=id==="loft",open=loft||id==="studio"||id==="plot"||gallery||ranch||manor;
+  const loft=id==="loft",open=loft||id==="studio"||gallery||ranch||manor;
   const bathWidth=id==="studio"?3:loft||id==="cottage"?4:id==="townhouse"||ranch?5:id==="estate"||gallery||manor?6:0;
   const bathDepth=id==="estate"||manor?6:4;
   function wall(x:number,y:number,edge:string,openingType:string,wallStyleId=loft||gallery?"exposed-brick":"painted-plaster"){
@@ -216,8 +224,7 @@ function floorPlan({id,width,height}:Footprint & {id:string},upper:boolean):Floo
       const kitchen=!upper&&((!open||ranch)&&x>=cut&&y<depth||gallery&&x<10&&y<8||manor&&x>=12&&x<24&&y<9);
       const wood=id==="estate"||loft||manor?"walnut-plank":gallery&&!upper?"slate-tile":"oak-plank";
       const bath=(x>=width-bathWidth||manor&&x<bathWidth)&&y<bathDepth;
-      cells.push({x,y,roomTag:"home",surfaceId:id==="plot"?"pattern-cement":bath?"white-hex":kitchen?"terrazzo":wood,walkable:true,
-        ...(id==="plot"?{unfinished:true}:{} )});
+      cells.push({x,y,roomTag:"home",surfaceId:bath?"white-hex":kitchen?"terrazzo":wood,walkable:true});
       if(!y)wall(x,y,"north",x%6===2||x%6===3?"window":"solid");
       if(y===height-1)wall(x,y,"south",x===entry?(upper?"window":"door"):frontOpening(x,width));
     }
@@ -341,7 +348,8 @@ function partitions(raw:unknown,prior:FloorPlan,renting:boolean,upper:boolean,st
       wallCost+=construction.walls[wallStyleId]!+construction.openings[openingType]!;
     walls.push(w);
   }
-  valid(exterior===2*(width+height),"The exterior must be enclosed.");
+  valid(prior.buildSite||exterior===2*(width+height),"The exterior must be enclosed.");
+  if(prior.buildSite&&!upper)doors.add(entrance); // The gate stays clear before the first wall goes up.
   valid(!renting || walls.length===original.size,"Rental walls cannot be removed.");
   const steps=new Set<number>();
   if(stairs){
@@ -408,11 +416,17 @@ function checkAccess(width:number,height:number,entrance:number,walls:Wall[],doo
 }
 
 export function prepareHome(spec:Footprint,prior:HomeLayout,inventory:OwnedItem[],renting:boolean,input:unknown,saleIds:unknown=[]){
-  const {width,height}=spec;
+  // The saved grid belongs to this home, even if today's listing has a different footprint.
+  const {width,height}=prior;
   const raw=record(input);
   const floors=homeFloors(prior);
-  // One shared stair descriptor cuts both floors. Only its position changes.
+  // Only a server-issued site can add a second level. Both levels share
+  // one validated stairwell, even on the first edit that installs it.
   let stairs=prior.stairs;
+  if(!stairs&&raw.stairs!==undefined&&prior.buildSite&&!renting&&spec.floorCount===2){
+    floors.push(floorPlan({...spec,width,height,id:"plot"},true));
+    stairs={x:0,y:0,width:2,height:3};
+  }
   if(raw.stairs!==undefined){
     const proposed=record(raw.stairs);
     valid(stairs&&floors.length>1&&proposed.width===stairs.width&&proposed.height===stairs.height,
@@ -494,9 +508,9 @@ export function prepareHome(spec:Footprint,prior:HomeLayout,inventory:OwnedItem[
       objects.push({id:buy?newId("piece"):id,definitionId:def.id,x,y,rotation});
       const count=(counts.get(def.category)??0)+1;
       counts.set(def.category,count);
-      if(count<=spec.bonusSlots)bonuses[def.stat]=Math.round(((bonuses[def.stat]??0)+def.bonus)*10)/10;
+      if(count<=spec.bonusSlots)bonuses[def.stat]=Math.round(((bonuses[def.stat]??0)+def.bonus)*100)/100;
     }
     checkAccess(width,height,entrance,walls,doors,steps,occupied);
-    return {width,height,cells,walls,objects,switches};
+    return {width,height,cells,walls,objects,switches,...(before.buildSite?{buildSite:true as const}:{})};
   }
 }

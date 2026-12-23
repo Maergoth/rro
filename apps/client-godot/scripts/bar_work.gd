@@ -1,4 +1,5 @@
 extends Control
+const Bindings=preload("res://scripts/control_bindings.gd")
 ## Measure locally. Stock is charged once, on a validated handoff.
 signal drill_ready(inputs:Dictionary)
 signal retry_drill()
@@ -748,7 +749,7 @@ func _input(event:InputEvent) -> void:
 
 func _unhandled_key_input(event:InputEvent) -> void:
 	if not event is InputEventKey or event.echo or not _available():return
-	if event.keycode!=KEY_E:return
+	if Bindings.code(event)!=KEY_E:return
 	if gestures.held>=0:return
 	if event.pressed:
 		_keyboard=get_viewport().gui_get_focus_owner() as Button

@@ -188,7 +188,7 @@ func show_furniture(item:Dictionary,background:Panel) -> void:
 	effects=box(page,Rect2(377,108,574,212),LIGHT,22)
 	var group:="Epic fixtures" if selected=="fixtures" else selected.capitalize()+" collection"
 	UI.text(effects,Rect2(21,10,534,41),"%s     ·     %d of %d owned"%[group,offer.collected,offer.setSize],21,INK,820)
-	UI.text(effects,Rect2(21,54,534,36),"+%.1f %s when placed within the bonus limit"%[item.bonus,str(item.stat).capitalize()],17,SEA,740)
+	UI.text(effects,Rect2(21,54,534,36),"+%s %s when placed within the bonus limit"%[item.bonus,str(item.stat).capitalize()],17,SEA,740)
 	UI.text(effects,Rect2(21,91,534,33),"Copies owned   %d      ·      Free spaces   %d"%[offer.ownedQuantity,offer.storageFree],17,INK,710)
 	var delivery:=UI.text(effects,Rect2(21,127,532,74),"Auction exclusive. Winners receive one in home storage. Keep a space free and enough cash for each bid.",17,MUTED,610)
 	delivery.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART

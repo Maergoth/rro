@@ -46,7 +46,7 @@ func _process(delta:float) -> void:
 	if time_hint.text!=text:
 		time_hint.text=text
 		time_hint.visible=not text.is_empty()
-		if is_instance_valid(tab) and text:tab.text=text+"    [M]"
+		if is_instance_valid(tab) and text:tab.text=text+Bindings.hint("    [M]")
 		reprint()
 	# Allow for the input batch and network latency. Without a usable
 	# selection the restaurant picks from the available menu at the deadline.
@@ -375,7 +375,7 @@ func _draw_page(keep_scroll:=false) -> void:
 	var bill:=_button(row,"Check   "+_price(visit.total),_open.bind("bill"),page=="bill",16)
 	bill.name="ViewCheck"
 	_text(row,"Wallet  "+_price(visit.balance),16,MID,CENTER)
-	_button(row,"Lower   [M]",toggle_book,false,16).name="LowerMenu"
+	_button(row,Bindings.hint("Lower   [M]"),toggle_book,false,16).name="LowerMenu"
 	reprint()
 
 func refresh() -> void:
@@ -419,7 +419,7 @@ func refresh() -> void:
 				spread=i
 				break
 		chosen={}
-	if tab:tab.text="Check    [M]" if v.stage in ["eating","check"] else "Menu    [M]"
+	if tab:tab.text=Bindings.hint("Check    [M]") if v.stage in ["eating","check"] else Bindings.hint("Menu    [M]")
 	_draw_page(not stage_changed)
 
 func failed(reason:="") -> void:

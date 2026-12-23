@@ -1,4 +1,5 @@
 extends VBoxContainer
+const Bindings=preload("res://scripts/control_bindings.gd")
 ## One top edge and shortcut language for walking, driving and service.
 ## Each scene owns its input and supplies actions that are valid there.
 const UI=preload("res://scripts/atlas_ui.gd")
@@ -123,6 +124,7 @@ func _style_button(button:Button,shortcut:="") -> void:
 	var width:=36 if primary else 22
 	if shortcut:
 		var cap:=UI.text(button,Rect2(0,0,width,23),shortcut,12,MINT if primary else PAPER,780,HORIZONTAL_ALIGNMENT_CENTER)
+		Bindings.track(cap,shortcut)
 		cap.set_anchors_and_offsets_preset(PRESET_CENTER_LEFT,PRESET_MODE_KEEP_SIZE)
 		cap.position.x=8
 		cap.add_theme_stylebox_override("normal",UI.box(Color("092738"),Color("72b5a8") if primary else Color("557382"),6))

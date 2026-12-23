@@ -1,4 +1,5 @@
 extends Control
+const Bindings=preload("res://scripts/control_bindings.gd")
 ## North-up street guide and destination picker. Only real addresses with
 ## access are selectable. Passing a restaurant does not start its simulation.
 const UI=preload("res://scripts/atlas_ui.gd")
@@ -25,6 +26,7 @@ var car_icon:Control
 var action:Label
 var last_prompt:=""
 var cursor:Control
+var crosshair:Control
 var compass:Control
 var hint:Label
 var look_command:Label
@@ -125,12 +127,24 @@ func setup(host,data:Dictionary) -> void:
 	hint.custom_minimum_size.y=38
 	hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	hint.add_theme_stylebox_override("normal",UI.box(Color("0d2e40fa"),Color.TRANSPARENT,0))
+	crosshair=Control.new()
+	crosshair.name="DrivingCrosshair"
+	crosshair.mouse_filter=MOUSE_FILTER_IGNORE
+	UI.place(card,crosshair,Rect2(790,440,20,20))
+	crosshair.modulate.a=.44
+	crosshair.draw.connect(draw_crosshair)
 	cursor=panel(card,Rect2(795,445,10,10),PAPER,5)
 	cursor.add_theme_stylebox_override("panel",UI.box(PAPER,INK,5,2))
 	resized.connect(layout)
 	add_to_group("ui_scale_views")
 	layout()
 	refresh(0.)
+
+func draw_crosshair() -> void:
+	var center:=crosshair.size*.5
+	for d:Vector2 in [Vector2.UP,Vector2.RIGHT,Vector2.DOWN,Vector2.LEFT]:
+		crosshair.draw_line(center+d*2.,center+d*8.,INK,3.,true)
+		crosshair.draw_line(center+d*2.5,center+d*7.5,PAPER,1.4,true)
 
 func bicycle_icon(plate:Control) -> void:
 	plate.draw_set_transform(Vector2(-12,-17),0.,Vector2(.71,.71))
@@ -208,6 +222,9 @@ func can_phone() -> bool:
 	return view.has_phone and not view.arrival and (passenger() or (not view.automatic and absf(view.speed)<=.1 and not (view.dealer and view.dealer.seated)))
 
 func open_phone() -> void:
+	if not view.has_phone:
+		tell("Buy a phone or tablet from the newspaper or computer at home.")
+		return
 	if not can_phone() or map_open:return
 	release_menu()
 	view.directory_requested.emit("phone")
@@ -263,6 +280,7 @@ func refresh(delta:float) -> void:
 	look_command.text="Mouse   Look"
 	bar.show_personal(can_inventory())
 	phone_command.visible=can_phone()
+	phone_command.text="Tablet" if view.phone_model=="harbor" else "Phone"
 	map_command.visible=not view.arrival and not (view.dealer and (view.dealer.seated or view.dealer.first_visit))
 	bar.toggle.visible=not view.arrival and not (view.dealer and (view.dealer.seated or view.dealer.first_visit and not view.dealer.offers))
 	bar.toggle.text="Directory" if at_dealer() else "Ride" if view.driving else "Street"
@@ -274,26 +292,29 @@ func refresh(delta:float) -> void:
 	speed_panel.visible=view.driving and view.bicycle
 	radar.get_parent().visible=not in_car
 	var can_ask:bool=not view.driving and view.ride and not view.ride.rider and view.ride.driver_at_reticle()
-	cursor.visible=can_ask or (in_car and not view.cockpit.cabin_view.focus.is_empty())
+	var aiming:bool=not menu_open and not map_open and not view.choosing and not view.frozen and not view.arrival
+	cursor.visible=aiming and (can_ask or (in_car and not view.cockpit.cabin_view.focus.is_empty()))
+	crosshair.visible=aiming and in_car and not cursor.visible
 	compass.hide()
 	speed.text="%d  %s"%[roundi(absf(view.speed)*(2.23694 if speed_unit=="mph" else 3.6)),speed_unit]
 	if timer>0:action.text=toast
-	elif can_ask:action.text="E    Ask for a ride"
+	elif can_ask:action.text=Bindings.hint("E    Ask for a ride")
 	elif cursor.visible:action.text="Click   ·   "+view.cockpit.cabin_view.hint
 	elif view.doors_open():action.text="Walk left to step out" if view.cockpit.cabin_view.open[0] else "Close the passenger door"
-	elif view.automatic:action.text="Automatic    ·    F    Take control"
-	elif view.driving and view.garage:action.text="G    Park in garage"
+	elif view.automatic:action.text=Bindings.hint("Automatic    ·    F    Take control")
+	elif view.driving and view.garage:action.text=Bindings.hint("G    Park in garage")
 	elif view.driving:action.text=""
-	elif view.shopping_homes and view.realty.target:action.text="E    Inspect    ·    "+str(view.realty.target.title)
-	elif view.angling and view.angling.prompt():action.text="E    "+view.angling.prompt()
-	elif view.reading_distance:action.text="E    Read paper   ·   Jobs and shopping"
-	elif view.nearby.get("seeking",false):action.text="E    Ask about jobs at "+str(view.nearby.name)
+	elif view.shopping_homes and view.realty.target:action.text=Bindings.hint("E    Inspect    ·    ")+str(view.realty.target.title)
+	elif view.angling and view.angling.prompt():action.text=Bindings.hint("E    ")+view.angling.prompt()
+	elif view.reading_distance:action.text=Bindings.hint("E    Read paper   ·   Jobs and shopping")
+	elif view.nearby.get("seeking",false):action.text=Bindings.hint("E    Ask about jobs at ")+str(view.nearby.name)
 	elif view.nearby.get("mine",false) and view.nearby.kind=="home":
-		action.text="Walk in   ·   E    Enter home" if view.nearby_door.x>=0 else "E    Enter home"
+		var place_name:="lot" if view.nearby.get("customLot",false) else "apartment" if view.nearby.has("apartmentStories") else "home"
+		action.text=("Walk in   ·   " if view.nearby_door.x>=0 else "")+Bindings.hint("E    Enter ")+place_name
 		if view.doorstep and p.distance_squared_to(Vector2(view.doorstep.position.x,view.doorstep.position.z))<4.8:
 			action.text+="\nLook down to read the paper"
-	elif view.nearby:action.text=("Walk in   ·   " if view.nearby_door.x>=0 else "")+"E    Enter "+str(view.nearby.name)
-	elif view.can_board():action.text="E    Ride bicycle" if view.bicycle else "E    Drive"
+	elif view.nearby:action.text=("Walk in   ·   " if view.nearby_door.x>=0 else "")+Bindings.hint("E    Enter ")+str(view.nearby.name)
+	elif view.can_board():action.text=Bindings.hint("E    Ride bicycle") if view.bicycle else Bindings.hint("E    Drive")
 	elif not view.driving and view.car:
 		compass.show()
 		compass.queue_redraw()
@@ -303,21 +324,22 @@ func refresh(delta:float) -> void:
 	# Keep the immediate action by the reticle. Longer directions get a
 	# second line and the shortcut list lives under the shared header.
 	hint.visible=menu_open or at_dealer() or (view.dealer and view.dealer.seated)
-	hint.text="WASD   Ride     ·     Shift   Sprint     ·     E   Dismount" if view.driving else "WASD   Walk     ·     Shift   Run     ·     E   Interact"
-	if view.automatic:hint.text="Mouse   Look around       ·       F   Take control"
-	elif view.destination:hint.text+="      ·      F   Auto"
-	if view.driving and not view.automatic and absf(view.speed)<.25:hint.text+="      ·      V   Destinations"
+	hint.text=Bindings.hint("WASD   Ride     ·     Shift   Sprint     ·     E   Dismount") if view.driving else Bindings.hint("WASD   Walk     ·     Shift   Run     ·     E   Interact")
+	if view.automatic:hint.text=Bindings.hint("Mouse   Look around       ·       F   Take control")
+	elif view.destination:hint.text+=Bindings.hint("      ·      F   Auto")
+	var shortcut:=Bindings.hint("     ·     V   Destinations") if view.has_navigation() else Bindings.hint("     ·     V   Shop homes")
+	if view.driving and not view.automatic and absf(view.speed)<.25:hint.text+=shortcut
 	if in_car and not view.automatic:
-		hint.text="WASD   Drive     ·     Shift   Accelerate     ·     E   Door"
-		if view.destination:hint.text+="     ·     F   Auto"
-		if absf(view.speed)<.25:hint.text+="     ·     V   Destinations"
+		hint.text=Bindings.hint("WASD   Drive     ·     Shift   Accelerate     ·     E   Door")
+		if view.destination:hint.text+=Bindings.hint("     ·     F   Auto")
+		if absf(view.speed)<.25:hint.text+=shortcut
 	if view.dealer:view.dealer.update_hud(self)
 	if view.ride and view.ride.peer:
 		if not view.ride.rider and not view.arrival and not view.automatic and absf(view.speed)<=.05:
-			look_command.text="N   End ride"
+			look_command.text=Bindings.hint("N   End ride")
 		if view.ride.rider:
 			caption.text="Riding with "+view.ride.peer
-			hint.text="Click   Radio, air or passenger door"+("   ·   P   Phone" if view.has_phone else "")
+			hint.text="Click   Radio, air or passenger door"+(Bindings.hint("   ·   P   ")+phone_command.text if view.has_phone else "")
 			if view.cockpit.cabin_view.open[1]:hint.text="Walk toward the open door to exit"
 			elif view.doors_open() and not cursor.visible and timer<=0:action.text="Driver’s door open"
 	look_command.visible=bar.size.x>=1000 and not at_dealer()
@@ -354,12 +376,15 @@ func directions(at:Vector2,dest:Dictionary) -> String:
 func passenger() -> bool:
 	return view.ride!=null and view.ride.rider
 
+func can_browse() -> bool:
+	return not view.arrival and not (view.dealer and (view.dealer.testing or view.dealer.seated))
+
 func route_allowed() -> bool:
-	return not view.arrival and not (view.ride and view.ride.rider) and not (view.dealer and (view.dealer.testing or view.dealer.seated))
+	return can_browse() and not passenger() and view.has_navigation()
 
 func show_map() -> void:
 	if map_open:return
-	if not route_allowed() and not passenger():
+	if not can_browse():
 		tell("Finish the test drive first" if view.dealer and view.dealer.seated else "The driver sets the route")
 		return
 	release_menu()
@@ -387,15 +412,16 @@ func show_map() -> void:
 	chart.mouse_default_cursor_shape=Control.CURSOR_DRAG
 	UI.place(sheet,chart,Rect2(117,145,888,664))
 	var dims:Vector2=chart.size/view.extent
-	base_factor=minf(dims.x,dims.y)
+	base_factor=minf(dims.x,dims.y)*.95
 	chart.draw.connect(sketch.bind(chart,true))
 	chart.gui_input.connect(map_click)
 	chart.mouse_exited.connect(func():
 		if not panning:focus_pin({}))
 	reset_map()
 	UI.text(sheet,Rect2(117,820,888,30),"OpenFreeMap   ·   © OpenMapTiles   ·   © OpenStreetMap contributors",15,Color("bad0db"),530)
-	UI.text(sheet,Rect2(1047,65,460,52),"Explore stops" if passenger() else "Choose a stop",28,MINT,780)
-	UI.text(sheet,Rect2(1049,111,450,32),"Select a place to view it. Your driver sets the route." if passenger() else "Right-click a street to drop a pin.",18,PAPER,650)
+	UI.text(sheet,Rect2(1047,65,460,52),"Choose a stop" if route_allowed() else "Explore stops",28,MINT,780)
+	var guide:="Right-click a street to drop a pin." if route_allowed() else "Your driver sets the route." if passenger() else "A phone or tablet is required to set routes."
+	UI.text(sheet,Rect2(1049,111,450,32),guide,18,PAPER,650)
 	UI.text(sheet,Rect2(1049,146,450,30),"Drag to pan   ·   Scroll to zoom",16,Color("bad0db"),590)
 	var list:=ScrollContainer.new()
 	list.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
@@ -421,7 +447,7 @@ func refresh_stops() -> void:
 	var at:Vector2=view.position_2d
 	stops.sort_custom(func(a,b):return at.distance_squared_to(view.point(a))<at.distance_squared_to(view.point(b)))
 	if view.destination:
-		if not passenger():add_stop(stop_list,{},"Clear route","Explore freely")
+		if route_allowed():add_stop(stop_list,{},"Clear route","Explore freely")
 		stops.push_front(view.destination)
 	for place in stops:
 		var kind:String={"pin":"Street","home":"Home","dealer":"Dealership","fishing":"Fishing"}.get(place.kind,"Restaurant")
@@ -469,13 +495,12 @@ func close_map() -> void:
 
 func select(place:Dictionary) -> void:
 	if not map_open:return
-	if passenger():
+	if not route_allowed():
 		if place:
 			factor=maxf(factor,1.9)
 			recenter(view.point(place))
 			focus_pin(place)
 		return
-	if not route_allowed():return
 	if place and not (place.get("accessible",false) or place.kind=="pin" or place==view.destination):return
 	if view.destination!=place:
 		view.free_roam=true
@@ -523,7 +548,7 @@ func nearest_stop(pixel:Vector2) -> Dictionary:
 	return hit
 
 func map_click(event:InputEvent) -> void:
-	if not map_open or not route_allowed() and not passenger():return
+	if not map_open or not can_browse():return
 	if event is InputEventMouseMotion:
 		if panning and not (event.button_mask&MOUSE_BUTTON_MASK_LEFT):panning=false
 		if panning:
@@ -596,7 +621,9 @@ func paint_streets(canvas:CanvasItem,center:Vector2,ref:Vector2,scale_px:float,h
 	var offset:=center-ref.rotated(heading)*scale_px
 	canvas.draw_set_transform(offset,heading,Vector2.ONE*scale_px)
 	var roads=view.roads
-	if roads and roads.chart:canvas.draw_texture_rect(roads.chart,Rect2(Vector2.ZERO,view.extent),false)
+	if roads and roads.chart:
+		canvas.draw_rect(Rect2(Vector2.ZERO,view.extent).grow(160.),Color("19546a"))
+		canvas.draw_texture_rect(roads.chart,Rect2(Vector2.ZERO,view.extent),false)
 	var arterial:=PackedVector2Array()
 	var streets:=PackedVector2Array()
 	var turns:PackedByteArray=roads.turns if roads else PackedByteArray()

@@ -31,6 +31,7 @@ var last_point:=Vector2.INF
 var last_report:=0.
 var last_on_foot:=false
 var last_vehicle:=""
+var last_stopped:=false
 signal position_reported
 
 func setup(owner_trip) -> void:
@@ -85,12 +86,15 @@ func confirm_walk() -> void:
 	report()
 	if waiting:await position_reported
 
-# A tow invalidates the driver's return point. Finish any previous report
-# first, and only advance the ordinary cadence if boarding was very recent.
-func confirm_driver() -> void:
+# Towing needs a recent nearby driver. The repair bay needs the exact stop.
+# Finish any previous report before advancing the ordinary cadence.
+func confirm_driver(service:=false) -> void:
 	if waiting:await position_reported
-	if departed or not is_instance_valid(street) or not street.recovering:return
-	if last_vehicle==street.vehicle_id and Time.get_ticks_msec()*.001-last_report<2. and last_point.distance_squared_to(street.position_2d)<80.*80.:return
+	if departed or not is_instance_valid(street) or not (service or street.recovering):return
+	if last_vehicle==street.vehicle_id and Time.get_ticks_msec()*.001-last_report<2.:
+		if service and last_stopped and last_point==street.position_2d:return
+		if not service and last_point.distance_squared_to(street.position_2d)<80.*80.:return
+	clock=INTERVAL
 	report()
 	if waiting:await position_reported
 
@@ -114,12 +118,13 @@ func report() -> void:
 	var passenger:bool=street.ride!=null and street.ride.rider
 	last_on_foot=mode=="foot" and not passenger
 	last_vehicle=street.vehicle_sku if mode=="car" and not passenger and not (street.dealer and street.dealer.seated) else ""
+	last_stopped=not last_vehicle.is_empty() and not street.recovering and not street.automatic and not street.arrival and absf(street.speed)<=.05
 	waiting=true
 	var payload:={"action":"presence","regionId":trip.region,
 		"x":point.x,"z":point.y,"yaw":heading,"vx":velocity.x,"vz":velocity.y,"mode":mode,
 		"vehicle":"" if mode=="foot" else str(street.vehicle_sku),"known":others.keys(),"watch":passenger,
 		"passenger":passenger,"outside":true,"access":true,"seat":street.ride!=null and not street.ride.get("token"),
-		"stopped":street.ride!=null and not passenger and street.ride.can_pick_up()}
+		"stopped":last_stopped}
 	if mode=="car" and street.dealer and street.dealer.seated:
 		payload.previewPaint=street.exterior_model.get_meta("paint_seed",0)
 	if street.position_2d!=point:
@@ -152,7 +157,11 @@ func sync(list:Array) -> void:
 	for entry:Variant in list:
 		if not entry is Dictionary or not entry.get("id") is String:continue
 		var id:String=entry.id
-		if not observing and street.ride and street.ride.rider and street.ride.get("driver_id")==id:continue
+		if not observing and street.ride and street.ride.rider and street.ride.get("driver_id")==id:
+			# The passenger shares the local cockpit. Update it in place from
+			# normal presence, including a repair while both seats are occupied.
+			Art.damage(street.exterior_model,int(entry.get("damage",0)))
+			continue
 		var g:Dictionary=others.get(id,{})
 		if g.is_empty():
 			# The server sends an outfit the first time a viewer meets someone.
@@ -175,6 +184,10 @@ func sync(list:Array) -> void:
 		if mode!=str(g.mode) or vehicle!=str(g.vehicle) or g.get("paint_seed",0)!=paint_seed:
 			g.paint_seed=paint_seed
 			rebuild(g,mode,vehicle)
+		var damage:=int(entry.get("damage",0))
+		if damage!=int(g.get("damage",0)):
+			g.damage=damage
+			if mode=="car" and g.has("model"):Art.damage(g.model,damage)
 		var tag:Label3D=g.tag
 		tag.text=str(entry.get("name","Player"))
 	for id:String in others.keys():
@@ -314,6 +327,8 @@ func car_step(g:Dictionary) -> void:
 	var found:Dictionary=job.found
 	var model:=Art.instance(renderer(),str(found.code),int(found.index),job.pending,int(g.get("paint_seed",0)))
 	model.rotation.y=PI*.5 # Supply models face local +X.
+	Art.damage(model,int(g.get("damage",0)))
+	Art.identify(model,g.id)
 	Art.contact(model,Vector2(float(found.length),float(found.width)),-.011)
 	var root:Node3D=g.node
 	root.add_child(model)

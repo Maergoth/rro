@@ -1,6 +1,8 @@
 extends Control
+const Bindings=preload("res://scripts/control_bindings.gd")
 ## The street, GPS and desk share one source of current hiring information.
 const UI=preload("res://scripts/atlas_ui.gd")
+const Devices=preload("res://scripts/personal_devices.gd")
 const District=preload("res://scripts/district_explorer.gd")
 const PATH:="/v1/character/household"
 const INK:=Color("112f3a")
@@ -47,7 +49,7 @@ func setup(host,source:String,resume:Callable,venue:Dictionary,eye:Camera3D=null
 	if channel=="phone":
 		phone=preload("res://scripts/personal_phone.gd").new()
 		add_child(phone)
-		phone.present(bounds,game.bootstrap.character.get("appearance",{}))
+		phone.present(bounds,game.bootstrap.character.get("appearance",{}),game.bootstrap.character.get("phoneModel","slate"))
 		apps=preload("res://scripts/phone_apps.gd").new()
 		add_child(apps)
 		apps.host=self
@@ -84,7 +86,7 @@ func _input(event:InputEvent) -> void:
 			phone.device_input(make_input_local(event))
 		elif event is InputEventKey:
 			get_viewport().set_input_as_handled()
-			if event.pressed and not event.echo and event.keycode==KEY_P and not phone.is_editing():close()
+			if event.pressed and not event.echo and Bindings.code(event)==KEY_P and not phone.is_editing():close()
 			else:
 				phone.surface.push_input(event.duplicate(),true)
 				phone.refresh()
@@ -111,11 +113,13 @@ func navigator() -> void:
 	var links:=[["Jobs","crew",jobs,tab=="jobs"],["Homes","home",homes,false],
 		["Groceries","cart",groceries,tab=="food"],["Clothes & gear","bag",clothes,false]]
 	if at_work:links.clear()
+	elif can_navigate():links.push_front(["Directions","locate",directions,false])
 	for entry in [["Friends","chat","people"],["Photos","earth","feed"],["Camera","locate","camera"],["Arcade","play","games"]]:
 		links.append([entry[0],entry[1],apps.open.bind(entry[2]),tab==entry[2]])
 	for i in links.size():
 		var link:Array=links[i]
-		var b:=UI.button(page,Rect2(-315,109+65*i,290,57),link[0],link[2],21)
+		var height:=58 if links.size()>8 else 65
+		var b:=UI.button(page,Rect2(-315,109+height*i,290,height-7),link[0],link[2],21)
 		b.alignment=HORIZONTAL_ALIGNMENT_LEFT
 		var fg:Color=INK if link[3] else PAPER
 		UI.skin(b,mint if link[3] else Color("1e4250"),Color.TRANSPARENT,Color("bff7e9") if link[3] else Color("28596a"),18)
@@ -123,14 +127,25 @@ func navigator() -> void:
 			b.get_theme_stylebox(mode).content_margin_left=73
 		for key in ["font_color","font_hover_color","font_pressed_color","font_focus_color"]:
 			b.add_theme_color_override(key,fg)
-		UI.mark(b,link[1],20,13,31,fg if link[3] else mint)
+		UI.mark(b,link[1],20,(height-38)*.5,31,fg if link[3] else mint)
 	if at_work:
-		UI.text(page,Rect2(-304,638,272,76),"On shift\nP   Put phone away",19,mint,720)
+		UI.text(page,Rect2(-304,638,272,76),"On shift\nP   Put device away",19,mint,720)
 	if supplies:
 		UI.block(page,Rect2(-303,641,260,2),Color("36616b"))
 		UI.text(page,Rect2(-303,652,282,54),UI.money(supplies.cash),31,PAPER,820)
 		UI.text(page,Rect2(-302,708,273,36),"%d%% off local orders"%supplies.discount if supplies.discount else "Available cash",17,mint,670)
 	phone.refresh()
+
+func can_navigate() -> bool:
+	var trip=game.get("travel")
+	return not at_work and is_instance_valid(trip) and is_instance_valid(trip.street) and trip.street.is_visible_in_tree() and trip.street.hud.route_allowed()
+
+func directions() -> void:
+	if busy or not can_navigate():return
+	var trip=game.travel
+	close()
+	if trip.street.driving:trip.choose_destination()
+	else:trip.street.hud.show_map()
 
 func shell() -> void:
 	if apps:apps.stop_camera()
@@ -157,8 +172,22 @@ func shell() -> void:
 		action(page,Rect2(275,119,141,50),"Groceries",groceries,tab=="food")
 		action(page,Rect2(426,119,174,50),"Clothes & gear",clothes)
 		if supplies:
+			if supplies.get("devices",[]):action(page,Rect2(610,119,108,50),"Devices",devices,tab=="devices")
 			var savings:String="   ·   %d%% off"%supplies.discount if supplies.discount else ""
-			UI.text(page,Rect2(613,120,320,48),UI.money(supplies.cash)+savings,20,GREEN,730,HORIZONTAL_ALIGNMENT_RIGHT)
+			UI.text(page,Rect2(722,120,212,48),UI.money(supplies.cash)+savings,17,GREEN,730,HORIZONTAL_ALIGNMENT_RIGHT)
+
+func devices() -> void:
+	if busy or employer or phone or not supplies.get("devices",[]):return
+	tab="devices"
+	shell()
+	var picker:=Devices.new()
+	UI.place(page,picker,Rect2(47,192,886,465))
+	picker.setup(supplies.devices,supplies.cash,supplies.phoneModel,buy_device)
+	notice.text="Your contacts and photos carry over." if supplies.phone else "Buy a phone or tablet to set GPS routes from the road."
+
+func buy_device(offer:Dictionary) -> void:
+	if busy or tab!="devices":return
+	request({"action":"phone","price":offer.price,"model":offer.id,"replace":supplies.phoneModel})
 
 func request(body:Dictionary,conflict:="") -> void:
 	if busy:return
@@ -179,11 +208,16 @@ func request(body:Dictionary,conflict:="") -> void:
 			return
 		supplies=data
 		game.bootstrap.character.phone=data.phone
+		game.bootstrap.character.phoneModel=data.get("phoneModel","slate" if data.phone else "")
 		game.bootstrap.character.cashCents=data.cash
 		game.bootstrap.inventory.cashCents=data.cash
 		basket.clear()
 		if not viewing:game.sound.play_effect("credit")
-		if tab=="food":
+		if tab=="devices":
+			devices()
+			if conflict:notice.text=conflict
+			elif not viewing:notice.text=Bindings.hint("Device ready. Press P to open it or V to choose a destination while stopped.")
+		elif tab=="food":
 			groceries()
 			if conflict:notice.text=conflict
 			elif not viewing:notice.text="Delivered to your kitchen."
@@ -234,11 +268,11 @@ func show_jobs() -> void:
 			count+=1
 	notice.text=("Apply here to take a position." if employer else "Choose Look for job on your GPS and apply when you arrive.") if count else "No openings at the moment."
 	if not employer and not supplies.get("phone",false):
-		action(page,Rect2(44,620,868,52),"Buy cellphone   ·   "+UI.money(supplies.device),request.bind({"action":"phone","price":supplies.device}),true).disabled=supplies.cash<supplies.device
+		if supplies.get("devices",[]):action(page,Rect2(44,620,868,52),"Phones & tablets   ·   from "+UI.money(supplies.device),devices,true)
+		if count:notice.text="Visit a restaurant’s front door to apply. A phone or tablet can guide you there."
 		if supplies.cash<supplies.device:notice.text="Save "+UI.money(supplies.device-supplies.cash)+" more to buy a phone."
 	elif phone and count:notice.text="Choose Look for job on your GPS to apply in person." if not game.bootstrap.get("employment") else ""
-	elif not employer and not game.bootstrap.get("employment") and count:notice.text+="     P   Phone"
-	elif not employer and count:notice.text="P   Open your phone from home or on foot."
+	elif not employer and count:notice.text=Bindings.hint("P   Open your device at home, on foot or in a stopped vehicle.")
 
 func apply(role:String) -> void:
 	if busy:return
@@ -369,6 +403,7 @@ func resume_market(changed:bool) -> void:
 	if not changed:return
 	if supplies:supplies.cash=game.bootstrap.character.cashCents
 	if tab=="food":groceries()
+	elif tab=="devices":devices()
 	else:
 		shell()
 		if supplies:show_jobs()

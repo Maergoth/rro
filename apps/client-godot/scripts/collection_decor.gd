@@ -362,7 +362,9 @@ static func _lamp(art,id:String,w:float,d:float) -> void:
 			for i in 2:
 				_disc(art,Vector3(0,.635+i*.081,0),.124-i*.016,.033,NAVY)
 			_disc(art,p-Vector3.UP*.11,.141,.035,BRASS)
+			art._begin_shade()
 			_disc(art,p,.102,.199,"ffe1a4")
+			art._end_shade()
 			for i in 8:_post(art,p+_radial(i*TAU/8.)*.109-Vector3.UP*.106,.217,.016,NAVY)
 			_disc(art,p+Vector3.UP*.104,.137,.022,BRASS)
 			art._part("cone",p+Vector3.UP*.151,Vector3(.155,.046,.155),NAVY,Vector3(PI,0,0))
@@ -382,11 +384,16 @@ static func _lamp(art,id:String,w:float,d:float) -> void:
 			_disc(art,Vector3(0,.608,0),.079,.034,BRASS)
 			art._part("ball",Vector3(0,.707,0),Vector3(.124,.106,.124),SAGE)
 			_post(art,Vector3(0,.774,0),.136,.067,BRASS)
+			art._begin_shade()
 			art._part("tumbler",p,Vector3(.19,.122,.19),CREAM,Vector3(PI,0,0))
+			art._end_shade()
 			for i in 16:
 				var u:=_radial(i*TAU/16.)
 				_beam(art,p+u*.19-Vector3.UP*.12,p+u*.158+Vector3.UP*.12,.008,ASH)
-			for side in [-1.,1.]:_disc(art,p+Vector3.UP*.12*side,.192 if side<0 else .16,.016,SAGE)
+			for side in [-1.,1.]:
+				var radius:=.192 if side<0 else .16
+				art._part("rim",p+Vector3.UP*.12*side,Vector3(radius,.128,radius),SAGE)
+			art._part("ball",p,Vector3(.046,.072,.046),"fff8e3")
 			_post(art,Vector3(.123,.734,0),.146,.005,BRASS)
 			art._part("pearl",Vector3(.123,.734,0),Vector3.ONE*.018,BRASS)
 		"metro-tulip":
@@ -403,7 +410,9 @@ static func _lamp(art,id:String,w:float,d:float) -> void:
 				var tint:String=[TEAL,OCHRE,"e7603d"][i]
 				art._part("pearl",stem,Vector3.ONE*.034,WALNUT)
 				art._part("bowl",stem+Vector3.UP*.077,Vector3(.093,.08,.093),tint)
+				art._begin_shade()
 				art._part("ball",stem+Vector3.UP*.15,Vector3.ONE*.079,CREAM)
+				art._end_shade()
 				art._part("rim",stem+Vector3.UP*.154,Vector3(.095,.071,.095),BRASS)
 		"foundry-tripod":
 			for i in 3:
@@ -425,11 +434,15 @@ static func _lamp(art,id:String,w:float,d:float) -> void:
 				art._box(center+Vector3(side*.153,-.078,0),Vector3(.032,.219,.044),IRON)
 				art._part("button",center+Vector3.RIGHT*side*.166,Vector3(.039,.016,.039),BRASS,Vector3(0,0,PI*.5))
 			art._part("disk",p,Vector3(.15,.014,.15),SADDLE,tilt)
+			art._begin_shade()
 			art._part("ball",p+axis*.018,Vector3(.123,.033,.123),"fff3ca",tilt)
+			art._end_shade()
 			for i in 10:
 				art._part("pearl",p+axis*.015+Basis.from_euler(tilt)*_radial(i*TAU/10.)*.135,Vector3.ONE*.009,SILVER)
 		"sakura-lantern":
+			art._begin_shade()
 			art._box(p,Vector3(.301,1.083,.301),"ffe6c2")
+			art._end_shade()
 			for y in [.131,1.255]:
 				art._box(Vector3(0,y,0),Vector3(.394,.046,.394),INK)
 				art._box(Vector3(0,y+.027,0),Vector3(.342,.015,.342),ASH)
@@ -458,17 +471,21 @@ static func _lamp(art,id:String,w:float,d:float) -> void:
 				_beam(art,start,end,.026,BRASS)
 				start=end
 			_post(art,p+Vector3.UP*.135,.087,.028,BRASS)
+			art._begin_shade()
 			art._part("bowl",p+Vector3.UP*.037,Vector3(.195,.117,.195),PLUM,Vector3(PI,0,0))
+			art._part("ball",p-Vector3.UP*.085,Vector3(.148,.068,.148),"ffe9a6")
+			art._end_shade()
 			for j in 12:
 				var a:=j*TAU/12.
 				for side in [-1.,1.]:
 					_beam(art,p+_radial(a)*.196-Vector3.UP*.08,p+_radial(a+.255*side)*.134+Vector3.UP*.154,.011,BRASS)
-			_disc(art,p-Vector3.UP*.081,.199,.022,BRASS)
-			art._part("ball",p-Vector3.UP*.085,Vector3(.148,.068,.148),"ffe9a6")
+			art._part("rim",p-Vector3.UP*.081,Vector3(.199,.184,.199),BRASS)
 		"glacier-crystal":
 			for j in 3:_disc(art,Vector3(0,.024+j*.04,0),.201-j*.042,.048,INDIGO if j%2==0 else SILVER)
 			_post(art,Vector3(0,.108,0),1.142,.042,SILVER)
+			art._begin_shade()
 			_crystal(art,p,.124,.175)
+			art._end_shade()
 			for side in [-1.,1.]:
 				_beam(art,Vector3(0,.181,0),Vector3(.058*side,.897,0),.022,INDIGO)
 				_beam(art,Vector3(.058*side,.897,0),Vector3(0,1.209,0),.022,INDIGO)
@@ -486,7 +503,9 @@ static func _lamp(art,id:String,w:float,d:float) -> void:
 			_disc(art,Vector3(0,1.079,0),.096,.058,BRASS)
 			_post(art,Vector3(0,1.106,0),.254,.039,TURQUOISE)
 			art._part("rim",p,Vector3(.155,.216,.155),CLAY,Vector3(PI*.5,0,0))
+			art._begin_shade()
 			art._part("ball",p,Vector3(.137,.137,.083),"ffe291")
+			art._end_shade()
 			for i in 20:
 				var u:=Vector3(cos(i*TAU/20.),sin(i*TAU/20.),0)
 				_beam(art,p+u*.13,p+u*(.177 if i%2 else .212),.023,TURQUOISE if i%2 else BRASS,.036)

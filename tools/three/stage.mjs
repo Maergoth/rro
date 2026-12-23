@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
 import {bakeCrowd} from "./crowd-lods.mjs";
 import {stageCarBays,coachPigments} from "./car-bays.mjs";
+import {stageGlazing} from "./coach-glazing.mjs";
 
 const from = "artwork/3d", dest = "apps/client-godot/runtime3d";
 const catalog = JSON.parse(fs.readFileSync(path.join(from,"models/catalog.json"),"utf8"));
@@ -59,6 +60,7 @@ for(const item of JSON.parse(fs.readFileSync(path.join(from,"land/index.json"),"
   fs.copyFileSync(source,path.join(dest,"data","land-"+item.code+".bin"));
 }
 const supply = JSON.parse(fs.readFileSync(path.join(from,"operations/index.json"),"utf8"));
+const cabFrames=new Map();
 for(const item of supply.items) {
   if(item.ground||item.socket) {
     fs.copyFileSync(path.join("artwork/review/supplies",item.code+".webp"),path.join(dest,"data","thumb-"+item.code+".bin"));
@@ -67,8 +69,10 @@ for(const item of supply.items) {
   const source=path.join(from,"operations",item.code+".glb");
   const target=path.join(dest,"data","supply-"+item.code+".bin");
   assert.equal(sha(source),item.sha256,item.id);
-  if(!fs.existsSync(target)||sha(target)!==item.sha256)fs.copyFileSync(source,target);
-  if(item.bay==="personal")stageCarBays(source,target.slice(0,-4),item.variants.length);
+  if(["ride","drive","park"].includes(item.motion)&&!["bike","scooter"].includes(item.recipe))
+    cabFrames.set(item.code,stageGlazing(source,target,item));
+  else if(!fs.existsSync(target)||sha(target)!==item.sha256)fs.copyFileSync(source,target);
+  if(item.bay==="personal")stageCarBays(target,target.slice(0,-4),item.variants.length);
 }
 fs.copyFileSync(path.join(from,"operations/index.json"),path.join(dest,"data/supply.json"));
 // Commute uses the same list price as the garage to select the interior trim.
@@ -76,7 +80,7 @@ const vehicles=supply.items.filter(item=>["ride","drive","park"].includes(item.m
   .map(({code,recipe,name,bay,variants})=>{
     const pigments=["bike","scooter"].includes(recipe)?[]:coachPigments(path.join(from,"operations",code+".glb"));
     return {code,recipe,name,bay,variants:variants.map(({key,size,priceCents,stats,tier,style},i)=>
-      ({key,size,priceCents,stats,tier,style,pigment:pigments[i]}))};
+      ({key,size,priceCents,stats,tier,style,pigment:pigments[i],frame:cabFrames.get(code)?.[i]}))};
   });
 fs.writeFileSync(path.join(dest,"data/vehicles.bin"),JSON.stringify({items:vehicles}));
 for (const name of ["supplier","wardrobe","appearance","finery","look_render","atelier","outfit_gear","dye_wheel","fitting","shop"]) {

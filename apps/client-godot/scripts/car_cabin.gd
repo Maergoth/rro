@@ -13,6 +13,7 @@ const SWING=1.04
 var material:=ShaderMaterial.new()
 const Cluster=preload("res://scripts/car_instruments.gd")
 const Navigation=preload("res://scripts/car_navigation.gd")
+const Devices=preload("res://scripts/personal_devices.gd")
 const Mirrors=preload("res://scripts/car_mirrors.gd")
 const Audio=preload("res://scripts/car_audio.gd")
 var cluster:Cluster
@@ -32,10 +33,13 @@ var thread:=Color("b5c6ce")
 var doors:Array[Node3D]=[]
 var windows:Array[MeshInstance3D]=[]
 var pane_height:=.648
+var rake:=.31
+var frame:Dictionary={}
 var window_drop:=[0.,0.]
 var cracked:=[false,false]
 var phone:Navigation
 var mount:Node3D
+var mounted_model:=""
 var fahrenheit:=false
 var listener:=""
 var open:=[false,false]
@@ -69,6 +73,16 @@ func setup(view,day:float) -> void:
 	accent=design.accent
 	material.shader=Trim.MATERIAL
 	var paint:=preload("res://runtime3d/coach_finish.gd").for_car(view.vehicle_sku)
+	frame=paint.get("frame",{})
+	if frame:
+		# Glass bounds come from this actual trim, excluding wing mirrors,
+		# roof racks and spoilers. Preserve headroom and the actor's reach.
+		half=maxf(frame.half+.019,center+.428)
+		roadster=frame.open
+		cockpit.position.y=clampf(frame.sill-.934,-.13,.18)
+		cockpit.position.z=clampf(-frame.header+.15,-.33,.14)
+		pane_height=clampf(frame.roof-cockpit.position.y-.934,.492,.69)
+		rake=clampf(frame.front-frame.header,.27,.56)
 	material.set_shader_parameter("clear_coat",paint.gloss)
 	material.set_shader_parameter("rainbow",paint.rainbow)
 	const Normals=preload("res://runtime3d/normal_pages.gd")
@@ -83,7 +97,7 @@ func build_next(view) -> bool:
 	match build_step:
 		0:
 			dashboard=Trim.new()
-			bodywork(dashboard,view.car_length)
+			bodywork(dashboard,view.exterior_model)
 		1,2:seat(dashboard,center*2.*(build_step-1))
 		3,4:build_door(build_step-3)
 		5:
@@ -92,7 +106,7 @@ func build_next(view) -> bool:
 		6:
 			navigation=Navigation.new()
 			console(dashboard,day)
-			if not touch_display() and view.has_phone:install_mount()
+			if not touch_display() and view.has_navigation():install_mount(view.navigation_model())
 			media=Media.new()
 			add_child(media)
 			media.build(dashboard,self)
@@ -102,7 +116,7 @@ func build_next(view) -> bool:
 		8:
 			mirrors=Mirrors.new()
 			add_child(mirrors)
-			mirrors.setup(view,center,half,doors[0],doors[1],day)
+			mirrors.setup(view,center,half,doors[0],doors[1],day,pane_height,rake)
 		9:
 			audio=Audio.new()
 			add_child(audio)
@@ -111,7 +125,30 @@ func build_next(view) -> bool:
 	build_step+=1
 	return build_step>10
 
-func bodywork(t,car_length:float) -> void:
+# Use the owned car's actual hood, stripes, ornament and finish. The front
+# clip shares the staged mesh. A local material hides the rest of the shell.
+func bonnet(model:Node3D) -> void:
+	if frame.is_empty() or not model.has_meta("coach_material"):return
+	var source:=model.find_child("body*",true,false) as MeshInstance3D
+	var panel:=MeshInstance3D.new()
+	panel.name="Bonnet"
+	panel.mesh=source.mesh
+	var coat:ShaderMaterial=model.get_meta("coach_material").duplicate()
+	coat.set_shader_parameter("bonnet",frame.front-source.position.x-.012)
+	panel.material_override=coat
+	model.set_meta("hood_material",coat)
+	panel.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	panel.layers=Mirrors.MAIN_ONLY
+	panel.transform=get_parent().transform.affine_inverse()*model.transform*source.transform
+	add_child(panel)
+
+func bodywork(t,model:Node3D) -> void:
+	bonnet(model)
+	var roof:=.961+pane_height
+	var foot:float=-(frame.get("front",.718)+get_parent().position.z)
+	var top:=HINGE_Z+rake
+	var hatch:float=-frame.get("rear",-1.29)-get_parent().position.z
+	var liner:float=-frame.get("back",-1.08)-get_parent().position.z
 	t.place(Vector3.ZERO)
 	t.plate(Vector3(center,.095,.99),2.*half,.085,2.05,INK)
 	t.plate(Vector3(center,.49,.85),2.*half,.87,.18,PAD,.05)
@@ -121,22 +158,66 @@ func bodywork(t,car_length:float) -> void:
 	fascia(t)
 	for side:float in [-1.,1.]:
 		var x:=center+side*half
-		# Windscreen seal, painted hood crease, fixed pillars and door frame.
-		t.tube(Vector3(x,.96,-.718),Vector3(x-side*.055,1.624,-.335),.038,INK,10)
-		t.tube(Vector3(x-side*.017,.96,-.704),Vector3(x-side*.073,1.624,-.324),.026,EDGE,10)
-		t.tube(Vector3(x-side*.36,.936,-1.09),Vector3(x-side*.41,.872,-car_length*.478),.011,body_paint)
+		# Seal, body-coloured A pillar and interior windscreen trim.
+		t.tube(Vector3(x,.96,HINGE_Z),Vector3(x-side*.055,roof,top),.04,body_paint,12)
+		t.tube(Vector3(x-side*.018,.96,HINGE_Z),Vector3(x-side*.074,roof,top),.03,INK,12)
 		t.plate(Vector3(x,.55,-.644),.09,.865,.44,INK)
 		t.plate(Vector3(x,.534,.9),.088,.853,.36,hide_color)
 		t.plate(Vector3(x,.17,.61),.09,.083,1.36,body_paint)
 		if not roadster:
-			t.tube(Vector3(x,.9,.595),Vector3(x-side*.03,1.635,.595),.059,PAD)
-			t.plate(Vector3(x-side*.027,1.597,.82),.092,.067,1.16,INK)
-	t.place(Vector3(center,.92,-1.055),-.058)
-	t.plate(Vector3.ZERO,2.*half,.058,car_length*.5-1.05,body_paint,.022)
-	t.place(Vector3.ZERO)
-	t.plate(Vector3(center,1.638,-.292),2.*half-.052,.085,.112,PAD,.032)
+			t.tube(Vector3(x,.9,.595),Vector3(x-side*.03,roof,.595),.059,PAD)
+			t.plate(Vector3(x-side*.027,roof,(liner+top)*.5),.092,.067,liner-top,INK)
+			t.plate(Vector3(x,.55,(hatch+.59)*.5),.093,.82,hatch-.59,hide_color,.048)
+		else:
+			# Match the twin rollover hoops of the open roadster.
+			var hoop:=Vector3(center+side*center,1.05,.73)
+			for k in 16:
+				var a:=PI*k/16.
+				var b:=PI*(k+1)/16.
+				t.tube(hoop+Vector3(.19*cos(a),.31*sin(a),0.),hoop+Vector3(.19*cos(b),.31*sin(b),0.),.031,STEEL,10)
+	# A recessed scuttle joins the dash to the base of the windscreen.
+	t.plate(Vector3(center,.849,(foot-.87)*.5),2.*half,.185,-foot-.37,INK,.027)
+	t.plate(Vector3(center,.944,foot),2.*half,.032,.074,body_paint,.014)
+	t.plate(Vector3(center,roof+.022,top),2.*half-.052,.064,.112,PAD,.03)
 	if not roadster:
-		t.plate(Vector3(center,1.676,.92),2.*half,.113,1.28,EDGE,.05)
+		t.plate(Vector3(center,roof+.079,(liner+top)*.5),2.*half,.113,liner-top,EDGE,.05)
+		t.plate(Vector3(center,.77,hatch),2.*half,.37,.18,PAD,.05)
+		t.plate(Vector3(center,.56,(hatch+.85)*.5),2.*half,.36,hatch-.81,hide_color,.08)
+		if liner>1.08:
+			for s:float in [-1.,1.]:
+				t.plate(Vector3(center+s*center,.87,hatch-.26),.49,.45,.19,hide_color,.064)
+				t.plate(Vector3(center+s*center,1.105,hatch-.256),.287,.146,.14,hide_color,.04)
+		for s:float in [-1.,1.]:
+			t.tube(Vector3(center+s*half,.939,hatch),Vector3(center+s*(half-.06),roof,liner),.07,hide_color)
+	# Fixed panes share one lightly tinted draw. The two roll-down panes
+	# remain independent children of their actual door hinges.
+	var points:=PackedVector3Array()
+	var indices:=PackedInt32Array()
+	for z:Vector2 in [Vector2(HINGE_Z,top),Vector2(hatch,liner)]:
+		if roadster and z.x>0.:continue
+		var start:=points.size()
+		points.append_array([Vector3(center-half,.96,z.x),Vector3(center+half,.96,z.x),
+			Vector3(center+half-.055,roof,z.y),Vector3(center-half+.055,roof,z.y)])
+		for i in [0,1,2,0,2,3]:indices.append(start+i)
+	if not roadster:
+		for s:float in [-1.,1.]:
+			var x:=center+s*half
+			var start:=points.size()
+			points.append_array([Vector3(x,.96,.595),Vector3(x,.96,hatch),
+				Vector3(x-s*.055,roof,liner),Vector3(x-s*.03,roof,.595)])
+			for i in [0,1,2,0,2,3]:indices.append(start+i)
+	var arrays:=[]
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX]=points
+	arrays[Mesh.ARRAY_INDEX]=indices
+	var screen:=MeshInstance3D.new()
+	screen.name="FixedPanes"
+	screen.mesh=ArrayMesh.new()
+	screen.mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	screen.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	screen.layers=Mirrors.MAIN_ONLY
+	screen.material_override=window_tint(Color("8ab3c713"))
+	add_child(screen)
 
 func seat(t,x:float) -> void:
 	t.place(Vector3(x,0.,.34))
@@ -215,11 +296,13 @@ func touch_display() -> bool:
 func has_gps() -> bool:
 	return touch_display() or is_instance_valid(phone)
 
-func install_mount() -> void:
+func install_mount(model:="slate") -> void:
 	if mount or touch_display():return
+	mounted_model=model if Devices.STYLES.has(model) else "slate"
 	mount=Node3D.new()
 	add_child(mount)
 	mount.transform=Transform3D(Basis.from_euler(Vector3(-.16,-.29,0.)),Vector3(center+.035,1.084,-.489))
+	mount.scale=Vector3.ONE*clampf(Devices.STYLES[mounted_model].height/.085,.88,1.25)
 	var t:=Trim.new()
 	t.tube(Vector3(0.,-.093,-.104),Vector3(0.,-.061,-.104),.045,INK,18)
 	t.tube(Vector3(0.,-.075,-.104),Vector3(0.,0.,-.029),.014,EDGE,12)
@@ -234,9 +317,15 @@ func install_mount() -> void:
 func connect_phone() -> void:
 	if phone or not mount:return
 	var t:=Trim.new()
-	t.plate(Vector3(0,0,.006),.177,.103,.014,design.chrome,.009)
-	t.plate(Vector3(0,0,.008),.175,.101,.004,BLACK,.008)
-	t.tube(Vector3(-.083,0,.008),Vector3(-.083,0,.009),.002,EDGE,12)
+	var style:Dictionary=Devices.STYLES[mounted_model]
+	t.plate(Vector3(0,0,.003),.177,.103,.008,Color(style.trim),style.curve)
+	t.plate(Vector3(0,0,.006),.173,.099,.003,Color(style.inner),style.curve-.001)
+	t.plate(Vector3(0,0,.007),.168,.095,.002,BLACK,style.curve-.002)
+	t.tube(Vector3(-.082,0,.008),Vector3(-.082,0,.009),.002,EDGE,12)
+	if mounted_model=="ridge":
+		for sx in [-1.,1.]:
+			for sy in [-1.,1.]:
+				t.plate(Vector3(sx*.085,sy*.046,.008),.008,.012,.005,Color(style.shell),.002)
 	t.build(mount,material,"Handset")
 	phone=Navigation.new()
 	mount.add_child(phone)
@@ -365,7 +454,7 @@ func fascia(t) -> void:
 	# Rally tubing, stepped sports binnacles and tinted vintage visors.
 	if family=="cage":
 		for s:float in [-1.,1.]:
-			t.tube(Vector3(center+s*(half-.058),.98,-.711),Vector3(center+s*(half-.117),1.625,-.334),.025,accent,12)
+			t.tube(Vector3(center+s*(half-.058),.98,HINGE_Z),Vector3(center+s*(half-.117),.961+pane_height,HINGE_Z+rake),.025,accent,12)
 	if family=="wing":
 		for s:float in [-1.,1.]:
 			t.plate(Vector3(center+s*half*.5,1.571,-.3),half*.68,.132,.036,hide_color,.038)
@@ -408,20 +497,22 @@ func build_door(i:int) -> void:
 	pane.position=Vector3(0.,1.289,.598)
 	pane.mesh=window_mesh(side,1.)
 	pane.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	pane.material_override=window_tint(Color("769cbc22"))
+	door.add_child(pane)
+	windows.append(pane)
+
+func window_tint(color:Color) -> StandardMaterial3D:
 	var tint:=StandardMaterial3D.new()
 	tint.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
 	tint.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
-	tint.albedo_color=Color("769cbc22")
+	tint.albedo_color=color
 	tint.cull_mode=BaseMaterial3D.CULL_DISABLED
-	pane.material_override=tint
-	door.add_child(pane)
-	windows.append(pane)
+	return tint
 
 func window_mesh(side:float,amount:float) -> ArrayMesh:
 	var mesh:=ArrayMesh.new()
 	var bottom:=.961-1.289
 	var height:=amount*pane_height
-	var rake:=pane_height*.48
 	var front:=.008+rake*(1.-amount)-.598
 	var top:=.008+rake-.598
 	var tail:=.594
@@ -503,10 +594,13 @@ func action_text(view) -> String:
 	if media.controls.has(focus):return media.hint(focus)
 	match focus:
 		"map":return "Open map"
-		"mount":return "Mount phone for GPS"
+		"mount":return "Mount tablet for GPS" if mounted_model=="harbor" else "Mount phone for GPS"
 		"mute":return "Mute radio" if media.setting else "Restore volume"
 		"horn":return "Honk"
-		"route":return "Open map" if view.dealer and view.dealer.seated else "Take control" if view.automatic else "Drive automatically" if view.destination else "Choose a destination"
+		"route":
+			if view.automatic:return "Take control"
+			if view.destination and not (view.dealer and view.dealer.seated):return "Drive automatically"
+			return "Show Celsius" if media.fahrenheit else "Show Fahrenheit"
 		"beams":return "Switch on low beams" if not lights else "Switch to high beams" if not high_beams else "Switch off headlights"
 		"door0","door1":
 			var i:=int(focus[-1])
@@ -570,7 +664,7 @@ func operate(view) -> void:
 		"mount":
 			connect_phone()
 			audio.click()
-			view.hud.tell("Phone GPS connected")
+			view.hud.tell("Tablet GPS connected" if mounted_model=="harbor" else "Phone GPS connected")
 		"mute":
 			media.press("mute")
 			audio.click()
@@ -579,11 +673,11 @@ func operate(view) -> void:
 			view.hud.show_map()
 		"route":
 			audio.click()
-			if view.dealer and view.dealer.seated:view.hud.show_map()
-			elif view.automatic:view.manual()
-			elif view.destination:view.start_auto()
-			elif absf(view.speed)<.25 and view.safe_departure():view.boarded.emit()
-			else:view.hud.tell("Stop before changing destinations")
+			if view.automatic:view.manual()
+			elif view.destination and not (view.dealer and view.dealer.seated):view.start_auto()
+			else:
+				media.fahrenheit=not media.fahrenheit
+				media.update_labels()
 		"horn":audio.horn()
 		"beams":cycle_lights(view,false)
 
@@ -598,7 +692,13 @@ func cycle_lights(view,send:=true) -> void:
 
 func update(view,dt:float) -> void:
 	if media.listener!=view.listener_id:media.load_presets(view.listener_id)
-	if view.has_phone and not touch_display() and not mount:install_mount()
+	if not touch_display():
+		var model:String=view.navigation_model()
+		if mount and model!=mounted_model:
+			mount.queue_free()
+			mount=null
+			phone=null
+		if model and not mount:install_mount(model)
 	if phone:phone.update(view)
 	media.update(dt)
 	animate(dt)
@@ -607,9 +707,9 @@ func update(view,dt:float) -> void:
 	mirrors.update(view,dt)
 	focus="" if view.arrival or view.choosing or view.hud.map_open else available(view)
 	hint=action_text(view)
-	var mode:="MANUAL" if view.automatic else "AUTO" if view.destination else "TRIP"
-	if view.dealer and view.dealer.seated:
-		mode="TRIP"
+	var mode:="°C" if media.fahrenheit else "°F"
+	if view.automatic:mode="MANUAL"
+	elif view.destination and not (view.dealer and view.dealer.seated):mode="AUTO"
 	var lamp:="HIGH" if high_beams else "LOW" if lights else "OFF"
 	if labels[0].text!=lamp:labels[0].text=lamp
 	if labels[1].text!=mode:labels[1].text=mode

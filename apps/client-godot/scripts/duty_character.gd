@@ -1,4 +1,5 @@
 extends Control
+const Bindings=preload("res://scripts/control_bindings.gd")
 ## Shared character sheet. On duty, live presence owns equipment and loans.
 ## The private inventory endpoint supplies reserves only when requested.
 const UI=preload("res://scripts/atlas_ui.gd")
@@ -391,14 +392,14 @@ func _refresh() -> void:
 		stat_totals[key].text=Gear.stat_points(extra.get(key,0),stat.value)
 		var line:Control=stat_totals[key].get_parent()
 		line.tooltip_text=line.get_meta("base_tip")
-		if stat.get("homeBonus",0)>0:line.tooltip_text+="\nHome furniture   +%.1f"%stat.homeBonus
+		if stat.get("homeBonus",0)>0:line.tooltip_text+="\nHome furniture   +%s"%stat.homeBonus
 		if stat.get("webBonus",0)>0:line.tooltip_text+="\nSkill web   +%.1f"%stat.webBonus
 	if viewer and person:viewer.show_person(person)
 	_list()
 
 func _input(event:InputEvent) -> void:
 	if not is_visible_in_tree() or get_viewport().gui_get_focus_owner() is TextEdit:return
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_C,KEY_ESCAPE]:
+	if event is InputEventKey and event.pressed and not event.echo and Bindings.code(event) in [KEY_C,KEY_ESCAPE]:
 		get_viewport().set_input_as_handled()
 		close()
 

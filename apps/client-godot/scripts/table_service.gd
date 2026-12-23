@@ -109,7 +109,7 @@ func _acknowledge() -> void:
 func _gui_input(event: InputEvent) -> void:
 	if _done:return
 	if stage=="checkback" and service.seats.is_empty():
-		if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_E:
+		if event is InputEventKey and event.pressed and not event.echo and Bindings.code(event)==KEY_E:
 			_acknowledge()
 			accept_event()
 		return

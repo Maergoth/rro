@@ -30,7 +30,7 @@ func start_new() -> void:
 	styles.merge({"roleId":"host-busser","pending":false,"owned":[],"equipped":[],"carried":[]},true)
 	profile={"name":"","activeRoleId":"host-busser","unlockedSkills":[],"skillPoints":1,"training":training,
 		"appearance":{"creator":null,"accessories":[],"hairStyle":"short","primaryColor":"#2f684f","secondaryColor":"#d6a84b"},
-		"cashCents":wallet.cashCents,"startingCar":{"pending":false},
+		"cashCents":wallet.cashCents,"startingCar":{"pending":false},"starterDevices":profile.get("starterDevices",[]),
 		"styleShop":styles,"roleProgress":levels,"personalUpkeep":{"items":[],"totalCents":0}}
 	game.bootstrap.character=profile
 	game.bootstrap.inventory=wallet
@@ -76,6 +76,9 @@ func select_skills(view) -> void:
 	var payload:=order.duplicate(true)
 	payload.training={"starter":true,"points":profile.skillPoints,"skills":view.choices.duplicate(),"strengths":view.strengths.duplicate()}
 	payload.enterWorld=true
+	if view.device_id:
+		var offer:Dictionary=view.device_offer()
+		payload.device={"model":offer.id,"price":offer.price}
 	submitting=true
 	view.save.disabled=true
 	view.save.text="Creating character…"

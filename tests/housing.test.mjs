@@ -12,11 +12,12 @@ import {buyStartingCar} from "../dist/server/starting-car.js";
 import {changeHousing,chooseStartingHome,housing,housingParcels,housingSummary,settleHousing} from "../dist/server/housing.js";
 import {businessLots,dealerLots,location,parcelLots,streetAddress} from "../dist/server/district-lots.js";
 import {homeVisit} from "../dist/server/home-visits.js";
+import {household} from "../dist/server/household.js";
 import {commute} from "../dist/server/commute.js";
 import {exterior} from "../dist/server/exterior.js";
 import {prepareHome,storageLimit} from "../dist/server/home-layout.js";
 import {paymentDate} from "../dist/server/home-loan.js";
-import {attributeBonus,characterAttributes} from "../dist/server/attributes.js";
+import {attributeBonus,characterAttributes,roleFit} from "../dist/server/attributes.js";
 import {midnight,worldDate} from "../dist/server/calendar.js";
 import {careerStatus,startOver} from "../dist/server/career.js";
 import {createHttpServer} from "../dist/server/http-server.js";
@@ -69,8 +70,15 @@ test("each neighbourhood offers addressable lots of every size, with area and ac
         }
       }
       const plot=page.listings.find(p=>p.id==="plot");
-      assert.equal(plot.width,size.across===2?36:22);
-      assert.equal(plot.height,size.back===2?28:18);
+      const rural=area==="country";
+      assert.equal(plot.width,rural?(size.across===2?56:36):size.across*22);
+      assert.equal(plot.height,rural?(size.back===2?44:28):(size.back===2?34:18));
+      if(area==="city")for(const [name,feet] of [["studio",258],["loft",339]]){
+        const apartment=page.listings.find(x=>x.id===name);
+        assert.ok(apartment.rentCents>0);
+        assert.equal(Math.round(apartment.width*apartment.height*.25/.09290304),feet);
+        assert.match(apartment.description,new RegExp(feet+" sq ft"));
+      }
       prices.push([plot.priceCents,page.listings[0].rentCents]);
     }
     for(const i of [0,1]){
@@ -121,9 +129,14 @@ test("first move reserves all four corners, rejects stale offers and keeps the l
   }
   const {sessionId}=authenticateSession(db,sessionToken);
   const room=homeVisit(db,id,sessionId,{action:"enter",ownerId:id});
-  assert.equal(room.data.home.width,36);
+  assert.equal(room.data.home.width,44);
   const layout=room.data.home.layout;
-  assert.equal(layout.upperFloors[0].cells.length,36*28);
+  assert.equal(layout.upperFloors,undefined);
+  assert.equal(layout.stairs,undefined);
+  assert.deepEqual(layout.walls,[]);
+  assert.equal(layout.cells.length,44*34);
+  layout.upperFloors=[structuredClone(layout)];
+  layout.stairs={x:10,y:9,width:2,height:3};
   const last=layout.upperFloors[0].cells.at(-1);
   last.surfaceId="oak-plank";
   delete last.unfinished;
@@ -136,7 +149,7 @@ test("first move reserves all four corners, rejects stale offers and keeps the l
   reopened=createDatabase(file,reg);
   const priorHome=housing(reopened,id);
   assert.deepEqual(priorHome.home.parcel,state.home.parcel);
-  assert.equal(priorHome.home.layout.width,36);
+  assert.equal(priorHome.home.layout.width,44);
   assert.equal(exterior(reopened,id,"home",state.home.siteId).exterior.grounds,"terrace");
   changeHousing(reopened,id,{action:"sell",regionId,version:priorHome.version});
   assert.equal(reopened.prepare("SELECT count(*) n FROM residential_parcels").get().n,0);
@@ -171,20 +184,20 @@ test("every enlarged interior is walkable, saveable and retains its dimensions a
     const result=prepareHome(home,home.layout,[],model!=="plot",home.layout);
     assert.equal(result.cost,0);
     assert.equal(result.layout.cells.length,home.width*home.height);
-    assert.equal(!!result.layout.stairs,model!=="ranch");
+    assert.equal(!!result.layout.stairs,model!=="ranch"&&model!=="plot");
   }
 });
 
 test("the home catalog covers every category, eight complete sets and four tiered fixture groups",t=>{
   const {db,id}=fixture(t);
   const {furniture}=housing(db,id);
-  assert.equal(furniture.length,229);
+  assert.equal(furniture.length,233);
   for(const key of ["id","name"])assert.equal(new Set(furniture.map(f=>f[key])).size,furniture.length);
   const categories=Object.groupBy(furniture,f=>f.category);
   assert.equal(Object.keys(categories).length,29);
   for(const [name,items] of Object.entries(categories))assert.ok(items.length>=5,name);
   for(const name of ["range","toilet","shower","bath"]){
-    const counts=Object.groupBy(categories[name],f=>f.rarity);
+    const counts=Object.groupBy(categories[name].filter(f=>!f.compact),f=>f.rarity);
     assert.deepEqual(Object.fromEntries(Object.entries(counts).map(([k,v])=>[k,v.length])),
       {green:5,blue:5,purple:3,orange:1},name);
   }
@@ -207,6 +220,42 @@ test("the home catalog covers every category, eight complete sets and four tiere
     assert.equal(f.carpet,f.category==="carpet",f.id);
     if(f.family)assert.equal(f.action,activities[f.category]??f.category,f.id);
   }
+});
+
+test("mini appliances retain their actions, give exactly half the stat bonus and share the standard cap",t=>{
+  const {db,id,act,funds,sessionToken}=fixture(t);
+  funds(4_000_000);
+  const base=characterAttributes(db,id);
+  const studio=act("rent",{listingId:"studio"});
+  const small=studio.furniture.filter(v=>v.compact);
+  assert.deepEqual(small.map(v=>v.category).sort(),["fridge","range","sink","washer"]);
+  const layout=studio.home.layout;
+  layout.objects=small.map((v,i)=>{
+    const full=studio.furniture.find(f=>f.id===v.category);
+    assert.equal(v.width*v.height,1);
+    assert.equal(v.stat,full.stat);
+    assert.equal(v.bonus,full.bonus/2);
+    assert.equal(v.action,full.id);
+    assert.ok(v.priceCents<full.priceCents);
+    return {...piece(v.id,i,0,i*90),bonus:999,category:"free",priceCents:0};
+  });
+  layout.objects.push(piece("table-two",4,0));
+  const home=act("save",{layout});
+  assert.equal(home.cashCents,studio.cashCents-71000);
+  assert.deepEqual(home.bonuses,{stamina:.15,dexterity:.45,charisma:.2});
+  const role={attributeWeights:{dexterity:1}};
+  assert.equal(roleFit(role,characterAttributes(db,id)),roleFit(role,base)+.45);
+  assert.equal(stat(db,id,"stamina").value,base.find(a=>a.attributeId==="stamina").value+.15);
+  const {sessionId}=authenticateSession(db,sessionToken);
+  const {visitId}=homeVisit(db,id,sessionId,{ownerId:id,action:"enter"});
+  const use=(action,options={})=>household(db,reg,id,sessionId,{action,visitId,...options});
+  const key=name=>home.home.layout.objects.find(o=>o.definitionId===name).id;
+  const revision=use("view").revision;
+  assert.throws(()=>use("cook",{recipe:"omelet",fixture:key("mini-washer"),revision}),{status:409});
+  const cooked=use("cook",{recipe:"omelet",fixture:key("mini-range"),revision});
+  assert.equal(use("eat",{fixture:key("table-two"),revision:cooked.revision}).earned,50);
+  const extra={...home.home.layout,objects:[...home.home.layout.objects,piece("washer",0,2),piece("mini-washer",2,2)]};
+  assert.deepEqual(prepareHome(home.home,home.home.layout,[],true,extra).bonuses,home.bonuses);
 });
 
 test("all home designs enforce acquisition, rotate from storage, grant their own bonus and pack for free",t=>{
@@ -268,19 +317,24 @@ test("different designs share the same category cap, and carpets still layer ben
   }
 });
 
-test("custom homes include both storeys and cost about as much per area as a comparable finished home",t=>{
+test("larger grids preserve the cost of building a comparable two-storey home on each survey",t=>{
   const {db,id}=fixture(t);
   const {construction:rates,parcelSizes}=housing(db,id);
   assert.equal(rates.framingCents,0);
   assert.deepEqual([...new Set(Object.values(rates.floors))].sort(),[100,200,300,400,500]);
   const areaOf=spec=>spec.width*spec.height*spec.floorCount;
-  for(const area of ["city","suburb","country"])for(const {shape} of parcelSizes){
+  for(const area of ["city","suburb","country"])for(const {shape,across,back} of parcelSizes){
     const {listings}=housingParcels(db,regionId,area,shape);
     const plot=listings.find(x=>x.id==="plot");
     const built=listings.find(x=>x.id===(shape==="single"?"townhouse":shape==="block"?"manor":"gallery"));
-    const partitions=2*(plot.width+plot.height)*rates.walls["painted-plaster"]+6*rates.openings.door;
-    const finished=plot.priceCents+areaOf(plot)*rates.floors["oak-plank"]+partitions;
-    const relative=(finished/areaOf(plot))/(built.priceCents/areaOf(built));
+    // Price the same build as before the lot expansion. Unfinished cells
+    // beyond its footprint are optional and must not inflate the quote.
+    const width=across===2?36:22,height=back===2?28:18;
+    assert.ok(plot.width>=width&&plot.height>=height);
+    const footprint=width*height*plot.floorCount;
+    const partitions=2*(width+height)*rates.walls["painted-plaster"]+6*rates.openings.door;
+    const finished=plot.priceCents+footprint*rates.floors["oak-plank"]+partitions;
+    const relative=(finished/footprint)/(built.priceCents/areaOf(built));
     assert.ok(relative>.8&&relative<1.2,area+" "+shape+" price ratio "+relative);
     assert.equal(plot.terms.downCents+plot.terms.principalCents,plot.priceCents);
   }
@@ -297,6 +351,16 @@ test("lot finishes, walls and openings are charged from final changes across lev
   assert.ok(baseline.cells.every(c=>c.unfinished));
   assert.throws(()=>act("save",{layout:{...baseline,objects:[piece("chair",1,1)]}}),/Finish the floor/);
   const layout=structuredClone(baseline);
+  assert.equal(layout.buildSite,true);
+  assert.equal(layout.upperFloors,undefined);
+  assert.equal(layout.stairs,undefined);
+  assert.deepEqual(layout.walls,[]);
+  assert.deepEqual(layout.switches,[]);
+  assert.deepEqual(layout.objects,[]);
+  assert.throws(()=>act("save",{layout:{...layout,upperFloors:[baseline]}}),/floors/);
+  assert.throws(()=>act("save",{layout:{...layout,walls:[{x:11,y:17,edge:"south",wallStyleId:"oak-panel",openingType:"solid"}]}}),/front door/);
+  layout.upperFloors=[structuredClone(layout)];
+  layout.stairs={x:12,y:13,width:2,height:3};
   const top=layout.upperFloors[0];
   const door={x:6,y:2,edge:"east",openingType:"door",wallStyleId:"oak-panel"};
   layout.walls.push(door);
@@ -411,6 +475,53 @@ test("foreclosure and early payoff clear the debt once while retaining owned ite
   assert.equal(paid.cashCents,10);
   assert.throws(()=>act("pay-off",payment),{status:409});
   assert.deepEqual(housing(db,id),paid);
+});
+
+test("city rentals use compact footprints and older apartments keep their saved bounds",t=>{
+  const {db,id,act,sessionToken}=fixture(t);
+  const {sessionId}=authenticateSession(db,sessionToken);
+  const rented=act("rent",{listingId:"studio",area:"city"});
+  assert.deepEqual([rented.home.width,rented.home.height],[12,8]);
+  const old=housing(db,id,regionId,"studio","suburb").home.layout;
+  db.prepare("UPDATE player_housing SET layout_json=? WHERE character_id=?").run(JSON.stringify(old),id);
+  const reloaded=housing(db,id).home;
+  assert.deepEqual([reloaded.width,reloaded.height],[10,8]);
+  const enter=homeVisit(db,id,sessionId,{ownerId:id,action:"enter"});
+  const sync=x=>homeVisit(db,id,sessionId,{ownerId:id,action:"sync",visitId:enter.visitId,x,y:7.5,yaw:0});
+  sync(9.5);
+  assert.throws(()=>sync(10.5),{status:400});
+  const saved=homeVisit(db,id,sessionId,{ownerId:id,action:"save",visitId:enter.visitId,version:enter.version,layout:old});
+  assert.equal(saved.data.home.layout.cells.length,80);
+});
+
+test("a full rural build accepts both floors and validates the far corner over HTTP",async t=>{
+  const {db,id,sessionToken,funds}=fixture(t);
+  funds(50000000);
+  const page=housingParcels(db,regionId,"country","block");
+  const quote=page.listings.find(p=>p.id==="plot");
+  chooseStartingHome(db,id,{action:"build",regionId,area:"country",parcel:{shape:"block",lot:page.vacant[0]},
+    listingId:"plot",expectedCents:quote.priceCents});
+  const live=new LiveService(db,reg,10,5),server=createHttpServer(db,reg,live);
+  server.listen(0,"127.0.0.1");
+  await once(server,"listening");
+  t.after(()=>{server.close();live.stop()});
+  const call=body=>fetch("http://127.0.0.1:"+server.address().port+"/v1/housing/visits",{method:"POST",
+    headers:{authorization:"Bearer "+sessionToken,"content-type":"application/json"},body:JSON.stringify({ownerId:id,...body})});
+  const {visitId,version,data}=await (await call({action:"enter"})).json();
+  const {layout}=data.home;
+  assert.deepEqual([layout.width,layout.height],[56,44]);
+  layout.upperFloors=[structuredClone(layout)];
+  layout.stairs={x:12,y:12,width:2,height:3};
+  const corner=layout.upperFloors[0].cells.at(-1);
+  corner.surfaceId="oak-plank";
+  delete corner.unfinished;
+  const save=await call({action:"save",visitId,version,layout});
+  assert.equal(save.status,200);
+  const result=await save.json();
+  assert.equal(result.data.home.layout.upperFloors[0].cells.at(-1).surfaceId,"oak-plank");
+  const sync=x=>call({action:"sync",visitId,version:result.version,floor:1,x,y:43.5,yaw:0});
+  assert.equal((await sync(55.5)).status,200);
+  assert.equal((await sync(56)).status,400);
 });
 
 test("world map listings, private tours, authenticated purchases and conflicting requests",async t=>{

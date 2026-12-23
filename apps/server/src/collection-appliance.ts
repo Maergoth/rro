@@ -1,4 +1,10 @@
 export const appliance = [
+  // A half-metre module still uses one of its full-size category's slots.
+  ["mini-fridge","Mini fridge",1,1,175,"stamina",0.15,"Kitchen","fridge","fridge",""],
+  ["mini-range","Mini range",1,1,190,"dexterity",0.2,"Kitchen","range","range",""],
+  ["mini-sink","Mini sink",1,1,80,"dexterity",0.1,"Kitchen","sink","sink",""],
+  ["mini-washer","Mini washer",1,1,145,"dexterity",0.15,"Bath & laundry","washer","washer",""],
+
   ["galley-range","Galley twin range",2,2,315,"dexterity",0.4,"Kitchen","range","range","","green"],
   ["daisy-range","Daisy coil range",2,2,365,"dexterity",0.4,"Kitchen","range","range","","green"],
   ["camp-range","Cabin cookstove",2,2,340,"dexterity",0.4,"Kitchen","range","range","","green"],

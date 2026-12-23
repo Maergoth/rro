@@ -1,5 +1,6 @@
 class_name RestaurantFloor
 extends Control
+const Bindings=preload("res://scripts/control_bindings.gd")
 
 const IsoRoom = preload("res://scripts/iso_room.gd")
 const FloorChecks = preload("res://scripts/floor_checks.gd")
@@ -183,12 +184,12 @@ func enable_3d(curb_view:RefCounted=null) -> bool:
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if visits_blocked or not event is InputEventKey or not event.pressed or event.echo:return
-	if is_instance_valid(guest_menu) and guest_menu.book_key(event.keycode):
+	if is_instance_valid(guest_menu) and guest_menu.book_key(Bindings.code(event)):
 		get_viewport().set_input_as_handled()
-	elif is_instance_valid(guest_view) and guest_view.key_input(event.keycode):
+	elif is_instance_valid(guest_view) and guest_view.key_input(Bindings.code(event)):
 		get_viewport().set_input_as_handled()
 	elif build_mode and is_instance_valid(iso) and iso.visible:
-		iso.key_input(event.keycode)
+		iso.key_input(Bindings.code(event))
 
 func set_layout(value: Dictionary) -> void:
 	layout = value

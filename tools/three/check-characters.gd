@@ -142,6 +142,19 @@ func create(i: int) -> bool:
 	train.next.pressed.emit()
 	if not train.save.disabled:return fail("Skill point already spent")
 	train.nodes[train.suggested_skill].pressed.emit()
+	train.device_button.pressed.emit()
+	if train.page!="devices" or train.picker.cards.size()!=4:return fail("Missing starter device options")
+	train.picker.cards.tide.pressed.emit()
+	if train.page!="skills" or train.device_id!="tide":return fail("Device selection didn't return to training")
+	if i==0:
+		train.device_button.pressed.emit()
+		train.picker.confirm.pressed.emit()
+		if train.device_id:return fail("Optional device could not be removed")
+	else:
+		var charge:=int(train.device_offer().price)
+		if charge!=19502:return fail("Starter phone price did not follow Charisma")
+		budget-=charge
+		spent+=charge
 	train.save.pressed.emit()
 	if not await wait_for(func():return is_instance_valid(game.car_picker) and game.car_picker.street!=null,"commute"):return false
 	var b=game.car_picker.street
@@ -149,6 +162,7 @@ func create(i: int) -> bool:
 	if not d.first_visit or d.menu_open() or d.ledger.cash!=budget or d.offers.size()!=6:return fail("Wrong first-visit lot, offers or cash")
 	if d.offer(0).priceCents!=40_000 or d.offer(1).priceCents!=50_000:return fail("Expected the budget cars in A1 and A2")
 	if game.bootstrap.character.training.starter or game.bootstrap.character.styleShop.pending:return fail("Character should already be saved")
+	if game.bootstrap.character.phoneModel!=("tide" if i else ""):return fail("Starter device missing from character")
 	spent+=fee
 	if not await roster_count(i+1):return false
 	# All three take the free bike so the account can afford a full roster.

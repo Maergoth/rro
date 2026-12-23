@@ -32,11 +32,12 @@ func enter_and_leave(interrupt:bool) -> void:
 	view.add_child(bridge)
 	bridge.set_process(false)
 	bridge.builder={"group_state":{},"draft":{"state":{"home":{"siteId":home.id},"snapshot":shell},"level":0,"limit":{"size":view.map_size}},
-		"game":{"bootstrap":{"character":{}}},"stage":view,"view":view,"interactions":{},"newer":{}}
+		"game":{"bootstrap":{"character":{"id":"character_430f2baa-029a-4d63-8b77-20b9b2198f40"}}},"stage":view,"view":view,"interactions":{},"newer":{}}
 	var start:=Time.get_ticks_usec()
 	var pipelines:=Loading.pipeline_count()
 	await bridge.received(true,data,200)
 	var b:=bridge.street
+	check(b.exterior_model.get_meta("plate_id","")=="430F2BAA029A","Home window keeps the player plate on the parked car")
 	check(is_same(view.conditions,b.sky_conditions),"The home receives the current street lighting on arrival")
 	print("Parked preview %.2f ms, %d new pipelines"%[(Time.get_ticks_usec()-start)*.001,Loading.pipeline_count()-pipelines])
 	var peak:=0.

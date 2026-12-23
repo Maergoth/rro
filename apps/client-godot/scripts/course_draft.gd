@@ -1,4 +1,5 @@
 extends Control
+const Bindings=preload("res://scripts/control_bindings.gd")
 ## One temporary POS draft across the speakers in a course. The caller
 ## owns its lifetime. Only the server's menu IDs and the operator's choices
 ## enter it. No speech, inferred answers or notepad text are stored.
@@ -90,7 +91,7 @@ func setup(owner_pad,snapshot:Dictionary,shared:Dictionary) -> void:
 		pad.later.position.x=612.
 		pad.later.size.x=324.
 		UI.skin(pad.later,Color("bbee68"),Color.TRANSPARENT,Color("caf487"),24)
-		notepad_hint=UI.text(self,Rect2(258,518,346,42),"N   ·   Type in your notepad",17,WHITE,730,CENTER)
+		notepad_hint=UI.text(self,Rect2(258,518,346,42),Bindings.hint("N   ·   Type in your notepad"),17,WHITE,730,CENTER)
 	pad.send.text="Send course"
 	cover=Panel.new()
 	cover.add_theme_stylebox_override("panel",UI.box(INK,Color.TRANSPARENT,20))

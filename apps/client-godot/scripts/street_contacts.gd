@@ -43,8 +43,12 @@ func contact(view,next:Vector2,angle:float,spawning:=false) -> String:
 	half_width=view.car_width*.48
 	facing=view.forward(angle)
 	reach=facing.abs()*half_length+facing.orthogonal().abs()*half_width
-	if not Rect2(Vector2.ZERO,view.extent).grow(view.ROAD_HALF-.1).encloses(Rect2(at-reach,reach*2.)):
-		return "District boundary"
+	var bounds:=Rect2(Vector2.ZERO,view.extent)
+	var vehicle:=Rect2(at-reach,reach*2.)
+	if not bounds.grow(view.ROAD_HALF-.1).encloses(vehicle):
+		# Only an owned car can sink and be recovered offshore.
+		if spawning or view.bicycle or not view.roads or not view.vehicle_id or (view.dealer and view.dealer.seated) or not bounds.grow(16.).encloses(vehicle):
+			return "District boundary"
 	var start:=Vector2i(((at-reach)/view.BLOCK).floor())
 	var end:=Vector2i(((at+reach)/view.BLOCK).floor())
 	for x in range(start.x,end.x+1):

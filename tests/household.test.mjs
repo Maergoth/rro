@@ -44,6 +44,25 @@ function scenario(t,persistent=false){
   return {db,reopen,id,account,sessionId,sessionToken,act,cash,enter,now,fixture};
 }
 
+test("a deliberate device replacement survives restart and leaves the pantry intact",t=>{
+  const {act,cash,reopen}=scenario(t,true);
+  const view=act("view",{source:"paper"});
+  assert.deepEqual(view.devices.map(d=>d.id),["slate","tide","ridge","harbor"]);
+  const before=cash();
+  const buy=(v,n,replace)=>act("phone",{source:"paper",model:v.devices[n].id,price:v.devices[n].price,revision:v.revision,replace});
+  const phone=buy(view,2);
+  assert.equal(phone.phoneModel,"ridge");
+  assert.throws(()=>buy(phone,3),{status:409});
+  assert.throws(()=>buy(phone,3,"slate"),{status:409});
+  assert.equal(buy(phone,3,"ridge").phoneModel,"harbor");
+  assert.throws(()=>buy(phone,3,"ridge"),{status:409});
+  reopen();
+  const restored=act("view",{source:"phone"});
+  assert.equal(restored.phoneModel,"harbor");
+  assert.deepEqual(restored.lots,view.lots);
+  assert.equal(cash(),before-view.devices[2].price-view.devices[3].price);
+});
+
 test("a phone and personal packs debit the shared wallet once, enforce capacity and expire on demand across restarts",t=>{
   const {db,id,act,now,cash,reopen}=scenario(t,true);
   const first=act("view",{source:"paper"});

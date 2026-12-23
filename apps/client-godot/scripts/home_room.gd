@@ -40,6 +40,9 @@ var red:=tint(Color("ff4131"))
 var targets:={}
 var barriers:Array[AABB]=[]
 # Ground-floor exterior openings use the same (side, tile) as the street.
+const Door=preload("res://scripts/home_door.gd")
+var front_leaf:Door
+var open_site:=false
 var exits:={}
 var exit_door:=Vector2i(-1,-1)
 var nearby:={}
@@ -189,6 +192,9 @@ func occupants(people:Array,local_id:String) -> void:
 
 func _process(delta:float) -> void:
 	if not is_visible_in_tree():return
+	if eye_view and is_instance_valid(front_leaf):
+		var gap:float=motion.position.distance_squared_to(Vector2(draft.entry)+Vector2(.5,1.))
+		front_leaf.swing(gap<2.25 and (cos(yaw)<-.3 or front_leaf.angle>.0),delta)
 	for person in parents:
 		var entry:Dictionary=actors[person.id]
 		var to_player:Vector2=motion.position-Vector2(person.x,person.y)
@@ -241,7 +247,7 @@ const Grove:=preload("res://scripts/street_grove.gd")
 func ground_cover(colors:PackedColorArray) -> Array[Transform3D]:
 	# A site's plants stay put as nearby cells are finished. Each crown
 	# fits inside its own half-metre tile. Keep paths and the landing clear.
-	var doors:={}
+	var doors:={draft.entry:true}
 	for panel in draft.plan.walls:
 		if panel.openingType!="door":continue
 		var tile:=Vector2i(panel.x,panel.y)
@@ -308,6 +314,13 @@ func refresh_shell() -> void:
 	if draft.level:
 		shell.cells=shell.cells.filter(func(cell):return not draft.steps.has_point(Vector2i(cell.x,cell.y)))
 	var previous:=map_hash
+	if draft.plan.get("buildSite",false):
+		var edges:=0
+		for wall in draft.plan.walls:
+			var next:Vector2i=Vector2i(wall.x,wall.y)+Draft.SIDES[Draft.EDGES.find(wall.edge)]
+			if not draft.limit.has_point(next):edges+=1
+		open_site=edges<2*(draft.limit.size.x+draft.limit.size.y)
+	else:open_site=false
 	stage(shell)
 	if previous!=map_hash:
 		if draft.steps.has_area():
@@ -321,6 +334,8 @@ func refresh_shell() -> void:
 		barriers.clear()
 		exits.clear()
 		exit_door=Vector2i(-1,-1)
+		front_leaf=null
+		canopy.visible=eye_view and not open_site
 		for wall in draft.plan.walls:
 			var start:=Vector3(wall.x+int(wall.edge=="east"),0,wall.y+int(wall.edge=="south"))*.5
 			var span:=Vector3(.5,WALL_HEIGHT,0) if wall.edge in ["north","south"] else Vector3(0,WALL_HEIGHT,.5)
@@ -332,6 +347,15 @@ func refresh_shell() -> void:
 				var normal:Vector2i=Draft.SIDES[side]
 				if not draft.limit.has_point(tile+normal):
 					exits[Vector2i(side,tile.y if side%2 else tile.x)]=Vector2(tile)+Vector2(.5,.5)+Vector2(normal)*.5
+		if not draft.level:
+			var key:=Vector2i(2,draft.entry.x)
+			if exits.has(key):
+				front_leaf=Door.new()
+				dressing.add_child(front_leaf)
+				front_leaf.position=Vector3(exits[key].x,0.,exits[key].y)*.5
+				front_leaf.visible=eye_view
+			elif open_site:
+				exits[key]=Vector2(draft.entry)+Vector2(.5,1.)
 		_update_eye_fixtures()
 		refresh_camera()
 
@@ -405,6 +429,7 @@ func place_lights(layout:Dictionary) -> void:
 		canopy.hide()
 	var lighting:=switches.ceiling_layout(Vector2i(layout.width,layout.height),draft.steps,switches.circuits,switches.controls)
 	var points:Array[Vector2i]=lighting.points
+	if open_site:points=[]
 	var regular:int=lighting.regular
 	while canopy.get_child_count()>1+points.size():canopy.get_child(-1).free()
 	for i in points.size():
@@ -557,11 +582,14 @@ func rebound() -> void:
 	var local:=0.
 	for model in furnishings.get_children():
 		var bulb:=model.get_node_or_null("InUse/Bulb") as OmniLight3D
+		if model.has_meta("shade_lit"):
+			model.get_node("Shade").material_override=model.get_meta("shade_lit") if bulb and bulb.visible else null
 		if bulb and model.visible and bulb.visible:
 			ray_lights.append(bulb)
 			local+=.009 if trace else .013
 	var daylight:float=weather.daylight*(1.-.46*weather.cloud-.26*weather.rain)
 	var fill:float=.009+.032*daylight*clampf(glazing*2.4/maxf(map_size.x*map_size.y,1.),0.,1.)
+	if open_site:fill=.066+.47*daylight
 	var warm:=electric+minf(local,.045)
 	lens.environment.ambient_light_color=weather.bounce.lerp(Color("ffe5c5"),.78*warm/(warm+fill))
 	lens.environment.ambient_light_energy=fill+warm
@@ -578,7 +606,8 @@ func perspective(first:bool) -> void:
 		load_supplies()
 		scenery.rebuild(self,{"id":draft.state.home.listingId},map_size)
 		scenery.illuminate(weather)
-	canopy.visible=first
+	canopy.visible=first and not open_site
+	if is_instance_valid(front_leaf):front_leaf.visible=first
 	switches.visible=first
 	scenery.visible=first
 	eye_level(first)

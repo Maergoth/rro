@@ -88,7 +88,8 @@ function bearer(req: IncomingMessage): string {
 }
 
 import {training,train} from "./training.js";
-import {household,hasPhone} from "./household.js";
+import {household} from "./household.js";
+import {deviceCatalog,deviceProfile} from "./personal-devices.js";
 import {phone} from "./phone.js";
 import {changeHousing,furnitureProgress,housing,housingOptions,housingParcels,housingSummary} from "./housing.js";
 import {Parlor} from "./parlor.js";
@@ -139,7 +140,8 @@ function characterPayload(db: Database, registry: ContentRegistry, account: Auth
     reputation: character.reputation,
     skillPoints: character.skill_points,
     homeCountryId: character.home_country_id,
-    phone:hasPhone(db,account.characterId),
+    ...deviceProfile(db,account.characterId),
+    starterDevices:deviceCatalog(),
     creationFeeCents:build.starter || commute.pending ? setupFee(db,account.characterId) : 0,
     newCharacterFeeCents:CHARACTER_CREATION_CENTS,
     startingCar: commute,
@@ -351,14 +353,14 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
       if(method==="GET" && url.pathname==="/v1/housing/visits")
         return send(res,200,visitDirectory(db,account.characterId));
       if(method==="POST" && url.pathname==="/v1/housing/visits")
-        return send(res,200,homeVisit(db,account.characterId,sessionId,await readBody(req,4*MAX_BODY_BYTES)));
+        return send(res,200,homeVisit(db,account.characterId,sessionId,await readBody(req,8*MAX_BODY_BYTES)));
       if (method==="GET" && url.pathname==="/v1/housing")
         return send(res,200,housing(db,account.characterId,url.searchParams.get("regionId")??undefined,
           url.searchParams.get("preview")??undefined,url.searchParams.get("area")??undefined,url.searchParams.get("shape")??undefined,
           url.searchParams.has("lot")?Number(url.searchParams.get("lot")||NaN):undefined));
       if (method==="POST" && url.pathname==="/v1/housing"){
-        // Large custom homes submit two floors of up to 36 × 28 tiles, walls and switches.
-        const body=await readBody(req,4*MAX_BODY_BYTES);
+        // Large custom homes submit two floors of up to 56 × 44 tiles, walls and switches.
+        const body=await readBody(req,8*MAX_BODY_BYTES);
         return send(res,200,changeHousing(db,account.characterId,body));
       }
       if (method === "GET" && url.pathname === "/v1/bootstrap") {
@@ -381,7 +383,7 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
       if (method === "POST" && url.pathname === "/v1/character/garage") {
         const input=await readBody(req);
         if(String(input.action)==="buy")assertCanShop(db,account.characterId);
-        return send(res,200,garage(db,registry,account,input));
+        return send(res,200,garage(db,registry,account,input,Date.now(),sessionId));
       }
       if(method==="POST" && url.pathname==="/v1/restaurant/computer")
         return send(res,200,await companyComputer(db,registry,live,account,sessionId,await readBody(req)));

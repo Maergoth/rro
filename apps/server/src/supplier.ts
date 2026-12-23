@@ -31,7 +31,12 @@ export function frontage(db: Database, restaurant: string) {
     WHERE s.restaurant_id=? AND s.bay IN ('display','sign','fleet') AND (d.vehicle IS NULL OR d.vehicle<>s.sku)`).all(restaurant);
   const drivers=parkedDrivers(db,restaurant);
   const items=Object.fromEntries([...rows,...drivers].map(row=>[row.bay,row.sku]));
-  if(drivers.length)items.paintSeeds=Object.fromEntries(drivers.map(row=>[row.bay,row.paintSeed]));
+  if(drivers.length){
+    items.paintSeeds=Object.fromEntries(drivers.map(row=>[row.bay,row.paintSeed]));
+    items.plateIds=Object.fromEntries(drivers.map(row=>[row.bay,row.plateId]));
+  }
+  const damaged=drivers.filter(row=>row.damage);
+  if(damaged.length)items.damage=Object.fromEntries(damaged.map(row=>[row.bay,row.damage]));
   return items;
 }
 
@@ -151,6 +156,6 @@ export function supplier(db: Database, reg: ContentRegistry, account: Authentica
 
 
 
-export function garage(db:Database,reg:ContentRegistry,account:AuthenticatedAccount,body:Record<string,unknown>,now=Date.now()){
-  return transaction(db,()=>dealership(db,reg,account.characterId,body,now));
+export function garage(db:Database,reg:ContentRegistry,account:AuthenticatedAccount,body:Record<string,unknown>,now=Date.now(),session=""){
+  return transaction(db,()=>dealership(db,reg,account.characterId,body,now,session));
 }

@@ -92,6 +92,31 @@ export function seed(key:string) {
   for(let i=0;i<key.length;i++)value=Math.imul(value^key.charCodeAt(i),16777619);
   return (value^(value>>>16))>>>0;
 }
+// Stable street architecture. Listings rotate independently of the building
+// so revisiting a neighbourhood never swaps a resident's house underneath it.
+export function buildingAt(region:string,lot:number):[number,number,number]|undefined{
+  const r=seed(region+"/"+lot),area=districts[lot]!;
+  if(r%100>={city:94,suburb:62,country:23}[area])return;
+  return [lot,(r>>>16)%10,area==="city"?3+(r>>>8)%3:area==="country"?1:1+(r>>>8)%2];
+}
+export function streetModel(style:number,stories:number){
+  if(style===9)return "";
+  if(stories>=3)return style%2?"loft":"studio";
+  return (stories===1?["studio","loft","cottage","ranch"]:["townhouse","estate","gallery","manor"])[style%4]!;
+}
+export function listedToday(region:string,lot:number,now:number){
+  return listingPhase(region,lot)===Math.floor(now/86400000)%4;
+}
+function listingPhase(region:string,lot:number){
+  // Adjacent pairs sometimes come up together, leaving room for wide lots.
+  const block=lot-lot%2-Math.floor(lot/cols)%2*cols;
+  return (4-(seed(region+"/homes/"+block)+seed("side/"+lot)%2)%4)%4;
+}
+export function residentialFeatures(model:unknown,area:unknown,region:string,lot:number){
+  const apartment=area==="city"&&(model==="studio"||model==="loft");
+  return {hasGarage:!apartment&&model!=="plot"&&model!=="loft",
+    ...(apartment?{apartmentStories:buildingAt(region,lot)?.[2]??3}:{})};
+}
 const reserved=new Map<string,number[]>();
 export function businessLots(region:string,capacity:number){
   const saved=reserved.get(region);
@@ -178,7 +203,11 @@ function bankMask(region:string){
 const bridges=new Map<string,Buffer>();
 export function openWater(region:string,x:number,z:number){
   if(!coastlines[region]||!roadEdges[region]||!Number.isFinite(x)||!Number.isFinite(z)||
-      x< -4||z< -4||x>width+4||z>depth+4)return false;
+      x< -16||z< -16||x>width+16||z>depth+16)return false;
+  // Keep the entire perimeter road and pavement dry. Beyond that a driver
+  // can submerge a full vehicle before leaving the streamed band.
+  const outside=Math.max(-x,-z,x-width,z-depth);
+  if(outside>0)return outside>6.36;
   const scale=samples/40;
   const sample=(n:number,size:number)=>Math.max(0,Math.min(size*scale-1,Math.floor(n*scale)));
   const i=sample(x,width)+sample(z,depth)*width*scale;
@@ -258,21 +287,37 @@ export function carShop(first:number,branch=0){
 
 // The creation map can quote all layouts wherever one real residential
 // lot remains. Count by area instead of scanning every lot per bootstrap.
-const lotsByArea=new Map<string,Record<string,number>>();
-export function availableAreas(db:Database,region:string,capacity:number){
-  if(!lotsByArea.has(region)){
-    const counts={city:0,suburb:0,country:0};
-    for(let lot=0;lot<count;lot++)if(streetFront(region,lot))counts[districts[lot]!]++;
-    lotsByArea.set(region,counts);
+// Immutable four-day cycle, one byte per frontage. No midnight rebuilds
+// or large allocated sets per listing request. Live deeds stay separate.
+const stockByRegion=new Map<string,{mask:Uint8Array;totals:Record<string,number>[] }>();
+function market(region:string,now:number){
+  let stock=stockByRegion.get(region);
+  if(!stock){
+    const mask=new Uint8Array(count);
+    const totals=Array.from({length:4},()=>({city:0,suburb:0,country:0}));
+    for(let lot=0;lot<count;lot++){
+      if(!streetFront(region,lot))continue;
+      const b=buildingAt(region,lot);
+      if(b&&!streetModel(b[1],b[2]))continue;
+      const onSale=b?1<<listingPhase(region,lot):15;
+      mask[lot]=onSale;
+      for(let day=0;day<4;day++)if(onSale&(1<<day))totals[day]![districts[lot]!]++;
+    }
+    stock={mask,totals};
+    stockByRegion.set(region,stock);
   }
-  const remaining={...lotsByArea.get(region)!};
+  const day=Math.floor(now/86400000)%4,bit=1<<day;
+  return {remaining:{...stock.totals[day]!},listed:(lot:number)=>!!(stock.mask[lot]!&bit)};
+}
+export function availableAreas(db:Database,region:string,capacity:number){
+  const {remaining,listed}=market(region,Date.now());
   const taken=new Set([...businessLots(region,capacity),...dealerLots(db,region,capacity),...fishingSites(db,region,capacity).flatMap(dealerBlock)]);
   occupiedHomes(db,region,taken);
-  for(const lot of taken)if(streetFront(region,lot))remaining[districts[lot]!]!--;
+  for(const lot of taken)if(listed(lot))remaining[districts[lot]!]!--;
   return (["city","suburb","country"] as const).filter(area=>remaining[area]!>0);
 }
 
-function unavailable(db:Database,region:string){
+function unavailable(db:Database,region:string,now=Date.now()){
   const city=db.prepare("SELECT capacity FROM regions WHERE id=?").get(region);
   if(!city)throw new ApiError(404,"Select a region on the map.");
   const capacity=Number(city.capacity);
@@ -280,13 +325,14 @@ function unavailable(db:Database,region:string){
   for(const lot of dealerLots(db,region,capacity))taken.add(lot);
   for(const lot of fishingSites(db,region,capacity))for(const n of dealerBlock(lot))taken.add(n);
   occupiedHomes(db,region,taken);
-  return taken;
+  const {listed}=market(region,now);
+  return {has:(lot:number)=>taken.has(lot)||!listed(lot)};
 }
 const districts=Array.from({length:count},(_,lot)=>{
   const p=location(lot);
   return areaAt(p.x,p.z);
 });
-function free(lot:number,shape:string,taken:Set<number>,area:string){
+function free(lot:number,shape:string,taken:Pick<Set<number>,"has">,area:string){
   return parcelLots(lot,shape).every(cell=>districts[cell]===area&&!taken.has(cell));
 }
 
@@ -345,8 +391,8 @@ export function vacancyMap(db:Database,region:string,area:string,shape:string){
   return {cols,rows,vacant,frontLabels,rowAddresses:Array.from({length:rows},(_,row)=>streetAddress(row*cols))};
 }
 
-export function assignAddress(db:Database,id:string,region:string,area:string,parcel?:ReturnType<typeof parcelAt>){
-  const taken=unavailable(db,region);
+export function assignAddress(db:Database,id:string,region:string,area:string,parcel?:ReturnType<typeof parcelAt>,now=Date.now()){
+  const taken=unavailable(db,region,now);
   const shape=parcel?.shape??"single";
   const start=seed(region+"-"+id+"-"+area)%count;
   for(let i=0;i<(parcel?1:count);i++){

@@ -73,7 +73,7 @@ static func set_time(label:Label,value:String) -> void:
 func finish(hud,people:Button) -> void:
 	if game.bootstrap.get("character",{}).get("phone",false):
 		var phone:=Button.new()
-		phone.text="Phone   P"
+		Bindings.track(phone,"Tablet   P" if game.bootstrap.character.get("phoneModel")=="harbor" else "Phone   P")
 		phone.pressed.connect(game.shift_phone)
 		actions.add_child(phone)
 	if is_instance_valid(hud):
@@ -85,7 +85,7 @@ func finish(hud,people:Button) -> void:
 		personal(hud._sheet.bind("duty_character"),hud._sheet.bind("field_inventory"))
 		var hint:=Label.new()
 		_label(hint,"NotesHint",15,MINT)
-		hint.text="N   Notes"
+		Bindings.track(hint,"N   Notes")
 		tablet_requests=Button.new()
 		tablet_requests.text="Service tablet"
 		tablet_requests.pressed.connect(hud.open_tablet)

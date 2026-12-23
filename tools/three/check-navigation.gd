@@ -22,6 +22,13 @@ func run() -> void:
 		data.places.append(shop)
 	var b=make(data)
 	b.board(true)
+	b.hud.show_map()
+	b.hud.select(cafe)
+	mouse(b.hud,Vector2(557,320),2)
+	check(b.hud.map_open and b.hud.active_pin==cafe and not b.destination,"without a device the map only previews places")
+	b.hud.close_map()
+	b.has_tablet=true
+	check(b.hud.route_allowed() and b.navigation_model()=="harbor","a tablet enables routes on its own")
 	b.set_destination(cafe)
 	b.free_roam=false
 	var h=b.hud
@@ -29,7 +36,7 @@ func run() -> void:
 	b.yaw=.37
 	b.update_camera()
 	h.show_map()
-	check(b.roads.zones.size()==b.roads.cells.x*b.roads.cells.y,"shared street and water mask")
+	check(b.roads.zones.size()==4*b.roads.cells.x*b.roads.cells.y and b.roads.mask.get_size()==Vector2(b.roads.cells),"shared RGBA street and water mask")
 	await shot("gps-world")
 	var cursor=Vector2(385.,322.)
 	var world=h.map_center+(cursor-h.origin)/h.factor

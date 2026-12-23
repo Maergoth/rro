@@ -14,7 +14,7 @@ const solid=w=>w.openingType==="solid";
 const key=w=>[w.x,w.y,w.edge].join("/");
 
 test("each floor of new and legacy homes has a switch per finish and two controls for the entry",()=>{
-  for(const id of ["studio","loft","cottage","townhouse","estate","plot"]){
+  for(const id of ["studio","loft","cottage","townhouse","estate"]){
     const spec=homeModel(id),plan=homePlan(spec),legacy=structuredClone(plan);
     for(const level of homeFloors(legacy))delete level.switches;
     assert.deepEqual(readHomePlan(JSON.stringify(legacy),"own"),plan);
@@ -66,12 +66,14 @@ test("switches use one canonical solid wall panel each, with no purchase or stat
 });
 
 test("stairs have no mounting surface inside the opening, but the landing accepts a switch",()=>{
-  const spec=homeModel("plot"),plan=homePlan(spec);
+  const spec=homeModel("plot"),site=homePlan(spec);
+  assert.deepEqual(site.switches,[]);
+  const plan=prepareHome(spec,site,[],false,{...site,stairs:{x:5,y:7,width:2,height:3},upperFloors:[site]}).layout;
   const {x,y,width,height}=plan.stairs;
   for(const index of [0,1]){
     const draft=structuredClone(plan),level=homeFloors(draft)[index];
     const wall={x:x+width-1,y,edge:"east",openingType:"solid",wallStyleId:"oak-panel"};
-    level.walls.push(wall);
+    level.walls.push(wall,{...wall,x:0,y:0,edge:"north"});
     level.switches=[panel(wall)];
     const save=()=>prepareHome(spec,plan,[],false,draft);
     assert.throws(save,/stairwell/);

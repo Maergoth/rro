@@ -1,9 +1,10 @@
 extends RefCounted
+const Bindings=preload("res://scripts/control_bindings.gd")
 ## Read only the requests returned to this employee in the private shift view.
 const UI=preload("res://scripts/atlas_ui.gd")
 
 static func _key(event:InputEvent,button:Button) -> void:
-	if event is InputEventKey and event.pressed and event.keycode==KEY_E:
+	if event is InputEventKey and event.pressed and Bindings.code(event)==KEY_E:
 		button.accept_event()
 		if not event.echo:button.pressed.emit()
 

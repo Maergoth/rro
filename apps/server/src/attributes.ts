@@ -30,19 +30,19 @@ export function characterAttributes(db: Database, characterId: string,web=webEff
   return rows.map(({attributeId,value,potential,homeBonus})=>{
     const stat=String(attributeId);
     const extra=stat==="stamina"||stat==="intellect"||stat==="charisma"||stat==="dexterity"?web[stat]:0;
-    return {attributeId:stat,value:Math.round((Number(value)+Number(homeBonus)+extra)*10)/10,potential:Number(potential),
+    return {attributeId:stat,value:Math.round((Number(value)+Number(homeBonus)+extra)*100)/100,potential:Number(potential),
       ...(homeBonus?{homeBonus:Number(homeBonus)}:{}),...(extra?{webBonus:extra}:{})};
   });
 }
 
-// Each tenth of an attribute is exactly 2.5 rating units. Weight the ratings
-// by integer percentages before rounding the final score.
+// Compact appliances grant half-tenths. Keep those fractions through role
+// weighting and round only the final score.
 function weightedRating(role: RoleDefinition, attributes: Attribute[], gear: Record<string, number>) {
   let sum = 0, total = 0;
   for (const { attributeId, value } of attributes) {
     const weight = Math.round((role.attributeWeights[attributeId] ?? 0) * 100);
-    const tenths = Math.round((value - BASE_ATTRIBUTE)*10);
-    const rating = tenths * GEAR_PER_ATTRIBUTE/10 + (gear[attributeId] ?? 0);
+    const hundredths = Math.round((value - BASE_ATTRIBUTE)*100);
+    const rating = hundredths * GEAR_PER_ATTRIBUTE/100 + (gear[attributeId] ?? 0);
     sum += weight * rating;
     total += weight;
   }

@@ -190,8 +190,47 @@ func play_route(b:Street) -> void:
 	check(not invalid,"Auto follows the streets without entering a building")
 	check(not b.automatic,"Auto reaches the curb")
 	if b.arrival:b.arrival.custom_step(2.)
+	if b.exit_motion:b.arrival.custom_step(2.)
+
+func check_facades() -> void:
+	for side in [-1.,1.]:
+		for inward in [-1.,1.]:
+			var block:=Street.Block.new()
+			block.garage(5.*inward,0.,side,inward,"111111","008844",false)
+			var fascia:Transform3D=block._boxes[2][0]
+			var size:=fascia.basis.get_scale()
+			check(is_equal_approx(absf(fascia.origin.x)-.5*size.x,3.50) and size.z>6.8,"Garage trim ends at the house corner and clears both wall planes")
+			block.free()
+
+func check_ink_range() -> void:
+	var look:=preload("res://runtime3d/look_render.gd").new()
+	look.shaders()
+	var program:String=look.strokes.shader.code
+	check(program.contains("perspective?1.-smoothstep(18.,70.,front_z):1.") and program.contains("float line=visibility*") and program.contains("float highlight=visibility*"),"Perspective strokes and rims share distance attenuation")
+	look.free()
+	# Evaluate reverse-Z view depth for an edge seen against sky and
+	# against a more distant building, at both clip-space conventions.
+	for width in [1.,2.]:
+		for far in [100.,132.,2048.]:
+			var near:=.03
+			var last:=1.
+			for distance in [1.,18.,25.,32.,44.,57.,65.,70.,90.]:
+				var depth:float=(far/distance-1.)/(far/near-1.)
+				for bg in [0.,depth*.8]:
+					var z:float=(bg-1.)*width+1.
+					var gain:float=(1./near-1./far)/width
+					var h:float=(z+width-1.)*gain+1./far
+					var front:float=1./h/(1.+(depth-bg)*gain*width/h)
+					var ink:=1.-smoothstep(18.,70.,front)
+					check(absf(front-distance)<.0001 and ink<=last+.0001,"Ink follows the foreground even on a sky pixel")
+					if distance<=18.:check(ink>.999,"Keep close ink")
+					elif distance>=70.:check(ink<.001,"Distant outlines fade out")
+					else:check(ink>0. and ink<1.,"Fade with no hard cutoff")
+					last=ink
 
 func run() -> void:
+	check_facades()
+	check_ink_range()
 	root.content_scale_size=Vector2i(1600,900)
 	root.content_scale_mode=Window.CONTENT_SCALE_MODE_VIEWPORT
 	var b:=make(fixture(13.))
@@ -224,13 +263,26 @@ func run() -> void:
 		var slot:=b.street_slot(p,0.)
 		check(Rect2(Vector2.ZERO,b.extent).has_point(Street.point(slot)),"Stay inside district at outer curb")
 	await shot("start")
+	b.has_phone=true
+	var bindings=preload("res://scripts/control_bindings.gd")
+	var custom:Dictionary=bindings.defaults()
+	custom[KEY_M]=KEY_H
+	custom[KEY_E]=KEY_J
+	bindings.apply(custom)
 	press(b,KEY_M)
+	check(not b.hud.map_open,"Old map shortcut still works after rebinding")
+	press(b,KEY_H)
 	await shot("map")
 	check(b.hud.map_open,"Open map")
 	b.hud.select(cafe)
 	check(b.destination==cafe and not b.hud.map_open,"Select destination")
+	b.hud.refresh(1.)
+	check(b.hud.action.text.begins_with("J "),"Boarding prompt still shows old key")
 	press(b,KEY_E)
+	check(not b.boarding_deadline and not b.driving,"Old interact shortcut still boards")
+	press(b,KEY_J)
 	await finish_boarding(b)
+	bindings.apply(bindings.defaults())
 	check(b.driving,"Drive")
 	b.nearest()
 	b.update_camera()
@@ -253,19 +305,25 @@ func run() -> void:
 	b.nearest()
 	press(b,KEY_G)
 	if b.arrival:b.arrival.custom_step(2.)
+	check(b.exit_motion!=null,"Garage arrival has a physical exit")
+	if b.exit_motion:b.arrival.custom_step(2.)
 	check(not b.driving and b.parking.kind=="garage" and events.has("garage"),"Park at own garage")
 	b.nearest()
 	b.hud.refresh(1.)
 	await shot("garage")
 	press(b,KEY_E)
 	check(b.driving and b.in_garage and not b.arrival,"Stay parked for the destination choice")
-	b.leave_garage()
+	b.drive(Vector2.ZERO,.1)
+	check(b.in_garage and not b.arrival,"Closing the map or waiting should keep the car parked")
+	b.drive(Vector2.UP,.01)
+	check(not b.in_garage and b.arrival,"The accelerator starts departure")
 	if b.arrival:b.arrival.custom_step(2.)
 	check(b.driving and b.legal_pose(b.position_2d,b.yaw),"Leave garage")
 	press(b,KEY_E)
 	b.update_camera(.55)
 	var stopped:=b.position_2d
 	b.drive(Vector2.LEFT,.01)
+	if b.exit_motion:b.arrival.custom_step(2.)
 	check(b.point(b.parking)==stopped,"Driver exits without moving the car")
 	check(not b.driving and b.parking.kind=="street" and events.has("street"),"Park at curb")
 	b.position_2d=Street.door(cafe)
@@ -290,6 +348,7 @@ func run() -> void:
 	b.park(b.street_slot(Vector2(250.,160.),0.))
 	b.arrival.custom_step(2.)
 	b.park_result(false)
+	if b.exit_motion:b.arrival.custom_step(2.)
 	check(b.parking==previous,"Rejected save restores last parking spot")
 	b.free()
 	var night:=fixture(21.)

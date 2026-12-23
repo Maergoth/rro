@@ -1,6 +1,6 @@
 extends RefCounted
 
-# Supply art faces +X. Paint, trim and glass share one vertex-colored mesh.
+# Supply art faces +X. Paint and trim share the first surface.
 # Sample the broadest hood triangle in plan view, above the undercarriage,
 # so stripes, headlights and two-tone roofs don't determine the finish.
 static func finish(model:Node3D) -> Color:

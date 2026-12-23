@@ -71,11 +71,13 @@ func show_layout(exterior:Dictionary) -> void:
 	if address.has("snapshot"):
 		pivot=Transform3D(Basis.IDENTITY,Vector3(YARD_ORIGIN.x,0,YARD_ORIGIN.y))
 		for section in sections:lawn(section)
-		for x in [4,5,10,11,12,13]:
+		var walk:Array=[4,5] if not address.snapshot.get("buildSite",false) else []
+		if address.get("hasGarage",true):walk.append_array([10,11,12,13])
+		for x in walk:
 			for y in range(-1,5):paving[Vector2i(x,y)]="stone"
 	else:
 		for x in 12:
-			for y in 5:paving[Vector2i(x,y)]="stone" if x in [5,6] or house and x>=9 else "grass" if house else "slate"
+			for y in 5:paving[Vector2i(x,y)]="stone" if x in [5,6] or house and address.get("hasGarage",true) and x>=9 else "grass" if house else "slate"
 	for run in exterior.get("paving",[]):
 		for i in int(run[2]):paving[local_cell(Vector2i(int(run[0])+i,run[1]))]=run[3]
 	for item in exterior.get("cells",[]):paving[local_cell(Vector2i(item.x,item.y))]=item.surfaceId
@@ -133,7 +135,7 @@ func on_lot(tile:Vector2i) -> bool:
 func can_pave(tile:Vector2i) -> bool:
 	if not on_lot(tile):return false
 	if not address.has("snapshot") or not PRIMARY.has_point(tile) or tile.y>=-1:return true
-	if tile.y>=-7 and tile.x>=10 and tile.x<13:return false
+	if address.get("hasGarage",true) and tile.y>=-7 and tile.x>=10 and tile.x<13:return false
 	var box:Dictionary=address.get("yard",{}).get("house",{"left":1,"right":10,"back":-8})
 	return tile.x<box.left or tile.x>=box.right or tile.y<box.back
 
@@ -142,11 +144,11 @@ func prop_issue(tile:Vector2i) -> String:
 	if not PRIMARY.has_point(tile):return ""
 	if tile.y>=0:
 		if tile.x in [5,6]:return "Keep the front walk clear."
-		if address.kind=="home" and tile.x in [9,10,11,12]:return "Keep the garage entrance clear."
+		if address.kind=="home" and address.get("hasGarage",true) and tile.x in [9,10,11,12]:return "Keep the garage entrance clear."
 		return ""
 	if tile.y==-1:return "Keep the doors clear."
 	var box:Dictionary=address.get("yard",{}).get("access",{"left":1,"right":10,"back":-9})
-	if tile.x>=9 and tile.y>=-8 or tile.x>=box.left and tile.x<box.right and tile.y>=box.back:return "Leave a passage around the house and garage."
+	if address.get("hasGarage",true) and tile.x>=9 and tile.y>=-8 or tile.x>=box.left and tile.x<box.right and tile.y>=box.back:return "Leave a passage around the house and garage."
 	return ""
 
 func visible_prop(item:Dictionary) -> bool:
@@ -325,7 +327,7 @@ func structure(house:bool,wall:Color,roof:String,cover:Color) -> void:
 	part("box",x,.18,-3.,width+.03,.36,5.99,trim)
 	roofline(house,width,roof,cover,trim)
 	if house:
-		garage(wall,cover,glass)
+		if address.get("hasGarage",true):garage(wall,cover,glass)
 		for wx in [1.35,3.79,7.94]:window(wx,1.29,glass,trim)
 		part("box",6.,2.68,.29,2.03,.15,.79,cover)
 		for wx in [.06,8.8]:part("box",wx,1.8,-.006,.11,3.46,.12,CREAM)

@@ -151,7 +151,16 @@ void fragment() {
 		if((major&64)!=0)feature=0.;
 		kind=across<4. ? 2 : across<6.35 ? 1 : 0;
 		vec3 soil=land(world.xz,feature,across,kind);
-		if(zone==4){
+		vec2 outside=max(-world.xz,world.xz-vec2(grid)*40.);
+		float edge=max(outside.x,outside.y);
+		if(edge>0.){
+			// Do not extend roads and park paths out across the sea.
+			across=max(across,edge);
+			curb=across;
+			frontage_lamp=false;
+			float tide=smoothstep(5.85,6.62,edge);
+			soil=land(world.xz,mix(.53,1.,tide),across,kind);
+		} else if(zone==4){
 			float path=min(abs(p.x-20.),abs(p.y-20.));
 			soil=mix(vec3(.82,.76,.65),soil,smoothstep(1.07,1.2,path));
 			if(across>6.35 && path<=1.13)kind=1;

@@ -246,6 +246,7 @@ test("personal car XP is independent of parking and restaurant fleet operations"
     buy(supply);
     buy(supply,"store");
   }
+  const impact=garage(db,registry,driver,{action:"impact",sku,mph:40},delivery+2000);
   const shift=live.openShift(r.id,owner,2,2);
   live.join(owner,shift.id,{kind:"employee",roleId:"cook"});
   now=Date.now();
@@ -256,6 +257,11 @@ test("personal car XP is independent of parking and restaurant fleet operations"
   const paint=go("view").items.find(v=>v.sku===sku).paintSeed;
   assert.ok(paint>0);
   assert.equal(joined.snapshot.restaurant.frontage.paintSeeds.driver0,paint);
+  const plate=driver.characterId.slice(10).replaceAll("-","").slice(0,12).toUpperCase();
+  assert.equal(joined.snapshot.restaurant.frontage.plateIds.driver0,plate);
+  assert.equal(joined.snapshot.restaurant.frontage.damage.driver0,impact.damage);
+  assert.match(plate,/^[A-F0-9]{12}$/);
+  assert.ok(!JSON.stringify(joined.snapshot.restaurant.frontage).includes(driver.characterId));
   assert.equal(joined.snapshot.layout.parking[0].vehicle,"");
   assert.equal(build(0,"front","",true).layout.parking[0].front,"");
   assert.equal(layout().parking[0].side,"ev-charger-00");
@@ -269,6 +275,7 @@ test("personal car XP is independent of parking and restaurant fleet operations"
   build(2,"space","accessible-parking-bay-00");
   assert.equal(frontage(db,r.id).driver2,sku);
   assert.equal(frontage(db,r.id).paintSeeds.driver2,paint);
+  assert.deepEqual(frontage(db,r.id).plateIds,{driver2:plate});
   now=a.order.returnsAt;
   buy("","collect");
   assert.equal(buy("cargo-bicycle-00","send").order.payoutCents,a.order.payoutCents);

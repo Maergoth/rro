@@ -21,6 +21,7 @@ var inspecting:=false
 var confirming:=false
 var bike_choice:=false
 var garage:=false
+var drive_in:=false
 var selected:=""
 var loan:=false
 var trade:=false
@@ -33,9 +34,10 @@ var orbit:=.47
 var distance:=5.2
 var height:=1.42
 
-func setup(owner_dealer,close_up:bool) -> void:
+func setup(owner_dealer,close_up:bool,repair_bay:=false) -> void:
 	dealer=owner_dealer
 	inspecting=close_up
+	drive_in=repair_bay
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	resized.connect(layout)
 	redraw()
@@ -181,7 +183,10 @@ func directory() -> void:
 	UI.text(table,Rect2(102,153,370,34),"A    /    First-car offers" if dealer.first_visit else "A    /    Everyday",21,SEA,810)
 	UI.text(table,Rect2(572,153,370,34),"B    /    Preview only" if dealer.first_visit else "B    /    Sport & touring",21,GOLD,810)
 	var plan:=panel(table,Rect2(477,202,90,573),DARK,18)
-	for n in 13:UI.block(plan,Rect2(43,16+43*n,4,23),Color("32515e"))
+	for n in range(2,13):UI.block(plan,Rect2(43,16+43*n,4,23),Color("32515e"))
+	panel(plan,Rect2(6,9,78,71),TEAL,13)
+	UI.text(plan,Rect2(6,10,78,32),"REPAIR",16,GOLD,840,CENTER)
+	UI.text(plan,Rect2(6,39,78,33),"Drive in",15,WHITE,710,CENTER)
 	for i:int in dealer.stock.size():
 		var row:=5-i%6
 		var tint:=SEA if i<6 else GOLD
@@ -223,6 +228,9 @@ func redraw() -> void:
 	table.size=Vector2(1600,900)
 	add_child(table)
 	layout()
+	if drive_in:
+		repair_quote()
+		return
 	var board:=panel(table,Rect2(1006,37,534,826),Color("0a2433fc"),28)
 	if bike_choice:
 		bike_terms(board,dealer.committing())
@@ -281,6 +289,34 @@ func line(board:Panel,y:int,caption:String,value:String,tint:=WHITE) -> void:
 	UI.text(board,Rect2(31,y,281,42),caption,18,PALE,680)
 	UI.text(board,Rect2(307,y,196,42),value,19,tint,810,RIGHT)
 
+# Keep the driver in the cabin. The work order only offers service for
+# the vehicle on the lift, with no controls for a sale, trade or pickup.
+func repair_quote() -> void:
+	var board:=panel(table,Rect2(1000,174,534,552),Color("0a2433fc"),26)
+	UI.text(board,Rect2(31,22,472,35),dealer.branch_name().to_upper()+"   /   SERVICE",17,SEA,820)
+	UI.text(board,Rect2(31,58,472,47),"Like-new repair",32,WHITE,820)
+	var car:Dictionary=dealer.current_car()
+	if dealer.pending=="view":
+		message(board,158,"Checking vehicle condition…",PALE)
+	elif not car or (car.damage and not car.has("repairAt")):
+		message(board,144,dealer.error if dealer.error else "Couldn’t verify this vehicle. Refresh the quote or try the lot directory.",GOLD)
+		button(board,"retry",Rect2(30,388,474,65),"Refresh quote",dealer.request.bind("view"),true)
+	else:
+		UI.text(board,Rect2(31,112,472,35),dealer.catalog[car.sku].name,21,PALE,750,HORIZONTAL_ALIGNMENT_LEFT,true)
+		UI.block(board,Rect2(31,162,472,2),Color("23495c"))
+		line(board,177,"Damage","%d%%"%car.damage,GOLD if car.damage else SEA)
+		line(board,221,"Current monthly cost",UI.money(car.monthlyCents))
+		if car.damage:
+			var left:int=dealer.ledger.cash-car.repairCents
+			var busy:bool=dealer.committing()
+			line(board,265,"After repair / month",UI.money(car.monthlyCents-car.wearCents),SEA)
+			line(board,309,"Balance after repair" if left>=0 else "Short by",UI.money(absi(left)),WHITE if left>=0 else GOLD)
+			button(board,"confirm",Rect2(30,388,474,65),"Repairing…" if busy else "Repair for "+UI.money(car.repairCents),
+				dealer.request.bind("service"),true).disabled=left<0 or busy
+		else:
+			message(board,290,"Your car is already in like-new condition. No payment needed.",SEA)
+	button(board,"back",Rect2(30,468,474,57),"Back to driving",back).disabled=dealer.committing()
+
 func showcase(board:Panel,v:Dictionary,have:Dictionary,quote:Dictionary,tint:Color) -> void:
 	var entry:Dictionary=have if have else quote
 	var age:=int(v.stats.age)
@@ -303,7 +339,7 @@ func showcase(board:Panel,v:Dictionary,have:Dictionary,quote:Dictionary,tint:Col
 	if dealer.error:message(board,551,dealer.error,GOLD)
 	elif not quote:message(board,546,"Preview only. Choose a first car from row A or take the free bike.",GOLD)
 	elif not inspecting and not dealer.ledger.items:message(board,590,"Walk to the car to try it or buy it.")
-	elif not inspecting and dealer.current_car() and dealer.parked_here():message(board,565,"Trade in your car at checkout or repair it in My garage.",SEA)
+	elif not inspecting and dealer.current_car() and dealer.parked_here():message(board,565,"Trade in at checkout or drive down the center aisle for repairs.",SEA)
 	var i:int=dealer.chosen
 	var nearby:bool=dealer.within_reach(i)
 	if not inspecting:

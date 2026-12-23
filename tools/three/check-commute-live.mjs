@@ -33,6 +33,7 @@ const diner=signup(db,reg,{username:"TripDiner",password:"TestingTrip123",email:
 const guest=diner.account.characterId;
 train(db,reg,guest,{starter:true,points:1,strengths:["dexterity","dexterity","luck","stamina","intellect"],skills:["cook-fundamental-1"]});
 buyStartingCar(db,reg,guest,{bike:true});
+for(const key of [id,guest])db.prepare("INSERT INTO households(character_id,phone,provisions) VALUES(?,1,'{}')").run(key);
 db.prepare("INSERT INTO career_paths VALUES(?,'solo')").run(guest);
 db.prepare("UPDATE characters SET home_region_id=?,cash_cents=9000000 WHERE id=?").run(regionId,guest);
 db.prepare(`INSERT INTO employments(id,character_id,restaurant_id,region_id,role_id,hired_at)

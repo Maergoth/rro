@@ -1,4 +1,5 @@
 extends Panel
+const Bindings=preload("res://scripts/control_bindings.gd")
 ## Shared catalog for the overhead and first-person tools.
 const UI=preload("res://scripts/atlas_ui.gd")
 const Draft=preload("res://scripts/home_draft.gd")
@@ -123,7 +124,7 @@ func refresh() -> void:
 	note.visible=not browse.visible and (tab!="Build" or not categories)
 	# Finish swatches depend on the active category only. Keep the palette
 	# and its scroll position intact through long runs of brush strokes.
-	if tab=="Build" and displayed==category and category!="Switches":return
+	if tab=="Build" and displayed==category and category!="Switches" and (category!="Walls" or cards.has("add_level")==draft.can_add_level()):return
 	displayed=category if tab=="Build" else ""
 	grid.columns=1 if displayed=="Switches" else 2
 	for child in grid.get_children():
@@ -150,7 +151,7 @@ func refresh() -> void:
 	for id in draft.sales:owned.erase(draft.owned[id])
 	if stored:
 		note.text="%d stored  ·  %d / %d total pieces\nPlace a stored piece for free."%[draft.stored.size(),draft.owned.size()-draft.sales.size()+draft.purchases,draft.state.storageLimit]
-		if inventory.is_empty():note.text="Storage is empty. Select an owned piece in the room and press X to store it."
+		if inventory.is_empty():note.text=Bindings.hint("Storage is empty. Select an owned piece in the room and press X to store it.")
 	elif tab=="Rugs":
 		note.text="Rental floors stay fixed. Lay a rug over the floor and arrange furniture on top."
 	else:
@@ -173,13 +174,14 @@ func refresh() -> void:
 		card.tooltip_text="%s  ·  %d × %d tiles\n"%[def.name,def.width,def.height]
 		card.tooltip_text+=issue if issue else ("Place from storage." if serial else "Buy on save.")
 		card.tooltip_text+="\nThe first %d of each kind add bonuses."%draft.state.home.bonusSlots
+		if def.get("compact",false):card.tooltip_text+="\nHalf the stat bonus. Shares the full-size appliance limit."
 		if not issue and def.get("carpet",false):card.tooltip_text+="\nWalk on it or layer furniture over it."
 		var heading:="%d stored"%stock.size() if serial else ("Earned" if reward else ("Auction" if exclusive else UI.money(def.priceCents)))
 		UI.text(card,Rect2(10,4,85,26),heading,14,SEA,850)
 		UI.text(card,Rect2(78,4,87,26),Grade.grade(def),14,Grade.tint(def),790,HORIZONTAL_ALIGNMENT_RIGHT)
 		picture(card,def.id,Rect2(33,26,108,82))
 		UI.text(card,Rect2(4,107,167,27),def.name,14 if len(def.name)>16 else 17,INK,790,CENTER)
-		var bonus:="+%.1f %s"%[def.bonus,str(def.stat).capitalize()]
+		var bonus:="+%s %s"%[def.bonus,str(def.stat).capitalize()]
 		if counts.get(def.category,0)>=draft.state.home.bonusSlots:bonus="Bonus at limit"
 		if not stored and stock:bonus="%d in storage"%stock.size()
 		if issue and exclusive and not serial:bonus="Already placed" if def.id in owned else ("Shift reward" if reward else "Auction only")
@@ -232,6 +234,10 @@ func build_tab() -> void:
 			var b:=make_card(tool,choose.bind(tool,wall,""),44)
 			b.text=TOOLS[tool]
 			if draft.rates and tool in ["door","window"]:b.text+=" +"+UI.money(draft.rates.openings[tool])
+		if draft.can_add_level():
+			var upper:=make_card("add_level",choose.bind("add_level","",""),44)
+			upper.text="Add upstairs"
+			upper.tooltip_text="Install a staircase and open the second floor for building. Included with the lot."
 		if draft.stairwell.has_area():
 			var stairs:=make_card("stairs",choose.bind("stairs","",""),44)
 			stairs.text="Move stairs"

@@ -1,4 +1,5 @@
 extends Control
+const Bindings=preload("res://scripts/control_bindings.gd")
 
 const CLIENT_VERSION := "0.2.0-alpha.2"
 const Feedback=preload("res://scripts/player_feedback.gd")
@@ -137,6 +138,7 @@ func quit_game(code:=0,discard_notes:=false) -> void:
 	queue_free()
 
 func _ready() -> void:
+	Bindings.load_saved()
 	get_tree().auto_accept_quit=false
 	get_window().close_requested.connect(quit_game)
 	get_window().title = "Rush & Revenue Online"
@@ -743,15 +745,15 @@ func open_notes() -> void:
 
 func _input(event: InputEvent) -> void:
 	# Handle the shortcut before a focused menu or list can consume it.
-	if not (event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_N,KEY_P]):return
-	if is_instance_valid(directory_view):return
+	if not (event is InputEventKey and event.pressed and not event.echo and Bindings.code(event) in [KEY_N,KEY_P]):return
+	if is_instance_valid(directory_view) or is_instance_valid(video_panel):return
 	if is_instance_valid(game_menu) or is_instance_valid(parlor) or not current_shift_id or leaving_shift or is_instance_valid(shift_loading):return
-	if presence_kind!="employee" and (event.keycode!=KEY_P or presence_kind!="guest"):return
+	if presence_kind!="employee" and (Bindings.code(event)!=KEY_P or presence_kind!="guest"):return
 	if is_instance_valid(guest_orders) and guest_orders.get("raised"):return
 	if event.get_modifiers_mask():return
 	var focus:=get_viewport().gui_get_focus_owner()
 	if (focus is TextEdit or focus is LineEdit) and focus.editable:return
-	if event.keycode==KEY_P:
+	if Bindings.code(event)==KEY_P:
 		if not floor_dialog_open() and is_instance_valid(current_floor):
 			get_viewport().set_input_as_handled()
 			shift_phone()
@@ -871,6 +873,9 @@ func crew_button(restaurant_id: String) -> Button:
 
 func choose_trip(destination:Dictionary,direct:Callable) -> void:
 	if is_instance_valid(travel) or not current_shift_id.is_empty():return
+	if destination.get("id") and not (bootstrap.character.get("phone",false) or bootstrap.character.get("workTablet",false)):
+		show_status("Set routes with a phone or tablet. You can buy one from the paper at home.")
+		return
 	travel=preload("res://scripts/travel.gd").new()
 	add_child(travel)
 	travel.setup(self,destination,direct)
@@ -1157,7 +1162,7 @@ func can_train(snapshot:Dictionary) -> bool:
 func open_staff(training: bool) -> void:
 	if presence_kind!="employee" or current_shift_id=="" or is_instance_valid(staff_hub) or is_instance_valid(activity_window):return
 	if training and not can_train(latest_snapshot):
-		show_status("Sit at an empty dining table, then press T to practice." if latest_snapshot.shift.state=="open" else "Training is over for this shift.")
+		show_status(Bindings.hint("Sit at an empty dining table, then press T to practice.") if latest_snapshot.shift.state=="open" else "Training is over for this shift.")
 		return
 	send_movement(Vector2.ZERO)
 	current_floor.set_process(false)
@@ -1448,7 +1453,7 @@ func send_movement(direction: Vector2) -> void:
 	var motion=current_floor.motion
 	if motion.resyncing or motion.pending.size()>=motion.MAX_PENDING:return
 	if direction==Vector2.ZERO and current_floor.last_sent_direction==Vector2.ZERO:return
-	motion.sample(direction,presence_kind=="employee" and Input.is_key_pressed(KEY_SHIFT))
+	motion.sample(direction,presence_kind=="employee" and Bindings.held(KEY_SHIFT))
 	realtime.queue_motion(current_shift_id,direction,motion.sequence,motion.fast)
 	if direction==Vector2.ZERO:current_floor.last_sent_direction=Vector2.ZERO
 
@@ -1835,7 +1840,7 @@ func open_studio(path: String, garage:=false, loadout:=false) -> void:
 func shift_phone() -> void:
 	if not is_instance_valid(current_floor) or leaving_shift or floor_dialog_open():return
 	if not bootstrap.character.get("phone",false):
-		show_status("Buy a phone through the newspaper at home.")
+		show_status("Buy a phone or tablet through the newspaper at home.")
 		return
 	send_movement(Vector2.ZERO)
 	current_floor.visits_blocked=true

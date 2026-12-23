@@ -53,6 +53,14 @@ static func for_car(key:String) -> Dictionary:
 			if item.get("bay","") not in ["fleet","display","personal"]:continue
 			for i in item.variants.size():
 				var paint:=factory(item,i)
+				var variant:Dictionary=item.variants[i]
+				if variant.has("frame"):
+					paint.frame=variant.frame
+					paint.recipe=item.recipe
+					paint.price=roundi(float(variant.priceCents)/100.)
+					paint.base=roundi(float(item.variants[0].priceCents)/100.)
+					paint.length=float(variant.size[0])
+					paint.width=float(variant.size[1])
 				var model_key:String=item.code+"-V"+str(i)
 				var rgb:Array=item.variants[i].get("pigment",[])
 				if rgb.size()==3:

@@ -1,4 +1,5 @@
 extends Control
+const Bindings=preload("res://scripts/control_bindings.gd")
 ## Shared street-facing studio for restaurants, owned homes and rentals.
 ## Keep every edit local until one version-checked save.
 signal closed
@@ -100,7 +101,7 @@ func received(ok:bool,data:Dictionary,_code:int) -> void:
 func build() -> void:
 	controls.name.text=state.name+("    ·    Rental" if state.rental else "")
 	if state.has("yard"):controls.name.text+="    ·    %s    ·    %.2f acres"%[state.yard.parcel.name,state.yard.parcel.acres]
-	if kind=="home" and not state.rental and state.has("snapshot"):
+	if kind=="home" and not state.rental and state.has("snapshot") and state.get("hasGarage",true):
 		controls.garage=Catalog.button(paper,Rect2(617,20,280,50),"",move_garage,PALE,18)
 		controls.garage.tooltip_text="Swap the garage and driveway to the other side as viewed from the street. The garden follows."
 	controls.undo=Catalog.button(paper,Rect2(918,20,119,50),"Undo",history.bind(false))
@@ -125,10 +126,10 @@ func build() -> void:
 	if state.has("parcelShape"):
 		controls.grounds=Catalog.button(sky,Rect2(816,21,258,48),"Landscape grounds",open_grounds,LIME,17)
 	for i in 3:
-		var item:Button=Catalog.button(paper,Rect2(23+i*95,836,86,47),["Q   Left","Fit","E   Right"][i],turn_button.bind(i-1))
+		var item:Button=Catalog.button(paper,Rect2(23+i*95,836,86,47),[Bindings.hint("Q   Left"),"Fit",Bindings.hint("E   Right")][i],turn_button.bind(i-1))
 		item.tooltip_text=["Rotate left","Reset view","Rotate right"][i]
 		if i!=1:controls["turn_left" if i==0 else "turn_right"]=item
-	controls.delete=Catalog.button(paper,Rect2(1435,836,139,47),"X   Remove",remove_item)
+	controls.delete=Catalog.button(paper,Rect2(1435,836,139,47),Bindings.hint("X   Remove"),remove_item)
 	panel=Panel.new()
 	panel.add_theme_stylebox_override("panel",UI.box(WHITE,Color.TRANSPARENT,28))
 	UI.place(paper,panel,Rect2(1141,91,435,724))
@@ -287,8 +288,8 @@ func refresh() -> void:
 	controls.save.text="Saving…" if busy else "Review update" if stale else "Save changes" if draft!=state.exterior else "Saved"
 	controls.undo.disabled=busy or undo.is_empty()
 	controls.redo.disabled=busy or redo.is_empty()
-	controls.turn_left.text="−90°" if held else "Q   Left"
-	controls.turn_right.text="+90°" if held else "E   Right"
+	controls.turn_left.text="−90°" if held else Bindings.hint("Q   Left")
+	controls.turn_right.text="+90°" if held else Bindings.hint("E   Right")
 	for button in [controls.turn_left,controls.turn_right]:button.disabled=busy
 	controls.delete.disabled=busy or moving<0 and hovered<0
 	count.text="%d / %d placed"%[draft.objects.size(),object_limit()]
@@ -308,10 +309,10 @@ func refresh() -> void:
 
 func hint() -> void:
 	var text:="Choose a decoration, or click one in the yard to move it."
-	if tab=="Building":text="Choose a roof and siding. Use Q and E to turn the view."
+	if tab=="Building":text=Bindings.hint("Choose a roof and siding. Use Q and E to turn the view.")
 	elif tab=="Ground":text="Click a tile or drag across the yard to lay "+str(Art.GROUND[brush]).to_lower()+"."
 	elif held:text="±90° or wheel   Rotate     ·     Click   Place     ·     Right click   Cancel"
-	elif hovered>=0:text="Click to move   ·   X to remove"
+	elif hovered>=0:text=Bindings.hint("Click to move   ·   X to remove")
 	elif state.rental:text="Decorate the yard. Rental roofs and walls stay fixed."
 	if issue:text=issue
 	if Time.get_ticks_msec()<note_until:text=visible_note
@@ -553,7 +554,7 @@ func _input(event:InputEvent) -> void:
 			KEY_Y:history(true)
 			_:return
 	else:
-		match event.keycode:
+		match Bindings.code(event):
 			KEY_Q:turn(-1)
 			KEY_E:turn(1)
 			KEY_HOME:turn(0)

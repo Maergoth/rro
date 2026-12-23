@@ -2,6 +2,7 @@ extends RefCounted
 ## Committed home elevations, shared by the garden editor and the streamed lot.
 ## In these coordinates +Z faces the garden.
 ## The garage occupies its own strip of the lot. The block owns both the shell and the room.
+const Door=preload("res://scripts/home_door.gd")
 const Contents=preload("res://scripts/window_furniture.gd")
 const Finishes=preload("res://scripts/finish_catalog.gd")
 const Switches=preload("res://scripts/home_switches.gd")
@@ -88,9 +89,17 @@ func build(artist,plan:Dictionary,paint:Color,roof:String,tiles:Color) -> void:
 	cover=tiles
 	width=plan.width*.5
 	depth=plan.height*.5
-	height=STOREY*plan.levels.size()+.12
+	var floors:=maxi(plan.levels.size(),int(kit.address.get("apartmentStories",1)))
+	height=STOREY*floors+.12
 	entry=floorf(plan.width*.5)*.5+.25
 	var doors:Array=plan.get("doors",[])
+	var front:=Vector2i(2,floori(plan.width*.5))
+	var open_gate:=false
+	var covered:=true
+	for level in plan.levels:
+		if level.get("gaps",[]):covered=false
+	for gap in plan.levels[0].get("gaps",[]):
+		if gap[0]==front.x and front.y>=gap[1] and front.y<gap[1]+gap[2]:open_gate=true
 	var ratio:=parcel_scale(plan.width,plan.height,kit.address.exterior.get("objects",[]))
 	var direction:float=-1. if kit.address.get("flipPlan",false) else 1.
 	var door_x:=PORCH+YARD_ORIGIN.x
@@ -99,9 +108,11 @@ func build(artist,plan:Dictionary,paint:Color,roof:String,tiles:Color) -> void:
 	kit.set_meta("footprint",Rect2(left,-depth*ratio,width*ratio,depth*ratio))
 	if not kit.address.get("fromInside",false):
 		var contents:Contents
-		for i in plan.levels.size():
+		for i in floors:
 			var floor_frame:=frame.translated_local(Vector3.UP*(i*STOREY))
-			var level:Dictionary=plan.levels[i]
+			# Apartments have a private ground-floor entrance. Upstairs
+			# neighbours never inherit any of the owner's room contents.
+			var level:Dictionary=plan.levels[i] if i<plan.levels.size() else {"windows":[[1,2],[2,3],[1,2,int(plan.width)-3,int(plan.width)-2],[2,3]]}
 			clear_glass=level.has("pieces")
 			kit.pivot=floor_frame
 			if clear_glass:
@@ -119,7 +130,7 @@ func build(artist,plan:Dictionary,paint:Color,roof:String,tiles:Color) -> void:
 						contents.name="WindowInterior"
 						kit.add_child(contents)
 					contents.stage(floor_frame,level.pieces,steps,i>0)
-			else:
+			elif not level.get("gaps",[]):
 				part(width*.5,STOREY*.5,depth*.5,width-.1,STOREY-.05,depth-.1,INK)
 			for side in 4:
 				var offset:Vector3=[Vector3(width,0,0),Vector3(width,0,depth),Vector3(0,0,depth),Vector3.ZERO][side]
@@ -130,10 +141,21 @@ func build(artist,plan:Dictionary,paint:Color,roof:String,tiles:Color) -> void:
 				# HTTP JSON indices arrive as floats. Array.has compares types,
 				# so normalize before matching wall tile numbers.
 				var entrances:=PackedInt32Array(doors[side]) if i==0 and doors else PackedInt32Array()
-				if i==0 and side==2:entrances.append(floori(plan.width*.5))
-				elevation(span,PackedInt32Array(level.windows[side]),reverse,side,entrances,level.get("lining",[]),i==0)
+				var gaps:={}
+				for gap in level.get("gaps",[]):
+					if int(gap[0])==side:
+						for j in int(gap[2]):gaps[int(gap[1])+j]=true
+				if i==0 and side==2:
+					if open_gate:
+						kit.doors[front]=frame.translated_local(Vector3(entry,0.,depth))
+					else:entrances.append(front.y)
+				elevation(span,PackedInt32Array(level.windows[side]),reverse,side,entrances,level.get("lining",[]),i==0,gaps)
+			if i==0 and clear_glass and not open_gate:
+				var door:=Door.new()
+				kit.add_child(door)
+				door.transform=kit.doors[front]
 		kit.pivot=frame.translated_local(Vector3.UP*(height-3.54-.01))*Transform3D(Basis.from_scale(Vector3(1.,1.,depth/6.)),Vector3.BACK*depth)
-		kit.roofline(true,width,roof,cover,trim)
+		if covered:kit.roofline(true,width,roof,cover,trim)
 		kit.set_meta("apertures",aperture_count)
 		# Keep the roof, upstairs, street-facing trim and porch in the block.
 		# Only the cheap ground-floor representation yields to the walkable one.
@@ -150,17 +172,24 @@ func build(artist,plan:Dictionary,paint:Color,roof:String,tiles:Color) -> void:
 		if glass:
 			kit.add_child(glazing(glass))
 	# Seeing out and looking back from the pavement use the very same porch.
-	kit.pivot=Transform3D(Basis.IDENTITY,Vector3.RIGHT*door_x)
-	part(0,.043,.203,1.28,.085,.52,trim)
-	part(0,2.482,.277,1.48,.112,.77,cover)
-	part(0,2.418,.276,1.39,.037,.738,CREAM)
-	for s in [-1,1]:
-		part(s*.578,2.289,.161,.044,.368,.051,trim,.0,-.84)
-		part(s*.61,2.025,.075,.115,.347,.15,INK)
-		part(s*.61,2.028,.106,.103,.268,.137,BULB)
+	if not open_gate:
+		kit.pivot=Transform3D(Basis.IDENTITY,Vector3.RIGHT*door_x)
+		part(0,.043,.203,1.28,.085,.52,trim)
+		part(0,2.482,.277,1.48,.112,.77,cover)
+		part(0,2.418,.276,1.39,.037,.738,CREAM)
+		for s in [-1,1]:
+			part(s*.578,2.289,.161,.044,.368,.051,trim,.0,-.84)
+			part(s*.61,2.025,.075,.115,.347,.15,INK)
+			part(s*.61,2.028,.106,.103,.268,.137,BULB)
+	else:
+		# Two survey pegs mark the approach to an unbuilt plot.
+		kit.pivot=Transform3D(Basis.IDENTITY,Vector3.RIGHT*door_x)
+		for side in [-1.,1.]:
+			part(side*.75,.23,.04,.055,.46,.055,Color("ba7f49"))
+			part(side*.75,.405,.04,.057,.065,.057,Color("ffc44e"))
 	# The garage mesh is centred on (10.5, -3) in the common exterior kit.
 	kit.pivot=Transform3D(Basis.IDENTITY,Vector3(door_x+DRIVE-10.5,0,3.-BAY_DEPTH))
-	kit.garage(wall,cover,Color("617a82"))
+	if kit.address.get("hasGarage",true):kit.garage(wall,cover,Color("617a82"))
 	kit.pivot=Transform3D.IDENTITY
 
 func part(x:float,y:float,z:float,w:float,h:float,d:float,tint:Color,roll:=0.,pitch:=0.) -> void:
@@ -169,15 +198,16 @@ func part(x:float,y:float,z:float,w:float,h:float,d:float,tint:Color,roll:=0.,pi
 func inside(level:Dictionary,steps:Rect2i,upper:bool) -> void:
 	# Cut the same metre-square stair opening out of the lower ceiling
 	# and upper floor. The guard and spiral stream with the furnishings.
-	if upper or not steps.has_area():
-		ceiling(0.,width,0.,depth)
-	else:
-		var left:=steps.position.x*.5
-		var back:=steps.position.y*.5
-		ceiling(0.,left,0.,depth)
-		ceiling(left+1.,width,0.,depth)
-		ceiling(left,left+1.,0.,back)
-		ceiling(left,left+1.,back+1.,depth)
+	if not level.get("gaps",[]):
+		if upper or not steps.has_area():
+			ceiling(0.,width,0.,depth)
+		else:
+			var left:=steps.position.x*.5
+			var back:=steps.position.y*.5
+			ceiling(0.,left,0.,depth)
+			ceiling(left+1.,width,0.,depth)
+			ceiling(left,left+1.,0.,back)
+			ceiling(left,left+1.,back+1.,depth)
 	var circuits:={}
 	var switched:={}
 	var size:=Vector2i(width*2.,depth*2.)
@@ -201,6 +231,7 @@ func inside(level:Dictionary,steps:Rect2i,upper:bool) -> void:
 	for index in level.get("controls",[]):
 		var tile:=Vector2i(int(index)%size.x,floori(float(index)/size.x))
 		if circuits.has(tile):switched[circuits[tile]]=true
+	if level.get("gaps",[]):return
 	var lighting:=Switches.ceiling_layout(size,steps,circuits,switched)
 	for tile:Vector2i in lighting.points:
 		kit.part("tube",tile.x*.5+.25,STOREY-.02,tile.y*.5+.25,.33,.038,.33,BULB)
@@ -253,7 +284,7 @@ static func margin(tile:int,step:int,count:int,doors:PackedInt32Array) -> float:
 	var space:=.2 if doors.has(beyond) else .3
 	return space if entry_tile else -space
 
-func elevation(span:float,windows:PackedInt32Array,reverse:bool,side:int,doors:PackedInt32Array,finishes:Array,ground:bool) -> void:
+func elevation(span:float,windows:PackedInt32Array,reverse:bool,side:int,doors:PackedInt32Array,finishes:Array,ground:bool,gaps:Dictionary={}) -> void:
 	var count:=roundi(span*2.)
 	var step:=-1 if reverse else 1
 	var paint:={}
@@ -263,13 +294,16 @@ func elevation(span:float,windows:PackedInt32Array,reverse:bool,side:int,doors:P
 	var start:=0
 	while start<count:
 		var tile:=count-1-start if reverse else start
+		if gaps.has(tile):
+			start+=1
+			continue
 		var is_entry:=doors.has(tile)
 		var pane:=windows.has(tile)
 		var finish:String=paint.get(tile,"painted-plaster")
 		var end:=start+1
 		while end<count:
 			var next:=count-1-end if reverse else end
-			if doors.has(next)!=is_entry:break
+			if gaps.has(next) or doors.has(next)!=is_entry:break
 			if not is_entry and (pane!=windows.has(next) or finish!=paint.get(next,"painted-plaster")):break
 			end+=1
 		var first:=margin(tile,-step,count,doors)
@@ -302,6 +336,7 @@ func elevation(span:float,windows:PackedInt32Array,reverse:bool,side:int,doors:P
 					part(x,.845,-.058,w,.081,.025,Color("714a35",.7))
 				kit.rows=outside
 		start=end
+	if gaps:return
 	part(span*.5,STOREY-.126,.05,span,.251,.015,wall)
 	part(span*.5,STOREY-.018,.052,span,.092,.076,trim)
 	for x in [.043,span-.043]:

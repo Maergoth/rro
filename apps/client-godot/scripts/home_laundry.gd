@@ -12,7 +12,7 @@ var stage:=-1
 var paused:=false
 var left:=-1
 
-static func mount(model:Node3D,load_mesh:Mesh) -> void:
+static func mount(model:Node3D,load_mesh:Mesh,compact:=false) -> void:
 	if not door:
 		var material:=ShaderMaterial.new()
 		material.shader=preload("res://scripts/home_drum.gdshader")
@@ -28,6 +28,12 @@ static func mount(model:Node3D,load_mesh:Mesh) -> void:
 	var stack:=MeshInstance3D.new()
 	stack.name="Towels"
 	stack.mesh=load_mesh
+	if compact:
+		window.position=Vector3(0,.341,.216)
+		window.scale=Vector3.ONE*.625
+		stack.scale=Vector3(.63,.7,.63)
+		stack.position=Vector3(-.15*.63,.758-.954*.7,0)
+		model.set_meta("mini_washer",true)
 	model.add_child(stack)
 
 func start(owner_actions) -> void:
@@ -41,6 +47,9 @@ func start(owner_actions) -> void:
 	panel.font=preload("res://scripts/atlas_ui.gd").font(800)
 	panel.font_size=54
 	panel.pixel_size=.00067
+	if glass.get_parent().has_meta("mini_washer"):
+		panel.position=Vector3(-.068,.634,.201)
+		panel.pixel_size=.00048
 	panel.outline_size=0
 	panel.modulate=Color("a2f7d3")
 	add_child(panel)

@@ -153,7 +153,7 @@ function arrival(db:Database,owner:string,width:number,height:number,door:unknow
   return [x0+.5,y0+.5,yaw] as const;
 }
 
-function enter(db:Database,id:string,owner:string,session:string,width:number,height:number,now:number,door:unknown){
+function enter(db:Database,id:string,owner:string,session:string,now:number,door:unknown){
   assertCanShop(db,id);
   if(db.prepare("SELECT 1 FROM shift_presences WHERE character_id=? AND left_at IS NULL").get(id))
     throw new ApiError(409,"Leave the restaurant before visiting a home.");
@@ -181,14 +181,17 @@ function enter(db:Database,id:string,owner:string,session:string,width:number,he
     WHERE d.kind='home' AND d.character_id=? AND s.character_id=? AND h.version=d.version AND NOT EXISTS (
       SELECT 1 FROM home_visitors v WHERE v.owner_id=s.character_id AND v.floor=d.floor AND
         abs(v.x-d.x)<1 AND abs(v.y-d.z)<1)`).get(id,owner);
+  // Cache the actual saved dimensions once per visit. An existing home can
+  // predate the current studio or land size. No JSON reads on pose updates.
+  const levels=db.prepare(`SELECT 1+coalesce(json_array_length(layout_json,'$.upperFloors'),0) AS n,
+    json_extract(layout_json,'$.width') AS w,json_extract(layout_json,'$.height') AS h
+    FROM player_housing WHERE character_id=?`).get(owner)!;
+  const width=Number(levels.w),height=Number(levels.h);
   const [x,y,yaw]=saved?[Number(saved.x),Number(saved.z),Number(saved.yaw)] as const:arrival(db,owner,width,height,door);
-  // Floor count never changes within a visit. Keep it with the temporary
-  // pose so movement updates do not parse the floor plan five times a second.
-  const levels=db.prepare("SELECT 1+coalesce(json_array_length(layout_json,'$.upperFloors'),0) AS n FROM player_housing WHERE character_id=?").get(owner)!;
   db.prepare(`INSERT INTO home_visitors
-    (character_id,owner_id,session_id,visit_id,expires_at,x,y,yaw,display_name,appearance,floor_count,floor)
-    VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`)
-    .run(id,owner,session,visitId,now+presenceMs,x,y,yaw,profile.name!,JSON.stringify(appearance),levels.n!,saved?.floor??0);
+    (character_id,owner_id,session_id,visit_id,expires_at,x,y,yaw,display_name,appearance,floor_count,floor,map_width,map_height)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+    .run(id,owner,session,visitId,now+presenceMs,x,y,yaw,profile.name!,JSON.stringify(appearance),levels.n!,saved?.floor??0,width,height);
   return visitId;
 }
 
@@ -223,9 +226,10 @@ function visitorView(db:Database,owner:string){
     JOIN regions r ON r.id=h.region_id LEFT JOIN residential_sites s ON s.character_id=h.character_id
     LEFT JOIN residential_parcels p ON p.site_id=s.site_id
     WHERE h.character_id=?`).get(owner)!;
-  const model=homeModel(String(row.listing_id),row.shape??"single");
-  const {id,name,width,height,objectLimit,bonusSlots}=model;
+  const model=homeModel(String(row.listing_id),row.shape??"single",row.area);
+  const {id,name,objectLimit,bonusSlots}=model;
   const layout=readHomePlan(String(row.layout_json),row.tenure);
+  const {width,height}=layout;
   return {version:row.version,regionId:row.region_id,home:{id,name,width,height,objectLimit,bonusSlots,listingId:id,
       ...("parents" in model?{parents:model.parents}:{}),
       regionId:row.region_id,regionName:row.name,siteId:row.site_id,address:row.lot==null?"":String(row.address??streetAddress(Number(row.lot))),
@@ -233,11 +237,11 @@ function visitorView(db:Database,owner:string){
     preview:false,furniture:furnishings,storageLimit,inventory:[],history:[],notice:"",bonuses:{},cashCents:0,listings:[]};
 }
 
-// A nearby pedestrian can stage one static ground floor. This is not a visit.
+// A walker or an owner parking at home can stage one static ground floor.
 // Never return inventory, occupants, account details or the full build catalog.
 function approach(db:Database,id:string,owner:string,site:unknown,session:string,now:number){
   const walker=streetPlayer(db,id,now);
-  if(!walker||walker.mode!=="foot"||walker.session!==session||typeof site!=="string")
+  if(!walker||(walker.mode!=="foot"&&id!==owner)||walker.session!==session||typeof site!=="string")
     throw new ApiError(409,"Walk up to the house first.");
   const address=db.prepare(`SELECT s.lot FROM residential_sites s
     WHERE s.character_id=? AND s.region_id=? AND s.site_id=? AND (s.character_id=? OR EXISTS (
@@ -280,22 +284,21 @@ export function homeVisit(db:Database,id:string,session:string,body:Body,now=Dat
   const perform=()=>{
     if(action==="enter")Parlor.checkHomeEdit(db,id);
     if(action==="enter"&&owner===id)ensureResidence(db,id,now);
-    const room=db.prepare(`SELECT h.version,h.listing_id,h.region_id,s.site_id,s.lot,a.invite_until,a.can_move,p.shape FROM player_housing h
-      LEFT JOIN residential_sites s ON s.character_id=h.character_id LEFT JOIN residential_parcels p ON p.site_id=s.site_id
+    const room=db.prepare(`SELECT h.version,h.listing_id,h.region_id,s.site_id,s.lot,a.invite_until,a.can_move FROM player_housing h
+      LEFT JOIN residential_sites s ON s.character_id=h.character_id
       LEFT JOIN home_access a ON h.character_id=a.owner_id AND a.visitor_id=?
       WHERE h.character_id=? AND h.tenure IS NOT NULL AND (h.character_id=? OR a.visitor_id IS NOT NULL)`).get(id,owner,id);
     if(!room)throw new ApiError(403,"This home is unavailable.");
     if(action==="enter"&&body.siteId!==undefined&&room.site_id!==body.siteId)
       throw new ApiError(409,"This address has changed. Check the map again.");
-    const {width,height}=homeModel(String(room.listing_id),room.shape??"single");
-    const visitId=action==="enter"?enter(db,id,owner,session,width,height,now,body.door):body.visitId;
-    const here=typeof visitId==="string" && db.prepare(`SELECT display_name,floor_count FROM home_visitors
+    const visitId=action==="enter"?enter(db,id,owner,session,now,body.door):body.visitId;
+    const here=typeof visitId==="string" && db.prepare(`SELECT display_name,floor_count,map_width,map_height FROM home_visitors
       WHERE owner_id=? AND character_id=? AND session_id=? AND visit_id=?`).get(owner,id,session,visitId);
     if(!here)throw new ApiError(403,"Your visit has ended.");
     const access=owner===id?"owner":room.invite_until===null?"key":"invite";
     const readOnly=room.listing_id==="family";
     const canMove=!readOnly && (owner===id||Boolean(room.can_move));
-    if(action!=="enter")updatePose(db,id,body,width,height,Number(here.floor_count),now);
+    if(action!=="enter")updatePose(db,id,body,Number(here.map_width),Number(here.map_height),Number(here.floor_count),now);
     if(action==="wardrobe"){
       if(owner!==id)throw new ApiError(403,"Only the resident can use this wardrobe.");
       if(room.version!==body.version)throw new ApiError(409,"The room changed. Reopen the wardrobe.");
@@ -318,9 +321,20 @@ export function homeVisit(db:Database,id:string,session:string,body:Body,now=Dat
     const streetPlayers=anchor?nearbyStreetPlayers(db,id,String(room.region_id),anchor.x,anchor.z,body.streetKnown,now):null;
     // The reused street can rebuild the frontage on exit directly from the
     // latest committed save, even if a co-builder rearranged the furniture.
-    return {ownerId:owner,visitId,access,canMove,version:data?.version??room.version,people:presence(db,owner,readOnly),
-      ...(streetPlayers?{streetPlayers}:{}),
-      data:data?.home?{...data,snapshot:homeSnapshot(data.home.layout,true)}:data};
+    const result={ownerId:owner,visitId,access,canMove,version:data?.version??room.version,people:presence(db,owner,readOnly),
+      ...(streetPlayers?{streetPlayers}:{})};
+    if(!data?.home)return {...result,data};
+    const snapshot=homeSnapshot(data.home.layout,true);
+    // A staged doorway already has this version of the ground floor.
+    // Admission, current permissions, cash and occupants are always fresh.
+    // A stale or legacy client gets the complete plan in the same response.
+    if(action==="enter"&&body.siteId===room.site_id&&body.stagedVersion===data.version){
+      const {layout,...home}=data.home;
+      const {furniture,...rest}=data;
+      return {...result,reuseGround:true,data:{...rest,snapshot,
+        ...(body.hasCatalog===true?{}:{furniture}),home:{...home,layout:layout.upperFloors?{upperFloors:layout.upperFloors}:{}}}};
+    }
+    return {...result,data:{...data,snapshot}};
   };
   // Sync only touches ephemeral presence. Keep regular motion off the world
   // write lock, and send a full floor plan only on a revision change.

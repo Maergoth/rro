@@ -1,4 +1,5 @@
 extends RefCounted
+const Bindings=preload("res://scripts/control_bindings.gd")
 ## Street-local inventory and test drives. The player's parked scene stays
 ## where it is. Only a successful garage transaction ever changes its keys.
 const Coach=preload("res://runtime3d/coach_finish.gd")
@@ -110,6 +111,25 @@ func committing() -> bool:
 func at_shop() -> bool:
 	var yard:=lot()
 	return not street.driving and yard!=null and yard.contains(street.position_2d)
+
+func service_driver() -> bool:
+	return street.driving and not street.bicycle and not first_visit and not seated and not street.arrival \
+		and not street.automatic and not street.recovering and not (street.ride and street.ride.rider) \
+		and street.vehicle_id and street.vehicle_sku==street.vehicle_id
+
+func at_lift() -> bool:
+	var yard:=lot()
+	return yard!=null and yard.in_bay(street.position_2d,street.yaw) and service_driver() and absf(street.speed)<=.05
+
+func open_service() -> bool:
+	if not at_lift() or street.doors_open() or menu_open():return false
+	street.speed=0.
+	error=""
+	# A recent collision, tow or bill can change both totals independently
+	# of the six-hour offer rotation. Refresh once on entering the work order.
+	if not pending:request("view")
+	open_sheet(false,true)
+	return true
 
 func near() -> int:
 	if not at_shop():return -1
@@ -263,15 +283,18 @@ func browse(i:=-1) -> void:
 		guide(-1)
 		if first_visit or offers:show_car(i)
 	elif target>=0:chosen=target
+	error=""
+	open_sheet(i>=0,false)
+	# Only checkout spends money. Browsing several bays uses the same quote.
+	if not first_visit and not pending and (not ledger or Time.get_ticks_msec()-quoted_at>30000 or Time.get_ticks_msec()>=stock_due):request("view")
+
+func open_sheet(inspect:bool,drive_in:bool) -> void:
 	street.frozen=true
 	street.release()
 	street.hud.card.hide()
 	sheet=Menu.new()
 	street.add_child(sheet)
-	error=""
-	sheet.setup(self,i>=0)
-	# Only checkout spends money. Browsing several bays uses the same quote.
-	if not first_visit and not pending and (not ledger or Time.get_ticks_msec()-quoted_at>30000 or Time.get_ticks_msec()>=stock_due):request("view")
+	sheet.setup(self,inspect,drive_in)
 
 func close() -> void:
 	if committing():return
@@ -290,6 +313,12 @@ func request(action:String) -> void:
 	var body:={"action":action}
 	if action=="bike":
 		if not first_visit or not offers or not menu_open() or not sheet.bike_choice:return
+	elif action=="service":
+		if not menu_open() or not sheet.drive_in or not at_lift():return
+		var current:=current_car()
+		if not current or not current.damage or not current.has("repairAt") or ledger.cash<current.repairCents:return
+		body.merge({"pickupRegion":street.region,"pickupShop":shop.id,"sku":current.sku,
+			"repairCents":current.repairCents,"repairAt":current.repairAt})
 	elif action!="view":
 		if not menu_open() or not sheet.confirming or not at_shop():return
 		body.pickupRegion=street.region
@@ -331,11 +360,18 @@ func received(ok:bool,result:Dictionary,body:Dictionary) -> void:
 		collect(body.sku,result.pickup)
 		street.max_mph=int(owned(body.sku).maxMph)
 		return
-	elif body.action=="repair" and menu_open():
-		sheet.reset()
-		sheet.garage=true
-		sheet.selected=body.sku
-		sheet.note="Repaired   ·   Upkeep reset"
+	elif body.action in ["repair","service"]:
+		var current:=current_car()
+		if current and current.sku==body.sku:Lot.Art.damage(street.exterior_model,int(current.damage))
+		if body.action=="service":
+			close()
+			street.hud.tell("Repaired   ·   "+money(body.repairCents)+" paid   ·   0% damage")
+			return
+		if menu_open():
+			sheet.reset()
+			sheet.garage=true
+			sheet.selected=body.sku
+			sheet.note="Repaired   ·   Upkeep reset"
 	if menu_open():sheet.redraw()
 
 func collect(key:String,slot:Dictionary) -> void:
@@ -346,6 +382,7 @@ func collect(key:String,slot:Dictionary) -> void:
 	street.parking=slot
 	var car:Dictionary=offers.get(key,{}) if first_visit else owned(key)
 	street.spawn_vehicle(key,street.character_style,null,int(car.get("paintSeed",0)))
+	Lot.Art.damage(street.exterior_model,int(car.get("damage",0)))
 	street.destination={}
 	street.nearest()
 	face(street.point(slot),-.09)
@@ -419,13 +456,25 @@ func launch() -> void:
 	street.hud.refresh(1.)
 
 func finish() -> void:
-	if not seated:return
+	if not seated or street.exit_motion:return
 	street.hud.close_map()
-	seated=false
 	street.driving=false
 	street.speed=0.
 	street.steering=0.
+	if not testing:
+		# Stay in the same display bay while stepping out of a preview.
+		# Only the explicit return from a remote test drive changes streets.
+		street.position_2d=original.position_2d
+		street.yaw=-Vector2.UP.angle_to(entrance+Lot.location(chosen)-street.position_2d)
+		street.pitch=-.16
+		street.play_exit(preload("res://scripts/car_exit.gd").new(street))
+		street.arrival.tween_callback(return_to_bay)
+		return
 	street.camera_cut()
+	return_to_bay()
+
+func return_to_bay() -> void:
+	seated=false
 	release_car()
 	for field in VEHICLE_FIELDS:street.set(field,original[field])
 	original.clear()
@@ -465,16 +514,16 @@ func handle(event:InputEvent) -> bool:
 		return false
 	if street.frozen or street.choosing or street.arrival:return false
 	if first_visit and not seated:
-		if not offers:return event.keycode in [KEY_TAB,KEY_M]
-		if event.keycode in [KEY_B,KEY_TAB,KEY_M]:
+		if not offers:return Bindings.code(event) in [KEY_TAB,KEY_M]
+		if Bindings.code(event) in [KEY_B,KEY_TAB,KEY_M]:
 			browse()
-			if event.keycode==KEY_B:sheet.bike()
+			if Bindings.code(event)==KEY_B:sheet.bike()
 			return true
 	if seated:
 		if street.hud.map_open:
-			if event.keycode in [KEY_ESCAPE,KEY_M]:street.hud.close_map()
-			return event.keycode in [KEY_ESCAPE,KEY_M,KEY_SPACE,KEY_G,KEY_F,KEY_T]
-		match event.keycode:
+			if Bindings.code(event) in [KEY_ESCAPE,KEY_M]:street.hud.close_map()
+			return Bindings.code(event) in [KEY_ESCAPE,KEY_M,KEY_SPACE,KEY_G,KEY_F,KEY_T]
+		match Bindings.code(event):
 			KEY_ESCAPE:finish()
 			KEY_E:street.interact()
 			KEY_T:launch()
@@ -491,7 +540,7 @@ func update_hud(hud) -> void:
 		hud.header.text=stock[chosen].name
 		hud.caption.text=("Test drive" if testing else "Preview")+"   ·   "+offer(chosen).tier+" "+offer(chosen).style
 		hud.look_command.text="Esc   Return"
-		hud.hint.text="WASD   Drive     ·     Esc   End test drive" if testing else "Click   Controls     ·     T   Test drive     ·     E   Door"
+		hud.hint.text=Bindings.hint("WASD   Drive     ·     Esc   End test drive") if testing else Bindings.hint("Click   Controls     ·     T   Test drive     ·     E   Door")
 		if hud.timer<=0. and not hud.cursor.visible:
 			hud.action.visible=street.doors_open()
 			hud.action.text="Walk left to step out" if street.cockpit.cabin_view.open[0] else "Close the passenger door"
@@ -499,23 +548,32 @@ func update_hud(hud) -> void:
 	if first_visit and not offers:
 		hud.header.text="Your new ride"
 		hud.caption.text="Get on your bike to find a home" if street.bicycle else "Get in your car to find a home"
-		hud.hint.text="E   Board     ·     Esc   Pause"
+		hud.hint.text=Bindings.hint("E   Board     ·     Esc   Pause")
 		hud.look_command.text="Esc   Pause"
 		return
+	var yard:=lot()
+	if yard:
+		var active:=service_driver()
+		var stopped:bool=absf(street.speed)<=.05
+		yard.guide_driver(street.position_2d,street.yaw,active,stopped)
+		if active and hud.timer<=0 and not street.doors_open() and yard.in_bay(street.position_2d,street.yaw):
+			hud.action.text=Bindings.hint("E    Review repair") if stopped else "Stop here for repairs"
+			hud.action.show()
+			return
 	if not at_shop() and not first_visit:return
 	var i:=near()
 	hud.header.text=branch_name()
 	hud.caption.text="Car shop" if target<0 else "Bay "+Lot.number(target)+"   ·   "+stock[target].name
-	hud.hint.text="WASD   Walk     ·     Tab   Lot directory     ·     E   Interact"
+	hud.hint.text=Bindings.hint("WASD   Walk     ·     Tab   Lot directory     ·     E   Interact")
 	if first_visit:
 		if target<0:hud.caption.text="First cars   ·   Row A"
-		hud.hint.text="WASD   Walk     ·     Tab   Directory     ·     B   Free bike     ·     E   Interact"
+		hud.hint.text=Bindings.hint("WASD   Walk     ·     Tab   Directory     ·     B   Free bike     ·     E   Interact")
 	if hud.timer>0:return
 	if i>=0:
 		load_stock()
-		hud.action.text="E    Inspect "+stock[i].name
-	elif first_visit and street.can_board():hud.action.text="E    Free bicycle"
-	elif street.nearby and street.nearby.kind=="dealer":hud.action.text="E    Lot directory"
+		hud.action.text=Bindings.hint("E    Inspect ")+stock[i].name
+	elif first_visit and street.can_board():hud.action.text=Bindings.hint("E    Free bicycle")
+	elif street.nearby and street.nearby.kind=="dealer":hud.action.text=Bindings.hint("E    Lot directory")
 	elif street.can_board():return
 	elif target>=0:
 		var distance:float=street.position_2d.distance_to(entrance+Lot.location(target))

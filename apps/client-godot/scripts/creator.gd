@@ -1,4 +1,5 @@
 extends Control
+const Bindings=preload("res://scripts/control_bindings.gd")
 ## Career uses the same live wardrobe, inventory and save contract as the art studio.
 signal leave
 signal graphics_requested
@@ -623,8 +624,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		if event.keycode == KEY_ESCAPE:
 			back()
 			get_viewport().set_input_as_handled()
-		elif not edit.saving and event.keycode in [KEY_Q, KEY_E]:
-			rotate_by(1 if event.keycode == KEY_E else -1)
+		elif not edit.saving and Bindings.code(event) in [KEY_Q, KEY_E]:
+			rotate_by(1 if Bindings.code(event) == KEY_E else -1)
 	if event is InputEventMouseButton:
 		var edge := 640 if is_instance_valid(loadout) else 845
 		var inside:bool=event.position.x < edge * scale.x + position.x

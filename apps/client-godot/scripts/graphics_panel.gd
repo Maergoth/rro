@@ -52,6 +52,8 @@ var presets := {}
 var tabs := {}
 var section := "Display"
 var audio_button: Button
+var controls_button:Button
+var controls
 var edit_ui:Button
 var ui_editor:Control
 var mixer
@@ -80,14 +82,17 @@ func _ready() -> void:
 	border.shadow_size = 22
 	border.shadow_color = Color("04191e72")
 	card.add_theme_stylebox_override("panel",border)
-	UI.text(card,Rect2(43,21,204,76),"Graphics",40,CREAM,770,HORIZONTAL_ALIGNMENT_LEFT,true)
-	audio_button=UI.button(card,Rect2(245,36,99,48),"Sound",open_mixer,17)
+	UI.text(card,Rect2(43,21,169,76),"Options",37,CREAM,770,HORIZONTAL_ALIGNMENT_LEFT,true)
+	audio_button=UI.button(card,Rect2(210,36,95,48),"Sound",open_mixer,17)
 	UI.skin(audio_button,Color("214a50"),Color("548185"),Color("38656c"),24)
 	audio_button.visible=get_tree().has_group("rro_audio")
-	edit_ui=UI.button(card,Rect2(354,36,111,48),"Edit UI",open_ui,17)
+	edit_ui=UI.button(card,Rect2(313,36,101,48),"Edit UI",open_ui,17)
 	edit_ui.tooltip_text="Scale the interface and arrange individual panels"
 	UI.skin(edit_ui,Color("11695e"),Color("548185"),Color("248278"),24)
-	badge = UI.text(card,Rect2(474,37,208,50),"",17,GOLD,740,HORIZONTAL_ALIGNMENT_RIGHT)
+	controls_button=UI.button(card,Rect2(422,36,116,48),"Controls",open_controls,17)
+	controls_button.tooltip_text="View and change keyboard bindings"
+	UI.skin(controls_button,Color("214a50"),Color("548185"),Color("38656c"),24)
+	badge = UI.text(card,Rect2(542,37,144,50),"",16,GOLD,740,HORIZONTAL_ALIGNMENT_RIGHT)
 	for i in GROUPS.size():
 		var name_key: String = GROUPS.keys()[i]
 		tabs[name_key] = UI.button(card,Rect2(44+i*216,108,208,52),name_key,switch.bind(name_key),20)
@@ -185,6 +190,24 @@ func open_ui() -> void:
 		shade.show()
 		edit_ui.grab_focus())
 
+func open_controls() -> void:
+	if is_instance_valid(controls):return
+	controls=preload("res://scripts/controls_panel.gd").new()
+	card.hide()
+	back.hide()
+	if is_instance_valid(scene):scene.hide()
+	UI.place(layout,controls,Rect2(0,0,1600,900))
+	controls.dismissed.connect(close_controls)
+
+func close_controls() -> void:
+	controls.hide()
+	controls.queue_free()
+	controls=null
+	card.show()
+	back.show()
+	if is_instance_valid(scene):scene.show()
+	controls_button.grab_focus()
+
 func open_mixer() -> void:
 	if is_instance_valid(mixer):return
 	mixer=preload("res://scripts/sound_panel.gd").new()
@@ -249,6 +272,9 @@ func answer_restart(now: bool) -> void:
 	else:close()
 
 func close() -> void:
+	if is_instance_valid(controls):
+		controls.back()
+		return
 	if is_instance_valid(ui_editor):
 		ui_editor.queue_free()
 		return

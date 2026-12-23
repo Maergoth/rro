@@ -1,5 +1,6 @@
 class_name BuilderPalette
 extends VBoxContainer
+const Bindings=preload("res://scripts/control_bindings.gd")
 ## A single searchable catalog stays next to the 3D property during every edit.
 const UI=preload("res://scripts/atlas_ui.gd")
 const Offer=preload("res://scripts/builder_offer.gd")
@@ -121,7 +122,7 @@ func _ready() -> void:
 	perspective=UI.button(tools,Rect2(),"First person   ·   V",site.toggle_view,15)
 	perspective.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	perspective.custom_minimum_size=Vector2(162,44)
-	perspective.tooltip_text="Walk with WASD, aim with the mouse and click to pick up or place a piece. Tab returns to the catalog."
+	perspective.tooltip_text=Bindings.hint("Walk with WASD, aim with the mouse and click to pick up or place a piece. Tab returns to the catalog.")
 	UI.primary(perspective)
 	site.view_changed.connect(_view_changed)
 	var clear:=UI.button(tools,Rect2(),"Cancel   ·   Esc",select_catalog.bind("select",""),15)

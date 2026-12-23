@@ -1,4 +1,5 @@
 extends Control
+const Bindings=preload("res://scripts/control_bindings.gd")
 ## Keep one workspace for a whole conversation. Only the current speaker
 ## and the menu choices change between seats. The player's paper stays put.
 signal played(inputs:Array)
@@ -152,7 +153,7 @@ func finish_entry() -> void:
 			_move(course.review,Rect2(494,7,216,42))
 			if course.notepad_hint:
 				_move(course.notepad_hint,Rect2(12,486,326,44))
-				course.notepad_hint.text="N   ·   Notepad"
+				course.notepad_hint.text=Bindings.hint("N   ·   Notepad")
 		else:
 			# Compatibility for single-line tickets from an older save.
 			_move(pad.table_number,Rect2(10,7,191,42))
@@ -160,7 +161,7 @@ func finish_entry() -> void:
 		_move(pad.ticket_label,Rect2(12,450,696,31))
 		_move(pad.send,Rect2(365,484,344,48))
 		if pad.later:_move(pad.later,Rect2(365 if pad.course and not pad.course.final_line else 11,484,344,48))
-		else:UI.text(screen,Rect2(12,486,326,44),"N   ·   Notepad",17,LIGHT,730,CENTER)
+		else:UI.text(screen,Rect2(12,486,326,44),Bindings.hint("N   ·   Notepad"),17,LIGHT,730,CENTER)
 		if pad.check_ids:_move(pad.check_ids,Rect2(11,484,698,48))
 		# The map and seat list must capture input over the menu underneath.
 		if pad.course:pad.course.cover.move_to_front()
@@ -263,7 +264,7 @@ func refresh_controls() -> void:
 	advance.text="Check IDs" if pad.needs_ids else "Finish listening" if pad.order.get("courseLast",true) else "Next guest"
 	if pad.deferred or (not pad.needs_ids and pad.course and pad.course.final_line and pad.course.draft.get("seats")):
 		advance.text="Return to tablet"
-	prompt.text="N   ·   Notepad" if not paper else ("N   ·   Tablet" if tablet else "Esc   ·   Lower notepad")
+	prompt.text=Bindings.hint("N   ·   Notepad") if not paper else (Bindings.hint("N   ·   Tablet") if tablet else "Esc   ·   Lower notepad")
 	prompt.visible=advance.visible or (not pad.deferred and (not looking_down or not pad.course or pad.course.final_line or pad.needs_ids))
 
 func _advance() -> void:

@@ -1,4 +1,5 @@
 extends Node
+const Bindings=preload("res://scripts/control_bindings.gd")
 ## Owner-only rail storage and temporary fitting and shower poses.
 ## Browsing never touches the network. Durable changes use the live visit ID.
 const Rail=preload("res://scripts/home_rail.gd")
@@ -245,14 +246,14 @@ func present(direction:=1) -> void:
 	var hints:=PackedStringArray()
 	if items.size()>1:hints.append("Wheel   Browse")
 	hints.append(use)
-	if not packed:hints.append("R   Pack")
+	if not packed:hints.append(Bindings.hint("R   Pack"))
 	if wardrobe.packed and filled:hints.append("Tab   Rail" if packed else "Tab   Suitcase")
 	hints.append("Esc   Close")
 	prompt="     ·     ".join(hints)
 
 func handle(event:InputEvent) -> void:
-	var key:=KEY_NONE
-	if event is InputEventKey and event.pressed and not event.echo:key=event.keycode
+	var key:int=KEY_NONE
+	if event is InputEventKey and event.pressed and not event.echo:key=Bindings.code(event)
 	elif event is InputEventMouseButton and event.pressed:
 		match event.button_index:
 			MOUSE_BUTTON_LEFT:key=KEY_F

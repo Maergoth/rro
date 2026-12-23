@@ -45,7 +45,7 @@ function people(db:Database,me:string,at:number){
       WHEN f.sender IS NOT NULL THEN 'incoming' ELSE 'online' END AS relation,
       (SELECT MAX(sent) FROM texts WHERE low=f.low AND high=f.high) AS last
     FROM peers p JOIN characters c ON c.id=p.id
-    JOIN households h ON h.character_id=c.id AND h.phone=1 LEFT JOIN online ON online.id=c.id
+    JOIN households h ON h.character_id=c.id AND h.phone>0 LEFT JOIN online ON online.id=c.id
     LEFT JOIN contacts f ON f.low=MIN(c.id,?) AND f.high=MAX(c.id,?)
     WHERE c.account_id<>(SELECT account_id FROM characters WHERE id=?) AND c.retired_period IS NULL
       AND (f.state IS NOT 'blocked' OR f.sender=?) AND length(c.name)>0

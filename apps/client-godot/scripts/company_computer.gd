@@ -1,4 +1,5 @@
 extends Control
+const Bindings=preload("res://scripts/control_bindings.gd")
 ## The office stays mounted above the live shift. Main's menu slot handles
 ## mouse capture, the N shortcut and Escape the same way as the order book.
 const UI = preload("res://scripts/atlas_ui.gd")
@@ -219,7 +220,7 @@ func _draw_screen() -> void:
 	if unlocked and not state.owner and not state.get("npc",false):
 		_button(frame,Rect2(23,693,228,54),"Lock computer",_request.bind("lock"),Color("19516a"),WHITE)
 	else:
-		_button(frame,Rect2(23,693,228,54),"N    Notes",game.open_notes,Color("19516a"),WHITE)
+		_button(frame,Rect2(23,693,228,54),Bindings.hint("N    Notes"),game.open_notes,Color("19516a"),WHITE)
 	UI.text(frame,Rect2(314,32,560,65),page if unlocked else "Company computer",38,INK,850,HORIZONTAL_ALIGNMENT_LEFT,true)
 	_button(frame,Rect2(1216,40,131,47),"Refresh",_request)
 	body=preload("res://scripts/office_sections.gd").new() if page=="Sections" else Control.new()

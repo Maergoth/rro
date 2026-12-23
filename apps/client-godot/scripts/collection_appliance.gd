@@ -31,6 +31,9 @@ const RANGES:={
 
 static func build(art,id:String,w:float,d:float,_reverse:bool) -> void:
 	var line:=id.get_slice("-",0)
+	if line=="mini":
+		_compact(art,id,w,d)
+		return
 	match id.get_slice("-",1):
 		"range":_range(art,line,w,d)
 		"fridge":_fridge(art,line,w,d)
@@ -38,7 +41,65 @@ static func build(art,id:String,w:float,d:float,_reverse:bool) -> void:
 		"washer":_washer(art,line,w,d)
 
 static func mount(art,model:MeshInstance3D,id:String,_w:float,_d:float) -> void:
-	if id.ends_with("-washer"):Laundry.mount(model,art._wash_load())
+	if id=="mini-range":model.set_meta("single_burner",true)
+	if id.ends_with("-washer"):Laundry.mount(model,art._wash_load(),id=="mini-washer")
+
+# Half-metre studio modules. Keep the working heights and hand-sized controls
+# of their larger counterparts. Each fitting has its own enclosure.
+static func _compact(art,id:String,w:float,d:float) -> void:
+	for side in [-1.,1.]:
+		for end in [-1.,1.]:
+			var foot:=Vector3(side*.169,.021,end*.154-.019)
+			art._part("button",foot,Vector3(.031,.021,.031),INK)
+			art._part("disk",foot+Vector3.UP*.016,Vector3(.033,.006,.033),STEEL)
+	match id:
+		"mini-fridge":
+			# An under-counter cooler with a split freezer drawer.
+			art._joint(Vector3(0,.341,-.047),Vector3(w,.606,.354),JADE,.032)
+			art._joint(Vector3(0,.359,.124),Vector3(w-.017,.526,.039),INK,.013)
+			for section in [Vector2(.282,.358),Vector2(.547,.144)]:
+				art._joint(Vector3(0,section.x,.157),Vector3(w-.024,section.y,.066),WHITE,.022)
+				art._part("disk",Vector3(.213,section.x+.022,.135),Vector3(.013,.042,.013),STEEL)
+			_pull(art,Vector3(-.143,.344,.186),.181,BRASS,true)
+			_pull(art,Vector3(0,.548,.186),.159,BRASS)
+			_vents(art,Vector3(0,.071,.131),.322,2,INK)
+			art._box(Vector3(.109,.403,.191),Vector3(.115,.036,.006),JADE)
+			for i in 3:art._part("button",Vector3(.081+i*.026,.403,.196),Vector3(.007,.003,.007),ICE if i else GOLD,FACE)
+		"mini-range":
+			# One central induction ring above a broiler and pan drawer.
+			art._joint(Vector3(0,.428,-.027),Vector3(w-.01,.782,d-.068),JADE,.023)
+			art._joint(Vector3(0,.832,-.006),Vector3(w,.027,d-.021),STEEL,.009)
+			_burner(art,0.,0.,.163,"induction",SILVER)
+			art._joint(Vector3(0,.746,.175),Vector3(w-.012,.119,.033),WHITE)
+			_knobs(art,Vector3(-.107,.748,.193),2,.11,IRON,JADE,.032)
+			_vents(art,Vector3(.114,.746,.193),.134,3,IRON)
+			art._joint(Vector3(0,.475,.171),Vector3(.407,.389,.038),INK)
+			art._joint(Vector3(0,.453,.192),Vector3(.355,.258,.012),IRON)
+			art._box(Vector3(0,.451,.199),Vector3(.326,.224,.006),BLACK)
+			_vents(art,Vector3(0,.418,.202),.29,3,IRON)
+			_pull(art,Vector3(0,.619,.185),.328,BRASS)
+			art._joint(Vector3(0,.162,.175),Vector3(.407,.192,.039),MINT)
+			_pull(art,Vector3(0,.205,.191),.17,STEEL)
+		"mini-sink":
+			# The cutout fits the full tap, drain and visible water ripple.
+			var hole:=Vector2(.346,.328)
+			art._joint(Vector3(0,.379,-.021),Vector3(.421,.682,.391),JADE,.017)
+			art._joint(Vector3(0,.396,.18),Vector3(.387,.593,.039),WHITE)
+			art._box(Vector3(0,.396,.201),Vector3(.32,.496,.006),MINT)
+			_pull(art,Vector3(.118,.566,.203),.143,BRASS,true)
+			Kitchen._layer(art,w,d,hole,.799,.152,WHITE)
+			Kitchen._basin(art,"porcelain",hole,.196)
+		"mini-washer":
+			art._joint(Vector3(0,.387,-.028),Vector3(w-.015,.703,d-.064),WHITE,.029)
+			art._joint(Vector3(0,.738,-.015),Vector3(w,.04,d-.034),JADE,.016)
+			art._joint(Vector3(0,.634,.17),Vector3(.416,.139,.035),JADE)
+			art._joint(Vector3(-.068,.634,.191),Vector3(.236,.068,.016),BLACK)
+			_knobs(art,Vector3(.133,.634,.19),1,0.,STEEL,WHITE,.041)
+			art._part("disk",Vector3(0,.341,.168),Vector3(.176,.023,.176),STEEL,FACE)
+			art._part("disk",Vector3(0,.341,.199),Vector3(.157,.012,.157),INK,FACE)
+			art._part("rim",Vector3(0,.341,.215),Vector3(.145,.086,.145),JADE,FACE)
+			art._joint(Vector3(.168,.34,.201),Vector3(.033,.098,.047),BRASS)
+			_vents(art,Vector3(0,.106,.168),.216,2,IRON)
 
 static func _pull(art,at:Vector3,length:float,color:String,vertical:=false) -> void:
 	var axis:=Vector3.UP if vertical else Vector3.RIGHT

@@ -43,7 +43,7 @@ export function appraisal(db:Database,reg:ContentRegistry,id:string,sku:string){
   const payoffCents=Number(row.balance??0),paymentCents=Math.min(payoffCents,Number(row.payment??0));
   return {sku,paintSeed:Number(row.paint_seed),bay:row.selected?"personal":null,monthlyCents:baseCents+wearCents+paymentCents,
     baseCents,wearCents,repairCents,tradeCents:Math.floor(price*.6)-repairCents-payoffCents,
-    payoffCents,paymentCents,damage,rarity:editions[edition],maxMph:variant.stats.maxMph!,
+    payoffCents,paymentCents,damage,...(damage?{repairAt:Number(row.last_impact)}:{}),rarity:editions[edition],maxMph:variant.stats.maxMph!,
     xpPercent:variant.stats.xpPercent!+boost[edition]!};
 }
 
@@ -84,7 +84,19 @@ function flood(db:Database,id:string,sku:string,length:number,body:Record<string
   return {...towHome(db,id,regionId,sku),replayed:false};
 }
 
-export function garage(db:Database,reg:ContentRegistry,id:string,body:Record<string,unknown>,now:number){
+// The shop's map point is 10 m from the curb. Its drive-in lift is 28.5 m
+// from that curb, between both showroom rows. Match dealer_lot.gd.
+function checkServiceBay(db:Database,id:string,sku:string,region:string,shop:ReturnType<typeof carShop>,now:number,session:string){
+  const driver=streetPlayer(db,id,now);
+  if(!driver||driver.session!==session||driver.regionId!==region||driver.mode!=="car"||driver.vehicle!==sku||
+      driver.preview||!driver.stationary||Math.abs(driver.x-shop.x)>1.5||Math.abs(driver.z-shop.z-18.5)>1.25||
+      Math.abs(Math.sin(driver.yaw))>.35||
+      !db.prepare(`SELECT 1 FROM district_returns WHERE character_id=? AND kind='street' AND region_id=?
+        AND NOT EXISTS(SELECT 1 FROM home_visitors WHERE character_id=? AND expires_at>?)`).get(id,region,id,now))
+    throw new ApiError(409,"Stop your car between the guide lines in this shop’s repair bay.");
+}
+
+export function garage(db:Database,reg:ContentRegistry,id:string,body:Record<string,unknown>,now:number,session=""){
   const action=body.action,sku=String(body.sku);
   if(action==="impact"||action==="flood"){
     // Damage may only be added to the driver's own active car. Cap the
@@ -104,18 +116,23 @@ export function garage(db:Database,reg:ContentRegistry,id:string,body:Record<str
       VALUES(?,?,COALESCE((SELECT price_cents FROM starting_car_offers WHERE character_id=? AND sku=?),?),?,?)
       ON CONFLICT(character_id,sku) DO UPDATE SET damage=min(100,damage+excluded.damage),last_impact=excluded.last_impact
       WHERE excluded.damage=100 OR last_impact<=?`).run(id,sku,id,sku,price,added,now,now-1800);
-    return {...appraisal(db,reg,id,sku),...tow};
+    const result=appraisal(db,reg,id,sku);
+    const driver=streetPlayer(db,id,now);
+    if(driver?.vehicle===sku&&!driver.preview)driver.damage=result.damage;
+    return {...result,...tow};
   }
   const stock=lineup(reg,now,discountPercent(db,id));
   let pickup:{x:number,z:number,yaw:number,kind:string,placeId:string}|undefined;
   if(action!=="view"){
-    if(action!=="buy"&&action!=="select"&&action!=="repair")throw new ApiError(400,"Choose a vehicle action.");
+    if(action!=="buy"&&action!=="select"&&action!=="repair"&&action!=="service")throw new ApiError(400,"Choose a vehicle action.");
     if(!reg.supplies.some(i=>i.bay==="personal"&&i.variants.some(v=>v.key===sku)))throw new ApiError(400,"Unknown car.");
     const owned=!!db.prepare("SELECT 1 FROM personal_vehicles WHERE character_id=? AND sku=?").get(id,sku);
     if(body.pickupRegion!==undefined &&
       db.prepare("SELECT 1 FROM shift_presences WHERE character_id=? AND left_at IS NULL").get(id))
       throw new ApiError(409,"Leave the restaurant before collecting a car.");
     const region=body.pickupRegion;
+    if(action==="service"&&(typeof region!=="string"||typeof body.pickupShop!=="string"))
+      throw new ApiError(400,"Choose a repair bay.");
     if(body.pickupShop!==undefined&&region===undefined)throw new ApiError(400,"Choose a district for this car shop.");
     if(region!==undefined){
       if(typeof region!=="string")throw new ApiError(400,"Choose a district.");
@@ -125,6 +142,7 @@ export function garage(db:Database,reg:ContentRegistry,id:string,body:Record<str
       const shopId=body.pickupShop===undefined?"car-shop":body.pickupShop;
       const shop=dealerSites(db,region,Number(city.capacity)).map(carShop).find(s=>s.id===shopId);
       if(!shop)throw new ApiError(409,"Choose an available car shop in this district.");
+      if(action==="service")checkServiceBay(db,id,sku,region,shop,now,session);
       pickup={x:shop.x+6,z:shop.z-10+2.8,yaw:-Math.PI/2,kind:"street",placeId:""};
     }
     const broughtIn=(key:string)=>{
@@ -134,11 +152,16 @@ export function garage(db:Database,reg:ContentRegistry,id:string,body:Record<str
         throw new ApiError(409,"Bring your current car to this dealership first.");
       return old;
     };
-    if(action==="repair"){
-      const old=broughtIn(sku);
-      if(!old.damage||old.repairCents!==body.repairCents)throw new ApiError(409,"Refresh the repair quote.");
+    if(action==="repair"||action==="service"){
+      // A driver has not parked. Keep their return point, keys and parking
+      // unchanged. Reject replay even after a later collision of equal cost.
+      const old=action==="service"?appraisal(db,reg,id,sku):broughtIn(sku);
+      if(!old.bay||!old.damage||old.repairCents!==body.repairCents||
+          (action==="service"&&body.repairAt!==old.repairAt))throw new ApiError(409,"Refresh the repair quote.");
       chargeVehicle(db,id,old.repairCents);
       db.prepare("UPDATE vehicle_contracts SET damage=0 WHERE character_id=? AND sku=?").run(id,sku);
+      const driver=streetPlayer(db,id,now);
+      if(driver?.vehicle===sku&&!driver.preview)driver.damage=0;
       pickup=undefined;
     }else{
       if(action==="buy"){

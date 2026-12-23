@@ -1,4 +1,5 @@
 extends Control
+const Bindings=preload("res://scripts/control_bindings.gd")
 ## A group invitation is live only in the leader's current home session.
 const UI=preload("res://scripts/atlas_ui.gd")
 const Catalog=preload("res://scripts/home_catalog.gd")
@@ -51,7 +52,7 @@ func received(ok:bool,data:Dictionary,_status:int) -> void:
 		feedback.text=data.get("error",{}).get("message","You’re no longer in this home.")
 		refresh_in=1.5
 		return
-	feedback.text="Face a friend’s stopped car and press E to ask for a ride." if data.joined else "You keep your own money, gear and job."
+	feedback.text=Bindings.hint("Face a friend’s stopped car and press E to ask for a ride.") if data.joined else "You keep your own money, gear and job."
 	if crew==data and not confirming:return
 	crew=data
 	room.group_state=crew

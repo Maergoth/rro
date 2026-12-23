@@ -126,6 +126,8 @@ func run() -> void:
 	press(b,KEY_E)
 	b.update_camera(.55)
 	b.drive(Vector2.LEFT,.01)
+	check(b.exit_motion!=null and not b.veil.visible,"Walk out of a stationary preview")
+	if b.arrival:b.arrival.custom_step(2.)
 	check(not d.seated and d.sheet.inspecting and b.car==bike,"Stepping out returns to the same bay")
 	d.sheet.buttons.test.pressed.emit()
 	for key in [KEY_G,KEY_SPACE,KEY_F]:press(b,key)

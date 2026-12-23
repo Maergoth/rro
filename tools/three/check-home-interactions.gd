@@ -189,11 +189,13 @@ func use_design(b:Builder,item:Dictionary,model:MeshInstance3D,faces:PackedVecto
 			if not bulb or not model.has_meta("light_point") or not model.has_meta("light_tint"):return false
 			check(bulb.position==model.get_meta("light_point") and model.get_aabb().has_point(bulb.position),"Misplaced bulb on "+key)
 			check(bulb.light_color==model.get_meta("light_tint") and bulb.light_energy>0.,"Unlit lamp on "+key)
+			check_shade(model,key,true)
 			check((model.layers&bulb.shadow_caster_mask)==0 and (model.layers&view.lens.cull_mask)!=0,"Shade blocks its bulb or became invisible on "+key)
 			var index:=view.ray_lights.find(bulb)*view.hardware.Effect.LIGHT_FLOATS
 			check(view.lens.environment.ambient_light_energy>ambient and index>=0,"Missing ambient contribution on "+key)
 			check(view.hardware.collect_lights(view) and index>=0 and view.hardware.lamps[index+7]==-1.,"Missing omnidirectional lighting on "+key)
 			press(b,KEY_F)
+			check_shade(model,key,false)
 			return not model.has_node("InUse") and not view.ray_lights.has(bulb) and \
 				is_equal_approx(view.lens.environment.ambient_light_energy,ambient) and view.hardware.collect_lights(view)
 		"sink":
@@ -209,6 +211,8 @@ func use_design(b:Builder,item:Dictionary,model:MeshInstance3D,faces:PackedVecto
 				check(absf(hit_distance(faces,at,Vector3.DOWN)-.051)<.004,"Unsupported place setting on "+key)
 		"range":
 			if not effect or use.plating!=effect or use.eggs or effect.get_meta("meal","")!="omelet":return false
+			if def.get("compact",false):
+				check(is_zero_approx(effect.position.z) and effect.basis.x.is_equal_approx(Vector3.BACK),"Mini skillet should face the cook")
 			# Four supports must meet the bottom of the served skillet.
 			for i in 4:
 				var at:=effect.position+Vector3.RIGHT.rotated(Vector3.UP,PI*.5*i)*.112+Vector3.UP*.05
@@ -299,6 +303,21 @@ func use_design(b:Builder,item:Dictionary,model:MeshInstance3D,faces:PackedVecto
 	return not use.seated and view.lens.global_position.is_equal_approx(eye) and \
 		not model.has_node("InUse") and model.mesh==original and b.action_hint==hint
 
+func check_shade(model:MeshInstance3D,key:String,powered:bool) -> void:
+	var shell:=model.get_node_or_null("Shade") as MeshInstance3D
+	check(shell!=null and shell.cast_shadow==GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,"Missing transmissive shell on "+key)
+	if not shell:return
+	var lit:=shell.get_active_material(0) as ShaderMaterial
+	check(lit.shader==preload("res://scripts/lamp_shade.gdshader") and lit.get_shader_parameter("power")==float(powered),"Shade state on "+key)
+	check(lit.get_shader_parameter("bulb")==model.get_meta("light_point") and lit.get_shader_parameter("tint")==model.get_meta("light_tint"),"Wrong tint or centre on "+key)
+	check(model.get_meta("top")>=shell.get_aabb().end.y and shell.mesh.get_surface_count()==1,"Lamp exceeds interaction target on "+key)
+	check(lit.get_shader_parameter("fabric")==(key in ["floor-lamp","nightstand","orchard-lamp","sakura-lantern","royale-arc"]),"Wrong shade finish on "+key)
+	if lit.get_shader_parameter("fabric"):
+		var paint:=model.mesh.surface_get_material(0) as ShaderMaterial
+		check(lit.get_shader_parameter("woven")==paint.get_shader_parameter("woven") and lit.get_shader_parameter("quality")==paint.get_shader_parameter("quality"),"Missing fabric detail on "+key)
+	if powered:
+		check(shell.mesh.surface_get_material(0).get_shader_parameter("power")==0.,"Power leaked to another copy of "+key)
+
 func collection_check(b:Builder) -> int:
 	# The estate can only hold 80 items. Rotate one owned piece at a time
 	# through the same empty room and undo each move back to storage.
@@ -306,6 +325,9 @@ func collection_check(b:Builder) -> int:
 	var designs:Array=data.furniture.filter(func(def):return not def.get("family","").is_empty())
 	var groups:={}
 	var draft:=b.draft
+	# Walkthrough mode delays the catalog until the editor is first opened.
+	b.prepare_catalog()
+	b.catalog.switch("Furniture")
 	for def in designs:
 		var exclusive:bool=def.rarity in ["purple","orange"]
 		check(def.auctionOnly==(def.rarity=="purple") and def.rewardOnly==(def.rarity=="orange"),"Incorrect source for "+def.id)
@@ -314,13 +336,17 @@ func collection_check(b:Builder) -> int:
 		check(draft.purchase_issue(def.id,false).is_empty()!=exclusive,"Direct purchase rule for "+def.id)
 		var base:Dictionary=draft.catalog.get("rug" if def.carpet else def.category,def)
 		var stat_ok:bool=def.stat in ["luck","charisma","stamina"] if def.carpet else def.stat==base.stat
-		check(stat_ok and def.bonus==base.bonus and def.action==b.interactions.activity(base.id),"Inconsistent category on "+def.id)
+		var ratio:=.5 if def.get("compact",false) else 1.
+		check(stat_ok and is_equal_approx(def.bonus,base.bonus*ratio) and def.action==b.interactions.activity(base.id),"Inconsistent category on "+def.id)
+		if def.get("compact",false):
+			check(def.width==1 and def.height==1 and b.catalog.cards[def.id].tooltip_text.contains("Half the stat bonus"),"Missing compact guidance on "+def.id)
 		if def.collection:groups[def.collection]=groups.get(def.collection,0)+1
 	check(groups=={"harbor":10,"orchard":10,"foundry":10,"sakura":10,"metro":10,
 		"royale":10,"solstice":10,"glacier":10},"Incomplete collections. Refresh the housing fixtures.")
 	var grades:={}
 	for def in data.furniture:
-		if def.category=="range":grades[def.rarity]=grades.get(def.rarity,0)+1
+		if def.category=="range" and not def.get("compact",false):grades[def.rarity]=grades.get(def.rarity,0)+1
+	check(designs.filter(func(def):return def.get("compact",false)).size()==4,"Missing compact appliances. Refresh housing fixtures.")
 	check(grades=={"green":5,"blue":5,"purple":3,"orange":1},"Stove tiers are incomplete")
 	var base_boxes:=0
 	var geometry:={}
@@ -414,6 +440,14 @@ func run() -> void:
 		check(not label.is_empty(),"Missing hint "+key)
 		var eye:=b.view.lens.position
 		use.use()
+		if key in ["floor-lamp","nightstand"]:
+			var lamp:=b.view.furnishings.get_node(item.id) as MeshInstance3D
+			check_shade(lamp,key,true)
+			use.aim(item.merged({"kind":"furniture"}),b.pointer)
+			use.use()
+			check_shade(lamp,key,false)
+			use.aim(item.merged({"kind":"furniture"}),b.pointer)
+			use.use()
 		if key in ["bed","sofa","armchair","chair"]:
 			var expected:=.92 if key=="bed" else (.41 if key=="chair" else .456)+LocalWalk.ScaleGuide.SEATED_RISE
 			check(use.seated==item.id and is_equal_approx(b.view.lens.position.y,expected),"Sit on "+key)
@@ -456,7 +490,7 @@ func run() -> void:
 	b.capture()
 	if DisplayServer.get_name()=="headless":
 		var designs:=collection_check(b)
-		check(designs>=199,"Refresh the housing fixtures to include all new furniture models")
+		check(designs>=203,"Refresh the housing fixtures to include all new furniture models")
 		if not errors:print("Passed all %d collection and standalone furniture checks."%designs)
 	use.aim({"id":"parent-0","kind":"parent","name":"Mom"},b.pointer)
 	use.use()

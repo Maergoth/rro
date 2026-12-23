@@ -93,6 +93,8 @@ func run() -> void:
 			d.sheet.buttons.seat.pressed.emit()
 			check(d.seated and not home_picker,"Preview does not open the map")
 			press(b,KEY_ESCAPE)
+			check(b.exit_motion!=null and not b.veil.visible,"Walk out of the display car")
+			if b.arrival:b.arrival.custom_step(2.)
 			d.sheet.buttons.buy.pressed.emit()
 			check(not d.sheet.loan and d.sheet.buttons.confirm.disabled==(cash<40_000),"Cash is default")
 			check(not d.sheet.buttons.has("trade"),"A first car has no trade")

@@ -1,4 +1,5 @@
 extends Control
+const Bindings=preload("res://scripts/control_bindings.gd")
 ## Table actions float over the scene. The floor keeps the full viewport,
 ## including when the book is raised or the roster is open.
 const UI=preload("res://scripts/atlas_ui.gd")
@@ -52,7 +53,8 @@ func setup(host,title:String,at_table:bool) -> void:
 	if dining:
 		book=menu_item("Menu",menu_book,"M")
 		seat=menu_item("Stand up",change_seat,"F")
-	if host.bootstrap.character.get("phone",false):menu_item("Phone",phone,"P")
+	if host.bootstrap.character.get("phone",false):
+		menu_item("Tablet" if host.bootstrap.character.get("phoneModel")=="harbor" else "Phone",phone,"P")
 	if not dining:
 		var person:Dictionary=host.bootstrap.character
 		wallet=UI.text(stack,Rect2(),"%s  ·  LV %d  ·  $%.2f"%[person.name,person.level,person.cashCents/100.],16,PAPER,650)
@@ -234,7 +236,7 @@ func _input(event:InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo or not is_visible_in_tree():return
 	if event.get_modifiers_mask() or (game.floor_dialog_open() and not card.visible):return
 	if get_viewport().gui_get_focus_owner() is LineEdit or get_viewport().gui_get_focus_owner() is TextEdit:return
-	match event.keycode:
+	match Bindings.code(event):
 		KEY_TAB:toggle()
 		KEY_I:open_sheet("field_inventory")
 		KEY_C:open_sheet("duty_character")

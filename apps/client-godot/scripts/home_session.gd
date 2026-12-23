@@ -1,4 +1,5 @@
 extends Node
+const Bindings=preload("res://scripts/control_bindings.gd")
 ## Only an occupied room has a session. Pose updates contain a version so
 ## the server only returns the scene when another occupant commits an edit.
 const PATH:="/v1/housing/visits"
@@ -46,7 +47,7 @@ func receive(snapshot:Dictionary) -> void:
 			open=person.displayName
 			break
 	if open and open!=invitation and not builder.group_state.get("joined",false):
-		builder.say(open+" opened a crew   ·   G   Group up")
+		builder.say(open+Bindings.hint(" opened a crew   ·   G   Group up"))
 	invitation=open
 	builder.permissions(snapshot.canMove,snapshot.access)
 	if snapshot.has("data") and snapshot.version>builder.draft.state.version:

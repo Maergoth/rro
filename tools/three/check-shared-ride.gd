@@ -3,7 +3,7 @@ extends "check-car-cabin.gd"
 const Trip=preload("res://scripts/travel.gd")
 class TestGame extends Node:
 	var api:=preload("res://scripts/api_client.gd").new()
-	var bootstrap={"character":{"homeRegionId":"us-mid-atlantic"}}
+	var bootstrap={"character":{"homeRegionId":"us-mid-atlantic","phone":true}}
 	var activity_window
 	var trip:=Trip.new()
 	var directory_view
@@ -40,6 +40,14 @@ func client(driver:bool) -> TestGame:
 	if b.blend:b.blend.kill()
 	b.veil.hide()
 	b.build_more(100)
+	if driver:
+		b.has_phone=false
+		trip.choose_destination()
+		check(b.driving and b.free_roam and not b.choosing and not trip.choice,"drivers without a device keep control")
+		press(b,KEY_V)
+		check(b.shopping_homes and not b.choosing,"for-sale signs work without GPS")
+		press(b,KEY_V)
+		b.has_phone=true
 	trip.choose_destination()
 	return game
 
@@ -98,13 +106,18 @@ func choices(trip) -> void:
 func departure(trip) -> void:
 	var street:Street=trip.street
 	street.disembark()
+	if street.exit_motion:street.arrival.custom_step(2.)
 	var slot:=Street.garage_slot(home)
 	street.parking=slot
 	street.park_model(slot)
 	street.take_seat()
 	check(street.in_garage and street.choosing,"Driver starts in garage")
 	push(trip,"back")
-	check(not street.choosing and street.driving and not street.in_garage and street.arrival!=null,"Closing starts garage exit")
+	check(not street.choosing and street.driving and street.in_garage and not street.arrival,"Closing a map keeps the car parked")
+	street.drive(Vector2.ZERO,.016)
+	check(street.in_garage and street.position_2d==Street.point(slot),"Idle in the saved bay")
+	street.drive(Vector2.UP,.016)
+	check(not street.in_garage and street.arrival!=null,"Accelerating starts garage exit")
 	await until(func():return not street.arrival,"pull out")
 	check(not street.destination and street.free_roam and street.parking==slot and street.position_2d!=Street.point(slot),"Free drive leaves parking intact")
 	street.set_destination(cafe)
@@ -140,6 +153,8 @@ func direct_ride(host:TestGame,visitor:TestGame) -> void:
 	var driver_id:String=b.players.others.keys()[0]
 	var paint_seed:=int(car.exterior_model.get_meta("paint_seed",0))
 	check(paint_seed>0 and b.players.others[driver_id].model.get_meta("paint_seed",0)==paint_seed,"pedestrian sees the driver's paint")
+	check(b.players.others[driver_id].model.get_meta("damage",0)==11,"pedestrian sees damaged body")
+	check(b.players.others[driver_id].model.get_meta("plate_id","")==driver_id.trim_prefix("character_").replace("-","").left(12).to_upper(),"pedestrian sees the driver's public plate ID")
 	# The previous shared trip ended six metres away. Wait for the visible
 	# model to settle at this curb before aiming at the driver's actual car.
 	if not await until(func():return b.players.others.has(driver_id) and b.players.others[driver_id].point.distance_to(car.position_2d)<.08,"parked car settles"):return
@@ -158,6 +173,7 @@ func direct_ride(host:TestGame,visitor:TestGame) -> void:
 	a.ride.answer(true)
 	if not await until(func():return b.ride.rider and a.ride.peer,"accept"):return
 	check(foot.exterior_model.get_meta("paint_seed",0)==paint_seed,"passenger keeps the same body color")
+	check(foot.exterior_model.get_meta("damage",0)==11,"passenger boards damaged vehicle")
 	check(b.ride.driver_id==driver_id and b.players.others.is_empty(),"no duplicate driver mesh")
 	foot.has_phone=true
 	visitor.bootstrap.character.phone=true
@@ -281,6 +297,10 @@ func run() -> void:
 		quit(1)
 		return
 	check(a.ride.peer=="Jules" and b.ride.peer=="Rory","both names")
+	driver.garage_request.emit({"action":"impact","sku":driver.vehicle_id,"mph":40})
+	if not await until(func():return driver.exterior_model.get_meta("damage",0)==11,"impact dents driver car"):quit(1);return
+	await report(b)
+	if not await until(func():return rider.exterior_model.get_meta("damage",0)==11,"same dent visible to passenger"):quit(1);return
 	check(rider.car!=driver.car and rider.vehicle_sku==driver.vehicle_sku,"matching local vehicle models")
 	check(rider.cockpit.passenger!=null and driver.cockpit.passenger!=null,"second body")
 	check(rider.cockpit.from_right and not driver.cockpit.from_right,"right-hand view")
@@ -366,6 +386,9 @@ func run() -> void:
 	b.ride.follow(.02)
 	Input.action_release("move_up")
 	check(not rider.driving and not b.ride.rider and rider.parking==parked and rider.bicycle,"walk out with personal parking intact")
+	check(rider.exit_motion!=null and not rider.veil.visible,"passenger steps through open door")
+	if rider.exit_motion:rider.arrival.custom_step(2.)
+	check(not rider.arrival and rider.parking==parked,"standing back at own controls")
 	await until(func():return not a.ride.peer,"seat released")
 	check(driver.cockpit.passenger==null,"passenger body released")
 	await direct_ride(host,visitor)

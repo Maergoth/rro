@@ -1,5 +1,5 @@
 import {transaction} from "./database.js";
-import {areaAt,businessLots,location,parcelAt,seed} from "./district-lots.js";
+import {areaAt,businessLots,location,parcelAt,residentialFeatures,seed} from "./district-lots.js";
 import {homeSnapshot} from "./home-snapshot.js";
 import {readHomePlan} from "./home-layout.js";
 import {ApiError,type Database} from "./types.js";
@@ -31,7 +31,7 @@ function option(value:unknown,allowed:string[]){
 // The original front garden keeps its coordinates. Rows run back through
 // the house into its rear yard, then into any adjoining land. The first
 // extra column is always 14, even when the garage is moved to the outside.
-function homeYard(lot:number,shape:unknown,width:number,height:number){
+function homeYard(lot:number,shape:unknown,width:number,height:number,hasGarage:boolean){
   const parcel=parcelAt(lot,shape??"single");
   const entry=Math.floor(width/2)*.5+.25;
   // Match HomeFacade's metre footprint and half-cell porch setback. The
@@ -43,7 +43,7 @@ function homeYard(lot:number,shape:unknown,width:number,height:number){
   const envelope=(gap:number)=>({
     left:Math.floor(5.15-span-gap),right:Math.ceil(5.15+span+gap),back:Math.floor(-.5-depth-gap)
   });
-  return {parcel,house:envelope(0),access:envelope(.85)};
+  return {parcel,house:envelope(0),access:envelope(.85),...(!hasGarage?{uncovered:true}:{})};
 }
 type Yard=ReturnType<typeof homeYard>;
 type PriorGarden={cells:{x:number;y:number}[];objects:{x:number;y:number}[]};
@@ -64,8 +64,8 @@ function grid(value:unknown,limit:number,yard?:Yard,props=false,prior?:PriorGard
       if(x<14&&y>=-9&&!retained.has(x+28*y)){
         const box=props?yard.access:yard.house;
         check(y>=-1||y<box.back||x<box.left||x>=box.right,"Keep the house and its exits clear.");
-        check(y>=-1||y<(props?-8:-7)||x<(props?9:10)||(!props&&x===13),"Keep the garage clear.");
-        if(props)check(y!==-1&&(y<0||x!==5&&x!==6&&(x<9||x===13)),"Keep the entrance and driveway clear.");
+        check(yard.uncovered||y>=-1||y<(props?-8:-7)||x<(props?9:10)||(!props&&x===13),"Keep the garage clear.");
+        if(props)check(y!==-1&&(y<0||x!==5&&x!==6&&(yard.uncovered||x<9||x===13)),"Keep the entrance and driveway clear.");
       }
     }else{
       check(x<12&&y>=0,"Keep the design inside the yard.");
@@ -120,12 +120,14 @@ export function exterior(db:Database,id:string,kind:unknown,site:unknown,edit?:R
         ...(home?modelFacade(place.type):{}),cells:[],objects:[]};
     const rental=place.tenure==="rent";
     const snapshot=home?homeSnapshot(readHomePlan(String(place.layout_json),place.tenure),true):undefined;
-    const yard=snapshot?homeYard(Number(place.lot),place.shape,snapshot.width,snapshot.height):undefined;
+    const features=home?residentialFeatures(place.type,place.area,String(place.region_id),Number(place.lot)):undefined;
+    const yard=snapshot?homeYard(Number(place.lot),place.shape,snapshot.width,snapshot.height,features?.hasGarage??true):undefined;
     if(edit){
       if(edit.version!==version)throw new ApiError(409,"The exterior changed. Reopen to see the new design.");
       const next=validate(edit.exterior,yard,design.garageSide,design.grounds,home?design:undefined);
       if(rental&&(next.garageSide!==design.garageSide||next.roof.styleId!==design.roof.styleId||next.roof.colorId!==design.roof.colorId||next.wallColorId!==design.wallColorId))
         throw new ApiError(403,"Renters can customize the yard only.");
+      check(!features||features.hasGarage||next.garageSide===design.garageSide,"This property has no garage to move.");
       design=next;
       version++;
       db.prepare(`INSERT INTO property_exteriors(home_id,restaurant_id,version,design) VALUES(?,?,?,?)
@@ -140,7 +142,7 @@ export function exterior(db:Database,id:string,kind:unknown,site:unknown,edit?:R
     const address=home?location(Number(place.lot)):undefined;
     const flipPlan=address?(address.x%40<20?1:-1)!==address.facing:undefined;
     return {version,name:home?"My home":place.name,style:seed(String(place.type))%10,area,
-      ...(home?{yard,regionId:place.region_id,...address}:{}),...(place.shape?{parcelShape:place.shape}:{}),
+      ...(home?{yard,regionId:place.region_id,...address,...features}:{}),...(place.shape?{parcelShape:place.shape}:{}),
       stories:snapshot?.levels.length??1,snapshot,flipPlan,rental,exterior:design};
   });
 }

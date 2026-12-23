@@ -1,4 +1,5 @@
 extends Control
+const Bindings=preload("res://scripts/control_bindings.gd")
 ## Printed leaves are live textures on the guest's first-person menu.
 ## Forward clicks in leaf coordinates so scaling and the fold stay aligned.
 const PAGE_SIZE:=Vector2i(544,752)
@@ -166,7 +167,7 @@ func mount_book(floor_view) -> void:
 	for side in [-1.,1.]:_leaf(side,skin,cloth)
 	if fallback:return
 	var ui=preload("res://scripts/atlas_ui.gd")
-	tab=ui.text(sheets[0].get_parent(),Rect2(0,0,PAGE_SIZE.x,65),"Menu    [M]",25,ui.PAPER,700,HORIZONTAL_ALIGNMENT_CENTER,true)
+	tab=ui.text(sheets[0].get_parent(),Rect2(0,0,PAGE_SIZE.x,65),Bindings.hint("Menu    [M]"),25,ui.PAPER,700,HORIZONTAL_ALIGNMENT_CENTER,true)
 	tab.add_theme_stylebox_override("normal",ui.box(COVER,ui.GOLD,0,2))
 	tab.hide()
 	var leaf:=QuadMesh.new()

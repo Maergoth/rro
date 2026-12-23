@@ -112,7 +112,7 @@ func stair_issue(at:Vector2i) -> String:
 	return stair_warning
 
 func check_stairs(area:Rect2i) -> String:
-	var cutout:=Rect2i(area.position,steps.size)
+	var cutout:=Rect2i(area.position,area.size-Vector2i.DOWN)
 	for index in floors.size():
 		var prefix:="Floor %d   ·   "%(index+1)
 		for obj in floors[index].objects:
@@ -129,6 +129,31 @@ func check_stairs(area:Rect2i) -> String:
 	var problem:=all_access_issue()
 	set_stairwell(prior)
 	return problem
+
+func can_add_level() -> bool:
+	return floors.size()==1 and state.home.tenure=="own" and plan.get("buildSite",false)
+
+func add_level() -> String:
+	if not can_add_level():return "This plan cannot add another floor."
+	# Search out from the front so the default flight can be installed
+	# after a partial build. The usual Move stairs tool can then position it.
+	var area:=Rect2i(entry+Vector2i(1,-4),Vector2i(2,3))
+	var candidates:Array[Vector2i]=[]
+	for y in limit.size.y-2:
+		for x in limit.size.x-1:candidates.append(Vector2i(x,y))
+	candidates.sort_custom(func(a,b):return a.distance_squared_to(area.position)<b.distance_squared_to(area.position))
+	for point in candidates:
+		area.position=point
+		if area.has_point(entry) or check_stairs(area):continue
+		var cells:=[]
+		for cell in plan.cells:
+			cells.append({"x":cell.x,"y":cell.y,"surfaceId":"pattern-cement","roomTag":"home","walkable":true,"unfinished":true})
+		remember()
+		floors=[plan.merged({"stairs":{"x":point.x,"y":point.y,"width":2,"height":3}}),
+			{"width":limit.size.x,"height":limit.size.y,"cells":cells,"objects":[],"walls":[],"switches":[],"buildSite":true}]
+		account()
+		return ""
+	return "Clear a two by three tile space for the stairs and landing."
 
 func move_stairs(at:Vector2i) -> bool:
 	if at==stairwell.position or stair_issue(at):return false
@@ -193,6 +218,7 @@ static func index_walls(rows:Array) -> Dictionary:
 	return result
 
 func tile_price(index:int,tile:Dictionary) -> int:
+	if index>=old_floors.size():return 0 if tile.get("unfinished",false) else int(rates.floors[tile.surfaceId])
 	var old:Dictionary=old_floors[index].cells[int(tile.y)*limit.size.x+int(tile.x)]
 	if old.surfaceId==tile.surfaceId and old.get("unfinished")==tile.get("unfinished"):return 0
 	return int(rates.floors[tile.surfaceId])+(int(rates.framingCents) if old.get("unfinished",false) else 0)
@@ -200,7 +226,7 @@ func tile_price(index:int,tile:Dictionary) -> int:
 func wall_price(index:int,rows:Array) -> int:
 	var total:=0
 	for w in rows:
-		var old:Dictionary=old_walls[index].get(wall_key(w),{})
+		var old:Dictionary=old_walls[index].get(wall_key(w),{}) if index<old_walls.size() else {}
 		if old and old.wallStyleId==w.wallStyleId and old.openingType==w.openingType:continue
 		total+=int(rates.walls[w.wallStyleId])+int(rates.openings[w.openingType])
 	return total
@@ -251,7 +277,7 @@ func merge_saved(latest:Dictionary) -> bool:
 		return true
 	var prior:=old_floors
 	var remote:=split(latest.home.layout)
-	if remote.size()!=prior.size():return false
+	if remote.size()!=prior.size() or floors.size()!=prior.size():return false
 	if remote[0].get("stairs")!=prior[0].get("stairs"):return false
 	if sales and latest.inventory!=state.inventory:return false
 	var pending_sales:=sales
@@ -410,6 +436,7 @@ func placement_issue(obj:Dictionary,eye:=Vector2.INF) -> String:
 	return last_issue
 
 func _check_piece(obj:Dictionary,bounds:Rect2) -> String:
+	if plan.get("buildSite",false) and not level and bounds.intersects(Rect2(Vector2(entry),Vector2.ONE)):return "Keep the entrance clear."
 	var moving:=false
 	for other in plan.objects:
 		if other.id==obj.id:moving=true
@@ -560,9 +587,10 @@ func wall_stroke(start:Vector2,end:Vector2,kind:String,finish:String) -> Diction
 	if state.home.tenure!="own":result.issue="Rental walls are fixed."
 	elif high<low or line<0 or line>(limit.size.y if across else limit.size.x):result.issue="Choose a grid edge."
 	elif outer and kind=="door" and level:result.issue="Exterior doors must be on the ground floor."
-	elif outer and kind not in ["solid","window","door"]:result.issue="Replace the opening with a wall to close it."
+	elif outer and not plan.get("buildSite",false) and kind not in ["solid","window","door"]:result.issue="Replace the opening with a wall to close it."
 	elif not outer and kind=="window":result.issue="Choose an exterior wall for a window."
-	elif not level and across and line==limit.size.y and low<=entry.x and high>=entry.x:result.issue="Keep the front door clear."
+	elif not level and across and line==limit.size.y and low<=entry.x and high>=entry.x:
+		if not plan.get("buildSite",false) or kind=="window":result.issue="Keep the front door clear."
 	if result.issue:return result
 	result.exterior_door=outer and kind=="door"
 	if kind=="erase":result.removed=[]
@@ -576,6 +604,9 @@ func wall_stroke(start:Vector2,end:Vector2,kind:String,finish:String) -> Diction
 	for pos in range(low,high+1):
 		var wall:={"x":pos if across else tile,"y":tile if across else pos,
 			"edge":edge,"openingType":kind,"wallStyleId":finish}
+		if not level and across and line==limit.size.y and pos==entry.x:
+			wall.openingType="door"
+			result.exterior_door=true
 		if stairwell.has_area():
 			var a:=Vector2i(wall.x,wall.y)
 			var b:Vector2i=a+SIDES[EDGES.find(edge)]

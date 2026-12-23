@@ -9,8 +9,10 @@ export function paintSeed(key:string){
   return 1+seed("paint/"+key)%65535;
 }
 
-export function ownedPaint(db:Database,id:string,sku:string){
-  return Number(db.prepare("SELECT paint_seed FROM personal_vehicles WHERE character_id=? AND sku=?").get(id,sku)?.paint_seed??0);
+export function vehicleAppearance(db:Database,id:string,sku:string){
+  const car=db.prepare(`SELECT paint_seed,damage FROM personal_vehicles LEFT JOIN vehicle_contracts USING(character_id,sku)
+    WHERE character_id=? AND sku=?`).get(id,sku);
+  return {paintSeed:Number(car?.paint_seed??0),damage:Number(car?.damage??0)};
 }
 
 export function chargeVehicle(db:Database,id:string,cents:number){

@@ -1,4 +1,5 @@
 extends Control
+const Bindings=preload("res://scripts/control_bindings.gd")
 ## The room is the work surface. Only a selected place shows its own orders.
 const Walking=preload("res://scripts/local_walk.gd")
 const UI=preload("res://scripts/atlas_ui.gd")
@@ -997,7 +998,7 @@ func _focus_action(restore:String) -> void:
 
 func _menu_key(event:InputEventKey,buttons:Array) -> bool:
 	if not event.pressed:return false
-	var confirm:=event.keycode==KEY_E
+	var confirm:=Bindings.code(event)==KEY_E
 	if not confirm and event.keycode not in [KEY_UP,KEY_DOWN,KEY_LEFT,KEY_RIGHT]:return false
 	get_viewport().set_input_as_handled()
 	if confirm and event.echo:return true
@@ -1894,7 +1895,7 @@ func _timer_input(event:InputEvent) -> bool:
 	if timers.active:
 		if event is InputEventMouseMotion:timers.drag(event.relative.y)
 		elif event.is_action_pressed("ui_cancel"):timers.release(false)
-		elif (event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT and not timers.trigger) or (event is InputEventKey and event.keycode==timers.trigger):
+		elif (event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT and not timers.trigger) or (event is InputEventKey and Bindings.code(event)==timers.trigger):
 			if not event.pressed:timers.release(_at_timer(timers.active))
 		else:return false
 		return true
@@ -1927,13 +1928,13 @@ func _input(event:InputEvent) -> void:
 		if _dialog_open():return
 		if event is InputEventKey and event.pressed and not event.echo:
 			if event.keycode==KEY_ESCAPE:_return_menu()
-			else:menu_copy.book_key(event.keycode)
+			else:menu_copy.book_key(Bindings.code(event))
 		elif event is InputEventMouse:
 			menu_copy.book_input(menu_copy.make_input_local(event))
 			if is_instance_valid(menu_copy):room.mouse_default_cursor_shape=CURSOR_POINTING_HAND if menu_copy.points_at_control() else CURSOR_ARROW
 		get_viewport().set_input_as_handled()
 		return
-	if event is InputEventKey and event.keycode==KEY_F and not event.pressed and exit_progress>=0.:
+	if event is InputEventKey and Bindings.code(event)==KEY_F and not event.pressed and exit_progress>=0.:
 		exit_progress=-1.
 		queue_redraw()
 		get_viewport().set_input_as_handled()
@@ -1966,7 +1967,7 @@ func _input(event:InputEvent) -> void:
 		if event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT and not note.get_global_rect().has_point(event.position):
 			note.dismiss()
 			get_viewport().set_input_as_handled()
-		elif event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_F:
+		elif event is InputEventKey and event.pressed and not event.echo and Bindings.code(event)==KEY_F:
 			if note.action.visible:note.respond()
 			else:
 				note.dismiss()
@@ -1992,7 +1993,7 @@ func _input(event:InputEvent) -> void:
 			_close_picker()
 			get_viewport().set_input_as_handled()
 		return
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_I:
+	if event is InputEventKey and event.pressed and not event.echo and Bindings.code(event)==KEY_I:
 		_sheet("field_inventory")
 		get_viewport().set_input_as_handled()
 		return
@@ -2002,8 +2003,8 @@ func _input(event:InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if _menu_open() or not looking:return
-	if staff_table and event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_E,KEY_T]:
-		if event.keycode==KEY_E:_staff_seat()
+	if staff_table and event is InputEventKey and event.pressed and not event.echo and Bindings.code(event) in [KEY_E,KEY_T]:
+		if Bindings.code(event)==KEY_E:_staff_seat()
 		else:game.open_staff(true)
 		get_viewport().set_input_as_handled()
 		return
@@ -2016,12 +2017,12 @@ func _input(event:InputEvent) -> void:
 		var id:String=room.player_at(size*.5)
 		if id:room.player_selected.emit(id,get_global_transform()*(size*.5))
 	elif event is InputEventKey and event.pressed and not event.echo:
-		match event.keycode:
+		match Bindings.code(event):
 			KEY_C:_sheet("duty_character")
 			KEY_E,KEY_F:
-				if event.keycode==KEY_F and not focus and not data.get("vitals",{}).get("exhausted") and _facing_street():
+				if Bindings.code(event)==KEY_F and not focus and not data.get("vitals",{}).get("exhausted") and _facing_street():
 					exit_progress=0.
-				else:_interact(event.keycode==KEY_E,event.keycode)
+				else:_interact(Bindings.code(event)==KEY_E,Bindings.code(event))
 			_:return
 	else:return
 	get_viewport().set_input_as_handled()
@@ -2090,7 +2091,7 @@ func _process(delta:float) -> void:
 	var hovered:Dictionary={}
 	var vitals:Dictionary=data.get("vitals",{})
 	if not blocked and staff_table:
-		info.text="Seated   ·   T  Training   ·   E  Stand up"
+		info.text=Bindings.hint("Seated   ·   T  Training   ·   E  Stand up")
 		info.show()
 		face_name.hide()
 	elif not blocked and vitals.get("exhausted"):
@@ -2111,7 +2112,7 @@ func _process(delta:float) -> void:
 		hovered=_hover()
 		if hovered and not hovered.get("preview") and _in_reach(hovered) and (_drawer_target(hovered) or not _grill_in_use(hovered)):focus=hovered
 		if focus.get("sit"):
-			info.text="E   Sit down   ·   Rest or train"
+			info.text=Bindings.hint("E   Sit down   ·   Rest or train")
 			info.show()
 		var lens:Camera3D=room.iso.lens
 		for key in room.iso.events.targets:
@@ -2129,10 +2130,10 @@ func _process(delta:float) -> void:
 		var manager:=_stock_manager()
 		if manager and not focus.has("pickup"):focus={"key":"manager-stock","slot":manager,"title":"Ask manager to check stock","jobs":[]}
 		if focus:
-			info.text="E   "+str(focus.title)
+			info.text=Bindings.hint("E   ")+str(focus.title)
 			if focus.get("key")=="egg-timer":info.text=str(focus.title)
 			if focus.get("key")=="light-switch":info.text="Drag   ·   Lights"
-			if _drawer_target(focus):info.text="E   Stock %s ×%d"%[data.stockCarry.label,data.stockCarry.count]
+			if _drawer_target(focus):info.text=Bindings.hint("E   Stock %s ×%d")%[data.stockCarry.label,data.stockCarry.count]
 			# The preference applies only to ordinary focus hints. An ongoing
 			# action, clock-out, recovery or hygiene cue always keeps its text.
 			info.visible=profile.prompt.filter==0 or focus.get("key")=="egg-timer" or _drawer_target(focus)
@@ -2141,7 +2142,7 @@ func _process(delta:float) -> void:
 			info.show()
 	var at_exit:=not blocked and not info.visible and not focus and _facing_street()
 	if at_exit:
-		info.text="Hold F   ·   Clock out and step outside"
+		info.text=Bindings.hint("Hold F   ·   Clock out and step outside")
 		info.show()
 	if exit_progress>=0.:
 		queue_redraw()
@@ -2163,7 +2164,7 @@ func _process(delta:float) -> void:
 			info.text=hand_wash.stage(left)+"   ·   %ds   ·   Stay at the sink"%ceili(left*.001)
 			info.show()
 		elif hygiene.dirty and focus.get("key","") in ["dish-machine","three-comp-sink","restroom"]:
-			info.text="E   "+str(focus.title)+"   ·   Wash hands"
+			info.text=Bindings.hint("E   ")+str(focus.title)+"   ·   Wash hands"
 			info.show()
 	Hitches.record(&"reticle",stamp)
 	flash=maxf(0.,flash-delta)

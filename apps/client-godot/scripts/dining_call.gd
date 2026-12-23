@@ -1,4 +1,5 @@
 extends Control
+const Bindings=preload("res://scripts/control_bindings.gd")
 ## Point, click or press 1–3 to signal. A reply comes only from a present server.
 const UI=preload("res://scripts/atlas_ui.gd")
 const LABELS:=["Wave","Excuse me","Need help"]
@@ -13,7 +14,7 @@ signal requested(level:int)
 func _ready() -> void:
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	mouse_filter=MOUSE_FILTER_IGNORE
-	trigger=UI.button(self,Rect2(0,0,200,37),"Call server    [R]",toggle,15)
+	trigger=UI.button(self,Rect2(0,0,200,37),Bindings.hint("Call server    [R]"),toggle,15)
 	trigger.focus_mode=FOCUS_NONE
 	trigger.set_anchors_preset(PRESET_BOTTOM_LEFT)
 	trigger.offset_left=18
@@ -35,7 +36,7 @@ func sync(allowed:bool,call:Dictionary) -> void:
 		return
 	if state==call:return
 	state=call
-	var title:="Call server    [R]"
+	var title:=Bindings.hint("Call server    [R]")
 	if state:
 		title="Here to help" if state.has("answered") else LABELS[int(state.level)-1]+"   ·   Calling"
 	trigger.text=title
@@ -53,7 +54,7 @@ func toggle() -> void:
 
 func _input(event:InputEvent) -> void:
 	if not visible or not wheel.visible or not event is InputEventKey or not event.pressed or event.echo:return
-	if event.keycode in [KEY_ESCAPE,KEY_R]:wheel.hide()
+	if Bindings.code(event) in [KEY_ESCAPE,KEY_R]:wheel.hide()
 	elif event.keycode in [KEY_1,KEY_2,KEY_3]:send(event.keycode-KEY_1+1)
 	elif event.keycode in [KEY_LEFT,KEY_RIGHT]:
 		selected=wrapi(selected+(1 if event.keycode==KEY_RIGHT else -1),1,4)

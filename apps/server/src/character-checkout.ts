@@ -79,7 +79,8 @@ export function checkout(db:Database,reg:ContentRegistry,source:AuthenticatedAcc
       throw new ApiError(400,"Choose your ride, home and gear after character creation.");
     if(starter && (!body.training || !body.creator))
       throw new ApiError(409,"Finish your appearance and training first.");
-    if(body.training)train(db,reg,id,fields(body.training),seed);
+    if(body.device!==undefined&&!entering)throw new ApiError(400,"Use the newspaper or home computer to buy a device.");
+    if(body.training)train(db,reg,id,fields(body.training),seed,body.device!==undefined?fields(body.device):undefined);
     if(body.car)buyStartingCar(db,reg,id,fields(body.car));
     if(entering){
       paySetupFee(db,id);

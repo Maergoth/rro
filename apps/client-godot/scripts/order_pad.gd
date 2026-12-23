@@ -1,4 +1,5 @@
 extends Control
+const Bindings=preload("res://scripts/control_bindings.gd")
 ## The guest's speech and the published restaurant menu are independent.
 ## Only the server evaluates a ticket or authorizes a repeat.
 signal played(inputs: Array)
@@ -139,7 +140,7 @@ func setup(data: Dictionary,style: Dictionary) -> void:
 			played.emit(picks))
 		return
 	instruction="Enter their "+PARTS[order.part]+"."
-	if notes_only:instruction="Press N to type notes. Send the order from the POS."
+	if notes_only:instruction=Bindings.hint("Press N to type notes. Send the order from the POS.")
 	elif deferred:instruction="Enter the "+PARTS[order.part]+" from your notes."
 	if tableside:
 		tableside.build_entry(self)
@@ -525,7 +526,7 @@ func show_menu() -> void:
 	table_number.text_submitted.connect(func(_text:String):table_number.release_focus())
 	if can_defer:
 		later=button(Rect2(269,y+14,312,58) if full else Rect2(508,391,212,58),"Finish listening",_defer,18)
-		later.tooltip_text="Press N to type in your notepad. Enter the order at the POS."
+		later.tooltip_text=Bindings.hint("Press N to type in your notepad. Enter the order at the POS.")
 	send=button(Rect2(612 if can_defer else 269,y+14,324 if can_defer else 667,58) if full else Rect2(730,391,222,58),"Send order",submit,19)
 	UI.skin(send,LIME,Color.TRANSPARENT,Color("caf487"),24)
 	send.add_theme_stylebox_override("disabled",UI.box(PALE,Color.TRANSPARENT,24))
@@ -533,7 +534,7 @@ func show_menu() -> void:
 		table_number.hide()
 		send.hide()
 		later.text="Finish listening" if order.get("courseLast",false) else "Next guest"
-		later.tooltip_text="Press N to type in your notepad."
+		later.tooltip_text=Bindings.hint("Press N to type in your notepad.")
 		later.position.x=269.
 		later.size.x=667.
 		UI.skin(later,LIME,Color.TRANSPARENT,Color("caf487"),24)
@@ -706,7 +707,7 @@ func _description(index:int,option:int) -> String:
 
 func summary() -> String:
 	if needs_ids:return "Alcohol   ·   21+"
-	if notes_only:return "Press N to type notes. Enter the order at the POS."
+	if notes_only:return Bindings.hint("Press N to type notes. Enter the order at the POS.")
 	if course:return course.summary()
 	var details:Array[String]=[]
 	if paired:

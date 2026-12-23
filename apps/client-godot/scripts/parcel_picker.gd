@@ -235,7 +235,8 @@ func select(lot:int) -> void:
 		price.text="No upfront cost"
 	for item in data.listings:
 		if item.id!=listing_id:continue
-		summary.text="%s   ·   %d × %d tiles   ·   %d %s"%[item.name,item.width,item.height,item.floorCount,"floor" if item.floorCount==1 else "floors"]
+		summary.text="%s   ·   %d × %d tiles"%[item.name,item.width,item.height]
+		if item.id!="plot":summary.text+="   ·   %d %s"%[item.floorCount,"floor" if item.floorCount==1 else "floors"]
 		if mode=="rent":price.text=UI.money(item.rentCents)+" / week"
 		else:
 			price.text=UI.money(item.priceCents)+" to buy"

@@ -201,6 +201,7 @@ func arrive_home() -> void:
 	assert(game.travel.choice.parked_at(lot))
 	game.travel.choice.buttons.home.pressed.emit()
 	await process_frame
+	while warm.exit_motion:await process_frame
 	assert(game.travel.street==warm and not warm.choosing and not warm.driving and warm.can_board())
 	await board()
 
@@ -360,6 +361,7 @@ func finish_home_route(street,walk_in:=false) -> void:
 		while game.travel:await process_frame
 		var market=game.career_view.housing_window
 		assert(not market.loading and not market.page and market.builder.view==prepared)
+		assert(is_instance_valid(prepared.front_leaf) and prepared.front_leaf.angle>0.,"Crossing the sill should keep the entrance open")
 		assert(street.batches[street.Preparation.cell(home)]==street_block)
 		assert(prepared.room.get_world_3d()==street.district.get_world_3d())
 		assert(is_equal_approx(prepared.motion.map.speed,4.8*1.1))

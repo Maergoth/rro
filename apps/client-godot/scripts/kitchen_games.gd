@@ -1,4 +1,5 @@
 extends Control
+const Bindings=preload("res://scripts/control_bindings.gd")
 ## One 960 × 460 station. The server judges the raw timing or choices.
 signal played(inputs: Array)
 signal pan_pressed
@@ -115,7 +116,7 @@ func setup(challenge: Dictionary, phase: int) -> void:
 			var turn := _button(action_caption(false), Rect2(711, 347, 237, 96))
 			turn.pressed.connect(pan_pressed.emit)
 			var check := _button("Check Temp", Rect2(711, 275, 237, 60))
-			check.tooltip_text = "Read the internal temperature every 10 seconds. Press F or right-click."
+			check.tooltip_text = Bindings.hint("Read the internal temperature every 10 seconds. Press F or right-click.")
 			check.pressed.connect(_check_sear)
 			check.disabled = true
 			grill_next=_button("Next burners",Rect2(492,10,185,40))
@@ -212,7 +213,7 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventKey and get_viewport().gui_get_focus_owner() is TextEdit:return
 	if not _done and (crosshatch or technique in ["baste","onion"]):_rotation_input(event)
 	# Consume both halves of F before the floor receives unhandled keys.
-	if event is InputEventKey and event.keycode == KEY_F:
+	if event is InputEventKey and Bindings.code(event) == KEY_F:
 		get_viewport().set_input_as_handled()
 		if event.pressed and not event.echo:_check_sear()
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and _down_at >= 0:

@@ -1,4 +1,5 @@
 extends Control
+const Bindings=preload("res://scripts/control_bindings.gd")
 ## One batch on the bench. All measurements stay local until the cook sends it.
 signal cancelled
 signal finished(grams:Array,turns:float)
@@ -80,7 +81,7 @@ func _stop() -> void:
 
 func _input(event:InputEvent) -> void:
 	# E on a focused well is sent by the floor picker as a pressed signal.
-	if held>=0 and event is InputEventKey and not event.pressed and event.keycode==KEY_E:_stop()
+	if held>=0 and event is InputEventKey and not event.pressed and Bindings.code(event)==KEY_E:_stop()
 
 func _notification(what:int) -> void:
 	if what==NOTIFICATION_APPLICATION_FOCUS_OUT:_stop()

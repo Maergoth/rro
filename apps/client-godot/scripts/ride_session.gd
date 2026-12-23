@@ -1,4 +1,5 @@
 extends Node
+const Bindings=preload("res://scripts/control_bindings.gd")
 ## A shared front seat. The driver sends motion, never the passenger's
 ## location or parking. Both clients reconstruct the cabin and occupants.
 const ENDPOINT:="/v1/commute"
@@ -79,8 +80,8 @@ func clear_request() -> void:
 func _input(event:InputEvent) -> void:
 	if not invitation or answering or street.frozen or street.editing_text():return
 	if not event is InputEventKey or not event.pressed or event.echo:return
-	if event.keycode==KEY_N:answer(false)
-	elif event.keycode==KEY_Y and not waiting_for_driver:answer(true)
+	if Bindings.code(event)==KEY_N:answer(false)
+	elif Bindings.code(event)==KEY_Y and not waiting_for_driver:answer(true)
 	else:return
 	get_viewport().set_input_as_handled()
 
@@ -106,7 +107,7 @@ func notice(data:Dictionary) -> void:
 	if data.has("token"):
 		clear_request()
 		# Boarding a personal vehicle or going indoors can race acceptance.
-		if street.recovering or (data.driver and (not street.driving or street.vehicle_id!=data.vehicle)) or (not data.driver and (street.driving or street.boarding_deadline or street.frozen)):
+		if street.recovering or street.exit_motion or (data.driver and (not street.driving or street.vehicle_id!=data.vehicle)) or (not data.driver and (street.driving or street.boarding_deadline or street.frozen)):
 			send("leave",{"token":data.token},Callable())
 			return
 		token=data.token
@@ -141,7 +142,7 @@ func notice(data:Dictionary) -> void:
 		prompt_text=UI.text(prompt,Rect2(18,8,356,55),"",19,Color("f9f7e5"),680)
 		prompt_text.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 		if not waiting_for_driver:UI.button(prompt,Rect2(380,13,114,47),"Y   Accept",answer.bind(true),18)
-		UI.button(prompt,Rect2(500,13,129,47),"N   Cancel" if waiting_for_driver else "N   Decline",answer.bind(false),18)
+		UI.button(prompt,Rect2(500,13,129,47),Bindings.hint("N   Cancel") if waiting_for_driver else Bindings.hint("N   Decline"),answer.bind(false),18)
 	prompt_text.text="Waiting for the driver…" if waiting_for_driver else "%s asks for a ride   ·   %ds"%[data.name,data.seconds]
 
 func join(data:Dictionary) -> void:
@@ -222,6 +223,7 @@ func synced(ok:bool,data:Dictionary,status:int,stamp:int,changes:Dictionary) -> 
 	receive(data)
 
 func receive(data:Dictionary,now_ms:=Time.get_ticks_msec()) -> void:
+	if rider and data.has("damage"):preload("res://scripts/vehicle_art.gd").damage(street.exterior_model,int(data.damage))
 	if data.has("pose"):
 		packet=data.pose
 		if samples and (packet.at-samples[-1].at>650 or street.point(packet).distance_to(street.point(samples[-1]))>14.):samples.clear()
@@ -268,12 +270,13 @@ func follow(dt:float,now_ms:=Time.get_ticks_msec()) -> void:
 	if not packet.locked and absf(street.speed)<=.05 and cab.open[1] and cab.swing[1]>.78 and street.focused and not street.frozen and not street.hud.map_open:
 		var move:=Input.get_vector("move_left","move_right","move_up","move_down")
 		if move.x>.5 or move.rotated(-street.orbit).x>.55:
-			stop("Stepped out")
+			stop("Stepped out",true,true)
 			return
 	street.update_camera(dt)
 	street.hud.refresh(dt)
 
-func return_to_street() -> void:
+func return_to_street(animate:=false) -> void:
+	var motion:=preload("res://scripts/car_exit.gd").new(street,true) if animate else null
 	rider=false
 	var car:Node3D=street.car
 	var spot:=Vector2(car.position.x,car.position.z)
@@ -285,9 +288,9 @@ func return_to_street() -> void:
 	street.speed=0.
 	street.steering=0.
 	street.in_garage=false
-	street.camera_cut()
-	car.hide()
-	car.queue_free()
+	if not motion:
+		car.hide()
+		car.queue_free()
 	street.lamps.hide()
 	street.lamps.queue_free()
 	for field in Dealer.VEHICLE_FIELDS:street.set(field,original[field])
@@ -298,12 +301,13 @@ func return_to_street() -> void:
 	street.orbit=0.
 	street.pitch=-.15
 	street.stream()
-	if not street.finish_exit():
+	if not street.finish_exit(motion):
+		if motion:motion.close()
 		street.veil.show()
 		street.veil.modulate.a=1.
 		street.hud.tell("Finding a clear spot to step out…")
 
-func stop(message:="",notify:=true) -> void:
+func stop(message:="",notify:=true,animate:=false) -> void:
 	if notify and token:
 		var body:={}
 		if not rider and peer and street.car:body.pose=pose()
@@ -312,7 +316,7 @@ func stop(message:="",notify:=true) -> void:
 	busy=false
 	token=""
 	set_process(false)
-	if rider:return_to_street()
+	if rider:return_to_street(animate)
 	elif peer and street.cockpit:
 		street.cockpit.empty_seat()
 		street.cockpit.cabin_view.open[1]=false

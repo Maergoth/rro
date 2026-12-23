@@ -28,7 +28,7 @@ func bind_surface(floor_view,lens,id:String) -> void:
 		b.add_theme_font_size_override("font_size",18)
 		b.add_theme_color_override("font_disabled_color",Color("99afbd"))
 		UI.skin(b,SEA if i==0 else INK,Color("81e5cc") if i==0 else Color("518398"),Color("148b8b"),22)
-		b.text=[action_caption(false),"F   Check Temp","Flip"][i]
+		b.text=[action_caption(false),Bindings.hint("F   Check Temp"),"Flip"][i]
 	for i in PAGE:buttons[i+3].focus_mode=FOCUS_NONE
 	project_burners()
 
@@ -51,7 +51,7 @@ func _process(delta:float) -> void:
 	super._process(delta)
 	if _down_at<0:return
 	var wait:=ceili((check_ready-Time.get_ticks_msec())*.001)
-	buttons[1].text="Check Temp  %ds"%wait if wait>0 else "F   Check Temp"
+	buttons[1].text="Check Temp  %ds"%wait if wait>0 else Bindings.hint("F   Check Temp")
 
 func record_flip(count:int) -> void:
 	super.record_flip(count)

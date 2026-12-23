@@ -562,12 +562,15 @@ func run() -> void:
 	train.role_buttons.cook.pressed.emit()
 	train.nodes["cook-stations-1"].pressed.emit()
 	if train.preview()!="Cook · Station Timing":quit(1);return
+	train.device_button.pressed.emit()
+	train.picker.cards.slate.pressed.emit()
+	var after_device:int=STARTING_CASH-train.device_offer().price
 	train.save.pressed.emit()
 	if not await check(func():return is_instance_valid(game.car_picker) and game.car_picker.street!=null,"first car"):return
 	var lot=game.car_picker.street
 	var dealer=lot.dealer
-	if dealer.ledger.cash!=STARTING_CASH or dealer.offer(0).priceCents!=40_000:
-		push_error("First lot must preserve the starting wallet and the $400 city car")
+	if dealer.ledger.cash!=after_device or dealer.offer(0).priceCents!=40_000:
+		push_error("First lot must preserve the wallet after a phone purchase and the $400 city car")
 		quit(1);return
 	await shot("career-car")
 	dealer.browse()
@@ -594,7 +597,7 @@ func run() -> void:
 	game.directory_view.clothes()
 	if not await check(func():return is_instance_valid(game.current_editor) and is_instance_valid(game.current_editor.guide.loadout),"personal items"):return
 	var store=game.current_editor.guide.loadout
-	if store.shop.wallet.cashCents!=STARTING_CASH or store.shop.role!="cook" or store.pending:quit(1);return
+	if store.shop.wallet.cashCents!=after_device or store.shop.role!="cook" or store.pending:quit(1);return
 	await shot("career-start-gear")
 	for id in ["earring-pair","towel","nose-ring"]:
 		if store.section!="gear":store.controls.shop.pressed.emit()
@@ -640,7 +643,7 @@ func run() -> void:
 	game.api.get_json("/v1/bootstrap",func(ok: bool,body: Dictionary,_status: int):
 		if ok:before_checkout.merge(body.character))
 	if not await check(func():return before_checkout.has("training"),"draft isolation"):return
-	if not before_checkout.appearance.creator or before_checkout.training.starter or before_checkout.cashCents!=STARTING_CASH or before_checkout.styleShop.owned:
+	if not before_checkout.appearance.creator or before_checkout.training.starter or before_checkout.cashCents!=after_device or before_checkout.styleShop.owned:
 		push_error("Draft changed server before checkout")
 		quit(1)
 		return

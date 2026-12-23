@@ -303,7 +303,9 @@ static func _nightstand(a,id:String,w:float,d:float) -> void:
 			a._part("disk",Vector3.UP*.525,Vector3(.217,.033,.219),ASH)
 			for r in [.119,.15,.183]:a._part("rim",Vector3.UP*.557,Vector3(r,.067,r),OAK)
 			a._part("bowl",Vector3.UP*.667,Vector3(.099,.111,.099),CREAM,Vector3(PI,0,0))
+			a._begin_shade()
 			Forms._round(a,"orb",p,Vector3(.144,.072,.144),"ffde92")
+			a._end_shade()
 			Forms._round(a,"orb",p+Vector3.UP*.064,Vector3(.176,.104,.176),OXIDE)
 			for i in 7:
 				var t:=TAU*i/7.
@@ -321,7 +323,9 @@ static func _nightstand(a,id:String,w:float,d:float) -> void:
 			Forms._rod(a,foot,foot+Vector3.UP*.399,.014,BRASS)
 			Forms._rod(a,foot+Vector3.UP*.393,Vector3(.033,.967,-.061),.013,BRASS)
 			a._part("bowl",p+Vector3(-.022,.066,-.021),Vector3(.114,.082,.111),FOREST,Vector3(2.808,0,.327))
+			a._begin_shade()
 			Forms._round(a,"orb",p,Vector3(.064,.071,.064),CREAM)
+			a._end_shade()
 		"stack-nightstand":
 			for i in 3:
 				var y:=.015+i*.23
@@ -332,9 +336,11 @@ static func _nightstand(a,id:String,w:float,d:float) -> void:
 			a._volume(Vector3(.045,.287,0),.221,1)
 			a._part("disk",Vector3.UP*.538,Vector3(.15,.046,.15),INK)
 			Forms._rod(a,Vector3.UP*.576,p,.033,STEEL)
+			a._begin_shade()
 			for i in 3:
 				var tilt:=Vector3(0,.213*i,0)
 				Forms._pad(a,p+Vector3.UP*(i-1)*.097,Vector3(.286-i*.048,.101,.206),[BLUE,CYAN,POWDER][i],tilt)
+			a._end_shade()
 		"moon-nightstand":
 			a._part("disk",Vector3.UP*.034,Vector3(.189,.034,.189),EBONY)
 			a._part("tumbler",Vector3.UP*.277,Vector3(.172,.231,.173),RED)
@@ -346,7 +352,9 @@ static func _nightstand(a,id:String,w:float,d:float) -> void:
 			a._part("disk",Vector3.UP*.61,Vector3(.118,.043,.118),EBONY)
 			_arc(a,p+Vector3(-.04,0,0),Vector2(.185,.229),.035,.062,BRASS,.284,PI*1.56)
 			Forms._rod(a,p+Vector3.RIGHT*.126,p-Vector3.RIGHT*.228,.011,BRASS)
+			a._begin_shade()
 			Forms._round(a,"orb",p,Vector3.ONE*.115,CREAM)
+			a._end_shade()
 			a._part("rim",p,Vector3(.142,.171,.142),OXIDE,Vector3(.49,0,.316))
 
 

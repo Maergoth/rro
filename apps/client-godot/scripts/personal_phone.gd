@@ -2,16 +2,19 @@ extends "res://scripts/held_order_device.gd"
 ## The phone has a near-field pass of its own, so a wall, windscreen or
 ## desk cannot intersect it. Project touches onto the actual screen plane.
 const Looks=preload("res://runtime3d/appearance.gd")
+const Devices=preload("res://scripts/personal_devices.gd")
+var model:="slate"
 const PANEL:=Vector2(1320,772)
 var stage:=SubViewport.new()
 var raised_at:=0
 var last_size:Vector2
 
-func present(content:Control,appearance:Dictionary) -> void:
+func present(content:Control,appearance:Dictionary,model_id:="slate") -> void:
 	mouse_filter=MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	pixels=PANEL
-	dimensions=pixels*.085/pixels.y
+	model=model_id if Devices.STYLES.has(model_id) else "slate"
+	dimensions=pixels*float(Devices.STYLES[model].height)/pixels.y
 	_mount_surface()
 	surface.add_child(content)
 	content.size=pixels
@@ -47,19 +50,40 @@ func _housing() -> void:
 	props._start()
 	var x:=dimensions.x*.5
 	var y:=dimensions.y*.5
-	_layer(props,.007,.012,-.004,"12292f")
-	_layer(props,.0064,.0115,-.003,"6eaca9")
-	_layer(props,.0057,.011,-.002,"214e58")
-	_layer(props,.0048,.010,-.001,"07121a")
+	var style:Dictionary=Devices.STYLES[model]
+	var rim:float=style.edge
+	var radius:float=style.curve
+	_layer(props,rim,radius,-.004,style.shell)
+	_layer(props,rim-.0007,radius-.0007,-.003,style.trim)
+	_layer(props,rim-.0017,radius-.0017,-.002,style.inner)
+	_layer(props,rim-.0028,radius-.0028,-.001,"07121a")
 	var mic:=Vector3(-x-.0024,.013,0)
 	props._part("disk",mic,Vector3(.00172,.0002,.00172),"254856",Vector3(PI*.5,0,0))
 	props._part("disk",mic+Vector3(0,0,.00035),Vector3(.00139,.0002,.00139),"0e253c",Vector3(PI*.5,0,0))
 	props._part("ball",mic+Vector3(-.0004,.0003,.00075),Vector3(.0003,.0003,.00012),"81bddb")
-	for i in 10:
-		props._part("ball",Vector3(-x-.0024,.008-i*.0017,0),Vector3(.00047,.00047,.0002),"324f5b")
+	if model=="tide":
+		for side in [-1.,1.]:
+			props._part("box",Vector3(x*side+side*.0019,0,0),Vector3(.00045,.006,.0002),style.trim)
+	else:
+		for i in 10:
+			props._part("ball",Vector3(-x-.0024,.008-i*.0017,0),Vector3(.00047,.00047,.0002),"324f5b")
 	for i in 2:
-		props._part("box",Vector3(-.044+i*.013,y+.007,-.004),Vector3(.0055,.0008,.001),"447989")
-	props._part("box",Vector3(.038,y+.007,-.004),Vector3(.008,.0008,.001),"5e9ba9")
+		props._part("box",Vector3(-.044+i*.013,y+rim,-.004),Vector3(.0055,.0008,.001),style.trim)
+	props._part("box",Vector3(.038,y+rim,-.004),Vector3(.008,.0008,.001),style.trim)
+	if model=="ridge":
+		for sx in [-1.,1.]:
+			for sy in [-1.,1.]:
+				var guard:=Vector3(sx*(x+.002),sy*(y+.002),0)
+				props._part("box",guard-Vector3(sx*.004,0,0),Vector3(.009,.002,.001),style.trim)
+				props._part("box",guard-Vector3(0,sy*.004,0),Vector3(.002,.009,.001),style.trim)
+				props._part("disk",guard+Vector3(0,0,.001),Vector3(.0015,.0002,.0015),style.shell,Vector3(PI*.5,0,0))
+				props._part("box",guard+Vector3(0,0,.0013),Vector3(.0008,.0002,.0001),style.trim)
+	elif model=="harbor":
+		var pen:=Vector3(0,y+rim+.003,-.004)
+		props._part("disk",pen,Vector3(.0028,.076,.0028),style.inner,Vector3(0,0,PI*.5))
+		for sx in [-1.,1.]:
+			props._part("ball",pen+Vector3(.076*sx,0,0),Vector3(.003,.0028,.0028),style.trim)
+			props._part("box",pen+Vector3(.056*sx,-.002,0),Vector3(.003,.005,.003),style.shell)
 	var mesh:=props._finish("housing")
 	mesh.surface_set_material(0,Props.hand_material())
 	_piece(mesh)

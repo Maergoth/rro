@@ -153,6 +153,7 @@ func _ready() -> void:
 	room.add_child(lot)
 	room.add_child(scenery)
 	room.add_child(lens)
+	lens.add_child(preload("res://scripts/car_plate.gd").new())
 	lens.projection=Camera3D.PROJECTION_ORTHOGONAL
 	lens.keep_aspect=Camera3D.KEEP_WIDTH
 	lens.near=.05
@@ -787,6 +788,8 @@ func set_frontage(items: Dictionary,bays: Array,props: Array,site: Dictionary,re
 				if occupant in ["display","fleet"]:
 					paint_seed=preload("res://runtime3d/coach_finish.gd").business_seed(restaurant_id,sku)
 				parked[occupant]=mounted_art(lot,sku,Vector3(x,.015,front),true,paint_seed)
+				preload("res://scripts/vehicle_art.gd").damage(parked[occupant],int(items.get("damage",{}).get(occupant,0)))
+				preload("res://scripts/vehicle_art.gd").identify(parked[occupant],items.get("plateIds",{}).get(occupant,""))
 		if map_size.x>0 and items.has("sign") and supply_index.has(items.sign):
 			var sign_node:=mounted_art(lot,items.sign,Vector3(minf(map_size.x,site_width)*.5,.075,map_size.y+.46))
 			if supply_index[items.sign].recipe in ["open","blade"]:

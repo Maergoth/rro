@@ -6,6 +6,7 @@ const Normals=preload("normal_pages.gd")
 static var fill_programs:Dictionary={}
 static var edge_program:Shader
 static var coach_program:Shader
+static var glazing:ShaderMaterial
 const Coach=preload("coach_finish.gd")
 static var supply_recipes:Dictionary={}
 static var material_maps:Dictionary={}
@@ -162,6 +163,9 @@ func load_art(path: String, idx: int, parsed:ArtImport=null, only_variant:int=-1
 	for part in model.find_children("*","MeshInstance3D",true,false):
 		for i in part.mesh.get_surface_count():
 			var base: StandardMaterial3D=part.mesh.surface_get_material(i)
+			if base.resource_name=="CoachGlass":
+				part.set_surface_override_material(i,coach_glass())
+				continue
 			if base.resource_name=="Coachwork":
 				var trim:String=part.get_parent().name
 				if not coaches.has(trim):
@@ -197,8 +201,29 @@ func load_art(path: String, idx: int, parsed:ArtImport=null, only_variant:int=-1
 			part.set_surface_override_material(i,paint)
 	return model
 
-# Glass, bodywork, brightwork and optics share an opaque surface. A smooth
-# environment ramp in world space avoids a probe or capture per vehicle.
+# Only the actual windows blend. One shared thin-glass pass allows a view
+# across both sides of a parked car without making its paint translucent.
+static func coach_glass() -> ShaderMaterial:
+	if glazing:return glazing
+	glazing=ShaderMaterial.new()
+	glazing.shader=Shader.new()
+	glazing.shader.code="""
+shader_type spatial;
+render_mode unshaded, cull_disabled, depth_draw_never;
+void fragment(){
+	vec3 n=normalize(NORMAL);
+	float edge=pow(1.-clamp(abs(dot(n,VIEW)),0.,1.),3.);
+	vec3 ray=mat3(INV_VIEW_MATRIX)*reflect(-VIEW,n);
+	float sky=smoothstep(-.15,.38,ray.y);
+	float band=1.-smoothstep(.015,.115,abs(ray.y-.21));
+	vec3 tint=mix(vec3(.021,.062,.103),vec3(.21,.37,.53),sky)+vec3(.19,.23,.26)*band;
+	ALBEDO=OUTPUT_IS_SRGB?pow(tint,vec3(1./2.2)):tint;
+	ALPHA=.175+.39*edge+.067*band;
+}
+"""
+	return glazing
+
+# Bodywork, brightwork, seats and optics share the opaque surface.
 func coach_paint(profile:Dictionary) -> ShaderMaterial:
 	if not coach_program:
 		coach_program=Shader.new()
@@ -212,11 +237,33 @@ uniform float clear_coat=.06;
 uniform bool rainbow=false;
 uniform vec4 paint_reference=vec4(0.);
 uniform vec3 body_rgb=vec3(0.);
+uniform vec3 upholstery : source_color = vec3(.39,.29,.21);
+uniform vec3 piping : source_color = vec3(.85,.73,.56);
+uniform vec3 inlay : source_color = vec3(.26,.29,.33);
+uniform vec4 deformation=vec4(0.);
+uniform float bonnet=0.;
 global uniform float rro_stock_detail;
 uniform sampler2D coat_map : filter_linear_mipmap_anisotropic,repeat_enable;
 varying vec3 shell;
 void vertex(){
 	shell=VERTEX;
+	// Local +X points at the nose. Wheels have separate local origins.
+	// The folds stop before the glass, cabin and axles. Paint, bumpers
+	// and lamp lenses bend together, even across material seams.
+	if(deformation.x>0.){
+		float x=shell.x/deformation.y;
+		float z=shell.z/deformation.z;
+		float severity=deformation.x;
+		float front=smoothstep(.64,1.,x);
+		float rear=.38*smoothstep(.78,1.,-x);
+		float top=smoothstep(.3,.76,shell.y/deformation.w);
+		float pleat=sin((x+.061*z)*29.)*.46+sin((x-.046*z)*16.)*.54;
+		float arch=smoothstep(.43,.68,abs(z))*(1.-smoothstep(.74,.91,shell.y/deformation.w));
+		float crush=severity*(front+rear)*(.86+.12*z)*(1.-arch*(1.-smoothstep(.80,.96,abs(x))));
+		VERTEX.x-=sign(x)*deformation.y*.115*crush;
+		VERTEX.y+=top*crush*(.044+.115*pleat);
+		VERTEX.z-=crush*z*(.061+.047*pleat);
+	}
 	// Recolor before interpolation. The original linear RGB encodes both
 	// pigment and baked shading. Keep the darker panel seams and folds.
 	// Only paint (1) and its dark seam ink (0) can follow the base color.
@@ -234,11 +281,17 @@ void vertex(){
 }
 void fragment(){
 	int finish=int(round(COLOR.a*255.));
+	if(bonnet>0. && (shell.x<bonnet || finish==2 || finish>=7))discard;
 	vec3 panel=normalize(NORMAL);
 	float distance_m=length(VERTEX);
 	float pigment=0.;
 	vec2 lacquer=vec2(shell.x+.52*shell.z,shell.y+.78*shell.z)*2.2;
 	vec3 vx=dFdx(VERTEX),vy=dFdy(VERTEX);
+	if(deformation.x>0. && abs(shell.x)>.64*deformation.y){
+		vec3 folded=normalize(cross(vx,vy));
+		if(dot(folded,panel)<0.)folded=-folded;
+		panel=normalize(mix(panel,folded,deformation.x*.87));
+	}
 	vec2 dx=dFdx(lacquer),dy=dFdy(lacquer);
 	if((finish==1 || finish==3 || finish==6) && rro_stock_detail>.5 && distance_m<7.){
 		float fade=1.-smoothstep(2.,7.,distance_m);
@@ -293,6 +346,9 @@ void fragment(){
 		base=base*(.19+.91*env)+env*(.098+.28*rim);
 	} else if(finish==6){
 		base=COLOR.rgb*(.46+.45*lit+.23*rim);
+	} else if(finish>=7){
+		vec3 fabric=finish==7?upholstery:finish==8?piping:finish==10?mix(upholstery,piping,.28):inlay;
+		base=fabric*(.37+.42*lit);
 	}
 	base*=(1.+pigment)*outdoor_tint;
 	if(finish==4)base=COLOR.rgb*(.83+.27*lit);
@@ -669,6 +725,7 @@ void fragment(){
 		if(occlusion>0.)shade+=occlusion*contact(screen_depth,SCREEN_UV,curve,texel,pitch,cone,n);
 	}
 	float farther=0.;
+	float nearest_step=0.;
 	if(enabled && ink_width>0.){
 		// Opposite raw depth changes cancel on a flat surface. In first
 		// person this keeps distant floors clear even at grazing angles.
@@ -677,11 +734,16 @@ void fragment(){
 			float a=textureLod(screen_depth,SCREEN_UV+d*v,0.).r-here;
 			float b=textureLod(screen_depth,SCREEN_UV-d*v,0.).r-here;
 			float step_depth=max(a,b);
+			nearest_step=max(nearest_step,step_depth);
 			if(perspective)step_depth+=min(0.,min(a,b));
 			farther=max(farther,step_depth);
 		}
 	}
-	float line=smoothstep(.026,.114,depth_delta(farther,curve));
+	// This pixel can be sky. Fade against the closest silhouette sample,
+	// using the uncorrected reverse-Z step before grazing compensation.
+	float front_z=abs((h.x/h.y+nearest_step*coeff.x)/(1.+nearest_step*coeff.y));
+	float visibility=perspective?1.-smoothstep(18.,70.,front_z):1.;
+	float line=visibility*smoothstep(.026,.114,depth_delta(farther,curve));
 	// Hard-edged equipment rarely has grazing normals. Catch the lit
 	// INSIDE edge of a depth break, leaving space for the outside ink.
 	float glint=0.;
@@ -700,7 +762,7 @@ void fragment(){
 	// Composite ink over rim over a neutral black contact shadow. A fixed
 	// shadow pigment can brighten dark wood, especially in linear HDR.
 	float stroke=line*(look==0?1.:look==1?.97:.87);
-	float highlight=glint*rim_gain*(1.-stroke);
+	float highlight=visibility*glint*rim_gain*(1.-stroke);
 	float detail=stroke+highlight;
 	ALPHA=detail+shade*(1.-detail);
 	ALBEDO=(ink_color*stroke*mix(.15,1.,rim_gain)+vec3(1.,.89,.67)*highlight)/max(ALPHA,.0001);

@@ -1,4 +1,5 @@
 extends Control
+const Bindings=preload("res://scripts/control_bindings.gd")
 ## Pointer-driven construction. The server validates dimensions, swaps and spending.
 const Room=preload("res://scripts/iso_room.gd")
 const INK=Color("102c2b")
@@ -598,7 +599,7 @@ func draw_toolbar() -> void:
 		text_at(Vector2(cx,30),hint,13,MINT if not drag or ok else RED,width-12)
 	button_at(Rect2(14,size.y-49,154,36),"Focus restaurant","focus",false,plan.width==0)
 	box(Rect2(size.x-354,size.y-49,338,36),INK,12)
-	text_at(Vector2(size.x-185,size.y-31),"Wheel zoom   ·   Middle drag to pan   ·   Q / E rotate",13,PALE,328)
+	text_at(Vector2(size.x-185,size.y-31),Bindings.hint("Wheel zoom   ·   Middle drag to pan   ·   Q / E rotate"),13,PALE,328)
 
 func place_ring(hit: Dictionary,group: Dictionary={}) -> void:
 	if iso.eye_view:walk.capture(false)
@@ -975,7 +976,7 @@ func draw_first_person() -> void:
 		else:hint="Aim at a piece or press Tab to choose from the catalog"
 	if not walk.looking and drag:hint="Click the view to resume placement"
 	box(Rect2(14,14,155,37),INK,10)
-	text_at(Vector2(91,32),location+"   ·   G to switch",13,GOLD,151.)
+	text_at(Vector2(91,32),location+Bindings.hint("   ·   G to switch"),13,GOLD,151.)
 	var mode:="Tab   ·   Catalog" if walk.looking else "Tab   ·   Mouse look"
 	box(Rect2(size.x-184,14,170,37),INK,10)
 	text_at(Vector2(size.x-99,32),mode,14,PALE,165.)
@@ -986,18 +987,18 @@ func draw_first_person() -> void:
 	var y:=size.y-50.
 	box(Rect2(center.x-span*.5,y-37.,span,75),Color("102c2bf5"),16,color)
 	text_at(Vector2(center.x,y-14.),hint,16,color,span-16.)
-	var help:="WASD   Move       Mouse   Look       V   Overhead view"
-	if drag:help="WASD   Move       Wheel   Rotate       Right click / Esc   Cancel"
+	var help:=Bindings.hint("WASD   Move       Mouse   Look       V   Overhead view")
+	if drag:help=Bindings.hint("WASD   Move       Wheel   Rotate       Right click / Esc   Cancel")
 	text_at(Vector2(center.x,y+14.),help,14,PALE,span-16.)
 	if choices:draw_ring()
 
 func first_person_input(event:InputEvent) -> bool:
 	if event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode==KEY_V:
+		if Bindings.code(event)==KEY_V:
 			toggle_view()
 			return true
 		if not iso.eye_view:return false
-		match event.keycode:
+		match Bindings.code(event):
 			KEY_B,KEY_TAB:
 				if not choices:walk.capture(not walk.looking)
 			KEY_G:
@@ -1171,8 +1172,8 @@ func _input(event: InputEvent) -> void:
 	if event.keycode==KEY_ESCAPE and (choices or drag or held or brush):
 		cancel()
 		get_viewport().set_input_as_handled()
-	elif event.keycode in [KEY_Q,KEY_E,KEY_HOME] and not choices and not stroke:
-		iso.key_input(event.keycode)
+	elif Bindings.code(event) in [KEY_Q,KEY_E,KEY_HOME] and not choices and not stroke:
+		iso.key_input(Bindings.code(event))
 		frame()
 		if drag:refresh_drag(pointer)
 		get_viewport().set_input_as_handled()
