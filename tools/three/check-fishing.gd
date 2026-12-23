@@ -30,7 +30,8 @@ class Cues:
 class Session:
 	var api:=PierApi.new()
 	var sound:=Cues.new()
-	var bootstrap:={"character":{"cashCents":0},"inventory":{"cashCents":0},"content":{"roleEquipment":{"items":[{"id":"test-tool","name":"Test Tool","description":"Kitchen equipment"}]}}}
+	var bootstrap:={"character":{"id":"angler","cashCents":0},"inventory":{"cashCents":0},"content":{"roleEquipment":{
+		"items":[{"id":"test-tool","name":"Test Tool","description":"Kitchen equipment","kind":"equipment","iconId":"role-equipment.server.server-click-pen"}]}}}
 
 class PierStreet extends Offline:
 	var captures:=0
@@ -81,15 +82,19 @@ func inventory() -> void:
 	character.appearance={"creator":{"top":2}}
 	character.styleShop={
 		"catalog":[{"id":"top-2","kind":"clothes","field":"top","value":2,"label":"Linen shirt","effect":"+0.4 Charisma"},
-			{"id":"belt","label":"Canvas belt"},{"id":"book","label":"Pocket book"}],
-		"owned":["top-2","belt","book"],"equipped":["belt","book"],"carried":[{"itemId":"book"}]
+			{"id":"canvas-belt","kind":"accessory","slot":"belt","worn":true,"label":"Canvas belt"},
+			{"id":"puzzle-book","kind":"accessory","w":1,"h":2,"label":"Pocket book"}],
+		"owned":["top-2","canvas-belt","puzzle-book"],"equipped":["canvas-belt","puzzle-book"],"carried":[{"itemId":"puzzle-book","x":1,"y":0}]
 	}
 	key(KEY_I)
-	check(requests.size()==1 and requests[0].method==HTTPClient.METHOD_GET and requests[0].path=="/v1/character/inventory","One private read when opening inventory")
+	check(requests.size()==1 and requests[0].method==HTTPClient.METHOD_GET and requests[0].path=="/v1/character/inventory?gear=1","One private read when opening inventory")
 	if not requests:return
 	deliver(requests.pop_front(),{"cashCents":3200,"ownedItems":[{"itemId":"test-tool","quantity":2}]})
-	check(box.tab=="Items" and has_text("Test Tool   × 2"),"Inventory lists work gear before opening Fishing")
-	check(has_text("Worn") and has_text("Equipped") and has_text("Carried") and has_text("+0.4 Charisma"),"Outfit, accessories and bag items reflect their actual slots")
+	var tiles=box.items.rows
+	check(box.tab=="Items" and tiles["test-tool"].tooltip_text.contains("Test Tool") and has_text("×2"),"Inventory lists work gear before opening Fishing")
+	check(tiles["top-2"].tooltip_text.contains("Worn") and tiles["canvas-belt"].tooltip_text.contains("Equipped") and tiles["puzzle-book"].tooltip_text.contains("Carried"),"Outfit, accessories and bag items reflect their actual slots")
+	tiles["top-2"].pressed.emit()
+	check(has_text("+0.4 Charisma") and not box.items.action.visible and box.items.hint.text.contains("wardrobe"),"Clothes are inspectable but only changed at a wardrobe")
 	click("Fishing")
 
 func find_button(prefix:String) -> Button:

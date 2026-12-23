@@ -16,6 +16,7 @@ import {buyStartingCar} from "../dist/server/starting-car.js";
 import {changeStyle,styleCatalog} from "../dist/server/style-shop.js";
 import {garage} from "../dist/server/supplier.js";
 import {train} from "../dist/server/training.js";
+import {ensureResidence} from "../dist/server/housing.js";
 
 const reg=loadContent();
 const car={sku:"boardwalk-surf-wagon-00"};
@@ -55,6 +56,7 @@ function fixture(t,file=false) {
 
 test("monthly receipt includes stored styles and gear, carried accessories, stacks and both cars once",t=>{
   const {db,account,id,cash,info,count,at}=fixture(t);
+  ensureResidence(db,id,Date.now());
   for(const item of [...styleCatalog,...reg.content.roleEquipment.items])
     assert.equal(item.monthlyCents,Math.round(item.priceCents/(item.id==="top-2"?100:50)),item.id);
   const shop=(action,itemId)=>transaction(db,()=>changeStyle(db,id,{action,itemId}));

@@ -64,7 +64,7 @@ func profile() -> Dictionary:
 		"service":{"localTime":"11:45","label":"Lunch","nextLabel":"Dinner","changeTime":"17:00","timeZone":"America/New_York"}}
 	var coast:=district.merged({"id":"us-pacific-northwest","name":"Pacific Northwest"},true)
 	return {"character":{"id":"fixture","homeRegionId":coast.id,"name":"Alex","appearance":{},"level":1,"draftRevision":1,"chooseTeam":false,
-		"training":{"classLabel":"Chef","starter":false},"cashCents":25000000},
+		"training":{"classLabel":"Chef","starter":false},"cashCents":25000000,"styleShop":{}},
 		"ownedRestaurants":[],"inventory":{},"employment":null,"career":{"notice":"","aprBps":500,"accountCents":25000000,"streak":0},
 		"world":{"calendar":{"month":1,"day":1,"year":2026,"season":"Winter"},"activeEvents":[],"countries":[{"id":"us","name":"United States","regions":[coast,district]}]}}
 
@@ -106,6 +106,7 @@ func run() -> void:
 	ui.controls.retry.pressed.emit()
 	var empty:=read_state("empty")
 	api.send(empty)
+	assert(game.bootstrap.character.styleShop.wardrobe==empty.wardrobe)
 	assert(ui.rows.size()==9 and not ui.controls.rent.disabled)
 	ui.controls.areas.city.pressed.emit()
 	assert(api.path_now=="/v1/housing?regionId=us-mid-atlantic&area=city")

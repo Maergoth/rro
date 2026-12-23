@@ -70,17 +70,34 @@ func run() -> void:
 		for i in supply[kind].size():
 			var cut:Dictionary=supply[kind][i]
 			catalog.append({"id":kind+"-"+str(i+1),"kind":"clothes","label":cut.label,"field":kind,"value":i+1,"effect":"+0.4 "+str(cut.stat).capitalize()})
-	game.bootstrap={"character":{"id":"local","appearance":profile,"styleShop":{"catalog":catalog}}}
+	var capacities:={"capacity":6,"used":8,"free":0}
+	var shop:={"catalog":catalog,"wardrobe":capacities,"resaleCents":{"top-1":775,"legs-5":975}}
+	game.bootstrap={"character":{"id":"local","appearance":profile,"styleShop":shop,"cashCents":500},"inventory":{"cashCents":500}}
 	b.setup(game,data,false,false,{"ownerId":"local","visitId":"visit","access":"owner","version":data.version,"canMove":true,
 		"people":[{"id":"local","x":4.,"y":3.,"yaw":0.,"appearance":profile}]})
 	b.session.set_process(false)
 	var closet:=b.closet
 	await process_frame
 	var target:=cabinet.merged({"kind":"furniture"})
+	b.session.update_residence({"isResident":false})
 	b.interactions.aim(target,b.pointer)
 	b.interactions.use()
-	check(game.transaction.operation=="open","Request wardrobe on use")
-	var snapshot:={"appearance":profile,"draftRevision":"1","slots":["top-1","top-2","legs-1","shoes-1","top-14","shoes-4"],"packed":["legs-5","top-6"]}
+	check(game.calls==0 and b.notice.contains("where you sleep"),"Owner living away cannot change here")
+	b.guest=true
+	b.admission="invite"
+	b.interactions.use()
+	check(game.calls==0 and b.notice.contains("house key"),"Visitors cannot access clothes")
+	b.admission="key"
+	b.interactions.use()
+	check(game.calls==0 and b.notice.contains("move in"),"Keyholder must be a resident")
+	b.session.update_residence({"isResident":true,"wardrobe":capacities})
+	check(closet.can_use(),"Roommate has access after setting a spawn bed")
+	b.session.owner_id="friend"
+	b.interactions.aim(target,b.pointer)
+	b.interactions.use()
+	check(game.transaction.operation=="open" and game.transaction.ownerId=="friend","Request roommate's personal wardrobe on use")
+	var snapshot:={"appearance":profile,"draftRevision":"1","slots":["top-1","top-2","legs-1","shoes-1","top-14","shoes-4"],
+		"packed":["legs-5","top-6"],"styleShop":shop,"cashCents":500}
 	game.response.call(true,snapshot,200)
 	closet.focus.custom_step(.46)
 	closet.cabinet.get_meta("motion").custom_step(.46)
@@ -95,9 +112,29 @@ func run() -> void:
 	check(closet.packed,"Browse packed items")
 	press(b,KEY_F)
 	check(game.calls==1,"Full rails cannot accept more items")
+	var prior_cash:int=b.draft.state.cashCents
+	press(b,KEY_X)
+	check(closet.prompt.contains("$9.75") and game.calls==1,"Exact server resale offer with no immediate sale")
+	press(b,KEY_ESCAPE)
+	check(closet.active and game.calls==1 and not closet.sale_key,"Cancel sale and keep browsing")
+	press(b,KEY_X)
+	press(b,KEY_TAB)
+	press(b,KEY_ENTER)
+	press(b,KEY_ENTER)
+	check(game.calls==2 and game.transaction.operation=="sell" and game.transaction.itemId=="legs-5" and game.transaction.revision=="1","Confirm the quoted packed item exactly once")
+	snapshot=snapshot.duplicate(true)
+	snapshot.packed.erase("legs-5")
+	snapshot.styleShop.resaleCents.erase("legs-5")
+	snapshot.styleShop.wardrobe.used=7
+	snapshot.saleCents=975
+	snapshot.cashCents=1475
+	snapshot.draftRevision="sold"
+	game.response.call(true,snapshot,200)
+	check(game.bootstrap.character.cashCents==1475 and game.bootstrap.inventory.cashCents==1475 and game.bootstrap.character.styleShop.wardrobe.used==7,"Sale updates seller wallet and storage")
+	check(b.draft.state.cashCents==prior_cash and closet.items==["top-6"],"Roommate sale leaves host balance alone and stays in packed clothes")
 	press(b,KEY_TAB)
 	press(b,KEY_F)
-	check(game.transaction.operation=="equip" and game.transaction.itemId=="top-1" and game.transaction.revision=="1","Equip displayed piece")
+	check(game.transaction.operation=="equip" and game.transaction.itemId=="top-1" and game.transaction.revision=="sold","Equip displayed piece")
 	var updated:=snapshot.duplicate(true)
 	updated.appearance.creator.top=1
 	updated.draftRevision="2"
@@ -116,16 +153,66 @@ func run() -> void:
 	closet._process(1.6)
 	check(not closet.activity and closet.prompt.contains("basics"),"Changed back to rail")
 	press(b,KEY_R)
+	press(b,KEY_X)
+	check(not closet.sale_key and game.calls==3,"Worn pieces cannot be sold or packed")
+	press(b,KEY_F)
+	check(game.transaction.operation=="unequip","Remove garment at wardrobe")
+	var basics:=snapshot.duplicate(true)
+	basics.draftRevision="3"
+	game.response.call(true,basics,200)
+	closet._process(1.4)
+	closet._process(1.6)
+	press(b,KEY_R)
 	check(game.transaction.operation=="pack","Pack selected piece")
-	var packed:=updated.duplicate(true)
+	var packed:=basics.duplicate(true)
 	packed.slots[0]=""
 	packed.packed.append("top-1")
 	game.response.call(true,packed,200)
 	press(b,KEY_F)
 	check(game.transaction.operation=="hang" and game.transaction.itemId=="top-1","Hang packed piece")
 	press(b,KEY_ESCAPE)
-	game.response.call(true,updated,200)
+	game.response.call(true,basics,200)
 	check(not closet.active and b.looking,"Late reply reopened the closet")
+	b.guest=false
+	b.admission="owner"
+	b.session.owner_id="local"
+	b.interactions.aim(target,b.pointer)
+	b.interactions.use()
+	game.response.call(true,basics,200)
+	press(b,KEY_X)
+	press(b,KEY_F)
+	check(game.transaction.operation=="sell" and game.transaction.itemId=="top-1","Sell hanging piece")
+	press(b,KEY_ESCAPE)
+	var sold:=basics.duplicate(true)
+	sold.saleCents=775
+	sold.cashCents=2250
+	sold.slots[0]=""
+	sold.styleShop.wardrobe.used=6
+	sold.styleShop.resaleCents.erase("top-1")
+	sold.draftRevision="4"
+	game.response.call(true,sold,200)
+	check(not closet.active and b.draft.state.cashCents==2250 and game.bootstrap.character.draftRevision=="4","Late sale updates homeowner wallet without reopening rail")
+	b.interactions.aim(target,b.pointer)
+	b.interactions.use()
+	var legacy:=sold.duplicate(true)
+	legacy.appearance.creator.top=6
+	game.response.call(true,legacy,200)
+	press(b,KEY_TAB)
+	press(b,KEY_F)
+	check(game.transaction.operation=="unequip" and game.transaction.itemId=="top-6","Remove packed worn piece after moving")
+	game.response.call(true,sold,200)
+	b.session.update_residence({"isResident":false})
+	check(not closet.active and b.looking,"Close fitting on loss of residence")
+	b.session.update_residence({"isResident":true})
+	b.interactions.aim(target,b.pointer)
+	b.interactions.use()
+	sold.styleShop.resaleCents["top-2"]=825
+	game.response.call(true,sold,200)
+	press(b,KEY_X)
+	press(b,KEY_ENTER)
+	press(b,KEY_ESCAPE)
+	game.response.call(false,{"error":{"message":"Your outfit changed. Reopen the wardrobe."}},409)
+	check(not closet.active and b.notice.contains("Reopen") and game.bootstrap.character.cashCents==2250,"Failed sale reports a conflict without credit")
 	b.interactions.aim(shower.merged({"kind":"furniture"}),b.pointer)
 	b.interactions.use()
 	closet.focus.custom_step(.46)
@@ -166,5 +253,5 @@ func run() -> void:
 	await process_frame
 	game.queue_free()
 	await process_frame
-	if not errors:print("Passed in-room rail, fitting, guest privacy and shower checks.")
+	if not errors:print("Passed household access, rail and packed sales, fitting, guest privacy and shower checks.")
 	quit(int(not errors.is_empty()))

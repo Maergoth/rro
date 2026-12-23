@@ -1,7 +1,8 @@
 extends Node
 const Bindings=preload("res://scripts/control_bindings.gd")
-## Owner-only rail storage and temporary fitting and shower poses.
+## Personal storage for residents and temporary fitting and shower poses.
 ## Browsing never touches the network. Durable changes use the live visit ID.
+const UI=preload("res://scripts/atlas_ui.gd")
 const Rail=preload("res://scripts/home_rail.gd")
 const Privacy=preload("res://scripts/home_privacy.gd")
 var builder
@@ -13,6 +14,7 @@ var rail:Rail
 var wardrobe:Dictionary
 var catalog:Dictionary
 var packed:=false
+var sale_key:=""
 var items:Array=[]
 var at:=0
 var index:=0
@@ -30,6 +32,10 @@ func setup(screen) -> void:
 	room=screen.view
 	set_process(false)
 
+func can_use() -> bool:
+	if not builder.session:return not builder.guest
+	return builder.session.is_resident and builder.admission in ["owner","key"]
+
 func toggle(model:Node3D) -> void:
 	if model.has_node("InUse"):
 		if active:close()
@@ -40,7 +46,7 @@ func toggle(model:Node3D) -> void:
 		doors(model,true)
 		Rail.new().build(room,model.get_node("InUse"))
 		return
-	if pending or not begin(model):return
+	if pending or not can_use() or not begin(model):return
 	doors(model,true)
 	rail=Rail.new()
 	rail.build(room,model.get_node("InUse"))
@@ -177,11 +183,12 @@ func close() -> void:
 	activity=""
 	items=[]
 	packed=false
+	sale_key=""
 	prompt=""
 	if builder.looking and builder.is_inside_tree():builder.aim()
 
 func submit(operation:String) -> void:
-	if pending:return
+	if pending or not can_use():return
 	var session=builder.session
 	var pos:Vector2=room.motion.position
 	var request:={"action":"wardrobe","operation":operation,"ownerId":session.owner_id,"visitId":session.visit_id,
@@ -191,20 +198,32 @@ func submit(operation:String) -> void:
 		request.itemId=items[at]
 		request.revision=wardrobe.draftRevision
 	pending=true
+	sale_key=""
 	prompt="Opening…" if operation=="open" else "One moment…"
 	session.api.post_json(session.PATH,request,reply.bind(operation,index,request.get("itemId","")))
 
 func reply(ok:bool,result:Dictionary,_status:int,operation:String,serial:int,key:String) -> void:
 	pending=false
-	if not is_inside_tree() or not builder.session.visit_id:return
-	if ok:
-		builder.game.bootstrap.character.appearance=result.appearance
-		builder.game.bootstrap.character.draftRevision=result.draftRevision
-	if not active or serial!=index:return
+	if not is_inside_tree() or not builder.session or not builder.session.visit_id:return
+	var open:=active and serial==index
 	if not ok:
-		close()
-		builder.say(result.get("error",{}).get("message","Couldn’t open the wardrobe."))
+		if open:close()
+		if open or operation=="sell":builder.say(result.get("error",{}).get("message","Couldn’t update the wardrobe."))
 		return
+	# A player can close the doors while an order is in flight. Apply the
+	# receipt to their character, but never reopen the rail or restart a pose.
+	var state:Dictionary=builder.game.bootstrap
+	for field in ["appearance","draftRevision","cashCents","styleShop"]:
+		if result.has(field):state.character[field]=result[field]
+	if result.has("cashCents"):
+		if state.has("inventory"):state.inventory.cashCents=result.cashCents
+		if not builder.guest:
+			builder.draft.state.cashCents=result.cashCents
+			builder.update_controls()
+	if operation!="open":builder.session.until_sync=0.
+	if operation=="sell":
+		builder.say("Sold %s for %s   ·   %s available"%[catalog[key].label,UI.money(result.saleCents),UI.money(result.cashCents)])
+	if not open:return
 	wardrobe=result
 	if operation in ["equip","unequip"]:
 		rail.row.hide()
@@ -212,7 +231,10 @@ func reply(ok:bool,result:Dictionary,_status:int,operation:String,serial:int,key
 		builder.interactions.sound("rack_slide")
 		private_pose("change",result.appearance)
 		return
-	packed=operation=="pack"
+	if operation=="pack":
+		packed=true
+		builder.say("Packed   ·   Suitcase items still use wardrobe space.")
+	elif operation in ["open","hang"]:packed=false
 	rail.set_contents(result.slots,catalog,result.appearance)
 	refresh(result,key)
 
@@ -232,24 +254,29 @@ func free_slot() -> bool:
 	return "" in wardrobe.slots
 
 func present(direction:=1) -> void:
+	var usage:Dictionary=wardrobe.get("styleShop",{}).get("wardrobe",{})
+	var space:="    ·    %d/%d owned"%[usage.used,usage.capacity] if usage else ""
 	if not items:
-		rail.show_piece("","Six hangers","Empty",0)
+		rail.show_piece("","Six hangers","Empty"+space,0)
 		prompt="Find clothes in the newspaper or on your phone     ·     Esc   Close"
 		return
 	var key:String=items[at]
 	var item:Dictionary=catalog[key]
 	var filled:int=wardrobe.slots.size()-wardrobe.slots.count("")
 	var tag:="Packed   %d / %d"%[at+1,items.size()] if packed else "Rail   %d / 6"%filled
-	rail.show_piece(key,item.label,tag+"    ·    "+str(item.effect),direction)
-	var use:="Click   Hang" if packed else "Click   Wear" if not wearing(item) else "Click   Return to basics"
-	if packed and not free_slot():use="Rail full"
+	rail.show_piece(key,item.label,tag+space+"    ·    "+str(item.effect),direction)
+	var worn:=wearing(item)
+	var use:="Click   Return to basics" if worn else "Click   Wear"
+	if packed and not worn:use="Click   Hang" if free_slot() else "Rail full"
 	var hints:=PackedStringArray()
 	if items.size()>1:hints.append("Wheel   Browse")
 	hints.append(use)
-	if not packed:hints.append(Bindings.hint("R   Pack"))
+	if not packed and not worn:hints.append(Bindings.hint("R   Pack"))
+	var prices:Dictionary=wardrobe.get("styleShop",{}).get("resaleCents",{})
+	if not worn and prices.has(key):hints.append(Bindings.hint("X   Sell ")+UI.money(prices[key]))
 	if wardrobe.packed and filled:hints.append("Tab   Rail" if packed else "Tab   Suitcase")
 	hints.append("Esc   Close")
-	prompt="     ·     ".join(hints)
+	prompt="   ·   ".join(hints)
 
 func handle(event:InputEvent) -> void:
 	var key:int=KEY_NONE
@@ -260,6 +287,14 @@ func handle(event:InputEvent) -> void:
 			MOUSE_BUTTON_RIGHT:key=KEY_ESCAPE
 			MOUSE_BUTTON_WHEEL_UP:key=KEY_LEFT
 			MOUSE_BUTTON_WHEEL_DOWN:key=KEY_RIGHT
+	if key==KEY_NONE:return
+	builder.timeout=0
+	if sale_key and key not in [KEY_W,KEY_S,KEY_A,KEY_D]:
+		if key==KEY_ESCAPE:
+			sale_key=""
+			present()
+		elif key in [KEY_F,KEY_E,KEY_ENTER] and items[at]==sale_key:submit("sell")
+		return
 	if key==KEY_ESCAPE or key in [KEY_W,KEY_S,KEY_A,KEY_D] or (activity=="shower" and key in [KEY_F,KEY_E]):
 		close()
 		return
@@ -275,7 +310,14 @@ func handle(event:InputEvent) -> void:
 			packed=not packed
 			refresh(wardrobe)
 		KEY_R:
-			if not packed:submit("pack")
+			if not packed and not wearing(catalog[items[at]]):submit("pack")
+		KEY_X:
+			var id:String=items[at]
+			var prices:Dictionary=wardrobe.get("styleShop",{}).get("resaleCents",{})
+			if wearing(catalog[id]) or not prices.has(id):return
+			sale_key=id
+			prompt="Sell %s for %s?   ·   Click or Enter   Confirm   ·   Esc   Cancel"%[catalog[id].label,UI.money(prices[id])]
 		KEY_F,KEY_E,KEY_ENTER:
-			if not packed:submit("unequip" if wearing(catalog[items[at]]) else "equip")
+			if wearing(catalog[items[at]]):submit("unequip")
+			elif not packed:submit("equip")
 			elif free_slot():submit("hang")

@@ -293,6 +293,23 @@ func run() -> void:
 		timings.append(Time.get_ticks_usec()-then)
 	timings.sort()
 	print("Whole street block with saved layout, median %.3f ms p95 %.3f ms"%[timings[12]*.001,timings[22]*.001])
+	var tower:=shell.duplicate(true)
+	for i in 18:
+		tower.levels.append(tower.levels[1].duplicate(true))
+	# Open-sided slabs still need their stairs and floor finish.
+	tower.levels[7].windows=[[],[],[],[]]
+	tower.levels[7].gaps=[[0,0,18],[1,0,16],[2,0,18],[3,0,16]]
+	var build_start:=Time.get_ticks_usec()
+	b.replace_front(home,"",tower)
+	print("20-floor street silhouette and window shell %.2f ms"%[(Time.get_ticks_usec()-build_start)*.001])
+	var stacked:=locate(b).get_node("WindowInterior") as Street.Block.Facade.Contents
+	check(stacked.floors.size()==20 and stacked.poses.get("$spiral",[]).size()==19 and stacked.poses.get("$landing",[]).size()==1,"Intermediate floors must extend the spiral without duplicate guards")
+	if stacked.poses.has("$landing"):
+		check(stacked.poses["$landing"][0].origin.is_equal_approx(Vector3(5.5,19.*2.65,6.)),"Top landing height drifted from the playable level")
+	stacked.show_ground(true)
+	check(stacked.poses.get("$spiral",[]).size()==18,"A live threshold should replace only the lowest flight")
+	stacked.set_near(false)
+	check(stacked.poses.is_empty() and not stacked.get_child_count(),"Remote tower retained its detailed contents")
 	for level in shell.levels:
 		level.erase("walls")
 		level.erase("stripes")

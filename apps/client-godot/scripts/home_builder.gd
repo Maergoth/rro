@@ -1,13 +1,14 @@
 extends Control
 const Bindings=preload("res://scripts/control_bindings.gd")
-## One draft, two cameras. Tab frees the mouse at eye level. Selecting a
+## One draft for the whole lot. Tab frees the mouse at eye level. Selecting a
 ## furnishing returns directly to aiming without losing the player's place.
 signal closed(latest:Dictionary)
 signal manage_visits
-signal edit_outside
+signal exterior_updated(design:Dictionary)
 const UI=preload("res://scripts/atlas_ui.gd")
 const Layout=preload("res://scripts/ui_layout.gd")
 const Catalog=preload("res://scripts/home_catalog.gd")
+const Garden=preload("res://scripts/home_garden.gd")
 const Draft=preload("res://scripts/home_draft.gd")
 const Room=preload("res://scripts/home_room.gd")
 const Session=preload("res://scripts/home_session.gd")
@@ -58,7 +59,7 @@ var erase_delta:=0
 var price_box:=UI.box(Color("082b42f2"),REMOVE,12,2)
 var deleting:bool:
 	get:
-		if not building or not can_move or guest or pending or view.eye_view or piece or hit or tool=="stairs" or is_instance_valid(dialog):return false
+		if not building or editing_yard or not can_move or guest or pending or view.eye_view or piece or hit or tool=="stairs" or is_instance_valid(dialog):return false
 		if anchor!=Vector2.INF:return drag_tool=="erase"
 		return erasing or tool=="erase"
 var brush:String:
@@ -83,6 +84,8 @@ var owner_id:=""
 var guest:=false
 var can_move:=true
 var building:=false
+var editing_yard:=false
+var garden:Garden
 var opened_as_editor:=false
 var family:=false
 var interactions:=preload("res://scripts/home_interactions.gd").new()
@@ -161,13 +164,19 @@ func setup(host,data:Dictionary,editing:bool,preview:=false,joined:Dictionary={}
 
 func read_local(channel:String) -> void:
 	if building or touring or pending or closet.active:return
+	if closet.pending:
+		say("Waiting for the wardrobe to update.")
+		return
 	if channel=="phone" and not game.bootstrap.character.get("phone",false):
 		say("Phones and tablets are available in the paper outside.")
 		return
 	unlock()
 	hud.hide()
 	game.read_local(channel,func():
-		if not guest:interactions.update_pantry()
+		if not guest:
+			draft.state.cashCents=game.bootstrap.character.cashCents
+			update_controls()
+			interactions.update_pantry()
 		hud.show()
 		capture(),{},view.lens,photo_input)
 
@@ -187,10 +196,7 @@ func header() -> void:
 	bar.build(draft.state.home.name,"home")
 	nav.back=bar.command("Back",back)
 	bar.row.move_child(nav.back,0)
-	var line:="Tour" if touring else "Renting" if draft.state.home.tenure=="rent" else "Owned"
-	if family:line="With parents"
-	if guest:line="Visiting"
-	nav.room=bar.readout("Home","%s    ·    %.1f m²    ·    %s"%[line,draft.limit.get_area()*.25*draft.floors.size(),draft.state.home.regionName])
+	nav.room=bar.readout("Home","")
 	nav.money=bar.readout("Cash","",bar.GOLD)
 	nav.balance=bar.readout("Balance","")
 	if touring:
@@ -203,13 +209,10 @@ func header() -> void:
 	if not touring and owner_id:
 		if not guest:
 			nav.visitors=bar.command("Access",show_visitors)
-			if not family and draft.state.home.has("siteId"):
-				nav.outside=bar.command("Edit outside",open_yard)
-				# The exterior studio restores keyboard focus to its launcher.
-				nav.outside.focus_mode=FOCUS_ALL
-				nav.outside.tooltip_text="Garden and paving" if draft.state.home.tenure=="rent" else "Garden, paving and finishes"
 		nav.group=bar.command("Group up",group_up,"G")
 		nav.phone=bar.command("Phone",read_local.bind("phone"),"P")
+	if can_move and not guest and draft.state.get("outside",{}) and draft.state.home.has("siteId"):
+		nav.outside=bar.command("Outside",open_yard,"G")
 	nav.view=bar.command("",toggle_view,"V")
 	nav.undo=bar.command("Undo",history.bind(false))
 	nav.redo=bar.command("Redo",history.bind(true))
@@ -230,8 +233,9 @@ func fit_header() -> void:
 	nav.back.visible=hud.visible
 	# The floor, capacity and purchase quote belong to the header. The old
 	# first-person label at the top of the stage was behind the new bar.
-	var prefix:="Floor %d   ·   "%(draft.level+1) if floor_buttons else ""
-	if building:prefix+="%d / %d pieces   ·   "%[draft.placed,draft.state.home.objectLimit]
+	var prefix:="Floor %d   ·   "%(draft.level+1) if draft.floors.size()>1 and not editing_yard else ""
+	if editing_yard:prefix="Garden   ·   %d / %d pieces   ·   "%[draft.yard.objects.size(),garden.object_limit()]
+	elif building:prefix+="%d / %d pieces   ·   "%[draft.placed,draft.state.home.objectLimit]
 	bar.title.text=prefix+draft.state.home.name
 	bar.title.tooltip_text=bar.title.text
 	nav.room.visible=not building and bar.size.x>=1420
@@ -265,14 +269,14 @@ func footer() -> void:
 	controls.fit=Catalog.button(tools,Rect2(228,14,77,48),"Fit",camera.bind(KEY_HOME))
 	controls.focus=Catalog.button(tools,Rect2(20,14,135,48),"Resume",capture)
 	controls.entry=Catalog.button(tools,Rect2(163,14,140,48),"Front door",camera.bind(KEY_HOME))
-	if draft.floors.size()>1 or draft.can_add_level():
-		for index in 2:
-			var b:=Catalog.button(tools,Rect2(314+97*index,14,89,48),"Floor %d"%(index+1),change_level.bind(index))
-			b.tooltip_text="Page Up / Page Down"
-			floor_buttons.append(b)
+	controls.floor=UI.text(tools,Rect2(373,12,72,52),"",16,PAPER,740,CENTER)
+	for index in 2:
+		var b:=Catalog.button(tools,Rect2(314+131*index,14,58,48),"Up" if index else "Down",step_level.bind(1 if index else -1),Catalog.PALE,15)
+		b.tooltip_text="Page Up" if index else "Page Down"
+		floor_buttons.append(b)
 	tip=UI.text(tools,Rect2(320,0,856,73),"",17,MIST,670,CENTER)
 	controls.store=Catalog.button(tools,Rect2(1320,14,134,48),Bindings.hint("X   Store"),store)
-	controls.cancel=Catalog.button(tools,Rect2(1462,14,121,48),"Cancel",cancel)
+	controls.cancel=Catalog.button(tools,Rect2(1462,14,121,48),"Cancel",cancel_tool)
 	if guest:controls.store.hide()
 	if touring:
 		for node in [controls.store,controls.cancel]:node.hide()
@@ -296,7 +300,7 @@ func refresh_ui_scale() -> void:
 	controls.right.position.x=controls.left.position.x+97.
 	controls.store.position.x=tools.size.x-280
 	controls.cancel.position.x=tools.size.x-138
-	tip.position.x=516. if floor_buttons and (building or touring) else 320.
+	tip.position.x=516. if controls.floor.visible else 320.
 	var space:=500. if view.eye_view and piece else 290. if building else 20.
 	tip.size.x=maxf(10.,tools.size.x-space-tip.position.x)
 	var top:=maxf(90.,bar.size.y*bar.scale.y+6.)
@@ -305,6 +309,9 @@ func refresh_ui_scale() -> void:
 	catalog.scale=Vector2.ONE*fit
 	catalog.position=Vector2(width-15.-catalog.size.x*fit,top)
 	Layout.place(catalog,"catalog",hud.size)
+	if garden:
+		garden.position=catalog.position
+		garden.scale=catalog.scale
 	fit_header()
 	position_tip()
 
@@ -334,8 +341,14 @@ func switch_view(first:bool) -> void:
 	update_controls()
 
 func toggle_view() -> void:
-	if not building and not touring:return
-	switch_view(not view.eye_view)
+	if pending or (not building and not touring):return
+	if editing_yard:garden.toggle_overhead()
+	else:switch_view(not view.eye_view)
+
+func step_level(direction:int) -> bool:
+	if editing_yard or not (building or touring or (looking and stair_destination>=0)):return false
+	change_level(draft.level+direction)
+	return true
 
 func change_level(index:int) -> void:
 	if pending or is_instance_valid(dialog) or draft.level==index or index<0 or index>=draft.floors.size():return
@@ -349,7 +362,7 @@ func change_level(index:int) -> void:
 # Furniture thumbnails and swatches are only needed by the editor.
 func prepare_catalog() -> void:
 	if touring or guest or family or catalog.draft:return
-	if draft.can_add_level():catalog.tab="Build"
+	if draft.floors.size()==1 and draft.plan.get("buildSite",false) and draft.state.home.tenure=="own":catalog.tab="Build"
 	catalog.setup(draft,view)
 	catalog.selected.connect(select)
 
@@ -365,6 +378,7 @@ func start_build() -> void:
 	aim()
 
 func finish_build() -> void:
+	release_garden()
 	cancel()
 	building=false
 	opened_as_editor=false
@@ -407,6 +421,7 @@ func _notification(what:int) -> void:
 	if what!=NOTIFICATION_APPLICATION_FOCUS_OUT and (what!=NOTIFICATION_VISIBILITY_CHANGED or is_visible_in_tree()):return
 	if not is_node_ready():return
 	if what==NOTIFICATION_APPLICATION_FOCUS_OUT:unlock()
+	if editing_yard and garden and garden.placing():garden.cancel()
 	reset_drag()
 	pointer=Vector2(-1,-1)
 	if draft.state:aim()
@@ -419,10 +434,40 @@ func show_visitors() -> void:
 	if not pending and not guest and not touring:manage_visits.emit()
 
 func open_yard() -> void:
-	if not building or pending or guest or family or touring or is_instance_valid(dialog):return
+	if not building or pending or guest or family or touring or is_instance_valid(dialog) or not draft.yard:return
+	set_area(not editing_yard)
+
+# The two catalogs share a stage, scale, toolbar, budget and history. Only
+# allocate the yard preview when requested, and retire it on leaving Build.
+func set_area(outside:bool) -> void:
+	if outside==editing_yard:return
 	unlock()
 	cancel()
-	edit_outside.emit()
+	if outside:
+		if view.eye_view:switch_view(false)
+		if not garden:
+			garden=Garden.new()
+			UI.place(hud,garden,Rect2(catalog.position,catalog.size))
+			garden.mount(self)
+		else:garden.read_lot()
+	editing_yard=outside
+	hover={}
+	view.visible=not outside
+	garden.visible=outside
+	garden.sky.visible=outside
+	pointer=stage.get_local_mouse_position()
+	update_controls()
+	aim()
+
+func release_garden() -> void:
+	if not garden:return
+	editing_yard=false
+	view.show()
+	garden.hide()
+	garden.sky.hide()
+	garden.sky.queue_free()
+	garden.queue_free()
+	garden=null
 
 func group_up() -> void:
 	if pending or touring or building or not session or is_instance_valid(dialog):return
@@ -448,6 +493,7 @@ func permissions(allowed:bool,kind:String) -> void:
 	admission=kind
 	can_move=allowed
 	if not allowed:
+		release_garden()
 		building=false
 		if is_instance_valid(dialog) and not dialog is GamePanel:dismiss()
 		cancel()
@@ -468,7 +514,8 @@ func receive_layout(latest:Dictionary) -> void:
 		say("This room changed. Review the update before saving.")
 		return
 	newer={}
-	if tool or hit or anchor!=Vector2.INF:cancel()
+	if editing_yard or tool or hit or anchor!=Vector2.INF:cancel()
+	if draft.yard:exterior_updated.emit(draft.state.outside.exterior)
 	# The cabinet lease checks the revised plan. A visitor's game can keep
 	# running across unrelated furniture edits and rearrangement permissions.
 	if is_instance_valid(dialog) and not dialog is GamePanel and not draft.dirty():dismiss()
@@ -480,8 +527,8 @@ func back() -> void:
 	if is_instance_valid(dialog):
 		dismiss()
 		return
-	if tool or hit or anchor!=Vector2.INF or deleting:
-		cancel()
+	if tool or hit or anchor!=Vector2.INF or deleting or (editing_yard and (garden.placing() or garden.tab=="Ground")):
+		cancel_tool()
 		return
 	if looking:
 		unlock()
@@ -502,7 +549,8 @@ func back() -> void:
 	Catalog.button(box,Rect2(320,149,281,54),"Keep editing",dismiss,LIME).grab_focus()
 
 func dismiss() -> void:
-	if dialog is GamePanel:dialog.close()
+	if editing_yard and dialog==garden.dialog:garden.dismiss()
+	elif dialog is GamePanel:dialog.close()
 	else:
 		dialog.hide()
 		dialog.queue_free()
@@ -515,7 +563,9 @@ func discard() -> void:
 		close()
 		return
 	dismiss()
+	release_garden()
 	draft.setup(newer if newer else draft.state)
+	if newer and draft.yard:exterior_updated.emit(draft.yard)
 	newer={}
 	refresh()
 	finish_build()
@@ -543,8 +593,8 @@ func save() -> void:
 	cancel()
 	pending=true
 	update_controls()
-	if session:session.save(draft.payload())
-	else:game.api.post_json("/v1/housing",draft.payload(),saved)
+	if session:session.save(draft.payload(true))
+	else:game.api.post_json("/v1/housing",draft.payload(true),saved)
 
 func review_update() -> void:
 	if is_instance_valid(dialog):return
@@ -555,7 +605,7 @@ func review_update() -> void:
 	var box:=Panel.new()
 	box.add_theme_stylebox_override("panel",UI.box(PAPER,Color.TRANSPARENT,24))
 	UI.place(dialog,box,Rect2(448,335,704,229))
-	UI.text(box,Rect2(20,18,664,55),"Someone else edited the room",27,INK,820,CENTER)
+	UI.text(box,Rect2(20,18,664,55),"Someone else edited the home",27,INK,820,CENTER)
 	UI.text(box,Rect2(18,76,668,53),"Reload to discard your unsaved edits, or undo conflicting moves.",18,INK,620,CENTER)
 	Catalog.button(box,Rect2(27,149,310,54),"Reload saved home",reload_saved)
 	Catalog.button(box,Rect2(352,149,325,54),"Keep editing",dismiss,LIME).grab_focus()
@@ -564,6 +614,7 @@ func reload_saved() -> void:
 	dismiss()
 	cancel()
 	draft.setup(newer)
+	if draft.yard:exterior_updated.emit(draft.yard)
 	newer={}
 	refresh()
 
@@ -571,7 +622,10 @@ func saved(ok:bool,data:Dictionary,_code:int) -> void:
 	pending=false
 	if ok:
 		var charge:int=draft.costs
+		var garden_changed:=draft.yard_dirty()
+		release_garden()
 		draft.setup(data)
+		if garden_changed and draft.yard:exterior_updated.emit(draft.yard)
 		refresh()
 		finish_build()
 		say("Home saved"+("   ·   Received "+UI.money(-charge) if charge<0 else "   ·   Paid "+UI.money(charge) if charge else ""))
@@ -585,8 +639,9 @@ func say(message:String) -> void:
 
 func refresh() -> void:
 	mark_item("")
+	if editing_yard:garden.read_lot()
 	view.refresh()
-	access=draft.all_access_issue()
+	if building:access=draft.all_access_issue()
 	if building and catalog.draft:
 		catalog.refresh()
 		catalog.highlight(tool,option)
@@ -595,23 +650,34 @@ func refresh() -> void:
 
 func update_controls() -> void:
 	var at_limit:bool=draft.placed>=draft.state.home.objectLimit
-	var show_floors:=draft.floors.size()>1 and (building or touring)
+	var line:="Tour" if touring else "Renting" if draft.state.home.tenure=="rent" else "Owned"
+	if family:line="With parents"
+	if guest:line="Visiting"
+	nav.room.text="%s    ·    %.1f m²    ·    %s"%[line,draft.limit.get_area()*.25*draft.floors.size(),draft.state.home.regionName]
+	var show_floors:=draft.floors.size()>1 and (building or touring) and not editing_yard
+	controls.floor.visible=show_floors
+	controls.floor.text="%d / %d"%[draft.level+1,draft.floors.size()]
 	for index in floor_buttons.size():
 		var b:=floor_buttons[index]
 		b.visible=show_floors
-		b.disabled=pending
-		Catalog.skin(b,LIME if index==draft.level else Catalog.PALE)
+		b.disabled=pending or draft.level==(draft.floors.size()-1 if index else 0)
+		Catalog.skin(b,Catalog.PALE)
 	controls.entry.text="Landing" if draft.level else "Front door"
 	controls.entry.tooltip_text=controls.entry.text+"   ·   Home"
 	bar.show_personal(not touring and not building and not owner_id.is_empty())
 	nav.build.visible=can_move and not building
 	nav.view.visible=building or touring
+	nav.view.disabled=pending
 	if nav.has("visitors"):nav.visitors.visible=not building
 	if nav.has("outside"):
 		nav.outside.visible=building
 		nav.outside.disabled=pending
+		nav.outside.text="Inside" if editing_yard else "Outside"
+		nav.outside.tooltip_text="Return to the rooms" if editing_yard else "Garden and paving" if draft.state.home.tenure=="rent" else "Garden, paving and finishes"
+	if garden:garden.busy=pending
+	nav.view.text=("Angled view" if garden.view.overhead else "Overhead") if editing_yard else ("Floor plan" if view.eye_view else "First person")
 	if nav.has("group"):nav.group.visible=not building
-	catalog.visible=building and not guest
+	catalog.visible=building and not guest and not editing_yard
 	for item in [nav.undo,nav.redo,nav.save,controls.cancel]:item.visible=building
 	controls.store.visible=building and not guest
 	nav.undo.disabled=pending or not draft.undo_stack
@@ -627,12 +693,13 @@ func update_controls() -> void:
 	if guest:
 		nav.rights.text="House key" if admission=="key" else "One visit"
 		nav.balance.text="Can move furniture" if can_move else "Visit only"
-	controls.left.text="−90°" if piece else Bindings.hint("Q   Left")
-	controls.right.text="+90°" if piece else Bindings.hint("E   Right")
+	var carrying:=not piece.is_empty() or (editing_yard and not garden.held.is_empty())
+	controls.left.text="−90°" if carrying else Bindings.hint("Q   Left")
+	controls.right.text="+90°" if carrying else Bindings.hint("E   Right")
 	for turn in [controls.left,controls.right]:
 		turn.visible=not view.eye_view or not piece.is_empty()
 		turn.disabled=pending
-		turn.tooltip_text="Rotate furniture" if piece else "Turn the camera"
+		turn.tooltip_text="Rotate piece" if carrying else "Turn the camera"
 	controls.store.disabled=not piece or not view.targets.has(piece.id)
 	controls.store.text=Bindings.hint("X   Remove") if piece and not draft.owned.has(piece.id) else Bindings.hint("X   Store")
 	controls.cancel.disabled=not tool
@@ -647,8 +714,13 @@ func update_controls() -> void:
 	if tool in Catalog.TOOLS:tip.text="Drag along a grid edge   ·   Ctrl erases walls   ·   Right click to finish"
 	if tool=="solid":tip.text="Drag from a corner   ·   Shift + click paints the room   ·   Ctrl erases"
 	if tool=="erase":tip.text="Drag over walls or click furniture   ·   Right click to finish"
-	if tool=="stairs":tip.text="Move stairs on both floors   ·   Click to place   ·   Right click cancels"
+	if tool=="stairs":tip.text="Move stairs on all floors   ·   Click to place   ·   Right click cancels"
 	if not building:tip.text=Bindings.hint("WASD to walk   ·   Click to interact   ·   Tab for menu") if view.eye_view else Bindings.hint("Wheel to zoom   ·   Middle drag to pan   ·   V to walk inside")
+	if editing_yard:
+		tip.text=garden.guidance()
+		controls.cancel.disabled=pending or (not garden.placing() and garden.tab!="Ground")
+		controls.store.text=Bindings.hint("X   Remove")
+		garden.hint()
 	if access:tip.text=access
 	if draft.costs>draft.state.cashCents:tip.text="Over budget by "+UI.money(draft.costs-draft.state.cashCents)+"   ·   Undo to reduce the bill"
 	tip.add_theme_color_override("font_color",RED if access or draft.costs>draft.state.cashCents else MIST)
@@ -656,14 +728,30 @@ func update_controls() -> void:
 	stage.queue_redraw()
 
 func history(forward:bool) -> void:
-	if pending or not building:return
+	if pending or not building or not (draft.redo_stack if forward else draft.undo_stack):return
 	cancel()
+	var prior_yard:=draft.yard
+	var prior_floors:=draft.floors
 	draft.history(forward)
+	var outside:=not is_same(prior_yard,draft.yard)
 	if newer and draft.merge_saved(newer):newer={}
-	refresh()
+	if nav.has("outside"):set_area(outside)
+	if outside and editing_yard and is_same(prior_floors,draft.floors):
+		garden.read_lot()
+		update_controls()
+	else:refresh()
+
+func cancel_tool() -> void:
+	if pending:return
+	if editing_yard:garden.cancel_tool()
+	else:cancel()
 
 func cancel() -> void:
 	if pending:return
+	if editing_yard:
+		timeout=0
+		garden.cancel()
+		return
 	reset_drag()
 	tool=""
 	option=""
@@ -677,18 +765,18 @@ func cancel() -> void:
 	aim()
 
 func select(kind:String,id:String,serial:String) -> void:
-	if pending or not building or guest:return
+	if pending or not building or guest or editing_yard:return
 	if kind and kind!="piece" and draft.state.home.tenure!="own":return
 	if kind=="stairs" and not draft.stairwell.has_area():return
 	cancel()
 	if not kind:return
 	if kind=="add_level":
-		var problem:=draft.add_level()
+		var problem:=draft.add_level(session.people,session.local_id) if session else draft.add_level()
 		if problem:say(problem)
 		else:
 			if view.eye_view:switch_view(false)
 			refresh()
-			say("Stairs installed   ·   Move stairs or select Floor 2 to build upstairs")
+			say("Stairs installed   ·   Building on floor %d   ·   PgUp / PgDn to change floors"%(draft.level+1))
 		return
 	tool=kind
 	option=id
@@ -719,7 +807,8 @@ func pick(obj:Dictionary,drag:=false) -> void:
 	aim()
 
 func turn_button(direction:int) -> void:
-	if piece:rotate_piece(direction)
+	if editing_yard:garden.turn_button(direction)
+	elif piece:rotate_piece(direction)
 	else:camera(KEY_Q if direction<0 else KEY_E)
 
 func rotate_piece(direction:=1) -> void:
@@ -729,6 +818,9 @@ func rotate_piece(direction:=1) -> void:
 
 func store() -> void:
 	if pending or not building or not can_move or guest:return
+	if editing_yard:
+		garden.remove_item()
+		return
 	var obj:=piece if piece else hover
 	if not obj or not view.targets.has(obj.id):return
 	var owned:bool=draft.owned.has(obj.id)
@@ -790,10 +882,16 @@ func place_stairs() -> void:
 	cancel()
 	if moved:
 		refresh()
-		say("Stairs moved on both floors")
+		say("Stairs moved on all floors")
 
 func camera(key:int) -> void:
 	if pending or anchor!=Vector2.INF:return
+	if editing_yard:
+		garden.turn_button(-1 if key==KEY_Q else 1 if key==KEY_E else 0)
+		return
+	if piece and key in [KEY_Q,KEY_E]:
+		rotate_piece(-1 if key==KEY_Q else 1)
+		return
 	if view.eye_view and key==KEY_HOME:view.return_to_door()
 	else:view.key_input(key)
 	aim()
@@ -802,6 +900,9 @@ func inside() -> bool:
 	return Rect2(Vector2.ZERO,stage.size).has_point(pointer)
 
 func leave_stage() -> void:
+	if editing_yard:
+		garden.aim(Garden.Preview.EMPTY)
+		return
 	if not looking and not hit:
 		pointer=Vector2(-1,-1)
 		aim()
@@ -852,6 +953,7 @@ func wall_vertex(point:Vector2) -> Vector2:
 	return node
 
 func aim() -> void:
+	if editing_yard:return
 	find_target()
 	if tool=="stairs":
 		if stroke.has("stairs"):view.preview_stairs(stroke.stairs,view.red if issue else view.green)
@@ -1037,6 +1139,9 @@ func click(pressed:bool) -> void:
 
 func stage_input(event:InputEvent) -> void:
 	if pending or looking or is_instance_valid(dialog) or not event is InputEventMouse:return
+	if editing_yard:
+		garden.stage_input(event)
+		return
 	if view.eye_view:
 		if event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT:capture()
 		return
@@ -1110,7 +1215,9 @@ func _input(event:InputEvent) -> void:
 		match Bindings.code(event):
 			KEY_C:open_sheet("duty_character")
 			KEY_I:open_sheet("field_inventory")
-			KEY_G:group_up()
+			KEY_G:
+				if building:open_yard()
+				else:group_up()
 			KEY_P:
 				if building or not session:return
 				read_local("phone")
@@ -1123,8 +1230,7 @@ func _input(event:InputEvent) -> void:
 				else:camera(Bindings.code(event))
 			KEY_Q,KEY_HOME:camera(Bindings.code(event))
 			KEY_PAGEUP,KEY_PAGEDOWN:
-				if building or touring:change_level(draft.level+(1 if event.keycode==KEY_PAGEUP else -1))
-				else:return
+				if not step_level(1 if event.keycode==KEY_PAGEUP else -1):return
 			KEY_V:toggle_view()
 			KEY_B:
 				if not building:start_build()
@@ -1148,7 +1254,11 @@ func _process(dt:float) -> void:
 	var message:=""
 	var color:=PAPER
 	var kind:=brush
-	if piece:
+	if editing_yard:
+		message=garden.prompt()
+		if garden.issue:color=RED
+		elif garden.held and garden.target!=Garden.Preview.EMPTY:color=GREEN
+	elif piece:
 		var def:Dictionary=draft.catalog[option]
 		message=def.name+"   ·   %d°   ·   "%piece.rotation
 		if not issue and not draft.owned.has(piece.id) and not view.targets.has(piece.id) and not draft.on_other_floor(piece.id):message+=UI.money(def.priceCents)+" on save   ·   "
@@ -1170,9 +1280,9 @@ func _process(dt:float) -> void:
 		message=draft.catalog[hover.definitionId].name+"   ·   Click to move"
 		if not guest:message+=Bindings.hint("   ·   X to ")+("store" if draft.owned.has(hover.id) else "remove")
 	elif stair_hover:
-		message="Stairs   ·   Click or drag to move on both floors"
+		message="Stairs   ·   Click or drag to move on all floors"
 	elif kind=="stairs":
-		message=issue if issue else "Move stairs   ·   Both floors and the landing move together   ·   Free"
+		message=issue if issue else "Move stairs   ·   All flights and landings move together   ·   Free"
 		color=RED if issue else GREEN
 	elif kind=="switch":
 		message="Choose a solid wall for the switch."
@@ -1273,7 +1383,7 @@ func draw_erase_price() -> void:
 	stage.draw_string(label_face,at+Vector2(12,22),text,HORIZONTAL_ALIGNMENT_LEFT,-1,16,PAPER)
 
 func draw_stage() -> void:
-	if not is_instance_valid(view) or closet.active or is_instance_valid(dialog) or pending:return
+	if editing_yard or not is_instance_valid(view) or closet.active or is_instance_valid(dialog) or pending:return
 	if view.eye_view:
 		if not looking:return
 		var p:=pointer

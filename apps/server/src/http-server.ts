@@ -14,9 +14,10 @@ import {companyComputer,computerPermissions} from "./company-computer.js";
 import { creatorPatch } from "./creator.js";
 import {closet} from "./closet.js";
 import {oncePerOrder} from "./commerce.js";
+import {personalInventory,manageInventory} from "./personal-inventory.js";
 import {buyStartingCar,requireStartingCar,startingCar,previewCars,previewNewCars,setupFee,CHARACTER_CREATION_CENTS} from "./starting-car.js";
 import {checkout, draftRevision, finishMove, nextLineupSeed, startMove} from "./character-checkout.js";
-import {assertCanShop, assertStyleOwnership, changeStyle, styleShop} from "./style-shop.js";
+import {assertCanShop, assertOutfitUnchanged, changeStyle, equippedStyles, styleShop} from "./style-shop.js";
 import { restaurantMenu, setMenu, menuDraft } from "./menu.js";
 import {menuRates} from "./menu-upkeep.js";
 import {staffMenu} from "./staff-menu.js";
@@ -49,6 +50,9 @@ import {readNotepad,saveNotepad} from "./notepad.js";
 import {WorldNotices} from "./world-notices.js";
 
 const MAX_BODY_BYTES = 256 * 1024;
+// An authenticated full rebuild may include 20 floors of 56×44 cells,
+// walls and switches. Normal editor saves omit unchanged upper grids.
+const MAX_HOME_BYTES = 24 * 1024 * 1024;
 
 function send(res: ServerResponse, status: number, payload: unknown): void {
   const encoded = serverTiming.encode(payload);
@@ -94,6 +98,7 @@ import {phone} from "./phone.js";
 import {changeHousing,furnitureProgress,housing,housingOptions,housingParcels,housingSummary} from "./housing.js";
 import {Parlor} from "./parlor.js";
 import {accessibleHomes,visitDirectory,homeVisit} from "./home-visits.js";
+import {compactHomePlan} from "./home-layout.js";
 import {characterLook} from "./character-look.js";
 import {maxLevel,skillWeb,specialize} from "./mastery.js";
 import {bonusHistory} from "./service-bonus.js";
@@ -102,6 +107,15 @@ import {getCrew,manageCrew} from "./crew.js";
 import {npcStaffSettings,setNpcStaff} from "./npc-staff.js";
 import {lastPay,setWages,wageSettings} from "./payroll.js";
 
+function sendHome(req:IncomingMessage,res:ServerResponse,payload:ReturnType<typeof housing>|ReturnType<typeof homeVisit>){
+  const data="data" in payload?payload.data:payload;
+  if(req.headers["x-rro-home-format"]==="finish-runs"&&data&&"home" in data&&data.home){
+    const packed={...data,home:{...data.home,layout:compactHomePlan(data.home.layout)}};
+    return send(res,200,"data" in payload?{...payload,data:packed}:packed);
+  }
+  return send(res,200,payload);
+}
+
 function roster(db:Database,registry:ContentRegistry,account:AuthenticatedAccount) {
   const {streak,balance,accountCents}=careerStatus(db,account.characterId);
   const characters=db.prepare("SELECT * FROM characters WHERE account_id=? AND retired_period IS NULL ORDER BY created_at,rowid").all(account.id)
@@ -109,7 +123,7 @@ function roster(db:Database,registry:ContentRegistry,account:AuthenticatedAccoun
       const id=String(row.id),roleId=String(row.active_role_id);
       return {id,name:row.name,level:row.level,xp:row.xp,skillPoints:row.skill_points,roleId,activeRoleId:roleId,
         streak,balance,sharedCents:accountCents,cashCents:accountCents,
-        appearance:characterLook(row,styleShop(db,id,roleId,false).equipped),
+        appearance:characterLook(row,equippedStyles(db,id)),
         upkeepCents:personalCosts(db,registry,id).totalCents,
         homeRegionId:row.home_region_id,starter:training(db,registry,id).starter};
     });
@@ -170,9 +184,10 @@ function updateAppearance(db: Database, registry: ContentRegistry, account: Auth
   const color = (value: unknown, fallback: string): string => /^#[0-9A-Fa-f]{6}$/.test(String(value ?? "")) ? String(value) : fallback;
   const current = db.prepare("SELECT * FROM characters WHERE id = ?").get(account.characterId) as any;
   const update = body.creator === undefined ? null : creatorPatch(body.creator);
-  if (update) assertStyleOwnership(db,account.characterId,JSON.parse(update.record));
+  if (update) assertOutfitUnchanged(current.creator_json,JSON.parse(update.record));
   if (update) body = { ...body, ...update };
   const outfit = registry.content.appearance.outfitSilhouettes.includes(String(body.outfit)) ? String(body.outfit) : current.outfit;
+  if(outfit!==current.outfit)throw new ApiError(403,"Change clothes at a wardrobe.");
   const primary = color(body.primaryColor, current.primary_color);
   const secondary = color(body.secondaryColor, current.secondary_color);
   const skinTone = color(body.skinTone, current.skin_tone);
@@ -353,15 +368,14 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
       if(method==="GET" && url.pathname==="/v1/housing/visits")
         return send(res,200,visitDirectory(db,account.characterId));
       if(method==="POST" && url.pathname==="/v1/housing/visits")
-        return send(res,200,homeVisit(db,account.characterId,sessionId,await readBody(req,8*MAX_BODY_BYTES)));
+        return sendHome(req,res,homeVisit(db,account.characterId,sessionId,await readBody(req,MAX_HOME_BYTES)));
       if (method==="GET" && url.pathname==="/v1/housing")
-        return send(res,200,housing(db,account.characterId,url.searchParams.get("regionId")??undefined,
+        return sendHome(req,res,housing(db,account.characterId,url.searchParams.get("regionId")??undefined,
           url.searchParams.get("preview")??undefined,url.searchParams.get("area")??undefined,url.searchParams.get("shape")??undefined,
           url.searchParams.has("lot")?Number(url.searchParams.get("lot")||NaN):undefined));
       if (method==="POST" && url.pathname==="/v1/housing"){
-        // Large custom homes submit two floors of up to 56 × 44 tiles, walls and switches.
-        const body=await readBody(req,8*MAX_BODY_BYTES);
-        return send(res,200,changeHousing(db,account.characterId,body));
+        const body=await readBody(req,MAX_HOME_BYTES);
+        return sendHome(req,res,changeHousing(db,account.characterId,body));
       }
       if (method === "GET" && url.pathname === "/v1/bootstrap") {
         const ownedRestaurants = db.prepare(`SELECT id,name,region_id AS regionId,rating,sanitation,treasury_cents AS treasuryCents,
@@ -402,8 +416,10 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
         const input=await readBody(req),apply=()=>closet(db,registry,account.characterId,input);
         return send(res,200,input.action==="buy"?oncePerOrder(db,account.id,input,apply):apply());
       }
+      if (method === "POST" && url.pathname === "/v1/character/inventory/manage")
+        return send(res,200,manageInventory(db,registry,account,await readBody(req)));
       if (method === "GET" && url.pathname === "/v1/character/inventory") {
-        const state=getInventoryState(db,account);
+        const state=url.searchParams.get("gear")==="1"?personalInventory(db,account):getInventoryState(db,account);
         if(url.searchParams.get("fishing")==="1")state.fishing=fishingInventory(db,account.characterId);
         return send(res,200,state);
       }

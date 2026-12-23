@@ -124,7 +124,10 @@ func refresh() -> void:
 	note.visible=not browse.visible and (tab!="Build" or not categories)
 	# Finish swatches depend on the active category only. Keep the palette
 	# and its scroll position intact through long runs of brush strokes.
-	if tab=="Build" and displayed==category and category!="Switches" and (category!="Walls" or cards.has("add_level")==draft.can_add_level()):return
+	if tab=="Build" and displayed==category and category!="Switches":
+		if category!="Walls":return
+		var next_level:=draft.floors.size()+1 if draft.can_add_level() else 0
+		if (cards.add_level.get_meta("target_floor") if cards.has("add_level") else 0)==next_level:return
 	displayed=category if tab=="Build" else ""
 	grid.columns=1 if displayed=="Switches" else 2
 	for child in grid.get_children():
@@ -236,13 +239,16 @@ func build_tab() -> void:
 			if draft.rates and tool in ["door","window"]:b.text+=" +"+UI.money(draft.rates.openings[tool])
 		if draft.can_add_level():
 			var upper:=make_card("add_level",choose.bind("add_level","",""),44)
-			upper.text="Add upstairs"
-			upper.tooltip_text="Install a staircase and open the second floor for building. Included with the lot."
+			var target:=draft.floors.size()+1
+			upper.set_meta("target_floor",target)
+			upper.text="Stairs to %d   %s"%[target,UI.money(draft.flight_price())]
+			upper.tooltip_text="Install one flight to open floor %d for building. The stairs line up on every level."%target
 		if draft.stairwell.has_area():
 			var stairs:=make_card("stairs",choose.bind("stairs","",""),44)
 			stairs.text="Move stairs"
-			stairs.tooltip_text="Move the staircase and landing on both floors together."
-			var scope:=UI.text(grid,Rect2(),"Both floors   ·   Free",15,SEA,680,CENTER)
+			stairs.tooltip_text="Move every flight and landing together for free."
+		if cards.has("add_level")!=cards.has("stairs"):
+			var scope:=UI.text(grid,Rect2(),"2 × 3 tiles" if draft.can_add_level() else "Top floor reached",15,SEA,680,CENTER)
 			scope.custom_minimum_size=Vector2(175,44)
 		for id in WALLS:
 			var b:=make_card(id,finish.bind(id),56)

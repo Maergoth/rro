@@ -5,6 +5,7 @@ const UI=preload("res://scripts/atlas_ui.gd")
 const SIDES:=[Vector2i.UP,Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT]
 const EDGES:=["north","east","south","west"]
 var state:Dictionary
+var yard:Dictionary={}
 var floors:Array=[]
 var level:=0
 var plan:Dictionary:
@@ -28,6 +29,9 @@ var build_cost:=0
 var rates:Dictionary={}
 var old_floors:Array=[]
 var old_walls:Array[Dictionary]=[]
+var blank_floor:Dictionary={}
+var quotes:Array=[]
+var paths:Array=[]
 var preview_key:=[]
 var preview_cents:=0
 var room_brush:={}
@@ -113,6 +117,7 @@ func stair_issue(at:Vector2i) -> String:
 
 func check_stairs(area:Rect2i) -> String:
 	var cutout:=Rect2i(area.position,area.size-Vector2i.DOWN)
+	if area.has_point(Vector2i(floori(limit.size.x*.5),limit.size.y-1)):return "Keep the front entrance clear."
 	for index in floors.size():
 		var prefix:="Floor %d   ·   "%(index+1)
 		for obj in floors[index].objects:
@@ -131,10 +136,12 @@ func check_stairs(area:Rect2i) -> String:
 	return problem
 
 func can_add_level() -> bool:
-	return floors.size()==1 and state.home.tenure=="own" and plan.get("buildSite",false)
+	return state.home.tenure=="own" and floors.size()<clampi(int(rates.get("maxFloors",20)),1,20)
 
-func add_level() -> String:
-	if not can_add_level():return "This plan cannot add another floor."
+func flight_price() -> int:
+	return int(rates.get("stairsCents",25000))
+
+func first_flight(people:Array,local_id:String) -> Rect2i:
 	# Search out from the front so the default flight can be installed
 	# after a partial build. The usual Move stairs tool can then position it.
 	var area:=Rect2i(entry+Vector2i(1,-4),Vector2i(2,3))
@@ -145,15 +152,32 @@ func add_level() -> String:
 	for point in candidates:
 		area.position=point
 		if area.has_point(entry) or check_stairs(area):continue
+		var clearance:=Rect2(area).grow(.35)
+		if people.any(func(person):return person.id!=local_id and clearance.has_point(Vector2(person.x,person.y))):continue
+		return area
+	return Rect2i()
+
+func add_level(people:Array=[],local_id:="") -> String:
+	if not can_add_level():return "This plan cannot add another floor."
+	# An isolated room will fail every candidate position. Explain the
+	# real problem once before searching the entire lot.
+	var issue:=all_access_issue()
+	if issue:return issue
+	var area:=stairwell if stairwell.has_area() else first_flight(people,local_id)
+	if not area.has_area():return "Clear a two by three tile space for the stairs and landing."
+	if not blank_floor:
 		var cells:=[]
 		for cell in plan.cells:
 			cells.append({"x":cell.x,"y":cell.y,"surfaceId":"pattern-cement","roomTag":"home","walkable":true,"unfinished":true})
-		remember()
-		floors=[plan.merged({"stairs":{"x":point.x,"y":point.y,"width":2,"height":3}}),
-			{"width":limit.size.x,"height":limit.size.y,"cells":cells,"objects":[],"walls":[],"switches":[],"buildSite":true}]
-		account()
-		return ""
-	return "Clear a two by three tile space for the stairs and landing."
+		blank_floor={"width":limit.size.x,"height":limit.size.y,"cells":cells,"objects":[],"walls":[],"switches":[],"buildSite":true}
+	remember()
+	floors=floors.duplicate()
+	if floors.size()==1:
+		floors[0]=plan.merged({"stairs":{"x":area.position.x,"y":area.position.y,"width":2,"height":3}})
+	floors.append(blank_floor)
+	select_level(floors.size()-1)
+	account()
+	return ""
 
 func move_stairs(at:Vector2i) -> bool:
 	if at==stairwell.position or stair_issue(at):return false
@@ -165,11 +189,17 @@ func move_stairs(at:Vector2i) -> bool:
 
 func setup(data:Dictionary) -> void:
 	state=data
+	yard=data.get("outside",{}).get("exterior",{})
 	rates=data.get("construction",{})
 	old_floors=split(data.home.layout)
 	old_walls.clear()
 	for storey in old_floors:old_walls.append(index_walls(storey.walls))
-	floors=old_floors.duplicate(true)
+	# Every stroke replaces a floor and its changed rows. Share the saved
+	# arrays so an untouched tower doesn't need a second copy of every tile.
+	floors=old_floors.duplicate()
+	blank_floor={}
+	quotes.clear()
+	paths.clear()
 	select_level(level)
 	limit=Rect2i(0,0,plan.width,plan.height)
 	sales={}
@@ -192,13 +222,19 @@ func account() -> void:
 	for id in sales:
 		stored.erase(id)
 		sale_cents+=int(sales[id])
-	build_cost=0
+	build_cost=flight_price()*maxi(0,floors.size()-old_floors.size())
 	if rates:
+		quotes.resize(floors.size())
 		for index in floors.size():
 			var storey:Dictionary=floors[index]
-			for tile in storey.cells:
-				build_cost+=tile_price(index,tile)
-			build_cost+=wall_price(index,storey.walls)
+			var baseline:Dictionary=old_floors[index] if index<old_floors.size() else blank_floor
+			if is_same(storey,baseline):continue
+			if not quotes[index] or not is_same(quotes[index].cells,storey.cells) or not is_same(quotes[index].walls,storey.walls):
+				var subtotal:=wall_price(index,storey.walls)
+				if not is_same(storey.cells,baseline.cells):
+					for tile in storey.cells:subtotal+=tile_price(index,tile)
+				quotes[index]={"cells":storey.cells,"walls":storey.walls,"cost":subtotal}
+			build_cost+=quotes[index].cost
 	costs=build_cost-sale_cents
 	purchases=0
 	var items:=pieces(floors)
@@ -251,16 +287,36 @@ func preview_bill(tool:String,finish:String,stroke:Dictionary) -> int:
 	return preview_cents
 
 func dirty() -> bool:
-	return not sales.is_empty() or floors!=old_floors
+	return not sales.is_empty() or yard_dirty() or floors!=old_floors
 
-func payload() -> Dictionary:
+func yard_dirty() -> bool:
+	return yard!=state.get("outside",{}).get("exterior",{})
+
+# The garden tools copy only when about to change the design. Store the
+# previous immutable design alongside the floor and furniture history.
+func set_yard(design:Dictionary) -> void:
+	if not state.has("outside") or design==yard:return
+	remember()
+	yard=design
+
+func payload(compact:=false) -> Dictionary:
 	var layout:Dictionary=floors[0].duplicate()
-	if floors.size()>1:layout.upperFloors=floors.slice(1)
+	if floors.size()>1:
+		layout.upperFloors=floors.slice(1)
+		# The server fills omitted fields from the saved floor (or a blank
+		# slab). Keep every index so adding a flight is an explicit edit.
+		if compact:
+			for i in range(1,floors.size()):
+				var floor_plan:Dictionary=floors[i]
+				var base:Dictionary=old_floors[i] if i<old_floors.size() else blank_floor
+				if floor_plan.cells==base.cells and floor_plan.walls==base.walls and floor_plan.switches==base.switches:
+					layout.upperFloors[i-1]={} if floor_plan.objects==base.objects else {"objects":floor_plan.objects}
 	var data:={"action":"save","regionId":state.regionId,"area":state.get("area","suburb"),"version":state.version,
 		"expectedCents":-costs,"layout":layout}
 	if sales:
 		data.saleIds=sales.keys()
 		data.expectedSaleCents=sale_cents
+	if yard_dirty():data.outside={"version":state.outside.version,"exterior":yard}
 	return data
 
 func keyed(objects:Array) -> Dictionary:
@@ -275,6 +331,17 @@ func merge_saved(latest:Dictionary) -> bool:
 	if not dirty():
 		setup(latest)
 		return true
+	var pending_yard:=yard if yard_dirty() else {}
+	if pending_yard:
+		if latest.home.siteId!=state.home.siteId:return false
+		var remote_yard:Dictionary=latest.get("outside",{}).get("exterior",{})
+		if remote_yard!=state.outside.exterior and remote_yard!=pending_yard:return false
+		# With only outdoor edits there is no need to merge pieces. Keep
+		# the full server plan, including moves between floors.
+		if not sales and floors==old_floors:
+			setup(latest)
+			set_yard(pending_yard)
+			return true
 	var prior:=old_floors
 	var remote:=split(latest.home.layout)
 	if remote.size()!=prior.size() or floors.size()!=prior.size():return false
@@ -298,10 +365,11 @@ func merge_saved(latest:Dictionary) -> bool:
 				return false
 	select_level(active)
 	setup(latest)
-	if merged!=floors or pending_sales:
+	if merged!=floors or pending_sales or (pending_yard and pending_yard!=yard):
 		remember()
 		floors=merged
 		sales=pending_sales
+		if pending_yard:yard=pending_yard
 		account()
 	return true
 
@@ -322,7 +390,7 @@ func merge_floor(current:Dictionary,prior:Dictionary,remote:Dictionary) -> Dicti
 	return current.merged({"objects":local.values()},true)
 
 func snapshot() -> Dictionary:
-	return {"floors":floors,"level":level,"sales":sales}
+	return {"floors":floors,"level":level,"sales":sales,"yard":yard}
 
 func remember() -> void:
 	undo_stack.append(snapshot())
@@ -364,6 +432,7 @@ func history(forward:bool) -> void:
 	var previous:Dictionary=source.pop_back()
 	floors=previous.floors
 	sales=previous.sales
+	yard=previous.yard
 	select_level(previous.level)
 	account()
 
@@ -665,16 +734,21 @@ func flood(blocked:PackedByteArray,stride:int) -> PackedByteArray:
 
 func all_access_issue() -> String:
 	var active:=level
+	paths.resize(floors.size())
 	for index in floors.size():
-		select_level(index)
-		var message:=access_issue()
+		# Changing furniture on one floor must not re-flood all the others.
+		if not paths[index] or not is_same(paths[index].plan,floors[index]) or paths[index].area!=stairwell:
+			level=index
+			paths[index]={"plan":plan,"area":stairwell,"issue":access_issue()}
+		var message:String=paths[index].issue
 		if message:
-			select_level(active)
+			level=active
 			return ("Floor %d   ·   "%(index+1) if floors.size()>1 else "")+message
-	select_level(active)
+	level=active
 	return ""
 
 func access_issue(preview:Dictionary={}) -> String:
+	if not preview and not plan.walls and not plan.objects and limit.size.x>steps.size.x and limit.size.y>steps.size.y:return ""
 	var stride:=2*limit.size.x+1
 	var height:=2*limit.size.y
 	var blocked:=PackedByteArray()

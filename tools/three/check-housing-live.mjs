@@ -42,10 +42,12 @@ try{
   const result=housing(db,id);
   assert.equal(result.home.tenure,"own");
   assert.equal(result.home.layout.objects.length,1);
+  assert.equal(result.home.layout.upperFloors.length,19);
+  assert.equal(result.home.layout.upperFloors.at(-1).cells[0].surfaceId,"ink-checker");
   const quote=housingParcels(db,start.regionId,start.area,"wide").listings[0];
   assert.equal(result.home.parcel.shape,"wide");
-  const finishes=2*start.construction.walls["lagoon-zellige"]+4*start.construction.floors["ink-checker"];
-  assert.equal(result.cashCents,start.cashCents-quote.priceCents-quote.rentCents-7500-finishes);
+  const finishes=2*start.construction.walls["lagoon-zellige"]+5*start.construction.floors["ink-checker"];
+  assert.equal(result.cashCents,start.cashCents-quote.priceCents-quote.rentCents-7500-finishes-19*start.construction.stairsCents);
   assert.deepEqual(result.bonuses,{dexterity:.1});
   const updated=getLayout(db,content,house.id);
   const offer=plan.equipmentShop.offers.find(o=>o.definitionId==="mop-bucket" && o.rank===1);

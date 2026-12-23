@@ -68,6 +68,8 @@ func loaded(ok:bool,result:Dictionary,_code:int) -> void:
 		message=""
 		return
 	contacts=result
+	if result.has("wardrobe") and ui.game.bootstrap.get("character",{}).has("styleShop"):
+		ui.game.bootstrap.character.styleShop.wardrobe=result.wardrobe
 	status.text=message
 	message=""
 	ui.game.bootstrap.homeInvites=contacts.homes.filter(func(h):return h.access=="invite").size()
@@ -131,21 +133,27 @@ func show_homes() -> void:
 			ui.label(card,Rect2(84,43,416,33),"Can rearrange furniture" if person.canMove else "Visit only",17,SEA,680)
 		return
 	ui.label(pad,Rect2(32,18,536,54),"Invitations & keys",30,INK,850)
-	ui.label(pad,Rect2(32,80,536,36),"You can visit without having a home of your own.",18,MID,650)
+	ui.label(pad,Rect2(32,80,536,36),"Sleep in a home with a key to move in.",18,MID,650)
 	if not contacts.homes:
 		empty(pad,232,598,"No invitations yet","Share your friend code with your host, then refresh to see their invitation.","home")
 		return
 	var list:=list_in(pad,Rect2(24,135,554,541))
 	for home in contacts.homes:
 		var guest:bool=home.access=="invite"
+		var resident:bool=home.get("resident",false)
 		var card:=row(list,528,172,PALE)
 		ui.label(card,Rect2(20,8,484,34),home.ownerName+"   ·   "+home.name,21,INK,830)
-		ui.label(card,Rect2(20,42,484,30),home.regionName+"   ·   "+("One visit" if guest else "House key"),17,MID,670)
-		ui.label(card,Rect2(20,70,484,30),"Can rearrange furniture" if home.canMove else "Visit only",16,SEA,720)
-		var visit:Button=ui.button(card,Rect2(19,108,241,47),"Visit",enter.bind(home.ownerId),LIME,INK,18)
-		var drop:Button=ui.button(card,Rect2(275,108,232,47),"Decline" if guest else "Return key",change.bind(
+		ui.label(card,Rect2(20,42,484,30),home.regionName+"   ·   "+("Living here" if resident else "One visit" if guest else "House key"),17,MID,670)
+		ui.label(card,Rect2(20,70,484,30),"Can rearrange furniture" if home.canMove else "Furniture stays in place",16,SEA,720)
+		var visit:Button=ui.button(card,Rect2(19,108,136 if resident else 241,47),"Visit",enter.bind(home.ownerId),LIME,INK,18)
+		var drop:Button=ui.button(card,Rect2(335 if resident else 275,108,172 if resident else 232,47),"Decline" if guest else "Return key",change.bind(
 			{"action":"decline","ownerId":home.ownerId},"Invitation declined." if guest else "Key returned."),WHITE,CORAL,17)
 		controls.homes[home.ownerId]={"visit":visit,"decline":drop}
+		if resident:
+			var leave:Button=ui.button(card,Rect2(166,108,158,47),"Move out",change.bind(
+				{"action":"clear-spawn","ownerId":home.ownerId},"Moved out. You still have a key."),WHITE,INK,17)
+			leave.tooltip_text="Clear this spawn point and stop sharing furniture bonuses. Keep your key."
+			controls.homes[home.ownerId].move_out=leave
 
 func enter(owner_id:String) -> void:
 	if not busy:join.emit(owner_id)
@@ -156,7 +164,7 @@ func show_friends() -> void:
 	if not has_home:
 		empty(pad,223,901,"Start hosting","Buy or rent a home to invite friends and give out keys.","home")
 		return
-	ui.label(pad,Rect2(32,75,851,39),"Invite for one visit within 30 minutes, or give a key for repeat visits.",18,MID,650)
+	ui.label(pad,Rect2(32,75,851,39),"Invites last 30 minutes. Key holders can sleep here to move in and share bonuses.",18,MID,650)
 	code_input=LineEdit.new()
 	code_input.max_length=24
 	code_input.placeholder_text="Enter a friend code"
@@ -195,7 +203,7 @@ func access_row(person:Dictionary) -> void:
 	var card:=row(friends,835,86,MINT if active else PALE)
 	var name_label:Label=ui.label(card,Rect2(18,7,244,41),person.name,19,INK,840)
 	name_label.tooltip_text=person.name
-	var state:="Key holder" if held else "Invited" if active else "No access"
+	var state:="Roommate" if person.get("resident",false) else "Key holder" if held else "Invited" if active else "No access"
 	if person.here:state+="   ·   Here now"
 	ui.label(card,Rect2(18,44,251,31),state,16,SEA if active else MID,720)
 	var buttons:={}

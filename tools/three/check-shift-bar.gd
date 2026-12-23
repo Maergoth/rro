@@ -5,7 +5,7 @@ const Editor=preload("res://scripts/hud_editor.gd")
 const Common=preload("res://scripts/ui_layout.gd")
 class Items extends RroApiClient:
 	func request_json(path:String,method:int,_payload:Dictionary,callback:Callable,quiet:=false) -> void:
-		assert(path=="/v1/character/inventory?fishing=1" and method==HTTPClient.METHOD_GET and quiet)
+		assert(path=="/v1/character/inventory?gear=1&fishing=1" and method==HTTPClient.METHOD_GET and quiet)
 		callback.call(true,{"cashCents":100,"fishing":{"catalog":[],"charms":[],"equipped":{},"basket":{}}},200)
 class Fixture:
 	extends "res://scripts/main.gd"

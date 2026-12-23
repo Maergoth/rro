@@ -16,6 +16,7 @@ function tilePrice(costCents:number){
   return 100*Math.max(1,Math.min(5,Math.round(costCents/2000)));
 }
 export const construction={
+  maxFloors:20,stairsCents:25000,
   floors:{...Object.fromEntries(floorFinishes.filter(s=>surfaces.has(s.id)).map(s=>[s.id,tilePrice(s.costCents)])),
     "oak-plank":200,"walnut-plank":300,"white-hex":100,"slate-tile":200,"terrazzo":300,"pattern-cement":200} as Record<string,number>,
   walls:{...Object.fromEntries(wallFinishes.map(s=>[s.id,s.costCents])),
@@ -162,6 +163,48 @@ function frontOpening(x:number,width:number){
   return distance>=inset&&distance<inset+(width>=22?3:2)?"window":"solid";
 }
 
+// Up to 49,280 cells can belong to one address. Persist runs of identical
+// finishes, keeping dimensions, stairs and objects directly queryable by
+// visitors, wardrobes, games and the street. A client that supports this
+// format can receive the same runs, including only upper floors on entry
+// when the street already has the ground floor.
+type FinishRun=[number,string,1?];
+export function compactHomePlan(plan:HomeLayout|Pick<HomeLayout,"upperFloors">){
+  function pack({cells,...level}:FloorPlan){
+    const finishRuns:FinishRun[]=[];
+    for(const tile of cells){
+      const last=finishRuns.at(-1);
+      if(last&&last[1]===tile.surfaceId&&!!last[2]===!!tile.unfinished)last[0]++;
+      else finishRuns.push(tile.unfinished?[1,tile.surfaceId,1]:[1,tile.surfaceId]);
+    }
+    return {...level,finishRuns};
+  }
+  const ground="cells" in plan?pack(plan):{};
+  return plan.upperFloors?{...ground,upperFloors:plan.upperFloors.map(pack)}:ground;
+}
+
+export function encodeHomePlan(plan:HomeLayout){
+  return JSON.stringify((plan.upperFloors?.length??0)<2?plan:compactHomePlan(plan));
+}
+
+function expandFinishes(level:FloorPlan & {finishRuns?:FinishRun[]}){
+  if(!level.finishRuns)return;
+  const {width,height}=level;
+  const cells:Cell[]=[];
+  for(const [count,surfaceId,unfinished] of level.finishRuns){
+    if(!Number.isInteger(count)||count<=0||cells.length+count>width*height)
+      throw new ApiError(409,"Invalid saved floor dimensions.");
+    for(let i=0;i<count;i++){
+      const index=cells.length;
+      cells.push({x:index%width,y:Math.floor(index/width),surfaceId,roomTag:"home",walkable:true,
+        ...(unfinished?{unfinished:true}:{})});
+    }
+  }
+  if(cells.length!==width*height)throw new ApiError(409,"Incomplete saved floor.");
+  level.cells=cells;
+  delete level.finishRuns;
+}
+
 // Older family homes have an uninterrupted solid wall on either side
 // of the door. Residents can't build here. Update just that fixed template
 // on read, keeping saved furniture, leases and owner-built walls intact.
@@ -170,7 +213,8 @@ export function readHomePlan(json:string,tenure:unknown):HomeLayout{
   // Early terrace plans ended a divider against the door jamb. Only adjust
   // the original pair if the new doorway is free on both sides.
   for(const room of homeFloors(plan)){
-    if(room.width!==18||room.height!==16)continue;
+    expandFinishes(room);
+    if(room.buildSite||room.width!==18||room.height!==16)continue;
     const door=room.walls.find(w=>w.x===5&&w.y===7&&w.edge==="south"&&w.openingType==="door");
     const replacement=room.walls.find(w=>w.x===4&&w.y===7&&w.edge==="south"&&w.openingType==="solid");
     if(!door||!replacement||door.wallStyleId!=="painted-plaster"||replacement.wallStyleId!==door.wallStyleId||
@@ -369,7 +413,7 @@ function partitions(raw:unknown,prior:FloorPlan,renting:boolean,upper:boolean,st
 // Tile centres and half-steps are valid walking positions. Keep the contour
 // of each obstacle blocked too, so a half-tile gap never counts as a path.
 type Bounds={x:number;y:number;w:number;h:number;carpet:boolean};
-function checkAccess(width:number,height:number,entrance:number,walls:Wall[],doors:Set<number>,steps:Set<number>,pieces:Bounds[]){
+function checkAccess(width:number,height:number,entrance:number,walls:Wall[],doors:Set<number>,steps:Set<number>,pieces:Bounds[],validate=true){
   const stride=width*2+1,last=height*2*stride,blocked=new Uint8Array(last+stride);
   const center=(i:number)=>(2*Math.floor(i/width)+1)*stride+2*(i%width)+1;
   for(const w of walls){
@@ -397,8 +441,10 @@ function checkAccess(width:number,height:number,entrance:number,walls:Wall[],doo
     }
     return seen;
   };
-  const empty=reachable();
-  for(let n=0;n<width*height;n++)valid(empty[center(n)],"Add a door to each enclosed room.");
+  if(validate){
+    const empty=reachable();
+    for(let n=0;n<width*height;n++)valid(empty[center(n)],"Add a door to each enclosed room.");
+  }
   // A staircase across a narrow passage can split an otherwise open room.
   // Check the structure separately so furniture may still sit against a wall.
   if(steps.size){
@@ -406,13 +452,33 @@ function checkAccess(width:number,height:number,entrance:number,walls:Wall[],doo
       const n=center(i);
       for(const row of [n-stride,n,n+stride])blocked.fill(1,row-1,row+2);
     }
-    const standing=reachable();
-    for(let i=0;i<width*height;i++)valid(steps.has(i)||standing[center(i)],"Keep a path around the stairs.");
+    if(validate){
+      const standing=reachable();
+      for(let i=0;i<width*height;i++)valid(steps.has(i)||standing[center(i)],"Keep a path around the stairs.");
+    }
   }
   for(const {x,y,w,h,carpet} of pieces)if(!carpet)
     for(let iy=y*2;iy<=(y+h)*2;iy++)blocked.fill(1,iy*stride+x*2,iy*stride+(x+w)*2+1);
   const open=reachable();
   valid([...doors].every(n=>open[center(n)]),"Leave a path from the front door to each room.");
+  return {open,center};
+}
+
+// Waking uses the same half-tile flood as the builder, including rotated
+// and half-tile furniture. Avoid moving a player behind a sealed partition.
+export function reachableForWake(plan:HomeLayout,floor:number){
+  const {width,height,stairs}=plan;
+  const level=homeFloors(plan)[floor]!;
+  const entrance=floor&&stairs?(stairs.y+stairs.height-1)*width+stairs.x:(height-1)*width+Math.floor(width/2);
+  const steps=new Set<number>();
+  if(stairs)for(let dy=0;dy<stairs.height-1;dy++)for(let dx=0;dx<stairs.width;dx++)
+    steps.add((stairs.y+dy)*width+stairs.x+dx);
+  const pieces=level.objects.map(({x,y,definitionId,rotation})=>{
+    const {width:w,height:h,carpet}=furnitureById.get(definitionId)!;
+    return {x,y,w:rotation%180?h:w,h:rotation%180?w:h,carpet};
+  });
+  const {open,center}=checkAccess(width,height,entrance,level.walls,new Set(),steps,pieces,false);
+  return (x:number,y:number)=>!!open[center(y*width+x)];
 }
 
 export function prepareHome(spec:Footprint,prior:HomeLayout,inventory:OwnedItem[],renting:boolean,input:unknown,saleIds:unknown=[]){
@@ -420,23 +486,29 @@ export function prepareHome(spec:Footprint,prior:HomeLayout,inventory:OwnedItem[
   const {width,height}=prior;
   const raw=record(input);
   const floors=homeFloors(prior);
-  // Only a server-issued site can add a second level. Both levels share
-  // one validated stairwell, even on the first edit that installs it.
+  // One aligned shaft connects all levels. Every extension buys another
+  // flight, even when several floors are built together in a single draft.
+  const upper=raw.upperFloors===undefined?prior.upperFloors??[]:raw.upperFloors;
+  valid(Array.isArray(upper)&&upper.length>=floors.length-1,"Keep all the floors of this home.");
+  valid(upper.length<construction.maxFloors,`Homes can have at most ${construction.maxFloors} floors.`);
+  const added=upper.length+1-floors.length;
   let stairs=prior.stairs;
-  if(!stairs&&raw.stairs!==undefined&&prior.buildSite&&!renting&&spec.floorCount===2){
-    floors.push(floorPlan({...spec,width,height,id:"plot"},true));
-    stairs={x:0,y:0,width:2,height:3};
+  if(added){
+    if(renting)throw new ApiError(403,"Only owners can add floors.");
+    valid(raw.stairs!==undefined,"Add stairs to unlock upper floors.");
+    stairs??={x:0,y:0,width:2,height:3};
   }
   if(raw.stairs!==undefined){
     const proposed=record(raw.stairs);
-    valid(stairs&&floors.length>1&&proposed.width===stairs.width&&proposed.height===stairs.height,
-      "Keep the original number and size of staircases.");
+    valid(stairs&&upper.length>0&&proposed.width===stairs.width&&proposed.height===stairs.height,
+      "Keep the staircase size at two tiles wide and three tiles deep.");
     const {x,y}=at(proposed,width-stairs.width+1,height-stairs.height+1);
     valid(!renting||x===stairs.x&&y===stairs.y,"The staircase cannot be moved without ownership.");
     stairs={...stairs,x,y};
   }
-  const upper=raw.upperFloors===undefined?prior.upperFloors??[]:raw.upperFloors;
-  valid(Array.isArray(upper)&&upper.length===floors.length-1,"Keep all the floors of this home.");
+  // Prebuilt homes keep their original floors. New levels always start
+  // bare, so submitting an already finished floor still incurs its cost.
+  while(floors.length<=upper.length)floors.push(floorPlan({...spec,width,height,id:"plot"},true));
   const owned=new Map([...inventory,...floors.flatMap(f=>f.objects)].map(o=>[o.id,o.definitionId]));
   valid(Array.isArray(saleIds)&&saleIds.length<=storageLimit,"Choose owned furniture to sell.");
   let saleCents=0;
@@ -448,14 +520,22 @@ export function prepareHome(spec:Footprint,prior:HomeLayout,inventory:OwnedItem[
     owned.delete(id);
   }
   const used=new Set<string>(),counts=new Map<string,number>(),bonuses:Record<string,number>={};
-  let cost=0,constructionCents=0;
+  let cost=0,constructionCents=added*construction.stairsCents;
   const [ground,...upperFloors]=floors.map((before,index)=>prepareFloor(before,index?record(upper[index-1]):raw,index>0));
   valid(owned.size+used.size<=storageLimit,"Sell a stored piece before buying more furniture.");
   const layout:HomeLayout=stairs?{...ground!,stairs,upperFloors}:ground!;
   return {layout,cost:cost+constructionCents,constructionCents,saleCents,bonuses,storage:Array.from(owned,([id,definitionId])=>({id,definitionId}))};
 
   function prepareFloor(before:FloorPlan,raw:Record<string,unknown>,upstairs:boolean):FloorPlan{
-    if(upstairs)valid(raw.upperFloors===undefined&&raw.stairs===undefined,"Choose an existing floor.");
+    if(upstairs){
+      valid(raw.upperFloors===undefined&&raw.stairs===undefined,"Choose an existing floor.");
+      // {} keeps this floor (or accepts its new bare shell). Only the
+      // furniture list needs to travel when that is all that changed.
+      const keys=Object.keys(raw);
+      const sameShaft=stairs?.x===prior.stairs?.x&&stairs?.y===prior.stairs?.y;
+      if(!keys.length&&!before.objects.length&&(!before.walls.length||sameShaft))return before;
+      if(keys.every(key=>key==="objects"))raw={...before,...raw};
+    }
     valid(Array.isArray(raw.cells)&&raw.cells.length===width*height,"Provide a complete floor.");
     const cells:Cell[]=[],tiles=new Set<number>();
     for(const tile of raw.cells){

@@ -235,6 +235,9 @@ func request_title() -> void:
 
 func confirm_exit() -> void:
 	rotating=false
+	if is_instance_valid(loadout):
+		loadout.hide_box()
+		if is_instance_valid(loadout.grid):loadout.grid.cancel_drag()
 	leave_dialog.open()
 
 func exit_creator() -> void:
@@ -487,6 +490,8 @@ func open_store(section: String) -> void:
 	loadout.setup(self, section)
 
 func close_store() -> void:
+	# The shop can show a garment without changing the actual outfit.
+	edit.look=loadout.base.duplicate()
 	graphics.show()
 	back_to_title.position.x = 507
 	heading.size.x = 304

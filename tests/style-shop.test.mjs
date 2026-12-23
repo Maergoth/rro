@@ -5,6 +5,7 @@ import test from "node:test";
 import {signup} from "../dist/server/auth.js";
 import {loadContent} from "../dist/server/content.js";
 import {createDatabase,transaction} from "../dist/server/database.js";
+import {draftRevision} from "../dist/server/character-checkout.js";
 import {createHttpServer} from "../dist/server/http-server.js";
 import {LiveService} from "../dist/server/live-service.js";
 import {migrateStyles,styleRatings} from "../dist/server/style-shop.js";
@@ -36,7 +37,26 @@ async function fixture(t) {
   const shop=(action,itemId,extra={},status)=>request("character/style-shop",{action,itemId,...extra},status);
   const read=async ()=>(await request("bootstrap")).character;
   const patch=(creator,status)=>request("character/appearance",{creator},status,"PATCH");
-  return {db,live,account,id:account.characterId,request,shop,read,patch};
+  const id=account.characterId;
+  async function wardrobe(count=1){
+    if(count>1){
+      const regionId="us-mid-atlantic";
+      const studio=await request("housing",{action:"rent",version:0,regionId,listingId:"studio"});
+      const layout=studio.home.layout;
+      for(let i=0;i<count;i++)layout.objects.push({id:"new-"+i,definitionId:"wardrobe",x:i%3*2,y:Math.floor(i/3)*2,rotation:0});
+      await request("housing",{action:"save",version:studio.version,regionId,layout});
+    }
+    const {visitId,version,data}=await request("housing/visits",{action:"enter",ownerId:id});
+    const cabinets=data.home.layout.objects.filter(o=>o.definitionId==="wardrobe");
+    assert.equal(cabinets.length,count);
+    return (operation,itemId,status=200,extra={})=>{
+      const hanger=db.prepare("SELECT wardrobe_id FROM home_wardrobe_slots WHERE character_id=? AND item_id=?").get(id,itemId??"");
+      const cabinet=cabinets.find(piece=>piece.id===hanger?.wardrobe_id)??cabinets[0];
+      return request("housing/visits",{action:"wardrobe",ownerId:id,visitId,version,operation,itemId,wardrobeId:cabinet.id,
+        x:cabinet.x+.5,y:cabinet.y+1.5,floor:0,yaw:0,revision:draftRevision(db,id),...extra},status);
+    };
+  }
+  return {db,live,account,id,request,shop,read,patch,wardrobe};
 }
 
 test("all 24 haircuts are free at creation and old apron choices remain valid",async t=>{
@@ -56,7 +76,7 @@ test("all 24 haircuts are free at creation and old apron choices remain valid",a
 });
 
 test("training assigns the first strongest role, spending persists and clothing ownership cannot be forged",async t=>{
-  const {read,patch,shop,request,db,id}=await fixture(t);
+  const {read,patch,shop,request,db,id,wardrobe}=await fixture(t);
   const initial=await patch(look);
   assert.equal(initial.styleShop.pending,false);
   assert.deepEqual(initial.styleShop.owned,[]);
@@ -83,21 +103,30 @@ test("training assigns the first strongest role, spending persists and clothing 
   await shop("buy","missing",{},404);
   await shop("buy","hair-23",{},404);
   await shop("buy","apron-1",{},404);
+  assert.deepEqual(trained.styleShop.wardrobe,{capacity:0,used:0,free:0});
+  assert.equal((await shop("buy","top-1",{},409)).error.message,"Wardrobe full");
+  assert.equal((await read()).cashCents,trained.cashCents);
+  const rail=await wardrobe();
   const bought=await shop("buy","top-1",{priceCents:0});
+  assert.deepEqual(bought.styleShop.wardrobe,{capacity:6,used:1,free:5});
   assert.equal(bought.cashCents,trained.cashCents-9500);
   assert.equal(bought.personalUpkeep.totalCents,190);
   assert.deepEqual(bought.appearance.creator,look);
   await shop("buy","top-1",{},409);
   assert.deepEqual((await read()).styleShop.owned,["top-1"]);
-  const worn=await shop("equip","top-1");
+  await shop("equip","top-1",{wardrobe:true},403);
+  await patch({...look,top:1},403);
+  const worn=await rail("equip","top-1");
   assert.deepEqual(worn.appearance.creator,{...look,top:1});
   assert.equal(worn.appearance.hairStyle,"cut-23");
   const revised=await patch({...look,hair:19,top:1,head:9});
   assert.equal(revised.appearance.creator.head,9);
-  const basic=await shop("unequip","top-1");
+  await patch(look,403);
+  await shop("unequip","top-1",{},403);
+  const basic=await rail("unequip","top-1");
   assert.deepEqual(basic.appearance.creator,{...look,hair:19,head:9});
   assert.equal(basic.cashCents,trained.cashCents-9500);
-  assert.equal(basic.personalUpkeep.totalCents,190);
+  assert.equal((await read()).personalUpkeep.totalCents,190);
   assert.equal((await read()).styleShop.pending,true);
   await shop("continue");
   assert.equal((await read()).styleShop.pending,false);
@@ -113,10 +142,77 @@ test("training assigns the first strongest role, spending persists and clothing 
   await shop("buy","towel",{},409);
 });
 
+test("a purchase hangs clothes immediately, packed items count and a sale returns half the receipt exactly once",async t=>{
+  const {request,shop,read,wardrobe,db,id}=await fixture(t);
+  await request("character/train",starter);
+  await request("character/starting-car",car);
+  const rail=await wardrobe();
+  db.prepare("UPDATE character_attributes SET value=20 WHERE character_id=?").run(id);
+  const before=await read();
+  const first=await shop("buy","top-1");
+  const price=before.cashCents-first.cashCents;
+  assert.ok(price<9500);
+  assert.equal(first.styleShop.resaleCents["top-1"],Math.floor(price/2));
+  assert.equal(db.prepare("SELECT hanger FROM home_wardrobe_slots WHERE character_id=? AND item_id='top-1'").get(id).hanger,0);
+  for(let i=2;i<=6;i++)await shop("buy","top-"+i);
+  const full=await rail("open");
+  assert.deepEqual(full.slots,["top-1","top-2","top-3","top-4","top-5","top-6"]);
+  assert.deepEqual(full.styleShop.wardrobe,{capacity:6,used:6,free:0});
+  await rail("equip","top-1");
+  await rail("sell","top-1",409);
+  await rail("pack","top-1",409);
+  await rail("unequip","top-1");
+  const packed=await rail("pack","top-1");
+  assert.deepEqual(packed.packed,["top-1"]);
+  assert.equal((await shop("buy","top-7",{wardrobeId:"fake",capacity:999},409)).error.message,"Wardrobe full");
+  const cart={revision:packed.draftRevision,changes:["charm","top-7"].map(itemId=>({kind:"style",action:"buy",itemId}))};
+  assert.equal((await request("character/checkout",cart,409)).error.message,"Wardrobe full");
+  const unchanged=await read();
+  assert.equal(unchanged.cashCents,full.cashCents);
+  assert.deepEqual(unchanged.styleShop.owned,full.styleShop.owned);
+  db.prepare("UPDATE character_attributes SET value=5 WHERE character_id=?").run(id);
+  await shop("sell","top-1",{},400);
+  await rail("sell","top-1",409,{revision:full.draftRevision});
+  const sale=await rail("sell","top-1",200,{saleCents:1000000});
+  assert.equal(sale.saleCents,Math.floor(price/2));
+  assert.equal(sale.cashCents,full.cashCents+sale.saleCents);
+  assert.deepEqual(sale.packed,[]);
+  assert.equal(sale.styleShop.wardrobe.free,1);
+  await rail("sell","top-1",403);
+  assert.equal((await read()).cashCents,sale.cashCents);
+  await shop("buy","top-1");
+  await rail("sell","top-1",409,{revision:packed.draftRevision});
+  const soldAgain=await rail("sell","top-1");
+  assert.equal(soldAgain.saleCents,4750);
+  assert.equal(soldAgain.slots[0],"");
+});
+
+test("checkout and saved appearance cannot silently wear a garment or change back to the default",async t=>{
+  const {request,read,wardrobe,shop,patch}=await fixture(t);
+  await patch(look);
+  await request("character/train",starter);
+  await request("character/starting-car",car);
+  const rail=await wardrobe();
+  const start=await read();
+  const buy={kind:"style",action:"buy",itemId:"top-1"};
+  const equip={...buy,action:"equip",wardrobeId:"family-5"};
+  await request("character/checkout",{revision:start.draftRevision,changes:[buy,equip]},403);
+  await request("character/checkout",{revision:start.draftRevision,changes:[buy],creator:{...look,top:1}},403);
+  assert.equal((await read()).cashCents,start.cashCents);
+  assert.deepEqual((await rail("open")).slots,Array(6).fill(""));
+  const paid=await shop("buy","top-1");
+  await request("character/checkout",{revision:paid.draftRevision,changes:[equip]},403);
+  await request("character/appearance",{outfit:"chef-coat"},403,"PATCH");
+  const worn=await rail("equip","top-1");
+  await request("character/checkout",{revision:worn.draftRevision,changes:[],creator:look},403);
+  assert.equal((await read()).appearance.creator.top,1);
+});
+
 test("every style grants the advertised tenth, including stacked Charisma bonuses",async t=>{
-  const {shop,request,db,id}=await fixture(t);
+  const {shop,request,db,id,wardrobe}=await fixture(t);
   await request("character/train",starter);
   const {styleShop}=await request("character/starting-car",car);
+  const rail=await wardrobe();
   for(const item of styleShop.catalog){
     assert.match(item.effect,/^\+\d+\.\d [A-Z][a-z]+$/);
     assert.equal(item.effect.toLowerCase(),"+"+item.rating.value/25+" "+item.rating.stat);
@@ -124,16 +220,19 @@ test("every style grants the advertised tenth, including stacked Charisma bonuse
   for(const key of ["top-8","opal-cuff"]){
     assert.equal(styleShop.catalog.find(item=>item.id===key).effect,"+0.6 Charisma");
     await shop("buy",key);
-    await shop("equip",key);
+    if(key==="top-8")await rail("equip",key);
+    else await shop("equip",key);
   }
   assert.equal(styleRatings(db,id).charisma/25,1.2);
 });
 
 test("casual clothing bonuses follow the worn outfit and never occupy carry space",async t=>{
-  const {patch,shop,request,db,id}=await fixture(t);
+  const {patch,shop,request,db,id,wardrobe}=await fixture(t);
   await request("character/train",starter);
   const buyer=await request("character/starting-car",car);
   const clothes=buyer.styleShop.catalog.filter(item=>item.kind==="clothes");
+  db.prepare("UPDATE characters SET cash_cents=2000000 WHERE id=?").run(id);
+  const rail=await wardrobe(5);
   assert.deepEqual(["top","legs","shoes"].map(field=>clothes.filter(item=>item.field===field).length),[16,8,6]);
   assert.equal(new Set(clothes.map(it=>it.label)).size,clothes.length);
   for(const item of clothes) {
@@ -142,26 +241,31 @@ test("casual clothing bonuses follow the worn outfit and never occupy carry spac
     await shop("buy",item.id);
   }
   assert.deepEqual(styleRatings(db,id),{});
-  const worn=await shop("equip","top-1");
+  const worn=await rail("equip","top-1");
+  assert.deepEqual(worn.styleShop.wardrobe,{capacity:30,used:30,free:0});
   assert.equal(worn.appearance.creator.apron,2);
   assert.deepEqual(styleRatings(db,id),{dexterity:10});
-  await shop("equip","top-2");
+  await rail("equip","top-2");
   assert.deepEqual(styleRatings(db,id),{charisma:7.5});
-  await shop("unequip","top-1",{},409);
-  await shop("equip","legs-1");
+  await rail("unequip","top-1",409);
+  await rail("equip","legs-1");
   assert.deepEqual(styleRatings(db,id),{charisma:15});
-  const full=await shop("equip","shoes-1");
+  const full=await rail("equip","shoes-1");
   assert.deepEqual(styleRatings(db,id),{charisma:15,dexterity:10});
   assert.deepEqual(full.styleShop.carried,[]);
-  assert.equal((await shop("equip","legs-2")).appearance.creator.legs,2);
+  assert.equal((await rail("equip","legs-2")).appearance.creator.legs,2);
   assert.equal(styleRatings(db,id).stamina,12.5);
   for (const item of clothes) {
-    const account=await shop("equip",item.id);
+    const account=await rail("equip",item.id);
     assert.equal(account.appearance.creator[item.field],item.value);
     assert.ok(styleRatings(db,id)[item.rating.stat]>=item.rating.value);
   }
-  await patch({...look,shoes:1});
+  await patch({...look,shoes:1},403);
+  await rail("unequip","top-16");
+  await rail("unequip","legs-8");
+  await rail("equip","shoes-1");
   assert.deepEqual(styleRatings(db,id),{dexterity:10});
+  await rail("unequip","shoes-1");
   await patch(look);
   assert.deepEqual(styleRatings(db,id),{});
 });
@@ -208,10 +312,11 @@ test("the 4 by 3 carry grid rejects overlaps, bad cells and duplicates, and stor
 });
 
 test("checkout only adds items until explicitly worn, and swapping a belt leaves the bag and jewelry intact",async t=>{
-  const {db,id,read,shop,request,patch}=await fixture(t);
+  const {db,id,read,shop,request,patch,wardrobe}=await fixture(t);
   await patch(look);
   await request("character/train",starter);
   await request("character/starting-car",car);
+  await wardrobe();
   const {styleShop,draftRevision}=await read();
   const belts=styleShop.catalog.filter(i=>i.worn && i.slot==="belt");
   assert.equal(belts.length,3);
@@ -279,14 +384,15 @@ test("an active employee cannot shop from a stale draft, a second window or the 
   assert.equal((await request("character/inventory")).ownedItems.length,2);
 });
 
-test("a shift shows clothing and accessories and scores both only while active",async t=>{
-  const {db,id,live,account,shop,request}=await fixture(t);
+test("a shift keeps the worn outfit while accessories remain changeable and scored live",async t=>{
+  const {db,id,live,account,shop,request,wardrobe}=await fixture(t);
   await request("character/train",starter);
   await request("character/starting-car",car);
   await shop("buy","nose-ring");
   await shop("equip","nose-ring");
+  const rail=await wardrobe();
   await shop("buy","top-1");
-  await shop("equip","top-1");
+  await rail("equip","top-1");
   live.ensureNpcShifts();
   const shift=live.listShifts()[0];
   const restaurant=db.prepare("SELECT r.id,r.region_id FROM restaurants r JOIN service_shifts s ON r.id=s.restaurant_id WHERE s.id=?").get(shift.id);
@@ -305,17 +411,16 @@ test("a shift shows clothing and accessories and scores both only while active",
   assert.deepEqual(boosted.gearStats,{dexterity:10,luck:10});
   assert.equal(boosted.accessoryBonus,1);
   await shop("unequip","nose-ring");
-  await shop("unequip","top-1");
+  await shop("unequip","top-1",{},403);
   assert.deepEqual(presence().accessories,[]);
-  assert.equal(presence().creator.top,0);
+  assert.equal(presence().creator.top,1);
   const regular=act();
-  assert.equal(regular.accessoryBonus,0);
-  assert.deepEqual(regular.gearStats,{});
-  assert.equal(boosted.score,regular.score+boosted.accessoryBonus);
+  assert.deepEqual(regular.gearStats,{dexterity:10});
+  assert.equal(boosted.score,regular.score+boosted.accessoryBonus-regular.accessoryBonus);
 });
 
 test("an old saved outfit keeps its unlocks and accessories with no debit or repeat grant",async t=>{
-  const {db,id,read,request,shop}=await fixture(t);
+  const {db,id,read,request,shop,wardrobe}=await fixture(t);
   const legacy={...look,hair:19,apron:1,top:2,towel:true,earrings:true};
   // Existing accounts retain the original grant even after the starting budget changes.
   db.prepare("UPDATE characters SET creator_json=?,cash_cents=1000000 WHERE id=?").run(JSON.stringify(legacy),id);
@@ -338,6 +443,13 @@ test("an old saved outfit keeps its unlocks and accessories with no debit or rep
   await shop("equip","towel",{x:0,y:0});
   assert.equal(styleRatings(db,id).charisma,20,"old earrings remain active after reclaiming their bag space");
   await shop("unequip","towel");
+  const rail=await wardrobe();
+  assert.equal((await rail("open")).slots[0],"top-2");
+  const inherited=await rail("unequip","top-2");
+  assert.equal(inherited.styleShop.resaleCents["top-2"],0);
+  const sold=await rail("sell","top-2");
+  assert.equal(sold.saleCents,0);
+  assert.equal(sold.cashCents,inherited.cashCents);
   transaction(db,()=>migrateStyles(db));
   assert.deepEqual((await read()).appearance.accessories,["earring-pair"]);
 });

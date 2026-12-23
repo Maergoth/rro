@@ -4,7 +4,8 @@ const Bindings=preload("res://scripts/control_bindings.gd")
 ## fishing actions only exist while the player is actually walking outside.
 const UI=preload("res://scripts/atlas_ui.gd")
 const Layout=preload("res://scripts/ui_layout.gd")
-const Gear=preload("res://scripts/work_gear.gd")
+const Bag=preload("res://scripts/gear_bag.gd")
+var items:Bag
 const PAPER=UI.PAPER
 const GOLD=UI.GOLD
 const DIM=UI.DIM
@@ -49,7 +50,7 @@ func fetch() -> void:
 	sequence+=1
 	message="Opening inventory…"
 	rebuild()
-	var path:="/v1/character/inventory" if angler else "/v1/character/inventory?fishing=1"
+	var path:String=Bag.ENDPOINT+"?gear=1"+("" if angler else "&fishing=1")
 	game.api.request_json(path,HTTPClient.METHOD_GET,{},items_received.bind(sequence),true)
 
 func items_received(ok:bool,state:Dictionary,_code:int,stamp:int) -> void:
@@ -78,7 +79,7 @@ func clear() -> void:
 		child.queue_free()
 
 func page(name_:String) -> void:
-	if busy or name_==tab:return
+	if busy or name_==tab or (is_instance_valid(items) and items.busy):return
 	tab=name_
 	message=""
 	scroll=0
@@ -110,42 +111,21 @@ func rebuild() -> void:
 	if not loaded():
 		UI.button(panel,Rect2(32,668,188,43),"Refresh",fetch)
 		return
+	if tab=="Items":
+		info.visible=false
+		items=Bag.new()
+		UI.place(panel,items,Rect2(32,150,778,565))
+		items.changed.connect(_items_changed)
+		items.setup(game,false,str(bag.get("activeRoleId","")),bag)
+		return
 	if tab=="Map":angler.treasure(panel)
 	else:list_items(panel)
-	if tab=="Items":
-		UI.text(panel,Rect2(32,662,774,50),"Change your loadout off the clock. Manage personal items from home.",18,PAPER)
-	elif angler:angler.fishing_actions(panel)
+	if angler:angler.fishing_actions(panel)
 	else:
 		UI.text(panel,Rect2(32,662,774,50),"Step outside on foot to equip fishing gear. Sell your catch at Tide & Timber.",18,PAPER)
 
-func personal_items(stack:VBoxContainer) -> void:
-	var profile:Dictionary=game.bootstrap.get("character",{})
-	var styles:Dictionary=profile.get("styleShop",{})
-	var outfit=profile.get("appearance",{}).get("creator")
-	var contents:Dictionary=game.bootstrap.get("content",{}).get("roleEquipment",{})
-	var catalog:Dictionary={}
-	for item in contents.get("items",[])+styles.get("catalog",[]):catalog[item.id]=item
-	var owned:Dictionary={}
-	var slots:Dictionary={}
-	for entry in bag.get("ownedItems",[]):
-		if entry.quantity>0:owned[entry.itemId]=int(entry.quantity)
-	for id in styles.get("owned",[]):
-		owned[id]=1
-		var piece:Dictionary=catalog.get(id,{})
-		if piece.get("kind")=="clothes" and outfit is Dictionary and outfit.get(piece.field)==piece.value:slots[id]="Worn"
-	for id in styles.get("equipped",[]):slots[id]="Equipped"
-	for carry in styles.get("carried",[]):slots[carry.itemId]="Carried"
-	for entry in bag.get("loadouts",[]):slots[entry.itemId]=str(entry.roleId).capitalize()
-	if bag.get("borrowedTool"):
-		owned[bag.borrowedTool.itemId]=1
-		slots[bag.borrowedTool.itemId]="On loan"
-	for id in owned:
-		var item:Dictionary=catalog.get(id,{})
-		var label:String=item.get("label",item.get("name",str(id).capitalize()))
-		if owned[id]>1:label+="   × %d"%owned[id]
-		var benefit:String=item.get("effect",item.get("description",""))
-		if not benefit and item.get("roleStats"):benefit=Gear.bonus(item,bag.activeRoleId,false)
-		row(stack,label,benefit,slots.get(id,"Owned"),Callable(),MINT if slots.has(id) else SKY)
+func _items_changed(updated:Dictionary) -> void:
+	bag=updated
 
 func list_items(panel:Control) -> void:
 	var area:=ScrollContainer.new()
@@ -154,9 +134,7 @@ func list_items(panel:Control) -> void:
 	var stack:=VBoxContainer.new()
 	stack.custom_minimum_size.x=758
 	area.add_child(stack)
-	if tab=="Items":
-		personal_items(stack)
-	elif tab=="Catch":
+	if tab=="Catch":
 		for name_ in data.basket:
 			var fish:Dictionary=data.basket[name_]
 			row(stack,name_,"Personal best %.2f kg   ·   %d in basket"%[fish.largest*.001,fish.count],UI.money(fish.value),Callable(),SKY)

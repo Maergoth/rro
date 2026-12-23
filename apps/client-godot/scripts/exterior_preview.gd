@@ -46,6 +46,7 @@ var show_grid:=false
 var reserved:=false
 var home:=false
 var overhead:=false
+var pan:=Vector3.ZERO
 var grid_sections:Array[Rect2i]=[]
 var grid_lines:=PackedVector2Array()
 var passage_marks:=PackedVector2Array()
@@ -74,11 +75,37 @@ func camera() -> void:
 		var extent:=Vector2(model.boundary.size)
 		var projected_x:=absf(cos(yaw))*extent.x+absf(sin(yaw))*extent.y
 		var projected_y:=absf(sin(yaw))*extent.x+absf(cos(yaw))*extent.y
-		focus=model.transform*Vector3(center.x,0. if overhead else 1.7,center.y)
-		from=Vector3(0.,42.,.01 if overhead else 38.).rotated(Vector3.UP,yaw)
-		lens.size=maxf(projected_x*.71+1.,projected_y*(1. if overhead else .75)+(2. if overhead else 5.))/zoom
+		var levels:=maxi(model.address.snapshot.levels.size(),int(model.address.get("apartmentStories",1)))
+		var height:=levels*Art.Facade.STOREY+1.8
+		pan.x=clampf(pan.x,-extent.x*.55,extent.x*.55)
+		pan.z=clampf(pan.z,-extent.y*.55,extent.y*.55)
+		focus=model.transform*Vector3(center.x,0. if overhead else height*.5,center.y)+pan
+		# Even an overhead camera has to clear a 20-storey roof.
+		from=Vector3(0.,42.,.01 if overhead else 38.).rotated(Vector3.UP,yaw).normalized()*(56.+height)
+		lens.size=maxf(projected_x*.71+1.,projected_y*(1. if overhead else .75)+(2. if overhead else height*.68+2.))/zoom
 	lens.look_at_from_position(focus+from,focus)
 	queue_redraw()
+
+func on_ground(p:Vector2) -> Vector3:
+	var pixel:=p*Vector2(surface.size)/size.max(Vector2.ONE)
+	var origin:=lens.project_ray_origin(pixel)
+	var ray:=lens.project_ray_normal(pixel)
+	return origin-ray*(origin.y/ray.y)
+
+# Match the room camera, including the ground point under the cursor.
+func camera_input(event:InputEvent) -> bool:
+	if event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+		var old:=on_ground(event.position)
+		zoom=clampf(zoom/(.87 if event.button_index==MOUSE_BUTTON_WHEEL_UP else 1.15),.55,4.2)
+		camera()
+		pan+=old-on_ground(event.position)
+		camera()
+		return true
+	if event is InputEventMouseMotion and event.button_mask&MOUSE_BUTTON_MASK_MIDDLE:
+		pan+=on_ground(event.position-event.relative)-on_ground(event.position)
+		camera()
+		return true
+	return false
 
 func spin(amount:float) -> void:
 	yaw=wrapf(yaw+amount,-PI,PI) if home else clampf(yaw+amount,-.83,.83)

@@ -8,6 +8,7 @@ var stairs:=preload("res://scripts/home_stairs.gd").new()
 var spiral:MeshInstance3D
 var stair_target:AABB
 var built_steps:=Rect2i()
+var through_stairs:=false
 var current_level:=-1
 var live_address:=false
 const Walking=preload("res://scripts/local_walk.gd")
@@ -296,19 +297,29 @@ func _scrub() -> void:
 	patch.material_override=mat
 	dressing.add_child(patch)
 
+func has_ceiling() -> bool:
+	# When streaming just the ground floor, the stair opening is the
+	# evidence that another slab exists overhead even without side walls.
+	return not open_site or through_stairs or (draft.level==0 and draft.steps.has_area())
+
 func refresh_shell() -> void:
+	var through:=draft.level>0 and draft.level+1<draft.floors.size()
 	if current_level!=draft.level:
 		if current_level>=0:
 			occupants([],"")
-			motion.position=Vector2(draft.landing)+Vector2(.5,.5)
-			yaw=PI
-			pitch=-.3
+			# Keep facing the next flight on a through landing. At either
+			# end, step off facing into the room. Undo may remove the shaft.
+			motion.position=Vector2(draft.landing if draft.steps.has_area() else draft.entry)+Vector2(.5,.5)
+			yaw=0. if through or not draft.steps.has_area() else PI
+			pitch=-1.05 if through and draft.level<current_level else -.25
+			if dark_floors.get(current_level,{})!=dark_floors.get(draft.level,{}):map_hash=-1
 		current_level=draft.level
 		scenery.position.y=-WALL_HEIGHT*current_level
 	var shell:=draft.plan.merged({"objects":[]},true)
 	# The shared room cache hashes cells and walls. Moving only the stairs
 	# also changes the lower ceiling, upper slab and spiral hit volume.
-	if built_steps!=draft.steps:
+	if built_steps!=draft.steps or through_stairs!=through:
+		through_stairs=through
 		built_steps=draft.steps
 		map_hash=-1
 	if draft.level:
@@ -325,17 +336,17 @@ func refresh_shell() -> void:
 	if previous!=map_hash:
 		if draft.steps.has_area():
 			spiral=MeshInstance3D.new()
-			spiral.mesh=stairs.spiral(draft.level>0,WALL_HEIGHT,not eye_view)
+			spiral.mesh=stairs.spiral(draft.level>0,WALL_HEIGHT,not eye_view,false,through_stairs)
 			spiral.material_override=art.paint
 			var corner:=Vector3(draft.steps.position.x,0,draft.steps.position.y)*.5
 			spiral.position=corner+Vector3(.5,0,.5)
 			dressing.add_child(spiral)
-			stair_target=AABB(corner,Vector3(1.,.98 if draft.level else WALL_HEIGHT,1.))
+			stair_target=AABB(corner,Vector3(1.,.98 if draft.level and not through_stairs else WALL_HEIGHT,1.))
 		barriers.clear()
 		exits.clear()
 		exit_door=Vector2i(-1,-1)
 		front_leaf=null
-		canopy.visible=eye_view and not open_site
+		canopy.visible=eye_view and has_ceiling()
 		for wall in draft.plan.walls:
 			var start:=Vector3(wall.x+int(wall.edge=="east"),0,wall.y+int(wall.edge=="south"))*.5
 			var span:=Vector3(.5,WALL_HEIGHT,0) if wall.edge in ["north","south"] else Vector3(0,WALL_HEIGHT,.5)
@@ -601,12 +612,12 @@ func rebound() -> void:
 	_update_shadows(true)
 
 func perspective(first:bool) -> void:
-	if is_instance_valid(spiral):spiral.mesh=stairs.spiral(draft.level>0,WALL_HEIGHT,not first)
+	if is_instance_valid(spiral):spiral.mesh=stairs.spiral(draft.level>0,WALL_HEIGHT,not first,false,through_stairs)
 	if first and not live_address and not scenery.get_child_count():
 		load_supplies()
 		scenery.rebuild(self,{"id":draft.state.home.listingId},map_size)
 		scenery.illuminate(weather)
-	canopy.visible=first and not open_site
+	canopy.visible=first and has_ceiling()
 	if is_instance_valid(front_leaf):front_leaf.visible=first
 	switches.visible=first
 	scenery.visible=first
@@ -705,9 +716,14 @@ func target_at(pixel:Vector2,seat:="") -> Dictionary:
 	var best:=minf(8. if seat else 2.65,wall_distance())
 	var selected:Dictionary={}
 	var distance:=stair_distance(origin,ray)
-	if distance<best:
+	if not seat and distance<best and draft.floors.size()>1:
 		best=distance
-		selected={"kind":"stairs","name":"Go downstairs" if draft.level else "Go upstairs","destination":1-draft.level}
+		var down:=draft.level>0 and (not through_stairs or ray.y<-.5)
+		var destination:=draft.level+(-1 if down else 1)
+		var hint:="Go downstairs" if down else "Go upstairs"
+		if through_stairs:
+			hint+=" to floor %d   ·   %s"%[destination+1,"Look up to climb" if down else "Look down to descend"]
+		selected={"kind":"stairs","name":hint,"destination":destination}
 	for obj in draft.plan.objects:
 		if obj.id==seat:continue
 		var hit:Variant=targets[obj.id].intersects_ray(origin,ray)

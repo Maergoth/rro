@@ -189,7 +189,7 @@ Your lot includes the house, yard and any garage up to the marked boundary. The 
 
 **Custom lots.** A standard city or suburban build site measures 22 × 18 tiles. Wide doubles the width to 44, Deep extends the length to 34, and L-shaped and Full block sites allow 44 × 34. Country sites start at 36 × 28 and expand to 56 × 44. Up to 125 pieces fit on the largest sites. Existing layouts keep their original dimensions.
 
-Each character can have one home. Purchases and rent use the shared account balance. Game prices start at one tenth of the design reference amounts. Each region adjusts for its local cost index. Within the region, city rates are 40% above suburban rates and country rates are 25% below, before rounding. The table shows standard lots in the Mid-Atlantic suburbs. Each extra square adds $3,500 to the purchase price or about $45 a month to rent there, rounded when billed weekly.
+Each character can rent or own one home and can also live with someone else. Purchases and rent use the shared account balance. Game prices start at one tenth of the design reference amounts. Each region adjusts for its local cost index. Within the region, city rates are 40% above suburban rates and country rates are 25% below, before rounding. The table shows standard lots in the Mid-Atlantic suburbs. Each extra square adds $3,500 to the purchase price or about $45 a month to rent there, rounded when billed weekly.
 
 | Home | Floor area | Pieces | Bonuses per type | Weekly rent | Buy |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -220,13 +220,17 @@ Each character can have one home. Purchases and rent use the shared account bala
 | Pearl Tide | Bounce pearls through pegs and catch returning shots in the net. | Aim with the pointer or arrow keys, then click or press **Space**. |
 | Salt Crypt | Clear each room and survive an elite guard every third room. | Click or use **WASD** to move. Bolts fire automatically. **Space** casts a burst. |
 
-**Wardrobes.** Each rail has six slots. Scroll or use the arrow keys to browse. **Tab** switches between the rail and packed clothing. Click or press **F** to hang, wear or take off the selected item. Press **R** to pack it. Walk away or press **Esc** to exit.
+**Wardrobes.** Each placed wardrobe gives each resident six private hangers. A clothing purchase goes straight to a free hanger at your residence. Your outfit stays the same. If the shop says **Wardrobe full**, it leaves your balance untouched. Sell something you no longer wear or place another wardrobe. Packed clothing still counts toward the limit.
+
+Scroll or use the arrow keys at a wardrobe to browse. **Tab** switches between the rail and the suitcase. Click or press **F** to hang, wear or take off a piece. Press **R** to pack it. To sell an unworn piece, press **X** and confirm the displayed offer with a click or **Enter**. The offer is half what you paid, rounded down to the cent. **Esc** cancels the sale. Walk away or press **Esc** again to leave.
 
 **Breakfast.** Buy supplies from the directory. Scroll at the fridge to choose an omelet, French toast, fruit pancakes or breakfast hash. Pick herbs if available, cook at the range, carry the finished plate to a table and eat. Meals keep for two hours. Breakfast grants 50–125 rested XP before herbs, subject to the rested cap and an eight-hour cooldown. Groceries age by elapsed time even when the home is asleep.
 
-**Upstairs.** Terrace Houses, Hillcrest Estates, Harbor Galleries and Linden Manors have two floors. On a custom lot, use **Walls & doors → Add upstairs** to install a staircase and the next level. Look at the spiral stairs and click or press **F** to change floors. Only people on your floor appear. In Build mode or during a tour, use **Page Up** and **Page Down** or the floor buttons. To move a piece upstairs, pick it up, change floors, then place it. The placement and bonus limits apply across both floors together. Keep the stairs and landing clear. The street exit is downstairs.
+**Upstairs.** In an owned home, open **Build → Walls & doors** and choose **Stairs to** the next floor. Each $250 flight unlocks one unfinished level, up to 20 floors. You can add several flights in one draft. Each new floor has the same footprint as the one below. Existing rooms and stairs stay in place. Renters can use the floors the home came with.
 
-Owners can drag the spiral staircase in the floor plan or choose **Build → Walls & doors → Move stairs**. The stairs, opening and landing move together on both floors at no charge. A red preview identifies a conflict, including furniture, doors, switches or a blocked path on the other floor. Right-click to cancel or use **Ctrl + Z** to undo the move.
+In Build mode or during a tour, use **Page Up**, **Page Down** or the floor buttons. Pick up furniture before changing floors to take it with you. Finish the tiles under it before placing it. Each property has one furniture allowance across all its floors. While walking, face the stairs and click or press **F** or **E**. At an intermediate landing, aim up to climb or down to descend. The street exit is on the ground floor.
+
+Owners can drag the spiral staircase in the floor plan or choose **Build → Walls & doors → Move stairs**. All flights, openings and landings move together at no charge. A red preview identifies a conflict, including furniture, doors, switches or a blocked path on any floor. Right-click to cancel or use **Ctrl + Z** to undo the move.
 
 **Renting.** Pay the first week up front. The next payment falls at New York midnight seven calendar days later. Renewals run even when you are away. If the account cannot cover the full amount, the lease ends, the account keeps its remaining balance and every piece goes to storage. Buy your current rental to keep its layout and end renewals. Rent already paid is nonrefundable.
 
@@ -234,7 +238,7 @@ Owners can drag the spiral staircase in the floor plan or choose **Build → Wal
 
 **Moving.** Pick another listing and review the move in one transaction. The game ends your lease or sells your home for 90% of the purchase price less any loan balance. It tries to return each furnishing to its old position in the new home. Pieces that cannot fit, plus everything you had already stored, stay in **Storage**. On a bare lot, finish floors before unpacking. You can also move out or sell separately. If a move fails, you keep the old home, furniture and keys. **Storage** lets you sell ordinary and auction furniture for half its list price. Legendary rewards stay with their recipient. **Activity** lists the last twelve transactions.
 
-**Furniture.** Each character can own 200 pieces across the home and storage. Saved furniture adds its listed stat bonus to that character at work, including after logout. A second bed in a studio is decorative. In a cottage the two beds together add 0.8 Stamina. Storing a piece ends its contribution until you place it again. Furniture leaves starting points and learned skill investments unchanged.
+**Furniture.** Each character can own 200 pieces across the home and storage. Residents split the active furniture bonuses equally, including residents who are offline. A second bed in a studio is decorative. In a cottage two beds add 0.8 Stamina in total, or 0.4 each for two residents. Storing a piece ends its contribution until you place it again. Furniture leaves starting points and learned skill investments unchanged.
 
 **Building.** Renters can furnish, layer rugs and use the installed switches. Only owners can replace floors, change walls and openings or place switches. Custom Build starts as an empty site. Use **Walls & doors** to enclose it and frame the front entrance. The local land price depends on the survey and neighborhood. You pay for construction when you save. Each tile costs $1–$5 to finish or replace, including on existing lots. New or altered walls cost the selected material plus $65 for a door or $88 for a window. Check the construction and furniture total before **Save**. **Back** asks before discarding unsaved changes.
 
@@ -262,11 +266,15 @@ On the floor plan, hold **Ctrl** over furniture to see a red highlight and a **$
 | Pick up or place a piece | Left click. Green permits placement. Red shows an obstruction or limit. |
 | Rotate or cancel | Use the **−90°** and **+90°** buttons, or the mouse wheel while aiming in first person. Right click cancels. |
 | Home only | **X** to store, **Ctrl+Z** and **Ctrl+Y** for undo and redo, **Ctrl+S** to save |
-| Restaurant only | **G** switches between indoors and the patio. Successful placements save immediately. |
+| Switch areas | **G** switches between rooms and garden at home or indoors and the patio at a restaurant. Restaurant placements save immediately. |
 
 ### Invite friends
 
-Use **Visit friends** or **Visits** to see invitations, keys and your character’s friend code. Residents can also press **Tab** and open **Access** inside their home. Choose a crew member or enter their friend code. **Invite** allows one entry within 30 minutes. **Give key** allows return visits until you revoke access, they return the key or you move. Up to eight guests can join the resident.
+Use **Visit friends** or **Visits** to see invitations, keys and your character’s friend code. Residents can also press **Tab** and open **Access** inside their home. Choose a crew member or enter their friend code. **Invite** allows one entry within 30 minutes. **Give key** allows return visits until you revoke access, they return the key or you move. Up to eight other people can join the host at a time.
+
+**Live together.** Give a friend a key. When they sleep in one of your beds, they become a roommate. Anyone with a key can use the same bed. An invitation lets a guest rest without moving in. **Access** identifies roommates, and **Visits → Move out** clears a shared spawn while keeping the key. A move changes where you wake up and which furniture benefits you receive. Your existing lease, payments, possessions and editing permissions stay with you.
+
+Sleeping saves a spawn for your character. On your next login you wake on a clear spot beside that bed, even if someone moved it upstairs. An active shift or meal still takes priority. Walking in from the street uses the door you chose. Putting the bed in storage, selling it, losing access or losing the home clears the linked spawn. Until you move in elsewhere, your own home supplies your furniture bonuses.
 
 Everyone starts with visit-only access. Enable **Move furniture** for an individual guest to let them rearrange placed pieces and save. You keep control of purchases, storage, construction and landscaping. **Revoke** also ends an active visit. If someone else saves first, review the updated plan before making further changes.
 
@@ -274,14 +282,14 @@ Everyone starts with visit-only access. Enable **Move furniture** for an individ
 
 The restaurant studio has 45 floor options and 38 wall finishes. Filter floors by room use. Wall finishes also apply to doors, windows and arches. Homes have 35 floors and 36 wall finishes. Use the overhead plan for surface changes. NPC restaurants use 16 combinations of floor and wall finishes based on their menu style, with a separate accent for private dining. These are cosmetic.
 
-At home, press **B** and choose **Edit outside**. You can also open **Exterior** in the restaurant studio or home management. Renters use **Landscape** in home management. The outdoor studio saves separately. Returning to the room keeps your indoor draft and its costs. Outdoor changes are free, add no stats and appear on the street after saving. Buying your rental keeps the garden.
+Press **B** at home or use the build button in home management. Press **G** to switch areas. **Outside** switches to the garden and **Inside** returns to the floor plan. Both areas share the same draft, purchase total, undo history and save button. Undo and redo show the affected area. Saving applies everything together, and discarding drops changes to both areas. Outdoor changes are free, add no stats and appear on the street after saving. Renters can decorate the garden and keep it if they buy the home. Restaurants still use **Exterior** in the restaurant studio.
 
 * **Garden** has 22 types of trees, flowers, fences, benches, lights and other decorations. Every home lot square has a 14 × 14 outdoor grid. Use **Overhead** to see the border and place decorations around the house and garage. Keep doors and driveways clear. Each square adds room for 24 objects, up to 96 on a full block. Restaurant yards have a 12 × 5 grid and room for 24 objects. This allowance is separate from indoor furniture.
 * **Ground** has eight surfaces. Click a tile, drag a rectangle or cover the entire yard.
 * On larger lots, **Landscape grounds** previews an open lawn, orchard, dining terrace or flower beds for the extra land. Choose **Use design** and save. Choose **Open lawn** to edit the extra land tile by tile. Switching to a preset hides those edits until you return to Open lawn. The main yard keeps its individual decorations.
 * **Building** lets owners choose a gable, hip, flat, shed or mansard roof. Pick from 12 colors for roof, walls and accents.
 * Homeowners with garages can use **Move garage left** or **Move garage right** to swap sides as seen from the street. The house shifts within the lot to make room. The driveway and garden move with the garage. A vehicle parked in the garage follows it. Street parking stays put.
-* Rotate a held object with **−90°**, **+90°** or the wheel. Without an object, the wheel zooms. Turn the view with **Q/E** or drag with the middle mouse button. **X** removes a piece. Right click cancels. Use **Ctrl+Z**, **Ctrl+Y** and **Ctrl+S** to undo, redo and save.
+* At home, **Q/E** turn the camera or rotate a held piece. Middle drag pans. Click or drag a piece to move it. **X** removes a yard decoration or stores owned furniture. In the restaurant exterior tool, middle drag turns the view. Both tools offer **−90°** and **+90°** buttons. The wheel rotates a held object or zooms the camera. Right click cancels. Use **Ctrl+Z**, **Ctrl+Y** and **Ctrl+S** to undo, redo and save.
 
 ## Prepare for service
 
@@ -588,7 +596,9 @@ Owners can set a separate shared staff password in **Access** and grant purchasi
 
 ### Shop and world auction
 
-Open the local directory from the paper outside your home, a home computer or your phone or tablet. Browse gear by slot, stat or role. Pocket items are in Accessories. Preview the item, then choose **Buy** to add it to **Inventory**. Choose **Equip** or **Unequip**, then **Save gear**. Click the balance for monthly **Upkeep**, including stored items.
+Shop off the clock through the paper outside your home, a home computer, phone or tablet. Browse by slot, stat or role. Pocket items are in Accessories. Choose **Buy** and **Save gear** to finish shopping. Click the balance for monthly **Upkeep**, including stored items.
+
+Press **I → Items** or **C → Inventory** to manage what you own, including during a shift. Hover over a tile for its effects, size or job requirements. A check mark shows an item in use. Select it to choose a job, equip, replace or remove gear, or queue one consumable. These changes save immediately. Use **C → Equipped** to see what your current job uses. Casual clothing is available to inspect here. Change it at a [wardrobe](#find-and-furnish-a-home).
 
 **World auction.** Open it from the dashboard or **Shop** while off the clock. Every eight hours there are five lots of two copies each. One offers Epic gear. The others rotate through Royale, Glacier, Solstice and individual household fixtures. Rounds end at 05:00, 13:00 and 21:00 UTC. From character level 2, enter one sealed whole-dollar bid per account per lot. Gear opens at ten times its catalog price. Furniture opens at its list price. Drag the preview or use the arrows to inspect a design. Leave room in storage and enough in the wallet for each bid. Gear settles first. The same character can raise it. The two highest eligible bids win one copy each. Earlier bids win ties. The wallet stays available until settlement. Winners pay their bids and unfunded bids are skipped. Orange gear comes only from shift offers.
 
@@ -655,7 +665,7 @@ Use the exact `id` for ownership, models and thumbnails. The `artId` field names
 
 **Worn items.** Clothing, belts, earrings, nose rings, bracelets, socks, cologne and hand care use dedicated slots. Equipping a new piece in the same slot replaces the old one. The basic outfit is free. Choose a $65 spill-resistant shirt for +0.3 Charisma and lower upkeep, or $78 cargo pants for +0.5 Stamina. Clothing colors are cosmetic.
 
-**Misc.** Choose **Equip** to use the first free area of the 4 × 3 grid. Drag to rearrange or choose a spot. **Unequip** returns an item to Inventory and removes its benefit. A rejected placement leaves the original item in place. The [catalog](../apps/server/src/style-shop.ts) defines the bonuses.
+**Misc.** Click any **+** on the 4 × 3 grid to see which pocket items fit over that square. Choose a tile to place it, or choose **Show all** to cancel. You can also drag a tile onto the grid, choose **Auto-fit** for the first opening or drag a carried item to rearrange it. Right-click or drag it off the grid to remove its bonus and return it to storage. If the whole item won't fit, it stays where it was. The [catalog](../apps/server/src/style-shop.ts) defines the bonuses.
 
 | Item | Price | Width × height | Stat bonus while carried |
 | --- | --- | --- | --- |
@@ -677,9 +687,11 @@ The towel and notebook fill two rows side by side. The watch fits on the last ro
 
 ## Character growth
 
-Open **Skills** or press **C → Profession** on shift. Select a job to see its four paths, activities and XP. The plate in the center tracks your level and total skills learned. Select it to return to the job overview. Drag to pan, scroll to zoom around the pointer, or choose a skill by name from the list. After clicking the tree, use arrow keys to move between skills, Enter to focus and Home to fit the tree.
+Open **Skills** or **C → Profession** to see all seven jobs on one map. Each colored sector has four paths. The center plate tracks your overall level. Select a job name to zoom to it and see its activities and XP. Drag to pan across jobs and scroll to zoom around the pointer. Click a skill to trace its prerequisites. Use **Fit all** or **Home** to see the whole map again.
 
-Start at any of the four circles nearest the plate. Each line marks a required step. Small Practice nodes open the next technique and a side path to Mastery. A lightning bolt grants an ability and the plus signs give extra uses. Smaller stat bonuses can lead to powerful shared passives. For example, **Zen** prevents physical and mental damage and reduces movement speed by 10%. **My bonuses** totals the shared effects.
+Search by job, skill, branch, stat or effect. **Available** highlights skills whose prerequisites you have met. Choose a result to focus it. **Escape** closes search and restores your view. With the map focused, use the arrow keys to move between skills and **Enter** to zoom in.
+
+Begin with a double-ringed starting skill on any path. Each line marks a required step. Small Practice nodes open the next technique and a side path to Mastery. A lightning bolt grants an ability and the plus signs give extra uses. Smaller stat bonuses can lead to powerful shared passives. For example, **Zen** prevents physical and mental damage and reduces movement speed by 10%. **My bonuses** totals the shared effects.
 
 Select a skill to trace the path to it. For a locked skill, use **Go to** to select the first step you still need. Choose **Learn skill** to buy an available skill for one point. Each skill can be learned once. Your level increases when the server accepts the purchase, even if you close the panel before the receipt arrives.
 
@@ -993,7 +1005,8 @@ Compare the [shift budget](economy.html) with the [live payroll rules](ECONOMY.m
 | Start or edit | The creator sends `POST /v1/character/checkout` with `revision`, `changes`, `creator`, `training`, `name`, `enterWorld: true` and, when applicable, `newCharacter: true`. An optional `device` contains a `model` from `character.starterDevices` and the quoted `price` in cents. The server verifies the discounted price after applying starting stats and commits the purchase, creation fee and draft together. |
 | Devices | The household response includes discounted `devices` and the selected `phoneModel`. Send `action: "phone"`, `model`, `price` and `revision` to `POST /v1/character/household`. Replacements also require `replace` with the current model. A commute with an explicit `destinationId` requires a personal device or an owned seating or operations tablet. |
 | Commute | `POST /v1/character/starting-car` takes a SKU from `character.startingCar.choices` and `financing` of `cash` or `loan`, or `{bike:true}`. Reject a repeat purchase. Resume unfinished setup via `startingCar.pending` or `movingIn`. |
-| Equipped items and Misc | `POST /v1/character/style-shop` accepts buy, equip, unequip or continue. Pass `itemId` for item actions. Optional zero-based integer `x,y` sets a Misc item's top left. Omitting both auto-fits a new item in row order. Only owned clothes can be saved as worn. |
+| Equipped items and Misc | `GET /v1/character/inventory?gear=1` returns private holdings, wardrobe capacity, appearance and a draft revision. Send `revision`, `action` and `itemId` to `POST /v1/character/inventory/manage`. Optional zero-based integer `x,y` sets a Misc item's top left. Omitting both auto-fits a new item in row order. Work gear uses `roleId`, `slotId` and, for swaps, `replaceId`. A single use checks `expectedQuantity`. |
+| Clothes | Buying a garment reserves a hanger in the same transaction as payment. The home wardrobe handles changing, packing and confirmed resale. Inventory and appearance edits cannot change the outfit. |
 | Work gear | `POST /v1/character/inventory/purchase` takes `roleId`, `itemId` and `quantity`. The `equip` and `unequip` endpoints use `slotId`. Send consumables to `use` and verify the effect on the next matching phase. An unrelated duty's stats stay unchanged. |
 | Group up | `GET /v1/crew` returns the private party. In `POST /v1/crew`, use `gather` with `open` at a home, then `join` with the present leader’s `leaderId`. `ready` takes a restaurant and duty. `unready` releases the held place. `leave` departs the group. |
 | Menu | `GET /v1/restaurants/:id/menu` returns the available choices and selected `mains`, `sides`, `drinks`, `starters`, `desserts`, `bulk`, `pricing` and `dailySales`. Send unique item IDs, a boolean `bulk` and `value`, `standard` or `premium`. Save planned portions by menu slot in `dailySales`. POST to `/v1/restaurants/:id/menu/preview` for [forecasts](../apps/server/src/menu-demand.ts) without saving. |

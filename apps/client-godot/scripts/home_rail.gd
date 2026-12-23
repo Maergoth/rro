@@ -123,14 +123,19 @@ func cut(item:Dictionary) -> Node3D:
 
 func set_contents(slots:Array,items:Dictionary,look:Dictionary) -> void:
 	catalog=items
+	var previous:=palette
 	palette=view.appearance.palette(view.appearance.account(look))
 	queue.clear()
 	settle()
-	for key in garment:garment[key].free()
-	garment.clear()
+	# A sale or transfer affects at most one hanger. Keep the other fitted
+	# garments and only load replacements on the following idle frames.
+	for key in garment.keys():
+		if previous==palette and deck.find(key)==slots.find(key):continue
+		retire(garment[key])
+		garment.erase(key)
 	deck=slots.duplicate()
 	for i in deck.size():
-		if deck[i] and catalog.has(deck[i]):queue.append(i)
+		if deck[i] and catalog.has(deck[i]) and not garment.has(deck[i]):queue.append(i)
 
 func fit(i:int) -> void:
 	var key:String=deck[i]
@@ -143,13 +148,19 @@ func fit(i:int) -> void:
 func next_load() -> void:
 	if not queue.is_empty():fit(queue.pop_front())
 
+# Remove the piece before fitting a replacement on this hook. Defer freeing
+# its shader materials until the renderer has processed the last pose.
+func retire(piece:Node3D) -> void:
+	piece.get_parent().remove_child(piece)
+	piece.queue_free()
+
 func settle() -> void:
 	if glide:glide.kill()
 	for i in hangers.size():
 		hangers[i].position=rail_point(i)
 		hangers[i].rotation.y=PI*.5
 		if i<deck.size() and garment.has(deck[i]):garment[deck[i]].scale=Vector3(1.,1.,.5)
-	if is_instance_valid(selected) and selected not in hangers:selected.free()
+	if is_instance_valid(selected) and selected not in hangers:retire(selected)
 	selected=null
 	track.visible=false
 

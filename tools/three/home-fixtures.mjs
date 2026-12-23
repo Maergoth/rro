@@ -4,6 +4,7 @@ import {loadContent} from "../../dist/server/content.js";
 import {createDatabase} from "../../dist/server/database.js";
 import {signup} from "../../dist/server/auth.js";
 import {housing,changeHousing,housingParcels} from "../../dist/server/housing.js";
+import {encodeHomePlan} from "../../dist/server/home-layout.js";
 import fs from "node:fs";
 const reg=loadContent(),db=createDatabase(":memory:",reg);
 const {account:{characterId:id}}=signup(db,reg,{username:"house_viewer",password:"TesterTest123!",email:"guest@example.invalid",displayName:"Marigold"});
@@ -19,6 +20,14 @@ for(const {id:listingId} of d.listings){
   const rent=listingId==="loft";
   action(rent?"rent":"buy",{listingId});
   out(listingId);
+  if(listingId==="townhouse"){
+    // Extend a finished two-storey property with the same compact upper
+    // floor array sent by the client. Preserve the furnished-ready level.
+    const layout={...d.home.layout,upperFloors:Array.from({length:19},()=>({}))};
+    action("save",{layout,expectedCents:-18*d.construction.stairsCents});
+    out("tower");
+    fs.writeFileSync(output+"/tower-packed.json",encodeHomePlan(d.home.layout));
+  }
   if(listingId==="plot"){
     // Build a complete home through the same paid construction endpoint.
     const level=()=>{

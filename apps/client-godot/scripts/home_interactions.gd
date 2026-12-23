@@ -199,8 +199,10 @@ func aim(target:Dictionary,pixel:Vector2) -> String:
 	if current.kind=="parent":return "Talk to "+str(current.name)
 	if current.kind!="furniture":return current.get("prompt","")
 	var key:=activity(current.definitionId)
+	if key=="bed" and builder.session:
+		return "Rest   ·   House key needed to move in" if builder.admission=="invite" else "Sleep here   ·   Set spawn"
 	if key in ParlorArt.SIZES:return "Play or watch   ·   "+ParlorArt.TITLES[key]
-	if key=="wardrobe" and builder.guest:return "Resident’s wardrobe"
+	if key=="wardrobe" and not builder.closet.can_use():return "Resident’s wardrobe"
 	if key=="bath" and view.occupied_baths.has(str(current.id)):return "Bath in use"
 	var node:Node3D=view.furnishings.get_node_or_null(str(current.id))
 	if node and node.has_node("InUse"):
@@ -401,8 +403,10 @@ func interact() -> void:
 		parlor.enter(builder.game,{"visitId":builder.session.visit_id,"objectId":id,"sku":kind})
 		return
 	if kind=="wardrobe":
-		if builder.guest:
-			builder.say("Only the resident can change here.")
+		if not builder.closet.can_use():
+			if not builder.guest:builder.say("Use the wardrobe where you sleep, or sleep here to move back in.")
+			elif builder.admission=="key":builder.say("Sleep in a bed here to move in and use this wardrobe.")
+			else:builder.say("You need a house key and a bed here to use this wardrobe.")
 			return
 		builder.closet.toggle(model)
 		return
@@ -456,6 +460,7 @@ func interact() -> void:
 			view.eye_camera()
 			sound("chair")
 			builder.say("Click or move to get up.")
+			if bed and builder.session and builder.admission!="invite":builder.session.sleep_here(id)
 		"floor-lamp","nightstand":
 			var light:=OmniLight3D.new()
 			light.name="Bulb"

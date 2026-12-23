@@ -41,6 +41,7 @@ func run() -> void:
 		while panel.fetching:await process_frame
 		assert(panel.rows.has("lucky-coin") and panel.rows.has("server-click-pen"))
 		assert(panel.wallet.text.begins_with("$"))
+		if code==KEY_C:await check_items(panel)
 		panel.sections.Profession.pressed.emit()
 		var progress=panel.progress
 		var web=progress.profession
@@ -121,6 +122,63 @@ func run() -> void:
 	print("Character checked. Equipment, vitals, connected skill web, cross-job spending, late receipts and dismissal.")
 	quit()
 
+func board_click(grid,cell:Vector2i,button:=MOUSE_BUTTON_LEFT)->void:
+	var click:=InputEventMouseButton.new()
+	click.position=grid.bounds(Rect2i(cell,Vector2i.ONE)).get_center()
+	click.button_index=button
+	click.pressed=true
+	grid._gui_input(click)
+	click.pressed=false
+	grid._gui_input(click)
+
+func check_items(panel)->void:
+	var bag=panel.items
+	var grid=bag.grid
+	var coin:="lucky-coin"
+	var pen:="server-click-pen"
+	assert(grid.enabled and bag.rows[coin].tooltip_text.contains("1 × 1"))
+	# No selection. A + narrows the list to the items that can occupy this square.
+	board_click(grid,Vector2i(3,2))
+	assert(grid.target==Vector2i(3,2) and bag.rows.keys()==[coin] and bag.cancel.visible)
+	bag.rows[coin].pressed.emit()
+	while bag.busy:await process_frame
+	assert(grid.spots[coin].position==Vector2i(3,2) and not bag.cancel.visible)
+	board_click(grid,Vector2i(3,2),MOUSE_BUTTON_RIGHT)
+	while bag.busy:await process_frame
+	assert(not grid.spots.has(coin) and panel.bag.is_empty() and panel.stat_totals.luck.text=="5.0")
+	bag.rows[coin].pressed.emit()
+	board_click(grid,Vector2i(0,0))
+	while bag.busy:await process_frame
+	assert(grid.spots[coin].position==Vector2i.ZERO and panel.stat_totals.luck.text=="5.3")
+	for id in ["socks",pen]:
+		bag.rows[id].pressed.emit()
+		assert(bag.action.visible and bag.action.text=="Unequip")
+		bag.action.pressed.emit()
+		while bag.busy:await process_frame
+		assert(id not in panel.equipped and bag.action.text=="Equip")
+		bag.action.pressed.emit()
+		while bag.busy:await process_frame
+		assert(id in panel.equipped and bag.action.text=="Unequip")
+	var field=preload("res://scripts/field_inventory.gd").new()
+	root.add_child(field)
+	field.setup(self)
+	while field.busy:await process_frame
+	var other=field.items
+	assert(other.grid.spots[coin].position==Vector2i.ZERO and other.rows.has(pen))
+	other.grid._drop_data(Vector2(270,190),{"carry_item":coin})
+	field.page("Fishing")
+	assert(field.tab=="Items")
+	while other.busy:await process_frame
+	assert(other.grid.spots[coin].position==Vector2i(3,2))
+	field.page("Fishing")
+	field.page("Items")
+	assert(field.items.grid.spots[coin].position==Vector2i(3,2))
+	field.items.place(coin,0,0)
+	field.close()
+	var deadline:=Time.get_ticks_msec()+1500
+	while bootstrap.character.styleShop.carried[0].x!=0 and Time.get_ticks_msec()<deadline:await process_frame
+	assert(bootstrap.character.styleShop.carried[0].x==0 and not is_instance_valid(field))
+
 func buy(web,perk:String)->void:
 	web.select(perk)
 	assert(not web.spend.disabled)
@@ -138,45 +196,99 @@ func press(graph,pos:Vector2,button:int,down:bool)->void:
 func check_graph(web)->void:
 	var graph=web.graph
 	var count:=0
+	assert(graph.zoom==graph.min_zoom and web.zoom_out.disabled)
+	assert(graph.lines.size()==666 and graph.stars.size()==694)
+	var initial:={}
+	var boxes:Array[Rect2]=[]
+	assert(graph.job_boxes.size()==7)
+	for key in graph.job_boxes:
+		var tag:Rect2=graph.job_boxes[key]
+		assert(graph._job_at(tag.get_center())==key)
+		for old in boxes:assert(not old.intersects(tag))
+		boxes.append(tag)
+	for id in graph.stars:
+		var star:Dictionary=graph.stars[id]
+		var at:Vector2=graph.screen(star.pos)
+		initial[id]=star.pos
+		assert(Rect2(Vector2.ZERO,graph.size).grow(-7.).has_point(at) and graph._hit(at)==id)
+		assert(not graph._on_plate(at) and not graph._job_at(at))
+		assert(star.pos.length()>graph.PLATE+star.r+5.)
+		for other in initial:
+			if id==other:continue
+			assert(star.pos.distance_to(initial[other])>star.r+graph.stars[other].r+7.,id+" is too close to "+other)
+	var children:={}
+	for pair in graph.lines:
+		var ends:PackedVector2Array=graph.link_ends(pair)
+		assert(graph.perk_for(pair[1]).requires==pair[0] and not children.has(pair[1]))
+		children[pair[1]]=true
+		for index in 2:
+			var star:Dictionary=graph.stars[pair[index]]
+			assert(absf(ends[index].distance_to(graph.screen(star.pos))-(star.r+1.)*graph.zoom)<.001)
+		var a:Vector2=initial[pair[0]]
+		var b:Vector2=initial[pair[1]]
+		for id in initial:
+			if id in pair:continue
+			var p:Vector2=initial[id]
+			var distance:=p.distance_to(Geometry2D.get_closest_point_to_segment(p,a,b))
+			assert(distance>graph.stars[id].r+3.,str(pair)+" crosses "+id)
+	assert(children.size()==666)
 	for role in web.roles:
 		assert(web.roles[role].get_rect().end.x<=web.size.x)
 		web.roles[role].pressed.emit()
 		var zone:Dictionary=graph.zones[role]
 		assert(web.role==role and zone.branches.size()==4 and graph.selected=="")
 		assert(web.progress.visible and not web.spend.visible and graph.overall==2)
-		assert(graph.lines.size()==zone.ids.size()-4 and graph.lines.size()<100)
-		var children:={}
-		for pair in graph.lines:
-			var ends:PackedVector2Array=graph.link_ends(pair)
-			assert(graph.perk_for(pair[1]).requires==pair[0] and not children.has(pair[1]))
-			children[pair[1]]=true
-			for index in 2:
-				var star:Dictionary=graph.stars[pair[index]]
-				assert(is_equal_approx(ends[index].distance_to(graph.screen(star.pos)),star.r+1.))
-			for id in zone.ids:
-				if id in pair:continue
-				var other:Dictionary=graph.stars[id]
-				var pos:Vector2=graph.screen(other.pos)
-				assert(pos.distance_to(Geometry2D.get_closest_point_to_segment(pos,ends[0],ends[1]))>other.r+3.)
+		assert(zone.lines.size()==zone.ids.size()-4 and graph.lines.size()==666)
+		assert(graph.zoom>graph.min_zoom and not web.zoom_out.disabled)
 		for id in zone.ids:
 			var star:Dictionary=graph.stars[id]
 			var point:Vector2=graph.screen(star.pos)
-			assert(Rect2(Vector2.ZERO,graph.size).grow(-star.r-5.).has_point(point) and graph._hit(point)==id)
+			assert(star.pos==initial[id] and Rect2(Vector2.ZERO,graph.size).grow(-star.r*graph.zoom-5.).has_point(point) and graph._hit(point)==id)
 			assert(graph.perk_for(id).maxRank==1 and (graph.perk_for(id).requires!="" or not children.has(id)))
-			assert(star.pos.length()>graph.PLATE+star.r+5.)
-			for other in zone.ids:
-				if id==other:continue
-				assert(star.pos.distance_to(graph.stars[other].pos)>star.r+graph.stars[other].r+7.)
 			count+=1
-	assert(count==graph.stars.size() and count==694)
-	graph.fit()
+	assert(count==graph.stars.size())
+	web.fit_all.pressed.emit()
 	assert(web.zoom_out.disabled)
-	web.roles.server.pressed.emit()
+	# Switch by clicking a skill itself, then a job marker. Both hit the same world.
+	var cross:Vector2=graph.screen(initial["drink-forgiveness"])
+	press(graph,cross,MOUSE_BUTTON_LEFT,true)
+	press(graph,cross,MOUSE_BUTTON_LEFT,false)
+	assert(web.role=="server" and graph.selected=="drink-forgiveness" and graph.zoom>1.)
+	web.fit_all.pressed.emit()
+	var tag:Vector2=graph.job_boxes.bartender.get_center()
+	press(graph,tag,MOUSE_BUTTON_LEFT,true)
+	press(graph,tag,MOUSE_BUTTON_LEFT,false)
+	assert(web.role=="bartender" and web.job_name.text=="Bartender")
+	var finder=web.finder
+	var previous_center:Vector2=graph.center
+	finder.field.text="Drink Forgiveness"
+	finder.refresh()
+	assert(finder.visible and finder.results[0].id=="drink-forgiveness" and graph.zoom==graph.min_zoom)
+	assert(graph.matches.has("drink-forgiveness") and not finder.inspector.visible)
+	finder.ready_only.button_pressed=true
+	finder.refresh()
+	assert(graph.matches.has("drink-forgiveness~2") and not graph.matches.has("drink-forgiveness"))
+	finder.field.text="zzz_unknown"
+	finder.refresh()
+	assert(not finder.results and finder.prev.disabled and finder.next.disabled)
+	finder.dismiss()
+	assert(not graph.filtering and graph.center==previous_center and finder.inspector.visible)
+	finder.field.text="Practice"
+	finder.refresh()
+	assert(finder.results.size()>finder.ROWS and not finder.next.disabled)
+	finder.next.pressed.emit()
+	assert(finder.cursor==finder.ROWS and not finder.prev.disabled)
+	finder.field.text="drink forgiveness"
+	finder.refresh()
+	finder.rows[0].pressed.emit()
+	assert(graph.selected=="drink-forgiveness" and web.role=="server" and not finder.visible)
+	web.fit_all.pressed.emit()
 	web.select("floater")
 	var plate:Vector2=graph.screen(Vector2.ZERO)
 	press(graph,plate,MOUSE_BUTTON_LEFT,true)
 	press(graph,plate,MOUSE_BUTTON_LEFT,false)
 	assert(graph.selected=="" and web.progress.visible)
+	web.roles.server.pressed.emit()
 	var at:Vector2=graph.screen(graph.stars.floater.pos)
 	var origin:Vector2=graph.center
 	press(graph,at,MOUSE_BUTTON_WHEEL_UP,true)

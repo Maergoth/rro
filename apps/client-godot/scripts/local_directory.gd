@@ -3,6 +3,7 @@ const Bindings=preload("res://scripts/control_bindings.gd")
 ## The street, GPS and desk share one source of current hiring information.
 const UI=preload("res://scripts/atlas_ui.gd")
 const Devices=preload("res://scripts/personal_devices.gd")
+const GearBag=preload("res://scripts/gear_bag.gd")
 const District=preload("res://scripts/district_explorer.gd")
 const PATH:="/v1/character/household"
 const INK:=Color("112f3a")
@@ -416,6 +417,28 @@ func clothes() -> void:
 	if not game.can_open_work_shop():
 		notice.text="Finish setting up your character and clock out to shop."
 		return
+	# A move, a changed spawn or a roommate's build can alter the storage
+	# limit without reopening the directory. Refresh only when entering shop.
+	busy=true
+	notice.text="Checking wardrobe…"
+	if phone:phone.refresh()
+	game.api.get_json("/v1/character/inventory?gear=1",open_clothes)
+
+func open_clothes(ok:bool,data:Dictionary,_code:int) -> void:
+	if is_queued_for_deletion():return
+	busy=false
+	if not ok or not GearBag.apply_state(game.bootstrap.character,data):
+		notice.text=data.get("error",{}).get("message","Couldn’t check your wardrobe. Try again.")
+		if phone:phone.refresh()
+		return
+	game.bootstrap.character.cashCents=data.cashCents
+	for key in ["characterId","draftRevision","styleShop","appearance"]:data.erase(key)
+	game.bootstrap.inventory=data
+	if not game.can_open_work_shop():
+		notice.text="Finish setting up your character and clock out to shop."
+		if phone:phone.refresh()
+		return
+	notice.text=""
 	before=game.bootstrap.duplicate(true)
 	game.character_draft=preload("res://scripts/character_draft.gd").new(game)
 	(phone if phone else bounds).hide()

@@ -1,9 +1,12 @@
 import {midnight,worldDate} from "./calendar.js";
 import {newId,transaction} from "./database.js";
-import {construction,furnishings,furnitureById,homeFloors,homePlan,prepareHome,readHomePlan,saleValue,storageLimit,type HomeLayout,type OwnedItem} from "./home-layout.js";
+import {construction,encodeHomePlan,furnishings,furnitureById,homeFloors,homePlan,prepareHome,readHomePlan,saleValue,storageLimit,type HomeLayout,type OwnedItem} from "./home-layout.js";
 import {homeTerms,loanSummary,openLoan,payInstallment} from "./home-loan.js";
-import {assertCanShop,assertOffClock} from "./style-shop.js";
+import {assertCanShop,assertOffClock,wardrobeSummary} from "./style-shop.js";
 import {ApiError,type Database} from "./types.js";
+import {houseShares} from "./home-occupancy.js";
+import {reconcileBeds} from "./home-sleep.js";
+import {exterior} from "./exterior.js";
 import {wallet} from "./wallet.js";
 import {Parlor} from "./parlor.js";
 
@@ -238,11 +241,14 @@ export function housing(db:Database,id:string,regionId?:string,preview?:string,a
     ...(row.tenure==="own"?{priceCents:row.price_cents}:{}),saleCents:row.tenure==="own"?proceeds(row.price_cents)-(loan?.balanceCents??0):0,
     nextRentAt:row.due_day===null?null:midnight(row.due_day),layout:plan!,floorCount:homeFloors(plan!).length
   }:null;
+  const outside=plan&&home&&"siteId" in home&&home.siteId&&row?.tenure!=="family"?
+    exterior(db,id,"home",home.siteId,undefined,plan):undefined;
   const history=db.prepare(`SELECT occurred_at AS at,description,amount_cents AS amountCents
     FROM housing_receipts WHERE character_id=? ORDER BY version DESC LIMIT 12`).all(id);
   return {version:row?.version??0,area:offers[0]!.area,...(parcel?{streetParcel:parcel}:{}),regionId:region,cashCents:wallet(db,id).cashCents,listings:offers,home,parcelSizes,
-    preview:!!tour,furniture:furnishings,construction,storageLimit,inventory:row&&!tour?storage(row):[],
-    bonuses:tour?{}:JSON.parse(row?.bonuses_json??"{}") as Record<string,number>,
+    preview:!!tour,...(outside?{outside}:{}),furniture:furnishings,construction,storageLimit,inventory:row&&!tour?storage(row):[],
+    wardrobe:wardrobeSummary(db,id,plan?{owner:id,layout:plan}:undefined),
+    ...(plan?houseShares(db,id):{bonuses:{} as Record<string,number>}),
     history,notice:row?.notice??""};
 }
 
@@ -357,7 +363,7 @@ function furnish(row:Residence,offer:ReturnType<typeof listings>[number]){
   attempt(0,Math.min(fitting.length,offer.objectLimit));
   const edit=apply();
   if(edit.cost)throw new ApiError(409,"Stored furniture could not be moved at no charge.");
-  row.layout_json=JSON.stringify(edit.layout);
+  row.layout_json=encodeHomePlan(edit.layout);
   row.storage_json=JSON.stringify(edit.storage);
   row.bonuses_json=JSON.stringify(edit.bonuses);
 }
@@ -409,7 +415,7 @@ export function rearrangeHome(db:Database,owner:string,editor:string,name:string
   if(edit.cost || edit.storage.length || homeFloors(edit.layout).some((level,n)=>level.cells.some((c,i)=>c.surfaceId!==before[n]!.cells[i]!.surfaceId)))
     throw new ApiError(403,"You can only rearrange furniture already in the room.");
   checkVisitors(db,owner,editor,plan,edit.layout,now);
-  row.layout_json=JSON.stringify(edit.layout);
+  row.layout_json=encodeHomePlan(edit.layout);
   commit(db,row,now,name+" rearranged the furniture",0);
 }
 
@@ -542,13 +548,22 @@ export function changeHousing(db:Database,id:string,body:Record<string,unknown>,
           &&(body.expectedSaleCents!==edit.saleCents||body.expectedCents!==edit.saleCents-edit.cost))
           throw new ApiError(409,"Review the furniture sale and the new total before saving.");
         checkVisitors(db,id,id,plan,edit.layout,now);
-        if(!plan.stairs&&edit.layout.stairs)
-          db.prepare("UPDATE home_visitors SET floor_count=2 WHERE owner_id=?").run(id);
+        reconcileBeds(db,id,edit.layout);
+        const floorCount=homeFloors(edit.layout).length;
+        if(floorCount!==homeFloors(plan).length)
+          db.prepare("UPDATE home_visitors SET floor_count=? WHERE owner_id=?").run(floorCount,id);
         row.storage_json=JSON.stringify(edit.storage);
-        row.layout_json=JSON.stringify(edit.layout);
+        row.layout_json=encodeHomePlan(edit.layout);
         row.bonuses_json=JSON.stringify(edit.bonuses);
         const label=edit.constructionCents?"Home construction"+(edit.cost>edit.constructionCents?" and furniture":""):edit.cost?"Purchased furniture":"Home updated";
         confirm(edit.saleCents?(edit.cost?label+" and sold furniture":"Sold furniture"):label,edit.saleCents-edit.cost);
+        // Both revisions, the wallet and all inventory changes commit together.
+        // The deed chooses the property. A submitted site ID never does.
+        if(body.outside!==undefined){
+          if(!body.outside||typeof body.outside!=="object"||Array.isArray(body.outside))
+            throw new ApiError(400,"Provide a yard design and its version.");
+          exterior(db,id,"home",homeAddress(db,id).siteId,body.outside as Record<string,unknown>,edit.layout);
+        }
         if(edit.saleCents)deliverPrizes(db,id,now);
         break;
       }

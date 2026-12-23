@@ -675,7 +675,8 @@ func load_bootstrap(new_character:=false, gear: Dictionary={}, world_region:="",
 						return
 		elif entering_career:
 			entering_career=false
-			var location:Dictionary={} if force_residence else data.get("returnLocation",{})
+			var location:Dictionary=data.get("returnLocation",{})
+			if force_residence and not location.get("bed",false):location={}
 			force_residence=false
 			if location.get("shiftId"):
 				join_shift(location.shiftId,location.role,str(location.roleId) if location.roleId else "",1,0,

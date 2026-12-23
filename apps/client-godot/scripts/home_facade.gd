@@ -95,9 +95,9 @@ func build(artist,plan:Dictionary,paint:Color,roof:String,tiles:Color) -> void:
 	var doors:Array=plan.get("doors",[])
 	var front:=Vector2i(2,floori(plan.width*.5))
 	var open_gate:=false
-	var covered:=true
-	for level in plan.levels:
-		if level.get("gaps",[]):covered=false
+	# A gap on a lower level opens its side, not the roof above a finished
+	# top floor. Match the ceiling the resident sees on the last storey.
+	var covered:bool=floors>plan.levels.size() or not plan.levels.back().get("gaps",[])
 	for gap in plan.levels[0].get("gaps",[]):
 		if gap[0]==front.x and front.y>=gap[1] and front.y<gap[1]+gap[2]:open_gate=true
 	var ratio:=parcel_scale(plan.width,plan.height,kit.address.exterior.get("objects",[]))
@@ -118,20 +118,25 @@ func build(artist,plan:Dictionary,paint:Color,roof:String,tiles:Color) -> void:
 			if clear_glass:
 				var steps:=Rect2i()
 				if level.get("steps"):steps=Rect2i(level.steps[0],level.steps[1],2,2)
+				var above:bool=i+1<plan.levels.size()
 				if i==0:
 					var exterior:Dictionary=kit.rows
 					kit.rows=lining
-					inside(level,steps,false)
+					inside(level,steps,false,above)
 					kit.rows=exterior
-				else:inside(level,steps,true)
-				if (level.pieces or steps.has_area()) and (i==0 or level.windows.any(func(edge):return not edge.is_empty())):
+				else:inside(level,steps,true,above)
+				if (level.pieces or steps.has_area()) and (i==0 or level.get("gaps",[]) or level.windows.any(func(edge):return not edge.is_empty())):
 					if not contents:
 						contents=Contents.new()
 						contents.name="WindowInterior"
 						kit.add_child(contents)
-					contents.stage(floor_frame,level.pieces,steps,i>0)
+					contents.stage(floor_frame,level.pieces,steps,i>0,i>0 and above)
 			elif not level.get("gaps",[]):
 				part(width*.5,STOREY*.5,depth*.5,width-.1,STOREY-.05,depth-.1,INK)
+			elif i>0:
+				# Preserve a private building's outline without revealing the
+				# chosen finishes, stair position or interior fittings.
+				part(width*.5,-.035,depth*.5,width,.1,depth,CREAM)
 			for side in 4:
 				var offset:Vector3=[Vector3(width,0,0),Vector3(width,0,depth),Vector3(0,0,depth),Vector3.ZERO][side]
 				var turn:float=[PI,PI*.5,0.,-PI*.5][side]
@@ -195,11 +200,12 @@ func build(artist,plan:Dictionary,paint:Color,roof:String,tiles:Color) -> void:
 func part(x:float,y:float,z:float,w:float,h:float,d:float,tint:Color,roll:=0.,pitch:=0.) -> void:
 	kit.part("box",x,y,z,w,h,d,tint,roll,pitch)
 
-func inside(level:Dictionary,steps:Rect2i,upper:bool) -> void:
+func inside(level:Dictionary,steps:Rect2i,upper:bool,above:bool) -> void:
 	# Cut the same metre-square stair opening out of the lower ceiling
 	# and upper floor. The guard and spiral stream with the furnishings.
-	if not level.get("gaps",[]):
-		if upper or not steps.has_area():
+	var open_sides:bool=not level.get("gaps",[]).is_empty()
+	if above or not open_sides:
+		if not above or not steps.has_area():
 			ceiling(0.,width,0.,depth)
 		else:
 			var left:=steps.position.x*.5
@@ -216,7 +222,8 @@ func inside(level:Dictionary,steps:Rect2i,upper:bool) -> void:
 		var first:=int(strip[0])
 		var y:=int(strip[1])
 		var end:=first+int(strip[2])
-		for x in range(first,end):circuits[Vector2i(x,y)]=style
+		if not open_sides:
+			for x in range(first,end):circuits[Vector2i(x,y)]=style
 		if upper and steps.position.y<=y and y<steps.end.y:
 			flooring(first,mini(end,steps.position.x),y,style)
 			flooring(maxi(first,steps.end.x),end,y,style)

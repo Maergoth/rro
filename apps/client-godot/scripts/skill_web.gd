@@ -1,14 +1,17 @@
 extends Control
 ## The career screen and in-shift character sheet share this inspector and
-## transaction path. Job tabs show progression. Skill cards focus on one purchase.
+## transaction path. Jobs are landmarks on a single navigable map.
 const UI=preload("res://scripts/atlas_ui.gd")
 const Graph=preload("res://scripts/skill_graph.gd")
+const Finder=preload("res://scripts/skill_finder.gd")
 const SHELL:=Color("142e48")
 const RIGHT:=HORIZONTAL_ALIGNMENT_RIGHT
 const TINT:=Color("bdd2e3")
 signal learned
 signal settled
 var graph:Graph
+var finder:=Finder.new()
+var fit_all:Button
 var roles:Dictionary={}
 var groups:Dictionary={}
 var titles:Dictionary={}
@@ -57,7 +60,11 @@ func setup(game,character:Dictionary,initial:String,in_shift:=false)->void:
 	_controls()
 	_inspector()
 	refresh(profile.level,profile.xp)
-	jump(initial if groups.has(initial) else groups.keys()[0])
+	role=initial if groups.has(initial) else groups.keys()[0]
+	graph.role=role
+	_index_role()
+	graph.fit()
+	_show_skill()
 
 func _controls()->void:
 	var step:=1294./groups.size()
@@ -72,11 +79,10 @@ func _controls()->void:
 	UI.block(self,Rect2(0,580,839,61),SHELL)
 	zoom_out=UI.button(self,Rect2(11,590,43,41),"−",graph.magnify.bind(1./1.22),23)
 	zoom_in=UI.button(self,Rect2(60,590,43,41),"+",graph.magnify.bind(1.22),23)
-	UI.button(self,Rect2(112,590,105,41),"Fit tree",graph.fit,16)
-	focus=UI.button(self,Rect2(225,590,92,41),"Focus",func():graph.focus_skill(graph.selected),16)
-	var tips:=UI.text(self,Rect2(320,589,505,44),"Drag to pan    ·    Scroll to zoom    ·    Select a skill for details",16,TINT,620,RIGHT)
-	tips.mouse_filter=MOUSE_FILTER_STOP
-	tips.tooltip_text="On the map use arrow keys to move, Enter to focus or Home to fit the tree."
+	fit_all=UI.button(self,Rect2(112,590,105,41),"Fit all",graph.fit,16)
+	fit_all.tooltip_text="See all seven jobs (Home). Drag to pan and scroll to zoom."
+	focus=UI.button(self,Rect2(225,590,100,41),"Focus",func():graph.focus_skill(graph.selected),16)
+	focus.tooltip_text="Zoom to the selected skill (Enter). Use arrow keys to move between skills."
 	zoom_out.tooltip_text="Zoom out"
 	zoom_in.tooltip_text="Zoom in"
 
@@ -123,12 +129,33 @@ func _inspector()->void:
 	UI.primary(spend)
 	route=UI.button(pane,Rect2(20,507,393,53),"",_follow,17)
 	route.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	UI.place(self,finder,pane.get_rect())
+	finder.setup(self,graph,pane)
+	finder.chosen.connect(_locate)
+
+func _input(event:InputEvent)->void:
+	if not is_visible_in_tree() or not (event is InputEventKey and event.pressed and not event.echo):return
+	if event.keycode==KEY_ESCAPE and (finder.visible or finder.field.has_focus()):
+		finder.dismiss()
+		graph.grab_focus()
+		get_viewport().set_input_as_handled()
+
+func _locate(id:String)->void:
+	select(id)
+	graph.focus_skill(id)
+	graph.grab_focus()
 
 func jump(id:String)->void:
-	if role!=id:
-		role=id
-		_index_role()
-	graph.focus_role(id)
+	finder.dismiss(false)
+	if not id:
+		graph.pick("")
+		graph.fit()
+	else:
+		if role!=id:
+			role=id
+			_index_role()
+		graph.focus_role(id)
+	graph.grab_focus()
 	list.select(0)
 	bonus.button_pressed=false
 	if not pending:_note("")
@@ -139,8 +166,7 @@ func _index_pick(index:int)->void:
 		jump(role)
 		return
 	var id:String=list.get_item_metadata(index)
-	select(id)
-	graph.focus_skill(id)
+	_locate(id)
 
 func _index_role()->void:
 	for id in roles:
@@ -161,7 +187,11 @@ func _index_role()->void:
 
 func select(id:String)->void:
 	var star:Dictionary=graph.stars[id]
-	if role!=star.group.role:jump(star.group.role)
+	finder.dismiss(false)
+	if role!=star.group.role:
+		role=star.group.role
+		graph.role=role
+		_index_role()
 	graph.pick(id)
 	list.select(list_ids[id])
 	bonus.button_pressed=false
@@ -171,8 +201,7 @@ func select(id:String)->void:
 func _follow()->void:
 	if not route_target:return
 	var target:=route_target
-	select(target)
-	graph.focus_skill(target)
+	_locate(target)
 
 func _overview()->void:
 	var learned_count:=0
@@ -198,7 +227,7 @@ func _overview()->void:
 	if route.visible:
 		route.text="Find a skill to learn"
 		route.tooltip_text=graph.perk_for(route_target).label
-		if not pending:_note("Start near the plate. Follow a line to unlock the next skill.")
+		if not pending:_note("Pick a job to zoom in. Drag to pan, scroll to zoom or select a skill to trace its path.")
 	elif not pending:_note("" if bonus.button_pressed else "All skills learned in "+titles[role]+".")
 
 func _show_skill()->void:
@@ -295,7 +324,8 @@ func refresh(current_level:int,xp:int)->void:
 	var points:int=earned+int(profile.skillPoints)
 	wallet.text="1 point available" if points==1 else "%d points available"%points
 	wallet.tooltip_text="%d from jobs   ·   %d from personal XP\nEach new skill adds one character level."%[earned,profile.skillPoints]
-	graph.queue_redraw()
+	graph.update_counts()
+	if finder.visible:finder.refresh()
 	if role:_show_skill()
 
 func _buy()->void:

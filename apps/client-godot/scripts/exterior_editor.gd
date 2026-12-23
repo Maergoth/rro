@@ -145,7 +145,7 @@ func build() -> void:
 func open_grounds() -> void:
 	if busy or dialog:return
 	cancel()
-	dialog=UI.block(paper,Rect2(0,0,1600,900),Color("041b32b8"))
+	dialog=UI.block(dialog_root(),Rect2(0,0,1600,900),Color("041b32b8"))
 	dialog.mouse_filter=MOUSE_FILTER_STOP
 	var box:=Panel.new()
 	box.add_theme_stylebox_override("panel",UI.box(WHITE,Color.TRANSPARENT,32))
@@ -174,6 +174,9 @@ func open_grounds() -> void:
 	var current:String=draft.get("grounds","lawn")
 	preview_grounds(current,surface)
 	buttons[current].grab_focus()
+
+func dialog_root() -> Control:
+	return paper
 
 func preview_grounds(design:String,surface:SubViewport) -> void:
 	for child in surface.get_children():
@@ -292,6 +295,10 @@ func refresh() -> void:
 	controls.turn_right.text="+90°" if held else Bindings.hint("E   Right")
 	for button in [controls.turn_left,controls.turn_right]:button.disabled=busy
 	controls.delete.disabled=busy or moving<0 and hovered<0
+	refresh_cards()
+	hint()
+
+func refresh_cards() -> void:
 	count.text="%d / %d placed"%[draft.objects.size(),object_limit()]
 	for code in cards:
 		var active:bool=code==held.get("definitionId") if tab=="Garden" else code==brush if tab=="Ground" else code==draft.roof.styleId
@@ -305,7 +312,6 @@ func refresh() -> void:
 			b.text="✓" if code==selected else ""
 			for slot in ["font_color","font_hover_color","font_pressed_color","font_focus_color"]:
 				b.add_theme_color_override(slot,INK if shade.get_luminance()>.48 else WHITE)
-	hint()
 
 func hint() -> void:
 	var text:="Choose a decoration, or click one in the yard to move it."

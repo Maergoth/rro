@@ -24,12 +24,18 @@ export function homeSnapshot(plan:HomeLayout,inside:boolean) {
     const windows:number[][]=[[],[],[],[]];
     const runs:number[][]=[];
     if(level.buildSite){
-      // Public gaps in each elevation. No private interior information.
-      const built=new Set(level.walls.map(w=>`${w.edge}:${w.x}:${w.y}`));
+      // Only four thin strips matter for public gaps, even in a tower
+      // with thousands of interior partitions.
+      const built=[new Uint8Array(width),new Uint8Array(height),new Uint8Array(width),new Uint8Array(height)];
+      for(const w of level.walls){
+        if(w.edge==="north"&&w.y===0)built[0]![w.x]=1;
+        if(w.edge==="east"&&w.x===width-1)built[1]![w.y]=1;
+        if(w.edge==="south"&&w.y===height-1)built[2]![w.x]=1;
+        if(w.edge==="west"&&w.x===0)built[3]![w.y]=1;
+      }
       for(let side=0;side<4;side++){
         for(let i=0;i<(side%2?height:width);i++){
-          const x=side===1?width-1:side===3?0:i,y=side===0?0:side===2?height-1:i;
-          if(built.has(`${sides[side]}:${x}:${y}`))continue;
+          if(built[side]![i])continue;
           const last=runs.at(-1);
           if(last&&last[0]===side&&last[1]! + last[2]! === i)last[2]=last[2]!+1;
           else runs.push([side,i,1]);

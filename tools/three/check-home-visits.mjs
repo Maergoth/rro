@@ -14,7 +14,7 @@ import {buyStartingCar} from "../../dist/server/starting-car.js";
 import {changeHousing,housing} from "../../dist/server/housing.js";
 import {currentPresence,visitDirectory} from "../../dist/server/home-visits.js";
 
-const root=resolve("run/visits-client");
+const root=resolve(process.env.RRO_VISITS_TEST_ROOT??"run/visits-client");
 mkdirSync(root,{recursive:true});
 const reg=loadContent(),db=createDatabase(":memory:",reg),regionId="us-mid-atlantic";
 function create(name){
@@ -27,6 +27,7 @@ function create(name){
 const a=create("Morgan"),b=create("Cameron");
 const lease=changeHousing(db,a.id,{action:"rent",listingId:"townhouse",regionId,version:0});
 lease.home.layout.objects.push({id:"new-chair",definitionId:"chair",x:0,y:0,rotation:0});
+lease.home.layout.upperFloors[0].objects.push({id:"new-bed",definitionId:"bed",x:6,y:0,rotation:0});
 const before=changeHousing(db,a.id,{action:"save",layout:lease.home.layout,regionId,version:lease.version});
 const live=new LiveService(db,reg,10,5),server=createHttpServer(db,reg,live);
 server.listen(0,"127.0.0.1");
@@ -42,15 +43,21 @@ try{
   const [code]=await once(child,"close");
   assert.equal(code,0);
   assert.match(log,/Two-client visits verified/);
+  assert.match(log,/Shared bed, respawn and move-out verified/);
   assert.doesNotMatch(log,/SCRIPT ERROR|ERROR: (?!Failed to read the root certificate store)/i);
   assert.equal(currentPresence(db,a.id),null);
   assert.equal(currentPresence(db,b.id),null);
   assert.deepEqual(visitDirectory(db,b.id).homes,[]);
   const after=housing(db,a.id);
   assert.equal(after.home.layout.objects.length,1);
-  assert.equal(after.home.layout.upperFloors[0].objects.length,2);
-  assert.equal(after.home.layout.upperFloors[0].objects[0].x,3);
-  assert.equal(after.home.layout.upperFloors[0].objects[0].id,before.home.layout.objects[0].id);
+  const upstairs=after.home.layout.upperFloors[0].objects;
+  assert.equal(upstairs.length,3);
+  const chair=upstairs.find(o=>o.definitionId==="chair");
+  assert.equal(chair.x,3);
+  assert.equal(chair.id,before.home.layout.objects[0].id);
+  assert.equal(upstairs.find(o=>o.definitionId==="bed").id,before.home.layout.upperFloors[0].objects[0].id);
+  assert.equal(after.residents,1);
+  assert.equal(after.bonuses.stamina,before.bonuses.stamina);
   assert.equal(before.cashCents-2*7500,after.cashCents);
   assert.equal(housing(db,b.id).home,null);
 }finally{

@@ -9,12 +9,14 @@ import {loadContent} from "../dist/server/content.js";
 import {createDatabase} from "../dist/server/database.js";
 import {train} from "../dist/server/training.js";
 import {buyStartingCar} from "../dist/server/starting-car.js";
-import {changeStyle,styleRatings} from "../dist/server/style-shop.js";
+import {changeStyle,styleRatings,styleShop} from "../dist/server/style-shop.js";
 import {changeHousing,housing,settleHousing} from "../dist/server/housing.js";
 import {accessibleHomes,currentPresence,homeVisit,leaveHome,visitDirectory} from "../dist/server/home-visits.js";
 import {homeSnapshot} from "../dist/server/home-snapshot.js";
+import {commute} from "../dist/server/commute.js";
 import {location} from "../dist/server/district-lots.js";
-import {STREET_STALE_MS,streetPlayer,streetPresence} from "../dist/server/street-presence.js";
+import {characterAttributes} from "../dist/server/attributes.js";
+import {returnLocation,STREET_STALE_MS,streetPlayer,streetPresence} from "../dist/server/street-presence.js";
 import {homePlan,prepareHome} from "../dist/server/home-layout.js";
 import {createHttpServer} from "../dist/server/http-server.js";
 import {LiveService} from "../dist/server/live-service.js";
@@ -42,6 +44,152 @@ function fixture(t,file=":memory:"){
   const grant=(access,canMove=false,now)=>visit(host,"grant",{code:guest.code,access,canMove},now);
   return {db,host,guest,visit,grant,act};
 }
+
+function withBed(db,host,act){
+  const {layout}=housing(db,host.id).home;
+  layout.objects.push({id:"new-bed",definitionId:"bed",x:1,y:0,rotation:0});
+  const state=act("save",{layout});
+  return {state,bed:state.home.layout.objects.find(o=>o.definitionId==="bed")};
+}
+function nearBed(visit,who,bedId){
+  const {visitId,version}=visit(who,"enter");
+  const base={visitId,version,bedId};
+  visit(who,"sync",{...base,x:4.5,y:1.5,yaw:0});
+  return base;
+}
+
+test("sharing a bed persists per character, divides stats offline and never grants a guest the deed",t=>{
+  const dir=mkdtempSync(join(tmpdir(),"rro-beds-")),file=join(dir,"world.sqlite");
+  const {db,host,guest,visit,act,grant}=fixture(t,file);
+  t.after(()=>{if(db.isOpen)db.close();rmSync(dir,{recursive:true,force:true})});
+  const {state,bed}=withBed(db,host,act);
+  const share=(db,who)=>characterAttributes(db,who.id).find(a=>a.attributeId==="stamina").homeBonus;
+  // Linen bed (.4) plus the studio chair (.1).
+  assert.equal(share(db,host),.5);
+  grant("invite");
+  const request=nearBed(visit,guest,bed.id);
+  assert.throws(()=>visit(guest,"sleep",request),{status:403});
+  assert.equal(share(db,guest),undefined);
+  grant("key");
+  assert.equal(housing(db,host.id).residents,1);
+  assert.throws(()=>visit(guest,"sleep",{...request,visitId:"wrong"}),{status:403});
+  assert.throws(()=>visit(guest,"sleep",{...request,version:request.version-1}),{status:409});
+  assert.throws(()=>visit(guest,"sleep",{...request,bedId:state.home.layout.objects[0].id}),{status:409});
+  visit(guest,"sync",{...request,x:9.5,y:7.5,yaw:0});
+  assert.throws(()=>visit(guest,"sleep",{...request,x:4.5,y:1.5,yaw:0}),/closer/);
+  visit(guest,"sync",{...request,x:4.5,y:1.5,yaw:0});
+  const result=visit(guest,"sleep",request);
+  assert.equal(result.residents,2);
+  assert.equal(visit(guest,"sleep",request).residents,2);
+  const own=nearBed(visit,host,bed.id);
+  assert.equal(visit(host,"sleep",own).residents,2);
+  assert.equal(visitDirectory(db,host.id).friends.find(p=>p.id===guest.id).resident,true);
+  assert.equal(accessibleHomes(db,guest.id)[0].resident,true);
+  assert.equal(share(db,host),.25);
+  assert.equal(share(db,guest),.25);
+  assert.equal(housing(db,host.id).bonuses.stamina,.25);
+  assert.throws(()=>visit(guest,"save",{...request,layout:state.home.layout}),{status:403});
+  visit(guest,"leave",request);
+  assert.equal(share(db,host),.25);
+  const outside=visit(guest,"enter",{door:[2,5]}).people.find(p=>p.id===guest.id);
+  assert.equal(outside.y,7.5);
+  const woke=visit(guest,"enter").people.find(p=>p.id===guest.id);
+  assert.equal(woke.floor,0);
+  assert.ok(woke.y<5 && (woke.x<1||woke.x>4||woke.y>4));
+  assert.ok(Math.hypot(woke.x-4.5,woke.y-1.5)>=1.35);
+  db.close();
+  const saved=createDatabase(file,reg);
+  try{
+    const spawn=returnLocation(saved,guest.id);
+    assert.equal(spawn.bed,true);
+    assert.equal(spawn.ownerId,host.id);
+    assert.equal(spawn.siteId,state.home.siteId);
+    assert.equal(share(saved,guest),.25);
+    const leave=()=>homeVisit(saved,guest.id,guest.sessionId,{action:"clear-spawn",ownerId:host.id});
+    assert.equal(leave().homes[0].access,"key");
+    assert.throws(leave,{status:409});
+    assert.equal(returnLocation(saved,guest.id).ownerId,undefined);
+    assert.equal(share(saved,guest),undefined);
+    assert.equal(share(saved,host),.5);
+    assert.equal(returnLocation(saved,host.id).bed,true);
+  }finally{saved.close()}
+});
+
+test("bed spawns follow upstairs moves and clear on storage, lost access and sale",t=>{
+  const {db,host,guest,visit,act,grant}=fixture(t);
+  const {bed}=withBed(db,host,act);
+  grant("key");
+  const moveIn=()=>visit(guest,"sleep",nearBed(visit,guest,bed.id));
+  moveIn();
+  grant("invite");
+  assert.equal(returnLocation(db,guest.id).bed,undefined);
+  grant("key");
+  moveIn();
+  visit(guest,"decline");
+  assert.equal(returnLocation(db,guest.id).bed,undefined);
+  grant("key");
+  moveIn();
+  grant("none");
+  assert.equal(returnLocation(db,guest.id).bed,undefined);
+  grant("key");
+  moveIn();
+  const owned=act("buy",{listingId:"studio"});
+  const stairs={x:4,y:3,width:2,height:3};
+  const two=act("save",{layout:{...owned.home.layout,stairs,upperFloors:[{}]}});
+  const layout=two.home.layout,upper=layout.upperFloors[0];
+  layout.objects=layout.objects.filter(o=>o.id!==bed.id);
+  for(const cell of upper.cells)delete cell.unfinished;
+  upper.objects=[{...bed,x:0,y:0,rotation:90}];
+  const moved=act("save",{layout});
+  const entry=visit(guest,"enter");
+  const awake=entry.people.find(p=>p.id===guest.id);
+  assert.equal(awake.floor,1);
+  assert.ok(awake.x>4||awake.y>3);
+  visit(guest,"sync",{visitId:entry.visitId,version:moved.version,x:4.5,y:1.5,yaw:0,floor:0});
+  assert.throws(()=>visit(guest,"sleep",{visitId:entry.visitId,version:moved.version,bedId:bed.id,floor:1}),/current floor/);
+  const stored=act("save",{layout:{...layout,upperFloors:[{objects:[]}]}});
+  assert.equal(returnLocation(db,guest.id).bed,undefined);
+  assert.equal(stored.residents,1);
+  assert.ok(stored.inventory.some(o=>o.id===bed.id));
+  stored.home.layout.objects.push(bed);
+  act("save",{layout:stored.home.layout});
+  moveIn();
+  act("sell");
+  assert.equal(returnLocation(db,guest.id).bed,undefined);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM home_sleep").get().n,0);
+});
+
+test("one Save commits the yard, interior and wallet together or rolls all three back",t=>{
+  const {db,host,guest,visit,act,grant}=fixture(t);
+  const {state,bed}=withBed(db,host,act);
+  grant("key",true);
+  const request=nearBed(visit,guest,bed.id);
+  visit(guest,"sleep",request);
+  const outside={version:state.outside.version,exterior:structuredClone(state.outside.exterior)};
+  outside.exterior.cells=[{x:1,y:1,surfaceId:"brick"}];
+  const layout=structuredClone(state.home.layout);
+  layout.objects=layout.objects.filter(o=>o.id!==bed.id);
+  layout.objects.push({id:"new-lamp",definitionId:"floor-lamp",x:0,y:1,rotation:0});
+  assert.throws(()=>visit(guest,"save",{...request,layout,outside}),{status:403});
+  for(const [patch,status] of [[{version:999},409],[{exterior:{...outside.exterior,wallColorId:"slate"}},403],
+      [{exterior:{...outside.exterior,cells:[{x:4000,y:1,surfaceId:"brick"}]}},400]]){
+    assert.throws(()=>act("save",{layout,outside:{...outside,...patch}}),{status});
+    const current=housing(db,host.id);
+    assert.equal(current.cashCents,state.cashCents);
+    assert.equal(current.version,state.version);
+    assert.deepEqual(current.home.layout,state.home.layout);
+    assert.deepEqual(current.outside,state.outside);
+    assert.equal(returnLocation(db,guest.id).bed,true);
+  }
+  const next=act("save",{layout,outside});
+  assert.equal(next.version,state.version+1);
+  assert.equal(next.outside.version,state.outside.version+1);
+  assert.deepEqual(next.outside.exterior.cells,outside.exterior.cells);
+  assert.equal(next.cashCents,state.cashCents-state.furniture.find(d=>d.id==="floor-lamp").priceCents);
+  assert.equal(returnLocation(db,guest.id).bed,undefined);
+  assert.ok(next.inventory.some(o=>o.id===bed.id));
+  assert.throws(()=>act("save",{layout,outside,version:state.version}),{status:409});
+});
 
 test("admission can reuse only a current authorised ground floor and catalog",t=>{
   const {db,host,guest,visit,act}=fixture(t);
@@ -182,6 +330,100 @@ test("confirmed builder sales settle once with the final layout and preserve uns
   assert.deepEqual(exchanged.inventory,[award]);
 });
 
+test("an owned studio expands one flight at a time up to 20 levels with safe compact saves and shared occupancy",t=>{
+  const dir=mkdtempSync(join(tmpdir(),"rro-tower-"));
+  const file=join(dir,"world.sqlite");
+  const {db,host,guest,act,visit,grant}=fixture(t,file);
+  t.after(()=>{if(db.isOpen)db.close();rmSync(dir,{recursive:true,force:true})});
+  const rental=housing(db,host.id);
+  const stairs={x:2,y:2,width:2,height:3};
+  const drafts=count=>Array.from({length:count-1},()=>({}));
+  const add=(prior,count)=>({...prior.home.layout,stairs,upperFloors:drafts(count)});
+  assert.throws(()=>act("save",{layout:add(rental,2)}),{status:403});
+  const owned=act("buy",{listingId:"studio"});
+  const {stairsCents,maxFloors,floors}=owned.construction;
+  assert.equal(maxFloors,20);
+  assert.equal(stairsCents,25000);
+  grant("key",true);
+  const {visitId}=visit(guest,"enter");
+  const sync=(floor,version,x=.5,y=.5)=>visit(guest,"sync",{visitId,floor,version,x,y,yaw:0});
+  assert.throws(()=>sync(1,owned.version),{status:400});
+  assert.throws(()=>act("save",{layout:add(owned,2),expectedCents:0}),{status:409});
+  assert.throws(()=>sync(1,owned.version),{status:400});
+  const two=act("save",{layout:add(owned,2),expectedCents:-stairsCents});
+  assert.deepEqual(two.home.layout.cells,owned.home.layout.cells);
+  assert.ok(two.home.layout.upperFloors[0].buildSite);
+  assert.ok(two.home.layout.upperFloors[0].cells.every(c=>c.unfinished));
+  assert.equal(sync(1,owned.version).data.home.floorCount,2);
+  const next=add(two,3);
+  const bad=patch=>assert.throws(()=>act("save",{layout:{...next,...patch}}),{status:400});
+  bad({stairs:undefined});
+  bad({upperFloors:[null,{}]});
+  bad({upperFloors:[{},{stairs}]});
+  bad({upperFloors:[]});
+  bad({upperFloors:drafts(21)});
+  bad({upperFloors:[{},{objects:[{id:"new-chair",definitionId:"chair",x:1,y:1,rotation:0}]}]});
+  assert.throws(()=>visit(guest,"save",{visitId,version:two.version,layout:next}),{status:400});
+  // The third level includes a paid finish in the same edit as the stairs.
+  const third=next.upperFloors[1]=structuredClone(two.home.layout.upperFloors[0]);
+  delete third.cells[0].unfinished;
+  third.cells[0].surfaceId="oak-plank";
+  const three=act("save",{layout:next,expectedCents:-stairsCents-floors["oak-plank"]});
+  assert.equal(sync(2,two.version).data.home.floorCount,3);
+  assert.throws(()=>sync(3,three.version),{status:400});
+  const twenty=act("save",{layout:add(three,20),expectedCents:-17*stairsCents});
+  assert.equal(twenty.cashCents,owned.cashCents-19*stairsCents-floors["oak-plank"]);
+  assert.deepEqual(twenty.home.layout.upperFloors[1],third);
+  assert.equal(twenty.home.floorCount,20);
+  const guestView=sync(19,three.version);
+  assert.equal(guestView.data.snapshot.levels.length,20);
+  assert.deepEqual(guestView.data.snapshot.levels.at(-1).steps,[2,2]);
+  assert.deepEqual(Object.keys(homeSnapshot(twenty.home.layout,false).levels[19]),["windows","gaps"]);
+  assert.throws(()=>sync(20,twenty.version),{status:400});
+  sync(19,twenty.version,1.5,1.5);
+  assert.throws(()=>act("save",{layout:{...add(twenty,20),stairs:{...stairs,x:1,y:1}}}),/standing on/);
+  sync(19,twenty.version);
+  const top=structuredClone(twenty.home.layout.upperFloors.at(-1));
+  delete top.cells[0].unfinished;
+  for(const tile of top.cells)if(tile.x>=6&&tile.x<9&&tile.y>=1&&tile.y<5)delete tile.unfinished;
+  for(const tile of top.cells)if(tile.x<2&&tile.y===2)delete tile.unfinished;
+  top.objects=[{id:"new-lamp",definitionId:"floor-lamp",x:0,y:0,rotation:0},
+    {id:"new-bed",definitionId:"bed",x:6,y:1,rotation:0},
+    {id:"new-cabinet",definitionId:"wardrobe",x:0,y:2,rotation:0}];
+  const draft=add(twenty,20);
+  draft.upperFloors[18]=top;
+  assert.throws(()=>act("save",{layout:draft}),/standing there/);
+  sync(19,twenty.version,4.5,1.5);
+  const placed=act("save",{layout:draft});
+  const [lamp,bed,cabinet]=placed.home.layout.upperFloors[18].objects;
+  const compact=add(placed,20);
+  compact.upperFloors[18]={objects:[lamp,bed,cabinet]};
+  assert.throws(()=>act("save",{layout:{...compact,objects:[{...lamp,x:1}]}}),/duplicate piece/);
+  const saved=act("save",{layout:compact,expectedCents:0});
+  assert.deepEqual(saved.home.layout,placed.home.layout);
+  const places=commute(db,host.id,{action:"places",regionId}).places;
+  assert.equal(places.find(place=>place.id===saved.home.siteId).stories,20);
+  const asleep=visit(guest,"sleep",{visitId,version:saved.version,bedId:bed.id});
+  assert.equal(asleep.floor,19);
+  assert.equal(asleep.wardrobe.capacity,6);
+  changeStyle(db,guest.id,{action:"buy",itemId:"top-1"});
+  const open=()=>visit(guest,"wardrobe",{visitId,version:saved.version,operation:"open",wardrobeId:cabinet.id});
+  assert.equal(open().slots[0],"top-1");
+  sync(0,saved.version);
+  assert.throws(open,/no longer on this floor/);
+  visit(guest,"leave",{visitId});
+  db.close();
+  const reopened=createDatabase(file,reg);
+  try {
+    assert.deepEqual(housing(reopened,host.id).home.layout,saved.home.layout);
+    const restored=homeVisit(reopened,guest.id,guest.sessionId,{action:"enter",ownerId:host.id});
+    const wake=restored.people.find(p=>p.id===guest.id);
+    assert.equal(wake.floor,19,"the bed overrides the last ground-floor position after restart");
+    assert.ok(wake.x>=5.5&&(wake.x<6||wake.x>=9||wake.y<1||wake.y>=5),"wake beside the bed");
+  }
+  finally {reopened.close()}
+});
+
 test("owner stairs update both floors and sync to visitors after validation and restart",t=>{
   const dir=mkdtempSync(join(tmpdir(),"rro-stairs-"));
   const file=join(dir,"world.sqlite");
@@ -195,7 +437,8 @@ test("owner stairs update both floors and sync to visitors after validation and 
   grant("key",true);
   const arriving=visit(guest,"enter");
   assert.throws(()=>visit(guest,"sync",{visitId:arriving.visitId,x:1,y:1,yaw:0,floor:1}),{status:400});
-  const original=act("save",{layout:{...site,stairs:{x:12,y:13,width:2,height:3},upperFloors:[site]},expectedCents:0}).home.layout;
+  const original=act("save",{layout:{...site,stairs:{x:12,y:13,width:2,height:3},upperFloors:[site]},
+    expectedCents:-purchased.construction.stairsCents}).home.layout;
   visit(guest,"sync",{visitId:arriving.visitId,x:1,y:1,yaw:0,floor:1});
   visit(guest,"leave",{visitId:arriving.visitId});
   const stairs={...original.stairs,x:3,y:4},upper=original.upperFloors[0];
@@ -217,7 +460,7 @@ test("owner stairs update both floors and sync to visitors after validation and 
   assert.throws(()=>act("save",{layout}),/standing on/);
   visit(guest,"sync",{visitId,x:1.5,y:1.5,yaw:0,floor:1});
   const saved=act("save",{layout,expectedCents:0});
-  assert.equal(saved.cashCents,purchased.cashCents);
+  assert.equal(saved.cashCents,purchased.cashCents-purchased.construction.stairsCents);
   assert.deepEqual(saved.home.layout.stairs,stairs);
   assert.equal(saved.home.layout.upperFloors[0].stairs,undefined);
   const update=visit(guest,"sync",{visitId,version:visitor.version});
@@ -298,8 +541,9 @@ test("wardrobes keep six persistent hangers each and protect clothing from visit
   assert.throws(()=>visit(host,"wardrobe",{...pose,x:9.5,y:7.5,operation:"open",wardrobeId:one.id}),/closer/);
   const first=use("open");
   assert.deepEqual(first.slots,["top-1","top-2","top-3","legs-1","shoes-1","legs-2"]);
-  assert.deepEqual(first.packed,["shoes-3"]);
-  assert.throws(()=>use("hang","shoes-3"),/hanger/);
+  assert.deepEqual(first.packed,[]);
+  assert.equal(use("open",null,null,two.id).slots[0],"shoes-3");
+  assert.throws(()=>use("hang","shoes-3"),/already/);
   assert.throws(()=>use("equip","shoes-3",first.draftRevision),/hanging/);
   assert.throws(()=>use("equip","charm",first.draftRevision),/own/);
   assert.throws(()=>use("equip","shoes-6",first.draftRevision),/own/);
@@ -336,6 +580,59 @@ test("wardrobes keep six persistent hangers each and protect clothing from visit
   assert.equal(use("open",null,null,two.id).slots[1],"top-2");
   db.prepare("DELETE FROM style_items WHERE character_id=?").run(host.id);
   assert.equal(db.prepare("SELECT count(*) AS n FROM home_wardrobe_slots").get().n,0);
+});
+
+test("roommates have private rails at the bed address and keep their own garments through moves and loss of access",t=>{
+  const {db,host,guest,visit,grant,act}=fixture(t);
+  const ownVisit=(action,body={})=>homeVisit(db,guest.id,guest.sessionId,{action,ownerId:guest.id,...body});
+  const wardrobe=(player,room,cabinet,operation="open",itemId,revision)=>visit(player,"wardrobe",{
+    visitId:room.visitId,version:room.version,wardrobeId:cabinet.id,x:cabinet.x+.5,y:cabinet.y+1.5,yaw:0,
+    operation,itemId,revision});
+  const buy=(player,itemId)=>changeStyle(db,player.id,{action:"buy",itemId});
+  const profile=()=>styleShop(db,guest.id,"cook",false);
+  const first=ownVisit("enter");
+  const old=first.data.home.layout.objects.find(o=>o.definitionId==="wardrobe");
+  buy(guest,"shoes-1");
+  assert.equal(profile().wardrobe.capacity,6);
+  const {state,bed}=withBed(db,host,act);
+  state.home.layout.objects.push({id:"new-cabinet",definitionId:"wardrobe",x:4,y:0,rotation:0});
+  const decorated=act("save",{layout:state.home.layout});
+  const cabinet=decorated.home.layout.objects.find(o=>o.definitionId==="wardrobe");
+  grant("key");
+  const resident=nearBed(visit,guest,bed.id);
+  assert.throws(()=>wardrobe(guest,resident,cabinet),{status:403});
+  assert.equal(visit(guest,"sleep",resident).isResident,true);
+  const owner=visit(host,"enter");
+  buy(guest,"legs-2");
+  buy(host,"top-3");
+  const theirs=wardrobe(guest,resident,cabinet),mine=wardrobe(host,owner,cabinet);
+  assert.deepEqual(theirs.slots.filter(Boolean),["legs-2","shoes-1"]);
+  assert.deepEqual(mine.slots.filter(Boolean),["top-3"]);
+  assert.equal(theirs.styleShop.wardrobe.used,2);
+  assert.equal(mine.styleShop.wardrobe.used,1);
+  assert.throws(()=>wardrobe(guest,resident,cabinet,"sell","top-3",theirs.draftRevision),{status:403});
+  const worn=wardrobe(guest,resident,cabinet,"equip","legs-2",theirs.draftRevision);
+  assert.equal(worn.appearance.creator.legs,2);
+  assert.equal(wardrobe(host,owner,cabinet).appearance.creator?.legs??0,0);
+  const away=ownVisit("enter");
+  assert.equal(away.isResident,false);
+  assert.throws(()=>ownVisit("wardrobe",{visitId:away.visitId,version:away.version,operation:"open",
+    wardrobeId:old.id,x:6.5,y:1.5,yaw:0}),{status:403});
+  const back=visit(guest,"enter");
+  assert.equal(back.isResident,true);
+  const stored=act("save",{layout:{...decorated.home.layout,objects:decorated.home.layout.objects.filter(o=>o.id!==cabinet.id)}});
+  assert.equal(stored.wardrobe.capacity,0);
+  const changed=visit(guest,"sync",{visitId:back.visitId,version:back.version});
+  assert.deepEqual(changed.wardrobe,{capacity:0,used:2,free:0});
+  assert.throws(()=>buy(guest,"top-5"),/Wardrobe full/);
+  grant("none");
+  const home=ownVisit("enter");
+  assert.equal(home.isResident,true);
+  const reopened=ownVisit("wardrobe",{visitId:home.visitId,version:home.version,operation:"open",
+    wardrobeId:old.id,x:6.5,y:1.5,yaw:0});
+  assert.deepEqual(reopened.slots.filter(Boolean).sort(),["legs-2","shoes-1"]);
+  assert.deepEqual(reopened.styleShop.wardrobe,{capacity:6,used:2,free:4});
+  assert.equal(reopened.appearance.creator.legs,2);
 });
 
 test("two authenticated clients exchange a one-visit invitation, private room state and poses",async t=>{

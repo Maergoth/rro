@@ -1,74 +1,100 @@
 import {bumpDraftRevision,draftRevision} from "./character-checkout.js";
 import {characterLook} from "./character-look.js";
-import {furnitureById,homeFloors,type HomeLayout} from "./home-layout.js";
-import {assertOffClock,changeStyle,styleCatalog,styleShop} from "./style-shop.js";
+import {creatorPatch} from "./creator.js";
+import {cabinetsAtHome,hangersPerCabinet} from "./home-cabinets.js";
+import {assertOffClock,ownedGarments,styleCatalog,styleShop} from "./style-shop.js";
 import {ApiError,type Database} from "./types.js";
+import {wallet} from "./wallet.js";
 
-const garments=new Set(styleCatalog.filter(item=>item.kind==="clothes").map(item=>item.id));
-const capacity=6;
-
-// Called inside the resident's live visit transaction. Nothing in a visitor
-// snapshot includes the owner's closet or which clothes they have packed.
+// Only a resident's authenticated visit may mutate their garments. A
+// roommate sees the same furniture with a separate private rail.
 export function useWardrobe(db:Database,id:string,body:Record<string,unknown>){
   assertOffClock(db,id);
   const {wardrobeId,operation,itemId}=body;
-  const room=db.prepare(`SELECT h.layout_json,p.floor,p.x,p.y FROM player_housing h
-    JOIN home_visitors p USING(character_id) WHERE h.character_id=?`).get(id)!;
-  const levels=homeFloors(JSON.parse(String(room.layout_json)) as HomeLayout);
-  const wardrobe=(o:{definitionId:string})=>furnitureById.get(o.definitionId)?.category==="wardrobe";
-  const cabinet=levels[Number(room.floor)]?.objects.find(o=>o.id===wardrobeId && wardrobe(o));
+  const room=db.prepare("SELECT floor,x,y FROM home_visitors WHERE character_id=?").get(id)!;
+  const cabinets=cabinetsAtHome(db,id);
+  const cabinet=cabinets.find(c=>c.id===wardrobeId&&c.floor===room.floor);
   if(!cabinet)throw new ApiError(409,"That wardrobe is no longer on this floor.");
-  const {width,height}=furnitureById.get(cabinet.definitionId)!;
-  const [w,d]=cabinet.rotation%180?[height,width] as const:[width,height] as const;
   const distance=(delta:number,span:number)=>Math.max(0,-delta,delta-span);
-  if(Math.hypot(distance(Number(room.x)-cabinet.x,w),distance(Number(room.y)-cabinet.y,d))>5.31)
+  if(Math.hypot(distance(Number(room.x)-cabinet.x,cabinet.width),distance(Number(room.y)-cabinet.y,cabinet.height))>5.31)
     throw new ApiError(409,"Walk closer to the wardrobe.");
 
-  const placed=new Set(levels.flatMap(f=>f.objects.filter(wardrobe).map(o=>o.id)));
-  const owned=db.prepare(`SELECT i.item_id AS id,s.item_id AS known,s.wardrobe_id,s.hanger FROM style_items i
-    LEFT JOIN home_wardrobe_slots s USING(character_id,item_id) WHERE i.character_id=? ORDER BY i.rowid`).all(id)
-    .filter(o=>garments.has(String(o.id)));
-  const slots=Array.from({length:capacity},()=>"");
+  const placed=new Set(cabinets.map(c=>c.id));
+  const owned=ownedGarments(db,id);
+  const slots=Array.from({length:hangersPerCabinet},()=>"");
   for(const row of owned)if(row.wardrobe_id===wardrobeId)slots[Number(row.hanger)]=String(row.id);
+  const packed=new Set(owned.filter(o=>!o.wardrobe_id||!placed.has(String(o.wardrobe_id))).map(o=>String(o.id)));
   const assign=(key:string,pos:number)=>{
     db.prepare(`INSERT INTO home_wardrobe_slots(character_id,item_id,wardrobe_id,hanger) VALUES(?,?,?,?)
       ON CONFLICT(character_id,item_id) DO UPDATE SET wardrobe_id=excluded.wardrobe_id,hanger=excluded.hanger`)
       .run(id,key,pos<0?null:cabinet.id,pos<0?null:pos);
-    const old=slots.indexOf(key);
-    if(old>=0)slots[old]="";
-    if(pos>=0)slots[pos]=key;
+    if(pos<0){
+      slots[slots.indexOf(key)]="";
+      packed.add(key);
+    }else{
+      slots[pos]=key;
+      packed.delete(key);
+    }
   };
-  // Only new purchases are hung automatically. Explicitly packed garments
-  // stay packed. A stored or sold cabinet never makes any item inaccessible.
-  const available=owned.filter(o=>!o.wardrobe_id||!placed.has(String(o.wardrobe_id)));
+  const profile=db.prepare("SELECT * FROM characters WHERE id=?").get(id)!;
+  let saleCents=0;
   if(operation==="open"){
-    for(const row of available){
-      if(row.known)continue;
+    // Hang pre-wardrobe saves and garments from a previous address or a
+    // removed cabinet. An explicit pack remains packed until hung again.
+    for(const row of owned){
+      if(!packed.has(String(row.id))||row.known&&row.wardrobe_id===null)continue;
       const free=slots.indexOf("");
       if(free<0)break;
       assign(String(row.id),free);
     }
   }else{
-    if(typeof itemId!=="string"||!owned.some(o=>o.id===itemId))throw new ApiError(403,"Choose a garment you own.");
+    const receipt=owned.find(o=>o.id===itemId);
+    const item=styleCatalog.find(entry=>entry.id===itemId);
+    if(!receipt||!item||item.kind!=="clothes")throw new ApiError(403,"Choose a garment you own.");
+    const look=profile.creator_json?JSON.parse(String(profile.creator_json)):{
+      head:0,hair:1,tone:5,broad:false,beard:0,top:0,apron:2,legs:0,shoes:0,earrings:false,towel:false,
+      primary:String(profile.primary_color).slice(1),secondary:String(profile.secondary_color).slice(1),
+      hair_primary:String(profile.hair_color).slice(1),hair_secondary:"5c473b",
+    };
+    const worn=look[item.field]===item.value;
+    const index=slots.indexOf(item.id);
     if(operation==="hang"){
-      if(!available.some(o=>o.id===itemId))throw new ApiError(409,"That piece already has a hanger.");
+      if(!packed.has(item.id))throw new ApiError(409,"That piece already has a hanger.");
       const free=slots.indexOf("");
       if(free<0)throw new ApiError(409,"Pack a piece to free up a hanger.");
-      assign(itemId,free);
+      assign(item.id,free);
     }else{
-      if(!slots.includes(itemId))throw new ApiError(409,"Select a piece hanging in this wardrobe.");
-      if(operation==="pack")assign(itemId,-1);
-      else if(operation==="equip"||operation==="unequip"){
+      // A worn item may be packed if its cabinet disappeared. Let the
+      // player return to their free outfit even when the rail is full.
+      const fromPack=packed.has(item.id)&&(operation==="sell"||operation==="unequip");
+      if(index<0&&!fromPack)throw new ApiError(409,"Select a piece hanging in this wardrobe.");
+      if(worn&&(operation==="pack"||operation==="sell"))throw new ApiError(409,"Take this piece off first.");
+      if(operation==="pack")assign(item.id,-1);
+      else if(operation==="equip"||operation==="unequip"||operation==="sell"){
         if(body.revision!==draftRevision(db,id))throw new ApiError(409,"Your outfit changed. Reopen the wardrobe.");
-        changeStyle(db,id,{action:operation,itemId});
+        if(operation==="sell"){
+          saleCents=Math.floor(Number(receipt.paid)/2);
+          db.prepare("DELETE FROM style_items WHERE character_id=? AND item_id=?").run(id,item.id);
+          db.prepare("UPDATE characters SET cash_cents=cash_cents+? WHERE id=?").run(saleCents,id);
+          if(index>=0)slots[index]="";
+          packed.delete(item.id);
+        }else{
+          if(operation==="unequip"&&!worn)throw new ApiError(409,"That style is no longer worn.");
+          look[item.field]=operation==="equip"?item.value:0;
+          const patch=creatorPatch(look);
+          db.prepare("UPDATE characters SET creator_json=?,hair_style=?,skin_tone=? WHERE id=?")
+            .run(patch.record,patch.hairStyle,patch.skinTone,id);
+          profile.creator_json=patch.record;
+          profile.hair_style=patch.hairStyle;
+          profile.skin_tone=patch.skinTone;
+        }
         bumpDraftRevision(db,id);
       }else throw new ApiError(400,"Choose a wardrobe action.");
     }
   }
-  const profile=db.prepare("SELECT * FROM characters WHERE id=?").get(id)!;
-  const appearance=characterLook(profile,styleShop(db,id,String(profile.active_role_id),false).equipped);
+  const shop=styleShop(db,id,String(profile.active_role_id),false);
+  const appearance=characterLook(profile,shop.equipped);
   if(operation==="equip"||operation==="unequip"||operation==="open")
     db.prepare("UPDATE home_visitors SET appearance=? WHERE character_id=?").run(JSON.stringify(appearance),id);
-  return {slots,packed:available.map(o=>String(o.id)).filter(key=>!slots.includes(key))
-    .concat(operation==="pack"?[String(itemId)]:[]),appearance,draftRevision:draftRevision(db,id)};
+  return {slots,packed:[...packed],appearance,draftRevision:draftRevision(db,id),styleShop:shop,saleCents,...wallet(db,id)};
 }

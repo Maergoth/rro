@@ -1,11 +1,10 @@
 extends Control
 const Bindings=preload("res://scripts/control_bindings.gd")
 ## Shared character sheet. On duty, live presence owns equipment and loans.
-## The private inventory endpoint supplies reserves only when requested.
+## The private inventory endpoint supplies loadouts, reserves and item receipts.
 const UI=preload("res://scripts/atlas_ui.gd")
 const Gear=preload("res://scripts/work_gear.gd")
-const Art=preload("res://scripts/style_art.gd")
-const Grid=preload("res://scripts/carry_grid.gd")
+const Bag=preload("res://scripts/gear_bag.gd")
 const Room=preload("res://scripts/iso_room.gd")
 const Progress=preload("res://scripts/duty_progress.gd")
 const INK:=Color("103e5d")
@@ -25,7 +24,7 @@ var job:String
 var role_id:String
 var back:Button
 var viewer
-var inventory:Dictionary={}
+var items:Bag
 var catalog:Dictionary={}
 var meters:Dictionary={}
 var speed:Label
@@ -34,15 +33,11 @@ var stat_totals:Dictionary={}
 var bag:Array=[]
 var personal:Dictionary={}
 var grid
-var selected:=""
 var tabs:Dictionary={}
 var reserve:=false
-var fetched:=false
 var fetching:=false
 var rows:Dictionary={}
-var scroll:ScrollContainer
 var caption:Label
-var description:Label
 var signature:=0
 var tick:=0.
 var sections:Dictionary={}
@@ -121,6 +116,7 @@ func setup(host) -> void:
 	_refresh()
 	_section("Character")
 	refresh_ui_scale()
+	_fetch()
 
 func refresh_ui_scale() -> void:
 	if not is_instance_valid(identity):return
@@ -201,126 +197,56 @@ func _items() -> void:
 		var b:=UI.button(card,Rect2(814+tabs.size()*195,121,184,45),key,_tab.bind(key=="Inventory"),18)
 		tabs[key]=b
 		for state in ["font_color","font_hover_color","font_pressed_color","font_focus_color"]:b.add_theme_color_override(state,INK)
-	scroll=ScrollContainer.new()
-	UI.place(card,scroll,Rect2(812,180,516,224))
-	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.follow_focus=true
-	scroll.add_child(Control.new())
-	var used:=0
-	var styles:Dictionary=profile.get("styleShop",{})
-	for carried in styles.get("carried",[]):
-		if personal.has(carried.itemId):
-			var item:Dictionary=personal[carried.itemId]
-			bag.append(item.id)
-			used+=int(item.w)*int(item.h)
-	UI.text(card,Rect2(814,418,482,35),"Bag   ·   %d / 12 spaces"%used,20,INK,820)
-	grid=Grid.new()
-	UI.place(card,grid,Rect2(814,463,244,183))
-	grid.setup(personal.values(),styles.get("carried",[]),"",[])
-	grid.mouse_filter=MOUSE_FILTER_IGNORE
-	for id in grid.spots:
-		var region:Rect2=grid.bounds(grid.spots[id])
-		var inspect:=UI.button(card,Rect2(region.position+grid.position,region.size),"",_choose.bind(id))
-		UI.skin(inspect,Color.TRANSPARENT,Color.TRANSPARENT,Color("ddffed24"),13)
-		inspect.tooltip_text=personal[id].label
-	var intro:=UI.text(card,Rect2(1079,462,240,179),"Select an item to see its effect.\n\nChange personal gear off the clock.",17,MID,655)
-	intro.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	_panel(card,Rect2(812,662,510,101),PALE,19)
-	caption=UI.text(card,Rect2(827,665,483,31),"",18,SEA,820)
-	description=UI.text(card,Rect2(827,696,482,61),"",15,INK,620)
-	description.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	items=Bag.new()
+	UI.place(card,items,Rect2(812,180,510,583))
+	items.setup(game,true,profile.activeRoleId,{})
+	items.changed.connect(_updated)
+	rows=items.rows
+	grid=items.grid
+	caption=items.caption
+
+func _fetch() -> void:
+	if fetching:return
+	fetching=true
+	game.api.request_json(Bag.ENDPOINT+"?gear=1",HTTPClient.METHOD_GET,{},_received,true)
 
 func _tab(show_inventory:bool) -> void:
 	reserve=show_inventory
-	if reserve and not fetched and not fetching:
-		fetching=true
-		game.api.get_json("/v1/character/inventory",_received)
+	if not items.state:_fetch()
+	items.selected=""
+	items.grid.target=items.Grid.OUT
+	items.scroll.scroll_vertical=0
 	_list()
 
 func _received(ok:bool,data:Dictionary,_code:int) -> void:
 	if is_queued_for_deletion():return
 	fetching=false
-	fetched=ok
-	if ok:
-		for entry in data.ownedItems:
-			if entry.quantity>0:inventory[entry.itemId]=int(entry.quantity)
-		for id in profile.get("styleShop",{}).get("owned",[]):inventory[id]=1
-	if reserve:_list()
+	if ok and Bag.apply_state(profile,data,game.bootstrap.get("inventory")):
+		items.state=data
+		_updated(data)
+	else:items.warn("Could not load items. Select Inventory to retry.")
+
+func _updated(_data:Dictionary) -> void:
+	signature=0
+	_refresh()
 
 func _list() -> void:
-	var list:Control=scroll.get_child(0)
-	for child in list.get_children():
-		list.remove_child(child)
-		child.queue_free()
-	rows.clear()
 	for key in tabs:
 		var active:bool=(key=="Inventory")==reserve
 		UI.skin(tabs[key],MINT if active else PALE,SEA if active else PALE,Color("c9eee8"),23)
 		tabs[key].add_theme_stylebox_override("focus",UI.box(Color.TRANSPARENT,INK,23,2))
-	var ids:Array=inventory.keys() if reserve else equipped
-	for id in ids:
-		if not catalog.has(id) or rows.has(id):continue
-		var item:Dictionary=catalog[id]
-		var b:=UI.button(list,Rect2(0,74*rows.size(),490,68),"",_choose.bind(id))
-		rows[id]=b
-		var tint:=Gear.tint(item) if item.has("rarity") else SEA
-		var count:int=inventory.get(id,1) if reserve else 1
-		var item_name:String=item.get("label",item.get("name",""))
-		if count>1:item_name+="   ×%d"%count
-		var hint:=_benefit(item)
-		if item.get("restaurantOnly",false):hint="On loan   ·   "+hint
-		elif _bonus_paused(id):hint="Bonus paused   ·   Financial hardship"
-		elif reserve and id in equipped:hint="Equipped   ·   "+hint
-		elif id in bag:hint="In bag   ·   "+hint
-		if personal.has(id):Art.icon(b,id,Rect2(9,2,64,63))
-		else:Gear.icon(b,item,Rect2(9,2,64,63))
-		Gear._line(b,Rect2(85,4,392,30),item_name,18,tint,810,HORIZONTAL_ALIGNMENT_LEFT)
-		Gear._line(b,Rect2(85,34,392,28),hint,16,MID,650,HORIZONTAL_ALIGNMENT_LEFT)
-		b.tooltip_text=str(item.get("description",hint))
-	if rows.is_empty():
-		var message:="Nothing equipped for this job."
-		if reserve:message="Loading inventory…" if fetching else ("No personal items yet." if fetched else "Select Inventory to try again.")
-		UI.text(list,Rect2(2,27,490,80),message,19,MID,660,CENTER)
-	list.custom_minimum_size=Vector2(490,maxi(140,74*rows.size()))
-	scroll.scroll_vertical=0
-	_choose(rows.keys()[0] if rows else (bag[0] if bag else ""))
+	items.equipped=equipped
+	items.role=role_id
+	items.reserve=reserve
+	items.refresh()
+
+func _choose(id:String) -> void:
+	items.choose(id)
 
 func _bonus_paused(id:String) -> bool:
 	if catalog.get(id,{}).get("restaurantOnly"):return false
 	var limits:Dictionary=game.bootstrap.get("career",{}).get("hardship",{})
 	return limits.get("styleDisabled" if personal.has(id) else "gearDisabled",false)
-
-func _benefit(item:Dictionary) -> String:
-	if item.has("effect"):return item.effect
-	if item.get("roleStats"):return Gear.bonus(item,role_id,false)
-	return str(item.get("description",""))
-
-func _choose(id:String) -> void:
-	selected=id
-	grid.chosen=id if id in bag else ""
-	grid.queue_redraw()
-	for key in rows:
-		UI.skin(rows[key],MINT if key==id else PALE,SEA if key==id else PALE,Color("caefea"),17)
-	if not catalog.has(id):
-		caption.text="No item selected"
-		description.text="Equipped items and bag bonuses appear here."
-		return
-	var item:Dictionary=catalog[id]
-	caption.text=item.get("label",item.get("name",""))
-	description.text=_benefit(item)
-	if item.get("edition"):
-		var edition:Dictionary=item.edition
-		var count:=0
-		for piece in edition.members:
-			if piece.id in equipped:count+=1
-		var enabled:bool=count>=edition.required
-		caption.text=(edition.setName if edition.required>1 else item.name)+("   ·   Active" if enabled else "   ·   Inactive")
-		description.text=edition.special+"\n"+edition.specialty
-	if _bonus_paused(id):
-		caption.text=item.get("label",item.get("name",""))
-		description.text="Bonus paused during financial hardship. See Finances for details."
-	description.mouse_filter=MOUSE_FILTER_STOP
-	description.tooltip_text=description.text
 
 func _process(delta:float) -> void:
 	tick+=delta
@@ -370,8 +296,20 @@ func _refresh() -> void:
 	if not on_duty:role_id=profile.activeRoleId
 	job=Gear.role(role_id) if on_duty else "Off duty"
 	_role_text()
+	bag.clear()
+	var styles:Dictionary=profile.get("styleShop",{})
+	for entry in styles.get("carried",[]):
+		if personal.has(entry.itemId):bag.append(entry.itemId)
+	if items.state:
+		person=person.duplicate()
+		person.merge(profile.get("appearance",{}),true)
+		var tools:=[]
+		for row in items.state.loadouts:
+			if row.roleId==role_id:tools.append(row.itemId)
+		if items.state.get("borrowedTool",{}).get("roleId")==role_id:tools.append(items.state.borrowedTool.itemId)
+		person.equippedItemIds=tools
 	equipped=person.get("equippedItemIds",[]).duplicate()
-	for id in person.get("accessories",profile.get("styleShop",{}).get("equipped",[])):
+	for id in person.get("accessories",styles.get("equipped",[])):
 		if id not in bag and id not in equipped:equipped.append(id)
 	var creator:Dictionary=person.creator if person.get("creator") is Dictionary else {}
 	for item in personal.values():
@@ -392,13 +330,14 @@ func _refresh() -> void:
 		stat_totals[key].text=Gear.stat_points(extra.get(key,0),stat.value)
 		var line:Control=stat_totals[key].get_parent()
 		line.tooltip_text=line.get_meta("base_tip")
-		if stat.get("homeBonus",0)>0:line.tooltip_text+="\nHome furniture   +%s"%stat.homeBonus
+		if stat.get("homeBonus",0)>0:line.tooltip_text+="\nHome furniture   +%s"%snappedf(float(stat.homeBonus),.001)
 		if stat.get("webBonus",0)>0:line.tooltip_text+="\nSkill web   +%.1f"%stat.webBonus
 	if viewer and person:viewer.show_person(person)
 	_list()
 
 func _input(event:InputEvent) -> void:
-	if not is_visible_in_tree() or get_viewport().gui_get_focus_owner() is TextEdit:return
+	var focused:=get_viewport().gui_get_focus_owner()
+	if not is_visible_in_tree() or focused is TextEdit or focused is LineEdit:return
 	if event is InputEventKey and event.pressed and not event.echo and Bindings.code(event) in [KEY_C,KEY_ESCAPE]:
 		get_viewport().set_input_as_handled()
 		close()

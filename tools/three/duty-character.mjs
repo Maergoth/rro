@@ -15,6 +15,7 @@ import {LiveService} from "../../dist/server/live-service.js";
 import {spend} from "../../dist/server/vitals.js";
 import {earn,specialize} from "../../dist/server/mastery.js";
 import {train} from "../../dist/server/training.js";
+import {buyStartingCar} from "../../dist/server/starting-car.js";
 import {earnShiftLoot} from "../../dist/server/shift-loot.js";
 const reg=loadContent(),db=createDatabase(":memory:",reg),live=new LiveService(db,reg,10,5,false,true);
 const http=createHttpServer(db,reg,live);
@@ -24,6 +25,7 @@ try{
   const {id,region_id}=db.prepare("SELECT id,region_id FROM restaurants WHERE is_npc=1 AND build_width>0 ORDER BY id LIMIT 1").get();
   const who=account.characterId;
   train(db,reg,who,{starter:true,points:1,skills:["server-timing-1"],strengths:Array(5).fill("dexterity")});
+  buyStartingCar(db,reg,who,{bike:true});
   db.prepare("UPDATE characters SET xp=1460 WHERE id=?").run(who);
   db.prepare("INSERT INTO employments(id,character_id,restaurant_id,region_id,role_id,hired_at) VALUES(?,?,?,?,?,?)")
     .run(randomUUID(),who,id,region_id,"server",Date.now());

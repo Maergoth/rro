@@ -45,31 +45,29 @@ func run() -> void:
 	market.controls.confirm.pressed.emit()
 	while market.busy:await process_frame
 	assert(market.state.home.tenure=="rent" and market.state.home.address==chosen)
-	market.controls.exterior.pressed.emit()
-	var editor=market.exterior
-	while editor.busy:await process_frame
+	assert(not market.controls.has("exterior"))
+	market.controls.build.pressed.emit()
+	while market.busy:await process_frame
+	var room=market.builder
+	room.nav.outside.pressed.emit()
+	var editor=room.garden
 	assert(editor.tabs.Building.disabled)
 	editor.controls.grounds.pressed.emit()
 	editor.controls.designs.terrace.pressed.emit()
-	editor.back()
-	assert(not editor.draft.has("grounds"))
+	room.back()
+	assert(not room.dialog and not editor.draft.has("grounds"))
 	editor.controls.grounds.pressed.emit()
 	editor.controls.designs.orchard.pressed.emit()
 	editor.controls.apply_grounds.pressed.emit()
-	editor.controls.undo.pressed.emit()
+	room.nav.undo.pressed.emit()
 	assert(not editor.draft.has("grounds"))
-	editor.controls.redo.pressed.emit()
+	room.nav.redo.pressed.emit()
 	editor.cards.roses.pressed.emit()
 	editor.aim(Vector2i(1,2))
 	editor.drop()
-	editor.save()
-	while editor.busy:await process_frame
-	assert(editor.state.exterior.objects.size()==1)
-	editor.back()
-	await process_frame
-	market.controls.visit.pressed.emit()
-	while market.busy:await process_frame
-	var room=market.builder
+	room.nav.save.pressed.emit()
+	while room.pending:await process_frame
+	assert(room.draft.state.outside.exterior.objects.size()==1,room.notice)
 	assert(room.looking and not room.building and not room.catalog.visible)
 	room.select("piece","floor-lamp","")
 	assert(room.piece.is_empty())
@@ -128,17 +126,52 @@ func run() -> void:
 	room.unlock()
 	room.back()
 	await process_frame
-	market.controls.exterior.pressed.emit()
-	editor=market.exterior
-	while editor.busy:await process_frame
+	market.controls.build.pressed.emit()
+	while market.busy:await process_frame
+	room=market.builder
+	room.nav.outside.pressed.emit()
+	editor=room.garden
 	assert(not editor.tabs.Building.disabled)
 	assert(editor.draft.objects[0].definitionId=="roses" and editor.draft.grounds=="orchard")
 	editor.tabs.Building.pressed.emit()
 	editor.cards.hip.pressed.emit()
-	editor.save()
-	while editor.busy:await process_frame
-	assert(editor.state.exterior.roof.styleId=="hip")
-	editor.back()
+	room.nav.outside.pressed.emit()
+	var existing=room.draft.plan.objects[0]
+	var proposed=existing.merged({"x":4},true)
+	assert(not room.draft.placement_issue(proposed))
+	room.draft.move(proposed)
+	room.refresh()
+	assert(room.draft.yard_dirty() and room.draft.plan.objects[0].x==4)
+	room.nav.save.pressed.emit()
+	while room.pending:await process_frame
+	assert(room.draft.state.outside.exterior.roof.styleId=="hip" and room.draft.plan.objects[0].x==4,room.notice)
+	# The newly purchased studio can grow to the same height as a vacant
+	# lot. Unsaved upper floors must not send invalid poses to the server.
+	room.start_build()
+	room.catalog.switch("Build")
+	for floor_number in range(2,21):
+		room.catalog.cards.add_level.pressed.emit()
+		assert(room.draft.level==floor_number-1 and room.draft.floors.size()==floor_number,room.notice)
+	room.draft.repaint(Rect2i(0,0,1,1),"ink-checker")
+	room.refresh()
+	while room.session.waiting:await process_frame
+	room.session._process(1.)
+	while room.session.waiting:await process_frame
+	assert(room.draft.level==19 and room.session.visit_id and not room.session.offline)
+	room.nav.save.pressed.emit()
+	while room.pending:await process_frame
+	assert(not room.draft.dirty() and room.draft.level==19 and room.draft.plan.cells[0].surfaceId=="ink-checker",room.notice)
+	room.unlock()
+	room.back()
+	await process_frame
+	market.controls.build.pressed.emit()
+	while market.busy:await process_frame
+	room=market.builder
+	assert(room.draft.floors.size()==20 and room.draft.floors[0].objects[0].id==first_id)
+	room.change_level(19)
+	assert(room.draft.plan.cells[0].surfaceId=="ink-checker" and room.draft.plan.cells[1].unfinished and not room.draft.costs)
+	room.unlock()
+	room.back()
 	await process_frame
 	game.show_my_restaurant()
 	var site=game.current_site

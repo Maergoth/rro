@@ -1,4 +1,5 @@
 import type { Database, RoleDefinition } from "./types.js";
+import {residentCountSQL} from "./home-occupancy.js";
 import {prepareOnce} from "./statements.js";
 import {webEffects} from "./web-talents.js";
 
@@ -23,8 +24,10 @@ export function retail(cents:number,discount:number){
 
 // Read the small projection produced at placement time, never the floor plan.
 const attributeRows=prepareOnce(`SELECT attribute_id AS attributeId,value,potential,
-    json_extract(h.bonuses_json,'$.'||attribute_id) AS homeBonus FROM character_attributes a
-    LEFT JOIN player_housing h USING(character_id) WHERE a.character_id=? ORDER BY attribute_id`);
+    json_extract(h.bonuses_json,'$.'||attribute_id)*1.0/${residentCountSQL} AS homeBonus FROM character_attributes a
+    LEFT JOIN home_sleep b ON b.character_id=a.character_id
+    LEFT JOIN player_housing h ON h.character_id=coalesce(b.owner_id,a.character_id)
+    WHERE a.character_id=? ORDER BY attribute_id`);
 export function characterAttributes(db: Database, characterId: string,web=webEffects(db,characterId)): Attribute[] {
   const rows=attributeRows(db).all(characterId);
   return rows.map(({attributeId,value,potential,homeBonus})=>{

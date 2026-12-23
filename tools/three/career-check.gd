@@ -617,10 +617,13 @@ func run() -> void:
 	store.controls.Shirt.pressed.emit()
 	store.buttons["top-1"].pressed.emit()
 	await shot("career-clothes")
+	var original_top:=int(store.base.top)
+	var hangers:=int(store.state.wardrobe.free)
 	store.current_action.pressed.emit()
-	if not await check(func():return not store.busy,"buy and wear"):return
-	store.send({"action":"equip","itemId":"top-1"})
-	if store.base.top!=1:quit(1);return
+	if not await check(func():return not store.busy,"reserve wardrobe hanger"):return
+	if "top-1" not in store.state.owned or store.state.wardrobe.free!=hangers-1 or store.base.top!=original_top or store.controls.has("equip"):
+		push_error("A shirt should go to the wardrobe without changing the outfit")
+		quit(1);return
 	store.open_gear("Shoes")
 	if store.buttons.has("cook-fish-turner"):quit(1);return
 	store.buttons["economy-nonslip-shoes"].pressed.emit()

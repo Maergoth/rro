@@ -128,17 +128,18 @@ static func drain() -> void:
 		WorkerThreadPool.wait_for_task_completion(design.task)
 	jobs.clear()
 
-func stage(frame:Transform3D,pieces:Array,steps:=Rect2i(),upper:=false) -> void:
+func stage(frame:Transform3D,pieces:Array,steps:=Rect2i(),upper:=false,through:=false) -> void:
 	# Keep the reflection in the parent transform so the renderer can
 	# reverse winding once, including on lots facing the other sidewalk.
 	if not floors:transform=frame
-	floors.append([transform.affine_inverse()*frame,pieces,steps,upper])
+	floors.append([transform.affine_inverse()*frame,pieces,steps,upper,through])
 
 func prepare(local:Transform3D,pieces:Array,steps:Rect2i,upper:bool) -> void:
 	if steps.has_area():
 		var landing:="$landing" if upper else "$spiral"
 		definitions[landing]={"landing":upper}
-		poses[landing]=[local.translated_local(Vector3(steps.get_center().x,0,steps.get_center().y)*.5)]
+		if not poses.has(landing):poses[landing]=[]
+		poses[landing].append(local.translated_local(Vector3(steps.get_center().x,0,steps.get_center().y)*.5))
 	for row in pieces:
 		var id:String=row[0]
 		if not definitions.has(id):
@@ -173,7 +174,9 @@ func set_near(enabled:bool) -> void:
 	if enabled:
 		for floor_plan in floors:
 			if ground_live and not floor_plan[3]:continue
-			prepare(floor_plan[0],floor_plan[1],floor_plan[2],floor_plan[3])
+			# Share one instanced flight design all the way up the shaft.
+			# Only the top landing ends the rail.
+			prepare(floor_plan[0],floor_plan[1],floor_plan[2],floor_plan[3] and not floor_plan[4])
 	else:
 		for batch in get_children():batch.free()
 		loaded.clear()

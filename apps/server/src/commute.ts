@@ -201,8 +201,8 @@ export function commute(db:Database,id:string,body:Request,now=Date.now()){
     const invited=new Map(accessibleHomes(db,id,now).map(v=>[v.ownerId,v.ownerName]));
     const homes=db.prepare(`SELECT s.character_id,s.site_id,s.lot,s.area,s.address,h.listing_id,
       json_remove(f.design,'$.cells','$.objects') AS design,p.shape,
-      CASE WHEN h.listing_id IN ('townhouse','estate','gallery','manor','plot') THEN json_array_length(h.layout_json,'$.upperFloors') END AS upper
-      FROM residential_sites s JOIN player_housing h ON s.character_id=h.character_id
+      json_array_length(h.layout_json,'$.upperFloors') AS upper
+      FROM residential_sites s JOIN player_housing h INDEXED BY housing_stories ON s.character_id=h.character_id
       LEFT JOIN residential_parcels p ON p.site_id=s.site_id
       LEFT JOIN property_exteriors f ON f.home_id=s.site_id WHERE s.region_id=? ORDER BY s.lot`).all(region)
       .map(row=>{

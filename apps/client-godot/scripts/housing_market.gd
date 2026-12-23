@@ -1,5 +1,5 @@
 extends Control
-## Homes share the account wallet. The layout and stat bonuses belong to one character.
+## Homes share the account wallet. Residents share the bonuses at their chosen home.
 const UI=preload("res://scripts/atlas_ui.gd")
 const Art=preload("res://scripts/housing_art.gd")
 const Parcels=preload("res://scripts/parcel_picker.gd")
@@ -47,9 +47,9 @@ var loading:=false
 var area:=""
 var address:=""
 var visits:Visits
-var exterior
 var returning_to_visits:=false
 var arrived_from_street:=false
+var spawning_at_bed:=false
 var show_directory:=false
 var remote_shop:=false
 var street_offer:Dictionary={}
@@ -77,8 +77,6 @@ func back() -> void:
 	if busy:return
 	if is_instance_valid(picker):
 		picker.back()
-	elif is_instance_valid(exterior):
-		exterior.back()
 	elif is_instance_valid(visits):
 		visits.back()
 	elif is_instance_valid(builder):
@@ -138,6 +136,8 @@ func loaded(ok:bool,result:Dictionary,_code:int,message:String) -> void:
 		controls.retry=ui.button(page,Rect2(665,423,270,64),"Retry",refresh,LIME)
 		return
 	var prior=game.bootstrap.get("housing")
+	if result.has("wardrobe") and game.bootstrap.character.has("styleShop"):
+		game.bootstrap.character.styleShop.wardrobe=result.wardrobe
 	changed=changed or result.cashCents!=game.bootstrap.character.cashCents or (result.home==null)!=(prior==null)
 	if result.home and prior:
 		changed=changed or result.home.regionId!=prior.regionId or result.home.name!=prior.name or result.home.tenure!=prior.tenure
@@ -299,7 +299,7 @@ func select(listing:Dictionary) -> void:
 	if is_instance_valid(details):
 		details.hide()
 		details.queue_free()
-	for key in ["rent","buy","loan","pay-off","sell","leave","build","visit","manage","tour","exterior"]:controls.erase(key)
+	for key in ["rent","buy","loan","pay-off","sell","leave","build","visit","manage","tour"]:controls.erase(key)
 	details=ui.panel(page,Rect2(872,115,689,704),WHITE,38,true)
 	var active:=is_home(listing)
 	if controls.has("mine"):controls.mine.visible=not active
@@ -315,6 +315,7 @@ func select(listing:Dictionary) -> void:
 	var land:Dictionary=listing.get("parcel",parcel)
 	if not land and state.get("parcelSizes",[]):land=state.parcelSizes[0]
 	var stats:=[["Building","%d × %d tiles"%[listing.width,listing.height]],["Furniture limit","%d pieces"%listing.objectLimit],["Land","%.2f acres"%land.acres] if land else ["Bonus slots","%d per type"%listing.bonusSlots]]
+	if listing.get("floorCount",1)>1:stats[0][0]="Building   ·   %d floors"%listing.floorCount
 	for i in stats.size():
 		ui.label(details,Rect2(31+i*211,254,203,27),stats[i][0],16,MID,690,CENTER)
 		ui.label(details,Rect2(31+i*211,281,203,38),stats[i][1],22,INK,820,CENTER)
@@ -327,8 +328,11 @@ func terms(listing:Dictionary) -> void:
 	ui.label(details,Rect2(39,342,373,41),"Living here",24,INK,830)
 	controls.tour=ui.button(details,Rect2(453,341,201,45),"      Tour home",tour,PALE,SEA,17,"play")
 	controls.tour.tooltip_text="Walk through the empty home for free"
-	var info:="Renters can add rugs and furniture. Owners can edit floors, walls and switches."
-	if not listing.rentCents:info="Empty lot. Lay floors ($1–$5 per tile) and draw walls in Build. Add upstairs from Walls."
+	var info:="Renters can place rugs and furniture. Owners can edit walls, floors and switches."
+	if not listing.rentCents:info="Empty lot. Lay floors ($1–$5 per tile) and draw walls in Build."
+	if state.get("construction",{}).has("stairsCents"):
+		var lead:="Renters can place rugs and furniture." if listing.rentCents else "Empty lot. Flooring costs $1–$5 per tile."
+		info="%s Owners can build up to %d floors. Stairs cost %s per flight."%[lead,state.construction.maxFloors,cash(state.construction.stairsCents)]
 	line(details,Rect2(39,381,608,60),info)
 	if state.home and state.home.tenure!="family":
 		var change:="Sell your home for "+cash(state.home.saleCents)+" after any loan payoff" if state.home.tenure=="own" else "End your lease"
@@ -372,14 +376,19 @@ func residence() -> void:
 	ui.label(details,Rect2(407,341,247,40),"%d placed   ·   %d stored"%[count,state.inventory.size()],17,MID,710,RIGHT)
 	var names:=PackedStringArray()
 	for stat in state.bonuses:
-		if state.bonuses[stat]>0:names.append("+%s %s"%[state.bonuses[stat],stat.capitalize()])
+		if state.bonuses[stat]>0:names.append("+%s %s"%[snappedf(float(state.bonuses[stat]),.001),stat.capitalize()])
 	var bonuses:="     ".join(names) if names else "Place furniture to improve your stats at work."
 	line(details,Rect2(37,379,615,57),bonuses,18,SEA)
-	line(details,Rect2(37,435,615,59),"Only your character gets these bonuses. They last while the furniture is placed, even when you leave home.",17)
+	var residents:int=state.get("residents",1)
+	var note:="Sleep in a bed to set your spawn. Key holders who sleep here share the furniture bonuses."
+	if residents>1:note="Each of %d residents gets the share shown above, even when the others are offline."%residents
+	if state.get("livesElsewhere",false):note="You live elsewhere. Sleep here to move back and use this home’s bonuses."
+	line(details,Rect2(37,435,615,59),note,17)
 	if not remote_shop:
 		controls.visit=ui.button(details,Rect2(33,503,176,60),"Visit home",choose_route.bind(home,game.bootstrap.character.id,enter.bind(false)),PALE,INK,19)
-		controls.exterior=ui.button(details,Rect2(222,503,170,60),"Landscape" if rental else "Exterior",open_exterior,PALE,INK,19)
-		controls.build=ui.button(details,Rect2(405,503,251,60),"Furniture & rugs" if rental else "Build & furnish",enter.bind(true),LIME,INK,19)
+		controls.build=ui.button(details,Rect2(222,503,434,60),"Furniture, rugs & garden" if rental else "Build home & garden",enter.bind(true),LIME,INK,19)
+		if not rental and home.get("floorCount",1)<state.get("construction",{}).get("maxFloors",1):
+			controls.build.tooltip_text="Open Build → Walls & doors to add a flight of stairs."
 	if rental:
 		var next:="Next rent   %s   ·   %s at midnight (New York)"%[cash(home.rentCents),date(home.nextRentAt)]
 		ui.label(details,Rect2(37,573,613,41),next,17,CORAL if home.rentCents>state.cashCents else MID,710)
@@ -424,34 +433,6 @@ func tour_loaded(ok:bool,result:Dictionary,_code:int) -> void:
 func open_directory() -> void:
 	if loading:show_directory=true
 	else:open_visits()
-
-func open_exterior() -> void:
-	if busy or not state.home or is_instance_valid(exterior):return
-	if is_instance_valid(builder):
-		if builder.guest or not builder.building or builder.pending:return
-		builder.hide()
-	else:
-		page.hide()
-		status.hide()
-		controls.back.hide()
-	exterior=preload("res://scripts/exterior_editor.gd").new()
-	add_child(exterior)
-	exterior.closed.connect(close_exterior)
-	exterior.setup(game,"home",state.home.siteId)
-
-func close_exterior() -> void:
-	var latest:Dictionary=exterior.state
-	exterior=null
-	if is_instance_valid(builder):
-		if is_instance_valid(frontage) and latest.get("version",0)>0:
-			frontage.update_exterior(latest.exterior)
-		builder.show()
-		builder.nav.outside.grab_focus()
-		return
-	page.show()
-	status.show()
-	controls.back.show()
-	controls.exterior.grab_focus()
 
 func open_visits() -> void:
 	if busy or loading or is_instance_valid(visits):return
@@ -522,6 +503,9 @@ func enter(editing:bool,preview:Dictionary={},owner_id:="") -> void:
 	busy=true
 	status.text="Opening the door…"
 	var request:={"action":"enter","ownerId":owner_id}
+	var spawn:Dictionary=game.bootstrap.get("returnLocation",{})
+	spawning_at_bed=arrived_from_street and not is_instance_valid(arriving_street) and spawn.get("bed",false) and spawn.get("ownerId")==owner_id
+	if spawning_at_bed:request.siteId=spawn.siteId
 	if is_instance_valid(arriving_street):
 		var key:Vector2i=arriving_street.entering_door
 		if key.x>=0:request.door=[key.x,key.y]
@@ -530,6 +514,13 @@ func enter(editing:bool,preview:Dictionary={},owner_id:="") -> void:
 func joined(ok:bool,payload:Dictionary,_code:int,editing:bool,owner_id:String,prepared=null) -> void:
 	if not is_inside_tree():return
 	busy=false
+	if spawning_at_bed:
+		spawning_at_bed=false
+		game.bootstrap.erase("returnLocation")
+		if not ok and _code in [403,404,409]:
+			# A key can be withdrawn or the house sold during sign-in.
+			enter(false)
+			return
 	if not ok:
 		if is_instance_valid(arriving_street):arriving_street.queue_free()
 		returning_to_visits=false
@@ -554,19 +545,15 @@ func open_room(editing:bool,data:Dictionary,session:Dictionary,prepared=null) ->
 	UI.place(self,builder,Rect2(0,0,1600,900))
 	builder.closed.connect(returned.bind(session.is_empty(),session.get("access","owner")!="owner"))
 	builder.manage_visits.connect(open_visits)
-	builder.edit_outside.connect(open_exterior)
 	builder.setup(game,data,editing,session.is_empty(),session)
 	if builder.view.live_address:
 		frontage=preload("res://scripts/home_frontage.gd").new()
 		builder.add_child(frontage)
+		builder.exterior_updated.connect(frontage.update_exterior)
 		frontage.setup(builder,arriving_street)
 		arriving_street=null
 
 func returned(latest:Dictionary,touring:bool,guest:bool) -> void:
-	# A disconnected visit may end underneath the exterior studio.
-	if is_instance_valid(exterior):
-		exterior.queue_free()
-		exterior=null
 	var street:bool=builder.to_street
 	var owner_id:String=builder.owner_id
 	var message:String=builder.end_message
@@ -754,6 +741,8 @@ func submitted(ok:bool,result:Dictionary,code:int) -> void:
 	controls.back.disabled=false
 	back()
 	if ok and street_offer:
+		if result.has("wardrobe") and game.bootstrap.character.has("styleShop"):
+			game.bootstrap.character.styleShop.wardrobe=result.wardrobe
 		busy=true
 		page.hide()
 		controls.back.disabled=true

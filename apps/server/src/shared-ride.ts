@@ -1,7 +1,7 @@
 import {randomBytes} from "node:crypto";
 import {characterLook} from "./character-look.js";
 import {depth,width} from "./district-lots.js";
-import {styleShop} from "./style-shop.js";
+import {equippedStyles} from "./style-shop.js";
 import {streetPlayer} from "./street-presence.js";
 import {ApiError,type Database} from "./types.js";
 
@@ -36,7 +36,7 @@ export function withdrawRide(db:Database,id:string) {
 }
 function profile(db:Database,id:string,session:string,last:number):Member{
   const p=db.prepare("SELECT * FROM characters WHERE id=?").get(id)!;
-  const appearance=characterLook(p,styleShop(db,id,String(p.active_role_id),false).equipped);
+  const appearance=characterLook(p,equippedStyles(db,id));
   return {id,session,last,profile:{name:String(p.name),appearance}};
 }
 function active(db:Database,id:string,session:string,now:number,vehicle?:string){

@@ -1,5 +1,6 @@
 import {randomBytes} from "node:crypto";
 import {exteriorDoor,homeSnapshot} from "./home-snapshot.js";
+import {sleepHere,wakePosition} from "./home-sleep.js";
 import {characterLook} from "./character-look.js";
 import {newId,transaction} from "./database.js";
 import {location,streetAddress} from "./district-lots.js";
@@ -8,7 +9,7 @@ import {furnishings,furnitureById,homeFloors,readHomePlan,storageLimit} from "./
 import {changeHousing,ensureResidence,homeModel,housing,rearrangeHome} from "./housing.js";
 import {useWardrobe} from "./home-wardrobe.js";
 import {Parlor} from "./parlor.js";
-import {assertCanShop,styleShop} from "./style-shop.js";
+import {assertCanShop,equippedStyles,wardrobeSummary} from "./style-shop.js";
 import {ApiError,type Database} from "./types.js";
 
 const invitationMs=30*60*1000;
@@ -31,15 +32,16 @@ function friendCode(db:Database,id:string){
 
 export function accessibleHomes(db:Database,id:string,now=Date.now()){
   return db.prepare(`SELECT a.owner_id,c.name AS owner_name,h.listing_id,h.region_id,r.name AS region_name,
-      a.invite_until,a.can_move,s.site_id,s.lot,s.address
+      a.invite_until,a.can_move,s.site_id,s.lot,s.address,b.character_id AS resident
     FROM home_access a JOIN characters c ON c.id=a.owner_id JOIN player_housing h ON h.character_id=a.owner_id
     JOIN regions r ON r.id=h.region_id LEFT JOIN residential_sites s ON s.character_id=h.character_id
+    LEFT JOIN home_sleep b ON b.character_id=a.visitor_id AND b.owner_id=a.owner_id
     WHERE a.visitor_id=? AND (a.invite_until IS NULL OR a.invite_until>?)
     ORDER BY a.invite_until DESC,c.name,a.owner_id`).all(id,now).map(row=>({
       ownerId:String(row.owner_id),ownerName:String(row.owner_name),name:homeModel(String(row.listing_id)).name,
       regionId:String(row.region_id),regionName:String(row.region_name),siteId:String(row.site_id??""),canMove:Boolean(row.can_move),
       address:row.lot==null?"":String(row.address??streetAddress(Number(row.lot))),
-      access:row.invite_until===null?"key" as const:"invite" as const,expiresAt:row.invite_until
+      ...(row.resident?{resident:true}:{}),access:row.invite_until===null?"key" as const:"invite" as const,expiresAt:row.invite_until
     }));
 }
 
@@ -48,19 +50,20 @@ function contacts(db:Database,id:string,now:number){
       SELECT visitor_id AS id FROM home_access WHERE owner_id=?
       UNION SELECT character_id FROM crew_members WHERE leader_id=(SELECT leader_id FROM crew_members WHERE character_id=?)
     )
-    SELECT c.id,c.name,a.invite_until,a.visitor_id,a.can_move,p.character_id AS here
+    SELECT c.id,c.name,a.invite_until,a.visitor_id,a.can_move,p.character_id AS here,b.character_id AS resident
     FROM contacts t JOIN characters c ON c.id=t.id
     LEFT JOIN home_access a ON a.owner_id=? AND a.visitor_id=t.id
+    LEFT JOIN home_sleep b ON b.owner_id=a.owner_id AND b.character_id=t.id
     LEFT JOIN home_visitors p ON p.owner_id=? AND p.character_id=t.id AND p.expires_at>?
     WHERE c.id<>? ORDER BY here IS NOT NULL DESC,c.name,c.id`).all(id,id,id,id,now,id).map(row=>{
       const access=!row.visitor_id?"none":row.invite_until===null?"key":row.here||Number(row.invite_until)>now?"invite":"none";
       return {id:String(row.id),name:String(row.name),access,canMove:access!=="none" && Boolean(row.can_move),
-        here:!!row.here,expiresAt:row.invite_until};
+        here:!!row.here,...(row.resident?{resident:true}:{}),expiresAt:row.invite_until};
     });
 }
 
 export function visitDirectory(db:Database,id:string,now=Date.now()){
-  return {code:friendCode(db,id),friends:contacts(db,id,now),homes:accessibleHomes(db,id,now)};
+  return {code:friendCode(db,id),friends:contacts(db,id,now),homes:accessibleHomes(db,id,now),wardrobe:wardrobeSummary(db,id)};
 }
 
 export function currentPresence(db:Database,id:string,now=Date.now()){
@@ -171,12 +174,13 @@ function enter(db:Database,id:string,owner:string,session:string,now:number,door
     }
   }
   const profile=db.prepare("SELECT * FROM characters WHERE id=?").get(id)!;
-  const appearance=characterLook(profile,styleShop(db,id,String(profile.active_role_id),false).equipped);
+  const appearance=characterLook(profile,equippedStyles(db,id));
   const visitId=newId("visit");
   if(prior)leaveHome(db,id);
   // Do not re-enter moved buildings or resume into someone else's avatar.
   // An explicit street entrance takes precedence over a return marker.
-  const saved=door!==undefined?undefined:db.prepare(`SELECT d.x,d.z,d.yaw,d.floor FROM district_returns d
+  const wake=door===undefined?wakePosition(db,id,owner):undefined;
+  const saved=door!==undefined||wake?undefined:db.prepare(`SELECT d.x,d.z,d.yaw,d.floor FROM district_returns d
     JOIN residential_sites s ON s.site_id=d.site_id JOIN player_housing h ON h.character_id=s.character_id
     WHERE d.kind='home' AND d.character_id=? AND s.character_id=? AND h.version=d.version AND NOT EXISTS (
       SELECT 1 FROM home_visitors v WHERE v.owner_id=s.character_id AND v.floor=d.floor AND
@@ -187,11 +191,11 @@ function enter(db:Database,id:string,owner:string,session:string,now:number,door
     json_extract(layout_json,'$.width') AS w,json_extract(layout_json,'$.height') AS h
     FROM player_housing WHERE character_id=?`).get(owner)!;
   const width=Number(levels.w),height=Number(levels.h);
-  const [x,y,yaw]=saved?[Number(saved.x),Number(saved.z),Number(saved.yaw)] as const:arrival(db,owner,width,height,door);
+  const [x,y,yaw]=wake?[wake.x,wake.y,wake.yaw] as const:saved?[Number(saved.x),Number(saved.z),Number(saved.yaw)] as const:arrival(db,owner,width,height,door);
   db.prepare(`INSERT INTO home_visitors
     (character_id,owner_id,session_id,visit_id,expires_at,x,y,yaw,display_name,appearance,floor_count,floor,map_width,map_height)
     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-    .run(id,owner,session,visitId,now+presenceMs,x,y,yaw,profile.name!,JSON.stringify(appearance),levels.n!,saved?.floor??0,width,height);
+    .run(id,owner,session,visitId,now+presenceMs,x,y,yaw,profile.name!,JSON.stringify(appearance),levels.n!,wake?.floor??saved?.floor??0,width,height);
   return visitId;
 }
 
@@ -280,14 +284,20 @@ export function homeVisit(db:Database,id:string,session:string,body:Body,now=Dat
       WHERE owner_id=? AND character_id=? AND session_id=? AND visit_id=?`).run(owner,id,session,body.visitId);
     return {ok:true};
   }
-  if(action!=="enter"&&action!=="sync"&&action!=="save"&&action!=="wardrobe")throw new ApiError(400,"Choose a visit action.");
+  if(action==="clear-spawn")return transaction(db,()=>{
+    const result=db.prepare("DELETE FROM home_sleep WHERE character_id=? AND owner_id=?").run(id,owner);
+    if(!result.changes)throw new ApiError(409,"Your spawn point has changed. Refresh the directory.");
+    return visitDirectory(db,id,now);
+  });
+  if(action!=="enter"&&action!=="sync"&&action!=="save"&&action!=="wardrobe"&&action!=="sleep")throw new ApiError(400,"Choose a visit action.");
   const perform=()=>{
     if(action==="enter")Parlor.checkHomeEdit(db,id);
     if(action==="enter"&&owner===id)ensureResidence(db,id,now);
-    const room=db.prepare(`SELECT h.version,h.listing_id,h.region_id,s.site_id,s.lot,a.invite_until,a.can_move FROM player_housing h
+    const room=db.prepare(`SELECT h.version,h.listing_id,h.region_id,s.site_id,s.lot,a.invite_until,a.can_move,
+      h.character_id=coalesce((SELECT owner_id FROM home_sleep WHERE character_id=?),?) AS resident FROM player_housing h
       LEFT JOIN residential_sites s ON s.character_id=h.character_id
       LEFT JOIN home_access a ON h.character_id=a.owner_id AND a.visitor_id=?
-      WHERE h.character_id=? AND h.tenure IS NOT NULL AND (h.character_id=? OR a.visitor_id IS NOT NULL)`).get(id,owner,id);
+      WHERE h.character_id=? AND h.tenure IS NOT NULL AND (h.character_id=? OR a.visitor_id IS NOT NULL)`).get(id,id,id,owner,id);
     if(!room)throw new ApiError(403,"This home is unavailable.");
     if(action==="enter"&&body.siteId!==undefined&&room.site_id!==body.siteId)
       throw new ApiError(409,"This address has changed. Check the map again.");
@@ -296,11 +306,16 @@ export function homeVisit(db:Database,id:string,session:string,body:Body,now=Dat
       WHERE owner_id=? AND character_id=? AND session_id=? AND visit_id=?`).get(owner,id,session,visitId);
     if(!here)throw new ApiError(403,"Your visit has ended.");
     const access=owner===id?"owner":room.invite_until===null?"key":"invite";
+    const isResident=!!room.resident;
     const readOnly=room.listing_id==="family";
     const canMove=!readOnly && (owner===id||Boolean(room.can_move));
-    if(action!=="enter")updatePose(db,id,body,Number(here.map_width),Number(here.map_height),Number(here.floor_count),now);
+    if(action!=="enter"&&action!=="sleep")updatePose(db,id,body,Number(here.map_width),Number(here.map_height),Number(here.floor_count),now);
+    if(action==="sleep"){
+      if(room.version!==body.version)throw new ApiError(409,"The layout changed. Check the bed again.");
+      return {...sleepHere(db,id,owner,body.bedId,access),isResident:true,wardrobe:wardrobeSummary(db,id)};
+    }
     if(action==="wardrobe"){
-      if(owner!==id)throw new ApiError(403,"Only the resident can use this wardrobe.");
+      if(!isResident)throw new ApiError(403,"Only residents can change clothes here. Use a wardrobe at your bed address.");
       if(room.version!==body.version)throw new ApiError(409,"The room changed. Reopen the wardrobe.");
       return useWardrobe(db,id,body);
     }
@@ -308,6 +323,7 @@ export function homeVisit(db:Database,id:string,session:string,body:Body,now=Dat
     if(action==="save"){
       if(readOnly)throw new ApiError(403,"Family furniture stays in place.");
       if(!canMove)throw new ApiError(403,"Ask for permission to rearrange furniture.");
+      if(owner!==id&&body.outside!==undefined)throw new ApiError(403,"Only the resident can change the yard.");
       if(owner!==id&&body.saleIds!==undefined)throw new ApiError(403,"Only the resident can sell furniture.");
       if(owner===id)data=changeHousing(db,id,{...body,regionId:room.region_id},now);
       else rearrangeHome(db,owner,id,String(here.display_name),body.version,body.layout,now);
@@ -321,10 +337,15 @@ export function homeVisit(db:Database,id:string,session:string,body:Body,now=Dat
     const streetPlayers=anchor?nearbyStreetPlayers(db,id,String(room.region_id),anchor.x,anchor.z,body.streetKnown,now):null;
     // The reused street can rebuild the frontage on exit directly from the
     // latest committed save, even if a co-builder rearranged the furniture.
-    const result={ownerId:owner,visitId,access,canMove,version:data?.version??room.version,people:presence(db,owner,readOnly),
+    const result={ownerId:owner,visitId,access,canMove,isResident,version:data?.version??room.version,people:presence(db,owner,readOnly),
+      ...(data?.home?{wardrobe:"wardrobe" in data?data.wardrobe:wardrobeSummary(db,id,{owner,layout:data.home.layout})}:{}),
       ...(streetPlayers?{streetPlayers}:{})};
     if(!data?.home)return {...result,data};
-    const snapshot=homeSnapshot(data.home.layout,true);
+    const outside="outside" in data?data.outside:undefined;
+    const snapshot=outside?.snapshot??homeSnapshot(data.home.layout,true);
+    // Keep the visit snapshot at the original top level. Avoid sending a
+    // second elevation, especially for buildings with many floors.
+    if(outside)outside.snapshot=undefined;
     // A staged doorway already has this version of the ground floor.
     // Admission, current permissions, cash and occupants are always fresh.
     // A stale or legacy client gets the complete plan in the same response.

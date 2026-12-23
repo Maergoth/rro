@@ -15,7 +15,7 @@ import {homeVisit} from "../dist/server/home-visits.js";
 import {household} from "../dist/server/household.js";
 import {commute} from "../dist/server/commute.js";
 import {exterior} from "../dist/server/exterior.js";
-import {prepareHome,storageLimit} from "../dist/server/home-layout.js";
+import {prepareHome,readHomePlan,storageLimit} from "../dist/server/home-layout.js";
 import {paymentDate} from "../dist/server/home-loan.js";
 import {attributeBonus,characterAttributes,roleFit} from "../dist/server/attributes.js";
 import {midnight,worldDate} from "../dist/server/calendar.js";
@@ -188,6 +188,22 @@ test("every enlarged interior is walkable, saveable and retains its dimensions a
   }
 });
 
+test("prebuilt upper floors survive an extension without charging for the old flight or shell",t=>{
+  const {db,id}=fixture(t);
+  for(const model of ["townhouse","gallery","estate","manor"]){
+    const {home,construction}=housing(db,id,regionId,model);
+    const prior=home.layout;
+    const extension={...prior,upperFloors:[{},{}]};
+    const {layout,cost}=prepareHome(home,prior,[],false,extension);
+    assert.equal(cost,construction.stairsCents);
+    assert.deepEqual(layout.stairs,prior.stairs);
+    assert.deepEqual(layout.upperFloors[0],prior.upperFloors[0]);
+    assert.ok(layout.upperFloors[1].cells.every(tile=>tile.unfinished));
+    assert.deepEqual(layout.upperFloors[1].walls,[]);
+    assert.throws(()=>prepareHome(home,prior,[],true,extension),{status:403});
+  }
+});
+
 test("the home catalog covers every category, eight complete sets and four tiered fixture groups",t=>{
   const {db,id}=fixture(t);
   const {furniture}=housing(db,id);
@@ -333,7 +349,7 @@ test("larger grids preserve the cost of building a comparable two-storey home on
     assert.ok(plot.width>=width&&plot.height>=height);
     const footprint=width*height*plot.floorCount;
     const partitions=2*(width+height)*rates.walls["painted-plaster"]+6*rates.openings.door;
-    const finished=plot.priceCents+footprint*rates.floors["oak-plank"]+partitions;
+    const finished=plot.priceCents+footprint*rates.floors["oak-plank"]+partitions+rates.stairsCents;
     const relative=(finished/footprint)/(built.priceCents/areaOf(built));
     assert.ok(relative>.8&&relative<1.2,area+" "+shape+" price ratio "+relative);
     assert.equal(plot.terms.downCents+plot.terms.principalCents,plot.priceCents);
@@ -369,7 +385,7 @@ test("lot finishes, walls and openings are charged from final changes across lev
     delete tile.unfinished;
     tile.surfaceId="white-hex";
   }
-  const quote=rates.walls["oak-panel"]+rates.openings.door+2*100;
+  const quote=rates.stairsCents+rates.walls["oak-panel"]+rates.openings.door+2*100;
   assert.throws(()=>act("save",{layout,expectedCents:0}),/price changed/);
   assert.deepEqual(housing(db,id),start);
   const paid=act("save",{layout,expectedCents:-quote});
@@ -494,7 +510,7 @@ test("city rentals use compact footprints and older apartments keep their saved 
   assert.equal(saved.data.home.layout.cells.length,80);
 });
 
-test("a full rural build accepts both floors and validates the far corner over HTTP",async t=>{
+test("a full rural build accepts 20 floors and validates the far corner over HTTP",async t=>{
   const {db,id,sessionToken,funds}=fixture(t);
   funds(50000000);
   const page=housingParcels(db,regionId,"country","block");
@@ -505,8 +521,11 @@ test("a full rural build accepts both floors and validates the far corner over H
   server.listen(0,"127.0.0.1");
   await once(server,"listening");
   t.after(()=>{server.close();live.stop()});
-  const call=body=>fetch("http://127.0.0.1:"+server.address().port+"/v1/housing/visits",{method:"POST",
-    headers:{authorization:"Bearer "+sessionToken,"content-type":"application/json"},body:JSON.stringify({ownerId:id,...body})});
+  const url="http://127.0.0.1:"+server.address().port+"/v1/housing";
+  const headers={authorization:"Bearer "+sessionToken,"content-type":"application/json"};
+  const compact={...headers,"X-RRO-Home-Format":"finish-runs"};
+  const call=(body,options=headers)=>fetch(url+"/visits",{method:"POST",
+    headers:options,body:JSON.stringify({ownerId:id,...body})});
   const {visitId,version,data}=await (await call({action:"enter"})).json();
   const {layout}=data.home;
   assert.deepEqual([layout.width,layout.height],[56,44]);
@@ -522,6 +541,33 @@ test("a full rural build accepts both floors and validates the far corner over H
   const sync=x=>call({action:"sync",visitId,version:result.version,floor:1,x,y:43.5,yaw:0});
   assert.equal((await sync(55.5)).status,200);
   assert.equal((await sync(56)).status,400);
+  const tower=result.data.home.layout;
+  for(let i=2;i<20;i++)tower.upperFloors.push(structuredClone(tower.upperFloors[0]));
+  const bytes=Buffer.byteLength(JSON.stringify(tower));
+  assert.ok(bytes>2*1024*1024);
+  const expanded=await call({action:"save",visitId,version:result.version,layout:tower});
+  assert.equal(expanded.status,200);
+  const updated=await expanded.json();
+  assert.equal(updated.data.home.floorCount,20);
+  assert.equal(updated.data.home.layout.upperFloors[18].cells.at(-1).surfaceId,"oak-plank");
+  const row=db.prepare("SELECT length(layout_json) AS size FROM player_housing WHERE character_id=?").get(id);
+  assert.ok(row.size<bytes/20,"repeated finishes should stay compact in storage");
+  const pose=floor=>call({action:"sync",visitId,version:updated.version,floor,x:55.5,y:43.5,yaw:0});
+  assert.equal((await pose(19)).status,200);
+  assert.equal((await pose(20)).status,400);
+  const packed=await (await fetch(url,{headers:compact})).json();
+  const plan=packed.home.layout;
+  assert.equal(plan.cells,undefined);
+  assert.deepEqual(plan.finishRuns,[[2464,"pattern-cement",1]]);
+  assert.deepEqual(plan.upperFloors[18].finishRuns,[[2463,"pattern-cement",1],[1,"oak-plank"]]);
+  assert.deepEqual(readHomePlan(JSON.stringify(plan),"own"),updated.data.home.layout);
+  const warm=await (await call({action:"enter",siteId:packed.home.siteId,stagedVersion:updated.version},compact)).json();
+  assert.equal(warm.reuseGround,true);
+  assert.deepEqual(warm.data.home.layout,{upperFloors:plan.upperFloors});
+  const latest=await (await call({action:"sync",visitId:warm.visitId,version:result.version},compact)).json();
+  assert.deepEqual(latest.data.home.layout,plan);
+  const poseOnly=await (await call({action:"sync",visitId:warm.visitId,version:updated.version},compact)).json();
+  assert.equal(poseOnly.data,undefined);
 });
 
 test("world map listings, private tours, authenticated purchases and conflicting requests",async t=>{

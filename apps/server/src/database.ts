@@ -144,6 +144,9 @@ CREATE TABLE IF NOT EXISTS player_housing (
   CHECK (tenure IS NOT 'family' OR (price_cents=0 AND rent_cents=0 AND bonuses_json='{}'))
 );
 CREATE INDEX IF NOT EXISTS housing_renewals ON player_housing(due_day) WHERE due_day IS NOT NULL;
+-- GPS refreshes read every local address. Keep the floor count beside the
+-- listing so SQLite never has to parse everyone's floor plans on a drive.
+CREATE INDEX IF NOT EXISTS housing_stories ON player_housing(character_id,listing_id,json_array_length(layout_json,'$.upperFloors'));
 CREATE TABLE IF NOT EXISTS home_loans (
   character_id TEXT PRIMARY KEY REFERENCES player_housing(character_id) ON DELETE CASCADE,
   principal INTEGER NOT NULL CHECK(principal>0),
@@ -527,6 +530,25 @@ CREATE TABLE IF NOT EXISTS home_access (
   CHECK(owner_id<>visitor_id)
 );
 CREATE INDEX IF NOT EXISTS home_keyring ON home_access(visitor_id,invite_until);
+
+-- One persistent sleep location per character, never a claim on a bed.
+-- Releasing the deed also clears sleeping residents of this address.
+CREATE TABLE IF NOT EXISTS home_sleep (
+  character_id TEXT PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+  owner_id TEXT NOT NULL REFERENCES residential_sites(character_id) ON DELETE CASCADE,
+  bed_id TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS home_sleep_by_house ON home_sleep(owner_id);
+CREATE TRIGGER IF NOT EXISTS forget_bed_return AFTER DELETE ON home_sleep
+BEGIN
+  DELETE FROM district_returns WHERE character_id=OLD.character_id AND kind='home'
+    AND site_id=(SELECT site_id FROM residential_sites WHERE character_id=OLD.owner_id);
+END;
+CREATE TRIGGER IF NOT EXISTS home_key_returned AFTER DELETE ON home_access
+BEGIN DELETE FROM home_sleep WHERE owner_id=OLD.owner_id AND character_id=OLD.visitor_id; END;
+CREATE TRIGGER IF NOT EXISTS home_key_downgraded AFTER UPDATE OF invite_until ON home_access
+WHEN NEW.invite_until IS NOT NULL
+BEGIN DELETE FROM home_sleep WHERE owner_id=NEW.owner_id AND character_id=NEW.visitor_id; END;
 
 CREATE TABLE IF NOT EXISTS restaurants (
   id TEXT PRIMARY KEY,

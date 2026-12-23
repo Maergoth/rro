@@ -28,6 +28,7 @@ func _order(path:String,payload:Dictionary)->Dictionary:
 	return _orders[key]
 
 func request_json(path: String, method: int, payload: Dictionary, callback: Callable, quiet:=false) -> void:
+	var housing:=path.begins_with("/v1/housing")
 	var order:=_order(path,payload) if method==HTTPClient.METHOD_POST else {}
 	if not order.is_empty():
 		payload=payload.merged({"operationId":order.id})
@@ -40,6 +41,9 @@ func request_json(path: String, method: int, payload: Dictionary, callback: Call
 		var valid:=text.is_empty() or json.parse(text)==OK
 		var parsed:Variant=json.data if valid and not text.is_empty() else {}
 		var ok := valid and result == HTTPRequest.RESULT_SUCCESS and response_code >= 200 and response_code < 300
+		if ok and housing and parsed is Dictionary and not unpack_home(parsed):
+			result=HTTPRequest.RESULT_BODY_DECOMPRESS_FAILED
+			ok=false
 		if not order.is_empty() and (ok or (response_code>=400 and response_code<500)):
 			order.until=Time.get_ticks_msec()+400
 		if not ok:
@@ -59,6 +63,7 @@ func request_json(path: String, method: int, payload: Dictionary, callback: Call
 		request.queue_free()
 	)
 	var headers := PackedStringArray(["Content-Type: application/json", "Accept: application/json"])
+	if housing:headers.append("X-RRO-Home-Format: finish-runs")
 	if not session_token.is_empty():
 		headers.append("Authorization: Bearer %s" % session_token)
 	var request_body := "" if method == HTTPClient.METHOD_GET or method == HTTPClient.METHOD_DELETE else JSON.stringify(payload)
@@ -68,6 +73,43 @@ func request_json(path: String, method: int, payload: Dictionary, callback: Call
 		if not quiet:request_failed.emit(message)
 		if callback.is_valid():callback.call(false, {"error": {"message": message}}, 0)
 		request.queue_free()
+
+# A large house can have 49,280 tiles. Finish runs cross row boundaries.
+# Keep an immutable copy per distinct grid and let the editor replace rows
+# on the first stroke. Legacy responses and reused ground floors pass through.
+static func unpack_home(response:Dictionary) -> bool:
+	var data:Variant=response.get("data",response)
+	if not data is Dictionary or not data.get("home") is Dictionary:return true
+	var layout:Variant=data.home.get("layout")
+	if not layout is Dictionary:return true
+	var upper:Variant=layout.get("upperFloors",[])
+	if not upper is Array or upper.size()>19:return false
+	var grids:={}
+	for storey in [layout]+upper:
+		if not storey is Dictionary:return false
+		if not storey.has("finishRuns"):continue
+		var width:=int(storey.get("width",0))
+		var height:=int(storey.get("height",0))
+		if width<=0 or height<=0 or width>56 or height>44 or not storey.finishRuns is Array:return false
+		var key:=[width,height,storey.finishRuns]
+		if not grids.has(key):
+			var cells:=[]
+			for run in storey.finishRuns:
+				if not run is Array or run.size() not in [2,3] or not run[1] is String:return false
+				if typeof(run[0]) not in [TYPE_FLOAT,TYPE_INT] or int(run[0])!=run[0] or run[0]<1 or run[0]>width*height-cells.size():return false
+				if run.size()==3 and run[2]!=1:return false
+				for i in int(run[0]):
+					var index:=cells.size()
+					# JSON numbers are floats. Preserve that type for exact
+					# comparisons with a staged or previously saved grid.
+					var tile:={"x":float(index%width),"y":floorf(float(index)/width),"surfaceId":run[1],"walkable":true,"roomTag":"home"}
+					if run.size()==3:tile.unfinished=true
+					cells.append(tile)
+			if cells.size()!=width*height:return false
+			grids[key]=cells
+		storey.cells=grids[key]
+		storey.erase("finishRuns")
+	return true
 
 func get_json(path: String, callback: Callable) -> void:
 	request_json(path, HTTPClient.METHOD_GET, {}, callback)

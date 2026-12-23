@@ -1,7 +1,7 @@
 import {transaction} from "./database.js";
 import {areaAt,businessLots,location,parcelAt,residentialFeatures,seed} from "./district-lots.js";
 import {homeSnapshot} from "./home-snapshot.js";
-import {readHomePlan} from "./home-layout.js";
+import {readHomePlan,type HomeLayout} from "./home-layout.js";
 import {ApiError,type Database} from "./types.js";
 
 const roofs=["gable","hip","flat","shed","mansard"];
@@ -98,13 +98,13 @@ function validate(raw:unknown,yard?:Yard,priorSide?:string,priorGarden?:string,p
   };
 }
 
-export function exterior(db:Database,id:string,kind:unknown,site:unknown,edit?:Record<string,unknown>){
+export function exterior(db:Database,id:string,kind:unknown,site:unknown,edit?:Record<string,unknown>,loadedPlan?:HomeLayout){
   check((kind==="home"||kind==="restaurant")&&typeof site==="string","Choose a property.");
   const home=kind==="home";
-  return transaction(db,()=>{
+  const apply=()=>{
     // Scope grants to the current property, including when a lease changes.
     // A key or permission to move furniture never grants exterior edits.
-    const place=home?db.prepare(`SELECT h.listing_id AS type,h.tenure,s.area,s.lot,r.name,h.layout_json,s.region_id,p.shape
+    const place=home?db.prepare(`SELECT h.listing_id AS type,h.tenure,s.area,s.lot,r.name,${loadedPlan?"NULL AS layout_json":"h.layout_json"},s.region_id,p.shape
       FROM residential_sites s JOIN player_housing h ON s.character_id=h.character_id JOIN regions r ON r.id=s.region_id
       LEFT JOIN residential_parcels p ON p.site_id=s.site_id
       WHERE s.site_id=? AND s.character_id=?`).get(site,id)
@@ -119,7 +119,7 @@ export function exterior(db:Database,id:string,kind:unknown,site:unknown,edit?:R
       {roof:{styleId:home?"gable":"flat",colorId:"slate"},wallColorId:"cream",
         ...(home?modelFacade(place.type):{}),cells:[],objects:[]};
     const rental=place.tenure==="rent";
-    const snapshot=home?homeSnapshot(readHomePlan(String(place.layout_json),place.tenure),true):undefined;
+    const snapshot=home?homeSnapshot(loadedPlan??readHomePlan(String(place.layout_json),place.tenure),true):undefined;
     const features=home?residentialFeatures(place.type,place.area,String(place.region_id),Number(place.lot)):undefined;
     const yard=snapshot?homeYard(Number(place.lot),place.shape,snapshot.width,snapshot.height,features?.hasGarage??true):undefined;
     if(edit){
@@ -144,5 +144,8 @@ export function exterior(db:Database,id:string,kind:unknown,site:unknown,edit?:R
     return {version,name:home?"My home":place.name,style:seed(String(place.type))%10,area,
       ...(home?{yard,regionId:place.region_id,...address,...features}:{}),...(place.shape?{parcelShape:place.shape}:{}),
       stories:snapshot?.levels.length??1,snapshot,flipPlan,rental,exterior:design};
-  });
+  };
+  // The unified builder already runs in the home transaction. Read-only
+  // snapshots must never acquire a world write lock or another savepoint.
+  return edit&&!db.isTransaction?transaction(db,apply):apply();
 }

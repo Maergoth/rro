@@ -9,6 +9,7 @@ const RayPass=preload("res://scripts/rt_pass.gd")
 const LocalWalk=preload("res://scripts/local_walk.gd")
 const RestaurantView=preload("res://scripts/restaurant_build_view.gd")
 const Layout=preload("res://scripts/ui_layout.gd")
+const Api=preload("res://scripts/api_client.gd")
 var api=self
 var bootstrap:={"character":{"id":"host"}}
 var payload:Dictionary
@@ -39,12 +40,6 @@ func post_json(route:String,body:Dictionary,callback:Callable) -> void:
 	check(route=="/v1/housing" and body.action=="save","Unexpected endpoint")
 	payload=body.duplicate(true)
 	reply=callback
-
-func get_json(route:String,callback:Callable) -> void:
-	check(route.begins_with("/v1/exterior?kind=home&id="),"The builder requested the wrong property")
-	callback.call(true,{"version":0,"name":"Cottage","rental":false,
-		"snapshot":{"width":16,"height":14,"levels":[{"windows":[[],[],[],[]]}]},
-		"exterior":{"roof":{"styleId":"gable","colorId":"slate"},"wallColorId":"cream","cells":[],"objects":[]}},200)
 
 func request_json(route:String,method:int,_body:Dictionary,callback:Callable,quiet:bool) -> void:
 	check(route=="/v1/character/inventory?fishing=1" and method==HTTPClient.METHOD_GET and quiet,"At home, read the player's equipment without a street action")
@@ -87,13 +82,87 @@ func outside_from_room() -> void:
 	check(b.bar.title.text.contains("%d / %d pieces"%[b.draft.placed,b.draft.state.home.objectLimit]) and b.nav.save.text.contains(Builder.UI.money(cost)),"Header shows capacity and purchase quote")
 	await check_header_scale(b)
 	b.nav.outside.pressed.emit()
-	check(is_instance_valid(market.exterior) and not b.visible,"Build mode opens the exterior studio")
-	market.exterior.move_garage()
+	var garden:=b.garden
+	check(b.visible and b.editing_yard and garden.visible and not b.catalog.visible and not b.view.visible,"Outside uses the existing builder and stage")
+	check(garden.view.model.address.snapshot.levels[0].pieces.size()==3,"Pending furniture appears through the garden windows")
+	check(b.nav.outside.text=="Inside" and b.nav.save.text.contains(Builder.UI.money(cost)),"Keep the pending purchase visible outside")
+	await check_header_scale(b)
+	check(garden.get_global_rect()==b.catalog.get_global_rect(),"Both catalogs use the same layout and scale")
+	press(b,KEY_V)
+	check(garden.view.overhead and not b.looking,"Outside view hotkey toggles the overhead camera")
+	var origin:=garden.view.pixel(2.,2.)
+	var zoom:=InputEventMouseButton.new()
+	zoom.pressed=true
+	zoom.position=origin
+	zoom.button_index=MOUSE_BUTTON_WHEEL_UP
+	b.stage_input(zoom)
+	check(garden.view.zoom>1. and origin.distance_to(garden.view.pixel(2.,2.))<.1,"Outside zoom stays on the pointed tile")
+	var pan:=InputEventMouseMotion.new()
+	pan.button_mask=MOUSE_BUTTON_MASK_MIDDLE
+	pan.relative=Vector2(30,15)
+	pan.position=origin+pan.relative
+	b.stage_input(pan)
+	check(pan.position.distance_to(garden.view.pixel(2.,2.))<.1,"Middle mouse pans in the yard")
+	b.controls.fit.pressed.emit()
+	check(garden.view.pan==Vector3.ZERO and garden.view.zoom==1.,"Fit resets the yard camera")
+	garden.tabs.Ground.pressed.emit()
+	var start:=InputEventMouseButton.new()
+	start.position=garden.view.pixel(1.5,2.5)
+	start.button_index=MOUSE_BUTTON_LEFT
+	start.pressed=true
+	b.stage_input(start)
+	check(garden.placing(),"Ground drag starts on the pointed tile")
+	b.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	start.pressed=false
+	b.stage_input(start)
+	check(not b.draft.yard_dirty() and not garden.placing(),"Lost focus cancels ground painting")
+	b.controls.cancel.pressed.emit()
+	check(garden.tab=="Garden","Cancel clears the outdoor brush")
+	garden.cards.roses.pressed.emit()
+	b.controls.right.pressed.emit()
+	check(garden.held.rotation in [90,270] and b.controls.store.disabled,"Shared controls turn the held decoration")
+	var tile:=Vector2i(1,2)
+	var new_tile:=Vector2i(2,2)
+	var pick:=InputEventMouseButton.new()
+	pick.position=garden.view.pixel(tile.x+.5,tile.y+.5)
+	pick.button_index=MOUSE_BUTTON_LEFT
+	pick.pressed=true
+	b.stage_input(pick)
+	check(b.draft.yard.objects.size()==1 and not b.draft.state.outside.exterior.objects,"Placement uses an independent draft")
+	pick.pressed=false
+	b.stage_input(pick)
+	pick.pressed=true
+	b.stage_input(pick)
+	var drag:=InputEventMouseMotion.new()
+	drag.position=garden.view.pixel(new_tile.x+.5,new_tile.y+.5)
+	b.stage_input(drag)
+	pick.position=drag.position
+	pick.pressed=false
+	b.stage_input(pick)
+	check(b.draft.yard.objects[0].x==2 and not garden.held,"Click-drag-release moves a yard object")
+	press(b,KEY_Z,true)
+	check(b.draft.yard.objects[0].x==1 and b.draft.costs==cost,"Undo a yard move, keep indoor purchases")
+	b.nav.outside.pressed.emit()
+	check(not b.editing_yard and b.catalog.visible and not garden.visible,"Return to the floor plan without a modal")
+	b.nav.undo.pressed.emit()
+	check(b.editing_yard and not b.draft.yard_dirty() and not b.draft.payload().has("outside"),"Undo across areas returns to the affected catalog")
+	b.nav.undo.pressed.emit()
+	check(not b.editing_yard and not b.draft.dirty(),"The previous undo reverts the indoor purchase")
+	b.nav.redo.pressed.emit()
+	b.nav.redo.pressed.emit()
+	check(b.editing_yard and b.draft.yard.objects.size()==1 and b.draft.costs==cost,"Redo restores both areas in order")
+	garden.tabs.Building.pressed.emit()
+	garden.controls.garage.pressed.emit()
+	var order:=b.draft.payload()
+	check(order.outside.version==market.state.outside.version and order.outside.exterior.has("garageSide") and order.layout.objects.size()==3 and order.expectedCents==-cost,"A single request covers the home, yard and furniture")
 	market.back()
-	check(is_instance_valid(market.exterior.dialog) and not b.visible,"Unsaved garden changes require a decision")
-	market.exterior.close()
-	check(b.visible and b.building and b.draft.dirty() and b.draft.costs==cost,"Outside edits must preserve unpaid furniture")
-	b.finish_build()
+	check(is_instance_valid(b.dialog) and b.visible,"One shared discard prompt covers unsaved edits")
+	b.dismiss()
+	check(b.building and b.draft.yard_dirty() and b.draft.costs==cost,"Keep editing leaves both areas intact")
+	b.opened_as_editor=false
+	market.back()
+	b.discard()
+	check(not b.draft.dirty() and not b.garden and not b.editing_yard and b.view.visible,"Discard releases the yard and restores both areas")
 	check(not b.nav.outside.visible and b.nav.visitors.visible,"Access returns outside build mode")
 	await process_frame
 	check(b.looking and b.bar.is_visible_in_tree() and b.bar.inventory_button.is_visible_in_tree(),"Home keeps the shared header in first person")
@@ -125,8 +194,14 @@ func check(ok:bool,message:String) -> void:
 		push_error(message)
 		errors.append(message)
 
+func fixture_path(id:String) -> String:
+	var path:=OS.get_environment("RRO_HOUSING_TEST_ROOT")
+	if not path:path="run/housing-test"
+	if not path.is_absolute_path():path="res://../../"+path
+	return path.path_join(id+".json")
+
 func fixture(id:String) -> Dictionary:
-	return JSON.parse_string(FileAccess.get_file_as_string("res://../../run/housing-test/"+id+".json"))
+	return JSON.parse_string(FileAccess.get_file_as_string(fixture_path(id)))
 
 func shot(title:String) -> void:
 	if output.is_empty() or DisplayServer.get_name()=="headless":return
@@ -906,8 +981,110 @@ func half_tiles(b:Builder) -> void:
 	b.click(true)
 	check(d.placed==4 and d.plan.objects[3].x==4.5,"First person click moved the ghost")
 
+func check_flights() -> void:
+	var tower:=fixture("tower")
+	var full:Dictionary=tower.home.layout
+	var packed:=fixture("tower-packed")
+	check(packed.has("finishRuns") and packed.upperFloors.size()==19,"Expected a packed 20-floor plan from the server")
+	tower.home.layout=packed
+	check(Api.unpack_home({"data":tower}),"A packed home visit failed to decode")
+	check(packed==full,"Packed and original tower tiles differ")
+	check(is_same(packed.upperFloors[1].cells,packed.upperFloors[18].cells),"Identical slabs were expanded repeatedly")
+	var partial:=fixture("tower-packed")
+	partial={"upperFloors":partial.upperFloors}
+	check(Api.unpack_home({"home":{"layout":partial}}) and partial.upperFloors==full.upperFloors and not partial.has("cells"),"Reused ground floor should decode only the upper levels")
+	check(Api.unpack_home({"home":null}) and Api.unpack_home(tower),"No-home and legacy packets must pass through")
+	check(not Api.unpack_home({"home":{"layout":{"width":1,"height":1,"finishRuns":[[2,"oak-plank"]]}}}),"Bad run overflowed the floor grid")
+
+	var plan:=Draft.new()
+	var start:=Time.get_ticks_usec()
+	plan.setup(fixture("country-block"))
+	for i in 19:
+		check(not plan.add_level() and not plan.all_access_issue(),"Could not extend large rural site at floor %d"%(i+2))
+	var room_bytes:=JSON.stringify(plan.payload(true).layout.upperFloors).length()
+	check(room_bytes<100 and plan.level==19,"Untouched upper slabs should travel as empty records")
+	print("19 flights on the largest lot in %.1f ms, %d extra JSON bytes"%[(Time.get_ticks_usec()-start)*.001,room_bytes])
+	plan.repaint(Rect2i(55,43,1,1),"oak-plank")
+	check(plan.payload(true).layout.upperFloors.back().cells.back().surfaceId=="oak-plank" and plan.floors[18].cells.back().unfinished,"Editing the top slab leaked through the floor below")
+	check(plan.check_stairs(Rect2i(27,41,2,3)).contains("entrance"),"Moving stairs could block the ground-floor entrance")
+	plan.setup(fixture("loft"))
+	check(not plan.can_add_level() and plan.add_level()!="" and not plan.dirty(),"Rental should not accept a new floor")
+	plan.setup(fixture("studio"))
+	check(not plan.add_level() and plan.level==1 and plan.floors[1].buildSite and not plan.all_access_issue(),"A furnished-ready home must also accept its first flight")
+	plan.setup(fixture("townhouse"))
+	plan.select_level(1)
+	var chair:=plan.candidate("chair")
+	chair.x=0
+	chair.y=0
+	plan.move(chair)
+	check(plan.payload(true).layout.upperFloors[0]=={"objects":[chair]},"A furniture-only save resent the upper shell")
+
+	var b:=Offline.new()
+	root.add_child(b)
+	b.setup(self,fixture("townhouse"),true)
+	await process_frame
+	var d:=b.draft
+	var first:=d.stairwell
+	b.catalog.switch("Build")
+	for target in range(3,21):
+		check(b.catalog.cards.has("add_level") and b.catalog.cards.add_level.get_meta("target_floor")==target,"Missing flight to floor %d"%target)
+		if not b.catalog.cards.has("add_level"):break
+		b.catalog.cards.add_level.pressed.emit()
+		check(d.floors.size()==target and d.level==target-1 and d.stairwell==first,"A flight must unlock exactly one aligned floor")
+		check(d.costs==(target-2)*25000 and not b.access,"Existing staircase recharged or exit obstructed")
+	check(not d.can_add_level() and not b.catalog.cards.has("add_level") and d.add_level()!="","Could exceed 20 floors")
+	check(b.floor_buttons[1].disabled and not b.floor_buttons[0].disabled and b.controls.floor.text=="20 / 20","Floor counter or limits missing")
+	press(b,KEY_Z,true)
+	check(d.level==18 and d.floors.size()==19 and d.costs==17*25000,"Undo did not remove the last flight and cost")
+	press(b,KEY_Y,true)
+	b.floor_buttons[0].pressed.emit()
+	check(d.level==18 and b.view.through_stairs,"Upper floor should become a through landing")
+	b.floor_buttons[1].pressed.emit()
+	check(d.level==19 and not b.view.through_stairs,"Top floor should end in a guard")
+	press(b,KEY_G)
+	var yard:=b.garden.view
+	check(b.editing_yard and not b.controls.floor.visible,"Outside replaces floor navigation")
+	check(yard.model.address.snapshot.levels.size()==20 and yard.model.address.snapshot.levels[19].gaps,"Garden preview shows all pending floors and open walls")
+	press(b,KEY_V)
+	check(yard.lens.position.y>20.*Builder.Garden.Art.Facade.STOREY and yard.location(yard.pixel(1.5,2.5))==Vector2i(1,2),"Overhead view clears the tower roof and retains tile alignment")
+	press(b,KEY_G)
+	check(d.level==19 and b.controls.floor.visible and not d.yard_dirty(),"Return to the selected storey without an outdoor charge")
+	b.save()
+	check(b.pending and payload.expectedCents==-18*25000 and payload.layout.upperFloors.size()==19 and payload.layout.upperFloors.all(func(row):return row=={}),"Save sent incorrect total or resent unchanged levels")
+	if not b.pending:
+		b.free()
+		return
+	reply.call(true,tower,200)
+	check(not d.dirty() and d.level==19 and b.view.eye_view and not d.costs,"Reload lost the active floor or recharged the stairs")
+	check(b.nav.room.text.contains("1440.0"),"House size did not follow a newly saved tower")
+	var at:=Vector2(d.landing)+Vector2(1.,1.9)
+	b.view.motion.position=at
+	b.view.yaw=0.
+	b.view.pitch=-.62
+	b.view.eye_camera()
+	b.aim()
+	for target in range(18,-1,-1):
+		press(b,KEY_E)
+		check(d.level==target and not b.view.aiming_at_exit(),"Could not descend to floor %d"%(target+1))
+		if d.level!=target:break
+	check(not d.level and b.view.exits.size()>0,"Descending did not return to the front door floor")
+	b.view.motion.position=at
+	b.view.yaw=0.
+	b.view.pitch=-.1
+	b.view.eye_camera()
+	b.aim()
+	for target in range(1,20):
+		b.click(true)
+		check(d.level==target and b.view.exits.is_empty(),"Could not climb to floor %d"%(target+1))
+		if d.level!=target:break
+		if target<19:
+			check(b.view.spiral.mesh.get_aabb().size.y>=2.*b.view.WALL_HEIGHT and b.view.canopy.visible,"Intermediate landing missing a flight or the slab overhead")
+			check(b.stair_destination==target+1 and b.action_hint.contains("Look down"),"Intermediate landing lacks a directional cue")
+	check(not d.dirty() and not b.view.canopy.visible,"Top slab should remain open to the sky")
+	b.free()
+
 func run() -> void:
-	if not FileAccess.file_exists("res://../../run/housing-test/furnished.json"):
+	if not FileAccess.file_exists(fixture_path("furnished")) or not FileAccess.file_exists(fixture_path("tower")):
 		push_error("Run node tools/three/home-fixtures.mjs before checking the builder.")
 		quit(1)
 		return
@@ -915,6 +1092,7 @@ func run() -> void:
 	root.content_scale_mode=Window.CONTENT_SCALE_MODE_VIEWPORT
 	await room_input()
 	await check_switch_use()
+	await check_flights()
 	await outside_from_room()
 	var b:=Offline.new()
 	root.add_child(b)

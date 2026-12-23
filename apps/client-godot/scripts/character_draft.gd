@@ -27,7 +27,8 @@ func start_new() -> void:
 	fee=int(profile.newCharacterFeeCents)
 	wallet={"cashCents":account_cash-fee,"activeRoleId":"host-busser","ownedItems":[],"loadouts":[],"queuedBoosts":[]}
 	var styles: Dictionary=profile.styleShop
-	styles.merge({"roleId":"host-busser","pending":false,"owned":[],"equipped":[],"carried":[]},true)
+	styles.merge({"roleId":"host-busser","pending":false,"owned":[],"equipped":[],"carried":[],
+		"wardrobe":{"capacity":0,"used":0,"free":0},"resaleCents":{}},true)
 	profile={"name":"","activeRoleId":"host-busser","unlockedSkills":[],"skillPoints":1,"training":training,
 		"appearance":{"creator":null,"accessories":[],"hairStyle":"short","primaryColor":"#2f684f","secondaryColor":"#d6a84b"},
 		"cashCents":wallet.cashCents,"startingCar":{"pending":false},"starterDevices":profile.get("starterDevices",[]),
@@ -143,6 +144,12 @@ func gear(shop,action: String) -> String:
 	order.changes.append(change)
 	return ""
 
+func wardrobe_problem() -> String:
+	var rack: Dictionary=profile.styleShop.get("wardrobe",{})
+	if int(rack.get("free",0))>0:return ""
+	if int(rack.get("capacity",0))==0:return "Wardrobe full. Place a wardrobe at home before buying clothes."
+	return "Wardrobe full. Sell clothes at your wardrobe or place another one."
+
 func style(store,request: Dictionary) -> String:
 	if order.changes.size()>=512:return "Finish this set of purchases first."
 	var state: Dictionary=profile.styleShop
@@ -151,6 +158,13 @@ func style(store,request: Dictionary) -> String:
 	if request.action=="buy":
 		if wallet.get("clockedIn",false):return "Clock out before shopping."
 		if id in state.owned or item.priceCents>wallet.cashCents:return "Check your balance and wardrobe."
+		if item.kind=="clothes":
+			var problem:=wardrobe_problem()
+			if problem:return problem
+			# A pending purchase already occupies a hanger for the next purchase.
+			# Checkout validates available slots and hangs it in a real cabinet.
+			state.wardrobe.free-=1
+			state.wardrobe.used+=1
 		charge(item.priceCents)
 		add_upkeep(id,item.label,item.monthlyCents)
 		state.owned.append(id)
@@ -183,7 +197,7 @@ func style(store,request: Dictionary) -> String:
 			if not item.get("worn",false):state.carried.append({"itemId":id,"x":cell.x,"y":cell.y})
 		profile.appearance.accessories=state.equipped
 	else:
-		store.base[item.field]=int(item.value) if request.action=="equip" else 0
+		return "Change clothes at your wardrobe at home."
 	request.kind="style"
 	order.changes.append(request)
 	return ""
@@ -194,12 +208,14 @@ func finish(guide,look: Dictionary) -> void:
 	var store=guide.loadout
 	var payload:=order.duplicate(true)
 	payload.finishSetup=profile.styleShop.pending
-	if not guide.inventory_entry or payload.has("creator") or profile.appearance.creator:
+	# Gear-only checkout must leave the current wardrobe selection untouched.
+	if not guide.inventory_entry or payload.has("creator"):
 		payload.creator=appearance(look)
 	submitting=true
 	editor.saving=true
 	if is_instance_valid(store):
 		store.busy=true
+		if is_instance_valid(store.grid):store.grid.enabled=false
 		store.inform("Saving your choices…")
 	else:editor.status.text="Saving your choices…"
 	game.api.post_json("/v1/character/checkout",payload,func(ok: bool,result: Dictionary,_code: int):
@@ -216,5 +232,6 @@ func finish(guide,look: Dictionary) -> void:
 		var message: String=result.get("error",{}).get("message","Please try again.")
 		if is_instance_valid(store):
 			store.busy=false
+			if is_instance_valid(store.grid):store.grid.enabled=true
 			store.inform(message,true)
 		else:editor.status.text=message)

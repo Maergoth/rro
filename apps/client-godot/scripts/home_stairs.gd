@@ -15,8 +15,8 @@ func _part(shape:String,at:Vector3,radii:Vector3,tint:String,angles:=Vector3.ZER
 func _rail(a:Vector3,b:Vector3) -> void:
 	_part("box",(a+b)*.5,Vector3(.024,.024,a.distance_to(b)*.5+.008),OAK,Basis.looking_at(b-a).get_euler())
 
-func spiral(above:bool,height:float,cutaway:bool,whole_house:=false) -> Mesh:
-	var key:="upstairs" if above else "downstairs"
+func spiral(above:bool,height:float,cutaway:bool,whole_house:=false,through:=false) -> Mesh:
+	var key:="through" if through else "upstairs" if above else "downstairs"
 	if cutaway:key+="-plan"
 	if whole_house:key+="-through"
 	if meshes.has(key):return meshes[key]
@@ -26,12 +26,15 @@ func spiral(above:bool,height:float,cutaway:bool,whole_house:=false) -> Mesh:
 	# When the street sees both floors together, the lower run already
 	# supplies every tread. The upper level contributes the guard only.
 	if whole_house and above:bottom=0.
-	var top:=.91 if above else height
+	var top:=.91 if above and not through else height
 	var post_base:=Vector3.UP*bottom
 	_part("disk",post_base,Vector3(.14,.044,.14),IRON)
 	_part("disk",Vector3.UP*(top+bottom)*.5,Vector3(.052,(top-bottom)*.5,.052),IRON)
 	var previous:=Vector3.ZERO
-	for index:int in range(1,TREADS+1):
+	# A middle landing exposes the last flight below the opening as well
+	# as the next one above it. Keep the rail continuous across the join.
+	var count:=TREADS*2 if through else TREADS
+	for index:int in range(1,count+1):
 		var turn:=TAU*index/TREADS
 		var rise:=offset+height*index/TREADS
 		if rise<bottom+.06:continue
@@ -49,7 +52,7 @@ func spiral(above:bool,height:float,cutaway:bool,whole_house:=false) -> Mesh:
 		if previous!=Vector3.ZERO:_rail(previous,end)
 		_part("pearl",end,Vector3.ONE*.036,BRASS)
 		previous=end
-	if above:
+	if above and not through:
 		_part("pearl",Vector3.UP*top,Vector3.ONE*.069,BRASS)
 		# Guard the opening on the three sides away from the landing.
 		for index in 3:
@@ -62,13 +65,14 @@ func spiral(above:bool,height:float,cutaway:bool,whole_house:=false) -> Mesh:
 				_part("disk",p+Vector3.UP*.43,Vector3(.018,.43,.018),IRON)
 				_part("pearl",p+Vector3.UP*.86,Vector3.ONE*.035,BRASS)
 		if whole_house:return _finish(key)
+	if above and not whole_house:
 		# A short shaft behind the steps hides the unloaded floor beneath.
 		_part("box",post_base,Vector3(.5,.012,.5),"24232b")
 		for index in 4:
 			var angle:=index*PI*.5
 			var panel:=Vector3(sin(angle)*.5,bottom*.5,cos(angle)*.5)
 			_part("box",panel,Vector3(.51,-bottom*.5,.012),"50362d",Vector3(0,angle,0))
-	elif not cutaway:
+	if (not above or through) and not cutaway:
 		if not whole_house:_part("box",Vector3.UP*(height-.031),Vector3(.515,.019,.515),"24232b")
 		for index in 4:
 			var angle:=index*PI*.5

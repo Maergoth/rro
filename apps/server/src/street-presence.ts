@@ -1,7 +1,8 @@
+import {sleepAddress} from "./home-occupancy.js";
 import {vehicleAppearance} from "./vehicle-terms.js";
 import {characterLook} from "./character-look.js";
 import {depth,width} from "./district-lots.js";
-import {styleShop} from "./style-shop.js";
+import {equippedStyles} from "./style-shop.js";
 import {ApiError,type Database} from "./types.js";
 
 // Other players on the street are presentation only. Each client on the
@@ -42,7 +43,7 @@ function profile(db:Database,cache:Map<string,Profile>,id:string,now:number){
   if(known&&now-known.at<PROFILE_MS)return known;
   const row=db.prepare("SELECT * FROM characters WHERE id=? AND retired_period IS NULL").get(id);
   if(!row){cache.delete(id);return null;}
-  const fresh={name:String(row.name),look:characterLook(row,styleShop(db,id,String(row.active_role_id),false).equipped),at:now};
+  const fresh={name:String(row.name),look:characterLook(row,equippedStyles(db,id)),at:now};
   cache.set(id,fresh);
   return fresh;
 }
@@ -76,6 +77,10 @@ export function returnLocation(db:Database,id:string){
     FROM shift_presences p JOIN service_shifts s ON s.id=p.service_shift_id JOIN restaurants r ON r.id=s.restaurant_id
     WHERE p.character_id=? AND p.left_at IS NULL AND s.state IN ('open','crew-call','closing')`).get(id);
   if(shift)return {kind:"restaurant",...shift};
+  // A chosen bed takes priority at character spawn, but never interrupts
+  // a running shift or dining session. Street door entry is independent.
+  const bed=sleepAddress(db,id);
+  if(bed)return bed;
   const prior=db.prepare("SELECT kind,region_id AS regionId,site_id AS siteId FROM district_returns WHERE character_id=?").get(id);
   if(!prior)return {};
   if(prior.kind==="home"){

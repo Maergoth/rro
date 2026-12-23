@@ -177,12 +177,16 @@ func run() -> void:
 	check(not remote.builder and remote.page.visible,"leave tour to listings")
 	await escape_menu()
 	check(game.directory_view.phone.visible and game.directory_view.basket.size()==1,"resume phone and retain cart")
+	# The active home or its cabinet count may have changed since sign-in.
+	game.bootstrap.character.styleShop.wardrobe={"capacity":0,"used":0,"free":0}
 	await tap("Clothes & gear")
 	if not await until(func():return is_instance_valid(game.current_editor) and is_instance_valid(game.current_editor.guide.loadout),"studio on phone"):
 		quit(1)
 		return
 	var gear=game.current_editor.guide.loadout
 	check(game.current_editor.guide.back_to_title.text.contains("Close"),"contextual exit")
+	var storage:Dictionary=game.bootstrap.character.styleShop.wardrobe.duplicate()
+	check(storage.free>0 and storage.used==0,"shop uses current wardrobe capacity")
 	gear.open_gear("All")
 	gear.shop_pick("top-1")
 	await shot("local-shopping")
@@ -194,6 +198,10 @@ func run() -> void:
 		return
 	check(game.directory_view==null and game.current_editor==null,"shop cleaned up")
 	check("top-1" in game.bootstrap.character.styleShop.owned and balance==game.bootstrap.inventory.cashCents,"clothing purchased")
+	var refreshed:Dictionary=game.bootstrap.character.styleShop
+	check(refreshed.wardrobe.used==1 and refreshed.wardrobe.free==storage.free-1,"clothes use a hanger at checkout")
+	var current_outfit=game.bootstrap.character.appearance.creator
+	check(not "top-1" in refreshed.equipped and (not current_outfit or current_outfit.top==0),"purchase stored without changing clothes")
 	await open("desk")
 	check(game.directory_view.supplies.cash==balance,"desk matches phone")
 	await choose("Devices")
@@ -429,7 +437,7 @@ func home_visit() -> void:
 	use_item("wardrobe",Vector2(7,2.7),1.)
 	var rack=room.closet
 	if not await until(func():return rack.active and not rack.pending,"wardrobe opened"):return
-	check("top-1" in rack.items,"store purchase arrived on rack")
+	check("top-1" in rack.wardrobe.slots and not "top-1" in rack.wardrobe.packed,"store purchase arrived on rack")
 	await create_timer(.46).timeout
 	await shot("local-closet")
 	var use:=InputEventMouseButton.new()
@@ -440,6 +448,21 @@ func home_visit() -> void:
 	check(game.bootstrap.character.appearance.creator.top==1,"wearing shirt")
 	await create_timer(.4).timeout
 	await shot("local-changing")
+	if not await until(func():return rack.activity=="","return to wardrobe"):return
+	room._input(use)
+	if not await until(func():return not rack.pending and rack.activity=="","take off shirt"):return
+	check(game.bootstrap.character.appearance.creator.top==0,"take off at wardrobe")
+	var wallet:int=game.bootstrap.character.cashCents
+	var price:int=game.bootstrap.character.styleShop.resaleCents["top-1"]
+	var sell:=InputEventKey.new()
+	sell.keycode=KEY_X
+	sell.pressed=true
+	room._input(sell)
+	check(rack.sale_key=="top-1" and not rack.pending,"review resale at wardrobe")
+	room._input(use)
+	if not await until(func():return not rack.pending,"sell at wardrobe"):return
+	check(rack.active and not rack.items and game.bootstrap.character.styleShop.wardrobe.used==0,"sale freed hanger")
+	check(game.bootstrap.character.cashCents==wallet+price and game.bootstrap.inventory.cashCents==wallet+price and room.draft.state.cashCents==wallet+price,"sale credited resident")
 	rack.close()
 	use_item("plants",Vector2(7.5,10.5),.28)
 	use_item("fridge",Vector2(11,7),.9)

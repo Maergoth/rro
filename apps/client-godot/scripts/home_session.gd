@@ -9,8 +9,11 @@ var api
 var owner_id:String
 var visit_id:String
 var local_id:String
+var is_resident:=false
 var waiting:=false
 var until_sync:=PERIOD
+var pending_bed:=""
+var setting_spawn:=false
 var connected_at:=0
 var offline:=false
 var invitation:=""
@@ -23,6 +26,7 @@ func setup(screen,joined:Dictionary) -> void:
 	api=screen.game.api
 	local_id=screen.game.bootstrap.character.id
 	owner_id=joined.ownerId
+	is_resident=owner_id==local_id and not screen.draft.state.get("livesElsewhere",false)
 	visit_id=joined.visitId
 	for person in joined.people:
 		if person.id==local_id:
@@ -33,6 +37,15 @@ func setup(screen,joined:Dictionary) -> void:
 			builder.aim()
 			break
 	receive(joined)
+
+func update_residence(snapshot:Dictionary) -> void:
+	if snapshot.has("wardrobe") and builder.game.bootstrap.character.has("styleShop"):
+		builder.game.bootstrap.character.styleShop.wardrobe=snapshot.wardrobe
+	if not snapshot.has("isResident") or is_resident==snapshot.isResident:return
+	is_resident=snapshot.isResident
+	if builder.closet.active and builder.closet.activity!="shower" and not builder.closet.can_use():
+		builder.closet.close()
+	builder.aim()
 
 func receive(snapshot:Dictionary) -> void:
 	connected_at=Time.get_ticks_msec()
@@ -50,6 +63,7 @@ func receive(snapshot:Dictionary) -> void:
 		builder.say(open+Bindings.hint(" opened a crew   ·   G   Group up"))
 	invitation=open
 	builder.permissions(snapshot.canMove,snapshot.access)
+	update_residence(snapshot)
 	if snapshot.has("data") and snapshot.version>builder.draft.state.version:
 		builder.receive_layout(snapshot.data)
 	elif builder.tool=="stairs":builder.aim()
@@ -64,6 +78,10 @@ func _process(dt:float) -> void:
 	if builder.newer:version=builder.newer.version
 	var pose:={"action":"sync","ownerId":owner_id,"visitId":visit_id,
 		"version":version,"x":pos.x,"y":pos.y,"yaw":builder.view.yaw,"floor":builder.draft.level}
+	if builder.draft.level>=builder.draft.old_floors.size():
+		# A proposed storey is local until Save. Keep the last valid server
+		# position and the lease while drafting, without a phantom upstairs pose.
+		for key in ["x","y","yaw","floor"]:pose.erase(key)
 	builder.closet.share_pose(pose)
 	builder.interactions.share_bath(pose)
 	# Piggyback only when a first-person sightline reaches the street. Keep
@@ -72,12 +90,43 @@ func _process(dt:float) -> void:
 	if now>=next_street_ms and is_instance_valid(frontage) and frontage.looking_out():
 		next_street_ms=now+1000
 		pose.streetKnown=frontage.observers.others.keys().slice(0,64)
-	api.post_json(PATH,pose,synced)
+	# Wait for a fresh pose on the same floor before registering a bed.
+	var bed:=pending_bed
+	pending_bed=""
+	api.post_json(PATH,pose,synced.bind(bed,version))
 
-func synced(ok:bool,result:Dictionary,status:int) -> void:
+func sleep_here(id:String) -> void:
+	if not visit_id or not id or setting_spawn:return
+	pending_bed=id
+	setting_spawn=true
+	until_sync=0.
+
+func slept(ok:bool,result:Dictionary,_status:int) -> void:
+	setting_spawn=false
+	if not visit_id:return
+	if not ok:
+		builder.say(result.get("error",{}).get("message","Couldn't set spawn. Try sleeping again."))
+		return
+	builder.game.bootstrap.character.attributes=result.attributes
+	builder.draft.state.bonuses=result.bonuses
+	builder.draft.state.residents=result.residents
+	builder.draft.state.livesElsewhere=false
+	update_residence(result.merged({"isResident":true}))
+	var share:="   ·   Furniture shared by %d residents"%result.residents if result.residents>1 else ""
+	builder.say("Spawn set on floor %d%s   ·   Move to get up"%[int(result.floor)+1,share])
+
+func synced(ok:bool,result:Dictionary,status:int,bed:="",requested_version:=0) -> void:
 	if not visit_id:return
 	waiting=false
 	until_sync=PERIOD
+	if bed:
+		if ok and not builder.pending and result.version==requested_version:
+			api.post_json(PATH,{"action":"sleep","ownerId":owner_id,"visitId":visit_id,
+				"version":requested_version,"bedId":bed},slept)
+		else:
+			setting_spawn=false
+			builder.say("Spawn unchanged. Try sleeping again.")
+	if pending_bed:until_sync=0.
 	# A save may have overtaken an in-flight pose update.
 	if builder.pending:return
 	if not ok:
@@ -96,7 +145,7 @@ func save(payload:Dictionary) -> void:
 	if local_id!=owner_id:
 		var layout:={"objects":payload.layout.objects}
 		if payload.layout.has("upperFloors"):
-			layout.upperFloors=payload.layout.upperFloors.map(func(plan):return {"objects":plan.objects})
+			layout.upperFloors=payload.layout.upperFloors.map(func(plan):return {"objects":plan.objects} if plan.has("objects") else {})
 		payload.layout=layout
 	api.post_json(PATH,payload,saved)
 

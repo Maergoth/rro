@@ -1,4 +1,5 @@
-import {creatorPatch,tailoring} from "./creator.js";
+import {tailoring} from "./creator.js";
+import {cabinetsAtHome,hangersPerCabinet,type LoadedHome} from "./home-cabinets.js";
 import {STARTER_SKILL_POINTS} from "./database.js";
 import {requireStartingCar} from "./starting-car.js";
 import {itemMonthlyCents} from "./ratings.js";
@@ -82,12 +83,43 @@ export function migrateStyles(db:Database):void {
 
 import {discountPercent,retail} from "./attributes.js";
 
+export function equippedStyles(db:Database,id:string){
+  return db.prepare("SELECT item_id FROM style_items WHERE character_id=? AND slot IS NOT NULL ORDER BY item_id")
+    .all(id).map(row=>String(row.item_id)).filter(item=>byId.has(item));
+}
+
+export function ownedGarments(db:Database,id:string){
+  return db.prepare(`SELECT i.item_id AS id,i.price_cents AS paid,s.item_id AS known,s.wardrobe_id,s.hanger FROM style_items i
+    LEFT JOIN home_wardrobe_slots s USING(character_id,item_id) WHERE i.character_id=? ORDER BY i.rowid`).all(id)
+    .filter(row=>byId.get(String(row.id))?.kind==="clothes");
+}
+
+export function wardrobeSummary(db:Database,id:string,loaded?:LoadedHome,used=ownedGarments(db,id).length){
+  const capacity=cabinetsAtHome(db,id,loaded).length*hangersPerCabinet;
+  return {capacity,used,free:Math.max(0,capacity-used)};
+}
+
+// Packed, worn and inherited clothes still count. Someone who moved into
+// a smaller home can keep their clothes, but cannot buy past its capacity.
+function reserveHanger(db:Database,id:string){
+  const cabinets=cabinetsAtHome(db,id),owned=ownedGarments(db,id);
+  if(owned.length<cabinets.length*hangersPerCabinet){
+    for(const {id:wardrobe} of cabinets){
+      const filled=new Set(owned.filter(row=>row.wardrobe_id===wardrobe).map(row=>Number(row.hanger)));
+      for(let hanger=0;hanger<hangersPerCabinet;hanger++)if(!filled.has(hanger))return {wardrobe,hanger};
+    }
+  }
+  throw new ApiError(409,"Wardrobe full");
+}
+
 export function styleShop(db:Database,id:string,activeRoleId:string,chooseTeam:boolean) {
   const discount=discountPercent(db,id);
   const profile=db.prepare("SELECT role_id,pending FROM style_profiles WHERE character_id=?").get(id);
   // Purchases of retired items remain in old saves, outside the active wardrobe.
-  const items=db.prepare("SELECT item_id,slot,x,y FROM style_items WHERE character_id=? ORDER BY item_id").all(id)
+  const items=db.prepare("SELECT item_id,slot,x,y,price_cents FROM style_items WHERE character_id=? ORDER BY item_id").all(id)
     .filter(item=>byId.has(String(item.item_id)));
+  const clothing=items.filter(item=>byId.get(String(item.item_id))?.kind==="clothes");
+  const resaleCents=Object.fromEntries(clothing.map(item=>[String(item.item_id),Math.floor(Number(item.price_cents)/2)]));
   // Pre-existing worn jewelry keeps its slot and bonus. Ignore its former
   // bag coordinates immediately, without a write or a second purchase.
   const active=items.filter(item=>item.slot);
@@ -95,7 +127,8 @@ export function styleShop(db:Database,id:string,activeRoleId:string,chooseTeam:b
     .map(item=>({itemId:String(item.item_id),x:Number(item.x),y:Number(item.y)}));
   return {roleId:profile?.role_id??activeRoleId,pending:chooseTeam && !!profile?.pending,
     discount,catalog:discount?styleCatalog.map(item=>({...item,priceCents:retail(item.priceCents,discount)})):styleCatalog,
-    owned:items.map(item=>String(item.item_id)),columns,rows,carried,
+    owned:items.map(item=>String(item.item_id)),columns,rows,carried,resaleCents,
+    wardrobe:wardrobeSummary(db,id,undefined,clothing.length),
     equipped:active.map(item=>String(item.item_id))};
 }
 
@@ -116,11 +149,10 @@ export function assertOffClock(db:Database,id:string):void {
   if (clockedIn(db,id)) throw new ApiError(409,"Clock out before shopping. You can still use the gear you already own.");
 }
 
-export function assertStyleOwnership(db:Database,id:string,look:Record<string,unknown>):void {
-  for (const item of clothes) {
-    if (look[item.field]===item.value && !db.prepare("SELECT 1 FROM style_items WHERE character_id=? AND item_id=?").get(id,item.id))
-      throw new ApiError(403,"Buy "+item.label+" before wearing it.");
-  }
+export function assertOutfitUnchanged(saved:unknown,look:Record<string,unknown>):void {
+  const prior=saved?JSON.parse(String(saved)):{};
+  for(const field of ["top","legs","shoes"])
+    if(look[field]!==(prior[field]??0))throw new ApiError(403,"Change clothes at a wardrobe.");
 }
 
 // Moving an item or replacing a carried bonus frees its slot for the fit test only.
@@ -166,11 +198,14 @@ export function changeStyle(db:Database,id:string,body:Record<string,unknown>):v
   if (action==="buy") {
     assertOffClock(db,id);
     if (owned) throw new ApiError(409,"You already own this item.");
+    const hanger=item.kind==="clothes"?reserveHanger(db,id):null;
     const price=retail(item.priceCents,discountPercent(db,id));
     const debit=db.prepare("UPDATE characters SET cash_cents=cash_cents-? WHERE id=? AND cash_cents>=?")
       .run(price,id,price);
     if (!debit.changes) throw new ApiError(409,"Insufficient shared funds.");
     db.prepare("INSERT INTO style_items(character_id,item_id,price_cents) VALUES(?,?,?)").run(id,item.id,price);
+    if(hanger)db.prepare("INSERT INTO home_wardrobe_slots(character_id,item_id,wardrobe_id,hanger) VALUES(?,?,?,?)")
+      .run(id,item.id,hanger.wardrobe,hanger.hanger);
     return;
   }
   if (action!=="equip" && action!=="unequip") throw new ApiError(400,"Unknown style action.");
@@ -190,16 +225,7 @@ export function changeStyle(db:Database,id:string,body:Record<string,unknown>):v
     }
     return;
   }
-  const person=db.prepare("SELECT creator_json,primary_color,secondary_color,hair_color FROM characters WHERE id=?").get(id)!;
-  const look=person.creator_json ? JSON.parse(String(person.creator_json)) : {
-    head:0,hair:1,tone:5,broad:false,beard:0,top:0,apron:2,legs:0,shoes:0,earrings:false,towel:false,
-    primary:String(person.primary_color).slice(1),secondary:String(person.secondary_color).slice(1),
-    hair_primary:String(person.hair_color).slice(1),hair_secondary:"5c473b",
-  };
-  if (action==="unequip" && look[item.field]!==item.value) throw new ApiError(409,"That style is no longer worn.");
-  look[item.field]=action==="equip"?item.value:0;
-  const patch=creatorPatch(look);
-  db.prepare("UPDATE characters SET creator_json=?,hair_style=?,skin_tone=? WHERE id=?").run(patch.record,patch.hairStyle,patch.skinTone,id);
+  throw new ApiError(403,"Change clothes at a wardrobe.");
 }
 
 // Ratings join ordinary equipment before weighting. Stored items stay inert.
