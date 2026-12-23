@@ -36,7 +36,7 @@ func approach(key:String) -> void:
 		if not hud.data.layout.crewPositions.any(func(p):return spot.distance_to(Vector2(p.x,p.y))<.9):break
 	assert(spot.is_finite(),"No approach to "+key)
 	room.motion.position=spot
-	var ray:Vector3=place.point-Vector3(spot.x*.5,1.31,spot.y*.5)
+	var ray:Vector3=place.point-Vector3(spot.x*.5,preload("res://scripts/local_walk.gd").EYE,spot.y*.5)
 	room.look_yaw=atan2(-ray.x,-ray.z)
 	room.look_pitch=asin(ray.normalized().y)
 	room.iso.refresh_camera()

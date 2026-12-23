@@ -15,7 +15,7 @@ const PATH:="/v1/commute"
 const INTERVAL:=1.
 const QUIET_AFTER:=6.
 const SNAP:=30.
-const ACTOR_SCALE:=.78
+const ACTOR_SCALE:float=preload("res://scripts/world_scale.gd").ACTOR
 const CATALOG:="res://runtime3d/data/vehicles.bin"
 static var catalog:Dictionary={}
 var trip
@@ -364,7 +364,7 @@ static func sit(actor,surface:float) -> void:
 	actor.pose(0,0.)
 	var rest:Vector3=actor.rests.Pelvis.origin
 	var pelvis:=rest
-	pelvis.y=surface/ACTOR_SCALE+.084
+	pelvis.y=surface/ACTOR_SCALE+preload("res://scripts/world_scale.gd").PELVIS_GAP
 	actor.rig.set_bone_pose_position(actor.bind.Pelvis[0],pelvis)
 	for side:String in ["_L","_R"]:
 		var shin:Transform3D=actor.rests["Shin"+side]

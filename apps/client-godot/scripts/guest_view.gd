@@ -9,6 +9,7 @@ var walking:=false
 var seat_button:Button
 var attention:=preload("res://scripts/dining_call.gd").new()
 var next_request:=0
+const Walking=preload("res://scripts/local_walk.gd")
 const UI=preload("res://scripts/atlas_ui.gd")
 const REST:=-.335
 var room
@@ -323,7 +324,7 @@ func toggle_seat() -> void:
 func _process(delta:float) -> void:
 	if walking:
 		var point:Vector2=room.motion.eye_point(room.step_time,delta)*.5
-		view.lens.position=Vector3(point.x,1.56,point.y)
+		view.lens.position=Vector3(point.x,Walking.EYE,point.y)
 	if not room.visits_blocked and get_viewport().gui_get_hovered_control()==room and (not is_instance_valid(room.guest_menu) or room.guest_menu.hover_page<0):
 		face_name.track(room,get_local_mouse_position())
 	else:face_name.hide()
@@ -358,22 +359,19 @@ func hide_floor_markers() -> void:
 func camera() -> void:
 	var lens:Camera3D=view.lens
 	view.eye_level(true)
-	lens.projection=Camera3D.PROJECTION_PERSPECTIVE
-	lens.keep_aspect=Camera3D.KEEP_HEIGHT
-	lens.fov=72.
-	lens.near=.035
+	Walking.standing_lens(lens)
 	if walking:
 		var pos:Vector2=room.motion.position*.5
-		lens.position=Vector3(pos.x,1.56,pos.y)
+		lens.position=Vector3(pos.x,Walking.EYE,pos.y)
 		lens.rotation=Vector3(pitch,room.look_yaw,0.)
 	elif seated:
-		lens.position=aim*Vector3(0,1.16,-.045)
+		lens.position=aim*Vector3(0,Walking.DINING_EYE,-.045)
 		lens.rotation=Vector3(pitch,atan2(-aim.basis.z.x,-aim.basis.z.z)+yaw,0.)
 	else:
 		# Look into the restaurant from the guest's position while waiting.
 		var point:Vector2=room.motion.position*.5
 		var toward:Vector2=view.map_size*.5-point
-		lens.position=Vector3(point.x,1.31,point.y)
+		lens.position=Vector3(point.x,Walking.EYE,point.y)
 		lens.rotation=Vector3(pitch,atan2(-toward.x,-toward.y)+yaw,0.)
 	view.renderer.strokes.set_shader_parameter("key_direction",lens.basis.inverse()*view.sunlight.basis.z)
 

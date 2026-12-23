@@ -28,7 +28,8 @@ func run() -> void:
 	var events=view.events
 	if not view.placed.machine.has_meta("live_baskets"):return fail("Original static dishes still present")
 	var racks=events.props
-	if absf(racks.wash0.position.y-.753)>.001 or racks.clean0.position.y!=racks.wash0.position.y:return fail("Dishes floating")
+	var deck:float=view.placed.machine.position.y+.753
+	if absf(deck-.957)>.001 or absf(racks.wash0.position.y-deck)>.001 or racks.clean0.position.y!=racks.wash0.position.y:return fail("Dishes floating")
 	if racks.wash0.position.x>=racks.clean0.position.x or events.targets.clean0!="clean":return fail("Wrong station side")
 	if racks["trash/sink"].mesh!=racks["trash/pass"].mesh or racks["trash/pass"].find_children("*","Label3D",true,false):return fail("Cans should share an unlabelled shell")
 	if racks.has("waste/trash/sink") or racks["waste/trash/prep"].position.y>=racks["waste/trash/pass"].position.y:return fail("Empty, partial and full waste levels")

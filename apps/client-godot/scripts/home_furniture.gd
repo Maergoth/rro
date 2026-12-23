@@ -581,6 +581,7 @@ func collection_mesh(def:Dictionary,reverse:=false) -> ArrayMesh:
 	COLLECTIONS[def.family].build(self,def.id,float(def.width)*.5-.044,float(def.height)*.5-.044,reverse)
 	return _finish(key)
 
+var worktops:=preload("res://scripts/worktop_base.gd").new()
 const PREFABS:={"chair":"premium-chair","desk":"office-desk","range":"range","plants":"plants","table-two":"table-two"}
 
 func place(view,parent:Node3D,def:Dictionary,still:=false) -> Node3D:
@@ -614,6 +615,17 @@ func place(view,parent:Node3D,def:Dictionary,still:=false) -> Node3D:
 			model.set_meta("top",.748)
 			return model
 		model.scale=Vector3(minf(1.,w/(entry.max[0]-entry.min[0])),1.,minf(1.,d/(entry.max[1]-entry.min[1])))
+		if id=="chair" and not still:model.set_meta("seat_height",float(entry.seats[0].surface)*.5)
+		if id=="range":
+			# The home builder, street snapshot and breakfast skillet share a
+			# floor pivot. Keep only the appliance on the raised support.
+			var unit:=Node3D.new()
+			parent.add_child(unit)
+			model.reparent(unit,false)
+			worktops.mount(model,entry)
+			unit.set_meta("model_key",entry.key)
+			unit.set_meta("top",float(entry.max[2])+model.position.y)
+			return unit
 		model.set_meta("top",entry.max[2])
 		return model
 	_basic_mesh(def,w,d)
@@ -627,6 +639,7 @@ func place(view,parent:Node3D,def:Dictionary,still:=false) -> Node3D:
 			if side:panel.position=Vector3(side*(w*.5-.04),0,d*.5-.017)
 			model.add_child(panel)
 	if not still:model.set_meta("top",model.get_aabb().end.y)
+	if not still and id in ["sofa","armchair"]:model.set_meta("seat_height",.456)
 	if not still and id=="toilet":Water.mount_pool(model)
 	if not still and id=="washer":preload("res://scripts/home_laundry.gd").mount(model,_wash_load())
 	parent.add_child(model)

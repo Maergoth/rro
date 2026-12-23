@@ -20,33 +20,13 @@ func capture(file: String,angle: float,center: Vector3,zoom: float) -> void:
 	if OS.has_environment("RRO_HUD_CAPTURE_DIR"):folder=OS.get_environment("RRO_HUD_CAPTURE_DIR")
 	assert(view.viewport_3d.get_texture().get_image().save_png(folder.path_join(file+".png"))==OK)
 
-# Mesh bounds at rest exclude the enlarged head and hair. Measure the actual
-# skinned vertices against the floor under the actor in this pose.
-func height(actor: Node3D) -> float:
-	var maximum:=0.
-	var minimum:=INF
-	for part: MeshInstance3D in actor.find_children("*","MeshInstance3D",true,false):
-		if not part.skin or not part.visible:continue
-		var rig: Skeleton3D=part.get_node(part.skeleton)
-		var bones: Array[Transform3D]=[]
-		for i in part.skin.get_bind_count():
-			var bone:=rig.find_bone(part.skin.get_bind_name(i))
-			if bone<0:bone=part.skin.get_bind_bone(i)
-			bones.append(rig.global_transform*rig.get_bone_global_pose(bone)*part.skin.get_bind_pose(i))
-		for i in part.mesh.get_surface_count():
-			var arrays:=part.mesh.surface_get_arrays(i)
-			var vertices: PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
-			var joints: PackedInt32Array=arrays[Mesh.ARRAY_BONES]
-			var weights: PackedFloat32Array=arrays[Mesh.ARRAY_WEIGHTS]
-			for j in vertices.size():
-				var y:=0.
-				for k in 4:
-					var b:=j*4+k
-					if weights[b]>0.:y+=weights[b]*(bones[joints[b]]*vertices[j]).y
-				maximum=maxf(maximum,y-actor.global_position.y)
-				minimum=minf(minimum,y-actor.global_position.y)
-	assert(absf(minimum)<.025,"Shoes above/below floor: "+str(minimum))
-	return maximum
+const Ruler=preload("yardstick.gd")
+const ScaleGuide=preload("res://scripts/world_scale.gd")
+
+func height(actor:Node3D) -> float:
+	var ends:=Ruler.body(actor)
+	assert(absf(ends.x)<.025,"Shoes above/below floor: "+str(ends.x))
+	return ends.y
 
 func portal(center: Vector3,min_width: float) -> void:
 	var found:=false
@@ -151,7 +131,8 @@ func run() -> void:
 	var staff: Node3D=view.actors.values()[0].actor
 	var standing:=height(staff)
 	print("Player height ",standing)
-	assert(standing>1.4 and standing<1.55)
+	assert(standing>1.72 and standing<1.97)
+	assert(absf(Ruler.eye(staff)-ScaleGuide.EYE)<.035)
 	assert(staff.find_child("Equip_I016_Spine",true,false)!=null)
 	assert(staff.find_children("*","Label3D",false,false).is_empty())
 	for worker in view.coworkers.crew.values():
@@ -165,7 +146,8 @@ func run() -> void:
 			seated+=1
 			var top:=height(guest.actor)
 			print("Seated height ",top)
-			assert(top>1.12 and top<1.36)
+			assert(top>1.30 and top<1.60)
+			assert(absf(Ruler.eye(guest.actor)-ScaleGuide.DINING_EYE)<.09)
 			assert(guest.plate.visible and guest.cup.visible)
 			assert(is_equal_approx(guest.plate.position.y,.755))
 	assert(seated>=2)

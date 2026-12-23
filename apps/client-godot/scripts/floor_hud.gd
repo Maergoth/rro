@@ -1,5 +1,6 @@
 extends Control
 ## The room is the work surface. Only a selected place shows its own orders.
+const Walking=preload("res://scripts/local_walk.gd")
 const UI=preload("res://scripts/atlas_ui.gd")
 const Hitches:=preload("res://scripts/frame_hitches.gd")
 const HostFloor=preload("res://scripts/host_floor.gd")
@@ -313,7 +314,9 @@ func refresh(s:Dictionary) -> void:
 			# Hit the worktop across its full rotated footprint, even from the wrong side.
 			var shape:Dictionary=room.iso.library.index[model.get_meta("model_key")]
 			var size_3d:=Vector3(shape.footprint[0]*.5,.81 if table else float(shape.max[2]),shape.footprint[1]*.5)
-			var corner:=Vector3(-size_3d.x*.5,0.,-size_3d.z*.5)
+			var lift:=float(model.get_meta("base_height",0.))
+			var corner:=Vector3(-size_3d.x*.5,-lift,-size_3d.z*.5)
+			size_3d.y+=lift
 			if obj.definitionId=="bar-pair":
 				size_3d.x*=.5
 				size_3d.y=.95
@@ -1833,16 +1836,13 @@ func _eye(delta:=0.) -> void:
 	if room.get_meta("overhead_grill",false):return
 	var view=room.iso
 	var lens:Camera3D=view.lens
-	lens.projection=Camera3D.PROJECTION_PERSPECTIVE
-	lens.keep_aspect=Camera3D.KEEP_HEIGHT
-	lens.fov=73.
-	lens.near=.035
+	Walking.standing_lens(lens)
 	var recovery:=clampf((room.down_until-Time.get_ticks_msec())/650.,0.,1.)
 	var point:Vector2=room.motion.eye_point(room.step_time,delta)
-	lens.position=Vector3(point.x*.5,1.31-.46*recovery,point.y*.5)
+	lens.position=Vector3(point.x*.5,lerpf(Walking.EYE,.85,recovery),point.y*.5)
 	if staff_table and view.actors.get(room.local_id,{}).has("seat"):
 		var aim:Transform3D=view.actors[room.local_id].seat.aim
-		lens.position=aim*Vector3(0,1.16,-.045)
+		lens.position=aim*Vector3(0,Walking.DINING_EYE,-.045)
 		if face_table:
 			room.look_yaw=atan2(-aim.basis.z.x,-aim.basis.z.z)
 			room.look_pitch=-.11

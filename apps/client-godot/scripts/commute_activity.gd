@@ -3,6 +3,7 @@ extends Node
 ## persistent routes or server ticks. Reuse actors as they leave the fog.
 const Route=preload("res://scripts/commute_route.gd")
 const Hitches=preload("res://scripts/frame_hitches.gd")
+const ScaleGuide=preload("res://scripts/world_scale.gd")
 const Actor=preload("res://runtime3d/wardrobe.gd")
 const Import=preload("res://scripts/guest_meshes.gd").OutfitImport
 const Appearance=preload("res://runtime3d/appearance.gd")
@@ -172,7 +173,7 @@ func wardrobe_ready() -> bool:
 func make_walker() -> Node3D:
 	var actor:=next_walker
 	next_walker=null
-	actor.scale=Vector3.ONE*rng.randf_range(.738,.822)
+	actor.scale=Vector3.ONE*ScaleGuide.ACTOR*rng.randf_range(.95,1.05)
 	actor.style(next_look)
 	outfit=null
 	next_look={}
@@ -405,7 +406,7 @@ func move_group(group:Array[Dictionary],pedestrian:bool,limit:int,dt:float) -> v
 			person.tick+=dt
 			var cadence:=1./60. if dist<225. else 1./24. if dist<900. else 1./12.
 			if person.tick>=cadence:
-				person.phase+=person.speed*person.tick*4.6
+				person.phase+=person.speed*person.tick*TAU/(Actor.STRIDE*person.normal_scale.y)
 				person.tick=fmod(person.tick,cadence)
 				body.pose(1,person.phase,clampf(person.speed/.96,0.,1.))
 		else:

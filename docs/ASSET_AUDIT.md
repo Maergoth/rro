@@ -131,7 +131,7 @@ All measured solid pieces meet the reference.
 
 A mapped surface has a bound color, pigment or relief texture. On furniture, arcade cabinets and stairs with shared home finishes, the probe reads the finish tags and counts only the texture pages in use. A gap can be intentional for glass, lights, cel paint, procedural effects or a flat decal. Surface counts are material surfaces across sampled parts, independent of screen area and draw-call batching.
 
-**3097 of 3097 assets** use normal maps on **7908 of 8729 sampled material surfaces**. The probe counts bound slopes on the high-detail shader paths, including packed RG or BA channels and native normal textures. Pigment alone does not qualify. A single surface may combine several materials, such as lacquer and clear windows. The check measures bindings. Visible pixels and GPU cost require a rendered review.
+**3097 of 3097 assets** use normal maps on **7909 of 8730 sampled material surfaces**. The probe counts bound slopes on the high-detail shader paths, including packed RG or BA channels and native normal textures. Pigment alone does not qualify. A single surface may combine several materials, such as lacquer and clear windows. The check measures bindings. Visible pixels and GPU cost require a rendered review.
 
 | Group | Assets | Any map | All surfaces mapped | Bound surfaces | Normal surfaces | No map | Below texel target | Below rock density |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -144,7 +144,7 @@ A mapped surface has a bound color, pigment or relief texture. On furniture, arc
 | Food and drinks | 210 | 210 | 210 | 210/210 | 210/210 | 0 | 0 | 0 |
 | Garden | 22 | 22 | 17 | 190/196 | 190/196 | 0 | 0 | 0 |
 | Ground | 4 | 4 | 4 | 4/4 | 4/4 | 0 | 0 | 0 |
-| Home furniture | 229 | 229 | 208 | 259/280 | 259/280 | 0 | 0 | 0 |
+| Home furniture | 229 | 229 | 208 | 260/281 | 260/281 | 0 | 0 | 0 |
 | Landscape | 6 | 6 | 6 | 6/6 | 6/6 | 0 | 0 | 0 |
 | Personal vehicles | 72 | 72 | 72 | 360/360 | 360/360 | 0 | 0 | 0 |
 | Props | 36 | 36 | 34 | 72/74 | 72/74 | 0 | 0 | 0 |

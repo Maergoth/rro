@@ -81,6 +81,14 @@ func run() -> void:
 	layout.floorTypes["quarry-tile"]="dining"
 	room.stage(layout)
 	check(room.overhead[0].light_energy<2.15,"Floor finish change did not reassign the lamp")
+	# The host light follows the desk in X/Z but stays on the ceiling.
+	layout.objects=[{"id":"desk","definitionId":"host-stand","x":4,"y":1,"rotation":90}]
+	room.stage(layout)
+	check(room.interiors.pendants.size()==1 and is_equal_approx(room.interiors.pendants[0].y,2.165),"Host pendant moved with the worktop")
+	layout.objects.append({"id":"owned","definitionId":"essential-acoustic-light","x":4,"y":1,"rotation":0})
+	room.stage(layout)
+	check(room.interiors.pendants.is_empty(),"Duplicate host pendant")
+	check(room.overhead[0].position.y>1.87 and room.overhead[0].position.y<2.,"Hanging lamp at face height")
 	room.queue_free()
 	await process_frame
 	if not failures:print("PASS Kitchen lights, bulbs, bar strips, house switch, fixture budget and floor changes")

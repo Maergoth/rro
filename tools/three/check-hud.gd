@@ -83,7 +83,7 @@ func approach(place:Dictionary) -> void:
 
 func aim(place:Dictionary,from:Vector2) -> void:
 	room.motion.position=from
-	var ray:Vector3=place.point-Vector3(from.x*.5,1.31,from.y*.5)
+	var ray:Vector3=place.point-Vector3(from.x*.5,preload("res://scripts/local_walk.gd").EYE,from.y*.5)
 	room.look_yaw=atan2(-ray.x,-ray.z)
 	room.look_pitch=asin(ray.normalized().y)
 	hud._process(.016)
@@ -343,7 +343,7 @@ func check_badge_projection() -> void:
 	# map overlay must handle both orientations without negative rectangles.
 	var lens:=Camera3D.new()
 	lens.fov=73.
-	lens.position=Vector3(0.,1.31,0.)
+	lens.position=Vector3(0.,preload("res://scripts/local_walk.gd").EYE,0.)
 	root.add_child(lens)
 	var check:=preload("res://scripts/floor_checks.gd").new()
 	root.add_child(check)

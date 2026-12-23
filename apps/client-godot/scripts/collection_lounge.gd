@@ -28,26 +28,38 @@ const X_AXIS:=Vector3(0,0,PI*.5)
 const Z_AXIS:=Vector3(PI*.5,0,0)
 const SIDES:=[-1.,1.]
 
-# First person stays above the pillow or cushion, including shallow dining
-# seats and the deeper arc and corner sofas. Default seats use the room pose.
-const EYES:={
+# Beds use a reclining viewpoint above the pillow. For seats use the
+# upholstered surface and fore/aft offset, independent of the backrest.
+const PILLOWS:={
 	"harbor-cot":Vector2(.77,-.54), "orchard-bed":Vector2(.95,-.6),
 	"metro-bed":Vector2(.88,-.48), "foundry-bed":Vector2(.91,-.5),
 	"sakura-bed":Vector2(.62,-.52), "royale-bed":Vector2(.94,-.46),
 	"glacier-bed":Vector2(.97,-.69), "solstice-bed":Vector2(.9,-.53),
-	"cherry-sleigh-bed":Vector2(.96,-.59), "sakura-sofa":Vector2(.9,.04),
-	"harbor-daybed":Vector2(1.06,0), "solstice-sofa":Vector2(1.08,-.18),
-	"corner-sectional":Vector2(1.09,-.17), "harbor-sling":Vector2(.97,.02),
-	"corded-pouf":Vector2(.95,0), "foundry-stool":Vector2(1.27,0),
-	"soda-stool":Vector2(1.28,0), "saddle-stool":Vector2(1.1,0),
-	"orchard-bench":Vector2(1.08,0)
+	"cherry-sleigh-bed":Vector2(.96,-.59)
+}
+const SEATS:={
+	"harbor-daybed":Vector2(.438,0), "metro-settee":Vector2(.48,.08),
+	"sakura-sofa":Vector2(.289,.04), "royale-chaise":Vector2(.483,.08),
+	"glacier-sofa":Vector2(.453,.08), "solstice-sofa":Vector2(.434,-.18),
+	"tufted-sofa":Vector2(.472,.08), "corner-sectional":Vector2(.479,-.17),
+	"harbor-sling":Vector2(.33,.02), "orchard-rocker":Vector2(.482,.05),
+	"foundry-club":Vector2(.474,.08), "royale-wingback":Vector2(.477,.08),
+	"glacier-orbit":Vector2(.484,.06), "solstice-nest":Vector2(.513,.04),
+	"corded-pouf":Vector2(.32,0), "orchard-bench":Vector2(.47,0),
+	"metro-wishbone":Vector2(.48,.02), "foundry-stool":Vector2(.68,0),
+	"sakura-chair":Vector2(.48,.02), "bentwood-chair":Vector2(.477,0),
+	"cantilever-chair":Vector2(.483,.03), "saddle-stool":Vector2(.45,0),
+	"soda-stool":Vector2(.70,0), "ladderback-chair":Vector2(.454,.02),
+	"tulip-chair":Vector2(.498,.02), "channel-bench":Vector2(.479,.05)
 }
 
 static func mount(_art,model:MeshInstance3D,id:String,_w:float,_d:float) -> void:
-	if EYES.has(id):
-		var eye:Vector2=EYES[id]
-		model.set_meta("eye_height",eye.x)
-		model.set_meta("eye_z",eye.y)
+	if PILLOWS.has(id):
+		model.set_meta("eye_height",PILLOWS[id].x)
+		model.set_meta("eye_z",PILLOWS[id].y)
+	elif SEATS.has(id):
+		model.set_meta("seat_height",SEATS[id].x)
+		model.set_meta("eye_z",SEATS[id].y)
 
 static func build(art,id:String,w:float,d:float,_reverse:bool) -> void:
 	match id:

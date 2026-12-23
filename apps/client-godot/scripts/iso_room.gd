@@ -4,7 +4,7 @@ signal camera_changed
 const Hitches:=preload("res://scripts/frame_hitches.gd")
 # Floor only. The creator's 150% heads, outfits and bone attachments stay
 # in their native proportions. Walkers of every kind share one stride scale.
-const ACTOR_SCALE:=.91*.85
+const ACTOR_SCALE:float=preload("res://scripts/world_scale.gd").ACTOR
 const OPENINGS:=["door","service-door","arch"]
 const WALL_HEIGHT:=2.65
 const MODEL_ROOT := "res://runtime3d/data/"
@@ -284,10 +284,9 @@ func place_lights(layout: Dictionary) -> void:
 	overhead.clear()
 	house_lights.clear()
 	for obj in layout.objects:
-		if obj.definitionId in ["pendant-light","pendants"] and placed.has(obj.id):
+		if placed.has(obj.id) and placed[obj.id].has_meta("hanger"):
 			var fixture:Node3D=placed[obj.id]
 			var model:Dictionary=library.index[fixture.get_meta("model_key")]
-			if playable:fixture.position.y=WALL_HEIGHT-float(model.max[2])
 			var bottom:float=model.min[2]
 			_downlight(fixture.position+Vector3.UP*(bottom-.025),Color("ffdc9b"),2.15,2.54,36.)
 	# Tight pools keep neighboring cones from exhausting the compatibility
@@ -313,6 +312,7 @@ func place(parent: Node3D, key: String, point: Vector3, yaw:=0.0) -> Node3D:
 	return model
 
 const CLEANING_GEAR:={"mop-bucket":"wringer-bucket-01","broom":"push-broom-01","vacuum":"upright-vacuum-01"}
+var worktops:=preload("res://scripts/worktop_base.gd").new()
 var warmer:=preload("res://scripts/hot_hold.gd").new()
 var bar_art:=preload("res://scripts/bar_well.gd").new()
 var dining_art:=preload("res://scripts/dining_tables.gd").new()
@@ -353,6 +353,15 @@ func place_furniture(parent:Node3D,id:String,point:Vector3,entry:Dictionary) -> 
 		model=kiosk
 	else:
 		model=place(parent,key,point)
+		if id in ["pendants","pendant-light"] or id.ends_with("-acoustic-light"):
+			# Mount the entire fixture, including acoustic variants, on the
+			# same ceiling in the editor, the walkthrough and the live room.
+			var art:Dictionary=library.index[key]
+			var offset:=WALL_HEIGHT-float(art.max[2])
+			model.set_meta("hanger",offset)
+			model.set_meta("hanging_bottom",float(art.min[2]))
+			model.position.y+=offset
+		elif not residential:worktops.mount(model,library.index[key])
 	if id in ["banquette","precision-dining-booth"]:
 		# Fit the occupied set between the .73 m stops, leaving 6 cm for
 		# the lens. The banquette has a bench behind and loose chairs in
@@ -374,7 +383,8 @@ func place_furniture(parent:Node3D,id:String,point:Vector3,entry:Dictionary) -> 
 # The same transform carries the seats, menus and service props. Use it
 # for the editor ghost too, including when a placed model is rotated.
 static func center_furniture(model:Node3D,center:Vector3) -> void:
-	model.position=center+model.basis.z*float(model.get_meta("seat_offset",0.))
+	var lift:=float(model.get_meta("hanger",model.get_meta("base_height",0.)))
+	model.position=center+model.basis.z*float(model.get_meta("seat_offset",0.))+Vector3.UP*lift
 
 func place_walls(edges: Array,restroom:Dictionary={},panels=null) -> void:
 	# Work in quarter-metres so opposite edge labels share a centre. The

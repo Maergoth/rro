@@ -446,7 +446,9 @@ func interact() -> void:
 			# Keep the walkable return point outside the furniture collider.
 			var bed:=kind=="bed"
 			var forward:=model.basis.z.normalized()
-			view.seated_eye=model.position+forward*float(model.get_meta("eye_z",-.4 if bed else .08))+Vector3.UP*float(model.get_meta("eye_height",.92 if bed else 1.08))
+			var cushion:=float(model.get_meta("seat_height",.41))
+			var eyes:float=float(model.get_meta("eye_height",.92)) if bed else cushion+preload("res://scripts/world_scale.gd").SEATED_RISE
+			view.seated_eye=model.position+forward*float(model.get_meta("eye_z",-.4 if bed else .08))+Vector3.UP*eyes
 			view.yaw=atan2(-forward.x,-forward.z)
 			view.pitch=.62 if bed else -.12
 			view.eye_camera()

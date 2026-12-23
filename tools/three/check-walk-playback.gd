@@ -1,5 +1,6 @@
 extends SceneTree
 
+const EYE:=preload("res://scripts/world_scale.gd").EYE
 const Walk=preload("res://scripts/movement.gd")
 const Equipment=preload("res://scripts/floor_equipment.gd")
 
@@ -144,11 +145,11 @@ func _initialize() -> void:
 		var point:=motion.eye_point((1+frame%2)/120.,1./120.)
 		assert(absf(point.x-last.x-2./120.)<.00001)
 		last=point
-		view.lens.position=Vector3(point.x*.5,1.31,point.y*.5)
+		view.lens.position=Vector3(point.x*.5,EYE,point.y*.5)
 		view.lens.rotation.y=frame*.03
 		cart.update(view,"me")
 		var local:Vector3=(cart.models.mop.position-view.lens.position).rotated(Vector3.UP,-view.lens.rotation.y)
-		assert(local.is_equal_approx(Vector3(-.35,-1.31,-.26)))
+		assert(local.is_equal_approx(Vector3(-.35,-EYE,-.26)))
 	motion.reconcile(map,{"x":6.92,"y":3,"moveSeq":120})
 	assert(motion.eye_point(1./60.,0.).is_equal_approx(last))
 	assert(motion.eye_point(1./60.,.25).distance_to(motion.position)<.001)

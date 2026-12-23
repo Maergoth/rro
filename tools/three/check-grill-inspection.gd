@@ -37,6 +37,8 @@ func run() -> void:
 	hud.size=current_floor.size
 	hud.game=self
 	hud.room=current_floor
+	hud.equipment=Hud.FloorEquipment.new()
+	hud.add_child(hud.crew_caption)
 	hud.data=latest_snapshot
 	var ticket:={"id":"order","claimedByCharacterId":"other","challengeKind":"sear","context":{"checkedTime":"12s left"},
 		"phaseIndex":0,"label":"Steak","partyId":"party","ownerRoleId":"cook","stop":{"x":3.5,"y":2.5,"reach":2.8,"label":"the grill"}}

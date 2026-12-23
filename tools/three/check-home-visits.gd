@@ -52,7 +52,7 @@ func press_wheel(room,button:MouseButton) -> void:
 func point_at(room,point:Vector2) -> void:
 	if room.view.eye_view:
 		room.view.motion.position=point+Vector2(0,2)
-		room.view.pitch=-atan2(1.31,1.)
+		room.view.pitch=-atan2(preload("res://scripts/local_walk.gd").EYE,1.)
 		room.view.yaw=0.
 		room.view.eye_camera()
 	else:room.pointer=room.pixel(point)

@@ -735,7 +735,7 @@ func build(view,layout:Dictionary) -> void:
 	var lights:Array[Vector3]=[]
 	for obj in layout.objects:
 		if not view.placed.has(obj.id):continue
-		if obj.definitionId in ["pendants","pendant-light"]:
+		if view.placed[obj.id].has_meta("hanger"):
 			lights.append(view.placed[obj.id].position)
 			continue
 		var data:Dictionary=view.library.index[view.placed[obj.id].get_meta("model_key")]
@@ -766,7 +766,7 @@ func build(view,layout:Dictionary) -> void:
 			if obj.definitionId=="host-stand" and obj.get("variant")!="alternate":_host(model)
 			# Hang a shade over the ledger, a little forward of the sign.
 			# Keep the light with the stand even when it faces a side wall.
-			var point:=model.position+model.basis*Vector3(0,2.165,.13)
+			var point:=model.position*Vector3(1,0,1)+model.basis*Vector3(0,2.165,.13)
 			if not lights.any(func(p:Vector3):return Vector2(p.x,p.z).distance_squared_to(Vector2(point.x,point.z))<.49):
 				_pendant(high,point,ENAMEL)
 		elif obj.definitionId=="bar-well":
@@ -775,7 +775,7 @@ func build(view,layout:Dictionary) -> void:
 				var point:=model.position+model.basis*Vector3(side*.49,2.165,.12)
 				if not lights.any(func(p:Vector3):return Vector2(p.x,p.z).distance_squared_to(Vector2(point.x,point.z))<.81):
 					_pendant(high,point,ENAMEL)
-		elif obj.definitionId=="range":_hood(model.position,model.rotation.y)
+		elif obj.definitionId=="range":_hood(model.position*Vector3(1,0,1),model.rotation.y)
 		elif obj.get("variant")!="alternate":
 			match obj.definitionId:
 				"service-station":_fountain(model)

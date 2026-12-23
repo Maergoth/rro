@@ -32,6 +32,25 @@ Run the relevant command from the project root. Keep the base color, normal and 
 
 After staging, run `node tools/three/audit-assets.mjs` to refresh the measurements. The probe uses the headless Godot executable set in `GODOT` or the `godot` command on your path. Run `node tools/three/audit-assets.mjs --check` and `node tools/art/meal-relief.mjs --check` to verify the report and serving maps without replacing them.
 
+### Player and object scale
+
+One Godot unit is one metre. The [shared scale](../apps/client-godot/scripts/world_scale.gd) puts a standing adult's crown at about 1.76 m and the eyes at 1.60 m. Standing first-person views use a 73° vertical field of view. Keep hairstyles separate from the measurement to the crown. Check the soles on the ground, the eyes against the lens and the head against each opening.
+
+| Reference | Height from the floor |
+| --- | --- |
+| [Yardstick](../tools/three/yardstick.gd), including brass caps | 0.9144 m (36 in) |
+| Dining cushion and seated eye line | 0.410 m and 1.227 m |
+| Home seating | Eyes about 0.817 m above the actual cushion. Beds use the pillow position. |
+| Dining surfaces | About 0.75 m |
+| Preparation counters and stove supports | About 0.88 m |
+| Ceiling | 2.65 m |
+
+After `npm run build:server` and `npm run stage:models`, run `npm run audit:scale`. The headless check writes `index.html`, `measurements.json` and `yardstick.glb` to `run/repo-verify/scale/`. Open the report to compare any measured dimension with a player and a yardstick or import the stick into the model scene at unit scale. Its lower cap sits on the ground. The long ticks mark inches, the short ticks mark quarter inches and the back has full-width foot marks.
+
+The check poses each head with and without hair, compares standing and seated eyes, measures both restaurant finishes and checks household bounds against saved footprints. It uses grill and pass sockets or broad level mesh faces to separate counter height from taps and shelves. [Raised fixtures](../apps/client-godot/scripts/worktop_base.gd) keep their controls attached to the original model. Mount lighting separately at ceiling height. Recheck the editor ghost after rotating and moving an item.
+
+The report labels unassembled source parts. Street assemblies are representative samples. A vehicle's length runs along X. For actual doorway clearances, crew and seated guests on a populated shift, run `node tools/three/coworker-fixture.mjs --scale`. These checks measure geometry. Use existing captures for composition and sightlines unless a new render is approved.
+
 ### Supplier models
 
 The [supplier catalog](../artwork/supplies.html) shows six variants of each product. Read across the columns for Patchwork, Service and Signature, with Line above Arc. Keep the same purpose and usable footprint across the family. Give each variant an identifiable profile at thumbnail size. Vary the stance, cabin, roof, storage, support structure or working face. For example, the wagon family includes a surf carrier, a spare-wheel tourer and a low panoramic roof. Give the bodywork a clear hue, contrast it with the inset panels and reserve smaller accents for trim and hardware.

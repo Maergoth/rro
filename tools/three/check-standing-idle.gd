@@ -16,7 +16,8 @@ func run() -> void:
 	root.add_child(actor)
 	actor.setup(art.load_art)
 	var g:={"actor":actor,"goal":Vector3.ZERO,"variant":12,"active":false,"station":"prep"}
-	var view:={"ACTOR_SCALE":.7735,"actors":{}}
+	var view:={"ACTOR_SCALE":preload("res://scripts/world_scale.gd").ACTOR,"actors":{}}
+	actor.scale=Vector3.ONE*view.ACTOR_SCALE
 	var crew:=Crew.new()
 	var slot:={"id":"a","npc":{}}
 	var chat:={"partnerId":"b","intent":"chat","startedAt":6500,"until":12000}

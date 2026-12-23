@@ -48,6 +48,7 @@ func run() -> void:
 		data.boarded=true
 		var b:=make(data)
 		var cockpit=b.cockpit
+		check(cockpit.actor.scale.is_equal_approx(Vector3.ONE*preload("res://scripts/world_scale.gd").ACTOR),sku+" seated player scale")
 		check(b.driving and b.bicycle==(sku!="vesper-wedge-supercar-00"),sku+" seat")
 		check(is_instance_valid(cockpit.hands) and cockpit.hands.skin.get_bind_count()==4,sku+" fitted hands")
 		var left:Vector3=cockpit.contact_point(1.)

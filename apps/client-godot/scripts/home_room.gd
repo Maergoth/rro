@@ -448,6 +448,8 @@ func _pool(light:Light3D) -> Vector3:
 
 func _update_shadows(force:=false,observer:Camera3D=null) -> void:
 	var camera:Camera3D=observer if observer else lens
+	# Door handoff can briefly detach the entire block during a resize.
+	if not camera.is_inside_tree():return
 	var eye:Vector3=camera.global_position
 	var gaze:Vector3=-camera.global_basis.z
 	var target:Vector3=eye+gaze

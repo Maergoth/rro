@@ -12,7 +12,7 @@ func drawer_check(b:Builder,model:Node3D) -> void:
 	b.capture()
 	# Stand close enough that a ray through the pull misses the cabinet.
 	var pull:=drawer.get_aabb().end.z
-	cam.look_at_from_position(model.to_global(Vector3(0,1.31,.74)),drawer.to_global(Vector3(0,.77,pull)))
+	cam.look_at_from_position(model.to_global(Vector3(0,LocalWalk.EYE,.74)),drawer.to_global(Vector3(0,.77,pull)))
 	b.aim()
 	check(b.action_hint=="Close drawer","Open drawer front is outside the interaction target")
 	var click:=InputEventMouseButton.new()
@@ -23,7 +23,7 @@ func drawer_check(b:Builder,model:Node3D) -> void:
 	(model.get_meta("motion") as Tween).custom_step(.45)
 	check(not model.has_node("InUse") and is_zero_approx(drawer.position.z),"Drawer did not retract when closed")
 	check(b.interactions.current.get("id")!=str(model.name),"Stale target where the open drawer used to be")
-	cam.look_at_from_position(model.to_global(Vector3(.1,1.31,1.13)),model.to_global(Vector3(0,.77,.21)))
+	cam.look_at_from_position(model.to_global(Vector3(.1,LocalWalk.EYE,1.13)),model.to_global(Vector3(0,.77,.21)))
 	b.aim()
 	check(b.action_hint=="Open drawer","Dresser prompt did not reset")
 	press(b,KEY_E)
@@ -145,7 +145,7 @@ func use_design(b:Builder,item:Dictionary,model:MeshInstance3D,faces:PackedVecto
 	# Stand on the local +Z side. The real crosshair and both action
 	# keys must still work after turning a model on the half-tile grid.
 	var depth:=float(def.height)*.25+.58
-	var eye:=model.to_global(Vector3(0,1.31,depth))
+	var eye:=model.to_global(Vector3(0,LocalWalk.EYE,depth))
 	view.motion.position=Vector2(eye.x,eye.z)*2.
 	view.yaw=model.rotation.y
 	view.pitch=atan2(float(model.get_meta("top"))*.45-eye.y,depth)
@@ -170,10 +170,13 @@ func use_design(b:Builder,item:Dictionary,model:MeshInstance3D,faces:PackedVecto
 		"bed","sofa","armchair","chair":
 			var local:=model.to_local(view.lens.global_position)
 			check(use.seated==item.id and b.action_hint.begins_with("Stand up"),"Missing seated state on "+key)
-			check(is_zero_approx(local.x) and absf(local.z)<depth-.58 and local.y>.6 and local.y<1.31,"Eye outside "+key)
+			check(is_zero_approx(local.x) and absf(local.z)<depth-.58 and local.y>.6 and local.y<LocalWalk.EYE,"Eye outside "+key)
 			if def.action=="bed" or model.has_meta("eye_height"):
 				var mount:=Vector3(0,model.get_meta("eye_height",0.),model.get_meta("eye_z",0.))
 				check(local.is_equal_approx(mount),"Incorrect camera mount on "+key)
+			else:
+				var seat:float=model.get_meta("seat_height")
+				check(is_equal_approx(local.y-seat,LocalWalk.ScaleGuide.SEATED_RISE),"Camera missed cushion on "+key)
 			check(view.seated_eye==view.lens.position,"Camera missed seated mount on "+key)
 		"rug":
 			check(model.get_meta("reverse",false) and model.mesh!=original,"Missing reverse weave on "+key)
@@ -412,7 +415,8 @@ func run() -> void:
 		var eye:=b.view.lens.position
 		use.use()
 		if key in ["bed","sofa","armchair","chair"]:
-			check(use.seated==item.id and b.view.lens.position.y<1.2,"Sit on "+key)
+			var expected:=.92 if key=="bed" else (.41 if key=="chair" else .456)+LocalWalk.ScaleGuide.SEATED_RISE
+			check(use.seated==item.id and is_equal_approx(b.view.lens.position.y,expected),"Sit on "+key)
 			b.view.look(Vector2(35.,25.))
 			check(b.view.lens.position==b.view.seated_eye,"Stay seated while looking around")
 			b.click(true)

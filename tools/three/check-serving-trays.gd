@@ -45,7 +45,8 @@ func _check_stacks() -> bool:
 		hud.events=[{"key":"pass" if id=="pass" else "service-station","objectId":id,"point":point,"jobs":[],"reach":3.35,
 			"bounds":base.transform*AABB(Vector3(-.5,0,-.25),Vector3(1,1,.5))}]
 		for tray_size in ["large","small"]:
-			lens.global_position=base.to_global(Vector3(0,1.31,.97))
+			lens.global_position=base.to_global(Vector3(0,0,.97))
+			lens.position.y=preload("res://scripts/local_walk.gd").EYE
 			current_floor.motion.position=Vector2(lens.position.x,lens.position.z)*2.
 			lens.look_at(stack.node.to_global(stack.bounds[tray_size].get_center()))
 			var event:=hud._hover()
@@ -142,7 +143,7 @@ func run() -> void:
 	if not _check_stacks():return fail("Rotated tray shelf, worker or capacity mismatch")
 	worker.traySize="large"
 	current_floor.motion.position=Vector2(worker.x,worker.y)
-	lens.position=Vector3(worker.x*.5,1.31,worker.y*.5)
+	lens.position=Vector3(worker.x*.5,preload("res://scripts/local_walk.gd").EYE,worker.y*.5)
 	lens.rotation=Vector3(-.28,.12,0.)
 	_refresh()
 	var home:=lens.global_transform

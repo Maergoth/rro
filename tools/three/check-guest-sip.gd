@@ -15,7 +15,7 @@ func run() -> void:
 	viewport.add_child(setting)
 	lens.near=.035
 	setting.transform=Transform3D(Basis(Vector3.UP,.8),Vector3(3.,0.,5.))
-	lens.position=setting.to_global(Vector3(0.,1.16,-.045))
+	lens.position=setting.to_global(Vector3(0.,preload("res://scripts/local_walk.gd").DINING_EYE,-.045))
 	var art:=preload("res://scripts/service_props.gd").new()
 	var cup:=preload("res://scripts/table_glass.gd").new()
 	setting.add_child(cup)

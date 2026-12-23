@@ -31,10 +31,7 @@ func perspective(site,first:bool) -> void:
 	iso.eye_level(first)
 	var lens:=iso.lens
 	if first:
-		lens.projection=Camera3D.PROJECTION_PERSPECTIVE
-		lens.keep_aspect=Camera3D.KEEP_HEIGHT
-		lens.near=.035
-		lens.fov=73.
+		Walk.standing_lens(lens)
 		rebuild(site)
 		capture(true)
 	else:
@@ -49,9 +46,9 @@ func _block(area:Rect2) -> void:
 	var box:=area.grow(.33)
 	motion.map.boxes.append([box.position.x,box.position.y,box.end.x,box.end.y])
 
-func _piece(area:Rect2,height:float,entry:Dictionary,slot:String,sku:String) -> void:
+func _piece(area:Rect2,height:float,entry:Dictionary,slot:String,sku:String,bottom:=0.) -> void:
 	_block(area)
-	var box:=AABB(Vector3(area.position.x*.5,0,area.position.y*.5),Vector3(area.size.x*.5,maxf(height,.16),area.size.y*.5))
+	var box:=AABB(Vector3(area.position.x*.5,bottom,area.position.y*.5),Vector3(area.size.x*.5,maxf(height-bottom,.16),area.size.y*.5))
 	targets.append({"box":box,"slot":slot,"sku":sku,"ref":entry.id,"entry":entry})
 
 func rebuild(site) -> void:
@@ -80,7 +77,8 @@ func rebuild(site) -> void:
 		var node:Node3D=iso.placed[obj.id]
 		var size:Vector2=site.floor_span(obj.definitionId,int(obj.rotation),obj)
 		var model:Dictionary=iso.library.index[node.get_meta("model_key")]
-		_piece(Rect2(Vector2(obj.x,obj.y),size),float(model.max[2]),obj,"indoor",obj.definitionId)
+		var bottom:=node.position.y+float(model.min[2]) if node.has_meta("hanger") else 0.
+		_piece(Rect2(Vector2(obj.x,obj.y),size),node.position.y+float(model.max[2]),obj,"indoor",obj.definitionId,bottom)
 	for obj in plan.outside:
 		if not iso.outside.has(obj.id):continue
 		var area:Rect2=site.outdoor_rect(obj)
@@ -143,7 +141,7 @@ func jump(plan:Dictionary,patio:bool) -> bool:
 
 func camera() -> void:
 	var point:=motion.camera_point()
-	iso.lens.position=Vector3(point.x*.5,1.31,point.y*.5)
+	iso.lens.position=Vector3(point.x*.5,Walk.EYE,point.y*.5)
 	iso.lens.rotation=Vector3(pitch,yaw,0)
 	iso.renderer.strokes.set_shader_parameter("key_direction",iso.lens.basis.inverse()*iso.sunlight.basis.z)
 

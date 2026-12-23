@@ -2,6 +2,7 @@ extends Control
 ## The preview is a small live restaurant. It uses exactly the same camera,
 ## mesh loader, wardrobe, lighting and shadow paths as a shift.
 const UI = preload("res://scripts/atlas_ui.gd")
+const EYE:float=preload("res://scripts/world_scale.gd").EYE
 const Room = preload("res://scripts/iso_room.gd")
 var samples: Label
 var scene
@@ -14,10 +15,10 @@ var portrait := false
 var viewpoint := 0
 # Fixed viewpoints let players compare the same materials across quality levels.
 const VIEWS := [
-	["Dining table",Vector3(1.86,1.53,3.14),Vector3(1.17,.76,2.05)],
-	["Oak floor",Vector3(2.26,1.53,2.09),Vector3(1.72,.02,1.12)],
-	["Coffee bar",Vector3(2.92,1.53,1.40),Vector3(2.63,.93,.26)],
-	["Brick wall",Vector3(.73,1.53,1.42),Vector3(.02,1.09,.66)],
+	["Dining table",Vector3(1.86,EYE,3.14),Vector3(1.17,.76,2.05)],
+	["Oak floor",Vector3(2.26,EYE,2.09),Vector3(1.72,.02,1.12)],
+	["Coffee bar",Vector3(2.92,EYE,1.40),Vector3(2.63,1.115,.26)],
+	["Brick wall",Vector3(.73,EYE,1.42),Vector3(.02,1.09,.66)],
 ]
 
 func _ready() -> void:
@@ -47,7 +48,8 @@ func _ready() -> void:
 	scene.stage({"width":8,"height":7,"cells":cells,"walls":walls,"objects":[pendant]})
 	for item in [["F007",2.63,.39,0.0],["F015",.92,.27,0.0],["F048",1.27,2.22,0.0],
 		["F024",1.97,.39,0.0],["F038",3.57,.54,0.0]]:
-		scene.place(scene.dressing,item[0],Vector3(item[1],0,item[2]),item[3])
+		var id:String=scene.library.index[item[0]].id
+		scene.place_furniture(scene.dressing,id,Vector3(item[1],0,item[2]),{}).rotation.y=item[3]
 	actor = scene.wardrobe.new()
 	scene.room.add_child(actor)
 	actor.setup(scene.renderer.load_art)
@@ -83,10 +85,10 @@ func show_section(section: String) -> void:
 
 func inspect_surface() -> void:
 	if not is_instance_valid(caption):return
-	var view: Array = ["Uniform",Vector3(3.08,1.31,3.48),Vector3(2.72,1.04,2.18)] if appearance else VIEWS[viewpoint]
+	var view: Array = ["Uniform",Vector3(3.17,EYE,3.79),Vector3(2.72,EYE-.31,2.18)] if appearance else VIEWS[viewpoint]
 	# Frame the face and shoulders closely enough to see the weave and
 	# pigment even in the half-width preview at 720p.
-	if portrait:view=["Characters",Vector3(2.83,1.26,2.96),Vector3(2.72,1.18,2.18)]
+	if portrait:view=["Characters",Vector3(2.86,EYE-.04,3.15),Vector3(2.72,EYE-.135,2.18)]
 	caption.text = view[0]
 	var lens: Camera3D = scene.lens
 	lens.projection = Camera3D.PROJECTION_PERSPECTIVE

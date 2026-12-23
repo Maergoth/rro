@@ -315,7 +315,7 @@ func use_item(id:String,from:Vector2,target_height:float) -> void:
 	room.view.motion.position=from
 	var delta:=Vector2(point.x,point.z)-from*.5
 	room.view.yaw=atan2(-delta.x,-delta.y)
-	room.view.pitch=atan2(target_height-1.31,delta.length())
+	room.view.pitch=atan2(target_height-preload("res://scripts/local_walk.gd").EYE,delta.length())
 	room.view.eye_camera()
 	room.aim()
 	check(room.interactions.current.get("definitionId","")==id,"line of sight to "+id)

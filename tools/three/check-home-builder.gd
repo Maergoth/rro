@@ -355,7 +355,7 @@ func walking(b:Builder) -> void:
 			walk.position=Vector2(8.5,9.5)
 			camera.yaw=0.
 			camera.look(Vector2.ZERO)
-			check(view.lens.position==Vector3(4.25,1.31,4.75),"Teleport smoothed through a wall in "+label)
+			check(view.lens.position==Vector3(4.25,LocalWalk.EYE,4.75),"Teleport smoothed through a wall in "+label)
 			Input.action_press("move_up")
 			for frame in rate:camera.advance(dt)
 			check(absf(walk.position.y-4.7)<.00002,"Lost collision steps at %d Hz in %s"%[rate,label])
@@ -419,7 +419,7 @@ func home_shadows(b:Builder) -> void:
 		view.refresh_lighting()
 		for step in 12:
 			var origin:=entry.position-Vector3(entry.get_meta("outward"))*(4.5+.15*step)
-			origin.y=1.31
+			origin.y=LocalWalk.EYE
 			view.lens.look_at_from_position(origin,view._pool(entry))
 			view._update_shadows()
 			check(entry.shadow_enabled and entry.shadow_opacity>.98,"Door lost a visible shadow while backing away on tier %s"%quality)
@@ -565,7 +565,7 @@ func check_switch_use() -> void:
 			check(plate.position.x+plate.get_aabb().end.x<2.2,"Switch overlaps the front door trim")
 		b.view.motion.position=centre
 		b.view.yaw=-Vector2.UP.angle_to(facing)
-		b.view.pitch=-.055
+		b.view.pitch=atan2(panels.HEIGHT-LocalWalk.EYE,1.5)
 		b.view.eye_camera()
 		b.aim()
 		var ray:Vector3=-b.view.lens.basis.z
@@ -585,7 +585,7 @@ func check_switch_use() -> void:
 	b.view.motion.position=Vector2(6.6,7.)
 	var toward_plate:=Vector2(4.4,7.84)-b.view.motion.position
 	b.view.yaw=-Vector2.UP.angle_to(toward_plate)
-	b.view.pitch=-atan(.16/toward_plate.length())
+	b.view.pitch=atan2(panels.HEIGHT-LocalWalk.EYE,toward_plate.length()*.5)
 	b.view.eye_camera()
 	b.aim()
 	check(b.view.aiming_at_exit() and b.interactions.current.get("kind")=="switch","An angled switch click would exit through the nearby door")

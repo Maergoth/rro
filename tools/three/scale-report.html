@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>World scale · Rush &amp; Revenue Online</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f3f3ef;color:#123043;font:15px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1150px;margin:auto;padding:30px 4vw}
+header,.toolbar,nav,.line{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{margin-bottom:20px}
+h1,h2,p{margin:0}
+h1{font:700 34px Georgia,serif;letter-spacing:-1px}
+.eyebrow{font-size:11px;letter-spacing:2px;font-weight:800;color:#157469;text-transform:uppercase}
+a{color:#0a665d;text-underline-offset:3px;font-weight:650}
+section{background:#112f41;color:#faf7ed;border-radius:16px;padding:22px 26px 24px;margin-bottom:24px}
+h2{font-size:23px}
+section p{color:#bfd5db;margin:5px 0 19px}
+.bar{display:grid;grid-template-columns:90px 1fr 90px;align-items:center;gap:12px;margin:12px 0}
+.bar strong{text-align:right}
+.track{background:#25495b;height:20px;border-radius:3px}
+.track b{display:block;height:100%;border-radius:3px;background:#5ddac0}
+#yard{background:repeating-linear-gradient(90deg,#8a5829 0 1px,transparent 1px calc(100% / 36)) top/100% 38% no-repeat,#ffd27b}
+#player{background:#afc8ed}
+#ratio{font-size:17px;color:#6fe2cc;font-weight:600}
+label{font-size:12px;display:grid;gap:4px;font-weight:bold;color:#425967}
+select,input,button{font:500 14px system-ui;color:#163448;padding:9px 11px;border:1px solid #bfcdcf;border-radius:7px;background:white;min-height:39px}
+input,select{width:100%}
+button,select{cursor:pointer}
+button:hover:enabled{background:#dcf4ef}
+button:disabled{opacity:.46;cursor:default}
+:focus-visible{outline:3px solid #de8c1d;outline-offset:1px}
+label:first-child{flex:2 1 200px}
+label:nth-child(2){flex:1 1 175px}
+#results{overflow:auto;border-radius:12px;background:#fff;border:1px solid #d9e1df}
+table{border-collapse:collapse;width:100%;text-align:right;white-space:nowrap;font-size:14px}
+th,td{padding:11px 14px}
+th{color:#476470;background:#e8edeb;font-size:12px}
+td{border-top:1px solid #e4e9e6}
+td:first-child,th:first-child{text-align:left}
+td button{font-weight:bold;color:#0b6259;padding:0;border:0;background:transparent;min-height:0}
+tr[aria-selected=true]{background:#d9f5ec}
+td.active,th.active{color:#026558;font-weight:bold}
+small{display:block;font-size:12px;color:#506775}
+nav{margin:14px 0}
+nav div{display:flex;gap:7px}
+footer{color:#435e69;font-size:13px;margin-top:16px}
+@media(max-width:640px){main{padding:18px 12px}section{padding:17px 14px}.bar{grid-template-columns:70px 1fr 73px;gap:7px;font-size:13px}h2{font-size:19px}th,td{padding:10px}label{flex:1 1 90px}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<div><div class="eyebrow">Rush &amp; Revenue Online</div><h1>World scale</h1></div>
+<a href="yardstick.glb" download>Download the 36″ yardstick</a>
+</header>
+<section aria-live="polite">
+<div class="line"><h2 id="title"></h2><span id="ratio"></span></div>
+<p id="note"></p>
+<div class="bar"><span id="dimension">Height</span><div class="track"><b id="object"></b></div><strong id="length"></strong></div>
+<div class="bar"><span>Yardstick</span><div class="track"><b id="yard"></b></div><strong id="unit"></strong></div>
+<div class="bar"><span>Player</span><div class="track"><b id="player"></b></div><strong id="adult"></strong></div>
+</section>
+<div class="toolbar">
+<label>Find a model<input type="search" id="query" placeholder="Try range, bed, Vesper or F008"></label>
+<label>Collection<select id="group"><option value="">All collections</option></select></label>
+<label>Compare<select id="axis"><option value="1">Height</option><option value="0">Width (X)</option><option value="2">Depth (Z)</option></select></label>
+<label>Order<select id="order"><option value="catalog">Catalog</option><option value="tall">Largest first</option><option value="short">Smallest first</option></select></label>
+<label>Units<select id="units"><option>Metres</option><option>Inches</option></select></label>
+</div>
+<nav><span id="status" role="status"></span><div><button id="prev">Previous</button><button id="next">Next</button></div></nav>
+<div id="results">
+<table>
+<thead><tr><th>Model</th><th id="col0">Width</th><th id="col1">Height</th><th id="col2">Depth</th><th>Yardsticks</th></tr></thead>
+<tbody id="list"></tbody>
+</table></div>
+<footer>Choose a model to compare it with the yardstick and a standing adult without hair. All three bars share a scale.
+Dimensions include accessories and raised bases. Car length runs along X. Player rows measure vertical distances only.
+Source parts are measured before assembly. Ground samples represent material patches. The <span id="copies"></span> duplicate car packs are checked separately.</footer>
+</main>
+<script id="data" type="application/json">/* measurements */</script>
+<script>
+const el=id=>document.getElementById(id);
+const {yard,player,players,rows,copies}=JSON.parse(el("data").textContent);
+el("copies").textContent=copies;
+const picks=["F008","F009","F001","plate/house","home/chair","home/bed","home/shower","bicycle/0","supply-O261/V0","supply-O253/V0"];
+const all=picks.map(key=>rows.find(r=>r.key===key)).filter(Boolean).concat(players,rows.filter(r=>!picks.includes(r.key)));
+const fields=["Width","Height","Depth"];
+const size=30;
+let index=0,view=[],selected=null;
+for(const group of [...new Set(all.map(r=>r.group))].sort())el("group").add(new Option(group,group));
+function format(n){
+  if(n===null)return "—";
+  return el("units").value==="Metres"?n.toFixed(3)+" m":(n*36/yard).toFixed(2)+"″";
+}
+function select(row){
+  selected=row;
+  const i=Number(el("axis").value);
+  const length=row?.span[i]??null;
+  el("title").textContent=row?.name??"No matching models";
+  const notes=[];
+  if(row)notes.push(row.group,row.key);
+  if(row?.source)notes.push("Source part");
+  if(row?.eyes)notes.push("Eyes "+format(row.eyes)+" standing, "+format(row.seated)+" seated");
+  if(row?.seat)notes.push("Seat "+format(row.seat)+", seated eyes "+format(row.seated));
+  if(row?.rise)notes.push("Base "+format(row.rise));
+  if(row?.work)notes.push("Working surface "+format(row.work));
+  if(row?.base>.1)notes.push("Clearance "+format(row.base));
+  if(row&&length===null)notes.push("Choose Height for a player");
+  el("note").textContent=notes.join("  ·  ")||"Try a different search or collection.";
+  el("ratio").textContent=length===null?"":(length/yard).toFixed(2)+" yd";
+  const max=Math.max(player,length);
+  for(const [id,value] of [["object",length],["yard",yard],["player",player]])el(id).style.width=100*value/max+"%";
+  el("dimension").textContent=fields[i];
+  el("length").textContent=format(length);
+  el("unit").textContent=format(yard);
+  el("adult").textContent=format(player);
+  for(const tr of el("list").children)tr.setAttribute("aria-selected",String(tr.dataset.key===row?.key));
+}
+function draw(){
+  const axis=Number(el("axis").value);
+  const page=view.slice(index,index+size);
+  el("status").textContent=view.length?(index+1)+"–"+(index+page.length)+" of "+view.length+" entries":"0 entries";
+  el("prev").disabled=index===0;
+  el("next").disabled=index+size>=view.length;
+  el("list").replaceChildren();
+  for(let i=0;i<3;i++)el("col"+i).className=i===axis?"active":"";
+  for(const row of page){
+    const tr=el("list").insertRow();
+    tr.dataset.key=row.key;
+    const td=tr.insertCell(),button=document.createElement("button"),small=document.createElement("small");
+    button.textContent=row.name;
+    button.onclick=()=>select(row);
+    small.textContent=row.group+"  ·  "+row.key+(row.source?"  ·  Source":"");
+    td.append(button,small);
+    row.span.forEach((n,i)=>{
+      const cell=tr.insertCell();
+      cell.textContent=format(n);
+      if(i===axis)cell.className="active";
+    });
+    tr.insertCell().textContent=row.span[axis]===null?"—":(row.span[axis]/yard).toFixed(3);
+  }
+  select(page.includes(selected)?selected:page[0]);
+}
+function filter(){
+  const terms=el("query").value.trim().toLowerCase().split(/\s+/);
+  const group=el("group").value,axis=Number(el("axis").value),order=el("order").value;
+  view=all.filter(r=>(!group||group===r.group)&&terms.every(t=>(r.name+" "+r.group+" "+r.key).toLowerCase().includes(t)));
+  if(order!=="catalog")view.sort((a,b)=>Number(a.span[axis]===null)-Number(b.span[axis]===null)
+    ||(a.span[axis]-b.span[axis])*(order==="tall"?-1:1));
+  index=0;
+  draw();
+}
+el("prev").onclick=()=>{index-=size;draw()};
+el("next").onclick=()=>{index+=size;draw()};
+el("query").oninput=filter;
+el("units").onchange=draw;
+el("order").onchange=filter;
+el("group").onchange=filter;
+el("axis").onchange=()=>el("order").value==="catalog"?draw():filter();
+filter();
+</script>
+</body></html>

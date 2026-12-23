@@ -402,7 +402,7 @@ func _trainer(view,table: String) -> Dictionary:
 	_book(view,g,table)
 	g.sit=1.
 	g.drinks=true
-	g.actor.basis=g.aim.basis.scaled(Vector3.ONE*view.ACTOR_SCALE)
+	g.actor.basis=g.aim.basis.orthonormalized().scaled(Vector3.ONE*view.ACTOR_SCALE)
 	_seat(view,g,0.)
 	var stem:=Line2D.new()
 	stem.width=2.
@@ -1056,7 +1056,7 @@ func _plant(g:Dictionary,amount:float,scale:float) -> void:
 	actor.pose(0,0.)
 	var pelvis: Vector3=actor.rests.Pelvis.origin
 	var cushion:=float(tables[g.table].entry.seats[g.seat].surface)*.5
-	pelvis.y=lerpf(pelvis.y,cushion/scale+.084,amount)
+	pelvis.y=lerpf(pelvis.y,cushion/scale+preload("res://scripts/world_scale.gd").PELVIS_GAP,amount)
 	actor.rig.set_bone_pose_position(actor.bind.Pelvis[0],pelvis)
 	for side in ["_L","_R"]:
 		# Keep the knee at its standing height as the hips settle. With

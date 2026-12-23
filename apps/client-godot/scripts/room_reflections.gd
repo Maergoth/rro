@@ -37,14 +37,15 @@ func enable(view,enabled:bool) -> void:
 		base=Image.create_empty(bounds.size.x,bounds.size.y*2,false,Image.FORMAT_RGBA8)
 		for obj in view.placed.values():
 			var item:Dictionary=view.library.index[obj.get_meta("model_key")]
-			if obj.position.y>.2 or float(item.min[2])>.5:continue
+			var lift:=float(obj.get_meta("base_height",0.))
+			if obj.position.y-lift>.2 or float(item.min[2])>.5:continue
 			var width:=float(item.max[0])-float(item.min[0])
 			var depth:=float(item.max[1])-float(item.min[1])
 			var span:Vector3=obj.basis.x.abs()*width+obj.basis.z.abs()*depth
 			var size:=Vector2(span.x,span.z)
 			var center:=Vector2(obj.position.x,obj.position.z)
 			var color:=Color(.27,.31,.34) if not item.get("seats",[]) else Color(.31,.14,.06)
-			color.a=minf(1.,float(item.max[2])/RANGE)
+			color.a=minf(1.,(float(item.max[2])+lift)/RANGE)
 			var box:=Rect2i(((center-size*.5)*GRID).round(),(size*GRID).round())
 			base.fill_rect(box.intersection(bounds),color)
 		for edge in layout.walls:

@@ -4,7 +4,7 @@ const Diners=preload("res://scripts/live_diners.gd")
 const Renderer=preload("res://runtime3d/look_render.gd")
 const wardrobe=preload("res://runtime3d/wardrobe.gd")
 const appearance=preload("res://runtime3d/appearance.gd")
-const ACTOR_SCALE:=.91*.85
+const ACTOR_SCALE:=preload("res://scripts/world_scale.gd").ACTOR
 const LINE:=[{"id":"queue_a","size":2,"arrivedAt":0},{"id":"queue_b","size":3,"arrivedAt":180000}]
 var room:=Node3D.new()
 var renderer

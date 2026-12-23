@@ -1,9 +1,9 @@
 extends "res://scripts/movement.gd"
 ## Local building views use the collision solver without a network input
 ## queue. Only the lens interpolates. Placement and visits keep using position.
-# Street and room avatars use the same roughly 0.78 scale. Match the standing
-# shift lens, including its vertical field of view and near clipping plane.
-const EYE:=1.31
+const ScaleGuide=preload("res://scripts/world_scale.gd")
+const EYE:float=ScaleGuide.EYE
+const DINING_EYE:float=ScaleGuide.DINING_EYE
 const LOOK:=.0026
 
 static func standing_lens(lens:Camera3D) -> void:

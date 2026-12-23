@@ -1,6 +1,7 @@
 extends Node3D
 ## A headless version of the selected character rides in the vehicle's
 ## coordinate system. The bike crank and steering controls drive the limbs.
+const ACTOR_SCALE:float=preload("res://scripts/world_scale.gd").ACTOR
 const Wardrobe=preload("res://runtime3d/wardrobe.gd")
 const Appearance=preload("res://runtime3d/appearance.gd")
 const Bike=preload("res://scripts/commute_bicycle.gd")
@@ -52,6 +53,7 @@ func setup(renderer,cycle:bool,width:float,day:float,view) -> void:
 	actor.style(style)
 	hands=preload("res://scripts/commute_hands.gd").new().fit(actor,left_hand.transposed(),right_hand.transposed(),bike)
 	if not hands:actor.hold(1.)
+	actor.scale=Vector3.ONE*ACTOR_SCALE
 	actor.rotation.y=PI
 	actor.position.z=.22 if bike else .30
 	if bike:
@@ -66,7 +68,8 @@ func setup(renderer,cycle:bool,width:float,day:float,view) -> void:
 	else:
 		position.x=-width*.18
 		eye=Vector3(0,1.261,.175)
-		controls.position=Vector3(0,.921,-.34)
+		# Keep both palms within reach at full lock on the seated rig.
+		controls.position=Vector3(0,.921,-.325)
 		cabin_view=preload("res://scripts/car_cabin.gd").new()
 		add_child(cabin_view)
 		cabin_view.setup(view,day)
@@ -77,6 +80,7 @@ func seat_passenger(renderer,character:Dictionary) -> void:
 	passenger=Wardrobe.new()
 	add_child(passenger)
 	passenger.position=Vector3(-position.x*2.,0,.30)
+	passenger.scale=Vector3.ONE*ACTOR_SCALE
 	passenger.rotation.y=PI
 	var look:=visible_outfit(character,from_right)
 	var parts:=Wardrobe.outfit(look)
@@ -95,7 +99,7 @@ func empty_seat() -> void:
 func pose_passenger() -> void:
 	var p:=passenger
 	p.pose(0,0.)
-	p.rig.set_bone_pose_position(p.bind.Pelvis[0],Vector3(0,.565,0))
+	p.rig.set_bone_pose_position(p.bind.Pelvis[0],Vector3(0,.565/ACTOR_SCALE,0))
 	p.orient("Spine",Basis(Vector3.RIGHT,.057+.012*sin(breath)))
 	if from_right:p.rig.set_bone_pose_scale(p.bind.Head[0],Vector3.ONE*.001)
 	else:
@@ -104,9 +108,9 @@ func pose_passenger() -> void:
 		p.orient("Head",Basis(Vector3.UP,.68*glance-.18+.15*sin(breath*.72))*Basis(Vector3.RIGHT,.05*sin(breath)))
 	for side:String in ["_L","_R"]:
 		var s:=1. if side=="_L" else -1.
-		leg(side,Vector3(.13*s,.155,.49),p)
+		leg(side,Vector3(.13*s,.155,.49)/ACTOR_SCALE,p)
 		var dir:=Vector3(-.36*s,-.09,.95)
-		p.grip(side,Vector3(.119*s,.637,.292),dir)
+		p.grip(side,Vector3(.119*s,.637,.292)/ACTOR_SCALE,dir)
 		# Roll the forearm with the palm so the wrist does not pinch on
 		# the transition from the original tray pose to the passenger's lap.
 		var hand:="Hand"+side
@@ -156,8 +160,8 @@ func grip(side:String,s:float,mount:Transform3D) -> void:
 	var shoulder:Vector3=actor.rig.get_bone_global_pose(actor.bind[upper][0]).origin
 	var point:=contact_point(s)
 	var center:=mount*point
-	var outward:=mount.basis*(Vector3.UP if bike else point.normalized())
-	var forward:=mount.basis*Vector3.FORWARD
+	var outward:Vector3=(mount.basis*(Vector3.UP if bike else point)).normalized()
+	var forward:Vector3=-mount.basis.z.normalized()
 	var tangent:=outward.cross(forward)
 	var pole:=Vector3(s*(.42 if bike else .16),-1.,-.28)
 	var tilt:=0.
@@ -200,15 +204,15 @@ func pose(dt:float,speed:float,steer:float) -> void:
 	actor.pose(0,0.)
 	if from_right:actor.orient("Head",Basis(Vector3.UP,-.33*angle+.06*sin(breath))*Basis(Vector3.RIGHT,.026*sin(breath)))
 	else:actor.rig.set_bone_pose_scale(actor.bind.Head[0],Vector3.ONE*.001)
-	actor.rig.set_bone_pose_position(actor.bind.Pelvis[0],Vector3(0,.994 if bike else .565,0))
+	actor.rig.set_bone_pose_position(actor.bind.Pelvis[0],Vector3(0,.994 if bike else .565,0)/ACTOR_SCALE)
 	actor.orient("Spine",Basis(Vector3.RIGHT,.418 if bike else .12))
 	var mount:=actor.transform.affine_inverse()*controls.transform
-	if bike:mount.origin+=cycle_model.position
+	if bike:mount.origin+=cycle_model.position/ACTOR_SCALE
 	for i in 2:
 		var sign_x:=1. if i==0 else -1.
 		var side:="_L" if i==0 else "_R"
 		grip(side,sign_x,mount)
-		var ankle:=Vector3(.137*sign_x,.152,.41)
+		var ankle:=Vector3(.137*sign_x,.152,.41)/ACTOR_SCALE
 		if bike:
 			var pedal:=cycle_model.position+pedals[i].position
 			ankle=actor.transform.affine_inverse()*(pedal+Vector3(0,.113,.1))

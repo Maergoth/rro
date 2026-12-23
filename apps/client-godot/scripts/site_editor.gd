@@ -392,7 +392,9 @@ func silhouette(node: Node3D,span: Vector3,color: Color) -> void:
 	for a in [-.5,.5]:
 		for b in [0.,1.]:
 			for c in [-.5,.5]:
-				points.append(at(node.to_global(span*Vector3(a,b,c))))
+				var local:=span*Vector3(a,b,c)
+				if b==0.:local.y=float(node.get_meta("hanging_bottom",0.))-float(node.get_meta("base_height",0.))
+				points.append(at(node.to_global(local)))
 	var hull:=Geometry2D.convex_hull(points)
 	if hull.size()>3:
 		hull.resize(hull.size()-1)
