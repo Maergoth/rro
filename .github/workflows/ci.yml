@@ -18,15 +18,14 @@ permissions:
 jobs:
   prior:
     name: Check previous verification
-    if: >-
-      github.event_name == 'push' && !github.event.deleted && github.run_attempt == 1 &&
-      (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/test' || github.ref == 'refs/heads/master')
+    if: ${{ !github.event.deleted && github.event_name != 'workflow_dispatch' && github.run_attempt == 1 }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
       actions: read
     outputs:
-      verified: ${{ steps.lookup.outputs.verified }}
+      skip: ${{ steps.lookup.outputs.skip }}
+      matrix: ${{ steps.lookup.outputs.matrix }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -42,12 +41,13 @@ jobs:
     needs: prior
     if: >-
       !cancelled() && !github.event.deleted &&
-      (needs.prior.result != 'success' || needs.prior.outputs.verified != 'true')
-    name: Verify (${{ matrix.os }})
+      (needs.prior.result != 'success' || needs.prior.outputs.skip != 'true')
+    name: Verify${{ matrix.suffix }} (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        # Missing outputs, workflow dispatch and retries run the full suite.
+        include: ${{ fromJSON(needs.prior.result == 'success' && needs.prior.outputs.matrix || '[{"os":"ubuntu-latest","full":true,"godot":true},{"os":"windows-latest","full":true,"godot":true}]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -58,13 +58,29 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npm run verify
+      - if: matrix.full
+        run: npm run verify
+      - if: matrix.art
+        run: npm run validate:art && npm run generate:art
+      - if: ${{ !matrix.full && matrix.godot }}
+        run: npm run validate:godot && npm run stage:models
+      - if: matrix.backlog
+        run: npm run generate:backlog
+      - if: ${{ !matrix.full && !matrix.art }}
+        run: npm run build:server
+      - name: Run affected test files
+        if: ${{ !matrix.full }}
+        env:
+          RRO_CHECK_JOB: ${{ toJSON(matrix) }}
+        run: node .github/ci/run-scoped.mjs
       - name: Generated files are current
         shell: bash
         run: git diff --exit-code
       - uses: chickensoft-games/setup-godot@v2.4.1
+        if: matrix.godot
         with:
           version: 4.4.1
           use-dotnet: false
           include-templates: false
-      - run: godot --headless --path apps/client-godot --editor --quit
+      - if: matrix.godot
+        run: godot --headless --path apps/client-godot --editor --quit

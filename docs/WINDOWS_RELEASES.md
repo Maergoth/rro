@@ -29,11 +29,30 @@ In GitHub Actions select **Publish Windows playtest → Run workflow** and expli
 
 ### Publishing a gameplay update
 
-1. Verify the current branch and working tree. Push work to `develop`, fast-forward `test`, then promote the validated commit to `master`. Wait for successful [CI](../.github/workflows/ci.yml) on both `develop` and `test` before pushing to `master`. The CI summary links to the Windows and Linux run for that exact commit when a promotion reuses it. A new merge commit needs its own checks. Publication on `master` runs independently.
+1. Verify the current branch and working tree. Push work to `develop`, fast-forward `test`, then promote the validated commit to `master`. Wait for successful [CI](../.github/workflows/ci.yml) on both `develop` and `test` before pushing to `master`. The CI summary explains the selected checks or links to the run that passed them. A new merge commit needs its own checks. Publication on `master` runs independently.
 2. [Publish Windows playtest](../.github/workflows/playtest-windows.yml) runs for game, data, packaging and workflow paths on `master`, or by manual dispatch on `master`. Documentation-only changes and a change solely to `config/public-world.json` do not trigger it. It stages the assets, imports the regular Godot 4.4.1 and pinned NVIDIA projects, and runs the [packager](../tools/three/share-windows.py). Missing verified NVIDIA runtime files fail the build.
 3. Both apps run a self-test. The [package check](../tools/three/check-share-windows.py) extracts the ZIPs, boots a disposable world, checks both clients headlessly, and exercises administration, private notes, announcements and scheduled shutdown. This runs independently of rendered checks or any live Funnel.
 4. Confirm publication of the unique prerelease `playtest-<run ID>-<attempt>`. Match the tag and target commit against the validated revision. Check that both EXEs, the CMD counterparts, `RRO-Launcher.ps1`, both Windows ZIPs and their two `.index.gz` files are uploaded with SHA-256 digests. Use tag-specific download links. The GitHub latest stable release can point to a different distribution.
 5. Report the client changes and server changes separately. Coordinate updates to both ends before testing shared features. Reopening the game alone leaves the host running its previous build.
+
+### How GitHub selects checks
+
+The [planner](../.github/ci/prior-verification.mjs) compares the pushed commit with the previous branch tip, or the pull request's merge result with its base. It narrows checks only when that base passed CI on a long-lived branch and GitHub returns a complete comparison. A promotion can reuse a full pass on the exact commit. Reusing a smaller run also requires the same base and a passing result for every selected job.
+
+| Changed files | Checks |
+| --- | --- |
+| Ordinary Markdown guides and release notes | Change detection only |
+| Documents used by tests or art generation | Corresponding contract or art checks |
+| Client scripts and scenes | Linux client tests, GDScript validation, model staging and a headless Godot import |
+| Art and model inputs | Client checks, art validation and regeneration, model and supplier tests |
+| Windows launchers and updater | Windows launcher, installation, update and rollback tests |
+| Covered housing, inventory, travel, leisure and skill modules | Related Linux gameplay and integration tests, plus tests importing those modules directly |
+| Individual test files | The edited tests on the relevant platform |
+| Shared services, schema, dependencies, CI, unknown paths or incomplete comparisons | Full Linux and Windows verification |
+
+Mixed changes combine the checks. Deletions, renames, forced updates and comparisons of 300 or more files default to full verification. Start **Actions → CI → Run workflow** to request both platforms explicitly. Local `npm run verify` still runs the entire suite. The installation rehearsal and publication checks run separately.
+
+When a feature gains a dependency, update the [component mappings](../.github/ci/scope.mjs) and [routing tests](../tests/ci-scope.test.mjs) together. Run `node --test tests/ci-*.test.mjs` to check the mappings and promotion rules.
 
 ### Update and recovery
 

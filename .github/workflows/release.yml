@@ -44,7 +44,9 @@ jobs:
         run: |
           mkdir -p apps/client-godot/build/windows
           godot --headless --path apps/client-godot --export-release "Windows Desktop" "build/windows/Rush & Revenue Online.exe"
-      - run: npm run release
+      # The standalone release script starts with the verification above.
+      - run: npm run smoke:server
+      - run: node tools/make-v1-release.mjs
       - uses: softprops/action-gh-release@v2
         with:
           files: |
