@@ -16,6 +16,7 @@ const JOBS:={
 	"server-beverage-discovery":"service-station","host-busser-arrival-dialogue":"host-stand"
 }
 const COUNTERS:=["host-stand","service-station","range","prep","pass","dish-machine"]
+const BADGES:={"common":Color("e3eef0"),"uncommon":Color("a0efb7"),"rare":Color("9edaff"),"epic":Color("ddb0ff"),"legendary":Color("ffdc80")}
 var crew:={}
 var stations:={}
 var machine_id:=""
@@ -139,12 +140,20 @@ func _route(view,layout: Dictionary,g: Dictionary,next: Vector3,stamp:int) -> vo
 
 func _work(npc:Dictionary,g:Dictionary) -> String:
 	if not g.active:return "check" if npc.has("applianceId") else "idle"
+	if npc.activityId=="staff.break":return "phone"
 	if npc.activityId=="hygiene.wash":return "wash"
 	if npc.get("tableObjectId")==g.station and g.role in ["host-busser","server","manager"]:
 		return "prep" if npc.activityId=="host-busser-reset-sequence" else "chat"
 	if npc.activityId=="host-busser-arrival-dialogue":return "chat"
 	if npc.activityId=="chef-plate-inspection":return "check"
 	return "prep"
+
+func badge_text(npc:Dictionary,role:String) -> String:
+	var title:="%s  ·  %s %d"%[npc.name,role.capitalize(),npc.level]
+	if npc.get("symbol"):title+="  ·  "+str(npc.symbol).capitalize()+(" +" if npc.get("bonusActive") else "")
+	if npc.get("rarity")=="legendary":title+="  ·  Legendary"
+	if npc.get("activityId")=="staff.break":title+="  ·  On break"
+	return title
 
 func _gesture(view,g:Dictionary,slot:Dictionary,stop:Dictionary,now:int,positions:Dictionary) -> void:
 	var partner:String=stop.get("partnerId","")
@@ -227,7 +236,8 @@ func sync(view,data: Dictionary) -> void:
 		g.station=station
 		g.active=slot.npc.get("activityId")!=null or slot.npc.get("visitOrder",false)
 		g.display_name=slot.npc.name
-		g.tag.text="%s  ·  %s %d"%[slot.npc.name,role.capitalize(),slot.npc.level]
+		g.tag.text=badge_text(slot.npc,role)
+		g.tag.modulate=BADGES.get(slot.npc.get("rarity",""),Color("c2f8f0"))
 		var aim: Vector3=(view.placed[station].position if station else view.focus)-g.goal
 		if slot.npc.has("workSpot"):
 			aim=Vector3(slot.npc.workSpot.x,0,slot.npc.workSpot.y)*.5-g.goal

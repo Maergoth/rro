@@ -27,6 +27,7 @@ var active := 0
 var voice := 0
 var current := ""
 var car_radio_active:=false
+var personal_music:=false
 var background:=""
 var station:=-1
 var station_epoch_ms:=0
@@ -142,7 +143,7 @@ func _process(delta: float) -> void:
 	if current.is_empty():return
 	mix=minf(mix+delta*1.16,1.)
 	var busy:=is_instance_valid(get_parent().activity_window)
-	gain=move_toward(gain,0. if car_radio_active else .245 if busy else .47,delta*1.1)
+	gain=move_toward(gain,0. if car_radio_active or personal_music else .245 if busy else .47,delta*1.1)
 	decks[active].volume_db=level("music",gain*mix*duck)
 	var old:=decks[1-active]
 	if old.playing:

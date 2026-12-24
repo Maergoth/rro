@@ -28,18 +28,20 @@ func _ready() -> void:
 	UI.text(card,Rect2(360,23,810,30),"Arrow keys also move    ·    Tab opens the header    ·    Esc goes back",18,CREAM,570,HORIZONTAL_ALIGNMENT_RIGHT)
 	UI.text(card,Rect2(360,53,810,26),"Y accepts rides    ·    F8 mutes sound    ·    Ctrl + S saves building edits",17,DIM,540,HORIZONTAL_ALIGNMENT_RIGHT)
 	var order:Array=Bindings.ACTIONS.keys()
+	var rows:=ceili(order.size()*.5)
+	var stride:=mini(47,floori(520./rows))
 	for col in 2:
 		var x:=45+col*585
 		UI.text(card,Rect2(x,88,315,38),["Movement & actions","Menus & shortcuts"][col],23,GOLD,720)
 		UI.text(card,Rect2(x+314,88,93,38),"Default",16,DIM,600,HORIZONTAL_ALIGNMENT_CENTER)
 		UI.text(card,Rect2(x+418,88,122,38),"Key",16,DIM,600,HORIZONTAL_ALIGNMENT_CENTER)
-		for row in 10:
-			var action:int=order[10*col+row]
-			var y:=132+row*52
+		for row in mini(rows,order.size()-rows*col):
+			var action:int=order[rows*col+row]
+			var y:=132+row*stride
 			UI.block(card,Rect2(x,y-3,540,1),Color("32575c"))
-			UI.text(card,Rect2(x,y,314,44),Bindings.ACTIONS[action][1],19,CREAM,620)
-			UI.text(card,Rect2(x+314,y,93,44),Bindings.label(action),18,DIM,620,HORIZONTAL_ALIGNMENT_CENTER)
-			var button:=UI.button(card,Rect2(x+418,y+1,122,42),"",capture.bind(action),19)
+			UI.text(card,Rect2(x,y,314,stride-3),Bindings.ACTIONS[action][1],19,CREAM,620)
+			UI.text(card,Rect2(x+314,y,93,stride-3),Bindings.label(action),18,DIM,620,HORIZONTAL_ALIGNMENT_CENTER)
+			var button:=UI.button(card,Rect2(x+418,y+1,122,stride-5),"",capture.bind(action),19)
 			buttons[action]=button
 	UI.block(card,Rect2(45,652,1130,1),EDGE)
 	hint=UI.text(card,Rect2(45,661,1130,53),DEFAULT_HINT,19,CREAM,570)
@@ -74,6 +76,7 @@ func capture(action:int) -> void:
 	selected=action
 	hint.text="Press a letter or F1–F7 for %s. Esc cancels."%Bindings.ACTIONS[action][1]
 	if selected==KEY_SHIFT:hint.text="Press Shift, a letter or F1–F7 to sprint. Esc cancels."
+	if selected==KEY_SPACE:hint.text="Press Space, a letter or F1–F7 for the handbrake. Esc cancels."
 	refresh()
 
 func ask_reset() -> void:
@@ -83,7 +86,7 @@ func ask_reset() -> void:
 	refresh()
 
 func propose(key:int) -> void:
-	if not Bindings.allowed(key) or (key==KEY_SHIFT and selected!=KEY_SHIFT):
+	if not Bindings.allowed(key) or (key in [KEY_SHIFT,KEY_SPACE] and selected!=key):
 		hint.text="That key is reserved. Choose a letter other than Y or F1–F7. Esc cancels."
 		return
 	var mapping:Dictionary=Bindings.keys.duplicate() if Bindings.keys else Bindings.defaults()
@@ -94,8 +97,8 @@ func propose(key:int) -> void:
 	var other=mapping.find_key(key)
 	mapping[selected]=key
 	if other!=null:
-		if old==KEY_SHIFT:
-			hint.text="That key is taken. Pick an unused key for sprint. Esc cancels."
+		if old in [KEY_SHIFT,KEY_SPACE]:
+			hint.text="That key is taken. Pick an unused key. Esc cancels."
 			return
 		mapping[other]=old
 		hint.text="%s uses %s. Swap with %s (%s)?"%[Bindings.ACTIONS[other][1],Bindings.label(key),Bindings.ACTIONS[selected][1],Bindings.label(old)]

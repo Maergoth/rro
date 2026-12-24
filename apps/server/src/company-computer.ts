@@ -5,6 +5,7 @@ import {promisify} from "node:util";
 import type {ContentRegistry} from "./content.js";
 import {transaction} from "./database.js";
 import {equipmentShop} from "./equipment.js";
+import {changeEmployee,hiringBoard} from "./employee-roster.js";
 import {ranked} from "./equipment-ranks.js";
 import {markWorkPoints,near,workStop} from "./floor-work.js";
 import {monthlyUpkeep} from "./house-upkeep.js";
@@ -17,6 +18,7 @@ import {npcStaffSettings} from "./npc-staff.js";
 import {schedule} from "./operations.js";
 import {wageSettings} from "./payroll.js";
 import {debt} from "./plots.js";
+import {restaurantLogo,saveRestaurantLogo} from "./restaurant-logos.js";
 import {serviceTablets} from "./pos.js";
 import {sectionBoard,saveSections} from "./server-sections.js";
 import {ApiError,type AuthenticatedAccount,type Database} from "./types.js";
@@ -190,6 +192,8 @@ export async function companyComputer(db:Database,reg:ContentRegistry,live:LiveS
     db.prepare("DELETE FROM company_access WHERE restaurant_id=?").run(id);
   }else if(action==="lock"){
     db.prepare("DELETE FROM company_logins WHERE restaurant_id=? AND session_id=?").run(id,session);
+  }else if(action==="setLogo"){
+    saveRestaurantLogo(db,id,worker,input);
   }else if(action==="playlist"){
     const person=duty(db,id,worker);
     if(!before.unlocked || !(before.owner || person?.role_id==="manager"))
@@ -212,6 +216,12 @@ export async function companyComputer(db:Database,reg:ContentRegistry,live:LiveS
     if(person)requireFit(db,String(shift),worker);
     transaction(db,()=>saveSections(db,sectionBoard(db,live.snapshot(String(shift)),reg.furnitureById,true),input));
     live.sectionsChanged(String(shift));
+  }else if(action==="hireEmployee" || action==="dismissEmployee"){
+    const person=duty(db,id,worker);
+    if(before.npc || !before.unlocked || !(before.owner || person?.role_id==="manager" && before.permissions.includes("purchasing")))
+      throw new ApiError(403,"Only the owner or a manager with Purchasing access can change employee contracts.");
+    if(person&&!before.owner)requireFit(db,String(person.service_shift_id),worker);
+    changeEmployee(db,reg,id,input,Date.now());
   }else if(action==="setAdvertising"){
     const person=duty(db,id,worker);
     if(before.npc || !before.unlocked || !(before.owner || person?.role_id==="manager" && before.permissions.includes("purchasing")))
@@ -234,11 +244,14 @@ export async function companyComputer(db:Database,reg:ContentRegistry,live:LiveS
   const supplierAvailable=!npc && !!(person || owner && !db.prepare(
     "SELECT 1 FROM service_shifts WHERE restaurant_id=? AND state<>'crew-call'").get(id));
   const status={restaurantId:id,name:house.name,owner,npc,unlocked,configured:!!house.salt,
+    logo:unlocked?restaurantLogo(db,id):undefined,
     playlist:house.playlist,canSetPlaylist:unlocked && (owner || person?.role_id==="manager"),
     grants:owner?grants:[],permissions,expiresAt:house.expires_at??null,supplierAvailable};
   if(action==="lock"&&!owner)return {...status,unlocked:false};
   if(!unlocked)return status;
-  const ads=!npc && (owner || person?.role_id==="manager")?
-    {advertising:advertisingPlan(db,id,owner || permissions.includes("purchasing"),Date.now())}:{};
-  return {...status,...ads,...dashboard(db,reg,live,id,String(house.region_id),worker,permissions.includes("equipment"),owner)};
+  const data=dashboard(db,reg,live,id,String(house.region_id),worker,permissions.includes("equipment"),owner);
+  const edit=owner || permissions.includes("purchasing");
+  const management=!npc && (owner || person?.role_id==="manager")?
+    {advertising:advertisingPlan(db,id,edit,Date.now()),hiring:hiringBoard(db,id,data.wages.barWells,edit,Date.now())}:{};
+  return {...status,...management,...data};
 }

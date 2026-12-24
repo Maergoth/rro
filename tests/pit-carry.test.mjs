@@ -5,6 +5,7 @@ import {signup} from "../dist/server/auth.js";
 import {addCovers,busTable} from "../dist/server/cleanup.js";
 import {plateSettings,queuePiece} from "../dist/server/dishware.js";
 import {spend} from "../dist/server/vitals.js";
+import {healthCare} from "../dist/server/health-care.js";
 import {loadContent} from "../dist/server/content.js";
 import {createDatabase} from "../dist/server/database.js";
 import {near,workStop} from "../dist/server/floor-work.js";
@@ -346,27 +347,27 @@ test("the dirty rack queues overflow, a full clean rack waits for storage and no
   assert.ok(job("dishes"));
 });
 
-for(const spot of ["walkIn","dumpster"])test(`depletion prevents work until five minutes standing at ${spot}`,t=>{
+for(const spot of ["walkIn","dumpster"])test(`depletion prevents work until deliberate mental care at ${spot}`,t=>{
   const {db,shiftId,account,snapshot,layout,job,claim,move,pit}=floor(t);
   const id=account.characterId;
   const wash=job("dishes");
   move(pit);
-  spend(db,shiftId,id,Date.now(),spot==="walkIn"?100:0,spot==="dumpster"?100:0);
+  const initial=snapshot().vitals.physical;
+  spend(db,shiftId,id,Date.now(),0,100);
   t.mock.timers.tick(301000);
   assert.equal(snapshot().vitals.exhausted,true);
-  assert.throws(()=>claim(wash),/five-minute break/);
+  assert.throws(()=>claim(wash),/mental break/);
   const room=layout[spot];
   const stand=db.prepare("UPDATE shift_presences SET position_x=?,position_y=? WHERE service_shift_id=? AND character_id=?");
   stand.run(room.x+1.5,room.y+1.5,shiftId,id);
   assert.equal(snapshot().vitals.recoverySpot,spot);
   t.mock.timers.tick(120000);
   stand.run(room.x+1.4,room.y+1.5,shiftId,id);
-  assert.equal(snapshot().vitals.recoveryUntil,Date.now()+300000);
-  t.mock.timers.tick(299999);
+  t.mock.timers.tick(300000);
   assert.equal(snapshot().vitals.exhausted,true);
-  t.mock.timers.tick(1);
+  healthCare(db,reg,id,"",{shiftId,action:"mental"});
   const v=snapshot().vitals;
-  assert.deepEqual([v.exhausted,v.physical,v.mental],[false,100,100]);
+  assert.deepEqual([v.exhausted,v.physical,v.mental],[false,initial,5]);
   move(pit);
   assert.ok(claim(wash).challenge);
 });

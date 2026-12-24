@@ -7,7 +7,7 @@ import {amenities} from "./facilities.js";
 import {padBounds,type Bounds} from "./recovery-spots.js";
 import {physicalPlan,serviceShell} from "./floor-shell.js";
 import {ApiError,type Database} from "./types.js";
-import {condition,interruptRecovery,settleVitals,STANDING_RECOVERY,WALKING_RECOVERY,FAST_DRAIN} from "./vitals.js";
+import {condition,settleVitals,FAST_DRAIN} from "./vitals.js";
 
 // A frame is 1/60 s in both movement.gd and here. The client sends durations
 // and input vectors only. World coordinates and solids always come from the host.
@@ -249,12 +249,9 @@ export class Movement {
     const worker=p.kind==="employee";
     const puddles=people && worker?activeSpills(this.db).all(p.service_shift_id):[];
     let momentum=at-prev.at>1600?0:prev.momentum,hit:Impact|undefined;
-    // The packet ends at "at". Only the gap preceding the accepted frames
-    // was spent standing. A delayed packet cannot recover the same time twice.
-    const start=at-Math.min(count,Math.floor(credit))*1000/INPUT_HZ;
-    const v=worker?condition(this.db,p.service_shift_id,p.character_id,at,start):null;
+    const v=worker?condition(this.db,p.service_shift_id,p.character_id,at):null;
     const base=map.speed*(v?.speed??1);
-    let cost=0,energy=v?.physical??100,frame=0,moved=false;
+    let cost=0,energy=v?.physical??100,frame=0;
     const path=prev.path && at-prev.at<1800?prev.path.filter(([n])=>n>seq-2*INPUT_HZ):[];
     let stepX=0,stepY=0;
     const waypoint=(n:number)=>path.push([n,Math.round(x*10000)/10000,Math.round(y*10000)/10000]);
@@ -262,13 +259,12 @@ export class Movement {
       const take=Math.min(n,Math.floor(credit));
       credit-=take;
       for(let i=0;i<take;i++){
-        const end=start+(++frame)*1000/INPUT_HZ;
+        frame++;
         if(hit || (prev.hit?.until??0)>at)continue;
         const quick=v && !v.exhausted && fast && energy>0;
         map.speed=base*(quick?1.55:1);
         const next=walk(map,x,y,dx,dy,1);
         const travel=Math.hypot(next.x-x,next.y-y);
-        if(travel>0)moved=true;
         if(quick && (dx || dy)){
           const scale=map.speed/INPUT_HZ/Math.max(1,Math.hypot(dx,dy));
           const body=contact(map,x,y,x+dx*scale,y+dy*scale);
@@ -288,9 +284,6 @@ export class Movement {
           const drain=Math.min(energy,travel*FAST_DRAIN/map.speed);
           cost+=drain;
           energy=energy-drain<1e-8?0:energy-drain;
-        }else if(v && !v.exhausted && energy>0 && energy<v.physicalMax){
-          const seconds=Math.min(1/INPUT_HZ,Math.max(0,end-v.bodyAt)/1000);
-          energy=Math.min(v.physicalMax,energy+seconds*(travel>0?WALKING_RECOVERY:STANDING_RECOVERY));
         }
         // Store a bend only when the accepted movement changes direction
         // materially. This also captures sliding along a blocked axis.
@@ -303,10 +296,7 @@ export class Movement {
       }
     }
     let exhausted=false;
-    if(v?.exhausted && moved && v.recoveryUntil){
-      // A loop can end at the same coordinate and evade the SQL position trigger.
-      interruptRecovery(this.db,p.service_shift_id,p.character_id);
-    }else if(v){
+    if(v){
       const injury=hit?(hit.fall?12:4):0;
       exhausted=settleVitals(this.db,p.service_shift_id,p.character_id,at,v,energy-injury,cost+injury,hit?3:0);
     }

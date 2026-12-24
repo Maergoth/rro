@@ -222,7 +222,18 @@ test("pool old reserves once, preserve broke weeks and never duplicate mirrored 
   }
 });
 
-test("a starter phone is optional, priced after training and rolls back with the character",t=>{
+test("omitting a paid handset grants the basic phone without touching the shared wallet",t=>{
+  const db=createDatabase(":memory:",reg);
+  t.after(()=>db.close());
+  const {account,sessionToken}=signup(db,reg,credentials);
+  const id=account.characterId;
+  checkout(db,reg,account,sessionToken,{revision:draftRevision(db,id),training:starter,
+    creator,enterWorld:true,changes:[]},()=>{});
+  assert.equal(deviceProfile(db,id).phoneModel,"basic");
+  assert.equal(wallet(db,id).cashCents,reg.startingCashCents);
+});
+
+test("a starter phone upgrade is optional, priced after training and rolls back with the character",t=>{
   const db=createDatabase(":memory:",reg);
   t.after(()=>db.close());
   const {account,sessionToken}=signup(db,reg,credentials);

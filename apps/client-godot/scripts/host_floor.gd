@@ -6,10 +6,11 @@ const UI=preload("res://scripts/atlas_ui.gd")
 const DiningTables=preload("res://scripts/dining_tables.gd")
 const SectionColors=preload("res://scripts/section_colors.gd")
 const INK:=Color("102b39")
+const BAR:=Color("753f39")
 const LINE:=Color("7296a1")
 const PAPER:=Color("edf6ee")
-enum State { EMPTY, SAT, BLOCKED }
-const STATES:=["Empty","Sat","Blocked"]
+enum State { EMPTY, SAT, BLOCKED, WIPE }
+const STATES:=["Empty","Sat","Blocked","Wipe"]
 const WALLS:={"north":[Vector2.ZERO,Vector2.RIGHT],"south":[Vector2.DOWN,Vector2.ONE],
 	"west":[Vector2.ZERO,Vector2.DOWN],"east":[Vector2.RIGHT,Vector2.ONE]}
 var tables:Dictionary={}
@@ -28,6 +29,14 @@ var hovered:=""
 var highlight:Control
 var _hitboxes:Dictionary={}
 
+static func wipes(snapshot:Dictionary) -> Dictionary:
+	var jobs:={}
+	for task in snapshot.get("tasks",[]):
+		var surface:String=task.get("context",{}).get("surface","")
+		if surface.begins_with("table:") or surface.begins_with("chairs:"):
+			jobs[surface.get_slice(":",1)]=true
+	return jobs
+
 func setup(room,snapshot:Dictionary,interactive:=false) -> void:
 	name="HostFloor"
 	mouse_filter=MOUSE_FILTER_STOP if interactive else MOUSE_FILTER_PASS
@@ -41,16 +50,17 @@ func setup(room,snapshot:Dictionary,interactive:=false) -> void:
 		highlight.draw.connect(_draw_selection)
 	resized.connect(queue_redraw)
 	var stand:Dictionary=snapshot.hostStand
+	var cleaning:=wipes(snapshot)
 	for t in stand.floorTables:
 		var party=t.get("partyId")
 		# A hold for training, cleaning or incoming guests is independent
 		# of both physical occupancy and the host's seating preference.
 		var blocked:bool=t.get("blocked",false)
-		var state:=State.SAT if t.get("sat",false) else State.BLOCKED if blocked else State.EMPTY
+		var state:=State.SAT if t.get("sat",false) else State.WIPE if cleaning.has(t.tableObjectId.trim_suffix("/2")) else State.BLOCKED if blocked else State.EMPTY
 		tables[t.tableObjectId]={"label":t.label,"seats":int(t.seats),"status":state,"party":party,
 			"blocked":blocked,"serverId":t.get("serverId"),
 			"sectionIndex":int(t.get("sectionIndex",-1)),"serverName":t.get("serverName")}
-		if state==State.EMPTY:available+=1
+		if not blocked and state in [State.EMPTY,State.WIPE] and not t.get("held",false):available+=1
 		if party:
 			if not groups.has(party):groups[party]=[]
 			groups[party].append(t.tableObjectId)
@@ -91,6 +101,7 @@ func _table_at(point:Vector2) -> String:
 
 static func status_text(item:Dictionary) -> String:
 	if item.status==State.SAT and item.blocked:return "Sat · Blocked"
+	if item.status==State.WIPE and item.blocked:return "Wipe · Blocked"
 	return STATES[item.status]
 
 func _draw_selection() -> void:
@@ -177,7 +188,7 @@ func _fixture(item:Dictionary) -> void:
 			text="Host"
 		"service-station","server-station-pro":text="Drinks"
 		"bar-well":
-			fill=Color("753f39")
+			fill=BAR
 			text="Bar"
 		"pass":text="Pass"
 		"prep":text="Prep"
@@ -203,7 +214,7 @@ func _table(id:String) -> void:
 	if not item.has("grid"):return
 	var r:=_px(item.grid)
 	_hitboxes[id]=r
-	var tint:=SectionColors.section_color(item.sectionIndex)
+	var tint:=BAR if item.get("counter")!=null else SectionColors.section_color(item.sectionIndex)
 	var seat_tint:=tint.darkened(.23)
 	if item.get("counter")!=null:
 		var toward:=Vector2.DOWN.rotated(item.counter)
@@ -215,7 +226,7 @@ func _table(id:String) -> void:
 		for i in item.seats:
 			var offset:float=0. if item.seats==1 else (i-.5)*1.5
 			draw_circle(r.get_center()+Vector2(offset,-.665).rotated(item.counter)*scale_px,scale_px*.316,seat_tint,true,-1.,true)
-		_caption(top,item.label,INK,clampi(floori(scale_px*.94),10,23),weight)
+		_caption(top,item.label,PAPER,clampi(floori(scale_px*.94),10,23),weight)
 		return
 	if item.chairs:
 		var chair:=Vector2(scale_px*.73,r.size.x*.096)
@@ -253,6 +264,9 @@ static func draw_marker(canvas:CanvasItem,at:Vector2,state:int,radius:float) -> 
 	match state:
 		State.EMPTY:canvas.draw_circle(at,radius-1.,Color("b8d1d8"),false,1.7,true)
 		State.SAT:canvas.draw_circle(at,radius,PAPER,true,-1.,true)
+		State.WIPE:
+			canvas.draw_circle(at,radius,Color("ffca77"),true,-1.,true)
+			canvas.draw_line(at-Vector2(radius*.6,0),at+Vector2(radius*.6,0),INK,2.,true)
 		State.BLOCKED:
 			for side in [-1.,1.]:
 				var offset:=Vector2(side,1.)*radius*.76
@@ -269,7 +283,7 @@ func _occupancy(canvas:CanvasItem) -> void:
 		if table.chairs:inset=bounds.size.x*(.21 if table.round_top else .15)
 		var y:=bounds.position.y+(-radius*.35 if span<36. else inset)
 		draw_marker(canvas,Vector2(bounds.end.x-inset,y),table.status,radius)
-		if table.status==State.SAT and table.blocked:
+		if table.status in [State.SAT,State.WIPE] and table.blocked:
 			draw_marker(canvas,Vector2(bounds.position.x+inset,y),State.BLOCKED,radius)
 
 func _draw() -> void:

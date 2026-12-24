@@ -26,6 +26,7 @@ async function run(user,role){
     "--path","apps/client-godot","--log-file",join(tmp,role+".log"),"--script","../../tools/three/check-computer.gd"],
     {windowsHide:true,timeout:30000,env:{...process.env,APPDATA:tmp,LOCALAPPDATA:tmp,HOME:tmp,
       XDG_DATA_HOME:tmp,XDG_CACHE_HOME:tmp,XDG_CONFIG_HOME:tmp,RRO_OFFICE_TEST:role,
+      RRO_FOOD_REGION:region_id,RRO_FOOD_CHARACTER:user.account.characterId,
       RRO_OFFICE_HOUSE:id,RRO_CAREER_TOKEN:user.sessionToken,
       RRO_CAREER_URL:"http://127.0.0.1:"+server.address().port}});
   let output="";
@@ -39,6 +40,7 @@ async function run(user,role){
 try{
   const plan=getLayout(db,reg,id,false);
   db.prepare("UPDATE restaurants SET is_npc=0,owner_character_id=?,treasury_cents=5000000 WHERE id=?").run(owner.account.characterId,id);
+  db.prepare("INSERT INTO households(character_id,phone,provisions) VALUES(?,3,'{}')").run(owner.account.characterId);
   db.prepare("INSERT INTO employments (id,character_id,restaurant_id,region_id,role_id,hired_at) VALUES ('hire',?,?,?,'server',?)")
     .run(worker.account.characterId,id,region_id,Date.now());
   supplier(db,reg,owner.account,{restaurantId:id,action:"buy",sku:"cargo-bicycle-00",initialSetup:true});
@@ -46,9 +48,17 @@ try{
   await once(server,"listening");
   await run(owner,"owner");
   assert.equal(db.prepare("SELECT route FROM restaurant_dispatch WHERE restaurant_id=?").get(id).route,"lunch");
+  const hires=db.prepare("SELECT * FROM restaurant_employees WHERE restaurant_id=? AND profile IS NOT NULL").all(id);
+  assert.equal(hires.length,1);
+  assert.equal(hires[0].role_id,"cook");
+  assert.equal(hires[0].slot_index,1);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM ledger_entries WHERE restaurant_id=? AND category='npc-hiring'").get(id).n,3);
   assert.equal(db.prepare("SELECT cents FROM restaurant_wages WHERE restaurant_id=? AND role_id='server'").get(id).cents,1850);
   assert.deepEqual(JSON.parse(db.prepare("SELECT grants FROM company_access WHERE restaurant_id=?").get(id).grants),["deliveries"]);
   const shift=live.openShift(id,owner.account,2,2);
+  const {Coworkers}=await load("coworkers");
+  const cook=new Coworkers(db).floor(shift.id,id).find(p=>p.name===JSON.parse(hires[0].profile).name);
+  assert.ok(cook && cook.homeRoleId==="cook" && cook.rarity==="epic" && !cook.bonusActive);
   live.join(worker.account,shift.id,{kind:"employee",roleId:"server"});
   markWorkPoints(plan,reg);
   const target=plan.objects.filter(o=>["office-desk","manager-console"].includes(o.definitionId)).flatMap(o=>plan.interactionPoints[o.id]??[])[0];

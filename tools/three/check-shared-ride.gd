@@ -363,12 +363,14 @@ func run() -> void:
 	press(rider,KEY_M)
 	check(not rider.automatic and rider.hud.map_open and rider.driving and not rider.hud.route_allowed(),"read-only passenger map")
 	press(rider,KEY_M)
+	driver.energy.consume(driver.energy.range_meters*.25)
 	driver.speed=9.
 	driver.car.position.x+=6.
 	driver.position_2d.x+=6.
 	await until(func():return b.ride.packet.speed==9.,"remote motion")
 	b.ride.follow(.4)
 	check(rider.speed==9. and rider.position_2d.x>175.,"interpolated passenger")
+	check(not rider.energy.owned and rider.energy.percent==75 and cab.cluster.energy_label.text=="75%","Passenger sees driver's gauge")
 	point_at(rider,door.to_global(Vector3(-.08,.711,.449)),"door1")
 	click(rider)
 	check(not rider.doors_open(),"moving door locked")
@@ -379,6 +381,7 @@ func run() -> void:
 	await until(func():return controls.open[1],"passenger door shared")
 	b.ride.follow(.5)
 	check(rider.doors_open(),"stopped passenger door")
+	check(not rider.exterior_model.visible and rider.cockpit.visible and cab.doors[1].rotation.y>.9,"Single passenger interior with door open")
 	rider.hud.timer=0.
 	look(rider,-1.34,-.33)
 	await shot("passenger-door")

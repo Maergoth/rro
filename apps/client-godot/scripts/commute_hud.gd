@@ -219,7 +219,7 @@ func resume_character() -> void:
 	view.capture()
 
 func can_phone() -> bool:
-	return view.has_phone and not view.arrival and (passenger() or (not view.automatic and absf(view.speed)<=.1 and not (view.dealer and view.dealer.seated)))
+	return view.has_phone and not view.arrival and (passenger() or ((view.automatic or absf(view.speed)<=.1) and not (view.dealer and view.dealer.seated)))
 
 func open_phone() -> void:
 	if not view.has_phone:
@@ -289,20 +289,33 @@ func refresh(delta:float) -> void:
 		caption.text=directions(p,target)
 	bike_icon.visible=view.bicycle
 	car_icon.visible=not view.bicycle
-	speed_panel.visible=view.driving and view.bicycle
+	var reserve:bool=in_car and (view.energy.low() or menu_open)
+	speed_panel.visible=(view.driving and view.bicycle) or reserve
 	radar.get_parent().visible=not in_car
 	var can_ask:bool=not view.driving and view.ride and not view.ride.rider and view.ride.driver_at_reticle()
 	var aiming:bool=not menu_open and not map_open and not view.choosing and not view.frozen and not view.arrival
 	cursor.visible=aiming and (can_ask or (in_car and not view.cockpit.cabin_view.focus.is_empty()))
 	crosshair.visible=aiming and in_car and not cursor.visible
 	compass.hide()
-	speed.text="%d  %s"%[roundi(absf(view.speed)*(2.23694 if speed_unit=="mph" else 3.6)),speed_unit]
+	if reserve:
+		speed.text=("Battery" if view.energy.electric else "Gas")+"   %d%%\n"%view.energy.percent+meters(view.energy.range_meters-view.energy.meters)
+		speed.modulate=Color("ffab68") if view.energy.low() else Color.WHITE
+	else:
+		speed.modulate=Color.WHITE
+		speed.text="%d  %s"%[roundi(absf(view.speed)*(2.23694 if speed_unit=="mph" else 3.6)),speed_unit]
 	if timer>0:action.text=toast
 	elif view.seated:action.text=Bindings.hint("E    Stand up")
+	elif view.fuel_station:
+		action.text=Bindings.hint("E    Relay   ·   Buy snacks") if not view.driving else Bindings.hint("E    Charge battery") if view.energy.electric else Bindings.hint("E    Fill up")
+	elif view.clinic_reception:action.text=Bindings.hint("E    Clinic   ·   Check in at reception")
 	elif can_ask:action.text=Bindings.hint("E    Ask for a ride")
 	elif cursor.visible:action.text="Click   ·   "+view.cockpit.cabin_view.hint
 	elif view.doors_open():action.text="Walk left to step out" if view.cockpit.cabin_view.open[0] else "Close the passenger door"
+	elif in_car and view.energy.empty():action.text=view.energy.recovery_hint()
 	elif view.automatic:action.text=Bindings.hint("Automatic    ·    F    Take control")
+	elif in_car and view.handling.handbrake:action.text="Handbrake   ·   Release to regain grip" if absf(view.handling.slip)>.14 else "Handbrake"
+	elif view.driving and view.garage.get("kind")=="lot":
+		action.text="Bay taken   ·   Try another space" if view.garage.get("taken") else Bindings.hint("G    Park in bay ")+str(view.garage.bay+1)
 	elif view.driving and view.garage:action.text=Bindings.hint("G    Park in garage")
 	elif view.driving:action.text=""
 	elif view.shopping_homes and view.realty.target:action.text=Bindings.hint("E    Inspect    ·    ")+str(view.realty.target.title)
@@ -322,18 +335,24 @@ func refresh(delta:float) -> void:
 		compass.queue_redraw()
 		action.text=("Bicycle" if view.bicycle else "Car")+"   ·   "+meters(p.distance_to(view.boarding_point()))
 	else:action.text=""
+	if not view.driving and view.parking.has("towAt"):
+		var seconds:int=view.tow_seconds()
+		var warning:="Blocking traffic   ·   Tow in %d:%02d"%[floori(seconds/60.),seconds%60] if seconds>0 else "Checking tow location…"
+		action.text+=("\n" if action.text else "")+warning
 	action.visible=not action.text.is_empty()
 	# Keep the immediate action by the reticle. Longer directions get a
 	# second line and the shortcut list lives under the shared header.
 	hint.visible=menu_open or at_dealer() or (view.dealer and view.dealer.seated)
 	hint.text=Bindings.hint("WASD   Ride     ·     Shift   Sprint     ·     E   Dismount") if view.driving else Bindings.hint("WASD   Walk     ·     Shift   Run     ·     E   Interact")
-	if view.automatic:hint.text=Bindings.hint("Mouse   Look around       ·       F   Take control")
-	elif view.destination:hint.text+=Bindings.hint("      ·      F   Auto")
+	if view.automatic:
+		hint.text=Bindings.hint("Mouse   Look around       ·       F   Take control")
+		if can_phone():hint.text+=Bindings.hint("     ·     P   ")+phone_command.text
+	elif view.destination and view.can_auto():hint.text+=Bindings.hint("      ·      F   Auto" if view.car else "      ·      F   Walk")
 	var shortcut:=Bindings.hint("     ·     V   Destinations") if view.has_navigation() else Bindings.hint("     ·     V   Shop homes")
 	if view.driving and not view.automatic and absf(view.speed)<.25:hint.text+=shortcut
 	if in_car and not view.automatic:
-		hint.text=Bindings.hint("WASD   Drive     ·     Shift   Accelerate     ·     E   Door")
-		if view.destination:hint.text+=Bindings.hint("     ·     F   Auto")
+		hint.text=Bindings.hint("WASD   Drive   ·   Shift   Boost   ·   Space   Handbrake   ·   E   Door")
+		if view.destination and view.can_auto():hint.text+=Bindings.hint("     ·     F   Auto")
 		if absf(view.speed)<.25:hint.text+=shortcut
 	if view.dealer:view.dealer.update_hud(self)
 	if view.ride and view.ride.peer:
@@ -438,7 +457,7 @@ func show_map() -> void:
 func refresh_stops() -> void:
 	if not map_open:return
 	chart.queue_redraw()
-	var signature:String=",".join(view.places.filter(func(p):return p.get("accessible",false)).map(func(p):return p.id))+"|"+view.destination.get("id","")
+	var signature:String=",".join(view.places.filter(func(p):return p.get("accessible",false)).map(func(p):return p.id+str(p.get("takenBays",0))))+"|"+view.destination.get("id","")
 	if stop_signature==signature:return
 	stop_signature=signature
 	active_pin={}
@@ -452,8 +471,10 @@ func refresh_stops() -> void:
 		if route_allowed():add_stop(stop_list,{},"Clear route","Explore freely")
 		stops.push_front(view.destination)
 	for place in stops:
-		var kind:String={"pin":"Street","home":"Home","dealer":"Dealership","fishing":"Fishing"}.get(place.kind,"Restaurant")
-		add_stop(stop_list,place,place.name,place.get("address",kind)+"   ·   "+meters(at.distance_to(view.door(place))))
+		var kind:String={"pin":"Street","home":"Home","dealer":"Dealership","fishing":"Fishing","fuel":"Relay","clinic":"Clinic"}.get(place.kind,"Restaurant")
+		var spaces:=""
+		if Route.Parking.count(place):spaces="   ·   P" if Route.Parking.first(place) else "   ·   Lot full"
+		add_stop(stop_list,place,place.name,place.get("address",kind)+"   ·   "+meters(at.distance_to(view.door(place)))+spaces)
 	if not stops:UI.text(stop_list,Rect2(0,0,421,52),"No accessible stops nearby",19,PAPER,640)
 
 func control(x:int,width:int,label:String,callback:Callable) -> Button:
@@ -467,7 +488,7 @@ func add_stop(list:VBoxContainer,place:Dictionary,title:String,detail:String) ->
 	btn.custom_minimum_size=Vector2(420,78)
 	var active:bool=view.destination==place
 	UI.skin(btn,Color("13635e") if active else BLUE,MINT if active else ROAD,Color("246580"),16)
-	var symbol:String={"home":"home","dealer":"car","pin":"earth","fishing":"earth"}.get(place.get("kind",""),"server" if place else "left")
+	var symbol:String={"home":"home","dealer":"car","pin":"earth","fishing":"earth","clinic":"clinic","fuel":"fuel"}.get(place.get("kind",""),"server" if place else "left")
 	UI.mark(btn,symbol,18,23,31,LIME if active else PAPER)
 	var name_label:=UI.text(btn,Rect2(67,6,334,36),title,20,PAPER,740)
 	name_label.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -595,8 +616,13 @@ func route(from:Vector2,to:Dictionary) -> PackedVector2Array:
 		cached_driving=view.driving
 		cached_stop=to
 		cached_start=from
-		var target:=Route.target(to)
+		var bay:=Route.Parking.destination(to,view.bicycle,view.occupied_pumps) if view.driving else {}
+		var target:=Route.target(to,view.driving,bay)
+		if view.driving and to.get("kind")=="fuel" and not bay:target=Vector2(to.x,to.z-10.)
 		var finish:Vector2=view.door(to)
+		if bay:finish=view.point(bay)
+		elif view.driving and Route.Parking.count(to):
+			finish=view.point(view.street_slot(target-Vector2(0.,2.8*to.facing),view.yaw))
 		if view.driving and to.kind=="home" and to.get("mine",false):
 			finish=view.point(view.garage_slot(to))
 			target.x=finish.x
@@ -604,6 +630,9 @@ func route(from:Vector2,to:Dictionary) -> PackedVector2Array:
 		cached_route=PackedVector2Array([from])
 		for point in path:
 			if point.distance_squared_to(cached_route[-1])>.001:cached_route.append(point)
+		if to.get("kind")=="fuel" and not view.driving:
+			cached_route.append(Vector2(target.x,to.z+7.1))
+			cached_route.append(Vector2(to.x,to.z+7.1))
 		cached_route.append(finish)
 	return cached_route.duplicate()
 
@@ -647,8 +676,21 @@ func paint_streets(canvas:CanvasItem,center:Vector2,ref:Vector2,scale_px:float,h
 					if place.kind=="scenery" and not edge&(1 if place.facing<0 else 4):continue
 					var p:Vector2=view.point(place)
 					var dims:=Vector2(12.,7.) if place.kind!="dealer" else Vector2(25.,12.)
-					p.x+=2.7 if fposmod(p.x,block)<20. else -2.7
+					if place.kind=="clinic":
+						dims=Vector2(22.8,11.63)
+						p.y+=3.05
+					elif place.kind=="fuel":
+						canvas.draw_rect(Rect2(p-Vector2(9.8,4.17),Vector2(19.6,9.08)),Color("849ba1"))
+						dims=Vector2(12.8,10.24)
+						p.y+=15.1
+					else:p.x+=2.7 if fposmod(p.x,block)<20. else -2.7
 					canvas.draw_rect(Rect2(p-dims*.5,dims),Color("536878") if place.kind=="scenery" else Color("849ba1"))
+			if scale_px>=1.25 and active and roads.protected.has(k):
+				for place:Dictionary in view.map_blocks.get(k,[]):
+					for i in Route.Parking.count(place):
+						var p:Vector2=view.point(Route.Parking.slot(place,i))
+						var color_bay:=Color("db7959") if int(place.get("takenBays",0))&(1<<i) else MINT
+						canvas.draw_rect(Rect2(p-Vector2(2.8,1.35),Vector2(5.6,2.7)),color_bay)
 			var right:=Vector2(block,0.)
 			var down:=Vector2(0.,block)
 			var idx:int=x+y*stride
@@ -722,12 +764,15 @@ func sketch(canvas:Control,full:bool) -> void:
 		if not place.get("accessible",false):
 			if not full or scale_px>1.:canvas.draw_circle(pt,3.,Color("8b9ca1"),true,-1.,true)
 			continue
-		var group:=MINT if place.kind=="home" else LIME if place.kind=="dealer" else Color("61daff") if place.kind=="fishing" else GOLD
-		canvas.draw_circle(pt,8. if full else 7.,INK,true,-1.,true)
-		canvas.draw_circle(pt,6. if full else 5.,group,true,-1.,true)
+		if place.kind in ["fuel","clinic"]:
+			UI.service_pin(canvas,pt,place.kind,11. if full else 9.)
+		else:
+			var group:=MINT if place.kind=="home" else LIME if place.kind=="dealer" else Color("61daff") if place.kind=="fishing" else GOLD
+			canvas.draw_circle(pt,8. if full else 7.,INK,true,-1.,true)
+			canvas.draw_circle(pt,6. if full else 5.,group,true,-1.,true)
 		if full:
 			if active_pin==place:canvas.draw_circle(pt,12.,INK,false,2.,true)
-			if place.get("mine") or place.kind in ["dealer","fishing"]:named.push_front(place)
+			if place.get("mine") or place.kind in ["dealer","fishing","clinic","fuel"]:named.push_front(place)
 			else:named.append(place)
 	if view.angling:view.angling.mark_map(canvas,base,scale_px)
 	if view.car and not view.driving:

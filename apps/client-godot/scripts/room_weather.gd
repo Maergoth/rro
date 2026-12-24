@@ -116,6 +116,7 @@ func update(view,service:Dictionary) -> void:
 	_stamp=stamp
 	_sample(service)
 	view.lens.environment.ambient_light_color=bounce
+	if view.playable and not view.residential:view._apply_fill()
 	view.scenery.illuminate(self)
 	if rain>.005 and not is_instance_valid(_shower):
 		_shower=_rain(view.map_size)

@@ -30,6 +30,8 @@ Follow the table number through arrival, greeting, drinks, optional appetizer, m
 
 Use `party.order.mains` for the menu offered on arrival, `main` for the selected meal and `quantity` for the number of plates the kitchen must produce. Individual diners choose one item at a time. The server groups matching dishes for different seats. A pair creates two heat-control tickets. The first completed plate shows **Other plate pending** until the second is ready. Both cooks feed one plating ticket. Reset posts the review only after all extra requests finish. If one is outstanding, the reset shows **Guest request pending** and the party stays in `servicePhase = "last-request"`. Finishing the last request then releases the table and posts exactly one review.
 
+For a multi-step dinner tray, successful prompts, checks or placements share that ticket’s normal health cost. A failed step or a spilled tray still costs a full attempt. While guests read the menu or your batches cook, use the first aid kit for physical health and the walk-in or service pad for a mental break.
+
 **Visit cap.** Measure one real hour from admission for all parties, including visiting players. Reorders and reconnects leave that deadline intact. Clear unfinished work, claims and pans on departure. Preserve already paid results once and leave unpaid work as a walkout. Return the physical table through turnover.
 
 Live work comes from arrivals, orders, repeat requests, incidents, actual cleanup and equipment faults. An empty queue can stay empty. Start a job at its station, cover a teammate or resume a claim. **Return ticket** or **Esc** hands unfinished work back. An unattended pan keeps cooking until someone takes it over or it burns. Anyone can help at dish, with performance based on the task’s role and the worker’s training.
@@ -38,7 +40,7 @@ Live work comes from arrivals, orders, repeat requests, incidents, actual cleanu
 
 **Finish a ticket.** After the last guest reaction or correction, the final result stays open until you click **Continue** or press **E** or **Enter**. Later arrivals leave it in place. At the grill, continuing takes you back to any remaining orders.
 
-**Recover on shift.** Physical Health recovers faster standing still than walking. Speed walking drains it. Mental Health starts recovering five seconds after the last exertion. If either reaches zero, other jobs return to the queue while hot pans keep cooking under your name. Stand still for five uninterrupted minutes in the walk-in or by the dumpster to restore both to their current maximums. Looking around is fine. Moving or clocking out resets the countdown. The [break requirement](../apps/server/src/vitals.ts) follows the worker across shifts.
+**Recover on shift.** Use the first aid kit near the light switch to restore five Physical Health. Take a mental break in the walk-in or on the service pad by the dumpster to restore five Mental Health. You can use either treatment once per minute. At zero health you can still walk to care. Unfinished jobs return to the queue while hot pans keep cooking under your name. Both [health balances](../apps/server/src/vitals.ts) carry across shifts. Each day restores 10% of what you’re missing, including days away.
 
 ## The table and the plate
 

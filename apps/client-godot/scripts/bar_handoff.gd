@@ -29,6 +29,10 @@ var _raised:=0.
 var _settled:=false
 var _resume:=Vector2.ZERO
 var _offset:=Vector2.ZERO
+var _spark:=Vector2.ZERO
+var _spill:=Color.WHITE
+var _age:=0.
+const BREAK_TIME:=.6
 var dragging:=0
 var staged:=0
 var target:=Vector2.ZERO
@@ -160,19 +164,24 @@ func _project_rack() -> void:
 		var point:Vector3=cam.rim+Vector3.RIGHT.rotated(Vector3.UP,TAU*n/40.)*cam.radius
 		opening.append(_local(cam.anchor(point)))
 	for i in work.order.size():
-		# Two projected capsules follow the body and narrow neck. The label
-		# itself never counts as a hit.
+		# The numbered label and projected glass use the same pickup and
+		# return shape, including the neck on an oblique view.
 		var base:=_local(cam.bottle_at(i,Vector3.UP*.031))
 		var shoulder:=_local(cam.bottle_at(i,Vector3.UP*.154))
 		var cap:=_local(cam.bottle_at(i,Vector3.UP*.302))
 		var width:=base.distance_to(_local(cam.bottle_at(i,Vector3(.044,.031,0))))
-		rack.append({"base":base,"body":shoulder,"cap":cap,"radius":width})
+		var label:=_local(cam.bottle_at(i,Vector3.UP*.095))
+		rack.append({"base":base,"body":shoulder,"cap":cap,"radius":width,"label":label})
+		if i==held:home=label
+
+func _distance(at:Vector2,shape:Dictionary) -> float:
+	return minf(at.distance_to(shape.label)-SLOT_RADIUS,
+		minf(at.distance_to(Geometry2D.get_closest_point_to_segment(at,shape.base,shape.body))-shape.radius,
+		at.distance_to(Geometry2D.get_closest_point_to_segment(at,shape.body,shape.cap))-shape.radius*.53))
 
 func _hit(at:Vector2) -> int:
 	for i in rack.size():
-		var shape:Dictionary=rack[i]
-		if at.distance_to(Geometry2D.get_closest_point_to_segment(at,shape.base,shape.body))<=shape.radius:return i
-		if at.distance_to(Geometry2D.get_closest_point_to_segment(at,shape.body,shape.cap))<=shape.radius*.53:return i
+		if _distance(at,rack[i])<=0.:return i
 	return -1
 
 func _progress() -> float:
@@ -182,12 +191,25 @@ func _progress() -> float:
 func _grip() -> Vector2:
 	return _local(work.camera.bottle_at(held,Vector3.UP*.11,false))
 
-func _pose() -> void:
-	var d:=home.distance_to(cursor)
-	var lift:=smoothstep(SLOT_RADIUS,114.,d)
+func _pose(hand_distance:=0.) -> void:
+	if held<0 or held>=rack.size():return
+	var d:=_distance(cursor,rack[held])
+	var lift:=smoothstep(0.,89.,d)
 	var clearance:=.085*_raised*(1.-_progress())
 	_settled=lowered_at>=0 and clearance<=0.
-	aimed=work.camera.carry_bottle(held,_world(cursor),lift,work.pressed>=0,clearance) and not returning
+	aimed=work.camera.carry_bottle(held,_world(cursor),lift,work.pressed>=0,clearance,hand_distance) and not returning
+	var motion=work.camera.motion
+	if motion.broken:
+		_spark=_local(work.camera.anchor(motion.point))
+		_spill=work._ink(work.order[held])
+		_age=BREAK_TIME
+		var second:int=motion.contact
+		work.camera.shatter()
+		work.bottle_broken(held,second)
+		return
+	if motion.contact>=0:
+		lowered_at=-1
+		_settled=false
 	if work.pressed>=0 and not aimed:
 		work._up(held)
 		work._message("Pour stopped outside the rim. Return the bottle before redoing the mix.")
@@ -197,8 +219,9 @@ func _pose() -> void:
 
 func bottle_hint() -> String:
 	if not carrying:return "Drag the bottle back to its ring"
+	if work.camera.motion.contact>=0:return "Glass touching · Pull forward"
 	if lowered_at>=0:return "Release to put it down" if _progress()>=1. else "Hold steady…"
-	if returning:return "Return to the numbered ring"
+	if returning:return "Return to the bottle outline"
 	if work.pressed>=0:return "Release right click to stop"
 	if aimed:return "Hold right click to pour"
 	return "Aim inside the "+("blender" if work.recipe.blendMs else "glass")
@@ -216,18 +239,20 @@ func start_return(interrupted:=false) -> void:
 
 func move(at:Vector2) -> void:
 	if held>=0:
-		if not carrying:return
+		if not carrying or held>=rack.size():return
 		# A resumed drag starts exactly where the bottle was left. Gradually
 		# transfer the grip so that the cursor still lands on the rack mark.
 		var weight:=1.-clampf(_resume.distance_to(at)/maxf(1.,minf(90.,_resume.distance_to(home))),0.,1.)
+		var previous:=cursor
 		cursor=(at+_offset*weight).clamp(Vector2(340,152),Vector2(1250,694))
-		if cursor.distance_to(home)>SLOT_RADIUS:
+		var d:=_distance(cursor,rack[held])
+		if d>0.:
 			lifted=true
-			_raised=maxf(_raised,smoothstep(SLOT_RADIUS,47.,cursor.distance_to(home)))
+			_raised=maxf(_raised,smoothstep(0.,30.,d))
 			lowered_at=-1
 		elif lifted and lowered_at<0:
 			lowered_at=Time.get_ticks_msec()
-		_pose()
+		_pose(previous.distance_to(cursor)*.044/maxf(1.,rack[held].radius))
 		return
 	cursor=at
 	if dragging==CUP:
@@ -246,8 +271,9 @@ func _left(at:Vector2,down:bool) -> bool:
 		return true
 	if not carrying:return false
 	move(at)
+	if held<0:return true
 	if work.pressed>=0:work._up(held)
-	if not lifted or _progress()>=1.:
+	if not lifted or (_progress()>=1. and _settled):
 		if lifted:get_tree().call_group("rro_audio","play_effect","glass_load")
 		work.finish_step()
 	else:
@@ -257,7 +283,7 @@ func _left(at:Vector2,down:bool) -> bool:
 		lowered_at=-1
 		aimed=false
 		work.hint.text=bottle_hint()
-		work._message("Drag the bottle back. Hold steady in the ring before releasing.")
+		work._message("Drag back to the bottle outline. Hold steady before releasing.")
 		queue_redraw()
 	return true
 
@@ -277,7 +303,10 @@ func handle(event:InputEvent) -> bool:
 	if event.button_index==MOUSE_BUTTON_RIGHT and held>=0:
 		if not carrying or returning:return true
 		if event.pressed:
+			# The UI around the counter is not part of the drag surface.
+			if not Rect2(340,152,910,542).has_point(at):return true
 			move(at)
+			if held<0:return true
 			if aimed:
 				work._down(held)
 				move(at)
@@ -293,7 +322,8 @@ func handle(event:InputEvent) -> bool:
 			held=i
 			carrying=true
 			hover=-1
-			home=at
+			home=rack[i].label
+			cursor=at
 			get_tree().call_group("rro_audio","play_effect","glass_load")
 			move(at)
 		elif work.pours.any(func(p):return p.id==work.order[i].id):
@@ -341,10 +371,39 @@ func _tag(box:Rect2,caption:String,selected:bool=false) -> void:
 	draw_style_box(UI.box(SEA if selected else NAVY,MINT if selected else GOLD,11,2),box)
 	draw_string(face,box.position+Vector2(0,box.size.y*.5+6),caption,HORIZONTAL_ALIGNMENT_CENTER,box.size.x,17,PAPER)
 
+func breaking(delta:float) -> bool:
+	if _age<=0.:return false
+	_age=maxf(0.,_age-delta)
+	queue_redraw()
+	return _age>0.
+
+func _draw_break() -> void:
+	# One short burst centred on the actual contact, no per-fragment nodes.
+	var t:=BREAK_TIME-_age
+	var alpha:=smoothstep(0.,.28,_age)
+	var flash:=1.-smoothstep(0.,.21,t)
+	draw_circle(_spark,16.+90.*t,Color(PAPER,flash),false,1.+5.*flash,true)
+	for i in 26:
+		var theta:=i*2.4
+		var speed:=110.+(i*43)%135
+		var p:=_spark+Vector2(cos(theta)*speed,sin(theta)*speed-90.)*t+Vector2.DOWN*630.*t*t
+		if i%3==0:
+			draw_circle(p,2.5+i%4,Color(_spill,alpha),true,-1.,true)
+			draw_circle(p-Vector2.ONE,1.,Color(PAPER,alpha),true,-1.,true)
+			continue
+		var side:=Vector2.from_angle(theta+t*(9.-i))*(3.+i%4)
+		var tip:=side.orthogonal()*(1.+i%3)
+		draw_colored_polygon(PackedVector2Array([p-side,p+side,p+tip]),Color(Color("78bfc9") if i%2 else Color("cfedec"),alpha))
+		draw_line(p-side,p+tip,Color(PAPER,alpha),1.5,true)
+
 func _draw() -> void:
+	if _age>0.:
+		_draw_break()
+		return
+	if work.operation=="break":return
 	for i in rack.size():
 		if i==held:continue
-		var pos:Vector2=rack[i].cap-Vector2(0,26)
+		var pos:Vector2=rack[i].label
 		var label:String=work.order[i].label
 		var used:bool=work.pours.any(func(p):return p.id==work.order[i].id)
 		var color:=MINT if used else GOLD if hover==i else PAPER
@@ -354,18 +413,27 @@ func _draw() -> void:
 		if i==hover:
 			var caption:=label+("   ·   Poured" if used else "   ·   Drag")
 			var width:=face.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,17).x+24.
-			_tag(Rect2(clampf(pos.x-width*.5,330.,1260.-width),pos.y-63,width,38),caption,not used)
+			_tag(Rect2(clampf(pos.x-width*.5,330.,1260.-width),rack[i].cap.y-57,width,38),caption,not used)
 	if held>=0:
 		var color:=MINT if aimed else GOLD
 		if not returning:
 			draw_polyline(opening,color,3.,true)
 			draw_circle(cursor,5.,NAVY,true,-1,true)
 			draw_circle(cursor,3.,color,true,-1,true)
-		if lifted:
+		if lifted and held<rack.size():
+			var shape:Dictionary=rack[held]
+			for link:Array in [[shape.base,shape.body,shape.radius],[shape.body,shape.cap,shape.radius*.53]]:
+				draw_line(link[0],link[1],Color(GOLD,.27),link[2]*2.,true)
+				draw_circle(link[0],link[2],Color(GOLD,.24),true,-1.,true)
+				draw_circle(link[1],link[2],Color(GOLD,.24),true,-1.,true)
 			draw_circle(home,SLOT_RADIUS,NAVY,true,-1,true)
 			draw_circle(home,SLOT_RADIUS,GOLD,false,2.,true)
 			draw_string(face,home+Vector2(-16,6),str(held+1),HORIZONTAL_ALIGNMENT_CENTER,32,17,PAPER)
 			if lowered_at>=0:draw_arc(home,SLOT_RADIUS,-PI*.5,-PI*.5+TAU*_progress(),36,MINT,4.,true)
+		if work.camera.motion.contact>=0:
+			var touch:=_local(work.camera.anchor(work.camera.motion.point))
+			draw_circle(touch,14.,Color("ff9976"),false,3.,true)
+			draw_circle(touch,5.,PAPER,true,-1.,true)
 		if not carrying:draw_circle(_grip(),33.,MINT,false,3.,true)
 		var corner:=(cursor+Vector2(-101,62)).clamp(Vector2(330,70),Vector2(1060,850))
 		_tag(Rect2(corner,Vector2(202,36)),str(work.order[held].label),aimed)

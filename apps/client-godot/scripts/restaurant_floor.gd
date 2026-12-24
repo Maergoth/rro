@@ -166,17 +166,21 @@ func refresh_3d() -> void:
 
 # Staff and guest controllers own the live lens. Re-entering the same room
 # must never hide it and expose the builder's floor plan.
-func enable_3d(curb_view:RefCounted=null) -> bool:
+func enable_3d(curb_view:RefCounted=null,prepared:IsoRoom=null) -> bool:
 	if build_mode or not IsoRoom.available():return false
 	if not is_instance_valid(iso):
-		iso=IsoRoom.new()
+		iso=prepared if prepared else IsoRoom.new()
 		iso.scenery.curb_view=curb_view
 		iso.playable=true
-		add_child(iso)
+		if prepared:
+			iso.reparent(self,false)
+			iso.refresh_lighting()
+		else:add_child(iso)
 		iso.camera_changed.connect(refresh_visits)
 		iso.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		if is_instance_valid(visits):move_child(visits,-1)
 	iso.show()
+	if prepared:iso.refresh_quality()
 	refresh_3d()
 	refresh_visits()
 	queue_redraw()

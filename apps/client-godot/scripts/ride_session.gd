@@ -42,6 +42,7 @@ func can_pick_up() -> bool:
 func pose() -> Dictionary:
 	var car:Node3D=street.car
 	return {"x":car.position.x,"z":car.position.z,"yaw":car.rotation.y,
+		"energyPercent":street.energy.percent,
 		"speed":street.speed,"steer":street.cockpit.angle,"locked":street.automatic or street.arrival!=null}
 
 func send(operation:String,body:Dictionary,reply:Callable) -> void:
@@ -226,6 +227,7 @@ func receive(data:Dictionary,now_ms:=Time.get_ticks_msec()) -> void:
 	if rider and data.has("damage"):preload("res://scripts/vehicle_art.gd").damage(street.exterior_model,int(data.damage))
 	if data.has("pose"):
 		packet=data.pose
+		if rider and packet.has("energyPercent"):street.energy.observe(int(packet.energyPercent))
 		if samples and (packet.at-samples[-1].at>650 or street.point(packet).distance_to(street.point(samples[-1]))>14.):samples.clear()
 		if samples.is_empty():playback=float(packet.at)-115.
 		if samples.is_empty() or packet.at>samples[-1].at:samples.append(packet)

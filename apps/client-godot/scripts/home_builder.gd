@@ -1197,10 +1197,7 @@ func _input(event:InputEvent) -> void:
 		window_view.set_input_as_handled()
 		if building or touring or is_instance_valid(dialog) or pending:back()
 		elif not looking:capture()
-		elif game.has_method("open_game_menu"):
-			unlock()
-			hud.hide()
-			game.open_game_menu(capture)
+		elif game.has_method("read_local"):read_local("phone")
 		else:back()
 		return
 	elif is_instance_valid(dialog):return

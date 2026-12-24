@@ -120,6 +120,9 @@ func _process(dt:float) -> void:
 	if clock<=0.:
 		clock=.25
 		var place:=nearest()
+		if place and is_instance_valid(trip.get("dining")) and trip.dining.place:
+			if trip.dining.nearest():return
+			trip.dining.discard()
 		if candidate.get("id")!=place.get("id") or candidate.get("ownerId")!=place.get("ownerId"):
 			discard()
 			candidate=place
@@ -154,6 +157,7 @@ func build_more() -> void:
 func received(ok:bool,data:Dictionary,_code:int,place:Dictionary) -> void:
 	pending=false
 	if not is_inside_tree() or trip.leaving or trip.loading or not is_instance_valid(trip.street):return
+	if is_instance_valid(trip.get("dining")) and trip.dining.place:return
 	var current:=nearest()
 	if not candidate or not current or current.id!=place.id or current.ownerId!=place.ownerId or candidate.id!=place.id or candidate.ownerId!=place.ownerId:return
 	if not ok or not data.get("home",{}).has("layout"):

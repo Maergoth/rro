@@ -94,6 +94,8 @@ func destinations() -> void:
 	var jobless:bool="game" in trip and trip.game and "bootstrap" in trip.game and not trip.game.bootstrap.get("employment") and trip.game.bootstrap.get("character",{}).get("homeRegionId","")==street.region
 	var dealers:=[]
 	var piers:=[]
+	var stations:=[]
+	var clinics:=[]
 	var home:Dictionary={}
 	for place in street.places:
 		if jobless and place.kind=="restaurant" and not place.mine and not place.roleId:
@@ -101,6 +103,8 @@ func destinations() -> void:
 		if not place.accessible:continue
 		if place.kind=="dealer":dealers.append(place)
 		elif place.kind=="fishing":piers.append(place)
+		elif place.kind=="fuel":stations.append(place)
+		elif place.kind=="clinic":clinics.append(place)
 		elif place.kind=="home":
 			if place.mine:home=place
 			else:friends.append(place)
@@ -110,7 +114,7 @@ func destinations() -> void:
 	var here:bool=home and parked_at(home)
 	var can_shop:bool=trip.has_method("shop_homes")
 	var count:=int(can_shop)+int(not home.is_empty())
-	for options in [jobs,dealers,piers,work,food,friends]:
+	for options in [jobs,dealers,piers,stations,clinics,work,food,friends]:
 		if options:count+=1
 	page("Where to?",Callable(),count)
 	if jobs:row("jobs","crew","Look for job","Choose a restaurant",directory.bind("Look for job",jobs,"crew"))
@@ -125,6 +129,8 @@ func destinations() -> void:
 	if dealers.size()==1:row("dealer","car","Car shop","Browse vehicles   ·   "+distance(dealers[0]),modes.bind(dealers[0],destinations))
 	elif dealers:row("dealer","car","Car shops","%d locations   ·   Vehicles and repairs"%dealers.size(),directory.bind("Car shops",dealers,"car"))
 	if piers:row("fishing","earth","Fishing","Tackle, bait and fishing piers",directory.bind("Fishing",piers,"earth"))
+	if stations:row("fuel","fuel","Fuel & charge","Relay   ·   Gas, EV charging and snacks",directory.bind("Fuel & charge",stations,"fuel"))
+	if clinics:row("clinic","clinic","Clinics","Park and check in at reception",directory.bind("Clinics",clinics,"clinic"))
 
 func directory(title:String,places:Array,icon:String,start:=0) -> void:
 	page(title,destinations,mini(PAGE_SIZE,places.size()-start),places.size()>PAGE_SIZE)
@@ -148,6 +154,7 @@ func modes(place:Dictionary,back:Callable) -> void:
 	if parked_at(place):
 		trip.get_out(place)
 		return
-	page(place.name,back,2)
+	var auto:bool=street.can_auto()
+	page(place.name,back,2 if auto else 1)
 	row("manual","car","Manual",distance(place),trip.choose.bind(place,"manual"))
-	row("automatic","earth","Automatic","",trip.choose.bind(place,"automatic"))
+	if auto:row("automatic","earth","Auto drive" if street.car else "Walk","",trip.choose.bind(place,"automatic"))

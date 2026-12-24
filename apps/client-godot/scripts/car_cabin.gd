@@ -9,6 +9,10 @@ const EDGE=Color("394453")
 const STEEL=Color("aabac48c")
 const BLACK=Color("070f17")
 const HINGE_Z=-.65
+const DOOR_CENTER=.598
+const DOOR_WIDTH=1.192
+const SHUT_Z=HINGE_Z+DOOR_CENTER+DOOR_WIDTH*.5
+const PILLAR_Z=SHUT_Z+.051
 const SWING=1.04
 var material:=ShaderMaterial.new()
 const Cluster=preload("res://scripts/car_instruments.gd")
@@ -161,13 +165,17 @@ func bodywork(t,model:Node3D) -> void:
 		# Seal, body-coloured A pillar and interior windscreen trim.
 		t.tube(Vector3(x,.96,HINGE_Z),Vector3(x-side*.055,roof,top),.04,body_paint,12)
 		t.tube(Vector3(x-side*.018,.96,HINGE_Z),Vector3(x-side*.074,roof,top),.03,INK,12)
-		t.plate(Vector3(x,.55,-.644),.09,.865,.44,INK)
-		t.plate(Vector3(x,.534,.9),.088,.853,.36,hide_color)
+		t.plate(Vector3(x,.55,HINGE_Z),.09,.865,.44,INK)
 		t.plate(Vector3(x,.17,.61),.09,.083,1.36,body_paint)
+		# Trim.plate runs from the specified Z towards the windshield.
+		# One fixed quarter panel ends at the rubber seal. All leather
+		# between the jambs belongs to the moving door, on both sides.
+		var quarter_end:=.90 if roadster else hatch
+		t.plate(Vector3(x,.558,quarter_end),.093,.816,quarter_end-SHUT_Z-.012,hide_color,.04)
+		t.plate(Vector3(x,.584,SHUT_Z+.012),.087,.766,.01,INK,.024)
 		if not roadster:
-			t.tube(Vector3(x,.9,.595),Vector3(x-side*.03,roof,.595),.059,PAD)
-			t.plate(Vector3(x-side*.027,roof,(liner+top)*.5),.092,.067,liner-top,INK)
-			t.plate(Vector3(x,.55,(hatch+.59)*.5),.093,.82,hatch-.59,hide_color,.048)
+			t.tube(Vector3(x,.95,PILLAR_Z),Vector3(x-side*.03,roof,PILLAR_Z),.049,PAD)
+			t.plate(Vector3(x-side*.027,roof,liner),.092,.067,liner-top,INK)
 		else:
 			# Match the twin rollover hoops of the open roadster.
 			var hoop:=Vector3(center+side*center,1.05,.73)
@@ -180,9 +188,9 @@ func bodywork(t,model:Node3D) -> void:
 	t.plate(Vector3(center,.944,foot),2.*half,.032,.074,body_paint,.014)
 	t.plate(Vector3(center,roof+.022,top),2.*half-.052,.064,.112,PAD,.03)
 	if not roadster:
-		t.plate(Vector3(center,roof+.079,(liner+top)*.5),2.*half,.113,liner-top,EDGE,.05)
+		t.plate(Vector3(center,roof+.079,liner),2.*half,.113,liner-top,EDGE,.05)
 		t.plate(Vector3(center,.77,hatch),2.*half,.37,.18,PAD,.05)
-		t.plate(Vector3(center,.56,(hatch+.85)*.5),2.*half,.36,hatch-.81,hide_color,.08)
+		t.plate(Vector3(center,.56,hatch-.18),2.*half,.36,hatch-.18-.85,hide_color,.08)
 		if liner>1.08:
 			for s:float in [-1.,1.]:
 				t.plate(Vector3(center+s*center,.87,hatch-.26),.49,.45,.19,hide_color,.064)
@@ -203,8 +211,8 @@ func bodywork(t,model:Node3D) -> void:
 		for s:float in [-1.,1.]:
 			var x:=center+s*half
 			var start:=points.size()
-			points.append_array([Vector3(x,.96,.595),Vector3(x,.96,hatch),
-				Vector3(x-s*.055,roof,liner),Vector3(x-s*.03,roof,.595)])
+			points.append_array([Vector3(x,.96,PILLAR_Z),Vector3(x,.96,hatch),
+				Vector3(x-s*.055,roof,liner),Vector3(x-s*.03,roof,PILLAR_Z)])
 			for i in [0,1,2,0,2,3]:indices.append(start+i)
 	var arrays:=[]
 	arrays.resize(Mesh.ARRAY_MAX)
@@ -291,7 +299,7 @@ func instrument_panel(t,day:float) -> void:
 		t.sweep(path,PackedVector2Array([Vector2(-.019,-.18),Vector2(-.021,.001),Vector2(-.013,.019),Vector2(.003,.019),Vector2(.007,.004),Vector2(.003,-.174)]),INK)
 
 func touch_display() -> bool:
-	return design.luxury or design.family=="glass"
+	return Design.built_in_tablet(design.recipe,design.price)
 
 func has_gps() -> bool:
 	return touch_display() or is_instance_valid(phone)
@@ -466,8 +474,8 @@ func build_door(i:int) -> void:
 	add_child(door)
 	door.position=Vector3(center+side*half,0.,HINGE_Z)
 	var t:=Trim.new()
-	t.place(Vector3(0.,.59,.598),0.,-side*PI*.5)
-	t.plate(Vector3.ZERO,1.192,.756,.059,body_paint,.052)
+	t.place(Vector3(0.,.59,DOOR_CENTER),0.,-side*PI*.5)
+	t.plate(Vector3.ZERO,DOOR_WIDTH,.756,.059,body_paint,.052)
 	t.plate(Vector3(0,-.006,.028),1.163,.721,.039,PAD,.057)
 	t.plate(Vector3(0,.034,.037),1.044,.475,.034,hide_color,.072)
 	t.plate(Vector3(0,.312,.053),1.151,.111,.053,INK,.037)
@@ -494,7 +502,7 @@ func build_door(i:int) -> void:
 	var pane:=MeshInstance3D.new()
 	# Share the windshield rake and beltline with the door frame. Expose
 	# only the part of the pane above its seal as it drops into the door.
-	pane.position=Vector3(0.,1.289,.598)
+	pane.position=Vector3(0.,1.289,DOOR_CENTER)
 	pane.mesh=window_mesh(side,1.)
 	pane.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	pane.material_override=window_tint(Color("769cbc22"))
@@ -513,9 +521,9 @@ func window_mesh(side:float,amount:float) -> ArrayMesh:
 	var mesh:=ArrayMesh.new()
 	var bottom:=.961-1.289
 	var height:=amount*pane_height
-	var front:=.008+rake*(1.-amount)-.598
-	var top:=.008+rake-.598
-	var tail:=.594
+	var front:=.008+rake*(1.-amount)-DOOR_CENTER
+	var top:=.008+rake-DOOR_CENTER
+	var tail:=DOOR_WIDTH*.5-.002
 	var vertices:=PackedVector3Array([
 		Vector3(side*.003,bottom,front),Vector3(side*.003,bottom,tail),
 		Vector3(-side*.024*amount,bottom+height,tail-.009*amount),
@@ -599,7 +607,7 @@ func action_text(view) -> String:
 		"horn":return "Honk"
 		"route":
 			if view.automatic:return "Take control"
-			if view.destination and not (view.dealer and view.dealer.seated):return "Drive automatically"
+			if view.destination and view.can_auto():return "Drive automatically"
 			return "Show Celsius" if media.fahrenheit else "Show Fahrenheit"
 		"beams":return "Switch on low beams" if not lights else "Switch to high beams" if not high_beams else "Switch off headlights"
 		"door0","door1":
@@ -674,7 +682,7 @@ func operate(view) -> void:
 		"route":
 			audio.click()
 			if view.automatic:view.manual()
-			elif view.destination and not (view.dealer and view.dealer.seated):view.start_auto()
+			elif view.destination and view.can_auto():view.start_auto()
 			else:
 				media.fahrenheit=not media.fahrenheit
 				media.update_labels()
@@ -709,7 +717,7 @@ func update(view,dt:float) -> void:
 	hint=action_text(view)
 	var mode:="°C" if media.fahrenheit else "°F"
 	if view.automatic:mode="MANUAL"
-	elif view.destination and not (view.dealer and view.dealer.seated):mode="AUTO"
+	elif view.destination and view.can_auto():mode="AUTO"
 	var lamp:="HIGH" if high_beams else "LOW" if lights else "OFF"
 	if labels[0].text!=lamp:labels[0].text=lamp
 	if labels[1].text!=mode:labels[1].text=mode

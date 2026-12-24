@@ -16,6 +16,7 @@ import {changeHousing,ensureResidence,housing,housingParcels} from "../dist/serv
 import {exterior} from "../dist/server/exterior.js";
 import {foundRestaurant} from "../dist/server/layout-service.js";
 import {commute,towHome} from "../dist/server/commute.js";
+import {publicBay,towDueCars} from "../dist/server/street-parking.js";
 import {rideNotice,sharedRide} from "../dist/server/shared-ride.js";
 import {streetPresence,leaveStreet,returnLocation} from "../dist/server/street-presence.js";
 import {garage} from "../dist/server/supplier.js";
@@ -23,7 +24,7 @@ import {personalCosts} from "../dist/server/personal-upkeep.js";
 import {homeVisit,currentPresence,visitDirectory} from "../dist/server/home-visits.js";
 import {manageCrew} from "../dist/server/crew.js";
 import {meetCrew} from "./meet-crew.mjs";
-import {location,businessLots,dealerLots,fishingSites,areaAt,width,depth,chunkSize,streetAddress,parcelLots,streetFront,naturalWater,openWater} from "../dist/server/district-lots.js";
+import {location,businessLots,dealerLots,fishingSites,clinicSites,fuelSites,areaAt,width,depth,chunkSize,streetAddress,parcelLots,streetFront,naturalWater,openWater} from "../dist/server/district-lots.js";
 import {coastlines,samples} from "../dist/server/district-water.js";
 import {addressPoint} from "../dist/server/market-sites.js";
 
@@ -40,7 +41,6 @@ function start(t,disk=false){
     const id=account.characterId;
     train(db,reg,id,{starter:true,points:1,strengths:["dexterity","dexterity","luck","stamina","intellect"],skills:["cook-fundamental-1"]});
     buyStartingCar(db,reg,id,{bike:true});
-    db.prepare("INSERT INTO households(character_id,phone,provisions) VALUES(?,1,'{}')").run(id);
     db.prepare("UPDATE characters SET home_region_id=?,cash_cents=20000000 WHERE id=?").run(regionId,id);
     return account;
   });
@@ -50,11 +50,12 @@ function start(t,disk=false){
     travel:(params={})=>commute(db,id,{action:"start",regionId,...params})};
 }
 
-test("free driving works without a device and explicit routes require a phone or tablet",t=>{
+test("the free starter phone enables GPS and free driving still works without a device",t=>{
   const {db,id,travel}=start(t);
   const route=()=>travel({destinationId:"car-shop"}).destination.id;
+  assert.equal(db.prepare("SELECT phone FROM households WHERE character_id=?").get(id).phone,5);
   assert.equal(route(),"car-shop");
-  db.prepare("DELETE FROM households WHERE character_id=?").run(id);
+  db.prepare("UPDATE households SET phone=0 WHERE character_id=?").run(id);
   assert.ok(travel().origin);
   assert.throws(route,{status:403});
   db.prepare("INSERT INTO character_inventory VALUES(?, 'host-seating-tablet',1,?,?)").run(id,Date.now(),Date.now());
@@ -106,7 +107,8 @@ test("street sales partition dry frontages without altering normal scenery or li
   const dealers=dealerLots(db,regionId,capacity);
   const piers=fishingSites(db,regionId,capacity).flatMap(n=>parcelLots(n,"block"));
   const business=businessLots(regionId,capacity);
-  const reserved=new Set([...dealers,...piers,...business]);
+  const stations=[...fuelSites(db,regionId,capacity),...clinicSites(db,regionId,capacity)].flatMap(s=>parcelLots(s.firstLot,"block"));
+  const reserved=new Set([...dealers,...piers,...stations,...business.flatMap(lot=>parcelLots(lot,"block"))]);
   const shore=inflateSync(Buffer.from(coastlines[regionId],"base64"));
   const clock=Date.UTC(2026,4,26,16);
   const stream=({x,z},shopHomes)=>commute(db,id,{action:"chunks",regionId,x,z,shopHomes},clock);
@@ -118,7 +120,7 @@ test("street sales partition dry frontages without altering normal scenery or li
   for(const n of parcelLots(lot,shape))reserved.add(n);
   const shapes=new Set();
   let homes=0;
-  for(const center of [point,location(dealers[0]),location(piers[0]),location(business[0]),{x:width,z:depth}]){
+  for(const center of [point,location(dealers[0]),location(piers[0]),location(stations[0]),location(business[0]),{x:width,z:depth}]){
     const normal=stream(center);
     assert.deepEqual(stream(center,"true"),normal);
     const shopping=stream(center,true);
@@ -515,14 +517,34 @@ test("authored addresses map to distinct plots, all active NPC and player busine
   for(const {id:regionId,capacity} of db.prepare("SELECT * FROM regions").all()){
     const table=businessLots(regionId,capacity);
     assert.equal(new Set(table).size,capacity);
+    assert.equal(new Set(table.flatMap(lot=>parcelLots(lot,"block"))).size,4*capacity);
     for(const [cell,n] of table.entries()){
       const p=location(n),site=addressPoint(regionId,cell);
       assert.ok(Math.abs(p.x-width*site.x)<45&&Math.abs(p.z-depth*site.y)<45);
     }
     const snapshot=travel({regionId});
-    const active=db.prepare("SELECT id FROM restaurants WHERE status='active' AND region_id=?").all(regionId);
+    const active=db.prepare("SELECT id,build_width,build_height FROM restaurants WHERE status='active' AND region_id=?").all(regionId);
+    for(const room of active){
+      const venue=snapshot.places.find(place=>place.id===room.id);
+      assert.equal(venue.shopShape,"block");
+      assert.deepEqual([venue.buildWidth,venue.buildHeight],[room.build_width,room.build_height]);
+      assert.equal(venue.address,streetAddress(table[venue.cell]));
+    }
     assert.deepEqual(snapshot.places.map(p=>p.id).sort(),[...active.map(p=>p.id),
-      "car-shop","car-shop-2","car-shop-3","car-shop-4","car-shop-5","pier-0","pier-1","pier-2"].sort());
+      "car-shop","car-shop-2","car-shop-3","car-shop-4","car-shop-5","pier-0","pier-1","pier-2",
+      "fuel-0","fuel-1","fuel-2","fuel-3","fuel-4","clinic-0","clinic-1","clinic-2"].sort());
+    const protectedLots=new Set([...table.flatMap(lot=>parcelLots(lot,"block")),...dealerLots(db,regionId,capacity),
+      ...fishingSites(db,regionId,capacity).flatMap(lot=>parcelLots(lot,"block"))]);
+    for(const pump of snapshot.places.filter(p=>p.kind==="fuel"||p.kind==="clinic")){
+      const entrance=location(pump.firstLot);
+      assert.equal(pump.x,entrance.x+10);
+      assert.equal(pump.z,entrance.z);
+      assert.ok(streetFront(regionId,pump.firstLot)&&!naturalWater(regionId,pump.x,pump.z));
+      for(const cell of parcelLots(pump.firstLot,"block")){
+        assert.ok(!protectedLots.has(cell));
+        protectedLots.add(cell);
+      }
+    }
     const dealers=snapshot.places.filter(p=>p.kind==="dealer");
     assert.equal(new Set(dealers.map(p=>p.name)).size,5);
     assert.equal(new Set(dealers.slice(1).map(p=>[p.x>width/2,p.z>depth/2].join())).size,4);
@@ -672,6 +694,224 @@ test("parking persists, validates selected vehicle and curbs, and releases the g
   assert.equal(travel().parking.placeId,site);
   act("move-out");
   assert.deepEqual(travel().parking,{});
+});
+
+function personalCar(db,account,now){
+  const shop=body=>garage(db,reg,account,body,now);
+  const list=shop({action:"view"});
+  const {sku,priceCents,monthlyCents}=list.offers.find(i=>i.sku.startsWith("puddlejumper-city-car"));
+  shop({action:"buy",revision:list.revision,sku,priceCents,monthlyCents,financing:"loan",pickupRegion:regionId});
+  return sku;
+}
+
+test("restaurant blocks respect earlier deeds, gardens and bay reservations while excluding new sales",t=>{
+  const {db,id,other,act,travel,reopen}=start(t,true);
+  const shop=travel().places.find(p=>p.kind==="restaurant");
+  const capacity=db.prepare("SELECT capacity FROM regions WHERE id=?").get(regionId).capacity;
+  const lot=businessLots(regionId,capacity)[shop.cell];
+  const cells=parcelLots(lot,"block");
+  const [front,side,back,corner]=cells;
+  for(const n of cells)assert.throws(()=>housing(db,id,regionId,undefined,undefined,"single",n),{status:409});
+  const site=act("buy",{area:"suburb"}).home.siteId;
+  const venue=()=>travel().places.find(p=>p.id===shop.id);
+  for(const [neighbour,shape,expected] of [[side,"single","deep"],[corner,"wide","wide"],[corner,"corner","single"]]){
+    db.prepare("UPDATE residential_sites SET lot=?,address='Saved Lane' WHERE site_id=?").run(neighbour,site);
+    if(shape!=="single")db.prepare("INSERT OR REPLACE INTO residential_parcels(site_id,shape) VALUES(?,?)").run(site,shape);
+    const current=venue();
+    assert.equal(current.shopShape,expected);
+    assert.equal(current.address,shop.address);
+    const house=parcelLots(neighbour,shape);
+    const used=parcelLots(front,current.shopShape);
+    assert.ok(!used.some(n=>house.includes(n)));
+    const nearby=travel({action:"chunks",x:shop.x,z:shop.z,shopHomes:true}).chunks;
+    for(const chunk of nearby){
+      assert.ok(!chunk.buildings.some(p=>cells.includes(Number(p.id.slice(4)))));
+      assert.ok(!chunk.sales.some(([n,form])=>parcelLots(n,form).some(cell=>cells.includes(cell))));
+    }
+    const park=slot=>commute(db,other,{action:"park",regionId,vehicle:"bike",...slot});
+    assert.throws(()=>park({...publicBay(shop,3),shopShape:"block"}),{status:400});
+    assert.ok(park(publicBay(current,1)).ok);
+  }
+  const disk=reopen();
+  const restore=()=>commute(disk,other,{action:"start",regionId});
+  const saved=restore().places.find(p=>p.id===site);
+  assert.deepEqual([saved.address,saved.x,saved.z,saved.parcelShape],["Saved Lane",location(corner).x,location(corner).z,"corner"]);
+  assert.equal(restore().places.find(p=>p.id===shop.id).shopShape,"single");
+  disk.prepare("DELETE FROM residential_sites WHERE site_id=?").run(site);
+  const expanded=restore();
+  assert.equal(expanded.places.find(p=>p.id===shop.id).shopShape,"block");
+  assert.deepEqual(expanded.parking,publicBay(shop,1));
+});
+
+test("pier, restaurant, fuel and clinic bays have canonical poses, exclusive reservations and release on driving away",t=>{
+  const {db,id,other,account,travel}=start(t);
+  const now=Date.now(),vehicle=personalCar(db,account,now);
+  const {places}=travel(),pier=places.find(p=>p.id==="pier-0"),restaurant=places.find(p=>p.kind==="restaurant");
+  const park=(slot,who=id)=>commute(db,who,{action:"park",regionId,vehicle:who===id?vehicle:"bike",...slot},now);
+  for(const place of [pier,places.find(p=>p.id==="fuel-0"),places.find(p=>p.id==="clinic-0"),restaurant]){
+    const limit=place===restaurant?4:6;
+    for(let bay=0;bay<limit;bay++){
+      const slot=publicBay(place,bay);
+      assert.equal(park({...slot,yaw:1.2}).ok,true);
+      assert.deepEqual(travel().parking,slot);
+      assert.ok(Math.abs(slot.x-Math.round(slot.x/40)*40)>8);
+      assert.throws(()=>park({...slot,x:slot.x+1}),{status:400});
+      assert.throws(()=>park({...slot,bay:limit}),{status:400});
+      assert.throws(()=>park({...slot,placeId:"bad"}),{status:400});
+      assert.throws(()=>park(slot,other),{status:409});
+      const fallback=park({...slot,curbIfTaken:true},other);
+      assert.equal(fallback.parking.kind,"street");
+      assert.deepEqual(commute(db,other,{action:"frontage",regionId}).parking,fallback.parking);
+      assert.deepEqual(travel().parking,slot);
+      const visitor=commute(db,other,{action:"places",regionId});
+      assert.equal(visitor.places.find(p=>p.id===place.id).takenBays,1<<bay);
+      assert.equal(travel({action:"places"}).places.find(p=>p.id===place.id).takenBays,undefined);
+    }
+    const slot=publicBay(place,limit-1);
+    towDueCars(db,now+86400000);
+    assert.deepEqual(travel().parking,slot);
+    const drive={regionId,mode:"car",vehicle,x:slot.x,z:slot.z,stopped:true};
+    streetPresence(db,id,drive,now);
+    assert.throws(()=>park(slot,other),{status:409});
+    const reply=streetPresence(db,id,{...drive,x:Math.round(slot.x/40)*40,leavingLot:true},now+1000);
+    assert.equal(reply.fallback.kind,"street");
+    assert.equal(park(slot,other).ok,true);
+  }
+  db.prepare("UPDATE restaurants SET status='closed' WHERE id=?").run(restaurant.id);
+  assert.equal(commute(db,other,{action:"start",regionId}).parking.kind,"street");
+});
+
+test("late arrivals at a full pier and simultaneous tows get separate legal curb stops",t=>{
+  const {db,id,other,travel}=start(t);
+  const pier=travel().places.find(p=>p.id==="pier-0");
+  const bay=publicBay(pier,2);
+  const occupy=db.prepare(`INSERT INTO street_parking(character_id,sku,region_id,x,z,yaw,lot_id,bay,tow_at)
+    VALUES(?,?,?,?,?,?,?,?,?)`);
+  for(let i=0;i<6;i++){
+    const slot=publicBay(pier,i);
+    occupy.run(id,"lot-"+i,regionId,slot.x,slot.z,slot.yaw,pier.id,i,null);
+  }
+  const crowded={action:"park",regionId,vehicle:"bike",...bay,curbIfTaken:true};
+  const positions=[];
+  for(let i=0;i<22;i++){
+    const stop=commute(db,other,crowded).parking;
+    assert.equal(stop.kind,"street");
+    const dx=Math.abs(stop.x-40*Math.round(stop.x/40)),dz=Math.abs(stop.z-40*Math.round(stop.z/40));
+    assert.ok(Math.abs(Math.min(dx,dz)-2.8)<.01 && Math.max(dx,dz)>=8);
+    assert.ok(positions.every(p=>Math.hypot(p.x-stop.x,p.z-stop.z)>5.4));
+    assert.deepEqual(commute(db,other,crowded).parking,stop);
+    positions.push(stop);
+    db.prepare("UPDATE street_parking SET sku=? WHERE character_id=? AND sku='bike'").run("overflow-"+i,other);
+  }
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM street_parking WHERE lot_id=?").get(pier.id).n,6);
+  for(let i=0;i<2;i++)occupy.run(id,"tow-"+i,regionId,1.5,12,0,null,null,100);
+  towDueCars(db,100);
+  const [a,b]=db.prepare("SELECT * FROM street_parking WHERE towed_at=100").all();
+  assert.ok(!a.lot_id && !b.lot_id && Math.hypot(a.x-b.x,a.z-b.z)>5.4);
+});
+
+test("ten real minutes after an unattended lane stop only the car is towed, including across restart",t=>{
+  const {db,id,other,account,travel,reopen}=start(t,true);
+  const now=Date.now(),vehicle=personalCar(db,account,now);
+  const pier=travel().places.find(p=>p.id==="pier-0");
+  const lane={regionId,action:"park",x:pier.x,z:pier.z-10+1.7,kind:"street",yaw:-Math.PI/2,vehicle,stopped:true,towAt:1};
+  streetPresence(db,id,{regionId,mode:"car",vehicle,x:lane.x,z:lane.z},now-100);
+  const {towAt}=commute(db,id,lane,now);
+  assert.equal(towAt,now+600000);
+  assert.equal(commute(db,id,lane,now+30000).towAt,towAt);
+  const foot={regionId,mode:"foot",x:pier.x,z:pier.z-4,parkedSku:vehicle,towAt};
+  streetPresence(db,id,foot,now+1000);
+  const before=db.prepare("SELECT * FROM district_returns WHERE character_id=?").get(id);
+  assert.equal(before.vehicle,"");
+  const disk=reopen();
+  const vehicleRow=()=>disk.prepare("SELECT * FROM street_parking WHERE character_id=? AND sku=?").get(id,vehicle);
+  assert.equal(vehicleRow().tow_at,towAt);
+  towDueCars(disk,towAt-1);
+  assert.equal(vehicleRow().z,lane.z);
+  assert.equal(streetPresence(disk,id,foot,towAt-1).parking,undefined);
+  towDueCars(disk,towAt);
+  const moved=vehicleRow();
+  assert.equal(moved.tow_at,null);
+  assert.equal(moved.towed_at,towAt);
+  assert.ok(moved.lot_id);
+  assert.deepEqual(disk.prepare("SELECT * FROM district_returns WHERE character_id=?").get(id),before);
+  const notification=streetPresence(disk,id,foot,towAt+1);
+  assert.equal(notification.parking.towedAt,towAt);
+  assert.equal(notification.parking.kind,"lot");
+  assert.equal(notification.parking.x,moved.x);
+  assert.equal(streetPresence(disk,other,foot,towAt+1).parking,undefined);
+  assert.deepEqual(commute(disk,id,{action:"start",regionId,resume:true},towAt+2).parking,notification.parking);
+  towDueCars(disk,towAt+86400000);
+  assert.deepEqual(vehicleRow(),moved);
+});
+
+test("the tow clock excludes curbside stops, active traffic, reboarding, bicycles and garages",t=>{
+  const {db,id,other,account,travel,act}=start(t);
+  const now=Date.now(),vehicle=personalCar(db,account,now);
+  const stop={regionId,action:"park",kind:"street",vehicle,stopped:true,x:10,z:1.6,yaw:-Math.PI/2};
+  const park=(fields={})=>commute(db,id,{...stop,...fields},now);
+  const read=()=>db.prepare("SELECT * FROM street_parking WHERE character_id=? AND sku=?").get(id,vehicle);
+  travel();
+  for(const fields of [{z:2.8},{z:2.6},{x:2.8,z:22,yaw:0}]){
+    assert.equal(park(fields).towAt,undefined);
+    const legal=read();
+    towDueCars(db,now+600001);
+    assert.deepEqual(read(),legal);
+  }
+  const {towAt}=park({x:2.8,z:22,yaw:Math.PI/2});
+  assert.equal(towAt,now+600000);
+  const driver={regionId,mode:"car",vehicle,x:2.8,z:22,stopped:true};
+  streetPresence(db,id,{...driver,previewPaint:2},now+100);
+  assert.equal(read().tow_at,towAt);
+  streetPresence(db,id,driver,towAt-1);
+  assert.equal(read().tow_at,null);
+  const stored=read();
+  for(let i=0;i<20;i++)streetPresence(db,id,{...driver,x:0},towAt+i*1000);
+  towDueCars(db,towAt+600000);
+  assert.deepEqual(read(),stored);
+  assert.equal(commute(db,other,{...stop,vehicle:"bike"},now).towAt,undefined);
+  park();
+  park({z:2.8,stopped:false});
+  towDueCars(db,towAt);
+  assert.equal(read().z,2.8);
+  assert.equal(read().towed_at,null);
+  act("rent");
+  const home=travel().places.find(p=>p.kind==="home"&&p.mine);
+  park({kind:"garage",placeId:home.id,x:home.x+(home.x%40===10?5:-5),z:home.z});
+  const garage=read();
+  towDueCars(db,towAt+600000);
+  assert.deepEqual(read(),garage);
+});
+
+test("older lane stops get one grace period on upgrade while seated and curb returns stay intact",t=>{
+  const {db,id,other,account,reopen}=start(t,true);
+  const vehicle=personalCar(db,account,Date.now());
+  db.exec(`DROP INDEX public_parking_space; DROP INDEX due_street_tows;
+    ALTER TABLE street_parking DROP COLUMN bay;
+    ALTER TABLE street_parking DROP COLUMN lot_id;
+    ALTER TABLE street_parking DROP COLUMN towed_at;
+    ALTER TABLE street_parking DROP COLUMN tow_at;`);
+  const insert=db.prepare("INSERT OR REPLACE INTO street_parking(character_id,sku,region_id,x,z,yaw) VALUES(?,?,?,?,?,?)");
+  insert.run(id,vehicle,regionId,10,1.7,-Math.PI/2);
+  insert.run(id,"parallel",regionId,10,2.8,-Math.PI/2);
+  insert.run(id,"angled",regionId,2.8,16,-Math.PI/2);
+  insert.run(id,"bike",regionId,10,1.7,-Math.PI/2);
+  insert.run(other,vehicle,regionId,11,1.7,-Math.PI/2);
+  db.prepare("INSERT OR REPLACE INTO district_returns(character_id,kind,region_id,vehicle) VALUES(?,'street',?,?)")
+    .run(other,regionId,vehicle);
+  const now=Date.now();
+  const upgraded=reopen();
+  const deadlines=disk=>disk.prepare("SELECT character_id,sku,tow_at FROM street_parking WHERE tow_at IS NOT NULL ORDER BY sku").all();
+  const rows=deadlines(upgraded);
+  assert.deepEqual(rows.map(r=>r.sku).sort(),["angled",vehicle].sort());
+  for(const row of rows){
+    assert.equal(row.character_id,id);
+    assert.ok(row.tow_at>=now+600000&&row.tow_at<=Date.now()+600000);
+  }
+  const restored=reopen();
+  assert.deepEqual(deadlines(restored),rows);
+  assert.match(restored.prepare("EXPLAIN QUERY PLAN SELECT * FROM street_parking WHERE tow_at<=? ORDER BY tow_at LIMIT 32")
+    .get(now).detail,/due_street_tows/);
 });
 
 test("five walkable dealership blocks persist, mask scenery and avoid property sites",t=>{

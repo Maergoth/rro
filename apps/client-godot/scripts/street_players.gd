@@ -62,6 +62,7 @@ func depart() -> void:
 func _process(dt:float) -> void:
 	if departed or observing or not is_instance_valid(street):return
 	clock-=dt
+	if last_on_foot and street.driving and street.parking.has("towAt"):clock=0.
 	if clock<=0. and not waiting and not trip.leaving and not trip.loading and not street.pending_exit:
 		clock=INTERVAL
 		report()
@@ -130,6 +131,13 @@ func report() -> void:
 		"stopped":last_stopped}
 	if mode=="car" and street.dealer and street.dealer.seated:
 		payload.previewPaint=street.exterior_model.get_meta("paint_seed",0)
+	var original:=saved_vehicle()
+	var slot:Dictionary=original.get("parking",street.parking)
+	if slot.has("towAt") and (street.driving and not original or Time.get_ticks_msec()>=int(slot.towClock)):
+		payload.towAt=slot.towAt
+		payload.parkedSku=street.vehicle_id
+	if not original and street.driving and slot.get("kind")=="lot" and street.position_2d.distance_to(street.point(slot))>4.:
+		payload.leavingLot=true
 	if street.position_2d!=point:
 		payload.laneX=street.position_2d.x
 		payload.laneZ=street.position_2d.y
@@ -138,6 +146,34 @@ func report() -> void:
 		else:street.angling.sync_chests([])
 	trip.game.api.request_json(PATH,HTTPClient.METHOD_POST,payload,received,true)
 
+func saved_vehicle() -> Dictionary:
+	if street.dealer and street.dealer.seated:return street.dealer.original
+	if street.ride and street.ride.rider and street.ride.get("original"):return street.ride.original
+	return {}
+
+func parking_update(data:Dictionary) -> void:
+	var original:=saved_vehicle()
+	var slot:Dictionary=original.get("parking",street.parking)
+	if not original and street.driving:
+		if data.has("fallback") and (slot.has("towAt") or slot.get("kind")=="lot"):
+			street.parking=data.fallback
+			if trip.game.get("car_context"):trip.game.car_context.parking=data.fallback
+		return
+	if not slot.has("towAt") or data.get("parking",{}).get("towedAt")!=slot.towAt:return
+	var moved:Dictionary=data.parking
+	if original:
+		original.parking=moved
+		original.car.position=Vector3(moved.x,0.,moved.z)
+		original.car.rotation.y=moved.yaw
+	else:
+		street.cancel_boarding()
+		street.parking=moved
+		street.park_model(moved)
+		street.nearest()
+	if trip.game.get("car_context"):trip.game.car_context={}
+	street.tow_message(moved)
+	street.hud.refresh(1.)
+
 func received(ok:bool,data:Dictionary,_code:int) -> void:
 	waiting=false
 	if not ok:
@@ -145,6 +181,7 @@ func received(ok:bool,data:Dictionary,_code:int) -> void:
 		last_vehicle=""
 	position_reported.emit()
 	if departed or not ok or not is_instance_valid(street):return
+	if data.has("parking") or data.has("fallback"):parking_update(data)
 	if street.angling:street.angling.sync_chests(data.get("chests",[]))
 	if street.ride and street.ride.has_method("notice") and not street.ride.token:street.ride.notice(data.get("ride",{}))
 	if data.has("keys"):
@@ -157,6 +194,7 @@ func sync(list:Array) -> void:
 	if departed:return
 	var now:=Time.get_ticks_msec()*.001
 	var seen:={}
+	var stopped:Array[Vector2]=[]
 	for entry:Variant in list:
 		if not entry is Dictionary or not entry.get("id") is String:continue
 		var id:String=entry.id
@@ -182,6 +220,7 @@ func sync(list:Array) -> void:
 		var shown:Vector2=g.point
 		if shown.distance_to(g.target)>SNAP:g.point=g.target
 		var mode:String=str(entry.get("mode","foot"))
+		if mode=="car" and (g.stopped or g.velocity.length_squared()<.25):stopped.append(g.target)
 		var vehicle:String=str(entry.get("vehicle",""))
 		var paint_seed:=int(entry.get("paintSeed",0))
 		if mode!=str(g.mode) or vehicle!=str(g.vehicle) or g.get("paint_seed",0)!=paint_seed:
@@ -195,6 +234,7 @@ func sync(list:Array) -> void:
 		tag.text=str(entry.get("name","Player"))
 	for id:String in others.keys():
 		if not seen.has(id):remove(id)
+	if not observing and street.has_method("update_pumps"):street.update_pumps(stopped)
 
 func driver_at_reticle() -> String:
 	var selected:=""

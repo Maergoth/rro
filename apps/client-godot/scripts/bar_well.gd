@@ -16,6 +16,7 @@ const GLASS:="87c5d3"
 # Coplanar rubber mats must not overlap even at a grazing camera angle.
 const BOTTLE_PAD:=AABB(Vector3(-.9125,.94,-.1875),Vector3(.951,.02,.135))
 const MIX_PAD:=AABB(Vector3(-.31,.94,-.04),Vector3(.7,.02,.43))
+const ICE_BIN:=Vector3(-.65,.94,.21)
 const BOTTLES:=["174d49","953b31","bb7428","366893","663f69","2f7060","d5844f"]
 const LABELS:=["fdf0c9","ffd987","68342b","cedecb","faead6","eea461","6b2e23"]
 var stations:={}
@@ -66,16 +67,92 @@ func _glass_rack() -> void:
 		_block(Vector3(x,1.,-.329),Vector3(.017,.06,.24),ENAMEL)
 
 func _cold_well() -> void:
-	var base:=Vector3(-.65,.94,.21)
+	var base:=ICE_BIN
 	_block(base+Vector3.UP*.009,Vector3(.491,.018,.391),STEEL)
 	_block(base+Vector3.UP*.017,Vector3(.455,.008,.352),GLINT)
 	_block(base+Vector3.UP*.021,Vector3(.433,.003,.335),"24465b")
-	for i in 24:
-		var p:=base+Vector3((i%6-2.5)*.069,.035+.005*(i%3),(floorf(i/6.)-1.5)*.077)
-		_part("box",p,Vector3(.03,.021,.032),[GLINT,"7eb4c8","99c8d6"][i%3],Vector3(.11*i,i*1.3,.26*i))
-	# A stainless scoop resting at an angle, its handle toward the bartender.
-	_part("bowl",base+Vector3(-.041,.069,.031),Vector3(.052,.029,.066),STEEL,Vector3(0,.6,0))
-	_part("button",base+Vector3(.033,.069,.14),Vector3(.011,.102,.011),GLINT,Vector3(PI/2,.6,0))
+	_disc(base+Vector3(0.,.024,0.),.045,.004,STEEL)
+	for i in 7:
+		var angle:=TAU*i/7.
+		_disc(base+Vector3(.026*cos(angle),.027,.026*sin(angle)),.006,.003,DARK)
+	# Keep the handle on its hook when the bin runs dry.
+	_block(base+Vector3(-.23,.039,.04),Vector3(.067,.057,.172),STEEL)
+	_part("bowl",base+Vector3(-.23,.08,.02),Vector3(.048,.028,.06),GLINT)
+	_part("bowl",base+Vector3(-.23,.087,.02),Vector3(.043,.024,.056),STEEL)
+	_part("button",base+Vector3(-.23,.079,.147),Vector3(.011,.092,.011),GLINT,Vector3(PI/2,0,0))
+
+func _cubes(count:int) -> ArrayMesh:
+	var key:="ice%d"%count
+	if meshes.has(key):return meshes[key]
+	_start()
+	# One cube per serving. Distribute successive scoops across the pan.
+	for i in count:
+		var cell:=(13*i)%36
+		var p:=Vector3((cell%6-2.5)*.064,.048+.003*(i%3),(floorf(cell/6.)-2.5)*.052)
+		var tilt:=Vector3(.078*i,i*1.46,.163*i)
+		_part("box",p,Vector3(.027,.021,.022),[GLINT,"7eb4c8","99c8d6"][i%3],tilt)
+		_part("box",p+Basis.from_euler(tilt).y*.021,Vector3(.021,.001,.019),CREAM,tilt)
+	return _finish(key)
+
+func _glass_fragments() -> ArrayMesh:
+	if meshes.has("fragments"):return meshes.fragments
+	_start()
+	for i in 9:
+		var p:=Vector3((i%3-1)*.128+sin(i*2.4)*.029,.063,(floorf(i/3.)-1.)*.098)
+		var tilt:=Vector3(1.02+i*.24,i*.711,-.21*i)
+		var length:=.048+.008*(i%3)
+		_part("wedge",p,Vector3(.034,.008,length),["126978","0a5553","b64834"][i%3],tilt)
+		_part("wedge",p+Basis.from_euler(tilt).y*.009,Vector3(.03,.001,length*.86),"8ce9df" if i%3!=2 else "ff9a69",tilt)
+	var end:=Vector3(-.037,.076,.082)
+	_part("rim",end,Vector3(.036,.06,.036),"176564",Vector3(1.19,0.,.37))
+	_part("tumbler",end+Vector3(.009,-.006,-.026),Vector3(.033,.028,.033),"149080",Vector3(1.19,0.,.37))
+	return _finish("fragments")
+
+func _hazard() -> ArrayMesh:
+	if meshes.has("hazard"):return meshes.hazard
+	_start()
+	# A camera-facing skull with stepped cheekbones, inset eye sockets
+	# and a coral outline. It stays above this well through every refill.
+	_part("ball",Vector3(0,.026,-.026),Vector3(.136,.123,.042),"d94233")
+	_part("ball",Vector3(0,.031,.005),Vector3(.111,.097,.028),CREAM)
+	_block(Vector3(0,-.058,-.018),Vector3(.157,.084,.034),"d94233")
+	_block(Vector3(0,-.042,.011),Vector3(.127,.067,.027),CREAM)
+	for side:float in [-1.,1.]:
+		_part("ball",Vector3(side*.05,.026,.032),Vector3(.034,.037,.012),DARK)
+		_part("ball",Vector3(side*.066,-.014,.019),Vector3(.034,.022,.008),CREAM)
+		_part("box",Vector3(side*.008,-.014,.031),Vector3(.007,.012,.006),DARK,Vector3(0.,0.,side*.33))
+	for i in 3:_block(Vector3((i-1)*.035,-.066,.027),Vector3(.009,.031,.006),DARK)
+	for i in 2:
+		for side:float in [-1.,1.]:
+			_part("box",Vector3(side*.021,-.137+i*.027,0.),Vector3(.03,.009,.009),"ff634b",Vector3(0.,0.,side*.57))
+	var marker:=_finish("hazard")
+	var mat:=marker.surface_get_material(0) as StandardMaterial3D
+	mat.billboard_mode=BaseMaterial3D.BILLBOARD_ENABLED
+	mat.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+	return marker
+
+func _ice_state(model:Node3D,state:Dictionary) -> void:
+	var broken:bool=state.get("crackedAt",0)>0
+	var hot:=clampi(int(state.get("hotLeft",0)),0,3) if broken else 0
+	var count:=clampi(roundi(36.*state.get("remaining",36)/maxf(1.,state.get("capacity",36))),0,36)
+	# Contaminated ice is no longer usable stock. Each hot bucket melts
+	# another third, then the empty drain is visible until the first refill.
+	if hot:count=hot*12
+	var stamp:=Vector3i(count,hot,int(broken))
+	if model.get_meta("well_ice",Vector3i(-1,-1,-1))==stamp:return
+	model.set_meta("well_ice",stamp)
+	var pan:=model.get_node_or_null("IceCubes") as MeshInstance3D
+	if not pan:pan=_piece(model,"IceCubes",ICE_BIN,_cubes(maxi(1,count)))
+	pan.visible=count>0
+	if count:pan.mesh=_cubes(count)
+	var pieces:=model.get_node_or_null("GlassShards") as MeshInstance3D
+	if hot and not pieces:pieces=_piece(model,"GlassShards",ICE_BIN,_glass_fragments())
+	if pieces:pieces.visible=hot>0
+	var warning:=model.get_node_or_null("GlassHazard") as MeshInstance3D
+	if broken and not warning:
+		warning=_piece(model,"GlassHazard",ICE_BIN+Vector3.UP*.422,_hazard())
+		warning.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if warning:warning.visible=broken
 
 # The casing, cutter, controls and mounting hardware are all part of the
 # existing counter draw. Only the moving paper and screen need extra meshes.
@@ -202,6 +279,7 @@ func _piece(parent:Node3D,key:String,at:Vector3,mesh:ArrayMesh) -> MeshInstance3
 func place(parent:Node3D,at:Vector3,rank:=1) -> Node3D:
 	var digital:=rank>=2
 	var model:=_piece(parent,"BarWell",at,_counter(digital))
+	_ice_state(model,{})
 	if not meshes.has("receipt"):meshes.receipt=Orders.strip()
 	_piece(model,"Receipt",Orders.SLOT,meshes.receipt).hide()
 	if digital:
@@ -271,6 +349,8 @@ func sync(view,data:Dictionary) -> void:
 		return
 	var occupied:={}
 	var bar:Dictionary=data.get("bar",{})
+	for id in stations:
+		if stations[id]:_ice_state(stations[id][0].get_parent(),bar.get("ice",{}).get(id,{}))
 	if bar.has("tickets") and not is_instance_valid(orders):
 		orders=Orders.new()
 		view.add_child(orders)

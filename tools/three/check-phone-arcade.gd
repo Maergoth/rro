@@ -22,6 +22,7 @@ class Device extends Control:
 		add_child(surface)
 		surface.size=Vector2i(980,772)
 		surface.disable_3d=true
+		surface.notify_mouse_entered()
 		surface.render_target_update_mode=SubViewport.UPDATE_DISABLED
 		surface.add_child(page)
 		page.size=Vector2(980,772)
@@ -93,7 +94,7 @@ func layout() -> void:
 			var pt:int=node.get_theme_font_size("font_size")
 			for line in node.text.split("\n"):
 				check(face.get_string_size(line,HORIZONTAL_ALIGNMENT_LEFT,-1,pt).x<=node.size.x+1,"text fits "+line)
-			check(node.get_line_height()*node.get_line_count()<=node.size.y+1,"label height "+node.text)
+			check(node.get_line_height()*node.get_line_count()<=node.size.y+1,"label height %dx%d in %f "%[node.get_line_height(),node.get_line_count(),node.size.y]+node.text)
 
 func check_games() -> void:
 	root.add_child(host)
@@ -126,6 +127,19 @@ func check_games() -> void:
 				press(KEY_SPACE)
 				advance(11)
 				check(arcade.run.points==60,"kite gate")
+				var boost:=InputEventKey.new()
+				boost.keycode=KEY_SHIFT
+				boost.pressed=true
+				host.surface.push_input(boost,true)
+				var offset:int=arcade.run.scroll
+				advance(1)
+				check(arcade.run.scroll==offset+12,"holding Shift doubles flight speed")
+				arcade._process(.016)
+				check(arcade.field.fraction>0 and arcade.field.fraction<1,"kite frame between ticks")
+				boost.pressed=false
+				host.surface.push_input(boost,true)
+				advance(1)
+				check(arcade.run.scroll==offset+18,"normal speed on release")
 			1:
 				press(KEY_RIGHT)
 				advance(1)
@@ -144,6 +158,13 @@ func check_games() -> void:
 				press(KEY_2)
 				check(arcade.phase=="playing" and arcade.run.draft<0,"take second perk")
 			2:
+				var pointer:=InputEventMouseMotion.new()
+				pointer.position=arcade.field.get_global_rect().get_center()+Vector2(168,0)
+				pointer.global_position=pointer.position
+				host.surface.push_input(pointer,true)
+				check(arcade.field.aim>15,"mouse aims right")
+				pointer.position=arcade.field.get_global_rect().get_center()
+				host.surface.push_input(pointer,true)
 				click("Aim left")
 				check(arcade.field.aim==14,"aim one notch")
 				press(KEY_RIGHT)
@@ -155,9 +176,19 @@ func check_games() -> void:
 				advance(1)
 				check(arcade.run.balls==5,"no mid-shot relaunch")
 			3:
+				click("Inventory   ·   I")
+				layout()
+				check(arcade.phase=="pack" and not arcade.is_processing(),"inspect gear before combat")
+				press(KEY_I)
 				tap(arcade.field.get_global_rect().get_center()+Vector2(130,80))
 				advance(8)
 				check(arcade.run.hero.x>300 and arcade.run.hero.y>180,"tap to walk")
+				arcade._process(.016)
+				check(arcade.field.fraction>0 and arcade.field.fraction<1,"crypt frame between ticks")
+				press(KEY_I)
+				advance(10)
+				check(arcade.phase=="pack" and arcade.run.ticks==8,"inventory freezes combat")
+				click("Back   ·   I")
 				press(KEY_SPACE)
 				advance(1)
 				check(arcade.run.cooldown==90 and arcade.special.disabled,"burst cooldown")
@@ -205,6 +236,48 @@ func check_games() -> void:
 	advance(1)
 	check(host.request.ticks==Rules.LIMIT and arcade.phase=="loading","automatic bank on time limit")
 	click("Back to games")
+	click("Play",3)
+	host.reply.call(true,{"ticket":"route","seed":77},200)
+	press(KEY_SPACE)
+	advance(300)
+	var crypt=arcade.run
+	check(arcade.phase=="draft" and crypt.visited==1,"first patrol survived")
+	if crypt.draft==crypt.LOOT:press(KEY_1)
+	layout()
+	var origin:int=crypt.cell
+	var neighbor:int=crypt.cell+1
+	var tile=arcade.overlay.find_child("Room%d"%neighbor,true,false)
+	check(tile and not tile.disabled,"next room unlocked")
+	if tile:tap(tile.get_global_rect().get_center())
+	check(crypt.cell==neighbor and crypt.visited==2 and crypt.multiplier()==112,"step into a harder room")
+	var steps:=0
+	var prompts:={}
+	while not crypt.ended and crypt.depth==1 and steps<Rules.LIMIT:
+		if crypt.draft>=0:
+			if not prompts.has(crypt.draft):
+				layout()
+				prompts[crypt.draft]=true
+				var before:int=crypt.ticks
+				press(KEY_I)
+				advance(5)
+				press(KEY_I)
+				check(arcade.phase=="draft" and crypt.ticks==before,"inspect pack and resume the same choice")
+			var cmd:=crypt_move(crypt,steps,0)
+			if crypt.draft==crypt.MAP and crypt.cell==neighbor:
+				var prior:int=crypt.points
+				arcade.crypt._choose(origin+1)
+				check(crypt.cell==origin and crypt.points==prior and crypt.visited==2,"no points for backtracking")
+				arcade.crypt._choose(neighbor+1)
+			arcade.crypt._choose(cmd)
+		else:
+			var cmd:=crypt_move(crypt,steps,0)
+			if cmd:arcade._command(cmd)
+			advance(1)
+		steps+=1
+	check(crypt.depth==2 and crypt.sealed and crypt.level>1 and crypt.area()==1,"defeat guardian and descend with gear")
+	check(prompts.size()==4 and crypt.gear.max()>0 and crypt.skills.max()>0,"skill, map, trade and loot choices")
+	layout()
+	arcade._menu()
 	click("Classics")
 	var old=host.page.get_child(-1)
 	check(old.buttons.size()==16,"classic memory board")
@@ -216,17 +289,73 @@ func check_games() -> void:
 	print("Phone arcade   ",count," checks   ",failures," failed")
 	quit(1 if failures else 0)
 
+# Prefer an adjacent passage on a shortest route to the chosen room.
+func route(run,goal:int) -> int:
+	var queue:=[goal]
+	var seen:={goal:true}
+	while queue:
+		var here:int=queue.pop_front()
+		for i in 20:
+			if not run.rooms[i] or seen.has(i) or not run.adjacent(i,here):continue
+			if run.rooms[i]==run.BOSS and run.sealed:continue
+			if i==run.cell:return here+1
+			seen[i]=true
+			queue.append(i)
+	return 0
+
+func crypt_move(run,i:int,n:int) -> int:
+	if run.draft==run.MAP:
+		if run.allows(run.STAIRS):return run.STAIRS
+		for kind in [run.CHEST,run.TRADER]:
+			var goal:int=run.rooms.find(kind)
+			if not run.seen.has(goal) and (n%2==0 or kind==run.CHEST):
+				var step:=route(run,goal)
+				if step:return step
+		return route(run,run.rooms.find(run.WARDEN if run.sealed else run.BOSS))
+	if run.draft==run.LOOT:return 1 if run.gear[run.slot]<run.rank else 3
+	if run.draft==run.MARKET:return 1 if run.allows(1) else 2 if run.allows(2) else 3
+	if run.draft==run.SKILL:
+		for skill in [4,0,2,1,7,5,3,6]:
+			if skill in run.options:return run.options.find(skill)+1
+		return 1
+	if run.tonics and run.hp<=run.maximum()-12:return run.POTION
+	if run.cooldown<=0 and run.enemies.any(func(e):return run.hero.distance_squared_to(e.at)<132*132):return 1
+	if i%12==0:
+		var theta:=i*.037+n*.36
+		return 2+roundi(300+170*cos(theta))+600*roundi(180+117*sin(theta))
+	return 0
+
 func traces() -> void:
+	var kiln=Rules.create(1,77)
+	for i in 6:kiln.tick(4)
+	check(kiln.points==0 and kiln.draft>=0,"level without a clear gives zero points")
+	var tide=Rules.create(2,77)
+	tide.pegs=[Vector2i(300,50),Vector2i(215,70)] as Array[Vector2i]
+	tide.orange={Vector2i(300,50):true}
+	tide.tick(15)
+	check(tide.orange.is_empty() and tide.age and tide.draft<0,"last orange does not stop a live ball")
+	while tide.age:tide.tick(0)
+	check(tide.draft>=0 and tide.level==2 and tide.orange.size()==4,"level ends after the ball")
+	var kite=Rules.create(0,47)
+	for i in 40:
+		kite.towers[0]=Vector2i(108,180)
+		kite.y=180
+		kite.dy=0
+		kite.tick(0)
+		check((kite.draft>=0)==(i==39),"40 gates at level one")
+	check(kite.options.size()==3 and kite.options[0]!=kite.options[1] and kite.options[0]!=kite.options[2] and kite.options[1]!=kite.options[2],"unique perks")
 	var results:=[]
 	var start:=Time.get_ticks_usec()
 	var total:=0
 	for mode in 4:
+		var best:=1
 		for n in 12:
 			var initial:=2147483646-n*135781912
 			var run=Rules.create(mode,initial)
 			for i in Rules.LIMIT:
 				var action:=0
-				if run.draft>=0:action=1+(n+i)%3
+				if mode==3:action=crypt_move(run,i,n)
+				elif run.draft>=0:action=1+(n+i)%3
 				else:
 					match mode:
 						0:
@@ -237,17 +366,17 @@ func traces() -> void:
 									nearest=t.x
 									center=t.y
 							if run.dy>=0 and run.y+run.dy>center+12:action=1
+							if n%2 and i==0:action|=4
 						1:action=4 if i%6==0 else [1,2,3][(i+n+floori(i/6.))%3]
 						2:
 							if not run.age:action=(n+i)%29+1
-						3:
-							if run.cooldown<=0 and i>45:action=1
-							elif i%32==0:action=(n*45+i*780)%216000+2
 				run.tick(action)
 				if run.ended:break
-			check(run.level>1 and run.points>0 and run.ended,"seeded progression "+str([mode,n]))
+			best=maxi(best,run.level)
+			check((run.level>1 or mode==2) and (run.points>0 or mode==1) and run.ended,"seeded run "+str([mode,n]))
 			total+=run.ticks
 			results.append([mode,initial,run.ticks,run.tape,run.points,run.level])
+		check(best>=3,"seeded progression through multiple levels "+str(mode))
 	print("Phone arcade   ",total," local ticks   ",Time.get_ticks_usec()-start," microseconds")
 	var path:=OS.get_environment("RRO_ARCADE_TRACES")
 	if path:

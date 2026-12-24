@@ -34,6 +34,9 @@ var tube_vent:bool
 var sporting:bool
 var piping:bool
 
+static func built_in_tablet(model:String,dollars:int) -> bool:
+	return model=="comet" or dollars>=3000
+
 func _init(model:String,dollars:int,base:int,exterior:Color) -> void:
 	recipe=model
 	price=dollars

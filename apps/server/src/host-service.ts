@@ -9,10 +9,12 @@ import {addCovers,collectCovers} from "./cleanup.js";
 import {transaction} from "./database.js";
 import {blockedTables} from "./table-blocks.js";
 import {barSections,counterId,expandStools} from "./dining-tables.js";
+import type {HostQuestion,MoveOffer} from "./host-hospitality.js";
 
 type Table=ReturnType<typeof freeTables>[number];
 type Choice={table:string,capacity:number,object:string,dirty:boolean,dirtyTable?:boolean,code?:number,members?:Table[]};
-export type Seating={guests:number,capacity:number,table:string,choices?:Choice[],canDecline?:boolean};
+export type Seating={guests:number,capacity:number,table:string,choices?:Choice[],canDecline?:boolean,
+  question?:HostQuestion,move?:MoveOffer};
 
 // Cumulative walk-in frequencies in ten thousand draws. Explicit parties,
 // group reservations and opening lines keep their chosen size.

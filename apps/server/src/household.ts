@@ -21,6 +21,10 @@ const recipes=[
 type Lot={key:string,portions:number,until:number};
 type Stock={lots:Lot[],meal?:{id:string,name:string,xp:number,until:number}};
 const day=86400000;
+export function hasPremiumPhone(db:Database,id:string){
+  const model=deviceModel(Number(db.prepare("SELECT phone FROM households WHERE character_id=?").get(id)?.phone));
+  return !!model&&model!=="basic";
+}
 export function hasPhone(db:Database,id:string){
   return !!db.prepare("SELECT phone FROM households WHERE character_id=?").get(id)?.phone;
 }

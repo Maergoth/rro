@@ -64,7 +64,7 @@ func show_layout(exterior:Dictionary) -> void:
 	var cover:=swatch(roof.get("colorId","slate"))
 	if house and address.has("snapshot"):
 		Facade.new().build(self,address.snapshot,paint,style,cover)
-	else:structure(house,paint,style,cover)
+	elif not address.get("yard_only",false):structure(house,paint,style,cover)
 	yard=true
 	configure_lot()
 	var paving:={}

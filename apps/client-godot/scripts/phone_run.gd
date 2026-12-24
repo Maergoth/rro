@@ -6,10 +6,12 @@ const TITLES:=["Kite Post","Glass Kiln","Pearl Tide","Salt Crypt"]
 const LIMIT:=4800
 const STEP:=.05
 const PICKS:=[
-	["+1 shield","Wider gates","+12 pickup range","+10 per gate"],
-	["Clear bottom row","Slower glass","+65 per cascade","+10 per tile"],
-	["+2 pearls","Wider net","+10 per chain hit","+10 per peg"],
-	["+5 health","+1 damage","+30 bolt range","+10 per guard"]]
+	["+1 shield","+6 gate clearance","+16 pickup range","+15 per gate",
+	"+50 per gold","+2 shields","Gentle descent","Longer crash protection",
+	"+30 for clean gates","Double gold & +2 shields"],
+	["Clear bottom row","Slower glass","+65 per clear","+10 per tile",
+	"Clear tallest column","Solid next piece","+100 for 6+ tiles","Triple chain bonus","Clear two bottom rows"],
+	["+2 pearls","Wider net","+10 per chain hit","+10 per peg"]]
 
 class Run:
 	var state:=1
@@ -65,7 +67,41 @@ class Kite extends Run:
 	var wide:=0
 	var magnet:=0
 	var towers:Array[Vector2i]=[]
+	const EVERY:=40
+	const RARITIES:=["gray","green","gray","green","blue","blue","purple","green","purple","orange"]
+	const WEIGHTS:=[20,13,20,13,8,8,4,10,4,1]
+	var options:Array[int]=[]
 	var scroll:=0
+	var boost:=false
+	var gold:=50
+	var fall_limit:=11
+	var protection:=16
+	var clean:=0
+	var previous_y:=180
+	var previous_scroll:=0
+	var previous_dy:=0
+
+	func reward() -> void:
+		level+=1
+		points+=100
+		draft=0
+		options.clear()
+		var weights:Array=WEIGHTS.duplicate()
+		if fall_limit<=6:weights[6]=0
+		if wide>=60:weights[1]=0
+		for pick in 3:
+			var total:=0
+			for weight in weights:total+=int(weight)
+			var ticket:=roll(total)
+			for i in weights.size():
+				ticket-=weights[i]
+				if ticket<0:
+					options.append(i)
+					weights[i]=0
+					break
+
+	func perk_name(index:int) -> String:
+		return PICKS[0][options[index]]
 
 	func _init(initial:int) -> void:
 		super(initial,0)
@@ -75,15 +111,29 @@ class Kite extends Run:
 		return mini(104,maxi(43,74-3*level)+wide)
 
 	func step(action:int) -> void:
+		previous_y=y
+		previous_scroll=scroll
+		previous_dy=dy
 		if draft>=0:
-			match choose(action):
+			draft=-1
+			match options[action-1]:
 				0:shield+=1
-				1:wide+=5
-				2:magnet+=12
+				1:wide+=6
+				2:magnet+=16
+				3:bonus+=15
+				4:gold+=50
+				5:shield+=2
+				6:fall_limit=maxi(6,fall_limit-3)
+				7:protection+=24
+				8:clean+=30
+				9:
+					gold*=2
+					shield+=2
 			return
-		var speed:=mini(10,5+level)
+		if action&4:boost=not boost
+		var speed:=mini(10,5+level)*(2 if boost else 1)
 		scroll+=speed
-		dy=-8 if action else mini(11,dy+1)
+		dy=-8 if action&1 else mini(fall_limit,dy+1)
 		y+=dy
 		grace-=1
 		var hit:=y<10 or y>350
@@ -93,9 +143,9 @@ class Kite extends Run:
 			var distance:=absi(t.y-y)
 			if absi(t.x-105)<=28 and distance+10>gap():hit=true
 			if t.x<105 and t.x+speed>=105:
-				points+=60+bonus+(50 if distance<=18+magnet else 0)
+				points+=60+bonus+(gold if distance<=18+magnet else 0)+(clean if not hit and grace<=0 else 0)
 				gates+=1
-				if gates%4==0:reward()
+				if gates%EVERY==0:reward()
 			if t.x< -24:
 				t.x+=825
 				t.y=110+roll(141)
@@ -106,9 +156,10 @@ class Kite extends Run:
 					ended=true
 					return
 				shield-=1
-			grace=16
+			grace=protection
 			dy=0
 			y=180
+			previous_y=y
 
 class Kiln extends Run:
 	const DIRECTIONS:=[Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT,Vector2i.UP]
@@ -117,6 +168,10 @@ class Kiln extends Run:
 	var y:=0
 	var rot:=0
 	var fall:=0
+	const RARITIES:=["green","gray","blue","gray","green","blue","purple","orange","purple"]
+	var options:Array[int]=[]
+	var big:=0
+	var multiplier:=1
 	var placed:=0
 	var slow:=0
 	var chain:=0
@@ -134,9 +189,29 @@ class Kiln extends Run:
 			grid[i]=1+(int((i-88)*.5)+initial)%4
 			grid[i+1]=grid[i]
 
+	func reward() -> void:
+		# Level progress and score are separate. Only clearing glass scores.
+		level+=1
+		draft=0
+		options.clear()
+		var weights:=[12,20 if slow<18 else 0,8,20,12,8,4,1,4]
+		for pick in 3:
+			var ticket:=roll(int(weights.reduce(func(a,b):return a+b)))
+			for i in weights.size():
+				ticket-=weights[i]
+				if ticket<0:
+					options.append(i)
+					weights[i]=0
+					break
+
+	func perk_name(index:int) -> String:
+		return PICKS[1][options[index]]
+
 	func valid(px:int,py:int,r:int) -> bool:
-		var b:Vector2i=Vector2i(px,py)+DIRECTIONS[r]
-		return px>=0 and px<8 and b.x>=0 and b.x<8 and py<12 and b.y>=0 and b.y<12 and not grid[px+py*8] and not grid[b.x+b.y*8]
+		for i in pair.size():
+			var p:Vector2i=Vector2i(px,py)+DIRECTIONS[r]*i
+			if p.x<0 or p.x>=8 or p.y<0 or p.y>=12 or grid[p.x+p.y*8]:return false
+		return true
 
 	func settle() -> void:
 		var combo:=1
@@ -170,17 +245,30 @@ class Kiln extends Run:
 					flashes.append_array(group)
 					lit_until=ticks+6
 			if not cleared:break
-			points+=cleared*(20+bonus)*combo+chain
+			points+=cleared*(20+bonus)*(1+(combo-1)*multiplier)+chain+(big if cleared>=6 else 0)
 			combo+=1
 
 	func step(action:int) -> void:
 		if draft>=0:
-			match choose(action):
-				0:
-					for i in range(88,96):grid[i]=0
+			draft=-1
+			var perk:=options[action-1]
+			match perk:
+				0,4,8:
+					var col:=-1
+					if perk==4:
+						var highest:=Array(grid).find_custom(func(v):return v!=0)
+						if highest>=0:col=highest%8
+					for i in 96:
+						if not grid[i] or (i%8!=col if perk==4 else i<(80 if perk==8 else 88)):continue
+						grid[i]=0
+						points+=20+bonus
 					settle()
 				1:slow+=2
 				2:chain+=65
+				3:bonus+=10
+				5:upcoming.fill(upcoming[0])
+				6:big+=100
+				7:multiplier+=2
 			return
 		var px:int=x+(-1 if action==1 else 1 if action==2 else 0)
 		var r:int=(rot+(1 if action==3 else 0))%4
@@ -194,14 +282,15 @@ class Kiln extends Run:
 			y+=1
 			if action!=4:return
 		var index:int=x+y*8
-		grid[index]=pair[0]
-		grid[index+[1,8,-1,-8][rot]]=pair[1]
+		for i in pair.size():grid[index+[1,8,-1,-8][rot]*i]=pair[i]
 		settle()
 		x=3
 		y=0
 		rot=0
 		pair=upcoming
 		upcoming=[1+roll(4),1+roll(4)]
+		# Preview the first long piece one drop before level three.
+		if placed+2>=12:upcoming.append(1+roll(4))
 		if not valid(3,0,0):ended=true
 		else:
 			placed+=1
@@ -220,6 +309,8 @@ class Pearl extends Run:
 	var clock:=0
 	var streak:=0
 	var pegs:Array[Vector2i]=[]
+	var orange:Dictionary={}
+	var previous_net:=530
 	var trail:Array[Vector2]=[]
 	var sparkle:=Vector2.ZERO
 	var lit_until:=-1
@@ -230,14 +321,37 @@ class Pearl extends Run:
 
 	func rack() -> void:
 		pegs.clear()
-		for i in 45:
-			pegs.append(Vector2i(50+62*(i%9)+roll(21)-10,86+51*floori(i/9.)+roll(13)-6))
+		orange.clear()
+		var rows:=mini(7,4+level)
+		# Open lanes first, then staggered reefs, chevrons and split waves.
+		for row in rows:
+			for col in 9:
+				var dx:=roll(21)-10
+				var dy:=roll(13)-6
+				var px:int=50+62*col+dx
+				var py:int=86+int(204.*row/(rows-1))+dy
+				if level>1:
+					px=60+60*col+dx/2
+					var bend:=absi(col-4)
+					var reef:=(level-2)%3
+					match reef:
+						0:px+=16 if row%2 else -16
+						1:py+=9*(bend-2)
+						2:
+							px+=8*(row%3-1)
+							py+=[0,18,24,18,0,-18,-24,-18,0][col]
+					py=py-dy+int(dy*.5)
+				pegs.append(Vector2i(px,py))
+		for i in target():
+			var row:int=(i*3+floori(i/3.))%rows
+			var col:int=[4,1,7,3,6,2,5,0,8][i]
+			orange[pegs[row*9+col]]=true
 
 	func net() -> int:
 		return 70+absi(clock*5%920-460)
 
 	func target() -> int:
-		return mini(24,6+2*level)
+		return mini(9,2+level)
 
 	func step(action:int) -> void:
 		if draft>=0:
@@ -246,6 +360,7 @@ class Pearl extends Run:
 				1:wide+=18
 				2:combo+=10
 			return
+		previous_net=net()
 		clock+=1
 		if not age:
 			if not action:return
@@ -276,8 +391,8 @@ class Pearl extends Run:
 				vy-=int(float(k*delta.y)/d)
 			sparkle=pegs[i]
 			lit_until=ticks+5
+			if orange.erase(pegs[i]):cleared+=1
 			pegs.remove_at(i)
-			cleared+=1
 			points+=35+bonus+streak*(6+combo)
 			streak+=1
 			break
@@ -288,84 +403,18 @@ class Pearl extends Run:
 		age=0
 		x=300
 		y=26
-		if cleared>=target():
+		if orange.is_empty():
 			reward()
 			cleared=0
 			balls+=4
 			rack()
 		elif not balls:ended=true
 
-class Crypt extends Run:
-	var hero:=Vector2i(300,180)
-	var target:=Vector2i(300,180)
-	var hp:=10
-	var damage:=1
-	var reach:=115
-	var cooldown:=0
-	var strike:=0
-	var hurt:=0
-	var enemies:Array[Dictionary]=[]
-	var bolt:=Vector2.ZERO
+const Crypt=preload("res://scripts/salt_crypt.gd")
 
-	func _init(initial:int) -> void:
-		super(initial,3)
-		wave()
-
-	func wave() -> void:
-		enemies.clear()
-		for i in mini(15,3+level):
-			var boss:=i==0 and level%3==0
-			var health:=(2+floori(level*.5))*(3 if boss else 1)
-			enemies.append({"at":Vector2i(575 if i%2 else 25,26+roll(309)),"hp":health,"max":health,"boss":boss})
-
-	func move(at:Vector2i,dest:Vector2i,speed:int) -> Vector2i:
-		var delta:=dest-at
-		var m:=maxi(speed,maxi(absi(delta.x),absi(delta.y)))
-		return at+Vector2i(int(float(delta.x*speed)/m),int(float(delta.y*speed)/m))
-
-	func step(action:int) -> void:
-		if draft>=0:
-			match choose(action):
-				0:hp+=5
-				1:damage+=1
-				2:reach+=30
-			wave()
-			return
-		if action>=2:target=Vector2i(clampi((action-2)%600,20,580),clampi(floori((action-2)/600.),20,340))
-		hero=move(hero,target,7)
-		cooldown-=1
-		strike-=1
-		hurt-=1
-		if action==1:cooldown=90
-		var nearest:int=reach*reach+1
-		var victim:=-1
-		for i in enemies.size():
-			var e:Dictionary=enemies[i]
-			e.at=move(e.at,hero,mini(6,2+floori(level/3.))-(1 if e.boss else 0))
-			var d:int=hero.distance_squared_to(e.at)
-			if action==1 and d<=155*155:e.hp-=damage+2
-			if e.hp>0 and d<nearest:
-				victim=i
-				nearest=d
-		if strike<=0 and victim>=0:
-			enemies[victim].hp-=damage
-			bolt=enemies[victim].at
-			strike=9
-		var survivors:Array[Dictionary]=[]
-		for e in enemies:
-			if e.hp<=0:points+=(200 if e.boss else 40)+bonus
-			else:
-				survivors.append(e)
-				if hurt<=0 and hero.distance_squared_to(e.at)<=(1296 if e.boss else 625):
-					hurt=18
-					hp-=3 if e.boss else 1
-		enemies=survivors
-		if hp<=0:ended=true
-		elif enemies.is_empty():reward()
-
-static func create(game:int,initial:int) -> Run:
+static func create(game:int,initial:int) -> RefCounted:
 	match game:
 		0:return Kite.new(initial)
 		1:return Kiln.new(initial)
 		2:return Pearl.new(initial)
-	return Crypt.new(initial)
+	return Crypt.new(initial,LIMIT)

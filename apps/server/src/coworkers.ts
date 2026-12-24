@@ -1,4 +1,5 @@
-import {substitutes,type Assistant} from "./staff.js";
+import {applyBonuses,covering,failurePenalty,ShiftBreaks,shiftProfiles,taskTime,workTime,type Worker} from "./employee-performance.js";
+export {workTime,type Worker};
 import {ApiError,type Database} from "./types.js";
 import {recipeItem,type Board} from "./menu-board.js";
 import {beginWash,hands,interruptWash} from "./hygiene.js";
@@ -20,8 +21,7 @@ type WorkRoute={stop:string;spot?:Station;applianceId?:string;arrived?:number;wa
   pickup?:string;returning?:boolean;tray?:{id:string;meal:Details;ctx:Details};haul?:Haul};
 type Pan={applianceId:string;turning:boolean};
 type Assignment={id:string;activityId:string;tableObjectId:string|null;until:number;route?:WorkRoute};
-export type Worker=Assistant & {slot:string;roleId:string;homeRoleId:string};
-type Candidate={id:string;party_id:string|null;activity_id:string;created_at:number;updated_at:number;due_at:number;priority:number;context_json:string;phase_index?:number};
+type Candidate={id:string;party_id:string|null;activity_id:string;owner_role_id?:string;created_at:number;updated_at:number;due_at:number;priority:number;context_json:string;phase_index?:number};
 
 type SideAction={action:"prep"|"start"|"bake"|"finish";sideId?:string;id?:string;count?:number;applianceId?:string;position?:number};
 type SideWork=Candidate & {sideJob:SideAction};
@@ -73,13 +73,8 @@ export function sideWork({sideOrders,sidePans,ovens,benches}:ReturnType<typeof s
   return {routes,preparing};
 }
 
-// The same worker can juggle heat and prep, but cannot simultaneously
-// complete an entire backlog of fresh tickets on consecutive ticks.
-export function workTime(ms:number,level:number){
-  return Math.round(ms*(1.48-.1*level));
-}
-export function coworkerQuality(level:number,modifier:number,pressure:number,late:number,missed:boolean,roll=Math.random()){
-  return Math.max(5,Math.min(92,55+level*5+Math.floor(roll*15)+modifier-pressure-late-(missed?30:0)));
+export function coworkerQuality(level:number,modifier:number,pressure:number,late:number,missed:boolean,roll=Math.random(),charisma=1,grace=false){
+  return Math.max(5,Math.min(92,55+level*5+Math.floor(roll*15)+modifier-pressure-late-(missed?failurePenalty(30,charisma,grace):0)));
 }
 
 type Details=Record<string,unknown>;
@@ -234,15 +229,20 @@ const reliefDelay:Record<string,[number,number]>={
   "dishwasher-scrape-waste":[60,90],
   [cleanDelivery]:[45,75],
 };
-export function needsRelief(task:Candidate,now:number,staffed:boolean){
+export function needsRelief(task:Candidate,now:number,staffed:boolean,intelligence=5,adapt=false){
   const delay=reliefDelay[task.activity_id];
-  if(!delay || now-Math.max(task.created_at,task.updated_at)<1000*delay[staffed?1:0])return false;
+  if(!delay)return false;
+  // Adapt sooner at an uncovered station. Never shorten the window a
+  // human employee has to pick up their own ticket.
+  const grace=staffed?delay[1]*1000:adapt?15_000:Math.max(15_000,1000*delay[0]*(1-.04*(intelligence-5)));
+  if(now-Math.max(task.created_at,task.updated_at)<grace)return false;
   const c=JSON.parse(task.context_json);
   return !(c.practice || c.surface || c.guestChallenge || c.reorderStage==="call");
 }
 
 export class Coworkers{
-  private crews=new Map<string,Map<string,Assistant>>();
+  private crews=new Map<string,ReturnType<typeof shiftProfiles>>();
+  private breaks=new Map<string,ShiftBreaks>();
   private assignments=new Map<string,Map<string,Assignment>>();
   private handoffs=new Map<string,Map<string,{party:string;activity:string;at:number}>>();
   private blocked=new Map<string,Map<string,number>>();
@@ -250,6 +250,7 @@ export class Coworkers{
   constructor(private db:Database){}
   close(shift:string){
     this.crews.delete(shift);
+    this.breaks.delete(shift);
     this.assignments.delete(shift);
     this.handoffs.delete(shift);
     this.blocked.delete(shift);
@@ -257,13 +258,14 @@ export class Coworkers{
   }
   roster(shift:string,house:string,slots:Seat[]){
     if(!this.crews.has(shift)){
-      const venue=this.db.prepare("SELECT id,is_npc,concept,build_width,build_height FROM restaurants WHERE id=?").get(house);
-      this.crews.set(shift,substitutes(venue as Parameters<typeof substitutes>[0],slots));
+      this.crews.set(shift,shiftProfiles(this.db,house,shift,slots));
+      this.breaks.set(shift,new ShiftBreaks());
       this.assignments.set(shift,new Map());
       this.handoffs.set(shift,new Map());
       this.blocked.set(shift,new Map());
     }
     const roster=this.crews.get(shift)!;
+    const rest=this.breaks.get(shift)!,now=Date.now();
     const workers:Worker[]=[];
     const cover=new Map(this.db.prepare("SELECT id,cover_role FROM duty_slots WHERE service_shift_id=? AND cover_role IS NOT NULL")
       .all(shift).map(r=>[String(r.id),String(r.cover_role)]));
@@ -272,14 +274,22 @@ export class Coworkers{
         const jobs=this.assignments.get(shift)!;
         if(jobs.get(seat.id)?.route?.haul?.stock?.carry)returnStock(this.db,shift,npcServerId(seat.id));
         jobs.delete(seat.id);
+        rest.remove(seat.id);
         continue;
       }
       const person=roster.get(seat.roleId+"/"+seat.slotIndex);
       const roleId=cover.get(seat.id)??seat.roleId;
-      if(person)workers.push({...person,roleId,homeRoleId:seat.roleId,slot:seat.id,
-        level:Math.max(1,person.level-(roleId===seat.roleId?0:1))});
+      if(!person)continue;
+      const worker={...person,roleId,homeRoleId:seat.roleId,slot:seat.id,
+        ...(rest.resting(seat.id,now)?{onBreak:true}:{})};
+      workers.push(worker);
     }
+    applyBonuses(workers);
+    for(const [i,p] of workers.entries())if(p.roleId!==p.homeRoleId)workers[i]=covering(p);
     return workers;
+  }
+  pause(shift:string,person:Worker,now:number,occupied:boolean){
+    return this.breaks.get(shift)!.pause(person,now,occupied || this.tending(shift,person.slot) || !!this.working(shift,person.slot));
   }
   floor(shift:string,house:string){
     const slots=this.db.prepare("SELECT id,role_id roleId,slot_index slotIndex,staffing FROM duty_slots WHERE service_shift_id=?")
@@ -289,12 +299,13 @@ export class Coworkers{
     return this.roster(shift,house,slots).filter(p=>p.homeRoleId!=="manager")
       .map(p=>{
         const carrying=this.loaded(shift,p.slot),leading=this.leading(shift,p.slot);
-        return {...p,busy:cooking.has(p.slot) || carrying || leading,carrying,...(leading?{leading}:{})};
+        return {...p,coverLevel:covering(p).level,busy:!!p.onBreak || cooking.has(p.slot) || carrying || leading,carrying,...(leading?{leading}:{})};
       });
   }
   assign(shift:string,house:string,slot:string,roleId:string,hasBar=false){
     const person=this.floor(shift,house).find(p=>p.slot===slot);
     if(!person)throw new ApiError(409,"Choose an NPC on this shift.");
+    if(person.onBreak)throw new ApiError(409,"Wait for their break to finish.");
     if(!["server","chef","cook","host-busser","dishwasher","bartender"].includes(roleId))throw new ApiError(400,"Choose a floor job.");
     if(roleId==="bartender" && !hasBar && person.homeRoleId!=="bartender")
       throw new ApiError(409,"A working bar with a clear pickup aisle is required.");
@@ -315,17 +326,20 @@ export class Coworkers{
     return {slot,roleId,name:person.name};
   }
   display(shift:string,person:Worker){
+    const badge={name:person.name,level:person.level,roleId:person.roleId,rarity:person.rarity,
+      ...(person.symbol?{symbol:person.symbol,bonusActive:!!person.bonusActive}:{})};
+    if(person.onBreak)return {...badge,activityId:"staff.break",tableObjectId:null};
     const job=this.assignments.get(shift)?.get(person.slot);
     const route=job?.route;
     const escort=activeEscort(route);
     const hot=this.watches.get(shift)?.get(person.slot);
-    if(hot && (hot.turning || !job))return {name:person.name,level:person.level,roleId:person.roleId,
+    if(hot && (hot.turning || !job))return {...badge,
       activityId:hot.turning?"cook-heat-control":null,tableObjectId:null,applianceId:hot.applianceId};
     const haul=job && route?.haul && !route.pickup
       ?route.haul.stock?{stockCarry:route.haul.stock.carry}
         :route.haul.load?{cleanTaskId:job.id,cleanLoad:route.haul.load}:{trashTaskId:job.id,trashBag:true}
       :undefined;
-    return {name:person.name,level:person.level,roleId:person.roleId,activityId:job?.activityId??null,tableObjectId:job?.tableObjectId??null,
+    return {...badge,activityId:job?.activityId??null,tableObjectId:job?.tableObjectId??null,
       ...(escort?{leadingPartyId:escort.partyId,...(escort.seatingAt!=null?{seatingAt:escort.seatingAt}:{})}:{}),
       ...(route?.applianceId?{applianceId:route.applianceId}:{}),
       ...(route?.spot?{workSpot:route.spot,stop:route.stop}:route && (route.returning || haul)?{returnTo:route.stop}:{}),
@@ -383,7 +397,7 @@ export class Coworkers{
         if(!destinationId)break;
         const stock:StockRun={house,kind,item:item.id,count,ready:item.ready,destinationId};
         team.set(person.slot,{id,activityId:"kitchen.stock",tableObjectId:null,until:now,
-          route:{stop:"walkIn",pickup:"walkIn",workMs:workTime(3000,person.level),haul:{stock,destination:kind==="protein"?"range":"prep"}}});
+          route:{stop:"walkIn",pickup:"walkIn",workMs:taskTime(3000,person),haul:{stock,destination:kind==="protein"?"range":"prep"}}});
         return true;
       }
     }
@@ -436,11 +450,13 @@ export class Coworkers{
   // Higher skill notices impending deadlines and pickups earlier.
   plan<T extends Candidate>(shift:string,person:Worker,available:T[],now:number,base:(t:T)=>number,at?:(stop:string)=>boolean,
     station?:(t:T,c:Details)=>Station|string|undefined,admit?:(task:T)=>boolean,mopBay?:()=>Station|undefined){
+    if(person.onBreak)return;
     const team=this.assignments.get(shift)!;
     const blocked=this.blocked.get(shift)!;
     for(const [key,until] of blocked)if(now>=until)blocked.delete(key);
     const current=team.get(person.slot);
     const held=available.find(t=>t.id===current?.id);
+    if(person.legend==="adapt" && held?.owner_role_id && held.owner_role_id!==person.roleId)person=covering(person);
     const stock=current?.route?.haul?.stock;
     const mop=current?.route?.mop;
     const continuing=current && held && held.updated_at<=now && current.until>=held.updated_at;
@@ -504,7 +520,7 @@ export class Coworkers{
           }
           route.stop=current.tableObjectId!;
           delete route.arrived;
-          route.workMs=workTime(route.escort.visitor?5000:seatingMs,person.level);
+          route.workMs=taskTime(route.escort.visitor?5000:seatingMs,person);
           return;
         }
         if(route.returning){
@@ -576,7 +592,7 @@ export class Coworkers{
           delete route.arrived;
           delete route.spot;
           const place=route.haul?2000+1000*(route.haul.load?.length??1):route.tray?.meal.quantity===2?7000:4000;
-          route.workMs=workTime(place+1000*(route.drinkGroup?.length??0),person.level);
+          route.workMs=taskTime(place+1000*(route.drinkGroup?.length??0),person);
           return;
         }
       }
@@ -609,6 +625,7 @@ export class Coworkers{
       const railPickup=at && t.activity_id===delivery && t.context_json.includes('"barGlass":');
       const urgency=t.priority+Math.min(50,Math.max(0,(5*person.level-(t.due_at-now)/1000)*2))
         +Math.max(0,now-(t.created_at??t.updated_at)-45_000)/1500
+        +(person.legend==="adapt" && t.owner_role_id && t.owner_role_id!==person.roleId?90:0)
         +(followUp?210:0)+(hotPickup?145:railPickup?90:0)
         +(t.activity_id===delivery?25+person.level*5:0);
       if(!pick || urgency>best || urgency===best && t.due_at<pick.due_at){
@@ -617,6 +634,7 @@ export class Coworkers{
       }
     }
     if(!pick)return;
+    if(person.legend==="adapt" && pick.owner_role_id && pick.owner_role_id!==person.roleId)person=covering(person);
     const context=JSON.parse(pick.context_json);
     // Never advertise an unseen reorder through the location of a helper.
     const party=pick.party_id??context.prebus?.party;
@@ -639,7 +657,8 @@ export class Coworkers{
     const tableObjectId=table?String(table.object_id):null;
     let route=at?carryRoute(this.db,shift,pick,context)
       ??workRoute(pick,context,tableObjectId,Number(table?.size??1),station?.(pick,context)):undefined;
-    const duration=workTime(visitMs??base(pick),person.level);
+    // Restocking and the ice cleanup trips have fixed handling times.
+    const duration=pick.activity_id==="bartender-restock"?base(pick):taskTime(visitMs??base(pick),person);
     if(at && context.cleanup==="spills"){
       const bay=mopBay?.();
       if(!bay || !route?.spot)return;
@@ -650,8 +669,8 @@ export class Coworkers{
     if(route?.escort){
       const prior=context.escort as Escort|undefined;
       const remaining=route.escort.visitor?3000:prior?seatingMs*(1-prior.menus.length/Number(table?.size??1)):greetingMs;
-      route.workMs=workTime(remaining,person.level);
-    }else if(route)route.workMs=route.pickup?workTime(route.haul || route.mop || context.drinkOnly?3000:6000,person.level):duration;
+      route.workMs=taskTime(remaining,person);
+    }else if(route)route.workMs=route.pickup?taskTime(route.haul || route.mop || context.drinkOnly?3000:6000,person):duration;
     team.set(person.slot,{id:pick.id,activityId:pick.activity_id,tableObjectId,...(route?{route}:{}),
       // The first input interval has already passed before the worker can
       // act. Count it once, even when the last simulation tick ran late.

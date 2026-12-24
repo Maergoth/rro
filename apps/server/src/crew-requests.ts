@@ -2,10 +2,11 @@ import type {Snapshot} from "./types.js";
 
 // Coworkers can point out work. They never reserve a task, change a deadline
 // or complete it by talking to the player.
-type Cue={key:string;from:string[];text:string;priority:number;preferred?:string};
+type Cue={key:string;from:string[];text:string;priority:number;preferred?:string;tip?:string};
 type Position={id:string;x:number;y:number;round?:{intent:string;partnerId?:string}};
 type Approach={slotId:string;playerId:string;key:string;name:string;until:number;spoken?:CrewRequest};
-type Memory={next:number;seen:Map<string,number>;active?:Approach};
+type Memory={next:number;seen:Map<string,number>;active?:Approach;x:number;y:number;idleAt:number;
+  follow?:{key:string;until:number}};
 export type CrewRequest={id:string;slotId:string;speaker:string;text:string;until:number};
 const line=["chef","cook","manager"];
 const floor=["host-busser","server","manager"];
@@ -13,17 +14,79 @@ const table=(label:string)=>label.replace(/^T(?=\d)/,"Table ").replaceAll("+T","
 
 export function crewCues(s:Snapshot,role:string,player:string):Cue[]{
   const list:Cue[]=[];
-  function ask(key:string,from:string[],text:string,priority:number,preferred?:string){
-    list.push({key,from,text,priority,...(preferred?{preferred}:{})});
+  function ask(key:string,from:string[],text:string,priority:number,preferred?:string,tip?:string){
+    list.push({key,from,text,priority,...(preferred?{preferred}:{}),...(tip?{tip}:{})});
   }
   const prep=s.shift.serviceMode==="prep";
   const stand=s.hostStand?.tables??[];
   const mine=new Set(stand.filter(t=>(t.greeterId??t.serverId)===player).map(t=>t.partyId));
   const kitchen=role==="cook" || role==="chef";
   const pit=s.cleanup.pit;
+  const open=s.tasks.filter(t=>t.state==="open" && !t.claimedByCharacterId &&
+    !(t.context as any)?.practice && !(t.context as any)?.guestChallenge);
+  // Use the same private, sensed tasks as the floor. A manager can explain
+  // the next step, never reveal a diner's hidden order or reserve their table.
+  if(s.hygiene?.dirty && !s.hygiene.washingUntil){
+    ask("wash/"+player,["manager"],"Have you washed your hands lately? Wash up at the dish station before handling food.",155,
+      undefined,"Hands still dirty? Choose Wash hands at the dish station and stay there for five seconds.");
+  }
+  if(!prep){
+    const ready=new Map((s.pass??[]).filter(tray=>tray.stage==="ready" && !tray.claimedByCharacterId)
+      .map(tray=>[tray.taskId,tray]));
+    for(const task of open){
+      const c=(task.context??{}) as Record<string,unknown>;
+      // Existing support picks one task the worker can cover while their
+      // own queue is clear. Never redirect an entire crew to another section.
+      const cover=s.support?.id===task.id;
+      const cleaning=role==="host-busser" || role==="dishwasher" || cover;
+      if(role==="host-busser" && typeof c.surface==="string" && /^(table|chairs):/.test(c.surface)){
+        const object=c.surface.slice(c.surface.indexOf(":")+1);
+        const place=s.hostStand?.floorTables?.find(t=>t.tableObjectId===object && !t.sat && !t.partyId);
+        if(place){
+          const label=table(place.label);
+          ask("wipe/"+task.id,["manager"],`Can you wipe ${c.surface.startsWith("chairs:")?"the chairs at ":""}${label} before we seat anyone there?`,
+            82,undefined,`Look for the Wipe mark at the stand. Walk to ${label} and wipe off the marks.`);
+        }
+      }
+      if(cleaning && (c.surface==="restroom" || c.surface==="restroom-supplies") &&
+          s.layout.restroom && s.sanitation?.stations.some(r=>r.key===c.surface)){
+        const refill=c.surface==="restroom-supplies";
+        ask("bathroom/"+task.id,["manager","host-busser","server"],
+          refill?"Can you restock the bathroom? The dispensers need supplies.":"Can you clean the bathroom? The sink needs wiping.",
+          refill?105:90,undefined,refill?"Go to the bathroom sink and choose Refill dispensers. Then wash your hands.":
+            "At the bathroom sink, choose Wipe Restroom sink. Wash your hands when you’re done.");
+      }
+      if(s.hygiene?.dirty || !task.partyId)continue;
+      const row=stand.find(t=>t.partyId===task.partyId);
+      if(!cover && !(role==="server" && (mine.has(String(task.partyId)) || row && !row.greeterId && !row.serverId)))continue;
+      const tray=ready.get(String(task.id));
+      const place=row?.tableLabel??tray?.table.split(" · ")[0]??s.parties.find(p=>p.id===task.partyId)?.tableLabel;
+      if(!place)continue;
+      const label=table(String(place));
+      if(tray && task.activityId==="server-delivery-seat-match" && !c.drinkOnly && !task.phaseIndex){
+        ask("run/"+task.id,["manager","chef","cook"],`Can you run food to ${label}? It’s ready at the pass.`,130,
+          undefined,`${label} is still waiting. At the pass, choose Load tray, then Deliver food at the table.`);
+      }
+      if(c.part!=="refill")continue;
+      if(task.activityId==="server-seat-order"){
+        if(c.deferredOrder)ask("register/"+task.id,["manager"],`Can you ring in ${label}’s drink refills?`,112,
+          undefined,`The refills for ${label} still need entering. Open the order at a POS terminal.`);
+        else ask("refill/"+task.id,["manager"],`Can you take drink refills for ${label}? Check with the guests.`,112,
+          undefined,`Go over to ${label} and choose Take Order to hear who wants another drink.`);
+      }else if(task.activityId==="server-beverage-discovery"){
+        ask("pour/"+task.id,["manager"],`Can you pour the refill for ${label} at the drinks station?`,115,
+          undefined,`Look for ${label}’s ticket at the drinks station. Pour the refill and take it back to them.`);
+      }else if(task.activityId==="server-delivery-seat-match" && c.drinkOnly && !c.drinkCarried){
+        const station=c.barWell?"bar":"drinks station";
+        ask("glass/"+task.id,["manager"],`Can you bring ${label} their refill? Pick it up at the ${station}.`,120,
+          undefined,`The refill for ${label} is at the ${station}. Pick up the glass, then choose Serve drinks at the table.`);
+      }
+    }
+  }
   if(kitchen){
     for(const ticket of s.kitchen.tickets??[]){
       if(!ticket.table || ticket.ready || !ticket.items.some(i=>!i.ready && i.stage!=="pass" &&
+        (!i.taskId || open.some(t=>t.id===i.taskId)) &&
         (role==="chef" || i.stage==="heat" || i.stage==="prep")))continue;
       const label=table(ticket.table);
       if(ticket.recook)ask("refire/"+ticket.id,["server","chef","manager"],
@@ -56,8 +119,8 @@ export function crewCues(s:Snapshot,role:string,player:string):Cue[]{
     }
   }
   if(role==="server"){
-    for(const task of s.tasks){
-      if(task.state!=="open" || !mine.has(String(task.partyId)) || s.serverTime-Number(task.createdAt)<18_000)continue;
+    for(const task of open){
+      if(!mine.has(String(task.partyId)) || s.serverTime-Number(task.createdAt)<18_000 || (task.context as any)?.part==="refill")continue;
       const row=stand.find(t=>t.partyId===task.partyId)!;
       const label=table(row.tableLabel);
       if(task.activityId==="server-contextual-greeting" && !row.greeterId)
@@ -65,11 +128,7 @@ export function crewCues(s:Snapshot,role:string,player:string):Cue[]{
       if(task.activityId==="server-seat-order")
         ask("order/"+task.id,floor,`${label} looks ready. Can you go take their order?`,70);
     }
-    for(const tray of s.pass??[]){
-      if(tray.stage==="ready" && !tray.claimedByCharacterId && mine.has(tray.partyId))
-        ask("run/"+tray.taskId,line,`Food’s up for ${table(tray.table.split(" · ")[0]!)}. Can you run it?`,95);
-    }
-    for(const glass of s.bar?.ready??[]){
+    if(!s.hygiene?.dirty)for(const glass of s.bar?.ready??[]){
       if(stand.some(t=>mine.has(t.partyId) && t.tableLabel===glass.tableLabel))
         ask("glass/"+glass.id,["bartender","server"],`The ${glass.label} for ${table(glass.tableLabel)} is ready at the bar.`,88);
     }
@@ -91,14 +150,9 @@ export function crewCues(s:Snapshot,role:string,player:string):Cue[]{
       ask("dirty",["cook","chef","host-busser"],"The dish pit’s backing up. Can you run a load?",80);
     if(s.cleanup.cans?.some(c=>Number(c.count)>=c.capacity))
       ask("trash",line,"One of the kitchen bins is full. Can you take it out?",65);
-    for(const area of s.sanitation?.stations??[]){
-      if(area.key==="restroom-supplies")ask("soap",floor,"Could you restock the restroom while it’s quiet?",60);
-      if(area.key==="restroom")ask("restroom",floor,"Can you give the restroom a clean?",60);
-    }
   }
   if(role==="host-busser"){
-    for(const task of s.tasks){
-      if(task.state!=="open")continue;
+    for(const task of open){
       if(task.activityId==="host-busser-arrival-dialogue" && s.serverTime-Number(task.createdAt)>15_000)
         ask("arrival/"+task.id,["server","manager"],"There’s a party waiting at the stand. Can you get them seated?",90);
       if(task.activityId==="host-busser-reset-sequence"){
@@ -151,34 +205,46 @@ export class CrewRequests{
 
   view(s:Snapshot,player:string,role:string):CrewRequest|undefined{
     const id=String(s.shift.id),now=s.serverTime;
-    if(s.shift.state!=="open" || !["prep","open"].includes(String(s.shift.serviceMode))){
+    if(s.shift.state!=="open" || s.shift.closedTraining || !["prep","open"].includes(String(s.shift.serviceMode))){
       this.clear(id);return;
     }
     const me=s.presences.find(p=>p.characterId===player && p.kind==="employee");
-    if(!me)return;
+    if(!me){this.shifts.get(id)?.delete(player);return}
     const team=this.shifts.get(id)??new Map<string,Memory>();
     this.shifts.set(id,team);
-    const m:Memory=team.get(player)??{next:now+2500,seen:new Map()};
+    const x=Number(me.x),y=Number(me.y);
+    const m:Memory=team.get(player)??{next:now+2500,seen:new Map(),x,y,idleAt:now+10_000};
     team.set(player,m);
+    // Existing snapshots double as an idle check. A worker heading to a
+    // station doesn't need another instruction or an NPC following them.
+    if(Math.hypot(m.x-x,m.y-y)>1.5){
+      m.x=x;m.y=y;m.idleAt=now+10_000;
+    }
     const a=m.active;
     if(!a && m.next>now)return;
     const positions=(s.layout.crewPositions??[]) as Position[];
     const busy=s.vitals?.exhausted || s.trainingTables.some(t=>t.characterId===player) || s.stockCarry ||
+      s.walkingTo || s.hygiene?.washingUntil || s.busTubs?.some(t=>t.workerId===player) ||
+      s.kitchen.sidePans?.some(p=>p.carrier===player || p.mixing && p.workerId===player) ||
+      (s.layout.tools as {worker?:string}[]|undefined)?.some(t=>t.worker===player) ||
       s.tasks.some(t=>t.claimedByCharacterId===player) || s.bar?.tickets.some(t=>t.claimedByCharacterId===player);
+    if(busy)m.idleAt=now+10_000;
     const choices=busy?[]:crewCues(s,role,player);
+    if(!a && (!choices.length || choices[0]?.tip && now<m.idleAt)){m.next=now+2500;return}
     const free=s.dutySlots.flatMap(slot=>{
-      const npc=slot.npc as {roleId:string;name:string;activityId?:string;applianceId?:string}|null;
-      if(slot.staffing!=="npc" || !npc || npc.activityId || npc.applianceId)return [];
+      const npc=slot.npc as (Record<string,unknown>&{roleId:string;name:string})|null;
+      if(slot.staffing!=="npc" || !npc || npc.activityId || npc.applianceId || npc.tableObjectId ||
+        npc.workSpot || npc.stop || npc.leadingPartyId || npc.pickup || npc.returnTo)return [];
       const pos=positions.find(p=>p.id===slot.id);
       if(!pos)return [];
-      const distance=Math.hypot(pos.x-Number(me.x),pos.y-Number(me.y));
+      const distance=Math.hypot(pos.x-x,pos.y-y);
       return distance<=24?[{slotId:pos.id,npc,pos,distance}]:[];
     });
     if(a){
       const speaker=free.find(p=>p.slotId===a.slotId && p.npc.name===a.name);
       const cue=choices.find(c=>c.key===a.key && speaker && c.from.includes(speaker.npc.roleId));
       const reached=speaker?.pos.round?.intent==="coach" && speaker.pos.round.partnerId===player && speaker.distance<=3.6;
-      if(!cue || now>=a.until || (a.spoken && !reached)){
+      if(!cue || now>=a.until || cue.tip && now<m.idleAt || (a.spoken && !reached)){
         delete m.active;
         if(!a.spoken)m.next=now+8000;
         return;
@@ -186,21 +252,31 @@ export class CrewRequests{
       if(!reached)return;
       if(!a.spoken){
         a.until=now+7000;
-        a.spoken={id:a.slotId+"/"+now,slotId:a.slotId,speaker:a.name,text:cue.text,until:a.until};
-        m.next=now+50_000;
-        m.seen.set(a.key,now+(s.shift.serviceMode==="prep"?300_000:180_000));
+        const manager=speaker?.npc.roleId==="manager" && !!cue.tip;
+        const follow=manager && m.follow?.key===a.key && m.follow.until>now;
+        a.spoken={id:a.slotId+"/"+now,slotId:a.slotId,speaker:manager?a.name+" · Manager":a.name,
+          text:follow?cue.tip!:cue.text,until:a.until};
+        if(manager){
+          if(follow)delete m.follow;
+          else m.follow={key:a.key,until:now+150_000};
+          m.next=now+(follow?45_000:25_000);
+          m.seen.set(a.key,m.next);
+        }else{
+          m.next=now+50_000;
+          m.seen.set(a.key,now+(s.shift.serviceMode==="prep"?300_000:180_000));
+        }
       }
       return a.spoken;
     }
     m.next=now+2500;
     for(const [key,until] of m.seen)if(until<=now)m.seen.delete(key);
     for(const cue of choices){
-      if(m.seen.has(cue.key))continue;
+      if(m.seen.has(cue.key) || cue.tip && (now<m.idleAt || [...team.values()].some(p=>(p.seen.get(cue.key)??0)>now)))continue;
       let best=Infinity;
       for(const {slotId,npc,distance} of free){
         const rank=cue.from.indexOf(npc.roleId);
         if(rank<0 || npc.roleId===role && cue.from.length>1)continue;
-        const score=distance+rank*3-(npc.name===cue.preferred?30:0);
+        const score=distance+rank*3-(npc.name===cue.preferred || cue.tip && npc.roleId==="manager"?30:0);
         if(score>=best || [...team.values()].some(p=>p!==m && p.active && p.active.until>now &&
           (p.active.slotId===slotId || p.active.key===cue.key)))continue;
         best=score;

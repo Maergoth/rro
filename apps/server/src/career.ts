@@ -71,7 +71,7 @@ function restart(db:Database,reg:ContentRegistry,id:string,now:number) {
     .run(Number(shared),reg.startingCashCents,id);
   db.prepare("UPDATE shift_loot SET state='expired' WHERE character_id=? AND state IN ('earned','open')").run(id);
   db.prepare("DELETE FROM dining_rewards WHERE worker=?").run(id);
-  for(const table of ["career_paths","rested_xp","duty_xp","training_rewards","action_progress","action_perks","starting_builds","style_profiles","style_items","personal_vehicles","personal_trips","character_inventory","character_role_loadouts","skill_unlocks","employment_applications","personal_ownership"]){
+  for(const table of ["career_paths","rested_xp","character_vitals","station_snacks","duty_xp","training_rewards","action_progress","action_perks","starting_builds","style_profiles","style_items","personal_vehicles","personal_trips","character_inventory","character_role_loadouts","skill_unlocks","employment_applications","personal_ownership"]){
     db.prepare("DELETE FROM "+table+" WHERE character_id=?").run(id);
   }
   db.prepare("DELETE FROM level_milestones WHERE character_id=?").run(id);

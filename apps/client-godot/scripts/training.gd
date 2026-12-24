@@ -13,7 +13,7 @@ const ORANGE=Color("ffe4a3")
 const CENTER=HORIZONTAL_ALIGNMENT_CENTER
 const Atlas=preload("res://scripts/atlas_ui.gd")
 const Devices=preload("res://scripts/personal_devices.gd")
-var device_id:=""
+var device_id:="basic"
 var device_button:Button
 var picker:Devices
 const GOLD=Color("ffcf80")
@@ -332,12 +332,12 @@ func build_skills(role: Dictionary) -> void:
 	ui.label(base,Rect2(596,567,728,38),"Class    "+preview() if spent else "",20,BLUE,760,HORIZONTAL_ALIGNMENT_RIGHT)
 	var offer:=device_offer()
 	var balance:=int(profile.get("cashCents",0))-int(offer.get("price",0))
-	var help:="Next stop   ·   Motor Row. Drive freely or add a phone or tablet for GPS. You can buy one later at home."
-	if offer:help="After buying %s you’ll have %s for your ride and home."%[offer.name,Atlas.money(balance)] if balance>=0 else "Change your device or continue without one to stay within budget."
+	var help:="Every character starts with a free Brick 5. Upgrade for the forecast and pocket games."
+	if offer and offer.id!="basic":help="After buying %s you’ll have %s for your ride and home."%[offer.name,Atlas.money(balance)] if balance>=0 else "Choose a cheaper device or keep the free Brick 5."
 	advice=ui.label(base,Rect2(50,607,1276,41),help,18,MID,660)
 	ui.button(base,Rect2(294,665,145,60),"Reset",clear_skill,PALE).disabled=not spent
 	if profile.get("starterDevices",[]):
-		var caption:="%s   ·   %s   ·   Change"%[offer.name,Atlas.money(offer.price)] if offer else "Add phone or tablet   ·   Optional"
+		var caption:="%s   ·   %s   ·   Change"%[offer.name,Atlas.money(offer.price)] if offer else "Brick 5   ·   $0   ·   Change"
 		device_button=ui.button(base,Rect2(454,665,448,60),caption,change_page.bind("devices"),TEAL,BLUE,19)
 	save=ui.button(base,Rect2(918,665,407,60),"Review device" if balance<0 else "Create & play" if spent else "Choose a skill",submit,LIME if spent and balance>=0 else PALE,BLUE,21)
 	save.disabled=not spent or balance<0
@@ -353,7 +353,7 @@ func device_offer() -> Dictionary:
 	return {}
 
 func build_devices() -> void:
-	header("OPTIONAL","Phone or tablet","Choose a device for GPS or pick one up later. You have "+Atlas.money(profile.cashCents)+" to spend.")
+	header("DEVICE","Phone or tablet","Keep the free Brick 5 or upgrade now. You have "+Atlas.money(profile.cashCents)+" to spend.")
 	picker=Devices.new()
 	Atlas.place(base,picker,Rect2(245,196,886,465))
 	picker.setup(device_offers(),profile.cashCents,device_id,pick_device,true)

@@ -9,11 +9,23 @@ class DeskHost:
 	var current_floor
 	var current_site
 	var career_view
+	var travel
 	const SUPPLY_PATH="res://runtime3d/supplier.gd"
 	var activity_window
 	var menu_window
 	var opened_notes:=false
 	func open_notes() -> void:opened_notes=true
+
+class PhoneHost:
+	extends Control
+	var game
+	var phone:=self
+	var page:=self
+	var busy:=false
+	var notice:=Label.new()
+	var destination:Dictionary={}
+	func refresh() -> void:pass
+	func navigate_restaurant(venue:Dictionary) -> void:destination=venue
 
 var game:=DeskHost.new()
 var pc
@@ -34,6 +46,145 @@ func press(label:String) -> void:
 			return
 	push_error("Missing button "+label)
 	quit(1)
+
+func test_logo() -> void:
+	var editor=pc.logo_editor
+	for label in editor.find_children("*","Label",true,false):
+		assert(label.get_line_height()<=label.size.y+1)
+	assert(editor.save.disabled and editor.layers.size()>1)
+	var count:int=editor.layers.size()
+	for shape in editor.Logo.SHAPES:
+		var outline:PackedVector2Array=editor.board.polygon(editor.Logo.layer(shape,"112233",50,50,100,4,315))
+		assert(Geometry2D.triangulate_polygon(outline).size()==(outline.size()-2)*3)
+	editor.get_node("AddStar").pressed.emit()
+	editor.hex.text="E3A041"
+	editor.hex.text_changed.emit(editor.hex.text)
+	assert(editor.layers.back().shape=="star" and editor.layers.back().color=="e3a041")
+	assert(editor.layers.size()==count+1 and editor.preview.layers==editor.layers)
+	var down:=InputEventMouseButton.new()
+	down.position=Vector2(180,180)
+	down.button_index=MOUSE_BUTTON_LEFT
+	down.pressed=true
+	editor.board.gui_input.emit(down)
+	var motion:=InputEventMouseMotion.new()
+	motion.button_mask=MOUSE_BUTTON_MASK_LEFT
+	for i in 4:
+		motion.position=Vector2(180+i*12,180+i*24)
+		editor.board.gui_input.emit(motion)
+	down.pressed=false
+	editor.board.gui_input.emit(down)
+	assert(editor.layers.back().x==60 and editor.layers.back().y==70)
+	press("Undo")
+	assert(editor.layers.back().x==50 and editor.layers.back().y==50)
+	press("Redo")
+	editor.controls.angle.bar.value=78
+	editor.controls.width.bar.value=73
+	editor.controls.height.bar.value=48
+	press("Lower")
+	assert(editor.layers[count-1].angle==78 and editor.index==count-1)
+	press("Raise")
+	press("Duplicate")
+	assert(editor.index==count+1)
+	press("Delete")
+	assert(editor.layers.back().width==73 and editor.layers.back().height==48)
+	press("Reset")
+	assert(editor.save.disabled and editor.layers.size()==count)
+	press("Undo")
+	press("Back")
+	assert(game.menu_window==pc and not editor.save.disabled and pc.status.text.contains("discard"))
+	var design:Array=editor.layers.duplicate(true)
+	press("Save logo")
+	press("Back")
+	await idle()
+	assert(pc.state.logo.revision==1 and pc.logo_editor.save.disabled and pc.logo_editor.layers==design)
+	press("Refresh")
+	await idle()
+	assert(pc.logo_editor.layers==design)
+	for i in 12:pc.logo_editor._add("heart")
+	assert(pc.logo_editor.layers.size()==12 and pc.logo_editor.copy.disabled)
+	for i in 12:pc.logo_editor._remove()
+	assert(pc.logo_editor.layers.size()==1 and pc.logo_editor.remove.disabled)
+	press("Refresh")
+	assert(pc.status.text.contains("discard") and not pc.busy)
+	press("Refresh")
+	await idle()
+	assert(pc.logo_editor.layers==design)
+	await test_food(pc.state.logo.layers)
+
+func test_food(design:Array) -> void:
+	game.bootstrap.character={"id":OS.get_environment("RRO_FOOD_CHARACTER"),"homeRegionId":OS.get_environment("RRO_FOOD_REGION")}
+	var host:=PhoneHost.new()
+	host.game=game
+	root.add_child(host)
+	host.add_child(host.notice)
+	var food:=preload("res://scripts/phone_food.gd").new()
+	host.add_child(food)
+	food.size=Vector2(732,1072)
+	food.setup(host)
+	while food.pending:await process_frame
+	assert(food.loaded and food.venues.size()>1 and not food.shortcuts.get_child(0) is Button)
+	var venue:Dictionary=food.venues.filter(func(v):return v.id==game.current_restaurant_id)[0]
+	assert(venue.logo==design and not venue.favorite)
+	food.search.text=venue.name
+	food.search.text_changed.emit(food.search.text)
+	var pin:Button=food.rows.get_child(1)
+	assert(pin.tooltip_text.contains(venue.name))
+	pin.pressed.emit()
+	while food.pending:await process_frame
+	assert(venue.favorite and food.shortcuts.get_child_count()==1)
+	food.refresh.pressed.emit()
+	while food.pending:await process_frame
+	for dimensions in [Vector2(520,720),Vector2(1280,524),Vector2(732,1072)]:
+		food.size=dimensions
+		await process_frame
+		for label in food.find_children("*","Label",true,false):
+			assert(label.get_line_height()<=label.size.y+1)
+		assert(food.refresh.get_rect().end.x<=dimensions.x and food.scroll.get_rect().end.y<=dimensions.y)
+		var first:Button=food.shortcuts.get_child(0)
+		assert(first.get_child(0).layers==design and first.tooltip_text==venue.name)
+		first.mouse_entered.emit()
+		assert(food.caption.text==venue.name)
+		first.mouse_exited.emit()
+		assert(food.caption.text=="")
+		first.pressed.emit()
+		assert(host.destination.id==venue.id and host.destination.regionId==venue.regionId)
+	food.rows.get_child(1).pressed.emit()
+	while food.pending:await process_frame
+	assert(not food.shortcuts.get_child(0) is Button)
+	food.search.text="no results"
+	food.search.text_changed.emit(food.search.text)
+	assert(food.rows.get_child_count()==1 and food.rows.get_child(0) is Label)
+	food.refresh.pressed.emit()
+	host.queue_free()
+	game.bootstrap.erase("character")
+	await process_frame
+
+func test_hiring() -> void:
+	var balance:int=pc.state.summary.treasuryCents
+	var hires:=0
+	for pair in [["cook",1,"epic"],["chef",0,"epic"],["chef",0,"legendary"]]:
+		var seat:Button=pc.body.find_child("Seat_%s_%d"%[pair[0],pair[1]],true,false)
+		seat.pressed.emit()
+		var candidate:Dictionary=pc.state.hiring.candidates.filter(func(a):return a.rarity==pair[2]).front()
+		pc.body.find_child("Offer_"+candidate.id,true,false).pressed.emit()
+		var action:Button=pc.body.find_child("SignContract",true,false)
+		assert(action.text.begins_with("Replace" if hires==2 else "Hire") and not action.disabled)
+		action.pressed.emit()
+		assert(not pc.busy and action.text.begins_with("Confirm"))
+		action.pressed.emit()
+		await idle()
+		balance-=int(candidate.feeCents)
+		assert(pc.state.summary.treasuryCents==balance)
+		var signed:Dictionary=pc.state.hiring.slots.filter(func(s):return s.roleId==pair[0] and s.slotIndex==pair[1]).front()
+		assert(signed.employee.id==candidate.id and signed.employee.name==candidate.name)
+		hires+=1
+	var release:Button=pc.body.find_child("SignContract",true,false)
+	assert(release.text.begins_with("Dismiss"))
+	release.pressed.emit()
+	release.pressed.emit()
+	await idle()
+	assert(pc.state.summary.treasuryCents==balance)
+	assert(pc.state.hiring.slots.filter(func(s):return s.employee!=null).size()==1)
 
 func run() -> void:
 	create_timer(20.).timeout.connect(func():quit(1))
@@ -64,6 +215,8 @@ func run() -> void:
 					press("Guest feedback")
 					press("Back")
 					assert(not pc.reviewing_feedback and pc.page=="Overview")
+				"Logo":await test_logo()
+				"Hiring":await test_hiring()
 				"Crew":
 					pc.body.find_child("Rateserver",true,false).value=1850
 					press("Save wages")
@@ -175,6 +328,7 @@ func run() -> void:
 		press("Unlock")
 		await idle()
 		assert(pc.state.unlocked and not pc.state.owner and not pc.frame.has_node("PageAccess"))
+		assert(not pc.frame.has_node("PageLogo") and not pc.frame.has_node("PageHiring"))
 		assert(pc.frame.has_node("PageDeliveries") and not pc.frame.has_node("PageOrders"))
 		pc.frame.get_node("PageSections").pressed.emit()
 		await idle()

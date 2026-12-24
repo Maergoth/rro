@@ -855,6 +855,23 @@ func sync(view,data: Dictionary) -> void:
 				else:
 					g.erase("sip_at")
 					g.cup.set_down()
+	# A single gesture from the leader acknowledges the host for the party.
+	# Repeated snapshots, a reconnect or a delayed packet never loop it.
+	for greeting in shift.get("hostVisits",[]):
+		var guest:Dictionary=guests.get(str(greeting.id)+"/0",{})
+		if not guest or not greeting.get("servedAt") or guest.get("greeted")==greeting.servedAt:continue
+		guest.greeted=greeting.servedAt
+		var delay:float=clampf((int(data.serverTime)-int(greeting.servedAt))*.001,0.,1.)
+		if delay>=.94 or guest.has("trip") or guest.has("address"):continue
+		var point:Vector3=guest.actor.position
+		var closest:=INF
+		for employee in data.get("presences",[]):
+			if employee.get("roleId")!="host-busser":continue
+			var gap:=Vector2(employee.x,employee.y)*.5-Vector2(point.x,point.z)
+			if gap.length_squared()>=closest:continue
+			closest=gap.length_squared()
+			guest.host_nod=guest.clock-delay
+			guest.host_face=atan2(gap.x,gap.y)
 	var away:={}
 	var single=data.layout.get("restroomTrip")
 	for trip in data.layout.get("restroomTrips",[single] if single else []):
@@ -920,6 +937,12 @@ func _restroom(g:Dictionary,layout:Dictionary,trip,now:int) -> void:
 # Opening and reception queues are straight lines ordered by party. Adjacent
 # pairs are nearest neighbors, and the last guest in an odd party waits solo.
 # Never aim at a stranger, a former spot in line or a moving guest.
+func _nod(g:Dictionary) -> Vector2:
+	var phase:float=clampf(g.clock-g.host_nod,0.,1.)
+	var weight:=sin(PI*phase)
+	var glance:=angle_difference(g.actor.rotation.y,g.host_face)
+	return Vector2(clampf(glance,-.65,.65)*weight,.21*weight*sin(phase*TAU))
+
 func _waiting(g:Dictionary,delta:float) -> void:
 	var actor=g.actor
 	var queued:bool=g.get("queued",false)
@@ -947,7 +970,11 @@ func _waiting(g:Dictionary,delta:float) -> void:
 			Idle.pose(g,"look",g.clock,variant)
 		g.wait_yaw=atan2(facing.x,facing.z)
 	Turn.advance(g,g.get("wait_yaw",actor.rotation.y),delta)
-	if update:Turn.pose(g,false)
+	if update:
+		Turn.pose(g,false)
+		if g.has("host_nod"):
+			var gesture_nod:=_nod(g)
+			actor.orient("Head",Basis(Vector3.UP,gesture_nod.x)*Basis(Vector3.RIGHT,gesture_nod.y))
 
 func _available(g:Dictionary) -> bool:
 	return not g.is_empty() and g.sit==1. and not g.leaving and not g.has("trip") and not g.has("sip_at") and g.paper.lift==0. and g.paper.mode!="bill"
@@ -1041,6 +1068,10 @@ func _pose(g: Dictionary,amount: float,scale: float) -> void:
 		tilt=lerpf(tilt,address.pitch+.042*beat+.08*response,attention)
 		gesture=lerpf(gesture,talk*(.67+.28*sin(t*4.))*(1.-smoothstep(0.,.34,reading)),attention)
 		if not active and address.attention==0.:g.erase("address")
+	elif g.has("host_nod") and not reach:
+		var gesture_nod:=_nod(g)
+		yaw=lerpf(yaw,gesture_nod.x,sin(PI*clampf(t-g.host_nod,0.,1.)))
+		tilt+=gesture_nod.y
 	if g.has("look"):
 		# A seated player's head follows their own gaze. Solve the arms
 		# afterwards so their hands stay on the table during a glance.
@@ -1175,6 +1206,9 @@ func animate(view,delta: float) -> void:
 		var g: Dictionary=guests[id]
 		var actor=g.actor
 		g.clock+=delta
+		if g.has("host_nod") and g.clock-g.host_nod>=1.:
+			g.erase("host_nod")
+			g.erase("host_face")
 		if g.has("trip"):
 			g.plate.visible=g.meal
 			g.cup.visible=g.drinks
@@ -1204,6 +1238,9 @@ func animate(view,delta: float) -> void:
 			if cadence.due(g,delta,true):
 				actor.pose(1,g.stride*TAU)
 				Turn.pose(g)
+				if g.has("host_nod"):
+					var gesture_nod:=_nod(g)
+					actor.orient("Head",Basis(Vector3.UP,gesture_nod.x)*Basis(Vector3.RIGHT,gesture_nod.y))
 			if actor.position.is_equal_approx(target):
 				if not g.leaving and (not g.has("trip") or not g.trip.heading_back):g.history.append(target)
 				g.path.pop_front()

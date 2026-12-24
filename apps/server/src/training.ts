@@ -106,7 +106,7 @@ export function train(db:Database,reg:ContentRegistry,id:string,body:Record<stri
     for(const [key,value] of values)setStat.run(value,id,key);
     db.prepare("INSERT INTO starting_builds VALUES(?,?)").run(id,Date.now());
     // Price after the new stats are validated, before locking in affordable cars.
-    if(device)startingDevice(db,id,device);
+    startingDevice(db,id,device);
     // A worker who already owns transport skips the commute step.
     if(!offerStartingCar(db,id,carSeed))paySetupFee(db,id);
     db.prepare("INSERT INTO style_profiles(character_id,role_id) VALUES(?,?)").run(id,role.id);

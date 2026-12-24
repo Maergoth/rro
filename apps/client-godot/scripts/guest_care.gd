@@ -11,6 +11,11 @@ const PAPER:=Color("fcfeff")
 const GOLD:=Color("ffd382")
 const RUST:=Color("a14724")
 const CENTER:=HORIZONTAL_ALIGNMENT_CENTER
+const STAT_NAMES:=["stamina","dexterity","charisma","intelligence"]
+const SKILL_HINTS:=["Longer shifts between breaks","Faster work at each station","Smaller penalties for mistakes","Easier coverage of other jobs"]
+const SYMBOLS:={"sun":"stamina","wave":"dexterity","star":"charisma"}
+const SPECIALTIES:={"marathon":"stamina","quick":"dexterity","grace":"charisma","adapt":"intelligence"}
+const TALENTS:={"marathon":"8-second breaks","quick":"6% faster work","grace":"1 less point lost on a miss","adapt":"First choice of cover work"}
 const TABS:=["Tables","NPC crew","Walkthrough","Reviews"]
 const ROLES:={"server":"Server","chef":"Chef","cook":"Cook","host-busser":"Host / Busser","dishwasher":"Dishwasher","manager":"Manager","bartender":"Bartender"}
 const PHASES:={"host-busser-reset-sequence":"Waiting to sit","server-contextual-greeting":"Greeting",
@@ -233,7 +238,7 @@ func refresh_list(items:Dictionary) -> void:
 			1:
 				nodes[1].text=row.name
 				nodes[2].text="Lv %d"%row.level
-				nodes[3].text=ROLES.get(row.roleId,row.roleId)+("   ·   Seating guests" if row.get("leading") else "   ·   Serving" if row.get("carrying",false) else "   ·   On grill" if row.busy else "   ·   Can move")
+				nodes[3].text=ROLES.get(row.roleId,row.roleId)+("   ·   On break" if row.get("onBreak") else "   ·   Seating guests" if row.get("leading") else "   ·   Serving" if row.get("carrying",false) else "   ·   On grill" if row.busy else "   ·   Can move")
 			2:
 				nodes[1].text=row.label
 				nodes[2].text="−%d"%row.loss if row.get("loss",0) else ""
@@ -304,11 +309,37 @@ func preview(offer:Dictionary) -> void:
 
 func staff(jobs:Dictionary) -> void:
 	UI.mark(pane,current.roleId,5,5,72,SEA)
-	UI.text(pane,Rect2(95,0,640,44),current.name,27,INK,820)
-	UI.text(pane,Rect2(95,44,650,40),"Level %d    ·    Working as %s    ·    Home job is %s"%[current.level,ROLES[current.roleId],ROLES[current.homeRoleId]],17,MID,680)
+	UI.text(pane,Rect2(95,0,320,43),current.name,26,INK,820)
+	var badge:=str(current.get("rarity","")).capitalize()
+	var bonus:=""
+	var shade:=MID
+	if current.get("symbol"):
+		shade=Color("7343a5")
+		badge+="   ·   "+str(current.symbol).capitalize()
+		if current.get("bonusActive"):
+			bonus=SYMBOLS[current.symbol]
+			badge+="   +2 "+bonus
+		else:badge+="   ·   No match"
+	elif current.get("legend"):
+		shade=Color("945607")
+		bonus=SPECIALTIES[current.legend]
+		badge+="   ·   "+str(current.legend).capitalize()+"   +4 "+bonus
+	UI.text(pane,Rect2(420,2,328,40),badge,17,shade,810,HORIZONTAL_ALIGNMENT_RIGHT)
+	UI.text(pane,Rect2(95,41,650,35),"Level %d    ·    Working as %s    ·    Home job is %s"%[current.level,ROLES[current.roleId],ROLES[current.homeRoleId]],17,MID,680)
+	if current.has("stamina"):
+		tile(pane,Rect2(0,81,752,43),PALE,15)
+		for i in STAT_NAMES.size():
+			var key:String=STAT_NAMES[i]
+			var stat:=UI.text(pane,Rect2(i*188,82,188,41),"%s  %d"%[key.capitalize(),current[key]],17,shade if key==bonus else INK,790,CENTER)
+			stat.mouse_filter=MOUSE_FILTER_PASS
+			stat.tooltip_text=SKILL_HINTS[i]
 	var wait_message:="Wait for this worker to put down the tray." if current.get("carrying",false) else "This cook needs to finish a pan before changing stations."
 	if current.get("leading"):wait_message="Wait for this worker to seat the party."
-	note(Rect2(2,104,747,54),wait_message if current.busy else "Cover another job this shift at level %d."%maxi(1,int(current.level)-int(current.roleId==current.homeRoleId)),RUST if current.busy else MID)
+	if current.get("onBreak"):wait_message="On break. Assign a new job when they return."
+	var cover:="Covers other jobs at level %d."%int(current.get("coverLevel",current.level))
+	if current.has("homeLevel"):cover+=" Returns to level %d at their home job."%current.homeLevel
+	if current.get("legend"):cover+="   ·   "+TALENTS[current.legend]
+	note(Rect2(2,125,747,46),wait_message if current.busy else cover,RUST if current.busy else MID,17)
 	var targets:=["server","chef","cook","host-busser","dishwasher"]
 	if jobs.has("bartender"):targets.append("bartender")
 	if not targets.has(current.homeRoleId):targets.append(current.homeRoleId)

@@ -141,4 +141,13 @@ func check_relief() -> void:
 	manager.current.busy=true
 	manager.staff({"bartender":3})
 	assert(manager.actions.bartender.disabled)
+	manager.current.merge({"busy":false,"coverLevel":4,"rarity":"epic","symbol":"wave","bonusActive":true,
+		"stamina":8,"dexterity":12,"charisma":9,"intelligence":9},true)
+	manager.staff({"bartender":1})
+	var shown:=func(part:String):return manager.pane.get_children().any(func(n):return n is Label and part in n.text)
+	assert(shown.call("Wave   +2 dexterity") and shown.call("Dexterity  12") and shown.call("Covers other jobs at level 4"))
+	manager.current.erase("symbol")
+	manager.current.merge({"rarity":"legendary","legend":"quick","onBreak":true,"busy":true},true)
+	manager.staff({"bartender":1})
+	assert(manager.actions.cook.disabled and shown.call("On break") and shown.call("Quick   +4 dexterity"))
 	manager.free()

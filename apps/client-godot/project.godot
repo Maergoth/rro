@@ -11,6 +11,10 @@ config/features=PackedStringArray("4.4", "GL Compatibility")
 boot_splash/show_image=false
 boot_splash/bg_color=Color(0.025, 0.12, 0.14, 1)
 
+[audio]
+
+driver/enable_input=true
+
 [display]
 
 window/size/viewport_width=1600

@@ -33,6 +33,8 @@ var request_number:=0
 var players
 const Threshold=preload("res://scripts/home_threshold.gd")
 var threshold:Threshold
+var dining
+var services
 var places_pending:=false
 
 func setup(host,destination:Dictionary,quick:Callable,origin:="",outside=null) -> void:
@@ -78,6 +80,12 @@ func _input(event:InputEvent) -> void:
 	if is_instance_valid(choice):choice.go_back()
 	else:cancel()
 
+func service_counter(site:Dictionary) -> void:
+	if loading or leaving or is_instance_valid(services) or street.frozen:return
+	services=preload("res://scripts/road_services.gd").new()
+	add_child(services)
+	services.setup(self,site)
+
 func attach(view) -> void:
 	street=view
 	vehicle=street.vehicle_id
@@ -91,6 +99,10 @@ func attach(view) -> void:
 	street.moved.connect(stream)
 	street.enter.connect(arrive)
 	street.parked.connect(park)
+	street.mileage.connect(report_mileage)
+	street.fuel_requested.connect(service_counter)
+	street.clinic_requested.connect(service_counter)
+	street.energy.sending=false
 	street.boarded.connect(choose_destination)
 	street.shop_homes_requested.connect(shop_homes)
 	street.back.connect(street_back)
@@ -111,7 +123,10 @@ func attach(view) -> void:
 	threshold=Threshold.new()
 	threshold.trip=self
 	add_child(threshold)
+	dining=preload("res://scripts/restaurant_threshold.gd").new()
+	dining.setup(self)
 	set_profile(street)
+	if game.get("phone_services"):game.phone_services.apply_route(street)
 	if is_instance_valid(source):source.hide()
 
 func set_profile(view) -> void:
@@ -126,6 +141,7 @@ func set_profile(view) -> void:
 	view.job_search=not game.bootstrap.get("employment") and profile.get("homeRegionId","")==region
 func read_directory(channel:String,employer:Dictionary={}) -> void:
 	if leaving or loading or street.choosing:return
+	street.auto_phone=channel=="phone" and street.automatic and street.hud.can_phone()
 	street.frozen=true
 	street.release()
 	street.hud.hide()
@@ -179,16 +195,18 @@ func places_received(ok:bool,data:Dictionary,_code:int,stamp:=-1) -> void:
 
 func resume_directory() -> void:
 	if leaving or not is_instance_valid(street):return
+	var was_seeking:bool=street.job_search
 	set_profile(street)
 	for place in street.places:
 		if game.bootstrap.get("employment") and place.id==game.bootstrap.employment.restaurantId:
 			place.roleId=game.bootstrap.employment.roleId
 			place.accessible=true
-			street.destination={}
+			if was_seeking and street.destination.get("id","")==place.id:street.set_destination({})
 	street.hud.show()
 	street.frozen=false
 	street.nearest()
 	street.capture()
+	street.dismiss_phone()
 
 func received(ok:bool,data:Dictionary,_code:int) -> void:
 	if leaving or not is_inside_tree():return
@@ -200,13 +218,17 @@ func received(ok:bool,data:Dictionary,_code:int) -> void:
 			retry.name="RetryStreet"
 		else:UI.back_button(self,Rect2(45,35,126,54),cancel)
 		return
+	preload("res://scripts/health_strip.gd").sync(game,data)
 	data.character_look=game.bootstrap.get("character",{}).get("appearance",{})
 	var car=game.get("car_context")
-	if not departure and car and car.regionId==region and car.vehicle==data.vehicle:
-		data.parking=car.parking
+	if data.get("parking",{}).has("towedAt") or data.get("parking",{}).has("towAt"):
+		# A saved lobby pose may predate an unattended stop or a tow.
+		if car:game.car_context={}
+	elif not departure and car and car.regionId==region and car.vehicle==data.vehicle:
+		if car.parking.get("kind")!="lot" and data.parking.get("kind")!="lot":data.parking=car.parking
 		data.boarded=true
 	elif route.get("parked"):
-		data.parking=route.parked
+		if route.parked.get("kind")!="lot" and data.parking.get("kind")!="lot":data.parking=route.parked
 		data.beside_vehicle=true
 	origin_id=data.origin.id
 	if departure:data.destination={}
@@ -229,19 +251,22 @@ func received(ok:bool,data:Dictionary,_code:int) -> void:
 		street.hud.refresh(0.)
 		tow_notice=""
 	if shift_report:
-		street.frozen=true
-		street.hud.hide()
-		street.release()
-		report=preload("res://scripts/career_view.gd").new()
-		add_child(report)
-		game.career_view=report
-		report.show_curb_report(game,shift_report,_report_done)
-		shift_report={}
+		show_report()
 		return
 	chosen_before_boarding=not street.destination.is_empty()
 	# The career dashboard already dismissed its destination menu.
 	if not departure and street.driving and not chosen_before_boarding and route.get("kind")=="roam":return
 	if street.driving or (not street.car and chosen_before_boarding):choose_destination()
+
+func show_report() -> void:
+	street.frozen=true
+	street.hud.hide()
+	street.release()
+	report=preload("res://scripts/career_view.gd").new()
+	add_child(report)
+	game.career_view=report
+	report.show_curb_report(game,shift_report,_report_done)
+	shift_report={}
 
 func _retry_street() -> void:
 	if loading or leaving:return
@@ -265,7 +290,8 @@ func resume_street() -> void:
 		street.capture()
 
 func street_back() -> void:
-	game.open_game_menu(resume_street)
+	if street.hud.can_phone():read_directory("phone")
+	else:game.open_game_menu(resume_street)
 
 func choose_destination() -> void:
 	if leaving or street.choosing:return
@@ -310,6 +336,7 @@ func close_choices(departing:=true) -> void:
 func choose(place:Dictionary,mode:String) -> void:
 	if waiting or leaving or not street.choosing or not street.has_navigation():return
 	if mode not in ["manual","automatic"] or (ride and ride.rider):return
+	if mode=="automatic" and not street.can_auto():return
 	street.manual()
 	street.set_destination(place)
 	if route.get("id","")!=place.get("id",""):
@@ -350,9 +377,33 @@ func chunks_received(ok:bool,result:Dictionary,_code:int,x:float,z:float,sequenc
 		if retry==0:street.hud.tell("Reconnecting to the district…")
 		get_tree().create_timer(minf(6.,1.+retry)).timeout.connect(send_chunk.bind(x,z,sequence,retry+1))
 
+func report_mileage(meter) -> void:
+	if leaving or meter!=street.energy or meter.sending or not meter.owned:return
+	var body:Dictionary=meter.request_body("consume",region)
+	meter.sending=true
+	# Keep the meter that actually sent this report. A passenger seat,
+	# preview or replacement vehicle may already have taken its place.
+	game.api.request_json("/v1/character/energy",HTTPClient.METHOD_POST,body,mileage_received.bind(meter,body),true)
+
+func mileage_received(ok:bool,result:Dictionary,code:int,meter,body:Dictionary) -> void:
+	meter.sending=false
+	if ok:meter.apply(result.get("energy",{}))
+	if leaving or not is_instance_valid(street) or meter!=street.energy or meter.revision!=body.revision:return
+	if code==409:
+		# A refill from another session can advance the tank revision. Read
+		# the current one once, without retrying an obsolete distance.
+		game.api.request_json("/v1/character/energy",HTTPClient.METHOD_POST,{"action":"view"},func(fresh:bool,reply:Dictionary,_status:int):
+			if fresh:meter.apply(reply.get("energy",{}))
+		,true)
+	elif meter.empty() and body.meters<meter.range_meters:
+		# The car ran dry while the previous report was in flight.
+		report_mileage(meter)
+
 func park(slot:Dictionary) -> void:
 	var payload:=slot.duplicate()
+	if slot.kind=="lot":payload.curbIfTaken=true
 	payload.merge({"action":"park","regionId":region,"vehicle":vehicle},true)
+	payload.merge(street.energy.snapshot(),true)
 	waiting=true
 	game.api.post_json(PATH,payload,park_received)
 
@@ -366,7 +417,19 @@ func park_received(ok:bool,result:Dictionary,_code:int) -> void:
 		if street.choosing:close_choices(false)
 		if street.driving:street.disembark()
 		street.resume_trip(result.get("error",{}).get("message","Try a different parking spot."))
+		if _code==409:refresh_places()
 		return
+	street.energy.apply(result.get("energy",{}))
+	if result.has("parking"):
+		street.parking=result.parking
+		street.park_model(street.parking)
+		street.hud.tell("Bay taken   ·   Parked at the curb")
+		refresh_places()
+	elif result.has("towAt"):
+		street.arm_tow(result.towAt,result.serverTime)
+		street.hud.tell("Move to a bay or pull alongside the curb")
+		street.hud.timer=6.
+	elif street.parking.kind=="lot":street.hud.tell("Parked in bay "+str(int(street.parking.bay)+1))
 	origin_id=street.parked_address()
 	if game.get("car_context"):
 		game.car_context={"regionId":region,"originId":origin_id,"parking":street.parking,"vehicle":vehicle}
@@ -389,6 +452,7 @@ func arrive(place:Dictionary) -> void:
 		scene.capture(street,place)
 		game.restaurant_curb=scene
 		curb_arrival=place
+		dining.reach(place)
 	if place.get("kind")=="home" and place.get("ownerId") and (not direct.is_valid() or street.entering_door.x>=0):
 		# Keep the same street visible until the server grants entry. Never
 		# open the listings screen, and never consume an invite on approach.
@@ -417,7 +481,9 @@ func arrive(place:Dictionary) -> void:
 		elif place.isNpc:
 			loading=true
 			game.api.post_json("/v1/restaurants/%s/visit"%place.id,{"partySize":1},visit_received)
-		else:street.resume_trip("This restaurant is closed.")
+		else:
+			dining.waiting_at_door=false
+			street.resume_trip("This restaurant is closed.")
 	else:cancel()
 
 func admitted(ok:bool,data:Dictionary,_code:int,cached:Dictionary={}) -> void:
@@ -462,6 +528,7 @@ func send_tow(body:Dictionary,attempt:=0) -> void:
 	game.api.request_json("/v1/character/garage",HTTPClient.METHOD_POST,body,tow_received.bind(body,attempt),true)
 
 func tow_received(ok:bool,data:Dictionary,code:int,body:Dictionary,attempt:int) -> void:
+	if ok:preload("res://scripts/health_strip.gd").sync(game,data)
 	if leaving or not is_instance_valid(street) or not street.recovering:return
 	if not ok and (code==0 or code>=500) and attempt<2:
 		street.hud.tell("Car flooded   ·   Reconnecting for tow…")
@@ -497,6 +564,25 @@ func tow_received(ok:bool,data:Dictionary,code:int,body:Dictionary,attempt:int) 
 	apply_damage(body.sku,int(data.damage))
 	street.complete_tow(slot,notice)
 
+func roadside_tow(result:Dictionary) -> void:
+	# Unlike flood recovery, roadside service leaves the walker in place.
+	if leaving or not is_instance_valid(street) or result.energy.sku!=vehicle:return
+	parked_again=true
+	game.car_context={}
+	street.parking_before={}
+	if region==result.regionId:
+		street.parking=street.garage_position(result.parking)
+		if street.car:street.park_model(street.parking)
+	else:
+		street.release_vehicle()
+		street.parking={}
+		street.energy.owned=false
+	if street.dealer:street.dealer.quoted_at=-31000
+	if players:players.clock=0.
+	street.nearest()
+	street.hud.refresh(1.)
+	refresh_places()
+
 func apply_damage(sku:String,amount:int) -> void:
 	# An impact reply can arrive after boarding another player's car or a demo.
 	var parked:Dictionary={}
@@ -508,6 +594,7 @@ func apply_damage(sku:String,amount:int) -> void:
 			preload("res://scripts/vehicle_art.gd").damage(car,amount)
 
 func garage_received(ok:bool,data:Dictionary,_code:int,body:Dictionary,epoch:int) -> void:
+	if ok:preload("res://scripts/health_strip.gd").sync(game,data)
 	if leaving or not is_instance_valid(street):return
 	if body.action=="impact":
 		if epoch!=damage_epoch:return
@@ -530,6 +617,7 @@ func garage_received(ok:bool,data:Dictionary,_code:int,body:Dictionary,epoch:int
 			direct=Callable()
 			route={}
 	street.dealer.received(ok,data,body)
+	if ok and data.has("pickup"):street.energy.apply(data.get("energy",{}))
 
 func visit_received(ok:bool,data:Dictionary,_code:int) -> void:
 	if ok:join(data.id)
@@ -540,6 +628,7 @@ func join(id:String) -> void:
 	game.join_shift(id,"guest","",1,0,rejected)
 
 func rejected(data:Dictionary) -> void:
+	dining.waiting_at_door=false
 	loading=false
 	street.resume_trip(data.get("error",{}).get("message","The restaurant is unavailable."))
 
@@ -550,6 +639,7 @@ func cancel() -> void:
 	else:finish(Callable())
 
 func finish(action:Callable) -> void:
+	if action.is_valid() and is_instance_valid(dining) and dining.waiting_at_door:dining.retain(game)
 	leaving=true
 	game.travel=null
 	if is_instance_valid(street):

@@ -6,9 +6,7 @@ const HZ := 60
 const MAX_PENDING := 3*HZ
 const WALL_RADIUS := .4
 # Health per second, mirrored from the server's vitals.ts.
-const STANDING_RECOVERY := 100.0 / 120.0
-const WALKING_RECOVERY := 100.0 / 300.0
-const FAST_DRAIN := 0.6
+const FAST_DRAIN := 10.0 / 3600.0
 var map: Dictionary = {}
 var position := Vector2.ZERO
 var sequence := 0
@@ -140,7 +138,6 @@ func sample(direction: Vector2,quick:=false) -> void:
 func step(direction: Vector2) -> void:
 	if not map:return
 	if direction.is_zero_approx():
-		if not exhausted:energy=minf(energy_max,energy+STANDING_RECOVERY/HZ)
 		return
 	var before:=position
 	var boost:=not exhausted and direction.length()>1.001 and energy>=.1
@@ -156,8 +153,6 @@ func step(direction: Vector2) -> void:
 	var travel:=before.distance_to(position)
 	if boost and travel>0. and not zen:
 		energy=maxf(0.,energy-travel*FAST_DRAIN/speed)
-	elif not exhausted:
-		energy=minf(energy_max,energy+(WALKING_RECOVERY if travel>0. else STANDING_RECOVERY)/HZ)
 
 func cell(tile: Vector2i) -> int:
 	if tile.x<0 or tile.y<0 or tile.x>=map.width or tile.y>=map.height:return 0

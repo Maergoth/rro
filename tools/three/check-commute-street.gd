@@ -176,11 +176,15 @@ func check_street_players() -> void:
 	check(nodes.all(func(n):return not is_instance_valid(n)),"Remote players are removed with the trip")
 	b.free()
 
-func play_route(b:Street) -> void:
+func play_route(b:Street,manual_bike:=false) -> void:
+	if manual_bike:
+		check(b.bicycle and not b.automatic and not b.can_auto(),"A bicycle cannot auto-drive")
+		b.board()
+		b.plan_route()
 	if b.arrival:b.arrival.custom_step(2.)
 	var invalid:=false
 	for i in 1600:
-		if not b.automatic:break
+		if not b.automatic and not manual_bike:break
 		if b.route.advance(b,.025):
 			b.finish_route()
 			break
@@ -266,12 +270,13 @@ func run() -> void:
 	b.has_phone=true
 	var bindings=preload("res://scripts/control_bindings.gd")
 	var custom:Dictionary=bindings.defaults()
-	custom[KEY_M]=KEY_H
+	custom[KEY_M]=KEY_U
 	custom[KEY_E]=KEY_J
+	check(bindings.valid(custom),"Rebound map and interaction use free keys")
 	bindings.apply(custom)
 	press(b,KEY_M)
 	check(not b.hud.map_open,"Old map shortcut still works after rebinding")
-	press(b,KEY_H)
+	press(b,KEY_U)
 	await shot("map")
 	check(b.hud.map_open,"Open map")
 	b.hud.select(cafe)
@@ -297,11 +302,13 @@ func run() -> void:
 	for i in 88:b.drive(Vector2.UP,1./90.)
 	check(b.position_2d.x>start.x+1. and b.speed>3.,"Accelerate along road")
 	var road_position:=b.position_2d
+	var road_speed:=b.speed
 	b.steering=.2
 	b.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
 	b._process(.15)
 	b.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
-	check(b.position_2d==road_position and not b.speed and not b.steering,"Manual throttle or steering survived a focus change")
+	check(b.position_2d.x>road_position.x and b.speed>0. and b.speed<road_speed and not b.steering,"Unfocused driver must coast without throttle or steering")
+	for i in 48:b.drive(Vector2.DOWN if b.speed>0. else Vector2.ZERO,1./90.)
 	b.nearest()
 	press(b,KEY_G)
 	if b.arrival:b.arrival.custom_step(2.)
@@ -408,7 +415,7 @@ func run() -> void:
 	b.hud.refresh(1.)
 	await shot("auto")
 	play_route(b)
-	check(events.slice(-2)==["street","cafe"] and b.parking.x==cafe.x,"Park before entering destination")
+	check(events.slice(-2)==["lot","cafe"] and b.parking==Street.Parking.slot(cafe,0),"Park off the street before entering destination")
 	b.free()
 	data.destination=home
 	data.origin=cafe
@@ -426,8 +433,8 @@ func run() -> void:
 	data.destination=guest_home
 	data.vehicle="bike"
 	b=make(data)
-	play_route(b)
-	check(events.back()=="street" and not b.frozen and not b.driving and b.free_roam,"Leave a friend's invitation unused after automatic parking")
+	play_route(b,true)
+	check(events.back()=="street" and not b.frozen and not b.driving and b.free_roam,"Leave a friend's invitation unused after parking")
 	b.free()
 	data.vehicle=""
 	b=make(data)

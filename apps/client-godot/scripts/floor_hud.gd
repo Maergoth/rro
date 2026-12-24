@@ -21,6 +21,7 @@ const SEA:=Color("087478")
 const GOLD:=Color("ffd38a")
 const WHITE:=Color("fff8e9")
 var dragging_light:=false
+var care_pending:=false
 var light_position:=0.
 var light_travel:=80.
 const STATIONS:={"pool-table":"Billiards","dart-board":"Darts","pinball":"Pinball","range":"Grill","prep":"Prep counter","convection-oven":"Convection oven","bain-marie":"Bain-marie","host-stand":"Host stand","pass":"Pass","service-station":"Drinks","bar-well":"Bar well","dish-machine":"Dish pit","three-comp-sink":"Kitchen sink","pos-terminal":"POS terminal"}
@@ -35,6 +36,9 @@ var timers:=preload("res://scripts/egg_timer.gd").new()
 var shift_toggle:Button
 var shift_strip:Control
 var looking:=false
+const Greeting=preload("res://scripts/host_greeting.gd")
+var greetings:Greeting
+var buckets:=preload("res://scripts/bar_buckets.gd").new()
 var app_active:=true
 var info: Label
 var layouts:=ShiftLayout.new()
@@ -70,12 +74,16 @@ func setup(host,view,queue: Control) -> void:
 	game=host
 	room=view
 	equipment=room.iso.equipment
+	buckets.setup(host,room.iso)
 	mouse_filter=MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	# The legacy panel still holds task state used by the station games.
 	queue.hide()
 	add_child(face_name)
 	add_child(crew_caption)
+	greetings=Greeting.new()
+	add_child(greetings)
+	greetings.setup(host)
 	if is_instance_valid(room.iso):room.iso.bar_art.training=BarTickets.skills(game.bootstrap.character)
 	if game.realtime.has_signal("connected_to_world"):
 		game.realtime.connected_to_world.connect(crew_caption.reset)
@@ -92,6 +100,8 @@ func setup(host,view,queue: Control) -> void:
 	_layout.call_deferred()
 
 func _reconnect_bar() -> void:
+	buckets.reset()
+	if greetings:greetings.reset()
 	if is_instance_valid(room) and is_instance_valid(room.iso):room.iso.bar_art.reconnect()
 
 func refresh_ui_scale() -> void:
@@ -168,6 +178,8 @@ func refresh(s:Dictionary) -> void:
 	crew_caption.sync(s,room.local_id)
 	if s.get("vitals",{}).get("at",0)!=data.get("vitals",{}).get("at",0):flash=1.6
 	data=s
+	buckets.sync(s.get("bar",{}),room.local_id)
+	if greetings:greetings.sync(s,active_role)
 	if s.has("hygiene") or hand_wash.until:
 		if hand_wash.sync(s):game.show_status("Wash interrupted. Return to the sink to start again.")
 	var occupied:={}
@@ -503,6 +515,7 @@ func _plan_changed(snapshot:Dictionary) -> bool:
 		if choice.get("data",[])!=PosOrders.round_data(snapshot,choice.get("party","")):return true
 	if picker.has_meta("tablet_map") and picker.get_meta("ids")!=_tablet().jobs.map(func(t):return t.id):return true
 	if picker.get_meta("rotation",{})!=snapshot.get("hostStand",{}):return true
+	if picker.has_meta("wipes") and picker.get_meta("wipes")!=HostFloor.wipes(snapshot):return true
 	if picker.has_node("HostFloor"):picker.get_node("HostFloor").update_layout(room,snapshot.layout)
 	return false
 
@@ -666,6 +679,9 @@ func _select(place:Dictionary,refreshing:=false) -> void:
 		var point:Vector3=place.point
 		if _at_object(place.objectId,Vector2(point.x,point.z)*2.,place.reach):
 			_close_picker()
+			if data.get("bar",{}).get("ice",{}).get(place.objectId,{}).get("crackedAt"):
+				game.show_status("Glass in Ice · Aim at the skull to see which bucket to bring.")
+				return
 			game.open_bar(place.objectId)
 			return
 		game.show_status("Aim at a glass or a ticket to pick it up." if place.get("glasses") else "No glasses ready for pickup.")
@@ -806,7 +822,9 @@ func _select(place:Dictionary,refreshing:=false) -> void:
 		picker.set_meta("checkin",place.get("canCheckIn",false))
 		picker.set_meta("shortages",place.get("shortages",[]))
 	if grill:picker.set_meta("grill",_grill_signature())
-	if stand:picker.set_meta("rotation",stand)
+	if stand:
+		picker.set_meta("rotation",stand)
+		picker.set_meta("wipes",HostFloor.wipes(data))
 	if place.key=="host-stand":picker.set_meta("host_staff",_host_employee())
 	if terminal:
 		picker.set_meta("checks",[data.has("posChecks"),data.get("posChecks",[])])
@@ -1869,6 +1887,7 @@ func _unlock() -> void:
 	if Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
 
 func _exit_tree() -> void:
+	buckets.clear()
 	_unlock()
 	for ring in rings:
 		if is_instance_valid(ring):ring.queue_free()
@@ -2003,6 +2022,10 @@ func _input(event:InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if _menu_open() or not looking:return
+	if not staff_table and event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_RIGHT:
+		if buckets.act(room.motion.position,true):
+			get_viewport().set_input_as_handled()
+			return
 	if staff_table and event is InputEventKey and event.pressed and not event.echo and Bindings.code(event) in [KEY_E,KEY_T]:
 		if Bindings.code(event)==KEY_E:_staff_seat()
 		else:game.open_staff(true)
@@ -2019,8 +2042,11 @@ func _input(event:InputEvent) -> void:
 	elif event is InputEventKey and event.pressed and not event.echo:
 		match Bindings.code(event):
 			KEY_C:_sheet("duty_character")
+			KEY_H:_request_care()
+			KEY_Z:
+				if not greetings or not greetings.act(self):return
 			KEY_E,KEY_F:
-				if Bindings.code(event)==KEY_F and not focus and not data.get("vitals",{}).get("exhausted") and _facing_street():
+				if Bindings.code(event)==KEY_F and not focus and _facing_street():
 					exit_progress=0.
 				else:_interact(Bindings.code(event)==KEY_E,Bindings.code(event))
 			_:return
@@ -2039,10 +2065,59 @@ func _stock_manager() -> String:
 		if _reachable(Vector2(pos.x,pos.z)*2.,4.) and face_name.aimed_at(worker.actor,room):return slot.id
 	return ""
 
+func _care_action() -> String:
+	var v:Dictionary=data.get("vitals",{})
+	if not v:return ""
+	var mount=v.get("firstAid")
+	if mount and v.physical<v.get("physicalMax",100.):
+		var at:=Vector2(mount.x,mount.y)
+		var normal:=Vector2(mount.dx,mount.dy)
+		var gap:Vector2=room.motion.position-at
+		if gap.length_squared()<=9. and (normal.is_zero_approx() or gap.dot(normal)>0.) and _reachable(at+normal*.10,3.1):
+			return "first-aid"
+	if v.get("recoverySpot") and v.mental<v.get("mentalMax",100.):return "mental"
+	return ""
+
+func _care_label(action:String) -> String:
+	if care_pending:return "Taking a break…"
+	var now:=Time.get_ticks_msec()+int(game.realtime.clock_offset) if is_instance_valid(game.get("realtime")) else int(data.get("serverTime",0))
+	var wait:=ceili((int(data.vitals.get("careUntil",0))-now)*.001)
+	if wait>0:return "Next break in %ds"%wait
+	return Bindings.hint("H  First aid  +5 physical" if action=="first-aid" else "H  Take a break  +5 mental")
+
+func _request_care() -> void:
+	if care_pending or staff_table:return
+	var action:=_care_action()
+	if not action:
+		game.show_status("Use the kit above the light switch, or take a mental break in the walk-in or on the service pad.")
+		return
+	var shift:String=game.current_shift_id
+	care_pending=true
+	game.api.request_json(preload("res://scripts/health_strip.gd").PATH,HTTPClient.METHOD_POST,{"action":action,"shiftId":shift},_cared.bind(shift,action),true)
+
+func _cared(ok:bool,result:Dictionary,_status:int,shift:String,action:String) -> void:
+	care_pending=false
+	if not is_inside_tree() or game.current_shift_id!=shift:return
+	if not ok:
+		game.show_status(result.get("error",{}).get("message","Couldn’t take a break. Try again."))
+		return
+	preload("res://scripts/health_strip.gd").sync(game,result)
+	if int(result.vitals.bodyAt)>=int(data.vitals.get("bodyAt",0)):
+		data.vitals=result.vitals
+		game.latest_snapshot.vitals=result.vitals
+		room.motion.energy=result.vitals.physical
+		room.motion.exhausted=result.vitals.exhausted
+		queue_redraw()
+	game.show_status("First aid applied" if action=="first-aid" else "Mental break complete")
+
 func _interact(show_hint:=true,key:=0) -> void:
 	_clear_hint()
 	if staff_table:return
+	if focus.get("key")=="first-aid":
+		_request_care()
+		return
 	if data.get("vitals",{}).get("exhausted"):return
+	if buckets.act(room.motion.position):return
 	if focus.get("objectId") and not _in_reach(focus):focus={}
 	if focus.get("key")=="manager-stock":
 		if _stock_manager()==focus.slot:
@@ -2096,13 +2171,7 @@ func _process(delta:float) -> void:
 		face_name.hide()
 	elif not blocked and vitals.get("exhausted"):
 		face_name.hide()
-		var until:=int(vitals.get("recoveryUntil",0))
-		if until>0:
-			var live=game.get("realtime")
-			var now:=Time.get_ticks_msec()+int(live.clock_offset) if is_instance_valid(live) else int(data.serverTime)
-			var seconds:=clampi(ceili((until-now)*.001),0,300)
-			info.text="Stay still   ·   %s   ·   %d:%02d"%["Walk-in" if vitals.recoverySpot=="walkIn" else "Dumpster pad",floori(seconds/60.),seconds%60]
-		else:info.text="Rest for 5 min in the walk-in or by the dumpster"
+		info.text="Use the first aid kit above the light switch" if vitals.physical<=0 else "Take a break in the walk-in or on the outdoor pad"
 		info.show()
 	elif not blocked:
 		if room.get_meta("placing_menus",false) or room.get_meta("overhead_grill",false):
@@ -2140,7 +2209,20 @@ func _process(delta:float) -> void:
 		elif _grill_in_use(hovered):
 			info.text="Grill   ·   In use"
 			info.show()
-	var at_exit:=not blocked and not info.visible and not focus and _facing_street()
+	if not blocked and not staff_table:
+		var action:=_care_action()
+		if action:
+			var aimed:=false
+			if action=="first-aid" and is_instance_valid(room.iso.interiors.kit):
+				var lens:Camera3D=room.iso.lens
+				var to_kit:Vector3=room.iso.interiors.kit.position-lens.position
+				aimed=to_kit.dot(-lens.basis.z)>0. and to_kit.cross(lens.basis.z).length()<.18
+			if aimed:focus={"key":"first-aid"}
+			var hint:=_care_label(action)
+			if aimed and not care_pending:hint=hint.replace(Bindings.hint("H  "),Bindings.hint("E  "))
+			info.text=hint if aimed or not info.visible or vitals.exhausted else info.text+"   ·   "+hint
+			info.show()
+	var at_exit:bool=not blocked and (not info.visible or vitals.get("exhausted",false)) and not focus and _facing_street()
 	if at_exit:
 		info.text=Bindings.hint("Hold F   ·   Clock out and step outside")
 		info.show()
@@ -2166,6 +2248,12 @@ func _process(delta:float) -> void:
 		elif hygiene.dirty and focus.get("key","") in ["dish-machine","three-comp-sink","restroom"]:
 			info.text=Bindings.hint("E   ")+str(focus.title)+"   ·   Wash hands"
 			info.show()
+	var bucket_hint:=buckets.update(self,data.get("bar",{}),not blocked and looking and not staff_table and not vitals.get("exhausted"))
+	if bucket_hint:
+		info.text=Bindings.hint(bucket_hint)
+		info.show()
+	if greetings and (active_role=="host-busser" or greetings.visible):
+		greetings.tick(self,not blocked and looking and not staff_table and not bucket_hint and not vitals.get("exhausted") and not hygiene.get("washingUntil"))
 	Hitches.record(&"reticle",stamp)
 	flash=maxf(0.,flash-delta)
 	# Snapshot changes already invalidate the meters in refresh(). Between

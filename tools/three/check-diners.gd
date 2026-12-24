@@ -47,7 +47,17 @@ func run() -> void:
 	var initial: Vector3=diners.guests["a/0"].actor.position
 	if initial.z>=0.:return fail("Guests should begin outside")
 	if diners.guests["c/0"].sit!=1. or diners.guests["c/0"].path:return fail("Joining mid-meal replayed an entrance")
-	for n in 220:diners.animate(view,.08)
+	var welcome:=state.duplicate(true)
+	welcome.serverTime=2300
+	welcome.presences=[{"roleId":"host-busser","x":3.,"y":1.}]
+	welcome.shift={"hostVisits":[{"id":"a","flags":1,"servedAt":2200},{"id":"c","flags":8,"servedAt":2200}]}
+	diners.sync(view,welcome)
+	for key in ["a/0","c/0"]:assert(diners.guests[key].has("host_nod"))
+	assert(not diners.guests["a/1"].has("host_nod"))
+	for n in 16:diners.animate(view,.08)
+	diners.sync(view,welcome)
+	for key in ["a/0","c/0"]:assert(not diners.guests[key].has("host_nod"))
+	for n in 204:diners.animate(view,.08)
 	view.update_snapshot(state)
 	for id in diners.guests:
 		var g: Dictionary=diners.guests[id]

@@ -1,0 +1,227 @@
+extends RefCounted
+## Uses the arcade's logical 890 × 565 canvas. Rotating a handheld scales
+## this one live canvas, including any pending route, item or skill choice.
+const UI=preload("res://scripts/atlas_ui.gd")
+const Art=preload("res://scripts/salt_crypt_art.gd")
+const Rules=preload("res://scripts/salt_crypt.gd")
+const NAVY:=Color("10213a")
+const TEAL:=Color("175861")
+const JADE:=Color("89efd0")
+const GOLD:=Color("ffcc75")
+const PAPER:=Color("fff6de")
+const ROSE:=Color("ff967f")
+const CENTER:=HORIZONTAL_ALIGNMENT_CENTER
+var arcade
+var run
+var area:Label
+var counter:Label
+var tonic:Button
+var chart:Control
+var pack:Control
+var previous_phase:=""
+
+func setup(game) -> void:
+	arcade=game
+	run=game.run
+	area=UI.text(game,Rect2(681,64,204,80),"",20,game.INK,840,CENTER)
+	game.stats.position=Vector2(679,144)
+	game.stats.size=Vector2(208,110)
+	game.stats.add_theme_font_size_override("font_size",18)
+	chart=Control.new()
+	UI.place(game,chart,Rect2(695,257,176,118))
+	chart.draw.connect(_minimap)
+	counter=UI.text(game,Rect2(679,375,208,84),"",18,game.INK,740,CENTER)
+	game._button(game.controls,Rect2(0,0,268,72),"Inventory   ·   I",inventory,false,22)
+	tonic=game._button(game.controls,Rect2(280,0,254,72),"",game._command.bind(run.POTION),false,21)
+	game.special=game._button(game.controls,Rect2(546,0,344,72),"Burst",game._command.bind(1),true,22)
+
+func refresh() -> void:
+	area.text="Floor %d\n%s"%[run.depth,run.AREAS[run.area()]]
+	arcade.stats.text="%d / %d HP\n%d / %d XP\n%d foes"%[run.hp,run.maximum(),run.xp,run.required(),run.enemies.size()]
+	counter.text="%s   ·   %d gold\n%d rooms   ·   ×%.2f"%[run.ROOMS[run.rooms[run.cell]],run.gold,run.visited,run.multiplier()*.01]
+	tonic.disabled=not run.allows(run.POTION)
+	tonic.text="Tonic ×%d   ·   +12 HP"%run.tonics
+	arcade.special.disabled=run.cooldown>0
+	arcade.special.text="Charging   %.1f s"%(run.cooldown*.05) if run.cooldown>0 else "Burst   ·   Space"
+
+func _minimap() -> void:
+	for i in 20:
+		if not run.rooms[i]:continue
+		var pos:=Vector2(i%5*35,floori(i/5.)*29)
+		var color:Color=arcade.SEA if run.seen.has(i) else Color("c4b39e")
+		if i==run.cell:color=arcade.INK
+		chart.draw_rect(Rect2(pos,Vector2(32,26)),color)
+		if i==run.cell:chart.draw_circle(pos+Vector2(16,13),7,GOLD)
+		elif run.rooms[i] in [run.BOSS,run.WARDEN]:
+			Art.symbol(chart,pos+Vector2(16,13),run.rooms[i],PAPER if run.seen.has(i) else NAVY,.65)
+
+func key(k:int) -> bool:
+	if k==KEY_I and arcade.phase in ["ready","playing","draft","pack"]:
+		inventory()
+		return true
+	if arcade.phase=="pack" and k==KEY_ENTER:
+		inventory()
+		return true
+	if arcade.phase!="draft":return false
+	if run.draft==run.MAP:
+		var directions:={KEY_A:-1,KEY_LEFT:-1,KEY_D:1,KEY_RIGHT:1,KEY_UP:-5,KEY_W:-5,KEY_DOWN:5,KEY_S:5}
+		if k==KEY_ENTER:_choose(run.STAIRS)
+		elif k in directions:_choose(run.cell+1+directions[k])
+	elif k in [KEY_1,KEY_2,KEY_3]:_choose(k-KEY_1+1)
+	return true
+
+func _button(parent:Control,r:Rect2,title:String,fn:Callable,fill:=TEAL,ink:=PAPER,pt:=20) -> Button:
+	var b:Button=arcade._button(parent,r,title,fn,false,pt)
+	UI.skin(b,fill,Color.TRANSPARENT,fill.lightened(.14),13)
+	b.add_theme_color_override("font_disabled_color",Color("a7b6c0"))
+	for key_name in ["font_color","font_hover_color","font_pressed_color","font_focus_color"]:
+		b.add_theme_color_override(key_name,ink)
+	return b
+
+func _panel(parent:Control,area_rect:Rect2,color:Color) -> Panel:
+	var p:=Panel.new()
+	UI.place(parent,p,area_rect)
+	p.add_theme_stylebox_override("panel",UI.box(color,Color.TRANSPARENT,15))
+	return p
+
+func inventory() -> void:
+	if arcade.phase=="pack":
+		pack.hide()
+		pack.queue_free()
+		arcade.phase=previous_phase
+		if previous_phase=="draft":arcade.overlay.show()
+		else:arcade.controls.show()
+		arcade.set_process(previous_phase=="playing")
+		arcade.host.phone.refresh()
+		return
+	if arcade.phase not in ["ready","playing","draft"]:return
+	previous_phase=arcade.phase
+	arcade.phase="pack"
+	arcade.set_process(false)
+	arcade.keys.clear()
+	arcade.waiting.clear()
+	if previous_phase=="draft":arcade.overlay.hide()
+	arcade.controls.hide()
+	pack=_panel(arcade,Rect2(0,0,890,565),NAVY)
+	UI.text(pack,Rect2(28,14,325,52),"Inventory",34,GOLD,830,HORIZONTAL_ALIGNMENT_LEFT,true)
+	UI.text(pack,Rect2(276,19,395,45),"%d gold   ·   %d tonics   ·   %d kills"%[run.gold,run.tonics,run.kills],19,JADE,720,CENTER)
+	_button(pack,Rect2(683,16,182,50),"Back   ·   I",inventory)
+	for i in 3:
+		var rank:int=run.gear[i]
+		var card:=_panel(pack,Rect2(26+i*282,85,272,145),Color("203e53"))
+		Art.item_icon(card,i,rank)
+		UI.text(card,Rect2(8,65,256,40),_gear_name(i,rank),22,PAPER,810,CENTER)
+		UI.text(card,Rect2(8,104,256,32),_effect(i,rank),17,JADE,690,CENTER)
+	var detail:="%d / %d HP    ·    %d damage    ·    %d range    ·    %.2f s per shot    ·    %d bolt%s"%[
+		run.hp,run.maximum(),run.damage(),run.reach(),(9-run.skills[2])*.05,1+run.skills[0],"" if not run.skills[0] else "s"]
+	UI.text(pack,Rect2(26,238,838,53),detail,19,GOLD,760,CENTER)
+	UI.text(pack,Rect2(26,295,837,35),"Skills   ·   Level %d"%run.level,22,JADE,780)
+	for i in run.skills.size():
+		var rank:int=run.skills[i]
+		var card:=_panel(pack,Rect2(26+i%2*424,342+floori(i/2.)*51,413,45),TEAL if rank else Color("182f46"))
+		card.tooltip_text=run.EFFECTS[i]
+		UI.text(card,Rect2(16,0,317,45),run.SKILLS[i],19,PAPER if rank else Color("9caebc"),710)
+		UI.text(card,Rect2(330,0,64,45),"+%d"%rank if rank else "—",18,GOLD if rank else Color("9caebc"),800,CENTER)
+	arcade.host.phone.refresh()
+
+func _gear_name(slot:int,rank:int) -> String:
+	return run.PREFIX[rank]+" "+run.SLOTS[slot]
+
+func _effect(slot:int,rank:int) -> String:
+	return ["+%d bolt & Burst damage"%rank,"+%d maximum HP"%(rank*5),"+%d bolt range"%(rank*12)][slot]
+
+func prompt() -> void:
+	arcade._cover("draft","","")
+	arcade.host.game.sound.play_effect("complete" if run.draft==run.SKILL else "tap")
+	var panel:=_panel(arcade.overlay,Rect2(0,0,890,565),NAVY)
+	_button(panel,Rect2(682,16,183,48),"Inventory   ·   I",inventory)
+	if run.draft==run.MAP:_map(panel)
+	else:_cards(panel)
+	arcade.host.phone.refresh()
+
+func _map(panel:Control) -> void:
+	var desc:bool=run.allows(run.STAIRS)
+	var title:="Floor %d   ·   %s"%[run.depth,run.AREAS[run.area()]]
+	UI.text(panel,Rect2(26,12,630,57),title,32,GOLD,830,HORIZONTAL_ALIGNMENT_LEFT,true)
+	UI.text(panel,Rect2(26,70,850,43),"Choose a neighboring room. Each new room adds danger and +0.12× score.",20,PAPER,660)
+	var locations:=[]
+	for i in 20:locations.append(Vector2(83+i%5*126,178+floori(i/5.)*100))
+	for i in 20:
+		if not run.rooms[i]:continue
+		for j in [i+1,i+5]:
+			if j>=20 or not run.rooms[j] or not run.adjacent(i,j):continue
+			var offset:Vector2=locations[j]-locations[i]
+			UI.block(panel,Rect2(locations[i]-Vector2(3,3),offset+Vector2(6,6)),Color("496477"))
+	for i in 20:
+		var kind:int=run.rooms[i]
+		if not kind:continue
+		var known:bool=run.seen.has(i)
+		var valid:bool=run.allows(i+1)
+		var visible_kind:bool=known or valid or kind in [run.WARDEN,run.BOSS]
+		var color:=GOLD if i==run.cell else JADE if valid else Color("28465b") if known else Color("1c354d")
+		var tint:=NAVY if valid or i==run.cell else PAPER if known else ROSE if kind in [run.WARDEN,run.BOSS] else Color("8da8bc")
+		var b:=_button(panel,Rect2(locations[i]-Vector2(56,42),Vector2(112,84)),"",_choose.bind(i+1),color,tint)
+		b.name="Room%d"%i
+		b.disabled=not valid
+		b.add_theme_stylebox_override("disabled",b.get_theme_stylebox("normal"))
+		var text:String="Here" if i==run.cell else "Clear" if known else run.ROOMS[kind] if visible_kind else "Unknown"
+		UI.text(b,Rect2(2,44,108,33),text,17,tint,760,CENTER)
+		var icon:int=kind if visible_kind else 0
+		b.draw.connect(Art.symbol.bind(b,Vector2(56,25),icon,tint,1.))
+	var side:=_panel(panel,Rect2(662,137,203,381),Color("203e53"))
+	UI.text(side,Rect2(4,10,195,54),"×%.2f"%(run.multiplier()*.01),30,GOLD,840,CENTER)
+	UI.text(side,Rect2(5,61,193,107),"%d rooms\n%d / %d HP\n%d gold"%[run.visited,run.hp,run.maximum(),run.gold],20,PAPER,700,CENTER)
+	if desc:
+		_button(side,Rect2(12,182,179,97),"Descend\n+8 HP",_choose.bind(run.STAIRS),GOLD,NAVY,21)
+	else:
+		var goal:="Find the Warden\nto open the seal." if run.sealed else "Seal broken.\nDefeat the\nGuardian."
+		if run.seen.has(run.rooms.find(run.BOSS)):goal="Return to the\nGuardian room\nto descend."
+		UI.text(side,Rect2(4,171,195,117),goal,19,JADE,740,CENTER)
+	_button(side,Rect2(10,305,183,59),"Finish and save",arcade._finish,TEAL,PAPER,18)
+	arcade.host.notice.text="Choose a lit room or use WASD. Retracing a cleared room gives no extra points."
+
+func _cards(panel:Control) -> void:
+	var title:=""
+	var subtitle:=""
+	var names:Array=[]
+	var details:Array=[]
+	match run.draft:
+		Rules.SKILL:
+			title="Choose a skill"
+			subtitle="Level %d   ·   Skills stack for the rest of this run."%run.level
+			for i in run.options:
+				names.append(run.SKILLS[i])
+				details.append(run.EFFECTS[i])
+		Rules.LOOT:
+			title=("Chest   ·   " if run.rooms[run.cell]==run.CHEST else "Drop   ·   ")+_gear_name(run.slot,run.rank)
+			subtitle="Equipped   ·   "+_gear_name(run.slot,run.gear[run.slot])+"    "+_effect(run.slot,run.gear[run.slot])
+			names=["Equip","Salvage","Distill"]
+			details=[_effect(run.slot,run.rank)+"   ·   Replaces this slot","Collect %d gold for a trader."%(run.rank*3),"Make a tonic that heals 12 HP."]
+		Rules.MARKET:
+			title="The tide trader"
+			subtitle="%d gold   ·   The trader leaves after this visit."%run.gold
+			names=["Learn","Tonic","Pass"]
+			details=["12 gold   ·   Choose an extra skill.","5 gold   ·   Heal 12 HP during combat.","Keep your gold and return to the map."]
+	UI.text(panel,Rect2(27,17,641,52),title,32,GOLD,820,HORIZONTAL_ALIGNMENT_LEFT,true)
+	UI.text(panel,Rect2(28,74,834,52),subtitle,20,PAPER,680)
+	for i in 3:
+		var allowed:bool=run.allows(i+1)
+		var b:=_button(panel,Rect2(27,143+i*133,836,115),"",_choose.bind(i+1))
+		b.name="Choice%d"%(i+1)
+		b.disabled=not allowed
+		var tint:=GOLD if allowed else Color("9bb2bb")
+		UI.text(b,Rect2(12,12,69,91),str(i+1),32,tint,840,CENTER)
+		UI.text(b,Rect2(92,9,719,50),names[i],25,tint,800)
+		UI.text(b,Rect2(92,58,719,43),details[i],20,PAPER if allowed else tint,680)
+	arcade.host.notice.text="Pick 1, 2 or 3. The clock waits while you decide."
+
+func _choose(action:int) -> void:
+	if arcade.phase!="draft" or not run.allows(action):return
+	run.tick(action)
+	chart.queue_redraw()
+	arcade.field.crypt.queue_redraw()
+	if run.ended:
+		arcade._finish()
+		return
+	arcade._resume()
+	if run.draft>=0:prompt()

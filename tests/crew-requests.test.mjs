@@ -6,6 +6,9 @@ import {createDatabase} from "../dist/server/database.js";
 import {loadContent} from "../dist/server/content.js";
 import {LiveService} from "../dist/server/live-service.js";
 import {crewCues,CrewRequests} from "../dist/server/crew-requests.js";
+import {dirtyHands,WASH_MS} from "../dist/server/hygiene.js";
+import {useStation} from "../dist/server/sanitation.js";
+import {PREP_MS} from "../dist/server/shift-prep.js";
 
 const names={server:"Kat",manager:"Ron",chef:"Maya","host-busser":"Kim",cook:"Leo",bartender:"Chi",dishwasher:"Al"};
 function scene(){
@@ -127,4 +130,149 @@ test("An opening crew member walks over and speaks on a real career floor",t=>{
     lines.add(msg.id);
   }
   assert.equal(lines.size,1);
+});
+
+test("The idle server gets one private manager question, a concrete follow-up, then silence on pickup",()=>{
+  const r=new CrewRequests(),s=scene(),worker=s.presences[0];
+  const manager=s.layout.crewPositions.find(slot=>slot.id==="manager");
+  const ticket={id:"plate",partyId:"party",activityId:"server-delivery-seat-match",state:"open",context:{}};
+  s.tasks=[ticket];
+  s.pass=[{table:"T8",stage:"ready",taskId:ticket.id,partyId:ticket.partyId}];
+  const view=(elapsed=0)=>{s.serverTime+=elapsed;return r.view(s,"me","server")};
+  const routes=()=>r.routes("lunch",s.presences.map(p=>({id:p.characterId})),s.serverTime);
+  view();
+  worker.x=3;
+  view(8000);
+  assert.deepEqual(routes(),[],"a moving player gets a chance to act");
+  view(10000);
+  assert.deepEqual(routes(),[{slotId:"manager",playerId:"me"}]);
+  manager.round={intent:"coach",partnerId:"me"};
+  const msg=view();
+  assert.match(msg.speaker,/Ron.*Manager/);
+  assert.match(msg.text,/run food to Table 8/);
+  assert.equal(view(),msg);
+  assert.equal(r.view(s,"other","server"),undefined);
+  assert.equal(view(7100),undefined);
+  assert.deepEqual(routes(),[]);
+  view(17000);
+  assert.deepEqual(routes(),[],"short cooldown");
+  view(1000);
+  const next=view();
+  assert.notEqual(next.id,msg.id);
+  assert.match(next.text,/Table 8.*Load tray.*Deliver food/);
+  ticket.claimedByCharacterId="other";
+  assert.equal(view(),undefined,"stop while the same pass board is still visible");
+  assert.deepEqual(routes(),[]);
+  assert.equal(view(50000),undefined);
+  assert.deepEqual(routes(),[]);
+});
+
+test("Refills follow the assigned table and step, with no guesses about guests or hidden orders",()=>{
+  const s=scene(),task={id:"tab",partyId:"party",activityId:"server-seat-order",state:"open",
+    context:{part:"refill"},createdAt:100};
+  s.tasks=[task];
+  s.hostStand.tables[0].tableLabel="T8+T9";
+  const cues=(role="server",player="me")=>crewCues(s,role,player);
+  assert.match(cues()[0].text,/take drink refills for Table 8 \+ 9/);
+  assert.match(cues()[0].tip,/Take Order/);
+  assert.deepEqual(cues("cook"),[]);
+  assert.deepEqual(cues("server","other"),[]);
+  s.support={id:"tab",reason:"A table is waiting"};
+  assert.match(cues("host-busser","other")[0].text,/drink refills/);
+  delete s.support;
+  task.context.deferredOrder=true;
+  assert.match(cues()[0].tip,/POS terminal/);
+  delete task.context.deferredOrder;
+  task.activityId="server-beverage-discovery";
+  assert.match(cues()[0].text,/pour the refill/);
+  task.activityId="server-delivery-seat-match";
+  task.context.drinkOnly=true;
+  assert.match(cues()[0].text,/drinks station/);
+  task.context.barWell=true;
+  assert.match(cues()[0].text,/at the bar/);
+  task.context.drinkCarried=true;
+  assert.deepEqual(cues(),[]);
+  task.state="claimed";
+  delete task.context.drinkCarried;
+  assert.deepEqual(cues(),[]);
+  s.tasks=[];
+  assert.deepEqual(cues(),[]);
+});
+
+test("Manager yields to washing, real work, carried items, training and guests",()=>{
+  for(const [reason,block] of Object.entries({
+    washing:s=>s.hygiene.washingUntil=s.serverTime+5000,
+    dishes:s=>s.busTubs=[{workerId:"me"}],
+    stock:s=>s.stockCarry={item:"fries"},
+    side:s=>s.kitchen.sidePans=[{carrier:"me"}],
+    training:s=>s.trainingTables=[{characterId:"me"}],
+    tools:s=>s.layout.tools=[{worker:"me"}],
+    claimed:s=>s.tasks=[{id:"work",claimedByCharacterId:"me"}],
+    guest:s=>s.presences[0].kind="guest",
+    exhausted:s=>s.vitals={exhausted:true},
+    closed:s=>s.shift.closedTraining=true,
+    pickup:s=>s.dutySlots.find(slot=>slot.id==="manager").npc.pickup="pass",
+  })){
+    const s=scene(),r=new CrewRequests();
+    s.hygiene={dirty:true,washingUntil:0};
+    const view=()=>r.view(s,"me","cook");
+    view();s.serverTime+=10000;view();
+    const routes=()=>r.routes("lunch",[{id:"me"}],s.serverTime);
+    assert.equal(routes().length,1);
+    block(s);
+    assert.equal(view(),undefined,reason);
+    assert.deepEqual(routes(),[],reason);
+  }
+});
+
+test("A career manager finds the idle dishwasher, stops on washing, then points out an actual bathroom job",t=>{
+  t.mock.timers.enable({apis:["Date"],now:Date.UTC(2027,3,16,16)});
+  const reg=loadContent(),db=createDatabase(":memory:",reg),live=LiveService.career(db,reg);
+  t.after(()=>{live.stop();db.close()});
+  const {account}=signup(db,reg,{username:"Helper",displayName:"Pat",email:"helper@test.invalid",password:randomUUID()});
+  const house="rr-bellwether",worker=account.characterId;
+  db.prepare(`INSERT INTO employments(id,character_id,restaurant_id,region_id,role_id,hired_at)
+    SELECT ?,?,id,region_id,'dishwasher',? FROM restaurants WHERE id=?`).run(randomUUID(),worker,Date.now(),house);
+  const shiftId=live.openShift(house,account).id;
+  live.join(account,shiftId,{kind:"employee",roleId:"dishwasher"});
+  const read=()=>{
+    live.heartbeat(account,shiftId);
+    const frame=live.snapshot(shiftId),view=live.view(frame,worker);
+    assert.equal(frame.crewRequest,undefined);
+    assert.equal(live.view(frame,"spectator").crewRequest,undefined);
+    return view;
+  };
+  const approach=()=>{
+    for(let i=0;i<65;i++){
+      t.mock.timers.tick(1000);
+      const view=read();
+      if(view.crewRequest)return view.crewRequest;
+    }
+    assert.fail("The manager did not arrive");
+  };
+  const place=(x,y)=>db.prepare("UPDATE shift_presences SET position_x=?,position_y=? WHERE character_id=?").run(x,y,worker);
+  const send=(type,payload={})=>live.handleCommand(account,{type,id:randomUUID(),shiftId,payload});
+  const floor=live.snapshot(shiftId).layout;
+  const machine=floor.objects.find(o=>o.definitionId.includes("dish-machine"));
+  const pit=floor.interactionPoints[machine.id][0];
+  place(pit.x,pit.y);
+  dirtyHands(db,shiftId,worker,"Restroom cleanup",Date.now());
+  const wash=approach();
+  assert.match(wash.speaker,/Manager/);
+  assert.match(wash.text,/washed your hands/);
+  send("hygiene.wash");
+  assert.equal(read().crewRequest,undefined);
+  t.mock.timers.tick(WASH_MS);
+  assert.equal(read().hygiene.dirty,false);
+  t.mock.timers.tick(PREP_MS);
+  live.heartbeat(account,shiftId);
+  live.advancePrep(Date.now());
+  useStation(db,house,"restroom",live.offerWipe(shiftId),16);
+  const clean=approach();
+  assert.match(clean.text,/clean the bathroom/);
+  const view=read(),sink=view.layout.restroom.sink;
+  const task=view.tasks.find(t=>t.context.surface==="restroom");
+  place(sink.x-1.5,sink.y);
+  send("task.claim",{taskId:task.id,visual:true});
+  assert.equal(read().crewRequest,undefined);
 });

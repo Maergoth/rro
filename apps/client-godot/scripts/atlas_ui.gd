@@ -104,6 +104,18 @@ static func primary(btn: Button) -> void:
 	btn.add_theme_color_override("font_disabled_color",Color("473621"))
 
 # Draw small line icons in a 24-unit grid to keep strokes sharp at UI scale.
+# These stops use the same silhouettes on the phone and dashboard.
+static func service_pin(canvas:Control,at:Vector2,kind:String,r:float) -> void:
+	var ink:=Color("0b293c")
+	canvas.draw_circle(at,r,ink,true,-1.,true)
+	canvas.draw_circle(at,r-1.7,Color("0f9284") if kind=="clinic" else Color("ffc666"),true,-1.,true)
+	if kind=="clinic":
+		canvas.draw_line(at-Vector2(.5*r,0.),at+Vector2(.5*r,0.),Color.WHITE,r*.31,true)
+		canvas.draw_line(at-Vector2(0.,.5*r),at+Vector2(0.,.5*r),Color.WHITE,r*.31,true)
+	else:
+		canvas.draw_colored_polygon([at+Vector2(.22,-.67)*r,at+Vector2(-.46,.085)*r,at+Vector2(-.02,.085)*r,
+			at+Vector2(-.2,.67)*r,at+Vector2(.46,-.085)*r,at+Vector2(.02,-.085)*r],ink)
+
 class Mark:
 	extends Control
 	var symbol: String
@@ -131,6 +143,16 @@ class Mark:
 			"home":
 				line([1,11,12,2,23,11])
 				line([4,9,4,21,10,21,10,14,14,14,14,21,20,21,20,9])
+			"clinic":
+				line([12,6,9,3,5,3,2,6,2,10,5,15,12,21,19,15,22,10,22,6,19,3,15,3,12,6])
+				line([8,11.5,16,11.5])
+				line([12,7.5,12,15.5])
+			"fuel":
+				line([2,21,17,21])
+				line([4,21,4,3,14,3,14,21])
+				line([4,10,14,10])
+				line([14,12,17,12,17,17,19,19,21,17,21,8,17,4])
+				line([18,5,18,9,21,9])
 			"car":
 				line([3,17,2,16,2,11,5,9,8,4,17,4,20,10,22,12,22,17,20,17])
 				line([5,10,19,10,13,10,13,4])

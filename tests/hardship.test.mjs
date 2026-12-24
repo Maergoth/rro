@@ -11,7 +11,7 @@ import {editionBonus,editionPreview,gearForAction} from "../dist/server/gear-sta
 import {characterHardship,hardship} from "../dist/server/hardship.js";
 import {LiveService} from "../dist/server/live-service.js";
 import {styleRatings} from "../dist/server/style-shop.js";
-import {BREAK_MS,condition,requireFit,settleVitals,spend} from "../dist/server/vitals.js";
+import {DAY_MS,condition,requireFit,spend} from "../dist/server/vitals.js";
 
 const reg=loadContent();
 function setup(t){
@@ -51,7 +51,7 @@ test("weekly penalties stop increasing at week eleven and bankruptcy has no furt
   assert.deepEqual(hardship(52),hardship(12));
 });
 
-test("shift caps apply on joins, after exertion, while resting and through a forced break",t=>{
+test("hardship caps apply to exertion and daily health recovery across shifts",t=>{
   const {db,id,shift,week,join}=setup(t);
   week(1);
   const first=join().snapshot.vitals;
@@ -63,22 +63,19 @@ test("shift caps apply on joins, after exertion, while resting and through a for
   assert.deepEqual(levels(),[80,80]);
   spend(db,shift,id,Date.now(),5,4);
   assert.deepEqual(levels(),[75,76]);
-  settleVitals(db,shift,id,Date.now(),read(),101,0,0);
-  assert.equal(db.prepare("SELECT body FROM shift_vitals WHERE worker=?").get(id).body,80);
+  assert.equal(db.prepare("SELECT body FROM character_vitals WHERE character_id=?").get(id).body,75);
   t.mock.timers.tick(60000);
-  assert.deepEqual(levels(),[80,80]);
+  assert.deepEqual(levels(),[75,76]);
   spend(db,shift,id,Date.now(),0,80);
   assert.throws(()=>requireFit(db,shift,id),{status:409});
-  db.prepare("UPDATE worker_recovery SET shift_id=?,spot='walkIn',ready_at=? WHERE worker=?")
-    .run(shift,Date.now()+BREAK_MS,id);
-  t.mock.timers.tick(BREAK_MS);
+  t.mock.timers.tick(DAY_MS);
   requireFit(db,shift,id);
-  assert.deepEqual(levels(),[80,80]);
-  assert.deepEqual({...db.prepare("SELECT body,focus FROM shift_vitals WHERE worker=?").get(id)},{body:80,focus:80});
+  assert.deepEqual(levels(),[75.5,8]);
   db.prepare("UPDATE characters SET cash_cents=1 WHERE id=?").run(id);
   assert.deepEqual(characterHardship(db,id),hardship(0));
   t.mock.timers.tick(90000);
-  assert.deepEqual(levels(),[100,100]);
+  assert.equal(read().physicalMax,100);
+  assert.equal(read().mentalMax,100);
 });
 
 test("bankruptcy preserves work in progress and one paycheck restores the whole account",t=>{

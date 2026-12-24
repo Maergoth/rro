@@ -10,7 +10,9 @@ var busy:=false
 var message:Label
 var buttons:Array[Button]=[]
 
-func setup(host,restore:Callable) -> void:
+var from_phone:=false
+
+func setup(host,restore:Callable,destination:="") -> void:
 	name="GameMenu"
 	game=host
 	resume_action=restore
@@ -24,7 +26,8 @@ func setup(host,restore:Callable) -> void:
 	add_to_group("ui_scale_views")
 	resized.connect(refresh_ui_scale)
 	card.add_theme_stylebox_override("panel",UI.box(Color("102636"),Color("375163"),26,2))
-	_display()
+	from_phone=not destination.is_empty()
+	_display(destination)
 
 func _button(title:String,callback:Callable,y:float,accent:=false) -> Button:
 	var b:=UI.button(card,Rect2(32,y,380,57),title,callback,21)
@@ -57,7 +60,7 @@ func _display(destination:="") -> void:
 			detail="You’ll clock out of your shift." if game.presence_kind=="employee" else "You’ll leave the restaurant and end your visit."
 		message=UI.text(card,Rect2(36,78,372,72),detail,18,UI.DIM,560,CENTER)
 		message.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-		_button("Cancel",_display,175,true)
+		_button("Cancel",resume if from_phone else _display,175,true)
 		_button("Quit to desktop" if confirm=="quit" else "Main menu",_leave,244)
 	else:
 		_button("Resume",resume,98,true)
@@ -101,7 +104,7 @@ func _input(event:InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
 		get_viewport().set_input_as_handled()
 		if busy:return
-		if confirm:_display()
+		if confirm and not from_phone:_display()
 		else:resume()
 	elif event is InputEventKey and event.keycode not in [KEY_TAB,KEY_UP,KEY_DOWN,KEY_ENTER,KEY_KP_ENTER,KEY_SPACE]:
 		get_viewport().set_input_as_handled()

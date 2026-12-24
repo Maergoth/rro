@@ -9,6 +9,7 @@ const Surfaces=preload("res://scripts/outdoor_surfaces.gd")
 const BLOCK:float=Roads.BLOCK
 const CHUNK_BLOCKS:=4
 var roads:=Roads.new()
+var horizon:=preload("res://scripts/district_horizon.gd").new()
 var ground:Array[Image]=[]
 var read_ground:=false
 const Normals=Surfaces.Normals
@@ -44,8 +45,8 @@ static func cell(place:Dictionary) -> Vector2i:
 # A places refresh can arrive ahead of its chunks after a move. Suppress
 # old scenery anywhere on the new parcel, including the rear and side.
 static func occupies(lot:Dictionary,place:Dictionary) -> bool:
-	if lot.get("kind") in ["dealer","fishing"]:return true
-	match lot.get("parcelShape","single"):
+	if lot.get("kind") in ["dealer","fishing","fuel","clinic"]:return true
+	match lot.get("shopShape",lot.get("parcelShape","single")):
 		"block":return true
 		"corner":return lot.x==place.x or lot.z==place.z
 		"wide":return lot.z==place.z
@@ -94,6 +95,7 @@ func prepare(data:Dictionary) -> void:
 	for group:int in normals:normals[group]=Normals.read_pages(group)
 	roads.prepare(data.regionId,Vector2(data.width,data.depth),data.places,data)
 	roads._build()
+	horizon.prepare(data.regionId,roads,data.places)
 	blocks=partition(data,data.places)
 	stock=catalogue()
 	var sku:String=data.get("vehicle","")

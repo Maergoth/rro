@@ -85,6 +85,11 @@ static func materials(layout:Dictionary,venue:Dictionary) -> Dictionary:
 		if edge.wallStyleId not in ["painted-plaster","oak-panel","subway-tile","exposed-brick"]:continue
 		var at:=Vector2i(edge.x,edge.y)
 		if not dining.has(at):continue
+		# Keep the street-facing dining bays glazed on every public NPC plan.
+		# Private partitions, back-of-house walls and owner-built venues stay intact.
+		if edge.edge=="north" and edge.y==0 and edge.openingType=="solid" and edge.x>=5 and (int(edge.x)-5)%7<5:
+			edge=edge.merged({"openingType":"window"},true)
+			walls[i]=edge
 		var accent:bool=edge.edge=="west" or private_room.has_point(at)
 		walls[i]=edge.merged({"wallStyleId":palette[2 if accent else 1]},true)
 	return {"walls":walls,"cells":cells}

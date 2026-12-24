@@ -7,6 +7,10 @@ type Venue = { id: string; is_npc: number; concept: string; build_width: number;
 const first = "Amara Ana Arturo Bea Camille Dani Eli Emi Farah Fiona Gabriel Haru Hana Hugo Inés Jia Jiro Kai Karim Lea Luca Mateo Maya Mina Noor Paolo Priya Ren Sam Sofia Theo Zuri".split(" ");
 const last = "Aoki Banerjee Brooks Chen Clarke Costa Davis Dubois Evans Flores García Hill Ito Jones Khan Kim Lane Lee Martin Miller Moore Nakamura Nguyen Ortiz Patel Reed Rossi Silva Singh Taylor Wang Young".split(" ");
 
+export function staffName(code:number){
+  return first[code%first.length]+" "+last[Math.floor(code/first.length)%last.length];
+}
+
 // The directory lists jobs, separate from whichever duties a crew covers on
 // a particular shift. Do not publish character IDs or pending applications.
 export function regionalEmployees(db: Database, region: string): Map<string, Staff[]> {
@@ -57,7 +61,7 @@ export function staffDirectory(venue: Venue, hires: Staff[] = [],wells?:number):
     let code = bytes.readUInt16LE(2+2*(i%15)) % (first.length * last.length);
     while (used.has(code)) code = (code + 1) % (first.length * last.length);
     used.add(code);
-    const name=first[code % first.length] + " " + last[Math.floor(code / first.length)];
+    const name=staffName(code);
     const level=staffLevel(venue.id,name);
     return {name,roleId,npc:true,level:format?.scale==="flagship"?Math.max(4,level):level};
   });
@@ -90,7 +94,7 @@ export function substitutes(venue:Venue,slots:{roleId:string,slotIndex:number}[]
     let code=createHash("sha256").update("relief/"+venue.id+"/"+key).digest().readUInt16LE();
     let name:string;
     do{
-      name=first[code%first.length]+" "+last[Math.floor(code/first.length)%last.length];
+      name=staffName(code);
       code++;
     }while(used.has(name));
     used.add(name);

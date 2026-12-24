@@ -104,10 +104,15 @@ export function buyBarStock(db:Database,house:string,item:string,count:number,at
     VALUES(?,?,'bar-stock',?,'supply',?,?)`).run(newId("ledger"),house,-cost,item,at);
 }
 
-export function loadBottle(db:Database,house:string,item:string,now:number){
+export function readyBottle(db:Database,house:string,item:string,now:number){
   const p=inventory(db,house,now).find(row=>row.id===item);
   if(!p || !p.reserve)throw new ApiError(409,"Order a replacement from the office.");
   if(p.available+p.unitMl>p.capacity)throw new ApiError(409,"No room for another bottle.");
+  return p;
+}
+
+export function loadBottle(db:Database,house:string,item:string,now:number){
+  const p=readyBottle(db,house,item,now);
   db.prepare("UPDATE bar_stock SET reserve=reserve-?,loaded=loaded+? WHERE restaurant_id=? AND item=?")
     .run(p.unitMl,p.unitMl,house,item);
   return {restocked:item,unitMl:p.unitMl};

@@ -1,6 +1,8 @@
 import type {ContentRegistry} from "./content.js";
 import {seed,carShop,dealerSites,openWater} from "./district-lots.js";
 import {towHome} from "./commute.js";
+import {energyState} from "./vehicle-energy.js";
+import {condition,spend} from "./vitals.js";
 import {leaveStreet,streetPlayer} from "./street-presence.js";
 import {ApiError,type Database} from "./types.js";
 import {chargeVehicle,paintSeed,purchaseVehicle,vehicleTerms} from "./vehicle-terms.js";
@@ -107,19 +109,21 @@ export function garage(db:Database,reg:ContentRegistry,id:string,body:Record<str
     if(!car)throw new ApiError(404,"Unknown vehicle.");
     const price=car.variants.find(v=>v.key===sku)!.priceCents;
     const tow=action==="flood"?flood(db,id,sku,car.metres,body,now):null;
-    if(tow?.replayed)return {...appraisal(db,reg,id,sku),...tow};
+    if(tow?.replayed)return {...appraisal(db,reg,id,sku),...tow,vitals:condition(db,"",id,now)};
     const rate=body.mph;
     if(!tow&&(typeof rate!=="number"||!Number.isFinite(rate)||rate<4||rate>81))
       throw new ApiError(400,"Invalid impact speed.");
     const added=tow?100:Math.min(40,Math.ceil(Number(rate)**2/150));
-    db.prepare(`INSERT INTO vehicle_contracts(character_id,sku,price,damage,last_impact)
+    const applied=db.prepare(`INSERT INTO vehicle_contracts(character_id,sku,price,damage,last_impact)
       VALUES(?,?,COALESCE((SELECT price_cents FROM starting_car_offers WHERE character_id=? AND sku=?),?),?,?)
       ON CONFLICT(character_id,sku) DO UPDATE SET damage=min(100,damage+excluded.damage),last_impact=excluded.last_impact
       WHERE excluded.damage=100 OR last_impact<=?`).run(id,sku,id,sku,price,added,now,now-1800);
+    // Charge the same accepted impact once, even if the client retries it.
+    if(applied.changes)spend(db,"",id,now,Math.ceil(added*.3),Math.ceil(added*.2));
     const result=appraisal(db,reg,id,sku);
     const driver=streetPlayer(db,id,now);
     if(driver?.vehicle===sku&&!driver.preview)driver.damage=result.damage;
-    return {...result,...tow};
+    return {...result,...tow,vitals:condition(db,"",id,now)};
   }
   const stock=lineup(reg,now,discountPercent(db,id));
   let pickup:{x:number,z:number,yaw:number,kind:string,placeId:string}|undefined;
@@ -187,7 +191,7 @@ export function garage(db:Database,reg:ContentRegistry,id:string,body:Record<str
       if(pickup&&typeof region==="string"){
         db.prepare(`INSERT INTO street_parking(character_id,sku,region_id,x,z,yaw) VALUES(?,?,?,?,?,?)
           ON CONFLICT(character_id,sku) DO UPDATE SET region_id=excluded.region_id,x=excluded.x,z=excluded.z,
-          yaw=excluded.yaw,garage_id=NULL`).run(id,sku,region,pickup.x,pickup.z,pickup.yaw);
+          yaw=excluded.yaw,garage_id=NULL,lot_id=NULL,bay=NULL,tow_at=NULL,towed_at=NULL`).run(id,sku,region,pickup.x,pickup.z,pickup.yaw);
       }
       db.prepare("UPDATE personal_vehicles SET selected=0 WHERE character_id=?").run(id);
       db.prepare("UPDATE personal_vehicles SET selected=1 WHERE character_id=? AND sku=?").run(id,sku);
@@ -195,5 +199,6 @@ export function garage(db:Database,reg:ContentRegistry,id:string,body:Record<str
   }
   const items=db.prepare("SELECT sku FROM personal_vehicles WHERE character_id=? ORDER BY sku").all(id)
     .map(row=>appraisal(db,reg,id,String(row.sku)));
-  return {...db.prepare("SELECT cash_cents AS cash FROM characters WHERE id=?").get(id),...stock,items,...(pickup?{pickup}:{})};
+  return {...db.prepare("SELECT cash_cents AS cash FROM characters WHERE id=?").get(id),...stock,items,
+    ...(pickup?{pickup,energy:energyState(db,id,sku,now)}:{})};
 }

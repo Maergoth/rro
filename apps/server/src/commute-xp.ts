@@ -3,6 +3,7 @@ import type {Database} from "./types.js";
 import {spend} from "./vitals.js";
 import {characterHardship} from "./hardship.js";
 import {commuteRate} from "./dealership.js";
+import {startSnack} from "./vehicle-energy.js";
 
 const HOUR = 60 * 60 * 1000;
 
@@ -25,6 +26,7 @@ export function startCommute(db: Database, reg: ContentRegistry, shift: string, 
   // A bike remains the fallback until the worker buys a car. The unique
   // commute record also prevents a second charge after reconnecting.
   if(clockIn.changes && !car)spend(db,shift,worker,now,15,0);
+  if(clockIn.changes)startSnack(db,worker,shift);
   const row=db.prepare("SELECT started_at,percent FROM shift_commutes WHERE shift_id=? AND character_id=?").get(shift,worker)!;
   const until=Number(row.started_at)+HOUR;
   return row.percent && now<until && !characterHardship(db,worker).vehicleDisabled ? {percent:Number(row.percent),until} : null;

@@ -137,10 +137,27 @@ export function businessLots(region:string,capacity:number){
         }
     }
     if(best<0)throw new ApiError(409,"No free business address in this region.");
-    lots.push(best);used.add(best);
+    lots.push(best);
+    // All surveyed market pins already occupy distinct blocks. Keep that
+    // invariant when adding future addresses without renumbering a deed.
+    for(const lot of parcelLots(best,"block"))used.add(lot);
   }
   reserved.set(region,lots);
   return lots;
+}
+
+// Reserve buildable land separately from the address used by every map,
+// receipt and GPS pin. No home sale can consume a restaurant's future room.
+export function businessLand(lots:number[]){
+  return lots.flatMap(lot=>parcelLots(lot,"block"));
+}
+
+// Older homes may own one or more neighbouring squares, including gardens
+// whose deed is on the opposite corner. Use only a contiguous rectangle.
+export function shopShape(lot:number,taken:ReadonlySet<number>){
+  const [,side,back,corner]=parcelLots(lot,"block");
+  if(!taken.has(back!))return taken.has(side!)||taken.has(corner!)?"deep":"block";
+  return taken.has(side!)?"single":"wide";
 }
 
 // Keep Motor Row's original entrance. Pick one seeded target in each outer
@@ -272,6 +289,53 @@ export function fishingSites(db:Database,region:string,capacity:number){
   }
   return sites;
 }
+// Reserve a dry, street-facing block in each catchment. Persist choices so a
+// vacated deed can never move a forecourt or strand a car parked beside it.
+export function fuelSites(db:Database,region:string,capacity?:number){
+  return serviceSites(db,region,capacity,false);
+}
+export function clinicSites(db:Database,region:string,capacity?:number){
+  fuelSites(db,region,capacity);
+  return serviceSites(db,region,capacity,true);
+}
+function serviceSites(db:Database,region:string,capacity:number|undefined,clinic:boolean){
+  const table=clinic?"district_clinics":"district_fuel";
+  const targets=clinic?[[.46,.45],[.72,.69],[.25,.31]] as const:[[.5,.5],[.21,.23],[.79,.23],[.21,.77],[.79,.77]] as const;
+  const sites=db.prepare(`SELECT first_lot FROM ${table} WHERE region_id=? ORDER BY branch`)
+    .all(region).map(r=>Number(r.first_lot));
+  if(sites.length<targets.length){
+    const n=capacity??Number(db.prepare("SELECT capacity FROM regions WHERE id=?").get(region)?.capacity);
+    if(!n)throw new ApiError(404,"Unknown fuel district.");
+    const used=new Set([...businessLand(businessLots(region,n)),...dealerLots(db,region,n),
+      ...fishingSites(db,region,n).flatMap(dealerBlock),...sites.flatMap(dealerBlock)]);
+    occupiedHomes(db,region,used);
+    const other=clinic?"district_fuel":"district_clinics";
+    for(const site of db.prepare(`SELECT first_lot FROM ${other} WHERE region_id=?`).all(region))
+      for(const lot of dealerBlock(Number(site.first_lot)))used.add(lot);
+    for(const [u,v] of targets.slice(sites.length)){
+      let best=-1,score=Infinity;
+      for(let z=2;z<rows-2;z+=2)for(let x=2;x<cols-2;x+=2){
+        const lot=x+z*cols,d=(x+1-u*cols)**2+(z+1-v*rows)**2;
+        if(d>=score||!streetFront(region,lot)||dealerBlock(lot).some(k=>used.has(k)))continue;
+        if(naturalWater(region,x*20,z*20))continue;
+        best=lot;score=d;
+      }
+      if(best<0)break;
+      db.prepare(`INSERT INTO ${table} VALUES(?,?,?)`).run(region,sites.length,best);
+      sites.push(best);
+      for(const lot of dealerBlock(best))used.add(lot);
+    }
+  }
+  return sites.map((firstLot,branch)=>{
+    const p=location(firstLot);
+    const branchName=(clinic?["Central","Southeast","Northwest"]:["Central","Northwest","Northeast","Southwest","Southeast"])[branch]!;
+    const kind=clinic?"clinic":"fuel";
+    return {id:kind+"-"+branch,kind,firstLot,branchName,name:(clinic?"Clinic · ":"Fuel & charge · ")+branchName,
+      address:streetAddress(firstLot),x:p.x+10,z:p.z,facing:-1,
+      area:areaAt(p.x+10,p.z),accessible:true,lit:true,mine:false,style:2,stories:1};
+  });
+}
+
 export function fishingPier(lot:number,pier:number){
   const p=location(lot);
   return {id:"pier-"+pier,kind:"fishing",pier,name:["Tide & Timber · Tackle","Heron Quay","Lantern Basin"][pier]!,
@@ -311,7 +375,8 @@ function market(region:string,now:number){
 }
 export function availableAreas(db:Database,region:string,capacity:number){
   const {remaining,listed}=market(region,Date.now());
-  const taken=new Set([...businessLots(region,capacity),...dealerLots(db,region,capacity),...fishingSites(db,region,capacity).flatMap(dealerBlock)]);
+  const services=[...fuelSites(db,region,capacity),...clinicSites(db,region,capacity)];
+  const taken=new Set([...businessLand(businessLots(region,capacity)),...dealerLots(db,region,capacity),...fishingSites(db,region,capacity).flatMap(dealerBlock),...services.flatMap(p=>dealerBlock(p.firstLot))]);
   occupiedHomes(db,region,taken);
   for(const lot of taken)if(listed(lot))remaining[districts[lot]!]!--;
   return (["city","suburb","country"] as const).filter(area=>remaining[area]!>0);
@@ -321,9 +386,10 @@ function unavailable(db:Database,region:string,now=Date.now()){
   const city=db.prepare("SELECT capacity FROM regions WHERE id=?").get(region);
   if(!city)throw new ApiError(404,"Select a region on the map.");
   const capacity=Number(city.capacity);
-  const taken=new Set(businessLots(region,capacity));
+  const taken=new Set(businessLand(businessLots(region,capacity)));
   for(const lot of dealerLots(db,region,capacity))taken.add(lot);
   for(const lot of fishingSites(db,region,capacity))for(const n of dealerBlock(lot))taken.add(n);
+  for(const site of [...fuelSites(db,region,capacity),...clinicSites(db,region,capacity)])for(const n of dealerBlock(site.firstLot))taken.add(n);
   occupiedHomes(db,region,taken);
   const {listed}=market(region,now);
   return {has:(lot:number)=>taken.has(lot)||!listed(lot)};

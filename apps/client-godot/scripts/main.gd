@@ -13,6 +13,8 @@ var bootstrap: Dictionary = {}
 var refreshing_employer:=false
 var character_draft
 var directory_view
+var phone_services
+var phone_comms
 var roster
 var other_names: Array=[]
 var sound:=preload("res://scripts/sound.gd").new()
@@ -147,6 +149,15 @@ func _ready() -> void:
 	api.recover_missing=missing_employer
 	api.request_failed.connect(func(_msg: String):sound.play_effect("miss"))
 	add_child(api)
+	var health:=preload("res://scripts/health_strip.gd").new()
+	api.add_child(health)
+	health.setup(self)
+	phone_services=preload("res://scripts/phone_services.gd").new()
+	api.add_child(phone_services)
+	phone_services.setup(self)
+	phone_comms=preload("res://scripts/phone_comms.gd").new()
+	api.add_child(phone_comms)
+	phone_comms.setup(self)
 	notepad_store=preload("res://scripts/notepad_store.gd").new()
 	server_notices=preload("res://scripts/server_notice_overlay.gd").new()
 	notepad_store.setup(self)
@@ -273,13 +284,23 @@ func server_restarted() -> void:
 	load_bootstrap(false,{},"",outside)
 
 func open_game_menu(restore:=Callable()) -> void:
-	if is_instance_valid(game_menu) or is_instance_valid(video_panel) or leaving_shift or is_instance_valid(shift_loading):return
+	if is_instance_valid(game_menu) or is_instance_valid(directory_view) or is_instance_valid(video_panel) or leaving_shift or is_instance_valid(shift_loading):return
 	if is_instance_valid(current_floor):
-		current_floor.visits_blocked=true
 		send_movement(Vector2.ZERO)
+		current_floor.visits_blocked=true
+		if is_instance_valid(current_floor.floor_hud):current_floor.floor_hud._unlock()
+		read_local("phone",func():
+			_put_phone_away()
+			if restore.is_valid():restore.call(),{},current_floor.iso.lens,_phone_movement)
+	elif is_instance_valid(travel) and is_instance_valid(travel.street):
+		read_local("phone",restore,{},travel.street.lens,travel.street.photo_input)
+	else:read_local("phone",restore)
+
+func system_confirmation(destination:String,restore:Callable) -> void:
+	if is_instance_valid(game_menu):return
 	game_menu=preload("res://scripts/game_menu.gd").new()
 	add_child(game_menu)
-	game_menu.setup(self,restore)
+	game_menu.setup(self,restore,destination)
 
 func finish_session(destination:String) -> void:
 	realtime.close()
@@ -287,6 +308,7 @@ func finish_session(destination:String) -> void:
 	current_restaurant_id=""
 	current_role_id=""
 	current_home_id=""
+	release_block()
 	restaurant_curb=null
 	recap={}
 	car_context={}
@@ -578,13 +600,19 @@ var entering_career:=true
 var force_residence:=false
 var car_context:Dictionary={}
 var restaurant_curb:RefCounted
+var restaurant_block
 var current_home_id:=""
 var shop_return: Dictionary={}
 const SUPPLY_PATH="res://runtime3d/supplier.gd"
 const OfficeTerminal=preload("res://scripts/office_terminal.gd")
 const CREATOR_PATH="res://runtime3d/fitting.gd"
 
+func release_block() -> void:
+	if is_instance_valid(restaurant_block):restaurant_block.queue_free()
+	restaurant_block=null
+
 func show_roster() -> void:
+	release_block()
 	restaurant_curb=null
 	entering_career=true
 	car_context={}
@@ -659,9 +687,14 @@ func load_bootstrap(new_character:=false, gear: Dictionary={}, world_region:="",
 		elif not character.get("homeRegionId"):
 			show_region_select()
 		elif outside:
-			step_outside(outside.restaurantId,outside.regionId)
+			var block=null
+			if is_instance_valid(restaurant_block) and restaurant_block.matches(outside.restaurantId):
+				block=restaurant_block.depart()
+				restaurant_block=null
+			step_outside(outside.restaurantId,outside.regionId,{},block)
 			if outside.get("role") and outside.role!="guest":
 				travel.shift_report=outside
+				if block:travel.show_report()
 				recap={}
 		elif world_region:
 			# A home transaction changes the shared wallet, draft and attributes.
@@ -766,7 +799,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	# Nested screens consume cancel before it reaches this fallback. A held
 	# Escape must never dismiss the screen just uncovered by the first press.
 	if not event.is_action_pressed("ui_cancel"):return
-	if is_instance_valid(travel) or is_instance_valid(exterior_window):return
+	if is_instance_valid(travel) or is_instance_valid(exterior_window) or is_instance_valid(directory_view):return
 	if is_instance_valid(social) and social.mode:return
 	if is_instance_valid(video_panel) or is_instance_valid(title_screen):return
 	if is_instance_valid(notebook):
@@ -874,6 +907,7 @@ func crew_button(restaurant_id: String) -> Button:
 
 func choose_trip(destination:Dictionary,direct:Callable) -> void:
 	if is_instance_valid(travel) or not current_shift_id.is_empty():return
+	release_block()
 	if destination.get("id") and not (bootstrap.character.get("phone",false) or bootstrap.character.get("workTablet",false)):
 		show_status("Set routes with a phone or tablet. You can buy one from the paper at home.")
 		return
@@ -887,6 +921,7 @@ func leave_vehicle() -> void:
 
 func step_outside(address:String,region:String,parked:={},outside=null,resume:=false,exit_door:={}) -> void:
 	if current_shift_id:return
+	release_block()
 	car_context={}
 	current_home_id=""
 	clear_screen()
@@ -1000,10 +1035,14 @@ func join_shift(shift_id: String, kind: String, role_id: String, party_size:=2, 
 	)
 
 func _enter_shift(shift_id:String) -> void:
+	preload("res://scripts/health_strip.gd").sync(self,latest_snapshot)
 	if dining_done(latest_snapshot):
 		exit_restaurant_to_street()
 		return
-	if DisplayServer.get_name()=="headless":
+	if is_instance_valid(travel) and is_instance_valid(travel.dining) and travel.dining.waiting_at_door:
+		travel.dining.retain(self)
+	if is_instance_valid(restaurant_block) and not restaurant_block.matches(current_restaurant_id):release_block()
+	if DisplayServer.get_name()=="headless" or is_instance_valid(restaurant_block):
 		realtime.connect_world(api.server_url,api.session_token)
 		realtime.subscribe(shift_id)
 		show_shift()
@@ -1341,7 +1380,10 @@ func show_shift() -> void:
 		add_child(current_floor)
 		move_child(current_floor,guest_controls.get_index())
 		current_floor.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	if current_floor.enable_3d(restaurant_curb if restaurant_curb and restaurant_curb.id==current_restaurant_id else null):
+	var prepared=null
+	if is_instance_valid(restaurant_block) and restaurant_block.matches(current_restaurant_id):
+		prepared=restaurant_block.take(latest_snapshot)
+	if current_floor.enable_3d(restaurant_curb if restaurant_curb and restaurant_curb.id==current_restaurant_id else null,prepared):
 		current_floor.look_input.connect(realtime.send_look)
 		realtime.look_received.connect(current_floor.iso.set_look)
 	if presence_kind == "employee":
@@ -1476,6 +1518,7 @@ func on_realtime_snapshot(snapshot: Dictionary) -> void:
 	if str(snapshot.get("shift", {}).get("id", "")) != current_shift_id: return
 	var sample:=Time.get_ticks_usec()
 	latest_snapshot = snapshot
+	preload("res://scripts/health_strip.gd").sync(self,snapshot)
 	sound.set_playlist(str(snapshot.get("restaurant",{}).get("playlist","mix")),realtime.clock_offset if realtime.authenticated else 0)
 	# Leave from the last seated view. A final party removal would otherwise
 	# put the camera back at the lobby while the check was already paid.
@@ -1858,6 +1901,9 @@ func _put_phone_away() -> void:
 
 func read_local(channel:String,resume:Callable,employer:Dictionary={},lens:Camera3D=null,camera_controls:=Callable()) -> void:
 	if is_instance_valid(directory_view):return
+	if channel=="phone":
+		get_viewport().gui_release_focus()
+		Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
 	directory_view=preload("res://scripts/local_directory.gd").new()
 	directory_view.camera_controls=camera_controls
 	add_child(directory_view)

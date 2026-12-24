@@ -7,7 +7,7 @@ const Lot=preload("res://scripts/dealer_lot.gd")
 const Menu=preload("res://scripts/dealer_menu.gd")
 const Hitches=preload("res://scripts/frame_hitches.gd")
 const VEHICLE_FIELDS=["car","cockpit","lamps","driver","building_cabin","exterior_model",
-	"bicycle","car_width","car_length","vehicle_recipe","vehicle_sku","base_price","catalog_price",
+	"bicycle","car_width","car_length","vehicle_recipe","vehicle_sku","base_price","catalog_price","energy",
 	"parking","position_2d","yaw","pitch","orbit","destination","free_roam","max_mph"]
 var street
 var shop:Dictionary
@@ -389,16 +389,7 @@ func collect(key:String,slot:Dictionary) -> void:
 	street.hud.tell("Pick up your bike at the front curb" if key=="bike" else "Keys collected   ·   Parked at the front curb")
 
 func release_car() -> void:
-	# The dashboard button may still be handling this click.
-	for node in [street.lamps,street.car]:
-		if node:
-			node.hide()
-			node.queue_free()
-	street.lamps=null
-	street.car=null
-	street.cockpit=null
-	street.driver=null
-	street.building_cabin=false
+	street.release_vehicle()
 
 func sit(drive_now:=false) -> void:
 	if seated or not within_reach(chosen) or pending:return

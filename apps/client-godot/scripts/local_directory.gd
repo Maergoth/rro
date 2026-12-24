@@ -27,6 +27,7 @@ var before:Dictionary
 var bounds:=Control.new()
 var phone
 var apps
+var launcher
 var at_work:=false
 var lens:Camera3D
 var camera_controls:Callable
@@ -61,7 +62,10 @@ func setup(host,source:String,resume:Callable,venue:Dictionary,eye:Camera3D=null
 	resized.connect(fit)
 	fit()
 	game.sound.play_effect("page" if channel=="paper" else "tap")
-	if at_work:apps.open("people")
+	if phone:
+		launcher=preload("res://scripts/phone_launcher.gd").new()
+		add_child(launcher)
+		launcher.setup(self)
 	elif channel in ["gps","sign"]:homes()
 	elif employer:jobs()
 	else:request({"action":"view"})
@@ -74,11 +78,12 @@ func fit() -> void:
 		layer.position=(size-layer.size*k)*.5
 
 func _input(event:InputEvent) -> void:
-	if is_instance_valid(studio):return
+	if is_instance_valid(studio) or not visible or is_queued_for_deletion():return
+	if phone and event is InputEventKey and event.keycode in [KEY_F9,KEY_F10] and game.phone_comms.call_state:return
 	if event.is_action_pressed("ui_cancel"):
 		get_viewport().set_input_as_handled()
 		if is_instance_valid(market):market.back()
-		elif apps and apps.back():return
+		elif launcher:launcher.back()
 		elif not busy:close()
 	elif is_instance_valid(market):return
 	elif phone:
@@ -94,7 +99,7 @@ func _input(event:InputEvent) -> void:
 
 func close() -> void:
 	if busy or is_queued_for_deletion():return
-	if apps:apps.stop_camera()
+	if apps:apps.leave()
 	game.directory_view=null
 	queue_free()
 	if done.is_valid():done.call()
@@ -106,67 +111,44 @@ func action(parent:Control,r:Rect2,title:String,fn:Callable,accent:=false,pt:=18
 		b.add_theme_color_override(key,PAPER if accent else INK)
 	return b
 
-func navigator() -> void:
-	UI.block(page,Rect2(-340,0,340,772),INK)
-	var mint:=Color("92edd4")
-	UI.mark(page,"home", -303,50,38,mint)
-	UI.text(page,Rect2(-250,41,235,52),"District",33,PAPER,830)
-	var links:=[["Jobs","crew",jobs,tab=="jobs"],["Homes","home",homes,false],
-		["Groceries","cart",groceries,tab=="food"],["Clothes & gear","bag",clothes,false]]
-	if at_work:links.clear()
-	elif can_navigate():links.push_front(["Directions","locate",directions,false])
-	for entry in [["Friends","chat","people"],["Photos","earth","feed"],["Camera","locate","camera"],["Arcade","play","games"]]:
-		links.append([entry[0],entry[1],apps.open.bind(entry[2]),tab==entry[2]])
-	for i in links.size():
-		var link:Array=links[i]
-		var height:=58 if links.size()>8 else 65
-		var b:=UI.button(page,Rect2(-315,109+height*i,290,height-7),link[0],link[2],21)
-		b.alignment=HORIZONTAL_ALIGNMENT_LEFT
-		var fg:Color=INK if link[3] else PAPER
-		UI.skin(b,mint if link[3] else Color("1e4250"),Color.TRANSPARENT,Color("bff7e9") if link[3] else Color("28596a"),18)
-		for mode in ["normal","hover","pressed","disabled"]:
-			b.get_theme_stylebox(mode).content_margin_left=73
-		for key in ["font_color","font_hover_color","font_pressed_color","font_focus_color"]:
-			b.add_theme_color_override(key,fg)
-		UI.mark(b,link[1],20,(height-38)*.5,31,fg if link[3] else mint)
-	if at_work:
-		UI.text(page,Rect2(-304,638,272,76),"On shift\nP   Put device away",19,mint,720)
-	if supplies:
-		UI.block(page,Rect2(-303,641,260,2),Color("36616b"))
-		UI.text(page,Rect2(-303,652,282,54),UI.money(supplies.cash),31,PAPER,820)
-		UI.text(page,Rect2(-302,708,273,36),"%d%% off local orders"%supplies.discount if supplies.discount else "Available cash",17,mint,670)
-	phone.refresh()
-
 func can_navigate() -> bool:
 	var trip=game.get("travel")
 	return not at_work and is_instance_valid(trip) and is_instance_valid(trip.street) and trip.street.is_visible_in_tree() and trip.street.hud.route_allowed()
 
-func directions() -> void:
-	if busy or not can_navigate():return
-	var trip=game.travel
-	close()
-	if trip.street.driving:trip.choose_destination()
-	else:trip.street.hud.show_map()
+func navigate_restaurant(place:Dictionary) -> void:
+	if busy or not place.get("id"):return
+	var route_region:String=place.get("regionId",launcher.region())
+	if is_instance_valid(game.travel) and not can_navigate():
+		notice.text="Only the driver can set a route. Finish a test drive before changing stops."
+		phone.refresh()
+		return
+	game.phone_services.plan(place,route_region)
+	if can_navigate():
+		var street=game.travel.street
+		close()
+		game.phone_services.apply_route(street)
+	else:
+		notice.text="GPS saved for your next walk outside   ·   "+place.name
+		game.sound.play_effect("select")
+		phone.refresh()
 
 func shell() -> void:
-	if apps:apps.stop_camera()
+	if launcher:
+		launcher.shell()
+		return
 	if page:
 		page.hide()
 		page.queue_free()
 	page=Panel.new()
-	UI.place(bounds,page,Rect2(340,0,980,772) if phone else Rect2(310,64,980,772))
-	page.add_theme_stylebox_override("panel",UI.box(PAPER,INK,0 if phone else 6 if channel=="paper" else 28))
-	var title:String={"door":"Help wanted","paper":"The District Daily","phone":"Groceries" if tab=="food" else "Local jobs","desk":"Home office"}[channel]
-	title={"people":"Friends & players","feed":"Friends’ photos","camera":"Camera","games":"Pocket arcade"}.get(tab,title)
+	UI.place(bounds,page,Rect2(310,64,980,772))
+	page.add_theme_stylebox_override("panel",UI.box(PAPER,INK,6 if channel=="paper" else 28))
+	var title:String={"door":"Help wanted","paper":"The District Daily","desk":"Home office"}[channel]
 	UI.text(page,Rect2(48,25,735,62),title,44,INK,850,HORIZONTAL_ALIGNMENT_LEFT,true)
 	action(page,Rect2(814,34,122,46),"Close",close)
 	UI.block(page,Rect2(44,98,892,3),INK)
 	notice=UI.text(page,Rect2(48,690,888,58),"",18,RUST,690)
 	if employer:
 		UI.text(page,Rect2(48,119,860,45),employer.name,26,GREEN,780)
-	elif phone:
-		navigator()
-		if tab in ["jobs","food"]:UI.text(page,Rect2(48,115,865,49),"Stock your kitchen" if tab=="food" else "Now hiring",23,GREEN,780)
 	else:
 		action(page,Rect2(44,119,102,50),"Jobs",jobs,tab=="jobs")
 		action(page,Rect2(156,119,109,50),"Homes",homes)
@@ -178,7 +160,7 @@ func shell() -> void:
 			UI.text(page,Rect2(722,120,212,48),UI.money(supplies.cash)+savings,17,GREEN,730,HORIZONTAL_ALIGNMENT_RIGHT)
 
 func devices() -> void:
-	if busy or employer or phone or not supplies.get("devices",[]):return
+	if busy or employer or not supplies.get("devices",[]):return
 	tab="devices"
 	shell()
 	var picker:=Devices.new()
@@ -214,7 +196,10 @@ func request(body:Dictionary,conflict:="") -> void:
 		game.bootstrap.inventory.cashCents=data.cash
 		basket.clear()
 		if not viewing:game.sound.play_effect("credit")
-		if tab=="devices":
+		if tab=="gear":
+			clothes()
+		elif tab=="devices":
+			if launcher:launcher.basic=data.phoneModel=="basic"
 			devices()
 			if conflict:notice.text=conflict
 			elif not viewing:notice.text=Bindings.hint("Device ready. Press P to open it or V to choose a destination while stopped.")
@@ -268,7 +253,7 @@ func show_jobs() -> void:
 			UI.block(row,Rect2(4,87,838,1),TAN)
 			count+=1
 	notice.text=("Apply here to take a position." if employer else "Choose Look for job on your GPS and apply when you arrive.") if count else "No openings at the moment."
-	if not employer and not supplies.get("phone",false):
+	if not phone and not employer and not supplies.get("phone",false):
 		if supplies.get("devices",[]):action(page,Rect2(44,620,868,52),"Phones & tablets   ·   from "+UI.money(supplies.device),devices,true)
 		if count:notice.text="Visit a restaurant’s front door to apply. A phone or tablet can guide you there."
 		if supplies.cash<supplies.device:notice.text="Save "+UI.money(supplies.device-supplies.cash)+" more to buy a phone."
@@ -403,6 +388,9 @@ func resume_market(changed:bool) -> void:
 	(phone if phone else bounds).show()
 	if not changed:return
 	if supplies:supplies.cash=game.bootstrap.character.cashCents
+	if launcher:
+		launcher.open_app("store",false)
+		return
 	if tab=="food":groceries()
 	elif tab=="devices":devices()
 	else:
@@ -411,6 +399,10 @@ func resume_market(changed:bool) -> void:
 
 func clothes() -> void:
 	if busy:return
+	if phone and not supplies:
+		tab="gear"
+		request({"action":"view"})
+		return
 	if not supplies:
 		request({"action":"view"})
 		return

@@ -32,6 +32,16 @@ export function wallSwitch(layout:Record<string,unknown>,floor:ReturnType<typeof
   return best;
 }
 
+// Staff and passers-by see the same wall mount. A wall-free legacy plan
+// uses the first reachable entrance cell for a freestanding kit.
+export function wallFixtures(layout:Record<string,unknown>,floor:ReturnType<typeof floorAccess>){
+  const lightSwitch=wallSwitch(layout,floor);
+  const cell=floor?.reachable[0];
+  const firstAid=lightSwitch??(floor&&cell!==undefined?
+    {x:cell%floor.width+.5,y:Math.floor(cell/floor.width)+.5,dx:0,dy:0}:null);
+  return {lightSwitch,firstAid};
+}
+
 // Compare with the original bright room. Guests judge the atmosphere once
 // at seating, so working the dimmer repeatedly can't farm satisfaction.
 export function lightingComfort(level:number,localTime:string){

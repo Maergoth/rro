@@ -5,7 +5,7 @@ import {activeDishMachine} from "./dish-machine.js";
 import {canHeat} from "./burners.js";
 import {prepCounters,passCounters,ranked} from "./equipment-ranks.js";
 import {floorAccess,INTERACTION_RADIUS} from "./floor-visits.js";
-import {wallSwitch} from "./room-lighting.js";
+import {wallFixtures,type wallSwitch} from "./room-lighting.js";
 import {counterId} from "./dining-tables.js";
 
 type Point={x:number,y:number};
@@ -23,7 +23,7 @@ export function markWorkPoints(layout:Record<string,unknown>,reg:ContentRegistry
   const floor=floorAccess(layout,reg.furnitureById);
   layout.interactionPoints=floor?.interactionPoints??{};
   if(floor && Object.keys(floor.counterWells).length)layout.counterWells=floor.counterWells;
-  layout.lightSwitch=wallSwitch(layout,floor);
+  Object.assign(layout,wallFixtures(layout,floor));
 }
 
 export function setLighting(db:Database,registry:ContentRegistry,house:string,worker:any,layout:Record<string,unknown>,level:unknown){
@@ -205,9 +205,12 @@ export function workStop(layout:any,reg:ContentRegistry,kind:string,context:any,
   if(!tableId && (kind==="staff" || kind==="dispatch"))types[kind]="host-stand";
   const pickDrink=kind==="tray" && context.drinkOnly && !context.drinkCarried;
   const storage=context.cleanLoad && context.cleanCarried;
-  const target=context.escort?undefined:storage?(layout.objects.some((o:any)=>passCounters.includes(o.definitionId))?"pass":"service-station"):
+  // Wiping a tabletop uses the scrub gesture but belongs at that exact
+  // table. Never redirect a table or chair job to the dish machine.
+  const diningSurface=/^(chairs|table):/.test(surface);
+  const target=context.escort || diningSurface?undefined:storage?(layout.objects.some((o:any)=>passCounters.includes(o.definitionId))?"pass":"service-station"):
     bySurface[surface]??(pickDrink?"service-station":food?"pass":types[kind]);
-  const id=/^(chairs|table):/.test(surface)?surface.slice(surface.indexOf(":")+1):target?undefined:tableId;
+  const id=diningSurface?surface.slice(surface.indexOf(":")+1):target?undefined:tableId;
   if(!id && !target)return;
   const objects=servicePositions<any>(layout.objects,layout.tableSlides);
   if(target==="prep" || target==="pass" || target==="service-station"){

@@ -6,7 +6,8 @@ const UI = preload("res://scripts/atlas_ui.gd")
 const ENDPOINT = "/v1/restaurant/computer"
 const SUPPLIER = "/v1/restaurant/supplier"
 const Records=preload("res://scripts/soundtrack.gd")
-const NAV := {"Overview":"logo","Ledger":"bag","Advertising":"chat","Crew":"crew","Sections":"manager","Calendar":"clock","Orders":"cart","Bar":"server","Equipment":"sliders","Deliveries":"car","Music":"music","Access":"owner"}
+const Logo=preload("res://scripts/restaurant_logo.gd")
+const NAV := {"Overview":"logo","Logo":"owner","Ledger":"bag","Advertising":"chat","Crew":"crew","Hiring":"guest","Sections":"manager","Calendar":"clock","Orders":"cart","Bar":"server","Equipment":"sliders","Deliveries":"car","Music":"music","Access":"owner"}
 const INK:=Color("113954")
 const MID:=Color("4d6f81")
 const SEA:=Color("047777")
@@ -43,6 +44,8 @@ var exceptions:Dictionary
 var month_offset:=0
 var permissions:Array=[]
 var section_edits:Dictionary={}
+var hiring_slot:=""
+var logo_editor
 
 static func open(host,object_id: String="") -> void:
 	if is_instance_valid(host.menu_window) or is_instance_valid(host.activity_window):return
@@ -69,9 +72,10 @@ func setup(host,_object_id: String) -> void:
 
 func close() -> void:
 	if suspended:return
+	if is_instance_valid(logo_editor) and (busy or not logo_editor.can_leave("Back")):return
 	if pending:
 		if pending.has("button") and is_instance_valid(pending.button):pending.button.text=pending.text
-		if pending.has("revoke"):_notice("")
+		if pending.has("revoke") or pending.has("contract"):_notice("")
 		pending.clear()
 		return
 	if reviewing_feedback:
@@ -111,9 +115,10 @@ func _allowed(key:String) -> bool:
 	return state.get("owner",false) or key in state.get("permissions",[])
 
 func _available(section:String) -> bool:
+	if section=="Hiring":return state.get("hiring") is Dictionary and not state.hiring.is_empty()
 	if section=="Advertising":return state.get("advertising") is Dictionary and not state.advertising.is_empty()
 	if section=="Bar":return state.get("bar") is Dictionary and not state.bar.is_empty()
-	if section in ["Access","Ledger"]:return state.get("owner",false)
+	if section in ["Access","Ledger","Logo"]:return state.get("owner",false)
 	if section=="Orders":return _allowed("purchasing")
 	if section=="Deliveries":return _allowed("deliveries") and state.get("supplierAvailable",false)
 	return true
@@ -128,7 +133,9 @@ func _valid() -> bool:
 
 func _request(action:="view",args:={},success:="") -> void:
 	if busy or suspended:return
+	if action=="view" and is_instance_valid(logo_editor) and not logo_editor.can_leave("Refresh"):return
 	busy=true
+	if is_instance_valid(logo_editor):logo_editor.set_locked(true)
 	_notice("Checking the restaurant…" if action=="view" else "Saving…")
 	var payload:={"restaurantId":house,"action":action}
 	payload.merge(args)
@@ -136,6 +143,7 @@ func _request(action:="view",args:={},success:="") -> void:
 
 func _error(data:Dictionary,code:int) -> void:
 	busy=false
+	if is_instance_valid(logo_editor):logo_editor.set_locked(false)
 	if code==403 and not state.get("owner",false) and state.get("unlocked",false):
 		state={"name":state.name,"configured":true}
 		section_edits.clear()
@@ -155,6 +163,8 @@ func _received(ok:bool,data:Dictionary,code:int,message:String,action:String) ->
 			# A different manager or a renewal changed the quoted terms.
 			# Fetch the authoritative plan and require a fresh confirmation.
 			_request("view",{},status.text+" Review the latest budget.")
+		elif action in ["hireEmployee","dismissEmployee"] and code==409:
+			_request("view",{},status.text)
 		return
 	busy=false
 	# A staff session refreshes every minute. Keep edits only for the same floor and crew.
@@ -173,11 +183,13 @@ func _received(ok:bool,data:Dictionary,code:int,message:String,action:String) ->
 		ledger.clear()
 	if not _available(page):page="Overview"
 	check_at=Time.get_ticks_msec()+60000
+	logo_editor=null
 	_go(page)
 	if message:_notice(message)
 
 func _go(section:String) -> void:
 	if busy or suspended:return
+	if is_instance_valid(logo_editor) and (section==page or not logo_editor.can_leave(section)):return
 	if section!="Ledger":reviewing_shifts=false
 	page=section
 	pending.clear()
@@ -192,6 +204,7 @@ func _go(section:String) -> void:
 
 func _draw_screen() -> void:
 	reviewing_feedback=false
+	logo_editor=null
 	pending.clear()
 	if is_instance_valid(frame):
 		remove_child(frame)
@@ -231,13 +244,24 @@ func _draw_screen() -> void:
 		_login()
 		return
 	_label(frame,Rect2(770,38,288,49),_money(state.summary.treasuryCents)+"   ·   Treasury",19,SEA,750,RIGHT)
+	var badge:=Logo.new()
+	UI.place(frame,badge,Rect2(1105,26,76,76))
+	badge.display(house,state.get("logo",{}).get("layers",[]))
 	_notice("Owner access" if state.owner else "View only" if not state.get("permissions",[]) else "Staff access   ·   Lock the computer when you finish.")
 	match page:
 		"Overview":_overview()
+		"Logo":
+			logo_editor=preload("res://scripts/logo_designer.gd").new()
+			UI.place(body,logo_editor,Rect2(Vector2.ZERO,body.size))
+			logo_editor.setup(self)
 		"Ledger":_ledger()
 		"Advertising":_advertising()
 		"Calendar":_calendar()
 		"Crew":_crew()
+		"Hiring":
+			var hiring:=preload("res://scripts/office_hiring.gd").new()
+			UI.place(body,hiring,Rect2(Vector2.ZERO,body.size))
+			hiring.setup(self)
 		"Sections":body.setup(self,section_edits)
 		"Equipment":_equipment()
 		"Orders":_orders()
@@ -541,7 +565,7 @@ func _access() -> void:
 		save.disabled=copy.disabled)
 	_label(body,Rect2(0,227,1030,45),"Crew permissions",24,INK,820)
 	_label(body,Rect2(0,273,1030,35),"Signed-in employees can view the restaurant. Choose what else they can do.",18,MID,630)
-	var choices:=[["purchasing","Ordering","Buy kitchen stock and restaurant supplies."],["equipment","Equipment","Pay for repairs and equipment upgrades."],["deliveries","Deliveries","Send the vehicle and collect earnings."]]
+	var choices:=[["purchasing","Purchasing","Buy supplies. Managers can change ads and contracts."],["equipment","Equipment","Pay for repairs and equipment upgrades."],["deliveries","Deliveries","Send the vehicle and collect earnings."]]
 	for i in 3:
 		var grant:String=choices[i][0]
 		var y:=319+i*61

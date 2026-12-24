@@ -1,6 +1,7 @@
 extends Control
 const Bindings=preload("res://scripts/control_bindings.gd")
-## Measure locally. Stock is charged once, on a validated handoff.
+## Measure and move bottles locally. Only a validated handoff or break
+## changes the stock in a live shift.
 signal drill_ready(inputs:Dictionary)
 signal retry_drill()
 const UI=preload("res://scripts/atlas_ui.gd")
@@ -57,6 +58,9 @@ var account:=""
 var bar_skills:={}
 var operation:=""
 var pending:=""
+var refill:Dictionary={}
+var refill_cancel:Button
+var refill_progress:ColorRect
 var selection:=""
 var order:Array=[]
 var pours:Array=[]
@@ -72,6 +76,7 @@ var failed_measure:=false
 var _last_render:=[]
 var _clear_after:=0
 var _start_next:=false
+var _cleanup:=""
 var _clock:=0
 var _measure:=0.
 var _last_sample:=-16
@@ -113,7 +118,7 @@ func setup_training(host,drink:Dictionary) -> void:
 	_setup_controls()
 	left.hide()
 	leave.text="All stations"
-	assessment=UI.text(stage,Rect2(22,65,298,198),"Practice   ·   85 to pass\n\nHold left to drag a bottle.\nAim inside the rim and hold right to pour. Release right, then steady the bottle in its ring before releasing left.",17,PAPER,730,MIDDLE)
+	assessment=UI.text(stage,Rect2(22,65,298,224),"Practice   ·   85 to pass\n\nLeft-drag a bottle. Pull forward to clear its neighbors. Hold right inside the rim to pour. Release right, then steady the bottle in its outline before releasing left. A hard impact breaks the bottle.",17,PAPER,730,MIDDLE)
 	assessment.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	assessment.add_theme_stylebox_override("normal",UI.box(INK,SEA,16))
 	active={"id":drink.id,"label":drink.label}
@@ -199,6 +204,9 @@ func _build() -> void:
 	notice=UI.text(stage,Rect2(462,73,676,46),"",18,PAPER,750,MIDDLE)
 	notice.add_theme_stylebox_override("normal",UI.box(INK,SEA,20))
 	notice.hide()
+	refill_cancel=_button(stage,Rect2(554,126,492,58),"",_cancel_refill)
+	refill_progress=UI.block(refill_cancel,Rect2(15,50,0,4),MINT)
+	refill_cancel.hide()
 	UI.place(stage,gauge,Rect2(0,0,108,166))
 	gauge.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	gauge.draw.connect(_draw_measure)
@@ -223,6 +231,10 @@ func _shortage(drink:Dictionary) -> Dictionary:
 		if item and item.available<part.ml:return item
 	return {}
 
+func _needs_ice(job:Dictionary) -> bool:
+	var ice:Dictionary=bar.get("ice",{}).get(well_id,{})
+	return ice.has("remaining") and int(job.get("iceUnits",0))>int(ice.remaining)
+
 func _stock_hint(item:Dictionary) -> String:
 	if item.reserve:return "Load "+item.label
 	if item.get("incoming"):return item.label+" en route"
@@ -242,8 +254,9 @@ func _list() -> void:
 	prev.position.y=y
 	next.position.y=y
 	page_number.position.y=y
-	prev.disabled=page<=0
-	next.disabled=page>=pages-1
+	for tab in tabs:tab.disabled=not refill.is_empty()
+	prev.disabled=page<=0 or not refill.is_empty()
+	next.disabled=page>=pages-1 or not refill.is_empty()
 	idle.visible=entries.is_empty()
 	idle.text="No stock here" if stock else "No drinks due"
 	page_number.text="%d / %d"%[page+1,pages] if pages>1 else "%d %s"%[entries.size(),"bottles" if stock else "due"]
@@ -272,11 +285,11 @@ func _list() -> void:
 			var full:=available+int(item.unitMl)>capacity
 			row_status[i].text="Full" if full else "Load" if reserve>0 else "En route" if item.get("incoming") else "Office"
 			row_status[i].add_theme_color_override("font_color",MINT if reserve>0 else GOLD)
-			row.disabled=pending!="" or reserve<=0 or full or occupied
+			row.disabled=pending!="" or not refill.is_empty() or reserve<=0 or full or occupied
 			stock_levels[i].size.x=248.*clampf(float(available)/capacity,0.,1.)
 			stock_levels[i].color=MINT if available>capacity*.25 else GOLD
 			var unit:="keg" if item.id in ["lager","amber-ale"] else "bottle"
-			row.tooltip_text="%d ml in reserve   ·   %d ml per %s"%[reserve,int(item.unitMl),unit]
+			row.tooltip_text="%d ml in reserve   ·   %d ml per %s   ·   20 seconds to load"%[reserve,int(item.unitMl),unit]
 			if not reserve:
 				row.tooltip_text="On the way" if item.get("incoming") else "Reserve empty. Order from the office."
 			if occupied:row.tooltip_text="Another employee is working here."
@@ -284,10 +297,11 @@ func _list() -> void:
 			mine=active.get("id")==item.id
 			var claimed:bool=item.get("claimedByCharacterId")!=null and item.get("claimedByCharacterId")!=""
 			var blocked:=full_rail and not at_counter(item)
-			row.disabled=pending!="" or selection!="" or not active.is_empty() or occupied or claimed or _start_next
+			var low_ice:=_needs_ice(item)
+			row.disabled=pending!="" or not refill.is_empty() or selection!="" or not active.is_empty() or occupied or claimed or _start_next or low_ice
 			row_details[i].text="%s   ·   Seat %d"%[item.tableLabel,int(item.seat)]
 			var missing:=_shortage(item.recipe)
-			var reason:=_stock_hint(missing) if missing and not claimed else "Hand carry only" if blocked else ""
+			var reason:="Refill ice at kitchen" if low_ice else _stock_hint(missing) if missing and not claimed else "Hand carry only" if blocked else ""
 			row_servers[i].text=reason if reason else str(item.get("server",""))
 			row_servers[i].add_theme_color_override("font_color",GOLD if reason else MUTED)
 			row.tooltip_text="Another employee is working here." if occupied else reason
@@ -305,6 +319,7 @@ func _update_time() -> void:
 func _pick(i:int) -> void:
 	if i>=rack.size() or rows[i].disabled or not _available():return
 	if stock:
+		refill={"item":rack[i].id,"label":rack[i].label}
 		_send("restock",{"item":rack[i].id})
 	else:
 		var missing:=_shortage(rack[i].recipe)
@@ -318,11 +333,57 @@ func _pick(i:int) -> void:
 		_claim(rack[i].id)
 
 func _available() -> bool:
-	return not finished and pending.is_empty() and not is_instance_valid(game.get("notebook"))
+	return not finished and not _cleanup and pending.is_empty() and refill.is_empty() and not is_instance_valid(game.get("notebook"))
+
+func _cancel_refill() -> void:
+	if refill.has("loadId") and pending.is_empty() and is_instance_valid(game.realtime) and game.current_shift_id:
+		game.realtime.send_command("bar.restock",game.current_shift_id,{"item":refill.item,"wellId":well_id,"loadId":refill.loadId,"cancel":true})
+	refill.clear()
+	refill_cancel.hide()
+	if not finished and is_inside_tree():
+		_message("Restock canceled")
+		_list()
+		_controls()
+
+func _update_refill() -> void:
+	if not refill.has("deadline") or pending:return
+	var remaining:=maxi(0,int(refill.deadline)-Time.get_ticks_msec())
+	if remaining==0:
+		refill_cancel.hide()
+		_send("restock",{"item":refill.item,"loadId":refill.loadId})
+		return
+	refill_progress.size.x=462.*(1.-float(remaining)/refill.duration)
+	refill_cancel.text="Loading %s   ·   %ds   ·   Cancel"%[refill.label,ceili(remaining*.001)]
+	refill_cancel.show()
 
 func _claim(id:String) -> void:
+	if not _available():return
 	selection=id
 	_send("claim",{"ticketId":id})
+
+func bottle_broken(index:int,other:int) -> void:
+	_stop()
+	_start_next=false
+	_message("Bottle broken · Glass in the ice" if not training else "Bottle broken · Pull forward first to clear the rack.")
+	if training:
+		operation="break"
+		pending="practice"
+		_controls()
+		return
+	_send("break",{"ticketId":active.id,"item":order[index].id,"index":index,"other":other})
+
+func _glass_in_ice(hot:bool) -> void:
+	_cleanup="Glass in Ice · "+("Bring hot water from the kitchen sink" if hot else "Bring ice from the kitchen machine")
+	_start_next=false
+	# The authority has already released the claim. A broadcast can
+	# arrive before our command reply, including during the burst.
+	active={}
+	selection=""
+	if not gestures.breaking(0.):_leave_spill()
+
+func _leave_spill() -> void:
+	if game.has_method("show_status"):game.show_status(_cleanup)
+	close()
 
 func _send(action:String,payload:Dictionary) -> void:
 	payload.wellId=well_id
@@ -332,7 +393,10 @@ func _send(action:String,payload:Dictionary) -> void:
 	_controls()
 
 func _ack(id:String,result:Dictionary) -> void:
-	if finished or id!=pending:return
+	if finished or _cleanup or id!=pending:return
+	if operation=="break":
+		_glass_in_ice(true)
+		return
 	pending=""
 	if operation=="keep":
 		get_tree().call_group("rro_audio","play_effect","glass_load")
@@ -345,13 +409,28 @@ func _ack(id:String,result:Dictionary) -> void:
 		_start_next=true
 		_reset()
 	elif operation=="restock":
-		get_tree().call_group("rro_audio","play_effect","rack_slide")
+		if result.has("loadId"):
+			refill.loadId=result.loadId
+			refill.duration=int(result.durationMs)
+			refill.deadline=Time.get_ticks_msec()+refill.duration
+			_update_refill()
+		else:
+			_message("%s restocked"%refill.label)
+			refill.clear()
+			get_tree().call_group("rro_audio","play_effect","rack_slide")
 	operation=""
 	_list()
 	_controls()
 
 func _rejected(id:String,message:String) -> void:
-	if finished or id!=pending:return
+	if finished or _cleanup or id!=pending:return
+	if operation=="break":
+		gestures.breaking(gestures.BREAK_TIME)
+		camera.replace_bottle()
+		if active:_fresh()
+	if operation=="restock":
+		refill.clear()
+		refill_cancel.hide()
 	if operation=="keep":gestures.reset()
 	if operation=="keep" and message in ["Measure again before serving.","Follow the recipe in order."]:
 		failed_measure=true
@@ -385,6 +464,11 @@ func refresh(data:Dictionary) -> void:
 		close()
 		return
 	bar=data.bar
+	var ice:Dictionary=bar.get("ice",{}).get(well_id,{})
+	if int(ice.get("crackedAt",0))>0:
+		_glass_in_ice(int(ice.get("hotLeft",3))>0)
+		return
+	if _cleanup:return
 	supply.clear()
 	for item in bar.get("inventory",[]):supply[item.id]=item
 	_clock=int(data.serverTime)
@@ -408,7 +492,7 @@ func refresh(data:Dictionary) -> void:
 		_start_next=false
 		var first:Dictionary={}
 		for job in bar.tickets:
-			if job.get("claimedByCharacterId") or _shortage(job.recipe) or (_slots()<=0 and not at_counter(job)):continue
+			if job.get("claimedByCharacterId") or _needs_ice(job) or _shortage(job.recipe) or (_slots()<=0 and not at_counter(job)):continue
 			if not first or job.dueAt<first.dueAt:first=job
 		if first:_claim(first.id)
 	_list()
@@ -490,7 +574,7 @@ func _controls() -> void:
 	var phase:=_phase()
 	slip.visible=not phase.is_empty()
 	var pouring:=phase=="pour"
-	var enabled:=pending.is_empty()
+	var enabled:=pending.is_empty() and refill.is_empty()
 	var missing:=_shortage(recipe)
 	var reserved:=""
 	if not training and phase=="done":
@@ -706,6 +790,18 @@ func _motor() -> void:
 
 func _process(delta:float) -> void:
 	if finished:return
+	if operation=="break":
+		if gestures.breaking(delta):return
+		if _cleanup:
+			_leave_spill()
+			return
+		if training:
+			pending=""
+			operation=""
+			camera.replace_bottle()
+			_fresh()
+			_message("Try again · Move slowly near other bottles.")
+		return
 	var moving:=camera.framing()
 	camera.update(delta)
 	if moving and camera.active:
@@ -714,6 +810,7 @@ func _process(delta:float) -> void:
 	if not camera.active:
 		close()
 		return
+	if refill:_update_refill()
 	if notice.visible and Time.get_ticks_msec()>=_clear_after:notice.hide()
 	if bar_skills and _stamp>0 and floori(Time.get_ticks_msec()*.001)!=_chosen:
 		_chosen=floori(Time.get_ticks_msec()*.001)
@@ -782,6 +879,9 @@ func close() -> void:
 	queue_free()
 
 func _restore() -> void:
+	if refill:
+		finished=true
+		_cancel_refill()
 	_stop()
 	camera.finish()
 	if training:return

@@ -14,6 +14,7 @@ import {migrateEditionIds,migratePersonalGear} from "./work-gear.js";
 import {migrateStyles} from "./style-shop.js";
 import {migrateVehicleTerms} from "./vehicle-terms.js";
 import {ensureAddresses} from "./district-lots.js";
+import {inTravelLane,TOW_DELAY} from "./street-parking.js";
 import {RESTED_XP_LIMIT} from "./rested-xp.js";
 import {auctionWindow,worldDate} from "./calendar.js";
 import { randomUUID } from "node:crypto";
@@ -470,6 +471,20 @@ CREATE TABLE IF NOT EXISTS street_chunks (
   PRIMARY KEY(region_id,x,z)
 ) WITHOUT ROWID;
 ${DEALER_SCHEMA}
+CREATE TABLE IF NOT EXISTS district_fuel (
+  region_id TEXT NOT NULL REFERENCES regions(id) ON DELETE CASCADE,
+  branch INTEGER NOT NULL CHECK(branch BETWEEN 0 AND 4),
+  first_lot INTEGER NOT NULL,
+  PRIMARY KEY(region_id,branch),
+  UNIQUE(region_id,first_lot)
+);
+CREATE TABLE IF NOT EXISTS district_clinics (
+  region_id TEXT NOT NULL REFERENCES regions(id) ON DELETE CASCADE,
+  branch INTEGER NOT NULL CHECK(branch BETWEEN 0 AND 2),
+  first_lot INTEGER NOT NULL,
+  PRIMARY KEY(region_id,branch),
+  UNIQUE(region_id,first_lot)
+);
 CREATE TABLE IF NOT EXISTS district_quays (
   region_id TEXT NOT NULL REFERENCES regions(id) ON DELETE CASCADE,
   pier INTEGER NOT NULL CHECK(pier BETWEEN 0 AND 2),
@@ -502,8 +517,10 @@ CREATE TABLE IF NOT EXISTS street_parking (
   region_id TEXT NOT NULL REFERENCES regions(id),
   x REAL NOT NULL, z REAL NOT NULL, yaw REAL NOT NULL,
   garage_id TEXT REFERENCES residential_sites(site_id) ON DELETE CASCADE,
+  lot_id TEXT, bay INTEGER, tow_at INTEGER, towed_at INTEGER,
   PRIMARY KEY(character_id,sku)
 );
+CREATE INDEX IF NOT EXISTS nearby_parked_vehicles ON street_parking(region_id,x,z);
 CREATE TRIGGER IF NOT EXISTS release_bike_parking AFTER DELETE ON starting_car_offers
 BEGIN DELETE FROM street_parking WHERE character_id=OLD.character_id AND sku='bike'; END;
 CREATE TABLE IF NOT EXISTS housing_receipts (
@@ -597,6 +614,20 @@ CREATE TABLE IF NOT EXISTS restaurant_advertising (
 );
 CREATE INDEX IF NOT EXISTS advertising_renewals ON restaurant_advertising(renew_at)
   WHERE monthly_cents>0 OR active_cents>0;
+CREATE TABLE IF NOT EXISTS restaurant_employees (
+  restaurant_id TEXT NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
+  role_id TEXT NOT NULL, slot_index INTEGER NOT NULL CHECK(slot_index>=0),
+  employee_id TEXT, profile TEXT, revision TEXT NOT NULL,
+  held_shift TEXT, held_profile TEXT,
+  PRIMARY KEY (restaurant_id,role_id,slot_index),
+  UNIQUE (restaurant_id,employee_id),
+  CHECK ((employee_id IS NULL)=(profile IS NULL))
+);
+CREATE TRIGGER IF NOT EXISTS reset_restaurant_employees AFTER UPDATE OF owner_character_id,is_npc ON restaurants
+WHEN OLD.owner_character_id IS NOT NEW.owner_character_id OR OLD.is_npc<>NEW.is_npc
+BEGIN
+  DELETE FROM restaurant_employees WHERE restaurant_id=NEW.id;
+END;
 CREATE TABLE IF NOT EXISTS company_access (
   restaurant_id TEXT PRIMARY KEY REFERENCES restaurants(id) ON DELETE CASCADE,
   salt TEXT NOT NULL, password_hash TEXT NOT NULL, grants TEXT NOT NULL
@@ -671,6 +702,19 @@ CREATE TABLE IF NOT EXISTS personal_vehicles (
   PRIMARY KEY(character_id,sku)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS one_commuter ON personal_vehicles(character_id) WHERE selected=1;
+CREATE TABLE IF NOT EXISTS vehicle_energy (
+  character_id TEXT NOT NULL,
+  sku TEXT NOT NULL,
+  revision INTEGER NOT NULL DEFAULT 0 CHECK(revision>=0),
+  meters INTEGER NOT NULL DEFAULT 0 CHECK(meters>=0),
+  PRIMARY KEY(character_id,sku),
+  FOREIGN KEY(character_id,sku) REFERENCES personal_vehicles(character_id,sku) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS station_snacks (
+  character_id TEXT PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+  snack_id TEXT NOT NULL,
+  shift_id TEXT REFERENCES service_shifts(id) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS vehicle_contracts (
   character_id TEXT NOT NULL, sku TEXT NOT NULL,
   edition INTEGER NOT NULL DEFAULT 0 CHECK(edition BETWEEN 0 AND 3),
@@ -1064,8 +1108,8 @@ CREATE TABLE IF NOT EXISTS shift_vitals (
   physical_cost REAL NOT NULL, mental_cost REAL NOT NULL,
   PRIMARY KEY(shift_id,worker)
 );
--- An exhausted character still needs a break after changing jobs or shifts.
--- Only the running countdown belongs to the current shift.
+-- Legacy shift balances and break records are read once during the
+-- migration to personal health. Original history remains available.
 CREATE TABLE IF NOT EXISTS worker_recovery (
   worker TEXT PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
   body REAL NOT NULL, focus REAL NOT NULL, depleted_at INTEGER NOT NULL,
@@ -1101,14 +1145,6 @@ CREATE TABLE IF NOT EXISTS shift_presences (
   left_at INTEGER,
   PRIMARY KEY(service_shift_id, character_id)
 );
-CREATE TRIGGER IF NOT EXISTS interrupt_recovery AFTER UPDATE OF
-  position_x,position_y,kind,left_at,joined_at ON shift_presences
-WHEN NEW.left_at IS NOT NULL OR NEW.kind<>'employee' OR NEW.joined_at<>OLD.joined_at
-  OR NEW.position_x<>OLD.position_x OR NEW.position_y<>OLD.position_y
-BEGIN
-  UPDATE worker_recovery SET spot=NULL,ready_at=0,shift_id=NULL
-    WHERE worker=OLD.character_id AND shift_id=OLD.service_shift_id;
-END;
 CREATE TRIGGER IF NOT EXISTS end_company_login AFTER UPDATE OF left_at,joined_at,kind ON shift_presences
 WHEN NEW.left_at IS NOT NULL OR NEW.kind<>'employee' OR NEW.joined_at<>OLD.joined_at
 BEGIN
@@ -1162,6 +1198,13 @@ CREATE TABLE IF NOT EXISTS parties (
   traits_json TEXT NOT NULL DEFAULT '[]',
   created_at INTEGER NOT NULL,
   departed_at INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS host_welcome (
+  party_id TEXT PRIMARY KEY REFERENCES parties(id) ON DELETE CASCADE,
+  flags INTEGER NOT NULL,
+  last_at INTEGER NOT NULL,
+  door_at INTEGER
 );
 
 CREATE INDEX IF NOT EXISTS market_visits ON parties(party_kind,created_at,service_shift_id);
@@ -1335,6 +1378,16 @@ CREATE TABLE IF NOT EXISTS bar_ids (
   checked_by TEXT NOT NULL,
   PRIMARY KEY(party_id,seat)
 );
+CREATE TABLE IF NOT EXISTS bar_ice (
+  shift_id TEXT NOT NULL REFERENCES service_shifts(id) ON DELETE CASCADE,
+  well TEXT NOT NULL,
+  remaining INTEGER NOT NULL CHECK(remaining BETWEEN 0 AND 36),
+  cracked_at INTEGER NOT NULL,
+  hot_left INTEGER NOT NULL CHECK(hot_left BETWEEN 0 AND 3),
+  changed INTEGER NOT NULL,
+  npc_pail TEXT,
+  PRIMARY KEY(shift_id,well)
+) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS bar_glasses (
   id TEXT PRIMARY KEY,
   shift_id TEXT NOT NULL REFERENCES service_shifts(id) ON DELETE CASCADE,
@@ -1902,6 +1955,41 @@ export function createDatabase(path: string, registry: ContentRegistry): Databas
 
 function initializeDatabase(db:Database,registry:ContentRegistry):Database{
   db.exec(SCHEMA);
+  if(!db.prepare("SELECT 1 FROM pragma_table_info('character_vitals')").get()){
+    transaction(db,()=>db.exec(`
+      DROP TRIGGER IF EXISTS interrupt_recovery;
+      CREATE TABLE character_vitals (
+        character_id TEXT PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+        body REAL NOT NULL CHECK(body>=0), focus REAL NOT NULL CHECK(focus>=0),
+        changed INTEGER NOT NULL, recovery_at INTEGER NOT NULL, care_until INTEGER NOT NULL DEFAULT 0,
+        physical_cost REAL NOT NULL DEFAULT 0, mental_cost REAL NOT NULL DEFAULT 0
+      );
+      INSERT INTO character_vitals(character_id,body,focus,changed,recovery_at)
+        SELECT worker,body,focus,depleted_at,depleted_at+86400000 FROM worker_recovery;
+      INSERT OR IGNORE INTO character_vitals(character_id,body,focus,changed,recovery_at,physical_cost,mental_cost)
+        SELECT worker,body,focus,changed,changed+86400000,physical_cost,mental_cost
+        FROM shift_vitals ORDER BY changed DESC,rowid DESC;
+    `));
+  }
+  if(!db.prepare("SELECT 1 FROM pragma_table_info('street_parking') WHERE name='lot_id'").get()){
+    transaction(db,()=>{
+      db.exec(`ALTER TABLE street_parking ADD COLUMN lot_id TEXT;
+        ALTER TABLE street_parking ADD COLUMN bay INTEGER;
+        ALTER TABLE street_parking ADD COLUMN tow_at INTEGER;
+        ALTER TABLE street_parking ADD COLUMN towed_at INTEGER;`);
+      // Old saves have no stop time. Give existing unattended lane stops
+      // a full grace period from upgrade, leaving legal parking untouched.
+      const due=Date.now()+TOW_DELAY;
+      const set=db.prepare("UPDATE street_parking SET tow_at=? WHERE character_id=? AND sku=?");
+      for(const row of db.prepare(`SELECT * FROM street_parking WHERE garage_id IS NULL AND sku<>'bike'
+        AND NOT EXISTS(SELECT 1 FROM district_returns r WHERE r.character_id=street_parking.character_id
+          AND r.kind='street' AND r.vehicle=street_parking.sku)`).all()){
+        if(inTravelLane({x:Number(row.x),z:Number(row.z),yaw:Number(row.yaw)}))set.run(due,row.character_id!,row.sku!);
+      }
+    });
+  }
+  db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS public_parking_space ON street_parking(region_id,lot_id,bay) WHERE lot_id IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS due_street_tows ON street_parking(tow_at) WHERE tow_at IS NOT NULL;`);
   // Keep the original pickup block and all existing home/garage identities.
   if(!db.prepare("SELECT 1 FROM pragma_table_info('district_dealers') WHERE name='branch'").get()){
     transaction(db,()=>db.exec(`
@@ -2145,6 +2233,8 @@ function initializeDatabase(db:Database,registry:ContentRegistry):Database{
   if (!db.prepare("SELECT 1 FROM pragma_table_info('shift_presences') WHERE name='serving_tray'").get()) {
     db.exec("ALTER TABLE shift_presences ADD COLUMN serving_tray TEXT CHECK(serving_tray IN ('small','large'))");
   }
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('shift_presences') WHERE name='ice_pail'").get())
+    db.exec("ALTER TABLE shift_presences ADD COLUMN ice_pail TEXT CHECK(ice_pail IN ('hot','ice'))");
   if (!db.prepare("SELECT 1 FROM pragma_table_info('shift_presences') WHERE name='tray_at'").get()) {
     db.exec("ALTER TABLE shift_presences ADD COLUMN tray_at TEXT");
   }
@@ -2201,6 +2291,12 @@ function initializeDatabase(db:Database,registry:ContentRegistry):Database{
     trackCharacterLevels(db,registry);
     installBonuses(db);
     installPhone(db);
+    // Only finished characters qualify. Keep existing devices, groceries and meal timers intact.
+    if(db.prepare("INSERT OR IGNORE INTO application_meta(key,value) VALUES('starter_phone','1')").run().changes){
+      db.exec(`INSERT INTO households(character_id,phone,provisions)
+        SELECT character_id,5,'{}' FROM starting_builds WHERE true
+        ON CONFLICT(character_id) DO UPDATE SET phone=5,revision=revision+1 WHERE households.phone=0`);
+    }
     db.exec(`CREATE TABLE IF NOT EXISTS commerce_orders(
       account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
       request TEXT NOT NULL, PRIMARY KEY(account_id,request)) WITHOUT ROWID;`);

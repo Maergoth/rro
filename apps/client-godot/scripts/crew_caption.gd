@@ -47,7 +47,9 @@ func _end() -> void:
 	hide()
 	if pending.has("partyId"):handoffs.pending.erase(pending.partyId)
 	pending={}
-	if is_instance_valid(voice):voice.queue_free()
+	if is_instance_valid(voice):
+		voice.stop()
+		voice.queue_free()
 	voice=null
 
 func reset() -> void:

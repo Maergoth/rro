@@ -110,12 +110,17 @@ The mouse lets you look around independently while driving or cycling. Use the f
 | Outside | Controls |
 | --- | --- |
 | Walk or steer | **WASD** and mouse. Hold **Shift** to run, sprint on a bike or drive past 50 mph up to your model’s limit of 63–80 mph. |
+| Use the handbrake | Hold **Space** in a manually driven car. Turn at speed and tap the handbrake to slide the rear wheels. Release it to regain grip. You can change this key under **Controls**. |
 | Enter a building or board a vehicle | **E** or click while on foot. |
 | Step out of a car | Stop clear of the crossing. Click the driver’s door or press **E**, then walk toward the open door. This saves the street position. |
+| Park at a restaurant, pier, clinic or Relay station | Look for a blue **P** on the side street. Slow down beside an open bay and press **G**. Red barriers mark occupied bays. Automatic parking uses a free space or the curb when the lot is full. |
+| Find fuel, a charger or snacks | Choose **Fuel & charge** in **Where to?** or search for **Relay** in Maps. Press **E** while stopped at a pump to refuel or charge. For snacks, park and press **E** on foot at the shop counter. |
+| Visit a clinic | Choose **Clinics** in **Where to?** or search for **doctor** in Maps. Walk through the front entrance and press **E** at reception. |
+| Avoid a tow | Park parallel beside the curb, in a marked bay or in your garage. Leaving a car in a travel lane starts a ten-minute countdown that continues while you’re away. After a tow, follow the car marker to a nearby lot or curb. |
 | Park at home | Use **G** by your driveway. A parked car stays in the garage until you pull out or start an automatic drive. Homes without a garage use curb parking. |
-| Explore or set a route | **M** opens the district map for everyone. With a phone or tablet, select a stop or right-click to drop a pin. While stopped, **V** reopens **Where to?** You can also press **P** and choose **Directions** on your personal device. Only the driver can set the route on a shared ride. |
-| Switch between automatic and manual | **F** with a destination selected. |
-| Shop on the street | Select **Shop Homes** in **Where to?** Without a device, press **V** while stopped to toggle signs. Follow **FOR SALE** signs on vacant lots and listed houses. Step out, face a sign and click or press **E** to review that address and its price. |
+| Explore or set a route | **M** opens the district map for everyone. With a phone or tablet, select a stop or right-click to drop a pin. While stopped, **V** reopens **Where to?** You can also press **P** and choose **Maps** on your phone. Only the driver can set the route on a shared ride. |
+| Switch between automatic and manual | **F** with a destination selected in a car with a built-in tablet. You can use the phone while the car follows the route. |
+| Shop on the street | Select **Shop Homes** in **Where to?** Follow **FOR SALE** signs on vacant lots and listed houses. Step out, face a sign and click or press **E** to review that address and its price. |
 | Enter a house | On foot, face an accessible door and press **E**. |
 | Use the header | **Tab** releases the cursor for the street controls. At the dealership, **Tab** opens the lot directory. Press **Esc** to resume. |
 | Check your character or inventory | On foot, at home, at a restaurant or on shift, use **C** for Character and **I** for Inventory. Choose **Items** for personal and work gear, **Fishing** for tackle or **Catch** for your basket and records. |
@@ -125,9 +130,15 @@ The mouse lets you look around independently while driving or cycling. Use the f
 
 Walk through the front door to step outside. You can also face the door and click or press **F**. From a restaurant, hold **F** facing the entrance in first person to clock out and walk outside. You can also choose **Head outside** on the shift report. Regional drives are local to the destination district. You can see other players on your block and its eight neighbors. Use the street address to meet a friend outside their home. Keys and invitations update your available destinations while you travel.
 
-**Alt+Tab** releases the controls. A vehicle you drive manually stops where it is. Automatic trips and passenger rides continue, and the traffic, pedestrians and signals on the active street keep moving.
+**Alt+Tab** releases steering and throttle. A manually driven vehicle coasts to a stop and can still hit obstacles or enter water. Stop somewhere safe before switching away. Automatic trips and passenger rides continue, and the traffic, pedestrians and signals on the active street keep moving.
 
 **Driving into water.** A full car length into open water puts the car at maximum damage and returns it to your home. With no home yet, recover it at Motor Row. Shallow approaches and bridge decks do not trigger recovery.
+
+**Fuel and charging.** Stop beside a station pump to refill your tank or charge your electric car. Gas costs $0.95 per liter. Electricity costs $0.35 per kWh at a station or $0.16 per kWh at home. Park your electric car at your home to charge it from inside. When your car is empty, emergency service supplies 15% for $12. If you have less, it supplies 5% for your remaining cash. On foot, you can request a $7.50 tow from your phone. Your car goes home or to Motor Row if you have no home. Towing leaves its fuel and damage unchanged.
+
+**Station snacks.** Walk into the shop for an oat bar ($1.25, 12 XP), citrus cup ($2.25, 25 XP) or trail mix ($3.50, 40 XP). You can buy one snack for your next shift, even if you ride a bike. Complete your first regular task on that shift to collect the extra personal XP.
+
+**What you can see.** Distant buildings and trees extend the skyline to roughly a kilometer in clear weather. Detailed traffic and people still load near you. Rain and overcast skies reduce visibility. On foot, approach a restaurant and look through the windows to see its current layout. When you join the shift or sit down as a guest, the people and live service appear in that same room. The street stays behind the windows.
 
 **At the front door.** The ground floor of a nearby home you can enter loads as you approach on foot. Walk through to keep the same block, street lighting, traffic and neighboring buildings. The door still checks your access. A closed private home keeps its interior private.
 
@@ -153,7 +164,7 @@ Look at a control until the dot appears and click. Each front door has a silver 
 
 To ride with a friend, approach their stopped car on foot, face the car and press **E** or click. The driver can accept with **Y** or decline with **N**. One passenger can ride up front. Passengers can open their phone with **P**, view the map with **M**, tune the radio, change the climate and operate their own window. To get out, wait for a stop, click your door handle and walk toward the opening. A stopped driver can end the ride with **N**.
 
-Click the steering wheel hub to sound the horn. Cars with navigation have a map display. In other cars, click the cradle to mount your phone or tablet, or follow the written directions above the windshield. Speed and temperature start in local units. The center key changes between Celsius and Fahrenheit when driving freely. On a route it switches between automatic and manual driving. The headlight switch cycles through low beams, high beams and off. Your lights start on in dim conditions. The radio cycles through 100 instrumental tracks. Its power, station and volume settings follow each character on this device. You share the station with your passenger, and each listener can adjust volume independently. When the track changes, its title scrolls briefly in the header or floats over the view.
+Click the steering wheel hub to sound the horn. Cars with navigation have a map display. In other cars, click the cradle to mount your phone or tablet, or follow the written directions above the windshield. Speed and temperature start in local units. The center key changes between Celsius and Fahrenheit when driving freely. On a route it switches between automatic and manual driving in cars with a factory tablet. Mounting a phone for directions leaves you in manual control. The headlight switch cycles through low beams, high beams and off. Your lights start on in dim conditions. The radio cycles through 100 instrumental tracks. Its power, station and volume settings follow each character on this device. You share the station with your passenger, and each listener can adjust volume independently. When the track changes, its title scrolls briefly in the header or floats over the view.
 
 All twelve models use their garage list prices to select equipment and materials. Discounts leave the factory trim intact. On the Volta’s digital dash, blue bars to the right show power demand and green bars to the left show regenerative braking. Sports cars listed at $6,500 or more have a digital rev strip. Other combustion cars use needle gauges. Engine speed, gear and motor load are estimated locally from your motion.
 
@@ -206,20 +217,30 @@ Each character can rent or own one home and can also live with someone else. Pur
 
 **At home.** As you approach your own home, the client prepares the ground floor in the street. Walk straight at a door or press **E** to open it. Permission is checked at the handle. A locked door stays shut and a successful opening carries you through in one step. Aim at a furnishing and click or press **F** to use it. Press **B** to start building if you have permission. Inside Build mode, **V** toggles between the floor plan and first person.
 
-**Daily paper and devices.** Open **Devices** on your home computer or in the newspaper on the ground outside your front door. The graphite Slate One costs $159, the compact Tide Mini $199, the rugged Ridge Pro $269 and the Harbor Tab tablet $369 before Charisma discounts. Each model includes GPS, contacts, photos and games. Choosing a model shows the price before you confirm. Replacing your device keeps your contacts and photos. Press **P** to open it.
+### Use your phone
 
-**During a shift**, close any activity or panel and press **P** for your personal device. Choose **Friends**, **Photos**, **Camera** or **Arcade**. Press **P** again outside a text field to put it away. Your shift clock keeps running. Use the directory off duty for jobs and shopping.
+Every character starts with a phone. The free **Brick 5** has the essentials, including Maps, shopping and communications. Paid devices add games and weather. Buy an upgrade from **Devices** on the home computer or in the newspaper by your front door. Replacing a device keeps your contacts and photos.
+
+Press **Esc** or **P** in ordinary play. Close a ticket or other active panel first. Your shift clock keeps running. Drag or click the curved arrows at bottom right to switch between portrait and landscape. Back leaves the current app and the center bar returns home. Search looks through apps and the District Wiki. The home screen also has music controls, unread mail and messages, an alarm, Social, Maps and a forecast on supported phones.
+
+- **Comms** groups Contacts, Call, Mail, Messages, Friends and Friend Finder. Listing yourself in Finder is optional. Accept a call to start voice chat. **F9** toggles mute and **F10** ends the call.
+- **Food** shows nearby restaurants. Click the heart to pin a logo, hover to see its name and select the logo to navigate there.
+- **Apps** includes Photos, Camera, Calculator, Notepad, Store and the District Wiki. **Utilities** includes Tow, Options, Support, Main menu and Desktop.
 
 - **Friends** lists other online phone owners and your contacts. Send a request. Once accepted, either of you can send private messages up to 200 characters long. The latest 80 messages per conversation persist across shifts. Removing or blocking someone clears the conversation for both people and ends photo sharing. [Shift chat](#meet-the-crew) has its own history.
-- **Camera** captures your view in the world. Press **P**, open **Camera**, and drag inside the preview to aim. Walk with **WASD** at home, on the street or on the restaurant floor. Seated diners and vehicle occupants can look around in place. Lower the dining menu before using the phone. Choose 1×, 1.5× or 2× for finer control. Select **Take photo**, then review it and choose **Retake** or **Share photo**. Your friends can see your latest 12 posts in **Photos**. You can delete your own posts. Wait 30 seconds between shares.
-- **Arcade** offers four games with a new layout each run. Choose a perk as you advance. Each run lasts up to four minutes of play. To save early, choose **Pause** and **Finish and save**. Closing the phone abandons an unfinished run. Open **Leaderboard** to see your best and the top seven characters on the server for that game. Earlier scores win ties. **Classics** keeps **Match pairs**, **Lights out** and **Quick serve** available for local play.
+- **Camera** takes 1280 × 720 photos. Drag in the preview to aim, choose a zoom and take the picture. Saved photos start private. Share a picture or a message in **Social** with Friends or Everyone. The feed also shows limited-time store offers.
+- **Games** offers four arcade games with a new layout each run. Choose a perk as you advance. Each run lasts up to four minutes of play. To save early, choose **Pause** and **Finish and save**. Closing the phone abandons an unfinished run. Open **Leaderboard** to see your best and the top seven characters on the server for that game. Earlier scores win ties. **Classics** keeps **Match pairs**, **Lights out** and **Quick serve** available for local play.
 
 | Game | Goal | Controls |
 | --- | --- | --- |
-| Kite Post | Fly through four gates per level and collect gold. | Tap or press **Space** to climb. |
-| Glass Kiln | Connect four or more tiles of one color along their edges. Chain clears for more points. | **Left/Right** move, **Up** turns and **Space** drops. |
-| Pearl Tide | Bounce pearls through pegs and catch returning shots in the net. | Aim with the pointer or arrow keys, then click or press **Space**. |
-| Salt Crypt | Clear each room and survive an elite guard every third room. | Click or use **WASD** to move. Bolts fire automatically. **Space** casts a burst. |
+| Kite Post | Fly through 40 gates per level and collect gold. | Tap or press **Space** to climb. Hold **Shift** for double speed. |
+| Glass Kiln | Only clears score. Match four or more tiles of one color along their edges. Three-tile pieces start at level three. | **Left/Right** move, **Up** turns and **Space** drops. |
+| Pearl Tide | Clear every orange peg. Chain other hits for points. The board advances after the ball finishes. | Aim with the pointer or arrow keys, then click or press **Space**. |
+| Salt Crypt | Explore rooms to raise the multiplier and difficulty. Find treasure, gear and upgrades. Defeat the Warden, break the seal and beat the Guardian at the stairs. | Click or use **WASD** to move. Bolts fire automatically. **Space** casts Burst. **I** opens your inventory. |
+
+In **Salt Crypt**, choose a neighboring tile after each fight. Every new room increases danger and adds 0.12× to your score multiplier. Cleared rooms are safe to retrace. A new floor restores up to 8 HP. Watch for paired blooms in the Glass Garden and rows of fire in the Ember Works. Get out of the red circles before the inner rings close.
+
+Open chests and claim drops from defeated enemies. Equip lanterns for damage, mantles for health or prisms for range. Salvage unwanted gear for gold or distill it into a tonic that heals up to 12 HP. Spend gold at a trader to learn a skill or stock up on tonics. Skills can split bolts between enemies, damage nearby targets, slow attackers or shorten your cooldowns. Choices and inventory inspection pause combat. Your gear, skills and gold last for this run.
 
 **Wardrobes.** Each placed wardrobe gives each resident six private hangers. A clothing purchase goes straight to a free hanger at your residence. Your outfit stays the same. If the shop says **Wardrobe full**, it leaves your balance untouched. Sell something you no longer wear or place another wardrobe. Packed clothing still counts toward the limit.
 
@@ -302,6 +323,8 @@ A new employee shift starts with five minutes of crew prep. Clock in, equip gear
 
 **Listen for requests.** A coworker can walk up to tell you about a shortage, a late order or work waiting for your role. The speaker’s name and request appear briefly while you’re close enough to hear them. There’s no accept button. Use the usual station or table to help. If another worker already handled it, the request clears.
 
+If you’re idle for ten seconds, a free NPC manager can ask you to run food from the pass, take a specific table’s refill order, clean or restock the restroom, or wash your hands. They follow the current ticket, your section and the work you can cover. Leave a request open and the manager can return after 25 seconds with instructions for the next step. Walking away, starting the job or having a teammate pick it up clears the reminder. Guests never see staff reminders.
+
 **Watch the line.** The first two diners [wait outside](../artwork/review/career-opening-line.png). Three more arrive at minute three. The first group can [enter at minute five](../artwork/review/career-opening-admission.png). The second follows at least ten seconds later. Each needs a suitable table, available food and sufficient regional demand. Pausing entry delays admission. A group moves on a minute after its turn. Locking the door or declaring a training-only shift clears the line.
 
 **Pace the room.** NPC hosts count guests seated in the last 15 minutes, including groups on their way to a table. Longer recipes, fewer cooks and broken burners lower the target. If orders stall in prep, on the line or at the pass, hosts wait for the kitchen to catch up. As Host you can still take the next party yourself. The crew counts those guests when planning the next seating.
@@ -332,7 +355,9 @@ A new employee shift starts with five minutes of crew prep. Clock in, equip gear
 
 **Covering for another job.** Anyone can step in. Physical and Mental Health costs follow the task. Seating is light. A restroom scrub consumes both reserves and leaves your hands dirty. Stamina and Dexterity reduce the effort, including bonuses on your equipment. If you have a round of drinks to carry, a coworker who just finished seating can often afford the detour. Wash before returning to food service.
 
-**Take a break.** Walk at normal speed or stand still to recover Physical Health. Mental Health starts recovering after five seconds without exertion. If either reaches zero, your unfinished tickets go back to the crew and your hot pans keep cooking. Stand still for five minutes in the walk-in or on the pad by the dumpster. You can look around. Moving or clocking out restarts the countdown. Both reserves refill when the break ends.
+**Take a break.** While clocked in, press **H** at the first aid kit near the light switch for five Physical Health, or take a break in the walk-in or on the service pad by the dumpster for five Mental Health. Wait one minute between treatments. If either reaches zero, your unfinished tickets go back to the crew and your hot pans keep cooking. You can still walk to care.
+
+**Between shifts.** Health carries over. Each day you regain 10% of your missing health, even while away. Visit a clinic on foot while off duty to restore both reserves to full for $25. Crashes can hurt both. Sprinting for an hour at work costs ten Physical Health.
 
 **Handoffs.** A player can take over while a coworker is preparing a ticket. Once loaded, the tray stays with its carrier. Clocking in replaces an idle worker first. A blocked runner tries to reach the party for 40 seconds, then carries the tray back to the original counter. The order stays unserved and can be picked up again. Test these cases with `node --test tests/npc-delivery.test.mjs` after the server build.
 
@@ -437,6 +462,8 @@ The catalog has 88 activity IDs, including the bar. Several can use the same int
 
 | Duty | Game | What to do |
 | --- | --- | --- |
+| Host / Busser | Welcome and see off guests | Face a nearby group. Press **Z** at each timed prompt to acknowledge at 15 feet, speak at 10 feet and hold the door at 5 feet. Smile at seated diners within 10 feet. Each interaction gives the first responding host 1 XP. Arrival and smile also add one point of satisfaction, up to 100. |
+| Host / Busser | Guest questions and moves | Answer questions within 12 seconds. A guest can ask for a cleaner or quieter table. Choose an available alternative, lead the party there and set down menus. |
 | Host / Busser | Find a table | Choose an available table that fits the party. For larger groups, check which nearby tables can be combined. |
 | Host / Busser | Clear the table | Bus the dishes still on the table, wipe the settings and return the tub to the dish pit. |
 | Host / Busser | Refill dispensers | A **Refill** sign means the reserve is in use. Match the soap, towels and paper at the sink. Anyone can cover a refill or clean the sink. Wash hands after cleaning. |
@@ -450,6 +477,7 @@ The catalog has 88 activity IDs, including the bar. Several can use the same int
 | Chef | Plate the order | Match the reference picture. Place the prepared main, requested side and finish. Check the table before releasing the tray. |
 | Dishwasher | Wash dishes | Hold left to sponge or right to scour. Move off dark spots and back for another pass. Release both buttons to rinse. Rewash any marks left behind. |
 | Dishwasher | Wash a rack | Wash tableware one piece at a time. Carry the clean stack to the pass and drag each piece into its matching rack. |
+| Bartender | Clear broken glass | Aim at the skull to see **Glass in Ice**. Melt the ice with three buckets of hot water from the sink, then bring three ice buckets from the machine. See [the cleanup steps](design/BARTENDER.md#ice-and-bottle-care). |
 | Dishwasher | Sort waste | Sort the items at the can. Pick up the tied bag and choose **Take out trash** at an exterior door. |
 | Dishwasher | Mop a spill | Bring the mop bucket from the cleaning station, cover every wet patch and return the bucket. |
 | Dishwasher | Service equipment | Fit the replacement part, drag the pointer into the green sector and release. Clean the washer filter when the warning appears. |
@@ -482,7 +510,7 @@ The [training screen](../apps/client-godot/scripts/training.gd) keeps your manua
 
 1. **Stats** explains each stat’s benefit and which other roles rely on it. Point to a stat or focus it with the keyboard. Use **+** to spend a point and **−** to take it back. A stat can reach 10. **Reset** refunds this page’s stat points and keeps your skill choice. See [a Dishwasher who chose Stamina and Dexterity](../artwork/review/career-dish-example.png).
 2. **Skills** starts with no selection. Choose one of four rows to spend the point on a starting passive. Pick a different row to move the point. **Reset** refunds the skill point and keeps your stats. **Other roles** lets you browse other duties without spending anything. The skill you select determines your initial class. Your stat allocation stays intact.
-3. Choose **Add phone or tablet** to preview a device and check the balance left for your ride and home. You can change the model or continue without one. **Create & play** saves your build and charges any selected device once. Your next stop is the walkable car lot.
+3. Choose a phone or tablet. Use the free **Brick 5** if you want to keep your starting cash for a ride and a home. **Create & play** saves your build and charges once for the selected device. Your next stop is the walkable car lot.
 
 ### How the five stats help
 
@@ -571,7 +599,11 @@ One whole point over 85 gives one percentage point of Epic probability. Each who
 
 Press **N** while clocked in at a restaurant. Left-click the paper to type or right-drag to draw. Closing the pad saves text and drawings to that character on the server. If another device changed them, reopen the pad to reconcile the pages. While a text field has focus, **N** types a letter. Press **Esc** to finish editing a note, then **N** or **Esc** to close the pad. Service keeps running while you write. Taking notes leaves the order untouched.
 
-**Find a table.** Match the table color to the server’s name on the floor plan. The host stand marks **Empty**, **Sat** and **Blocked** separately from the section colors. A dashed line joins tables seating the same party. For **T4 + T7**, either **4** or **7** works as the table number.
+**Answer at the stand.** Some arriving guests ask a question before choosing a table. Pick a reply in 12 seconds with the mouse, keys 1–3, or the arrow keys and **E**. A helpful answer adds 4 to your menu placement modifier. A wrong answer costs 3 and shows a better reply. Letting the timer expire is neutral. Reopening the same ticket keeps its original deadline.
+
+**Find a table.** Match the table color to the server’s name on the floor plan. The host stand marks **Empty**, **Sat**, **Blocked** and **Wipe** separately from the section colors. A dashed line joins tables seating the same party. For **T4 + T7**, either **4** or **7** works as the table number. As Host, walk to a marked table to wipe its surface or chairs without a cover penalty. Claiming a wipe holds the table until you’re done.
+
+**Move a party.** At the table, a particular guest may ask for clean seats or a spot farther from the door. Accept to lead the party to the suggested table, then hand out menus there. Accommodating the request adds 5 to the placement modifier. You can keep the original table. If another party takes the suggested spot, the original reservation stays yours.
 
 If a coworker greets a party in your section, you get a private heads-up with their name and the table number. The greeter keeps the tip.
 
@@ -591,9 +623,32 @@ The owner can unlock **Service tablets** in the company computer’s Orders page
 
 Staff need an accessible office desk or manager console. Owners can open **Computer** in the restaurant studio even before installing one. Overview shows the business balance, service, upkeep, repair needs and estimated buyout. Crew, Calendar and Orders control rates, opening days, menu, supplies and the handheld plan. Bar manages bottles and extra drinks. Equipment and Deliveries handle repairs, upgrades and dispatch. Under **Music**, a manager with access or an owner can select a genre, the full mix or silence. Everyone in the restaurant follows the same station clock. Personal volume and mute stay local.
 
+Owners can design a restaurant mark under **Logo**. Add up to 12 shapes, drag them into place, then adjust the size, angle and color of each layer. Select a covered shape in **Layers** and use **Raise** or **Lower** to change the order. Check the small preview and choose **Save logo**. The new mark appears when players open or refresh **Food**, including on shortcuts they already saved.
+
 Owners can set a separate shared staff password in **Access** and grant purchasing, equipment or delivery permissions. Share that password privately. Staff must be on duty at the computer. Access expires after 20 minutes. Lock the computer when leaving and rotate the password to revoke access. See the [page guide](design/SHIFT_HANDOFF.md#company-computer).
 
 **Advertising.** On a player-owned restaurant’s computer, open **Advertising**, drag the monthly slider, and review the charge and renewal before saving. The owner can change the budget. An on-duty Manager can view it after unlocking the computer and can edit with **Purchasing** access. A $500 monthly budget improves customer draw by 20%. A full dining room still has to turn its tables. See [how advertising is billed](ECONOMY.md#monthly-advertising).
+
+#### Hire NPC staff
+
+Open **Computer → Hiring**, select a position and choose an applicant. Owners can use the studio. On-duty managers can browse at an unlocked workstation and need **Access → Purchasing** to sign or dismiss anyone. Applicants refresh at midnight Eastern. A bartender position needs a working well with both sides accessible.
+
+Check the applicant's skills and signing fee. The numbers in parentheses compare base skills with the current hire. Confirm **Hire** or **Replace** to pay once from the restaurant treasury. Common hires cost $100, Uncommon $300, Rare $750, Epic $1,800 and Legendary $4,200. Regular wages still apply. Select the position again to review its contract or **Dismiss** the employee. Replacing or dismissing someone ends their contract without a refund.
+
+Each hire keeps a particular job, such as Cook 2. Changes during service take effect next shift. Players have priority for positions. With **NPC staff** enabled under **Crew**, hired employees cover their vacant positions and relief workers fill the rest. Switching NPC staff off preserves contracts.
+
+Base skills range from 1 to 10. Higher **stamina** means longer stretches between breaks. Staff finish their task before resting. **Dexterity** speeds up tasks, **charisma** reduces penalties for mistakes and **intelligence** makes it easier to cover another job.
+
+Two purple **Epic** hires working together with the same symbol each gain +2 to a skill. Sun improves stamina, Wave improves dexterity and Star improves charisma. A player taking one position can break the pair. Bonuses can raise a skill above 10.
+
+**Legendary** talents work on their own.
+
+| Talent | Bonus | Effect |
+| --- | --- | --- |
+| Marathon | +4 stamina | Breaks last 8 seconds instead of 15. |
+| Quick hands | +4 dexterity | Tasks run 6% faster, except fixed restocking and ice work. |
+| Grace under pressure | +4 charisma | Mistakes cost one fewer penalty point. |
+| Adaptability | +4 intelligence | Keeps full level in other roles and gets first choice of unattended work. |
 
 ### Shop and world auction
 

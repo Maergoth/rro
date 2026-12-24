@@ -3,7 +3,8 @@ import {prepareOnce} from "./statements.js";
 import {newId} from "./database.js";
 import {ApiError,type Database} from "./types.js";
 import {barWells} from "./bar-access.js";
-import {barRecipe,barIds,inventory,loadBottle,judgePour,buyBarStock,type Recipe} from "./bar-stock.js";
+import {barIce,checkIce,iceCommand,iceNeeded,npcIce,shatter,wellLevels} from "./bar-ice.js";
+import {barRecipe,barIds,inventory,loadBottle,readyBottle,judgePour,buyBarStock,type Recipe} from "./bar-stock.js";
 import {menuPrice,recipeItem} from "./menu-board.js";
 import {restaurantMenu} from "./menu.js";
 import {canUsePos} from "./pos.js";
@@ -258,7 +259,7 @@ export function barSnapshot(db:Database,shift:string,house:string,now:number,lay
     ...(shortagesByGlass.has(r.id)?{shortage:shortagesByGlass.get(r.id),original:recipe.id,waiting:!!(recipe as C).awaitingDelivery}:{}),
     priceCents:r.price,alcoholic:recipe.alcoholic}));
   const tickets=parsed.filter(({r})=>r.status==="waiting" || r.status==="mixing").map(({r,recipe})=>({
-    id:r.id,partyId:r.party_id,tableLabel:r.table_label,seat:r.seat,label:recipe.label,server:r.server,dueAt:r.due_at,recipe,
+    id:r.id,partyId:r.party_id,tableLabel:r.table_label,seat:r.seat,label:recipe.label,server:r.server,dueAt:r.due_at,recipe,iceUnits:iceNeeded(recipe),
     claimedByCharacterId:r.mixer,wellId:r.well,counterWells:layout.counterWells?.[r.table_object]
   }));
   const ready=parsed.filter(({r})=>r.status==="ready").map(({r,recipe})=>({
@@ -266,7 +267,7 @@ export function barSnapshot(db:Database,shift:string,house:string,now:number,lay
     color:recipe.color,garnish:recipe.garnish,modifiers:recipe.modifiers,wellId:r.well,slot:r.slot
   }));
   const {inStock,spare}=barSupply(inventoryRows,tickets.map(t=>t.recipe));
-  return {orders,tickets,ready,spare,inventory:inventoryRows,stock:Object.fromEntries(inventoryRows.map(p=>[p.id,p.available])),
+  return {...barIce(db,shift,layout),orders,tickets,ready,spare,inventory:inventoryRows,stock:Object.fromEntries(inventoryRows.map(p=>[p.id,p.available])),
     menu:menuFor(db,house).filter(d=>d.enabled).map(d=>({...d,available:inStock(barRecipe(d.id)!)})),
     ids:ageRows(db,shift,rows)};
 }
@@ -324,6 +325,7 @@ function keep(db:Database,house:string,glass:Glass,well:string,mixer:string,now:
   const requested=placement?.slot;
   const slot=direct || carry?null:freeSlot(db,well,requested)??null;
   if(!slot && !direct && !carry)throw new ApiError(409,requested?"Spot "+requested+" is occupied. Choose another pad.":"Clear a pickup spot first.");
+  checkIce(db,glass.shift_id,well,JSON.parse(glass.recipe),now);
   const take=db.prepare("UPDATE bar_stock SET loaded=loaded-? WHERE restaurant_id=? AND item=? AND loaded>=?");
   for(const i of grade.used)if(!take.run(i.ml,house,i.id,i.ml).changes)throw new ApiError(409,"Restock the "+i.id+" first.");
   const recipe=JSON.parse(glass.recipe) as Recipe;
@@ -356,7 +358,10 @@ function barXP(db:Database,shift:string,worker:string,job:string,at:number,score
   db.prepare("UPDATE characters SET xp=xp+? WHERE id=?").run(personal,worker);
   return growth;
 }
-export function barCommand(db:Database,reg:ContentRegistry,layout:C,current:C,house:string,action:string,p:C,now:number,make:MakeTray){
+export const BAR_RESTOCK_MS=20_000;
+export type BottleLoad={id:string,shift:string,well:string,item:string,readyAt:number};
+
+export function barCommand(db:Database,reg:ContentRegistry,layout:C,current:C,house:string,action:string,p:C,now:number,make:MakeTray,loads:Map<string,BottleLoad>){
   const shift=current.service_shift_id,worker=current.character_id;
   if(action==="bar.release"){
     db.prepare(`UPDATE bar_glasses SET status='waiting',well=NULL,mixer=NULL,started=NULL
@@ -365,6 +370,7 @@ export function barCommand(db:Database,reg:ContentRegistry,layout:C,current:C,ho
   }
   markWorkPoints(layout,reg);
   const wells=barWells(layout,reg);
+  if(action==="bar.ice")return iceCommand(db,reg,layout,current,wells,p,now,loads);
   if(!wells.length)throw new ApiError(409,"No working bar well.");
   if(action==="bar.id" || action==="bar.order"){
     if(!canUsePos(layout,reg,current,p.objectId))throw new ApiError(409,"Use a POS terminal.");
@@ -376,7 +382,23 @@ export function barCommand(db:Database,reg:ContentRegistry,layout:C,current:C,ho
   if(action==="bar.restock"){
     if(db.prepare("SELECT 1 FROM bar_glasses WHERE shift_id=? AND well=? AND status='mixing' AND mixer<>?")
         .get(shift,well,worker))throw new ApiError(409,"The well is in use.");
-    const result=loadBottle(db,house,String(p.item),now);
+    const item=String(p.item);
+    const load=loads.get(worker);
+    if(p.cancel===true){
+      if(load?.id===p.loadId)loads.delete(worker);
+      return {canceled:true};
+    }
+    if(p.loadId===undefined){
+      readyBottle(db,house,item,now);
+      const id=newId("load");
+      loads.set(worker,{shift,well,item,id,readyAt:now+BAR_RESTOCK_MS});
+      return {loadId:id,durationMs:BAR_RESTOCK_MS};
+    }
+    if(!load || load.id!==p.loadId || load.shift!==shift || load.well!==well || load.item!==item || now>load.readyAt+30_000)
+      throw new ApiError(409,"Restock interrupted. Start again.");
+    if(now<load.readyAt)throw new ApiError(409,"Still restocking.");
+    loads.delete(worker);
+    const result=loadBottle(db,house,item,now);
     const skill=training(db,reg,worker).roles.find(r=>r.id==="bartender")!;
     const cost=stockEffort(skill.bar??{},result.unitMl);
     dirtyHands(db,shift,worker,"Restocking",now,cost.soil);
@@ -388,6 +410,7 @@ export function barCommand(db:Database,reg:ContentRegistry,layout:C,current:C,ho
   if(!drink)throw new ApiError(409,"That round has closed.");
   const atCounter=layout.counterWells?.[drink.table_object]?.includes(well);
   if(action==="bar.claim"){
+    checkIce(db,shift,well,JSON.parse(drink.recipe));
     if(drink.status!=="waiting" || db.prepare(`SELECT 1 FROM bar_glasses WHERE shift_id=?
       AND status='mixing' AND (well=? OR mixer=?)`).get(shift,well,worker))throw new ApiError(409,"The drink or well is already in use.");
     // Even a full rail permits a bartender to walk a glass out by hand.
@@ -395,6 +418,7 @@ export function barCommand(db:Database,reg:ContentRegistry,layout:C,current:C,ho
     return {ticketId:drink.id};
   }
   if(drink.status!=="mixing" || drink.well!==well || drink.mixer!==worker)throw new ApiError(409,"Claim this drink first.");
+  if(action==="bar.break")return shatter(db,house,shift,worker,well,JSON.parse(drink.recipe),p,now);
   const direct=p.destination==="guest";
   if(direct && (!atCounter || p.seat!==drink.seat))throw new ApiError(409,"Only hand this drink to the guest who ordered it at this bar.");
   const carry=p.destination==="carry";
@@ -506,29 +530,32 @@ export function barJobs(db:Database,shift:string,house:string,wells:string[],now
   if(!waiting.length)return [];
   const stock=wellStock(db,house,now,rows);
   const jobs=[];
+  const ice=wellLevels(db,shift);
   for(const well of wells){
+    if(ice[well]?.crackedAt)continue;
+    const cubes=ice[well]?.remaining??Infinity;
     if(!waiting.length)break;
     const spaces=RAIL.length-rows.filter(r=>r.status==="ready" && r.well===well).length;
     if(spaces<=0 || rows.some(r=>r.status==="mixing" && r.well===well))continue;
     // Skip a blocked recipe while its shipment is in transit. Other
     // guests can still be served in due order from the available stock.
-    const next=waiting.findIndex(glass=>(JSON.parse(glass.recipe) as Recipe).ingredients.every(i=>{
+    const next=waiting.findIndex(glass=>iceNeeded(JSON.parse(glass.recipe))<=cubes && (JSON.parse(glass.recipe) as Recipe).ingredients.every(i=>{
       const p=stock.get(i.id)!;
       return p.available>=i.ml || p.reserve>0 || (!p.incoming && !!db.prepare(
         "SELECT 1 FROM restaurants WHERE id=? AND is_npc=1 AND treasury_cents>=?").get(house,p.cents*3));
     }));
-    if(next===-1)break;
+    if(next===-1)continue;
     const g=waiting.splice(next,1)[0]!,recipe=JSON.parse(g.recipe) as Recipe;
     const need=recipe.ingredients.find(i=>stock.get(i.id)!.available<i.ml);
     const batch=[g.id],volume=recipe.ingredients.reduce((sum,i)=>sum+i.ml,0);
-    while(!need && g.source && batch.length<spaces && volume*(batch.length+1)<=pitcherMl &&
+    while(!need && g.source && batch.length<spaces && volume*(batch.length+1)<=pitcherMl && iceNeeded(recipe)*(batch.length+1)<=cubes &&
         recipe.ingredients.every(i=>stock.get(i.id)!.available>=i.ml*(batch.length+1))){
       const index=waiting.findIndex(r=>r.source===g.source && r.recipe===g.recipe);
       if(index<0)break;
       batch.push(waiting.splice(index,1)[0]!.id);
     }
     if(!need)for(const i of recipe.ingredients)stock.get(i.id)!.available-=i.ml*batch.length;
-    const ms=need?4000:Math.round(recipe.ingredients.reduce((t,i)=>t+batch.length*i.ml*1000/i.mlPerSec+650,1800)
+    const ms=need?BAR_RESTOCK_MS:Math.round(recipe.ingredients.reduce((t,i)=>t+batch.length*i.ml*1000/i.mlPerSec+650,1800)
       +recipe.blendMs+900*(batch.length-1));
     jobs.push({id:"bar/"+batch.join("/"),party_id:null,activity_id:need?"bartender-restock":recipe.blendMs?"bartender-blend":"bartender-pour",
       owner_role_id:"bartender",due_at:g.due_at,created_at:g.ordered_at,updated_at:g.ordered_at,priority:115,phase_index:0,
@@ -538,6 +565,7 @@ export function barJobs(db:Database,shift:string,house:string,wells:string[],now
 }
 
 export function npcMix(db:Database,shift:string,house:string,npc:string,level:number,job:C,now:number,make:MakeTray){
+  if(job.kind)return npcIce(db,shift,job,now);
   const rows=list(db,shift);
   const g=rows.find(r=>r.id===job.id && r.status==="waiting");
   if(!g || !freeSlot(db,job.well) || rows.some(r=>r.status==="mixing" && r.well===job.well))return;
@@ -552,12 +580,17 @@ export function npcMix(db:Database,shift:string,house:string,npc:string,level:nu
         .get(house,product.cents*3))buyBarStock(db,house,product.id,3,now);
     return;
   }
+  const ice=wellLevels(db,shift);
+  if(ice[job.well]?.crackedAt)return;
+  let cubes=ice[job.well]?.remaining??Infinity;
   // A player can take a glass or consume stock while a coworker walks.
   // Keep only the unclaimed portion that still fits the rail and bottles.
   for(const id of job.batch??[g.id]){
     const glass=rows.find(r=>r.id===id && r.status==="waiting" && r.source===g.source && r.recipe===g.recipe);
     if(!glass)continue;
     if(!freeSlot(db,job.well) || recipe.ingredients.some(i=>stock.get(i.id)!.available<i.ml))break;
+    if(cubes<iceNeeded(recipe))break;
+    cubes-=iceNeeded(recipe);
     for(const i of recipe.ingredients)stock.get(i.id)!.available-=i.ml;
     keep(db,house,glass,job.well,npc,now,{score:Math.min(99,65+level*5+Math.round(Math.random()*10)),used:recipe.ingredients},make,true);
   }

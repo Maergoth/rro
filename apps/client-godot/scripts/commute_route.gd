@@ -14,9 +14,14 @@ var departure_angle:=0.
 var body_radius:=0.
 var axle_angle:=0.
 const LANE:=1.7
+const Parking=preload("res://scripts/public_parking.gd")
 
-static func target(place:Dictionary) -> Vector2:
+static func target(place:Dictionary,driving:=true,selected:Dictionary={}) -> Vector2:
 	var point:=Vector2(place.x,place.z)
+	if driving and place.get("kind")!="pin":
+		var bay:=selected if selected else Parking.destination(place,false,[])
+		if bay:return Parking.entrance(bay)
+	if place.get("kind")=="fuel" and not driving:return point+Vector2(-3.7,-10.)
 	if place.get("kind")=="pin":
 		var grid:=(point/40.).round()*40.
 		if absf(grid.x-point.x)<absf(grid.y-point.y):point.x=grid.x
@@ -70,8 +75,11 @@ func plan(view) -> void:
 	distance=0.
 	speed=maxf(0.,view.speed)
 	var destination:Dictionary=view.destination
-	var end:=target(destination)
 	slot=destination.get("slot",{}).duplicate() if view.driving and destination.get("kind")=="pin" else {}
+	if view.driving and not slot:
+		slot=Parking.destination(destination,view.bicycle,view.occupied_pumps) if destination.get("kind")=="fuel" else Parking.first(destination)
+	var end:=target(destination,view.driving,slot)
+	if view.driving and destination.get("kind")=="fuel" and not slot:end=Vector2(destination.x,destination.z-10.)
 	if view.driving and not slot and destination.kind=="pin":
 		slot=view.street_slot(Vector2(destination.x,destination.z),view.yaw)
 		end=target(slot.merged({"kind":"pin"},true))
@@ -113,7 +121,11 @@ func plan(view) -> void:
 	elif start.distance_to(path[0])>.05:via.append(path[0])
 	for i in range(1,path.size()):
 		if path[i].distance_to(via[-1])>.05:via.append(path[i])
-	if not view.driving:via.append(view.door(destination))
+	if not view.driving:
+		if destination.get("kind")=="fuel":
+			via.append(Vector2(end.x,destination.z+7.1))
+			via.append(Vector2(destination.x,destination.z+7.1))
+		via.append(view.door(destination))
 	if via.size()==1:via.append(end)
 	line.add_point(start,Vector2.ZERO,pull_out)
 	var corners:=PackedVector2Array()

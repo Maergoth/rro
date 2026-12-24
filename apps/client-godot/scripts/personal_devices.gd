@@ -2,6 +2,7 @@ extends Control
 ## The catalogue and the physical device use the same case, trim and proportions.
 const UI=preload("res://scripts/atlas_ui.gd")
 const STYLES={
+	"basic":{"shell":"2e302d","trim":"d3a336","inner":"555642","height":.074,"edge":.011,"curve":.006,"label":"Brick · recycled plastic"},
 	"slate":{"shell":"152c37","trim":"88bbbc","inner":"254e5a","height":.085,"edge":.007,"curve":.012,"label":"Graphite · satin alloy"},
 	"tide":{"shell":"068b95","trim":"c2f9ed","inner":"2dd6bd","height":.075,"edge":.006,"curve":.015,"label":"Compact · sea glass"},
 	"ridge":{"shell":"272734","trim":"ff9342","inner":"713221","height":.087,"edge":.009,"curve":.008,"label":"Rugged · orange guards"},
@@ -16,7 +17,7 @@ func setup(offers:Array,cash:int,current:String,choose:Callable,checkout:=false)
 	for i in offers.size():
 		var item:Dictionary=offers[i]
 		var id:String=item.id
-		if not STYLES.has(id):continue
+		if id=="basic" or not STYLES.has(id):continue
 		var sold:=current==id
 		var available:=int(item.price)<=cash
 		var b:=UI.button(self,Rect2(450*(i%2),183*floori(i/2.),436,171),"",select.bind(item,choose,checkout,current))
@@ -35,10 +36,11 @@ func setup(offers:Array,cash:int,current:String,choose:Callable,checkout:=false)
 		var label:="Selected" if checkout and sold else "Owned" if sold else "Select" if checkout else "Review purchase"
 		if not available and not (sold and not checkout):label="Need "+UI.money(item.price-cash)+" more"
 		UI.text(b,Rect2(151,126,260,27),label,16,GREEN if available or sold else Color("a24430"),740)
-	var caption:="GPS, photos, friends and games are included with every model."
+	var caption:="Paid models include weather, pocket games and a full color display."
 	UI.text(self,Rect2(0,358,886,38),caption,18,INK,650,HORIZONTAL_ALIGNMENT_CENTER)
 	if checkout:
-		confirm=UI.button(self,Rect2(253,406,380,55),"Continue without a device",choose.bind(""))
+		confirm=UI.button(self,Rect2(120,406,646,55),"Brick 5    ·    $0    ·    Basic phone with GPS",choose.bind("basic"),21)
+		UI.skin(confirm,Color("54563c"),Color("ecc25e"),Color("65694c"),12)
 	else:
 		UI.text(self,Rect2(0,408,886,40),"Select a model to review the purchase.",18,GREEN,660,HORIZONTAL_ALIGNMENT_CENTER)
 

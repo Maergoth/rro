@@ -331,7 +331,7 @@ test("only cleanup survives last call. Off-role assistance and parallel handoffs
   for(let i=0;i<60 && read().tasks.length;i++){
     // Compress the rush into zero time to isolate the overtime invoice.
     // Keep the worker rested between loads. Breaks have separate clock tests.
-    db.prepare("UPDATE shift_vitals SET body=100,focus=100 WHERE shift_id=? AND worker=?").run(id,owner.characterId);
+    db.prepare("UPDATE character_vitals SET body=100,focus=100 WHERE character_id=?").run(owner.characterId);
     play(owner,read().tasks[0].id);
   }
   assert.equal(read().tasks.length,0);

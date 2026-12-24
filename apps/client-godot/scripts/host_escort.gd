@@ -3,6 +3,7 @@ extends Control
 ## targets. Only the paper and guests signal timing and accuracy.
 const UI=preload("res://scripts/atlas_ui.gd")
 const HostFloor=preload("res://scripts/host_floor.gd")
+const HostRequest=preload("res://scripts/host_request.gd")
 const SectionColors=preload("res://scripts/section_colors.gd")
 const INK:=Color("102c39")
 const GOLD:=Color("f3c779")
@@ -34,6 +35,7 @@ var closed:=false
 var exit_button:Button
 var easing:=.38
 var submitted:=false
+var request:HostRequest
 
 func setup(window,task:Dictionary) -> void:
 	activity=window
@@ -46,8 +48,32 @@ func setup(window,task:Dictionary) -> void:
 	UI.skin(exit_button,INK,INK,BOOK,20)
 	var escort:Dictionary=task.context.get("escort",{})
 	if not escort:
+		if plan.get("question") and int(plan.question.until)>activity._server_time():
+			request=HostRequest.new()
+			request.setup(self,plan,func(index:int):_send("answer",{"choice":index}))
+			return
 		_choose_table()
 		return
+	if not escort.has("sittingAt") and plan.get("move"):
+		request=HostRequest.new()
+		request.setup(self,plan,_move)
+		return
+	_begin_menus(escort)
+
+func _clear_request() -> void:
+	if not is_instance_valid(request):return
+	request.hide()
+	request.queue_free()
+	request=null
+
+func _move(index:int) -> void:
+	if index==0:
+		_send("move",{"tableCode":plan.move.code})
+	else:
+		_clear_request()
+		_begin_menus(activity.last_seen.context.escort)
+
+func _begin_menus(escort:Dictionary) -> void:
 	# Authoritative drops are restored from the party's seat props once the table loads.
 	var camera:Camera3D=view.lens
 	home={"pose":camera.global_transform,"near":camera.near,"fov":camera.fov,"high":view.interiors.high.visible}
@@ -57,6 +83,7 @@ func setup(window,task:Dictionary) -> void:
 	else:ahead=true
 
 func _choose_table() -> void:
+	_clear_request()
 	var options:Array=plan.get("choices",[])
 	if not options:options=[plan]
 	var panel:=Panel.new()
@@ -80,6 +107,7 @@ func _choose_table() -> void:
 	list.add_child(rows_box)
 	for choice in options:
 		var label:="%s   ·   %d seats"%[choice.table,int(choice.capacity)]
+		if choice.get("dirty"):label+="   ·   Dirty"
 		var button:=Button.new()
 		rows_box.add_child(button)
 		button.custom_minimum_size=Vector2(362,56)
@@ -225,7 +253,15 @@ func _send(stage:String,extra:Dictionary={}) -> void:
 func receipt(key:String,data:Dictionary) -> void:
 	keys.erase(key)
 	if closed:return
-	if data.get("leading"):
+	if data.get("answered"):
+		activity.waiting=false
+		if is_instance_valid(request):request.answer(data,_choose_table)
+	elif data.get("moveUnavailable"):
+		_clear_request()
+		activity.game.show_status("That table is no longer available. The guests will stay here.")
+		_begin_menus(activity.last_seen.context.escort)
+	elif data.get("leading"):
+		if data.get("moved"):activity.game.show_status("Lead the guests to %s, then hand out menus."%data.table)
 		activity.close()
 	elif data.get("seatingNow"):
 		ahead=true
@@ -272,6 +308,9 @@ func _locate() -> bool:
 	return true
 
 func _process(delta:float) -> void:
+	if is_instance_valid(request) and not closed:
+		request.update_time(activity._server_time())
+		return
 	if not home or not ahead or closed:return
 	if not is_instance_valid(view):return
 	if not _locate():return
@@ -306,6 +345,9 @@ func restore() -> void:
 
 func _input(event:InputEvent) -> void:
 	if closed or not is_visible_in_tree():return
+	if is_instance_valid(request):
+		if event is InputEventKey:request.key(event,room.floor_hud)
+		return
 	if choices and event is InputEventKey:
 		if get_viewport().gui_get_focus_owner() is TextEdit:return
 		room.floor_hud._menu_key(event,choices)

@@ -74,12 +74,13 @@ test("movement geometry survives ordinary steps and refreshes on rollbacks, tabl
 
 test("walkers stop without injury, can back out and cannot push a standing employee",t=>{
   const {move,view,x,vitals}=traffic(t);
+  const initial=vitals().physical;
   move(60,false);
   t.mock.timers.tick(1000);
   const r=move(120,false);
   assert.ok(r.x<=x+2.11 && r.x>x+1.98);
   assert.deepEqual(view().layout.impacts,[]);
-  assert.equal(vitals().physical,100);
+  assert.equal(vitals().physical,initial);
   t.mock.timers.tick(1000);
   assert.ok(move(180,false,-1).x<r.x-1.8);
 });
@@ -117,36 +118,35 @@ test("first-person inspections require a clear reach and never move the worker",
   assert.equal(live.rounds.go(state,worker,"kitchen").checked,"kitchen");
 });
 
-test("speed walking drains 0.6 health per second, with two-minute recovery standing still",t=>{
+test("sprinting costs ten health per hour and standing does not heal",t=>{
   const {db,id,owner,other,place,x,y,move,vitals}=traffic(t);
+  const initial=vitals().physical;
   place(other,x+4.4,y);
   const near=expected=>assert.ok(Math.abs(vitals().physical-expected)<1e-7,
     "expected "+expected+" health, saw "+vitals().physical);
-  for(let i=1;i<=10;i++){
+  for(let i=1;i<=3600;i++){
     t.mock.timers.tick(1000);
     move(i*60,true,i%2?1:-1);
-    near(100-i*.6);
+    if(i%600===0)near(initial-i*10/3600);
   }
-  spend(db,id,owner.characterId,Date.now(),90,0);
+  spend(db,id,owner.characterId,Date.now(),initial-14,0);
   near(4);
-  t.mock.timers.tick(60000);
-  near(54);
-  t.mock.timers.tick(60000);
-  near(100);
+  t.mock.timers.tick(120000);
+  near(4);
 });
 
-test("regular walking recovers in five minutes without blocking mental recovery or replaying damage",t=>{
+test("ordinary walking preserves both health balances without replaying damage",t=>{
   const {db,id,owner,other,place,x,y,move,vitals}=traffic(t);
   place(other,x+4.4,y);
   const injury=Date.now();
-  spend(db,id,owner.characterId,injury,99,20);
+  spend(db,id,owner.characterId,injury,vitals().physical-1,20);
   for(let i=1;i<=300;i++){
     t.mock.timers.tick(1000);
     move(i*60,false,i%2?1:-1);
-    if(i===150)assert.ok(Math.abs(vitals().physical-51)<1e-7);
+    if(i===150)assert.equal(vitals().physical,1);
   }
-  assert.equal(vitals().physical,100);
-  assert.equal(vitals().mental,100);
+  assert.equal(vitals().physical,1);
+  assert.equal(vitals().mental,80);
   assert.equal(vitals().at,injury);
 });
 
@@ -158,6 +158,7 @@ test("a running collision spills one carried drink, even for a friend. Replay ca
   db.prepare("INSERT INTO exposed_orders(party_id,course) VALUES(?,'drink')").run(party);
   const task=live.createTask(id,"server-delivery-seat-match",party,null,{drinkOnly:true,drinkCarried:true,drinkId:"soda"});
   db.prepare("UPDATE service_tasks SET state='claimed',claimed_by_character_id=? WHERE id=?").run(owner.characterId,task);
+  const beforeHit=vitals();
   const hit=move(60);
   assert.equal(hit.impact.with,other.characterId);
   assert.equal(hit.impact.fall,true);
@@ -166,7 +167,8 @@ test("a running collision spills one carried drink, even for a friend. Replay ca
   assert.deepEqual(live.view(view(),other.characterId).layout.impacts,[{id:owner.characterId,
     fall:true,until:hit.impact.until,x:hit.x,y:hit.y,wet:false,dropped:"drink"}]);
   const injured=vitals();
-  assert.ok(injured.physical<88);
+  assert.ok(injured.physical<beforeHit.physical-12);
+  assert.equal(injured.mental,beforeHit.mental-3);
   assert.equal(move(60).impact,undefined);
   assert.deepEqual(vitals(),injured);
   const spills=db.prepare("SELECT position_x x,position_y y FROM incidents WHERE service_shift_id=? AND incident_type='spill'").all(id);

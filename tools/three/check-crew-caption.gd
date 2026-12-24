@@ -59,7 +59,17 @@ func run() -> void:
 	assert(caption.visible)
 	caption.update(hud,false,8.)
 	assert(not caption.visible and not caption.pending)
-	hud.queue_free()
+	state.crewRequest={"id":"new","slotId":"slot","speaker":"Erin · Manager",
+		"text":"Table 8 is still waiting. At the pass, choose Load tray, then Deliver food at the table.","until":8000}
+	caption.sync(state)
+	caption.update(hud,false,.2)
 	await process_frame
+	assert(caption.visible and caption.speaker.text.contains("Manager") and caption.words.text.contains("Deliver food"))
+	assert(caption.words.get_line_count()==caption.words.get_visible_line_count())
+	caption.sync({"serverTime":2000})
+	assert(not caption.visible and not caption.pending and not caption.voice)
+	hud.queue_free()
+	# Allow the dummy audio mixer to release the interrupted spatial voice.
+	await create_timer(.12).timeout
 	print("PASS private crew caption, audibility, wall, timing, deduplication, dismissal")
 	quit()

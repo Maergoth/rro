@@ -50,7 +50,9 @@ test("a deliberate device replacement survives restart and leaves the pantry int
   assert.deepEqual(view.devices.map(d=>d.id),["slate","tide","ridge","harbor"]);
   const before=cash();
   const buy=(v,n,replace)=>act("phone",{source:"paper",model:v.devices[n].id,price:v.devices[n].price,revision:v.revision,replace});
-  const phone=buy(view,2);
+  assert.equal(view.phoneModel,"basic");
+  assert.throws(()=>buy(view,2),{status:409});
+  const phone=buy(view,2,"basic");
   assert.equal(phone.phoneModel,"ridge");
   assert.throws(()=>buy(phone,3),{status:409});
   assert.throws(()=>buy(phone,3,"slate"),{status:409});
@@ -71,8 +73,8 @@ test("a phone and personal packs debit the shared wallet once, enforce capacity 
   assert.equal(first.catalog.length,8);
   assert.equal(first.lots[0].portions,2);
   assert.equal(first.revision,act("view").revision);
-  assert.throws(()=>act("view",{source:"phone"}),{status:403});
-  const offer={source:"paper",revision:first.revision,price:first.device};
+  assert.equal(act("view",{source:"phone"}).phoneModel,"basic");
+  const offer={source:"paper",revision:first.revision,price:first.device,replace:"basic"};
   assert.throws(()=>act("phone",{...offer,price:0}),{status:409});
   const funds=cash();
   const phone=act("phone",offer);

@@ -282,7 +282,13 @@ func toggle_cleanup() -> void:
 	cleanup_only=not cleanup_only
 	filter_tickets()
 
+func _host_wipe(task:Dictionary) -> bool:
+	if current_role_id!="host-busser":return false
+	var surface:String=task.context.get("surface","")
+	return surface.begins_with("table:") or surface.begins_with("chairs:")
+
 func for_me(task: Dictionary) -> bool:
+	if _host_wipe(task):return not task.claimedByCharacterId or task.claimedByCharacterId==character_id
 	if task.context.get("surface"):return task.claimedByCharacterId==character_id
 	return task.ownerRoleId==current_role_id or task.claimedByCharacterId==character_id or unanswered(task)
 
@@ -456,7 +462,7 @@ func refresh_queue() -> void:
 	for index in tasks.size():
 		var task:Dictionary=tasks[index]
 		var task_role := str(task.get("ownerRoleId", ""))
-		var off_role := task_role != current_role_id
+		var off_role := task_role != current_role_id and not _host_wipe(task)
 		if not off_role: owned_count += 1
 		var view:=_ticket_view(task) if visual else []
 		var row:Button=previous.get(task.id)
@@ -643,9 +649,10 @@ func select_task(task: Dictionary) -> void:
 	if rehearsal:highlight_ticket()
 	stage.band=task.get("timing",{})
 	var owner_role := str(task.get("ownerRoleId", ""))
-	var off_role := owner_role != current_role_id
+	var off_role := owner_role != current_role_id and not _host_wipe(task)
 	var claimed_by := str(task.get("claimedByCharacterId") if task.get("claimedByCharacterId")!=null else "")
 	role_label.text = "%s RESPONSIBILITY%s" % [owner_role.to_upper(), "  ·  COVER −%d"%cover_costs.get(owner_role,18) if off_role else ""]
+	if _host_wipe(task):role_label.text="HOST / BUSSER   ·   TABLE CLEANING"
 	role_label.add_theme_color_override("font_color", Color("d65b4c") if off_role else Color("7fd0b2"))
 	var phase: Dictionary = task.get("phase", {})
 	prompt_label.text = "%s\n%s" % [str(task.get("label", "Work")), str(phase.get("prompt", "Complete the next step."))]

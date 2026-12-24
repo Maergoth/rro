@@ -2,6 +2,7 @@ import {sleepAddress} from "./home-occupancy.js";
 import {vehicleAppearance} from "./vehicle-terms.js";
 import {characterLook} from "./character-look.js";
 import {depth,width} from "./district-lots.js";
+import {departStop,streetStop} from "./street-parking.js";
 import {equippedStyles} from "./style-shop.js";
 import {ApiError,type Database} from "./types.js";
 
@@ -133,6 +134,7 @@ export function streetPresence(db:Database,id:string,body:Record<string,unknown>
   // Watchers (a passenger, or someone looking out of a window) see the street
   // without appearing on it.
   const watch=body.watch===true;
+  let fallback:ReturnType<typeof streetStop>;
   if(watch&&body.passenger!==true)leaveStreet(db,id,session);
   else{
     if(!MODES.includes(body.mode as Mode))throw new ApiError(400,"Choose walking, driving or cycling.");
@@ -156,6 +158,10 @@ export function streetPresence(db:Database,id:string,body:Record<string,unknown>
     // owns. Its preview paint never changes the garage or the return point.
     const preview=body.mode==="car"&&typeof body.previewPaint==="number"&&Number.isInteger(body.previewPaint)
       &&body.previewPaint>0&&body.previewPaint<=65535;
+    if(vehicle&&!preview&&(prior?.vehicle!==vehicle||prior.preview||body.leavingLot===true||body.towAt))
+      departStop(db,id,vehicle,region,now,px,pz);
+    if(vehicle&&!preview&&(body.leavingLot===true||body.towAt))
+      fallback=streetStop(db,id,vehicle,region,now);
     const {paintSeed,damage}=!vehicle||body.mode!=="car"||preview?{paintSeed:preview?Number(body.previewPaint):0,damage:0}:
       prior?.vehicle===vehicle&&prior.mode==="car"&&!prior.preview&&prior.session===session?prior:vehicleAppearance(db,id,vehicle);
     const entry:Entry={regionId:region,x:Math.max(-4,px),z:Math.max(-4,pz),yaw,vx:stationary?0:bounded(body.vx,60),vz:stationary?0:bounded(body.vz,60),
@@ -167,5 +173,10 @@ export function streetPresence(db:Database,id:string,body:Record<string,unknown>
   const players=nearbyStreetPlayers(db,id,region,x,z,body.known,now);
   const keys=body.access===true?db.prepare(`SELECT s.site_id FROM home_access a JOIN residential_sites s ON s.character_id=a.owner_id
       WHERE a.visitor_id=? AND s.region_id=? AND (a.invite_until IS NULL OR a.invite_until>?) ORDER BY s.lot`).all(id,region,now).map(r=>r.site_id):null;
-  return {players,serverTime:now,...(keys?{keys}:{})};
+  // The normal one-second report is also the acknowledgement channel for
+  // a pending tow. No owner data goes into the public players array.
+  const parking=typeof body.towAt==="number"&&now>=body.towAt&&typeof body.parkedSku==="string"&&body.parkedSku.length<=64
+    ?streetStop(db,id,body.parkedSku,region,now):undefined;
+  return {players,serverTime:now,...(keys?{keys}:{}),...(parking?.towedAt===body.towAt&&parking?{parking}:{}),
+    ...(fallback?{fallback}:{})};
 }

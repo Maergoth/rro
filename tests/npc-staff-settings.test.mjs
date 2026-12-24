@@ -14,6 +14,7 @@ import {createHttpServer} from "../dist/server/http-server.js";
 import {foundRestaurant} from "../dist/server/layout-service.js";
 import {LiveService} from "../dist/server/live-service.js";
 import {npcStaffEnabled,npcStaffSettings,setNpcStaff} from "../dist/server/npc-staff.js";
+import {changeEmployee,hiringBoard,loadEmployeeRoster} from "../dist/server/employee-roster.js";
 import {PREP_MS} from "../dist/server/shift-prep.js";
 
 const reg=loadContent();
@@ -95,4 +96,30 @@ test("legacy restaurants start staffed and the owner's decision survives reopeni
   assert.equal(npcStaffEnabled(db,house),false);
   assert.deepEqual(npcStaffSettings(db,npc),{enabled:true,locked:true});
   assert.equal(npcStaffEnabled(db,npc),true);
+});
+
+test("old restaurants gain contract slots, retain the same hires and never pay twice on restart",t=>{
+  const dir=mkdtempSync(join(tmpdir(),"rro-contracts-")),path=join(dir,"disposable.sqlite");
+  let db=createDatabase(path,reg);
+  t.after(()=>{if(db?.isOpen)db.close();rmSync(dir,{recursive:true,force:true});});
+  const {owner,house}=create(db);
+  db.prepare("UPDATE restaurants SET treasury_cents=500000 WHERE id=?").run(house);
+  db.exec("DROP TRIGGER reset_restaurant_employees; DROP TABLE restaurant_employees");
+  db.close();
+  db=createDatabase(path,reg);
+  const now=Date.now();
+  assert.equal(loadEmployeeRoster(db,house).size,0);
+  const signing=hiringBoard(db,house,0,true,now).candidates.find(p=>p.rarity==="legendary");
+  const {feeCents,...employee}=signing;
+  const offer={action:"hireEmployee",roleId:"server",slotIndex:1,candidateId:signing.id,feeCents,revision:""};
+  changeEmployee(db,reg,house,offer,now);
+  setNpcStaff(db,house,owner.account.characterId,{enabled:false});
+  db.close();
+  db=createDatabase(path,reg);
+  assert.deepEqual(loadEmployeeRoster(db,house).get("server/1"),employee);
+  assert.equal(npcStaffEnabled(db,house),false);
+  assert.throws(()=>changeEmployee(db,reg,house,offer,now),/contract changed/i);
+  assert.equal(db.prepare("SELECT treasury_cents FROM restaurants WHERE id=?").get(house).treasury_cents,500000-feeCents);
+  setNpcStaff(db,house,owner.account.characterId,{enabled:true});
+  assert.deepEqual(loadEmployeeRoster(db,house).get("server/1"),employee);
 });

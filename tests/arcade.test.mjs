@@ -8,6 +8,7 @@ import {createDatabase} from "../dist/server/database.js";
 import {loadContent} from "../dist/server/content.js";
 import {phone} from "../dist/server/phone.js";
 import {games,replay,MAX_TICKS} from "../dist/server/arcade-replay.js";
+import {SaltCrypt} from "../dist/server/salt-crypt.js";
 
 const registry=loadContent();
 const flight={ticks:45,tape:[0,1,17,1,34,1]};
@@ -65,8 +66,71 @@ test("arcade replays reject oversize, unordered, duplicate, impossible and post-
 
 test("instant perk choices use a tape slot without advancing the physics clock",()=>{
   const tape=[0,4,1,4,2,4,3,4,4,4,5,4,6,1];
-  assert.equal(replay("kiln",77,7,tape,6),100);
+  assert.equal(replay("kiln",77,7,tape,6),0);
+  assert.equal(replay("kiln",1,7,tape,6),80);
   assert.throws(()=>replay("kiln",77,7,tape,5),{status:400});
+});
+
+test("Salt Crypt floors connect every room and guard the stairs across seeds",()=>{
+  const layouts=new Set();
+  for(let seed=1;seed<=100;seed++){
+    const run=new SaltCrypt(seed);
+    layouts.add(run.rooms.join(""));
+    assert.deepEqual(run.rooms,new SaltCrypt(seed).rooms);
+    const reachable=new Set([run.cell]);
+    for(const at of reachable)for(const [i,room] of run.rooms.entries())
+      if(room&&run.adjacent(at,i))reachable.add(i);
+    assert.equal(reachable.size,13);
+    assert.deepEqual([...new Set(run.rooms)].sort(),[0,1,2,3,4,5,6]);
+    const boss=run.rooms.indexOf(5);
+    run.draft=0;
+    run.cell=boss-1;
+    assert.throws(()=>run.step(boss+1),{status:400});
+    assert.throws(()=>run.step(21),{status:400});
+    assert.throws(()=>run.step(0),{status:400});
+    run.sealed=false;
+    run.step(boss+1);
+    assert.equal(run.draft,-1);
+    assert.equal(run.enemies[0].kind,4);
+  }
+  assert.ok(layouts.size>50);
+});
+
+test("Salt Crypt validates choices, gold, gear, tonics and movement on the server",()=>{
+  const run=new SaltCrypt(71);
+  assert.throws(()=>run.step(216003),{status:400});
+  run.hp=1;
+  run.step(216003);
+  assert.equal(run.hp,13);
+  assert.throws(()=>run.step(216003),{status:400});
+  run.draft=3;
+  assert.throws(()=>run.step(1),{status:400});
+  assert.throws(()=>run.step(2),{status:400});
+  run.gold=12;
+  run.step(1);
+  assert.equal(run.gold,0);
+  assert.equal(new Set(run.options).size,3);
+  assert.throws(()=>run.step(4),{status:400});
+  run.step(1);
+  assert.equal(run.skills.reduce((a,b)=>a+b),1);
+  const oldPower=run.power;
+  run.draft=2;run.slot=0;run.rank=3;
+  run.step(1);
+  assert.equal(run.power,oldPower+3);
+  assert.equal(run.slot,-1);
+  assert.throws(()=>run.step(run.cell+1),{status:400});
+  assert.throws(()=>run.step(216003),{status:400});
+  run.step(run.cell+2);
+  assert.equal(run.visited,2);
+  run.score(100);
+  assert.equal(run.points,112);
+  const fork=new SaltCrypt(17);
+  fork.enemies=[280,330,350].map(x=>({x,y:180,hp:8,kind:0,slow:0,delay:0}));
+  fork.skills=[1,1,1,0,0,0,1,0];
+  fork.step(0);
+  assert.equal(fork.enemies.filter(e=>e.slow>0).length,2);
+  assert.equal(fork.enemies[2].hp,7);
+  assert.equal(fork.strike,8);
 });
 
 test("scores are server-derived, idempotent, independent per game and persistent after reopening SQLite",t=>{
@@ -78,11 +142,11 @@ test("scores are server-derived, idempotent, independent per game and persistent
   let at=0;
   for(const [game,trace,points] of [
     ["kite",flight,60],
-    ["kiln",{ticks:7,tape:[0,4,1,4,2,4,3,4,4,4,5,4,6,1]},100],
+    ["kiln",{ticks:7,tape:[0,4,1,4,2,4,3,4,4,4,5,4,6,1]},80],
     ["pearl",{ticks:20,tape:[0,5]},123],
-    ["crypt",{ticks:100,tape:[53,1]},40]]){
+    ["crypt",{ticks:100,tape:[53,1]},160]]){
     const {ticket}=start(a,at,game);
-    ctx.db.prepare("UPDATE arcade_runs SET seed=77 WHERE player=?").run(a);
+    ctx.db.prepare("UPDATE arcade_runs SET seed=? WHERE player=?").run(game==="kiln"?1:77,a);
     const result=finish(a,at+6000,ticket,game,{...trace,points:999999,name:"Spoof",seed:555});
     assert.equal(result.result,points);
     assert.equal(result.best,points);
@@ -101,7 +165,7 @@ test("scores are server-derived, idempotent, independent per game and persistent
   assert.deepEqual(board(b).rows.map(r=>r.name),["Mari","Rae"]);
   ctx.db.close();
   ctx.db=createDatabase(path,registry);
-  assert.deepEqual(games.map(game=>board(a,game).best),[60,100,123,40]);
+  assert.deepEqual(games.map(game=>board(a,game).best),[60,80,123,160]);
   assert.equal(board(b).rows[1].mine,1);
   assert.equal(ctx.db.prepare("SELECT COUNT(*) n FROM arcade_runs").get().n,2);
   assert.equal(ctx.db.prepare("SELECT COUNT(*) n FROM arcade_bests").get().n,5);
@@ -126,7 +190,7 @@ if(process.env.RRO_ARCADE_TRACES)test("headless Godot runs match server scoring"
   const traces=JSON.parse(readFileSync(process.env.RRO_ARCADE_TRACES,"utf8"));
   assert.equal(traces.length,48);
   for(const [mode,seed,ticks,tape,points,level] of traces){
-    assert.ok(level>1 && ticks<=MAX_TICKS);
+    assert.ok((level>1 || games[mode]==="pearl") && ticks<=MAX_TICKS);
     assert.equal(replay(games[mode],seed,ticks,tape),points,`${games[mode]} seed ${seed}`);
   }
 });

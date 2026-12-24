@@ -5,6 +5,45 @@ const Design=preload("res://scripts/car_design.gd")
 const Paint=preload("res://runtime3d/coach_finish.gd")
 const CoachFinish=preload("res://scripts/car_paint.gd")
 
+# Test the triangles, including panels whose origin and all four corners
+# are outside the doorway. These trim batches have no collision shapes.
+func crosses(faces:PackedVector3Array,a:Vector3,b:Vector3) -> bool:
+	for i in range(0,faces.size(),3):
+		var p:=faces[i]
+		var q:=faces[i+1]
+		var r:=faces[i+2]
+		if minf(p.z,minf(q.z,r.z))>maxf(a.z,b.z) or maxf(p.z,maxf(q.z,r.z))<minf(a.z,b.z):continue
+		if Geometry3D.segment_intersects_triangle(a,b,p,q,r)!=null:return true
+	return false
+
+func check_doorway(b:Street,sku:String) -> void:
+	var cab=b.cockpit.cabin_view
+	var fixed:PackedVector3Array=cab.get_node("Cockpit").mesh.get_faces()
+	check(not b.exterior_model.visible and b.cockpit.visible,"One active cabin "+sku)
+	var cutoff:float=b.exterior_model.get_meta("hood_material").get_shader_parameter("bonnet")
+	var hood:MeshInstance3D=cab.get_node("Bonnet")
+	check(cutoff>0. and (hood.transform*(Vector3.RIGHT*cutoff)).z<-.5,"Hood excludes doorway "+sku)
+	for i in 2:
+		var door:Node3D=cab.doors[i]
+		var skin:PackedVector3Array=door.get_node("DoorTrim").mesh.get_faces()
+		var side:=i*2.-1.
+		var normal:=Vector3.RIGHT*side*.085
+		for sample:Vector2 in [Vector2(-.395,.46),Vector2(-.075,.79),Vector2(.18,.55),Vector2(.43,.86)]:
+			var p:=Vector3(cab.center+side*cab.half,sample.y,sample.x)
+			var id:=sku+" door "+str(i)+" "+str(sample)
+			check(not crosses(fixed,p-normal,p+normal),"Fixed liner clear "+id)
+			for swing:float in [0.,.5,1.,0.]:
+				cab.move_door(i,swing)
+				var inv:=door.transform.affine_inverse()
+				var a:=inv*(p-normal)
+				var z:=inv*(p+normal)
+				check(crosses(skin,a,z)==(swing==0.) and crosses(skin,z,a)==(swing==0.),"Both faces follow hinge "+id)
+	var shelf:=Vector3(cab.center+cab.half*.85,.28,.48)
+	check(not crosses(fixed,shelf,shelf+Vector3.UP*.58),"Rear shelf clear of front seats "+sku)
+	if not cab.roadster:
+		var roof:=Vector3(cab.center,.961+cab.pane_height,-cab.frame.back-b.cockpit.position.z-.16)
+		check(crosses(fixed,roof-Vector3.UP*.1,roof+Vector3.UP*.2),"Headliner reaches rear glass "+sku)
+
 func run() -> void:
 	root.content_scale_size=Vector2i(1600,900)
 	root.content_scale_mode=Window.CONTENT_SCALE_MODE_VIEWPORT
@@ -71,6 +110,7 @@ func run() -> void:
 				check(cab.cluster.meter.visible and cab.cluster.meter.texture!=null,"Active meter "+variant.key)
 				check(cab.cluster.meter.region_rect.position.x==(480 if name=="comet" else 0),"Meter origin "+variant.key)
 			if not visual:
+				check_doorway(b,variant.key)
 				# Every bundled trim can sample the paint before GPU upload.
 				var source:=Street.Preparation.ArtImport.new(Street.Preparation.Art.path(item.code,i))
 				source.parse()

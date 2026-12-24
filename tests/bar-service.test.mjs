@@ -12,6 +12,7 @@ import {getFurnitureEffects} from "../dist/server/layout-service.js";
 import {LiveService} from "../dist/server/live-service.js";
 import {PREP_MS} from "../dist/server/shift-prep.js";
 import {barOffice,barPurchase,barCleanup,barJobs,npcMix} from "../dist/server/bar-service.js";
+import {iceJobs} from "../dist/server/bar-ice.js";
 import {barRecipe,barIds,inventory,judgePour} from "../dist/server/bar-stock.js";
 import {proteinStock} from "../dist/server/protein-stock.js";
 import {catalog} from "../dist/server/menu-board.js";
@@ -106,6 +107,104 @@ function atManager(t){
   return {...f,position,ask,balance,empty};
 }
 
+test("a bottle crash blocks the well until three water and three ice runs, with one debit and no duplicate buckets",t=>{
+  const {greet,at,objectId,wellId,view,order,send,glass,db,shift,worker,live,account}=floor(t,"quiet","bartender");
+  greet();at(objectId);
+  const ticketId=order("peach-tea");
+  at(wellId);
+  const take=()=>send("bar.claim",{ticketId,wellId});
+  const item=JSON.parse(glass(ticketId).recipe).ingredients[0].id;
+  const crash={wellId,ticketId,item,index:0,other:1};
+  assert.throws(()=>send("bar.break",crash),/Claim/);
+  take();
+  assert.throws(()=>send("bar.break",{...crash,other:0}),/collision/);
+  assert.throws(()=>send("bar.break",{...crash,item:"rum"}),/collision/);
+  const bottle=()=>view().bar.inventory.find(i=>i.id===item);
+  const before=bottle(),key=randomUUID();
+  assert.ok(send("bar.break",crash,key).broken);
+  assert.ok(send("bar.break",crash,key).broken);
+  assert.equal(bottle().available,Math.max(0,before.available-before.unitMl));
+  assert.equal(glass(ticketId).status,"waiting");
+  const machine=view().bar.machineId;
+  const work=(operation,loadId)=>send("bar.ice",{operation,wellId,objectId:machine,loadId});
+  const ice=()=>view().bar.ice[wellId];
+  assert.equal(ice().hotLeft,3);
+  assert.throws(take,/Glass in Ice/);
+  assert.throws(()=>work("hot"),/closer/);
+  assert.deepEqual(barJobs(db,shift,house,[wellId],Date.now(),false),[]);
+  at(machine);
+  assert.throws(()=>work("ice"),/needs/);
+  const started=work("hot");
+  assert.throws(()=>work("hot",started.loadId),/Still working/);
+  work("cancel",started.loadId);
+  assert.throws(()=>work("hot",started.loadId),/interrupted/);
+  const step=op=>{
+    const req=work(op);
+    t.mock.timers.tick(req.durationMs);
+    live.heartbeat(account,shift);
+    return work(op,req.loadId);
+  };
+  const start=Date.now();
+  for(let i=0;i<6;++i){
+    const kind=i<3?"hot":"ice";
+    at(machine);
+    assert.equal(step(kind).carryingPail,kind);
+    assert.equal(view().bar.pails[worker],kind);
+    assert.throws(()=>work(kind),/already/);
+    assert.throws(()=>work("pour"),/closer/);
+    at(wellId);
+    assert.equal(step("pour").poured,kind);
+    assert.throws(()=>work("pour"),/before pouring/);
+    assert.equal(ice().hotLeft,Math.max(0,2-i));
+    assert.equal(ice().remaining,Math.max(0,(i-2)*12));
+    assert.equal(!!ice().crackedAt,i<5);
+    if(i<5)assert.throws(take,/Glass in Ice/);
+  }
+  assert.equal(Date.now()-start,255000);
+  assert.equal(take().ticketId,ticketId);
+});
+
+test("NPC relief goes to both stations for every bucket and cannot replay a delivery",t=>{
+  const {db,shift,view,wellId}=floor(t,"quiet","bartender");
+  const {layout,bar}=view();
+  let now=Date.now();
+  db.prepare("INSERT INTO bar_ice(shift_id,well,remaining,cracked_at,hot_left,changed) VALUES(?,?,0,?,3,?)")
+    .run(shift,wellId,now,now);
+  const jobs=()=>iceJobs(db,shift,[wellId],layout,now,true);
+  assert.equal(jobs().length,0);
+  now+=90_000;
+  const start=now;
+  for(let i=0;i<12;i++){
+    const [next]=jobs();
+    const job=next.barJob;
+    assert.equal(job.pour,i%2===1);
+    assert.equal(job.kind,i<6?"hot":"ice");
+    assert.equal(job.target,job.pour?wellId:bar.machineId);
+    now+=job.ms;
+    const finish=()=>npcMix(db,shift,house,"backup",3,job,now,()=>assert.fail("made a drink instead of a bucket"));
+    const read=()=>db.prepare("SELECT * FROM bar_ice WHERE shift_id=? AND well=?").get(shift,wellId);
+    finish();
+    const row=read();
+    finish();
+    assert.deepEqual(read(),row);
+    assert.equal(row.hot_left,Math.max(0,3-Math.floor((i+1)/2)));
+    assert.equal(row.remaining,Math.max(0,12*Math.floor((i-5)/2)));
+    assert.equal(!!row.cracked_at,i!==11);
+  }
+  assert.equal(now-start,255000);
+  assert.equal(jobs().length,0);
+});
+
+test("bar ice is spent on a committed cold drink once, never on a hot drink",t=>{
+  const {greet,at,objectId,wellId,view,order,mix}=floor(t,"quiet","bartender");
+  greet();at(objectId);
+  const a=order("mocha"),b=order("peach-tea",2);
+  const count=()=>view().bar.ice[wellId].remaining;
+  assert.equal(count(),36);
+  mix(a);assert.equal(count(),36);
+  mix(b);assert.equal(count(),35);
+});
+
 test("a human bartender can ask the nearby NPC manager to order every missing mixer once",t=>{
   const {ask,empty,db,balance,send,wellId,at}=atManager(t);
   empty("cola");empty("lime");
@@ -122,7 +221,20 @@ test("a human bartender can ask the nearby NPC manager to order every missing mi
   t.mock.timers.tick(1);
   assert.ok(stock().every(p=>!p.incoming && p.reserve===p.unitMl*3));
   at(wellId);
-  const restock=send("bar.restock",{item:"cola",wellId});
+  const start=()=>send("bar.restock",{item:"cola",wellId});
+  const finish=loadId=>send("bar.restock",{item:"cola",wellId,loadId});
+  const canceled=start();
+  send("bar.restock",{item:"cola",wellId,loadId:canceled.loadId,cancel:true});
+  assert.throws(()=>finish(canceled.loadId),/interrupted/);
+  const {loadId,durationMs}=start();
+  assert.equal(durationMs,20_000);
+  t.mock.timers.tick(19_999);
+  assert.throws(()=>finish(loadId),/Still restocking/);
+  assert.equal(stock().find(p=>p.id==="cola").available,0);
+  t.mock.timers.tick(1);
+  assert.throws(()=>finish("unrelated"),/interrupted/);
+  const restock=finish(loadId);
+  assert.throws(()=>finish(loadId),/interrupted/);
   assert.deepEqual(restock.growth,{node:"bartender/stock",role:"bartender",amount:10,xp:10,rank:0,points:0,rankUp:false});
   assert.equal(stock().find(p=>p.id==="cola").available,2000);
 });
@@ -909,7 +1021,9 @@ test("the office lists just the unmade drinks and nets reserves and incoming sto
   assert.equal(need().shortMl,0);
   assert.equal(need().count,2);
   at(wellId);
-  send("bar.restock",{wellId,item:"peach"});
+  const {loadId}=send("bar.restock",{wellId,item:"peach"});
+  t.mock.timers.tick(20_000);
+  send("bar.restock",{wellId,item:"peach",loadId});
   assert.equal(need(),undefined);
   mix(first);
   db.prepare("UPDATE bar_stock SET loaded=0 WHERE restaurant_id=? AND item='peach'").run(house);
@@ -950,6 +1064,7 @@ test("A delayed shipment does not block another guest's ready ingredients",t=>{
   t.mock.timers.tick(61_000);
   assert.equal(jobs()[0].barJob.id,held);
   assert.equal(jobs()[0].barJob.restock,"vanilla");
+  assert.equal(jobs()[0].barJob.ms,20_000);
 });
 
 test("Two employees on real sockets can recover a dropped pour and a lost bar tray once",async t=>{
@@ -1142,7 +1257,10 @@ test("The office orders finite bottles, charges once and can retire an extra wit
   const price=bottle().cents,start=balance(),qty=bottle().unitMl;
   const restock=()=>send("bar.restock",{item:"rum",wellId});
   at(wellId);
-  restock();
+  const {loadId}=restock();
+  assert.equal(bottle().available,qty);
+  t.mock.timers.tick(20_000);
+  send("bar.restock",{item:"rum",wellId,loadId});
   assert.equal(bottle().available,2*qty);
   assert.throws(restock,/room/);
   const purchase=()=>barPurchase(db,house,{action:"barStock",item:"rum",count:3},Date.now());

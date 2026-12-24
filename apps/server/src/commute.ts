@@ -1,6 +1,7 @@
 import {transaction} from "./database.js";
+import {streetEntrance} from "./layout-service.js";
 import {areaAt,businessLots,carShop,chunkSize,dealerSites,depth,fishingPier,fishingSites,location,occupiedHomes,parcelLots,seed,streetAddress,streetOffers,width} from "./district-lots.js";
-import {buildingAt,listedToday,residentialFeatures,streetModel} from "./district-lots.js";
+import {buildingAt,businessLand,clinicSites,fuelSites,listedToday,residentialFeatures,shopShape,streetModel} from "./district-lots.js";
 import {accessibleHomes,leaveHome} from "./home-visits.js";
 import {nearbyFrontages} from "./home-snapshot.js";
 import {modelFacade} from "./exterior.js";
@@ -9,6 +10,10 @@ import {deviceProfile} from "./personal-devices.js";
 import {regionalTime} from "./regional-time.js";
 import {restaurantWeather} from "./restaurant-weather.js";
 import {seatingNow} from "./shift-prep.js";
+import {checkedBay,inTravelLane,streetStop,takenBays,TOW_DELAY} from "./street-parking.js";
+import {leaveStreet,streetPlayer} from "./street-presence.js";
+import {energyState,recordMeters} from "./vehicle-energy.js";
+import {condition} from "./vitals.js";
 import {ApiError,type Database} from "./types.js";
 
 type Request=Record<string,unknown>;
@@ -70,22 +75,22 @@ function scenery(db:Database,region:string,center:Position,occupied:Set<number>,
   }
   return chunks;
 }
-function vehicle(db:Database,id:string){
+export function vehicle(db:Database,id:string){
   const car=db.prepare(`SELECT sku,paint_seed,damage FROM personal_vehicles LEFT JOIN vehicle_contracts USING(character_id,sku)
     WHERE character_id=? AND selected=1`).get(id);
   if(car)return {sku:String(car.sku),paintSeed:Number(car.paint_seed),damage:Number(car.damage??0)};
   return {sku:db.prepare("SELECT 1 FROM starting_car_offers WHERE character_id=? AND sku='bike'").get(id)?"bike":"",paintSeed:0,damage:0};
 }
-function parking(db:Database,id:string,sku:string,region:string){
-  const row=db.prepare("SELECT x,z,yaw,garage_id FROM street_parking WHERE character_id=? AND sku=? AND region_id=?").get(id,sku,region);
+function parking(db:Database,id:string,sku:string,region:string,now:number){
+  const row=streetStop(db,id,sku,region,now);
   if(!row)return null;
-  if(row.garage_id){
+  if(row.kind==="garage"){
     // A prior build gave every property a bay. Resolve old parking against
     // the deed so newly uncovered sites collect their vehicle at the curb.
     const site=homeParking(db,id);
-    if(site?.site_id===row.garage_id)return garageSlot(site);
+    if(site?.site_id===row.placeId)return garageSlot(site);
   }
-  return {x:Number(row.x),z:Number(row.z),yaw:Number(row.yaw),kind:row.garage_id?"garage":"street",placeId:row.garage_id??""};
+  return row;
 }
 
 function homeParking(db:Database,id:string){
@@ -99,12 +104,18 @@ function garageSlot(site:Record<string,unknown>){
   return {kind:"garage",placeId:String(site.site_id),x:p.x+(p.x%40===10?5:-5),z:p.z,yaw:p.facing===1?Math.PI:0};
 }
 
-function park(db:Database,id:string,region:string,sku:string,input:Request){
+function park(db:Database,id:string,region:string,sku:string,input:Request,now=Date.now()){
   if(!sku||input.vehicle!==sku)throw new ApiError(409,"Your selected vehicle changed.");
   const {kind}=input;
-  const x=coordinate(input.x,width),z=coordinate(input.z,depth);
-  let yaw=0,garage:string|null=null;
-  if(kind==="garage"){
+  let x=coordinate(input.x,width),z=coordinate(input.z,depth);
+  let yaw=0,garage:string|null=null,lot:string|null=null,bay:number|null=null,towAt:number|null=null;
+  let fallback;
+  if(kind==="lot"){
+    const slot=checkedBay(db,region,id,sku,input);
+    ({x,z,yaw,bay}=slot);
+    if(bay===null)fallback={kind:"street",x,z,yaw,placeId:""};
+    else lot=slot.placeId;
+  }else if(kind==="garage"){
     const home=homeParking(db,id);
     if(!home||home.region_id!==region||home.site_id!==input.placeId)throw new ApiError(403,"Use your own garage.");
     const bay=garageSlot(home);
@@ -120,19 +131,26 @@ function park(db:Database,id:string,region:string,sku:string,input:Request){
       const dx=Math.abs(x-40*Math.round(x/40)),dz=Math.abs(z-40*Math.round(z/40));
       if(Math.min(dx,dz)>4 || Math.max(dx,dz)<6)throw new ApiError(400,"Stop on the street, clear of the crossing.");
       yaw=Math.atan2(Math.sin(input.yaw),Math.cos(input.yaw));
+      if(sku!=="bike"&&inTravelLane({x,z,yaw})){
+        // Retrying a lost response cannot restart the grace period.
+        const prior=db.prepare(`SELECT tow_at FROM street_parking WHERE character_id=? AND sku=? AND region_id=?
+          AND abs(x-?)<.01 AND abs(z-?)<.01`).get(id,sku,region,x,z);
+        towAt=Number(prior?.tow_at??now+TOW_DELAY);
+      }
     }else if(curb(z)&&segment(x))yaw=Math.sin(input.yaw)<0?-Math.PI/2:Math.PI/2;
     else if(curb(x)&&segment(z))yaw=Math.cos(Number(input.yaw))<0?Math.PI:0;
     else throw new ApiError(400,"Park beside the curb, clear of the intersection.");
-  }else throw new ApiError(400,"Choose street or garage parking.");
-  db.prepare(`INSERT INTO street_parking(character_id,sku,region_id,x,z,yaw,garage_id) VALUES(?,?,?,?,?,?,?)
+  }else throw new ApiError(400,"Choose a curb, marked space or garage.");
+  db.prepare(`INSERT INTO street_parking(character_id,sku,region_id,x,z,yaw,garage_id,lot_id,bay,tow_at) VALUES(?,?,?,?,?,?,?,?,?,?)
     ON CONFLICT(character_id,sku) DO UPDATE SET region_id=excluded.region_id,x=excluded.x,z=excluded.z,
-    yaw=excluded.yaw,garage_id=excluded.garage_id`).run(id,sku,region,x,z,yaw,garage);
-  return {ok:true};
+    yaw=excluded.yaw,garage_id=excluded.garage_id,lot_id=excluded.lot_id,bay=excluded.bay,
+    tow_at=excluded.tow_at,towed_at=NULL`).run(id,sku,region,x,z,yaw,garage,lot,bay,towAt);
+  return {ok:true,...(towAt?{towAt,serverTime:now}:{}),...(fallback?{parking:fallback}:{})};
 }
 
 // Called in the damage transaction. Never accept a destination from the
 // driver. A legacy character without a house can collect at Motor Row.
-export function towHome(db:Database,id:string,region:string,sku:string){
+export function towHome(db:Database,id:string,region:string,sku:string,moveDriver=true){
   const home=homeParking(db,id);
   let slot:ReturnType<typeof garageSlot>;
   if(home){
@@ -144,33 +162,45 @@ export function towHome(db:Database,id:string,region:string,sku:string){
     slot={kind:"street",placeId:"",x:shop.x+6,z:shop.z-10+2.8,yaw:-Math.PI/2};
   }
   park(db,id,region,sku,{...slot,vehicle:sku});
-  db.prepare("INSERT OR REPLACE INTO district_returns(character_id,kind,region_id,site_id) VALUES(?,'street',?,?)")
+  if(moveDriver)db.prepare("INSERT OR REPLACE INTO district_returns(character_id,kind,region_id,site_id) VALUES(?,'street',?,?)")
     .run(id,region,slot.placeId);
   return {regionId:region,parking:slot};
 }
 
 export function commute(db:Database,id:string,body:Request,now=Date.now()){
-  if(typeof body.action!=="string"||!["start","frontage","chunks","park","places"].includes(body.action)||typeof body.regionId!=="string")
+  if(typeof body.action!=="string"||!["start","frontage","chunks","park","places","atlas"].includes(body.action)||typeof body.regionId!=="string")
     throw new ApiError(400,"Select a district and travel action.");
   const region=body.regionId;
   return transaction(db,()=>{
     const city=db.prepare("SELECT name,capacity FROM regions WHERE id=?").get(region);
     if(!city)throw new ApiError(404,"Unknown district.");
-    if(db.prepare("SELECT 1 FROM shift_presences WHERE character_id=? AND left_at IS NULL").get(id))
+    if(body.action!=="atlas"&&db.prepare("SELECT 1 FROM shift_presences WHERE character_id=? AND left_at IS NULL").get(id))
       throw new ApiError(409,"Leave the restaurant before heading out.");
-    if(body.action==="park")return park(db,id,region,vehicle(db,id).sku,body);
+    if(body.action==="park"){
+      const {sku}=vehicle(db,id);
+      const result=park(db,id,region,sku,body,now);
+      recordMeters(db,id,sku,body,true);
+      // A disconnect between stepping out and the next walking report
+      // must not restore the previous driver in the middle of the lane.
+      const current=streetPlayer(db,id,now);
+      if(current?.vehicle===sku&&!current.preview)leaveStreet(db,id);
+      db.prepare(`UPDATE district_returns SET vehicle='',x=NULL,z=NULL,yaw=NULL
+        WHERE character_id=? AND region_id=? AND kind='street' AND vehicle=?`).run(id,region,sku);
+      return {...result,energy:energyState(db,id,sku,now)};
+    }
     const [h,m]=regionalTime(region,now).localTime.split(":").map(Number);
     const hour=h!+m!/60,night=hour<6||hour>=18;
     const lots=businessLots(region,Number(city.capacity));
     const dealers=dealerSites(db,region,Number(city.capacity));
     const piers=fishingSites(db,region,Number(city.capacity));
-    const occupied=new Set([...dealers,...piers].flatMap(first=>parcelLots(first,"block")));
+    const services=[...fuelSites(db,region,Number(city.capacity)),...clinicSites(db,region,Number(city.capacity))];
+    const occupied=new Set([...dealers,...piers,...services.map(s=>s.firstLot)].flatMap(first=>parcelLots(first,"block")));
     if(body.action==="chunks"){
       const center={x:streamCoordinate(body.x,width),z:streamCoordinate(body.z,depth)};
       for(const row of db.prepare("SELECT cell FROM district_sites WHERE region_id=?").all(region))
-        occupied.add(lots[Number(row.cell)]!);
+        for(const n of parcelLots(lots[Number(row.cell)]!,"block"))occupied.add(n);
       occupiedHomes(db,region,occupied);
-      const reserved=body.shopHomes===true?new Set([...occupied,...lots]):undefined;
+      const reserved=body.shopHomes===true?new Set([...occupied,...businessLand(lots)]):undefined;
       return {chunks:scenery(db,region,center,occupied,night,now,reserved),frontages:nearbyFrontages(db,region,id,now,center)};
     }
     const canDine=!!db.prepare("SELECT 1 FROM employments WHERE character_id=? AND region_id=? AND status='active'").get(id,region);
@@ -179,7 +209,7 @@ export function commute(db:Database,id:string,body:Request,now=Date.now()){
     const crew=db.prepare(`SELECT m.leader_id,c.home_region_id FROM crew_members m JOIN characters c ON c.id=m.character_id
       WHERE m.character_id=?`).get(id);
     const crewLeader=crew?.home_region_id===region?crew.leader_id:null;
-    const businesses=db.prepare(`SELECT r.id,r.name,r.owner_character_id,r.is_npc,r.concept,d.cell,
+    const businesses=db.prepare(`SELECT r.id,r.name,r.owner_character_id,r.is_npc,r.concept,d.cell,r.build_width,r.build_height,
         s.id AS shift_id,s.state,s.service_mode,s.manual_close,s.door_locked,s.opened_at,s.closes_at,
         s.last_seating_minutes,s.seating_limit,e.role_id,f.design
       FROM district_sites d JOIN restaurants r ON r.id=d.restaurant_id
@@ -187,17 +217,6 @@ export function commute(db:Database,id:string,body:Request,now=Date.now()){
       LEFT JOIN service_shifts s ON s.restaurant_id=r.id AND s.state IN ('open','crew-call','closing')
       LEFT JOIN employments e ON e.restaurant_id=r.id AND e.character_id=? AND e.status='active'
       WHERE d.region_id=? AND r.status='active' ORDER BY d.cell`).all(id,region);
-    const shops=businesses.map(b=>{
-      const lot=lots[Number(b.cell)]!;
-      occupied.add(lot);
-      const p=location(lot),mine=b.owner_character_id===id;
-      const crew=!!crewLeader&&b.owner_character_id===crewLeader&&!mine&&!b.role_id;
-      const serving=b.state==="open"&&b.service_mode==="open"&&!seatingNow(b,now).lastSeatingReached;
-      return {id:String(b.id),kind:"restaurant",name:String(b.name),address:streetAddress(lot),...p,area:areaAt(p.x,p.z),cell:b.cell,
-        style:seed(String(b.concept))%10,stories:1,lit:!!b.shift_id||!!b.is_npc,mine,exterior:b.design?JSON.parse(String(b.design)):{},
-        accessible:mine||crew||!!b.role_id||canDine&&(serving||!!b.is_npc&&!b.shift_id),crew,
-        roleId:b.role_id??"",isNpc:!!b.is_npc,shiftId:b.shift_id??"",serving};
-    });
     const invited=new Map(accessibleHomes(db,id,now).map(v=>[v.ownerId,v.ownerName]));
     const homes=db.prepare(`SELECT s.character_id,s.site_id,s.lot,s.area,s.address,h.listing_id,
       json_remove(f.design,'$.cells','$.objects') AS design,p.shape,
@@ -215,7 +234,31 @@ export function commute(db:Database,id:string,body:Request,now=Date.now()){
           ...location(lot),address:String(row.address??streetAddress(lot)),area:row.area,style:seed(String(row.listing_id))%10,stories:1+Number(row.upper??0),
           lit:night,mine,accessible:mine||!!friend,ownerId:mine||friend?owner:"",exterior:row.design?JSON.parse(String(row.design)):modelFacade(row.listing_id)??{}};
       });
-    const places=[...homes,...shops,...dealers.map(carShop),...piers.map(fishingPier)];
+    const shops=businesses.map(b=>{
+      const lot=lots[Number(b.cell)]!;
+      const shape=shopShape(lot,occupied);
+      for(const n of parcelLots(lot,"block"))occupied.add(n);
+      const p=location(lot),mine=b.owner_character_id===id;
+      const crew=!!crewLeader&&b.owner_character_id===crewLeader&&!mine&&!b.role_id;
+      const serving=b.state==="open"&&b.service_mode==="open"&&!seatingNow(b,now).lastSeatingReached;
+      return {id:String(b.id),kind:"restaurant",name:String(b.name),address:streetAddress(lot),...p,area:areaAt(p.x,p.z),cell:b.cell,
+        shopShape:shape,buildWidth:Number(b.build_width),buildHeight:Number(b.build_height),
+        entrance:streetEntrance(db,String(b.id),Number(b.build_height),Number(b.build_width))??{x:2.5,y:.5,edge:"north"},
+        style:seed(String(b.concept))%10,stories:1,lit:!!b.shift_id||!!b.is_npc,mine,exterior:b.design?JSON.parse(String(b.design)):{},
+        accessible:mine||crew||!!b.role_id||canDine&&(serving||!!b.is_npc&&!b.shift_id),crew,
+        roleId:b.role_id??"",isNpc:!!b.is_npc,shiftId:b.shift_id??"",serving};
+    });
+    // Planning indoors never opens a visit, reserves a bay or enters the street.
+    if(body.action==="atlas"){
+      const places=[...homes.filter(home=>home.accessible),...shops,...dealers.map(carShop),...piers.map(fishingPier),...services]
+        .map(({id,name,address,x,z,kind})=>({id,name,address,x,z,kind}));
+      return {regionId:region,places,width,depth};
+    }
+    const {sku,paintSeed,damage}=vehicle(db,id);
+    const parked=parking(db,id,sku,region,now);
+    const taken=takenBays(db,region,id,sku);
+    const places=[...homes,...shops,...dealers.map(carShop),...piers.map(fishingPier),...services]
+      .map(p=>taken.has(p.id)?{...p,takenBays:taken.get(p.id)}:p);
     // Keys and invitations can change during a drive. A light refresh returns
     // the GPS places alone, without scenery, frontages or leaving a home.
     const chart=treasureMap(db,id,region,now);
@@ -227,8 +270,6 @@ export function commute(db:Database,id:string,body:Request,now=Date.now()){
       const devices=deviceProfile(db,id);
       if(!devices.phone&&!devices.workTablet)throw new ApiError(403,"Use a phone or tablet to set a destination.");
     }
-    const {sku,paintSeed,damage}=vehicle(db,id);
-    const parked=parking(db,id,sku,region);
     const exit=places.find(p=>p.id===body.originId);
     const residence=homes.find(p=>p.mine);
     const previous=body.action==="start"&&body.resume===true&&!target&&!exit&&db.prepare(`
@@ -246,6 +287,7 @@ export function commute(db:Database,id:string,body:Request,now=Date.now()){
         .run(id,region,origin.id);
     }
     return {regionId:region,regionName:city.name,width,depth,hour,weather:restaurantWeather(region,now),vehicle:sku,paintSeed,damage,origin,destination:target??{},
-      parking:parked??{},...(resume?{resume}:{}),...gps,inCrew:!!crew,chunks:scenery(db,region,origin,occupied,night,now),frontages:nearbyFrontages(db,region,id,now,origin)};
+      energy:energyState(db,id,sku,now),vitals:condition(db,"",id,now),
+      parking:parked??{},...(parked&&"towAt" in parked?{serverTime:now}:{}),...(resume?{resume}:{}),...gps,inCrew:!!crew,chunks:scenery(db,region,origin,occupied,night,now),frontages:nearbyFrontages(db,region,id,now,origin)};
   });
 }

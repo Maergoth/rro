@@ -12,10 +12,12 @@ var paint_seed:=0
 var damage:=0
 var plate_id:=""
 var slot:Vector2
+var bay:=-1
 var yaw:=0.
 
 func capture(street,place:Dictionary) -> void:
 	row.clear()
+	bay=-1
 	sku=""
 	paint_seed=0
 	damage=0
@@ -51,9 +53,11 @@ func capture(street,place:Dictionary) -> void:
 			nearby[x]=nearby[x].duplicate()
 			nearby[x].erase("snapshot")
 	for lot in nearby.values():row.append(lot.duplicate(true))
-	if street.car and street.parking.get("kind")=="street":
+	if street.car and street.parking.get("kind")=="lot" and street.parking.placeId==id:
+		bay=int(street.parking.bay)
+	if street.car and (street.parking.get("kind")=="street" or bay>=0):
 		slot=(street.point(street.parking)-center)*side
-		if absf(slot.y)<3.1 and absf(slot.x)<52.:
+		if bay>=0 or absf(slot.y)<3.1 and absf(slot.x)<52.:
 			sku=street.vehicle_sku
 			if street.exterior_model:
 				paint_seed=int(street.exterior_model.get_meta("paint_seed",0))
@@ -65,7 +69,9 @@ func mount(scene,host,width:float,depth:float) -> void:
 	# Property lots have different dimensions from their district shells.
 	# Align the road centreline and preserve the side, heading and offset.
 	var midpoint:=Vector3(width*.5,-.04,depth+6.1)
-	if sku and host.supply_index.has(sku):
+	# The compact fallback only draws the facing street. A vehicle in
+	# the rear lot belongs to the full street and must not appear twice.
+	if bay<0 and sku and host.supply_index.has(sku):
 		var car:Node3D=host.mounted_art(scene,sku,midpoint+Vector3(slot.x,0.,slot.y),false,paint_seed)
 		preload("res://scripts/vehicle_art.gd").damage(car,damage)
 		preload("res://scripts/vehicle_art.gd").identify(car,plate_id)

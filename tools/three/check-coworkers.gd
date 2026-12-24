@@ -63,6 +63,18 @@ func run() -> void:
 		if slot.id==data.runner:slot.npc.erase("tray")
 	room.update_snapshot(data.active)
 	assert(not runner.has("serving") and not is_instance_valid(tray))
+	var person:Dictionary=data.active.dutySlots.filter(func(s):return s.id==data.runner)[0].npc
+	person.merge({"activityId":"staff.break","tableObjectId":null,"rarity":"epic","symbol":"sun","bonusActive":true},true)
+	room.update_snapshot(data.active)
+	assert("Sun +" in runner.tag.text and "On break" in runner.tag.text)
+	assert(runner.intent=="phone" and runner.tag.modulate.is_equal_approx(room.coworkers.BADGES.epic))
+	for i in 18:room._process(.1)
+	assert(runner.phone.visible)
+	person.erase("symbol")
+	person.merge({"rarity":"legendary","activityId":null},true)
+	room.update_snapshot(data.active)
+	assert("Legendary" in runner.tag.text and "On break" not in runner.tag.text)
+	assert(not runner.phone.visible)
 	for slot in data.active.dutySlots:
 		if slot.id==data.runner:slot.staffing="player"
 	room.update_snapshot(data.active)

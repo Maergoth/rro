@@ -27,6 +27,10 @@ function forget(index:Directory,r:Ride){
 function expired(r:Ride,now:number){
   return now-r.driver.last>=timeout||now-r.passenger.last>=timeout;
 }
+export function inSharedRide(db:Database,id:string,now:number){
+  const ride=directories.get(db)?.byCharacter.get(id);
+  return !!ride&&!ride.ended&&!expired(ride,now);
+}
 export function withdrawRide(db:Database,id:string) {
   const index=directories.get(db);
   const ride=index?.byCharacter.get(id);
@@ -60,6 +64,7 @@ function pose(value:unknown,now:number){
   // Cars can use either lane of the perimeter roads.
   const yaw=coordinate("yaw",-10000,10000);
   return {x:coordinate("x",-4,width+4),z:coordinate("z",-4,depth+4),yaw:Math.atan2(Math.sin(yaw),Math.cos(yaw)),
+    ...(data.energyPercent===undefined?{}:{energyPercent:coordinate("energyPercent",0,100)}),
     speed:coordinate("speed",-100,200),steer:coordinate("steer",-1,1),locked:data.locked===true,at:now};
 }
 const ranges=new Map(Object.entries({radio:11,cue:18000000,fan:3,heat:4,glass0:2,glass1:2,door0:1,door1:1,lights:2,volume:10}));

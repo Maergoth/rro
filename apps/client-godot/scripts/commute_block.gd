@@ -8,6 +8,10 @@ const Facade=preload("res://scripts/home_facade.gd")
 const Architecture=preload("res://scripts/district_architecture.gd")
 const Lot=preload("res://scripts/dealer_lot.gd")
 const Waterfront=preload("res://scripts/waterfront_art.gd")
+const Parking=preload("res://scripts/public_parking.gd")
+const Relay=preload("res://scripts/relay_station.gd")
+const Clinic=preload("res://scripts/clinic.gd")
+var station
 var dealer_lot:Lot
 const PAINT=["ad5c49","e7a158","809eb4","d6af89","f4d4a1","b56c50","d5a585","968a8e","ccc4a1","94aa9e"]
 const SIGN=["134e52","ab3b3a","224b63","825047","346759","953f36","315371","743e57","4d503f","1c5369"]
@@ -20,6 +24,8 @@ var solids:Array[Rect2]=[]
 var seats:Array[Vector3]=[] # x, z and outward direction on the x axis
 var house_doors:Dictionary={}
 var properties:Dictionary={}
+const Shop=preload("res://scripts/restaurant_front.gd")
+var shops:Dictionary={}
 
 func reveal(id:String,live:bool,indoors:=false) -> void:
 	var art:=properties.get(id) as Node3D
@@ -60,8 +66,13 @@ func build(origin:Vector2,places:Array,surface:ShaderMaterial,district:String,in
 	_rng.seed=hash([origin,district])
 	var pier:=-1
 	for place in places:
+		if place.kind in ["fuel","clinic"]:
+			facade(place,district)
+			_bake(self)
+			return
 		if place.kind=="fishing":
 			pier=int(place.pier)
+			Parking.build(self,place)
 			break
 		if place.kind=="dealer":
 			_paint=surface.duplicate() as ShaderMaterial
@@ -103,6 +114,8 @@ func build(origin:Vector2,places:Array,surface:ShaderMaterial,district:String,in
 			if place.has("snapshot") or not inside_id or place.get("id","")!=inside_id:facade(place,district)
 			if inside_id and place.get("id","")==inside_id:reveal(inside_id,true,true)
 			occupied[Vector2(place.x,place.z)]=true
+			if place.kind=="restaurant":
+				for cell in Parking.lots(place):occupied[cell]=true
 			if place.has("parcelShape"):extra_grounds(place,occupied)
 		for x in [10.,30.]:
 			for z in [10.,30.]:
@@ -126,6 +139,7 @@ func build(origin:Vector2,places:Array,surface:ShaderMaterial,district:String,in
 			if places.any(func(lot):return lot.kind=="home" and (lot.x-p.x)*side>0. and (lot.z-p.y)*offset>0.):continue
 			var x:=p.x+side*14.93
 			var y:float=p.y+offset
+			if places.any(func(lot):return lot.kind=="restaurant" and not Parking.nearby(lot,Vector2(x,y)).is_empty()):continue
 			var k:float=_rng.randf_range(.85,1.17)
 			_box(x,.051,y,1.02,.11,1.49,INK)
 			_box(x,.113,y,.94,.025,1.39,"6e8e55")
@@ -181,7 +195,7 @@ func open_space(origin:Vector2,region:String,zone:String,pier:=-1) -> void:
 		if pier>=0:Waterfront.build(self,origin,pier)
 		for side in [-1.,1.]:
 			for end in [-1.,1.]:
-				if pier==0 and side<0. and end<0.:continue
+				if pier>=0 and side>0. or pier==0 and side<0. and end<0.:continue
 				var tree:=p+Vector2(side*11.5,end*8.)
 				Grove.tree(self,tree.x,tree.y,1.16,region)
 				solids.append(Rect2(tree-Vector2(.21,.21),Vector2(.42,.42)))
@@ -354,12 +368,24 @@ func green_space(center:Vector2,region:String) -> void:
 # Keep the street address at the doorway. A parcel is wider towards
 # the middle of the block, leaving the cross street and sidewalk clear.
 func facade(place:Dictionary,region:String) -> void:
+	if place.kind in ["fuel","clinic"]:
+		station=Relay.new() if place.kind=="fuel" else Clinic.new()
+		add_child(station)
+		station.build(self,place)
+		return
+	if place.kind in ["restaurant","fishing"]:Parking.build(self,place)
 	if place.kind=="fishing":
 		# The restaurant across the street builds only the facing row.
 		open_space(Vector2(place.x-10.,place.z-10.),region,"W",int(place.pier))
 		return
 	if place.kind=="dealer":
 		Lot.frontage(self,place.x,place.z-3.03,place.get("branchName","Motor Row"))
+		return
+	if place.kind=="restaurant" and place.get("buildWidth",0)>0 and place.get("buildHeight",0)>0:
+		var shop:=Shop.new()
+		add_child(shop)
+		shop.build_shop(self,place)
+		shops[place.id]=shop
 		return
 	if place.has("snapshot") or place.get("exterior",{}):
 		custom_property(place)
@@ -467,6 +493,8 @@ func facade(place:Dictionary,region:String) -> void:
 		_box(x-.96,1.99,front+side*.14,.25,.39,.24,LIGHT)
 
 static func door_offset(place:Dictionary) -> float:
+	if place.get("kind")=="restaurant" and place.get("buildWidth",0)>0 and place.get("buildHeight",0)>0:
+		return Shop.plan(place).door.x-place.x
 	if place.has("snapshot") or place.has("residential"):return Facade.entry_offset(place)
 	var inward:=1. if fposmod(place.x,40.)<20. else -1.
 	if not place.get("exterior",{}):return 0.

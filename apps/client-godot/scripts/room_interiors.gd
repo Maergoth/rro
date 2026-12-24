@@ -190,6 +190,17 @@ func _ceiling(view,layout:Dictionary,shades:Array[Vector3]) -> void:
 			if section.is_empty() or section=="outdoor":continue
 			if section in ["dining","bar"] and shades.any(func(s:Vector3):return Vector2(s.x,s.z).distance_squared_to(Vector2(x,z)*.5)<3.24):continue
 			_panel(Vector3(x*.5,h-.05,z*.5))
+	# Narrow kitchens may fall between every column on the ceiling grid.
+	# Add a panel only where the nearest kitchen light would miss a worktop.
+	var covered:={}
+	for p in diffusers+strips:
+		if in_kitchen(p):_cover_prep(covered,p)
+	for tile:Vector2i in spaces:
+		if spaces[tile]!="kitchen" or covered.has(tile) or cooler.has_point(tile):continue
+		var mid:=Vector3(clampf(tile.x*.5+.25,.48,width-.48),h-.05,tile.y*.5+.25)
+		if not in_kitchen(mid):continue
+		_panel(mid)
+		_cover_prep(covered,mid)
 	_mesh(high,"CofferedCeiling")
 	# Preserve batching, with at most one extra draw for the kitchen circuit.
 	var groups:={}
@@ -203,6 +214,12 @@ func _ceiling(view,layout:Dictionary,shades:Array[Vector3]) -> void:
 			for side in [-1.,1.]:_box(p+Vector3(0,.018,.062*side),Vector3(.786,.021,.101),"fffaf0")
 		_bulb(_mesh(high,key,Vector3.ZERO,0.,true),groups[key][0])
 	diffusers.append_array(strips)
+
+func _cover_prep(covered:Dictionary,at:Vector3) -> void:
+	var point:=Vector2(at.x,at.z)*2.-Vector2.ONE*.5
+	for x in range(floori(point.x)-5,ceili(point.x)+6):
+		for y in range(floori(point.y)-5,ceili(point.y)+6):
+			if point.distance_squared_to(Vector2(x,y))<=25.:covered[Vector2i(x,y)]=true
 
 func _setting(p:Vector3,side:float,small:bool) -> void:
 	# Use the outside edge opposite the guest's glass. The cleared centre
@@ -399,6 +416,35 @@ func service_terminal(parent:Node3D,point:Vector3,yaw:float,alternate:=false) ->
 	return kiosk
 
 var dimmer:Node3D
+var kit:Node3D
+
+func _medical_kit(mount) -> void:
+	kit=null
+	if not mount:return
+	var normal:=Vector3(mount.dx,0,mount.dy)
+	var pole:=normal.is_zero_approx()
+	if pole:normal=Vector3.BACK
+	var point:=Vector3(mount.x*.5,1.60,mount.y*.5)+normal*.09
+	if not meshes.has("FirstAid"):
+		_start()
+		_box(Vector3.ZERO,Vector3(.402,.302,.101),INK)
+		_box(Vector3(0,0,.032),Vector3(.394,.294,.058),PORCELAIN)
+		_box(Vector3(0,0,.062),Vector3(.368,.272,.014),ENAMEL)
+		_box(Vector3(0,.028,.072),Vector3(.144,.046,.008),"dbffed")
+		_box(Vector3(0,.028,.072),Vector3(.046,.144,.008),"dbffed")
+		for side in [-1.,1.]:
+			_box(Vector3(.122*side,.153,.024),Vector3(.048,.014,.072),STEEL)
+			_box(Vector3(.122*side,-.144,.064),Vector3(.044,.036,.021),GOLD)
+			_box(Vector3(.122*side,-.142,.077),Vector3(.022,.008,.006),INK)
+			_box(Vector3(-.196,.09*side,.012),Vector3(.024,.047,.036),STEEL)
+	kit=_mesh(high,"FirstAid",point,atan2(normal.x,normal.z))
+	_letter(kit,Vector3(0,-.09,.073),"FIRST AID",.032)
+	if pole:
+		if not meshes.has("KitStand"):
+			_start()
+			_box(Vector3(0,-.80,-.075),Vector3(.052,1.58,.05),STEEL)
+			_box(Vector3(0,-1.58,-.075),Vector3(.33,.04,.27),ENAMEL)
+		_mesh(kit,"KitStand",Vector3.ZERO)
 
 func _light_switch(wall:Dictionary) -> void:
 	dimmer=null
@@ -757,13 +803,14 @@ func build(view,layout:Dictionary) -> void:
 			lights.append(view.placed[obj.id].position)
 			continue
 		var data:Dictionary=view.library.index[view.placed[obj.id].get_meta("model_key")]
-		if data.max[2]<1.2:continue
+		if data.max[2]<1.2 and obj.id!=view.ice_machine.object_id:continue
 		var span:=Vector2i(obj.get("width",data.footprint[0]),obj.get("height",data.footprint[1]))
 		if int(obj.rotation)%180:span=Vector2i(span.y,span.x)
 		for z in span.y:
 			for x in span.x:blocked[Vector2i(obj.x+x,obj.y+z)]=true
 	_walls(layout,cells,blocked)
 	_light_switch(layout.get("lightSwitch",{}))
+	_medical_kit(layout.get("firstAid",layout.get("lightSwitch")))
 	for obj in layout.objects:
 		var model:=view.placed.get(obj.id) as Node3D
 		if not model:continue

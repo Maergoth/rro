@@ -8,6 +8,16 @@ const PANEL:=Vector2(1320,772)
 var stage:=SubViewport.new()
 var raised_at:=0
 var last_size:Vector2
+signal rotated
+static var prefer_wide:=false
+var wide:=false
+var casing:Node3D
+var glass:MeshInstance3D
+var content_root:Control
+var twisting:=false
+var turn_start:Vector2
+var roll:=0.
+var turning:Tween
 
 func present(content:Control,appearance:Dictionary,model_id:="slate") -> void:
 	mouse_filter=MOUSE_FILTER_IGNORE
@@ -17,6 +27,7 @@ func present(content:Control,appearance:Dictionary,model_id:="slate") -> void:
 	dimensions=pixels*float(Devices.STYLES[model].height)/pixels.y
 	_mount_surface()
 	surface.add_child(content)
+	content_root=content
 	content.size=pixels
 	stage.own_world_3d=true
 	stage.transparent_bg=true
@@ -35,15 +46,77 @@ func present(content:Control,appearance:Dictionary,model_id:="slate") -> void:
 	stage.add_child(camera)
 	binding=Node3D.new()
 	camera.add_child(binding)
+	casing=Node3D.new()
+	binding.add_child(casing)
 	_housing()
 	var outfit:=Looks.account(appearance)
 	_grip(Color(Looks.SKIN[outfit.tone]),Color(outfit.primary))
+	# Rotate the existing housing and hand as one. The display and its
+	# raycast plane always share the new aspect, including during a turn.
+	for child in binding.get_children():
+		if child!=casing:child.reparent(casing,false)
 	_screen()
+	glass=binding.get_child(-1)
+	set_wide(prefer_wide,false)
 	lift=0.
 	raised_at=Time.get_ticks_msec()
 	visibility_changed.connect(_sync_visibility)
 	_sync_visibility()
 	_frame()
+
+func set_wide(value:bool,animate:=true) -> void:
+	if is_instance_valid(turning):turning.kill()
+	if animate and value!=wide:roll+=-PI*.5 if value else PI*.5
+	wide=value
+	if animate:prefer_wide=wide
+	casing.rotation.z=0. if wide else -PI*.5
+	pixels=PANEL if wide else Vector2(PANEL.y,PANEL.x)
+	dimensions=pixels*(float(Devices.STYLES[model].height)/PANEL.y)
+	glass.mesh.size=dimensions
+	surface.size=Vector2i(pixels)*2
+	surface.size_2d_override=Vector2i(pixels)
+	content_root.size=pixels
+	if animate:
+		rotated.emit()
+		finish_turn()
+	refresh()
+
+func grip_rect() -> Rect2:
+	return Rect2(pixels.x-122.,pixels.y-72.,112.,70.)
+
+func finish_turn() -> void:
+	if is_instance_valid(turning):turning.kill()
+	turning=create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	turning.tween_method(_turn,roll,0.,.25)
+
+func _turn(angle:float) -> void:
+	roll=angle
+	refresh()
+
+func device_input(event:InputEventMouse) -> bool:
+	# Use screen deltas while dragging. The moving phone would otherwise
+	# move its own hit-test coordinates underneath a stationary pointer.
+	if twisting:
+		var delta:=event.position-turn_start
+		var travel:float=(delta.x-delta.y if wide else delta.y-delta.x)/maxf(1.,size.y*.24)
+		if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT and not event.pressed:
+			twisting=false
+			if delta.length()<7. or absf(travel)>.35 or delta.length()>size.y*.13:set_wide(not wide)
+			else:finish_turn()
+		elif event is InputEventMouseMotion:
+			_turn((-1. if wide else 1.)*minf(.98,maxf(absf(travel),delta.length()/maxf(1.,size.y*.30)))*PI*.5)
+		return true
+	if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT and event.pressed and held==0 and grip_rect().has_point(_hit(event.position)):
+		if is_instance_valid(turning):turning.kill()
+		twisting=true
+		turn_start=event.position
+		return true
+	return super.device_input(event)
+
+func _notification(what:int) -> void:
+	if what==NOTIFICATION_APPLICATION_FOCUS_OUT and twisting:
+		twisting=false
+		finish_turn()
 
 func _housing() -> void:
 	var props:=Props.new()
@@ -70,7 +143,12 @@ func _housing() -> void:
 	for i in 2:
 		props._part("box",Vector3(-.044+i*.013,y+rim,-.004),Vector3(.0055,.0008,.001),style.trim)
 	props._part("box",Vector3(.038,y+rim,-.004),Vector3(.008,.0008,.001),style.trim)
-	if model=="ridge":
+	if model=="basic":
+		for side in [-1.,1.]:
+			for step in 6:
+				props._part("box",Vector3((step-2.5)*.011,side*(y+.006),-.0005),Vector3(.006,.005,.001),"424438")
+		props._part("box",Vector3(x+.006,-.013,0),Vector3(.004,.025,.001),"b68232")
+	elif model=="ridge":
 		for sx in [-1.,1.]:
 			for sy in [-1.,1.]:
 				var guard:=Vector3(sx*(x+.002),sy*(y+.002),0)
@@ -98,7 +176,8 @@ func _frame() -> void:
 	if lift==risen and redraw_frames==0:return
 	lift=risen
 	var slope:=tan(deg_to_rad(camera.fov)*.5)
-	var distance:=maxf(dimensions.y/.80,dimensions.x*size.y/size.x/.83)*.5/slope
-	binding.rotation=Vector3(lerpf(-.42,-.038,lift),.028,-.012)
+	var frame:=Vector2(absf(cos(roll)),absf(sin(roll)))
+	var distance:=maxf(dimensions.dot(Vector2(frame.y,frame.x))/.82,dimensions.dot(frame)*size.y/size.x/.85)*.5/slope
+	binding.rotation=Vector3(lerpf(-.42,-.038,lift),.028,roll-.012)
 	binding.position=Vector3(.003,-.17*(1.-lift),-distance)
 	stage.render_target_update_mode=SubViewport.UPDATE_ONCE

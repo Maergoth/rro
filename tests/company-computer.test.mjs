@@ -8,15 +8,18 @@ import {markWorkPoints} from "../dist/server/floor-work.js";
 import {createHttpServer} from "../dist/server/http-server.js";
 import {LiveService} from "../dist/server/live-service.js";
 import {getLayout} from "../dist/server/layout-service.js";
+import {loadEmployeeRoster} from "../dist/server/employee-roster.js";
+import {setNpcStaff} from "../dist/server/npc-staff.js";
 
 const reg=loadContent();
 const password="Doors!123";
-async function setup(t){
+async function setup(t,venue=null){
   t.mock.timers.enable({apis:["Date"],now:Date.UTC(2027,2,3,18)});
   const db=createDatabase(":memory:",reg),live=new LiveService(db,reg,1,1);
   const [owner,worker]=["owner","employee"].map(name=>signup(db,reg,{
     username:name,displayName:name,email:name+"@example.invalid",password:"Supply!1234"}));
-  const {id,region_id}=db.prepare("SELECT id,region_id FROM restaurants WHERE is_npc=1 AND build_width=40 LIMIT 1").get();
+  const {id,region_id}=venue?db.prepare("SELECT id,region_id FROM restaurants WHERE id=?").get(venue):
+    db.prepare("SELECT id,region_id FROM restaurants WHERE is_npc=1 AND build_width=40 LIMIT 1").get();
   getLayout(db,reg,id,false);
   db.prepare("UPDATE restaurants SET is_npc=0,owner_character_id=?,treasury_cents=5000000 WHERE id=?").run(owner.account.characterId,id);
   db.prepare("INSERT INTO employments (id,character_id,restaurant_id,region_id,role_id,hired_at) VALUES ('hire',?,?,?,'server',?)")
@@ -49,6 +52,52 @@ async function setup(t){
   };
   return {db,live,id,owner,worker,request,computer,clockIn,move};
 }
+
+test("Food favorites follow the restaurant's current owner-designed logo and never a replacement tenant",async t=>{
+  const {db,owner,worker,request,computer,clockIn,id}=await setup(t);
+  const regionId=db.prepare("SELECT region_id FROM restaurants WHERE id=?").get(id).region_id;
+  const food=(user,fields={},status=200)=>request(user,"character/phone",
+    {action:"food",character:user.account.characterId,regionId,...fields},status);
+  const find=async user=>(await food(user)).restaurants.find(r=>r.id===id);
+  const favorite=(value,status=200)=>food(worker,{action:"food-favorite",restaurantId:id,favorite:value},status);
+  await food(worker,{},403);
+  for(const user of [owner,worker])db.prepare("INSERT INTO households(character_id,phone,provisions) VALUES(?,3,'{}')").run(user.account.characterId);
+  await food(worker,{character:owner.account.characterId},409);
+  await food(worker,{regionId:"nowhere"},400);
+  await favorite("true",400);
+  await food(worker,{action:"food-favorite",restaurantId:"missing",favorite:true},409);
+  const first=await find(worker);
+  assert.ok(first.address && first.name && first.regionId===regionId && !first.favorite);
+  assert.deepEqual(first.logo,[]);
+  for(let i=0;i<2;i++)assert.deepEqual(await favorite(true),{id,favorite:true});
+  assert.equal((await find(worker)).favorite,true);
+  assert.equal((await find(owner)).favorite,false);
+  assert.deepEqual((await computer(owner)).logo,{layers:[],revision:0});
+  const disk={shape:"circle",x:50,y:50,width:92,height:92,angle:0,color:"de5c42"};
+  const star={...disk,shape:"star",angle:359,width:65,height:60,color:"ffe1bb"};
+  const layers=[disk,star],save=(fields,status)=>computer(owner,"setLogo",{revision:0,layers,...fields},status);
+  for(const invalid of [[],null,[null],Array(13).fill(disk),...[
+    {shape:"image"},{x:"50"},{y:101},{x:0.8},{width:0},{height:-1},{color:"#000"},{color:"FFFFFF00"},{angle:360},{payload:"svg"}
+  ].map(fields=>[{...disk,...fields}])])await save({layers:invalid},400);
+  for(let i=0;i<2;i++)assert.deepEqual((await save({})).logo,{revision:1,layers});
+  await save({layers:[star]},409);
+  assert.deepEqual((await find(worker)).logo,layers);
+  await save({revision:1,layers:[star,disk]});
+  assert.deepEqual((await find(worker)).logo,[star,disk]);
+  for(let i=0;i<2;i++)await favorite(false);
+  assert.equal((await find(worker)).favorite,false);
+  await favorite(true);
+  await computer(owner,"setPassword",{password,grants:["purchasing"]});
+  clockIn();
+  await computer(worker,"unlock",{password});
+  await computer(worker,"setLogo",{layers,revision:2,owner:true},403);
+  assert.deepEqual((await computer(owner)).logo,{layers:[star,disk],revision:2});
+  db.prepare("UPDATE restaurants SET status='failed' WHERE id=?").run(id);
+  assert.equal(await find(worker),undefined);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM favorite_restaurants WHERE restaurant_id=?").get(id).n,0);
+  await favorite(true,409);
+  await save({revision:2},403);
+});
 
 test("restaurant playlists persist and reach every floor view with no per-track updates",async t=>{
   const {db,live,owner,worker,computer,clockIn}=await setup(t);
@@ -263,4 +312,137 @@ test("a POS cannot replace a missing office, even for a logged-in employee",asyn
   assert.ok((await computer(owner)).owner,"owner retains access through the studio");
   db.prepare("UPDATE restaurants SET is_npc=1,owner_character_id=NULL WHERE id=?").run(id);
   await computer(worker,"view",{},403);
+});
+
+function employeeOffer(board,roleId,slotIndex,rarity){
+  const position=board.slots.find(row=>row.roleId===roleId && row.slotIndex===slotIndex);
+  const person=board.candidates.find(row=>row.rarity===rarity);
+  return {roleId,slotIndex,revision:position.revision,candidateId:person.id,feeCents:person.feeCents};
+}
+
+test("the office hires a named NPC for a specific job, debits the treasury once and keeps relief policy independent",async t=>{
+  const {db,id,owner,worker,computer}=await setup(t);
+  setNpcStaff(db,id,owner.account.characterId,{enabled:false});
+  const original=await computer(owner),board=original.hiring;
+  assert.ok(board.canEdit && !board.inShift && !original.npcStaff.enabled);
+  assert.deepEqual((await computer(owner)).hiring,board);
+  assert.equal(board.slots.filter(p=>p.roleId==="server").length,2);
+  assert.equal(board.slots.filter(p=>p.roleId==="manager").length,0);
+  assert.equal(board.slots.filter(p=>p.roleId==="bartender").length,original.wages.barWells);
+  assert.equal(new Set(board.candidates.map(p=>p.name)).size,board.candidates.length);
+  const fees=new Map();
+  for(const p of board.candidates){
+    fees.set(p.rarity,p.feeCents);
+    for(const key of ["stamina","dexterity","charisma","intelligence"])
+      assert.ok(Number.isInteger(p[key]) && p[key]>=1 && p[key]<=10);
+    assert.equal(p.rarity==="epic",["sun","wave","star"].includes(p.symbol));
+    assert.equal(p.rarity==="legendary",["marathon","quick","grace","adapt"].includes(p.legend));
+  }
+  assert.deepEqual([...fees.keys()],["common","uncommon","rare","epic","legendary"]);
+  assert.ok([...fees.values()].every((fee,i,a)=>fee>(a[i-1]??0)));
+  const epic=board.candidates.filter(c=>c.rarity==="epic");
+  assert.equal(epic.length,2);
+  assert.equal(epic[0].symbol,epic[1].symbol);
+  const offer=employeeOffer(board,"server",1,"epic");
+  const hire=(edits,status=409)=>computer(owner,"hireEmployee",{...offer,...edits},status);
+  await computer(worker,"hireEmployee",offer,403);
+  await hire({roleId:"__proto__"},400);
+  await hire({slotIndex:"0"},400);
+  await hire({roleId:"manager"},400);
+  await hire({slotIndex:2});
+  await hire({roleId:"bartender",slotIndex:original.wages.barWells});
+  await hire({candidateId:"forged"});
+  await hire({feeCents:1});
+  assert.equal((await computer(owner)).summary.treasuryCents,original.summary.treasuryCents);
+  const result=await hire({dexterity:999,legend:"grace",symbol:"cheat",name:"forged"},200);
+  assert.equal(result.npcStaff.enabled,false);
+  assert.equal(result.summary.treasuryCents,original.summary.treasuryCents-offer.feeCents);
+  assert.equal(result.hiring.candidates.length,board.candidates.length-1);
+  assert.equal(result.hiring.candidates.some(c=>c.id===offer.candidateId),false);
+  const roster=loadEmployeeRoster(db,id),{feeCents,...signed}=epic[0];
+  assert.equal(roster.size,1);
+  assert.deepEqual(roster.get("server/1"),signed);
+  await hire({});
+  await hire({slotIndex:0});
+  assert.equal(db.prepare("SELECT SUM(amount_cents) amt FROM ledger_entries WHERE restaurant_id=? AND category='npc-hiring'").get(id).amt,-feeCents);
+  db.prepare("UPDATE restaurants SET treasury_cents=1 WHERE id=?").run(id);
+  const replacement=employeeOffer(result.hiring,"server",1,"legendary");
+  await computer(owner,"hireEmployee",replacement,409);
+  assert.deepEqual(loadEmployeeRoster(db,id),roster);
+  db.prepare("UPDATE restaurants SET treasury_cents=2000000 WHERE id=?").run(id);
+  t.mock.timers.tick(24*3600000);
+  await computer(owner,"hireEmployee",replacement,409);
+  const tomorrow=await computer(owner);
+  assert.notEqual(tomorrow.hiring.candidates[0].id,board.candidates[0].id);
+  assert.deepEqual(loadEmployeeRoster(db,id),roster);
+  db.prepare("UPDATE restaurants SET is_npc=1,owner_character_id=NULL WHERE id=?").run(id);
+  assert.equal(loadEmployeeRoster(db,id).size,0);
+  await computer(owner,"dismissEmployee",replacement,403);
+});
+
+test("only authorized managers at the workstation can replace or dismiss and current shifts keep their original contracts",async t=>{
+  const {db,id,owner,worker,computer,clockIn,move}=await setup(t);
+  const first=employeeOffer((await computer(owner)).hiring,"cook",0,"rare");
+  const signed=await computer(owner,"hireEmployee",first);
+  const initial=loadEmployeeRoster(db,id);
+  const offer=employeeOffer(signed.hiring,"cook",0,"legendary");
+  await computer(owner,"setPassword",{password,grants:[]});
+  const shift=clockIn();
+  assert.equal((await computer(worker,"unlock",{password})).hiring,undefined);
+  await computer(worker,"hireEmployee",offer,403);
+  db.prepare("UPDATE shift_presences SET role_id='manager' WHERE character_id=?").run(worker.account.characterId);
+  assert.equal((await computer(worker)).hiring.canEdit,false);
+  await computer(worker,"hireEmployee",offer,403);
+  await computer(owner,"setGrants",{grants:["purchasing"]});
+  await computer(worker,"hireEmployee",offer,403);
+  assert.equal((await computer(worker,"unlock",{password})).hiring.canEdit,true);
+  move(["pos-terminal"]);
+  await computer(worker,"hireEmployee",offer,403);
+  move(["manager-console"]);
+  const result=await computer(worker,"hireEmployee",offer);
+  assert.ok(result.hiring.inShift);
+  assert.equal(result.summary.treasuryCents,signed.summary.treasuryCents-offer.feeCents);
+  assert.deepEqual(loadEmployeeRoster(db,id,shift),initial);
+  assert.equal(loadEmployeeRoster(db,id,"future").get("cook/0").id,offer.candidateId);
+  await computer(owner,"dismissEmployee",offer,409);
+  const changed=result.hiring.slots.find(s=>s.roleId==="cook" && s.slotIndex===0);
+  assert.equal(changed.thisShift,initial.get("cook/0").name);
+  const cancel={roleId:"cook",slotIndex:0,revision:changed.revision};
+  const dismissed=await computer(worker,"dismissEmployee",cancel);
+  assert.equal(dismissed.summary.treasuryCents,result.summary.treasuryCents);
+  assert.deepEqual(loadEmployeeRoster(db,id,shift),initial);
+  assert.equal(loadEmployeeRoster(db,id,"future").size,0);
+  await computer(worker,"dismissEmployee",cancel,409);
+  const newlyHired=employeeOffer(dismissed.hiring,"chef",0,"epic");
+  await computer(worker,"hireEmployee",newlyHired);
+  assert.deepEqual(loadEmployeeRoster(db,id,shift),initial);
+  assert.equal(loadEmployeeRoster(db,id,"future").get("chef/0").id,newlyHired.candidateId);
+  const logins=await computer(worker,"lock");
+  assert.equal(logins.hiring,undefined);
+  await computer(worker,"dismissEmployee",cancel,403);
+});
+
+test("a closed well keeps the bartender contract visible and dismissible without selling another inactive position",async t=>{
+  const {db,id,owner,computer}=await setup(t,"rr-harbor-light");
+  const board=(await computer(owner)).hiring;
+  const offer=employeeOffer(board,"bartender",0,"uncommon");
+  const signed=await computer(owner,"hireEmployee",offer);
+  const employee=loadEmployeeRoster(db,id).get("bartender/0");
+  assert.equal(employee.id,offer.candidateId);
+  const wear=db.prepare("UPDATE object_instances SET wear=? WHERE restaurant_id=? AND definition_id='bar-well'");
+  wear.run(100,id);
+  const closed=await computer(owner);
+  assert.equal(closed.wages.barWells,0);
+  const role=closed.hiring.slots.find(s=>s.roleId==="bartender");
+  assert.ok(!role.available && role.employee.id===employee.id);
+  const replacement=employeeOffer(closed.hiring,"bartender",0,"legendary");
+  await computer(owner,"hireEmployee",replacement,409);
+  wear.run(0,id);
+  const ready=(await computer(owner)).hiring.slots.find(s=>s.roleId==="bartender");
+  assert.ok(ready.available && ready.employee.id===employee.id);
+  wear.run(100,id);
+  const ended=await computer(owner,"dismissEmployee",replacement);
+  assert.equal(ended.hiring.slots.some(s=>s.roleId==="bartender"),false);
+  assert.equal(ended.summary.treasuryCents,signed.summary.treasuryCents);
+  assert.equal(loadEmployeeRoster(db,id).size,0);
 });

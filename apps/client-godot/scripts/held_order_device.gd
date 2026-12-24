@@ -177,6 +177,7 @@ func _sync_visibility() -> void:
 		else:refresh()
 	else:
 		surface.render_target_update_mode=SubViewport.UPDATE_DISABLED
+		if hovering:surface.notify_mouse_exited()
 		hovering=false
 		held=0
 	set_process(active)
@@ -222,6 +223,10 @@ func device_input(event:InputEventMouse) -> bool:
 	var point:=_hit(event.position)
 	var inside:=Rect2(Vector2.ZERO,pixels).has_point(point)
 	var leaving:=hovering and not inside
+	# Manually projected SubViewports receive clicks without this, but
+	# mouse-motion events and tooltips require an explicit pointer boundary.
+	if not hovering and inside:surface.notify_mouse_entered()
+	if leaving:surface.notify_mouse_exited()
 	hovering=inside
 	# Capture drags that started on the device until their matching release,
 	# even if the mouse leaves the paper midway through a handwritten line.

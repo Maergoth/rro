@@ -6,6 +6,7 @@ const UI=preload("res://scripts/atlas_ui.gd")
 const Rules=preload("res://scripts/phone_run.gd")
 const Art=preload("res://scripts/phone_arcade_art.gd")
 const Classics=preload("res://scripts/phone_classics.gd")
+const CryptUI=preload("res://scripts/salt_crypt_ui.gd")
 const INK:=Color("112f3a")
 const SEA:=Color("006657")
 const GOLD:=Color("ffd589")
@@ -13,15 +14,14 @@ const MINT:=Color("c3efde")
 const TAN:=Color("eee6d1")
 const TAGS:=["Fly the skyline","Chain falling glass","Aim and ricochet","Raid the vault"]
 const GUIDES:=[
-	"Tap to climb.\nThread the gates.\nGold adds 50.\n\n4 gates per level",
-	"Link 4 of a color\nacross or down.\nChains multiply.\n\n6 drops per level",
-	"Aim and tap.\nCatch a pearl to\nuse it again.\n\n+4 on level up",
-	"Tap to walk.\nBolts auto-fire.\nBurst hits nearby\nfoes.\n\nClear the room."]
+	"Tap to climb.\nThread the gates.\nShift for 2× speed.\n\n40 gates per level",
+	"Match 4 or more.\nOnly clears score.\nTriples at Lv 3.\n\n6 drops per level",
+	"Clear all orange.\nTeal adds points.\nCatch for a retry.\n\n+4 on level up"]
 const HINTS:=[
-	"Tap the sky or press Space to lift. A shield absorbs one crash.",
+	"Tap the sky or press Space to lift. Hold Shift to fly twice as fast.",
 	"Use Left and Right to move, Up to turn and Space to drop.",
 	"Move the pointer or use Left and Right to aim. Click or press Space to launch.",
-	"Click to walk or use WASD. Space casts a burst. Elite guards appear every third room."]
+	"Click or use WASD to move. Bolts auto-fire. Space casts Burst. Dodge red circles."]
 var host
 var run
 var field:Control
@@ -41,6 +41,7 @@ var controls:Control
 var overlay:Control
 var focused:=true
 var perks:Dictionary={}
+var crypt:CryptUI
 
 func setup(device) -> void:
 	host=device
@@ -56,6 +57,7 @@ func _current() -> bool:
 	return is_instance_valid(host) and not host.is_queued_for_deletion() and get_parent()==host.page and is_visible_in_tree()
 
 func _reset(next:String,notice:String) -> void:
+	crypt=null
 	version+=1
 	set_process(false)
 	set_process_input(false)
@@ -94,10 +96,11 @@ func _menu() -> void:
 
 func _classics() -> void:
 	hide()
-	_button(host.page,Rect2(573,34,224,46),"‹ Ranked games",host.apps.open.bind("games"))
 	var classic:=Classics.new()
 	host.page.add_child(classic)
 	classic.setup(host)
+	_button(classic,Rect2(0,-64,224,50),"‹ Ranked games",host.apps.open.bind("games"))
+	if host.apps.has_method("reflow"):host.apps.reflow()
 
 func _request(game:int,op:String) -> void:
 	var payload:={"character":host.game.bootstrap.character.id,"action":"arcade-"+op,"game":Rules.IDS[game]}
@@ -168,8 +171,9 @@ func _play(model) -> void:
 	field.gui_input.connect(_pointer)
 	UI.block(self,Rect2(676,63,214,396),TAN)
 	stats=UI.text(self,Rect2(685,67,196,152),"",22,SEA,790,HORIZONTAL_ALIGNMENT_CENTER)
-	UI.block(self,Rect2(696,218,174,2),INK)
-	UI.text(self,Rect2(685,222,196,231),GUIDES[mode],19,INK,680,HORIZONTAL_ALIGNMENT_CENTER)
+	if mode!=3:
+		UI.block(self,Rect2(696,218,174,2),INK)
+		UI.text(self,Rect2(685,222,196,231),GUIDES[mode],19,INK,680,HORIZONTAL_ALIGNMENT_CENTER)
 	controls=Control.new()
 	UI.place(self,controls,Rect2(0,479,890,72))
 	match mode:
@@ -181,8 +185,8 @@ func _play(model) -> void:
 			special=_button(controls,Rect2(226,0,438,72),"Launch",_launch,true,22)
 			aim_right=_button(controls,Rect2(678,0,212,72),"Aim right",_aim.bind(1))
 		3:
-			UI.text(controls,Rect2(0,0,435,72),"Tap to walk   ·   Bolt on sight",22,SEA,770)
-			special=_button(controls,Rect2(450,0,440,72),"Burst",_command.bind(1),true,22)
+			crypt=CryptUI.new()
+			crypt.setup(self)
 	set_process_input(true)
 	_refresh()
 
@@ -191,18 +195,16 @@ func _refresh() -> void:
 	var timer_text:="Ready" if phase=="ready" else "%d:%02d"%[floori(seconds/60.),seconds%60]
 	score.text="%s    ·    Lv %d    ·    %d pts"%[timer_text,run.level,run.points]
 	match mode:
-		0:stats.text="%d gates\n%d shields\n%d pts per gate"%[run.gates,run.shield,60+run.bonus]
+		0:stats.text="%d / 40 gates%s\n%d shields\n%d pts per gate"%[run.gates%40,"   ×2" if run.boost else "",run.shield,60+run.bonus]
 		1:stats.text="%d drops\n%d pts per tile\n+%d per clear"%[run.placed,20+run.bonus,run.chain]
 		2:
-			stats.text="%d pearls\n%d / %d pegs\n%d-hit chain"%[run.balls,run.cleared,run.target(),run.streak]
+			stats.text="%d pearls\n%d / %d orange\n%d-hit chain"%[run.balls,run.cleared,run.target(),run.streak]
 			special.disabled=run.age>0
 			special.text="In flight" if run.age else "Launch   ·   Space"
 			aim_left.disabled=run.age>0 or field.aim==1
 			aim_right.disabled=run.age>0 or field.aim==29
 		3:
-			stats.text="%d HP\n%d damage\n%d guards"%[run.hp,run.damage,run.enemies.size()]
-			special.disabled=run.cooldown>0
-			special.text="Charging   %.1f s"%(run.cooldown*Rules.STEP) if run.cooldown>0 else "Burst   ·   Space"
+			crypt.refresh()
 	field.queue_redraw()
 	host.phone.refresh()
 
@@ -210,7 +212,13 @@ func _pointer(event:InputEvent) -> void:
 	if not phase in ["ready","playing"] or not event is InputEventMouse:return
 	var p:Vector2=event.position/field.size*Art.FIELD
 	if mode==2 and not run.age:
-		var aim:=clampi(roundi((p.x-300)/20.)+15,1,29)
+		# Match the first arc to the cursor’s height using the same gravity as the shot.
+		var fly:=1
+		var h:=30
+		while h<p.y and fly<60:
+			fly+=1
+			h+=mini(15,4+floori(fly/3.))
+		var aim:=clampi(roundi((p.x-300)/float(fly))+15,1,29)
 		if field.aim!=aim:
 			field.aim=aim
 			_refresh()
@@ -235,7 +243,7 @@ func _aim(by:int) -> void:
 func _command(action:int) -> void:
 	if not phase in ["ready","playing"] or not focused or not _active():return
 	if mode==2 and (run.age or waiting):return
-	if mode==3 and action==1 and run.cooldown>0:return
+	if mode==3 and not run.allows(action):return
 	if phase=="ready":
 		phase="playing"
 		set_process(true)
@@ -248,6 +256,9 @@ func _input(event:InputEvent) -> void:
 		keys.erase(k)
 		return
 	if event.echo and (mode!=1 or not k in [KEY_LEFT,KEY_RIGHT]):return
+	if crypt and crypt.key(k):
+		get_viewport().set_input_as_handled()
+		return
 	if phase=="draft" and k in [KEY_1,KEY_2,KEY_3]:_select(k-KEY_1)
 	elif k==KEY_ENTER:
 		if phase=="paused":_resume()
@@ -255,7 +266,8 @@ func _input(event:InputEvent) -> void:
 	elif phase in ["ready","playing"]:
 		match mode:
 			0:
-				if k in [KEY_SPACE,KEY_UP]:_command(1)
+				if k==KEY_SHIFT:keys[k]=true
+				elif k in [KEY_SPACE,KEY_UP]:_command(1)
 			1:
 				if k in [KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN,KEY_SPACE]:
 					_command({KEY_LEFT:1,KEY_RIGHT:2,KEY_UP:3,KEY_DOWN:4,KEY_SPACE:4}[k])
@@ -287,7 +299,8 @@ func _process(dt:float) -> void:
 	while timer>=Rules.STEP:
 		timer-=Rules.STEP
 		var action:int=waiting.pop_front() if waiting else _walk() if mode==3 else 0
-		if mode==3 and action==1 and run.cooldown>0:action=0
+		if mode==0 and run.boost!=keys.has(KEY_SHIFT):action|=4
+		if mode==3 and not run.allows(action):action=0
 		var points:int=run.points
 		run.tick(action)
 		if run.ended:
@@ -296,15 +309,20 @@ func _process(dt:float) -> void:
 		if run.draft>=0:
 			_draft()
 			return
-		if (mode==0 and run.grace==16) or (mode==3 and run.hurt==18):host.game.sound.play_effect("miss")
+		if (mode==0 and run.grace==run.protection) or (mode==3 and run.hurt==18):host.game.sound.play_effect("miss")
 		elif points!=run.points:host.game.sound.play_effect("glass" if mode==1 else "tap")
-		elif action and mode==0:host.game.sound.play_effect("wind")
+		elif mode==0 and action&1:host.game.sound.play_effect("wind")
 		elif action and mode==1:host.game.sound.play_effect("tap")
 		elif action and mode==2:host.game.sound.play_effect("splash")
 		elif action==1 and mode==3:host.game.sound.play_effect("sweep")
 		# Glass only moves on gravity, a command or a short clear animation.
 		if mode!=1 or action or not run.fall or run.ticks<=run.lit_until+1 or run.ticks%20==1:changed=true
 	if changed:_refresh()
+	if mode in [0,2,3]:
+		# Present at display cadence. Replay continues using integer 50 ms steps.
+		field.fraction=clampf(timer/Rules.STEP,0.,1.)
+		field.queue_redraw()
+		host.phone.refresh()
 
 func _cover(state:String,title:String,notice:String) -> void:
 	phase=state
@@ -321,10 +339,18 @@ func _cover(state:String,title:String,notice:String) -> void:
 	_refresh()
 
 func _draft() -> void:
+	if crypt:
+		crypt.prompt()
+		return
 	_cover("draft","Level %d   ·   Choose a perk"%run.level,"Pick 1, 2 or 3. Your perks last for this run.")
 	host.game.sound.play_effect("complete")
 	for i in 3:
-		_button(overlay,Rect2(145,167+i*94,600,74),"%d     %s"%[i+1,run.perk_name(i)],_select.bind(i),true,24)
+		var choice:=_button(overlay,Rect2(125,167+i*94,640,74),"%d     %s"%[i+1,run.perk_name(i)],_select.bind(i),true,24)
+		if mode in [0,1]:
+			var grade:Array=preload("res://scripts/work_gear.gd").GRADES[run.RARITIES[run.options[i]]]
+			choice.text="%d     %s    ·    %s"%[i+1,grade[0],run.perk_name(i)]
+			UI.skin(choice,grade[1].darkened(.42),grade[2],grade[1],14)
+			for key in ["font_color","font_hover_color","font_pressed_color","font_focus_color"]:choice.add_theme_color_override(key,grade[2])
 
 func _select(index:int) -> void:
 	if phase!="draft":return

@@ -13,6 +13,8 @@ const ROAD:=40.
 const RADIUS:=90.
 const MAX_CARS:=12
 const MAX_WALKERS:=14
+const EDGE:=2.69 # 4 m to the kerb less the widest half-body and clearance.
+var passing:Dictionary={}
 var street
 var renderer
 var rng:=RandomNumberGenerator.new()
@@ -207,7 +209,7 @@ func spawn(person:Dictionary,group:Array[Dictionary],pedestrian:bool) -> void:
 		if p.distance_squared_to(center)>RADIUS*RADIUS:continue
 		if not pedestrian and street.car and not street.driving:
 			var parked:=Vector2(street.car.position.x,street.car.position.z)
-			if p.distance_squared_to(parked)<36.:continue
+			if p.distance_squared_to(parked)<100.:continue
 		if group.any(func(other):return other.node.visible and p.distance_squared_to(other.point)<(3. if pedestrian else 85.)):continue
 		if street.roads and street.roads.base:
 			var road_point:=p-lane*right
@@ -233,11 +235,30 @@ func itinerary(actor:Dictionary,from:Vector2,dir:Vector2,lane:float,lead:float) 
 	var node:int=cell.y*roads.stride+cell.x
 	var prev:int=node-int(dir.x)-int(dir.y)*roads.stride
 	if not graph.has_point(node) or not graph.has_point(prev) or not graph.are_points_connected(node,prev):return false
+	# A newly generated through-trip can take another street. Don't keep
+	# feeding a blocked approach behind cars that are already passing.
+	var avoid:=-1
+	var other_end:=-1
+	if lane<4. and street.car and not street.driving and street.parking.get("kind")=="street":
+		var at:=Vector2(street.car.position.x,street.car.position.z)
+		var grid:=(at/ROAD).round()
+		var d:=(at-grid*ROAD).abs()
+		var horizontal:=d.y<d.x
+		var heading:=Vector2.UP.rotated(-street.car.rotation.y)
+		if minf(d.x,d.y)<2.55 or absf(heading.y if horizontal else heading.x)>.22:
+			var col:=floori(at.x/ROAD) if horizontal else int(grid.x)
+			var row:=int(grid.y) if horizontal else floori(at.y/ROAD)
+			avoid=row*roads.stride+col
+			other_end=avoid+(1 if horizontal else roads.stride)
+			if mini(prev,node)==avoid and maxi(prev,node)==other_end:return false
 	var chain:=PackedVector2Array([from,graph.get_point_position(node)])
 	var crossings:=PackedVector2Array()
 	for j in 8:
 		var joins:=graph.get_point_connections(node)
 		if joins.size()>2:crossings.append(chain[-1])
+		if node==avoid or node==other_end:
+			var blocked:=other_end if node==avoid else avoid
+			if joins.has(blocked):joins.remove_at(joins.find(blocked))
 		if joins.size()<2:break
 		var straight:=node+(node-prev)
 		var pick:=straight
@@ -327,29 +348,58 @@ func follow(actor:Dictionary,pedestrian:bool,dt:float) -> void:
 		pass_curb(actor,dt)
 		actor.lateral=(actor.point-p).dot(right)
 
+# Return the offset from the road centre and whether the gap only fits
+# one vehicle. Project the full parked footprint, including angled stops.
+func passing_lane(person:Dictionary,at:Vector2) -> Vector2:
+	var dir:Vector2=person.dir
+	var right:=Vector2(-dir.y,dir.x)
+	var offset:float=at.dot(right)-person.lane+Route.LANE
+	if absf(offset)>4.:return Vector2(Route.LANE,0.)
+	var forward:=Vector2.UP.rotated(-street.car.rotation.y)
+	var half:=.5*(float(street.car_width)*absf(forward.dot(dir))+float(street.car_length)*absf(forward.cross(dir)))
+	# Both directions can keep their own side around a central obstacle.
+	if absf(offset)+half+1.36<=EDGE:return Vector2(EDGE,0.)
+	var narrow:=absf(offset)-half-1.36
+	return Vector2(clampf(narrow,-EDGE,Route.LANE) if offset>=0. else EDGE,1. if narrow+EDGE<2.56 else 0.)
+
 func pass_curb(person:Dictionary,dt:float) -> void:
-	# The curb cuts into the nominal travel lane. Bend both directions
-	# together around a parked vehicle, then ease back to the lane marks.
 	var p:Vector2=person.point
 	var dir:Vector2=person.dir
 	var right:=Vector2(-dir.y,dir.x)
 	var lane:float=person.lane
 	var target:=lane
-	if street.car and not street.in_garage and absf(street.speed)<.9:
+	if street.car and not street.in_garage and (absf(street.speed)<.9 if street.driving else street.parking.get("kind")=="street"):
 		var parked:=Vector2(street.car.position.x,street.car.position.z)
-		var offset:float=parked.dot(right)-lane+Route.LANE
 		var distance:=absf((parked-p).dot(dir))
-		if absf(absf(offset)-street.CURB)<.32 and distance<17.:
-			var weight:=1.-smoothstep(5.5,17.,distance)
-			var near_lane:float=offset-(float(street.car_width)+2.4)*.5-.18
-			target+=weight*((near_lane if offset>0. else 2.68)-Route.LANE)
+		var edge:=absf(parked.dot(right)-lane+Route.LANE)
+		# A driver reading the GPS at the curb may be passed. A seated
+		# driver in the travel lane is ordinary traffic, even at a light.
+		if distance<21. and edge<=4. and (not street.driving or edge>=2.55):
+			var pass_by:=passing_lane(person,parked)
+			var weight:=1.-smoothstep(6.,21.,distance)
+			target+=weight*(pass_by.x-Route.LANE)
 	var delta:=target-p.dot(right)
 	var travel:=float(person.speed)*dt
-	var shift:=clampf(delta,-travel*.24,travel*.24) if dt>0. else delta
+	var shift:=clampf(delta,-travel*.42,travel*.42) if dt>0. else delta
 	person.point+=shift*right
 	if travel>.001:
 		var heading:=-Vector2.UP.angle_to(dir)-atan2(shift,travel)
 		person.node.rotation.y=lerp_angle(person.node.rotation.y,heading,1.-exp(-10.*dt))
+
+# Don't enter a junction that a queue or a turn on the previous green
+# hasn't cleared. Sample the actual exit, including bends at the pier.
+func blocked_exit(person:Dictionary,group:Array[Dictionary]) -> bool:
+	var curve:Curve2D=person.itinerary
+	var at:float=person.junctions[0]
+	var junction:=curve.sample_baked(at)
+	var exit:=curve.sample_baked(at+6.5)
+	var ahead:=curve.sample_baked(at+11.)
+	for car in group:
+		if is_same(car,person) or not car.node.visible:continue
+		var p:Vector2=car.point
+		if p.distance_squared_to(junction)<28.:return true
+		if p.distance_squared_to(exit)<10. or p.distance_squared_to(ahead)<10.:return true
+	return false
 
 # Give each crossing a green phase with clearance for the last car.
 # Pedestrians wait at zebra crossings for parallel traffic.
@@ -365,8 +415,9 @@ func speed_at(person:Dictionary,group:Array[Dictionary],pedestrian:bool) -> floa
 	var stop_distance:=5.75 if pedestrian else 6.16+float(person.length)*.5
 	var gap:=to_junction-stop_distance
 	var target:float=person.cruise
-	if gap>=0. and gap<11. and phase>(1. if pedestrian else 6.):
-		target=minf(target,gap*2.)
+	if gap>=0. and gap<11.:
+		if phase>(1. if pedestrian else 6.) or not pedestrian and person.has("itinerary") and blocked_exit(person,group):
+			target=minf(target,gap*2.)
 	var player:Vector2=street.position_2d-p
 	var front:=.37 if pedestrian else float(person.length)*.5
 	var side:=.37 if pedestrian else float(person.width)*.5
@@ -374,11 +425,19 @@ func speed_at(person:Dictionary,group:Array[Dictionary],pedestrian:bool) -> floa
 	if not window_mode and player.dot(dir)>0. and absf(player.cross(dir))<side+clearance:
 		var spacing:=front+(float(street.car_length)*.5+1.06 if street.driving else .36 if pedestrian else 1.45)
 		target=minf(target,maxf(0.,player.dot(dir)-spacing)*2.)
-	if not pedestrian and street.car and not street.driving and not street.in_garage:
+	if not pedestrian and street.car and not street.driving and not street.in_garage and street.parking.get("kind")=="street":
 		# Stepping out can leave a car angled or across the entire lane.
 		# Queue at its actual bumper if the curb detour won't clear it.
 		var parked:=Vector2(street.car.position.x,street.car.position.z)-p
 		var ahead:=parked.dot(dir)
+		if ahead>0. and ahead<32. and passing_lane(person,p+parked).y>0.:
+			# One lane left: retain priority until the first driver is
+			# through. Oncoming vehicles wait before the lateral bend.
+			if not passing or not passing.node.visible or passing.point.distance_squared_to(p+parked)>32.*32.:
+				passing=person
+			elif ahead<21. and dir.dot(passing.dir)>.9:passing=person
+			elif not is_same(person,passing) and dir.dot(passing.dir)<-.8:
+				target=minf(target,maxf(0.,ahead-28.)*2.)
 		if ahead>0. and ahead<14.:
 			var heading:=Vector2.UP.rotated(-street.car.rotation.y)
 			var cosine:=absf(heading.dot(dir))
@@ -387,11 +446,21 @@ func speed_at(person:Dictionary,group:Array[Dictionary],pedestrian:bool) -> floa
 				var distance:=front+.5*(float(street.car_length)*cosine+float(street.car_width)*sine)
 				target=minf(target,maxf(0.,ahead-distance-.382)*2.)
 	for other in group:
-		if is_same(other,person) or not other.node.visible or dir.dot(other.dir)<.92:continue
+		if is_same(other,person) or not other.node.visible:continue
 		var offset:Vector2=other.point-p
-		if offset.dot(dir)>0. and absf(offset.cross(dir))<.95:
-			var gap_needed:=.74 if pedestrian else front+float(other.length)*.5+1.02
-			target=minf(target,maxf(0.,offset.dot(dir)-gap_needed)*1.4)
+		var lead:=offset.dot(dir)
+		if lead<=0. or lead>16.:continue
+		var alignment:=dir.dot(other.dir)
+		if pedestrian:
+			if alignment>.92 and absf(offset.cross(dir))<.95:target=minf(target,maxf(0.,lead-.74)*1.4)
+			continue
+		# A sideways queue still occupies the crossing. Project both
+		# dimensions instead of ignoring a car as soon as it turns away.
+		var cross:=absf(dir.cross(other.dir))
+		var across:=.5*(float(other.width)*absf(alignment)+float(other.length)*cross)
+		if absf(offset.cross(dir))>=side+across+.09:continue
+		var nose:=.5*(float(other.length)*absf(alignment)+float(other.width)*cross)
+		target=minf(target,maxf(0.,lead-front-nose-1.02)*1.4)
 	return target
 
 func following_limit(origin:Vector2,dir:Vector2,vehicle_length:float,limit:float) -> float:
@@ -441,7 +510,7 @@ func move_group(group:Array[Dictionary],pedestrian:bool,limit:int,dt:float) -> v
 			roll(person,braking,dist<42.*42.,dt)
 
 func _process(dt:float) -> void:
-	if not street.is_visible_in_tree() or street.frozen:
+	if not street.is_visible_in_tree() or (street.frozen and not street.phone_drive_active()):
 		background_time=0.
 		return
 	advance(dt)

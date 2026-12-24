@@ -165,7 +165,7 @@ func _stats() -> void:
 		for i in lines.size():
 			UI.text(area,Rect2(24,63+i*48,162,43),lines[i][0],16,PAPER,680)
 			UI.text(area,Rect2(182,63+i*48,151,43),lines[i][1],16,Color("8df4d5"),790,RIGHT)
-		var hint:=UI.text(area,Rect2(24,264,310,58),"Open Profession to spend skill points in any job.",16,Color("d6f0f1"),600)
+		var hint:=UI.text(area,Rect2(24,264,310,58),"Recover 10% of missing health daily. Visit a clinic for full treatment.",16,Color("d6f0f1"),600)
 		hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	UI.block(area,Rect2(23,333,312,1),Color("52728c"))
 	UI.text(area,Rect2(24,346,300,39),"Stats",23,PAPER,810)
@@ -276,7 +276,7 @@ func _health(vitals:Dictionary) -> void:
 		if cost>0.:row.value.text="−%.2f   ·   "%cost+row.value.text
 		row.value.mouse_filter=MOUSE_FILTER_STOP
 		row.value.tooltip_text="Last action   −%.2f"%cost if cost>0. else ""
-	condition_note.text="Health caps reduced by hardship.\nSee Finances for restrictions." if limited else "Health recovers between tasks.\nLoss shows your last action."
+	condition_note.text="Health caps reduced by hardship.\nSee Finances for restrictions." if limited else Bindings.hint("H  First aid kit for physical health.\nWalk-in or pad for mental health.")
 	speed.text="%d%%"%roundi(vitals.speed*100.) if vitals.has("speed") else "—"
 
 func _refresh() -> void:

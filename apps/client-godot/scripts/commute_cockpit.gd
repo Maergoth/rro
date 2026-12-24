@@ -227,8 +227,17 @@ func update(view,dt:float) -> void:
 		steer=wrapf(previous_yaw-view.yaw,-PI,PI)/dt*.84
 	previous_yaw=view.yaw
 	pose(dt,view.speed,steer)
+	if not bike:
+		view.handling.suspension(view,dt)
+		var chassis:Vector3=view.handling.chassis
+		rotation=Vector3(chassis.x,0.,chassis.z)
+		position.y=chassis.y+position.x*sin(chassis.z)
 	var lean:=smoothstep(.38,1.24,-view.pitch)
 	view.lens.position=global_transform*(eye+Vector3.FORWARD*lean*(.045 if bike else .098))
 	if from_right:view.lens.position+=global_basis.x*(-2.*position.x)
 	view.lens.rotation=Vector3(view.pitch,view.car.rotation.y+view.orbit,0)
+	if not bike:
+		# The driver's neck absorbs some pitch and roll. Keep the head
+		# turn relative to the moving cabin when looking out to the side.
+		view.lens.basis=Basis(Vector3.UP,view.car.rotation.y)*Basis(Vector3.RIGHT,rotation.x*.46)*Basis(Vector3.BACK,rotation.z*.46)*Basis(Vector3.UP,view.orbit)*Basis(Vector3.RIGHT,view.pitch)
 	if cabin_view:cabin_view.update(view,dt)

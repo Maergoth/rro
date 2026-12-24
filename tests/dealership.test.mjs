@@ -254,6 +254,9 @@ test("wear is bounded, debounces collisions, affects the real bill and can only 
   assert.throws(()=>request({...hit,sku:spare.sku}),{status:409});
   const damaged=request(hit);
   assert.equal(damaged.damage,6);
+  assert.equal(damaged.vitals.physical,98);
+  assert.equal(damaged.vitals.mental,98);
+  assert.deepEqual(commute(db,id,{action:"start",regionId:pickupRegion}).vitals,damaged.vitals);
   assert.equal(damaged.wearCents,Math.round(car.monthlyCents*.06));
   assert.equal(damaged.monthlyCents,old.monthlyCents+damaged.wearCents);
   assert.equal(damaged.tradeCents,old.tradeCents-damaged.repairCents);
@@ -370,6 +373,8 @@ test("only the nearby driver of a selected personal car can report a full length
   const shop=trip.places.find(p=>p.id==="car-shop");
   assert.deepEqual(result.parking,{kind:"street",x:shop.x+6,z:shop.z-10+2.8,yaw:-Math.PI/2,placeId:""});
   assert.equal(result.damage,100);
+  assert.equal(result.vitals.physical,70);
+  assert.equal(result.vitals.mental,80);
   assert.equal(view().items.find(v=>!v.bay).damage,0);
 });
 

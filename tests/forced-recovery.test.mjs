@@ -10,10 +10,12 @@ import {Movement} from "../dist/server/movement.js";
 import {practice} from "../dist/server/practice.js";
 import {orderProteins} from "../dist/server/protein-stock.js";
 import {supplier} from "../dist/server/supplier.js";
-import {condition,requireFit,spend} from "../dist/server/vitals.js";
+import {condition,requireFit,spend,CARE_MS,DAY_MS,FAST_DRAIN} from "../dist/server/vitals.js";
+import {healthCare} from "../dist/server/health-care.js";
+import {markWorkPoints} from "../dist/server/floor-work.js";
 
 const reg=loadContent();
-const locked=/five-minute break/;
+const locked=/mental break|first aid kit/;
 
 function fixture(t){
   t.mock.timers.enable({apis:["Date"],now:Date.UTC(2027,0,7,15)});
@@ -23,6 +25,7 @@ function fixture(t){
   const id=account.characterId;
   const house=db.prepare("SELECT id FROM restaurants WHERE is_npc=1 AND build_width>0 ORDER BY id LIMIT 1").get().id;
   const layout=getLayout(db,reg,house,false);
+  markWorkPoints(layout,reg);
   const join=shift=>{
     db.prepare("INSERT INTO service_shifts(id,restaurant_id,state,opened_at,closes_at) VALUES(?,?,'open',?,?)")
       .run(shift,house,Date.now(),Date.now()+3600000);
@@ -39,58 +42,53 @@ function fixture(t){
   };
   const view=(shift="one")=>condition(db,shift,id,Date.now(),Date.now(),layout);
   const worker=()=>db.prepare("SELECT * FROM shift_presences WHERE service_shift_id='one' AND character_id=?").get(id);
-  return {db,id,account,house,join,place,view,worker};
+  const care=(action,shiftId="one")=>healthCare(db,reg,id,"",{action,shiftId}).vitals;
+  return {db,id,account,house,join,place,view,worker,care};
 }
 
 for(const spot of ["walkIn","dumpster"]){
-  test("zero "+(spot==="walkIn"?"focus":"physical health")+" requires five uninterrupted minutes at "+spot,t=>{
-    const {db,id,place,view}=fixture(t);
-    const [body,mind]=spot==="walkIn"?[20,100]:[100,20];
-    spend(db,"one",id,Date.now(),body,mind);
-    t.mock.timers.tick(600000);
-    assert.equal(view().physical,100-body);
-    assert.equal(view().mental,100-mind);
-    assert.equal(view().recoveryUntil,0);
+  test("mental care requires an explicit request at "+spot+" with no passive refill",t=>{
+    const {db,id,place,view,care}=fixture(t);
+    spend(db,"one",id,Date.now(),20,100);
+    assert.throws(()=>care("mental","wrong"),{status:403});
+    assert.throws(()=>care("mental"),{status:409});
     assert.throws(()=>requireFit(db,"one",id),locked);
     place(spot);
-    const end=Date.now()+300000;
+    t.mock.timers.tick(600000);
+    assert.equal(view().physical,80);
+    assert.equal(view().mental,0);
     assert.equal(view().recoverySpot,spot);
-    assert.equal(view().recoveryUntil,end);
-    t.mock.timers.tick(299999);
-    db.prepare("UPDATE shift_presences SET last_seen_at=?,direction_x=1 WHERE character_id=?").run(Date.now(),id);
-    assert.equal(view().recoveryUntil,end);
-    assert.throws(()=>requireFit(db,"one",id),locked);
-    t.mock.timers.tick(1);
+    const first=care("mental");
+    assert.equal(first.careUntil,Date.now()+CARE_MS);
+    assert.equal(first.mental,5);
+    assert.equal(first.physical,80);
+    assert.throws(()=>care("mental"),{status:409});
     requireFit(db,"one",id);
-    assert.equal(view().physical,100);
-    assert.equal(view().mental,100);
+    t.mock.timers.tick(CARE_MS);
+    assert.equal(care("mental").mental,10);
     assert.equal(view().exhausted,false);
-    assert.equal(view().recoverySpot,null);
   });
 }
 
-test("movement resets the break even if a packet ends where it began, and cannot sprint on zero focus",t=>{
+test("a depleted worker can walk but cannot sprint, including after a long wait",t=>{
   const {db,id,house,place,view,worker}=fixture(t);
   const {x}=place("walkIn");
   spend(db,"one",id,Date.now(),0,100);
-  assert.ok(view().recoveryUntil);
-  t.mock.timers.tick(299999);
+  t.mock.timers.tick(300000);
   const motion=new Movement(db,reg);
   const result=motion.apply(worker(),house,{seq:20,runs:[[1,0,10,true],[-1,0,10,true]]});
   assert.ok(Math.abs(result.x-x)<1e-8);
-  assert.equal(view().recoveryUntil,Date.now()+300000);
   t.mock.timers.tick(1000);
   const next=motion.apply(worker(),house,{seq:30,runs:[[1,0,10,true]]});
   assert.ok(Math.abs(next.x-x-reg.walkCellsPerSecond*10/60)<1e-8);
   assert.equal(view().physical,100);
   assert.equal(view().mental,0);
-  assert.equal(view().recoveryUntil,Date.now()+300000);
 });
 
 test("speed walking can exhaust a worker midway through a movement packet exactly once",t=>{
   const {db,id,house,place,view,worker}=fixture(t);
   const {x}=place("walkIn");
-  spend(db,"one",id,Date.now(),99.95,0);
+  spend(db,"one",id,Date.now(),100-5*FAST_DRAIN/60,0);
   t.mock.timers.tick(500);
   const motion=new Movement(db,reg);
   const packet={seq:30,runs:[[1,0,30,true]]};
@@ -105,28 +103,54 @@ test("speed walking can exhaust a worker midway through a movement packet exactl
   assert.equal(view().physical,0);
 });
 
-test("walking away and clocking out restart the break, changing shift does not clear the lock",t=>{
-  const {db,id,place,view,join}=fixture(t);
+test("changing shifts preserves injury, first aid requires the kit and restores only five physical points",t=>{
+  const {db,id,place,view,join,care}=fixture(t);
   spend(db,"one",id,Date.now(),100,5);
   place("walkIn");
-  assert.ok(view().recoveryUntil);
-  t.mock.timers.tick(200000);
-  place(null);
-  assert.equal(view().recoveryUntil,0);
-  place("dumpster");
-  assert.equal(view().recoveryUntil,Date.now()+300000);
-  t.mock.timers.tick(290000);
+  assert.throws(()=>care("first-aid"),{status:409});
   db.prepare("UPDATE shift_presences SET left_at=? WHERE character_id=?").run(Date.now(),id);
   db.prepare("UPDATE service_shifts SET state='closed' WHERE id='one'").run();
+  assert.throws(()=>care("first-aid"),{status:403});
   t.mock.timers.tick(600000);
   join("two");
   assert.equal(view("two").physical,0);
   assert.equal(view("two").mental,95);
   assert.throws(()=>requireFit(db,"two",id),locked);
+  const kit=view("two").firstAid;
+  assert.ok(kit);
+  const move=db.prepare("UPDATE shift_presences SET position_x=?,position_y=? WHERE service_shift_id='two' AND character_id=?");
+  move.run(kit.x-kit.dx*.5,kit.y-kit.dy*.5,id);
+  assert.throws(()=>care("first-aid","two"),{status:409});
+  move.run(kit.x+kit.dx*.5,kit.y+kit.dy*.5,id);
+  const recovered=care("first-aid","two");
+  assert.equal(recovered.physical,5);
+  assert.equal(recovered.mental,95);
+  assert.equal(recovered.exhausted,false);
   place("walkIn","two");
-  assert.equal(view("two").recoveryUntil,Date.now()+300000);
-  t.mock.timers.tick(300000);
-  assert.equal(view("two").exhausted,false);
+  assert.throws(()=>care("mental","two"),{status:409});
+  t.mock.timers.tick(CARE_MS);
+  assert.equal(care("mental","two").mental,100);
+  t.mock.timers.tick(CARE_MS);
+  assert.throws(()=>care("mental","two"),{status:409});
+});
+
+test("recovery compounds once per elapsed day, including when the player is away",t=>{
+  const {db,id,view}=fixture(t);
+  spend(db,"one",id,Date.now(),100,60);
+  t.mock.timers.tick(DAY_MS-1);
+  assert.equal(view().physical,0);
+  t.mock.timers.tick(1);
+  requireFit(db,"one",id);
+  assert.equal(view().physical,10);
+  assert.equal(view().mental,46);
+  t.mock.timers.tick(DAY_MS);
+  assert.equal(view().physical,19);
+  assert.ok(Math.abs(view().mental-51.4)<1e-8);
+  spend(db,"one",id,Date.now(),4,0);
+  assert.equal(view().physical,15);
+  assert.equal(view().recoveryAt,Date.now()+DAY_MS);
+  t.mock.timers.tick(DAY_MS);
+  assert.equal(view().physical,23.5);
 });
 
 test("training and supplies respect recovery, with exits and read-only access left available",t=>{

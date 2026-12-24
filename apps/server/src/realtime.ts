@@ -12,6 +12,7 @@ import {transaction} from "./database.js";
 import {RoomDelivery} from "./room-delivery.js";
 import {StaffPackets} from "./staff-packets.js";
 import {RoomTraffic,diningRoom,dinerView} from "./room-traffic.js";
+import {PhoneCalls} from "./phone-calls.js";
 
 type SessionSocket = WebSocket & {
   account?: AuthenticatedAccount;
@@ -189,6 +190,8 @@ export function attachRealtime(server: HttpServer, db: Database, live: LiveServi
   const present=db.prepare("SELECT 1 FROM shift_presences WHERE service_shift_id = ? AND character_id = ? AND left_at IS NULL");
   const current=(s:SessionSocket)=>!!(s.account && s.sessionId &&
     binding.get(s.sessionId,s.account.id,s.account.characterId,Date.now()));
+  const phones=new PhoneCalls(db,current,transmit,sendBytes);
+  live.on("phone-update",phones.update);
   const pending=new Map<string,InputQueue>();
   function arm(shiftId:string,q:InputQueue,due:number) {
     if(due>=q.due)return;
@@ -309,7 +312,7 @@ export function attachRealtime(server: HttpServer, db: Database, live: LiveServi
         else if(socket.account && socket.subscribedShiftId && subscribed(socket,socket.subscribedShiftId))live.heartbeat(socket.account,socket.subscribedShiftId);
       } catch(error) { reportFailure("ws.heartbeat",error); }
     });
-    socket.on("message", async (data) => {
+    socket.on("message", async (data,isBinary) => {
       capacity.network("wsIn",Array.isArray(data)?data.reduce((n,b)=>n+b.length,0):data.byteLength);
       let operation="ws.message";
       try {
@@ -320,6 +323,11 @@ export function attachRealtime(server: HttpServer, db: Database, live: LiveServi
         }
         socket.windowMessages = (socket.windowMessages ?? 0) + 1;
         if (socket.windowMessages > 64) throw new ApiError(429, "Realtime message rate exceeded.");
+        if(isBinary && phones.registered(socket)){
+          operation="ws.voice";
+          if(Buffer.isBuffer(data))phones.audio(socket,data,now);
+          return;
+        }
         const message=readMessage(data.toString());
         if (!socket.account) {
           operation="ws.auth";
@@ -328,6 +336,7 @@ export function attachRealtime(server: HttpServer, db: Database, live: LiveServi
           socket.account=account;
           socket.sessionId=sessionId;
           clearTimeout(authTimeout);
+          if(message.phone===true)return phones.register(socket,message.character);
           socket.clocked=message.clocked===true;
           socket.quickActions=socket.clocked && message.quickActions===true;
           socket.look=message.look===true;
@@ -338,6 +347,11 @@ export function attachRealtime(server: HttpServer, db: Database, live: LiveServi
             ...(socket.look?{look:true}:{}),
             ...(socket.clocked && Number.isSafeInteger(message.clientSentMs)?{clientSentMs:message.clientSentMs}:{}) });
           return;
+        }
+        if(phones.registered(socket)){
+          operation="ws.phone";
+          if(!current(socket))throw new ApiError(401,"Session changed. Reconnect your phone.");
+          return phones.signal(socket,message,now);
         }
         // Cosmetic glances are validated together when they are relayed.
         if(message.type!=="look" && !current(socket))throw new ApiError(401,"Session changed. Rejoin with the selected character.");
@@ -430,6 +444,7 @@ export function attachRealtime(server: HttpServer, db: Database, live: LiveServi
     });
     socket.on("close", () => {
       clearTimeout(authTimeout);
+      phones.disconnect(socket);
       detach(socket);
       try {
         const shift=socket.subscribedShiftId;
@@ -601,6 +616,8 @@ export function attachRealtime(server: HttpServer, db: Database, live: LiveServi
     drained:()=>delivery.drained(),
     close: () => new Promise<void>((resolve) => {
       delivery.close();
+      live.off("phone-update",phones.update);
+      phones.close();
       clearInterval(heartbeat);
       for(const room of rooms.values())room.close();
       rooms.clear();

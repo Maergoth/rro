@@ -61,7 +61,7 @@ func run() -> void:
 	b.enter.connect(func(place):
 		if place.id==shop.id:d.arrive(place)
 	)
-	play_route(b)
+	play_route(b,true)
 	var display_ms:=[]
 	var deadline:=Time.get_ticks_msec()+5000
 	while d.lot().built.size()<12 and Time.get_ticks_msec()<deadline:
@@ -71,7 +71,7 @@ func run() -> void:
 		if d.lot().built.size()>before:display_ms.append((Time.get_ticks_usec()-start)*.001)
 		await process_frame
 	print("Display main thread work in ms ",display_ms)
-	check(d.at_shop() and d.menu_open() and not b.driving,"Auto opens directory on the lot sidewalk")
+	check(d.at_shop() and d.menu_open() and not b.driving,"Arriving opens directory on the lot sidewalk")
 	check(d.lot().built.size()==12 and d.stock.size()==12,"All display bays prepared")
 	check(not d.sheet.buttons.has("buy"),"No remote purchase from directory")
 	await shot("shop-directory")
@@ -123,6 +123,9 @@ func run() -> void:
 	check(b.exterior_model.get_meta("paint_seed",0)==quote.offers[11].paintSeed,"Test drive matches the lot")
 	check(b.max_mph==quote.offers[11].maxMph,"Preview speed")
 	check(d.seated and not b.bicycle and b.hud.car_icon.visible,"Preview from bike")
+	check(not d.lot().bodies[d.chosen].visible and not b.exterior_model.visible and b.cockpit.visible,"Only one interior in preview")
+	b.energy.consume(100.)
+	check(not b.energy.owned and b.energy.meters==0.,"A dealership preview never consumes personal fuel")
 	press(b,KEY_E)
 	b.update_camera(.55)
 	b.drive(Vector2.LEFT,.01)
@@ -142,6 +145,7 @@ func run() -> void:
 	check(d.menu_open() and d.sheet.inspecting and d.near()==11 and d.lot().built[11]==5,"Back to chosen display and trim after unloading")
 	check(b.parking==old_spot and b.car==bike and b.bicycle and b.hud.bike_icon.visible,"Restore owned bicycle")
 	check(b.max_mph==original_speed,"Restore original speed")
+	check(b.energy.kind=="none","Restore bicycle after test drive")
 	check(events.count("street")==1 and not events.has("skip") and calls.size()==1,"Test never saves demo parking or sends purchases")
 	d.sheet.buttons.buy.pressed.emit()
 	d.sheet.buttons.confirm.pressed.emit()

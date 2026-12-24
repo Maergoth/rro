@@ -5,6 +5,11 @@ import { characterAttributes, roleFit } from "./attributes.js";
 import {webEffects} from "./web-talents.js";
 import { depart } from "./parking.js";
 import {commute} from "./commute.js";
+import {energyShop} from "./energy-shop.js";
+import {healthCare} from "./health-care.js";
+import {condition} from "./vitals.js";
+import {streetDiningRoom} from "./layout-service.js";
+import {gzipSync} from "node:zlib";
 import {fishing,fishingInventory,nearbyChests} from "./fishing.js";
 import {sharedRide,rideNotice,withdrawRide} from "./shared-ride.js";
 import {leaveStreet,streetPresence,returnLocation} from "./street-presence.js";
@@ -92,9 +97,12 @@ function bearer(req: IncomingMessage): string {
 }
 
 import {training,train} from "./training.js";
-import {household} from "./household.js";
+import {household,hasPremiumPhone} from "./household.js";
+import {regionalTime,SERVICE_ZONES} from "./regional-time.js";
+import {restaurantWeather} from "./restaurant-weather.js";
 import {deviceCatalog,deviceProfile} from "./personal-devices.js";
 import {phone} from "./phone.js";
+import {PHOTO_BODY_LIMIT} from "./phone-social.js";
 import {changeHousing,furnitureProgress,housing,housingOptions,housingParcels,housingSummary} from "./housing.js";
 import {Parlor} from "./parlor.js";
 import {accessibleHomes,visitDirectory,homeVisit} from "./home-visits.js";
@@ -155,7 +163,7 @@ function characterPayload(db: Database, registry: ContentRegistry, account: Auth
     skillPoints: character.skill_points,
     homeCountryId: character.home_country_id,
     ...deviceProfile(db,account.characterId),
-    starterDevices:deviceCatalog(),
+    starterDevices:deviceCatalog(0,true),
     creationFeeCents:build.starter || commute.pending ? setupFee(db,account.characterId) : 0,
     newCharacterFeeCents:CHARACTER_CREATION_CENTS,
     startingCar: commute,
@@ -271,7 +279,29 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
         return send(res,200,exportAccount(db,account,sessionId,body));
       }
       if(method==="GET" && url.pathname==="/v1/characters")return send(res,200,roster(db,registry,account));
-      if(method==="POST" && url.pathname==="/v1/character/phone")return send(res,200,phone(db,account.characterId,await readBody(req)));
+      if((method==="GET"||method==="POST")&&url.pathname==="/v1/character/energy")
+        return send(res,200,energyShop(db,account.characterId,sessionId,method==="GET"?{action:"view"}:await readBody(req,2048)));
+      if((method==="GET"||method==="POST")&&url.pathname==="/v1/character/vitals")
+        return send(res,200,healthCare(db,registry,account.characterId,sessionId,method==="GET"?{action:"view"}:await readBody(req,1024)));
+      if(method==="GET" && url.pathname==="/v1/character/forecast"){
+        if(!hasPremiumPhone(db,account.characterId))throw new ApiError(403,"Upgrade your phone to see the forecast.");
+        const region=url.searchParams.get("region")??"";
+        if(!Object.hasOwn(SERVICE_ZONES,region))throw new ApiError(400,"Choose a district.");
+        const now=Date.now();
+        const hours=Array.from({length:5},(_,i)=>{
+          const at=i?Math.floor(now/3600000+i)*3600000:now;
+          return {time:regionalTime(region,at).localTime,...restaurantWeather(region,at)};
+        });
+        return send(res,200,{region,hours});
+      }
+      if(method==="POST" && url.pathname==="/v1/character/phone")
+        return send(res,200,phone(db,account.characterId,await readBody(req),Date.now(),
+          (id,kind)=>live.emit("phone-update",id,kind)));
+      if(method==="POST" && url.pathname==="/v1/character/phone/photo"){
+        const input=await readBody(req,PHOTO_BODY_LIMIT);
+        if(input.action!=="post" && input.action!=="save")throw new ApiError(400,"Choose how to save this photo.");
+        return send(res,200,phone(db,account.characterId,input));
+      }
       if(method==="POST" && url.pathname==="/v1/characters/delete"){
         const selected=retireCharacter(db,account,bearer(req),await readBody(req));
         return send(res,200,roster(db,registry,selected));
@@ -386,7 +416,7 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
         const furnitureRewards=furnitureProgress(db,account.characterId);
         return send(res, 200, { protocol: "rro.v1", account, furnitureRewards, housing:housingSummary(db,account.characterId), worldShop:worldShop(db,registry,account), lootOffers:offers, loot:offers[0]??null, career:careerStatus(db,account.characterId),opening:ownedRestaurants.length?schedule(db,String(ownedRestaurants[0]!.id)):null,character: characterPayload(db, registry, account), inventory: getInventoryState(db, account), content: registry.content, plots:generatePlots(account.characterId), contentManifest: registry.manifest, world: live.listWorld(), ownedRestaurants, employment,
           housingOptions:housingOptions(db),homeInvites:accessibleHomes(db,account.characterId).filter(h=>h.access==="invite").length,
-          lastShiftReport:lastShiftReport(db,account.characterId),
+          vitals:condition(db,"",account.characterId,Date.now()),lastShiftReport:lastShiftReport(db,account.characterId),
           returnLocation:returnLocation(db,account.characterId),
           employerClosure:employment ? null : employerClosure(db,account.characterId), realtimePath: "/v1/realtime" });
       }
@@ -514,6 +544,16 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
         });
         const employment = employmentDetails(db,account.characterId);
         return send(res, 201, { employment });
+      }
+      match = url.pathname.match(/^\/v1\/restaurants\/([^/]+)\/front-room$/);
+      if(method==="GET"&&match){
+        const room=streetDiningRoom(db,registry,decodeURIComponent(match[1]!));
+        if(!/\bgzip\b/.test(req.headers["accept-encoding"]??""))return send(res,200,room);
+        const data=gzipSync(serverTiming.encode(room),{level:1});
+        capacity.network("httpOut",data.byteLength);
+        res.writeHead(200,{"content-type":"application/json; charset=utf-8","content-length":data.byteLength,
+          "content-encoding":"gzip","cache-control":"no-store","x-content-type-options":"nosniff"});
+        return res.end(data);
       }
       match = url.pathname.match(/^\/v1\/restaurants\/([^/]+)\/layout$/);
       if (method === "GET" && match) return send(res, 200, getLayout(db, registry, decodeURIComponent(match[1]!)));

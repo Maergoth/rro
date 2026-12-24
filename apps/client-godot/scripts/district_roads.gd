@@ -109,6 +109,12 @@ func resolve_cells(places:Array) -> bool:
 		if k.x<0 or k.y<0 or k.x>=cells.x or k.y>=cells.y:continue
 		var front:=1 if place.get("facing",-1)<0 else 2
 		if place.get("kind")=="fishing":front|=4
+		if place.get("kind") in ["fuel","clinic"]:front|=8|16
+		# The lot behind each restaurant and the east quay require the
+		# same connected approach on a legacy street and a surveyed one.
+		if place.get("kind") in ["restaurant","fishing"]:
+			front|=16 if place.kind=="fishing" or fposmod(place.x,BLOCK)>20. else 8
+			if place.get("shopShape","") in ["block","wide"]:front|=8|16
 		lots[k]=int(lots.get(k,0))|front
 	if mask and lots==protected:return false
 	protected=lots
@@ -134,6 +140,8 @@ func resolve_cells(places:Array) -> bool:
 		for k:Vector2i in protected:
 			if protected[k]&1:_frontage(k,1)
 			if protected[k]&2:_frontage(k+Vector2i.DOWN,1)
+			if protected[k]&8:_frontage(k,2)
+			if protected[k]&16:_frontage(k+Vector2i.RIGHT,2)
 		for k:Vector2i in access:
 			if access[k]&1:_frontage(k,1)
 			if access[k]&2:_frontage(k,2)

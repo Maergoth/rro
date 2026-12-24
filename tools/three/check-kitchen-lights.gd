@@ -44,12 +44,36 @@ func run() -> void:
 			layout.objects.append({"id":item[0]+str(offset),"definitionId":item[0],"x":offset+item[1],
 				"y":item[2],"rotation":90 if item[0]=="range" else 0})
 	room.stage(layout)
+	check(is_instance_valid(room.interiors.kit) and room.interiors.kit.position.y>room.interiors.dimmer.get_parent().position.y,"Kit missing above light switch")
 	var lights:=room.overhead.duplicate()
+	var panels:=0
+	for lamp in lights:
+		if lamp.position.x>=7. and lamp.position.y>2.4:
+			panels+=1
+			check(lamp.light_energy>=3. and lamp.spot_range>=4. and lamp.spot_angle>=60.,"Kitchen worktops have poor direct coverage")
+	check(panels>=4,"Missing work lights")
 	var shadow:=room.shadow_owner
 	check(shadow!=null and lights.size()>8,"Missing fixtures or local shadow")
 	check(lights[0].position.x>7. and lights[1].position.x<7.,"Missing purchased pendants")
 	for level in [0.,.4,1.,1.5,2.,0.]:
 		room.preview_dimmer(level)
+		var dining:float=room.lens.environment.ambient_light_energy
+		room.work_light(Vector3(7.,1.65,3.))
+		var threshold:float=room.lens.environment.ambient_light_energy
+		room.work_light(Vector3(10.,1.65,3.))
+		var work:float=room.lens.environment.ambient_light_energy
+		check(work>=.29 and dining<threshold and threshold<work,"Dimmer or abrupt exposure at pass")
+		room.hardware.collect_lights(room)
+		var feed:PackedFloat32Array=room.hardware.lamps
+		var traced:=0
+		for i in range(0,feed.size(),12):
+			if feed[i]<7. or feed[i+1]<2.4 or feed[i+3]<4.:continue
+			check(feed[i+7]<=.501 and feed[i+4]>1.,"Kitchen cone too dark or narrow in ray tracing buffer")
+			traced+=1
+		check(traced>=4,"Ray tracing missed the overhead work lights")
+		check(not room.hardware.collect_lights(room),"Identical ray lighting rebuilt")
+		room.work_light(Vector3(3.,1.65,3.))
+		check(is_equal_approx(room.lens.environment.ambient_light_energy,dining),"Kitchen fill leaked into dining")
 		check(is_equal_approx(room.interiors.dining_lens.get_shader_parameter("power"),room.house_gain),"Dining glass missed dimmer")
 		check(room.interiors.kitchen_lens.get_shader_parameter("power")==1.,"Kitchen glass dimmed")
 		check(is_equal_approx(room.interiors.dimmer.position.y,-.073+.053*level),"Switch stopped tracking")
@@ -96,6 +120,8 @@ func run() -> void:
 	Video.values.lighting=0
 	room.refresh_lighting()
 	check(not room.shadow_owner and room.overhead.all(func(l):return not l.visible),"Lowest quality enabled local lighting")
+	room.work_light(Vector3(10.,1.65,3.))
+	check(room.lens.environment.ambient_light_energy>.55,"Kitchen missing low quality fill")
 	Video.values.lighting=2
 	room.refresh_lighting()
 	check(is_equal_approx(lights[0].light_energy,2.15) and lights[1].light_energy<2.15,"Quality change reset the dimmer")

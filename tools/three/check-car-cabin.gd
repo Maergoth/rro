@@ -133,7 +133,10 @@ func run() -> void:
 			check(cab.cluster.beam_signal.visible,"low beam indicator resumes")
 		point_at(b,cab.navigation.to_global(cab.button_at(1)),"route")
 		click(b)
-		check(b.automatic,"auto via console")
+		check(b.automatic==cab.touch_display(),"Auto needs the built-in tablet, including with a phone mounted")
+		if not cab.touch_display():
+			press(b,KEY_F)
+			check(not b.automatic and b.hud.toast.contains("built-in tablet"),"Manual-only car explains the restriction")
 		b.manual()
 		point_at(b,cab.navigation.to_global(cab.button_at(2)),"map" if cab.touch_display() else "mute")
 		point_at(b,cab.doors[0].to_global(Vector3(.08,.711,.449)),"door0")

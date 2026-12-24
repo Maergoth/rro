@@ -18,7 +18,8 @@ import {cleaningBays,openingChecklist} from "./opening.js";
 import {restaurantMenu} from "./menu.js";
 import {recordMenuUpkeep} from "./menu-upkeep.js";
 import {monthlyUpkeep} from "./house-upkeep.js";
-import {serviceEdges} from "./floor-visits.js";
+import {floorAccess,serviceEdges} from "./floor-visits.js";
+import {wallFixtures} from "./room-lighting.js";
 import { bayOptions, checkBuilding, changeLot, changeMount, lotProps, lotSize, objectLimit, outdoorLimit, parking } from "./parking.js";
 import type { ContentRegistry } from "./content.js";
 import { newId, transaction } from "./database.js";
@@ -540,6 +541,25 @@ const layoutEntrance=prepareOnce(`SELECT grid_x+0.5 x,grid_y+0.5 y,edge FROM wal
     ORDER BY CASE opening_type WHEN 'door' THEN 0 WHEN 'arch' THEN 1 ELSE 2 END,grid_y,grid_x LIMIT 1`);
 const ratingObjects=prepareOnce(`SELECT definition_id AS definitionId,equipment_rank AS rank,wear,state,f.sku FROM object_instances o
     LEFT JOIN object_fittings f ON o.id=f.object_id AND f.slot='tabletop' WHERE restaurant_id=? AND o.id NOT GLOB 'pos_*' ORDER BY placed_at`);
+
+export function streetEntrance(db:Database,id:string,height:number,width:number){
+  return layoutEntrance(db).get(id,height-1,width-1);
+}
+
+// Read the same plan as the workers. No shift creation, simulation tick,
+// subscription, seating, worker credentials or private management data.
+export function streetDiningRoom(db:Database,registry:ContentRegistry,id:string){
+  const row=restaurantRow(db,id);
+  if(!row.build_width||!row.build_height)throw new ApiError(409,"This lot has no dining room yet.");
+  const plan=getLayout(db,registry,id,false);
+  const {restaurantId,entrance,width,height,floorTypes,cells,walls,objects,rooms,restroom,
+    janitorDock,walkIn,dumpster,switches,tableSlides,toolBays}=plan;
+  const mounts=wallFixtures(plan,floorAccess({...plan,walkToWork:true},registry.furnitureById));
+  const restaurant={id,name:row.name,regionId:row.region_id,concept:row.concept,style:row.style,
+    isNpc:!!row.is_npc&&!row.owner_character_id};
+  return {restaurant,lightLevel:row.light_level,layout:{restaurantId,entrance,width,height,
+    floorTypes,cells,walls,objects,rooms,restroom,janitorDock,walkIn,dumpster,...mounts,switches,tableSlides,toolBays}};
+}
 
 export function getLayout(db: Database, registry: ContentRegistry, restaurantId: string, builder=true): Record<string, unknown> {
   ensureLayout(db, registry, restaurantId);

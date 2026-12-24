@@ -20,6 +20,9 @@ var _ice:Array[MeshInstance3D]=[]
 var _bottle:Node3D
 var _rest:=Transform3D.IDENTITY
 var _source:=-1
+var motion:=preload("res://scripts/bar_bottle_motion.gd").new()
+var _missing:Node3D
+var _grip_clearance:=0.
 var _training:=false
 var _seat_offset:=0.
 var _serving_offset:=0.
@@ -76,6 +79,7 @@ func _cylinder(radius:float) -> MeshInstance3D:
 	return _part(mesh,Color.WHITE)
 
 func _install(model:Node3D) -> void:
+	motion.setup(model)
 	_rig=Node3D.new()
 	model.add_child(_rig)
 	_cup=Cup.new()
@@ -119,9 +123,20 @@ func _stow() -> void:
 	if is_instance_valid(_stream):_stream.hide()
 	_bottle=null
 	_source=-1
+	motion.reset()
+
+func shatter() -> void:
+	_missing=_bottle
+	_missing.hide()
+	_stow()
+
+func replace_bottle() -> void:
+	if is_instance_valid(_missing):_missing.show()
+	_missing=null
 
 func clear() -> void:
 	_stow()
+	replace_bottle()
 	if is_instance_valid(_cup):_cup.position=MAT
 	if is_instance_valid(_jar):_jar.show()
 	if not is_instance_valid(_rig):return
@@ -186,32 +201,63 @@ func _lift(at:Vector2) -> Vector3:
 
 # Aim through the pointer on the horizontal plane of the actual opening.
 # A rotated well or differently scaled viewport uses the same local radius.
-func _impact(at:Vector2) -> Vector3:
+func _impact(at:Vector2,height:float=rim.y) -> Vector3:
 	var pixel:Vector2=_view.get_global_transform_with_canvas().affine_inverse()*at
 	pixel*=Vector2(_view.viewport_3d.size)/_view.size.max(Vector2.ONE)
 	var lens:Camera3D=_view.lens
 	var start:=_rig.to_local(lens.project_ray_origin(pixel))
 	var ray:=_rig.global_basis.inverse()*lens.project_ray_normal(pixel)
 	if ray.y>=-.001:return Vector3.INF
-	return start+ray*((rim.y-start.y)/ray.y)
+	return start+ray*((height-start.y)/ray.y)
 
-func carry_bottle(i:int,at:Vector2,lift:float,pouring:bool,clearance:=0.) -> bool:
+func carry_bottle(i:int,at:Vector2,lift:float,pouring:bool,clearance:=0.,hand_distance:=0.) -> bool:
 	if not is_instance_valid(_rig):return false
 	if i!=_source:
 		_stow()
 		_source=i
 		_bottle=_rig.get_parent().get_node_or_null("Bottle"+str(i))
-		if is_instance_valid(_bottle):_rest=_bottle.transform
+		if is_instance_valid(_bottle):
+			_rest=_bottle.transform
+			# A grab at the cap starts higher on the screen. Keep it at
+			# the same depth as a label grab on pickup and return.
+			_grip_clearance=clampf((_rest.origin.z+.11-_impact(at,_rest.origin.y+.20).z)*.9,0.,.24)
 	if not is_instance_valid(_bottle):return false
 	landing=_impact(at)
 	if not landing.is_finite():return false
-	# Gradually transfer the grip to the spout. Changing the tilt pivots
-	# around that spout and never changes the point of impact.
-	_bottle.rotation.z=-2.1 if pouring else -1.47*lift
+	# Draw the bottle out of its slot before tilting. The reverse path
+	# straightens it in front of the row before it settles into place.
+	var lane:=_rest.origin.z+.125
+	var upright:=_rest.translated(Vector3(0,clearance,.125*smoothstep(0.,.20,lift)))
+	var tilt:=smoothstep(.20,1.,lift)
+	var aimed:=lift>=1. and landing.distance_squared_to(rim)<=radius*radius
+	var axis:=Basis(Vector3.BACK,-2.1 if pouring and aimed else -1.47*tilt)
 	var spout:=landing+Vector3.UP*DROP
-	_bottle.position=(_rest.origin+Vector3.UP*clearance).lerp(spout-_bottle.basis.y*NECK,lift)
-	if pouring:_stream.position=spout-Vector3.UP*_stream.scale.y*.5
-	return lift>=1. and landing.distance_squared_to(rim)<=radius*radius
+	# The shoulder plane is independent of glass height. Reaching back
+	# into the row can hit a neighbour in either a tall or short recipe.
+	var reach:=_impact(at,_rest.origin.y+.20+_grip_clearance)
+	var push:=1.-smoothstep(_rest.origin.z,lane,reach.z)
+	if not motion.rack.is_empty():push*=1.-smoothstep(motion.rack[-1].x+.34,motion.rack[-1].x+.54,reach.x)
+	spout.z=maxf(lane,spout.z)
+	spout=spout.lerp(reach,push)
+	var goal:=Transform3D(axis,upright.origin.lerp(spout-axis.y*NECK,tilt))
+	var start:=_bottle.transform
+	var in_slot:=is_zero_approx(_bottle.rotation.z) and is_equal_approx(start.origin.x,_rest.origin.x)
+	if in_slot and lift<=.2:
+		_bottle.transform=goal
+		return false
+	if in_slot or lift<=.2:
+		var gate:=upright
+		gate.origin.z=lane
+		if not in_slot:
+			_bottle.transform=motion.move(i,start,gate,hand_distance)
+			if motion.contact>=0:return false
+			_bottle.transform=goal
+			return false
+		start=gate
+	_bottle.transform=motion.move(i,start,goal,hand_distance)
+	if motion.contact>=0:return false
+	if pouring and aimed:_stream.position=spout-Vector3.UP*_stream.scale.y*.5
+	return aimed
 
 func carry_glass(at:Vector2) -> void:
 	if is_instance_valid(_cup):_cup.position=_lift(at)-Vector3.UP*.078 if at.is_finite() else MAT

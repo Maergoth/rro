@@ -1,4 +1,5 @@
 import {ApiError} from "./types.js";
+import {SaltCrypt} from "./salt-crypt.js";
 
 // Mirrors scripts/phone_run.gd. Each pair is a zero-based tick and a single
 // control. Integer physics keeps the two implementations in lockstep.
@@ -22,18 +23,41 @@ class Run {
 
 class Kite extends Run {
   y=180; dy=0; shield=1; grace=0; gates=0; wide=0; magnet=0;
+  boost=false; gold=50; fallLimit=11; protection=16; clean=0;
+  options:number[]=[];
+  override reward(){
+    this.level++;this.points+=100;this.draft=0;
+    this.options=[];
+    const weights=[20,this.wide>=60?0:13,20,13,8,8,this.fallLimit<=6?0:4,10,4,1];
+    for(let i=0;i<3;i++){
+      let ticket=this.roll(weights.reduce((sum,n)=>sum+n,0));
+      const perk=weights.findIndex(n=>(ticket-=n)<0);
+      this.options.push(perk);weights[perk]=0;
+    }
+  }
   towers=[{x:335,y:180},{x:610,y:110+this.roll(141)},{x:885,y:110+this.roll(141)}];
   step(action:number){
     if(this.draft>=0){
-      const p=this.choose(action);
-      if(p===0)this.shield++;
-      if(p===1)this.wide+=5;
-      if(p===2)this.magnet+=12;
+      if(action<1||action>3)bad();
+      this.draft=-1;
+      switch(this.options[action-1]){
+        case 0:this.shield++;break;
+        case 1:this.wide+=6;break;
+        case 2:this.magnet+=16;break;
+        case 3:this.bonus+=15;break;
+        case 4:this.gold+=50;break;
+        case 5:this.shield+=2;break;
+        case 6:this.fallLimit=Math.max(6,this.fallLimit-3);break;
+        case 7:this.protection+=24;break;
+        case 8:this.clean+=30;break;
+        case 9:this.gold*=2;this.shield+=2;break;
+      }
       return;
     }
-    if(action<0 || action>1)bad();
-    const speed=Math.min(10,5+this.level);
-    this.dy=action?-8:Math.min(11,this.dy+1);
+    if(action!==0 && action!==1 && action!==4 && action!==5)bad();
+    if(action&4)this.boost=!this.boost;
+    const speed=Math.min(10,5+this.level)*(this.boost?2:1);
+    this.dy=action&1?-8:Math.min(this.fallLimit,this.dy+1);
     this.y+=this.dy;
     this.grace--;
     let hit=this.y<10 || this.y>350;
@@ -42,20 +66,30 @@ class Kite extends Run {
       const offset=Math.abs(t.y-this.y);
       if(Math.abs(t.x-105)<=28 && offset+10>Math.min(104,Math.max(43,74-3*this.level)+this.wide))hit=true;
       if(t.x<105 && t.x+speed>=105){
-        this.points+=60+this.bonus+(offset<=18+this.magnet?50:0);
-        if(++this.gates%4===0)this.reward();
+        this.points+=60+this.bonus+(offset<=18+this.magnet?this.gold:0)+(!hit&&this.grace<=0?this.clean:0);
+        if(++this.gates%40===0)this.reward();
       }
       if(t.x< -24){t.x+=825;t.y=110+this.roll(141);}
     }
     if(hit){
       if(this.grace<=0 && this.shield--<=0){this.ended=true;return;}
-      this.grace=16;this.dy=0;this.y=180;
+      this.grace=this.protection;this.dy=0;this.y=180;
     }
   }
 }
 
 class Kiln extends Run {
   grid:number[]=Array(96).fill(0);
+  options:number[]=[];big=0;multiplier=1;
+  override reward(){
+    this.level++;this.draft=0;this.options=[];
+    const weights=[12,this.slow<18?20:0,8,20,12,8,4,1,4];
+    for(let i=0;i<3;i++){
+      let ticket=this.roll(weights.reduce((sum,n)=>sum+n,0));
+      const perk=weights.findIndex(n=>(ticket-=n)<0);
+      this.options.push(perk);weights[perk]=0;
+    }
+  }
   x=3; y=0; rot=0; fall=0; placed=0; slow=0; chain=0;
   pair=[this.roll(4)+1,this.roll(4)+1];
   next=[this.roll(4)+1,this.roll(4)+1];
@@ -64,8 +98,11 @@ class Kiln extends Run {
     for(let i=88;i<96;i+=2)this.grid[i]=this.grid[i+1]=1+((i-88)/2+seed)%4;
   }
   valid(x:number,y:number,rot:number){
-    const a=x+[1,0,-1,0][rot]!,b=y+[0,1,0,-1][rot]!;
-    return x>=0 && x<8 && a>=0 && a<8 && y<12 && b>=0 && b<12 && !this.grid[x+y*8] && !this.grid[a+b*8];
+    for(let i=0;i<this.pair.length;i++){
+      const a=x+i*[1,0,-1,0][rot]!,b=y+i*[0,1,0,-1][rot]!;
+      if(a<0 || a>=8 || b<0 || b>=12 || this.grid[a+b*8])return false;
+    }
+    return true;
   }
   settle(){
     for(let combo=1;;combo++){
@@ -92,15 +129,28 @@ class Kiln extends Run {
         }
       }
       if(!cleared)break;
-      this.points+=cleared*(20+this.bonus)*combo+this.chain;
+      this.points+=cleared*(20+this.bonus)*(1+(combo-1)*this.multiplier)+this.chain+(cleared>=6?this.big:0);
     }
   }
   step(action:number){
     if(this.draft>=0){
-      const p=this.choose(action);
-      if(p===0){this.grid.fill(0,88);this.settle();}
+      if(action<1||action>3)bad();
+      this.draft=-1;
+      const p=this.options[action-1];
+      if(p===0||p===4||p===8){
+        const col=this.grid.findIndex(v=>v!==0)%8;
+        for(let i=0;i<96;i++){
+          if(!this.grid[i] || (p===4?i%8!==col:i<(p===8?80:88)))continue;
+          this.grid[i]=0;this.points+=20+this.bonus;
+        }
+        this.settle();
+      }
       if(p===1)this.slow+=2;
       if(p===2)this.chain+=65;
+      if(p===3)this.bonus+=10;
+      if(p===5)this.next.fill(this.next[0]!);
+      if(p===6)this.big+=100;
+      if(p===7)this.multiplier+=2;
       return;
     }
     if(action<0 || action>4)bad();
@@ -110,10 +160,10 @@ class Kiln extends Run {
     this.fall=0;
     while(this.valid(this.x,this.y+1,this.rot)){this.y++;if(action!==4)return;}
     const index=this.x+this.y*8;
-    this.grid[index]=this.pair[0]!;
-    this.grid[index+[1,8,-1,-8][this.rot]!]=this.pair[1]!;
+    for(let i=0;i<this.pair.length;i++)this.grid[index+[1,8,-1,-8][this.rot]!*i]=this.pair[i]!;
     this.settle();
     this.x=3;this.y=0;this.rot=0;this.pair=this.next;this.next=[1+this.roll(4),1+this.roll(4)];
+    if(this.placed+2>=12)this.next.push(1+this.roll(4));
     if(!this.valid(3,0,0))this.ended=true;
     else if(++this.placed%6===0)this.reward();
   }
@@ -123,7 +173,26 @@ class Pearl extends Run {
   x=300; y=26; vx=0; vy=0; balls=6; age=0; cleared=0; wide=0; combo=0; clock=0; streak=0;
   pegs=this.rack();
   rack(){
-    return Array.from({length:45},(_,i)=>({x:50+62*(i%9)+this.roll(21)-10,y:86+51*Math.floor(i/9)+this.roll(13)-6}));
+    const rows=Math.min(7,4+this.level);
+    const result=Array.from({length:rows*9},(_,i)=>{
+      const col=i%9,row=Math.floor(i/9),dx=this.roll(21)-10,dy=this.roll(13)-6;
+      let x=50+62*col+dx,y=86+Math.trunc(204*row/(rows-1))+dy;
+      if(this.level>1){
+        x=60+60*col+Math.trunc(dx/2);
+        switch((this.level-2)%3){
+          case 0:x+=row%2?16:-16;break;
+          case 1:y+=9*(Math.abs(col-4)-2);break;
+          case 2:x+=8*(row%3-1);y+=[0,18,24,18,0,-18,-24,-18,0][col]!;break;
+        }
+        y+=Math.trunc(dy/2)-dy;
+      }
+      return {x,y,orange:false};
+    });
+    for(let i=0;i<Math.min(9,2+this.level);i++){
+      const row=(i*3+Math.floor(i/3))%rows,col=[4,1,7,3,6,2,5,0,8][i]!;
+      result[row*9+col]!.orange=true;
+    }
+    return result;
   }
   step(action:number){
     if(this.draft>=0){
@@ -151,75 +220,21 @@ class Pearl extends Run {
         this.vx-=Math.trunc(k*dx/d);this.vy-=Math.trunc(k*dy/d);
       }
       this.pegs.splice(i,1);
-      this.cleared++;
+      if(peg.orange)this.cleared++;
       this.points+=35+this.bonus+this.streak++*(6+this.combo);
       break;
     }
     if(this.y<348 && this.age<220)return;
     if(this.y>=348 && Math.abs(this.x-70-Math.abs(this.clock*5%920-460))<=42+this.wide){this.balls++;this.points+=25;}
     this.age=0;this.x=300;this.y=26;
-    if(this.cleared>=Math.min(24,6+2*this.level)){
+    if(this.cleared>=Math.min(9,2+this.level)){
       this.reward();this.cleared=0;this.balls+=4;this.pegs=this.rack();
     }else if(!this.balls)this.ended=true;
   }
 }
 
-type Point={x:number,y:number};
-function move(a:Point,x:number,y:number,speed:number){
-  const dx=x-a.x,dy=y-a.y,m=Math.max(speed,Math.abs(dx),Math.abs(dy));
-  a.x+=Math.trunc(dx*speed/m);a.y+=Math.trunc(dy*speed/m);
-}
-class Crypt extends Run {
-  x=300; y=180; tx=300; ty=180; hp=10; damage=1; reach=115; cooldown=0; strike=0; hurt=0;
-  enemies=this.wave();
-  wave(){
-    return Array.from({length:Math.min(15,3+this.level)},(_,i)=>{
-      const boss=!i && this.level%3===0;
-      return {x:i%2?575:25,y:26+this.roll(309),hp:(2+Math.floor(this.level/2))*(boss?3:1),boss};
-    });
-  }
-  step(action:number){
-    if(this.draft>=0){
-      const p=this.choose(action);
-      if(p===0)this.hp+=5;
-      if(p===1)this.damage++;
-      if(p===2)this.reach+=30;
-      this.enemies=this.wave();
-      return;
-    }
-    if(action===1 && this.cooldown>0 || action<0 || action>216001)bad();
-    if(action>=2){
-      this.tx=Math.max(20,Math.min(580,(action-2)%600));
-      this.ty=Math.max(20,Math.min(340,Math.floor((action-2)/600)));
-    }
-    move(this,this.tx,this.ty,7);
-    this.cooldown--;this.strike--;this.hurt--;
-    if(action===1)this.cooldown=90;
-    let nearest=sq(this.reach)+1,target=-1;
-    for(const [i,e] of this.enemies.entries()){
-      move(e,this.x,this.y,Math.min(6,2+Math.floor(this.level/3))-(e.boss?1:0));
-      const d=sq(e.x-this.x)+sq(e.y-this.y);
-      if(action===1 && d<=sq(155))e.hp-=this.damage+2;
-      if(e.hp>0 && d<nearest){target=i;nearest=d;}
-    }
-    if(this.strike<=0 && target>=0){
-      this.enemies[target]!.hp-=this.damage;
-      this.strike=9;
-    }
-    for(const e of this.enemies){
-      if(e.hp<=0)this.points+=(e.boss?200:40)+this.bonus;
-      else if(this.hurt<=0 && sq(e.x-this.x)+sq(e.y-this.y)<=sq(e.boss?36:25)){
-        this.hurt=18;this.hp-=e.boss?3:1;
-      }
-    }
-    this.enemies=this.enemies.filter(e=>e.hp>0);
-    if(this.hp<=0)this.ended=true;
-    else if(!this.enemies.length)this.reward();
-  }
-}
-
 export function replay(game:string,seed:number,ticks:number,tape:unknown[],activeBudget=MAX_TICKS){
-  const run=game==="kite"?new Kite(seed):game==="kiln"?new Kiln(seed):game==="pearl"?new Pearl(seed):new Crypt(seed);
+  const run=game==="kite"?new Kite(seed):game==="kiln"?new Kiln(seed):game==="pearl"?new Pearl(seed):new SaltCrypt(seed);
   let index=0;
   for(let i=0;i<ticks;i++){
     if(run.ended)bad();

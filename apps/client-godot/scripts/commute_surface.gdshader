@@ -12,6 +12,7 @@ uniform vec3 horizon : source_color;
 uniform vec3 sun;
 uniform float day;
 uniform float cloud;
+uniform float visibility_km = 1.03;
 // The district is translated and turned to face the home's front door indoors.
 uniform mat4 to_street = mat4(1.0);
 varying vec3 world;
@@ -228,6 +229,6 @@ void fragment() {
 		lit=mix(lit,vec3(1.,.78,.45),1.-smoothstep(.24,.99,day));
 	}
 	if(!OUTPUT_IS_SRGB) lit=pow(max(lit,vec3(0.)),vec3(2.2));
-	float fog=smoothstep(24.,103.,length(VERTEX));
+	float fog=smoothstep(.075,1.,length(VERTEX)/max(1.,visibility_km*1000.));
 	ALBEDO=mix(lit,horizon,fog);
 }

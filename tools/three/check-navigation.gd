@@ -20,7 +20,7 @@ func run() -> void:
 		shop.x=210+20*((i*31+64)%125)
 		shop.z=250+20*((i*59+3)%90)
 		data.places.append(shop)
-	var b=make(data)
+	var b=make(data.merged({"vehicle":"puddlejumper-city-car-00"},true))
 	b.board(true)
 	b.hud.show_map()
 	b.hud.select(cafe)
@@ -29,6 +29,13 @@ func run() -> void:
 	b.hud.close_map()
 	b.has_tablet=true
 	check(b.hud.route_allowed() and b.navigation_model()=="harbor","a tablet enables routes on its own")
+	b.set_destination(cafe)
+	b.start_auto()
+	check(not b.automatic,"a personal tablet is GPS only")
+	b.free()
+	b=make(data)
+	b.board(true)
+	check(b.hud.route_allowed() and b.can_auto(),"a built-in tablet supplies GPS and auto drive")
 	b.set_destination(cafe)
 	b.free_roam=false
 	var h=b.hud

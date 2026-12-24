@@ -6,6 +6,9 @@ import {loadContent} from "../dist/server/content.js";
 import {createDatabase} from "../dist/server/database.js";
 import {foundRestaurant,getLayout,moveObject,placeObject} from "../dist/server/layout-service.js";
 import {LiveService} from "../dist/server/live-service.js";
+import {healthCare} from "../dist/server/health-care.js";
+import {guestQuestion} from "../dist/server/host-hospitality.js";
+import {crewCues} from "../dist/server/crew-requests.js";
 import {setMenu} from "../dist/server/menu.js";
 import {availableMains,orderProteins} from "../dist/server/protein-stock.js";
 import {visualAnswer,pourTime} from "./visual-inputs.mjs";
@@ -479,6 +482,20 @@ test("a live host can turn away a 16-top at a six-burner house or lead it, but n
 
 test("a dinner of 16 speaks, cooks and delivers eight independent trays before the first check-back",t=>{
   const {live,db,shiftId,restaurant,view,add,account,send,walk,cap}=house(t,false,{secondRange:true});
+  // One starter employee covers every role, taking real staff breaks in
+  // the natural gaps between orders and the two waves of hot food.
+  const care=(action="view")=>healthCare(db,reg,account.characterId,"",{shiftId,action}).vitals;
+  const {firstAid:kit,zen}=care();
+  assert.ok(!zen);
+  const cold=view().layout.walkIn;
+  const rest=action=>{
+    walk(action==="first-aid"?{x:kit.x+kit.dx*.5,y:kit.y+kit.dy*.5}:{x:cold.x+cold.width/2,y:cold.y+cold.height/2});
+    const before=care(),after=care(action);
+    assert.equal(before.exhausted,false);
+    assert.equal(after.physical,before.physical+(action==="first-aid"?5:0));
+    assert.equal(after.mental,before.mental+(action==="mental"?5:0));
+    assert.equal(after.careUntil,Date.now()+60000);
+  };
   const id=add(16),order="server-seat-order",heat="cook-heat-control",prep="cook-knife-prep";
   const inspect="chef-plate-inspection",run="server-delivery-seat-match";
   cap(0);
@@ -518,7 +535,10 @@ test("a dinner of 16 speaks, cooks and delivers eight independent trays before t
   play("server-contextual-greeting");
   play("server-beverage-discovery");
   play(run);
-  t.mock.timers.tick(120000);
+  rest("first-aid");
+  t.mock.timers.tick(60000);
+  rest("mental");
+  t.mock.timers.tick(60000);
   live.heartbeat(account,shiftId);
   live.tick();
   const firstOrderAt=Date.now();
@@ -528,7 +548,9 @@ test("a dinner of 16 speaks, cooks and delivers eight independent trays before t
     if(job(prep,tray))play(prep,tray);
   }
   assert.equal(active().filter(r=>r.activityId===heat).length,16);
-  walk(checkSpots(view(),reg.furnitureById).find(s=>s.kind==="kitchen"));
+  rest("mental");
+  const kitchen=checkSpots(view(),reg.furnitureById).find(s=>s.kind==="kitchen");
+  walk(kitchen);
   // Two waves leave time for even thick, well-done cuts before refusal.
   // Use every installed burner and deliver each wave in reverse tray order.
   assert.equal(view().kitchen.available,12);
@@ -552,6 +574,8 @@ test("a dinner of 16 speaks, cooks and delivers eight independent trays before t
       assert.equal(send("kitchen.turn",{...payload,rotation:90}).completed,true);
     }
     assert.equal(live.view(view(),account.characterId).pass.filter(r=>r.partyId===id).length,trays.length);
+    rest("mental");
+    walk(kitchen);
     for(const tray of trays){
       assert.equal(job("server-two-bite-check"),undefined);
       play(inspect,tray);
@@ -560,6 +584,7 @@ test("a dinner of 16 speaks, cooks and delivers eight independent trays before t
     assert.equal(stock(),9);
   }
   assert.deepEqual(served.sort((a,b)=>a-b),Array.from({length:16},(_,i)=>i+1));
+  assert.equal(care().exhausted,false);
   assert.equal(view().parties.find(p=>p.id===id).platesOnTable,16);
   assert.equal(db.prepare("SELECT count(*) n FROM service_tasks WHERE party_id=? AND activity_id='server-two-bite-check'").get(id).n,1);
   assert.equal(db.prepare("SELECT SUM(json_extract(context_json,'$.orderCents')) n FROM service_tasks WHERE party_id=? AND activity_id=?").get(id,heat).n,0);
@@ -621,6 +646,138 @@ test("a kitchen, wall, doorway, equipment or an excessive gap prevents combining
   layout.objects.pop();
   layout.objects[1].x=10;
   assert.equal(allowed(),0);
+});
+
+function liveArrival(t){
+  const service=house(t,true);
+  const {db,view,add,claim,walk,send}=service;
+  const id=add(2);
+  const party=()=>view().parties.find(p=>p.id===id);
+  const ticket=()=>view().tasks.find(row=>row.partyId===id && row.activityId==="host-busser-arrival-dialogue");
+  const taskId=ticket().id;
+  const host=(escort,data={})=>send("task.action",{taskId,phase:0,escort,...data});
+  const approach=()=>{
+    walk(checkSpots(view(),reg.furnitureById).find(s=>s.id===id));
+    return service.live.view(view(),service.account.characterId).tasks.find(t=>t.id===taskId).challenge.seating;
+  };
+  const lead=()=>{
+    walk("host-stand");
+    const plan=claim(id).board.seating;
+    host("lead",{tableCode:plan.choices[0].code});
+  };
+  const menus=()=>{
+    assert.ok(host("seat").seatingNow);
+    t.mock.timers.tick(5000);
+    assert.ok(host("menu",{inputs:[0,0,0,true]}).menuPlaced);
+    const final=host("menu",{inputs:[1,0,0,true]});
+    assert.ok(final.completed && final.success);
+    assert.ok(view().tasks.some(row=>row.partyId===id && row.activityId==="server-contextual-greeting"));
+    return final;
+  };
+  return {...service,taskId,ticket,id,party,host,approach,lead,menus};
+}
+
+for(const result of ["correct","wrong","late"])test("a "+result+" reply on an arrival is timed once and reaches the menu score",t=>{
+  const {db,taskId,id,claim,host,approach,menus,walk,send}=liveArrival(t);
+  const context=JSON.parse(db.prepare("SELECT context_json FROM service_tasks WHERE id=?").get(taskId).context_json);
+  guestQuestion(context,context.seating,Date.now(),0);
+  db.prepare("UPDATE service_tasks SET context_json=? WHERE id=?").run(JSON.stringify(context),taskId);
+  walk("host-stand");
+  const plan=claim(id).board.seating,q=plan.question;
+  assert.deepEqual(Object.keys(q).sort(),["answers","prompt","until"]);
+  assert.equal(q.answers.length,3);
+  send("task.release",{taskId});
+  t.mock.timers.tick(3000);
+  assert.deepEqual(claim(id).board.seating.question,q,"reopening cannot reroll the question or deadline");
+  assert.throws(()=>host("answer",{choice:3}),{status:400});
+  if(result==="late")t.mock.timers.tick(9000);
+  const correct=q.answers.findIndex(line=>line.startsWith("Your server"));
+  const response=host("answer",{choice:result==="wrong"?(correct+1)%3:correct});
+  assert.equal(response.correct,result==="correct");
+  assert.equal(response.late,result==="late");
+  assert.equal(response.answer,q.answers[correct]);
+  assert.throws(()=>host("answer",{choice:correct}),{status:409});
+  host("lead",{tableCode:plan.choices[0].code});
+  assert.equal(approach().move,undefined,"a relaxed party has no relocation request");
+  assert.equal(menus().challengeModifier,8+(result==="correct"?4:result==="wrong"?-3:0));
+});
+
+for(const outcome of ["accepted","declined","blocked","taken"])test("a demanding party asks for a clean table · "+outcome,t=>{
+  const {db,live,shiftId,restaurant,id,party,ticket,lead,host,approach,menus,open,add}=liveArrival(t);
+  const first=party();
+  db.prepare("UPDATE guest_standards SET standards=82,attention_roll=10 WHERE party_id=? AND seat=1").run(id);
+  useStation(db,restaurant,"table:"+first.tableObjectId,live.offerWipe(shiftId),1,first.tableLabel);
+  lead();
+  const plan=approach(),move=plan.move;
+  assert.match(move.reason,/clean/);
+  assert.notEqual(move.table,first.tableLabel);
+  assert.equal(JSON.stringify(ticket()).includes("attention_roll"),false);
+  assert.throws(()=>host("move",{tableCode:999}),{status:409});
+  const next=open().find(o=>o.label===move.table);
+  if(outcome==="blocked")db.prepare("INSERT INTO shift_table_blocks(shift_id,object_id) VALUES(?,?)").run(shiftId,next.tableObjectId);
+  if(outcome==="taken"){
+    assert.ok(add(2));
+    assert.equal(open().some(o=>o.label===move.table),false);
+  }
+  if(outcome!=="declined"){
+    const moved=host("move",{tableCode:move.code});
+    if(outcome==="accepted"){
+      assert.ok(moved.leading && moved.moved);
+      assert.equal(moved.table,move.table);
+      assert.equal(party().tableObjectId,next.tableObjectId);
+      assert.equal(ticket().context.escort.table,move.table);
+      assert.ok(open().some(t=>t.tableObjectId===first.tableObjectId));
+      assert.equal(approach().move,undefined,"one move per party");
+      assert.throws(()=>host("move",{tableCode:move.code}),{status:409});
+    }else assert.equal(moved.moveUnavailable,true);
+  }
+  assert.deepEqual(party().order,first.order);
+  assert.equal(party().tableLabel,outcome==="accepted"?move.table:first.tableLabel);
+  assert.equal(menus().challengeModifier,outcome==="accepted"?13:8);
+});
+
+test("a host can clear a dirty tabletop and seats in role before the next reservation",t=>{
+  const {db,live,shiftId,restaurant,account,view,walk,send,open}=house(t,true);
+  const seat=open()[0];
+  for(const [key,count] of [["table:",1],["chairs:",14]]){
+    const surface=key+seat.tableObjectId;
+    useStation(db,restaurant,surface,live.offerWipe(shiftId),count,seat.label);
+    const state=live.view(view(),account.characterId);
+    const wipe=state.tasks.find(t=>t.context.surface===surface);
+    assert.equal(wipe.stop.objectId,seat.tableObjectId);
+    const calls=crewCues(state,"host-busser",account.characterId);
+    assert.ok(calls.some(c=>c.key==="wipe/"+wipe.id && c.text.includes("Table ")));
+    walk("dish-machine");
+    assert.throws(()=>send("task.claim",{taskId:wipe.id,visual:true}),/Walk to the table/);
+    walk(state.layout.interactionPoints[seat.tableObjectId][0]);
+    const claim=send("task.claim",{taskId:wipe.id,visual:true});
+    assert.equal(claim.offRole,false);
+    assert.equal(claim.rolePenalty,0);
+    assert.ok(!open().some(t=>t.tableObjectId===seat.tableObjectId));
+    const result=send("task.action",{taskId:wipe.id,phase:0,inputs:visualAnswer(claim.challenge)});
+    assert.ok(result.success && result.completed);
+    assert.ok(open().some(t=>t.tableObjectId===seat.tableObjectId));
+    assert.ok(!view().tasks.some(t=>t.id===wipe.id));
+  }
+});
+
+test("a quiet-table request uses the available seats farther from the actual entrance",t=>{
+  const {db,id,walk,view,claim,host,approach,menus,party}=liveArrival(t);
+  db.prepare("UPDATE guest_standards SET standards=93,attention_roll=1 WHERE party_id=? AND seat=2").run(id);
+  const {objects,entrance}=view().layout;
+  const distance=object=>{
+    const at=objects.find(o=>o.id===object);
+    return Math.hypot(at.x-entrance.x,at.y-entrance.y);
+  };
+  walk("host-stand");
+  const first=claim(id).board.seating.choices.sort((a,b)=>distance(a.object)-distance(b.object))[0];
+  host("lead",{tableCode:first.code});
+  const change=approach().move;
+  assert.match(change.reason,/entrance/);
+  assert.ok(host("move",{tableCode:change.code}).moved);
+  assert.ok(distance(party().tableObjectId)>=distance(first.object)+3);
+  assert.equal(approach().move,undefined);
+  assert.equal(menus().challengeModifier,13);
 });
 
 test("the host can switch tables without changing the order or stealing a later arrival's table",t=>{

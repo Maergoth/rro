@@ -8,6 +8,7 @@ const ACTIONS := {
 	KEY_A:["move_left","Move / steer left"],
 	KEY_D:["move_right","Move / steer right"],
 	KEY_SHIFT:["sprint","Sprint / boost"],
+	KEY_SPACE:["handbrake","Car handbrake"],
 	KEY_E:["interact","Interact / confirm / turn right"],
 	KEY_F:["use","Use / sit / auto drive"],
 	KEY_Q:["turn_left","Turn view left"],
@@ -21,6 +22,8 @@ const ACTIONS := {
 	KEY_V:["destination","Destination / home view"],
 	KEY_L:["headlights","Headlights"],
 	KEY_G:["garage","Garage / group up"],
+	KEY_Z:["host_greeting","Host greeting / hold door"],
+	KEY_H:["staff_care","Use first aid / take a mental break"],
 	KEY_T:["toggle_tasks","Training / test drive"],
 	KEY_R:["rotate_build_item","Call server / pack clothing"],
 }
@@ -28,11 +31,11 @@ const ARROWS := {KEY_W:KEY_UP,KEY_S:KEY_DOWN,KEY_A:KEY_LEFT,KEY_D:KEY_RIGHT}
 static var keys := {}
 static var actions := {}
 static var hints := {}
-static var tokens := RegEx.create_from_string("\\b(?:WASD|Shift|[ECIPMNVFLGTBQXR])\\b")
+static var tokens := RegEx.create_from_string("\\b(?:WASD|Shift|Space|[ECIPMNVFLGTBQXRHZ])\\b")
 
 static func allowed(key:int) -> bool:
 	# Y answers ride invitations, F8 mutes and F12 is reserved for diagnostics.
-	return (key>=KEY_A and key<=KEY_Z and key!=KEY_Y) or (key>=KEY_F1 and key<=KEY_F7) or key==KEY_SHIFT
+	return (key>=KEY_A and key<=KEY_Z and key!=KEY_Y) or (key>=KEY_F1 and key<=KEY_F7) or key in [KEY_SHIFT,KEY_SPACE]
 
 static func physical(event:InputEventKey) -> int:
 	return event.physical_keycode if event.physical_keycode else event.keycode
@@ -66,7 +69,7 @@ static func hint(template:String) -> String:
 			var word:=token.get_string()
 			if word=="WASD":
 				for key in [KEY_W,KEY_A,KEY_S,KEY_D]:result+=shortcut(key)
-			else:result+=shortcut(KEY_SHIFT if word=="Shift" else word.unicode_at(0))
+			else:result+=shortcut(KEY_SHIFT if word=="Shift" else KEY_SPACE if word=="Space" else word.unicode_at(0))
 			start=token.get_end()
 		hints[template]=result+template.substr(start)
 	return hints[template]
@@ -86,7 +89,7 @@ static func valid(mapping:Dictionary) -> bool:
 	for action in ACTIONS:
 		var key=mapping.get(action)
 		if not key is int or not allowed(key) or assigned.has(key):return false
-		if key==KEY_SHIFT and action!=KEY_SHIFT:return false
+		if key in [KEY_SHIFT,KEY_SPACE] and action!=key:return false
 		assigned[key]=true
 	return mapping.size()==ACTIONS.size()
 
@@ -95,6 +98,14 @@ static func load_saved(path:=FILE) -> void:
 	var mapping:=defaults()
 	if config.load(path)==OK:
 		for action in ACTIONS:mapping[action]=config.get_value("keys",ACTIONS[action][0],action)
+		# A player may already have bound H to another action before staff
+		# care existed. Only an action absent from the file may be moved.
+		for action in ACTIONS:
+			if config.has_section_key("keys",ACTIONS[action][0]) or mapping.values().count(action)==1:continue
+			for key in range(KEY_A,KEY_Z+1):
+				if allowed(key) and mapping.find_key(key)==null:
+					mapping[action]=key
+					break
 	apply(mapping if valid(mapping) else defaults())
 
 static func save(mapping:Dictionary,path:=FILE) -> Error:

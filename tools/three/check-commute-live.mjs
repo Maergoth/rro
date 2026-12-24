@@ -13,6 +13,7 @@ import {signup} from "../../dist/server/auth.js";
 import {train} from "../../dist/server/training.js";
 import {buyStartingCar,previewNewCars} from "../../dist/server/starting-car.js";
 import {changeHousing} from "../../dist/server/housing.js";
+import {startingDevice} from "../../dist/server/personal-devices.js";
 import {foundRestaurant} from "../../dist/server/layout-service.js";
 import {currentPresence} from "../../dist/server/home-visits.js";
 import {businessLots,dealerLots,location,areaAt,width} from "../../dist/server/district-lots.js";
@@ -33,7 +34,7 @@ const diner=signup(db,reg,{username:"TripDiner",password:"TestingTrip123",email:
 const guest=diner.account.characterId;
 train(db,reg,guest,{starter:true,points:1,strengths:["dexterity","dexterity","luck","stamina","intellect"],skills:["cook-fundamental-1"]});
 buyStartingCar(db,reg,guest,{bike:true});
-for(const key of [id,guest])db.prepare("INSERT INTO households(character_id,phone,provisions) VALUES(?,1,'{}')").run(key);
+for(const key of [id,guest])startingDevice(db,key);
 db.prepare("INSERT INTO career_paths VALUES(?,'solo')").run(guest);
 db.prepare("UPDATE characters SET home_region_id=?,cash_cents=9000000 WHERE id=?").run(regionId,guest);
 db.prepare(`INSERT INTO employments(id,character_id,restaurant_id,region_id,role_id,hired_at)
