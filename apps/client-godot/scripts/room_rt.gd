@@ -17,61 +17,7 @@ var lamp_stamp:=[]
 var lamps:=PackedFloat32Array()
 var room_ref:WeakRef
 
-# Keep the fixed room light. Higher fidelity uses up to three additional
-# shadow maps close to the player. There is no per-frame light sort or
-# screen-space darkening of entire faces in front of the occluder.
-const NEAR_MAPS:=3
-var nearby_shadows:Array[SpotLight3D]=[]
-var preferred:Array[SpotLight3D]=[]
-var last_eye:=Vector3.INF
-
-func _clear_shadows(view) -> void:
-	for light in nearby_shadows:
-		if is_instance_valid(light):
-			light.shadow_enabled=light==view.shadow_owner
-			light.shadow_opacity=1.
-	nearby_shadows.clear()
-	preferred.clear()
-	last_eye=Vector3.INF
-
-func _fixture_shadows(view,dt:float) -> void:
-	if not (Video.rt_mask()&1) or not view.shadow_owner:return
-	var eye:Vector3=view.lens.global_position
-	if last_eye.distance_squared_to(eye)>.32*.32:
-		last_eye=eye
-		preferred.clear()
-		var scores:Array[float]=[]
-		for light:SpotLight3D in view.shadow_candidates:
-			if light==view.shadow_owner or not light.visible:continue
-			var d:=light.global_position.distance_squared_to(eye)
-			if d>36.:continue
-			# Favor the current fixtures slightly when between two tables.
-			var score:=d*(.84 if nearby_shadows.has(light) else 1.)
-			var slot:=scores.bsearch(score)
-			if slot>=NEAR_MAPS:continue
-			scores.insert(slot,score)
-			preferred.insert(slot,light)
-			if scores.size()>NEAR_MAPS:
-				scores.pop_back()
-				preferred.pop_back()
-	for i in range(nearby_shadows.size()-1,-1,-1):
-		var light:=nearby_shadows[i]
-		if preferred.has(light):continue
-		light.shadow_opacity=move_toward(light.shadow_opacity,0.,dt*4.)
-		if light.shadow_opacity<=0.:
-			light.shadow_enabled=false
-			light.shadow_opacity=1.
-			nearby_shadows.remove_at(i)
-	for light in preferred:
-		if not nearby_shadows.has(light):
-			if nearby_shadows.size()>=NEAR_MAPS:continue
-			nearby_shadows.append(light)
-			light.shadow_opacity=0.
-			light.shadow_enabled=true
-		light.shadow_opacity=move_toward(light.shadow_opacity,.82,dt*4.)
-
 func stop(view) -> void:
-	_clear_shadows(view)
 	if not effect:return
 	view.lens.compositor=null
 	effect.unavailable.disconnect(_disable)
@@ -99,7 +45,6 @@ func configure(view) -> void:
 	if not Video.rt_mask() or not active:
 		stop(view)
 		return
-	_clear_shadows(view)
 	if not effect:
 		geometry=Scene.new()
 		room_ref=weakref(view)
@@ -144,9 +89,8 @@ func collect_lights(view) -> bool:
 				-1.,0.,0.,0.,light.omni_attenuation*.5]))
 	return true
 
-func update(view,delta:float) -> void:
+func update(view,_delta:float) -> void:
 	if not effect:return
-	if not view.residential:_fixture_shadows(view,delta)
 	if collect_lights(view):
 		var features:=Video.rt_mask()|(HOME if view.residential else 0)
 		var bounds:=Vector3(view.map_size.x,view.WALL_HEIGHT,view.map_size.y)

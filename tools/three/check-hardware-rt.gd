@@ -81,14 +81,19 @@ func run() -> void:
 	# Known light over the worktop and a head-height occluder off camera.
 	room._downlight(Vector3(3.,2.31,1.9),Color("fff1cd"),1.9,3.,46.)
 	var control:Image
+	var shadow_maps:Array=[]
 	for mask in [0,1,4,5]:
 		Video.values.lighting=4 if mask&1 else 2
 		Video.values.shadows=3
 		Video.values.reflections=3 if mask&4 else 0
 		Video.apply_quality(root)
 		room.viewport_3d.size=Vector2i(640,400)
+		room._check_frontage()
 		check(Video.rt_mask()==mask,"Feature mask mismatch")
 		check(room.shadow_owner and room.shadow_owner.shadow_enabled,"The anchor lamp lost its shadow")
+		var selected:=room.overhead.filter(func(lamp):return lamp.shadow_enabled)
+		if not mask:shadow_maps=selected
+		check(selected==shadow_maps and selected.size() in [2,3,4],"Hardware features changed restaurant fixture shadows")
 		check(Engine.get_meta("rro_video").rays==(2 if mask&1 else 1),"Missing contact shadows")
 		check(not room.reflections.texture and not room.lens.environment.ssr_enabled,"Software fallback still active")
 		var image:=await sample(str(mask))

@@ -34,6 +34,8 @@ func run() -> void:
 		Video.values.lighting=[0,1,1,2,3][mode]
 		Video.values.shadows=[0,0,1,2,3][mode]
 		Video.apply_quality(root)
+		# The replay freezes normal frame processing at this camera pose.
+		room._check_frontage()
 		for i in 45:await RenderingServer.frame_post_draw
 		var times:Array[int]=[]
 		var start:=Time.get_ticks_usec()
@@ -56,7 +58,7 @@ func run() -> void:
 	for light in room.overhead:
 		if light.distance_fade_enabled:quit(1);return
 		if light.shadow_enabled:maps+=1
-	if maps!=1:quit(1);return
+	if maps<2 or maps>4:quit(1);return
 	var energy:=owner.light_energy
 	for level in [1,0,2]:
 		data.shift.lightLevel=level
@@ -69,7 +71,7 @@ func run() -> void:
 			quit(1)
 			return
 		energy=owner.light_energy
-	print("Single stable fixture shadow and room dimmer passed")
+	print("Stable anchor, ",maps," fixture shadows and room dimmer passed")
 	room.queue_free()
 	await process_frame
 	quit()

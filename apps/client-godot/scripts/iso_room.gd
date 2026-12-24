@@ -83,6 +83,7 @@ var house_lights: Array[SpotLight3D] = []
 var house_gain:=1.
 var shadow_candidates: Array[SpotLight3D] = []
 var shadow_owner: SpotLight3D
+var fixture_shadows:=preload("res://scripts/restaurant_shadows.gd").new()
 var light_level:=2
 var fixture_fill:Array
 var dining_fill:=.16
@@ -153,8 +154,10 @@ func _show_frontage(on:bool) -> void:
 	# vehicles. The daylight fixtures must stay active with the street hidden.
 	if is_instance_valid(weather._shower):weather._shower.visible=on and weather.rain>.005
 
-func _check_frontage() -> void:
+func _check_frontage(delta:=1.) -> void:
 	if not is_visible_in_tree() or not eye_view:return
+	if shadow_owner:fixture_shadows.update(self,lens,delta)
+	if not playable:return
 	work_light(lens.position)
 	# Allow the real exterior materials to warm under the loading screen.
 	var show_all:=has_meta("loading_phase") or lens.projection!=Camera3D.PROJECTION_PERSPECTIVE
@@ -272,8 +275,11 @@ func _configure_fixtures() -> void:
 	# Homes select from switched lights after applying the blinds and circuits.
 	if residential:return
 	var cast_local:bool=mode>0 and Video.values.get("shadows",2)==3
-	viewport_3d.positional_shadow_atlas_size=(2048 if playable and Video.rt_mask()&1 else 1024) if cast_local else 0
-	# Restaurants keep one anchor light. The hardware pass adds nearby maps.
+	var multiple:=eye_view and shadow_candidates.size()>1
+	viewport_3d.positional_shadow_atlas_size=(2048 if multiple else 1024) if cast_local else 0
+	# The cutaway keeps its stable anchor. In first person the same raster
+	# budget applies with and without a hardware bounce-light pass.
+	if not cast_local or not eye_view:fixture_shadows.clear()
 	var center:=map_size*.5
 	var distance:=INF
 	var best:SpotLight3D
@@ -310,6 +316,7 @@ func _downlight(at:Vector3,tint:Color,energy:float,reach:float,angle_deg:float,w
 	if not wall:shadow_candidates.append(light)
 
 func place_lights(layout: Dictionary) -> void:
+	fixture_shadows.clear()
 	shadow_owner=null
 	shadow_candidates.clear()
 	for lamp in overhead:lamp.free()
@@ -971,7 +978,7 @@ func _process(delta: float) -> void:
 	if not is_visible_in_tree():return
 	# The first-person HUD and seated guest can move the lens after this
 	# node animates. Use the final pose before rendering the frame.
-	if playable and eye_view:_check_frontage.call_deferred()
+	if eye_view and (playable or shadow_owner):_check_frontage.call_deferred(delta)
 	var sample:=Time.get_ticks_usec()
 	elapsed+=delta
 	# Start during prep. Once guests arrive, LiveDiners continues the same

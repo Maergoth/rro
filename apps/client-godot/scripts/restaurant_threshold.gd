@@ -69,6 +69,10 @@ func _process(dt:float) -> void:
 	if not staged:return
 	if not ready_room and staged.furnish_slice(1500):reveal()
 	if ready_room and is_instance_valid(visible_shop):
+		# The staged room's own camera is suspended until the shift starts.
+		if street.stage.positional_shadow_atlas_size!=staged.viewport_3d.positional_shadow_atlas_size:
+			street.stage.positional_shadow_atlas_size=staged.viewport_3d.positional_shadow_atlas_size
+		staged.fixture_shadows.update(staged,street.lens,dt)
 		var angle:float=-1.36 if waiting_at_door else 0.
 		visible_shop.leaf.rotation.y=move_toward(visible_shop.leaf.rotation.y,angle,dt*5.8)
 
