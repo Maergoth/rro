@@ -649,7 +649,7 @@ func refresh() -> void:
 	aim()
 
 func update_controls() -> void:
-	var at_limit:bool=draft.placed>=draft.state.home.objectLimit
+	var at_limit:bool=draft.collection_size()>=draft.state.storageLimit
 	var line:="Tour" if touring else "Renting" if draft.state.home.tenure=="rent" else "Owned"
 	if family:line="With parents"
 	if guest:line="Visiting"
@@ -705,7 +705,7 @@ func update_controls() -> void:
 	controls.cancel.disabled=not tool
 	tip.text="Wheel to zoom   ·   Middle drag to pan   ·   Click furniture to move"
 	if building and not guest:tip.text="Click to move   ·   Ctrl to remove   ·   Wheel to zoom   ·   Middle drag to pan"
-	if at_limit and not guest:tip.text=Bindings.hint("Placement limit reached. Select a piece and press X to free space.")
+	if at_limit and not guest:tip.text="Furniture limit reached. Sell a piece or cancel a purchase to buy another."
 	if view.eye_view:tip.text=Bindings.hint("WASD to walk   ·   Mouse to aim   ·   B to open the catalog")
 	if view.eye_view and guest:tip.text=Bindings.hint("WASD to walk   ·   Click furniture to move it   ·   Ctrl + S to save")
 	if piece:tip.text="Half-tile snap   ·   Turn with ±90° or the wheel   ·   Right click cancels"

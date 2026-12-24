@@ -114,7 +114,8 @@ func switch(next:String) -> void:
 	if tab=="Build" and category=="Switches":choose("switch","","")
 
 func refresh() -> void:
-	total.text="%d / %d placed"%[draft.placed,draft.state.home.objectLimit]
+	total.text="%d/%d total"%[draft.collection_size(),draft.state.storageLimit]
+	total.tooltip_text="%d placed across all floors, %d in storage"%[draft.placed,draft.stored.size()]
 	for key in tabs:skin(tabs[key],LIME if key==tab else PALE)
 	for key in categories:
 		categories[key].visible=tab=="Build"
@@ -153,7 +154,7 @@ func refresh() -> void:
 	var owned:=draft.owned.values()
 	for id in draft.sales:owned.erase(draft.owned[id])
 	if stored:
-		note.text="%d stored  ·  %d / %d total pieces\nPlace a stored piece for free."%[draft.stored.size(),draft.owned.size()-draft.sales.size()+draft.purchases,draft.state.storageLimit]
+		note.text="%d stored  ·  %d placed across all floors\nPlace a stored piece for free."%[draft.stored.size(),draft.placed]
 		if inventory.is_empty():note.text=Bindings.hint("Storage is empty. Select an owned piece in the room and press X to store it.")
 	elif tab=="Rugs":
 		note.text="Rental floors stay fixed. Lay a rug over the floor and arrange furniture on top."

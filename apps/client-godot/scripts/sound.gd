@@ -7,10 +7,10 @@ const Records=preload("res://scripts/soundtrack.gd")
 const MUSIC := ["awning","blueprint","service"]
 const EFFECTS := ["tap","back","page","select","credit","complete","miss","door","alert","rank",
 	"chop","build","ceramic","glass","paper","sponge","splash","sizzle","pour","wrench","bin",
-	"scour","sweep","vacuum",
+	"scour","sweep","vacuum","fish_caught",
 	"bump","fall","slip","tray_drop","drink_drop","plate_load","glass_load","rack_slide",
 	"bucket","tool","handwash","door_leaf","chair","deadbolt","timer","wind","panel_slide","ticket_print"]
-const LEVEL := {"tap":.32,"alert":.68,"back":.58,"select":.57,"page":.58,"sizzle":.82,
+const LEVEL := {"tap":.32,"alert":.68,"back":.58,"select":.57,"page":.58,"sizzle":.82,"fish_caught":.72,
 	"scour":.44,"sweep":.50,"vacuum":.36,
 	"fall":1.32,"slip":1.25,"bump":.99,"drink_drop":.96,"tray_drop":1.02,"rack_slide":.83,
 	"handwash":.54,"bucket":.93,"wind":.25,"timer":.47,"sponge":.72,"splash":.68}

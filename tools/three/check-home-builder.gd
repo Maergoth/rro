@@ -42,7 +42,7 @@ func post_json(route:String,body:Dictionary,callback:Callable) -> void:
 	reply=callback
 
 func request_json(route:String,method:int,_body:Dictionary,callback:Callable,quiet:bool) -> void:
-	check(route=="/v1/character/inventory?fishing=1" and method==HTTPClient.METHOD_GET and quiet,"At home, read the player's equipment without a street action")
+	check(route=="/v1/character/inventory?gear=1&fishing=1" and method==HTTPClient.METHOD_GET and quiet,"At home, read the player's equipment without a street action")
 	callback.call(true,{"cashCents":7300,"ownedItems":[],"fishing":{"catalog":[{"id":"willow","kind":"rod","name":"Willow creek rod"}],"charms":[],"bait":{},"owned":["willow"],"equipped":{"rod":"willow"},"basket":{}}},200)
 
 func check_header_scale(b:Builder) -> void:
@@ -1348,12 +1348,22 @@ func run() -> void:
 	await process_frame
 	half_tiles(b)
 	b.free()
-	plan.setup(fixture("studio"))
-	for i in int(plan.state.home.objectLimit):
-		var item:=plan.candidate("chair")
-		item.x=i%10
-		item.y=i/10
-		plan.move(item)
-	check(plan.purchase_issue("bed",false)!="","Object limit missing")
+	var full_home:=fixture("furnished-tower")
+	check(Api.unpack_home(full_home),"Full tower should decode from a packed save")
+	plan.setup(full_home)
+	check(plan.floors.size()==20 and plan.placed==1000 and plan.collection_size()==1000,"Missing upper floor furnishings")
+	var lamp:Dictionary=plan.plan.objects[0].duplicate()
+	plan.select_level(19)
+	lamp.x=50
+	check(not plan.placement_issue(lamp),"A full home should allow moving a piece between floors")
+	plan.move(lamp)
+	check(plan.placed==1000 and plan.floors[0].objects.size()==49,"Moving a lamp changed the collection size")
+	plan.move(lamp,true)
+	check(plan.placed==999 and plan.collection_size()==1000 and plan.purchase_issue("floor-lamp",false)!="","Storage bypassed the purchase limit")
+	check(not plan.placement_issue(lamp),"Stored furniture must be placeable at the limit")
+	plan.move(lamp)
+	check(plan.sell(lamp.id) and not plan.purchase_issue("floor-lamp",false),"A pending sale should free a slot")
+	plan.history(false)
+	check(plan.collection_size()==1000 and plan.purchase_issue("floor-lamp",false)!="","Undo must restore the limit")
 	print("Home builder checks complete. Failures ",errors.size())
 	quit(int(not errors.is_empty()))

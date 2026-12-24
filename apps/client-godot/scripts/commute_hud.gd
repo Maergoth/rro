@@ -298,6 +298,7 @@ func refresh(delta:float) -> void:
 	compass.hide()
 	speed.text="%d  %s"%[roundi(absf(view.speed)*(2.23694 if speed_unit=="mph" else 3.6)),speed_unit]
 	if timer>0:action.text=toast
+	elif view.seated:action.text=Bindings.hint("E    Stand up")
 	elif can_ask:action.text=Bindings.hint("E    Ask for a ride")
 	elif cursor.visible:action.text="Click   ·   "+view.cockpit.cabin_view.hint
 	elif view.doors_open():action.text="Walk left to step out" if view.cockpit.cabin_view.open[0] else "Close the passenger door"
@@ -305,6 +306,7 @@ func refresh(delta:float) -> void:
 	elif view.driving and view.garage:action.text=Bindings.hint("G    Park in garage")
 	elif view.driving:action.text=""
 	elif view.shopping_homes and view.realty.target:action.text=Bindings.hint("E    Inspect    ·    ")+str(view.realty.target.title)
+	elif view.bench_target:action.text=Bindings.hint("E    Sit on bench")
 	elif view.angling and view.angling.prompt():action.text=Bindings.hint("E    ")+view.angling.prompt()
 	elif view.reading_distance:action.text=Bindings.hint("E    Read paper   ·   Jobs and shopping")
 	elif view.nearby.get("seeking",false):action.text=Bindings.hint("E    Ask about jobs at ")+str(view.nearby.name)

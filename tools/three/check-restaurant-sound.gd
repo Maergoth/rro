@@ -26,7 +26,9 @@ func run() -> void:
 	view.add_child(view.room)
 	view.room.add_child(view.lens)
 	sound.settings={"muted":false,"music":42,"effects":100}
-	assert(sound.library.size()==Audio.MUSIC.size()+Audio.EFFECTS.size())
+	assert(sound.library.size()==Audio.MUSIC.size()+Audio.EFFECTS.size()+1)
+	assert(sound.library.bar_print==sound.library.ticket_print)
+	assert(not sound.library.fish_caught.loop and absf(sound.library.fish_caught.get_length()-2.2)<.05)
 	assert(not sound.library.has("step"))
 	for name in Audio.EFFECTS:assert(sound.library[name].get_length()>.03)
 	assert(sound.library.fall.get_length()>1.)

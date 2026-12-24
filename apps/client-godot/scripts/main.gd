@@ -838,7 +838,7 @@ func board_vehicle(region:String,origin:String,slot:Dictionary,vehicle:String) -
 	car_context={"regionId":region,"originId":origin,"parking":slot,"vehicle":vehicle}
 	show_home()
 
-func show_home(arriving:=false) -> void:
+func show_home(arriving:=false,doorway:=false) -> void:
 	sound.music("awning")
 	if not bootstrap.character.homeRegionId:
 		show_region_select()
@@ -848,7 +848,7 @@ func show_home(arriving:=false) -> void:
 	clear_screen()
 	career_view=preload("res://scripts/career_view.gd").new()
 	add_child(career_view)
-	career_view.setup(self,"home",arriving)
+	career_view.setup(self,"home",arriving,doorway)
 	if arriving:return
 	if shop_return:
 		var room:=shop_return
@@ -932,7 +932,7 @@ func work_at_door(restaurant_id:String,role_id:String,with_crew:=false) -> void:
 
 func open_address(region:String,id:String,crossing:Dictionary={}) -> void:
 	car_context={}
-	show_home(true)
+	show_home(true,not crossing.is_empty())
 	career_view.open_housing(region,id,false,crossing)
 
 func clock_in_to_job(employment: Dictionary) -> void:

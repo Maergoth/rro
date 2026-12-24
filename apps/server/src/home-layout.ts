@@ -52,7 +52,9 @@ export const games=[
   item("dart-board","Darts · 301",2,1,170,"dexterity",.2),
   item("pinball","Pinball machine",2,3,2200,"luck",.5)
 ];
-export const storageLimit=200;
+// One collection per character. Placing, storing and moving home transfer
+// existing pieces within this allowance. Each type has its own bonus cap.
+export const storageLimit=1_000;
 const departments:Record<string,string[]>={
   "Living":["sofa","coffee-table","armchair","floor-lamp","tv"],
   "Bedroom":["bed","wardrobe","nightstand","dresser"],

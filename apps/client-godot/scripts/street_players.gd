@@ -114,6 +114,9 @@ func report() -> void:
 	var heading:float=street.yaw
 	# A walker faces where they are going, not where they are looking.
 	if mode=="foot" and velocity.length()>.4:heading=-Vector2.UP.angle_to(velocity)
+	if mode=="foot" and street.get("seated"):
+		velocity=Vector2.ZERO
+		heading=-Vector2.UP.angle_to(Vector2(street.seated.z,0.))
 	# A passenger sits in the driver's car, so they watch without appearing.
 	var passenger:bool=street.ride!=null and street.ride.rider
 	last_on_foot=mode=="foot" and not passenger
@@ -421,4 +424,9 @@ func advance(g:Dictionary,dt:float,now:float) -> void:
 			if float(g.tick)>=cadence:
 				g.tick=0.
 				var body:Actor=g.body
+				# Walking cannot occupy the inside of a bench. The reported
+				# seat location already identifies this pose for nearby peers.
+				if velocity==Vector2.ZERO and point.distance_squared_to(target)<.012 and street.has_method("bench_at") and street.bench_at(target):
+					sit(body,.477)
+					return
 				body.pose(1,float(g.stride)*TAU,clampf(float(g.pace)/1.2,0.,1.))

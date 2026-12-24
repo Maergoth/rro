@@ -17,6 +17,7 @@ const DARK="243b45"
 const WHITE="fff2d7"
 const GLASS="40606c"
 var solids:Array[Rect2]=[]
+var seats:Array[Vector3]=[] # x, z and outward direction on the x axis
 var house_doors:Dictionary={}
 var properties:Dictionary={}
 
@@ -228,6 +229,7 @@ func flowers(p:Vector2,y:float,accent:String) -> void:
 func bench(p:Vector2,side:float) -> void:
 	solids.append(Rect2(p-Vector2(.29,1.12),Vector2(.58,2.24)))
 	for j in [-1.,1.]:
+		seats.append(Vector3(p.x,p.y+.53*j,-side))
 		_box(p.x,.213,p.y+.81*j,.39,.426,.1,DARK)
 		_box(p.x+.231*side,.54,p.y+.81*j,.066,.82,.1,DARK)
 	for i in 4:

@@ -11,6 +11,45 @@ var pending:=false
 var retry_at:=0
 var clock:=0.
 var cursor:=0
+var doorway:Dictionary={}
+var handle:Transform2D
+var unlocked:Dictionary={}
+
+# A deliberate reach for the handle (E or walking straight at the door)
+# opens one visit. While locked, stop short of the leaf. Once it swings,
+# the rest of the stride and the handoff are entirely local.
+func reach(place:Dictionary,key:Vector2i) -> void:
+	doorway=place
+	handle=trip.street.house_entrances(place).get(key,Transform2D.IDENTITY)
+
+func unlock(session:Dictionary) -> void:
+	# Fast arrivals can beat streaming, or the host can change the plan
+	# mid-approach. Prepare the committed room behind the still-closed door.
+	if not matches(session):
+		discard()
+		prepare(doorway,session.data)
+	unlocked=session
+
+func matches(session:Dictionary) -> bool:
+	return staged and candidate.ownerId==session.ownerId and candidate.id==session.data.home.siteId and staged.draft.state.version==session.version
+
+func step(dt:float) -> void:
+	if handle==Transform2D.IDENTITY:return
+	var street=trip.street
+	var lens:Camera3D=street.lens
+	if staged and cursor>=0 and candidate.id==doorway.id:build_more()
+	var allowed:=not unlocked.is_empty() and cursor<0
+	var clear:=allowed
+	if staged and candidate.id==doorway.id and street.entering_door==Vector2i(2,staged.draft.entry.x) and is_instance_valid(staged.front_leaf):
+		staged.front_leaf.swing(allowed,dt)
+		clear=allowed and staged.front_leaf.angle>=.62
+	var depth:float=(Vector2(lens.position.x,lens.position.z)-handle.origin).dot(handle.y)
+	var p:=handle.origin+handle.y*(-.20 if clear else minf(depth,.42))
+	var target:=Vector3(p.x,lens.position.y,p.y)
+	lens.position=lens.position.move_toward(target,dt*3.55*street.walk_scale)
+	if clear and lens.position.is_equal_approx(target):
+		handle=Transform2D.IDENTITY
+		trip.cross_door(unlocked)
 
 func _ready() -> void:
 	var street=trip.street
@@ -75,16 +114,7 @@ func cached_entry(place:Dictionary,request:Dictionary) -> Dictionary:
 func _process(dt:float) -> void:
 	if trip.leaving or not is_instance_valid(trip.street):return
 	if trip.loading:
-		# While the visit is being admitted the existing block stays live.
-		# Follow the hinge up to the sill without granting early access.
-		var street=trip.street
-		if staged and street.entering_door==Vector2i(2,staged.draft.entry.x) and is_instance_valid(staged.front_leaf):
-			staged.front_leaf.swing(true,dt)
-			var frame:Transform2D=street.house_entrances(candidate).get(street.entering_door,Transform2D.IDENTITY)
-			if cursor<0 and frame!=Transform2D.IDENTITY:
-				var p:Vector2=frame.origin+frame.y*.10
-				var lens:Camera3D=street.lens
-				lens.position=lens.position.move_toward(Vector3(p.x,lens.position.y,p.y),dt*2.4)
+		step(dt)
 		return
 	clock-=dt
 	if clock<=0.:
@@ -104,15 +134,12 @@ func _process(dt:float) -> void:
 	if not staged or trip.street.frozen:return
 	if cursor<0:
 		if is_instance_valid(staged.front_leaf):
-			var door:=Vector2i(2,staged.draft.entry.x)
-			var street=trip.street
-			var on_porch:bool=street.nearby_door==door and street.nearby.get("id")==candidate.id
-			if on_porch:
-				var frame:Transform2D=street.house_entrances(candidate).get(door,Transform2D.IDENTITY)
-				on_porch=street.position_2d.distance_squared_to(frame.origin)<1.35
-			staged.front_leaf.swing(on_porch,dt)
+			staged.front_leaf.swing(false,dt)
 		staged._update_shadows(false,trip.street.lens)
 		return
+	build_more()
+
+func build_more() -> void:
 	var objects:Array=staged.draft.plan.objects
 	var until:=Time.get_ticks_usec()+1000
 	while cursor<objects.size() and Time.get_ticks_usec()<until:
@@ -132,6 +159,10 @@ func received(ok:bool,data:Dictionary,_code:int,place:Dictionary) -> void:
 	if not ok or not data.get("home",{}).has("layout"):
 		retry_at=Time.get_ticks_msec()+15000
 		return
+	prepare(place,data)
+
+func prepare(place:Dictionary,data:Dictionary) -> void:
+	candidate=place
 	var draft:=Room.Draft.new()
 	draft.setup(data)
 	# Only the ground floor crosses the network here. Keep its stair cutout.
@@ -151,7 +182,7 @@ func received(ok:bool,data:Dictionary,_code:int,place:Dictionary) -> void:
 
 func take(session:Dictionary) -> Room:
 	if not staged:return null
-	if candidate.ownerId!=session.ownerId or candidate.id!=session.data.home.siteId or staged.draft.state.version!=session.version:
+	if not matches(session):
 		discard()
 		return null
 	var view:=staged

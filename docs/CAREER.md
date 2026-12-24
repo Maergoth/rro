@@ -120,6 +120,7 @@ The mouse lets you look around independently while driving or cycling. Use the f
 | Use the header | **Tab** releases the cursor for the street controls. At the dealership, **Tab** opens the lot directory. Press **Esc** to resume. |
 | Check your character or inventory | On foot, at home, at a restaurant or on shift, use **C** for Character and **I** for Inventory. Choose **Items** for personal and work gear, **Fishing** for tackle or **Catch** for your basket and records. |
 | Fish, shop or dig | Equip fishing gear under **Inventory → Fishing** while walking outside. Press **E** at a waterside rail, at Tide & Timber or beside a buried chest. |
+| Sit on a public bench | Face either seat from the front and press **E**. Press **E** again or start walking to stand up. |
 | Return | **Esc** closes the map or goes back one choice. Closing **Where to?** keeps you seated and preserves an existing route. |
 
 Walk through the front door to step outside. You can also face the door and click or press **F**. From a restaurant, hold **F** facing the entrance in first person to clock out and walk outside. You can also choose **Head outside** on the shift report. Regional drives are local to the destination district. You can see other players on your block and its eight neighbors. Use the street address to meet a friend outside their home. Keys and invitations update your available destinations while you travel.
@@ -132,9 +133,9 @@ Walk through the front door to step outside. You can also face the door and clic
 
 ### Fish the district
 
-Select **Tide & Timber** on the map, park and walk to the counter. Buy a Willow creek rod for up to $8. Upgraded rods give you a wider strike window, lines forgive mistakes and optional bait shifts the catch toward larger species. Buying equips the item. A pack covers ten casts, including casts you abandon.
+Select **Tide & Timber** on the map, park and walk to the counter. Buy a Willow creek rod for up to $8. Upgraded rods widen the hook window and tolerate a deeper bend, stronger lines withstand more tension and optional bait shifts the catch toward larger species. Buying equips the item. A pack covers ten casts, including casts you abandon.
 
-Stand beside the water at the store, Heron Quay, Lantern Basin or another canal. Press **E** and choose **Cast line**. If you can still reach the shop, choose **Fishing** to cast. Click or press **Space** once per green ring. Early clicks and missed rings both count against you. **Esc** reels in. Look under **Catch** for your eight species records and current basket. Sell the basket at the counter to keep the records and collect the money.
+Stand beside the water at the store, Heron Quay, Lantern Basin or another canal. Press **E** and choose **Cast line**. If you can still reach the shop, choose **Fishing** to cast. Watch for the bobber to plunge. Click or press **Space** once to set the hook. Hold to reel and release to give line during a run. Keep tension above slack and below both the rod and line limits. Tire the fish and bring it close to land it. The catch card shows the species, size, rarity and sale value. **Esc** reels in. Look under **Catch** for your eight species records and current basket. Sell the basket at the counter to keep the records and collect the money.
 
 Larger fish and harder catches build a separate fishing skill. You see it on level-up. Higher ranks improve timing and the odds of a difficult catch.
 
@@ -187,23 +188,23 @@ Your lot includes the house, yard and any garage up to the marked boundary. The 
 
 **Street listings.** Vacant residential land remains available. About a quarter of eligible built homes rotate onto the market each day at midnight UTC. A sign shows the current offer. The server checks the address again before you pay. City apartments have a private ground-floor entrance beneath neighboring units. A studio has 258 sq ft and a loft has 339 sq ft. Apartments, other lofts and custom lots use curb parking.
 
-**Custom lots.** A standard city or suburban build site measures 22 × 18 tiles. Wide doubles the width to 44, Deep extends the length to 34, and L-shaped and Full block sites allow 44 × 34. Country sites start at 36 × 28 and expand to 56 × 44. Up to 125 pieces fit on the largest sites. Existing layouts keep their original dimensions.
+**Custom lots.** A standard city or suburban build site measures 22 × 18 tiles. Wide doubles the width to 44, Deep extends the length to 34, and L-shaped and Full block sites allow 44 × 34. Country sites start at 36 × 28 and expand to 56 × 44. Every editable home shares one allowance of 1,000 pieces across all floors and storage. The floor plan still determines what fits. Existing layouts keep their original dimensions.
 
 Each character can rent or own one home and can also live with someone else. Purchases and rent use the shared account balance. Game prices start at one tenth of the design reference amounts. Each region adjusts for its local cost index. Within the region, city rates are 40% above suburban rates and country rates are 25% below, before rounding. The table shows standard lots in the Mid-Atlantic suburbs. Each extra square adds $3,500 to the purchase price or about $45 a month to rent there, rounded when billed weekly.
 
-| Home | Floor area | Pieces | Bonuses per type | Weekly rent | Buy |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Market Studio | 20 m² | 12 | 1 | $28 | $12,500 |
-| Foundry Loft | 35 m² | 22 | 1 | $37 | $18,500 |
-| Garden Cottage | 56 m² | 34 | 2 | $46 | $26,500 |
-| Terrace House | 2 × 72 m² | 44 | 3 | $58 | $38,500 |
-| Juniper Ranch | 126 m² | 58 | 3 | $67 | $45,000 |
-| Hillcrest Estate | 2 × 120 m² | 80 | 5 | $96 | $74,000 |
-| Harbor Gallery | 2 × 165 m² | 96 | 5 | $114 | $89,500 |
-| Linden Manor | 2 × 252 m² | 128 | 6 | $159 | $128,000 |
-| Custom Build | 99 m² of land to build on | 65 | 4 | Purchase only | $49,100 lot |
+| Home | Floor area | Bonuses per type | Weekly rent | Buy |
+| --- | ---: | ---: | ---: | ---: |
+| Market Studio | 20 m² | 1 | $28 | $12,500 |
+| Foundry Loft | 35 m² | 1 | $37 | $18,500 |
+| Garden Cottage | 56 m² | 2 | $46 | $26,500 |
+| Terrace House | 2 × 72 m² | 3 | $58 | $38,500 |
+| Juniper Ranch | 126 m² | 3 | $67 | $45,000 |
+| Hillcrest Estate | 2 × 120 m² | 5 | $96 | $74,000 |
+| Harbor Gallery | 2 × 165 m² | 5 | $114 | $89,500 |
+| Linden Manor | 2 × 252 m² | 6 | $159 | $128,000 |
+| Custom Build | 99 m² of land to build on | 4 | Purchase only | $49,100 lot |
 
-**At home.** As you approach your own home, the client prepares the ground floor in the street. Walk through the swinging door to enter in first person. Aim at a furnishing and click or press **F** to use it. Press **B** to start building if you have permission. Inside Build mode, **V** toggles between the floor plan and first person.
+**At home.** As you approach your own home, the client prepares the ground floor in the street. Walk straight at a door or press **E** to open it. Permission is checked at the handle. A locked door stays shut and a successful opening carries you through in one step. Aim at a furnishing and click or press **F** to use it. Press **B** to start building if you have permission. Inside Build mode, **V** toggles between the floor plan and first person.
 
 **Daily paper and devices.** Open **Devices** on your home computer or in the newspaper on the ground outside your front door. The graphite Slate One costs $159, the compact Tide Mini $199, the rugged Ridge Pro $269 and the Harbor Tab tablet $369 before Charisma discounts. Each model includes GPS, contacts, photos and games. Choosing a model shows the price before you confirm. Replacing your device keeps your contacts and photos. Press **P** to open it.
 
@@ -238,7 +239,7 @@ Owners can drag the spiral staircase in the floor plan or choose **Build → Wal
 
 **Moving.** Pick another listing and review the move in one transaction. The game ends your lease or sells your home for 90% of the purchase price less any loan balance. It tries to return each furnishing to its old position in the new home. Pieces that cannot fit, plus everything you had already stored, stay in **Storage**. On a bare lot, finish floors before unpacking. You can also move out or sell separately. If a move fails, you keep the old home, furniture and keys. **Storage** lets you sell ordinary and auction furniture for half its list price. Legendary rewards stay with their recipient. **Activity** lists the last twelve transactions.
 
-**Furniture.** Each character can own 200 pieces across the home and storage. Residents split the active furniture bonuses equally, including residents who are offline. A second bed in a studio is decorative. In a cottage two beds add 0.8 Stamina in total, or 0.4 each for two residents. Storing a piece ends its contribution until you place it again. Furniture leaves starting points and learned skill investments unchanged.
+**Furniture.** Each character can own 1,000 pieces across the home and storage. At the limit you can still move, store and place existing furniture. Sell a piece to buy another. Residents split the active furniture bonuses equally, including residents who are offline. A second bed in a studio is decorative. In a cottage two beds add 0.8 Stamina in total, or 0.4 each for two residents. Storing a piece ends its contribution until you place it again. Furniture leaves starting points and learned skill investments unchanged.
 
 **Building.** Renters can furnish, layer rugs and use the installed switches. Only owners can replace floors, change walls and openings or place switches. Custom Build starts as an empty site. Use **Walls & doors** to enclose it and frame the front entrance. The local land price depends on the survey and neighborhood. You pay for construction when you save. Each tile costs $1–$5 to finish or replace, including on existing lots. New or altered walls cost the selected material plus $65 for a door or $88 for a window. Check the construction and furniture total before **Save**. **Back** asks before discarding unsaved changes.
 

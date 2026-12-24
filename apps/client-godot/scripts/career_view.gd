@@ -110,23 +110,26 @@ func show_curb_report(owner_game,record:Dictionary,done:Callable) -> void:
 	set_process(false)
 	show_recap(record)
 
-func setup(owner_game,screen: String,arriving:=false) -> void:
+func setup(owner_game,screen: String,arriving:=false,doorway:=false) -> void:
 	entered_from_street=arriving
 	game=owner_game
 	data=game.bootstrap
 	first_home=screen=="home_region"
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var clock: Dictionary=data.world.calendar
-	sky=Backdrop.new()
-	sky.winter=clock.season=="Winter"
-	sky.stage=screen=="home"
-	add_child(sky)
-	sky.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	for c in data.world.countries:
 		for r in c.regions:
 			if r.id==data.character.homeRegionId:
 				home=r
 				nation=c
+	# A walk-in uses the housing sheet as its entire screen. Don't build
+	# the dashboard, character preview and controls behind the street.
+	if doorway:return
+	sky=Backdrop.new()
+	sky.winter=clock.season=="Winter"
+	sky.stage=screen=="home"
+	add_child(sky)
+	sky.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	controls.back=UI.back_button(self,Rect2(43,35,120,54),back)
 	controls.back.tooltip_text="Back to dashboard" if screen=="world" else "Back to characters"
 	mark(self,179,35,54,"logo",LIME,DEEP)
@@ -304,6 +307,9 @@ func open_housing(region:="",owner_id:="",directory:=false,crossing:Dictionary={
 	housing_window.closed.connect(func(refresh:bool):
 		if refresh or (controls.has("destinations") and not game.get("car_context")):
 			game.load_bootstrap(false,{},market.id if is_instance_valid(globe) else "")
+			return
+		if not controls.has("back"):
+			game.show_home()
 			return
 		housing_window=null
 		for child in underneath:

@@ -174,7 +174,8 @@ test("stairs connect two protected floors sharing one inventory, bill and furnit
   bad({upperFloors:[{...upper,objects:[lamp(0,x,y)]}]},/staircase/);
   bad({objects:[lamp(0,x,y+2)]},/door/);
   bad({objects:[lamp(0,0,0)],upperFloors:[{...upper,objects:[lamp(0,1,1)]}]},/duplicate/);
-  bad({objects:[lamp(0,0,0)],upperFloors:[{...upper,objects:Array.from({length:44},(_,i)=>lamp(i+1,i%8,Math.floor(i/8)))}]},/44 pieces/);
+  assert.equal(rental.home.objectLimit,1000);
+  bad({objects:[lamp(0,0,0)],upperFloors:[{...upper,objects:Array.from({length:rental.home.objectLimit},(_,i)=>lamp(i+1,i%8,Math.floor(i/8)))}]},/1000 pieces/);
   const fake=structuredClone(upper);
   fake.walls[0].wallStyleId="oak-panel";
   bad({upperFloors:[fake]},/Rental/);

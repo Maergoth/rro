@@ -2,6 +2,15 @@ extends SceneTree
 class Client:
 	extends "res://scripts/main.gd"
 	var received_payment:=false
+	func open_address(region:String,id:String,crossing:Dictionary={}) -> void:
+		if crossing and crossing.street.entering_door.x>=0:
+			assert(crossing.view and crossing.view.eye_view,"Even fast arrivals prepare the room before the door opens")
+			if is_instance_valid(crossing.view.front_leaf) and crossing.street.entering_door.x==2:
+				assert(crossing.view.front_leaf.angle>=.62,"Only cross when the door swings clear")
+		var start:=Time.get_ticks_usec()
+		super.open_address(region,id,crossing)
+		if crossing:print("Prepared room activation ",(Time.get_ticks_usec()-start)*.001," ms")
+
 	func on_realtime_snapshot(snapshot:Dictionary) -> void:
 		super.on_realtime_snapshot(snapshot)
 		if not received_payment and dining_done(snapshot):
@@ -349,7 +358,12 @@ func finish_home_route(street,walk_in:=false) -> void:
 		var street_block=street.batches[street.Preparation.cell(home)]
 		var door:Vector2i=street.nearby_door
 		var yaw:float=street.yaw
+		var frame:Transform2D=street.house_entrances(home)[door]
 		assert(not street.walk_through_door(Vector2.RIGHT) and not street.frozen)
+		street.position_2d=frame.origin+frame.y*.94
+		street.update_camera()
+		threshold._process(.08)
+		assert(prepared.front_leaf.angle==0. and not trip.loading,"Standing beside the handle must not open a door")
 		street.focused=true
 		street.capture()
 		Input.action_press("move_up")
@@ -358,8 +372,14 @@ func finish_home_route(street,walk_in:=false) -> void:
 			if street.frozen:break
 		Input.action_release("move_up")
 		assert(street.frozen and trip.loading and street.is_visible_in_tree() and street.entering_door==door)
+		assert((street.position_2d-frame.origin).dot(frame.y)>.6,"Open the door before reaching the sill")
+		threshold.step(.24)
+		assert(prepared.front_leaf.angle==0. and threshold.unlocked.is_empty(),"A pending door must stay shut")
+		while not threshold.unlocked:await process_frame
+		var opened:String=threshold.unlocked.visitId
 		while game.travel:await process_frame
 		var market=game.career_view.housing_window
+		assert(not game.career_view.controls.has("outside") and market.builder.session.visit_id==opened,"Cross using the same open visit without building the dashboard")
 		assert(not market.loading and not market.page and market.builder.view==prepared)
 		assert(is_instance_valid(prepared.front_leaf) and prepared.front_leaf.angle>0.,"Crossing the sill should keep the entrance open")
 		assert(street.batches[street.Preparation.cell(home)]==street_block)

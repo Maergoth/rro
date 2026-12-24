@@ -3,6 +3,7 @@ import {discountPercent,retail} from "./attributes.js";
 import {newId,transaction} from "./database.js";
 import {businessLots,dealerLots,fishingSites,location,nearShore,occupiedHomes} from "./district-lots.js";
 import {charms,tackle} from "./fishing-gear.js";
+import {fightPlan,maxFrames,replayFight,tickMs,type Fight} from "./fishing-fight.js";
 import {prepareOnce} from "./statements.js";
 import {streetPlayer} from "./street-presence.js";
 import {assertCanShop} from "./style-shop.js";
@@ -15,8 +16,9 @@ const species=[
   ["Channel catfish",1400,6900,3,104],["Chinook salmon",2200,11200,4,170],
   ["Northern pike",3700,14500,5,245],["Lake sturgeon",8700,38000,6,500]
 ] as const;
-type Cast={token:string;region:string;x:number;z:number;at:number;marks:number[];window:number;
-  misses:number;fish:number;grams:number;value:number;difficulty:number};
+const rarities=["common","common","uncommon","uncommon","rare","rare","epic","legendary"] as const;
+type Cast={token:string;region:string;x:number;z:number;at:number;plan:Fight;
+  fish:number;grams:number;size:number;value:number;difficulty:number};
 type Gear={owned:string[];bait:Record<string,number>;equipped:Record<string,string>;experience:number;
   catch:Record<string,{count:number;largest:number;value:number}>;cast?:Cast};
 type Pos={x:number;z:number};
@@ -108,29 +110,16 @@ function startCast(gear:Gear,p:Pos,region:string,now:number,roll:(n:number)=>num
   const size=roll(1001),grams=lo+Math.round(size*(hi-lo)/1000);
   const difficulty=Math.min(6,base+Number(size>850));
   const value=Math.round(price*(.74+size/1800));
-  const marks=[2400+roll(2000)];
-  for(let i=0;i<5+difficulty;i++)marks.push(marks.at(-1)!+1550-difficulty*130+roll(640));
-  const window=460-42*difficulty+strength("rod")+Math.min(60,rank*3);
-  return {token:newId("cast"),region,x:p.x,z:p.z,at:now,fish,grams,difficulty,value,marks,
-    window,misses:1+strength("line")};
+  const plan=fightPlan(difficulty,size,strength("rod"),strength("line"),rank,roll);
+  return {token:newId("cast"),region,x:p.x,z:p.z,at:now,fish,grams,difficulty,value,size,plan};
 }
 
 function finishCast(db:Database,id:string,gear:Gear,body:Cmd,region:string,sites:number[],p:Pos,now:number,roll:(n:number)=>number){
   const cast=gear.cast;
   requireThat(cast&&body.token===cast.token&&region===cast.region&&distance(p,cast)<2,"That line is no longer here.");
-  const duration=cast.marks.at(-1)!+cast.window;
-  requireThat(now-cast.at>=duration&&now-cast.at<duration+12000,"That cast is outside its time window.");
-  const taps=body.taps;
-  requireThat(Array.isArray(taps)&&taps.length<=48&&taps.every((t,i)=>Number.isSafeInteger(t)&&t>=0&&t<=duration&&
-    (!i||t-taps[i-1]>=75)),"Invalid strike timing.",400);
+  const outcome=replayFight(cast.plan,body,now-cast.at);
   delete gear.cast;
-  // One strike may cover only one cue. Stray taps tax the line too.
-  let hits=0,next=0;
-  for(const t of taps){
-    while(next<cast.marks.length&&cast.marks[next]!+cast.window<t)next++;
-    if(next<cast.marks.length&&t>=cast.marks[next]!-cast.window){hits++;next++;}
-  }
-  if(cast.marks.length+taps.length-2*hits>cast.misses)return {escaped:true,hits};
+  if(outcome!=="landed")return {escaped:true,reason:outcome};
   const [name]=species[cast.fish]!;
   const basket=gear.catch[name]??={count:0,largest:0,value:0};
   const record=cast.grams>basket.largest;
@@ -140,7 +129,8 @@ function finishCast(db:Database,id:string,gear:Gear,body:Cmd,region:string,sites
   const before=level(gear.experience);
   gear.experience+=7+cast.difficulty*3;
   const map=roll(250)===0&&bury(db,id,region,sites,p,now,roll);
-  return {name,grams:cast.grams,value:cast.value,record,map,hits,...(level(gear.experience)>before?{level:level(gear.experience)}:{})};
+  return {name,grams:cast.grams,value:cast.value,record,map,rarity:rarities[cast.fish],size:cast.size,
+    ...(level(gear.experience)>before?{level:level(gear.experience)}:{})};
 }
 
 function dig(db:Database,id:string,region:string,body:Cmd,gear:Gear,now:number,roll:(n:number)=>number){
@@ -175,7 +165,8 @@ export function fishing(db:Database,id:string,session:string,body:Cmd,now=Date.n
     const row=db.prepare("SELECT version,gear FROM fishing_gear WHERE character_id=?").get(id);
     let version=Number(row?.version??0);
     const gear:Gear=row?JSON.parse(String(row.gear)):{owned:[],bait:{},equipped:{},experience:0,catch:{}};
-    if(gear.cast&&gear.cast.at+gear.cast.marks.at(-1)!+gear.cast.window+12000<=now)delete gear.cast;
+    // Retire old strike-sequence casts without touching gear, records or the basket.
+    if(gear.cast&&(!gear.cast.plan||gear.cast.at+gear.cast.plan.bite+gear.cast.plan.window+tickMs*maxFrames+12000<=now))delete gear.cast;
     const discount=discountPercent(db,id);
     const catalog=tackle.map(item=>({...item,cents:retail(item.cents,discount)}));
     let result:Record<string,unknown>={};
@@ -240,7 +231,7 @@ export function fishing(db:Database,id:string,session:string,body:Cmd,now=Date.n
     const map=treasureMap(db,id,region,now);
     return {version,shop,water,catalog,charms,owned:gear.owned,bait:gear.bait,equipped:gear.equipped,
       basket:gear.catch,cashCents:wallet(db,id).cashCents,result,
-      ...(active?{cast:{token:active.token,marks:active.marks,window:active.window,misses:active.misses,difficulty:active.difficulty}}:{}),
+      ...(active?{cast:{token:active.token,...active.plan}}:{}),
       ...(map?{map}:{})};
   });
 }

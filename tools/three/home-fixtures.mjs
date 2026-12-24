@@ -65,4 +65,18 @@ const lots=housingParcels(db,d.regionId,area,shape);
 const price=lots.listings.find(item=>item.id==="plot").priceCents;
 action("buy",{listingId:"plot",area,parcel:{lot:lots.vacant[0],shape},expectedCents:-price});
 out("country-block");
+for(const piece of d.inventory)action("sell-item",{itemId:piece.id});
+const layout=d.home.layout;
+for(const tile of layout.cells.slice(0,51)){
+  tile.surfaceId="oak-plank";
+  delete tile.unfinished;
+}
+layout.upperFloors=Array.from({length:19},()=>structuredClone(layout));
+layout.stairs={x:12,y:12,width:2,height:3};
+for(const [floor,level] of [layout,...layout.upperFloors].entries()){
+  level.objects=Array.from({length:50},(_,x)=>({id:`new-${floor}-${x}`,definitionId:"floor-lamp",x,y:0,rotation:0}));
+}
+action("save",{layout});
+d.home.layout=JSON.parse(encodeHomePlan(d.home.layout));
+out("furnished-tower");
 db.close();

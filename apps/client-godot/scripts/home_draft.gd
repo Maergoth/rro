@@ -482,12 +482,16 @@ func on_other_floor(id:String) -> bool:
 		if index!=level and floors[index].objects.any(func(obj):return obj.id==id):return true
 	return false
 
+func collection_size() -> int:
+	# The draft already includes pending purchases and excludes pending sales.
+	return placed+stored.size()
+
 func purchase_issue(id:String,from_storage:bool) -> String:
 	if not from_storage and catalog[id].get("auctionOnly",false):return "World auction exclusive. Win a piece and place it from Storage."
 	if not from_storage and catalog[id].get("rewardOnly",false):return "Earn a Legendary piece every 3 qualifying work hours. Place it from Storage."
+	if not from_storage and collection_size()>=state.storageLimit:return "Furniture limit reached. Sell a piece or cancel a purchase first."
 	if placed>=state.home.objectLimit:return "Home limit reached. Store a piece first."
 	if not from_storage:
-		if owned.size()-sales.size()+purchases>=state.storageLimit:return "Inventory full. Sell a piece first."
 		var gap:=costs+int(catalog[id].priceCents)-int(state.cashCents)
 		if gap>0:return "You need %s more."%UI.money(gap)
 	return ""

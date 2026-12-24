@@ -279,19 +279,45 @@ func itinerary(actor:Dictionary,from:Vector2,dir:Vector2,lane:float,lead:float) 
 	actor.itinerary=curve
 	actor.map_revision=roads.revision
 	actor.junctions=signals
+	if lane>4.:
+		actor.crossings=signals.duplicate()
+		actor.returning=false
+		actor.turn=0.
 	actor.progress=0.
 	actor.lateral=0.
 	return true
 
 func follow(actor:Dictionary,pedestrian:bool,dt:float) -> void:
 	var curve:Curve2D=actor.itinerary
+	var length:=curve.get_baked_length()
+	if pedestrian and actor.get("turn",0.)>0.:
+		actor.turn=maxf(0.,float(actor.turn)-dt)
+		actor.node.rotation.y=actor.turn_from+PI*smoothstep(0.,.6,.6-float(actor.turn))
+		actor.speed=0.
+		return
 	actor.progress+=actor.speed*dt
 	var offset:float=actor.progress
-	if offset>=curve.get_baked_length()-1.:
+	if offset>=length-1. and not pedestrian:
 		actor.node.hide()
 		return
+	# A quay or cul-de-sac may be the last connection in a short route.
+	# Turn on the same pavement. Reverse the signal distances as well.
+	if pedestrian and offset>=length-1.:
+		actor.returning=not actor.get("returning",false)
+		actor.turn_from=actor.node.rotation.y
+		actor.turn=.6
+		actor.speed=0.
+		actor.dir=-actor.dir
+		actor.progress=1.
+		actor.junctions=actor.get("crossings",[]).duplicate()
+		if actor.returning:
+			actor.junctions.reverse()
+			for i in actor.junctions.size():actor.junctions[i]=length-actor.junctions[i]
+		return
+	var reverse:bool=pedestrian and actor.get("returning",false)
+	if reverse:offset=length-offset
 	var p:=curve.sample_baked(offset)
-	var dir:=(curve.sample_baked(offset+.48)-p).normalized()
+	var dir:=(curve.sample_baked(offset+(-.48 if reverse else .48))-p).normalized()
 	var right:=Vector2(-dir.y,dir.x)
 	actor.dir=dir
 	actor.lane=p.dot(right)
@@ -385,7 +411,9 @@ func move_group(group:Array[Dictionary],pedestrian:bool,limit:int,dt:float) -> v
 		var person:Dictionary=group[index]
 		var body:Node3D=person.node
 		var dist:float=street.position_2d.distance_squared_to(person.point)
-		if person.has("map_revision") and person.map_revision!=street.roads.revision:body.hide()
+		# A change on another block shouldn't recycle a visible walker.
+		# Their baked sidewalk lasts until they leave the streamed area.
+		if not pedestrian and person.has("map_revision") and person.map_revision!=street.roads.revision:body.hide()
 		if window_mode and not _in_frontage(person.point):body.hide()
 		if body.visible and (dist>RADIUS*RADIUS or not Rect2(Vector2.ZERO,street.extent).has_point(person.point) or (index>=limit and dist>3200.)):
 			body.hide()

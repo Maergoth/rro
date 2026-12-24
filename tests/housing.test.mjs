@@ -55,6 +55,7 @@ test("each neighbourhood offers addressable lots of every size, with area and ac
     for(const size of parcelSizes){
       const page=housingParcels(db,regionId,area,size.shape);
       assert.ok(page.vacant.length);
+      assert.ok(page.listings.every(home=>home.objectLimit===1000));
       const {widthM,depthM,acres,squares}=page.size;
       assert.equal(acres,Math.round((widthM*depthM-(size.shape==="corner"?56*56:0))*100/4046.8564224)/100);
       for(const lot of page.vacant){
@@ -510,8 +511,8 @@ test("city rentals use compact footprints and older apartments keep their saved 
   assert.equal(saved.data.home.layout.cells.length,80);
 });
 
-test("a full rural build accepts 20 floors and validates the far corner over HTTP",async t=>{
-  const {db,id,sessionToken,funds}=fixture(t);
+test("a rural build saves 1,000 pieces across 20 floors, rejects the next piece and reloads over HTTP",async t=>{
+  const {db,id,sessionToken,funds,act}=fixture(t);
   funds(50000000);
   const page=housingParcels(db,regionId,"country","block");
   const quote=page.listings.find(p=>p.id==="plot");
@@ -543,12 +544,35 @@ test("a full rural build accepts 20 floors and validates the far corner over HTT
   assert.equal((await sync(56)).status,400);
   const tower=result.data.home.layout;
   for(let i=2;i<20;i++)tower.upperFloors.push(structuredClone(tower.upperFloors[0]));
+  // Keep one valid tile free on every level so geometry cannot hide a cap failure.
+  for(const [floor,level] of [tower,...tower.upperFloors].entries()){
+    for(const tile of level.cells.slice(0,51)){
+      tile.surfaceId="oak-plank";
+      delete tile.unfinished;
+    }
+    level.objects=Array.from({length:50},(_,x)=>({...piece("floor-lamp",x,0),id:`new-${floor}-${x}`}));
+  }
   const bytes=Buffer.byteLength(JSON.stringify(tower));
   assert.ok(bytes>2*1024*1024);
-  const expanded=await call({action:"save",visitId,version:result.version,layout:tower});
-  assert.equal(expanded.status,200);
+  // The 18 new levels also copy the finished far corner of floor two.
+  const cost=1000*7500+18*data.construction.stairsCents+(20*51+18)*data.construction.floors["oak-plank"];
+  const expanded=await call({action:"save",visitId,version:result.version,layout:tower,expectedCents:-cost});
+  if(!expanded.ok)assert.fail(await expanded.text());
   const updated=await expanded.json();
   assert.equal(updated.data.home.floorCount,20);
+  assert.equal(updated.data.storageLimit,1000);
+  assert.equal(updated.data.home.objectLimit,1000);
+  assert.equal(updated.data.cashCents,result.data.cashCents-cost);
+  assert.deepEqual(updated.data.bonuses,{dexterity:.4});
+  const saved=updated.data.home.layout;
+  const ids=[saved,...saved.upperFloors].flatMap(level=>level.objects.map(obj=>obj.id));
+  assert.equal(ids.length,1000);
+  assert.equal(new Set(ids).size,1000);
+  const overflow={...saved,upperFloors:saved.upperFloors.map(()=>({}))};
+  overflow.upperFloors[18]={objects:[...saved.upperFloors[18].objects,piece("floor-lamp",50,0)]};
+  const denied=await call({action:"save",visitId,version:updated.version,layout:overflow});
+  assert.equal(denied.status,400);
+  assert.match(await denied.text(),/1000 pieces/);
   assert.equal(updated.data.home.layout.upperFloors[18].cells.at(-1).surfaceId,"oak-plank");
   const row=db.prepare("SELECT length(layout_json) AS size FROM player_housing WHERE character_id=?").get(id);
   assert.ok(row.size<bytes/20,"repeated finishes should stay compact in storage");
@@ -556,10 +580,12 @@ test("a full rural build accepts 20 floors and validates the far corner over HTT
   assert.equal((await pose(19)).status,200);
   assert.equal((await pose(20)).status,400);
   const packed=await (await fetch(url,{headers:compact})).json();
+  assert.equal(packed.version,updated.version);
+  assert.equal(packed.cashCents,updated.data.cashCents);
   const plan=packed.home.layout;
   assert.equal(plan.cells,undefined);
-  assert.deepEqual(plan.finishRuns,[[2464,"pattern-cement",1]]);
-  assert.deepEqual(plan.upperFloors[18].finishRuns,[[2463,"pattern-cement",1],[1,"oak-plank"]]);
+  assert.deepEqual(plan.finishRuns,[[51,"oak-plank"],[2413,"pattern-cement",1]]);
+  assert.deepEqual(plan.upperFloors[18].finishRuns,[[51,"oak-plank"],[2412,"pattern-cement",1],[1,"oak-plank"]]);
   assert.deepEqual(readHomePlan(JSON.stringify(plan),"own"),updated.data.home.layout);
   const warm=await (await call({action:"enter",siteId:packed.home.siteId,stagedVersion:updated.version},compact)).json();
   assert.equal(warm.reuseGround,true);
@@ -568,6 +594,17 @@ test("a full rural build accepts 20 floors and validates the far corner over HTT
   assert.deepEqual(latest.data.home.layout,plan);
   const poseOnly=await (await call({action:"sync",visitId:warm.visitId,version:updated.version},compact)).json();
   assert.equal(poseOnly.data,undefined);
+  await call({action:"leave",visitId:warm.visitId});
+  assert.equal(act("sell").inventory.length,1000);
+  const small=act("rent",{listingId:"studio"});
+  const placed=small.home.layout.objects;
+  assert.ok(placed.length>0&&small.inventory.length>0);
+  assert.deepEqual(new Set([...placed,...small.inventory].map(o=>o.id)),new Set(ids));
+  const extra=piece("floor-lamp",1,2);
+  assert.throws(()=>act("save",{layout:{...small.home.layout,objects:[...placed,extra]}}),/Sell a stored piece/);
+  const replaced=act("save",{layout:{...small.home.layout,objects:[...placed,extra]},saleIds:[small.inventory[0].id],
+    expectedSaleCents:3750,expectedCents:-3750});
+  assert.equal(replaced.inventory.length+replaced.home.layout.objects.length,1000);
 });
 
 test("world map listings, private tours, authenticated purchases and conflicting requests",async t=>{
@@ -751,7 +788,7 @@ test("server rejects invalid geometry, object cap bypass, fabricated ownership a
   assert.equal(ok.cashCents,100000-8*owner.construction.walls["oak-panel"]-owner.construction.openings.door);
 });
 
-test("a full estate fits 80 pieces, pays only five matching bonuses and caps activity history",t=>{
+test("an estate exceeds its former 80 pieces, pays only five matching bonuses and caps activity history",t=>{
   const {db,id,act,funds}=fixture(t);
   funds(9000000);
   const dexterity=()=>stat(db,id,"dexterity").value;
@@ -759,26 +796,24 @@ test("a full estate fits 80 pieces, pays only five matching bonuses and caps act
   const state=act("buy",{listingId:"estate"});
   const layout=state.home.layout;
   for(let y=0;y<8;y++)for(let x=0;x<10;x++)layout.objects.push(piece("floor-lamp",x,y));
-  const full=act("save",{layout,expectedCents:-80*7500});
-  assert.equal(full.home.layout.objects.length,full.home.objectLimit);
+  layout.objects.push(piece("floor-lamp",10,0));
+  const full=act("save",{layout,expectedCents:-81*7500});
+  assert.equal(full.home.layout.objects.length,81);
+  assert.equal(full.home.objectLimit,1000);
   assert.deepEqual(full.bonuses,{dexterity:.5});
   assert.equal(dexterity(),base+.5);
-  const over=structuredClone(full.home.layout);
-  over.objects.push(piece("floor-lamp",10,0));
-  assert.throws(()=>act("save",{layout:over}),/80 pieces/);
-  assert.deepEqual(housing(db,id),full);
   const move=structuredClone(full.home.layout);
   const [lamp,...rest]=move.objects;
-  Object.assign(lamp,{x:10,y:0,rotation:90});
+  Object.assign(lamp,{x:11,y:0,rotation:90});
   const save=objects=>act("save",{layout:{...move,objects},expectedCents:0});
   assert.equal(save(move.objects).cashCents,full.cashCents);
   assert.equal(dexterity(),base+.5);
   const four=rest.slice(0,4);
   const stored=save(four);
-  assert.equal(stored.inventory.length,76);
+  assert.equal(stored.inventory.length,77);
   assert.equal(dexterity(),base+.4);
   assert.ok(stored.inventory.some(item=>item.id===lamp.id));
-  assert.equal(save([lamp,...four]).inventory.length,75);
+  assert.equal(save([lamp,...four]).inventory.length,76);
   assert.equal(dexterity(),base+.5);
   assert.equal(save(move.objects).inventory.length,0);
   assert.equal(dexterity(),base+.5);

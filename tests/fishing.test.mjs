@@ -10,6 +10,7 @@ import {buyStartingCar} from "../dist/server/starting-car.js";
 import {commute} from "../dist/server/commute.js";
 import {streetPresence} from "../dist/server/street-presence.js";
 import {fishing,nearbyChests} from "../dist/server/fishing.js";
+import {fightPlan,fightStep,newFight,replayFight,tickMs} from "../dist/server/fishing-fight.js";
 import {businessLots,dealerLots,fishingSites,parcelLots,location,naturalWater} from "../dist/server/district-lots.js";
 import {wallet} from "../dist/server/wallet.js";
 import {styleRatings} from "../dist/server/style-shop.js";
@@ -17,6 +18,40 @@ import {createHttpServer} from "../dist/server/http-server.js";
 import {LiveService} from "../dist/server/live-service.js";
 
 const registry=loadContent(),regionId="us-mid-atlantic";
+function play(cast,strategy=(s,held)=>held?s.tension<105:s.tension<55){
+  const s=newFight(cast),changes=[];
+  let held=true;
+  while(true){
+    if(strategy(s,held)!==held){held=!held;changes.push(s.frames);}
+    const outcome=fightStep(cast,s,held);
+    if(outcome)return {token:cast.token,hookMs:cast.bite+180,frames:s.frames,changes};
+  }
+}
+
+test("continuous pull, slack, equipment limits and replay boundaries",()=>{
+  const plan=fightPlan(6,1000,90,0,5,n=>n-1);
+  const replay=(p,input)=>replayFight(p,input,input.hookMs+input.frames*tickMs);
+  const held=()=>true;
+  assert.equal(replay(plan,play(plan,held)),"line");
+  const weakRod=fightPlan(6,1000,0,2,5,n=>n-1);
+  assert.equal(replay(weakRod,play(weakRod,held)),"rod");
+  assert.equal(replay(plan,play(plan,()=>false)),"slack");
+  assert.equal(replay(plan,{hookMs:plan.bite-1,frames:0,changes:[]}),"early");
+  const won=play(plan);
+  assert.equal(replay(plan,won),"landed");
+  assert.ok(won.changes.length>=6);
+  assert.throws(()=>replay(plan,{...won,frames:won.frames-1}),/still fighting/);
+  assert.throws(()=>replay(plan,{...won,frames:won.frames+1}),/continued/);
+  assert.throws(()=>replay(plan,{...won,changes:[-1]}),/Invalid/);
+  assert.throws(()=>replayFight(plan,won,won.hookMs+won.frames*tickMs-1),/time window/);
+  for(let i=1;i<=6;i++){
+    const light=fightPlan(i,0,0,0,1,()=>0);
+    const heavy=fightPlan(i,1000,0,0,1,n=>n-1);
+    assert.ok(play(heavy).frames>play(light).frames);
+    for(const p of [light,heavy])assert.equal(replay(p,play(p)),"landed");
+  }
+});
+
 function world(t){
   const db=createDatabase(":memory:",registry);
   t.after(()=>db.close());
@@ -44,9 +79,10 @@ function world(t){
     function cast(){
       go(rail);
       const {cast}=act("cast");
-      now+=cast.marks.at(-1)+cast.window+50;
+      const inputs=play(cast);
+      now+=inputs.hookMs+inputs.frames*tickMs+50;
       go(rail);
-      return {token:cast.token,taps:cast.marks};
+      return inputs;
     }
     return {id,sessionToken,go,act,buy,cast,atShop,rail,shop,pier};
   }
@@ -126,15 +162,17 @@ test("tackle requires a fresh walk to the store, guarded wallet quotes and a rea
   assert.throws(()=>p.act("cast"),/foot/);
 });
 
-test("server settles timed casts once, retains records after sale and reveals the hidden skill only on increase",t=>{
-  const {one:p,db}=world(t);
+test("server replays reel changes once, retains records after sale and reveals the hidden skill only on increase",t=>{
+  const {one:p,db,add}=world(t);
   p.go(p.atShop);
   p.buy("carbon");p.buy("leader");p.buy("lure");
   const first=p.cast();
-  assert.throws(()=>p.act("finish",{...first,taps:[1,1]}),/timing/);
+  assert.throws(()=>p.act("finish",{...first,changes:[1,1]}),/Invalid/);
   const landed=p.act("finish",first);
   assert.equal(landed.result.name,"Lake sturgeon");
   assert.equal(landed.result.grams,38000);
+  assert.equal(landed.result.rarity,"legendary");
+  assert.equal(landed.result.size,1000);
   assert.equal(landed.bait.lure,9);
   assert.equal(landed.level,undefined);
   assert.equal(landed.experience,undefined);
@@ -143,7 +181,12 @@ test("server settles timed casts once, retains records after sale and reveals th
   const next=p.act("finish",p.cast());
   assert.equal(next.result.level,2);
   assert.equal(next.result.record,false);
-  const miss=p.act("finish",{...p.cast(),taps:[]});
+  const {cast}=p.act("cast");
+  const missInput=play(cast,()=>false);
+  add(missInput.hookMs+missInput.frames*tickMs);
+  p.go(p.rail);
+  const miss=p.act("finish",missInput);
+  assert.equal(miss.result.reason,"slack");
   assert.ok(miss.result.escaped);
   assert.equal(miss.basket["Lake sturgeon"].count,2);
   const cents=2*landed.result.value;
@@ -163,13 +206,13 @@ test("early, expired, abandoned and moved casts cannot grant catches or replenis
   p.buy("surf");p.buy("worms");
   p.go(p.rail);
   const {cast}=p.act("cast");
-  assert.throws(()=>p.act("finish",{token:cast.token,taps:cast.marks}),/time window/);
+  assert.throws(()=>p.act("finish",play(cast)),/time window/);
   assert.throws(()=>p.act("cast"),/current cast/);
   assert.equal(p.act("cancel",{token:cast.token}).bait.worms,9);
   const left=p.cast();
   p.go({...p.rail,z:p.rail.z+5});
   assert.throws(()=>p.act("finish",left),/line/);
-  add(15000);
+  add(60000);
   p.go(p.rail);
   assert.throws(()=>p.act("finish",left),/line/);
   assert.equal(p.act("view").bait.worms,8);

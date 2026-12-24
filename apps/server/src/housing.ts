@@ -15,36 +15,37 @@ import {assignAddress,availableAreas,inspectParcel,parcelAt,parcelSize,parcelSiz
 // Game values are a tenth of our reference prices. Rent is quoted monthly
 // in the model and billed weekly, including in a short calendar month.
 const models=[
-  {id:"studio",name:"Market Studio",width:10,height:8,objectLimit:12,bonusSlots:1,rent:1200,price:125000,
+  {id:"studio",name:"Market Studio",width:10,height:8,bonusSlots:1,rent:1200,price:125000,
     description:"A compact living space with a tiled bathroom."},
-  {id:"loft",name:"Foundry Loft",width:14,height:10,objectLimit:22,bonusSlots:1,rent:1600,price:185000,
+  {id:"loft",name:"Foundry Loft",width:14,height:10,bonusSlots:1,rent:1600,price:185000,
     description:"Exposed brick, a separate bathroom and an open living area."},
-  {id:"cottage",name:"Garden Cottage",width:16,height:14,objectLimit:34,bonusSlots:2,rent:2000,price:265000,
+  {id:"cottage",name:"Garden Cottage",width:16,height:14,bonusSlots:2,rent:2000,price:265000,
     description:"A separate bedroom and a tiled kitchen off the living room."},
-  {id:"townhouse",name:"Terrace House",width:18,height:16,objectLimit:44,bonusSlots:3,rent:2500,price:385000,
+  {id:"townhouse",name:"Terrace House",width:18,height:16,bonusSlots:3,rent:2500,price:385000,
     description:"Wide living space with room for a home office."},
-  {id:"estate",name:"Hillcrest Estate",width:24,height:20,objectLimit:80,bonusSlots:5,rent:4150,price:740000,
+  {id:"estate",name:"Hillcrest Estate",width:24,height:20,bonusSlots:5,rent:4150,price:740000,
     description:"Walnut floors and two suites off a central hall."},
-  {id:"ranch",name:"Juniper Ranch",width:28,height:18,objectLimit:58,bonusSlots:3,rent:2900,price:450000,
+  {id:"ranch",name:"Juniper Ranch",width:28,height:18,bonusSlots:3,rent:2900,price:450000,
     description:"A single-storey ranch with two private rooms beside a wide, open kitchen."},
-  {id:"gallery",name:"Harbor Gallery",width:30,height:22,objectLimit:96,bonusSlots:5,rent:4950,price:895000,
+  {id:"gallery",name:"Harbor Gallery",width:30,height:22,bonusSlots:5,rent:4950,price:895000,
     description:"A brick gallery with an open ground floor and a split upstairs studio."},
-  {id:"manor",name:"Linden Manor",width:36,height:28,objectLimit:128,bonusSlots:6,rent:6900,price:1280000,
+  {id:"manor",name:"Linden Manor",width:36,height:28,bonusSlots:6,rent:6900,price:1280000,
     description:"Two floors of suites around a grand hall, with twin baths and a library wing."},
-  {id:"plot",name:"Custom Build",width:22,height:18,objectLimit:65,bonusSlots:4,rent:0,price:55000,
+  {id:"plot",name:"Custom Build",width:22,height:18,bonusSlots:4,rent:0,price:55000,
     description:"Start with empty land. Lay floors and build walls, doors and stairs to suit your plans."}
 ].map(model=>({...model,floorCount:["townhouse","estate","gallery","manor","plot"].includes(model.id)?2:1}));
 
-function onParcel(model:typeof models[number],shape:unknown,area:unknown="suburb"){
+function onParcel(base:typeof models[number],shape:unknown,area:unknown="suburb"){
+  const model={...base,objectLimit:storageLimit};
   if(area==="city"){
     if(model.id==="studio")return {...model,width:12,height:8,name:"Studio apartment"};
     if(model.id==="loft")return {...model,width:14,height:9,name:"Loft apartment"};
   }
   if(model.id!=="plot")return model;
-  const {across,back,squares}=parcelSize(shape);
+  const {across,back}=parcelSize(shape);
   const width=area==="country"?(across===2?56:36):22*across;
   const height=area==="country"?(back===2?44:28):(back===2?34:18);
-  return {...model,width,height,objectLimit:squares===1?65:squares===2?95:125};
+  return {...model,width,height};
 }
 
 const family={
@@ -339,7 +340,13 @@ function pack(row:Residence){
 function furnish(row:Residence,offer:ReturnType<typeof listings>[number]){
   const plan=homePlan(offer),floors=homeFloors(plan);
   const items=storage(row) as (OwnedItem&{floor?:number;x:number;y:number;rotation:number})[];
-  const fitting=items.filter(o=>o.floor!==undefined&&floors[o.floor]);
+  // Downsizing can put hundreds of previous positions outside the new floor.
+  // Leave those packed without trying a series of full layout validations.
+  const fitting=items.filter(o=>{
+    const floor=o.floor===undefined?undefined:floors[o.floor],def=furnitureById.get(o.definitionId);
+    return floor&&def&&o.x+(o.rotation%180?def.height:def.width)<=floor.width
+      &&o.y+(o.rotation%180?def.width:def.height)<=floor.height;
+  });
   if(offer.id==="plot"||!fitting.length){
     row.layout_json=JSON.stringify(plan);
     return;

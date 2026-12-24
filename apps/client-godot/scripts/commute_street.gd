@@ -113,6 +113,9 @@ var paint:=ShaderMaterial.new()
 var asphalt:ShaderMaterial
 var hud:=HUD.new()
 var nearby:Dictionary={}
+var bench_target:=Vector3.ZERO
+var seated:=Vector3.ZERO
+var stand_at:Vector2
 var nearby_door:=Vector2i(-1,-1)
 var entering_door:=Vector2i(-1,-1)
 var garage:Dictionary={}
@@ -909,7 +912,7 @@ func update_camera(dt:=0.) -> void:
 		cockpit.update(self,dt)
 		contacts.jolt(lens,dt)
 	else:
-		lens.position=Vector3(position_2d.x,Walking.EYE,position_2d.y)
+		lens.position=Vector3(position_2d.x,1.19 if seated else Walking.EYE,position_2d.y)
 		lens.rotation=Vector3(pitch,yaw,0.)
 	if lamps:lamps.update(self,driving and cockpit.cabin_view.lights,driving and cockpit.cabin_view.high_beams)
 
@@ -935,8 +938,38 @@ func step_out() -> void:
 	disembark()
 	parked.emit(slot)
 
+func bench_at(p:Vector2,aim:=false) -> Vector3:
+	var block:=batches.get(Vector2i((p/BLOCK).floor())) as Block
+	if not block:return Vector3.ZERO
+	var best:=INF
+	var found:=Vector3.ZERO
+	for seat in block.seats:
+		var offset:=Vector2(seat.x,seat.y)-p
+		if not aim:
+			if offset.length_squared()<.001:return seat
+			continue
+		if offset.length_squared()>2.25*2.25 or offset.x*seat.z>-.3:continue
+		var face:=forward(yaw)
+		var miss:=absf(offset.cross(face))
+		if offset.dot(face)<.3 or miss>.57 or miss>=best:continue
+		# Only reach a seat from its open side, never through a wall.
+		var landing:=Vector2(seat.x+seat.z*.76,seat.y)
+		if not walkable(landing) or not walkable(p.lerp(landing,.5)):continue
+		best=miss
+		found=seat
+	return found
+
+func stand_up() -> void:
+	position_2d=stand_at
+	seated=Vector3.ZERO
+	nearest()
+	update_camera()
+
 func interact() -> void:
 	if automatic or boarding_deadline or exit_motion:return
+	if seated:
+		stand_up()
+		return
 	if driving and dealer and dealer.open_service():return
 	# A mouse turn and click can arrive in one input frame.
 	if not driving:
@@ -956,6 +989,14 @@ func interact() -> void:
 		directory_requested.emit("sign")
 		return
 	if dealer and dealer.interact():return
+	if bench_target:
+		stand_at=position_2d
+		seated=bench_target
+		position_2d=Vector2(seated.x,seated.y)
+		yaw=-Vector2.UP.angle_to(Vector2(seated.z,0.))
+		pitch=-.09
+		update_camera()
+		return
 	if not driving and angling and angling.prompt():
 		angling.open_box()
 		return
@@ -991,7 +1032,7 @@ func cancel_boarding() -> void:
 	fade_cabin(0.)
 
 func can_board() -> bool:
-	if not car or driving:return false
+	if not car or driving or seated:return false
 	return position_2d.distance_to(boarding_point())<=(1.94 if parking.kind=="garage" else 3.25)
 
 func boarding_point() -> Vector2:
@@ -1295,6 +1336,7 @@ func door_reach(frame:Transform2D) -> float:
 func nearest() -> void:
 	nearby={}
 	nearby_door=Vector2i(-1,-1)
+	bench_target=Vector3.ZERO if driving or seated or pitch>.35 else bench_at(position_2d,true)
 	garage={}
 	reading_distance=false
 	if doorstep and not driving:
@@ -1347,8 +1389,14 @@ func walk_through_door(input:Vector2) -> bool:
 	if not doors.has(nearby_door):return false
 	var frame:Transform2D=doors[nearby_door]
 	var offset:=position_2d-frame.origin
-	if offset.dot(frame.y)>WALK_RADIUS+.09 or absf(offset.cross(frame.y))>.42*frame.x.length():return false
-	if input.rotated(-yaw).dot(frame.y)>-.45:return false
+	# Reach for the handle on the last step, while there is still room to
+	# walk up to a closed door. Require movement aimed through the opening.
+	var depth:=offset.dot(frame.y)
+	var step:=input.rotated(-yaw)
+	var inward:=-step.dot(frame.y)
+	if depth>1.15 or inward<.45:return false
+	if absf(offset.cross(frame.y))>.42*frame.x.length():return false
+	if absf((offset+step*(depth/inward)).cross(frame.y))>.45*frame.x.length():return false
 	send_enter(nearby,nearby_door)
 	return true
 
@@ -1418,6 +1466,12 @@ func _process(delta:float) -> void:
 		if editing_text():return
 		if Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED and not preload("res://scripts/pointer_capture.gd").simulated(self):return
 	var input:=Vector2.ZERO if automatic else Input.get_vector("move_left","move_right","move_up","move_down")
+	if seated:
+		if input or automatic or not bench_at(position_2d):stand_up()
+		else:
+			update_camera(delta)
+			hud.refresh(delta)
+			return
 	var remaining:=minf(.75 if automatic else .12,delta)
 	while remaining>0.:
 		var dt:=minf(remaining,1./90.)

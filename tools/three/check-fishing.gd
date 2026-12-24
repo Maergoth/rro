@@ -9,7 +9,7 @@ const PIER:=Vector2(210,210)
 const RAIL:=Vector2(228,220)
 const CHEST:={"id":"first","x":232.55,"z":223.1}
 const OTHER:={"id":"second","x":232.55,"z":216.9}
-const CAST:={"token":"line-7","marks":[2400,3900,5550,7100,8580,10180,11800],"difficulty":1,"window":421,"misses":1}
+const CAST:={"token":"line-7","bite":2400,"window":700,"rod":106,"line":112,"stamina":250,"distance":138,"pulls":[[32,12],[53,84],[84,19],[105,91],[640,12]]}
 const CATALOG:=[
 	{"kind":"rod","id":"willow","name":"Willow creek rod","detail":"Light tackle for your first cast","cents":800},
 	{"kind":"rod","id":"surf","name":"Drift surf rod","detail":"+45 ms on every strike","cents":4200},
@@ -281,6 +281,49 @@ func header_check() -> void:
 	await process_frame
 	check(bar.position==Vector2.ZERO and bar.scale==Vector2.ONE,"Header reset")
 
+func waterfront() -> void:
+	var old_pos:=view.position_2d
+	var old_yaw:=view.yaw
+	var center:=PIER+Vector2(10.,10.)
+	var block:Street.Block=view.batches[Fishing.block_at(center)]
+	view.hud.refresh(5.) # Let the destination advice expire.
+	check(block.seats.size()==4,"Two seats per public quay bench")
+	for seat in block.seats:
+		var place:=Vector2(seat.x,seat.y)
+		var approach:=place+Vector2(seat.z*1.15,0.)
+		view.yaw=seat.z*PI*.5
+		visit(approach)
+		check(view.bench_target==seat and view.hud.action.text.contains("Sit"),"Target %s from the front, saw %s"%[seat,view.hud.action.text])
+		key(KEY_E)
+		check(view.seated==seat and not view.can_board() and view.lens.position.y<1.25,"Sit at bench height")
+		check(view.bench_at(view.position_2d)==seat and not view.walkable(place),"Seated pose is recoverable from normal street presence")
+		if seat.z>0.:
+			key(KEY_E)
+			check(view.position_2d==approach,"E returns to the point of approach")
+		else:
+			Input.action_press("move_up")
+			view._process(.016)
+			Input.action_release("move_up")
+		check(not view.seated and view.walkable(view.position_2d),"Stand on clear ground")
+		view.yaw=-seat.z*PI*.5
+		visit(place-Vector2(seat.z*1.15,0.))
+		check(not view.bench_target,"Cannot sit through a backrest")
+	check(not requests,"Bench interaction does not require extra network calls")
+	view.yaw=old_yaw
+	visit(old_pos)
+	var curve:=Curve2D.new()
+	curve.add_point(center+Vector2(10.,-5.))
+	curve.add_point(center+Vector2(10.,5.))
+	var walker:={"node":Node3D.new(),"itinerary":curve,"speed":1.5,"progress":8.99,"lateral":0.,
+		"point":curve.sample_baked(8.99),"dir":Vector2.DOWN,"crossings":[4.],"junctions":[]}
+	for i in 240:
+		var before:Vector2=walker.point
+		walker.speed=1.5
+		view.activity.follow(walker,true,.05)
+		check(walker.node.visible and before.distance_to(walker.point)<.17,"Walker disappears or jumps at the water")
+		if i==0:check(walker.returning and walker.junctions==[6.],"Turn back on the same sidewalk with signals reversed")
+	walker.node.free()
+
 func run() -> void:
 	if not configure_benchmark():return
 	var data:=fixture(14.)
@@ -306,6 +349,7 @@ func run() -> void:
 	await process_frame
 	await header_check()
 	route()
+	waterfront()
 	parked_at_pier()
 	visit(Street.door(fixtures[0]))
 	shop()
@@ -344,35 +388,39 @@ func cast_line():
 func catch_fish() -> void:
 	var line=cast_line()
 	if not line:return
-	line.started=Time.get_ticks_msec()-CAST.marks[0]
+	line.started=Time.get_ticks_msec()-CAST.bite-100
 	key(KEY_SPACE)
-	check(line.next==1 and line.taps.size()==1,"Space strikes")
-	check(not line.strike(line.taps[0]+74) and not line.cost,"Debounced taps never enter the score")
-	line.started=Time.get_ticks_msec()-CAST.marks[1]
+	check(line.hook_ms>=CAST.bite and line.changes==[0],"One Space click sets the hook and releases the reel")
 	var mouse:=InputEventMouseButton.new()
 	mouse.button_index=MOUSE_BUTTON_LEFT
 	mouse.position=Vector2(803,498)
 	mouse.pressed=true
 	root.push_input(mouse,true)
-	mouse=mouse.duplicate()
-	mouse.pressed=false
-	root.push_input(mouse,true)
-	check(line.next==2 and trip.game.sound.effects==["splash","splash"],"Click and keyboard trigger the same cue")
-	for i in range(2,CAST.marks.size()):
-		var t:int=CAST.marks[i]+(CAST.window if i%2==0 else -CAST.window)
-		check(line.strike(t),"Inclusive mark "+str(i))
-	var end:int=CAST.marks[-1]+CAST.window
-	check(not requests,"No per-strike traffic")
-	line.tick(end+1)
-	line.tick(end+800)
-	check(line.submitted and not line.cost and requests.size()==1,"One finish after the final window")
+	check(line.held and not line.changes and trip.game.sound.effects==["splash"],"A mouse hold starts reeling without striking twice")
+	for t in [34,56,85,108]:
+		line.tick(line.hook_ms+t*50)
+		line.reel(not line.held,line.elapsed)
+		check(not requests,"A run or release must not make a network request")
+	line.tick(line.hook_ms+131*50)
+	line.tick(line.hook_ms+150*50)
+	check(line.submitted and not line.stamina and not line.distance and requests.size()==1,"One finish after tiring and landing")
 	var submitted:=take("finish")
 	var payload:Dictionary=submitted.body
-	check(payload.get("token")==CAST.token and payload.get("taps",[]).size()==7,"Send the live token and observed taps")
+	check(payload.token==CAST.token and payload.frames==131 and payload.changes==[34,56,85,108],"Send only the live token, hook time and hold transitions")
 	check(not payload.has("grams") and not payload.has("value") and not payload.has("hits"),"No client-declared rewards")
-	var loot:={"name":"Yellow perch","grams":750,"value":29,"record":true,"level":2,"map":true}
+	var loot:={"name":"Yellow perch","grams":750,"size":620,"rarity":"common","value":29,"record":true,"level":2,"map":true}
 	var chart:={"pier":1,"expires":roundi(Time.get_unix_time_from_system()*1000.)+48*3600000}
 	deliver(submitted,state({"version":6,"map":chart,"result":loot}))
+	check(box.has_node("CatchReveal") and trip.game.sound.effects==["splash","fish_caught"],"Only an awarded catch shows the model and plays the fanfare")
+	var trophy=box.get_node("CatchReveal")
+	check(trophy.specimen.mesh.get_surface_count()==1 and has_text("Yellow perch"),"Catch portrait and label are present")
+	var silhouettes:={}
+	for kind:String in Fishing.Trophy.SPECIES:
+		var mesh:ArrayMesh=trophy.model(kind)
+		var bounds:=mesh.get_aabb()
+		check(bounds.size.x>1. and bounds.size.z>.08 and bounds.size.y<.47,kind+" 3D portrait bounds")
+		silhouettes[bounds]=true
+	check(silhouettes.size()==8,"Fish types have unique profiles")
 	check(box.tab=="Map" and box.target==fixtures[1] and has_text("Heron Quay"),"Treasure points at the correct public pier")
 	check(box.info.text.contains("0.75 kg") and box.info.text.contains("Personal best") and box.info.text.contains("level 2"),"Catch record and progression")
 	click("Mark search area")
@@ -501,17 +549,22 @@ func interruptions() -> void:
 	check(view.position_2d==attempted and not view.hud.map_open,"Street controls are suspended while fishing")
 	line.started=Time.get_ticks_msec()-100
 	key(KEY_SPACE)
-	check(line.cost==1 and not line.success and trip.game.sound.effects[-1]=="miss","Stray taps tax the line")
-	line.tick(CAST.marks[1]+CAST.window+1)
-	check(line.cost==3 and line.next==2,"Each missed ring costs once")
-	line.tick(CAST.marks[-1]+CAST.window+1)
-	reply("finish",{"result":{"escaped":true}})
-	check(box.info.text.contains("slipped"),"Lost fish feedback")
+	check(line.submitted and line.hook_ms<CAST.bite,"Reeling prematurely scares the fish")
+	var prior:int=trip.game.sound.effects.size()
+	reply("finish",{"result":{"escaped":true,"reason":"early"}})
+	check(box.info.text.contains("early") and trip.game.sound.effects.size()==prior,"Escapes never play the success cue")
 	key(KEY_ESCAPE)
 	line=cast_line()
 	if not line:return
-	for i in 64:line.strike(i*75)
-	check(line.taps.size()==48,"Strike history bound")
+	line.tick(CAST.bite+CAST.window+1)
+	var missed:=take("finish")
+	check(missed.body.hookMs==-1 and not missed.body.frames,"No bite response settles once")
+	deliver(missed,state({"result":{"escaped":true,"reason":"miss"}}))
+	key(KEY_ESCAPE)
+	line=cast_line()
+	if not line:return
+	line.reel(true,CAST.bite)
+	line.tick(CAST.bite+200)
 	key(KEY_ESCAPE)
 	var cancel:=take("cancel")
 	check(cancel.body.get("token")==CAST.token and box.busy and not line.is_processing(),"Esc reels in without leaving the box")

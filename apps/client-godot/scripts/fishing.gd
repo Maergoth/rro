@@ -2,6 +2,7 @@ extends "res://scripts/field_inventory.gd"
 ## One tackle box per active street. Casts use local input with a single
 ## settlement at the server. Nearby players see the same buried chest.
 const Cast=preload("res://scripts/fishing_cast.gd")
+const Trophy=preload("res://scripts/fishing_trophy.gd")
 const Chest=preload("res://scripts/buried_chest.gd")
 var trip
 var street
@@ -9,6 +10,7 @@ var chests:Dictionary={}
 var piers:Dictionary={}
 var target:Dictionary={}
 var round_view:Cast
+var reel_buttons:={}
 var heading:=Vector2.ZERO
 var wanted:=""
 
@@ -141,6 +143,7 @@ func close() -> void:
 func clear() -> void:
 	super.clear()
 	round_view=null
+	reel_buttons.clear()
 
 func send(action:String,extra:Dictionary={}) -> void:
 	if busy or not visible:return
@@ -176,7 +179,12 @@ func received(ok:bool,state:Dictionary,_code:int,action:String,stamp:int) -> voi
 	if not data.shop and tab=="Shop":tab="Fishing"
 	var result:Dictionary=data.result
 	message=result.get("message","")
-	if result.get("escaped"):message="The fish slipped off the line. Strike once per green ring."
+	if result.get("escaped"):
+		message={"miss":"The fish slipped away. Strike when the bobber plunges.",
+			"early":"Too early! Wait for the bobber to plunge.",
+			"line":"The line snapped. Release sooner when the fish runs.",
+			"rod":"The rod buckled. Ease off before it bends too far.",
+			"slack":"The hook slipped loose. Reel before the line goes slack."}.get(result.get("reason",""),"The fish slipped away.")
 	if result.has("grams"):
 		message="%s   ·   %.2f kg   ·   %s"%[result.name,result.grams*.001,UI.money(result.value)]
 		if result.get("record"):message+="   ·   Personal best"
@@ -195,6 +203,11 @@ func received(ok:bool,state:Dictionary,_code:int,action:String,stamp:int) -> voi
 	if action=="cancel":message="Line reeled in."
 	if tab=="Map" and not target:tab="Fishing"
 	rebuild()
+	if action=="finish" and result.has("grams"):
+		if is_instance_valid(trip.game.get("sound")):trip.game.sound.play_effect("fish_caught")
+		var card:=Trophy.new()
+		add_child(card)
+		card.present(result)
 
 func play_cast() -> void:
 	clear()
@@ -207,8 +220,8 @@ func play_cast() -> void:
 	round_view.reeled.connect(finish_cast)
 	round_view.start(data.cast)
 
-func finish_cast(times:Array) -> void:
-	send("finish",{"taps":times,"token":data.cast.token})
+func finish_cast(inputs:Dictionary) -> void:
+	send("finish",inputs.merged({"token":data.cast.token}))
 
 func cancel_cast() -> void:
 	if round_view:round_view.set_process(false)
@@ -221,10 +234,13 @@ func _input(event:InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		if round_view and not busy:cancel_cast()
 		else:close()
-	elif round_view and not busy and ((key and event.keycode==KEY_SPACE) or (event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT)):
+	elif round_view and not busy and ((event is InputEventKey and not event.echo and event.keycode==KEY_SPACE) or (event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT)):
 		get_viewport().set_input_as_handled()
-		var good:=round_view.strike(Time.get_ticks_msec()-round_view.started)
-		if is_instance_valid(trip.game.get("sound")):trip.game.sound.play_effect("splash" if good else "miss")
+		var button:=event is InputEventKey
+		if event.pressed:reel_buttons[button]=true
+		else:reel_buttons.erase(button)
+		var hooked:=round_view.reel(not reel_buttons.is_empty(),Time.get_ticks_msec()-round_view.started)
+		if hooked and is_instance_valid(trip.game.get("sound")):trip.game.sound.play_effect("splash")
 
 func locate() -> void:
 	if not target:return
@@ -243,7 +259,7 @@ func fishing_actions(panel:Control) -> void:
 		var cast:=UI.button(panel,Rect2(30,665,246,46),"Cast line" if has_rod else "Rod required",send.bind("cast"))
 		UI.primary(cast)
 		cast.disabled=not has_rod
-		UI.text(panel,Rect2(290,662,520,50),"Strike once when the float rings turn green." if has_rod else "Buy a rod at Tide & Timber on the map.",18,PAPER)
+		UI.text(panel,Rect2(290,662,520,50),"Hook on the dip. Hold to reel, release on runs." if has_rod else "Buy a rod at Tide & Timber on the map.",18,PAPER)
 	elif data.shop:
 		var amount:=0
 		for row in data.basket.values():amount+=int(row.value)

@@ -398,7 +398,9 @@ func arrive(place:Dictionary) -> void:
 		loading=true
 		var request:={"action":"enter","ownerId":place.ownerId,"siteId":place.id}
 		var door:Vector2i=street.entering_door
-		if door.x>=0:request.door=[door.x,door.y]
+		if door.x>=0:
+			threshold.reach(place,door)
+			request.door=[door.x,door.y]
 		var cached:=threshold.cached_entry(place,request)
 		game.api.request_json(Threshold.PATH,HTTPClient.METHOD_POST,request,admitted.bind(cached),true)
 	elif place.get("id")==route.get("id") and direct.is_valid():
@@ -420,8 +422,9 @@ func arrive(place:Dictionary) -> void:
 
 func admitted(ok:bool,data:Dictionary,_code:int,cached:Dictionary={}) -> void:
 	if leaving or not is_inside_tree() or not is_instance_valid(street):return
-	loading=false
 	if not ok:
+		loading=false
+		threshold.handle=Transform2D.IDENTITY
 		threshold.discard()
 		street.entering_door=Vector2i(-1,-1)
 		street.door_blocked=true
@@ -432,6 +435,13 @@ func admitted(ok:bool,data:Dictionary,_code:int,cached:Dictionary={}) -> void:
 	if data.get("reuseGround",false):
 		data.data.home.layout=cached.home.layout.merged(data.data.home.layout,true)
 		if not data.data.has("furniture"):data.data.furniture=cached.furniture
+	if threshold.handle!=Transform2D.IDENTITY:
+		threshold.unlock(data)
+		return
+	cross_door(data)
+
+func cross_door(data:Dictionary) -> void:
+	loading=false
 	var crossing:={"session":data,"street":street,"view":threshold.take(data)}
 	finish(game.open_address.bind(region,data.ownerId,crossing))
 
