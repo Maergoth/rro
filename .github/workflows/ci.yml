@@ -68,11 +68,6 @@ jobs:
         run: npm run generate:backlog
       - if: ${{ !matrix.full && !matrix.art }}
         run: npm run build:server
-      - name: Run affected test files
-        if: ${{ !matrix.full }}
-        env:
-          RRO_CHECK_JOB: ${{ toJSON(matrix) }}
-        run: node .github/ci/run-scoped.mjs
       - name: Generated files are current
         shell: bash
         run: git diff --exit-code
@@ -83,4 +78,9 @@ jobs:
           use-dotnet: false
           include-templates: false
       - if: matrix.godot
-        run: godot --headless --path apps/client-godot --editor --quit
+        run: godot --headless --path apps/client-godot --import
+      - name: Run affected test files
+        if: ${{ !matrix.full }}
+        env:
+          RRO_CHECK_JOB: ${{ toJSON(matrix) }}
+        run: node .github/ci/run-scoped.mjs

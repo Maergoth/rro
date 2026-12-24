@@ -40,8 +40,9 @@ Released December 23, 2026 for the Windows client and server. [Download 31.1](ht
 
 - The driver sees the owned car's paint, hood details, stripes and trim. Cabins have revised pillars, seals, windshield edges, mirrors, side glass and roadster hoops. Hinged doors and roll-down panes move independently.
 - Getting out now follows the physical door. The camera ducks through the opening, rises outside and returns control as the door closes.
-- Point the cursor or faint driving reticle at another player's nearby rear plate to see their public character ID. Plates on unsold cars give no player ID. The lookup does not expose login details.
-- Collision damage visibly dents the body. Parked cars, nearby players' vehicles and shared rides show saved paint and damage. Dealer display stock stays undamaged.
+- Point the cursor or faint driving reticle at another player's rear plate within 14 metres to see their short public character ID. Plates on unsold cars give no player ID. The lookup does not expose login details.
+- Collision damage visibly dents the body. Parked cars, including employees' cars at restaurants, nearby players' vehicles and shared rides show saved paint and damage. Dealer display stock stays undamaged.
+- Late collision updates are discarded after a tow, repair or vehicle change so an old hit cannot damage a newly repaired car or a different ride.
 - **Drive-in repairs** are available at car shops. Follow the center aisle between rows A and B, stop between the yellow lines and press **E** when the sign says **Ready**. Review the repair price and resulting monthly cost, then pay or return to driving. Passengers can stay seated.
 - Repairs restore the body and remove accident-related upkeep. Normal upkeep, loan payments and saved parking stay intact. Reconnecting during an inspection keeps the car in the bay. The server rechecks the driver, position, stopped vehicle and quote before charging. The pickup curb still offers **My garage** repairs.
 
@@ -75,7 +76,7 @@ Released December 23, 2026 for the Windows client and server. [Download 31.1](ht
 ## Inventory, equipment and clothing
 
 - Open **I → Items** or **C → Inventory**, including on shift. Compact item grids show counts and equipped marks. Hover for effects, space requirements, jobs and rating requirements. The shop uses the same item details.
-- Select a job to equip, replace or remove work gear, or queue one consumable. Changes save immediately. **C → Equipped** shows what the current job uses. Accessories with dedicated slots keep them.
+- Select a job to equip, replace or remove work gear, or queue one consumable. Changes save immediately. A late reply from a closed panel cannot overwrite newer shopping or wardrobe changes. **C → Equipped** shows what the current job uses. Accessories with dedicated slots keep them.
 - **Misc** is a 4 × 3 grid. Click a **+** to filter to items that fit there, pick an item, or choose **Show all** to clear the filter. Drag to place or rearrange, or use **Auto-fit** for the first opening. Right-click or drag off the grid to store an item and remove its bonus. Invalid placements leave the previous arrangement intact.
 - Clothing can be inspected in inventory. Change outfits at a wardrobe. Each placed wardrobe gives **six private hangers per resident**. Worn and packed garments count toward capacity.
 - Buying clothing sends it directly to your wardrobe without changing your outfit. **Wardrobe full** blocks payment. Existing garments stay yours if you move or lose access.
