@@ -60,6 +60,7 @@ func run() -> void:
 	realtime=self
 	for tea in [true,false]:
 		await exercise(tea)
+		await practice_counter(tea)
 		assert(iso.lens.global_transform.is_equal_approx(before))
 		assert(not current_floor.has_meta("overhead_grill"))
 	var training:=Brew.new()
@@ -87,6 +88,101 @@ var realtime
 var authenticated:=false
 var notebook
 var current_shift_id:="test"
+var api
+var practice_sample:Dictionary
+var grade_request:Dictionary
+var grade_reply:Callable
+
+func post_json(path:String,data:Dictionary,reply:Callable) -> void:
+	assert(path=="/v1/character/practice" and data.shiftId=="test")
+	if data.has("inputs"):
+		assert(not grade_request)
+		grade_request=data
+		grade_reply=reply
+	elif data.has("kind"):reply.call(true,practice_sample,200)
+	else:reply.call(true,{"menu":{},"kinds":["pour"]},200)
+
+func practice_counter(tea:bool) -> void:
+	var old_count:=sent.size()
+	var prior_nodes:int=iso.placed.counter.get_child_count()
+	api=self
+	grade_request={}
+	var sample:=trial(tea)
+	sample.recipe.id="house"
+	practice_sample={"challenge":sample,"drink":{"more":[],"slot":"berry"},"example":"warm","started":1}
+	var hub:=preload("res://scripts/shift_hub.gd").new()
+	hub.game=self
+	root.add_child(hub)
+	hub.set_process(false)
+	hub.info=Label.new()
+	hub.add_child(hub.info)
+	var book:=preload("res://scripts/practice.gd").new()
+	hub.add_child(book)
+	book.size=Vector2(1600,900)
+	book.setup(hub,"manager" if tea else "server")
+	assert(book.station_name("pour")=="Make a drink")
+	book.options.pour.pressed.emit()
+	for i in 3:await process_frame
+	var drill=book.drink
+	var work:Brew=book.workspace
+	assert(work._ready and work._counter==drill.camera and drill.camera.brewing and drill.keep.disabled)
+	assert(not work._preview and drill.studio.viewport_3d.own_world_3d)
+	assert(drill.counter.get_global_rect().encloses(work.get_global_rect()))
+	for p in [work.dial,work.pump,work.cup,work.handle,work.tag]:
+		assert(Rect2(Vector2.ZERO,work.size).has_point(p))
+	adjust(work,89)
+	drill.redo.pressed.emit()
+	await process_frame
+	await process_frame
+	work=book.workspace
+	assert(work._temp==78 and drill.keep.disabled and not drill.pours and not grade_request)
+	adjust(work,sample.brew.temperatureC)
+	var origin:=work.global_position
+	if not tea:
+		var end:=origin+work.handle+Vector2.DOWN*work._travel*.58
+		click(origin+work.handle)
+		drag(end)
+		click(end,false)
+		assert(work._press==58)
+		work._process(.5)
+	assert(work._stage==Brew.Stage.FILL)
+	click(origin+work.pump)
+	work._since=Time.get_ticks_msec()-int(sample.target)
+	work._started-=int(sample.target)
+	click(origin+work.pump,false)
+	if tea:
+		assert(work._stage==Brew.Stage.STEEP and drill.keep.disabled)
+		click(origin+work.tag)
+		drag(origin+work.cup)
+		work._since=Time.get_ticks_msec()-int(sample.brew.steepMs)
+		work._started-=int(sample.brew.steepMs)
+		drag(origin+work.tag)
+		click(origin+work.tag,false)
+	assert(not drill.keep.disabled and not grade_request)
+	for row in drill.readings:assert(row.get_theme_color("font_color")==book.GREEN)
+	drill.keep.pressed.emit()
+	drill.keep.pressed.emit()
+	assert(book.busy and grade_request.inputs.size()==1 and grade_request.inputs[0].inputs.size()==4)
+	assert(grade_request.roleId==book.role and grade_request.drinkId=="berry")
+	grade_reply.call(false,{"error":{"message":"Interrupted"}},0)
+	assert(not book.busy and drill.keep.disabled and drill.redo.disabled and "Interrupted" in book.note.text)
+	assert(book.again.text=="Retry check" and book.again.visible)
+	var first:=grade_request
+	grade_request={}
+	book.again.pressed.emit()
+	assert(grade_request==first)
+	grade_reply.call(true,{"success":true,"modifier":8,"matchPercent":100,"outcome":"On target"},200)
+	assert(not drill.keep.visible and book.again.visible and "100% match" in book.note.text)
+	book.again.pressed.emit()
+	await process_frame
+	await process_frame
+	assert(not is_instance_valid(drill) and not book.drink.pours and book.drink.keep.disabled)
+	book.leave()
+	await process_frame
+	assert(not book.workspace and not book.drink and not book.selection)
+	assert(sent.size()==old_count and iso.placed.counter.get_child_count()==prior_nodes)
+	hub.queue_free()
+	await process_frame
 
 func send_movement(direction:Vector2) -> void:
 	assert(direction==Vector2.ZERO)
@@ -121,8 +217,8 @@ func drag(p:Vector2) -> void:
 	root.push_input(event,true)
 
 func adjust(work:Brew,temp:int) -> void:
-	click(work.dial)
-	var to:=work.dial+Vector2.from_angle(work._angle(temp))*59.*work._scale
+	click(work.global_position+work.dial)
+	var to:=work.global_position+work.dial+Vector2.from_angle(work._angle(temp))*59.*work._scale
 	drag(to)
 	click(to,false)
 	assert(work._temp==temp)

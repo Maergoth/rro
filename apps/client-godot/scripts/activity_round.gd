@@ -8,6 +8,7 @@ const TableDelivery=preload("res://scripts/table_delivery.gd")
 const TablesideDelivery=preload("res://scripts/tableside_delivery.gd")
 const TrayBalance=preload("res://scripts/tray_balance.gd")
 const TablesideOrder=preload("res://scripts/tableside_order.gd")
+const TablesidePayment=preload("res://scripts/tableside_payment.gd")
 ## Created exclusively by Start activity. A snapshot may update a round the
 ## player already opened, but can never create one or change the ticket ID.
 const UI=preload("res://scripts/atlas_ui.gd")
@@ -260,7 +261,7 @@ func setup(host,task: Dictionary) -> void:
 		footer.position=Vector2(304,756)
 		footer.add_theme_stylebox_override("panel",UI.box(Color("102b39ed"),Color("467083"),20,1))
 	if task.context.get("escortRequired"):panel.hide()
-	if TrayBalance.available(host,task) or TablesideDelivery.can_open(host,task):
+	if TrayBalance.available(host,task) or TablesideDelivery.can_open(host,task) or TablesidePayment.can_open(host,task):
 		panel.hide()
 		if is_instance_valid(shade):shade.hide()
 	if task.context.get("panActive"):
@@ -439,6 +440,9 @@ func _claim(task: Dictionary) -> void:
 		return
 	# Seating options can change while this click is in flight. Don't play
 	# the guest's line or accept menu placements before we own this party.
+	if task.context.has("checkCents") and not task.context.get("practice"):
+		help.text="Presenting the check…"
+		return
 	if task.context.get("seating") or task.context.get("cleanup")=="dishes":
 		help.text="Checking available tables…" if task.context.get("seating") else "Taking the next dish…"
 		return
@@ -691,7 +695,7 @@ func snapshot(tasks: Array) -> void:
 	var version:=int(game.latest_snapshot.get("version",0))
 	if version<seating_version:return
 	if is_instance_valid(workspace) and workspace is HostEscort:workspace.refresh_floor()
-	if is_instance_valid(workspace) and workspace.has_method("set_orders"):workspace.set_orders(PassStatus.at_pass(game.latest_snapshot),task_id,int(game.latest_snapshot.get("serverTime",0)))
+	if is_instance_valid(workspace) and not workspace is TablesidePayment and workspace.has_method("set_orders"):workspace.set_orders(PassStatus.at_pass(game.latest_snapshot),task_id,int(game.latest_snapshot.get("serverTime",0)))
 	watch_other_tickets(tasks)
 	sync_grill()
 	if between_orders:return
@@ -858,6 +862,7 @@ func _process(_delta: float) -> void:
 	if deadline_ms!=0 and (deadline_ms-Time.get_ticks_msec())/1000.<=seconds:
 		seconds=(deadline_ms-Time.get_ticks_msec())/1000.
 		subtitle="Step"
+	if workspace is TablesidePayment:countdown.visible=not is_inf(seconds)
 	if is_inf(seconds):
 		countdown.text=""
 		return
@@ -900,6 +905,9 @@ func display_step() -> void:
 			workspace=TablesideOrder.new()
 			add_child(workspace)
 			workspace.attach(self)
+	elif challenge.get("service",{}).get("stage")=="payment" and TablesidePayment.can_open(game,last_seen):
+		workspace=TablesidePayment.new()
+		workspace.activity=self
 	elif challenge.has("balance") and TrayBalance.available(game,last_seen):
 		workspace=TrayBalance.new()
 		workspace.activity=self
@@ -926,10 +934,17 @@ func display_step() -> void:
 	if live_order:
 		shade.hide()
 		panel.hide()
-	elif workspace is TrayBalance or workspace is TablesideDelivery:
+	elif workspace is TrayBalance or workspace is TablesideDelivery or workspace is TablesidePayment:
 		if is_instance_valid(shade):shade.hide()
 		panel.hide()
 		UI.place(self,workspace,Rect2(0,0,1600,900))
+		if workspace is TablesidePayment:
+			release.reparent(self,false)
+			release.position=Vector2(1341,72)
+			countdown.reparent(self,false)
+			countdown.hide()
+			countdown.position=Vector2(34,72)
+			countdown.add_theme_stylebox_override("normal",UI.box(WHITE,Color.TRANSPARENT,26))
 	elif stove_id:_mount_stove()
 	elif pouring:
 		UI.place(self,workspace,Rect2(0,0,1600,900))
@@ -937,8 +952,8 @@ func display_step() -> void:
 		result.get_parent().move_to_front()
 		release.move_to_front()
 	else:
-		if is_conversation(last_seen):
-			shade.show()
+		if is_conversation(last_seen) or last_seen.context.has("checkCents"):
+			if is_instance_valid(shade):shade.show()
 			panel.show()
 		var entering:bool=challenge.has("conversation") and challenge.conversation.part!="tone"
 		UI.place(panel,workspace,Rect2(42,176,960,580 if entering else 460))
@@ -992,7 +1007,7 @@ func display_step() -> void:
 		add_turn_away(workspace,Rect2(171,21,117,37))
 	if stove_id:workspace.bind_surface(game.current_floor,camera,stove_id)
 	if pouring:workspace.bind_fountain(fountain)
-	if workspace.has_method("set_orders"):workspace.set_orders(PassStatus.at_pass(game.latest_snapshot),task_id,int(game.latest_snapshot.get("serverTime",0)))
+	if not workspace is TablesidePayment and workspace.has_method("set_orders"):workspace.set_orders(PassStatus.at_pass(game.latest_snapshot),task_id,int(game.latest_snapshot.get("serverTime",0)))
 	if challenge.kind=="sear":sync_grill()
 	var unit: String={"scrub":"PLATE","spill":"AREA"}.get(challenge.kind,"STEP")
 	if challenge.get("surface"):unit="AREA"
@@ -1308,7 +1323,7 @@ func acknowledge(id: String, data: Dictionary) -> void:
 		return
 	if id==claim_pending:
 		claim_pending=""
-		if not finished and data.get("claimed") and (data.get("challenge",{}).has("seating") or last_seen.context.get("cleanup")=="dishes" or last_seen.has("drinkLoads") or TrayBalance.available(game,last_seen)):
+		if not finished and data.get("claimed") and (data.get("challenge",{}).has("seating") or data.get("challenge",{}).get("service",{}).get("stage")=="payment" or last_seen.context.get("cleanup")=="dishes" or last_seen.has("drinkLoads") or TrayBalance.available(game,last_seen)):
 			seating_version=maxi(seating_version,int(data.get("claimVersion",0)))
 			if not received:
 				last_seen=last_seen.duplicate()
@@ -1479,6 +1494,10 @@ func acknowledge(id: String, data: Dictionary) -> void:
 		if not reading and not correction and not data.get("exhausted") and not stove_id:
 			await_queue=true
 			if _continue_station(game.latest_snapshot.get("tasks",[])):return
+		if workspace is TablesidePayment:
+			game.show_status(str(data.get("outcome","Check settled")))
+			close()
+			return
 		if workspace is TablesideOrder:
 			if reading:game.show_status("They’re still reading. Check back for drinks.")
 			close()

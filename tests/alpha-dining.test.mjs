@@ -47,8 +47,17 @@ async function dinner(t,board,partySize=1){
 
 async function payment(r,partyId,expected,shares){
   const {lead,tick,task}=r;
-  const ticket=(await lead.frame()).tasks.find(j=>j.partyId===partyId && j.activityId==="server-split-payment");
+  const check=async()=>(await lead.frame()).tasks.find(j=>j.partyId===partyId && j.activityId==="server-split-payment");
+  let ticket=await check();
   assert.ok(ticket,"Server can reach the requested check");
+  if(ticket.stop.objectIds){
+    const objectId=ticket.stop.objectId;
+    lead.place(objectId);
+    tick(1000);
+    await lead.act("table.receipt",{action:"print",partyId,objectId,totalCents:expected});
+    ticket=await check();
+  }
+  assert.equal(ticket.stop.objectId,(await lead.frame()).parties.find(p=>p.id===partyId).tableObjectId);
   lead.place(ticket.stop.objectId);
   tick(1000);
   const taskId=ticket.id;
@@ -395,7 +404,7 @@ test("Full tablet dinner splits one shared salad and one extra drink across a di
   verifyTip(r,p,6700);
 });
 
-test("A full comp caps the wallet credit at the served price and still closes on the payment terminal",async t=>{
+test("A full comp caps the wallet credit at the served price and still closes with the guests",async t=>{
   const r=await dinner(t);
   const {guest,db,partyId,balance,ledger,shift,pos,attend,course,serve,visit}=r;
   const manager=r.player("OnDuty","manager");

@@ -180,9 +180,60 @@ func bar_pointer(view,point:Vector2,button:=0,down:=false)->void:
 		event.pressed=down
 	view._input(event)
 
-func all_stations(tree) -> bool:
-	var expected:=["order","pour","tray","rack","trash","scrub","spill","maintenance","prep","sear",
-		"inspect","reset","seat","restock","draw","mix","blend"]
+func service_station(view,step:Dictionary,kind:String) -> void:
+	match kind:
+		"greet":
+			for index in step.sequence:
+				var line:Button=view.conversation.choices[int(index)]
+				await mouse(line,true)
+				await mouse(line,false)
+		"order":
+			var pad=view.conversation
+			pad.table_number.text=step.conversation.table.trim_prefix("T")
+			pad.table_number.text_changed.emit(pad.table_number.text)
+			pad.tabs.entrees.pressed.emit()
+			var id:String=step.conversation.ids[int(step.target)]
+			for button in pad.choices:
+				if pad.menu[button.get_meta("item")].id==id:button.pressed.emit()
+			var detail:=int(step.sequence[1])
+			if detail>=0:
+				var label:String=step.conversation.modifiers[detail]
+				for button in pad.modifiers:
+					if button.tooltip_text==label:button.pressed.emit()
+			pad.tabs.sides.pressed.emit()
+			pad.choices[int(step.sequence[3])].pressed.emit()
+			for button in pad.modifiers:
+				if button.get_meta("modifier")==int(step.sequence[4]):button.pressed.emit()
+			await process_frame
+			assert(not pad.send.disabled)
+			await mouse(pad.send,true)
+			await mouse(pad.send,false)
+		"checkback":
+			for i in step.sequence.size():
+				await move_item(view,view.sources[int(step.sequence[i])].get_center(),view.targets[i].get_center())
+		"payment":
+			for index in step.sequence.slice(0,-1):
+				var split:Vector2=view.sources[int(index)-1].get_center()
+				await move_item(view,split,split)
+			var receipt:Vector2=view.targets[int(step.sequence.back())].get_center()
+			await move_item(view,receipt,receipt)
+		"seat":
+			var best:int=step.seating.choices.find_custom(func(row):return not row.dirty and row.capacity==2*ceili(step.seating.guests/2.))
+			var table:Vector2=view._row(best).get_center()
+			await move_item(view,table,table)
+			for i in int(step.seating.guests):
+				var seat:Vector2=view.targets[i].get_center()
+				await move_item(view,seat,seat)
+		"prebus","reset":
+			for plate in view.plates:
+				if view.stack:await move_item(view,plate,view.TUB.get_center())
+			for spot in view.spots:
+				if view._done:break
+				await move_item(view,spot,spot)
+
+func all_stations(tree,skip:Array=[]) -> bool:
+	var expected:=["greet","order","pour","tray","checkback","payment","rack","trash","scrub","pan","spill","maintenance",
+		"prep","sear","inspect","reset","prebus","seat","restock","draw","mix","blend","staff","dispatch"]
 	var tested:={}
 	for role in ["server","dishwasher","cook","chef","host-busser","bartender","manager"]:
 		tree.tabs[role].pressed.emit()
@@ -194,17 +245,19 @@ func all_stations(tree) -> bool:
 			quit(1)
 			return false
 		for kind in drills.stations:
-			if tested.has(kind):continue
+			if tested.has(kind) or kind in skip:continue
 			drills.options[kind].pressed.emit()
 			if not await check(func():return is_instance_valid(drills.workspace),kind):return false
 			await process_frame
 			var view=drills.workspace
 			var step: Dictionary=drills.sample.challenge
-			if step.kind!=kind:
-				push_error("Expected "+kind+" but opened "+str(step.kind))
+			if drills.sample.kind!=kind:
+				push_error("Expected "+kind+" but opened "+str(drills.sample.kind))
 				quit(1)
 				return false
-			if kind in ["scrub","spill"]:
+			if kind in ["greet","order","checkback","payment","seat","prebus","reset"]:
+				await service_station(view,step,kind)
+			elif kind in ["scrub","spill","pan"]:
 				if not await wipe_surface(view,step):
 					push_error("Failed to clean "+kind+" by dragging")
 					quit(1)
@@ -223,6 +276,12 @@ func all_stations(tree) -> bool:
 			elif kind in ["prep","inspect","tray"]:
 				await shot("activity-"+kind)
 				await drag_round(view,step)
+				for phase in range(1,int(drills.sample.phaseCount)):
+					if not await check(func():return drills.advance.visible,kind+" next step"):return false
+					drills.advance.pressed.emit()
+					if not await check(func():return not drills.busy and is_instance_valid(drills.workspace),kind+" recipe"):return false
+					await process_frame
+					await drag_round(drills.workspace,drills.sample.challenge)
 			elif kind=="sear":
 				var drawer=drills.cooking.pans[drills.cooking.focus].drawer
 				if drawer.protein:
@@ -259,7 +318,7 @@ func all_stations(tree) -> bool:
 				if view.flip_required:view.flip_button.pressed.emit()
 				await mouse(start_button,true)
 				await mouse(start_button,false)
-			elif kind in ["draw","mix","blend"]:
+			elif kind in ["draw","mix","blend"] or drills.sample.get("drink",{}).has("well"):
 				if not await check(func():return view.camera.settled,"practice well"):return false
 				for part in view.recipe.ingredients:
 					var tap:int=view.order.find_custom(func(row):return row.id==part.id)
@@ -290,13 +349,17 @@ func all_stations(tree) -> bool:
 				await shot("activity-"+kind)
 				view.keep.pressed.emit()
 			elif kind=="pour":
-				var bottle:=int(step.sequence[0])
-				await mouse(view.buttons[bottle],true)
-				var start:=Time.get_ticks_msec()
-				if "--render" in OS.get_cmdline_user_args():await shot("activity-"+kind)
-				# Match the button's monotonic hold clock, even during capture stalls.
-				while Time.get_ticks_msec()-start<int(step.target):await process_frame
-				await mouse(view.buttons[bottle],false)
+				for pour in drills.drink.steps:
+					var tap:Button=drills.workspace.buttons[int(pour.sequence[0])]
+					if not await check(func():return tap.is_visible_in_tree(),"projected tap"):return false
+					await mouse(tap,true)
+					var start:=Time.get_ticks_msec()
+					if "--render" in OS.get_cmdline_user_args():await shot("activity-"+kind)
+					while Time.get_ticks_msec()-start<int(pour.target):await process_frame
+					await mouse(tap,false)
+					assert(not drills.outcome and not drills.busy)
+				await mouse(drills.drink.keep,true)
+				await mouse(drills.drink.keep,false)
 			else:
 				if "--render" in OS.get_cmdline_user_args():await shot("activity-"+kind)
 				for index in step.sequence if step.sequence else [step.target]:
@@ -314,6 +377,7 @@ func all_stations(tree) -> bool:
 			if not await check(func():return not drills.busy and drills.kind=="" and not is_instance_valid(drills.workspace),"station menu after "+kind):return false
 		drills.back.pressed.emit()
 		if not await check(func():return not is_instance_valid(tree.drills) and tree.sheet.visible,"role selection after "+role):return false
+	for key in skip:expected.erase(key)
 	var missing:=expected.filter(func(kind):return not tested.has(kind))
 	if not missing.is_empty() or tested.size()!=expected.size():
 		push_error("Missing activity types "+str(missing)+" after testing "+str(tested.keys()))

@@ -128,6 +128,39 @@ func _deferred_tablet() -> void:
 	game.activity_window.close()
 	await _settle()
 
+func _present_check() -> void:
+	var pos:Vector3=view.lens.position
+	var gaze:Vector3=view.lens.rotation
+	var request:={"stage":"payment","guests":2,"seats":[1],"checkCents":2450}
+	var ticket:={"id":"bill","partyId":"party","label":"Payment","activityId":"server-split-payment",
+		"challengeKind":"payment","rivalry":null,"claimedByCharacterId":null,"ownerRoleId":"server",
+		"phaseIndex":0,"phaseCount":1,"phase":{"actions":["service"]},"context":{"checkCents":2450}}
+	var challenge:={"kind":"payment","assist":"Check the split before you send the receipt.","timeLimitMs":0,"sequence":[2,1],"recipe":{"name":"House burger"},"service":request}
+	var wire=game.realtime.messages
+	var before:int=wire.size()
+	game._open_station(ticket)
+	var window=game.activity_window
+	assert(not window.workspace and not window.panel.visible)
+	window.acknowledge("claim-bill",{"claimed":true,"phaseIndex":0,"claimVersion":23,"challenge":challenge})
+	window.snapshot([ticket]) # An older open snapshot is still in flight.
+	var bill=window.workspace
+	assert(bill.get_script()==preload("res://scripts/tableside_payment.gd") and not window.shade.visible)
+	game.latest_snapshot.version=23
+	ticket.claimedByCharacterId=game.bootstrap.character.id
+	ticket.challenge=challenge
+	window.snapshot([ticket])
+	await create_timer(.71).timeout
+	assert(window.workspace==bill and bill.bubble.visible and bill.tail.visible and not window.countdown.visible)
+	assert(window.release.visible and bill.table_label=="T3 + T5")
+	assert(wire.size()==before)
+	_push(bill.get_global_transform()*bill.sources[1].get_center())
+	assert(bill._payment_preview()=="2 × $12.25")
+	_push(bill.get_global_transform()*bill.targets[1].get_center())
+	assert(wire.size()==before+1 and wire.back().inputs==[2,1])
+	window.acknowledge(str(wire.size()),{"completed":true,"score":100,"outcome":"Check settled"})
+	await _settle()
+	assert(not game.activity_window and view.lens.rotation.is_equal_approx(gaze) and view.lens.position.is_equal_approx(pos))
+
 func prepare_room() -> void:
 	root.content_scale_size=Vector2i(1600,900)
 	root.content_scale_mode=Window.CONTENT_SCALE_MODE_CANVAS_ITEMS if "--small" in OS.get_cmdline_user_args() else Window.CONTENT_SCALE_MODE_VIEWPORT
@@ -289,7 +322,8 @@ func run() -> void:
 	await _settle()
 	assert(not game.activity_window and not view.lens.has_node("OrderNotebook") and not view.lens.has_node("OrderTablet"))
 	await _deferred_tablet()
+	await _present_check()
 	game.free()
 	await _settle()
-	print("PASS 3D tableside speech, mouse gaze, tablet course, paper, IDs, repeat, deferral and camera restore")
+	print("PASS 3D tableside speech, mouse gaze, tablet course, paper, IDs, repeat, deferral, guest payment and camera restore")
 	quit()

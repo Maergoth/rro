@@ -82,7 +82,7 @@ func _action(parent:Control,caption:String,handler:Callable,accent:=false) -> Bu
 	for key in ["font_color","font_pressed_color","font_hover_color"]:btn.add_theme_color_override(key,PAPER)
 	return btn
 
-func _receipt(party:String,bill:Dictionary,settle:String) -> void:
+func _receipt(party:String,bill:Dictionary) -> void:
 	var total:=int(bill.totalCents)
 	var printed:bool=bill.get("printedAt")!=null
 	var strip:=VBoxContainer.new()
@@ -96,6 +96,12 @@ func _receipt(party:String,bill:Dictionary,settle:String) -> void:
 	var seats:Array=bill.get("seatCents",[])
 	var title:="PRINTED CHECK" if printed else "OPEN CHECK"
 	_line(strip,title,Color("197365"),15,302)
+	if bill.get("ready"):
+		var hint:="Print this check, then take it to the guests."
+		if bill.locked:hint="Payment in progress with the guests."
+		elif printed or snapshot_data.layout.get("pos",{}).get("tablets"):
+			hint="Present the check at %s."%party_labels.get(party,"the table")
+		_line(strip,hint,Color("197365"),16,302)
 	if bill.get("editable",false) and bill.get("lines"):
 		_line(strip,"Drag an item to a seat or a table on the plan.",Color("526875"),14,302)
 	if bill.get("coverCents",0):_line(strip,"Meal cover     $%.2f"%(bill.coverCents/100.),ink,16,302)
@@ -126,7 +132,6 @@ func _receipt(party:String,bill:Dictionary,settle:String) -> void:
 	var actions:=HBoxContainer.new()
 	add_child(actions)
 	_action(actions,"Reprint" if printed else "Print check",check_action.emit.bind(party,"print",0,total),not printed)
-	if settle and printed:_action(actions,"Split & settle",start_task.emit.bind(settle),true)
 	if not bill.percent and not bill.get("recoveryCents",0) and not bill.locked and total>0:
 		var opts:=HBoxContainer.new()
 		discount_choices=opts
@@ -253,7 +258,10 @@ func _show_table(ids:Array) -> void:
 		for job in jobs:
 			if listed.has(job.partyId):continue
 			listed[job.partyId]=true
-			_line(self,str(party_labels.get(job.partyId,""))+("   ·   Enter order" if job.context.get("deferredOrder") else "   ·   Check ready"),PAPER,16,330)
+			_line(self,str(party_labels.get(job.partyId,""))+("   ·   Enter order" if job.context.get("deferredOrder") else "   ·   Print check"),PAPER,16,330)
+		for id in checks:
+			if not listed.has(id) and checks[id].get("ready") and not checks[id].locked:
+				_line(self,str(party_labels.get(id,""))+"   ·   Present at table",MINT,16,330)
 		return
 	var first:Dictionary=tables[ids[0]]
 	_line(self,party_labels.get(first.party,first.label),GOLD,22,330)
@@ -278,17 +286,14 @@ func _show_table(ids:Array) -> void:
 		if round_state.open:
 			_bar_round()
 			return
-	var settle:=""
 	var pending:Dictionary={}
 	for job in jobs:
 		if job.get("partyId")!=first.party:continue
 		if job.context.get("deferredOrder"):
 			if pending.is_empty() or job.context.get("dinnerTray",0)<pending.context.get("dinnerTray",0):pending=job
-		elif job.context.has("checkCents"):settle=job.id
 	if pending:_action(self,"Enter order",_enter_order.bind(pending.id,party),true)
-	if checks.has(first.party):_receipt(first.party,checks[first.party],settle)
-	elif settle:_action(self,"Split & settle",start_task.emit.bind(settle),true)
-	if not checks.has(first.party):_line(self,"No orders entered.",PAPER,17,330)
+	if checks.has(first.party):_receipt(first.party,checks[first.party])
+	else:_line(self,"No orders entered.",PAPER,17,330)
 
 func _select_round(show_bar:bool) -> void:
 	round_state.open=show_bar

@@ -61,3 +61,35 @@ assert.deepEqual(await sharp(page).raw().toBuffer(),pixels,"linear relief channe
 if(process.argv.includes("--check"))assert(readFileSync(file).equals(page),"Regenerate "+file);
 else writeFileSync(file,page);
 console.log("Serving detail",n,page.length);
+
+// Sliced protein. Long warped fibres and broken seams carry across the
+// repeat. RG holds slopes, B the toasted surface and A the pale seams.
+// Rotate and stretch this same cut across the grain for fish lamellae.
+const tau=2*Math.PI;
+const seams=new Float32Array(n*n);
+const cross=grain(13);
+for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+  const p=index(x,y),u=x/n,v=y/n;
+  const warp=.14*Math.sin(tau*u)+.07*Math.sin(tau*(v+u))+.12*clusters(x,y);
+  const muscle=Math.cos(tau*(v*8+u+warp*1.7+.11*cross(x,y)));
+  const strands=Math.cos(tau*(v*42+2*u+warp*6+.58*toast(x,y)));
+  const seam=blend((muscle-.79)*4.9)*(.74+.38*cross(x,y)+.25*toast(x,y));
+  seams[p]=seam;
+  height[p]=.50+.24*clusters(x,y)+.14*cross(x,y)+.125*toast(x,y)
+    +.115*pulp(x,y)+.061*strands+.086*crumb(x,y)-.09*seam;
+}
+for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+  const p=index(x,y),dx=height[index(x-1,y)]-height[index(x+1,y)],dy=height[index(x,y-1)]-height[index(x,y+1)];
+  const strength=.5/Math.hypot(.47,dx,dy);
+  pixels[4*p]=byte(.5+dx*strength);
+  pixels[4*p+1]=byte(.5+dy*strength);
+  pixels[4*p+2]=byte(height[p]);
+  // A nonzero alpha preserves the RGB data in a lossless WebP.
+  pixels[4*p+3]=Math.max(1,byte(seams[p]));
+}
+const cuts="artwork/3d/models/relief-cuts.bin";
+const cutPage=await sharp(pixels,{raw:{width:n,height:n,channels:4}}).webp({lossless:true}).toBuffer();
+assert.deepEqual(await sharp(cutPage).raw().toBuffer(),pixels,"cut normal channel drift");
+if(process.argv.includes("--check"))assert(readFileSync(cuts).equals(cutPage),"Regenerate "+cuts);
+else writeFileSync(cuts,cutPage);
+console.log("Seared surface",n,cutPage.length);

@@ -273,6 +273,7 @@ func _end_speech() -> void:
 	spoken.clear()
 	time_bar.size.x=0
 	quote.text=instruction if deferred else "Click the portrait to ask again   ·   −2 satisfaction"
+	if order.get("practice"):quote.text="Click the portrait to hear the order again."
 	if tableside:tableside.end_speech(self)
 	quote.show()
 	repeat_button.disabled=deferred or pending
@@ -385,7 +386,7 @@ func portrait(style: Dictionary) -> void:
 	UI.skin(repeat_button,Color.TRANSPARENT,Color.TRANSPARENT,Color("7ee6d125"),30)
 	repeat_button.disabled=true
 	repeat_button.visible=not deferred
-	repeat_button.tooltip_text="Ask again  ·  −2 satisfaction"
+	repeat_button.tooltip_text="Replay practice order" if order.get("practice") else "Ask again  ·  −2 satisfaction"
 	var response:String={
 		"They light up.":"Their favorite tone.",
 		"They nod politely.":"They’re neutral about this tone.",
@@ -394,7 +395,7 @@ func portrait(style: Dictionary) -> void:
 	if order.has("rapport"):response=feedback
 	repeat_hint.text=response
 	repeat_button.mouse_entered.connect(func():
-		if not repeat_button.disabled:repeat_hint.text="Ask again\n−2 satisfaction")
+		if not repeat_button.disabled:repeat_hint.text="Replay order" if order.get("practice") else "Ask again\n−2 satisfaction")
 	repeat_button.mouse_exited.connect(func():repeat_hint.text=response)
 
 func _process(_delta: float) -> void:
@@ -465,6 +466,10 @@ func _restore_hint() -> void:
 
 func _repeat() -> void:
 	if pending or finished or deferred or repeat_button.disabled:return
+	if order.get("practice"):
+		repeat_hint.text="Taking the order"
+		replay({})
+		return
 	repeat_hint.text=order.get("reaction","")
 	set_pending(true)
 	repeat_requested.emit()
@@ -744,6 +749,12 @@ func submit() -> void:
 	elif item<0 or (not modifiers.is_empty() and change<0):return
 	if order.part!="tone" and order.has("menu") and table_info().is_empty():return
 	finished=true
+	if order.get("practice"):
+		if listening:_end_speech()
+		quote.text=summary()
+		repeat_button.disabled=true
+		table_number.editable=false
+		for tab in tabs.values():tab.disabled=true
 	set_process(false)
 	set_process_input(false)
 	for b in choices+modifiers:b.disabled=true

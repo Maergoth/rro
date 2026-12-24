@@ -1,4 +1,4 @@
-import { visualAnswer, pourTime } from "./visual-inputs.mjs";
+import { visualAnswer, pourTime, practicePour } from "./visual-inputs.mjs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import {mkdtempSync,rmSync} from "node:fs";
@@ -185,7 +185,7 @@ test("all six menu drills and live work share the same pictured recipe and judge
     VALUES('study',?,'employee','manager',?,?)`).run(owner,Date.now(),Date.now());
   const game={order:["server","seat-order"],prep:["cook","prep"],sear:["cook","heat-control"],
     inspect:["chef","plate-inspection"],pour:["server","pour-setup"],tray:["server","delivery-seat-match"]};
-  const menu=restaurantMenu(db,id);
+  const {menu}=practice(db,registry,owner,{shiftId:"study"});
   const duo=menu.choices.find(row=>row.id==="tasting");
   assert.deepEqual([duo.firstCourse,duo.secondCourse].map(row=>[row.label,row.targetSeconds]),
     [["Grilled tomato",480],["Onion steak duo",900]]);
@@ -193,22 +193,24 @@ test("all six menu drills and live work share the same pictured recipe and judge
     const selection={restaurantId:id,menuId:dish.id,drinkId:drink.id};
     for(const [kind,[roleId,activity]] of Object.entries(game)){
       const input={shiftId:"study",requestId:randomUUID(),roleId,kind,...selection};
-      const {example,challenge,started}=practice(db,registry,owner,input);
+      const sample=practice(db,registry,owner,input);
+      const {example,challenge,started}=sample;
       const recipe=challenge.recipe;
       assert.equal(recipe.name,dish.label);
       assert.equal(recipe.drink,drink.label);
       assert.deepEqual(recipe.garnish,dish.garnish);
       assert.equal(challenge.kind,kind);
-      const answer=visualAnswer(challenge);
+      const answer=kind==="pour"?practicePour(sample):visualAnswer(challenge);
       if(kind==="sear"){
         const pan=practice(db,registry,owner,{...input,example,startCooking:true});
         t.mock.timers.tick(Math.ceil(challenge.target*pan.panScale));
-      }else t.mock.timers.tick(3000);
+      }else t.mock.timers.tick(kind==="pour"?15000:3000);
       assert.equal(practice(db,registry,owner,{...input,example,started,inputs:answer}).success,true);
-      const count=kind==="pour"?drink.steps:kind==="order"?3:dish.phaseCounts[kind];
+      const count=kind==="pour"?drink.mix.length:kind==="order"?3:dish.phaseCounts[kind];
       assert.throws(()=>practice(db,registry,owner,{...input,phase:count,requestId:randomUUID()}),{status:400});
       for(let phase_index=0;phase_index<count;phase_index++){
-        const step=visualChallenge({id:example,owner_role_id:roleId,activity_id:roleId+"-"+activity,phase_index},selection);
+        const step=visualChallenge({id:example,owner_role_id:roleId,activity_id:roleId+"-"+activity,phase_index},
+          {...selection,board:menu});
         assert.equal(step.recipe.id,recipe.id);
         assert.equal(step.recipe.phase,phase_index);
         assert.deepEqual(step.recipe.heat,recipe.heat);

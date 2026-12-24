@@ -1,6 +1,6 @@
 # In-game asset quality audit
 
-The headless probe measured **3097 models and finish variants** at high surface detail. It checked 72 separately packaged car variants against their original geometry and counted each once. 3097 assets bind at least one image map. See the coverage table for individual surfaces that use vertex color, procedural shading or flat pigment.
+The headless probe measured **3101 models and finish variants** at high surface detail. It checked 72 separately packaged car variants against their original geometry and counted each once. 3101 assets bind at least one image map. See the coverage table for individual surfaces that use vertex color, procedural shading or flat pigment.
 
 All measured solid models meet the garden rock’s triangle density. This check covers geometry relative to size. Silhouettes, moving parts and material response still require visual review.
 
@@ -92,11 +92,15 @@ The review threshold is the lawn’s coarser axis at **512 texels/m**. The table
 | Tools, crew and props | `leather_detail_map` | 384 × 384 | 1114 × 1114 | Meets reference |
 | Home and arcade | `woven` | 384 × 384 | 1452 × 1452 | Meets reference |
 | Food and drinks | `dish_map` | 384 × 384 | 1536 × 1536 | Meets reference |
+| Food and drinks | `leaf_map` | 384 × 384 | 1536 × 1536 | Meets reference |
+| Food and drinks | `cut_map (fish)` | 512 × 512 | 1720 × 3174 | Meets reference |
 | Furniture | `woven` | 384 × 384 | 1843 × 1843 | Meets reference |
+| Outdoors | `woven` | 384 × 384 | 1843 × 1843 | Meets reference |
 | Tools, crew and props | `woven_detail_map` | 384 × 384 | 1843 × 1843 | Meets reference |
 | Food and drinks | `meal_map` | 512 × 512 | 2048 × 2048 | Meets reference |
 | Food and drinks | `wet_map` | 512 × 512 | 2048 × 2048 | Meets reference |
 | Wardrobe | `accessory_map` | 512 × 512 | 2048 × 2048 | Meets reference |
+| Food and drinks | `cut_map` | 512 × 512 | 2683 × 2294 | Meets reference |
 | Walls and floors | `detail_tex` | 384 × 384 | 2419 × 2419 | Meets reference |
 | Wardrobe | `tailor_map` | 512 × 512 | 2759 × 2759 | Meets reference |
 
@@ -131,7 +135,7 @@ All measured solid pieces meet the reference.
 
 A mapped surface has a bound color, pigment or relief texture. On furniture, arcade cabinets and stairs with shared home finishes, the probe reads the finish tags and counts only the texture pages in use. A gap can be intentional for glass, lights, cel paint, procedural effects or a flat decal. Surface counts are material surfaces across sampled parts, independent of screen area and draw-call batching.
 
-**3097 of 3097 assets** use normal maps on **7909 of 8730 sampled material surfaces**. The probe counts bound slopes on the high-detail shader paths, including packed RG or BA channels and native normal textures. Pigment alone does not qualify. A single surface may combine several materials, such as lacquer and clear windows. The check measures bindings. Visible pixels and GPU cost require a rendered review.
+**3101 of 3101 assets** use normal maps on **7919 of 8872 sampled material surfaces**. The probe counts bound slopes on the high-detail shader paths, including packed RG or BA channels and native normal textures. Pigment alone does not qualify. A single surface may combine several materials, such as lacquer and clear windows. The check measures bindings. Visible pixels and GPU cost require a rendered review.
 
 | Group | Assets | Any map | All surfaces mapped | Bound surfaces | Normal surfaces | No map | Below texel target | Below rock density |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -140,22 +144,24 @@ A mapped surface has a bound color, pigment or relief texture. On furniture, arc
 | Crew | 20 | 20 | 4 | 65/81 | 65/81 | 0 | 0 | 0 |
 | Equipment | 46 | 46 | 40 | 99/105 | 99/105 | 0 | 0 | 0 |
 | Finish variants | 198 | 198 | 166 | 295/327 | 295/327 | 0 | 0 | 0 |
-| Fleet | 42 | 42 | 42 | 186/186 | 186/186 | 0 | 0 | 0 |
+| Fleet | 42 | 42 | 12 | 186/216 | 186/216 | 0 | 0 | 0 |
 | Food and drinks | 210 | 210 | 210 | 210/210 | 210/210 | 0 | 0 | 0 |
 | Garden | 22 | 22 | 17 | 190/196 | 190/196 | 0 | 0 | 0 |
 | Ground | 4 | 4 | 4 | 4/4 | 4/4 | 0 | 0 | 0 |
-| Home furniture | 229 | 229 | 208 | 260/281 | 260/281 | 0 | 0 | 0 |
+| Home furniture | 233 | 233 | 202 | 270/301 | 270/301 | 0 | 0 | 0 |
 | Landscape | 6 | 6 | 6 | 6/6 | 6/6 | 0 | 0 | 0 |
-| Personal vehicles | 72 | 72 | 72 | 360/360 | 360/360 | 0 | 0 | 0 |
+| Personal vehicles | 72 | 72 | 0 | 360/432 | 360/432 | 0 | 0 | 0 |
 | Props | 36 | 36 | 34 | 72/74 | 72/74 | 0 | 0 | 0 |
 | Restaurant furniture | 458 | 458 | 246 | 1596/1826 | 1596/1826 | 0 | 0 | 0 |
-| Service and tables | 35 | 35 | 33 | 331/334 | 331/334 | 0 | 0 | 0 |
+| Service and tables | 35 | 35 | 33 | 331/336 | 331/336 | 0 | 0 | 0 |
 | Stairs | 1 | 1 | 1 | 1/1 | 1/1 | 0 | 0 | 0 |
 | Street bicycles | 6 | 6 | 6 | 60/60 | 60/60 | 0 | 0 | 0 |
-| Supplies | 1470 | 1470 | 1470 | 2004/2004 | 2004/2004 | 0 | 0 | 0 |
+| Supplies | 1470 | 1470 | 1452 | 2004/2022 | 2004/2022 | 0 | 0 | 0 |
 | Trees | 2 | 2 | 2 | 22/22 | 22/22 | 0 | 0 | 0 |
 | Utilities | 5 | 5 | 4 | 10/11 | 10/11 | 0 | 0 | 0 |
 | Wardrobe | 187 | 187 | 90 | 982/1216 | 950/1216 | 0 | 0 | 0 |
+
+The vehicle count includes 120 smooth window surfaces. The audit identifies the shared clear glass shader directly and checks opaque supplier surfaces separately.
 
 ### Supplier stock
 
@@ -186,7 +192,7 @@ These staged files are decoded separately. Interface artwork has no fixed scale 
 | --- | --- | --- |
 | event | 4 | 256 × 256 |
 | icon | 40 | 320 × 320 |
-| relief | 58 | 1024 × 1024, 1254 × 1254, 364 × 364, 384 × 384, 512 × 512, 768 × 768 |
+| relief | 59 | 1024 × 1024, 1254 × 1254, 364 × 364, 384 × 384, 512 × 512, 768 × 768 |
 | style | 30 | 384 × 384 |
 | thumb | 16 | 1080 × 600 |
 

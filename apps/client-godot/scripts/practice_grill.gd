@@ -12,9 +12,7 @@ var pending_since:=0
 var initial: Dictionary
 var reset: Button
 var reference
-var camera:=preload("res://scripts/grill_camera.gd").new()
-var room
-var appliance:=""
+var camera:=preload("res://scripts/practice_surface.gd").new()
 var positions:Array[int]=[]
 var selectors:Array[Button]=[]
 
@@ -29,39 +27,12 @@ func setup(screen,data: Dictionary) -> void:
 	prepare(data)
 
 func open_surface(count:int) -> void:
-	room=host.ui.game.get("current_floor")
-	if not is_instance_valid(room) or not is_instance_valid(room.iso):return
-	var grill=room.iso.grill
-	# Prefer a range with three free spots. Practice only draws local
-	# previews, even if the house has no free burners during a drill.
-	var best:=-1
-	for id in room.iso.placed:
-		var model:Node3D=room.iso.placed[id]
-		var n:int=grill.capacity(model)
-		if n<count:continue
-		var available:Array[int]=[]
-		var occupied:Array[int]=[]
-		for pan in grill.live.values():
-			if is_instance_valid(pan.root) and pan.root.get_parent()==model:occupied.append(pan.slot)
-		for pos in range(1,n+1):
-			if not occupied.has(pos):available.append(pos)
-		if available.size()<=best:continue
-		best=available.size()
-		appliance=id
-		positions=available+occupied
-	if not appliance:return
-	# Crop this room's rendered texture to the training card. The floor and
-	# controls share screen coordinates, including when supersampled.
-	var frame:Rect2=room.get_global_transform().affine_inverse()*host.area.get_global_rect()
-	frame.size.y-=60.
-	if not camera.begin(room,appliance,frame):return
-	room.set_meta("overhead_grill",true)
+	var room=host.ui.game.get("current_floor")
+	var library=room.iso.library if is_instance_valid(room) and is_instance_valid(room.iso) else load("res://runtime3d/library.gd").new("res://runtime3d/data/")
+	for i in count:positions.append(i+1)
 	host.area.clip_contents=true
-	var surface:=TextureRect.new()
-	surface.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
-	surface.texture=room.iso.viewport_3d.get_texture()
-	surface.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	UI.place(host.area,surface,host.area.get_global_transform().affine_inverse()*room.iso.get_global_rect())
+	UI.place(host.area,camera,Rect2(0,0,960,400))
+	camera.begin(library)
 	UI.block(host.area,Rect2(0,400,960,60),Color("0d263cf4"))
 	for i in count:
 		var b:Button=host.ui.button(host.area,Rect2(10+173*i,405,165,48),"",switch_to.bind({"slot":i}),host.PALE,host.INK,16)
@@ -75,13 +46,12 @@ func clear_pans() -> void:
 		if is_instance_valid(item.get("drawer")):
 			item.drawer.hide()
 			item.drawer.queue_free()
-		if item.has("preview") and is_instance_valid(room) and is_instance_valid(room.iso):room.iso.grill.clear_preview(item.preview)
+		if item.has("preview") and is_instance_valid(camera):camera.grill.clear_preview(item.preview)
 
 func close_surface() -> void:
 	clear_pans()
 	if not selectors:return
-	camera.finish()
-	if is_instance_valid(room):room.remove_meta("overhead_grill")
+	if is_instance_valid(camera):camera.finish()
 	selectors.clear()
 
 func _exit_tree() -> void:
@@ -116,7 +86,7 @@ func install(data: Dictionary) -> void:
 		current.view.queue_free()
 		current.drawer.hide()
 		current.drawer.queue_free()
-	var view=Stove.new() if camera.active else Station.new()
+	var view=Stove.new()
 	UI.place(host.area,view,Rect2(0,0,960,460))
 	current.sample=data
 	current.view=view
@@ -144,9 +114,10 @@ func install(data: Dictionary) -> void:
 	drawer.visible=not kind.is_empty()
 	drawer.changed.connect(redraw_rack)
 	if camera.active:
-		current.preview="practice/%d/%d"%[get_instance_id(),focus]
+		if current.has("preview"):camera.grill.clear_preview(current.preview)
+		current.preview="practice/%d"%view.get_instance_id()
 		current.erase("heat")
-		view.bind_surface(room,camera,appliance)
+		view.bind_surface(camera,camera,"training",camera.grill)
 		var shift:Vector2=host.area.size-view.size
 		view.size=host.area.size
 		for i in 2:view.buttons[i].position+=shift
@@ -270,15 +241,15 @@ func graded(ok: bool,data: Dictionary,code: int) -> void:
 func sync_surface(delta:float) -> void:
 	camera.update(delta)
 	if not camera.active:return
-	var grill=room.iso.grill
+	var grill=camera.grill
 	for i in pans.size():
 		var item:Dictionary=pans[i]
 		if not item.has("preview") or not item.drawer.available():continue
 		var pan=item.view
 		var heat:float=pan._elapsed/Station.BROWNING_UNITS if pan._down_at>=0 or item.outcome else -1.
-		var level:=roundi(heat*12.)
+		var level:int=grill.heat_step(heat)
 		if level!=item.get("heat") or not grill.previews.has(item.preview):
-			grill.preview(room.iso.placed[appliance],positions[i],item.preview,item.sample.challenge.recipe,heat,int(item.selection.get("phase",0)))
+			grill.preview(camera.appliance,positions[i],item.preview,item.sample.challenge.recipe,heat,int(item.selection.get("phase",0)))
 			item.heat=level
 		if pan.crosshatch or pan.technique=="onion":grill.turn(item.preview,pan.turn_degrees)
 	# Training still uses the server's roll, just as the original 2D board

@@ -66,6 +66,12 @@ func run() -> void:
 		for side in ["_L","_R"]:
 			if not near.hand(side).is_equal_approx(far.hand(side)):return fail("Grip moved during lowering")
 	if far.lift!=0. or far.book.mesh in [held,closed,near.book.mesh]:return fail("No flat distant menu")
+	var bill:={"partyId":"party","activityId":"server-split-payment","state":"open","stop":{"objectIds":["register"]}}
+	assert(not Paper.service({"id":"party"},[bill],10000))
+	bill.stop={"objectId":"table"}
+	assert(not Paper.service({"id":"party"},[bill],10000))
+	bill.state="claimed"
+	assert(Paper.service({"id":"party"},[bill],10000).mode=="bill")
 	far.sync({"mode":"bill","age":0.},true,false)
 	far.animate(step,true,8.)
 	if far.book.visible or not far.presenter.visible or far.card.visible:return fail("Lost bill transition")

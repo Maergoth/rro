@@ -678,12 +678,15 @@ test("POS receipts are private, print the current amount and charge a good-will 
   assert.throws(()=>send("table.receipt",{...request,totalCents:5}),/updated check/);
   send("table.receipt",{...request,totalCents});
   assert.equal(check().printedAt,Date.now());
+  assert.equal(job("server-split-payment",party).stop.objectId,job("server-contextual-greeting",party).stop.objectId);
   const discount={...request,totalCents,action:"discount",percent:10};
   assert.throws(()=>send("table.receipt",{...discount,percent:100}),/discount/);
   const cents=Math.round(totalCents*.1);
   send("table.receipt",discount);
   assert.equal(check().printedAt,null);
   assert.equal(check().totalCents,totalCents-cents);
+  assert.deepEqual(job("server-split-payment",party).stop.objectIds,stop.objectIds,"a discount invalidates the printed copy");
+  assert.throws(()=>send("task.claim",{taskId,visual:true}),/Print the current check/);
   assert.equal(view().tasks.find(t=>t.id===taskId).context.checkCents,totalCents-cents);
   assert.equal(db.prepare("SELECT satisfaction FROM parties WHERE id=?").get(party).satisfaction,64);
   assert.throws(()=>send("table.receipt",{...discount,totalCents:totalCents-cents}),/already discounted/);
@@ -695,7 +698,7 @@ test("POS receipts are private, print the current amount and charge a good-will 
   assert.equal(live.settlementPreview(id,Date.now()).revenue-discounted,cents);
 });
 
-test("a physical POS checks reach on claim and submission, tablets move the check to the table",t=>{
+test("prepare at either POS and take the current check to the party, including after handoff",t=>{
   const {id,db,house,view,job,live,tick,play,go,send,pos}=shift(t);
   db.prepare("UPDATE service_shifts SET seating_limit=0 WHERE id=?").run(id);
   tick(PREP_MS);
@@ -703,7 +706,7 @@ test("a physical POS checks reach on claim and submission, tablets move the chec
   const party=live.createParty(id,"npc",null,2);
   play("host-busser-arrival-dialogue",party);
   const activity="server-split-payment";
-  const taskId=live.createTask(id,activity,party,null,{});
+  const taskId=live.createTask(id,activity,party,null,{menuId:"house"});
   const layout=view().layout,stop=job(activity,party).stop;
   assert.equal(layout.pos.tablets,false);
   assert.equal(stop.objectIds.length,2);
@@ -716,15 +719,53 @@ test("a physical POS checks reach on claim and submission, tablets move the chec
   assert.ok(canUsePos(layout,reg,worker(pos()),b));
   assert.equal(canUsePos(layout,reg,worker(pos()),a),false);
   assert.equal(canUsePos(layout,reg,worker(pos()),"made-up"),false);
-  send("task.claim",{taskId,visual:true});
-  const payload={taskId,phase:0,inputs:visualAnswer(job(activity,party).challenge)};
-  go(job("server-contextual-greeting",party).stop);
-  assert.throws(()=>send("task.action",payload),/POS terminal/);
+  const claim=()=>send("task.claim",{taskId,visual:true});
+  assert.throws(claim,/Print the current check/);
+  const totalCents=view().posChecks.find(c=>c.partyId===party).totalCents;
+  send("table.receipt",{action:"print",objectId:b,partyId:party,totalCents});
+  const table=job("server-contextual-greeting",party).stop;
+  assert.equal(job(activity,party).stop.objectId,table.objectId);
+  assert.equal(job(activity,party).challenge,undefined,"no guest line while preparing the check");
+  assert.equal(job(activity,party).steps,undefined);
+  assert.throws(claim,/Walk to the table/);
+  go(table);
   assert.equal(view().posChecks,undefined);
+  assert.throws(()=>send("task.claim",{taskId}),/Present the check/);
+  assert.equal(claim().challenge.service.stage,"payment");
+  send("task.release",{taskId});
+  assert.equal(job(activity,party).stop.objectId,table.objectId,"stepping away keeps the printed copy");
+  const {challenge}=claim();
+  const payload={taskId,phase:0,inputs:visualAnswer(challenge)};
+  go(workStop(layout,reg,"",{},0,b));
+  assert.throws(()=>send("task.action",payload),/Walk to the table/);
+  go(table);
+  assert.ok(send("task.action",payload).success);
+});
+
+test("a tablet replaces the print run, but the guest must be in reach for both steps",t=>{
+  const {id,db,house,view,job,live,tick,play,go,send,pos}=shift(t);
   db.prepare("INSERT INTO restaurant_supplies(restaurant_id,sku) VALUES(?,?)").run(house,TABLET_SKU);
-  assert.deepEqual(view().posChecks.find(c=>c.partyId===party).lines,[],"tablet can view orders from a table");
-  assert.equal(job(activity,party).stop.label,"the table");
+  db.prepare("UPDATE service_shifts SET seating_limit=0 WHERE id=?").run(id);
+  tick(PREP_MS);
+  db.prepare("UPDATE service_shifts SET seating_limit=8 WHERE id=?").run(id);
+  const party=live.createParty(id,"npc",null,2);
+  play("host-busser-arrival-dialogue",party);
+  const activity="server-split-payment";
+  const taskId=live.createTask(id,activity,party,null,{menuId:"house"});
+  const table=job(activity,party).stop;
+  assert.equal(table.objectId,job("server-contextual-greeting",party).stop.objectId);
+  const layout=view().layout;
+  const kiosk=workStop(layout,reg,"",{},0,layout.pos.terminalIds[1]);
+  go(kiosk);
+  assert.equal(view().posChecks.find(c=>c.partyId===party).printedAt,null);
   assert.ok(canUsePos(view().layout,reg,worker(pos())));
+  assert.throws(()=>send("task.claim",{taskId,visual:true}),/Walk to the table/);
+  go(table);
+  const {challenge}=send("task.claim",{taskId,visual:true});
+  const payload={taskId,phase:0,inputs:visualAnswer(challenge)};
+  go(kiosk);
+  assert.throws(()=>send("task.action",payload),/Walk to the table/);
+  go(table);
   assert.ok(send("task.action",payload).success);
 });
 

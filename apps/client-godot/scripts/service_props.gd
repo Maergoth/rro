@@ -5,6 +5,7 @@ const Mains=preload("res://scripts/menu_mains.gd")
 const Sides=preload("res://scripts/menu_sides.gd")
 const Drinks=preload("res://scripts/menu_glass.gd")
 const Meal=preload("res://scripts/meal_finish.gd")
+const Shapes=preload("res://scripts/food_shapes.gd")
 const DRESSINGS:={
 	"ranch":"fff1d1","caesar":"f4d694","balsamic":"683a29","honey-mustard":"f9af26",
 	"blue-cheese":"dce4e4","italian":"ebbb65","thousand-island":"f4805e","french":"eb4f1e",
@@ -18,6 +19,7 @@ var surface: SurfaceTool
 var mark_food:=false
 var food_part:=false
 var meal_coat:=Meal.BASE
+var heat_tint:=Color.WHITE
 
 # Both the menu grip and the hand reaching for a glass use the same
 # first-person skin tones, independent of the table's overhead lamp.
@@ -42,6 +44,7 @@ void fragment() {
 
 func _start(serving_mesh:=false) -> void:
 	mark_food=serving_mesh
+	heat_tint=Color.WHITE
 	food_part=false
 	meal_coat=Meal.BASE
 	surface=SurfaceTool.new()
@@ -103,16 +106,26 @@ func _prepare_shape(shape:String) -> void:
 		parts[shape]=piece.get_mesh_arrays()
 
 func _part(shape: String,at: Vector3,radii: Vector3,tint: String,angles:=Vector3.ZERO) -> void:
-	if not parts.has(shape):_prepare_shape(shape)
+	var finish:=meal_coat
+	if mark_food and food_part and meal_coat==Meal.BASE:
+		if shape=="box":shape="dice" if radii.y>=.003 else "scorch"
+		if shape=="disk" and radii.y>.004 and radii.y<radii.x:shape="fruit"
+		finish=Shapes.FINISH.get(shape,finish)
+	if not parts.has(shape):
+		if Shapes.FINISH.has(shape):parts[shape]=Shapes.template(shape)
+		else:_prepare_shape(shape)
 	var arrays: Array=parts[shape]
 	var basis:=Basis.from_euler(angles)
 	var shade:=Color(tint)
+	if food_part:shade*=heat_tint
 	# The food mask stays independent of the finish on the same triangle.
-	if mark_food:surface.set_uv(Vector2(float(food_part),meal_coat))
+	if mark_food:surface.set_uv(Vector2(float(food_part),finish))
 	var points: PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
 	var normals: PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
 	surface.set_color(shade)
+	var tones=arrays[Mesh.ARRAY_COLOR]
 	for i in arrays[Mesh.ARRAY_INDEX]:
+		if tones!=null:surface.set_color((shade*tones[i]).clamp())
 		surface.set_normal((basis*(normals[i]/radii)).normalized())
 		surface.add_vertex(at+basis*(points[i]*radii))
 
@@ -205,24 +218,24 @@ func _burger(p:Vector3,id:String,extras:Array,omit:bool,has_side:bool) -> void:
 	var stack:=p+axis
 	var spread:String={"smash":"b82516","smokehouse":"793a24","mushroom-swiss":"fff0c6",
 		"chicken-burger":"e9a924","lamb-burger":"fff9e8","portobello":"66912c","bean-burger":"fff0c6"}.get(id,"e58341")
-	_part("ball",lid+Vector3.UP*.018,Vector3(.052,.018,.052),"ba6425")
-	_part("disk",lid+Vector3.UP*.021,Vector3(.054,.005,.054),"edb767")
-	_part("disk",lid+Vector3.UP*.027,Vector3(.045,.002,.045),spread)
+	_part("bun",lid+Vector3.UP*.013,Vector3(.054,.013,.054),"c57129",Vector3(PI,0,0))
+	_part("crust",lid+Vector3.UP*.021,Vector3(.054,.005,.054),"edb767")
+	_part("fruit",lid+Vector3.UP*.027,Vector3(.045,.002,.045),spread)
 	for i in 7:
 		var fleck:=lid+Vector3(.029*cos(i*2.4),.029,.025*sin(i*2.4))
 		_part("ball",fleck,Vector3(.004,.001,.002),"87471f" if i%2 else "6a8631")
-	_part("disk",stack+Vector3.UP*.01,Vector3(.049,.01,.049),"d68637")
+	_part("crust",stack+Vector3.UP*.01,Vector3(.049,.01,.049),"d68637")
 	var patty:String={"chicken-burger":"c97e3d","portobello":"4d231b","bean-burger":"844327"}.get(id,"66341c")
-	_part("disk",stack+Vector3.UP*.029,Vector3(.052,.009,.052),patty)
+	_part("cutlet" if id=="chicken-burger" else "patty",stack+Vector3.UP*.029,Vector3(.052,.009,.052),patty)
 	var h:=.038
 	if id=="smash":
-		_part("disk",stack+Vector3.UP*.045,Vector3(.053,.007,.053),"4f2217")
+		_part("patty",stack+Vector3.UP*.045,Vector3(.053,.007,.053),"4f2217")
 		h+=.014
 	for i in extras.count("cheddar")+int(id=="mushroom-swiss"):
-		_part("box",stack+Vector3.UP*(h+.002),Vector3(.042,.002,.042),"fff2be" if id=="mushroom-swiss" and i==0 else "fca824",Vector3(0,.3+i*.6,0))
+		_part("melt",stack+Vector3.UP*(h+.002),Vector3(.042,.002,.042),"fff2be" if id=="mushroom-swiss" and i==0 else "fca824",Vector3(0,.3+i*.6,0))
 		h+=.004
 	for i in 9:
-		_part("ball",stack+Vector3(.038*cos(i*.7),h+.004,.038*sin(i*.7)),Vector3(.019,.005,.018),"7aaa37" if i%2 else "9ec241")
+		_part("leaf",stack+Vector3(.038*cos(i*.7),h+.004,.038*sin(i*.7)),Vector3(.021,.009,.022),"7aaa37" if i%2 else "9ec241",Vector3(.16,-i*.7,.18))
 	h+=.008
 	if not omit:
 		var double_slice:bool="sliced-tomato" in extras
@@ -238,7 +251,7 @@ func _burger(p:Vector3,id:String,extras:Array,omit:bool,has_side:bool) -> void:
 	for ingredient in top:
 		match ingredient:
 			"bacon":
-				for n in [-1,1]:_part("box",stack+Vector3.UP*(h+.004+.001*n),Vector3(.055,.003,.008),"a93e25",Vector3(0,.55*n,0))
+				for n in [-1,1]:_part("slice",stack+Vector3.UP*(h+.004+.001*n),Vector3(.055,.003,.008),"a93e25",Vector3(0,.55*n,0))
 			"onion","chile","pickle","mushroom":
 				var tint:String={"onion":"c17ab4","chile":"67872c","pickle":"acc236","mushroom":"a97849"}[ingredient]
 				for i in 3:
@@ -250,7 +263,7 @@ func _burger(p:Vector3,id:String,extras:Array,omit:bool,has_side:bool) -> void:
 func _griddle(p:Vector3,id:String) -> float:
 	if id in ["pancakes","egg-muffin","waffle","french-toast"]:
 		var muffin:=id=="egg-muffin"
-		var shape:="box" if id in ["waffle","french-toast"] else "disk"
+		var shape:="toast" if id=="french-toast" else "sponge" if id=="waffle" else "crust"
 		for i in 3:
 			var tint: String=["e5ab5c","733521","f5cd77"][i] if muffin else ["aa5718","d98b38","f8bb54"][i]
 			_part(shape,p+Vector3(.003*i,.011+.022*i,0),Vector3(.075,.011,.075),tint)
@@ -260,7 +273,10 @@ func _griddle(p:Vector3,id:String) -> float:
 				for axis in [0.,PI*.5]:
 					var offset:=Vector3(.026*(i-2),.069,0).rotated(Vector3.UP,axis)
 					_part("box",p+offset,Vector3(.004,.004,.067),"c77423",Vector3(0,axis,0))
-		if not muffin:_part("box",p+Vector3.UP*.071,Vector3(.024,.005,.022),"ffeb8b",Vector3(0,.37,0))
+		if not muffin:
+			_part("melt",p+Vector3.UP*.072,Vector3(.024,.006,.022),"ffeb8b",Vector3(0,.37,0))
+			for i in 3:
+				_part("drizzle",p+Vector3(.015*(i-1),.067,.025),Vector3(.004,.002,.033),"bc5717",Vector3(0,.31,0))
 		return .077
 	if id=="omelet":
 		_part("ball",p+Vector3.UP*.03,Vector3(.069,.032,.108),"ffbd39")
@@ -269,7 +285,7 @@ func _griddle(p:Vector3,id:String) -> float:
 	if id=="breakfast-hash":
 		for i in 14:
 			_part("box",p+Vector3(.035*(i%3-1),.019,.034*(floorf(i/3.)-2)),Vector3(.02,.018,.021),["b7681d","dc9837","9a3622"][i%3],Vector3(.1,i,.3))
-	else:_part("ball",p+Vector3.UP*.022,Vector3(.066,.027,.097),"713828")
+	else:Mains.steak(self,p,"strip",.066,.097,.044,"703424","9e4720")
 	for z in [-.038,.038]:
 		_part("ball",p+Vector3(0,.049,z),Vector3(.055,.008,.041),"fffde8")
 		_part("ball",p+Vector3(.007,.06,z),Vector3(.021,.014,.021),"ffa616")
@@ -280,20 +296,23 @@ func _sandwich(p:Vector3,id:String) -> float:
 	var tint: String={"avocado-toast":"8fb952","cheese-toast":"ffba2e","reuben":"b63932","bruschetta":"da3e25","smoked-fish":"eb874b","cubano":"bd6b43",
 		"steak-sandwich":"84472a","fish-sandwich":"d18525","chicken-club":"eeba7b","cheesesteak":"975836"}.get(id,"744022")
 	var bread:="915526" if id in ["reuben","patty-melt"] else "dda04e"
-	_part("box",p+Vector3.UP*.014,Vector3(.064,.014,.093),bread)
-	for i in 6:_part("ball",p+Vector3(0,.038,(i-2.5)*.032),Vector3(.067,.015,.023),tint,Vector3(.16,.11,.02))
+	_part("toast",p+Vector3.UP*.014,Vector3(.064,.014,.093),bread)
+	var layer:="fillet" if "fish" in id else "fruit" if open else "slice"
+	for i in 6:
+		var q:=p+Vector3(.005*cos(i*1.8),.038,(i-2.5)*.029)
+		_part(layer,q,Vector3(.062,.013,.02),tint,Vector3(.26,.13*cos(i),.04))
 	if open:
 		for i in 8:
 			var q:=p+Vector3(.032*cos(i*2.4),.054,.062*sin(i*2.4))
 			_part("pearl",q,Vector3(.011,.004,.007),"ffde84" if id=="cheese-toast" else "4b8f32",Vector3(.16,i,0))
 		return .055
-	_part("box",p+Vector3.UP*.052,Vector3(.068,.005,.095),"ffc84c")
+	_part("melt",p+Vector3.UP*.052,Vector3(.068,.005,.095),"ffc84c")
 	if id in ["chicken-club","fish-sandwich","steak-sandwich"]:
-		for i in 7:_part("pearl",p+Vector3(.058*sin(i*1.78),.055,.077*cos(i*1.78)),Vector3(.025,.009,.025),"87b634")
+		for i in 7:_part("leaf",p+Vector3(.058*sin(i*1.78),.055,.077*cos(i*1.78)),Vector3(.025,.009,.025),"87b634")
 	if id=="cheesesteak":
 		for n in [-1,1]:_part("ball",p+Vector3(.048*n,.063,0),Vector3(.027,.029,.105),"dc8833")
 		return .062
-	_part("box",p+Vector3.UP*.07,Vector3(.064,.014,.093),bread)
+	_part("toast",p+Vector3.UP*.07,Vector3(.064,.014,.093),bread)
 	for n in 5:_part("box",p+Vector3(0,.084,(n-2)*.033),Vector3(.058,.001,.004),"955018",Vector3(0,.22,0))
 	return .086
 
@@ -309,32 +328,66 @@ func _wrap(p:Vector3,id:String) -> float:
 	for i in [-1,1]:
 		var q:=p+Vector3(.038*i,.035,.009*i)
 		if id=="fish-tacos":
-			for edge in [-1,1]:_part("disk",q+Vector3(.023*edge,.006,0),Vector3(.043,.005,.079),shell,Vector3(0,0,1.57+.25*edge))
+			for edge in [-1,1]:_part("crust",q+Vector3(.023*edge,.006,0),Vector3(.043,.005,.079),shell,Vector3(0,0,1.57+.25*edge))
 			for n in 5:_part("box",q+Vector3(0,.027,.028*(n-2)),Vector3(.018,.014,.016),fill if n%2 else "f3b16f",Vector3(.12,n,.16))
 		else:
-			_part("disk",q,Vector3(.035,.082,.035),shell,Vector3(PI*.5,0,0))
+			_part("crust",q,Vector3(.035,.082,.035),shell,Vector3(PI*.5,0,0))
 			for end in [-1,1]:
 				var opening:=q+Vector3(0,0,.083*end)
 				_part("disk",opening,Vector3(.029,.003,.029),fill,Vector3(PI*.5,0,0))
 				for j in [-1,1]:_part("box",opening+Vector3(.011*j,.007*j,.004*end),Vector3(.009,.008,.006),"699833" if j<0 else "bd462e",Vector3(0,.1,.3))
 	return .074
 
-func _bowl(p:Vector3,id:String) -> float:
+func _bowl(p:Vector3,id:String,in_pan:=false) -> float:
 	var rice:=id in ["teriyaki-bowl","salmon-bowl"]
 	var custard:=id in ["flan","lava-cake"]
-	var radius:=.077 if rice else .098
+	var radius:=.116 if in_pan else .077 if rice else .098
 	var fill: String={"tomato-soup":"db471c","gazpacho":"c33c28","chowder":"f0dba7","chicken-noodle":"efb243","spinach-dip":"669747","leek-soup":"afd26e","onion-soup":"9c5322","flan":"d27921","creme-brulee":"c6761b","lava-cake":"541f1a","mousse":"6e3428","cobbler":"593759","hummus":"ddb679"}.get(id,"f8e4bc")
 	var bowl:=Vector3(radius,.038,radius)
 	if custard:_part("bowl",p+Vector3.UP*.038,bowl,"f0ae45" if id=="flan" else fill)
-	else:_crock(p+Vector3.UP*.038,bowl,"397776")
+	elif not in_pan:_crock(p+Vector3.UP*.038,bowl,"397776")
 	if id in ["tomato-soup","gazpacho","chowder","chicken-noodle","leek-soup","onion-soup"]:meal_coat=Meal.LIQUID
-	_part("disk",p+Vector3.UP*.076,Vector3(radius*.93,.003,radius*.93),fill)
+	var height:=.021 if in_pan else .08
+	_part("disk",p+Vector3.UP*(height-.004),Vector3(radius*.93,.017 if in_pan else .003,radius*.93),fill)
 	meal_coat=Meal.BASE
-	for i in 6:
-		var at:=p+Vector3(.04*cos(i*1.05),.082,.04*sin(i*1.05))
-		var shade: String=("ff8959" if id=="salmon-bowl" else "8d4026") if rice else "ffe2a0" if id in ["chicken-noodle","onion-soup","cobbler"] else "fff8da"
-		_part("box",at,Vector3(.019,.012,.015) if rice else Vector3(.011,.004,.008),shade,Vector3(.2,i,.05))
-	return .094 if rice else .084
+	var top:=p+Vector3.UP*(.035 if in_pan else height)
+	if rice:
+		for i in 6:
+			var q:=top+Vector3(.035*cos(i*1.05),.009,.035*sin(i*1.05))
+			_part("fillet" if id=="salmon-bowl" else "slice",q,Vector3(.022,.013,.016),"ff8959" if id=="salmon-bowl" else "8d4026",Vector3(.2,i,.05))
+		for i in 9:
+			_part("leaf",top+Vector3(.014*cos(i*2.4),.012,.014*sin(i*2.4)),Vector3(.007,.006,.018),"5f9631" if i%2 else "a3c150",Vector3(.3,i,.1))
+		return .105
+	match id:
+		"tomato-soup","leek-soup","gazpacho","hummus","spinach-dip":
+			var oil:="f2b336" if id in ["hummus","spinach-dip"] else "fff0c1"
+			for i in 2:
+				_part("rim",top+Vector3(.007*i,0,.009*i),Vector3(.051-.018*i,.033,.042-.012*i),oil,Vector3(0,.6*i,0))
+			for i in 5:
+				var a:=i*2.4
+				_part("leaf",top+Vector3(.014*cos(a),.004,.012*sin(a)),Vector3(.01,.005,.016),"6da734" if i%2 else "3c893b",Vector3(.17,-a,.12))
+		"onion-soup":
+			for i in 2:
+				var q:=top+Vector3(.032*(i*2-1),.003,.01*i)
+				_part("toast",q,Vector3(.025,.008,.053),"b16226",Vector3(0,-.23,0))
+				_part("melt",q+Vector3.UP*.009,Vector3(.021,.006,.049),"ffe594",Vector3(0,-.23,0))
+		"chowder","chicken-noodle":
+			for i in 12:
+				var angle:=i*2.4
+				var q:=top+Vector3(.018*sqrt(i)*cos(angle),0,.018*sqrt(i)*sin(angle))
+				if id=="chicken-noodle" and i%2:_part("rim",q,Vector3(.026,.04,.011),"ffe188",Vector3(.14,i,.19))
+				else:_part("dice",q,Vector3(.01,.006,.009),["ef7e27","fff1bc","82a343"][i%3],Vector3(.2,i,.05))
+		"flan","creme-brulee","lava-cake":
+			_part("fruit",top,Vector3(.072,.004,.076),"603220" if id=="lava-cake" else "b75816")
+			for i in 7:
+				_part("drizzle",top+Vector3(.017*(i-3),.005,0),Vector3(.003,.002,.057-.003*(i-3)*(i-3)),"301820" if id=="lava-cake" else "f7af49",Vector3(0,.12,0))
+		_:
+			for i in 7:
+				var q:=top+Vector3(.041*sin(i*.898),.008,.041*cos(i*.898))
+				_part("bun" if id=="cobbler" else "fruit",q,Vector3(.024,.014,.02) if id=="cobbler" else Vector3(.013,.012,.012),"efa94e" if id=="cobbler" else "c81d45" if i%2 else "673859")
+			_part("bun",top+Vector3.UP*.011,Vector3(.027,.019,.027),"fff5dd")
+			return .111
+	return .092
 
 func _snacks(p:Vector3,id:String) -> float:
 	if id=="pretzel":
@@ -344,7 +397,7 @@ func _snacks(p:Vector3,id:String) -> float:
 		return .061
 	var count:=3 if id in ["sugar-cookie","crab-cakes","beignets"] else 6
 	var stick:=id in ["mozzarella-sticks","churros"]
-	var shape: String={"calamari":"ring","wings":"ball","dumplings":"ball","sugar-cookie":"disk","crab-cakes":"disk"}.get(id,"box")
+	var shape: String={"calamari":"ring","wings":"cutlet","dumplings":"bun","sugar-cookie":"crust","crab-cakes":"patty","beignets":"sponge"}.get(id,"fry")
 	var tint: String={"wings":"b73a11","dumplings":"f2d396","nachos":"ffb932","beignets":"fcdcac","mozzarella-sticks":"f2ad3a"}.get(id,"d68834")
 	if id=="nachos":shape="wedge"
 	for i in count:
@@ -443,8 +496,8 @@ func _garnish(p:Vector3,extras:Array,factor:float) -> void:
 func _salad(p: Vector3,factor: float) -> void:
 	for i in 9:
 		var at:=p+Vector3(.057*cos(i*2.4),.024+.012*floorf(i/3.),.052*sin(i*2.4))*factor
-		_part("ball",at,Vector3(.062,.024,.04)*factor,["428351","90c44d","bfd84a"][i%3],Vector3(.24,i*.63,i*.31))
-	for i in 3:_part("ball",p+Vector3(.04*cos(i*2.1),.073,.04*sin(i*2.1))*factor,Vector3.ONE*.02*factor,"d9442b")
+		_part("leaf",at,Vector3(.062,.023,.04)*factor,["428351","90c44d","bfd84a"][i%3],Vector3(.24,i*.63,i*.31))
+	for i in 3:_part("fruit",p+Vector3(.04*cos(i*2.1),.073,.04*sin(i*2.1))*factor,Vector3.ONE*.02*factor,"d9442b")
 
 func shelf(width: float,base_height: float) -> ArrayMesh:
 	var key:="rack/%f/%f"%[width,base_height]

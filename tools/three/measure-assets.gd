@@ -121,14 +121,15 @@ class Sample:
 					sampled=true
 					var name:="actor" if pages.get_layers()==3 else "trim"
 					textures[name+"_normals"]=[pages.get_width(),pages.get_height()]
-				for slot in ["ink_map","albedo_tex","detail_tex","height_tex","detail_map","timber","woven","steel","glazed","coat_map","tailor_map","meal_map","accessory_map","honed","resin","wet_map","dish_map","joint_map"]:
+				for slot in ["ink_map","albedo_tex","detail_tex","height_tex","detail_map","timber","woven","steel","glazed","coat_map","tailor_map","meal_map","cut_map","leaf_map","accessory_map","honed","resin","wet_map","dish_map","joint_map"]:
 					if home and not used.has(slot):continue
 					var picture:Texture2D=mat.get_shader_parameter(slot)
 					if not picture:continue
 					if slot in ["timber","woven","steel","glazed","honed","resin","detail_tex","height_tex","detail_map","joint_map"]:
 						relief=true
 					if slot=="meal_map" and mat.get_shader_parameter("meal_quality")>=2:
-						relief=mat.get_shader_parameter("wet_map")!=null and mat.get_shader_parameter("dish_map")!=null
+						relief=mat.get_shader_parameter("wet_map")!=null and mat.get_shader_parameter("dish_map")!=null \
+							and mat.get_shader_parameter("cut_map")!=null and mat.get_shader_parameter("leaf_map")!=null
 					sampled=true
 					var w:=picture.get_width()
 					var h:=picture.get_height()
@@ -144,6 +145,18 @@ class Sample:
 						"detail_map":pitch=mat.get_shader_parameter("pitch") if mat.has_meta("page") else Vector2.ONE*1.6
 						"coat_map":pitch=Vector2.ONE*2.2
 						"meal_map","wet_map","dish_map","accessory_map":pitch=Vector2.ONE*4.
+						"cut_map","leaf_map":
+							# The same serving can sample both pitches of the cut texture.
+							# Only count those actually used by a triangle in this mesh.
+							var finishes:={}
+							for uv:Vector2 in mesh.surface_get_arrays(i)[Mesh.ARRAY_TEX_UV]:finishes[roundi(uv.y)]=true
+							if slot=="leaf_map":
+								if not finishes.has(Serving.Meal.PRODUCE):continue
+								pitch=Vector2.ONE*4.
+							else:
+								if finishes.has(Serving.Meal.FLAKE):textures["cut_map (fish)"]=[w,h,w*4*.84,h*4*1.55]
+								if not finishes.has(Serving.Meal.SEARED):continue
+								pitch=Vector2(1.31,1.12)*4.
 						"tailor_map":pitch=Vector2.ONE/.1856 if mat.get_shader_parameter("finish")==-2. or mat.get_shader_parameter("portrait") else Vector2(1.88,2.45)
 						"detail_tex":pitch=Vector2.ONE*(6.3 if mat.get_shader_parameter("albedo_tex") else 1.4)
 					if home:pitch=HOME_PITCH[slot]
@@ -169,6 +182,7 @@ class Sample:
 			else:
 				var name:=mat.resource_name if mat else ""
 				if outdoor:name="Window or lamp" if kind==Outdoor.CLEAR else "Water" if kind>=10 and kind<=12 else "Missing outdoor map"
+				elif mat is ShaderMaterial and mat==Look.glazing:name="Clear vehicle window"
 				elif mat is ShaderMaterial and mat.shader==Look.coach_program:name="Missing vehicle map"
 				elif mat is ShaderMaterial and mat.get_shader_parameter("actor_paint"):
 					name=mesh.surface_get_material(i).resource_name

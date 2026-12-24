@@ -4,6 +4,7 @@ const Picture=preload("res://scripts/menu_picture.gd")
 const Target=preload("res://scripts/recipe_target.gd")
 const STAGES={"order":"Server","prep":"Cook","sear":"Cook","inspect":"Chef","pour":"Server","tray":"Server"}
 const SHORT={"order":"Order","prep":"Prep","sear":"Grill","inspect":"Plate","pour":"Make a drink","tray":"Tray"}
+const COUNTERS={"fountain":"Fountain","brewer":"Hot brewer","well":"Bar well"}
 var restaurant: String
 var catalog: Dictionary={}
 var cards: Dictionary={}
@@ -31,15 +32,13 @@ func setup_menu(host,house: String,venue: String) -> void:
 	note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	again=ui.button(panel,Rect2(804,688,216,59),"Try again",retry,LIME,INK,19)
 	again.hide()
-	advance=ui.button(panel,Rect2(570,688,214,59),"Next",next_step,PALE,INK,19)
-	advance.hide()
 	refresh_menu()
 
 func refresh_menu() -> void:
 	ui.game.api.post_json(ROUTE,{"shiftId":ui.game.current_shift_id},loaded)
 
 func loaded(ok: bool,data: Dictionary,_code: int) -> void:
-	if not is_inside_tree():return
+	if not is_inside_tree() or is_queued_for_deletion():return
 	if not ok:
 		caption.text=data.get("error",{}).get("message","Can’t load the service menu.")
 		return
@@ -55,7 +54,10 @@ func loaded(ok: bool,data: Dictionary,_code: int) -> void:
 	menu()
 
 func leave() -> void:
-	if busy:return
+	if busy and (is_instance_valid(workspace) or kind=="sear"):return
+	if workspace is Well:
+		workspace.close()
+		return
 	if is_instance_valid(cooking):
 		cooking.leave()
 		return
@@ -63,6 +65,8 @@ func leave() -> void:
 	if kind=="":queue_free()
 	else:
 		clear_area()
+		busy=false
+		request_id=""
 		kind=""
 		back.text="Back to training"
 		caption.text="Reading today's menu…"
@@ -114,8 +118,9 @@ func menu() -> void:
 				ui.label(tile,Rect2(94,71,span-110,29),Target.card(entry),13 if entry.has("firstCourse") else 16,GREEN,820)
 				tile.tooltip_text=Target.hint(entry)
 			else:
-				ui.label(tile,Rect2(2,51,span-16,26),entry.label,18,INK,820,CENTER)
-				ui.label(tile,Rect2(2,77,span-16,23),"%s  ·  %d pour%s"%[entry.difficulty,entry.steps,"" if entry.steps==1 else "s"],14,GREEN,680,CENTER)
+				ui.label(tile,Rect2(2,51,span-16,26),entry.label,15 if str(entry.label).length()>17 else 18,INK,820,CENTER)
+				var counter:String=COUNTERS.get(entry.get("station",""),"Drinks")
+				ui.label(tile,Rect2(2,77,span-16,23),"%s  ·  %d step%s"%[counter,entry.steps,"" if entry.steps==1 else "s"],14,GREEN,680,CENTER)
 			cards[entry.id]=tile
 			i+=1
 		row+=1
@@ -141,7 +146,8 @@ func menu() -> void:
 		var x:=options.size()*162
 		var b: Button=ui.button(area,Rect2(x,392,150,68),"",start.bind(key),LIME if key=="order" else PALE,INK)
 		ui.label(b,Rect2(0,4,150,31),SHORT[key],20,INK,820,CENTER)
-		ui.label(b,Rect2(5,34,75,24),STAGES[key]+"  ·",14,MID,660,HORIZONTAL_ALIGNMENT_RIGHT)
+		var job:Label=ui.label(b,Rect2(5,34,75,24),STAGES[key]+"  ·",14,MID,660,HORIZONTAL_ALIGNMENT_RIGHT)
+		job.name="Job"
 		var count: Label=ui.label(b,Rect2(86,34,60,24),"",14,GREEN,720,HORIZONTAL_ALIGNMENT_LEFT)
 		count.name="Count"
 		options[key]=b
@@ -199,47 +205,20 @@ func select(field: String,id: String) -> void:
 		options[station].get_node("Count").text="1 step" if phases==1 else "%d steps"%phases
 		options[station].tooltip_text=STAGES[station]+"   ·   "+HINTS[station]
 		options[station].disabled=selection.course==2 and station in ["order","pour"]
+	options.order.tooltip_text="Match the main, side and drink to this menu. Practice a spoken order under Server."
 	note.size.x=952
+	var counter_name:String=COUNTERS.get(drink.get("station",""),"Drinks")
+	options.pour.get_node("Job").text="Bar  ·" if drink.get("station")=="well" else "Server  ·"
+	options.pour.tooltip_text=counter_name+"   ·   "+HINTS.pour
 	var blend:=PackedStringArray()
 	for part in drink.mix:blend.append("%d ml %s"%[part.ml,part.label])
-	note.text="The second course goes to the same table. Drinks went out at the start." if selection.course==2 else "%s    ·    %d ml    ·    %s\n%s"%[drink.label,drink.ml,drink.note,"    +    ".join(blend)]
+	if drink.get("blendMs"):blend.append("Blend %.1f s"%(drink.blendMs*.001))
+	if drink.get("garnish"):blend.append(drink.garnish)
+	note.text="The second course goes to the same table. Drinks went out at the start." if selection.course==2 else "%s    ·    %d ml    ·    %s\n%s"%[drink.label,drink.ml,counter_name,"    ›    ".join(blend)]
 
 func start(key: String) -> void:
+	if busy:return
 	advance.hide()
 	role=STAGES[key].to_lower()
 	super.start(key)
 	back.text="Back to menu"
-
-func next_step() -> void:
-	if busy:return
-	selection.phase=int(selection.get("phase",0))+1
-	start(kind)
-
-func feedback(ok: bool,data: Dictionary,code: int,view) -> void:
-	super.feedback(ok,data,code,view)
-	if ok and is_instance_valid(view) and view==area:
-		var recipe: Dictionary=sample.challenge.recipe
-		var explanation: String={
-			"order":recipe.name+" = "+recipe.cut+" + "+recipe.side,
-			"prep":recipe.method,
-			"sear":recipe.cut+"   ·   "+recipe.crust,
-			"inspect":recipe.cut+" with "+recipe.side,
-			"pour":recipe.note,
-			"tray":recipe.cut+"   ›   "+recipe.side+("   ›   "+recipe.drink if recipe.includeDrink else ""),
-		}[kind]
-		if kind in ["inspect","tray"] and Target.is_tomato(recipe):
-			explanation=recipe.cut+(" + "+recipe.drink if kind=="tray" and recipe.includeDrink else "")
-		note.text=assessment(data)+"    ·    "+explanation
-		var index:=int(selection.get("phase",0))
-		var phases:=int(sample.challenge.mix.parts.size() if kind=="pour" else 3 if kind=="order" else recipe.phaseCounts.get(kind,1))
-		if not data.get("success",false) or int(data.get("modifier",0))<0:
-			if not ui.rested_claimed:status.text=ui.training_table+"   ·   Retry this step to earn rested XP."
-			return
-		if index+1<phases:
-			var next: String={"order":["Confirm side","Confirm drink"],"pour":["Next pour","Next pour"],"inspect":["Add side","Garnish"],"tray":["Next step","Serve"],"sear":["Baste","Finish onions"]}[kind][index]
-			advance.text=next
-			advance.show()
-			note.size.x=485
-			note.text=assessment(data)
-		else:
-			caption.text="Station complete   ·   "+str(recipe.get("name",recipe.get("cut",title)))+"\nBack to menu to try another station, or repeat to improve."

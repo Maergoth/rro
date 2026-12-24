@@ -376,7 +376,7 @@ func refresh(s:Dictionary) -> void:
 	var restroom_jobs: Array=[]
 	for t in s.get("tasks",[]):
 		if seen.has(t.id) or not available.has(t.id):continue
-		if t.context.get("cleanup")=="spills" or available[t.id] in ["table-cleaning","pos"]:continue
+		if t.context.has("checkCents") or t.context.get("cleanup")=="spills" or available[t.id] in ["table-cleaning","pos"]:continue
 		if available[t.id]=="restroom":
 			restroom_jobs.append(t)
 			continue
@@ -539,8 +539,10 @@ func open_requests(place:Dictionary={}) -> void:
 
 func _station(t:Dictionary) -> String:
 	var ctx:Dictionary=t.context
-	if not ctx.get("practice") and (ctx.get("deferredOrder") or ctx.has("checkCents")) and data.layout.get("pos",{}).get("tablets"):return "pos"
-	if t.get("stop") and t.stop.get("objectIds") and (t.get("challengeKind")=="payment" or ctx.has("checkCents") or ctx.get("deferredOrder")):return "pos"
+	if not ctx.get("practice"):
+		if ctx.has("checkCents"):
+			return "pos" if t.get("stop") and t.stop.get("objectIds") else "table"
+		if ctx.get("deferredOrder") and (data.layout.get("pos",{}).get("tablets") or (t.get("stop") and t.stop.get("objectIds"))):return "pos"
 	if ctx.get("escort"):return "table"
 	if ctx.get("canId"):return "dumpster" if ctx.get("bagCarried") else "trash"
 	if ctx.get("cleanCarried"):
@@ -922,10 +924,13 @@ func _select(place:Dictionary,refreshing:=false) -> void:
 	if place.get("canCheckIn"):_choice(rows,"Manager check-in",_check_in.bind(place),false)
 	if place.get("requests"):_choice(rows,"Guest requests",open_requests.bind(place),true)
 	if place.has("pos_job"):
-		var action:="Enter the order" if place.pos_job=="order" else "Settle the check"
+		var action:="Enter the order" if place.pos_job=="order" else "Print the check"
 		_host_line(rows,action+" at a POS terminal.",GOLD)
 	for t in jobs:
-		if show_plan and terminal and (t.context.get("deferredOrder") or t.context.has("checkCents")):continue
+		if t.context.has("checkCents") and _station(t)=="pos":
+			if not (terminal and show_plan):_host_line(rows,"Print the check at a POS terminal, then return to the guests.",GOLD)
+			continue
+		if show_plan and terminal and t.context.get("deferredOrder"):continue
 		var label:=str(t.context.get("event",t.label))
 		var activity:String=t.get("activityId","")
 		if pit and t.context.get("cleanCarried"):
@@ -940,7 +945,7 @@ func _select(place:Dictionary,refreshing:=false) -> void:
 		elif t.challengeKind=="tray":label="Deliver food" if t.phaseIndex else "Load tray"
 		elif t.challengeKind=="sear":label="Check pan" if t.context.get("panActive") else "Start cooking"
 		elif t.context.get("deferredOrder"):label="Enter order"
-		elif t.challengeKind=="payment":label="Split & settle check"
+		elif t.context.has("checkCents"):label="Present check   ·   $%.2f"%(int(t.context.checkCents)/100.)
 		elif activity=="server-contextual-greeting":label="Take Drink Order" if t.phaseIndex>0 else "Greet"
 		elif activity=="server-seat-order":label="Take Order"
 		for p in data.parties:
@@ -1586,6 +1591,13 @@ func _rack(task:Dictionary) -> void:
 func can_start(t:Dictionary) -> bool:
 	if data.get("vitals",{}).get("exhausted"):return false
 	if not _meal_fits(t):return false
+	if t.context.has("checkCents") and data.layout.get("walkToWork") and not t.context.get("practice"):
+		if _station(t)=="pos":
+			game.show_status("Print the check at a POS terminal first.")
+			return false
+		if not t.get("stop") or not _at_stop(t.stop):
+			game.show_status("Take the check to the guests.")
+			return false
 	if t.context.get("panActive"):
 		if not _available(t) or (t.get("stop") and not _at_stop(t.stop)):return false
 	elif t.get("challengeKind")=="sear" and t.get("applianceId"):
@@ -2213,7 +2225,7 @@ func _process(delta:float) -> void:
 		var action:=_care_action()
 		if action:
 			var aimed:=false
-			if action=="first-aid" and is_instance_valid(room.iso.interiors.kit):
+			if action=="first-aid" and focus.get("key")!="light-switch" and is_instance_valid(room.iso.interiors.kit):
 				var lens:Camera3D=room.iso.lens
 				var to_kit:Vector3=room.iso.interiors.kit.position-lens.position
 				aimed=to_kit.dot(-lens.basis.z)>0. and to_kit.cross(lens.basis.z).length()<.18
@@ -2222,7 +2234,7 @@ func _process(delta:float) -> void:
 			if aimed and not care_pending:hint=hint.replace(Bindings.hint("H  "),Bindings.hint("E  "))
 			info.text=hint if aimed or not info.visible or vitals.exhausted else info.text+"   ·   "+hint
 			info.show()
-	var at_exit:bool=not blocked and (not info.visible or vitals.get("exhausted",false)) and not focus and _facing_street()
+	var at_exit:bool=not blocked and not staff_table and not focus and _facing_street()
 	if at_exit:
 		info.text=Bindings.hint("Hold F   ·   Clock out and step outside")
 		info.show()

@@ -18,7 +18,11 @@ func bind_fountain(surface) -> void:
 			b.add_theme_stylebox_override(state,UI.box(SEA,MINT,10,2))
 	if _mix.is_empty():buttons[0].text="Hold to pour"
 	else:
-		for i in buttons.size():buttons[i].text=str(_mix.parts[int(_mix.slots[i])].label)
+		for i in buttons.size():
+			var label:=str(_mix.parts[int(_mix.slots[i])].label)
+			# Two short lines keep labels such as Sparkling water readable
+			# on the narrower training counter.
+			buttons[i].text=label.replace(" ","\n") if camera._training and label.length()>9 else label
 	camera.tap=_slot(0)
 
 func _slot(i:int) -> int:
@@ -40,7 +44,8 @@ func _process(delta:float) -> void:
 		b.clip_text=true
 		b.size=Vector2(span,52.)
 		b.position=local*camera.point(_slot(i))-b.size*.5
-		b.add_theme_font_size_override("font_size",clampi(floori(span*1.63/maxi(1,b.text.length())),12,18))
+		var letters:=maxi(b.text.get_slice("\n",0).length(),b.text.get_slice("\n",1).length())
+		b.add_theme_font_size_override("font_size",clampi(floori(span*1.63/maxi(1,letters)),12,18))
 		if _press_at<0 and (b.is_hovered() or b.has_focus()):selected=i
 	camera.tap=_slot(selected)
 	_fill(selected,_press_at>=0 and not _done)

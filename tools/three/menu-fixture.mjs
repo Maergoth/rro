@@ -85,7 +85,7 @@ try {
   const render=process.argv.includes("--render");
   if(render)mkdirSync("run/models",{recursive:true});
   const game=spawn(process.env.GODOT||"godot",[
-    ...(render?["--resolution","1600x900","--position","5000,5000","--disable-vsync"]:["--headless"]),
+    ...(render?["--resolution","1600x900","--position","5000,5000","--disable-vsync"]:["--headless","--audio-driver","Dummy"]),
     "--path","apps/client-godot","--log-file",join(scratch,"menu.log"),"--script","../../tools/three/check-menu.gd"
   ],{windowsHide:true,timeout:85000,env:{...process.env,APPDATA:scratch,LOCALAPPDATA:scratch,HOME:scratch,
     XDG_DATA_HOME:scratch,XDG_CACHE_HOME:scratch,XDG_CONFIG_HOME:scratch,

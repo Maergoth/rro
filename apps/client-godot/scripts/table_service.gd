@@ -71,7 +71,7 @@ func setup(challenge: Dictionary,phase: int) -> void:
 			var share:="One check" if ways==1 else "Split it %d ways"%ways
 			message="“"+share+", please. "+("A digital receipt is fine." if order[1] else "Could we get a paper receipt?")+"”"
 			spoken=message.replace(str(ways),NUMBERS[ways])
-		Voice.request(self,spoken,seed_value,diner)
+		_payment_request(spoken,seed_value,diner)
 		var width:=minf(151.,480./mini(8,count))
 		for i in count:
 			sources.append(Rect2(436+(i%8)*width,174+50*floori(i/8.),width-8,44 if count>8 else 63))
@@ -388,6 +388,19 @@ func _group_preview() -> String:
 		first=last
 	return "    +    ".join(amounts)
 
+func _payment_request(spoken:String,seed_value:int,diner:int) -> void:
+	Voice.request(self,spoken,seed_value,diner)
+
+func _payment_preview() -> String:
+	if service.has("checks"):return _group_preview()
+	if not split:return "Select the number of checks."
+	var total:=int(service.checkCents)
+	var due:=floori(total/float(split))
+	var extra:=total%split
+	var preview:="%d × %s"%[split-extra,_money(due)]
+	if extra:preview+="    +    %d × %s"%[extra,_money(due+1)]
+	return preview
+
 func _terminal() -> void:
 	var total:=int(service.checkCents)
 	_box(Rect2(17,122,367,321),Color("fff9e9"),22)
@@ -405,14 +418,7 @@ func _terminal() -> void:
 		var chosen:=i+1 in check_breaks if grouped else split==i+1
 		_box(sources[i],GOLD if chosen else PAPER,15)
 		_text(sources[i],str(i+1),23)
-	var preview:="Select the number of checks."
-	if grouped:
-		preview=_group_preview()
-	elif split:
-		var due:=floori(total/float(split))
-		var extra:=total%split
-		preview="%d × %s"%[split-extra,_money(due)]
-		if extra:preview+="    +    %d × %s"%[extra,_money(due+1)]
+	var preview:=_payment_preview()
 	_text(Rect2(423,268,491,68),preview,17 if grouped else 22,GOLD)
 	for i in 2:
 		_box(targets[i],SEA if split else MUTED,20)

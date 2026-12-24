@@ -39,13 +39,21 @@ func start_hub(host,school: bool) -> void:
 		menu_button.clip_text=true
 		menu_button.tooltip_text=venue
 		button(sheet,Rect2(716,161,457,103),"Run a table   ·   Pickup to payment",practice_role.bind("server",true),PALE,BLUE,20)
-		label(sheet,Rect2(47,282,1100,49),"Or train at a station",24,BLUE,830)
+		label(sheet,Rect2(47,282,1100,49),"Practice by role",24,BLUE,830)
+		label(sheet,Rect2(356,282,815,49),"Sample orders use no stock and won’t affect your guests.",18,MID,650,HORIZONTAL_ALIGNMENT_RIGHT)
 		var i:=0
 		for role in data.character.training.roles:
 			if role.id=="owner":continue
 			var b:=button(sheet,Rect2(45+286*(i%4)+(143 if i>=4 else 0),352+165*floori(i/4.),270,147),"",practice_role.bind(role.id),PALE)
 			mark(b,106,16,58,role.id,AMBER if role.id==role_id else WHITE,SEA)
-			label(b,Rect2(5,84,260,41),Gear.role(role.id),21,BLUE,820,CENTER)
+			label(b,Rect2(5,75,260,35),Gear.role(role.id),21,BLUE,820,CENTER)
+			var topics:String={
+				"host-busser":"Seating and table resets","server":"Greeting through payment",
+				"dishwasher":"Dishes, pans and repairs","cook":"Prep and grill timing",
+				"chef":"Prep and plating","bartender":"Glasses and mixed drinks",
+				"manager":"Lineup and cross-training"
+			}.get(role.id,"")
+			label(b,Rect2(5,108,260,27),topics,16,MID,660,CENTER)
 			tabs[role.id]=b
 			i+=1
 	else:
@@ -64,10 +72,11 @@ func update_training(result: Dictionary) -> void:
 	info.text=training_status()
 
 func training_status() -> String:
-	var place:="Seated at "+training_table+"   ·   Stand up with E to return to service."
+	var place:="Seated at "+training_table+"   ·   "+Bindings.hint("Close training, then press E to stand.")
+	if training_table.is_empty():place="Starting a drill reserves an open table."
 	if rested_claimed:
-		return place+("   ·   Double your next %d character XP."%rested_xp if rested_xp else "   ·   Rested XP used this shift.")
-	return place+"   ·   Pass a drill to double your next 1,000 character XP."
+		return place+("   ·   %d rested XP left for live tickets."%rested_xp if rested_xp else "   ·   Rested XP used this shift.")
+	return place+"   ·   Pass a drill to refill rested XP to 1,000."
 
 func go_back() -> void:
 	if is_instance_valid(drills):drills.leave()

@@ -13,7 +13,7 @@ import {managerFloor} from "./manager-floor.js";
 import {checkIn,labelCheckIns} from "./table-checkin.js";
 import {missedRequest,resolveRequest,passRecooks} from "./checkin-requests.js";
 import {writeTicket,routeTicket,redirectDelivery} from "./written-ticket.js";
-import {drinkMenu,startDrink,drinkDestination,requests as drinkRequests,retireDrinkTrays,
+import {drinkMenu,startDrink,drinkDestination,requests as drinkRequests,retireDrinkTrays,checkedPours,
   planDrinkLoad,otherDrinks,type DrinkLoad} from "./drink-service.js";
 import {orderLine} from "./pos-history.js";
 import {grillScore} from "./grill-cooking.js";
@@ -31,7 +31,7 @@ import {createHash,randomInt} from "node:crypto";
 import { Movement,collisionMap, type Collision, type Body, type Impact } from "./movement.js";
 import { CrewPaths } from "./crew-paths.js";
 import { CrewRequests } from "./crew-requests.js";
-import {toolsOnFloor,handleTool,handleServingTray,mopStation,markWorkPoints,requireWorkPosition,workStop,burnersInReach,setLighting,near,atPass,handsBusy} from "./floor-work.js";
+import {toolsOnFloor,handleTool,handleServingTray,mopStation,markWorkPoints,requireWorkPosition,workStop,needsCheckPrint,burnersInReach,setLighting,near,atPass,handsBusy} from "./floor-work.js";
 import {ticketSides,makeSide,sideStatus,sidesReady,pullSides,clearSides,carriedSide,releaseSides} from "./side-batches.js";
 import {kitchenTickets} from "./kitchen-tickets.js";
 import {expireItems,refundNotes} from "./order-refusals.js";
@@ -2379,11 +2379,19 @@ export class LiveService extends EventEmitter {
         const p=state.parties.find(p=>p.id===(t.partyId??(t.context as any).prebus?.party));
         const burner=t.challengeKind==="sear"?state.kitchen.burners.find(b=>b.taskId===t.id):undefined;
         const target=burner?{...t.context as object,burnerObjectId:burner.applianceId}:t.context;
-        const stop=workStop(state.layout,this.registry,String(t.challengeKind),target,Number(t.phaseIndex),p?.tableObjectId as string|undefined);
+        // A register is a preparation stop only. Claim and submit always
+        // check the actual party position, including a joined table or bar seat.
+        const print=needsCheckPrint(this.db,state.layout,target,t.partyId);
+        const stop=workStop(state.layout,this.registry,print?"print-check":String(t.challengeKind),target,Number(t.phaseIndex),p?.tableObjectId as string|undefined);
         return stop && stop.objectId===p?.tableObjectId && Array.isArray(p?.tables) && !(t.context as any).surface
           ?{...stop,tableIds:p.tables.map(member=>member.tableObjectId)}:stop;
       });
       if((t.context as any).conversation)continue;
+      if(this.walkToWork && (t.context as any).checkCents!=null && !(t.context as any).practice && t.claimedByCharacterId!==characterId){
+        // Do not send the guest's spoken split or receipt choice to the POS.
+        delete t.challenge;
+        continue;
+      }
       // Build seat challenges from the private plan, then strip the correct seats.
       // The snapshot itself contains only the diners, sides and public tray.
       if((t.context as any).seatPlan && t.claimedByCharacterId!==characterId)delete t.challenge;
@@ -3047,7 +3055,9 @@ export class LiveService extends EventEmitter {
       if(prior.length)stored.trayPrior=prior;
       else delete stored.trayPrior;
     }
-    if(this.timedService && !this.rehearsal){
+    const settling=this.walkToWork && !this.rehearsal && stored.checkCents!=null && !stored.practice && !stored.guestChallenge;
+    if(settling && payload.visual!==true)throw new ApiError(409,"Present the check to the guests first.");
+    if((this.timedService || settling) && !this.rehearsal){
       const layout=this.workLayout(shiftId,reads);
       if(!talking && ![PREBUS,"host-busser-reset-sequence"].includes(task.activity_id) &&
         carriedDishes(this.db,shiftId).some(t=>t.workerId===account.characterId))throw new ApiError(409,"Drop the bus tub at the dish pit first.");
@@ -3179,7 +3189,7 @@ export class LiveService extends EventEmitter {
     this.emitSnapshot(shiftId);
     if(pickup)return {taskId:task.id,...(carryClean?{cleanCarried:true}:carryBag?{bagCarried:true}:{drinkCarried:true})};
     return { taskId: task.id, claimed: true, offRole, rolePenalty,
-      ...(context.seating ? {claimVersion:activeShift(this.db,shiftId).version} : {}),
+      ...(context.seating || context.checkCents!=null ? {claimVersion:activeShift(this.db,shiftId).version} : {}),
       ...(context.visual ? { challenge: recipeForClient(visualChallenge(task, context)), phaseIndex: task.phase_index } : {}) };
   }
 
@@ -3228,18 +3238,10 @@ export class LiveService extends EventEmitter {
         AND activity_id=? AND state='claimed' AND claimed_by_character_id=?`)
         .get(String(payload.taskId??""),shiftId,BEVERAGE,account.characterId) as any;
       if(!task)throw new ApiError(409,"Start pouring this drink first.");
-      const context=this.ticketContext(task),parts=payload.pours;
-      if(!context.visual || !Array.isArray(parts) || !parts.length || payload.phase!==task.phase_index ||
-          parts.length!==phaseCount(task,context)-task.phase_index)
+      const context=this.ticketContext(task);
+      if(!context.visual || payload.phase!==task.phase_index)
         throw new ApiError(400,"Finish the whole drink before keeping it.");
-      let elapsed=0;
-      for(const part of parts){
-        const duration=Array.isArray(part?.inputs)?part.inputs.at(-1):null;
-        if(!Number.isSafeInteger(duration) || duration<0 || !Number.isSafeInteger(part.elapsedMs) || part.elapsedMs<duration)
-          throw new ApiError(400,"Invalid pour duration.");
-        elapsed+=part.elapsedMs;
-      }
-      if(elapsed>at-Number(context.visualStartedAt)+250)throw new ApiError(400,"Pour exceeds elapsed time.");
+      const parts=checkedPours(payload.pours,phaseCount(task,context)-task.phase_index,at-Number(context.visualStartedAt));
       let receipt:Record<string,unknown>={};
       for(const [i,part] of parts.entries()){
         receipt=this.actOnTask(account,current,shiftId,{taskId:task.id,phase:task.phase_index+i,
@@ -3460,6 +3462,8 @@ export class LiveService extends EventEmitter {
       delete context.burnerObjectId;
       delete context.burnerPosition;
     }
+    if(this.walkToWork && !this.rehearsal && context.checkCents!=null && !context.practice && !context.guestChallenge && !visual)
+      throw new ApiError(409,"Present the check to the guests first.");
     if ((context.conversation || context.reorderStage) && !visual) throw new ApiError(409,"Start this order in visual mode.");
     if(!this.rehearsal && !visual && (context.rivalry || context.orderCents))throw new ApiError(409,"Start this order in visual mode.");
     if ((!visual && (payload.inputs !== undefined || payload.visual === true)) || (visual && payload.visual === false))

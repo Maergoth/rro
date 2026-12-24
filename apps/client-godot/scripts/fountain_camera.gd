@@ -11,6 +11,15 @@ var liquid:MeshInstance3D
 var stream:MeshInstance3D
 var band:MeshInstance3D
 var tap:=1
+var _training:=false
+
+func begin_training(view:Control) -> void:
+	_training=true
+	_view=view
+	_id="training"
+	_elapsed=DURATION
+	active=true
+	update(0.)
 
 func _cylinder(parent:Node3D,radius:float,tint:Color,y:float,h:float) -> MeshInstance3D:
 	var mesh:=CylinderMesh.new()
@@ -58,6 +67,7 @@ func update(delta:float) -> void:
 	var lens:Camera3D=_view.lens
 	var center:=model.to_global(Vector3(.191,1.256,-.16))
 	var span:=maxf(.59,.74*model.global_basis.x.length()*_view.size.y/maxf(1.,_view.size.x))
+	if _training:span=.48
 	var offset:=model.global_basis.z.normalized()+Vector3.UP*.12
 	if brewing:
 		center=model.to_global(Brewer.OFFSET+Brewer.FOCUS)
@@ -69,6 +79,7 @@ func update(delta:float) -> void:
 	lens.fov=lerpf(_start_fov,44.,t)
 	lens.near=.018
 	lens.global_transform=aim if settled else _from.interpolate_with(aim,t)
+	if _training:return
 	for group:Dictionary in [_view.actors,_view.coworkers.crew,_view.diners.guests]:
 		for key in group:
 			var body:Node3D=group[key].actor
@@ -82,6 +93,7 @@ func point(slot:int) -> Vector2:
 
 func fill(level:float,goal:float,margin:float,color:Color,running:bool,over:bool) -> void:
 	if not is_instance_valid(cup):return
+	if _training:cup.position.x=.062+.086*tap
 	var height:=HEIGHT*clampf(level,0.,1.)
 	liquid.visible=height>.0001
 	liquid.scale.y=maxf(.0001,height)
@@ -102,4 +114,5 @@ func finish() -> void:
 		cup.hide()
 		cup.queue_free()
 		cup=null
+	if _training:_view=null
 	super.finish()

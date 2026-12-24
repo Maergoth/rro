@@ -15,7 +15,10 @@ var occupied_by_other:=false
 const HIGHLIGHT:=Color("ffd280")
 const RING:=Color("8bffdb")
 
-func bind_surface(floor_view,lens,id:String) -> void:
+var grill_art
+
+func bind_surface(floor_view,lens,id:String,practice_art=null) -> void:
+	grill_art=practice_art if practice_art else floor_view.iso.grill
 	room=floor_view
 	camera=lens
 	appliance_id=id
@@ -36,8 +39,7 @@ func _exit_tree() -> void:
 	clear_cut()
 
 func clear_cut() -> void:
-	if preview_id and is_instance_valid(room) and is_instance_valid(room.iso):
-		room.iso.grill.clear_preview(preview_id)
+	if preview_id and grill_art:grill_art.clear_preview(preview_id)
 	preview_id=""
 
 func show_pan(scale_ms:float,heated_ms:=0) -> void:
@@ -57,7 +59,7 @@ func record_flip(count:int) -> void:
 	super.record_flip(count)
 	flip_button.text="Flip again"
 	if is_instance_valid(room):
-		room.iso.grill.flip(preview_id if preview_id else focused_id)
+		grill_art.flip(preview_id if preview_id else focused_id)
 
 func finish_pan() -> void:
 	super.finish_pan()
@@ -134,10 +136,10 @@ func project_burners() -> void:
 		arrange_grill()
 	if (focused_id or preview_id) and not _done:
 		var id:=preview_id if preview_id else focused_id
-		if crosshatch or technique=="onion":room.iso.grill.turn(id,turn_degrees)
+		if crosshatch or technique=="onion":grill_art.turn(id,turn_degrees)
 		if flips:
 			var pattern:="parallel" if crosshatch and not crosshatched() else grill_marks()
-			room.iso.grill.show_marks(id,pattern if flips%2==1 else "none")
+			grill_art.show_marks(id,pattern if flips%2==1 else "none")
 	if _down_at>=0 or turning:queue_redraw()
 
 func grill_rect(i:int) -> Rect2:

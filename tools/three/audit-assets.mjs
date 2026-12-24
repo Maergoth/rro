@@ -17,7 +17,13 @@ let splits=0;
 for(const model of geometry){
   const {key,span,triangles,mapped,normals,surfaces,textures}=model;
   assert(Number.isInteger(normals)&&normals>=0&&normals<=mapped,"Invalid normal count on "+key);
-  if(/^(supply-|plate\/|bicycle\/|ground\/)/.test(key))assert.equal(normals,surfaces,"Missing surface normals on "+key);
+  if(/^(supply-|plate\/|bicycle\/|ground\/)/.test(key)){
+    // Glass is a separate, deliberately smooth pass. Keep it in the report's
+    // denominator and require a bound normal for every opaque surface.
+    const glazing=key.startsWith("supply-")&&textures.coat_map?(model.without_normals?.["Clear vehicle window"]??0):0;
+    assert(glazing<=1&&glazing<surfaces,"Invalid window count on "+key);
+    assert.equal(normals,surfaces-glazing,"Missing surface normals on "+key);
+  }
   assert(triangles>0&&surfaces>0&&mapped<=surfaces&&span.every(n=>n>=0&&Number.isFinite(n)),key);
   for(const dims of Object.values(textures))assert(dims.every(n=>n>0&&Number.isFinite(n)),"Bad texture on "+key);
   // Split car packs are aliases of models already read from each family GLB.
@@ -100,7 +106,7 @@ const bySlot=new Map();
 for(const r of rows){
   for(const [slot,d] of Object.entries(r.textures)){
     if(d.length!==4||r.group==="Ground")continue;
-    const source=slot.endsWith("_detail_map")?"Tools, crew and props":["meal_map","wet_map","dish_map"].includes(slot)?"Food and drinks":slot==="coat_map"?"Vehicles":slot==="tailor_map"||slot==="accessory_map"?"Wardrobe":
+    const source=slot.endsWith("_detail_map")?"Tools, crew and props":["meal_map","cut_map","cut_map (fish)","leaf_map","wet_map","dish_map"].includes(slot)?"Food and drinks":slot==="coat_map"?"Vehicles":slot==="tailor_map"||slot==="accessory_map"?"Wardrobe":
       slot.startsWith("home_")?"Home and arcade":slot==="albedo_tex"?name(r):slot==="detail_map"?(r.stock?"Supplier stock":"Finish variants"):
       slot==="detail_tex"?"Walls and floors":r.textures.timber?"Furniture":"Outdoors";
     const key=source+":"+slot+":"+d.join(",");
@@ -129,6 +135,8 @@ const section=Object.entries(Object.groupBy(rows,r=>r.group)).sort(([a],[b])=>a.
 table(["Group","Assets","Any map","All surfaces mapped","Bound surfaces","Normal surfaces","No map","Below texel target","Below rock density"],section.map(([title,set])=>[title,set.length,count(set,r=>r.mapped),count(set,r=>r.mapped===r.surfaces),sum(set,"mapped")+"/"+sum(set,"surfaces"),sum(set,"normals")+"/"+sum(set,"surfaces"),count(set,r=>!r.mapped),count(set,r=>r.lowRes),count(set,r=>r.lowPoly)]));
 const missing=rows.filter(r=>!r.normals);
 if(missing.length)line("Assets without measured normals include "+missing.slice(0,15).map(name).join(", ")+".");
+const windows=rows.reduce((count,r)=>count+(r.without_normals?.["Clear vehicle window"]??0),0);
+if(windows)line("The vehicle count includes "+windows+" smooth window surfaces. The audit identifies the shared clear glass shader directly and checks opaque supplier surfaces separately.");
 line("### Supplier stock");
 const stock=rows.filter(r=>r.stock);
 line("The supplier shader projects "+code("detail_map")+" at 1.6 repeats per local metre. It fades between four and thirteen metres. The four-wheel fleet shares the garage paint, glass and rubber shader. Those vehicles use "+code("coat_map")+" at 2.2 repeats per metre and appear under Vehicles in the texture comparison. The table below groups the remaining stock by material.");

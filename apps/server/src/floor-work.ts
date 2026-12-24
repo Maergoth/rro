@@ -7,6 +7,7 @@ import {prepCounters,passCounters,ranked} from "./equipment-ranks.js";
 import {floorAccess,INTERACTION_RADIUS} from "./floor-visits.js";
 import {wallFixtures,type wallSwitch} from "./room-lighting.js";
 import {counterId} from "./dining-tables.js";
+import {prepareOnce} from "./statements.js";
 
 type Point={x:number,y:number};
 type Stop=Point & {label:string,reach:number,objectId?:string,objectIds?:string[]};
@@ -180,6 +181,15 @@ export function burnersInReach(reg:ContentRegistry,worker:any,layout:any){
   return result;
 }
 
+// The printed copy belongs to the party. Use the existing receipt record so
+// a correction, a disconnect or another server taking over can't leave a
+// stale "ready" flag on the ticket. Tablets can present the current bill.
+const printedCheck=prepareOnce("SELECT 1 FROM pos_checks WHERE party_id=? AND printed_at IS NOT NULL AND printed_cents=?");
+export function needsCheckPrint(db:Database,layout:any,context:any,party:unknown){
+  return context.checkCents!=null && !context.practice && !context.guestChallenge && !layout.pos?.tablets &&
+    !printedCheck(db).get(String(party),context.checkCents);
+}
+
 // A 0.5 m grid. Use actual furniture, including tables moved for a party.
 export function workStop(layout:any,reg:ContentRegistry,kind:string,context:any,phase:number,tableId?:string):Stop|undefined{
   if(context.barWell && phase===0 && !context.drinkCarried){
@@ -187,7 +197,7 @@ export function workStop(layout:any,reg:ContentRegistry,kind:string,context:any,
     if(!well)return;
     return {...furnitureStop(well,reg,"bar pickup"),objectId:well.id+":pickup"};
   }
-  if((context.checkCents!=null && !layout.pos?.tablets || context.deferredOrder) && !context.practice){
+  if((kind==="print-check" || context.deferredOrder) && !context.practice){
     const objectIds:string[]=(layout.pos?.terminalIds??[]).filter((id:string)=>
       !layout.interactionPoints || layout.interactionPoints[id]?.length);
     const terminal=layout.objects.find((o:any)=>o.id===objectIds[0]);
@@ -244,7 +254,10 @@ export function requireWorkPosition(db:Database,reg:ContentRegistry,worker:any,l
   if(wet && !held)throw new ApiError(409,"Get the mop bucket from the cleaning station.");
   if(!allStations && !wet && !held)return;
   if(allStations)markWorkPoints(layout,reg);
-  if(allStations && (context.deferredOrder || context.checkCents!=null) && layout.pos?.tablets)return held;
+  if(allStations && context.deferredOrder && layout.pos?.tablets)return held;
+  const settling=allStations && context.checkCents!=null && !context.practice && !context.guestChallenge;
+  if(settling && needsCheckPrint(db,layout,context,task.party_id))
+    throw new ApiError(409,"Print the current check at a POS terminal, then take it to the guests.");
   if(allStations && kind==="sear"){
     const ranges=reachable??burnersInReach(reg,worker,layout);
     if(!ranges.size || context.burnerObjectId && !ranges.has(context.burnerObjectId))
@@ -256,7 +269,8 @@ export function requireWorkPosition(db:Database,reg:ContentRegistry,worker:any,l
   const stop=workStop(layout,reg,kind,context,task.phase_index,tableId?String(tableId):undefined);
   if(!stop && kind==="bake")throw new ApiError(409,"Choose a working convection oven.");
   if(!stop && kind==="prep")throw new ApiError(409,"No prep counter is available.");
-  if(allStations && (context.checkCents!=null || context.deferredOrder) && !context.practice && !stop)
+  if(settling && !stop)throw new ApiError(409,"This table is no longer available.");
+  if(allStations && context.deferredOrder && !context.practice && !stop)
     throw new ApiError(409,"No POS terminal is available.");
   if(context.escort && !stop)throw new ApiError(409,"This table is unavailable.");
   if(allStations && context.cleanLoad && !stop)throw new ApiError(409,"Dish storage needs a pass or a service station.");

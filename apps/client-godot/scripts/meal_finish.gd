@@ -3,7 +3,7 @@ extends RefCounted
 ## glazed dishes use separate slopes. Only bites and aging need overrides.
 const Look=preload("res://runtime3d/look_render.gd")
 const SERVED=preload("res://scripts/held_food.gdshader")
-enum {BASE,CHILLED,LIQUID,FOAM,GARNISH}
+enum {BASE,CHILLED,LIQUID,FOAM,GARNISH,SEARED,FLAKE,BAKED,PRODUCE,GLAZE}
 static var common:WeakRef
 static var live:Dictionary={}
 
@@ -20,6 +20,8 @@ static func served() -> ShaderMaterial:
 static func apply(paint:ShaderMaterial,level:int) -> void:
 	var page:=Look.surface_map("meal") if level>0 else null
 	paint.set_shader_parameter("meal_map",page)
+	paint.set_shader_parameter("cut_map",Look.surface_map("cuts") if level>0 else null)
+	paint.set_shader_parameter("leaf_map",Look.surface_map("leaf") if level>=2 else null)
 	paint.set_shader_parameter("wet_map",Look.surface_map("beads") if level>=2 else null)
 	paint.set_shader_parameter("dish_map",Look.surface_map("glazed") if level>=2 else null)
 	paint.set_shader_parameter("meal_quality",level if page else 0)

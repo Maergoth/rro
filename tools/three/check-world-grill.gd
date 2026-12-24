@@ -24,6 +24,54 @@ func surface(tag:String) -> void:
 	view.lens.look_at(focus)
 	await display(tag)
 
+func verify_target() -> bool:
+	var card:=preload("res://scripts/grill_target.gd").new()
+	root.add_child(card)
+	# Compare actual meshes from independently built live and reference views.
+	# Check both sides of a browning boundary, a flip, cut changes and new phases.
+	for i in RECIPES.size():
+		var recipe:Dictionary=RECIPES[i].duplicate()
+		var marks:String=["parallel","none","parallel","parallel","none","none","crosshatch"][i]
+		var rotation:=90. if marks=="crosshatch" else 0.
+		var heat:int=[1499,3500,1500,1732,970,3900,2275][i]
+		var challenge:={"recipe":recipe,"target":heat,"grillMarks":marks,"crosshatch":rotation!=0.}
+		card.present(challenge)
+		var reference:Mesh=card.sample.mesh
+		card.present(challenge)
+		assert(reference==card.sample.mesh)
+		var ctx:Dictionary=frame.tasks[0].context
+		ctx.panArt=recipe.merged({"grillMarks":marks,"flipped":marks!="none"})
+		ctx.panRotation=rotation
+		ctx.browning=floori(float(heat)/250.)
+		view.update_snapshot(frame)
+		var food:MeshInstance3D=view.grill.live.pan0.food
+		assert(is_equal_approx(food.rotation.y,card.sample.rotation.y))
+		assert(hash(food.mesh.surface_get_arrays(0))==hash(reference.surface_get_arrays(0)))
+		assert(reference.surface_get_material(0)==preload("res://scripts/meal_finish.gd").served())
+		assert(card.finish_key[0][3]==ctx.browning)
+	# The server's tomato flag describes the base slot, not the food.
+	var catalog:Dictionary=JSON.parse_string(FileAccess.get_file_as_string("res://../../packages/game-data/menu/catalog.json"))
+	var names:={}
+	for item in catalog.items:
+		if item.get("base")!="tomato":continue
+		var recipe:={"menuId":"tasting","tomato":true,"artId":item.id,"family":item.family,"action":"grill"}
+		card.present({"recipe":recipe,"target":2000,"grillMarks":"none"})
+		assert(card.finish_key[0][0]==item.id)
+		var signature:=hash(card.sample.mesh.surface_get_arrays(0))
+		assert(not names.has(signature),str(item.id)+" looks like "+str(names.get(signature,"")))
+		names[signature]=item.id
+		frame.tasks[0].context={"panActive":true,"panArt":recipe,"browning":8}
+		view.update_snapshot(frame)
+		assert(hash(view.grill.live.pan0.food.mesh.surface_get_arrays(0))==signature)
+		frame.tasks[0].context.browning=0
+		view.update_snapshot(frame)
+		assert(hash(view.grill.live.pan0.food.mesh.surface_get_arrays(0))!=signature)
+	assert(names.size()>=18)
+	print("Matched ",names.size()," starter targets to distinct recipes in the actual pan")
+	card.free()
+	occupied(6)
+	return true
+
 func run() -> void:
 	root.size=Vector2i(1600,900)
 	root.add_child(view)
@@ -39,6 +87,7 @@ func run() -> void:
 	var grill=view.grill
 	var model:Node3D=view.placed.range
 	if grill.capacity(model)!=6 or grill.live.size()!=6:return fail("Missing active burners")
+	if not verify_target():return fail("Finish card mismatch")
 	await surface("world-grill")
 	var first=grill.live.pan0
 	var origin:Vector3=first.food.global_position
@@ -53,12 +102,12 @@ func run() -> void:
 	if previous==grill.live.pan0.food.mesh:return fail("Missing heat")
 	grill.preview(model,1,"A",RECIPES[1])
 	grill.preview(model,3,"B",RECIPES[2],.72)
-	if first.root.visible or grill.live.pan2.root.visible or grill.previews.A.smoke.visible:return fail("Practice overlay")
+	if not first.root.visible or not grill.live.pan2.root.visible or grill.previews.A.root.visible or grill.previews.B.root.visible:return fail("Preview hid a customer order")
 	grill.turn("B",-90.)
 	grill.preview(model,3,"B",RECIPES[2],.82)
 	if not is_equal_approx(grill.previews.B.food.rotation.y,PI*.5):return fail("Lost grip")
 	grill.clear_preview("B")
-	if first.root.visible or not grill.live.pan2.root.visible:return fail("Restoring practice burners")
+	if not first.root.visible or not grill.live.pan2.root.visible:return fail("Restoring occupied burners")
 	grill.clear_preview()
 	if not first.root.visible:return fail("Leftover overlay")
 	occupied(0)
@@ -78,8 +127,21 @@ func run() -> void:
 			if not grill.live["pan"+str(i)].root.global_position.is_equal_approx(p):return fail("Rotation "+item.key)
 			for j in i:
 				if p.distance_to(grill.center(model,j+1))<.32:return fail("Overlapping pans "+item.key)
+		frame.kitchen.sidePans=[]
+		for i in 8:
+			frame.kitchen.sidePans.append({"applianceId":"range","state":"holding","sideId":"fries","remaining":2,"quality":96,"hot":true})
+		view.update_snapshot(frame)
+		var props:Dictionary=view.events.props
+		if not props.has("rail/range/0") or props.has("prep_shelf/range/0"):return fail("Shelf still across grill")
+		for key in props:
+			if not str(key).begins_with("rail/") and not str(key).begins_with("holding/"):continue
+			var local:AABB=(model.transform.affine_inverse()*props[key].transform)*props[key].get_aabb()
+			if local.end.z>grill._offset(grill._key(model),1).z-.16 or local.position.z<-.25*item.footprint[1]:return fail("Rail outside rear strip "+item.key+str(local))
+		frame.kitchen.sidePans=[]
+		view.update_snapshot(frame)
+		if props.has("holding/range/0"):return fail("Orphaned side")
 		if item.key in ["F111","F120"]:await surface("grill-"+item.key)
 		checked+=1
 	if checked!=30:return fail("Finish count "+str(checked))
-	print("PASS grill: ",checked," finishes, physical slots, rotation, browning, dual practice overlay, removal")
+	print("PASS grill: ",checked," finishes, physical slots, rotation, browning, live priority, rear rail clearance, removal")
 	quit()

@@ -2,6 +2,8 @@
 // foam and garnish from the base ceramic and food. Keep object coordinates
 // from before a bite so the pattern follows the serving through each pose.
 uniform sampler2D meal_map : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D cut_map : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D leaf_map : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D wet_map : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D dish_map : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform int meal_quality = 0;
@@ -17,9 +19,18 @@ void fragment() {
 	bool liquid=finish==2;
 	bool foam=finish==3;
 	bool solid=(UV.x>.5 || finish==4) && !(foam || liquid);
+	bool cut=finish==5 || finish==6;
+	bool fish=finish==6;
+	bool pastry=finish==7;
+	bool vegetable=finish==8;
+	bool glaze=finish==9;
 	ALBEDO=COLOR.rgb;
 	ROUGHNESS=solid || foam ? .84 : cold ? .33 : liquid ? .39 : .52;
 	SPECULAR=solid || foam ? .1 : cold ? .36 : .23;
+	if (cut || glaze || vegetable) {
+		ROUGHNESS=glaze ? .31 : vegetable ? .57 : fish ? .49 : .62;
+		SPECULAR=glaze ? .34 : .22;
+	}
 	vec3 dx=dFdx(plated),dy=dFdy(plated);
 	float dist=abs(PROJECTION_MATRIX[3].w)<.5 ? length(VERTEX) : 1600./(abs(PROJECTION_MATRIX[1].y)*VIEWPORT_SIZE.y);
 	float fade=1.-smoothstep(.92,3.6,dist);
@@ -30,19 +41,32 @@ void fragment() {
 		vec3 v=top ? vec3(0.,0.,1.) : vec3(0.,-1.,0.);
 		vec2 uv=vec2(dot(u,plated),dot(v,plated))*4.;
 		vec2 du=vec2(dot(u,dx),dot(v,dx))*4.,dv=vec2(dot(u,dy),dot(v,dy))*4.;
-		vec4 relief=textureGrad(meal_map,uv,du,dv);
-		// Broad flecks in crumb, sparse raised rims on bubbles and cold
-		// glass, quiet satin glaze on dishes. Warm food stays matte.
+		vec2 repeat_scale=fish ? vec2(.84,1.55) : cut ? vec2(1.31,1.12) : pastry ? vec2(1.34) : vec2(1.);
+		uv*=repeat_scale;
+		du*=repeat_scale;
+		dv*=repeat_scale;
+		vec4 relief=cut ? textureGrad(cut_map,uv,du,dv) : textureGrad(meal_map,uv,du,dv);
 		float pores=relief.b-.51,beads=relief.a-.502;
 		float gain=solid ? pores*.47 : foam ? beads*.54+pores*.28 :
 			cold ? beads*.42 : liquid ? pores*.10+beads*.08 : pores*.069;
+		if (cut) {
+			gain=pores*.87;
+			ALBEDO=mix(ALBEDO,vec3(1.,.74,.43),fade*relief.a*(fish ? .26 : .087));
+		} else if (pastry) {
+			gain=pores*.96+min(beads,0.)*.46;
+		} else if (glaze) {
+			gain=pores*.19;
+		}
 		ALBEDO*=1.+gain*fade;
 		if (meal_quality>=2) {
 			float weight=solid ? .53 : foam ? .37 : cold ? .28 : liquid ? .21 : .11;
 			vec2 slope=relief.rg;
-			if (foam || cold || liquid) {
+			if (vegetable) {
+				slope=textureGrad(leaf_map,uv,du,dv).rg;
+				weight=.32;
+			} else if (foam || cold || liquid || glaze) {
 				vec4 wet=textureGrad(wet_map,uv,du,dv);
-				slope=liquid ? wet.ba : wet.rg;
+				slope=(liquid || glaze) ? wet.ba : wet.rg;
 			} else if (!solid) {
 				slope=textureGrad(dish_map,uv,du,dv).rg;
 			}

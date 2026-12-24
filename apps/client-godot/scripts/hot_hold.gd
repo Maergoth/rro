@@ -27,6 +27,22 @@ func counter() -> ArrayMesh:
 			_part("box",Vector3(x-.052+j*.021,.68,.21),Vector3(.005,.031,.002),"374e5b")
 	return _finish("steel")
 
+func holding_rail(columns:int,rise:float) -> ArrayMesh:
+	var key:="rail/%d/%d"%[columns,roundi(rise*1000.)]
+	if meshes.has(key):return meshes[key]
+	_start()
+	var w:=columns*.11
+	# Two open runners and turned-up edges leave the work surface visible.
+	for z in [-.055,.055]:
+		_part("box",Vector3(0,-.008,z),Vector3(w,.008,.019),"798b94")
+		_part("box",Vector3(0,-.003,z*1.39),Vector3(w,.009,.004),"d6e0df")
+	for x in [w-.017,.017-w]:
+		_part("box",Vector3(x,-rise*.5,-.065),Vector3(.009,rise*.5,.011),"566472")
+		_part("box",Vector3(x,-rise,-.065),Vector3(.015,.006,.016),"374652")
+		_part("box",Vector3(x,-.02,0),Vector3(.008,.006,.073),"b6c8ca")
+		_part("box",Vector3(x,.005,0),Vector3(.005,.006,.069),"a0b3b9")
+	return _textured(key,"steel")
+
 func side_pan(side:String,amount:int) -> ArrayMesh:
 	var key:="pan/%s/%d"%[side,amount]
 	if meshes.has(key):return meshes[key]

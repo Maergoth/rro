@@ -126,8 +126,18 @@ func setup_training(host,drink:Dictionary) -> void:
 	_recipe()
 	_fresh()
 
-func drill_feedback(success:bool,message:String) -> void:
+func drill_feedback(success:bool,message:String,recheck:bool=false) -> void:
 	leave.disabled=false
+	if recheck:
+		# Keep this glass intact until the original score is recovered.
+		pending="recheck"
+		keep.text="Retry check"
+		keep.disabled=false
+		hint.text="Retry to recover your score"
+		_message(message)
+		return
+	keep.text="Check mix"
+	notice.hide()
 	if not success:
 		_rejected(pending,message)
 		return
@@ -570,7 +580,7 @@ func _phase() -> String:
 	return "done"
 
 func _controls() -> void:
-	if training and pending=="graded":return
+	if training and pending in ["graded","recheck"]:return
 	var phase:=_phase()
 	slip.visible=not phase.is_empty()
 	var pouring:=phase=="pour"
@@ -699,6 +709,12 @@ func _interrupt() -> void:
 	_paint()
 
 func _keep() -> void:
+	if training and pending=="recheck":
+		pending="practice"
+		leave.disabled=true
+		keep.disabled=true
+		retry_drill.emit()
+		return
 	if keep.disabled or failed_measure or not _available() or _phase()!="done" or _shortage(recipe):return
 	var mix:={"pours":pours.duplicate(true),"blendMs":blended,"garnish":garnish}
 	if training:

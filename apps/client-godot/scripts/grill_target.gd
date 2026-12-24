@@ -9,11 +9,18 @@ var side_due:=-1
 var side_seconds:=0
 var side_label:=""
 var sides:Array[Dictionary]=[]
+var studio:=preload("res://scripts/grill_studio.gd").new()
+var grill_art:=preload("res://scripts/world_grill.gd").new()
+var sample:=MeshInstance3D.new()
+var finish_key:=[]
 
 func _ready() -> void:
 	hide()
 	set_process(false)
 	set_process_input(false)
+	studio.setup(Vector2i(256,256),.30,Vector3.ZERO,false)
+	add_child(studio)
+	studio.add_child(sample)
 	side_button=UI.button(self,Rect2(14,0,220,48),"Start side",func():pan_action.emit("side"),17)
 	UI.skin(side_button,SEA,MINT,Color("118d94"),21)
 	side_button.add_theme_color_override("font_disabled_color",MINT)
@@ -26,6 +33,13 @@ func present(challenge:Dictionary,server_now:int=0) -> void:
 	crosshatch=challenge.get("crosshatch",false)
 	flip_required=challenge.get("flipRequired",false)
 	temperature_target=int(challenge.get("targetTempF",0))
+	var cut:=grill_art.describe(meal,float(challenge.get("target",0))/BROWNING_UNITS)
+	var marks:=grill_marks()
+	if finish_key!=[cut,marks]:
+		finish_key=[cut,marks]
+		sample.mesh=grill_art.finished_mesh(cut,marks)
+		sample.rotation.y=-PI*.5 if marks=="crosshatch" else 0.
+		studio.render_target_update_mode=SubViewport.UPDATE_ONCE
 	sides.clear()
 	var hot:Dictionary=meal.get("sideCooking",{}) if server_now else {}
 	side_seconds=int(hot.get("seconds",0))
@@ -72,7 +86,7 @@ func _draw() -> void:
 	_box(Rect2(Vector2.ZERO,size),Color("0e2d42f5"),22,Color("467083"),2)
 	_text(Rect2(5,12,238,38),"Target finish",22,PAPER)
 	_plate(Vector2(124,151),94)
-	draw_target(Vector2(124,151),1.02)
+	draw_texture_rect(studio.get_texture(),Rect2(30,57,188,188),false)
 	var pattern:String={"crosshatch":"Crosshatch","parallel":"Parallel grill marks","none":"No grill marks"}[grill_marks()]
 	_text(Rect2(6,253,236,30),pattern,18,GOLD)
 	var finish: String=_game.recipe.get("portion",{}).get("doneness","")

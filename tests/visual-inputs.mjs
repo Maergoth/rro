@@ -10,6 +10,17 @@ export function pourTime(challenge) {
   return challenge.target+(challenge.brew?.steepMs??0);
 }
 
+// Keep commits one complete training glass, including any later taps.
+export function practicePour({challenge,drink},first=visualAnswer(challenge)){
+  if(drink.well){
+    const {ingredients,garnish,blendMs}=drink.well;
+    return {pours:ingredients.map(p=>({id:p.id,ms:Math.round(p.ml*1000/p.mlPerSec)})),garnish,blendMs};
+  }
+  return [first,...drink.more.map(step=>step.sequence)].map(inputs=>({
+    inputs,elapsedMs:inputs.at(-1)+(challenge.brew?.method==="tea"?inputs[2]:0)
+  }));
+}
+
 // Model deliberate swipes. The server sends pairs of cut endpoints. Each
 // stroke reports press, midpoint and release on the 1024-stride board.
 export function visualAnswer(challenge) {

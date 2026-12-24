@@ -144,17 +144,16 @@ func sync(view,data:Dictionary) -> void:
 	_visibility()
 
 func _visibility() -> void:
-	for id in live:
-		var row:Dictionary=live[id]
-		if not is_instance_valid(row.root):continue
-		row.root.visible=true
-		for p in previews.values():
-			if is_instance_valid(p.root) and p.root.get_parent()==row.root.get_parent() and p.slot==row.slot:
-				row.root.visible=false
+	# Server reservations always win, including a reservation that arrives
+	# between selecting a cut and confirming placement.
+	for p in previews.values():
+		if not is_instance_valid(p.root):continue
+		p.root.visible=true
+		for row in live.values():
+			if is_instance_valid(row.root) and p.root.get_parent()==row.root.get_parent() and p.slot==row.slot:
+				p.root.visible=false
 				break
 
-# Preview overlays the local appliance during practice and when selecting a
-# cut. It does not consume a burner, fabricate a ticket or change the timer.
 func preview(appliance:Node3D,position:int,task_id:String,recipe:Dictionary,heat:float=-1.,phase:int=0) -> void:
 	if position<1 or position>capacity(appliance):return
 	_setup(appliance)
@@ -181,6 +180,21 @@ func flip(task_id:String) -> void:
 	if not row or not is_instance_valid(row.food):return
 	row.flip_at=clock
 
+static func heat_step(heat:float) -> int:
+	# Match the 250-unit progression exposed to the cook by perception.ts.
+	return clampi(floori(heat*12.+.00001),0,18) if heat>=0. else -1
+
+static func describe(recipe:Dictionary,heat:float,phase:int=0) -> Array:
+	var action:=str(recipe.get("action","grill"))
+	if not recipe.has("action") and recipe.get("menuId") in ["special","tasting"] and not recipe.get("tomato"):
+		action=["grill","baste","onion"][clampi(phase,0,2)]
+	var art:=str(recipe.get("artId",recipe.get("servingDetails",{}).get("id",recipe.get("menuId",recipe.get("id","special")))))
+	# Tomato describes the small cooking station. A themed menu can use that
+	# slot for anything from zucchini to soup. Prefer its actual recipe.
+	if Recipe.is_tomato(recipe) and not recipe.get("artId",""):art="tomato"
+	var family:=str(recipe.get("family","Burger" if art=="house" else "Steak"))
+	return [art,family,action,heat_step(heat)]
+
 func _show(list:Dictionary,model:Node3D,slot:int,id:String,recipe:Dictionary,heat:float,phase:int) -> void:
 	var row:Dictionary=list.get(id,{})
 	if row and (not is_instance_valid(row.root) or row.root.get_parent()!=model or row.slot!=slot):
@@ -202,22 +216,24 @@ func _show(list:Dictionary,model:Node3D,slot:int,id:String,recipe:Dictionary,hea
 		row={"root":root,"pan":pan,"food":food,"slot":slot,"griddle":griddle,"smoke":smoke,
 			"offset":absf(float(id.hash()%1000))*.01,"signature":-1}
 		list[id]=row
-	var action:=str(recipe.get("action","grill"))
-	if not recipe.has("action") and recipe.get("menuId") in ["special","tasting"] and not recipe.get("tomato"):
-		action=["grill","baste","onion"][clampi(phase,0,2)]
-	var art:=str(recipe.get("artId",recipe.get("servingDetails",{}).get("id",recipe.get("menuId",recipe.get("id","special")))))
-	if Recipe.is_tomato(recipe):art="tomato"
-	var family:=str(recipe.get("family","Burger" if art=="house" else "Steak"))
-	var level:=clampi(roundi(heat*12.),0,18) if heat>=0 else -1
-	var sig:=hash([art,family,action,level])
+	var cut:=describe(recipe,heat,phase)
+	var action:String=cut[2]
+	var level:int=cut[3]
+	var sig:=hash([cut,recipe.get("amount",0)])
 	if recipe.has("panRotation"):row.food.rotation.y=-deg_to_rad(float(recipe.panRotation))
 	if sig==row.signature:return
 	row.signature=sig
+	# The same task can change cuts or phases. A new ingredient shouldn't
+	# inherit the previous sear, even in a partial room snapshot.
+	if row.has("cut") and (cut[0]!=row.cut[0] or action!=row.cut[2]):
+		row.pattern="none"
+		if not recipe.has("panRotation"):row.food.rotation.y=0.
 	var skillet:bool=action!="grill" or not row.griddle
 	row.pan.mesh=_pan(skillet,level>=0,action)
-	if action=="side":row.food.mesh=_side_pan(art,int(recipe.amount))
+	if action=="side":row.food.mesh=_side_pan(cut[0],int(recipe.amount))
 	else:
-		row.cut=[art,family,action,maxi(level,0)]
+		cut[3]=maxi(level,0)
+		row.cut=cut
 		_update_cut(row)
 	row.surface=.019 if skillet else .002
 	row.food.position.y=row.surface
@@ -227,16 +243,19 @@ func _show(list:Dictionary,model:Node3D,slot:int,id:String,recipe:Dictionary,hea
 func _side_pan(id:String,count:int) -> ArrayMesh:
 	var key:="side-pan/%s/%d"%[id,count]
 	if meshes.has(key):return meshes[key]
-	_start()
+	_start(true)
+	food_part=true
 	for i in count:
 		var angle:=TAU*i/count
 		var p:=Vector3(sin(angle),0.,cos(angle))*(.069 if count>1 else 0.)
 		Sides.serve(self,p,Sides.slot(id),true)
-	return _textured(key,"steel")
+	return _finish(key)
+
+func finished_mesh(cut:Array,pattern:String) -> ArrayMesh:
+	return _food(cut[0],cut[1],cut[2],cut[3],pattern)
 
 func _update_cut(row:Dictionary) -> void:
-	var cut:Array=row.cut
-	row.food.mesh=_food(cut[0],cut[1],cut[2],cut[3],row.get("pattern","none"))
+	row.food.mesh=finished_mesh(row.cut,row.get("pattern","none"))
 
 func animate(delta:float) -> void:
 	clock+=delta
@@ -302,7 +321,8 @@ func _pan(skillet:bool,lit:bool,action:String) -> ArrayMesh:
 func _food(art:String,family:String,action:String,level:int,marks:="none") -> ArrayMesh:
 	var key:="cut/%s/%s/%s/%s/%s"%[art,family,action,level,marks]
 	if meshes.has(key):return meshes[key]
-	_start()
+	_start(true)
+	food_part=true
 	var brown:=clampf(level/8.,0.,1.)
 	var charred:=clampf((level-9.)/8.,0.,1.)
 	if action=="onion":
@@ -312,10 +332,19 @@ func _food(art:String,family:String,action:String,level:int,marks:="none") -> Ar
 			var p:=Vector3(.029*sqrt(i)*sin(j),.011+i*.001,.029*sqrt(i)*cos(j))
 			_part("ring",p,Vector3(.034,.029,.025),amber,Vector3(.22,j,.33))
 			_part("rim",p+Vector3.UP*.004,Vector3(.031,.02,.021),Color(amber).lightened(.22).to_html(false),Vector3(.22,j,.33))
-		return _textured(key,"rind")
+		return _finish(key)
+	if family in ["Hot starter","Soup"] and art!="tomato":
+		heat_tint=Color("ffe1da").lerp(Color.WHITE,brown).lerp(Color("48312d"),charred)
+		if family=="Soup" or art=="spinach-dip":_bowl(Vector3.ZERO,art,true)
+		elif art=="cheese-toast":_sandwich(Vector3.ZERO,art)
+		elif art in ["peppers","pineapple","stuffed-mushrooms","zucchini"]:Mains.starter(self,Vector3.ZERO,art,brown)
+		else:_snacks(Vector3.ZERO,art)
+		return _finish(key)
 	var raw:="c74548"
 	var seared:="984622"
 	if art=="tomato":raw="ff6241";seared="b1321b"
+	elif art=="shrimp":raw="b8b6ab";seared="ff7642"
+	elif art=="halloumi":raw="fffacb";seared="f6b548"
 	elif family in ["Chicken","Rice bowl"] or art in ["chicken-kebab","chicken-burger"]:raw="f8ccb2";seared="dc8535"
 	elif family in ["Fish","Tacos"]:raw="f8825f" if "salmon" in art else "f7c2ae";seared="e39052"
 	elif family in ["Breakfast","Sandwich","Folded tortilla","Wrap"]:raw="ffdda2";seared="d78c3d"
@@ -330,8 +359,10 @@ func _food(art:String,family:String,action:String,level:int,marks:="none") -> Ar
 	var h:=.039
 	var mark_width:=.05
 	var mark_length:=.079
+	var marked:=action=="grill" and marks!="none"
 	if art=="tomato":
-		_part("disk",Vector3.UP*.013,Vector3(.091,.013,.091),crust)
+		h=.029
+		_part("fruit",Vector3.UP*.013,Vector3(.091,.013,.091),crust)
 		_part("disk",Vector3.UP*.026,Vector3(.084,.002,.084),top)
 		for i in 5:
 			var a:=i*TAU/5.
@@ -341,35 +372,67 @@ func _food(art:String,family:String,action:String,level:int,marks:="none") -> Ar
 	elif family=="Burger" or art in ["pancakes","omelet","quesadilla"]:
 		h=.018 if art in ["smash","pancakes"] else .031
 		mark_width=.07
-		_part("disk",Vector3.UP*(h*.5),Vector3(.092,h*.5,.092),crust)
-		_part("disk",Vector3.UP*(h*.97),Vector3(.09,.004,.09),top)
+		var kind:="crust" if family!="Burger" else "cutlet" if art=="chicken-burger" else "patty"
+		_part(kind,Vector3.UP*(h*.5),Vector3(.092,h*.5,.092),crust)
+		_part(kind,Vector3.UP*(h*.97),Vector3(.09,.004,.09),top)
 		for i in 29:
 			var a:=i*2.383
 			var p:=Vector3(sin(a)*.015*sqrt(i),h+.004,cos(a)*.015*sqrt(i))
 			_part("pearl",p,Vector3(.004,.002,.005),glint if i%3==0 else crust)
+		h+=.003
 	elif family in ["Fish","Tacos"] or art=="salmon-bowl":
-		_part("box",Vector3.UP*.006,Vector3(.061,.006,.096),"393f4a")
-		_part("box",Vector3.UP*.025,Vector3(.057,.015,.094),top)
+		h=.045
+		mark_width=.04
+		mark_length=.068
+		Mains.fish_cut(self,Vector3.ZERO,top,glint)
+	elif art=="lobster-tail":
 		for i in 6:
-			for side in [-1.,1.]:
-				_part("box",Vector3(.026*side,.041,.03*(i-2.5)),Vector3(.028,.002,.002),glint,Vector3(0,side*.37,0))
+			var q:=Vector3(0,.019,(i-3)*.027)
+			var w:=.056-.005*i
+			_part("fruit",q,Vector3(w,.019,.021),"b83316" if i%2 else "e85221")
+			_part("fillet",q+Vector3.UP*.015,Vector3(.65*w,.018,.017),top)
+		for i in [-1,0,1]:_part("leaf",Vector3(.02*i,.011,.085),Vector3(.02,.015,.033),"d13414",Vector3(0,.52*i,0))
+	elif art in ["chicken-fajitas","veg-fajitas","breakfast-hash"]:
+		for i in 13:
+			var q:=Vector3(.064*sin(i*2.4),.014+.001*i,.065*cos(i*2.4))
+			var size:=Vector3(.021,.014,.021) if art=="breakfast-hash" else Vector3(.012,.011,.045)
+			_part("dice" if art=="breakfast-hash" else "slice",q,size,[top,"6fa035","e6411e",crust][i%4],Vector3(.13,i,.21))
+			if marked and i%4==0:_part("scorch",q+Vector3.UP*.011,Vector3(.011,.002,.003),"582819",Vector3(.13,i,.21))
+		marked=false
 	elif family in ["Chicken","Rice bowl"]:
-		mark_length=.055
-		_part("ball",Vector3(-.014,.023,-.033),Vector3(.072,.023,.07),top)
-		_part("ball",Vector3(.009,.019,.027),Vector3(.059,.019,.079),top,Vector3(0,.23,0))
-		_part("pearl",Vector3(.015,.042,-.029),Vector3(.008,.003,.033),glint)
+		mark_length=.072
+		h=.043
+		_part("cutlet",Vector3.UP*.0215,Vector3(.082,.0215,.103),top)
+		for i in 4:
+			_part("drizzle",Vector3(.002*i,.043,.025*(i-1.5)),Vector3(.022-.002*i,.001,.002),glint,Vector3(0,-.57,0))
+	elif art=="shrimp":
+		for side in [-1.,1.]:
+			_part("box",Vector3(.043*side,.013,0.),Vector3(.003,.003,.114),"cd8e49")
+			for i in 3:
+				var q:=Vector3(.043*side,.012,(i-1)*.065)
+				Mains.shrimp(self,q,Basis(Vector3.UP,side*PI*.5),1.09,top,marked)
+				_part("leaf",q+Vector3(0,.001,.03),Vector3(.011,.013,.006),"75a345" if i%2 else "ffc949")
+		marked=false
+	elif art=="eggplant" or art=="tofu":
+		for i in 4:
+			var p:=Vector3(.018*cos(i*PI),.015+.002*i,(i-1.5)*.046)
+			_part("fruit" if art=="eggplant" else "slice",p,Vector3(.064,.015,.033),"512742" if art=="eggplant" else crust)
+			_part("fruit" if art=="eggplant" else "slice",p+Vector3.UP*.014,Vector3(.057,.004,.029),top)
 	elif family in ["Skewer","Seafood","Vegetable"] or art=="pork-medallions":
 		for side in [-1.,1.]:
 			if family=="Skewer":_part("box",Vector3(.044*side,.015,0),Vector3(.004,.004,.115),"c7874b")
 			for i in 3:
 				var p:=Vector3(side*.044,.017,(i-1)*.061)
-				_part("button",p,Vector3(.033,.017,.028),crust)
-				_part("ball",p+Vector3.UP*.017,Vector3(.031,.006,.027),top)
+				_part("slice" if family=="Skewer" else "filet",p,Vector3(.033,.017,.028),crust)
+				_part("fruit",p+Vector3.UP*.017,Vector3(.031,.006,.027),top)
 				if family=="Skewer":_part("box",p+Vector3.FORWARD*.026,Vector3(.022,.014,.006),"65ab45" if i%2 else "c53725")
+				if marked:Mains.sear(self,p+Vector3.UP*.023,.019,.016,2)
+		marked=false
 	elif family in ["Sandwich","Breakfast","Folded tortilla","Wrap"]:
 		h=.034
-		_part("box",Vector3.UP*.016,Vector3(.073,.016,.078),crust)
-		_part("box",Vector3.UP*.033,Vector3(.069,.003,.074),top)
+		var shape:="crust" if family in ["Folded tortilla","Wrap"] or art=="egg-muffin" else "toast"
+		_part(shape,Vector3.UP*.016,Vector3(.073,.016,.078),crust)
+		_part(shape,Vector3.UP*.033,Vector3(.069,.003,.074),top)
 		for i in 8:_part("pearl",Vector3(.061*sin(i*4.),.036,.062*cos(i*3.)),Vector3(.007,.002,.005),glint)
 	else:
 		var w:=.063 if art in ["strip","filet"] else .078
@@ -377,26 +440,19 @@ func _food(art:String,family:String,action:String,level:int,marks:="none") -> Ar
 		mark_width=w*.76
 		mark_length=length*.81
 		h=.057 if art=="filet" else .039
-		_part("disk",Vector3.UP*(h*.46),Vector3(w,h*.46,length),crust)
-		_part("ball",Vector3.UP*(h*.82),Vector3(w,.009,length),top)
-		_part("ball",Vector3(-w*.74,h*.75,-.009),Vector3(.014,.009,length*.63),glint,Vector3(0,.09,.27))
-		for i in 7:
-			_part("box",Vector3(.026*cos(i*.71),h*.82+.0085,.014*(i-3)),Vector3(.014,.001,.0015),glint,Vector3(0,-.36+.11*i,0))
+		Mains.steak(self,Vector3.ZERO,art,w,length,h,crust,top)
 		if family=="Lamb" or art=="pork-chop":
 			_part("button",Vector3(-.045,.022,.078),Vector3(.011,.04,.011),"ffe3af",Vector3(1.47,.21,0))
-	if action=="grill" and marks!="none":
-		Mains.sear(self,Vector3.UP*(h+.006),mark_width,mark_length)
+	if marked:
+		Mains.sear(self,Vector3.UP*h,mark_width,mark_length)
 		if marks=="crosshatch":
 			for i in 4:
 				var x:=i/1.5-1.
-				_part("box",Vector3(x*mark_width*.72,h+.006-.003*x*x,0),Vector3(.003,.0019,mark_length*(.84-.21*x*x)),"582819",Vector3(0,.26,0))
+				_part("scorch",Vector3(x*mark_width*.72,h+.0005-.001*x*x,0),Vector3(.003,.0019,mark_length*(.84-.21*x*x)),"582819",Vector3(0,.26,0))
 	if action=="baste":
-		Mains.sear(self,Vector3.UP*(h+.005),.048,.082,4)
+		Mains.sear(self,Vector3.UP*h,.048,.082,4)
 		var size:=lerpf(.021,.008,brown)
-		_part("box",Vector3(.027,h+.015,.009),Vector3(.022,.008,size),"ffdb59",Vector3(0,.36,0))
+		_part("melt",Vector3(.027,h+.006,.009),Vector3(.022,.008,size),"ffdb59",Vector3(0,.36,0))
 		for i in 6:
-			_part("pearl",Vector3(.027+.017*sin(i*4.),h+.024,.009+.007*cos(i)),Vector3(.003,.001,.004),"437935")
-	var page:="rind"
-	if family in ["Breakfast","Sandwich","Folded tortilla","Wrap"]:page="crumb"
-	elif family=="Fish":page="scales"
-	return _textured(key,page)
+			_part("leaf",Vector3(.027+.015*sin(i*4.),h+.012,.009+.004*cos(i)),Vector3(.003,.002,.004),"437935")
+	return _finish(key)

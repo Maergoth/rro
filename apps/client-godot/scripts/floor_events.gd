@@ -298,7 +298,10 @@ func sync(view,data: Dictionary) -> void:
 			reports.clog=label
 	var prep:Node3D=stations.get("prep-table-refrigerated",stations.get("prep"))
 	if prep and cold_batches:_prep_shelf(view,prep,cold_batches)
-	for id in batches_by_station:_prep_shelf(view,view.placed[id],batches_by_station[id],id+"/")
+	for id in batches_by_station:
+		var station:Node3D=view.placed[id]
+		if view.grill.capacity(station):_hot_rail(view,station,batches_by_station[id],id+"/")
+		else:_prep_shelf(view,station,batches_by_station[id],id+"/")
 	if window and pending:
 		sample=Time.get_ticks_usec()
 		if windows.is_empty():windows.append(window)
@@ -346,6 +349,25 @@ static func _loss(plate:Dictionary,now:int) -> float:
 	var curve:Dictionary=plate.lamp
 	var age:=maxi(0,now-int(plate.readyAt)-int(curve.graceMs))
 	return minf(curve.maxLoss,floorf(4.*age*float(curve.maxLoss)/int(curve.fadeMs))*.25)
+
+func _hot_rail(view,station:Node3D,batches:Array,prefix:String) -> void:
+	var model:Dictionary=view.library.index[station.get_meta("model_key")]
+	var depth:float=model.footprint[1]*.25
+	var z:=.101-depth
+	var width:=mini(batches.size(),floori(float(model.max[0])/.11))
+	var base:float=model.max[2]
+	for i in batches.size():
+		var row:=floori(i/float(width))
+		var col:=i%width
+		var y:=base+.154+row*.14
+		if col==0:
+			var rail:=_mesh(view,"rail/"+prefix+str(row),warmer.holding_rail(width,.154 if row==0 else .14),station.transform*Vector3(0,y,z),"")
+			rail.basis=station.basis
+		var pan:Array=batches[i]
+		var point:=station.transform*Vector3((col-(width-1)*.5)*.22,y,z)
+		var pot:=_mesh(view,"holding/"+prefix+str(i),warmer.side_pan(pan[0],pan[1]),point,"")
+		pot.basis=station.basis.scaled(Vector3.ONE*.55)
+		_age(pot,pan[2])
 
 func _prep_shelf(view,prep:Node3D,batches:Array,prefix:="") -> void:
 	# Keep loose salads above the cutting board until they go into a well

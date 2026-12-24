@@ -32,6 +32,12 @@ Run the relevant command from the project root. Keep the base color, normal and 
 
 After staging, run `node tools/three/audit-assets.mjs` to refresh the measurements. The probe uses the headless Godot executable set in `GODOT` or the `godot` command on your path. Run `node tools/three/audit-assets.mjs --check` and `node tools/art/meal-relief.mjs --check` to verify the report and serving maps without replacing them.
 
+### Food from stove to table
+
+Use the same [ingredient profiles](../apps/client-godot/scripts/food_shapes.gd) for a cut on the range, on the serving plate and on a tray. The finish card uses the actual pan mesh at the requested heat. Keep skewers and grill marks attached to each piece. Set the edible mask separately from the material so bites and aging leave plates and glasses intact.
+
+The serving baker produces two 512 × 512 maps. `relief-meal.bin` carries crumb, pores and droplets. `relief-cuts.bin` carries muscle fibers and seared flecks. Both encode slopes in red and green. The shared shader stretches the grain across fish and uses a finer repeat for meat. Run the headless `check-menu-meshes.gd`, `check-meal-finish.gd` and `check-world-grill.gd` checks under `tools/three` to compare shapes, surface settings and target poses. Each dish should use one rendering surface.
+
 ### Player and object scale
 
 One Godot unit is one metre. The [shared scale](../apps/client-godot/scripts/world_scale.gd) puts a standing adult's crown at about 1.76 m and the eyes at 1.60 m. Standing first-person views use a 73° vertical field of view. Keep hairstyles separate from the measurement to the crown. Check the soles on the ground, the eyes against the lens and the head against each opening.

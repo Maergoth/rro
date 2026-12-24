@@ -80,7 +80,8 @@ test("closed training survives rejoin and host restart, pays overhead without gu
   assert.equal(join(worker).canDeclareTraining,false);
   const request={shiftId,kind:"order",roleId:"server",requestId:randomUUID()};
   const drill=live.practice(worker,request);
-  const result=live.practice(worker,{...request,example:drill.example,inputs:visualAnswer(drill.challenge)});
+  const result=live.practice(worker,{...request,example:drill.example,inputs:visualAnswer(drill.challenge),
+    tableNumber:Number(drill.challenge.conversation.table.slice(1))});
   assert.equal(result.restedGranted,1000);
   const restarted=new LiveService(db,reg,1,1);
   assert.equal(restarted.openShift(open().restaurantId,owner).closedTraining,true);

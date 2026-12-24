@@ -23,7 +23,7 @@ func check_exit() -> void:
 	room.look_yaw=atan2(-normal.x,-normal.y)
 	room.look_pitch=0.
 	hud._process(.01)
-	assert(hud.info.visible and "Clock out" in hud.info.text)
+	assert(hud.info.visible and "Clock out" in hud.info.text,str(hud.info.text," / ",hud._facing_street()))
 	key(KEY_F)
 	hud._process(.05)
 	room.look_yaw+=PI
@@ -209,7 +209,7 @@ func check_switch(data:Dictionary) -> void:
 	var panel:Dictionary=hud.events.filter(func(place):return place.key=="light-switch").front()
 	var wall:Dictionary=data.layout.lightSwitch
 	aim(panel,Vector2(wall.x,wall.y)+Vector2(wall.dx,wall.dy)*.5)
-	assert(hud.focus==panel and not hud.hint_object)
+	assert(hud.focus==panel and not hud.hint_object,str(hud.focus.get("key","")," / ",hud.info.text," / ",hud.hint_object))
 	var press:=InputEventMouseButton.new()
 	press.button_index=MOUSE_BUTTON_LEFT
 	press.pressed=true
@@ -273,7 +273,7 @@ func check_pos(data:Dictionary) -> void:
 	var place:Dictionary=hud.events.filter(func(e):return e.get("objectId")==terminals[0]).front()
 	var stop:={"objectId":terminals[0],"objectIds":terminals,"x":place.point.x*2.,"y":place.point.z*2.,"reach":place.reach}
 	s.posChecks=[{"partyId":guest.id,"totalCents":1100,"creditCents":0,"discountCents":0,"percent":0,
-		"printedAt":s.serverTime,"lines":[],"locked":false}]
+		"printedAt":null,"lines":[],"locked":false,"ready":true}]
 	s.tasks=[{"id":"check","partyId":guest.id,"label":"Payment","challengeKind":"payment","phaseIndex":0,"context":{"checkCents":1100},"stop":stop},
 		{"id":"deferred","partyId":guest.id,"activityId":"server-seat-order","label":"Order","challengeKind":"conversation","phaseIndex":1,
 		"context":{"deferredOrder":true},"stop":stop}]
@@ -305,38 +305,90 @@ func check_pos(data:Dictionary) -> void:
 			await capture("career-pos-"+str(terminals.find(counter.objectId)))
 		aim(counter,front)
 		assert(hud.focus.get("objectId")==counter.objectId and not hud.hint_object,str(counter.objectId," input blocked=",hud.input_blocked()," looking=",hud.looking," focused=",hud.focus.get("objectId")," hint=",hud.hint_object))
-		assert(hud.can_start(s.tasks[0]) and hud.can_start(s.tasks[1]))
+		assert(not hud.can_start(s.tasks[0]) and hud.can_start(s.tasks[1]))
 		key(KEY_E)
 		assert(hud.actions.any(func(b):return b.text=="Guest requests"))
 		assert(not hud.picker.find_children("*","Button",true,false).any(func(b):return b.text=="Company computer"))
 		hud.picker.get_node("HostFloor").select(table.objectId)
 		var orders:=hud.picker.find_child("PosOrders",true,false)
 		var buttons:=orders.find_children("*","Button",true,false)
-		for label in ["Split & settle","Enter order","Reprint","Discount"]:
+		assert(not buttons.any(func(b):return b.text=="Split & settle"))
+		for label in ["Print check","Enter order","Discount"]:
 			assert(buttons.any(func(b):return b.text==label),"Missing POS option "+label)
 		key(KEY_ESCAPE)
 		assert(is_instance_valid(hud.picker) and hud.picker.get_node("HostFloor").selected.is_empty())
 		key(KEY_ESCAPE)
 		assert(not is_instance_valid(hud.picker))
-	s.layout.pos.tablets=true
 	s.tasks.resize(1)
-	s.tasks[0].erase("stop")
+	s.posChecks[0].printedAt=s.serverTime
+	s.tasks[0].stop={"objectId":table.objectId,"x":table.point.x*2.,"y":table.point.z*2.,"reach":table.reach}
+	hud.refresh(s)
+	table=hud.events.filter(func(e):return e.party==guest.id).front()
+	assert(table.jobs==s.tasks and not hud.can_start(s.tasks[0]))
+	var kiosk:Dictionary=hud.events.filter(func(e):return e.get("terminal")).front()
+	approach(kiosk)
+	hud._select(kiosk)
+	hud.picker.get_node("HostFloor").select(table.objectId)
+	assert(hud.picker.find_children("*","Label",true,false).any(func(l):return l.text.begins_with("Present the check at ")))
+	assert(not hud.picker.find_children("*","Button",true,false).any(func(b):return b.text=="Split & settle"))
+	hud._close_picker()
+	s.layout.pos.tablets=true
+	s.posChecks[0].printedAt=null
 	hud.refresh(s)
 	assert(hud.events.filter(func(e):return e.get("terminal")).size()==terminals.size())
+	assert(not hud.can_start(s.tasks[0]))
 	table=hud.events.filter(func(e):return e.party==guest.id).front()
 	approach(table)
-	assert(hud.can_start(s.tasks[0]) and table.jobs.is_empty() and table.requests)
+	assert(hud.can_start(s.tasks[0]) and table.jobs==s.tasks and table.requests)
 	hud.open_tablet()
 	assert(hud.picker.has_meta("tablet_map"))
 	assert(not hud.picker.find_children("*","Button",true,false).any(func(b):return b.text=="Company computer"))
 	hud.picker.get_node("HostFloor").select(table.objectId)
-	assert(hud.picker.find_children("*","Button",true,false).any(func(b):return b.text=="Split & settle"))
-	key(KEY_ESCAPE)
+	assert(not hud.picker.find_children("*","Button",true,false).any(func(b):return b.text=="Split & settle"))
+	hud._close_picker()
 	hud._select(table)
 	assert(hud.actions.any(func(b):return b.text=="Guest requests"))
-	key(KEY_ESCAPE)
+	var present=hud.actions.filter(func(b):return b.text=="Present check   ·   $11.00").front()
+	present.pressed.emit()
+	assert(started=="check")
+	started=""
+	check_payment(guest)
+
 	room.motion.position=original
 	hud.refresh(data)
+
+func check_payment(guest:Dictionary) -> void:
+	var before:=Vector2(room.look_yaw,room.look_pitch)
+	for grouped in [false,true]:
+		var payment=preload("res://scripts/tableside_payment.gd").new()
+		var labels:={}
+		labels[guest.id]=guest.tableLabel
+		payment.activity={"game":{"current_floor":room,"current_task_panel":{"table_names":labels}},"last_seen":{"partyId":guest.id}}
+		root.add_child(payment)
+		payment.set_meta("party_id",guest.id)
+		var request:={"stage":"payment","checkCents":1100,"guests":4,"seats":[1],"seatCents":[200,500,100,300]}
+		if grouped:request.checks=[{"from":1,"to":2},{"from":3,"to":4}]
+		var answer:=[]
+		payment.played.connect(func(choices):answer.append(choices))
+		payment.setup({"recipe":{},"sequence":[2,int(grouped)],"service":request},0)
+		payment._process(.7)
+		assert(payment.bubble.visible and payment.bubble.text and payment.seat==1)
+		var click:=InputEventMouseButton.new()
+		click.button_index=MOUSE_BUTTON_LEFT
+		click.pressed=true
+		click.position=payment.targets[0].get_center()
+		payment._gui_input(click)
+		assert(answer.is_empty())
+		click.position=payment.sources[1].get_center()
+		payment._gui_input(click)
+		if grouped:assert(payment._payment_preview()=="$7.00    +    $4.00")
+		else:assert(payment._payment_preview()=="2 × $5.50")
+		click.position=payment.targets[int(grouped)].get_center()
+		payment._gui_input(click)
+		payment._gui_input(click)
+		assert(answer==[[2,int(grouped)]])
+		payment.free()
+		assert(Vector2(room.look_yaw,room.look_pitch)==before)
 
 func check_badge_projection() -> void:
 	# Behind the camera the projected head is lower than the feet. The

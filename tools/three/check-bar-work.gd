@@ -15,14 +15,29 @@ var panel:=Work.new()
 var api
 var practice_recipe:Dictionary
 var lesson:Dictionary
+var interrupted:Dictionary
 
 func post_json(path:String,data:Dictionary,reply:Callable) -> void:
 	assert(path=="/v1/character/practice")
 	if data.has("inputs"):
 		lesson=data
+		if data.kind=="pour" and not interrupted:
+			interrupted=data.duplicate(true)
+			reply.call(false,{"error":{"message":"Interrupted"}},0)
+			return
 		reply.call(true,{"success":true,"matchPercent":100,"outcome":"Ready to serve.","restedGranted":1000},200)
+	elif data.get("kind")=="pour":
+		assert(data.drinkId=="berry" and data.menuId=="house")
+		reply.call(true,{"challenge":{"recipe":{"id":"house"},"kind":"pour"},"drink":{"slot":"berry","well":practice_recipe},
+			"example":"selected","started":1},200)
 	elif data.has("kind"):
 		reply.call(true,{"challenge":{"recipe":practice_recipe,"kind":"blend"},"example":"sample","started":1},200)
+	elif not data.has("roleId"):
+		reply.call(true,{"menu":{"variations":{"berry":"island"},"mains":["house"],"drinks":["berry"],
+			"choices":[{"id":"house","label":"House burger","difficulty":"Easy","courses":1,"cut":"Burger","crust":"Golden",
+				"garnish":[],"method":"Grill","side":"Fries","phaseCounts":{"prep":1,"sear":1,"inspect":3,"tray":1}}],
+			"drinkChoices":[{"id":"berry","label":"Island punch","weight":10,"steps":5,"station":"well","ml":180,
+				"mix":practice_recipe.ingredients,"garnish":"Lime","blendMs":3400}]}},200)
 	else:reply.call(true,{"menu":{},"kinds":["draw","mix","blend"]},200)
 
 signal command_acknowledged(id:String,result:Dictionary)
@@ -356,6 +371,32 @@ func _test_training() -> void:
 	drills.leave()
 	for i in 3:await process_frame
 	assert(drills.panel.visible and drills.options.has("draw") and sent.size()==n)
+	drills.free()
+	var menu:=preload("res://scripts/menu_training.gd").new()
+	hub.add_child(menu)
+	menu.size=Vector2(1600,900)
+	menu.setup_menu(hub,"test","Practice")
+	assert("Bar well" in menu.note.text and "Blend 3.4 s" in menu.note.text)
+	assert(menu.options.pour.get_node("Count").text=="5 steps")
+	menu.options.pour.pressed.emit()
+	panel=menu.workspace
+	await process_frame
+	assert(panel.training and panel.recipe.id=="island" and panel.leave.text=="Back to menu")
+	press(2,1000)
+	press(1,1333)
+	press(0,333)
+	press(0,3400)
+	panel._down(0)
+	panel.keep.pressed.emit()
+	assert(panel.keep.text=="Retry check" and panel.redo.disabled and not panel.keep.disabled)
+	assert(panel.pending=="recheck" and panel.pours.size()==3)
+	panel.keep.pressed.emit()
+	assert(lesson==interrupted)
+	assert("Passed" in panel.assessment.text and lesson.example=="selected" and lesson.kind=="pour")
+	assert(lesson.inputs.garnish=="Lime" and lesson.inputs.pours.size()==3 and sent.size()==n)
+	menu.leave()
+	for i in 3:await process_frame
+	assert(menu.panel.visible and menu.selection.drinkId=="berry" and menu.kind=="")
 	hub.queue_free()
 
 func _test_pos() -> void:

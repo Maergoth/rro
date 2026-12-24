@@ -184,6 +184,10 @@ static func service(party:Dictionary,tasks:Array,now:int) -> Dictionary:
 			"server-contextual-greeting":
 				return {"mode":"menu","ready":task.get("phaseIndex",0)>0 or ctx.get("drinkReady",false)}
 			"server-split-payment":
+				# In walkable service the check reaches the table with the server.
+				if task.get("stop"):
+					if task.stop.get("objectIds") or task.get("state")=="open":return {}
+					return {"mode":"bill","age":maxf(0.,float(task.get("elapsedMs",0))*.001)}
 				return {"mode":"bill","age":maxf(0.,(now-int(task.get("createdAt",now)))*.001)}
 			"server-seat-order":
 				if ctx.get("part")=="refill":return {}

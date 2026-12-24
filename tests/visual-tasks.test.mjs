@@ -8,7 +8,7 @@ import { LiveService } from "../dist/server/live-service.js";
 import { challengeKind, judgeStep, phaseCount, visualChallenge } from "../dist/server/visual-tasks.js";
 import { panReading } from "../dist/server/pans.js";
 import { practice } from "../dist/server/practice.js";
-import { visualAnswer as answer } from "./visual-inputs.mjs";
+import { visualAnswer as answer,practicePour } from "./visual-inputs.mjs";
 
 const registry = loadContent();
 const cleaning = c => ["scrub", "spill"].includes(c.kind);
@@ -629,11 +629,13 @@ test("pour and scrub ranks follow the worker from preview to practice to a live 
     const field = pour ? "tolerance" : "scrubRadius";
     const drill = { kind, roleId, shiftId:shift.id, ...(pour ? {menuId:"house",drinkId:"orange"} : {}) };
     const startDrill = () => practice(db, registry, worker.characterId, {...drill,requestId:randomUUID()});
-    const { example, started, challenge } = startDrill();
+    const sample=startDrill();
+    const { example, started, challenge } = sample;
     const inputsAt = (c, offset) => pour ? [...(c.mix?[c.sequence[0]]:[]),c.target+c.tolerance+offset] : offset ? [c.target] : c.sequence;
     assert.equal(challenge[field], base+extra);
-    t.mock.timers.tick(pour ? 3000 : Math.ceil(challenge.sequence.length/9)*500);
-    const check = inputs => practice(db, registry, worker.characterId, {...drill, example, started, inputs});
+    t.mock.timers.tick(pour ? 6000 : Math.ceil(challenge.sequence.length/9)*500);
+    const check = inputs => practice(db, registry, worker.characterId, {...drill, example, started,
+      inputs:pour?practicePour(sample,inputs):inputs});
     if (kind==="spill") reject(400,()=>check(inputsAt(challenge,1)));
     assert.equal(check(inputsAt(challenge,0)).modifier, pour ? 8 : 4);
     if (kind==="scrub") {
@@ -644,8 +646,9 @@ test("pour and scrub ranks follow the worker from preview to practice to a live 
     }
     if (pour) {
       const retry = startDrill();
-      t.mock.timers.tick(3000);
-      assert.ok(practice(db,registry,worker.characterId,{...drill,example:retry.example,inputs:inputsAt(retry.challenge,1)}).modifier<0);
+      t.mock.timers.tick(6000);
+      assert.ok(practice(db,registry,worker.characterId,{...drill,example:retry.example,
+        inputs:practicePour(retry,inputsAt(retry.challenge,1))}).modifier<0);
     }
     practice(db,registry,worker.characterId,{shiftId:shift.id,leave:true});
 

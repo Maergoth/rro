@@ -98,5 +98,7 @@ func run() -> void:
 	assert(speaker.is_queued_for_deletion())
 	view.queue_free()
 	await process_frame
+	# Give the dummy mixer a buffer to release the stopped guest voices.
+	await create_timer(.12).timeout
 	print("Verified 48 murmurs, occupied tables, reply turns, distance, ducking, effects, mute and seat release.")
 	quit()

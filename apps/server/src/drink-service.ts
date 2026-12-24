@@ -10,6 +10,22 @@ import {BEVERAGE} from "./mastery.js";
 import {glass,trayContents} from "./service-pass.js";
 
 type Context=Record<string,unknown>;
+// Practice and live service accept one complete glass, with no overlapping
+// holds. A tap, a pump stroke and an infusion still use their own step judge.
+export function checkedPours(parts:unknown,count:number,availableMs:number){
+  if(!Array.isArray(parts) || !parts.length || parts.length!==count)
+    throw new ApiError(400,"Finish the whole drink before keeping it.");
+  let elapsed=0;
+  for(const part of parts){
+    const duration=Array.isArray(part?.inputs)?part.inputs.at(-1):null;
+    if(!Number.isSafeInteger(duration) || duration<0 || !Number.isSafeInteger(part.elapsedMs) || part.elapsedMs<duration)
+      throw new ApiError(400,"Invalid pour duration.");
+    elapsed+=part.elapsedMs;
+  }
+  if(elapsed>availableMs+250)throw new ApiError(400,"Pour exceeds elapsed time.");
+  return parts as {inputs:number[],elapsedMs:number,action?:string}[];
+}
+
 type Drink={id:string,label:string,slot:string,board:Board|undefined};
 function drink(slot:string,board?:Board):Drink{
   const item=recipeItem(slot,board);

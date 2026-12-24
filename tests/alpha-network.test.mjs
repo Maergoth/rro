@@ -146,7 +146,12 @@ test("One dinner shift preserves the greeter through two reconnect timings, cont
   assert.deepEqual(after.lines.map(l=>[l.id,l.delivered]),[["berry",true]]);
   assert.equal(after.balance,balance-bill.costCents);
   const check=await guest.act("guest.course",{partyId,revision:after.revision,course:"check"});
-  const payment=await race((await lead.frame()).tasks.find(j=>j.id===check.taskId));
+  lead.place(pos);
+  tick(1000);
+  await lead.act("table.receipt",{action:"print",partyId,objectId:pos,totalCents:bill.costCents});
+  const printed=(await relief.frame()).tasks.find(j=>j.id===check.taskId);
+  assert.equal(printed.stop.objectId,table);
+  const payment=await race(printed);
   assert.equal(payment.challenge.service.checkCents,bill.costCents);
   const paymentKey=randomUUID();
   await payment.worker.loseAck("task.action",payment.payload,paymentKey,()=>task(check.taskId).state==="completed");

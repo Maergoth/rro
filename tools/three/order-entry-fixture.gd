@@ -8,6 +8,9 @@ class Wire:
 		if kind=="task.release":
 			releases.append(payload.taskId)
 			return "release-"+str(releases.size())
+		if kind=="task.claim":
+			assert(payload.visual and payload.taskId=="bill")
+			return "claim-bill"
 		assert(kind=="task.action")
 		messages.append(payload)
 		return str(messages.size())

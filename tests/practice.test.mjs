@@ -8,10 +8,11 @@ import { createDatabase } from "../dist/server/database.js";
 import { createHttpServer } from "../dist/server/http-server.js";
 import { LiveService } from "../dist/server/live-service.js";
 import { practice } from "../dist/server/practice.js";
+import { catalog } from "../dist/server/menu-board.js";
 import { diningTables } from "../dist/server/floor-visits.js";
 import { moveObject, sellObject } from "../dist/server/layout-service.js";
 import { train } from "../dist/server/training.js";
-import { visualAnswer } from "./visual-inputs.mjs";
+import { visualAnswer,greetingPicks,practicePour } from "./visual-inputs.mjs";
 
 const reg=loadContent();
 function setup(t) {
@@ -40,6 +41,143 @@ function setup(t) {
   const join=()=>live.join(auth.account,shiftId,{kind:"employee",roleId:"server"});
   return {db,live,house:house.id,shiftId,auth,id,run,join,hire,funds,personal,charges};
 }
+
+test("host practice requires the best clean table, one menu each and only the empty settings in the tub",t=>{
+  const {join,run}=setup(t);
+  join();
+  const roleId="host-busser";
+  const start=kind=>run({roleId,kind,requestId:randomUUID()});
+  const grade=({kind,example},inputs)=>run({roleId,kind,example,inputs});
+  assert.deepEqual(run({roleId}).kinds,["seat","prebus","reset","restock"]);
+  for(const dirty of [false,true]){
+    const trial=start("seat"),{seating,sequence}=trial.challenge;
+    const wrong=seating.choices.find(t=>dirty?t.dirty:t.capacity>2*Math.ceil(seating.guests/2));
+    const result=grade(trial,[wrong.code,...sequence]);
+    assert.equal(result.success,false);
+    assert.equal(result.restedGranted,0);
+    assert.match(result.outcome,dirty?/Dirty/:/larger/);
+  }
+  const trial=start("seat"),{seating,sequence}=trial.challenge;
+  const best=seating.choices.find(t=>!t.dirty && t.capacity===2*Math.ceil(seating.guests/2));
+  assert.throws(()=>grade(trial,[best.code,...sequence.map(()=>0)]),/different seat/);
+  assert.equal(grade(trial,[best.code,...sequence.reverse()]).restedGranted,1000);
+  for(const kind of ["prebus","reset"]){
+    const drill=start(kind),{sequence,turnover}=drill.challenge;
+    assert.equal(turnover.covers,turnover.guests-Number(kind==="prebus"));
+    assert.equal(sequence.length===turnover.covers+1,kind==="prebus");
+    const spilled=[...sequence];
+    spilled[turnover.covers]=0;
+    assert.throws(()=>grade(drill,spilled),/bus tub/);
+    assert.equal(grade(drill,sequence).success,true);
+  }
+});
+
+test("server practice uses a guest's greeting, pad, table number, finish and side before service requests",t=>{
+  const {db,join,run,shiftId}=setup(t);
+  join();
+  const roleId="server",start=kind=>run({roleId,kind,requestId:randomUUID()});
+  const grade=({kind,example},inputs,tableNumber)=>run({roleId,kind,example,inputs,tableNumber});
+  const count=()=>db.prepare("SELECT COUNT(*) n FROM parties WHERE service_shift_id=?").get(shiftId).n;
+  const before=count(),greeting=start("greet");
+  const frowns=greetingPicks(greeting.challenge.conversation.greeting,0);
+  assert.throws(()=>grade({...greeting,kind:"order"},frowns),{status:409});
+  assert.equal(grade(greeting,frowns).restedGranted,0);
+  const pad=({challenge:{conversation:c,target,sequence}})=>{
+    const main=c.menu.find(row=>row.id===c.ids[target]);
+    const side=c.menu.filter(row=>row.category==="sides")[sequence[3]];
+    return [main.id,main.modifiers.indexOf(c.modifiers[sequence[1]]??"As served"),-1,side.id,sequence[4]];
+  };
+  const misplaced=start("order");
+  assert.match(grade(misplaced,pad(misplaced),99).outcome,/table number/);
+  const mixed=start("order"),line=mixed.challenge.conversation;
+  const other=line.menu.find(row=>row.category==="sides" && row.id!==pad(mixed)[3]);
+  const wrong=[...pad(mixed).slice(0,3),other.id,other.modifiers.length?0:-1];
+  assert.match(grade(mixed,wrong,Number(line.table.slice(1))).outcome,/Guest wanted/);
+  const right=start("order");
+  t.mock.timers.tick(60000);
+  assert.equal(grade(right,pad(right),Number(right.challenge.conversation.table.slice(1))).restedGranted,1000);
+  const smiles=start("greet");
+  assert.equal(grade(smiles,greetingPicks(smiles.challenge.conversation.greeting)).matchPercent,100);
+  for(const kind of ["checkback","payment"]){
+    const trial=start(kind),{service,sequence}=trial.challenge;
+    if(kind==="checkback")assert.equal(service.seats.length,2);
+    else assert.equal(service.checks.length,3);
+    const inputs=[...sequence];
+    inputs[0]=kind==="checkback"?(inputs[0]+1)%3:2;
+    assert.match(grade(trial,inputs).outcome,kind==="checkback"?/asked for/:/Split/);
+    const retry=start(kind);
+    assert.equal(grade(retry,retry.challenge.sequence).success,true);
+  }
+  assert.equal(count(),before);
+});
+
+test("pickup and split checks freeze the matching drink, side, cover and menu prices without live sales",t=>{
+  const {db,join,run,house,funds}=setup(t);
+  db.prepare("UPDATE restaurant_menus SET mains_json=?,drinks_json=?,sides_json=?,pricing='premium',board_json=? WHERE restaurant_id=?")
+    .run('["house"]','["soda"]','["salad"]','{"variations":{},"prices":{"house":350,"soda":220}}',house);
+  join();
+  const {demand}=db.prepare("SELECT demand FROM regions g JOIN restaurants r ON r.region_id=g.id WHERE r.id=?").get(house);
+  const cash=funds(),roleId="server",kind="tableside";
+  const sample=run({kind,roleId,requestId:randomUUID()});
+  const [pickup,delivery,bill]=sample.run;
+  assert.equal(pickup.recipe.drink,bill.recipe.drink);
+  assert.deepEqual(delivery.parts.slice(0,2).map(p=>p.side),["Side salad","Side salad"]);
+  const cover=Math.round(1700+11*demand)+300+350;
+  assert.deepEqual(bill.service.seatCents.map((n,i)=>n-(delivery.sequence[2]===i+1?220:0)),[cover,cover]);
+  db.prepare("UPDATE restaurant_menus SET pricing='value',board_json=NULL WHERE restaurant_id=?").run(house);
+  const receipt=run({kind,roleId,example:sample.example,inputs:sample.run.map(visualAnswer)});
+  assert.equal(receipt.success,true);
+  assert.equal(funds(),cash);
+});
+
+test("manager keeps staffing drills and borrows the matching duty's learned scouring rank",t=>{
+  const {join,run,db,id}=setup(t);
+  join();
+  db.prepare("INSERT INTO skill_unlocks(character_id,role_id,skill_id,unlocked_at,ranks) VALUES(?,?,?,?,?)")
+    .run(id,"dishwasher","dishwasher-chemistry-1",Date.now(),3);
+  const roleId="manager";
+  const expected=["staff","dispatch",...["server","cook","chef","host-busser","dishwasher","bartender"].flatMap(roleId=>run({roleId}).kinds)];
+  assert.deepEqual(new Set(run({roleId}).kinds),new Set(expected));
+  const start=kind=>run({kind,roleId,requestId:randomUUID()});
+  const grade=({example,kind},inputs)=>run({kind,roleId,example,inputs});
+  const pan=start("pan");
+  assert.ok(pan.challenge.stains.pan);
+  assert.equal(pan.challenge.scrubRadius,56);
+  assert.equal(grade(pan,[]).rewash,true);
+  for(const kind of ["pan","staff","dispatch"]){
+    const sample=start(kind);
+    const result=grade(sample,visualAnswer(sample.challenge));
+    assert.equal(result.success,true);
+    assert.equal(result.restedGranted,kind==="pan"?1000:0);
+  }
+});
+
+test("chef practice continues the same plate through its real steps and rejects mixing sides for credit",t=>{
+  const {join,run,db,house}=setup(t);
+  const main=catalog.find(d=>!d.original && d.kind==="main" && d.family!=="Burger").id;
+  db.prepare("UPDATE restaurant_menus SET mains_json=? WHERE restaurant_id=?").run(JSON.stringify([main]),house);
+  join();
+  const roleId="chef",kind="inspect";
+  const start=(options={})=>run({kind,roleId,requestId:randomUUID(),...options});
+  const grade=sample=>run({kind,roleId,example:sample.example,inputs:visualAnswer(sample.challenge)});
+  const dish=run({roleId}).menu.choices.find(item=>item.id===main);
+  assert.equal(dish.phaseCounts.inspect,2);
+  const first=start({menuId:main,drinkId:"soda",sideId:"fries"});
+  assert.equal(grade(first).restedGranted,0);
+  const changed=start({menuId:main,drinkId:"soda",sideId:"salad",phase:1});
+  assert.equal(grade(changed).restedGranted,0);
+  const role=start();
+  assert.equal(role.phaseCount,2);
+  assert.equal(role.plating.menuId,main);
+  assert.ok(role.plating.sideId);
+  t.mock.timers.tick(30000);
+  assert.equal(grade(role).restedGranted,0);
+  const last=start({...role.plating,phase:1});
+  t.mock.timers.tick(30000);
+  const graded=grade(last);
+  assert.equal(graded.restedGranted,1000);
+  assert.deepEqual(grade(last),graded);
+});
 
 test("tableside practice chains a real pickup, two-seat handoff and split without posting a payment",t=>{
   const {db,join,run,funds,personal,charges,shiftId}=setup(t);
@@ -469,10 +607,10 @@ test("the authenticated practice endpoint verifies shift membership and deduplic
     assert.equal(b.status,200);
     const sample=await a.json();
     assert.deepEqual(sample,await b.json());
-    assert.equal(sample.phaseCount,1); // Station drill without a menu pairing.
+    assert.equal(sample.phaseCount,1); // All pours are kept together.
     assert.equal(sample.restedClaimed,false);
-    t.mock.timers.tick(3000);
-    const grade={...body,example:sample.example,inputs:visualAnswer(sample.challenge)};
+    t.mock.timers.tick(15000);
+    const grade={...body,example:sample.example,inputs:practicePour(sample)};
     const pass=await (await post(auth.sessionToken,grade)).json();
     assert.equal(pass.restedGranted,1000);
     assert.equal(pass.restedClaimed,true);

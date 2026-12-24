@@ -336,10 +336,27 @@ func run() -> void:
 	var soda=book.sample.challenge
 	var tap: Button=book.workspace.buttons[int(soda.sequence[0])]
 	await shot("menu-soda")
+	await click(tap,true)
+	assert(book.workspace._press_at>=0)
+	book.drink._notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+	await process_frame
+	await process_frame
+	tap=book.workspace.buttons[int(soda.sequence[0])]
+	await click(tap,false)
+	assert(book.workspace._press_at<0 and book.drink.keep.disabled and not book.drink.pours and not book.busy)
+	assert("interrupted" in book.note.text)
 	var begin_soda:=Time.get_ticks_msec()
 	await click(tap,true)
 	while Time.get_ticks_msec()-begin_soda<int(soda.target):await process_frame
 	await click(tap,false)
+	book.drink._notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	assert(not book.drink.keep.disabled and not book.outcome and not book.busy)
+	var keep:=InputEventKey.new()
+	keep.keycode=KEY_E
+	keep.pressed=true
+	root.push_input(keep,true)
+	keep.pressed=false
+	root.push_input(keep,true)
 	if not await ready_for(func():return book.again.visible,"soda result"):return
 	if not book.outcome.get("success") or book.advance.visible:push_error("Soda should take exactly one pour");quit(1);return
 	if book.outcome.restedGranted!=1000 or game.staff_hub.rested_xp!=1000:
@@ -367,7 +384,26 @@ func run() -> void:
 	if not book.pairing.text.contains("Grilled tomato") or book.options.sear.get_node("Count").text!="1 step":quit(1);return
 	if not book.tip.text.contains("Grill 4:00"):quit(1);return
 	await shot("menu-starter")
+	# A short pour retries the same drink on the starter. The second
+	# course never offers another glass for the same table.
+	book.options.pour.pressed.emit()
+	if not await ready_for(func():return is_instance_valid(book.drink) and book.workspace.buttons[0].is_visible_in_tree(),"paired soda"):return
+	tap=book.workspace.buttons[0]
+	await click(tap,true)
+	await click(tap,false)
+	book.drink.keep.pressed.emit()
+	if not await ready_for(func():return book.again.visible,"short pour"):return
+	assert(not book.outcome.success and not book.outcome.restedGranted and book.again.text=="Retry drink")
+	var attempted:String=book.sample.example
+	book.again.pressed.emit()
+	if not await ready_for(func():return is_instance_valid(book.drink) and not book.busy,"retry soda"):return
+	assert(book.sample.example!=attempted and not book.drink.pours and not book.outcome)
+	book.back.pressed.emit()
+	if not await ready_for(func():return is_instance_valid(book.course_switch) and book.course_switch.is_visible_in_tree(),"return to starter"):return
+	assert(book.selection.drinkId=="soda" and book.selection.menuId=="tasting" and book.selection.course==1)
+	assert(not book.options.pour.disabled and not book.selection.has("phase"))
 	book.course_switch.pressed.emit()
+	assert(book.options.pour.disabled)
 	if not book.pairing.text.contains("Steak") or book.options.sear.get_node("Count").text!="3 steps":quit(1);return
 	if not book.tip.text.contains("Grill 7:00") or not book.tip.text.contains("Finish onions 1:30"):quit(1);return
 	await shot("menu-second")
@@ -405,11 +441,25 @@ func run() -> void:
 			if not await grill_step(book,"baste"):return
 			if book.advance.visible:push_error("Steak finished but another step is available");quit(1);return
 		elif key=="pour":
-			var bottle:=int(step.sequence[0])
-			var now:=Time.get_ticks_msec()
-			await click(view.buttons[bottle],true)
-			while Time.get_ticks_msec()-now<int(step.target):await process_frame
-			await click(view.buttons[bottle],false)
+			assert(book.drink.steps.size()==3 and book.drink.keep.disabled)
+			var wrong:Button=view.buttons[(int(step.sequence[0])+1)%3]
+			await click(wrong,true)
+			await click(wrong,false)
+			assert("Wrong tap" in book.drink.readings[0].text and not book.outcome)
+			book.drink.redo.pressed.emit()
+			assert(not book.drink.pours and not book.workspace._base_ml)
+			for pour in book.drink.steps:
+				var part:Button=book.workspace.buttons[int(pour.sequence[0])]
+				if not await ready_for(func():return part.is_visible_in_tree(),"next tap"):return
+				assert(book.workspace._pour_part==int(pour.recipe.phase) and pour.recipe.ml==240)
+				await click(part,true)
+				var start:=Time.get_ticks_msec()
+				while Time.get_ticks_msec()-start<int(pour.target):await process_frame
+				await click(part,false)
+				assert(not book.outcome and not book.busy and not book.advance.visible)
+			assert(not book.drink.keep.disabled and book.drink.pours.size()==3)
+			await click(book.drink.keep,true)
+			await click(book.drink.keep,false)
 		else:
 			for index in step.sequence if step.sequence else [step.target]:
 				await click(view.buttons[int(index)],true)
@@ -419,19 +469,7 @@ func run() -> void:
 		if key in ["pour","sear"] and not book.note.text.contains("% match"):quit(1);return
 		print("Passed ",key)
 		if key=="sear" and not await simultaneous_pans(book):return
-		if key=="pour":
-			for i in [1,2]:
-				book.advance.pressed.emit()
-				if not await ready_for(func():return is_instance_valid(book.workspace),"next bottle"):return
-				var pour: Dictionary=book.sample.challenge
-				if int(pour.recipe.phase)!=i or pour.recipe.ml!=240:quit(1);return
-				var part: Button=book.workspace.buttons[int(pour.sequence[0])]
-				var start:=Time.get_ticks_msec()
-				await click(part,true)
-				while Time.get_ticks_msec()-start<int(pour.target):await process_frame
-				await click(part,false)
-				if not await ready_for(func():return book.again.visible,"drink check"):return
-				if not book.outcome.get("success"):push_error("Missed "+str(i));quit(1);return
+		if key=="pour":assert(not book.advance.visible and book.drink.submitted)
 		if key=="order":
 			for i in [1,2]:
 				book.advance.pressed.emit()

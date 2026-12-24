@@ -49,6 +49,10 @@ func verify() -> void:
 	quality(3)
 	var page:Texture2D=common.get_shader_parameter("meal_map")
 	if not page or page.get_width()!=512 or page.get_height()!=512:errors.append("Meal detail resolution")
+	var cuts:Texture2D=common.get_shader_parameter("cut_map")
+	if not cuts or cuts.get_width()!=512 or cuts==page:errors.append("Missing meat and fish detail page")
+	for item in [["salmon",Meal.FLAKE],["ribeye",Meal.SEARED],["garden",Meal.PRODUCE],["cake",Meal.BAKED],["reuben",Meal.GLAZE]]:
+		if not tags(art.serving({"menuId":item[0]})).has(Vector2(1,item[1])):errors.append("Missing finish "+item[0])
 	var burger:=art.serving({"menuId":"house","side":"mac"})
 	if not tags(burger,"27646b").has(Vector2(1,Meal.BASE)):errors.append("Missing food on plated burger")
 	var warmer:=Hold.new()
@@ -90,6 +94,8 @@ func verify() -> void:
 		for mat in [common,aged,bite.portion]:
 			if mat.get_shader_parameter("meal_quality")!=tier or mat.get_shader_parameter("meal_map")!=(page if tier else null):
 				errors.append("Lost shared binding on quality change "+str(tier))
+			if mat.get_shader_parameter("cut_map")!=(cuts if tier else null) or (mat.get_shader_parameter("leaf_map")!=null)!=(tier>=2):
+				errors.append("Ingredient detail did not follow quality "+str(tier))
 		if not bite.portion.get_shader_parameter("soup") or not is_equal_approx(bite.portion.get_shader_parameter("eaten"),.2) or aged.get_shader_parameter("browning")!=browning:
 			errors.append("Lost bite or aging progress")
 	bite.pending=900

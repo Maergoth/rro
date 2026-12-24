@@ -93,7 +93,9 @@ func run() -> void:
 		for i in n+1:
 			prep.stroke=PackedVector2Array([prep.unpack_point(sample.sequence[2*i]),prep.unpack_point(sample.sequence[2*i+1])])
 			prep.finish_slice()
-		if not prep._done or prep._picks.size()!=3*(n+1):return fail("Prep count")
+		if not prep._done or prep._picks.size()!=33*(n+1):return fail("Prep count")
+		for i in n+1:
+			if prep._picks[33*i]!=sample.sequence[2*i] or prep._picks[33*i+32]!=sample.sequence[2*i+1]:return fail("Prep slice endpoints")
 		prep.free()
 	var order:=Order.new()
 	root.add_child(order)

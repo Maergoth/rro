@@ -38,7 +38,7 @@ func run() -> void:
 	frame.layout.objects=[{"id":"range","definitionId":"range","x":4,"y":3,"rotation":0}]
 	frame.incidents=[]
 	frame["pass"]=[]
-	occupied(1)
+	occupied(6)
 	view.eye_level(true)
 	await process_frame
 	var start:Transform3D=view.lens.global_transform
@@ -61,9 +61,9 @@ func run() -> void:
 	board.heading.text="Grill"
 	board.begin(true,sample("special","Ribeye"),200,board.area)
 	var grill=board.cooking
-	if not grill.camera.active or not room.has_meta("overhead_grill"):return fail("Did not bind to the real floor")
+	if not grill.camera.active or room.has_meta("overhead_grill") or grill.camera.stage.find_world_3d()==view.viewport_3d.find_world_3d():return fail("Did not isolate the practice stage")
 	grill.sync_surface(.5)
-	if board.workspace.anchors.size()!=3 or board.workspace.grill[0].position!=2:return fail("Burner projection ignored a live pan")
+	if board.workspace.anchors.size()!=3 or board.workspace.grill[0].position!=1:return fail("Practice slots depend on live pans")
 	if not view.grill.live.pan0.root.visible:return fail("Replaced a customer pan")
 	var drawer=grill.pans[0].drawer
 	assert(not drawer.picked and not view.grill.previews and board.workspace.buttons[0].disabled)
@@ -103,11 +103,18 @@ func run() -> void:
 	if grill.focus!=0:return fail("Unable to switch by name")
 	assert(board.workspace.flips==2 and board.workspace.buttons[1].disabled)
 	await display("practice-grill")
-	if view.grill.previews.size()!=2 or not is_equal_approx(view.grill.previews[first].food.rotation.y,-PI*.5):return fail("Practice lost pan state")
+	var practice=grill.camera.grill
+	if practice.previews.size()!=2 or not is_equal_approx(practice.previews[first].food.rotation.y,-PI*.5):return fail("Practice lost pan state")
+	occupied(1)
+	occupied(6)
+	if view.grill.previews or view.grill.live.size()!=6 or practice.previews.size()!=2:return fail("Shared burner state")
+	for pan in view.grill.live.values():
+		if not pan.root.visible:return fail("Training hid a new live pan")
+	if not start.is_equal_approx(view.lens.global_transform):return fail("Training moved the player camera")
 	for point in board.workspace.anchors:
 		if not Rect2(0,0,960,400).has_point(point):return fail("Projected off the training card")
 	grill.prepare(sample("special","Ribeye"))
-	if view.grill.previews or board.workspace._down_at>=0 or grill.pans[0].drawer.picked:return fail("Reset left hot pans behind")
+	if practice.previews or view.grill.previews or board.workspace._down_at>=0 or grill.pans[0].drawer.picked:return fail("Reset left hot pans behind")
 	grill.exit_station()
 	if room.has_meta("overhead_grill") or view.grill.previews or not view.grill.live.pan0.root.visible:return fail("Leaving training lost live pans")
 	if not start.is_equal_approx(view.lens.global_transform):return fail("Training did not restore the player camera")

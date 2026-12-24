@@ -33,7 +33,8 @@ function setup(t){
   function exercise(shiftId=shift){
     const request={shiftId,roleId:"server",kind:"order",requestId:randomUUID()};
     const sample=live.practice(account,request);
-    const grade=live.practice(account,{...request,example:sample.example,inputs:visualAnswer(sample.challenge)});
+    const grade=live.practice(account,{...request,example:sample.example,inputs:visualAnswer(sample.challenge),
+      tableNumber:Number(sample.challenge.conversation.table.slice(1))});
     live.practice(account,{shiftId,leave:true});
     return grade;
   }

@@ -1,7 +1,8 @@
 extends Control
-## A station drill occupies a table only once the employee starts.
+## All stations share the seated employee’s table and private results.
 const Round=preload("res://scripts/activity_round.gd")
 const UI=preload("res://scripts/atlas_ui.gd")
+const Well=preload("res://scripts/bar_work.gd")
 const INK=Color("103e5d")
 const GREEN=Color("007d7f")
 const MID=Color("496c80")
@@ -11,14 +12,21 @@ const LIME=Color("beef69")
 const CENTER=HORIZONTAL_ALIGNMENT_CENTER
 const ROUTE="/v1/character/practice"
 const BAR_DRILLS={"draw":"Beer & wine","mix":"Cocktails","blend":"Frozen drinks"}
+const STATION_NAMES={
+	"pour":"Make a drink",
+	"greet":"Greet the table","checkback":"Check on guests","payment":"Split a check",
+	"prebus":"Collect empties","pan":"Scour a pan","maintenance":"Repair the washer"
+}
 const HINTS={
 	"draw":"Measure one glass.","mix":"Pour in order and garnish.","blend":"Time the blender over ice.",
-	"pour":"Measure one tap or bottle pour.","tray":"Load a guest’s tray.","order":"Match a guest to a dish.",
-	"scrub":"Scrub the plate clean.","rack":"Wash and sort the dishes.","maintenance":"Fit and turn the part.",
-	"trash":"Drag waste into bins.","spill":"Clear the wet floor.","seat":"Fit a party at one table.",
+	"pour":"Prepare a full drink and check it before keeping it.","tray":"Balance the plate and drink.","order":"Enter an entrée, finish and side.",
+	"greet":"Watch how the guest reacts.","checkback":"Bring each seat its request.","payment":"Group seats and send a receipt.",
+	"scrub":"Scrub the plate clean.","pan":"Lift baked-on residue.","rack":"Wash and sort the dishes.","maintenance":"Fit and turn the part.",
+	"trash":"Drag waste into bins.","spill":"Clear the wet floor.","seat":"Choose a table and set menus.",
+	"prebus":"Leave plates with food in place.",
 	"restock":"Fit soap, towels and paper.",
-	"reset":"Bus a used table.","sear":"Cook to the target internal temperature.","prep":"Remember each angle. Drag to slice as the guide fades.",
-	"inspect":"Plate the order.","staff":"Choose a role for each job.","dispatch":"Prioritize urgent calls."
+	"reset":"Collect plates and wipe crumbs.","sear":"Cook to the target temperature.","prep":"Slice along each fading guide.",
+	"inspect":"Plate the main, side and finish.","staff":"Choose a role for the job.","dispatch":"Prioritize urgent calls."
 }
 var ui
 var role: String
@@ -42,18 +50,26 @@ var request_id:=""
 var status: Label
 var advance: Button
 var cooking
+var drink
 var house_menu: Dictionary={}
 var retry_bar:=false
 var run_answers:=[]
+var pending_grade:Dictionary={}
+var repeat_drill:=false
+
+func station_name(key:String) -> String:
+	return STATION_NAMES.get(key,BAR_DRILLS.get(key,Round.TITLES.get(key,key)))
 
 func show_status() -> void:
 	back=UI.back_button(panel,Rect2(43,24,210,54),leave,"Back to training")
 	status=ui.label(panel,Rect2(61,84,961,35),ui.training_status(),18,GREEN,680)
+	advance=ui.button(panel,Rect2(570,688,214,59),"Next",next_step,PALE,INK,19)
+	advance.hide()
 
 func setup(host,id: String,tableside:=false) -> void:
 	ui=host
 	role=id
-	title=role.capitalize()
+	title="Host / Busser" if role=="host-busser" else role.capitalize()
 	UI.block(self,Rect2(0,0,1600,900),Color("0d3049ce"))
 	panel=ui.panel(self,Rect2(259,58,1082,784),WHITE,48,true)
 	panel.mouse_filter=Control.MOUSE_FILTER_STOP
@@ -72,6 +88,7 @@ func setup(host,id: String,tableside:=false) -> void:
 	ui.game.api.post_json(ROUTE,{"roleId":role,"shiftId":ui.game.current_shift_id},loaded)
 
 func loaded(ok: bool,data: Dictionary,_code: int) -> void:
+	if not is_inside_tree() or is_queued_for_deletion():return
 	if not ok:
 		caption.text=data.get("error",{}).get("message","Couldn’t load practice.")
 		return
@@ -87,13 +104,18 @@ func clear_area() -> void:
 	area=Control.new()
 	UI.place(panel,area,Rect2(61,193,960,460))
 	workspace=null
+	drink=null
 	outcome={}
+	pending_grade={}
+	repeat_drill=false
+	advance.hide()
 	note.text=""
+	note.add_theme_color_override("font_color",GREEN)
 	again.hide()
 
 func leave() -> void:
-	if busy:return
-	if kind in BAR_DRILLS and is_instance_valid(workspace):
+	if busy and (is_instance_valid(workspace) or kind=="sear"):return
+	if workspace is Well:
 		workspace.close()
 		return
 	if is_instance_valid(cooking):
@@ -104,14 +126,19 @@ func leave() -> void:
 
 func menu() -> void:
 	clear_area()
+	selection.clear()
 	busy=false
 	kind=""
 	request_id=""
+	rack_strokes=[]
+	sample={}
 	options.clear()
 	back.text="Back to training"
 	heading.text=title+" practice"
 	status.text=ui.training_status()
 	caption.text="Choose a station to practice."
+	note.size.x=952
+	note.text="Practice stays at this table. You can retry a missed step or switch stations."
 	if role=="manager":
 		cross_training()
 		return
@@ -126,37 +153,52 @@ func menu() -> void:
 		var b: Button=ui.button(area,Rect2(x,y,span-14,198),"",start.bind(key),PALE,INK,18)
 		options[key]=b
 		ui.mark(b,floori(span*.5)-32,16,56,role,LIME if i%2==0 else Color("ffe0a0"),INK)
-		ui.label(b,Rect2(8,80,span-30,48),BAR_DRILLS.get(key,Round.TITLES.get(key,key)),23,INK,830,CENTER)
-		var hint: Label=ui.label(b,Rect2(15,119,span-44,35),HINTS[key],17,MID,620,CENTER)
+		ui.label(b,Rect2(8,72,span-30,43),station_name(key),23,INK,830,CENTER)
+		var hint: Label=ui.label(b,Rect2(15,109,span-44,47),HINTS[key],17,MID,620,CENTER)
 		hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 		ui.label(b,Rect2(10,153,span-34,38),"Start",18,GREEN,820,CENTER)
 
 func cross_training() -> void:
-	heading.text="Manager cross-training"
-	caption.text="Choose a task to practice."
+	heading.text="Manager practice"
+	caption.text="Set the lineup, direct the rush or practice a station you might need to cover."
+	for i in 2:
+		var key:String=["staff","dispatch"][i]
+		if key not in stations:continue
+		var b:Button=ui.button(area,Rect2(i*486,0,474,62),station_name(key),start.bind(key),LIME,INK,19)
+		b.tooltip_text=HINTS[key]
+		options[key]=b
 	var groups:=[
-		["host-busser","Host / Busser",["seat","reset","restock"]],
-		["server","Server",["order","pour","tray"]],
+		["host-busser","Host / Busser",["seat","prebus","reset","restock"]],
+		["server","Server",["greet","order","pour","tray","checkback","payment"]],
 		["bartender","Bartender",["draw","mix","blend"]],
 		["cook","Cook",["prep","sear"]],
 		["chef","Chef",["inspect"]],
-		["dishwasher","Dishwasher",["scrub","rack","spill","trash","maintenance"]]]
+		["dishwasher","Dishwasher",["scrub","pan","rack","spill","trash","maintenance"]]]
 	for i in groups.size():
 		var data:Array=groups[i]
-		var board:Panel=ui.panel(area,Rect2(i*161,5,154,443),PALE,25)
-		ui.mark(board,47,18,60,data[0],LIME if i%2==0 else Color("ffe0a0"),INK)
-		ui.label(board,Rect2(3,82,148,43),data[1],17,INK,830,CENTER)
-		var next:=136
+		var board:Panel=ui.panel(area,Rect2(i*161,78,154,382),PALE,25)
+		ui.mark(board,55,9,44,data[0],LIME if i%2==0 else Color("ffe0a0"),INK)
+		ui.label(board,Rect2(3,53,148,32),data[1],17,INK,830,CENTER)
+		var next:=90
 		for key in data[2]:
 			if key not in stations:continue
-			var title_text:String=BAR_DRILLS.get(key,Round.TITLES.get(key,key))
-			var b:Button=ui.button(board,Rect2(6,next,142,50),title_text,start.bind(key),WHITE,INK,14,"",18)
+			var b:Button=ui.button(board,Rect2(6,next,142,41),station_name(key),start.bind(key),WHITE,INK,14,"",18)
 			b.tooltip_text=HINTS[key]
 			options[key]=b
-			next+=59
+			next+=48
 
 func retry() -> void:
+	if busy:return
+	if pending_grade:
+		_submit()
+		return
+	if repeat_drill:selection.erase("phase")
 	start(kind) # Each deliberate retry is a new drill.
+
+func next_step() -> void:
+	if busy or not advance.visible:return
+	selection.phase=int(selection.get("phase",0))+1
+	start(kind)
 
 func start(key: String) -> void:
 	if busy:return
@@ -169,7 +211,7 @@ func start(key: String) -> void:
 	busy=true
 	clear_area()
 	back.text="Back to stations"
-	heading.text=BAR_DRILLS.get(kind,Round.TITLES.get(kind,kind))
+	heading.text=station_name(kind)
 	if kind=="tableside":
 		back.text="Back to training"
 		heading.text="Run a table"
@@ -177,7 +219,7 @@ func start(key: String) -> void:
 	ui.game.api.post_json(ROUTE,{"shiftId":ui.game.current_shift_id,"roleId":role,"kind":key,"requestId":request_id}.merged(selection),begin.bind(area))
 
 func begin(ok: bool,data: Dictionary,_code: int,view) -> void:
-	if not is_instance_valid(view) or view!=area:return
+	if not is_inside_tree() or is_queued_for_deletion() or not is_instance_valid(view) or view!=area:return
 	busy=false
 	if _code>0:request_id=""
 	if not ok:
@@ -188,18 +230,27 @@ func begin(ok: bool,data: Dictionary,_code: int,view) -> void:
 	ui.update_training(data)
 	status.text=ui.training_status()
 	sample=data
+	if data.has("plating"):selection=data.plating.duplicate()
 	if kind=="tableside":
 		run_answers.clear()
 		_run_stage()
 		return
-	if kind in BAR_DRILLS:
-		workspace=preload("res://scripts/bar_work.gd").new()
+	if kind=="pour" and not selection.has("menuId"):
+		selection={"menuId":data.challenge.recipe.id,"drinkId":data.drink.slot}
+	if kind in BAR_DRILLS or data.get("drink",{}).has("well"):
+		workspace=Well.new()
 		add_child(workspace)
 		panel.hide()
 		workspace.drill_ready.connect(check_inputs)
 		workspace.retry_drill.connect(_retry_bar)
 		workspace.tree_exited.connect(_exit_bar)
-		workspace.setup_training(ui.game,data.challenge.recipe)
+		workspace.setup_training(ui.game,data.drink.well if kind=="pour" else data.challenge.recipe)
+		if kind=="pour":workspace.leave.text="Back to menu" if selection.has("restaurantId") else "Back to stations"
+		return
+	if kind=="pour":
+		drink=preload("res://scripts/practice_drink.gd").new()
+		UI.place(area,drink,Rect2(0,0,960,460))
+		drink.setup(self)
 		return
 	if kind=="sear":
 		cooking=preload("res://scripts/practice_grill.gd").new()
@@ -207,10 +258,15 @@ func begin(ok: bool,data: Dictionary,_code: int,view) -> void:
 		cooking.setup(self,data)
 		return
 	if data.has("wash"):
+		rack_strokes=[]
 		_show_board(data.wash,true)
 	else:_show_board(data.challenge,false)
 
 func _retry_bar() -> void:
+	if busy:return
+	if pending_grade:
+		_submit()
+		return
 	retry_bar=true
 	workspace.close()
 
@@ -221,6 +277,7 @@ func _exit_bar() -> void:
 	if retry_bar:
 		retry_bar=false
 		retry.call_deferred()
+	elif kind=="pour":leave.call_deferred()
 	else:menu.call_deferred()
 
 var rack_strokes:Array=[]
@@ -255,16 +312,31 @@ func _run_answer(input:Variant,stage:int) -> void:
 	else:_run_stage()
 
 func _show_board(challenge:Dictionary,washing:bool) -> void:
-	if kind=="rack":heading.text="Wash the rack" if washing else "Sort the rack"
-	workspace=Round.HotBrew.new() if challenge.has("brew") else Round.make_station(challenge.kind)
-	if challenge.has("brew"):workspace.guide.connect(caption.set_text)
+	var index:=int(selection.get("phase",0))
+	if kind=="rack":heading.text="1 / 2   ·   Wash the rack" if washing else "2 / 2   ·   Sort the rack"
+	elif int(sample.get("phaseCount",1))>1:heading.text="%d / %d   ·   %s"%[index+1,sample.phaseCount,station_name(kind)]
+	if challenge.has("turnover"):workspace=preload("res://scripts/turnover.gd").new()
+	elif challenge.has("seating") or challenge.has("service"):workspace=preload("res://scripts/table_service.gd").new()
+	else:workspace=Round.make_station(challenge.kind)
 	UI.place(area,workspace,Rect2(0,0,960,460))
-	if washing:workspace.played.connect(_washed)
-	else:workspace.played.connect(check_inputs)
-	workspace.setup(challenge.merged({"washTogether":true}) if washing else challenge,int(selection.get("phase",0)))
+	if washing:workspace.played.connect(_washed,CONNECT_ONE_SHOT)
+	else:workspace.played.connect(check_inputs,CONNECT_ONE_SHOT)
+	if challenge.has("conversation"):
+		challenge=challenge.merged({"conversation":challenge.conversation.merged({"practice":true})},true)
+	workspace.setup(challenge.merged({"washTogether":true}) if washing else challenge,index)
 	caption.text=workspace.instruction
 	note.size.x=952
-	note.text="" if kind=="rack" else challenge.assist
+	note.text=challenge.assist
+	if challenge.has("conversation"):
+		if kind=="greet":note.text="Hover over a line to see the guest’s reaction. Pick two that earn a smile."
+		else:
+			caption.text="Practice table %s   ·   %s"%[challenge.conversation.table,workspace.instruction]
+			note.text="Use the table number above. Click the guest after they finish to replay the order for free."
+	elif challenge.has("seating"):note.text="Pick the smallest clean table that fits. Set one menu at each guest’s seat."
+	elif washing or kind=="scrub":note.text="Hold left to scrub or right to scour. Sweep back over dark spots before releasing to rinse."
+	elif kind=="pan":note.text="Hold right to scour. Move off a dark spot and back over it before releasing to rinse."
+	elif kind=="staff":note.text="Choose who normally handles the request. Your crew stays on their current duties."
+	elif kind=="dispatch":note.text="Start with the shortest time left. You can send help to three stations."
 	if kind in ["prep","inspect","tray","order"]:note.text+=practice_target(challenge)
 
 func _washed(strokes:Array) -> void:
@@ -273,6 +345,7 @@ func _washed(strokes:Array) -> void:
 		# A failed wash is graded as-is. Only clean dishes reach sorting.
 		check_inputs([])
 		return
+	workspace.hide()
 	workspace.queue_free()
 	_show_board(sample.challenge,false)
 
@@ -290,15 +363,25 @@ func practice_target(challenge: Dictionary) -> String:
 	return "\n"+target
 
 func check_inputs(inputs: Variant) -> void:
-	if busy:return
-	busy=true
+	if busy or not sample or is_queued_for_deletion():return
 	var body:={"shiftId":ui.game.current_shift_id,"roleId":role,"kind":kind,"example":sample.example,"started":sample.started,"inputs":inputs}
 	if sample.has("wash"):body.strokes=rack_strokes
-	ui.game.api.post_json(ROUTE,body.merged(selection),feedback.bind(area))
+	if kind=="order" and sample.challenge.has("conversation"):
+		body.merge(workspace.conversation.table_info())
+	pending_grade=body.merged(selection)
+	_submit()
+
+func _submit() -> void:
+	busy=true
+	again.hide()
+	note.text="Checking your work…"
+	ui.game.api.post_json(ROUTE,pending_grade,feedback.bind(area))
 
 func feedback(ok: bool,data: Dictionary,_code: int,view) -> void:
-	if not is_instance_valid(view) or view!=area:return
+	if not is_inside_tree() or is_queued_for_deletion() or not is_instance_valid(view) or view!=area:return
 	busy=false
+	if ok or _code>0:pending_grade={}
+	if pending_grade:again.text="Retry check"
 	again.show()
 	outcome=data
 	if ok:
@@ -307,15 +390,77 @@ func feedback(ok: bool,data: Dictionary,_code: int,view) -> void:
 		if int(data.get("restedGranted",0))>0:
 			var added: String="1,000" if data.restedGranted==1000 else str(int(data.restedGranted))
 			status.text="%s   ·   +%s rested XP   ·   Double base XP on tickets until it runs out."%[ui.training_table,added]
-	get_tree().call_group("rro_audio","play_effect","complete" if ok and data.get("modifier",0)>=0 else "miss")
+	var passed:bool=ok and data.get("success",false) and data.get("modifier",0)>=0
+	get_tree().call_group("rro_audio","play_effect","complete" if passed else "miss")
 	note.size.x=716
 	note.text=assessment(data) if ok else data.get("error",{}).get("message","Try once more.")
-	if kind in BAR_DRILLS:
+	if workspace is Well:
 		var message:=note.text
 		if ok:
 			message=("Passed" if data.success else "Try again")+"   ·   %d / 100\n"%int(data.matchPercent)+data.outcome
 			if data.get("restedGranted"):message+="\n+%d rested XP"%int(data.restedGranted)
-		workspace.drill_feedback(ok,message)
+		workspace.drill_feedback(ok,message,not pending_grade.is_empty())
+	elif is_instance_valid(drink):
+		drink.feedback(ok,data)
+	elif ok:
+		_review(passed,data)
+
+func _review(passed:bool,data:Dictionary) -> void:
+	var index:=int(selection.get("phase",0))
+	var phases:=int(sample.get("phaseCount",1))
+	var complete:=passed and index+1==phases
+	if kind!="sear":
+		note.add_theme_color_override("font_color",GREEN if passed else Color("aa4029"))
+		repeat_drill=complete and selection.has("menuId")
+		if complete:again.text="Repeat drill" if repeat_drill else "New example"
+		elif phases>1:again.text="Repeat step" if passed else "Retry step"
+		else:again.text="Try again" if selection.has("menuId") else "New example"
+	var next_names:={"order":["Confirm side","Confirm drink"],"inspect":["Add side","Garnish"],"sear":["Baste","Finish onions"]}
+	if passed and not complete:
+		advance.text=next_names[kind][index]
+		advance.show()
+		note.size.x=485
+		caption.text="Step %d of %d passed. Continue or practice this step again."%[index+1,phases]
+		return
+	var detail:=_coaching(data)
+	if detail:note.text+="\n"+detail
+	if not passed:
+		caption.text="Try step %d again to finish the drill."%(index+1) if phases>1 else "Try again to pass this drill."
+	elif kind=="tableside":caption.text="Table complete. No guest was charged."
+	else:
+		var name_text:String=sample.challenge.get("recipe",{}).get("name",station_name(kind))
+		caption.text="Station complete   ·   "+name_text
+
+func _coaching(data:Dictionary) -> String:
+	var challenge:Dictionary=sample.challenge
+	var recipe:Dictionary=challenge.get("recipe",{})
+	var passed:bool=data.get("success",false) and data.get("modifier",0)>=0
+	if data.get("rewash"):
+		return "Sweep over the dark spots twice before releasing to rinse." if kind=="pan" else "Keep scrubbing the remaining spots before releasing to rinse."
+	if passed:
+		if kind=="inspect" and recipe.get("side"):return recipe.cut+" with "+recipe.side
+		if kind=="prep":return recipe.method
+		if kind=="sear":return recipe.cut+"   ·   "+recipe.crust
+		return ""
+	match kind:
+		"greet":return "Watch for a smile before choosing each line."
+		"tray":return "Place the heavier plate nearer the middle. Keep the balance marker in the center."
+		"prep":return "Follow each line end to end with one straight swipe."
+		"inspect":return "Center the "+str(challenge.parts[0].label)+" on its guide."
+		"staff":return "This job goes to the "+str(workspace.NAMES[workspace.spin%workspace.STAFF.size()])+"."
+		"dispatch":
+			var roles:=PackedStringArray()
+			for slot in challenge.sequence:
+				roles.append(workspace.NAMES[(int(slot)+workspace.spin)%workspace.STAFF.size()])
+			return "Shortest time first   ·   "+"   ›   ".join(roles)
+		"maintenance":return "Use the "+str(workspace.PARTS[workspace._mess]).to_lower()+". Turn the pointer to green."
+		"trash","rack":
+			for i in challenge.sequence.size():
+				var slot:=int(challenge.sequence[i])
+				if workspace.sorting.drops[i]==slot:continue
+				if kind=="rack":return "Move dish %d to %s."%[i+1,workspace.RACKS[slot]]
+				return "Move the %s to %s."%[workspace._item(i).to_lower(),workspace.BIN_LABELS[workspace._order[slot]]]
+	return ""
 
 func assessment(data: Dictionary) -> String:
 	if data.has("accuracy") and data.outcome.contains("%"):return data.outcome

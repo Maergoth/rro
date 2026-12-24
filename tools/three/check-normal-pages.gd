@@ -73,7 +73,7 @@ func inspect() -> void:
 	validate(kit._shader,["detail_map","joint_map","has_joint"])
 	validate(car.shader,["rainbow","clear_coat","coat_map","normal_pages","paint_reference","body_rgb"])
 	validate(bike.material.shader,["rainbow","clear_coat","normal_pages"])
-	validate(food.shader,["meal_map","dish_map","wet_map"])
+	validate(food.shader,["meal_map","dish_map","wet_map","cut_map","leaf_map"])
 	validate(district.shader,["outdoor_maps","normal_pages"])
 	validate(house.shader,["glazed","honed"])
 	for scenario in [[0,2],[1,2],[2,2],[3,2],[3,1],[0,0],[2,2]]:
@@ -96,6 +96,7 @@ func inspect() -> void:
 		if cloth:verify_group(cloth,Normals.ACTOR,on and scenario[1]>=2)
 		check(newspaper.uv1_triplanar and newspaper.normal_enabled==on and (newspaper.normal_texture!=null)==on,"Newsprint")
 		check((food.get_shader_parameter("wet_map")!=null)==on and (food.get_shader_parameter("dish_map")!=null)==on,"Liquid and crockery")
+		check((food.get_shader_parameter("cut_map")!=null)==(level>0) and (food.get_shader_parameter("leaf_map")!=null)==on,"Cut and leaf finishes")
 		if level>0:check(house.get_shader_parameter("honed")!=house.get_shader_parameter("glazed"),"Stone and enamel")
 		for pattern:String in joints:
 			var mat:ShaderMaterial=joints[pattern]

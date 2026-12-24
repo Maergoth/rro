@@ -54,7 +54,9 @@ static func serve(art,p:Vector3,id:String,in_pan:=false) -> float:
 		"corn":
 			art._part("disk",p+Vector3.UP*.032,Vector3(.03,.071,.03),"ed8c12",Vector3(1.57,.0,.0))
 			for i in 8:
-				art._part("button",p+Vector3(0,.032,(i-3.5)*.017),Vector3(.035,.0075,.034),"ffd946" if i%2 else "ffb522",Vector3(1.57,0,0.))
+				for j in 7:
+					var a:=PI*(j/6.+.04*(i%2))
+					art._part("pearl",p+Vector3(.029*cos(a),.032+.029*sin(a),(i-3.5)*.017),Vector3(.009,.008,.009),"ffd946" if (i+j)%3 else "ffb522",Vector3(0,0,a))
 			return .064
 		"onion-rings","fried-pickles","hash-browns","plantains":
 			for i in 5:
@@ -74,7 +76,7 @@ static func serve(art,p:Vector3,id:String,in_pan:=false) -> float:
 			var fill:String={"rice":"fffbeb","wild-rice":"9b6031","pilaf":"fbb439","coconut-rice":"f9e7b5"}[id]
 			art._part("ball",p+Vector3.UP*.021,Vector3(.046,.025,.065),fill)
 			for i in 15:
-				art._part("box",p+Vector3(.032*cos(i*2.4),.042,.041*sin(i*2.4)),Vector3(.007,.003,.003),fill if i%2 else "65392b" if id=="wild-rice" else "ffeeca" if id!="pilaf" else "d36221",Vector3(.3,i,.23))
+				art._part("pearl",p+Vector3(.032*cos(i*2.4),.042,.041*sin(i*2.4)),Vector3(.007,.003,.003),fill if i%2 else "65392b" if id=="wild-rice" else "ffeeca" if id!="pilaf" else "d36221",Vector3(.3,i,.23))
 			return .047
 		"potatoes","vegetables","brussels":
 			for i in 8:
@@ -84,14 +86,14 @@ static func serve(art,p:Vector3,id:String,in_pan:=false) -> float:
 		"biscuits","cornbread","garlic-toast":
 			for i in 2:
 				var q:=p+Vector3(.0,.021,.072*(i-.5))
-				art._part("disk" if id=="biscuits" else "box",q,Vector3(.039,.018,.034),"b8752f",Vector3(.0,.1*i,.06))
-				art._part("disk" if id=="biscuits" else "box",q+Vector3.UP*.02,Vector3(.036,.005,.033),"ffb833" if id=="cornbread" else "f5ce7f")
+				art._part("crust" if id=="biscuits" else "toast",q,Vector3(.039,.018,.034),"b8752f",Vector3(.0,.1*i,.06))
+				art._part("crust" if id=="biscuits" else "toast",q+Vector3.UP*.02,Vector3(.036,.005,.033),"ffb833" if id=="cornbread" else "f5ce7f")
 				if id=="garlic-toast":art._garnish(q+Vector3.UP*.027,["chives"],.62)
 			return .047
 		"wedges","fries","shoestring","sweet-fries":
 			var w:=.005 if id=="shoestring" else .012 if id=="wedges" else .008
 			var colors:Array=["c9561f","fa8828"] if id=="sweet-fries" else ["ffda72","f1a330"]
 			for i in (12 if id=="shoestring" else 8):
-				art._part("box",p+Vector3(.018*((i%3)-1),w*(1+1.8*floorf(i/3.)),.013*(i%6-2.5)),Vector3(w,w,.05),colors[i%2],Vector3(.08,.39*sin(i),.06))
+				art._part("fry",p+Vector3(.018*((i%3)-1),w*(1+1.8*floorf(i/3.)),.013*(i%6-2.5)),Vector3(w,w,.05),colors[i%2],Vector3(.08,.39*sin(i),.06))
 			return w*6.
 	return .04
