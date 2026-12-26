@@ -255,7 +255,7 @@ func show_jobs() -> void:
 	notice.text=("Apply here to take a position." if employer else "Choose Look for job on your GPS and apply when you arrive.") if count else "No openings at the moment."
 	if not phone and not employer and not supplies.get("phone",false):
 		if supplies.get("devices",[]):action(page,Rect2(44,620,868,52),"Phones & tablets   ·   from "+UI.money(supplies.device),devices,true)
-		if count:notice.text="Visit a restaurant’s front door to apply. A phone or tablet can guide you there."
+		if count:notice.text="Walk inside the restaurant to apply. A phone or tablet can guide you there."
 		if supplies.cash<supplies.device:notice.text="Save "+UI.money(supplies.device-supplies.cash)+" more to buy a phone."
 	elif phone and count:notice.text="Choose Look for job on your GPS to apply in person." if not game.bootstrap.get("employment") else ""
 	elif not employer and count:notice.text=Bindings.hint("P   Open your device at home, on foot or in a stopped vehicle.")

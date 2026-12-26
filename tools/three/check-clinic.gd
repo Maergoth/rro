@@ -55,6 +55,12 @@ func gps(b:Street) -> void:
 		for dims:Vector2 in [Vector2(621.,1091.),Vector2(1091.,621.)]:
 			maps.size=dims
 			maps._layout()
+			for control in [maps.minus,maps.reset,maps.plus]:
+				check(maps.chart.get_rect().encloses(control.get_rect()),"zoom controls fit the map")
+			maps.plus.pressed.emit()
+			check(maps.zoom>1. and not maps.minus.disabled,"zoom in enables zoom out")
+			maps.minus.pressed.emit()
+			check(is_equal_approx(maps.zoom,1.) and maps.center.is_equal_approx(maps.extent*.5),"whole district restored")
 			check(not maps.filter.get_rect().intersects(maps.tow.get_rect()),"Tow button overlaps Maps search")
 			check(maps.tow.get_rect().end.x<=dims.x and maps.scroll.size.y>0.,"Maps panel bounds")
 		maps.tow.pressed.emit()
@@ -86,6 +92,9 @@ func run() -> void:
 	var block:=b.batches[key] as Street.Block
 	check(block.station!=null and b.map_blocks[key].size()==1,"Dedicated clinic site")
 	var center:=Street.point(clinic)
+	var lamp:=block.station.get_node_or_null("ReceptionLight") as OmniLight3D
+	check(lamp and lamp.distance_fade_enabled and lamp.omni_range>3.,"Reception light reaches visitors")
+	check(block._paint.get_shader_parameter("clinic")==Vector3(center.x,center.y,1.) and block._paint!=b.paint,"Clinic strip lighting stays local")
 	var start:=b.position_2d
 	b.position_2d=center
 	b.nearest()

@@ -112,8 +112,8 @@ func _load_items(data:Dictionary,task:Dictionary) -> bool:
 			continue
 		var i:=int(node.get_meta("ticket_index",node.get_meta("index")))
 		items[i]={"node":node,"rest":node.transform}
-	# A full 16-glass run may have reused a served glass's original spot.
-	# Those glasses are absent from the carrier but still belong on the table.
+	# An earlier handoff may have freed space for another ticket.
+	# Those items are absent from the carrier but still belong on the table.
 	if ids and items.size()<food.size():
 		var missing:MeshInstance3D=view.serving_trays.make_load(stage,{},task.context.merged({"handedOut":[]},true))
 		for node in missing.get_children():

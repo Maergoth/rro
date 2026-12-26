@@ -492,6 +492,13 @@ CREATE TABLE IF NOT EXISTS district_quays (
   PRIMARY KEY(region_id,pier),
   UNIQUE(region_id,first_lot)
 ) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS district_parking (
+  region_id TEXT NOT NULL REFERENCES regions(id) ON DELETE CASCADE,
+  place_id TEXT NOT NULL,
+  lot INTEGER NOT NULL,
+  PRIMARY KEY(region_id,place_id),
+  UNIQUE(region_id,lot)
+) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS fishing_gear (
   character_id TEXT PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
   version INTEGER NOT NULL, gear TEXT NOT NULL
@@ -1414,6 +1421,23 @@ CREATE TABLE IF NOT EXISTS bar_glasses (
 );
 CREATE INDEX IF NOT EXISTS bar_active ON bar_glasses(shift_id,status,due_at);
 CREATE INDEX IF NOT EXISTS bar_party ON bar_glasses(party_id,seat);
+-- A measured drink may exist before a guest does. NULL slot means that
+-- the bartender is still pouring and no bottle or ice has been debited.
+CREATE TABLE IF NOT EXISTS bar_prepared (
+  id TEXT PRIMARY KEY,
+  shift_id TEXT NOT NULL REFERENCES service_shifts(id) ON DELETE CASCADE,
+  well TEXT NOT NULL,
+  mixer TEXT NOT NULL,
+  recipe TEXT NOT NULL,
+  started INTEGER NOT NULL,
+  slot INTEGER CHECK(slot BETWEEN 1 AND 8),
+  score INTEGER,
+  bartender INTEGER NOT NULL DEFAULT 0,
+  UNIQUE(shift_id,well,slot)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS bar_open_well ON bar_prepared(well) WHERE slot IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS bar_open_worker ON bar_prepared(shift_id,mixer) WHERE slot IS NULL;
+CREATE INDEX IF NOT EXISTS bar_staged ON bar_prepared(well,slot) WHERE slot IS NOT NULL;
 CREATE TABLE IF NOT EXISTS bar_commissions (
   party_id TEXT NOT NULL REFERENCES parties(id) ON DELETE CASCADE,
   shift_id TEXT NOT NULL REFERENCES service_shifts(id) ON DELETE CASCADE,
@@ -1712,6 +1736,9 @@ CREATE INDEX IF NOT EXISTS idx_sales_by_house ON ledger_entries(restaurant_id,cr
 CREATE INDEX IF NOT EXISTS presences_shift_idx ON shift_presences(service_shift_id, left_at);
 CREATE INDEX IF NOT EXISTS tasks_shift_idx ON service_tasks(service_shift_id, state, owner_role_id, priority);
 CREATE INDEX IF NOT EXISTS tasks_party_idx ON service_tasks(party_id,state,owner_role_id);
+CREATE INDEX IF NOT EXISTS dispenser_slots ON service_tasks(json_extract(context_json,'$.dispenserId'))
+  WHERE state IN ('open','claimed') AND activity_id='server-delivery-seat-match'
+  AND json_extract(context_json,'$.drinkCarried') IS NOT 1;
 CREATE INDEX IF NOT EXISTS host_seatings ON service_tasks(service_shift_id,completed_at,party_id)
   WHERE activity_id='host-busser-arrival-dialogue';
 CREATE INDEX IF NOT EXISTS evidence_party_idx ON review_evidence(party_id, dimension);

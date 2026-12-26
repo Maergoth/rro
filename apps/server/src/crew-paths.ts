@@ -15,6 +15,7 @@ type ObjectSite=Point & {id:string,definitionId:string,rotation:number};
 type Floor={objects?:ObjectSite[],tableSlides?:unknown,collision?:Collision,entrance?:Partial<Point>,walls?:unknown,
   interactionPoints?:Record<string,Point[]>,
   walkIn?:ReturnType<typeof recoveryLayout>["walkIn"],
+  iceMachine?:ReturnType<typeof recoveryLayout>["iceMachine"],
   dumpster?:ReturnType<typeof recoveryLayout>["dumpster"]};
 type Node=Point & {edges:number[]};
 type State={key:string,graph:Map<number,Node>,entry:number,cells:Map<string,number>,stops:Map<string,string>,lastStep:number,
@@ -102,16 +103,17 @@ function station(slot:Slot,objects:ObjectSite[],map:Collision,layout:Floor,state
   const spot=slot.npc?.workSpot;
   // A runner approaches the opposite side. Never count standing behind a
   // bartender, on the other side of the counter, as a successful pickup.
-  const explicit=slot.npc?.returnTo??slot.npc?.stop??slot.npc?.pickup;
+  const explicit=slot.npc?.returnTo??slot.npc?.stop??slot.npc?.pickup??slot.npc?.applianceId;
   const well=explicit?(role==="bartender" || explicit.endsWith(":pickup")) && objects.find(o=>o.definitionId==="bar-well" &&
     (o.id===explicit || o.id+":pickup"===explicit)):
     role==="bartender" && !spot && !slot.npc?.tableObjectId?objects.filter(o=>o.definitionId==="bar-well")[slot.slotIndex]:undefined;
-  if(well){
-    const stop=explicit??well.id;
+  if(well || (layout.iceMachine && explicit===layout.iceMachine.id)){
+    const station=well || layout.iceMachine!;
+    const stop=explicit??station.id;
     const positions=layout.interactionPoints?.[stop]??[];
     const approach=positions.find(p=>state.graph.has(Math.floor(p.y)*map.width+Math.floor(p.x)));
     if(approach)return {x:approach.x,y:approach.y,reach:.7,side:undefined,stop};
-    return {x:well.x,y:well.y,reach:0,side:undefined,stop:""};
+    return {x:station.x,y:station.y,reach:0,side:undefined,stop:""};
   }
   if(spot && slot.npc?.stop){
     // Cleaning uses a coordinate stop. Keep its task id and reach but face

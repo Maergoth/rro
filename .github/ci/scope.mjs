@@ -6,12 +6,13 @@ export const full = reason => ({ reason, jobs: [linux, windows].map(os => ({ os,
 
 const launcher = new Set([
   "Play.cmd", "Play RTX.cmd", "Play Vulkan.cmd",
-  ...["ClientLauncher.cs", "ServerLauncher.cs", "PackageCredits.cs", "ServerPerformance.cs",
+  ...["ClientLauncher.cs", "ServerLauncher.cs", "PackageCredits.cs", "ServerPerformance.cs", "ServerRemote.cs",
+    "remote-admin/bridge.mjs", "remote-admin/index.html", "remote-admin/app.css", "remote-admin/app.js",
     "share-bootstrap.ps1", "share-update.ps1", "share-windows.py", "check-share-windows.py",
     "windows_patch.py", "windows_notices.py", "desktop.mjs", "check-installed-account.gd"]
     .map(file => "tools/three/" + file)
 ]);
-const windowsTests = "desktop-launcher launcher-release-handoff windows-client-launcher update-delta update-patch update-retention update-retention-server".split(" ");
+const windowsTests = "desktop-launcher launcher-release-handoff remote-admin windows-client-launcher update-delta update-patch update-retention update-retention-server".split(" ");
 const clientTests = "client-reliability-v1 release-boundary-v1 finishes guest-cadence local-guest menu-presentation pinball";
 const checkedDocs = /^(?:README\.md|docs\/(?:design\/.*|ALPHA_FEATURES|ALPHA_BACKLOG|GAME_DESIGN_DOCUMENT|ACTIVITIES|POLISH)\.md)$/;
 const art = /^(?:artwork\/|apps\/client-godot\/assets\/|planning\/art-references\/|tools\/art\/|docs\/ART_DIRECTION\.md$|tests\/supplier-shape\.mjs$)/;

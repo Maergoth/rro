@@ -440,7 +440,7 @@ func launch() -> void:
 	street.position_2d=start
 	street.yaw=PI*.5
 	street.orbit=0.
-	street.pitch=-.14
+	street.pitch=street.cockpit.ROAD_PITCH
 	street.car.position=Vector3(street.position_2d.x,0.,street.position_2d.y)
 	street.car.rotation.y=street.yaw
 	street.update_camera()

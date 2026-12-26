@@ -1,5 +1,6 @@
 import {randomInt} from "node:crypto";
 import {ApiError,type Database} from "./types.js";
+import {trayContents} from "./service-pass.js";
 
 export function trayDirt(db:Database,shift:string){
   const place=db.prepare(`SELECT r.sanitation,COALESCE(soil.uses,0) AS uses FROM service_shifts s
@@ -11,12 +12,39 @@ export function trayDirt(db:Database,shift:string){
 type Load={id:string,quantity:number,tomato:boolean,extra?:string,includeDrink:boolean,drink:string,name:string,side:string,drinkCount?:number};
 const encode=(x:number,y:number)=>Math.round(y)*1024+Math.round(x);
 
-export function loadTray(meal:Load,dirty:number) {
+type Serving=ReturnType<typeof trayContents>;
+type Part={kind:"plate"|"drink";label:string;plate:number;meal?:Serving["meals"][number];drinkArt?:Serving["drinks"][number]};
+export type TrayGroup={taskId:string;items:(Part & {index:number})[]};
+
+export function trayCount(c:Record<string,unknown>){
+  return c.drinkOnly?Number(c.drinkTray??1):(c.quantity===2?2:1)+Number(!!c.includeDrink);
+}
+
+// Preserve recipe details and ticket indices. Handed-off items release
+// capacity immediately and must never reappear when the load is rebalanced.
+export function stillAboard(taskId:string,c:Record<string,unknown>):TrayGroup{
+  const {meals,drinks}=trayContents(c);
+  const plates=c.drinkOnly?0:c.quantity===2?2:1;
+  const items:TrayGroup["items"]=[];
+  for(let index=0;index<trayCount(c);index++){
+    if((c.handedOut as number[]|undefined)?.[index])continue;
+    if(index<plates){
+      const meal=meals[index];
+      items.push({index,kind:"plate",plate:index+1,label:String(meal?.id??c.menuId),...(meal?{meal}:{})});
+    }else{
+      const drinkArt=drinks[index-plates]??drinks[0];
+      items.push({index,kind:"drink",plate:index-plates+1,label:String(c.drinkLabel??drinkArt?.id??c.drinkId),...(drinkArt?{drinkArt}:{})});
+    }
+  }
+  return {taskId,items};
+}
+
+function singleLoad(meal:Load,dirty:number) {
   if(meal.drinkCount){
     // An opening round has one glass per cover. A refill is a single
-    // glass. Centre incomplete rows around the actual mass, up to 16.
-    const count=Math.min(16,meal.drinkCount),cols=Math.ceil(Math.sqrt(count));
-    const r=count>9?28:36;
+    // glass. Centre incomplete rows around the actual mass.
+    const count=meal.drinkCount,cols=Math.ceil(Math.sqrt(count));
+    const r=36;
     const weights=Array<number>(count).fill(1),radii=Array<number>(count).fill(r);
     const parts=weights.map((_,i)=>({kind:"drink" as const,label:meal.drink,plate:i+1}));
     const centroid=weights.reduce((s,_,i)=>s+Math.floor(i/cols),0)/count;
@@ -31,7 +59,7 @@ export function loadTray(meal:Load,dirty:number) {
   const weight=small?2:meal.id==="house"?3:meal.id==="special"?4:5;
   const weights=meal.quantity===2?[weight,Math.max(2,weight-1)]:[weight];
   const radii=weights.map(()=>70);
-  const parts:{kind:"plate"|"drink",label:string,plate:number}[]=weights.map((_,i)=>({kind:"plate",label:meal.name,plate:i+1}));
+  const parts:Part[]=weights.map((_,i)=>({kind:"plate",label:meal.name,plate:i+1}));
   const total=weights.reduce((a,b)=>a+b,0);
   const x=540,y=252;
   // One level example for automated players. Real players may choose
@@ -46,6 +74,35 @@ export function loadTray(meal:Load,dirty:number) {
     sequence.push(encode(x,y+back-116));
   }
   const balance={center:[x,y],radius:176,safe:18,dirty,weights,radii};
+  return {balance,sequence,parts,assist:"Move the weight toward the center."};
+}
+
+export function loadTray(meal:Load,dirty:number,earlier:Part[]=[]){
+  const plates=earlier.filter(p=>p.kind==="plate").length+(meal.drinkCount?0:meal.quantity===2?2:1);
+  const drinks=earlier.filter(p=>p.kind==="drink").length+(meal.drinkCount||Number(!!meal.includeDrink));
+  if(2*plates+drinks>8)throw new ApiError(409,"A large tray holds 8 drinks or 4 plates.");
+  if(!earlier.length)return singleLoad(meal,dirty);
+  if(!plates)return singleLoad({...meal,drinkCount:drinks},dirty);
+
+  // A plate occupies one nest, or two glasses can share it. Keep the
+  // input order (new ticket, then previous tickets) independent of the
+  // geometry so every handoff still points to the right seat.
+  const parts:Part[]=[...singleLoad(meal,dirty).parts,...earlier];
+  const slots=plates+Math.ceil(drinks/2);
+  const centers=slots===4?[[-72,-72],[72,-72],[-72,72],[72,72]]:
+    slots===3?[[0,-84],[-73,42],[73,42]]:drinks===1?[[-42,0],[84,0]]:[[-72,0],[72,0]];
+  let mealIndex=0,glassIndex=0;
+  const sequence=parts.map(p=>{
+    const cup=p.kind==="drink";
+    const index=cup?glassIndex++:mealIndex++;
+    const [x,y]=centers[cup?plates+(index>>1):index]!;
+    const split=cup && (index%2===1 || index+1<drinks)?(index%2===1?1:-1):0;
+    const dx=slots===4?26:slots===3?37:0;
+    const dy=slots===4?-26*Math.sign(x!*y!):slots===3?0:37;
+    return encode(540+x!+split*dx,252+y!+split*dy);
+  });
+  const weights=parts.map(p=>p.kind==="drink"?1:2),radii=parts.map(p=>p.kind==="drink"?36:70);
+  const balance={center:[540,252],radius:176,safe:18,dirty,weights,radii};
   return {balance,sequence,parts,assist:"Move the weight toward the center."};
 }
 

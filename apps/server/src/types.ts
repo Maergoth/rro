@@ -224,6 +224,7 @@ export interface CommandEnvelope {
 export interface Snapshot {
   crewRequest?:import("./crew-requests.js").CrewRequest;
   bar?:ReturnType<typeof import("./bar-service.js").barSnapshot>;
+  softDrinks?:ReturnType<typeof import("./soft-drinks.js").softDrinkOptions>;
   pourMenu?:{id:string,label:string}[];
   visit?:Record<string,unknown>;
   balance?:{covers:number;salesCents:number;costCents:number;loanCents:number;cashCents:number;cashAfterCents:number;prepaidCents:number;recoveryCents:number;serviceCents:number;baseCleaningCents:number;cleaningCents:number;wagesCents:number;npcWagesCents:number};

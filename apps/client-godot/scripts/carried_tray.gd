@@ -24,13 +24,13 @@ func loads(data: Dictionary) -> Dictionary:
 			continue
 		if t.get("activityId")!="server-delivery-seat-match":continue
 		if not ctx.get("drinkCarried") and int(t.get("phaseIndex",0))<1:continue
-		if ctx.get("drinkRun") and ctx.get("drinkOnly") and ctx.get("drinkCarried"):
+		if ctx.get("drinkRun"):
 			if not runs.has(who):runs[who]=[]
 			runs[who].append(t)
 			continue
 		result[who]={"id":t.id,"meal":rows.get(t.id,ctx),"ctx":ctx}
 	for who in runs:
-		var loadout:=_drink_run(runs[who])
+		var loadout:=_tray_run(runs[who])
 		if loadout:result[who]=loadout
 	for p in data.get("presences",[]):
 		if not p.get("traySize"):continue
@@ -45,46 +45,41 @@ func loads(data: Dictionary) -> Dictionary:
 	return result
 
 # A run is one physical tray, even when the server tracks several destinations.
-# Snapshot priority can change on arrival. Keep the glasses in pour order.
-func _drink_run(tickets:Array) -> Dictionary:
+# Keep plate and glass meshes in stable order as ticket priorities change.
+# A compacted tray still needs the original indices for tableside handoffs.
+func _tray_run(tickets:Array) -> Dictionary:
 	tickets.sort_custom(func(a,b):
 		var earlier:int=a.get("createdAt",0)
 		var later:int=b.get("createdAt",0)
 		return earlier<later if earlier!=later else a.id<b.id)
-	var run:String=tickets[0].context.drinkRun
+	var source:Dictionary=tickets[0].context
+	var meals:=[]
 	var drinks:=[]
 	var handed:=[]
 	var positions:=[]
 	var tickets_by_item:=[]
 	var indices:=[]
-	var ids:=[]
-	for ticket in tickets:
-		var ctx:Dictionary=ticket.context
-		if ctx.drinkRun!=run:continue
-		ids.append(ticket.id)
-		var given:Array=ctx.get("handedOut",[])
-		var saved:Array=ctx.get("trayPositions",[])
-		for i in ctx.drinks.size():
-			drinks.append(ctx.drinks[i])
-			handed.append(int(given[i]) if i<given.size() else 0)
-			positions.append(int(saved[i]) if i<saved.size() else 0)
-			tickets_by_item.append(ticket.id)
-			indices.append(i)
-	if not handed.has(0):return {}
-	# A partial handoff can free space for another round. Reuse empty
-	# places before the renderer's 16-glass limit can hide a new drink.
-	if drinks.size()>16:
-		for i in range(handed.size()-1,-1,-1):
-			if handed[i]:
-				handed.remove_at(i)
-				drinks.remove_at(i)
-				positions.remove_at(i)
-				tickets_by_item.remove_at(i)
-				indices.remove_at(i)
-	return {"id":"run/%s/%s"%[run,hash([ids,drinks])],"meal":{},
-		"ctx":{"drinkOnly":true,"drinks":drinks,"handedOut":handed,"trayPositions":positions,
-			"trayCup":tickets[0].context.get("trayCup",28 if drinks.size()>9 else 36),
-			"ticketIds":tickets_by_item,"ticketIndices":indices,"traySize":tickets[0].context.get("traySize","large")}}
+	for kind in ["meals","drinks"]:
+		for ticket in tickets:
+			var ctx:Dictionary=ticket.context
+			if ctx.drinkRun!=source.drinkRun:continue
+			var given:Array=ctx.get("handedOut",[])
+			var saved:Array=ctx.get("trayPositions",[])
+			var offset:int=0 if kind=="meals" else ctx.get("meals",[]).size()
+			var parts:Array=ctx.get(kind,[])
+			for i in parts.size():
+				var index:int=i+offset
+				if index<given.size() and given[index]:continue
+				if kind=="meals":meals.append(parts[i])
+				else:drinks.append(parts[i])
+				handed.append(0)
+				positions.append(int(saved[index]) if index<saved.size() else 0)
+				tickets_by_item.append(ticket.id)
+				indices.append(index)
+	if handed.is_empty():return {}
+	return {"id":"run/%s/%s"%[source.drinkRun,hash([tickets_by_item,indices,meals,drinks])],"meal":{},
+		"ctx":{"drinkOnly":meals.is_empty(),"meals":meals,"drinks":drinks,"handedOut":handed,"trayPositions":positions,
+			"ticketIds":tickets_by_item,"ticketIndices":indices,"traySize":source.get("traySize","large")}}
 
 func stock_load(carry:Dictionary) -> Dictionary:
 	return {"id":"stock/%s/%s/%d"%[carry.kind,carry.item,carry.count],"stock":carry}
@@ -162,10 +157,13 @@ func make_load(parent:Node3D,row:Dictionary,ctx:Dictionary) -> MeshInstance3D:
 	_fill(tray,row,ctx)
 	return tray
 
-# A pair of nesting stacks on a raised stainless rack. Keep the pass, receipts
-# and fountain rail clear below, with space for a loaded tray on the top pair.
+# One raised stainless shelf per station. The nesting trays leave the
+# working counter below clear. Either size can rest on the landing pad.
 func _rack(model:Node3D,fountain:bool) -> Dictionary:
 	var key:="glass-rack" if fountain else "pass-rack"
+	var size:="small" if fountain else "large"
+	var radius:=radius_for(size)
+	var band:="52c9b4" if fountain else "e6a959"
 	if not meshes.has(key):
 		_start()
 		var height:=.592 if fountain else .52
@@ -174,43 +172,39 @@ func _rack(model:Node3D,fountain:bool) -> Dictionary:
 				_part("box",Vector3(side*.45,-height*.5,z),Vector3(.011,height*.5,.011),"68828a")
 				_part("box",Vector3(side*.45,-height+.01,z),Vector3(.021,.011,.022),"283e49")
 			_part("box",Vector3(side*.45,-.057,.151),Vector3(.008,.06,.009),"bdc8c4",Vector3(-.63,0,0))
+			_part("box",Vector3(side*.45,.011,0),Vector3(.008,.012,.235),"c4d4d4")
+			for i in 3:
+				_part("box",Vector3(side*(.312+.029*i),.002,0),Vector3(.006,.002,.163),"5f797e")
 		_part("box",Vector3.DOWN*.013,Vector3(.47,.013,.249),"819899")
 		_part("box",Vector3(0,-.019,.251),Vector3(.469,.02,.005),"183543")
 		_part("box",Vector3(0,-.003,.257),Vector3(.47,.003,.003),"d6e3dc")
-		for i in 2:
-			var x:=-.19 if i==0 else .256
-			var r:=BIG if i==0 else SMALL
-			var tint:="e6a959" if i==0 else "52c9b4"
-			_part("box",Vector3(x,-.035,.257),Vector3(r,.003,.002),tint)
-			_part("disk",Vector3(x,.002,0),Vector3(r,.003,r),"2e434d")
+		_part("box",Vector3(0,-.035,.257),Vector3(.469,.003,.002),band)
+		_part("disk",Vector3(0,.002,0),Vector3(radius,.003,radius),"2e434d")
 		_textured(key,"steel")
 	var rack:=MeshInstance3D.new()
 	model.add_child(rack)
 	rack.mesh=meshes[key]
 	rack.name="TrayShelf"
 	rack.position=Vector3(0,1.61,-.221) if fountain else Vector3(0,1.22,0)
-	var bounds:={}
-	for size in ["large","small"]:
-		var radius:=radius_for(size)
-		var x:=-.19 if size=="large" else .256
-		var nest:=MultiMeshInstance3D.new()
-		var batch:=MultiMesh.new()
-		batch.transform_format=MultiMesh.TRANSFORM_3D
-		batch.mesh=_platter(size)
-		batch.instance_count=3
-		for i in batch.instance_count:
-			batch.set_instance_transform(i,Transform3D(Basis.IDENTITY,Vector3(x,.023+.027*i,0)))
-		nest.multimesh=batch
-		rack.add_child(nest)
-		bounds[size]=AABB(Vector3(x-radius,-.041,-radius),Vector3(radius*2.,.14,radius*2.))
-		var tag:=Label3D.new()
-		tag.text="LARGE    /    16" if size=="large" else "SMALL    /    4"
-		tag.pixel_size=.0007
-		tag.font_size=32
-		tag.outline_size=0
-		tag.position=Vector3(x,-.019,.259)
-		rack.add_child(tag)
-	return {"node":rack,"bounds":bounds,"key":0}
+	var nest:=MultiMeshInstance3D.new()
+	var batch:=MultiMesh.new()
+	batch.transform_format=MultiMesh.TRANSFORM_3D
+	batch.mesh=_platter(size)
+	batch.instance_count=3
+	for i in batch.instance_count:
+		batch.set_instance_transform(i,Transform3D(Basis.IDENTITY,Vector3(0,.023+.027*i,0)))
+	nest.multimesh=batch
+	rack.add_child(nest)
+	var tag:=Label3D.new()
+	tag.text="SMALL    4 DRINKS  /  2 PLATES" if fountain else "LARGE    8 DRINKS  /  4 PLATES"
+	tag.pixel_size=.0007
+	tag.font_size=32
+	tag.outline_size=0
+	tag.position=Vector3(0,-.019,.259)
+	rack.add_child(tag)
+	# Include the label as a pick target even on the smaller fountain stack.
+	var bounds:=AABB(Vector3(-radius,-.041,-radius),Vector3(radius*2.,.14,radius+.26))
+	return {"node":rack,"bounds":bounds,"stock":size,"key":0}
 
 func sync_stacks(view,data:Dictionary,trays:Dictionary) -> void:
 	var parked:={}
@@ -231,12 +225,12 @@ func sync_stacks(view,data:Dictionary,trays:Dictionary) -> void:
 		stack.key=key
 		if is_instance_valid(stack.get("loaded")):stack.loaded.free()
 		stack.owner=on_shelf.get("person","")
-		stack.size=""
+		stack.size=stack.stock
 		if on_shelf:
 			var held:Dictionary=on_shelf.load
 			stack.loaded=make_load(stack.node,held.meal,held.ctx)
 			stack.size=held.ctx.traySize
-			stack.loaded.position=Vector3(-.19 if stack.size=="large" else .256,.106,0)
+			stack.loaded.position=Vector3.UP*.106
 	for id in stacks.keys():
 		if active.has(id):continue
 		if is_instance_valid(stacks[id].node):stacks[id].node.queue_free()
@@ -249,16 +243,13 @@ func hit(id:String,lens:Camera3D) -> Dictionary:
 	var inverse:Transform3D=rack.node.global_transform.affine_inverse()
 	var ray:=inverse*lens.global_position
 	var dir:Vector3=inverse.basis*(-lens.global_basis.z)
-	var best:={}
-	for size in rack.bounds:
-		var bound:AABB=rack.bounds[size]
-		if size==rack.size:bound.size.y+=.17
-		var point=bound.intersects_ray(ray,dir)
-		if point==null:continue
-		var distance:=ray.distance_to(point)
-		if distance<best.get("distance",4.5):
-			best={"distance":distance,"size":size,"owner":rack.owner if size==rack.size else ""}
-	return best
+	var bound:AABB=rack.bounds
+	if rack.owner:
+		var radius:=radius_for(rack.size)
+		bound=bound.merge(AABB(Vector3(-radius,.086,-radius),Vector3(radius*2.,.235,radius*2.)))
+	var point=bound.intersects_ray(ray,dir)
+	if point==null or ray.distance_to(point)>4.5:return {}
+	return {"distance":ray.distance_to(point),"size":rack.size,"owner":rack.owner}
 
 func clear(worker: Dictionary) -> void:
 	if worker.has("serving"):
@@ -321,7 +312,20 @@ func _fill(tray:MeshInstance3D,row:Dictionary,ctx:Dictionary) -> void:
 	var handed:Array=ctx.get("handedOut",[])
 	var meals:Array=ctx.get("meals",row.get("meals",[]))
 	var beverages:Array=ctx.get("drinks",[])
-	var plates:=0 if ctx.get("drinkOnly") else clampi(meals.size() if meals else int(row.get("quantity",1)),1,2)
+	# The balance step uses command order, which can interleave plates
+	# and drinks from separate tickets. Keep their input indices intact.
+	if ctx.has("balanceItems"):
+		var glass_index:=0
+		for i in ctx.balanceItems.size():
+			var part:Dictionary=ctx.balanceItems[i]
+			if part.kind=="plate":
+				var source:Dictionary=part.get("meal",meals[i] if i<meals.size() else row)
+				_item(tray,serving(source),Vector3.ZERO,1.,i,ctx,70.)
+			else:
+				_item(tray,_cup(beverages[glass_index]),Vector3.ZERO,1.,i,ctx,36.)
+				glass_index+=1
+		return
+	var plates:=0 if ctx.get("drinkOnly") else clampi(meals.size() if meals else int(row.get("quantity",1)),1,4)
 	var glass:bool=not beverages.is_empty() or plates==0 or bool(ctx.get("includeDrink",false))
 	var details: Dictionary=ctx.get("servingDetails",{})
 	for i in plates:
@@ -335,20 +339,24 @@ func _fill(tray:MeshInstance3D,row:Dictionary,ctx:Dictionary) -> void:
 		var x:float=(i-.5)*.218 if plates>1 else 0.
 		_item(tray,serving(part,i),Vector3(x,.014,.025 if glass else 0.),.68 if plates>1 else .88,i,ctx,70.)
 	if glass:
-		var count:=clampi(beverages.size() if beverages else int(ctx.get("npcGlasses",1)),1,16)
+		var count:=clampi(beverages.size() if beverages else int(ctx.get("npcGlasses",1)),1,8)
 		for i in count:
 			if plates+i<handed.size() and handed[plates+i]:continue
 			var info:Dictionary=beverages[i] if beverages else details if details.get("course")=="drink" else {"id":ctx.get("drinkId","water")}
-			var cup:=preload("res://scripts/bar_glass.gd").make(self,info,6) if info.get("glass") and info.get("color") else _glass(info.id,info.get("modifiers",[]),info.get("temperature",""))
+			var cup:=_cup(info)
 			var at:=Vector3(0,.014,-.165 if plates else 0.)
 			if count>1:
 				var columns:=ceili(sqrt(count))
-				var spacing:=.128 if count<=4 else .105 if count<=9 else .082
+				var spacing:=.128 if count<=4 else .105
 				var n:=floori(float(i)/columns)
 				var x:=i%columns-(mini(columns,count-n*columns)-1)*.5
 				var z:=n-(ceili(float(count)/columns)-1)*.5
 				at+=Vector3(x,0,z)*spacing
-			_item(tray,cup,at,.91 if count<=4 else .76 if count<=9 else .59,plates+i,ctx,float(ctx.get("trayCup",28 if count>9 else 36)))
+			_item(tray,cup,at,.91 if count<=4 else .76,plates+i,ctx,36.)
+
+func _cup(info:Dictionary) -> ArrayMesh:
+	if info.get("glass") and info.get("color"):return preload("res://scripts/bar_glass.gd").make(self,info,6)
+	return _glass(info.id,info.get("modifiers",[]),info.get("temperature",""))
 
 func pose(view,worker: Dictionary) -> void:
 	var tray:Node3D=worker.serving

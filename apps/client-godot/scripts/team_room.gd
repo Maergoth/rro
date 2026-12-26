@@ -132,7 +132,7 @@ func staffing(parent,area: Rect2,house: String) -> void:
 func close() -> void:
 	if at_door:
 		if pending or saving_staff():return
-		if plain_house:ui.game.step_outside(arrived,duty_region())
+		if plain_house and not is_instance_valid(ui.game.get("restaurant_block")):ui.game.step_outside(arrived,duty_region())
 		else:
 			# Ready may have changed employment. Keep the current address
 			# while updating the career instead of returning to the dashboard.

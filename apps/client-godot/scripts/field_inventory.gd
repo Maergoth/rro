@@ -160,7 +160,7 @@ func list_items(panel:Control) -> void:
 	if tab=="Items" and not stack.get_child_count():
 		row(stack,"Your bag is empty","Personal items and work gear will appear here.","",Callable(),SKY)
 	elif not stack.get_child_count():
-		var hint:="Stand at the railing and choose Cast line under Fishing." if data.equipped.has("rod") else "Visit Tide & Timber for a rod. Bait and line upgrades are optional."
+		var hint:="Stand by a pier rail or riverbank and choose Cast line under Fishing." if data.equipped.has("rod") else "Visit Tide & Timber for a rod. Bait and line upgrades are optional."
 		row(stack,"No fish yet" if tab=="Catch" else "Your first cast",hint,"",Callable(),SKY)
 	area.scroll_vertical=scroll
 	area.set_deferred("scroll_vertical",scroll)

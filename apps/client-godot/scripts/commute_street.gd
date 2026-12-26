@@ -124,6 +124,7 @@ var paint:=ShaderMaterial.new()
 var asphalt:ShaderMaterial
 var hud:=HUD.new()
 var nearby:Dictionary={}
+var dining
 var fuel_station:Dictionary={}
 var clinic_reception:Dictionary={}
 var occupied_pumps:Array[Vector2]=[]
@@ -161,7 +162,7 @@ static func garage_slot(place:Dictionary,saved:=false) -> Dictionary:
 	var x:float=float(place.x)+(5. if fposmod(place.x,BLOCK)<20. else -5.)
 	var z:=float(place.z)
 	if place.has("residential") and not saved:
-		x=place.x+Block.door_offset(place)+Block.Facade.frontage_direction(place)*Block.Facade.DRIVE
+		x=place.x+Block.door_offset(place)-Block.Facade.ENTRY_SHIFT*place.facing+Block.Facade.frontage_direction(place)*(Block.Facade.DRIVE+Block.Facade.expansion(place).x)
 		z+=(Block.Facade.FRONT-Block.Facade.BAY_DEPTH)*float(place.facing)
 	return {"x":x,"z":z,"yaw":PI if place.facing>0 else 0.,"kind":"garage","placeId":place.id}
 
@@ -216,6 +217,14 @@ func update_places(list:Array) -> void:
 		var key:=Preparation.cell(place)
 		if destination.get("id")==place.id and (place.get("takenBays",0)!=destination.get("takenBays",0) or place.get("shopShape")!=destination.get("shopShape")):
 			set_destination(place)
+		if place.has("parkingLot"):
+			var other:=Preparation.cell(place.parkingLot)
+			for entry in map_blocks.get(other,[]):
+				if entry.kind!="parking" or entry.id!=place.id:continue
+				var mask:=int(place.get("takenBays",0))>>int(entry.firstBay)
+				if mask!=entry.takenBays:
+					entry.takenBays=mask
+					changed[other]=true
 		for shown in map_blocks.get(key,[]):
 			if shown.id!=place.id:continue
 			var expanded:bool=shown.get("shopShape")!=place.get("shopShape")
@@ -226,7 +235,8 @@ func update_places(list:Array) -> void:
 			if expanded:
 				var cells:=Parking.lots(place)
 				map_blocks[key]=map_blocks[key].filter(func(item):return item.id==place.id or not cells.has(point(item)))
-			if not expanded and shown.get("takenBays",0)==place.get("takenBays",0) and shown.get("buildWidth")==place.get("buildWidth") and shown.get("buildHeight")==place.get("buildHeight"):continue
+			var difference:=int(shown.get("takenBays",0))^int(place.get("takenBays",0))
+			if not expanded and not (difference&((1<<Parking.on_site(place))-1)) and shown.get("buildWidth")==place.get("buildWidth") and shown.get("buildHeight")==place.get("buildHeight"):continue
 			for field in ["shopShape","buildWidth","buildHeight"]:
 				if place.has(field):shown[field]=place[field]
 			shown.takenBays=place.get("takenBays",0)
@@ -404,6 +414,8 @@ func setup_site(data:Dictionary,indoors:bool) -> void:
 func setup_vehicle(data:Dictionary,indoors:bool) -> void:
 	if preparation and preparation.normals.has(Preparation.Normals.TRIM):
 		vehicle_renderer.trim_pages=preparation.take_normals(Preparation.Normals.TRIM)
+	if preparation:
+		activity.actor_pages=preparation.take_normals(Preparation.Normals.ACTOR)
 	var origin:Dictionary=data.origin
 	if data.get("vehicle",""):
 		var saved:=not parking.is_empty()
@@ -450,7 +462,7 @@ func activate(data:Dictionary) -> void:
 	if saved_pose:
 		if car and saved_pose.get("vehicle")==vehicle_id and legal_pose(position_2d,yaw):
 			board(true)
-			in_garage=parking.get("kind")=="lot" and point(parking).distance_squared_to(point(saved_pose))<1.
+			in_garage=parking.get("kind") in ["lot","garage"] and point(parking).distance_squared_to(point(saved_pose))<1.
 			position_2d=point(saved_pose)
 			yaw=float(saved_pose.yaw)
 			park_model(saved_pose)
@@ -633,6 +645,7 @@ func prepare_driver(immediate:=false) -> void:
 	else:
 		driver=null
 		cockpit.setup(vehicle_renderer,bicycle,car_width,float(paint.get_shader_parameter("day")),self)
+		if immediate:activity.actor_pages=null
 		if not bicycle:
 			building_cabin=true
 			lamps=preload("res://scripts/car_headlights.gd").new()
@@ -683,9 +696,8 @@ func tow_message(slot:Dictionary) -> void:
 func align_district(offset:Transform3D) -> void:
 	district.transform=offset
 	for surface in [paint,asphalt,horizon.material]:surface.set_shader_parameter("to_street",offset.affine_inverse())
-	for shop:Dictionary in dealerships:
-		var key:=Preparation.cell(shop)
-		if batches.has(key):batches[key]._paint.set_shader_parameter("to_street",offset.affine_inverse())
+	for batch:Block in batches.values():
+		if batch._paint and batch._paint!=paint:batch._paint.set_shader_parameter("to_street",offset.affine_inverse())
 
 static func apply_front_snapshot(lots:Array,lot:Dictionary,snapshot:Dictionary) -> void:
 	if snapshot:
@@ -704,6 +716,7 @@ func bind_world(view) -> void:
 	var previous:World3D=view.viewport_3d.world_3d
 	# Keep the previous scenario referenced until the viewport has detached.
 	if previous!=stage.world_3d:view.viewport_3d.world_3d=stage.world_3d
+	preload("res://scripts/fixture_shadow_maps.gd").configure(stage,view.viewport_3d.positional_shadow_atlas_size)
 
 func show_room(lot:Dictionary,view) -> void:
 	if view:
@@ -827,7 +840,9 @@ func walkable(p:Vector2) -> bool:
 	if not block:return false
 	if block.dealer_lot and block.dealer_lot.blocked(p,WALK_RADIUS):return false
 	for rect in block.solids:
-		if rect.grow(WALK_RADIUS).has_point(p):return false
+		if not rect.grow(WALK_RADIUS).has_point(p):continue
+		if not driving and is_instance_valid(dining) and dining.allows(rect,p):continue
+		return false
 	if car:
 		var local:Vector2=(p-point(parking)).rotated(float(parking.yaw)).abs()
 		if local.x<car_width*.5+WALK_RADIUS and local.y<car_length*.5+WALK_RADIUS:return false
@@ -867,7 +882,8 @@ func legal_pose(p:Vector2,angle:float) -> bool:
 	# even when their last legal parking space was on a different block.
 	if dealer and dealer.lot() and dealer.lot().in_bay(p,angle):
 		return contacts.contact(self,p,angle,true).is_empty()
-	if parking.get("kind")=="lot" and p.distance_squared_to(point(parking))<1.:
+	var space:=parking_space(p)
+	if space and not space.get("taken") and Parking.aligned(space,p,angle):
 		return contacts.contact(self,p,angle,true).is_empty()
 	for place in map_blocks.get(Vector2i((p/BLOCK).floor()),[]):
 		if place.kind=="fuel" and p.distance_squared_to(point(place))<=49.:
@@ -1023,21 +1039,35 @@ func update_camera(dt:=0.) -> void:
 	if lamps:lamps.update(self,driving and cockpit.cabin_view.lights,driving and cockpit.cabin_view.high_beams)
 
 func step_out() -> void:
-	if arrival or not driving:return
+	if arrival or not driving or automatic:return
 	if dealer and dealer.seated:
 		dealer.finish()
+		return
+	if absf(speed)>.05:
+		hud.tell("Stop before getting out")
 		return
 	if in_garage:
 		disembark()
 		return
-	if garage.get("kind")=="lot" and position_2d.distance_to(point(garage))<2.:
+	# A door click and the last steering step can arrive in the same frame.
+	# Save only on exit, and keep the car exactly as the driver left it.
+	garage=parking_space(position_2d)
+	var curb:=(position_2d-(position_2d/BLOCK).round()*BLOCK).abs()
+	if garage and minf(curb.x,curb.y)>ROAD_HALF:
 		if garage.get("taken"):
 			hud.tell("Space taken   ·   Try another bay")
-		else:
-			cockpit.cabin_view.latch()
-			park(garage)
+			return
+		if not Parking.aligned(garage,position_2d,yaw):
+			hud.tell("Line up inside the "+("garage" if garage.kind=="garage" else "marked bay"))
+			return
+		parking_before=parking
+		parking=garage
+		if garage.kind=="lot":
+			parking=garage.merged({"x":position_2d.x,"z":position_2d.y,"yaw":yaw,"stopped":true},true)
+		disembark()
+		park_model(parking)
+		parked.emit(garage_position(parking,true))
 		return
-	var curb:=(position_2d-(position_2d/BLOCK).round()*BLOCK).abs()
 	if minf(curb.x,curb.y)>ROAD_HALF or maxf(curb.x,curb.y)<6. or not Rect2(Vector2.ZERO,extent).has_point(position_2d):
 		hud.tell("Stop on the street, clear of the crossing")
 		return
@@ -1125,6 +1155,9 @@ func interact() -> void:
 		directory_requested.emit("paper")
 		return
 	if driving:
+		if in_garage or parking_space(position_2d) and not roads.contains(position_2d,ROAD_HALF):
+			step_out()
+			return
 		var slot:=street_slot(position_2d,yaw)
 		if point(slot).distance_to(position_2d)>5.5:
 			hud.tell("Pull past the crossing to park")
@@ -1134,6 +1167,9 @@ func interact() -> void:
 			return
 		park(slot)
 	elif nearby:
+		if nearby.kind=="restaurant" and is_instance_valid(dining) and not dining.can_interact(nearby):
+			hud.tell(dining.prompt(nearby))
+			return
 		send_enter(nearby,nearby_door)
 	elif can_board():
 		if driver or building_cabin:
@@ -1144,8 +1180,12 @@ func interact() -> void:
 func take_seat() -> void:
 	boarding_deadline=0
 	board(true)
-	boarded.emit()
-	if choosing and not bicycle:cockpit.cabin_view.move_door(0,.98)
+	# Motor Row onboarding still needs an address before the first drive.
+	if dealer and dealer.first_visit:
+		boarded.emit()
+		return
+	if not destination:free_roam=true
+	if not in_garage and has_navigation():hud.tell(Bindings.hint("M   Maps"))
 
 func cancel_boarding() -> void:
 	if not boarding_deadline:return
@@ -1196,7 +1236,7 @@ func board(_at_rest:=false) -> void:
 	position_2d=point(parking)
 	yaw=parking.yaw
 	orbit=0.
-	pitch=-.36 if bicycle else -.14
+	pitch=-.36 if bicycle else cockpit.ROAD_PITCH
 	cockpit.previous_yaw=yaw
 	speed=0.
 	steering=0.
@@ -1211,10 +1251,13 @@ func board(_at_rest:=false) -> void:
 func leave_garage() -> void:
 	if in_garage:
 		in_garage=false
-		# Leave the drive nose-first before giving steering control back.
+		# Clear the bay before turning, including when backing out.
 		if parking.kind=="lot":
-			var mouth:=Parking.entrance(parking)-forward(yaw)*2.35
+			var road:=Parking.entrance(parking)
+			var outward:=(road-point(parking)).normalized()
+			var mouth:=road-outward*2.35
 			var angle:=0. if destination.is_empty() or destination.z<position_2d.y else PI
+			if outward.y:angle=-PI*.5 if destination.is_empty() or destination.x>=position_2d.x else PI*.5
 			animate_slot({"kind":"street","x":mouth.x,"z":mouth.y,"yaw":angle},false)
 			return
 		var street:=position_2d+forward(yaw)*(garage_to_road(position_2d,yaw)-2.35)
@@ -1310,6 +1353,17 @@ func arrive() -> void:
 		return
 	if destination.get("kind")=="home":
 		arrive_outside(destination)
+		return
+	if destination.get("kind")=="restaurant" and is_instance_valid(dining):
+		var entrance:=door(destination)-Vector2(0.,destination.facing*1.49)
+		set_destination({})
+		free_roam=true
+		if not driving:
+			yaw=-Vector2.UP.angle_to(entrance-position_2d)
+			pitch=-.1
+		nearest()
+		update_camera()
+		hud.tell("Arrived   ·   Walk through the front door")
 		return
 	send_enter(destination)
 
@@ -1477,15 +1531,15 @@ func disembark(complete:=false) -> void:
 		camera_cut()
 		update_camera()
 
-func house_entrances(place:Dictionary) -> Dictionary:
-	if inside_id and inside_id==place.id:return {}
+func house_entrances(place:Dictionary,departing:=false) -> Dictionary:
+	if not departing and inside_id and inside_id==place.id:return {}
 	var block:=batches.get(Preparation.cell(place)) as Block
 	return block.house_doors.get(place.id,{}) if block else {}
 
 func leave_house(place:Dictionary,key:Vector2i,heading:float,tilt:float) -> void:
 	yaw=wrapf(heading+(PI if place.facing<0 else 0.),-PI,PI)
 	pitch=tilt
-	var entrances:=house_entrances(place)
+	var entrances:=house_entrances(place,true)
 	if not entrances.has(key):return
 	var frame:Transform2D=entrances[key]
 	# Stay on the selected side even when a car or garden piece is close.
@@ -1512,6 +1566,25 @@ func door_reach(frame:Transform2D) -> float:
 		if not walkable(position_2d.lerp(landing,float(i)/samples)):return INF
 	return miss+depth*.1
 
+# Only the current streamed block can contain the stopped car. A venue's
+# second lot may be across a chunk boundary from its entrance.
+func parking_space(p:Vector2) -> Dictionary:
+	var result:={}
+	var best:=INF
+	for place in map_blocks.get(Vector2i((p/BLOCK).floor()),[]):
+		if place.kind=="home" and place.mine and place.get("hasGarage",true):
+			var home_bay:=garage_slot(place)
+			var offset:=p-point(home_bay)
+			if absf(offset.x)<1.85 and offset.y*place.facing>=-1.75:return home_bay
+		if place.kind not in ["restaurant","fishing","fuel","clinic","parking"]:continue
+		var bay:=Parking.nearby(place,p)
+		if bay:
+			var distance:=p.distance_squared_to(point(bay))
+			if distance<best:
+				best=distance
+				result=bay
+	return result
+
 func nearest() -> void:
 	nearby={}
 	fuel_station={}
@@ -1520,6 +1593,10 @@ func nearest() -> void:
 	bench_target=Vector3.ZERO if driving or seated or pitch>.35 else bench_at(position_2d,true)
 	garage={}
 	reading_distance=false
+	if not driving and is_instance_valid(dining) and dining.inside():
+		nearby=dining.current_place()
+		bench_target=Vector3.ZERO
+		return
 	if doorstep and not driving:
 		var offset:=Vector2(doorstep.position.x,doorstep.position.z)-position_2d
 		doorstep.visible=offset.length_squared()<900.
@@ -1532,16 +1609,9 @@ func nearest() -> void:
 	if shopping_homes:realty.aim(self)
 	if dealer and dealer.seated:return
 	var best:=2.05
-	var best_bay:=INF
+	if driving and not in_garage and not automatic:garage=parking_space(position_2d)
 	for place in places:
 		if dealer and dealer.first_visit and (place.id!=dealer.shop.id or not dealer.offers):continue
-		if driving and not in_garage and place.kind in ["restaurant","fishing","fuel","clinic"] and position_2d.distance_squared_to(point(place))<44.*44.:
-			var bay:=Parking.nearby(place,position_2d)
-			if bay:
-				var distance:=position_2d.distance_squared_to(point(bay))
-				if distance<best_bay:
-					best_bay=distance
-					garage=bay
 		if place.kind=="clinic":
 			if not driving and not automatic and not seated and not (ride and ride.rider) and Block.Clinic.at_reception(position_2d-point(place)) and walkable(position_2d):
 				clinic_reception=place
@@ -1554,11 +1624,8 @@ func nearest() -> void:
 				fuel_station=place
 			continue
 		if place.kind=="fishing":continue
-		if place.kind=="home" and place.get("mine",false) and place.get("hasGarage",true) and driving:
-			var bay:=garage_slot(place)
-			if (point(bay)+forward(bay.yaw)*(garage_to_road(point(bay),bay.yaw)-1.55)).distance_to(position_2d)<4.36:garage=bay
 		var ask:bool=job_search and place.kind=="restaurant" and not place.mine and not place.roleId
-		if driving or not (ask or place.get("accessible",false)):continue
+		if driving or not (ask or place.get("accessible",false) or (place.kind=="restaurant" and is_instance_valid(dining))):continue
 		if place.kind=="home" and place.has("residential"):
 			if position_2d.distance_squared_to(point(place))>16.*16.:continue
 			var entrances:=house_entrances(place)
@@ -1587,15 +1654,10 @@ func walk_through_door(input:Vector2) -> bool:
 		door_blocked=false
 		return false
 	if driving or frozen or door_blocked or reading_distance or not nearby.get("accessible",false):return false
-	var frame:Transform2D
-	if nearby.get("kind")=="restaurant" and nearby.get("buildWidth") and not nearby.get("seeking"):
-		var facing:=Vector2(0.,nearby.facing)
-		frame=Transform2D(Vector2.RIGHT,facing,door(nearby)-facing*1.49)
-	elif nearby_door.x>=0:
-		var doors:=house_entrances(nearby)
-		if not doors.has(nearby_door):return false
-		frame=doors[nearby_door]
-	else:return false
+	if nearby_door.x<0:return false
+	var doors:=house_entrances(nearby)
+	if not doors.has(nearby_door):return false
+	var frame:Transform2D=doors[nearby_door]
 	var offset:=position_2d-frame.origin
 	# Reach for the handle on the last step, while there is still room to
 	# walk up to a closed door. Require movement aimed through the opening.
@@ -1726,7 +1788,9 @@ func _process(delta:float) -> void:
 		arrive()
 	if driving:
 		orbit_delay-=delta
-		if orbit_delay<0. and absf(speed)>.5:orbit=lerp_angle(orbit,0.,1.-exp(-delta*5.))
+		if orbit_delay<0. and absf(speed)>.5:
+			orbit=lerp_angle(orbit,0.,1.-exp(-delta*5.))
+			if not bicycle and absf(speed)>2.5:pitch=lerpf(pitch,cockpit.ROAD_PITCH,1.-exp(-delta*4.))
 	nearest()
 	if not driving and walk_through_door(input):return
 	update_camera(delta)
@@ -1858,10 +1922,6 @@ func _input(event:InputEvent) -> void:
 					if ride and ride.peer and not arrival and not automatic and absf(speed)<=.05:ride.stop("Ride ended")
 				KEY_E:
 					if not arrival:interact()
-				KEY_G:
-					if driving and not automatic and not arrival and garage:
-						if absf(speed)>5.:hud.tell("Slow down to park")
-						else:park(garage)
 				_:return
 	else:return
 	if is_inside_tree():get_viewport().set_input_as_handled()

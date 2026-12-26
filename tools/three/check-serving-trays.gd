@@ -44,11 +44,12 @@ func _check_stacks() -> bool:
 		var point:=base.position+Vector3.UP*.91
 		hud.events=[{"key":"pass" if id=="pass" else "service-station","objectId":id,"point":point,"jobs":[],"reach":3.35,
 			"bounds":base.transform*AABB(Vector3(-.5,0,-.25),Vector3(1,1,.5))}]
-		for tray_size in ["large","small"]:
+		for tray_size in ["large" if id=="pass" else "small"]:
+			if stack.stock!=tray_size or stack.node.get_child_count()!=2:ok=false;break
 			lens.global_position=base.to_global(Vector3(0,0,.97))
 			lens.position.y=preload("res://scripts/local_walk.gd").EYE
 			current_floor.motion.position=Vector2(lens.position.x,lens.position.z)*2.
-			lens.look_at(stack.node.to_global(stack.bounds[tray_size].get_center()))
+			lens.look_at(stack.node.to_global(stack.bounds.get_center()))
 			var event:=hud._hover()
 			if event.get("key")!="tray-stack" or event.size!=tray_size:ok=false;break
 			hud._select(event)
@@ -56,8 +57,8 @@ func _check_stacks() -> bool:
 			worker.traySize=tray_size
 			_refresh()
 			if not view.actors.worker.has("serving") or view.actors.worker.serving.get_child_count()!=0:ok=false;break
-			if hud._tray_capacity()!=(16 if tray_size=="large" else 4):ok=false;break
-			if tray_size=="small" and (hud._require_tray(5) or hud._require_tray(2,true,2) or not hud._require_tray(2,true)):ok=false;break
+			if hud._tray_capacity()!=(8 if tray_size=="large" else 4):ok=false;break
+			if tray_size=="small" and (hud._require_tray(5) or not hud._require_tray(4) or not hud._require_tray(2,true)):ok=false;break
 			event=hud._hover()
 			if event.get("operation")!="return":ok=false;break
 			hud._select(event)
@@ -83,7 +84,7 @@ func _task(count:int,plates:=0) -> Dictionary:
 			var art:={"id":"orange" if i%2==0 else "lime"}
 			drinks.append(art)
 			parts.append({"kind":"drink","plate":i+1,"drinkArt":art,"label":"Glass"})
-			radii.append(28 if count>9 else 36)
+			radii.append(36)
 			weights.append(1)
 	var challenge:={"kind":"tray","parts":parts,"recipe":{"drink":"Orange"},"assist":"Balance the tray",
 		"balance":{"radii":radii,"weights":weights,"radius":176,"center":[540,252],"safe":18,"dirty":0}}
@@ -147,7 +148,7 @@ func run() -> void:
 	lens.rotation=Vector3(-.28,.12,0.)
 	_refresh()
 	var home:=lens.global_transform
-	for n in range(1,17):
+	for n in range(1,9):
 		_open(_task(n))
 		var board:Balance=activity_window.workspace
 		if not is_instance_valid(board) or board.bare or board.pieces.size()!=n:return fail("Wrong load %d"%n)
@@ -167,6 +168,40 @@ func run() -> void:
 			if not board._valid(i):return fail("Plate and drink placement")
 		activity_window.return_ticket()
 		if commands.back().action!="task.release":return fail("Cancel didn't release the order")
+	# Load two drinks after a double. The command order is drinks first.
+	var mixed:=_task(2)
+	mixed.challenge.parts.append_array([{"kind":"plate","index":0,"meal":{"id":"house"},"label":"Lunch"},
+		{"kind":"plate","index":1,"meal":{"id":"special"},"label":"Special"}])
+	mixed.challenge.balance.weights=[1,1,2,2]
+	mixed.challenge.balance.radii=[36,36,70,70]
+	mixed.challenge.sequence=[294*1024+576,294*1024+650,168*1024+540,294*1024+467]
+	_open(mixed)
+	var work:Balance=activity_window.workspace
+	work._process(.5)
+	if work.pieces.size()!=4 or work.pieces[3].mesh!=view.serving_trays.serving({"id":"special"}):return fail("Mixed tray order")
+	for i in 4:
+		if not work._valid(i):return fail("Mixed tray overlaps")
+	activity_window.close()
+	var meal:=_task(2,2)
+	meal.context.meals=[{"id":"house"},{"id":"special"}]
+	meal.id="meals"
+	mixed.id="beverages"
+	mixed.context.drinkCarried=true
+	for ticket in [meal,mixed]:
+		ticket.phaseIndex=1
+		ticket.context.drinkRun="meal-run"
+		ticket.context.traySize="large"
+	meal.context.trayPositions=mixed.challenge.sequence.slice(2)
+	mixed.context.trayPositions=mixed.challenge.sequence.slice(0,2)
+	latest_snapshot.tasks=[meal,mixed]
+	_refresh()
+	var loadout:MeshInstance3D=view.actors.worker.serving
+	if loadout.get_child_count()!=4 or loadout.get_child(1).get_meta("task_id")!="meals":return fail("Lost mixed meal")
+	if loadout.get_child(3).get_meta("task_id")!="beverages" or loadout.get_child(3).get_meta("ticket_index")!=1:return fail("Wrong drink ticket")
+	meal.context.handedOut=[1,0]
+	_refresh()
+	loadout=view.actors.worker.serving
+	if loadout.get_child_count()!=3 or loadout.get_child(0).get_meta("ticket_index")!=1:return fail("Wrong plate after handoff")
 	commands.clear()
 	worker.traySize="small"
 	latest_snapshot.tasks=[]
@@ -219,5 +254,5 @@ func run() -> void:
 	await process_frame
 	if commands.size()!=1 or commands[0].body.inputs!=[252*1024+540]:return fail("Hand carry didn't load the single glass")
 	activity_window.close()
-	print("PASS Physical tray stacks, pickup, putdown, capacity, meals, 1–16 glasses, gravity, drag, interruptions, carry and hand pickup")
+	print("PASS Physical tray stacks, pickup, putdown, capacity, meals, 1–8 glasses, gravity, drag, interruptions, carry and hand pickup")
 	quit()

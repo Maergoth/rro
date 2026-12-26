@@ -59,8 +59,11 @@ func water() -> bool:
 	if not piers.has(block):
 		if street.roads.banks:return street.roads.shore(at)
 		if street.roads.at(block)!="W":return false
-	var d:=(at-Vector2(block)*40.-Vector2(20,20)).abs()-Vector2(7.17,13.29)
-	return maxf(d.x,d.y)>=0. and d.max(Vector2.ZERO).length()<=1.95
+	# Match commute_block.quays() and the server. Measure from the rail
+	# itself, including the corner, not the outer face of the stone curb.
+	var offset:=(at-Vector2(block)*40.-Vector2(20,20)).abs()
+	if offset.x<7.17 and offset.y<13.29:return false
+	return (offset-Vector2(7.03,13.12)).max(Vector2.ZERO).length_squared()<=1.
 
 func sync_chests(rows:Array) -> void:
 	var keep:={}
@@ -89,7 +92,7 @@ func chest_at() -> String:
 func prompt() -> String:
 	if chest_at():return "Dig up the buried chest"
 	if shop():return "Tide & Timber   ·   Buy tackle or sell fish"
-	if water():return "Fish at the railing"
+	if water():return "Fish at the railing" if at_pier() or not street.roads.banks else "Fish from the bank"
 	return ""
 
 func mark_map(canvas:Control,base:Vector2,scale_px:float) -> void:
@@ -182,9 +185,10 @@ func received(ok:bool,state:Dictionary,_code:int,action:String,stamp:int) -> voi
 	if result.get("escaped"):
 		message={"miss":"The fish slipped away. Strike when the bobber plunges.",
 			"early":"Too early! Wait for the bobber to plunge.",
-			"line":"The line snapped. Release sooner when the fish runs.",
-			"rod":"The rod buckled. Ease off before it bends too far.",
-			"slack":"The hook slipped loose. Reel before the line goes slack."}.get(result.get("reason",""),"The fish slipped away.")
+			"line":"The line snapped. Release when the fish runs.",
+			"rod":"The rod buckled. Release when the line gets tight.",
+			"slack":"The hook slipped loose. Hold to reel when the line goes slack.",
+			"escape":"The fish got away. Reel between runs to bring it closer."}.get(result.get("reason",""),"The fish slipped away.")
 	if result.has("grams"):
 		message="%s   ·   %.2f kg   ·   %s"%[result.name,result.grams*.001,UI.money(result.value)]
 		if result.get("record"):message+="   ·   Personal best"
@@ -212,6 +216,9 @@ func received(ok:bool,state:Dictionary,_code:int,action:String,stamp:int) -> voi
 func play_cast() -> void:
 	clear()
 	var middle:=Vector2(block_at(street.position_2d))*40.+Vector2(20,20)
+	if not at_pier() and street.roads.banks:
+		var water_point:Vector2=street.roads.shore_point(street.position_2d)
+		if water_point.is_finite():middle=water_point
 	street.yaw=-Vector2.UP.angle_to(middle-street.position_2d)
 	street.pitch=-.31
 	street.update_camera()
@@ -226,6 +233,12 @@ func finish_cast(inputs:Dictionary) -> void:
 func cancel_cast() -> void:
 	if round_view:round_view.set_process(false)
 	send("cancel",{"token":data.cast.token})
+
+func _notification(what:int) -> void:
+	# The OS can swallow a button-up when switching away mid-fight.
+	if what==NOTIFICATION_APPLICATION_FOCUS_OUT and round_view and not busy and reel_buttons:
+		reel_buttons.clear()
+		round_view.reel(false,Time.get_ticks_msec()-round_view.started)
 
 func _input(event:InputEvent) -> void:
 	if not visible or not street.focused:return
@@ -254,7 +267,7 @@ func fishing_actions(panel:Control) -> void:
 	if data.has("cast"):
 		UI.primary(UI.button(panel,Rect2(30,665,254,46),"Reel in",cancel_cast))
 		return
-	if data.water and (not data.shop or tab=="Fishing"):
+	if data.water and water() and (not data.shop or tab=="Fishing"):
 		var has_rod:bool=data.equipped.has("rod")
 		var cast:=UI.button(panel,Rect2(30,665,246,46),"Cast line" if has_rod else "Rod required",send.bind("cast"))
 		UI.primary(cast)
@@ -267,7 +280,7 @@ func fishing_actions(panel:Control) -> void:
 		UI.primary(sell)
 		sell.disabled=amount==0
 		UI.text(panel,Rect2(355,662,457,50),"New gear equips on purchase.",18,PAPER)
-	else:UI.text(panel,Rect2(32,662,774,50),Bindings.hint("Find Tide & Timber on the map. Press E by a waterside railing to cast."),18,PAPER)
+	else:UI.text(panel,Rect2(32,662,774,50),Bindings.hint("Find Tide & Timber on the map. Press E at a pier rail or riverbank to cast."),18,PAPER)
 
 func treasure(panel:Control) -> void:
 	UI.text(panel,Rect2(32,144,767,62),target.name+"    ·    "+target.address,25,GOLD,750)

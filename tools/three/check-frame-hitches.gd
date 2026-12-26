@@ -2,6 +2,10 @@ extends SceneTree
 const Hitches:=preload("res://scripts/frame_hitches.gd")
 const Room:=preload("res://scripts/iso_room.gd")
 
+class Street extends Node:
+	func street_stats() -> Dictionary:
+		return {"zone":"street","driving":true,"speed_mps":18.}
+
 func _initialize() -> void:
 	run.call_deferred()
 
@@ -13,7 +17,9 @@ func run() -> void:
 	if not Hitches.slow(19000,4000) or Hitches.slow(17500,16667) or Hitches.slow(8500,2100):
 		return fail("Adaptive frame thresholds")
 	var room:=Room.new()
-	root.add_child(room)
+	var floor_screen:=Control.new()
+	root.add_child(floor_screen)
+	floor_screen.add_child(room)
 	room.set_meta("loading_phase","shaders")
 	Hitches.watch(room)
 	Hitches.normal=4000
@@ -29,7 +35,15 @@ func run() -> void:
 	Hitches.record(&"guest_routes",Time.get_ticks_usec()-36000)
 	Hitches.prev=Time.get_ticks_usec()-39000
 	Hitches.boundary()
-	Hitches.stop(room)
+	var street:=Street.new()
+	root.add_child(street)
+	Hitches.watch(street)
+	if Hitches.owner_id!=room.get_instance_id():return fail("Preview took over the active restaurant")
+	# clear_screen queues the restaurant hierarchy, then reattaches the
+	# retained street before the old floor has actually left the tree.
+	floor_screen.queue_free()
+	Hitches.watch(street)
+	if Hitches.owner_id!=street.get_instance_id() or Hitches.context:return fail("Street did not get a fresh watch")
 	var file:=FileAccess.open(Hitches.PATH,FileAccess.READ)
 	if not file:return fail("No hitch log")
 	var lines:=file.get_as_text().strip_edges().split("\n")
@@ -39,6 +53,18 @@ func run() -> void:
 	if row.scene.server_ms!=321 or row.stages_ms.guest_routes<36. or row.frame_ms<39. or "PRIVATE" in lines[-1]:
 		return fail("Missing stage timing or unexpected packet contents")
 	file.close()
-	room.queue_free()
-	print("PASS Individual frame gap, adaptive baseline, stage and packet counts, private fields omitted, worker flushed")
+	await process_frame
+	if is_instance_valid(room) or Hitches.owner_id!=street.get_instance_id():return fail("Old floor cleared the new street watch")
+	Hitches.street_event(street,&"block_build",Time.get_ticks_usec()-12000)
+	Hitches.prev=Time.get_ticks_usec()-41000
+	Hitches.boundary()
+	street.free()
+	if Hitches.owner_id or process_frame.is_connected(Hitches.boundary):return fail("Retired street leaked the watch")
+	file=FileAccess.open(Hitches.PATH,FileAccess.READ)
+	lines=file.get_as_text().strip_edges().split("\n")
+	row=JSON.parse_string(lines[-1])
+	if row.scene.zone!="street" or not row.scene.driving or row.stages_ms.block_build<12. or row.scene.has("server_ms"):
+		return fail("Missing driving sample or stale room context")
+	file.close()
+	print("PASS Individual frame gap, adaptive baseline, stage and packet counts, private fields omitted, room to street handoff, worker flushed")
 	quit()

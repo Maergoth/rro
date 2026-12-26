@@ -99,7 +99,7 @@ func ticket(meal:bool,count:int,people:=2) -> Dictionary:
 	var positions:=[]
 	var rows:=[]
 	var columns:=ceili(sqrt(count))
-	var stride:=144 if meal else 66 if count>9 else 84
+	var stride:=144 if meal else 84
 	for i in count:
 		parts.append({"kind":"plate" if meal else "drink","label":"House burger" if meal else "Orange"})
 		rows.append({"id":"house" if meal else "orange"})
@@ -249,20 +249,21 @@ func run() -> void:
 	activity_window.dismiss_result()
 	restored()
 	sent.clear()
-	var round16:=ticket(false,16,16)
+	var round16:=ticket(false,8,16)
 	board=open(round16)
 	view.size=Vector2(1410,810)
 	view.position=Vector2(84,10)
 	view.viewport_3d.size=Vector2i(2176,1250)
 	board._process(.1)
-	for i in 16:
+	for i in 8:
 		assert(board._pick_item(board.source_at(i))==i)
 		var glass:MeshInstance3D=board.items[i].node
 		var rim:=glass.get_aabb().get_center()+Vector3.UP*glass.get_aabb().size.y*.5
 		assert(board._pick_item(board._screen(glass.to_global(rim)))==i)
+	for i in 16:
 		assert(board._at(board.mat(i+1))==i+1 and board._at(board._screen(board.by_seat[i+1].face))==i+1)
 		assert(Rect2(480,30,1015,760).has_point(board.mat(i+1)))
-	click_at(board,board.source_at(15),true)
+	click_at(board,board.source_at(7),true)
 	var started:=Time.get_ticks_usec()
 	for i in 180:
 		board.cursor=board.mat(i%16+1)
@@ -271,15 +272,15 @@ func run() -> void:
 	view.actors.worker.serving.show()
 	activity_window.snapshot([round16])
 	board._process(.1)
-	assert(board.source==15 and not view.actors.worker.serving.visible)
+	assert(board.source==7 and not view.actors.worker.serving.visible)
 	activity_window.snapshot([])
 	assert(status.contains("no longer") and not sent)
 	restored()
-	round16.context.handedOut=[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,0]
+	round16.context.handedOut=[9,10,11,12,13,14,15,0]
 	board=open(round16,[other])
-	assert(board.items.size()==16 and board.others.size()==1)
+	assert(board.items.size()==8 and board.others.size()==1)
 	assert(board.placements==round16.context.handedOut)
-	assert(board.items[10].node.global_transform.is_equal_approx(view.diners.guests["party/10"].cup.rest))
+	assert(board.items[2].node.global_transform.is_equal_approx(view.diners.guests["party/10"].cup.rest))
 	activity_window.close()
 	restored()
 	task=ticket(true,1,1)

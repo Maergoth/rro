@@ -1,6 +1,7 @@
 import {randomInt} from "node:crypto";
 import type {ContentRegistry} from "./content.js";
 import {details,ranked,rarity} from "./equipment-ranks.js";
+import {dispenser} from "./soft-drinks.js";
 import {diningSets} from "./dining-tables.js";
 import {serviceEdges} from "./floor-visits.js";
 import {ApiError,type Database,type FurnitureDefinition} from "./types.js";
@@ -25,7 +26,12 @@ function saleRanks(id:string,window:number){
   for(const c of id)hash=(hash*31+c.charCodeAt(0))>>>0;
   const seq=hash+window,ranks=[1];
   if(seq%2===0)ranks.push(2+Math.floor(seq/2)%3);
-  if(seq%4===1)ranks.push(5+Math.floor(seq/4)%3);
+  // Keep the ten-line upgrade available between rotating shipments.
+  if(dispenser(id))ranks.push(5);
+  if(seq%4===1){
+    const rank=5+Math.floor(seq/4)%3;
+    if(!ranks.includes(rank))ranks.push(rank);
+  }
   if(seq%8===3)ranks.push(8+Math.floor(seq/8)%2);
   return ranks;
 }

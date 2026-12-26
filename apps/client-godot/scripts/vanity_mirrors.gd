@@ -1,6 +1,7 @@
 extends RefCounted
 ## One reflection view per room, shared by the coplanar glass over the sinks.
 ## The frame follows the dimensions of the glass, including the bevel.
+const Wash=preload("res://scripts/hand_wash.gd")
 const MAIN_ONLY:=1<<18
 const REFLECTION_ONLY:=1<<19
 const GLASS_SIZE:=Vector2(.693,.672)
@@ -191,6 +192,9 @@ func _reflect_player(view,eye:Vector3) -> void:
 	if not body.visible:return
 	if subject.has_method("pose"):
 		entry.actor.pose(1,entry.stride*TAU,smoothstep(0.,1.,entry.weight),sin(view.elapsed*2.6))
+		# pose() resets the skeleton, including its arm targets. Reapply the
+		# timed gesture on the shared skin before drawing the hidden worker.
+		if entry.has("wash_until"):Wash.pose(entry.actor,view.ACTOR_SCALE,entry.wash_until)
 	body.global_position=Vector3(eye.x,subject.global_position.y,eye.z)
 	body.rotation.y=view.lens.rotation.y+PI
 	body.scale=subject.global_basis.get_scale()

@@ -40,6 +40,8 @@ export function collisionMap(layout:Record<string,unknown>,content:ContentRegist
     cells[i]=cells[i]! | (WALL[w.edge]??0);
   }
   const boxes:number[][]=[];
+  const ice=layout.iceMachine as {x:number;y:number;width:number;height:number}|null;
+  if(ice)boxes.push([ice.x-.2,ice.y-.2,ice.x+ice.width+.2,ice.y+ice.height+.2]);
   for (const o of servicePositions(layout.objects as any[],layout.tableSlides)) {
     const item=ranked(content.furnitureById.get(o.definitionId),o.rank);
     if (!item) continue;

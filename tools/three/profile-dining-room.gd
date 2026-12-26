@@ -230,9 +230,9 @@ func run() -> void:
 			print(stage," ",RenderingServer.get_video_adapter_name()," ",RenderingServer.get_current_rendering_method()," ",room.viewport_3d.size," frames ",dist(frames)," median calls ",calls[count/2]," primitives ",primitives[count/2])
 			if tier=="Ultra RT":
 				assert(room.hardware.effect and room.hardware.effect.dispatches>0)
-				var shadowed:=room.overhead.filter(func(light):return light.shadow_enabled).size()
+				var shadowed:=(room.overhead+room.weather.windows).filter(func(light):return light.shadow_enabled).size()
 				print("Fixture shadows ",shadowed," contact tier ",Engine.get_meta("rro_video").rays)
-				assert(shadowed>=2 and shadowed<=4 and room.shadow_owner.shadow_enabled)
+				assert(shadowed>=2 and shadowed<=8 and room.shadow_owner.shadow_enabled)
 				assert(Engine.get_meta("rro_video").rays==2 and Video.rt_mask()==5)
 				print("Hardware dispatches ",room.hardware.effect.dispatches," scene updates ",room.hardware.effect.builds)
 			var suffix:="-"+tier.to_lower().replace(" ","-") if tier else ""

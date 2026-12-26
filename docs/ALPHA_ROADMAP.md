@@ -2,7 +2,7 @@
 
 A player should be able to start with a bike and a room at home, learn a job, work a dinner rush with friends, get paid correctly and spend those earnings on a better life. An experienced employee can master every job without having to buy a business.
 
-[Feature list](ALPHA_FEATURES.md) · [Acceptance checks](ALPHA_BACKLOG.md) · [Playtest fixes](POLISH.md) · [Original 240 decisions](design/ALPHA-SCOPE-REVIEW.md)
+[Game overhaul roadmap](GAME_OVERHAUL_ROADMAP.md) · [Feature list](ALPHA_FEATURES.md) · [Acceptance checks](ALPHA_BACKLOG.md) · [Playtest fixes](POLISH.md) · [Original 240 decisions](design/ALPHA-SCOPE-REVIEW.md)
 
 ## Verification on develop
 

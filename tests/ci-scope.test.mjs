@@ -33,7 +33,7 @@ test("client, art, launcher and edited tests only run the relevant jobs", () => 
   assert.ok(clientJobs[0].tests.includes("client-reliability-v1"));
   const [art] = choose("artwork/3d/models/armchair.glb", "tools/three/stage.mjs");
   assert.ok(art.art && art.godot && art.tests.includes("operations"));
-  for (const file of [host, "tools/three/share-update.ps1", "tools/three/windows_patch.py", "Play RTX.cmd"]) {
+  for (const file of [host, "tools/three/ServerRemote.cs", "tools/three/remote-admin/app.js", "tools/three/share-update.ps1", "tools/three/windows_patch.py", "Play RTX.cmd"]) {
     const jobs = choose(file);
     assert.equal(jobs.length, 1);
     assert.equal(jobs[0].os, windows);

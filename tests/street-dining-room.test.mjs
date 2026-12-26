@@ -9,6 +9,8 @@ import {signup} from "../dist/server/auth.js";
 import {train} from "../dist/server/training.js";
 import {buyStartingCar} from "../dist/server/starting-car.js";
 import {commute} from "../dist/server/commute.js";
+import {streetPresence} from "../dist/server/street-presence.js";
+import {collisionMap} from "../dist/server/movement.js";
 import {markWorkPoints} from "../dist/server/floor-work.js";
 import {foundRestaurant,getLayout,streetDiningRoom,streetEntrance,upsertWall} from "../dist/server/layout-service.js";
 
@@ -50,6 +52,7 @@ function matches(db,place,room){
     "janitorDock","walkIn","dumpster","lightSwitch","firstAid","switches","tableSlides","toolBays"])
     assert.deepEqual(wire(face[key]),wire(play[key]),place.id+" "+key);
   assert.ok(face.firstAid);
+  assert.deepEqual(wire(face.collision),wire(collisionMap(play,reg)),place.id+" uses the service floor solids");
   assert.equal(room.lightLevel,db.prepare("SELECT light_level n FROM restaurants WHERE id=?").get(place.id).n);
   for(const field of ["ownerCharacterId","treasuryCents","debtCents","equipmentShop","openingChecklist","interactionPoints",
     "ratings","parkingOptions","pos","presences","workers","inventory","payments","orders","shift","credentials"]){
@@ -77,6 +80,46 @@ test("all official restaurants expose an exterior window, their real street entr
   const official=db.prepare("SELECT id FROM restaurants WHERE is_npc=1 AND status='active'").all();
   assert.ok(official.length);
   assert.deepEqual(seen,new Set(official.map(p=>p.id)));
+});
+
+test("only nearby walkers see the bounded public floor without ticking or joining service",t=>{
+  const {db,live,player,visitor,places,activity}=setup(t);
+  const diner=player("Dani"),venues=places(regionId);
+  const [front,other]=venues;
+  db.prepare("INSERT INTO employments(id,character_id,restaurant_id,region_id,role_id,hired_at) VALUES(?,?,?,?,'server',?)")
+    .run("diner-job",diner.id,other.id,regionId,Date.now());
+  const now=Date.now();
+  const look=(patch={})=>{
+    streetPresence(db,visitor.id,{regionId,x:front.x,z:front.z,mode:"foot",...patch},now);
+    return live.streetDining(visitor.id,front.id,now);
+  };
+  assert.equal(live.streetDining(visitor.id,front.id,now),undefined);
+  assert.deepEqual(look().crew,[]);
+  assert.equal(look().canDine,false);
+  assert.equal(activity().service_shifts,0);
+  const shift=live.visitNpc(front.id,diner.account).id;
+  live.join(diner.account,shift,{kind:"guest",partySize:1});
+  const frame=live.snapshot(shift),before=activity();
+  live.snapshot=()=>assert.fail("Walking past a window must never simulate a shift");
+  assert.equal(look({x:front.x+(front.x>40?-33:33)}),undefined);
+  assert.equal(look({watch:true}),undefined);
+  assert.equal(look({mode:"bike"}),undefined);
+  const visible=look();
+  assert.ok(visible.serving&&!visible.canDine);
+  assert.ok(visible.crew.length>0&&visible.crew.length<=8);
+  assert.ok(visible.parties.length&&visible.parties.reduce((n,p)=>n+p.size,0)<=12);
+  for(const worker of visible.crew){
+    assert.ok(frame.layout.crewPositions.some(p=>p.x===worker.x&&p.y===worker.y));
+    assert.deepEqual(Object.keys(worker).sort(),["id","roleId","slotIndex","x","y"]);
+  }
+  for(const party of visible.parties)assert.deepEqual(Object.keys(party).sort(),["id","size","state","tableObjectId"]);
+  for(const key of [diner.id,...frame.parties.map(p=>p.id),...frame.dutySlots.map(s=>s.id)])
+    assert.ok(!JSON.stringify(visible).includes(key));
+  assert.deepEqual(look(),visible);
+  assert.equal(live.streetDining(visitor.id,front.id,now+6000),undefined);
+  assert.deepEqual(activity(),before);
+  db.prepare("UPDATE service_shifts SET manual_close=1,door_locked=1 WHERE id=?").run(shift);
+  assert.equal(look().accepting,false);
 });
 
 test("a public preview tracks a custom entrance, light level and live furnishings without joining a session",async t=>{

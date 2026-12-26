@@ -131,9 +131,14 @@ export function freeBurner(db:Database,registry:ContentRegistry,shift:string,
 }
 
 export function assertApplianceIdle(db:Database,restaurant:string,object:string,definition?:FurnitureDefinition) {
-  if(definition?.id==="bar-well" && db.prepare(`SELECT 1 FROM bar_glasses g JOIN service_shifts s ON s.id=g.shift_id
-    WHERE g.well=? AND g.status IN ('mixing','ready') AND s.restaurant_id=? AND s.state IN ('crew-call','open','closing')
-    LIMIT 1`).get(object,restaurant))
+  if(definition?.id==="bar-well" && db.prepare(`SELECT 1 FROM service_shifts s
+    WHERE s.restaurant_id=? AND s.state IN ('crew-call','open','closing') AND (
+      EXISTS(SELECT 1 FROM bar_glasses WHERE shift_id=s.id AND well=? AND status IN ('mixing','ready')) OR
+      EXISTS(SELECT 1 FROM bar_prepared WHERE shift_id=s.id AND well=?) OR
+      EXISTS(SELECT 1 FROM service_tasks WHERE service_shift_id=s.id AND state IN ('open','claimed')
+        AND activity_id='server-delivery-seat-match' AND json_extract(context_json,'$.dispenserId')=?
+        AND json_extract(context_json,'$.dispensedSlot') IS NOT NULL AND json_extract(context_json,'$.drinkCarried') IS NOT 1))
+    LIMIT 1`).get(restaurant,object,object,object))
     throw new ApiError(409,"Finish mixing and clear the pickup rail first.");
   if((definition?.burners || definition?.id==="bain-marie" || definition?.id==="convection-oven") && db.prepare(`SELECT 1 FROM side_batches b
     JOIN service_shifts s ON s.id=b.shift_id WHERE s.restaurant_id=? AND s.state IN ('crew-call','open')

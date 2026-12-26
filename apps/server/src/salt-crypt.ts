@@ -68,15 +68,23 @@ export class SaltCrypt {
     this.warnings=[];this.enemies=[];
     this.hurt=0;this.strike=0;this.elapsed=0;this.cooldown=Math.min(this.cooldown,30);
     const chief=room===BOSS?4:room===WARDEN||room===ELITE?3:0;
-    const count=Math.min(14,5+Math.floor(this.threat/3))-(chief?1:0);
+    // A caster holds beyond the starter lantern's reach. Close the gap
+    // while dodging its marked attacks and the slower armoured guard.
+    const count=Math.min(14,6+Math.floor(this.threat/3))-(chief?1:0);
+    const caster=chief?-1:this.roll(2);
     for(let i=0;i<count;i++){
-      const kind=i===0&&chief?chief:this.roll(5+(this.visited>1?3:0))<5?0:1+this.roll(2);
-      const hp=[5,6,11,32,60][kind]!+Math.floor(this.threat/2)*(kind===4?5:kind===3?3:1)
+      const kind=i===0&&chief?chief:i===caster?1:!chief&&i===3?2:
+        this.visited===1||this.roll(8)<5?0:1+this.roll(2);
+      const hp=[7,9,13,32,60][kind]!+Math.floor(this.threat/2)*(kind===4?5:kind===3?3:1)
         +Math.floor(sq(this.threat)/55)*(kind===4?3:kind===3?2:1);
-      const offset=this.roll(285);
-      const x=i%4<2?(i%4?564:36):38+offset*2%525;
-      const y=i%4<2?38+offset:i%4===2?42:318;
-      this.enemies.push({x,y,hp,kind,delay:22+this.roll(30),slow:0});
+      // Divide each wall into separated spawn lanes. Leave the centre
+      // clear, with at least 16 ticks to escape a marked cast.
+      const edge=i%4,lane=Math.floor((edge<2?280:432)/Math.ceil((count-edge)/4));
+      const offset=Math.floor(i/4)*lane+this.roll(lane-32);
+      const x=edge<2?(edge?564:36):100+offset;
+      const y=edge<2?56+offset:edge===2?42:318;
+      // The opening warning resolves before a guard can reach the centre.
+      this.enemies.push({x,y,hp,kind,delay:22+this.roll(this.visited===1?18:30),slow:0});
     }
   }
   drop(extra:number){
@@ -155,7 +163,7 @@ export class SaltCrypt {
       for(let x=50;x<600;x+=100)this.warnings.push({x,y:this.hero.y,radius:58,delay:16,power:5});
     }
     for(const e of this.enemies){
-      const speed=Math.max(1,Math.min(6,2+Math.floor(this.threat/7))-(e.kind===2||e.kind===4?1:0)-(e.slow>0?2:0));
+      const speed=Math.max(1,Math.min(6,3+Math.floor(this.threat/7))-(e.kind===2||e.kind===4?1:0)-(e.slow>0?2:0));
       e.slow--;
       if(e.kind!==1||distance(e,this.hero)>sq(172))move(e,this.hero,speed);
       if(action===1&&distance(e,this.hero)<=sq(155))e.hp-=this.power+3;
@@ -181,11 +189,11 @@ export class SaltCrypt {
         this.gold+=e.kind>=3?4:1;this.xp+=e.kind>=3?3:1;
         if(++this.kills%5===0)this.hp=Math.min(this.maximum,this.hp+this.skills[7]!);
       }else{
-        if(distance(e,this.hero)<=sq(e.kind>=3?35:24))this.hit([2,2,4,4,6][e.kind]!+Math.floor(this.threat/9));
+        if(distance(e,this.hero)<=sq(e.kind>=3?35:24))this.hit([3,2,4,4,6][e.kind]!+Math.floor(this.threat/9));
         if((e.kind===1||e.kind>=3)&&--e.delay<=0){
           const boss=e.kind===4;
           this.warnings.push({...this.hero,radius:boss?74:e.kind===3?56:40,delay:16,power:boss?6:3});
-          e.delay=boss?33:55;
+          e.delay=boss?33:48;
         }
       }
     }

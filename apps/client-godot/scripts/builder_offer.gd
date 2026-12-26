@@ -50,8 +50,11 @@ func setup(title:String,icon:Texture2D,options:Array,choice:String) -> void:
 		if variant.offerId==choice:selected=i
 		var nameplate:="Rank %d   ·   %s" if options.size()==1 else "R%d  %s"
 		var label:String=nameplate%[variant.rank,str(variant.rarity).capitalize()]
+		if variant.get("softDrinkCapacity"):label="R%d · %d"%[variant.rank,variant.softDrinkCapacity]
 		var tab:=UI.button(self,Rect2(10+i*width,73,width-4,29),label,_switch.bind(i),12 if options.size()>2 else 13)
 		tab.tooltip_text="Rank %d of 10    ·    %s"%[variant.rank,"Shift reward" if variant.get("owned") else _cash(variant.costCents)]
+		if variant.get("softDrinkCapacity"):
+			tab.tooltip_text+="\n%s    ·    %d soft drinks"%[str(variant.rarity).capitalize(),variant.softDrinkCapacity]
 		ranks.append(tab)
 	features=UI.text(self,Rect2(12,107,273,0),"",13,UI.MINT,650)
 	features.clip_text=false

@@ -267,6 +267,9 @@ test("two sockets contest tickets on the real 1 Hz host, ordered by click rather
   const [slow,fast]=await Promise.all(pending);
   assert.equal(slow.serverTime,fast.serverTime);
   assert.ok(Number.isInteger(slow.serverMs)&&slow.serverMs>=0);
+  for(const reply of [slow,fast]){
+    assert.ok(Number.isInteger(reply.overrunMs)&&reply.overrunMs>=0&&reply.overrunMs<=reply.serverMs);
+  }
   assert.ok(fast.serverMs>=slow.serverMs+20,"timing covers the earlier packet's extra wait for settlement");
   assert.ok(slow.replies[0].result.claimed);
   assert.ok(slow.replies[1].result.released);

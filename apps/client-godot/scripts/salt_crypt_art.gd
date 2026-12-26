@@ -48,12 +48,12 @@ static func symbol(canvas:Control,p:Vector2,kind:int,c:Color,k:float) -> void:
 			_shape(canvas,p,[-14,-10,-6,0,0,-14,6,0,14,-10,11,9,-11,9],c,k)
 			canvas.draw_line(p+Vector2(-10,14)*k,p+Vector2(10,14)*k,c,2*k)
 
-static func item_icon(card:Control,slot:int,rank:int) -> void:
+static func item_icon(card:Control,slot:int,rank:int,offset:Vector2) -> void:
 	var icon:=Control.new()
 	icon.mouse_filter=MOUSE_FILTER_IGNORE
 	card.add_child(icon)
 	icon.size=Vector2(70,62)
-	icon.position=Vector2(101,4)
+	icon.position=offset
 	icon.draw.connect(_draw_item.bind(icon,slot,rank))
 
 static func _draw_item(icon:Control,slot:int,rank:int) -> void:

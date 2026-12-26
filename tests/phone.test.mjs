@@ -385,3 +385,48 @@ test("ring timeouts, duplicate logins, device loss and silent transport failures
   assert.equal(bb.events.at(-1).type,"phone.end");
   relay.close();
 });
+
+test("Social attaches ordered album photos without publishing the album or duplicating frames",t=>{
+  const {a,b,c,call,pair,when}=fixture(t);
+  pair();
+  const save=(owner,i)=>call(owner,"save",null,{pixels:Buffer.alloc(320*180*3,i).toString("base64"),nonce:"snap"+i,caption:"Day "+i},when+1100*i);
+  for(let i=1;i<=7;i++)save(a,i);
+  save(c,8);
+  const picker=call(a,"album",null,{grid:true});
+  assert.equal(picker.images.length,6);
+  assert.equal(picker.more,true);
+  assert.equal(call(a,"album",null,{grid:true,before:picker.images.at(-1).id}).images.length,1);
+  assert.deepEqual(call(b,"album",null,{grid:true}).images,[]);
+  const [one,two,three,four]=picker.images.map(row=>row.id);
+  const injection=call(c,"album").photo.id;
+  const submit=(photos,extra={})=>call(a,"status",null,{photos,text:"Market day",nonce:"status",...extra},when+10000);
+  for(const bad of [[one,one],[one,two,three,four,5],["1"],null])
+    assert.throws(()=>submit(bad),{status:400});
+  assert.throws(()=>submit([one,injection]),{status:409});
+  assert.equal(call(b,"timeline").posts.length,0);
+  submit([two,one,three,four]);
+  submit([two,one,three,four]);
+  assert.throws(()=>submit([one,two,three,four]),{status:409});
+  const posts=call(b,"timeline").posts;
+  assert.equal(posts.length,1);
+  const {id,photo,attached}=posts[0];
+  assert.equal(attached,4);
+  assert.equal(photo,two);
+  const read=(person,index)=>call(person,"post-photo",null,{id,index,full:true}).pixels;
+  assert.equal(read(b,0),picker.images[1].pixels);
+  assert.equal(read(b,1),picker.images[0].pixels);
+  assert.throws(()=>read(c,1),{status:404});
+  assert.throws(()=>read(b,4),{status:400});
+  assert.throws(()=>read(b,-1),{status:400});
+  assert.equal(call(b,"feed").photo,null);
+  call(a,"delete",null,{id:two});
+  assert.equal(read(b,0),picker.images[0].pixels);
+  call(b,"block",a);
+  assert.throws(()=>read(b,0),{status:404});
+  call(a,"post-delete",null,{id});
+  assert.equal(call(a,"album").photo.id,one);
+  call(a,"status",null,{text:"",photos:[one],nonce:"photoOnly",audience:"everyone"},when+16000);
+  assert.equal(call(c,"timeline").posts[0].attached,1);
+  call(a,"delete",null,{id:one});
+  assert.equal(call(c,"timeline").posts.length,0);
+});

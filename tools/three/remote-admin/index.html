@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#0a1822">
+  <title>Server admin · Rush &amp; Revenue Online</title>
+  <link rel="stylesheet" href="/app.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="refresh-icon" viewBox="0 0 24 24"><path d="M20 10A8 8 0 1 0 18 18M20 4v6h-6"/></symbol>
+    <symbol id="copy-icon" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v9a1 1 0 0 0 1 1h1"/></symbol>
+    <symbol id="announce-icon" viewBox="0 0 24 24"><path d="M3 9h5l10-5v15L8 14H3zM5 14l2 7h4l-2-6m12-6v5M8 9v5"/></symbol>
+    <symbol id="play-icon" viewBox="0 0 24 24"><path d="M6 3v18l15-9z"/></symbol>
+    <symbol id="stop-icon" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/></symbol>
+    <symbol id="users-icon" viewBox="0 0 24 24"><circle cx="9" cy="7.5" r="3.5"/><path d="M2 20v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2m0-16a3.5 3.5 0 0 1 0 7m2 2a5 5 0 0 1 4 5v2"/></symbol>
+    <symbol id="pulse-icon" viewBox="0 0 24 24"><path d="M2 13h5l3-10 4 18 3-11 2 3h3"/></symbol>
+    <symbol id="log-icon" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m6 9 3 3-3 3m6 0h5"/></symbol>
+    <symbol id="search-icon" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></symbol>
+    <symbol id="close-icon" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="arrow-icon" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+  </svg>
+  <header class="mast">
+    <div class="wrap mast-inner">
+      <svg viewBox="0 0 44 44" width="44" height="44" aria-hidden="true">
+        <rect x="1" y="1" width="42" height="42" rx="12" fill="#6ce8c5"/>
+        <path d="M8 18h28l-4-8H12zM10 22h24v12H10z" fill="#103142"/>
+        <path d="M14 18v-3h16v3M14 34V23h6v11M23 24h8v5h-8z" fill="#6ce8c5"/>
+        <path d="M7 17h30v2a4 4 0 0 1-7.5 2 4.2 4.2 0 0 1-7.5 0 4.2 4.2 0 0 1-7.5 0A4 4 0 0 1 7 19z" fill="#103142"/>
+      </svg>
+      <div class="brand"><span>Rush &amp; Revenue</span><h1>Server admin</h1></div>
+      <button id="refresh" class="plain" type="button" aria-label="Refresh data">
+        <span id="stamp">Connecting…</span><svg class="icon" aria-hidden="true"><use href="#refresh-icon"/></svg>
+      </button>
+    </div>
+  </header>
+  <div class="wrap">
+    <p class="banner error" id="connection" role="alert" hidden></p>
+    <main>
+      <aside aria-label="Server controls">
+        <section class="panel server">
+          <div class="hero">
+            <svg class="street" viewBox="0 0 206 118" aria-hidden="true">
+              <defs>
+                <pattern id="windows" width="10" height="13" patternUnits="userSpaceOnUse"><path fill="#4eacb2" d="M2 2h4v7H2z"/></pattern>
+                <linearGradient id="sky" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#134456"/><stop offset="1" stop-color="#438482"/></linearGradient>
+                <linearGradient id="fade"><stop stop-color="#103444"/><stop offset="1" stop-color="#103444" stop-opacity="0"/></linearGradient>
+              </defs>
+              <path fill="url(#sky)" d="M0 0h206v118H0z"/>
+              <circle cx="130" cy="38" r="21" fill="#ffcb82"/>
+              <path d="M88 32h31m-3 5h19m17-18h24M60 50h50" stroke="#ffeece" stroke-width="2" opacity=".6" stroke-linecap="round"/>
+              <path fill="#236075" d="M39 118V35h23v24h24V14h18v36h44V32h16v39h30V22h12v96z"/>
+              <path fill="#183f55" d="M40 118V63h34v-9h31v20h21V43h16v-7h7v8h24V21h17v43h16v54z"/>
+              <path fill="url(#windows)" d="M77 58h24v43H77zm50-10h43v41h-43zm49-24h13v34h-13z" opacity=".62"/>
+              <path fill="#0c2435" d="M64 90h142v28H64zm40-11h24v16h-24zm80-16h22v31h-22z"/>
+              <path fill="#35777c" d="M116 71h65v35h-65z"/>
+              <path fill="#112c3a" d="M121 83h55v23h-55z"/>
+              <path fill="#f8c989" d="M124 86h12v12h-12zm14 0h12v12h-12zm16 0h9v17h-9zm12 0h7v12h-7z"/>
+              <path fill="#ed8c68" d="m110 82 6-10h65l6 10z"/>
+              <path d="m119 82 4-10h8l-3 10zm19 0 1-10h8v10zm19 0-1-10h8l2 10zm19 0-3-10h7l6 10z" fill="#ffe8bc"/>
+              <path fill="#143142" d="M129 65h40v7h-40z"/><path stroke="#81e7cf" stroke-width="2" d="M134 68h30"/>
+              <path stroke="#38636b" stroke-width="2" d="M70 107h136m-68 6h24m25 0h16"/>
+              <path d="M104 106V68h7m83 38V68h-6" stroke="#0b2c3a" stroke-width="3" fill="none"/>
+              <path stroke="#ffd997" stroke-width="3" d="M107 69h6m74 0h5"/>
+              <path fill="url(#fade)" d="M0 0h119v118H0z"/>
+            </svg>
+            <div class="state-line"><span class="dot"></span><span id="state">Checking…</span></div>
+            <div id="version" class="mono"></div>
+          </div>
+          <div class="controls">
+            <div id="countdown" class="banner warning" hidden></div>
+            <label class="eyebrow" for="address">Public address</label>
+            <div class="address-row">
+              <input id="address" readonly placeholder="Waiting for setup" spellcheck="false">
+              <button class="plain" id="copy" type="button" aria-label="Copy public address" disabled><svg class="icon" aria-hidden="true"><use href="#copy-icon"/></svg></button>
+            </div>
+            <div class="actions" id="world-actions">
+              <button class="primary wide" data-world="start" hidden><svg class="icon" aria-hidden="true"><use href="#play-icon"/></svg>Start server</button>
+              <button class="primary wide" data-world="restart" disabled><svg class="icon" aria-hidden="true"><use href="#refresh-icon"/></svg>Restart &amp; update</button>
+              <button class="primary wide" data-world="cancel-restart" hidden>Cancel restart</button>
+              <button data-world="announce" disabled><svg class="icon" aria-hidden="true"><use href="#announce-icon"/></svg>Announce</button>
+              <button class="danger" data-world="stop" disabled><svg class="icon" aria-hidden="true"><use href="#stop-icon"/></svg>Stop</button>
+            </div>
+            <p id="notice" role="status" hidden></p>
+          </div>
+        </section>
+        <p id="health" hidden></p>
+      </aside>
+      <section class="panel workspace" aria-label="Administration">
+        <nav aria-label="Server views" id="views">
+          <button class="plain" data-view="players" aria-current="page"><svg class="icon" aria-hidden="true"><use href="#users-icon"/></svg>Players</button>
+          <button class="plain" data-view="performance"><svg class="icon" aria-hidden="true"><use href="#pulse-icon"/></svg>Performance</button>
+          <button class="plain" data-view="logs"><svg class="icon" aria-hidden="true"><use href="#log-icon"/></svg>Logs</button>
+        </nav>
+        <section id="players" aria-label="Players and accounts">
+          <div class="tools">
+            <div class="segments" id="scope" role="group" aria-label="Player scope">
+              <button class="plain" data-scope="players" aria-pressed="true">Connected <span id="count"></span></button>
+              <button class="plain" data-scope="accounts" aria-pressed="false">All accounts</button>
+            </div>
+            <form class="search" id="search-form" role="search">
+              <svg class="icon" aria-hidden="true"><use href="#search-icon"/></svg>
+              <input id="query" maxlength="80" autocomplete="off" type="search" placeholder="Search name or username" aria-label="Search name or username" spellcheck="false">
+            </form>
+          </div>
+          <p id="players-error" role="alert" class="banner error" hidden></p>
+          <div id="roster"></div>
+          <p class="empty" id="empty" role="status">Checking for players…</p>
+          <div id="pager" hidden>
+            <button id="previous">Previous</button><span id="page"></span><button id="next">Next</button>
+          </div>
+        </section>
+        <section id="performance" class="content" aria-label="Server performance" hidden>
+          <div class="row"><h2>Live performance</h2><span id="sample-time"></span></div>
+          <p id="sample-note"></p>
+          <div class="metrics" id="metrics"></div>
+          <div id="history"></div>
+        </section>
+        <section id="logs" class="content" aria-label="Logs" hidden>
+          <div class="row">
+            <select id="kind" aria-label="Log source">
+              <option value="server">Server log</option>
+              <option value="hitches">Hitch report</option>
+              <option value="startup">Startup output</option>
+            </select>
+            <label class="follow"><input id="follow" type="checkbox" checked> Follow</label>
+          </div>
+          <p id="logs-error" role="alert" class="banner error" hidden></p>
+          <pre id="lines" tabindex="0" aria-label="Recent log entries"></pre>
+        </section>
+      </section>
+    </main>
+  </div>
+  <dialog id="sheet" aria-labelledby="dialog-title">
+    <div class="row sheet-head">
+      <h2 id="dialog-title"></h2>
+      <button id="close-sheet" class="plain" type="button" aria-label="Close dialog"><svg class="icon" aria-hidden="true"><use href="#close-icon"/></svg></button>
+    </div>
+    <div id="details"></div>
+    <form id="command" autocomplete="off" hidden>
+      <p id="impact"></p>
+      <div id="fields"></div>
+      <div id="review" hidden></div>
+      <div class="sheet-actions">
+        <button id="back" type="button">Back</button>
+        <button class="primary" id="submit" type="submit">Review</button>
+      </div>
+    </form>
+    <p class="banner warning" id="unavailable" role="status" hidden></p>
+    <p class="banner error" id="dialog-error" role="alert" hidden></p>
+  </dialog>
+  <div id="toast" role="status" hidden></div>
+</body>
+</html>

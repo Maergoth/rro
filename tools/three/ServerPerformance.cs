@@ -21,6 +21,12 @@ namespace RushRevenueLauncher
         string lastFile=""; DateTime lastWrite; DateTime processStarted;
         bool running;
         public string Summary { get; private set; }
+        internal object[] RemoteSamples() {
+            return history.Skip(Math.Max(0,history.Count-60)).Select(s=>(object)new {
+                at=s.At.ToString("o"),cpu=s.Cpu,ram=s.Ram,tick=s.Tick,worst=s.Worst,
+                upload=s.Upload,players=s.Players,venues=s.Venues,guests=s.Guests
+            }).ToArray();
+        }
         public ServerPerformance() { DoubleBuffered=true; BackColor=background; Summary="Waiting for performance data…"; }
         static double Number(Dictionary<string,object> row,string key) {
             object value; if(row==null||!row.TryGetValue(key,out value)||value==null)return 0;

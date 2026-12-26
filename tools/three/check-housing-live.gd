@@ -49,7 +49,7 @@ func run() -> void:
 	market.controls.build.pressed.emit()
 	while market.busy:await process_frame
 	var room=market.builder
-	room.nav.outside.pressed.emit()
+	room.catalog.tabs.Garden.pressed.emit()
 	var editor=room.garden
 	assert(editor.tabs.Building.disabled)
 	editor.controls.grounds.pressed.emit()
@@ -129,13 +129,13 @@ func run() -> void:
 	market.controls.build.pressed.emit()
 	while market.busy:await process_frame
 	room=market.builder
-	room.nav.outside.pressed.emit()
+	room.catalog.tabs.Garden.pressed.emit()
 	editor=room.garden
 	assert(not editor.tabs.Building.disabled)
 	assert(editor.draft.objects[0].definitionId=="roses" and editor.draft.grounds=="orchard")
 	editor.tabs.Building.pressed.emit()
 	editor.cards.hip.pressed.emit()
-	room.nav.outside.pressed.emit()
+	room.catalog.tabs.Furniture.pressed.emit()
 	var existing=room.draft.plan.objects[0]
 	var proposed=existing.merged({"x":4},true)
 	assert(not room.draft.placement_issue(proposed))

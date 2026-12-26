@@ -2,7 +2,7 @@ import {ApiError} from "./types.js";
 
 // Reel transitions are quantized to 50 ms. The client previews the same integer
 // simulation in fishing_cast.gd. Only the settlement request replays the fight.
-export const tickMs=50, maxFrames=640;
+export const tickMs=50, maxFrames=640, warningFrames=25;
 export type Fight={
   bite:number;window:number;rod:number;line:number;stamina:number;distance:number;
   pulls:[number,number][];
@@ -21,24 +21,33 @@ export function fightPlan(difficulty:number,size:number,rod:number,line:number,r
 }
 
 export function newFight(plan:Fight){
-  return {frames:0,pull:0,stamina:plan.stamina,distance:plan.distance,tension:42,bend:42,slack:0,stress:0,strain:0};
+  // The stiffer part of the rig helps cushion the weaker one. There is
+  // only one load to manage, and only the two ends of its scale can fail.
+  const limit=Math.floor((plan.rod+plan.line+Math.min(plan.rod,plan.line))/3);
+  return {frames:0,pull:0,stamina:plan.stamina,distance:plan.distance,tension:42,limit};
 }
-function ease(value:number,target:number){
-  return value+Math.sign(target-value)*Math.ceil(Math.abs(target-value)/5);
+function approach(value:number,target:number){
+  return value+Math.max(-4,Math.min(4,target-value));
 }
 export function fightStep(plan:Fight,state:ReturnType<typeof newFight>,reel:boolean){
   while(state.frames>=plan.pulls[state.pull]![0])state.pull++;
   const force=state.stamina?plan.pulls[state.pull]![1]:12;
   const running=force>=60;
   state.frames++;
-  state.tension=ease(state.tension,force+(reel?77:0));
-  state.bend=ease(state.bend,state.tension);
-  state.strain=state.tension>plan.line?state.strain+1:Math.max(0,state.strain-2);
-  state.stress=state.bend>plan.rod?state.stress+1:Math.max(0,state.stress-2);
-  state.slack=state.tension<26?state.slack+1:0;
-  if(state.strain>=7)return "line";
-  if(state.stress>=5)return "rod";
-  if(state.slack>=22)return "slack";
+  const {tension,limit}=state;
+  // Cross into either red zone exactly at its edge. Even on the hardest
+  // run it takes another 1.25 s of wrong input to reach the end. Reversing
+  // the input immediately starts backing out, with no delayed damage.
+  if(reel){
+    if(tension>=limit)state.tension++;
+    else if(running)state.tension=Math.min(limit,tension+Math.floor(force/20));
+    else state.tension=approach(tension,58+force);
+  }else{
+    if(tension<=warningFrames)state.tension--;
+    else state.tension=approach(tension,running?Math.floor(force*.7):warningFrames);
+  }
+  if(state.tension>=limit+warningFrames)return plan.line<plan.rod?"line":"rod";
+  if(state.tension<=0)return "slack";
   if(state.tension>=40&&(running||reel))state.stamina=Math.max(0,state.stamina-2);
   state.distance=Math.max(0,state.distance+(running?(reel?0:1):reel?-3:0));
   if(!state.stamina&&!state.distance)return "landed";

@@ -5,6 +5,8 @@ extends SceneTree
 const UI=preload("res://scripts/atlas_ui.gd")
 const Arcade=preload("res://scripts/phone_arcade.gd")
 const Rules=preload("res://scripts/phone_run.gd")
+const Apps=preload("res://scripts/phone_apps.gd")
+const Phone=preload("res://scripts/personal_phone.gd")
 
 class Device extends Control:
 	var phone:=self
@@ -95,6 +97,68 @@ func layout() -> void:
 			for line in node.text.split("\n"):
 				check(face.get_string_size(line,HORIZONTAL_ALIGNMENT_LEFT,-1,pt).x<=node.size.x+1,"text fits "+line)
 			check(node.get_line_height()*node.get_line_count()<=node.size.y+1,"label height %dx%d in %f "%[node.get_line_height(),node.get_line_count(),node.size.y]+node.text)
+
+func visible_text(needle:String) -> bool:
+	for row in arcade.find_children("*","Label",true,false):
+		if row.is_visible_in_tree() and needle in row.text:return true
+	return false
+
+func check_equipment() -> void:
+	var apps:=Apps.new()
+	apps.host=host
+	apps.slug="games"
+	var original:=host.page.size
+	# Check the real game fit and input transforms without rebuilding a
+	# run when the player rotates during a choice or inventory inspection.
+	for variant in [[0,1,3,"Upgrade","Bolt damage  6 → 8","Burst damage  9 → 11"],
+			[1,6,1,"Downgrade","Health  2 / 64 → 1 / 39","-25 maximum HP"],
+			[1,0,10,"Upgrade","Health  2 / 34 → 52 / 84","+50 maximum HP"],
+			[2,3,2,"Downgrade","Bolt range  182 → 170","-12 bolt range"],
+			[2,4,4,"Same stats","Bolt range  194 → 194","Opal Prism"]]:
+		for action in [1,2,3]:
+			var run=Rules.create(3,77)
+			arcade._play(run)
+			run.gear.assign([1,2,3])
+			run.slot=variant[0]
+			run.gear[run.slot]=variant[1]
+			run.rank=variant[2]
+			run.hp=2
+			run.skills[4]=2
+			run.skills[5]=1
+			run.draft=run.LOOT
+			var prior:String=arcade.crypt._gear_name(run.slot,variant[1])
+			var found:String=arcade.crypt._gear_name(run.slot,run.rank)
+			var worn:Array=run.gear.duplicate()
+			arcade.crypt.prompt()
+			for wide in [true,false] if variant[0]==1 else [false,true]:
+				var screen:=Phone.PANEL if wide else Vector2(Phone.PANEL.y,Phone.PANEL.x)
+				host.surface.size=Vector2i(screen)
+				host.page.size=screen-Vector2(0,112)
+				apps.reflow()
+				layout()
+				check(host.page.get_global_rect().encloses(arcade.get_global_rect()),"Equipment panel fits the device")
+				check(visible_text(run.SLOTS[run.slot]+" slot") and visible_text("Replaces "+prior) and visible_text("Equip "+found),"Both items and slot before changing")
+				check(visible_text(variant[3]) and visible_text(variant[4]) and visible_text(variant[5]),"Compare effective stats "+str(variant))
+				check(visible_text("Keep "+prior) and visible_text("for %d gold"%(run.rank*3)) and visible_text("into a tonic"),"Keep choices show exact rewards")
+				click("Inventory   ·   I")
+				layout()
+				check(arcade.phase=="pack" and visible_text(prior) and visible_text("Comparing with "+found),"Inspect the current item and pending drop")
+				advance(3)
+				press(KEY_I)
+				check(arcade.phase=="draft" and not run.ticks and run.gear==worn and run.tape.is_empty(),"Inspection and reflow leave the choice untouched")
+			var choice:Button=arcade.overlay.find_child("Choice%d"%action,true,false)
+			check(choice!=null and choice.is_visible_in_tree(),"Loot action "+str(action))
+			if choice:tap(choice.get_global_rect().get_center())
+			if action==1:worn[variant[0]]=variant[2]
+			check(run.tape==[0,action] and run.gear==worn and run.draft==run.MAP,"Commit just one choice")
+			check(run.gold==(variant[2]*3 if action==2 else 0) and run.tonics==(2 if action==3 else 1),"Keep current item and collect the selected reward")
+			check(run.hp==(maxi(1,2+5*(variant[2]-variant[1])) if variant[0]==1 and action==1 else 2),"Preview matches health after equipping")
+			press(KEY_I)
+			check(visible_text(found if action==1 else prior) and not visible_text("Comparing with"),"Inventory reflects the committed item")
+			press(KEY_I)
+	host.surface.size=Vector2i(original)
+	host.page.size=original
+	apps.free()
 
 func check_games() -> void:
 	root.add_child(host)
@@ -238,9 +302,17 @@ func check_games() -> void:
 	click("Back to games")
 	click("Play",3)
 	host.reply.call(true,{"ticket":"route","seed":77},200)
-	press(KEY_SPACE)
-	advance(300)
 	var crypt=arcade.run
+	var idle=Rules.create(3,77)
+	for i in 37:idle.tick(0)
+	check(idle.hp==idle.maximum() and idle.warnings.size()==1,"Warning before the first hit")
+	for i in 500:idle.tick(0)
+	check(idle.ended and idle.draft<0 and idle.enemies[0].kind==1,"A stationary hero cannot clear the patrol")
+	for i in 400:
+		if crypt.ended or crypt.draft>=0:break
+		var cmd:=crypt_move(crypt,i,0)
+		if cmd:arcade._command(cmd)
+		advance(1)
 	check(arcade.phase=="draft" and crypt.visited==1,"first patrol survived")
 	if crypt.draft==crypt.LOOT:press(KEY_1)
 	layout()
@@ -277,6 +349,7 @@ func check_games() -> void:
 	check(crypt.depth==2 and crypt.sealed and crypt.level>1 and crypt.area()==1,"defeat guardian and descend with gear")
 	check(prompts.size()==4 and crypt.gear.max()>0 and crypt.skills.max()>0,"skill, map, trade and loot choices")
 	layout()
+	check_equipment()
 	arcade._menu()
 	click("Classics")
 	var old=host.page.get_child(-1)

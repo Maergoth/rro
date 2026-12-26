@@ -149,6 +149,7 @@ func _place_cup() -> void:
 		_paper.show()
 
 func _edge(at:Vector2) -> bool:
+	if work.active.get("openPour"):return false
 	var screen:Vector2=work.get_global_transform_with_canvas().affine_inverse()*_world(at)
 	return not Rect2(Vector2.ZERO,work.size).grow(-6.).has_point(screen)
 
@@ -337,7 +338,7 @@ func handle(event:InputEvent) -> bool:
 			staged=0
 			slot=0
 		elif not (staged&CUP) and glass.distance_to(at)<58.:dragging=CUP
-		elif not (staged&TICKET) and ticket.distance_to(at)<48.:dragging=TICKET
+		elif not work.active.get("openPour") and not (staged&TICKET) and ticket.distance_to(at)<48.:dragging=TICKET
 		else:return false
 		move(at)
 		_place_cup()
@@ -357,11 +358,11 @@ func handle(event:InputEvent) -> bool:
 		slot=drop
 		staged|=piece
 		get_tree().call_group("rro_audio","play_effect","glass_load" if piece==CUP else "paper")
-		if staged==(CUP|TICKET):destination="pass"
+		if staged==(CUP|TICKET) or (work.active.get("openPour") and staged==CUP):destination="pass"
 	elif piece==CUP and guest.has_area() and guest.has_point(at):
 		destination="guest"
 	else:
-		work._message("Drop on a numbered pad." if piece==TICKET else "Use a numbered pad or drag to the screen edge to walk.")
+		work._message("Drop on a numbered pad." if piece==TICKET or work.active.get("openPour") else "Use a numbered pad or drag to the screen edge to walk.")
 	_place_cup()
 	queue_redraw()
 	if destination:work._keep()
@@ -438,7 +439,8 @@ func _draw() -> void:
 		var corner:=(cursor+Vector2(-101,62)).clamp(Vector2(330,70),Vector2(1060,850))
 		_tag(Rect2(corner,Vector2(202,36)),str(work.order[held].label),aimed)
 	if not complete or work.keep.disabled:return
-	var seat:="%s  ·  Seat %d"%[work.active.tableLabel,int(work.active.seat)]
+	var unticketed:bool=work.active.get("openPour",false)
+	var seat:="" if unticketed else "%s  ·  Seat %d"%[work.active.tableLabel,int(work.active.seat)]
 	var over:=pad_at(cursor) if dragging else 0
 	for i in pads.size():
 		var center:=pads[i]
@@ -454,9 +456,9 @@ func _draw() -> void:
 		draw_arc(guest.get_center(),35,0,TAU,48,MINT if serving else PAPER,2,true)
 		_tag(Rect2(guest.get_center()-Vector2(74,74),Vector2(148,32)),seat,serving)
 	if dragging==CUP:
-		_tag(Rect2(596,789,408,38),"Drag to the screen edge to carry",true)
+		_tag(Rect2(596,789,408,38),"Drop on a free numbered pad" if unticketed else "Drag to the screen edge to carry",true)
 	for item in [CUP,TICKET]:
-		if (staged&item) or item==dragging or (item==TICKET and work._slots()<=0):continue
+		if (staged&item) or item==dragging or (item==TICKET and (unticketed or work._slots()<=0)):continue
 		var center:=glass if item==CUP else ticket
 		draw_arc(center,54,0,TAU,48,GOLD,2,true)
 		_tag(Rect2(center+Vector2(-68,57),Vector2(136,34)),"Drag glass" if item==CUP else "Drag ticket")

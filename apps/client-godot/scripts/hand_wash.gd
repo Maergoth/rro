@@ -13,15 +13,19 @@ var server_end:=0
 static func stage(left:float) -> String:
 	return "Wet hands" if left>4300. else "Lather" if left>3350. else "Scrub" if left>1250. else "Rinse"
 
+static func scrubbing(t:float) -> float:
+	return smoothstep(.6,1.28,t)*(1.-smoothstep(3.62,4.28,t))
+
 static func pose(actor,actor_scale:float,end:int) -> void:
 	var t:=(DURATION-float(end-Time.get_ticks_msec()))*.001
 	if t<0. or t>5.:return
-	var scrub:=sin(14.*t)
-	var motion:=smoothstep(0.,.45,t)*(1.-smoothstep(4.62,5.,t))
+	var scrub:=scrubbing(t)
+	var travel:=.041*sin(14.*t)*scrub
+	var motion:=smoothstep(0.,.38,t)*(1.-smoothstep(4.62,5.,t))
 	actor.orient("Spine",Basis.from_euler(Vector3(.1*motion,0.,0.)))
 	for side in [-1.,1.]:
-		var wrist:=Vector3(side*.021+scrub*.014,.97+.026*side,.324+scrub*side*.041)
-		actor.grip("_R" if side>0 else "_L",Vector3(side*.25,.77,.1).lerp(wrist,motion)/actor_scale,Vector3(side*.04,-.02,.08))
+		var wrist:=Vector3(side*(.067-.054*scrub)+.012*sin(t*6.),1.04+.026*side*scrub,.324-side*travel)
+		actor.grip("_L" if side>0 else "_R",Vector3(side*.25,.77,.1).lerp(wrist,motion)/actor_scale,Vector3(side*.04,-.02,.08))
 
 func stop() -> void:
 	if is_instance_valid(rig):rig.hide()
@@ -96,7 +100,7 @@ func animate(room,view) -> void:
 	rig.show()
 	var reach:=smoothstep(0.,.38,t)*(1.-smoothstep(4.62,5.,t))
 	var rinse:=smoothstep(3.62,4.28,t)
-	var scrub:=smoothstep(.6,1.28,t)*(1.-rinse)
+	var scrub:=scrubbing(t)
 	var origin:=Vector3(.012*sin(t*6.),-.43+.278*reach,-.29)
 	var travel:=.041*sin(14.*t)*scrub
 	for i in 2:

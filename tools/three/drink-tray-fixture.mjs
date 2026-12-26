@@ -8,9 +8,9 @@ import {tableParty,judgeSeats} from "../../dist/server/seat-service.js";
 import {judgeTray} from "../../dist/server/tray.js";
 import {visualChallenge} from "../../dist/server/visual-tasks.js";
 
-const rounds=[1,4,16,16].map((size,index)=>{
+const rounds=[1,4,16,16,16].map((size,index)=>{
   const seats=tableParty(Buffer.alloc(16),size,[],"").diners;
-  const targets=index===3?[16]:seats.map(s=>s.seat);
+  const targets=index===4?[16]:seats.map(s=>s.seat).slice(index===3?8:0,index===3?16:8);
   const context={menuId:"house",drinkId:"orange",drinkOnly:true,drinkTray:targets.length,
     seatPlan:{seats,targets,sides:[]}};
   const challenge=phase_index=>visualChallenge({id:"round-"+index,activity_id:"server-delivery-seat-match",
@@ -45,5 +45,5 @@ try{
     assert.equal(judgeTray(load.balance,results[i].positions).accuracy,100);
     assert.equal(judgeSeats(serve.recipe.serving.seats,targets,serve.parts,results[i].seats).accuracy,100);
   }
-  console.log("Perfect balance and delivery for 1, 4 and 16 guests and a seat 16 refill.");
+  console.log("Perfect balance and delivery for 1 and 4 guests, two trays for 16 guests and a seat 16 refill.");
 }finally{rmSync(dir,{recursive:true,force:true});}

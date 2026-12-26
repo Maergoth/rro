@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode unshaded, cull_disabled, depth_test_disabled, depth_draw_never, blend_add, fog_disabled;
+#include "res://scripts/street_shadows.gdshaderinc"
 
 // The car, street and walkers use different unshaded materials. Resolve
 // headlights on the visible surfaces together, in the bumper's frame.
@@ -44,6 +45,16 @@ void fragment() {
 	float throw_factor=(1.-smoothstep(reach*.26,reach,d))*smoothstep(.03,1.45,d);
 	float power=pool*above*throw_factor;
 	if(power<.001) discard;
+	if(projected_count>0 && p.y<.1) {
+		vec2 shade=vec2(0.);
+		for(int i=0;i<projected_count;i++) {
+			vec4 shape=projected_width[i];
+			float amount=projected_shade(p.xz,projected_axis[i],shape);
+			if(shape.z<0.)shade.x=max(shade.x,amount);
+			else shade.y=max(shade.y,amount);
+		}
+		power*=1.-.5*(shade.x+shade.y)*(1.-smoothstep(-.54,.10,p.y));
+	}
 
 	// Lift the actual pigment, retaining dark tyres, stripes and facial
 	// features. Roll off the remaining headroom on already bright surfaces.

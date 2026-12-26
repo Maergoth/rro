@@ -121,10 +121,10 @@ func run() -> void:
 	view.update_snapshot(frame)
 	if host.serving.get_child(1).mesh!=view.serving_trays._glass("water"):return fail("Replacement pour used an old recipe")
 	second.context.drinks=[]
-	for i in 14:second.context.drinks.append({"id":"water"})
+	for i in 6:second.context.drinks.append({"id":"water"})
 	frame.tasks.append(second)
 	view.update_snapshot(frame)
-	if host.serving.get_child_count()!=16:return fail("Lost glasses on a full tray")
+	if host.serving.get_child_count()!=8:return fail("Lost glasses on a full tray")
 	if not level_carry(view,"host"):return fail("Looking around tipped a mixed drink run")
 	first.state="completed"
 	var wine:={"id":"red-wine","glass":"wine","color":"8b1c33"}

@@ -12,6 +12,7 @@ signal rotated
 static var prefer_wide:=false
 var wide:=false
 var casing:Node3D
+var hand:MeshInstance3D
 var glass:MeshInstance3D
 var content_root:Control
 var twisting:=false
@@ -36,6 +37,7 @@ func present(content:Control,appearance:Dictionary,model_id:="slate") -> void:
 	add_child(stage)
 	var output:=TextureRect.new()
 	output.texture=stage.get_texture()
+	output.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR
 	output.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
 	output.mouse_filter=MOUSE_FILTER_IGNORE
 	add_child(output)
@@ -49,14 +51,14 @@ func present(content:Control,appearance:Dictionary,model_id:="slate") -> void:
 	casing=Node3D.new()
 	binding.add_child(casing)
 	_housing()
+	binding.get_child(-1).reparent(casing,false)
 	var outfit:=Looks.account(appearance)
 	_grip(Color(Looks.SKIN[outfit.tone]),Color(outfit.primary))
-	# Rotate the existing housing and hand as one. The display and its
-	# raycast plane always share the new aspect, including during a turn.
-	for child in binding.get_children():
-		if child!=casing:child.reparent(casing,false)
+	# The wrist stays below the device when the case turns in the hand.
+	hand=binding.get_child(-1)
 	_screen()
 	glass=binding.get_child(-1)
+	glass.mesh.material.texture_filter=BaseMaterial3D.TEXTURE_FILTER_LINEAR
 	set_wide(prefer_wide,false)
 	lift=0.
 	raised_at=Time.get_ticks_msec()
@@ -73,7 +75,7 @@ func set_wide(value:bool,animate:=true) -> void:
 	pixels=PANEL if wide else Vector2(PANEL.y,PANEL.x)
 	dimensions=pixels*(float(Devices.STYLES[model].height)/PANEL.y)
 	glass.mesh.size=dimensions
-	surface.size=Vector2i(pixels)*2
+	_resolution()
 	surface.size_2d_override=Vector2i(pixels)
 	content_root.size=pixels
 	if animate:
@@ -166,12 +168,34 @@ func _housing() -> void:
 	mesh.surface_set_material(0,Props.hand_material())
 	_piece(mesh)
 
+# Feed the physical screen at display resolution, independent of the world's
+# 3D quality setting. Bound the two passes on large and ultrawide displays.
+static func render_size(display:Vector2) -> Vector2i:
+	var scale:=minf(1.25,sqrt(8294400./maxf(1.,display.x*display.y)))
+	return Vector2i((display*scale).round().max(Vector2(2,2)))
+
+func _resolution() -> void:
+	var display:=size*get_screen_transform().get_scale().abs()
+	if display!=last_size and display.x>0. and display.y>0.:
+		last_size=display
+		stage.size=render_size(display)
+		refresh()
+	var density:=clampi(ceili(minf(stage.size.y*.82/pixels.y,stage.size.x*.85/pixels.x)),2,3)
+	var target:=Vector2i(pixels)*density
+	if surface.size!=target:surface.size=target
+
+func _hold() -> void:
+	# Intersect a ray from the centre towards the supporting palm with
+	# the rotated bezel, including the intermediate angles of a drag.
+	var ray:=Vector2(-1.,-.39).rotated(-roll)
+	var ratio:=ray.abs()/dimensions
+	var edge:=ray*(.5/maxf(ratio.x,ratio.y))+Vector2(-.015,0).rotated(-roll)
+	hand.rotation.z=-roll
+	hand.position=Vector3(edge.x,edge.y,0.)
+
 func _frame() -> void:
 	if not is_instance_valid(camera) or size.x<=0. or size.y<=0.:return
-	if last_size!=size:
-		last_size=size
-		stage.size=Vector2i(size*clampf(2000./size.x,.5,1.6))
-		refresh()
+	_resolution()
 	var risen:=1.-pow(1.-clampf((Time.get_ticks_msec()-raised_at)/270.,0.,1.),3.)
 	if lift==risen and redraw_frames==0:return
 	lift=risen
@@ -179,5 +203,6 @@ func _frame() -> void:
 	var frame:=Vector2(absf(cos(roll)),absf(sin(roll)))
 	var distance:=maxf(dimensions.dot(Vector2(frame.y,frame.x))/.82,dimensions.dot(frame)*size.y/size.x/.85)*.5/slope
 	binding.rotation=Vector3(lerpf(-.42,-.038,lift),.028,roll-.012)
+	_hold()
 	binding.position=Vector3(.003,-.17*(1.-lift),-distance)
 	stage.render_target_update_mode=SubViewport.UPDATE_ONCE

@@ -2,6 +2,7 @@ extends SceneTree
 ## Run headless with the staged 3D library. The first lamp is deliberately
 ## on the kitchen circuit so it cannot stand in for the whole room.
 const Video=preload("res://scripts/video_settings.gd")
+const RayPass=preload("res://scripts/rt_pass.gd")
 var room:=preload("res://scripts/iso_room.gd").new()
 var failures:=0
 
@@ -23,6 +24,73 @@ func check_fixture(fixture:Node3D,kitchen:bool) -> void:
 				check(part.get_active_material(i)==(room.interiors.kitchen_lens if kitchen else room.interiors.dining_lens),"Wrong circuit for "+fixture.name)
 			else:check(not part.get_surface_override_material(i),"Translucent fixture hardware on "+fixture.name)
 	check(glass>0,"No diffuser on "+fixture.name)
+
+func walk_pass() -> void:
+	room.preview_dimmer(0.)
+	room.lens.position=Vector3(7.,1.65,3.)
+	room.work_light(room.lens.position)
+	room._check_frontage()
+	room.hardware.collect_lights(room)
+	var selected:=0
+	var packed:=0
+	var peak:=0.
+	var sway:=0.
+	var elapsed:=0
+	var anchor:float=room.lens.environment.ambient_light_energy
+	for i in 720:
+		# Four seconds shifting weight on the pass, then two full trips
+		# into the kitchen and back. Walk at 4 m/s and pause at each end.
+		var x:=7.+.13*sin(i*TAU/60.)
+		if i>=240:
+			var phase:float=(i-240)%240/60.
+			if phase<1.5:x=7.+2.*clampf(phase*2.,0.,1.)
+			elif phase<3.5:x=9.-4.*clampf(phase-1.5,0.,1.)
+			else:x=5.+4.*(phase-3.5)
+		room.lens.position.x=x
+		var before:float=room.lens.environment.ambient_light_energy
+		var eye:Vector3=room.fixture_shadows.last_eye
+		var start:=Time.get_ticks_usec()
+		room._check_frontage(1./60.)
+		if room.hardware.collect_lights(room):packed+=1
+		elapsed+=Time.get_ticks_usec()-start
+		if room.fixture_shadows.last_eye!=eye:selected+=1
+		var fill:float=room.lens.environment.ambient_light_energy
+		peak=maxf(peak,absf(fill-before))
+		if i<240:sway=maxf(sway,absf(fill-anchor))
+		if i in [329,569]:check(fill>=.29,"Kitchen never reached working brightness")
+		if i in [449,689]:check(absf(fill-room.dining_fill)<.001,"Dining room did not return to the dimmer setting")
+	print("Kitchen pass 720 frames, exposure step ",peak,", sway ",sway,", fixture selections ",selected,", lamp packs ",packed,", sampling us ",elapsed)
+	check(peak<.005 and sway<.001,"Moving across the pass changed exposure abruptly")
+	check(selected<=32 and packed==0,"Crossing the pass kept reselecting or repacking fixed lamps")
+	room.work_light(Vector3(10.,1.65,3.))
+	room.refresh_lighting()
+	check(room.lens.environment.ambient_light_energy>=.29,"Reconfiguring the dimmer flashed the kitchen")
+
+func ray_parameters() -> void:
+	# Exercise the actual buffer layout without a GPU or an RT driver.
+	for i in RayPass.MAX_LIGHTS+8:
+		room._downlight(Vector3(.5+i%13,2.5,.25+floorf(i/13.)*.75),Color.WHITE,1.5,3.,55.)
+	var sampler=room.hardware
+	room.lens.position=Vector3(6.96,1.65,3.)
+	check(sampler.collect_lights(room) and sampler.lamps.size()==RayPass.MAX_LIGHTS*RayPass.LIGHT_FLOATS,"Oversized light buffer")
+	var effect:=RayPass.new()
+	effect.update_lights(5,.16,sampler.lamps,false,Vector3.UP,Color.WHITE,Vector3.ONE)
+	var full:=effect.view_parameters()
+	var header:=RayPass.HEADER*4
+	check(full.slice(header)==sampler.lamps.to_byte_array() and full.decode_float(33*4)==RayPass.MAX_LIGHTS,"Missing lamp payload")
+	room.lens.position.x=7.04
+	check(not sampler.collect_lights(room),"Crossing an integer coordinate reshuffled the closest lamps")
+	effect.update_fill(.29)
+	var camera:=effect.view_parameters()
+	check(camera.size()==header and is_equal_approx(camera.decode_float(34*4),.29) and camera.decode_float(33*4)==RayPass.MAX_LIGHTS,"Eye adaptation retransmitted fixed lamps or lost ambient")
+	room.lens.position.x+=1.5
+	check(sampler.collect_lights(room),"Walking past the capped set kept distant fixtures")
+	effect.update_lights(5,.29,sampler.lamps,true,Vector3.UP,Color.WHITE,Vector3.ONE)
+	var next:=effect.view_parameters()
+	check(next.slice(header)!=full.slice(header) and next.decode_float(35*4)==1.,"New selection or mirror state missing from buffer")
+	effect.update_lights(1,.57,PackedFloat32Array(),false,Vector3.UP,Color.WHITE,Vector3.ONE)
+	check(effect.view_parameters().decode_float(33*4)==0.,"Dark room still traced stale lights")
+	effect.release()
 
 func run() -> void:
 	Video.values={"fps":60,"vsync":false,"lighting":3,"shadows":3,"reflections":0}
@@ -55,6 +123,8 @@ func run() -> void:
 	var shadow:=room.shadow_owner
 	check(shadow!=null and lights.size()>8,"Missing fixtures or local shadow")
 	check(lights[0].position.x>7. and lights[1].position.x<7.,"Missing purchased pendants")
+	walk_pass()
+	room.work_light(Vector3(3.,1.65,3.))
 	for level in [0.,.4,1.,1.5,2.,0.]:
 		room.preview_dimmer(level)
 		var dining:float=room.lens.environment.ambient_light_energy
@@ -138,6 +208,7 @@ func run() -> void:
 	check(room.interiors.pendants.is_empty(),"Duplicate host pendant")
 	check_fixture(room.placed["owned"],false)
 	check(room.overhead[0].position.y>1.87 and room.overhead[0].position.y<2.,"Hanging lamp at face height")
+	ray_parameters()
 	room.queue_free()
 	await process_frame
 	if not failures:print("PASS Kitchen lights, bulbs, bar strips, house switch, fixture budget and floor changes")

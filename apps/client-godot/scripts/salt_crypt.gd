@@ -22,6 +22,7 @@ const EFFECTS:=["Bolts hit one more target.","Bolts deal +1 damage to nearby foe
 	"Slow each bolt target for 0.45 seconds longer.","Heal 1 more HP every fifth kill.","Carry another healing tonic.","Collect 6 gold."]
 const SLOTS:=["Lantern","Mantle","Prism"]
 const PREFIX:=["Plain","Brass","Cobalt","Jade","Opal","Coral","Flint","Amber","Ruby","Sun","Star"]
+const BONUS:=[1,5,12]
 var mode:=3
 var ticks:=0
 var points:=0
@@ -71,9 +72,11 @@ func roll(n:int) -> int:
 	state=state*48271%2147483647
 	return state%n
 
-func maximum() -> int:return 28+gear[1]*5+skills[5]*6
-func damage() -> int:return 3+gear[0]+skills[4]
-func reach() -> int:return 146+gear[2]*12
+func maximum() -> int:return 28+gear[1]*BONUS[1]+skills[5]*6
+func damage() -> int:return 3+gear[0]*BONUS[0]+skills[4]
+func reach() -> int:return 146+gear[2]*BONUS[2]
+func gear_delta() -> int:return (rank-gear[slot])*BONUS[slot]
+func equipped_hp() -> int:return maxi(1,hp+gear_delta()) if slot==1 else hp
 func threat() -> int:return visited-1+3*(depth-1)
 func required() -> int:return 8+4*(level-1)
 func multiplier() -> int:return 100+(visited-1)*12
@@ -138,16 +141,26 @@ func _visit(dest:int) -> void:
 	cooldown=mini(cooldown,30)
 	burst_at=-100
 	var chief:=4 if room==BOSS else 3 if room in [WARDEN,ELITE] else 0
-	var count:=mini(14,5+floori(threat()/3.))-(1 if chief else 0)
+	# A patrol always has a caster beyond starter range and a slow guard.
+	# Stagger each wall's entrances so foes cannot stack on the first tick.
+	var count:=mini(14,6+floori(threat()/3.))-(1 if chief else 0)
+	var caster:=-1 if chief else roll(2)
 	for i in count:
-		var kind:=chief if i==0 and chief else 0 if roll(8 if visited>1 else 5)<5 else 1+roll(2)
-		var health:int=[5,6,11,32,60][kind]+floori(threat()*.5)*(5 if kind==4 else 3 if kind==3 else 1)
+		var kind:=0
+		if i==0 and chief:kind=chief
+		elif i==caster:kind=1
+		elif not chief and i==3:kind=2
+		elif visited>1 and roll(8)>=5:kind=1+roll(2)
+		var health:int=[7,9,13,32,60][kind]+floori(threat()*.5)*(5 if kind==4 else 3 if kind==3 else 1)
 		health+=floori(threat()*threat()/55.)*(3 if kind==4 else 2 if kind==3 else 1)
-		var offset:=roll(285)
-		var x:=(564 if i%4 else 36) if i%4<2 else 38+offset*2%525
-		var y:=38+offset if i%4<2 else 42 if i%4==2 else 318
+		var edge:=i%4
+		var lane:=floori((280. if edge<2 else 432.)/ceili((count-edge)/4.))
+		var offset:=floori(i/4.)*lane+roll(lane-32)
+		var x:=(564 if edge else 36) if edge<2 else 100+offset
+		var y:=56+offset if edge<2 else 42 if edge==2 else 318
 		var p:=Vector2i(x,y)
-		enemies.append({"at":p,"previous":p,"hp":health,"max":health,"kind":kind,"delay":22+roll(30),"slow":0,"hit":-100})
+		var delay:=22+roll(18 if visited==1 else 30)
+		enemies.append({"at":p,"previous":p,"hp":health,"max":health,"kind":kind,"delay":delay,"slow":0,"hit":-100})
 
 func _drop(extra:int) -> void:
 	slot=roll(3)
@@ -200,9 +213,8 @@ func _choose(action:int) -> void:
 			draft=MAP if slot<0 else LOOT
 		LOOT:
 			if action==1:
-				var prior:=maximum()
+				hp=equipped_hp()
 				gear[slot]=rank
-				hp=maxi(1,hp+maximum()-prior)
 			elif action==2:gold+=rank*3
 			else:tonics+=1
 			slot=-1
@@ -276,7 +288,7 @@ func _fight(action:int) -> void:
 	elif area()==2 and elapsed%68==28:
 		for x in range(50,600,100):warnings.append({"at":Vector2i(x,hero.y),"radius":58,"delay":16,"power":5})
 	for e in enemies:
-		var speed:=maxi(1,mini(6,2+floori(threat()/7.))-(1 if e.kind in [2,4] else 0)-(2 if e.slow>0 else 0))
+		var speed:=maxi(1,mini(6,3+floori(threat()/7.))-(1 if e.kind in [2,4] else 0)-(2 if e.slow>0 else 0))
 		e.slow-=1
 		e.previous=e.at
 		if e.kind!=1 or e.at.distance_squared_to(hero)>172*172:e.at=_move(e.at,hero,speed)
@@ -296,13 +308,13 @@ func _fight(action:int) -> void:
 		else:
 			alive.append(e)
 			if hero.distance_squared_to(e.at)<=(35*35 if e.kind>=3 else 24*24):
-				_hit([2,2,4,4,6][e.kind]+floori(threat()/9.))
+				_hit([3,2,4,4,6][e.kind]+floori(threat()/9.))
 			if e.kind==1 or e.kind>=3:
 				e.delay-=1
 				if e.delay<=0:
 					var boss:bool=e.kind==4
 					warnings.append({"at":hero,"radius":74 if boss else 56 if e.kind==3 else 40,"delay":16,"power":6 if boss else 3})
-					e.delay=33 if boss else 55
+					e.delay=33 if boss else 48
 	enemies=alive
 	if hp<=0:ended=true
 	elif not enemies:_clear()

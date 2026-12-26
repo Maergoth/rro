@@ -112,7 +112,7 @@ func enter_and_leave(interrupt:bool) -> void:
 	var input_us:=Time.get_ticks_usec()-step
 	if not interrupt:check(b.driving,"Ready vehicle boards immediately")
 	var frame_us:=await finish_boarding(b)
-	check(passengers==[true],"One destination picker on actual boarding")
+	check(not passengers and not b.choosing,"Boarding leaves the driver in control")
 	print("Board input %.3f ms, peak boarding frame work %.3f ms"%[input_us*.001,frame_us*.001])
 	check(b.driving and b.in_garage and b.cockpit.hands and b.cockpit.cabin_view.cluster,"Prepared car can be boarded after walk-out")
 	check(b.cockpit.actor.find_children("*","Skeleton3D",true,false).size()==1,"No double-spawned driver")
@@ -162,25 +162,37 @@ func check_garage(position:Vector2,facing:int,width:int) -> void:
 	var b:=make(data)
 	await process_frame
 	var rect:Rect2=locate(b).get_meta("footprint")
-	var ratio:=Street.Block.Facade.parcel_scale(width,shell.height)
+	var ratio:=Street.Block.Facade.parcel_scale(width,shell.height,[],home)
+	var extra:=Street.Block.Facade.expansion(home)
 	var door:=Vector3(home.x+Street.Block.door_offset(home),0,home.z+facing*Street.Block.Facade.FRONT)
 	check(is_equal_approx(rect.size.x/(width*.5),rect.size.y/(shell.height*.5)),"Floor plan aspect ratio")
-	check(rect.size.y<=8.001,"Keep a passage behind deep floor plans")
+	check(rect.size.y<=8.001+extra.y,"Keep a passage behind deep floor plans")
 	if width==18:check(rect.size.is_equal_approx(Vector2(9.,8.)),"Family and terrace plans need their full footprint")
 	var facade=locate(b)
 	check(is_equal_approx(facade.get_node("WindowInterior").basis.y.length(),1.),"Furnishings retain full height even on large plots")
 	check(b.garage_position(b.parking,true)==data.parking,"Server parking address unchanged")
 	var garage_side:String=home.exterior.get("garageSide","")
-	var distance:float=(b.parking.x-door.x)*facing
+	var midpoint:=door.x-Street.Block.Facade.ENTRY_SHIFT*facing
+	var distance:float=(b.parking.x-midpoint)*facing
 	if garage_side:
-		check(is_equal_approx(distance,Street.Block.Facade.DRIVE*(1. if garage_side=="right" else -1.)),"Garage side from the street")
+		check(is_equal_approx(distance,(Street.Block.Facade.DRIVE+extra.x)*(1. if garage_side=="right" else -1.)),"Garage side from the street")
 	var inward:=1. if fposmod(home.x,40.)<20. else -1.
-	var center:float=home.x+inward*3.
-	check(absf(b.parking.x-center)+1.71<7. and absf(door.x-center)+Street.Block.Facade.HALF_SPAN<6.7,"House and bay stay within the 14 m property")
-	check(absf(b.parking.x-door.x)-1.55-Street.Block.Facade.HALF_SPAN>.76,"Walkable side passage between garage and house")
+	var center:float=home.x+inward*(3.+extra.x)
+	var half:=Street.Block.Facade.GARAGE_HALF
+	check(absf(b.parking.x-center)+half<7.+extra.x and absf(midpoint-center)+rect.size.x*.5<6.71+extra.x,"House and bay stay within the property")
+	check(absf(b.parking.x-midpoint)-half-rect.size.x*.5>.8,"Walkable side passage between garage and house")
 	check(b.car.position.distance_to(Vector3(Street.garage_slot(home).x,0,home.z-5.*facing))<.001,"Car centred in the garage")
 	check(b.walkable(b.boarding_point()),"Walkable garage apron")
-	check(not b.walkable(Vector2(b.parking.x+1.46,b.parking.z)),"Solid garage wall")
+	check(not b.walkable(Vector2(b.parking.x+Street.Block.Facade.GARAGE_POST,b.parking.z)),"Solid garage wall")
+	check(2.*(half-Street.Block.Facade.GARAGE_WALL)>=3.4,"Clear garage opening")
+	b.car_length=5.27
+	b.car_width=2.38
+	b.activity.set_process(false)
+	for actor in b.activity.cars+b.activity.walkers:actor.node.hide()
+	for dx in [-.47,0.,.47]:
+		for step in 31:
+			var at:=Street.point(b.parking)+Vector2(dx,step*.5*facing)
+			check(b.contacts.contact(b,at,b.parking.yaw,true)=="","Clear driveway for wide car "+str([position,dx,step,garage_side]))
 	b.hud.hide()
 	b.lens.look_at_from_position(door+Vector3(5.,2.5,11.*facing),door+Vector3(0,2.32,0))
 	await shot("home-%d-%d-%d-%s"%[width,position.x,position.y,garage_side])
@@ -193,9 +205,16 @@ func check_garage(position:Vector2,facing:int,width:int) -> void:
 	b.nearest()
 	check(not b.garage.is_empty(),"Garage entrance recognised for return")
 	if b.garage:
-		b.park(b.garage)
-		b.arrival.custom_step(2.)
-		check(saved==[data.parking] and b.can_board(),"Parked payload keeps original address and a usable boarding point")
+		b.position_2d=Street.point(b.garage)+Vector2(.18,0.)
+		b.yaw=b.garage.yaw+PI
+		b.car.position=Vector3(b.position_2d.x,0.,b.position_2d.y)
+		b.car.rotation.y=b.yaw
+		b.nearest()
+		press(b,KEY_E)
+		b.update_camera(.55)
+		b.drive(Vector2.LEFT,.01)
+		if b.exit_motion:b.arrival.custom_step(2.)
+		check(saved==[data.parking] and b.can_board(),"Exiting inside the garage keeps the original saved address and apron")
 	b.replace_front(home,home.id)
 	# MultiMesh transform readback requires a real renderer.
 	if DisplayServer.get_name()=="headless":
@@ -317,10 +336,12 @@ func run() -> void:
 	b.replace_front(home,"",shell)
 	check(not locate(b).has_node("Glazing"),"Private home never instantiates exposed contents")
 	b.free()
-	for side in ["","left","right"]:
-		home.exterior={"garageSide":side} if side else {}
-		for p in [Vector2(170,170),Vector2(190,170),Vector2(170,190),Vector2(190,190)]:
-			await check_garage(p,-1 if p.y==170. else 1,18 if p.y==170. else 24)
+	for shape in ["single","wide","block"]:
+		home.parcelShape=shape
+		for side in ["","left","right"]:
+			home.exterior={"garageSide":side} if side else {}
+			for p in [Vector2(170,170),Vector2(190,170),Vector2(170,190),Vector2(190,190)]:
+				await check_garage(p,-1 if p.y==170. else 1,18 if p.y==170. else 24)
 	await process_frame
 	print("Home facade checks ",errors)
 	quit(0 if not errors else 1)

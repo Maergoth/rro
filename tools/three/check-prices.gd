@@ -63,6 +63,16 @@ func run() -> void:
 	if not await until(ready):return
 	var e=menu_window
 	assert(e.catalog.size()>=116)
+	assert(e.soft_capacity==4 and e.soft_ids.size()>=10 and e.starter_pours)
+	await click(e.soft_button)
+	var soft=e.soft_book
+	assert(soft.options.size()==e.soft_ids.size() and soft.rows.size()==4)
+	for id in ["cola","lemonade","iced-tea"]:await click(soft.options[id])
+	assert(e.soft_lines(soft.selection).size()==4 and soft.rows[3].text==e.catalog["iced-tea"].label)
+	await click(soft.options.water)
+	assert(soft.status.text.contains("All 4") and "tap-water" not in soft.selection)
+	e.close()
+	assert(not is_instance_valid(e.soft_book) and e.soft_lines(e.drinks).size()==1)
 	var original:Dictionary=e.forecast.standard
 	assert(original.covers==24)
 	await click(e.edit_button)
@@ -94,6 +104,25 @@ func run() -> void:
 		else:assert(not page.price_box.visible)
 		await click(page.accept)
 	await click(e.plans.premium)
+	await click(e.soft_button)
+	soft=e.soft_book
+	for id in ["cola","lemonade","iced-tea","water"]:await click(soft.options[id])
+	await click(soft.accept)
+	assert(e.soft_lines(e.drinks).size()==4 and e.bar.size()==5)
+	await click(e.edit_button)
+	page=e.price_book
+	page.slots["tap-cola"].pressed.emit()
+	assert(page.matches.size()==1 and page.recipe.id=="cola")
+	page.price.text="1.35"
+	page.price.text_changed.emit("1.35")
+	await click(page.accept)
+	await click(e.edit_button)
+	page=e.price_book
+	page.slots.berry.pressed.emit()
+	assert(not page.matches.has("cola"))
+	page.matches["root-beer"].pressed.emit()
+	assert(page.accept.disabled and page.status.text.contains("full"))
+	e.close()
 	await click(e.volume)
 	assert(e.covers in [40,41])
 	e.volume.value=80
@@ -109,6 +138,7 @@ func run() -> void:
 	fetch()
 	if not await until(ready):return
 	assert(menu_window.charge("house")==325 and menu_window.item_for("soda").id=="coffee")
+	assert(menu_window.charge("tap-cola")==135 and menu_window.soft_lines(menu_window.drinks).size()==4 and not menu_window.starter_pours)
 	await click(menu_window.edit_button)
 	menu_window.price_book.matches.house.pressed.emit()
 	menu_window.close()
@@ -189,12 +219,20 @@ func run() -> void:
 	drill.catalog=saved_menu
 	drill.setup_menu(hub,house,"Training")
 	assert(drill.main_cards.size()==18)
+	assert(drill.drink_cards.size()==9 and drill.cards[drill.selection.drinkId].visible)
+	if drill.drink_page:await click(drill.prior_drinks)
+	assert(drill.prior_drinks.disabled)
+	await click(drill.following_drinks)
+	assert(drill.drink_page==1 and drill.following_drinks.disabled)
+	await click(drill.drink_cards.back())
+	assert(drill.cards[drill.selection.drinkId]==drill.drink_cards.back())
 	for i in 5:await click(drill.following)
 	assert(drill.main_page==5 and drill.following.disabled)
 	await click(drill.main_cards.back())
 	assert(drill.selection.menuId==saved_menu.choices.back().id)
 	drill.menu()
 	assert(drill.main_page==5 and drill.main_cards.back().visible)
+	assert(drill.drink_page==1 and drill.drink_cards.back().visible)
 	await shot("menu-training-full")
 	drill.queue_free()
 	hub.queue_free()

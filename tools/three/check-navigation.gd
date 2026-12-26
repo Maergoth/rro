@@ -1,11 +1,16 @@
 extends "check-commute-street.gd"
 ## Verify actual map controls, street pin navigation, and the heading-up display.
 
+func on_glass(h,p:Vector2) -> Vector2:
+	if h.device.has_method("release_screen"):h.device.elapsed=.3
+	h.device._frame()
+	return h.device.to_screen(h.chart.get_global_transform()*p)
+
 func mouse(h,p:Vector2,id:int=1,down:=true) -> void:
 	var e:=InputEventMouseButton.new()
 	e.pressed=down
 	e.button_index=id
-	e.position=h.chart.get_global_transform()*p
+	e.position=on_glass(h,p)
 	e.global_position=e.position
 	root.push_input(e,true)
 
@@ -45,17 +50,36 @@ func run() -> void:
 	h.show_map()
 	check(b.roads.zones.size()==4*b.roads.cells.x*b.roads.cells.y and b.roads.mask.get_size()==Vector2(b.roads.cells),"shared RGBA street and water mask")
 	await shot("gps-world")
+	var names:=[cafe.duplicate(),data.places[-1].duplicate()]
+	names[0].address="16 Harbor Row"
+	names[0].x=h.map_center.x
+	names[0].z=h.map_center.y
+	names[1].x=h.map_center.x-45.
+	names[1].z=h.map_center.y+37.
+	var base:Vector2=h.origin-h.map_center*h.factor
+	h.draw_names(h.chart,names,base,Vector2.ZERO,false)
+	var boxes:Dictionary=h.labeled.duplicate()
+	for box:Rect2 in boxes:
+		h.focus_pin(h.nearest_stop(box.get_center()))
+		h.draw_names(h.chart,names,base,Vector2.ZERO,false)
+		check(h.labeled==boxes and h.nearest_stop(box.get_center())==boxes[box],"hover cannot move labels")
+	check(boxes.size()==2,"crowded map with two stable labels")
+	h.sheet.plus.pressed.emit()
+	check(h.factor>h.base_factor and not h.sheet.minus.disabled,"zoom in button")
+	h.sheet.minus.pressed.emit()
+	check(is_equal_approx(h.factor,h.base_factor),"zoom out button")
+	h.reset_map()
 	var cursor=Vector2(385.,322.)
 	var world=h.map_center+(cursor-h.origin)/h.factor
 	mouse(h,cursor,4)
 	mouse(h,cursor,4,false)
-	check(h.factor>h.base_factor and world.distance_to(h.map_center+(cursor-h.origin)/h.factor)<.01,"wheel centered on cursor")
+	check(h.factor>h.base_factor and world.distance_to(h.map_center+(cursor-h.origin)/h.factor)*h.factor<.1,"wheel centered on cursor")
 	h.locate()
 	await shot("gps-zoom")
 	var center=h.map_center
 	mouse(h,cursor)
 	var m=InputEventMouseMotion.new()
-	m.position=h.chart.get_global_transform()*(cursor+Vector2(97.,-24.))
+	m.position=on_glass(h,cursor+Vector2(97.,-24.))
 	m.relative=Vector2(97.,-24.)
 	m.button_mask=MOUSE_BUTTON_MASK_LEFT
 	root.push_input(m,true)

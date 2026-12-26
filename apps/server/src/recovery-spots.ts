@@ -5,6 +5,7 @@ import {exteriorDoors} from "./trash-bags.js";
 type Point={x:number;y:number};
 type Door=Point & {edge:string};
 type Room=Point & {width:number;height:number;door:Door};
+export type IceMachine=Point & {id:string;width:number;height:number;rotation:number;front:Point[]};
 type Wall=Door & {openingType:string};
 type Plan={
   width:number;height:number;entrance?:Partial<Point>;
@@ -12,7 +13,7 @@ type Plan={
   objects:(Point & {definitionId:string;rotation:number;rank?:number})[];
   walls:Wall[];
 };
-type Places={walkIn:Room|null;dumpster:Room|null;walls:Wall[]};
+type Places={walkIn:Room|null;dumpster:Room|null;walls:Wall[];iceMachine:IceMachine|null};
 type Access=NonNullable<ReturnType<typeof floorAccess>>;
 const edges=["east","south","west","north"] as const;
 const sides=[[1,0],[0,1],[-1,0],[0,-1]] as const;
@@ -170,6 +171,56 @@ function partitions(plan:Plan,cold:Room){
   return walls;
 }
 
+// Keep the dispenser on its own two half-metre cells. The service side
+// needs two open places, for the ice hatch and the bucket tap. Never cover
+// another station's controls or turn a through aisle into a dead end.
+function dispenser(walls:Wall[],cold:Room|null,access:Access):IceMachine|null{
+  const {width,index,reached,reachable,blocked,room,fixtures,interactionPoints}=access;
+  if(!fixtures.some(f=>f.def.category==="Kitchen" || f.def.id==="bar-well" || f.def.id==="service-station"))return null;
+  const available=new Set(reachable.filter(n=>(room[n]==="kitchen" || room[n]==="storage") &&
+    !(cold && within(cold,n%width,Math.floor(n/width)))));
+  const traffic=new Set(Object.values(interactionPoints).flat().map(p=>index(Math.floor(p.x),Math.floor(p.y))));
+  for(const w of walls){
+    if(!["door","arch","service-door"].includes(w.openingType))continue;
+    const offset=sides[edges.indexOf(w.edge as typeof edges[number])];
+    available.delete(index(w.x,w.y));
+    if(offset)available.delete(index(w.x+offset[0],w.y+offset[1]));
+  }
+  const service=fixtures.find(f=>f.def.id==="bar-well")??fixtures.find(f=>f.def.id==="service-station");
+  const choices:{unit:IceMachine;score:number;a:number;b:number}[]=[];
+  for(const a of available){
+    if(traffic.has(a))continue;
+    const x=a%width,y=Math.floor(a/width);
+    for(const [side,[dx,dy]] of sides.entries()){
+      const across=side%2,b=index(x+across,y+1-across);
+      if(!available.has(b) || traffic.has(b) || (blocked[a]! & (across?1:2)))continue;
+      const points=[a,b].map(n=>index(n%width+dx,Math.floor(n/width)+dy));
+      if(points.some(n=>!available.has(n)) || (blocked[a]!|blocked[b]!) & (1<<side))continue;
+      const rear=1<<((side+2)%4);
+      const wall=Number(!!(blocked[a]! & rear))+Number(!!(blocked[b]! & rear));
+      const distance=service?Math.hypot(x-service.x,y-service.y):0;
+      const clear=points.filter(n=>!traffic.has(n)).length;
+      const front=points.map(n=>({x:n%width+.5,y:Math.floor(n/width)+.5}));
+      choices.push({a,b,score:wall*12+clear*8-distance,
+        unit:{id:"kitchen-ice",x,y,width:1+across,height:2-across,rotation:(side+3)%4*90,front}});
+    }
+  }
+  for(const {unit,a,b} of choices.sort((p,q)=>q.score-p.score)){
+    const seen=Uint8Array.from(reached);
+    seen[a]=seen[b]=0;
+    const start=reachable.find(n=>seen[n])!;
+    const queue=[start];
+    seen[start]=0;
+    for(const n of queue)for(const [side,[dx,dy]] of sides.entries()){
+      if(blocked[n]! & (1<<side))continue;
+      const next=index(n%width+dx,Math.floor(n/width)+dy);
+      if(seen[next]){seen[next]=0;queue.push(next);}
+    }
+    if(queue.length===reachable.length-2)return unit;
+  }
+  return null;
+}
+
 // Generate once per physical shell. Temporary table slides, occupancy, and
 // cosmetic wear never move a cooler around a player mid-shift.
 export function recoveryLayout(layout:Record<string,unknown>,content:ContentRegistry){
@@ -182,7 +233,10 @@ export function recoveryLayout(layout:Record<string,unknown>,content:ContentRegi
     const access=floorAccess({...layout,tableSlides:[]},content.furnitureById);
     const walkIn=access && cooler(plan,access);
     const dumpster=access && apron(plan,access);
-    places={walkIn,dumpster,walls:walkIn?partitions(plan,walkIn):[]};
+    const walls=walkIn?partitions(plan,walkIn):[];
+    const floor={...layout,tableSlides:[],walkToWork:true,walls:plan.walls.concat(walls)};
+    const service=floorAccess(floor,content.furnitureById);
+    places={walkIn,dumpster,walls,iceMachine:service && dispenser(floor.walls,walkIn,service)};
     if(cache.size>=128)cache.delete(cache.keys().next().value!);
     cache.set(key,places);
   }
@@ -193,5 +247,6 @@ export function recoveryLayout(layout:Record<string,unknown>,content:ContentRegi
   const cells=cold && cold.width>=5 && cold.height>=5?plan.cells.map(c=>
     within(cold,c.x,c.y) && (c.x===cold.x || c.x===cold.x+cold.width-1 || c.y===cold.y+cold.height-1)
       ?{...c,walkable:0}:c):plan.cells;
-  return {walkIn:cold,dumpster:bin && {...bin,target:dumpsterTarget(bin)},walls:plan.walls.concat(places.walls),cells};
+  return {walkIn:cold,dumpster:bin && {...bin,target:dumpsterTarget(bin)},iceMachine:places.iceMachine,
+    walls:plan.walls.concat(places.walls),cells};
 }

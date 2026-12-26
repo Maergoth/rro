@@ -71,7 +71,7 @@ func open(panel,tab:String) -> void:
 
 func btn(panel,title:String) -> Button:
 	for child in panel.page.find_children("*","Button",true,false):
-		if child.text==title and child.is_visible_in_tree():return child
+		if (child.text==title or (title=="Write post" and child.name=="WritePost")) and child.is_visible_in_tree():return child
 	return null
 
 func press(panel,title:String) -> void:
@@ -261,6 +261,37 @@ func run() -> void:
 	await rotate(left)
 	await press(left,"Back")
 	await press(left,"My posts")
+	# A post can reuse an album photo without transferring ownership. Draft
+	# text, selection order and audience survive rotation and editing.
+	await open(left,"camera")
+	left.apps._review(frame)
+	await press(left,"Save privately")
+	await open(left,"feed")
+	await press(left,"Add photos")
+	await press(left,"Photo 1")
+	await press(left,"Photo 2")
+	await rotate(left)
+	await press(left,"Done")
+	edit(left,"TextEdit",0,"Before and after")
+	await press(left,"Remove")
+	await press(left,"Edit photos")
+	await press(left,"Photo 1")
+	await press(left,"Done")
+	await rotate(left)
+	check(left.apps.social.draft=="Before and after" and left.apps.social.chosen.size()==2,"preserve caption and selection")
+	await press(left,"Post to friends")
+	await press(right,"Refresh")
+	check(right.apps.social.posts[0].attached==2 and right.apps.social.posts[0].body=="Before and after","received photos with caption")
+	await press(right,"Open photo")
+	await press(right,"Next ›")
+	check(right.apps.social.photo_index==1 and right.apps.social.photo.get_width()==1280,"view second HD photo")
+	await rotate(right)
+	await press(right,"‹ Previous")
+	await press(right,"‹ Feed")
+	await press(left,"My posts")
+	await press(left,"Delete post")
+	await press(left,"Confirm deletion")
+	check(left.apps.social.posts.size()==1,"Original picture retained after deleting second post")
 	await press(left,"Delete photo")
 	await press(left,"Confirm deletion")
 	check(left.apps.social.posts.is_empty(),"photo removed from Social")

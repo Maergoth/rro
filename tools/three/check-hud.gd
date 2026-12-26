@@ -62,10 +62,13 @@ func open_game_menu(restore:Callable) -> void:
 	game_menu=preload("res://scripts/game_menu.gd").new()
 	root.add_child(game_menu)
 	game_menu.setup(self,restore)
-func send_command(action:String,_shift:String,_body:Dictionary) -> void:
+signal command_acknowledged(id:String,result:Dictionary)
+signal command_rejected(id:String,message:String)
+func send_command(action:String,_shift:String,_body:Dictionary) -> String:
 	# No acknowledgement. Even a rejected command must give control back.
 	attempted=action
 	attempted_body=_body
+	return "sample-"+action
 func key(code:Key,repeat:=false) -> void:
 	var event:=InputEventKey.new()
 	event.keycode=code
@@ -863,6 +866,7 @@ func check_free_pour(data:Dictionary) -> void:
 	var s:=data.duplicate(true)
 	var original:=room.motion.position
 	var party:Dictionary=s.parties.front()
+	s.erase("softDrinks")
 	s.pourMenu=[{"id":"orange","label":"Orange fizz"},{"id":"lime","label":"Lime soda"}]
 	s.tasks=[{"id":"unmade","partyId":party.id,"label":"Drinks","challengeKind":"pour",
 		"phaseIndex":0,"context":{"deliverGlass":true}}]
@@ -875,6 +879,50 @@ func check_free_pour(data:Dictionary) -> void:
 	assert(attempted=="floor.pour" and attempted_body=={"drink":"lime"} and not started)
 	attempted=""
 	await check_fountain(bar)
+	var options:=[]
+	for i in 10:options.append({"id":"pop"+str(i),"label":"Soda "+str(i),"color":"8eb3aa","ml":250,"msPerMl":5})
+	for gun in [false,true]:
+		for limit in [4,10]:
+			hud.data.softDrinks=options
+			bar.capacity=limit
+			assert(hud._dispense(bar,gun))
+			var device=hud.picker
+			device._process(.5)
+			assert(device.lines.size()==limit)
+			for i in limit:
+				var target:Vector2=device.get_global_transform_with_canvas().affine_inverse()*device.camera.point(i)
+				assert(device.lines[i].get_rect().has_point(target) and device.get_rect().has_point(target))
+			device.lines.back().button_down.emit()
+			assert(attempted_body.line==limit-1 and attempted_body.drink==options.back().id if limit==10 else attempted_body.drink=="pop3")
+			device.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+			assert(not device.pressing() and not device.selecting)
+			device.lines[1].button_down.emit()
+			device.pressed=Time.get_ticks_msec()-1220
+			command_acknowledged.emit("sample-floor.pour",{"taskId":"tap"})
+			device.lines[1].button_up.emit()
+			device._process(.5)
+			assert(device.selecting and device.camera.cup.visible and device.pads[7].visible)
+			if gun:
+				var saved_bar=hud.data.get("bar")
+				hud.data.bar={"ready":[{"wellId":bar.objectId,"slot":1},{"wellId":"different","slot":2}]}
+				device.sync()
+				device._process(.01)
+				assert(not device.pads[0].visible and device.pads[1].visible)
+				if saved_bar==null:hud.data.erase("bar")
+				else:hud.data.bar=saved_bar
+			for pad in device.pads:assert(device.get_rect().has_point(pad.get_rect().get_center()))
+			hud.data.tasks.append({"id":"tap","steps":[{"actions":["pour"]}]})
+			device.pads[7].pressed.emit()
+			device._process(.01)
+			assert(attempted=="task.action" and attempted_body.tapSlot==8)
+			command_rejected.emit("sample-task.action","Occupied")
+			assert(not device.committing and device.selecting)
+			hud.data.tasks.pop_back()
+			hud._close_picker()
+			assert(attempted=="task.release" and not room.get_meta("overhead_grill"))
+			attempted=""
+			await process_frame
+	hud.data.erase("softDrinks")
 	var lime:={"id":"lime","state":"open","label":"Drinks","phaseIndex":0,"challengeKind":"tray","partyId":null,
 		"context":{"drinkOnly":true,"freePour":true,"pouredBy":room.local_id,"drinkLabel":"Lime soda","drinkTray":2}}
 	var orange:=lime.duplicate(true)
@@ -894,7 +942,7 @@ func check_free_pour(data:Dictionary) -> void:
 	hud.refresh(s)
 	bar=hud.events.filter(func(e):return e.key=="service-station").front()
 	assert(bar.glasses.size()==2 and bar.glasses[0].title.contains("2 × Lime soda"))
-	assert(hud._drink_batch(bar.rounds,16,"orange")=={"ids":["orange","lime"],"count":5})
+	assert(hud._drink_batch(bar.rounds,8,"orange")=={"ids":["orange","lime"],"count":5})
 	# The target is the actual glass or the little printed ticket below it.
 	var at:Vector3=bar.glasses[1].paper.get_center()
 	room.iso.lens.look_at(at)
@@ -924,8 +972,8 @@ func check_free_pour(data:Dictionary) -> void:
 	s.presences[0].traySize="large"
 	var large:=lime.duplicate(true)
 	large.id="large"
-	large.context.drinkTray=14
-	assert(hud._drink_batch([orange,lime,large])=={"ids":["lime","large"],"count":16})
+	large.context.drinkTray=6
+	assert(hud._drink_batch([orange,lime,large])=={"ids":["lime","large"],"count":8})
 	assert(hud._drink_batch([orange,large]).is_empty())
 	large.state="claimed"
 	assert(hud._drink_batch([lime,large]).is_empty())
@@ -988,7 +1036,7 @@ func check_free_pour(data:Dictionary) -> void:
 	s.tasks[1].context.handedOut=[1,0]
 	s.tasks[1].context.drinkTray=2
 	hud.refresh(s)
-	assert(hud._glasses_aboard()==2)
+	assert(hud._tray_spaces_used()==2)
 	use_place(hud.events.filter(func(e):return e.party==party.id).front())
 	assert(not is_instance_valid(hud.picker) and not attempted and started=="second")
 	started=""

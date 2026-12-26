@@ -71,7 +71,8 @@ func show_layout(exterior:Dictionary) -> void:
 	if address.has("snapshot"):
 		pivot=Transform3D(Basis.IDENTITY,Vector3(YARD_ORIGIN.x,0,YARD_ORIGIN.y))
 		for section in sections:lawn(section)
-		var walk:Array=[4,5] if not address.snapshot.get("buildSite",false) else []
+		var shift:=int(Facade.expansion(address).x)
+		var walk:Array=[4-shift,5-shift] if not address.snapshot.get("buildSite",false) else []
 		if address.get("hasGarage",true):walk.append_array([10,11,12,13])
 		for x in walk:
 			for y in range(-1,5):paving[Vector2i(x,y)]="stone"
@@ -106,7 +107,7 @@ func configure_lot() -> void:
 	# line. The adjoining square stays on the inward side of the block.
 	var inward:=1. if fposmod(float(address.get("x",10)),40.)<20. else -1.
 	var direction:=float(address.get("facing",1))*(-1. if address.get("flipPlan",false) else 1.)
-	extra_left=inward!=direction
+	extra_left=Facade.expansion(address).x>0. or inward!=direction
 	var shape:String=address.get("parcelShape","single") if address.exterior.get("grounds","lawn")=="lawn" else "single"
 	boundary=PRIMARY
 	for offset:Vector2i in [Vector2i.ZERO,Vector2i.RIGHT,Vector2i.UP,Vector2i(1,-1)]:
@@ -132,23 +133,35 @@ func on_lot(tile:Vector2i) -> bool:
 		if section.has_point(tile):return true
 	return false
 
+func envelope(clearance:float) -> Dictionary:
+	var extra:=Facade.expansion(address)
+	var plan:Dictionary=address.snapshot
+	var width:=float(plan.width)
+	var height:=float(plan.height)
+	var fit:=Facade.parcel_scale(int(width),int(height),[],address)
+	var entry:=floorf(width*.5)*.5+.25
+	var span:=maxf(entry*fit-Facade.ENTRY_SHIFT,(width*.5-entry)*fit+Facade.ENTRY_SHIFT)
+	var center:float=Facade.PORCH-extra.x
+	return {"left":floori(center-span-clearance),"right":ceili(center+span+clearance),"back":floori(-.5-height*.5*fit-clearance)}
+
 func can_pave(tile:Vector2i) -> bool:
 	if not on_lot(tile):return false
-	if not address.has("snapshot") or not PRIMARY.has_point(tile) or tile.y>=-1:return true
-	if address.get("hasGarage",true) and tile.y>=-7 and tile.x>=10 and tile.x<13:return false
-	var box:Dictionary=address.get("yard",{}).get("house",{"left":1,"right":10,"back":-8})
+	if not address.has("snapshot") or tile.y>=-1:return true
+	if address.get("hasGarage",true) and tile.y>=-7 and tile.x>=10 and tile.x<Facade.LOT:return false
+	var box:=envelope(0.)
 	return tile.x<box.left or tile.x>=box.right or tile.y<box.back
 
 func prop_issue(tile:Vector2i) -> String:
 	if not can_pave(tile):return "Keep the building clear."
-	if not PRIMARY.has_point(tile):return ""
+	if not address.has("snapshot"):return ""
+	var extra:=Facade.expansion(address)
 	if tile.y>=0:
-		if tile.x in [5,6]:return "Keep the front walk clear."
-		if address.kind=="home" and address.get("hasGarage",true) and tile.x in [9,10,11,12]:return "Keep the garage entrance clear."
+		if tile.x+int(extra.x) in [4,5,6]:return "Keep the front walk clear."
+		if address.get("hasGarage",true) and tile.x>=9 and tile.x<Facade.LOT:return "Keep the garage entrance clear."
 		return ""
-	if tile.y==-1:return "Keep the doors clear."
-	var box:Dictionary=address.get("yard",{}).get("access",{"left":1,"right":10,"back":-9})
-	if address.get("hasGarage",true) and tile.x>=9 and tile.y>=-8 or tile.x>=box.left and tile.x<box.right and tile.y>=box.back:return "Leave a passage around the house and garage."
+	if tile.y==-1 and tile.x<Facade.LOT:return "Keep the doors clear."
+	var box:=envelope(.85)
+	if address.get("hasGarage",true) and tile.x>=9 and tile.x<Facade.LOT and tile.y>=-8 or tile.x>=box.left and tile.x<box.right and tile.y>=box.back:return "Leave a passage around the house and garage."
 	return ""
 
 func visible_prop(item:Dictionary) -> bool:
@@ -413,19 +426,22 @@ func roofline(house:bool,width:float,roof:String,cover:Color,trim:Color) -> void
 			part("box",2.33,6.11,-3.74,.54,.04,.52,INK)
 
 func garage(wall:Color,cover:Color,glass:Color) -> void:
-	part("box",10.48,3.14,-3.,3.31,.26,6.14,cover)
+	var post:float=Facade.GARAGE_POST if address.has("snapshot") else 1.46
+	var width:float=post*2.+Facade.GARAGE_WALL
+	var opening:float=post*2.-Facade.GARAGE_WALL
+	part("box",10.5,3.14,-3.,width+.12,.26,6.14,cover)
 	if address.has("snapshot"):
 		var trim:=wall.darkened(.48)
 		var roof:String=address.get("exterior",{}).get("roof",{}).get("styleId","gable")
-		part("box",10.5,3.058,-2.99,3.34,.09,6.21,CREAM)
-		part("box",10.5,3.268,-2.99,3.38,.068,6.25,cover.darkened(.29))
+		part("box",10.5,3.058,-2.99,width+.15,.09,6.21,CREAM)
+		part("box",10.5,3.268,-2.99,width+.19,.068,6.25,cover.darkened(.29))
 		if roof!="flat":
-			part("hip",10.5,3.568,-3.,3.32,.54,6.18,cover)
-			part("box",10.5,3.84,-3.,1.89,.066,.11,cover.darkened(.29))
-		part("box",10.5,2.862,.008,3.12,.298,.14,trim)
-		part("box",10.5,2.733,.089,3.13,.061,.063,CREAM)
+			part("hip",10.5,3.568,-3.,width+.13,.54,6.18,cover)
+			part("box",10.5,3.84,-3.,width*.57,.066,.11,cover.darkened(.29))
+		part("box",10.5,2.862,.008,width+.02,.298,.14,trim)
+		part("box",10.5,2.733,.089,width+.03,.061,.063,CREAM)
 		for s in [-1.,1.]:
-			var x:float=10.5+s*1.46
+			var x:float=10.5+s*post
 			part("box",x,1.369,.045,.187,2.733,.113,CREAM)
 			part("box",x,.223,.062,.216,.445,.128,trim)
 			part("box",x,2.634,.09,.22,.17,.102,trim)
@@ -433,14 +449,14 @@ func garage(wall:Color,cover:Color,glass:Color) -> void:
 			part("box",x,2.351,.14,.133,.255,.14,BULB)
 	if address.get("mine",false) and address.get("street",false):
 		for side in [-1,1]:
-			var x:float=10.5+side*1.46
-			part("box",x,1.55,-3.,.18,3.1,5.98,wall)
+			var x:float=10.5+side*post
+			part("box",x,1.55,-3.,Facade.GARAGE_WALL,3.1,5.98,wall)
 			part("box",x-side*.095,.35,-3.,.034,.7,5.943,wall.darkened(.48))
 			part("box",x-side*.103,.711,-3.,.041,.042,5.942,cover)
 			part("box",x-side*.132,2.638,-1.645,.04,.067,3.31,INK)
 			part("box",x-side*.132,1.398,-.15,.04,2.48,.047,INK)
-		for i in 7:part("box",10.5,2.662,-.218-i*.376,2.601,.054,.367,cover.darkened(.35))
-		part("box",10.5,1.55,-5.94,3.1,3.1,.14,INK)
+		for i in 7:part("box",10.5,2.662,-.218-i*.376,opening-.14,.054,.367,cover.darkened(.35))
+		part("box",10.5,1.55,-5.94,width,3.1,.14,INK)
 		part("box",10.5,2.92,-3.78,1.44,.06,.22,BULB)
 		for side in [-1.,1.]:
 			part("box",10.5,2.263,-5.94+.092*side,1.52,.57,.061,wall.darkened(.36))
@@ -448,15 +464,19 @@ func garage(wall:Color,cover:Color,glass:Color) -> void:
 			for i in 7:part("box",10.5,2.051+i*.069,-5.94+.171*side,1.416,.03,.034,CREAM,.0,.4*side)
 		# The grass base rises 14 mm above zero. Set the concrete slab
 		# flush with the driveway and finish its edge with a drain.
-		part("box",10.5,.003,-3.,3.1,.04,6.,Surfaces.tagged(Color("9a9ea2"),Surfaces.FLOOR.stone))
-		for i in 2:part("box",10.5,.024,-2.-2.*i,2.67,.002,.014,Color("62676c"))
-		part("box",10.5,.025,-.183,2.65,.006,.099,INK)
-		for i in 3:part("box",10.5,.029,-.215+i*.032,2.655,.004,.013,Surfaces.tagged(Color("959ea4"),Surfaces.METAL))
+		part("box",10.5,.003,-3.,width,.04,6.,Surfaces.tagged(Color("9a9ea2"),Surfaces.FLOOR.stone))
+		for i in 2:part("box",10.5,.024,-2.-2.*i,opening-.07,.002,.014,Color("62676c"))
+		part("box",10.5,.025,-.183,opening-.09,.006,.099,INK)
+		for i in 3:part("box",10.5,.029,-.215+i*.032,opening-.085,.004,.013,Surfaces.tagged(Color("959ea4"),Surfaces.METAL))
+		if address.has("snapshot"):
+			for s in [-1.,1.]:
+				part("box",10.5+s*(post-.28),.029,-2.998,.063,.008,5.46,CREAM)
+				for i in 5:part("box",10.5+s*(post-.28),.029,.56+i*1.06,.079,.008,.62,CREAM)
 	else:
-		part("box",10.45,1.54,-3.,3.1,3.08,5.98,wall)
-		part("box",10.5,1.31,.006,2.86,2.62,.087,INK)
-		for i in 7:part("box",10.5,.201+i*.37,.067,2.69,.35,.056,cover)
-		for i in 4:part("box",9.55+i*.63,2.05,.107,.51,.21,.046,glass)
+		part("box",10.5,1.54,-3.,width,3.08,5.98,wall)
+		part("box",10.5,1.31,.006,opening+.12,2.62,.087,INK)
+		for i in 7:part("box",10.5,.201+i*.37,.067,opening-.05,.35,.056,cover)
+		for i in 4:part("box",10.5+(i-1.5)*opening*.23,2.05,.107,opening*.187,.21,.046,glass)
 
 func window(x:float,w:float,pane:Color,frame:Color) -> void:
 	part("box",x,1.48,.021,w+.18,1.85,.087,CREAM)

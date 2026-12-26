@@ -144,7 +144,8 @@ func _aim(hud,bar:Dictionary,lens:Camera3D) -> String:
 		if held and ((held=="hot" and state.hotLeft) or (held=="ice" and not state.hotLeft and state.loadsLeft)):
 			aimed={"operation":"pour","wellId":id}
 			return danger+("E   Pour hot water" if held=="hot" else "E   Pour ice")
-		if state.hotLeft:return danger+"Hot water from the sink   ·   %d left"%state.hotLeft
+		if not bar.get("machineId") and state.loadsLeft:return danger+"Clear floor space in the kitchen for the ice machine."
+		if state.hotLeft:return danger+"Hot tap on the ice machine   ·   %d left"%state.hotLeft
 		if state.crackedAt or not state.remaining:return danger+"Ice from the machine   ·   %d left"%state.loadsLeft
 		return "Ice   ·   %d / %d   ·   E   Work bar"%[state.remaining,state.capacity]
 	if held or not bar.get("machineId"):return ""

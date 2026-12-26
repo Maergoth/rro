@@ -48,9 +48,14 @@ func setup(host,initial: String) -> void:
 	slot_list=_scroll(Rect2(44,181,380,576))
 	var n:=0
 	for kind in GROUPS:
+		var entries:Array=[]
 		for data in editor.catalog.values():
 			if data.kind!=kind or (not data.original and not editor.options.has(data.id)):continue
-			var id:String=data.id
+			entries.append(data.id)
+		if kind=="drink":
+			for entry in editor.drinks:
+				if entry.begins_with("tap-"):entries.append(entry)
+		for id in entries:
 			var item: Dictionary=editor.item_for(id)
 			var b:=UI.button(slot_list.get_child(0),Rect2(0,70*n,356,64),"",_choose_slot.bind(id))
 			slots[id]=b
@@ -147,6 +152,7 @@ func _choose_slot(id:String) -> void:
 		recipe_list.set_deferred("scroll_vertical",int(matches[recipe.id].position.y)-210)
 
 func _eligible(item:Dictionary) -> bool:
+	if slot.begins_with("tap-"):return item.id==editor.recipe_id(slot)
 	if slot and item.kind=="drink" and editor.catalog[slot].kind=="drink" and not item.original:
 		return not editor.offered_elsewhere(item.id,slot)
 	if item.kind=="main" and editor.offered_elsewhere(item.id,slot):return false
@@ -231,9 +237,17 @@ func _typed() -> void:
 		status.text="Enter $0.00 to $60.00 with up to two decimal places."
 		total.text=""
 		return
+	if recipe.kind=="drink" and slot in editor.drinks:
+		if editor.offered_elsewhere(recipe.id,slot) or not editor.can_stock(slot,recipe.id):
+			accept.disabled=true
+			status.add_theme_color_override("font_color",Color("ad3d24"))
+			status.text="This drink is already stocked." if editor.offered_elsewhere(recipe.id,slot) else "All lines are full. Free a line in Soft drinks or upgrade the equipment."
+			total.text=""
+			return
 	cents=roundi(entry.to_float()*100)
 	total.text="Guest pays   "+editor.money(cents+(meal_base if recipe.kind=="main" else 0)) if recipe.kind!="side" else "No extra charge"
 	status.text="Save the menu to apply this to new tables." if not slot or editor.is_enabled(slot) else "This item is off. Turn it on in the menu before saving to offer it."
+	if slot.begins_with("tap-"):status.text="Change the flavor selection in Soft drinks."
 
 func _step(amount: int) -> void:
 	cents=clampi(cents+amount,0,6000)

@@ -224,7 +224,7 @@ for(const delay of [60_000,60_001])test("hot, fountain and well drinks reach the
     return view(Nico).tasks.find(r=>r.context.pourId===taskId).id;
   };
   const mug=prepare("espresso"),soda=prepare("soda");
-  send(Nico,"floor.tray",{objectId:station,operation:"take",size:"large"});
+  send(Nico,"floor.tray",{objectId:station,operation:"take",size:"small"});
   const load=(taskId,drinkLoads)=>{
     const {challenge}=send(Nico,"task.claim",{taskId,visual:true,drinkLoads});
     send(Nico,"task.action",{taskId,phase:0,inputs:visualAnswer(challenge)});

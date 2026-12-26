@@ -146,6 +146,20 @@ func build(b,place:Dictionary) -> void:
 	var x:=float(place.x)
 	var z:=float(place.z)
 	staff(Vector3(x,.05,z+2.341),"Clinic/"+place.id,int(place.get("firstLot",0)),TEAL,IVORY)
+	# The clerk, players and their equipment use lit materials, unlike
+	# the baked architecture. One short-range light covers the desk.
+	var lamp:=OmniLight3D.new()
+	lamp.name="ReceptionLight"
+	lamp.position=Vector3(0.,2.92,-1.91)
+	lamp.light_color=Color("fff3de")
+	lamp.light_energy=2.35
+	lamp.omni_range=4.6
+	lamp.omni_attenuation=.7
+	lamp.distance_fade_enabled=true
+	lamp.distance_fade_begin=26.
+	lamp.distance_fade_length=10.
+	lamp.shadow_enabled=false
+	add_child(lamp)
 	b._box(x,.002,z+10.,27.94,.02,27.94,"b0ab9f")
 	frontage(b,x,z,place.get("branchName","Central"))
 	reception(b,x,z)

@@ -103,7 +103,10 @@ func rotate_grip(interrupt:=false) -> void:
 	await until(func():return not phone.twisting and is_zero_approx(phone.roll),"settle rotation")
 	check(phone.wide==(before if interrupt else not before),"rotation direction or focus loss")
 	var pixels:=Vector2(1320,772) if phone.wide else Vector2(772,1320)
-	check(phone.pixels==pixels and panel.bounds.size==pixels and phone.surface.size==Vector2i(pixels)*2,"physical viewport resize")
+	check(phone.pixels==pixels and panel.bounds.size==pixels and phone.surface.size.x>=pixels.x*2 and Vector2(phone.surface.size).aspect()==pixels.aspect(),"physical viewport resize")
+	check(phone.hand.position.x<-phone.dimensions.x*.5 and phone.hand.position.y<0. and phone.hand.global_basis.y.y>.9,"Wrist should support the phone at the lower left")
+	check(phone._hit(phone.to_screen(pixels*.27)).distance_to(pixels*.27)<.2,"phone tap projection after rotation")
+	check(phone.render_size(Vector2(3440,1440)).x>=3440 and phone.render_size(Vector2(3840,2160))==Vector2i(3840,2160),"Retain native 4K and widescreen resolution")
 	check(panel.page.size==pixels-Vector2(0,112) and panel.launcher.dock.position.y==pixels.y-70,"screen and dock reflow")
 	if panel.launcher.body:
 		check(panel.launcher.body.size==panel.page.size-Vector2(40,136),"active app reflow")
@@ -426,7 +429,8 @@ func shop_on_street() -> void:
 	check(not game.phone_services.pending and street.destination.get("name")=="Lantern Cafe","indoor stop loaded on street")
 	street.position_2d=street.boarding_point()
 	street.take_seat()
-	if trip.choice and trip.choice.buttons.has("manual"):push(trip,"back")
+	check(not trip.choice,"No automatic menu on boarding")
+	trip.choose_destination()
 	if not await until(func():return trip.choice and trip.choice.buttons.has("homes"),"shop homes on GPS"):return
 	push(trip,"back")
 	street.hud.open_phone()
@@ -718,7 +722,7 @@ func television() -> void:
 	check(channel.station==0,"channel rotation")
 	use_item("sofa",Vector2(15.,10.5),.96)
 	check(room.interactions.seated!="","sit on sofa")
-	var delta:Vector3=channel.global_position-room.view.lens.global_position
+	var delta:Vector3=room.view.room.global_basis.orthonormalized().inverse()*(channel.global_position-room.view.lens.global_position)
 	room.view.yaw=atan2(-delta.x,-delta.z)
 	room.view.pitch=asin(delta.normalized().y)
 	room.view.eye_camera()

@@ -83,6 +83,10 @@ def native_app(kind, digest):
     csc = Path(os.environ['WINDIR']) / 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
     app = OUT / f'RRO-{kind}.exe'
     server = ['/define:SERVER', str(ROOT / 'tools/three/ServerLauncher.cs'), str(ROOT / 'tools/three/ServerPerformance.cs')] if kind == 'Server' else []
+    if kind == 'Server':
+        server.append(str(ROOT / 'tools/three/ServerRemote.cs'))
+        for name in ('index.html', 'app.js', 'app.css', 'bridge.mjs'):
+            server.append(f'/resource:{ROOT / "tools/three/remote-admin" / name},remote.{name}')
     subprocess.run([str(csc), '/nologo', '/target:winexe', '/platform:x64', '/optimize+',
                     '/reference:System.Windows.Forms.dll', '/reference:System.Drawing.dll', '/reference:System.Web.Extensions.dll', '/reference:Microsoft.CSharp.dll',
                     f'/win32icon:{ROOT / "tools/three/rro-mark.ico"}', f'/out:{app}',

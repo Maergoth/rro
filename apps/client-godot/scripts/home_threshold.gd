@@ -14,6 +14,7 @@ var cursor:=0
 var doorway:Dictionary={}
 var handle:Transform2D
 var unlocked:Dictionary={}
+var landing:Vector2
 
 # A deliberate reach for the handle (E or walking straight at the door)
 # opens one visit. While locked, stop short of the leaf. Once it swings,
@@ -28,6 +29,11 @@ func unlock(session:Dictionary) -> void:
 	if not matches(session):
 		discard()
 		prepare(doorway,session.data)
+	landing=Vector2(staged.draft.entry)+Vector2(.5,.5)
+	for person in session.people:
+		if person.id==trip.game.bootstrap.character.id:
+			landing=Vector2(person.x,person.y)
+			break
 	unlocked=session
 
 func matches(session:Dictionary) -> bool:
@@ -43,11 +49,19 @@ func step(dt:float) -> void:
 	if staged and candidate.id==doorway.id and street.entering_door==Vector2i(2,staged.draft.entry.x) and is_instance_valid(staged.front_leaf):
 		staged.front_leaf.swing(allowed,dt)
 		clear=allowed and staged.front_leaf.angle>=.62
-	var depth:float=(Vector2(lens.position.x,lens.position.z)-handle.origin).dot(handle.y)
-	var p:=handle.origin+handle.y*(-.20 if clear else minf(depth,.42))
-	var target:=Vector3(p.x,lens.position.y,p.y)
-	lens.position=lens.position.move_toward(target,dt*3.55*street.walk_scale)
-	if clear and lens.position.is_equal_approx(target):
+	var depth:float=(street.position_2d-handle.origin).dot(handle.y)
+	var p:=handle.origin+handle.y*minf(depth,.42)
+	var target:=Vector3(p.x,Room.Walking.EYE,p.y)
+	if clear:
+		# Use the admitted person's actual landing point in the same World3D.
+		# Cross the jamb before turning to an offset free tile on a busy landing.
+		var goal:=staged.room.transform*Vector3(landing.x*.5,Room.Walking.EYE,landing.y*.5)
+		var sill:=handle.origin-handle.y*.06
+		target=Vector3(sill.x,goal.y,sill.y) if depth>-.055 else goal
+	var next:=lens.position.move_toward(target,dt*3.55*street.walk_scale)
+	lens.position=next
+	street.position_2d=Vector2(next.x,next.z)
+	if clear and depth<=-.055 and next.is_equal_approx(target):
 		handle=Transform2D.IDENTITY
 		trip.cross_door(unlocked)
 
@@ -138,7 +152,9 @@ func _process(dt:float) -> void:
 	if cursor<0:
 		if is_instance_valid(staged.front_leaf):
 			staged.front_leaf.swing(false,dt)
-		staged._update_shadows(false,trip.street.lens)
+		if trip.street.stage.positional_shadow_atlas_size!=staged.viewport_3d.positional_shadow_atlas_size:
+			staged.Raster.configure(trip.street.stage,staged.viewport_3d.positional_shadow_atlas_size)
+		staged._update_shadows(false,trip.street.lens,dt)
 		return
 	build_more()
 
@@ -182,6 +198,7 @@ func prepare(place:Dictionary,data:Dictionary) -> void:
 	staged.viewport_3d.render_target_update_mode=SubViewport.UPDATE_DISABLED
 	staged.viewport_3d.size=Vector2i(2,2)
 	staged.dark_floors=trip.street.light_states.get(place.id,{}).duplicate(true)
+	staged.match_site(trip.street.room_frame(place,draft.limit.size).basis.x.length())
 	staged.setup(draft,true)
 
 func take(session:Dictionary) -> Room:

@@ -97,6 +97,18 @@ func run() -> void:
 	check_capture()
 	expect(bank.body.visible and not player.visible and not bank.clothing.is_empty(),"Missing the player's own reflection")
 	expect(not bank.camera.cull_mask&bank.panes[0].layers and not room.lens.cull_mask&room.MirrorBank.REFLECTION_ONLY,"Recursive layer or player clipping")
+	var wrist:int=player.bind.Hand_L[0]
+	var idle:Transform3D=player.rig.get_bone_global_pose(wrist)
+	room.actors.test.wash_until=Time.get_ticks_msec()+3000
+	bank.update(room,.016,true)
+	var scrub:Transform3D=player.rig.get_bone_global_pose(wrist)
+	expect(scrub.origin.distance_to(idle.origin)>.12,"Reflection did not reach for the sink")
+	room.actors.test.wash_until-=145
+	bank.update(room,.016,true)
+	expect(player.rig.get_bone_global_pose(wrist).origin.distance_to(scrub.origin)>.01,"Reflected hands stopped scrubbing")
+	room.actors.test.erase("wash_until")
+	bank.update(room,.016,true)
+	expect(player.rig.get_bone_global_pose(wrist).is_equal_approx(idle),"Interrupted wash left arms raised")
 	var gpu:=DisplayServer.get_name()!="headless"
 	for i in 2:
 		room.lens.position=bank.surface*Vector3(.12-i*.21,-.06,.75)

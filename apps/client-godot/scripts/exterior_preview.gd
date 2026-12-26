@@ -1,6 +1,6 @@
 extends "res://scripts/preview_surface.gd"
-## A single camera and a single static thumbnail atlas share the same
-## exterior kit as the street. No interior or character scene is created.
+## The exterior studio owns a camera. The home catalog draws over the
+## room's existing viewport and shares its camera, transform and controls.
 const Art=preload("res://scripts/exterior_art.gd")
 const UI=preload("res://scripts/atlas_ui.gd")
 const EMPTY:=Vector2i(-99,-99)
@@ -11,6 +11,7 @@ const RED:=Color("ff7864")
 class StudioModel:
 	extends Art
 	var default_left:=false
+	var attached:=false
 	func setup(place:Dictionary) -> void:
 		default_left=place.get("flipPlan",false)
 		super.setup(place)
@@ -21,7 +22,11 @@ class StudioModel:
 			# whole site to match the street, preserving the interior plan.
 			var left:bool=exterior.get("garageSide","left" if default_left else "right")=="left"
 			address.flipPlan=left
-			transform=Transform3D(Basis.from_scale(Vector3(-1,1,1)),Vector3(15.,0,0)) if left else Transform3D.IDENTITY
+			if attached:
+				address.exterior=exterior
+				var span:=Vector2i(address.snapshot.width,address.snapshot.height)
+				transform=Facade.plan_frame(address,span).affine_inverse()
+			else:transform=Transform3D(Basis.from_scale(Vector3(-1,1,1)),Vector3(15.,0,0)) if left else Transform3D.IDENTITY
 		super.show_layout(exterior)
 		if panes.is_empty():return
 		var windows:=preload("res://scripts/street_windows.gd").new()
@@ -32,7 +37,7 @@ class StudioModel:
 		windows.bake(self,surface)
 
 var model:=StudioModel.new()
-var lens:=Camera3D.new()
+var lens:Camera3D
 var icons:={}
 var prop_bounds:={}
 var brush_start:=EMPTY
@@ -57,6 +62,7 @@ func setup(place:Dictionary) -> void:
 	view.transparent_bg=true
 	mount(view)
 	mouse_filter=MOUSE_FILTER_STOP
+	lens=Camera3D.new()
 	view.add_child(lens)
 	view.add_child(model)
 	home=place.kind=="home"
@@ -66,7 +72,19 @@ func setup(place:Dictionary) -> void:
 	camera()
 	make_atlas()
 
+func attach(room,place:Dictionary) -> void:
+	mouse_filter=MOUSE_FILTER_IGNORE
+	home=true
+	model.attached=true
+	surface=room.viewport_3d
+	lens=room.lens
+	room.room.add_child(model)
+	model.setup(place)
+
 func camera() -> void:
+	if model.attached:
+		queue_redraw()
+		return
 	var focus:=Vector3(6.,2.,-.4).lerp(Vector3(6.,.65,2.15),clampf((zoom-1.)/.53,0.,1.))
 	lens.size=(12.9+minf(.83,absf(yaw))*5.)/zoom
 	var from:=Vector3(0,14.5+zoom*3.,22.).rotated(Vector3.UP,yaw)
@@ -144,7 +162,7 @@ func hold(item:Dictionary) -> void:
 	if item:
 		prop_info=item
 		ghost=model.prop(item.definitionId,0,item.colorId)
-		surface.add_child(ghost)
+		model.get_parent().add_child(ghost)
 		ghost.hide()
 
 func point(tile:Vector2i,valid:bool,grid:bool,start:=EMPTY) -> void:

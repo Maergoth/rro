@@ -135,7 +135,7 @@ func _result(ok:bool,data:Dictionary,status:int,action:String) -> void:
 		_row(1,"Mental",info.mental,info.mentalMax)
 		var full:bool=info.physical>=info.physicalMax and info.mental>=info.mentalMax
 		if not full:_offer(125,"Restore both to full","doctor",info.doctorCents,state.cashCents)
-		message.text="You’re in good health." if full else "Off duty only. Treatment restores both health pools immediately."
+		message.text="You’re in good health." if full else "Treatment fully restores Physical and Mental Health."
 	elif pump:
 		var ev:bool=info.kind=="electric"
 		_row(0,"Battery" if ev else "Gas",info.percent,100.)

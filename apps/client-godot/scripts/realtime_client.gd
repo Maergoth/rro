@@ -37,6 +37,10 @@ var action_ms := SEND_MS
 var next_action := 0
 var in_flight := 0
 var active_actions: Dictionary = {}
+# A recent command receipt is the only evidence of an actual host delay.
+# Empty rooms, gaps in movement and late network packets are inconclusive.
+var host_wait_ms:=-1
+var host_wait_at:=0
 var last_layout: Dictionary = {}
 var roster:Dictionary={}
 var pose_keys:Dictionary={}
@@ -100,6 +104,7 @@ func connect_world(base_url: String, session_token: String) -> void:
 
 func subscribe(shift_id: String) -> void:
 	subscribed_shift_id = shift_id
+	host_wait_ms=-1
 	dining=null
 	dining_rows={}
 	_clear_visit_menu()
@@ -474,6 +479,8 @@ func _process(_delta: float) -> void:
 				Hitches.record(&"snapshot_total",stamp)
 			"commands.ack":
 				in_flight=maxi(0,in_flight-1)
+				host_wait_at=Time.get_ticks_msec()
+				host_wait_ms=int(message.get("overrunMs",-1))
 				for answer in message.replies:apply_reply(answer,int(message.get("serverMs",-1)))
 				Hitches.record(&"input_replies",stamp)
 			"command.ack":

@@ -4,7 +4,9 @@ import {equipmentShop,purchaseEquipment} from "./equipment.js";
 import {barSections} from "./dining-tables.js";
 import {trimDrawer} from "./drawers.js";
 import {drawerKind,drawerSpace,ranked,rarity} from "./equipment-ranks.js";
+import {dispenser,softDrinkCapacity} from "./soft-drinks.js";
 import {physicalPlan,readShell,serviceShell} from "./floor-shell.js";
+import {recoveryLayout} from "./recovery-spots.js";
 import {classic,legacyRoomPlan,previousHall,roomPlan,type StarterObject} from "./room-plans.js";
 import {expandVenue,venueBar,venueFormat,type VenueFormat} from "./npc-venues.js";
 export {defaultFurnishings} from "./room-plans.js";
@@ -24,6 +26,7 @@ import { bayOptions, checkBuilding, changeLot, changeMount, lotProps, lotSize, o
 import type { ContentRegistry } from "./content.js";
 import { newId, transaction } from "./database.js";
 import {prepareOnce} from "./statements.js";
+import {collisionMap} from "./movement.js";
 import { aggregateFurnitureEffects, type FurnitureEffectsSummary } from "./furniture-effects.js";
 import { ApiError, type AuthenticatedAccount, type Database, type FurnitureDefinition } from "./types.js";
 
@@ -553,12 +556,13 @@ export function streetDiningRoom(db:Database,registry:ContentRegistry,id:string)
   if(!row.build_width||!row.build_height)throw new ApiError(409,"This lot has no dining room yet.");
   const plan=getLayout(db,registry,id,false);
   const {restaurantId,entrance,width,height,floorTypes,cells,walls,objects,rooms,restroom,
-    janitorDock,walkIn,dumpster,switches,tableSlides,toolBays}=plan;
+    janitorDock,walkIn,dumpster,iceMachine,switches,tableSlides,toolBays}=plan;
   const mounts=wallFixtures(plan,floorAccess({...plan,walkToWork:true},registry.furnitureById));
   const restaurant={id,name:row.name,regionId:row.region_id,concept:row.concept,style:row.style,
     isNpc:!!row.is_npc&&!row.owner_character_id};
   return {restaurant,lightLevel:row.light_level,layout:{restaurantId,entrance,width,height,
-    floorTypes,cells,walls,objects,rooms,restroom,janitorDock,walkIn,dumpster,...mounts,switches,tableSlides,toolBays}};
+    floorTypes,cells,walls,objects,rooms,restroom,janitorDock,walkIn,dumpster,iceMachine,...mounts,switches,tableSlides,toolBays,
+    collision:collisionMap(plan,registry)}};
 }
 
 export function getLayout(db: Database, registry: ContentRegistry, restaurantId: string, builder=true): Record<string, unknown> {
@@ -595,6 +599,7 @@ export function getLayout(db: Database, registry: ContentRegistry, restaurantId:
         const placed={...obj,id:String(obj.id),definitionId:String(obj.definitionId),state:String(obj.state),wear:Number(obj.wear),
           x:Number(obj.x),y:Number(obj.y),rotation:Number(obj.rotation),
           rank:Number(obj.rank),width:def?.width,height:def?.height,rarity:rarity(Number(obj.rank)),
+          ...(dispenser(String(obj.definitionId))?{softDrinkCapacity:softDrinkCapacity(Number(obj.rank))}:{}),
           ...(height?{tabletop:{height,sku:fitting??""}}:{})};
         // Match the standalone rating query, including legacy terminals.
         if(!placed.id.startsWith("pos_"))ratings.push({definitionId:placed.definitionId,rank:placed.rank,
@@ -616,9 +621,10 @@ export function getLayout(db: Database, registry: ContentRegistry, restaurantId:
   const facilities=amenities(layout,registry);
   const venue=facilities.restroom && facilities.restroom.width>4 && venueFormat(restaurantId,restaurant.build_width);
   if(venue)Object.assign(facilities,{rooms:venueRooms(venue)});
-  const plan={...layout,pos,...facilities} as unknown as Parameters<typeof openingChecklist>[3];
+  const fittings=builder?{iceMachine:recoveryLayout(layout,registry).iceMachine}:physicalPlan(shell,registry,layout);
+  const plan={...layout,pos,...facilities,...fittings} as unknown as Parameters<typeof openingChecklist>[3];
   const toolBays=cleaningBays(plan,!!restaurant.is_npc || property(db,restaurantId).structure==="Furnished",facilities.janitorDock);
-  return {...layout,pos,...facilities,toolBays,...(builder?{openingChecklist:openingChecklist(db,registry,restaurantId,plan,toolBays)}:physicalPlan(shell,registry,layout)),
+  return {...layout,pos,...facilities,toolBays,...fittings,...(builder?{openingChecklist:openingChecklist(db,registry,restaurantId,plan,toolBays)}:{}),
     ...(builder && !restaurant.is_npc?{equipmentShop:{...equipmentShop(db,registry,restaurantId),drawerSlots,
       monthlyCents:monthlyUpkeep(db,registry,restaurantId)+(pos.tablets&&pos.autoRenew?pos.monthlyCents:0)}}:{}),
     ...(pit?{activeDishMachineId:pit.id}:{})};

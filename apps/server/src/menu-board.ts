@@ -12,6 +12,11 @@ export const defaultDressings=["ranch","caesar","balsamic","honey-mustard"];
 export const dressings=data.dressings??defaultDressings;
 export const catalog=data.items.map(item=>({...item,offersDressings:item.toppingIds.some(id=>dressings.includes(id))}));
 const byId=new Map(catalog.map(x=>[x.id,x]));
+// Each single-pour, cold, non-alcoholic recipe can also occupy its own
+// nozzle. Keep the five original drink slots and their old orders intact.
+export const softSlots=new Map(catalog.filter(item=>item.kind==="drink" && item.mix?.length===1 &&
+  item.defaultTemperatureId==="cold" && ["Fountain","Water","Juice","Tea","Coffee"].includes(item.family))
+  .map(item=>["tap-"+item.id,{...item,original:false}]));
 const toppingRows=new Map(data.toppings.map(t=>[t.id,t]));
 export function topping(id:string){return toppingRows.get(id);}
 export const dressingChoices=dressings.map(id=>toppingRows.get(id)!);
@@ -46,7 +51,7 @@ export function boardDraft(existing:Board,body:Record<string,unknown>):Board{
       throw new ApiError(400,"Enter daily sales for each dish.");
     for(const [slot,count] of Object.entries(body.dailySales)){
       const dish=byId.get(slot);
-      if(!(dish?.original || dish?.kind==="main") || !Number.isInteger(count) || count<0 || count>999)
+      if(!(dish?.original || dish?.kind==="main" || softSlots.has(slot)) || !Number.isInteger(count) || count<0 || count>999)
         throw new ApiError(400,"Use a whole number from 0 to 999 for each menu slot.");
       dailySales[slot]=count;
     }
@@ -56,8 +61,9 @@ export function boardDraft(existing:Board,body:Record<string,unknown>):Board{
     const value=body[key]===undefined?existing[key]:body[key];
     if(!value || typeof value!=="object" || Array.isArray(value))throw new ApiError(400,"Choose a valid menu.");
     for(const [slot,id] of Object.entries(value)){
-      const base=byId.get(slot);
-      if(!base || (!base.original && (key==="variations" || base.kind!=="main")))throw new ApiError(400,"Unknown recipe slot.");
+      const tap=key==="prices"?softSlots.get(slot):undefined;
+      const base=tap??byId.get(slot);
+      if(!base || (!tap && !base.original && (key==="variations" || base.kind!=="main")))throw new ApiError(400,"Unknown recipe slot.");
       if(key==="variations"){
         // Beverage recipes carry their own ingredients and station. Keeping
         // them tied to a single base used to make coffee displace all sodas.
@@ -76,7 +82,7 @@ export function boardDraft(existing:Board,body:Record<string,unknown>):Board{
   return result;
 }
 export function recipeItem(slot:unknown,board?:Board){
-  return byId.get(board?.variations[String(slot)]??String(slot));
+  return softSlots.get(String(slot))??byId.get(board?.variations[String(slot)]??String(slot));
 }
 export function menuPrice(slot:string,board?:Board){
   return board?.prices[slot]??recipeItem(slot,board)?.priceCents??0;

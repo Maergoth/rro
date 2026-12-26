@@ -21,7 +21,7 @@ const ACTIONS := {
 	KEY_M:["map","Map / dining menu"],
 	KEY_V:["destination","Destination / home view"],
 	KEY_L:["headlights","Headlights"],
-	KEY_G:["garage","Garage / group up"],
+	KEY_G:["garage","Yard / group up"],
 	KEY_Z:["host_greeting","Host greeting / hold door"],
 	KEY_H:["staff_care","Use first aid / take a mental break"],
 	KEY_T:["toggle_tasks","Training / test drive"],

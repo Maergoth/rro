@@ -24,6 +24,7 @@ var location:=Vector2.INF
 var heading:=0.
 var stop:Dictionary={}
 var automatic:=false
+var editing:=false
 var street
 
 # Older radios have a fixed display. No render target or map update.
@@ -82,7 +83,7 @@ func show_rear(capture:SubViewport) -> void:
 	reverse_label.show()
 
 func update(view) -> void:
-	if not is_instance_valid(screen) or not view.driving or not is_visible_in_tree():return
+	if editing or not is_instance_valid(screen) or not view.driving or not is_visible_in_tree():return
 	if view.speed<-.05 and view.cockpit.cabin_view.touch_display():
 		var rear:SubViewport=view.cockpit.cabin_view.mirrors.capture
 		if rear and rear.render_target_update_mode!=SubViewport.UPDATE_DISABLED:
@@ -146,6 +147,8 @@ func draw_map() -> void:
 	var compass:=Vector2(409,39)
 	var north:=Vector2.UP.rotated(heading)
 	canvas.draw_circle(compass,28.,INK)
+	canvas.draw_rect(Rect2(9,9,85,34),INK)
+	canvas.draw_string(font,Vector2(15,34),"Maps",HORIZONTAL_ALIGNMENT_CENTER,73,22,PAPER)
 	canvas.draw_string(font,compass+Vector2(-16,9),"N",HORIZONTAL_ALIGNMENT_CENTER,32,25,PAPER)
 	canvas.draw_circle(compass+north*24.,5.,GOLD)
 	canvas.draw_rect(Rect2(0,194,SIZE.x,58),INK)

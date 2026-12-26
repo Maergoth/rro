@@ -58,8 +58,68 @@ func check_header_scale(b:Builder) -> void:
 			check(area.encloses(b.catalog.get_global_rect()) and area.encloses(b.tools.get_global_rect()),"Build tools fit on screen")
 			check(not b.catalog.get_global_rect().intersects(b.tools.get_global_rect()),"Catalog clears the footer")
 			check(not b.catalog.get_global_rect().intersects(b.bar.row.get_global_rect()),"Catalog clears the header")
+			var right:float=b.catalog.get_global_rect().position.x
+			for item:Button in b.catalog.tabs.values():
+				check(item.get_global_rect().position.x>=right-.1 and b.catalog.get_global_rect().encloses(item.get_global_rect()),"Catalog tab size "+item.text)
+				right=item.get_global_rect().end.x
 	Layout.restore({})
 	call_group("ui_scale_views","refresh_ui_scale")
+	await process_frame
+
+func full_block() -> void:
+	var b:=Offline.new()
+	root.add_child(b)
+	b.setup(self,fixture("country-block"),true)
+	await process_frame
+	var g:=b.garden
+	var yard:=g.view
+	var stage:=Rect2(Vector2.ZERO,b.stage.size)
+	check(yard.model.sections.size()==4 and not g.controls.has("garage"),"The full rural deed includes all four sections and no garage")
+	var saved:=Vector2i(27,4)
+	var local:=yard.model.local_cell(saved)
+	check(yard.model.saved_cell(local)==saved and not yard.model.prop_issue(local),"Far side tile maps back to its saved yard cell")
+	var before:=yard.model.get_child(0).get_instance_id()
+	b.draft.repaint(Rect2i(0,0,1,1),"oak-plank")
+	b.refresh()
+	check(yard.model.get_child(0).get_instance_id()==before,"Indoor finishes must not rebuild the yard")
+	var start:=Time.get_ticks_usec()
+	for mode in 2:
+		for turn in 4:
+			press(b,KEY_E)
+			for section:Rect2i in yard.model.sections:
+				for corner:Vector2i in [section.position,section.end,Vector2i(section.position.x,section.end.y),Vector2i(section.end.x,section.position.y)]:
+					check(stage.has_point(yard.pixel(corner.x,corner.y)),"Fit should include the entire block in either view")
+			check(yard.location(yard.pixel(local.x+.5,local.y+.5))==local,"Camera turn changed yard coordinates")
+			var p:=Vector2(b.draft.limit.size)*.75
+			check(b.view.grid(b.view.grid_to_screen(p,0.)).distance_to(p)<.01,"Camera turn changed room coordinates")
+		b.nav.overhead.pressed.emit()
+	print("Full block camera and projection checks %.1f ms"%[(Time.get_ticks_usec()-start)*.001])
+	press(b,KEY_G)
+	g.cards.roses.pressed.emit()
+	var ev:=InputEventMouseButton.new()
+	ev.button_index=MOUSE_BUTTON_LEFT
+	ev.pressed=true
+	ev.position=b.stage.get_global_transform_with_canvas()*yard.pixel(local.x+.5,local.y+.5)
+	root.push_input(ev,true)
+	ev.pressed=false
+	root.push_input(ev,true)
+	check(b.draft.yard.objects.size()==1 and b.draft.yard.objects[0].x==saved.x,"Normal pointer input reaches the far side of the lot")
+	g.controls.grounds.pressed.emit()
+	g.controls.designs.orchard.pressed.emit()
+	check(g.landscape and g.landscape.get_parent()==b.view.room and not b.draft.yard.has("grounds"),"Landscape preview shares the room and does not change the draft")
+	b.back()
+	check(not g.landscape and yard.model.sections.size()==4 and b.draft.yard.objects.size()==1,"Cancel restores individual tiles and decorations")
+	g.controls.grounds.pressed.emit()
+	g.controls.designs.terrace.pressed.emit()
+	g.controls.apply_grounds.pressed.emit()
+	check(g.landscape and b.draft.yard.grounds=="terrace" and not yard.model.visible_prop(b.draft.yard.objects[0]),"Applying a design hides dormant decorations")
+	press(b,KEY_V)
+	check(b.view.eye_view and not yard.model.visible and not g.landscape.visible,"First-person mode leaves the real street in charge")
+	press(b,KEY_G)
+	check(not b.view.eye_view and b.editing_yard and yard.model.visible and g.landscape.visible,"Garden from walking restores the entire plan")
+	press(b,KEY_Z,true)
+	check(not g.landscape and yard.model.visible_prop(b.draft.yard.objects[0]),"Undo restores the extra land")
+	b.free()
 	await process_frame
 
 func outside_from_room() -> void:
@@ -78,25 +138,28 @@ func outside_from_room() -> void:
 	await process_frame
 	put(b,"nightstand",Vector2i(3,1))
 	var cost:=b.draft.costs
-	check(cost>0 and b.nav.outside.visible and not b.nav.visitors.visible,"Homeowner needs an exterior button during build")
+	check(cost>0 and b.catalog.tabs.Garden.visible and not b.nav.visitors.visible,"Homeowner needs garden tools during build")
 	check(b.bar.title.text.contains("%d / %d pieces"%[b.draft.placed,b.draft.state.home.objectLimit]) and b.nav.save.text.contains(Builder.UI.money(cost)),"Header shows capacity and purchase quote")
 	await check_header_scale(b)
-	b.nav.outside.pressed.emit()
 	var garden:=b.garden
-	check(b.visible and b.editing_yard and garden.visible and not b.catalog.visible and not b.view.visible,"Outside uses the existing builder and stage")
-	check(garden.view.model.address.snapshot.levels[0].pieces.size()==3,"Pending furniture appears through the garden windows")
-	check(b.nav.outside.text=="Inside" and b.nav.save.text.contains(Builder.UI.money(cost)),"Keep the pending purchase visible outside")
+	check(not b.editing_yard and garden.view.model.is_visible_in_tree() and b.view.furnishings.get_child_count()==3,"The plan opens on the entire lot, including pending furniture")
+	check(garden.view.lens==b.view.lens and garden.view.surface==b.view.viewport_3d and garden.view.model.get_parent()==b.view.room,"Room and yard share one camera, world and viewport")
+	var pose:=b.view.lens.transform
+	b.catalog.tabs.Garden.pressed.emit()
+	check(b.visible and b.editing_yard and garden.visible and b.catalog.visible and b.view.visible,"Garden is part of the same catalog and stage")
+	check(garden.view.model.address.fromInside and not garden.view.model.has_node("WindowInterior") and b.view.lens.transform.is_equal_approx(pose),"Selecting garden tools preserves the cutaway, furnishings and camera")
+	check(b.nav.save.text.contains(Builder.UI.money(cost)),"Keep the pending purchase visible outside")
 	await check_header_scale(b)
-	check(garden.get_global_rect()==b.catalog.get_global_rect(),"Both catalogs use the same layout and scale")
-	press(b,KEY_V)
-	check(garden.view.overhead and not b.looking,"Outside view hotkey toggles the overhead camera")
+	check(b.catalog.get_global_rect().grow(1.).encloses(garden.get_global_rect()),"Garden tools fit in the shared catalog")
+	b.nav.overhead.pressed.emit()
+	check(garden.view.overhead and not b.looking,"Overhead view applies to the whole property")
 	var origin:=garden.view.pixel(2.,2.)
 	var zoom:=InputEventMouseButton.new()
 	zoom.pressed=true
 	zoom.position=origin
 	zoom.button_index=MOUSE_BUTTON_WHEEL_UP
 	b.stage_input(zoom)
-	check(garden.view.zoom>1. and origin.distance_to(garden.view.pixel(2.,2.))<.1,"Outside zoom stays on the pointed tile")
+	check(b.view.zoom<1. and origin.distance_to(garden.view.pixel(2.,2.))<.1,"Outside zoom stays on the pointed tile")
 	var pan:=InputEventMouseMotion.new()
 	pan.button_mask=MOUSE_BUTTON_MASK_MIDDLE
 	pan.relative=Vector2(30,15)
@@ -104,7 +167,7 @@ func outside_from_room() -> void:
 	b.stage_input(pan)
 	check(pan.position.distance_to(garden.view.pixel(2.,2.))<.1,"Middle mouse pans in the yard")
 	b.controls.fit.pressed.emit()
-	check(garden.view.pan==Vector3.ZERO and garden.view.zoom==1.,"Fit resets the yard camera")
+	check(b.view.pan==Vector3.ZERO and b.view.zoom==1.,"Fit resets the room and yard camera")
 	garden.tabs.Ground.pressed.emit()
 	var start:=InputEventMouseButton.new()
 	start.position=garden.view.pixel(1.5,2.5)
@@ -131,8 +194,13 @@ func outside_from_room() -> void:
 	check(b.draft.yard.objects.size()==1 and not b.draft.state.outside.exterior.objects,"Placement uses an independent draft")
 	pick.pressed=false
 	b.stage_input(pick)
+	mouse(b,Vector2(1.5,3),true)
+	mouse(b,Vector2(1.5,3),false)
+	check(b.piece.get("definitionId")=="bed" and not b.editing_yard,"Select indoor furniture with Garden open")
+	b.cancel()
 	pick.pressed=true
 	b.stage_input(pick)
+	check(b.editing_yard and garden.moving==0,"Select a garden piece directly from Furniture")
 	var drag:=InputEventMouseMotion.new()
 	drag.position=garden.view.pixel(new_tile.x+.5,new_tile.y+.5)
 	b.stage_input(drag)
@@ -142,17 +210,30 @@ func outside_from_room() -> void:
 	check(b.draft.yard.objects[0].x==2 and not garden.held,"Click-drag-release moves a yard object")
 	press(b,KEY_Z,true)
 	check(b.draft.yard.objects[0].x==1 and b.draft.costs==cost,"Undo a yard move, keep indoor purchases")
-	b.nav.outside.pressed.emit()
-	check(not b.editing_yard and b.catalog.visible and not garden.visible,"Return to the floor plan without a modal")
+	b.catalog.tabs.Furniture.pressed.emit()
+	check(not b.editing_yard and b.catalog.visible and not garden.visible and garden.view.model.visible,"Changing tools leaves the yard in place")
 	b.nav.undo.pressed.emit()
-	check(b.editing_yard and not b.draft.yard_dirty() and not b.draft.payload().has("outside"),"Undo across areas returns to the affected catalog")
+	check(not b.editing_yard and not b.draft.yard_dirty() and not b.draft.payload().has("outside"),"Undo across areas keeps the current tools")
 	b.nav.undo.pressed.emit()
 	check(not b.editing_yard and not b.draft.dirty(),"The previous undo reverts the indoor purchase")
 	b.nav.redo.pressed.emit()
 	b.nav.redo.pressed.emit()
-	check(b.editing_yard and b.draft.yard.objects.size()==1 and b.draft.costs==cost,"Redo restores both areas in order")
+	check(not b.editing_yard and b.draft.yard.objects.size()==1 and b.draft.costs==cost,"Redo restores both areas in order")
+	drag.position=garden.view.pixel(1.5,2.5)
+	b.stage_input(drag)
+	press(b,KEY_X)
+	check(not b.draft.yard.objects and b.draft.costs==cost,"X from the furniture catalog removes a pointed decoration")
+	b.nav.undo.pressed.emit()
+	point_at(b,Vector2(1.5,3))
+	press(b,KEY_X)
+	check(b.draft.stored.size()==1 and b.draft.yard.objects.size()==1,"X from Garden stores a piece of indoor furniture")
+	b.nav.undo.pressed.emit()
+	check(not b.editing_yard and not b.draft.stored,"Undo restores the furniture without changing tabs")
+	press(b,KEY_G)
 	garden.tabs.Building.pressed.emit()
+	check(not garden.view.model.address.fromInside,"The siding and roof tool shows the finish on this property")
 	garden.controls.garage.pressed.emit()
+	check((garden.view.model.transform*garden.Art.Facade.plan_frame(garden.view.model.address,b.draft.limit.size)).is_equal_approx(Transform3D.IDENTITY),"Garage side keeps the plan aligned with the street")
 	var order:=b.draft.payload()
 	check(order.outside.version==market.state.outside.version and order.outside.exterior.has("garageSide") and order.layout.objects.size()==3 and order.expectedCents==-cost,"A single request covers the home, yard and furniture")
 	market.back()
@@ -163,7 +244,7 @@ func outside_from_room() -> void:
 	market.back()
 	b.discard()
 	check(not b.draft.dirty() and not b.garden and not b.editing_yard and b.view.visible,"Discard releases the yard and restores both areas")
-	check(not b.nav.outside.visible and b.nav.visitors.visible,"Access returns outside build mode")
+	check(not b.catalog.visible and b.nav.visitors.visible,"Access returns outside build mode")
 	await process_frame
 	check(b.looking and b.bar.is_visible_in_tree() and b.bar.inventory_button.is_visible_in_tree(),"Home keeps the shared header in first person")
 	check(b.size==Vector2(1600,900) and b.bar.get_global_rect().size.x>=1599.,"Live home uses the full player viewport")
@@ -466,14 +547,16 @@ func home_shadows(b:Builder) -> void:
 		Video.values.shadows=level
 		view.refresh_lighting()
 		check(not view.hardware.effect and not view.shadow_owner,"Home shadows require RT or a fixed lamp")
-		check(view.viewport_3d.positional_shadow_atlas_size==[0,1024,2048,4096][level],"Wrong home shadow atlas")
+		check(view.viewport_3d.positional_shadow_atlas_size==[0,1024,2048,2048][level],"Wrong home shadow atlas")
 		for lamp:SpotLight3D in [first,last]:
 			view.motion.position=Vector2(lamp.position.x,lamp.position.z)*2.
 			view.eye_camera()
+			for i in 42:view._update_shadows(false,null,.016)
 			var lights:=view.overhead.filter(func(light):return light.shadow_enabled)
-			check(lights.size()<=[0,2,4,8][level] and lights.has(lamp)==(level>0),"Nearby fixture missing or too many maps")
+			check(lights.size()<=[0,2,4,14][level] and lights.has(lamp)==(level>0),"Nearby fixture missing or too many maps")
 			check(lights.all(func(light):return light.visible and light.shadow_opacity==1.),"Home shadows faded in late")
-		check(not first.shadow_enabled,"Walking across the house left the distant lamp shadowed")
+		var toward:=view._pool(first)-view.lens.global_position
+		check(not first.shadow_enabled,"Distant fixture at tier %s, distance %.2f, facing %.3f"%[level,toward.length(),-view.lens.global_basis.z.dot(toward.normalized())])
 	var tile:Vector2i=last.get_meta("tile")
 	view.toggle_lights(tile)
 	check(not last.shadow_enabled,"Switched-off fixture retained a shadow map")
@@ -496,13 +579,15 @@ func home_shadows(b:Builder) -> void:
 			var origin:=entry.position-Vector3(entry.get_meta("outward"))*(4.5+.15*step)
 			origin.y=LocalWalk.EYE
 			view.lens.look_at_from_position(origin,view._pool(entry))
-			view._update_shadows()
+			for i in 42:view._update_shadows(false,null,.016)
 			check(entry.shadow_enabled and entry.shadow_opacity>.98,"Door lost a visible shadow while backing away on tier %s"%quality)
 		# Distance is measured to the lit surface, several metres inside
 		# the doorway. Walk beyond the close-range band before turning.
 		view.lens.position-=Vector3(entry.get_meta("outward"))*1.65
 		view.lens.rotate_y(PI)
-		view._update_shadows()
+		view._update_shadows(false,null,.016)
+		check(entry.shadow_enabled and entry.shadow_opacity>.90 and entry.shadow_opacity<1.,"Turning away snapped off the doorway shadow")
+		for i in 22:view._update_shadows(false,null,.016)
 		check(not entry.shadow_enabled,"A distant off-camera doorway kept its shadow")
 	view.lens.transform=old_pose
 	view.perspective(false)
@@ -1043,9 +1128,13 @@ func check_flights() -> void:
 	check(d.level==19 and not b.view.through_stairs,"Top floor should end in a guard")
 	press(b,KEY_G)
 	var yard:=b.garden.view
-	check(b.editing_yard and not b.controls.floor.visible,"Outside replaces floor navigation")
-	check(yard.model.address.snapshot.levels.size()==20 and yard.model.address.snapshot.levels[19].gaps,"Garden preview shows all pending floors and open walls")
-	press(b,KEY_V)
+	check(b.editing_yard and b.controls.floor.visible and b.view.visible and yard.model.visible,"Floor navigation and yard remain visible together")
+	press(b,KEY_PAGEDOWN)
+	check(d.level==18 and b.editing_yard and b.view.through_stairs,"Garden tools do not interrupt floor changes")
+	press(b,KEY_PAGEUP)
+	b.garden.tabs.Building.pressed.emit()
+	check(yard.model.address.snapshot.levels.size()==20 and yard.model.address.snapshot.levels[19].gaps,"Roof preview includes all pending floors and open walls")
+	b.nav.overhead.pressed.emit()
 	check(yard.lens.position.y>20.*Builder.Garden.Art.Facade.STOREY and yard.location(yard.pixel(1.5,2.5))==Vector2i(1,2),"Overhead view clears the tower roof and retains tile alignment")
 	press(b,KEY_G)
 	check(d.level==19 and b.controls.floor.visible and not d.yard_dirty(),"Return to the selected storey without an outdoor charge")
@@ -1093,6 +1182,7 @@ func run() -> void:
 	await room_input()
 	await check_switch_use()
 	await check_flights()
+	await full_block()
 	await outside_from_room()
 	var b:=Offline.new()
 	root.add_child(b)

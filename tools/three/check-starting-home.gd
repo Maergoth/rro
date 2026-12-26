@@ -31,6 +31,8 @@ func check_parcels() -> void:
 	picker.controls.confirm.pressed.emit()
 	var map:=picker.picker
 	assert(not picker.page.visible and map.controls.confirm.disabled)
+	assert(map.shape=="block" and map.choices.block.text.contains("28 × 28 m"))
+	assert(map.choices.single.text.contains("14 × 14 m"))
 	picker.back()
 	assert(picker.page.visible and not picker.parcel)
 	pending.pop_back().call(false,{},409)
@@ -53,6 +55,7 @@ func check_parcels() -> void:
 	map.choices.block.pressed.emit()
 	data.vacant=[0.,1.,4.,5.]
 	pending.pop_front().call(true,data,200)
+	assert(map.dimensions.text.contains("28 × 28 m usable") and map.dimensions.text.contains("3.10 acres on map"))
 	map.controls.more.pressed.emit()
 	assert(map.zoom==2.)
 	map.controls.fit.pressed.emit()
@@ -69,6 +72,21 @@ func check_parcels() -> void:
 	picker.controls.confirm.pressed.emit()
 	assert(response.parcel=={"lot":1,"shape":"block"} and response.expectedCents==quote.priceCents)
 	picker.failed("Choose another address")
+	picker.controls.parcel.pressed.emit()
+	map=picker.picker
+	pending.pop_front().call(true,data,200)
+	assert(map.shape=="block" and map.current==1 and map.address.text=="103 Alder Street")
+	map.choices.single.pressed.emit()
+	var standard:Dictionary=data.merged({"size":sizes[0]},true)
+	pending.pop_front().call(true,standard,200)
+	assert(map.current==1 and map.dimensions.text.contains("14 × 14 m usable"))
+	map.controls.confirm.pressed.emit()
+	picker.controls.parcel.pressed.emit()
+	map=picker.picker
+	assert(map.shape=="single" and map.current==1,"A chosen lot overrides a larger build default")
+	pending.pop_front().call(true,standard,200)
+	assert(map.current==1 and map.address.text=="103 Alder Street")
+	picker.back()
 	picker.controls.areas.city.pressed.emit()
 	assert(not picker.parcel and not picker.quoted)
 	picker.free()

@@ -330,6 +330,7 @@ func run() -> void:
 	command_acknowledged.emit("8",{"carrying":"walk-away"})
 	assert(panel.finished and not current_floor.has_meta("overhead_grill") and sent.size()==8)
 	await process_frame
+	await _test_open_pour(recipe)
 	_test_pos()
 	current_floor.queue_free()
 	await process_frame
@@ -338,6 +339,70 @@ func run() -> void:
 	await create_timer(.3).timeout
 	print("PASS Bar ticket routing, reserve, measurement, retries, blending, garnish, queue, release, age and receipt.")
 	quit()
+
+func _test_open_pour(recipe:Dictionary) -> void:
+	sent.clear()
+	var bar:Dictionary=latest_snapshot.bar
+	bar.tickets=[]
+	bar.menu=[{"id":"island","label":"Island punch","alcoholic":true,"frozen":true}]
+	bar.offMenu=[{"id":"red-wine","label":"House red","alcoholic":true,"frozen":false}]
+	panel=Work.new()
+	root.add_child(panel)
+	panel.setup(self,"well")
+	panel.camera.update(.5)
+	await process_frame
+	panel.tabs[2].pressed.emit()
+	assert(panel.rack.size()==2 and panel.rack[1].id=="red-wine")
+	panel.rows[0].pressed.emit()
+	assert(sent.back()==["bar.claim",{"wellId":"well","recipeId":"island"}])
+	command_acknowledged.emit("1",{"ticketId":"solo","openPour":true})
+	bar.preparing=[{"id":"solo","wellId":"well","openPour":true,"claimedByCharacterId":"bartender","recipe":recipe,"label":"Island punch"}]
+	panel.refresh(latest_snapshot)
+	assert(panel.active.openPour and panel._phase()=="pour")
+	press(2,1000)
+	press(1,1333)
+	press(0,333)
+	press(0,3400)
+	panel._down(0)
+	assert(panel._phase()=="done")
+	var hand:=panel.gestures
+	drag(hand.ticket,hand.pads[1])
+	assert(not hand.staged and sent.size()==1)
+	drag(hand.glass,hand._local(panel.get_global_transform_with_canvas()*Vector2(1,panel.size.y*.54)))
+	assert(not hand.staged and sent.size()==1)
+	drag(hand.glass,hand.pads[4])
+	assert(sent.size()==2 and sent.back()[0]=="bar.keep")
+	var mix:Dictionary=sent.back()[1]
+	assert(mix.slot==5 and not mix.has("ticketSlot") and mix.destination=="pass" and mix.ticketId=="solo")
+	command_acknowledged.emit("2",{"openPour":true,"slot":5})
+	bar.preparing=[]
+	bar.ready=[{"id":"solo","wellId":"well","slot":5,"openPour":true,"drinkId":"island","label":"Island punch","seat":0}]
+	panel.refresh(latest_snapshot)
+	assert(panel.rack[0].id=="solo" and panel.row_status[0].text=="Discard")
+	panel.rows[0].pressed.emit()
+	assert(panel.row_status[0].text=="Confirm" and sent.size()==2)
+	panel.rows[0].pressed.emit()
+	assert(sent.back()==["bar.keep",{"wellId":"well","preparedId":"solo","slot":5,"destination":"discard"}])
+	command_rejected.emit("3","A guest just ordered it.")
+	bar.tickets=[{"id":"C","tableLabel":"Bar","seat":2,"label":"Island punch","recipe":recipe,
+		"dueAt":80000,"preparedId":"solo","iceUnits":2}]
+	bar.ice={"well":{"remaining":0}}
+	bar.inventory[0].available=0
+	panel.refresh(latest_snapshot)
+	assert(panel.rows[0].disabled)
+	panel.tabs[0].pressed.emit()
+	assert(not panel.rows[0].disabled and panel.row_servers[0].text=="Pair with pad 5")
+	panel.rows[0].pressed.emit()
+	assert(sent.back()==["bar.claim",{"wellId":"well","ticketId":"C","preparedId":"solo","slot":5}])
+	command_acknowledged.emit("4",{"paired":true,"slot":5})
+	bar.tickets=[]
+	bar.ready=[]
+	panel.refresh(latest_snapshot)
+	panel.tabs[2].pressed.emit()
+	panel.rows[1].pressed.emit()
+	panel.close()
+	assert(sent.back()[0]=="bar.release" and sent.back()[1].recipeId=="red-wine")
+	await process_frame
 
 func _test_training() -> void:
 	var n:=sent.size()

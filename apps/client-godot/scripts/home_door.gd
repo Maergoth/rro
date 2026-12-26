@@ -4,7 +4,41 @@ extends Node3D
 static var panel:ArrayMesh
 var hinge:=MeshInstance3D.new()
 var angle:=0.
-const WIDTH:=.834
+const WIDTH:=1.04
+const FRAME:=1.36
+
+# Give a door its real width even on a saved plan fitted to a smaller site.
+# Spread the cut across adjacent panels. Each still has a positive width
+# and two openings sharing a pier each get at most half of that pier.
+static func clearance(tiles:int,fit:float) -> float:
+	return maxf(.34,(FRAME/maxf(fit,.25)-.5*tiles)*.5)
+
+# A positive offset extends the opening, the opposite offset retracts the
+# adjoining wall. The same profile is sampled by the exterior and the room.
+static func offsets(count:int,doors:PackedInt32Array,fit:float) -> PackedFloat32Array:
+	var cuts:=PackedFloat32Array()
+	cuts.resize(count+1)
+	for tile in doors:
+		if tile<0 or tile>=count or doors.has(tile-1):continue
+		var end:=tile+1
+		while end<count and doors.has(end):end+=1
+		var extra:=clearance(end-tile,fit)
+		for signum in [-1,1]:
+			var edge:int=tile if signum<0 else end
+			var left:int=tile-1 if signum<0 else end
+			var run:=0
+			while left>=0 and left<count and not doors.has(left) and run<12:
+				run+=1
+				left+=signum
+			var shared:=doors.has(left)
+			var spread:=minf(extra,run*(.21 if shared else .43))
+			var steps:=ceili(spread/.43)
+			for k in steps:
+				var shift:float=signum*spread*(1.-float(k)/steps)
+				var i:int=edge+signum*k
+				if absf(shift)>absf(cuts[i]):cuts[i]=shift
+	return cuts
+
 const HEIGHT:=2.16
 
 func _init() -> void:
@@ -39,14 +73,14 @@ static func make_panel() -> ArrayMesh:
 			part.call(0.,1.267+.28*i,.036*side,.57,.24,.014,"78a7ad")
 			part.call(0.,1.363+.28*i,.044*side,.57,.035,.005,"a0c2be")
 		for i in [-1.,1.]:
-			part.call(i*.157,.58,.029*side,.287,.808,.016,"102f38")
-			part.call(i*.157,.58,.039*side,.246,.764,.018,"236664")
-			part.call(i*.157,.952,.05*side,.246,.014,.007,"478882")
+			part.call(i*.209,.58,.029*side,.371,.808,.016,"102f38")
+			part.call(i*.209,.58,.039*side,.322,.764,.018,"236664")
+			part.call(i*.209,.952,.05*side,.322,.014,.007,"478882")
 		part.call(0.,.077,.03*side,.725,.091,.014,"ad7841")
-		part.call(.346,1.006,.04*side,.058,.198,.025,"d09a4b")
-		part.call(.346,1.036,.069*side,.031,.039,.05,"714323")
-		part.call(.289,1.036,.098*side,.156,.031,.026,"f3c778")
-		part.call(.346,.965,.054*side,.01,.031,.006,"473127")
+		part.call(.442,1.006,.04*side,.058,.198,.025,"d09a4b")
+		part.call(.442,1.036,.069*side,.031,.039,.05,"714323")
+		part.call(.385,1.036,.098*side,.156,.031,.026,"f3c778")
+		part.call(.442,.965,.054*side,.01,.031,.006,"473127")
 	for y in [.23,1.05,1.95]:part.call(-WIDTH*.5,y,-.023,.028,.115,.036,"dda455")
 	tool.index()
 	var material:=StandardMaterial3D.new()

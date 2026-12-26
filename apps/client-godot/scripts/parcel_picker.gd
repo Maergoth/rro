@@ -11,6 +11,8 @@ const ICE:=Color("e6f3f7")
 const LIME:=Color("beef69")
 const CENTER:=HORIZONTAL_ALIGNMENT_CENTER
 const PATH:="/v1/housing/parcels"
+# These plans extend beyond the 9 × 8 m standard house footprint.
+const LARGE_PLANS:=["estate","ranch","gallery","manor","plot"]
 var api
 var request:=""
 var shape:=""
@@ -50,8 +52,14 @@ func load_district(region:String) -> void:
 			line.append(start)
 			line.append(start+[Vector2.RIGHT,Vector2.DOWN,Vector2.ONE,Vector2(-1,1)][j]*2.)
 
+static func usable(parcel:Dictionary) -> String:
+	# The API quotes regional acreage. Each adjoining square has 14 m of
+	# usable frontage after allowing for the road and public sidewalk.
+	if parcel.shape=="corner":return "Three 14 × 14 m squares"
+	return "%d × %d m"%[14*parcel.across,14*parcel.back]
+
 static func caption(parcel:Dictionary) -> String:
-	return "%s    ·    %.2f acres"%[parcel.address,parcel.acres]
+	return "%s    ·    %s usable"%[parcel.address,usable(parcel)]
 
 func button(parent:Control,bounds:Rect2,title:String,action:Callable,fill:=ICE) -> Button:
 	var b:=UI.button(parent,bounds,title,action,18)
@@ -94,10 +102,10 @@ func setup(client,region:String,region_name:String,area:String,sizes:Array,model
 	var i:=0
 	for entry in sizes:
 		if mode=="family" and entry.shape!="single":continue
-		var title:="%s   ·   %.2f ac"%[entry.name,entry.acres]
+		var title:="%s   ·   %s"%[entry.name,"3 squares" if entry.shape=="corner" else usable(entry)]
 		var b:=button(card,Rect2(970+(i%2)*266,105+floori(i/2.)*50,254,44),title,load_shape.bind(entry.shape))
 		choices[entry.shape]=b
-		b.tooltip_text="Three adjoining 56 m squares. The opposite corner stays separate." if entry.shape=="corner" else "%d × %d m on the regional map"%[entry.widthM,entry.depthM]
+		b.tooltip_text="Three adjoining 14 × 14 m squares. The opposite corner stays separate." if entry.shape=="corner" else "%s usable   ·   %.2f acres on the regional map"%[usable(entry),entry.acres]
 		i+=1
 	status=UI.text(card,Rect2(970,253,527,48),"",17,SEA,690)
 	status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
@@ -107,10 +115,14 @@ func setup(client,region:String,region_name:String,area:String,sizes:Array,model
 	controls.next=button(card,Rect2(1236,412,254,50),"Next lot",step.bind(1))
 	summary=UI.text(card,Rect2(970,479,520,45),"",20,INK,770)
 	price=UI.text(card,Rect2(970,521,520,45),"",20,SEA,770)
-	UI.text(card,Rect2(970,573,520,56),"Acreage uses the regional map scale. Street travel\ncompresses distances by 4×.",16,INK,580)
+	UI.text(card,Rect2(970,573,520,56),"Usable land includes the house, garden and any garage.\nA floor tile measures half a meter.",16,INK,580)
 	controls.confirm=button(card,Rect2(970,643,520,63),"Use this lot",choose,LIME)
 	controls.cancel.grab_focus()
-	load_shape(selected.get("shape","single"))
+	# A confirmed size and address always take priority on reopening.
+	var initial:String=selected.get("shape","")
+	if not choices.has(initial):
+		initial="block" if current<0 and model in LARGE_PLANS and choices.has("block") else "single"
+	load_shape(initial)
 
 func back() -> void:
 	generation+=1
@@ -139,14 +151,16 @@ func loaded(ok:bool,result:Dictionary,_code:int,ticket:int) -> void:
 		return
 	# JSON parses numbers as floats. Match integer pointer picks exactly.
 	data=result.merged({"vacant":PackedInt32Array(result.vacant)},true)
-	var closest:=INF
-	var next:=-1
-	var target:=point(current) if current>=0 else Vector2(data.cols*.5,data.rows*.5)
-	for cell in data.vacant:
-		var p:=point(int(cell))
-		if p.distance_squared_to(target)<closest:
-			next=int(cell)
-			closest=p.distance_squared_to(target)
+	var next:=current
+	if current not in data.vacant:
+		next=-1
+		var closest:=INF
+		var target:=point(current) if current>=0 else Vector2(data.cols*.5,data.rows*.5)
+		for cell in data.vacant:
+			var distance:=point(int(cell)).distance_squared_to(target)
+			if distance<closest:
+				next=int(cell)
+				closest=distance
 	texture.texture=land_map
 	if next<0:
 		status.text="No lots of that size remain here. Try another size or neighbourhood."
@@ -227,8 +241,7 @@ func select(lot:int) -> void:
 	address.text=str(int(first[0])+int(p.x)*2+int(name_data[0]))+" "+str(name_data[1])
 	address.add_theme_font_size_override("font_size",clampi(int(870./maxi(1,address.text.length())),16,29))
 	address.tooltip_text=address.text
-	var land:="3 adjoining 56 m squares" if data.size.shape=="corner" else "%d × %d m"%[data.size.widthM,data.size.depthM]
-	dimensions.text="%s    ·    %.2f acres"%[land,data.size.acres]
+	dimensions.text="%s usable   ·   %.2f acres on map"%[usable(data.size),data.size.acres]
 	status.text="%d available addresses    ·    North is up"%data.vacant.size()
 	if mode=="family":
 		summary.text="Family home"

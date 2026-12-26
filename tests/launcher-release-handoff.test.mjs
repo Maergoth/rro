@@ -31,6 +31,9 @@ class Probe {
         return Encoding.UTF8.GetBytes(json);
     }
     static void Main() {
+#if SERVER
+        if (!ServerForm.RemoteSelfTest()) throw new Exception("Missing dashboard resources.");
+#endif
         var root = Environment.GetEnvironmentVariable("TEST_ROOT");
         // Windows runners can pass an 8.3 TEMP path while the working
         // directory uses the expanded spelling. Compare canonical paths.
@@ -139,7 +142,8 @@ for(const kind of ["Client","Server"])test("Windows "+kind+" shell reuses one re
       assert.equal(result.status,expected,result.stdout+result.stderr);
       return result;
     }
-    const server=kind==="Server"?["/define:SERVER",join(tools,"ServerLauncher.cs"),join(tools,"ServerPerformance.cs")]:[];
+    const server=kind==="Server"?["/define:SERVER",join(tools,"ServerLauncher.cs"),join(tools,"ServerPerformance.cs"),
+      join(tools,"ServerRemote.cs"),...["bridge.mjs","index.html","app.css","app.js"].map(name=>"/resource:"+join(tools,"remote-admin",name)+",remote."+name)]:[];
     invoke(join(process.env.WINDIR,"Microsoft.NET/Framework64/v4.0.30319/csc.exe"),
       ["/nologo","/target:exe","/main:Probe","/out:probe.exe","/reference:System.Windows.Forms.dll","/reference:System.Drawing.dll",
         "/reference:System.Web.Extensions.dll","/reference:Microsoft.CSharp.dll","/resource:bootstrap.ps1","/resource:startup.ps1",

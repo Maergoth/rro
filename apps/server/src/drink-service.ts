@@ -2,7 +2,8 @@ import {recipeItem,type Board} from "./menu-board.js";
 import {counterId} from "./dining-tables.js";
 import {restaurantMenu} from "./menu.js";
 import {barRecipe} from "./bar-stock.js";
-import {houseBarWells} from "./bar-access.js";
+import {softDrinkCapacity,softDrinkOptions} from "./soft-drinks.js";
+import {availableDispensers,barWells,houseBarWells,houseDispensers} from "./bar-access.js";
 import {markWorkPoints,near,workStop} from "./floor-work.js";
 import {ApiError,type Database} from "./types.js";
 import type {ContentRegistry} from "./content.js";
@@ -42,6 +43,9 @@ export function drinkMenu(menu:ReturnType<typeof restaurantMenu>,contexts:Contex
     const item=drink(slot,board);
     options.set(item.id,item);
   }
+  for(const option of softDrinkOptions(menu.drinks,menu)){
+    if(!options.has(option.id))options.set(option.id,{...option,board});
+  }
   for(const c of contexts){
     if(!c.drinkId || !c.deliverGlass || c.practice || c.guestChallenge)continue;
     const item=drink(String(c.drinkId),c.board as Board|undefined);
@@ -78,14 +82,31 @@ export function requests(db:Database,shift:string,except:readonly string[]=[],re
   });
 }
 
-export function startDrink(db:Database,reg:ContentRegistry,shift:string,house:string,id:unknown,worker:string){
+export function startDrink(db:Database,reg:ContentRegistry,shift:string,house:string,id:unknown,worker:string,
+  tap?:{station:unknown;line:unknown;layout:Record<string,unknown>}){
+
   const recipe=typeof id==="string"?barRecipe(id):undefined;
   if(recipe && (recipe.alcoholic || houseBarWells(db,reg,house).length))
     throw new ApiError(409,"This drink needs a bar well.");
   const open=requests(db,shift,[],worker);
-  const menu=drinkMenu(restaurantMenu(db,house,false),open.map(o=>o.c));
+  const accessible=tap?availableDispensers(tap.layout,reg):houseDispensers(db,reg,house);
+  const posted=restaurantMenu(db,house,!!tap && !!accessible?.gunCapacity,accessible);
+  const menu=drinkMenu(posted,open.map(o=>o.c));
   const selected=typeof id==="string"?menu.get(id):undefined;
   if(!selected)throw new ApiError(400,"Choose a drink from this restaurant's menu.");
+  let dispenser={};
+  if(tap){
+    const station=(tap.layout.objects as Record<string,any>[]).find(o=>o.id===tap.station);
+    if(!station || !["service-station","bar-well"].includes(station.definitionId) ||
+      station.state==="broken" || station.wear>=100)throw new ApiError(409,"Use a working dispenser.");
+    const gun=station.definitionId==="bar-well";
+    if(gun && !barWells(tap.layout,reg).some(w=>w.id===station.id))throw new ApiError(409,"The bar well is unavailable.");
+    const line=tap.line;
+    const option=typeof line==="number" && Number.isInteger(line) && line>=0 && line<softDrinkCapacity(station.rank)
+      ?softDrinkOptions(posted.drinks,posted)[line]:undefined;
+    if(!option || option.id!==id)throw new ApiError(409,"The dispenser changed. Check the tap again.");
+    dispenser={dispenserId:station.id,sodaGun:gun,drinkColor:option.color};
+  }
   // Give unfilled requests priority over remaking a round left at the station.
   const round=open.find(o=>o.id===id && !o.staged)??open.find(o=>o.id===id);
   // Copy just the requested preparation. A loose glass must never reveal
@@ -97,7 +118,7 @@ export function startDrink(db:Database,reg:ContentRegistry,shift:string,house:st
   const request=round?.c.servingRequest;
   const servingRequest=servingDetails && request
     ?{temperature:request.temperature,modifiers:request.modifiers??[],sideModifiers:[]}:undefined;
-  return {freePour:true,roundId:round?.row.id,roundSize:round?.count??1,menuId:"house",
+  return {...dispenser,freePour:true,roundId:round?.row.id,roundSize:round?.count??1,menuId:"house",
     drinkId:selected.slot,drinkLabel:selected.label,board:selected.board,servingDetails,servingRequest};
 }
 
@@ -106,37 +127,36 @@ export type DrinkLoad={taskId:string,count:number,label:string,drinkArt:{id:stri
 // Reserve one physical pickup at a time. An existing tray may travel to a
 // second counter, but its next load must all be within reach at that counter.
 export function planDrinkLoad(db:Database,shift:string,worker:string,first:string,others:unknown):DrinkLoad{
-  if(!Array.isArray(others) || !others.length || others.length>15 || others.some(id=>typeof id!=="string")
+  if(!Array.isArray(others) || !others.length || others.length>7 || others.some(id=>typeof id!=="string")
       || new Set([first,...others]).size!==others.length+1)throw new ApiError(400,"Choose distinct drinks.");
   const ready=db.prepare(`SELECT party_id,context_json FROM service_tasks WHERE service_shift_id=? AND id=?
     AND activity_id='server-delivery-seat-match' AND phase_index=0 AND state='open'
     AND claimed_by_character_id IS NULL`);
-  let total=0,well:string|undefined;
+  let total=0,well:string|undefined,station:string|undefined;
   return [first,...others].map((taskId,index)=>{
     const row=ready.get(shift,taskId);
     const c=row && JSON.parse(String(row.context_json));
     if(!row || !c?.drinkOnly || c.practice || c.guestChallenge || c.drinkCarried ||
-        (c.freePour ? c.pouredBy!==worker || row.party_id!=null : !row.party_id) ||
+        (c.freePour ? (!c.dispenserId && c.pouredBy!==worker) || row.party_id!=null : !row.party_id) ||
         !Number.isSafeInteger(c.drinkTray) || c.drinkTray<1)throw new ApiError(409,"That drink is no longer available.");
-    if(!index)well=c.barWell;
-    if(c.barWell!==well)throw new ApiError(409,"Collect those drinks at their own counter.");
+    if(!index){well=c.barWell;station=c.dispenserId;}
+    if(c.barWell!==well || (!well && c.dispenserId!==station))throw new ApiError(409,"Collect those drinks at their own counter.");
     if(c.barGlass && db.prepare(`SELECT COUNT(*) AS n FROM bar_glasses
         WHERE shift_id=? AND well=? AND party_id=? AND tray=? AND status='ready'`)
         .get(shift,well!,row.party_id!,taskId)?.n!==c.drinkTray)
       throw new ApiError(409,"That glass is no longer at the bar.");
     total+=c.drinkTray;
-    if(total>16)throw new ApiError(409,"A tray holds up to 16 glasses.");
+    if(total>8)throw new ApiError(409,"A large tray holds up to 8 drinks.");
     const glass=trayContents(c).drinks[0];
     if(!glass)throw new ApiError(409,"That drink is unavailable.");
     return {taskId,count:c.drinkTray,label:c.drinkLabel??drink(c.drinkId,c.board).label,drinkArt:glass};
   });
 }
 
-export function otherDrinks(db:Database,shift:string,worker:string,id:string,run:unknown){
+export function otherOnTray(db:Database,shift:string,worker:string,id:string,run:unknown){
   if(typeof run!=="string")return [];
   return db.prepare(`SELECT * FROM service_tasks WHERE service_shift_id=? AND claimed_by_character_id=?
     AND id<>? AND state='claimed' AND activity_id='server-delivery-seat-match' AND phase_index=1
-    AND json_extract(context_json,'$.drinkOnly')=1 AND json_extract(context_json,'$.drinkCarried')=1
     AND json_extract(context_json,'$.drinkRun')=? ORDER BY created_at,rowid`).all(shift,worker,id,run);
 }
 
@@ -160,7 +180,7 @@ export function drinkDestination(db:Database,reg:ContentRegistry,layout:Context,
   // Two pours can share a request after a station reservation expires.
   // Match loose glasses on this tray together. Started handoffs and
   // glasses on another worker's tray still reserve their own requests.
-  const loose=[tray,...otherDrinks(db,shift,worker.character_id,taskId,ctx.drinkRun)].filter(row=>!row.party_id);
+  const loose=[tray,...otherOnTray(db,shift,worker.character_id,taskId,ctx.drinkRun)].filter(row=>!row.party_id);
   const open=requests(db,shift,loose.map(row=>String(row.id))).filter(o=>o.row.party_id===guest.id);
   for(const candidate of loose){
     const c=JSON.parse(String(candidate.context_json));

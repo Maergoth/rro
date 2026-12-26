@@ -1,7 +1,7 @@
 import {transaction} from "./database.js";
 import {streetEntrance} from "./layout-service.js";
-import {areaAt,businessLots,carShop,chunkSize,dealerSites,depth,fishingPier,fishingSites,location,occupiedHomes,parcelLots,seed,streetAddress,streetOffers,width} from "./district-lots.js";
-import {buildingAt,businessLand,clinicSites,fuelSites,listedToday,residentialFeatures,shopShape,streetModel} from "./district-lots.js";
+import {areaAt,businessLots,carShop,chunkSize,dealerSites,depth,districtUtilities,location,occupiedHomes,parcelLots,seed,streetAddress,streetOffers,width} from "./district-lots.js";
+import {buildingAt,businessLand,listedToday,residentialFeatures,shopShape,streetModel} from "./district-lots.js";
 import {accessibleHomes,leaveHome} from "./home-visits.js";
 import {nearbyFrontages} from "./home-snapshot.js";
 import {modelFacade} from "./exterior.js";
@@ -191,10 +191,7 @@ export function commute(db:Database,id:string,body:Request,now=Date.now()){
     const [h,m]=regionalTime(region,now).localTime.split(":").map(Number);
     const hour=h!+m!/60,night=hour<6||hour>=18;
     const lots=businessLots(region,Number(city.capacity));
-    const dealers=dealerSites(db,region,Number(city.capacity));
-    const piers=fishingSites(db,region,Number(city.capacity));
-    const services=[...fuelSites(db,region,Number(city.capacity)),...clinicSites(db,region,Number(city.capacity))];
-    const occupied=new Set([...dealers,...piers,...services.map(s=>s.firstLot)].flatMap(first=>parcelLots(first,"block")));
+    const {sites:utilities,occupied}=districtUtilities(db,region,Number(city.capacity));
     if(body.action==="chunks"){
       const center={x:streamCoordinate(body.x,width),z:streamCoordinate(body.z,depth)};
       for(const row of db.prepare("SELECT cell FROM district_sites WHERE region_id=?").all(region))
@@ -250,14 +247,14 @@ export function commute(db:Database,id:string,body:Request,now=Date.now()){
     });
     // Planning indoors never opens a visit, reserves a bay or enters the street.
     if(body.action==="atlas"){
-      const places=[...homes.filter(home=>home.accessible),...shops,...dealers.map(carShop),...piers.map(fishingPier),...services]
-        .map(({id,name,address,x,z,kind})=>({id,name,address,x,z,kind}));
+      const places=[...homes.filter(home=>home.accessible),...shops,...utilities]
+        .map(p=>({id:p.id,name:p.name,address:p.address,x:p.x,z:p.z,kind:p.kind,...("parkingLot" in p?{parkingLot:p.parkingLot}:{})}));
       return {regionId:region,places,width,depth};
     }
     const {sku,paintSeed,damage}=vehicle(db,id);
     const parked=parking(db,id,sku,region,now);
     const taken=takenBays(db,region,id,sku);
-    const places=[...homes,...shops,...dealers.map(carShop),...piers.map(fishingPier),...services]
+    const places=[...homes,...shops,...utilities]
       .map(p=>taken.has(p.id)?{...p,takenBays:taken.get(p.id)}:p);
     // Keys and invitations can change during a drive. A light refresh returns
     // the GPS places alone, without scenery, frontages or leaving a home.

@@ -1,6 +1,6 @@
 extends Node
-## One static public room at walking distance. It cannot subscribe to service,
-## create a party or start a shift. A committed join adopts these same meshes.
+## One walkable room shares the street lens, world and presence clock.
+## Only a deliberate request inside can create a party or start duty.
 const Room=preload("res://scripts/iso_room.gd")
 const Front=preload("res://scripts/restaurant_front.gd")
 const REACH:=32.
@@ -15,6 +15,15 @@ var ready_room:=false
 var waiting_at_door:=false
 var generation:=0
 var handed_off:=false
+var floor_plan:Dictionary={}
+var solver:=preload("res://scripts/movement.gd").new()
+var to_floor:=Transform3D.IDENTITY
+var bounds:=Rect2()
+var opening:=Vector2.ZERO
+var occupants:Dictionary={}
+var actor_time:=0.
+var actor_limit:=0
+var actor_age:=0.
 
 func setup(owner_trip) -> void:
 	trip=owner_trip
@@ -25,6 +34,113 @@ func shop(p:Dictionary) -> Front:
 	if not p:return null
 	var block=street.batches.get(street.Preparation.cell(p))
 	return block.shops.get(p.id) if block else null
+
+func inside() -> bool:
+	return ready_room and place and bounds.has_point(street.position_2d)
+
+func current_place() -> Dictionary:
+	if street.job_search and not (place.mine or place.roleId or place.get("crew")):
+		return place.merged({"seeking":true})
+	return place
+
+func staff(p:Dictionary) -> bool:
+	return p.get("mine",false) or p.get("roleId","") or p.get("crew",false)
+
+func unlocked(p:Dictionary) -> bool:
+	return staff(p) or p.get("seeking") or p.get("accepting",p.get("serving") or (p.get("isNpc") and not p.get("shiftId")))
+
+func can_interact(p:Dictionary) -> bool:
+	return inside() and place.id==p.id and (staff(p) or p.get("seeking") or (p.get("accessible") and unlocked(p)))
+
+func prompt(p:Dictionary) -> String:
+	if place and p.id==place.id:p=current_place()
+	if not unlocked(p):return str(p.name)+"   ·   Closed"
+	if not ready_room or p.id!=place.id:return "Preparing "+str(p.name)+"…"
+	if not inside():return "Walk in   ·   "+str(p.name)
+	if p.get("seeking"):return "E    Ask about jobs at "+str(p.name)
+	if staff(p):return "E    Choose duty at "+str(p.name)
+	if not p.accessible:return "Find work in this district to dine"
+	return "E    Ask for a table at "+str(p.name)
+
+func door_opening() -> bool:
+	if waiting_at_door:return true
+	if not place or street.driving:return false
+	var offset:Vector2=street.position_2d-opening
+	return absf(offset.x)<.85 and absf(offset.y)<1.6 and (inside() or absf(offset.y)<street.WALK_RADIUS or unlocked(current_place()))
+
+func cell_point(p:Vector2) -> Vector2:
+	var local:=to_floor*Vector3(p.x,0.,p.y)
+	return Vector2(local.x,local.z)*2.
+
+func allows(solid:Rect2,p:Vector2) -> bool:
+	if not ready_room or solid!=bounds or not solver.map:return false
+	var offset:=p-opening
+	var depth:float=offset.y*place.facing
+	# The actual one-metre leaf replaces just the matching segment of
+	# the perimeter wall. All other edges and all fixtures stay solid.
+	if depth>=-.2:
+		if absf(offset.x)>=.32 or not is_instance_valid(visible_shop) or visible_shop.leaf.rotation.y>=-.97:return false
+		# Last seating can pass mid-stride. Never lock a visitor in the jamb.
+		var before:float=(street.position_2d.y-opening.y)*place.facing
+		return inside() or depth>=before or unlocked(current_place())
+	if not bounds.has_point(p) or not inside():return false
+	var target:=cell_point(p)
+	if staged.interiors.spaces.get(Vector2i(target.floor()))=="kitchen":return false
+	solver.position=cell_point(street.position_2d)
+	return solver.allowed(target)
+
+func near_room() -> bool:
+	return ready_room and place and not handed_off and not street.driving and street.position_2d.distance_squared_to(street.point(place))<20.*20.
+
+func activity(data:Dictionary,stamp:int) -> void:
+	if not near_room() or data.id!=place.id:return
+	place.serving=data.serving
+	place.accepting=data.accepting
+	place.shiftId=data.shiftId
+	place.accessible=staff(place) or data.canDine
+	actor_age=0.
+	if data==occupants.get("data"):return
+	occupants={"data":data,"stamp":stamp,"dirty":true}
+
+func animate_room(dt:float) -> void:
+	if not occupants:return
+	actor_age+=dt
+	if actor_age>5. or not near_room():
+		clear_activity()
+		return
+	actor_time+=dt
+	if actor_time<.05:return
+	if occupants.dirty:
+		# Spread wardrobe/rig creation across frames at a busy restaurant.
+		var data:Dictionary=occupants.data
+		var total:int=data.crew.size()
+		for group in data.parties:total+=int(group.size)
+		actor_limit=mini(total,actor_limit+1)
+		occupants.dirty=actor_limit<total
+		var layout:=floor_plan.duplicate()
+		layout.crewPositions=data.crew.slice(0,actor_limit)
+		var frame:={"layout":layout,"restaurant":place,"serverTime":occupants.stamp,"dutySlots":[],"parties":[]}
+		for worker in layout.crewPositions:
+			frame.dutySlots.append(worker.merged({"staffing":"npc","npc":{"name":worker.id,"level":1}}))
+		var left:=actor_limit-int(layout.crewPositions.size())
+		for group in data.parties:
+			if left<=0:break
+			frame.parties.append(group.merged({"size":mini(left,int(group.size))},true))
+			left-=int(group.size)
+		staged.coworkers.sync(staged,frame)
+		staged.diners.sync(staged,frame)
+	staged.coworkers.animate(staged,actor_time)
+	staged.diners.animate(staged,actor_time)
+	actor_time=0.
+
+func clear_activity() -> void:
+	if not occupants:return
+	occupants={}
+	actor_limit=0
+	actor_time=0.
+	staged.coworkers.sync(staged,{"layout":floor_plan})
+	for guest in staged.diners.guests.values():staged.diners._remove(guest)
+	staged.diners.guests.clear()
 
 func nearest() -> Dictionary:
 	if street.ride and street.ride.rider:return {}
@@ -49,19 +165,32 @@ func nearest() -> Dictionary:
 	if not closest:return {}
 	var house:Dictionary=trip.threshold.nearest()
 	if house and street.position_2d.distance_to(street.point(house))<best:return {}
+	# Employment and access can change without rebuilding this street batch.
+	for address in street.places:
+		if address.id==closest.id and address.kind=="restaurant":return address
 	return closest
 
 func _process(dt:float) -> void:
-	if handed_off or not is_instance_valid(trip) or trip.leaving:return
+	if handed_off:
+		if is_instance_valid(staged) and staged.is_visible_in_tree():street.activity.advance(dt,true)
+		return
+	if not is_instance_valid(trip) or trip.leaving:return
 	if not is_instance_valid(street) or not street.is_visible_in_tree():return
 	cooldown-=dt
 	if cooldown<=0. and not waiting_at_door and not trip.loading and not street.frozen:
 		cooldown=.3
 		var target:=nearest()
-		if target.get("id")!=place.get("id") or (target and shop(target)!=visible_shop):
+		# A parking reservation can replace the street batch under a
+		# visitor. Keep their floor and rebind the new door in place.
+		if inside() and target.get("id")!=place.id:return
+		if ready_room and target and target.id==place.id and shop(target)!=visible_shop:
+			place=target
+			reveal()
+		elif target.get("id")!=place.get("id") or (target and shop(target)!=visible_shop):
 			discard()
 			place=target
 			visible_shop=shop(target)
+		elif target:place=target
 		if place and not pending and not staged and Room.available():
 			pending=true
 			trip.threshold.discard()
@@ -71,9 +200,10 @@ func _process(dt:float) -> void:
 	if ready_room and is_instance_valid(visible_shop):
 		# The staged room's own camera is suspended until the shift starts.
 		if street.stage.positional_shadow_atlas_size!=staged.viewport_3d.positional_shadow_atlas_size:
-			street.stage.positional_shadow_atlas_size=staged.viewport_3d.positional_shadow_atlas_size
+			staged.Raster.configure(street.stage,staged.viewport_3d.positional_shadow_atlas_size)
 		staged.fixture_shadows.update(staged,street.lens,dt)
-		var angle:float=-1.36 if waiting_at_door else 0.
+		animate_room(dt)
+		var angle:float=-1.36 if door_opening() else 0.
 		visible_shop.leaf.rotation.y=move_toward(visible_shop.leaf.rotation.y,angle,dt*5.8)
 
 func received(ok:bool,data:Dictionary,_code:int,version:int) -> void:
@@ -89,6 +219,9 @@ func received(ok:bool,data:Dictionary,_code:int,version:int) -> void:
 	prepare_room(data.layout,data.restaurant,int(data.get("lightLevel",2)))
 
 func prepare_room(layout:Dictionary,venue:Dictionary,brightness:int) -> void:
+	floor_plan=layout
+	solver.map=layout.get("collision",{}).duplicate()
+	solver.map.erase("pad")
 	staged=Room.new()
 	staged.playable=true
 	staged.street_room=true
@@ -108,6 +241,9 @@ func reveal() -> void:
 		discard()
 		return
 	staged.room.transform=visible_shop.placement
+	to_floor=visible_shop.placement.affine_inverse()
+	bounds=visible_shop.bounds
+	opening=visible_shop.entrance
 	staged.weather.update(staged,street.sky_conditions)
 	staged.interiors.service({"shift":{"service":street.sky_conditions,"lightLevel":staged.light_level}})
 	staged.lens.environment.sky=street.street_sky.sky
@@ -121,6 +257,11 @@ func reveal() -> void:
 
 func discard() -> void:
 	generation+=1
+	occupants={}
+	actor_limit=0
+	actor_time=0.
+	floor_plan={}
+	solver.map={}
 	if ready_room and is_instance_valid(street):
 		street.lens.environment=street.street_sky
 		street.stage.positional_shadow_atlas_size=street.street_atlas
@@ -185,6 +326,7 @@ func matches(id:String) -> bool:
 
 func take(state:Dictionary) -> Room:
 	generation+=1
+	clear_activity()
 	if not staged:prepare_room(state.layout,state.restaurant,int(state.shift.get("lightLevel",2)))
 	if not ready_room:
 		staged.furnish_slice(0)
@@ -197,18 +339,31 @@ func take(state:Dictionary) -> Room:
 	staged.renderer.show()
 	staged.viewport_3d.render_target_update_mode=SubViewport.UPDATE_WHEN_VISIBLE
 	staged.process_mode=PROCESS_MODE_INHERIT
+	set_process(true)
 	return staged
 
 func depart():
 	if not is_instance_valid(street):return null
+	set_process(false)
 	var outside=street
 	var visible_address:=place
-	if is_instance_valid(staged):
-		staged.room.hide()
-		staged=null
-	street.align_district(Transform3D.IDENTITY)
-	street.district.show()
-	discard()
+	# Cancelling the duty picker leaves the public room untouched. Only
+	# a confirmed service floor has adopted the room and changed frames.
+	var cancelled:=is_instance_valid(staged) and staged.get_parent()==self and ready_room
+	if cancelled:
+		waiting_at_door=false
+		handed_off=false
+	else:
+		street.dining=null
+		if is_instance_valid(staged):
+			staged.room.hide()
+			staged=null
+		street.align_district(Transform3D.IDENTITY)
+		street.district.show()
+		discard()
+		street.position_2d=street.door(visible_address)
+		street.yaw=0. if visible_address.facing<0 else PI
+		street.pitch=0.
 	street.hud.show()
 	street.veil.hide()
 	street.frozen=false
@@ -216,13 +371,13 @@ func depart():
 	street.process_mode=PROCESS_MODE_INHERIT
 	street.stage.render_target_update_mode=SubViewport.UPDATE_WHEN_VISIBLE
 	street.set_destination({})
-	street.position_2d=street.door(visible_address)
-	street.yaw=0. if visible_address.facing<0 else PI
-	street.pitch=0.
 	street.nearest()
 	street.show()
 	street.update_camera()
 	street.get_parent().remove_child(street)
+	if cancelled:
+		reparent(street,false)
+		return outside
 	street=null
 	queue_free()
 	return outside

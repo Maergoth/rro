@@ -16,6 +16,10 @@ var main_cards:Array[Button]=[]
 var main_page:=0
 var prior:Button
 var following:Button
+var drink_cards:Array[Button]=[]
+var drink_page:=0
+var prior_drinks:Button
+var following_drinks:Button
 
 func setup_menu(host,house: String,venue: String) -> void:
 	ui=host
@@ -81,6 +85,7 @@ func menu() -> void:
 	options.clear()
 	cards.clear()
 	main_cards.clear()
+	drink_cards.clear()
 	side_cards.clear()
 	back.text="Back to training"
 	heading.text="Menu training"
@@ -90,19 +95,25 @@ func menu() -> void:
 		var items: Array=catalog.mains if is_main else catalog.drinks
 		var choices: Array=catalog.choices if is_main else catalog.drinkChoices.duplicate()
 		if not is_main:choices.sort_custom(func(left,right):return left.weight>right.weight)
-		var paged:bool=is_main and items.size()>3
-		var span:=294. if paged else 972./items.size()
-		if paged:
+		var per_page:=3 if is_main else 5
+		var paged:bool=items.size()>per_page
+		var span:=882./per_page if paged else 972./items.size()
+		if paged and is_main:
 			prior=ui.button(area,Rect2(0,0,38,106),"‹",_page.bind(-1),PALE,INK,25)
 			following=ui.button(area,Rect2(922,0,38,106),"›",_page.bind(1),PALE,INK,25)
 			prior.tooltip_text="Previous entrées"
 			following.tooltip_text="Next entrées"
+		elif paged:
+			prior_drinks=ui.button(area,Rect2(0,114,38,106),"‹",_page_drinks.bind(-1),PALE,INK,25)
+			following_drinks=ui.button(area,Rect2(922,114,38,106),"›",_page_drinks.bind(1),PALE,INK,25)
+			prior_drinks.tooltip_text="Previous drinks"
+			following_drinks.tooltip_text="Next drinks"
 		var i:=0
 		for entry in choices:
 			if entry.id not in items:continue
-			var x:float=45+(i%3)*span if paged else i*span
+			var x:float=45+(i%per_page)*span if paged else i*span
 			var tile: Button=ui.button(area,Rect2(x,row*114,span-12,106),"",select.bind("menuId" if is_main else "drinkId",entry.id),PALE,INK)
-			var art:=Picture.new(catalog.get("variations",{}).get(entry.id,entry.id))
+			var art:=Picture.new(entry.get("recipeId",catalog.get("variations",{}).get(entry.id,entry.id)))
 			if is_main:
 				art.first_course=catalog.get("variations",{}).get("tomato","tomato")
 				art.paired=entry.has("firstCourse")
@@ -118,13 +129,18 @@ func menu() -> void:
 				ui.label(tile,Rect2(94,71,span-110,29),Target.card(entry),13 if entry.has("firstCourse") else 16,GREEN,820)
 				tile.tooltip_text=Target.hint(entry)
 			else:
-				ui.label(tile,Rect2(2,51,span-16,26),entry.label,15 if str(entry.label).length()>17 else 18,INK,820,CENTER)
+				drink_cards.append(tile)
+				if entry.id==selection.drinkId:drink_page=floori(i/5.)
+				var title:Label=ui.label(tile,Rect2(2,51,span-16,26),entry.label,15 if str(entry.label).length()>17 or paged else 18,INK,820,CENTER)
+				title.clip_text=true
+				tile.tooltip_text=entry.label
 				var counter:String=COUNTERS.get(entry.get("station",""),"Drinks")
 				ui.label(tile,Rect2(2,77,span-16,23),"%s  ·  %d step%s"%[counter,entry.steps,"" if entry.steps==1 else "s"],14,GREEN,680,CENTER)
 			cards[entry.id]=tile
 			i+=1
 		row+=1
 	if main_cards.size()>3:_page(0)
+	if drink_cards.size()>5:_page_drinks(0)
 	if catalog.get("sides"):
 		ui.label(area,Rect2(0,227,140,50),"Side with main",17,INK,760,CENTER)
 		var span: float=828./catalog.sides.size()
@@ -159,6 +175,13 @@ func _page(delta:int) -> void:
 	for i in main_cards.size():main_cards[i].visible=floori(i/3.)==main_page
 	prior.disabled=main_page==0
 	following.disabled=main_page==last
+
+func _page_drinks(delta:int) -> void:
+	var last:=ceili(drink_cards.size()/5.)-1
+	drink_page=clampi(drink_page+delta,0,last)
+	for i in drink_cards.size():drink_cards[i].visible=floori(i/5.)==drink_page
+	prior_drinks.disabled=drink_page==0
+	following_drinks.disabled=drink_page==last
 
 func switch_course() -> void:
 	selection.course=3-int(selection.course)

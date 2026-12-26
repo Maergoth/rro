@@ -226,8 +226,8 @@ func aim(target:Dictionary,pixel:Vector2) -> String:
 # scale as HomeRoom, including partitions, and never reach through a wall.
 func surface(pixel:Vector2) -> Dictionary:
 	var uv:=pixel*Vector2(view.viewport_3d.size)/Vector2(view.size).max(Vector2.ONE)
-	var origin:Vector3=view.lens.project_ray_origin(uv)
-	var ray:Vector3=view.lens.project_ray_normal(uv)
+	var origin:Vector3=view.room.to_local(view.lens.project_ray_origin(uv))
+	var ray:Vector3=(view.room.global_basis.inverse()*view.lens.project_ray_normal(uv)).normalized()
 	var distance:=2.65
 	var result:={}
 	if absf(ray.y)>.001:

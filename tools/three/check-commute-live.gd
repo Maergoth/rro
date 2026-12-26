@@ -100,7 +100,7 @@ func check_front(street,venue:Dictionary) -> void:
 	assert(entry.staged.viewport_3d.world_3d==street.stage.world_3d and not entry.staged.placed.is_empty())
 	assert(entry.staged.room.transform==front.placement and entry.staged.room.transform.basis.y==Vector3.UP)
 	assert(street.lens.environment==entry.staged.lens.environment)
-	assert(not entry.staged.actors and not entry.staged.diners.guests)
+	assert(not entry.staged.actors and not game.realtime.subscribed_shift_id)
 	var key:Vector2i=street.Preparation.cell(venue)
 	assert(street.horizon.mask.get_pixelv(key).r>.9 and street.lens.far>1000.)
 	var first:WeakRef=weakref(entry.staged)
@@ -142,8 +142,10 @@ func board() -> void:
 	assert(street.can_board() and not street.nearby)
 	street.interact()
 	while street.boarding_deadline:await process_frame
-	assert(game.travel.street==street and street.choosing and street.driving)
-	assert(game.travel.choice.page_title=="Where to?" and not game.travel.choice.buttons.has("automatic"))
+	assert(game.travel.street==street and not street.choosing and street.driving)
+	game.travel.choose_destination()
+	assert(street.choosing and street.hud.map_open)
+	assert(game.travel.choice.page_title=="Explore" and not game.travel.choice.buttons.has("automatic"))
 	assert(not game.travel.choice.buttons.has("drive") and not game.travel.choice.buttons.has("ride"))
 	await process_frame
 
@@ -184,6 +186,7 @@ func arrive_home() -> void:
 	assert(warm.stage.find_world_3d()==room.view.viewport_3d.find_world_3d())
 	var home_block=warm.batches[warm.last_block]
 	var residence=room.view
+	var family_home:bool=room.family
 	assert(warm.frozen and warm.process_mode==Node.PROCESS_MODE_DISABLED)
 	var front:Array=room.draft.state.snapshot.levels[0].windows[2]
 	assert(PackedInt32Array(front)==PackedInt32Array([2,3,14,15]),str(front))
@@ -218,6 +221,16 @@ func arrive_home() -> void:
 	Input.action_press("move_up")
 	room._process(.1)
 	Input.action_release("move_up")
+	var eye_before:Vector3=residence.lens.global_position
+	var elapsed:=0
+	while not game.travel and elapsed<180:
+		await process_frame
+		if game.travel:break
+		assert(residence.room.get_world_3d()==warm.district.get_world_3d())
+		assert(eye_before.distance_to(residence.lens.global_position)<.46,"Exit skipped a step")
+		eye_before=residence.lens.global_position
+		elapsed+=1
+	assert(eye_before.distance_to(warm.lens.global_position)<.46,"Door did not join the pavement")
 	assert(game.travel and game.travel.street==warm and warm.district.get_parent()==warm.stage)
 	var lot=warm.places.filter(func(p):return p.kind=="home" and p.mine).front()
 	var visit_key:=Vector2i((warm.point(lot)/warm.BLOCK).floor())
@@ -226,7 +239,7 @@ func arrive_home() -> void:
 	assert(warm.lens.environment==residence.lens.environment)
 	assert(residence.room.get_world_3d()==warm.district.get_world_3d() and residence.room.is_visible_in_tree())
 	assert(address.snapshot.levels[0].windows[2]==front)
-	assert(address.snapshot.levels[0].pieces.size()==room.draft.state.home.layout.objects.size())
+	assert(address.snapshot.levels[0].pieces.size()==residence.draft.state.home.layout.objects.size())
 	var expected:=0
 	for level in address.snapshot.levels:
 		for panes in level.windows:expected+=panes.size()
@@ -241,7 +254,7 @@ func arrive_home() -> void:
 		var aim:=Vector3(lot.x+warm.Block.door_offset(lot),1.5,lot.z+lot.facing*2.67)
 		warm.lens.look_at_from_position(aim+Vector3(1.94,1.04,5.7*lot.facing),aim)
 		warm.hud.hide()
-		await shot("family-front" if room.family else "terrace-front")
+		await shot("family-front" if family_home else "terrace-front")
 		warm.hud.show()
 		warm.update_camera()
 		warm.set_process(true)
@@ -292,6 +305,18 @@ func visit_dealer(trip,street) -> void:
 	dealer.sheet.buttons.bay0.pressed.emit()
 	dealer.sheet.buttons.locate.pressed.emit()
 	assert(dealer.target==0 and not dealer.menu_open())
+	assert(prior.kind=="lot" and prior.placeId==dealer.shop.id and street.can_board())
+	# Leave the driver's side, follow the curb, then cross into the
+	# showroom. Opening the directory never brings the driver to the aisle.
+	var curb:=preload("res://scripts/public_parking.gd").entrance(prior)
+	var walk:Vector2=curb.lerp(street.point(prior),.48)
+	for point:Vector2 in [Vector2(walk.x,street.position_2d.y),Vector2(walk.x,dealer.entrance.y),dealer.entrance,street.door(dealer.shop)]:
+		dealer.face(point,-.1)
+		for step in 1800:
+			if street.position_2d.distance_to(point)<.075:break
+			street.walk(Vector2.UP,.015)
+		assert(street.position_2d.distance_to(point)<.08,"Dealer walk obstructed at "+str(street.position_2d))
+	assert(dealer.at_shop())
 	await shot("shop-entrance")
 	var p:Vector2=dealer.entrance+dealer.Lot.location(0)
 	# Walk the aisle, then turn toward the driver-side headlight.
@@ -436,6 +461,7 @@ func finish_home_route(street,walk_in:=false) -> void:
 		assert(prepared.front_leaf.angle==0. and threshold.unlocked.is_empty(),"A pending door must stay shut")
 		while not threshold.unlocked:await process_frame
 		var opened:String=threshold.unlocked.visitId
+		var on_street:Transform3D=prepared.room.global_transform
 		while game.travel:await process_frame
 		var market=game.career_view.housing_window
 		assert(not game.career_view.controls.has("outside") and market.builder.session.visit_id==opened,"Cross using the same open visit without building the dashboard")
@@ -443,6 +469,8 @@ func finish_home_route(street,walk_in:=false) -> void:
 		assert(is_instance_valid(prepared.front_leaf) and prepared.front_leaf.angle>0.,"Crossing the sill should keep the entrance open")
 		assert(street.batches[street.Preparation.cell(home)]==street_block)
 		assert(prepared.room.get_world_3d()==street.district.get_world_3d())
+		assert(on_street.is_equal_approx(prepared.room.global_transform),"The same room must not change size or move on entry")
+		assert(Vector2(prepared.lens.global_position.x,prepared.lens.global_position.z).distance_to(street.position_2d)<.01,"Indoor eye reset at the door")
 		assert(is_equal_approx(prepared.motion.map.speed,4.8*1.1))
 		game.bootstrap.character.webEffects=original
 		assert(prepared.can_process() and prepared.is_visible_in_tree() and prepared.draft.floors.size()==2)
@@ -452,6 +480,100 @@ func finish_home_route(street,walk_in:=false) -> void:
 	else:street.interact()
 	print("Entered home at the door")
 
+func walk_from_street(id:String) -> void:
+	while not game.bootstrap:await process_frame
+	game.step_outside(id,game.bootstrap.character.homeRegionId)
+	while not game.travel or not is_instance_valid(game.travel.street):await process_frame
+	var street=game.travel.street
+	var venue:Dictionary=street.places.filter(func(p):return p.id==id).front()
+	assert(street.position_2d.distance_to(street.door(venue))<.05)
+	street.set_destination(venue)
+	street.arrive()
+	assert(not street.frozen and not game.current_shift_id)
+	await preload("board-trip.gd").walk_in(street,venue,false)
+
+func walk_check() -> void:
+	await walk_from_street(OS.get_environment("RRO_TEST_WALK"))
+	var street=game.travel.street
+	var at:Vector2=street.position_2d
+	var room=street.dining.staged
+	var street_clock:float=street.activity.signal_clock
+	await create_timer(.25).timeout
+	assert(street.activity.signal_clock!=street_clock)
+	street.interact()
+	while game.travel:await process_frame
+	var team=game.career_view.team_room
+	assert(team.arrived and not game.current_shift_id)
+	while team.pending:await process_frame
+	team.close()
+	while not game.travel or not is_instance_valid(game.travel.street):await process_frame
+	assert(street==game.travel.street and street.position_2d==at and room==street.dining.staged)
+	print("Cancelling duty kept the same walking position and dining room")
+	street.interact()
+	while game.travel:await process_frame
+	team=game.career_view.team_room
+	while not is_instance_valid(team.open_button) or team.open_button.disabled:await process_frame
+	team.open_button.pressed.emit()
+	while not game.current_shift_id or not game.realtime.authenticated:await process_frame
+	assert(game.current_floor.iso==room and game.restaurant_block.street==street and game.presence_kind=="employee")
+	street_clock=street.activity.signal_clock
+	await create_timer(.25).timeout
+	assert(street.activity.signal_clock!=street_clock)
+	game.request_leave_shift()
+	while not game.travel or not is_instance_valid(game.travel.report):await process_frame
+	assert(game.travel.street==street and not game.current_shift_id)
+	print("Clock-in reused the furnished room, traffic kept moving, clock-out returned to the same block")
+	game.queue_free()
+	await process_frame
+	OS.set_environment("RRO_TEST_TOKEN",OS.get_environment("RRO_TEST_DINER"))
+	game=Client.new()
+	root.add_child(game)
+	game.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	await walk_from_street(OS.get_environment("RRO_TEST_TABLE"))
+	street=game.travel.street
+	room=street.dining.staged
+	var deadline:=Time.get_ticks_msec()+5000
+	while (not room.coworkers.crew or not room.diners.guests) and Time.get_ticks_msec()<deadline:await process_frame
+	assert(room.coworkers.crew and room.diners.guests and not game.current_shift_id and not game.realtime.subscribed_shift_id)
+	var door=street.dining
+	var box:Array=door.solver.map.boxes[0]
+	var obstacle:Vector3=room.room.transform*(Vector3(box[0]+box[2],0.,box[1]+box[3])*.25)
+	assert(not street.walkable(Vector2(obstacle.x,obstacle.z)))
+	# Closing during a visit must let a walker exit but prevent reentry.
+	door.place.accepting=false
+	street.interact()
+	assert(not street.frozen and not door.can_interact(door.place))
+	for i in 60:
+		door._process(1./90.)
+		street.walk(Vector2.DOWN,1./90.)
+	assert(not door.inside() and street.position_2d.distance_to(door.opening)>1.)
+	for i in 60:
+		door._process(1./90.)
+		street.walk(Vector2.UP,1./90.)
+	assert(not door.inside())
+	door.place.accepting=true
+	for i in 28:
+		door._process(1./90.)
+		street.walk(Vector2.UP,1./90.)
+	assert(door.inside() and street.dining==door)
+	print("Public room shows active staff and diners before a guest asks for service")
+	street.interact()
+	while not game.current_shift_id or not game.realtime.authenticated:await process_frame
+	assert(game.current_floor.iso==room and game.restaurant_block.street==street and game.presence_kind=="guest")
+	var panel=game.guest_orders
+	while not panel.available or panel.lift<.95:await process_frame
+	assert(panel.visit.takingOrder)
+	panel.find_child("ViewCheck",true,false).pressed.emit()
+	await process_frame
+	panel.find_child("AskCheck",true,false).pressed.emit()
+	while not game.travel or not is_instance_valid(game.travel.street):await process_frame
+	assert(game.received_payment and street==game.travel.street and not street.frozen)
+	await check_front(street,street.places.filter(func(p):return p.id==OS.get_environment("RRO_TEST_TABLE")).front())
+	game.queue_free()
+	await create_timer(.18).timeout
+	print("Restaurant walk-in complete")
+	quit()
+
 func run() -> void:
 	# The offscreen check sends all its own commands. Keep unrelated keyboard
 	# input from accepting focused destinations during screenshot delays.
@@ -460,6 +582,9 @@ func run() -> void:
 	root.content_scale_mode=Window.CONTENT_SCALE_MODE_VIEWPORT
 	root.add_child(game)
 	game.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	if OS.get_environment("RRO_TEST_WALK"):
+		await walk_check()
+		return
 	await arrive_home()
 	await create_timer(.38).timeout
 	print("Choosing in the vehicle")
@@ -479,7 +604,7 @@ func run() -> void:
 	destinations.pressed=true
 	street._input(destinations)
 	await process_frame
-	assert(street.choosing and trip.choice.page_title=="Where to?")
+	assert(street.choosing and trip.choice.page_title=="Explore")
 	trip.choice.buttons.back.pressed.emit()
 	assert(street.driving and not street.choosing and not street.automatic)
 	street.interact()
@@ -494,14 +619,16 @@ func run() -> void:
 	assert(trip.choice.buttons.has("automatic")==street.can_auto())
 	await shot("choices")
 	trip.choice.buttons.back.pressed.emit()
-	assert(trip.choice.page_title=="Where to?")
+	assert(trip.choice.page_title=="Explore")
 	trip.choice.buttons.work.pressed.emit()
 	preload("board-trip.gd").select_mode(trip.choice)
 	assert(street.automatic==street.can_auto() and street.driving and not game.current_shift_id)
 	assert(not game.career_view and street.size==Vector2(1600,900))
 	await create_timer(.15).timeout
 	await shot("drive")
+	var work:Dictionary=street.destination
 	await preload("board-trip.gd").follow_route(street)
+	await preload("board-trip.gd").walk_in(street,work)
 	while game.travel:await process_frame
 	var team=game.career_view.team_room
 	assert(team.arrived and not game.current_shift_id)
@@ -629,6 +756,7 @@ func run() -> void:
 	picker.buttons[venue.id].pressed.emit()
 	preload("board-trip.gd").select_mode(picker)
 	await preload("board-trip.gd").follow_route(outside)
+	await preload("board-trip.gd").walk_in(outside,venue)
 	while not game.current_shift_id:await process_frame
 	assert(game.presence_kind=="guest" and game.current_restaurant_id==venue.id)
 	while not game.realtime.authenticated:await process_frame

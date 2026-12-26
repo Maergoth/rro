@@ -227,11 +227,13 @@ func run() -> void:
 	room.cancel()
 	room.switch_view(false)
 	await process_frame
+	assert(room.view.room.transform.is_equal_approx(Transform3D.IDENTITY),"The floor plan must use room coordinates")
 	room.pointer=room.pixel(Vector2(.5,.5))
 	room.pick(room.draft.plan.objects[0])
 	room.pointer=room.pixel(resident.view.motion.position)
 	room.aim()
-	assert(room.issue=="Someone is standing there.",room.issue)
+	assert(room.inside(),"A visiting builder should see the room after changing camera modes")
+	assert(room.issue=="Someone is standing there.","Occupied tile check failed for %s at %s near %s. %s"%[room.piece,resident.view.motion.position,room.view.nearby,room.issue])
 	room.floor_buttons[1].pressed.emit()
 	assert(room.draft.level==1 and not room.view.actors.has(owner_id))
 	await create_timer(.62).timeout
@@ -263,7 +265,7 @@ func run() -> void:
 	resident.nav.save.pressed.emit()
 	assert(resident.draft.plan.objects.is_empty())
 	assert(resident.draft.floors[1].objects.any(func(obj):return obj.definitionId=="chair" and obj.x==3))
-	assert(not room.nav.has("outside"))
+	assert(not room.catalog.tabs.has("Garden") and not room.garden)
 	await use_bed(room)
 	await use_bed(resident)
 	resident.change_level(0)

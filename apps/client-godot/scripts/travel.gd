@@ -11,7 +11,6 @@ var choice
 var ride
 var chunk_started:=0
 var curb_arrival:Dictionary={}
-var chosen_before_boarding:=false
 var status:Label
 var direct:Callable
 var route:Dictionary
@@ -65,10 +64,7 @@ func setup(host,destination:Dictionary,quick:Callable,origin:="",outside=null) -
 
 func _input(event:InputEvent) -> void:
 	if game is Node and is_instance_valid(game.get("directory_view")):return
-	# Avoid choosing the first focused destination as the driver sits down.
-	if is_instance_valid(choice) and event is InputEventKey and event.keycode==KEY_SPACE and not get_viewport().gui_get_focus_owner() is LineEdit:
-		get_viewport().set_input_as_handled()
-		return
+	if is_instance_valid(street) and street.hud.map_open:return
 	if leaving or not event.is_action_pressed("ui_cancel"):return
 	if is_instance_valid(report):
 		get_viewport().set_input_as_handled()
@@ -123,8 +119,15 @@ func attach(view) -> void:
 	threshold=Threshold.new()
 	threshold.trip=self
 	add_child(threshold)
-	dining=preload("res://scripts/restaurant_threshold.gd").new()
-	dining.setup(self)
+	if is_instance_valid(street.dining):
+		dining=street.dining
+		dining.reparent(self,false)
+		dining.trip=self
+		dining.set_process(true)
+	else:
+		dining=preload("res://scripts/restaurant_threshold.gd").new()
+		dining.setup(self)
+		street.dining=dining
 	set_profile(street)
 	if game.get("phone_services"):game.phone_services.apply_route(street)
 	if is_instance_valid(source):source.hide()
@@ -253,10 +256,8 @@ func received(ok:bool,data:Dictionary,_code:int) -> void:
 	if shift_report:
 		show_report()
 		return
-	chosen_before_boarding=not street.destination.is_empty()
-	# The career dashboard already dismissed its destination menu.
-	if not departure and street.driving and not chosen_before_boarding and route.get("kind")=="roam":return
-	if street.driving or (not street.car and chosen_before_boarding):choose_destination()
+	# Joining a vehicle never takes the wheel away from the driver.
+	if street.driving and not street.destination:street.free_roam=true
 
 func show_report() -> void:
 	street.frozen=true
@@ -296,22 +297,17 @@ func street_back() -> void:
 func choose_destination() -> void:
 	if leaving or street.choosing:return
 	if not street.has_navigation():
-		chosen_before_boarding=false
 		street.free_roam=true
 		if not street.in_garage:street.hud.tell(Bindings.hint("V   Shop homes   ·   Get a phone or tablet from the paper for GPS"))
 		return
+	street.hud.show_map(self)
+
+func mount_choices(page:Control) -> void:
 	street.choosing=true
-	street.release()
-	street.hud.hide()
 	choice=preload("res://scripts/ride_choices.gd").new()
-	add_child(choice)
+	page.add_child(choice)
 	choice.setup(self)
-	if chosen_before_boarding and street.destination:
-		choice.modes(street.destination,choice.destinations)
-	else:choice.destinations()
-	chosen_before_boarding=false
-	# Rebuild the opening page if a key or invitation arrived since the last refresh.
-	refresh_places()
+	choice.destinations()
 
 func close_choices(departing:=true) -> void:
 	if not street.choosing or not is_instance_valid(choice):return
@@ -329,6 +325,9 @@ func close_choices(departing:=true) -> void:
 	choice.hide()
 	choice.queue_free()
 	choice=null
+	if street.hud.map_open:
+		street.hud.close_map()
+		return
 	street.hud.show()
 	street.hud.refresh(1.)
 	street.capture()

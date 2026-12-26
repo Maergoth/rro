@@ -3,6 +3,7 @@ import test from "node:test";
 import {DatabaseSync} from "node:sqlite";
 import {judgeTray,loadTray,trayDirt} from "../dist/server/tray.js";
 import {judgeSeats,tableParty} from "../dist/server/seat-service.js";
+import {drinkBatches} from "../dist/server/table-conversation.js";
 
 const meal={id:"house",name:"House burger",quantity:1,tomato:false,includeDrink:false,drink:"Lime soda",side:"Fries"};
 const pack=([cx,cy],dx,dy=0)=>(cy+dy)*1024+cx+dx;
@@ -12,6 +13,20 @@ const party=n=>tableParty(seed,n,["fries","salad","potatoes"],"fries");
 const burger={kind:"plate",label:"House burger · Fries"};
 const salad={kind:"plate",label:"House burger · Side salad"};
 const soda={kind:"drink",label:"Lime soda"};
+
+test("mixed tray nests balance every combination through four plates or eight drinks, preserving ticket order",()=>{
+  for(let plates=1;plates<=4;plates++)for(let drinks=0;drinks<=8-2*plates;drinks++){
+    const items=[...Array(plates-1).fill(burger),...Array(drinks).fill(soda)];
+    const {parts,balance,sequence}=loadTray(meal,100,items);
+    assert.equal(parts.length,plates+drinks);
+    assert.deepEqual(parts.slice(1),items);
+    assert.equal(judgeTray(balance,sequence,noRoll).success,true);
+  }
+  assert.throws(()=>loadTray(meal,0,[burger,burger,burger,soda]),{status:409});
+  assert.throws(()=>loadTray({...meal,drinkCount:9},0),{status:409});
+  const split=drinkBatches({opening:Array(16).fill("soda")},{});
+  assert.deepEqual(split.map(b=>b.drinkSeats),[[1,2,3,4,5,6,7,8],[9,10,11,12,13,14,15,16]]);
+});
 
 test("all plate sizes, paired portions and optional glasses permit a level load in either orientation",()=>{
   for(const [choice,weight] of [[{tomato:true},2],[{extra:"sundae"},2],[{},3],[{id:"special"},4],[{id:"tasting"},5]]){

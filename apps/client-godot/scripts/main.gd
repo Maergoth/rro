@@ -2,6 +2,7 @@ extends Control
 const Bindings=preload("res://scripts/control_bindings.gd")
 
 const CLIENT_VERSION := "0.2.0-alpha.2"
+const TapService=preload("res://scripts/tap_service.gd")
 const Feedback=preload("res://scripts/player_feedback.gd")
 const Hitches=preload("res://scripts/frame_hitches.gd")
 const UI=preload("res://scripts/atlas_ui.gd")
@@ -86,7 +87,9 @@ var recap: Dictionary={}
 var debug_console: Control
 var debug_log: RichTextLabel
 var debug_visible := false
-var fps_counter: Label
+var fps_counter:Label
+const FrameBudget=preload("res://scripts/frame_budget.gd")
+var fps_details:FrameBudget
 var admin_check_busy:=false
 var admin_respawn_ack:=""
 
@@ -379,10 +382,22 @@ func build_fps_counter() -> void:
 	refresh_fps()
 
 func refresh_fps() -> void:
-	fps_counter.visible=preload("res://scripts/video_settings.gd").values.get("show_fps",false)
+	var settings:Dictionary=preload("res://scripts/video_settings.gd").values
+	var mode:Variant=settings.get("show_fps",false)
+	var advanced:bool=mode is String and mode=="advanced"
+	if advanced and not fps_details:
+		fps_details=preload("res://scripts/frame_budget.gd").new()
+		fps_counter.add_child(fps_details)
+	elif not advanced and fps_details:
+		fps_details.free()
+		fps_details=null
+	fps_counter.visible=advanced or (mode is bool and mode)
 	if not fps_counter.visible:return
-	var generating:bool=preload("res://scripts/video_settings.gd").values.get("frame_gen",false) and is_instance_valid(current_floor)
-	fps_counter.text=(" %d rendered FPS " if generating else " %d FPS ")%roundi(Engine.get_frames_per_second())
+	var generating:bool=settings.get("frame_gen",false) and is_instance_valid(current_floor)
+	var title:=(" %d rendered FPS " if generating else " %d FPS ")%roundi(Engine.get_frames_per_second())
+	if advanced:title+=fps_details.report(self,settings)
+	fps_counter.text=title
+	fps_counter.reset_size()
 	# Menus reserve the upper left for Back.
 	fps_counter.position=Vector2(12,57) if is_instance_valid(shift_bar) else Vector2((size.x-fps_counter.size.x)*.5,2)
 
@@ -1597,6 +1612,12 @@ func on_command_ack(command_id: String, result: Dictionary) -> void:
 		current_floor.floor_hud.recook_choices(command_id,result)
 	if result.get("keptOnTray"):
 		show_status(str(result.message))
+	if result.get("tapStarted"):
+		var hud=current_floor.floor_hud if is_instance_valid(current_floor) else null
+		var taps=hud.picker if is_instance_valid(hud) else null
+		if not taps is TapService or (taps.request!=command_id and taps.task!=str(result.taskId)):
+			# Escape, focus loss or a quick retry can precede the start receipt.
+			realtime.send_command("task.release",current_shift_id,{"taskId":result.taskId})
 	if result.get("openDrink"):
 		drink_ticket=result.taskId
 		_open_drink()

@@ -51,7 +51,7 @@ export const MOVE_MS=250;
 export function movementDeadline(received:number){
   return (Math.floor((received-INPUT_GRACE)/MOVE_MS)+1)*MOVE_MS+INPUT_GRACE;
 }
-type Pending=TimedPacket & {socket:SessionSocket;single:boolean;queuedAt:number;due:number};
+type Pending=TimedPacket & {socket:SessionSocket;single:boolean;queuedAt:number;scheduledMs:number;due:number};
 type InputQueue={waiting:Pending[];due:number;timer?:NodeJS.Timeout|undefined};
 
 export function actionDeadline(issued:number,received:number) {
@@ -253,7 +253,12 @@ export function attachRealtime(server: HttpServer, db: Database, live: LiveServi
         if(single){
           const first=replies[0]!;
           transmit(socket,first.error?{type:"error",error:first.error}:{type:"command.ack",...first,serverTime:now});
-        }else transmit(socket,{type:"commands.ack",replies,serverTime:now,serverMs:Math.round(delay)});
+        }else {
+          // The normal command window is deliberate. Measure only the excess
+          // time spent queued or resolving this packet on the server clock.
+          const overrunMs=Math.max(0,Math.round(delay-packet.scheduledMs));
+          transmit(socket,{type:"commands.ack",replies,serverTime:now,serverMs:Math.round(delay),overrunMs});
+        }
         for(const command of packet.commands)capacity.receipt(command.type==="move",delay,!!socket.quickActions && !single);
       } catch(error) { rejectInputs(packet,playerError("ws.receipt",error),now); }
     });
@@ -281,7 +286,7 @@ export function attachRealtime(server: HttpServer, db: Database, live: LiveServi
     const due=quick?socket.lastActionDue!:Math.max(socket.lastActionDue??0,moveDue);
     let q=pending.get(shiftId);
     if(!q)pending.set(shiftId,q={waiting:[],due:Infinity});
-    q.waiting.push({socket,account:socket.account!,single,commands,queuedAt:performance.now(),due});
+    q.waiting.push({socket,account:socket.account!,single,commands,queuedAt:performance.now(),scheduledMs:Math.max(0,due-received),due});
     arm(shiftId,q,due);
   }
   const upgrade = (req: IncomingMessage, socket: any, head: Buffer): void => {

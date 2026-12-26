@@ -68,7 +68,7 @@ func _mesh(parent:Node3D,key:String,at:=Vector3.ZERO,yaw:=0.,flat:=false) -> Mes
 			elif key.begins_with("Setting-"):page="woven"
 			elif key=="OrderSlip":page="paper"
 			elif key=="Seasoning":page="glazed"
-			elif key in ["Extractor","Fountain","TicketRail","Sconce"] or key.begins_with("Pendant-"):page="steel"
+			elif key in ["Extractor","Fountain","Fountain10","TicketRail","Sconce"] or key.begins_with("Pendant-"):page="steel"
 			elif key in ["LightSwitch","Slider"] or key.begins_with("ServicePOS"):page="resin"
 		var made:=_textured(key,page)
 		var mat:=made.surface_get_material(0) as StandardMaterial3D
@@ -315,8 +315,10 @@ func _hood(point:Vector3,yaw:float) -> void:
 		_box(Vector3(0,1.987,.297),Vector3(1.164,.018,.063),"fff6d4")
 	_bulb(_mesh(high,"TaskLight",point,yaw,true),hood_lights.back())
 
-func _fountain(model:Node3D) -> void:
-	if not meshes.has("Fountain"):
+const Taps=preload("res://scripts/dispenser_art.gd")
+func _fountain(model:Node3D,count:=4) -> void:
+	var key:="Fountain" if count==4 else "Fountain10"
+	if not meshes.has(key):
 		_start()
 		# The front shelf is below the tap sightline. Leave headroom for
 		# a full glass and its straw, with both tray stacks over the taps.
@@ -344,16 +346,18 @@ func _fountain(model:Node3D) -> void:
 		for side in [-1.,1.]:
 			_box(Vector3(.191+.174*side,1.232,-.327),Vector3(.005,.298,.062),"798e9a")
 			for j in 5:_box(Vector3(.191+.178*side,1.132+.017*j,-.327),Vector3(.004,.008,.047),INK)
-		var hues:=["cd3c27","227880","db9220","2f5989"]
-		for i in 4:
-			var x:=.062+i*.086
-			_box(Vector3(x,1.412,-.111),Vector3(.074,.069,.008),hues[i])
-			_part("disk",Vector3(x,1.415,-.104),Vector3(.019,.003,.019),PORCELAIN,Vector3(PI*.5,0,0))
-			_box(Vector3(x,1.41,-.1),Vector3(.023,.006,.003),hues[i],Vector3(0,0,.35))
-			_round(Vector3(x,1.345,-.172),.044,.036,STEEL)
-			_round(Vector3(x,1.327,-.172),.024,.024,INK)
-			_box(Vector3(x,1.237,-.253),Vector3(.029,.145,.012),"c5d1cd",Vector3(.2,0,0))
-	_mesh(model,"Fountain")
+		for i in count:
+			var x:=Taps.spout_x(i,count)
+			var k:=1. if count==4 else .425
+			var color:String=Taps.HUES[i]
+			_box(Vector3(x,1.412,-.111),Vector3(.074*k,.069,.008),color)
+			_part("disk",Vector3(x,1.415,-.104),Vector3(.019*k,.003,.019*k),PORCELAIN,Vector3(PI*.5,0,0))
+			_box(Vector3(x,1.41,-.1),Vector3(.023*k,.006,.003),color,Vector3(0,0,.35))
+			_round(Vector3(x,1.345,-.172),.044*sqrt(k),.036,STEEL)
+			_round(Vector3(x,1.327,-.172),.024*sqrt(k),.024,INK)
+			_box(Vector3(x,1.237,-.253),Vector3(.029*sqrt(k),.145,.012),"c5d1cd",Vector3(.2,0,0))
+	_mesh(model,key)
+	model.set_meta("tap_count",count)
 
 # One half-metre tile, with the display and keypad facing the work point.
 func service_terminal(parent:Node3D,point:Vector3,yaw:float,alternate:=false) -> MeshInstance3D:
@@ -796,6 +800,10 @@ func build(view,layout:Dictionary) -> void:
 	# sconce nor a shelf can end up inside a cabinet.
 	var blocked:={}
 	var lights:Array[Vector3]=[]
+	if layout.get("iceMachine"):
+		var ice:Dictionary=layout.iceMachine
+		for y in ice.height:
+			for x in ice.width:blocked[Vector2i(ice.x+x,ice.y+y)]=true
 	for obj in layout.objects:
 		if not view.placed.has(obj.id):continue
 		if view.placed[obj.id].has_meta("hanger"):
@@ -803,7 +811,7 @@ func build(view,layout:Dictionary) -> void:
 			lights.append(view.placed[obj.id].position)
 			continue
 		var data:Dictionary=view.library.index[view.placed[obj.id].get_meta("model_key")]
-		if data.max[2]<1.2 and obj.id!=view.ice_machine.object_id:continue
+		if data.max[2]<1.2:continue
 		var span:=Vector2i(obj.get("width",data.footprint[0]),obj.get("height",data.footprint[1]))
 		if int(obj.rotation)%180:span=Vector2i(span.y,span.x)
 		for z in span.y:
@@ -841,9 +849,9 @@ func build(view,layout:Dictionary) -> void:
 				if not lights.any(func(p:Vector3):return Vector2(p.x,p.z).distance_squared_to(Vector2(point.x,point.z))<.81):
 					_pendant(high,point,ENAMEL)
 		elif obj.definitionId=="range":_hood(model.position*Vector3(1,0,1),model.rotation.y)
+		elif obj.definitionId=="service-station":_fountain(model,Taps.capacity(obj))
 		elif obj.get("variant")!="alternate":
 			match obj.definitionId:
-				"service-station":_fountain(model)
 				"prep":_prep(model)
 				"pass":_pass(model)
 	lights.append_array(pendants)

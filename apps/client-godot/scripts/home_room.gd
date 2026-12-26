@@ -20,12 +20,17 @@ var switches:=preload("res://scripts/home_switches.gd").new()
 var dark_floors:={}
 var ray_lights:Array[Light3D]=[]
 # Two atlas slots for a bulb, one for a window or a ceiling spot.
-const SHADOW_SLOTS:=[0,2,4,8]
-const SHADOW_ATLAS:=[0,1024,2048,4096]
+const SHADOW_SLOTS:=[0,2,4,Raster.ACTIVE]
+const SHADOW_ATLAS:=[0,1024,2048,Raster.SIZE]
 const SHADOW_REACH:=[0.,7.,10.,14.]
 const LAMP_HOUSING:=1<<16
 var shadow_lights:Array[Light3D]=[]
 var shadow_focus:=Vector3.INF
+var shadow_fade_eye:=Vector3.INF
+var shadow_gaze:=Vector3.ZERO
+var shadow_choices:Array[Light3D]=[]
+var shadow_targets:={}
+var shadow_fading:=false
 var shadow_slots:=0
 var ray_layout:=0
 var light_revision:=0
@@ -43,6 +48,14 @@ var barriers:Array[AABB]=[]
 # Ground-floor exterior openings use the same (side, tile) as the street.
 const Door=preload("res://scripts/home_door.gd")
 var front_leaf:Door
+var walking_out:=false
+
+func match_site(fit:float) -> void:
+	if is_equal_approx(doorway_fit,fit):return
+	doorway_fit=fit
+	map_hash=-1
+	if draft:refresh_shell()
+
 var open_site:=false
 var exits:={}
 var exit_door:=Vector2i(-1,-1)
@@ -96,6 +109,7 @@ func setup(data:Draft,staging:=false) -> void:
 var saved_shades:Dictionary={}
 
 func stow(actions) -> void:
+	walking_out=false
 	parents.clear()
 	occupants([],"")
 	saved_shades=actions.shades
@@ -121,7 +135,7 @@ func aiming_at_exit() -> bool:
 	exit_door=Vector2i(-1,-1)
 	if draft.level or not eye_view or pitch<-.93 or pitch>.87:return false
 	var look_direction:=Vector2.UP.rotated(-yaw)
-	var best:=.55
+	var best:float=.94/doorway_fit
 	for key:Vector2i in exits:
 		var to_door:Vector2=exits[key]-motion.position
 		if to_door.length_squared()>2.8*2.8 or look_direction.dot(Vector2(Draft.SIDES[key.x]))<=.35:continue
@@ -193,9 +207,10 @@ func occupants(people:Array,local_id:String) -> void:
 
 func _process(delta:float) -> void:
 	if not is_visible_in_tree():return
+	if eye_view and shadow_fading:_update_shadows(false,null,delta)
 	if eye_view and is_instance_valid(front_leaf):
 		var gap:float=motion.position.distance_squared_to(Vector2(draft.entry)+Vector2(.5,1.))
-		front_leaf.swing(gap<2.25 and (cos(yaw)<-.3 or front_leaf.angle>.0),delta)
+		front_leaf.swing(walking_out or (gap<2.25 and (cos(yaw)<-.3 or front_leaf.angle>.0)),delta)
 	for person in parents:
 		var entry:Dictionary=actors[person.id]
 		var to_player:Vector2=motion.position-Vector2(person.x,person.y)
@@ -365,6 +380,11 @@ func refresh_shell() -> void:
 				dressing.add_child(front_leaf)
 				front_leaf.position=Vector3(exits[key].x,0.,exits[key].y)*.5
 				front_leaf.visible=eye_view
+				var at:=Vector2i(draft.entry.x*2+1,draft.limit.size.y*2)
+				var left:=_edge_offset({},at,Vector2i.LEFT*2)
+				var right:=_edge_offset({},at,Vector2i.RIGHT*2)
+				front_leaf.position.x+=(right-left)*.5
+				front_leaf.scale.x=(.5+left+right)/Door.FRAME
 			elif open_site:
 				exits[key]=Vector2(draft.entry)+Vector2(.5,1.)
 		_update_eye_fixtures()
@@ -464,7 +484,8 @@ func _configure_fixtures() -> void:
 	super._configure_fixtures()
 	var quality:=int(Video.values.get("shadows",2)) if eye_view else 0
 	shadow_slots=SHADOW_SLOTS[quality]
-	viewport_3d.positional_shadow_atlas_size=SHADOW_ATLAS[quality]
+	if quality!=3:fixed_shadows.clear()
+	Raster.configure(viewport_3d,SHADOW_ATLAS[quality])
 	if not eye_view:
 		# Direct sun reaches the whole cutaway already.
 		for lamp in overhead:lamp.hide()
@@ -482,19 +503,28 @@ func _pool(light:Light3D) -> Vector3:
 		return source+axis*clampf((source.y-.45)/maxf(.01,-axis.y),0.,light.spot_range*.83)
 	return source
 
-func _update_shadows(force:=false,observer:Camera3D=null) -> void:
+func _update_shadows(force:=false,observer:Camera3D=null,delta:=0.) -> void:
+	if not shadow_slots:
+		Raster.clear(shadow_lights)
+		shadow_choices.clear()
+		shadow_targets.clear()
+		shadow_focus=Vector3.INF
+		shadow_fading=false
+		return
 	var camera:Camera3D=observer if observer else lens
 	# Door handoff can briefly detach the entire block during a resize.
 	if not camera.is_inside_tree():return
 	var eye:Vector3=camera.global_position
 	var gaze:Vector3=-camera.global_basis.z
-	var target:Vector3=eye+gaze
-	if not force and (not shadow_slots or shadow_focus.distance_squared_to(target)<.04):return
-	shadow_focus=target
-	var selected:Array[Light3D]=[]
-	var scores:Array[float]=[]
-	if shadow_slots:
-		var reach:float=SHADOW_REACH[int(Video.values.get("shadows",2))]
+	var first:=not shadow_focus.is_finite()
+	var quality:=int(Video.values.get("shadows",2))
+	if quality==3 and not prepared_room:fixed_shadows.ensure(self)
+	var reach:float=SHADOW_REACH[quality]
+	if force or shadow_focus.distance_squared_to(eye)>.4*.4 or shadow_gaze.dot(gaze)<.985:
+		shadow_focus=eye
+		shadow_gaze=gaze
+		shadow_choices.clear()
+		var scores:Array[float]=[]
 		for light in ray_lights:
 			if not light.visible or light.light_energy<=0.:continue
 			var offset:Vector3=_pool(light)-eye
@@ -503,32 +533,35 @@ func _update_shadows(force:=false,observer:Camera3D=null) -> void:
 			# Keep close work surfaces, then prefer shadows ahead of the
 			# camera. Retain the incumbent when two fixtures nearly tie.
 			var facing:=gaze.dot(offset)/maxf(.01,distance)
-			if distance>5.5 and facing<.42:continue
+			var keep:=shadow_lights.has(light)
+			if distance>5.5 and facing<(.36 if keep else .42):continue
 			var weight:=lerpf(1.,.18,smoothstep(-.2,.84,facing))
-			var score:float=(offset.length_squared()+.25)*weight*(.8 if shadow_lights.has(light) else 1.)/minf(light.light_energy,1.)
+			var score:float=(offset.length_squared()+.25)*weight*(.67 if keep else 1.)/minf(light.light_energy,1.)
 			var slot:=scores.bsearch(score)
 			if slot>=shadow_slots:continue
 			scores.insert(slot,score)
-			selected.insert(slot,light)
+			shadow_choices.insert(slot,light)
 			if scores.size()>shadow_slots:
 				scores.pop_back()
-				selected.pop_back()
+				shadow_choices.pop_back()
 		var remaining:=shadow_slots
 		var i:=0
-		while i<selected.size():
-			var cost:=2 if selected[i] is OmniLight3D else 1
-			if cost>remaining:selected.remove_at(i)
+		while i<shadow_choices.size():
+			var cost:=Raster.cost(shadow_choices[i])
+			if cost>remaining:shadow_choices.remove_at(i)
 			else:
-				var d:=_pool(selected[i]).distance_to(eye)
-				selected[i].shadow_opacity=1.-smoothstep(reach*.8,reach,d)
 				remaining-=cost
 				i+=1
-	# Replace maps in the same frame, leaving retained maps untouched.
-	for light in shadow_lights:
-		if is_instance_valid(light) and not selected.has(light):light.shadow_enabled=false
-	for light in selected:
-		if not light.shadow_enabled:light.shadow_enabled=true
-	shadow_lights=selected
+	elif not shadow_fading and shadow_fade_eye==eye:return
+	shadow_fade_eye=eye
+	shadow_targets.clear()
+	for light in shadow_choices:
+		shadow_targets[light]=1.-smoothstep(reach*.8,reach,_pool(light).distance_to(eye))
+	var limit:int=shadow_slots+(Raster.OVERLAP if quality==3 else 0)
+	shadow_fading=Raster.advance(shadow_lights,shadow_choices,shadow_targets,limit,delta,force or first)
+	if quality==3:
+		if force:fixed_shadows.refresh()
+		fixed_shadows.follow(shadow_lights)
 
 func outdoor_light(service:Dictionary) -> void:
 	conditions=service
@@ -636,7 +669,9 @@ func perspective(first:bool) -> void:
 func eye_camera() -> void:
 	var point:=motion.camera_point()
 	lens.position=seated_eye if seated_eye else Vector3(point.x*.5,Walking.EYE,point.y*.5)
-	lens.rotation=Vector3(pitch,yaw,0)
+	# Camera3D drops inherited scale. Keep pitch identical through a
+	# compressed legacy frame, including the first frame across the door.
+	lens.basis=room.basis.inverse()*room.basis.orthonormalized()*Basis.from_euler(Vector3(pitch,yaw,0))
 	_update_shadows()
 	renderer.strokes.set_shader_parameter("key_direction",lens.basis.inverse()*sunlight.basis.z)
 
@@ -650,7 +685,7 @@ func advance(delta:float,walk:=Input.get_vector("move_left","move_right","move_u
 	for key:Vector2i in exits:
 		var normal:=Vector2(Draft.SIDES[key.x])
 		var offset:Vector2=exits[key]-motion.position
-		if direction.dot(normal)>.3 and offset.dot(normal)<=reach and absf(offset.cross(normal))<.4:
+		if direction.dot(normal)>.3 and offset.dot(normal)<=reach and absf(offset.cross(normal))<.84/doorway_fit:
 			exit_door=key
 			return true
 	return false
@@ -667,7 +702,7 @@ func grid(pixel:Vector2) -> Vector2:
 
 func wall_distance() -> float:
 	if not eye_view:return INF
-	return _obstruction(lens.position,-lens.basis.z)
+	return _obstruction(lens.position,-lens.basis.z.normalized())
 
 func _obstruction(origin:Vector3,ray:Vector3) -> float:
 	var end:=INF
@@ -693,8 +728,8 @@ func preview_stairs(at:Vector2i,paint:Material=null) -> void:
 
 func pick(pixel:Vector2) -> Dictionary:
 	var uv:=pixel*Vector2(viewport_3d.size)/size.max(Vector2.ONE)
-	var origin:Vector3=lens.project_ray_origin(uv)
-	var ray:Vector3=lens.project_ray_normal(uv)
+	var origin:Vector3=room.to_local(lens.project_ray_origin(uv))
+	var ray:Vector3=(room.global_basis.inverse()*lens.project_ray_normal(uv)).normalized()
 	var best:=minf(wall_distance(),stair_distance(origin,ray) if eye_view else INF)
 	var picked:Dictionary={}
 	for obj in draft.plan.objects:
@@ -710,8 +745,8 @@ func pick(pixel:Vector2) -> Dictionary:
 func target_at(pixel:Vector2,seat:="") -> Dictionary:
 	if not eye_view:return {}
 	var uv:=pixel*Vector2(viewport_3d.size)/size.max(Vector2.ONE)
-	var origin:Vector3=lens.project_ray_origin(uv)
-	var ray:Vector3=lens.project_ray_normal(uv)
+	var origin:Vector3=room.to_local(lens.project_ray_origin(uv))
+	var ray:Vector3=(room.global_basis.inverse()*lens.project_ray_normal(uv)).normalized()
 	# Only the TV remote is available while seated.
 	var best:=minf(8. if seat else 2.65,wall_distance())
 	var selected:Dictionary={}
@@ -734,7 +769,7 @@ func target_at(pixel:Vector2,seat:="") -> Dictionary:
 			# Follow the moving pull without enlarging the placement footprint
 			# or blocking the empty space below the open drawer.
 			var drawer:=furnishings.get_node(str(obj.id)+"/Drawer") as MeshInstance3D
-			var bounds:=drawer.global_transform*drawer.get_aabb()
+			var bounds:AABB=room.global_transform.affine_inverse()*drawer.global_transform*drawer.get_aabb()
 			hit=bounds.intersects_ray(origin,ray)
 			if hit!=null and origin.distance_to(hit)<best:
 				best=origin.distance_to(hit)

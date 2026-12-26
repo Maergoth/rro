@@ -16,7 +16,7 @@ import {changeHousing,ensureResidence,housing,housingParcels} from "../dist/serv
 import {exterior} from "../dist/server/exterior.js";
 import {foundRestaurant} from "../dist/server/layout-service.js";
 import {commute,towHome} from "../dist/server/commute.js";
-import {publicBay,towDueCars} from "../dist/server/street-parking.js";
+import {publicBay,checkedBay,towDueCars} from "../dist/server/street-parking.js";
 import {rideNotice,sharedRide} from "../dist/server/shared-ride.js";
 import {streetPresence,leaveStreet,returnLocation} from "../dist/server/street-presence.js";
 import {garage} from "../dist/server/supplier.js";
@@ -109,6 +109,8 @@ test("street sales partition dry frontages without altering normal scenery or li
   const business=businessLots(regionId,capacity);
   const stations=[...fuelSites(db,regionId,capacity),...clinicSites(db,regionId,capacity)].flatMap(s=>parcelLots(s.firstLot,"block"));
   const reserved=new Set([...dealers,...piers,...stations,...business.flatMap(lot=>parcelLots(lot,"block"))]);
+  for(const {parkingLot:p} of commute(db,id,{action:"atlas",regionId}).places)
+    if(p)reserved.add(Math.floor(p.x/20)+Math.floor(p.z/20)*(width/20));
   const shore=inflateSync(Buffer.from(coastlines[regionId],"base64"));
   const clock=Date.UTC(2026,4,26,16);
   const stream=({x,z},shopHomes)=>commute(db,id,{action:"chunks",regionId,x,z,shopHomes},clock);
@@ -550,6 +552,23 @@ test("authored addresses map to distinct plots, all active NPC and player busine
     assert.equal(new Set(dealers.slice(1).map(p=>[p.x>width/2,p.z>depth/2].join())).size,4);
     for(const shop of dealers)for(const other of dealers)
       if(shop!==other)assert.ok(Math.hypot(other.x-shop.x,other.z-shop.z)>320);
+    const utilities=snapshot.places.filter(p=>["dealer","clinic","fuel","fishing"].includes(p.kind));
+    assert.equal(utilities.length,16);
+    for(const place of utilities){
+      const {x,z}=place.parkingLot;
+      const lot=Math.floor(z/20)*(width/20)+Math.floor(x/20);
+      assert.ok(!protectedLots.has(lot));
+      protectedLots.add(lot);
+      assert.equal(Math.max(Math.abs(Math.floor(x/40)-Math.floor(place.x/40)),Math.abs(Math.floor(z/40)-Math.floor(place.z/40))),1);
+      assert.deepEqual(place.parkingLot,location(lot));
+      const first=place.kind==="dealer"?0:6;
+      for(let i=first;i<first+6;i++){
+        const slot=publicBay(place,i);
+        assert.ok(!openWater(regionId,slot.x,slot.z));
+        assert.deepEqual([Math.floor(slot.x/20),Math.floor(slot.z/20)],[Math.floor(x/20),Math.floor(z/20)]);
+        assert.deepEqual(checkedBay(db,regionId,id,"bike",slot),slot);
+      }
+    }
   }
   const target=travel({destinationId:business.id}).destination;
   assert.ok(target.mine&&target.accessible);
@@ -743,13 +762,13 @@ test("restaurant blocks respect earlier deeds, gardens and bay reservations whil
   assert.deepEqual(expanded.parking,publicBay(shop,1));
 });
 
-test("pier, restaurant, fuel and clinic bays have canonical poses, exclusive reservations and release on driving away",t=>{
+test("public bays have canonical poses, exclusive reservations and release on driving away",t=>{
   const {db,id,other,account,travel}=start(t);
   const now=Date.now(),vehicle=personalCar(db,account,now);
   const {places}=travel(),pier=places.find(p=>p.id==="pier-0"),restaurant=places.find(p=>p.kind==="restaurant");
   const park=(slot,who=id)=>commute(db,who,{action:"park",regionId,vehicle:who===id?vehicle:"bike",...slot},now);
-  for(const place of [pier,places.find(p=>p.id==="fuel-0"),places.find(p=>p.id==="clinic-0"),restaurant]){
-    const limit=place===restaurant?4:6;
+  for(const place of [pier,places.find(p=>p.id==="fuel-0"),places.find(p=>p.id==="clinic-0"),places.find(p=>p.id==="car-shop-3"),restaurant]){
+    const limit=place===restaurant?4:place.kind==="dealer"?6:12;
     for(let bay=0;bay<limit;bay++){
       const slot=publicBay(place,bay);
       assert.equal(park({...slot,yaw:1.2}).ok,true);
@@ -773,12 +792,62 @@ test("pier, restaurant, fuel and clinic bays have canonical poses, exclusive res
     const drive={regionId,mode:"car",vehicle,x:slot.x,z:slot.z,stopped:true};
     streetPresence(db,id,drive,now);
     assert.throws(()=>park(slot,other),{status:409});
-    const reply=streetPresence(db,id,{...drive,x:Math.round(slot.x/40)*40,leavingLot:true},now+1000);
+    const leave=Math.abs(Math.sin(slot.yaw))>.5?{x:Math.round(slot.x/40)*40}:{z:Math.round(slot.z/40)*40};
+    const reply=streetPresence(db,id,{...drive,...leave,leavingLot:true},now+1000);
     assert.equal(reply.fallback.kind,"street");
     assert.equal(park(slot,other).ok,true);
   }
   db.prepare("UPDATE restaurants SET status='closed' WHERE id=?").run(restaurant.id);
   assert.equal(commute(db,other,{action:"start",regionId}).parking.kind,"street");
+});
+
+test("neighbour parking respects older gardens, hides one plot and keeps its address after sale and restart",t=>{
+  const {db,id,travel,reopen,act}=start(t,true);
+  const first=travel().places.find(p=>p.id==="car-shop");
+  const lot=Math.floor(first.parkingLot.z/20)*(width/20)+Math.floor(first.parkingLot.x/20);
+  const site=act("buy",{area:"suburb"}).home.siteId;
+  // Reproduce an older district where a yard owns the otherwise best corner.
+  db.prepare("UPDATE residential_sites SET lot=? WHERE site_id=?").run(parcelLots(lot,"block")[3],site);
+  db.prepare("INSERT INTO residential_parcels VALUES(?,?)").run(site,"block");
+  db.prepare("DELETE FROM district_parking WHERE region_id=? AND place_id=?").run(regionId,first.id);
+  const shop=travel().places.find(p=>p.id===first.id);
+  const {x,z}=shop.parkingLot,chosen=Math.floor(z/20)*(width/20)+Math.floor(x/20);
+  assert.ok(!parcelLots(lot,"block").includes(chosen));
+  for(const shape of ["single","deep","wide","corner","block"]){
+    assert.throws(()=>housing(db,id,regionId,undefined,undefined,shape,chosen),{status:409});
+  }
+  const {chunks}=travel({action:"chunks",x,z,shopHomes:true});
+  for(const c of chunks){
+    assert.ok(!c.buildings.some(p=>p.id==="lot-"+chosen));
+    assert.ok(!c.sales.some(([n,shape])=>parcelLots(n,shape).includes(chosen)));
+  }
+  db.prepare("DELETE FROM residential_sites WHERE site_id=?").run(site);
+  const disk=reopen();
+  const atlas=commute(disk,id,{action:"atlas",regionId});
+  assert.deepEqual(atlas.places.find(p=>p.id===first.id).parkingLot,shop.parkingLot);
+});
+
+test("a manual exit keeps an aligned bay pose in either direction and rejects the aisle, crosswise, forged and taken spaces",t=>{
+  const {db,id,other,travel,reopen}=start(t,true);
+  const shop=travel().places.find(p=>p.id==="car-shop-2");
+  const manual=(bay,dx,dz,turn)=>{const p=publicBay(shop,bay);return {...p,action:"park",vehicle:"bike",regionId,
+    stopped:true,x:p.x+dx,z:p.z+dz,yaw:p.yaw+turn};};
+  for(const args of [[0,.4,.23,Math.PI-.05],[3,.15,.3,.07],[4,.35,-.5,.15],[5,-.2,-.1,Math.PI+.12]]){
+    const input=manual(...args);
+    assert.equal(travel(input).ok,true);
+    const saved=travel().parking;
+    assert.equal(saved.placeId,shop.id);
+    assert.deepEqual([saved.bay,saved.x,saved.z],[input.bay,input.x,input.z]);
+    assert.ok(Math.abs(Math.cos(saved.yaw-input.yaw)-1)<1e-8);
+    assert.throws(()=>commute(db,other,input),{status:409});
+  }
+  const prior=travel().parking;
+  for(const args of [[0,1,0,0],[1,0,.6,0],[2,0,0,Math.PI/2],[3,0,0,.4],[4,.58,0,0],[5,0,-1,0]]){
+    assert.throws(()=>travel(manual(...args)),{status:400});
+  }
+  assert.throws(()=>travel({...manual(4,0,0,0),placeId:"car-shop-1",parkingLot:shop.parkingLot}),{status:400});
+  assert.throws(()=>travel({...manual(4,0,0,0),yaw:null}),{status:400});
+  assert.deepEqual(commute(reopen(),id,{action:"start",regionId}).parking,prior);
 });
 
 test("late arrivals at a full pier and simultaneous tows get separate legal curb stops",t=>{
@@ -787,7 +856,7 @@ test("late arrivals at a full pier and simultaneous tows get separate legal curb
   const bay=publicBay(pier,2);
   const occupy=db.prepare(`INSERT INTO street_parking(character_id,sku,region_id,x,z,yaw,lot_id,bay,tow_at)
     VALUES(?,?,?,?,?,?,?,?,?)`);
-  for(let i=0;i<6;i++){
+  for(let i=0;i<12;i++){
     const slot=publicBay(pier,i);
     occupy.run(id,"lot-"+i,regionId,slot.x,slot.z,slot.yaw,pier.id,i,null);
   }
@@ -803,7 +872,7 @@ test("late arrivals at a full pier and simultaneous tows get separate legal curb
     positions.push(stop);
     db.prepare("UPDATE street_parking SET sku=? WHERE character_id=? AND sku='bike'").run("overflow-"+i,other);
   }
-  assert.equal(db.prepare("SELECT COUNT(*) n FROM street_parking WHERE lot_id=?").get(pier.id).n,6);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM street_parking WHERE lot_id=?").get(pier.id).n,12);
   for(let i=0;i<2;i++)occupy.run(id,"tow-"+i,regionId,1.5,12,0,null,null,100);
   towDueCars(db,100);
   const [a,b]=db.prepare("SELECT * FROM street_parking WHERE towed_at=100").all();
@@ -978,15 +1047,15 @@ test("an L-shaped garden keeps clear setbacks, saves both wings, streams nearby 
   const tile=([x,y])=>({x,y,surfaceId:"stone"});
   const lamp=([x,y])=>({x,y,definitionId:"lamp",rotation:0,colorId:"gold"});
   const save=(design,version=0)=>exterior(db,id,"home",site,{version,exterior:{...base,...design}});
-  for(const pos of [[28,0],[0,-24],[14,-10],[27,-23],[11,-2],[5,-2],[-1,0],[12,5]]){
+  for(const pos of [[28,0],[0,-24],[14,-10],[27,-23],[11,-2],[13,-6],[5,-2],[-1,0],[12,5]]){
     assert.throws(()=>save({cells:[tile(pos)]}),{status:400});
     assert.throws(()=>save({objects:[lamp(pos)]}),{status:400});
   }
-  for(const pos of [[1,-1],[10,1],[6,2],[9,-3],[5,-1]])
+  for(const pos of [[1,-1],[10,1],[13,2],[6,2],[9,-3],[5,-1]])
     assert.throws(()=>save({objects:[lamp(pos)]}),{status:400});
   assert.throws(()=>save({cells:[tile([0,-9]),tile([0,-9])]}),{status:400});
-  const cells=[[0,-2],[13,-6],[12,-9],[27,4],[14,4],[0,-23],[2,-23],[1,-23]].map(tile);
-  const objects=[[0,-3],[11,-9],[13,2],[27,-9],[0,-23]].map(lamp);
+  const cells=[[0,-2],[13,-8],[12,-9],[27,4],[14,4],[0,-23],[2,-23],[1,-23]].map(tile);
+  const objects=[[0,-3],[11,-9],[8,2],[27,-9],[0,-23]].map(lamp);
   const design={...base,garageSide:"left",cells,objects};
   assert.deepEqual(save(design).exterior,design);
   const snapshot=travel({originId:site});
@@ -1001,6 +1070,54 @@ test("an L-shaped garden keeps clear setbacks, saves both wings, streams nearby 
   save(changed,1);
   assert.deepEqual(travel({originId:site}).frontages[site].exterior.objects,changed.objects);
   assert.deepEqual(exterior(reopen(),id,"home",site).exterior,changed);
+});
+
+test("a full block fits an uncompressed manor across the middle and protects its shifted approach",t=>{
+  const {db,id,act,travel}=start(t);
+  const area="suburb",shape="block",listingId="manor";
+  const {vacant,listings}=housingParcels(db,regionId,area,shape);
+  const offer=listings.find(entry=>entry.id===listingId);
+  const {home}=act("buy",{listingId,area,parcel:{lot:vacant[0],shape},expectedCents:-offer.priceCents});
+  const {yard,exterior:base,hasGarage}=exterior(db,id,"home",home.siteId);
+  assert.deepEqual([home.layout.width,home.layout.height,hasGarage,yard.parcel.squares,yard.extension],[36,28,true,4,7]);
+  // An 18 × 14 m house straddles the two front squares. The half-tile
+  // door offset and setback round outwards for both garage orientations.
+  assert.deepEqual(yard.house,{left:-12,right:7,back:-15});
+  assert.deepEqual(yard.access,{left:-13,right:8,back:-16});
+  const tile=([x,y])=>({x,y,surfaceId:"brick"});
+  const lamp=([x,y])=>({x,y,definitionId:"lamp",rotation:90,colorId:"gold"});
+  const save=(design,version=0)=>exterior(db,id,"home",home.siteId,{version,exterior:{...base,...design}});
+  // The second frontage is stored at 14..27 and unfolds to -1..-14.
+  for(const pos of [[0,-2],[14,-4],[25,-15],[6,-15],[27,-24],[28,2],[12,-6]]){
+    assert.throws(()=>save({cells:[tile(pos)]}),{status:400});
+    assert.throws(()=>save({objects:[lamp(pos)]}),{status:400});
+  }
+  const passage=[[7,-3],[26,-4],[4,-16],[14,2],[15,2],[16,2],[12,2]];
+  for(const pos of passage)assert.throws(()=>save({objects:[lamp(pos)]}),{status:400});
+  const cells=[...passage,[27,-23],[1,-17]].map(tile);
+  const objects=[[27,-14],[8,-14],[1,-17],[27,-23],[5,2],[17,2]].map(lamp);
+  const design={cells,objects,garageSide:"left"};
+  assert.deepEqual(save(design).exterior,{...base,...design});
+  assert.deepEqual(save({...design,garageSide:"right"},1).exterior.objects,objects);
+  const visible=travel({originId:home.siteId});
+  assert.equal(visible.origin.parcelShape,"block");
+  assert.deepEqual(visible.frontages[home.siteId].exterior.objects,objects);
+});
+
+test("a full country block quotes the largest build grid and reserves both rear sections",t=>{
+  const {db,id,act}=start(t);
+  const area="country",shape="block",listingId="plot";
+  const {vacant,listings}=housingParcels(db,regionId,area,shape);
+  const offer=listings.find(entry=>entry.id===listingId);
+  assert.deepEqual([offer.width,offer.height],[56,44]);
+  const {home}=act("buy",{listingId,area,parcel:{lot:vacant[0],shape},expectedCents:-offer.priceCents});
+  const {yard,exterior:base}=exterior(db,id,"home",home.siteId);
+  assert.deepEqual([home.layout.width,home.layout.height,yard.extension,yard.uncovered],[56,44,7,true]);
+  assert.deepEqual(yard.house,{left:-14,right:10,back:-19});
+  assert.deepEqual(yard.access,{left:-15,right:11,back:-20});
+  const save=(x,y)=>exterior(db,id,"home",home.siteId,{version:0,exterior:{...base,cells:[{x,y,surfaceId:"stone"}]}});
+  for(const x of [0,14,27])assert.throws(()=>save(x,-19),{status:400});
+  assert.equal(save(27,-20).version,1);
 });
 
 test("a legacy border planting can be repainted but its tile is reserved once moved",t=>{

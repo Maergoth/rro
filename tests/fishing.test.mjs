@@ -10,8 +10,8 @@ import {buyStartingCar} from "../dist/server/starting-car.js";
 import {commute} from "../dist/server/commute.js";
 import {streetPresence} from "../dist/server/street-presence.js";
 import {fishing,nearbyChests} from "../dist/server/fishing.js";
-import {fightPlan,fightStep,newFight,replayFight,tickMs} from "../dist/server/fishing-fight.js";
-import {businessLots,dealerLots,fishingSites,parcelLots,location,naturalWater} from "../dist/server/district-lots.js";
+import {fightPlan,fightStep,newFight,replayFight,tickMs,warningFrames} from "../dist/server/fishing-fight.js";
+import {businessLots,dealerLots,fishingSites,parcelLots,location,naturalWater,nearShore,openWater} from "../dist/server/district-lots.js";
 import {wallet} from "../dist/server/wallet.js";
 import {styleRatings} from "../dist/server/style-shop.js";
 import {createHttpServer} from "../dist/server/http-server.js";
@@ -50,6 +50,52 @@ test("continuous pull, slack, equipment limits and replay boundaries",()=>{
     assert.ok(play(heavy).frames>play(light).frames);
     for(const p of [light,heavy])assert.equal(replay(p,play(p)),"landed");
   }
+});
+
+test("red tension or slack gives a full warning, and the last safe input can still land the fish",()=>{
+  // The same cast and edge times are played through the real Godot overlay.
+  const plan={bite:2400,window:700,rod:106,line:112,stamina:250,distance:138,
+    pulls:[[32,12],[53,84],[84,19],[105,91],[640,12]]};
+  const replay=(frames,changes)=>replayFight(plan,{frames,changes,hookMs:2400},2400+frames*tickMs);
+  assert.equal(warningFrames*tickMs,1250);
+  for(const held of [true,false]){
+    const s=newFight(plan);
+    const enter=held?42:5;
+    while(s.frames<enter)assert.equal(fightStep(plan,s,held),"");
+    assert.equal(s.tension,held?s.limit:warningFrames);
+    for(let i=1;i<warningFrames;i++){
+      assert.equal(fightStep(plan,s,held),"");
+      assert.equal(s.tension,held?s.limit+i:warningFrames-i);
+    }
+    const save={...s};
+    assert.equal(fightStep(plan,s,held),held?"rod":"slack");
+    assert.equal(fightStep(plan,save,!held),"");
+    assert.ok(held?save.tension<save.limit+warningFrames-1:save.tension>1);
+  }
+  assert.equal(replay(67,[]),"rod");
+  assert.equal(replay(30,[0]),"slack");
+  assert.equal(replay(137,[66,75,85,108]),"landed");
+  assert.equal(replay(169,[0,29,45,56,85,108]),"landed");
+  assert.equal(replay(131,[34,56,85,108]),"landed");
+});
+
+test("following the single cue with a 600 ms delay works across sizes, gear and difficulty",()=>{
+  const light=newFight(fightPlan(1,0,0,0,1,()=>0));
+  assert.ok(newFight(fightPlan(1,0,45,0,1,()=>0)).limit>light.limit);
+  assert.ok(newFight(fightPlan(1,0,0,1,1,()=>0)).limit>light.limit);
+  for(let rank=1;rank<=6;rank++)for(const size of [0,500,1000])
+    for(const rod of [0,45,90])for(const line of [0,1,2])for(const roll of [()=>0,n=>n-1]){
+      const plan=fightPlan(rank,size,rod,line,1,roll);
+      let waiting=0;
+      const inputs=play(plan,(s,held)=>{
+        const running=s.stamina>0&&plan.pulls[s.pull][1]>=60;
+        const want=s.tension<s.limit&&(!running||s.tension<46);
+        if(want===held)waiting=0;
+        else if(++waiting>12){waiting=0;return want;}
+        return held;
+      });
+      assert.equal(replayFight(plan,inputs,inputs.hookMs+inputs.frames*tickMs),"landed");
+    }
 });
 
 function world(t){
@@ -160,6 +206,47 @@ test("tackle requires a fresh walk to the store, guarded wallet quotes and a rea
   assert.throws(()=>p.act("view",{regionId:"gb-london"}),/foot/);
   add(5200);
   assert.throws(()=>p.act("cast"),/foot/);
+});
+
+test("a cast requires one metre from a real rail or exposed bank, including at settlement",t=>{
+  const {one:p,add}=world(t);
+  p.go(p.atShop);
+  p.buy("willow");
+  const near=(x,z)=>({x:p.pier.x+10+x,z:p.pier.z+10+z});
+  for(const side of [-1,1]){
+    for(const point of [near(side*8.02,0),near(0,side*14.11),near(side*7.7,13.75)]){
+      p.go(point);
+      assert.ok(p.act("view").water);
+    }
+    for(const point of [near(side*8.04,0),near(0,side*14.13),near(side*7.9,13.85),near(0,0)]){
+      p.go(point);
+      assert.equal(p.act("view").water,false);
+      assert.throws(()=>p.act("cast"),/railing/);
+    }
+  }
+  // Mid-Atlantic coastal survey. The middle of this road has water
+  // below its deck. Only walkers on the outer edge can reach it.
+  for(const [x,z,water] of [[220,241.45,false],[220,245.2,false],[220,245.67,true],
+    [1560.75,1886.9,true],[1404.93,2120.07,false],
+    [934.55,60,false],[932.75,60,false],[933.85,60,true]]){
+    p.go({x,z});
+    assert.equal(nearShore(regionId,x,z),water);
+    assert.equal(p.act("view").water,water);
+  }
+  assert.equal(openWater(regionId,932.75,60),true);
+  const input=play(p.act("cast").cast);
+  add(input.hookMs+input.frames*tickMs);
+  p.go({x:934.55,z:60});
+  assert.throws(()=>p.act("finish",input),/water/);
+  p.go({x:933.85,z:60});
+  assert.ok(p.act("finish",input).result.grams);
+  // A road added to connect the Southeast Clinic creates a dry approach.
+  // The new driveway by Tide & Timber covers an old stretch of shoreline.
+  for(const [x,z,water] of [[2194.15,1484.48,true],[1477.01,1242.19,false]]){
+    p.go({x,z});
+    assert.equal(nearShore(regionId,x,z),!water);
+    assert.equal(p.act("view").water,water);
+  }
 });
 
 test("server replays reel changes once, retains records after sale and reveals the hidden skill only on increase",t=>{

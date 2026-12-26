@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {drinks,drawDrink,drinkById} from "../dist/server/menu.js";
+import {drinkIds,drinks,drawDrink,drinkById} from "../dist/server/menu.js";
 import {visualChallenge,judgeStep} from "../dist/server/visual-tasks.js";
 import {matchPercent} from "../dist/server/work-assessment.js";
 
@@ -8,16 +8,23 @@ test("plain soda is the common order, and an edited bar rolls only its own drink
   let roll=0;
   t.mock.method(Math,"random",()=>roll);
   const counts={};
-  const all=drinks.map(d=>d.id);
+  // The starter board keeps the five original weighted choices. Dedicated
+  // soft drink slots join the guest roll only after an owner posts them.
+  assert.deepEqual(drinkIds,["orange","berry","lime","soda","sunset"]);
   for(let i=0;i<100;i++){
     roll=(i+.5)/100;
-    const key=drawDrink(all).id;
+    const key=drawDrink(drinkIds).id;
     counts[key]=(counts[key]??0)+1;
   }
   assert.deepEqual(counts,{soda:55,lime:20,orange:14,berry:8,sunset:3});
   assert.equal(drawDrink(["berry","lime"]).id,"berry");
   roll=.7;
   assert.equal(drawDrink(["berry","lime"]).id,"lime");
+  assert.equal(drawDrink(["tap-cola"]).id,"tap-cola");
+  for(const item of drinks.slice(drinkIds.length)){
+    assert.ok(item.id.startsWith("tap-"));
+    assert.equal(drawDrink([item.id]),item);
+  }
   assert.throws(()=>drawDrink([]),{status:500});
   assert.equal(drinkById("soda").steps,1);
   assert.equal(drinkById("lime").steps,2);

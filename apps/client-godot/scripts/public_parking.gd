@@ -35,13 +35,33 @@ static func lots(place:Dictionary) -> Array[Vector2]:
 		if deep(place):cells.append(at+side+rear)
 	return cells
 
-static func count(place:Dictionary) -> int:
+static func on_site(place:Dictionary) -> int:
 	if not place.get("id",""):return 0
-	if place.kind in ["fishing","fuel","clinic"]:return 6
+	if place.kind in ["fishing","fuel","clinic","parking"]:return 6
 	if place.kind=="restaurant":return 4 if wide(place) else 2
 	return 0
 
+static func count(place:Dictionary) -> int:
+	return on_site(place)+(6 if place.has("parkingLot") else 0)
+
+# This record exists only inside its streamed block. Keep the venue's
+# public ID and numbering, with the six local gate bits starting at zero.
+static func parcel(place:Dictionary) -> Dictionary:
+	var lot:Dictionary=place.parkingLot
+	var start:=on_site(place)
+	return {"id":place.id,"kind":"parking","name":place.name,"x":lot.x,"z":lot.z,"facing":lot.facing,
+		"firstBay":start,"takenBays":int(place.get("takenBays",0))>>start}
+
 static func slot(place:Dictionary,i:int) -> Dictionary:
+	if place.kind=="parking" or (place.has("parkingLot") and i>=on_site(place)):
+		var lot:Dictionary=place.get("parkingLot",place)
+		var local:=i-on_site(place) if place.has("parkingLot") else i
+		var inward:=1. if fposmod(lot.x,40.)<20. else -1.
+		var flank:=local<4
+		return {"kind":"lot","placeId":place.id,"bay":i+int(place.get("firstBay",0)),
+			"x":lot.x+inward*(-.85 if flank else 5.+PITCH*(local-4)),
+			"z":lot.z-lot.facing*(-1.8+PITCH*local if flank else -.85),
+			"yaw":inward*PI*.5 if flank else PI if lot.facing>0 else 0.}
 	if place.kind in ["fuel","clinic"]:
 		var side:float=-1. if i<3 else 1.
 		return {"kind":"lot","placeId":place.id,"bay":i,"x":place.x+10.85*side,"z":place.z+13.2+PITCH*(i%3),"yaw":-side*PI*.5}
@@ -60,7 +80,15 @@ static func first(place:Dictionary) -> Dictionary:
 
 static func entrance(bay:Dictionary) -> Vector2:
 	if bay.kind=="pump":return Vector2(bay.x,bay.z-10.)
+	if absf(sin(bay.yaw))<.5:return Vector2(bay.x,roundf(bay.z/40.)*40.)
 	return Vector2(roundf(bay.x/40.)*40.,bay.z)
+
+# Test the stopped centre and heading, in either direction. Match the
+# server's checkedBay, including the narrower tolerance across the stripes.
+static func aligned(bay:Dictionary,p:Vector2,angle:float) -> bool:
+	var offset:=(p-Vector2(bay.x,bay.z)).abs()
+	var flank:=absf(sin(bay.yaw))>.5
+	return offset.x<=(.85 if flank else .55) and offset.y<=(.55 if flank else .85) and absf(sin(angle-bay.yaw))<=.24
 
 # Pump stops leave the driver in the seat and never claim a parking bay.
 # A nearby occupied pump sends automatic traffic to the second lane.
@@ -75,51 +103,103 @@ static func destination(place:Dictionary,bicycle:bool,traffic:Array) -> Dictiona
 static func nearby(place:Dictionary,p:Vector2) -> Dictionary:
 	var best:={}
 	var score:=INF
-	for i in count(place):
+	for i in on_site(place):
 		var bay:=slot(place,i)
 		var road:=entrance(bay)
-		var across:float=(p.x-road.x)*signf(bay.x-road.x)
-		var lateral:=absf(p.y-road.y)
+		var inward:=(Vector2(bay.x,bay.z)-road).normalized()
+		var across:=(p-road).dot(inward)
+		var lateral:=absf((p-road).cross(inward))
 		if across< -3. or across>10.6 or lateral>2.5 or lateral>=score:continue
 		score=lateral
 		best=bay
 		if int(place.get("takenBays",0))&(1<<i):best.taken=true
 	return best
 
+# Turn each row around the corner without a separate draw or physics body.
+class Stripe:
+	var center:Vector2
+	var out:Vector2
+	var side:Vector2
+	var block
+	func at(x:float,z:float) -> Vector2:
+		return center+out*x+side*z
+	func size(w:float,d:float) -> Vector2:
+		return (out*w+side*d).abs()
+	func box(x:float,y:float,z:float,w:float,h:float,d:float,tone:String) -> void:
+		var p:=at(x,z)
+		var span:=size(w,d)
+		block._box(p.x,y,p.y,span.x,h,span.y,tone)
+	func solid(x:float,z:float,w:float,d:float) -> void:
+		var span:=size(w,d)
+		block.solids.append(Rect2(at(x,z)-span*.5,span))
+
 static func build(block,place:Dictionary) -> void:
 	# All paint, stops and lamp brackets join the ordinary static block.
 	# The only extra draw per row is its distance-limited P sign.
-	for i in count(place):
+	var row:=Stripe.new()
+	row.block=block
+	for i in on_site(place):
 		var bay:=slot(place,i)
-		var x:=float(bay.x)
-		var z:=float(bay.z)
-		var out:=signf(entrance(bay).x-x)
-		var side:float=1. if place.kind=="fishing" else -place.facing
-		var row_start:=i%(3 if place.kind in ["fishing","fuel","clinic"] else 2)==0
+		row.center=Vector2(bay.x,bay.z)
+		row.out=(entrance(bay)-row.center).normalized()
+		row.side=Vector2(0.,-place.facing) if row.out.x else Vector2(1. if fposmod(place.x,40.)<20. else -1.,0.)
+		var row_start:=i%4==0 if place.kind=="parking" else i%(2 if place.kind=="restaurant" else 3)==0
 		var taken:=bool(int(place.get("takenBays",0))&(1<<i))
-		block._box(x,.009,z,5.95,.026,PITCH,"545d67")
-		block._box(x+out*2.92,.025,z,.08,.016,PITCH-.12,WHITE)
-		block._box(x,.028,z+side*1.56,5.86,.014,.085,WHITE)
-		block._box(x-out*2.83,.074,z,.24,.148,1.74,"c7c4ad")
+		row.box(0.,.009,0.,5.95,.026,PITCH,"545d67")
+		row.box(2.92,.025,0.,.08,.016,PITCH-.12,WHITE)
+		row.box(0.,.028,1.56,5.86,.014,.085,WHITE)
+		row.box(-2.83,.074,0.,.24,.148,1.74,"c7c4ad")
 		for s:float in [-1.,1.]:
-			block._box(x-out*2.83,.152,z+s*.58,.2,.014,.32,AMBER)
+			row.box(-2.83,.152,s*.58,.2,.014,.32,AMBER)
 		# A red striped gate means reserved, even when the other driver's
 		# vehicle isn't streamed here. Never transmit their name or plate.
 		if taken:
-			var stop:=x+out*2.35
-			for s:float in [-1.,1.]:block._box(stop,.29,z+s*.93,.11,.58,.11,INK)
-			block._box(stop,.53,z,.12,.16,2.35,"b44238")
-			for stripe in range(-2,3):block._box(stop+out*.072,.53,z+stripe*.46,.03,.16,.18,WHITE)
-			block.solids.append(Rect2(stop-.09,z-1.18,.18,2.36))
+			for s:float in [-1.,1.]:row.box(2.35,.29,s*.93,.11,.58,.11,INK)
+			row.box(2.35,.53,0.,.12,.16,2.35,"b44238")
+			for stripe in range(-2,3):row.box(2.422,.53,stripe*.46,.03,.16,.18,WHITE)
+			row.solid(2.35,0.,.18,2.36)
 		if not row_start:continue
-		block._box(x,.028,z-side*1.56,5.86,.014,.085,WHITE)
-		var post:=x-out*2.65
-		var end:=z-side*1.48
-		block.solids.append(Rect2(post-.09,end-.09,.18,.18))
-		block._box(post,.97,end,.095,1.94,.095,INK)
-		block._box(post,.18,end,.18,.36,.18,AMBER)
-		block._box(post,1.96,end,.116,.91,.77,WHITE)
-		block._box(post,1.96,end,.133,.84,.704,BLUE)
-		block._box(post,2.48,end,.27,.085,.86,INK)
-		block._box(post+out*.081,2.43,end,.086,.028,.68,"ffda81")
-		Letters.label_3d(block,Vector3(post+out*.071,1.965,end),out*PI*.5,"P",WHITE,.62,.59)
+		row.box(0.,.028,-1.56,5.86,.014,.085,WHITE)
+		row.solid(-2.65,-1.48,.18,.18)
+		row.box(-2.65,.97,-1.48,.095,1.94,.095,INK)
+		row.box(-2.65,.18,-1.48,.18,.36,.18,AMBER)
+		row.box(-2.65,1.96,-1.48,.116,.91,.77,WHITE)
+		row.box(-2.65,1.96,-1.48,.133,.84,.704,BLUE)
+		row.box(-2.65,2.48,-1.48,.27,.085,.86,INK)
+		row.box(-2.569,2.43,-1.48,.086,.028,.68,"ffda81")
+		var post:=row.at(-2.579,-1.48)
+		Letters.label_3d(block,Vector3(post.x,1.965,post.y),bay.yaw+PI,"P",WHITE,.62,.59)
+	if place.kind=="parking":court(block,place)
+
+static func court(block,place:Dictionary) -> void:
+	# The two entrances leave a footway between the rows and a protected
+	# corner behind them for a lit venue sign, planting and a public bench.
+	var sx:=1. if fposmod(place.x,40.)<20. else -1.
+	var sz:float=-place.facing
+	var x:float=place.x+sx*6.4
+	var z:float=place.z+sz*6.4
+	block._box(place.x+sx*3.,-.003,place.z+sz*3.,13.92,.031,13.92,"465869")
+	for i in 10:
+		block._box(place.x+sx*2.76,.019,place.z+sz*(i*1.33-3.),1.06,.01,1.29,"b9b6a8")
+	for i in 5:
+		block._box(x,.019,z+sz*(i-2)*1.33,6.45,.01,1.29,"a7a599")
+	var bed:=x+sx*2.15
+	block._box(bed,.24,z,1.96,.47,5.56,"938b7c")
+	block._box(bed,.48,z,2.02,.09,5.62,WHITE)
+	block._box(bed,.53,z,1.76,.04,5.34,"493738")
+	block.solids.append(Rect2(bed-.99,z-2.78,1.98,5.56))
+	for n in 4:
+		var along:=z+(n-1.5)*1.29
+		block._crown(bed,.95,along,1.58,1.25,1.51,"417b54")
+		block._crown(bed-sx*.21,1.29,along,.93,.88,.98,"7fa358")
+	block.bench(Vector2(x+sx*.67,z),-sx)
+	var sign_z:=z+sz*2.67
+	for s:float in [-1.,1.]:
+		var post:=x-sx*1.17+s*1.43
+		block._box(post,1.26,sign_z,.12,2.52,.12,INK)
+		block._box(post,.22,sign_z,.24,.44,.24,AMBER)
+		block.solids.append(Rect2(post-.12,sign_z-.12,.24,.24))
+	block._box(x-sx*1.17,2.37,sign_z,3.99,.89,.12,BLUE)
+	block._box(x-sx*1.17,2.85,sign_z,4.1,.11,.39,INK)
+	block._box(x-sx*1.17,2.79,sign_z-sz*.14,3.92,.028,.065,"ffda81")
+	Letters.label_3d(block,Vector3(x-sx*1.17,2.36,sign_z-sz*.071),PI if sz>0. else 0.,str(place.name).to_upper(),WHITE,.51,3.7)

@@ -733,17 +733,29 @@ void fragment(){
 			vec2 v=i==0?vec2(0.,1.):normalize(vec2(1.,float(i-2)));
 			float a=textureLod(screen_depth,SCREEN_UV+d*v,0.).r-here;
 			float b=textureLod(screen_depth,SCREEN_UV-d*v,0.).r-here;
+			float rise=max(a,b);
+			nearest_step=max(nearest_step,rise);
+			// This pixel may be sky. Size the stroke from the nearer
+			// silhouette, then test the narrower footprint at full strength.
+			// Only retap potential edges wider than one physical pixel.
+			if(perspective && px>1. && rise>0. && depth_delta(rise,curve)>.026){
+				float edge_z=abs((h.x/h.y+rise*coeff.x)/(1.+rise*coeff.y));
+				float width=max(1.,px*8./max(8.,edge_z));
+				if(width<px){
+					vec2 offset=texel*v*width;
+					a=textureLod(screen_depth,SCREEN_UV+offset,0.).r-here;
+					b=textureLod(screen_depth,SCREEN_UV-offset,0.).r-here;
+				}
+			}
 			float step_depth=max(a,b);
-			nearest_step=max(nearest_step,step_depth);
 			if(perspective)step_depth+=min(0.,min(a,b));
 			farther=max(farther,step_depth);
 		}
 	}
-	// This pixel can be sky. Fade against the closest silhouette sample,
-	// using the uncorrected reverse-Z step before grazing compensation.
+	// Only the light rim fades. Distance changes ink width, never its opacity.
 	float front_z=abs((h.x/h.y+nearest_step*coeff.x)/(1.+nearest_step*coeff.y));
 	float visibility=perspective?1.-smoothstep(18.,70.,front_z):1.;
-	float line=visibility*smoothstep(.026,.114,depth_delta(farther,curve));
+	float line=smoothstep(.026,.114,depth_delta(farther,curve));
 	// Hard-edged equipment rarely has grazing normals. Catch the lit
 	// INSIDE edge of a depth break, leaving space for the outside ink.
 	float glint=0.;

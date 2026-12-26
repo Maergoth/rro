@@ -117,7 +117,7 @@ export function atPass(reg:ContentRegistry,worker:any,layout:any,objectId:unknow
     && canHeat(o.state??"operational",o.wear??0) && near(worker,furnitureStop(o,reg,"the pass"),layout));
 }
 
-// Empty trays nest back in either stack. A loaded one occupies the landing
+// Empty trays can be returned at either station. A loaded one occupies the landing
 // shelf until its carrier comes back. The orders never change hands here.
 export function handleServingTray(db:Database,reg:ContentRegistry,worker:any,layout:any,payload:Record<string,unknown>){
   const {objectId,operation,size}=payload;
@@ -140,10 +140,11 @@ export function handleServingTray(db:Database,reg:ContentRegistry,worker:any,lay
   if(operation==="take"){
     if(size!=="small" && size!=="large")throw new ApiError(400,"Choose a small or large tray.");
     if(tray || orders.length)throw new ApiError(409,"Put down what you're carrying first.");
-    if(db.prepare("SELECT 1 FROM shift_presences WHERE service_shift_id=? AND left_at IS NULL AND tray_at=? AND serving_tray=?")
-        .get(shift,objectId,size))throw new ApiError(409,"Another server's tray is on that stack.");
-    held=size;
-    message=size==="small"?"Small tray · 4 glasses or a plate and a drink.":"Large tray · 16 glasses or two plates and a drink.";
+    held=station.definitionId==="service-station"?"small":"large";
+    if(size!==held)throw new ApiError(409,"Take a small tray at the drinks station or a large tray at the kitchen pass.");
+    if(db.prepare("SELECT 1 FROM shift_presences WHERE service_shift_id=? AND left_at IS NULL AND tray_at=?")
+        .get(shift,objectId))throw new ApiError(409,"Another server's tray is on that stack.");
+    message=held==="small"?"Small tray · 4 drinks or 2 plates.":"Large tray · 8 drinks or 4 plates.";
   }else if(operation==="return"){
     if(!tray || parked)throw new ApiError(409,"You aren't holding a tray.");
     if(orders.length){
@@ -192,6 +193,15 @@ export function needsCheckPrint(db:Database,layout:any,context:any,party:unknown
 
 // A 0.5 m grid. Use actual furniture, including tables moved for a party.
 export function workStop(layout:any,reg:ContentRegistry,kind:string,context:any,phase:number,tableId?:string):Stop|undefined{
+  const ice=layout.iceMachine;
+  if(ice && tableId===ice.id)return {x:ice.x+ice.width/2,y:ice.y+ice.height/2,
+    reach:2.3,label:"the ice machine",objectId:ice.id};
+  if(context.dispenserId && !context.barWell && !context.drinkCarried && phase===0){
+    const tap=layout.objects.find((o:any)=>o.id===context.dispenserId &&
+        o.definitionId===(context.sodaGun?"bar-well":"service-station") && canHeat(o.state??"operational",o.wear??0));
+    if(!tap)throw new ApiError(409,"This dispenser is unavailable.");
+    return furnitureStop(tap,reg,context.sodaGun?"the soda gun":"the drinks station");
+  }
   if(context.barWell && phase===0 && !context.drinkCarried){
     const well=layout.objects.find((o:any)=>o.id===context.barWell && o.definitionId==="bar-well");
     if(!well)return;

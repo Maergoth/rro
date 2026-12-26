@@ -55,10 +55,10 @@ func run() -> void:
 	var owner:=room.shadow_owner
 	if not owner or not owner.shadow_enabled:quit(1);return
 	var maps:=0
-	for light in room.overhead:
+	for light in room.overhead+room.weather.windows:
 		if light.distance_fade_enabled:quit(1);return
 		if light.shadow_enabled:maps+=1
-	if maps<2 or maps>4:quit(1);return
+	if maps<2 or maps>8:quit(1);return
 	var energy:=owner.light_energy
 	for level in [1,0,2]:
 		data.shift.lightLevel=level

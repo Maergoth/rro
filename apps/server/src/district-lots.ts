@@ -2,6 +2,8 @@ import {randomUUID} from "node:crypto";
 import {inflateSync} from "node:zlib";
 import {addressPoint} from "./market-sites.js";
 import {coastlines,frontages,roadEdges,roadNames,samples,waterways} from "./district-water.js";
+import {bankRoads} from "./fishing-bank.js";
+import {prepareOnce} from "./statements.js";
 import {ApiError,type Database} from "./types.js";
 
 // One lot per 20 m square. Roads straddle alternate seams. The 12 x 9 km
@@ -167,12 +169,17 @@ export function shopShape(lot:number,taken:ReadonlySet<number>){
 // quadrant, moving to the nearest free whole block if a target is occupied.
 // Never re-roll an address when a neighbour sells or an owner returns.
 function dealerBlock(n:number){return [n,n+1,n+cols,n+cols+1];}
+const savedLots=prepareOnce("SELECT place_id,lot FROM district_parking WHERE region_id=?");
+function occupiedNeighbours(db:Database,region:string,taken:Set<number>){
+  occupiedHomes(db,region,taken);
+  for(const row of savedLots(db).all(region))taken.add(Number(row.lot));
+}
 export function dealerSites(db:Database,region:string,capacity:number){
   const sites=db.prepare("SELECT first_lot FROM district_dealers WHERE region_id=? ORDER BY branch")
     .all(region).map(row=>Number(row.first_lot));
   if(sites.length===5)return sites;
   const taken=new Set([...businessLots(region,capacity),...sites.flatMap(dealerBlock)]);
-  occupiedHomes(db,region,taken);
+  occupiedNeighbours(db,region,taken);
   const angle=seed("dealer/"+region)/0x100000000*2*Math.PI;
   for(let branch=sites.length;branch<5;branch++){
     const fraction=(axis:string)=>.12+.18*seed(`dealer/${region}/${branch}/${axis}`)/0x100000000;
@@ -218,10 +225,21 @@ function bankMask(region:string){
   return mask;
 }
 
-// Check only on recovery. The water atlas includes the river under a
-// bridge, so exclude its road deck and shoulders just as the client does.
+// The water atlas includes the river under a bridge. Exclude its road
+// deck and shoulders. Recovery allows 1 cm for a rounded water entry.
 const bridges=new Map<string,Buffer>();
+function bridgeMask(region:string){
+  let edges=bridges.get(region);
+  if(!edges){
+    edges=inflateSync(Buffer.from(roadEdges[region]!,"base64"));
+    bridges.set(region,edges);
+  }
+  return edges;
+}
 export function openWater(region:string,x:number,z:number){
+  return exposedWater(region,x,z);
+}
+function exposedWater(region:string,x:number,z:number,shore?:(base:Buffer)=>Buffer){
   if(!coastlines[region]||!roadEdges[region]||!Number.isFinite(x)||!Number.isFinite(z)||
       x< -16||z< -16||x>width+16||z>depth+16)return false;
   // Keep the entire perimeter road and pavement dry. Beyond that a driver
@@ -232,34 +250,42 @@ export function openWater(region:string,x:number,z:number){
   const sample=(n:number,size:number)=>Math.max(0,Math.min(size*scale-1,Math.floor(n*scale)));
   const i=sample(x,width)+sample(z,depth)*width*scale;
   if(!(bankMask(region)[i>>3]!&(1<<(i%8))))return false;
-  let edges=bridges.get(region);
-  if(!edges){
-    edges=inflateSync(Buffer.from(roadEdges[region]!,"base64"));
-    bridges.set(region,edges);
-  }
+  const edges=shore?shore(bridgeMask(region)):bridgeMask(region);
   const col=Math.max(0,Math.min(width/40-1,Math.floor(x/40)));
   const row=Math.max(0,Math.min(depth/40-1,Math.floor(z/40)));
   const stride=width/40+1,node=col+stride*row,u=x-col*40,v=z-row*40;
   const top=edges[node]!,right=edges[node+1]!,bottom=edges[node+stride]!;
-  const r=6.35; // Allow for rounding of the first wet position at 6.36 m.
+  const r=shore?6.36:6.35;
+  // The walk extends 1.1 m around junctions and road ends. Match the
+  // client's round caps for bank checks without changing tow eligibility.
+  if(shore&&Math.min(u,40-u)**2+Math.min(v,40-v)**2<=(r+1.1)**2){
+    const cx=col+Number(u>20),cz=row+Number(v>20),corner=cx+stride*cz;
+    const out=edges[corner]!,east=!!(out&1),south=!!(out&2);
+    const west=cx>0&&!!(edges[corner-1]!&1),north=cz>0&&!!(edges[corner-stride]!&2);
+    const diagonal=out&12||cz>0&&((cx>0&&edges[corner-stride-1]!&4)||(cx<stride-1&&edges[corner-stride+1]!&8));
+    if(diagonal||west!==east||north!==south||west&&north)return false;
+  }
   return !((top&1&&v<=r)||(top&2&&u<=r)||(right&2&&40-u<=r)||(bottom&1&&40-v<=r)||
     (top&4&&Math.abs(u-v)<=r*Math.SQRT2)||(right&8&&Math.abs(u+v-40)<=r*Math.SQRT2));
 }
 
-export function nearShore(region:string,x:number,z:number){
+// Match district_roads.gd. A wet map sample can extend under an entire
+// road. A walker must be dry and reach exposed water within one metre.
+const d=Math.SQRT1_2;
+const shoreProbes=[[1,0],[-1,0],[0,1],[0,-1],[d,d],[-d,d],[d,-d],[-d,-d]] as const;
+export function nearShore(region:string,x:number,z:number,resolve?:()=>ReadonlyMap<number,number>){
   if(!coastlines[region]||x<0||z<0||x>=width||z>=depth)return false;
-  const mask=bankMask(region);
-  const scale=samples/40,w=width*scale;
-  const u=Math.floor(x*scale),v=Math.floor(z*scale);
-  for(let i=Math.max(0,u-1);i<=Math.min(w-1,u+1);i++){
-    for(let j=Math.max(0,v-1);j<=Math.min(depth*scale-1,v+1);j++){
-      const n=i+j*w;
-      if(i===u&&j===v||!(mask[n>>3]!&(1<<(n%8))))continue;
-      const dx=Math.max(0,Math.abs(x*scale-i-.5)-.5),dz=Math.max(0,Math.abs(z*scale-j-.5)-.5);
-      if(dx*dx+dz*dz<=(1.95*scale)**2)return true;
-    }
+  // Resolve protected lots and their road approaches once, and only if
+  // a wet sample is actually in reach.
+  let fronts:ReadonlyMap<number,number>|undefined,roads:Buffer|undefined;
+  function shore(base:Buffer){
+    if(!resolve)return base;
+    if(!roads)roads=bankRoads(base,width/40,fronts=resolve());
+    return roads;
   }
-  return false;
+  const dry=(u:number,v:number)=>fronts?.has(Math.floor(u/40)+Math.floor(v/40)*(width/40));
+  return !exposedWater(region,x,z,shore)&&shoreProbes.some(([a,b])=>
+    exposedWater(region,x+a,z+b,shore)&&!dry(x,z)&&!dry(x+a,z+b));
 }
 export function naturalWater(region:string,x:number,z:number){
   const i=Math.floor(z/40)*(cols/2)+Math.floor(x/40);
@@ -273,7 +299,7 @@ export function fishingSites(db:Database,region:string,capacity:number){
     .all(region).map(r=>Number(r.first_lot));
   if(sites.length===3)return sites;
   const taken=new Set([...businessLots(region,capacity),...dealerLots(db,region,capacity),...sites.flatMap(dealerBlock)]);
-  occupiedHomes(db,region,taken);
+  occupiedNeighbours(db,region,taken);
   for(const [u,v] of [[.5,.5],[.2,.23],[.8,.77]].slice(sites.length) as [number,number][]){
     let best=-1,score=Infinity;
     for(let z=2;z<rows-2;z+=2)for(let x=2;x<cols-2;x+=2){
@@ -311,7 +337,7 @@ function serviceSites(db:Database,region:string,capacity:number|undefined,clinic
     if(!n)throw new ApiError(404,"Unknown fuel district.");
     const used=new Set([...businessLand(businessLots(region,n)),...dealerLots(db,region,n),
       ...fishingSites(db,region,n).flatMap(dealerBlock),...sites.flatMap(dealerBlock)]);
-    occupiedHomes(db,region,used);
+    occupiedNeighbours(db,region,used);
     const other=clinic?"district_fuel":"district_clinics";
     for(const site of db.prepare(`SELECT first_lot FROM ${other} WHERE region_id=?`).all(region))
       for(const lot of dealerBlock(Number(site.first_lot)))used.add(lot);
@@ -352,6 +378,79 @@ export function carShop(first:number,branch=0){
     area:areaAt(p.x+10,p.z),accessible:true,lit:true,mine:false,style:0,stories:1};
 }
 
+// Some quays face undeveloped shoreline without a surveyed house frontage.
+// Check the actual 14 m square before connecting it to the public street.
+// Do not occupy a canal, bridge or the path of a diagonal road.
+function dryCorner(region:string,lot:number){
+  const p=location(lot);
+  if(naturalWater(region,p.x,p.z))return false;
+  const col=Math.floor(p.x/40),row=Math.floor(p.z/40),node=col+row*(cols/2+1);
+  const edges=bridgeMask(region);
+  if(edges[node]!&4||edges[node+1]!&8)return false;
+  const shore=bankMask(region);
+  for(let x=Math.round(6*samples/40);x<samples/2;x++)for(let z=Math.round(6*samples/40);z<samples/2;z++){
+    const u=col*samples+(lot%2?samples-1-x:x);
+    const v=row*samples+(p.facing>0?samples-1-z:z);
+    const index=u+v*cols/2*samples;
+    if(shore[index>>3]!&(1<<(index%8)))return false;
+  }
+  return true;
+}
+
+// Never re-roll a visitor lot when a nearby home changes hands. The inner
+// ring is the eight neighbouring blocks. Only search a second ring if
+// older deeds, streets or water have already claimed all of them.
+function visitorLot(region:string,site:{x:number,z:number},used:Set<number>){
+  const x0=Math.floor(site.x/40)*2,z0=Math.floor(site.z/40)*2;
+  for(const radius of [2,4]){
+    let best=-1,score=Infinity;
+    for(let x=Math.max(0,x0-radius);x<=Math.min(cols-1,x0+1+radius);x++)
+      for(let z=Math.max(0,z0-radius);z<=Math.min(rows-1,z0+1+radius);z++){
+        const lot=x+z*cols;
+        if(used.has(lot))continue;
+        const p=location(lot);
+        const d=Math.hypot(p.x-site.x,p.z-site.z);
+        if(d>=score)continue;
+        const surveyed=streetFront(region,lot);
+        if(!surveyed&&!dryCorner(region,lot))continue;
+        const cost=d+(surveyed?0:20);
+        if(cost<score){score=cost;best=lot;}
+      }
+    if(best>=0)return best;
+  }
+}
+
+export function districtUtilities(db:Database,region:string,capacity:number){
+  const dealers=dealerSites(db,region,capacity),piers=fishingSites(db,region,capacity);
+  const services=[...fuelSites(db,region,capacity),...clinicSites(db,region,capacity)];
+  const utilities=[...dealers.map(carShop),...piers.map(fishingPier),...services];
+  const occupied=new Set([...dealers,...piers,...services.map(p=>p.firstLot)].flatMap(dealerBlock));
+  const saved=new Map<string,number>();
+  for(const row of savedLots(db).all(region)){
+    saved.set(String(row.place_id),Number(row.lot));
+    occupied.add(Number(row.lot));
+  }
+  if(saved.size<utilities.length){
+    const used=new Set([...occupied,...businessLand(businessLots(region,capacity))]);
+    occupiedHomes(db,region,used);
+    const insert=db.prepare("INSERT INTO district_parking(region_id,place_id,lot) VALUES(?,?,?)");
+    for(const place of utilities){
+      if(saved.has(place.id))continue;
+      const lot=visitorLot(region,place,used);
+      if(lot===undefined)continue;
+      insert.run(region,place.id,lot);
+      used.add(lot);
+      occupied.add(lot);
+      saved.set(place.id,lot);
+    }
+  }
+  const sites=utilities.map(p=>{
+    const lot=saved.get(p.id);
+    return {...p,parkingLot:lot===undefined?undefined:location(lot)};
+  });
+  return {occupied,sites};
+}
+
 // The creation map can quote all layouts wherever one real residential
 // lot remains. Count by area instead of scanning every lot per bootstrap.
 // Immutable four-day cycle, one byte per frontage. No midnight rebuilds
@@ -378,8 +477,8 @@ function market(region:string,now:number){
 }
 export function availableAreas(db:Database,region:string,capacity:number){
   const {remaining,listed}=market(region,Date.now());
-  const services=[...fuelSites(db,region,capacity),...clinicSites(db,region,capacity)];
-  const taken=new Set([...businessLand(businessLots(region,capacity)),...dealerLots(db,region,capacity),...fishingSites(db,region,capacity).flatMap(dealerBlock),...services.flatMap(p=>dealerBlock(p.firstLot))]);
+  const {occupied:taken}=districtUtilities(db,region,capacity);
+  for(const lot of businessLand(businessLots(region,capacity)))taken.add(lot);
   occupiedHomes(db,region,taken);
   for(const lot of taken)if(listed(lot))remaining[districts[lot]!]!--;
   return (["city","suburb","country"] as const).filter(area=>remaining[area]!>0);
@@ -389,10 +488,8 @@ function unavailable(db:Database,region:string,now=Date.now()){
   const city=db.prepare("SELECT capacity FROM regions WHERE id=?").get(region);
   if(!city)throw new ApiError(404,"Select a region on the map.");
   const capacity=Number(city.capacity);
-  const taken=new Set(businessLand(businessLots(region,capacity)));
-  for(const lot of dealerLots(db,region,capacity))taken.add(lot);
-  for(const lot of fishingSites(db,region,capacity))for(const n of dealerBlock(lot))taken.add(n);
-  for(const site of [...fuelSites(db,region,capacity),...clinicSites(db,region,capacity)])for(const n of dealerBlock(site.firstLot))taken.add(n);
+  const {occupied:taken}=districtUtilities(db,region,capacity);
+  for(const lot of businessLand(businessLots(region,capacity)))taken.add(lot);
   occupiedHomes(db,region,taken);
   const {listed}=market(region,now);
   return {has:(lot:number)=>taken.has(lot)||!listed(lot)};
@@ -424,8 +521,9 @@ export function streetOffers(region:string,cx:number,cz:number,taken:ReadonlySet
       }
       if(!vacant.size)continue;
       const pattern=seed(region+"/parcels/"+block)%6;
-      const priority=pattern<2?["wide","deep"]:pattern===2?["deep","wide"]:
-        pattern===3?["corner","wide","deep"]:pattern===4?["block","wide","deep"]:[];
+      // Keep alleyways and addresses fixed. Offer most uninterrupted blocks
+      // as complete sites and combine spare frontages before making singles.
+      const priority=pattern<4?["block","wide","deep"]:pattern===4?["corner","wide","deep"]:["deep","wide"];
       for(const shape of priority)for(const lot of vacant){
         const cells=parcelLots(lot,shape);
         if(!cells.every(n=>vacant.has(n)&&districts[n]===districts[lot]))continue;

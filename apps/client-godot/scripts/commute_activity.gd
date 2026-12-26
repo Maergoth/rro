@@ -27,11 +27,15 @@ var hour:=0.
 var next_density:=0.
 var signal_clock:=0.
 var background_time:=0.
+var shadows:=preload("res://scripts/street_shadows.gd").new()
 var next_spawn:=0.
 var counts:=Vector2i.ZERO
 var anchor:=Vector2i(-1,-1)
 var tint:Color
 var outfit:Import
+# Hold the worker-prepared skin and fabric maps until the first local
+# rider or pedestrian binds them. Their materials own the pages afterward.
+var actor_pages:Texture2DArray
 var next_look:Dictionary
 var next_walker:Actor
 var next_parts:PackedStringArray
@@ -143,6 +147,7 @@ func stage_body(actor:Actor,parts:PackedStringArray) -> bool:
 	# to its hidden rig so leaving the street mid-build is safe.
 	if not actor.rig:
 		actor.setup(renderer.load_art)
+		actor_pages=null
 		tint_new_meshes()
 		return false
 	var start:=Time.get_ticks_usec()
@@ -563,4 +568,5 @@ func advance(dt:float,window:=false) -> float:
 		move_group(walkers,true,counts.y,step)
 		Hitches.street_event(street,&"pedestrian_update",started)
 		remaining-=step
+	shadows.update(street,dt,window)
 	return minf(dt,.48)

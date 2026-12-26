@@ -65,7 +65,7 @@ func push(trip,key:String) -> void:
 
 func check_fit(trip) -> void:
 	var panel:Rect2=trip.choice.pad.get_global_rect()
-	check(Rect2(Vector2.ZERO,trip.size).encloses(panel),"GPS panel fits "+str(trip.size))
+	check(Rect2(Vector2.ZERO,trip.street.hud.device.pixels).encloses(panel),"GPS panel fits "+str(trip.size))
 	var occupied:Array[Rect2]=[]
 	for button:Button in trip.choice.buttons.values():
 		var area:=button.get_global_rect()
@@ -91,13 +91,19 @@ func choices(trip) -> void:
 		for size in [10,14,30,31,70,73]:
 			trip.choice.directory("Dine out",stops.slice(0,size),"guest")
 			check_fit(trip)
-			if size<=70:check(trip.choice.buttons.size()==size+1,"Every district stop is visible")
-	push(trip,"next")
+			var seen:={}
+			while true:
+				for key in trip.choice.buttons:
+					if key.begins_with("shop-"):seen[key]=true
+				if trip.choice.buttons.next.disabled:break
+				push(trip,"next")
+				check_fit(trip)
+			check(seen.size()==size,"Every stop is reachable in the Maps drawer")
 	check_fit(trip)
 	push(trip,"shop-72")
 	push(trip,"back")
 	check(trip.choice.buttons.has("shop-72"),"Back retains the same directory page")
-	push(trip,"prior")
+	while not trip.choice.buttons.prior.disabled:push(trip,"prior")
 	check(trip.choice.buttons.has("shop-0"),"Previous directory page")
 	trip.size=Vector2(1600,900)
 	street.places=saved
@@ -111,7 +117,9 @@ func departure(trip) -> void:
 	street.parking=slot
 	street.park_model(slot)
 	street.take_seat()
-	check(street.in_garage and street.choosing,"Driver starts in garage")
+	check(street.in_garage and not street.choosing and not street.hud.map_open,"Driver starts in garage without an overlay")
+	press(street,KEY_V)
+	check(street.choosing and street.hud.map_open,"V opens Maps on demand")
 	push(trip,"back")
 	check(not street.choosing and street.driving and street.in_garage and not street.arrival,"Closing a map keeps the car parked")
 	street.drive(Vector2.ZERO,.016)

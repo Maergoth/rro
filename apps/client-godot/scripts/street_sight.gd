@@ -39,8 +39,8 @@ func build(view,spans:Dictionary) -> void:
 				while i<end and _band(spans.get(start+axis*i,{}))==band:
 					last=start+axis*i
 					i+=2
-				var left:=.55 if spans.get(at,{}).get("open",false) else .25
-				var right:=.55 if spans.get(last,{}).get("open",false) else .25
+				var left:float=.25+view._edge_offset(spans,at,-axis*2) if spans.has(at) else .25
+				var right:float=.25+view._edge_offset(spans,last,axis*2) if spans.has(last) else .25
 				var a:=Vector2(at)*.25-Vector2(axis)*left
 				var b:=Vector2(last)*.25+Vector2(axis)*right
 				openings.append(Vector4(a.x,a.y,b.x,b.y))
@@ -63,13 +63,17 @@ func can_see(camera:Camera3D,size:Vector2,height:float) -> bool:
 	_cached=true
 	_pose=pose
 	_projection=projection
-	var eye:=Vector2(pose.origin.x,pose.origin.z)
-	_visible=not Rect2(Vector2.ZERO,size).grow(-.04).has_point(eye) or pose.origin.y>height
+	var local:=Transform3D.IDENTITY
+	if camera.get_parent() is Node3D:local=(camera.get_parent() as Node3D).global_transform.affine_inverse()
+	var eye_pos:=local*pose.origin
+	var eye:=Vector2(eye_pos.x,eye_pos.z)
+	_visible=not Rect2(Vector2.ZERO,size).grow(-.04).has_point(eye) or eye_pos.y>height
 	if _visible or openings.is_empty():return _visible
 	var planes:=camera.get_frustum()
 	var inside:=pose.origin-pose.basis.z*lerpf(camera.near,camera.far,.5)
 	for i in planes.size():
 		if planes[i].is_point_over(inside):planes[i]=-planes[i]
+		planes[i]=local*planes[i]
 	for i in openings.size():
 		var opening:=openings[i]
 		var band:=bands[i]*height

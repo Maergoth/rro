@@ -39,7 +39,7 @@ func verify() -> void:
 	var well:Node3D=view.placed.one
 	root.add_child(well)
 	var dispenser=view.ice_machine
-	dispenser.object_id="sink"
+	dispenser.object_id="kitchen-ice"
 	dispenser.unit=Node3D.new()
 	root.add_child(dispenser.unit)
 	dispenser.point=Vector3(5.,1.,0.)
@@ -48,7 +48,7 @@ func verify() -> void:
 	dispenser.tap_bounds=AABB(dispenser.tap-Vector3.ONE*.3,Vector3.ONE*.6)
 	dispenser.drop=.25
 	var bin:={"crackedAt":11,"hotLeft":3,"loadsLeft":3,"capacity":36,"remaining":0}
-	var bar:={"ice":{"one":bin},"machineId":"sink","pails":{}}
+	var bar:={"ice":{"one":bin},"machineId":"kitchen-ice","pails":{}}
 	work.setup(host,view)
 	var position:=Vector2.ONE
 	var aim:=func(p:Vector3):

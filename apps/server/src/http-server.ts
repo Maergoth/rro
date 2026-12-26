@@ -1,5 +1,5 @@
 import {checkOpening,employerClosure,employmentDetails,requireLocalJob} from "./npc-jobs.js";
-import {houseBarWells} from "./bar-access.js";
+import {houseBarWells,houseDispensers} from "./bar-access.js";
 import { generatePlots } from "./plots.js";
 import { characterAttributes, roleFit } from "./attributes.js";
 import {webEffects} from "./web-talents.js";
@@ -363,7 +363,8 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
         if(body.action==="presence"){
           const presence=streetPresence(db,account.characterId,body,Date.now(),sessionId);
           const chests=body.quay===true&&!body.leave?nearbyChests(db,account.characterId,Date.now()):undefined;
-          return send(res,200,{...presence,chests,ride:body.seat===true&&!body.leave?rideNotice(db,account.characterId,sessionId):undefined});
+          const frontRoom=body.frontRoom&&!body.leave?live.streetDining(account.characterId,body.frontRoom,Date.now()):undefined;
+          return send(res,200,{...presence,chests,frontRoom,ride:body.seat===true&&!body.leave?rideNotice(db,account.characterId,sessionId):undefined});
         }
         return send(res,200,commute(db,account.characterId,body));
       }
@@ -604,7 +605,7 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
       if (method==="POST" && match) {
         const id=decodeURIComponent(match[1]!);
         const query=await readBody(req);
-        const draft=menuDraft(db,id,account.characterId,query);
+        const draft=menuDraft(db,id,account.characterId,query,()=>houseDispensers(db,registry,id));
         const covers=Number(query.covers??24);
         if(!Number.isInteger(covers) || covers<1 || covers>80)throw new ApiError(400,"Choose 1–80 covers per hour.");
         return send(res,200,{...forecast(draft,audience(db,id,registry),covers),
@@ -613,12 +614,12 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
       match = url.pathname.match(/^\/v1\/restaurants\/([^/]+)\/menu$/);
       if (method==="GET" && match) {
         const id=decodeURIComponent(match[1]!);
-        const menu=restaurantMenu(db,id);
+        const menu=restaurantMenu(db,id,true,houseDispensers(db,registry,id));
         return send(res,200,{...menu,...menuRates(menu),catalog,baseCents:audience(db,id,registry).base});
       }
       if (method==="POST" && match) {
         const id=decodeURIComponent(match[1]!);
-        const saved=setMenu(db,id,account.characterId,await readBody(req));
+        const saved=setMenu(db,id,account.characterId,await readBody(req),()=>houseDispensers(db,registry,id));
         return send(res,200,{...saved,...menuRates(saved),catalog,baseCents:audience(db,id,registry).base});
       }
       match = url.pathname.match(/^\/v1\/restaurants\/([^/]+)\/schedule$/);

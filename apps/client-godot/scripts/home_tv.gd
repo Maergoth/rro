@@ -80,7 +80,8 @@ func in_view() -> bool:
 	var eye:Camera3D=host.view.lens
 	var ray:=global_position-eye.global_position
 	if ray.length_squared()>64. or global_basis.z.dot(ray)>=0. or not eye.is_position_in_frustum(global_position):return false
-	return host.view._obstruction(eye.global_position,ray.normalized())>ray.length()
+	var local:Vector3=host.view.room.to_local(global_position)-eye.position
+	return host.view._obstruction(eye.position,local.normalized())>local.length()
 
 func _process(dt:float) -> void:
 	seconds+=dt

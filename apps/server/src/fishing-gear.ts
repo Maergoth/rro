@@ -1,14 +1,14 @@
 import {prepareOnce} from "./statements.js";
 import type {Database} from "./types.js";
 
-// Rods improve hook timing and flex, lines raise tension limits and bait
-// changes the catch table. Treasure pieces can never be bought or sold.
+// Rods improve hook timing. Both the rod and line contribute to the
+// tackle's strength. Bait changes the catch table.
 export const tackle=[
-  {id:"willow",kind:"rod",name:"Willow creek rod",cents:800,bonus:0,detail:"106 bend limit, standard line included"},
-  {id:"surf",kind:"rod",name:"Drift surf rod",cents:4200,bonus:45,detail:"+45 ms to hook, 121 bend limit"},
-  {id:"carbon",kind:"rod",name:"Osprey carbon rod",cents:12200,bonus:90,detail:"+90 ms to hook, 136 bend limit"},
-  {id:"braid",kind:"line",name:"Braided line",cents:1800,bonus:1,detail:"126 tension limit, up from 112"},
-  {id:"leader",kind:"line",name:"Fluoro leader",cents:6700,bonus:2,detail:"140 tension limit, up from 112"},
+  {id:"willow",kind:"rod",name:"Willow creek rod",cents:800,bonus:0,detail:"106 rod strength · standard line included"},
+  {id:"surf",kind:"rod",name:"Drift surf rod",cents:4200,bonus:45,detail:"121 rod strength · +45 ms to hook"},
+  {id:"carbon",kind:"rod",name:"Osprey carbon rod",cents:12200,bonus:90,detail:"136 rod strength · +90 ms to hook"},
+  {id:"braid",kind:"line",name:"Braided line",cents:1800,bonus:1,detail:"126 line strength, up from 112"},
+  {id:"leader",kind:"line",name:"Fluoro leader",cents:6700,bonus:2,detail:"140 line strength, up from 112"},
   {id:"worms",kind:"bait",name:"Worms",cents:125,bonus:1,detail:"10 casts · more perch and trout"},
   {id:"shrimp",kind:"bait",name:"River shrimp",cents:270,bonus:2,detail:"10 casts · more salmon and trophy fish"},
   {id:"lure",kind:"bait",name:"Silver spoons",cents:560,bonus:3,detail:"10 casts · best odds for rare fish"}

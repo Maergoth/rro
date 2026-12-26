@@ -91,9 +91,9 @@ func run() -> void:
 		room._check_frontage()
 		check(Video.rt_mask()==mask,"Feature mask mismatch")
 		check(room.shadow_owner and room.shadow_owner.shadow_enabled,"The anchor lamp lost its shadow")
-		var selected:=room.overhead.filter(func(lamp):return lamp.shadow_enabled)
+		var selected:=(room.overhead+room.weather.windows).filter(func(lamp):return lamp.shadow_enabled)
 		if not mask:shadow_maps=selected
-		check(selected==shadow_maps and selected.size() in [2,3,4],"Hardware features changed restaurant fixture shadows")
+		check(selected==shadow_maps and selected.size()>=2 and selected.size()<=8,"Hardware features changed restaurant fixture shadows")
 		check(Engine.get_meta("rro_video").rays==(2 if mask&1 else 1),"Missing contact shadows")
 		check(not room.reflections.texture and not room.lens.environment.ssr_enabled,"Software fallback still active")
 		var image:=await sample(str(mask))

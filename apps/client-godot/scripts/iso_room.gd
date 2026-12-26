@@ -5,6 +5,9 @@ const Hitches:=preload("res://scripts/frame_hitches.gd")
 # Floor only. The creator's 150% heads, outfits and bone attachments stay
 # in their native proportions. Walkers of every kind share one stride scale.
 const ACTOR_SCALE:float=preload("res://scripts/world_scale.gd").ACTOR
+const DoorCuts=preload("res://scripts/home_door.gd")
+var doorway_fit:=1.
+var wall_cuts:={}
 const OPENINGS:=["door","service-door","arch"]
 const WALL_HEIGHT:=2.65
 const MODEL_ROOT := "res://runtime3d/data/"
@@ -83,25 +86,42 @@ var house_lights: Array[SpotLight3D] = []
 var house_gain:=1.
 var shadow_candidates: Array[SpotLight3D] = []
 var shadow_owner: SpotLight3D
+const Raster=preload("res://scripts/fixture_shadow_maps.gd")
 var fixture_shadows:=preload("res://scripts/restaurant_shadows.gd").new()
+var fixed_shadows:=preload("res://scripts/fixture_shadow_cache.gd").new()
 var light_level:=2
 var fixture_fill:Array
 var dining_fill:=.16
 var kitchen_fill:=.30
 var fill_mix:=0.
+var fill_target:=0.
+var last_meter:=Vector2.INF
 
-# Local ceiling panels light the actual surfaces. Model the eye adapting
-# to the work area's white ceiling and task lights as it crosses the pass.
-# Interpolate neighbouring half-metre cells to avoid a step at the threshold.
-func work_light(at:Vector3) -> void:
-	if residential or not playable:return
-	var p:=Vector2(at.x,at.z)*2.-Vector2.ONE*.5
-	var cell:=Vector2i(p.floor())
-	var f:=p-p.floor()
+# Meter a metre of floor around the camera. At the pass opposing samples
+# straddle the same two rooms, so a small head movement leaves the mix
+# unchanged. An exterior edge takes the finish of the last indoor cell.
+func _work_area(cell:Vector2i) -> float:
 	var spaces:Dictionary=interiors.spaces
-	var a:=lerpf(float(spaces.get(cell)=="kitchen"),float(spaces.get(cell+Vector2i.RIGHT)=="kitchen"),f.x)
-	var b:=lerpf(float(spaces.get(cell+Vector2i.DOWN)=="kitchen"),float(spaces.get(cell+Vector2i.ONE)=="kitchen"),f.x)
-	var amount:=smoothstep(0.,1.,lerpf(a,b,f.y)) if eye_view else 0.
+	var finish:String=spaces.get(cell,"")
+	return .25*(float(spaces.get(cell+Vector2i(-1,-1),finish)=="kitchen")
+		+float(spaces.get(cell+Vector2i(1,-1),finish)=="kitchen")
+		+float(spaces.get(cell+Vector2i(-1,1),finish)=="kitchen")
+		+float(spaces.get(cell+Vector2i(1,1),finish)=="kitchen"))
+
+func work_light(at:Vector3,delta:=1.) -> void:
+	if residential or not playable:return
+	var point:=Vector2(at.x,at.z)
+	if last_meter.distance_squared_to(point)>.05*.05:
+		last_meter=point
+		var p:=point*2.-Vector2.ONE*.5
+		var cell:=Vector2i(p.floor())
+		var f:=p-p.floor()
+		var a:=lerpf(_work_area(cell),_work_area(cell+Vector2i.RIGHT),f.x)
+		var b:=lerpf(_work_area(cell+Vector2i.DOWN),_work_area(cell+Vector2i.ONE),f.x)
+		fill_target=smoothstep(0.,1.,lerpf(a,b,f.y)) if eye_view else 0.
+	# Keep the actual work lamps constant and allow a second for the eye
+	# to adapt. A sprint or a slow frame must not flash the whole room.
+	var amount:=move_toward(fill_mix,fill_target,delta)
 	if is_equal_approx(fill_mix,amount):return
 	fill_mix=amount
 	_apply_fill()
@@ -123,6 +143,7 @@ func preview_dimmer(level:float) -> void:
 	_apply_fill()
 	house_gain=lerpf(intensity[step],intensity[step+1],fraction)
 	for light in house_lights:light.light_energy=float(light.get_meta("base_energy"))*house_gain
+	if fixed_shadows.entries:fixed_shadows.refresh()
 	if playable:interiors.dim_bulbs(house_gain)
 	if is_instance_valid(interiors.dimmer):interiors.dimmer.position.y=-.073+.053*level
 var eye_view:=false
@@ -156,9 +177,11 @@ func _show_frontage(on:bool) -> void:
 
 func _check_frontage(delta:=1.) -> void:
 	if not is_visible_in_tree() or not eye_view:return
+	var started:=Time.get_ticks_usec()
 	if shadow_owner:fixture_shadows.update(self,lens,delta)
 	if not playable:return
-	work_light(lens.position)
+	work_light(lens.position,minf(delta,.05))
+	Hitches.record(&"room_lighting",started)
 	# Allow the real exterior materials to warm under the loading screen.
 	var show_all:=has_meta("loading_phase") or lens.projection!=Camera3D.PROJECTION_PERSPECTIVE
 	_show_frontage(show_all or street_sight.can_see(lens,map_size,WALL_HEIGHT))
@@ -256,7 +279,8 @@ func _configure_fixtures() -> void:
 	var mode:=int(Video.values.get("lighting",2))
 	var local_lights:=mode>0 and not overhead.is_empty()
 	var building:=not playable and not eye_view
-	fill_mix=0.
+	last_meter=Vector2.INF
+	if not eye_view:fill_mix=0.
 	kitchen_fill=.30 if local_lights else .57
 	sunlight.visible=building
 	# Ultra contact rays point up to the fixtures in the live restaurant.
@@ -275,11 +299,13 @@ func _configure_fixtures() -> void:
 	# Homes select from switched lights after applying the blinds and circuits.
 	if residential:return
 	var cast_local:bool=mode>0 and Video.values.get("shadows",2)==3
-	var multiple:=eye_view and shadow_candidates.size()>1
-	viewport_3d.positional_shadow_atlas_size=(2048 if multiple else 1024) if cast_local else 0
+	var multiple:=eye_view and overhead.size()+weather.windows.size()>1
+	Raster.configure(viewport_3d,(Raster.SIZE if multiple else 1024) if cast_local else 0)
 	# The cutaway keeps its stable anchor. In first person the same raster
 	# budget applies with and without a hardware bounce-light pass.
-	if not cast_local or not eye_view:fixture_shadows.clear()
+	if not cast_local or not eye_view:
+		fixture_shadows.clear()
+		fixed_shadows.clear()
 	var center:=map_size*.5
 	var distance:=INF
 	var best:SpotLight3D
@@ -293,6 +319,7 @@ func _configure_fixtures() -> void:
 	if is_instance_valid(shadow_owner):shadow_owner.shadow_enabled=false
 	shadow_owner=best
 	if best:best.shadow_enabled=true
+	if eye_view and best and not prepared_room:fixed_shadows.ensure(self)
 
 # Directional shades need only the cone below them. A shadowed omni light
 # would draw the ceiling and the whole room around every bulb as well.
@@ -446,6 +473,17 @@ func place_walls(edges: Array,restroom:Dictionary={},panels=null) -> void:
 			"glass":edge.wallStyleId=="glass-partition",
 			"solid":edge.openingType=="solid" and edge.wallStyleId!="glass-partition",
 			"axis":Vector2i(2,0) if normal.x==0. else Vector2i(0,2)}
+	# Index by wall line once. Quarter-metre centres are always odd along
+	# the wall, even perpendicular to it, including opposite edge labels.
+	wall_cuts.clear()
+	for at:Vector2i in spans:
+		if not spans[at].open:continue
+		var horizontal:=at.x%2!=0
+		var row:=at.y if horizontal else -at.x-1
+		if not wall_cuts.has(row):wall_cuts[row]=PackedInt32Array()
+		wall_cuts[row].append((at.x if horizontal else at.y)>>1)
+	for row:int in wall_cuts:
+		wall_cuts[row]=DoorCuts.offsets(roundi((map_size.x if row>=0 else map_size.y)*2.),wall_cuts[row],doorway_fit)
 	weather.place_windows(self,spans)
 	street_sight.build(self,spans)
 	if playable and panels and map_size.x*map_size.y>=300.:
@@ -504,17 +542,11 @@ func _see_through() -> void:
 		for mesh in frame.meshes:mesh.material_override=cutaway if blocked else null
 		frame.faded=blocked
 
-func _edge_offset(spans: Dictionary,at: Vector2i,step: Vector2i) -> float:
-	var opening: bool=spans[at].open
-	if not spans.has(at+step):
-		if not opening:return 0.
-		var next:=at+step
-		if next.x<0 or next.y<0 or next.x>map_size.x*4 or next.y>map_size.y*4:return 0.
-	elif opening==spans[at+step].open:return 0.
-	# Leave a narrow pier if two frames share one panel.
-	var beyond:=at+step*2 if opening else at-step
-	var offset:=.2 if spans.get(beyond,{}).get("open",false) else .3
-	return offset if opening else -offset
+func _edge_offset(_spans: Dictionary,at: Vector2i,step: Vector2i) -> float:
+	var row:=at.y if step.x else -at.x-1
+	if not wall_cuts.has(row):return 0.
+	var i:=(at.x if step.x else at.y)>>1
+	return wall_cuts[row][i+1] if step.x+step.y>0 else -wall_cuts[row][i]
 
 func floor_base() -> Mesh:
 	var box:=BoxMesh.new()
@@ -541,8 +573,9 @@ func stage(layout: Dictionary,venue:Dictionary={},incremental:=false) -> void:
 		fixture.erase("wear")
 		if playable:fixture.erase("state")
 		fixtures.append(fixture)
-	var signature:=hash([venue.get("id"),venue.get("isNpc"),layout.width,layout.height,layout.cells,layout.get("floorTypes"),layout.walls,fixtures,layout.get("rooms"),layout.get("restroom"),layout.get("janitorDock"),layout.get("walkIn"),layout.get("dumpster"),layout.get("lightSwitch"),layout.get("switches")])
+	var signature:=hash([venue.get("id"),venue.get("isNpc"),layout.width,layout.height,layout.cells,layout.get("floorTypes"),layout.walls,fixtures,layout.get("rooms"),layout.get("restroom"),layout.get("janitorDock"),layout.get("iceMachine"),layout.get("walkIn"),layout.get("dumpster"),layout.get("lightSwitch"),layout.get("switches")])
 	if signature==map_hash:return
+	fixed_shadows.clear()
 	map_hash=signature
 	walls.clear()
 	wall_occluder=null
@@ -615,7 +648,11 @@ func furnish_slice(budget:int) -> bool:
 		if prepared_room.panels:prepared_room.panels.build(self)
 		prepared_room.phase=2
 		if budget:return false
-	preload("res://scripts/floor_tiles.gd").build(self,prepared_room.finishes.cells)
+	if prepared_room.phase==2:
+		preload("res://scripts/floor_tiles.gd").build(self,prepared_room.finishes.cells)
+		prepared_room.phase=3
+		if budget and Time.get_ticks_usec()>=until:return false
+	if shadow_owner and eye_view and not fixed_shadows.ensure(self,until if budget else 0):return false
 	prepared_room.clear()
 	refresh_camera()
 	return true
@@ -678,8 +715,8 @@ func project_to_floor(point: Vector3) -> Vector2:
 
 func on_floor(pixel: Vector2) -> Vector3:
 	pixel *= Vector2(viewport_3d.size) / size.max(Vector2.ONE)
-	var origin:=lens.project_ray_origin(pixel)
-	var dir:=lens.project_ray_normal(pixel)
+	var origin:=room.to_local(lens.project_ray_origin(pixel))
+	var dir:=room.global_basis.inverse()*lens.project_ray_normal(pixel)
 	return origin-dir*origin.y/dir.y
 
 func camera_input(event: InputEvent) -> bool:

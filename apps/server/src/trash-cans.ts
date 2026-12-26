@@ -158,7 +158,7 @@ export function canPositions(layout:Snapshot["layout"],registry:ContentRegistry)
   // Floor textures, wall finishes and per-object wear don't affect usable
   // tiles. Key only the distinctions used by the placement search.
   const walls=layout.walls as {x:number;y:number;edge:string;openingType:string}[];
-  const key=JSON.stringify([layout.width,layout.height,layout.entrance,layout.janitorDock,
+  const key=JSON.stringify([layout.width,layout.height,layout.entrance,layout.janitorDock,layout.iceMachine,
     tileKey(layout),walls.map(w=>[w.x,w.y,w.edge,w.openingType]),layout.tableSlides,activeDishMachine(objects)?.id,
     objects.map(o=>[o.id,o.definitionId,o.x,o.y,o.rotation,(o as {rank?:number}).rank])]);
   const found=cache.get(key);

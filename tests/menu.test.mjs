@@ -15,6 +15,8 @@ import {audience as menuAudience} from "../dist/server/menu-demand.js";
 import { foundRestaurant } from "../dist/server/layout-service.js";
 import {ServiceAfterPrep,secondGrill} from "./serving.mjs";
 import { drawOrder, restaurantMenu, setMenu, menuDraft } from "../dist/server/menu.js";
+import {softDrinkOptions} from "../dist/server/soft-drinks.js";
+import {drinkMenu} from "../dist/server/drink-service.js";
 import { visualChallenge, judgeStep } from "../dist/server/visual-tasks.js";
 import { practice } from "../dist/server/practice.js";
 import { checkCents } from "../dist/server/server-tips.js";
@@ -83,6 +85,31 @@ test("drinks must be available, unique and nonempty, and old clients preserve th
   }
   assert.deepEqual(setMenu(db,id,owner,body).drinks,["lime"]);
   assert.deepEqual(restaurantMenu(db,id).drinkChoices.map(d=>d.ml),[320,240,350,300,150]);
+});
+
+test("starter fountains have four distinct free pours across house menus and all original ticket slots stay intact",t=>{
+  const {db,id,owner}=fixture(t);
+  for(const row of db.prepare("SELECT id FROM restaurants WHERE status='active'").all()){
+    const menu=restaurantMenu(db,row.id);
+    const options=softDrinkOptions(menu.drinks,menu);
+    assert.equal(options.length,4);
+    assert.equal(new Set(options.map(d=>d.id)).size,4);
+    const pours=drinkMenu(menu,[]);
+    for(const d of options){
+      assert.equal(pours.get(d.id).slot,d.slot);
+      assert.ok(d.ml>0 && d.msPerMl>0 && d.color);
+    }
+  }
+  const old=setMenu(db,id,owner,{mains:["house"],bulk:false,drinks:["soda","berry"],variations:{soda:"cola"}});
+  const current=setMenu(db,id,owner,{mains:["house"],bulk:false,drinks:["tap-water","tap-iced-tea"]});
+  assert.deepEqual(softDrinkOptions(current.drinks,current).map(d=>d.id),["water","iced-tea"]);
+  const choices=drinkMenu(current,[{drinkId:"soda",board:old,deliverGlass:true}]);
+  assert.equal(choices.get("cola").slot,"soda");
+  assert.equal(choices.size,3);
+  const challenge=visualChallenge({id:"cup",owner_role_id:"server",activity_id:"server-pour-setup",phase_index:0},
+    {menuId:"house",drinkId:"tap-iced-tea",board:current});
+  assert.equal(challenge.recipe.drink,choices.get("iced-tea").label);
+  assert.equal(challenge.recipe.ml,310);
 });
 
 test("sides are included with any main and cannot be replaced by a garnish or an empty selection",t=>{

@@ -121,7 +121,9 @@ func silence() -> void:
 func _entry(ticket:Dictionary,now:int,stock:Dictionary) -> Dictionary:
 	var recipe:Dictionary=ticket.get("recipe",{})
 	var status:=timing(training,ticket,now)
-	if not ticket.get("claimedByCharacterId"):
+	if ticket.get("preparedId"):
+		status=["Staged",MINT]
+	elif not ticket.get("claimedByCharacterId"):
 		for part in recipe.get("ingredients",[]):
 			var item:Dictionary=stock.get(part.id,{})
 			if item and item.available<part.ml:

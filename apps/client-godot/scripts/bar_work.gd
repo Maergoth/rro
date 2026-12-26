@@ -33,6 +33,9 @@ var next:Button
 var page_number:Label
 var page:=0
 var stock:=false
+var mixing:=false
+var discard_id:=""
+var requested_recipe:=""
 var rack:Array[Dictionary]=[]
 var rows:Array[Button]=[]
 var row_labels:Array[Label]=[]
@@ -173,8 +176,9 @@ func _button(parent:Control,rect:Rect2,title:String,action:Callable) -> Button:
 func _build() -> void:
 	UI.place(stage,left,Rect2(22,65,298,700))
 	left.add_theme_stylebox_override("panel",UI.box(Color("0d2938f8"),Color("39616a"),18))
-	for i in 2:
-		var tab:=_button(left,Rect2(15+137*i,16,131,44),["Tickets","Stock"][i],_tab.bind(i))
+	for i in 3:
+		var tab:=_button(left,Rect2(12+93*i,16,87,44),["Tickets","Stock","Mix"][i],_tab.bind(i))
+		tab.add_theme_font_size_override("font_size",16)
 		tabs.append(tab)
 	idle=UI.text(left,Rect2(14,96,270,45),"No drinks due",18,MUTED,650,MIDDLE)
 	for i in ROWS:
@@ -225,13 +229,16 @@ func _build() -> void:
 
 func _tab(which:int) -> void:
 	stock=which==1
+	mixing=which==2
+	discard_id=""
 	page=0
-	for i in 2:
+	for i in tabs.size():
 		if i==which:UI.skin(tabs[i],SEA,MINT,SEA,12)
 		else:UI.skin(tabs[i],INK,Color("477783"),SEA,12)
 	_list()
 
 func _turn(change:int) -> void:
+	discard_id=""
 	page+=change
 	_list()
 
@@ -250,9 +257,19 @@ func _stock_hint(item:Dictionary) -> String:
 	if item.get("incoming"):return item.label+" en route"
 	return "Order "+item.label+" at office"
 
+func _staged(ticket:Dictionary) -> Dictionary:
+	if ticket.get("preparedId"):
+		for drink in bar.get("ready",[]):
+			if drink.get("openPour") and drink.id==ticket.preparedId:return drink
+	return {}
+
 func _list() -> void:
 	var entries:Array=bar.get("inventory" if stock else "tickets",[]).duplicate()
-	if not stock:entries.sort_custom(func(a,b):return a.dueAt<b.dueAt)
+	if mixing:
+		entries=bar.get("ready",[]).filter(func(d):return d.get("openPour") and d.wellId==well_id)
+		entries.append_array(bar.get("menu",[]))
+		entries.append_array(bar.get("offMenu",[]))
+	elif not stock:entries.sort_custom(func(a,b):return a.dueAt<b.dueAt)
 	var pages:=maxi(1,ceili(float(entries.size())/ROWS))
 	page=clampi(page,0,pages-1)
 	var occupied_rows:=mini(ROWS,maxi(1,entries.size()))
@@ -268,12 +285,12 @@ func _list() -> void:
 	prev.disabled=page<=0 or not refill.is_empty()
 	next.disabled=page>=pages-1 or not refill.is_empty()
 	idle.visible=entries.is_empty()
-	idle.text="No stock here" if stock else "No drinks due"
+	idle.text="No stock here" if stock else "No recipes" if mixing else "No drinks due · Try Mix"
 	page_number.text="%d / %d"%[page+1,pages] if pages>1 else "%d %s"%[entries.size(),"bottles" if stock else "due"]
 	rack.clear()
 	var occupied:=false
 	var full_rail:=_slots()<=0
-	for job in bar.get("tickets",[]):
+	for job in bar.get("tickets",[])+bar.get("preparing",[]):
 		if job.get("wellId")==well_id and job.get("claimedByCharacterId") and job.claimedByCharacterId!=account:occupied=true
 	for i in ROWS:
 		var index:=page*ROWS+i
@@ -303,15 +320,29 @@ func _list() -> void:
 			if not reserve:
 				row.tooltip_text="On the way" if item.get("incoming") else "Reserve empty. Order from the office."
 			if occupied:row.tooltip_text="Another employee is working here."
+		elif mixing:
+			var staged:bool=item.get("openPour",false)
+			var assigned:bool=staged and bar.tickets.any(func(job):return job.get("preparedId")==item.id)
+			mine=active.get("openPour",false) and active.recipe.id==item.id
+			row.disabled=pending!="" or selection!="" or not active.is_empty() or occupied or _start_next or not refill.is_empty() or assigned or (full_rail and not staged)
+			row_details[i].text="Pad %d"%int(item.slot) if staged else "Alcohol" if item.alcoholic else "Zero proof"
+			row_servers[i].text="Pair under Tickets" if assigned else "Discard this glass?" if discard_id==item.id else "Open pour" if staged else "Clear a pad first" if full_rail else "Blend over ice" if item.frozen else "Pour without a ticket"
+			row_servers[i].add_theme_color_override("font_color",GOLD if staged else MUTED)
+			row_status[i].text="Held" if assigned else "Confirm" if discard_id==item.id else "Discard" if staged else "Mix"
+			row_status[i].add_theme_color_override("font_color",GOLD if staged else MINT)
+			row.tooltip_text="Another employee is working here." if occupied else row_servers[i].text
 		else:
 			mine=active.get("id")==item.id
 			var claimed:bool=item.get("claimedByCharacterId")!=null and item.get("claimedByCharacterId")!=""
 			var blocked:=full_rail and not at_counter(item)
-			var low_ice:=_needs_ice(item)
-			row.disabled=pending!="" or not refill.is_empty() or selection!="" or not active.is_empty() or occupied or claimed or _start_next or low_ice
+			var staged:=_staged(item)
+			var elsewhere:bool=not staged.is_empty() and staged.wellId!=well_id
+			var low_ice:=staged.is_empty() and _needs_ice(item)
+			row.disabled=pending!="" or not refill.is_empty() or selection!="" or not active.is_empty() or occupied or claimed or _start_next or low_ice or elsewhere
 			row_details[i].text="%s   ·   Seat %d"%[item.tableLabel,int(item.seat)]
 			var missing:=_shortage(item.recipe)
 			var reason:="Refill ice at kitchen" if low_ice else _stock_hint(missing) if missing and not claimed else "Hand carry only" if blocked else ""
+			if staged:reason="At another well" if elsewhere else "Pair with pad %d"%int(staged.slot)
 			row_servers[i].text=reason if reason else str(item.get("server",""))
 			row_servers[i].add_theme_color_override("font_color",GOLD if reason else MUTED)
 			row.tooltip_text="Another employee is working here." if occupied else reason
@@ -319,7 +350,7 @@ func _list() -> void:
 	_update_time()
 
 func _update_time() -> void:
-	if stock:return
+	if stock or mixing:return
 	var now:=_clock+Time.get_ticks_msec()-_stamp
 	for i in rack.size():
 		var status:=BarTickets.timing(bar_skills,rack[i],now)
@@ -331,7 +362,26 @@ func _pick(i:int) -> void:
 	if stock:
 		refill={"item":rack[i].id,"label":rack[i].label}
 		_send("restock",{"item":rack[i].id})
+	elif mixing:
+		var item:Dictionary=rack[i]
+		if item.get("openPour"):
+			if discard_id!=item.id:
+				discard_id=item.id
+				_message("Select again to discard. Stock will not be returned.")
+				_list()
+				return
+			discard_id=""
+			_send("keep",{"preparedId":item.id,"slot":item.slot,"destination":"discard"})
+		else:
+			discard_id=""
+			requested_recipe=item.id
+			selection=item.id
+			_send("claim",{"recipeId":item.id})
 	else:
+		var staged:=_staged(rack[i])
+		if staged:
+			_send("claim",{"ticketId":rack[i].id,"preparedId":staged.id,"slot":staged.slot})
+			return
 		var missing:=_shortage(rack[i].recipe)
 		if missing:
 			var index:int=bar.inventory.find(missing)
@@ -383,7 +433,7 @@ func bottle_broken(index:int,other:int) -> void:
 	_send("break",{"ticketId":active.id,"item":order[index].id,"index":index,"other":other})
 
 func _glass_in_ice(hot:bool) -> void:
-	_cleanup="Glass in Ice · "+("Bring hot water from the kitchen sink" if hot else "Bring ice from the kitchen machine")
+	_cleanup="Glass in Ice · "+("Use the hot tap on the ice machine" if hot else "Bring ice from the kitchen machine")
 	_start_next=false
 	# The authority has already released the claim. A broadcast can
 	# arrive before our command reply, including during the burst.
@@ -408,16 +458,23 @@ func _ack(id:String,result:Dictionary) -> void:
 		_glass_in_ice(true)
 		return
 	pending=""
-	if operation=="keep":
+	if result.get("discarded"):
+		_message("Cleared pad %d"%int(result.slot))
+	elif result.get("paired"):
+		_message("Ticket paired with pad %d"%int(result.slot))
+		get_tree().call_group("rro_audio","play_effect","paper")
+	elif operation=="keep":
 		get_tree().call_group("rro_audio","play_effect","glass_load")
 		if result.get("carrying"):
 			operation=""
 			_reset()
 			close()
 			return
-		_message("Served at the bar" if result.get("handoff") else "Drink and ticket on pad %d"%gestures.slot)
-		_start_next=true
+		_message("Open pour on pad %d"%int(result.slot) if result.get("openPour") else "Served at the bar" if result.get("handoff") else "Drink and ticket on pad %d"%gestures.slot)
+		_start_next=not result.get("openPour",false)
 		_reset()
+	elif operation=="claim" and result.get("openPour") and not active:
+		selection=result.ticketId
 	elif operation=="restock":
 		if result.has("loadId"):
 			refill.loadId=result.loadId
@@ -459,6 +516,7 @@ func _rejected(id:String,message:String) -> void:
 	pending=""
 	operation=""
 	selection=""
+	requested_recipe=""
 	_message(message)
 	_list()
 	_controls()
@@ -484,17 +542,20 @@ func refresh(data:Dictionary) -> void:
 	_clock=int(data.serverTime)
 	_stamp=Time.get_ticks_msec()
 	var mine:Dictionary={}
-	for job in bar.tickets:
+	var jobs:Array=bar.tickets+bar.get("preparing",[])
+	for job in jobs:
 		if job.get("claimedByCharacterId")==account and job.get("wellId")==well_id:
 			mine=job
 			break
 	if active and active.id!=mine.get("id") and operation!="keep":_reset()
-	if selection and not mine and operation!="claim" and not bar.tickets.any(func(job):return job.id==selection):
+	if selection and not mine and operation!="claim" and not jobs.any(func(job):return job.id==selection):
 		selection=""
+		requested_recipe=""
 	if mine and not active and not _start_next:
 		active=mine
 		recipe=mine.recipe
 		selection=""
+		requested_recipe=""
 		_recipe()
 		_fresh()
 	elif mine and active:active=mine
@@ -502,7 +563,7 @@ func refresh(data:Dictionary) -> void:
 		_start_next=false
 		var first:Dictionary={}
 		for job in bar.tickets:
-			if job.get("claimedByCharacterId") or _needs_ice(job) or _shortage(job.recipe) or (_slots()<=0 and not at_counter(job)):continue
+			if job.get("claimedByCharacterId") or job.get("preparedId") or _needs_ice(job) or _shortage(job.recipe) or (_slots()<=0 and not at_counter(job)):continue
 			if not first or job.dueAt<first.dueAt:first=job
 		if first:_claim(first.id)
 	_list()
@@ -615,6 +676,7 @@ func _controls() -> void:
 		parts[i].add_theme_color_override("font_color",SEA if i<taken else INK)
 		amounts[i].add_theme_color_override("font_color",SEA if i<taken else INK)
 	hint.text="Poured / target (ml)" if failed_measure else "Left-drag a bottle to the rim" if pouring else "Blend over ice" if phase=="blend" else "Add garnish" if phase=="garnish" else "Check your mix" if training else "Guest, pad or screen edge" if at_counter(active) else "Drag glass to screen edge" if _slots()<=0 else "Glass + ticket on one pad"
+	if active.get("openPour") and phase=="done" and not failed_measure:hint.text="Drag glass to a free pad" if _slots()>0 else "Waiting for a free pad"
 	if gestures.held>=0:hint.text=gestures.bottle_hint()
 	if failed_measure:
 		for i in pours.size():
@@ -724,13 +786,15 @@ func _keep() -> void:
 		_controls()
 		drill_ready.emit(mix)
 		return
+	if active.get("openPour") and gestures.destination!="pass":return
 	if gestures.destination=="guest":
 		if not at_counter(active):return
 		mix.seat=int(active.seat)
 	elif gestures.destination=="pass":
-		if not gestures.slot or gestures.blocked.has(gestures.slot) or gestures.staged!=(gestures.CUP|gestures.TICKET):return
+		var required:int=gestures.CUP if active.get("openPour") else (gestures.CUP|gestures.TICKET)
+		if not gestures.slot or gestures.blocked.has(gestures.slot) or gestures.staged!=required:return
 		mix.slot=gestures.slot
-		mix.ticketSlot=gestures.slot
+		if not active.get("openPour"):mix.ticketSlot=gestures.slot
 	elif gestures.destination!="carry":return
 	mix.destination=gestures.destination
 	mix.ticketId=active.id
@@ -889,7 +953,9 @@ func close() -> void:
 	finished=true
 	var id:String=active.get("id",selection)
 	if not training and id and is_instance_valid(game.realtime) and game.current_shift_id:
-		game.realtime.send_command("bar.release",game.current_shift_id,{"ticketId":id,"wellId":well_id})
+		var release:={"ticketId":id,"wellId":well_id}
+		if requested_recipe:release.recipeId=requested_recipe
+		game.realtime.send_command("bar.release",game.current_shift_id,release)
 	_restore()
 	hide()
 	queue_free()

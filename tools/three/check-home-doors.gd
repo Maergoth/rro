@@ -14,7 +14,10 @@ func post_json(path:String,body:Dictionary,_callback:Callable) -> void:
 	requested=body
 
 func layout(name:String) -> Dictionary:
-	return JSON.parse_string(FileAccess.get_file_as_string("res://../../run/housing-test/"+name+".json"))
+	var path:=OS.get_environment("RRO_HOUSING_TEST_ROOT")
+	if not path:path="run/housing-test"
+	if not path.is_absolute_path():path="res://../../"+path
+	return JSON.parse_string(FileAccess.get_file_as_string(path.path_join(name+".json")))
 
 func owned_studio() -> Dictionary:
 	var data:=layout("studio")
@@ -120,13 +123,50 @@ func check_street(shell:Dictionary,facing:int,drive:String) -> void:
 		var then:=Time.get_ticks_usec()
 		for i in 1000:b.nearest()
 		print("Street door prompt over 1,000 frames averaged %.2f us"%((Time.get_ticks_usec()-then)*.001))
-	b.position_2d+=north.x.normalized()*ratio*.5
+	b.position_2d+=north.x.normalized()*.61
 	b.nearest()
 	check(not b.nearby,"No prompt through the adjacent panel")
 	b.position_2d=Vector2(425,425)
 	b.stream()
 	check(not is_instance_valid(block) and not b.house_entrances(home),"Thresholds unload with their block")
 	b.free()
+
+func expanded_doors(shell:Dictionary) -> void:
+	# The front door of a wide deed belongs near the block centre, even
+	# when the original street address is the opposite corner.
+	var original:=home.duplicate(true)
+	for shape in ["wide","block"]:
+		var span:=Vector2i(36,16 if shape=="wide" else 28)
+		var plan:=shell.merged({"width":span.x,"height":span.y},true)
+		for x in [170,190]:
+			for facing:int in [-1,1]:
+				for drive in ["left","right"]:
+					home.x=x
+					home.parcelShape=shape
+					var b:=make(street_data(plan,facing,drive))
+					var block:Street.Block=b.batches[Street.Preparation.cell(home)]
+					var art:Street.Block.Exterior=block.properties[home.id]
+					var extra:=Street.Block.Facade.expansion(home)
+					check(extra==Vector2(7,0 if shape=="wide" else 14),"Correct contiguous expansion "+shape)
+					check(art.sections.size()==(2 if shape=="wide" else 4) and art.boundary.size==Vector2i(28,14+int(extra.y)),"Yard uses the full deed")
+					check(art.get_meta("footprint").size==Vector2(span)*.5,"No compression on a large enough deed")
+					var frame:=b.room_frame(home,span)
+					check(frame.is_equal_approx(art.transform*Street.Block.Facade.plan_frame(art.address,span)),"Street shell and walkable room agree")
+					var side:=facing if drive=="right" else -facing
+					var expected:=Vector2(180.-side*2.2+facing*.25,home.z-facing*1.5)
+					var front:Transform2D=b.house_entrances(home)[Vector2i(2,18)]
+					var threshold:=frame*Vector3(9.25,0,span.y*.5)
+					check(front.origin.distance_to(expected)<.001 and front.origin.distance_to(Vector2(threshold.x,threshold.z))<.001,"Aligned middle entrance")
+					check(is_equal_approx(Street.garage_slot(home).x,180.+side*12.),"Garage follows the outside edge")
+					check(art.local_cell(Vector2i(15,1))==Vector2i(-2,1) and art.prop_issue(Vector2i(-2,1)) and not art.prop_issue(Vector2i(5,1)),"Protection follows the relocated entrance")
+					check(not art.can_pave(Vector2i(-7,-4)) and not art.can_pave(Vector2i(1,-4)),"The same house protects both front squares")
+					b.leave_house(home,Vector2i(2,18),PI,-.1)
+					check(b.walkable(b.position_2d) and b.position_2d.distance_to(expected+front.y*.46)<.002,"Clear landing at expanded front door")
+					b.yaw=facing_angle(-front.y)
+					b.nearest()
+					check(b.nearby_door==Vector2i(2,18) and b.walk_through_door(Vector2.UP),"Re-enter through the shifted doorway")
+					b.free()
+	home=original
 
 func round_trip(data:Dictionary,index:int) -> void:
 	var key:Vector2i=KEYS[index]
@@ -224,6 +264,7 @@ func run() -> void:
 	if not configure_benchmark():return
 	var data:=owned_studio()
 	home.id=data.home.siteId
+	expanded_doors(data.snapshot)
 	for facing in [-1,1]:
 		for driveway in ["left","right"]:
 			check_street(data.snapshot,facing,driveway)

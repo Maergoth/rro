@@ -78,12 +78,14 @@ func check_lot() -> void:
 	for x in 28:
 		var pitch:=v.pixel(x,0.).distance_to(v.pixel(x+1,0.))
 		check(absf(step-pitch)<.1 and absf(step-v.pixel(x,0.).distance_to(v.pixel(x,1.)))<.1,"Square garden, path and driveway tiles")
-	for tile in [Vector2i(5,-3),Vector2i(11,-2),Vector2i(14,-10),Vector2i(27,-23),Vector2i(0,-24)]:
+	for tile in [Vector2i(5,-3),Vector2i(11,-2),Vector2i(13,-6),Vector2i(0,-4),Vector2i(14,-10),Vector2i(27,-23),Vector2i(0,-24)]:
 		check(v.location(v.pixel(tile.x+.5,tile.y+.5))==v.EMPTY,"House, garage, neighbour and lot edges must reject edits")
-	for tile in [Vector2i(27,4),Vector2i(0,-23),Vector2i(13,2),Vector2i(11,-9),Vector2i(0,-4)]:
+	for tile in [Vector2i(13,2),Vector2i(9,2),Vector2i(4,0)]:
+		check(not v.model.prop_issue(tile).is_empty(),"Keep the full garage apron and entrance clear")
+	for tile in [Vector2i(27,4),Vector2i(0,-23),Vector2i(8,2),Vector2i(11,-9),Vector2i(0,-12)]:
 		editor.cards.lamp.pressed.emit()
 		mouse(editor,tile.x,tile.y)
-		check(not editor.held,"Every wing, side passage and rear yard can be decorated")
+		check(not editor.held,"Both wings and the rear yard can be decorated")
 	editor.controls.garage.pressed.emit()
 	v.prepare_grid()
 	check(v.grid_sections==v.model.sections,"Garage swap refreshes the garden grid")

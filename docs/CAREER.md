@@ -47,13 +47,13 @@ Open **Options** on the title screen, **Graphics** in the creator or **Settings 
 
 **Lighting** follows the restaurant’s local clock and regional weather. Daylight reaches the room through exterior windows and open entrances. It softens under cloud cover and fades at dusk. After dark, look for lit windows across the street. The wall switch dims the restaurant lights independently of the daylight. On Dim, aisles and ceilings darken more than the tables and bar beneath the pendants.
 
-Low keeps window light and soft reflected light. Medium adds individual pools of light beneath pendants, sconces, ceiling panels and range hoods. High and Ultra deepen shading in corners and under furniture. The roof blocks direct sun even with **Shadows** off. Low, High and Ultra set the builder’s sunlight shadow map to 1024, 2048 and 4096 pixels. Ultra adds short contact shadows in the dining room and allows up to four nearby fixture shadows when Lighting is Medium or higher. None of these levels requires hardware ray tracing.
+Low keeps window light and soft reflected light. Medium adds individual pools of light beneath pendants, sconces, ceiling panels and range hoods. High and Ultra deepen shading in corners and under furniture. The roof blocks direct sun even with **Shadows** off. Low, High and Ultra set the builder’s sunlight shadow map to 1024, 2048 and 4096 pixels. Ultra and Ultra RT cache soft floor shadows from fixed furniture and dividers across the room as it loads. Up to fourteen nearby spotlights also cast moving shadows on floors, walls and worktops. A bulb shining in every direction takes the place of two spotlights. Shadows fade between nearby lights as you walk. The street also shows soft shadows under nearby lamp posts and in your car’s headlight beams. These shadows work without hardware ray tracing.
 
 Drag the wall dimmer down to darken the space between fixtures. With **Lighting** at Medium or higher, pendants still pick out each table and the host's book. The bar keeps a warm strip of light beneath the counter. A pendant you put over the host stand replaces its automatic light.
 
-Floor finishes mark dining, kitchen, bar, bathroom and outdoor space. Kitchen rubber and quarry tile keep fixtures directly above them at full power as the house dimmer moves. The shared ambient light can still change. Protected washrooms keep their bathroom designation.
+Floor finishes mark dining, kitchen, bar, bathroom and outdoor space. Kitchen rubber and quarry tile keep fixtures directly above them at full power as the house dimmer moves. Your eyes adjust gradually as you cross the pass. Protected washrooms keep their bathroom designation.
 
-**Ultra RT** appears with Vulkan ray queries. Lighting adds a bounce of indirect light from the room and its doors. Reflections pick up objects outside the camera view. Both can also be changed independently. Ultra shadows retain contact shading and up to four nearby fixture shadows, with one stable light and three that fade as you move. Older hardware shadow selections now use Ultra. Keep Lighting at Medium or above for fixture shadows.
+**Ultra RT** appears with Vulkan ray queries. Lighting adds a bounce of indirect light from the room and its doors. Reflections pick up objects outside the camera view. Both can also be changed independently. Ultra RT uses the same fixture and contact shadows as Ultra. Older hardware shadow selections now use Ultra. Keep Lighting at Medium or above for fixture shadows.
 
 **Reflections** starts at **Off**. On either Vulkan build, **Screen Space** reflects visible objects on brushed steel. **Room Grid** adds off-screen shapes using a simplified software grid. **Hardware RT** traces against room triangles, moving doors and simplified people at the internal render resolution. Nearby visible restroom mirrors use a separate camera to capture the detail of your face and outfit within 3.5 metres. The capture preserves the mirror bank’s proportions at a minimum of 1920 × 1080 and refreshes once per rendered frame. Frame generation adds no extra captures. OpenGL keeps reflections off.
 
@@ -113,18 +113,18 @@ The mouse lets you look around independently while driving or cycling. Use the f
 | Use the handbrake | Hold **Space** in a manually driven car. Turn at speed and tap the handbrake to slide the rear wheels. Release it to regain grip. You can change this key under **Controls**. |
 | Enter a building or board a vehicle | **E** or click while on foot. |
 | Step out of a car | Stop clear of the crossing. Click the driver’s door or press **E**, then walk toward the open door. This saves the street position. |
-| Park at a restaurant, pier, clinic or Relay station | Look for a blue **P** on the side street. Slow down beside an open bay and press **G**. Red barriers mark occupied bays. Automatic parking uses a free space or the curb when the lot is full. |
+| Park at a restaurant, dealership, pier, clinic or Relay station | Look for a blue **P**. Drive or reverse between the stripes, stop and get out. A red barrier marks a reserved space. The dealership, pier, clinic and Relay lots each add six spaces on a nearby corner. Automatic parking uses a free space or the curb when the lot is full. |
 | Find fuel, a charger or snacks | Choose **Fuel & charge** in **Where to?** or search for **Relay** in Maps. Press **E** while stopped at a pump to refuel or charge. For snacks, park and press **E** on foot at the shop counter. |
 | Visit a clinic | Choose **Clinics** in **Where to?** or search for **doctor** in Maps. Walk through the front entrance and press **E** at reception. |
 | Avoid a tow | Park parallel beside the curb, in a marked bay or in your garage. Leaving a car in a travel lane starts a ten-minute countdown that continues while you’re away. After a tow, follow the car marker to a nearby lot or curb. |
-| Park at home | Use **G** by your driveway. A parked car stays in the garage until you pull out or start an automatic drive. Homes without a garage use curb parking. |
+| Park at home | Drive into your garage, stop and get out. The car stays there until you pull out or start an automatic drive. Homes without a garage use curb parking. |
 | Explore or set a route | **M** opens the district map for everyone. With a phone or tablet, select a stop or right-click to drop a pin. While stopped, **V** reopens **Where to?** You can also press **P** and choose **Maps** on your phone. Only the driver can set the route on a shared ride. |
 | Switch between automatic and manual | **F** with a destination selected in a car with a built-in tablet. You can use the phone while the car follows the route. |
 | Shop on the street | Select **Shop Homes** in **Where to?** Follow **FOR SALE** signs on vacant lots and listed houses. Step out, face a sign and click or press **E** to review that address and its price. |
 | Enter a house | On foot, face an accessible door and press **E**. |
 | Use the header | **Tab** releases the cursor for the street controls. At the dealership, **Tab** opens the lot directory. Press **Esc** to resume. |
 | Check your character or inventory | On foot, at home, at a restaurant or on shift, use **C** for Character and **I** for Inventory. Choose **Items** for personal and work gear, **Fishing** for tackle or **Catch** for your basket and records. |
-| Fish, shop or dig | Equip fishing gear under **Inventory → Fishing** while walking outside. Press **E** at a waterside rail, at Tide & Timber or beside a buried chest. |
+| Fish, shop or dig | Equip fishing gear under **Inventory → Fishing** while walking outside. Press **E** by a pier rail, on a riverbank, at Tide & Timber or beside a buried chest. |
 | Sit on a public bench | Face either seat from the front and press **E**. Press **E** again or start walking to stand up. |
 | Return | **Esc** closes the map or goes back one choice. Closing **Where to?** keeps you seated and preserves an existing route. |
 
@@ -144,9 +144,13 @@ Walk through the front door to step outside. You can also face the door and clic
 
 ### Fish the district
 
-Select **Tide & Timber** on the map, park and walk to the counter. Buy a Willow creek rod for up to $8. Upgraded rods widen the hook window and tolerate a deeper bend, stronger lines withstand more tension and optional bait shifts the catch toward larger species. Buying equips the item. A pack covers ten casts, including casts you abandon.
+Select **Tide & Timber** on the map, park and walk to the counter. Buy a Willow creek rod for up to $8. Stronger rods and lines both give you more room to reel before the tension gets too high. Rod upgrades also give you more time to set the hook. Optional bait shifts the catch toward larger species. Buying equips the item. A pack covers ten casts, including casts you abandon.
 
-Stand beside the water at the store, Heron Quay, Lantern Basin or another canal. Press **E** and choose **Cast line**. If you can still reach the shop, choose **Fishing** to cast. Watch for the bobber to plunge. Click or press **Space** once to set the hook. Hold to reel and release to give line during a run. Keep tension above slack and below both the rod and line limits. Tire the fish and bring it close to land it. The catch card shows the species, size, rarity and sale value. **Esc** reels in. Look under **Catch** for your eight species records and current basket. Sell the basket at the counter to keep the records and collect the money.
+Walk within one metre of a pier rail at the store, Heron Quay or Lantern Basin, or stand on a bank at the water’s edge. Press **E** and choose **Cast line**. If you can still reach the shop, choose **Fishing** to cast. When the bobber plunges, click or press **Space** once to set the hook.
+
+**Hold to reel** while the fish rests. **Release** when the fish runs and the rod bends. Watch the single tension marker. If it enters the red on the tight side, release. If it enters the red on the slack side, hold to reel. You have 1.25 seconds from the start of either red zone to correct it. The bobber draws closer as you tire the fish. **Esc** reels in and abandons the cast.
+
+The catch card shows the species, size, rarity and sale value. Look under **Catch** for your eight species records and current basket. Sell the basket at the counter to keep the records and collect the money.
 
 Larger fish and harder catches build a separate fishing skill. You see it on level-up. Higher ranks improve timing and the odds of a difficult catch.
 
@@ -195,11 +199,20 @@ Collisions can dent the bodywork. The repair restores the bodywork and clears da
 
 **Choose your address.** Select a green square on the street map or use **Previous lot** and **Next lot**. That square is the front door. Check the street address, highlighted grounds, price and building dimensions before choosing **Use this lot**. Someone else can still take it until you finish the move. If that happens, pick another address. Your previous home and money stay intact.
 
-Your lot includes the house, yard and any garage up to the marked boundary. The sidewalk stays public. One Standard square covers 0.77 acres on the regional map. Wide adds one square beside it and Deep adds one behind it, for 1.55 acres each. L-shaped includes both additional squares for 2.32 acres, leaving the opposite corner available to another household. Full block includes all four squares for 3.10 acres. The street compresses distances for travel. The separate floor plan gives the actual indoor building space. The family home uses a standard lot.
+Your lot includes the house, yard and any garage up to the marked boundary. The sidewalk stays public. One Standard square covers 0.77 acres on the regional map. Wide adds one square beside it and Deep adds one behind it, for 1.55 acres each. L-shaped includes both additional squares for 2.32 acres, leaving the opposite corner available to another household. Full block includes all four squares for 3.10 acres. The street compresses distances for travel. Use **Build** and **Floor plan** to see the rooms, yard and garage together. The family home uses a standard lot.
 
 **Street listings.** Vacant residential land remains available. About a quarter of eligible built homes rotate onto the market each day at midnight UTC. Eligible homes on the same city block go on sale together, so you can buy the full block when all four lots are available. A sign shows the current offer. The server checks the address again before you pay. City apartments have a private ground-floor entrance beneath neighboring units. A studio has 258 sq ft and a loft has 339 sq ft. Apartments, other lofts and custom lots use curb parking.
 
-**Custom lots.** A standard city or suburban build site measures 22 × 18 tiles. Wide doubles the width to 44, Deep extends the length to 34, and L-shaped and Full block sites allow 44 × 34. Country sites start at 36 × 28 and expand to 56 × 44. Every editable home shares one allowance of 1,000 pieces across all floors and storage. The floor plan still determines what fits. Existing layouts keep their original dimensions.
+**Custom lots.** Choose **Custom Build** for a larger floor plan. A larger lot also gives an existing house design more garden space. Existing layouts keep their original dimensions. Each indoor tile is half a meter wide. The largest country plan gives you 28 × 22 meters of building space per floor. All floors and storage share one allowance of 1,000 pieces.
+
+| Custom Build | City or suburbs | Country |
+| --- | ---: | ---: |
+| Standard | 22 × 18 tiles | 36 × 28 tiles |
+| Wide | 44 × 18 tiles | 56 × 28 tiles |
+| Deep | 22 × 34 tiles | 36 × 44 tiles |
+| L-shaped or Full block | 44 × 34 tiles | 56 × 44 tiles |
+
+Use **Fit** to check the entire property. On a large lot, **Garden → Landscape grounds → Open lawn** lets you place items and paving across the extra land. Look for the reserved paths around doors and the garage.
 
 Each character can rent or own one home and can also live with someone else. Purchases and rent use the shared account balance. Game prices start at one tenth of the design reference amounts. Each region adjusts for its local cost index. Within the region, city rates are 40% above suburban rates and country rates are 25% below, before rounding. The table shows standard lots in the Mid-Atlantic suburbs. Each extra square adds $3,500 to the purchase price or about $45 a month to rent there, rounded when billed weekly.
 
@@ -238,9 +251,13 @@ Press **Esc** or **P** in ordinary play. Close a ticket or other active panel fi
 | Pearl Tide | Clear every orange peg. Chain other hits for points. The board advances after the ball finishes. | Aim with the pointer or arrow keys, then click or press **Space**. |
 | Salt Crypt | Explore rooms to raise the multiplier and difficulty. Find treasure, gear and upgrades. Defeat the Warden, break the seal and beat the Guardian at the stairs. | Click or use **WASD** to move. Bolts fire automatically. **Space** casts Burst. **I** opens your inventory. |
 
-In **Salt Crypt**, choose a neighboring tile after each fight. Every new room increases danger and adds 0.12× to your score multiplier. Cleared rooms are safe to retrace. A new floor restores up to 8 HP. Watch for paired blooms in the Glass Garden and rows of fire in the Ember Works. Get out of the red circles before the inner rings close.
+In **Salt Crypt**, close in on the purple caster while keeping clear of the crabs and armored guard. Your lantern fires at enemies inside its pale ring. Get out of red circles before their inner rings close. Use Burst when several foes are nearby.
 
-Open chests and claim drops from defeated enemies. Equip lanterns for damage, mantles for health or prisms for range. Salvage unwanted gear for gold or distill it into a tonic that heals up to 12 HP. Spend gold at a trader to learn a skill or stock up on tonics. Skills can split bolts between enemies, damage nearby targets, slow attackers or shorten your cooldowns. Choices and inventory inspection pause combat. Your gear, skills and gold last for this run.
+Choose a neighboring tile after each fight. Every new room increases danger and adds 0.12× to your score multiplier. Cleared rooms are safe to retrace. A new floor restores up to 8 HP. Watch for paired blooms in the Glass Garden and rows of fire in the Ember Works.
+
+Each chest or drop compares the item you wear with the one you found. Lanterns affect bolt and Burst damage, mantles change current and maximum health, and prisms change bolt range. Press **1** to replace the equipped item. To keep it, press **2** to salvage the new item for gold or **3** to distill it into a tonic that heals up to 12 HP. Press **I** to check your inventory and return to the same choice.
+
+Spend gold at a trader to learn a skill or stock up on tonics. Skills can split bolts between enemies, damage nearby targets, slow attackers or shorten your cooldowns. Choices and inventory inspection pause combat. Your gear, skills and gold last for this run.
 
 **Wardrobes.** Each placed wardrobe gives each resident six private hangers. A clothing purchase goes straight to a free hanger at your residence. Your outfit stays the same. If the shop says **Wardrobe full**, it leaves your balance untouched. Sell something you no longer wear or place another wardrobe. Packed clothing still counts toward the limit.
 
@@ -288,7 +305,7 @@ On the floor plan, hold **Ctrl** over furniture to see a red highlight and a **$
 | Pick up or place a piece | Left click. Green permits placement. Red shows an obstruction or limit. |
 | Rotate or cancel | Use the **−90°** and **+90°** buttons, or the mouse wheel while aiming in first person. Right click cancels. |
 | Home only | **X** to store, **Ctrl+Z** and **Ctrl+Y** for undo and redo, **Ctrl+S** to save |
-| Switch areas | **G** switches between rooms and garden at home or indoors and the patio at a restaurant. Restaurant placements save immediately. |
+| Garden and patio tools | **G** opens the Garden tab at home. Press it again to return to the previous tab. At a restaurant, **G** switches between indoors and the patio. Restaurant placements save immediately. |
 
 ### Invite friends
 
@@ -304,16 +321,20 @@ Everyone starts with visit-only access. Enable **Move furniture** for an individ
 
 The restaurant studio has 45 floor options and 38 wall finishes. Filter floors by room use. Wall finishes also apply to doors, windows and arches. Homes have 35 floors and 36 wall finishes. Use the overhead plan for surface changes. NPC restaurants use 16 combinations of floor and wall finishes based on their menu style, with a separate accent for private dining. These are cosmetic.
 
-Press **B** at home or use the build button in home management. Press **G** to switch areas. **Outside** switches to the garden and **Inside** returns to the floor plan. Both areas share the same draft, purchase total, undo history and save button. Undo and redo show the affected area. Saving applies everything together, and discarding drops changes to both areas. Outdoor changes are free, add no stats and appear on the street after saving. Renters can decorate the garden and keep it if they buy the home. Restaurants still use **Exterior** in the restaurant studio.
+Press **B** at home or use the build button in home management. The floor plan shows the selected floor and the yard together. Click a chair or a planter to move it, or open **Garden** for landscaping tools. Choose **Overhead** for a straight-down view. **Fit** centers the property. You can change floors with **Page Up** and **Page Down** while the garden tools are open.
 
-* **Garden** has 22 types of trees, flowers, fences, benches, lights and other decorations. Every home lot square has a 14 × 14 outdoor grid. Use **Overhead** to see the border and place decorations around the house and garage. Keep doors and driveways clear. Each square adds room for 24 objects, up to 96 on a full block. Restaurant yards have a 12 × 5 grid and room for 24 objects. This allowance is separate from indoor furniture.
+Indoor purchases and yard edits share one total, undo history and save button. Undo and redo keep your current tools open. Discarding drops changes to both areas. Outdoor changes are free, add no stats and appear on the street after saving. Renters can decorate the garden and keep it if they buy the home. Restaurants use **Exterior** in the restaurant studio.
+
+* **Garden → Decor** has 22 types of trees, flowers, fences, benches, lights and other decorations. Every home lot square has a 14 × 14 outdoor grid. Use **Overhead** to see the border and place decorations around the house and garage. Keep doors and driveways clear. Each square adds room for 24 objects, up to 96 on a full block. Restaurant yards have a 12 × 5 grid and room for 24 objects. This allowance is separate from indoor furniture.
 * **Ground** has eight surfaces. Click a tile, drag a rectangle or cover the entire yard.
 * On larger lots, **Landscape grounds** previews an open lawn, orchard, dining terrace or flower beds for the extra land. Choose **Use design** and save. Choose **Open lawn** to edit the extra land tile by tile. Switching to a preset hides those edits until you return to Open lawn. The main yard keeps its individual decorations.
-* **Building** lets owners choose a gable, hip, flat, shed or mansard roof. Pick from 12 colors for roof, walls and accents.
+* **Building** shows the exterior while owners choose a gable, hip, flat, shed or mansard roof. Pick from 12 colors for roof, walls and accents. Choose **Decor** or another catalog tab to see the rooms again.
 * Homeowners with garages can use **Move garage left** or **Move garage right** to swap sides as seen from the street. The house shifts within the lot to make room. The driveway and garden move with the garage. A vehicle parked in the garage follows it. Street parking stays put.
 * At home, **Q/E** turn the camera or rotate a held piece. Middle drag pans. Click or drag a piece to move it. **X** removes a yard decoration or stores owned furniture. In the restaurant exterior tool, middle drag turns the view. Both tools offer **−90°** and **+90°** buttons. The wheel rotates a held object or zooms the camera. Right click cancels. Use **Ctrl+Z**, **Ctrl+Y** and **Ctrl+S** to undo, redo and save.
 
 ## Prepare for service
+
+Walk through the restaurant’s front door to look around the dining room. You can watch the staff and diners or walk back outside. Press **E** inside to ask about a job, choose your duty or request a table, depending on your employment and whether the restaurant is serving. Cancelling the duty picker returns you to where you were standing.
 
 A new employee shift starts with five minutes of crew prep. Clock in, equip gear and [sit at a table for training](#play-or-return-a-ticket) while the dining room is closed to guests. If you open at 6 PM, guests can enter at 6:05 PM. Joining an active shift keeps the existing clock. Visiting an idle NPC restaurant as a diner starts it mid-service. Live service continues until [closing](#clear-the-kitchen-and-clock-out).
 
@@ -470,7 +491,7 @@ The catalog has 88 activity IDs, including the bar. Several can use the same int
 | Host / Busser | Clear the table | Bus the dishes still on the table, wipe the settings and return the tub to the dish pit. |
 | Host / Busser | Refill dispensers | A **Refill** sign means the reserve is in use. Match the soap, towels and paper at the sink. Anyone can cover a refill or clean the sink. Wash hands after cleaning. |
 | Server | Take the order | Select **Greet** at the table. Most parties can order drinks immediately. If someone is still reading, come back when the menus go down. Use a service tablet as the guest speaks or [take notes](#notes-and-pos). |
-| Server | Load the tray | Carry a single item by hand. For more, take a tray from the kitchen pass or drinks station. The small tray holds four glasses or one plate and a drink. The large tray holds 16 glasses or two plates and a drink. Drag items into balance on the tray and press **E** to carry. You can set it down and pick it back up. |
+| Server | Load the tray | Carry one item by hand. Take a small tray at the drinks station for four drinks or two plates, or a large tray at the kitchen pass for eight drinks or four plates. Each plate uses the space of two drinks. Add ready orders, drag items into balance and press **E** to carry. Set down a loaded tray at either shelf and pick it back up there. Return an empty tray at either station. |
 | Server | Serve the table | Approach the party and click or press **E**. In the overhead view, drag each plate or glass from the tray to a guest or their place setting. **Save and leave** keeps your progress. |
 | Server | Drinks station | Select **Pour Drinks**. Hold and release the right tap in the target band. Follow the hot preparation steps for coffee or tea. Aim at a finished glass or ticket and click or press **E**. **Shift + E** adds other orders that fit. |
 | Bartender | [Work a well](design/BARTENDER.md) | Click the printer for orders. Hold left to drag a bottle, aim inside the rim and hold right to pour. Release right, return the bottle to its ring and hold steady before releasing left. Drop the glass and its ticket on the same numbered pad. You can also drag the glass straight to a counter guest or to the screen edge to walk it out. |
@@ -479,7 +500,7 @@ The catalog has 88 activity IDs, including the bar. Several can use the same int
 | Chef | Plate the order | Match the reference picture. Place the prepared main, requested side and finish. Check the table before releasing the tray. |
 | Dishwasher | Wash dishes | Hold left to sponge or right to scour. Move off dark spots and back for another pass. Release both buttons to rinse. Rewash any marks left behind. |
 | Dishwasher | Wash a rack | Wash tableware one piece at a time. Carry the clean stack to the pass and drag each piece into its matching rack. |
-| Bartender | Clear broken glass | Aim at the skull to see **Glass in Ice**. Melt the ice with three buckets of hot water from the sink, then bring three ice buckets from the machine. See [the cleanup steps](design/BARTENDER.md#ice-and-bottle-care). |
+| Bartender | Clear broken glass | Aim at the skull to see **Glass in Ice**. At the freestanding kitchen ice machine, get three buckets of hot water from the left tap to melt the ice. Bring three buckets of fresh ice from the right bin. See [the cleanup steps](design/BARTENDER.md#ice-and-bottle-care). |
 | Dishwasher | Sort waste | Sort the items at the can. Pick up the tied bag and choose **Take out trash** at an exterior door. |
 | Dishwasher | Mop a spill | Bring the mop bucket from the cleaning station, cover every wet patch and return the bucket. |
 | Dishwasher | Service equipment | Fit the replacement part, drag the pointer into the green sector and release. Clean the washer filter when the warning appears. |
@@ -848,6 +869,8 @@ Add the combined stat bonus, [limited edition effects](#limited-editions), quali
 
 **Build your menu.** A new owner starts with three mains and five drinks. Choose up to 18 distinct entrées and set a price and daily sales target for each. Recipes that use the same cut draw from the same stock. NPC kitchens offer 7–16 entrées according to their size and cuisine.
 
+**Stock the fountain and bar gun.** Open **Soft drinks** in the menu editor. Rank 1–4 drink stations and bar wells have four lines each. Install a rank 5 or higher unit for ten. All units share one list, so a four-button gun serves the first four flavors of a ten-nozzle fountain. Water, juices and other single-pour cold drinks each take one line. Hot drinks and mixed recipes use separate equipment. Choose **Use in draft**, set charges under **Recipes & prices** and save. Until your first save, the house offers four starter pours. If a larger unit breaks, repair it before saving to restore the full selection.
+
 **Set prices.** Start with Standard pricing and paired orders off. Value cuts the base check by $2 per guest and raises your weight in the regional draw by 15%. The crowd is finite. A 15% weight bonus does not guarantee 15% more guests. Premium adds $3. Ingredients cost the same across price bands. Compare **reach** (out of 100 prospective budgets), mean check and margin after ingredients. The forecast models one guest before service bonuses, wages, fixed expenses and failed tickets. A higher margin per guest can still leave empty tables.
 
 **Read demand.** Each NPC considers affordable main and drink pairs. Multiply the two base weights and adjust for rating, local demand and the combined supplement. Better reviews favor upgrades. Opening parties can afford at least one pairing. Later prospects who cannot afford a full meal can try a rival. With paired orders enabled, 20% of eligible multi-person NPC tables draw a second plate when their budget and stock allow. Solo diners receive one plate. A visiting player chooses one item at a time. Their companions order their own meals. Special and tasting challenges require those dishes on the seated menu.
@@ -877,7 +900,7 @@ Add the combined stat bonus, [limited edition effects](#limited-editions), quali
 
 **Ask again.** After the guest finishes speaking, click their face or **Ask again** to repeat the request. Each repeat costs 2 satisfaction. Your selections stay in place. Reopening a heard request skips the speech. If a guest jokes, click **Laugh** or press **Space** when the punchline lands. A repeat gives you neither another joke cue nor more time.
 
-**Pour and serve.** At the drinks station, pick **Pour Drinks**. **Redo** starts the current pour over. **Keep drink** sets it aside and returns you to the fountain. Pick up one round or use **Load tray** to combine your staged rounds, up to 16 glasses. Balance the tray once and visit the tables in either order. Only delivered drinks earn credit. Alcoholic drinks and nonalcoholic mixed recipes use the [bar](design/BARTENDER.md) when equipped. Ordinary soft drinks stay at the drinks station.
+**Pour and serve.** Aim at a fountain nozzle or a button on the bar soda gun. Hover to check the flavor, hold to fill the glass, then pick a free numbered spot. You can pour before the order arrives. Use **Empty** to start over. Specialty drinks have their own mixing or brewing steps. Pick up a round or combine staged rounds on a tray. The drinks station carries small trays for four glasses or two plates. The pass carries large trays for eight glasses or four plates. Balance the tray and visit the tables in either order. Only delivered drinks earn credit. See [bartending](design/BARTENDER.md) for mixed drinks and alcohol.
 
 **Hand out a tray.** You can look down at a carried tray. It stays level as you move your head. At the table, drag each item to its guest. If a guest passes a glass to the correct seat, that seat gets credit once. If the guest refuses it, try again from your tray. You have a minute from the first handoff to finish a split round without a split-delivery penalty. The original order clock keeps running. On a tray with several items, **Continue** lets you step away after the first handoff and return with the rest. The last item submits automatically. For a food ticket with a mistyped table number, you can go straight to the correct party. Trying the wrong table costs 5 satisfaction and redirects the tray. The check stays with the original party.
 

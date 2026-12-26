@@ -42,22 +42,38 @@ function audit(layout,concept){
       assert.ok(free.delete(x+y*width),concept+" overlap at "+x+","+y+" "+o.definitionId);
   }
   // Walk each edge with the same wall and footprint checks as the client.
-  const map={...collisionMap(layout,reg),speed:INPUT_HZ};
   const start=Math.floor(layout.entrance.x)+width*Math.floor(layout.entrance.y);
   assert.ok(free.has(start));
-  const reached=new Set([start]);
-  for(const cell of reached){
-    const x=cell%width+.5,y=Math.floor(cell/width)+.5;
-    for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
-      if(x+dx<0 || x+dx>=width || y+dy<0 || y+dy>=height)continue;
-      // Reach every service aisle without relying on the extra room a
-      // walker has between chairs inside a table's reserved footprint.
-      if(!free.has(cell+dx+dy*width))continue;
-      const step=walk(map,x,y,dx,dy,1);
-      if(step.x===x+dx && step.y===y+dy)reached.add(cell+dx+dy*width);
+  function walkAisles(plan){
+    const map={...collisionMap(plan,reg),speed:INPUT_HZ};
+    const reached=new Set([start]);
+    for(const cell of reached){
+      const x=cell%width+.5,y=Math.floor(cell/width)+.5;
+      for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
+        if(x+dx<0 || x+dx>=width || y+dy<0 || y+dy>=height)continue;
+        // Reach every service aisle without relying on the extra room a
+        // walker has between chairs inside a table's reserved footprint.
+        if(!free.has(cell+dx+dy*width))continue;
+        const step=walk(map,x,y,dx,dy,1);
+        if(step.x===x+dx && step.y===y+dy)reached.add(cell+dx+dy*width);
+      }
     }
+    return reached;
   }
-  assert.equal(reached.size,free.size,concept+" contains an unreachable aisle");
+  // An automatic ice unit occupies floor cells independently of purchased
+  // furniture. Test both states, including collision with the unit itself.
+  assert.equal(walkAisles({...layout,iceMachine:null}).size,free.size,concept+" contains an unreachable aisle");
+  const ice=layout.iceMachine;
+  assert.equal(ice?.width*ice?.height,2,concept+" missing ice machine");
+  const reached=walkAisles(layout);
+  const blocked=[...free].filter(n=>!reached.has(n));
+  const footprint=[];
+  for(let y=ice.y;y<ice.y+ice.height;y++)for(let x=ice.x;x<ice.x+ice.width;x++)footprint.push(x+width*y);
+  assert.deepEqual(blocked.sort((a,b)=>a-b),footprint,concept+" machine must block only its own footprint");
+  const controls=layout.interactionPoints[ice.id];
+  assert.equal(controls.length,2,concept+" ice and hot water");
+  for(const {x,y} of controls)
+    assert.ok(reached.has(Math.floor(x)+width*Math.floor(y)),concept+" inaccessible ice machine control");
   const split=layout.restroom.x;
   for(const [x,y] of [[0,3],[1,3],[split-1,1],[split-1,2],[split-1,7],[split,7],[split-1,8],[split,8],[width-1,2]])
     assert.ok(reached.has(x+y*width),concept+" blocked an entrance or service lane");

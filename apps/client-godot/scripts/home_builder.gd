@@ -85,6 +85,7 @@ var guest:=false
 var can_move:=true
 var building:=false
 var editing_yard:=false
+var garden_target:=-1
 var garden:Garden
 var opened_as_editor:=false
 var family:=false
@@ -211,8 +212,8 @@ func header() -> void:
 			nav.visitors=bar.command("Access",show_visitors)
 		nav.group=bar.command("Group up",group_up,"G")
 		nav.phone=bar.command("Phone",read_local.bind("phone"),"P")
-	if can_move and not guest and draft.state.get("outside",{}) and draft.state.home.has("siteId"):
-		nav.outside=bar.command("Outside",open_yard,"G")
+	if can_move and not guest and draft.yard and draft.state.home.has("siteId"):
+		nav.overhead=bar.command("Overhead",toggle_overhead)
 	nav.view=bar.command("",toggle_view,"V")
 	nav.undo=bar.command("Undo",history.bind(false))
 	nav.redo=bar.command("Redo",history.bind(true))
@@ -233,9 +234,8 @@ func fit_header() -> void:
 	nav.back.visible=hud.visible
 	# The floor, capacity and purchase quote belong to the header. The old
 	# first-person label at the top of the stage was behind the new bar.
-	var prefix:="Floor %d   ·   "%(draft.level+1) if draft.floors.size()>1 and not editing_yard else ""
-	if editing_yard:prefix="Garden   ·   %d / %d pieces   ·   "%[draft.yard.objects.size(),garden.object_limit()]
-	elif building:prefix+="%d / %d pieces   ·   "%[draft.placed,draft.state.home.objectLimit]
+	var prefix:="Floor %d   ·   "%(draft.level+1) if draft.floors.size()>1 else ""
+	if building:prefix+="%d / %d pieces   ·   "%[draft.placed,draft.state.home.objectLimit]
 	bar.title.text=prefix+draft.state.home.name
 	bar.title.tooltip_text=bar.title.text
 	nav.room.visible=not building and bar.size.x>=1420
@@ -309,9 +309,7 @@ func refresh_ui_scale() -> void:
 	catalog.scale=Vector2.ONE*fit
 	catalog.position=Vector2(width-15.-catalog.size.x*fit,top)
 	Layout.place(catalog,"catalog",hud.size)
-	if garden:
-		garden.position=catalog.position
-		garden.scale=catalog.scale
+	if garden and garden.dialog:garden.fit_grounds()
 	fit_header()
 	position_tip()
 
@@ -322,6 +320,7 @@ func position_tip() -> void:
 
 func switch_view(first:bool) -> void:
 	if pending:return
+	if first and editing_yard:catalog.switch(catalog.previous_tab)
 	if first and tool and not piece:cancel()
 	reset_drag()
 	unlock()
@@ -331,9 +330,17 @@ func switch_view(first:bool) -> void:
 	controls.focus.visible=first
 	controls.entry.visible=first
 	controls.fit.visible=not first
+	# look_at() resolves its target in world coordinates. Drop the street
+	# transform before framing the plan, including for visiting builders.
+	if not first:view.room.transform=Transform3D.IDENTITY
 	stage.position=Vector2.ZERO if first else Vector2(0,83)
 	stage.size=Vector2(1600,900) if first else Vector2(1180 if building and not guest else 1600,741)
+	if not first:ensure_garden()
+	if garden:garden.show_plan(not first)
 	view.perspective(first)
+	# Picking can run before the next draw. Update the room's world frame
+	# immediately on both transitions so the first click uses plan space.
+	if session and is_instance_valid(session.frontage):session.frontage.sync_view()
 	if first:capture()
 	else:
 		pointer=stage.get_local_mouse_position()
@@ -342,16 +349,19 @@ func switch_view(first:bool) -> void:
 
 func toggle_view() -> void:
 	if pending or (not building and not touring):return
-	if editing_yard:garden.toggle_overhead()
-	else:switch_view(not view.eye_view)
+	switch_view(not view.eye_view)
+
+func toggle_overhead() -> void:
+	if garden and not view.eye_view:garden.toggle_overhead()
 
 func step_level(direction:int) -> bool:
-	if editing_yard or not (building or touring or (looking and stair_destination>=0)):return false
+	if not (building or touring or (looking and stair_destination>=0)):return false
 	change_level(draft.level+direction)
 	return true
 
 func change_level(index:int) -> void:
 	if pending or is_instance_valid(dialog) or draft.level==index or index<0 or index>=draft.floors.size():return
+	if editing_yard and garden.tab=="Building":garden.select_tab("Garden")
 	interactions.clear_target()
 	reset_drag()
 	offset=Vector2.ZERO
@@ -363,7 +373,7 @@ func change_level(index:int) -> void:
 func prepare_catalog() -> void:
 	if touring or guest or family or catalog.draft:return
 	if draft.floors.size()==1 and draft.plan.get("buildSite",false) and draft.state.home.tenure=="own":catalog.tab="Build"
-	catalog.setup(draft,view)
+	catalog.setup(draft,view,not draft.yard.is_empty() and draft.state.home.has("siteId"))
 	catalog.selected.connect(select)
 
 func start_build() -> void:
@@ -373,7 +383,9 @@ func start_build() -> void:
 	prepare_catalog()
 	if catalog.draft:catalog.refresh()
 	unlock()
-	if not view.eye_view:stage.size=Vector2(1180 if not guest else 1600,741)
+	if not view.eye_view:
+		stage.size=Vector2(1180 if not guest else 1600,741)
+		ensure_garden()
 	update_controls()
 	aim()
 
@@ -435,38 +447,23 @@ func show_visitors() -> void:
 
 func open_yard() -> void:
 	if not building or pending or guest or family or touring or is_instance_valid(dialog) or not draft.yard:return
-	set_area(not editing_yard)
+	catalog.switch(catalog.previous_tab if editing_yard else "Garden")
 
-# The two catalogs share a stage, scale, toolbar, budget and history. Only
-# allocate the yard preview when requested, and retire it on leaving Build.
-func set_area(outside:bool) -> void:
-	if outside==editing_yard:return
-	unlock()
-	cancel()
-	if outside:
-		if view.eye_view:switch_view(false)
-		if not garden:
-			garden=Garden.new()
-			UI.place(hud,garden,Rect2(catalog.position,catalog.size))
-			garden.mount(self)
-		else:garden.read_lot()
-	editing_yard=outside
-	hover={}
-	view.visible=not outside
-	garden.visible=outside
-	garden.sky.visible=outside
-	pointer=stage.get_local_mouse_position()
-	update_controls()
-	aim()
+# The lawn and garage are always present in the owner's floor plan. The
+# Garden tab changes tools only. Guests never acquire a landscaping tool.
+func ensure_garden() -> void:
+	if not building or garden or not catalog.tabs.has("Garden"):return
+	garden=Garden.new()
+	UI.place(catalog,garden,Rect2(0,111,397,614))
+	garden.hide()
+	garden.mount(self)
 
 func release_garden() -> void:
 	if not garden:return
 	editing_yard=false
-	view.show()
-	garden.hide()
-	garden.sky.hide()
-	garden.sky.queue_free()
-	garden.queue_free()
+	garden_target=-1
+	if catalog.tab=="Garden":catalog.tab=catalog.previous_tab
+	garden.release()
 	garden=null
 
 func group_up() -> void:
@@ -478,6 +475,10 @@ func group_up() -> void:
 
 func exit_to_street() -> void:
 	if pending or not owner_id or building or tool or hit:return
+	if session and is_instance_valid(session.frontage) and session.frontage.walk_out():return
+	complete_exit()
+
+func complete_exit() -> void:
 	to_street=true
 	unlock()
 	back()
@@ -572,6 +573,7 @@ func discard() -> void:
 
 func close() -> void:
 	unlock()
+	release_garden()
 	if session:session.leave()
 	closed.emit(draft.state)
 	queue_free()
@@ -639,7 +641,7 @@ func say(message:String) -> void:
 
 func refresh() -> void:
 	mark_item("")
-	if editing_yard:garden.read_lot()
+	if garden:garden.read_lot()
 	view.refresh()
 	if building:access=draft.all_access_issue()
 	if building and catalog.draft:
@@ -654,7 +656,7 @@ func update_controls() -> void:
 	if family:line="With parents"
 	if guest:line="Visiting"
 	nav.room.text="%s    ·    %.1f m²    ·    %s"%[line,draft.limit.get_area()*.25*draft.floors.size(),draft.state.home.regionName]
-	var show_floors:=draft.floors.size()>1 and (building or touring) and not editing_yard
+	var show_floors:=draft.floors.size()>1 and (building or touring)
 	controls.floor.visible=show_floors
 	controls.floor.text="%d / %d"%[draft.level+1,draft.floors.size()]
 	for index in floor_buttons.size():
@@ -669,15 +671,15 @@ func update_controls() -> void:
 	nav.view.visible=building or touring
 	nav.view.disabled=pending
 	if nav.has("visitors"):nav.visitors.visible=not building
-	if nav.has("outside"):
-		nav.outside.visible=building
-		nav.outside.disabled=pending
-		nav.outside.text="Inside" if editing_yard else "Outside"
-		nav.outside.tooltip_text="Return to the rooms" if editing_yard else "Garden and paving" if draft.state.home.tenure=="rent" else "Garden, paving and finishes"
+	if nav.has("overhead"):
+		nav.overhead.visible=building and not view.eye_view
+		nav.overhead.disabled=pending
+		nav.overhead.text="Angled view" if garden and garden.view.overhead else "Overhead"
 	if garden:garden.busy=pending
-	nav.view.text=("Angled view" if garden.view.overhead else "Overhead") if editing_yard else ("Floor plan" if view.eye_view else "First person")
+	nav.view.text="Floor plan" if view.eye_view else "First person"
 	if nav.has("group"):nav.group.visible=not building
-	catalog.visible=building and not guest and not editing_yard
+	catalog.visible=building and not guest
+	for key in catalog.tabs:catalog.tabs[key].disabled=pending or (key=="Sets" and not catalog.collections)
 	for item in [nav.undo,nav.redo,nav.save,controls.cancel]:item.visible=building
 	controls.store.visible=building and not guest
 	nav.undo.disabled=pending or not draft.undo_stack
@@ -730,15 +732,14 @@ func update_controls() -> void:
 func history(forward:bool) -> void:
 	if pending or not building or not (draft.redo_stack if forward else draft.undo_stack):return
 	cancel()
-	var prior_yard:=draft.yard
 	var prior_floors:=draft.floors
+	var prior_level:int=draft.level
 	draft.history(forward)
-	var outside:=not is_same(prior_yard,draft.yard)
 	if newer and draft.merge_saved(newer):newer={}
-	if nav.has("outside"):set_area(outside)
-	if outside and editing_yard and is_same(prior_floors,draft.floors):
+	if garden and prior_level==draft.level and is_same(prior_floors,draft.floors):
 		garden.read_lot()
 		update_controls()
+		aim()
 	else:refresh()
 
 func cancel_tool() -> void:
@@ -765,10 +766,18 @@ func cancel() -> void:
 	aim()
 
 func select(kind:String,id:String,serial:String) -> void:
-	if pending or not building or guest or editing_yard:return
+	if pending or not building or guest:return
 	if kind and kind!="piece" and draft.state.home.tenure!="own":return
 	if kind=="stairs" and not draft.stairwell.has_area():return
 	cancel()
+	if editing_yard!=(catalog.tab=="Garden"):
+		if view.eye_view:switch_view(false)
+		editing_yard=catalog.tab=="Garden"
+		hover={}
+		reset_drag()
+		garden.activate(editing_yard)
+		update_controls()
+		aim()
 	if not kind:return
 	if kind=="add_level":
 		var problem:=draft.add_level(session.people,session.local_id) if session else draft.add_level()
@@ -818,6 +827,8 @@ func rotate_piece(direction:=1) -> void:
 
 func store() -> void:
 	if pending or not building or not can_move or guest:return
+	if garden_target>=0:focus_decoration()
+	elif editing_yard and hover and not garden.placing():catalog.switch("Furniture")
 	if editing_yard:
 		garden.remove_item()
 		return
@@ -886,8 +897,8 @@ func place_stairs() -> void:
 
 func camera(key:int) -> void:
 	if pending or anchor!=Vector2.INF:return
-	if editing_yard:
-		garden.turn_button(-1 if key==KEY_Q else 1 if key==KEY_E else 0)
+	if editing_yard and garden.held and key in [KEY_Q,KEY_E]:
+		garden.rotate_item(-1 if key==KEY_Q else 1)
 		return
 	if piece and key in [KEY_Q,KEY_E]:
 		rotate_piece(-1 if key==KEY_Q else 1)
@@ -900,9 +911,6 @@ func inside() -> bool:
 	return Rect2(Vector2.ZERO,stage.size).has_point(pointer)
 
 func leave_stage() -> void:
-	if editing_yard:
-		garden.aim(Garden.Preview.EMPTY)
-		return
 	if not looking and not hit:
 		pointer=Vector2(-1,-1)
 		aim()
@@ -953,8 +961,33 @@ func wall_vertex(point:Vector2) -> Vector2:
 	return node
 
 func aim() -> void:
-	if editing_yard:return
+	garden_target=-1
+	if editing_yard:
+		hover={}
+		stair_hover=false
+		garden.point_at(pointer)
+		if inside() and garden.tab=="Garden" and not garden.placing() and garden.hovered<0 and not pending:
+			hover=view.pick(pointer)
+			if not hover and draft.state.home.tenure=="own":stair_hover=view.points_at_stairs(pointer)
+		return
 	find_target()
+	# An idle cursor can pick up any visible piece on the deed. Keep
+	# drags, paint strokes and held tools bound to their original target.
+	if garden and not view.eye_view:
+		var tile:Vector2i=Garden.Preview.EMPTY
+		if draft.yard.objects and not (tool or hover or stair_hover or hit or pending) and anchor==Vector2.INF and inside():
+			tile=garden.view.location(pointer,draft.yard.objects)
+			for i in draft.yard.objects.size():
+				var item:Dictionary=draft.yard.objects[i]
+				if garden.view.model.local_cell(Vector2i(item.x,item.y))==tile:
+					garden_target=i
+					break
+		garden.view.point(tile if garden_target>=0 else Garden.Preview.EMPTY,true,false)
+		if garden_target>=0:
+			issue=""
+			erase_cursor(false)
+			mark_item("")
+			return
 	if tool=="stairs":
 		if stroke.has("stairs"):view.preview_stairs(stroke.stairs,view.red if issue else view.green)
 		else:view.preview_stairs(draft.steps.position)
@@ -1137,11 +1170,13 @@ func click(pressed:bool) -> void:
 		else:cancel()
 	elif hit:pick(hit)
 
+func focus_decoration() -> void:
+	catalog.switch("Garden")
+	if garden.tab!="Garden":garden.select_tab("Garden")
+	aim()
+
 func stage_input(event:InputEvent) -> void:
 	if pending or looking or is_instance_valid(dialog) or not event is InputEventMouse:return
-	if editing_yard:
-		garden.stage_input(event)
-		return
 	if view.eye_view:
 		if event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT:capture()
 		return
@@ -1149,13 +1184,27 @@ func stage_input(event:InputEvent) -> void:
 	erasing=event.ctrl_pressed
 	filling=event.shift_pressed
 	if hit and pointer.distance_to(click_origin)>5:pick(hit,true)
-	if piece and event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
-		rotate_piece(1 if event.button_index==MOUSE_BUTTON_WHEEL_UP else -1)
+	if (piece or (editing_yard and garden.held)) and event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+		turn_button(1 if event.button_index==MOUSE_BUTTON_WHEEL_UP else -1)
+		return
+	if event is InputEventMouseMotion and event.button_mask&MOUSE_BUTTON_MASK_MIDDLE:
+		view.pan+=view.on_floor(pointer-event.relative)-view.on_floor(pointer)
+		view.refresh_camera()
+		aim()
 		return
 	if view.camera_input(event):
 		aim()
 		return
 	aim()
+	if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT and event.pressed:
+		if garden_target>=0:focus_decoration()
+		elif editing_yard and (hover or stair_hover):
+			catalog.switch("Furniture")
+			erasing=event.ctrl_pressed
+			aim()
+	if editing_yard:
+		garden.stage_input(event)
+		return
 	if event is InputEventMouseButton:
 		if event.button_index==MOUSE_BUTTON_RIGHT and event.pressed:cancel()
 		if event.button_index==MOUSE_BUTTON_LEFT:click(event.pressed)
@@ -1251,10 +1300,12 @@ func _process(dt:float) -> void:
 	var message:=""
 	var color:=PAPER
 	var kind:=brush
-	if editing_yard:
+	if editing_yard and (garden.placing() or not (hover or stair_hover)):
 		message=garden.prompt()
 		if garden.issue:color=RED
 		elif garden.held and garden.target!=Garden.Preview.EMPTY:color=GREEN
+	elif garden_target>=0:
+		message=Garden.Art.PROPS[draft.yard.objects[garden_target].definitionId]+Bindings.hint("   ·   Click to move   ·   X to remove")
 	elif piece:
 		var def:Dictionary=draft.catalog[option]
 		message=def.name+"   ·   %d°   ·   "%piece.rotation

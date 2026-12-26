@@ -21,7 +21,7 @@ const HINTS:=[
 	"Tap the sky or press Space to lift. Hold Shift to fly twice as fast.",
 	"Use Left and Right to move, Up to turn and Space to drop.",
 	"Move the pointer or use Left and Right to aim. Click or press Space to launch.",
-	"Click or use WASD to move. Bolts auto-fire. Space casts Burst. Dodge red circles."]
+	"Click or use WASD to approach purple casters. Bolts auto-fire. Dodge red circles. Space casts Burst."]
 var host
 var run
 var field:Control

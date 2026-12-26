@@ -18,7 +18,7 @@ const INFO := {
 	"mode":["Display mode",Video.VALUES.mode,"Fullscreen uses the whole display. Windowed fullscreen lets you switch apps more easily."],
 	"size":["Resolution",[],"Choose a window size that fits your desktop."],
 	"fps":["Frame cap",[],"A lower cap saves power. VSync can also limit the frame rate."],
-	"show_fps":["Show FPS",["Off","On"],"Show rendered frames per second. Generated frames are excluded."],
+	"show_fps":["Show FPS",["Off","On","Advanced"],"Advanced estimates what limits each frame and shows timing in ms. Server wait excludes the normal input tick. Generated frames are excluded."],
 	"vsync":["VSync",["On","Off"],"Match the monitor’s refresh cycle to reduce tearing."],
 	"scale":["Render scale",[],"100% matches the display. Higher settings render extra pixels for finer edges."],
 	"dlss":["NVIDIA DLSS",["Off","DLAA","Quality","Balanced","Performance","Ultra Performance"],"DLAA smooths native resolution. Quality through Ultra Performance render fewer pixels. Selecting DLSS turns off FSR."],
@@ -30,7 +30,7 @@ const INFO := {
 	"ink":["Ink outlines",["Off","Fine","Medium","Bold"],"Trace silhouettes and overlapping objects with dark ink."],
 	"rim":["Rim light",["Off","Soft","Bright"],"Add a thin highlight around silhouettes."],
 	"lighting":["Lighting",["Low","Medium","High","Ultra","Hardware RT"],"Low keeps window light and soft room lighting. Medium adds lamps. High and Ultra deepen shading under furniture and in corners."],
-	"shadows":["Shadows",["Off","Low","High","Ultra"],"At home, higher settings let more lamps cast shadows. Ultra adds shadows from up to four restaurant lights. Ceiling lights need Medium lighting or higher."],
+	"shadows":["Shadows",["Off","Low","High","Ultra"],"Ultra caches fixed floor shadows throughout the room. Up to 14 nearby spotlights also cast moving shadows. Ceiling lights need Medium lighting or higher."],
 	"surfaces":["Surface detail",["Original","Fine detail","Normal maps","Parallax"],"Add grain, light the grooves with normal maps, or use parallax for extra depth at an angle."],
 	"reflections":["Reflections",["Off","Screen Space","Room Grid","Hardware RT"],"Screen Space adds steel reflections and live mirrors. Room Grid adds off-screen objects on steel using a simplified room."],
 	"characters":["Characters",["Flat","Soft","Detailed"],"All levels stay matte. Flat uses solid colors. Soft blends skin tones. Detailed adds fine texture to skin, hair and fabric."],
@@ -427,6 +427,7 @@ func next_value(key: String,direction: int) -> Variant:
 		return size_choices[index] if index>=0 and index<size_choices.size() else null
 	var choices:=Video.choices(key)
 	var index := choices.find(pending_renderer if key=="renderer" else Video.values[key]) + direction
+	if key=="show_fps":return choices[posmod(index,choices.size())]
 	return choices[index] if index>=0 and index<choices.size() else null
 
 func change(key: String,direction: int) -> void:
@@ -448,6 +449,10 @@ func change(key: String,direction: int) -> void:
 		if key=="fsr" and Video.fsr_enabled():Video.values.dlss=0
 		if not Video.dlss_enabled():Video.values.frame_gen=false
 	explain(key)
+	if key=="show_fps":
+		refresh()
+		if Video.save()!=OK:hint.text="Couldn’t save display.cfg. This choice applies until you quit."
+		return
 	apply(key in ["mode","size"])
 
 func restore() -> void:
@@ -475,7 +480,7 @@ func set_preset(preset: String) -> void:
 		"Performance":"Fewer pixels and simpler lighting for a faster frame rate.",
 		"Balanced":"Native resolution, 2× MSAA and fine surface textures.",
 		"High":"Room lights, soft corner shading, sharp sun shadows and normal maps.",
-		"Ultra":"Adds contact and fixture shadows in restaurants and homes, plus parallax detail.",
+		"Ultra":"Adds contact and fixture shadows, nearby streetlight and headlight shadows, and parallax detail.",
 		"Ultra RT":"Keeps Ultra shadows and traces indirect light and reflections."
 	}[preset]
 	apply(false)

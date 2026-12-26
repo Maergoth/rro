@@ -2,7 +2,9 @@ import { ApiError, type Database } from "./types.js";
 import {transaction} from "./database.js";
 import {recordMenuUpkeep} from "./menu-upkeep.js";
 import {barRecipe} from "./bar-stock.js";
-import {boardDraft,catalog,customize,defaultDressings,dressingChoices,menuOffersDressings,menuVariety,recipeItem,type ActiveMenu,type Board} from "./menu-board.js";
+import {boardDraft,catalog,customize,defaultDressings,dressingChoices,menuOffersDressings,menuVariety,recipeItem,softSlots,type ActiveMenu,type Board} from "./menu-board.js";
+import {installedSoftDrinks,softDrinkIds,softDrinkOptions} from "./soft-drinks.js";
+import type {availableDispensers} from "./bar-access.js";
 import {activeEntrees,houseMenu,houseTargets,signatureIds} from "./house-menu.js";
 
 import {bands,type PriceBand} from "./menu-demand.js";
@@ -63,7 +65,7 @@ export const mains=signatures.concat(catalog.filter(item=>item.kind==="main" && 
 export const maxEntrees=18;
 // Keep the first three illustration indices stable. The roll uses only the
 // enabled weights. Each measured ingredient occupies one station step.
-export const drinks = [
+const houseDrinks = [
   { id:"orange", label:"Orange fizz", cents:400, weight:14, difficulty:"Standard", toleranceMs:230,
     note:"Finish with an orange wheel.", mix:[
     {label:"Orange",ml:120,msPerMl:10,color:"ff982f"},
@@ -91,7 +93,14 @@ export const drinks = [
     {label:"Pineapple",ml:90,msPerMl:14,color:"ffce42"},
     {label:"Grenadine",ml:15,msPerMl:92,color:"cf274e"},
   ]},
-].map(drink=>({...drink,steps:drink.mix.length,ml:drink.mix.reduce((sum,part)=>sum+part.ml,0)}));
+];
+export const drinkIds=houseDrinks.map(d=>d.id);
+// Append fixed recipe slots so existing illustration and saved task indices
+// do not move. Only posted slots participate in guest orders and costs.
+export const drinks=houseDrinks.concat([...softSlots].map(([id,item])=>({
+  id,label:item.label,cents:item.priceCents,weight:item.weight,difficulty:"Easy",toleranceMs:item.toleranceMs!,
+  note:"One pour from the soda fountain.",mix:item.mix!,
+}))).map(drink=>({...drink,steps:drink.mix.length,ml:drink.mix.reduce((sum,part)=>sum+part.ml,0)}));
 
 export function drinkById(id:unknown){
   return drinks.find(drink=>drink.id===id)??drinks[0]!;
@@ -125,7 +134,6 @@ export function courseDish(menuId:unknown,course:unknown,tomato?:unknown){
   return main && isTomato(menuId,course,tomato) ? {...main,...tastingStarter} : main;
 }
 const ids = mains.map(dish => dish.id);
-const drinkIds = drinks.map(drink => drink.id);
 
 function menuChoices(active:string[],enabledStarters:string[],enabledMains:string[]) {
   const available=sides.filter(side=>active.includes(side.id));
@@ -138,7 +146,7 @@ function menuChoices(active:string[],enabledStarters:string[],enabledMains:strin
   });
 }
 
-function menuItems(activeSides:string[],activeStarters:string[],board:Board,enabledMains:string[]){
+function menuItems(activeSides:string[],activeStarters:string[],board:Board,enabledMains:string[],enabledDrinks:string[]){
   const sideChoices=sides.map(s=>customize(s,board));
   const choices=menuChoices(activeSides,activeStarters,enabledMains).map(main=>{
     const slot=sides.findIndex(s=>main.side===s.label);
@@ -147,10 +155,12 @@ function menuItems(activeSides:string[],activeStarters:string[],board:Board,enab
       ...(choice.firstCourse?{firstCourse:customize({...choice.firstCourse,id:"tomato"},board),
       secondCourse:customize(choice.secondCourse!,board)}:{})};
   });
-  const dailySales=Object.fromEntries([...choices.map(c=>c.id),...starterIds,...dessertIds,...sideIds,...drinkIds]
+  const drinkChoices=drinks.filter(d=>drinkIds.includes(d.id) || enabledDrinks.includes(d.id))
+    .map(d=>({...customize(d,board),recipeId:recipeItem(d.id,board)!.id}));
+  const dailySales=Object.fromEntries([...choices.map(c=>c.id),...starterIds,...dessertIds,...sideIds,...drinkChoices.map(d=>d.id)]
     .map(slot=>[slot,board.dailySales?.[slot]??10]));
   return {choices,dailySales,starterChoices:starters.map(s=>customize(s,board)),dessertChoices:desserts.map(d=>customize(d,board)),
-    drinkChoices:drinks.map(d=>customize(d,board)),sideChoices,variations:board.variations,prices:board.prices,
+    drinkChoices,sideChoices,variations:board.variations,prices:board.prices,
     dressings:board.dressings??[...defaultDressings],dressingChoices};
 }
 
@@ -158,7 +168,8 @@ function describeMenu<T extends ActiveMenu>(menu:T){
   return {...menu,offersDressings:menuOffersDressings(menu),...menuVariety(menu)};
 }
 
-export function restaurantMenu(db: Database, restaurantId: string, workingBar=true) {
+type Dispensers=ReturnType<typeof availableDispensers>;
+export function restaurantMenu(db: Database, restaurantId: string, workingBar=true, dispensers?:Dispensers) {
   const row = db.prepare(`SELECT r.id,r.is_npc,r.concept,r.build_width,m.mains_json, m.drinks_json, m.sides_json, m.starters_json, m.desserts_json, m.bulk, m.pricing, m.board_json
     FROM restaurants r LEFT JOIN restaurant_menus m ON m.restaurant_id = r.id
     WHERE r.id = ? AND r.status = 'active'`).get(restaurantId);
@@ -180,17 +191,29 @@ export function restaurantMenu(db: Database, restaurantId: string, workingBar=tr
     }
     board={...board,variations,prices};
   }
+  const capacity=dispensers??installedSoftDrinks(db,restaurantId,workingBar,!!row.is_npc);
+  const posted=row.drinks_json?JSON.parse(String(row.drinks_json)) as string[]:[...drinkIds];
+  // A machine may have been sold, broken or replaced since the last edit.
+  // Preserve the saved board so repairs restore its original assortment.
+  const inactiveDrinks=softDrinkOptions(posted,board).slice(capacity.softDrinkCapacity).map(item=>item.slot);
+  const enabled=posted.filter(slot=>!inactiveDrinks.includes(slot));
+  if(!enabled.length){
+    // A hot drink remains possible while all cold equipment is down.
+    enabled.push("soda");
+    board={...board,variations:{...board.variations,soda:"coffee"},prices:{...board.prices,soda:0}};
+  }
   return describeMenu({
     mains:active,
     bulk: Boolean(row.bulk),
     pricing:(row.pricing??"standard") as PriceBand,
-    ...menuItems(activeSides,activeStarters,board,active),
+    ...menuItems(activeSides,activeStarters,board,active,enabled),
+    ...capacity,softDrinkIds,starterSoftDrinks:!row.drinks_json,inactiveDrinks,
     starters:activeStarters,
     starterTargetSeconds:coursePace.smallPlate,
     desserts:row.desserts_json?JSON.parse(String(row.desserts_json)) as string[]:[...dessertIds],
     sides:activeSides,
     ingredients,
-    drinks: row.drinks_json ? JSON.parse(String(row.drinks_json)) as string[] : [...drinkIds],
+    drinks:enabled,
   });
 }
 
@@ -203,7 +226,8 @@ function optionalCourse(request:unknown,current:string[],all:string[],course:str
   return all.filter(id=>request.includes(id));
 }
 
-export function menuDraft(db: Database, restaurantId: string, characterId: string, body: Record<string, unknown>) {
+export function menuDraft(db: Database, restaurantId: string, characterId: string, body: Record<string, unknown>,
+    dispensers?:()=>Dispensers|undefined) {
   const restaurant = db.prepare("SELECT owner_character_id FROM restaurants WHERE id = ? AND status = 'active'").get(restaurantId);
   if (!restaurant) throw new ApiError(404, "Restaurant not found.");
   if (restaurant.owner_character_id !== characterId) {
@@ -219,12 +243,12 @@ export function menuDraft(db: Database, restaurantId: string, characterId: strin
   }
   if (typeof body.bulk !== "boolean") throw new ApiError(400, "Choose whether to allow double orders.");
   const active = ids.filter(id => selected.includes(id));
-  const current=restaurantMenu(db,restaurantId);
+  const current=restaurantMenu(db,restaurantId,true,dispensers?.());
   const pricing=body.pricing===undefined?current.pricing:body.pricing;
   if(typeof pricing!=="string" || !Object.hasOwn(bands,pricing)) throw new ApiError(400,"Choose Value, Standard or Premium.");
   const beverages = body.drinks === undefined ? current.drinks : body.drinks;
-  if (!Array.isArray(beverages) || !beverages.length || beverages.length > drinkIds.length ||
-      new Set(beverages).size !== beverages.length || beverages.some(id => !drinkIds.includes(id))) {
+  if (!Array.isArray(beverages) || !beverages.length || beverages.length > drinkIds.length+softSlots.size ||
+      new Set(beverages).size !== beverages.length || beverages.some(id => !drinkIds.includes(id) && !softSlots.has(id))) {
     throw new ApiError(400, "Pick at least one drink and list each drink only once.");
   }
   const requested=body.sides===undefined?current.sides:body.sides;
@@ -240,14 +264,18 @@ export function menuDraft(db: Database, restaurantId: string, characterId: strin
     throw new ApiError(400,"List each entrée only once.");
   if(new Set(beverages.map(id=>recipeItem(id,board)!.id)).size!==beverages.length)
     throw new ApiError(400,"List each drink only once.");
-  return describeMenu({...current,mains:active,drinks:drinkIds.filter(id=>beverages.includes(id)),sides:activeSides,
+  if(softDrinkOptions(beverages,board).length>current.softDrinkCapacity)
+    throw new ApiError(400,`Your equipment supports ${current.softDrinkCapacity} soft drinks. Install or repair a larger fountain or bar gun.`);
+  const enabled=drinkIds.filter(id=>beverages.includes(id)).concat(beverages.filter(id=>softSlots.has(id)));
+  return describeMenu({...current,mains:active,drinks:enabled,sides:activeSides,starterSoftDrinks:false,inactiveDrinks:[],
     starters:activeStarters,desserts:activeDesserts,
-    ...menuItems(activeSides,activeStarters,board,active),bulk:body.bulk,pricing:pricing as PriceBand});
+    ...menuItems(activeSides,activeStarters,board,active,enabled),bulk:body.bulk,pricing:pricing as PriceBand});
 }
 
-export function setMenu(db: Database, restaurantId: string, characterId: string, body: Record<string, unknown>) {
+export function setMenu(db: Database, restaurantId: string, characterId: string, body: Record<string, unknown>,
+    dispensers?:()=>Dispensers|undefined) {
   return transaction(db,()=>{
-    const menu=menuDraft(db,restaurantId,characterId,body);
+    const menu=menuDraft(db,restaurantId,characterId,body,dispensers);
     db.prepare(`INSERT INTO restaurant_menus (restaurant_id,mains_json,drinks_json,sides_json,starters_json,desserts_json,bulk,pricing,board_json)
       VALUES (?,?,?,?,?,?,?,?,?)
       ON CONFLICT(restaurant_id) DO UPDATE SET mains_json=excluded.mains_json,drinks_json=excluded.drinks_json,

@@ -72,6 +72,9 @@ func rebuild(site) -> void:
 		var span:=Vector3(.5,Room.WALL_HEIGHT,0) if side%2==0 else Vector3(0,Room.WALL_HEIGHT,.5)
 		walls.append(AABB(Vector3(corner.x*.5,0,corner.y*.5),span).grow(.015))
 	motion.map={"width":extent.x,"height":extent.y,"speed":4.8,"cells":cells,"boxes":[]}
+	if plan.get("iceMachine"):
+		var ice:Dictionary=plan.iceMachine
+		_block(Rect2(ice.x,ice.y,ice.width,ice.height))
 	for obj in plan.objects:
 		if not iso.placed.has(obj.id):continue
 		var node:Node3D=iso.placed[obj.id]

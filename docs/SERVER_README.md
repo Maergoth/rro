@@ -13,6 +13,17 @@ Use [RRO-Server.exe](https://github.com/Maergoth/rro/releases/download/playtest-
 
 The Windows client resolves the public origin from GitHub, with a wiki mirror and cached address as fallbacks. Login, service, character data and real-time connections go through the HTTPS tunnel to the host. Players do not need Tailscale. The normal host setup creates a public endpoint even though the game process listens on loopback. For a private developer world use the [source instructions](#developer-operation). The optional server CMD's `--local` skips tunnel setup but uses the stored bind address, which may be `0.0.0.0`.
 
+### Private web dashboard
+
+1. On the host laptop, open the current **RRO-Server.exe**, sign in to Tailscale with your own account and let the first server installation finish. Choose **Remote** in the server panel and confirm. Remote access starts disabled.
+2. When the panel says the dashboard is ready, select **Remote** again and copy the private link. It uses the laptop’s Tailscale DNS name over HTTPS on port 8443. Save it on a phone or computer signed in to Tailscale as the same user. Keep the laptop awake, connected, signed in and running the Windows server panel.
+3. Open the link to see world status, version, performance history, logs and player accounts. Search offline accounts, issue grants, return a player home, kick, ban, unban or send an announcement. Review the target and amount before confirming.
+4. **Restart & update** gives players 30–600 seconds of notice, saves and restarts with the latest available production package. You can cancel a pending countdown. **Stop** leaves the dashboard running. **Start server** checks for patches and brings the world back. Check the running version and startup output afterward, especially if GitHub was unreachable. To update the dashboard itself, reopen the Windows server launcher on the laptop.
+
+The browser has the host’s game administration powers. Keep the link private and protect the signed-in devices. The page uses [Tailscale Serve identity headers](https://tailscale.com/docs/features/tailscale-serve) on a loopback listener and pins the laptop’s owner and DNS name. Other users and devices without a user identity cannot use it. Local software on the host is trusted. The public game Funnel stays on 443. Never enable **Funnel** on 8443 or forward the dashboard’s local port. Keep world files, backup operations and the control token on the laptop.
+
+To revoke access choose **Remote** and **Disable remote access** on the host. Closing the launcher also ends its private connection. The launcher restores the connection on its next start if still enabled. If the Tailscale owner or DNS name changes, turn Remote off and then enable it again. For connection problems, check that both devices are signed in and allowed to reach TCP 8443, then check [Tailscale Serve status](https://tailscale.com/docs/reference/tailscale-cli/serve) for an existing route. The launcher refuses to replace a conflicting route. If a command times out, check its result before repeating it, particularly for grants.
+
 ### Players, logs and saves
 
 * **Players & accounts** shows connected players and their locations. **All accounts** also searches offline records. Select a row to grant money to its account, grant skill points to a character or ban or unban the account. **Kick account** and **Return home** require a connected player. Confirm the account and character before applying a grant. Characters share a wallet.

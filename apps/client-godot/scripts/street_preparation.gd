@@ -5,6 +5,7 @@ extends RefCounted
 const Art=preload("res://scripts/vehicle_art.gd")
 const ArtImport=preload("res://runtime3d/look_render.gd").ArtImport
 const Roads=preload("res://scripts/district_roads.gd")
+const Parking=preload("res://scripts/public_parking.gd")
 const Surfaces=preload("res://scripts/outdoor_surfaces.gd")
 const BLOCK:float=Roads.BLOCK
 const CHUNK_BLOCKS:=4
@@ -60,6 +61,11 @@ static func partition(data:Dictionary,places:Array) -> Dictionary:
 	var real:={}
 	var facades:Dictionary=data.get("frontages",{})
 	for place in places:
+		if place.has("parkingLot"):
+			var lot:=Parking.parcel(place)
+			var index:=cell(lot)
+			if not real.has(index):real[index]=[]
+			real[index].append(lot)
 		var k:=cell(place)
 		if not real.has(k):real[k]=[]
 		if facades.has(place.id):
@@ -82,10 +88,13 @@ static func partition(data:Dictionary,places:Array) -> Dictionary:
 	return blocks_by_cell
 
 func launch(data:Dictionary) -> void:
-	read_ground=not Surfaces.current() and int(Engine.get_meta("rro_video",{}).get("surfaces",2))>0
-	if int(Engine.get_meta("rro_video",{}).get("surfaces",2))>=2:
+	var video:Dictionary=Engine.get_meta("rro_video",{})
+	read_ground=not Surfaces.current() and int(video.get("surfaces",2))>0
+	if int(video.get("surfaces",2))>=2:
 		for group in [Normals.YARD,Normals.TRIM]:
 			if not Normals.current(group):normals[group]=[]
+		if int(video.get("characters",2))>=2 and not Normals.current(Normals.ACTOR):
+			normals[Normals.ACTOR]=[]
 	queued=Time.get_ticks_usec()
 	task=WorkerThreadPool.add_task(prepare.bind(data),false,"District, road mask and vehicle")
 
@@ -113,7 +122,9 @@ func take_normals(group:int) -> Texture2DArray:
 	if not normals.has(group):return null
 	var images:Array[Image]=normals[group]
 	normals.erase(group)
-	if not images or int(Engine.get_meta("rro_video",{}).get("surfaces",2))<2:return null
+	var video:Dictionary=Engine.get_meta("rro_video",{})
+	if not images or int(video.get("surfaces",2))<2:return null
+	if group==Normals.ACTOR and int(video.get("characters",2))<2:return null
 	return Normals.acquire(group,images)
 
 func join() -> void:

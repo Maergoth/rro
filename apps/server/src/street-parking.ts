@@ -2,7 +2,7 @@ import {businessLots,depth,location,parcelLots,shopShape,width} from "./district
 import {prepareOnce} from "./statements.js";
 import {ApiError,type Database} from "./types.js";
 
-type Site={id:string,kind:string,x:number,z:number,facing:number,shopShape?:string};
+type Site={id:string,kind:string,x:number,z:number,facing:number,shopShape?:string,parkingLot?:ReturnType<typeof location>};
 type Pose={x:number,z:number,yaw:number};
 type Stop=Pose&{sku:string,character_id:string,region_id:string,lot_id:string|null,bay:number|null,
   tow_at:number|null,towed_at:number|null};
@@ -11,13 +11,28 @@ export const TOW_DELAY=10*60_000;
 // Each restaurant owns the rear strip of its reserved parcel. The east bank
 // has two rows of three separated by the promenade and bench. Match
 // public_parking.gd. Client-supplied poses never define a space.
+function onSite(site:Site){
+  if(site.kind==="dealer")return 0;
+  if(site.kind==="restaurant")return site.shopShape==="block"||site.shopShape==="wide"?4:2;
+  return 6;
+}
 function bays(site:Site){
-  return site.kind==="fishing"||site.kind==="fuel"||site.kind==="clinic"?6:site.shopShape==="block"||site.shopShape==="wide"?4:2;
+  return onSite(site)+(site.parkingLot?6:0);
 }
 
 export function publicBay(site:Site,bay:number){
   const pier=site.kind==="fishing";
   if(!Number.isInteger(bay)||bay<0||bay>=bays(site))throw new ApiError(400,"Choose a marked parking space.");
+  // Keep every old bay number. The additional plot has four spaces
+  // opening onto its side street and two facing the other street.
+  if(site.parkingLot&&bay>=onSite(site)){
+    const {x,z,facing}=site.parkingLot,i=bay-onSite(site),inward=x%40<20?1:-1;
+    const side=i<4;
+    return {kind:"lot",placeId:site.id,bay,
+      x:x+inward*(side?-.85:5+3.2*(i-4)),
+      z:z-facing*(side?-1.8+3.2*i:-.85),
+      yaw:side?inward*Math.PI/2:facing>0?Math.PI:0};
+  }
   if(site.kind==="fuel"||site.kind==="clinic"){
     const sign=bay<3?-1:1;
     return {kind:"lot",placeId:site.id,bay,x:site.x+10.85*sign,z:site.z+13.2+3.2*(bay%3),yaw:-sign*Math.PI/2};
@@ -48,22 +63,27 @@ function restaurant(db:Database,region:string,id:string,lot:number):Site{
   return {id,kind:"restaurant",...location(lot),shopShape:shopShape(lot,taken)};
 }
 
+const utilityRows=`SELECT u.*,p.lot FROM (
+  SELECT region_id,'fuel-'||branch id,'fuel' kind,first_lot FROM district_fuel
+  UNION ALL SELECT region_id,'clinic-'||branch,'clinic',first_lot FROM district_clinics
+  UNION ALL SELECT region_id,'pier-'||pier,'fishing',first_lot FROM district_quays
+  UNION ALL SELECT region_id,CASE WHEN branch=0 THEN 'car-shop' ELSE 'car-shop-'||(branch+1) END,'dealer',first_lot FROM district_dealers
+  ) u LEFT JOIN district_parking p ON p.region_id=u.region_id AND p.place_id=u.id
+  WHERE u.region_id=?`;
+const utilities=prepareOnce(utilityRows);
+const utilityAt=prepareOnce(utilityRows+" AND u.id=?");
+function utility(row:Record<string,unknown>):Site{
+  const p=location(Number(row.first_lot));
+  return {id:String(row.id),kind:String(row.kind),...p,x:row.kind==="fishing"?p.x:p.x+10,
+    ...(row.lot===null?{}:{parkingLot:location(Number(row.lot))})};
+}
 function siteAt(db:Database,region:string,id:string):Site|undefined{
-  if(/^fuel-[0-4]$|^clinic-[0-2]$/.test(id)){
-    const clinic=id.startsWith("clinic-");
-    const table=clinic?"district_clinics":"district_fuel";
-    const row=db.prepare(`SELECT first_lot FROM ${table} WHERE region_id=? AND branch=?`).get(region,Number(id.at(-1)));
-    if(row){
-      const point=location(Number(row.first_lot));
-      return {id,kind:clinic?"clinic":"fuel",...point,x:point.x+10};
-    }
-  }else if(/^pier-[0-2]$/.test(id)){
-    const row=db.prepare("SELECT first_lot FROM district_quays WHERE region_id=? AND pier=?").get(region,Number(id.at(-1)));
-    if(row)return {id,kind:"fishing",...location(Number(row.first_lot))};
-  }else{
-    const row=db.prepare("SELECT cell FROM district_sites WHERE region_id=? AND restaurant_id=?").get(region,id);
-    if(row)return restaurant(db,region,id,restaurants(db,region)[Number(row.cell)]!);
+  if(/^(?:fuel-|clinic-|pier-|car-shop)/.test(id)){
+    const row=utilityAt(db).get(region,id);
+    return row?utility(row):undefined;
   }
+  const row=db.prepare("SELECT cell FROM district_sites WHERE region_id=? AND restaurant_id=?").get(region,id);
+  if(row)return restaurant(db,region,id,restaurants(db,region)[Number(row.cell)]!);
 }
 
 const used=prepareOnce(`SELECT lot_id,bay FROM street_parking WHERE region_id=? AND lot_id IS NOT NULL
@@ -77,12 +97,23 @@ export function takenBays(db:Database,region:string,id:string,sku:string){
   return masks;
 }
 
+// Manual exits keep the actual pose. The centre must be inside the marked
+// bay and the wheels aligned, whether the driver backed in or drove in.
+function aligned(slot:Pose,pose:Pose){
+  const side=Math.abs(Math.sin(slot.yaw))>.5;
+  return Math.abs(pose.x-slot.x)<=(side?.85:.55)&&Math.abs(pose.z-slot.z)<=(side?.55:.85)
+    &&Math.abs(Math.sin(pose.yaw-slot.yaw))<=.24;
+}
 export function checkedBay(db:Database,region:string,id:string,sku:string,input:Record<string,unknown>){
   const site=typeof input.placeId==="string"&&siteAt(db,region,input.placeId);
   if(!site||typeof input.bay!=="number")throw new ApiError(400,"Choose a public lot in this district.");
   const slot=publicBay(site,input.bay);
-  if(typeof input.x!=="number"||typeof input.z!=="number"||Math.hypot(input.x-slot.x,input.z-slot.z)>.01)
-    throw new ApiError(400,"Move into the marked space.");
+  const {x,z,yaw}=input;
+  if(typeof x!=="number"||typeof z!=="number")throw new ApiError(400,"Move into the marked space.");
+  if(input.stopped===true){
+    if(typeof yaw!=="number"||!aligned(slot,{x,z,yaw}))throw new ApiError(400,"Line up inside the marked space.");
+    Object.assign(slot,{x,z,yaw:Math.atan2(Math.sin(yaw),Math.cos(yaw))});
+  }else if(Math.hypot(x-slot.x,z-slot.z)>.01)throw new ApiError(400,"Move into the marked space.");
   if(db.prepare(`SELECT 1 FROM street_parking WHERE region_id=? AND lot_id=? AND bay=?
     AND NOT (character_id=? AND sku=?)`).get(region,slot.placeId,slot.bay,id,sku)){
     // A second arrival may win the space while the first is pulling in.
@@ -150,7 +181,8 @@ function nearbyBay(db:Database,stop:Stop){
   const masks=takenBays(db,region,stop.character_id,stop.sku);
   let best=40,slot:ReturnType<typeof publicBay>|undefined;
   function consider(site:Site){
-    if(Math.hypot(stop.x-site.x,stop.z-site.z)>best+32)return;
+    const lot=site.parkingLot;
+    if(Math.hypot(stop.x-site.x,stop.z-site.z)>best+32&&(!lot||Math.hypot(stop.x-lot.x,stop.z-lot.z)>best+9))return;
     const used=masks.get(site.id)??0;
     for(let i=0;i<bays(site);i++){
       if(used&(1<<i))continue;
@@ -158,13 +190,7 @@ function nearbyBay(db:Database,stop:Stop){
       if(d<best){best=d;slot=option;}
     }
   }
-  for(const p of db.prepare("SELECT pier,first_lot FROM district_quays WHERE region_id=?").all(region))
-    consider({id:"pier-"+p.pier,kind:"fishing",...location(Number(p.first_lot))});
-  for(const f of db.prepare(`SELECT 'fuel' AS kind,branch,first_lot FROM district_fuel WHERE region_id=?
-    UNION ALL SELECT 'clinic',branch,first_lot FROM district_clinics WHERE region_id=?`).all(region,region)){
-    const point=location(Number(f.first_lot));
-    consider({id:f.kind+"-"+f.branch,kind:String(f.kind),...point,x:point.x+10});
-  }
+  for(const row of utilities(db).all(region))consider(utility(row));
   const lots=restaurants(db,region);
   for(const r of db.prepare("SELECT restaurant_id,cell FROM district_sites WHERE region_id=?").all(region)){
     const lot=lots[Number(r.cell)]!,p=location(lot);
@@ -207,7 +233,7 @@ export function streetStop(db:Database,id:string,sku:string,region:string,now:nu
       // When an adjoining legacy deed is vacated the restaurant can take
       // the whole block. Move a saved car with its numbered space.
       const slot=publicBay(site,stop.bay);
-      if(stop.x!==slot.x||stop.z!==slot.z){
+      if(!aligned(slot,stop)){
         db.prepare("UPDATE street_parking SET x=?,z=?,yaw=? WHERE character_id=? AND sku=?")
           .run(slot.x,slot.z,slot.yaw,id,sku);
         stop=read()!;

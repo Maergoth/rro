@@ -1,6 +1,7 @@
 extends "res://scripts/service_props.gd"
 ## Both faces of a working bar. All the cabinetry and trim share one mesh.
 ## Bottles and the jar keep pivots for the player's pour and blend gestures.
+var dispenser:=preload("res://scripts/dispenser_art.gd").new()
 const Glass=preload("res://scripts/table_glass.gd")
 const Orders=preload("res://scripts/bar_tickets.gd")
 const NAVY:="173442"
@@ -279,6 +280,7 @@ func _piece(parent:Node3D,key:String,at:Vector3,mesh:ArrayMesh) -> MeshInstance3
 func place(parent:Node3D,at:Vector3,rank:=1) -> Node3D:
 	var digital:=rank>=2
 	var model:=_piece(parent,"BarWell",at,_counter(digital))
+	dispenser.mount(model,10 if rank>=5 else 4)
 	_ice_state(model,{})
 	if not meshes.has("receipt"):meshes.receipt=Orders.strip()
 	_piece(model,"Receipt",Orders.SLOT,meshes.receipt).hide()
@@ -364,7 +366,7 @@ func sync(view,data:Dictionary) -> void:
 		var cup=stations[well][slot]
 		occupied[cup]=true
 		cup.fill_bar(drink,6,view.serving_trays)
-		var destination:="%s · Seat %d"%[drink.get("tableLabel","Bar"),int(drink.get("seat",1))]
+		var destination:="Open pour" if not drink.get("seat",1) else "%s · Seat %d"%[drink.get("tableLabel","Bar"),int(drink.get("seat",1))]
 		pass_ticket(cup,drink.get("label",str(drink.drinkId).capitalize()),destination,Vector3(-.105 if slot%2==0 else .105,.03,0.),-1.)
 		cup.set_meta("glass_id",drink.get("id",""))
 	for cups in stations.values():

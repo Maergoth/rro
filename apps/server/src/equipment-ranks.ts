@@ -1,5 +1,6 @@
 import {furnitureRatings} from "./ratings.js";
 import {barSections,diningSetIds} from "./dining-tables.js";
+import {dispenser,softDrinkCapacity} from "./soft-drinks.js";
 import type {FurnitureDefinition} from "./types.js";
 
 // The model and station identity never change. A rank modifies a single
@@ -54,6 +55,8 @@ export function invoiceDefinition(map:ReadonlyMap<string,FurnitureDefinition>,sk
 
 export function details(def:FurnitureDefinition,rank:number){
   const bonuses:string[]=[];
+  const lines=dispenser(def.id)?softDrinkCapacity(rank):0;
+  if(lines)bonuses.push(def.id==="bar-well"?lines+"-button soda gun":lines+"-nozzle soda fountain");
   if(includesTimer(def,rank))bonuses.push("Built-in egg timer");
   if(def.id==="bar-well")bonuses.push(rank>=2?"Ticket printer and order display":"Ticket printer");
   const step=rank-1;
@@ -71,5 +74,5 @@ export function details(def:FurnitureDefinition,rank:number){
     barSections.has(def.id)?"Attach to either end of a bar · match its direction":
     def.stats.seats?def.stats.seats+" seats":
     def.stats.storage?def.stats.storage+" storage points":"";
-  return {bonuses,capacity,...(drawer?{drawer,drawerSlots:drawerSpace(rank)}:{})};
+  return {bonuses,capacity,...(lines?{softDrinkCapacity:lines}:{}),...(drawer?{drawer,drawerSlots:drawerSpace(rank)}:{})};
 }

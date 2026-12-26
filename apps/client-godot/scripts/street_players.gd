@@ -129,6 +129,8 @@ func report() -> void:
 		"vehicle":"" if mode=="foot" else str(street.vehicle_sku),"known":others.keys(),"watch":passenger,
 		"passenger":passenger,"outside":true,"access":true,"seat":street.ride!=null and not street.ride.get("token"),
 		"stopped":last_stopped}
+	if last_on_foot and is_instance_valid(street.get("dining")) and street.dining.near_room():
+		payload.frontRoom=street.dining.place.id
 	if mode=="car" and street.dealer and street.dealer.seated:
 		payload.previewPaint=street.exterior_model.get_meta("paint_seed",0)
 	var original:=saved_vehicle()
@@ -181,6 +183,8 @@ func received(ok:bool,data:Dictionary,_code:int) -> void:
 		last_vehicle=""
 	position_reported.emit()
 	if departed or not ok or not is_instance_valid(street):return
+	if data.has("frontRoom") and is_instance_valid(street.get("dining")):
+		street.dining.activity(data.frontRoom,int(data.serverTime))
 	if data.has("parking") or data.has("fallback"):parking_update(data)
 	if street.angling:street.angling.sync_chests(data.get("chests",[]))
 	if street.ride and street.ride.has_method("notice") and not street.ride.token:street.ride.notice(data.get("ride",{}))

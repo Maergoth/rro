@@ -6,7 +6,7 @@ import {customize,recipeItem,servingTemps,topping,type Board} from "./menu-board
 import { createHash, randomInt } from "node:crypto";
 import { isRivalryMetadata, RIVALRY_INTENSITIES } from "./rivalry.js";
 import { ApiError } from "./types.js";
-import {loadTray,judgeTray} from "./tray.js";
+import {loadTray,judgeTray,type TrayGroup} from "./tray.js";
 import type {DrinkLoad} from "./drink-service.js";
 import {PREBUS,readSeating,type Seating,type Turnover} from "./host-service.js";
 import {judgeSeats,type SeatPlan} from "./seat-service.js";
@@ -764,12 +764,13 @@ export function visualChallenge(task: Ticket, context: Record<string, unknown>):
       const pours=phase===0 && context.drinkLoad
         ?(context.drinkLoad as DrinkLoad).flatMap(d=>Array.from({length:d.count},()=>d)):[];
       const existing=phase===0 && context.trayPrior
-        ?(context.trayPrior as DrinkLoad).flatMap(d=>Array.from({length:d.count},()=>d)):[];
-      const incoming=pours.length || meal.drinkCount || 0;
-      if(pours.length || existing.length)meal.drinkCount=incoming+existing.length;
-      const board=loadTray(meal,Number(context.trayDirt??0));
+        ?(context.trayPrior as TrayGroup[]).flatMap(group=>group.items):[];
+      if(pours.length)meal.drinkCount=pours.length;
+      const board=loadTray(meal,Number(context.trayDirt??0),existing);
+      const incoming=board.parts.length-existing.length;
       const parts=board.parts.map((p,i)=>{
-        const pour=pours[i]??existing[i-incoming];
+        if(i>=incoming)return existing[i-incoming]!;
+        const pour=pours[i];
         return pour?{...p,label:pour.label,drinkArt:pour.drinkArt}:p.kind==="plate" && plan?.sides[i]
           ? {...p,label:p.label+" · "+plan.sides[i],side:plan.sides[i]}:p;
       });
@@ -777,8 +778,7 @@ export function visualChallenge(task: Ticket, context: Record<string, unknown>):
         return {kind,seed,variant,parts:context.drinkOnly && !context.drinkTray?[{kind:"drink",label:meal.drink,plate:1}]:parts,
           sequence:plan.targets,target:0,tolerance:0,timeLimitMs:0,recipe:meal,assist:"Serve each guest their order."};
       }
-      board.parts=parts;
-      return {kind,seed,variant,...board,target:board.sequence[0]!,tolerance:18,timeLimitMs:0,recipe:meal};
+      return {kind,seed,variant,...board,parts,target:board.sequence[0]!,tolerance:18,timeLimitMs:0,recipe:meal};
     }
     const board=assembly(kind,meal);
     const chance=Number(context.visualSafety??0);

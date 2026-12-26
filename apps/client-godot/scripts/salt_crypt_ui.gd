@@ -107,15 +107,13 @@ func inventory() -> void:
 	UI.text(pack,Rect2(276,19,395,45),"%d gold   ·   %d tonics   ·   %d kills"%[run.gold,run.tonics,run.kills],19,JADE,720,CENTER)
 	_button(pack,Rect2(683,16,182,50),"Back   ·   I",inventory)
 	for i in 3:
-		var rank:int=run.gear[i]
-		var card:=_panel(pack,Rect2(26+i*282,85,272,145),Color("203e53"))
-		Art.item_icon(card,i,rank)
-		UI.text(card,Rect2(8,65,256,40),_gear_name(i,rank),22,PAPER,810,CENTER)
-		UI.text(card,Rect2(8,104,256,32),_effect(i,rank),17,JADE,690,CENTER)
+		_item(pack,Rect2(26+i*282,85,272,145),i,run.gear[i],run.SLOTS[i],run.draft==run.LOOT and run.slot==i)
 	var detail:="%d / %d HP    ·    %d damage    ·    %d range    ·    %.2f s per shot    ·    %d bolt%s"%[
 		run.hp,run.maximum(),run.damage(),run.reach(),(9-run.skills[2])*.05,1+run.skills[0],"" if not run.skills[0] else "s"]
 	UI.text(pack,Rect2(26,238,838,53),detail,19,GOLD,760,CENTER)
-	UI.text(pack,Rect2(26,295,837,35),"Skills   ·   Level %d"%run.level,22,JADE,780)
+	UI.text(pack,Rect2(26,295,285,35),"Skills   ·   Level %d"%run.level,22,JADE,780)
+	if run.draft==run.LOOT:
+		UI.text(pack,Rect2(314,295,550,35),"Comparing with "+_gear_name(run.slot,run.rank),20,GOLD,730,HORIZONTAL_ALIGNMENT_RIGHT)
 	for i in run.skills.size():
 		var rank:int=run.skills[i]
 		var card:=_panel(pack,Rect2(26+i%2*424,342+floori(i/2.)*51,413,45),TEAL if rank else Color("182f46"))
@@ -127,8 +125,54 @@ func inventory() -> void:
 func _gear_name(slot:int,rank:int) -> String:
 	return run.PREFIX[rank]+" "+run.SLOTS[slot]
 
-func _effect(slot:int,rank:int) -> String:
-	return ["+%d bolt & Burst damage"%rank,"+%d maximum HP"%(rank*5),"+%d bolt range"%(rank*12)][slot]
+func _item(panel:Control,rect:Rect2,slot:int,rank:int,title:String,accent:bool) -> void:
+	var card:=_panel(panel,rect,TEAL if accent else Color("203e53"))
+	var compact:=rect.size.x<300.
+	var left:=76. if compact else 91.
+	var width:=rect.size.x-left-6.
+	Art.item_icon(card,slot,rank,Vector2(3. if compact else 12.,17.))
+	UI.text(card,Rect2(left,10,width,34),"%s   ·   Rank %d"%[title,rank],17 if compact else 20,JADE,720)
+	UI.text(card,Rect2(left,42,width,44),_gear_name(slot,rank),20 if compact else 26,PAPER,820)
+	var bonus:="Starter gear" if rank==0 else "+%d %s"%[rank*Rules.BONUS[slot],["bolt & Burst damage","maximum HP","bolt range"][slot]]
+	UI.text(card,Rect2(6,89,rect.size.x-12,40),bonus,18 if compact else 20,GOLD,720,CENTER)
+
+func _loot(panel:Control) -> void:
+	var slot:int=run.slot
+	var rank:int=run.rank
+	var prior:int=run.gear[slot]
+	var found:=_gear_name(slot,rank)
+	var current:=_gear_name(slot,prior)
+	var source:="Chest" if run.rooms[run.cell]==run.CHEST else "Drop"
+	UI.text(panel,Rect2(27,13,641,54),source+"   ·   "+run.SLOTS[slot]+" slot",32,GOLD,820,HORIZONTAL_ALIGNMENT_LEFT,true)
+	_item(panel,Rect2(27,79,408,137),slot,prior,"Equipped",false)
+	_item(panel,Rect2(455,79,408,137),slot,rank,"Found",true)
+	# Preview the totals with skills applied, including the current health
+	# floor when a lower-rank mantle replaces a stronger one.
+	var delta:int=run.gear_delta()
+	var verdict:="Same stats"
+	if delta:
+		verdict=("%s   ·   %+d %s"%["Upgrade" if delta>0 else "Downgrade",delta,["damage","maximum HP","bolt range"][slot]])
+	var tint:=JADE if delta>0 else ROSE if delta<0 else GOLD
+	UI.text(panel,Rect2(27,221,836,44),verdict,26,tint,810,CENTER)
+	var detail:=""
+	match slot:
+		0:
+			var bolt:int=run.damage()
+			detail="Bolt damage  %d → %d      ·      Burst damage  %d → %d"%[bolt,bolt+delta,bolt+3,bolt+3+delta]
+		1:detail="Health  %d / %d → %d / %d"%[run.hp,run.maximum(),run.equipped_hp(),run.maximum()+delta]
+		2:detail="Bolt range  %d → %d"%[run.reach(),run.reach()+delta]
+	UI.text(panel,Rect2(27,265,836,42),detail,22,PAPER,730,CENTER)
+	var equip:=_button(panel,Rect2(27,321,836,96),"",_choose.bind(1),GOLD,NAVY)
+	equip.name="Choice1"
+	UI.text(equip,Rect2(8,4,820,46),"1   Equip "+found,26,NAVY,830,CENTER)
+	UI.text(equip,Rect2(8,48,820,40),"Replaces "+current,20,NAVY,690,CENTER)
+	for i in 2:
+		var keep:=_button(panel,Rect2(27+i*428,432,408,108),"",_choose.bind(2+i))
+		keep.name="Choice%d"%(2+i)
+		UI.text(keep,Rect2(6,9,396,46),"%d   Keep %s"%[2+i,current],22,PAPER,820,CENTER)
+		var reward:="Salvage the drop for %d gold"%(rank*3) if i==0 else "Distill the drop into a tonic"
+		UI.text(keep,Rect2(6,56,396,40),reward,19,JADE,680,CENTER)
+	arcade.host.notice.text="Equip the new item with 1, or keep your gear and use the drop for gold (2) or healing (3)."
 
 func prompt() -> void:
 	arcade._cover("draft","","")
@@ -136,6 +180,7 @@ func prompt() -> void:
 	var panel:=_panel(arcade.overlay,Rect2(0,0,890,565),NAVY)
 	_button(panel,Rect2(682,16,183,48),"Inventory   ·   I",inventory)
 	if run.draft==run.MAP:_map(panel)
+	elif run.draft==run.LOOT:_loot(panel)
 	else:_cards(panel)
 	arcade.host.phone.refresh()
 
@@ -192,11 +237,6 @@ func _cards(panel:Control) -> void:
 			for i in run.options:
 				names.append(run.SKILLS[i])
 				details.append(run.EFFECTS[i])
-		Rules.LOOT:
-			title=("Chest   ·   " if run.rooms[run.cell]==run.CHEST else "Drop   ·   ")+_gear_name(run.slot,run.rank)
-			subtitle="Equipped   ·   "+_gear_name(run.slot,run.gear[run.slot])+"    "+_effect(run.slot,run.gear[run.slot])
-			names=["Equip","Salvage","Distill"]
-			details=[_effect(run.slot,run.rank)+"   ·   Replaces this slot","Collect %d gold for a trader."%(run.rank*3),"Make a tonic that heals 12 HP."]
 		Rules.MARKET:
 			title="The tide trader"
 			subtitle="%d gold   ·   The trader leaves after this visit."%run.gold

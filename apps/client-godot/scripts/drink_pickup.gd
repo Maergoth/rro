@@ -14,7 +14,7 @@ func sync(hud) -> void:
 		for job in station.jobs:
 			var ctx:Dictionary=job.context
 			if not hud._drink_pickup(job) or ctx.get("practice") or ctx.get("guestChallenge"):continue
-			if ctx.get("freePour") and ctx.get("pouredBy")!=hud.room.local_id:continue
+			if ctx.get("freePour") and not ctx.get("dispenserId") and ctx.get("pouredBy")!=hud.room.local_id:continue
 			if job.get("challengeKind")=="tray":jobs.append(job)
 		if not jobs:continue
 		var view=hud.room.iso
@@ -24,7 +24,7 @@ func sync(hud) -> void:
 				if not cup.visible:continue
 				for job in jobs:
 					var key:String=cup.get_meta("glass_id","")
-					if key and (job.context.get("barGlass")==key or key in job.context.get("barGlasses",[])):
+					if key and (job.context.get("barGlass")==key or job.id==key or key in job.context.get("barGlasses",[])):
 						glasses.append(target(cup,job))
 						break
 		else:
@@ -37,14 +37,24 @@ func sync(hud) -> void:
 			keep[station.objectId]=true
 			# Two rows over the dry counter in front of the brewer. Each
 			# round has its own representative glass, quantity and ticket.
-			for i in mini(8,jobs.size()):
+			var occupied:={}
+			for job in jobs:
+				if job.context.get("dispensedSlot"):occupied[int(job.context.dispensedSlot)-1]=true
+			var available:=range(8).filter(func(slot):return not occupied.has(slot))
+			var n:=0
+			for i in jobs.size():
+				var pad:=int(jobs[i].context.get("dispensedSlot",0))-1
+				if pad<0:
+					if not available:continue
+					pad=available.pop_front()
 				var job:Dictionary=jobs[i]
 				var cup:Glass
-				if i<shelf.get_child_count():cup=shelf.get_child(i)
+				if n<shelf.get_child_count():cup=shelf.get_child(n)
 				else:
 					cup=Glass.new()
-					cup.position=Vector3(-.374+.217*(i%4),.924,.34-.2*(i>>2))
 					shelf.add_child(cup)
+				cup.position=Vector3(-.374+.217*(pad%4),.924,.34-.2*(pad>>2))
+				n+=1
 				var ctx:Dictionary=job.context
 				var details:Dictionary=ctx.get("servingDetails",{})
 				cup.fill_with(details.get("id",ctx.get("drinkId","water")),details,0,view.serving_trays)
@@ -61,7 +71,7 @@ func sync(hud) -> void:
 				var label:String=("%d × "%count if count>1 else "")+str(ctx.get("drinkLabel",cup.drink.capitalize()))
 				view.bar_art.pass_ticket(cup,label,where,Vector3(.106,.03,.027),1.)
 				glasses.append(target(cup,job))
-			for i in range(jobs.size(),shelf.get_child_count()):shelf.get_child(i).hide()
+			for i in range(n,shelf.get_child_count()):shelf.get_child(i).hide()
 		if glasses:
 			station.glasses=glasses
 			var rounds:={}
@@ -103,7 +113,7 @@ func take(hud,aim:Dictionary,combine:bool) -> void:
 		if place.get("objectId")!=aim.objectId or not place.has("rounds") or not hud._in_reach(place):continue
 		for task in place.rounds:
 			if task.id!=aim.pickup:continue
-			var aboard:int=hud._glasses_aboard()
+			var aboard:int=hud._tray_spaces_used()
 			var count:=int(task.context.get("drinkTray",1))
 			if not hud._require_tray(aboard+count):return
 			var batch:Dictionary=hud._drink_batch(place.rounds,hud._tray_capacity()-aboard,task.id) if combine else {}

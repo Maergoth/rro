@@ -77,7 +77,21 @@ async function checkClient(name,env){
   return log;
 }
 try{
-  if(process.argv.includes("--profile-street")){
+  if(process.argv.includes("--walk-in")){
+    const venue=db.prepare("SELECT id FROM restaurants WHERE owner_character_id=?").get(id).id;
+    const restaurant=db.prepare(`SELECT id FROM restaurants WHERE region_id=? AND is_npc=1 AND status='active'
+      AND id NOT IN (SELECT restaurant_id FROM employments WHERE character_id=?) LIMIT 1`).get(regionId,guest).id;
+    const shift=live.visitNpc(restaurant,diner.account).id;
+    if(!db.prepare("SELECT 1 FROM parties WHERE service_shift_id=?").get(shift))live.createParty(shift,"npc",null,2);
+    live.snapshot(shift);
+    const log=await checkClient("commute-live",{
+      RRO_TEST_URL:"http://127.0.0.1:"+server.address().port,RRO_TEST_TOKEN:sessionToken,RRO_TEST_DINER:diner.sessionToken,
+      RRO_TEST_WALK:venue,RRO_TEST_TABLE:restaurant});
+    assert.match(log,/Restaurant walk-in complete/);
+    assert.equal(visit.get(guest).stage,"paid");
+    assert.equal(db.prepare("SELECT count(*) n FROM service_shifts").get().n,2);
+    assert.equal(db.prepare("SELECT count(*) n FROM shift_presences WHERE left_at IS NULL").get().n,0);
+  }else if(process.argv.includes("--profile-street")){
     // Keep the same server-supplied neighbourhood for both cold entries.
     // Place a keyed, furnished neighbour and a private home on the block.
     const materials=process.argv.includes("--materials");

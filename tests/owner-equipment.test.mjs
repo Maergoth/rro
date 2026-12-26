@@ -12,6 +12,10 @@ import {getLayout,placeObject,moveObject,sellObject} from "../dist/server/layout
 import {collisionMap} from "../dist/server/movement.js";
 import {floorAccess} from "../dist/server/floor-visits.js";
 import {monthlyUpkeep} from "../dist/server/house-upkeep.js";
+import {restaurantMenu,setMenu} from "../dist/server/menu.js";
+import {softDrinkOptions} from "../dist/server/soft-drinks.js";
+import {availableDispensers,houseBarWells,houseDispensers} from "../dist/server/bar-access.js";
+import {visitMenu} from "../dist/server/visit-menu.js";
 
 const reg=loadContent(),house="rr-bellwether";
 function shop(t){
@@ -90,6 +94,86 @@ test("basic equipment stays available while ranks 2 through 9 rotate and stale o
   const base=place({definitionId:"broom",costCents:0});
   assert.equal(base.costCents,reg.furnitureById.get("broom").costCents);
   assert.equal(getLayout(db,reg,house,false).equipmentShop,undefined);
+});
+
+test("four- and ten-line fountains and bar guns share a real menu without stacking duplicate hardware",t=>{
+  const {db,account,find,place,sell}=shop(t);
+  const read=(bar=true)=>restaurantMenu(db,house,bar);
+  const cold=menu=>softDrinkOptions(menu.drinks,menu);
+  const save=(drinks,other={})=>setMenu(db,house,account.characterId,{mains:["house"],bulk:false,drinks,...other});
+  const taps=read().softDrinkIds.slice(0,11).map(id=>"tap-"+id);
+  assert.equal(taps.length,11);
+  for(const id of ["service-station","bar-well"]){
+    const standard=find(id,1),upgraded=find(id,5);
+    assert.equal(standard.softDrinkCapacity,4);
+    assert.equal(upgraded.softDrinkCapacity,10);
+    assert.ok(upgraded.width>standard.width && upgraded.costCents>standard.costCents);
+    assert.match(upgraded.bonuses.join(" "),/10-(nozzle|button)/);
+  }
+  const kitchen=place({...find("service-station",1),softDrinkCapacity:10},5,4).layout;
+  assert.equal(kitchen.objects.find(o=>o.definitionId==="service-station").softDrinkCapacity,4);
+  const stock=place(find("bar-well",1),4,10).layout.objects.find(o=>o.definitionId==="bar-well");
+  assert.equal(read().softDrinkCapacity,4);
+  assert.throws(()=>save(taps.slice(0,5),{softDrinkCapacity:10}),/supports 4/);
+  assert.throws(()=>save(["soda","tap-cola"],{variations:{soda:"cola"}}),/only once/);
+  assert.throws(()=>save(["tap-lager"]),/drink/);
+  assert.throws(()=>save(["tap-cola"],{variations:{"tap-cola":"coffee"}}),/recipe/);
+  save(["soda","tap-water","tap-root-beer","tap-lemonade","berry"],{variations:{soda:"cola"}});
+  assert.deepEqual(cold(read()).map(d=>d.id),["cola","water","root-beer","lemonade"]);
+  sell(stock.id);
+  const well=place(find("bar-well",5),4,10).layout.objects.find(o=>o.definitionId==="bar-well");
+  assert.ok(houseBarWells(db,reg,house).some(o=>o.id===well.id));
+  assert.deepEqual([well.softDrinkCapacity,read().fountainCapacity,read().gunCapacity],[10,4,10]);
+  assert.throws(()=>save(taps),/supports 10/);
+  const selected=taps.slice(0,10).reverse();
+  save([...selected,"lime"],{dailySales:{"tap-cola":14},prices:{"tap-cola":123}});
+  assert.deepEqual(cold(read()).map(d=>d.slot),selected);
+  assert.equal(read().dailySales["tap-cola"],14);
+  const visit=visitMenu(db,house,reg).find(d=>d.id==="cola");
+  assert.equal(visit.priceCents,123);
+  assert.equal(visit.slot,"tap-cola");
+  assert.equal(cold(read(false)).length,4);
+  const wear=db.prepare("UPDATE object_instances SET wear=? WHERE id=?");
+  wear.run(100,well.id);
+  assert.equal(cold(read()).length,4);
+  assert.equal(read().inactiveDrinks.length,6);
+  assert.equal(visitMenu(db,house,reg).filter(d=>d.slot.startsWith("tap-")).length,4);
+  wear.run(0,well.id);
+  assert.deepEqual(cold(read()).map(d=>d.slot),selected);
+  sell(well.id);
+  assert.equal(cold(read()).length,4);
+  place(find("service-station",5),4,10);
+  assert.equal(cold(read(false)).length,10);
+});
+
+test("a blocked ten-line machine cannot expand a four-line menu even while a second machine works",t=>{
+  const {db,account,find,place,sell}=shop(t);
+  const access=()=>houseDispensers(db,reg,house);
+  const active=()=>restaurantMenu(db,house,true,access());
+  const save=drinks=>setMenu(db,house,account.characterId,{mains:["house"],bulk:false,drinks},access);
+  const taps=active().softDrinkIds.slice(0,10).map(id=>"tap-"+id);
+  const shift=db.prepare("UPDATE object_instances SET grid_y=? WHERE id=?");
+  for(const kind of ["service-station","bar-well"]){
+    const basic=place(find(kind,1),5,4).layout.objects.find(o=>o.definitionId===kind);
+    const plan=place(find(kind,5),4,10).layout;
+    const large=plan.objects.find(o=>o.definitionId===kind && o.rank===5);
+    assert.equal(save(taps).softDrinkCapacity,10);
+    // At the south wall the controls are inaccessible. At the north wall
+    // the kitchen face still works, but a bar loses its separate pickup side.
+    shift.run(plan.height-large.height,large.id);
+    assert.equal(active().softDrinkCapacity,4);
+    assert.deepEqual(active().drinks,taps.slice(0,4));
+    assert.throws(()=>save(taps),/supports 4/);
+    const live=getLayout(db,reg,house,false);
+    const points=floorAccess({...live,walkToWork:true},reg.furnitureById).interactionPoints;
+    assert.equal(availableDispensers({objects:live.objects,interactionPoints:points},reg).softDrinkCapacity,4);
+    shift.run(0,large.id);
+    assert.equal(access().softDrinkCapacity,kind==="bar-well"?4:10);
+    shift.run(10,large.id);
+    assert.deepEqual(active().drinks,taps);
+    sell(large.id);
+    sell(basic.id);
+  }
 });
 
 test("limited purchases reserve real space, charge once and remain sold out after resale",t=>{

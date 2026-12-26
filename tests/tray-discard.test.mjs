@@ -44,7 +44,7 @@ function floor(t){
     const stop=workStop(layout,reg,"tray",ctx(taskId),0,table);
     at(stop);
     if(!view().presences.find(p=>p.characterId===worker).traySize)
-      send("floor.tray",{objectId:stop.objectId,operation:"take",size:"large"});
+      send("floor.tray",{objectId:stop.objectId,operation:"take",size:ctx(taskId).drinkOnly?"small":"large"});
     const {challenge}=send("task.claim",{taskId,visual:true});
     send("task.action",{taskId,phase:0,inputs:visualAnswer(challenge)});
     assert.equal(row(taskId).phase_index,1);
@@ -74,6 +74,62 @@ function floor(t){
   };
   return {id,db,worker,live,party,ctx,row,view,send,at,carry,bin,discard,serve,pour};
 }
+
+test("a large tray takes two double orders and reuses only the spaces freed at the table",t=>{
+  const {live,id,worker,party,view,carry,ctx,serve,row,send,at,discard}=floor(t);
+  const order=(quantity,index)=>live.createTask(id,delivery,party,null,
+    {menuId:"house",quantity,course:1,part:"main",dinnerTray:index,dinnerTrays:2});
+  const first=order(2,1),second=order(2,2);
+  carry(first);
+  carry(second);
+  assert.equal(ctx(first).drinkRun,ctx(second).drinkRun);
+  assert.equal(new Set([...ctx(first).trayPositions,...ctx(second).trayPositions]).size,4);
+  const drinks=live.createTask(id,delivery,party,null,{drinkId:"soda",drinkOnly:true,drinkSeats:[1,2],part:"drink"});
+  assert.throws(()=>carry(drinks),/8 drinks or 4 plates/);
+  assert.equal(row(drinks).state,"open");
+  const seat=ctx(first).seatPlan.targets[0];
+  assert.equal(serve(first,[seat,0]).served,1);
+  carry(drinks);
+  assert.equal(ctx(first).trayPositions[0],0);
+  assert.equal(ctx(first).handedOut[0],seat);
+  assert.equal(ctx(drinks).drinkRun,ctx(first).drinkRun);
+  const station=view().layout.objects.find(o=>o.definitionId==="service-station");
+  const payload={objectId:station.id,operation:"return"};
+  at(payload);
+  assert.equal(send("floor.tray",payload).trayAt,station.id);
+  assert.throws(()=>send("floor.tray",payload),/holding/);
+  assert.equal(send("floor.tray",{...payload,operation:"lift"}).traySize,"large");
+  assert.equal(discard(second).discarded,5);
+  for(const ticket of [first,second,drinks])assert.equal(row(ticket).state,"expired");
+  assert.ok(ctx(first).partialDelivery);
+  at(payload);
+  assert.equal(send("floor.tray",payload).traySize,null);
+  assert.equal(view().presences.find(p=>p.characterId===worker).traySize,undefined);
+});
+
+test("a small tray takes two plates or a mixed plate with two drinks, including drinks picked up first",t=>{
+  const {live,id,worker,party,view,carry,ctx,send,at,discard,row}=floor(t);
+  const station=view().layout.objects.find(o=>o.definitionId==="service-station");
+  const pickup={objectId:station.id,operation:"take",size:"small"};
+  at(pickup);
+  send("floor.tray",pickup);
+  const order=quantity=>live.createTask(id,delivery,party,null,{menuId:"house",quantity,course:1,part:"main"});
+  const both=order(2);
+  carry(both);
+  assert.equal(ctx(both).traySize,"small");
+  assert.equal(discard(both).discarded,2);
+  const drinks=live.createTask(id,delivery,party,null,{drinkId:"soda",drinkOnly:true,drinkSeats:[1,2],part:"drink"});
+  carry(drinks);
+  const plate=order(1);
+  carry(plate);
+  assert.equal(ctx(drinks).drinkRun,ctx(plate).drinkRun);
+  assert.equal(new Set([...ctx(drinks).trayPositions,...ctx(plate).trayPositions]).size,3);
+  assert.throws(()=>carry(order(1)),/small tray holds 4 drinks/);
+  const hit={};
+  live.onImpact(id,worker,{wet:true,fall:true,force:1},hit);
+  assert.equal(hit.dropped,"tray");
+  for(const ticket of [plate,drinks])assert.equal(row(ticket).state,"expired");
+});
 
 test("Only a carried tray at the selected can can be discarded. Remake the untouched plate at its original seat without restarting its wait",t=>{
   const {db,live,id,party,ctx,row,send,at,carry,bin,serve,view}=floor(t);

@@ -82,7 +82,10 @@ export function drinkBatches(plan:ReturnType<typeof planVisit>,person:Preference
     batch.drinkSeats.push(i+1);
     batches.set(key,batch);
   }
-  return [...batches.values()];
+  // Joined tables can seat sixteen. Keep every guest on one ticket small
+  // enough for a single pass tray, with the original seat assignments.
+  return [...batches.values()].flatMap(({drinkId,drinkSeats})=>
+    Array.from({length:Math.ceil(drinkSeats.length/8)},(_,i)=>({drinkId,drinkSeats:drinkSeats.slice(i*8,i*8+8)})));
 }
 
 // A burger comes with one slice. A separate slice still needs prep. The

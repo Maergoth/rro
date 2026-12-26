@@ -9,6 +9,38 @@ var session_token := ""
 var recover_missing: Callable
 var _orders: Dictionary = {}
 
+# A moving car crosses a 160 m chunk boundary with the next few blocks
+# still in memory. Decode the district on a worker while the car continues.
+# Keep the HTTP request, travel sequence guard and callbacks on the main thread.
+class Reply:
+	var data:Variant={}
+	var valid:=false
+
+	func decode(body:PackedByteArray) -> void:
+		var text:=body.get_string_from_utf8()
+		var json:=JSON.new()
+		valid=text.is_empty() or json.parse(text)==OK
+		if valid and not text.is_empty():data=json.data
+
+class ChunkRequest extends HTTPRequest:
+	var reply:=Reply.new()
+	var task:=-1
+	var dispatch:Callable
+
+	func start_decode(body:PackedByteArray,completed:Callable) -> void:
+		dispatch=completed
+		task=WorkerThreadPool.add_task(reply.decode.bind(body),false,"Street chunk JSON")
+
+	func _process(_delta:float) -> void:
+		if task<0 or not WorkerThreadPool.is_task_completed(task):return
+		WorkerThreadPool.wait_for_task_completion(task)
+		task=-1
+		dispatch.call(reply)
+
+	func _exit_tree() -> void:
+		if task>=0:WorkerThreadPool.wait_for_task_completion(task)
+		task=-1
+
 # Keep a request reference across a lost response and the player's next retry.
 # Only repeatable purchases need this. Movement, reads and other requests skip it.
 func _order(path:String,payload:Dictionary)->Dictionary:
@@ -29,18 +61,16 @@ func _order(path:String,payload:Dictionary)->Dictionary:
 
 func request_json(path: String, method: int, payload: Dictionary, callback: Callable, quiet:=false) -> void:
 	var housing:=path.begins_with("/v1/housing")
+	var streaming:bool=path=="/v1/commute" and payload.get("action")=="chunks"
 	var order:=_order(path,payload) if method==HTTPClient.METHOD_POST else {}
 	if not order.is_empty():
 		payload=payload.merged({"operationId":order.id})
-	var request := HTTPRequest.new()
+	var request:=ChunkRequest.new() if streaming else HTTPRequest.new()
 	request.timeout = 15.0
 	add_child(request)
-	request.request_completed.connect(func(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
-		var text := body.get_string_from_utf8()
-		var json:=JSON.new()
-		var valid:=text.is_empty() or json.parse(text)==OK
-		var parsed:Variant=json.data if valid and not text.is_empty() else {}
-		var ok := valid and result == HTTPRequest.RESULT_SUCCESS and response_code >= 200 and response_code < 300
+	var dispatch:=func(reply:Reply,result:int,response_code:int) -> void:
+		var parsed:Variant=reply.data
+		var ok := reply.valid and result == HTTPRequest.RESULT_SUCCESS and response_code >= 200 and response_code < 300
 		if ok and housing and parsed is Dictionary and not unpack_home(parsed):
 			result=HTTPRequest.RESULT_BODY_DECOMPRESS_FAILED
 			ok=false
@@ -61,6 +91,13 @@ func request_json(path: String, method: int, payload: Dictionary, callback: Call
 		if callback.is_valid():
 			callback.call(ok, parsed, response_code)
 		request.queue_free()
+	request.request_completed.connect(func(result:int,response_code:int,_headers:PackedStringArray,body:PackedByteArray) -> void:
+		if request is ChunkRequest and body.size()>=32*1024:
+			request.start_decode(body,dispatch.bind(result,response_code))
+			return
+		var direct_reply:=Reply.new()
+		direct_reply.decode(body)
+		dispatch.call(direct_reply,result,response_code)
 	)
 	var headers := PackedStringArray(["Content-Type: application/json", "Accept: application/json"])
 	if housing:headers.append("X-RRO-Home-Format: finish-runs")

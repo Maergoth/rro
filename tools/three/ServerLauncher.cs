@@ -13,7 +13,7 @@ using System.Windows.Forms;
 
 namespace RushRevenueLauncher
 {
-    sealed class ServerForm : Form
+    sealed partial class ServerForm : Form
     {
         readonly string root = Program.DefaultGameDirectory;
         readonly Color mint = Color.FromArgb(120, 201, 171);
@@ -59,6 +59,7 @@ namespace RushRevenueLauncher
             restart = ButtonAt("Restart", 288, 100, 122, ScheduleRestart);
             cancelRestart = ButtonAt("Cancel restart",420,100,122,CancelRestart);
             announce = ButtonAt("Announce",552,100,122,Announce);
+            ButtonAt("Remote", 678, 100, 69, ConfigureRemote);
             ButtonAt("Open logs", 750, 100, 105, () => { OpenLogs(); return Task.FromResult(0); });
             ButtonAt("World files", 865, 100, 111, () => { OpenFolder(Path.Combine(root, "world")); return Task.FromResult(0); });
             LabelAt("PUBLIC ADDRESS", 24, 150, 150, 24, 9, mint);
@@ -130,8 +131,9 @@ namespace RushRevenueLauncher
             log.Dock = DockStyle.Fill; logBody.Controls.Add(log);
             notice = LabelAt("", 24, 677, 950, 30, 10, mint); notice.Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
             timer.Interval = 2000; timer.Tick += async (s,e) => await RefreshPanel();
-            Shown += async (s,e) => { timer.Start(); await RefreshPanel(); await CheckUpdate(); if(allowedClose)return; if(!Running(Build()))await StartWorld(); else await RecoverScheduledRestart(); };
+            Shown += async (s,e) => { timer.Start(); await RefreshPanel(); await CheckUpdate(); if(allowedClose)return; ResumeRemote(); if(!Running(Build()))await StartWorld(); else await RecoverScheduledRestart(); };
             FormClosing += ClosingPanel;
+            FormClosed += (s,e) => DisconnectRemote();
             UpdateActions();
             FitToScreen();
         }
@@ -207,7 +209,7 @@ namespace RushRevenueLauncher
         {
             string token = File.ReadAllText(Path.Combine(build,"run/rro-control.token")).Trim();
             var serializer = new JavaScriptSerializer(); var request = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:" + Port() + "/v1/local-admin/" + path);
-            request.Proxy = null; request.Timeout = 5000; request.ReadWriteTimeout = 5000; request.Headers["x-rro-control-token"] = token;
+            request.Proxy = null; request.AllowAutoRedirect = false; request.Timeout = 5000; request.ReadWriteTimeout = 5000; request.Headers["x-rro-control-token"] = token;
             if(body != null) { request.Method = "POST"; request.ContentType = "application/json"; var bytes = Encoding.UTF8.GetBytes(serializer.Serialize(body)); request.ContentLength = bytes.Length; using(var stream = request.GetRequestStream()) stream.Write(bytes,0,bytes.Length); }
             try { using(var response = request.GetResponse()) using(var reader = new StreamReader(response.GetResponseStream())) return serializer.Deserialize<Dictionary<string,object>>(reader.ReadToEnd()); }
             catch(WebException ex) { if(ex.Response != null) using(var reader = new StreamReader(ex.Response.GetResponseStream())) { var raw = serializer.Deserialize<Dictionary<string,object>>(reader.ReadToEnd()); if(raw.ContainsKey("error")) throw new InvalidOperationException(Value((Dictionary<string,object>)raw["error"],"message")); } throw; }

@@ -23,6 +23,7 @@ var pending:={}
 var collections:Array[String]=[]
 var series:=0
 var tab:="Furniture"
+var previous_tab:="Furniture"
 var tabs:={}
 var cards:={}
 var categories:={}
@@ -52,18 +53,21 @@ static func skin(b:Button,fill:Color,selected:=false) -> void:
 	b.add_theme_color_override("font_disabled_color",Color("557387"))
 	b.add_theme_stylebox_override("focus",UI.box(Color.TRANSPARENT,SEA,16,2))
 
-func setup(data:Draft,room) -> void:
+func setup(data:Draft,room,has_garden:=false) -> void:
 	draft=data
 	room_view=room
 	add_theme_stylebox_override("panel",UI.box(WHITE,Color.TRANSPARENT,24))
 	var can_build:bool=draft.state.home.tenure=="own"
 	title=UI.text(self,Rect2(22,10,218,43),"Build & furnish" if can_build else "Furnish rental",25,INK,780,HORIZONTAL_ALIGNMENT_LEFT,true)
 	total=UI.text(self,Rect2(231,12,145,40),"",16,SEA,800,HORIZONTAL_ALIGNMENT_RIGHT)
+	var widths:={"Furniture":110,"Sets":64,"Storage":96,"Build":77,"Rugs":77}
+	if has_garden:widths={"Furniture":89,"Sets":53,"Storage":75,"Build":59,"Rugs":59,"Garden":73}
 	var i:=0
-	for label in ["Furniture","Sets","Storage","Build" if can_build else "Rugs"]:
-		var w:int={"Furniture":110,"Sets":64,"Storage":96,"Build":77,"Rugs":77}[label]
-		tabs[label]=button(self,Rect2(16+i,61,w,43),label,switch.bind(label),PALE,16)
-		i+=w+6
+	for label in widths:
+		if label==("Rugs" if can_build else "Build"):continue
+		tabs[label]=button(self,Rect2(16+i,61,widths[label],43),label,switch.bind(label),PALE,15 if has_garden else 16)
+		i+=widths[label]+(4 if has_garden else 6)
+	if has_garden:tabs.Garden.tooltip_text=Bindings.hint("Garden and paving   ·   G")
 	note=UI.text(self,Rect2(22,110,352,53),"",15,MID,640)
 	note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	browse=Control.new()
@@ -107,6 +111,7 @@ func show_category(next:String) -> void:
 
 func switch(next:String) -> void:
 	if not tabs.has(next):return
+	if tab!="Garden":previous_tab=tab
 	tab=next
 	scroll.scroll_vertical=0
 	selected.emit("","","")
@@ -114,15 +119,20 @@ func switch(next:String) -> void:
 	if tab=="Build" and category=="Switches":choose("switch","","")
 
 func refresh() -> void:
-	total.text="%d/%d total"%[draft.collection_size(),draft.state.storageLimit]
-	total.tooltip_text="%d placed across all floors, %d in storage"%[draft.placed,draft.stored.size()]
 	for key in tabs:skin(tabs[key],LIME if key==tab else PALE)
 	for key in categories:
 		categories[key].visible=tab=="Build"
 		skin(categories[key],Color("c8f0e3") if key==category else PALE,key==category)
 	browse.visible=tab=="Sets" or (tab=="Furniture" and departments.size()>1)
 	section.text="%s   ·   %d / %d"%[departments[department],department+1,departments.size()]
-	note.visible=not browse.visible and (tab!="Build" or not categories)
+	scroll.visible=tab!="Garden"
+	note.visible=scroll.visible and not browse.visible and (tab!="Build" or not categories)
+	if tab=="Garden":
+		total.tooltip_text="Decorations placed in your garden"
+		set_process(false)
+		return
+	total.text="%d/%d total"%[draft.collection_size(),draft.state.storageLimit]
+	total.tooltip_text="%d placed across all floors, %d in storage"%[draft.placed,draft.stored.size()]
 	# Finish swatches depend on the active category only. Keep the palette
 	# and its scroll position intact through long runs of brush strokes.
 	if tab=="Build" and displayed==category and category!="Switches":

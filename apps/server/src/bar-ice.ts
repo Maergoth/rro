@@ -1,7 +1,7 @@
 import {ApiError,type Database} from "./types.js";
 import {prepareOnce} from "./statements.js";
 import {newId} from "./database.js";
-import {handsBusy,near,workStop} from "./floor-work.js";
+import {handsBusy,near,workStop,markWorkPoints} from "./floor-work.js";
 import {inventory,type Recipe} from "./bar-stock.js";
 import type {BottleLoad} from "./bar-service.js";
 import type {ContentRegistry} from "./content.js";
@@ -28,12 +28,8 @@ export function iceNeeded(recipe:Recipe){
   return recipe.blendMs?2:1;
 }
 export function iceMachine(layout:Row):string{
-  for(const kind of ["three-comp-sink","dish-machine","dish-machine-high-temp","prep","prep-table-refrigerated","service-station","bar-well"]){
-    const match=layout.objects?.find((o:Row)=>o.definitionId===kind && o.state!=="broken" && !(o.wear>=100) &&
-      (!layout.interactionPoints||layout.interactionPoints[o.id]?.length));
-    if(match)return match.id;
-  }
-  return "";
+  const id=layout.iceMachine?.id;
+  return id && (!layout.interactionPoints || layout.interactionPoints[id]?.length)?id:"";
 }
 
 export function wellLevels(db:Database,shift:string,layout?:Row){
@@ -62,7 +58,9 @@ export function shatter(db:Database,house:string,shift:string,worker:string,well
   const product=inventory(db,house,now).find(row=>row.id===p.item);
   if(!product || !product.available || ![p.index,p.other].every(i=>Number.isInteger(i)&&i>=0&&i<7) ||
       p.index===p.other || !recipe.ingredients.some(i=>i.id===p.item))throw new ApiError(400,"Invalid bottle collision.");
-  if(!release(db).run(p.ticketId,shift,well,worker).changes)throw new ApiError(409,"That drink is no longer yours.");
+  if(!release(db).run(p.ticketId,shift,well,worker).changes &&
+    !db.prepare("DELETE FROM bar_prepared WHERE id=? AND shift_id=? AND well=? AND mixer=? AND slot IS NULL")
+      .run(p.ticketId,shift,well,worker).changes)throw new ApiError(409,"That drink is no longer yours.");
   db.prepare("UPDATE bar_stock SET loaded=max(0,loaded-?) WHERE restaurant_id=? AND item=?").run(product.unitMl,house,product.id);
   save(db).run(shift,well,0,now,3,now,null);
   return {broken:true,wellId:well};
@@ -97,12 +95,14 @@ export function iceCommand(db:Database,reg:ContentRegistry,layout:Row,current:Ro
     return {canceled:true};
   }
   if(!["pour","ice","hot"].includes(operation))throw new ApiError(400,"Choose a bucket action.");
+  markWorkPoints(layout,reg);
   const pour=operation==="pour",target=pour?String(p.wellId):iceMachine(layout);
   if(!target || (pour?!wells.some(w=>w.id===target):p.objectId!==target))throw new ApiError(409,"Choose a working station.");
   const stop=workStop(layout,reg,"",{},0,target);
-  if(!stop || !near(current,stop,layout))throw new ApiError(409,"Move closer to the "+(pour?"ice well.":operation==="hot"?"kitchen sink.":"ice machine."));
+  if(!stop || !near(current,stop,layout))throw new ApiError(409,"Move closer to the "+(pour?"ice well.":operation==="hot"?"hot tap on the ice machine.":"ice machine."));
   if(current.serving_tray && !current.tray_at || handsBusy(db,shift,worker) ||
     db.prepare("SELECT 1 FROM bar_glasses WHERE shift_id=? AND status='mixing' AND mixer=?").get(shift,worker) ||
+    db.prepare("SELECT 1 FROM bar_prepared WHERE shift_id=? AND slot IS NULL AND mixer=?").get(shift,worker) ||
     db.prepare("SELECT 1 FROM floor_tools WHERE shift_id=? AND worker=?").get(shift,worker))
     throw new ApiError(409,"Free your hands before using the bucket.");
   const state=pour?describe(read(db).get(shift,target)):undefined;

@@ -6,6 +6,7 @@ import {readFileSync} from "node:fs";
 import {dishPitModel} from "./dish-machine.js";
 import {barSections,counterId,expandStools,diningApproach} from "./dining-tables.js";
 import {blockedTables} from "./table-blocks.js";
+import type {IceMachine} from "./recovery-spots.js";
 
 type Point = { x: number; y: number };
 export interface CheckSpot extends Point {
@@ -127,7 +128,7 @@ const routes=new WeakMap<Layout["walls"],{cells:Layout["cells"],furniture:Readon
 export function floorAccess(layout: Snapshot["layout"], furnitureById: ReadonlyMap<string, FurnitureDefinition>) {
   const {width,height,cells,walls,objects,entrance}=layout as Layout;
   if(!cells || !walls || !Object.isFrozen(cells) || !Object.isFrozen(walls))return traceFloor(layout,furnitureById);
-  const key=JSON.stringify([width,height,entrance,layout.walkToWork,layout.tableSlides,
+  const key=JSON.stringify([width,height,entrance,layout.walkToWork,layout.tableSlides,layout.iceMachine,
     objects.map(o=>[o.id,o.definitionId,o.rank,o.x,o.y,o.rotation,canHeat(o.state??"operational",o.wear??0)])]);
   const prior=routes.get(walls);
   if(prior && prior.cells===cells && prior.furniture===furnitureById && prior.key===key)return prior.access;
@@ -148,6 +149,8 @@ function traceFloor(layout: Snapshot["layout"], furnitureById: ReadonlyMap<strin
     if (cell.walkable) free[n] = 1;
     room[n] = cell.roomTag;
   }
+  const ice=layout.iceMachine as IceMachine|null;
+  if(ice)for(let y=ice.y;y<ice.y+ice.height;y++)for(let x=ice.x;x<ice.x+ice.width;x++)free[index(x,y)]=0;
   const fixtures = servicePositions(objects,layout.tableSlides).flatMap(obj => {
     const def = ranked(furnitureById.get(obj.definitionId),obj.rank);
     if (!def) return [];
@@ -248,6 +251,7 @@ function traceFloor(layout: Snapshot["layout"], furnitureById: ReadonlyMap<strin
   const tables: Table[] = [];
   const stations: (Anchor & { rank: number })[] = [];
   const interactionPoints:Record<string,Point[]>={};
+  if(ice && layout.walkToWork)interactionPoints[ice.id]=ice.front.filter(p=>reached[index(Math.floor(p.x),Math.floor(p.y))]);
   for (const { id, x, y, w, h, turn, def, working } of fixtures) {
     const dining = def.category === "Dining" && !def.id.includes("chair") && (def.stats.seats ?? 0) > 0;
     const station=!!layout.walkToWork && stationModel(def);

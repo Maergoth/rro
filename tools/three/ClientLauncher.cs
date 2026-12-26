@@ -49,6 +49,7 @@ namespace RushRevenueLauncher
                     if (version.Text != "Launcher  " + VersionLabel.Display(ReleaseVersion)) return 1;
                 }
 #if SERVER
+                if (!ServerForm.RemoteSelfTest()) return 1;
                 var roster = new JavaScriptSerializer().Deserialize<Dictionary<string,object>>("{\"players\":[{\"id\":\"test\"}]}");
                 if(ServerForm.PlayerRows(roster["players"]).Single()["id"].ToString()!="test")return 1;
 #endif

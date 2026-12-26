@@ -15,6 +15,8 @@ test("an owner can found, tile, wall, furnish, rotate, sell, and expand a modula
     assert.equal(layout.width, 24);
     assert.equal(layout.height, 16);
     assert.equal(layout.cells.length, 384);
+    assert.ok(layout.iceMachine);
+    assert.deepEqual(getLayout(db,registry,founded.id,false).iceMachine,layout.iceMachine);
     assert.ok(layout.furnitureEffects.inventory.placedCount > 0);
     const paint = paintFloor(db, registry, auth.account, founded.id, { surfaceId: "quarry-tile", cells: [{ x: 0, y: 0 }, { x: 1, y: 0 }] });
     assert.equal(paint.changed, 2);

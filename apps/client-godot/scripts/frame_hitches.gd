@@ -20,7 +20,16 @@ static var next_flush:=0
 static var measured_view:=RID()
 
 static func watch(room:Node,viewport:SubViewport=null) -> void:
-	if owner_id==room.get_instance_id() or is_instance_id_valid(owner_id):return
+	if owner_id==room.get_instance_id():return
+	if is_instance_id_valid(owner_id):
+		# Leaving a restaurant can reattach the street in this same frame.
+		# clear_screen queues the floor's parent, so tree_exiting hasn't
+		# released the watch yet. A live preview must never steal it.
+		var current:=instance_from_id(owner_id) as Node
+		var retiring:=current
+		while retiring and not retiring.is_queued_for_deletion():retiring=retiring.get_parent()
+		if not retiring:return
+		stop(current)
 	owner_id=room.get_instance_id()
 	prev=Time.get_ticks_usec()
 	normal=0.
@@ -36,6 +45,7 @@ static func street_event(street:Node,key:StringName,started:int) -> void:
 
 static func stop(room:Node) -> void:
 	if owner_id!=room.get_instance_id():return
+	if room.tree_exiting.is_connected(stop.bind(room)):room.tree_exiting.disconnect(stop.bind(room))
 	room.get_tree().process_frame.disconnect(boundary)
 	if measured_view.is_valid():
 		RenderingServer.viewport_set_measure_render_time(measured_view,false)

@@ -15,6 +15,14 @@ export function installSocial(db:Database){
       nonce TEXT NOT NULL, body TEXT NOT NULL, posted INTEGER NOT NULL,
       audience TEXT NOT NULL CHECK(audience IN ('everyone','friends')),
       photo INTEGER UNIQUE REFERENCES phone_photos(id) ON DELETE CASCADE, UNIQUE(author,nonce));
+    CREATE TABLE IF NOT EXISTS phone_post_images(
+      post INTEGER NOT NULL REFERENCES phone_posts(id) ON DELETE CASCADE,
+      photo INTEGER NOT NULL REFERENCES phone_photos(id) ON DELETE CASCADE,
+      slot INTEGER NOT NULL CHECK(slot BETWEEN 0 AND 3), PRIMARY KEY(post,slot), UNIQUE(post,photo));
+    CREATE INDEX IF NOT EXISTS phone_image_source ON phone_post_images(photo);
+    CREATE TRIGGER IF NOT EXISTS phone_remove_empty_post AFTER DELETE ON phone_post_images
+      WHEN NOT EXISTS(SELECT 1 FROM phone_post_images WHERE post=old.post)
+      BEGIN DELETE FROM phone_posts WHERE id=old.post AND body='' AND photo IS NULL; END;
     CREATE INDEX IF NOT EXISTS phone_post_author ON phone_posts(author,id DESC);
     CREATE INDEX IF NOT EXISTS phone_post_scope ON phone_posts(audience,id DESC);`);
   if(db.prepare("INSERT OR IGNORE INTO application_meta(key,value) VALUES('social_posts_v1','1')").run().changes){
@@ -79,7 +87,9 @@ export function social(db:Database,me:string,input:Record<string,unknown>,now:nu
   const before=Number.isSafeInteger(input.before)?Number(input.before):Number.MAX_SAFE_INTEGER;
   if(op==="timeline"){
     const scope=input.scope==="mine"?"AND p.author=?":input.scope==="friends"?"AND (p.author=? OR f.state='friends')":"";
-    const posts=db.prepare(`SELECT p.id,p.author,c.name,p.body,p.posted,p.audience,p.photo,
+    const posts=db.prepare(`SELECT p.id,p.author,c.name,p.body,p.posted,p.audience,
+      COALESCE(p.photo,(SELECT photo FROM phone_post_images WHERE post=p.id ORDER BY slot LIMIT 1)) photo,
+      (SELECT COUNT(*) FROM phone_post_images WHERE post=p.id) attached,
       CASE WHEN p.author=? THEN 'mine' WHEN f.state='friends' THEN 'friend'
         WHEN f.sender=? THEN 'sent' WHEN f.sender IS NOT NULL THEN 'incoming' ELSE 'new' END relation
       ${source} AND p.id<? ${scope} ORDER BY p.id DESC LIMIT 11`).all(me,me,me,me,me,me,before,...(scope?[me]:[]));
@@ -89,9 +99,14 @@ export function social(db:Database,me:string,input:Record<string,unknown>,now:nu
   }
   if(op==="post-photo"){
     if(!Number.isSafeInteger(input.id))invalid();
-    const post=db.prepare(`SELECT p.photo ${source} AND p.id=?`).get(me,me,me,me,Number(input.id));
-    if(!post?.photo)throw new ApiError(404,"This photo is unavailable.");
-    return pixelsFor(db,Number(post.photo),input.full===true);
+    const slot=input.index===undefined?0:input.index;
+    if(typeof slot!=="number" || !Number.isSafeInteger(slot) || slot<0 || slot>3)invalid();
+    const post=db.prepare("SELECT p.id,p.photo "+source+" AND p.id=?").get(me,me,me,me,Number(input.id));
+    if(!post)throw new ApiError(404,"This photo is unavailable.");
+    const id=post.photo?(slot===0?post.photo:null):
+      db.prepare("SELECT photo FROM phone_post_images WHERE post=? ORDER BY slot LIMIT 1 OFFSET ?").get(Number(post.id),slot)?.photo;
+    if(!id)throw new ApiError(404,"This photo is unavailable.");
+    return pixelsFor(db,Number(id),input.full===true);
   }
   if(op==="post-delete"){
     if(!Number.isSafeInteger(input.id))throw new ApiError(400,"Choose a post.");
@@ -101,6 +116,12 @@ export function social(db:Database,me:string,input:Record<string,unknown>,now:nu
       if(deleted.photo)db.prepare("DELETE FROM phone_photos WHERE id=? AND author=?").run(deleted.photo,me);
       return {removed:true};
     });
+  }
+  if(op==="album" && input.grid===true){
+    // Only the owner can browse the picker. Use the existing small previews,
+    // and never inflate the full-resolution frame for the grid.
+    const images=db.prepare("SELECT id,caption FROM phone_photos WHERE author=? AND id<? ORDER BY id DESC LIMIT 7").all(me,before);
+    return {more:images.length>6,images:images.slice(0,6).map(row=>({...row,...pixelsFor(db,Number(row.id),false)}))};
   }
   if(op==="feed" || op==="album"){
     const rows=db.prepare(`WITH authors(id) AS (
@@ -125,19 +146,29 @@ export function social(db:Database,me:string,input:Record<string,unknown>,now:nu
   if(typeof nonce!=="string" || !nonce.length || nonce.length>64 || /[\u0000-\u001f\u007f]/u.test(nonce))
     throw new ApiError(400,"Refresh this post and try again.");
   if(op==="status"){
-    const body=input.text;
-    if(typeof body!=="string" || !body.trim() || body.length>500 || /[\u0000-\u0009\u000b-\u001f\u007f]/u.test(body))
+    const body=input.text??"",photos=input.photos===undefined?[]:input.photos;
+    if(!Array.isArray(photos) || photos.length>4 || photos.some(id=>!Number.isSafeInteger(id)||id<=0) ||
+        new Set(photos).size!==photos.length)throw new ApiError(400,"Choose up to four different photos.");
+    if(typeof body!=="string" || (!body.trim() && !photos.length) || body.length>500 || /[\u0000-\u0009\u000b-\u001f\u007f]/u.test(body))
       throw new ApiError(400,"Write a post of up to 500 characters.");
     return transaction(db,()=>{
-      const prior=db.prepare("SELECT photo,body,audience FROM phone_posts WHERE author=? AND nonce=?").get(me,nonce);
+      const prior=db.prepare("SELECT id,photo,body,audience FROM phone_posts WHERE author=? AND nonce=?").get(me,nonce);
       if(prior){
-        if(prior.photo || prior.body!==body.trim() || prior.audience!==target)throw new ApiError(409,"The post changed. Try again.");
+        const saved=db.prepare("SELECT photo FROM phone_post_images WHERE post=? ORDER BY slot").all(Number(prior.id));
+        if(prior.photo || prior.body!==body.trim() || prior.audience!==target || saved.length!==photos.length ||
+            saved.some((row,i)=>row.photo!==photos[i]))throw new ApiError(409,"The post changed. Try again.");
         return {posted:true};
       }
       if(db.prepare("SELECT 1 FROM phone_posts WHERE author=? AND photo IS NULL AND posted>?").get(me,now-5000))
         throw new ApiError(429,"Wait five seconds between updates.");
-      db.prepare("INSERT INTO phone_posts(author,nonce,body,posted,audience) VALUES(?,?,?,?,?)")
+      const post=db.prepare("INSERT INTO phone_posts(author,nonce,body,posted,audience) VALUES(?,?,?,?,?)")
         .run(me,nonce,body.trim(),now,target);
+      if(photos.length){
+        const attach=db.prepare("INSERT INTO phone_post_images(post,slot,photo) SELECT ?,?,id FROM phone_photos WHERE author=? AND id=?");
+        for(const [slot,id] of photos.entries()){
+          if(!attach.run(post.lastInsertRowid,slot,me,id).changes)throw new ApiError(409,"Photo unavailable. Choose another from your album.");
+        }
+      }
       db.prepare(`DELETE FROM phone_posts WHERE author=? AND photo IS NULL AND id NOT IN
         (SELECT id FROM phone_posts WHERE author=? AND photo IS NULL ORDER BY id DESC LIMIT 32)`).run(me,me);
       return {posted:true};
@@ -174,6 +205,7 @@ export function social(db:Database,me:string,input:Record<string,unknown>,now:nu
       if(!insert.changes)throw new ApiError(409,"That photo is unavailable.");
       photo=Number(insert.lastInsertRowid);
       db.prepare("UPDATE phone_photo_frames SET photo=? WHERE photo=?").run(photo,id);
+      db.prepare("UPDATE phone_post_images SET photo=? WHERE photo=?").run(photo,id);
       db.prepare("DELETE FROM phone_photos WHERE id=?").run(id);
     }
     if(shared)db.prepare("INSERT INTO phone_posts(author,nonce,body,posted,audience,photo) VALUES(?,?,?,?,?,?)")

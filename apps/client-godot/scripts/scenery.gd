@@ -27,6 +27,18 @@ static func surface_kind(tone:String,foliage:bool,index:int) -> int:
 	if tone in AWNING:return Surfaces.FABRIC
 	return FINISHES.get(tone,-1)
 
+# A block can use the same trim hundreds of times. Encode each colour
+# once per batch, preserving the two window lighting phases.
+static func instance_color(hex:String,foliage:bool,index:int,palettes:Array) -> Color:
+	var palette:Dictionary=palettes[int(index%5<3)]
+	if not palette.has(hex):
+		var tone:=Color(hex).srgb_to_linear()
+		var kind:=surface_kind(hex,foliage,index)
+		if kind==Surfaces.CLEAR:tone.a=0.
+		elif kind!=-1:tone=Surfaces.tagged(tone,kind)
+		palette[hex]=tone
+	return palette[hex]
+
 var _seed:=-1
 var curb_view:RefCounted
 var _rng:=RandomNumberGenerator.new()
@@ -173,16 +185,13 @@ func _bake(root: Node3D) -> void:
 		var batch:=MultiMesh.new()
 		batch.transform_format=MultiMesh.TRANSFORM_3D
 		batch.use_colors=true
-		if is_same(rows,_boxes):batch.mesh=BoxMesh.new()
-		else:batch.mesh=_foliage_mesh()
+		var foliage:=is_same(rows,_foliage)
+		batch.mesh=_foliage_mesh() if foliage else BoxMesh.new()
 		batch.instance_count=rows.size()
+		var palettes:=[{},{}]
 		for i in rows.size():
 			batch.set_instance_transform(i,rows[i][0])
-			var tone:=Color(rows[i][1]).srgb_to_linear()
-			var kind:=surface_kind(rows[i][1],is_same(rows,_foliage),i)
-			if kind==Surfaces.CLEAR:tone.a=0.
-			elif kind!=-1:tone=Surfaces.tagged(tone,kind)
-			batch.set_instance_color(i,tone)
+			batch.set_instance_color(i,instance_color(rows[i][1],foliage,i,palettes))
 		var display:=MultiMeshInstance3D.new()
 		display.multimesh=batch
 		display.material_override=_paint

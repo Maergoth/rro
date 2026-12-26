@@ -6,6 +6,8 @@ import {getLayout} from "../dist/server/layout-service.js";
 import {floorAccess} from "../dist/server/floor-visits.js";
 import {collisionMap,walk} from "../dist/server/movement.js";
 import {recoverySpot,recoveryLayout} from "../dist/server/recovery-spots.js";
+import {markWorkPoints,near,workStop} from "../dist/server/floor-work.js";
+import {canPositions} from "../dist/server/trash-cans.js";
 
 const registry=loadContent();
 const direction={north:[0,-1],east:[1,0],south:[0,1],west:[-1,0]};
@@ -28,6 +30,36 @@ test("every generated floor retains its reachable aisles and both physical recov
       assert.ok(access.reached[access.index(Math.floor(x),Math.floor(y))],id);
     }
     const map=collisionMap(layout,registry);
+    const ice=layout.iceMachine;
+    assert.equal(ice?.width*ice?.height,2,id);
+    for(const f of access.fixtures)if(f.def.id==="three-comp-sink" || f.def.id.startsWith("dish-machine")){
+      const gapX=Math.max(f.x-ice.x-ice.width,ice.x-f.x-f.w);
+      const gapY=Math.max(f.y-ice.y-ice.height,ice.y-f.y-f.h);
+      assert.ok(Math.max(gapX,gapY)>=1,id+" needs space between the ice machine and dishwashing");
+    }
+    markWorkPoints(layout,registry);
+    const before=floorAccess({...layout,iceMachine:null},registry.furnitureById);
+    assert.equal(before.reachable.length,access.reachable.length+2,id);
+    const points=layout.interactionPoints[ice.id];
+    assert.equal(points.length,2,id);
+    assert.equal(layout.objects.some(o=>o.id===ice.id),false);
+    const bins=canPositions(layout,registry);
+    const stop=workStop(layout,registry,"",{},0,ice.id);
+    for(let dx=0;dx<ice.width;dx++)for(let dy=0;dy<ice.height;dy++){
+      const n=access.index(ice.x+dx,ice.y+dy);
+      assert.ok(before.reached[n] && !access.reached[n],id);
+      assert.equal(recoverySpot(layout,ice.x+dx,ice.y+dy),null);
+    }
+    for(const p of points){
+      assert.ok(near({position_x:p.x,position_y:p.y},stop,layout),id);
+      assert.ok(bins.every(bin=>Math.hypot(p.x-bin.x,p.y-bin.y)>.64));
+      const [dx,dy]=[[0,1],[-1,0],[0,-1],[1,0]][ice.rotation/90];
+      const blocked=move(map,p.x,p.y,-dx,-dy);
+      assert.ok(Math.hypot(blocked.x-p.x,blocked.y-p.y)<.5,id);
+    }
+    for(const [station,places] of Object.entries(before.interactionPoints)){
+      assert.deepEqual(layout.interactionPoints[station],places,id+" preserves "+station);
+    }
     const {x,y,edge}=cold.door,[dx,dy]=direction[edge];
     if(layout.width>24){
       const [w,h]=({40:[6,6],52:[9,7],68:[12,9]})[layout.width];

@@ -27,6 +27,11 @@ func run() -> void:
 		data.destination=cafe
 		var b:=make(data)
 		var cab=b.cockpit.cabin_view
+		check(not b.hud.map_open and not b.choosing,"Boarding leaves a clear view")
+		check(is_equal_approx(b.pitch,b.cockpit.ROAD_PITCH),"Default driver pitch")
+		var wheel_screen:=b.lens.unproject_position(cab.wheel.global_position)
+		check(wheel_screen.y>b.stage.size.y*.68,"Wheel center below road sightline "+str(wheel_screen/Vector2(b.stage.size)))
+		check(cab.labels[2].text!="MAP","Maps is an app, no hardware key")
 		var art:=b.exterior_model
 		var hood:MeshInstance3D=cab.get_node("Bonnet")
 		check(hood.mesh==art.find_child("body*",true,false).mesh,"driver sees exterior body mesh")
@@ -76,8 +81,20 @@ func run() -> void:
 			point_at(b,cab.phone.global_position,"map")
 		click(b)
 		check(b.hud.map_open,"dashboard opens map")
+		var device=b.hud.device
+		var nav=cab.navigation if cab.touch_display() else cab.phone
+		device._process(.4)
+		check(nav.editing and nav.display.material_override==device.ink,"real dashboard glass")
+		for point:Vector2 in [Vector2(8,8),device.pixels-Vector2(8,8),device.pixels*.5]:
+			var projected:Vector2=device.to_screen(point)
+			check(Rect2(Vector2.ZERO,device.size).has_point(projected) and point.distance_to(device._hit(projected))<1.,"touch projection")
+		b.hud.sheet.audio.pressed.emit()
+		b.hud.sheet.audio_page.get_node("Mute").pressed.emit()
+		check(not cab.media.setting and b.hud.sheet.audio_page.visible,"audio app controls the radio")
+		b.hud.sheet.audio_page.get_node("Mute").pressed.emit()
+		b.hud.sheet.audio.pressed.emit()
 		press(b,KEY_ESCAPE)
-		check(not b.hud.map_open,"close map")
+		check(not b.hud.map_open and not nav.editing and not nav.display.material_override,"close map")
 		for i in 3:
 			point_at(b,cab.navigation.to_global(cab.button_at(0)),"beams")
 			click(b)
@@ -138,7 +155,7 @@ func run() -> void:
 			press(b,KEY_F)
 			check(not b.automatic and b.hud.toast.contains("built-in tablet"),"Manual-only car explains the restriction")
 		b.manual()
-		point_at(b,cab.navigation.to_global(cab.button_at(2)),"map" if cab.touch_display() else "mute")
+		point_at(b,cab.navigation.to_global(cab.button_at(2)),"mute")
 		point_at(b,cab.doors[0].to_global(Vector3(.08,.711,.449)),"door0")
 		click(b)
 		b.update_camera(.55)

@@ -21,6 +21,7 @@ const DARK="243b45"
 const WHITE="fff2d7"
 const GLASS="40606c"
 var solids:Array[Rect2]=[]
+var lamp_points:Array[Vector2]=[]
 var seats:Array[Vector3]=[] # x, z and outward direction on the x axis
 var house_doors:Dictionary={}
 var properties:Dictionary={}
@@ -67,6 +68,10 @@ func build(origin:Vector2,places:Array,surface:ShaderMaterial,district:String,in
 	var pier:=-1
 	for place in places:
 		if place.kind in ["fuel","clinic"]:
+			if place.kind=="clinic":
+				_paint=surface.duplicate() as ShaderMaterial
+				Surfaces.bind(_paint)
+				_paint.set_shader_parameter("clinic",Vector3(place.x,place.z,1.))
 			facade(place,district)
 			_bake(self)
 			return
@@ -131,6 +136,7 @@ func build(origin:Vector2,places:Array,surface:ShaderMaterial,district:String,in
 		_box(p.x,3.99,z+side*.49,.12,.16,1.14,DARK)
 		_box(p.x,3.94,z+side*1.15,.59,.15,.66,INK)
 		_box(p.x,3.84,z+side*1.15,.51,.08,.61,LIGHT)
+		lamp_points.append(Vector2(p.x,z+side*1.15))
 		solids.append(Rect2(p.x-.14,z-.14,.28,.28))
 		if special or not (sides&(8 if side<0 else 2)):continue
 		# The long side of each corner shop faces a tree-lined avenue.
@@ -139,7 +145,7 @@ func build(origin:Vector2,places:Array,surface:ShaderMaterial,district:String,in
 			if places.any(func(lot):return lot.kind=="home" and (lot.x-p.x)*side>0. and (lot.z-p.y)*offset>0.):continue
 			var x:=p.x+side*14.93
 			var y:float=p.y+offset
-			if places.any(func(lot):return lot.kind=="restaurant" and not Parking.nearby(lot,Vector2(x,y)).is_empty()):continue
+			if places.any(func(lot):return lot.kind in ["restaurant","parking"] and not Parking.nearby(lot,Vector2(x,y)).is_empty()):continue
 			var k:float=_rng.randf_range(.85,1.17)
 			_box(x,.051,y,1.02,.11,1.49,INK)
 			_box(x,.113,y,.94,.025,1.39,"6e8e55")
@@ -368,6 +374,9 @@ func green_space(center:Vector2,region:String) -> void:
 # Keep the street address at the doorway. A parcel is wider towards
 # the middle of the block, leaving the cross street and sidewalk clear.
 func facade(place:Dictionary,region:String) -> void:
+	if place.kind=="parking":
+		Parking.build(self,place)
+		return
 	if place.kind in ["fuel","clinic"]:
 		station=Relay.new() if place.kind=="fuel" else Clinic.new()
 		add_child(station)
@@ -512,7 +521,7 @@ func custom_property(place:Dictionary) -> void:
 	var interior:=art.get_node_or_null("WindowInterior") as Facade.Contents
 	if interior:interiors.append(interior)
 	var horizontal:=inward if house else side*.96
-	var door_x:float=Facade.PORCH+Facade.YARD_ORIGIN.x if planned else 6.6 if house else 6.
+	var door_x:float=Facade.PORCH+Facade.YARD_ORIGIN.x-Facade.expansion(place).x+Facade.ENTRY_SHIFT*inward*side if planned else 6.6 if house else 6.
 	var origin:=Vector3(float(place.x)+door_offset(place)-horizontal*door_x,0.,float(place.z)+side*(Facade.FRONT if planned else 2.67))
 	art.transform=Transform3D(Basis.from_scale(Vector3(horizontal,1.,side)),origin)
 	for i in art.panes.size():
@@ -531,12 +540,12 @@ func custom_property(place:Dictionary) -> void:
 				var center:=Vector2(frame.origin.x,frame.origin.z)
 				entrances[key]=Transform2D(Vector2(frame.basis.x.x,frame.basis.x.z),normal,center)
 			house_doors[place.id]=entrances
-		var bay:=Vector2(origin.x+inward*(door_x+Facade.DRIVE),origin.z-Facade.BAY_DEPTH*side)
+		var bay:=Vector2(origin.x+inward*(Facade.PORCH+Facade.YARD_ORIGIN.x+Facade.DRIVE),origin.z-Facade.BAY_DEPTH*side)
 		if place.get("hasGarage",true):
 			if place.mine:
-				for s in [-1,1]:solids.append(Rect2(bay+Vector2(1.46*s-.09,-2.99),Vector2(.18,5.98)))
-				solids.append(Rect2(bay+Vector2(-1.51,-2.94*side-.07),Vector2(3.02,.14)))
-			else:solids.append(Rect2(bay-Vector2(1.55,2.99),Vector2(3.1,5.98)))
+				for s in [-1,1]:solids.append(Rect2(bay+Vector2(Facade.GARAGE_POST*s-Facade.GARAGE_WALL*.5,-2.99),Vector2(Facade.GARAGE_WALL,5.98)))
+				solids.append(Rect2(bay+Vector2(-Facade.GARAGE_HALF,-2.94*side-.07),Vector2(2.*Facade.GARAGE_HALF,.14)))
+			else:solids.append(Rect2(bay-Vector2(Facade.GARAGE_HALF,2.99),Vector2(2.*Facade.GARAGE_HALF,5.98)))
 	else:
 		var left:=minf(origin.x+(1.8 if house else 0.)*horizontal,origin.x+12.*horizontal)
 		solids.append(Rect2(left,place.z-2.67,10.2 if house else 11.52,5.34))
@@ -575,7 +584,10 @@ func garage(x:float,z:float,side:float,inward:float,wall:String,trim:String,open
 	else:
 		for i in [-1,1]:_box(x+1.41*i,.013,z+side*4.5,.064,.013,2.81,WHITE)
 		_box(x,2.78,z+side*1.74,1.87,.064,.21,LIGHT)
-	solids.append(Rect2(x-1.82,z-3.21,3.64,6.42))
+	if open:
+		for s in [-1,1]:solids.append(Rect2(x+1.73*s-.09,z-3.21,.18,6.42))
+		solids.append(Rect2(x-1.755,z-side*3.13-.09,3.51,.18))
+	else:solids.append(Rect2(x-1.82,z-3.21,3.64,6.42))
 
 func signboard(title:String,p:Vector3,side:float) -> void:
 	var lettering:=Label3D.new()

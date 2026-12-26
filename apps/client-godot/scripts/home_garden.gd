@@ -4,8 +4,9 @@ extends "res://scripts/exterior_editor.gd"
 const Elevation=preload("res://scripts/home_lot_preview.gd")
 const Draft=preload("res://scripts/home_draft.gd")
 var builder
-var sky:Panel
-var source_floors:Array
+var source_walls:Array
+var show_roof:=false
+var landscape:Grounds
 var grab:=Vector2.INF
 var dragging:=false
 var erase_index:=-1
@@ -17,60 +18,117 @@ func mount(home) -> void:
 	set_process_input(false)
 	set_process(false)
 	UI.place(self,paper,Rect2(Vector2.ZERO,size))
-	panel=Panel.new()
-	panel.add_theme_stylebox_override("panel",UI.box(WHITE,Color.TRANSPARENT,24))
-	UI.place(paper,panel,Rect2(Vector2.ZERO,size))
-	UI.text(panel,Rect2(22,10,218,43),"Home garden",25,INK,780,HORIZONTAL_ALIGNMENT_LEFT,true)
-	count=UI.text(panel,Rect2(231,12,145,40),"",16,SEA,800,HORIZONTAL_ALIGNMENT_RIGHT)
-	sky=Panel.new()
-	sky.mouse_filter=MOUSE_FILTER_IGNORE
-	sky.show_behind_parent=true
-	sky.add_theme_stylebox_override("panel",UI.box(builder.view.lens.environment.background_color,Color.TRANSPARENT,0))
-	builder.stage.add_child(sky)
-	sky.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	panel=paper
+	count=builder.catalog.total
 	view=Preview.new()
-	sky.add_child(view)
+	builder.stage.add_child(view)
 	view.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
-	view.yaw=PI*.25
 	controls.delete=builder.controls.store
 	read_lot()
-	view.mouse_filter=MOUSE_FILTER_IGNORE
+	builder.view.camera_changed.connect(frame)
 	for label in ["Garden","Ground","Building"]:
-		var button:=Catalog.button(panel,Rect2(16+124*tabs.size(),61,117,43),label,select_tab.bind(label),PALE,16)
+		var button:=Catalog.button(panel,Rect2(16+124*tabs.size(),0,117,43),"Decor" if label=="Garden" else label,select_tab.bind(label),PALE,16)
 		tabs[label]=button
 	if state.rental:
 		tabs.Building.disabled=true
 		tabs.Building.tooltip_text="Rental walls and roofs stay fixed."
 	elif state.get("hasGarage",true):
-		controls.garage=Catalog.button(panel,Rect2(16,674,365,42),"",move_garage)
+		controls.garage=Catalog.button(panel,Rect2(16,565,365,42),"",move_garage)
 		controls.garage.tooltip_text="Swap sides from the street. The garden and driveway follow the garage."
 	if state.has("parcelShape"):
-		controls.grounds=Catalog.button(panel,Rect2(16,674,365,42),"Landscape grounds",open_grounds)
-	select_tab("Garden")
+		controls.grounds=Catalog.button(panel,Rect2(16,565,365,42),"Landscape grounds",open_grounds)
+
+func release() -> void:
+	builder.view.camera_changed.disconnect(frame)
+	if landscape:landscape.free()
+	view.hold({})
+	view.model.free()
+	view.hide()
+	view.queue_free()
+	hide()
+	queue_free()
+
+func show_plan(on:bool) -> void:
+	view.visible=on
+	view.model.visible=on
+	if landscape:landscape.visible=on
+
+func activate(active:bool) -> void:
+	visible=active
+	if active:
+		if not content:select_tab("Garden")
+		else:refresh()
+	else:
+		aim(Preview.EMPTY)
+		view.point(Preview.EMPTY,true,false)
+	read_lot()
 
 func read_lot() -> void:
 	var home:Draft=builder.draft
-	var changed:=not is_same(source_floors,home.floors) or not is_same(state,home.state.outside)
+	var covered:bool=builder.editing_yard and tab=="Building"
+	var changed:=not is_same(state,home.state.outside) or covered!=show_roof
+	if not changed:
+		changed=source_walls.size()!=(home.floors.size() if covered else 1)
+		for i in source_walls.size():
+			if changed or not is_same(source_walls[i],home.floors[i].walls):
+				changed=true
+				break
 	if not changed and is_same(draft,home.yard):return
 	state=home.state.outside
 	draft=home.yard
-	source_floors=home.floors
 	if changed:
-		var snapshot:=Elevation.from_draft(home)
+		show_roof=covered
+		var snapshot:=Elevation.shell(home,show_roof)
+		source_walls.clear()
+		for i in snapshot.levels.size():source_walls.append(home.floors[i].walls)
 		var place:Dictionary=state.merged({"kind":kind,"id":id,"exterior":draft,
-			"snapshot":snapshot,"stories":snapshot.levels.size()},true)
-		if not view.surface:view.setup(place)
+			"snapshot":snapshot,"stories":home.floors.size(),"fromInside":not show_roof},true)
+		if not view.surface:view.attach(builder.view,place)
 		else:view.model.setup(place)
 	else:view.model.show_layout(draft)
-	view.camera()
-	aim(Preview.EMPTY)
-	refresh()
+	if draft.objects and not view.icons:view.make_atlas()
+	update_landscape()
+	if builder.editing_yard:
+		aim(Preview.EMPTY)
+		refresh()
+
+# Both input paths use the room's orthographic lens. Fit the whole deed,
+# including an off-centre house or a mirrored garage, on Fit and resize.
+func frame() -> void:
+	var room=builder.view
+	if room.eye_view:return
+	var bounds:=view.model.boundary
+	if landscape:
+		var parcel:Dictionary=state.yard.parcel
+		var extra:Vector2i=Vector2i(int(parcel.across)-1,int(parcel.back)-1)*Art.Facade.LOT
+		if view.model.extra_left:extra.x=-extra.x
+		bounds=bounds.merge(Rect2i(bounds.position+Vector2i(extra.x,-extra.y),bounds.size))
+	var center:=Vector2(bounds.position)+Vector2(bounds.size)*.5+Art.YARD_ORIGIN
+	var extent:=Vector2(bounds.size)*view.model.transform.basis.x.length()
+	var yaw:float=room.angle-(PI*.25 if view.overhead else 0.)
+	var pitch:=PI*.5-.0001 if view.overhead else PI*.225
+	var width:=absf(cos(yaw))*extent.x+absf(sin(yaw))*extent.y
+	var depth:=absf(sin(yaw))*extent.x+absf(cos(yaw))*extent.y
+	var height:float=Art.Facade.STOREY*view.model.address.snapshot.levels.size()+1.8 if show_roof else 3.
+	var aspect:float=room.size.max(Vector2.ONE).aspect()
+	var fitted:=maxf(width+1.2,(depth*sin(pitch)+height*cos(pitch)+1.2)*aspect)
+	var focus:Vector3=view.model.transform*Vector3(center.x,height*.5,center.y)+room.pan
+	var back:=Vector3(sin(yaw)*cos(pitch),sin(pitch),cos(yaw)*cos(pitch))
+	var lens:=view.lens
+	lens.size=fitted*room.zoom
+	var distance:=maxf(55.+height,lens.size/aspect+height+24.)
+	lens.far=maxf(140.,distance*2.1)
+	lens.look_at_from_position(focus+back*distance,focus)
+	room.renderer.strokes.set_shader_parameter("key_direction",lens.basis.inverse()*room.sunlight.basis.z)
+	view.queue_redraw()
 
 func select_tab(next:String) -> void:
+	if next=="Garden" and not view.icons:view.make_atlas()
 	super.select_tab(next)
 	if not content:return
-	content.position=Vector2(16,112)
-	content.scale=Vector2.ONE*(365./404.)
+	content.position=Vector2(29,49)
+	content.scale=Vector2.ONE*.84
+	read_lot()
 
 func refresh() -> void:
 	if controls.has("grounds"):
@@ -79,8 +137,9 @@ func refresh() -> void:
 	if controls.has("garage"):
 		controls.garage.visible=tab=="Building"
 		controls.garage.text="Move garage right" if view.model.address.flipPlan else "Move garage left"
-	refresh_cards()
-	if builder.editing_yard:builder.update_controls()
+	if builder.editing_yard:
+		refresh_cards()
+		builder.update_controls()
 
 func hint() -> void:
 	# The home HUD shows the active object and placement error in its toast.
@@ -104,17 +163,79 @@ func prompt() -> String:
 func say(message:String) -> void:
 	builder.say(message)
 
-func dialog_root() -> Control:
-	return builder
+# Render a preset on the adjoining land using the same district mesh,
+# anchored in plan space. Keep it across furniture and decoration edits.
+func update_landscape() -> void:
+	var place:=view.model.address
+	var design:String=place.exterior.get("grounds","lawn")
+	if landscape and landscape.get_meta("design")!=design:landscape.free()
+	if design!="lawn" and place.has("parcelShape"):
+		if not landscape:
+			landscape=Grounds.new()
+			landscape.set_meta("design",design)
+			builder.view.room.add_child(landscape)
+			landscape.visible=view.model.visible
+			landscape._paint=view.model.surface
+			landscape.extra_grounds(place,{})
+			landscape._bake(landscape)
+		var street:=Art.Facade.to_street(place,builder.draft.limit.size,0,Grounds.door_offset(place),place.exterior)
+		landscape.transform=street.affine_inverse()
+	view.grid_sections.clear()
+	frame()
 
 func open_grounds() -> void:
-	if busy or builder.dialog:return
-	super.open_grounds()
+	if busy or builder.dialog or not state.has("parcelShape"):return
+	cancel()
+	view.point(Preview.EMPTY,true,false)
+	dialog=UI.block(builder,Rect2(0,0,1600,900),Color.TRANSPARENT)
+	dialog.mouse_filter=MOUSE_FILTER_STOP
 	builder.dialog=dialog
+	var box:=Panel.new()
+	box.add_theme_stylebox_override("panel",UI.box(WHITE,Color.TRANSPARENT,24))
+	UI.place(dialog,box,Rect2(Vector2.ZERO,builder.catalog.size))
+	controls.grounds_panel=box
+	fit_grounds()
+	UI.text(box,Rect2(22,12,354,47),"Landscape grounds",25,INK,780,HORIZONTAL_ALIGNMENT_LEFT,true)
+	UI.text(box,Rect2(22,65,350,100),"Choose a design for the extra land. Open lawn brings back any paving and decorations you placed there.",17,MID,610).autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	controls.designs={}
+	for design in DESIGNS:
+		controls.designs[design]=Catalog.button(box,Rect2(16,186+78*controls.designs.size(),365,62),DESIGNS[design],try_design.bind(design),PALE,19)
+	Catalog.button(box,Rect2(16,650,149,56),"Cancel",dismiss)
+	controls.apply_grounds=Catalog.button(box,Rect2(175,650,206,56),"Use design",apply_grounds,LIME)
+	var current:String=draft.get("grounds","lawn")
+	try_design(current)
+	controls.designs[current].grab_focus()
+
+func fit_grounds() -> void:
+	controls.grounds_panel.position=builder.catalog.position
+	controls.grounds_panel.scale=builder.catalog.scale
+
+func try_design(design:String) -> void:
+	dialog.set_meta("design",design)
+	for key in controls.designs:Catalog.skin(controls.designs[key],LIME if key==design else PALE)
+	if design==view.model.address.exterior.get("grounds","lawn"):return
+	view.model.show_layout(draft.merged({"grounds":design},true))
+	update_landscape()
+
+func apply_grounds() -> void:
+	var design:String=dialog.get_meta("design")
+	if design!=draft.get("grounds","lawn"):
+		if design!=view.model.address.exterior.get("grounds","lawn"):try_design(design)
+		# try_design already built the immutable replacement in the scene.
+		draft=view.model.address.exterior
+		builder.draft.set_yard(draft)
+		say(DESIGNS[design]+" selected. Save changes to update the grounds.")
+		refresh()
+	dismiss()
 
 func dismiss() -> void:
 	builder.dialog=null
+	controls.erase("grounds_panel")
 	super.dismiss()
+	if not is_same(view.model.address.exterior,draft):
+		view.model.show_layout(draft)
+		update_landscape()
+	aim(Preview.EMPTY)
 
 func remember() -> void:
 	# The old design is still referenced by the shared undo stack and by
@@ -124,19 +245,17 @@ func remember() -> void:
 func redraw() -> void:
 	builder.draft.set_yard(draft)
 	super.redraw()
+	update_landscape()
 
 func turn(direction:int) -> void:
-	if not direction:
-		view.zoom=1.
-		view.pan=Vector3.ZERO
-		view.yaw=0. if view.overhead else PI*.25
-	view.spin(direction*PI*.5)
-	aim(Preview.EMPTY)
+	# Moving the garage must not reset the room camera.
+	if direction:builder.camera(KEY_Q if direction<0 else KEY_E)
 
 func toggle_overhead() -> void:
 	if busy:return
 	view.overhead=not view.overhead
-	turn(0)
+	frame()
+	builder.aim()
 	builder.update_controls()
 
 func placing() -> bool:
@@ -152,18 +271,19 @@ func cancel_tool() -> void:
 	if tab=="Ground" and paint_start==Preview.EMPTY:select_tab("Garden")
 	else:cancel()
 
+func point_at(pos:Vector2) -> void:
+	var tile:Vector2i=Preview.EMPTY
+	if Rect2(Vector2.ZERO,view.size).has_point(pos):
+		tile=view.location(pos,draft.objects if tab=="Garden" and not held else [])
+	if tile!=target:aim(tile)
+
 func stage_input(event:InputEvent) -> void:
 	if busy or dialog or not event is InputEventMouse:return
 	if not Rect2(Vector2.ZERO,view.size).has_point(event.position):
 		if event is InputEventMouseButton and not event.pressed and event.button_index==MOUSE_BUTTON_LEFT:cancel()
 		aim(Preview.EMPTY)
 		return
-	if held and event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
-		rotate_item(1 if event.button_index==MOUSE_BUTTON_WHEEL_UP else -1)
-		return
-	view.camera_input(event)
-	var tile:=view.location(event.position,draft.objects if tab=="Garden" and not held else [])
-	if tile!=target:aim(tile)
+	var tile:=target
 	if grab!=Vector2.INF and grab.distance_to(event.position)>5.:dragging=true
 	if not event is InputEventMouseButton:return
 	if event.button_index==MOUSE_BUTTON_RIGHT and event.pressed:

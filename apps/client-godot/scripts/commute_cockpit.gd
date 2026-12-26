@@ -22,6 +22,8 @@ var bike:=false
 var angle:=0.
 var phase:=0.
 var eye:=Vector3.ZERO
+var seat_height:=0.
+const ROAD_PITCH:=-.025
 var previous_yaw:=0.
 
 
@@ -67,12 +69,15 @@ func setup(renderer,cycle:bool,width:float,day:float,view) -> void:
 		phase=.8
 	else:
 		position.x=-width*.18
-		eye=Vector3(0,1.261,.175)
 		# Keep both palms within reach at full lock on the seated rig.
 		controls.position=Vector3(0,.921,-.325)
 		cabin_view=preload("res://scripts/car_cabin.gd").new()
 		add_child(cabin_view)
 		cabin_view.setup(view,day)
+		# The trim sets the sill height. Suspension travel is relative to
+		# that fitted height, including on low coupes and taller vehicles.
+		seat_height=position.y
+		eye=Vector3(0,minf(1.365,.961+cabin_view.pane_height-.135),.135)
 	pose(0.,0.,0.)
 
 func seat_passenger(renderer,character:Dictionary) -> void:
@@ -231,7 +236,7 @@ func update(view,dt:float) -> void:
 		view.handling.suspension(view,dt)
 		var chassis:Vector3=view.handling.chassis
 		rotation=Vector3(chassis.x,0.,chassis.z)
-		position.y=chassis.y+position.x*sin(chassis.z)
+		position.y=seat_height+chassis.y+position.x*sin(chassis.z)
 	var lean:=smoothstep(.38,1.24,-view.pitch)
 	view.lens.position=global_transform*(eye+Vector3.FORWARD*lean*(.045 if bike else .098))
 	if from_right:view.lens.position+=global_basis.x*(-2.*position.x)

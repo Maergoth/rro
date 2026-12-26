@@ -254,8 +254,10 @@ function drinkRound(t,mixed=false){
   const table=p=>workStop(view().layout,reg,"",{},0,guests(p).tableObjectId);
   const bar=workStop(view().layout,reg,"pour",{},0);
   if(mixed){
+    const pass=workStop(view().layout,reg,"inspect",{},0);
+    go(pass);
+    send("floor.tray",{objectId:pass.objectId,operation:"take",size:"large"});
     go(bar);
-    send("floor.tray",{objectId:bar.objectId,operation:"take",size:"large"});
   }
   const before=xp();
   const stage=drink=>{
@@ -490,7 +492,7 @@ test("spilling a mixed tray keeps the handed-out glass and frees only the missin
   assert.equal(stage("soda").context.drinkTray,1);
 });
 
-test("mixed drink claims reject invalid or unavailable siblings atomically and cap the tray at 16 glasses",t=>{
+test("mixed drink claims reject invalid or unavailable siblings atomically and cap the tray at 8 glasses",t=>{
   const {db,order,send,stage,before,xp,request}=drinkRound(t,true);
   const first=stage("soda"),other=stage("lime");
   const claim=drinkLoads=>send("task.claim",{taskId:first.id,drinkLoads,visual:true});
@@ -512,11 +514,11 @@ test("mixed drink claims reject invalid or unavailable siblings atomically and c
   const update=db.prepare("UPDATE service_tasks SET context_json=json_set(context_json,'$.pouredBy',?,'$.drinkTray',?) WHERE id=?");
   update.run("other-worker",1,other.id);
   reject([other.id],409);
-  // The two-top and a 15-person round exceed the cap despite only two tickets.
-  update.run(other.context.pouredBy,15,other.id);
+  // The two-top and a seven-person round exceed the cap despite only two tickets.
+  update.run(other.context.pouredBy,7,other.id);
   reject([other.id],409);
-  update.run(other.context.pouredBy,14,other.id);
-  assert.equal(claim([other.id]).challenge.balance.weights.length,16);
+  update.run(other.context.pouredBy,6,other.id);
+  assert.equal(claim([other.id]).challenge.balance.weights.length,8);
 });
 
 test("A rejected drink stays on the tray, and a pass across the table settles only once",t=>{
@@ -1357,7 +1359,10 @@ for(const handoff of ["employee","NPC"])test("greeting "+(handoff==="employee"?"
 
 test("on a joined table, drinks travel from the bar, mixed sides from the pass and empties to the dish pit",t=>{
   const {id,db,house,account,live,view,go,send,job,tick,play}=shift(t,"chef");
-  setMenu(db,house,account.characterId,{mains:["house"],sides:["fries","salad"],drinks:["soda"],bulk:false,starters:[],desserts:[]});
+  // The venue's usual tea can split the first round into hot and iced tickets.
+  // Use one preparation so sixteen diners always need two full pass trays.
+  setMenu(db,house,account.characterId,{mains:["house"],sides:["fries","salad"],drinks:["soda"],variations:{soda:"cola"},
+    bulk:false,starters:[],desserts:[]});
   db.prepare("UPDATE service_shifts SET seating_limit=0 WHERE id=?").run(id);
   tick(PREP_MS);
   db.prepare("UPDATE service_shifts SET seating_limit=8 WHERE id=?").run(id);
@@ -1420,8 +1425,15 @@ test("on a joined table, drinks travel from the bar, mixed sides from the pass a
   play("server-beverage-discovery",party);
   const drink=job(delivery,party);
   assert.equal(drink.stop.label,"the drinks station");
+  assert.equal(drink.context.drinkTray,8);
   assert.throws(()=>send("floor.pickup",{taskId:drink.id}),/tray/);
-  send("floor.tray",{objectId:drink.stop.objectId,operation:"take",size:"large"});
+  send("floor.tray",{objectId:drink.stop.objectId,operation:"take",size:"small"});
+  assert.throws(()=>send("task.claim",{taskId:drink.id,visual:true}),/small tray holds 4 drinks/);
+  send("floor.tray",{objectId:drink.stop.objectId,operation:"return"});
+  const pass=workStop(view().layout,reg,"inspect",{},0);
+  go(pass);
+  send("floor.tray",{objectId:pass.objectId,operation:"take",size:"large"});
+  go(drink.stop);
   const loaded=send("task.claim",{taskId:drink.id,visual:true});
   assert.ok(loaded.challenge.balance);
   send("task.action",{taskId:drink.id,phase:0,inputs:visualAnswer(loaded.challenge)});

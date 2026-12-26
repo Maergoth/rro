@@ -106,8 +106,86 @@ func check_restaurant_blocks() -> void:
 					for other in parking:check(not strip.grow(-.01).intersects(other),"Overlapping spaces")
 					parking.append(strip)
 
+func check_utility_parking() -> void:
+	var data:=fixture(14.)
+	# All four plot corners. Deliberately retain stale scenery on each
+	# parking parcel, as can happen on a places refresh ahead of chunks.
+	var venues:=[
+		pier.merged({"kind":"dealer","id":"car-shop","name":"Motor Row","x":140,"z":170,"parkingLot":{"x":150,"z":150,"facing":1}},true),
+		pier.merged({"kind":"clinic","id":"clinic-0","name":"Clinic","x":220,"z":210,"branchName":"Central","parkingLot":{"x":250,"z":210,"facing":-1}},true),
+		pier.merged({"kind":"fuel","id":"fuel-0","name":"Relay","x":100,"z":210,"branchName":"West","parkingLot":{"x":130,"z":230,"facing":1}},true),
+		pier.merged({"z":250,"parkingLot":{"x":150,"z":250,"facing":-1}},true)]
+	data.places.append_array(venues)
+	var b:=make(data)
+	b.activity.set_process(false)
+	for actor in b.activity.cars+b.activity.walkers:actor.node.hide()
+	b.car_width=2.38
+	b.car_length=5.27
+	for site in venues:
+		var lot:=Parking.parcel(site)
+		var cell:=Street.Preparation.cell(lot)
+		var entries:Array=b.map_blocks[cell]
+		check(entries.has(lot) and entries.size()>1 and entries.filter(func(item):return Street.point(item)==Street.point(lot)).size()==1,"Replace just the parking plot "+site.id)
+		check(b.batches.has(cell) and not b.batches[cell].seats.is_empty(),"Furnished parking court "+site.id)
+		var start:=0 if site.kind=="dealer" else 6
+		check(Parking.count(site)==start+6,"Retain original spaces "+site.id)
+		var center:=Street.point(lot)+Vector2(3. if fposmod(lot.x,40.)<20. else -3.,-3.*lot.facing)
+		var bounds:=Rect2(center-Vector2.ONE*7.,Vector2.ONE*14.)
+		var slots:Array[Rect2]=[]
+		for i in 6:
+			var space:=Parking.slot(site,start+i)
+			var at:=Street.point(space)
+			check(space==Parking.slot(lot,i) and b.parking_space(at)==space,"Correct space address "+str(space))
+			var span:=Vector2(5.95,3.2) if i<4 else Vector2(3.2,5.95)
+			var stripe:=Rect2(at-span*.5,span)
+			check(bounds.encloses(stripe),"All stripes inside deed "+str(space))
+			for other in slots:check(not stripe.grow(-.01).intersects(other),"Rows overlap "+str(space))
+			slots.append(stripe)
+			var road:=Parking.entrance(space)
+			check(b.roads.contains(road,.1),"Open driveway "+str(space))
+			for step in 18:
+				var p:=at.lerp(road,step/17.)
+				check(b.contacts.contact(b,p,space.yaw,true)=="","Clear aisle "+str([space,p]))
+			b.parking=space
+			b.park_model(space)
+			check(b.walkable(b.exit_point()) and b.legal_pose(at,space.yaw+PI),"Step out or resume backed into "+str(space))
+		var old_venue=b.batches[Street.Preparation.cell(site)]
+		var old_lot=b.batches[cell]
+		var busy:Array=data.places.duplicate(true)
+		busy[data.places.find(site)].takenBays=1<<(start+5)
+		b.update_places(busy)
+		b.build_more(10)
+		var last:=Parking.slot(site,start+5)
+		var point:=Street.point(last)
+		check(is_instance_valid(old_venue) and not is_instance_valid(old_lot),"Only the gate's block rebuilt "+site.id)
+		check(b.parking_space(point).get("taken",false) and not b.legal_pose(point,last.yaw),"Occupied gate "+site.id)
+		b.update_places(data.places)
+		b.build_more(10)
+		check(b.parking_space(point)==last and b.legal_pose(point,last.yaw),"Reopened gate "+site.id)
+		b.board()
+		stop_in_space(b,last,Vector2(.1,.08),PI)
+		exit_driver_door(b)
+		if b.exit_motion:b.arrival.custom_step(2.)
+		check(not b.driving and b.parking.bay==start+5 and b.parked_address()==site.id and b.can_board(),"Park by exiting, facing in "+site.id)
+		b.board()
+		b.leave_garage()
+		if b.arrival:b.arrival.custom_step(2.)
+		check(b.legal_pose(b.position_2d,b.yaw),"Drive away onto the perpendicular street "+site.id)
+		b.disembark()
+		if b.exit_motion:b.arrival.custom_step(2.)
+	var key:=Street.Preparation.cell(venues[0].parkingLot)
+	b.position_2d=Vector2(750.,750.)
+	b.update_chunks({"chunks":[]})
+	check(not b.batches.has(key) and not b.map_blocks.has(key),"Visitor parking unloads with the district")
+	b.position_2d=Street.point(home)
+	b.update_chunks(data)
+	b.build_more(100)
+	check(b.batches.has(key) and b.map_blocks[key].has(Parking.parcel(venues[0])),"Visitor parking reappears on return")
+	b.free()
+
 func run() -> void:
 	check_restaurant_blocks()
+	check_utility_parking()
 	cafe.merge({"shopShape":"block","buildWidth":24,"buildHeight":16},true)
 	var data:=fixture(14.)
 	# Mimic authoritative chunk masking, including both rows of rear bays.
@@ -137,18 +215,30 @@ func run() -> void:
 	b.drive(Vector2.UP,.01)
 	if b.arrival:b.arrival.custom_step(2.)
 	check(b.legal_pose(b.position_2d,b.yaw) and not b.in_garage,"Departure returns to cross street")
-	b.position_2d=Parking.entrance(Parking.slot(busy,1))-Vector2(1.7,0.)
-	b.nearest()
-	press(b,KEY_G)
-	check(not b.arrival and b.hud.toast.contains("taken"),"A reserved bay rejects manual parking")
-	b.position_2d=Parking.entrance(Parking.slot(busy,5))-Vector2(1.7,0.)
-	b.nearest()
+	stop_in_space(b,Parking.slot(busy,1))
+	b.step_out()
+	check(b.driving and not b.arrival and b.hud.toast.contains("taken"),"A reserved bay rejects manual parking")
+	var last:=Parking.slot(busy,5)
+	stop_in_space(b,last,Vector2.ZERO,PI*.5)
+	b.step_out()
+	check(b.driving and b.hud.toast.contains("Line up"),"Crosswise vehicle must straighten first")
+	stop_in_space(b,last,Vector2(1.35,0.))
+	b.step_out()
+	check(b.driving and b.hud.toast.contains("Line up"),"Near a bay is not inside it")
+	stop_in_space(b,last,Vector2(.3,.15),PI-.1)
+	b.speed=.8
+	b.step_out()
+	check(b.driving and not b.arrival,"Do not exit or reserve while moving")
+	b.speed=0.
 	b.hud.refresh(8.)
-	check(b.hud.action.text.contains("bay 6"),"Driver sees the manual bay shortcut "+b.hud.action.text)
+	check(b.hud.action.text.contains("Bay 6") and b.hud.action.text.contains("Get out"),"Driver sees aligned bay "+b.hud.action.text)
 	press(b,KEY_G)
-	if b.arrival:b.arrival.custom_step(2.)
+	check(b.driving and not b.arrival,"A parking key cannot snap or reserve a bay")
+	var actual:=b.position_2d
+	var angle:=b.yaw
+	exit_driver_door(b)
 	if b.exit_motion:b.arrival.custom_step(2.)
-	check(b.parking.bay==5 and b.can_board(),"Manual parking and boarding")
+	check(b.parking.bay==5 and b.can_board() and Street.point(b.parking)==actual and b.parking.yaw==angle,"Manual exit preserves pose and boarding")
 	b.parking={"x":170.,"z":201.7,"kind":"street","yaw":-PI*.5}
 	b.park_model(b.parking)
 	b.position_2d=Street.door(pier)

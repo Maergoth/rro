@@ -13,6 +13,8 @@ var first:=false
 var pending_exterior:Dictionary
 var committed:Dictionary={}
 var observers:StreetPlayers
+var exit_path:Array[Vector3]=[]
+var opening:=false
 
 func setup(owner_builder,arrival) -> void:
 	set_process(false)
@@ -24,7 +26,7 @@ func setup(owner_builder,arrival) -> void:
 				street=arrival
 				street.hide()
 				street.reparent(self,false)
-				street.position_2d=Street.door(lot)
+				if street.entering_door.x<0:street.position_2d=Street.door(lot)
 				street.destination={}
 				street.free_roam=true
 				street.manual()
@@ -81,7 +83,7 @@ func install(lot:Dictionary) -> void:
 	committed=builder.draft.state.get("snapshot",{})
 	street.frozen=true
 	street.process_mode=Node.PROCESS_MODE_DISABLED
-	street.district.process_mode=Node.PROCESS_MODE_DISABLED
+	street.district.process_mode=Node.PROCESS_MODE_PAUSABLE
 	street.hud.hide()
 	street.veil.hide()
 	street.update_camera()
@@ -146,7 +148,9 @@ func needs_work() -> bool:
 	return first and (street.district.visible or not street.pending.is_empty() or (street.nearby_cabin() and level==0))
 
 func looking_out() -> bool:
-	return first and is_instance_valid(street) and street.district.visible and builder.view.is_visible_in_tree()
+	if not first or not is_instance_valid(street) or not street.district.visible or not builder.view.is_visible_in_tree():return false
+	var view=builder.view
+	return view.get("open_site") or view.street_sight.can_see(view.lens,view.map_size,view.WALL_HEIGHT)
 
 func exit_snapshot(lots:Array) -> Dictionary:
 	var latest:Dictionary=builder.newer if builder.newer else builder.draft.state
@@ -165,13 +169,55 @@ func exit_snapshot(lots:Array) -> Dictionary:
 	outside.levels=snapshot.levels.map(func(storey):return {"windows":storey.windows})
 	return outside
 
+# Keep the room, player input owner and street camera in the same scene
+# until the last stride is complete, including when E was used at reach.
+func walk_out() -> bool:
+	var view=builder.view
+	if not street or not first or level or not view is Room or not exit_path.is_empty():return false
+	var key:Vector2i=view.exit_door
+	var gates:=street.house_entrances(origin,true)
+	if not gates.has(key):return false
+	var gate:Transform2D=gates[key]
+	street.leave_house(origin,key,view.yaw,view.pitch)
+	var landing:=street.position_2d
+	if not street.walkable(landing) or landing.distance_to(gate.origin)>1.:
+		builder.say("The doorway is blocked.")
+		return true
+	opening=key==Vector2i(2,builder.draft.entry.x) and is_instance_valid(view.front_leaf)
+	view.walking_out=opening
+	exit_path.assign([Vector3(gate.origin.x,Room.Walking.EYE+Street.Block.Facade.FLOOR,gate.origin.y),
+		Vector3(landing.x,Room.Walking.EYE,landing.y)])
+	builder.pending=true
+	set_process(true)
+	return true
+
+func stride(delta:float) -> void:
+	var view=builder.view
+	if opening and is_instance_valid(view.front_leaf) and view.front_leaf.angle<.7:
+		view.front_leaf.swing(true,delta)
+		return
+	var lens:Camera3D=view.lens
+	var stride_length:float=delta*3.55*street.walk_scale
+	while exit_path and stride_length>0.:
+		var remaining:=lens.global_position.distance_to(exit_path[0])
+		lens.global_position=lens.global_position.move_toward(exit_path[0],stride_length)
+		if remaining>stride_length:return
+		stride_length-=remaining
+		exit_path.pop_front()
+	if not exit_path:
+		builder.pending=false
+		builder.complete_exit()
+
 func _process(delta:float) -> void:
 	if not street:return
+	if exit_path:
+		stride(delta)
+		return
 	if street.pending:street.build_more(1)
 	elif street.focused and street.nearby_cabin() and level==0:
 		street.prepare_driver()
 		if not street.nearby_cabin():street.warm_cabin()
-	if looking_out():
+	if first and street.district.visible:
 		var elapsed:=street.activity.advance(delta,true)
 		if elapsed>0. and observers:observers.animate(elapsed)
 	if not needs_work():set_process(false)
@@ -193,17 +239,23 @@ func sync_view() -> void:
 		# neighbours and the vehicle always keep their true heights.
 		var span:Vector2i=builder.draft.limit.size
 		var frame:=street.room_frame(origin,span,level)
-		var ratio:=frame.basis.x.length()
-		street.align_district(frame.affine_inverse())
-		# The parcel projection positions the bay, but an actual car must
-		# retain its dimensions even when looking out of an oversize plan.
-		if street.car:street.car.scale=Vector3(ratio,1.,ratio)
-		street.activity.fit_window(ratio,true)
+		if view is Room:
+			# The player and block share world coordinates through both doors.
+			# Only the orthographic building workspace needs local coordinates.
+			view.room.transform=frame if first else Transform3D.IDENTITY
+			view.match_site(frame.basis.x.length())
+			street.align_district(Transform3D.IDENTITY)
+			if first and not exit_path:view.eye_camera()
+		else:
+			# Standalone viewers may parent the district to their own model.
+			street.align_district(frame.affine_inverse())
+			if street.car:street.car.scale=Vector3(frame.basis.x.length(),1.,frame.basis.x.length())
+		street.activity.fit_window(1.,true)
 		if first:
 			view.lens.environment.sky=street.lens.environment.sky
 			view.lens.environment.background_mode=Environment.BG_SKY
 		else:view.lens.environment.background_mode=Environment.BG_COLOR
-	street.district.visible=first and (view.get("open_site") or view.street_sight.can_see(view.lens,view.map_size,view.WALL_HEIGHT))
+	street.district.visible=first and (view is Room or view.get("open_site") or view.street_sight.can_see(view.lens,view.map_size,view.WALL_HEIGHT))
 	set_process(needs_work())
 
 func depart() -> Street:

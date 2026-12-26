@@ -20,7 +20,7 @@ const VALUES := {
 	"dlss":[0,1,2,3,4,5], "fsr":[0,1,2,3,4,5], "sharpness":[0,25,50,75,100], "frame_gen":[false,true],
 	"ink":[0,1,2,3], "cel":[0,1,2], "rim":[0,1,2],
 	"lighting":[0,1,2,3,4], "shadows":[0,1,2,3], "reflections":[0,1,2,3],
-	"fps":[0,30,60,90,120,144,165,240], "show_fps":[false,true], "vsync":[true,false], "mode":["Windowed","Fullscreen","Windowed fullscreen"]
+	"fps":[0,30,60,90,120,144,165,240], "show_fps":[false,true,"advanced"], "vsync":[true,false], "mode":["Windowed","Fullscreen","Windowed fullscreen"]
 }
 static var values := {}
 static var window_size := Vector2i.ZERO
@@ -204,7 +204,7 @@ static func read_preferences(prefs: ConfigFile, window: Window) -> void:
 		if key == "mode" and value is String and value == "Borderless":value = "Windowed fullscreen"
 		# Restore both lamp maps and contact occlusion in old RT profiles.
 		if key=="shadows" and value is int and value==4:value=3
-		if typeof(value) == typeof(values[key]) and value in VALUES[key]:values[key] = value
+		if (typeof(value)==typeof(values[key]) or (key=="show_fps" and value is String)) and value in VALUES[key]:values[key]=value
 	if values.renderer not in renderers:values.renderer=current_renderer
 	# A legacy FSR preference may predate the DLSS setting.
 	if dlss_mode<0 or (values.fsr>0 and not prefs.has_section_key("display","dlss")):values.dlss=0

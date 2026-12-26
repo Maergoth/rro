@@ -51,6 +51,9 @@ func run() -> void:
 	elif not await b.load_download(data):
 		quit(1)
 		return
+	var prefs:Dictionary=Engine.get_meta("rro_video",{})
+	if "--sync" not in OS.get_cmdline_user_args() and int(prefs.get("surfaces",2))>=2 and int(prefs.get("characters",2))>=2:
+		check(Street.Preparation.Normals.current(Street.Preparation.Normals.ACTOR)!=null,"First driver still needs to decode normal maps")
 	b.activity.rng.seed=194
 	# Use a deterministic camera path across several blocks and a chunk edge.
 	b.set_process(false)
@@ -92,6 +95,7 @@ func run() -> void:
 	print("Parked samples [frame, elapsed ms, script ms, cabin step, driver ms, block ms, actors ms, draw+present ms, pipelines] ",JSON.stringify(warm_samples))
 	var board_started:=Time.get_ticks_usec()
 	b.board()
+	check(not b.activity.actor_pages,"Initial street map references survived driver setup")
 	print("Parked load ",snappedf(setup_ms,.01)," ms, board ",snappedf((Time.get_ticks_usec()-board_started)*.001,.01)," ms, work ",b.load_times)
 	var prior:=Time.get_ticks_usec()
 	var probes:=0

@@ -1,4 +1,4 @@
-import {houseBarWells} from "./bar-access.js";
+import {houseDispensers} from "./bar-access.js";
 import {barRecipe} from "./bar-stock.js";
 import type {ContentRegistry} from "./content.js";
 import {checkedPours} from "./drink-service.js";
@@ -11,8 +11,8 @@ import type {Database} from "./types.js";
 // Use the same alcohol substitutions and working-well rule as the floor.
 // A menu slot can be reassigned from soda to coffee or even a blended drink.
 export function practiceMenu(db:Database,reg:ContentRegistry,house:string){
-  const hasWell=houseBarWells(db,reg,house).length>0;
-  const menu=restaurantMenu(db,house,hasWell);
+  const dispensers=houseDispensers(db,reg,house),hasWell=!!dispensers?.gunCapacity;
+  const menu=restaurantMenu(db,house,hasWell,dispensers);
   const drinkChoices=menu.drinkChoices.map(choice=>{
     const item=recipeItem(choice.id,menu)!;
     const well=hasWell?barRecipe(item.id):undefined;

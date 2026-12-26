@@ -88,6 +88,21 @@ func press(b:Street,key:Key) -> void:
 	event.pressed=true
 	b._input(event)
 
+func stop_in_space(b:Street,space:Dictionary,offset:=Vector2.ZERO,angle:=0.) -> void:
+	b.position_2d=Street.point(space)+offset
+	b.yaw=space.yaw+angle
+	b.speed=0.
+	b.in_garage=false
+	b.car.position=Vector3(b.position_2d.x,0.,b.position_2d.y)
+	b.car.rotation.y=b.yaw
+	b.nearest()
+	b.update_camera()
+
+func exit_driver_door(b:Street) -> void:
+	press(b,KEY_E)
+	b.update_camera(.55)
+	b.drive(Vector2.LEFT,.01)
+
 # Offline fixtures disable processing for deterministic driving. Advance
 # only until the actual manual-boarding transition has run to completion.
 func finish_boarding(b:Street) -> int:
@@ -206,34 +221,46 @@ func check_facades() -> void:
 			check(is_equal_approx(absf(fascia.origin.x)-.5*size.x,3.50) and size.z>6.8,"Garage trim ends at the house corner and clears both wall planes")
 			block.free()
 
+func check_shoreline() -> void:
+	var roads:=preload("res://scripts/district_roads.gd").new()
+	roads.cells=Vector2i(2,1)
+	roads.banks.resize(2*roads.SAMPLES*roads.SAMPLES)
+	roads.banks.fill(255)
+	roads.protected[Vector2i(1,0)]=true
+	var field:=roads.terrain_field()
+	for y in roads.SAMPLES:
+		check(field.get_pixel(roads.SAMPLES-1,y).r>.99 and field.get_pixel(roads.SAMPLES,y).r<.01,"Mask developed ground before filtering, preserve adjacent water")
+	check(roads.banks[roads.SAMPLES]==255,"The dry edge must not overwrite the district survey")
+
 func check_ink_range() -> void:
 	var look:=preload("res://runtime3d/look_render.gd").new()
 	look.shaders()
 	var program:String=look.strokes.shader.code
-	check(program.contains("perspective?1.-smoothstep(18.,70.,front_z):1.") and program.contains("float line=visibility*") and program.contains("float highlight=visibility*"),"Perspective strokes and rims share distance attenuation")
+	check(program.contains("px*8./max(8.,edge_z)") and program.contains("float line=smoothstep(") and program.contains("float highlight=visibility*"),"Only rim light fades while perspective ink gets thinner")
 	look.free()
 	# Evaluate reverse-Z view depth for an edge seen against sky and
 	# against a more distant building, at both clip-space conventions.
 	for width in [1.,2.]:
 		for far in [100.,132.,2048.]:
 			var near:=.03
-			var last:=1.
-			for distance in [1.,18.,25.,32.,44.,57.,65.,70.,90.]:
+			var last:=5.
+			for distance in [1.,8.,12.,18.,25.,32.,44.,57.,65.,70.,90.]:
 				var depth:float=(far/distance-1.)/(far/near-1.)
 				for bg in [0.,depth*.8]:
 					var z:float=(bg-1.)*width+1.
 					var gain:float=(1./near-1./far)/width
 					var h:float=(z+width-1.)*gain+1./far
 					var front:float=1./h/(1.+(depth-bg)*gain*width/h)
-					var ink:=1.-smoothstep(18.,70.,front)
+					var ink:=maxf(1.,5.*8./maxf(8.,front))
 					check(absf(front-distance)<.0001 and ink<=last+.0001,"Ink follows the foreground even on a sky pixel")
-					if distance<=18.:check(ink>.999,"Keep close ink")
-					elif distance>=70.:check(ink<.001,"Distant outlines fade out")
-					else:check(ink>0. and ink<1.,"Fade with no hard cutoff")
+					if distance<=8.:check(is_equal_approx(ink,5.),"Keep close ink")
+					elif distance>=40.:check(is_equal_approx(ink,1.),"Keep one opaque pixel in the distance")
+					else:check(ink>1. and ink<5.,"Narrow the silhouette with distance")
 					last=ink
 
 func run() -> void:
 	check_facades()
+	check_shoreline()
 	check_ink_range()
 	root.content_scale_size=Vector2i(1600,900)
 	root.content_scale_mode=Window.CONTENT_SCALE_MODE_VIEWPORT
@@ -311,7 +338,9 @@ func run() -> void:
 	for i in 48:b.drive(Vector2.DOWN if b.speed>0. else Vector2.ZERO,1./90.)
 	b.nearest()
 	press(b,KEY_G)
-	if b.arrival:b.arrival.custom_step(2.)
+	check(b.driving and not b.arrival,"Passing a driveway cannot park the car")
+	stop_in_space(b,Street.garage_slot(home))
+	exit_driver_door(b)
 	check(b.exit_motion!=null,"Garage arrival has a physical exit")
 	if b.exit_motion:b.arrival.custom_step(2.)
 	check(not b.driving and b.parking.kind=="garage" and events.has("garage"),"Park at own garage")

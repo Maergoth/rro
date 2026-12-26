@@ -18,9 +18,17 @@ func check(ok:bool,message:String) -> void:
 func fixture(id:String,kind:String,x:int,y:int,angle:int=0) -> Dictionary:
 	return {"id":id,"definitionId":kind,"x":x,"y":y,"rotation":angle}
 
-func assembly(id:String) -> void:
+func assembly(site:Dictionary) -> void:
 	var machine=room.ice_machine
-	check(machine.object_id==id and machine.unit.get_parent()==room.placed[id],"Unexpected ice host "+id)
+	var id:String=site.id
+	check(machine.object_id==id and machine.unit.get_parent()==room.dressing,"Ice cabinet is not freestanding")
+	check(not room.placed.sink.get_node_or_null("IceMachine") and not room.placed.pit.get_node_or_null("IceMachine"),"Blocked sink")
+	var center:=Vector3(site.x+site.width*.5,0.,site.y+site.height*.5)*.5
+	check(machine.unit.position.is_equal_approx(center),"Wrong ice position")
+	var area:=AABB(Vector3(site.x*.5,-.01,site.y*.5),Vector3(site.width*.5,room.WALL_HEIGHT,site.height*.5)).grow(.01)
+	for mesh:MeshInstance3D in machine.unit.get_children():
+		var extent:AABB=machine.unit.transform*mesh.transform*mesh.get_aabb()
+		check(area.encloses(extent),"Ice cabinet exceeds its footprint "+str(extent))
 	check(room.dressing.find_children("IceMachine","Node3D",true,false).size()==1,"Duplicate machine")
 	check(machine.unit.find_children("*","MeshInstance3D",true,false).size()==2,"Unbatched machine")
 	check(machine.bounds.end.y<room.WALL_HEIGHT,"Machine above ceiling on "+id)
@@ -89,30 +97,29 @@ func run() -> void:
 		for y in layout.height:layout.cells.append({"x":x,"y":y,"roomTag":"kitchen","surfaceId":"quarry-tile"})
 	var machine=room.ice_machine
 	for angle in [0,90,180,270]:
-		sink.rotation=angle
-		sink.variant="alternate" if angle==270 else "standard"
+		layout.iceMachine={"id":"kitchen-ice","x":17,"y":10,"rotation":angle,"width":1 if angle%180 else 2,"height":2 if angle%180 else 1}
 		room.stage(layout)
-		assembly("sink")
-		var nozzle:Vector3=room.placed.sink.transform*Vector3(0.,1. if angle==270 else .9,-.032)
+		assembly(layout.iceMachine)
+		var nozzle:Vector3=machine.unit.transform*Vector3(-.309,1.036,.062)
 		check(machine.tap.is_equal_approx(nozzle),"Rotated faucet detached")
 	wells()
 	sink.wear=100
 	machine.place(room,layout)
-	assembly("pit")
-	layout.interactionPoints={"hot":[{"x":12,"y":3}]}
-	machine.place(room,layout)
-	assembly("hot")
-	for id in ["prep","taps","west","east","sink"]:
-		machine.sync(room,{"layout":layout,"bar":{"machineId":id}})
-		assembly(id)
+	assembly(layout.iceMachine)
+	var original:Node3D=machine.unit
+	machine.sync(room,{"layout":layout,"bar":{"machineId":"kitchen-ice"}})
+	check(machine.unit==original,"Unchanged unit rebuilt")
 	machine.run_tap(.02)
 	await create_timer(.08).timeout
 	await process_frame
 	check(not machine.unit.has_node("Flow"),"Timed fill did not end")
 	machine.run_tap()
 	machine.sync(room,{"layout":layout,"bar":{"machineId":""}})
-	check(not is_instance_valid(machine.unit) and not machine.object_id,"Stale flow on host removal")
+	check(not is_instance_valid(machine.unit) and not machine.object_id,"Stale flow on unit removal")
+	layout.iceMachine=null
+	room.stage(layout)
+	check(not is_instance_valid(machine.unit),"No room for unit should leave other appliances clear")
 	room.free()
 	await process_frame
-	print("Ice machine plumbing, fallback hosts, targets, depletion and glass cleanup errors ",failures)
+	print("Freestanding ice machine, plumbing, rotation, targets, depletion and glass cleanup errors ",failures)
 	quit(int(failures>0))

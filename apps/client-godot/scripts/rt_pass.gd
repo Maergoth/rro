@@ -36,6 +36,7 @@ var door_colors:=PackedColorArray()
 var actor_colors:=PackedColorArray()
 var paint_capacity:=0
 var light_data:=PackedFloat32Array()
+var lights_changed:=false
 var mask:=0
 var ambient:=0.
 var mirror:=false
@@ -50,7 +51,7 @@ func _init() -> void:
 	access_resolved_color=true
 	access_resolved_depth=true
 	needs_normal_roughness=true
-	inputs.resize(HEADER+LIGHT_FLOATS*MAX_LIGHTS)
+	inputs.resize(HEADER)
 
 func _fail(reason:String) -> void:
 	if failed or stopped:return
@@ -74,7 +75,7 @@ func _prepare() -> bool:
 	if not shader.is_valid():return false
 	pipeline=rd.compute_pipeline_create(shader)
 	sampler=rd.sampler_create(RDSamplerState.new())
-	params=rd.storage_buffer_create(inputs.size()*4)
+	params=rd.storage_buffer_create((HEADER+LIGHT_FLOATS*MAX_LIGHTS)*4)
 	return pipeline.is_valid() and sampler.is_valid() and params.is_valid()
 
 func _build(target:Geometry,batch:Dictionary,dynamic:bool) -> bool:
@@ -170,11 +171,28 @@ func update_lights(features:int,fill:float,lamps:PackedFloat32Array,active_mirro
 	mask=features
 	ambient=fill
 	light_data=lamps
+	lights_changed=true
 	mirror=active_mirror
 	for i in 3:
 		inputs[36+i]=sun[i]
 		inputs[40+i]=sunlight[i]
 		inputs[44+i]=bounds[i]
+
+func update_fill(fill:float) -> void:
+	ambient=fill
+
+# The persistent light array follows the per-frame camera header. Only
+# upload the tail when a fixture, dimmer, weather or selection changed.
+func view_parameters() -> PackedByteArray:
+	inputs[32]=mask
+	inputs[33]=float(light_data.size())/LIGHT_FLOATS
+	inputs[34]=ambient
+	inputs[35]=1. if mirror else 0.
+	var bytes:=inputs.to_byte_array()
+	if lights_changed:
+		bytes.append_array(light_data.to_byte_array())
+		lights_changed=false
+	return bytes
 
 func _matrix(offset:int,m:Projection) -> void:
 	for i in 4:
@@ -207,13 +225,8 @@ func _render_callback(_phase:int,data:RenderData) -> void:
 	var projection:=scene.get_cam_projection()
 	_matrix(0,projection.inverse())
 	_matrix(16,Projection(scene.get_cam_transform()))
-	inputs[32]=mask
-	inputs[33]=float(light_data.size())/LIGHT_FLOATS
-	inputs[34]=ambient
-	inputs[35]=1. if mirror else 0.
-	for i in light_data.size():inputs[HEADER+i]=light_data[i]
-	var bytes:=inputs.to_byte_array()
-	if rd.buffer_update(params,0,(HEADER+light_data.size())*4,bytes)!=OK:
+	var bytes:=view_parameters()
+	if rd.buffer_update(params,0,bytes.size(),bytes)!=OK:
 		_fail("Could not update view parameters")
 		return
 	var uniforms:Array[RDUniform]=[

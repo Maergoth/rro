@@ -587,7 +587,7 @@ func target(lens:Camera3D) -> String:
 	if touch_display() and absf(p.x)<.14 and absf(p.y)<.08:return "map"
 	for i in 3:
 		var button:=button_at(i)
-		if absf(p.x-button.x)<.045 and absf(p.y-button.y)<.026:return ["beams","route","map" if touch_display() else "mute"][i]
+		if absf(p.x-button.x)<.045 and absf(p.y-button.y)<.026:return ["beams","route","mute"][i]
 	for i in 2:
 		var ray:=doors[i].global_transform.affine_inverse()*lens.global_transform
 		if absf(ray.basis.z.x)<.03:continue
@@ -601,7 +601,7 @@ func target(lens:Camera3D) -> String:
 func action_text(view) -> String:
 	if media.controls.has(focus):return media.hint(focus)
 	match focus:
-		"map":return "Open map"
+		"map":return "Open Maps"
 		"mount":return "Mount tablet for GPS" if mounted_model=="harbor" else "Mount phone for GPS"
 		"mute":return "Mute radio" if media.setting else "Restore volume"
 		"horn":return "Honk"
@@ -643,11 +643,20 @@ func interact(view) -> void:
 	if not view.driving or view.arrival or view.choosing or view.hud.map_open:return
 	view.orbit_delay=2.
 	focus=available(view)
+	if media.controls.has(focus) or focus=="mute":
+		press_media(view,focus)
+		return
 	var before:=snapshot()
-	if media.controls.has(focus):
-		media.press(focus)
-		audio.click()
-	else:operate(view)
+	operate(view)
+	sync_controls(view,before)
+
+func press_media(view,key:String) -> void:
+	var before:=snapshot()
+	media.press(key)
+	audio.click()
+	sync_controls(view,before)
+
+func sync_controls(view,before:Dictionary) -> void:
 	if view.ride and view.ride.peer:
 		var after:=snapshot()
 		for key in after:
@@ -721,8 +730,8 @@ func update(view,dt:float) -> void:
 	var lamp:="HIGH" if high_beams else "LOW" if lights else "OFF"
 	if labels[0].text!=lamp:labels[0].text=lamp
 	if labels[1].text!=mode:labels[1].text=mode
-	var aux:="MAP" if touch_display() else "MUTE" if media.setting else "SOUND"
+	var aux:="MUTE" if media.setting else "SOUND"
 	if labels[2].text!=aux:labels[2].text=aux
 	labels[0].modulate=Cluster.HIGH if high_beams else Cluster.DIPPED if lights else Color.WHITE
 	labels[1].modulate=accent if view.automatic else Color.WHITE
-	labels[2].modulate=accent if has_gps() else Color.WHITE
+	labels[2].modulate=accent if not media.setting else Color.WHITE

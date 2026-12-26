@@ -60,8 +60,9 @@ with zipfile.ZipFile(dest,"w",zipfile.ZIP_DEFLATED,compresslevel=2) as z:
                          ("apps/client-godot/assets/sound/guests","*.bank"),
                          ("apps/client-godot/assets/menu","*.bank"),
                          ("apps/client-godot/assets/atlas","*.ttf"),("apps/client-godot/assets/atlas","*.txt"),
-                         ("apps/client-godot/assets/atlas","*.gdshader"),
+                         ("apps/client-godot/assets/atlas","*.gdshader"),("apps/client-godot/assets/atlas","*.gdshaderinc"),
                          ("apps/client-godot/scripts","*.gd"),("apps/client-godot/scripts","*.gdshader"),
+                         ("apps/client-godot/scripts","*.gdshaderinc"),
                          ("apps/client-godot/runtime3d","*.gd"),
                          ("apps/client-godot/runtime3d","*.json"),("apps/client-godot/runtime3d","*.bin"),
                          ("dist/server","*.js"),("packages/game-data","*.json"),("node_modules/ws","*")]:
@@ -308,6 +309,10 @@ https://github.com/nodejs/node/blob/{version}/LICENSE
 """)
 with zipfile.ZipFile(dest) as archive:
     assert archive.testzip() is None
+    for path in archive.namelist():
+        if path.endswith((".gdshader",".gdshaderinc")):
+            for include in re.findall(r'^\s*#include\s+"res://([^"]+)"',archive.read(path).decode("utf8"),re.MULTILINE):
+                assert base+"apps/client-godot/"+include in archive.NameToInfo, f"{path} needs {include}"
     for name in ["menu/illustrations","menu/layouts","sound/guests/murmurs"]+[
         f"sound/guests/{voice}" for voice in ("m1","m2","m3","f1","f2","f3")]:
         assert base+"apps/client-godot/assets/"+name+".bank" in archive.namelist()

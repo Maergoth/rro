@@ -54,8 +54,14 @@ test("Only the sole carrier can serve the prepared glass. Releasing it returns t
   assert.equal(tray(left,"take","small").traySize,"small");
   assert.throws(()=>tray(left,"take"),/Put down/);
   assert.equal(tray(left,"return").traySize,null);
-  assert.equal(tray(left,"take").traySize,"large");
-  assert.equal(tray(right,"take").traySize,"large");
+  assert.throws(()=>tray(left,"take"),/large tray at the kitchen pass/);
+  const pass=data.layout.objects.find(o=>o.definitionId==="pass").id;
+  for(const person of [left,right]){
+    place(person,{objectId:pass});
+    assert.throws(()=>tray(person,"take","small",pass),/small tray at the drinks station/);
+    assert.equal(tray(person,"take","large",pass).traySize,"large");
+    place(person,pickup);
+  }
   const key=randomUUID();
   const load=(worker,task)=>{
     const {challenge}=send(worker,"task.claim",{taskId:task.id,visual:true});
@@ -80,6 +86,11 @@ test("Only the sole carrier can serve the prepared glass. Releasing it returns t
   assert.equal(tray(left,"return").trayAt,pickup.objectId);
   assert.equal(read().presences.find(p=>p.characterId===left.characterId).trayAt,pickup.objectId);
   assert.throws(()=>tray(right,"lift"),/Only the server/);
+  assert.equal(tray(right,"return").traySize,null);
+  assert.throws(()=>tray(right,"take","small"),/Another server/);
+  place(right,{objectId:pass});
+  assert.equal(tray(right,"take","large",pass).traySize,"large");
+  place(right,pickup);
   assert.throws(()=>send(left,"task.claim",{taskId:b.id,visual:true}),/set down/);
   assert.throws(()=>send(left,"task.action",{taskId:a.id,phase:1,inputs:[1]}),/set down/);
   live.onImpact(id,left.characterId,{force:1,fall:true},{});

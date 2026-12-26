@@ -42,6 +42,7 @@ func prepare(region:String,roads,places:Array) -> void:
 	var cells:Vector2i=roads.cells
 	if cells.x<=0 or cells.y<=0:return
 	for p in places:
+		if p.has("parkingLot"):reserved[Vector2(p.parkingLot.x,p.parkingLot.z)]=true
 		var k:=Vector2i((Vector2(p.x,p.z)/40.).floor())
 		var origin:=Vector2(k)*40.
 		var shape:String=p.get("parcelShape","single")

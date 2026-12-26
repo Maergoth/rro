@@ -6,6 +6,7 @@ const Picture=preload("res://scripts/menu_picture.gd")
 const Art=preload("res://scripts/menu_art.gd")
 const PriceBook=preload("res://scripts/menu_prices.gd")
 const DressingBook=preload("res://scripts/menu_dressings.gd")
+const SoftBook=preload("res://scripts/menu_soft_drinks.gd")
 const TargetBook=preload("res://scripts/menu_targets.gd")
 const INK := Color("103e5d")
 const SEA := Color("007c84")
@@ -55,6 +56,15 @@ var price_book
 var edit_button:Button
 var dressing_button:Button
 var dressing_book
+var soft_button:Button
+var soft_book
+var soft_ids:Array=[]
+var soft_capacity:=0
+var fountain_capacity:=0
+var gun_capacity:=0
+var starter_pours:=false
+var idle_drinks:=0
+var drink_order:Array=[]
 var target_book
 var target_button:Button
 var daily_sales:Dictionary={}
@@ -91,6 +101,12 @@ func setup(host, id: String, menu: Dictionary) -> void:
 	restaurant_id = id
 	mains = menu.mains.duplicate()
 	drinks = menu.drinks.duplicate()
+	soft_ids=menu.get("softDrinkIds",[])
+	soft_capacity=int(menu.get("softDrinkCapacity",0))
+	fountain_capacity=int(menu.get("fountainCapacity",0))
+	gun_capacity=int(menu.get("gunCapacity",0))
+	starter_pours=menu.get("starterSoftDrinks",false)
+	idle_drinks=menu.get("inactiveDrinks",[]).size()
 	sides = menu.get("sides",[]).duplicate()
 	starters = menu.get("starters",[]).duplicate()
 	desserts = menu.get("desserts",[]).duplicate()
@@ -145,7 +161,12 @@ func setup(host, id: String, menu: Dictionary) -> void:
 		if item.has("targetSeconds"):main_target=int(item.targetSeconds)
 		_main_card(item,menu.get("starterTargetSeconds",0))
 	if not sides.is_empty():
-		UI.text(card,Rect2(49,423,890,26),"Sides   ·   One included with each main",18,INK,770)
+		UI.text(card,Rect2(49,423,535,26),"Sides   ·   One included with each main",18,INK,770)
+	soft_button=UI.button(card,Rect2(640,422,304,28),"",_open_soft_drinks,16)
+	soft_button.name="SoftDrinks"
+	soft_button.visible=not soft_ids.is_empty()
+	soft_button.tooltip_text="Choose cold drinks for the fountain and bar gun."
+	UI.skin(soft_button,SEA,SEA,Color("078b95"),14)
 	for item in menu.get("sideChoices",[]):
 		var b:=UI.button(card,Rect2(48+side_cards.size()*228,451,212,60),"",_toggle_side.bind(item.id))
 		side_cards[item.id]=b
@@ -168,13 +189,14 @@ func setup(host, id: String, menu: Dictionary) -> void:
 			_editable(b,item.id,Rect2(5,6,53,51))
 			if item.id=="tomato":b.tooltip_text+="\nIncluded with the onion steak duo. Turn off to serve the steak alone."
 	# Sort by preparation effort, preserving the server's stable recipe IDs.
-	var choices: Array=menu.drinkChoices.duplicate()
+	var choices:Array=menu.drinkChoices.filter(func(item):return item.id in DRINKS)
+	for choice in choices:drink_order.append(choice.id)
 	choices.sort_custom(func(left,right):return left.weight>right.weight)
 	for item in choices:
 		var b:=UI.button(card,Rect2(48+bar.size()*182,289,168,132),"",_toggle_drink.bind(item.id))
 		bar[item.id]=b
 		UI.text(b,Rect2(2,63,164,24),item.label,18,INK,830,CENTER).name="Title"
-		UI.text(b,Rect2(2,84,164,22),"%d pour%s"%[item.steps,"" if item.steps==1 else "s"],15,MID,670,CENTER)
+		UI.text(b,Rect2(2,84,164,22),"%d pour%s"%[item.steps,"" if item.steps==1 else "s"],15,MID,670,CENTER).name="Pours"
 		_designation(b,item,168,101)
 		_editable(b,item.id,Rect2(54,24,60,44))
 		b.tooltip_text="%d ml   ·   %s\n%s"%[item.ml,item.note,_terms(item)]
@@ -272,10 +294,27 @@ func _add_main() -> void:
 	_open_prices(true)
 
 func offered_elsewhere(id:String,except_slot:String) -> bool:
-	var group:=drinks if except_slot in DRINKS else mains
+	var group:=drinks if except_slot in DRINKS or except_slot.begins_with("tap-") else mains
 	for key in group:
-		if key!=except_slot and variations.get(key,key)==id:return true
+		if key!=except_slot and recipe_id(key)==id:return true
 	return false
+
+func recipe_id(slot:String) -> String:
+	return slot.trim_prefix("tap-") if slot.begins_with("tap-") else variations.get(slot,slot)
+
+# Original slots come first in their stable server order, followed by
+# individually stocked recipes in the order chosen by the manager.
+func soft_lines(selection:Array) -> Dictionary:
+	var lines:Dictionary={}
+	for slot in drink_order+selection:
+		var id:=recipe_id(slot)
+		if slot in selection and id in soft_ids:lines[id]=slot
+	return lines
+
+func can_stock(slot:String,id:String) -> bool:
+	if id not in soft_ids:return true
+	var lines:=soft_lines(drinks)
+	return slot in lines.values() or lines.size()<soft_capacity
 
 func _terms(item: Dictionary) -> String:
 	if not item.cents:return "Included in the base check."
@@ -285,7 +324,7 @@ func money(cents:int) -> String:
 	return ("−" if cents<0 else "")+"$%.2f"%(absi(cents)/100.)
 
 func item_for(slot:String) -> Dictionary:
-	return catalog.get(variations.get(slot,slot),{})
+	return catalog.get(recipe_id(slot),{})
 
 func image_for(id:String) -> Texture2D:
 	var temp=catalog.get(id,{}).get("defaultTemperatureId")
@@ -315,6 +354,21 @@ func offers_dressings() -> bool:
 	for slot in mains+sides+starters+desserts:
 		if item_for(slot).get("offersDressings",false):return true
 	return false
+
+func _open_soft_drinks() -> void:
+	if sending or is_instance_valid(soft_book) or soft_ids.is_empty():return
+	card.hide()
+	soft_book=SoftBook.new()
+	soft_book.setup(self)
+
+func _end_soft_drinks(apply_changes:=false) -> void:
+	if apply_changes:drinks=soft_book.selection.duplicate()
+	soft_book.hide()
+	soft_book.queue_free()
+	soft_book=null
+	card.show()
+	soft_button.grab_focus()
+	if apply_changes:_refresh()
 
 func _open_dressings() -> void:
 	if sending or is_instance_valid(dressing_book) or dressing_choices.is_empty():return
@@ -378,7 +432,7 @@ func _use_recipe(slot:String,recipe:Dictionary,cents:int) -> void:
 					"cents":cents,"difficulty":["Easy","Standard","Expert"][clampi(steps-1,0,2)],
 					"targetSeconds":main_target},0)
 			if active and not slot in mains:mains.append(slot)
-	elif recipe.original:variations.erase(slot)
+	elif recipe.original or slot.begins_with("tap-"):variations.erase(slot)
 	else:variations[slot]=recipe.id
 	current_slot=slot
 	if slot in options:main_page=floori(options.keys().find(slot)/float(PAGE_SIZE))
@@ -406,6 +460,9 @@ func _recipes() -> void:
 				title.add_theme_font_size_override("font_size",pt)
 			if recipe.kind=="main" or recipe.kind=="drink":
 				b.set_meta("price",money(cents+base_price()) if recipe.kind=="main" else money(cents))
+				if recipe.kind=="drink":
+					var count:int=recipe.mix.size()
+					b.get_node("Pours").text="Soft drink" if recipe.id in soft_ids else "%d pour%s"%[count,"" if count==1 else "s"]
 			elif recipe.kind!="side":
 				b.get_node("Status").text=money(cents)
 			b.tooltip_text=recipe.label+"   ·   Ingredient estimate "+money(recipe.ingredientCents)+"\nRight-click to change recipe or price."
@@ -463,8 +520,11 @@ func _toggle_drink(id: String) -> void:
 			_notice("Keep at least one drink. Add another before removing this one.")
 			return
 		drinks.erase(id)
-	elif offered_elsewhere(variations.get(id,id),id):
+	elif offered_elsewhere(recipe_id(id),id):
 		_notice("That drink is already listed. Choose a different recipe first.")
+		return
+	elif not can_stock(id,recipe_id(id)):
+		_notice("All %d lines are in use. Free one in Soft drinks or upgrade your equipment."%soft_capacity)
 		return
 	else:drinks.append(id)
 	_refresh()
@@ -579,6 +639,8 @@ func _render() -> void:
 	stock_button.disabled = sending
 	edit_button.disabled=sending
 	dressing_button.disabled=sending
+	soft_button.disabled=sending
+	soft_button.text="Soft drinks   ·   %d / %d lines"%[soft_lines(drinks).size(),soft_capacity]
 	target_button.disabled=sending
 	dressing_button.text="Dressings   ·   %d"%dressings.size()
 	if is_instance_valid(dressing_book):dressing_book.update_costs(estimate)
@@ -590,13 +652,14 @@ func _render() -> void:
 			note.text+="   ·   %d%% special requests   ·   +%d happiness for good service"%[effects.customOrderChance,effects.varietyHappiness]
 		note.mouse_filter=Control.MOUSE_FILTER_STOP
 		note.tooltip_text="New tables only. Eligible small groups may request a custom order. Deliver it correctly and on time for extra happiness.\nThe first %d recipes and %d dressings are included. Each extra recipe adds %s/month.\nHourly overhead includes %s for menu upkeep."%[included_recipes,included_dressings,money(recipe_cost),money(estimate.get("menuShareCents",0))]
+	if idle_drinks:_notice("Saving drops %d offline drink(s). Repair or upgrade first to keep the full selection."%idle_drinks)
 
 func _notice(message: String) -> void:
 	note.add_theme_color_override("font_color", Color("a73925"))
 	note.text = message
 
 func _save() -> void:
-	if sending or mains.is_empty() or is_instance_valid(stock_window) or is_instance_valid(price_book) or is_instance_valid(dressing_book) or is_instance_valid(target_book):return
+	if sending or mains.is_empty() or is_instance_valid(stock_window) or is_instance_valid(price_book) or is_instance_valid(dressing_book) or is_instance_valid(target_book) or is_instance_valid(soft_book):return
 	sending = true
 	_refresh()
 	game.api.post_json("/v1/restaurants/%s/menu" % restaurant_id, _body(), _saved)
@@ -626,6 +689,9 @@ func _resume_menu() -> void:
 
 func close() -> void:
 	if sending:return
+	if is_instance_valid(soft_book):
+		_end_soft_drinks()
+		return
 	if is_instance_valid(target_book):
 		_end_targets()
 		return

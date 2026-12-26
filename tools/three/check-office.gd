@@ -196,6 +196,19 @@ func forecast(job: String) -> void:
 	if not await ready_for(func():return game.fps_counter.visible and game.fps_counter.text.ends_with(" FPS "),"Show FPS"):return
 	var prefs:=ConfigFile.new()
 	assert(prefs.load("user://display.cfg")==OK and prefs.get_value("display","show_fps")==true)
+	fps.pressed.emit()
+	game.refresh_fps()
+	assert(fps.text=="Advanced" and game.fps_details)
+	assert(prefs.load("user://display.cfg")==OK and prefs.get_value("display","show_fps")=="advanced")
+	await process_frame
+	await process_frame
+	game.refresh_fps()
+	assert(game.fps_counter.text.contains("CPU") and game.fps_counter.text.contains("GPU"))
+	fps.pressed.emit()
+	game.refresh_fps()
+	assert(fps.text=="Off" and not game.fps_counter.visible and not game.fps_details)
+	fps.pressed.emit()
+	game.refresh_fps()
 	game.on_realtime_snapshot(game.latest_snapshot)
 	await shot(key+"-settings")
 	assert(not hud.looking and game.current_floor.visits_blocked and game.realtime.authenticated)

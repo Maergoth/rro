@@ -25,7 +25,7 @@ try{
   const render=process.argv.includes("--render");
   if(render)mkdirSync("run/models",{recursive:true});
   const game=spawn(process.env.GODOT||"godot",[
-    ...(render?["--resolution","1600x900","--position","5000,5000","--disable-vsync"]:["--headless"]),
+    ...(render?["--resolution","1600x900","--position","5000,5000","--disable-vsync"]:["--headless","--audio-driver","Dummy"]),
     "--path","apps/client-godot","--log-file",join(scratch,"prices.log"),"--script","../../tools/three/check-prices.gd"
   ],{windowsHide:true,timeout:24000,env:{...process.env,APPDATA:scratch,LOCALAPPDATA:scratch,HOME:scratch,
     XDG_DATA_HOME:scratch,XDG_CACHE_HOME:scratch,XDG_CONFIG_HOME:scratch,
@@ -41,6 +41,8 @@ try{
   assert.deepEqual(menu.variations,{house:"smash",soda:"coffee",potatoes:"baked-potato"});
   assert.equal(menu.prices.house,325);
   assert.equal(menu.prices.soda,239);
+  assert.equal(menu.prices["tap-cola"],135);
+  assert.deepEqual(menu.drinks.slice(-4),["tap-cola","tap-lemonade","tap-iced-tea","tap-water"]);
   assert.equal(menu.prices.potatoes,undefined);
   assert.equal(menu.choices.find(m=>m.id==="house").cents,325);
   assert.equal(menu.choices.find(m=>m.id==="salmon").cents,635);

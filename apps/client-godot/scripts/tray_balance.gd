@@ -84,6 +84,9 @@ func setup(challenge:Dictionary,_phase:int) -> void:
 	ctx.drinks=drinks
 	ctx.includeDrink=not drinks.is_empty()
 	ctx.drinkOnly=drinks.size()==items.size()
+	if not ctx.drinkOnly and items.any(func(part):return part.has("index")):
+		ctx.balanceItems=items
+		for code in challenge.sequence:positions.append(Vector2(int(code)%1024,int(code)>>10))
 	_stage()
 	if ctx.drinkOnly:
 		ctx.trayCup=balance.radii[0]
@@ -139,6 +142,15 @@ func _hand(worker:Dictionary) -> void:
 # A compact but uneven starting load. Place the incoming glasses first and
 # include any earlier orders in the same weight calculation and submission.
 func _stage() -> void:
+	if positions.is_empty():_space_ticket()
+	var shift:=45.
+	for i in positions.size():
+		var delta:=positions[i]-CENTER
+		var end:=float(balance.radius)-float(balance.radii[i])-1.
+		shift=minf(shift,sqrt(maxf(0.,end*end-delta.y*delta.y))-delta.x)
+	for i in positions.size():positions[i]=(positions[i]+Vector2.RIGHT*shift).round()
+
+func _space_ticket() -> void:
 	var plates:=items.filter(func(p):return p.kind=="plate").size()
 	if plates:
 		var back:=28. if items.size()>plates else 0.
@@ -154,12 +166,6 @@ func _stage() -> void:
 			var line:=floori(float(i)/cols)
 			var width:=mini(cols,count-line*cols)
 			positions.append(CENTER+Vector2(i%cols-(width-1)*.5,line-(rows-1)*.5)*step)
-	var shift:=45.
-	for i in positions.size():
-		var delta:=positions[i]-CENTER
-		var end:=float(balance.radius)-float(balance.radii[i])-1.
-		shift=minf(shift,sqrt(maxf(0.,end*end-delta.y*delta.y))-delta.x)
-	for i in positions.size():positions[i]=(positions[i]+Vector2.RIGHT*shift).round()
 
 # When filling a second ticket, leave earlier drinks where the player put
 # them. If that would block a full round, respace the load together.

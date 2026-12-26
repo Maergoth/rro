@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode unshaded;
 #include "res://scripts/outdoor_detail.gdshaderinc"
+#include "res://scripts/street_shadows.gdshaderinc"
 
 // One material for the entire district. Red stores terrain overrides, green
 // the surveyed street arms, blue arterials and alpha the active junctions.
@@ -8,6 +9,7 @@ uniform sampler2D zoning : filter_nearest, repeat_disable;
 uniform sampler2D terrain : filter_linear, repeat_disable;
 uniform bool ground = false;
 uniform bool showroom = false;
+uniform vec3 clinic = vec3(0.); // reception x, z and enabled flag
 uniform vec3 horizon : source_color;
 uniform vec3 sun;
 uniform float day;
@@ -90,11 +92,15 @@ vec3 land(vec2 coord,float feature,float dist,inout int kind) {
 	float swell=sin(dot(p,vec2(.71,.39))+TIME*.67)+sin(dot(p,vec2(.16,-.28))-TIME*.27);
 	float wave=sin(p.y*2.1+TIME*1.22+swell+1.8*sin(p.x*.9+TIME*.3));
 	float chop=sin(p.y*7.3+TIME*2.7+swell*.53+1.25*sin(p.x*2.7-TIME*.5));
-	float water=smoothstep(.655,.755,feature+.04*wave);
+	float edge=feature+.013*wave+.009*sin(p.x*4.7+p.y*2.1);
+	float water=smoothstep(.678,.714,edge);
 	vec3 basin=mix(vec3(.22,.59,.64),vec3(.09,.36,.51),smoothstep(.71,1.,feature));
 	basin+=vec3(.32,.38,.34)*smoothstep(1.53,1.99,wave+chop)*smoothstep(-.7,1.1,swell);
 	basin=mix(basin,horizon,.14+.06*wave+.05*swell);
-	lawn=mix(lawn,vec3(.84,.77,.58),smoothstep(.48,.62,feature));
+	// Wet sand, dark shallows and a glint at the moving waterline.
+	lawn=mix(lawn,vec3(.77,.69,.50),smoothstep(.46,.56,edge));
+	lawn*=1.-.32*smoothstep(.58,.695,edge);
+	basin+=vec3(.18,.24,.21)*(1.-smoothstep(.707,.745,edge))*smoothstep(-.6,1.2,swell);
 	if(dist>6.35 && feature>.56)kind=water>.5?10:7;
 	return mix(lawn,basin,water);
 }
@@ -149,7 +155,9 @@ void fragment() {
 			}
 		}
 		float feature=texture(terrain,world.xz/(vec2(grid)*40.)).r;
-		if((major&64)!=0)feature=0.;
+		// The dry mask is baked into terrain with a continuous bank.
+		// Leave a narrow planted verge where an embankment meets a road.
+		feature=mix(min(feature,.36),feature,smoothstep(6.31,6.94,across));
 		kind=across<4. ? 2 : across<6.35 ? 1 : 0;
 		vec3 soil=land(world.xz,feature,across,kind);
 		vec2 outside=max(-world.xz,world.xz-vec2(grid)*40.);
@@ -191,7 +199,15 @@ void fragment() {
 	}
 	vec3 offset=vec3(local.x-20.,world.y-1.3,local.y-4.);
 	float pool=max(0.,1.-dot(offset,offset)*.025);
-	if(!ground || frontage_lamp)sky+=vec3(.94,.64,.32)*pool*pool*(1.-day);
+	float shade=0.;
+	if(ground && frontage_lamp && projected_count>0 && pool>0.) {
+		float source=world.z-block.y+(block.y<20. ? 3.4 : 36.6);
+		for(int i=0;i<projected_count;i++) {
+			vec4 shape=projected_width[i];
+			if(abs(source-shape.z)<.05)shade=max(shade,projected_shade(world.xz,projected_axis[i],shape));
+		}
+	}
+	if(!ground || frontage_lamp)sky+=vec3(.94,.64,.32)*pool*pool*(1.-day)*(1.-shade);
 	if(showroom){
 		// Two rows of canopy strips, one per bay. Keep this on the
 		// dealership batch so it costs no extra lights or shadow passes.
@@ -202,6 +218,21 @@ void fragment() {
 		float edge=1.-smoothstep(.3,2.84,abs(row-4.79));
 		float inside=smoothstep(6.0,7.5,block.y)*(1.-smoothstep(31.65,33.2,block.y));
 		sky+=vec3(.78,.71,.56)*(bay+.52*edge)*inside*(1.-.89*day)*(1.-smoothstep(3.1,3.26,world.y));
+	}
+	// This material is unshaded. Integrate the clinic's four actual
+	// ceiling runs and the task light above reception in street space.
+	if(clinic.z>.5 && world.y<3.48){
+		vec2 q=world.xz-clinic.xy;
+		float wall=1.-smoothstep(11.1,11.37,abs(q.x));
+		wall*=1.-smoothstep(5.52,5.86,abs(q.y-3.05));
+		float dx=min(abs(abs(q.x)-3.35),abs(abs(q.x)-8.23));
+		float row=1.-smoothstep(.1,3.9,dx);
+		float desk=1.-smoothstep(1.,4.3,length(q-vec2(0.,.75)));
+		float fill=.68+.20*row+.35*desk+.09*n.y;
+		vec3 light=vec3(1.,.98,.93)*fill;
+		if(world.y>3.35 && dx<.21)light=vec3(1.22,1.31,1.5);
+		sky=mix(sky,max(sky,light),wall);
+		sky+=vec3(.65,.56,.41)*(1.-smoothstep(.3,2.4,length(q-vec2(0.,-3.5))))*(1.-day);
 	}
 	vec3 lit=base*sky;
 	if (!ground && COLOR.a>.85 && COLOR.a<.91) {

@@ -90,14 +90,25 @@ func refresh(places:Array) -> bool:
 	install()
 	return true
 
+func terrain_field() -> Image:
+	var field:=Image.create_from_data(cells.x*SAMPLES,cells.y*SAMPLES,false,Image.FORMAT_R8,banks)
+	for k:Vector2i in protected:
+		field.fill_rect(Rect2i(k*SAMPLES,Vector2i.ONE*SAMPLES),Color.BLACK)
+	return field
+
 func install() -> void:
 	if cells.x<=0 or cells.y<=0:return
 	var image:=Image.create_from_data(cells.x,cells.y,false,Image.FORMAT_RGBA8,zones)
 	if mask:mask.update(image)
 	else:mask=ImageTexture.create_from_image(image)
-	if not terrain:
-		var field:=Image.create_from_data(cells.x*SAMPLES,cells.y*SAMPLES,false,Image.FORMAT_R8,banks) if banks else Image.create(1,1,false,Image.FORMAT_R8)
-		terrain=ImageTexture.create_from_image(field)
+	# Mask occupied land *before* filtering. Erasing an entire 40 m cell
+	# after sampling produced razor-straight cuts through small ponds.
+	if banks:
+		var field:=terrain_field()
+		if terrain:terrain.update(field)
+		else:terrain=ImageTexture.create_from_image(field)
+	elif not terrain:
+		terrain=ImageTexture.create_from_image(Image.create(1,1,false,Image.FORMAT_R8))
 	if land_use:
 		chart=ImageTexture.create_from_image(Image.create_from_data(cells.x*SAMPLES,cells.y*SAMPLES,false,Image.FORMAT_RGB8,land_use))
 		land_use.clear()
@@ -107,6 +118,11 @@ func resolve_cells(places:Array) -> bool:
 	for place in places:
 		var k:=Vector2i((Vector2(place.x,place.z)/BLOCK).floor())
 		if k.x<0 or k.y<0 or k.x>=cells.x or k.y>=cells.y:continue
+		if place.has("parkingLot"):
+			var lot:Dictionary=place.parkingLot
+			var approach:=Vector2i((Vector2(lot.x,lot.z)/BLOCK).floor())
+			var sides:=(1 if lot.facing<0 else 2)|(8 if fposmod(lot.x,BLOCK)<20. else 16)
+			lots[approach]=int(lots.get(approach,0))|sides
 		var front:=1 if place.get("facing",-1)<0 else 2
 		if place.get("kind")=="fishing":front|=4
 		if place.get("kind") in ["fuel","clinic"]:front|=8|16
@@ -332,18 +348,21 @@ func water(p:Vector2) -> bool:
 	var n:=Vector2i((p*(SAMPLES/BLOCK)).floor()).clamp(Vector2i.ZERO,cells*SAMPLES-Vector2i.ONE)
 	return banks[n.x+n.y*cells.x*SAMPLES]==255 and not contains(p,6.36)
 
+# The atlas also contains water hidden beneath bridges and buildings.
+# Match nearShore() on the server and aim casts toward exposed water.
+const SHORE_DIAGONAL:=.70710678
+const SHORE_PROBES:=[Vector2.RIGHT,Vector2.LEFT,Vector2.DOWN,Vector2.UP,
+	Vector2(SHORE_DIAGONAL,SHORE_DIAGONAL),Vector2(-SHORE_DIAGONAL,SHORE_DIAGONAL),
+	Vector2(SHORE_DIAGONAL,-SHORE_DIAGONAL),Vector2(-SHORE_DIAGONAL,-SHORE_DIAGONAL)]
+
+func shore_point(p:Vector2) -> Vector2:
+	if not banks or protected.has(Vector2i((p/BLOCK).floor())) or water(p):return Vector2.INF
+	for offset:Vector2 in SHORE_PROBES:
+		if water(p+offset):return p+offset
+	return Vector2.INF
+
 func shore(p:Vector2) -> bool:
-	if not banks or protected.has(Vector2i((p/BLOCK).floor())):return false
-	var scale:=SAMPLES/BLOCK
-	var at:=p*scale
-	var tile:=Vector2i(at.floor())
-	var size:=cells*SAMPLES
-	for i in range(maxi(0,tile.x-1),mini(size.x,tile.x+2)):
-		for j in range(maxi(0,tile.y-1),mini(size.y,tile.y+2)):
-			if Vector2i(i,j)==tile or banks[i+j*size.x]!=255:continue
-			var delta:=((at-Vector2(i+.5,j+.5)).abs()-Vector2.ONE*.5).max(Vector2.ZERO)
-			if delta.length()<=1.95*scale:return true
-	return false
+	return shore_point(p).is_finite()
 
 func _build() -> void:
 	var n:=links.size()

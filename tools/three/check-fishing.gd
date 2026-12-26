@@ -13,7 +13,7 @@ const CAST:={"token":"line-7","bite":2400,"window":700,"rod":106,"line":112,"sta
 const CATALOG:=[
 	{"kind":"rod","id":"willow","name":"Willow creek rod","detail":"Light tackle for your first cast","cents":800},
 	{"kind":"rod","id":"surf","name":"Drift surf rod","detail":"+45 ms on every strike","cents":4200},
-	{"kind":"line","id":"braid","name":"Braided line","detail":"Tolerates one extra missed strike","cents":1800},
+	{"kind":"line","id":"braid","name":"Braided line","detail":"126 line strength, up from 112","cents":1800},
 	{"kind":"bait","id":"worms","name":"Worms","detail":"10 casts","cents":125},
 	{"kind":"bait","id":"shrimp","name":"River shrimp","detail":"10 casts","cents":270}]
 const TRINKET:={"id":"gull","kind":"trinket","name":"Sea glass gull","grade":"rare","stat":"dexterity","value":10}
@@ -171,6 +171,47 @@ func route() -> void:
 	box.open_box()
 	view.frozen=false
 	check(not requests and not box.visible,"No fishing in a vehicle or during a transition")
+
+func fishing_range() -> void:
+	var center:=PIER+Vector2(10,10)
+	for side:float in [-1.,1.]:
+		for offset:Vector2 in [Vector2(side*8.02,0),Vector2(0,side*14.11),Vector2(side*7.7,13.75)]:
+			visit(center+offset)
+			check(box.water() and box.prompt()=="Fish at the railing","Within one metre of the physical rail at "+str(offset))
+		for offset:Vector2 in [Vector2(side*8.04,0),Vector2(0,side*14.13),Vector2(side*7.9,13.85)]:
+			visit(center+offset)
+			check(not box.water() and not box.prompt() and not view.hud.action.text.contains("Fish"),"No long-range or diagonal reach at "+str(offset))
+	# The atlas includes a river under the road just north of this bridge.
+	# Only its outer sidewalk is close enough. Check the no-survey fallback
+	# too, since protected quays still have physical rails in legacy streets.
+	visit(Vector2(220,241.45))
+	check(not box.water() and not box.prompt(),"Water hidden under a bridge lane has no prompt")
+	visit(Vector2(220,245.2))
+	check(not box.water(),"No casting back from the edge of a bridge")
+	visit(Vector2(220,245.67))
+	check(box.water() and box.prompt()=="Fish from the bank","Exposed water off the side of the bridge")
+	var banks:=view.roads.banks
+	view.roads.banks=PackedByteArray()
+	visit(RAIL)
+	check(box.water() and box.prompt()=="Fish at the railing","Legacy street rail remains usable")
+	visit(RAIL+Vector2(.5,0))
+	check(not box.water(),"Legacy street rail uses the shorter reach")
+	view.roads.banks=banks
+	visit(Vector2(934.55,60))
+	check(not box.water(),"Outside natural bank reach")
+	visit(Vector2(932.75,60))
+	check(view.roads.water(view.position_2d) and not box.water(),"Cannot cast standing in open water")
+	visit(Vector2(933.85,60))
+	check(box.water() and box.prompt()=="Fish from the bank","Surveyed bank has its own prompt")
+	key(KEY_E)
+	reply("view")
+	click("Cast line")
+	reply("cast",{"cast":CAST,"version":5})
+	check(box.round_view!=null and Street.forward(view.yaw).dot(Vector2.LEFT)>.999,"Face exposed water on the bank, even when the block centre is inland")
+	key(KEY_ESCAPE)
+	reply("cancel",{"version":6})
+	key(KEY_ESCAPE)
+	visit(RAIL)
 
 func parked_at_pier() -> void:
 	# Already here. A GPS selection should get the rider out by the shop,
@@ -349,12 +390,15 @@ func run() -> void:
 	await process_frame
 	await header_check()
 	route()
+	fishing_range()
 	waterfront()
 	parked_at_pier()
 	visit(Street.door(fixtures[0]))
 	shop()
 	await process_frame
 	catch_fish()
+	await process_frame
+	warnings()
 	await process_frame
 	sell()
 	await process_frame
@@ -397,8 +441,10 @@ func catch_fish() -> void:
 	mouse.pressed=true
 	root.push_input(mouse,true)
 	check(line.held and not line.changes and trip.game.sound.effects==["splash"],"A mouse hold starts reeling without striking twice")
-	for t in [34,56,85,108]:
+	var loads:={34:78,56:46,85:81,108:51}
+	for t in loads:
 		line.tick(line.hook_ms+t*50)
+		check(line.tension==loads[t],"Tension matches the server replay at "+str(t))
 		line.reel(not line.held,line.elapsed)
 		check(not requests,"A run or release must not make a network request")
 	line.tick(line.hook_ms+131*50)
@@ -436,6 +482,41 @@ func catch_fish() -> void:
 	check(not box.target,"GPS removes a marker claimed by another player")
 	view.set_destination({})
 
+func warnings() -> void:
+	# Same deterministic challenge as tests/fishing.test.mjs. Test a
+	# mistaken hold and a dropped reel both with and without recovery.
+	for tight in [true,false]:
+		for save in [true,false]:
+			var line=cast_line()
+			if not line:return
+			line.reel(true,CAST.bite)
+			if not tight:line.reel(false,CAST.bite)
+			var edge:=42 if tight else 5
+			line.tick(CAST.bite+edge*50)
+			check(line.tension==(line.limit if tight else 25),"Enter red at the start of the warning zone")
+			check(line.guidance().contains("Release" if tight else "Hold"),"Show the corrective input")
+			for i in range(1,25):
+				line.tick(CAST.bite+(edge+i)*50)
+				check(not requests and not line.submitted and line.tension==(line.limit+i if tight else 25-i),"Wrong input advances gradually through red")
+			var end:=edge+25
+			var changes:=[] if tight else [0]
+			if save:
+				for frame in ([66,75,85,108] if tight else [29,45,56,85,108]):
+					line.reel(not line.held,CAST.bite+frame*50)
+					changes.append(frame)
+					if frame==edge+24:
+						line.tick(CAST.bite+(frame+1)*50)
+						check(not line.submitted and (line.tension<line.limit+24 if tight else line.tension>1),"Last safe correction immediately reverses the marker")
+				end=137 if tight else 169
+			line.tick(CAST.bite+end*50)
+			check(line.submitted and requests.size()==1,"One settlement per fight")
+			var result:=take("finish")
+			check(result.body.frames==end and result.body.changes==changes,"Warning and recovery input matches server replay")
+			if save:check(not line.distance and not line.stamina,"Recovered fish actually lands")
+			deliver(result,state({"version":6,"result":{} if save else {"escaped":true,"reason":"rod" if tight else "slack"}}))
+			if not save:check(box.info.text.contains("Release" if tight else "Hold"),"Loss explains the correction")
+			key(KEY_ESCAPE)
+
 func sell() -> void:
 	visit(Street.door(fixtures[0]))
 	key(KEY_E)
@@ -450,8 +531,8 @@ func sell() -> void:
 	check(box.info.text.contains("$1.03") and trip.game.bootstrap.inventory.cashCents==3303,"Confirmed sale and wallet")
 	key(KEY_ESCAPE)
 	# The shop range overlaps the western railing.
-	visit(SHOP+Vector2(1.65,2.))
-	check(box.shop() and box.water(),"Pier ranges overlap")
+	visit(SHOP+Vector2(2.15,2.))
+	check(view.walkable(view.position_2d) and box.shop() and box.water(),"Shop and rail are both reachable from the side walk")
 	key(KEY_E)
 	reply("view",{"basket":basket})
 	check(box.tab=="Shop" and find_button("Sell catch")!=null,"Counter can sell even near water")
@@ -563,8 +644,14 @@ func interruptions() -> void:
 	key(KEY_ESCAPE)
 	line=cast_line()
 	if not line:return
-	line.reel(true,CAST.bite)
-	line.tick(CAST.bite+200)
+	line.started=Time.get_ticks_msec()-CAST.bite-100
+	var down:=InputEventKey.new()
+	down.pressed=true
+	down.keycode=KEY_SPACE
+	root.push_input(down,true)
+	check(line.held and box.reel_buttons,"Hold Space to reel")
+	box.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	check(not line.held and not box.reel_buttons and not requests,"Losing focus releases a held reel")
 	key(KEY_ESCAPE)
 	var cancel:=take("cancel")
 	check(cancel.body.get("token")==CAST.token and box.busy and not line.is_processing(),"Esc reels in without leaving the box")

@@ -167,7 +167,7 @@ func check_rush(active:Dictionary) -> void:
 		var row:Dictionary={"partyId":rush.parties[0].id,"tableLabel":"T12","serverId":presence.characterId}
 		rush.hostStand={"tables":[row]}
 		rush.vitals.merge({"physical":17,"mental":22,"physicalMax":130,"mentalMax":110,
-			"physicalCost":0,"mentalCost":0,"exhausted":true},true)
+			"physicalCost":0,"mentalCost":0,"exhausted":true,"firstAid":null,"recoverySpot":null},true)
 		hud.crew_caption.reset()
 		game.on_realtime_snapshot(rush)
 		await process_frame
@@ -180,7 +180,7 @@ func check_rush(active:Dictionary) -> void:
 		assert(hud.panel_bounds.physical.center.x<hud.size.x*.5 and hud.panel_bounds.mental.center.x>hud.size.x*.5)
 		assert(hud.profile.physical.filter==2 and cue.handoffs_only)
 		assert(cue.visible and cue.words.text=="Robin greeted Table 12 for you.")
-		assert(hud.info.visible and hud.info.text.contains("Rest"))
+		assert(hud.info.visible and hud.info.text=="Take a break in the walk-in or on the outdoor pad",hud.info.text)
 		assert(not cue.get_global_rect().intersects(hud.info.get_global_rect()))
 		assert(hud.get_global_rect().encloses(cue.get_global_rect()))
 		assert(hud.room.motion.energy==17 and hud.data.vitals.mental==22)
