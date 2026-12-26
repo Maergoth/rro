@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Drawing;
 using System.IO;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -17,7 +18,7 @@ namespace RushRevenueLauncher
         string RemoteProfile { get { return Path.Combine(RemotePath, "owner.json"); } }
         Process remote;
         string remoteUrl = "", remoteOwner = "", remoteError = "";
-        bool remoteEnabled;
+        bool remoteEnabled, remoteBrowser;
         int remoteAttempts;
 
         internal static bool RemoteSelfTest()
@@ -31,27 +32,142 @@ namespace RushRevenueLauncher
 
         Task ConfigureRemote()
         {
-            const string title = "Private server dashboard";
-            if (remoteUrl != "") {
-                var result = MessageBox.Show(this,
-                    "Only devices signed in to Tailscale as " + remoteOwner + " can use this link.\n\n" +
-                    remoteUrl + "\n\nYes — Copy link\nNo — Disable remote access\nCancel — Keep current settings",
-                    title, MessageBoxButtons.YesNoCancel, MessageBoxIcon.Information);
-                if (result == DialogResult.Yes) { Clipboard.SetText(remoteUrl); notice.Text = "Private dashboard link copied."; }
-                else if (result == DialogResult.No) DisableRemote();
-            } else if (remoteEnabled || File.Exists(RemoteProfile)) {
-                var result = MessageBox.Show(this, (remoteError != "" ? remoteError : "Connecting to Tailscale…") +
-                    "\n\nYes — Retry now\nNo — Disable remote access\nCancel — Keep current settings",
-                    title, MessageBoxButtons.YesNoCancel, MessageBoxIcon.Information, MessageBoxDefaultButton.Button3);
-                if (result == DialogResult.No) DisableRemote();
-                if (result == DialogResult.Yes && remote == null) { remoteAttempts = 0; EnableRemote(!File.Exists(RemoteProfile)); }
-            } else if (MessageBox.Show(this, "Allow devices signed in to this laptop’s Tailscale account to control the world and player accounts?\n\n" +
-                "This creates a private HTTPS page on port 8443 while this panel is open. Click Remote again to copy its link or turn it off.",
-                title, MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes) {
-                remoteAttempts = 0;
-                EnableRemote(true);
+            bool configured = remoteEnabled || File.Exists(RemoteProfile);
+            if (configured) {
+                using (var dialog = SettingsWindow("Remote access", 253))
+                using (var pulse = new System.Windows.Forms.Timer { Interval=400 }) {
+                    var heading = RemoteLabel(dialog,"",16,26,true);
+                    var info = RemoteLabel(dialog,"",49,56,false);
+                    var link = RemoteText(dialog,109,492,false);
+                    link.ReadOnly = true;
+                    var copy = RemoteButton(dialog,"",18,154,110);
+                    Action refresh = () => {
+                        bool ready = remoteUrl != "";
+                        heading.Text = ready ? (remoteBrowser ? "Browser sign-in" : "Private Tailscale access") : "Remote access";
+                        info.Text = ready ? (remoteBrowser ?
+                            "Open the link in any browser and sign in as " + remoteOwner + ". Keep the laptop awake and the server panel open." :
+                            "Open the link on a device signed in to Tailscale as " + remoteOwner + ".") :
+                            (remoteError != "" ? remoteError : "Connecting to Tailscale…");
+                        if (link.Text != remoteUrl || copy.Text == "") {
+                            link.Text = remoteUrl;
+                            copy.Text = ready ? "Copy link" : "Retry";
+                        }
+                        copy.Enabled = ready || remote == null;
+                    };
+                    pulse.Tick += (s,e) => refresh();
+                    refresh();
+                    pulse.Start();
+                    copy.Click += (s,e) => {
+                        if (remoteUrl != "") {
+                            try { Clipboard.SetText(remoteUrl); copy.Text = "Copied"; }
+                            catch { link.Focus(); link.SelectAll(); copy.Text="Use Ctrl+C"; }
+                        } else if (remote == null) {
+                            if (!File.Exists(RemoteProfile)) { dialog.DialogResult = DialogResult.Yes; return; }
+                            remoteAttempts=0;
+                            ResumeRemote();
+                            refresh();
+                        }
+                    };
+                    var change = RemoteButton(dialog,"Change access",136,154,140);
+                    change.DialogResult = DialogResult.Yes;
+                    var disable = RemoteButton(dialog,"Disable",284,154,105);
+                    disable.DialogResult = DialogResult.No;
+                    var done = RemoteButton(dialog,"Close",397,154,113);
+                    done.DialogResult = DialogResult.Cancel;
+                    dialog.CancelButton = done;
+                    RemoteLabel(dialog,"Changing access or disabling Remote signs out all browsers.",203,40,false);
+                    var choice=dialog.ShowDialog(this);
+                    if (choice == DialogResult.No) DisableRemote();
+                    if (choice != DialogResult.Yes) return Task.FromResult(0);
+                }
+            }
+
+            using (var dialog = SettingsWindow("Set up remote access", 475)) {
+                RemoteLabel(dialog,"Access the server dashboard",17,29,true);
+                var signIn = new RadioButton { Text="Browser sign-in", AutoSize=true, Location=new Point(18,55) };
+                var personal = new RadioButton { Text="Private Tailscale access", AutoSize=true, Location=new Point(228,55) };
+                dialog.Controls.AddRange(new Control[] { signIn,personal });
+                var help = RemoteLabel(dialog,"",97,68,false);
+                var userLabel = RemoteLabel(dialog,"Admin username",170,24,false);
+                var username=RemoteText(dialog,195,492,false);
+                username.MaxLength=64; username.Text="admin";
+                var passLabel = RemoteLabel(dialog,"Admin password   ·   16 to 128 characters",236,25,false);
+                var password=RemoteText(dialog,261,365,true);
+                var generate=RemoteButton(dialog,"Generate",391,257,119);
+                var confirmLabel = RemoteLabel(dialog,"Confirm password",297,25,false);
+                var confirm=RemoteText(dialog,322,365,true);
+                var show = new CheckBox { Text="Show",AutoSize=true };
+                show.Location = new Point(399,324);
+                dialog.Controls.Add(show);
+                show.CheckedChanged += (s,e) => { password.UseSystemPasswordChar=confirm.UseSystemPasswordChar=!show.Checked; };
+                generate.Click += (s,e) => {
+                    byte[] bytes=new byte[24];
+                    using(var rng=System.Security.Cryptography.RandomNumberGenerator.Create()) rng.GetBytes(bytes);
+                    password.Text=confirm.Text=Convert.ToBase64String(bytes).Replace('/','_').Replace('+','-');
+                    show.Checked=true;
+                    password.Focus(); password.SelectAll();
+                };
+                var feedback = RemoteLabel(dialog,"",362,49,false);
+                var enable = RemoteButton(dialog,"",18,423,294);
+                var cancel = RemoteButton(dialog,"Cancel",381,423,129);
+                cancel.DialogResult = DialogResult.Cancel;
+                dialog.CancelButton=cancel; dialog.AcceptButton=enable;
+                signIn.CheckedChanged += (s,e) => {
+                    bool browser=signIn.Checked;
+                    userLabel.Visible=passLabel.Visible=confirmLabel.Visible=browser;
+                    username.Visible=password.Visible=confirm.Visible=generate.Visible=show.Visible=browser;
+                    feedback.Top=browser?362:166;
+                    enable.Top=cancel.Top=browser?423:214;
+                    dialog.ClientSize=new Size(528,browser?475:266);
+                    help.Text=browser ?
+                        "Publish an HTTPS sign-in page on port 10000. Anyone with this login can control the server and all player accounts. Only the laptop needs Tailscale." :
+                        "Only devices using the laptop owner’s Tailscale login can connect. The dashboard stays on private HTTPS port 8443.";
+                    feedback.Text=browser ? "Save this separate login in your password manager. You can reset it here by changing access." :
+                        "The dashboard runs while the server panel stays open.";
+                    enable.Text=browser ? "Enable browser sign-in" : "Enable private access";
+                    if (!browser) show.Checked=false;
+                };
+                signIn.Checked=true;
+                enable.Click += (s,e) => {
+                    if (signIn.Checked) {
+                        if (username.Text.Trim().Length==0) { feedback.Text="Enter an admin username."; username.Focus(); return; }
+                        if (password.Text.Trim().Length<16) { feedback.Text="Use at least 16 characters or choose Generate."; password.Focus(); return; }
+                        if (password.Text!=confirm.Text) { feedback.Text="The two passwords do not match."; confirm.Focus(); return; }
+                    }
+                    dialog.DialogResult=DialogResult.OK;
+                };
+                if (dialog.ShowDialog(this)==DialogResult.OK) {
+                    if (configured) DisableRemote();
+                    remoteAttempts=0;
+                    if (signIn.Checked) EnableRemote(true,username.Text.Trim(),password.Text);
+                    else EnableRemote(true);
+                }
+                password.Clear(); confirm.Clear();
             }
             return Task.FromResult(0);
+        }
+
+        Form SettingsWindow(string title,int height)
+        {
+            return new Form { Text=title, StartPosition=FormStartPosition.CenterParent,
+                BackColor=BackColor, ForeColor=ForeColor, Font=Font, ClientSize=new Size(528,height),
+                FormBorderStyle=FormBorderStyle.FixedDialog, MinimizeBox=false, MaximizeBox=false };
+        }
+        Label RemoteLabel(Form dialog,string text,int y,int height,bool title)
+        {
+            var label=new Label { Text=text, UseMnemonic=false, AutoEllipsis=true };
+            if (title) { label.Font=new Font("Segoe UI",13,FontStyle.Bold); label.ForeColor=mint; }
+            label.SetBounds(18,y,492,height); dialog.Controls.Add(label); return label;
+        }
+        TextBox RemoteText(Form dialog,int y,int width,bool secret)
+        {
+            var input=new TextBox { UseSystemPasswordChar=secret, MaxLength=secret?128:1024, BackColor=panel, ForeColor=Color.WhiteSmoke };
+            input.SetBounds(18,y,width,32); dialog.Controls.Add(input); return input;
+        }
+        Button RemoteButton(Form dialog,string text,int x,int y,int width)
+        {
+            var button=MakeButton(text);
+            button.SetBounds(x,y,width,35); dialog.Controls.Add(button); return button;
         }
 
         void DisableRemote()
@@ -68,7 +184,7 @@ namespace RushRevenueLauncher
             remote = null; remoteUrl = remoteOwner = "";
             if (child == null) return;
             // Closing stdin removes the foreground Serve session, also on launcher exit.
-            try { child.StandardInput.Close(); } catch (IOException) {} catch (InvalidOperationException) {}
+            try { child.StandardInput.Close(); child.WaitForExit(1500); } catch (IOException) {} catch (InvalidOperationException) {}
         }
 
         void ResumeRemote()
@@ -76,11 +192,11 @@ namespace RushRevenueLauncher
             if (File.Exists(RemoteProfile)) EnableRemote(false);
         }
 
-        void EnableRemote(bool first)
+        void EnableRemote(bool first,string username=null,string password=null)
         {
             if (remote != null || allowedClose || IsDisposed) return;
             remoteEnabled = true; remoteError = "";
-            notice.Text = "Opening private dashboard…";
+            notice.Text = "Connecting the dashboard…";
             try {
                 string build = Build();
                 if (build == "" || !File.Exists(Path.Combine(build, "node.exe")))
@@ -91,7 +207,7 @@ namespace RushRevenueLauncher
                 // A separate copy leaves the running build free for retirement during a patch.
                 string runtime = Path.Combine(RemotePath,"node.exe");
                 File.Copy(Path.Combine(build,"node.exe"),runtime,true);
-                var child = new Process { StartInfo = new ProcessStartInfo(runtime,"bridge.mjs " + (first ? "--enable" : "--resume")) {
+                var child = new Process { StartInfo = new ProcessStartInfo(runtime,"bridge.mjs " + (!first ? "--resume" : username!=null ? "--browser" : "--enable")) {
                     UseShellExecute=false, CreateNoWindow=true, WorkingDirectory=RemotePath,
                     RedirectStandardOutput=true, RedirectStandardInput=true, RedirectStandardError=true
                 } };
@@ -101,6 +217,9 @@ namespace RushRevenueLauncher
                 };
                 child.Start(); remote = child;
                 child.BeginOutputReadLine(); child.BeginErrorReadLine();
+                // Only the inherited pipe carries the first setup request. Never put a password in process arguments.
+                if (first && username!=null)
+                    child.StandardInput.WriteLine(WriteRemote(new {setup=new {username,password}}));
             } catch (Exception ex) {
                 DisconnectRemote();
                 notice.Text = remoteError = "Dashboard unavailable. " + ex.Message;
@@ -142,17 +261,20 @@ namespace RushRevenueLauncher
                 var packet = ReadRemote(line);
                 if (packet.ContainsKey("ready")) {
                     var uri = new Uri(Value(packet,"ready"));
-                    string owner = Value(packet,"owner");
+                    var profile = (Dictionary<string,object>)packet["profile"];
+                    remoteBrowser = Value(profile,"mode")=="browser";
+                    if (uri.Scheme!="https" || uri.Authority!=Value(profile,"host") || uri.Port!=(remoteBrowser?10000:8443))
+                        throw new InvalidOperationException("Dashboard address mismatch.");
                     // Persist only after a verified route is ready and the operator has not disabled it.
                     if (!File.Exists(RemoteProfile)) {
                         try {
                             using (var stream = new FileStream(RemoteProfile,FileMode.CreateNew,FileAccess.Write,FileShare.None))
                             using (var writer = new StreamWriter(stream,new UTF8Encoding(false)))
-                                writer.Write(json.Serialize(new {host=uri.Authority,owner}));
+                                writer.Write(json.Serialize(profile));
                         } catch { DisconnectRemote(); throw; }
                     }
-                    remoteUrl = uri.AbsoluteUri; remoteOwner = owner; remoteAttempts = 0;
-                    notice.Text = "Private dashboard ready. Click Remote to copy the link.";
+                    remoteUrl = uri.AbsoluteUri; remoteOwner = Value(profile,remoteBrowser?"username":"owner"); remoteAttempts = 0;
+                    notice.Text = "Dashboard ready. Click Remote to copy the link.";
                     return;
                 }
                 if (packet.ContainsKey("error")) { notice.Text = remoteError = Value(packet,"error"); return; }

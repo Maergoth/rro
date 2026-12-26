@@ -1,5 +1,6 @@
-// A private, foreground Serve session. All host operations stay in ServerForm.
+// A foreground Serve or Funnel session. All host operations stay in ServerForm.
 // The game port never serves this page and the bridge never reads its token.
+import {randomBytes,scrypt,timingSafeEqual} from 'node:crypto'
 import {createServer} from 'node:http'
 import {execFile, spawn} from 'node:child_process'
 import {promisify} from 'node:util'
@@ -9,7 +10,7 @@ import {createInterface} from 'node:readline'
 import {setTimeout as sleep} from 'node:timers/promises'
 import {once} from 'node:events'
 
-const port=8443
+const privatePort=8443, browserPort=10000
 const files=new Map([['/', ['index.html','text/html']], ['/app.css',['app.css','text/css']], ['/app.js',['app.js','text/javascript']]])
 const mutations=new Set(['start','stop','announce','restart','cancel-restart','player-action'])
 const refuse=message=>{throw new Error(message)}
@@ -45,9 +46,84 @@ export function command(body) {
   }
 }
 
-export function privateServer({host,owner},dispatch) {
+const idleMs=15*60*1000, lifetimeMs=8*60*60*1000
+const passwordKey=promisify(scrypt)
+async function derive(password,salt) {
+  return passwordKey(password,salt,32,{N:131072,r:8,p:1,maxmem:160*1024*1024})
+}
+
+// Called only for initial setup through the inherited launcher pipe. The browser
+// cannot register an administrator or change the login.
+export async function browserLogin(username,password) {
+  if(typeof username!=='string'||!username.trim()||username.length>64||
+     typeof password!=='string'||password.trim().length<16||password.length>128)
+    refuse('Set a username and a separate password of 16 to 128 characters on the laptop.')
+  const salt=randomBytes(16)
+  const hash=await derive(password,salt)
+  return {mode:'browser',username:username.trim(),salt:salt.toString('hex'),hash:hash.toString('hex')}
+}
+
+function browserSessions(profile,now) {
+  if(!profile.host.endsWith(':'+browserPort)||typeof profile.username!=='string'||
+    !profile.username.trim()||profile.username.length>64||typeof profile.salt!=='string'||
+    !/^[a-f0-9]{32}$/.test(profile.salt)||typeof profile.hash!=='string'||!/^[a-f0-9]{64}$/.test(profile.hash))
+    refuse('Browser login settings are incomplete. Disable Remote and set up a new password.')
+  const salt=Buffer.from(profile.salt,'hex'), expected=Buffer.from(profile.hash,'hex')
+  const sessions=new Map()
+  let checking=false, attempts=[]
+  function expire(){
+    for(const [key,s] of sessions)if(now()>=s.until||now()-s.active>=idleMs)sessions.delete(key)
+  }
+  return {
+    async login(input,headers,reply){
+      // Bound both the per-client guesses and overall CPU/RAM even if the
+      // reverse proxy does not provide a client address.
+      const from=headers['x-forwarded-for']?.split(',').at(-1).trim().slice(0,64)||'proxy'
+      const time=now()
+      attempts=attempts.filter(a=>time-a.at<300000)
+      if(checking||attempts.filter(a=>a.from===from).length>=5||
+        attempts.filter(a=>time-a.at<60000).length>=20)
+        return reply(429,{error:'Sign-in paused. Try again in a few minutes.'})
+      attempts.push({at:time,from})
+      const bad=()=>reply(401,{error:'Incorrect username or password.'})
+      if(typeof input?.password!=='string'||input.password.length>128)return bad()
+      checking=true
+      try{
+        const hash=await derive(input.password,salt)
+        if(!timingSafeEqual(hash,expected)||input.username!==profile.username)return bad()
+      }catch{return reply(503,{error:'Sign-in temporarily unavailable.'})}
+      finally{checking=false}
+      attempts=attempts.filter(a=>a.from!==from)
+      expire()
+      if(sessions.size>=12)sessions.delete(sessions.keys().next().value)
+      const token=randomBytes(32).toString('base64url')
+      sessions.set(token,{until:now()+lifetimeMs,active:now()})
+      return reply(200,{token,idleMs,lifetimeMs})
+    },
+    allow(headers,logout=false){
+      expire()
+      const token=/^Bearer ([A-Za-z0-9_-]{43})$/.exec(headers.authorization??'')?.[1]
+      const session=sessions.get(token)
+      if(!session)return false
+      if(logout)sessions.delete(token)
+      else if(headers['x-rro-active']==='1')session.active=now()
+      return true
+    }
+  }
+}
+
+export function dashboardServer(profile,dispatch,now=Date.now) {
+  const {host,owner}=profile
+  const browser=profile.mode==='browser'
+  if(!owner||!browser&&((profile.mode??'private')!=='private'||!host.endsWith(':'+privatePort)))
+    refuse('Invalid dashboard profile. Configure Remote again.')
+  const auth=browser?browserSessions(profile,now):null
   const origin='https://'+host
-  const assets=new Map([...files].map(([path,[name,type]])=>[path,[readFileSync(join(import.meta.dirname,name)),type]]))
+  const assets=new Map([...files].map(([path,[name,type]])=>{
+    let content=readFileSync(join(import.meta.dirname,name),'utf8')
+    if(browser&&path==='/')content=content.replace('<html lang="en">','<html lang="en" data-browser-login>')
+    return [path,[Buffer.from(content),type]]
+  }))
   let pending=0,writing=false
   const server=createServer({maxHeaderSize:16384,headersTimeout:6000,requestTimeout:12000},async(req,res)=>{
     const h=req.headers
@@ -59,17 +135,25 @@ export function privateServer({host,owner},dispatch) {
     const reply=(code,value)=>{
       if(!res.destroyed)res.writeHead(code,{'content-type':'application/json; charset=utf-8'}).end(JSON.stringify(value))
     }
-    if(req.socket.remoteAddress!=='127.0.0.1'||!owner||h['tailscale-user-login']!==owner||
-       h['tailscale-funnel-request']!==undefined||h.host!==host||
-       (h['x-forwarded-host']!==undefined&&h['x-forwarded-host']!==host)||
-       h.origin!==undefined&&h.origin!==origin)return reply(403,{error:'Private host access only.'})
+    if(req.socket.remoteAddress!=='127.0.0.1'||h.host!==host||
+       !browser&&(h['tailscale-user-login']!==owner||h['tailscale-funnel-request']!==undefined)||
+       h['x-forwarded-host']!==undefined&&h['x-forwarded-host']!==host||
+       h['x-forwarded-proto']!==undefined&&h['x-forwarded-proto']!=='https'||
+       h.origin!==undefined&&h.origin!==origin)return reply(403,{error:'Access denied.'})
     if(req.method==='GET'&&assets.has(req.url)){
       const [bytes,mime]=assets.get(req.url)
       return res.writeHead(200,{'content-type':mime+'; charset=utf-8'}).end(bytes)
     }
-    if(req.url!=='/api'||req.method!=='POST')return reply(404,{error:'Unknown route.'})
+    const login=browser&&req.url==='/login', logout=browser&&req.url==='/logout'
+    if(req.method!=='POST'||(!login&&!logout&&req.url!=='/api'))return reply(404,{error:'Unknown route.'})
     if(h.origin!==origin||h['x-rro-admin']!=='1'||h['content-type']?.split(';')[0].trim().toLowerCase()!=='application/json')
-      return reply(403,{error:'Open this panel from its private address.'})
+      return reply(403,{error:'Open the dashboard from the link on the host.'})
+    if(logout){
+      auth.allow(h,true)
+      return reply(200,{signedOut:true})
+    }
+    const unauthorized=()=>reply(401,{error:'Sign in to continue.'})
+    if(auth&&!login&&!auth.allow(h))return unauthorized()
     if(pending>=8)return reply(429,{error:'The panel is busy. Try again shortly.'})
     let locked=false
     pending++
@@ -82,8 +166,12 @@ export function privateServer({host,owner},dispatch) {
         chunks.push(part)
       }
       let input
-      try{input=command(JSON.parse(Buffer.concat(chunks).toString('utf8')))}
-      catch(e){return reply(400,{error:e instanceof SyntaxError?'Invalid request.':e.message})}
+      try{input=JSON.parse(Buffer.concat(chunks).toString('utf8'))}
+      catch{return reply(400,{error:'Invalid request.'})}
+      if(login)return await auth.login(input,h,reply)
+      if(auth&&!auth.allow(h))return unauthorized()
+      try{input=command(input)}
+      catch(e){return reply(400,{error:e.message})}
       if(mutations.has(input.action)){
         if(writing)return reply(409,{error:'Another change is in progress.'})
         locked=writing=true
@@ -97,25 +185,30 @@ export function privateServer({host,owner},dispatch) {
   return server
 }
 
-export function identity(status) {
+export function identity(status,browser=false) {
   const dns=status.Self?.DNSName?.replace(/\.$/,'').toLowerCase()
   const owner=status.User?.[status.Self?.UserID]?.LoginName
   if(status.BackendState!=='Running'||!dns||!/^[a-z0-9.-]+\.ts\.net$/.test(dns)||!owner||
     !/^[!-~]+$/.test(owner)||owner.includes(',')||status.Self.Tags?.length)
     refuse('Sign in to Tailscale on this laptop with your personal user account.')
-  return {host:dns+':'+port,owner}
+  return {host:dns+':'+(browser?browserPort:privatePort),owner}
 }
 
 export function route(config,host,target) {
   config??={}
+  const port=Number(host.split(':').at(-1))
+  const browser=port===browserPort
+  if(!browser&&port!==privatePort)refuse('Unsupported dashboard port.')
   const sections=[config,...Object.values(config.Foreground??{})]
-  const found=sections.filter(c=>c.TCP?.[port]||Object.keys(c.Web??{}).some(k=>k.endsWith(':'+port)))
-  if(sections.some(c=>Object.entries(c.AllowFunnel??{}).some(([k,v])=>v&&k.endsWith(':'+port))))
-    refuse('Port 8443 is public. Disable Funnel on 8443 before enabling the panel.')
-  if(!found.length)return false
-  const entry=found[0].Web?.[host]?.Handlers?.['/']
-  if(!target||found.length!==1||!found[0].TCP?.[port]?.HTTPS||entry?.Proxy?.replace(/\/$/,'')!==target)
-    refuse('Port 8443 already has a different route. No settings were changed.')
+  const onPort=key=>key.endsWith(':'+port)
+  const found=sections.filter(c=>c.TCP?.[port]||Object.keys(c.Web??{}).some(onPort))
+  const publicRoutes=sections.flatMap(c=>Object.entries(c.AllowFunnel??{}).filter(([key,on])=>on&&onPort(key)))
+  if(!browser&&publicRoutes.length)refuse('Port 8443 is public. Disable Funnel on 8443 before enabling the private panel.')
+  if(!found.length&&!publicRoutes.length)return false
+  const entry=found[0]?.Web?.[host]?.Handlers?.['/']
+  if(!target||found.length!==1||!found[0].TCP?.[port]?.HTTPS||entry?.Proxy?.replace(/\/$/,'')!==target||
+    (browser&&(publicRoutes.length!==1||publicRoutes[0][0]!==host)))
+    refuse('Port '+port+' has a different route. Check Tailscale on this laptop.')
   return true
 }
 
@@ -135,9 +228,12 @@ async function launch() {
     for(const item of requests.values())clearTimeout(item.timer)
   }
   const pipe=createInterface({input:process.stdin})
+  const setup=process.argv[2]==='--browser'?Promise.withResolvers():null
+  if(setup)setTimeout(()=>setup.resolve(null),15000).unref()
   pipe.on('close',()=>{serve?.kill();process.exit(process.exitCode||0)})
   pipe.on('line',line=>{
     const data=decode(line)
+    if(setup&&data.setup){setup.resolve(data.setup);return}
     const entry=requests.get(data.id)
     if(!entry)return
     clearTimeout(entry.timer)
@@ -166,32 +262,41 @@ async function launch() {
         })).stdout)
       }catch{refuse('Check Tailscale on this laptop, then try Remote again.')}
     }
-    const account=identity(await query('status'))
     const profile=join(import.meta.dirname,'owner.json')
-    if(process.argv[2]!=='--enable'||existsSync(profile)){
-      const saved=JSON.parse(readFileSync(profile,'utf8'))
-      if(saved.host!==account.host||saved.owner!==account.owner)
-        refuse('Tailscale identity changed. Disable Remote and enable it again to confirm the new host.')
+    const saved=existsSync(profile)?JSON.parse(readFileSync(profile,'utf8')):null
+    if(process.argv[2]==='--resume'&&!saved)refuse('Set up Remote on the laptop first.')
+    if(setup&&saved)refuse('Disable the current dashboard before changing access.')
+    const browser=!!setup||saved?.mode==='browser'
+    const port=browser?browserPort:privatePort
+    const account=identity(await query('status'),browser)
+    if(saved&&(saved.host!==account.host||saved.owner!==account.owner))
+      refuse('Tailscale identity changed. Disable Remote and enable it again to confirm the new host.')
+    let settings=saved??account
+    if(setup){
+      const credentials=await setup.promise
+      if(!credentials)refuse('Browser setup timed out. Open Remote and try again.')
+      settings={...account,...await browserLogin(credentials.username,credentials.password)}
+      credentials.password=''
     }
     const config=()=>query('serve','status')
     route(await config(),account.host)
-    server=privateServer(account,send)
+    server=dashboardServer(settings,send)
     server.listen(0,'127.0.0.1')
     await once(server,'listening')
     const target='http://127.0.0.1:'+server.address().port
     // Without --bg the Tailscale route is scoped to this child process.
-    serve=spawn(exe,['serve','--https='+port,'--yes',target],{windowsHide:true,stdio:'ignore'})
+    serve=spawn(exe,[browser?'funnel':'serve','--https='+port,'--yes',target],{windowsHide:true,stdio:'ignore'})
     await once(serve,'spawn')
     for(let i=0;i<25;i++){
       await sleep(400)
       if(serve.exitCode!==null||serve.signalCode!==null)break
       if(!route(await config(),account.host,target))continue
       if(serve.exitCode!==null||serve.signalCode!==null)break
-      emit({ready:'https://'+account.host+'/',owner:account.owner})
-      serve.once('exit',()=>close('Tailscale Serve stopped. Check the connection and retry Remote.'))
+      emit({ready:'https://'+account.host+'/',profile:settings})
+      serve.once('exit',()=>close('Tailscale stopped hosting the dashboard. Check the connection and retry Remote.'))
       return
     }
-    refuse('Tailscale Serve could not start. Check private HTTPS and port 8443.')
+    refuse('Tailscale could not start the dashboard. Check HTTPS and port '+port+'.')
   }catch(e){close(e.message)}
 }
 if(import.meta.main)await launch()

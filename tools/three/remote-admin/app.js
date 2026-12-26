@@ -38,15 +38,109 @@ let roster = [], rosterTime = 0, rosterError = false, searchTimer;
 let selected = null, operation = "", reviewed = null;
 const readers = new Map();
 
-async function request(body, signal) {
-  const response = await fetch("/api", {
-    method:"POST", headers:{"Content-Type":"application/json", "X-RRO-Admin":"1"},
-    body:JSON.stringify(body), signal, cache:"no-store", credentials:"same-origin", redirect:"error"
+const browserLogin = document.documentElement.hasAttribute("data-browser-login");
+let session = null;
+async function post(path, body, signal, token, active = false) {
+  const headers = {"Content-Type":"application/json", "X-RRO-Admin":"1"};
+  // Cookies would also go to the public game on the same hostname.
+  if (token) headers.Authorization = "Bearer " + token;
+  if (active) headers["X-RRO-Active"] = "1";
+  const response = await fetch(path, {
+    method:"POST", headers, body:JSON.stringify(body), signal, keepalive:path === "/logout",
+    cache:"no-store", credentials:"omit", redirect:"error"
   });
   const data = await response.json().catch(() => null);
+  if (response.status === 401 && path === "/api" && session?.token === token && browserLogin)
+    signOut("Session ended. Sign in again.");
   if (!response.ok || data?.error) throw new Error(data?.error || "Request failed (HTTP " + response.status + ").");
   if (!data || typeof data !== "object") throw new Error("The server returned an invalid response.");
   return data;
+}
+
+function signOut(reason, leaving = false) {
+  if (!session) return;
+  const token = session.token;
+  session = null;
+  for (const channel of [...readers.keys()]) cancelRead(channel);
+  sheet.close();
+  document.documentElement.removeAttribute("data-signed-in");
+  $("logout").hidden = true;
+  message("toast");
+  // Clear the local session even if the laptop has gone offline. A new
+  // document also removes any prior roster, log contents and pending edits.
+  post("/logout", {}, undefined, token).catch(() => {});
+  if (!leaving) {
+    history.replaceState({reason}, "");
+    location.reload();
+  }
+}
+function signedIn() {
+  if (!browserLogin) return true;
+  if (session && (Date.now() >= session.until || Date.now() - session.last >= session.idleMs))
+    signOut("Session expired. Sign in again.");
+  return !!session;
+}
+async function request(body, signal) {
+  if (!signedIn()) throw new Error("Sign in to continue.");
+  const active = session?.active;
+  if (session) session.active = false;
+  return post("/api",body,signal,session?.token,active);
+}
+function passwordVisible(visible) {
+  $("password").type = visible ? "text" : "password";
+  $("show-password").textContent = visible ? "Hide" : "Show";
+}
+
+if (browserLogin) {
+  $("login").hidden = false;
+  if (history.state?.reason) {
+    message("login-error",history.state.reason);
+    history.replaceState(null,"");
+  }
+  $("logout").onclick = () => signOut();
+  $("show-password").onclick = () => passwordVisible($("password").type === "password");
+  $("login").onsubmit = async event => {
+    event.preventDefault();
+    const button = $("sign-in");
+    if (button.disabled || session) return;
+    button.disabled = true;
+    button.textContent = "Signing in…";
+    message("login-error");
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(),15000);
+    try {
+      const {token,idleMs,lifetimeMs} = await post("/login",{
+        username:$("username").value.trim(), password:$("password").value
+      },controller.signal);
+      if (!token || !(idleMs > 0) || !(lifetimeMs > 0)) throw new Error("Sign-in unavailable.");
+      session = {token,idleMs,until:Date.now()+lifetimeMs,last:Date.now(),active:false};
+      $("login").hidden = true;
+      $("logout").hidden = false;
+      document.documentElement.setAttribute("data-signed-in","");
+      refresh(true);
+    } catch (error) {
+      message("login-error",controller.signal.aborted || error instanceof TypeError ?
+        "Couldn’t reach the server. Check your connection and try again." : error.message);
+      $("password").focus();
+    } finally {
+      clearTimeout(timeout);
+      $("password").value = "";
+      passwordVisible(false);
+      button.disabled = false;
+      button.textContent = "Sign in";
+    }
+  };
+  // Background polling alone must never extend a login.
+  for (const type of ["pointerdown","keydown","wheel","touchmove"]) {
+    document.addEventListener(type, event => {
+      if (event.isTrusted && signedIn()) {
+        session.last = Date.now();
+        session.active = true;
+      }
+    },{passive:true});
+  }
+  window.addEventListener("pagehide", () => signOut("", true));
+  window.addEventListener("pageshow", event => { if (event.persisted) location.reload(); });
 }
 
 // Only the newest read for a view may update it. Never retry a change.
@@ -117,6 +211,7 @@ function controls() {
     "This action is unavailable. Check the latest server and player status." : "");
 }
 function clock() {
+  if (!signedIn()) return;
   if (lastUpdate) $("stamp").textContent = stale ? "Out of date" : "Updated " + age(lastUpdate);
   if (restarting()) {
     const left = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
@@ -144,7 +239,7 @@ function showStatus(data) {
   controls();
 }
 async function refresh(force = false) {
-  if (sending || document.hidden || (!force && readers.has("status"))) return;
+  if (!signedIn() || sending || document.hidden || (!force && readers.has("status"))) return;
   $("refresh").setAttribute("aria-busy", "true");
   await read("status", {action:"status"}, data => {
     if (typeof data.running !== "boolean") throw new Error("No server status available.");

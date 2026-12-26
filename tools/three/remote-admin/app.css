@@ -8,7 +8,8 @@
   color:var(--text);
 }
 * {box-sizing:border-box}
-[hidden],.symbols {display:none!important}
+[hidden] {display:none!important}
+.symbols {position:absolute; width:0; height:0; overflow:hidden}
 body,h1,h2,h3,p,dl,dd,pre {margin:0}
 body {padding-bottom:calc(24px + env(safe-area-inset-bottom)); color:var(--muted)}
 h1,h2,h3,strong {color:var(--text); line-height:1.24; letter-spacing:-.025em}
@@ -149,7 +150,6 @@ body:has(dialog[open]) {overflow:hidden}
   #refresh {gap:6px}
   #stamp {text-align:right}
   h1 {font-size:1.13rem}
-  .street {right:-24px}
   dialog {padding:17px}
 }
 @media(max-width:355px){
@@ -175,7 +175,6 @@ body:has(dialog[open]) {overflow:hidden}
   main {grid-template-columns:minmax(296px,31%) minmax(0,1fr); gap:24px}
   aside {position:sticky; top:16px}
   .hero {min-height:125px; padding:23px}
-  .street {right:-23px}
   .workspace {min-height:436px}
   #views {justify-content:flex-start}
   #views button {flex:initial; padding:0 15px; min-height:65px}
@@ -187,4 +186,30 @@ body:has(dialog[open]) {overflow:hidden}
 @media(min-width:1060px){
   .player .identity {display:grid; align-items:center; grid-template-columns:minmax(0,1fr) minmax(0,1fr); column-gap:16px}
   .player .place {grid-column:2; grid-row:1/3; margin:0}
+}
+
+/* Keep the dashboard concealed even before the deferred script loads. */
+[data-browser-login]:not([data-signed-in]) :is(#workspace,#refresh) {display:none}
+#login {width:min(416px,100% - 24px); margin:clamp(16px,9vh,108px) auto 0}
+#login .hero {padding:22px 25px; min-height:112px}
+#login h2 {font-size:1.75rem; margin-top:4px}
+#login .eyebrow {color:var(--mint)}
+.login-fields {padding:24px; display:grid; grid-template-columns:minmax(0,1fr)}
+.login-fields label {color:var(--text); font-size:.9rem; font-weight:600; margin:17px 0 6px}
+.password-field {position:relative}
+#password {width:100%; padding-right:73px}
+#show-password {position:absolute; right:4px; top:0; color:var(--mint); font-size:.85rem}
+#login-error {margin:16px 0 0}
+#sign-in {margin-top:22px}
+.expiry-note {margin-top:14px; text-align:center; font-size:.78rem}
+@media(max-width:500px){
+  [data-browser-login] #stamp {display:none}
+  #logout {padding:8px 10px; font-size:.82rem}
+  #login {margin-top:24px}
+  .login-fields {padding:20px}
+}
+@media(max-width:370px){
+  [data-signed-in] .mast-inner {gap:5px}
+  [data-signed-in] .brand h1 {font-size:1.02rem}
+  [data-signed-in] .mast-inner > svg {width:34px}
 }

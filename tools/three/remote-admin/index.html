@@ -10,6 +10,30 @@
 </head>
 <body>
   <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="skyline" viewBox="0 0 206 118">
+      <defs>
+        <pattern id="windows" width="10" height="13" patternUnits="userSpaceOnUse"><path fill="#4eacb2" d="M2 2h4v7H2z"/></pattern>
+        <linearGradient id="sky" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#134456"/><stop offset="1" stop-color="#438482"/></linearGradient>
+        <linearGradient id="fade"><stop stop-color="#103444"/><stop offset="1" stop-color="#103444" stop-opacity="0"/></linearGradient>
+      </defs>
+      <path fill="url(#sky)" d="M0 0h206v118H0z"/>
+      <circle cx="130" cy="38" r="21" fill="#ffcb82"/>
+      <path d="M88 32h31m-3 5h19m17-18h24M60 50h50" stroke="#ffeece" stroke-width="2" opacity=".6" stroke-linecap="round"/>
+      <path fill="#236075" d="M39 118V35h23v24h24V14h18v36h44V32h16v39h30V22h12v96z"/>
+      <path fill="#183f55" d="M40 118V63h34v-9h31v20h21V43h16v-7h7v8h24V21h17v43h16v54z"/>
+      <path fill="url(#windows)" d="M77 58h24v43H77zm50-10h43v41h-43zm49-24h13v34h-13z" opacity=".62"/>
+      <path fill="#0c2435" d="M64 90h142v28H64zm40-11h24v16h-24zm80-16h22v31h-22z"/>
+      <path fill="#35777c" d="M116 71h65v35h-65z"/>
+      <path fill="#112c3a" d="M121 83h55v23h-55z"/>
+      <path fill="#f8c989" d="M124 86h12v12h-12zm14 0h12v12h-12zm16 0h9v17h-9zm12 0h7v12h-7z"/>
+      <path fill="#ed8c68" d="m110 82 6-10h65l6 10z"/>
+      <path d="m119 82 4-10h8l-3 10zm19 0 1-10h8v10zm19 0-1-10h8l2 10zm19 0-3-10h7l6 10z" fill="#ffe8bc"/>
+      <path fill="#143142" d="M129 65h40v7h-40z"/><path stroke="#81e7cf" stroke-width="2" d="M134 68h30"/>
+      <path stroke="#38636b" stroke-width="2" d="M70 107h136m-68 6h24m25 0h16"/>
+      <path d="M104 106V68h7m83 38V68h-6" stroke="#0b2c3a" stroke-width="3" fill="none"/>
+      <path stroke="#ffd997" stroke-width="3" d="M107 69h6m74 0h5"/>
+      <path fill="url(#fade)" d="M0 0h119v118H0z"/>
+    </symbol>
     <symbol id="refresh-icon" viewBox="0 0 24 24"><path d="M20 10A8 8 0 1 0 18 18M20 4v6h-6"/></symbol>
     <symbol id="copy-icon" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v9a1 1 0 0 0 1 1h1"/></symbol>
     <symbol id="announce-icon" viewBox="0 0 24 24"><path d="M3 9h5l10-5v15L8 14H3zM5 14l2 7h4l-2-6m12-6v5M8 9v5"/></symbol>
@@ -34,37 +58,37 @@
       <button id="refresh" class="plain" type="button" aria-label="Refresh data">
         <span id="stamp">Connecting…</span><svg class="icon" aria-hidden="true"><use href="#refresh-icon"/></svg>
       </button>
+      <button id="logout" type="button" hidden>Sign out</button>
     </div>
   </header>
-  <div class="wrap">
+  <form id="login" class="panel" method="post" aria-labelledby="sign-in-heading" hidden>
+    <div class="hero">
+      <svg class="street" viewBox="0 0 206 118" aria-hidden="true"><use href="#skyline"/></svg>
+      <span class="eyebrow">Server access</span>
+      <h2 id="sign-in-heading">Sign in</h2>
+    </div>
+    <div class="login-fields">
+      <p>Use the admin login you set up in the server launcher.</p>
+      <label for="username">Username</label>
+      <input id="username" name="username" autocomplete="username" required autocapitalize="none" spellcheck="false" maxlength="64">
+      <label for="password">Password</label>
+      <div class="password-field">
+        <input id="password" name="password" type="password" autocomplete="current-password" required maxlength="128">
+        <button id="show-password" type="button" class="plain" aria-controls="password">Show</button>
+      </div>
+      <p id="login-error" class="banner error" role="alert" hidden></p>
+      <button id="sign-in" type="submit" class="primary">Sign in</button>
+      <p class="expiry-note">You’ll be signed out after 15 minutes of inactivity.</p>
+    </div>
+  </form>
+  <div id="workspace" class="wrap">
     <p class="banner error" id="connection" role="alert" hidden></p>
     <main>
       <aside aria-label="Server controls">
         <section class="panel server">
           <div class="hero">
             <svg class="street" viewBox="0 0 206 118" aria-hidden="true">
-              <defs>
-                <pattern id="windows" width="10" height="13" patternUnits="userSpaceOnUse"><path fill="#4eacb2" d="M2 2h4v7H2z"/></pattern>
-                <linearGradient id="sky" x1="0" x2="0" y1="0" y2="1"><stop stop-color="#134456"/><stop offset="1" stop-color="#438482"/></linearGradient>
-                <linearGradient id="fade"><stop stop-color="#103444"/><stop offset="1" stop-color="#103444" stop-opacity="0"/></linearGradient>
-              </defs>
-              <path fill="url(#sky)" d="M0 0h206v118H0z"/>
-              <circle cx="130" cy="38" r="21" fill="#ffcb82"/>
-              <path d="M88 32h31m-3 5h19m17-18h24M60 50h50" stroke="#ffeece" stroke-width="2" opacity=".6" stroke-linecap="round"/>
-              <path fill="#236075" d="M39 118V35h23v24h24V14h18v36h44V32h16v39h30V22h12v96z"/>
-              <path fill="#183f55" d="M40 118V63h34v-9h31v20h21V43h16v-7h7v8h24V21h17v43h16v54z"/>
-              <path fill="url(#windows)" d="M77 58h24v43H77zm50-10h43v41h-43zm49-24h13v34h-13z" opacity=".62"/>
-              <path fill="#0c2435" d="M64 90h142v28H64zm40-11h24v16h-24zm80-16h22v31h-22z"/>
-              <path fill="#35777c" d="M116 71h65v35h-65z"/>
-              <path fill="#112c3a" d="M121 83h55v23h-55z"/>
-              <path fill="#f8c989" d="M124 86h12v12h-12zm14 0h12v12h-12zm16 0h9v17h-9zm12 0h7v12h-7z"/>
-              <path fill="#ed8c68" d="m110 82 6-10h65l6 10z"/>
-              <path d="m119 82 4-10h8l-3 10zm19 0 1-10h8v10zm19 0-1-10h8l2 10zm19 0-3-10h7l6 10z" fill="#ffe8bc"/>
-              <path fill="#143142" d="M129 65h40v7h-40z"/><path stroke="#81e7cf" stroke-width="2" d="M134 68h30"/>
-              <path stroke="#38636b" stroke-width="2" d="M70 107h136m-68 6h24m25 0h16"/>
-              <path d="M104 106V68h7m83 38V68h-6" stroke="#0b2c3a" stroke-width="3" fill="none"/>
-              <path stroke="#ffd997" stroke-width="3" d="M107 69h6m74 0h5"/>
-              <path fill="url(#fade)" d="M0 0h119v118H0z"/>
+              <use href="#skyline"/>
             </svg>
             <div class="state-line"><span class="dot"></span><span id="state">Checking…</span></div>
             <div id="version" class="mono"></div>

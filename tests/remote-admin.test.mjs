@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {request} from 'node:http'
 import {once} from 'node:events'
-import {identity,route,privateServer,command,encode,decode} from '../tools/three/remote-admin/bridge.mjs'
+import {identity,route,browserLogin,dashboardServer,command,encode,decode} from '../tools/three/remote-admin/bridge.mjs'
 
 const host='laptop.example.ts.net:8443',owner='test@example.com'
 const world={BackendState:'Running',Self:{UserID:8,DNSName:'Laptop.example.ts.net.'},User:{8:{LoginName:owner}}}
@@ -22,13 +22,14 @@ test('dashboard binds to the signed-in host, preserves the public world and refu
   assert.throws(()=>route({...serving,Foreground:{duplicate:serving}},host,proxy))
 })
 
-async function client(t, dispatch) {
-  const server=privateServer({host,owner},dispatch)
+async function client(t, dispatch, profile={host,owner}, now) {
+  const server=dashboardServer(profile,dispatch,now)
+  const identityHeaders=profile.mode==='browser'?{'tailscale-funnel-request':'?1'}:{'tailscale-user-login':owner}
   server.listen(0,'127.0.0.1')
   await once(server,'listening')
   t.after(()=>{server.closeAllConnections();server.close()})
   return (input,{method='POST',path='/api',headers={}}={})=>new Promise((resolve,reject)=>{
-    const h={host,'tailscale-user-login':owner,origin:'https://'+host,'content-type':'application/json','x-rro-admin':'1',...headers}
+    const h={host:profile.host,...identityHeaders,origin:'https://'+profile.host,'content-type':'application/json','x-rro-admin':'1',...headers}
     for(const key in h)if(h[key]===null)delete h[key]
     const req=request({hostname:'127.0.0.1',port:server.address().port,method,path,headers:h},res=>{
       let text=''
@@ -91,4 +92,95 @@ test('second write cannot race a save, status remains readable and command error
   finish.resolve()
   assert.equal(JSON.parse((await stop).text).error,'Still saving')
   assert.equal((await call({action:'start'})).code,200)
+})
+
+test('browser access needs its own verified public route and never changes an existing route',()=>{
+  const browser=identity(world,true)
+  const name='laptop.example.ts.net:10000'
+  assert.deepEqual(browser,{host:name,owner})
+  const config={TCP:{10000:{HTTPS:true}},Web:{[name]:{Handlers:{'/':{Proxy:proxy}}}},AllowFunnel:{[name]:true}}
+  assert.equal(route(existing,name),false)
+  assert.equal(route({...existing,Foreground:{pub:config}},name,proxy),true)
+  assert.throws(()=>route(config,name))
+  assert.throws(()=>route({...config,AllowFunnel:{}},name,proxy))
+  assert.throws(()=>route({...config,AllowFunnel:{'stranger.ts.net:10000':true}},name,proxy))
+  assert.throws(()=>route(config,name,proxy+'0'))
+  assert.throws(()=>dashboardServer(browser,()=>{}))
+  assert.throws(()=>dashboardServer({...browser,mode:'browser',username:'user'},()=>{}))
+  assert.throws(()=>dashboardServer({host,owner,mode:'browser'},()=>{}))
+})
+
+const login={username:'lab-admin',password:'Test fixture · one use only'}
+const loginPath={path:'/login'}
+test('public sign-in guards the full admin API, including requests from the host’s tailnet',async t=>{
+  const privateCall=await client(t,()=>assert.fail('private login'))
+  assert.equal((await privateCall(login,loginPath)).code,404)
+  assert.doesNotMatch((await privateCall(undefined,{method:'GET',path:'/'})).text,/data-browser-login/)
+  for(const [u,p] of [[' ',login.password],[login.username,'short'],[login.username,'a'.repeat(129)]])
+    await assert.rejects(browserLogin(u,p))
+  const settings={...identity(world,true),...await browserLogin(login.username,login.password)}
+  assert.equal(JSON.stringify(settings).includes(login.password),false)
+  const calls=[]
+  const call=await client(t,body=>{calls.push(body);return {running:true}},decode(encode(settings)))
+  const home=await call(undefined,{method:'GET',path:'/',headers:{origin:null}})
+  assert.equal(home.code,200)
+  assert.match(home.text,/<html lang="en" data-browser-login>/)
+  for(const secret of [owner,login.username,login.password,settings.hash,settings.salt])
+    assert.equal(home.text.includes(secret),false)
+  assert.equal((await call(undefined,{method:'GET',path:'/owner.json'})).code,404)
+  for(const headers of [{origin:null},{origin:'https://'+host},{'x-rro-admin':null},{'x-forwarded-proto':'http'},
+    {'x-forwarded-host':host},{host},{'content-type':'text/plain'}])
+    assert.equal((await call(login,{...loginPath,headers})).code,403)
+  for(const headers of [{},{'tailscale-user-login':owner,'tailscale-funnel-request':null},{authorization:'Bearer fake'}])
+    assert.equal((await call({action:'stop'},{headers})).code,401)
+  for(const bad of [{...login,password:'incorrect'},{...login,username:'wrong'}]){
+    const result=await call(bad,loginPath)
+    assert.equal(result.code,401)
+    assert.equal(JSON.parse(result.text).error,'Incorrect username or password.')
+  }
+  const result=await call(login,loginPath)
+  assert.equal(result.code,200)
+  assert.equal(result.headers['cache-control'],'no-store')
+  assert.equal(result.headers['set-cookie'],undefined)
+  const {token}=JSON.parse(result.text)
+  assert.match(token,/^[A-Za-z0-9_-]{43}$/)
+  const headers={authorization:'Bearer '+token}
+  assert.equal((await call({action:'players'},{headers:{cookie:'session='+token}})).code,401)
+  assert.equal((await call({action:'start'},{headers:{...headers,origin:'https://example.com'}})).code,403)
+  assert.equal(calls.length,0)
+  for(const body of [{action:'status'},{action:'players'},{action:'restart',seconds:60,reason:'Patch'}]){
+    assert.equal((await call(body,{headers})).code,200)
+    assert.deepEqual(calls.at(-1),body)
+  }
+  assert.equal((await call({},{path:'/logout',headers})).code,200)
+  assert.equal((await call({action:'stop'},{headers})).code,401)
+  assert.equal(calls.length,3)
+})
+
+test('bad attempts are limited, polls cannot keep a login alive, and active logins also expire',async t=>{
+  let time=0
+  const settings={...identity(world,true),...await browserLogin(login.username,login.password)}
+  const call=await client(t,()=>({running:true}),settings,()=>time)
+  for(let i=0;i<5;i++)assert.equal((await call({},loginPath)).code,401)
+  assert.equal((await call(login,loginPath)).code,429)
+  time+=300000
+  const start=async()=>{
+    const {token,idleMs,lifetimeMs}=JSON.parse((await call(login,loginPath)).text)
+    assert.equal(idleMs,15*60000)
+    assert.equal(lifetimeMs,8*3600000)
+    return {authorization:'Bearer '+token}
+  }
+  const idle=await start(), active={...await start(),'x-rro-active':'1'}
+  assert.notEqual(active.authorization,idle.authorization)
+  const poll=async headers=>(await call({action:'status'},{headers})).code
+  time+=14*60000
+  assert.equal(await poll(idle),200)
+  assert.equal(await poll(active),200)
+  time+=60000
+  assert.equal(await poll(idle),401)
+  for(let i=15;i<480;i+=5){
+    assert.equal(await poll(active),200)
+    time+=5*60000
+  }
+  assert.equal(await poll(active),401)
 })
