@@ -57,7 +57,7 @@ main>*,.tools>*,.metrics>*,.player>*,.actions>* {min-width:0}
 .dot {width:11px; height:11px; border-radius:50%; color:var(--gold); background:currentColor; box-shadow:0 0 0 5px #ffffff14}
 [data-status=online] .dot {color:var(--mint)}
 [data-status=offline] .dot {color:var(--coral)}
-#version {font-size:.8rem; min-height:1em; margin-top:5px; color:#c1dce3; max-width:58%; overflow-wrap:anywhere}
+#version {white-space:pre-line; font-size:.8rem; min-height:1em; margin-top:5px; color:#c1dce3; max-width:58%; overflow-wrap:anywhere}
 .controls,.content {padding:16px}
 .address-row {display:flex; align-items:center; gap:4px; margin:4px 0 12px; background:#0b1d28; border:1px solid var(--line); border-radius:10px}
 .address-row button {width:46px; flex:none; min-height:42px; color:var(--mint)}

@@ -51,7 +51,7 @@ async function post(path, body, signal, token, active = false) {
   });
   const data = await response.json().catch(() => null);
   if (response.status === 401 && path === "/api" && session?.token === token && browserLogin)
-    signOut("Session ended. Sign in again.");
+    signOut(restarting() || world?.checkingLauncher ? "The launcher restarted. Sign in again." : "Session ended. Sign in again.");
   if (!response.ok || data?.error) throw new Error(data?.error || "Request failed (HTTP " + response.status + ").");
   if (!data || typeof data !== "object") throw new Error("The server returned an invalid response.");
   return data;
@@ -220,19 +220,29 @@ function clock() {
     if (!left) controls();
   } else message("countdown");
 }
+function buildLabel(version) {
+  return version?.split("+build.").pop() || "Unknown";
+}
 function showStatus(data) {
   const prior = world;
+  if (!browserLogin && prior?.launcherVersion && prior.launcherVersion !== data.launcherVersion) {
+    location.reload();
+    return;
+  }
   world = data;
   lastUpdate = Date.now();
   deadline = lastUpdate + Math.max(0, Number(data.restartSeconds) || 0) * 1000;
   stale = false;
   message("connection");
-  const label = data.starting ? "Starting" : data.busy ? "Working…" : data.running ? "Online" : "Stopped";
+  const label = data.checkingLauncher ? "Updating…" : data.starting ? "Starting" : data.busy ? "Working…" : data.running ? "Online" : "Stopped";
   $("state").textContent = label;
   document.body.dataset.status = data.busy || data.starting ? "waiting" : data.running ? "online" : "offline";
-  $("version").textContent = data.version || "Rush & Revenue Online";
+  $("version").textContent = data.launcherVersion ?
+    (data.running ? "World " : "Installed ") + buildLabel(data.version) + "\nLauncher " + buildLabel(data.launcherVersion) :
+    data.version || "Rush & Revenue Online";
+  message("launcher-warning",data.launcherWarning);
   if ($("address").value !== data.address) $("address").value = data.address || "";
-  message("notice", data.notice);
+  message("notice", data.checkingLauncher ? "Checking for a new server launcher…" : data.notice);
   message("health", typeof data.metrics === "string" ? data.metrics : "");
   if (prior?.running !== data.running) resetRoster();
   clock();
@@ -249,8 +259,9 @@ async function refresh(force = false) {
   }, error => {
     stale = true;
     document.body.dataset.status = "waiting";
-    $("state").textContent = "Unavailable";
-    message("connection", error + " Showing the last known state. Changes are paused until the next refresh.");
+    const switching = (restarting() || world?.checkingLauncher) && Date.now() - Math.max(deadline,lastUpdate) < 90000;
+    $("state").textContent = switching ? "Reconnecting…" : "Unavailable";
+    message("connection", switching ? "Waiting for the launcher to reconnect. This page will retry automatically." : error + " Showing the last known state. Changes are paused until the next refresh.");
     controls();
     clock();
   });
@@ -479,6 +490,7 @@ function performancePanel() {
   }
 }
 
+const loginReminder = browserLogin ? " A launcher update will ask you to sign in again." : "";
 const titles = {
   start:"Start server",stop:"Stop server",restart:"Restart & update","cancel-restart":"Cancel restart",
   announce:"Announce",money:"Grant money",skills:"Grant skill points",respawn:"Return home",
@@ -531,9 +543,9 @@ function impact(action, player) {
   const account = player && "@" + player.username;
   const name = player && nameOf(player) + " (" + account + ")";
   return {
-    start:"Check for updates and start the world.",
+    start:"Update the launcher and game, then start the world." + loginReminder,
     stop:"Save the world and stop the server now. Connected players will be disconnected.",
-    restart:"Notify connected players, then save the world, check for updates and restart.",
+    restart:"Notify players and save the world. Update the launcher and game, then restart." + loginReminder,
     "cancel-restart":"Keep the world running and notify players that the countdown was cancelled.",
     announce:"Send a message to every connected player.",
     money:"Add funds to the shared account wallet for " + account + ".",

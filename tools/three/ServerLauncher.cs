@@ -8,6 +8,8 @@ using System.Linq;
 using System.Net;
 using System.Text;
 using System.Threading.Tasks;
+using EventWaitHandle = System.Threading.EventWaitHandle;
+using EventResetMode = System.Threading.EventResetMode;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
@@ -131,11 +133,21 @@ namespace RushRevenueLauncher
             log.Dock = DockStyle.Fill; logBody.Controls.Add(log);
             notice = LabelAt("", 24, 677, 950, 30, 10, mint); notice.Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
             timer.Interval = 2000; timer.Tick += async (s,e) => await RefreshPanel();
-            Shown += async (s,e) => { timer.Start(); await RefreshPanel(); await CheckUpdate(); if(allowedClose)return; ResumeRemote(); if(!Running(Build()))await StartWorld(); else await RecoverScheduledRestart(); };
+            Shown += async (s,e) => { timer.Start(); await OpenPanel(); };
             FormClosing += ClosingPanel;
             FormClosed += (s,e) => DisconnectRemote();
             UpdateActions();
             FitToScreen();
+        }
+
+        async Task OpenPanel()
+        {
+            await RefreshPanel();
+            if(!receivedUpdate) await CheckUpdate();
+            if(allowedClose) return;
+            ResumeRemote();
+            if(!Running(Build())) await StartWorld(true);
+            else await RecoverScheduledRestart();
         }
 
         void FitToScreen()
@@ -214,21 +226,106 @@ namespace RushRevenueLauncher
             try { using(var response = request.GetResponse()) using(var reader = new StreamReader(response.GetResponseStream())) return serializer.Deserialize<Dictionary<string,object>>(reader.ReadToEnd()); }
             catch(WebException ex) { if(ex.Response != null) using(var reader = new StreamReader(ex.Response.GetResponseStream())) { var raw = serializer.Deserialize<Dictionary<string,object>>(reader.ReadToEnd()); if(raw.ContainsKey("error")) throw new InvalidOperationException(Value((Dictionary<string,object>)raw["error"],"message")); } throw; }
         }
+        bool checkingLauncher, receivedUpdate;
+        string launcherWarning = "";
+
+        // A replacement initializes its UI and checks the bundled resources before
+        // the current launcher releases the dashboard. A late or failed candidate
+        // never gets permission to start the world.
+        const string TransferPrefix = @"Local\RRO.Server.Update.";
+        async Task SwitchLauncher(string app)
+        {
+            string key = Guid.NewGuid().ToString("N");
+            using(var ready = new EventWaitHandle(false, EventResetMode.ManualReset, TransferPrefix+key+".ready"))
+            using(var activate = new EventWaitHandle(false, EventResetMode.ManualReset, TransferPrefix+key+".activate"))
+            using(var next = Process.Start(new ProcessStartInfo(app, "--server-update "+key) {
+                UseShellExecute=false, WorkingDirectory=Path.GetDirectoryName(app)
+            })) {
+                var elapsed = Stopwatch.StartNew();
+                while(!ready.WaitOne(0)) {
+                    if(next.HasExited || elapsed.Elapsed.TotalSeconds >= 20)
+                        throw new InvalidOperationException("The replacement launcher did not start.");
+                    await Task.Delay(100);
+                }
+                if(next.HasExited || IsDisposed || allowedClose) throw new InvalidOperationException("Launcher change interrupted.");
+                DisconnectRemote();
+                allowedClose = true;
+                activate.Set();
+                Close();
+            }
+        }
+
+        // The verified startup script can perform a one-time handoff from the
+        // two dashboard builds that predate native updates on restart. Only
+        // their original, published Windows executables can be asked to close.
+        static bool LegacyPanel(Process panel, Process startup)
+        {
+            using(var current = Process.GetCurrentProcess())
+                if(panel.SessionId!=current.SessionId || startup.SessionId!=panel.SessionId) return false;
+            if(panel.MainWindowHandle==IntPtr.Zero || panel.MainWindowTitle!="Rush & Revenue Online — Server" ||
+                startup.ProcessName!="powershell" || panel.StartTime > startup.StartTime) return false;
+            var oldApp = new FileInfo(panel.MainModule.FileName);
+            if(oldApp.Length > 20 * 1024 * 1024) return false;
+            string hash = Program.Hash(File.ReadAllBytes(oldApp.FullName));
+            return hash=="b11b9448be2e18f1712d09547b412c2196d6336d7160e2e51611e18b930deb7f" || // 35.1
+                   hash=="b91762c937b9137c8acf602612158f6507effe7a04dce5fa5ac32f11eccb6580";   // 36.1
+        }
+
+        internal bool ReceiveUpdate(string[] args)
+        {
+            Guid key;
+            if((args.Length!=2 && args.Length!=4) || !Guid.TryParseExact(args[1],"N",out key)) return false;
+            string name=TransferPrefix+key.ToString("N");
+            try {
+                using(var ready=EventWaitHandle.OpenExisting(name+".ready"))
+                using(var activate=EventWaitHandle.OpenExisting(name+".activate"))
+                using(var panel=args.Length==4 ? Process.GetProcessById(Int32.Parse(args[2])) : null)
+                using(var startup=args.Length==4 ? Process.GetProcessById(Int32.Parse(args[3])) : null) {
+                    if(panel!=null && (!LegacyPanel(panel,startup) || Running(Build()))) return false;
+                    if(!RemoteSelfTest() || !Program.Resource("bootstrap.ps1").Contains("Get-VerifiedStartup") ||
+                        !Program.Resource("startup.ps1").Contains("Start-Server") || Handle==IntPtr.Zero) return false;
+                    ready.Set();
+                    if(!activate.WaitOne(30000)) return false;
+                    // Wait until the old panel's startup helper has returned and
+                    // released launcher.lock. Closing earlier would cancel startup.
+                    if(panel!=null) {
+                        if(!startup.WaitForExit(20000) || Running(Build())) return false;
+                        if(!panel.HasExited && (!panel.CloseMainWindow() || !panel.WaitForExit(15000))) return false;
+                    }
+                    receivedUpdate=true;
+                    return true;
+                }
+            } catch(Exception) { return false; }
+        }
+
         async Task CheckUpdate()
         {
-            busy = true; status.Text = "Checking for launcher updates…"; UpdateActions();
-            try { string app = await Task.Run(() => ShellUpdate.FindNewShell()); if(app != null) { Process.Start(app); allowedClose = true; Close(); } }
-            catch(Exception ex) { notice.Text = "Launcher update check failed. " + ex.Message; }
-            finally { busy = false; }
+            busy = checkingLauncher = true;
+            launcherWarning = "";
+            status.Text = "Checking for launcher updates…";
+            UpdateActions();
+            try {
+                string app = await Task.Run(() => ShellUpdate.FindNewShell());
+                if(app!=null) {
+                    status.Text = "Updating the server launcher…";
+                    await SwitchLauncher(app);
+                }
+            } catch(Exception ex) {
+                launcherWarning = "Launcher update failed. Continuing with the installed launcher.";
+                notice.Text = launcherWarning + " " + ex.Message;
+            } finally { checkingLauncher = busy = false; }
         }
-        async Task StartWorld()
+
+        async Task StartWorld(bool alreadyChecked = false)
         {
-            if(busy || Starting || Running(Build()) || allowedClose) return;
+            if(busy || restartPending || Starting || Running(Build()) || allowedClose) return;
+            if(!alreadyChecked) await CheckUpdate();
+            if(allowedClose || IsDisposed || Starting || Running(Build())) return;
             busy = true; startupLog = ""; status.Text = "Starting and checking for game updates…"; UpdateActions();
             try {
                 launcher = new Process { StartInfo = Program.StartupProcess(root), EnableRaisingEvents = true };
                 launcher.OutputDataReceived += StartupOutput; launcher.ErrorDataReceived += StartupOutput;
-                launcher.Start(); launcher.BeginOutputReadLine(); launcher.BeginErrorReadLine(); notice.Text = "Starting server. First-time Tailscale setup may open your browser.";
+                launcher.Start(); launcher.BeginOutputReadLine(); launcher.BeginErrorReadLine(); notice.Text = launcherWarning != "" ? launcherWarning : "Starting server. First-time Tailscale setup may open your browser.";
             } catch(Exception ex) { notice.Text = ex.Message; if(launcher != null) launcher.Dispose(); launcher = null; }
             finally { busy = false; UpdateActions(); }
             await RefreshPanel();
@@ -318,7 +415,7 @@ namespace RushRevenueLauncher
                 notice.Text="Restarting with the latest production build.";
                 await StartWorld();
             } catch(Exception ex) { restartPending=false;notice.Text=ex.Message; }
-            finally {busy=false;UpdateActions();}
+            finally {busy=false;if(!IsDisposed)UpdateActions();}
         }
         async Task CancelRestart()
         {

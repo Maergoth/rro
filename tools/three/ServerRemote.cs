@@ -192,6 +192,16 @@ namespace RushRevenueLauncher
             if (File.Exists(RemoteProfile)) EnableRemote(false);
         }
 
+        // The previous process may still be releasing its node.exe or its
+        // foreground Tailscale route. A disabled profile must never be revived.
+        async void RetryRemote()
+        {
+            if(!remoteEnabled || ++remoteAttempts > 5) return;
+            int attempt = remoteAttempts;
+            await Task.Delay(attempt==1 ? 2500 : 30000);
+            if(remoteEnabled && !IsDisposed && !allowedClose && remote == null && remoteAttempts==attempt) ResumeRemote();
+        }
+
         void EnableRemote(bool first,string username=null,string password=null)
         {
             if (remote != null || allowedClose || IsDisposed) return;
@@ -223,6 +233,7 @@ namespace RushRevenueLauncher
             } catch (Exception ex) {
                 DisconnectRemote();
                 notice.Text = remoteError = "Dashboard unavailable. " + ex.Message;
+                if(!first && File.Exists(RemoteProfile)) { remoteEnabled=true; RetryRemote(); }
             }
         }
 
@@ -250,10 +261,7 @@ namespace RushRevenueLauncher
                 if (remoteError == "") remoteError = "Remote access disconnected.";
                 notice.Text = remoteError;
                 if (!File.Exists(RemoteProfile)) remoteEnabled = false;
-                if (remoteEnabled && ++remoteAttempts <= 5) {
-                    await Task.Delay(30000);
-                    if (remoteEnabled && !IsDisposed && remote == null) ResumeRemote();
-                }
+                RetryRemote();
                 return;
             }
             if (remote != child || !remoteEnabled || IsDisposed) return;
@@ -290,6 +298,14 @@ namespace RushRevenueLauncher
             } catch (Exception ex) { if (!IsDisposed) notice.Text = "Dashboard communication failed. " + ex.Message; }
         }
 
+        // A launcher replacement disconnects the browser. Acknowledge Start
+        // before that can happen and report progress in subsequent status reads.
+        async void FollowStart()
+        {
+            try { await StartWorld(); }
+            catch (Exception ex) { if (!IsDisposed) notice.Text = ex.Message; }
+        }
+
         async void FollowRestart(string build, Dictionary<string,object> state)
         {
             try { await TrackRestart(build,state); }
@@ -301,6 +317,7 @@ namespace RushRevenueLauncher
             string action = Value(cmd,"action"), build = Build();
             bool running = Running(build);
             if (action == "status") return new {
+                launcherVersion=Program.ReleaseVersion, checkingLauncher, launcherWarning,
                 running, busy, starting=Starting && !running, version=build == "" ? "" : VersionLabel.ReadVersion(build) ?? Path.GetFileName(build),
                 address=address.Text, metrics=metrics.Text, samples=performance.RemoteSamples(), notice=RedactRemote(notice.Text),
                 restartPending, restartSeconds=restartPending ? Math.Max(0,(int)Math.Ceiling((restartDeadline-DateTime.UtcNow).TotalSeconds)) : 0
@@ -314,9 +331,8 @@ namespace RushRevenueLauncher
             if (busy || allowedClose) throw new InvalidOperationException("The launcher is busy. Check status and try again.");
             if (action == "start") {
                 if (restartPending || running || Starting) throw new InvalidOperationException("The server is already active.");
-                await StartWorld();
-                if (!Starting && !Running(Build())) throw new InvalidOperationException(notice.Text);
-                return new {message="Checking for updates and starting the world."};
+                FollowStart();
+                return new {message="Checking the launcher and game for updates."};
             }
             if (action == "stop") {
                 if (restartPending) throw new InvalidOperationException("Cancel the scheduled restart before stopping.");
@@ -342,7 +358,7 @@ namespace RushRevenueLauncher
                         if (restartPending) throw new InvalidOperationException("A restart is already scheduled.");
                         var state = await Task.Run(()=>Call(build,"restart",new {seconds=Convert.ToInt32(cmd["seconds"]),reason}));
                         FollowRestart(build,state);
-                        return new {message="Restart scheduled. The newest production package will be checked at startup."};
+                        return new {message="Restart scheduled. The launcher and game will both check for updates."};
                     case "announce":
                         await Task.Run(()=>Call(build,"announce",new {message=Value(cmd,"message")}));
                         notice.Text="Announcement sent.";

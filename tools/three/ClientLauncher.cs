@@ -75,6 +75,15 @@ namespace RushRevenueLauncher
                 }
                 return 0;
             }
+#if SERVER
+            if (args.Length > 0 && args[0] == "--server-update") {
+                using (var replacement = new ServerForm()) {
+                    if (!replacement.ReceiveUpdate(args)) return 1;
+                    Application.Run(replacement);
+                }
+                return 0;
+            }
+#endif
             Application.Run(CreateForm(false, settingsOnly));
             return 0;
         }

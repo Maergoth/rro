@@ -185,3 +185,176 @@ for(const kind of ["Client","Server"])test("Windows "+kind+" shell reuses one re
     assert.match(run(commands.replay,{TEST_OFFLINE:"1",RRO_FULL_SCAN:"1"},1),/does not support a full file scan/);
     if(kind==="Client")assert.match(run(commands.replay,{TEST_OFFLINE:"1",RRO_WAIT_FOR_PLAY:"1"},1),/does not support the launch countdown/);
   });
+
+// Two actual Windows processes, hidden forms, a local release fixture and
+// an embedded startup script recording each attempt to boot a world.
+const restartProbe = String.raw`
+using System;
+using System.IO;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using System.Diagnostics;
+using System.Reflection;
+#if NEXT
+[assembly: AssemblyInformationalVersion("0.2.0+build.38.1")]
+#else
+[assembly: AssemblyInformationalVersion("0.2.0+build.37.1")]
+#endif
+namespace RushRevenueLauncher {
+    sealed partial class ServerForm {
+        static string FileAt(string name) { return Path.Combine(Environment.GetEnvironmentVariable("TEST_ROOT"),name); }
+        static string Mode { get { return Environment.GetEnvironmentVariable("TEST_MODE"); } }
+        internal static byte[] Fetch(string url) {
+            if(url.StartsWith("https://api.github.com/")) {
+                File.AppendAllText(FileAt("checks"),"check ");
+                if(Mode=="offline") throw new IOException("Test offline");
+                return File.ReadAllBytes(FileAt("releases.json"));
+            }
+            if(!url.EndsWith("/RRO-Server.exe")) throw new Exception("Unexpected request");
+            return File.ReadAllBytes(FileAt("updated.exe"));
+        }
+        static void WaitUntil(Func<bool> done) {
+            var elapsed=Stopwatch.StartNew();
+            while(!done()) {
+                if(elapsed.Elapsed.TotalSeconds>25) throw new Exception("Timeout");
+                Application.DoEvents();
+                System.Threading.Thread.Sleep(10);
+            }
+        }
+        static void Pump(Task t) {
+            WaitUntil(()=>t.IsCompleted);
+            t.GetAwaiter().GetResult();
+        }
+        [STAThread] public static int Main(string[] args) {
+            try {
+                using(var form=new ServerForm()) {
+                    Directory.CreateDirectory(form.root);
+                    var handle=form.Handle;
+                    if(args.Length>0) {
+                        if(Mode=="broken") return 2;
+                        if(Mode=="migration") {
+                            if(args.Length!=4 || args[2]!="123" || Int32.Parse(args[3])<=0) throw new Exception("Legacy handshake");
+                            args=new[]{args[0],args[1]};
+                        }
+                        if(!form.ReceiveUpdate(args)) throw new Exception("Handoff refused");
+                        if(Mode=="migration") Pump(form.StartWorld(true));
+                        else Pump(form.OpenPanel());
+                    } else if(Mode=="start") {
+                        Pump(form.RemoteCommand(new System.Collections.Generic.Dictionary<string,object>{{"action","start"}}));
+                        WaitUntil(()=>form.allowedClose || !form.busy);
+                    } else {
+                        form.restartPending=Mode!="cancel";
+                        Pump(form.WaitForRestart("",form.restartGeneration));
+                    }
+                    if(form.allowedClose) {
+                        if(form.launcher!=null) throw new Exception("Two world owners");
+                        WaitUntil(()=>File.Exists(FileAt("finished")));
+                    } else if(Mode!="cancel") {
+                        if(form.launcher==null || !form.launcher.WaitForExit(15000) || form.launcher.ExitCode!=0)
+                            throw new Exception("Startup failed " + form.notice.Text + form.startupLog);
+                        bool failed = Mode=="broken" || Mode=="offline" || Mode=="bad";
+                        if((form.launcherWarning!="") != failed) throw new Exception("Missing or unexpected launcher warning");
+                        File.WriteAllText(FileAt("finished"), Program.ReleaseVersion);
+                    } else if(form.launcher!=null) throw new Exception("Cancelled restart launched");
+                }
+                return 0;
+            } catch(Exception e) {
+                File.WriteAllText(FileAt("failure"),e.ToString());
+                return 1;
+            }
+        }
+    }
+}
+`;
+
+test("server restarts hand off once, cancellation leaves the panel alone and update failures resume locally",
+  {skip:process.platform!=="win32"},t=>{
+    const dir=mkdtempSync(join(tmpdir(),"rro server update "));
+    t.after(()=>rmSync(dir,{recursive:true,force:true,maxRetries:8,retryDelay:150}));
+    const write=(name,data)=>writeFileSync(join(dir,name),data);
+    write("Restart.cs",restartProbe);
+    const shell=read(join(tools,"ClientLauncher.cs"))
+      .replaceAll("Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)",'Environment.GetEnvironmentVariable("LOCALAPPDATA")')
+      .replace(/static byte\[\] Get\(string url, int maximum\)[\s\S]*?static string Text\(/,
+               "static byte[] Get(string url,int maximum) { return ServerForm.Fetch(url); }\n        static string Text(");
+    assert.match(shell,/return ServerForm.Fetch/);
+    write("ClientLauncher.cs",shell);
+    write("bootstrap.ps1","# Get-VerifiedStartup\n[IO.File]::AppendAllText((Join-Path $env:TEST_ROOT 'worlds'),$env:RRO_INITIAL_TAG)");
+    write("startup.ps1","# Start-Server");
+    for(const name of ["current","updated"]){
+      write("metadata.json",JSON.stringify({tag:name,digest:"0".repeat(64)}));
+      const compiled=spawnSync(join(process.env.WINDIR,"Microsoft.NET/Framework64/v4.0.30319/csc.exe"),
+        ["/nologo","/target:winexe","/main:RushRevenueLauncher.ServerForm","/out:"+name+".exe","/define:SERVER",
+          ...(name==="updated"?["/define:NEXT"]:[]),"/reference:System.Windows.Forms.dll","/reference:System.Drawing.dll",
+          "/reference:System.Web.Extensions.dll","/reference:Microsoft.CSharp.dll","/resource:bootstrap.ps1","/resource:startup.ps1",
+          "/resource:metadata.json","Restart.cs","ClientLauncher.cs",...["PackageCredits.cs","ServerLauncher.cs",
+            "ServerPerformance.cs","ServerRemote.cs"].map(f=>join(tools,f)),
+          ...["bridge.mjs","index.html","app.css","app.js"].map(f=>"/resource:"+join(tools,"remote-admin",f)+",remote."+f)],
+        {cwd:dir,encoding:"utf8",windowsHide:true,timeout:20000});
+      assert.equal(compiled.status,0,compiled.stdout+compiled.stderr);
+    }
+    for(const mode of ["cancel","current","bad","offline","broken","restart","start"]){
+      const root=join(dir,mode);
+      mkdirSync(root);
+      const bytes=readFileSync(join(dir,mode==="current"?"current.exe":"updated.exe"));
+      const history=fixture("Server").slice(3,4);
+      const app=history[0].assets.find(a=>a.name==="RRO-Server.exe");
+      app.digest="sha256:"+(mode==="bad"?"0".repeat(64):sha(bytes));
+      app.size=bytes.length;
+      writeFileSync(join(root,"updated.exe"),bytes);
+      writeFileSync(join(root,"releases.json"),JSON.stringify(history));
+      const output=f=>existsSync(join(root,f))?read(join(root,f)):"";
+      const result=spawnSync(join(dir,"current.exe"),[],{cwd:root,env:{...process.env,
+        TEST_MODE:mode,TEST_ROOT:root,LOCALAPPDATA:root},windowsHide:true,encoding:"utf8",timeout:40000});
+      assert.ifError(result.error);
+      assert.equal(result.status,0,mode+": "+output("failure")+result.stderr);
+      assert.equal(output("checks"),mode==="cancel"?"":"check ",mode);
+      assert.equal(output("worlds"),mode==="cancel"?"":mode==="restart"||mode==="start"?"updated":"current",mode);
+    }
+    // Exercise the verified startup route shipped to 35.1 and 36.1. The
+    // fixture does not own a desktop window and must never close a real one.
+    const profile=join(dir,"migration");
+    mkdirSync(profile);
+    writeFileSync(join(profile,"updated.exe"),readFileSync(join(dir,"updated.exe")));
+    const tag="playtest-99999999999-1";
+    const assets=["RRO-Client-Windows.zip","RRO-Server-Windows.zip","RRO-Server.exe"].map(name=>({
+      name,id:123,state:"uploaded",digest:"sha256:"+sha(readFileSync(join(dir,"updated.exe"))),
+      size:readFileSync(join(dir,"updated.exe")).length,browser_download_url:"https://github.com/Maergoth/rro/releases/download/"+tag+"/"+name
+    }));
+    writeFileSync(join(profile,"release.json"),JSON.stringify({tag_name:tag,published_at:"2026-12-26",draft:false,assets}));
+    const migrate=String.raw`
+      $env:PSModulePath = Join-Path $PSHOME 'Modules'
+      $env:RRO_UPDATE_LIBRARY = '1'
+      . $env:TEST_UPDATER
+      function Get-CimInstance($ClassName,$Filter,$ErrorAction) { [pscustomobject]@{ParentProcessId=123} }
+      function Invoke-WebRequest([switch]$UseBasicParsing,$Uri,$TimeoutSec) {
+        [pscustomobject]@{Content=[IO.File]::ReadAllBytes((Join-Path $env:TEST_ROOT 'updated.exe'))}
+      }
+      $r=Get-Content (Join-Path $env:TEST_ROOT 'release.json') -Raw | ConvertFrom-Json
+      if (Start-DashboardUpgrade $r) { throw 'Missing profile accepted' }
+      $profilePath=Join-Path $root 'remote-admin'
+      [void][IO.Directory]::CreateDirectory($profilePath)
+      $settings=Join-Path $profilePath 'owner.json'
+      [IO.File]::WriteAllText($settings,'{}')
+      $env:RRO_INITIAL_TAG=$r.tag_name
+      if (Start-DashboardUpgrade $r) { throw 'Native launcher relaunched' }
+      $env:RRO_INITIAL_TAG='playtest-51979270683-1'
+      $digest=$r.assets[2].digest
+      $r.assets[2].digest='sha256:'+('0'*64)
+      try { Start-DashboardUpgrade $r; throw 'Bad digest accepted' }
+      catch { if ($_.Exception.Message -notlike '*failed verification*') { throw } }
+      $r.assets[2].digest=$digest
+      if (!(Start-DashboardUpgrade $r)) { throw 'Legacy launcher not updated' }
+      $done=Join-Path $env:TEST_ROOT 'finished'
+      for ($i=0; $i -lt 200 -and !(Test-Path $done); $i++) { Start-Sleep -Milliseconds 50 }
+      if (!(Test-Path $done)) { throw 'Updated panel did not start' }
+    `;
+    const legacyRun=spawnSync("powershell.exe",["-NoProfile","-NonInteractive","-Command",migrate],
+      {cwd:profile,encoding:"utf8",windowsHide:true,timeout:40000,env:{...process.env,TEST_MODE:"migration",TEST_ROOT:profile,
+        TEST_UPDATER:join(tools,"share-update.ps1"),LOCALAPPDATA:profile,RRO_GUI_LAUNCHER:"1",RRO_KIND:"Server",
+        RRO_INITIAL_TAG:"playtest-51979270683-1",RRO_FULL_SCAN:""}});
+    assert.ifError(legacyRun.error);
+    assert.equal(legacyRun.status,0,legacyRun.stdout+legacyRun.stderr);
+    assert.equal(read(join(profile,"worlds")),"updated");
+    assert.equal(read(join(profile,"RushRevenue","Server","remote-admin","owner.json")),"{}");
+  });

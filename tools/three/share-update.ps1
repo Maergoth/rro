@@ -1006,6 +1006,67 @@ function Run-GameServer($build, $port) {
     return $code
 }
 
+# One-time migration for the first two dashboard builds. Their bootstrap
+# accepts a verified startup update, but the GUI only updates on a reopen.
+# Newer launchers use their own native update check for every restart.
+function Start-DashboardUpgrade($release) {
+    if ($kind -ne 'Server' -or $env:RRO_GUI_LAUNCHER -ne '1' -or $fullScan -or
+        $env:RRO_INITIAL_TAG -notin @('playtest-51923459668-1','playtest-51979270683-1') -or
+        !$release -or $release.tag_name -cnotmatch '^playtest-([0-9]+)-[0-9]+$' -or
+        [long]$Matches[1] -le 51979270683 -or
+        ![IO.File]::Exists((Join-Path $root 'remote-admin\owner.json'))) { return $false }
+
+    $candidate = $release.assets | Where-Object { $_.name -ceq 'RRO-Server.exe' -and $_.state -eq 'uploaded' } | Select-Object -First 1
+    if (!$candidate) { return $false }
+    $archive = Get-LatestAsset $release
+    $url = "https://github.com/Maergoth/rro/releases/download/$($release.tag_name)/RRO-Server.exe"
+    if ($candidate.browser_download_url -cne $url -or $candidate.digest -cnotmatch '^sha256:[0-9a-f]{64}$' -or
+        $archive.browser_download_url -cne ($url -creplace '\.exe$','-Windows.zip') -or
+        [long]$candidate.size -le 0 -or [long]$candidate.size -gt 20MB) { throw 'Invalid server launcher release.' }
+    $panelId = (Get-CimInstance -ClassName Win32_Process -Filter "ProcessId=$PID" -ErrorAction Stop).ParentProcessId
+    if (!$panelId) { throw 'Could not identify the current server panel.' }
+    $digest = $candidate.digest.Substring(7)
+    $folder = Join-Path $env:LOCALAPPDATA 'RushRevenue\ServerLauncher\shell-cache'
+    [void][IO.Directory]::CreateDirectory($folder)
+    if ([IO.File]::GetAttributes($folder) -band [IO.FileAttributes]::ReparsePoint) { throw 'Invalid launcher cache.' }
+    $app = Join-Path $folder "$digest.exe"
+    if (![IO.File]::Exists($app)) {
+        $download = Invoke-WebRequest -UseBasicParsing -Uri $url -TimeoutSec 30
+        $sha = [Security.Cryptography.SHA256]::Create()
+        try { $hash = [BitConverter]::ToString($sha.ComputeHash([byte[]]$download.Content)).Replace('-','') }
+        finally { $sha.Dispose() }
+        if ($hash -ne $digest -or $download.Content.Length -ne $candidate.size) { throw 'Server launcher download failed verification.' }
+        $file = [IO.File]::Open($app,'CreateNew','Write','None')
+        try { $file.Write($download.Content,0,$download.Content.Length) } finally { $file.Dispose() }
+    }
+    if (([IO.File]::GetAttributes($app) -band [IO.FileAttributes]::ReparsePoint) -or
+        (Get-FileHash -LiteralPath $app -Algorithm SHA256).Hash -ne $digest) { throw 'Invalid cached server launcher.' }
+
+    $key = [Guid]::NewGuid().ToString('N')
+    $name = "Local\RRO.Server.Update.$key"
+    $ready = [Threading.EventWaitHandle]::new($false,'ManualReset',"$name.ready")
+    $activate = [Threading.EventWaitHandle]::new($false,'ManualReset',"$name.activate")
+    $next = $null
+    try {
+        $info = [Diagnostics.ProcessStartInfo]::new($app,"--server-update $key $panelId $PID")
+        $info.WorkingDirectory = $folder
+        $info.UseShellExecute = $false
+        $next = [Diagnostics.Process]::Start($info)
+        $elapsed = [Diagnostics.Stopwatch]::StartNew()
+        while (!$ready.WaitOne(100)) {
+            if ($next.HasExited -or $elapsed.Elapsed.TotalSeconds -gt 20) { throw 'Updated panel did not start.' }
+        }
+        if ($next.HasExited) { throw 'Updated panel exited before handoff.' }
+        Write-Host 'The updated server launcher is ready. Reconnecting the dashboard...'
+        [void]$activate.Set()
+        return $true
+    } finally {
+        if ($next) { $next.Dispose() }
+        $activate.Dispose()
+        $ready.Dispose()
+    }
+}
+
 function Start-Server($build) {
     $world = Join-Path $root 'world'
     New-Item -ItemType Directory -Force -Path $world | Out-Null
@@ -1057,6 +1118,11 @@ if ($env:RRO_UPDATE_LIBRARY -ne '1') {
         if ($kind -eq 'Server' -and $env:RRO_GUI_LAUNCHER -ne '1' -and ![Console]::IsInputRedirected) {
             $restoreControlC = [Console]::TreatControlCAsInput
             [Console]::TreatControlCAsInput = $true
+        }
+        try {
+            if (Start-DashboardUpgrade $PinnedRelease) { exit 0 }
+        } catch {
+            Write-Warning "Keeping the installed server launcher. $($_.Exception.Message)"
         }
         $build = Install-Latest
         $stamp = Join-Path $build 'rro-release.json'
