@@ -108,9 +108,12 @@ export function listedToday(region:string,lot:number,now:number){
   return listingPhase(region,lot)===Math.floor(now/86400000)%4;
 }
 function listingPhase(region:string,lot:number){
-  // Adjacent pairs sometimes come up together, leaving room for wide lots.
   const block=lot-lot%2-Math.floor(lot/cols)%2*cols;
-  return (4-(seed(region+"/homes/"+block)+seed("side/"+lot)%2)%4)%4;
+  // Almost every city frontage has a building. Staggering the four deeds
+  // can make a whole block impossible to buy on any day of the cycle.
+  // Outlying lots keep the staggered sales around their vacant land.
+  const stagger=districts[lot]==="city"?0:seed("side/"+lot)%2;
+  return (4-(seed(region+"/homes/"+block)+stagger)%4)%4;
 }
 export function residentialFeatures(model:unknown,area:unknown,region:string,lot:number){
   const apartment=area==="city"&&(model==="studio"||model==="loft");

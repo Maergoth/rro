@@ -10,7 +10,7 @@ import {createDatabase} from "../dist/server/database.js";
 import {train,training} from "../dist/server/training.js";
 import {buyStartingCar} from "../dist/server/starting-car.js";
 import {changeHousing,chooseStartingHome,housing,housingParcels,housingSummary,settleHousing} from "../dist/server/housing.js";
-import {businessLots,dealerLots,location,parcelLots,streetAddress} from "../dist/server/district-lots.js";
+import {buildingAt,businessLots,dealerLots,listedToday,location,parcelLots,streetAddress} from "../dist/server/district-lots.js";
 import {homeVisit} from "../dist/server/home-visits.js";
 import {household} from "../dist/server/household.js";
 import {commute} from "../dist/server/commute.js";
@@ -54,7 +54,7 @@ test("each neighbourhood offers addressable lots of every size, with area and ac
     const prices=[];
     for(const size of parcelSizes){
       const page=housingParcels(db,regionId,area,size.shape);
-      assert.ok(page.vacant.length);
+      assert.ok(page.vacant.length,regionId+" "+area+" "+size.shape);
       assert.ok(page.listings.every(home=>home.objectLimit===1000));
       const {widthM,depthM,acres,squares}=page.size;
       assert.equal(acres,Math.round((widthM*depthM-(size.shape==="corner"?56*56:0))*100/4046.8564224)/100);
@@ -91,6 +91,26 @@ test("each neighbourhood offers addressable lots of every size, with area and ac
   }
   assert.ok(rates[0]<rates[1]&&rates[1]<rates[2]);
   assert.throws(()=>housingParcels(db,regionId,"city","bogus"),{status:400});
+});
+
+test("each fresh city has purchasable whole blocks on all four listing days",t=>{
+  const {db}=fixture(t);
+  const day=86400000, start=Date.UTC(2026,11,26,12);
+  t.mock.timers.enable({apis:["Date"],now:start});
+  const regions=db.prepare("SELECT id FROM regions ORDER BY id").all();
+  for(let phase=0;phase<4;phase++){
+    const now=start+phase*day;
+    t.mock.timers.setTime(now);
+    for(const {id} of regions){
+      const {vacant}=housingParcels(db,id,"city","block");
+      assert.ok(vacant.length,id+" city block on day "+phase);
+      const corners=new Set(vacant);
+      for(const lot of vacant){
+        for(const cell of parcelLots(lot,"block"))assert.ok(corners.has(cell),"All four corners must be available");
+        if(buildingAt(id,lot))assert.ok(listedToday(id,lot,now),"Street and parcel picker must agree");
+      }
+    }
+  }
 });
 
 test("first move reserves all four corners, rejects stale offers and keeps the large plan after reopening",t=>{
