@@ -18,6 +18,7 @@ test("Windows client launch, settings, full scan and retry", {skip: process.plat
   writeFileSync(fixture, imports + "namespace RushRevenueLauncher {\n" + harness + controls);
   const env = {...process.env, APPDATA: root, LOCALAPPDATA: root};
   delete env.RRO_FULL_SCAN;
+  delete env.RRO_WAIT_FOR_PLAY;
   const options = {cwd: root, env, windowsHide: true, timeout: 20000, encoding: "utf8"};
   const compile = spawnSync(compiler, ["/nologo", "/langversion:5", "/platform:x64", "/target:winexe",
     "/reference:System.Windows.Forms.dll", "/reference:System.Drawing.dll", "/reference:System.Web.Extensions.dll",
@@ -26,6 +27,62 @@ test("Windows client launch, settings, full scan and retry", {skip: process.plat
   const run = spawnSync(exe, ["--harness"], {...options, timeout: 60000});
   const error = join(root, "failure.txt");
   assert.equal(run.status, 0, existsSync(error) ? readFileSync(error, "utf8") : run.error?.message);
+});
+
+test("Windows updater waits after install and graphics prep, once per launch", {skip: process.platform !== "win32"}, t => {
+  const root = mkdtempSync(join(tmpdir(), "rro ready "));
+  t.after(() => rmSync(root, {recursive: true, force: true, maxRetries: 3}));
+  // Use the native shell's actual PowerShell mode and redirected pipes. An
+  // empty child process simulates graphics startup failing over to OpenGL.
+  const command = String.raw`
+    $ErrorActionPreference='Stop'
+    $env:PSModulePath=Join-Path $PSHOME 'Modules'
+    . $env:TEST_UPDATER
+    function Get-LatestAsset { return @{ id='8'; digest=('sha256:'+'a'*64) } }
+    function Install-Package($asset,$digest,$path) {
+      [void][IO.Directory]::CreateDirectory("$path\game")
+      foreach ($file in 'godot.exe','game\project.godot','installed.ok') {
+        [IO.File]::WriteAllText("$path\$file",'test')
+      }
+      Write-Host 'Installed fixture'
+    }
+    function Get-ClientRenderer {
+      if (!(Test-Install (Get-CachedInstall))) { throw 'Installation incomplete' }
+      Write-Host 'Prepared renderer'
+      return 'Vulkan'
+    }
+    function New-ClientStartInfo($exe,$game,$method,$driver,$log) {
+      $info=[Diagnostics.ProcessStartInfo]::new($env:ComSpec,'/d /c exit '+[int]($driver -eq 'vulkan'))
+      $info.UseShellExecute=$false
+      $info.CreateNoWindow=$true
+      return $info
+    }
+    $build=Install-Latest
+    exit (Start-Client $build)
+  `;
+  function run(input, wait = "1") {
+    const result = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-OutputFormat", "Text",
+      "-EncodedCommand", Buffer.from(command, "utf16le").toString("base64")], {
+      input, cwd:root, windowsHide:true, timeout:15000, encoding:"utf8",
+      env:{...process.env, APPDATA:root, LOCALAPPDATA:root, TEST_UPDATER:resolve("tools/three/share-update.ps1"),
+        RRO_CLIENT_ROOT:root, RRO_KIND:"Client", RRO_INITIAL_TAG:"initial", RRO_INITIAL_DIGEST:"", RRO_FULL_SCAN:"",
+        RRO_GUI_LAUNCHER:"1", RRO_RUN_LOCAL:"1", RRO_UPDATE_LIBRARY:"1", RRO_WAIT_FOR_PLAY:wait}
+    });
+    assert.ifError(result.error);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    return result.stdout;
+  }
+  const canceled = run("CANCEL\r\n");
+  assert.match(canceled, /Installed fixture[\s\S]*Prepared renderer[\s\S]*RRO_CLIENT_READY/);
+  assert.doesNotMatch(canceled, /Launching/);
+  assert.doesNotMatch(run(""), /Launching/);
+  const play = run("PLAY\r\n");
+  assert.equal(play.match(/RRO_CLIENT_READY/g)?.length, 1);
+  assert.equal(play.match(/Checking GitHub/g)?.length, 1);
+  assert.match(play, /RRO_CLIENT_READY[\s\S]*Launching graphics renderer: Vulkan[\s\S]*Launching graphics renderer: OpenGL/);
+  const manual = run("", "");
+  assert.doesNotMatch(manual, /RRO_CLIENT_READY/);
+  assert.match(manual, /Launching graphics renderer: Vulkan/);
 });
 
 const harness = String.raw`
@@ -130,8 +187,13 @@ const harness = String.raw`
             File.WriteAllText(shell, "old");
             var unchanged = new DateTime(2015, 1, 1, 0, 0, 0, DateTimeKind.Utc);
             foreach (string path in new[] { desktop, play, saved }) File.SetLastWriteTimeUtc(path, unchanged);
-            var elapsed = Stopwatch.StartNew();
+            File.WriteAllText("hold-update", "");
             using (var auto = Open()) {
+                Wait(() => Status(auto, "Installing"), "No game update before countdown.");
+                Check(auto.CancelButton == null && !Button(auto, "play").Enabled && !Button(auto, "scan").Enabled,
+                    "The countdown or Play was available during installation.");
+                var elapsed = Stopwatch.StartNew();
+                File.Delete("hold-update");
                 Countdown(auto);
                 Check(File.ReadAllText("actions") == "P", "Automatic launch started too early.");
                 Wait(() => !Status(auto, "Starting in 5 seconds"), "Countdown did not advance.");
@@ -139,6 +201,7 @@ const harness = String.raw`
                 Wait(() => auto.IsDisposed, "A successful automatic session should close.");
                 Check(elapsed.ElapsedMilliseconds >= 5000, "Automatic launch skipped the countdown.");
                 Check(File.ReadAllText("actions") == "PP", "Auto launch did not enter play mode.");
+                Check(File.ReadAllText("checks") == "UU", "Automatic launch checked for updates twice.");
             }
             Check(File.Exists(menu) && File.ReadAllBytes(shell).SequenceEqual(File.ReadAllBytes(Application.ExecutablePath)), "Existing installation did not gain the updated launcher.");
             dynamic wsh = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
@@ -206,11 +269,21 @@ const harness = String.raw`
             }
             using (var skip = Open()) {
                 Countdown(skip);
+                string checks = File.ReadAllText("checks");
                 Raise(Button(skip, "play"), "OnClick");
-                Check(skip.CancelButton == null && !Button(skip, "play").Enabled, "Play did not immediately begin the update.");
+                Check(skip.CancelButton == null && !Button(skip, "play").Enabled, "Play did not immediately release the prepared game.");
                 Wait(() => skip.IsDisposed, "Play did not start the client during countdown.");
                 Check(File.ReadAllText("actions") == "PPSSPSP", "Play during countdown started more than one session.");
+                Check(File.ReadAllText("checks") == checks, "Play repeated the update check.");
             }
+            File.WriteAllText("fail-update", "");
+            using (var failedUpdate = Open()) {
+                Ready(failedUpdate);
+                Check(failedUpdate.CancelButton == null && Status(failedUpdate, "Update failed") && Button(failedUpdate, "scan").Enabled,
+                    "Failed preparation must allow retry without a countdown.");
+                Check(File.ReadAllText("actions") == "PPSSPSP", "Failed update started a game.");
+            }
+            File.Delete("fail-update");
             File.WriteAllText("fail", "");
             using (var failed = Open()) {
                 Countdown(failed);
@@ -227,6 +300,14 @@ const harness = String.raw`
                 File.Delete("hold");
                 Wait(() => session.IsCompleted, "Closed session did not return.");
                 session.GetAwaiter().GetResult();
+            }
+            using (var later = Open()) {
+                Countdown(later);
+                Raise(Button(later, "Cancel"), "OnClick");
+                string checks = File.ReadAllText("checks");
+                Raise(Button(later, "play"), "OnClick");
+                Ready(later);
+                Check(File.ReadAllText("checks") == checks && Status(later, "play again"), "Play after Cancel must reuse the prepared client.");
             }
             ShellUpdate.Update = Application.ExecutablePath;
             ShellUpdate.Resume.Reset();
@@ -251,6 +332,16 @@ const harness = String.raw`
             try {
                 if (args.Contains("--updater")) {
                     bool scan = System.Environment.GetEnvironmentVariable("RRO_FULL_SCAN") == "1";
+                    bool wait = System.Environment.GetEnvironmentVariable("RRO_WAIT_FOR_PLAY") == "1";
+                    Check(!scan || !wait, "A full scan must not arm the countdown.");
+                    File.AppendAllText("checks", "U");
+                    if (wait) {
+                        Console.WriteLine("Installing game files...");
+                        Wait(() => !File.Exists("hold-update"), "Update hold timeout");
+                        if (File.Exists("fail-update")) { Console.Error.WriteLine("Update failed"); return 3; }
+                        Console.WriteLine("RRO_CLIENT_READY");
+                        if (Console.ReadLine() != "PLAY") return 0;
+                    }
                     File.AppendAllText("actions", scan ? "S" : "P");
                     Console.WriteLine(scan ? "Repairing" : "Launching Rush & Revenue Online...");
                     Wait(() => !File.Exists("hold"), "Hold timeout");

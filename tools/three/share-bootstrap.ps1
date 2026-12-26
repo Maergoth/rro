@@ -131,4 +131,12 @@ if ($env:RRO_FULL_SCAN -eq '1' -and (!$source -or !$source.Contains('RRO_FULL_SC
     }
     $source = $FallbackSource
 }
+# An older cached updater would start the client immediately, bypassing
+# the native launcher's countdown and Cancel button.
+if ($env:RRO_WAIT_FOR_PLAY -eq '1' -and (!$source -or !$source.Contains('RRO_WAIT_FOR_PLAY'))) {
+    if (!$FallbackSource -or !$FallbackSource.Contains('RRO_WAIT_FOR_PLAY')) {
+        throw 'This updater does not support the launch countdown. Install the latest Windows launcher and try again.'
+    }
+    $source = $FallbackSource
+}
 & ([scriptblock]::Create($source)) $selectedRelease

@@ -6,12 +6,12 @@ The following links use the reusable [Build 21.1 launchers](https://github.com/M
 
 | Who | First download | Getting an update |
 | --- | --- | --- |
-| Player | [RRO-Client.exe](https://github.com/Maergoth/rro/releases/download/playtest-50657744802-1/RRO-Client.exe) | Close the game and reopen the launcher. Saved installations start after five seconds by default. |
+| Player | [RRO-Client.exe](https://github.com/Maergoth/rro/releases/download/playtest-50657744802-1/RRO-Client.exe) | Close the game and reopen the launcher. Saved installations start five seconds after updates finish by default. |
 | Host | [RRO-Server.exe](https://github.com/Maergoth/rro/releases/download/playtest-50657744802-1/RRO-Server.exe) | Use **Restart** in the [server panel](SERVER_README.md) for a countdown and package update. Reopen the launcher to refresh the panel itself. |
 
 Each EXE is a reusable downloader. On a new client choose an installation folder, optionally select **Create desktop shortcut**, then **Install & play**. The client adds a Start menu shortcut and saves the folder in `%LOCALAPPDATA%\RushRevenue\ClientLauncher\install-path.txt`. The default install is `%LOCALAPPDATA%\RushRevenue\Client`.
 
-After the launcher checks for updates, a complete saved installation shows a five-second countdown. **Play** skips the countdown and applies any pending game update. **Cancel** or **Esc** stops this launch and keeps the automatic setting for next time. Editing the installation folder, opening credits or starting a repair also stops the timer.
+For a complete saved installation with automatic launch enabled, the launcher checks for and installs launcher and game updates, looks up the world and prepares graphics. It then starts the five-second countdown. **Play** or timer expiry starts the prepared game without another update check. **Cancel** or **Esc** stops the timer and leaves the game ready for **Play** in the same session. Editing the installation folder, opening credits or starting a repair also stops the timer. Closing before the game starts leaves the normal rollback protection in place.
 
 To manage a saved client, open **Rush & Revenue Online Settings** from Start, hold **Shift** while opening the launcher, or run `RRO-Client.exe --settings`. Clear **Launch automatically on open** to wait for **Play** on future launches. Choose **Full file scan** to check the installed files against the latest release, repair damage and stay in the launcher. This requires a connection to GitHub. It also verifies the shared NVIDIA copies if present.
 

@@ -108,6 +108,7 @@ namespace RushRevenueLauncher
             info.EnvironmentVariables["RRO_KIND"] = Kind;
             info.EnvironmentVariables["RRO_GUI_LAUNCHER"] = "1";
             info.EnvironmentVariables.Remove("RRO_FULL_SCAN");
+            info.EnvironmentVariables.Remove("RRO_WAIT_FOR_PLAY");
 #if !SERVER
             info.EnvironmentVariables["RRO_CLIENT_ROOT"] = destination;
 #endif
@@ -366,7 +367,9 @@ namespace RushRevenueLauncher
         readonly string initialTag = new JavaScriptSerializer().Deserialize<Dictionary<string, string>>(Program.Resource("metadata.json"))["tag"];
         readonly Color mint = Color.FromArgb(120, 201, 171);
         readonly Color ink = Color.FromArgb(13, 29, 35);
-        bool checking = true, busy, running, closing;
+        bool checking = true, busy, running, closing, closeAfterPlay;
+        Task automaticSession;
+        StreamWriter readyInput;
         int attempt;
 
         public LauncherForm(bool preview = false, bool settingsOnly = false)
@@ -410,7 +413,7 @@ namespace RushRevenueLauncher
                 if (Directory.Exists(installPath.Text)) Process.Start("explorer.exe", "\"" + installPath.Text + "\"");
             };
             StyleButton(scan, "Full file scan", 430, 195, 148, 30, false);
-            scan.Click += async (sender, e) => await StartClient(true, false);
+            scan.Click += async (sender, e) => await SelectAction(true);
             autoPlay.Text = "Launch automatically on open";
             autoPlay.AutoSize = true;
             autoPlay.Location = new Point(32, 241);
@@ -434,8 +437,8 @@ namespace RushRevenueLauncher
             progress.SetBounds(32, 363, 374, 7);
             progress.Style = ProgressBarStyle.Marquee;
             StyleButton(play, "Install & play", 430, 311, 148, 59, true);
-            play.Click += async (sender, e) => await StartClient(false, launchTimer.Enabled);
-            Disposed += (sender, e) => launchTimer.Dispose();
+            play.Click += async (sender, e) => await SelectAction(false);
+            Disposed += (sender, e) => { AnswerUpdater(false); launchTimer.Dispose(); };
             Controls.AddRange(new Control[] { header, subtitle, divider, location, installPath, browse, openFolder, desktopShortcut, credits, scan, autoPlay, hint, status, progress, play });
             if (preview) {
                 scan.Enabled = credits.Enabled = openFolder.Enabled = false;
@@ -534,7 +537,7 @@ namespace RushRevenueLauncher
 
         void UpdateControls()
         {
-            bool ready = !checking && !busy;
+            bool ready = !checking && (!busy || readyInput != null);
             play.Enabled = browse.Enabled = installPath.Enabled = autoPlay.Enabled = desktopShortcut.Enabled = ready;
             bool canRepair;
             string build = InstalledBuild(installPath.Text, out canRepair);
@@ -610,14 +613,23 @@ namespace RushRevenueLauncher
                 try { InstallShell(savedPath, false); }
                 catch (Exception) { status.Text = "Settings shortcut unavailable. Hold Shift to open settings."; }
                 if (!settingsOnly && autoPlay.Checked) {
-                    cancelLaunch.Visible = true;
-                    CancelButton = cancelLaunch;
-                    status.Width = cancelLaunch.Left - status.Left - 10;
-                    ShowCountdown(LaunchDelayMs);
-                    countdown.Restart();
-                    launchTimer.Start();
+                    automaticSession = StartClient(false, true);
+                    await automaticSession;
                 }
             }
+        }
+
+        void BeginCountdown(StreamWriter input)
+        {
+            readyInput = input;
+            UpdateControls();
+            progress.Style = ProgressBarStyle.Blocks;
+            cancelLaunch.Visible = true;
+            CancelButton = cancelLaunch;
+            status.Width = cancelLaunch.Left - status.Left - 10;
+            ShowCountdown(LaunchDelayMs);
+            countdown.Restart();
+            launchTimer.Start();
         }
 
         void ShowCountdown(int remainingMs)
@@ -640,7 +652,7 @@ namespace RushRevenueLauncher
             progress.Value = 0;
         }
 
-        async void CountdownTick(object sender, EventArgs e)
+        void CountdownTick(object sender, EventArgs e)
         {
             if (!launchTimer.Enabled || closing || IsDisposed) return;
             long remaining = LaunchDelayMs - countdown.ElapsedMilliseconds;
@@ -651,18 +663,62 @@ namespace RushRevenueLauncher
                 UpdateControls();
                 return;
             }
-            await StartClient(false, true);
+            PlayPrepared();
+        }
+
+        // The updater keeps the installation lock and rollback journal until
+        // this same process starts the game or is explicitly dismissed.
+        void AnswerUpdater(bool launch)
+        {
+            var input = readyInput;
+            if (input == null) return;
+            readyInput = null;
+            try { input.WriteLine(launch ? "PLAY" : "CANCEL"); }
+            catch (IOException) { } // An exited updater reports through RunUpdater.
+            catch (ObjectDisposedException) { }
+        }
+
+        void PlayPrepared()
+        {
+            closeAfterPlay = launchTimer.Enabled;
+            StopCountdown();
+            AnswerUpdater(true);
+            UpdateControls();
+            status.Text = "Launching Rush & Revenue Online…";
+        }
+
+        async Task SelectAction(bool scanOnly)
+        {
+            if (readyInput != null) {
+                if (!scanOnly && String.Equals(installPath.Text, savedPath, StringComparison.OrdinalIgnoreCase)) {
+                    if (!launchTimer.Enabled) {
+                        try { SaveInstallation(savedPath); }
+                        catch (Exception error) { status.Text = "Unable to launch. " + error.Message; return; }
+                    }
+                    PlayPrepared();
+                    return;
+                }
+                // Scanning or choosing a different installation replaces the
+                // prepared session. Wait for its lock before starting another.
+                StopCountdown();
+                AnswerUpdater(false);
+                UpdateControls();
+                status.Text = "Closing the previous update…";
+                await automaticSession;
+            }
+            await StartClient(scanOnly, false);
         }
 
         void ClosingLauncher(object sender, FormClosingEventArgs e)
         {
-            if (busy && !running && e.CloseReason == CloseReason.UserClosing) {
+            if (busy && readyInput == null && !running && e.CloseReason == CloseReason.UserClosing) {
                 e.Cancel = true;
                 status.Text = "Please wait for the update or scan to finish before closing.";
                 return;
             }
             StopCountdown();
             closing = true;
+            AnswerUpdater(false);
         }
 
         void Browse(object sender, EventArgs e)
@@ -672,11 +728,20 @@ namespace RushRevenueLauncher
                 if (dialog.ShowDialog(this) == DialogResult.OK) installPath.Text = dialog.SelectedPath;
         }
 
+        void SaveInstallation(string destination)
+        {
+            Directory.CreateDirectory(destination);
+            Directory.CreateDirectory(Program.AppDirectory);
+            InstallShell(destination, true);
+            File.WriteAllText(settings, destination, Encoding.UTF8);
+        }
+
         async Task StartClient(bool scanOnly, bool automatic)
         {
-            if (checking || busy || closing) return;
+            if (checking || busy || closing || IsDisposed) return;
             StopCountdown();
             busy = true;
+            closeAfterPlay = false;
             int current = ++attempt;
             UpdateControls();
             progress.Style = ProgressBarStyle.Marquee;
@@ -685,14 +750,10 @@ namespace RushRevenueLauncher
             try
             {
                 string destination = Destination(installPath.Text);
-                if (!scanOnly && !automatic) {
-                    Directory.CreateDirectory(destination);
-                    Directory.CreateDirectory(Program.AppDirectory);
-                    InstallShell(destination, true);
-                    File.WriteAllText(settings, destination, Encoding.UTF8);
-                }
-                string error = await Task.Run(() => RunUpdater(destination, scanOnly, current));
+                if (!scanOnly && !automatic) SaveInstallation(destination);
+                string error = await Task.Run(() => RunUpdater(destination, scanOnly, automatic, current));
                 if (closing || IsDisposed) return;
+                StopCountdown();
                 success = error == null;
                 if (success) status.Text = scanOnly ? "Full file scan complete. Ready to play." : "Ready to play again.";
                 else status.Text = (scanOnly ? "File scan failed. " : "Game stopped with an error. ") + error;
@@ -701,6 +762,7 @@ namespace RushRevenueLauncher
                 if (!closing && !IsDisposed) status.Text = (scanOnly ? "File scan failed. " : "Unable to launch. ") + error.Message;
             }
             finally {
+                readyInput = null;
                 busy = running = false;
                 if (!closing && !IsDisposed) {
                     progress.Style = ProgressBarStyle.Blocks;
@@ -708,7 +770,7 @@ namespace RushRevenueLauncher
                     UpdateControls();
                 }
             }
-            if (success && automatic && !closing) Close();
+            if (success && closeAfterPlay && !closing) Close();
         }
 
         // Windows PowerShell duplicates Write-Host messages on its XML error
@@ -722,14 +784,18 @@ namespace RushRevenueLauncher
             return WebUtility.HtmlDecode(match.Groups[1].Value.Replace("_x000D_", "").Replace("_x000A_", " ")).Trim();
         }
 
-        string RunUpdater(string destination, bool scanOnly, int current)
+        string RunUpdater(string destination, bool scanOnly, bool automatic, int current)
         {
             var info = Program.StartupProcess(destination);
             if (scanOnly) info.EnvironmentVariables["RRO_FULL_SCAN"] = "1";
+            if (automatic) {
+                info.RedirectStandardInput = true;
+                info.EnvironmentVariables["RRO_WAIT_FOR_PLAY"] = "1";
+            }
             string failure = null;
             using (var process = new Process { StartInfo = info })
             {
-                process.OutputDataReceived += (sender, e) => ShowOutput(e.Data, scanOnly, current);
+                process.OutputDataReceived += (sender, e) => ShowOutput(e.Data, scanOnly, current, automatic ? process.StandardInput : null);
                 process.ErrorDataReceived += (sender, e) => { if (failure == null) failure = ErrorMessage(e.Data); };
                 process.Start();
                 process.BeginOutputReadLine();
@@ -739,11 +805,15 @@ namespace RushRevenueLauncher
             }
         }
 
-        void ShowOutput(string message, bool scanOnly, int current)
+        void ShowOutput(string message, bool scanOnly, int current, StreamWriter input)
         {
             if (String.IsNullOrWhiteSpace(message) || IsDisposed || !IsHandleCreated) return;
             try { BeginInvoke((Action)(() => {
                 if (closing || IsDisposed || !busy || attempt != current) return;
+                if (input != null && message == "RRO_CLIENT_READY") {
+                    BeginCountdown(input);
+                    return;
+                }
                 status.Text = message.Trim();
                 if (!scanOnly && !running && message.StartsWith("Launching Rush & Revenue Online", StringComparison.Ordinal)) {
                     running = true;

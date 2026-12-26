@@ -41,6 +41,7 @@ class Probe {
         var first = Program.StartupProcess(root);
         var replay = Program.StartupProcess(root);
         if (first.EnvironmentVariables.ContainsKey("RRO_FULL_SCAN")) throw new Exception("Inherited scan mode.");
+        if (first.EnvironmentVariables.ContainsKey("RRO_WAIT_FOR_PLAY")) throw new Exception("Inherited countdown mode.");
         ShellUpdate.FindNewShell();
         try { ShellUpdate.FindNewShell(); } catch (IOException) { }
         var failure = Program.StartupProcess(root);
@@ -82,7 +83,7 @@ if ($release) {
 `;
 const embedded = String.raw`
 param($release)
-[pscustomobject]@{source='embedded';scan=$env:RRO_FULL_SCAN;selected=$release.tag_name} | ConvertTo-Json -Compress
+[pscustomobject]@{source='embedded';scan=$env:RRO_FULL_SCAN;wait=$env:RRO_WAIT_FOR_PLAY;selected=$release.tag_name} | ConvertTo-Json -Compress
 `;
 
 function fixture(kind){
@@ -130,7 +131,7 @@ for(const kind of ["Client","Server"])test("Windows "+kind+" shell reuses one re
     write("ClientLauncher.cs",shell);
     // Exercise alternate spellings even where 8.3 names are disabled.
     const env={...process.env,LOCALAPPDATA:dir+"\\.",TEST_ROOT:root,TEST_UPDATER:join(tools,"share-update.ps1"),
-      RRO_KIND:kind,RRO_GUI_LAUNCHER:"1",RRO_FULL_SCAN:"1",
+      RRO_KIND:kind,RRO_GUI_LAUNCHER:"1",RRO_FULL_SCAN:"1",RRO_WAIT_FOR_PLAY:"1",
       RRO_CLIENT_ROOT:kind==="Client"?root:"",TEST_RELEASES:join(dir,"releases.json"),TEST_REQUESTS:join(dir,"requests"),TEST_OFFLINE:""};
     function invoke(program,args,extra={},expected=0){
       const result=spawnSync(program,args,{cwd:dir,env:{...env,...extra},encoding:"utf8",windowsHide:true,timeout:45000});
@@ -149,7 +150,7 @@ for(const kind of ["Client","Server"])test("Windows "+kind+" shell reuses one re
     assert.equal(commands.expired,commands.replay,"an idle window refreshes its release data");
     assert.equal(commands.oversized,commands.replay,"large metadata falls back to ordinary bootstrap");
     const run=(cmd,extra={},expected=0)=>{
-      const {stdout,stderr}=invoke("powershell.exe",cmd.split(" "),{RRO_FULL_SCAN:"",RRO_BOOTSTRAP_FILE:commands.bootstrap,
+      const {stdout,stderr}=invoke("powershell.exe",cmd.split(" "),{RRO_FULL_SCAN:"",RRO_WAIT_FOR_PLAY:"",RRO_BOOTSTRAP_FILE:commands.bootstrap,
         RRO_FALLBACK_FILE:commands.fallback,...extra},expected);
       if(expected)return stdout+stderr;
       assert.doesNotMatch(stderr,/S="progress"/);
@@ -173,8 +174,10 @@ for(const kind of ["Client","Server"])test("Windows "+kind+" shell reuses one re
     assert.equal(run(commands.first).prior,null,"re-check the pointer at consumption");
     assert.equal(run(commands.replay,{TEST_OFFLINE:"1"}).source,"cache");
     assert.equal(run(commands.replay,{TEST_OFFLINE:"1",RRO_FULL_SCAN:"1"}).source,"embedded");
+    if(kind==="Client")assert.equal(run(commands.replay,{TEST_OFFLINE:"1",RRO_WAIT_FOR_PLAY:"1"}).source,"embedded");
     writeFileSync(join(cache,sha(legacy)+".ps1"),"throw 'Changed cache was executed'");
     assert.equal(run(commands.replay,{TEST_OFFLINE:"1"}).source,"embedded");
     writeFileSync(commands.fallback,legacy);
     assert.match(run(commands.replay,{TEST_OFFLINE:"1",RRO_FULL_SCAN:"1"},1),/does not support a full file scan/);
+    if(kind==="Client")assert.match(run(commands.replay,{TEST_OFFLINE:"1",RRO_WAIT_FOR_PLAY:"1"},1),/does not support the launch countdown/);
   });

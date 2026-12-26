@@ -810,8 +810,10 @@ function Start-Client($build) {
     $rtxAvailable = Test-RTXRuntime $build
     $env:RRO_RENDERERS = if ($rtxAvailable) { 'OpenGL,Vulkan,RTX' } else { 'OpenGL,Vulkan' }
     $cfg = Join-Path $env:APPDATA 'Godot\app_userdata\Rush & Revenue Online\display.cfg'
-    Write-Host 'Launching Rush & Revenue Online...'
+    Write-Host 'Preparing game files and graphics...'
     $renderer = Get-ClientRenderer $cfg $rtxAvailable
+    $waitForPlay = $env:RRO_GUI_LAUNCHER -eq '1' -and $env:RRO_WAIT_FOR_PLAY -eq '1'
+    $env:RRO_WAIT_FOR_PLAY = $null
     while ($true) {
         $method = if ($renderer -eq 'OpenGL') { 'gl_compatibility' } else { 'forward_plus' }
         $driver = if ($renderer -eq 'OpenGL') { 'opengl3' } else { 'vulkan' }
@@ -821,6 +823,16 @@ function Start-Client($build) {
             $game = Initialize-RTXProject $build
             $exe = Join-Path $build 'rtx-engine\godot.windows.editor.x86_64.exe'
         }
+        if ($waitForPlay) {
+            # Keep the verified build locked during the native countdown.
+            # A closed pipe or any answer except PLAY must never start a game.
+            [Console]::WriteLine('RRO_CLIENT_READY')
+            [Console]::Out.Flush()
+            if ([Console]::ReadLine() -cne 'PLAY') { return 0 }
+            $waitForPlay = $false
+            if (!(Test-Install $build)) { throw 'Game files changed. Run a full file scan and try again.' }
+        }
+        Write-Host 'Launching Rush & Revenue Online...'
         $log = Join-Path $build 'client-launch.log'
         if (Test-Path -LiteralPath $log) { Remove-Item -LiteralPath $log -Force }
         Write-Host "Launching graphics renderer: $renderer"
