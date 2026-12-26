@@ -223,6 +223,13 @@ test("PAY-03 · the owner can reconcile two identical small services with and wi
     inputs[1]=0;
     const cut=prepIngredient(db,house,shift,id,{runId:randomUUID(),ingredient:"tomato",inputs},Date.now());
     assert.equal(cut.trim,1);
+    // Finish both packs before service. Otherwise the cook can slice the
+    // second pack to order with a different skill level in the staffed run.
+    const rest=prepIngredient(db,house,shift,id,{runId:randomUUID(),ingredient:"tomato",
+      inputs:visualAnswer(batchChallenge(shift,"Tomato"))},Date.now());
+    assert.equal(rest.trim,0);
+    assert.equal(rest.portions+cut.portions,9);
+    assert.equal(db.prepare("SELECT COUNT(*) n FROM ingredient_lots WHERE restaurant_id=? AND whole=1").get(house).n,0);
     // Control demand only. Leave service, cleanup, pay, reviews and cash posting to the simulation.
     const step=fixedArrivals(t,db,live,[{shift,account:owner,parties:[2,2]}]);
     // Run service at its real cadence. A two-second time jump advances
