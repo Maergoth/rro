@@ -66,15 +66,15 @@ func check_header_scale(b:Builder) -> void:
 	call_group("ui_scale_views","refresh_ui_scale")
 	await process_frame
 
-func full_block() -> void:
+func full_block(custom:bool) -> void:
 	var b:=Offline.new()
 	root.add_child(b)
-	b.setup(self,fixture("country-block"),true)
+	b.setup(self,fixture("country-block" if custom else "country-cottage"),true)
 	await process_frame
 	var g:=b.garden
 	var yard:=g.view
 	var stage:=Rect2(Vector2.ZERO,b.stage.size)
-	check(yard.model.sections.size()==4 and not g.controls.has("garage"),"The full rural deed includes all four sections and no garage")
+	check(yard.model.sections.size()==4 and g.controls.has("garage")!=custom,"The full rural deed includes all four sections and only the finished cottage has a garage")
 	var saved:=Vector2i(27,4)
 	var local:=yard.model.local_cell(saved)
 	check(yard.model.saved_cell(local)==saved and not yard.model.prop_issue(local),"Far side tile maps back to its saved yard cell")
@@ -104,6 +104,12 @@ func full_block() -> void:
 	ev.pressed=false
 	root.push_input(ev,true)
 	check(b.draft.yard.objects.size()==1 and b.draft.yard.objects[0].x==saved.x,"Normal pointer input reaches the far side of the lot")
+	if custom:
+		check(not g.controls.grounds.visible and not g.landscape,"A freeform lot keeps the whole parcel available for building")
+		b.free()
+		await process_frame
+		return
+	check(g.controls.grounds.visible,"A finished home can landscape the extra grounds")
 	g.controls.grounds.pressed.emit()
 	g.controls.designs.orchard.pressed.emit()
 	check(g.landscape and g.landscape.get_parent()==b.view.room and not b.draft.yard.has("grounds"),"Landscape preview shares the room and does not change the draft")
@@ -1182,7 +1188,8 @@ func run() -> void:
 	await room_input()
 	await check_switch_use()
 	await check_flights()
-	await full_block()
+	await full_block(true)
+	await full_block(false)
 	await outside_from_room()
 	var b:=Offline.new()
 	root.add_child(b)

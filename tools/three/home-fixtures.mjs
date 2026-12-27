@@ -62,6 +62,10 @@ for(const {id:listingId} of d.listings){
 }
 const area="country",shape="block";
 const lots=housingParcels(db,d.regionId,area,shape);
+const cottage=lots.listings.find(item=>item.id==="cottage");
+action("buy",{listingId:cottage.id,area,parcel:{lot:lots.vacant[0],shape},expectedCents:-cottage.priceCents});
+out("country-cottage");
+action("sell");
 const price=lots.listings.find(item=>item.id==="plot").priceCents;
 action("buy",{listingId:"plot",area,parcel:{lot:lots.vacant[0],shape},expectedCents:-price});
 out("country-block");
