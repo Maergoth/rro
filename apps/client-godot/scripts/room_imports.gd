@@ -1,0 +1,66 @@
+extends RefCounted
+## Short lookahead for a street approach. Workers see one public catalog
+## filename each, never the layout, template cache, renderer or scene.
+const Hitches=preload("res://scripts/frame_hitches.gd")
+const AHEAD:=3
+var pending:Dictionary={}
+var paths:=PackedStringArray()
+var cursor:=0
+var hits:=0
+
+const ArtImport=preload("res://runtime3d/look_render.gd").ArtImport
+class Source extends ArtImport:
+	var task:=-1
+
+	# A superseded room can disappear immediately. Join just this private
+	# import once it finishes, retaining no scene references in the meantime.
+	static func retire(source:Source) -> void:
+		preload("res://scripts/worker_retirement.gd").submit(source,source.task)
+		source.task=-1
+
+func prepare(view,objects:Array) -> void:
+	var unique:={}
+	for obj in objects:
+		var id:String=obj.definitionId
+		if id in view.CLEANING_GEAR or id in view.parlor_art.SIZES or id in ["bar-well","bain-marie","pos-terminal"]:continue
+		var key:String=view.ids.get(id,"")
+		if obj.get("variant")=="alternate":key+="-alt"
+		if not key or view.library.templates.has(key) or unique.has(key):continue
+		var entry:Dictionary=view.library.index.get(key,{})
+		if not entry or entry.get("counter",false) or entry.has("top_radius"):continue
+		if not str(entry.file).ends_with(".bin") or not key.begins_with("F"):continue
+		paths.append(view.library.base_path+str(entry.file))
+		unique[key]=true
+	_start()
+
+func _start() -> void:
+	while pending.size()<AHEAD and cursor<paths.size():
+		var path:=paths[cursor]
+		cursor+=1
+		var source:=Source.new(path)
+		pending[path]=source
+		source.task=WorkerThreadPool.add_task(source.parse,false,"Restaurant fixture")
+
+func take(path:String) -> Node3D:
+	var source:Source=pending.get(path)
+	if not source:return null
+	pending.erase(path)
+	_start()
+	if not WorkerThreadPool.is_task_completed(source.task):
+		# An immediate walk-in must not wait for the worker queue.
+		Source.retire(source)
+		return null
+	WorkerThreadPool.wait_for_task_completion(source.task)
+	if not source.loader:source.decode()
+	if not source.state:return null
+	var start:=Time.get_ticks_usec()
+	var scene:=source.loader.generate_scene(source.state) as Node3D
+	if scene:hits+=1
+	Hitches.record(&"fixture_generate",start)
+	return scene
+
+func cancel() -> void:
+	for source:Source in pending.values():Source.retire(source)
+	pending.clear()
+	paths.clear()
+	cursor=0

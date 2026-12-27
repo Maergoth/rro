@@ -12,6 +12,7 @@ const SIT_TIME:=.78
 const SPEED:=1.55
 var cadence:=preload("res://scripts/pose_cadence.gd").new()
 var outfits:=preload("res://scripts/guest_meshes.gd").new()
+var prioritized:=false
 var guests:={}
 var training:={}
 var inspector:={}
@@ -149,6 +150,30 @@ func _path(endpoint: Vector3) -> Array[Vector3]:
 		point=previous[point]
 	return path
 
+# On a reconnect the first snapshot can already contain seated guests.
+# Prioritize the first two parties before the room is furnished. No server
+# state is retained here and a prediction never creates an actor early.
+func prioritize_outfits(data:Dictionary) -> void:
+	if prioritized or not outfits.preparation or outfits.task<0:return
+	const Appearance=preload("res://runtime3d/appearance.gd")
+	const Wardrobe=preload("res://runtime3d/wardrobe.gd")
+	var shift:Dictionary=data.get("shift",{})
+	var opening:Array=[] if shift.get("closedTraining") else shift.get("openingQueue",[])
+	var selected:={}
+	var names:={}
+	for list in [opening,data.get("parties",[])]:
+		for party in list:
+			if selected.size()>=2:break
+			if party.get("kind","npc")!="npc" or selected.has(party.id):continue
+			selected[party.id]=true
+			for i in int(party.size):
+				var style:=Appearance.visitor(str(party.id)+"/"+str(i),i)
+				for id in Wardrobe.outfit(style):
+					if outfits.directory.has(id):names[id]=true
+	if names:
+		prioritized=true
+		outfits.preparation.prioritize(names.keys())
+
 func _make(view,identity: String,number: int,queue: int,trainer:=false,special:="") -> Dictionary:
 	var started:=Time.get_ticks_usec()
 	var dice:=RandomNumberGenerator.new()
@@ -161,12 +186,14 @@ func _make(view,identity: String,number: int,queue: int,trainer:=false,special:=
 			"primary":"21446b","secondary":"95d7ef","hair_primary":"64758c","hair_secondary":"cbd2da"},true)
 	var actor=view.wardrobe.new()
 	view.room.add_child(actor)
+	var _materials:=outfits.first_materials()
 	actor.setup(view.renderer.load_art)
 	var step:=Hitches.record(&"guest_setup",started)
+	var panels:=[]
 	if trainer or special=="inspector":
 		actor.equip(view.wardrobe.outfit(style))
 		actor.style(style)
-	else:outfits.dress(view,actor,style)
+	else:panels=outfits.dress(view,actor,style)
 	step=Hitches.record(&"guest_dress",step)
 	actor.scale=Vector3.ONE*view.ACTOR_SCALE
 	actor.pose(0,0.)
@@ -176,7 +203,7 @@ func _make(view,identity: String,number: int,queue: int,trainer:=false,special:=
 	actor.position=origin
 	var party:=identity.get_base_dir()
 	var pair:=absi(hash(party+"/"+str(number & ~1)))
-	var g:={"actor":actor,"style":style,"path":[street],"history":[origin],"table":"","seat":number,"special":special,
+	var g:={"actor":actor,"style":style,"panels":panels,"path":[street],"history":[origin],"table":"","seat":number,"special":special,
 		"identity":identity,"party":party,"neighbor":party+"/"+str(number ^ 1),"pair_seed":pair,
 		"stride":0.,"clock":dice.randf()*TAU,"sit":0.,"leaving":false,"meal":false,"drinks":false,
 		"plate":null,"cup":null,"wait":Vector3.ZERO,"trainer":trainer}
@@ -279,6 +306,7 @@ func _crumbs() -> MultiMesh:
 	return crumbs
 
 func _remove(g: Dictionary) -> void:
+	if g.get("panels"):outfits.retire(g.panels)
 	if g.get("special"):
 		g.sign.queue_free()
 		if g.has("stem"):g.stem.queue_free()

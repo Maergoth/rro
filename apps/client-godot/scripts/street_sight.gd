@@ -6,6 +6,8 @@ var bands:Array[Vector2]=[]
 var dividers:Array[Vector4]=[]
 var _pose:=Transform3D.IDENTITY
 var _projection:=Projection.IDENTITY
+var _frame:=Transform3D.IDENTITY
+var _extent:=Vector3.ZERO
 var _cached:=false
 var _visible:=true
 
@@ -59,12 +61,16 @@ func build(view,spans:Dictionary) -> void:
 func can_see(camera:Camera3D,size:Vector2,height:float) -> bool:
 	var pose:=camera.get_camera_transform()
 	var projection:=camera.get_camera_projection()
-	if _cached and pose==_pose and projection==_projection:return _visible
+	var frame:=Transform3D.IDENTITY
+	if camera.get_parent() is Node3D:frame=(camera.get_parent() as Node3D).global_transform
+	var extent:=Vector3(size.x,height,size.y)
+	if _cached and pose==_pose and projection==_projection and frame==_frame and extent==_extent:return _visible
 	_cached=true
 	_pose=pose
 	_projection=projection
-	var local:=Transform3D.IDENTITY
-	if camera.get_parent() is Node3D:local=(camera.get_parent() as Node3D).global_transform.affine_inverse()
+	_frame=frame
+	_extent=extent
+	var local:=frame.affine_inverse()
 	var eye_pos:=local*pose.origin
 	var eye:=Vector2(eye_pos.x,eye_pos.z)
 	_visible=not Rect2(Vector2.ZERO,size).grow(-.04).has_point(eye) or eye_pos.y>height

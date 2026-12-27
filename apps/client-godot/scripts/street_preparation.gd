@@ -12,6 +12,7 @@ const CHUNK_BLOCKS:=4
 var roads:=Roads.new()
 var horizon:=preload("res://scripts/district_horizon.gd").new()
 var ground:Array[Image]=[]
+var details:Dictionary={}
 var read_ground:=false
 const Normals=Surfaces.Normals
 var normals:Dictionary={}
@@ -19,8 +20,10 @@ var blocks:={}
 var stock:Dictionary
 var model:Dictionary
 var parsed:ArtImport
+var read_finish:=false
 var finish:=Color.TRANSPARENT
 var task:=-1
+var cancelled:=Semaphore.new()
 var queued:=0
 var started:=0
 var finished:=0
@@ -100,22 +103,42 @@ func launch(data:Dictionary) -> void:
 
 func prepare(data:Dictionary) -> void:
 	started=Time.get_ticks_usec()
-	if read_ground:ground=Surfaces.read_pages()
-	for group:int in normals:normals[group]=Normals.read_pages(group)
+	if cancelled.try_wait():return
+	if not prepare_surfaces():return
+	if cancelled.try_wait():return
 	roads.prepare(data.regionId,Vector2(data.width,data.depth),data.places,data)
+	if cancelled.try_wait():return
 	roads._build()
+	if cancelled.try_wait():return
 	horizon.prepare(data.regionId,roads,data.places)
+	if cancelled.try_wait():return
 	blocks=partition(data,data.places)
 	stock=catalogue()
+	if cancelled.try_wait():return
 	var sku:String=data.get("vehicle","")
 	if sku:
 		model=select_model(stock.items,sku)
 		if model.item.recipe!="bike":
 			parsed=ArtImport.new(Art.path(model.item.code,model.index))
 			parsed.parse()
-			if parsed.state and not data.get("paintSeed",0):
+			read_finish=not data.get("paintSeed",0)
+			if parsed.state and read_finish:
 				finish=preload("res://scripts/car_paint.gd").imported(parsed.state,model.index)
 	finished=Time.get_ticks_usec()
+
+func prepare_surfaces() -> bool:
+	var decoded:={}
+	if read_ground:
+		ground=Surfaces.read_pages()
+		for id:String in ["steel","timber"]:
+			if cancelled.try_wait():return false
+			var img:=Normals.decode(id)
+			if img:details[id]=img
+	for group:int in normals:
+		if cancelled.try_wait():return false
+		normals[group]=Normals.read_pages(group,decoded,details)
+	for img:Image in details.values():img.generate_mipmaps()
+	return true
 
 # The caller holds the result until the new material has its own reference.
 func take_normals(group:int) -> Texture2DArray:
@@ -127,7 +150,18 @@ func take_normals(group:int) -> Texture2DArray:
 	if group==Normals.ACTOR and int(video.get("characters",2))<2:return null
 	return Normals.acquire(group,images)
 
-func join() -> void:
+func cancel() -> void:
+	# The region tables must outlive every reader, including on shutdown.
+	# Only an interrupted initial load has a worker left at this point.
+	if task<0:return
+	cancelled.post()
+	join(false)
+
+func join(consume:=true) -> void:
 	if task<0:return
 	WorkerThreadPool.wait_for_task_completion(task)
 	task=-1
+	if consume and parsed and not parsed.loader:
+		parsed.decode()
+		if parsed.state and read_finish:
+			finish=preload("res://scripts/car_paint.gd").imported(parsed.state,model.index)

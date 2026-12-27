@@ -29,6 +29,18 @@ test("loop peaks use the window end, show nearby work and tolerate pre-instrumen
   assert.doesNotMatch(text,/peak (600|700)/);
 });
 
+test("frame timings preserve neighboring samples and omit unrelated data",t=>{
+  const paths=tempLogs(t);
+  const frame={utc_ms:4200,frame:91,frame_ms:75,build:"38.1",previous_ms:[12,14],next_ms:[11,10],
+    scene:{snapshot_sequence:13,before_draw_ms:9,draw_span_ms:50,after_draw_ms:16,pipeline_compilations:4,private:"secret"}};
+  writeFileSync(paths.client,rows(frame,{...frame,focused:false},{utc_ms:4300,frame_ms:44}));
+  const text=report(paths);
+  assert.match(text,/before draw 0 · draw 1 · after draw 0 · frames with compilation 1/);
+  assert.match(text,/Build 38.1 · frame 91 · before\/draw\/after 9.0\/50.0\/16.0 · compiled 4/);
+  assert.match(text,/neighbors \[12.0, 14.0\] \[11.0, 10.0\] · snapshot 13/);
+  assert.doesNotMatch(text,/secret/);
+});
+
 test("click times retain the actual worst breakdown across rotations and old hosts",t=>{
   const paths=tempLogs(t);
   const base={utc_ms:4200,total_ms:600,queue_ms:415,reply_ms:185,rejected:true,private:"do not print"};

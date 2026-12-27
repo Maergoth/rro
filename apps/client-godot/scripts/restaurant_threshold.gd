@@ -196,7 +196,12 @@ func _process(dt:float) -> void:
 			trip.threshold.discard()
 			trip.game.api.request_json("/v1/restaurants/%s/front-room"%place.id,HTTPClient.METHOD_GET,{},received.bind(generation),true)
 	if not staged:return
-	if not ready_room and staged.furnish_slice(1500):reveal()
+	if not ready_room:
+		var started:=preload("res://scripts/frame_jobs.gd").start(&"room_furnish",door_opening())
+		if started:
+			var complete:bool=staged.furnish_slice(preload("res://scripts/frame_jobs.gd").slice_us(1500))
+			preload("res://scripts/frame_jobs.gd").finish(&"room_furnish",started)
+			if complete:reveal()
 	if ready_room and is_instance_valid(visible_shop):
 		# The staged room's own camera is suspended until the shift starts.
 		if street.stage.positional_shadow_atlas_size!=staged.viewport_3d.positional_shadow_atlas_size:

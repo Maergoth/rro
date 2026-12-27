@@ -11,6 +11,7 @@ var draws:=0
 var peak_us:=0
 var quiet:=0
 var compiled:=0
+var samples:Node3D
 
 func display(restaurant:String) -> void:
 	layer=100
@@ -40,10 +41,36 @@ func _input(_event:InputEvent) -> void:
 	if visible:get_viewport().set_input_as_handled()
 
 static func pipeline_count() -> int:
-	return RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_MESH) \
-		+ RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_SURFACE) \
-		+ RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_DRAW) \
-		+ RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_SPECIALIZATION)
+	return preload("res://scripts/frame_hitches.gd")._pipelines()
+
+# Compile the actual cooking, steam and serving passes behind the loading
+# screen. Keep them off the room, mirror and simulation registries.
+func prime_kitchen(room) -> void:
+	clear_samples()
+	if not room.playable or room.residential:return
+	for appliance in room.placed.values():
+		if not room.grill.capacity(appliance):continue
+		samples=Node3D.new()
+		samples.name="FirstService"
+		room.lens.add_child(samples)
+		samples.position.z=-maxf(.65,room.lens.near+.4)
+		var index:=0
+		for mesh:Mesh in room.grill.first_service():
+			var node:=MeshInstance3D.new()
+			node.mesh=mesh
+			node.layers=room.MirrorBank.MAIN_ONLY
+			node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			samples.add_child(node)
+			node.position.x=(index-1)*.26
+			index+=1
+		break
+
+func clear_samples() -> void:
+	if is_instance_valid(samples):samples.free()
+	samples=null
+
+func _exit_tree() -> void:
+	clear_samples()
 
 func warm(room) -> void:
 	var view:SubViewport=room.viewport_3d
@@ -57,12 +84,16 @@ func warm(room) -> void:
 	var last_size:=view.size
 	var limit:=50000 if Engine.max_fps<=0 else maxi(50000,ceili(2000000./Engine.max_fps))
 	var generation:bool=Video.generation_available and view.call("get_frame_generation")
+	prime_kitchen(room)
 	# Streamline may do most of its work on draws 6 and 7, well after a
 	# seemingly fast first draw. A long frame never counts as extra draws.
 	while draws<MAX_DRAWS:
 		await RenderingServer.frame_post_draw
-		if not is_instance_valid(view) or not view.is_inside_tree():return
+		if not is_instance_valid(view) or not view.is_inside_tree() or not is_inside_tree():
+			clear_samples()
+			return
 		draws+=1
+		if draws==2:clear_samples()
 		var now:=Time.get_ticks_usec()
 		var elapsed:=now-previous
 		peak_us=maxi(peak_us,elapsed)

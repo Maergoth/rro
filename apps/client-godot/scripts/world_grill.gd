@@ -13,6 +13,11 @@ var shells:Dictionary={}
 var loaded:=-1
 var clock:=0.
 
+# These use the same mesh cache, vertex declarations and materials as the
+# first real order. No burners, tasks or live dish IDs are allocated.
+func first_service() -> Array[Mesh]:
+	return [_pan(true,true,"grill"),_steam(),_food("house","Burger","grill",4)]
+
 static func _key(appliance:Node3D) -> String:
 	return str(appliance.get_meta("model_key",appliance.name)).trim_suffix("-alt")
 
@@ -130,7 +135,7 @@ func sync(view,data:Dictionary) -> void:
 				continue
 			var task:Dictionary=tasks.get(id,{})
 			var ctx:Dictionary=task.get("context",{})
-			var recipe:Dictionary=ctx.merged(ctx.get("panArt",{}),true)
+			var recipe:Dictionary=ctx.merged(ctx.panArt,true) if ctx.get("panArt") else ctx
 			var heat:=float(recipe.get("heat",1))*.296
 			if ctx.has("browning"):heat=float(ctx.browning)/12.
 			_show(live,model,slot,id,recipe,heat,int(task.get("phaseIndex",0)))

@@ -1,5 +1,9 @@
 # Performance checkpoints
 
+**Develop** · [Open-world loading, frame times and visual comparisons](OPTIMIZATION-RESULTS.md)
+
+**Build 38.1** · [Optimization checklist, asset measurements and shadow reuse experiment](OPTIMIZATION-CHECKLIST.md)
+
 ## December 20, 2026
 
 | Question | Measurement and boundary |

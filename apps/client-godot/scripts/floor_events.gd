@@ -18,12 +18,23 @@ var floor_key:=0
 const GOLD:=Color("ffe29e")
 
 func _marker(view,key: String,art: String,point: Vector3,caption: String,ticket: String,scale_factor:=1.) -> void:
-	var obj: Node3D=view.place(view.room,art,point)
-	obj.scale=Vector3.ONE*scale_factor
+	var obj=previous.get(key)
+	if is_instance_valid(obj) and obj.get_parent()==view.room and obj.get_meta("marker_art","")==art:
+		previous.erase(key)
+		if obj.position!=point:obj.position=point
+	else:
+		obj=view.place(view.room,art,point)
+		obj.set_meta("marker_art",art)
+	if obj.scale!=Vector3.ONE*scale_factor:obj.scale=Vector3.ONE*scale_factor
+	var label:Label3D=obj.get_node_or_null("RepairHint")
 	if caption:
-		var label: Label3D=view.badge(obj,caption,.32/scale_factor,GOLD)
-		label.font_size=35
-		label.outline_size=10
+		if not label:
+			label=view.badge(obj,caption,.32/scale_factor,GOLD)
+			label.name="RepairHint"
+			label.font_size=35
+			label.outline_size=10
+		if label.text!=caption:label.text=caption
+	elif label:label.free()
 	props[key]=obj
 	if ticket:targets[key]=ticket
 
@@ -148,15 +159,21 @@ func sync(view,data: Dictionary) -> void:
 		if not view.placed.has(pan.storageId):continue
 		if not wells.has(pan.storageId):wells[pan.storageId]=[]
 		wells[pan.storageId].append([pan.sideId,pan.remaining,pan.hot,snappedf(100.-float(pan.quality),.25),int(pan.get("well",wells[pan.storageId].size()+1))-1])
-	var key:=hash([view.map_hash,data.layout.get("tableSlides"),pending,passes,ages,wells,cold_batches,batches_by_station,spills,counts.get("dishes"),counts.get("pans"),counts.get("trash"),hints,jobs.keys(),jobs.values().map(func(j):return j.id),state,clean_id,clean,carried,cans,waste,bags])
+	# Stable task IDs can outlive a reporter change, a repair or a pass
+	# going out of service. Include only fields that affect the props.
+	var maintenance:Dictionary=jobs.get("maintenance",{}).get("context",{})
+	var unavailable:=[]
+	for item in data.layout.objects:
+		var broken:bool=item.get("state")=="broken"
+		if broken or item.get("wear",0)>=100:unavailable.append([item.id,broken])
+	var key:=hash([view.map_hash,data.layout.get("tableSlides"),pending,passes,ages,wells,cold_batches,batches_by_station,spills,counts.get("dishes"),counts.get("pans"),counts.get("trash"),hints,maintenance.get("reporter"),maintenance.get("damageReport"),unavailable,jobs.keys(),jobs.values().map(func(j):return j.id),state,clean_id,clean,carried,cans,waste,bags])
 	if key==signature:return
 	signature=key
 	# A single can, dirty plate or warming lamp can change on any tick.
 	# Retain stable meshes and picking keys across unrelated state changes.
 	previous=props.duplicate()
 	props.clear()
-	for bubble in reports.values():
-		if is_instance_valid(bubble):bubble.free()
+	var complaint=reports.get("clog")
 	targets.clear()
 	reports.clear()
 	for id in wells:
@@ -250,10 +267,19 @@ func sync(view,data: Dictionary) -> void:
 			var location:=pit.transform*Vector3((-1. if dirty else 1.)*Racks.offset(big),Racks.DECK,0)
 			var rack:=_mesh(view,"wash0" if dirty else "clean0",mesh,location,jobs.get("dishes",{}).get("id","") if dirty else clean_id)
 			rack.basis=pit.basis
-			if dirty and count and hints.get("dishes",false):
-				var label:Label3D=view.badge(rack,"%d dirty"%count,.69 if capacity>18 else .34,GOLD)
-				label.font_size=35
-				label.outline_size=10
+			if dirty:
+				var label:=rack.get_node_or_null("DishCount") as Label3D
+				if count and hints.get("dishes",false):
+					var caption:="%d dirty"%count
+					var height:=.69 if capacity>18 else .34
+					if not label:
+						label=view.badge(rack,caption,height,GOLD)
+						label.name="DishCount"
+						label.font_size=35
+						label.outline_size=10
+					if label.text!=caption:label.text=caption
+					if label.position.y!=height:label.position.y=height
+				elif label:label.free()
 	if windows and state.get("stored"):
 		var stock:=_mesh(view,"stored",racks.shelf_stack(windows[0].get_meta("model_key").left(4)!="F010",int(state.stored),int(state.get("storedPans",0))),windows[0].position,"")
 		stock.basis=windows[0].basis
@@ -293,9 +319,16 @@ func sync(view,data: Dictionary) -> void:
 		elif location:_marker(view,"repair","P034",location.position+Vector3(0,1.08,.13),caption,job.id,.84)
 		if not broken and job.context.get("reporter") and stations.has("host-stand") and hints.get("incidents",false):
 			var from: String=job.context.get("reporter","")
-			var label: Label3D=view.badge(stations["host-stand"],(from+"   ·   " if from else "")+"Guest reported a clog",1.43,GOLD)
-			label.font_size=34
-			reports.clog=label
+			var message:=(from+"   ·   " if from else "")+"Guest reported a clog"
+			if is_instance_valid(complaint) and complaint.get_parent()==stations["host-stand"]:
+				if complaint.text!=message:complaint.text=message
+				reports.clog=complaint
+				complaint=null
+			else:
+				var label:Label3D=view.badge(stations["host-stand"],message,1.43,GOLD)
+				label.font_size=34
+				reports.clog=label
+	if is_instance_valid(complaint):complaint.free()
 	var prep:Node3D=stations.get("prep-table-refrigerated",stations.get("prep"))
 	if prep and cold_batches:_prep_shelf(view,prep,cold_batches)
 	for id in batches_by_station:
@@ -318,10 +351,8 @@ func _bin(view,key:String,point:Vector3,ticket:String,count:int,capacity:int) ->
 	_mesh(view,"waste/"+key,racks.scraps(fill>.83),point+Vector3.UP*(.051+.522*sqrt(fill)),"")
 
 func _mesh(view,key: String,mesh: ArrayMesh,point: Vector3,ticket: String) -> MeshInstance3D:
-	var obj:MeshInstance3D=previous.get(key)
-	# The dirty rack can carry a skill label. Recreate that one when its
-	# count or visibility changes, without leaving old labels attached.
-	if is_instance_valid(obj) and obj.get_parent()==view.room and key!="wash0":
+	var obj=previous.get(key)
+	if is_instance_valid(obj) and obj.get_parent()==view.room:
 		previous.erase(key)
 	else:
 		obj=MeshInstance3D.new()

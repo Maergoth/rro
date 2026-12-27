@@ -91,7 +91,12 @@ async function exercise({port,workers,visitors,homes,cars,regionId,seconds,delay
             }
             if(record.type==="lighting.set" && result.lightLevel!==record.payload.level)track("switch mismatch");
             if(record.type==="move" && result.moveSeq!==record.payload.seq)track("movement mismatch");
-            measure(record.type==="move"?"movementMs":"clickMs",performance.now()-record.start+delay);
+            const family=record.type==="move"?"movement":"click";
+            measure(family+"Ms",performance.now()-record.start+delay);
+            // The normal action windows deliberately hold inputs. Distinguish
+            // server arrival-to-receipt time from work beyond that deadline.
+            if(Number.isFinite(packet.serverMs))measure(family+"HostMs",packet.serverMs);
+            if(Number.isFinite(packet.overrunMs))measure(family+"OverrunMs",packet.overrunMs);
             pending.delete(commandId);
           }
         }else if(packet.type==="error")track(packet.error?.message);
@@ -265,10 +270,18 @@ async function session(seconds,delay,prefix){
     record();
     const entries=db.prepare("SELECT COUNT(*) n FROM command_log WHERE service_shift_id=? AND command_type='guest.course'").get(shift).n;
     const max=f=>Math.max(...windows.map(f)),sum=f=>windows.reduce((n,w)=>n+f(w),0);
+    // Publication spans are recorded separately from the simulation tick.
+    // Include shared and personal payloads, avoiding nested stage totals.
+    const tickCount=sum(w=>w.tick.samples);
+    const perTick=(...keys)=>tickCount?round(sum(w=>keys.reduce((total,key)=>
+      total+(w.publication.stageTotalsMs[key]??0),0))/tickCount):null;
     const result={seconds,oneWayMs:delay,workers:workers.length,visitors:visitors.length,homes:homes.length,drivers:cars.length,
       storageBytes:disk(),growth:disk()-startBytes,rssMiB:max(w=>w.rssMiB),cpuCorePct:max(w=>w.cpuCorePct),
       loopP99MaxMs:max(w=>w.loopP99Ms),loopMaxMs:max(w=>w.loopMaxMs),stalledWindows:windows.filter(w=>w.loopMaxMs>=40).length,
       tickMaxMs:max(w=>w.tick.maxMs),roomSliceMaxMs:max(w=>w.rooms.slice.maxMs),roomCycleMaxMs:max(w=>w.rooms.cycle.maxMs),
+      tickCount,tickLateMaxMs:max(w=>w.tick.maxLateMs),
+      publicationPerTickMs:{layout:perTick("layout"),snapshot:perTick("snapshot"),view:perTick("view","dinerView"),
+        json:perTick("layoutJson","packetJson","staffJson"),gzip:perTick("compress","staffGzip")},
       inputMaxMs:max(w=>w.inputBatchMs.maxMs),captureMaxMs:max(w=>w.publication.capture.maxMs),
       deliveryMaxMs:max(w=>w.publication.slice.maxMs),fanoutMaxMs:max(w=>w.publication.toLastSend.maxMs),
       admissionMaxMs:max(w=>w.publication.admission.maxMs),resumed:sum(w=>w.publication.resumed),rebuilt:sum(w=>w.publication.rebuilt),

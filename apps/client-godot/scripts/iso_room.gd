@@ -72,6 +72,8 @@ var map_hash: int = -1
 var staged_cells:Array=[]
 var street_room:=false
 var prepared_room:Dictionary={}
+const RoomImports=preload("res://scripts/room_imports.gd")
+var imports:RoomImports
 var angle := PI*.25
 var zoom := 1.0
 var pan := Vector3.ZERO
@@ -232,12 +234,14 @@ func _ready() -> void:
 	add_to_group("room_lights")
 	refresh_lighting()
 	library=load(LIBRARY).new(MODEL_ROOT)
+	library.resource_time=Hitches.record
 	wardrobe=load("res://runtime3d/wardrobe.gd")
 	appearance=load("res://runtime3d/appearance.gd")
 	gear=load("res://runtime3d/outfit_gear.gd").new(library)
 	renderer=load("res://runtime3d/look_render.gd").new()
 	room.add_child(renderer)
 	renderer.shaders(playable or residential,residential)
+	if playable and not residential:diners.outfits.prefetch()
 	renderer.strokes.set_shader_parameter("enabled",true)
 	# Never project the main lens's screen effects into a secondary view.
 	for node in renderer.get_children():
@@ -575,7 +579,9 @@ func stage(layout: Dictionary,venue:Dictionary={},incremental:=false) -> void:
 		fixtures.append(fixture)
 	var signature:=hash([venue.get("id"),venue.get("isNpc"),layout.width,layout.height,layout.cells,layout.get("floorTypes"),layout.walls,fixtures,layout.get("rooms"),layout.get("restroom"),layout.get("janitorDock"),layout.get("iceMachine"),layout.get("walkIn"),layout.get("dumpster"),layout.get("lightSwitch"),layout.get("switches")])
 	if signature==map_hash:return
-	fixed_shadows.clear()
+	fixed_shadows.stage(self,venue)
+	_stop_imports()
+	prepared_room.clear()
 	map_hash=signature
 	walls.clear()
 	wall_occluder=null
@@ -584,10 +590,15 @@ func stage(layout: Dictionary,venue:Dictionary={},incremental:=false) -> void:
 	placed.clear()
 	ice_machine.reset()
 	bar_art.stations.clear()
+	bar_art.displayed.clear()
 	for old in dressing.get_children():old.free()
 	map_size=Vector2(layout.width,layout.height)*.5
 	focus=Vector3(map_size.x*.5,1.27,map_size.y*.5)
 	if map_size==Vector2.ZERO:return
+	if incremental and playable and not residential:
+		imports=RoomImports.new()
+		imports.prepare(self,layout.objects)
+		library.prepared_geometry=imports.take
 	var base:=MeshInstance3D.new()
 	base.mesh=floor_base()
 	dressing.add_child(base)
@@ -607,6 +618,12 @@ func stage(layout: Dictionary,venue:Dictionary={},incremental:=false) -> void:
 	prepared_room={"plan":layout,"panels":panels,"finishes":finishes_for_room,"cursor":0,"phase":0}
 	if not incremental:
 		while not furnish_slice(0):pass
+
+func _stop_imports() -> void:
+	if imports:
+		library.prepared_geometry=Callable()
+		imports.cancel()
+		imports=null
 
 func _fixture(obj:Dictionary) -> void:
 	var code: String=ids.get(obj.definitionId,"")
@@ -640,32 +657,44 @@ func furnish_slice(budget:int) -> bool:
 		prepared_room.cursor+=1
 		if budget and Time.get_ticks_usec()>=until:return false
 	if prepared_room.phase==0:
-		_fittings(layout)
+		_stop_imports()
+		if not prepared_room.has("interior"):
+			while int(prepared_room.get("fitting",0))<4:
+				var index:=int(prepared_room.get("fitting",0))
+				_fitting(layout,index)
+				prepared_room.fitting=index+1
+				if budget and Time.get_ticks_usec()>=until:return false
+			prepared_room.interior={}
+		if playable:
+			if not interiors.advance(self,layout,prepared_room.interior,until if budget else 0):return false
+			_update_eye_fixtures()
+			reflections.layout=layout
 		prepared_room.phase=1
 		if budget:return false
 	if prepared_room.phase==1:
-		place_lights(layout)
-		if prepared_room.panels:prepared_room.panels.build(self)
+		if not prepared_room.has("tiles"):
+			place_lights(layout)
+			prepared_room.tiles=preload("res://scripts/floor_tiles.gd").new()
+			if budget and Time.get_ticks_usec()>=until:return false
+		if prepared_room.panels and not prepared_room.panels.advance(self,until if budget else 0):return false
 		prepared_room.phase=2
 		if budget:return false
 	if prepared_room.phase==2:
-		preload("res://scripts/floor_tiles.gd").build(self,prepared_room.finishes.cells)
+		if not prepared_room.tiles.advance(self,prepared_room.finishes.cells,until if budget else 0):return false
 		prepared_room.phase=3
-		if budget and Time.get_ticks_usec()>=until:return false
+		if budget:return false
 	if shadow_owner and eye_view and not fixed_shadows.ensure(self,until if budget else 0):return false
 	prepared_room.clear()
 	refresh_camera()
 	return true
 
-func _fittings(layout:Dictionary) -> void:
-	washroom.place(self,layout)
-	breaks.place(self,layout)
-	if not residential:ice_machine.place(self,layout)
-	interiors.spaces=preload("res://scripts/floor_spaces.gd").index(layout)
-	if playable:
-		interiors.build(self,layout)
-		_update_eye_fixtures()
-	if playable:reflections.layout=layout
+func _fitting(layout:Dictionary,index:int) -> void:
+	match index:
+		0:washroom.place(self,layout)
+		1:breaks.place(self,layout)
+		2:
+			if not residential:ice_machine.place(self,layout)
+		3:interiors.spaces=preload("res://scripts/floor_spaces.gd").index(layout)
 
 func refresh_camera() -> void:
 	if not is_inside_tree() or (map_size==Vector2.ZERO and site_width==0.):return
@@ -923,6 +952,7 @@ func update_snapshot(data: Dictionary,local_id:="") -> void:
 	if playable and map_hash==-1 and (shift.get("prepUntil") or shift.get("openingQueue")):
 		var edge: String=data.layout.get("entrance",{}).get("edge","north")
 		if edge=="north" or edge=="west":angle=-PI*.75
+	if playable and not residential:diners.prioritize_outfits(data)
 	load_supplies()
 	stage(data.layout,data.get("restaurant",{}))
 	sample=Hitches.record(&"stage_floor",sample)
@@ -942,8 +972,11 @@ func update_snapshot(data: Dictionary,local_id:="") -> void:
 	events.sync(self,data)
 	sample=Hitches.record(&"floor_events",sample)
 	grill.sync(self,data)
+	var prop_time:=Hitches.record(&"grill_sync",sample)
 	bar_art.sync(self,data)
+	prop_time=Hitches.record(&"bar_sync",prop_time)
 	if not residential:ice_machine.sync(self,data)
+	Hitches.record(&"ice_sync",prop_time)
 	sample=Hitches.record(&"props_kitchen",sample)
 	var seen: Dictionary={}
 	var loads:={}
@@ -1076,6 +1109,7 @@ func _process(delta: float) -> void:
 	Hitches.record(&"doors_visibility",sample)
 
 func _exit_tree() -> void:
+	_stop_imports()
 	hardware.stop(self)
 	reflections.disable()
 

@@ -61,7 +61,7 @@ func track(mesh: Mesh, surface: int, name: String, original: Material) -> void:
 	_meshes.append([weakref(mesh), surface, name, original])
 	_apply(mesh,surface,name,original)
 
-func load_map(name: String) -> Texture2D:
+func load_map(name: String,prepared:Image=null) -> Texture2D:
 	# Pigments are also used on Low. Keep them across detail switches and
 	# release all of them when the last room using this library goes away.
 	var cache:=_pigments if name.ends_with("-color") else _maps
@@ -71,12 +71,14 @@ func load_map(name: String) -> Texture2D:
 		if active:
 			cache[name]=active
 			return active
-		var img:=Image.new()
-		if not FileAccess.file_exists(path) or img.load_webp_from_buffer(FileAccess.get_file_as_bytes(path))!=OK:
-			push_warning("Missing surface data for "+name)
-			cache[name]=null
-			return null
-		img.generate_mipmaps()
+		var img:=prepared
+		if not img:
+			img=Image.new()
+			if not FileAccess.file_exists(path) or img.load_webp_from_buffer(FileAccess.get_file_as_bytes(path))!=OK:
+				push_warning("Missing surface data for "+name)
+				cache[name]=null
+				return null
+			img.generate_mipmaps()
 		cache[name]=ImageTexture.create_from_image(img)
 		_shared[path]=weakref(cache[name])
 	return cache[name]

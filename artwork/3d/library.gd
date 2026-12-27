@@ -10,6 +10,8 @@ var relief := Relief.new()
 var data: Dictionary
 var index: Dictionary = {}
 var templates: Dictionary = {}
+var prepared_geometry:Callable
+var resource_time:Callable
 var pigment := Shader.new()
 var base_path: String
 
@@ -110,7 +112,13 @@ static func geometry(path: String,cloth:=false) -> Node3D:
 func instantiate(key: String, cache := true) -> Node3D:
 	if cache and templates.has(key):
 		return templates[key].instantiate()
-	var scene := geometry(base_path + str(index[key].file),key.begins_with("C"))
+	var path:=base_path+str(index[key].file)
+	var scene:Node3D
+	if cache and prepared_geometry.is_valid():scene=prepared_geometry.call(path)
+	if not scene:
+		var start:=Time.get_ticks_usec()
+		scene=geometry(path,key.begins_with("C"))
+		if resource_time.is_valid():resource_time.call(&"model_import",start)
 	if not scene:return null
 	scene.name = key
 	var wall:=key.begins_with("B") and str(index[key].id).begins_with("wall-")

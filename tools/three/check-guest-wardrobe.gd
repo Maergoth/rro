@@ -67,14 +67,16 @@ func replay(warm:bool,preopen:=false) -> Array:
 		var now:=Time.get_ticks_msec()
 		if preopen:cache.warm(self,actor,now)
 		var peak:=0
-		# Advance just the cache interval. Let the worker run at real speed.
+		# Advance the cache clock but allow the real renderer's shared
+		# foreground budget to reset before each step.
 		var deadline:=now+10000
 		while cache.pending and Time.get_ticks_msec()<deadline:
 			now+=200
 			var started:=Time.get_ticks_usec()
 			cache.warm(self,actor,now)
 			peak=maxi(peak,Time.get_ticks_usec()-started)
-			if cache.task>=0:OS.delay_msec(2)
+			if DisplayServer.get_name()!="headless":await process_frame
+			elif cache.task>=0:OS.delay_msec(2)
 		assert(cache.directory and not cache.pending and cache.task<0)
 		assert(actor.loaded.keys()==loaded and actor.active.keys()==worn and renderer.contours.is_empty())
 		assert(signatures(diners)==initial)
@@ -109,16 +111,20 @@ func check_overlap(expected:Array) -> void:
 	var path:=wardrobe.PATH%head
 	assert(not cache.meshes.has(head))
 	cache.pending=[head]
+	if DisplayServer.get_name()!="headless":await process_frame
 	cache.warm(self,actor,cache.next_step)
 	assert(cache.task>=0)
 	# A walk-in can request the same cut before the next cache step.
 	diners._queue(self,LINE,180000,{})
-	var live=renderer.wardrobe_templates[path]
+	# A completed direct upload needs no swappable template.
+	var live=renderer.wardrobe_templates.get(path)
+	var mesh=cache.meshes[head].mesh
 	var deadline:=Time.get_ticks_msec()+10000
 	while cache.pending and Time.get_ticks_msec()<deadline:
 		cache.warm(self,actor,cache.next_step)
-		if cache.task>=0:OS.delay_msec(2)
-	assert(not cache.pending and renderer.wardrobe_templates[path]==live)
+		if DisplayServer.get_name()!="headless":await process_frame
+		elif cache.task>=0:OS.delay_msec(2)
+	assert(not cache.pending and renderer.wardrobe_templates.get(path)==live and cache.meshes[head].mesh==mesh)
 	assert(signatures(diners)==expected)
 	# Leaving a room with a pending load must also release the worker.
 	cache.pending=cache.directory.keys()
@@ -129,12 +135,13 @@ func check_overlap(expected:Array) -> void:
 
 func run() -> void:
 	root.add_child(room)
-	var cold:=replay(false)
-	var warm:=replay(true)
-	if cold!=warm or cold!=replay(true,true):
+	var cold:=await replay(false)
+	var warm:=await replay(true)
+	var preopened:=await replay(true,true)
+	if cold!=warm or cold!=preopened:
 		push_error("Guest identities, styling, geometry or positions changed during warmup")
 		quit(1)
 		return
-	check_overlap(cold)
+	await check_overlap(cold)
 	print("Guest wardrobe replay passed")
 	quit()

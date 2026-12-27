@@ -161,8 +161,9 @@ func run() -> void:
 			interrupted.load_download(packet)
 			for i in step:await process_frame
 			assert(interrupted.preparation and not interrupted.visible)
+			var job=interrupted.preparation
 			root.remove_child(interrupted)
-			assert(not interrupted.preparation)
+			assert(not interrupted.preparation and job.task<0)
 			interrupted.free()
 			await process_frame
 	quit(0)

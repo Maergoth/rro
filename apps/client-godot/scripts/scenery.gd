@@ -177,6 +177,13 @@ func _crown(x: float,y: float,z: float,w: float,h: float,d: float,tone: String) 
 func _foliage_mesh() -> Mesh:
 	return preload("res://scripts/street_grove.gd").cluster()
 
+# The colour, transform and finish live on each MultiMesh instance. Keep
+# one immutable unit cube across streamed blocks, traffic and scenery.
+# The compatibility renderer uses mesh identities to order opaque draws.
+# Sharing changed 46 edge pixels in the fixed GL rooftop comparison.
+static var _unit_cube:BoxMesh
+static var _share_cube:=RenderingServer.get_current_rendering_method()=="forward_plus"
+
 # Each group costs at most two draw calls, regardless of street length.
 func _bake(root: Node3D) -> void:
 	Surfaces.bind(_paint)
@@ -186,7 +193,11 @@ func _bake(root: Node3D) -> void:
 		batch.transform_format=MultiMesh.TRANSFORM_3D
 		batch.use_colors=true
 		var foliage:=is_same(rows,_foliage)
-		batch.mesh=_foliage_mesh() if foliage else BoxMesh.new()
+		if foliage:batch.mesh=_foliage_mesh()
+		elif not _share_cube:batch.mesh=BoxMesh.new()
+		else:
+			if not _unit_cube:_unit_cube=BoxMesh.new()
+			batch.mesh=_unit_cube
 		batch.instance_count=rows.size()
 		var palettes:=[{},{}]
 		for i in rows.size():

@@ -18,6 +18,40 @@ static var skipped:=0
 static var peak:=0
 static var next_flush:=0
 static var measured_view:=RID()
+static var release:=""
+static var sequence:=0
+static var before_draw:=0
+static var after_draw:=0
+static var pipelines:=0
+static var device_delay:=-1
+static var history:=PackedInt64Array()
+static var tail:=0
+
+static func _build() -> String:
+	# Both packaged projects sit one directory below their release stamp.
+	var stamp:=ProjectSettings.globalize_path("res://").trim_suffix("/").get_base_dir().path_join("rro-release.json")
+	if FileAccess.file_exists(stamp):
+		var file:=FileAccess.open(stamp,FileAccess.READ)
+		if file and file.get_length()<=512:
+			var meta=JSON.parse_string(file.get_as_text())
+			if meta is Dictionary and meta.get("version") is String:
+				var version:String=meta.version
+				if "+build." in version:
+					var number:=version.get_slice("+build.",1)
+					if number.get_slice_count(".")==2 and number.get_slice(".",0).is_valid_int() and number.get_slice(".",1).is_valid_int():return number
+	return "local"
+
+static func _pre_draw() -> void:
+	before_draw=Time.get_ticks_usec()
+
+static func _post_draw() -> void:
+	after_draw=Time.get_ticks_usec()
+
+static func _pipelines() -> int:
+	return RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_MESH) \
+		+ RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_SURFACE) \
+		+ RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_DRAW) \
+		+ RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_SPECIALIZATION)
 
 static func watch(room:Node,viewport:SubViewport=null) -> void:
 	if owner_id==room.get_instance_id():return
@@ -31,6 +65,13 @@ static func watch(room:Node,viewport:SubViewport=null) -> void:
 		if not retiring:return
 		stop(current)
 	owner_id=room.get_instance_id()
+	if not release:release=_build()
+	if DisplayServer.get_name()!="headless":
+		RenderingServer.frame_pre_draw.connect(_pre_draw)
+		RenderingServer.frame_post_draw.connect(_post_draw)
+		pipelines=_pipelines()
+		var device:=RenderingServer.get_rendering_device()
+		if device:device_delay=device.get_frame_delay()
 	prev=Time.get_ticks_usec()
 	normal=0.
 	if not viewport and "viewport_3d" in room:viewport=room.viewport_3d
@@ -47,6 +88,15 @@ static func stop(room:Node) -> void:
 	if owner_id!=room.get_instance_id():return
 	if room.tree_exiting.is_connected(stop.bind(room)):room.tree_exiting.disconnect(stop.bind(room))
 	room.get_tree().process_frame.disconnect(boundary)
+	if RenderingServer.frame_pre_draw.is_connected(_pre_draw):
+		RenderingServer.frame_pre_draw.disconnect(_pre_draw)
+		RenderingServer.frame_post_draw.disconnect(_post_draw)
+	before_draw=0
+	after_draw=0
+	device_delay=-1
+	sequence=0
+	history.clear()
+	tail=0
 	if measured_view.is_valid():
 		RenderingServer.viewport_set_measure_render_time(measured_view,false)
 		measured_view=RID()
@@ -90,9 +140,10 @@ static func snapshot(data:Dictionary,packet_bytes:int,received_us:=0,started_us:
 	if not owner_id:return
 	var layout:Dictionary=data.get("layout",{})
 	var previous:=context
+	sequence+=1
 	var now:=Time.get_ticks_usec()
 	if not received_us:received_us=now
-	context={"server_ms":int(data.get("serverTime",0)),"packet_bytes":packet_bytes,
+	context={"snapshot_sequence":sequence,"server_ms":int(data.get("serverTime",0)),"packet_bytes":packet_bytes,
 		"floor_cells":int(layout.get("width",0))*int(layout.get("height",0)),
 		"parties":data.get("parties",[]).size(),"tasks":data.get("tasks",[]).size(),
 		"crew":layout.get("crewPositions",[]).size(),"received_us":received_us,
@@ -114,7 +165,13 @@ static func slow(usec:int,baseline:float) -> bool:
 static func boundary() -> void:
 	var now:=Time.get_ticks_usec()
 	var elapsed:=now-prev
+	var start:=prev
 	prev=now
+	var compiled:=_pipelines() if after_draw else pipelines
+	if tail:
+		for item in pending:
+			if item.next_ms.size()<2:item.next_ms.append(snappedf(elapsed*.001,.001))
+		tail-=1
 	var view=instance_from_id(owner_id)
 	var commuting:bool=view!=null and view.has_method("street_stats")
 	# Count the first frame too, including the initial street build.
@@ -139,20 +196,37 @@ static func boundary() -> void:
 			if measured_view.is_valid():
 				metrics.render_cpu_ms=snappedf(RenderingServer.viewport_get_measured_render_time_cpu(measured_view),.001)
 				metrics.render_gpu_ms=snappedf(RenderingServer.viewport_get_measured_render_time_gpu(measured_view),.001)
+				if device_delay>=0:metrics.device_delay_frames=device_delay
+			# The last segment also includes pacing, input and physics. It
+			# cannot establish a present stall or the age of a GPU timestamp.
+			if start<=before_draw and before_draw<=after_draw and after_draw<=now:
+				metrics.before_draw_ms=snappedf((before_draw-start)*.001,.001)
+				metrics.draw_span_ms=snappedf((after_draw-before_draw)*.001,.001)
+				metrics.after_draw_ms=snappedf((now-after_draw)*.001,.001)
+				metrics.pipeline_compilations=maxi(0,compiled-pipelines)
 			var times:={}
 			for key in stages:times[key]=snappedf(stages[key]*.001,.001)
+			var prior:=[]
+			for us in history:prior.append(snappedf(us*.001,.001))
 			pending.append({"utc_ms":int(Time.get_unix_time_from_system()*1000),"frame":maxi(0,Engine.get_process_frames()-1),
+				"build":release,"monotonic_us":now,"previous_ms":prior,"next_ms":[],
 				"frame_ms":snappedf(elapsed*.001,.001),"baseline_ms":snappedf(normal*.001,.001),
 				"stages_ms":times,"calls":calls.duplicate(),"scene":metrics,
 				"draw_calls":int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)),
 				"primitives":int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)),
 				"nodes":int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)),
 				"focused":DisplayServer.window_is_focused(),"renderer":RenderingServer.get_current_rendering_method()})
+			tail=2
+	if history.size()>=3:history.remove_at(0)
+	history.append(elapsed)
+	pipelines=compiled
+	before_draw=0
+	after_draw=0
 	if normal==0.:normal=minf(elapsed,16667.)
 	else:normal=lerpf(normal,minf(elapsed,normal*1.5),.04)
 	stages.clear()
 	calls.clear()
-	if now<next_flush:return
+	if now<next_flush or (tail and pending.size()<8):return
 	if write_task>=0:
 		if not WorkerThreadPool.is_task_completed(write_task):return
 		WorkerThreadPool.wait_for_task_completion(write_task)

@@ -28,12 +28,26 @@ for(const name of [...normals,...surfaces.map(s=>s.id),"oak-plank-color","walnut
   assert(fs.existsSync(source),"Rebake missing "+f+" with node tools/art/"+(normals.includes(name)?"material-normals":["meal","cuts"].includes(name)?"meal-relief":"relief")+".mjs");
   if(!fs.existsSync(target)||sha(target)!==sha(source))fs.copyFileSync(source,target);
 }
-// Outdoor pages are raw linear RGBA8 with all eleven mip levels.
+// The generator uses the same rounded 2x2 average as the native RGBA8
+// mip generator. Keep the full chain for any artist-authored exception.
+function outdoorPage(bytes){
+  let start=0,next=1024*1024*4;
+  for(let n=1024;n>1;n>>=1){
+    const base=next;
+    for(let y=0;y<n;y+=2)for(let x=0;x<n;x+=2)for(let c=0;c<4;c++){
+      const k=start+(x+y*n)*4+c;
+      if(bytes[next++]!==((bytes[k]+bytes[k+4]+bytes[k+4*n]+bytes[k+4*n+4]+2)>>2))return bytes;
+    }
+    start=base;
+  }
+  return bytes.subarray(0,1024*1024*4);
+}
 for(const name of ["lawn","paving","asphalt","gravel"]){
   const f="outdoor-"+name+".bin";
   const source=path.join(from,"models",f),target=path.join(dest,"data",f);
   assert.equal(fs.statSync(source).size,5592404,"Rebake "+f+" with node tools/art/outdoor-surfaces.mjs");
-  if(!fs.existsSync(target)||sha(target)!==sha(source))fs.copyFileSync(source,target);
+  const page=outdoorPage(fs.readFileSync(source));
+  if(!fs.existsSync(target)||!page.equals(fs.readFileSync(target)))fs.writeFileSync(target,page);
 }
 const wardrobe = JSON.parse(fs.readFileSync(path.join(from,"wardrobe/index.json"),"utf8"));
 for(const [sku,parts] of Object.entries(wardrobe.tailoring)){

@@ -112,6 +112,18 @@ export function report({client,server,actions=join(dirname(client),"action-laten
   const responses=actionReport(actions,since,until);
   if(responses)lines.push("\n"+responses);
   lines.push(...capacityReport(capacity,since,until));
+  const traced=focused.filter(f=>positive(f.scene?.draw_span_ms));
+  if(traced.length){
+    const longestPhase={before_draw_ms:0,draw_span_ms:0,after_draw_ms:0};
+    for(const {scene} of traced){
+      const phase=Object.keys(longestPhase).reduce((a,b)=>scene[a]>=scene[b]?a:b);
+      longestPhase[phase]++;
+    }
+    lines.push("Longest interval on timed frames · before draw "+longestPhase.before_draw_ms+
+      " · draw "+longestPhase.draw_span_ms+" · after draw "+longestPhase.after_draw_ms+
+      " · frames with compilation "+traced.filter(f=>f.scene.pipeline_compilations>0).length,
+      "After draw includes frame pacing, input and physics. GPU readings may be delayed.");
+  }
   if(focused.length)lines.push("\nLongest focused frames · latest viewport CPU/GPU times may lag");
   for(const [i,f] of focused.slice(0,10).entries()){
     const scene=f.scene??{},applied=f.calls?.snapshot_total>0;
@@ -125,6 +137,15 @@ export function report({client,server,actions=join(dirname(client),"action-laten
     lines.push(utc(f.utc_ms)+"  "+fmt(f.frame_ms)+" vs "+fmt(f.baseline_ms)+" · "+population+
       " · "+(f.draw_calls??"—")+" draws · CPU/GPU "+fmt(scene.render_cpu_ms)+"/"+fmt(scene.render_gpu_ms),
       "  "+longest(f.stages_ms,5)+detail+" · concurrent server "+(overlaps[i]?utc(overlaps[i].startMs):"—"));
+    if(positive(scene.draw_span_ms)){
+      const build=/^(local|\d+\.\d+)$/.test(f.build)?f.build:"unknown";
+      const neighbors=values=>Array.isArray(values)?values.filter(positive).slice(0,3).map(fmt).join(", "):"";
+      lines.push("  Build "+build+" · frame "+(positive(f.frame)?f.frame:"—")+
+        " · before/draw/after "+[scene.before_draw_ms,scene.draw_span_ms,scene.after_draw_ms].map(fmt).join("/")+
+        " · compiled "+(positive(scene.pipeline_compilations)?scene.pipeline_compilations:"—")+
+        " · neighbors ["+neighbors(f.previous_ms)+"] ["+neighbors(f.next_ms)+"]"+
+        (positive(scene.snapshot_sequence)?" · snapshot "+scene.snapshot_sequence:""));
+    }
   }
   if(work.length)lines.push("\nLargest server delays · work and lateness shown separately");
   const delay=t=>Math.max(t.durationMs,t.lateMs||0);

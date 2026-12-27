@@ -4,6 +4,7 @@ extends Node
 const Room=preload("res://scripts/home_room.gd")
 const Street=preload("res://scripts/commute_street.gd")
 const StreetPlayers=preload("res://scripts/street_players.gd")
+const Jobs=preload("res://scripts/frame_jobs.gd")
 var builder
 var street:Street
 var origin:Dictionary
@@ -102,6 +103,9 @@ func install(lot:Dictionary) -> void:
 	builder.view.outdoor_light(street.sky_conditions)
 	# Recheck sightlines on movement, turns, edits and floor changes.
 	builder.stage.draw.connect(sync_view)
+	# Camera-only changes (including photo mode) may skip UI redraws.
+	# Check the final lens before rendering even when local traffic sleeps.
+	RenderingServer.frame_pre_draw.connect(refresh_exterior)
 	builder.view.canopy.visibility_changed.connect(sync_view,CONNECT_DEFERRED)
 	builder.view.resized.connect(sync_view,CONNECT_DEFERRED)
 	if pending_exterior:
@@ -149,8 +153,25 @@ func needs_work() -> bool:
 
 func looking_out() -> bool:
 	if not first or not is_instance_valid(street) or not street.district.visible or not builder.view.is_visible_in_tree():return false
+	return needs_exterior()
+
+func needs_exterior() -> bool:
 	var view=builder.view
+	if exit_path or view.has_meta("loading_phase") or view.lens.projection!=Camera3D.PROJECTION_PERSPECTIVE:return true
+	if view is Room:
+		# The district shares a World3D, but the player's own floor, lights
+		# and camera have a separate root. Never suppress a shared root or
+		# a secondary capture, or look through a hole in an upper floor.
+		if street.district.is_ancestor_of(view.room) or view.mirrors.active:return true
+		if view.viewport_3d.get_camera_3d()!=view.lens or street.stage.render_target_update_mode!=SubViewport.UPDATE_DISABLED:return true
+		if not view.canopy.visible or (level>0 and builder.draft.steps.has_area()):return true
 	return view.get("open_site") or view.street_sight.can_see(view.lens,view.map_size,view.WALL_HEIGHT)
+
+func refresh_exterior() -> void:
+	if not is_instance_valid(street) or not is_inside_tree():return
+	var show_street:=first and needs_exterior()
+	if street.district.visible!=show_street:street.district.visible=show_street
+	set_process(needs_work())
 
 func exit_snapshot(lots:Array) -> Dictionary:
 	var latest:Dictionary=builder.newer if builder.newer else builder.draft.state
@@ -187,6 +208,7 @@ func walk_out() -> bool:
 	view.walking_out=opening
 	exit_path.assign([Vector3(gate.origin.x,Room.Walking.EYE+Street.Block.Facade.FLOOR,gate.origin.y),
 		Vector3(landing.x,Room.Walking.EYE,landing.y)])
+	street.district.show()
 	builder.pending=true
 	set_process(true)
 	return true
@@ -213,7 +235,10 @@ func _process(delta:float) -> void:
 	if exit_path:
 		stride(delta)
 		return
-	if street.pending:street.build_more(1)
+	if street.pending:
+		var started:=Jobs.start(&"home_block",true)
+		street.build_more(1)
+		Jobs.finish(&"home_block",started)
 	elif street.focused and street.nearby_cabin() and level==0:
 		street.prepare_driver()
 		if not street.nearby_cabin():street.warm_cabin()
@@ -255,11 +280,11 @@ func sync_view() -> void:
 			view.lens.environment.sky=street.lens.environment.sky
 			view.lens.environment.background_mode=Environment.BG_SKY
 		else:view.lens.environment.background_mode=Environment.BG_COLOR
-	street.district.visible=first and (view is Room or view.get("open_site") or view.street_sight.can_see(view.lens,view.map_size,view.WALL_HEIGHT))
-	set_process(needs_work())
+	refresh_exterior()
 
 func depart() -> Street:
 	if not street:return null
+	if RenderingServer.frame_pre_draw.is_connected(refresh_exterior):RenderingServer.frame_pre_draw.disconnect(refresh_exterior)
 	set_process(false)
 	if observers:
 		observers.depart()

@@ -31,6 +31,10 @@ var ride
 var in_crew:=false
 var character_style:Dictionary
 const Block=preload("res://scripts/commute_block.gd")
+const Jobs=preload("res://scripts/frame_jobs.gd")
+# This is a ceiling on optional work during the initial street reveal,
+# never a delay at a doorway or a requirement to finish before driving.
+const RESERVE_MS:=1200
 const Screen=preload("res://scripts/preview_surface.gd")
 const Weather=preload("res://scripts/room_weather.gd")
 const Walking=preload("res://scripts/local_walk.gd")
@@ -84,6 +88,7 @@ var chunk_wait_ms:=0
 var route:Route
 var sky_conditions:Dictionary
 var horizon:=preload("res://scripts/district_horizon.gd").new()
+var solid_buildings:=0
 var position_2d:Vector2
 var parking:Dictionary
 var car:Node3D
@@ -318,13 +323,17 @@ func load_download(data:Dictionary,indoors:=false) -> bool:
 	var sku:String=data.get("vehicle","")
 	var immediate:bool=not indoors and sku!="" and (data.get("boarded",false) or data.get("automatic",false)
 		or data.get("resume",{}).get("vehicle","")==sku)
-	if immediate:
+	# Newly issued curb parking starts beside the player. Overlap outfit
+	# parsing with the district download, just as for a resumed drive.
+	var prepare_early:bool=immediate or (not indoors and sku!="" and not data.get("parking")
+		and not data.get("resume") and DisplayServer.get_name()!="headless")
+	if prepare_early:
 		vehicle_renderer=Look.new()
 		stage.add_child(vehicle_renderer)
 		create_driver(district,data.get("character_look",{}))
 		driver.prefetch(vehicle_renderer)
 	while preparation and not WorkerThreadPool.is_task_completed(preparation.task):
-		if immediate:driver.advance(vehicle_renderer)
+		if prepare_early:driver.advance(vehicle_renderer)
 		await loading_step
 	if not preparation or not is_inside_tree():return false
 	preparation.join()
@@ -337,20 +346,38 @@ func load_download(data:Dictionary,indoors:=false) -> bool:
 	if not preparation or not is_inside_tree():return false
 	started=Time.get_ticks_usec()
 	setup_vehicle(data,indoors)
+	# When the player starts beside a parked car they can board immediately.
+	# Warm its material passes while the loading cover is still up. A parked
+	# car elsewhere in the district never gets a driver or mirror preview.
+	var warm_driver:bool=immediate or (not indoors and not bicycle and nearby_cabin() and DisplayServer.get_name()!="headless")
+	if warm_driver and not prepare_early and driver:driver.prefetch(vehicle_renderer)
 	finish_slice(started)
 	var target:=mini(pending.size(),2 if indoors else 5)
-	while batches.size()<target or (immediate and (driver!=null or building_cabin)):
+	var reserve_until:=Time.get_ticks_msec()+RESERVE_MS
+	while batches.size()<target or (warm_driver and (driver!=null or building_cabin)) or (
+			not indoors and Time.get_ticks_msec()<reserve_until and (pending or activity.reserve_needed())):
 		await loading_step
 		if not preparation or not is_inside_tree():return false
 		started=Time.get_ticks_usec()
-		if immediate:
+		if warm_driver:
 			while (driver!=null or building_cabin) and Time.get_ticks_usec()-started<1750:
 				prepare_driver()
 				if driver and driver.task>=0:break
-		while batches.size()<target and Time.get_ticks_usec()-started<1700:build_more(1)
+		# The input and view are still covered. Prepare the same local
+		# models that would otherwise arrive in the first few moving frames.
+		# A home window never requests a whole district ring.
+		var reserve:bool=not indoors and Time.get_ticks_msec()<reserve_until
+		if reserve and activity.reserve_needed() and Time.get_ticks_usec()-started<3200:
+			activity.reserve_step()
+		while pending and (reserve or batches.size()<target) and Time.get_ticks_usec()-started<(3900 if reserve else 1700):
+			build_more(1)
 		finish_slice(started)
+	if not indoors:
+		load_times.prebuilt_blocks=batches.size()
+		load_times.prebuilt_cars=activity.ready_cars.size()
+		load_times.prebuilt_walkers=activity.ready_walkers.size()
 	tree.process_frame.disconnect(advance_load)
-	if immediate:
+	if warm_driver:
 		await warm_cabin()
 		if not preparation or not is_inside_tree():return false
 	preparation=null
@@ -549,8 +576,9 @@ func landscape(data:Dictionary) -> void:
 	paint.shader=DISTRICT_SHADER
 	if preparation:
 		var _yard:=preparation.take_normals(Preparation.Normals.YARD)
-		Preparation.Surfaces.bind(paint,preparation.ground)
+		Preparation.Surfaces.bind(paint,preparation.ground,preparation.details)
 		preparation.ground.clear()
+		preparation.details.clear()
 	else:Preparation.Surfaces.bind(paint)
 	paint.set_shader_parameter("sun",weather.sun)
 	paint.set_shader_parameter("horizon",weather.horizon)
@@ -695,6 +723,7 @@ func tow_message(slot:Dictionary) -> void:
 
 func align_district(offset:Transform3D) -> void:
 	district.transform=offset
+	if horizon.range_basis!=offset.basis:horizon.update_range(offset.basis)
 	for surface in [paint,asphalt,horizon.material]:surface.set_shader_parameter("to_street",offset.affine_inverse())
 	for batch:Block in batches.values():
 		if batch._paint and batch._paint!=paint:batch._paint.set_shader_parameter("to_street",offset.affine_inverse())
@@ -793,7 +822,21 @@ func stream() -> void:
 		last_chunk=current
 		moved.emit(inside.x,inside.y)
 	if Vector2i((position_2d/BLOCK).floor())!=last_block:refresh_ring()
-	build_more(1)
+	if pending:
+		# Always put the next visible block first. Deduct its actual cost
+		# from optional work scheduled later in this frame.
+		var started:=Jobs.start(&"stream_block",true)
+		build_more(1)
+		Jobs.finish(&"stream_block",started)
+
+func prepare_during_transition() -> void:
+	# Use spare time while the player takes a seat or steps out. Never
+	# hold the animation or take a turn away from a visible block.
+	if not activity.reserve_needed() or pending or activity.window_mode:return
+	var started:=Jobs.start(&"street_reserve")
+	if started:
+		activity.reserve_step()
+		Jobs.finish(&"street_reserve",started)
 
 func refresh_ring() -> void:
 	var started:=Time.get_ticks_usec()
@@ -832,6 +875,19 @@ func build_block(block:Block,key:Vector2i,lots:Array,omit:String="") -> void:
 	horizon.detail(key,true)
 	block.tree_entered.connect(horizon.detail.bind(key,true))
 	block.tree_exiting.connect(horizon.detail.bind(key,false))
+	if block.cores:
+		var count:=block.cores.size()
+		if block.is_inside_tree():count_buildings(count)
+		block.tree_entered.connect(count_buildings.bind(count))
+		block.tree_exiting.connect(count_buildings.bind(-count))
+
+# Only pay for the software occlusion pass in a built-up district. Leave
+# headlamp, mirror and home viewports in charge of their own culling.
+func count_buildings(change:int) -> void:
+	solid_buildings+=change
+	if not is_instance_valid(stage):return
+	if solid_buildings>=24 and not stage.use_occlusion_culling:stage.use_occlusion_culling=true
+	elif solid_buildings<16 and stage.use_occlusion_culling:stage.use_occlusion_culling=false
 
 func walkable(p:Vector2) -> bool:
 	if not Rect2(Vector2.ZERO,extent).has_point(p):return false
@@ -1726,6 +1782,7 @@ func _process(delta:float) -> void:
 			hud.tell("Couldn’t get in. Try again.")
 		else:
 			prepare_driver()
+			if not driver and not building_cabin:prepare_during_transition()
 			if not driver and not building_cabin:take_seat()
 			return
 	if not is_visible_in_tree():return
@@ -1742,6 +1799,7 @@ func _process(delta:float) -> void:
 		ride.follow(delta)
 		return
 	if arrival:
+		if exit_motion:prepare_during_transition()
 		update_camera(delta)
 		return
 	if choosing or hud.map_open or (hud.menu_open and not automatic):
@@ -1829,7 +1887,13 @@ func _notification(what:int) -> void:
 
 func _exit_tree() -> void:
 	if preparation:
-		preparation.join()
+		# An interrupted rig may have newly attached surfaces whose
+		# material overrides are still queued for the next renderer flush.
+		# Unbind those meshes before releasing the partial outfit.
+		if driver and is_instance_valid(cockpit) and is_instance_valid(cockpit.actor.rig):
+			for mesh:MeshInstance3D in cockpit.actor.find_children("*","MeshInstance3D",true,false):
+				mesh.mesh=null
+		preparation.cancel()
 		preparation=null
 		if get_tree().process_frame.is_connected(advance_load):
 			get_tree().process_frame.disconnect(advance_load)

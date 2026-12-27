@@ -25,6 +25,7 @@ var lamp_points:Array[Vector2]=[]
 var seats:Array[Vector3]=[] # x, z and outward direction on the x axis
 var house_doors:Dictionary={}
 var properties:Dictionary={}
+var cores:Array[AABB]=[]
 const Shop=preload("res://scripts/restaurant_front.gd")
 var shops:Dictionary={}
 
@@ -57,9 +58,27 @@ func _foliage_mesh() -> Mesh:
 
 func _bake(root:Node3D) -> void:
 	super._bake(root)
+	if cores:mount_occluder(root)
 	if windows:
 		windows.bake(root,_paint)
 		windows=null
+
+# One static occluder per occupied block. The eight corners of each core
+# lie safely INSIDE its solid mesh. Keep glass, enterable buildings, props,
+# awnings, garage openings and user-built walls entirely out of this list.
+func mount_occluder(root:Node3D) -> void:
+	const FACES:=[0,1,3,0,3,2,4,6,7,4,7,5,0,4,5,0,5,1,2,3,7,2,7,6,0,2,6,0,6,4,1,5,7,1,7,3]
+	var vertices:=PackedVector3Array()
+	var indices:=PackedInt32Array()
+	for core in cores:
+		var offset:=vertices.size()
+		for i in 8:vertices.append(core.get_endpoint(i))
+		for i in FACES:indices.append(offset+i)
+	var data:=ArrayOccluder3D.new()
+	data.set_arrays(vertices,indices)
+	var instance:=OccluderInstance3D.new()
+	instance.occluder=data
+	root.add_child(instance)
 
 func build(origin:Vector2,places:Array,surface:ShaderMaterial,district:String,inside_id:="",zoning:=".",roads=null) -> void:
 	set_process(false)
@@ -423,6 +442,8 @@ func facade(place:Dictionary,region:String) -> void:
 	var front:=z+side*3.38
 	solids.append(Rect2(center-width*.5,z-3.38,width,6.76))
 	_box(center,top*.5,z,width,top,6.76,wall)
+	if place.kind=="scenery":
+		cores.append(AABB(Vector3(center-width*.5,0.,z-3.38),Vector3(width,top,6.76)).grow(-.14))
 	_box(center,.23,z,width+.07,.46,6.83,trim)
 	_box(center,top,z,width+.33,.19,7.08,WHITE)
 	var glass:=LIGHT if place.get("lit",false) else GLASS

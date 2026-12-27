@@ -2,6 +2,7 @@
 // morphs, weave and face textures. No simplification runs in the game process.
 import {MeshoptSimplifier as meshopt} from "meshoptimizer";
 import {readFileSync,writeFileSync} from "node:fs";
+import {constants,zstdCompressSync,zstdDecompressSync} from "node:zlib";
 import assert from "node:assert/strict";
 
 await meshopt.ready;
@@ -57,9 +58,14 @@ export function bakeCrowd(from,dest,parts,heroParts){
     const arrays=bake(from+"/"+id+".glb",id);
     if(!arrays.length)continue;
     index[id]=arrays.map(a=>{
-      const range=[at,a.byteLength];
-      chunks.push(Buffer.from(a.buffer,a.byteOffset,a.byteLength));
-      at+=a.byteLength;
+      // Compress each level independently for random access. Keep the original
+      // uint32 stream, including triangle order and exact skin/UV seam indices.
+      const bytes=Buffer.from(a.buffer,a.byteOffset,a.byteLength);
+      const packed=zstdCompressSync(bytes,{params:{[constants.ZSTD_c_compressionLevel]:5}});
+      assert(zstdDecompressSync(packed).equals(bytes),id);
+      const range=[at,bytes.length,packed.length];
+      chunks.push(packed);
+      at+=packed.length;
       return range;
     });
   }

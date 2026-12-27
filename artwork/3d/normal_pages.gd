@@ -18,16 +18,28 @@ static func current(group:int) -> Texture2DArray:
 
 # Street preparation can decode images off the scene thread. Only the
 # main thread uses the texture cache, uploads or touches live materials.
-static func read_pages(group:int) -> Array[Image]:
+static func decode(id:String) -> Image:
+	var img:=Image.new()
+	var file:="res://models/relief-"+id+".bin"
+	if img.load_webp_from_buffer(FileAccess.get_file_as_bytes(file))!=OK:
+		push_warning("Cannot decode "+file)
+		return null
+	return img
+
+# The scratch dictionaries belong to one preparation job, never to the
+# process. Keep native RGB8 and RGBA8 mip generation in their original order.
+static func read_pages(group:int,decoded:Dictionary={},details:Dictionary={}) -> Array[Image]:
 	var layers:Array[Image]=[]
 	for id:String in SETS[group]:
-		var img:=Image.new()
-		var file:="res://models/relief-"+id+".bin"
-		if img.load_webp_from_buffer(FileAccess.get_file_as_bytes(file))!=OK:
-			push_warning("Cannot decode "+file)
-			return []
+		if decoded.has(id):
+			layers.append(decoded[id])
+			continue
+		var img:Image=details[id].duplicate() if details.has(id) else decode(id)
+		if not img:return []
+		if img.has_mipmaps():img.clear_mipmaps()
 		img.convert(Image.FORMAT_RGBA8)
 		img.generate_mipmaps()
+		decoded[id]=img
 		layers.append(img)
 	return layers
 

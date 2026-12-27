@@ -191,6 +191,12 @@ func _process(_delta:float) -> void:
 		budget_frame=frame
 		remaining=2
 	if not remaining or not pending:return
+	var started:=preload("res://scripts/frame_jobs.gd").start(&"window_install")
+	if not started:return
+	_install_next()
+	preload("res://scripts/frame_jobs.gd").finish(&"window_install",started)
+
+func _install_next() -> void:
 	var id:String=pending.back()
 	var design:=request_design(id)
 	if not design or not design.ready:return

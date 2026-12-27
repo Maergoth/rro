@@ -681,6 +681,7 @@ func load_bootstrap(new_character:=false, gear: Dictionary={}, world_region:="",
 				show_login(); show_status("Could not load the game right now. Your saved session was kept; retry when the server is available.")
 			return
 		bootstrap = data
+		preload("res://scripts/fixture_shadow_store.gd").authorize(data)
 		character_draft=preload("res://scripts/character_draft.gd").new(self)
 		if new_character:
 			if int(data.character.cashCents)<int(data.character.newCharacterFeeCents):
@@ -1181,7 +1182,9 @@ func _open_station(ticket: Dictionary) -> void:
 	var started:=Time.get_ticks_usec()
 	activity_window=preload("res://scripts/activity_round.gd").new()
 	add_child(activity_window)
+	var setup_started:=Hitches.record(&"station_mount",started)
 	activity_window.setup(self,ticket)
+	Hitches.record(&"station_setup",setup_started)
 	Hitches.record(&"open_station",started)
 	if not is_instance_valid(activity_window):return
 	current_floor.visits_blocked=true

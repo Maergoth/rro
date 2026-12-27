@@ -124,6 +124,7 @@ func setup(host,data:Dictionary,editing:bool,preview:=false,joined:Dictionary={}
 	view.live_address=not touring and not owner_id.is_empty() and data.home.has("siteId") and game.has_method("exit_home_to_street")
 	view.weather.own_sky=not view.live_address
 	var bootstrap:Dictionary=game.get("bootstrap") if game.get("bootstrap") is Dictionary else {}
+	view.fixed_shadows.bind_home(owner_id if not touring and not guest else "",str(bootstrap.get("character",{}).get("id","")),str(data.home.get("siteId","")),draft.level)
 	view.walk_scale=1.+float(bootstrap.get("character",{}).get("webEffects",{}).get("speed",0.))/100.
 	if view.get_parent():
 		view.reparent(stage,false)

@@ -53,7 +53,8 @@ func _exit_tree() -> void:
 func depart() -> void:
 	if departed:return
 	departed=true
-	if job.has("task") and int(job.task)>=0:WorkerThreadPool.wait_for_task_completion(int(job.task))
+	if job.has("task") and int(job.task)>=0:
+		preload("res://scripts/worker_retirement.gd").submit(job.pending,int(job.task))
 	job={}
 	for id:String in others.keys():remove(id)
 	if trip and trip.game:

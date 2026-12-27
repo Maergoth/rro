@@ -15,6 +15,42 @@ const Walking=preload("res://scripts/local_walk.gd")
 var motion:=Walking.new()
 var walk_scale:=1.
 var furnishings:=Node3D.new()
+# Keep saved coordinates by value. The editor can replace an entire row,
+# mutate coordinates in place or reuse the same ID on a different floor.
+class Placement:
+	var model:Node3D
+	var level:int
+	var definition:String
+	var dimensions:Vector2i
+	var at:=Vector3.INF
+	var pose:Transform3D
+	var basin:=false
+
+var placements:={}
+enum Approach { NONE, SHELL, COLLISION, CAMERA, SHADOWS, READY }
+var approach:=Approach.NONE
+var _ground_key:int
+var _walk_speed:float
+
+# Only file names from the material library cross the thread boundary.
+# Keep two decoded pages at most. Texture creation stays on this thread.
+const Relief=preload("res://runtime3d/surface_relief.gd")
+class Page:
+	var name:String
+	var task:int
+	var image:Image
+
+	func decode(path:String) -> void:
+		var decoded:=Image.new()
+		if FileAccess.file_exists(path) and decoded.load_webp_from_buffer(FileAccess.get_file_as_bytes(path))==OK:
+			decoded.generate_mipmaps()
+			image=decoded
+
+var _waiting_pages:Array[String]=[]
+var _reading:Array[Page]=[]
+var _wall_keys:Array[String]=[]
+var _wall_cursor:=0
+var _wall_pieces:={}
 var canopy:=Node3D.new()
 var switches:=preload("res://scripts/home_switches.gd").new()
 var dark_floors:={}
@@ -83,7 +119,13 @@ static func tint(color:Color) -> StandardMaterial3D:
 	mat.albedo_color=Color(color,.59)
 	return mat
 
-func setup(data:Draft,staging:=false) -> void:
+func setup(data:Draft,staging:=false,sliced:=false) -> void:
+	# A direct arrival can adopt a partially staged floor. Finish only
+	# the missing shell work before reconciling its committed furniture.
+	_cancel_approach_art()
+	if prepared_room:furnish_slice(0)
+	var reuse:=not staging and _same_ground(data)
+	approach=Approach.NONE
 	draft=data
 	if not furnishings.get_parent():
 		room.add_child(furnishings)
@@ -92,7 +134,10 @@ func setup(data:Draft,staging:=false) -> void:
 	lens.environment.background_color=Color("12354a")
 	if staging:
 		# The street stages static meshes only. No NPCs, input, visits or simulation.
-		refresh_shell()
+		if sliced:
+			approach=Approach.SHELL
+			_plan_pages()
+		else:refresh_shell()
 		return
 	for relative in data.state.home.get("parents",[]):
 		var index:=parents.size()
@@ -103,8 +148,122 @@ func setup(data:Draft,staging:=false) -> void:
 		parents.append(relative.merged({"id":"parent-%d"%index,"displayName":relative.name,"kind":"parent",
 			"appearance":{"creator":look}}))
 	return_to_door()
-	refresh()
+	if reuse:_sync_walk(false)
+	else:refresh()
 	if parents:occupants([],"")
+
+func _plan_pages() -> void:
+	var level:int=library.relief.level
+	var names:={}
+	var ids_used:={}
+	for wall in draft.plan.walls:
+		ids_used[wall.wallStyleId]=true
+		var label:String="wall-"+wall.wallStyleId+"-"+wall.openingType
+		if ids.has(label):_wall_keys.append(ids[label])
+	for tile in draft.plan.cells:ids_used["site-earth" if tile.get("unfinished",false) else tile.surfaceId]=true
+	for id:String in ids_used:
+		var source:=id
+		var style:Array=finishes.STYLES.get(id,finishes.SHELL.get(id,[]))
+		if style:
+			source=style[0]
+			if level>0:names[finishes._detail(id)]=true
+			if level>=2 and style[1] in finishes.JOINTS:names["joint-"+style[1]]=true
+		var key:="wall-"+source+"-"
+		if level>0 and Relief.WALL.has(key):names[Relief.WALL[key][0]]=true
+		if not Relief.FLOOR.has(source):continue
+		if level>0:names[Relief.FLOOR[source][0]]=true
+		if level>1:names[source]=true
+		if source in ["oak-plank","walnut-plank","slate-tile"]:names[source+"-color"]=true
+	if level>0:
+		for page in ["timber","steel","woven","glazed","honed"]:names[page]=true
+	_waiting_pages.assign(names.keys())
+	_start_pages()
+
+func _start_pages() -> void:
+	while _waiting_pages and _reading.size()<2:
+		var page:=Page.new()
+		page.name=_waiting_pages.pop_front()
+		var path:String=library.relief.root+"relief-"+page.name+".bin"
+		if Relief._shared.has(path) and Relief._shared[path].get_ref():continue
+		page.task=WorkerThreadPool.add_task(page.decode.bind(path),false,"Home surface")
+		_reading.append(page)
+
+func start_approach(until:int) -> bool:
+	if approach!=Approach.SHELL:return true
+	while _reading:
+		var page:Page=_reading.front()
+		if not WorkerThreadPool.is_task_completed(page.task):return false
+		WorkerThreadPool.wait_for_task_completion(page.task)
+		_reading.pop_front()
+		if page.image and (library.relief.level>0 or page.name.ends_with("-color")):
+			library.relief.load_map(page.name,page.image)
+		_start_pages()
+		if Time.get_ticks_usec()>=until:return false
+	# Construct the real wall pieces off the scene tree in plan order.
+	# The shared wall pass still determines openings, joins and placement.
+	while _wall_cursor<_wall_keys.size():
+		var key:=_wall_keys[_wall_cursor]
+		_wall_cursor+=1
+		var part:Node3D=finishes.instantiate(library,key)
+		if part:
+			if not _wall_pieces.has(key):_wall_pieces[key]=[]
+			_wall_pieces[key].append(part)
+		if Time.get_ticks_usec()>=until:return false
+	refresh_shell(true)
+	_cancel_approach_art()
+	approach=Approach.COLLISION
+	return Time.get_ticks_usec()<until
+
+func place(parent:Node3D,key:String,point:Vector3,turn:=0.) -> Node3D:
+	if not _wall_pieces.has(key) or not _wall_pieces[key]:return super.place(parent,key,point,turn)
+	var wall:Node3D=_wall_pieces[key].pop_front()
+	parent.add_child(wall)
+	wall.position=point
+	wall.rotation.y=turn
+	return wall
+
+func _cancel_approach_art() -> void:
+	for page in _reading:preload("res://scripts/worker_retirement.gd").submit(page,page.task)
+	_reading.clear()
+	_waiting_pages.clear()
+	# Merged doors and unfinished exteriors can consume fewer original
+	# panels. Detached pieces have no parent to dispose of them for us.
+	for pieces in _wall_pieces.values():
+		for node in pieces:node.free()
+	_wall_keys.clear()
+	_wall_cursor=0
+	_wall_pieces.clear()
+
+func _exit_tree() -> void:
+	_cancel_approach_art()
+	super._exit_tree()
+
+func _same_ground(data:Draft) -> bool:
+	if approach!=Approach.READY or current_level!=0 or data.level!=0 or moving or parents:return false
+	if data.state.home.get("siteId")!=draft.state.home.get("siteId") or data.state.version!=draft.state.version:return false
+	if data.steps!=built_steps or data.limit!=draft.limit or data.plan!=draft.plan or hash(data.plan)!=_ground_key:return false
+	# Approach sends only definitions used downstairs. Admission can
+	# expand this catalogue, but must not change any existing component.
+	for id in draft.catalog:
+		if draft.catalog[id]!=data.catalog.get(id):return false
+	return true
+
+func finish_approach(until:int) -> bool:
+	# All objects already went through furnish in budgeted slices. The
+	# pristine floor has no deletions to reconcile, visitors or edits.
+	if approach==Approach.COLLISION:
+		_sync_walk()
+		_ground_key=hash(draft.plan)
+		approach=Approach.CAMERA
+		if Time.get_ticks_usec()>=until:return false
+	if approach==Approach.CAMERA:
+		perspective(true)
+		approach=Approach.SHADOWS
+		if Time.get_ticks_usec()>=until:return false
+	if approach==Approach.SHADOWS:
+		if Video.values.get("shadows",2)==3 and not fixed_shadows.ensure(self,until):return false
+		approach=Approach.READY
+	return approach==Approach.READY
 
 var saved_shades:Dictionary={}
 
@@ -317,7 +476,7 @@ func has_ceiling() -> bool:
 	# evidence that another slab exists overhead even without side walls.
 	return not open_site or through_stairs or (draft.level==0 and draft.steps.has_area())
 
-func refresh_shell() -> void:
+func refresh_shell(sliced:=false) -> void:
 	var through:=draft.level>0 and draft.level+1<draft.floors.size()
 	if current_level!=draft.level:
 		if current_level>=0:
@@ -347,7 +506,7 @@ func refresh_shell() -> void:
 			if not draft.limit.has_point(next):edges+=1
 		open_site=edges<2*(draft.limit.size.x+draft.limit.size.y)
 	else:open_site=false
-	stage(shell)
+	stage(shell,{},sliced)
 	if previous!=map_hash:
 		if draft.steps.has_area():
 			spiral=MeshInstance3D.new()
@@ -391,36 +550,64 @@ func refresh_shell() -> void:
 		refresh_camera()
 
 func furnish(obj:Dictionary) -> Node3D:
-	var model:Node3D=furnishings.get_node_or_null(str(obj.id))
-	if not model:
-		var def:Dictionary=draft.catalog[obj.definitionId]
-		model=art.place(self,furnishings,def)
+	var piece:Placement=placements.get(obj.id)
+	var def:Dictionary=draft.catalog[obj.definitionId]
+	var dimensions:=Vector2i(def.width,def.height)
+	if not piece or not is_instance_valid(piece.model) or piece.level!=draft.level or piece.definition!=obj.definitionId or piece.dimensions!=dimensions:
+		if piece and is_instance_valid(piece.model):piece.model.free()
+		piece=Placement.new()
+		piece.level=draft.level
+		piece.definition=obj.definitionId
+		piece.dimensions=dimensions
+		piece.model=art.place(self,furnishings,def)
 		if def.get("action","") in ["nightstand","floor-lamp"] or def.id in ["nightstand","floor-lamp"]:
-			model.layers=LAMP_HOUSING
-		model.name=obj.id
+			piece.model.layers=LAMP_HOUSING
+		piece.model.name=obj.id
+		piece.basin=piece.model.has_meta("basin")
+		placements[obj.id]=piece
+	var model:=piece.model
+	var show_piece:bool=obj.id!=moving
+	if model.visible!=show_piece:model.visible=show_piece
+	# The street also calls furnish in slices. Complete the transform and
+	# picking bounds in that slice so handoff needn't place each item again.
+	var at:=Vector3(obj.x,obj.y,obj.rotation)
+	if piece.at!=at or piece.pose!=model.transform:
+		var r:=draft.footprint(obj)
+		position_piece(model,r,obj.rotation)
+		piece.at=at
+		piece.pose=model.transform
+		targets[obj.id]=AABB(Vector3(r.position.x*.5,0,r.position.y*.5),
+			Vector3(r.size.x*.5,model.get_meta("top"),r.size.y*.5))
+	if piece.basin:basins[Vector2(model.position.x,model.position.z)*2.]=model
 	return model
 
 func refresh() -> void:
+	approach=Approach.NONE
 	refresh_shell()
 	var seen:={}
-	targets.clear()
 	basins.clear()
 	for obj in draft.plan.objects:
 		seen[obj.id]=true
-		var model:=furnish(obj)
-		model.visible=obj.id!=moving
-		var r:=draft.footprint(obj)
-		position_piece(model,r,obj.rotation)
-		if model.has_meta("basin"):basins[Vector2(model.position.x,model.position.z)*2.]=model
-		targets[obj.id]=AABB(Vector3(r.position.x*.5,0,r.position.y*.5),
-			Vector3(r.size.x*.5,model.get_meta("top"),r.size.y*.5))
-	for model in furnishings.get_children():
-		if not seen.has(str(model.name)):model.free()
-	motion.map=draft.collision()
-	motion.map.speed*=walk_scale
+		furnish(obj)
+	if placements.size()!=seen.size():
+		for id in placements.keys():
+			if seen.has(id):continue
+			var piece:Placement=placements[id]
+			if is_instance_valid(piece.model):piece.model.free()
+			placements.erase(id)
+			targets.erase(id)
+	_sync_walk()
+
+func _sync_walk(rebuild:=true) -> void:
+	# Collision stays immediate, including undo into the player's feet.
+	if rebuild:
+		motion.map=draft.collision()
+		_walk_speed=motion.map.speed
+	motion.map.speed=_walk_speed*walk_scale
 	motion.snap()
-	ray_layout+=1
-	if eye_view:rebound()
+	if rebuild:
+		ray_layout+=1
+		if eye_view:rebound()
 	for person in parents:
 		motion.map.boxes.append([person.x-.65,person.y-.65,person.x+.65,person.y+.65])
 	# Undoing a move after walking into the vacated space must never leave
@@ -518,7 +705,7 @@ func _update_shadows(force:=false,observer:Camera3D=null,delta:=0.) -> void:
 	var gaze:Vector3=-camera.global_basis.z
 	var first:=not shadow_focus.is_finite()
 	var quality:=int(Video.values.get("shadows",2))
-	if quality==3 and not prepared_room:fixed_shadows.ensure(self)
+	if quality==3 and not prepared_room and approach not in [Approach.CAMERA,Approach.SHADOWS]:fixed_shadows.ensure(self)
 	var reach:float=SHADOW_REACH[quality]
 	if force or shadow_focus.distance_squared_to(eye)>.4*.4 or shadow_gaze.dot(gaze)<.985:
 		shadow_focus=eye

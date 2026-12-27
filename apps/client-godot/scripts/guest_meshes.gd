@@ -1,41 +1,39 @@
-extends RefCounted
-## Guests don't swap clothes in the dining room. Share skinned geometry across
-## wearers of a cut and keep a small local dye table for each one. Source rigs,
-## the wardrobe editor, portraits and employees remain fully interchangeable.
-const SOURCE:="res://runtime3d/data/crowd-lods.bin"
-const ERRORS:=[.0035,.009,.021]
-var directory:={}
-var indices:FileAccess
-var start:=0
+extends "res://scripts/guest_lods.gd"
+## A single shared skinned mesh per guest cut, with a local dye table per wearer.
+## The worker only reads authored data. Arrival, per-player style, live
+## skeletons, material binding and mesh upload stay on the scene thread.
+const Cut=preload("res://scripts/guest_cut.gd")
+const Normals=preload("res://runtime3d/normal_pages.gd")
+const Levels=preload("res://scripts/guest_lods.gd")
+const FrameJobs=preload("res://scripts/frame_jobs.gd")
+const Hitches=preload("res://scripts/frame_hitches.gd")
 var meshes:={}
 var batch_outfits:=true
 var groups:={}
 var separates:={}
 var initialized:=false
 
-# The server reveals walk-ins only when they arrive. Use pre-opening time
-# to prepare the finite set of shared cuts on a staff skeleton. Only the
-# file and its own glTF state go to a worker. Never touch a live rig there.
-class CutImport:
-	var path:String
+# Street actors also use this import step. A worker owns only the file and
+# its glTF state. Installing a full swappable template needs the scene thread.
+const ArtImport=preload("res://runtime3d/look_render.gd").ArtImport
+class CutImport extends ArtImport:
 	var renderer_script:Script
-	var document:GLTFDocument
-	var state:GLTFState
-	func parse() -> void:
-		document=GLTFDocument.new()
-		state=GLTFState.new()
-		if document.append_from_buffer(FileAccess.get_file_as_bytes(path),path.get_base_dir(),state)!=OK:
-			state=null
-		else:
-			renderer_script.prepare_actor(state,path)
+	func decode() -> void:
+		super.decode()
+		if state:renderer_script.prepare_actor(state,path)
 
 	func install(templates:Dictionary) -> void:
-		if not state or templates.has(path):return
-		var model:=document.generate_scene(state)
+		if templates.has(path):return
+		if not loader:decode()
+		if not state:return
+		var started:=Time.get_ticks_usec()
+		var model:=loader.generate_scene(state)
+		started=Hitches.record(&"wardrobe_scene",started)
 		if model:
 			var template:=PackedScene.new()
 			if template.pack(model)==OK:templates[path]=template
 			model.free()
+			Hitches.record(&"wardrobe_pack",started)
 
 # A finite set of modules for one known outfit. Only parsing touches the
 # worker. Construct at most one template on the render thread per frame.
@@ -51,7 +49,11 @@ class OutfitImport:
 		modules.append("person")
 
 	func _notification(what:int) -> void:
-		if what==NOTIFICATION_PREDELETE and task>=0:WorkerThreadPool.wait_for_task_completion(task)
+		if what!=NOTIFICATION_PREDELETE or task<0:return
+		# A single cut owns parse(), while parse_all() is static and
+		# needs only its private array. Neither retains a scene.
+		if cut:Retirement.submit(cut,task)
+		else:Retirement.submit(ready,task)
 
 	# A restored driver is needed before the player takes control. Queue
 	# the known cuts in one job while the first street blocks are built.
@@ -99,26 +101,150 @@ class OutfitImport:
 			return false
 		return true
 
+# The pre-opening list contains only the finite set of authored cuts. A queue
+# belongs to one room and never holds a renderer, actor or scene node.
+class WarmQueue:
+	const Clothes=preload("res://runtime3d/wardrobe.gd")
+	const Look=preload("res://runtime3d/look_render.gd")
+	var todo:Array[PackedStringArray]=[]
+	var ready:={}
+	var lock:=Mutex.new()
+	var cancelled:=false
+	var headless:=false
+	var read_normals:=false
+	var maps:=PackedStringArray()
+	var textures:={}
+
+	# A direct join may be the first appearance of a person. The street
+	# often already owns these layers. Never touch its cache on the worker.
+	func prepare_images() -> void:
+		var images:={}
+		if read_normals:images.layers=Normals.read_pages(Normals.ACTOR)
+		for id in maps:
+			if _stopped():return
+			var image:=Normals.decode(id)
+			if image:
+				image.generate_mipmaps()
+				images[id]=image
+		lock.lock()
+		if not cancelled:textures=images
+		lock.unlock()
+
+	func take_images() -> Dictionary:
+		lock.lock()
+		var result:Dictionary=textures
+		textures={}
+		lock.unlock()
+		return result
+
+	func cancel(task:int) -> void:
+		lock.lock()
+		cancelled=true
+		var unused:=[ready,textures]
+		ready={}
+		textures={}
+		lock.unlock()
+		Retirement.submit(self,task,unused)
+
+	func _stopped() -> bool:
+		lock.lock()
+		var stop:bool=cancelled
+		lock.unlock()
+		return stop
+
+	func take(ids:PackedStringArray,lods:Levels) -> Dictionary:
+		lock.lock()
+		var item:Dictionary=ready.get(ids[0],{})
+		if item and item.ids==ids:ready.erase(ids[0])
+		else:item={}
+		lock.unlock()
+		if item.has("staged"):
+			var start:=Time.get_ticks_usec()
+			for source:CutImport in item.staged:
+				source.decode()
+				if not source.state:return {}
+			return merge(ids,lods,item.staged,start)
+		return item
+
+	func prioritize(names:Array) -> void:
+		lock.lock()
+		var first:Array[PackedStringArray]=[]
+		for name in names:
+			for i in todo.size():
+				if todo[i][0]==name:
+					first.append(todo[i])
+					todo.remove_at(i)
+					break
+		first.append_array(todo)
+		todo=first
+		lock.unlock()
+
+	func run() -> void:
+		var lods:=Levels.new()
+		lods.open_levels()
+		if not lods.directory or _stopped():return
+		prepare_images()
+		while true:
+			lock.lock()
+			if cancelled or not todo:
+				lock.unlock()
+				return
+			var ids:PackedStringArray=todo.pop_front()
+			lock.unlock()
+			var item:=prepare(ids,lods)
+			lock.lock()
+			if not cancelled:ready[ids[0]]=item
+			lock.unlock()
+
+	func prepare(ids:PackedStringArray,lods:Levels) -> Dictionary:
+		var sources:Array[CutImport]=[]
+		var started:=Time.get_ticks_usec()
+		for id in ids:
+			if _stopped():return {}
+			var source:=CutImport.new()
+			source.path=Clothes.PATH%id
+			source.renderer_script=Look
+			source.parse()
+			if source.loader and not source.state:return {}
+			sources.append(source)
+		if not sources[0].loader:return {"ids":ids,"staged":sources}
+		return merge(ids,lods,sources,started)
+
+	func merge(ids:PackedStringArray,lods:Levels,sources:Array[CutImport],started:int) -> Dictionary:
+		var parsed:=Time.get_ticks_usec()
+		# The dummy driver drops morph buffers. Keep its existing unmerged
+		# fallback and real individual templates so it still exercises styling.
+		if headless and sources[0].state.meshes and sources[0].state.meshes[0].mesh.get_blend_shape_count():
+			return {"ids":ids,"sources":sources}
+		var cut:=Cut.new()
+		for i in ids.size():
+			if _stopped() or not cut.read(sources[i].state,ids[i]):return {}
+		cut.levels=lods._group_levels(cut.spans,cut.triangles)
+		return {"ids":ids,"cut":cut,"parse_us":parsed-started,"merge_us":Time.get_ticks_usec()-parsed}
+
+const Retirement=preload("res://scripts/worker_retirement.gd")
+
 var pending:Array=[]
 var next_step:=0
-var loading:CutImport
 var task:=-1
+var preparation:WarmQueue
+var installing:={}
+var installed:=0
+var parse_us:=0
+var merge_us:=0
+const REUSE_LIMIT:=40
+var rack:Array[MeshInstance3D]=[]
 
 func _notification(what:int) -> void:
-	if what==NOTIFICATION_PREDELETE and task>=0:
-		WorkerThreadPool.wait_for_task_completion(task)
+	if what!=NOTIFICATION_PREDELETE:return
+	if preparation:preparation.cancel(task)
+	for piece in rack:piece.free()
 
 func _open() -> void:
 	initialized=true
-	if not FileAccess.file_exists(SOURCE):return
-	indices=FileAccess.open(SOURCE,FileAccess.READ)
-	var size:=indices.get_32()
-	directory=JSON.parse_string(indices.get_buffer(size).get_string_from_utf8())
-	start=indices.get_position()
+	open_levels()
 	pending=directory.keys()
 	# Only group matching cuts that have a baked index for every panel.
-	# Keep a single pending entry per group. Each import still gets its
-	# own worker and scene-generation step before the shared mesh is built.
 	for id in directory:
 		if directory.has(id+"_front"):
 			groups[id]=PackedStringArray([id,id+"_front"])
@@ -128,90 +254,90 @@ func _open() -> void:
 			for panel in groups[id].slice(1):pending.erase(panel)
 	# The baked index starts with the most expensive pieces (faces).
 	pending.reverse()
-	next_step=Time.get_ticks_msec()+1000
 
-# Advance one cut at a time. Keep scene generation and mesh merging on
-# separate frames. A real arrival always takes precedence over prediction.
+func _panels(id:String) -> PackedStringArray:
+	if batch_outfits and groups.has(id):return groups[id]
+	return PackedStringArray([id])
+
+# Start before a staff skeleton exists. While the room is loading the
+# worker can progress independently of the scene's frame clock.
+func prefetch() -> void:
+	if not initialized:_open()
+	if not pending or preparation:return
+	preparation=WarmQueue.new()
+	preparation.headless=DisplayServer.get_name()=="headless"
+	preparation.read_normals=_uses_normals() and not Normals.current(Normals.ACTOR)
+	for id in ["tailoring","accessory"]:
+		var existing:WeakRef=WarmQueue.Look.material_maps.get(id)
+		if not existing or not existing.get_ref():preparation.maps.append(id)
+	for i in range(pending.size()-1,-1,-1):
+		preparation.todo.append(_panels(pending[i]))
+	task=WorkerThreadPool.add_task(preparation.run,false,"Guest cuts and detail levels")
+
+func _uses_normals() -> bool:
+	var video:Dictionary=Engine.get_meta("rro_video",{})
+	return int(video.get("surfaces",2))>=2 and int(video.get("characters",2))>=2
+
+# Hold strong references only until the actor's own materials can bind.
+func first_materials() -> Array:
+	if not preparation:return []
+	var images:=preparation.take_images()
+	var textures:=[]
+	if images.has("layers") and images.layers and _uses_normals():
+		textures.append(Normals.acquire(Normals.ACTOR,images.layers))
+	images.erase("layers")
+	for id in images:textures.append(WarmQueue.Look.surface_map(id,images[id]))
+	return textures
+
+func _upload(item:Dictionary,actor) -> void:
+	var ids:PackedStringArray=item.ids
+	var cache:=_store(ids)
+	if cache.has(ids[0]):return
+	var cut:Cut=item.cut
+	var start_us:=Time.get_ticks_usec()
+	var skin:=cut.bind_skin(actor.rig)
+	if not skin:return
+	cache[ids[0]]=cut.upload(skin)
+	Hitches.record(&"guest_upload",start_us)
+	installed+=1
+	parse_us+=item.parse_us
+	merge_us+=item.merge_us
+
+# Poll only completed work. One speculative upload per frame shares the
+# street/room budget. An actual visitor can claim its ready cut immediately.
 func warm(view,actor,now:int) -> void:
 	if not initialized:_open()
 	if not pending or now<next_step:return
-	var templates:Dictionary=view.renderer.wardrobe_templates
-	if task>=0:
-		if not WorkerThreadPool.is_task_completed(task):return
+	var started:=FrameJobs.start(&"wardrobe")
+	if not started:return
+	_advance(view,actor)
+	FrameJobs.finish(&"wardrobe",started)
+
+func _advance(view,actor) -> void:
+	if not preparation:
+		prefetch()
+		return
+	if task>=0 and WorkerThreadPool.is_task_completed(task):
 		WorkerThreadPool.wait_for_task_completion(task)
 		task=-1
-		loading.install(templates)
-		if not templates.has(loading.path):pending.pop_back()
-		loading=null
-		next_step=now+150
-		return
-	while pending:
-		var id:String=pending.back()
-		var ids:=PackedStringArray([id])
-		if batch_outfits and groups.has(id) and meshes.get(id,true):
-			ids=groups[id]
-		if _store(ids).has(id):
-			pending.pop_back()
-			continue
-		for panel in ids:
-			var path:String=view.wardrobe.PATH%panel
-			if templates.has(path):continue
-			loading=CutImport.new()
-			loading.path=path
-			loading.renderer_script=view.renderer.get_script()
-			task=WorkerThreadPool.add_task(loading.parse,false,"Guest wardrobe")
-			return
-		pending.pop_back()
-		# Use only the actor's bind pose. Never borrow a live garment or
-		# bake an employee's colors into the guest templates.
-		var target=view.wardrobe.new()
-		target.rig=actor.rig
-		target.load_part=actor.load_part
-		var before:int=view.renderer.contours.size()
-		_prepare(target,ids)
-		for pieces in target.loaded.values():
-			for piece in pieces:piece.free()
-		target.free()
-		view.renderer.contours.resize(before)
-		next_step=now+150
-		return
+	if task>=0 and pending.size()==1:return
+	var ids:=_panels(pending.back())
+	if not installing:installing=preparation.take(ids,self)
+	if not installing and task>=0 and not _store(ids).has(ids[0]):return
+	if installing.has("sources"):
+		var source:CutImport=installing.sources.pop_front()
+		source.install(view.renderer.wardrobe_templates)
+		if installing.sources:return
+		_unmerged(ids)
+	elif installing:_upload(installing,actor)
+	installing={}
+	pending.pop_back()
+	if not pending:preparation=null
 
-func _levels(id:String,total:int) -> Dictionary:
-	var levels:={}
-	var last:=total
-	for i in ERRORS.size():
-		var block:Array=directory[id][i]
-		if block[1]>=last*4:continue
-		indices.seek(start+int(block[0]))
-		var ix:=indices.get_buffer(int(block[1])).to_int32_array()
-		levels[ERRORS[i]]=ix
-		last=ix.size()
-	return levels
-
-# A panel may skip a level when simplification did not remove any
-# triangles. Carry its last indices forward while its neighbors simplify.
-func _group_levels(spans:Array,triangles:PackedInt32Array) -> Dictionary:
-	if spans.size()==1:return _levels(spans[0].id,triangles.size())
-	for i in spans.size():
-		var span:Dictionary=spans[i]
-		var end:int=spans[i+1].first if i+1<spans.size() else triangles.size()
-		span.current=triangles.slice(span.first,end)
-		span.levels=_levels(span.id,end-span.first)
-	var result:={}
-	for error in ERRORS:
-		var changed:=false
-		for span in spans:
-			if not span.levels.has(error):continue
-			var ix:PackedInt32Array=span.levels[error]
-			if span.offset:
-				for j in ix.size():ix[j]+=span.offset
-			span.current=ix
-			changed=true
-		if changed:
-			var combined:=PackedInt32Array()
-			for span in spans:combined.append_array(span.current)
-			result[error]=combined
-	return result
+func _unmerged(ids:PackedStringArray) -> void:
+	# Mark the fallback for each separate panel as well as the group.
+	for id in ids:_store(PackedStringArray([id]))[id]={}
+	_store(ids)[ids[0]]={}
 
 func _same_skin(a:Skin,b:Skin) -> bool:
 	if not a or not b:return false
@@ -222,127 +348,64 @@ func _same_skin(a:Skin,b:Skin) -> bool:
 		if not a.get_bind_pose(i).is_equal_approx(b.get_bind_pose(i)):return false
 	return true
 
-func _build(parts:Array,owners:PackedStringArray) -> ArrayMesh:
-	var pos:=PackedVector3Array()
-	var norm:=PackedVector3Array()
-	var uv:=PackedVector2Array()
-	var dye:=PackedVector2Array()
-	var bones:=PackedInt32Array()
-	var weights:=PackedFloat32Array()
-	var triangles:=PackedInt32Array()
-	var broad_pos:=PackedVector3Array()
-	var broad_norm:=PackedVector3Array()
-	var broad:bool=parts[0].mesh.get_blend_shape_count()>0
-	var swatch:=0
-	var spans:=[]
-	for p in parts.size():
-		var part:MeshInstance3D=parts[p]
-		var src:ArrayMesh=part.mesh
-		if not p or owners[p]!=owners[p-1]:
-			spans.append({"id":owners[p],"first":triangles.size(),"offset":pos.size()})
-		if not _same_skin(parts[0].skin,part.skin):return null
-		if not part.transform.is_equal_approx(Transform3D.IDENTITY):return null
-		if broad!=(src.get_blend_shape_count()>0):return null
-		if broad and (src.get_blend_shape_count()!=1 or src.get_blend_shape_name(0)!=&"Broad"):return null
-		if broad and src.blend_shape_mode!=parts[0].mesh.blend_shape_mode:return null
-		# The dummy graphics driver discards blend shape buffers.
-		if broad and DisplayServer.get_name()=="headless":return null
-		for i in src.get_surface_count():
-			if src.surface_get_primitive_type(i)!=Mesh.PRIMITIVE_TRIANGLES:return null
-			var paint:=part.get_surface_override_material(i) as ShaderMaterial
-			if not paint or swatch>=32 or paint.get_shader_parameter("use_vertex"):return null
-			var finish:float=paint.get_shader_parameter("finish")
-			if paint.get_shader_parameter("portrait"):
-				# One ink map per draw. Never share it across different panels.
-				if owners[0]!=owners[-1]:return null
-				finish=-1.
-			# Keep flat ink independent of texture (e.g. a pale lock of hair).
-			var selector:=swatch+32 if paint.get_shader_parameter("flat_pigment") else swatch
-			var arrays:=src.surface_get_arrays(i)
-			if not arrays[Mesh.ARRAY_INDEX] or not arrays[Mesh.ARRAY_NORMAL]:return null
-			if not arrays[Mesh.ARRAY_BONES] or not arrays[Mesh.ARRAY_WEIGHTS]:return null
-			if arrays[Mesh.ARRAY_BONES].size()!=4*arrays[Mesh.ARRAY_VERTEX].size():return null
-			var offset:=pos.size()
-			var local:PackedInt32Array=arrays[Mesh.ARRAY_INDEX]
-			if offset:
-				for j in local.size():local[j]+=offset
-			triangles.append_array(local)
-			pos.append_array(arrays[Mesh.ARRAY_VERTEX])
-			norm.append_array(arrays[Mesh.ARRAY_NORMAL])
-			if arrays[Mesh.ARRAY_TEX_UV]:uv.append_array(arrays[Mesh.ARRAY_TEX_UV])
-			else:uv.resize(pos.size())
-			var tags:=PackedVector2Array()
-			tags.resize(pos.size()-offset)
-			tags.fill(Vector2(selector,finish))
-			dye.append_array(tags)
-			swatch+=1
-			bones.append_array(arrays[Mesh.ARRAY_BONES])
-			weights.append_array(arrays[Mesh.ARRAY_WEIGHTS])
-			if broad:
-				var blends:=src.surface_get_blend_shape_arrays(i)
-				if blends.is_empty():return null
-				broad_pos.append_array(blends[0][Mesh.ARRAY_VERTEX])
-				broad_norm.append_array(blends[0][Mesh.ARRAY_NORMAL])
-	var merged:=ArrayMesh.new()
-	var result:=[]
-	result.resize(Mesh.ARRAY_MAX)
-	result[Mesh.ARRAY_VERTEX]=pos
-	result[Mesh.ARRAY_NORMAL]=norm
-	result[Mesh.ARRAY_TEX_UV]=uv
-	result[Mesh.ARRAY_TEX_UV2]=dye
-	result[Mesh.ARRAY_BONES]=bones
-	result[Mesh.ARRAY_WEIGHTS]=weights
-	result[Mesh.ARRAY_INDEX]=triangles
-	var shapes:Array[Array]=[]
-	if broad:
-		merged.add_blend_shape(&"Broad")
-		merged.blend_shape_mode=parts[0].mesh.blend_shape_mode
-		var shape:=[]
-		shape.resize(Mesh.ARRAY_MAX)
-		shape[Mesh.ARRAY_VERTEX]=broad_pos
-		shape[Mesh.ARRAY_NORMAL]=broad_norm
-		shapes.append(shape)
-	merged.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,result,shapes,_group_levels(spans,triangles))
-	return merged
-
 # The main cache holds a complete cut under its base name. A partial
 # outfit (e.g. an apron), a rejected batch or the A/B control may need
 # just the base panel. Never substitute a complete garment in that case.
 func _store(ids:PackedStringArray) -> Dictionary:
 	return separates if ids.size()==1 and groups.has(ids[0]) else meshes
 
-func _prepare(actor,ids:PackedStringArray) -> Dictionary:
+func _prepare(actor,ids:PackedStringArray,templates:Dictionary={}) -> Dictionary:
 	var cache:=_store(ids)
 	var id:=ids[0]
-	if not cache.has(id):
-		cache[id]=_cache(actor,ids)
-		if ids.size()>1 and not cache[id]:
-			# Warm incompatible panels separately on later frames.
-			pending.append_array(Array(ids))
+	if cache.has(id):return cache[id]
+	if preparation:
+		var item:=preparation.take(ids,self)
+		if item.has("cut"):_upload(item,actor)
+		if item.has("sources"):
+			for source:CutImport in item.sources:source.install(templates)
+			_unmerged(ids)
+		if cache.has(id):return cache[id]
+	# Do not wait on an importer or delay a guest to hide a cache miss.
+	var started:=Time.get_ticks_usec()
+	cache[id]=_cache(actor,ids)
+	Hitches.record(&"guest_unprepared",started)
 	return cache[id]
 
-# Keep only the bind pose and material recipes. Every later diner wearing
-# this cut can skip the glTF nodes, validation and individual paint objects.
+# The synchronous path also handles custom panels and incompatible rigs.
+# Feed their actual material overrides through the same geometry builder.
 func _cache(actor,ids:PackedStringArray) -> Dictionary:
 	var parts:=[]
-	var owners:=PackedStringArray()
+	var cut:=Cut.new()
 	for id in ids:
+		var started:=Time.get_ticks_usec()
 		if not actor.cache_part(id):return {}
-		for part in actor.loaded[id]:
+		started=Hitches.record(&"guest_cache_part",started)
+		for part:MeshInstance3D in actor.loaded[id]:
+			var src:ArrayMesh=part.mesh
+			if not parts:
+				cut.broad=src.get_blend_shape_count()>0
+				cut.broad_mode=src.blend_shape_mode
+			if not part.skin or (parts and not _same_skin(parts[0].skin,part.skin)):return {}
+			if not part.transform.is_equal_approx(Transform3D.IDENTITY):return {}
+			if cut.broad!=(src.get_blend_shape_count()>0):return {}
+			if cut.broad and (src.get_blend_shape_count()!=1 or src.get_blend_shape_name(0)!=&"Broad" or src.blend_shape_mode!=cut.broad_mode):return {}
+			if cut.broad and DisplayServer.get_name()=="headless":return {}
+			for i in src.get_surface_count():
+				if src.surface_get_primitive_type(i)!=Mesh.PRIMITIVE_TRIANGLES:return {}
+				var paint:=part.get_surface_override_material(i) as ShaderMaterial
+				if not paint or paint.get_shader_parameter("use_vertex"):return {}
+				var shape:Array=src.surface_get_blend_shape_arrays(i) if cut.broad else []
+				if cut.broad and shape.is_empty():return {}
+				if not cut.append(id,src.surface_get_arrays(i),shape[0] if cut.broad else [],src.surface_get_material(i),
+					paint.get_shader_parameter("finish"),paint.get_shader_parameter("flat_pigment"),false):return {}
 			parts.append(part)
-			owners.append(id)
-	var mesh:=_build(parts,owners)
-	if not mesh:return {}
-	var recipe:={"mesh":mesh,"skin":parts[0].skin,"colors":[]}
-	for p in parts.size():
-		var part:MeshInstance3D=parts[p]
-		for i in part.mesh.get_surface_count():
-			var material:StandardMaterial3D=part.mesh.surface_get_material(i)
-			var shader:=part.get_surface_override_material(i) as ShaderMaterial
-			if shader.get_shader_parameter("accessory_map"):recipe.has_gear=true
-			recipe.colors.append([owners[p],material.resource_name,material.albedo_color])
-			if material.resource_name.begins_with("portrait_"):recipe.face=material.albedo_texture
-		part.free()
+		Hitches.record(&"guest_merge",started)
+	var upload:=Time.get_ticks_usec()
+	cut.levels=_group_levels(cut.spans,cut.triangles)
+	upload=Hitches.record(&"guest_levels",upload)
+	var recipe:=cut.upload(parts[0].skin)
+	Hitches.record(&"guest_upload",upload)
+	for part in parts:part.free()
 	for id in ids:actor.loaded.erase(id)
 	return recipe
 
@@ -351,7 +414,30 @@ func _complete(ids:PackedStringArray,outfit:PackedStringArray) -> bool:
 		if panel not in outfit:return false
 	return true
 
-func dress(view,actor,style:Dictionary) -> void:
+# Recycle only synthetic mesh instances from regular diners. Never retain an
+# actor, guest identity, source panel, rig attachment, palette or accessory.
+# Detached pieces die with the room even if a new party never arrives.
+func retire(parts:Array) -> void:
+	for panel in parts:
+		if rack.size()>=REUSE_LIMIT:break
+		if not is_instance_valid(panel):continue
+		var piece:MeshInstance3D=panel
+		if piece.is_queued_for_deletion() or not piece.get_parent():continue
+		var paint:ShaderMaterial=piece.get_surface_override_material(0)
+		# A live greeting tween can still own the portrait material on
+		# disconnect. The face leaves with its actor, never the next party.
+		if not paint or paint.get_shader_parameter("ink_map"):continue
+		piece.get_parent().remove_child(piece)
+		for key in ["accessory_map","dyes"]:paint.set_shader_parameter(key,null)
+		piece.skin=null
+		piece.transform=Transform3D.IDENTITY
+		piece.visible=true
+		piece.layers=1
+		piece.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		rack.append(piece)
+	parts.clear()
+
+func dress(view,actor,style:Dictionary) -> Array:
 	if not initialized:_open()
 	var outfit:PackedStringArray=view.wardrobe.outfit(style)
 	var regular:=PackedStringArray()
@@ -360,25 +446,28 @@ func dress(view,actor,style:Dictionary) -> void:
 	for id in outfit:
 		if id in covered:continue
 		if batch_outfits and groups.has(id) and _complete(groups[id],outfit):
-			var batch:=_prepare(actor,groups[id])
+			var batch:=_prepare(actor,groups[id],view.renderer.wardrobe_templates)
 			if batch:
 				recipes.append(batch)
 				covered.append_array(groups[id])
 				continue
-		var single:=_prepare(actor,[id]) if directory.has(id) else {}
+		var single:=_prepare(actor,[id],view.renderer.wardrobe_templates) if directory.has(id) else {}
 		if single:recipes.append(single)
 		else:regular.append(id)
 	actor.equip(regular)
 	actor.style(style)
 	var dyes:Dictionary=view.appearance.palette(style)
 	var belt:String=style.get("belt","")
+	var parts:=[]
 	for recipe in recipes:
-		var paint:=ShaderMaterial.new()
-		paint.shader=view.renderer.fills
-		paint.set_shader_parameter("guest_fabric",true)
-		const Normals=preload("res://runtime3d/normal_pages.gd")
-		Normals.bind(paint,Normals.ACTOR)
-		paint.set_shader_parameter("tailor_map",preload("res://runtime3d/look_render.gd").surface_map("tailoring"))
+		var reuse:bool=not recipe.has("face") and not rack.is_empty()
+		var piece:MeshInstance3D=rack.pop_back() if reuse else MeshInstance3D.new()
+		var paint:ShaderMaterial=piece.get_surface_override_material(0) if reuse else ShaderMaterial.new()
+		if not reuse or paint.shader!=view.renderer.fills:
+			paint.shader=view.renderer.fills
+			paint.set_shader_parameter("guest_fabric",true)
+			Normals.bind(paint,Normals.ACTOR)
+			paint.set_shader_parameter("tailor_map",preload("res://runtime3d/look_render.gd").surface_map("tailoring"))
 		if recipe.get("has_gear",false):
 			paint.set_shader_parameter("accessory_map",preload("res://runtime3d/look_render.gd").surface_map("accessory"))
 		var colors:=PackedColorArray()
@@ -390,10 +479,11 @@ func dress(view,actor,style:Dictionary) -> void:
 		if recipe.has("face"):
 			paint.set_shader_parameter("ink_map",recipe.face)
 			paint.set_shader_parameter("ink_palette",actor.ink_palette)
-		var piece:=MeshInstance3D.new()
 		piece.mesh=recipe.mesh
 		piece.skin=recipe.skin
 		piece.skeleton=NodePath("..")
 		piece.set_surface_override_material(0,paint)
-		if style.broad and piece.mesh.get_blend_shape_count():piece.set_blend_shape_value(0,1.)
+		if piece.mesh.get_blend_shape_count():piece.set_blend_shape_value(0,1. if style.broad else 0.)
 		actor.rig.add_child(piece)
+		parts.append(piece)
+	return parts

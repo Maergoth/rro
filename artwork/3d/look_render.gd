@@ -61,6 +61,9 @@ static func prepare_actor(state:GLTFState,path:String) -> void:
 				uv[j]=Vector2(p.x-.49*p.z,-p.y+.16*p.z)*scale
 			arrays[Mesh.ARRAY_TEX_UV]=uv
 
+static func flat_pigment(name:String) -> bool:
+	return name in ["stripe","cheek","stroke","crease","fold","iris","eye","glint","nose","lock","shine","ear","liplight","lips","pleat"]
+
 # Positive finishes are weave strengths. Negative tags also travel in
 # UV2 on merged diner meshes. Reserve -1 for the painted portrait.
 static func _finish(name:String,uniform_shirt:bool) -> float:
@@ -81,16 +84,27 @@ class ArtImport:
 	var path:String
 	var loader:GLTFDocument
 	var state:GLTFState
+	var staged:PackedByteArray
 
-	func _init(source:String) -> void:
+	func _init(source:="") -> void:
 		path=source
 
-	# Safe to run off the scene thread. Only the caller builds nodes.
+	# The dummy driver uses non-thread-safe shader and material owners.
+	# Keep file reads on the worker there, then decode on the scene thread.
+	# Both graphics backends support concurrent material allocation.
 	func parse() -> void:
+		if path.ends_with(".bin"):staged=FileAccess.get_file_as_bytes(path)
+		if OS.get_thread_caller_id()!=OS.get_main_thread_id() and DisplayServer.get_name()=="headless":return
+		decode()
+
+	func decode() -> void:
 		loader=GLTFDocument.new()
 		state=GLTFState.new()
-		var status:=loader.append_from_buffer(FileAccess.get_file_as_bytes(path),path.get_base_dir(),state) if path.ends_with(".bin") else loader.append_from_file(path,state)
-		if status!=OK:push_error("Cannot load "+path)
+		var status:=loader.append_from_buffer(staged,path.get_base_dir(),state) if path.ends_with(".bin") else loader.append_from_file(path,state)
+		staged=PackedByteArray()
+		if status!=OK:
+			state=null
+			push_error("Cannot load "+path)
 
 func _model(path: String, parsed:ArtImport=null) -> Node3D:
 	# Keep one unpainted template per outfit module in this room. Each
@@ -99,6 +113,8 @@ func _model(path: String, parsed:ArtImport=null) -> Node3D:
 	if not parsed or parsed.path!=path:
 		parsed=ArtImport.new(path)
 		parsed.parse()
+	if not parsed.loader:parsed.decode()
+	if not parsed.state:return Node3D.new()
 	if path.contains("wardrobe/") or path.get_file().begins_with("wear-"):prepare_actor(parsed.state,path)
 	var model:=parsed.loader.generate_scene(parsed.state) as Node3D
 	if path.get_file().begins_with("wear-"):
@@ -138,13 +154,13 @@ static func stock_finish(path:String) -> String:
 		"resin","cooler","timer","printer","alarm","kiosk","stamp","changer","thermo","vacuum","canister","scrubber","panbrush","case","bagbin","bucket","bucketplain","spray","tub","bin","wheelbin","pager","warning","scanner","phone","computer","radio","router","speaker","kit":return "resin"
 	return "steel"
 
-static func surface_map(finish:String) -> Texture2D:
+static func surface_map(finish:String,prepared:Image=null) -> Texture2D:
 	# Share each page until its last visible material unloads.
 	var image:Texture2D=material_maps[finish].get_ref() if material_maps.has(finish) else null
 	if not image:
 		var relief:=preload("surface_relief.gd").new()
 		relief.root="res://models/"
-		image=relief.load_map(finish)
+		image=relief.load_map(finish,prepared)
 		if image:material_maps[finish]=weakref(image)
 	return image
 
@@ -196,7 +212,7 @@ func load_art(path: String, idx: int, parsed:ArtImport=null, only_variant:int=-1
 					paint.set_shader_parameter("tailor_map",surface_map("tailoring"))
 			paint.set_shader_parameter("use_vertex",bool(part.mesh.surface_get_format(i) & Mesh.ARRAY_FORMAT_COLOR))
 			paint.set_shader_parameter("look",idx)
-			paint.set_shader_parameter("flat_pigment",base.resource_name in ["stripe","cheek","stroke","crease","fold","iris","eye","glint","nose","lock","shine","ear","liplight","lips","pleat"])
+			paint.set_shader_parameter("flat_pigment",flat_pigment(base.resource_name))
 			contours.append(paint)
 			part.set_surface_override_material(i,paint)
 	return model

@@ -1,6 +1,5 @@
 shader_type spatial;
 render_mode unshaded, shadows_disabled;
-uniform sampler2D detail : filter_nearest, repeat_disable;
 uniform vec3 sun;
 uniform vec3 horizon : source_color;
 uniform float day;
@@ -13,13 +12,13 @@ varying vec3 relative;
 varying vec3 normal_street;
 void vertex() {
 	vec3 center = (to_street * vec4(MODEL_MATRIX[3].xyz,1.)).xyz;
-	ivec2 cell = ivec2(floor(center.xz/40.));
 	paint = INSTANCE_CUSTOM.rgb;
 	levels = INSTANCE_CUSTOM.w;
 	relative = VERTEX;
 	normal_street = (to_street*MODEL_MATRIX*vec4(NORMAL,0.)).xyz;
-	// Collapse the instance as soon as the detailed block replaces it.
-	if (texelFetch(detail,cell,0).r>.5 || distance(CAMERA_POSITION_WORLD,MODEL_MATRIX[3].xyz)>visibility_km*1000.+45.) {
+	// The worker's page excludes detailed blocks on the CPU. Each camera
+	// still evaluates its own visibility distance, including mirrors.
+	if (distance(CAMERA_POSITION_WORLD,MODEL_MATRIX[3].xyz)>visibility_km*1000.+45.) {
 		VERTEX=vec3(0.);
 	} else if (levels<.5) {
 		VERTEX.xz *= VERTEX.y<-.20 ? .12 : 1.;

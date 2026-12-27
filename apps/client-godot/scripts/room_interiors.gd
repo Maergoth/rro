@@ -781,6 +781,26 @@ func _walls(layout:Dictionary,cells:Dictionary,blocked:Dictionary={}) -> void:
 			wall_count+=1
 
 func build(view,layout:Dictionary) -> void:
+	advance(view,layout,{},0)
+
+# The cursor belongs to the pending room. Keep just input positions between
+# stages. All generated nodes remain under their actual fixture or dressing.
+func advance(view,layout:Dictionary,state:Dictionary,until:int) -> bool:
+	if not state.has("lights"):
+		state.lights=_prepare(view,layout)
+		state.index=0
+		if until and Time.get_ticks_usec()>=until:return false
+	var lights:Array[Vector3]=state.lights
+	while state.index<layout.objects.size():
+		var obj:Dictionary=layout.objects[state.index]
+		state.index+=1
+		_decorate(view,obj,lights)
+		if until and Time.get_ticks_usec()>=until:return false
+	lights.append_array(pendants)
+	_ceiling(view,layout,lights)
+	return true
+
+func _prepare(view,layout:Dictionary) -> Array[Vector3]:
 	pendants.clear()
 	diffusers.clear()
 	hood_lights.clear()
@@ -819,40 +839,40 @@ func build(view,layout:Dictionary) -> void:
 	_walls(layout,cells,blocked)
 	_light_switch(layout.get("lightSwitch",{}))
 	_medical_kit(layout.get("firstAid",layout.get("lightSwitch")))
-	for obj in layout.objects:
-		var model:=view.placed.get(obj.id) as Node3D
-		if not model:continue
-		if obj.definitionId in TABLES or view.library.index[model.get_meta("model_key")].has("top_radius"):
-			_table(model,obj,view.library)
-			if lights.any(func(p:Vector3):return Vector2(p.x,p.z).distance_squared_to(Vector2(model.position.x,model.position.z))<.81):continue
-			var finish:=ENAMEL if obj.definitionId.begins_with("table-") or obj.definitionId.begins_with("bar-") else "9d402f"
-			_pendant(high,model.position+Vector3.UP*2.165,finish)
-		elif obj.definitionId in view.parlor_art.SIZES:
-			# Light the face of the cabinet, or the two halves of the felt.
-			var front:=.36 if obj.definitionId=="dart-board" else 0.
-			for side in [-.58,.58] if obj.definitionId=="pool-table" else [0.]:
-				var point:=model.position+model.basis*Vector3(side,2.165,front)
-				if not lights.any(func(p:Vector3):return Vector2(p.x,p.z).distance_squared_to(Vector2(point.x,point.z))<.81):
-					_pendant(high,point,ENAMEL)
-					lights.append(point)
-		elif obj.definitionId in ["host-stand","host-stand-pro"]:
-			if obj.definitionId=="host-stand" and obj.get("variant")!="alternate":_host(model)
-			# Hang a shade over the ledger, a little forward of the sign.
-			# Keep the light with the stand even when it faces a side wall.
-			var point:=model.position*Vector3(1,0,1)+model.basis*Vector3(0,2.165,.13)
-			if not lights.any(func(p:Vector3):return Vector2(p.x,p.z).distance_squared_to(Vector2(point.x,point.z))<.49):
+	return lights
+
+func _decorate(view,obj:Dictionary,lights:Array[Vector3]) -> void:
+	var model:=view.placed.get(obj.id) as Node3D
+	if not model:return
+	if obj.definitionId in TABLES or view.library.index[model.get_meta("model_key")].has("top_radius"):
+		_table(model,obj,view.library)
+		if lights.any(func(p:Vector3):return Vector2(p.x,p.z).distance_squared_to(Vector2(model.position.x,model.position.z))<.81):return
+		var finish:=ENAMEL if obj.definitionId.begins_with("table-") or obj.definitionId.begins_with("bar-") else "9d402f"
+		_pendant(high,model.position+Vector3.UP*2.165,finish)
+	elif obj.definitionId in view.parlor_art.SIZES:
+		# Light the face of the cabinet, or the two halves of the felt.
+		var front:=.36 if obj.definitionId=="dart-board" else 0.
+		for side in [-.58,.58] if obj.definitionId=="pool-table" else [0.]:
+			var point:=model.position+model.basis*Vector3(side,2.165,front)
+			if not lights.any(func(p:Vector3):return Vector2(p.x,p.z).distance_squared_to(Vector2(point.x,point.z))<.81):
 				_pendant(high,point,ENAMEL)
-		elif obj.definitionId=="bar-well":
-			_counter_light(model)
-			for side in [-1.,1.]:
-				var point:=model.position+model.basis*Vector3(side*.49,2.165,.12)
-				if not lights.any(func(p:Vector3):return Vector2(p.x,p.z).distance_squared_to(Vector2(point.x,point.z))<.81):
-					_pendant(high,point,ENAMEL)
-		elif obj.definitionId=="range":_hood(model.position*Vector3(1,0,1),model.rotation.y)
-		elif obj.definitionId=="service-station":_fountain(model,Taps.capacity(obj))
-		elif obj.get("variant")!="alternate":
-			match obj.definitionId:
-				"prep":_prep(model)
-				"pass":_pass(model)
-	lights.append_array(pendants)
-	_ceiling(view,layout,lights)
+				lights.append(point)
+	elif obj.definitionId in ["host-stand","host-stand-pro"]:
+		if obj.definitionId=="host-stand" and obj.get("variant")!="alternate":_host(model)
+		# Hang a shade over the ledger, a little forward of the sign.
+		# Keep the light with the stand even when it faces a side wall.
+		var point:=model.position*Vector3(1,0,1)+model.basis*Vector3(0,2.165,.13)
+		if not lights.any(func(p:Vector3):return Vector2(p.x,p.z).distance_squared_to(Vector2(point.x,point.z))<.49):
+			_pendant(high,point,ENAMEL)
+	elif obj.definitionId=="bar-well":
+		_counter_light(model)
+		for side in [-1.,1.]:
+			var point:=model.position+model.basis*Vector3(side*.49,2.165,.12)
+			if not lights.any(func(p:Vector3):return Vector2(p.x,p.z).distance_squared_to(Vector2(point.x,point.z))<.81):
+				_pendant(high,point,ENAMEL)
+	elif obj.definitionId=="range":_hood(model.position*Vector3(1,0,1),model.rotation.y)
+	elif obj.definitionId=="service-station":_fountain(model,Taps.capacity(obj))
+	elif obj.get("variant")!="alternate":
+		match obj.definitionId:
+			"prep":_prep(model)
+			"pass":_pass(model)

@@ -130,9 +130,12 @@ func _after_boarding() -> void:
 		capture.render_target_update_mode=SubViewport.UPDATE_WHEN_VISIBLE
 
 func prime(view) -> void:
-	# Expose the actual textured panes to the hidden cabin draw. Leave the
-	# rear camera idle until the driver boards in the live street world.
+	# Compile the rear view once along with the dashboard. A parked car
+	# inside a home preview has a separate world until actual departure.
 	if not capture:_allocate(view)
+	if view.inside_id.is_empty() and is_instance_valid(view.car):
+		camera.global_transform=view.car.global_transform*rear
+		capture.render_target_update_mode=SubViewport.UPDATE_ONCE
 	for pane in panes:pane.show()
 
 func update(view,_dt:float) -> void:

@@ -34,7 +34,12 @@ func run() -> void:
 	Hitches.snapshot({"layout":{"width":68,"height":46,"crewPositions":[{}]},"serverTime":321,"parties":[{"name":"PRIVATE"}]},501)
 	Hitches.record(&"guest_routes",Time.get_ticks_usec()-36000)
 	Hitches.prev=Time.get_ticks_usec()-39000
+	Hitches.before_draw=Hitches.prev+15000
+	Hitches.after_draw=Hitches.prev+35000
 	Hitches.boundary()
+	for i in 2:
+		Hitches.prev=Time.get_ticks_usec()-7000
+		Hitches.boundary()
 	var street:=Street.new()
 	root.add_child(street)
 	Hitches.watch(street)
@@ -50,6 +55,8 @@ func run() -> void:
 	var row:Dictionary=JSON.parse_string(lines[-1])
 	if row.scene.get("loading_phase")!="shaders":
 		return fail("Missing room warmup phase")
+	if row.scene.snapshot_sequence!=1 or row.scene.draw_span_ms!=20 or row.scene.before_draw_ms!=15 or row.next_ms.size()!=2 or not row.build:
+		return fail("Incorrect trace intervals or context")
 	if row.scene.server_ms!=321 or row.stages_ms.guest_routes<36. or row.frame_ms<39. or "PRIVATE" in lines[-1]:
 		return fail("Missing stage timing or unexpected packet contents")
 	file.close()

@@ -3,33 +3,82 @@ extends RefCounted
 ## UVs, relief changes and the half-metre tile seams stay in world space.
 const PATCH:=4
 
+# Clustered Forward+ selects lights per fragment. The compatibility and
+# mobile paths need the conservative split even for otherwise identical cells.
+static func light_bounds(view) -> Array[AABB]:
+	var boxes:Array[AABB]=[]
+	if DisplayServer.get_name()!="headless" and RenderingServer.get_current_rendering_method()=="forward_plus":return boxes
+	for lamp in view.overhead+view.weather.windows:boxes.append(lamp.transform*lamp.get_aabb())
+	return boxes
+
+# A staged room owns this cursor. Only the final scene owns nodes across
+# slices. A cancellation can discard this object without leaking templates.
+var root:Node3D
+var bounds:Array[AABB]=[]
+var limit:=0
+var surfaces:={}
+var cursor:=0
+var keys:Array=[]
+var current:=0
+var parts:Array=[]
+var patches:Array=[]
+var piece:=0
+var patch:=0
+
 static func build(view,cells:Array) -> void:
-	var floor_root:=Node3D.new()
-	floor_root.name="FloorTiles"
-	view.dressing.add_child(floor_root)
-	var bounds:Array[AABB]=[]
-	for lamp in view.overhead+view.weather.windows:bounds.append(lamp.transform*lamp.get_aabb())
-	var limit:=int(ProjectSettings.get_setting("rendering/limits/opengl/max_lights_per_object",8))
-	var surfaces:={}
-	for cell in cells:
+	var build_state:=new()
+	build_state.advance(view,cells,0)
+
+static func pieces(view,key:String) -> Array:
+	var tile:Node3D=view.finishes.instantiate(view.library,key)
+	var result:=[]
+	for part:MeshInstance3D in tile.find_children("*","MeshInstance3D",true,false):
+		var local:=part.transform
+		var parent:=part.get_parent()
+		while parent!=tile:
+			local=parent.transform*local
+			parent=parent.get_parent()
+		result.append([part.mesh,local])
+	tile.free()
+	return result
+
+func advance(view,cells:Array,until:int) -> bool:
+	if not root:
+		root=Node3D.new()
+		root.name="FloorTiles"
+		view.dressing.add_child(root)
+		bounds=light_bounds(view)
+		limit=int(ProjectSettings.get_setting("rendering/limits/opengl/max_lights_per_object",8))
+	while cursor<cells.size():
+		var cell:Dictionary=cells[cursor]
 		var key:String=view.ids.get(cell.surfaceId,"B001")
-		if not surfaces.has(key):surfaces[key]={}
+		if not surfaces.has(key):
+			surfaces[key]={}
+			keys.append(key)
 		var chunks:Dictionary=surfaces[key]
 		var pos:=Vector2i(cell.x,cell.y)
 		var chunk:=pos/PATCH
 		if not chunks.has(chunk):chunks[chunk]=[]
 		chunks[chunk].append(Vector3(pos.x+.5,0.,pos.y+.5)*.5)
-	for key in surfaces:
-		var tile:Node3D=view.finishes.instantiate(view.library,key)
-		for part:MeshInstance3D in tile.find_children("*","MeshInstance3D",true,false):
-			var local:=part.transform
-			var parent:=part.get_parent()
-			while parent!=tile:
-				local=parent.transform*local
-				parent=parent.get_parent()
-			for points in surfaces[key].values():
-				_patch(floor_root,part.mesh,local,points,bounds,limit)
-		tile.free()
+		cursor+=1
+		if until and cursor%32==0 and Time.get_ticks_usec()>=until:return false
+	while current<keys.size():
+		if not patches:
+			var key:String=keys[current]
+			parts=pieces(view,key)
+			patches=surfaces[key].values()
+			if until and Time.get_ticks_usec()>=until:return false
+		while piece<parts.size():
+			while patch<patches.size():
+				_patch(root,parts[piece][0],parts[piece][1],patches[patch],bounds,limit)
+				patch+=1
+				if until and Time.get_ticks_usec()>=until:return false
+			patch=0
+			piece+=1
+		piece=0
+		patches=[]
+		current+=1
+	return true
 
 static func _patch(parent:Node3D,mesh:Mesh,local:Transform3D,points:Array,lights:Array[AABB],limit:int) -> void:
 	if points.size()==1:

@@ -2,6 +2,7 @@ extends Node
 ## A block streams its nearest permitted ground floor into the street World3D.
 ## Door admission changes who can interact, never who can preview a private lot.
 const Room=preload("res://scripts/home_room.gd")
+const Jobs=preload("res://scripts/frame_jobs.gd")
 const PATH:="/v1/housing/visits"
 const REACH:=30.
 var trip
@@ -43,7 +44,7 @@ func step(dt:float) -> void:
 	if handle==Transform2D.IDENTITY:return
 	var street=trip.street
 	var lens:Camera3D=street.lens
-	if staged and cursor>=0 and candidate.id==doorway.id:build_more()
+	if staged and cursor>=0 and candidate.id==doorway.id:build_more(true)
 	var allowed:=not unlocked.is_empty() and cursor<0
 	var clear:=allowed
 	if staged and candidate.id==doorway.id and street.entering_door==Vector2i(2,staged.draft.entry.x) and is_instance_valid(staged.front_leaf):
@@ -158,17 +159,30 @@ func _process(dt:float) -> void:
 		return
 	build_more()
 
-func build_more() -> void:
-	var objects:Array=staged.draft.plan.objects
-	var until:=Time.get_ticks_usec()+1000
-	while cursor<objects.size() and Time.get_ticks_usec()<until:
-		staged.furnish(objects[cursor])
-		cursor+=1
-	if cursor==objects.size():
-		staged.refresh()
-		staged.perspective(true)
+func build_more(at_handle:=false) -> void:
+	if not staged or cursor<0:return
+	var started:=Jobs.start(&"home_furnish",at_handle)
+	if not started:return
+	# Account for street work first. Once the player reaches for the
+	# handle, keep making progress even on an otherwise full frame.
+	var budget:=maxi(1200,Jobs.slice_us(2000)) if at_handle else Jobs.slice_us(1000)
+	var complete:=_furnish_until(started+budget)
+	if complete:
 		trip.street.show_room(candidate,staged)
 		cursor=-1
+	Jobs.finish(&"home_furnish",started)
+
+func _furnish_until(until:int) -> bool:
+	if not staged.start_approach(until):return false
+	if staged.prepared_room:
+		if not staged.furnish_slice(maxi(1,until-Time.get_ticks_usec())):return false
+		if Time.get_ticks_usec()>=until:return false
+	var objects:Array=staged.draft.plan.objects
+	while cursor<objects.size():
+		staged.furnish(objects[cursor])
+		cursor+=1
+		if Time.get_ticks_usec()>=until:return false
+	return staged.finish_approach(until)
 
 func received(ok:bool,data:Dictionary,_code:int,place:Dictionary) -> void:
 	pending=false
@@ -190,6 +204,10 @@ func prepare(place:Dictionary,data:Dictionary) -> void:
 		var stairs:Dictionary=draft.plan.stairs
 		draft.set_stairwell(Rect2i(stairs.x,stairs.y,stairs.width,stairs.height))
 	staged=Room.new()
+	if place.get("mine",false):
+		var bootstrap=trip.game.get("bootstrap")
+		if bootstrap is Dictionary:
+			staged.fixed_shadows.bind_home(str(place.get("ownerId","")),str(bootstrap.get("character",{}).get("id","")),str(place.id),0)
 	staged.live_address=true
 	staged.weather.own_sky=false
 	staged.process_mode=PROCESS_MODE_DISABLED
@@ -199,7 +217,7 @@ func prepare(place:Dictionary,data:Dictionary) -> void:
 	staged.viewport_3d.size=Vector2i(2,2)
 	staged.dark_floors=trip.street.light_states.get(place.id,{}).duplicate(true)
 	staged.match_site(trip.street.room_frame(place,draft.limit.size).basis.x.length())
-	staged.setup(draft,true)
+	staged.setup(draft,true,true)
 
 func take(session:Dictionary) -> Room:
 	if not staged:return null

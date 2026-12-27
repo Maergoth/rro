@@ -20,6 +20,10 @@ var renderer
 var rng:=RandomNumberGenerator.new()
 var cars:Array[Dictionary]=[]
 var walkers:Array[Dictionary]=[]
+# Models in reserve have no route, collision, shadow or spawn time. They
+# belong to the district and only join the simulation on a normal spawn.
+var ready_cars:Array[Dictionary]=[]
+var ready_walkers:Array[Actor]=[]
 var fleet:Array[Dictionary]=[]
 var pending:ArtImport
 var task:=-1
@@ -72,7 +76,7 @@ func tint_new_meshes() -> void:
 
 func _exit_tree() -> void:
 	if task>=0:
-		WorkerThreadPool.wait_for_task_completion(task)
+		preload("res://scripts/worker_retirement.gd").submit(pending,task)
 		task=-1
 		pending=null
 
@@ -94,13 +98,15 @@ func choose_fleet(stock:Dictionary={}) -> void:
 		car.paint_seed=rng.randi_range(1,65535)
 		fleet.append(car)
 
-func car_ready() -> bool:
+func car_ready(reserving:=false) -> bool:
+	if ready_cars and not reserving:return true
 	# Limit the work in flight to the single body needed next. All file I/O
 	# and GLTF decoding run before the frame that attaches the new actor.
 	if fleet.is_empty():choose_fleet()
-	if cars.size()>=fleet.size():return false
+	var index:=cars.size()+ready_cars.size()
+	if index>=fleet.size():return false
 	if not pending:
-		var slot:Dictionary=fleet[cars.size()]
+		var slot:Dictionary=fleet[index]
 		pending=ArtImport.new(Art.path(slot.code,slot.trim))
 		task=WorkerThreadPool.add_task(pending.parse,false,"Passing vehicle")
 	if task>=0:
@@ -110,7 +116,7 @@ func car_ready() -> bool:
 	return true
 
 func make_car() -> Dictionary:
-	var car:Dictionary=fleet[cars.size()]
+	var car:Dictionary=fleet[cars.size()+ready_cars.size()]
 	var root:=Node3D.new()
 	var model:=Art.instance(renderer,car.code,car.trim,pending,car.paint_seed)
 	pending=null
@@ -158,15 +164,18 @@ func stage_body(actor:Actor,parts:PackedStringArray) -> bool:
 		if Time.get_ticks_usec()-start>=1100:return false
 	return true
 
-func wardrobe_ready() -> bool:
+func wardrobe_ready(reserving:=false) -> bool:
+	if ready_walkers and not reserving:return true
 	# Both roles require the same base skeleton. Let the driver's import
 	# finish first instead of decoding and installing it twice on arrival.
 	if street.driver and not window_mode:return false
 	var started:=Time.get_ticks_usec()
 	if not outfit:
-		next_look=Appearance.visitor(street.region+"/pedestrian/"+str(walkers.size()),walkers.size())
+		var index:=walkers.size()+ready_walkers.size()
+		next_look=Appearance.visitor(street.region+"/pedestrian/"+str(index),index)
 		next_parts=Actor.outfit(next_look)
 		outfit=Import.new(next_parts)
+		if reserving:outfit.prefetch(renderer)
 	var done:=outfit.advance(renderer)
 	if done:
 		if not next_walker:
@@ -180,7 +189,6 @@ func wardrobe_ready() -> bool:
 func make_walker() -> Node3D:
 	var actor:=next_walker
 	next_walker=null
-	actor.scale=Vector3.ONE*ScaleGuide.ACTOR*rng.randf_range(.95,1.05)
 	actor.style(next_look)
 	outfit=null
 	next_look={}
@@ -188,9 +196,28 @@ func make_walker() -> Node3D:
 	tint_new_meshes()
 	return actor
 
+# Only prebuild the current local density. Work that misses the loading
+# window continues at the same indices even as spawns consume the reserve.
+func reserve_needed() -> bool:
+	return (cars.size()+ready_cars.size()<mini(counts.x,fleet.size())
+		or (not street.driver and walkers.size()+ready_walkers.size()<counts.y))
+
+func reserve_step() -> void:
+	if cars.size()+ready_cars.size()<counts.x and car_ready(true):
+		ready_cars.append(make_car())
+		return
+	if walkers.size()+ready_walkers.size()<counts.y and wardrobe_ready(true):
+		ready_walkers.append(make_walker())
+
 func add_one(group:Array[Dictionary],pedestrian:bool) -> void:
 	var started:=Time.get_ticks_usec()
-	var person:Dictionary={"node":make_walker()} if pedestrian else make_car()
+	var person:Dictionary
+	if pedestrian:
+		var actor:Actor=ready_walkers.pop_front() if ready_walkers else make_walker()
+		# Keep random draws at activation, independent of load speed.
+		actor.scale=Vector3.ONE*ScaleGuide.ACTOR*rng.randf_range(.95,1.05)
+		person={"node":actor}
+	else:person=ready_cars.pop_front() if ready_cars else make_car()
 	person.normal_scale=person.node.scale
 	person.node.scale=person.normal_scale*window_scale
 	person.merge({"point":Vector2.ZERO,"dir":Vector2.RIGHT,"speed":0.,

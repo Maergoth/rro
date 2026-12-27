@@ -37,6 +37,21 @@ func verify_group(material:ShaderMaterial,group:int,on:bool) -> void:
 	check(pages.get_width()==(512 if group==Normals.ACTOR else 384),"Resolution")
 
 func inspect() -> void:
+	var prep:=preload("res://scripts/street_preparation.gd").new()
+	prep.read_ground=true
+	prep.normals={Normals.TRIM:[],Normals.YARD:[]}
+	prep.prepare_surfaces()
+	check(prep.normals[Normals.TRIM][4]==prep.normals[Normals.YARD][6],"Shared woven page decoded twice")
+	for id:String in ["steel","timber"]:
+		var reference:=Image.new()
+		reference.load_webp_from_buffer(FileAccess.get_file_as_bytes(Outdoor.ROOT+"relief-"+id+".bin"))
+		reference.generate_mipmaps()
+		check(prep.details[id].get_data()==reference.get_data(),"Native mip chain "+id)
+		reference.clear_mipmaps()
+		reference.convert(Image.FORMAT_RGBA8)
+		reference.generate_mipmaps()
+		check(prep.normals[Normals.TRIM][Normals.SETS[Normals.TRIM].find(id)].get_data()==reference.get_data(),"RGBA mip chain "+id)
+	prep=null
 	Engine.set_meta("rro_video",{"surfaces":0,"characters":2})
 	var lib:=Library.new()
 	var cabinet:=lib.instantiate("F001")

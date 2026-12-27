@@ -4,6 +4,7 @@ extends "res://scripts/service_props.gd"
 var dispenser:=preload("res://scripts/dispenser_art.gd").new()
 const Glass=preload("res://scripts/table_glass.gd")
 const Orders=preload("res://scripts/bar_tickets.gd")
+const Hitches=preload("res://scripts/frame_hitches.gd")
 const NAVY:="173442"
 const ENAMEL:="22636a"
 const BRASS:="e8b05b"
@@ -21,6 +22,7 @@ const ICE_BIN:=Vector3(-.65,.94,.21)
 const BOTTLES:=["174d49","953b31","bb7428","366893","663f69","2f7060","d5844f"]
 const LABELS:=["fdf0c9","ffd987","68342b","cedecb","faead6","eea461","6b2e23"]
 var stations:={}
+var displayed:={}
 var orders:Orders
 var training:={}
 
@@ -345,29 +347,43 @@ func pass_ticket(cup:Node3D,title:String,where:String,offset:Vector3,front:float
 
 func sync(view,data:Dictionary) -> void:
 	if not stations:
+		displayed.clear()
 		if is_instance_valid(orders):
 			orders.queue_free()
 			orders=null
 		return
 	var occupied:={}
+	var before:=Time.get_ticks_usec()
 	var bar:Dictionary=data.get("bar",{})
 	for id in stations:
 		if stations[id]:_ice_state(stations[id][0].get_parent(),bar.get("ice",{}).get(id,{}))
+	before=Hitches.record(&"bar_ice",before)
 	if bar.has("tickets") and not is_instance_valid(orders):
 		orders=Orders.new()
 		view.add_child(orders)
 	if is_instance_valid(orders):
 		orders.training=training
 		orders.sync(view,data,stations)
+	before=Hitches.record(&"bar_tickets",before)
 	for drink in bar.get("ready",[]):
 		var well:String=drink.wellId
 		var slot:=int(drink.slot)-1
 		if not stations.has(well) or slot<0 or slot>=stations[well].size():continue
 		var cup=stations[well][slot]
 		occupied[cup]=true
+		# The printer and ice run independently of the ready drinks. Compare
+		# the actual presentation and pickup identity, even for a reused slot.
+		if displayed.get(cup)==drink:continue
+		displayed[cup]=drink.duplicate(true)
 		cup.fill_bar(drink,6,view.serving_trays)
 		var destination:="Open pour" if not drink.get("seat",1) else "%s · Seat %d"%[drink.get("tableLabel","Bar"),int(drink.get("seat",1))]
 		pass_ticket(cup,drink.get("label",str(drink.drinkId).capitalize()),destination,Vector3(-.105 if slot%2==0 else .105,.03,0.),-1.)
 		cup.set_meta("glass_id",drink.get("id",""))
+	for cup in displayed.keys():
+		if not occupied.has(cup):displayed.erase(cup)
 	for cups in stations.values():
-		for cup in cups:cup.visible=occupied.has(cup)
+		for cup in cups:
+			var show_cup:=occupied.has(cup)
+			if cup.visible!=show_cup:cup.visible=show_cup
+			if not show_cup and cup.has_meta("glass_id"):cup.remove_meta("glass_id")
+	Hitches.record(&"bar_glasses",before)

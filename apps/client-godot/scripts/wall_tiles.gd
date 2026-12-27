@@ -46,24 +46,36 @@ func panel(parent:Node3D,key:String,point:Vector3,yaw:float) -> Node3D:
 	var group:=Vector3i(roundi(yaw*2/PI),roundi(point.dot(wall.basis.z)*4),
 		floori(point.dot(wall.basis.x)/RUN_METRES))
 	if not styles.has(key):styles[key]={}
-	var runs:Dictionary=styles[key]
-	if not runs.has(group):runs[group]=[]
-	runs[group].append(wall)
+	var groups:Dictionary=styles[key]
+	if not groups.has(group):groups[group]=[]
+	groups[group].append(wall)
 	return wall
 
+var keys:Array=[]
+var lights:Array[AABB]=[]
+var limit:=0
+var style:=0
+var parts:Array=[]
+var runs:Array=[]
+var piece:=0
+var cursor:=0
+
 func build(view) -> void:
-	var lights:Array[AABB]=[]
-	for lamp in view.overhead+view.weather.windows:lights.append(lamp.transform*lamp.get_aabb())
-	var limit:=int(ProjectSettings.get_setting("rendering/limits/opengl/max_lights_per_object",8))
-	for key in styles:
-		var sample:Node3D=view.finishes.instantiate(view.library,key)
-		for part:MeshInstance3D in sample.find_children("*","MeshInstance3D",true,false):
-			var local:=part.transform
-			var parent:=part.get_parent()
-			while parent!=sample:
-				local=parent.transform*local
-				parent=parent.get_parent()
-			for run:Array in styles[key].values():
+	advance(view,0)
+
+func advance(view,until:int) -> bool:
+	if not keys:
+		keys=styles.keys()
+		lights=Tiles.light_bounds(view)
+		limit=int(ProjectSettings.get_setting("rendering/limits/opengl/max_lights_per_object",8))
+	while style<keys.size():
+		if not runs:
+			parts=Tiles.pieces(view,keys[style])
+			runs=styles[keys[style]].values()
+			if until and Time.get_ticks_usec()>=until:return false
+		while piece<parts.size():
+			while cursor<runs.size():
+				var run:Array=runs[cursor]
 				var first:Node3D=run[0]
 				# The full-height bounds contain the cut-down divider too.
 				# Test in wall space so the floor patcher can split a group
@@ -77,5 +89,12 @@ func build(view) -> void:
 					for box in lights:local_lights.append(inverse*box)
 				var points:=[]
 				for panel_node:Node3D in run:points.append(inverse*panel_node.position)
-				Tiles._patch(first,part.mesh,local,points,local_lights,limit)
-		sample.free()
+				Tiles._patch(first,parts[piece][0],parts[piece][1],points,local_lights,limit)
+				cursor+=1
+				if until and Time.get_ticks_usec()>=until:return false
+			cursor=0
+			piece+=1
+		piece=0
+		runs=[]
+		style+=1
+	return true

@@ -753,6 +753,12 @@ func run() -> void:
 	var venue:Dictionary=stops[0]
 	var picker=game.travel.choice
 	picker.buttons.dine.pressed.emit()
+	# The server's first eligible venue can be several pages away in
+	# Maps, which sorts the directory by distance from the parked car.
+	for page in outside.places.size():
+		if picker.buttons.has(venue.id) or not picker.buttons.has("next") or picker.buttons.next.disabled:break
+		picker.buttons.next.pressed.emit()
+	assert(picker.buttons.has(venue.id),"Accessible dining destination missing from Maps")
 	picker.buttons[venue.id].pressed.emit()
 	preload("board-trip.gd").select_mode(picker)
 	await preload("board-trip.gd").follow_route(outside)

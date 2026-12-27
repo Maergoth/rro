@@ -73,6 +73,16 @@ func run() -> void:
 	check(true,"Camera outside the building")
 	room.lens.position.z=6.
 	check(false,"Return inside")
+	assert(room.street_sight.can_see(room.lens,Vector2(8.,4.),room.WALL_HEIGHT),"A smaller edited floor can move an unmoved camera outside")
+	check(false,"Restored floor dimensions")
+	var parent:=room.lens.get_parent() as Node3D
+	var pose:=room.lens.global_transform
+	parent.position+=Vector3(20.,0.,0.)
+	room.lens.global_transform=pose
+	check(true,"An unchanged camera can be outside after a room transform")
+	parent.position-=Vector3(20.,0.,0.)
+	room.lens.global_transform=pose
+	check(false,"Restored room transform")
 	room.eye_level(false)
 	assert(room.lot.visible and room.scenery.visible)
 	room.set_frontage({},[],[],{"id":"farm","width":16,"height":24,"area":"Rural"})

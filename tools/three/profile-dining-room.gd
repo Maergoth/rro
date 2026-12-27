@@ -2,6 +2,8 @@ extends SceneTree
 ## Replay a disposable full employee view in isolation. No sockets, writes or player data.
 ## Use --headless for animation and snapshot CPU. Pass -- <snapshot> render for a short GPU run.
 ## Append <output-dir> breakdown for isolated draw controls. Add quick for a short shared-PC probe.
+## frame-log retains individual timings with normal screenshots. first-use
+## measures the first order immediately after the production loading cover.
 ## Use poses instead of breakdown to hold distant or all seated diner poses without hiding meshes.
 ## Use render <output-dir> saved background long with an isolated display.cfg to time a one-minute pan.
 ## Historical replays advance 1/120 s each draw. Add step60 to measure the 60 Hz animation workload.
@@ -42,6 +44,7 @@ func seated_snapshot(text:String) -> Dictionary:
 	return data
 
 func run() -> void:
+	seed(387519)
 	var args:=OS.get_cmdline_user_args()
 	var path:=args[0] if args else "res://../../run/floor-pass/flagship-replay.json"
 	var text:=FileAccess.get_file_as_string(path)
@@ -49,10 +52,11 @@ func run() -> void:
 	var render:bool="render" in args and DisplayServer.get_name()!="headless"
 	var poses:=render and "poses" in args
 	var breakdown:=render and ("breakdown" in args or poses)
+	var record:=breakdown or (render and "frame-log" in args)
 	var quick:=render and "quick" in args
 	var step:=1./60. if "step60" in args else DT
 	var saved_run:=render and "saved" in args
-	if (breakdown or saved_run) and (args.size()<3 or not DirAccess.dir_exists_absolute(args[2])):
+	if (record or saved_run) and (args.size()<3 or not DirAccess.dir_exists_absolute(args[2])):
 		push_error("Provide a replay and an existing output directory before the diagnostic options")
 		room.free()
 		quit(1)
@@ -105,12 +109,12 @@ func run() -> void:
 	room.playable=true
 	if not saved_run:root.size=Vector2i(1280,720)
 	if render and "background" in args:root.position=Vector2i(20000,20000)
+	# The control run retains the import cache but disables garment batching
+	# and its distance-based meshes before _ready starts the background job.
+	if "original-outfits" in args:room.diners.outfits.initialized=true
 	root.add_child(room)
 	room.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	room.set_process(false)
-	# The control run retains the import cache but disables garment batching
-	# and its distance-based meshes. Keep all diners, lighting and walls.
-	if "original-outfits" in args:room.diners.outfits.initialized=true
 	var fixed_size:=Vector2i.ZERO
 	if "1440p" in args or "720p" in args or breakdown or saved_run:
 		# Disengage window DPI and preview scaling for the fixed target.
@@ -143,6 +147,32 @@ func run() -> void:
 		await profile_saved(args,fixed_size,text.sha256_text())
 		return
 	var views:={"floor":[Vector3(10.,1.46,1.2),Vector3(9.5,1.16,18.)],"kitchen":[Vector3(24.,1.46,7.),Vector3(33.,1.1,8.)]}
+	if render and "first-use" in args:
+		var cover:=preload("res://scripts/room_loading.gd").new()
+		root.add_child(cover)
+		cover.display("Kitchen")
+		room.lens.look_at_from_position(views.kitchen[0],views.kitchen[1])
+		await cover.warm(room)
+		var begin:=Time.get_ticks_usec()
+		var count:=cover.pipeline_count()
+		var example:=Node3D.new()
+		room.lens.add_child(example)
+		example.position=Vector3(0,0,-.65)
+		var ordered=[room.grill._pan(true,true,"grill"),room.grill._steam(),room.grill._food("house","Burger","grill",4)]
+		for i in ordered.size():
+			var node:=MeshInstance3D.new()
+			node.mesh=ordered[i]
+			node.position.x=(i-1)*.26
+			example.add_child(node)
+		var setup:=Time.get_ticks_usec()-begin
+		for i in 12:await RenderingServer.frame_post_draw
+		print("First grill setup us ",setup," pipelines ",cover.pipeline_count()-count," 12 draws us ",Time.get_ticks_usec()-begin)
+		example.free()
+		cover.free()
+		room.queue_free()
+		await process_frame
+		quit(0)
+		return
 	var rid:=room.viewport_3d.get_viewport_rid()
 	var passes:=["floor","kitchen"]
 	var normal_cadence:=room.diners.cadence
@@ -195,6 +225,7 @@ func run() -> void:
 		var gpu:=[]
 		var warmup:=12 if quick and stage!="floor" else 24
 		var count:=(24 if quick else 90) if render else 240
+		if render and "extended" in args:count=600
 		var last:=Time.get_ticks_usec()
 		for i in warmup+count:
 			var before:=Time.get_ticks_usec()
@@ -217,7 +248,7 @@ func run() -> void:
 					var v:=RenderingServer.viewport_get_measured_render_time_gpu(rid)*1000.
 					if c>0:cpu.append(c)
 					if v>0:gpu.append(v)
-					if breakdown:
+					if record:
 						rows.append("%s,%d,%d,%d,%d,%d,%s,%s,%d,%d,%d"%[stage,i-warmup,roundi(Time.get_unix_time_from_system()*1000.),now-last,costs.back(),spans.back(),str(c) if c>0 else "",str(v) if v>0 else "",calls.back(),primitives.back(),active])
 				last=now
 		print(stage," ",("all room scripts" if render else "diner animation")," ",dist(costs))
@@ -232,13 +263,14 @@ func run() -> void:
 				assert(room.hardware.effect and room.hardware.effect.dispatches>0)
 				var shadowed:=(room.overhead+room.weather.windows).filter(func(light):return light.shadow_enabled).size()
 				print("Fixture shadows ",shadowed," contact tier ",Engine.get_meta("rro_video").rays)
-				assert(shadowed>=2 and shadowed<=8 and room.shadow_owner.shadow_enabled)
+				# Fourteen steady lights and two overlap slots during a handoff.
+				assert(shadowed>=2 and shadowed<=16 and room.shadow_owner.shadow_enabled)
 				assert(Engine.get_meta("rro_video").rays==2 and Video.rt_mask()==5)
 				print("Hardware dispatches ",room.hardware.effect.dispatches," scene updates ",room.hardware.effect.builds)
 			var suffix:="-"+tier.to_lower().replace(" ","-") if tier else ""
 			if "dlss" in args:suffix+="-dlss"
 			if args.size()>2 and not breakdown:room.viewport_3d.get_texture().get_image().save_png(args[2].path_join("crowd-"+key+suffix+".png"))
-	if breakdown:
+	if record:
 		var output:=FileAccess.open(args[2].path_join("frames-"+RenderingServer.get_current_rendering_method()+".csv"),FileAccess.WRITE)
 		if not output:
 			push_error("Could not write frame timings to the replay output directory")

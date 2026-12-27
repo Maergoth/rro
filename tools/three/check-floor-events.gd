@@ -206,14 +206,26 @@ func run() -> void:
 	for key in ["wash0","trash","repair"]:
 		if not events.props[key].find_children("*","Label3D",true,false).is_empty():return fail("Untrained label "+key)
 	if view.alerts.fault.get_node("IncidentLabel").visible:return fail("Untrained incident label")
+	var rack_before=events.props.wash0
+	var repair_before=events.props.repair
 	frame.floorHints={"dishes":true}
 	view.update_snapshot(frame)
+	if events.props.wash0!=rack_before or events.props.repair!=repair_before:return fail("Hints replaced stable cleaning targets")
 	if events.props.wash0.find_children("*","Label3D",true,false)[0].text!="3 dirty":return fail("Intake Order missing count")
+	frame.cleanup.dishes=4
+	view.update_snapshot(frame)
+	if events.props.wash0!=rack_before or rack_before.find_children("*","Label3D",true,false)[0].text!="4 dirty":return fail("Rack not updated in place")
+	frame.cleanup.dishes=3
 	if not events.props.trash.find_children("*","Label3D",true,false).is_empty():return fail("Intake Order leaked waste")
 	frame.floorHints={"trash":true,"faults":true,"incidents":true}
 	view.update_snapshot(frame)
 	if events.props.trash.find_children("*","Label3D",true,false):return fail("Trash should show its contents without a label")
 	if events.props.repair.find_children("*","Label3D",true,false)[0].text!="Blocked drain":return fail("Machine Ear missing clog")
+	frame.tasks[1].context.damageReport=true
+	view.update_snapshot(frame)
+	if events.props.repair!=repair_before or repair_before.find_children("*","Label3D",true,false)[0].text!="Equipment fault":return fail("Stale maintenance target")
+	frame.tasks[1].context.erase("damageReport")
+	view.update_snapshot(frame)
 	if not view.alerts.fault.get_node("IncidentLabel").visible:return fail("Room Scan missing incident")
 	if not events.props.wash0.find_children("*","Label3D",true,false).is_empty():return fail("Previous player count persisted")
 	frame.layout.objects.append({"id":"dining","definitionId":"table-four","x":6,"y":5,"rotation":0})

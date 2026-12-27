@@ -92,6 +92,29 @@ func run() -> void:
 	check(posts==4 and not requested.has("streetKnown"),"No roster request behind a wall")
 	session.synced(true,join.merged({"streetPlayers":[]}),200)
 	check(players.others.size()==1,"Ignore late, hidden responses")
+	check(view.room.visible and view.viewport_3d.get_camera_3d()==view.lens,"The visible home and active camera must stay independent of the district")
+	view.mirrors.active=true
+	bridge.refresh_exterior()
+	check(street.district.visible,"An active mirror may face a different opening")
+	view.mirrors.active=false
+	view.open_site=true
+	bridge.refresh_exterior()
+	check(street.district.visible,"Keep unsealed exteriors visible")
+	view.open_site=false
+	view.set_meta("loading_phase","shaders")
+	bridge.refresh_exterior()
+	check(street.district.visible,"Keep prewarm draws")
+	view.remove_meta("loading_phase")
+	bridge.exit_path.append(Vector3.ZERO)
+	bridge.refresh_exterior()
+	check(street.district.visible,"Always restore the district for an exit")
+	bridge.exit_path.clear()
+	bridge.refresh_exterior()
+	check(not street.district.visible,"Resume culling after the last secondary view closes")
+	view.pitch=0.
+	view.eye_camera()
+	bridge.refresh_exterior()
+	check(street.district.visible,"Lens motion alone must restore the exterior before drawing")
 	view.eye_view=false
 	bridge.sync_view()
 	check(not bridge.is_processing() and not bridge.looking_out(),"No observation in build view")

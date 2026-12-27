@@ -51,6 +51,14 @@ func run() -> void:
 	elif not await b.load_download(data):
 		quit(1)
 		return
+	if b.load_times.has("prebuilt_blocks"):
+		check(not b.driving and not b.cockpit.visible and b.exterior_model.visible,"Parked setup changed boarding state")
+		check(b.activity.cars.is_empty() and b.activity.walkers.is_empty(),"Staging advanced the traffic simulation")
+		check(b.load_times.prebuilt_cars<=b.activity.counts.x and b.load_times.prebuilt_walkers<=b.activity.counts.y,"Preloading exceeded local density")
+		for item in b.activity.ready_cars:check(not item.node.visible,"A reserve car leaked into the street")
+		for person in b.activity.ready_walkers:check(not person.visible,"A reserve walker leaked into the street")
+		if DisplayServer.get_name()!="headless":
+			check(b.load_times.get("cabin_preview",false),"The nearby cabin was not drawn under cover")
 	var prefs:Dictionary=Engine.get_meta("rro_video",{})
 	if "--sync" not in OS.get_cmdline_user_args() and int(prefs.get("surfaces",2))>=2 and int(prefs.get("characters",2))>=2:
 		check(Street.Preparation.Normals.current(Street.Preparation.Normals.ACTOR)!=null,"First driver still needs to decode normal maps")
@@ -128,6 +136,10 @@ func run() -> void:
 	print("Peak stage times in ms ",peaks," final ",b.street_stats()," crossings ",crossings.size())
 	print("Contact probes 1200 hits ",probes," peak per-frame time ",peak_contact," us")
 	check(crossings.size()==1 and b.activity.walkers.size()>0 and b.activity.cars.size()>0,"The test must include walkers, cars and a chunk crossing")
+	if b.load_times.has("prebuilt_blocks"):
+		check(b.activity.ready_cars.is_empty() and b.activity.ready_walkers.is_empty(),"Travel did not consume the opening reserve")
+		for index in b.activity.cars.size():
+			check(is_same(b.activity.fleet[index],b.activity.cars[index]),"Reserve lost vehicle order")
 	process_frame.disconnect(measure)
 	b.free()
 	await process_frame

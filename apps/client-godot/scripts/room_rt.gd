@@ -15,6 +15,7 @@ var previous_doors:={}
 var last_blinds:={}
 var lamp_stamp:=[]
 var lamps:=PackedFloat32Array()
+var packed_fixtures:={}
 var selection_eye:=Vector3.INF
 var last_fill:=-1.
 var room_ref:WeakRef
@@ -32,6 +33,7 @@ func stop(view) -> void:
 	previous_doors={}
 	last_blinds={}
 	lamp_stamp.clear()
+	packed_fixtures.clear()
 	lamps.clear()
 
 func _disable(reason:String) -> void:
@@ -58,6 +60,18 @@ func configure(view) -> void:
 	lamp_stamp.clear()
 	update(view,1.)
 
+static func _pack(light:Light3D) -> PackedFloat32Array:
+	var p:=light.global_position
+	var rgb:=light.light_color.srgb_to_linear()*light.light_energy
+	if light is SpotLight3D:
+		var axis:=light.global_basis.z.normalized()
+		return PackedFloat32Array([p.x,p.y,p.z,light.spot_range,rgb.r,rgb.g,rgb.b,
+			cos(deg_to_rad(light.spot_angle)),axis.x,axis.y,axis.z,light.spot_attenuation*.5])
+	if light is OmniLight3D:
+		return PackedFloat32Array([p.x,p.y,p.z,light.omni_range,rgb.r,rgb.g,rgb.b,
+			-1.,0.,0.,0.,light.omni_attenuation*.5])
+	return PackedFloat32Array()
+
 func collect_lights(view) -> bool:
 	var eye:Vector3=view.lens.global_position
 	var stamp:=[Video.rt_mask(),view.map_hash,view.mirrors.active,view.house_gain,
@@ -65,33 +79,55 @@ func collect_lights(view) -> bool:
 		view.weather.sun,view.weather.sunlight,view.weather.daylight,view.weather.cloud,view.weather.rain]
 	var count:int=view.ray_lights.size() if view.residential else view.overhead.size()+view.weather.windows.size()
 	if view.residential:stamp.append(view.light_revision)
-	if count>Effect.MAX_LIGHTS:
+	var crowded:=count>Effect.MAX_LIGHTS
+	var moved:=false
+	if crowded:
 		# Reorder a crowded light list after actual travel. Swaying across
 		# an integer coordinate must not sort every lamp each frame.
-		if selection_eye.distance_squared_to(eye)>=1.:selection_eye=eye
-		stamp.append(selection_eye)
-	if lamp_stamp==stamp:return false
-	lamp_stamp=stamp
+		moved=selection_eye.distance_squared_to(eye)>=1.
+		if moved:selection_eye=eye
+		stamp.append(count)
+		stamp.append(view.room.global_transform)
+		stamp.append(view.weather._stamp)
+	var dirty:=lamp_stamp!=stamp
+	if dirty:
+		lamp_stamp=stamp
+		packed_fixtures.clear()
+	elif not moved:return false
 	# Include spill from exterior bays even when the restaurant is dimmed.
 	# Filter first, so dark fixtures cannot crowd out lit ones at the cap.
 	var nearby:Array=view.ray_lights if view.residential else view.overhead+view.weather.windows
-	if nearby.size()>Effect.MAX_LIGHTS:
+	if crowded:
 		nearby=nearby.filter(func(light):return light.visible and light.light_energy>0.)
 	if nearby.size()>Effect.MAX_LIGHTS:
-		nearby.sort_custom(func(a,b):return eye.distance_squared_to(a.global_position)<eye.distance_squared_to(b.global_position))
-		nearby.resize(Effect.MAX_LIGHTS)
-	lamps=PackedFloat32Array()
+		# Keep the original permutation on ties. Sample each distance
+		# once instead of querying scene transforms for every comparison.
+		var distances:=PackedFloat64Array()
+		var order:=range(nearby.size())
+		for light:Light3D in nearby:distances.append(eye.distance_squared_to(light.global_position))
+		order.sort_custom(func(a:int,b:int):return distances[a]<distances[b])
+		var selected:=[]
+		for i in Effect.MAX_LIGHTS:selected.append(nearby[order[i]])
+		nearby=selected
+	var next:=PackedFloat32Array()
 	for light:Light3D in nearby:
 		if not light.visible or light.light_energy<=0.:continue
-		var p:=light.global_position
-		var rgb:=light.light_color.srgb_to_linear()*light.light_energy
-		if light is SpotLight3D:
-			var axis:=light.global_basis.z.normalized()
-			lamps.append_array(PackedFloat32Array([p.x,p.y,p.z,light.spot_range,rgb.r,rgb.g,rgb.b,
-				cos(deg_to_rad(light.spot_angle)),axis.x,axis.y,axis.z,light.spot_attenuation*.5]))
-		elif light is OmniLight3D:
-			lamps.append_array(PackedFloat32Array([p.x,p.y,p.z,light.omni_range,rgb.r,rgb.g,rgb.b,
-				-1.,0.,0.,0.,light.omni_attenuation*.5]))
+		if crowded:
+			# Keep only exact packets. A prop can move independently of the
+			# shell, even while the circuit and weather stamps stay stable.
+			var shape:=[light.global_transform,light.light_color,light.light_energy]
+			if light is SpotLight3D:
+				shape.append(Vector3(light.spot_range,light.spot_angle,light.spot_attenuation))
+			elif light is OmniLight3D:
+				shape.append(Vector2(light.omni_range,light.omni_attenuation))
+			var packet:Array=packed_fixtures.get(light,[])
+			if not packet or packet[0]!=shape:
+				packet=[shape,_pack(light)]
+				packed_fixtures[light]=packet
+			next.append_array(packet[1])
+		else:next.append_array(_pack(light))
+	if not dirty and next==lamps:return false
+	lamps=next
 	return true
 
 func update(view,_delta:float) -> void:

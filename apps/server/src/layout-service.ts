@@ -50,8 +50,9 @@ function dimensions(definition: FurnitureDefinition, rotation: number): { width:
     : { width: definition.width, height: definition.height };
 }
 
+const activeRestaurant=prepareOnce("SELECT * FROM restaurants WHERE id = ? AND status = 'active'");
 function restaurantRow(db: Database, restaurantId: string): any {
-  const row = db.prepare("SELECT * FROM restaurants WHERE id = ? AND status = 'active'").get(restaurantId);
+  const row = activeRestaurant(db).get(restaurantId);
   if (!row) throw new ApiError(404, "Restaurant not found.");
   return row;
 }
@@ -376,10 +377,11 @@ export function upgradeVenueLayouts(db:Database,registry:ContentRegistry){
     if(venueFormat(String(id)))ensureLayout(db,registry,String(id));
 }
 
+const hasFloor=prepareOnce("SELECT 1 FROM floor_cells WHERE restaurant_id = ? LIMIT 1");
 export function ensureLayout(db: Database, registry: ContentRegistry, restaurantId: string, nested=false): void {
   const row = restaurantRow(db, restaurantId);
   if(!row.build_width||!row.build_height)return;
-  const existing = db.prepare("SELECT 1 FROM floor_cells WHERE restaurant_id = ? LIMIT 1").get(restaurantId);
+  const existing = hasFloor(db).get(restaurantId);
   if (existing) {
     if(row.is_npc && !row.owner_character_id && row.build_width>24){
       const format=venueFormat(restaurantId,row.build_width);
@@ -466,8 +468,9 @@ export function ensureLayout(db: Database, registry: ContentRegistry, restaurant
   if(nested)seed();else transaction(db,seed);
 }
 
+const sectionEdges=prepareOnce("SELECT x,y,edge,nx,ny FROM section_connections WHERE restaurant_id=? ORDER BY y,x,edge");
 function connections(db:Database,id:string) {
-  return db.prepare("SELECT x,y,edge,nx,ny FROM section_connections WHERE restaurant_id=? ORDER BY y,x,edge")
+  return sectionEdges(db)
     .all(id) as Array<{x:number;y:number;nx:number;ny:number;edge:string}>;
 }
 
@@ -565,34 +568,14 @@ export function streetDiningRoom(db:Database,registry:ContentRegistry,id:string)
     collision:collisionMap(plan,registry)}};
 }
 
-export function getLayout(db: Database, registry: ContentRegistry, restaurantId: string, builder=true): Record<string, unknown> {
-  ensureLayout(db, registry, restaurantId);
-  const restaurant = restaurantRow(db, restaurantId);
-  const entrance=layoutEntrance(db)
-    .get(restaurantId,restaurant.build_height-1,restaurant.build_width-1);
-  const shell=builder?readShell(db,restaurantId):serviceShell(db,restaurantId);
-  const drawerSlots={protein:drawerSpace(1),produce:drawerSpace(1)};
-  const lot=lotSize(db,restaurantId),outside=lotProps(db,restaurantId);
+function readEquipment(db:Database,registry:ContentRegistry,restaurantId:string,outside:ReturnType<typeof lotProps>,
+  drawerSlots?:{protein:number;produce:number}){
   const ratings:RatingRow[]=[];
-  const layout={
-    restaurantId,
-    entrance:entrance??{},
-    tableSlides:db.prepare("SELECT object_id AS id,x,y FROM active_table_slides WHERE restaurant_id=? ORDER BY object_id").all(restaurantId),
-    parking:parking(db,restaurantId),
-    lot,outside,
-    objectLimit:objectLimit(restaurant.build_width,restaurant.build_height),outdoorLimit:outdoorLimit(lot),
-    connections:connections(db,restaurantId),
-    ...(builder?{kitchen:kitchenCapacity(db,registry,restaurantId),debtCents:debt(db,restaurantId),
-      tableOptions:tableOptions(registry),frontage:frontage(db,restaurantId),parkingOptions:bayOptions(registry),treasuryCents:restaurant.treasury_cents}:{}),
-    width: restaurant.build_width,
-    height: restaurant.build_height,
-    cellMeters: registry.content.construction.grid.cellMeters,
-    floorTypes:Object.fromEntries(registry.content.construction.surfaces.map(s=>[s.id,s.spaceType])),
-    cells:shell.cells,walls:shell.walls,
+  return {
     objects: layoutObjects(db)
       .all(restaurantId).map(({fitting,drawer,...obj})=>{
         // Broken hardware still holds stock. Match the shared drawer policy in drawers.ts.
-        if(builder && (drawer==="protein" || drawer==="produce"))
+        if(drawerSlots && (drawer==="protein" || drawer==="produce"))
           drawerSlots[drawer]=Math.max(drawerSlots[drawer],drawerSpace(Number(obj.rank)));
         const height=tabletopHeights.get(String(obj.definitionId));
         const def=ranked(registry.furnitureById.get(String(obj.definitionId)),Number(obj.rank));
@@ -608,6 +591,80 @@ export function getLayout(db: Database, registry: ContentRegistry, restaurantId:
       }),
     furnitureEffects: furnitureSummary(registry,ratings,outside),
   };
+}
+
+// The existing floor shell is scoped to one connection, restaurant and
+// transactional floor revision. The fixture stamp covers position, rank,
+// wear and repairs. Tabletop fittings live in a separate table, and outdoor
+// SKUs also affect ratings. Read both on every frame before reusing work.
+const equipmentStamp=prepareOnce("SELECT stamp FROM temp.fixture_revision WHERE house=?");
+const activeSlides=prepareOnce("SELECT object_id AS id,x,y FROM active_table_slides WHERE restaurant_id=? ORDER BY object_id");
+const tabletopRows=prepareOnce(`SELECT f.object_id,f.sku FROM object_instances o
+  JOIN object_fittings f ON o.id=f.object_id AND f.slot='tabletop'
+  WHERE o.restaurant_id=? ORDER BY f.object_id`);
+const serviceEquipment=new WeakMap<ReturnType<typeof serviceShell>,{
+  registry:ContentRegistry;key:string;plan:ReturnType<typeof readEquipment>
+}>();
+
+function equipmentForFrame(db:Database,registry:ContentRegistry,id:string,
+  shell:ReturnType<typeof serviceShell>,outside:ReturnType<typeof lotProps>){
+  // On first use inside a transaction there may be no revision triggers.
+  if(!shell.revision)return readEquipment(db,registry,id,outside);
+  const key=JSON.stringify([equipmentStamp(db).get(id)?.stamp,tabletopRows(db).all(id),outside.map(p=>p.sku)]);
+  let entry=serviceEquipment.get(shell);
+  if(entry?.key!==key || entry.registry!==registry){
+    entry={key,registry,plan:readEquipment(db,registry,id,outside)};
+    serviceEquipment.set(shell,entry);
+  }
+  // Never expose cache references, even on the first read. posLayout may
+  // append a legacy terminal and a live room can annotate its own fixtures.
+  const {objects,furnitureEffects}=entry.plan;
+  return {
+    objects:objects.map(o=>o.tabletop?{...o,tabletop:{...o.tabletop}}:{...o}),
+    furnitureEffects:structuredClone(furnitureEffects),
+  };
+}
+
+// Purpose-built restroom and janitor facilities use only the floor tags.
+// Custom rooms must still find a reachable free bay around current objects.
+const fixedFacilities=new WeakMap<ReturnType<typeof serviceShell>,{
+  cellMeters:number;facilities:ReturnType<typeof amenities>
+}>();
+function frameFacilities(shell:ReturnType<typeof serviceShell>,layout:Record<string,unknown>,registry:ContentRegistry){
+  const cellMeters=registry.content.construction.grid.cellMeters;
+  const saved=fixedFacilities.get(shell);
+  if(saved?.cellMeters===cellMeters)return structuredClone(saved.facilities);
+  const facilities=amenities(layout,registry);
+  if(shell.revision && facilities.restroom)fixedFacilities.set(shell,{cellMeters,facilities:structuredClone(facilities)});
+  return facilities;
+}
+
+export function getLayout(db: Database, registry: ContentRegistry, restaurantId: string, builder=true): Record<string, unknown> {
+  ensureLayout(db, registry, restaurantId);
+  const restaurant = restaurantRow(db, restaurantId);
+  const entrance=layoutEntrance(db)
+    .get(restaurantId,restaurant.build_height-1,restaurant.build_width-1);
+  const shell=builder?readShell(db,restaurantId):serviceShell(db,restaurantId);
+  const drawerSlots={protein:drawerSpace(1),produce:drawerSpace(1)};
+  const lot=lotSize(db,restaurantId),outside=lotProps(db,restaurantId);
+  const layout={
+    restaurantId,
+    entrance:entrance??{},
+    tableSlides:activeSlides(db).all(restaurantId),
+    parking:parking(db,restaurantId),
+    lot,outside,
+    objectLimit:objectLimit(restaurant.build_width,restaurant.build_height),outdoorLimit:outdoorLimit(lot),
+    connections:connections(db,restaurantId),
+    ...(builder?{kitchen:kitchenCapacity(db,registry,restaurantId),debtCents:debt(db,restaurantId),
+      tableOptions:tableOptions(registry),frontage:frontage(db,restaurantId),parkingOptions:bayOptions(registry),treasuryCents:restaurant.treasury_cents}:{}),
+    width: restaurant.build_width,
+    height: restaurant.build_height,
+    cellMeters: registry.content.construction.grid.cellMeters,
+    floorTypes:Object.fromEntries(registry.content.construction.surfaces.map(s=>[s.id,s.spaceType])),
+    cells:shell.cells,walls:shell.walls,
+    ...(builder?readEquipment(db,registry,restaurantId,outside,drawerSlots)
+      :equipmentForFrame(db,registry,restaurantId,shell,outside)),
+  };
   // The builder and live service select the same station when a room has
   // multiple machines. Moving or rotating one never creates extra capacity.
   const pit=builder?activeDishMachine(layout.objects):undefined;
@@ -618,7 +675,7 @@ export function getLayout(db: Database, registry: ContentRegistry, restaurantId:
     if(def)Object.assign(obj,{costCents:obj.rank===10 || obj.id.startsWith("pos_")?0:def.costCents,
       repairCostCents:def.repairCostCents??Math.round(def.costCents*.22),dishPit:def.dishPit,access:serviceEdges(def)});
   }
-  const facilities=amenities(layout,registry);
+  const facilities=builder?amenities(layout,registry):frameFacilities(shell,layout,registry);
   const venue=facilities.restroom && facilities.restroom.width>4 && venueFormat(restaurantId,restaurant.build_width);
   if(venue)Object.assign(facilities,{rooms:venueRooms(venue)});
   const fittings=builder?{iceMachine:recoveryLayout(layout,registry).iceMachine}:physicalPlan(shell,registry,layout);
