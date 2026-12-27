@@ -40,11 +40,10 @@ const readers = new Map();
 
 const browserLogin = document.documentElement.hasAttribute("data-browser-login");
 let session = null;
-async function post(path, body, signal, token, active = false) {
+async function post(path, body, signal, token) {
   const headers = {"Content-Type":"application/json", "X-RRO-Admin":"1"};
   // Cookies would also go to the public game on the same hostname.
   if (token) headers.Authorization = "Bearer " + token;
-  if (active) headers["X-RRO-Active"] = "1";
   const response = await fetch(path, {
     method:"POST", headers, body:JSON.stringify(body), signal, keepalive:path === "/logout",
     cache:"no-store", credentials:"omit", redirect:"error"
@@ -76,15 +75,13 @@ function signOut(reason, leaving = false) {
 }
 function signedIn() {
   if (!browserLogin) return true;
-  if (session && (Date.now() >= session.until || Date.now() - session.last >= session.idleMs))
+  if (session && Date.now() >= session.until)
     signOut("Session expired. Sign in again.");
   return !!session;
 }
 async function request(body, signal) {
   if (!signedIn()) throw new Error("Sign in to continue.");
-  const active = session?.active;
-  if (session) session.active = false;
-  return post("/api",body,signal,session?.token,active);
+  return post("/api",body,signal,session?.token);
 }
 function passwordVisible(visible) {
   $("password").type = visible ? "text" : "password";
@@ -109,11 +106,11 @@ if (browserLogin) {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(),15000);
     try {
-      const {token,idleMs,lifetimeMs} = await post("/login",{
+      const {token,lifetimeMs} = await post("/login",{
         username:$("username").value.trim(), password:$("password").value
       },controller.signal);
-      if (!token || !(idleMs > 0) || !(lifetimeMs > 0)) throw new Error("Sign-in unavailable.");
-      session = {token,idleMs,until:Date.now()+lifetimeMs,last:Date.now(),active:false};
+      if (!token || !Number.isFinite(lifetimeMs) || lifetimeMs <= 0) throw new Error("Sign-in unavailable.");
+      session = {token,until:Date.now()+lifetimeMs};
       $("login").hidden = true;
       $("logout").hidden = false;
       document.documentElement.setAttribute("data-signed-in","");
@@ -130,15 +127,6 @@ if (browserLogin) {
       button.textContent = "Sign in";
     }
   };
-  // Background polling alone must never extend a login.
-  for (const type of ["pointerdown","keydown","wheel","touchmove"]) {
-    document.addEventListener(type, event => {
-      if (event.isTrusted && signedIn()) {
-        session.last = Date.now();
-        session.active = true;
-      }
-    },{passive:true});
-  }
   window.addEventListener("pagehide", () => signOut("", true));
   window.addEventListener("pageshow", event => { if (event.persisted) location.reload(); });
 }

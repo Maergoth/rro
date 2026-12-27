@@ -46,7 +46,7 @@ export function command(body) {
   }
 }
 
-const idleMs=15*60*1000, lifetimeMs=8*60*60*1000
+const lifetimeMs=8*60*60*1000
 const passwordKey=promisify(scrypt)
 async function derive(password,salt) {
   return passwordKey(password,salt,32,{N:131072,r:8,p:1,maxmem:160*1024*1024})
@@ -72,7 +72,8 @@ function browserSessions(profile,now) {
   const sessions=new Map()
   let checking=false, attempts=[]
   function expire(){
-    for(const [key,s] of sessions)if(now()>=s.until||now()-s.active>=idleMs)sessions.delete(key)
+    const time=now()
+    for(const [token,until] of sessions)if(time>=until)sessions.delete(token)
   }
   return {
     async login(input,headers,reply){
@@ -97,17 +98,13 @@ function browserSessions(profile,now) {
       expire()
       if(sessions.size>=12)sessions.delete(sessions.keys().next().value)
       const token=randomBytes(32).toString('base64url')
-      sessions.set(token,{until:now()+lifetimeMs,active:now()})
-      return reply(200,{token,idleMs,lifetimeMs})
+      sessions.set(token,now()+lifetimeMs)
+      return reply(200,{token,lifetimeMs})
     },
     allow(headers,logout=false){
       expire()
       const token=/^Bearer ([A-Za-z0-9_-]{43})$/.exec(headers.authorization??'')?.[1]
-      const session=sessions.get(token)
-      if(!session)return false
-      if(logout)sessions.delete(token)
-      else if(headers['x-rro-active']==='1')session.active=now()
-      return true
+      return logout?sessions.delete(token):sessions.has(token)
     }
   }
 }

@@ -125,6 +125,7 @@ test('public sign-in guards the full admin API, including requests from the host
   const home=await call(undefined,{method:'GET',path:'/',headers:{origin:null}})
   assert.equal(home.code,200)
   assert.match(home.text,/<html lang="en" data-browser-login>/)
+  assert.match(home.text,/up to 8 hours, even when idle/)
   for(const secret of [owner,login.username,login.password,settings.hash,settings.salt])
     assert.equal(home.text.includes(secret),false)
   assert.equal((await call(undefined,{method:'GET',path:'/owner.json'})).code,404)
@@ -157,7 +158,7 @@ test('public sign-in guards the full admin API, including requests from the host
   assert.equal(calls.length,3)
 })
 
-test('bad attempts are limited, polls cannot keep a login alive, and active logins also expire',async t=>{
+test('bad attempts are limited and idle and polling sessions last until the fixed eight-hour limit',async t=>{
   let time=0
   const settings={...identity(world,true),...await browserLogin(login.username,login.password)}
   const call=await client(t,()=>({running:true}),settings,()=>time)
@@ -165,22 +166,23 @@ test('bad attempts are limited, polls cannot keep a login alive, and active logi
   assert.equal((await call(login,loginPath)).code,429)
   time+=300000
   const start=async()=>{
-    const {token,idleMs,lifetimeMs}=JSON.parse((await call(login,loginPath)).text)
-    assert.equal(idleMs,15*60000)
-    assert.equal(lifetimeMs,8*3600000)
-    return {authorization:'Bearer '+token}
+    const session=JSON.parse((await call(login,loginPath)).text)
+    assert.equal(session.idleMs,undefined)
+    assert.equal(session.lifetimeMs,8*3600000)
+    return {authorization:'Bearer '+session.token}
   }
-  const idle=await start(), active={...await start(),'x-rro-active':'1'}
-  assert.notEqual(active.authorization,idle.authorization)
+  const idle=await start(), polling=await start()
+  assert.notEqual(polling.authorization,idle.authorization)
   const poll=async headers=>(await call({action:'status'},{headers})).code
-  time+=14*60000
-  assert.equal(await poll(idle),200)
-  assert.equal(await poll(active),200)
-  time+=60000
-  assert.equal(await poll(idle),401)
-  for(let i=15;i<480;i+=5){
-    assert.equal(await poll(active),200)
+  // A hidden tab stops polling. Its first request can come hours later.
+  for(let minutes=5;minutes<480;minutes+=5){
     time+=5*60000
+    assert.equal(await poll(polling),200)
   }
-  assert.equal(await poll(active),401)
+  time+=5*60000-1
+  assert.equal(await poll(idle),200)
+  assert.equal(await poll(polling),200)
+  time++
+  assert.equal(await poll(idle),401)
+  assert.equal(await poll(polling),401)
 })

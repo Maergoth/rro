@@ -22,7 +22,7 @@ Remote access starts disabled. On the laptop, open the current **RRO-Server.exe*
 
 Once the launcher says the dashboard is ready, open **Remote** again and select **Copy link**. Open the link on your phone or computer. Keep the laptop awake, connected and signed in with the Windows server panel open. The game keeps its existing public address on port 443. Never forward the local dashboard port.
 
-Browser sign-in keeps a salted password verifier on the laptop. Failed attempts are rate limited. The session lives in the current tab’s memory. Reloading the page requires a fresh login. Use **Sign out** when done. Sessions expire after 15 minutes of inactivity or 8 hours total. Polling does not extend an idle session. To reset the password, use **Remote → Change access** on the laptop. Saving new settings, choosing **Disable** or closing the launcher ends all active sessions. An enabled dashboard reconnects the next time the launcher starts.
+Browser sign-in keeps a salted password verifier on the laptop. Failed attempts are rate limited. The session lives in the current tab’s memory and lasts up to 8 hours from sign-in, even when idle. Reloading the page requires a fresh login. Use **Sign out** when done. To reset the password, use **Remote → Change access** on the laptop. Saving new settings, choosing **Disable** or closing the launcher ends all active sessions. An enabled dashboard reconnects the next time the launcher starts.
 
 You can see world status, version, performance history, logs and player accounts. Search offline accounts, issue grants, return a player home, kick, ban, unban or send an announcement. Review the target and amount before confirming. If a command times out, check its result before repeating it, especially for grants.
 
