@@ -1,6 +1,8 @@
 extends RefCounted
-## Generated commercial buildings. The geometry joins the existing city
+## Generated commercial buildings and unoccupied residential streets.
+## The geometry joins the existing city
 ## batches, with one readable sign only where the player can actually enter.
+const Residences=preload("res://scripts/street_residences.gd")
 enum Form {ATELIER, DECO, ARCADE, WORKS, LINER, COURT}
 const MILK:="fff0d3"
 const IRON:="263c46"

@@ -22,6 +22,10 @@ var cells:=Vector2i.ZERO
 var rows:Array=[]
 var labels:Array=[]
 var protected:={}
+var relay_blocks:={}
+var relay_canopies:={}
+const RELAY_FRONTAGE:=64
+const RELAY_SURFACE:=128
 var access:={}
 var mask:ImageTexture
 var terrain:ImageTexture
@@ -71,6 +75,9 @@ func prepare(region:String,extent:Vector2,places:Array,trip:Dictionary={}) -> vo
 			var p:=Vector2(item.x,item.z)
 			var anchor:=(p/BLOCK).round()
 			var d:=(anchor*BLOCK-p).abs()
+			# A free stop in a yard or on a forecourt must not generate a
+			# new strip of road across it when rejoining the district.
+			if minf(d.x,d.y)>4.01:continue
 			var k:=Vector2i((p/BLOCK).floor()).clamp(Vector2i.ZERO,cells-Vector2i.ONE)
 			var i:=k.x+k.y*stride
 			if item.get("vehicle","") and (base[i]&4 or base[i+1]&8):
@@ -113,6 +120,13 @@ func install() -> void:
 		chart=ImageTexture.create_from_image(Image.create_from_data(cells.x*SAMPLES,cells.y*SAMPLES,false,Image.FORMAT_RGB8,land_use))
 		land_use.clear()
 
+func city(point:Vector2) -> bool:
+	var k:=Vector2i((point/BLOCK).floor())
+	return cells==EXTENT and ((Vector2(k)+Vector2(.5,.5))/Vector2(cells)).distance_to(Vector2(.5,.5))<.21
+
+func widened(k:Vector2i) -> bool:
+	return bool(int(protected.get(k,0))&32) or city(Vector2(k)*BLOCK)
+
 func resolve_cells(places:Array) -> bool:
 	var lots:={}
 	for place in places:
@@ -125,10 +139,12 @@ func resolve_cells(places:Array) -> bool:
 			lots[approach]=int(lots.get(approach,0))|sides
 		var front:=1 if place.get("facing",-1)<0 else 2
 		if place.get("kind")=="fishing":front|=4
+		if place.get("kind")=="restaurant":front|=32
 		if place.get("kind") in ["fuel","clinic"]:front|=8|16
+		if place.get("kind")=="fuel":front|=RELAY_FRONTAGE
 		# The lot behind each restaurant and the east quay require the
 		# same connected approach on a legacy street and a surveyed one.
-		if place.get("kind") in ["restaurant","fishing"]:
+		if place.get("kind") in ["restaurant","fishing","parking"]:
 			front|=16 if place.kind=="fishing" or fposmod(place.x,BLOCK)>20. else 8
 			if place.get("shopShape","") in ["block","wide"]:front|=8|16
 		lots[k]=int(lots.get(k,0))|front
@@ -209,6 +225,7 @@ func resolve_cells(places:Array) -> bool:
 			var k:=Vector2i(x,y)
 			var zone:=_classify(k,sides)
 			if protected.has(k):major|=DRY
+			if widened(k):major|=128
 			var corners:=0
 			for t in 4:
 				var n:=i+(1 if t==1 or t==2 else 0)+(stride if t>=2 else 0)
@@ -221,6 +238,22 @@ func resolve_cells(places:Array) -> bool:
 			zones[4*j+1]=sides
 			zones[4*j+2]=major
 			zones[4*j+3]=corners
+	# Red packs terrain in bits 0–2, junction arms in 3–6 and the
+	# neighborhood finish in bit 7. Navigation still uses the full arms.
+	relay_blocks={}
+	relay_canopies={}
+	for station:Vector2i in protected:
+		if not (int(protected[station])&RELAY_FRONTAGE):continue
+		for x in range(-2,3):
+			for z in range(-2,3):
+				var neighbor:=station+Vector2i(x,z)
+				if neighbor.x<0 or neighbor.y<0 or neighbor.x>=cells.x or neighbor.y>=cells.y:continue
+				var distance_sq:int=x*x+z*z
+				if distance_sq<=2:
+					relay_blocks[neighbor]=true
+					zones[(neighbor.x+neighbor.y*cells.x)*4]|=RELAY_SURFACE
+				# Keep the crowns recognizable through the next intersection.
+				if distance_sq<=5:relay_canopies[neighbor]=true
 	captions.clear()
 	for label:Array in labels:
 		for id in label[7]:

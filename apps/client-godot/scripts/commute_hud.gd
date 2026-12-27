@@ -301,8 +301,8 @@ func refresh(delta:float) -> void:
 	radar.get_parent().visible=not in_car
 	var can_ask:bool=not view.driving and view.ride and not view.ride.rider and view.ride.driver_at_reticle()
 	var aiming:bool=not menu_open and not map_open and not view.choosing and not view.frozen and not view.arrival
-	cursor.visible=aiming and (can_ask or (in_car and not view.cockpit.cabin_view.focus.is_empty()))
-	crosshair.visible=aiming and in_car and not cursor.visible
+	cursor.visible=aiming and (view.refuel.aiming or can_ask or (in_car and not view.cockpit.cabin_view.focus.is_empty()))
+	crosshair.visible=aiming and (in_car or not view.refuel.site.is_empty()) and not cursor.visible
 	compass.hide()
 	if reserve:
 		speed.text=("Battery" if view.energy.electric else "Gas")+"   %d%%\n"%view.energy.percent+meters(view.energy.range_meters-view.energy.meters)
@@ -312,8 +312,9 @@ func refresh(delta:float) -> void:
 		speed.text="%d  %s"%[roundi(absf(view.speed)*(2.23694 if speed_unit=="mph" else 3.6)),speed_unit]
 	if timer>0:action.text=toast
 	elif view.seated:action.text=Bindings.hint("E    Stand up")
+	elif view.refuel.hint:action.text=Bindings.hint(view.refuel.hint)
 	elif view.fuel_station:
-		action.text=Bindings.hint("E    Relay   ·   Buy snacks") if not view.driving else Bindings.hint("E    Charge battery") if view.energy.electric else Bindings.hint("E    Fill up")
+		action.text=Bindings.hint("E    Relay   ·   Buy snacks") if not view.driving else ("Walk left to step out" if view.doors_open() else Bindings.hint("E   Open door   ·   Step out to "+("charge" if view.energy.electric else "refuel")))
 	elif view.clinic_reception:action.text=Bindings.hint("E    Clinic   ·   Check in at reception")
 	elif can_ask:action.text=Bindings.hint("E    Ask for a ride")
 	elif cursor.visible:action.text="Click   ·   "+view.cockpit.cabin_view.hint
@@ -322,12 +323,8 @@ func refresh(delta:float) -> void:
 	elif view.automatic:action.text=Bindings.hint("Automatic    ·    F    Take control")
 	elif in_car and view.handling.handbrake:action.text="Handbrake   ·   Release to regain grip" if absf(view.handling.slip)>.14 else "Handbrake"
 	elif view.driving and view.garage and absf(view.speed)<3.:
-		var target_bay:Dictionary=view.garage
-		var label:="Garage" if target_bay.kind=="garage" else "Bay "+str(target_bay.bay+1)
-		if target_bay.get("taken"):action.text="Bay taken   ·   Try another space"
-		elif not Route.Parking.aligned(target_bay,p,view.yaw):action.text=label+"   ·   Line up inside"
-		elif absf(view.speed)>.05:action.text=label+"   ·   Come to a stop"
-		else:action.text=label+"   ·   "+("Get out to park" if in_car else Bindings.hint("E    Dismount"))
+		if absf(view.speed)>.05:action.text="Come to a stop"
+		else:action.text="Get out to park" if in_car else Bindings.hint("E    Dismount")
 	elif view.driving:action.text=""
 	elif view.shopping_homes and view.realty.target:action.text=Bindings.hint("E    Inspect    ·    ")+str(view.realty.target.title)
 	elif view.bench_target:action.text=Bindings.hint("E    Sit on bench")
@@ -723,7 +720,7 @@ func paint_streets(canvas:CanvasItem,center:Vector2,ref:Vector2,scale_px:float,h
 						var bay:=Route.Parking.slot(place,i)
 						var p:Vector2=view.point(bay)
 						var half:=Vector2(2.8,1.35) if absf(sin(bay.yaw))>.5 else Vector2(1.35,2.8)
-						var color_bay:=Color("db7959") if int(place.get("takenBays",0))&(1<<i) else MINT
+						var color_bay:=Color("db7959") if Route.Parking.occupied(place)&(1<<i) else MINT
 						canvas.draw_rect(Rect2(p-half,half*2.),color_bay)
 			var right:=Vector2(block,0.)
 			var down:=Vector2(0.,block)

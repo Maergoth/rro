@@ -113,13 +113,65 @@ type Placement=OwnedItem & {x:number;y:number;rotation:number};
 type Switch={x:number;y:number;edge:string};
 type Wall=Switch & {openingType:string;wallStyleId:string};
 type Cell={x:number;y:number;surfaceId:string;roomTag:string;walkable:true;unfinished?:true};
-type Footprint={width:number;height:number;objectLimit:number;bonusSlots:number;floorCount?:number};
-type FloorPlan={width:number;height:number;walls:Wall[];cells:Cell[];objects:Placement[];switches?:Switch[];buildSite?:true};
+type Footprint={width:number;height:number;objectLimit:number;bonusSlots:number;floorCount?:number;parcelShape?:unknown};
+type Garage={x:number;y:number;width?:number;depth?:number};
+type FloorPlan={width:number;height:number;walls:Wall[];cells:Cell[];objects:Placement[];switches?:Switch[];buildSite?:true;garage?:Garage};
 type Stairs={x:number;y:number;width:number;height:number};
 export type HomeLayout=FloorPlan & {stairs?:Stairs;upperFloors?:FloorPlan[]};
 
 export function homeFloors(plan:HomeLayout):FloorPlan[]{
   return [plan,...(plan.upperFloors??[])];
+}
+
+// Convert the paid house, including its fittings, into ordinary editable
+// walls on a single parcel. Never accept dimensions or item IDs from a client.
+export function openParcel(plan:HomeLayout,parcel:Pick<Footprint,"width"|"height">){
+  const width=Math.max(plan.width,parcel.width),height=Math.max(plan.height,parcel.height);
+  const dx=Math.floor(width/2)-Math.floor(plan.width/2),dy=Math.floor((height-plan.height)/2);
+  const shift=<T extends {x:number;y:number}>(item:T)=>({...item,x:item.x+dx,y:item.y+dy});
+  const edge=<T extends Switch>(item:T)=>{
+    const w=shift(item);
+    if(w.edge==="north"&&w.y>0){w.y--;w.edge="south";}
+    if(w.edge==="west"&&w.x>0){w.x--;w.edge="east";}
+    return w;
+  };
+  const [ground,...upperFloors]=homeFloors(plan).map((floor,index)=>{
+    const next=floorPlan({id:"plot",width,height,objectLimit:storageLimit,bonusSlots:0},index>0);
+    for(const old of floor.cells){
+      const cell=shift(old);
+      next.cells[cell.y*width+cell.x]=cell;
+    }
+    next.objects=floor.objects.map(shift);
+    next.walls=floor.walls.map(edge);
+    next.switches=(floor.switches??[]).map(edge);
+    return next;
+  });
+  const layout:HomeLayout=plan.stairs?{...ground!,stairs:shift(plan.stairs),upperFloors}:ground!;
+  return {layout,dx,dy};
+}
+
+// Match HomeFacade.parcel_scale so the car clears a four metre opening
+// and seven metre bay even on an oversized plan fitted to a smaller deed.
+function garageFor(input:unknown,before:FloorPlan,cells:Cell[],walls:Wall[],pieces:Bounds[],shape:unknown,stairs?:Stairs){
+  if(input==null)return;
+  const {width,height}=before;
+  const {x,y}=at(input,width,height+1);
+  const fit=Math.min(1,(shape==="wide"||shape==="block"?56:28)/width,
+    (shape==="corner"||shape==="deep"||shape==="block"?54:26)/height);
+  const span=Math.ceil(8/fit-1e-7),depth=Math.ceil(14/fit-1e-7);
+  valid(before.buildSite&&x+span<=width&&y>=depth,"Allow four metres across and seven behind the garage door.");
+  const intersects=(a:number,b:number,w:number,h:number)=>a<x+span&&a+w>x&&b<height&&b+h>y-depth;
+  valid(!pieces.some(p=>intersects(p.x,p.y,p.w,p.h))&&(!stairs||!intersects(stairs.x,stairs.y,stairs.width,stairs.height)),
+    "Move furniture and stairs out of the bay and driveway.");
+  for(const w of walls){
+    const horizontal=w.edge==="south"||w.edge==="north";
+    const u=w.x+Number(w.edge==="east"),v=w.y+Number(w.edge==="south");
+    valid(!intersects(u,v,Number(horizontal),Number(!horizontal))&&!(horizontal&&v===height&&u>=x&&u<x+span),
+      "Keep the garage opening and its driveway clear of walls.");
+  }
+  for(let j=y-depth;j<y;j++)for(let i=x;i<x+span;i++)
+    valid(!cells[j*width+i]!.unfinished,"Finish the garage floor before parking.");
+  return {x,y,...(span!==8||depth!==14?{width:span,depth}:{})};
 }
 
 // The stairwell has no usable wall face on its inside. The landing does.
@@ -385,7 +437,7 @@ function partitions(raw:unknown,prior:FloorPlan,renting:boolean,upper:boolean,st
         "Exterior doors must be on the ground floor.");
       if(openingType==="door")doors.add(index);
     }else{
-      valid((edge==="east"||edge==="south")&&(openingType==="solid"||openingType==="door"),"Use a partition or door between rooms.");
+      valid((edge==="east"||edge==="south")&&(openingType==="solid"||openingType==="door"||prior.buildSite&&openingType==="window"),"Use a partition or door between rooms.");
       const across=edge==="east"?1:width;
       cuts.add(2*index+Number(edge==="south"));
       if(openingType==="door"){doors.add(index);doors.add(index+across);}
@@ -415,7 +467,7 @@ function partitions(raw:unknown,prior:FloorPlan,renting:boolean,upper:boolean,st
 // Tile centres and half-steps are valid walking positions. Keep the contour
 // of each obstacle blocked too, so a half-tile gap never counts as a path.
 type Bounds={x:number;y:number;w:number;h:number;carpet:boolean};
-function checkAccess(width:number,height:number,entrance:number,walls:Wall[],doors:Set<number>,steps:Set<number>,pieces:Bounds[],validate=true){
+function checkAccess(width:number,height:number,entrance:number,walls:Wall[],doors:Set<number>,steps:Set<number>,pieces:Bounds[],validate=true,terrace?:Cell[]){
   const stride=width*2+1,last=height*2*stride,blocked=new Uint8Array(last+stride);
   const center=(i:number)=>(2*Math.floor(i/width)+1)*stride+2*(i%width)+1;
   for(const w of walls){
@@ -445,7 +497,7 @@ function checkAccess(width:number,height:number,entrance:number,walls:Wall[],doo
   };
   if(validate){
     const empty=reachable();
-    for(let n=0;n<width*height;n++)valid(empty[center(n)],"Add a door to each enclosed room.");
+    for(let n=0;n<width*height;n++)valid(terrace?.[n]?.unfinished||empty[center(n)],"Add a door to each enclosed room.");
   }
   // A staircase across a narrow passage can split an otherwise open room.
   // Check the structure separately so furniture may still sit against a wall.
@@ -456,7 +508,7 @@ function checkAccess(width:number,height:number,entrance:number,walls:Wall[],doo
     }
     if(validate){
       const standing=reachable();
-      for(let i=0;i<width*height;i++)valid(steps.has(i)||standing[center(i)],"Keep a path around the stairs.");
+      for(let i=0;i<width*height;i++)valid(terrace?.[i]?.unfinished||steps.has(i)||standing[center(i)],"Keep a path around the stairs.");
     }
   }
   for(const {x,y,w,h,carpet} of pieces)if(!carpet)
@@ -546,8 +598,9 @@ export function prepareHome(spec:Footprint,prior:HomeLayout,inventory:OwnedItem[
       valid(!tiles.has(index)&&typeof surfaceId==="string"&&surfaces.has(surfaceId),"Invalid or repeated floor tile.");
       tiles.add(index);
       const old=before.cells[index]!;
-      valid(unfinished===undefined || (unfinished===true&&old.unfinished&&surfaceId===old.surfaceId),"Invalid unfinished floor.");
-      if(old.surfaceId!==surfaceId||old.unfinished!==unfinished)
+      valid(unfinished===undefined || (unfinished===true&&((old.unfinished&&surfaceId===old.surfaceId)||
+        (before.buildSite&&!renting&&surfaceId==="pattern-cement"))),"Invalid unfinished floor.");
+      if(!unfinished&&(old.surfaceId!==surfaceId||old.unfinished!==unfinished))
         constructionCents+=construction.floors[surfaceId]!;
       cells[index]={x,y,surfaceId,walkable:true,roomTag:"home",...(unfinished?{unfinished:true}:{})};
     }
@@ -592,7 +645,11 @@ export function prepareHome(spec:Footprint,prior:HomeLayout,inventory:OwnedItem[
       counts.set(def.category,count);
       if(count<=spec.bonusSlots)bonuses[def.stat]=Math.round(((bonuses[def.stat]??0)+def.bonus)*100)/100;
     }
-    checkAccess(width,height,entrance,walls,doors,steps,occupied);
-    return {width,height,cells,walls,objects,switches,...(before.buildSite?{buildSite:true as const}:{})};
+    const requested=raw.garage===undefined?before.garage:raw.garage;
+    valid(!upstairs||requested==null,"A garage must open onto the street.");
+    const garage=garageFor(requested,before,cells,walls,occupied,spec.parcelShape,stairs);
+    valid(!renting||garage?.x===before.garage?.x&&garage?.y===before.garage?.y,"Only owners can change garage doors.");
+    checkAccess(width,height,entrance,walls,doors,steps,occupied,true,upstairs&&before.buildSite?cells:undefined);
+    return {width,height,cells,walls,objects,switches,...(before.buildSite?{buildSite:true as const}:{}),...(garage?{garage}:{})};
   }
 }

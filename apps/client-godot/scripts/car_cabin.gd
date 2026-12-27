@@ -297,6 +297,13 @@ func instrument_panel(t,day:float) -> void:
 		path.append(Vector3(.221*sin(a),.127*pow(maxf(cos(a),0.),.48)-.006,0))
 	if design.family not in ["glass","scuttle","wing","pod"]:
 		t.sweep(path,PackedVector2Array([Vector2(-.019,-.18),Vector2(-.021,.001),Vector2(-.013,.019),Vector2(.003,.019),Vector2(.007,.004),Vector2(.003,-.174)]),INK)
+	# Place the fuel gauge above the driver's outer vent, clear of the
+	# rotating rim, hands, dial rings and the centre-stack phone cradle.
+	t.place(Vector3(-.294,1.007,-.424),-.41,.40)
+	t.plate(Vector3(0,-.024,-.078),.127,.105,.166,PAD,.022)
+	t.plate(Vector3(0,0,.006),.114,.061,.013,design.chrome,.012)
+	t.plate(Vector3(0,0,.012),.108,.055,.009,BLACK,.010)
+	cluster.energy_panel.transform=cluster.transform.affine_inverse()*t.frame*Transform3D(Basis.from_scale(Vector3(1.13,1.13,1.)),Vector3.BACK*.018)
 
 func touch_display() -> bool:
 	return Design.built_in_tablet(design.recipe,design.price)
@@ -580,11 +587,12 @@ func target(lens:Camera3D) -> String:
 	if p.length()>.16 and p.length()<.215:return ""
 	if mount:
 		var screen:=aim(lens,mount,.009)
-		if absf(screen.x)<.1 and absf(screen.y)<.064:return "map" if phone else "mount"
+		if absf(screen.x)<.1 and absf(screen.y)<.064:
+			return phone.control_at(aim(lens,phone,0.)) if phone else "mount"
 	var control:=media.target(aim(lens,media,.008))
 	if control:return control
 	p=aim(lens,navigation,.004)
-	if touch_display() and absf(p.x)<.14 and absf(p.y)<.08:return "map"
+	if touch_display() and absf(p.x)<.14 and absf(p.y)<.08:return navigation.control_at(aim(lens,navigation,0.))
 	for i in 3:
 		var button:=button_at(i)
 		if absf(p.x-button.x)<.045 and absf(p.y-button.y)<.026:return ["beams","route","mute"][i]
@@ -601,7 +609,9 @@ func target(lens:Camera3D) -> String:
 func action_text(view) -> String:
 	if media.controls.has(focus):return media.hint(focus)
 	match focus:
-		"map":return "Open Maps"
+		"map":return "Open Maps   ·   Scroll to zoom"
+		"map_in":return "Zoom in"
+		"map_out":return "Zoom out"
 		"mount":return "Mount tablet for GPS" if mounted_model=="harbor" else "Mount phone for GPS"
 		"mute":return "Mute radio" if media.setting else "Restore volume"
 		"horn":return "Honk"
@@ -636,8 +646,15 @@ func restore(data:Dictionary) -> void:
 
 func available(view) -> String:
 	var key:=target(view.lens)
-	if view.ride and view.ride.rider and not media.controls.has(key) and key not in ["door1","glass1","map","mount"]:return ""
+	if view.ride and view.ride.rider and not media.controls.has(key) and key not in ["door1","glass1","map","map_in","map_out","mount"]:return ""
 	return key
+
+func zoom_dashboard(view,direction:int) -> bool:
+	if view.arrival or view.choosing or view.hud.map_open or available(view) not in ["map","map_in","map_out"]:return false
+	var nav:Navigation=navigation if touch_display() else phone
+	nav.magnify(direction)
+	view.orbit_delay=2.
+	return true
 
 func interact(view) -> void:
 	if not view.driving or view.arrival or view.choosing or view.hud.map_open:return
@@ -688,6 +705,9 @@ func operate(view) -> void:
 		"map":
 			audio.click()
 			view.hud.show_map()
+		"map_in","map_out":
+			zoom_dashboard(view,1 if focus=="map_in" else -1)
+			audio.click()
 		"route":
 			audio.click()
 			if view.automatic:view.manual()

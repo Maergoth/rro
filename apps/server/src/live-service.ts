@@ -3,7 +3,7 @@ import {iceJobs} from "./bar-ice.js";
 import {hostVisits,welcome} from "./host-door.js";
 import {towDueCars} from "./street-parking.js";
 import { FloorRounds } from "./floor-rounds.js";
-import {playerError,reportFailure,type PlayerError} from "./server-errors.js";
+import {playerError,reportFailure,reportLinkIssue,type PlayerError} from "./server-errors.js";
 import {serverTiming} from "./server-timing.js";
 import {capacity} from "./capacity.js";
 import {entryCells} from "./floor-shell.js";
@@ -30,7 +30,7 @@ import {walkAreas} from "./sanitation.js";
 import {privateInbox,socialCommand} from "./social.js";
 import {createHash,randomInt} from "node:crypto";
 import { Movement,collisionMap, type Collision, type Body, type Impact } from "./movement.js";
-import {streetDiningActivity} from "./street-dining.js";
+import {streetDiningActivity,publicCrew} from "./street-dining.js";
 import { CrewPaths } from "./crew-paths.js";
 import { CrewRequests } from "./crew-requests.js";
 import {toolsOnFloor,handleTool,handleServingTray,mopStation,markWorkPoints,requireWorkPosition,workStop,needsCheckPrint,burnersInReach,setLighting,near,atPass,handsBusy} from "./floor-work.js";
@@ -440,6 +440,7 @@ export class LiveService extends EventEmitter {
   private readonly bottleLoads=new Map<string,import("./bar-service.js").BottleLoad>();
   private readonly motion: Movement;
   private readonly paths=new CrewPaths();
+  private readonly streetCrew=new Map<string,ReturnType<typeof publicCrew>>();
   private readonly diningTurns=new DiningTurns();
   private readonly calls=new TableCalls();
   private readonly crewRequests=new CrewRequests();
@@ -787,7 +788,7 @@ export class LiveService extends EventEmitter {
       if(crew && Number(row.oldest)<=now-90_000) {
         const stale=this.db.prepare(`SELECT * FROM shift_presences WHERE service_shift_id=?
           AND kind='employee' AND left_at IS NULL AND last_seen_at<=?`).all(id,now-90_000);
-        for(const p of stale)transaction(this.db,()=>this.releasePresence(p,Number(p.last_seen_at)));
+        for(const p of stale)this.expirePresence(p,now,Number(p.last_seen_at));
         crew-=stale.length;
       }
       if(!crew && (restart || last+90_000<=now)){
@@ -1241,6 +1242,11 @@ export class LiveService extends EventEmitter {
       return {frame,view:this.view(frame,character)};
     };
     return this.clockedTicks?transaction(this.db,read):read();
+  }
+
+  private expirePresence(current:any,now:number,releaseAt:number):void {
+    transaction(this.db,()=>this.releasePresence(current,releaseAt));
+    reportLinkIssue("shift.presence","expired",0,now-Number(current.last_seen_at));
   }
 
   private releasePresence(current:any,now:number): void {
@@ -2594,7 +2600,7 @@ export class LiveService extends EventEmitter {
   }
 
   streetDining(character:string,venue:unknown,now:number){
-    return streetDiningActivity(this.db,this.paths,character,venue,now);
+    return streetDiningActivity(this.db,this.paths,character,venue,now,this.streetCrew);
   }
 
   snapshot(shiftId: string): Snapshot {
@@ -2646,6 +2652,7 @@ export class LiveService extends EventEmitter {
       const people=this.people(shiftId);
       const now=Date.now();
       if(shift.service_mode==="open")approachVisitors(this.db,shiftId,dutySlots,layout,this.calls.active(shiftId,now));
+      this.streetCrew.set(shiftId,publicCrew(dutySlots));
       layout.crewPositions=serverTiming.measure("paths",()=>this.paths.update(shiftId,layout,dutySlots,people,now,{
         mode:shift.service_mode,requests:this.crewRequests.routes(shiftId,people,now)
       }));
@@ -6126,7 +6133,7 @@ export class LiveService extends EventEmitter {
       // An HTTP join without a live socket must not monopolize a duty slot.
       for (const p of this.db.prepare(`SELECT p.* FROM shift_presences p JOIN service_shifts s ON s.id=p.service_shift_id
         WHERE p.left_at IS NULL AND s.closes_at>? AND p.last_seen_at<=?`).all(now,now-90000))
-        transaction(this.db,()=>this.releasePresence(p,Number(p.last_seen_at)+90000));
+        this.expirePresence(p,now,Number(p.last_seen_at)+90000);
     }
     // Direct simulations and a single room keep their synchronous boundary.
     // Only yield between independent rooms, after the input cutoff for all of them.
@@ -6350,7 +6357,7 @@ export class LiveService extends EventEmitter {
     if(now>=shift.closes_at+90000) {
       for(const p of this.db.prepare(`SELECT * FROM shift_presences WHERE service_shift_id=? AND left_at IS NULL
         AND last_seen_at<=?`).all(shiftId,now-90000))
-        transaction(this.db,()=>this.releasePresence(p,Math.max(shift.closes_at,Number(p.last_seen_at))+90000));
+        this.expirePresence(p,now,Math.max(shift.closes_at,Number(p.last_seen_at))+90000);
     }
     if(!this.rehearsal && shift.state!=="closing")transaction(this.db,()=>{
       // Do not turn a paid check into a walkout because the Host was still
@@ -6450,6 +6457,7 @@ export class LiveService extends EventEmitter {
     this.motion.close(shiftId);
     for(const [worker,load] of this.bottleLoads)if(load.shift===shiftId)this.bottleLoads.delete(worker);
     this.paths.clear(shiftId);
+    this.streetCrew.delete(shiftId);
     this.diningTurns.clear(shiftId);
     this.calls.clear(shiftId);
     this.crewRequests.clear(shiftId);

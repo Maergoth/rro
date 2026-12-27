@@ -6,7 +6,11 @@ const Mirrors=preload("res://scripts/car_mirrors.gd")
 const SIZE:=Vector2i(448,252)
 const PANEL:=Vector2(.258,.146)
 const HERE:=Vector2(224,122)
-const ZOOM:=3.
+const ZOOM_STEPS:=[.3,.5,.8,1.25,2.,3.,4.5,6.]
+const PLUS:=Vector2(408,99)
+const MINUS:=Vector2(408,157)
+var zoom_index:=5
+var zoom:=3.
 const INK:=Color("081e30")
 const PAPER:=Color("fff8e6")
 const MINT:=Color("6bf8c0")
@@ -23,6 +27,8 @@ var next_ms:=0
 var location:=Vector2.INF
 var heading:=0.
 var stop:Dictionary={}
+var endpoint:=Vector2.INF
+var guidance:=PackedVector2Array()
 var automatic:=false
 var editing:=false
 var street
@@ -96,17 +102,43 @@ func update(view) -> void:
 	var now:=Time.get_ticks_msec()
 	if now<next_ms:return
 	next_ms=now+125
-	if location.distance_squared_to(view.position_2d)<.01 and is_equal_approx(heading,view.yaw) and stop==view.destination and automatic==view.automatic:return
+	# Automatic driving can switch bays at a standstill. Manual guidance
+	# shares the HUD's route cache, invalidated when a pump is occupied.
+	var slot:Dictionary=view.route.slot if view.automatic and view.route else {}
+	if location.distance_squared_to(view.position_2d)<.01 and is_equal_approx(heading,view.yaw) and stop==view.destination and automatic==view.automatic:
+		if not stop or (slot and endpoint==view.point(slot)) or (not slot and view.hud.cached_stop==stop):return
 	location=view.position_2d
 	heading=view.yaw
 	stop=view.destination
 	automatic=view.automatic
 	street=view
+	guidance=PackedVector2Array()
+	endpoint=Vector2.INF
+	if stop:
+		if slot:endpoint=view.point(slot)
+		else:
+			guidance=view.hud.route(location,stop)
+			endpoint=guidance[-1] if guidance else view.door(stop)
+	canvas.queue_redraw()
+	screen.render_target_update_mode=SubViewport.UPDATE_ONCE
+
+func control_at(local:Vector2) -> String:
+	if editing or display.material_override:return ""
+	var pixel:=(local*Vector2(1.,-1.)/PANEL+Vector2(.5,.5))*Vector2(SIZE)
+	if not Rect2(Vector2.ZERO,Vector2(SIZE)).has_point(pixel):return ""
+	if pixel.distance_to(PLUS)<=28.:return "map_in"
+	if pixel.distance_to(MINUS)<=28.:return "map_out"
+	return "map"
+
+func magnify(direction:int) -> void:
+	if editing or display.material_override or not is_instance_valid(screen):return
+	zoom_index=clampi(zoom_index+direction,0,ZOOM_STEPS.size()-1)
+	zoom=ZOOM_STEPS[zoom_index]
 	canvas.queue_redraw()
 	screen.render_target_update_mode=SubViewport.UPDATE_ONCE
 
 func project(p:Vector2) -> Vector2:
-	return HERE+(p-location).rotated(heading)*ZOOM
+	return HERE+(p-location).rotated(heading)*zoom
 
 func draw_route() -> void:
 	var path:=PackedVector2Array()
@@ -114,33 +146,37 @@ func draw_route() -> void:
 	var ends_here:=true
 	if automatic and route and route.length>.1:
 		# A few blocks of the actual lane curve cover the whole display.
-		var end:=minf(route.length,route.distance+105.)
+		var end:=minf(route.length,route.distance+315./zoom)
 		ends_here=end>=route.length
 		var d:float=route.distance
 		while d<end:
 			path.append(project(route.line.sample_baked(d)))
-			d+=2.
+			d+=maxf(2.,3./zoom)
 		path.append(project(route.line.sample_baked(end)))
 	else:
-		for p in street.hud.route(location,stop):path.append(project(p))
-	var door:=project(street.door(stop))
-	if ends_here and (path.is_empty() or not path[-1].is_equal_approx(door)):path.append(door)
+		for p in guidance:path.append(project(p))
+	var marker:=project(endpoint)
+	if ends_here and (path.is_empty() or not path[-1].is_equal_approx(marker)):path.append(marker)
 	if path.size()>1:
-		canvas.draw_polyline(path,INK,20.,true)
-		canvas.draw_polyline(path,MINT,12.,true)
-	if ends_here and Rect2(Vector2.ZERO,Vector2(SIZE)).has_point(door):
-		canvas.draw_circle(door,14.,INK)
-		canvas.draw_circle(door,10.,GOLD)
+		var width:=clampf(zoom*4.,4.,12.)
+		canvas.draw_polyline(path,INK,width+5.,true)
+		canvas.draw_polyline(path,MINT,width,true)
+	if ends_here and Rect2(Vector2.ZERO,Vector2(SIZE)).has_point(marker):
+		canvas.draw_circle(marker,14.,INK)
+		canvas.draw_circle(marker,10.,GOLD)
+
+func distance_label() -> String:
+	return street.hud.meters(location.distance_to(endpoint))
 
 func draw_map() -> void:
 	canvas.draw_rect(Rect2(Vector2.ZERO,Vector2(SIZE)),Color("153848"))
 	if not is_instance_valid(street):return
-	street.hud.paint_streets(canvas,HERE,location,ZOOM,heading,Vector2(SIZE),road)
+	street.hud.paint_streets(canvas,HERE,location,zoom,heading,Vector2(SIZE),road)
 	for place in street.places:
 		if not place.accessible or place==stop:continue
 		var pt:=project(street.point(place))
 		if Rect2(0,0,SIZE.x,194).has_point(pt):
-			canvas.draw_circle(pt,8.,GOLD if place.kind=="restaurant" else Color("c0ef6c") if place.kind=="dealer" else MINT)
+			canvas.draw_circle(pt,clampf(zoom*3.,2.,8.),GOLD if place.kind=="restaurant" else Color("c0ef6c") if place.kind=="dealer" else MINT)
 	if stop:draw_route()
 	canvas.draw_circle(HERE,28.,INK)
 	canvas.draw_colored_polygon([HERE+Vector2(0,-24),HERE+Vector2(18,16),HERE+Vector2(0,9),HERE+Vector2(-18,16)],arrow)
@@ -151,9 +187,15 @@ func draw_map() -> void:
 	canvas.draw_string(font,Vector2(15,34),"Maps",HORIZONTAL_ALIGNMENT_CENTER,73,22,PAPER)
 	canvas.draw_string(font,compass+Vector2(-16,9),"N",HORIZONTAL_ALIGNMENT_CENTER,32,25,PAPER)
 	canvas.draw_circle(compass+north*24.,5.,GOLD)
+	for at:Vector2 in [PLUS,MINUS]:
+		var enabled:=zoom_index<ZOOM_STEPS.size()-1 if at==PLUS else zoom_index>0
+		var ink:=PAPER if enabled else road
+		canvas.draw_circle(at,25.,INK,true,-1.,true)
+		canvas.draw_line(at-Vector2(12,0),at+Vector2(12,0),ink,5.,true)
+		if at==PLUS:canvas.draw_line(at-Vector2(0,12),at+Vector2(0,12),ink,5.,true)
 	canvas.draw_rect(Rect2(0,194,SIZE.x,58),INK)
 	var label:String=stop.name if stop else street.hud.region
-	var suffix:String=street.hud.meters(location.distance_to(street.door(stop))) if stop else ["N","NW","W","SW","S","SE","E","NE"][posmod(roundi(heading*4./PI),8)]
+	var suffix:String=distance_label() if stop else ["N","NW","W","SW","S","SE","E","NE"][posmod(roundi(heading*4./PI),8)]
 	var room:=SIZE.x-48.-font.get_string_size(suffix,HORIZONTAL_ALIGNMENT_LEFT,-1,30).x
 	if font.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,29).x>room:
 		while label and font.get_string_size(label+"…",HORIZONTAL_ALIGNMENT_LEFT,-1,29).x>room:label=label.left(-1)

@@ -1,4 +1,6 @@
-import {businessLots,depth,location,parcelLots,shopShape,width} from "./district-lots.js";
+import {businessLots,cityParking,depth,location,parcelLots,PUBLIC_WALK,seed,shopShape,width} from "./district-lots.js";
+import {overlaps,vehicleAt,type Body} from "./vehicle-geometry.js";
+import {cityStreet} from "./parking-ground.js";
 import {prepareOnce} from "./statements.js";
 import {ApiError,type Database} from "./types.js";
 
@@ -25,8 +27,8 @@ export function publicBay(site:Site,bay:number){
   if(!Number.isInteger(bay)||bay<0||bay>=bays(site))throw new ApiError(400,"Choose a marked parking space.");
   // Keep every old bay number. The additional plot has four spaces
   // opening onto its side street and two facing the other street.
-  if(site.parkingLot&&bay>=onSite(site)){
-    const {x,z,facing}=site.parkingLot,i=bay-onSite(site),inward=x%40<20?1:-1;
+  if(site.kind==="parking"||site.parkingLot&&bay>=onSite(site)){
+    const {x,z,facing}=site.parkingLot??site,i=site.parkingLot?bay-onSite(site):bay,inward=x%40<20?1:-1;
     const side=i<4;
     return {kind:"lot",placeId:site.id,bay,
       x:x+inward*(side?-.85:5+3.2*(i-4)),
@@ -78,6 +80,10 @@ function utility(row:Record<string,unknown>):Site{
     ...(row.lot===null?{}:{parkingLot:location(Number(row.lot))})};
 }
 function siteAt(db:Database,region:string,id:string):Site|undefined{
+  if(id.startsWith("public-")){
+    const row=db.prepare("SELECT lot FROM district_parking WHERE region_id=? AND place_id=?").get(region,id);
+    return row?cityParking(Number(row.lot)):undefined;
+  }
   if(/^(?:fuel-|clinic-|pier-|car-shop)/.test(id)){
     const row=utilityAt(db).get(region,id);
     return row?utility(row):undefined;
@@ -97,6 +103,110 @@ export function takenBays(db:Database,region:string,id:string,sku:string){
   return masks;
 }
 
+// A party arrives together. Use a stable mix of walkers and drivers, and
+// never give a player dining party an extra vehicle. No new simulation tick,
+// vehicle records or network identities are needed to occupy a real space.
+const visiting=prepareOnce(`SELECT d.cell,d.restaurant_id,p.id,p.size
+  FROM district_sites d JOIN service_shifts s ON s.restaurant_id=d.restaurant_id
+  JOIN parties p INDEXED BY active_visit_deadlines ON p.service_shift_id=s.id
+  WHERE d.region_id=? AND s.state IN ('open','closing') AND p.departed_at IS NULL
+    AND p.state<>'walked-out' AND p.party_kind='npc' AND p.guest_character_id IS NULL
+  ORDER BY p.created_at,p.id`);
+const publicLots=prepareOnce("SELECT lot FROM district_parking WHERE region_id=? AND place_id LIKE 'public-%' ORDER BY lot");
+type GuestStop=Pose&{placeId:string;bay:number;paint:number};
+const customers=new WeakMap<Database,Map<string,{at:number,stops:GuestStop[]}>>();
+function sharedLots(db:Database,region:string){
+  return publicLots(db).all(region).map(row=>cityParking(Number(row.lot)));
+}
+
+// The two parallel spaces face the venue, clear of the doors, corner
+// crossings, light post at 20 m and access drives on the cross street.
+// Negative numbers are for the curb only and cannot be claimed as a lot.
+function parallel(site:Site,side:number){
+  return {placeId:site.id,bay:-1-side,x:Math.floor(site.x/40)*40+12+side*16,
+    z:site.z+site.facing*6,yaw:site.facing<0?-Math.PI/2:Math.PI/2};
+}
+function touchesCurb(a:Pose,b:Pose){
+  return Math.abs(a.x-b.x)<5.4 && Math.abs(a.z-b.z)<2.6;
+}
+const stopped=prepareOnce("SELECT x,z,yaw,sku,character_id FROM street_parking WHERE region_id=? AND lot_id IS NULL AND garage_id IS NULL");
+const guestBody=(p:Pose)=>({...p,length:5.19,width:2.38});
+function allocate(db:Database,region:string){
+  const stops:GuestStop[]=[];
+  const groups=visiting(db).all(region);
+  if(!groups.length)return stops;
+  const land=restaurants(db,region),publicSites=sharedLots(db,region),masks=takenBays(db,region,"","");
+  const curbCars=(stopped(db).all(region) as Stop[]).map(s=>vehicleAt(s,s.sku));
+  const venues=new Map<string,{site:Site,shared:Site[],kerbs:ReturnType<typeof parallel>[]}>();
+  for(const group of groups){
+    const key=seed(String(group.id));
+    if(key%100>=(Number(group.size)>2?85:62))continue;
+    const id=String(group.restaurant_id);
+    let venue=venues.get(id);
+    if(!venue){
+      const lot=land[Number(group.cell)];
+      if(lot===undefined)continue;
+      const site=restaurant(db,region,id,lot);
+      const distance=(s:Site)=>Math.hypot(s.x-site.x,s.z-site.z);
+      const shared=publicSites.filter(s=>distance(s)<=PUBLIC_WALK).sort((a,b)=>distance(a)-distance(b));
+      const sides=onSite(site)===4?[0,1]:[site.x%40<20?0:1];
+      const kerbs=sides.map(i=>parallel(site,i)).filter(p=>!curbCars.some(s=>overlaps(guestBody(p),s)));
+      venues.set(id,venue={site,shared,kerbs});
+    }
+    const {site,shared,kerbs}=venue;
+    const paint=1+(key>>>8)%65535;
+    // Favour municipal parking when available. A nearby restaurant's own
+    // spaces are still an option for guests with limited walking range.
+    const prefer=(key>>>9)%6;
+    if(kerbs.length && prefer<2){
+      stops.push({...kerbs.splice(key%kerbs.length,1)[0]!,paint});
+      continue;
+    }
+    let parked=false;
+    for(const target of prefer<4?[...shared,site]:[site,...shared]){
+      const count=bays(target),taken=masks.get(target.id)??0;
+      if(taken===(1<<count)-1)continue;
+      for(let n=0;n<count;n++){
+        const bay=(n+key)%count;
+        if(taken&(1<<bay))continue;
+        const pose=publicBay(target,bay);
+        if(curbCars.some(s=>overlaps(guestBody(pose),s)))continue;
+        masks.set(target.id,taken|(1<<bay));
+        stops.push({...pose,paint});
+        parked=true;
+        break;
+      }
+      if(parked)break;
+    }
+    if(!parked&&kerbs.length)stops.push({...kerbs.pop()!,paint});
+  }
+  return stops;
+}
+// Only presence replies reuse the short-lived district view. All writes
+// (including tow destinations) check the live occupancy in their transaction.
+function guestStops(db:Database,region:string,now?:number){
+  if(now===undefined)return allocate(db,region);
+  let cache=customers.get(db);
+  if(!cache)customers.set(db,cache=new Map());
+  let row=cache.get(region);
+  if(!row||now<row.at||now-row.at>=1500)cache.set(region,row={at:now,stops:allocate(db,region)});
+  return row.stops;
+}
+export function guestParking(db:Database,region:string,near?:{x:number,z:number},now?:number){
+  return guestStops(db,region,now).filter(s=>!near||Math.hypot(near.x-s.x,near.z-s.z)<160)
+    .map(s=>[s.placeId,s.bay,s.paint] as const);
+}
+const carsNear=prepareOnce(`SELECT x,z,yaw,sku FROM street_parking WHERE region_id=?
+  AND x BETWEEN ? AND ? AND z BETWEEN ? AND ? AND garage_id IS NULL AND NOT(character_id=? AND sku=?)`);
+function occupied(db:Database,region:string,id:string,sku:string,car:Body){
+  const near=carsNear(db).all(region,car.x-6,car.x+6,car.z-6,car.z+6,id,sku) as Stop[];
+  return near.some(p=>overlaps(car,vehicleAt(p,p.sku))) ||
+    guestStops(db,region).some(p=>overlaps(car,guestBody(p)));
+}
+export function checkStop(db:Database,region:string,id:string,sku:string,car:Body){
+  if(occupied(db,region,id,sku,car))throw new ApiError(409,"Another vehicle is here. Leave more space.");
+}
+
 // Manual exits keep the actual pose. The centre must be inside the marked
 // bay and the wheels aligned, whether the driver backed in or drove in.
 function aligned(slot:Pose,pose:Pose){
@@ -114,7 +224,8 @@ export function checkedBay(db:Database,region:string,id:string,sku:string,input:
     if(typeof yaw!=="number"||!aligned(slot,{x,z,yaw}))throw new ApiError(400,"Line up inside the marked space.");
     Object.assign(slot,{x,z,yaw:Math.atan2(Math.sin(yaw),Math.cos(yaw))});
   }else if(Math.hypot(x-slot.x,z-slot.z)>.01)throw new ApiError(400,"Move into the marked space.");
-  if(db.prepare(`SELECT 1 FROM street_parking WHERE region_id=? AND lot_id=? AND bay=?
+  if(occupied(db,region,id,sku,vehicleAt(slot,sku))||
+    db.prepare(`SELECT 1 FROM street_parking WHERE region_id=? AND lot_id=? AND bay=?
     AND NOT (character_id=? AND sku=?)`).get(region,slot.placeId,slot.bay,id,sku)){
     // A second arrival may win the space while the first is pulling in.
     // Keep the late driver at this address without displacing the winner.
@@ -128,21 +239,26 @@ export function checkedBay(db:Database,region:string,id:string,sku:string,input:
 }
 
 const axis=(n:number)=>40*Math.round(n/40);
+// Curb extensions occupy the inside edge of the public sidewalk reserve.
+// In the city, through lanes have their full width even with cars on both sides.
+export function curbOffset(x:number,z:number){
+  return cityStreet(x,z)?4:2.8;
+}
 export function inTravelLane({x,z,yaw}:Pose){
   const dx=Math.abs(x-axis(x)),dz=Math.abs(z-axis(z));
   // A parallel stop at the kerb is legal, including minor steering error.
   // Turning across the road leaves the nose or tail over the travel lane.
-  return Math.min(dx,dz)<2.55||Math.abs(dx<dz?Math.sin(yaw):Math.cos(yaw))>.22;
+  return Math.min(dx,dz)<2.55||Math.min(dx,dz)<=4&&Math.abs(dx<dz?Math.sin(yaw):Math.cos(yaw))>.22;
 }
 
 function curb({x,z}:Pose){
-  const beside=(n:number,limit:number)=>axis(n)+(axis(n)===0||axis(n)<limit&&n>axis(n)?2.8:-2.8);
+  const beside=(n:number,limit:number,offset:number)=>axis(n)+(axis(n)===0||axis(n)<limit&&n>axis(n)?offset:-offset);
   const along=(n:number)=>Math.floor(n/40)*40+Math.max(8,Math.min(32,n%40));
   if(Math.abs(x-axis(x))<Math.abs(z-axis(z))){
-    const side=beside(x,width);
+    const side=beside(x,width,curbOffset(axis(x),along(z)));
     return {x:side,z:along(z),yaw:side>axis(x)?0:Math.PI};
   }
-  const side=beside(z,depth);
+  const side=beside(z,depth,curbOffset(along(x),axis(z)));
   return {x:along(x),z:side,yaw:side>axis(z)?-Math.PI/2:Math.PI/2};
 }
 
@@ -153,7 +269,9 @@ const obstruction=prepareOnce(`SELECT 1 FROM street_parking
   WHERE region_id=? AND x BETWEEN ? AND ? AND z BETWEEN ? AND ?
     AND NOT (character_id=? AND sku=?) LIMIT 1`);
 function freeCurb(db:Database,region:string,id:string,sku:string,source:Pose){
-  const clear=({x,z}:Pose)=>!obstruction(db).get(region,x-5.4,x+5.4,z-5.4,z+5.4,id,sku);
+  const guests=guestStops(db,region).filter(s=>s.bay<0);
+  const clear=(pose:Pose)=>!guests.some(s=>touchesCurb(s,pose))&&
+    !obstruction(db).get(region,pose.x-5.4,pose.x+5.4,pose.z-5.4,pose.z+5.4,id,sku);
   const first=curb(source);
   if(clear(first))return first;
   const bx=Math.min(width-40,Math.floor(source.x/40)*40),bz=Math.min(depth-40,Math.floor(source.z/40)*40);
@@ -166,10 +284,10 @@ function freeCurb(db:Database,region:string,id:string,sku:string,source:Pose){
     for(let x=bx-radius;x<=bx+radius;x+=40)for(let z=bz-radius;z<=bz+radius;z+=40){
       if(x<0||x>=width||z<0||z>=depth||Math.max(Math.abs(x-bx),Math.abs(z-bz))!==radius)continue;
       for(let offset=8;offset<=32;offset+=6){
-        consider(x+offset,z+2.8,-Math.PI/2);
-        consider(x+offset,z+37.2,Math.PI/2);
-        consider(x+2.8,z+offset,0);
-        consider(x+37.2,z+offset,Math.PI);
+        consider(x+offset,z+curbOffset(x+offset,z),-Math.PI/2);
+        consider(x+offset,z+40-curbOffset(x+offset,z+40),Math.PI/2);
+        consider(x+curbOffset(x,z+offset),z+offset,0);
+        consider(x+40-curbOffset(x+40,z+offset),z+offset,Math.PI);
       }
     }
     if(best)return best;
@@ -179,6 +297,7 @@ function freeCurb(db:Database,region:string,id:string,sku:string,source:Pose){
 function nearbyBay(db:Database,stop:Stop){
   const region=stop.region_id;
   const masks=takenBays(db,region,stop.character_id,stop.sku);
+  for(const s of guestStops(db,region))if(s.bay>=0)masks.set(s.placeId,(masks.get(s.placeId)??0)|(1<<s.bay));
   let best=40,slot:ReturnType<typeof publicBay>|undefined;
   function consider(site:Site){
     const lot=site.parkingLot;
@@ -191,6 +310,7 @@ function nearbyBay(db:Database,stop:Stop){
     }
   }
   for(const row of utilities(db).all(region))consider(utility(row));
+  for(const site of sharedLots(db,region))consider(site);
   const lots=restaurants(db,region);
   for(const r of db.prepare("SELECT restaurant_id,cell FROM district_sites WHERE region_id=?").all(region)){
     const lot=lots[Number(r.cell)]!,p=location(lot);

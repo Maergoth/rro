@@ -61,11 +61,20 @@ func purchase(counter:Counter,key:String,paid:int,notice:String) -> void:
 	check(bootstrap.character.cashCents==balance-paid and bootstrap.inventory.cashCents==balance-paid,"Wallet and inventory debited once")
 	check(counter.cash.text.contains(Counter.UI.money(balance-paid)),"Wallet readout")
 
-func refresh(counter:Counter) -> void:
-	var retry:=counter.details.get_child(0) as Button
-	check(retry and retry.text=="Refresh" and not counter.leave.disabled,"Retry or leave after failure")
-	if retry:retry.pressed.emit()
-	await until(func():return not counter.busy,"Refresh after rejected request")
+func aim_handle(b:Street,at:Vector3) -> void:
+	var diff:=at-b.lens.position
+	b.pitch=asin(diff.normalized().y)
+	b.yaw=-Vector2.UP.angle_to(Vector2(diff.x,diff.z))
+	b.update_camera()
+	b.nearest()
+	b.hud.refresh(.1)
+
+func primary(b:Street,down:=true) -> void:
+	var e:=InputEventMouseButton.new()
+	e.button_index=MOUSE_BUTTON_LEFT
+	e.pressed=down
+	b.focused=true
+	b._input(e)
 
 func reach(b:Street,site:Dictionary,point:Vector2) -> void:
 	b.position_2d=point
@@ -117,27 +126,49 @@ func visit(electric:bool) -> void:
 	var fill:=1050 if electric else 1140
 	check(b.energy.electric==electric and b.energy.percent==(50 if electric else 75),"Initial server gauge")
 	await reach(b,site,Street.point(site)+Vector2(3.7,0.))
-	# Escape while the opening read is in flight. A stale quote must not
-	# reopen a counter or move money after the player leaves.
+	exit_driver_door(b)
+	if b.exit_motion:b.arrival.custom_step(2.)
+	await until(func():return not trip.waiting,"Pump parking saved")
+	check(not is_instance_valid(trip.services) and not b.driving and not b.frozen,"Driver gets out directly at the pumps")
+	await reach(b,site,Street.point(site)+Vector2(5.75 if electric else 1.8,1.1))
+	var refuel=b.refuel
+	var handle=refuel.available
+	check(is_instance_valid(handle) and handle.electric==electric,"Matching dispenser alongside parked car")
+	if not is_instance_valid(handle):return
+	var grip:Vector3=handle.holster*Vector3(0,-.09,.224)
+	aim_handle(b,grip)
+	primary(b)
+	primary(b,false)
+	await until(func():return not refuel.busy,"Handle quote")
+	check(refuel.active==handle and refuel.info.get("fillCents")==fill and not b.can_board(),"Picked up physical handle at quoted price "+b.hud.toast)
+	if not refuel.active:return
+	aim_handle(b,handle.socket.origin)
+	primary(b)
+	primary(b,false)
+	check(refuel.connected and handle.pose.is_equal_approx(handle.socket),"Handle in port")
+	aim_handle(b,handle.socket*Vector3(0,-.07,.207))
+	primary(b)
+	primary(b,false)
+	await until(func():return not refuel.busy,"Short tap")
+	check(not refuel.trigger and refuel.started<0 and game.bootstrap.character.cashCents==funds,"Tap released before response cannot start flow")
+	primary(b)
+	await until(func():return refuel.started>=0,"Trigger engaged")
+	if refuel.started<0:return
+	var stop:=Time.get_ticks_msec()+14000
+	while refuel.trigger and Time.get_ticks_msec()<stop:
+		b.nearest()
+		await process_frame
+	primary(b,false)
+	await until(func():return not refuel.busy,"Fill receipt")
+	check(b.energy.revision==1 and b.energy.percent==100 and not b.driving and not b.frozen,"Inlet shut off at full")
+	check(game.bootstrap.character.cashCents==funds-fill and game.bootstrap.inventory.cashCents==funds-fill,"Single wallet debit")
+	check(handle.digits.text.contains(Counter.UI.money(fill)),"Physical meter price "+handle.digits.text)
 	press(b,KEY_E)
-	await close_at(trip,true)
-	var counter:=await open_at(trip,site)
-	if not counter:return
-	check(counter.info.fillCents==fill and counter.pump and counter.details.get_node("fill").text.begins_with("Charge" if electric else "Fill"),"Correct pump and quoted price")
-	counter._buy("fill",fill+1)
-	await until(func():return not counter.busy,"Stale quote response")
-	check(not counter.message.text.is_empty() and game.bootstrap.character.cashCents==funds,"Price change rejected without debit")
-	await refresh(counter)
-	await purchase(counter,"fill",fill,"Vehicle full")
-	check(b.energy.revision==1 and b.energy.percent==100 and b.driving,"Fill updates dashboard in seat")
-	await close_at(trip)
-	# Simulate reopening an old client after a different session refilled.
-	b.energy.revision=0
-	b.energy.meters=9000.
-	counter=await open_at(trip,site)
-	await refresh(counter)
-	check(b.energy.revision==1 and b.energy.percent==100 and counter.message.text.contains("full"),"Refresh recovers an older tank revision")
-	await close_at(trip,true)
+	aim_handle(b,grip)
+	primary(b)
+	primary(b,false)
+	check(not refuel.busy_hands() and b.can_board(),"Put the handle back before driving")
+	b.board()
 	var bay:=Parking.slot(site,11 if electric else 6)
 	b.build_more(8)
 	stop_in_space(b,bay,Vector2(.12,.15),PI+.056)
@@ -146,8 +177,8 @@ func visit(electric:bool) -> void:
 	await until(func():return not trip.waiting,"Station parking saved")
 	check(not b.driving and b.parking.get("placeId")==site.id and b.parking.bay==bay.bay,"Park for the shop")
 	await reach(b,site,Street.door(site))
-	counter=await open_at(trip,site)
-	check(not counter.pump and counter.details.get_child_count()==3,"Three snack choices on foot")
+	var counter:=await open_at(trip,site)
+	check(counter.details.get_child_count()==3,"Three snack choices on foot")
 	check(counter.details.get_node("trail-mix").disabled==not electric,"Unaffordable snack disabled")
 	var snack:="citrus-cup" if electric else "oat-bar"
 	await purchase(counter,snack,225 if electric else 125,"Packed")

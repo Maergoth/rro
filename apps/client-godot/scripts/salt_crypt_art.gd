@@ -1,7 +1,10 @@
 extends Control
 ## Salt Quay, Glass Garden and Ember Works. Stone has broad, quiet planes
 ## and warm worn rims. A brighter finish marks glass, brass and live attacks.
-## Room geometry is a cached canvas behind the interpolated actors.
+## The games grid uses the light illustration. Only the live run receives
+## a 3D viewport, with the gameplay cues on a separate crisp overlay.
+const Vault=preload("res://scripts/salt_crypt_vault.gd")
+const Models=preload("res://scripts/salt_crypt_models.gd")
 const INK:=Color("0b172b")
 const CREAM:=Color("fff3cd")
 const GOLD:=Color("ffc75f")
@@ -12,6 +15,14 @@ const AREAS:=[
 	[Color("23454c"),Color("436764"),Color("acf89b")],
 	[Color("573b49"),Color("755454"),Color("ffa351")]]
 var run
+var vault:Vault
+
+func present(fraction:float) -> void:
+	if not vault:
+		vault=Vault.new()
+		add_child(vault)
+		queue_redraw()
+	vault.present(run,fraction)
 
 static func _shape(canvas:Control,p:Vector2,coords:Array,color:Color,k:=1.) -> void:
 	var points:=PackedVector2Array()
@@ -19,9 +30,11 @@ static func _shape(canvas:Control,p:Vector2,coords:Array,color:Color,k:=1.) -> v
 	canvas.draw_colored_polygon(points,color)
 
 static func _gem(canvas:Control,p:Vector2,w:float,h:float,c:Color) -> void:
+	if w<.1 or h<.1:return
+	var facet:=h*.52
 	_shape(canvas,p,[0,-h,w,0,0,h,-w,0],c)
-	_shape(canvas,p,[0,-h,0,3,-w,0],c.lightened(.36))
-	_shape(canvas,p,[w,0,0,h,0,3],c.darkened(.26))
+	_shape(canvas,p,[0,-h,0,facet,-w,0],c.lightened(.36))
+	_shape(canvas,p,[w,0,0,h,0,facet],c.darkened(.26))
 
 static func symbol(canvas:Control,p:Vector2,kind:int,c:Color,k:float) -> void:
 	match kind:
@@ -47,6 +60,13 @@ static func symbol(canvas:Control,p:Vector2,kind:int,c:Color,k:float) -> void:
 		5:
 			_shape(canvas,p,[-14,-10,-6,0,0,-14,6,0,14,-10,11,9,-11,9],c,k)
 			canvas.draw_line(p+Vector2(-10,14)*k,p+Vector2(10,14)*k,c,2*k)
+		7:
+			_shape(canvas,p,[0,-14,8,0,-8,0],c,k)
+			canvas.draw_circle(p,8*k,c)
+			canvas.draw_arc(p,13*k,.1*PI,.9*PI,16,c,2*k,true)
+		8:
+			canvas.draw_line(p+Vector2(-10,12)*k,p+Vector2(6,-6)*k,c,4*k,true)
+			canvas.draw_line(p+Vector2(-2,-13)*k,p+Vector2(13,1)*k,c,8*k,true)
 
 static func item_icon(card:Control,slot:int,rank:int,offset:Vector2) -> void:
 	var icon:=Control.new()
@@ -76,6 +96,9 @@ static func _draw_item(icon:Control,slot:int,rank:int) -> void:
 
 func _draw() -> void:
 	if not run:return
+	if vault:
+		draw_texture_rect(vault.get_texture(),Rect2(Vector2.ZERO,size),false)
+		return
 	draw_set_transform(Vector2.ZERO,0,size/Vector2(600,360))
 	var area:int=run.area()
 	var base:Color=AREAS[area][0]
@@ -187,40 +210,71 @@ func _enemy(canvas:Control,e:Dictionary,clock:float,fraction:float) -> void:
 
 func animate(canvas:Control,game,fraction:float) -> void:
 	var clock:float=game.ticks-1.+fraction
+	if not vault:
+		if game.draft!=game.CLASS:return
+		_hero(canvas,game.hero,0.)
+		for e in game.enemies:_enemy(canvas,e,0.,1.)
+		return
 	for x in [71,529]:
-		for y in [27,330]:
-			var p:=Vector2(x,y-7)
-			var flame:Color=AREAS[game.area()][2]
-			var h:=11.+sin(clock*.5+x+y)*2.
-			canvas.draw_circle(p,h*2.4,Color(flame,.12))
-			canvas.draw_circle(p,h*1.35,Color(flame,.22))
-			_gem(canvas,p,7,h,flame)
-			_gem(canvas,p+Vector2.DOWN*2,3,h*.45,CREAM)
+		for y in [10,327]:
+			var p:=Vector2(x,y)
+			var flame:Color=Vault.FIRE[game.area()]
+			for j in 5:
+				var phase:=fposmod(clock*1.1+j*9.+x+y,30.)
+				var ember:=p+Vector2(sin(phase*.2+j)*6,-phase)
+				canvas.draw_circle(ember,1.5,Color(flame,1.-phase/30.))
 	var hero:=Vector2(game.previous).lerp(game.hero,fraction)
-	canvas.draw_circle(hero,game.reach(),Color(AQUA,.24),false,1.5,true)
+	var tint:=Color(Models.SPIRITS[game.archetype])
+	canvas.draw_circle(hero,game.reach(),Color(tint,.28),false,1.5,true)
+	canvas.draw_arc(hero,15,.12,PI-.12,18,tint,1.7,true)
+	if game.guard>0:
+		canvas.draw_circle(hero+Vector2.UP*8,26,Color(tint,.13))
+		canvas.draw_arc(hero+Vector2.UP*8,26,-PI/2,-PI/2+TAU*game.guard/24.,40,tint,2.5,true)
 	if game.hero!=game.target:
-		canvas.draw_circle(game.target,8,AQUA,false,2,true)
-		canvas.draw_line(hero,game.target,Color(AQUA,.42),1.5)
+		canvas.draw_circle(game.target,8,tint,false,2,true)
+		var waypoint:Vector2=game._waypoint(game.hero,game.target)
+		canvas.draw_line(hero,waypoint,Color(tint,.42),1.5)
 	for w in game.warnings:
 		canvas.draw_circle(w.at,w.radius,Color(RED,.27))
 		canvas.draw_circle(w.at,w.radius,RED,false,2.,true)
-		canvas.draw_circle(w.at,w.radius*(w.delay-fraction)/16.,CREAM,false,2.,true)
+		canvas.draw_circle(w.at,maxf(1.,w.radius*(w.delay-fraction)/16.),CREAM,false,2.,true)
 	var wave:float=(clock-game.burst_at)/9.
-	if wave>=0. and wave<1.:
-		canvas.draw_circle(game.burst_center,155*wave,Color(AQUA,.37*(1.-wave)))
-		canvas.draw_circle(game.burst_center,155*wave,AQUA,false,3.,true)
-	for e in game.enemies:_enemy(canvas,e,clock,fraction)
-	_hero(canvas,hero,clock)
+	if wave>0. and wave<1.:
+		canvas.draw_circle(game.burst_center,game.radius()*wave,Color(tint,.32*(1.-wave)))
+		canvas.draw_circle(game.burst_center,game.radius()*wave,tint,false,3.,true)
+	var flash:float=(clock-game.blast_at)/10.
+	if flash>0. and flash<1.:
+		canvas.draw_circle(game.blast_center,97*flash,Color(GOLD,.5*(1.-flash)))
+		canvas.draw_circle(game.blast_center,97*flash,RED,false,3.,true)
+		for i in 14:
+			var v:=Vector2.RIGHT.rotated(i*TAU/14.)*flash
+			canvas.draw_line(game.blast_center+65*v,game.blast_center+108*v,CREAM,2,true)
+	for e in game.enemies:
+		var p:=Vector2(e.previous).lerp(e.at,fraction)
+		if e.wind:
+			var end:=Vector2(game.charge_end(e))
+			var lane:=end-p
+			if lane:
+				canvas.draw_line(p,end,Color(RED,.31),22.,true)
+				canvas.draw_line(p,end,RED,1.5,true)
+				var progress:float=1.-e.wind/(13. if e.kind==game.RAM else 17.)
+				if progress>0.:canvas.draw_line(p,p+lane*progress,CREAM,3.,true)
+			canvas.draw_circle(end,12,RED,false,2.,true)
+		if e.slow>0 or e.stun>0:
+			canvas.draw_circle(p,14,AQUA if e.slow>0 else GOLD,false,2.,true)
+			if e.stun>0:_gem(canvas,p-Vector2(0,23),3.,5.,CREAM)
+		if e.hp<e.max or e.kind in [game.KEEPER,game.LORD]:_bar(canvas,p+Vector2(0,14),14.,float(e.hp)/e.max,RED)
+	_bar(canvas,hero+Vector2(0,19),20,float(game.hp)/game.maximum(),tint)
 	var age:float=clock-game.fired_at
 	if age<3.:
 		for bolt in game.bolts:
-			var start:=hero+Vector2(19,-18)
+			var start:=hero+Vector2(0,-14)
 			var mid:Vector2=(start+bolt)*.5+Vector2(6,-8)
 			var path:=PackedVector2Array([start,mid,bolt])
-			canvas.draw_polyline(path,Color(AQUA,.42),7,true)
+			canvas.draw_polyline(path,Color(tint,.42),7,true)
 			canvas.draw_polyline(path,CREAM,2,true)
-			_gem(canvas,bolt,5,8,AQUA)
-			if game.skills[1]:canvas.draw_circle(bolt,65,Color(GOLD,.42),false,2,true)
+			_gem(canvas,bolt,5,8,tint)
+			if game.skills[1] or game.archetype==game.BASTION:canvas.draw_circle(bolt,65,Color(GOLD,.42),false,2,true)
 	for spark in game.sparks:
 		var drift:float=clock-spark.time
 		for j in 5:

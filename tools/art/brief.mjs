@@ -8,8 +8,8 @@ import assert from "node:assert/strict";
 const root=new URL("../../",import.meta.url);
 const directions=readFileSync(new URL("docs/ART_DIRECTION.md",root),"utf8").replaceAll("\r\n","\n");
 const prompt=directions.split("## Shared prompt\n")[1]?.split("\n## ")[0].trim();
-const words=prompt?.match(/\p{L}+(?:[’'-]\p{L}+)*/gu)?.length;
-assert(words>=100,"The shared art prompt must be at least 100 words.");
+const finish=directions.split("## In-world finish\n")[1]?.split("\n## ")[0].trim();
+assert(prompt && finish,"Missing art direction for the player view.");
 const references=[
   ["outcrop","72fe3fc486ced8530dc390b3c20812a4ab9032cbd0d5399898900bb09101ae0c"],
   ["rally","8547d5a5cb3b7ed658f0dcc0109f8045318a9da4c1a7316cdfb797200c5102a9"]
@@ -25,10 +25,15 @@ const instructions={
   model:"Show a buildable object from the requested angle. Preserve scale and clearance for movement, interaction and mounting. Define the thickness of rims, undersides and connections.",
   district:"Use the supplied geography for the shoreline, bridges, streets and parcels. Simplify the visual hierarchy from landmarks to streets to individual plots. Keep labels legible and separate from decorative art."
 };
-export function artBrief(kind,subject){
+export function artBrief(kind,subject,version=2){
   assert(Object.hasOwn(instructions,kind),"Choose model, texture, maps or district.");
   assert(subject?.trim(),"Describe the subject, scale, material and use.");
-  return {version:1,kind,words,prompt:[prompt,subject.trim(),instructions[kind]].join("\n\n"),
+  // Saved generation recipes reproduce the wording used for the source art.
+  assert(version===1||version===2,"Unknown art brief version.");
+  const shared=version===1?prompt:[prompt,finish].join("\n\n");
+  const words=shared.match(/\p{L}+(?:[’'-]\p{L}+)*/gu)?.length;
+  assert(words>=100,"The shared art prompt must be at least 100 words.");
+  return {version,kind,words,prompt:[shared,subject.trim(),instructions[kind]].join("\n\n"),
     referenced_image_paths:references.map(ref=>ref.path),fingerprints:references.map(ref=>ref.sha256)};
 }
 
@@ -37,7 +42,7 @@ export function artBrief(kind,subject){
 export function recipeBrief(id,saveInput=true){
   assert(/^[a-z0-9-]+$/.test(id),"Specify an art recipe by name.");
   const recipe=JSON.parse(readFileSync(new URL("planning/art-references/"+id+".json",root),"utf8"));
-  const brief=artBrief(recipe.kind,recipe.subject);
+  const brief=artBrief(recipe.kind,recipe.subject,recipe.version);
   assert.equal(recipe.version,brief.version);
   assert.equal(createHash("sha256").update(brief.prompt).digest("hex"),recipe.promptSha256,
     "The generation prompt changed. Review the shared brief and "+id+" recipe together.");

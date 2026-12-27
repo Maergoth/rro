@@ -1,6 +1,6 @@
 import {midnight,worldDate} from "./calendar.js";
 import {newId,transaction} from "./database.js";
-import {construction,encodeHomePlan,furnishings,furnitureById,homeFloors,homePlan,prepareHome,readHomePlan,saleValue,storageLimit,type HomeLayout,type OwnedItem} from "./home-layout.js";
+import {construction,encodeHomePlan,furnishings,furnitureById,homeFloors,homePlan,openParcel,prepareHome,readHomePlan,saleValue,storageLimit,type HomeLayout,type OwnedItem} from "./home-layout.js";
 import {homeTerms,loanSummary,openLoan,payInstallment} from "./home-loan.js";
 import {assertCanShop,assertOffClock,wardrobeSummary} from "./style-shop.js";
 import {ApiError,type Database} from "./types.js";
@@ -417,7 +417,7 @@ export function rearrangeHome(db:Database,owner:string,editor:string,name:string
       return {...plan.upperFloors![index],...change};
     });
   }
-  const edit=prepareHome(homeModel(row.listing_id!,row.shape??"single"),plan,[],true,input);
+  const edit=prepareHome({...homeModel(row.listing_id!,row.shape??"single"),parcelShape:row.shape},plan,[],true,input);
   const before=homeFloors(plan);
   if(edit.cost || edit.storage.length || homeFloors(edit.layout).some((level,n)=>level.cells.some((c,i)=>c.surfaceId!==before[n]!.cells[i]!.surfaceId)))
     throw new ApiError(403,"You can only rearrange furniture already in the room.");
@@ -549,8 +549,22 @@ export function changeHousing(db:Database,id:string,body:Record<string,unknown>,
       case "save":{
         if(row.tenure==="family")throw new ApiError(403,"Family furniture stays in place.");
         const plan=unpack(row);
+        if(body.expandLot===true){
+          if(row.tenure!=="own"||plan.buildSite)throw new ApiError(403,"Choose an owned house to open its lot.");
+          if(body.outside!==undefined||body.saleIds!==undefined||body.layout!==undefined)
+            throw new ApiError(400,"Save other changes before opening the lot.");
+          const {layout,dx,dy}=openParcel(plan,homeModel("plot",row.shape??"single",currentArea));
+          // A new coordinate frame is a shared change. Preserve positions,
+          // occupancy, stair landings and piece IDs without selling anything.
+          db.prepare("UPDATE home_visitors SET map_width=?,map_height=?,x=x+?,y=y+? WHERE owner_id=?")
+            .run(layout.width,layout.height,dx,dy,id);
+          row.layout_json=encodeHomePlan(layout);
+          reconcileBeds(db,id,layout);
+          confirm("Opened the full lot for building",0);
+          break;
+        }
         const spec=homeModel(row.listing_id!,row.shape??"single");
-        const edit=prepareHome(spec,plan,storage(row),row.tenure==="rent",body.layout,body.saleIds);
+        const edit=prepareHome({...spec,parcelShape:row.shape},plan,storage(row),row.tenure==="rent",body.layout,body.saleIds);
         if((edit.saleCents||body.expectedSaleCents!==undefined)
           &&(body.expectedSaleCents!==edit.saleCents||body.expectedCents!==edit.saleCents-edit.cost))
           throw new ApiError(409,"Review the furniture sale and the new total before saving.");

@@ -89,7 +89,7 @@ func camera() -> void:
 	lens.size=(12.9+minf(.83,absf(yaw))*5.)/zoom
 	var from:=Vector3(0,14.5+zoom*3.,22.).rotated(Vector3.UP,yaw)
 	if model.address.has("snapshot"):
-		var center:Vector2=Vector2(model.boundary.get_center())+Art.YARD_ORIGIN
+		var center:Vector2=Vector2(model.boundary.get_center())+model.yard_origin
 		var extent:=Vector2(model.boundary.size)
 		var projected_x:=absf(cos(yaw))*extent.x+absf(sin(yaw))*extent.y
 		var projected_y:=absf(sin(yaw))*extent.x+absf(cos(yaw))*extent.y
@@ -148,13 +148,13 @@ func location(p:Vector2,objects:Array=[]) -> Vector2i:
 	if selected!=EMPTY:return selected
 	var point:=origin-dir*(origin.y-.025)/dir.y
 	var coord:=Vector2(point.x,point.z)
-	if model.address.has("snapshot"):coord-=Art.YARD_ORIGIN
+	if model.address.has("snapshot"):coord-=model.yard_origin
 	var tile:=Vector2i(coord.floor())
 	return tile if model.can_pave(tile) else EMPTY
 
 func pixel(x:float,y:float) -> Vector2:
 	var p:=Vector2(x,y)
-	if model.address.has("snapshot"):p+=Art.YARD_ORIGIN
+	if model.address.has("snapshot"):p+=model.yard_origin
 	return lens.unproject_position(model.transform*Vector3(p.x,.025,p.y))*size/Vector2(surface.size)
 
 func hold(item:Dictionary) -> void:

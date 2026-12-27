@@ -4,7 +4,8 @@ import {fuelSites} from "./district-lots.js";
 import {inSharedRide} from "./shared-ride.js";
 import {streetPlayer} from "./street-presence.js";
 import {chargeVehicle} from "./vehicle-terms.js";
-import {energyState,recordMeters,snacks} from "./vehicle-energy.js";
+import {energyState,pumpPrice,recordMeters,snacks} from "./vehicle-energy.js";
+import {servicePort} from "./vehicle-geometry.js";
 import {ApiError,type Database} from "./types.js";
 
 type Body=Record<string,unknown>;
@@ -20,14 +21,72 @@ function station(db:Database,id:string,session:string,body:Body,now:number){
   const peer=streetPlayer(db,id,now);
   if(!peer||peer.regionId!==body.regionId||peer.session!==session||peer.preview)
     throw new ApiError(409,"Return to the station and try again.");
-  const fuel=body.action==="fill";
-  if(fuel?(peer.mode!=="car"||!peer.stationary||peer.vehicle!==body.sku):peer.mode!=="foot")
-    throw new ApiError(409,fuel?"Stop your own car beside the pumps.":"Walk to the station shop first.");
+  if(peer.mode!=="foot")throw new ApiError(409,"Step out of your car first.");
   const place=fuelSites(db,peer.regionId).find(site=>site.id===body.stationId);
   const {x,z}=body;
   if(!place||typeof x!=="number"||!Number.isFinite(x)||typeof z!=="number"||!Number.isFinite(z)||
-     Math.hypot(peer.x-place.x,peer.z-place.z)>(fuel?7:17)||Math.hypot(peer.x-x,peer.z-z)>2)
+     Math.hypot(peer.x-place.x,peer.z-place.z)>17||Math.hypot(peer.x-x,peer.z-z)>2)
     throw new ApiError(409,"Move closer to the station.");
+  return {peer,place};
+}
+
+// A handle has no durable economic effect until release. Track a short
+// handshake rather than sending tank updates every frame. Lost sessions
+// expire lazily and a server restart leaves both tank and wallet intact.
+type Handle={session:string;key:string;socket:string;lease:number;at:number;started?:number};
+const handles=new WeakMap<Database,Map<string,Handle>>();
+let generation=0;
+
+function dispenser(db:Database,id:string,session:string,body:Body,now:number,energy:ReturnType<typeof energyState>){
+  const {peer,place}=station(db,id,session,body,now);
+  const {revision,sku,meters,kind,capacity,rangeMeters,flowMeters}=energy;
+  if(body.revision!==revision||body.meters!==meters)throw new ApiError(409,"Fuel reading changed. Pick up the handle again.");
+  if(!meters)throw new ApiError(409,"Your vehicle is already full.");
+  if(kind!==body.connector)throw new ApiError(409,kind==="electric"?"Use the green charger.":"Use the red gas pump.");
+  const parked=db.prepare("SELECT x,z,yaw FROM street_parking WHERE character_id=? AND sku=? AND region_id=?")
+    .get(id,sku,peer.regionId);
+  const x=Number(parked?.x),z=Number(parked?.z),yaw=Number(parked?.yaw),lane=Math.sign(x-place.x);
+  if(!parked||!lane||lane!==body.lane||Math.abs(x-place.x-lane*3.7)>2.15)
+    throw new ApiError(409,"Park in the lane alongside this dispenser.");
+  const {px,pz,side,dx,fx,fz,reach}=servicePort({x,z,yaw},sku,place,lane,kind==="electric");
+  if(reach>5.4501)throw new ApiError(409,"Hose out of reach. Move the car closer to the dispenser.");
+  let active=handles.get(db);
+  if(!active)handles.set(db,active=new Map());
+  for(const [user,h] of active)if(now-h.at>120000)active.delete(user);
+  const socket=JSON.stringify([peer.regionId,place.id,lane,kind]);
+  const keyFor=(stamp:number,reading:number)=>JSON.stringify([peer.regionId,place.id,lane,sku,x,z,yaw,stamp,reading]);
+  const key=keyFor(revision,meters);
+  if(body.action==="nozzle"){
+    if(Math.hypot(peer.x-px-side*.224,peer.z-pz)>2.1||(peer.x-px)*side<0)throw new ApiError(409,"Reach for the handle from your lane.");
+    for(const [user,h] of active){
+      if(user===id||h.socket!==socket)continue;
+      const owner=streetPlayer(db,user,now);
+      if(owner?.session===h.session&&owner.mode==="foot"&&owner.regionId===peer.regionId&&Math.hypot(owner.x-px,owner.z-pz)<7)
+        throw new ApiError(409,"Another driver is using this handle.");
+      active.delete(user);
+    }
+    active.set(id,{session,key,socket,lease:++generation,at:now});
+    return;
+  }
+  const handle=active.get(id);
+  if(!handle||handle.session!==session||handle.key!==key||(body.lease!==undefined&&handle.lease!==body.lease))
+    throw new ApiError(409,"Pick up the handle again.");
+  if(Math.hypot(peer.x-fx,peer.z-fz)>2.55||((peer.x-x)*Math.cos(yaw)-(peer.z-z)*Math.sin(yaw))*dx<.65)
+    throw new ApiError(409,"Stand beside your car's filler port.");
+  if(body.action==="pump"){
+    handle.started=handle.at=now;
+    return;
+  }
+  const amount=body.addMeters;
+  if(handle.started===undefined||typeof amount!=="number"||!Number.isSafeInteger(amount)||amount<=0||
+    amount>meters||amount>Math.floor((now-handle.started)*flowMeters/1000))
+    throw new ApiError(409,"Check the pump reading and squeeze again.");
+  const price=pumpPrice(kind,capacity,rangeMeters,amount);
+  if(price!==body.priceCents)throw new ApiError(409,"Check the pump price again.");
+  chargeVehicle(db,id,price);
+  db.prepare("UPDATE vehicle_energy SET revision=revision+1,meters=meters-? WHERE character_id=? AND sku=?").run(amount,id,sku);
+  active.set(id,{session,key:keyFor(revision+1,meters-amount),at:now,socket,lease:handle.lease});
+  return price;
 }
 
 function requestTow(db:Database,id:string,session:string,body:Body,now:number,sku:string){
@@ -47,10 +106,17 @@ function requestTow(db:Database,id:string,session:string,body:Body,now:number,sk
 export function energyShop(db:Database,id:string,session:string,body:Body,now=Date.now()){
   return transaction(db,()=>{
     const {action}=body;
+    if(action==="return-handle"){
+      // Idempotent even after a disconnect. A delayed reply or second
+      // click can never return a newly picked up nozzle.
+      const active=handles.get(db),handle=active?.get(id);
+      if(handle?.session===session&&handle.lease===body.lease)active!.delete(id);
+      return {ok:true};
+    }
     const {sku}=vehicle(db,id);
     const state=()=>energyState(db,id,sku,now);
     if(action==="view")return {energy:state()};
-    if(action!=="snack"&&action!=="consume"&&action!=="tow"&&action!=="fill"&&action!=="charge"&&action!=="rescue")
+    if(action!=="snack"&&action!=="consume"&&action!=="tow"&&action!=="nozzle"&&action!=="pump"&&action!=="fill"&&action!=="charge"&&action!=="rescue")
       throw new ApiError(400,"Choose a station service.");
     if(body.sku!==sku)throw new ApiError(409,"Your selected vehicle changed.");
     if(action==="snack"){
@@ -68,6 +134,12 @@ export function energyShop(db:Database,id:string,session:string,body:Body,now=Da
       return {energy:state(),paidCents:snack.priceCents};
     }
     if(!sku||sku==="bike")throw new ApiError(409,"Select a car first.");
+    if(action==="nozzle"||action==="pump"||action==="fill"){
+      const energy=state();
+      const paidCents=dispenser(db,id,session,body,now,energy);
+      if(action==="nozzle")return {energy,lease:handles.get(db)!.get(id)!.lease};
+      return paidCents===undefined?{energy}:{energy:state(),paidCents};
+    }
     recordMeters(db,id,sku,body);
     const energy=state();
     if(action==="consume")return {energy};
@@ -86,13 +158,8 @@ export function energyShop(db:Database,id:string,session:string,body:Body,now=Da
       meters=energy.rangeMeters*(100-energy.rescuePercent)/100;
     }else{
       if(!energy.meters)throw new ApiError(409,"Your vehicle is already full.");
-      if(action==="fill"){
-        station(db,id,session,body,now);
-        paidCents=energy.fillCents;
-      }else{
-        if(!energy.canCharge)throw new ApiError(409,"Bring your electric car home to charge it.");
-        paidCents=energy.homeCents;
-      }
+      if(!energy.canCharge)throw new ApiError(409,"Bring your electric car home to charge it.");
+      paidCents=energy.homeCents;
     }
     if(body.priceCents!==undefined&&body.priceCents!==paidCents)throw new ApiError(409,"Check the service price again.");
     if(paidCents)chargeVehicle(db,id,paidCents);

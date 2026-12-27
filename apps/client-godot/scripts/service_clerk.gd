@@ -43,6 +43,8 @@ func _process(dt:float) -> void:
 		actor.rotation.y=PI
 		actor.pose(0,0.)
 		street.activity.tint_new_meshes()
+		if street.near_relay(Vector2(position.x,position.z)):
+			preload("res://scripts/relay_pedestrian.gd").dress(actor,look,true,street.sunlight,true)
 		outfit=null
 	actor.show()
 	if dist>18.*18.:return

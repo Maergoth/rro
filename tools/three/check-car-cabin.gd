@@ -79,10 +79,19 @@ func run() -> void:
 			click(b)
 			check(cab.has_gps() and cab.phone.screen!=null,"phone GPS")
 			point_at(b,cab.phone.global_position,"map")
+		var nav=cab.navigation if cab.touch_display() else cab.phone
+		check(cab.zoom_dashboard(b,-1) and nav.zoom<3. and not b.hud.map_open,"zoom while driving")
+		for key in ["map_out","map_in"]:
+			var screen:Vector2=nav.MINUS if key=="map_out" else nav.PLUS
+			var pos:Vector2=(screen/Vector2(nav.SIZE)-Vector2(.5,.5))*nav.PANEL*Vector2(1,-1)
+			point_at(b,nav.to_global(Vector3(pos.x,pos.y,0.)),key)
+			var prev:float=nav.zoom
+			click(b)
+			check(not b.hud.map_open and (nav.zoom>prev)==(key=="map_in"),"change dashboard scale in place")
+		point_at(b,nav.global_position,"map")
 		click(b)
 		check(b.hud.map_open,"dashboard opens map")
 		var device=b.hud.device
-		var nav=cab.navigation if cab.touch_display() else cab.phone
 		device._process(.4)
 		check(nav.editing and nav.display.material_override==device.ink,"real dashboard glass")
 		for point:Vector2 in [Vector2(8,8),device.pixels-Vector2(8,8),device.pixels*.5]:

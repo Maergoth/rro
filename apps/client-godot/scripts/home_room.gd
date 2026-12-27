@@ -93,6 +93,10 @@ func match_site(fit:float) -> void:
 	if draft:refresh_shell()
 
 var open_site:=false
+const Envelope=preload("res://scripts/home_envelope.gd")
+const Garage=preload("res://scripts/home_garage.gd")
+var covered_tiles:Dictionary={}
+var cached_structure:=-1
 var exits:={}
 var exit_door:=Vector2i(-1,-1)
 var nearby:={}
@@ -474,7 +478,7 @@ func _scrub() -> void:
 func has_ceiling() -> bool:
 	# When streaming just the ground floor, the stair opening is the
 	# evidence that another slab exists overhead even without side walls.
-	return not open_site or through_stairs or (draft.level==0 and draft.steps.has_area())
+	return not open_site or not covered_tiles.is_empty() or through_stairs or (draft.level==0 and draft.steps.has_area())
 
 func refresh_shell(sliced:=false) -> void:
 	var through:=draft.level>0 and draft.level+1<draft.floors.size()
@@ -498,6 +502,11 @@ func refresh_shell(sliced:=false) -> void:
 		map_hash=-1
 	if draft.level:
 		shell.cells=shell.cells.filter(func(cell):return not draft.steps.has_point(Vector2i(cell.x,cell.y)))
+	var structure:=hash([draft.plan.width,draft.plan.height,draft.plan.get("buildSite",false),draft.plan.walls,draft.plan.get("garage")])
+	if cached_structure!=structure:
+		cached_structure=structure
+		map_hash=-1
+		covered_tiles=Envelope.covered(draft.plan) if draft.plan.get("buildSite",false) else {}
 	var previous:=map_hash
 	if draft.plan.get("buildSite",false):
 		var edges:=0
@@ -508,6 +517,8 @@ func refresh_shell(sliced:=false) -> void:
 	else:open_site=false
 	stage(shell,{},sliced)
 	if previous!=map_hash:
+		if draft.plan.get("garage"):
+			dressing.add_child(Garage.new(draft.plan.garage,true))
 		if draft.steps.has_area():
 			spiral=MeshInstance3D.new()
 			spiral.mesh=stairs.spiral(draft.level>0,WALL_HEIGHT,not eye_view,false,through_stairs)
@@ -633,8 +644,12 @@ func place_lights(layout:Dictionary) -> void:
 	for finish in dark_floors.get(current_level,{}):
 		var tile:Variant=switches.circuits.find_key(finish)
 		if tile!=null:switches.set_on(tile,false)
-	if not canopy.get_child_count():
-		var lid:=MeshInstance3D.new()
+	if not canopy.get_child_count():canopy.add_child(MeshInstance3D.new())
+	var lid:=canopy.get_child(0) as MeshInstance3D
+	if open_site and not covered_tiles.is_empty():
+		lid.mesh=Envelope.ceiling(covered_tiles,Vector2i(layout.width,layout.height),WALL_HEIGHT+.026)
+		lid.position=Vector3.ZERO
+	elif not lid.mesh is BoxMesh or lid.mesh.size!=Vector3(map_size.x,.06,map_size.y):
 		var ceiling:=BoxMesh.new()
 		ceiling.size=Vector3(map_size.x,.06,map_size.y)
 		var plaster:=StandardMaterial3D.new()
@@ -643,11 +658,14 @@ func place_lights(layout:Dictionary) -> void:
 		ceiling.material=plaster
 		lid.mesh=ceiling
 		lid.position=Vector3(map_size.x*.5,WALL_HEIGHT+.026,map_size.y*.5)
-		canopy.add_child(lid)
 		canopy.hide()
-	var lighting:=switches.ceiling_layout(Vector2i(layout.width,layout.height),draft.steps,switches.circuits,switches.controls)
+	var lit_tiles:Dictionary=switches.circuits
+	if open_site:
+		lit_tiles={}
+		for tile in covered_tiles:
+			if switches.circuits.has(tile):lit_tiles[tile]=switches.circuits[tile]
+	var lighting:=switches.ceiling_layout(Vector2i(layout.width,layout.height),draft.steps,lit_tiles,switches.controls)
 	var points:Array[Vector2i]=lighting.points
-	if open_site:points=[]
 	var regular:int=lighting.regular
 	while canopy.get_child_count()>1+points.size():canopy.get_child(-1).free()
 	for i in points.size():
@@ -820,7 +838,7 @@ func rebound() -> void:
 			local+=.009 if trace else .013
 	var daylight:float=weather.daylight*(1.-.46*weather.cloud-.26*weather.rain)
 	var fill:float=.009+.032*daylight*clampf(glazing*2.4/maxf(map_size.x*map_size.y,1.),0.,1.)
-	if open_site:fill=.066+.47*daylight
+	if open_site and not covered_tiles:fill=.066+.47*daylight
 	var warm:=electric+minf(local,.045)
 	lens.environment.ambient_light_color=weather.bounce.lerp(Color("ffe5c5"),.78*warm/(warm+fill))
 	lens.environment.ambient_light_energy=fill+warm

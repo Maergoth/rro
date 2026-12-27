@@ -59,7 +59,7 @@ test("arcade replays reject oversize, unordered, duplicate, impossible and post-
   for(const [game,ticks,tape] of [
     ["kite",12,[1,"1"]],["kite",12,[0,2]],["kite",12,[3,1,1,1]],["kite",12,[12,1]],["kite",120,[]],
     ["kiln",5,[0,5]],["kiln",7,[0,4,1,4,2,4,3,4,4,4,5,4]],["pearl",1,[0,30]],["pearl",2,[0,2,1,3]],
-    ["crypt",2,[0,1,1,1]],["crypt",4,[1,-1]],["crypt",1,[0,216002]],["crypt",1,[0,3.5]]])
+    ["crypt",3,[0,1,1,1,2,1]],["crypt",4,[1,-1]],["crypt",1,[0,216002]],["crypt",1,[0,3.5]]])
     assert.throws(()=>replay(game,77,ticks,tape),{status:400});
   assert.equal(board(a).rows.length,0);
 });
@@ -80,8 +80,8 @@ test("Salt Crypt floors connect every room and guard the stairs across seeds",()
     const reachable=new Set([run.cell]);
     for(const at of reachable)for(const [i,room] of run.rooms.entries())
       if(room&&run.adjacent(at,i))reachable.add(i);
-    assert.equal(reachable.size,13);
-    assert.deepEqual([...new Set(run.rooms)].sort(),[0,1,2,3,4,5,6]);
+    assert.equal(reachable.size,15);
+    assert.deepEqual([...new Set(run.rooms)].sort(),[0,1,2,3,4,5,6,7,8]);
     const boss=run.rooms.indexOf(5);
     run.draft=0;
     run.cell=boss-1;
@@ -96,10 +96,115 @@ test("Salt Crypt floors connect every room and guard the stairs across seeds",()
   assert.ok(layouts.size>50);
 });
 
+function explorer(seed,id=1){
+  const run=new SaltCrypt(seed);
+  run.step(id);
+  return run;
+}
+
+test("Salt Crypt class choice sets real attacks and defense before the first timed tick",()=>{
+  for(const cmd of [0,4,216003])assert.throws(()=>new SaltCrypt(77).step(cmd),{status:400});
+  for(const [id,hp,power,reach,speed,period] of [[1,28,3,146,7,9],[2,38,5,98,6,11],[3,22,2,188,8,7]]){
+    const run=explorer(77,id);
+    assert.deepEqual([run.hp,run.maximum,run.power,run.reach,run.speed,run.elapsed],[hp,hp,power,reach,speed,0]);
+    assert.equal(replay("crypt",77,1,[0,id],0),0);
+    assert.throws(()=>replay("crypt",77,2,[0,id],0),{status:400});
+    const [one,two]=run.enemies;
+    Object.assign(one,{kind:0,x:345,y:180,hp:50});
+    Object.assign(two,{kind:0,x:372,y:180,hp:50});
+    run.step(1);
+    assert.equal(run.strike,period);
+    assert.equal(one.hp,50-power*2-3);
+    assert.equal(two.hp,50-power-3-Number(id===2));
+    assert.equal(run.guard,id===2?24:0);
+    run.hit(5);
+    assert.equal(run.hp,hp-(id===2?0:5));
+    if(id===3)assert.ok(one.stun===23&&one.slow>0);
+    else assert.equal(one.push.x,id===1?18:13);
+    const idle=explorer(77,id);
+    for(let i=0;i<1400&&!idle.ended&&idle.draft<0;i++)idle.step(idle.cooldown<=0?1:0);
+    assert.ok(idle.ended&&idle.draft===-1,"the opening caster forces movement for every class");
+  }
+});
+
+test("Salt springs and forges resolve once and leave the chosen equipment in place",()=>{
+  for(const option of [1,2,3]){
+    const run=explorer(19);
+    const spring=run.rooms.indexOf(7),forge=run.rooms.indexOf(8);
+    run.visit(spring);
+    assert.throws(()=>run.step(1),{status:400});
+    run.hp=6;
+    assert.throws(()=>run.step(3),{status:400});
+    run.hp=12;run.step(option);
+    assert.equal(run.hp,[28,12,6][option-1]);
+    assert.equal(run.tonics,option===2?2:1);
+    if(option===3){assert.equal(run.draft,1);run.step(1);}
+    run.visit(forge);
+    const old=run.hp;
+    run.step(option);
+    assert.equal(run.gear[option-1],1);
+    assert.equal(run.hp,old+(option===2?5:0));
+    run.visit(spring);run.visit(forge);
+    assert.equal(run.draft,0);
+    assert.equal(run.visited,3);
+  }
+});
+
+test("Salt Crypt patrols route around solid cover on either side of every layout",()=>{
+  const layouts=new Set(),species=new Set();
+  for(let seed=1;seed<=100;seed++){
+    const run=explorer(seed);
+    for(let i=0;i<2;i++){
+      if(i)run.visit(run.cell+1);
+      for(const e of run.enemies)species.add(e.kind);
+      const key=run.layout+":"+run.blocks[0].x;
+      if(layouts.has(key))continue;
+      layouts.add(key);
+      for(const start of [run.hero,{x:30,y:30},{x:570,y:330}]){
+        for(const goal of [...run.enemies,...run.blocks,{x:30,y:330},{x:570,y:30}]){
+          const p={...start},dest=run.destination(goal);
+          for(let t=0;t<200&&(p.x!==dest.x||p.y!==dest.y);t++){
+            run.walk(p,dest,7);
+            assert.equal(run.blocked(p,p),undefined);
+          }
+          assert.deepEqual(p,dest,key+" destination "+JSON.stringify(dest));
+        }
+      }
+    }
+  }
+  assert.equal(layouts.size,12);
+  assert.deepEqual([...species].sort(),[0,1,2,5,6,7]);
+});
+
+test("Salt Crypt pillars block bolts, charge lines lock before dodging and a keg explodes once",()=>{
+  const g=explorer(77),pillar=g.blocks[0],ram=g.enemies[0];
+  g.enemies=[ram];
+  Object.assign(ram,{kind:5,hp:30,x:pillar.x-51,y:pillar.y,delay:1});
+  g.hero={x:pillar.x+51,y:pillar.y};
+  g.target={...g.hero};
+  g.step(0);
+  assert.equal(ram.hp,30);
+  assert.equal(ram.wind,13);
+  const aim={...ram.aim};
+  for(let t=0;t<13;t++)g.step(2+300+600*180);
+  assert.deepEqual(ram.aim,aim);
+  assert.equal(ram.dash,16);
+  for(let t=0;t<4&&!ram.stun;t++)g.step(0);
+  assert.ok(ram.stun&&ram.hp<=27&&ram.x<pillar.x-pillar.w);
+  const keg=g.blocks.at(-1);
+  Object.assign(ram,{x:keg.x-29,y:keg.y,hp:30,stun:0});
+  g.rush(ram,{x:14,y:0});
+  assert.equal(g.blocks.length,2);
+  assert.equal(ram.hp,19);
+  assert.equal(ram.stun,12);
+  assert.equal(ram.push.x,-14);
+  assert.equal(g.blocked(keg,keg),undefined);
+});
+
 test("Salt Crypt warns before entry damage and the first patrol requires movement",()=>{
   const sides=new Set();
   for(let seed=1;seed<=120;seed++){
-    const idle=new SaltCrypt(seed);
+    const idle=explorer(seed);
     assert.deepEqual(idle.enemies.map(e=>e.kind).sort(),[0,0,0,0,1,2]);
     const caster=idle.enemies.find(e=>e.kind===1);
     sides.add(caster.x);
@@ -123,20 +228,20 @@ test("Salt Crypt warns before entry damage and the first patrol requires movemen
     assert.ok(idle.ended&&idle.draft===-1&&idle.enemies.includes(caster));
     // Move around the arena with occasional casts. The same patrol can
     // be cleared on starter gear without relying on a lucky drop or tonic.
-    const active=new SaltCrypt(seed);
-    const tape=[];
+    const active=explorer(seed);
+    const tape=[0,1];
     let ticks=0;
     for(;ticks<400&&!active.ended&&active.draft===-1;ticks++){
       const t=ticks*.037;
       const action=ticks%12===0?2+Math.round(300+170*Math.cos(t))+600*Math.round(180+117*Math.sin(t)):
         active.cooldown<=0&&active.enemies.some(e=>Math.hypot(e.x-active.hero.x,e.y-active.hero.y)<132)?1:0;
-      if(action)tape.push(ticks,action);
+      if(action)tape.push(ticks+1,action);
       active.step(action);
     }
     assert.ok(!active.ended&&active.hp>0&&active.draft>=0);
     assert.equal(active.kills,6);
-    assert.equal(replay("crypt",seed,ticks,tape),active.points);
-    assert.throws(()=>replay("crypt",seed,ticks+1,[...tape,ticks,99]),{status:400});
+    assert.equal(replay("crypt",seed,ticks+1,tape),active.points);
+    assert.throws(()=>replay("crypt",seed,ticks+2,[...tape,ticks+1,99]),{status:400});
   }
   assert.equal(sides.size,2);
 });
@@ -166,7 +271,7 @@ test("Salt Crypt equipment affects just its slot, preserving skills and the one-
 });
 
 test("Salt Crypt validates choices, gold, gear, tonics and movement on the server",()=>{
-  const run=new SaltCrypt(71);
+  const run=explorer(71);
   assert.throws(()=>run.step(216003),{status:400});
   run.hp=1;
   run.step(216003);
@@ -193,9 +298,9 @@ test("Salt Crypt validates choices, gold, gear, tonics and movement on the serve
   assert.equal(run.visited,2);
   run.score(100);
   assert.equal(run.points,112);
-  const fork=new SaltCrypt(17);
+  const fork=explorer(17);
   // After the first step, the last crab is in splash range of only the second.
-  fork.enemies=[280,330,352].map(x=>({x,y:180,hp:8,kind:0,slow:0,delay:0}));
+  fork.enemies=[280,330,352].map(x=>({...fork.enemies[0],x,y:180,hp:8,kind:0,slow:0,delay:0}));
   fork.skills=[1,1,1,0,0,0,1,0];
   fork.step(0);
   assert.equal(fork.enemies.filter(e=>e.slow>0).length,2);
@@ -214,7 +319,7 @@ test("scores are server-derived, idempotent, independent per game and persistent
     ["kite",flight,60],
     ["kiln",{ticks:7,tape:[0,4,1,4,2,4,3,4,4,4,5,4,6,1]},80],
     ["pearl",{ticks:20,tape:[0,5]},123],
-    ["crypt",{ticks:100,tape:[53,1]},230]]){
+    ["crypt",{ticks:101,tape:[0,1,54,1]},230]]){
     const {ticket}=start(a,at,game);
     ctx.db.prepare("UPDATE arcade_runs SET seed=? WHERE player=?").run(game==="kiln"?1:77,a);
     const result=finish(a,at+6000,ticket,game,{...trace,points:999999,name:"Spoof",seed:555});

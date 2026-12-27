@@ -64,6 +64,7 @@ func contact(view,next:Vector2,angle:float,spawning:=false) -> String:
 				for box:Rect2 in block.dealer_lot.bounds.values():
 					if touches(box.get_center(),box.size*.5):return "Parked car"
 	if group(view.activity.cars,false):return "Vehicle"
+	if group(view.activity.customers.cars,false):return "Parked car"
 	if group(view.activity.walkers,true):return "Pedestrian"
 	return ""
 

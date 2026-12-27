@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Relay · Street, people and light</title>
+<style>
+  * { box-sizing:border-box }
+  body { margin:0; color:#f6f0e4; background:#101820; font:16px/1.45 system-ui,sans-serif }
+  main { max-width:1800px; margin:auto; padding:clamp(12px,2.4vw,48px) }
+  header, footer, nav { display:flex; align-items:center; flex-wrap:wrap; gap:12px }
+  header,footer { justify-content:space-between }
+  h1 { margin:0; font-size:clamp(22px,2vw,34px); letter-spacing:-.04em }
+  a { color:#aedfef; text-underline-offset:4px }
+  select { color:inherit; background:#213447; font:inherit; padding:8px; border:1px solid #475966; border-radius:6px }
+  figure { margin:20px 0; position:relative; aspect-ratio:16/9; overflow:hidden; --split:50% }
+  img, #before { width:100%; height:100%; position:absolute; inset:0; object-fit:cover; user-select:none }
+  #before { clip-path:inset(0 calc(100% - var(--split)) 0 0) }
+  figure[data-view="canopy"] img { transform:scale(2.33); transform-origin:51% 37% }
+  figure[data-view="pylon"] img { transform:scale(1.67); transform-origin:52% 31% }
+  figure[data-view="portrait"] img { transform:scale(1.88); transform-origin:47.5% 60% }
+  figure[data-view="trees"] img { transform:scale(1.37); transform-origin:91% 38% }
+  #captions { display:flex; justify-content:space-between; gap:14px; margin-top:20px; color:#d5e6eb; font-weight:600 }
+  #captions span:last-child { text-align:right }
+  figure { margin-top:8px }
+  #note { flex:1 1 420px }
+  @media(max-width:560px) { select { max-width:80vw } #captions { font-size:13px } }
+  #edge { position:absolute; background:white; left:var(--split); height:100%; width:2px; box-shadow:0 0 5px #0008 }
+  #edge::after { content:'↔'; position:absolute; top:50%; transform:translate(-50%,-50%); padding:6px 10px;
+                 color:#051423; font-size:24px; line-height:1.2; border-radius:100%; background:#fff }
+  figure[data-view="canopy"] #edge::after, figure[data-view="pylon"] #edge::after,
+  figure[data-view="portrait"] #edge::after { top:14% }
+  input { position:absolute; inset:0; margin:0; width:100%; height:100%; cursor:ew-resize; opacity:0 }
+  figure:focus-within { outline:3px solid #ffca72; outline-offset:4px }
+  footer { font-size:14px; color:#b4c3d4 }
+</style>
+<main>
+  <header>
+    <h1>Relay / Southeast Market</h1>
+    <nav>
+      <label for="pick">Compare</label>
+      <select id="pick">
+        <option value="target">Art target</option>
+        <option value="baseline">Before the overhaul</option>
+        <option value="atmosphere">Previous block pass</option>
+        <option value="portrait">Character shading</option>
+        <option value="trees">Street trees</option>
+        <option value="weather">Cloud cover</option>
+        <option value="original">Original screenshot</option>
+        <option value="block">Previous station pass</option>
+        <option value="canopy">Canopy lettering · AO</option>
+        <option value="pylon">Roadside lettering · AO</option>
+      </select>
+      <span>Ultra · Rim off</span>
+    </nav>
+  </header>
+  <div id="captions"><span id="a">Art target</span><span id="b">In game</span></div>
+  <figure>
+    <img id="right" src="relay-in-engine.png" alt="In-game afternoon view from the sidewalk">
+    <div id="before"><img id="left" src="relay-target.png" alt="Art target"></div>
+    <div id="edge"></div>
+    <input type="range" min="0" max="100" value="50" aria-label="Percentage of the left image shown">
+  </figure>
+  <footer>
+    <span id="note"></span>
+    <nav><a id="source" href="relay-target.png">Full left image</a><a id="result" href="relay-in-engine.png">Full right image</a></nav>
+  </footer>
+</main>
+<script>
+  const selector = document.querySelector('select')
+  const control = document.querySelector('input')
+  const panel = document.querySelector('figure')
+  function split() {
+    panel.style.setProperty('--split', control.value + '%')
+  }
+  function compare() {
+    const view = panel.dataset.view = selector.value
+    const lettering = ['canopy','pylon'].includes(view)
+    const detail = ['portrait','trees'].includes(view)
+    let before = { target:'target', original:'before', baseline:'baseline', block:'station-only', atmosphere:'previous-block' }[view]
+    let after = 'in-engine', left = selector.selectedOptions[0].text, right = 'In game · Updated block'
+    let note = 'The reference and game have slightly different framing.'
+    if (lettering) {
+      before = view + '-off'
+      after = view
+      left = 'Letter occlusion off'
+      right = 'Letter occlusion on'
+      note = 'Only the contact shading behind the letters changes. The sun and cast shadows stay fixed.'
+    } else if (detail || view === 'atmosphere') {
+      if (detail) {
+        before = 'previous-' + view
+        after = view
+      }
+      left = 'Previous block'
+      right = 'Current block'
+      note = 'Same camera, pose and afternoon sun. Both captures have rim lighting off.'
+    } else if (view === 'weather') {
+      before = 'sky'
+      after = 'cloudy'
+      left = 'Light clouds · 16%'
+      right = 'Broken clouds · 52%'
+      note = 'The forecast changes at the same hour. The sunlight softens across the whole street.'
+    } else if (view === 'baseline') {
+      note = 'Matched performance test with the same camera, weather and people. The left frame uses build 72a9490.'
+    } else if (view === 'block') {
+      note = 'Both passes use the same camera, light and outfit. The walking pose has changed.'
+    }
+    for (const [id,caption,link,label,file] of [
+      ['left','a','source',left,before], ['right','b','result',right,after]
+    ]) {
+      const image = document.getElementById(id)
+      image.alt = document.getElementById(caption).textContent = label
+      image.src = document.getElementById(link).href = 'relay-' + file + '.png'
+    }
+    document.getElementById('note').textContent = 'Drag or use the arrow keys. ' + note
+    split()
+  }
+  function loadView() {
+    const view = location.hash.slice(1)
+    selector.value = Array.from(selector.options).some(o => o.value === view) ? view : 'target'
+    compare()
+  }
+  selector.addEventListener('change', () => { location.hash = selector.value })
+  window.addEventListener('hashchange', loadView)
+  control.addEventListener('input', split)
+  loadView()
+</script>
+</html>

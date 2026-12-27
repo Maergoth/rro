@@ -16,7 +16,7 @@ import {changeHousing,ensureResidence,housing,housingParcels} from "../dist/serv
 import {exterior} from "../dist/server/exterior.js";
 import {foundRestaurant} from "../dist/server/layout-service.js";
 import {commute,towHome} from "../dist/server/commute.js";
-import {publicBay,checkedBay,towDueCars} from "../dist/server/street-parking.js";
+import {publicBay,checkedBay,towDueCars,curbOffset,guestParking} from "../dist/server/street-parking.js";
 import {rideNotice,sharedRide} from "../dist/server/shared-ride.js";
 import {streetPresence,leaveStreet,returnLocation} from "../dist/server/street-presence.js";
 import {garage} from "../dist/server/supplier.js";
@@ -109,8 +109,10 @@ test("street sales partition dry frontages without altering normal scenery or li
   const business=businessLots(regionId,capacity);
   const stations=[...fuelSites(db,regionId,capacity),...clinicSites(db,regionId,capacity)].flatMap(s=>parcelLots(s.firstLot,"block"));
   const reserved=new Set([...dealers,...piers,...stations,...business.flatMap(lot=>parcelLots(lot,"block"))]);
-  for(const {parkingLot:p} of commute(db,id,{action:"atlas",regionId}).places)
+  for(const site of commute(db,id,{action:"atlas",regionId}).places){
+    const p=site.kind==="parking"?site:site.parkingLot;
     if(p)reserved.add(Math.floor(p.x/20)+Math.floor(p.z/20)*(width/20));
+  }
   const shore=inflateSync(Buffer.from(coastlines[regionId],"base64"));
   const clock=Date.UTC(2026,4,26,16);
   const stream=({x,z},shopHomes)=>commute(db,id,{action:"chunks",regionId,x,z,shopHomes},clock);
@@ -532,7 +534,8 @@ test("authored addresses map to distinct plots, all active NPC and player busine
       assert.deepEqual([venue.buildWidth,venue.buildHeight],[room.build_width,room.build_height]);
       assert.equal(venue.address,streetAddress(table[venue.cell]));
     }
-    assert.deepEqual(snapshot.places.map(p=>p.id).sort(),[...active.map(p=>p.id),
+    const shared=db.prepare("SELECT place_id FROM district_parking WHERE region_id=? AND place_id LIKE 'public-%'").all(regionId);
+    assert.deepEqual(snapshot.places.map(p=>p.id).sort(),[...active.map(p=>p.id),...shared.map(p=>p.place_id),
       "car-shop","car-shop-2","car-shop-3","car-shop-4","car-shop-5","pier-0","pier-1","pier-2",
       "fuel-0","fuel-1","fuel-2","fuel-3","fuel-4","clinic-0","clinic-1","clinic-2"].sort());
     const protectedLots=new Set([...table.flatMap(lot=>parcelLots(lot,"block")),...dealerLots(db,regionId,capacity),
@@ -554,6 +557,13 @@ test("authored addresses map to distinct plots, all active NPC and player busine
       if(shop!==other)assert.ok(Math.hypot(other.x-shop.x,other.z-shop.z)>320);
     const utilities=snapshot.places.filter(p=>["dealer","clinic","fuel","fishing"].includes(p.kind));
     assert.equal(utilities.length,16);
+    for(const place of snapshot.places.filter(p=>p.kind==="parking")){
+      const lot=Math.floor(place.z/20)*(width/20)+Math.floor(place.x/20);
+      assert.equal(place.id,"public-"+lot);
+      assert.ok(!protectedLots.has(lot));
+      protectedLots.add(lot);
+      assert.ok(snapshot.places.some(p=>p.kind==="restaurant"&&Math.hypot(p.x-place.x,p.z-place.z)<=76));
+    }
     for(const place of utilities){
       const {x,z}=place.parkingLot;
       const lot=Math.floor(z/20)*(width/20)+Math.floor(x/20);
@@ -866,7 +876,8 @@ test("late arrivals at a full pier and simultaneous tows get separate legal curb
     const stop=commute(db,other,crowded).parking;
     assert.equal(stop.kind,"street");
     const dx=Math.abs(stop.x-40*Math.round(stop.x/40)),dz=Math.abs(stop.z-40*Math.round(stop.z/40));
-    assert.ok(Math.abs(Math.min(dx,dz)-2.8)<.01 && Math.max(dx,dz)>=8);
+    const curb=dx<dz?curbOffset(Math.round(stop.x/40)*40,stop.z):curbOffset(stop.x,Math.round(stop.z/40)*40);
+    assert.ok(Math.abs(Math.min(dx,dz)-curb)<.01 && Math.max(dx,dz)>=8);
     assert.ok(positions.every(p=>Math.hypot(p.x-stop.x,p.z-stop.z)>5.4));
     assert.deepEqual(commute(db,other,crowded).parking,stop);
     positions.push(stop);
@@ -877,6 +888,37 @@ test("late arrivals at a full pier and simultaneous tows get separate legal curb
   towDueCars(db,100);
   const [a,b]=db.prepare("SELECT * FROM street_parking WHERE towed_at=100").all();
   assert.ok(!a.lot_id && !b.lot_id && Math.hypot(a.x-b.x,a.z-b.z)>5.4);
+});
+
+test("restaurant parties share municipal, venue and curb parking without personal or duplicate records",t=>{
+  const {db,id,other,travel}=start(t);
+  const now=Date.now();
+  const {places}=travel();
+  const shared=places.find(p=>p.kind==="parking");
+  const site=places.find(p=>p.kind==="restaurant"&&Math.hypot(shared.x-p.x,shared.z-p.z)<=76);
+  const bay=publicBay(shared,0);
+  commute(db,id,{...bay,regionId,vehicle:"bike",action:"park"});
+  db.prepare("INSERT INTO service_shifts(id,restaurant_id,state,opened_at,closes_at) VALUES(?,?,'open',?,?)")
+    .run("evening",site.id,now,now+600000);
+  const arrive=db.prepare("INSERT INTO parties(id,service_shift_id,size,state,service_phase,created_at) VALUES(?,'evening',?,'seated','ordering',?)");
+  for(let i=0;i<30;i++)arrive.run("group-"+i,i%4+1,now+i);
+  const stops=guestParking(db,regionId);
+  assert.ok(stops.length>3&&stops.length<30);
+  assert.equal(new Set(stops.map(([key,i])=>key+"/"+i)).size,stops.length);
+  assert.ok(stops.some(([key,i])=>key===shared.id&&i>0));
+  assert.ok(!stops.some(([key,i])=>key===shared.id&&i===0));
+  assert.ok(stops.some(([key,i])=>key===site.id&&i<0));
+  const occupied=stops.find(([key,i])=>key===site.id&&i>=0);
+  const target=publicBay(site,occupied[1]);
+  assert.throws(()=>commute(db,other,{...target,regionId,vehicle:"bike",action:"park"}),{status:409});
+  assert.throws(()=>commute(db,other,{...target,regionId,vehicle:"bike",action:"park",kind:"street",stopped:true}),{status:409});
+  assert.deepEqual(travel().guestParking,stops);
+  const nearby={regionId,mode:"foot",x:site.x,z:site.z,parkingCheck:true};
+  assert.deepEqual(streetPresence(db,other,nearby,now).guestParking,stops);
+  assert.equal(streetPresence(db,other,{...nearby,parkingCheck:false},now+500).guestParking,undefined);
+  db.prepare("UPDATE parties SET departed_at=? WHERE service_shift_id='evening'").run(now+1000);
+  assert.deepEqual(streetPresence(db,other,nearby,now+2000).guestParking,[]);
+  assert.ok(commute(db,other,{...target,regionId,vehicle:"bike",action:"park"}).ok);
 });
 
 test("ten real minutes after an unattended lane stop only the car is towed, including across restart",t=>{
@@ -939,6 +981,8 @@ test("the tow clock excludes curbside stops, active traffic, reboarding, bicycle
   towDueCars(db,towAt+600000);
   assert.deepEqual(read(),stored);
   assert.equal(commute(db,other,{...stop,vehicle:"bike"},now).towAt,undefined);
+  assert.throws(()=>park(),{status:409});
+  commute(db,other,{...stop,vehicle:"bike",x:18},now);
   park();
   park({z:2.8,stopped:false});
   towDueCars(db,towAt);
@@ -1113,11 +1157,59 @@ test("a full country block quotes the largest build grid and reserves both rear 
   const {home}=act("buy",{listingId,area,parcel:{lot:vacant[0],shape},expectedCents:-offer.priceCents});
   const {yard,exterior:base}=exterior(db,id,"home",home.siteId);
   assert.deepEqual([home.layout.width,home.layout.height,yard.extension,yard.uncovered],[56,44,7,true]);
-  assert.deepEqual(yard.house,{left:-14,right:10,back:-19});
-  assert.deepEqual(yard.access,{left:-15,right:11,back:-20});
+  assert.deepEqual(yard.house,{left:-14,right:14,back:-23,front:0});
+  assert.deepEqual(yard.access,{left:-15,right:15,back:-24,front:1});
   const save=(x,y)=>exterior(db,id,"home",home.siteId,{version:0,exterior:{...base,cells:[{x,y,surfaceId:"stone"}]}});
-  for(const x of [0,14,27])assert.throws(()=>save(x,-19),{status:400});
-  assert.equal(save(27,-20).version,1);
+  for(const x of [0,14,27])assert.throws(()=>save(x,-23),{status:400});
+  assert.equal(save(27,0).version,1);
+});
+
+test("garage parking follows a committed player opening, including after reload, relocation and demolition",t=>{
+  const {db,id,other,act,travel,reopen}=start(t,true);
+  const {home,construction}=act("buy",{listingId:"plot"});
+  const site=home.siteId,layout=home.layout;
+  const origin=()=>travel({originId:site}).origin;
+  const x=origin().x+(origin().x%40===10?5:-5),z=origin().z;
+  const park={action:"park",regionId,vehicle:"bike",kind:"garage",x,z,placeId:site};
+  assert.equal(origin().hasGarage,false);
+  assert.throws(()=>travel(park),/curb/);
+  layout.garage={x:1,y:14};
+  let cost=0;
+  for(const tile of layout.cells){
+    if(tile.x<1||tile.x>=9||tile.y>=14)continue;
+    delete tile.unfinished;
+    tile.surfaceId="white-hex";
+    cost+=construction.floors[tile.surfaceId];
+  }
+  act("save",{layout,expectedCents:-cost});
+  const place=origin();
+  assert.deepEqual([place.buildSite,place.hasGarage,place.planWidth,place.planHeight,place.garage],
+    [true,true,layout.width,layout.height,layout.garage]);
+  assert.deepEqual(travel({originId:site}).frontages[site].garage,layout.garage);
+  const editor=exterior(db,id,"home",site);
+  assert.equal(editor.hasGarage,true);
+  assert.throws(()=>exterior(db,id,"home",site,{version:editor.version,exterior:{...editor.exterior,garageSide:"right"}}),/floor plan/);
+  const tree={x:Math.floor(editor.yard.custom.bay),y:3,definitionId:"maple",rotation:0,colorId:"gold"};
+  assert.throws(()=>exterior(db,id,"home",site,{version:editor.version,exterior:{...editor.exterior,objects:[tree]}}),/driveway/);
+  assert.throws(()=>commute(db,other,park),{status:403});
+  assert.throws(()=>travel({...park,x:x+1}),/closer/);
+  travel(park);
+  assert.equal(travel().parking.placeId,site);
+  layout.garage={x:2,y:14};
+  for(const tile of layout.cells)if(tile.x===9&&tile.y<14){
+    delete tile.unfinished;
+    tile.surfaceId="white-hex";
+  }
+  act("save",{layout,expectedCents:-14*construction.floors["white-hex"]});
+  const disk=reopen();
+  const saved=commute(disk,id,{action:"start",regionId,originId:site});
+  assert.deepEqual(saved.origin.garage,layout.garage);
+  assert.deepEqual([saved.parking.kind,saved.parking.x,saved.parking.z],["garage",x,z]);
+  layout.garage=null;
+  changeHousing(disk,id,{action:"save",regionId,version:housing(disk,id).version,layout,expectedCents:0});
+  assert.equal(commute(disk,id,{action:"start",regionId}).parking.kind,"street");
+  assert.equal(towHome(disk,id,regionId,"bike").parking.kind,"street");
+  assert.throws(()=>commute(disk,id,park),/curb/);
 });
 
 test("a legacy border planting can be repainted but its tile is reserved once moved",t=>{

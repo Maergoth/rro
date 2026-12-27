@@ -124,7 +124,44 @@ func run() -> void:
 	nav.update(b)
 	await shot("gps-cabin")
 	if output and DisplayServer.get_name()!="headless":nav.screen.get_texture().get_image().save_png(output.path_join("gps-display.png"))
+	check_endpoints(b,nav)
 	b.free()
 	for i in 8:await process_frame
 	print("GPS checks ",errors)
 	quit(1 if errors else 0)
+
+func check_endpoints(b:Street,nav) -> void:
+	var pump:={"kind":"fuel","id":"relay-test","name":"Relay","x":180.,"z":170.,"facing":-1}
+	var custom:=home.merged({"residential":true,"buildSite":true,"garage":{"x":1,"y":14},
+		"planWidth":56,"planHeight":44,"parcelShape":"block","exterior":{}},true)
+	b.manual()
+	b.position_2d=Vector2(176.3,160.)
+	for destination:Dictionary in [pump,cafe,custom]:
+		b.set_destination(destination)
+		nav.next_ms=0
+		nav.update(b)
+		var bay:=Street.garage_slot(custom) if destination==custom else Street.Parking.destination(destination,false,[])
+		var target:=Street.point(bay)
+		check(nav.endpoint.is_equal_approx(target) and nav.guidance[-1].is_equal_approx(target),"Manual dot ends at the selected bay")
+		check(nav.distance_label()==b.hud.meters(b.position_2d.distance_to(target)),"Distance to the bay, including rear garages")
+	b.set_destination(pump)
+	nav.next_ms=0
+	nav.update(b)
+	b.update_pumps([Vector2(176.3,170.)])
+	nav.next_ms=0
+	nav.update(b)
+	check(nav.endpoint.is_equal_approx(Vector2(183.7,170.)),"Refresh the pump marker even while stationary")
+	b.automatic=true
+	b.plan_route()
+	nav.next_ms=0
+	nav.update(b)
+	check(nav.endpoint.is_equal_approx(Street.point(b.route.slot)),"Automatic route uses the actual dispenser")
+	b.update_pumps([])
+	nav.next_ms=0
+	nav.update(b)
+	check(nav.endpoint.is_equal_approx(Vector2(176.3,170.)),"Automatic target follows a changed pump")
+	b.manual()
+	b.set_destination({})
+	nav.next_ms=0
+	nav.update(b)
+	check(nav.endpoint==Vector2.INF and nav.guidance.is_empty(),"Clear the old marker and mileage when driving freely")

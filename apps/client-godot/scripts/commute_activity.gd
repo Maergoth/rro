@@ -5,6 +5,7 @@ const Route=preload("res://scripts/commute_route.gd")
 const Hitches=preload("res://scripts/frame_hitches.gd")
 const ScaleGuide=preload("res://scripts/world_scale.gd")
 const Actor=preload("res://runtime3d/wardrobe.gd")
+const RelayPedestrian=preload("res://scripts/relay_pedestrian.gd")
 const Import=preload("res://scripts/guest_meshes.gd").OutfitImport
 const Appearance=preload("res://runtime3d/appearance.gd")
 const Art=preload("res://scripts/vehicle_art.gd")
@@ -32,6 +33,7 @@ var next_density:=0.
 var signal_clock:=0.
 var background_time:=0.
 var shadows:=preload("res://scripts/street_shadows.gd").new()
+var customers:=preload("res://scripts/guest_parking.gd").new()
 var next_spawn:=0.
 var counts:=Vector2i.ZERO
 var anchor:=Vector2i(-1,-1)
@@ -75,6 +77,7 @@ func tint_new_meshes() -> void:
 	renderer.contours.clear()
 
 func _exit_tree() -> void:
+	customers.retire()
 	if task>=0:
 		preload("res://scripts/worker_retirement.gd").submit(pending,task)
 		task=-1
@@ -84,6 +87,7 @@ func choose_fleet(stock:Dictionary={}) -> void:
 	# Draw without replacement. Everyday models appear in several finishes,
 	# with occasional sports cars mixed in. Read the same trims as the lot.
 	if not stock:stock=preload("res://scripts/street_preparation.gd").catalogue()
+	customers.catalogue(stock)
 	var pool:Array[Dictionary]=[]
 	for item in stock.items:
 		if item.get("bay")!="personal":continue
@@ -172,6 +176,7 @@ func wardrobe_ready(reserving:=false) -> bool:
 	var started:=Time.get_ticks_usec()
 	if not outfit:
 		var index:=walkers.size()+ready_walkers.size()
+		if index==0 and street.near_relay(street.position_2d):RelayPedestrian.prepare()
 		next_look=Appearance.visitor(street.region+"/pedestrian/"+str(index),index)
 		next_parts=Actor.outfit(next_look)
 		outfit=Import.new(next_parts)
@@ -190,11 +195,30 @@ func make_walker() -> Node3D:
 	var actor:=next_walker
 	next_walker=null
 	actor.style(next_look)
+	actor.set_meta(&"street_look",next_look)
 	outfit=null
 	next_look={}
 	actor.pose(1,0.)
 	tint_new_meshes()
 	return actor
+
+func pose_walker(body:Actor,phase:float,weight:float,fresh:=false) -> void:
+	body.pose(1,phase,weight)
+	if street.relay_blocks.is_empty() and not body.has_meta(&"relay_tailoring"):return
+	var point:=Vector2(body.position.x,body.position.z)
+	var detail:RelayPedestrian=body.get_meta(&"relay_tailoring") if body.has_meta(&"relay_tailoring") else null
+	var enhanced:bool=detail!=null and detail.enabled
+	# Keep the same clothing and cut throughout a visible crossing. Pick
+	# the local finish on spawn, or update while beyond the last detail LOD.
+	var inside:=enhanced
+	if fresh or not body.visible or point.distance_squared_to(street.position_2d)>34.*34.:
+		inside=street.near_relay(point)
+	if not detail:
+		if not inside:return
+		detail=RelayPedestrian.new(body,body.get_meta(&"street_look"))
+		body.set_meta(&"relay_tailoring",detail)
+	detail.set_area(body,inside,street.sunlight)
+	if inside:detail.walk(body,phase,weight)
 
 # Only prebuild the current local density. Work that misses the loading
 # window continues at the same indices even as spawns consume the reserve.
@@ -511,6 +535,7 @@ func move_group(group:Array[Dictionary],pedestrian:bool,limit:int,dt:float) -> v
 	for index in group.size():
 		var person:Dictionary=group[index]
 		var body:Node3D=person.node
+		var spawned:=false
 		var dist:float=street.position_2d.distance_squared_to(person.point)
 		# A change on another block shouldn't recycle a visible walker.
 		# Their baked sidewalk lasts until they leave the streamed area.
@@ -522,6 +547,7 @@ func move_group(group:Array[Dictionary],pedestrian:bool,limit:int,dt:float) -> v
 			if index>=limit:continue
 			spawn(person,group,pedestrian)
 			if not body.visible:continue
+			spawned=true
 		var desired:=speed_at(person,group,pedestrian)
 		var braking:=desired<float(person.speed)-.025
 		person.speed=minf(desired,float(person.speed)+dt*(3. if pedestrian else 4.8))
@@ -534,10 +560,10 @@ func move_group(group:Array[Dictionary],pedestrian:bool,limit:int,dt:float) -> v
 		if pedestrian:
 			person.tick+=dt
 			var cadence:=1./60. if dist<225. else 1./24. if dist<900. else 1./12.
-			if person.tick>=cadence:
+			if spawned or person.tick>=cadence:
 				person.phase+=person.speed*person.tick*TAU/(Actor.STRIDE*person.normal_scale.y)
 				person.tick=fmod(person.tick,cadence)
-				body.pose(1,person.phase,clampf(person.speed/.96,0.,1.))
+				pose_walker(body,person.phase,clampf(person.speed/.96,0.,1.),spawned)
 		else:
 			roll(person,braking,dist<42.*42.,dt)
 
@@ -595,5 +621,6 @@ func advance(dt:float,window:=false) -> float:
 		move_group(walkers,true,counts.y,step)
 		Hitches.street_event(street,&"pedestrian_update",started)
 		remaining-=step
+	customers.advance(self,dt)
 	shadows.update(street,dt,window)
 	return minf(dt,.48)

@@ -13,35 +13,55 @@ var sunlight:=Color.BLACK
 var horizon:=Color("d1f2ff")
 var _stamp:=-1
 var _shower:MultiMeshInstance3D
+static var _cloud_samples:ImageTexture
+
+static func cloud_samples() -> ImageTexture:
+	# A deterministic 16 KiB periodic noise tile. Keep the sky in the same
+	# position on a visit, a reload or a switch between graphics presets.
+	if not _cloud_samples:
+		var rng:=RandomNumberGenerator.new()
+		rng.seed=4817
+		var bytes:=PackedByteArray()
+		bytes.resize(128*128)
+		for i in range(0,bytes.size(),4):bytes.encode_u32(i,rng.randi())
+		var page:=Image.create_from_data(128,128,false,Image.FORMAT_R8,bytes)
+		page.generate_mipmaps()
+		_cloud_samples=ImageTexture.create_from_image(page)
+	return _cloud_samples
 
 func setup(env:Environment) -> void:
 	if own_sky:
 		env.sky=Sky.new()
 		env.sky.radiance_size=Sky.RADIANCE_SIZE_32
 		sky.shader=preload("res://scripts/restaurant_sky.gdshader")
+		sky.set_shader_parameter("cloud_samples",cloud_samples())
 		env.sky.sky_material=sky
 	# Reflections from a bright outdoor sky would also cover the indoor floor.
 	env.reflected_light_source=Environment.REFLECTION_SOURCE_DISABLED
 	_sample({})
 
-func _sample(service:Dictionary) -> void:
+func _sample(service:Dictionary,local_hour:float=-1.) -> void:
 	var local:String=service.get("localTime","12:00")
 	var hour:=float(local.get_slice(":",0))+float(local.get_slice(":",1))/60. if local.contains(":") else 12.
+	if local_hour>=0.:hour=local_hour
 	var forecast:Dictionary=service.get("weather",{})
 	var rise:=float(forecast.get("sunrise",6.))
 	var setting:=float(forecast.get("sunset",18.))
 	cloud=clampf(float(forecast.get("cloud",0.)),0.,1.)
 	rain=clampf(float(forecast.get("rain",0.)),0.,1.)
 	var phase:=clampf((hour-rise)/maxf(1.,setting-rise),0.,1.)
-	sun=Vector3(cos(phase*PI),sin(phase*PI),.35).normalized()
+	var arc:=phase*PI
+	if hour<rise or hour>setting:
+		arc=PI+PI*fposmod(hour-setting,24.)/maxf(1.,24.-setting+rise)
+	sun=Vector3(cos(arc),sin(arc),-.35).normalized()
 	var edge:=minf(hour-rise,setting-hour)
 	daylight=smoothstep(-.78,1.25,edge)
 	var twilight:=(1.-smoothstep(.0,1.65,absf(edge)))*smoothstep(-.95,0.,edge)
 	var warm:=Color("ffbf9e") if phase<.5 else Color("ff9266")
-	var overcast:=cloud*.85+rain*.15
-	var zenith:=Color("0a122b").lerp(Color("599eda"),daylight).lerp(Color("85688f"),twilight*.67)
-	var gray:=Color("162038").lerp(Color("8899aa"),daylight)
-	horizon=Color("243861").lerp(Color("d5f4ff"),daylight).lerp(warm,twilight)
+	var overcast:=smoothstep(.16,1.,cloud)*.85+rain*.15
+	var zenith:=Color("09142d").lerp(Color("126ccf"),daylight).lerp(Color("8f689f"),twilight*.67)
+	var gray:=Color("162038").lerp(Color("8296b1"),daylight)
+	horizon=Color("243861").lerp(Color("acd9ff"),daylight).lerp(warm,twilight)
 	horizon=horizon.lerp(gray.lightened(.16*daylight),overcast)
 	sky.set_shader_parameter("horizon",horizon)
 	sky.set_shader_parameter("zenith",zenith.lerp(gray,overcast))
@@ -49,6 +69,9 @@ func _sample(service:Dictionary) -> void:
 	sky.set_shader_parameter("daylight",daylight)
 	sky.set_shader_parameter("cloud",cloud)
 	sky.set_shader_parameter("rain",rain)
+	sky.set_shader_parameter("drift",Vector2.from_angle(hour*TAU/24.)*5.)
+	sky.set_shader_parameter("crest",Color("323d60").lerp(Color("fffafa"),daylight).lerp(warm,twilight*.95))
+	sky.set_shader_parameter("underside",Color("152140").lerp(Color("aec6eb"),daylight).lerp(Color("9c799c"),twilight*.8))
 	bounce=Color("bbb4ba").lerp(Color("edeff6"),daylight).lerp(Color("edc4b6"),twilight*.64)
 	var radiance:=daylight*(1.-.46*cloud-.26*rain)
 	var tint:=Color("e7f4ff").lerp(warm,twilight*(1.-overcast)).lerp(Color("c3d5e7"),overcast)

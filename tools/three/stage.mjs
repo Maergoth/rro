@@ -12,6 +12,11 @@ const from = "artwork/3d", dest = "apps/client-godot/runtime3d";
 const catalog = JSON.parse(fs.readFileSync(path.join(from,"models/catalog.json"),"utf8"));
 const sha = file => createHash("sha256").update(fs.readFileSync(file)).digest("hex");
 fs.mkdirSync(path.join(dest,"data"), {recursive:true});
+for (const [name, magic] of [["relay.bin","RLY4"],["relay-tailoring.bin","RTW1"],["relay-clouds.bin","RCL1"]]) {
+  const source=path.join(from,"models",name),target=path.join(dest,"data",name);
+  assert.equal(fs.readFileSync(source).subarray(0,4).toString(),magic,`Rebuild ${name} per docs/performance/RELAY.md`);
+  if (!fs.existsSync(target) || sha(source)!==sha(target)) fs.copyFileSync(source,target);
+}
 for(const f of ["library.gd","work.gd","motion.gd","surface_relief.gd","furniture_finish.gd","brushed_steel.gd","world_finish.gd","normal_pages.gd","coach_finish.gd"]){
   const target=path.join(dest,f);
   const script=fs.readFileSync(path.join(from,f),"utf8").replaceAll("res://models/","res://runtime3d/data/");

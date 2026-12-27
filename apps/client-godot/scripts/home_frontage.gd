@@ -187,7 +187,11 @@ func exit_snapshot(lots:Array) -> Dictionary:
 		if not snapshot:snapshot=place.get("snapshot",{})
 	if not snapshot:return {}
 	var outside:=snapshot.duplicate()
-	outside.levels=snapshot.levels.map(func(storey):return {"windows":storey.windows})
+	outside.levels=snapshot.levels.map(func(storey):
+		var elevation:={"windows":storey.windows}
+		for key in ["gaps","shell","cover"]:
+			if storey.has(key):elevation[key]=storey[key]
+		return elevation)
 	return outside
 
 # Keep the room, player input owner and street camera in the same scene
@@ -255,6 +259,19 @@ func sync_view() -> void:
 	if snapshot and not is_same(committed,snapshot):
 		# A saved edit, unlike crossing a door, may actually change mesh data.
 		committed=snapshot
+		if snapshot.get("buildSite",false):
+			for list in [[origin],street.places,street.map_blocks.get(Street.Preparation.cell(origin),[])]:
+				for site in list:
+					if site.id!=origin.id:continue
+					site.snapshot=snapshot
+					site.buildSite=true
+					site.planWidth=snapshot.width
+					site.planHeight=snapshot.height
+					site.hasGarage=snapshot.has("garage")
+					if site.hasGarage:site.garage=snapshot.garage
+					else:site.erase("garage")
+			level=-1
+			street.refresh_garage()
 		street.replace_front(origin,origin.id,snapshot)
 		trim_blocks()
 	if level!=builder.draft.level or first!=view.eye_view:

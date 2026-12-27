@@ -1,7 +1,11 @@
 shader_type spatial;
-render_mode unshaded;
+render_mode ambient_light_disabled, specular_disabled, fog_disabled;
 #include "res://scripts/outdoor_detail.gdshaderinc"
 #include "res://scripts/street_shadows.gdshaderinc"
+#include "res://scripts/street_radiance.gdshaderinc"
+#include "res://scripts/street_residences.gdshaderinc"
+#include "res://scripts/forecourt_light.gdshaderinc"
+#include "res://scripts/street_arbor.gdshaderinc"
 
 // One material for the entire district. Red stores terrain overrides, green
 // the surveyed street arms, blue arterials and alpha the active junctions.
@@ -10,6 +14,7 @@ uniform sampler2D terrain : filter_linear, repeat_disable;
 uniform bool ground = false;
 uniform bool showroom = false;
 uniform vec3 clinic = vec3(0.); // reception x, z and enabled flag
+uniform vec3 relay = vec3(0.); // pump island centre, enabled only for the forecourt batch
 uniform vec3 horizon : source_color;
 uniform vec3 sun;
 uniform float day;
@@ -23,6 +28,8 @@ varying vec3 saved_floor;
 void vertex() {
 	world = (to_street * MODEL_MATRIX * vec4(VERTEX, 1.)).xyz;
 	saved_floor=vec3(INSTANCE_CUSTOM.xy+VERTEX.xz*vec2(INSTANCE_CUSTOM.z,.5),INSTANCE_CUSTOM.w);
+	// These unoccupied facades use local metres for panes and standing seams.
+	if(COLOR.a>232.5/255. && COLOR.a<242.5/255.)saved_floor=VERTEX;
 }
 
 // A single batch per visible home. Match the room's board pitches, joint
@@ -64,8 +71,8 @@ float stripe(float d) {
 	return 1. - smoothstep(-aa, aa, d);
 }
 
-vec3 road(float across,float along,vec2 block,bool crossing,bool arterial,bool bend) {
-	float d=across-4.;
+vec3 road(float across,float along,vec2 block,bool crossing,bool arterial,bool bend,float half_width) {
+	float d=across-half_width;
 	vec3 paving=vec3(.86,.80,.69);
 	vec2 slab=abs(mod(block+1.,2.)-1.);
 	float joint=min(slab.x,slab.y);
@@ -73,11 +80,11 @@ vec3 road(float across,float along,vec2 block,bool crossing,bool arterial,bool b
 	paving*=1.+.11*lip-.36*stripe(joint-.01);
 	paving=mix(paving,vec3(.98,.92,.81),stripe(abs(d-.08)-.08));
 	vec3 asphalt=vec3(.295,.330,.37)*(.94+.06*abs(sin(1.62*across)));
-	asphalt*=1.-.37*smoothstep(3.77,4.,across);
+	asphalt*=1.-.37*smoothstep(half_width-.23,half_width,across);
 	float zebra=crossing ? stripe(abs(along-5.)-.82)*stripe(abs(fract(across/.8)-.5)-.26)*stripe(across-3.45) : 0.;
 	float dash=stripe(across-.065)*stripe(abs(mod(along,4.)-2.)-1.4);
 	float marking=(arterial ? stripe(abs(across-.135)-.049) : dash)*smoothstep(crossing ? 6.35 : 1.8,crossing ? 6.7 : 3.35,along);
-	float bays=bend ? stripe(abs(across-3.66)-.063) : stripe(abs(across-2.8)-.98)*stripe(abs(mod(along-3.,6.)-3.)-.049)*step(9.,along);
+	float bays=bend ? stripe(abs(d+.34)-.063) : stripe(abs(d+1.2)-.98)*stripe(abs(mod(along-3.,6.)-3.)-.049)*step(9.,along);
 	asphalt=mix(asphalt,vec3(.96,.91,.81),.86*max(zebra,bays));
 	asphalt=mix(asphalt,vec3(.98,.74,.34),marking);
 	return mix(asphalt,paving,stripe(-d));
@@ -110,14 +117,22 @@ void fragment() {
 	vec2 local=abs(mod(world.xz+20.,40.)-20.);
 	vec3 base=COLOR.rgb;
 	vec3 n=normalize((to_street * INV_VIEW_MATRIX * vec4(NORMAL,0.)).xyz);
-	int kind=finish_id(COLOR.a);
+	int skin=ground ? 0 : int(round(COLOR.a*255.));
+	bool equipment=(skin>=209 && skin<=213) || skin==217;
+	bool sash=skin==233 || skin==234 || skin==241 || skin==242;
+	bool house_pane=skin==214 || skin==215 || sash;
+	int kind=house_pane ? -2 : equipment ? (skin==210 ? 9 : -2) : finish_id(COLOR.a);
+	if(skin==236)kind=6; // sawn sandstone
+	if(skin==237)kind=9; // folded zinc
 	bool frontage_lamp=false;
+	bool neighborhood=false;
 	float curb=24.;
 	if(ground){
 		ivec2 grid=textureSize(zoning,0);
 		ivec2 cell=clamp(ivec2(floor(world.xz/40.)),ivec2(0),grid-1);
 		vec2 p=world.xz-vec2(cell)*40.;
 		ivec4 g=ivec4(texelFetch(zoning,cell,0)*255.+.5);
+		neighborhood=(g.r&128)!=0;
 		int sides=g.g, major=g.b;
 		float h=min((sides&1)!=0 ? abs(p.y) : 88.,(sides&4)!=0 ? abs(40.-p.y) : 88.);
 		float v=min((sides&8)!=0 ? abs(p.x) : 88.,(sides&2)!=0 ? abs(40.-p.x) : 88.);
@@ -145,7 +160,7 @@ void fragment() {
 		if(max(local.x,local.y)<4.8 && (g.a&end)!=0){
 			ivec2 node=ivec2(floor(world.xz/40.+.5));
 			if(all(greaterThanEqual(node,ivec2(0))) && all(lessThan(node,grid))){
-				int turn=int(texelFetch(zoning,node,0).r*255.+.5)>>3;
+				int turn=(int(texelFetch(zoning,node,0).r*255.+.5)>>3)&15;
 				if(turn!=0){
 					vec2 center=vec2(node)*40.+vec2((turn&2)!=0 ? 4.8 : -4.8,(turn&4)!=0 ? 4.8 : -4.8);
 					across=min(abs(distance(world.xz,center)-4.8),max(2.5,length(local)-1.1));
@@ -158,7 +173,8 @@ void fragment() {
 		// The dry mask is baked into terrain with a continuous bank.
 		// Leave a narrow planted verge where an embankment meets a road.
 		feature=mix(min(feature,.36),feature,smoothstep(6.31,6.94,across));
-		kind=across<4. ? 2 : across<6.35 ? 1 : 0;
+		float half_width=(major&128)!=0 ? 5.2 : 4.;
+		kind=across<half_width ? 2 : across<6.35 ? 1 : 0;
 		vec3 soil=land(world.xz,feature,across,kind);
 		vec2 outside=max(-world.xz,world.xz-vec2(grid)*40.);
 		float edge=max(outside.x,outside.y);
@@ -175,27 +191,113 @@ void fragment() {
 			if(across>6.35 && path<=1.13)kind=1;
 		}
 		float blend=smoothstep(6.18,6.49,across);
-		base=mix(road(across,along,p,crossing,(major&side)!=0,bend || zone==3),soil,blend);
+		base=mix(road(across,along,p,crossing,(major&side)!=0,bend || zone==3,half_width),soil,blend);
+		if(neighborhood && edge<=0. && kind<=2){
+			vec2 curb_uv=vec2(across-half_width,horizontal ? world.x : world.z);
+			neighborhood_ground(base,world.xz,curb_uv,local,kind);
+		}
 	} else if (COLOR.a < .59 || COLOR.a > .61) {
 		// The normal procedural home meshes already carry sRGB vertex colors.
 		base=mix(base*12.92,1.055*pow(max(base,vec3(0.)),vec3(1./2.4))-.055,step(vec3(.0031308),base));
 	}
 	vec3 eye=(to_street * INV_VIEW_MATRIX * vec4(-VERTEX,0.)).xyz;
-	if(!ground && COLOR.a>.74 && COLOR.a<.75 && n.y>.9){
+	float grain=.5;
+	float roughness=kind==2?.83:.76;
+	if(equipment && skin!=210 && detail_level>0 && length(eye)<32.){
+		bool top=abs(n.y)>.71;
+		vec3 u=(!top && abs(n.x)>abs(n.z)) ? vec3(0.,0.,1.) : vec3(1.,0.,0.);
+		vec3 v=top ? vec3(0.,0.,1.) : vec3(0.,-1.,0.);
+		vec2 coord=vec2(dot(world,u),dot(world,v));
+		vec4 field=texture(outdoor_maps,vec3(coord*1.75,1.));
+		grain=field.b;
+		float fade=1.-smoothstep(8.,31.,length(eye));
+		base*=1.+(grain-.5)*fade*(skin==211?.45:skin==212?.04:.17);
+		if(detail_level>1 && skin!=212){
+			vec3 slope=u*(field.r-.5)+v*(field.g-.5);
+			n=normalize(n+fade*(skin==211?.18:.042)*(slope-dot(n,slope)*n));
+		}
+	}
+	bool leaf_blade=(kind==13 && UV.y>=2.) || skin==216;
+	if(kind==14 && UV.y>=3.){
+		arbor_bark(UV,length(eye),base,n);
+	}else if(leaf_blade){
+		roughness=.87;
+	}else if(relay.z>.5 && kind==4 && abs(world.z-relay.y-14.)<.5 && abs(world.x-relay.x)<2.71){
+		// The grain follows the cut of the wood. On the counter face the
+		// battens are upright, with separate end grain at the top.
+		vec3 stained=base;
+		vec3 timber_n=n;
+		bool upright=world.y<1.04;
+		vec3 point=upright ? vec3(world.y,-world.x,world.z) : world;
+		if(upright)timber_n=vec3(n.y,-n.x,n.z);
+		street_finish(4,point,eye,stained,timber_n,roughness);
+		if(upright)timber_n=vec3(-timber_n.y,timber_n.x,timber_n.z);
+		n=normalize(mix(n,timber_n,.34));
+		base=mix(base,stained,.42);
+	}else if(skin==238){
+		// Thin paint softens the underlying horizontal timber grain.
+		vec3 painted=base;
+		vec3 plank=n;
+		street_finish(4,world,eye,painted,plank,roughness);
+		base=mix(base,painted,.27);
+		n=normalize(mix(n,plank,.42));
+	}else if(!ground && COLOR.a>.74 && COLOR.a<.75 && n.y>.9){
 		int motif=int(round(saved_floor.z));
 		kind=(motif==1 || motif==2 || (motif>=4 && motif<=6))?4:5;
 		base=floor_tint(saved_floor.xy,motif,base);
-		street_finish(kind,vec3(saved_floor.x,0.,saved_floor.y),eye,base,n);
+		street_finish(kind,vec3(saved_floor.x,0.,saved_floor.y),eye,base,n,roughness);
 	}else{
-		street_finish(kind,world,eye,base,n);
+		street_finish(kind,world,eye,base,n,roughness);
 	}
-	vec3 ambient=mix(vec3(.29,.34,.52),vec3(.71,.74,.83),day);
-	float direct=max(0.,dot(sun,n))*.31*day*(1.-cloud);
-	vec3 sky=ambient*(.88+.12*n.y+.10*n.x)+vec3(1.,.91,.75)*direct;
-	// Contact shade under awnings and a pool of warm light at street lamps.
-	if(ground){
-		float frontage=smoothstep(4.4,6.,curb)*(1.-smoothstep(6.2,9.,curb))*smoothstep(6.4,8.,local.x);
-		sky*=1.-.19*frontage;
+	if(relay.z>.5 && kind==2 && n.y>.8 && world.y<.017){
+		vec2 q=world.xz-relay.xy;
+		// Overlapping tire runs polish the lane. The aggregate and
+		// roughness maps continue uninterrupted across painted boundaries.
+		float run=abs(abs(abs(q.x)-3.7)-.845-.12*sin(q.y*.39));
+		float wear=(1.-smoothstep(.03,.34,run))*(1.-smoothstep(3.55,5.,abs(q.y-.37)));
+		base*=1.-.102*wear;
+		roughness-=.17*wear;
+		if(detail_level>0){
+			vec2 uv=world.xz*mat2(vec2(.048,.076),vec2(-.076,.048));
+			float patch=texture(outdoor_maps,vec3(uv,2.)).b-.52;
+			base*=1.+.29*patch;
+			roughness=clamp(roughness+.87*patch,.31,.98);
+		}
+	}
+	if(relay.z>.5 && kind==1 && world.y<.49){
+		vec2 q=world.xz-relay.xy;
+		float joint=abs(mod(q.y+1.04,2.08)-1.04);
+		if(abs(q.x)>13.07)joint=abs(mod(world.z+1.,2.)-1.);
+		else if(abs(q.x)>10.5)joint=min(abs(q.y-.37),abs(q.y+1.61));
+		float aa=max(.002,.56*fwidth(q.y));
+		base*=1.-.39*(1.-smoothstep(.004-aa,.004+aa,joint))*min(1.,.008/aa);
+	}
+	if(skin>=235 && skin<=238)residence_finish(skin,world,saved_floor,length(eye),base,n);
+	vec3 sky=street_ambient(world,n,length(eye),sun,day,cloud,sun_power);
+	vec3 tint=mix(vec3(1.,.58,.32),vec3(1.07,.935,.781),smoothstep(.0,.42,sun.y));
+	vec3 direct=base*tint*(.68*sun_power*max(0.,dot(sun,n)));
+	if(leaf_blade){
+		arbor_light(UV,world,n,sun,sun_power,length(eye),base,sky,direct);
+	}else if(kind==13){
+		// Thin foliage transmits golden green light as the sun passes
+		// behind the canopy. Shade the crown's lobes in world space.
+		float facing=dot(n,sun);
+		float scatter=pow(max(0.,dot(-normalize(eye),sun)),3.);
+		if(detail_level>0 && length(eye)<54.){
+			vec3 p=world*vec3(1.44,1.91,1.47);
+			vec2 coord=vec2(p.x+p.z*.71,p.y-p.z*.83);
+			float patch=texture(outdoor_maps,vec3(coord*.42,0.)).b;
+			float fleck=smoothstep(.34,.53,patch);
+			float amount=1.-smoothstep(26.,54.,length(eye));
+			sky*=1.+(fleck-.46)*amount*.46;
+			direct*=1.+(fleck-.46)*amount*.78;
+		}
+		direct+=base*vec3(1.,.91,.21)*(.16+.87*scatter)*max(0.,-facing)*sun_power;
+	}
+	// The standalone garden editor has its own camera and no street light.
+	if(!district_sun){
+		sky+=tint*(.55*max(0.,dot(sun,n))*day*(1.-cloud));
+		direct=vec3(0.);
 	}
 	vec3 offset=vec3(local.x-20.,world.y-1.3,local.y-4.);
 	float pool=max(0.,1.-dot(offset,offset)*.025);
@@ -219,8 +321,7 @@ void fragment() {
 		float inside=smoothstep(6.0,7.5,block.y)*(1.-smoothstep(31.65,33.2,block.y));
 		sky+=vec3(.78,.71,.56)*(bay+.52*edge)*inside*(1.-.89*day)*(1.-smoothstep(3.1,3.26,world.y));
 	}
-	// This material is unshaded. Integrate the clinic's four actual
-	// ceiling runs and the task light above reception in street space.
+	// The clinic keeps its four ceiling runs and task light over reception.
 	if(clinic.z>.5 && world.y<3.48){
 		vec2 q=world.xz-clinic.xy;
 		float wall=1.-smoothstep(11.1,11.37,abs(q.x));
@@ -232,10 +333,47 @@ void fragment() {
 		vec3 light=vec3(1.,.98,.93)*fill;
 		if(world.y>3.35 && dx<.21)light=vec3(1.22,1.31,1.5);
 		sky=mix(sky,max(sky,light),wall);
+		direct*=1.-wall;
 		sky+=vec3(.65,.56,.41)*(1.-smoothstep(.3,2.4,length(q-vec2(0.,-3.5))))*(1.-day);
 	}
-	vec3 lit=base*sky;
-	if (!ground && COLOR.a>.85 && COLOR.a<.91) {
+	// Local luminaire footprints follow the real ceiling runs. Keep this
+	// out of the district-wide ground pass and the other building batches.
+	vec3 glow=vec3(0.);
+	if(relay.z>.5)station_light(world.xz-relay.xy,world.y,n,day,sky,direct,glow);
+	vec3 lit=base*sky+glow;
+	if(skin==240){
+		// The window's warmth fades across the wood stops and stone sill.
+		vec2 edge=max(abs(saved_floor.xy)-vec2(.57,.705),vec2(0.));
+		float spill=(1.-smoothstep(.13,.8,day))*(1.-smoothstep(.0,.285,length(edge)));
+		lit+=vec3(.43,.234,.092)*spill*(1.-smoothstep(.05,.261,saved_floor.z));
+	}
+	float water_coat=0.;
+	if(rain_amount>.001 && (ground || relay.z>.5) && (kind==1 || kind==2) && n.y>.8 && length(eye)<54.){
+		float wet=rain_amount*(1.-smoothstep(34.,54.,length(eye)));
+		vec2 q=world.xz-relay.xy;
+		if(relay.z>.5){
+			// The market stays dry. Water only reaches a little way
+			// under the canopy, with a broken edge on the rough asphalt.
+			float apron=max(abs(q.x)-9.8,abs(q.y-.37)-4.55);
+			wet*=smoothstep(-2.,.35,apron+.6*(.8-roughness));
+			wet*=smoothstep(.0,.37,box_gap(q-vec2(0.,14.8),vec2(6.51,5.58)));
+		}
+		if(wet>.001){
+			vec3 v=normalize(eye);
+			float slick=wet*clamp(1.78-roughness*1.3,.22,1.);
+			water_coat=slick;
+			vec3 film=normalize(mix(vec3(0.,1.,0.),n,.4-.29*slick));
+			vec3 ray=reflect(-v,film);
+			float edge=pow(1.-clamp(dot(v,film),0.,1.),3.);
+			float blur=mix(.38,.025,slick);
+			vec3 env=pavement_environment(world,ray,horizon*(.37+.6*day),day,blur);
+			if(relay.z>.5)env=station_reflection(q,world.y,ray,blur,day,env);
+			lit=mix(lit*(1.-.41*wet),env,slick*(.135+.74*edge));
+			direct*=1.-.36*wet;
+			direct+=tint*sun_power*pow(max(0.,dot(ray,sun)),mix(29.,145.,slick))*slick;
+		}
+	}
+	if (!ground && skin==224) {
 		// Only the canal surface uses this tint. Shade under the coping and
 		// break up reflected sky and lamps with two crossing ripple trains.
 		float wave = sin(world.z*5.3+TIME*1.41+1.6*sin(world.x*2.3-TIME*.72));
@@ -250,6 +388,7 @@ void fragment() {
 	if(!ground && COLOR.a>.55 && COLOR.a<.8){
 		// Indoor pieces use warm, indirect fixture light at dusk. No per-room lights.
 		lit=base*mix(vec3(.89,.66,.43),vec3(.72,.72,.73),day)*(.91+.085*n.y+.055*n.x);
+		direct=vec3(0.);
 	}
 	if(!ground && (kind==10 || kind==12)){
 		lit=basin_water(UV,kind==12,normalize(eye),n)*sky;
@@ -258,8 +397,83 @@ void fragment() {
 		lit=mix(vec3(.43,.8,.87),vec3(.91,.98,1.),ripple*.65+abs(n.x)*.35)*sky;
 	} else if(!ground && COLOR.a<.018){
 		lit=mix(lit,vec3(1.,.78,.45),1.-smoothstep(.24,.99,day));
+		direct*=smoothstep(.24,.99,day);
 	}
-	if(!OUTPUT_IS_SRGB) lit=pow(max(lit,vec3(0.)),vec3(2.2));
+	// The pump's coated steel, brushed trim, glass and grip rubber share
+	// one draw batch. Only the polished finishes carry sky reflections.
+	if (!ground && (equipment || house_pane || kind==9 || kind==5 || kind==4)) {
+		vec3 view_dir=normalize(eye);
+		float grazing=pow(1.-clamp(dot(view_dir,n),0.,1.),4.);
+		vec3 reflected=reflect(-view_dir,n);
+		bool brushed=skin==210 || kind==9;
+		bool screen=skin==212 || house_pane;
+		bool soft=skin==211;
+		float smoothness=screen?.95:brushed?.69:skin==209?.81:skin==213?.48:soft?.12:kind==4?.25:.43;
+		float coat=screen?.065:brushed?.34:skin==209?.078:soft?.009:kind==4?.016:.046;
+		float band=smoothstep(-.12,.15,reflected.y);
+		vec3 reflection=mix(vec3(.17,.155,.127),mix(horizon,vec3(.69,.83,.99),.32),band);
+		reflection+=vec3(.25,.25,.23)*smoothstep(.7,.95,reflected.y);
+		float gloss=clamp(smoothness+(grain-.5)*.25,.02,.98);
+		float alignment=max(0.,dot(reflected,sun));
+		float spec=pow(alignment,mix(8.,245.,gloss*gloss))+.18*pow(alignment,10.);
+		float lobe=coat+gloss*grazing*.68;
+		if(skin==237)lobe*=.32; // satin roofing zinc
+		reflection*=.13+.87*day;
+		if(relay.z>.5)reflection=station_reflection(world.xz-relay.xy,world.y,reflected,1.-gloss,day,reflection);
+		lit=mix(lit,reflection,lobe);
+		direct+=tint*spec*sun_power*(lobe*2.1+gloss*.59)*smoothstep(.0,.19,dot(n,sun));
+		if(sash){
+			vec2 pane=skin>=241?saved_floor.xy*vec2(1.19*sign(n.z),1.527):saved_floor.xy;
+			lit=sash_glass(world,pane,n,eye,day,skin==234 || skin==242,reflection,base);
+			direct*=.071;
+		}else if(house_pane){
+			vec3 glass=mix(base*.57,reflection,clamp(.21+grazing*.63+reflected.y*.26,0.,.91))*(.22+.78*day);
+			float lamp=(skin==215 ? 1. : 0.)*(1.-smoothstep(.13,.83,day));
+			lit=mix(glass,vec3(1.,.716,.376)*(.89+.15*reflected.y),lamp);
+			direct*=.07;
+		} else if(screen){
+			lit=mix(base*(.75+.14*day),lit,.23+grazing*.49);
+			direct*=.11;
+		}
+	}
+	if(relay.z>.5 && COLOR.a<.018){
+		lit=vec3(1.38,.944,.603);
+		direct=vec3(0.);
+	}
+	if(relay.z>.5 && skin==217){
+		// Only the opal cap glows. The edges and returns take ordinary
+		// directional light, keeping the raised profile readable at noon.
+		float cap=smoothstep(.72,.96,max(abs(n.z),abs(n.x)));
+		if(world.y>2.25)cap=smoothstep(.72,.96,abs(n.z));
+		lit=mix(lit*.73,base*mix(vec3(1.28,1.13,.88),vec3(.80,.754,.705),day)+lit*.147,cap);
+		direct*=mix(.75,.43,cap);
+	}
+	if(relay.z>.5 && skin==209){
+		letter_shade(world.xz-relay.xy,world.y,sun,lit,direct);
+	}
+	if(district_sun){
+		direct*=street_shelter(world,n,sun,length(eye),max(0.,-VERTEX.z));
+		if(!sun_maps){
+			lit+=direct;
+			direct=vec3(0.);
+		}
+	}
+	// The light pass shadows only the direct sunlight. Keep the sky,
+	// bounced colour, lamps and horizon visible under an overhang.
+	if(!OUTPUT_IS_SRGB) {
+		vec3 full=pow(max(lit+direct,vec3(0.)),vec3(2.2));
+		lit=pow(max(lit,vec3(0.)),vec3(2.2));
+		direct=full-lit;
+	}
 	float fog=smoothstep(.075,1.,length(VERTEX)/max(1.,visibility_km*1000.));
-	ALBEDO=mix(lit,horizon,fog);
+	EMISSION=mix(lit,horizon,fog);
+	ALBEDO=direct*(1.-fog);
+	SPECULAR=.78*water_coat;
+	ROUGHNESS=max(.087,1.-water_coat*1.58);
+}
+
+void light() {
+	// Lamp pools are evaluated above. A live room shares this world and
+	// must never light the other side of its wall through this material.
+	if(LIGHT_IS_DIRECTIONAL && district_sun && dot(LIGHT_COLOR,LIGHT_COLOR)<.000001)DIFFUSE_LIGHT+=vec3(ATTENUATION);
 }

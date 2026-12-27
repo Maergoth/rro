@@ -3,6 +3,7 @@ render_mode unshaded, shadows_disabled;
 uniform vec3 sun;
 uniform vec3 horizon : source_color;
 uniform float day;
+uniform float sun_power=1.;
 uniform float cloud;
 uniform float visibility_km;
 uniform mat4 to_street = mat4(1.);
@@ -27,8 +28,10 @@ void vertex() {
 }
 void fragment() {
 	vec3 n=normalize(normal_street);
-	float daylight=day*(1.-.46*cloud);
-	vec3 light=mix(vec3(.15,.21,.36),vec3(.68,.76,.86),day)+max(0.,dot(n,sun))*vec3(.38,.32,.21)*daylight;
+	vec3 light=mix(vec3(.20,.255,.39),vec3(.51,.55,.62)+vec3(.13,.11,.08)*cloud,day);
+	light*=.855+.145*n.y;
+	light+=max(0.,dot(n,sun))*vec3(.55,.515,.445)*sun_power;
+	light*=.78+.22*smoothstep(-.5,-.21,relative.y);
 	vec3 color=light*paint;
 	if (levels>.5) {
 		vec2 uv=vec2((abs(n.x)>.5?relative.z:relative.x)+.5,relative.y+.5);

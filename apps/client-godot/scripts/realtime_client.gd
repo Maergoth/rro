@@ -26,6 +26,8 @@ var authenticated := false
 var look_enabled := false
 var auth_sent := false
 var connection_started := false
+var started_at:=0
+var retried_auth:=false
 var pending_commands: Array[Dictionary] = []
 const SEND_MS := 1000
 const GRACE_MS := 150
@@ -48,6 +50,7 @@ var dining_rows:Dictionary={}
 var menu_party:=""
 var visit_menu:Array=[]
 var awaiting_baseline:=false
+var subscribed_at:=0
 
 # Large snapshots spend several milliseconds in UTF-8 conversion and JSON.
 # One job at a time keeps TCP order and bounds memory. The worker owns only
@@ -90,11 +93,15 @@ var retired:Dictionary
 
 func connect_world(base_url: String, session_token: String) -> void:
 	close()
-	# Full snapshots include layout cells, party tasks and role equipment.
-	socket.inbound_buffer_size=4*1024*1024
 	server_url = base_url
 	token = session_token
-	var ws_url := base_url.replace("https://", "wss://").replace("http://", "ws://").trim_suffix("/") + "/v1/realtime"
+	_open_transport()
+
+func _open_transport() -> void:
+	started_at=Time.get_ticks_msec()
+	# Full snapshots include layout cells, party tasks and role equipment.
+	socket.inbound_buffer_size=4*1024*1024
+	var ws_url := server_url.replace("https://", "wss://").replace("http://", "ws://").trim_suffix("/") + "/v1/realtime"
 	var error := socket.connect_to_url(ws_url)
 	if error != OK:
 		realtime_error.emit(Feedback.record("WS connect",0,{},error))
@@ -113,6 +120,7 @@ func subscribe(shift_id: String) -> void:
 	last_layout={}
 	awaiting_baseline=true
 	if authenticated:
+		subscribed_at=Time.get_ticks_msec()
 		send_message({"type":"subscribe","shiftId":shift_id,"compact":true,"liveLayout":true,"gzip":true,"roster":true,"poseKeys":true,"dining":true,"diningRows":true,"visitMenu":true})
 
 # Drain stale changes while waiting for the new room. Replies still take
@@ -231,7 +239,7 @@ func send_command(command_type: String, shift_id: String, payload: Dictionary) -
 			if not next_action:next_action=boundary_after(at,action_ms)
 			action_queued.emit()
 	else:
-		var message:=Feedback.record("WS queue",429,{"message":"The link is busy. Please try again."})
+		var message:=Feedback.record("WS queue",429,{"message":"The link is busy. Please try again."}) if connection_started else Feedback.record("WS offline",0)
 		command_rejected.emit.call_deferred(command_id,message)
 	return command_id
 
@@ -342,6 +350,8 @@ func close() -> void:
 	authenticated = false
 	look_enabled = false
 	auth_sent = false
+	retried_auth=false
+	auth_at=0
 	connection_started = false
 	pending_commands.clear()
 	active_actions.clear()
@@ -392,6 +402,37 @@ func _send_due() -> void:
 		flush_inputs(now,action_ms if quick else SEND_MS)
 		if now>=next_send:next_send=boundary_after(now)
 
+func _transport_lost(code:int,reason:String) -> void:
+	var phase:="live" if authenticated else "auth"
+	if authenticated and awaiting_baseline:phase="subscribe"
+	var cause:="transport"
+	match reason:
+		"Authentication timeout":cause="auth_timeout"
+		"Session changed":cause="session_changed"
+		"Realtime policy violation":cause="rejected"
+		"Realtime client is too far behind":cause="backpressure"
+		"Server shutting down":cause="shutdown"
+		"Account banned","Disconnected by an administrator":cause="revoked"
+		"Connection timed out":cause="connect_timeout"
+	print("Shift link closed phase=%s cause=%s code=%d elapsed_ms=%d"%[phase,cause,code,Time.get_ticks_msec()-started_at])
+	# No commands could have been sent before ready. Retain only this
+	# unopened subscription and its unsent input, never replay a live shift.
+	var timed_out:=code==4401 and cause=="auth_timeout"
+	if not authenticated and not retried_auth and subscribed_shift_id and (timed_out or code in [-1,1006]):
+		_finish_decode()
+		retried_auth=true
+		if socket.get_ready_state()==WebSocketPeer.STATE_OPEN:socket.close()
+		auth_sent=false
+		connection_started=false
+		socket=WebSocketPeer.new()
+		_open_transport()
+		return
+	close()
+	if code==4401 and cause=="revoked":
+		account_revoked.emit(reason)
+	else:
+		realtime_error.emit(Feedback.record("WS close",0,{},code))
+
 func _process(_delta: float) -> void:
 	if not connection_started:
 		return
@@ -404,18 +445,7 @@ func _process(_delta: float) -> void:
 		send_message({"type":"auth","token":token,"clocked":true,"quickActions":true,"clientSentMs":auth_at,"look":true,"lookBatch":true})
 		auth_sent = true
 	elif state == WebSocketPeer.STATE_CLOSED:
-		var reason := socket.get_close_reason()
-		_finish_decode()
-		connection_started = false
-		authenticated = false
-		auth_sent = false
-		set_process(false)
-		active_actions.clear()
-		if socket.get_close_code()==4401 and reason in ["Account banned","Disconnected by an administrator"]:
-			account_revoked.emit(reason)
-			return
-		if reason != "Client leaving":
-			realtime_error.emit(Feedback.record("WS close",0,{},socket.get_close_code()))
+		_transport_lost(socket.get_close_code(),socket.get_close_reason())
 		return
 	_send_due()
 	# Keep polling and sending inputs every frame. Later packets (including
@@ -495,5 +525,10 @@ func _process(_delta: float) -> void:
 				active_actions.clear()
 				var error:Variant=message.get("error",{})
 				var status:=int(error.get("status",500)) if error is Dictionary else 500
+				if not authenticated or (awaiting_baseline and status in [401,403,404]):
+					close()
 				realtime_error.emit(Feedback.record("WS",status,error))
+	if connection_started and (not authenticated or awaiting_baseline) and Time.get_ticks_msec()-(subscribed_at if authenticated else started_at)>=12000:
+		_transport_lost(-1,"Connection timed out")
+		return
 	_send_due()

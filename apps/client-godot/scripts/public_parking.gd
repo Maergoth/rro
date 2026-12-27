@@ -73,9 +73,13 @@ static func slot(place:Dictionary,i:int) -> Dictionary:
 	var z:float=place.z-1.3+i*PITCH+(6.6 if i>=3 else 0.) if pier else place.z-place.facing*(5.15+(i%2)*PITCH+(14. if deep(place) else 0.))
 	return {"kind":"lot","placeId":place.id,"bay":i,"x":x,"z":z,"yaw":-PI*.5 if east else PI*.5}
 
+static func occupied(place:Dictionary) -> int:
+	return int(place.get("takenBays",0))|int(place.get("guestBays",0))
+
 static func first(place:Dictionary) -> Dictionary:
 	for i in count(place):
-		if not int(place.get("takenBays",0))&(1<<i):return slot(place,i)
+		if not occupied(place)&(1<<i):return slot(place,i)
+	if place.has("sharedLot"):return first(place.sharedLot)
 	return {}
 
 static func entrance(bay:Dictionary) -> Vector2:
@@ -112,7 +116,7 @@ static func nearby(place:Dictionary,p:Vector2) -> Dictionary:
 		if across< -3. or across>10.6 or lateral>2.5 or lateral>=score:continue
 		score=lateral
 		best=bay
-		if int(place.get("takenBays",0))&(1<<i):best.taken=true
+		if occupied(place)&(1<<i):best.taken=true
 	return best
 
 # Turn each row around the corner without a separate draw or physics body.

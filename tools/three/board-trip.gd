@@ -51,9 +51,22 @@ static func walk_in(street,venue:Dictionary,ask:=true) -> void:
 		assert(visit==entry.trip and not visit.game.current_shift_id and not street.frozen)
 		assert(lens==street.lens and frame==entry.staged.room.transform and entry.staged.viewport_3d.world_3d==street.stage.world_3d)
 		assert(not street.walkable(entry.opening+Vector2(.7,0.)))
-	assert(entry.can_interact(street.nearby))
+	face_host(street)
 	print("Walked in, out and back through ",venue.name," without joining or changing worlds")
 	if ask:street.interact()
+
+static func face_host(street) -> void:
+	var entry=street.dining
+	assert(entry.host_stands,"There must be a host stand inside the entrance")
+	var stand:Transform2D=entry.host_stands.front()
+	var offset:Vector2=stand.origin-street.position_2d
+	street.yaw=-Vector2.UP.angle_to(offset)+PI
+	assert(not entry.can_interact(street.nearby))
+	street.interact()
+	assert(not street.frozen and not entry.waiting_at_door and not entry.trip.game.current_shift_id)
+	street.yaw-=PI
+	street.update_camera()
+	assert(entry.can_interact(street.nearby),"Cannot reach front of host stand at %s from %s"%[stand,street.position_2d])
 
 static func select_mode(choice) -> void:
 	var street=choice.street

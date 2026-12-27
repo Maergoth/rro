@@ -13,6 +13,7 @@ const STONE := "c7c4ad"
 const CREAM := "fff0c4"
 const WOOD := "926244"
 const Surfaces=preload("res://scripts/outdoor_surfaces.gd")
+const Radiance=preload("res://scripts/street_radiance.gd")
 const FINISHES:={"96b96c":0,"6e8e55":0,"6d9c56":0,"72a45b":0,"71894b":0,"658349":0,
 	"85a856":0,"96ae5c":0,"90aa4e":0,"c7c4ad":1,"b8bda7":1,"a8a38c":1,"c8bda4":1,
 	"545d67":2,"59616a":2,"926244":4,"d6c399":7,
@@ -206,7 +207,8 @@ func _bake(root: Node3D) -> void:
 		var display:=MultiMeshInstance3D.new()
 		display.multimesh=batch
 		display.material_override=_paint
-		display.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if _paint.get_shader_parameter("district_sun"):Radiance.register(display,rows,foliage)
+		else:display.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(display)
 		rows.clear()
 

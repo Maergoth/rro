@@ -73,6 +73,21 @@ func run() -> void:
 	assert(hud._care_action()=="")
 	motion.position=Vector2(3.,5.)
 	assert(hud._care_action()=="first-aid")
+	var live:=preload("res://scripts/realtime_client.gd").new()
+	host.realtime=live
+	v.careUntil=1798380446000
+	assert(not hud._care_label("first-aid").begins_with("Next break"))
+	host.latest_snapshot.serverTime=1798380513000
+	assert(not hud._care_label("first-aid").begins_with("Next break"))
+	v.careUntil=host.latest_snapshot.serverTime+60000
+	hud.snapshot_ticks=Time.get_ticks_msec()
+	assert(hud._care_label("first-aid")=="Next break in 60s")
+	live.authenticated=true
+	live.clock_offset=v.careUntil-Time.get_ticks_msec()-3000
+	assert(hud._care_label("first-aid")=="Next break in 3s")
+	host.realtime=null
+	live.free()
+	v.erase("careUntil")
 	hud._request_care()
 	hud._request_care()
 	assert(host.api.calls==[{"action":"first-aid","shiftId":"work"}])

@@ -152,3 +152,38 @@ test("one failed private snapshot does not interrupt another subscriber or displ
   live.emitSnapshot(shiftId);
   await first.read("snapshot");
 });
+
+test("stalled sign-in records the specific timeout and permits a fresh socket",async t=>{
+  const {host,connect,logsFor}=await start(t);
+  const stalled=new WebSocket("ws://"+host+"/v1/realtime");
+  const [code,reason]=await once(stalled,"close",{signal:AbortSignal.timeout(10000)});
+  assert.equal(code,4401);
+  assert.equal(reason.toString(),"Authentication timeout");
+  const [timeout]=logsFor("ws.auth");
+  assert.equal(timeout.event,"server.connection");
+  assert.equal(timeout.kind,"auth_timeout");
+  assert.equal(timeout.code,4401);
+  assert.ok(timeout.elapsedMs>=4900);
+  const retry=await connect();
+  await retry.subscribe();
+});
+
+test("failed joins, subscriptions and clock-out log safe, bounded diagnostics",async t=>{
+  const {host,connect,sessionToken,logsFor}=await start(t);
+  const socket=await connect();
+  for(let i=0;i<4;i++){
+    const response=await socket.send({type:"subscribe",shiftId:privateText},"error");
+    assert.equal(response.error.status,403);
+  }
+  assert.deepEqual(logsFor("ws.subscribe").map(row=>row.code),[403]);
+  for(const action of ["join","leave"]){
+    const res=await fetch("http://"+host+"/v1/shifts/"+privateText+"/"+action+"?token="+sessionToken,{
+      method:"POST",headers:{authorization:"Bearer "+sessionToken},body:JSON.stringify({kind:"employee",roleId:"server"})
+    });
+    assert.ok(res.status>=400 && res.status<500);
+    const [entry]=logsFor("http."+action);
+    assert.equal(entry.code,res.status);
+    assert.equal(entry.requestId,(await res.json()).error.requestId);
+  }
+  await socket.subscribe();
+});

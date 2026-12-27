@@ -78,7 +78,7 @@ try{
   const script=services?"road-services":tow?"phone-tow":directory?"local-directory":"shared-ride";
   const args=["--path","apps/client-godot","--script","../../tools/three/check-"+script+".gd",
     ...(images?["--position","-32000,-32000","--resolution","1280x720"]:["--headless",...(process.env.RRO_VERBOSE?["--verbose"]:[])]),
-    "--max-fps","60","--audio-driver","Dummy","--quit-after",directory?"4200":"1200","--",...(images?[images]:[])];
+    "--max-fps","60","--audio-driver","Dummy","--quit-after",directory?"4200":services?"3000":"1200","--",...(images?[images]:[])];
   const env={...process.env,APPDATA:profile,LOCALAPPDATA:profile,XDG_DATA_HOME:profile,RIDE_PORT:String(server.address().port),
     RIDE_PAINT:String(paintSeed),RIDE_A:people[0].sessionToken,RIDE_B:people[1].sessionToken};
   const child=spawn(process.env.GODOT||"godot",args,{env,windowsHide:true,timeout:directory?105000:60000});

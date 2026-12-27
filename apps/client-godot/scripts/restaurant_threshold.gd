@@ -20,6 +20,7 @@ var solver:=preload("res://scripts/movement.gd").new()
 var to_floor:=Transform3D.IDENTITY
 var bounds:=Rect2()
 var opening:=Vector2.ZERO
+var host_stands:Array[Transform2D]=[]
 var occupants:Dictionary={}
 var actor_time:=0.
 var actor_limit:=0
@@ -50,15 +51,38 @@ func unlocked(p:Dictionary) -> bool:
 	return staff(p) or p.get("seeking") or p.get("accepting",p.get("serving") or (p.get("isNpc") and not p.get("shiftId")))
 
 func can_interact(p:Dictionary) -> bool:
-	return inside() and place.id==p.id and (staff(p) or p.get("seeking") or (p.get("accessible") and unlocked(p)))
+	return inside() and place.id==p.id and facing_stand() and (staff(p) or p.get("seeking") or (p.get("accessible") and unlocked(p)))
+
+# Use the entrance-facing side of the real counter. A wall between the
+# camera and counter must block the interaction even at arm's length.
+func facing_stand() -> bool:
+	var eye:Vector2=street.position_2d
+	var aim:Vector2=street.forward(street.yaw)
+	for stand in host_stands:
+		var delta:=stand.origin-eye
+		if delta.length_squared()>1.75*1.75 or delta.dot(stand.y)>-.14:continue
+		if aim.dot(delta.normalized())<.82 or street.pitch>.38 or street.pitch< -1.32:continue
+		var start:=cell_point(eye)
+		var end:=cell_point(stand.origin)
+		var blocked:=false
+		for w in floor_plan.walls:
+			if w.openingType=="door":continue
+			var a:=Vector2(w.x+int(w.edge=="east"),w.y+int(w.edge=="south"))
+			var b:=a+(Vector2.RIGHT if w.edge in ["north","south"] else Vector2.DOWN)
+			if Geometry2D.segment_intersects_segment(start,end,a,b)!=null:
+				blocked=true
+				break
+		if not blocked:return true
+	return false
 
 func prompt(p:Dictionary) -> String:
 	if place and p.id==place.id:p=current_place()
 	if not unlocked(p):return str(p.name)+"   ·   Closed"
 	if not ready_room or p.id!=place.id:return "Preparing "+str(p.name)+"…"
 	if not inside():return "Walk in   ·   "+str(p.name)
+	if not facing_stand():return "Walk up to the front of the host stand"
 	if p.get("seeking"):return "E    Ask about jobs at "+str(p.name)
-	if staff(p):return "E    Choose duty at "+str(p.name)
+	if staff(p):return "E    Clock in at "+str(p.name)
 	if not p.accessible:return "Find work in this district to dine"
 	return "E    Ask for a table at "+str(p.name)
 
@@ -98,6 +122,10 @@ func activity(data:Dictionary,stamp:int) -> void:
 	place.accepting=data.accepting
 	place.shiftId=data.shiftId
 	place.accessible=staff(place) or data.canDine
+	if data.has("lightLevel") and data.lightLevel!=staged.light_level:
+		staged.light_level=int(data.lightLevel)
+		staged._configure_fixtures()
+		staged.interiors.service({"shift":{"service":street.sky_conditions,"lightLevel":staged.light_level}})
 	actor_age=0.
 	if data==occupants.get("data"):return
 	occupants={"data":data,"stamp":stamp,"dirty":true}
@@ -115,13 +143,14 @@ func animate_room(dt:float) -> void:
 		var data:Dictionary=occupants.data
 		var total:int=data.crew.size()
 		for group in data.parties:total+=int(group.size)
-		actor_limit=mini(total,actor_limit+1)
+		actor_limit=mini(total,actor_limit+2)
 		occupants.dirty=actor_limit<total
 		var layout:=floor_plan.duplicate()
 		layout.crewPositions=data.crew.slice(0,actor_limit)
 		var frame:={"layout":layout,"restaurant":place,"serverTime":occupants.stamp,"dutySlots":[],"parties":[]}
 		for worker in layout.crewPositions:
-			frame.dutySlots.append(worker.merged({"staffing":"npc","npc":{"name":worker.id,"level":1}}))
+			var npc:Dictionary=worker.get("npc",{"name":worker.id,"level":1})
+			frame.dutySlots.append(worker.merged({"staffing":"npc","npc":npc},true))
 		var left:=actor_limit-int(layout.crewPositions.size())
 		for group in data.parties:
 			if left<=0:break
@@ -129,6 +158,7 @@ func animate_room(dt:float) -> void:
 			left-=int(group.size)
 		staged.coworkers.sync(staged,frame)
 		staged.diners.sync(staged,frame)
+		staged.lobby.sync(staged,frame)
 	staged.coworkers.animate(staged,actor_time)
 	staged.diners.animate(staged,actor_time)
 	actor_time=0.
@@ -208,8 +238,8 @@ func _process(dt:float) -> void:
 			staged.Raster.configure(street.stage,staged.viewport_3d.positional_shadow_atlas_size)
 		staged.fixture_shadows.update(staged,street.lens,dt)
 		animate_room(dt)
-		var angle:float=-1.36 if door_opening() else 0.
-		visible_shop.leaf.rotation.y=move_toward(visible_shop.leaf.rotation.y,angle,dt*5.8)
+		if door_opening():staged.lobby.hold=maxf(staged.lobby.hold,.15)
+		staged.lobby.tick(staged,dt)
 
 func received(ok:bool,data:Dictionary,_code:int,version:int) -> void:
 	if generation!=version or not is_inside_tree() or handed_off:return
@@ -249,6 +279,17 @@ func reveal() -> void:
 	to_floor=visible_shop.placement.affine_inverse()
 	bounds=visible_shop.bounds
 	opening=visible_shop.entrance
+	host_stands.clear()
+	for item in floor_plan.objects:
+		if item.definitionId not in ["host-stand","host-stand-pro"] or not staged.placed.has(item.id):continue
+		var pose:Transform3D=visible_shop.placement*staged.placed[item.id].transform
+		var point:=Vector2(pose.origin.x,pose.origin.z)
+		var front:=Vector2(pose.basis.z.x,pose.basis.z.z).normalized()
+		if (opening-point).dot(front)<0.:front=-front
+		host_stands.append(Transform2D(front.orthogonal(),front,point))
+	staged.lobby.bind(visible_shop.leaf)
+	staged.lobby.hold=0.
+	staged.lobby.sync(staged,{"layout":floor_plan})
 	staged.weather.update(staged,street.sky_conditions)
 	staged.interiors.service({"shift":{"service":street.sky_conditions,"lightLevel":staged.light_level}})
 	staged.lens.environment.sky=street.street_sky.sky
@@ -266,6 +307,7 @@ func discard() -> void:
 	actor_limit=0
 	actor_time=0.
 	floor_plan={}
+	host_stands.clear()
 	solver.map={}
 	if ready_room and is_instance_valid(street):
 		street.lens.environment=street.street_sky
@@ -355,20 +397,32 @@ func depart():
 	# Cancelling the duty picker leaves the public room untouched. Only
 	# a confirmed service floor has adopted the room and changed frames.
 	var cancelled:=is_instance_valid(staged) and staged.get_parent()==self and ready_room
-	if cancelled:
-		waiting_at_door=false
-		handed_off=false
-	else:
-		street.dining=null
-		if is_instance_valid(staged):
-			staged.room.hide()
-			staged=null
+	if not cancelled:
 		street.align_district(Transform3D.IDENTITY)
 		street.district.show()
-		discard()
-		street.position_2d=street.door(visible_address)
+		if is_instance_valid(staged) and ready_room and is_instance_valid(visible_shop):
+			# Return the actual furnished room to the street. Retire the
+			# private player, tasks and equipment before the next public tick.
+			staged.process_mode=PROCESS_MODE_DISABLED
+			staged.viewport_3d.render_target_update_mode=SubViewport.UPDATE_DISABLED
+			staged.hide()
+			staged.eye_level(true)
+			staged.guest_view=null
+			for guest in staged.diners.guests.values():staged.diners._remove(guest)
+			staged.diners.guests.clear()
+			staged.update_snapshot({"layout":floor_plan,"restaurant":place,"serverTime":0,"shift":{"service":street.sky_conditions,"lightLevel":staged.light_level}})
+			staged.reparent(self,false)
+			reveal()
+			street.position_2d=opening+Vector2(0.,visible_address.facing*.72)
+			visible_shop.leaf.rotation.y=-1.36
+			staged.lobby.hold=.6
+		else:
+			discard()
+			street.position_2d=street.door(visible_address)
 		street.yaw=0. if visible_address.facing<0 else PI
 		street.pitch=0.
+	waiting_at_door=false
+	handed_off=false
 	street.hud.show()
 	street.veil.hide()
 	street.frozen=false
@@ -380,9 +434,5 @@ func depart():
 	street.show()
 	street.update_camera()
 	street.get_parent().remove_child(street)
-	if cancelled:
-		reparent(street,false)
-		return outside
-	street=null
-	queue_free()
+	reparent(street,false)
 	return outside

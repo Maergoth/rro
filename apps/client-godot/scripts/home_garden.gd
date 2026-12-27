@@ -5,6 +5,7 @@ const Elevation=preload("res://scripts/home_lot_preview.gd")
 const Draft=preload("res://scripts/home_draft.gd")
 var builder
 var source_walls:Array
+var source_garage:Dictionary={}
 var show_roof:=false
 var landscape:Grounds
 var grab:=Vector2.INF
@@ -32,7 +33,7 @@ func mount(home) -> void:
 	if state.rental:
 		tabs.Building.disabled=true
 		tabs.Building.tooltip_text="Rental walls and roofs stay fixed."
-	elif state.get("hasGarage",true):
+	elif not state.get("snapshot",{}).get("buildSite",false) and state.get("hasGarage",true):
 		controls.garage=Catalog.button(panel,Rect2(16,565,365,42),"",move_garage)
 		controls.garage.tooltip_text="Swap sides from the street. The garden and driveway follow the garage."
 	if state.has("parcelShape"):
@@ -67,6 +68,8 @@ func read_lot() -> void:
 	var home:Draft=builder.draft
 	var covered:bool=builder.editing_yard and tab=="Building"
 	var changed:=not is_same(state,home.state.outside) or covered!=show_roof
+	# Removing or undoing a sliding door need not change a single wall.
+	if source_garage!=home.floors[0].get("garage",{}):changed=true
 	if not changed:
 		changed=source_walls.size()!=(home.floors.size() if covered else 1)
 		for i in source_walls.size():
@@ -78,6 +81,7 @@ func read_lot() -> void:
 	draft=home.yard
 	if changed:
 		show_roof=covered
+		source_garage=home.floors[0].get("garage",{}).duplicate()
 		var snapshot:=Elevation.shell(home,show_roof)
 		source_walls.clear()
 		for i in snapshot.levels.size():source_walls.append(home.floors[i].walls)
@@ -103,7 +107,7 @@ func frame() -> void:
 		var extra:Vector2i=Vector2i(int(parcel.across)-1,int(parcel.back)-1)*Art.Facade.LOT
 		if view.model.extra_left:extra.x=-extra.x
 		bounds=bounds.merge(Rect2i(bounds.position+Vector2i(extra.x,-extra.y),bounds.size))
-	var center:=Vector2(bounds.position)+Vector2(bounds.size)*.5+Art.YARD_ORIGIN
+	var center:=Vector2(bounds.position)+Vector2(bounds.size)*.5+view.model.yard_origin
 	var extent:=Vector2(bounds.size)*view.model.transform.basis.x.length()
 	var yaw:float=room.angle-(PI*.25 if view.overhead else 0.)
 	var pitch:=PI*.5-.0001 if view.overhead else PI*.225
@@ -132,10 +136,10 @@ func select_tab(next:String) -> void:
 
 func refresh() -> void:
 	if controls.has("grounds"):
-		controls.grounds.visible=tab!="Building"
+		controls.grounds.visible=tab!="Building" and not builder.draft.floors[0].get("buildSite",false)
 		controls.grounds.text="Landscape grounds   ·   "+DESIGNS[draft.get("grounds","lawn")]
 	if controls.has("garage"):
-		controls.garage.visible=tab=="Building"
+		controls.garage.visible=tab=="Building" and not view.model.address.snapshot.get("buildSite",false)
 		controls.garage.text="Move garage right" if view.model.address.flipPlan else "Move garage left"
 	if builder.editing_yard:
 		refresh_cards()
@@ -167,7 +171,7 @@ func say(message:String) -> void:
 # anchored in plan space. Keep it across furniture and decoration edits.
 func update_landscape() -> void:
 	var place:=view.model.address
-	var design:String=place.exterior.get("grounds","lawn")
+	var design:String="lawn" if Art.Facade.custom(place) else place.exterior.get("grounds","lawn")
 	if landscape and landscape.get_meta("design")!=design:landscape.free()
 	if design!="lawn" and place.has("parcelShape"):
 		if not landscape:

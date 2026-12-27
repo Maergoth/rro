@@ -31,15 +31,30 @@ function option(value:unknown,allowed:string[]){
 // The original front garden keeps its coordinates. Rows run back through
 // the house into its rear yard, then into any adjoining land. The first
 // extra column is always 14, even when the garage is moved to the outside.
-function homeYard(lot:number,shape:unknown,width:number,height:number,hasGarage:boolean,grounds:unknown){
+function homeYard(lot:number,shape:unknown,plan:ReturnType<typeof homeSnapshot>,hasGarage:boolean,grounds:unknown,garageSide?:string){
+  const {width,height}=plan;
   const parcel=parcelAt(lot,shape??"single");
   const entry=Math.floor(width/2)*.5+.25;
   // Match HomeFacade's metre footprint and half-cell porch setback. The
   // parked address is stable even though its rendered garage moved over.
   const other=width*.5-entry;
-  const lawn=!grounds||grounds==="lawn";
+  const lawn=plan.buildSite||!grounds||grounds==="lawn";
   const extension=lawn&&(parcel.shape==="wide"||parcel.shape==="block")?7:0;
   const rear=lawn&&parcel.back===2?14:0;
+  if(plan.buildSite){
+    const fit=Math.min(1,(14+extension*2)/(width*.5),(13+rear)/(height*.5));
+    const front=Math.max(0,height*.5*fit-8-rear)-.5;
+    const center=7-extension;
+    const {x,facing}=location(lot);
+    const flip=garageSide?garageSide==="left":(x%40<20?1:-1)!==facing;
+    const opening=plan.garage?.width??8;
+    const bay=plan.garage?center+((plan.garage.x+opening/2-Math.floor(width/2))*.5*fit)*(flip?-1:1):null;
+    const envelope=(gap:number)=>({
+      left:Math.floor(center-width*.25*fit-gap),right:Math.ceil(center+width*.25*fit+gap),
+      back:Math.floor(front-height*.5*fit-gap),front:Math.max(0,Math.ceil(front+gap))
+    });
+    return {parcel,extension,house:envelope(0),access:envelope(.85),uncovered:true,custom:{center,bay}};
+  }
   const scale=Math.min(1,(4.75+extension)/entry,(4.25+extension)/other,(8+rear)/(height*.5));
   // Reserve both orientations of an asymmetric floor plan. Switching the
   // garage can never move an approved tile or prop into a wall or exit.
@@ -69,9 +84,16 @@ function grid(value:unknown,limit:number,yard?:Yard,props=false,prior?:PriorGard
         // The second frontage is stored outwards from the shared boundary.
         const local=x>=14&&yard.extension?13-x:x;
         const box=props?yard.access:yard.house;
-        check(y>=-1||y<box.back||local<box.left||local>=box.right,"Keep the house and its exits clear.");
-        check(x>=14||yard.uncovered||y>=-1||y<(props?-8:-7)||x<(props?9:10),"Keep the garage clear.");
-        if(props)check((y!==-1||local>=14)&&(y<0||![4,5,6].includes(local+yard.extension)&&(x>=14||yard.uncovered||x<9)),"Keep the entrance and driveway clear.");
+        if(yard.custom&&"front" in box&&typeof box.front==="number"){
+          const {center,bay}=yard.custom;
+          check(y>=box.front||y<box.back||local<box.left||local>=box.right,"Keep the house and its exits clear.");
+          if(props&&y>=box.front)
+            check(Math.abs(local+.5-center)>=1.5&&(bay===null||Math.abs(local+.5-bay)>=2.5),"Keep the entrance and driveway clear.");
+        }else{
+          check(y>=-1||y<box.back||local<box.left||local>=box.right,"Keep the house and its exits clear.");
+          check(x>=14||yard.uncovered||y>=-1||y<(props?-8:-7)||x<(props?9:10),"Keep the garage clear.");
+          if(props)check((y!==-1||local>=14)&&(y<0||![4,5,6].includes(local+yard.extension)&&(x>=14||yard.uncovered||x<9)),"Keep the entrance and driveway clear.");
+        }
       }
     }else{
       check(x<12&&y>=0,"Keep the design inside the yard.");
@@ -126,13 +148,15 @@ export function exterior(db:Database,id:string,kind:unknown,site:unknown,edit?:R
         ...(home?modelFacade(place.type):{}),cells:[],objects:[]};
     const rental=place.tenure==="rent";
     const snapshot=home?homeSnapshot(loadedPlan??readHomePlan(String(place.layout_json),place.tenure),true):undefined;
-    const features=home?residentialFeatures(place.type,place.area,String(place.region_id),Number(place.lot)):undefined;
-    const yard=snapshot?homeYard(Number(place.lot),place.shape,snapshot.width,snapshot.height,features?.hasGarage??true,edit?record(edit.exterior).grounds??design.grounds:design.grounds):undefined;
+    const features=snapshot?.buildSite?{hasGarage:!!snapshot.garage,buildSite:true,planWidth:snapshot.width,planHeight:snapshot.height,
+      ...(snapshot.garage?{garage:snapshot.garage}:{})}:home?residentialFeatures(place.type,place.area,String(place.region_id),Number(place.lot)):undefined;
+    const yard=snapshot?homeYard(Number(place.lot),place.shape,snapshot,features?.hasGarage??true,edit?record(edit.exterior).grounds??design.grounds:design.grounds,design.garageSide):undefined;
     if(edit){
       if(edit.version!==version)throw new ApiError(409,"The exterior changed. Reopen to see the new design.");
       const next=validate(edit.exterior,yard,design.garageSide,design.grounds,home?design:undefined);
       if(rental&&(next.garageSide!==design.garageSide||next.roof.styleId!==design.roof.styleId||next.roof.colorId!==design.roof.colorId||next.wallColorId!==design.wallColorId))
         throw new ApiError(403,"Renters can customize the yard only.");
+      check(!snapshot?.buildSite||next.garageSide===design.garageSide,"Move this garage on the floor plan.");
       check(!features||features.hasGarage||next.garageSide===design.garageSide,"This property has no garage to move.");
       design=next;
       version++;

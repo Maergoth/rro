@@ -40,6 +40,7 @@ var notebook: Control
 var notepad_store
 var server_notices
 var quit_waiting_for_notes:=false
+var quitting:=false
 
 var latest_snapshot: Dictionary = {}
 const RoomLoading=preload("res://scripts/room_loading.gd")
@@ -117,14 +118,13 @@ func track_changed(title:String,genre:String) -> void:
 	ticker.display(self,header,title,genre)
 
 func quit_game(code:=0,discard_notes:=false) -> void:
-	if is_queued_for_deletion() or quit_waiting_for_notes:return
+	if is_queued_for_deletion() or quitting or quit_waiting_for_notes:return
 	get_tree().call_group("rro_notepads","close")
 	if not discard_notes and notepad_store.has_pending():
 		quit_waiting_for_notes=true
-		var deadline:=Time.get_ticks_msec()+16000
+		var deadline:=Time.get_ticks_msec()+600
 		while notepad_store.has_pending() and Time.get_ticks_msec()<deadline:
-			await get_tree().create_timer(.2,true).timeout
-		quit_waiting_for_notes=false
+			await get_tree().create_timer(.1,true,false,true).timeout
 		if notepad_store.has_pending():
 			var confirm:=ConfirmationDialog.new()
 			confirm.title="Notes still unsaved"
@@ -132,15 +132,41 @@ func quit_game(code:=0,discard_notes:=false) -> void:
 			confirm.ok_button_text="Quit without saving"
 			confirm.cancel_button_text="Keep playing"
 			add_child(confirm)
-			confirm.confirmed.connect(func():confirm.queue_free();quit_game(code,true))
-			confirm.canceled.connect(confirm.queue_free)
+			confirm.confirmed.connect(func():
+				quit_waiting_for_notes=false
+				confirm.queue_free()
+				quit_game(code,true))
+			confirm.canceled.connect(func():
+				quit_waiting_for_notes=false
+				confirm.queue_free())
 			confirm.popup_centered()
 			return
+		quit_waiting_for_notes=false
+	quitting=true
+	if code==0 and current_shift_id and not leaving_shift:
+		await _clock_out_on_quit()
 	# Release the scene first. The mixer needs a few buffers to retire
 	# active streams before Godot shuts down the audio server.
 	var tree:=get_tree()
 	tree.create_timer(.18,true,false,true).timeout.connect(tree.quit.bind(code))
 	queue_free()
+
+# The desktop exit is local. Allow one input tick and a short HTTP round
+# trip for normal settlement, even if the socket died before clock-in.
+func _clock_out_on_quit() -> void:
+	var shift:=current_shift_id
+	leaving_shift=true
+	if is_instance_valid(current_floor):current_floor.set_process(false)
+	var start:=Time.get_ticks_msec()
+	while realtime.authenticated and realtime.has_inputs() and Time.get_ticks_msec()-start<1200:
+		await get_tree().process_frame
+	if shift!=current_shift_id:return
+	var leave:={"done":false}
+	api.request_json("/v1/shifts/%s/leave"%shift,HTTPClient.METHOD_POST,{},func(_ok:bool,_data:Dictionary,_code:int):
+		leave.done=true,true)
+	while not leave.done and Time.get_ticks_msec()-start<2000:
+		await get_tree().process_frame
+	if not leave.done:print("Shift clock-out unanswered at desktop exit")
 
 func _ready() -> void:
 	Bindings.load_saved()
@@ -190,6 +216,7 @@ func _ready() -> void:
 	realtime.realtime_error.connect(func(msg: String):
 		# An entire batch can be refused without individual command IDs.
 		if realtime.connection_started:_recover_movement(msg)
+		elif current_shift_id:_shift_link_lost.call_deferred(current_shift_id)
 		if is_instance_valid(care_window):care_window.close()
 		if is_instance_valid(guest_orders):guest_orders.failed()
 		if is_instance_valid(activity_window) and not activity_window.finished:activity_window.close()
@@ -272,6 +299,13 @@ func admin_sign_out(message:String) -> void:
 	leaving_shift=false
 	show_login()
 	show_status(message)
+
+func _shift_link_lost(shift:String) -> void:
+	if quitting or leaving_shift or current_shift_id!=shift or realtime.connection_started:return
+	# Keep the saved login. Play reloads the authoritative return location
+	# and resumes the shift if the server still has our place.
+	finish_session("title")
+	title_screen.retry("Lost the shift connection. Press Play to reconnect.")
 
 func server_restarted() -> void:
 	if current_shift_id.is_empty():return
@@ -1058,7 +1092,7 @@ func _enter_shift(shift_id:String) -> void:
 	if is_instance_valid(travel) and is_instance_valid(travel.dining) and travel.dining.waiting_at_door:
 		travel.dining.retain(self)
 	if is_instance_valid(restaurant_block) and not restaurant_block.matches(current_restaurant_id):release_block()
-	if DisplayServer.get_name()=="headless" or is_instance_valid(restaurant_block):
+	if DisplayServer.get_name()=="headless":
 		realtime.connect_world(api.server_url,api.session_token)
 		realtime.subscribe(shift_id)
 		show_shift()
@@ -1069,21 +1103,23 @@ func _enter_shift(shift_id:String) -> void:
 	shift_loading=cover
 	get_window().add_child(cover)
 	tree_exiting.connect(cover.queue_free,CONNECT_ONE_SHOT)
-	cover.display(latest_snapshot.get("restaurant",{}).get("name","Restaurant"))
-	for i in 2:await RenderingServer.frame_post_draw
-	await get_tree().process_frame
+	# A retained street can still incur an expensive first draw when the
+	# room takes over the camera. Settle that view before opening a socket.
+	var walk_in:=is_instance_valid(restaurant_block)
+	if not walk_in:
+		cover.display(latest_snapshot.get("restaurant",{}).get("name","Restaurant"))
+		for i in 2:await RenderingServer.frame_post_draw
+		await get_tree().process_frame
 	if shift_id==current_shift_id:
 		show_shift()
 		var floor_view:=current_floor
 		floor_view.visits_blocked=true
-		if is_instance_valid(floor_view.iso):await cover.warm(floor_view.iso)
+		if is_instance_valid(floor_view.iso):await cover.warm(floor_view.iso,walk_in)
 		# Wait until polling can resume before authenticating the socket.
 		if current_shift_id==shift_id and is_instance_valid(floor_view) and floor_view==current_floor:
-			var initial:=latest_snapshot
 			realtime.connect_world(api.server_url,api.session_token)
 			realtime.subscribe(shift_id)
-			var deadline:=Time.get_ticks_msec()+5000
-			while realtime.connection_started and is_same(latest_snapshot,initial) and Time.get_ticks_msec()<deadline:
+			while current_shift_id==shift_id and realtime.connection_started and realtime.awaiting_baseline:
 				await get_tree().process_frame
 			# Draw the synchronized state before the first playable frame.
 			for i in 2:await RenderingServer.frame_post_draw
@@ -1682,6 +1718,9 @@ func on_command_ack(command_id: String, result: Dictionary) -> void:
 var leaving_shift:=false
 
 func request_leave_shift(destination:="") -> void:
+	if destination=="quit":
+		quit_game()
+		return
 	if leaving_shift:return
 	if current_shift_id.is_empty():return
 	# A final action cannot race the HTTP leave and lose the player's payout.

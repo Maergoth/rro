@@ -2,7 +2,7 @@ import {sleepAddress} from "./home-occupancy.js";
 import {vehicleAppearance} from "./vehicle-terms.js";
 import {characterLook} from "./character-look.js";
 import {depth,width} from "./district-lots.js";
-import {departStop,streetStop} from "./street-parking.js";
+import {departStop,guestParking,streetStop} from "./street-parking.js";
 import {equippedStyles} from "./style-shop.js";
 import {ApiError,type Database} from "./types.js";
 
@@ -177,6 +177,7 @@ export function streetPresence(db:Database,id:string,body:Record<string,unknown>
   // a pending tow. No owner data goes into the public players array.
   const parking=typeof body.towAt==="number"&&now>=body.towAt&&typeof body.parkedSku==="string"&&body.parkedSku.length<=64
     ?streetStop(db,id,body.parkedSku,region,now):undefined;
-  return {players,serverTime:now,...(keys?{keys}:{}),...(parking?.towedAt===body.towAt&&parking?{parking}:{}),
+  return {players,serverTime:now,...(body.parkingCheck===true?{guestParking:guestParking(db,region,{x,z},now)}:{}),
+    ...(keys?{keys}:{}),...(parking?.towedAt===body.towAt&&parking?{parking}:{}),
     ...(fallback?{fallback}:{})};
 }

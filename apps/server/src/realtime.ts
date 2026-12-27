@@ -4,7 +4,7 @@ import { authenticateSession } from "./auth.js";
 import {lastPay} from "./payroll.js";
 import {INPUT_INTERVAL,INPUT_GRACE,nextInputTick,type TimedPacket,type LiveService} from "./live-service.js";
 import { ApiError, type AuthenticatedAccount, type Database, type Snapshot } from "./types.js";
-import {playerError,reportFailure,type PlayerError} from "./server-errors.js";
+import {playerError,reportFailure,reportLinkIssue,type PlayerError} from "./server-errors.js";
 import {serverTiming} from "./server-timing.js";
 import {capacity} from "./capacity.js";
 import {gzipSync} from "node:zlib";
@@ -19,6 +19,7 @@ type SessionSocket = WebSocket & {
   sessionId?: string;
   subscribedShiftId?: string;
   isAlive?: boolean;
+  linkFailure?: boolean;
   windowStartedAt?: number;
   windowMessages?: number;
   windowCommands?: number;
@@ -146,6 +147,7 @@ function transmit(socket: WebSocket, payload: unknown, gzip=false): void {
 function sendBytes(socket:WebSocket,data:Buffer|string){
   if (socket.readyState !== WebSocket.OPEN) return;
   if (socket.bufferedAmount > MAX_BUFFERED_BYTES) {
+    reportLinkIssue("ws.transport","backpressure",4408);
     socket.close(4408, "Realtime client is too far behind");
     return;
   }
@@ -233,7 +235,7 @@ export function attachRealtime(server: HttpServer, db: Database, live: LiveServi
       if(socket.readyState!==WebSocket.OPEN || !subscribed(socket,shiftId))return false;
       try {
         if(current(socket))return true;
-        socket.close(4401,"Session changed");
+        sessionChanged(socket);
       } catch(error) { rejectInputs(packet,playerError("ws.session",error),now); }
       return false;
     });
@@ -301,23 +303,36 @@ export function attachRealtime(server: HttpServer, db: Database, live: LiveServi
   };
   server.on("upgrade", upgrade);
 
+  function sessionChanged(socket:SessionSocket){
+    if(socket.readyState!==WebSocket.OPEN)return;
+    reportLinkIssue("ws.session","session_changed",4401);
+    socket.linkFailure=true;
+    socket.close(4401,"Session changed");
+  }
+
   wss.on("connection", (rawSocket) => {
     const socket = rawSocket as SessionSocket;
     socket.on("error",error=>reportFailure("ws.socket",error));
     socket.isAlive = true;
-    socket.windowStartedAt = Date.now();
+    const opened=Date.now();
+    socket.windowStartedAt = opened;
     socket.windowMessages = 0;
     const authTimeout = setTimeout(() => {
-      if (!socket.account) socket.close(4401, "Authentication timeout");
+      if (!socket.account && socket.readyState===WebSocket.OPEN) {
+        reportLinkIssue("ws.auth","auth_timeout",4401,Date.now()-opened);
+        socket.linkFailure=true;
+        socket.close(4401, "Authentication timeout");
+      }
     }, 5000);
     socket.on("pong", () => {
       socket.isAlive = true;
       try {
-        if(socket.account && !current(socket))socket.close(4401,"Session changed");
+        if(socket.account && !current(socket))sessionChanged(socket);
         else if(socket.account && socket.subscribedShiftId && subscribed(socket,socket.subscribedShiftId))live.heartbeat(socket.account,socket.subscribedShiftId);
       } catch(error) { reportFailure("ws.heartbeat",error); }
     });
     socket.on("message", async (data,isBinary) => {
+      if(socket.readyState!==WebSocket.OPEN)return;
       capacity.network("wsIn",Array.isArray(data)?data.reduce((n,b)=>n+b.length,0):data.byteLength);
       let operation="ws.message";
       try {
@@ -420,7 +435,7 @@ export function attachRealtime(server: HttpServer, db: Database, live: LiveServi
               if(member.awaiting || !peer.look || !peer.account || peer.readyState!==WebSocket.OPEN || peer.subscribedShiftId!==shiftId)continue;
               const id=peer.account.characterId;
               const row=viewer.get(shiftId,peer.sessionId!,peer.account.id,id,at);
-              if(!row)peer.close(4401,"Session changed");
+              if(!row)sessionChanged(peer);
               else if(row.kind)result.set(peer,id);
             }
             return result;
@@ -443,12 +458,21 @@ export function attachRealtime(server: HttpServer, db: Database, live: LiveServi
       } catch (error) {
         const failure=playerError(operation,error);
         const {status}=failure;
+        if(status<500){
+          if(operation==="ws.auth" || operation==="ws.subscribe")
+            reportLinkIssue(operation,"rejected",status,Date.now()-opened);
+          else if(status===401 || status===429)
+            reportLinkIssue("ws.session",status===429?"rate_limit":"session_changed",status,Date.now()-opened);
+          if(status===401 || status===429)socket.linkFailure=true;
+        }
         transmit(socket,{type:"error",error:failure});
         if (status === 401 || status === 429) socket.close(status === 401 ? 4401 : 4429, "Realtime policy violation");
       }
     });
-    socket.on("close", () => {
+    socket.on("close", (code) => {
       clearTimeout(authTimeout);
+      if(code===1006 && !socket.linkFailure)
+        reportLinkIssue("ws.transport","abnormal_close",code,Date.now()-opened);
       phones.disconnect(socket);
       detach(socket);
       try {
@@ -471,7 +495,7 @@ export function attachRealtime(server: HttpServer, db: Database, live: LiveServi
     for(const socket of rooms.get(shiftId)?.members.keys()??[]){
       if(!socket.account || socket.subscribedShiftId!==shiftId)continue;
       try {
-        if(!current(socket))socket.close(4401,"Session changed");
+        if(!current(socket))sessionChanged(socket);
         else send(socket,socket.account.characterId);
       } catch(error) { reportFailure(operation,error); }
     }
@@ -544,7 +568,7 @@ export function attachRealtime(server: HttpServer, db: Database, live: LiveServi
       for(const [socket,member] of room.members){
         if(member.awaiting || !socket.account || socket.subscribedShiftId!==shiftId || blocked(socket))continue;
         try{
-          if(!sliced && !current(socket)){socket.close(4401,"Session changed");continue;}
+          if(!sliced && !current(socket)){sessionChanged(socket);continue;}
           const id=socket.account.characterId;
           const presence=audience.get(id);
           const employee=presence?.kind==="employee";
@@ -562,7 +586,7 @@ export function attachRealtime(server: HttpServer, db: Database, live: LiveServi
               // invalidates this recipient, including a same-room resubscribe.
               if(room.members.get(socket)!==member || socket.subscribedShiftId!==shiftId || blocked(socket))return;
               const now=viewer.get(shiftId,socket.sessionId!,socket.account!.id,id,Date.now());
-              if(!now){socket.close(4401,"Session changed");return;}
+              if(!now){sessionChanged(socket);return;}
               if((presence?.kind??null)!==now.kind || (presence?.roleId??null)!==now.role_id ||
                  (presence?.dutySlotId??null)!==now.duty_slot_id)return;
             }
@@ -610,7 +634,12 @@ export function attachRealtime(server: HttpServer, db: Database, live: LiveServi
   const heartbeat = setInterval(() => {
     for (const client of wss.clients) {
       const socket = client as SessionSocket;
-      if (socket.isAlive === false) { socket.terminate(); continue; }
+      if (socket.isAlive === false) {
+        if(!socket.linkFailure)reportLinkIssue("ws.transport","heartbeat_timeout",1006);
+        socket.linkFailure=true;
+        socket.terminate();
+        continue;
+      }
       socket.isAlive = false;
       socket.ping();
     }

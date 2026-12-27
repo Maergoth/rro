@@ -17,6 +17,7 @@ const WALLS:Dictionary=Finishes.WALLS
 const TOOLS:={"solid":"Wall","door":"Door","window":"Window","erase":"Erase"}
 signal selected(tool:String,id:String,serial:String)
 var draft:Draft
+var parcel_tools:=[]
 var icons:={}
 var room_view
 var pending:={}
@@ -135,10 +136,12 @@ func refresh() -> void:
 	total.tooltip_text="%d placed across all floors, %d in storage"%[draft.placed,draft.stored.size()]
 	# Finish swatches depend on the active category only. Keep the palette
 	# and its scroll position intact through long runs of brush strokes.
-	if tab=="Build" and displayed==category and category!="Switches":
+	var parcel:=[draft.level,draft.plan.get("buildSite",false),draft.plan.has("garage")]
+	if tab=="Build" and displayed==category and category!="Switches" and parcel_tools==parcel:
 		if category!="Walls":return
 		var next_level:=draft.floors.size()+1 if draft.can_add_level() else 0
 		if (cards.add_level.get_meta("target_floor") if cards.has("add_level") else 0)==next_level:return
+	parcel_tools=parcel
 	displayed=category if tab=="Build" else ""
 	grid.columns=1 if displayed=="Switches" else 2
 	for child in grid.get_children():
@@ -248,6 +251,18 @@ func build_tab() -> void:
 			var b:=make_card(tool,choose.bind(tool,wall,""),44)
 			b.text=TOOLS[tool]
 			if draft.rates and tool in ["door","window"]:b.text+=" +"+UI.money(draft.rates.openings[tool])
+		if not draft.floors[0].get("buildSite",false):
+			var expand:=make_card("expand",choose.bind("expand","",""),44)
+			expand.text="Build on full lot"
+			expand.tooltip_text="Keep your house and open the surrounding land for building."
+		elif draft.level==0:
+			var door:=make_card("garage",choose.bind("garage","",""),44)
+			door.text="Move garage door" if draft.plan.has("garage") else "Garage door"
+			door.tooltip_text="4 m wide. Place toward the street with 7 m of clear space behind it. Bare tiles receive a concrete floor."
+			if draft.plan.has("garage"):
+				var remove:=make_card("remove_garage",choose.bind("remove_garage","",""),44)
+				remove.text="Remove bay"
+				remove.tooltip_text="Keep the floor and walls. Switch home parking to the curb."
 		if draft.can_add_level():
 			var upper:=make_card("add_level",choose.bind("add_level","",""),44)
 			var target:=draft.floors.size()+1
@@ -267,6 +282,10 @@ func build_tab() -> void:
 			UI.text(b,Rect2(57,4,115,24),WALLS[id][0],15,INK,710)
 			if draft.rates:UI.text(b,Rect2(57,27,115,24),UI.money(draft.rates.walls[id])+" / edge",14,SEA,700)
 		return
+	if draft.plan.get("buildSite",false):
+		var bare:=make_card("bare",choose.bind("floor","bare",""),109)
+		bare.text="Remove floor"
+		bare.tooltip_text="Return tiles to bare ground or bare slab. Demolition gives no refund."
 	for id in FLOORS:
 		var card:=make_card(id,choose.bind("floor",id,""),109)
 		if Finishes.STYLES.has(id):

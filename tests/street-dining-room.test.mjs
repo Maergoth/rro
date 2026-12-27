@@ -106,13 +106,16 @@ test("only nearby walkers see the bounded public floor without ticking or joinin
   assert.equal(look({mode:"bike"}),undefined);
   const visible=look();
   assert.ok(visible.serving&&!visible.canDine);
-  assert.ok(visible.crew.length>0&&visible.crew.length<=8);
-  assert.ok(visible.parties.length&&visible.parties.reduce((n,p)=>n+p.size,0)<=12);
+  assert.equal(visible.crew.length,frame.layout.crewPositions.length);
+  assert.ok(visible.crew.some(worker=>worker.npc?.name));
+  assert.equal(visible.parties.reduce((n,p)=>n+p.size,0),frame.parties.reduce((n,p)=>n+p.size,0));
+  assert.equal(visible.lightLevel,frame.shift.lightLevel);
   for(const worker of visible.crew){
     assert.ok(frame.layout.crewPositions.some(p=>p.x===worker.x&&p.y===worker.y));
-    assert.deepEqual(Object.keys(worker).sort(),["id","roleId","slotIndex","x","y"]);
+    assert.deepEqual(Object.keys(worker).filter(key=>key!=="npc").sort(),["id","roleId","slotIndex","x","y"]);
+    if(worker.npc)assert.ok(Object.keys(worker.npc).every(key=>["name","level","roleId","activityId","tableObjectId"].includes(key)));
   }
-  for(const party of visible.parties)assert.deepEqual(Object.keys(party).sort(),["id","size","state","tableObjectId"]);
+  for(const party of visible.parties)assert.ok(Object.keys(party).every(key=>["id","size","state","tableObjectId","servicePhase","platesOnTable","servedMeals","servedDrinks"].includes(key)));
   for(const key of [diner.id,...frame.parties.map(p=>p.id),...frame.dutySlots.map(s=>s.id)])
     assert.ok(!JSON.stringify(visible).includes(key));
   assert.deepEqual(look(),visible);

@@ -6,6 +6,7 @@ extends Node
 ## passing traffic, then glide toward each report along the reported velocity.
 ## Leaving the street removes you for everyone at once.
 const Actor=preload("res://runtime3d/wardrobe.gd")
+const RelayPedestrian=preload("res://scripts/relay_pedestrian.gd")
 const Appearance=preload("res://runtime3d/appearance.gd")
 const Import=preload("res://scripts/guest_meshes.gd").OutfitImport
 const Art=preload("res://scripts/vehicle_art.gd")
@@ -29,6 +30,7 @@ var departed:=false
 var observing:=false
 var last_point:=Vector2.INF
 var last_report:=0.
+var next_parking:=0.
 var last_on_foot:=false
 var last_vehicle:=""
 var last_stopped:=false
@@ -130,6 +132,9 @@ func report() -> void:
 		"vehicle":"" if mode=="foot" else str(street.vehicle_sku),"known":others.keys(),"watch":passenger,
 		"passenger":passenger,"outside":true,"access":true,"seat":street.ride!=null and not street.ride.get("token"),
 		"stopped":last_stopped}
+	if now>=next_parking:
+		payload.parkingCheck=true
+		next_parking=now+3.
 	if last_on_foot and is_instance_valid(street.get("dining")) and street.dining.near_room():
 		payload.frontRoom=street.dining.place.id
 	if mode=="car" and street.dealer and street.dealer.seated:
@@ -184,6 +189,7 @@ func received(ok:bool,data:Dictionary,_code:int) -> void:
 		last_vehicle=""
 	position_reported.emit()
 	if departed or not ok or not is_instance_valid(street):return
+	if data.has("guestParking"):street.activity.customers.sync(street,data.guestParking,false)
 	if data.has("frontRoom") and is_instance_valid(street.get("dining")):
 		street.dining.activity(data.frontRoom,int(data.serverTime))
 	if data.has("parking") or data.has("fallback"):parking_update(data)
@@ -412,6 +418,7 @@ func body_step(g:Dictionary) -> void:
 	actor.style(g.style)
 	actor.scale=Vector3.ONE*ACTOR_SCALE
 	tint()
+	RelayPedestrian.dress(actor,g.style,street.near_relay(g.point),street.sunlight)
 	if g.mode=="bike":
 		# Sit on the saddle, facing the handlebars.
 		actor.position=Vector3(0.,0.,Bicycle.SEAT.z)
@@ -452,6 +459,8 @@ func advance(g:Dictionary,dt:float,now:float) -> void:
 	place(g)
 	var moved:=point.distance_to(before)
 	g.pace=lerpf(float(g.pace),moved/maxf(dt,.001),1.-exp(-6.*dt))
+	if g.has("body") and point.distance_squared_to(street.position_2d)>24.*24.:
+		RelayPedestrian.dress(g.body,g.style,street.near_relay(point),street.sunlight)
 	match str(g.mode):
 		"car":
 			if g.has("wheels"):

@@ -78,7 +78,8 @@ func run() -> void:
 		street.lens.look_at_from_position(Vector3(173,3.15,161.5),Vector3(182,1.35,177.))
 		await shot("district-"+zone)
 	replace(street,district_lots(),"X")
-	check(sample.get_children().filter(func(n):return n is Label3D).size()==2,"No real address displaced by scenery")
+	var labels:=sample.get_children().filter(func(n):return n is Label3D).map(func(n):return n.text)
+	check(labels.count("Copper Kettle")==1 and labels.count("Night Owl Noodles")==1,"Missing or duplicate restaurant signs "+str(labels))
 	var seen:={}
 	for column in 2:
 		for finish in 10:

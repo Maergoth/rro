@@ -22,7 +22,8 @@ void fragment() {
 	}
 	vec3 p=(INV_VIEW_MATRIX*vec4(VERTEX,1.)).xyz;
 	int kind=finish_id(COLOR.a);
-	street_finish(kind,p,CAMERA_POSITION_WORLD-p,base,n);
+	float roughness=.8;
+	street_finish(kind,p,CAMERA_POSITION_WORLD-p,base,n,roughness);
 	vec3 lit = base * (fill * (.86 + .14 * n.y) + direct * max(0., dot(n, sun)));
 	if (n.y > .9 && wet > 0.) {
 		float grazing = pow(1. - abs(dot(NORMAL, VIEW)), 3.);

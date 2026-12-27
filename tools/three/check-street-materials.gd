@@ -1,4 +1,6 @@
 extends RefCounted
+## Helper for check-street-loading.gd. Run via
+## node tools/three/check-commute-live.mjs --profile-street --materials
 ## Force a first draw of each real street material with no unrelated 3D
 ## geometry in the lens. Keep the same world, skins, instance buffers and
 ## MSAA. This runs in a disposable process, never during gameplay.
@@ -34,6 +36,7 @@ func identify(b:Street,node:GeometryInstance3D,mat:Material) -> String:
 			return "building" if node.multimesh.mesh is BoxMesh else "exterior-detail"
 		return "window-detail"
 	if mat==b.vehicle_renderer.strokes:return "outlines"
+	if mat==Street.Look.glazing and mat:return "tinted-glass"
 	if mat==Street.Block.Lot.Art.shade:return "tyre-contact"
 	if mat is ShaderMaterial and mat.shader:
 		if mat.shader==b.vehicle_renderer.fills:return "cel"

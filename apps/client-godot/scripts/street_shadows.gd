@@ -68,6 +68,7 @@ var eye:=Vector2.ZERO
 
 func update(view,dt:float,window:=false) -> void:
 	if not view.get("asphalt"):return
+	view.sunlight.update(view,window)
 	var ultra:bool=Video.values.get("shadows",2)==3
 	var night:bool=ultra and view.paint.get_shader_parameter("day")<.98
 	var pair=view.lamps
@@ -96,6 +97,8 @@ func update(view,dt:float,window:=false) -> void:
 			project(view.car,Vector2(p.x,p.z),view.car_width*.5,view.car_length*.5,-view.car.rotation.y,view.driving)
 		if not view.driving:project(view,eye,.24,.24,0.,true)
 		for g in view.activity.cars:
+			if g.node.visible:project(g.node,g.point,g.width*.5,g.length*.5,0.,false,g.dir)
+		for g in view.activity.customers.cars:
 			if g.node.visible:project(g.node,g.point,g.width*.5,g.length*.5,0.,false,g.dir)
 		for g in view.activity.walkers:
 			if g.node.visible:project(g.node,g.point,.24,.24)

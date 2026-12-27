@@ -1,7 +1,7 @@
 import {randomInt} from "node:crypto";
 import {discountPercent,retail} from "./attributes.js";
 import {newId,transaction} from "./database.js";
-import {businessLots,districtUtilities,fishingSites,location,nearShore,parcelLots,shopShape} from "./district-lots.js";
+import {fishingSites,location,nearShore,streetFrontages} from "./district-lots.js";
 import {charms,tackle} from "./fishing-gear.js";
 import {fightPlan,maxFrames,replayFight,tickMs,type Fight} from "./fishing-fight.js";
 import {prepareOnce} from "./statements.js";
@@ -50,35 +50,6 @@ function requireThat(condition:unknown,message:string,status=409):asserts condit
   if(!condition)throw new ApiError(status,message);
 }
 
-const bankHomes=prepareOnce(`SELECT s.lot,p.shape FROM residential_sites s
-  LEFT JOIN residential_parcels p ON p.site_id=s.site_id WHERE s.region_id=?`);
-const bankShops=prepareOnce("SELECT cell FROM district_sites WHERE region_id=?");
-function bankFrontages(db:Database,region:string,capacity:number){
-  const {occupied,sites}=districtUtilities(db,region,capacity);
-  const fronts=new Map<number,number>();
-  // Match protected blocks and their street sides in district_roads.gd.
-  function add(p:Pos&{facing:number},sides=0){
-    const id=block(p);
-    fronts.set(id,(fronts.get(id)??0)|(p.facing<0?1:2)|sides);
-  }
-  for(const home of bankHomes(db).all(region)){
-    const lot=Number(home.lot);
-    add(location(lot));
-    for(const part of parcelLots(lot,home.shape??"single"))occupied.add(part);
-  }
-  const lots=businessLots(region,capacity);
-  for(const shop of bankShops(db).all(region)){
-    const lot=lots[Number(shop.cell)]!,p=location(lot);
-    add(p,["block","wide"].includes(shopShape(lot,occupied))?24:p.x%40<20?8:16);
-  }
-  for(const site of sites){
-    const lot=site.parkingLot;
-    if(lot)add(lot,lot.x%40<20?8:16);
-    add(site,site.kind==="fuel"||site.kind==="clinic"?24:site.kind==="fishing"?16:0);
-  }
-  return fronts;
-}
-
 // The quay is measured from the dark railing itself, not the wider
 // collision rectangle. Everywhere else require an exposed riverbank.
 function atWater(db:Database,region:string,capacity:number,sites:number[],p:Pos){
@@ -87,7 +58,7 @@ function atWater(db:Database,region:string,capacity:number,sites:number[],p:Pos)
     const middle=centre(p),dx=Math.abs(p.x-middle.x),dz=Math.abs(p.z-middle.z);
     return (dx>=7.17||dz>=13.29)&&Math.hypot(Math.max(0,dx-7.03),Math.max(0,dz-13.12))<=1;
   }
-  return nearShore(region,p.x,p.z,()=>bankFrontages(db,region,capacity));
+  return nearShore(region,p.x,p.z,()=>streetFrontages(db,region,capacity).fronts);
 }
 
 // Piggyback only on a walker already in this quay block. The map itself

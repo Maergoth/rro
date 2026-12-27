@@ -47,7 +47,7 @@ import {lastShiftReport} from "./shift-report.js";
 import { equipInventoryItem, getInventoryCatalog, getInventoryState, purchaseInventoryItem, unequipInventoryItem, useInventoryItem } from "./inventory-service.js";
 import type { LiveService } from "./live-service.js";
 import { ApiError, type AuthenticatedAccount, type Database } from "./types.js";
-import {playerError} from "./server-errors.js";
+import {playerError,reportLinkIssue} from "./server-errors.js";
 import {serverTiming} from "./server-timing.js";
 import {capacity,httpFamily} from "./capacity.js";
 import {LocalPlayers} from "./local-players.js";
@@ -657,6 +657,11 @@ export function createHttpServer(db: Database, registry: ContentRegistry, live: 
       // Only use a known route family. URLs may contain private IDs or tokens.
       const method=["GET","POST","PUT","DELETE","PATCH"].includes(req.method??"")?req.method:"other";
       const failure=playerError("http "+method+" "+httpFamily(req.url),error,requestId);
+      if(failure.status<500){
+        const action=/^\/v1\/shifts\/[^/?]+\/(join|leave|snapshot)(?:\?|$)/.exec(req.url??"")?.[1];
+        if(action==="join" || action==="leave" || action==="snapshot")
+          reportLinkIssue(`http.${action}`,"rejected",failure.status,Math.round(performance.now()-started),requestId);
+      }
       if(res.headersSent)return res.destroy();
       send(res,failure.status,{error:{...failure,requestId}});
     } finally {

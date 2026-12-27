@@ -24,6 +24,7 @@ const Facade=preload("res://scripts/home_facade.gd")
 const Grove=preload("res://scripts/street_grove.gd")
 const Garden=preload("res://scripts/garden_mesh.gd")
 const Surfaces=preload("res://scripts/outdoor_surfaces.gd")
+const Radiance=preload("res://scripts/street_radiance.gd")
 const INK:=Color("243645")
 const OAK:=Color("935c37")
 const CREAM:=Color("fff0ca")
@@ -36,6 +37,8 @@ var doors:Dictionary={}
 const FRONT_YARD:=Rect2i(0,0,12,5)
 const PRIMARY:=Rect2i(0,-9,14,14)
 const YARD_ORIGIN:Vector2=Facade.YARD_ORIGIN
+var yard_origin:=YARD_ORIGIN
+var driveway_x:=INF
 var sections:Array[Rect2i]=[]
 var boundary:Rect2i
 var extra_left:=false
@@ -69,11 +72,25 @@ func show_layout(exterior:Dictionary) -> void:
 	configure_lot()
 	var paving:={}
 	if address.has("snapshot"):
-		pivot=Transform3D(Basis.IDENTITY,Vector3(YARD_ORIGIN.x,0,YARD_ORIGIN.y))
+		# A deeper floor plan advances the front edge toward the street.
+		# Keep the yard anchored on the deed, not on the movable walls.
+		yard_origin=YARD_ORIGIN-Vector2(0.,Facade.front_z(address)-Facade.FRONT)
+		pivot=Transform3D(Basis.IDENTITY,Vector3(yard_origin.x,0.,yard_origin.y))
 		for section in sections:lawn(section)
 		var shift:=int(Facade.expansion(address).x)
 		var walk:Array=[4-shift,5-shift] if not address.snapshot.get("buildSite",false) else []
-		if address.get("hasGarage",true):walk.append_array([10,11,12,13])
+		driveway_x=INF
+		if Facade.custom(address):
+			var bay:Dictionary=address.snapshot.get("garage",{})
+			if bay:
+				var frame:=Facade.plan_frame(address,Facade.plot_size(address))
+				driveway_x=(frame*Vector3(bay.x*.5+bay.get("width",8)*.25,0.,0.)).x-yard_origin.x
+				var first:=ceili(-yard_origin.y)
+				for x in range(roundi(driveway_x)-2,roundi(driveway_x)+2):
+					for y in range(first,5):paving[Vector2i(x,y)]="stone"
+				var gap:=float(first)+yard_origin.y
+				if gap>.001:part("box",driveway_x,0.,gap*.5-yard_origin.y,4.,.042,gap,Surfaces.tagged(tile_color("stone"),1))
+		elif address.get("hasGarage",true):walk.append_array([10,11,12,13])
 		for x in walk:
 			for y in range(-1,5):paving[Vector2i(x,y)]="stone"
 	else:
@@ -85,7 +102,7 @@ func show_layout(exterior:Dictionary) -> void:
 	if address.has("snapshot"):
 		for section in sections:lawn_tufts(section,paving)
 	for tile:Vector2i in paving:
-		if on_lot(tile):flooring(tile.x,tile.y,paving[tile])
+		if on_lot(tile) and (not Facade.custom(address) or can_pave(tile)):flooring(tile.x,tile.y,paving[tile])
 	for item in exterior.get("objects",[]):
 		if not visible_prop(item):continue
 		pivot=placed_prop(item)
@@ -108,7 +125,7 @@ func configure_lot() -> void:
 	var inward:=1. if fposmod(float(address.get("x",10)),40.)<20. else -1.
 	var direction:=float(address.get("facing",1))*(-1. if address.get("flipPlan",false) else 1.)
 	extra_left=Facade.expansion(address).x>0. or inward!=direction
-	var shape:String=address.get("parcelShape","single") if address.exterior.get("grounds","lawn")=="lawn" else "single"
+	var shape:String=address.get("parcelShape","single") if Facade.custom(address) or address.exterior.get("grounds","lawn")=="lawn" else "single"
 	boundary=PRIMARY
 	for offset:Vector2i in [Vector2i.ZERO,Vector2i.RIGHT,Vector2i.UP,Vector2i(1,-1)]:
 		if offset.x and shape not in ["wide","block","corner"]:continue
@@ -142,10 +159,18 @@ func envelope(clearance:float) -> Dictionary:
 	var entry:=floorf(width*.5)*.5+.25
 	var span:=maxf(entry*fit-Facade.ENTRY_SHIFT,(width*.5-entry)*fit+Facade.ENTRY_SHIFT)
 	var center:float=Facade.PORCH-extra.x
+	if Facade.custom(address):
+		center=7.-extra.x
+		span=width*.25*fit
+		return {"left":floori(center-span-clearance),"right":ceili(center+span+clearance),
+			"back":floori(-yard_origin.y-height*.5*fit-clearance),"front":ceili(-yard_origin.y+clearance)}
 	return {"left":floori(center-span-clearance),"right":ceili(center+span+clearance),"back":floori(-.5-height*.5*fit-clearance)}
 
 func can_pave(tile:Vector2i) -> bool:
 	if not on_lot(tile):return false
+	if Facade.custom(address):
+		var site:=envelope(0.)
+		return tile.y>=site.front or tile.y<site.back or tile.x<site.left or tile.x>=site.right
 	if not address.has("snapshot") or tile.y>=-1:return true
 	if address.get("hasGarage",true) and tile.y>=-7 and tile.x>=10 and tile.x<Facade.LOT:return false
 	var box:=envelope(0.)
@@ -155,6 +180,13 @@ func prop_issue(tile:Vector2i) -> String:
 	if not can_pave(tile):return "Keep the building clear."
 	if not address.has("snapshot"):return ""
 	var extra:=Facade.expansion(address)
+	if Facade.custom(address):
+		var site:=envelope(.85)
+		if tile.y>=site.front:
+			if absf(tile.x+.5-driveway_x)<2.5:return "Keep the garage entrance clear."
+			if absf(tile.x+.5-(7.-extra.x))<1.5:return "Keep the front walk clear."
+		elif tile.y>=site.back and tile.x>=site.left and tile.x<site.right:return "Leave a passage around the house."
+		return ""
 	if tile.y>=0:
 		if tile.x+int(extra.x) in [4,5,6]:return "Keep the front walk clear."
 		if address.get("hasGarage",true) and tile.x>=9 and tile.x<Facade.LOT:return "Keep the garage entrance clear."
@@ -165,7 +197,8 @@ func prop_issue(tile:Vector2i) -> String:
 	return ""
 
 func visible_prop(item:Dictionary) -> bool:
-	return on_lot(local_cell(Vector2i(item.x,item.y)))
+	var tile:=local_cell(Vector2i(item.x,item.y))
+	return on_lot(tile) and (not Facade.custom(address) or not prop_issue(tile))
 
 func lawn(section:Rect2i) -> void:
 	# A continuous grass base is cheaper than hundreds of individual
@@ -196,7 +229,7 @@ func placed_prop(item:Dictionary) -> Transform3D:
 	var pose:Transform3D
 	if address.has("snapshot"):
 		var tile:=local_cell(Vector2i(item.x,item.y))
-		var center:=Vector2(tile)+YARD_ORIGIN+Vector2.ONE*.5
+		var center:=Vector2(tile)+yard_origin+Vector2.ONE*.5
 		pose=Transform3D(Basis(Vector3.UP,-deg_to_rad(float(item.rotation))),Vector3(center.x,.028,center.y))
 	else:pose=prop_transform(item)
 	if item.definitionId=="rock":
@@ -259,7 +292,9 @@ func bake(parent:Node3D) -> void:
 		var draw:=MultiMeshInstance3D.new()
 		draw.multimesh=batch
 		draw.material_override=surface
-		draw.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if surface.get_shader_parameter("district_sun"):
+			Radiance.register(draw,rows[id],id=="leaf" or id=="garden/hedge")
+		else:draw.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		parent.add_child(draw)
 	rows.clear()
 

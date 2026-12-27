@@ -254,6 +254,7 @@ static func index_walls(rows:Array) -> Dictionary:
 	return result
 
 func tile_price(index:int,tile:Dictionary) -> int:
+	if tile.get("unfinished",false):return 0
 	if index>=old_floors.size():return 0 if tile.get("unfinished",false) else int(rates.floors[tile.surfaceId])
 	var old:Dictionary=old_floors[index].cells[int(tile.y)*limit.size.x+int(tile.x)]
 	if old.surfaceId==tile.surfaceId and old.get("unfinished")==tile.get("unfinished"):return 0
@@ -271,6 +272,7 @@ func wall_price(index:int,rows:Array) -> int:
 # A demolition can cancel pending work, never refund an already saved wall.
 func preview_bill(tool:String,finish:String,stroke:Dictionary) -> int:
 	if not rates or not stroke or tool=="switch" or state.home.tenure!="own":return costs
+	if tool=="garage":return int(stroke.get("quote",costs))
 	var key:=[tool,finish,level,stroke.get("area"),stroke.get("a"),stroke.get("b"),stroke.get("seed")]
 	if key==preview_key:return preview_cents
 	preview_key=key
@@ -301,6 +303,7 @@ func set_yard(design:Dictionary) -> void:
 
 func payload(compact:=false) -> Dictionary:
 	var layout:Dictionary=floors[0].duplicate()
+	if old_floors[0].get("garage") and not layout.has("garage"):layout.garage=null
 	if floors.size()>1:
 		layout.upperFloors=floors.slice(1)
 		# The server fills omitted fields from the saved floor (or a blank
@@ -509,6 +512,7 @@ func placement_issue(obj:Dictionary,eye:=Vector2.INF) -> String:
 	return last_issue
 
 func _check_piece(obj:Dictionary,bounds:Rect2) -> String:
+	if plan.get("garage") and garage_lane(plan.garage).intersects(bounds):return "Keep the garage and driveway clear."
 	if plan.get("buildSite",false) and not level and bounds.intersects(Rect2(Vector2(entry),Vector2.ONE)):return "Keep the entrance clear."
 	var moving:=false
 	for other in plan.objects:
@@ -535,6 +539,7 @@ static func crossing(bounds:Rect2,wall:Dictionary) -> String:
 	return ""
 
 static func finished(tile:Dictionary,finish:String) -> Dictionary:
+	if finish=="bare":return tile.merged({"surfaceId":"pattern-cement","unfinished":true},true)
 	var painted:=tile.merged({"surfaceId":finish},true)
 	painted.erase("unfinished")
 	return painted
@@ -661,7 +666,7 @@ func wall_stroke(start:Vector2,end:Vector2,kind:String,finish:String) -> Diction
 	elif high<low or line<0 or line>(limit.size.y if across else limit.size.x):result.issue="Choose a grid edge."
 	elif outer and kind=="door" and level:result.issue="Exterior doors must be on the ground floor."
 	elif outer and not plan.get("buildSite",false) and kind not in ["solid","window","door"]:result.issue="Replace the opening with a wall to close it."
-	elif not outer and kind=="window":result.issue="Choose an exterior wall for a window."
+	elif not outer and kind=="window" and not plan.get("buildSite",false):result.issue="Choose an exterior wall for a window."
 	elif not level and across and line==limit.size.y and low<=entry.x and high>=entry.x:
 		if not plan.get("buildSite",false) or kind=="window":result.issue="Keep the front door clear."
 	if result.issue:return result
@@ -689,8 +694,83 @@ func wall_stroke(start:Vector2,end:Vector2,kind:String,finish:String) -> Diction
 		for obj in plan.objects:
 			result.issue=crossing(footprint(obj),wall)
 			if result.issue:return result
+		if plan.get("garage") and crosses_drive(plan.garage,wall):
+			result.issue="Leave the driveway clear or move the garage door."
+			return result
 		result.rows.append(wall)
 	return result
+
+func garage_lane(g:Dictionary) -> Rect2:
+	var depth:=int(g.get("depth",14))
+	return Rect2(g.x,g.y-depth,g.get("width",8),limit.size.y-g.y+depth)
+
+func crosses_drive(g:Dictionary,w:Dictionary) -> bool:
+	var horizontal:bool=w.edge in ["south","north"]
+	var x:int=int(w.x)+int(w.edge=="east")
+	var y:int=int(w.y)+int(w.edge=="south")
+	var lane:=garage_lane(g)
+	if horizontal:return x>=lane.position.x and x<lane.end.x and y>lane.position.y
+	return x>lane.position.x and x<lane.end.x and y>=lane.position.y
+
+func garage_stroke(point:Vector2) -> Dictionary:
+	var shape:String=state.home.parcel.shape if state.home.get("parcel") else state.get("outside",{}).get("parcelShape","single")
+	var fit:=minf(1.,minf((56. if shape in ["wide","block"] else 28.)/limit.size.x,(54. if shape in ["deep","corner","block"] else 26.)/limit.size.y))
+	var span:=ceili(8./fit-.00001)
+	var depth:=ceili(14./fit-.00001)
+	var x:=roundi(point.x-span*.5)
+	var y:=roundi(point.y)
+	var g:={"x":x,"y":y}
+	if span!=8 or depth!=14:
+		g.width=span
+		g.depth=depth
+	var bay:=Rect2i(x,y-depth,span,depth)
+	var result:={"area":bay,"garage":g,"issue":"","quote":costs}
+	if level or state.home.tenure!="own" or not plan.get("buildSite",false) or not limit.encloses(bay):
+		result.issue="Place the door with %d × %d tiles behind it inside the lot."%[span,depth]
+		return result
+	var lane:=garage_lane(g)
+	if lane.intersects(Rect2(stairwell)) and stairwell.has_area():
+		result.issue="The stairs block this bay."
+		return result
+	for obj in plan.objects:
+		if lane.intersects(footprint(obj)):
+			result.issue="Move furniture out of the bay and driveway."
+			return result
+	var walls:=[]
+	for w in plan.walls:
+		if w.edge=="south" and w.y+1==y and w.x>=x and w.x<x+span:continue
+		if crosses_drive(g,w):
+			result.issue="A wall crosses the bay or driveway."
+			return result
+		walls.append(w)
+	var cells:Array=plan.cells.duplicate()
+	for j in range(y-depth,y):
+		for i in range(x,x+span):
+			var index:int=j*limit.size.x+i
+			var tile:Dictionary=cells[index]
+			if tile.get("unfinished",false):
+				cells[index]=finished(tile,"pattern-cement")
+				if rates:result.quote+=tile_price(0,cells[index])-tile_price(0,tile)
+	if rates:result.quote+=wall_price(0,walls)-wall_price(0,plan.walls)
+	result.cells=cells
+	result.walls=walls
+	return result
+
+func set_garage(change:Dictionary) -> void:
+	if level or state.home.tenure!="own" or not plan.get("buildSite",false):return
+	if change and (change.get("issue","") or not change.has("walls")):return
+	remember()
+	floors=floors.duplicate()
+	var next:=plan.duplicate()
+	if not change:next.erase("garage")
+	else:
+		next.garage=change.garage
+		next.cells=change.cells
+		next.walls=change.walls
+		var hosts:=index_walls(next.walls)
+		next.switches=plan.switches.filter(func(item):return hosts.has(wall_key(item)))
+	floors[0]=next
+	account()
 
 func collision() -> Dictionary:
 	var tiles:=PackedInt32Array()
@@ -752,6 +832,17 @@ func all_access_issue() -> String:
 	return ""
 
 func access_issue(preview:Dictionary={}) -> String:
+	if plan.get("garage"):
+		var lane:=garage_lane(plan.garage)
+		if stairwell.has_area() and lane.intersects(Rect2(stairwell)):return "Move the stairs clear of the driveway."
+		for y in range(int(lane.position.y),int(plan.garage.y)):
+			for x in range(int(lane.position.x),int(lane.end.x)):
+				if plan.cells[y*limit.size.x+x].get("unfinished",false):return "Finish the garage floor or remove the door."
+	for obj in plan.objects:
+		var bounds:=footprint(obj)
+		for y in range(floori(bounds.position.y),ceili(bounds.end.y)):
+			for x in range(floori(bounds.position.x),ceili(bounds.end.x)):
+				if plan.cells[y*limit.size.x+x].get("unfinished",false):return "Move furniture off bare ground."
 	if not preview and not plan.walls and not plan.objects and limit.size.x>steps.size.x and limit.size.y>steps.size.y:return ""
 	var stride:=2*limit.size.x+1
 	var height:=2*limit.size.y
@@ -771,6 +862,7 @@ func access_issue(preview:Dictionary={}) -> String:
 	if not preview:
 		var empty:=flood(blocked,stride)
 		for tile in plan.cells:
+			if level and tile.get("unfinished",false):continue
 			if empty[center_index(Vector2i(tile.x,tile.y),stride)]!=2:return "Add a door to each enclosed room."
 	if steps.has_area():
 		for x in range(steps.position.x*2,steps.end.x*2+1):
@@ -778,6 +870,7 @@ func access_issue(preview:Dictionary={}) -> String:
 		if not preview:
 			var standing:=flood(blocked,stride)
 			for tile in plan.cells:
+				if level and tile.get("unfinished",false):continue
 				var at:=Vector2i(tile.x,tile.y)
 				if not steps.has_point(at) and standing[center_index(at,stride)]!=2:return "Keep a path around the stairs."
 	var obstacles:Array[Rect2]=[]

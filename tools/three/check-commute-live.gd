@@ -492,6 +492,39 @@ func walk_from_street(id:String) -> void:
 	assert(not street.frozen and not game.current_shift_id)
 	await preload("board-trip.gd").walk_in(street,venue,false)
 
+func delayed_sign_in() -> void:
+	# Establish TCP and WebSocket, then miss the server's 5s login window
+	# exactly as a long render stall can. Never send a second HTTP join.
+	var link:=RroRealtimeClient.new()
+	root.add_child(link)
+	link.connect_world(game.api.server_url,game.api.session_token)
+	link.subscribe(game.current_shift_id)
+	link.set_process(false)
+	while link.socket.get_ready_state()==WebSocketPeer.STATE_CONNECTING:
+		link.socket.poll()
+		await process_frame
+	assert(link.socket.get_ready_state()==WebSocketPeer.STATE_OPEN)
+	await create_timer(5.35).timeout
+	link.set_process(true)
+	var deadline:=Time.get_ticks_msec()+5000
+	while link.awaiting_baseline and Time.get_ticks_msec()<deadline:await process_frame
+	assert(link.retried_auth and link.authenticated and not link.awaiting_baseline and link.clock_offset)
+	assert(link.subscribed_shift_id==game.current_shift_id and link.last_layout)
+	link.close()
+	assert(not link.retried_auth and not link.connection_started and not link.subscribed_shift_id)
+	link.queue_free()
+	print("Recovered initial 4401 timeout and received the live floor")
+
+var retained_overrides:=[]
+func retain_materials(room):
+	# Godot's dummy renderer asks for material parameters during mesh
+	# teardown. Hold the assigned resources through that final query.
+	if DisplayServer.get_name()!="headless":return
+	for mesh in room.find_children("*","MeshInstance3D",true,false):
+		if not mesh.mesh:continue
+		retained_overrides.append_array([mesh.mesh,mesh.material_overlay,mesh.material_override])
+		for j in mesh.mesh.get_surface_count():retained_overrides.append(mesh.get_surface_override_material(j))
+
 func walk_check() -> void:
 	await walk_from_street(OS.get_environment("RRO_TEST_WALK"))
 	var street=game.travel.street
@@ -516,12 +549,17 @@ func walk_check() -> void:
 	team.open_button.pressed.emit()
 	while not game.current_shift_id or not game.realtime.authenticated:await process_frame
 	assert(game.current_floor.iso==room and game.restaurant_block.street==street and game.presence_kind=="employee")
+	await delayed_sign_in()
 	street_clock=street.activity.signal_clock
 	await create_timer(.25).timeout
 	assert(street.activity.signal_clock!=street_clock)
+	retain_materials(room)
 	game.request_leave_shift()
 	while not game.travel or not is_instance_valid(game.travel.report):await process_frame
 	assert(game.travel.street==street and not game.current_shift_id)
+	assert(street.dining.staged==room and street.dining.ready_room and not street.dining.inside())
+	assert(room.actors.is_empty() and not room.coworkers.crew and not room.diners.guests)
+	assert(room.room.transform==street.dining.visible_shop.placement)
 	print("Clock-in reused the furnished room, traffic kept moving, clock-out returned to the same block")
 	game.queue_free()
 	await process_frame
@@ -543,6 +581,7 @@ func walk_check() -> void:
 	door.place.accepting=false
 	street.interact()
 	assert(not street.frozen and not door.can_interact(door.place))
+	street.yaw=PI if door.place.facing<0 else 0.
 	for i in 60:
 		door._process(1./90.)
 		street.walk(Vector2.DOWN,1./90.)
@@ -552,10 +591,12 @@ func walk_check() -> void:
 		street.walk(Vector2.UP,1./90.)
 	assert(not door.inside())
 	door.place.accepting=true
-	for i in 28:
+	for i in 80:
 		door._process(1./90.)
 		street.walk(Vector2.UP,1./90.)
-	assert(door.inside() and street.dining==door)
+		if (street.position_2d-door.opening).y*door.place.facing<-.32:break
+	assert(door.inside() and street.dining==door,"Door at %s blocked approach from %s, angle %s"%[door.opening,street.position_2d,door.visible_shop.leaf.rotation.y])
+	preload("board-trip.gd").face_host(street)
 	print("Public room shows active staff and diners before a guest asks for service")
 	street.interact()
 	while not game.current_shift_id or not game.realtime.authenticated:await process_frame
@@ -563,11 +604,13 @@ func walk_check() -> void:
 	var panel=game.guest_orders
 	while not panel.available or panel.lift<.95:await process_frame
 	assert(panel.visit.takingOrder)
+	retain_materials(room)
 	panel.find_child("ViewCheck",true,false).pressed.emit()
 	await process_frame
 	panel.find_child("AskCheck",true,false).pressed.emit()
 	while not game.travel or not is_instance_valid(game.travel.street):await process_frame
 	assert(game.received_payment and street==game.travel.street and not street.frozen)
+	assert(street.dining.staged==room and not street.dining.inside())
 	await check_front(street,street.places.filter(func(p):return p.id==OS.get_environment("RRO_TEST_TABLE")).front())
 	game.queue_free()
 	await create_timer(.18).timeout

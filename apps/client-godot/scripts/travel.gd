@@ -77,7 +77,7 @@ func _input(event:InputEvent) -> void:
 	else:cancel()
 
 func service_counter(site:Dictionary) -> void:
-	if loading or leaving or is_instance_valid(services) or street.frozen:return
+	if loading or leaving or is_instance_valid(services) or street.frozen or street.driving:return
 	services=preload("res://scripts/road_services.gd").new()
 	add_child(services)
 	services.setup(self,site)
@@ -97,6 +97,7 @@ func attach(view) -> void:
 	street.parked.connect(park)
 	street.mileage.connect(report_mileage)
 	street.fuel_requested.connect(service_counter)
+	street.refuel.trip=self
 	street.clinic_requested.connect(service_counter)
 	street.energy.sending=false
 	street.boarded.connect(choose_destination)
@@ -188,6 +189,7 @@ func places_received(ok:bool,data:Dictionary,_code:int,stamp:=-1) -> void:
 	if leaving or not is_instance_valid(street) or not ok or data.get("regionId","")!=region:return
 	var before:=accessible_places()
 	street.update_places(data.get("places",[]))
+	street.activity.customers.sync(street,data.get("guestParking",[]))
 	# A GPS reply sent before a new catch must not clear the new chart.
 	if street.angling and not street.angling.visible and street.angling.sequence==stamp:
 		street.angling.set_chart(data.get("treasureMap",{}))
@@ -400,7 +402,7 @@ func mileage_received(ok:bool,result:Dictionary,code:int,meter,body:Dictionary) 
 
 func park(slot:Dictionary) -> void:
 	var payload:=slot.duplicate()
-	if slot.kind=="lot":payload.curbIfTaken=true
+	if slot.kind=="lot" and not slot.get("stopped"):payload.curbIfTaken=true
 	payload.merge({"action":"park","regionId":region,"vehicle":vehicle},true)
 	payload.merge(street.energy.snapshot(),true)
 	waiting=true
@@ -426,7 +428,7 @@ func park_received(ok:bool,result:Dictionary,_code:int) -> void:
 		refresh_places()
 	elif result.has("towAt"):
 		street.arm_tow(result.towAt,result.serverTime)
-		street.hud.tell("Move to a bay or pull alongside the curb")
+		street.hud.tell("Move out of traffic within 10 minutes to avoid a tow")
 		street.hud.timer=6.
 	elif street.parking.kind=="lot":street.hud.tell("Parked in bay "+str(int(street.parking.bay)+1))
 	origin_id=street.parked_address()

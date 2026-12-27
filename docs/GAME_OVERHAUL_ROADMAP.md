@@ -1,5 +1,7 @@
 # Rush & Revenue Online overhaul roadmap
 
+Start with the [Relay world art and performance plan](WORLD_VISUAL_PLAN.md) and the [working tree and test record](WORLD_PASS_HANDOFF.md). The reference route adds a physical fuel or charging stop between home and work. Use it to evaluate the quality of the systems surrounding the restaurant.
+
 The first playtest route starts at home. Walk to the car, navigate to a restaurant, work a rush with another player, unwind at the pier and return to the same address. Repeat the route on a second connection. Use it to decide what to fix first.
 
 ## Current build
@@ -14,13 +16,13 @@ The first playtest route starts at home. Walk to the car, navigate to a restaura
 
 ## Salt Crypt
 
-The opening fight now pressures stationary players. A floor branches through combat, treasure, traders, a warden and a boss guarding the stairs. Extra rooms raise threat and add 12 percentage points to the score multiplier per room. The equipment view compares the current Lantern, Mantle or Prism with the proposed replacement. Check damage, maximum health and reach before taking a trade.
+The Lamplighter, Bastion and Frostbinder face eight enemy types across 15 rooms per floor. Six combat layouts include solid cover and explosive kegs. Forges let players improve an item and springs offer healing or a skill. Extra rooms raise threat and add 12 percentage points to the score multiplier per room. The equipment view compares the current Lantern, Mantle or Prism with the proposed replacement. See [the game guide](CAREER.md) for controls and class abilities.
 
 Proposed work, in playtest order:
 
 1. **Teach movement in the first room.** Show one clear windup, an escape lane and the consequence of staying still. Measure first damage, first dodge, time to the first choice and health leaving the room. Compare stationary, evasive and first-time players on the same seeds. A player who reads the warning should be able to escape with starting equipment.
 2. **Make route choice matter.** Preview the next room’s risk and reward before committing. Test a short route to the boss against a detour for loot on the same floor. Keep the stairs reachable on every seed. Check that revisiting cleared rooms never farms score.
-3. **Give each build a distinct rhythm.** Test a short-range Burst build, a long-range bolt build and a slow-and-sustain build. Show both equipped and offered values before any purchase. Skipping an item must leave gold and equipment unchanged. Check movement, Burst timing and readability in both phone orientations.
+3. **Compare classes on matched floors.** Measure damage taken, skill choices and clear time for each class. Check movement, power timing and readability in both phone orientations. Compare slate detail, shadows, warning marks and creature silhouettes under all three lighting schemes. Check GPU time during combat and confirm that the vault stops updating during pause and inventory inspection.
 4. **Vary later floors.** Introduce one terrain hazard and one enemy pattern at a time. Reuse each pattern in a boss encounter only after a regular room has taught it. Check that warnings stay visible around the phone bezel, loot and inventory. Give every boss attack a safe route.
 5. **Protect fair scores.** Keep deterministic client and server replays in step. Replay movement, casts, trades, declines, deaths and stair transitions across a fixed seed set. Reject impossible equipment, points and paths. Track late-floor survival separately from early learning.
 

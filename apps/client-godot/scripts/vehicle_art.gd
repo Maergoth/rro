@@ -12,6 +12,7 @@ static func path(code:String,index:int) -> String:
 
 static func instance(renderer,code:String,index:int,parsed=null,paint_seed:=0) -> Node3D:
 	var model:Node3D=renderer.load_art(path(code,index),0,parsed,index)
+	preload("res://scripts/street_radiance.gd").caster(model)
 	var key:=code+"-V"+str(index)
 	var profile:=Coach.for_car(key)
 	if model.get_child_count()==0 or not profile.has("frame"):return model

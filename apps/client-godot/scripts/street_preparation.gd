@@ -73,7 +73,9 @@ static func partition(data:Dictionary,places:Array) -> Dictionary:
 		if not real.has(k):real[k]=[]
 		if facades.has(place.id):
 			var shell:Dictionary=facades[place.id]
-			var entry:Dictionary=place.merged({"snapshot":shell})
+			# A saved edit may already have attached an older local shell.
+			# The newly streamed plan controls both geometry and collision.
+			var entry:Dictionary=place.merged({"snapshot":shell},true)
 			if shell.has("exterior"):entry.exterior=shell.exterior
 			real[k].append(entry)
 		else:real[k].append(place)

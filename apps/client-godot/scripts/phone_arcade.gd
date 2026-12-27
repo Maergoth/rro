@@ -21,7 +21,7 @@ const HINTS:=[
 	"Tap the sky or press Space to lift. Hold Shift to fly twice as fast.",
 	"Use Left and Right to move, Up to turn and Space to drop.",
 	"Move the pointer or use Left and Right to aim. Click or press Space to launch.",
-	"Click or use WASD to approach purple casters. Bolts auto-fire. Dodge red circles. Space casts Burst."]
+	"Click or use WASD to move. Bolts auto-fire. Dodge red marks. Space triggers your power and nearby kegs."]
 var host
 var run
 var field:Control
@@ -189,6 +189,7 @@ func _play(model) -> void:
 			crypt.setup(self)
 	set_process_input(true)
 	_refresh()
+	if crypt and run.draft==run.CLASS:crypt.prompt()
 
 func _refresh() -> void:
 	var seconds:=ceili((Rules.LIMIT-run.ticks)*Rules.STEP)
@@ -205,6 +206,7 @@ func _refresh() -> void:
 			aim_right.disabled=run.age>0 or field.aim==29
 		3:
 			crypt.refresh()
+			if phase in ["ready","playing"] and run.draft<0:field.crypt.present(field.fraction)
 	field.queue_redraw()
 	host.phone.refresh()
 
@@ -284,7 +286,7 @@ func _input(event:InputEvent) -> void:
 
 func _walk() -> int:
 	var d:=Vector2(int(keys.has(KEY_D))-int(keys.has(KEY_A)),int(keys.has(KEY_S))-int(keys.has(KEY_W)))
-	return _destination(Vector2(run.hero)+d*7) if d else 0
+	return _destination(Vector2(run.hero)+d*run.speed()) if d else 0
 
 func _process(dt:float) -> void:
 	if phase!="playing":return
@@ -317,10 +319,12 @@ func _process(dt:float) -> void:
 		elif action==1 and mode==3:host.game.sound.play_effect("sweep")
 		# Glass only moves on gravity, a command or a short clear animation.
 		if mode!=1 or action or not run.fall or run.ticks<=run.lit_until+1 or run.ticks%20==1:changed=true
-	if changed:_refresh()
 	if mode in [0,2,3]:
 		# Present at display cadence. Replay continues using integer 50 ms steps.
 		field.fraction=clampf(timer/Rules.STEP,0.,1.)
+	if changed:_refresh()
+	elif mode in [0,2,3]:
+		if mode==3:field.crypt.present(field.fraction)
 		field.queue_redraw()
 		host.phone.refresh()
 
@@ -366,11 +370,12 @@ func _pause() -> void:
 	if not phase in ["ready","playing"]:return
 	_cover("paused","Paused   ·   %d pts"%run.points,"Resume with Enter. Changing apps or closing the phone abandons the run.")
 	_button(overlay,Rect2(240,172,410,70),"Resume",_resume,true,22)
-	_button(overlay,Rect2(240,262,410,70),"Finish and save",_finish,false,22).disabled=run.ticks==0
+	_button(overlay,Rect2(240,262,410,70),"Finish and save",_finish,false,22).disabled=run.ticks<=(1 if crypt else 0)
 	_button(overlay,Rect2(240,352,410,70),"Abandon run",_menu,false,22)
 	var chosen:=PackedStringArray()
 	for perk in perks:chosen.append(str(perk)+(" ×%d"%perks[perk] if perks[perk]>1 else ""))
 	var summary:="   ·   ".join(chosen) if chosen else "Earn perks by reaching the next level."
+	if crypt:summary=crypt.field_guide()
 	UI.text(overlay,Rect2(34,442,822,95),summary,20,MINT,730,HORIZONTAL_ALIGNMENT_CENTER).autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 
 func _resume() -> void:
@@ -379,7 +384,7 @@ func _resume() -> void:
 	overlay.queue_free()
 	controls.show()
 	host.notice.text=Bindings.hint(HINTS[mode])
-	phase="playing" if run.ticks else "ready"
+	phase="playing" if run.ticks>(1 if crypt else 0) else "ready"
 	set_process(phase=="playing")
 	_refresh()
 

@@ -194,6 +194,24 @@ func run() -> void:
 	data.places.append(pier)
 	var b:=make(data)
 	b.activity.set_process(false)
+	var customers=b.activity.customers
+	var before:=b.position_2d
+	b.position_2d=Street.point(cafe)
+	b.build_more(100)
+	var snapshot:=[[cafe.id,-1,3024],[cafe.id,0,146]]
+	customers.sync(b,snapshot)
+	var started:=Time.get_ticks_msec()
+	while customers.cars.size()<2 and Time.get_ticks_msec()-started<4000:
+		customers.advance(b.activity,.016)
+		await process_frame
+	check(customers.cars.size()==2 and Parking.first(cafe).bay==1,"Restaurant guests occupy the curb and the first bay")
+	for guest in customers.cars:
+		check(guest.node.visible and customers.blocks(guest.point,.3),"A parked guest has a visible body and blocks walking")
+		check(b.contacts.contact(b,guest.point,guest.yaw,true)=="Parked car","Drivers cannot pass through parked customer vehicles")
+	customers.sync(b,[])
+	customers.advance(b.activity,.26)
+	check(not customers.cars and Parking.first(cafe).bay==0,"Departing customers release their transport and space")
+	b.position_2d=before
 	pier_traffic(b)
 	check_spaces(b)
 	var busy:=pier.merged({"takenBays":3},true)
@@ -219,19 +237,21 @@ func run() -> void:
 	b.step_out()
 	check(b.driving and not b.arrival and b.hud.toast.contains("taken"),"A reserved bay rejects manual parking")
 	var last:=Parking.slot(busy,5)
-	stop_in_space(b,last,Vector2.ZERO,PI*.5)
-	b.step_out()
-	check(b.driving and b.hud.toast.contains("Line up"),"Crosswise vehicle must straighten first")
-	stop_in_space(b,last,Vector2(1.35,0.))
-	b.step_out()
-	check(b.driving and b.hud.toast.contains("Line up"),"Near a bay is not inside it")
+	for offset:Vector2 in [Vector2.ZERO,Vector2(1.35,0.)]:
+		stop_in_space(b,last,offset,PI*.5 if offset==Vector2.ZERO else 0.)
+		var stop:=b.position_2d
+		var heading:=b.yaw
+		b.step_out()
+		if b.exit_motion:b.arrival.custom_step(2.)
+		check(not b.driving and b.parking.kind=="street" and Street.point(b.parking)==stop and b.parking.yaw==heading,"Unmarked stop keeps the precise pose: "+b.hud.toast)
+		if not b.driving:b.board()
 	stop_in_space(b,last,Vector2(.3,.15),PI-.1)
 	b.speed=.8
 	b.step_out()
 	check(b.driving and not b.arrival,"Do not exit or reserve while moving")
 	b.speed=0.
 	b.hud.refresh(8.)
-	check(b.hud.action.text.contains("Bay 6") and b.hud.action.text.contains("Get out"),"Driver sees aligned bay "+b.hud.action.text)
+	check(b.hud.action.text.contains("Get out"),"Driver exits without a bay prompt "+b.hud.action.text)
 	press(b,KEY_G)
 	check(b.driving and not b.arrival,"A parking key cannot snap or reserve a bay")
 	var actual:=b.position_2d
@@ -250,14 +270,14 @@ func run() -> void:
 	root.add_child(trip)
 	var players:=StreetPlayers.new()
 	players.setup(trip)
-	var before:=b.position_2d
+	var before_tow:=b.position_2d
 	b.parking.towClock=0
 	players.report()
 	check(trip.game.api.sent.back().towAt==710000,"Expired timer requests the authoritative location")
 	players.received(true,{"parking":slot.merged({"towedAt":709999})},200)
 	check(b.parking.kind=="street","Discard a late previous tow")
 	players.received(true,{"parking":slot.merged({"towedAt":710000})},200)
-	check(b.position_2d==before and b.parking.kind=="lot" and b.hud.toast.contains("Towed"),"Tow only the car and announce location")
+	check(b.position_2d==before_tow and b.parking.kind=="lot" and b.hud.toast.contains("Towed"),"Tow only the car and announce location")
 	check(Vector2(b.car.position.x,b.car.position.z).is_equal_approx(Street.point(slot)),"Move the vehicle marker and body")
 	trip.free()
 	b.free()

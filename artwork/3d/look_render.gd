@@ -383,20 +383,31 @@ void fragment(){
 	trim_pages=paint.get_shader_parameter("normal_pages")
 	return paint
 
-func shaders(room_lights:=false,residential:=false) -> void:
+func shaders(room_lights:=false,residential:=false,street:=false) -> void:
 	add_to_group("cel_passes")
 	refresh_ink()
-	var variant:=2 if residential else int(room_lights)
+	var variant:=3 if street else 2 if residential else int(room_lights)
 	if not fill_programs.has(variant):
 		var program:=Shader.new()
 		var defines:="#define ROOM_LIGHTS\n" if room_lights else ""
 		if residential:defines+="#define HOME_LIGHTS\n"
+		if street:defines+="#define STREET_LIGHTS\n"
 		program.code="shader_type spatial;\n"+defines+"""
 #ifdef ROOM_LIGHTS
 render_mode cull_disabled,specular_disabled;
 uniform bool outside=false;
 #else
+#ifdef STREET_LIGHTS
+render_mode cull_disabled,specular_disabled,ambient_light_disabled;
+uniform float street_power=-1.;
+// Only the Relay neighborhood opts its pedestrians into the finish
+// table in relay_pedestrian.gd. Player dyes and previews stay intact.
+uniform int relay_cut=0;
+uniform vec4 relay_swatch : source_color = vec4(0.);
+uniform bool relay_male=false;
+#else
 render_mode unshaded,cull_disabled;
+#endif
 #endif
 """+Normals.FRAME+"""
 global uniform vec2 rro_cel;
@@ -446,6 +457,20 @@ float grain(vec2 cell){
 	vec2 footprint=fwidth(cell);
 	return seed*(1.-smoothstep(.01,.25,radius))*(1.-smoothstep(.28,.65,max(footprint.x,footprint.y)));
 }
+#ifdef STREET_LIGHTS
+float portrait_plane(vec2 mm,vec2 center,vec2 radius){
+	vec2 p=(mm-center)/radius;
+	return 1.-smoothstep(.025,1.,dot(p,p));
+}
+// Turn the relief in metres into a surface normal on animated geometry.
+// Posed derivatives keep the correct direction on mirrored legs and arms.
+vec3 relief_normal(vec3 n,vec3 dx,vec3 dy,float height){
+	vec3 a=cross(dy,n),b=cross(n,dx);
+	float det=dot(dx,a);
+	vec3 slope=(a*dFdx(height)+b*dFdy(height))*sign(det)/max(abs(det),1e-10);
+	return normalize(n-slope*inversesqrt(1.+6.*dot(slope,slope)));
+}
+#endif
 void fragment(){
 	if(SCREEN_UV.x < window_x.x || SCREEN_UV.x > window_x.y){discard;}
 	if(SCREEN_UV.y < window_y.x || SCREEN_UV.y > window_y.y){discard;}
@@ -465,6 +490,24 @@ void fragment(){
 		vec2 a=dFdx(UV)*.26;
 		vec2 b=dFdy(UV)*.26;
 		vec2 face=UV;
+#ifdef STREET_LIGHTS
+		if(relay_cut==2){
+			// Millimetres in portrait bind space. Open up the painted eye
+			// aperture, lift each brow and turn up the corners of the smile.
+			vec2 mm=vec2(UV.x-.5,.375-UV.y)*160.;
+			float x=abs(mm.x);
+			float socket=smoothstep(4.,18.,x)*(1.-smoothstep(41.,66.,x));
+			float eye=socket*(1.-smoothstep(6.,16.,abs(mm.y-3.7)));
+			float brow=socket*smoothstep(7.,15.,mm.y)*(1.-smoothstep(27.,39.,mm.y));
+			// Keep the pupil round while widening the eyelids. Preserve
+			// the existing sclera, dark outer line and painted glint.
+			float aperture=mix(.044,.148,smoothstep(4.,14.,abs(x-30.)));
+			face.x-=(x-30.)*sign(mm.x)*aperture*eye/160.;
+			face.y+=((mm.y-3.7)*(relay_male?.335:.234)*eye+brow*(4.4-.12*(x-30.)))/160.;
+			float mouth=(1.-smoothstep(9.,21.,abs(mm.y+51.)))*(1.-smoothstep(26.,41.,x));
+			face.y+=mouth*(3.6*smoothstep(1.,27.,x)-.78)/160.;
+		}
+#endif
 		if(displeasure!=0.){
 			// All twenty portrait maps share the same millimetre coordinates.
 			// Positive values lower the mouth corners and inner brows. Negative values lift them.
@@ -484,6 +527,23 @@ void fragment(){
 		rgb=COLOR.rgb;
 		if(OUTPUT_IS_SRGB){rgb=mix(rgb*12.92,1.055*pow(max(rgb,vec3(0.0)),vec3(1.0/2.4))-.055,step(vec3(.0031308),rgb));}
 	}
+#ifdef STREET_LIGHTS
+	if(relay_cut>0){
+		rgb=mix(rgb,relay_swatch.rgb,relay_swatch.a);
+		if(relay_cut==8){
+			// The swept locks split at the underside and carry a continuous
+			// comb direction. Let the copper tones collect at the tips.
+			vec2 flow=UV/vec2(.18,.137);
+			float flute=flow.x*7.+.09*sin(flow.y*5.+COLOR.r*13.);
+			float strands=.21*thread(flute)+.105*thread(flute*3.+.19*flow.y);
+			float bend=.43+.17*sin(6.28*flow.x+COLOR.r*7.);
+			float stripe=1.-smoothstep(.012,.167,abs(flow.y-bend));
+			vec3 lock=vec3(.47+1.21*COLOR.r)*(.39+.63*COLOR.g+.24*COLOR.b);
+			lock*=1.+strands*.78+stripe*vec3(.51,.63,.72)+vec3(.15,.068,.015)*flow.y;
+			rgb*=OUTPUT_IS_SRGB?sqrt(lock):lock;
+		}
+	}
+#endif
 	bool skin=face_ink || abs(fabric+2.)<.25;
 	// OpenGL compatibility shades in display space. Approximate the
 	// linear renderer's pigment changes without doubling the contrast.
@@ -523,6 +583,46 @@ void fragment(){
 #ifdef ROOM_LIGHTS
 	// Avoid a bright band sliding across a face when the player turns.
 	if(actor) cel_normal=mat3(INV_VIEW_MATRIX)*cel_normal;
+#endif
+#ifdef STREET_LIGHTS
+	float crease=0.;
+	if(relay_cut>0){
+		if(relay_cut==1){
+			// The arms are skinned in two pieces. Shade through the elbow
+			// with one continuous roll instead of lighting the cap seam.
+			vec2 p=UV*vec2(.1856,-.1856);
+			vec2 bend=p-(p.x<0.?vec2(-.290,1.081):vec2(.276,1.092));
+			float blend=1.-smoothstep(.056,.129,length(bend));
+			vec3 n=mat3(INV_VIEW_MATRIX)*cel_normal;
+			n.y*=1.-.948*blend;
+			NORMAL=mat3(VIEW_MATRIX)*normalize(n);
+		} else if(relay_cut==8){
+			vec2 flow=UV/vec2(.18,.137);
+			float wave=flow.x*7.+.09*sin(flow.y*5.+COLOR.r*13.);
+			float height=.00061*thread(wave)+.00019*thread(3.*wave+.19*flow.y);
+			NORMAL=relief_normal(cel_normal,vx,vy,height);
+		} else if(relay_cut==4 || relay_cut==5){
+			// Keep the creases on the grain of the actual cut. Broad folds
+			// converge on the buttons and the knee. Only the cuffs bunch.
+			vec2 p=vec2(UV.x,1.-UV.y);
+			float x=abs(p.x-.054);
+			if(relay_cut==4){
+				float tuck=exp(-abs(p.y-1.112)*23.);
+				crease=tuck*thread((p.y-.41*x+.012*sin(x*42.))*18.);
+				float roll=exp(-abs(p.y-1.234)*29.)*smoothstep(.153,.208,x);
+				crease+=.68*roll*thread((p.y+.071*abs(p.x)+.009*sin(41.*p.x))*27.);
+				float dart=exp(-abs(p.y-1.183-.46*x)*32.)*smoothstep(.029,.114,x);
+				crease+=.58*dart*thread((p.y-.46*x)*16.);
+			} else {
+				float leg=abs(p.x)-.089;
+				crease=.94*exp(-abs(p.y-.46)*18.)*thread((p.y-.295*leg+.013*sin(32.*p.x))*14.);
+				crease+=.88*exp(-abs(p.y-.183)*18.)*thread((p.y+.018*sin(36.*p.x))*22.);
+				crease+=.49*exp(-abs(p.y-.878)*21.)*thread((p.y-.54*leg)*15.);
+			}
+			NORMAL=relief_normal(cel_normal,vx,vy,.00186*crease);
+		}
+		cel_normal=mat3(INV_VIEW_MATRIX)*normalize(NORMAL);
+	}
 #endif
 	float v=dot(cel_normal,normalize(vec3(-.5,.79,.44)));
 	float w=max(.012,fwidth(v)*.65);
@@ -599,6 +699,78 @@ void fragment(){
 		base+=max(vec3(1.,.87,.62)-base,vec3(0.))*strength*rim;
 	}
 	ALBEDO=mix(base,rgb,flat_color)*outdoor_tint;
+#ifdef STREET_LIGHTS
+	// The street key carries visibility. Keep the original paint on
+	// previews and cockpit parts outside the pedestrian lighting mask.
+	vec3 fill=street_power<0.?vec3(1.):mix(vec3(.49,.53,.62),vec3(.68,.74,.86),max(0.,(mat3(INV_VIEW_MATRIX)*NORMAL).y));
+	if(relay_cut>0){
+		// Use sky and pavement on opposite sides of the form. Skin gets
+		// warm soft shadow, whilst cloth and leather keep cooler recesses.
+		float sky=smoothstep(-.78,.93,cel_normal.y);
+		fill=mix(vec3(.176,.126,.157),vec3(.49,.63,.94),sky);
+		if(skin)fill=mix(vec3(.306,.188,.173),vec3(.59,.555,.632),sky);
+		vec3 dye=mix(base,rgb,skin?.76:.59);
+		float contact=1.;
+		if(face_ink){
+			vec2 mm=vec2(abs(UV.x-.5),.375-UV.y)*160.;
+			float cheek=portrait_plane(mm,vec2(36.,-18.),vec2(31.,21.));
+			float lid=portrait_plane(mm,vec2(30.,9.),vec2(28.,17.));
+			float ridge=portrait_plane(mm,vec2(6.,-12.),vec2(10.,21.));
+			float dimple=portrait_plane(mm,vec2(26.,-48.),vec2(8.,9.));
+			float lip=portrait_plane(mm,vec2(0.,-60.),vec2(22.,7.));
+			float nose=portrait_plane(mm,vec2(3.,-30.),vec2(16.,9.));
+			float chin=portrait_plane(mm,vec2(0.,-73.),vec2(33.,13.));
+			vec3 warmth=vec3(.046,-.044,-.029)*cheek-vec3(.12,.168,.173)*lid;
+			warmth+=vec3(.12,.046,.024)*ridge+vec3(.134,.068,.052)*chin;
+			warmth-=vec3(.118,.194,.177)*(.64*dimple+lip+.93*nose);
+			dye*=1.+pigment_scale*warmth*(1.-flat_color);
+			contact=1.-.34*smoothstep(19.,57.,mm.y)-.22*smoothstep(41.,72.,mm.x);
+			contact-=.075*portrait_plane(mm,vec2(55.,-39.),vec2(22.,19.));
+			// Clear whites, lid shadow and reflected sky on the upper iris.
+			dye=mix(dye,rgb,flat_color);
+			float eye=flat_color*portrait_plane(mm,vec2(30.,4.),vec2(23.,12.));
+			fill=mix(fill,vec3(.858,.858,.89),eye*.82);
+			dye*=1.+eye*(.23-.44*smoothstep(2.,11.,mm.y));
+		} else if(relay_cut==1){
+			contact=1.-.36*smoothstep(1.078,1.18,stock_pos.y);
+			dye*=1.+pigment_scale*vec3(.049,-.052,-.061);
+		} else if(relay_cut==7){
+			float jaw=smoothstep(1.476,1.551,-UV.y*.1856);
+			contact=.91-.54*jaw;
+			dye*=1.+pigment_scale*vec3(.11,-.035,-.071);
+		} else if(relay_cut==3 || relay_cut==8){
+			contact=relay_cut==3?.68:.95;
+			dye*=vec3(1.03,.93,.925);
+		} else if(relay_cut==4 || relay_cut==5){
+			vec2 p=vec2(UV.x,1.-UV.y);
+			dye*=1.+.174*pigment_scale*crease;
+			if(relay_cut==5){
+				contact-=.365*exp(-abs(p.y-1.019)*38.);
+				contact-=.189*(1.-smoothstep(.015,.083,abs(stock_pos.x)));
+			} else {
+				contact-=.34*smoothstep(1.33,1.46,p.y)*(1.-smoothstep(.035,.171,abs(p.x-.054)));
+				contact-=.27*smoothstep(.112,.177,abs(stock_pos.x))*(1.-smoothstep(.179,.219,abs(stock_pos.x)));
+			}
+		} else if(relay_cut==6){
+			contact=.70+.29*smoothstep(.0,.115,1.-UV.y);
+		}
+		if(street_power<0.){
+			// Market ceiling strips sit 2.64 m to either side of the till.
+			// Use their inner ends and soft light from the front window.
+			vec3 n=normalize(transpose(mat3(MODEL_MATRIX))*cel_normal);
+			vec3 left=normalize(vec3(-2.64,3.199,1.56)-stock_pos);
+			vec3 right=normalize(vec3(2.64,3.199,1.56)-stock_pos);
+			float strip=smoothstep(-.08,.96,dot(n,left))+.79*smoothstep(-.08,.96,dot(n,right));
+			float glass=smoothstep(-.42,.96,dot(n,normalize(vec3(.24,.18,.94))));
+			fill=fill*.45+strip*vec3(.65,.572,.452)+glass*vec3(.331,.413,.57);
+		}
+		ALBEDO=dye*outdoor_tint*mix(1.,contact,pigment_scale);
+	}
+	EMISSION=ALBEDO*(OUTPUT_IS_SRGB?sqrt(fill):fill);
+	ALBEDO*=max(0.,street_power);
+	SPECULAR=0.;
+	ROUGHNESS=1.;
+#endif
 #ifdef ROOM_LIGHTS
 	// Keep cel paint out of the shiny-surface passes on every LOD.
 	ROUGHNESS=1.;
@@ -614,6 +786,27 @@ void fragment(){
 	if(outside){ ALBEDO=vec3(0.); }
 #endif
 }
+#ifdef STREET_LIGHTS
+void light(){
+	if(LIGHT_IS_DIRECTIONAL && dot(LIGHT_COLOR,LIGHT_COLOR)<.000001){
+		if(relay_cut>0){
+			float nl=dot(NORMAL,LIGHT);
+			bool flesh=relay_cut==1 || relay_cut==2 || relay_cut==7;
+			float wrap=flesh?.047+.887*smoothstep(-.35,.97,nl):smoothstep(-.096,.98,nl);
+			vec3 sun=vec3(1.177,.888,.628);
+			vec3 term=flesh?vec3(.107,.049,.028)*max(0.,1.-abs(nl+.02)*2.05):vec3(0.);
+			float half_angle=max(0.,dot(NORMAL,normalize(VIEW+LIGHT)));
+			bool hair=relay_cut==8||relay_cut==3;
+			float sheen=relay_cut==10?1.07:(hair?1.524:(flesh?.047:.054));
+			float glint=sheen*pow(half_angle,relay_cut==10?32.:(hair?13.:19.));
+			DIFFUSE_LIGHT+=ATTENUATION*(sun*(wrap+glint)+term)*(OUTPUT_IS_SRGB?.47:1.);
+		} else {
+			float wrap=smoothstep(-.2,.94,dot(NORMAL,LIGHT));
+			DIFFUSE_LIGHT+=ATTENUATION*wrap*(OUTPUT_IS_SRGB?vec3(.37,.32,.24):vec3(.72,.597,.447));
+		}
+	}
+}
+#endif
 #ifdef ROOM_LIGHTS
 void light(){
 	// The cel bands supply the contours. Let light wrap around faces and
@@ -644,8 +837,10 @@ uniform vec3 ink_color : source_color = vec3(.096,.067,.107);
 uniform float rim_gain = 1.0;
 uniform int ray_steps = 0;
 uniform float occlusion = 0.0;
+uniform bool street_ink = false;
 
 uniform vec3 key_direction = vec3(-.52,.8,.49);
+uniform float key_energy = 1.;
 
 // Convert a raw depth difference to metres before testing the silhouette
 // or a contact. In an orthographic view curve.z is zero and pitch is fixed.
@@ -660,6 +855,22 @@ vec3 sample_delta(sampler2D depths,vec2 uv,vec3 curve,vec2 pixels,vec2 pitch,vec
 vec3 slope(vec3 left,vec3 right){
 	// A central difference across the edge of a chair would tilt the floor.
 	return abs(left.z)<abs(right.z)?-left:right;
+}
+// A plant, wire or bolt should not get the same stroke as the silhouette
+// of a building. Check the size of the foreground surface in metres.
+// Test only candidate contours, using the near side of a break even when
+// the centre pixel is open sky. Keep surviving strokes at full strength.
+bool broad_edge(sampler2D depths,vec2 uv,vec2 texel,vec2 axis,float z,float pitch,vec2 coeff,float value){
+	float width=clamp(.105/max(.0001,pitch),2.,10.);
+	vec2 inset=uv+axis*texel*width;
+	vec2 span=vec2(-axis.y,axis.x)*texel*width*.74;
+	float limit=.125+max(.10,pitch*width)*.96;
+	for(int i=-1;i<=1;i++){
+		float d=textureLod(depths,inset+span*float(i),0.).r-value;
+		float sample_z=abs((-z+d*coeff.x)/max(.000001,1.+d*coeff.y));
+		if(abs(sample_z-z)>limit)return false;
+	}
+	return true;
 }
 vec3 surface_normal(sampler2D depths,vec2 uv,vec3 curve,vec2 texel,vec2 pitch,vec2 cone){
 	vec2 x=vec2(1.,0.);
@@ -737,11 +948,12 @@ void fragment(){
 	if(here>0. && (ray_steps>0 || occlusion>0.)){
 		vec3 n=surface_normal(screen_depth,SCREEN_UV,curve,texel,pitch,cone);
 		vec3 light=normalize(key_direction)*vec3(sign(proj.x),-sign(proj.y),1.);
-		if(ray_steps>0)shade=.16*trace_shadow(screen_depth,SCREEN_UV,curve,texel,pitch,cone,n,light);
+		if(ray_steps>0 && key_energy>.001)shade=.16*key_energy*trace_shadow(screen_depth,SCREEN_UV,curve,texel,pitch,cone,n,light);
 		if(occlusion>0.)shade+=occlusion*contact(screen_depth,SCREEN_UV,curve,texel,pitch,cone,n);
 	}
 	float farther=0.;
 	float nearest_step=0.;
+	vec2 frontier=vec2(0.);
 	if(enabled && ink_width>0.){
 		// Opposite raw depth changes cancel on a flat surface. In first
 		// person this keeps distant floors clear even at grazing angles.
@@ -765,13 +977,22 @@ void fragment(){
 			}
 			float step_depth=max(a,b);
 			if(perspective)step_depth+=min(0.,min(a,b));
-			farther=max(farther,step_depth);
+			if(step_depth>farther){
+				farther=step_depth;
+				frontier=(a>b)?v:-v;
+			}
 		}
 	}
 	// Only the light rim fades. Distance changes ink width, never its opacity.
 	float front_z=abs((h.x/h.y+nearest_step*coeff.x)/(1.+nearest_step*coeff.y));
 	float visibility=perspective?1.-smoothstep(18.,70.,front_z):1.;
 	float line=smoothstep(.026,.114,depth_delta(farther,curve));
+	if(street_ink && perspective && line>0.){
+		float rise=depth_delta(farther,curve);
+		float pitch_m=front_z*cone.y*texel.y;
+		vec2 near_coeff=coeff/(1.+nearest_step*coeff.y);
+		if(rise<.22+pitch_m*3. || !broad_edge(screen_depth,SCREEN_UV,texel,frontier,front_z,pitch_m,near_coeff,here+nearest_step))line=0.;
+	}
 	// Hard-edged equipment rarely has grazing normals. Catch the lit
 	// INSIDE edge of a depth break, leaving space for the outside ink.
 	float glint=0.;

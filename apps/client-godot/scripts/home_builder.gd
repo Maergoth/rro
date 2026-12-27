@@ -627,7 +627,17 @@ func saved(ok:bool,data:Dictionary,_code:int) -> void:
 		var charge:int=draft.costs
 		var garden_changed:=draft.yard_dirty()
 		release_garden()
+		var expanded:bool=not draft.floors[0].get("buildSite",false) and data.home.layout.get("buildSite",false)
+		var previous:=draft.limit.size
 		draft.setup(data)
+		if expanded:
+			view.motion.position+=Vector2((draft.limit.size-previous)/2)
+			reset_drag()
+			if view.eye_view:switch_view(false)
+			ensure_garden()
+			refresh()
+			say("Lot opened   ·   Extend the walls or place a garage door")
+			return
 		if garden_changed and draft.yard:exterior_updated.emit(draft.yard)
 		refresh()
 		finish_build()
@@ -713,6 +723,7 @@ func update_controls() -> void:
 	if view.eye_view and guest:tip.text=Bindings.hint("WASD to walk   ·   Click furniture to move it   ·   Ctrl + S to save")
 	if piece:tip.text="Half-tile snap   ·   Turn with ±90° or the wheel   ·   Right click cancels"
 	if tool=="floor":tip.text="Drag tiles   ·   Shift + click fills the room   ·   Ctrl erases walls"
+	if tool=="garage":tip.text="Face the street   ·   Click the door midpoint   ·   Keep the outlined bay and driveway clear"
 	if tool=="switch":tip.text="Click a solid wall to add or remove a switch   ·   Right click to finish"
 	if tool in Catalog.TOOLS:tip.text="Drag along a grid edge   ·   Ctrl erases walls   ·   Right click to finish"
 	if tool=="solid":tip.text="Drag from a corner   ·   Shift + click paints the room   ·   Ctrl erases"
@@ -766,6 +777,15 @@ func cancel() -> void:
 	update_controls()
 	aim()
 
+var lot_confirm_until:=0
+func expand_lot() -> void:
+	if pending or draft.dirty() or not building or guest or draft.state.home.tenure!="own":return
+	pending=true
+	update_controls()
+	var payload:={"action":"save","regionId":draft.state.regionId,"version":draft.state.version,"expectedCents":0,"expandLot":true}
+	if session:session.save(payload)
+	else:game.api.post_json("/v1/housing",payload,saved)
+
 func select(kind:String,id:String,serial:String) -> void:
 	if pending or not building or guest:return
 	if kind and kind!="piece" and draft.state.home.tenure!="own":return
@@ -780,6 +800,24 @@ func select(kind:String,id:String,serial:String) -> void:
 		update_controls()
 		aim()
 	if not kind:return
+	if kind=="expand":
+		if draft.dirty() or newer:
+			say("Save or undo pending edits before opening the lot.")
+			return
+		if lot_confirm_until>Time.get_ticks_msec():
+			lot_confirm_until=0
+			expand_lot()
+		else:
+			say("Click again to permanently open the lot. Your home stays. The prefab garage becomes land and the car moves to the curb.")
+			lot_confirm_until=Time.get_ticks_msec()+7000
+			timeout=lot_confirm_until
+		return
+	lot_confirm_until=0
+	if kind=="remove_garage":
+		draft.set_garage({})
+		refresh()
+		say("Garage door removed   ·   Save to park at the curb")
+		return
 	if kind=="add_level":
 		var problem:=draft.add_level(session.people,session.local_id) if session else draft.add_level()
 		if problem:say(problem)
@@ -1081,6 +1119,9 @@ func find_target() -> void:
 		stroke=draft.switch_stroke(start,draft.plan.switches)
 		issue=stroke.issue
 		if start.distance_to(point)>.45:issue="Switch placement cancelled."
+	elif kind=="garage":
+		stroke=draft.garage_stroke(point)
+		issue=stroke.issue
 	elif kind=="floor":
 		var last:=draft.limit.size-Vector2i.ONE
 		var a:=Vector2i(start.floor()).clamp(Vector2i.ZERO,last)
@@ -1157,6 +1198,9 @@ func click(pressed:bool) -> void:
 		elif stroke and not stroke.has("vertex"):
 			if stroke.has("members"):draft.commit(stroke.key,stroke.rows)
 			elif drag_tool=="floor":draft.repaint(stroke.area,option)
+			elif drag_tool=="garage":
+				draft.set_garage(stroke)
+				say("Garage ready   ·   Drive in and step out to park after saving")
 			elif drag_tool=="switch":
 				draft.commit("switches",stroke.rows)
 				say("Switch removed" if stroke.removing else "Switch added")
@@ -1343,7 +1387,7 @@ func _process(dt:float) -> void:
 			message=("Remove switch" if stroke.removing else "Add switch")+"   ·   "+Catalog.FLOORS.get(finish,finish)+" lights"
 			color=MINT
 	elif kind:
-		message=Catalog.FLOORS[option] if kind=="floor" else Catalog.TOOLS[kind]
+		message=Catalog.FLOORS.get(option,"Remove floor") if kind=="floor" else Catalog.TOOLS.get(kind,"Garage door")
 		if kind=="door" and not draft.level:
 			message="Exterior door" if stroke.get("exterior_door",false) else "Door   ·   Choose an interior or exterior wall"
 		if stroke.has("members"):
@@ -1474,7 +1518,12 @@ func draw_stage() -> void:
 		var edge:=r.get_center()+arrow*r.size*.5
 		stage.draw_colored_polygon(PackedVector2Array([pixel(edge+arrow*.48),pixel(edge+arrow.orthogonal()*.33),pixel(edge-arrow.orthogonal()*.33)]),tone)
 	if kind=="switch":draw_switches()
-	elif stroke.has("area"):outline(Rect2(stroke.area),tone)
+	elif stroke.has("area"):
+		outline(Rect2(stroke.area),tone)
+		if stroke.has("garage"):
+			var g:Dictionary=stroke.garage
+			outline(draft.garage_lane(g),tone)
+			stage.draw_line(pixel(Vector2(g.x,g.y)),pixel(Vector2(g.x+g.get("width",8),g.y)),tone,7.,true)
 	elif stroke.has("vertex"):
 		var node:=pixel(stroke.vertex)
 		stage.draw_circle(node,8.,INK,true,-1,true)

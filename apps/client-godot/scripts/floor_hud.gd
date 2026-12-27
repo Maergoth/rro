@@ -58,6 +58,7 @@ var line_tickets:Tickets
 var actions:Array[Button]=[]
 var sheet: Control
 var data: Dictionary
+var snapshot_ticks:=-1
 var events: Array=[]
 var focus: Dictionary={}
 var rings:Array[MeshInstance3D]=[]
@@ -179,6 +180,8 @@ func refresh(s:Dictionary) -> void:
 	if profile.is_empty() or active_role!=str(game.get("current_role_id")):apply_layout()
 	crew_caption.sync(s,room.local_id)
 	if s.get("vitals",{}).get("at",0)!=data.get("vitals",{}).get("at",0):flash=1.6
+	if snapshot_ticks<0 or s.get("serverTime")!=data.get("serverTime"):
+		snapshot_ticks=Time.get_ticks_msec()
 	data=s
 	buckets.sync(s.get("bar",{}),room.local_id)
 	if greetings:greetings.sync(s,active_role)
@@ -2130,11 +2133,22 @@ func _care_action() -> String:
 	if v.get("recoverySpot") and v.mental<v.get("mentalMax",100.):return "mental"
 	return ""
 
+# The join snapshot arrives before the socket clock. Both care and washing
+# expire at server timestamps, never at milliseconds since game startup.
+func _server_now() -> int:
+	var live=game.get("realtime")
+	var ticks:=Time.get_ticks_msec()
+	if is_instance_valid(live) and live.get("authenticated") and live.clock_offset:
+		return ticks+int(live.clock_offset)
+	var stamp:=int(data.get("serverTime",0))
+	if stamp<=0:return 0
+	return stamp+maxi(0,ticks-snapshot_ticks) if snapshot_ticks>=0 else stamp
+
 func _care_label(action:String) -> String:
 	if care_pending:return "Taking a break…"
-	var now:=Time.get_ticks_msec()+int(game.realtime.clock_offset) if is_instance_valid(game.get("realtime")) else int(data.get("serverTime",0))
+	var now:=_server_now()
 	var wait:=ceili((int(data.vitals.get("careUntil",0))-now)*.001)
-	if wait>0:return "Next break in %ds"%wait
+	if now>0 and wait>0:return "Next break in %ds"%wait
 	return Bindings.hint("H  First aid  +5 physical" if action=="first-aid" else "H  Take a break  +5 mental")
 
 func _request_care() -> void:
@@ -2291,10 +2305,9 @@ func _process(delta:float) -> void:
 	else:_update_hint(delta)
 	var hygiene:Dictionary=data.get("hygiene",{})
 	if not blocked and hygiene and not vitals.get("exhausted"):
-		var live=game.get("realtime")
-		var now_ms:=Time.get_ticks_msec()+int(live.clock_offset) if is_instance_valid(live) else int(data.get("serverTime",0))
+		var now_ms:=_server_now()
 		var left:=float(hygiene.washingUntil)-now_ms
-		if left>0:
+		if now_ms>0 and left>0:
 			info.text=hand_wash.stage(left)+"   ·   %ds   ·   Stay at the sink"%ceili(left*.001)
 			info.show()
 		elif hygiene.dirty and focus.get("key","") in ["dish-machine","three-comp-sink","restroom"]:

@@ -239,6 +239,9 @@ function bridgeMask(region:string){
 export function openWater(region:string,x:number,z:number){
   return exposedWater(region,x,z);
 }
+export function streetNetwork(region:string,fronts:ReadonlyMap<number,number>){
+  return bankRoads(bridgeMask(region),width/40,fronts);
+}
 function exposedWater(region:string,x:number,z:number,shore?:(base:Buffer)=>Buffer){
   if(!coastlines[region]||!roadEdges[region]||!Number.isFinite(x)||!Number.isFinite(z)||
       x< -16||z< -16||x>width+16||z>depth+16)return false;
@@ -420,35 +423,88 @@ function visitorLot(region:string,site:{x:number,z:number},used:Set<number>){
   }
 }
 
+export const PUBLIC_WALK=76;
+export function cityParking(lot:number){
+  const p=location(lot);
+  return {id:"public-"+lot,kind:"parking",name:"Public parking",address:streetAddress(lot),...p,
+    area:areaAt(p.x,p.z),accessible:true,lit:true,mine:false};
+}
+const activeSites=prepareOnce("SELECT cell FROM district_sites WHERE region_id=? ORDER BY cell");
 export function districtUtilities(db:Database,region:string,capacity:number){
   const dealers=dealerSites(db,region,capacity),piers=fishingSites(db,region,capacity);
   const services=[...fuelSites(db,region,capacity),...clinicSites(db,region,capacity)];
   const utilities=[...dealers.map(carShop),...piers.map(fishingPier),...services];
   const occupied=new Set([...dealers,...piers,...services.map(p=>p.firstLot)].flatMap(dealerBlock));
   const saved=new Map<string,number>();
+  const publicSites:ReturnType<typeof cityParking>[]=[];
   for(const row of savedLots(db).all(region)){
     saved.set(String(row.place_id),Number(row.lot));
     occupied.add(Number(row.lot));
+    if(String(row.place_id).startsWith("public-"))publicSites.push(cityParking(Number(row.lot)));
   }
-  if(saved.size<utilities.length){
-    const used=new Set([...occupied,...businessLand(businessLots(region,capacity))]);
-    occupiedHomes(db,region,used);
-    const insert=db.prepare("INSERT INTO district_parking(region_id,place_id,lot) VALUES(?,?,?)");
-    for(const place of utilities){
-      if(saved.has(place.id))continue;
-      const lot=visitorLot(region,place,used);
-      if(lot===undefined)continue;
-      insert.run(region,place.id,lot);
-      used.add(lot);
-      occupied.add(lot);
-      saved.set(place.id,lot);
+  const lots=businessLots(region,capacity);
+  let used:Set<number>|undefined;
+  function reserve(place:{x:number,z:number},id?:string){
+    if(!used){
+      used=new Set([...occupied,...businessLand(lots)]);
+      occupiedHomes(db,region,used);
     }
+    const lot=visitorLot(region,place,used);
+    if(lot===undefined)return;
+    const p=location(lot);
+    if(!id&&Math.hypot(place.x-p.x,place.z-p.z)>PUBLIC_WALK)return;
+    const key=id??"public-"+lot;
+    db.prepare("INSERT INTO district_parking(region_id,place_id,lot) VALUES(?,?,?)").run(region,key,lot);
+    used.add(lot);
+    occupied.add(lot);
+    saved.set(key,lot);
+    if(!id)publicSites.push(cityParking(lot));
+  }
+  for(const place of utilities)if(!saved.has(place.id))reserve(place,place.id);
+  // A permanent six-space lot serves a walking catchment. A neighbouring
+  // restaurant shares it, and a closure never strands a parked driver.
+  for(const row of activeSites(db).all(region)){
+    const lot=lots[Number(row.cell)];
+    if(lot===undefined)continue;
+    const p=location(lot);
+    if(publicSites.some(q=>Math.hypot(q.x-p.x,q.z-p.z)<=PUBLIC_WALK))continue;
+    reserve(p);
   }
   const sites=utilities.map(p=>{
     const lot=saved.get(p.id);
     return {...p,parkingLot:lot===undefined?undefined:location(lot)};
   });
-  return {occupied,sites};
+  return {occupied,sites,publicSites};
+}
+
+const bankHomes=prepareOnce(`SELECT s.lot,p.shape FROM residential_sites s
+  LEFT JOIN residential_parcels p ON p.site_id=s.site_id WHERE s.region_id=?`);
+// Shared by shoreline tests and vehicle stops. Keep the same occupied
+// blocks, front roads and parking approaches as district_roads.gd.
+export function streetFrontages(db:Database,region:string,capacity:number){
+  const {occupied,sites,publicSites}=districtUtilities(db,region,capacity);
+  const fronts=new Map<number,number>();
+  function add(p:{x:number,z:number,facing:number},sides=0){
+    const id=Math.floor(p.x/40)+Math.floor(p.z/40)*(width/40);
+    fronts.set(id,(fronts.get(id)??0)|(p.facing<0?1:2)|sides);
+  }
+  for(const home of bankHomes(db).all(region)){
+    const lot=Number(home.lot);
+    add(location(lot));
+    for(const part of parcelLots(lot,home.shape??"single"))occupied.add(part);
+  }
+  const lots=businessLots(region,capacity);
+  for(const shop of activeSites(db).all(region)){
+    const lot=lots[Number(shop.cell)]!,p=location(lot);
+    add(p,32|(["block","wide"].includes(shopShape(lot,occupied))?24:p.x%40<20?8:16));
+  }
+  for(const site of sites){
+    const lot=site.parkingLot;
+    if(lot)add(lot,lot.x%40<20?8:16);
+    add(site,site.kind==="fuel"||site.kind==="clinic"?24:site.kind==="fishing"?16:0);
+  }
+  for(const site of publicSites)add(site,site.x%40<20?8:16);
+  return {fronts,sites};
 }
 
 // The creation map can quote all layouts wherever one real residential

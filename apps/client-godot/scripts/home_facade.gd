@@ -50,11 +50,23 @@ var aperture_count:=0
 var glass:SurfaceTool
 var lining:Dictionary={}
 
+static func custom(place:Dictionary) -> bool:
+	return place.get("snapshot",{}).get("buildSite",place.get("buildSite",false))
+
+static func plot_size(place:Dictionary) -> Vector2i:
+	var plan:Dictionary=place.get("snapshot",{})
+	return Vector2i(plan.get("width",place.get("planWidth",22)),plan.get("height",place.get("planHeight",18)))
+
+static func front_z(place:Dictionary) -> float:
+	if not custom(place):return FRONT
+	var span:=plot_size(place)
+	return maxf(FRONT,span.y*.5*parcel_scale(span.x,span.y,[],place)-9.5-expansion(place).y)
+
 # Both the outside camera and the walkable room use this exact parcel frame.
 static func to_street(place:Dictionary,span:Vector2i,level:int,doors:float,garden:Dictionary) -> Transform3D:
 	var side:=float(place.facing)
 	var fit:=parcel_scale(span.x,span.y,garden.get("objects",[]),place) if place.has("residential") or place.has("snapshot") else 1.
-	var front:=FRONT if place.has("residential") or place.has("snapshot") else 2.67 if garden else 3.38
+	var front:=front_z(place) if place.has("residential") or place.has("snapshot") else 2.67 if garden else 3.38
 	var anchor:=Vector3(place.x+doors,FLOOR+STOREY*level,place.z+front*side)
 	var local:=Vector3(floorf(span.x*.5)*.5+.25,0.,span.y*.5)
 	var axes:=Basis.from_scale(Vector3(side*fit,1.,side*fit))
@@ -71,7 +83,7 @@ static func frontage_direction(place:Dictionary) -> float:
 # The garden grid starts at the garage-side square. A double frontage
 # puts the garage on the outside edge and centres the house on the deed.
 static func expansion(place:Dictionary) -> Vector2:
-	if place.get("exterior",{}).get("grounds","lawn")!="lawn":return Vector2.ZERO
+	if not custom(place) and place.get("exterior",{}).get("grounds","lawn")!="lawn":return Vector2.ZERO
 	match place.get("parcelShape","single"):
 		"wide":return Vector2(7,0)
 		"deep","corner":return Vector2(0,14)
@@ -80,10 +92,15 @@ static func expansion(place:Dictionary) -> Vector2:
 
 static func entry_offset(place:Dictionary) -> float:
 	var inward:=1. if fposmod(place.x,40.)<20. else -1.
+	if custom(place):
+		var span:=plot_size(place)
+		return inward*(3.+expansion(place).x)+ENTRY_SHIFT*float(place.facing)*parcel_scale(span.x,span.y,[],place)
 	return inward*(3.+expansion(place).x)+frontage_direction(place)*(PORCH-LOT*.5)+ENTRY_SHIFT*float(place.facing)
 
 static func parcel_scale(tiles:int,rows:int,objects:Array=[],place:Dictionary={}) -> float:
 	var extra:=expansion(place)
+	# A free-standing garage no longer reserves a strip along the whole deed.
+	if custom(place):return minf(1.,minf((14.+2.*extra.x)/(tiles*.5),(13.+extra.y)/(rows*.5)))
 	var span:=floorf(tiles*.5)*.5+.25
 	var deep:=rows*.5
 	var fit:=minf(1.,minf((HALF_SPAN+extra.x+ENTRY_SHIFT)/span,(8.+extra.y)/deep))
@@ -102,6 +119,7 @@ static func plan_frame(address:Dictionary,span:Vector2i) -> Transform3D:
 	var fit:=parcel_scale(span.x,span.y,address.exterior.get("objects",[]),address)
 	var facing:=-1. if address.get("flipPlan",false) else 1.
 	var entry_x:=PORCH+YARD_ORIGIN.x-expansion(address).x+facing*ENTRY_SHIFT
+	if custom(address):entry_x=7.5-expansion(address).x+facing*ENTRY_SHIFT*fit
 	var pivot:=floorf(span.x*.5)*.5+.25
 	return Transform3D(Basis.from_scale(Vector3(facing*fit,1.,fit)),Vector3(entry_x-facing*pivot*fit,FLOOR,-span.y*.5*fit))
 
@@ -159,6 +177,10 @@ func build(artist,plan:Dictionary,paint:Color,roof:String,tiles:Color) -> void:
 				# Preserve a private building's outline without revealing the
 				# chosen finishes, stair position or interior fittings.
 				part(width*.5,-.035,depth*.5,width,.1,depth,CREAM)
+			# Never leave the simplified wall faces behind the playable brick,
+			# plaster or tile. All ground-level geometry yields together.
+			var shell_rows:Dictionary=kit.rows
+			if i==0 and clear_glass:kit.rows=lining
 			for side in 4:
 				var offset:Vector3=[Vector3(width,0,0),Vector3(width,0,depth),Vector3(0,0,depth),Vector3.ZERO][side]
 				var turn:float=[PI,PI*.5,0.,-PI*.5][side]
@@ -177,6 +199,34 @@ func build(artist,plan:Dictionary,paint:Color,roof:String,tiles:Color) -> void:
 						kit.doors[front]=frame.translated_local(Vector3(entry,0.,depth))
 					else:entrances.append(front.y)
 				elevation(span,PackedInt32Array(level.windows[side]),reverse,side,entrances,level.get("lining",[]),i==0,gaps)
+			for panel in level.get("shell",[]):
+				if clear_glass and panel[4]=="solid":continue # inside() uses the chosen wall finish
+				var turn:float=-PI*.5 if panel[3] else 0.
+				kit.pivot=floor_frame*Transform3D(Basis(Vector3.UP,turn),Vector3(panel[0]*.5,0.,panel[1]*.5))
+				var length:=int(panel[2]+panel[3])
+				match panel[4]:
+					"window":window(length*.25,length*.5,length,0.,0.,"painted-plaster")
+					"door":doorway(length*.25,length*.5)
+					_:
+						part(length*.25,STOREY*.5,0.,length*.5,STOREY,.088,wall)
+						part(length*.25,.076,0.,length*.5,.152,.107,trim)
+			kit.rows=shell_rows
+			if i==0 and plan.get("garage"):
+				var bay:=preload("res://scripts/home_garage.gd").new(plan.garage,kit.address.get("mine",false))
+				bay.transform=frame*bay.transform
+				kit.add_child(bay)
+			if i==floors-1 and not covered:
+				kit.pivot=floor_frame
+				for rect in level.get("cover",[]):
+					var cx:float=(rect[0]+rect[2]*.5)*.5
+					var cz:float=(rect[1]+rect[3]*.5)*.5
+					part(cx,STOREY+.086,cz,rect[2]*.5,.092,rect[3]*.5,cover)
+					part(cx,STOREY+.02,cz,rect[2]*.5,.042,rect[3]*.5,trim)
+			if i==0 and clear_glass and glass:
+				var ground_panes:=glazing(glass)
+				ground_panes.name="GroundGlass"
+				kit.add_child(ground_panes)
+				glass=null
 			if i==0 and clear_glass and not open_gate:
 				var door:=Door.new()
 				kit.add_child(door)
@@ -216,7 +266,7 @@ func build(artist,plan:Dictionary,paint:Color,roof:String,tiles:Color) -> void:
 			part(side*.75,.405,.04,.057,.065,.057,Color("ffc44e"))
 	# The garage mesh is centred on (10.5, -3) in the common exterior kit.
 	kit.pivot=Transform3D(Basis.IDENTITY,Vector3(PORCH+YARD_ORIGIN.x+DRIVE-10.5,0,3.-BAY_DEPTH))
-	if kit.address.get("hasGarage",true):kit.garage(wall,cover,Color("617a82"))
+	if not custom(kit.address) and kit.address.get("hasGarage",true):kit.garage(wall,cover,Color("617a82"))
 	kit.pivot=Transform3D.IDENTITY
 
 func part(x:float,y:float,z:float,w:float,h:float,d:float,tint:Color,roll:=0.,pitch:=0.) -> void:
@@ -239,13 +289,19 @@ func inside(level:Dictionary,steps:Rect2i,upper:bool,above:bool) -> void:
 	var circuits:={}
 	var switched:={}
 	var size:=Vector2i(width*2.,depth*2.)
+	var indoors:={}
+	for rect in level.get("cover",[]):
+		if not above:ceiling(rect[0]*.5,(rect[0]+rect[2])*.5,rect[1]*.5,(rect[1]+rect[3])*.5)
+		for y in range(int(rect[1]),int(rect[1]+rect[3])):
+			for x in range(int(rect[0]),int(rect[0]+rect[2])):indoors[Vector2i(x,y)]=true
 	for strip in level.stripes:
 		var style:String=strip[3]
 		var first:=int(strip[0])
 		var y:=int(strip[1])
 		var end:=first+int(strip[2])
-		if not open_sides:
-			for x in range(first,end):circuits[Vector2i(x,y)]=style
+		for x in range(first,end):
+			var tile:=Vector2i(x,y)
+			if not open_sides or indoors.has(tile):circuits[tile]=style
 		if upper and steps.position.y<=y and y<steps.end.y:
 			flooring(first,mini(end,steps.position.x),y,style)
 			flooring(maxi(first,steps.end.x),end,y,style)
@@ -260,7 +316,7 @@ func inside(level:Dictionary,steps:Rect2i,upper:bool,above:bool) -> void:
 	for index in level.get("controls",[]):
 		var tile:=Vector2i(int(index)%size.x,floori(float(index)/size.x))
 		if circuits.has(tile):switched[circuits[tile]]=true
-	if level.get("gaps",[]):return
+	if circuits.is_empty():return
 	var lighting:=Switches.ceiling_layout(size,steps,circuits,switched)
 	for tile:Vector2i in lighting.points:
 		kit.part("tube",tile.x*.5+.25,STOREY-.02,tile.y*.5+.25,.33,.038,.33,BULB)

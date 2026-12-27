@@ -1,5 +1,9 @@
 # Performance checkpoints
 
+**Relay block on develop** · [In-engine comparisons, measurements, limits and rebuild steps](RELAY.md)
+
+**World pass** · [Relay comparison route, five graphics presets and measurement criteria](../WORLD_VISUAL_PLAN.md#presets-and-performance) · [Working tree evidence and unresolved issues](../WORLD_PASS_HANDOFF.md)
+
 **Develop** · [Open-world loading, frame times and visual comparisons](OPTIMIZATION-RESULTS.md)
 
 **Build 38.1** · [Optimization checklist, asset measurements and shadow reuse experiment](OPTIMIZATION-CHECKLIST.md)

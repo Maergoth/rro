@@ -72,19 +72,19 @@ func clear_samples() -> void:
 func _exit_tree() -> void:
 	clear_samples()
 
-func warm(room) -> void:
+func warm(room,walk_in:=false) -> void:
 	var view:SubViewport=room.viewport_3d
 	var previous_mode:=view.render_target_update_mode
 	view.render_target_update_mode=SubViewport.UPDATE_ALWAYS
 	room.set_meta("loading_phase","shaders")
-	caption.text="Preparing shaders"
+	if caption:caption.text="Preparing shaders"
 	var start:=Time.get_ticks_usec()
 	var previous:=start
 	var last_count:=pipeline_count()
 	var last_size:=view.size
 	var limit:=50000 if Engine.max_fps<=0 else maxi(50000,ceili(2000000./Engine.max_fps))
 	var generation:bool=Video.generation_available and view.call("get_frame_generation")
-	prime_kitchen(room)
+	if not walk_in:prime_kitchen(room)
 	# Streamline may do most of its work on draws 6 and 7, well after a
 	# seemingly fast first draw. A long frame never counts as extra draws.
 	while draws<MAX_DRAWS:
@@ -105,11 +105,11 @@ func warm(room) -> void:
 		last_count=count
 		last_size=view.size
 		if draws==3 and generation:
-			caption.text="Starting frame generation"
+			if caption:caption.text="Starting frame generation"
 			room.set_meta("loading_phase","frame_generation")
 		if draws>=MIN_DRAWS and quiet>=QUIET_DRAWS:break
 	if is_instance_valid(view):view.render_target_update_mode=previous_mode
 	print("Room warmup ",JSON.stringify({"draws":draws,"pipelines":compiled,"elapsed_ms":(previous-start)*.001,
 		"peak_ms":peak_us*.001,"quiet":quiet,"generation":generation,"size":str(last_size)}))
 	room.set_meta("loading_phase","sync")
-	caption.text="Updating tables"
+	if caption:caption.text="Updating tables"

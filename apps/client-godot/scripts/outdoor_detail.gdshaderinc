@@ -13,7 +13,7 @@ int finish_id(float channel) {
 	return channel<.514 ? int(round(channel*255./8.))-1 : -1;
 }
 
-void street_finish(int kind, vec3 p, vec3 eye, inout vec3 pigment, inout vec3 n) {
+void street_finish(int kind, vec3 p, vec3 eye, inout vec3 pigment, inout vec3 n, inout float roughness) {
 	vec3 dx=dFdx(p), dy=dFdy(p);
 	float reach=1.-smoothstep(10.,30.,length(eye));
 	if (detail_level==0 || reach<.001 || kind==-2 || (kind>=10 && kind<=12)) return;
@@ -64,6 +64,7 @@ void street_finish(int kind, vec3 p, vec3 eye, inout vec3 pigment, inout vec3 n)
 		pigment*=1.+vec3(.55,.11,-.22)*tint*reach;
 	}
 	pigment*=1.+reach*weight*(tint*.96+(.79-field.a)*.085);
+	roughness=mix(roughness,field.a,reach);
 	if (detail_level>=2) {
 		vec2 slope=swatch || fibre ? (field.rg*255.-128.)/127. : field.rg*2.-1.;
 		vec3 perturb=u*slope.x+v*slope.y;

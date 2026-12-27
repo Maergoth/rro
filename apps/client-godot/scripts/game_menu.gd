@@ -76,6 +76,9 @@ func refresh_ui_scale() -> void:
 
 func _leave() -> void:
 	if busy:return
+	if confirm=="quit":
+		game.quit_game()
+		return
 	busy=true
 	for b in buttons:b.disabled=true
 	message.text="Leaving…"

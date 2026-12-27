@@ -6,10 +6,26 @@ Use the same brief for models, surface textures, material maps and district art.
 
 Create original Rush & Revenue artwork with the confident shapes, carefully painted materials and readable color groupings of a polished stylized hero shooter. Aim for the visual fidelity and clarity of Overwatch while keeping this world a distinctive, welcoming place to live and work. Follow the supplied garden rock for deliberate changes of plane, warm upper edges, cool recesses and restrained mineral detail. Follow the supplied rally car for proportions, purposeful bevels, fitted seams and the separation of painted metal, rubber and glass. Establish a strong silhouette at street distance, then add construction details a player discovers at arm’s length. Give each object one dominant color family, one supporting neutral and a sparing accent. Group fine surface marks into quiet areas and focal areas. Keep wear local to exposed edges, foot traffic and points of contact. Match real material scale across neighboring objects. Let the game lights carry highlights and shadows. Keep stone, fabric and skin matte. Reserve crisp reflections for polished fittings, glass and water. Preserve visual continuity under warm interior lamps, daylight and blue evening light. Avoid heavy outlines within materials, photographic grain, repetitive noise, exaggerated gloss, brand logos and recognizable external designs.
 
+## In-world finish
+
+Design for the player who spots a place across the street, walks through its door, works a shift and returns after dark. Carry the same construction, scale and material identity through every view. Give parts a purpose and show where hands grip, controls travel and surfaces meet. Separate enamel, brushed alloy, rubber and glass by the shape and strength of their reflections, edge treatment and physical relief. Keep base color, normal, roughness, metallic and local occlusion information aligned where appropriate. Leave the sun, fixture light, contact shadows and reflected color to the scene. Aim for crafted, readable forms that remain convincing in motion and at arm’s length.
+
 ## Reference captures
 
 - [Garden outcrop](../planning/art-references/outcrop.png) guides silhouette, planar changes and stone. The large forms matter more than the number of faces.
 - [Rally hatchback](../planning/art-references/rally.png) guides finish separation, believable assembly and edge width. The vehicle is a reference for workmanship, even when the subject has no metal.
+- [Relay forecourt](../planning/art-references/relay-target.png) is the approved concept target for the street at player height. It shows warm light against cool canopy shade, distinct coated metal, rubber and glass, a visible market interior, fittings attached to their supports, planted beds and a neighborhood with real depth. Compare against it at the same angle. The image is a design reference, separate from in-engine captures. Keep working equipment, driving clearance and local weather consistent with gameplay.
+
+## Design through deployment
+
+Use the [Relay reference pair, material specifications and preset plan](WORLD_VISUAL_PLAN.md) when working on streets, utilities, homes and the surrounding world.
+
+Ryan’s Star Citizen reference describes the continuity and depth of a shared physical world. Rush & Revenue expresses that ambition through original stylized restaurants, neighborhoods and working equipment.
+
+1. **Design the whole encounter.** Start from the approach, working position and departure. Measure clearances, sightlines, reach and movement. Decide what the player can operate, what moves, what another player sees and how the interaction ends or cancels.
+2. **Build for real light.** Assign surfaces by substance and use. Scale UVs to the object, preserve tangent orientation and use linear data for normals, roughness, metal and occlusion. Keep soft rubber distinct from painted panels, glass, trim and lit screens even with the same pigment. Use appropriate maps or measured constants for uniform surfaces. Keep illumination out of albedo.
+3. **Integrate in the street and room.** Check the moving sun, local light sources, indirect fill, occlusion at joins and contact with the ground. Verify material and shadow continuity through windows, thresholds and changes of detail. Preserve the scene when a player clocks in, leaves or returns.
+4. **Check what ships.** Trace the material from source through import, compression, shader binding, batching and export. Exercise the interaction in both directions and after reconnect. Check client frame cost and shared state. Use existing captures and headless checks by default. With approval, compare matched views of the packaged result in daylight and at night, near and far. Record what was checked, what remains unseen and any fallback in use. Carry those findings through develop, test and master.
 
 ## Workflow
 

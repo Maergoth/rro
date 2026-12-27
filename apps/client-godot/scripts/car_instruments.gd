@@ -25,6 +25,8 @@ static var pointers:Dictionary={}
 static var door_icon:Texture2D
 static var shift_icon:Texture2D
 static var energy_strip:Texture2D
+static var energy_faces:Dictionary={}
+var energy_panel:=Node3D.new()
 var energy_bar:=Sprite3D.new()
 var energy_label:=Label3D.new()
 var last_percent:=-1
@@ -157,8 +159,7 @@ func energy_segments(ink:String) -> String:
 	return art
 
 func energy_face() -> String:
-	# Use the free lower margin below the gear indicator on all three
-	# layouts. The Comet's large bidirectional strip measures motor load.
+	# Kept separate from the load meter on electric cars.
 	var icon:='<path fill="#dbebfa" d="M-28 68V53Q-28 51-26 51H-19Q-17 51-17 53V68H-15V70H-30V68Z"/><rect x="-26" y="53" width="7" height="5" fill="#121d29"/><path d="M-17 61Q-14 61-14 64V66Q-11 70-11 65V56L-14 53" stroke="#dbebfa" stroke-width="2" fill="none"/>'
 	if electric:
 		icon='<rect x="-29" y="54" width="17" height="12" rx="2" stroke="#70efda" stroke-width="2" fill="none"/><path d="M-10 57H-8V63H-10ZM-19 54L-24 61H-21L-22 66L-17 59H-20Z" fill="#70efda"/>'
@@ -185,7 +186,7 @@ func face(mph:bool) -> Texture2D:
 		# A catalog preview can cycle through every trim. Avoid retaining
 		# full-size dial textures for every vehicle and both speed units.
 		if faces.size()>=3:faces.erase(faces.keys()[0])
-		faces[key]=texture(art+(glass_face(mph) if digital else dial(true,mph)+dial(false,mph))+energy_face())
+		faces[key]=texture(art+(glass_face(mph) if digital else dial(true,mph)+dial(false,mph)))
 	return faces[key]
 
 func pointer_art() -> Texture2D:
@@ -312,18 +313,26 @@ func setup(day:float,accent:Color,recipe:String="",price:int=0) -> void:
 		gear.pixel_size=.00059 if electric else .00062
 	if not energy_strip:
 		energy_strip=texture('<svg xmlns="http://www.w3.org/2000/svg" width="210" height="24" viewBox="0 0 70 8">'+energy_segments("#ffffff"))
+	if not energy_faces.has(electric):
+		energy_faces[electric]=texture('<svg xmlns="http://www.w3.org/2000/svg" width="264" height="120" viewBox="-44 45 88 40"><rect x="-44" y="45" rx="6" width="88" height="40" fill="#081523"/>'+energy_face())
+	var backing:=Sprite3D.new()
+	backing.texture=energy_faces[electric]
+	backing.pixel_size=.001/3.
+	backing.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(energy_panel)
+	energy_panel.add_child(backing)
 	energy_bar.texture=energy_strip
 	energy_bar.region_enabled=true
 	energy_bar.pixel_size=.001/3.
 	energy_bar.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(energy_bar)
-	energy_label.position=Vector3(.012,-.060,.003)
+	energy_panel.add_child(energy_bar)
+	energy_label.position=Vector3(.014,.005,.001)
 	energy_label.font=digits
 	energy_label.font_size=64
-	energy_label.pixel_size=.000285
+	energy_label.pixel_size=.00030
 	energy_label.outline_size=0
 	energy_label.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(energy_label)
+	energy_panel.add_child(energy_label)
 
 func update_energy(percent:int) -> void:
 	if percent==last_percent:return
@@ -336,7 +345,7 @@ func update_energy(percent:int) -> void:
 	energy_bar.visible=percent>0
 	var width:=maxi(3,roundi(percent*2.10))
 	energy_bar.region_rect=Rect2(0,0,width,24)
-	energy_bar.position=Vector3(-.035+.5*width*energy_bar.pixel_size,-.076,.003)
+	energy_bar.position=Vector3(-.035+.5*width*energy_bar.pixel_size,-.011,.001)
 
 func update_meter() -> void:
 	var zero:=480 if electric else 0

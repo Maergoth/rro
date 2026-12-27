@@ -147,7 +147,9 @@ CREATE TABLE IF NOT EXISTS player_housing (
 CREATE INDEX IF NOT EXISTS housing_renewals ON player_housing(due_day) WHERE due_day IS NOT NULL;
 -- GPS refreshes read every local address. Keep the floor count beside the
 -- listing so SQLite never has to parse everyone's floor plans on a drive.
-CREATE INDEX IF NOT EXISTS housing_stories ON player_housing(character_id,listing_id,json_array_length(layout_json,'$.upperFloors'));
+-- Keep street lookups independent of the size of the furnished floor plans.
+CREATE INDEX IF NOT EXISTS housing_frontage ON player_housing(character_id,listing_id,
+  json_array_length(layout_json,'$.upperFloors'),json_extract(layout_json,'$.buildSite','$.width','$.height','$.garage'));
 CREATE TABLE IF NOT EXISTS home_loans (
   character_id TEXT PRIMARY KEY REFERENCES player_housing(character_id) ON DELETE CASCADE,
   principal INTEGER NOT NULL CHECK(principal>0),

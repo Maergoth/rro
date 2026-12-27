@@ -11,6 +11,11 @@ const GOLD:=Color("ffcc75")
 const PAPER:=Color("fff6de")
 const ROSE:=Color("ff967f")
 const CENTER:=HORIZONTAL_ALIGNMENT_CENTER
+const ACCENTS:=[Color("80edd8"),Color("ffbf70"),Color("9fc3ff")]
+const PASSIVES:=["Balanced ranged bolts","Hits splash nearby foes","Bolts slow their target"]
+const SPECIALS:=["Blast enemies back.\nWall impacts stun\nand deal extra damage.",
+	"Shield for 1.2 seconds.\nSlam enemies back\ninto solid cover.",
+	"Freeze nearby foes\nfor over a second.\nEscape or press in."]
 var arcade
 var run
 var area:Label
@@ -37,12 +42,15 @@ func setup(game) -> void:
 
 func refresh() -> void:
 	area.text="Floor %d\n%s"%[run.depth,run.AREAS[run.area()]]
-	arcade.stats.text="%d / %d HP\n%d / %d XP\n%d foes"%[run.hp,run.maximum(),run.xp,run.required(),run.enemies.size()]
-	counter.text="%s   ·   %d gold\n%d rooms   ·   ×%.2f"%[run.ROOMS[run.rooms[run.cell]],run.gold,run.visited,run.multiplier()*.01]
+	arcade.stats.text="%s\n%d / %d HP   ·   %d foes\n%d / %d XP"%[run.CLASSES[run.archetype],run.hp,run.maximum(),run.enemies.size(),run.xp,run.required()]
+	counter.text="%s   ·   %d gold\n%s   ·   ×%.2f"%[run.ROOMS[run.rooms[run.cell]],run.gold,run.HALLS[run.layout],run.multiplier()*.01]
 	tonic.disabled=not run.allows(run.POTION)
 	tonic.text="Tonic ×%d   ·   +12 HP"%run.tonics
 	arcade.special.disabled=run.cooldown>0
-	arcade.special.text="Charging   %.1f s"%(run.cooldown*.05) if run.cooldown>0 else "Burst   ·   Space"
+	arcade.special.text=run.power_name()+("   %.1f s"%(run.cooldown*.05) if run.cooldown>0 else "   ·   Space")
+
+func field_guide() -> String:
+	return "Step off charge lines. Pillars stop bolts and stun ramming beasts. Trigger red kegs with %s to blast a crowd."%run.power_name()
 
 func _minimap() -> void:
 	for i in 20:
@@ -56,6 +64,9 @@ func _minimap() -> void:
 			Art.symbol(chart,pos+Vector2(16,13),run.rooms[i],PAPER if run.seen.has(i) else NAVY,.65)
 
 func key(k:int) -> bool:
+	if run.draft==run.CLASS and arcade.phase=="draft":
+		if k in [KEY_1,KEY_2,KEY_3]:_choose(k-KEY_1+1)
+		return true
 	if k==KEY_I and arcade.phase in ["ready","playing","draft","pack"]:
 		inventory()
 		return true
@@ -109,11 +120,13 @@ func inventory() -> void:
 	for i in 3:
 		_item(pack,Rect2(26+i*282,85,272,145),i,run.gear[i],run.SLOTS[i],run.draft==run.LOOT and run.slot==i)
 	var detail:="%d / %d HP    ·    %d damage    ·    %d range    ·    %.2f s per shot    ·    %d bolt%s"%[
-		run.hp,run.maximum(),run.damage(),run.reach(),(9-run.skills[2])*.05,1+run.skills[0],"" if not run.skills[0] else "s"]
+		run.hp,run.maximum(),run.damage(),run.reach(),run.period()*.05,1+run.skills[0],"" if not run.skills[0] else "s"]
 	UI.text(pack,Rect2(26,238,838,53),detail,19,GOLD,760,CENTER)
-	UI.text(pack,Rect2(26,295,285,35),"Skills   ·   Level %d"%run.level,22,JADE,780)
+	UI.text(pack,Rect2(26,295,285,35),"%s   ·   Lv %d"%[run.CLASSES[run.archetype],run.level],22,JADE,780)
 	if run.draft==run.LOOT:
 		UI.text(pack,Rect2(314,295,550,35),"Comparing with "+_gear_name(run.slot,run.rank),20,GOLD,730,HORIZONTAL_ALIGNMENT_RIGHT)
+	else:
+		UI.text(pack,Rect2(314,295,550,35),"%s   ·   %s damage %d"%[PASSIVES[run.archetype],run.power_name(),run.damage()+3],18,GOLD,730,HORIZONTAL_ALIGNMENT_RIGHT)
 	for i in run.skills.size():
 		var rank:int=run.skills[i]
 		var card:=_panel(pack,Rect2(26+i%2*424,342+floori(i/2.)*51,413,45),TEAL if rank else Color("182f46"))
@@ -133,7 +146,7 @@ func _item(panel:Control,rect:Rect2,slot:int,rank:int,title:String,accent:bool) 
 	Art.item_icon(card,slot,rank,Vector2(3. if compact else 12.,17.))
 	UI.text(card,Rect2(left,10,width,34),"%s   ·   Rank %d"%[title,rank],17 if compact else 20,JADE,720)
 	UI.text(card,Rect2(left,42,width,44),_gear_name(slot,rank),20 if compact else 26,PAPER,820)
-	var bonus:="Starter gear" if rank==0 else "+%d %s"%[rank*Rules.BONUS[slot],["bolt & Burst damage","maximum HP","bolt range"][slot]]
+	var bonus:="Starter gear" if rank==0 else "+%d %s"%[rank*Rules.BONUS[slot],["bolt & power damage","maximum HP","bolt range"][slot]]
 	UI.text(card,Rect2(6,89,rect.size.x-12,40),bonus,18 if compact else 20,GOLD,720,CENTER)
 
 func _loot(panel:Control) -> void:
@@ -158,7 +171,7 @@ func _loot(panel:Control) -> void:
 	match slot:
 		0:
 			var bolt:int=run.damage()
-			detail="Bolt damage  %d → %d      ·      Burst damage  %d → %d"%[bolt,bolt+delta,bolt+3,bolt+3+delta]
+			detail="Bolt damage  %d → %d      ·      %s damage  %d → %d"%[bolt,bolt+delta,run.power_name(),bolt+3,bolt+3+delta]
 		1:detail="Health  %d / %d → %d / %d"%[run.hp,run.maximum(),run.equipped_hp(),run.maximum()+delta]
 		2:detail="Bolt range  %d → %d"%[run.reach(),run.reach()+delta]
 	UI.text(panel,Rect2(27,265,836,42),detail,22,PAPER,730,CENTER)
@@ -178,11 +191,32 @@ func prompt() -> void:
 	arcade._cover("draft","","")
 	arcade.host.game.sound.play_effect("complete" if run.draft==run.SKILL else "tap")
 	var panel:=_panel(arcade.overlay,Rect2(0,0,890,565),NAVY)
+	if run.draft==run.CLASS:
+		_classes(panel)
+		arcade.host.phone.refresh()
+		return
 	_button(panel,Rect2(682,16,183,48),"Inventory   ·   I",inventory)
 	if run.draft==run.MAP:_map(panel)
 	elif run.draft==run.LOOT:_loot(panel)
 	else:_cards(panel)
 	arcade.host.phone.refresh()
+
+func _classes(panel:Control) -> void:
+	UI.text(panel,Rect2(28,13,640,63),"Choose your class",34,GOLD,840,HORIZONTAL_ALIGNMENT_LEFT,true)
+	_button(panel,Rect2(684,18,182,50),"‹ Games",arcade._menu)
+	for i in 3:
+		var tint:Color=ACCENTS[i]
+		var b:=_button(panel,Rect2(22+i*287,94,272,448),"",_choose.bind(i+1),NAVY.lerp(tint,.13))
+		b.name="Class%d"%(i+1)
+		UI.text(b,Rect2(14,4,244,42),"0%d    /    %s"%[i+1,["MID RANGE","FRONT LINE","LONG RANGE"][i]],16,tint,770,CENTER)
+		Art.item_icon(b,i,4,Vector2(101,48))
+		UI.text(b,Rect2(6,112,260,54),Rules.CLASSES[i],29,PAPER,840,CENTER,true)
+		UI.text(b,Rect2(4,167,264,39),"%d HP   ·   %d hit   ·   %d reach"%[Rules.HEALTH[i],Rules.POWER[i],Rules.RANGE[i]],18,tint,760,CENTER)
+		UI.text(b,Rect2(4,203,264,38),PASSIVES[i],18,PAPER,600,CENTER)
+		UI.block(b,Rect2(24,251,224,2),Color(tint,.35))
+		UI.text(b,Rect2(4,265,264,45),Rules.POWERS[i],23,tint,820,CENTER)
+		UI.text(b,Rect2(4,312,264,100),SPECIALS[i],19,PAPER,630,CENTER)
+	arcade.host.notice.text="Select a class or press 1, 2 or 3. Combat waits for your first move."
 
 func _map(panel:Control) -> void:
 	var desc:bool=run.allows(run.STAIRS)
@@ -242,6 +276,25 @@ func _cards(panel:Control) -> void:
 			subtitle="%d gold   ·   The trader leaves after this visit."%run.gold
 			names=["Learn","Tonic","Pass"]
 			details=["12 gold   ·   Choose an extra skill.","5 gold   ·   Heal 12 HP during combat.","Keep your gold and return to the map."]
+		Rules.SPRING:
+			title="The salt spring"
+			subtitle="%d / %d HP   ·   The water grants one blessing per floor."%[run.hp,run.maximum()]
+			names=["Drink","Bottle the water","Blood oath"]
+			details=["Restore up to 16 HP." if run.hp<run.maximum() else "Already at full health.",
+				"Carry a tonic to restore up to 12 HP in combat.",
+				"Sacrifice 6 HP to learn a skill." if run.hp>6 else "You need at least 7 HP for the oath."]
+		Rules.FORGE:
+			title="The tide forge"
+			subtitle="Temper one item for free. The embers fade after a single use."
+			for i in 3:
+				var tier:int=run.gear[i]
+				var item:=_gear_name(i,tier)
+				if tier>=10:
+					names.append("Keep "+item)
+					details.append("Already at maximum rank. Salvage the ingot for 6 gold.")
+				else:
+					names.append(item+"   →   "+_gear_name(i,tier+1))
+					details.append(["+1 bolt and power damage","+5 current and maximum HP","+12 bolt range"][i])
 	UI.text(panel,Rect2(27,17,641,52),title,32,GOLD,820,HORIZONTAL_ALIGNMENT_LEFT,true)
 	UI.text(panel,Rect2(28,74,834,52),subtitle,20,PAPER,680)
 	for i in 3:

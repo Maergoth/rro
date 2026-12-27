@@ -1,4 +1,6 @@
 import {transaction} from "./database.js";
+import {stoppedOnRoad} from "./parking-ground.js";
+import {vehicleAt} from "./vehicle-geometry.js";
 import {streetEntrance} from "./layout-service.js";
 import {areaAt,businessLots,carShop,chunkSize,dealerSites,depth,districtUtilities,location,occupiedHomes,parcelLots,seed,streetAddress,streetOffers,width} from "./district-lots.js";
 import {buildingAt,businessLand,listedToday,residentialFeatures,shopShape,streetModel} from "./district-lots.js";
@@ -10,7 +12,7 @@ import {deviceProfile} from "./personal-devices.js";
 import {regionalTime} from "./regional-time.js";
 import {restaurantWeather} from "./restaurant-weather.js";
 import {seatingNow} from "./shift-prep.js";
-import {checkedBay,inTravelLane,streetStop,takenBays,TOW_DELAY} from "./street-parking.js";
+import {checkedBay,checkStop,curbOffset,guestParking,streetStop,takenBays,TOW_DELAY} from "./street-parking.js";
 import {leaveStreet,streetPlayer} from "./street-presence.js";
 import {energyState,recordMeters} from "./vehicle-energy.js";
 import {condition} from "./vitals.js";
@@ -94,12 +96,24 @@ function parking(db:Database,id:string,sku:string,region:string,now:number){
 }
 
 function homeParking(db:Database,id:string){
-  return db.prepare(`SELECT s.site_id,s.region_id,s.lot,s.area,h.listing_id FROM residential_sites s
+  return db.prepare(`SELECT s.site_id,s.region_id,s.lot,s.area,h.listing_id,
+    json_extract(h.layout_json,'$.buildSite','$.width','$.height','$.garage') AS plan FROM residential_sites s
     JOIN player_housing h ON h.character_id=s.character_id WHERE s.character_id=?`).get(id);
+}
+// The saved garage address is stable across edits. Only the street renderer
+// projects the actual opening onto the lot, even before its shell streams in.
+function streetFeatures(site:Record<string,unknown>,region:string,lot:number){
+  const [custom,width,height,bay]=site.plan?JSON.parse(String(site.plan)):[];
+  if(!custom)return residentialFeatures(site.listing_id,site.area,region,lot);
+  const span=bay?.width??8,depth=bay?.depth??14;
+  const garage=bay&&[bay.x,bay.y,span,depth].every(Number.isInteger)&&span>=8&&depth>=14&&
+    bay.x>=0&&bay.x+span<=width&&bay.y>=depth&&bay.y<=height?
+    {x:bay.x,y:bay.y,...(span===8&&depth===14?{}:{width:span,depth})}:null;
+  return {buildSite:true,planWidth:width,planHeight:height,hasGarage:!!garage,...(garage?{garage}:{})};
 }
 function garageSlot(site:Record<string,unknown>){
   const p=location(Number(site.lot));
-  if(!residentialFeatures(site.listing_id,site.area,String(site.region_id),Number(site.lot)).hasGarage)
+  if(!streetFeatures(site,String(site.region_id),Number(site.lot)).hasGarage)
     return {kind:"street",placeId:"",x:p.x,z:p.z+p.facing*7.2,yaw:p.facing<0?-Math.PI/2:Math.PI/2};
   return {kind:"garage",placeId:String(site.site_id),x:p.x+(p.x%40===10?5:-5),z:p.z,yaw:p.facing===1?Math.PI:0};
 }
@@ -124,22 +138,25 @@ function park(db:Database,id:string,region:string,sku:string,input:Request,now=D
     garage=bay.placeId;
     yaw=bay.yaw;
   }else if(kind==="street"){
-    const curb=(n:number)=>Math.abs(Math.abs(n-40*Math.round(n/40))-2.8)<.01;
+    const dx=Math.abs(x-40*Math.round(x/40)),dz=Math.abs(z-40*Math.round(z/40));
+    const offset=dz<dx?curbOffset(x,40*Math.round(z/40)):curbOffset(40*Math.round(x/40),z);
+    const curb=(n:number)=>Math.abs(n-offset)<.01||Math.abs(n-2.8)<.01;
     const segment=(n:number)=>n%40>=8&&n%40<=32;
     if(typeof input.yaw!=="number"||!Number.isFinite(input.yaw))throw new ApiError(400,"Choose a parking direction.");
     if(input.stopped===true){
-      const dx=Math.abs(x-40*Math.round(x/40)),dz=Math.abs(z-40*Math.round(z/40));
-      if(Math.min(dx,dz)>4 || Math.max(dx,dz)<6)throw new ApiError(400,"Stop on the street, clear of the crossing.");
       yaw=Math.atan2(Math.sin(input.yaw),Math.cos(input.yaw));
-      if(sku!=="bike"&&inTravelLane({x,z,yaw})){
+      const car=vehicleAt({x,z,yaw},sku);
+      checkStop(db,region,id,sku,car);
+      if(stoppedOnRoad(db,region,car)&&sku!=="bike"){
         // Retrying a lost response cannot restart the grace period.
         const prior=db.prepare(`SELECT tow_at FROM street_parking WHERE character_id=? AND sku=? AND region_id=?
           AND abs(x-?)<.01 AND abs(z-?)<.01`).get(id,sku,region,x,z);
         towAt=Number(prior?.tow_at??now+TOW_DELAY);
       }
-    }else if(curb(z)&&segment(x))yaw=Math.sin(input.yaw)<0?-Math.PI/2:Math.PI/2;
-    else if(curb(x)&&segment(z))yaw=Math.cos(Number(input.yaw))<0?Math.PI:0;
+    }else if(curb(dz)&&segment(x))yaw=Math.sin(input.yaw)<0?-Math.PI/2:Math.PI/2;
+    else if(curb(dx)&&segment(z))yaw=Math.cos(Number(input.yaw))<0?Math.PI:0;
     else throw new ApiError(400,"Park beside the curb, clear of the intersection.");
+    if(input.stopped!==true)checkStop(db,region,id,sku,vehicleAt({x,z,yaw},sku));
   }else throw new ApiError(400,"Choose a curb, marked space or garage.");
   db.prepare(`INSERT INTO street_parking(character_id,sku,region_id,x,z,yaw,garage_id,lot_id,bay,tow_at) VALUES(?,?,?,?,?,?,?,?,?,?)
     ON CONFLICT(character_id,sku) DO UPDATE SET region_id=excluded.region_id,x=excluded.x,z=excluded.z,
@@ -191,7 +208,7 @@ export function commute(db:Database,id:string,body:Request,now=Date.now()){
     const [h,m]=regionalTime(region,now).localTime.split(":").map(Number);
     const hour=h!+m!/60,night=hour<6||hour>=18;
     const lots=businessLots(region,Number(city.capacity));
-    const {sites:utilities,occupied}=districtUtilities(db,region,Number(city.capacity));
+    const {sites:utilities,publicSites,occupied}=districtUtilities(db,region,Number(city.capacity));
     if(body.action==="chunks"){
       const center={x:streamCoordinate(body.x,width),z:streamCoordinate(body.z,depth)};
       for(const row of db.prepare("SELECT cell FROM district_sites WHERE region_id=?").all(region))
@@ -217,8 +234,9 @@ export function commute(db:Database,id:string,body:Request,now=Date.now()){
     const invited=new Map(accessibleHomes(db,id,now).map(v=>[v.ownerId,v.ownerName]));
     const homes=db.prepare(`SELECT s.character_id,s.site_id,s.lot,s.area,s.address,h.listing_id,
       json_remove(f.design,'$.cells','$.objects') AS design,p.shape,
-      json_array_length(h.layout_json,'$.upperFloors') AS upper
-      FROM residential_sites s JOIN player_housing h INDEXED BY housing_stories ON s.character_id=h.character_id
+      json_array_length(h.layout_json,'$.upperFloors') AS upper,
+      json_extract(h.layout_json,'$.buildSite','$.width','$.height','$.garage') AS plan
+      FROM residential_sites s JOIN player_housing h INDEXED BY housing_frontage ON s.character_id=h.character_id
       LEFT JOIN residential_parcels p ON p.site_id=s.site_id
       LEFT JOIN property_exteriors f ON f.home_id=s.site_id WHERE s.region_id=? ORDER BY s.lot`).all(region)
       .map(row=>{
@@ -227,7 +245,7 @@ export function commute(db:Database,id:string,body:Request,now=Date.now()){
         for(const ground of parcelLots(lot,row.shape))occupied.add(ground);
         const lotType=row.listing_id==="plot";
         return {id:String(row.site_id),kind:"home",residential:true,...(lotType?{customLot:true}:{}),name:mine?"My home":friend?friend+"’s home":"Private home",
-          ...residentialFeatures(row.listing_id,row.area,region,lot),...(row.shape?{parcelShape:row.shape}:{}),
+          ...streetFeatures(row,region,lot),...(row.shape?{parcelShape:row.shape}:{}),
           ...location(lot),address:String(row.address??streetAddress(lot)),area:row.area,style:seed(String(row.listing_id))%10,stories:1+Number(row.upper??0),
           lit:night,mine,accessible:mine||!!friend,ownerId:mine||friend?owner:"",exterior:row.design?JSON.parse(String(row.design)):modelFacade(row.listing_id)??{}};
       });
@@ -247,19 +265,20 @@ export function commute(db:Database,id:string,body:Request,now=Date.now()){
     });
     // Planning indoors never opens a visit, reserves a bay or enters the street.
     if(body.action==="atlas"){
-      const places=[...homes.filter(home=>home.accessible),...shops,...utilities]
+      const places=[...homes.filter(home=>home.accessible),...shops,...utilities,...publicSites]
         .map(p=>({id:p.id,name:p.name,address:p.address,x:p.x,z:p.z,kind:p.kind,...("parkingLot" in p?{parkingLot:p.parkingLot}:{})}));
       return {regionId:region,places,width,depth};
     }
     const {sku,paintSeed,damage}=vehicle(db,id);
     const parked=parking(db,id,sku,region,now);
     const taken=takenBays(db,region,id,sku);
-    const places=[...homes,...shops,...utilities]
+    const places=[...homes,...shops,...utilities,...publicSites]
       .map(p=>taken.has(p.id)?{...p,takenBays:taken.get(p.id)}:p);
     // Keys and invitations can change during a drive. A light refresh returns
     // the GPS places alone, without scenery, frontages or leaving a home.
     const chart=treasureMap(db,id,region,now);
-    const gps={places,...(chart?{treasureMap:chart}:{})};
+    const guests=guestParking(db,region);
+    const gps={places,...(guests.length?{guestParking:guests}:{}),...(chart?{treasureMap:chart}:{})};
     if(body.action==="places")return {regionId:region,...gps};
     const target=places.find(p=>p.id===body.destinationId);
     if(body.destinationId&&!target?.accessible)throw new ApiError(409,"That address is no longer available.");

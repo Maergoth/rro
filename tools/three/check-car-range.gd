@@ -102,6 +102,15 @@ func run() -> void:
 			press(b,KEY_L)
 			look(b,-.256,-.485)
 			check(cab.cluster.speed.text=="25","Speed "+variant.key)
+			var station:Transform3D=cab.cluster.transform*cab.cluster.energy_panel.transform
+			var rig=b.cockpit
+			var frame_mesh:PackedVector3Array=cab.get_node("Cockpit").mesh.get_faces()
+			for corner in [Vector3(-.034,.012,0),Vector3(.035,.012,0),Vector3(.035,-.015,0),Vector3(-.035,-.015,0)]:
+				var target:Vector3=station*corner
+				var start:Vector3=rig.eye
+				var rim:Vector3=rig.controls.position
+				var ray:=start.lerp(target,(rim.z-start.z)/(target.z-start.z))
+				check(ray.distance_to(rim)>.213 and not crosses(frame_mesh,start,target),"Unobstructed energy gauge "+variant.key)
 			check(cab.cluster.beam_mode==2 and cab.cluster.beam_signal.visible,"High beam "+variant.key)
 			var glass:bool=name=="comet" or (name in ["wedge","hyper","muscle","tuner","rally"] and design.price>=6500)
 			check(cab.cluster.digital==glass,"Instruments "+variant.key)
@@ -170,7 +179,7 @@ func run() -> void:
 			for key in cab.media.controls:
 				var label:Label3D=cab.media.labels[key]
 				point_at(b,label.global_position,key)
-			for j in 3:point_at(b,cab.navigation.to_global(cab.button_at(j)),["beams","route","map" if cab.touch_display() else "mute"][j])
+			for j in 3:point_at(b,cab.navigation.to_global(cab.button_at(j)),["beams","route","mute"][j])
 			for j in 2:
 				point_at(b,cab.doors[j].to_global(Vector3((1.-2.*j)*.08,.71,.45)),"door"+str(j))
 				var pane:MeshInstance3D=cab.windows[j]

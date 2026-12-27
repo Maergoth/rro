@@ -103,6 +103,58 @@ func visible_text(needle:String) -> bool:
 		if row.is_visible_in_tree() and needle in row.text:return true
 	return false
 
+func check_crypt_classes() -> void:
+	var apps:=Apps.new()
+	apps.host=host
+	apps.slug="games"
+	var original:=host.page.size
+	for id in 3:
+		var run=Rules.create(3,73+id)
+		arcade._play(run)
+		for screen in [Phone.PANEL,Vector2(Phone.PANEL.y,Phone.PANEL.x)]:
+			host.surface.size=Vector2i(screen)
+			host.page.size=screen-Vector2(0,112)
+			apps.reflow()
+			layout()
+			check(visible_text(run.CLASSES[id]) and not arcade.is_processing(),"Choice waits on rotated phone")
+		var card=arcade.overlay.find_child("Class%d"%(id+1),true,false)
+		tap(card.get_global_rect().get_center())
+		check(arcade.phase=="ready" and run.archetype==id and run.tape==[0,id+1],"Tap class "+str(id))
+		check(run.hp==[28,38,22][id] and run.power_name() in arcade.special.text,"Class action and health")
+		var vault=arcade.field.crypt.vault
+		check(vault.world_3d!=host.surface.world_3d and vault.enemy_models.size()==run.enemies.size(),"Only the local room appears on the device")
+		var floor_mesh:Mesh=vault.atelier.meshes.get("slate")
+		check(floor_mesh!=null,"Physical floor")
+		if floor_mesh:
+			var material:StandardMaterial3D=floor_mesh.surface_get_material(0)
+			check(material.albedo_texture!=null and material.normal_texture!=null,"Slate pigment and normal")
+		for p in [Vector2(24,28),Vector2(300,180),Vector2(576,332)]:
+			var projected:Vector2=vault.lens.unproject_position(vault.floor_point(p))
+			check(projected.distance_to(p*2.)<.02,"Projected contact "+str(projected)+" at "+str(p))
+		for kind in 8:
+			var mesh:ArrayMesh=vault.atelier.beast(kind)
+			check(mesh.get_surface_count()<=5 and mesh.get_aabb().size.length()>.8,"Detailed batched creature "+str(kind))
+		press(KEY_SPACE)
+		advance(1)
+		check(arcade.special.disabled and run.cooldown==90 and run.guard==(24 if id==1 else 0),"Class cast")
+		run._visit(run.rooms.find(run.SPRING))
+		arcade.crypt.prompt()
+		layout()
+		press(KEY_3)
+		check(run.hp==run.maximum()-6 and run.draft==run.SKILL,"Spring oath grants a skill")
+		press(KEY_1)
+		arcade.overlay.hide()
+		arcade.overlay.queue_free()
+		run._visit(run.rooms.find(run.FORGE))
+		arcade.crypt.prompt()
+		layout()
+		var old:int=run.hp
+		press(KEY_2)
+		check(run.gear[1]==1 and run.hp==old+5 and run.draft==run.MAP,"Forge upgrade")
+	host.surface.size=Vector2i(original)
+	host.page.size=original
+	apps.free()
+
 func check_equipment() -> void:
 	var apps:=Apps.new()
 	apps.host=host
@@ -117,6 +169,7 @@ func check_equipment() -> void:
 			[2,4,4,"Same stats","Bolt range  194 → 194","Opal Prism"]]:
 		for action in [1,2,3]:
 			var run=Rules.create(3,77)
+			run.tick(1)
 			arcade._play(run)
 			run.gear.assign([1,2,3])
 			run.slot=variant[0]
@@ -145,12 +198,12 @@ func check_equipment() -> void:
 				check(arcade.phase=="pack" and visible_text(prior) and visible_text("Comparing with "+found),"Inspect the current item and pending drop")
 				advance(3)
 				press(KEY_I)
-				check(arcade.phase=="draft" and not run.ticks and run.gear==worn and run.tape.is_empty(),"Inspection and reflow leave the choice untouched")
+				check(arcade.phase=="draft" and run.ticks==1 and run.gear==worn and run.tape==[0,1],"Inspection and reflow leave the choice untouched")
 			var choice:Button=arcade.overlay.find_child("Choice%d"%action,true,false)
 			check(choice!=null and choice.is_visible_in_tree(),"Loot action "+str(action))
 			if choice:tap(choice.get_global_rect().get_center())
 			if action==1:worn[variant[0]]=variant[2]
-			check(run.tape==[0,action] and run.gear==worn and run.draft==run.MAP,"Commit just one choice")
+			check(run.tape==[0,1,1,action] and run.gear==worn and run.draft==run.MAP,"Commit just one choice")
 			check(run.gold==(variant[2]*3 if action==2 else 0) and run.tonics==(2 if action==3 else 1),"Keep current item and collect the selected reward")
 			check(run.hp==(maxi(1,2+5*(variant[2]-variant[1])) if variant[0]==1 and action==1 else 2),"Preview matches health after equipping")
 			press(KEY_I)
@@ -178,7 +231,11 @@ func check_games() -> void:
 		click("Play",mode)
 		check(host.request.game==Rules.IDS[mode] and host.request.action=="arcade-start","selected game %d"%mode)
 		host.reply.call(true,{"ticket":"one","seed":77},200)
-		check(arcade.phase=="ready" and arcade.run.ticks==0,"wait for first input")
+		if mode==3:
+			layout()
+			check(arcade.phase=="draft" and not arcade.run.ticks,"class selection stops combat")
+			press(KEY_1)
+		check(arcade.phase=="ready" and arcade.run.ticks==(1 if mode==3 else 0),"wait for first input")
 		layout()
 		match mode:
 			0:
@@ -251,7 +308,7 @@ func check_games() -> void:
 				check(arcade.field.fraction>0 and arcade.field.fraction<1,"crypt frame between ticks")
 				press(KEY_I)
 				advance(10)
-				check(arcade.phase=="pack" and arcade.run.ticks==8,"inventory freezes combat")
+				check(arcade.phase=="pack" and arcade.run.ticks==9,"inventory freezes combat")
 				click("Back   ·   I")
 				press(KEY_SPACE)
 				advance(1)
@@ -289,11 +346,12 @@ func check_games() -> void:
 	click("Back to games")
 	click("Play",3)
 	host.reply.call(true,{"ticket":"time","seed":99},200)
+	press(KEY_3)
 	press(KEY_SPACE)
 	advance(3)
 	host.game.game_menu=host
 	advance(1)
-	check(arcade.phase=="paused" and arcade.run.ticks==3,"game menu pauses play")
+	check(arcade.phase=="paused" and arcade.run.ticks==4,"game menu pauses play")
 	host.game.erase("game_menu")
 	press(KEY_ENTER)
 	arcade.run.ticks=Rules.LIMIT-1
@@ -302,8 +360,10 @@ func check_games() -> void:
 	click("Back to games")
 	click("Play",3)
 	host.reply.call(true,{"ticket":"route","seed":77},200)
+	press(KEY_1)
 	var crypt=arcade.run
 	var idle=Rules.create(3,77)
+	idle.tick(1)
 	for i in 37:idle.tick(0)
 	check(idle.hp==idle.maximum() and idle.warnings.size()==1,"Warning before the first hit")
 	for i in 500:idle.tick(0)
@@ -347,8 +407,9 @@ func check_games() -> void:
 			advance(1)
 		steps+=1
 	check(crypt.depth==2 and crypt.sealed and crypt.level>1 and crypt.area()==1,"defeat guardian and descend with gear")
-	check(prompts.size()==4 and crypt.gear.max()>0 and crypt.skills.max()>0,"skill, map, trade and loot choices")
+	check(prompts.has_all([crypt.MAP,crypt.SKILL,crypt.MARKET,crypt.LOOT]) and crypt.gear.max()>0 and crypt.skills.max()>0,"skill, map, trade and loot choices")
 	layout()
+	check_crypt_classes()
 	check_equipment()
 	arcade._menu()
 	click("Classics")
@@ -377,6 +438,9 @@ func route(run,goal:int) -> int:
 	return 0
 
 func crypt_move(run,i:int,n:int) -> int:
+	if run.draft==run.CLASS:return 1+n%3
+	if run.draft==run.SPRING:return 1 if run.hp<=run.maximum()-12 else 2
+	if run.draft==run.FORGE:return 1+n%3
 	if run.draft==run.MAP:
 		if run.allows(run.STAIRS):return run.STAIRS
 		for kind in [run.CHEST,run.TRADER]:

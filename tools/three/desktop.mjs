@@ -56,7 +56,7 @@ function diagnostic(text,stderr){
     // server-errors.ts emits vetted categories and source locations only.
     try{
       const data=JSON.parse(line);
-      if(data.event==="server.error"){
+      if(data.event==="server.error" || data.event==="server.connection"){
         const fields=[data.event,data.operation,data.kind,data.code,data.requestId,...(data.frames??[])];
         return fields.filter(f=>/^[\w.:-]{1,64}$/.test(String(f)) && f!=null).join(" ");
       }

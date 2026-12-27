@@ -15,6 +15,61 @@ export function exteriorDoor(plan:HomeLayout,wall:HomeLayout["walls"][number]){
   if(edge==="west"&&x===0)return [3,y] as const;
 }
 
+// Walk from the lot boundary through missing walls. A door, its glazing
+// and a garage opening all belong to the building even while open. The
+// exterior carries only exposed panels and merged roof rectangles.
+function envelope(level:ReturnType<typeof homeFloors>[number]){
+  const {width,height}=level,stride=width*2+1;
+  const edges=new Uint8Array(stride*(height*2+1)),yard=new Uint8Array(width*height);
+  const stack:number[]=[];
+  const center=(x:number,y:number)=>(2*y+1)*stride+2*x+1;
+  const offset:Record<string,number>={north:-stride,east:1,south:stride,west:-1};
+  for(const w of level.walls)edges[center(w.x,w.y)+offset[w.edge]!]=1;
+  if(level.garage){
+    const {x,y,width:span=8}=level.garage;
+    for(let i=0;i<span;i++)edges[center(x+i,y)-stride]=1;
+  }
+  function enter(cell:number,edge:number){
+    if(!edges[edge]&&!yard[cell]){yard[cell]=1;stack.push(cell);}
+  }
+  for(let x=0;x<width;x++){
+    enter(x,center(x,0)-stride);
+    enter(width*(height-1)+x,center(x,height-1)+stride);
+  }
+  for(let y=0;y<height;y++){
+    enter(y*width,center(0,y)-1);
+    enter((y+1)*width-1,center(width-1,y)+1);
+  }
+  while(stack.length){
+    const i=stack.pop()!,x=i%width,y=Math.floor(i/width),c=center(x,y);
+    if(x>0)enter(i-1,c-1);
+    if(x<width-1)enter(i+1,c+1);
+    if(y>0)enter(i-width,c-stride);
+    if(y<height-1)enter(i+width,c+stride);
+  }
+  type Strip=[number,number,number,number];
+  const cover:Strip[]=[],last=new Map<number,Strip>();
+  for(let y=0;y<height;y++){
+    let x=0;
+    while(x<width){
+      if(yard[y*width+x]){x++;continue;}
+      const left=x++;
+      while(x<width&&!yard[y*width+x])x++;
+      const prev=last.get(left);
+      if(prev&&prev[2]===x-left&&prev[1]+prev[3]===y)prev[3]++;
+      else{
+        const rect:Strip=[left,y,x-left,1];
+        cover.push(rect);
+        last.set(left,rect);
+      }
+    }
+  }
+  return {cover,exposed:(wall:HomeLayout["walls"][number])=>{
+    const cell=wall.y*width+wall.x;
+    return yard[cell]||yard[cell+(wall.edge==="south"?width:1)];
+  }};
+}
+
 // The four elevations are public. Only residents and people with access see
 // through the glass. Never include owner IDs, saved item IDs or occupancy.
 export function homeSnapshot(plan:HomeLayout,inside:boolean) {
@@ -42,7 +97,23 @@ export function homeSnapshot(plan:HomeLayout,inside:boolean) {
         }
       }
     }
-    const elevation={windows,...(runs.length?{gaps:runs}:{})};
+    // A house may be entirely inset from the deed. Public geometry needs
+    // its silhouette and openings, never the furnishings or wall finishes.
+    const shell:Array<[number,number,number,number,string]>=[];
+    const inset=runs.length?envelope(level):undefined;
+    if(inset){
+      const panels=level.walls.filter(w=>(w.edge==="east"&&w.x<width-1||w.edge==="south"&&w.y<height-1)&&inset.exposed(w));
+      panels.sort((a,b)=>a.edge.localeCompare(b.edge)||(a.edge==="east"?a.x-b.x||a.y-b.y:a.y-b.y||a.x-b.x));
+      for(const w of panels){
+        const dx=Number(w.edge==="south"),dy=1-dx,x=w.x+dy,y=w.y+dx;
+        const prev=shell.at(-1);
+        if(prev&&prev[4]===w.openingType&&prev[0]+prev[2]===x&&prev[1]+prev[3]===y&&!!prev[2]===!!dx){
+          prev[2]+=dx;prev[3]+=dy;
+        }else shell.push([x,y,dx,dy,w.openingType]);
+      }
+    }
+    const elevation={windows,...(runs.length?{gaps:runs}:{}),...(shell.length?{shell}:{}),
+      ...(inset?.cover.length?{cover:inset.cover}:{})};
     const walls:[number,number,number,number,string?][]=[];
     const paint:[number,number,number,string][]=[];
     const addWall=(x:number,y:number,dx:number,dy:number,style:string)=>{
@@ -51,7 +122,7 @@ export function homeSnapshot(plan:HomeLayout,inside:boolean) {
     for(const w of level.walls){
       if(w.openingType==="window"){
         const side=sides.indexOf(w.edge);
-        windows[side]!.push(side%2?w.y:w.x);
+        if([w.y,width-1-w.x,height-1-w.y,w.x][side]===0)windows[side]!.push(side%2?w.y:w.x);
       }else if(index===0&&w.openingType==="door"){
         const door=exteriorDoor(plan,w);
         if(door)doors[door[0]]!.push(door[1]);
@@ -99,7 +170,7 @@ export function homeSnapshot(plan:HomeLayout,inside:boolean) {
       ...(lining.length?{lining}:{}),...(controls.length?{controls}:{})};
   });
   for(const edge of doors)edge.sort((a,b)=>a-b);
-  return {width,height,levels,...(plan.buildSite?{buildSite:true}:{}),...(doors.some(edge=>edge.length)?{doors}:{})};
+  return {width,height,levels,...(plan.buildSite?{buildSite:true}:{}),...(plan.garage?{garage:plan.garage}:{}),...(doors.some(edge=>edge.length)?{doors}:{})};
 }
 
 // Keep the address directory small. The same nearby blocks that have a

@@ -101,7 +101,7 @@ func received(ok:bool,data:Dictionary,_code:int) -> void:
 func build() -> void:
 	controls.name.text=state.name+("    ·    Rental" if state.rental else "")
 	if state.has("yard"):controls.name.text+="    ·    %s    ·    %.2f acres"%[state.yard.parcel.name,state.yard.parcel.acres]
-	if kind=="home" and not state.rental and state.has("snapshot") and state.get("hasGarage",true):
+	if kind=="home" and not state.rental and state.has("snapshot") and not state.snapshot.get("buildSite",false) and state.get("hasGarage",true):
 		controls.garage=Catalog.button(paper,Rect2(617,20,280,50),"",move_garage,PALE,18)
 		controls.garage.tooltip_text="Swap the garage and driveway to the other side as viewed from the street. The garden follows."
 	controls.undo=Catalog.button(paper,Rect2(918,20,119,50),"Undo",history.bind(false))
