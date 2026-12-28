@@ -17,8 +17,9 @@ for(const kind of ["Client","Server"])test("Windows updater retires only inactiv
     return folder;
   }
   const current=fixture(3),old=fixture(1),running=fixture(2),mine=fixture(4,false),save=fixture(5),linked=fixture(6);
-  for(const [id,folder] of [[1,old],[3,current]]){
-    writeFileSync(join(folder,"rro-release.json"),JSON.stringify({tag:"playtest-"+id+"-1",version:"0.2.0-alpha.2+build."+id+".1"}));
+  const currentVersion=JSON.parse(readFileSync(new URL("../package.json",import.meta.url),"utf8")).version;
+  for(const [id,folder,version] of [[1,old,"0.2.0-alpha.2"],[3,current,currentVersion]]){
+    writeFileSync(join(folder,"rro-release.json"),JSON.stringify({tag:"playtest-"+id+"-1",version:version+"+build."+id+".1"}));
   }
   const data=kind==="Client"?"game":"app";
   const protect=(folder,name)=>{

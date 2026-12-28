@@ -31,7 +31,44 @@ class Visits:
 		for page in homes:paths.merge(planner.visits(page))
 		initial_routes=null
 
-var people:=People.new()
+# Only local pedestrians follow a known set of pavement and restaurant
+# routes. Networked players can be anywhere, including apartment stairs.
+class Pedestrians extends People:
+	var check_rear:=false
+	var eye:=Vector3.ZERO
+	var back:=Vector3.ZERO
+	var next_back:=Vector3.ZERO
+
+	func animate(dt:float) -> void:
+		if departed or not is_instance_valid(street):return
+		# A cabin can see behind itself in the mirrors. Keep all poses
+		# during driving, seat transitions and special camera views.
+		check_rear=street.camera and not street.driving() and not street.current_seat() and not street.exit_motion and not street.furniture.active()
+		if check_rear:
+			var camera:Camera3D=street.camera
+			eye=camera.position
+			back=camera.basis.z
+			# The walking camera updates later in this same frame.
+			next_back=Basis.from_euler(Vector3(street.tilt,street.aim,0.)).z
+		super.animate(dt)
+
+	func foot_surface(point:Vector2,height:float) -> float:
+		# Home walks stop outside on the porch. Use the same terrain
+		# triangle as floor_at, without testing every apartment stair.
+		var district=street.district
+		if district.plan.restaurant_bounds.has_point(point):
+			return street.surface_at(point,height)
+		return district.ground.height_at(point)
+
+	func pose_needed(g:Dictionary,gap:float) -> bool:
+		if gap<30. or not check_rear:return true
+		# Keep a wide margin for shadows and turns. Never pause motion,
+		# stride or the due timer. The first frame back in view writes
+		# the pose for the current step, even on an instant about-face.
+		var offset:Vector3=g.node.position-eye
+		return offset.dot(back)<10. or offset.dot(next_back)<10.
+
+var people:=Pedestrians.new()
 var city
 var paths:={}
 var commutes:Array[Dictionary]=[]

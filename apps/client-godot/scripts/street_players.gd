@@ -568,6 +568,12 @@ static func sit(actor,surface:float) -> void:
 		actor.orient("Shin"+side,Basis.IDENTITY)
 		actor.orient("Foot"+side,Basis.IDENTITY)
 
+func foot_surface(point:Vector2,height:float) -> float:
+	return street.surface_at(point,height) if street.has_method("surface_at") else height
+
+func pose_needed(_g:Dictionary,_gap:float) -> bool:
+	return true
+
 func advance(g:Dictionary,dt:float,now:float) -> void:
 	# Extrapolate along the reported velocity for up to 1.5 s, then ease there.
 	var lead:=clampf(now-float(g.heard),0.,1.5)
@@ -581,9 +587,8 @@ func advance(g:Dictionary,dt:float,now:float) -> void:
 	var point:=before.lerp(target if stairs else target+velocity*lead,blend)
 	if stairs:
 		var height:=lerpf(g.height,g.target_height,blend)
-		if street.has_method("surface_at"):
-			var tread:float=street.surface_at(point,height)
-			if is_finite(tread) and absf(tread-height)<.24:height=tread
+		var tread:=foot_surface(point,height)
+		if is_finite(tread) and absf(tread-height)<.24:height=tread
 		g.height=height
 	g.point=point
 	g.heading=lerp_angle(float(g.heading),float(g.yaw),1.-exp(-8.*dt))
@@ -608,7 +613,7 @@ func advance(g:Dictionary,dt:float,now:float) -> void:
 			g.tick=float(g.tick)+dt
 			var gap:=point.distance_to(street.position_2d)
 			var cadence:=1./60. if gap<15. else 1./24. if gap<30. else 1./12.
-			if float(g.tick)>=cadence:
+			if float(g.tick)>=cadence and pose_needed(g,gap):
 				g.tick=0.
 				var body:Actor=g.body
 				# Walking cannot occupy the inside of a bench. The reported

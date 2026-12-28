@@ -1,6 +1,6 @@
 # Runtime architecture
 
-**Package version** `0.2.0-alpha.2` · [December 20 Windows playtest](https://github.com/Maergoth/rro/releases/tag/playtest-50592022433-1) · [Verification and limits](design/PLAYTEST-DEC20.md)
+**Package version** [`0.3.0-alpha.3`](ALPHA_3_CHANGES.md) · [December 20 Windows playtest](https://github.com/Maergoth/rro/releases/tag/playtest-50592022433-1) · [Verification and limits](design/PLAYTEST-DEC20.md)
 
 **Career overrides** are defined in [the current implementation guide](CAREER.md). The desktop launcher starts the same game with a persistent local profile or connects to the configured shared world. See the guide for the crew, training, calendar and ability APIs.
 **Wire contract:** `rro.v1`  

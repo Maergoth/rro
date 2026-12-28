@@ -31,6 +31,10 @@ var last_position:=Vector2.INF
 var queued:Array[Dictionary]=[]
 var pending_boards:Array[Dictionary]=[]
 var retired:Array[String]=[]
+const SLICE_US:=1100
+# Keep room to start an indivisible facade or mesh upload. Let the
+# survey, signs and retiring blocks use this tick when already busy.
+const DRIVE_RESERVE_US:=800
 var window:Survey
 var preparing:Survey
 
@@ -226,7 +230,7 @@ func pump(city,at:Vector2,until:int) -> void:
 	if pending_boards:sign_at(city,pending_boards.pop_back(),at)
 	if Time.get_ticks_usec()>=until:return
 	if retired:clear(city,retired.pop_back())
-	if Time.get_ticks_usec()>=until:return
+	if Time.get_ticks_usec()+(DRIVE_RESERVE_US if riding else 0)>=until:return
 	if staging:
 		advance(city,until)
 		return
@@ -236,8 +240,15 @@ func pump(city,at:Vector2,until:int) -> void:
 
 func advance(city,until:int) -> void:
 	var shell:Block=staging.block
+	# When driving, a single storey, frontage or batch can use a full
+	# slice. Don't stack the next build on that frame simply because
+	# there were a few microseconds left. Coalesce the cheap steps.
+	if riding:until-=DRIVE_RESERVE_US
 	while shell.parts:
 		shell.assemble()
+		# The full street batch upload follows the yard or tower build.
+		# Even a cheap frontage can produce hundreds of instances.
+		if riding and shell.parts and shell.parts.front().get_method()==&"_bake":return
 		if Time.get_ticks_usec()>=until:return
 	if staging.remaining:
 		var row:Array=staging.remaining.back()
@@ -316,7 +327,7 @@ func collect_sign(city,at:Vector2,lot:Dictionary) -> void:
 		else:sign_at(city,lot,at)
 
 func stream(city,at:Vector2,rolling:=false,incremental:=false) -> void:
-	var until:=Time.get_ticks_usec()+1100
+	var until:=Time.get_ticks_usec()+SLICE_US
 	var cold:=not last_position.is_finite() or last_position.distance_squared_to(at)>100.*100.
 	last_position=at
 	if cold or (rolling and not riding):cancel_stage()
@@ -387,7 +398,9 @@ func consider(city,at:Vector2,lot:Dictionary,nearby:Dictionary) -> void:
 	var close:bool=not vacant and (distance<entry_radius+20. if loaded else not riding and distance<entry_radius)
 	var level:=landing(city,lot,close)
 	if staging.get("id")==lot.id:
-		if staging.close==close and staging.landing==level:return
+		# Always have solid geometry before a turn, tow or fast approach
+		# reaches the near ring, even with a partially queued outer shell.
+		if staging.close==close and staging.landing==level and (distance>32. or city.active.has(lot.id)):return
 		# An early sprint can change floors before the shell is complete.
 		# Always finish the permanent stairwell first. An incoming adjacent
 		# floor also remains useful while running in the same direction.
@@ -414,6 +427,13 @@ func build(city,lot:Dictionary,close:bool,stage:=false) -> void:
 		if city.active.has(lot.id):return
 		var grove:Block=city.make_block(lot.padCm*.01,lot.id)
 		grove.city_bounds=Rect2(lot.x,lot.z,lot.width,lot.depth)
+		if stage:
+			grove.hide()
+			city.buildings.erase(grove)
+			grove.parts.append(Frontage.plant_vacant.bind(grove,city.region,lot,city.ground))
+			grove.parts.append(grove._bake.bind(grove))
+			staging={"id":lot.id,"landing":0,"close":false,"block":grove,"remaining":[],"rooms":{},"layers":{},"at":last_position}
+			return
 		Frontage.plant_vacant(grove,city.region,lot,city.ground)
 		grove._bake(grove)
 		city.ground.register_block(grove)

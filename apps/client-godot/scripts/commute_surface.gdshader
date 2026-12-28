@@ -493,16 +493,7 @@ void fragment() {
 			vec2 inset=vec2(pier,beam);
 			vec2 aperture=smoothstep(inset-aa,inset+aa,edge);
 			float glass_area=aperture.x*aperture.y;
-			float recess=1.-.48*(1.-smoothstep(beam,beam+.125,1.-uv.y));
-			float blind=step(.49,id)*smoothstep(1.32-id-.055,1.32-id,uv.y);
-			float shade=1.-.14*(1.-smoothstep(.003,.023,abs(uv.y-.65)));
-			float glow=(1.-smoothstep(.08,.8,day))*(.062+occupied*.92);
-			vec3 inside=mix(vec3(.108,.16,.209),vec3(.555,.509,.411),blind)*(.55+.6*day);
-			inside+=glow*mix(vec3(.94,.66,.39),vec3(.68,.815,.87),id*id);
-			float stripe_reflect=.5+.5*sin(reflected.x*11.+reflected.z*17.+saved_floor.z);
-			vec3 skyline=mix(vec3(.19,.29,.39),vec3(.66,.81,.92),smoothstep(-.15,.69,reflected.y));
-			vec3 coat_color=mix(skyline*(.68+.32*stripe_reflect)*(.21+.79*day),reflection,.45);
-			vec3 pane=mix(inside,coat_color,clamp(.29+grazing*.52+.19*day,.18,.94))*recess*shade;
+			vec3 pane=city_glass(uv,aa,inset,view_dir,n,reflected,reflection,day,grazing,id,occupied,base);
 			lit=mix(lit,pane,glass_area);
 			direct*=1.-.94*glass_area;
 		}else if(house_pane){

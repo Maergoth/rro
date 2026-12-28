@@ -4,6 +4,46 @@ float trim_line(float d,float half_width,float aa){
 	return (1.-smoothstep(half_width-aa,half_width+aa,d))*min(1.,half_width/aa);
 }
 
+// Tags 218–222 share the same facade at street and skyline distances.
+// Shade reveals inside each bay. Keep the frame fixed to the wall while
+// the blinds sit behind it and the city reflection moves with the lens.
+vec3 city_glass(vec2 uv,vec2 aa,vec2 inset,vec3 v,vec3 n,vec3 ray,vec3 environment,
+		float day,float grazing,float id,float occupied,vec3 frame){
+	vec2 low=uv-inset;
+	vec2 high=1.-inset-uv;
+	float top=1.-smoothstep(.0,.155,high.y);
+	float shade=.69+.31*smoothstep(.0,.09,min(low.x,high.x));
+	float glow=(1.-smoothstep(.08,.8,day))*(.062+occupied*.92);
+	float head=1.29-id*.94;
+	float back_y=uv.y-.115*v.y/max(.32,dot(v,n));
+	float blind=step(.46,id)*smoothstep(head-aa.y,head+aa.y,back_y);
+	vec3 lining=mix(vec3(.046,.087,.107),vec3(.151,.193,.23),id);
+	vec3 room=mix(lining,vec3(.533,.484,.387),blind)*(.53+.59*day);
+	room+=glow*mix(vec3(1.,.66,.32),vec3(.68,.815,.87),id*id)*(1.-.35*blind);
+	// Broad alternating planes break the reflected roofline. No extra
+	// samples or reflection cameras. The night sky falls away behind lit rooms.
+	float side=ray.x*n.z-ray.z*n.x;
+	float opposite=fract(side*3.1+.27);
+	float roof=.10+.24*step(.35,opposite)+.12*step(.71,opposite);
+	float sky=smoothstep(roof-.046,roof+.046,ray.y);
+	vec3 skyline=mix(vec3(.071,.139,.205),vec3(.56,.77,.925),sky);
+	vec3 coat=mix(skyline*(.14+.86*day),environment,.46);
+	vec3 pane=mix(room,coat,.26+.41*grazing+.19*day);
+	pane*=shade*(1.-.43*top);
+	if(detail_level>0){
+		float close=1.-smoothstep(.023,.095,max(aa.x,aa.y));
+		float slat=trim_line(abs(fract((back_y-head)*23.)-.5),.12,aa.y*23.);
+		pane*=1.-close*blind*(.17*slat+.31*trim_line(abs(back_y-head),.011,aa.y));
+		float transom=high.y-(1.-2.*inset.y)*.23;
+		float gasket=max(trim_line(abs(transom),.011,aa.y),
+			max(trim_line(min(low.x,high.x),.019,aa.x),trim_line(min(low.y,high.y),.016,aa.y)));
+		float lip=max(trim_line(abs(low.y-.022),.006,aa.y),trim_line(abs(transom+.013),.005,aa.y));
+		pane=mix(pane,frame*(.14+.24*day),gasket*close);
+		pane+=lip*close*vec3(.24,.253,.24)*(.14+.86*day);
+	}
+	return pane;
+}
+
 void residence_finish(int skin,vec3 p,vec3 local_point,float dist,inout vec3 pigment,inout vec3 n){
 	float aa=clamp(.00056*dist,.001,.09);
 	if(skin==237){

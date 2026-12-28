@@ -1,7 +1,7 @@
 extends Control
 const Bindings=preload("res://scripts/control_bindings.gd")
 
-const CLIENT_VERSION := "0.2.0-alpha.2"
+const CLIENT_VERSION := "0.3.0-alpha.3"
 const TapService=preload("res://scripts/tap_service.gd")
 const Feedback=preload("res://scripts/player_feedback.gd")
 const Hitches=preload("res://scripts/frame_hitches.gd")

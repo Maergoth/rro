@@ -122,7 +122,26 @@ static func build(block,lot:Dictionary,place:Dictionary) -> void:
 			stair.part(block,2.46,H-.29,FACE-depth*.5,.12,.06,depth*.83,OPAL)
 		stair.part(block,s*(edge-.18),height*.5,FACE-.25,.38,height,.88,tile)
 		stair.part(block,s*1.68,height*.5,FACE+.05,.22,height,.26,band)
-		if s<0.:
+		if s<0. and japanese and w>2.4:
+			# Street-level timber screen and bronze drip edge. The blade
+			# starts above this eave. Never cross into the open right bay.
+			var span:=w-.46
+			var bronze:="ac8057"+Tag.BRUSHED
+			var lattice:="874a2a"+Tag.WOOD
+			stair.part(block,mid,.23,FACE+.088,span,.46,.25,FRAME)
+			stair.part(block,mid,.47,FACE+.16,span,.038,.19,bronze)
+			stair.part(block,mid,H-.26,FACE+.20,span+.18,.15,.54,band)
+			stair.part(block,mid,H-.227,FACE+.478,span+.21,.046,.04,bronze)
+			stair.part(block,mid,H-.35,FACE+.265,span-.15,.05,.12,OPAL)
+			for side:float in [-1.,1.]:
+				var post:=mid+side*(span*.5-.074)
+				stair.part(block,post,H*.5,FACE+.125,.14,H-.46,.22,lattice)
+				stair.part(block,post,.31,FACE+.13,.162,.16,.236,bronze)
+			var slats:=clampi(floori(span*2.),4,13)
+			var x0:=mid-span*.5+.23
+			for j in slats:
+				stair.part(block,x0+.112*j,H*.5+.035,FACE+.175,.052,H-.76,.142,lattice)
+		elif s<0.:
 			for j in 6:
 				stair.part(block,mid-w*.31+.146*j,H*.5,FACE+.19,.073,H-.23,.13,"96603f"+Tag.WOOD)
 		elif edge>4.5:
@@ -137,6 +156,10 @@ static func build(block,lot:Dictionary,place:Dictionary) -> void:
 			var y:=i*H
 			stair.part(block,mid,y+H-.14,FACE+.07,w,.275,.35,tile)
 			if i==0 and s>0.:continue
+			if i==0 and japanese and w>2.4:
+				stair.part(block,mid,H*.5+.035,FACE+.025,w-.58,H-.79,.085,WARM)
+				stair.part(block,mid,H*.5+.035,FACE+.108,.082,H-.79,.12,FRAME)
+				continue
 			var tint:=GLAZE if (seed_id+i*7+int(s))%5 else WARM
 			stair.part(block,mid,y+H*.54,FACE+.025,w-.58,H*.63,.085,tint)
 			stair.part(block,mid,y+H*.54,FACE+.10,.09,H*.66,.12,FRAME)

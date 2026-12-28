@@ -346,8 +346,40 @@ func journey(row:Dictionary,houses:Dictionary,custom:bool) -> void:
 			check(leaf.angle<.01 and absf(city.gallery-lot.padCm*.01)<.002,"Door failed to close or lost street height")
 	city.free()
 
+func drive_shell(site:Dictionary,houses:Dictionary,vacant:bool) -> void:
+	var lot:=site.duplicate()
+	if vacant:lot.model="plot"
+	label="driving shell "+lot.model
+	setup(lot,houses)
+	var props=city.parcels
+	var center:=Vector2(lot.centerX,lot.centerZ)
+	props.riding=true
+	props.sliced=true
+	props.last_position=center+Vector2(90.,0.)
+	props.build(city,lot,false)
+	var direct:District.Block=city.active[lot.id]
+	var solids:=direct.solids.duplicate()
+	var count:=direct.find_children("*","GeometryInstance3D",true,false).size()
+	props.clear(city,lot.id)
+	props.build(city,lot,false,true)
+	var shell:District.Block=props.staging.block
+	props.advance(city,Time.get_ticks_usec()+10000000)
+	check(not city.active.has(lot.id) and not shell.visible and not city.buildings.has(shell) and shell.parts,"Street batch uploaded or published during assembly")
+	props.advance(city,Time.get_ticks_usec()+10000000)
+	check(city.active.get(lot.id)==shell and shell.visible and city.buildings.has(shell),"Missing completed shell")
+	check(shell.solids==solids and shell.find_children("*","GeometryInstance3D",true,false).size()==count,"Staged shell lost collision or geometry")
+	props.clear(city,lot.id)
+	props.build(city,lot,false,true)
+	shell=props.staging.block
+	props.consider(city,center,lot,{})
+	check(shell.is_queued_for_deletion() and city.active.has(lot.id) and city.active[lot.id].solids==solids,"Reached the driving ring without solid geometry")
+	city.free()
+
 func run() -> void:
 	var data:Dictionary=JSON.parse_string(FileAccess.get_file_as_string(OS.get_environment("RRO_LATERAL")))
+	for vacant in [false,true]:
+		drive_shell(data.cases[1].site,data.houses,vacant)
+		await process_frame
 	apartments(data.cases[1].site,data.houses)
 	await process_frame
 	await tower_sprint(data.cases[1].site,data.houses)

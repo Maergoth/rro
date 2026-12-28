@@ -1,6 +1,6 @@
 # World upgrades and recovery
 
-The Alpha 2 build uses the existing `rro.v1` protocol and save family. Its game version is `0.2.0-alpha.2`. The database revision is a separate counter. The two Windows packages from the [December 20 playtest](design/PLAYTEST-DEC20.md) predate these checks.
+[Alpha 3](ALPHA_3_CHANGES.md) uses the existing `rro.v1` protocol and save family. Its game version is `0.3.0-alpha.3`. The database revision is a separate counter. The two Windows packages from the [December 20 playtest](design/PLAYTEST-DEC20.md) predate these checks.
 
 ## Before starting a new server version
 

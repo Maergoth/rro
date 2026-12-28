@@ -58,10 +58,16 @@ test("release tooling preserves the clean V1 artifact boundary", () => {
   const rootReadme = text("README.md");
   const gdd = text("docs/GAME_DESIGN_DOCUMENT.md");
 
-  assert.equal(packageJson.version, "0.2.0-alpha.2");
-  assert.equal(JSON.parse(text("package-lock.json")).packages[""].version,packageJson.version);
+  assert.equal(packageJson.version, "0.3.0-alpha.3");
+  const lock=JSON.parse(text("package-lock.json"));
+  assert.equal(lock.version,packageJson.version);
+  assert.equal(lock.packages[""].version,packageJson.version);
+  assert.ok(text("apps/server/src/index.ts").includes("Rush & Revenue Online Alpha 3 server listening"));
   assert.ok(text("apps/client-godot/scripts/main.gd").includes(`CLIENT_VERSION := "${packageJson.version}"`));
   assert.ok(text("apps/client-godot/project.godot").includes(`config/version="${packageJson.version}"`));
+  const preset=text("apps/client-godot/export_presets.cfg");
+  assert.ok(preset.includes(`application/file_version="${packageJson.version.split("-")[0]}.0"`));
+  assert.ok(preset.includes(`application/product_version="${packageJson.version}"`));
   assert.doesNotMatch(JSON.stringify(packageJson.scripts), /legacy|apps\/client(?!-godot)/);
   assert.match(release, /"legacy"/);
   assert.match(release, /RRO-Standalone-Server/);

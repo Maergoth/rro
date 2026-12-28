@@ -75,6 +75,6 @@ server.listen(config.port, config.host, () => {
   writeFileSync(controlTokenPath, controlToken, { encoding: "utf8", mode: 0o600 });
   live.start(config.estimateNpcRivals);
   capacity.start(db,config.tickRate,resolve(dirname(logPath),"server-capacity.jsonl"));
-  console.log(`Rush & Revenue Online Alpha 2 server listening at http://${config.host}:${config.port}`);
+  console.log(`Rush & Revenue Online Alpha 3 server listening at http://${config.host}:${config.port}`);
   console.log(`Protocol ${registry.manifest.protocol}; content ${registry.manifest.contentHash.slice(0, 12)}; database ${databasePath===":memory:"?"in memory":"on disk"}`);
 });
