@@ -144,10 +144,14 @@ func run() -> void:
 	restroom.animate(view,.04)
 	assert(not sound.last_fx.has("room/panel_slide"))
 	sound.room_sources[0].stop()
+	# The dummy mixer releases stopped playbacks on its own thread. Check
+	# that freeing the room actually releases the streams before we quit.
+	var pending:=sound.library.values().map(func(stream):return weakref(stream))
 	view.queue_free()
-	# Let the dummy mixer release the stopped Ogg playbacks after the last
-	# room and player leave the tree.
+	var deadline:=Time.get_ticks_msec()+2000
 	await process_frame
-	await create_timer(.25).timeout
+	while pending.any(func(ref):return ref.get_ref()!=null):
+		assert(Time.get_ticks_msec()<deadline,"The mixer retained a stream after the room closed")
+		await process_frame
 	print("Verified all ",Audio.EFFECTS.size()," effects, falls, bystander priority, tray drops, ticket printer, sliding doors, no replay, distance, ducking, mute and cleanup.")
 	quit()
