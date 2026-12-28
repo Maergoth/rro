@@ -109,6 +109,8 @@ func walk(city,goal:Vector2) -> bool:
 func enter_apartment(city,lot:Dictionary) -> Array:
 	var street=city.district
 	var stair=street.active[lot.id].apartments_by_id[lot.id]
+	assert(street.tours.has(lot.id),"First apartment absent at %s, ground %s, player %s, landing %s, tours %s"%[
+		lot.address,lot.padCm,street.gallery,street.parcels.landings.get(lot.id),street.parcels.tours.get(lot.id)])
 	var flat=street.tours[lot.id]
 	var turn:float=stair.TURN+.62
 	var porch:Vector2=stair.point(2.35,.85)

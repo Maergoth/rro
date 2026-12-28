@@ -87,6 +87,29 @@ func counts(p:Vector2) -> Dictionary:
 		push_error(district.region+" missing residences at spawn "+str(result))
 	return result
 
+# A cardinal facade on a diagonal street can point the camera straight
+# into a neighbour. Check both directions without moving the property.
+func street_view(p:Vector2,forward:Vector2) -> Array[Vector2]:
+	district.stream(p)
+	var sidewalk:=p-forward*4.
+	var target:=p+forward.orthogonal()*29.+forward*2.
+	var best:=-1
+	for step:float in [4.,7.,10.,1.]:
+		var eye:=p-forward*step
+		for sign_value:float in [1.,-1.]:
+			var point:=p+forward.orthogonal()*29.*sign_value+forward*2.
+			var clear:=0
+			for i in range(16):
+				var q:=eye.lerp(point,float(i)/29.)
+				if not district.clear_at(q,q,.22):break
+				clear+=1
+			if clear>best:
+				sidewalk=eye
+				target=point
+				best=clear
+			if best>=12:return [sidewalk,target]
+	return [sidewalk,target]
+
 func sample(id:String,houses:Dictionary) -> void:
 	var project:=read(id+".city")
 	if project.revision!=config.revision:
@@ -120,24 +143,23 @@ func sample(id:String,houses:Dictionary) -> void:
 	await capture("aerial",overhead,overhead+Vector2.UP*.1,215.,0.)
 	if id=="jp-kanto":
 		await capture("comparison",Vector2(335.52,7802.261),Vector2(350.521,7799.267),Neighborhood.EYE,2.)
+	var street:Array[Vector2]=[]
 	for site:Dictionary in project.sites:
 		var location:=Vector2(site.x,site.z)
 		var forward:=Vector2.UP.rotated(-site.yaw)
 		var along:=forward.orthogonal()
 		if site.type=="urban":
-			await capture(site.type,location-forward*4.,location+along*29.+forward*2.,Neighborhood.EYE,8.)
+			street=street_view(location,forward)
+			await capture(site.type,street[0],street[1],Neighborhood.EYE,8.)
 			await capture("urban-house",location-forward*11.,location+forward*4.+along*3.,Neighborhood.EYE,6.)
 			await capture("urban-gardens",location-forward*16.,location+forward*45.+along*6.,72.,14.)
 		else:
 			await capture(site.type,location,location+along*15.+forward*2.)
 			await capture(site.type+"-house",location-forward*7.,location+forward*8.+along*3.,Neighborhood.EYE,2.)
-	var night:Dictionary=project.sites.front()
-	var eye:=Vector2(night.x,night.z)
-	var face:=Vector2.UP.rotated(-night.yaw)
 	var dusk:={"localTime":"18:28","weather":{"cloud":.24}}
 	district.daylight._sample(dusk)
 	district.ground.lighting.sync_sun()
-	await capture("night",eye-face*4.,eye+face.orthogonal()*29.+face*2.,Neighborhood.EYE,8.)
+	await capture("night",street[0],street[1],Neighborhood.EYE,8.)
 	var file:=FileAccess.open(config.out.path_join(id+".json"),FileAccess.WRITE)
 	if not file:
 		failed=true

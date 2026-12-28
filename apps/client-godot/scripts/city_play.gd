@@ -194,8 +194,10 @@ func started(ok:bool,data:Dictionary,_status:int) -> void:
 	sync_homes(data.get("homes",[]))
 	player=Vector2(data.spawn.x,data.spawn.z)
 	aim=data.spawn.yaw
-	district.stream(player)
+	# Select the initial stair landing at the saved elevation, including
+	# upstairs reconnects and doorsteps on land below sea level.
 	district.gallery=vehicle_elevation(player) if data.spawn.get("ground") else data.spawn.y
+	district.stream(player)
 	if not data.spawn.get("ground"):player=district.parcels.resume(district,player)
 	if data.get("vehicle"):
 		vehicle=data.vehicle
