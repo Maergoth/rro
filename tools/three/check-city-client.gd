@@ -433,6 +433,10 @@ func dashboard(city) -> void:
 	seat.update(.016)
 
 func check_ride(driver) -> void:
+	# Both clients share one render thread in this review. Finish the
+	# driver's first street and shadow draws (including cold Vulkan
+	# pipelines) before starting the passenger's HTTP clock.
+	await cabin_frame(driver,"approach")
 	var guest:=Client.new()
 	root.add_child(guest)
 	guest.api.session_token=OS.get_environment("RRO_TEST_RIDE")

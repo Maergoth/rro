@@ -4,6 +4,16 @@ extends SceneTree
 const Walkers=preload("res://scripts/city_walkers.gd")
 const People=Walkers.People
 const Actor=People.Actor
+const Vehicle=preload("res://scripts/city_vehicle.gd")
+
+class PeerStreet extends Node:
+	var district=self
+	var vehicle_renderer:Vehicle.Look
+	var activity:={"window_scale":Vector3.ONE}
+	var paint:=ShaderMaterial.new()
+	var sunlight=self
+	func dress(actor:Actor,_roof:bool) -> void:
+		assert(actor.rig and actor.surfaces)
 
 class Rig extends Actor:
 	var writes:=0
@@ -51,7 +61,63 @@ func _initialize() -> void:
 	create_timer(8.).timeout.connect(quit.bind(1))
 	run.call_deferred()
 
+func start_outfit(peers:People,g:Dictionary) -> Actor:
+	# Load synchronously so worker timing cannot hide a cancellation.
+	peers.queue.erase(g.id)
+	peers.start(g)
+	peers.job.import.modules.clear()
+	peers.build_step()
+	return peers.job.actor
+
+func check_retirement() -> void:
+	var street:=PeerStreet.new()
+	root.add_child(street)
+	var camera:=Camera3D.new()
+	street.add_child(camera)
+	street.vehicle_renderer=Vehicle.renderer_for(camera)
+	street.paint.shader=preload("res://scripts/commute_surface.gdshader")
+	street.paint.set_shader_parameter("day",1.)
+	var peers:=People.new()
+	street.add_child(peers)
+	peers.watch_frontage(street)
+	var row:={"id":"AJones","x":1.,"z":2.,"yaw":0.,"look":{}}
+	for replace in [false,true]:
+		peers.sync([row])
+		var g:Dictionary=peers.others[row.id]
+		# Stop at the exact cut where the passenger accepted the ride.
+		var actor:=start_outfit(peers,g)
+		assert(actor.rig and not actor.visible)
+		await process_frame
+		var equipped:=actor.equip(["person","ines","tee","slacks"])
+		assert(equipped)
+		peers.tint()
+		if replace:peers.rebuild(g,"foot","")
+		else:
+			peers.sync([])
+			peers.sync([row])
+		peers.build_step()
+		assert(not peers.job and peers.queue.size()==1)
+		# Start the replacement with the same ID before the queued
+		# deletion runs. The old callback must not touch the new rig.
+		var next:Dictionary=peers.others[row.id]
+		var fresh:=start_outfit(peers,next)
+		await process_frame
+		assert(not is_instance_valid(actor) and is_instance_valid(fresh))
+		for piece:MeshInstance3D in fresh.find_children("*","MeshInstance3D",true,false):
+			assert(piece.mesh!=null)
+		while not next.has("body"):
+			peers.build_step()
+			await process_frame
+		assert(next.body.visible and next.body.rig and next.body.surfaces)
+		assert(not fresh.tree_exiting.is_connected(People.discard_partial.bind(fresh)))
+		peers.sync([])
+		await process_frame
+		assert(not is_instance_valid(next.body) and not peers.others)
+	street.free()
+	print("Interrupted passenger, replacement outfit and completed avatar retired")
+
 func run() -> void:
+	await check_retirement()
 	var city:=Street.new()
 	root.add_child(city)
 	city.add_child(city.camera)

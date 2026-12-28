@@ -516,6 +516,14 @@ func car_step(g:Dictionary) -> void:
 	place(g)
 	job={}
 
+# A ride or outfit change can remove an actor between clothing cuts.
+# Before style() owns the surface materials, release the instance's mesh
+# while its overrides are still alive. Only the interrupted actor is
+# touched, even if its ID already belongs to a new job.
+static func discard_partial(actor:Actor) -> void:
+	for piece:MeshInstance3D in actor.find_children("*","MeshInstance3D",true,false):
+		piece.mesh=null
+
 func body_step(g:Dictionary) -> void:
 	var render=renderer()
 	var started:=Time.get_ticks_usec()
@@ -523,6 +531,7 @@ func body_step(g:Dictionary) -> void:
 		if not job.import.advance(render):return
 		var fresh:=Actor.new()
 		fresh.hide()
+		fresh.tree_exiting.connect(discard_partial.bind(fresh),CONNECT_ONE_SHOT)
 		var root:Node3D=g.node
 		root.add_child(fresh)
 		job.actor=fresh
@@ -547,6 +556,7 @@ func body_step(g:Dictionary) -> void:
 		actor.rotation.y=PI
 		sit(actor,Bicycle.SEAT.y+.066)
 	else:actor.pose(1,0.,0.)
+	actor.tree_exiting.disconnect(discard_partial.bind(actor))
 	actor.show()
 	g.body=actor
 	job={}
