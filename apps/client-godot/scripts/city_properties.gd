@@ -135,6 +135,7 @@ func sign_at(city,lot:Dictionary,at:Vector2) -> void:
 
 func cancel_stage() -> void:
 	if not staging:return
+	for tour:Tour in staging.rooms.values():tour.close_batch()
 	staging.block.queue_free()
 	staging={}
 

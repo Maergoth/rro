@@ -12,6 +12,14 @@ const ArtImport=preload("res://runtime3d/look_render.gd").ArtImport
 class Source extends ArtImport:
 	var task:=-1
 
+	func ready() -> bool:
+		if task<0:return true
+		if not WorkerThreadPool.is_task_completed(task):return false
+		WorkerThreadPool.wait_for_task_completion(task)
+		task=-1
+		if not loader:decode()
+		return true
+
 	# A superseded room can disappear immediately. Join just this private
 	# import once it finishes, retaining no scene references in the meantime.
 	static func retire(source:Source) -> void:
@@ -41,17 +49,22 @@ func _start() -> void:
 		pending[path]=source
 		source.task=WorkerThreadPool.add_task(source.parse,false,"Restaurant fixture")
 
+# Incremental room builders may pause before placing a fixture. Join only
+# finished tasks and charge a main-thread decode (dummy driver) to this
+# slice before attempting to create the scene in the next one.
+func ready(path:String,until:int) -> bool:
+	var source:Source=pending.get(path)
+	return not source or (source.ready() and Time.get_ticks_usec()<until)
+
 func take(path:String) -> Node3D:
 	var source:Source=pending.get(path)
 	if not source:return null
 	pending.erase(path)
 	_start()
-	if not WorkerThreadPool.is_task_completed(source.task):
+	if not source.ready():
 		# An immediate walk-in must not wait for the worker queue.
 		Source.retire(source)
 		return null
-	WorkerThreadPool.wait_for_task_completion(source.task)
-	if not source.loader:source.decode()
 	if not source.state:return null
 	var start:=Time.get_ticks_usec()
 	var scene:=source.loader.generate_scene(source.state) as Node3D

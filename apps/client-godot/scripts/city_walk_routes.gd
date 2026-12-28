@@ -41,7 +41,12 @@ func vertex(p:Vector2) -> int:
 	return index
 
 func network(ground:Terrain,center:Vector2,radius:=330.) -> void:
-	survey=ground.survey
+	build_network(ground.survey,center,radius)
+
+# Only the immutable street survey is required. An individual AStar graph
+# and its buckets belong to one planner, never shared between tasks.
+func build_network(mapping:Terrain.Survey,center:Vector2,radius:float) -> void:
+	survey=mapping
 	var joints:={}
 	for id:int in survey.edges_near(center,radius):
 		var e:Array=survey.edges[id]

@@ -83,7 +83,9 @@ func sync(city,data:Dictionary) -> void:
 		city.tell(state.error)
 	elif companion and not previous:
 		city.tell("Riding with "+companion if driver_id else companion+" joined you.")
-	elif previous and not companion:
+	# A tow ends the ride for both players. Keep the driver's recovery
+	# destination and repair estimate from impact_result on screen.
+	elif previous and not companion and not data.get("recovery"):
 		city.tell(previous+" left the car.")
 
 func look(relative:Vector2) -> void:

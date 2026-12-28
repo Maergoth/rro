@@ -39,6 +39,52 @@ func check_curb(street:Street) -> void:
 	check(not walkers.waiting(here),"Resume after traffic "+street.region)
 	walkers.people.free()
 
+func wait_visits(walkers:People) -> void:
+	# Only this headless comparison waits. The live loop keeps the previous
+	# errands intact and polls once per pedestrian step.
+	var deadline:=Time.get_ticks_msec()+5000
+	while not WorkerThreadPool.is_task_completed(walkers.pending.task):
+		if Time.get_ticks_msec()>deadline:
+			check(false,"Sidewalk task timeout")
+			return
+		OS.delay_msec(1)
+
+func check_tile_change(street:Street) -> void:
+	var tile:=Routes.Terrain.tile_at(street.service_door)
+	var reference:=Routes.new()
+	reference.network(street.ground,(Vector2(tile)+Vector2.ONE*.5)*Routes.Terrain.PITCH,365.)
+	var expected:={}
+	for z in range(tile.y-1,tile.y+2):
+		for x in range(tile.x-1,tile.x+2):
+			expected.merge(reference.visits(street.origins.get(Vector2i(x,z),[])))
+	check(not expected.is_empty(),"Tokyo block needs active walkers")
+	var walkers:=People.new()
+	var old:=tile+Vector2i.LEFT
+	walkers.block=old
+	if expected:
+		var id:String=expected.keys()[0]
+		walkers.errands[id]=People.journey(id+"/visit",expected[id])
+		walkers.errands[id].delay=.65
+	walkers.neighborhood(street,tile)
+	check(walkers.pending!=null and walkers.block==old,"Tile change must queue, not solve inline")
+	wait_visits(walkers)
+	walkers.neighborhood(street,tile)
+	check(not walkers.pending and walkers.block==tile,"New routes published")
+	check(walkers.errands.keys()==expected.keys(),"Deterministic population")
+	for id:String in expected:
+		check(walkers.errands.has(id) and walkers.errands[id].path==expected[id],"Route changed "+id)
+	if expected:check(walkers.errands[expected.keys()[0]].delay==.65,"Crossing reset walker delay")
+	# Turn back before a completed search is consumed. It must be joined
+	# without replacing the current population or scheduling duplicate work.
+	walkers.neighborhood(street,old)
+	wait_visits(walkers)
+	walkers.neighborhood(street,tile)
+	check(not walkers.pending and walkers.block==tile and walkers.errands.keys()==expected.keys(),"Stale result applied")
+	walkers.neighborhood(street,old)
+	walkers.cancel_visits()
+	check(not walkers.pending,"Unloaded street still holds a job")
+	walkers.people.free()
+
 func _initialize() -> void:
 	if DisplayServer.get_name()!="headless" or not OS.get_environment("RRO_WALK_TEST"):
 		quit(1)
@@ -187,6 +233,7 @@ func run() -> void:
 		street.open_restaurant()
 		street.stream(Street.point(trip.unit.sign))
 		check_curb(street)
+		if data.region=="jp-kanto":check_tile_change(street)
 		var planner:=Routes.new()
 		var routes:=planner.plan(street)
 		check_shifts(street,routes)

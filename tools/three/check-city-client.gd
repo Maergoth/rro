@@ -957,6 +957,67 @@ func check_stop(city,kind:String) -> void:
 	print("Street service complete ",kind," at level ",stop.level)
 	await finish()
 
+func check_dresser(tour) -> void:
+	var view=tour.rooms[0]
+	assert(view.placements.size()==view.draft.plan.objects.size())
+	var drawer
+	for piece in view.placements.values():
+		if piece.definition=="dresser":drawer=piece.model
+	assert(drawer and drawer.has_node("Drawer"))
+	# A synchronous room and the streamed room must have identical geometry,
+	# normals, finish IDs and moving drawer. Keep this outside measured slices.
+	var reference=preload("res://scripts/home_furniture.gd").new()
+	reference.refresh_surfaces(view.library.relief)
+	var holder:=Node3D.new()
+	var standard=reference.place(view,holder,view.draft.catalog.dresser)
+	for path in [".","Drawer"]:
+		var mesh:Mesh=drawer.get_node(path).mesh
+		assert(mesh.surface_get_material(0)==view.art.paint)
+		assert(mesh.surface_get_arrays(0)==standard.get_node(path).mesh.surface_get_arrays(0))
+	holder.free()
+
+func check_return(city) -> void:
+	var district=city.district
+	# Mid-Atlantic stream fixture. Walk the same side of Coral Road, clear
+	# the furnished range, and walk back into the house without a teleport.
+	var lot:Dictionary=city.parcels[1212569] # 12 Coral Road, the cottage with a dresser
+	var id:String=lot.id
+	var before=district.tours[id]
+	check_dresser(before)
+	var survey=district.ground.survey
+	var porch:Vector2=before.door+Vector2.UP*.9
+	var edge:Vector2=survey.sidewalk(porch,8.8)
+	assert(edge.is_finite())
+	var direction:Vector2=survey.nearest_road(edge).direction
+	if direction.x<0.:direction=-direction
+	var far:Vector2=survey.nearest_road(edge+direction*64.).pos+Vector2.DOWN*8.8
+	far=edge+edge.direction_to(far)*64.
+	# Round the parked wagon before joining the surveyed pavement.
+	assert(walk(city,city.car.center+Vector2(5.,2.9)))
+	assert(walk(city,edge))
+	var samples:=PackedInt64Array()
+	for goal in [far,edge]:
+		var origin:Vector2=city.player
+		for step in range(1,1025):
+			assert(walk(city,origin.lerp(goal,float(step)/1024.)))
+			var began:=Time.get_ticks_usec()
+			district.stream(city.player,false,true)
+			samples.append(Time.get_ticks_usec()-began)
+			if step%8==0:await process_frame
+		if goal==far:
+			assert(not district.tours.has(id))
+			samples.clear()
+	var after=district.tours[id]
+	assert(after!=before)
+	check_dresser(after)
+	assert(walk(city,porch))
+	for i in 18:district.tick(city.player,.02,city.camera)
+	assert(walk(city,after.door+Vector2.DOWN*.75))
+	assert(after.bounds.has_point(city.player))
+	assert(walk(city,porch))
+	samples.sort()
+	print("On-foot return 64 m ",lot.address," us p95 ",samples[floori(samples.size()*.95)]," max ",samples[-1])
+
 # Measure synchronous geometry work separately from network timing and FPS.
 # Move a vehicle along the frontage, cross multiple streaming boundaries,
 # reverse and walk up to the original front door.
@@ -993,8 +1054,14 @@ func check_stream(city) -> void:
 	assert(not props.staging.is_empty() and not props.staging.rooms.is_empty())
 	var interrupted:String=props.staging.id
 	var shell=district.active[interrupted]
+	# Observe the queues without keeping the tour or batch alive. Both must
+	# retire before queue_free releases the room at the end of the frame.
+	var abandoned=props.staging.rooms.values().front().batch.models
+	var queued_sources:Array=abandoned.pending.values()
+	assert(queued_sources and queued_sources.all(func(source):return source.task>=0))
 	city.car.driver=true
 	district.stream(start,false,true)
+	assert(not abandoned.pending and not abandoned.paths and queued_sources.all(func(source):return source.task<0))
 	assert(props.staging.get("id")!=interrupted and district.active[interrupted]==shell and not props.built.get(interrupted,false))
 	city.car.driver=false
 	samples.clear()
@@ -1017,6 +1084,7 @@ func check_stream(city) -> void:
 			district.stream(start+Vector2.RIGHT*offset,false,true)
 			for id in retained:assert(district.tours.get(id)==retained[id])
 	assert(peak>0 and count>0)
+	if city.region=="us-mid-atlantic":await check_return(city)
 	print("Regional streaming complete")
 	await finish()
 

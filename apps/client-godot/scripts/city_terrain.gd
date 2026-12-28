@@ -234,11 +234,20 @@ class Patch:
 		var h:=lerpf(lerpf(elevation[i],elevation[i+1],u),lerpf(elevation[i+STRIDE],elevation[i+STRIDE+1],u),v)*.01
 		var key:=Vector2i((at/PITCH).floor())
 		if pads.has(key):
+			# Accumulate smoothstep weights relative to the terrain. A single
+			# shoulder keeps its original profile. Where shoulders overlap,
+			# each tends to its own deed height regardless of insertion order.
+			var total:=1.
 			for pad:Dictionary in pads[key]:
 				var box:Rect2=pad.box
 				var distance:=at.distance_to(at.clamp(box.position,box.end))
 				if distance<=0.:return pad.y
-				if distance<pad.reach:h=lerpf(pad.y,h,smoothstep(0.,pad.reach,distance))
+				if distance<pad.reach:
+					var t:=smoothstep(0.,pad.reach,distance)
+					var weight:=(1.-t)/maxf(t,1.e-12)
+					h+=pad.y*weight
+					total+=weight
+			return h/total
 		return h
 
 	static func vertex_height(p:Vector2,pads:Dictionary,elevation:PackedInt32Array) -> float:
@@ -276,11 +285,16 @@ class Patch:
 			for i in stride:
 				var k:=i+j*stride
 				var p:=positions[k]
-				var dx:=positions[k+1 if i+1<stride else k]-positions[k-1 if i else k]
-				var dz:=positions[k+stride if j+1<zs.size() else k]-positions[k-stride if j else k]
+				var dx:Vector3
+				var dz:Vector3
 				if not i or i+1==stride or not j or j+1==zs.size():
 					dx=Vector3(2.,sample_at(Vector2(p.x+1.,p.z),pads,elevation)-sample_at(Vector2(p.x-1.,p.z),pads,elevation),0.)
 					dz=Vector3(0.,sample_at(Vector2(p.x,p.z+1.),pads,elevation)-sample_at(Vector2(p.x,p.z-1.),pads,elevation),2.)
+				else:
+					# Cuts from other lots can leave slabs just centimetres wide.
+					# Bisect the two slopes, so widths don't bias the lighting.
+					dx=(positions[k+1]-p).normalized()+(p-positions[k-1]).normalized()
+					dz=(positions[k+stride]-p).normalized()+(p-positions[k-stride]).normalized()
 				normals.append(dz.cross(dx).normalized())
 				if i+1<stride and j+1<zs.size():
 					indices.append_array(PackedInt32Array([k,k+1,k+stride,k+1,k+stride+1,k+stride]))

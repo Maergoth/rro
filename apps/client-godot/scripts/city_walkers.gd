@@ -5,18 +5,41 @@ const Routes=preload("res://scripts/city_walk_routes.gd")
 const Residents=preload("res://scripts/city_residents.gd")
 const People=preload("res://scripts/street_players.gd")
 const Appearance=preload("res://runtime3d/appearance.gd")
+const Retirement=preload("res://scripts/worker_retirement.gd")
 const RANGE:=112.
 const INTERVAL:=.1
+const UNSET:=Vector2i(-999,-999)
+
+# Each worker gets a private graph and home records. The terrain creates a
+# fresh survey per region; its roads, shore and paving are read-only after
+# configuration. No street node or live pedestrian is accessed by this job.
+class Visits:
+	var tile:Vector2i
+	var survey:Routes.Terrain.Survey
+	var homes:Array[Array]=[]
+	var initial_routes:Routes
+	var paths:Dictionary={}
+	var task:=-1
+
+	func run() -> void:
+		if not homes:return
+		var planner:=initial_routes
+		if not planner:
+			planner=Routes.new()
+			var center:Vector2=(Vector2(tile)+Vector2.ONE*.5)*Routes.Terrain.PITCH
+			planner.build_network(survey,center,365.)
+		for page in homes:paths.merge(planner.visits(page))
+		initial_routes=null
+
 var people:=People.new()
 var city
 var paths:={}
 var commutes:Array[Dictionary]=[]
 var errands:={}
-var walks:Routes
-var hub:=Vector2.INF
+var pending:Visits
 var venue:=""
 var building:=0
-var block:=Vector2i(-999,-999)
+var block:=UNSET
 var clock:=0.
 var local_offset:=0.
 var next:=0.
@@ -26,6 +49,11 @@ func setup(control) -> void:
 	city=control
 	city.add_child(people)
 	people.watch_frontage(city)
+	people.tree_exiting.connect(cancel_visits,CONNECT_ONE_SHOT)
+
+func cancel_visits() -> void:
+	if pending:Retirement.submit(pending,pending.task)
+	pending=null
 
 func sync(data:Dictionary) -> void:
 	if not data.has("serverTime"):return
@@ -42,9 +70,9 @@ static func journey(id:String,path:PackedVector2Array) -> Dictionary:
 	for i in range(1,path.size()):
 		length+=path[i-1].distance_to(path[i])
 		stops.append(length)
-	var seed_value:=hash(id)
-	return {"id":id,"path":path,"stops":stops,"length":length,"speed":1.18+(seed_value%47)*.01,
-		"offset":seed_value%1799,"pause":3.+seed_value%4,"delay":0.}
+	var initial_routes_value:=hash(id)
+	return {"id":id,"path":path,"stops":stops,"length":length,"speed":1.18+(initial_routes_value%47)*.01,
+		"offset":initial_routes_value%1799,"pause":3.+initial_routes_value%4,"delay":0.}
 
 static func at_time(record:Dictionary,seconds:float) -> Dictionary:
 	var path:PackedVector2Array=record.path
@@ -76,13 +104,15 @@ static func at_time(record:Dictionary,seconds:float) -> Dictionary:
 
 func destinations() -> void:
 	var street=city.district
+	var tile:=Routes.Terrain.tile_at(city.player)
+	var initial_routes:Routes
 	if street.trip.restaurantId!=venue or building!=street.dining.get_instance_id():
+		cancel_visits()
 		building=street.dining.get_instance_id()
 		venue=street.trip.restaurantId
 		paths.clear()
-		walks=Routes.new()
-		hub=street.service_door
-		block=Vector2i(-999,-999)
+		var walks:=Routes.new()
+		block=UNSET
 		# Keep local visitors on the shortest walks. Crew may live farther
 		# away, on any connected route in the surveyed neighborhood.
 		var planned:=walks.plan(street,96)
@@ -96,23 +126,40 @@ func destinations() -> void:
 				var pool:Dictionary=city.traffic.carpool(commute)
 				if pool:commute.pool=pool
 			commutes.append(commute)
-	var tile:=Routes.Terrain.tile_at(city.player)
+		var center:Vector2=(Vector2(tile)+Vector2.ONE*.5)*Routes.Terrain.PITCH
+		if street.service_door.distance_to(center)<=125.:initial_routes=walks
+	neighborhood(street,tile,initial_routes)
+
+func neighborhood(street,tile:Vector2i,initial_routes:Routes=null) -> void:
+	# Keep walking the last routes until the entire replacement is ready.
+	# Coalesce rapid turns and teleports to one outstanding job. A stale
+	# result can never replace the active block, even on a same-frame U-turn.
+	if pending:
+		if not WorkerThreadPool.is_task_completed(pending.task):return
+		WorkerThreadPool.wait_for_task_completion(pending.task)
+		if pending.tile==tile:
+			var next_errands:={}
+			for id:String in pending.paths:
+				next_errands[id]=errands[id] if errands.has(id) else journey(id+"/visit",pending.paths[id])
+			errands=next_errands
+			block=tile
+		pending=null
 	if tile==block:return
-	block=tile
-	var center:Vector2=(Vector2(tile)+Vector2.ONE*.5)*Routes.Terrain.PITCH
-	if not walks or hub.distance_to(center)>125.:
-		hub=center
-		walks=Routes.new()
-		walks.network(street.ground,hub,365.)
-	var next_errands:={}
+	pending=Visits.new()
+	pending.tile=tile
+	pending.survey=street.ground.survey
+	pending.initial_routes=initial_routes
 	for z in range(tile.y-1,tile.y+2):
 		for x in range(tile.x-1,tile.x+2):
 			var key:=Vector2i(x,z)
 			if not street.origins.has(key):continue
-			var visits:=walks.visits(street.origins[key])
-			for id:String in visits:
-				next_errands[id]=errands[id] if errands.has(id) else journey(id+"/visit",visits[id])
-	errands=next_errands
+			var homes:=[]
+			# Home paths use scalar frontage data only. Do not duplicate
+			# nested plans or allow changes to a deed during a walk search.
+			for lot:Dictionary in street.origins[key]:
+				if lot.model!="plot":homes.append(lot.duplicate())
+			if homes:pending.homes.append(homes)
+	pending.task=WorkerThreadPool.add_task(pending.run,false,"Neighbourhood walks")
 
 func waiting(stop:Dictionary) -> bool:
 	var traffic=city.get("traffic")

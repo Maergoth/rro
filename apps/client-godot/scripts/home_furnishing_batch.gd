@@ -1,0 +1,90 @@
+extends RefCounted
+## The street and the editor use the same meshes and material IDs. Build the
+## expensive opaque furniture on private CPU buffers while the room assembles
+## its shell. Only the main thread touches the material cache or places nodes.
+const Furniture=preload("res://scripts/home_furniture.gd")
+const Geometry=preload("res://scripts/window_furniture.gd").Geometry
+const Retirement=preload("res://scripts/worker_retirement.gd")
+const Imports=preload("res://scripts/room_imports.gd")
+# These models use only the prepared shapes. Lamps need a second translucent
+# surface and specialist collections can create their own live fittings.
+const OPAQUE:=["dresser","wardrobe","bookcase","bed","sofa","armchair","shower","fridge","sink","coffee-table","tv"]
+
+class Bake:
+	var geometry:Geometry
+	var items:Array[Dictionary]=[]
+	var task:=-1
+
+	func run() -> void:
+		for item in items:geometry.generate(item)
+
+var bake:Bake
+var models:=Imports.new()
+
+func cached(meshes:Dictionary,id:String) -> bool:
+	if not meshes.has(id):return false
+	# Drawers and doors can reach the cache limit separately from the body.
+	if id=="dresser":return meshes.has("dresser-moving0")
+	if id=="wardrobe":return meshes.has("wardrobe-moving-1") and meshes.has("wardrobe-moving1")
+	return true
+
+func prepare(view) -> void:
+	var seen:={}
+	var prefabs:=[]
+	for obj in view.draft.plan.objects:
+		var id:String=obj.definitionId
+		if seen.has(id):continue
+		seen[id]=true
+		var def:Dictionary=view.draft.catalog[id]
+		if def.get("family",""):continue
+		if id in Furniture.PREFABS:
+			prefabs.append({"definitionId":Furniture.PREFABS[id]})
+		elif id in OPAQUE and not cached(view.art.meshes,id):
+			if not bake:bake=Bake.new()
+			bake.items.append({"id":id,"width":def.width,"height":def.height,"family":""})
+	if bake:
+		Geometry.prepare_shapes()
+		bake.geometry=Geometry.new(Geometry.shapes)
+		# Retain UVs for the room finish shader, including the sliding drawer.
+		bake.geometry.snapshot_only=false
+		bake.task=WorkerThreadPool.add_task(bake.run,false,"Home furnishing geometry")
+	if prefabs:models.prepare(view,prefabs)
+
+func install(view,until:int) -> bool:
+	if not bake:return true
+	if bake.task>=0:
+		if not WorkerThreadPool.is_task_completed(bake.task):return false
+		WorkerThreadPool.wait_for_task_completion(bake.task)
+		bake.task=-1
+	var art:Furniture=view.art
+	if not art.paint:art.refresh_surfaces(view.library.relief)
+	var buffers:=bake.geometry.buffers
+	for key in buffers.keys():
+		if not art.meshes.has(key):
+			var mesh:=ArrayMesh.new()
+			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,buffers[key])
+			mesh.surface_set_material(0,art.paint)
+			if art.meshes.size()>=128:art.meshes.erase(art.meshes.keys()[0])
+			art.meshes[key]=mesh
+		buffers.erase(key)
+		if Time.get_ticks_usec()>=until:return false
+	bake=null
+	return true
+
+func place(view,obj:Dictionary,until:int) -> bool:
+	var prefab:String=Furniture.PREFABS.get(obj.definitionId,"")
+	if prefab:
+		var key:String=view.ids[prefab]
+		var path:String=view.library.base_path+view.library.index[key].file
+		if not models.ready(path,until):return false
+		var previous:Callable=view.library.prepared_geometry
+		view.library.prepared_geometry=models.take
+		view.furnish(obj)
+		view.library.prepared_geometry=previous
+	else:view.furnish(obj)
+	return true
+
+func cancel() -> void:
+	models.cancel()
+	if bake and bake.task>=0:Retirement.submit(bake,bake.task)
+	bake=null

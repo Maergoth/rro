@@ -54,7 +54,9 @@ func contains(p:Vector2,level:float) -> bool:
 # Only complete rooms join the shared world and the walking solver.
 var room_span:Vector2i
 var state:Dictionary
+const Furnishing=preload("res://scripts/home_furnishing_batch.gd")
 var partial:Room
+var batch:Furnishing
 var cursor:=0
 var count:=0
 
@@ -81,6 +83,17 @@ func publish(city) -> void:
 		var previous:World3D=view.viewport_3d.world_3d
 		if previous!=city.get_world_3d():view.viewport_3d.world_3d=city.get_world_3d()
 
+# The staged block is freed at the end of the frame. Release any outstanding
+# CPU work while the tour still owns the worker receivers. The exit signal
+# also covers a district leaving the scene during the approach.
+func close_batch() -> void:
+	if not batch:return
+	if is_instance_valid(partial) and partial.tree_exiting.is_connected(batch.cancel):
+		partial.tree_exiting.disconnect(batch.cancel)
+	batch.cancel()
+	batch=null
+	partial=null
+
 func advance(city,block:Block,until:int) -> bool:
 	var i:=rooms.size()
 	var view:=partial
@@ -102,6 +115,9 @@ func advance(city,block:Block,until:int) -> bool:
 			partial=view
 			cursor=0
 			view.setup(draft,true,true)
+			batch=Furnishing.new()
+			batch.prepare(view)
+			view.tree_exiting.connect(batch.cancel,CONNECT_ONE_SHOT)
 			return false
 		view.setup(draft)
 		view.perspective(true)
@@ -110,13 +126,14 @@ func advance(city,block:Block,until:int) -> bool:
 		if view.prepared_room:
 			if not view.furnish_slice(maxi(1,until-Time.get_ticks_usec())):return false
 			if Time.get_ticks_usec()>=until:return false
+		if not batch.install(view,until):return false
 		var items:Array=view.draft.plan.objects
 		while cursor<items.size():
-			view.furnish(items[cursor])
+			if not batch.place(view,items[cursor],until):return false
 			cursor+=1
 			if Time.get_ticks_usec()>=until:return false
 		if not view.finish_approach(until):return false
-		partial=null
+		close_batch()
 	# Continue the normal wall and furniture solver over the edge of a
 	# deed. An unfinished yard or a side door has no invisible boundary.
 	if i==0 and open_ground:
