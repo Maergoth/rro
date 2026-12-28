@@ -94,10 +94,12 @@ func build() -> void:
 	view.viewport_3d.size=Vector2i(1920,1080)
 	view.viewport_3d.add_child(view.room)
 	view.viewport_3d.add_child(front)
-	var paint:=ShaderMaterial.new()
-	paint.shader=preload("res://scripts/streetscape.gdshader")
-	front.build_shop({"_paint":paint,"solids":[],"PAINT":["62382d"],"SIGN":["b96a33"]},
+	var block:=preload("res://scripts/commute_block.gd").new()
+	block._paint=ShaderMaterial.new()
+	block._paint.shader=preload("res://scripts/streetscape.gdshader")
+	front.build_shop(block,
 		{"name":"Test room","x":10.,"z":10.,"facing":1.,"style":0,"lit":true,"buildWidth":24,"buildHeight":12})
+	block.free()
 	front.transform=front.placement.affine_inverse().translated(Vector3(-4,0,-3))
 	front.reveal(true)
 	view.street_canopy=front.canopy
