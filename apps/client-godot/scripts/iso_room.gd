@@ -1128,6 +1128,7 @@ func _street_ids(data:Dictionary) -> Dictionary:
 
 func _sync_players(data:Dictionary,local_id:String) -> void:
 	var seen: Dictionary={}
+	var flights:Array=commercial.stairs if commercial else []
 	var aliases:=_street_ids(data) if street_room and local_id else {}
 	var loads:={}
 	var trays:=serving_trays.loads(data)
@@ -1150,7 +1151,7 @@ func _sync_players(data:Dictionary,local_id:String) -> void:
 		if street_room:actors[id].street_key=aliases.get(id,"") if id!=local_id else ""
 		BusTub.sync(self,actors[id],int(loads.get(id,0)))
 		serving_trays.sync(self,actors[id],{} if loads.has(id) else trays.get(id,{}))
-		Walk.track_player(actors[id],p,int(data.get("serverTime",0)),id==local_id)
+		Walk.track_player(actors[id],p,int(data.get("serverTime",0)),id==local_id,flights)
 		if p.get("washingUntil"):
 			actors[id].wash_until=Time.get_ticks_msec()+int(p.washingUntil)-int(data.serverTime)
 		else:actors[id].erase("wash_until")

@@ -11,6 +11,9 @@ The [regional atlas](CITY_GEOGRAPHY.md) and [property guide](CITY_PROPERTY.md) c
 - In a live local night shift, the street camera originally drew indoor surfaces by skylight alone. It now uses the room's ambient light at the entrance, with the same light level through the host stand and kitchen. The district owns the sky. Four repeated OpenGL street loads held texture memory steady after this fix. The RT engine logs a reflection warning even for a minimal ray query. Its main device created the pipeline and dispatched hardware rays.
 - A temporary world created from `98f5fbb` retained 131 mapped restaurants, an active party and all nine worker positions when converting a 24 by 16 plan into a 32 by 40 site. Crew paths now remap the previous coordinates before reusing aisle nodes.
 
+- On a live test shift two employee connections and a separate street client followed a cook up a detached annex staircase and back. The street client used to cut the corner at a landing. Interpolating through the stair edges cut the largest measured height error from 15.7 cm to less than 0.01 mm on that route. Repeat `check-walk-playback.gd` at 30, 120 and 240 Hz.
+- At 800 × 450 and 3840 × 2160, local Forward+ snapshots covered the host stand, crew panel, cleanup markers, fountain labels, and a drink before and during a drag. The stand and POS identify held tables. Joined tables count once per seated party. A live sale and delivery in both installed renderers remain separate checks.
+
 ## Completed work and review notes
 
 Read [R&R Feedback → Game to-do](https://docs.google.com/document/d/11b_U4LugXkMo5MpdpSNsfX0vsiLt77NKbtMN1x7Uxt4/edit?tab=t.hcmukpqk2awj) for the open list. Update it after verification and leave the contributor tabs alone. The notes below record completed work and the limits of its evidence. Use the release workflow and its published artifacts to identify the deployed version.

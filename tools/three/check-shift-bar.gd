@@ -313,6 +313,27 @@ func run() -> void:
 	game.on_realtime_snapshot(data.active)
 	await frame("open")
 	assert(bar.phase.text=="Open" and not bar.actions.is_visible_in_tree())
+	var seat_test:Dictionary=data.active.duplicate(true)
+	seat_test.parties=[{"id":"a","state":"waiting"}]
+	seat_test.hostStand={"tables":[null,{},{"partyId":null},{"partyId":"a","held":true}]}
+	var prep=game.prep_strip
+	prep.refresh(seat_test)
+	assert("1 party waiting" in prep.notice.text and "seated" not in prep.notice.text)
+	seat_test.parties.append({"id":"b","state":"ordering"})
+	seat_test.hostStand.tables=[{"partyId":"b"},{"partyId":"b"}]
+	prep.refresh(seat_test)
+	assert("1 party seated" in prep.notice.text and "1 party waiting" in prep.notice.text)
+	seat_test.hostStand.tables.append({"partyId":"a"})
+	prep.refresh(seat_test)
+	assert("2 parties seated" in prep.notice.text and "waiting" not in prep.notice.text)
+	seat_test.hostStand.floorTables=[null,{},{"partyId":null,"sat":false},{"partyId":"a","held":true,"sat":false},
+		{"partyId":"b","held":true,"sat":true},{"partyId":"b","held":true,"sat":true}]
+	prep.refresh(seat_test)
+	assert("1 party seated" in prep.notice.text and "1 party waiting" in prep.notice.text)
+	seat_test.hostStand.floorTables[3].sat=true
+	prep.refresh(seat_test)
+	assert("2 parties seated" in prep.notice.text and "waiting" not in prep.notice.text)
+	prep.refresh(data.active)
 	await inventory_check()
 	await check_rush(data.active)
 	var request:Dictionary=data.active.duplicate(true)

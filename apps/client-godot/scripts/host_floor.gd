@@ -9,8 +9,8 @@ const INK:=Color("102b39")
 const BAR:=Color("753f39")
 const LINE:=Color("7296a1")
 const PAPER:=Color("edf6ee")
-enum State { EMPTY, SAT, BLOCKED, WIPE }
-const STATES:=["Empty","Sat","Blocked","Wipe"]
+enum State { EMPTY, SAT, BLOCKED, WIPE, HELD }
+const STATES:=["Empty","Sat","Blocked","Wipe","Held"]
 const WALLS:={"north":[Vector2.ZERO,Vector2.RIGHT],"south":[Vector2.DOWN,Vector2.ONE],
 	"west":[Vector2.ZERO,Vector2.DOWN],"east":[Vector2.RIGHT,Vector2.ONE]}
 var tables:Dictionary={}
@@ -52,11 +52,16 @@ func setup(room,snapshot:Dictionary,interactive:=false) -> void:
 	var stand:Dictionary=snapshot.hostStand
 	var cleaning:=wipes(snapshot)
 	for t in stand.floorTables:
+		if not t is Dictionary or not t.get("tableObjectId"):continue
 		var party=t.get("partyId")
 		# A hold for training, cleaning or incoming guests is independent
 		# of both physical occupancy and the host's seating preference.
 		var blocked:bool=t.get("blocked",false)
-		var state:=State.SAT if t.get("sat",false) else State.WIPE if cleaning.has(t.tableObjectId.trim_suffix("/2")) else State.BLOCKED if blocked else State.EMPTY
+		var state:=State.EMPTY
+		if t.get("sat",false):state=State.SAT
+		elif cleaning.has(t.tableObjectId.trim_suffix("/2")):state=State.WIPE
+		elif blocked:state=State.BLOCKED
+		elif t.get("held",false):state=State.HELD
 		tables[t.tableObjectId]={"label":t.label,"seats":int(t.seats),"status":state,"party":party,
 			"blocked":blocked,"serverId":t.get("serverId"),
 			"sectionIndex":int(t.get("sectionIndex",-1)),"serverName":t.get("serverName")}
@@ -264,6 +269,11 @@ static func draw_marker(canvas:CanvasItem,at:Vector2,state:int,radius:float) -> 
 	match state:
 		State.EMPTY:canvas.draw_circle(at,radius-1.,Color("b8d1d8"),false,1.7,true)
 		State.SAT:canvas.draw_circle(at,radius,PAPER,true,-1.,true)
+		State.HELD:
+			# A pause symbol distinguishes a hold from a filled seat even without color.
+			for side in [-1.,1.]:
+				var x:Vector2=at+Vector2.RIGHT*side*radius*.35
+				canvas.draw_line(x-Vector2.DOWN*radius*.70,x+Vector2.DOWN*radius*.70,Color("99dbff"),2.4,true)
 		State.WIPE:
 			canvas.draw_circle(at,radius,Color("ffca77"),true,-1.,true)
 			canvas.draw_line(at-Vector2(radius*.6,0),at+Vector2(radius*.6,0),INK,2.,true)

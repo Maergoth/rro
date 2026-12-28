@@ -104,7 +104,40 @@ func _rejected_walk() -> void:
 	walk.sample(Vector2.UP)
 	assert(walk.sequence==28 and walk.position.y<3.)
 
+func _stair_playback(fps:int) -> void:
+	var flights:=[{"x":4,"y":21,"level":0},{"x":26,"y":21,"level":0},{"x":26,"y":21,"level":1}]
+	var body:=Node3D.new()
+	for base:float in [0.,3.]:
+		body.position=Vector3(13.75,base,14.25)
+		var actor:={"actor":body,"goal":body.position,"path":[],"yaw":0.}
+		# An observer on the street receives sparse poses without movePath.
+		# Walk up through the two landing transitions, then down in one packet.
+		var stamp:=0
+		for z:float in [27.07,25.,22.16,21.5,28.5]:
+			stamp+=1000
+			var packet:={"x":27.5,"y":z,"elevation":base+clampf((28.-z)*.5,0.,3.)}
+			Walk.track_player(actor,packet,stamp,false,flights)
+			for frame in 3*fps:
+				Walk.advance_walk(actor,1./fps)
+				var height:=base+clampf(14.-body.position.z,0.,3.)
+				assert(absf(body.position.y-height)<.001,"Remote walker left the ramp.")
+				if not actor.path:break
+			assert(not actor.path and body.position.is_equal_approx(actor.goal))
+		# A crew member receives explicit intermediate waypoints. Keep
+		# the server turn at mid-flight and both threshold heights.
+		var packet:={"x":27.5,"y":21.5,"elevation":base+3.,"moveSeq":60,"movePath":[[30,27.5,25.,base+1.5]]}
+		Walk.track_player(actor,packet,stamp+1000,false,flights)
+		assert(actor.path.size()==4 and actor.path[1]==Vector3(13.75,base+1.5,12.5))
+	# A flat room can sit above the stairs. Do not attach an actor
+	# crossing it to the flight beneath the floor.
+	body.position=Vector3(13.75,9.,14.25)
+	var upper:={"actor":body,"goal":body.position,"path":[],"yaw":0.}
+	Walk.track_player(upper,{"x":27.5,"y":21.5,"elevation":9.},1000,false,flights)
+	assert(upper.path.size()==1 and upper.path[0].y==9.)
+	body.free()
+
 func _initialize() -> void:
+	for fps in [30,120,240]:_stair_playback(fps)
 	_rejected_walk()
 	for fps in [30,60,90,120,144,165,240]:_steady_motion(fps)
 	_table_corner(false)
@@ -173,5 +206,5 @@ func _initialize() -> void:
 	cart.models.mop.free()
 	view.lens.free()
 	body.free()
-	print("Verified booth and eight-top prediction, continuous 120 Hz movement, turns, camera correction and stable bucket.")
+	print("Verified remote stair landings, booth and eight-top prediction, continuous 120 Hz movement, turns, camera correction and stable bucket.")
 	quit()

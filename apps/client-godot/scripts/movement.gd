@@ -9,7 +9,12 @@ const WALL_RADIUS := .4
 const FAST_DRAIN := 10.0 / 3600.0
 var map: Dictionary = {}
 const STOREY:=3.
+const TOP_EDGE:=1.
+const BOTTOM_EDGE:=7.
 var elevation:=0.
+
+static func _rise(dz:float) -> float:
+	return (BOTTOM_EDGE-dz)*STOREY/(BOTTOM_EDGE-TOP_EDGE)
 
 # Matches commercial-walk.ts. Landings are a tile deep at each end.
 static func stair_height(flights:Array,target:Vector2,prior:float) -> float:
@@ -19,8 +24,8 @@ static func stair_height(flights:Array,target:Vector2,prior:float) -> float:
 		if prior<bottom-.001 or prior>bottom+STOREY+.001:continue
 		var dx:=target.x-float(flight.x)
 		var dz:=target.y-float(flight.y)
-		if dx<=0. or dx>=3. or dz<=1. or dz>=7.:continue
-		var h:=bottom+(7.-dz)*STOREY/6.
+		if dx<=0. or dx>=3. or dz<=TOP_EDGE or dz>=BOTTOM_EDGE:continue
+		var h:=bottom+_rise(dz)
 		return INF if absf(h-prior)>.20 or dx<.35 or dx>2.65 else h
 	return level if absf(prior-level)<.20 else INF
 
@@ -111,7 +116,32 @@ static func queue_walk(entry:Dictionary,points:Array,stamp:int) -> void:
 	var seconds:=clampf((stamp-last)*.001,.1,1.) if stamp>last else 1.
 	entry.walk_speed=clampf(distance/(seconds+.08),.05,3.)
 
-static func track_player(entry:Dictionary,p:Dictionary,stamp:int,local:bool) -> void:
+# Public street snapshots omit the employee's movement history. Split the
+# interpolated footprint at each landing once per packet, so even a single
+# step spanning a whole flight follows both flat sections and the ramp.
+static func _stair_bends(points:Array[Vector3],flights:Array,a:Vector3,b:Vector3) -> void:
+	if is_equal_approx(a.y,b.y) or is_equal_approx(a.z,b.z):return
+	for flight:Dictionary in flights:
+		var bottom:=float(flight.level)*STOREY
+		var da:=a.z*2.-float(flight.y)
+		var db:=b.z*2.-float(flight.y)
+		var first:=clampf(da,TOP_EDGE,BOTTOM_EDGE)
+		var last:=clampf(db,TOP_EDGE,BOTTOM_EDGE)
+		if first==last or (first==da and last==db):continue
+		var h1:=bottom+_rise(first)
+		var h2:=bottom+_rise(last)
+		if absf(a.y-h1)>.001 or absf(b.y-h2)>.001:continue
+		# Parallel flights can share these rows. Only bend the segment
+		# when both ends of the sloped portion are inside this flight.
+		var start:=a.lerp(b,inverse_lerp(da,db,first))
+		var end:=a.lerp(b,inverse_lerp(da,db,last))
+		var x:=float(flight.x)
+		if minf(start.x,end.x)*2.<=x or maxf(start.x,end.x)*2.>=x+3.:continue
+		if first!=da:points.append(Vector3(start.x,h1,start.z))
+		if last!=db:points.append(Vector3(end.x,h2,end.z))
+		return
+
+static func track_player(entry:Dictionary,p:Dictionary,stamp:int,local:bool,flights:Array=[]) -> void:
 	var point:=Vector3(p.x*.5,p.get("elevation",0.),p.y*.5)
 	var sequence_id:=int(p.get("moveSeq",0))
 	var previous:=int(entry.get("move_seq",sequence_id))
@@ -126,9 +156,12 @@ static func track_player(entry:Dictionary,p:Dictionary,stamp:int,local:bool) -> 
 		if int(bend[0])<=previous or int(bend[0])>=sequence_id:continue
 		var next:=Vector3(bend[1]*.5,bend[3] if bend.size()>3 else 0.,bend[2]*.5)
 		if last.distance_squared_to(next)>.000001:
+			if flights:_stair_bends(points,flights,last,next)
 			points.append(next)
 			last=next
-	if not point.is_equal_approx(last):points.append(point)
+	if not point.is_equal_approx(last):
+		if flights:_stair_bends(points,flights,last,point)
+		points.append(point)
 	queue_walk(entry,points,stamp)
 
 static func advance_walk(entry:Dictionary,delta:float) -> float:

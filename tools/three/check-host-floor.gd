@@ -105,7 +105,7 @@ func check_table_shapes() -> void:
 	root.add_child(plan)
 	plan.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var layout:={"width":43,"height":13,"walls":[],"cells":[],"objects":[]}
-	var stand:={"floorTables":[],"tables":[]}
+	var stand:={"floorTables":[null,{}],"tables":[]}
 	var models:=Node3D.new()
 	var view:={"placed":{},"library":room.iso.library,"map_hash":0,"diners":preload("res://scripts/live_diners.gd").new()}
 	for row in 2:
@@ -131,7 +131,9 @@ func check_table_shapes() -> void:
 		for pose:Transform2D in table.chairs:
 			assert(table.grid.has_point(table.grid.get_center()+pose.origin))
 	assert(plan.tables["table-square-2"].chairs[0].origin.normalized().is_equal_approx(Vector2.RIGHT))
-	assert(HostFloor.status_text(plan.tables["table-round-2"])=="Empty")
+	assert(HostFloor.status_text(plan.tables["table-round-2"])=="Held")
+	assert(HostFloor.status_text(plan.tables["table-round-5"])=="Empty")
+	assert(plan.available==2)
 	assert(HostFloor.status_text(plan.tables["table-round-3"])=="Sat")
 	assert(HostFloor.status_text(plan.tables["table-round-6"])=="Sat · Blocked")
 	assert(HostFloor.status_text(plan.tables["table-round-8"])=="Blocked")
@@ -335,7 +337,7 @@ func run() -> void:
 	for t in data.hostStand.floorTables:
 		assert(plan.tables[t.tableObjectId].label==t.label)
 		assert(plan.tables[t.tableObjectId].sectionIndex==t.sectionIndex)
-		assert(HostFloor.status_text(plan.tables[t.tableObjectId])==("Sat" if t.sat else "Empty"))
+		assert(HostFloor.status_text(plan.tables[t.tableObjectId])==("Sat" if t.sat else "Held" if t.held else "Empty"))
 	for s in data.layout.tableSlides:
 		assert(plan.tables[s.id].grid.position==Vector2(s.x,s.y))
 	var empty:Dictionary=data.hostStand.floorTables.filter(func(t):return not t.held).front()

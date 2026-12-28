@@ -22,6 +22,7 @@ var limit:=8
 var can_seat:=false
 var can_edit_menu:=false
 var circulation:=0
+var seated:=0
 var lobby_size:=0
 var npc_house:=false
 var seating_request:=""
@@ -146,13 +147,31 @@ func refresh(snapshot: Dictionary) -> void:
 	can_seat=not npc_house and (game.current_role_id=="manager" or proprietor)
 	can_edit_menu=game.current_role_id in ["chef","manager"] or (not npc_house and proprietor)
 	plan.staffing(game,snapshot.restaurant,proprietor,until>0 and not closed)
-	circulation=snapshot.get("parties",[]).size()
+	var parties:Array=snapshot.get("parties",[])
+	circulation=parties.size()
+	seated=_seated_parties(parties,snapshot.get("hostStand",{}))
 	alert={} if npc_house else snapshot.get("stockAlert",{})
 	no_stock=snapshot.has("proteinDrawer") and not snapshot.proteinDrawer.any(func(p):return p.portions>0)
 	in_cooler=snapshot.get("drawers",[]).any(func(d):return d.kind=="protein" and d.items.any(func(p):return p.reserve>0))
 	has_whole=snapshot.get("wholeStock",[]).any(func(p):return p.units>0)
 	if not eligible:asking=false
 	_render()
+
+# A party can hold several tables before anyone sits down. The floor plan
+# marks actual seats. Older snapshots only list parties in the host rotation.
+static func _seated_parties(parties:Array,stand:Dictionary) -> int:
+	var floor_plan:=stand.has("floorTables")
+	var sitting:={}
+	for row in stand.get("floorTables",stand.get("tables",[])):
+		if not row is Dictionary or not row.get("partyId"):continue
+		if row.get("sat",not floor_plan and not row.get("held",false)):sitting[row.partyId]=true
+	var count:=0
+	var has_plan:=floor_plan or stand.has("tables")
+	for party in parties:
+		if not party is Dictionary:continue
+		var sat:bool=sitting.has(party.get("id")) if has_plan else party.get("state")!="waiting"
+		if sat:count+=1
+	return count
 
 func _reset() -> void:
 	hide()
@@ -237,7 +256,11 @@ func _render() -> void:
 	elif limit==0:
 		notice.text="New arrivals paused. Operating costs continue."
 	elif not seconds:
-		notice.text=("%d parties seated   ·   "%circulation if circulation!=1 else "1 party seated   ·   ")+("Last seating %d min before close."%(seating_lead+last_minutes) if seating_lead else "Slow arrivals to give the kitchen time to catch up.")
+		var waiting_count:=circulation-seated
+		var summary:="1 party seated" if seated==1 else "%d parties seated"%seated
+		if waiting_count:
+			summary=("1 party waiting" if waiting_count==1 else "%d parties waiting"%waiting_count)+("   ·   "+summary if seated else "")
+		notice.text=summary+"   ·   "+("Last seating %d min before close."%(seating_lead+last_minutes) if seating_lead else "Slow arrivals to give the kitchen time to catch up.")
 	elif limit==3:
 		notice.text="Up to three parties at once."
 	elif no_stock and has_whole:
