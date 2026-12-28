@@ -1,48 +1,35 @@
 // The launcher owns the pipes for the whole session, including the local
 // server and additional Godot windows. Godot keeps its normal file logger.
 import {spawn} from "node:child_process";
-import {appendFileSync,existsSync,mkdirSync,readFileSync,renameSync,statSync} from "node:fs";
+import {appendFileSync,existsSync,mkdirSync,renameSync,statSync} from "node:fs";
 import {dirname,isAbsolute,join,resolve} from "node:path";
 import {homedir} from "node:os";
 import {stripVTControlCharacters} from "node:util";
 
 const rtxFiles=["godot.windows.editor.x86_64.exe","sl.interposer.dll","sl.common.dll","sl.dlss.dll","nvngx_dlss.dll"];
 // A Linux install can be read-only. Keep the world independent of the
-// versioned game directory, and read the same preferences as Godot.
+// versioned game directory.
 export function desktopPaths(env=process.env,platform=process.platform){
-  if(platform!=="linux")return {profile:"data",run:"run",settings:env.APPDATA&&join(env.APPDATA,"Godot")};
+  if(platform!=="linux")return {profile:"data",run:"run"};
   const home=env.HOME||homedir();
   const data=isAbsolute(env.XDG_DATA_HOME||"")?env.XDG_DATA_HOME:join(home,".local","share");
   const state=isAbsolute(env.XDG_STATE_HOME||"")?env.XDG_STATE_HOME:join(home,".local","state");
-  return {profile:join(data,"rush-revenue-online"),run:join(state,"rush-revenue-online"),settings:join(data,"godot")};
-}
-function preference(appData){
-  if(!appData)return;
-  try{
-    const cfg=readFileSync(join(appData,"app_userdata","Rush & Revenue Online","display.cfg"),"utf8");
-    let display=false;
-    for(const text of cfg.split(/\r?\n/)){
-      const line=text.trim();
-      if(line.startsWith("["))display=line==="[display]";
-      const match=display && /^renderer\s*=\s*"(OpenGL|Vulkan|RTX)"\s*(?:;.*)?$/.exec(line);
-      if(match)return match[1];
-    }
-  }catch{/* A new profile has no settings yet. */}
+  return {profile:join(data,"rush-revenue-online"),run:join(state,"rush-revenue-online")};
 }
 
-export function desktopRuntime(flags,root=process.cwd(),env=process.env,platform=process.platform){
+export function desktopRuntime(root=process.cwd(),env=process.env,platform=process.platform){
   const engine=join(root,"run","rtx-test","engine");
-  const linux=platform==="linux";
-  const available=!linux && rtxFiles.every(file=>existsSync(join(engine,file)));
-  const requested=flags.includes("--gl")?"OpenGL":flags.includes("--vulkan")?"Vulkan":
-    flags.includes("--rtx")?"RTX":preference(desktopPaths(env,platform).settings)??(available?"RTX":"Vulkan");
-  const fallback=requested==="RTX" && !available;
-  const renderer=fallback?"Vulkan":requested;
-  const standard=env.RRO_STANDARD_GODOT||env.GODOT||"godot";
-  return {renderer,fallback,flag:renderer==="RTX"?"--rtx":renderer==="Vulkan"?"--vulkan":"--gl",
-    project:renderer==="RTX"?"run/rtx-test/client":"apps/client-godot",
-    env:{...env,RRO_STANDARD_GODOT:standard,GODOT:renderer==="RTX"?join(engine,rtxFiles[0]):standard,
-      RRO_RENDERERS:available?"OpenGL,Vulkan,RTX":"OpenGL,Vulkan"}};
+  const rtx=platform==="win32" && rtxFiles.every(file=>existsSync(join(engine,file)));
+  const launchEnv={...env,GODOT:rtx?join(engine,rtxFiles[0]):env.GODOT||"godot"};
+  delete launchEnv.RRO_RENDERERS;
+  delete launchEnv.RRO_STANDARD_GODOT;
+  return {rtx,project:rtx?"run/rtx-test/client":"apps/client-godot",env:launchEnv};
+}
+
+export function desktopClientArgs({rtx,env}){
+  const args=rtx?["--path","run/rtx-test/client"]:
+    env.RRO_CLIENT_PACK?["--main-pack",env.RRO_CLIENT_PACK]:["--path","apps/client-godot"];
+  return [...args,"--rendering-method","forward_plus","--rendering-driver","vulkan"];
 }
 
 // Only retain the transport operation and response metadata. Validation
@@ -116,48 +103,55 @@ export function runQuiet(stage,program,args,env,log){
   });
 }
 
-// Only the window host can tell a graphics startup failure from a later
-// crash. Never retry merely because the client returned a nonzero exit code.
-export const failedBeforeStartup=Symbol("graphics startup failed");
+const driverMessage="Rush & Revenue Online requires Vulkan. Update your graphics driver from NVIDIA, AMD or Intel, then restart the game. If the problem continues, check that your graphics card supports Vulkan.";
 
-// Keep the local service and the window's seat alive while replacing only
-// the graphics process. Exit 75 is reserved by main.gd for Restart now.
-export async function runDesktopWindow(flag,play,env=process.env,root=process.cwd(),log=desktopLog(),platform=process.platform){
-  let runtime=desktopRuntime([flag],root,env,platform);
-  for(;;){
-    const status=await play(runtime);
-    const retry=status===failedBeforeStartup;
-    if(retry && runtime.flag==="--gl")return 1;
-    if(!retry && status!==75)return status;
-    const next=desktopRuntime(retry?[runtime.flag==="--rtx"?"--vulkan":"--gl"]:[],root,env,platform);
-    if(next.flag===runtime.flag){
-      log("desktop","Restart requested without a different available renderer");
-      return 1;
+// Startup output arrives on two streams and can split in the middle of a
+// word. Keep the tails separate and retain only the classification for logs.
+export function graphicsStartup(){
+  const tails={};
+  let started=false,graphicsError=false,projectError=false;
+  return {
+    observe(pipe,chunk){
+      if(started)return;
+      const line=(tails[pipe]??"")+chunk;
+      tails[pipe]=line.slice(-512);
+      started=/Client v[^\r\n]+ started|Title menu ready/.test(line);
+      started ||= /Vulkan [\d.]+ - Forward\+ - (?:Streamline - )?Using Device/.test(line);
+      graphicsError ||= line.split(/[\r\n]+/).some(part=>/\bVK_ERROR_\w+/i.test(part) ||
+        /vulkan|vkCreateInstance|display driver|rendering device|graphics driver|video (?:card )?driver/i.test(part) &&
+        /error|fail|unable|cannot|could not|no suitable|not supported|not available|not found|not to support/i.test(part));
+      projectError ||= /SCRIPT ERROR:|project\.godot|\.pck\b|project data|failed to load (?:script|resource)|main scene/i.test(line);
+    },
+    driverFailed(code){
+      return code!==null && code!==0 && !started && graphicsError && !projectError;
     }
-    log("desktop",retry?runtime.renderer+" failed at startup, retrying with "+next.renderer:"Restarting "+runtime.renderer+" as "+next.renderer);
-    if(next.project!==runtime.project && env.RRO_SOURCE_CLIENT==="1"){
-      if(next.renderer==="RTX" && await runQuiet("stage RTX",process.execPath,["tools/three/rtx-stage.mjs"],next.env,log))return 1;
-      if(await runQuiet("import",next.env.GODOT,["--headless","--path",next.project,"--import"],next.env,log))return 1;
-    }
-    runtime=next;
-  }
+  };
+}
+
+// Play.cmd suppresses the host's stdout and stderr. Show a native message
+// only when the actual desktop client diagnosed a Vulkan startup failure.
+export function showDriverError(platform=process.platform,run=runQuiet,log=desktopLog()){
+  log("desktop",driverMessage);
+  if(platform!=="win32")return;
+  const host=join(process.env.SystemRoot||"C:\\Windows","System32","WindowsPowerShell","v1.0","powershell.exe");
+  const command="Add-Type -AssemblyName System.Windows.Forms; [void][System.Windows.Forms.MessageBox]::Show('"+driverMessage+"','Vulkan required','OK','Error')";
+  return run("driver message",host,["-NoProfile","-NonInteractive","-Command",command],process.env,log);
 }
 
 export async function launchDesktop(flags){
-  const log=desktopLog(),{renderer,fallback,flag,project,env}=desktopRuntime(flags);
-  env.RRO_SOURCE_CLIENT=flags.includes("--source")?"1":"0";
-  log("desktop",fallback?"RTX runtime missing, using "+renderer:"Starting "+renderer);
+  const log=desktopLog(),{rtx,project,env}=desktopRuntime();
+  log("desktop",rtx?"Starting Vulkan with RTX":"Starting Vulkan");
   const steps=[];
   if(flags.includes("--source")){
     if(!existsSync("node_modules/typescript/bin/tsc")||!existsSync("node_modules/meshoptimizer/package.json"))
       steps.push(process.platform==="win32"?["install",process.env.ComSpec||"cmd.exe",["/d","/c","npm ci"]]:["install","npm",["ci"]]);
     steps.push(["build",process.execPath,["node_modules/typescript/bin/tsc","-p","apps/server/tsconfig.json"]],
       ["stage",process.execPath,["tools/three/stage.mjs"]]);
-    if(renderer==="RTX")steps.push(["stage RTX",process.execPath,["tools/three/rtx-stage.mjs"]]);
+    if(rtx)steps.push(["stage RTX",process.execPath,["tools/three/rtx-stage.mjs"]]);
   }
   if(flags.includes("--source") || flags.includes("--portable") && !existsSync(join(project,".godot/global_script_class_cache.cfg")))
     steps.push(["import",env.GODOT,["--headless","--path",project,"--import"]]);
-  steps.push(["session",process.execPath,["--no-warnings","tools/three/career.mjs","--desktop-host",flag]]);
+  steps.push(["session",process.execPath,["--no-warnings","tools/three/career.mjs","--desktop-host",...(rtx?["--rtx"]:[])]]);
   for(const [stage,program,args] of steps){
     const status=await runQuiet(stage,program,args,env,log);
     if(status)return status;

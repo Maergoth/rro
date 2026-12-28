@@ -33,7 +33,7 @@ const live=new LiveService(db,reg,10,5),server=createHttpServer(db,reg,live);
 server.listen(0,"127.0.0.1");
 await once(server,"listening");
 try{
-  const mode=process.argv.includes("--capture")?["--rendering-method","gl_compatibility","--position","-32000,-32000","--resolution","1600x900"]:["--headless"];
+  const mode=process.argv.includes("--capture")?["--rendering-method","forward_plus","--rendering-driver","vulkan","--position","-32000,-32000","--resolution","1600x900"]:["--headless"];
   const child=spawn(process.env.GODOT??"godot",[...mode,"--audio-driver","Dummy","--path","apps/client-godot",
     "--script","../../tools/three/check-home-visits.gd"],{env:{...process.env,APPDATA:root,LOCALAPPDATA:root,XDG_DATA_HOME:root,
     RRO_TEST_URL:"http://127.0.0.1:"+server.address().port,RRO_TEST_OWNER:a.sessionToken,RRO_TEST_FRIEND:b.sessionToken},

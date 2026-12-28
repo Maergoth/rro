@@ -32,7 +32,7 @@ const launch = String.raw`
     # Keep both the launcher and game on loopback. Use the packaged engine
     # with a scripted SceneTree so no window or desktop input is needed.
     function Read-PublicWorld { return $env:FIXTURE_ORIGIN }
-    function Get-ClientRenderer { return 'OpenGL' }
+    function Test-RTXRuntime { return $false }
     $makeInfo = (Get-Command New-ClientStartInfo).ScriptBlock
     function New-ClientStartInfo($exe,$game,$method,$driver,$log) {
       $info = & $makeInfo $exe $game $method $driver $log

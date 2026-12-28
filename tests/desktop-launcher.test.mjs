@@ -4,102 +4,108 @@ import {copyFileSync,mkdirSync,mkdtempSync,readFileSync,readdirSync,rmSync,statS
 import {tmpdir} from "node:os";
 import {join,resolve} from "node:path";
 import {test} from "node:test";
-import {desktopLog,desktopPaths,desktopRuntime,failedBeforeStartup,runDesktopWindow} from "../tools/three/desktop.mjs";
+import {desktopClientArgs,desktopLog,desktopPaths,desktopRuntime,graphicsStartup,showDriverError} from "../tools/three/desktop.mjs";
 
 function fixture(t){
   const root=mkdtempSync(join(tmpdir(),"rro desktop-"));
   t.after(()=>rmSync(root,{recursive:true,force:true}));
-  const env={...process.env,APPDATA:root,HOME:root,XDG_DATA_HOME:join(root,"xdg"),XDG_STATE_HOME:join(root,"state"),GODOT:"standard-godot"};
+  const env={...process.env,APPDATA:root,HOME:root,XDG_DATA_HOME:join(root,"xdg"),XDG_STATE_HOME:join(root,"state"),GODOT:"standard-godot",RRO_RENDERERS:"OpenGL,Vulkan,RTX",RRO_STANDARD_GODOT:"obsolete"};
   const profile=join(root,"Godot","app_userdata","Rush & Revenue Online");
   mkdirSync(profile,{recursive:true});
   const cfg=text=>writeFileSync(join(profile,"display.cfg"),text);
-  const runtime=(...flags)=>desktopRuntime(flags,root,env,"win32");
+  const runtime=()=>desktopRuntime(root,env,"win32");
   return {root,env,cfg,runtime};
 }
 
-test("Linux prefers Vulkan, accepts OpenGL and keeps the local world outside the installation",async t=>{
+test("Linux uses only Forward+ Vulkan and keeps the local world outside the installation",t=>{
   const {root,env}=fixture(t);
   const paths=desktopPaths(env,"linux");
-  const runtime=(...flags)=>desktopRuntime(flags,root,env,"linux");
   assert.equal(paths.profile,join(root,"xdg","rush-revenue-online"));
   assert.equal(paths.run,join(root,"state","rush-revenue-online"));
-  assert.equal(desktopPaths({HOME:root},"linux").settings,join(root,".local","share","godot"));
-  assert.equal(runtime().flag,"--vulkan");
-  assert.equal(runtime("--rtx").env.RRO_RENDERERS,"OpenGL,Vulkan");
-  const folder=join(paths.settings,"app_userdata","Rush & Revenue Online");
+  assert.equal(desktopPaths({HOME:root},"linux").profile,join(root,".local","share","rush-revenue-online"));
+  const folder=join(root,"xdg","godot","app_userdata","Rush & Revenue Online");
   mkdirSync(folder,{recursive:true});
   writeFileSync(join(folder,"display.cfg"),'[display]\nrenderer="OpenGL"');
-  assert.equal(runtime().flag,"--gl");
-  assert.equal(runtime("--vulkan").flag,"--vulkan");
-  const seen=[];
-  const result=await runDesktopWindow("--vulkan",r=>seen.push(r.flag)===1?75:0,env,root,()=>{},"linux");
-  assert.deepEqual(seen,["--vulkan","--gl"]);
-  assert.equal(result,0);
+  installRTX(root);
+  const run=desktopRuntime(root,env,"linux");
+  assert.equal(run.rtx,false);
+  assert.equal(run.env.GODOT,"standard-godot");
+  assert.equal(run.env.RRO_RENDERERS,undefined);
+  assert.deepEqual(desktopClientArgs(run),["--path","apps/client-godot","--rendering-method","forward_plus","--rendering-driver","vulkan"]);
 });
 
-test("desktop respects display renderer and explicit shortcuts, including an incomplete RTX installation",t=>{
-  const {root,cfg,runtime}=fixture(t);
-  assert.equal(runtime().renderer,"Vulkan");
-  cfg('[other]\nrenderer="Vulkan"');
-  assert.equal(runtime().renderer,"Vulkan");
-  cfg('[display]\r\nrenderer = "Vulkan"\r\n');
-  assert.equal(runtime().renderer,"Vulkan");
-  assert.equal(runtime("--gl").renderer,"OpenGL");
-  cfg('[display]\nrenderer="RTX"');
+function installRTX(root,complete=true){
   const engine=join(root,"run","rtx-test","engine");
   mkdirSync(engine,{recursive:true});
   for(const file of ["godot.windows.editor.x86_64.exe","sl.interposer.dll","sl.common.dll","sl.dlss.dll"])
     writeFileSync(join(engine,file),"");
-  assert.equal(runtime().fallback,true);
-  assert.equal(runtime("--rtx").renderer,"Vulkan");
-  assert.equal(runtime().env.RRO_RENDERERS,"OpenGL,Vulkan");
+  if(complete)writeFileSync(join(engine,"nvngx_dlss.dll"),"");
+  return engine;
+}
+
+test("Windows ignores stale renderer preferences for both Vulkan builds",t=>{
+  const {root,env,cfg,runtime}=fixture(t);
+  const engine=installRTX(root,false);
+  for(const setting of ["OpenGL","Vulkan","RTX"]){
+    cfg('[display]\r\nrenderer = "'+setting+'"\r\n');
+    const run=runtime();
+    assert.equal(run.rtx,false);
+    assert.equal(run.env.RRO_RENDERERS,undefined);
+    assert.deepEqual(desktopClientArgs(run),["--path","apps/client-godot","--rendering-method","forward_plus","--rendering-driver","vulkan"]);
+  }
+  assert.deepEqual(desktopClientArgs({rtx:false,env:{...env,RRO_CLIENT_PACK:"fixture.pck"}}),
+    ["--main-pack","fixture.pck","--rendering-method","forward_plus","--rendering-driver","vulkan"]);
   writeFileSync(join(engine,"nvngx_dlss.dll"),"");
-  assert.equal(runtime().renderer,"RTX");
-  assert.equal(runtime().env.GODOT,join(engine,"godot.windows.editor.x86_64.exe"));
-  assert.equal(runtime().project,"run/rtx-test/client");
-  assert.equal(runtime().env.RRO_RENDERERS,"OpenGL,Vulkan,RTX");
-  assert.equal(runtime("--vulkan").renderer,"Vulkan");
-  assert.equal(runtime("--vulkan").env.GODOT,"standard-godot");
-  assert.equal(runtime("--gl").project,"apps/client-godot");
+  for(const setting of ["OpenGL","Vulkan","RTX"]){
+    cfg('[display]\nrenderer="'+setting+'"');
+    const run=runtime();
+    assert.equal(run.rtx,true);
+    assert.equal(run.env.GODOT,join(engine,"godot.windows.editor.x86_64.exe"));
+    assert.equal(run.env.RRO_RENDERERS,undefined);
+    assert.deepEqual(desktopClientArgs(run),["--path","run/rtx-test/client","--rendering-method","forward_plus","--rendering-driver","vulkan"]);
+  }
 });
 
-test("Restart now replaces just the selected engine, ignores the original shortcut, and never loops on an unchanged preference",async t=>{
-  const {root,env,cfg}=fixture(t);
-  const engine=join(root,"run","rtx-test","engine");
-  mkdirSync(engine,{recursive:true});
-  for(const file of ["godot.windows.editor.x86_64.exe","sl.interposer.dll","sl.common.dll","sl.dlss.dll","nvngx_dlss.dll"])
-    writeFileSync(join(engine,file),"");
-  const seen=[];
-  const status=await runDesktopWindow("--rtx",runtime=>{
-    seen.push([runtime.renderer,runtime.env.GODOT]);
-    if(seen.length===3)return 0;
-    cfg('[display]\nrenderer="'+(seen.length===1?"Vulkan":"OpenGL")+'"');
-    return 75;
-  },desktopRuntime(["--rtx"],root,env,"win32").env,root,()=>{},"win32");
-  assert.equal(status,0);
-  assert.deepEqual(seen,[["RTX",join(engine,"godot.windows.editor.x86_64.exe")],["Vulkan","standard-godot"],["OpenGL","standard-godot"]]);
-  assert.equal(await runDesktopWindow("--gl",()=>75,env,root,()=>{},"win32"),1);
-  assert.equal(await runDesktopWindow("--gl",()=>7,env,root,()=>{}),7);
+test("driver notices require a failed Vulkan startup, never a later crash or missing game files",()=>{
+  function driverFailed(out,err,code=9){
+    const boot=graphicsStartup();
+    for(const text of out)boot.observe("stdout",text);
+    for(const text of err)boot.observe("stderr",text);
+    return boot.driverFailed(code);
+  }
+  const driver=["ERROR: Cannot initialize Vul","kan driver"];
+  assert.ok(driverFailed([],driver));
+  assert.ok(driverFailed(["Your video card drivers seem not to support the required Vulkan version."],[]));
+  assert.ok(driverFailed([],["vkCreateInstance returned VK_ERROR_INCOMPATIBLE_DRIVER"]));
+  assert.ok(!driverFailed(["Vulkan 1.4.357 - Forward+ - Using Dev","ice #0: NVIDIA"],driver));
+  assert.ok(!driverFailed(["Vulkan 1.4.357 - Forward+ - Streamline - Using Device #0: NVIDIA"],driver));
+  assert.ok(!driverFailed(["Client v42.1 sta","rted"],driver));
+  assert.ok(!driverFailed(["Title menu ready"],driver));
+  assert.ok(!driverFailed([],["Cannot open project.pck in Vulkan build"]));
+  assert.ok(!driverFailed([],["SCRIPT ERROR: Invalid use of Vulkan"]));
+  assert.ok(!driverFailed([],["Missing game files"]));
+  assert.ok(!driverFailed([],[]));
+  assert.ok(!driverFailed([],driver,0));
+  assert.ok(!driverFailed([],driver,null));
 });
 
-test("Windows prefers the complete DLSS build and falls back only during startup",async t=>{
-  const {root,cfg,env,runtime}=fixture(t);
-  const engine=join(root,"run","rtx-test","engine");
-  mkdirSync(engine,{recursive:true});
-  for(const name of ["godot.windows.editor.x86_64.exe","sl.interposer.dll","sl.common.dll","sl.dlss.dll","nvngx_dlss.dll"])
-    writeFileSync(join(engine,name),"");
-  assert.equal(runtime().flag,"--rtx");
-  assert.equal(runtime("--vulkan").renderer,"Vulkan");
-  cfg('[display]\nrenderer="OpenGL"');
-  assert.equal(runtime().flag,"--gl");
-  const seen=[];
-  const status=await runDesktopWindow("--rtx",r=>{
-    seen.push([r.flag,r.env.GODOT]);
-    return r.flag==="--gl"?0:failedBeforeStartup;
-  },runtime("--rtx").env,root,()=>{},"win32");
-  assert.equal(status,0);
-  assert.deepEqual(seen,[["--rtx",join(engine,"godot.windows.editor.x86_64.exe")],["--vulkan","standard-godot"],["--gl","standard-godot"]]);
-  assert.equal(await runDesktopWindow("--rtx",()=>7,env,root,()=>{},"win32"),7);
+test("both desktops log Vulkan guidance and Windows shows a standalone message",async ()=>{
+  let notices=0;
+  for(const platform of ["linux","win32"]){
+    const logs=[];
+    await showDriverError(platform,(stage,host,args)=>{
+      notices++;
+      assert.equal(platform,"win32");
+      assert.equal(stage,"driver message");
+      assert.match(host,/powershell\.exe$/i);
+      assert.deepEqual(args.slice(0,-1),["-NoProfile","-NonInteractive","-Command"]);
+      assert.match(args.at(-1),/MessageBox.*requires Vulkan.*Update your graphics driver/);
+      assert.doesNotMatch(args.at(-1),/RRO_|process\.env/);
+    },(_stage,message)=>logs.push(message));
+    assert.equal(logs.length,1);
+    assert.match(logs[0],/requires Vulkan.*Update your graphics driver/);
+  }
+  assert.equal(notices,1);
 });
 
 test("a quiet portable launch retains errors and exit status without recording inputs",t=>{
@@ -124,7 +130,7 @@ test("a quiet portable launch retains errors and exit status without recording i
       console.error("   at: refresh (res://scripts/shift_bar.gd:162)");
     \`],{stdio:"inherit",windowsHide:true});
     process.stderr.write("final diagnostic");
-    process.exitCode=process.env.RRO_RENDERERS==="OpenGL,Vulkan" && process.argv.includes("--vulkan")?7:8;
+    process.exitCode=!process.env.RRO_RENDERERS && !process.env.RRO_STANDARD_GODOT && process.argv.includes("--desktop-host")?7:8;
   `);
   const run=spawnSync(process.execPath,[resolve("tools/three/desktop.mjs"),"--portable"],
     {cwd:root,env,windowsHide:true,encoding:"utf8",timeout:10000});
@@ -145,23 +151,22 @@ test("desktop logs rotate in place and keep at most two bounded files",t=>{
   assert.match(readFileSync(file,"utf8"),/message 79/);
 });
 
-test("Windows shortcuts only forward the requested renderer and keep startup output off screen",
+test("Windows Play starts quietly and ignores obsolete renderer flags",
   {skip:process.platform!=="win32"},t=>{
     const {root,env}=fixture(t);
     const scripts=join(root,"tools","three");
     mkdirSync(scripts,{recursive:true});
-    for(const file of ["Play.cmd","Play Vulkan.cmd","Play RTX.cmd"])copyFileSync(file,join(root,file));
+    copyFileSync("Play.cmd",join(root,"Play.cmd"));
     writeFileSync(join(scripts,"desktop.mjs"),`
       import {writeFileSync} from "node:fs";
       console.error("startup diagnostic");
       writeFileSync("launch.json",JSON.stringify(process.argv.slice(2)));
     `);
-    for(const [shortcut,flag] of [["Play.cmd",""],["Play.cmd --gl","--gl"],
-      ['"Play Vulkan.cmd"',"--vulkan"],['"Play RTX.cmd"',"--rtx"]]){
+    for(const shortcut of ["Play.cmd","Play.cmd --gl","Play.cmd --vulkan","Play.cmd --rtx"]){
       const result=spawnSync(process.env.ComSpec,["/d","/c","call "+shortcut],
         {cwd:root,env,windowsHide:true,windowsVerbatimArguments:true,encoding:"utf8",timeout:8000});
       assert.equal(result.status,0,result.stdout+result.stderr);
       assert.equal(result.stdout+result.stderr,"");
-      assert.deepEqual(JSON.parse(readFileSync(join(root,"launch.json"),"utf8")),["--source",flag].filter(Boolean));
+      assert.deepEqual(JSON.parse(readFileSync(join(root,"launch.json"),"utf8")),["--source"]);
     }
   });

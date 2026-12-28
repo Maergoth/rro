@@ -2,7 +2,7 @@
 
 The [December 20 playtest](https://github.com/Maergoth/rro/releases/tag/playtest-50592022433-1) published Windows client and server packages only. Linux passed the code checks and headless editor import. To try that revision on Linux, use a source checkout of `b825853` and the steps under [Building from source](#building-from-source). The archive instructions apply to a release with the Linux archive attached.
 
-The x86-64 archive includes Godot 4.4.1, the game pack, Node 24.14.0, ws and the local world. Use a desktop with a working Vulkan or OpenGL driver. Extract the entire folder onto an executable filesystem. Run the launcher so the world starts with the game.
+The x86-64 archive includes Godot 4.4.1, the game pack, Node 24.14.0, ws and the local world. **Play requires a Vulkan-capable GPU and a working Vulkan driver.** Extract the entire folder onto an executable filesystem. Run the launcher so the world starts with the game.
 
 ```sh
 sha256sum -c RRO-Career-Linux-x64.tar.gz.sha256
@@ -11,7 +11,7 @@ cd RushRevenue
 ./Play.sh
 ```
 
-The first launch uses Vulkan Forward+. Use `./Play.sh --gl` for OpenGL compatibility or `./Play.sh --vulkan` to force Vulkan. The launcher reads the saved graphics choice on later launches. If Vulkan exits with a startup error before the client starts, the launcher tries OpenGL once. You can always force OpenGL manually. This build omits RTX, DLSS and frame generation.
+The game always uses Vulkan Forward+. Earlier renderer preferences are ignored. You can adjust quality and resolution in Options. If Vulkan fails to start, the launcher stops and records the error in `desktop.log`. Check your GPU's Vulkan support and update its driver before trying again. This build omits RTX, DLSS and frame generation.
 
 The local server listens on loopback. Opening the launcher again joins another seat on the same machine. For a remote world, place a `world.cfg` beside the launcher with just the HTTPS origin from [the world directory](https://github.com/Maergoth/rro/blob/master/config/public-world.json). A remote login uses the host's accounts and saves. Remove `world.cfg` to resume local play.
 
@@ -45,4 +45,4 @@ From the source directory on Linux, run the following command with the path to y
 sh tools/three/check-linux.sh /path/to/RushRevenue
 ```
 
-This uses a disposable profile, checks character creation against the bundled server and SQLite database, and simulates Vulkan startup failure to exercise the OpenGL retry. The script prints the location of the temporary save and logs. Only append `--graphics` for a requested rendered test. That path also uses the title screen’s Options menu to restart from Vulkan into OpenGL.
+The default check runs headlessly with a disposable profile. It verifies character creation against the bundled server and SQLite database, then simulates a Vulkan startup failure and verifies a single launch attempt and clean server shutdown. The script prints the location of the temporary save and logs. Only append `--graphics` for a requested rendered test. That check verifies the active Vulkan driver, Forward+ rendering and the absence of a renderer picker in Options.

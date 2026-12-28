@@ -369,12 +369,6 @@ func show_graphics() -> void:
 	if is_instance_valid(video_panel):return
 	video_panel = preload("res://scripts/graphics_panel.gd").new()
 	add_child(video_panel)
-	if is_instance_valid(current_floor):
-		video_panel.restart_detail = "Restarting disconnects you from this shift."
-	elif is_instance_valid(current_editor):
-		video_panel.restart_detail = "Save unfinished work before restarting."
-	# The desktop host replaces this window with the selected executable.
-	video_panel.restart_requested.connect(quit_game.bind(75))
 	if is_instance_valid(current_floor):current_floor.visits_blocked=true
 	video_panel.dismissed.connect(func():
 		video_panel.queue_free()
@@ -396,7 +390,6 @@ func show_title() -> void:
 	add_child(title_screen)
 	title_screen.play_requested.connect(try_connect)
 	title_screen.quit_requested.connect(quit_game)
-	title_screen.settings.restart_requested.connect(quit_game.bind(75))
 	title_screen.setup(CLIENT_VERSION)
 	log_debug("Title menu ready")
 

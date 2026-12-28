@@ -75,7 +75,7 @@ static func watch(room:Node,viewport:SubViewport=null) -> void:
 	prev=Time.get_ticks_usec()
 	normal=0.
 	if not viewport and "viewport_3d" in room:viewport=room.viewport_3d
-	if viewport and DisplayServer.get_name()!="headless" and RenderingServer.get_current_rendering_method()!="gl_compatibility":
+	if viewport and RenderingServer.get_rendering_device()!=null:
 		measured_view=viewport.get_viewport_rid()
 		RenderingServer.viewport_set_measure_render_time(measured_view,true)
 	room.get_tree().process_frame.connect(boundary)

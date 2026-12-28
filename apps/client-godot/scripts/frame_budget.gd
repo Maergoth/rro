@@ -16,7 +16,7 @@ var measuring:=false
 func _ready() -> void:
 	process_priority=100000
 	process_mode=PROCESS_MODE_ALWAYS
-	measuring=DisplayServer.get_name()!="headless" and RenderingServer.get_current_rendering_method()!="gl_compatibility"
+	measuring=RenderingServer.get_rendering_device()!=null
 	get_tree().physics_frame.connect(begin)
 	get_tree().process_frame.connect(begin)
 

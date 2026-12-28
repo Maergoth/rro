@@ -63,7 +63,7 @@ async function checkClient(name,env){
   const rendered=profiling&&process.argv.includes("--rendered");
   const mode=profiling?[...(rendered?["--rendering-driver","vulkan","--rendering-method","forward_plus","--position","-32000,-32000"]:["--headless"]),
     "--resolution","3840x2160",...(process.argv.includes("--verbose")?["--verbose"]:[])]:
-    process.argv.includes("--capture")?["--rendering-method","gl_compatibility","--position","-32000,-32000","--resolution","1600x900"]:["--headless"];
+    process.argv.includes("--capture")?["--rendering-method","forward_plus","--rendering-driver","vulkan","--position","-32000,-32000","--resolution","1600x900"]:["--headless"];
   const path=rendered?"run/rtx-test/client":"apps/client-godot";
   const prefix=rendered?"res://../../../tools/three/":"../../tools/three/";
   const options=rendered?["--rendered",...(process.argv.includes("--settings")?["--settings"]:[])]:[];

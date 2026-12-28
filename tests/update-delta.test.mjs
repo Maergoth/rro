@@ -98,10 +98,8 @@ for(const kind of ["Client","Server"])test("Index patch and repair with an inter
         $script:queries++
         return [PSCustomObject]@{Name='NVIDIA'}
       }
-      $cfg="$root\display.cfg"
-      if ((Get-ClientRenderer $cfg $true) -ne 'RTX' -or $script:queries -ne 1) { throw 'Hardware detection missing' }
-      [IO.File]::WriteAllText($cfg,'renderer="Vulkan"')
-      if ((Get-ClientRenderer $cfg $true) -ne 'Vulkan' -or $script:queries -ne 1) { throw 'Redundant hardware query' }
+      if ((Get-ClientRenderer $true) -ne 'RTX' -or $script:queries -ne 1) { throw 'Hardware detection missing' }
+      if ((Get-ClientRenderer $false) -ne 'Vulkan' -or $script:queries -ne 1) { throw 'Redundant hardware query' }
     }
 
     # New names must never overwrite files outside the prior package.

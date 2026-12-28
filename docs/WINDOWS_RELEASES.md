@@ -98,7 +98,7 @@ python tools/three/check-share-windows.py --notices-only --out $output
 
 ### Graphics and world selection
 
-The Windows playtest bundles regular Vulkan and OpenGL as well as the NVIDIA Vulkan build. The launcher honors the saved renderer in `%APPDATA%\Godot\app_userdata\Rush & Revenue Online\display.cfg`. Without a saved choice it prefers the NVIDIA build when installed and detected. A startup error before the title can fall back to regular Vulkan and then OpenGL. A runtime's presence alone does not guarantee hardware support for every setting.
+Windows requires Forward+ with Vulkan. Both the standard and NVIDIA runtimes use that same renderer and driver. The launcher selects the NVIDIA runtime when available on supported hardware. DLSS, frame generation and hardware ray queries still require device support. Ignore legacy renderer preferences and keep the other display settings. Verify both packaged runtimes with a profile that previously selected OpenGL. Neither the title nor shift settings should offer a renderer switch. A Vulkan initialization failure should stop with driver guidance, without relaunching in a different graphics API.
 
 The client reads [the world directory](../config/public-world.json) from `master`, with a wiki mirror and local cache as fallbacks. Players connect directly to the configured HTTPS origin. The directory has no gameplay or login traffic. See [host configuration and backups](SERVER_README.md).
 

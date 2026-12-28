@@ -63,7 +63,7 @@ func run() -> void:
 		view.place_walls(edges,{},panels)
 		if batch:panels.build(view)
 		check(view.walls.size()==16 and view.passages.size()==1,"Door or pivot count")
-		check(is_equal_approx(view.passages[0].half,.55),"Door clearance")
+		check(is_equal_approx(view.passages[0].half*2.,Room.DoorCuts.FRAME),"Door frame width")
 		view.eye_level(true)
 		for row in view.walls:check(row[0].visible,"Cutaway lost a panel")
 		var boxes:Array[AABB]=[]

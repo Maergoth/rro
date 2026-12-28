@@ -2,6 +2,23 @@
 
 The [regional atlas](CITY_GEOGRAPHY.md) and [property guide](CITY_PROPERTY.md) cover mapped streets, land sales, household interactions and the shared construction tools. Check `node tools/three/check-city-client.mjs --studio` for the on-foot restaurant edit and return trip. The restaurant studio now saves ground surfaces, upper floors, detached structures, parking and exterior features together. Furniture belongs to a specific storey. Staff and guests follow the landings between floors. The player must walk to the correct floor to interact with a station or table.
 
+## Vulkan desktop and Tokyo frame pacing
+
+Windows and Linux play use Forward+ on Vulkan. Play selects the runtime automatically. Existing renderer preferences are ignored and removed on the next display save. Keep the quality presets and device feature checks independent of startup. The [standard engine](https://github.com/godotengine/godot/blob/4.4.1-stable/drivers/vulkan/rendering_context_driver_vulkan.cpp#L615-L627) and [NVIDIA build](https://github.com/NVIDIA-RTX/godot/blob/49a825dc52c0f1892ff5ce5cdbbe7572c638d41a/drivers/vulkan/rendering_context_driver_vulkan.cpp#L646-L660) request Vulkan 1.2 with a legacy path for a 1.0 loader. The 5090 reported driver support for 1.4.357. A minimum supported GPU still needs a real hardware test.
+
+A scripted first-person drive followed the first Tokyo city trip from 10 to 394 m at 16 m/s at night. The isolated local world had moving traffic and pedestrians. Each run used the same RTX 5090, NVIDIA Vulkan engine, native 3840 × 2160, High settings and 4× MSAA. Ray tracing, upscaling, frame generation, VSync and the cap were off. The table pairs runs in the order recorded for each build. FPS uses mean frame time. The 1% low uses the mean duration of the slowest 1% of frames.
+
+| Build | Average FPS | 1% low FPS | Worst frame (ms) |
+| --- | ---: | ---: | ---: |
+| 42.1, run 1 | 261.1 | 95.0 | 64.07 |
+| 42.1, run 2 | 228.4 | 79.2 | 66.09 |
+| Local candidate, run 1 | 257.1 | 123.2 | 16.40 |
+| Local candidate, run 2 | 230.6 | 114.5 | 16.83 |
+
+The former sidewalk graph rebuild stalled at about 139, 198 and 390 m. The worker now prepares a private graph while pedestrians keep their existing paths. On a rapid turn or region change, discard stale results. The two candidate runs used scripts staged over the 42.1 assets and engine. Repeat this short check in the next installed package before drawing conclusions about other hardware or routes.
+
+Run the headless city walker and terrain seam checks across the 13 regions. For carpool changes use `node tools/three/check-city-ride-pair.mjs` with the extracted client path. For display changes run `tools/three/check-dlss.gd` with isolated settings on both engines. Windows launcher tests and the Linux package smoke test simulate a bad driver. Test a real unavailable driver separately. The crowded lighting tests now model the same floor and wall groups as Forward+.
+
 ## Dense street checks
 
 Start with [the Tokyo comparison](CITY_GEOGRAPHY.md#dense-blocks-and-house-numbers). Keep the original aerial camera and the old bungalow camera at 6 Takada Station Avenue. The new sample at that address has five storeys. Compare the same long view on Haruno Crossing Way in afternoon light and at dusk. Check the sign, stair approach and warm windows at eye level. Repeat for the suburban and rural samples. The overview camera is independent of the home selected by a player.

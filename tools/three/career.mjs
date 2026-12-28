@@ -6,7 +6,7 @@ import {existsSync,mkdirSync,readFileSync,realpathSync,rmSync,unlinkSync,writeFi
 import {createServer,connect} from "node:net";
 import {createServer as createHttpFixture} from "node:http";
 import {resolve} from "node:path";
-import {desktopPaths,failedBeforeStartup,launchDesktop,runDesktopWindow} from "./desktop.mjs";
+import {desktopClientArgs,desktopPaths,graphicsStartup,launchDesktop,showDriverError} from "./desktop.mjs";
 import {loadContent} from "../../dist/server/content.js";
 import {createDatabase} from "../../dist/server/database.js";
 import {desktopSession,logout} from "../../dist/server/auth.js";
@@ -21,42 +21,25 @@ import {registerLocalGuest} from "../../dist/server/guest-cadence.js";
 
 const flags=process.argv.slice(2),test=flags.includes("--test");
 // Direct desktop launches use the same bounded log as the shortcuts.
-// The managed host passes GODOT and RRO_RENDERERS to local and remote
-// clients through the inherited environment. Tests keep their own stdio.
+// All seats inherit the engine selected by the launcher.
 if(!test && !flags.includes("--desktop-host"))process.exit(await launchDesktop(flags));
-const rtx=flags.includes("--rtx");
-const vulkan=rtx || flags.includes("--vulkan");
-const rendererFlag=rtx?"--rtx":vulkan?"--vulkan":"--gl";
-function clientArgs(flag){
-  if(flag==="--rtx")return ["--path","run/rtx-test/client","--rendering-driver","vulkan"];
-  const args=process.env.RRO_CLIENT_PACK?["--main-pack",process.env.RRO_CLIENT_PACK]:["--path","apps/client-godot"];
-  if(flag==="--vulkan")args.push("--rendering-method","forward_plus","--rendering-driver","vulkan");
-  else if(process.platform==="linux")args.push("--rendering-method","gl_compatibility","--rendering-driver","opengl3");
-  return args;
-}
-function playWindow(flag,args,session){
-  const play=async runtime=>{
-    const fallback=!test && runtime.flag!=="--gl";
-    const game=spawn(runtime.env.GODOT||"godot",[...clientArgs(runtime.flag),...args],{stdio:fallback?["inherit","pipe","inherit"]:"inherit",windowsHide:test,
-      env:{...runtime.env,...session},...(test?{timeout:180000}:{})});
-    // Retry only if Vulkan fails before the client starts. Never relaunch
-    // after a gameplay crash, renderer switch or normal exit.
-    let started=false,tail="";
-    if(fallback)game.stdout.setEncoding("utf8").on("data",chunk=>{
-      process.stdout.write(chunk);
-      tail=(tail+chunk).slice(-512);
-      if(/Client v[^\r\n]+ started/.test(tail))started=true;
+const rtx=process.platform==="win32" && flags.includes("--rtx");
+async function playWindow(args,session){
+  try{
+    const startup=test?null:graphicsStartup();
+    const game=spawn(process.env.GODOT||"godot",[...desktopClientArgs({rtx,env:process.env}),...args],{stdio:startup?["inherit","pipe","pipe"]:"inherit",windowsHide:test,
+      env:{...process.env,...session},...(test?{timeout:180000}:{})});
+    if(startup)for(const pipe of ["stdout","stderr"])game[pipe].setEncoding("utf8").on("data",chunk=>{
+      process[pipe].write(chunk);
+      startup.observe(pipe,chunk);
     });
     const [code]=await once(game,"close");
-    if(fallback && !started && code!==0 && code!==75 && code!==null){
-      return failedBeforeStartup;
-    }
+    if(startup?.driverFailed(code))await showDriverError();
     return code??1;
-  };
-  return (test?play({env:process.env,flag}):runDesktopWindow(flag,play)).catch(error=>{
+  }catch(error){
     console.error("Game launch failed",error.code??"unknown");
     return 1;
-  });
+  }
 }
 const testPath=rtx?"../../../tools/three/":"../../tools/three/";
 const graphics=test && flags.includes("--graphics");
@@ -67,7 +50,7 @@ if(!test && existsSync("world.cfg")){
   const url=new URL(readFileSync("world.cfg","utf8").trim());
   if(!["http:","https:"].includes(url.protocol)||url.username||url.password||url.pathname!=="/"||url.search||url.hash)
     throw new Error("Enter the server origin only in world.cfg.");
-  process.exit(await playWindow(rendererFlag,["--resolution","1440x810"],{RRO_REMOTE_WORLD:url.origin}));
+  process.exit(await playWindow(["--resolution","1440x810"],{RRO_REMOTE_WORLD:url.origin}));
 }
 const paths=desktopPaths();
 const marker=resolve(paths.run,"career-host.json");
@@ -78,13 +61,9 @@ const profile=scratch??paths.profile;
 mkdirSync(profile,{recursive:!test,mode:0o700});
 async function openAnotherWindow(){
   if(test||!existsSync(marker))return false;
-  const {port,nonce,perWindow,rtx:runningRTX=false,vulkan:runningVulkan=runningRTX}=JSON.parse(readFileSync(marker,"utf8"));
+  const {port,nonce}=JSON.parse(readFileSync(marker,"utf8"));
   return new Promise((done,reject)=>{
-    const socket=connect(port,"127.0.0.1",()=>{
-      if(perWindow)return socket.write(nonce+" "+rendererFlag+"\n");
-      if(runningRTX!==rtx || runningVulkan!==vulkan)return socket.destroy(new Error("Close the running game before switching renderers."));
-      socket.write(nonce+"\n");
-    });
+    const socket=connect(port,"127.0.0.1",()=>socket.write(nonce+"\n"));
     socket.setTimeout(5000,()=>socket.destroy(new Error("Local world did not respond.")));
     socket.on("error",e=>e.code==="ECONNREFUSED"?done(false):reject(e));
     socket.on("data",line=>line.toString().trim()==="ready"?done(true):reject(new Error("No more local seats available.")));
@@ -179,17 +158,14 @@ capacity.start(db,1,resolve(timingDir,"server-capacity.jsonl"));
 const clients=new Set(),nonce=randomUUID();
 const control=createServer(s=>{
   s.setTimeout(5000,()=>s.destroy());
-  s.once("data",line=>{
-    const [key,flag=rendererFlag]=line.toString().trim().split(" ");
-    s.end(key===nonce && ["--gl","--vulkan","--rtx"].includes(flag) && launch(flag)?"ready":"busy");
-  });
+  s.once("data",line=>s.end(line.toString().trim()===nonce && launch()?"ready":"busy"));
 });
 if(!test){
   control.listen(0,"127.0.0.1");
   await once(control,"listening");
-  writeFileSync(marker,JSON.stringify({port:control.address().port,nonce,rtx,vulkan,perWindow:true}),{mode:0o600});
+  writeFileSync(marker,JSON.stringify({port:control.address().port,nonce}),{mode:0o600});
 }
-function launch(flag=rendererFlag){
+function launch(){
   let slot=0;
   while(clients.has(slot))slot++;
   if(slot>=12)return false;
@@ -210,7 +186,7 @@ function launch(flag=rendererFlag){
   const isolated=test?{APPDATA:resolve(profile),LOCALAPPDATA:resolve(profile),HOME:resolve(profile),XDG_DATA_HOME:resolve(profile),XDG_CONFIG_HOME:resolve(profile),XDG_CACHE_HOME:resolve(profile)}:{};
   const url="http://127.0.0.1:"+server.address().port;
   const auth=previous?{RRO_REMOTE_WORLD:url,RRO_TEST_OLD_URL:"http://127.0.0.1:"+previous.address().port}:{RRO_CAREER_TOKEN:token,RRO_CAREER_URL:url};
-  playWindow(flag,args,{...isolated,...auth}).then(async code=>{
+  playWindow(args,{...isolated,...auth}).then(async code=>{
     clients.delete(slot);
     if(token)logout(db,token);
     previous?.close();

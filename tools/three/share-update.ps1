@@ -774,19 +774,12 @@ function Initialize-RTXProject($build) {
     return $project
 }
 
-function Get-ClientRenderer($cfg,$rtxAvailable,$nvidia) {
-    if (Test-Path -LiteralPath $cfg) {
-        $preference = Select-String -LiteralPath $cfg -Pattern '^renderer\s*=\s*"(OpenGL|Vulkan|RTX)"' | Select-Object -First 1
-        if ($preference) {
-            $renderer = $preference.Matches[0].Groups[1].Value
-            if ($renderer -eq 'RTX' -and !$rtxAvailable) { return 'Vulkan' }
-            return $renderer
-        }
+function Get-ClientRenderer($rtxAvailable) {
+    if ($rtxAvailable) {
+        try {
+            if (Get-CimInstance Win32_VideoController -ErrorAction Stop | Where-Object { $_.Name -match 'NVIDIA' }) { return 'RTX' }
+        } catch { Write-Verbose 'Cannot identify the graphics adapter. Using standard Vulkan.' }
     }
-    if ($rtxAvailable -and $null -eq $nvidia) {
-        try { $nvidia = [bool](Get-CimInstance Win32_VideoController -ErrorAction Stop | Where-Object { $_.Name -match 'NVIDIA' }) } catch { $nvidia = $false }
-    }
-    if ($rtxAvailable -and $nvidia) { return 'RTX' }
     return 'Vulkan'
 }
 
@@ -802,42 +795,59 @@ function New-ClientStartInfo($exe,$game,$method,$driver,$log) {
     return $info
 }
 
+function Test-VulkanFailure($log, $stderr) {
+    # A driver can fail before Godot opens --log-file. Check both streams,
+    # without attributing project errors or later crashes to graphics.
+    $buffer = New-Object byte[] 65536
+    $stderr.Position = 0
+    $text = [Text.Encoding]::UTF8.GetString($buffer, 0, $stderr.Read($buffer, 0, $buffer.Length))
+    if (Test-Path -LiteralPath $log) {
+        $text += [Environment]::NewLine + ((Get-Content -LiteralPath $log -TotalCount 256) -join [Environment]::NewLine)
+    }
+    if ($text -match 'Client v.+ started|Title menu ready|Vulkan [\d.]+ - Forward\+ - (?:Streamline - )?Using Device') { return $false }
+    if ($text -match 'SCRIPT ERROR:|project\.godot|\.pck\b|project data|failed to load (?:script|resource)|main scene') { return $false }
+    $driver = 'vulkan|vkCreateInstance|display driver|rendering device|graphics driver|video (?:card )?driver'
+    $failure = 'error|fail|unable|cannot|could not|no suitable|not supported|not available|not found|not to support'
+    return $text -match "(?m)\bVK_ERROR_\w+|^(?=.*($driver)).*($failure)"
+}
+
 function Start-Client($build) {
     # Explicit local testing remains available without exposing a server
     # address field in the ordinary player launcher.
     if ($env:RRO_RUN_LOCAL -eq '1') { $env:RRO_REMOTE_WORLD = 'http://127.0.0.1:8788' }
     else { $env:RRO_REMOTE_WORLD = Read-PublicWorld $root }
-    $rtxAvailable = Test-RTXRuntime $build
-    $env:RRO_RENDERERS = if ($rtxAvailable) { 'OpenGL,Vulkan,RTX' } else { 'OpenGL,Vulkan' }
-    $cfg = Join-Path $env:APPDATA 'Godot\app_userdata\Rush & Revenue Online\display.cfg'
+    $env:RRO_RENDERERS = $null
     Write-Host 'Preparing game files and graphics...'
-    $renderer = Get-ClientRenderer $cfg $rtxAvailable
+    $renderer = Get-ClientRenderer (Test-RTXRuntime $build)
+    $game = Join-Path $build 'game'
+    $exe = Join-Path $build 'godot.exe'
+    if ($renderer -eq 'RTX') {
+        $game = Initialize-RTXProject $build
+        $exe = Join-Path $build 'rtx-engine\godot.windows.editor.x86_64.exe'
+    }
     $waitForPlay = $env:RRO_GUI_LAUNCHER -eq '1' -and $env:RRO_WAIT_FOR_PLAY -eq '1'
     $env:RRO_WAIT_FOR_PLAY = $null
-    while ($true) {
-        $method = if ($renderer -eq 'OpenGL') { 'gl_compatibility' } else { 'forward_plus' }
-        $driver = if ($renderer -eq 'OpenGL') { 'opengl3' } else { 'vulkan' }
-        $game = Join-Path $build 'game'
-        $exe = Join-Path $build 'godot.exe'
-        if ($renderer -eq 'RTX') {
-            $game = Initialize-RTXProject $build
-            $exe = Join-Path $build 'rtx-engine\godot.windows.editor.x86_64.exe'
-        }
-        if ($waitForPlay) {
-            # Keep the verified build locked during the native countdown.
-            # A closed pipe or any answer except PLAY must never start a game.
-            [Console]::WriteLine('RRO_CLIENT_READY')
-            [Console]::Out.Flush()
-            if ([Console]::ReadLine() -cne 'PLAY') { return 0 }
-            $waitForPlay = $false
-            if (!(Test-Install $build)) { throw 'Game files changed. Run a full file scan and try again.' }
-        }
-        Write-Host 'Launching Rush & Revenue Online...'
-        $log = Join-Path $build 'client-launch.log'
-        if (Test-Path -LiteralPath $log) { Remove-Item -LiteralPath $log -Force }
-        Write-Host "Launching graphics renderer: $renderer"
-        $info = New-ClientStartInfo $exe $game $method $driver $log
+    if ($waitForPlay) {
+        # Keep the verified build locked during the native countdown.
+        # A closed pipe or any answer except PLAY must never start a game.
+        [Console]::WriteLine('RRO_CLIENT_READY')
+        [Console]::Out.Flush()
+        if ([Console]::ReadLine() -cne 'PLAY') { return 0 }
+        if (!(Test-Install $build)) { throw 'Game files changed. Run a full file scan and try again.' }
+    }
+    Write-Host 'Launching Rush & Revenue Online...'
+    $log = Join-Path $build 'client-launch.log'
+    if (Test-Path -LiteralPath $log) { Remove-Item -LiteralPath $log -Force }
+    Write-Host "Launching graphics renderer: $renderer"
+    $info = New-ClientStartInfo $exe $game 'forward_plus' 'vulkan' $log
+    # The native launcher displays the first stderr line as the failure
+    # reason. Spool raw errors separately to avoid flooding launcher memory.
+    $info.RedirectStandardError = $true
+    $temp = Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetRandomFileName())
+    $stderr = [IO.FileStream]::new($temp, [IO.FileMode]::CreateNew, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None, 4096, [IO.FileOptions]::DeleteOnClose)
+    try {
         $process = [Diagnostics.Process]::Start($info)
+        $drain = $process.StandardError.BaseStream.CopyToAsync($stderr)
         while (!$process.WaitForExit(600)) {
             if ((Test-Path -LiteralPath $log) -and (Select-String -LiteralPath $log -Pattern 'Title menu ready' -Quiet -ErrorAction SilentlyContinue)) {
                 if (!$script:booted) { Confirm-Install $build }
@@ -845,19 +855,21 @@ function Start-Client($build) {
                 break
             }
         }
-        if ($process.ExitCode -eq 75) {
-            $next = Get-ClientRenderer $cfg $rtxAvailable
-            if ($next -eq $renderer) { return 1 }
-            $renderer = $next; continue
-        }
+        [void]$drain.GetAwaiter().GetResult()
         $titleReady = (Test-Path -LiteralPath $log) -and (Select-String -LiteralPath $log -Pattern 'Title menu ready' -Quiet)
         if ($titleReady -and !$script:booted) { Confirm-Install $build }
-        if ($process.ExitCode -ne 0 -and !$titleReady -and $renderer -ne 'OpenGL') {
-            $renderer = if ($renderer -eq 'RTX') { 'Vulkan' } else { 'OpenGL' }
-            Write-Host "Graphics startup failed; retrying with $renderer."
-            continue
+        if ($process.ExitCode -ne 0) {
+            # Start on a fresh line even when PowerShell leaves CLIXML open.
+            [Console]::Error.WriteLine()
+            if (!$titleReady -and $process.ExitCode -ne 75 -and (Test-VulkanFailure $log $stderr)) {
+                [Console]::Error.WriteLine('Vulkan required. Update your graphics driver.')
+            } else {
+                [Console]::Error.WriteLine('See client-launch.log for details.')
+            }
         }
         return $process.ExitCode
+    } finally {
+        $stderr.Dispose()
     }
 }
 

@@ -22,7 +22,6 @@ if not exist "run\\profile" mkdir "run\\profile"
 set "APPDATA=%CD%\\run\\profile"
 set "GODOT=%CD%\\bin\\godot.exe"
 set "RENDERER="
-if /i "%~1"=="--gl" set "RENDERER=--gl"
 if /i "%~1"=="--vulkan" set "RENDERER=--vulkan"
 "bin\\node.exe" --no-warnings tools/three/desktop.mjs --portable %RENDERER% >nul 2>&1
 set "STATUS=%ERRORLEVEL%"
@@ -97,15 +96,15 @@ with zipfile.ZipFile(dest,"w",zipfile.ZIP_DEFLATED,compresslevel=2) as z:
 Extract the whole Rush and Revenue folder to a writable location and open Play.cmd.
 Artwork is already imported. Keep the console open during play.
 Choose Play to start or resume. Open Options for a live preview.
-Display controls window mode, size, VSync, frame cap, FPS counter and renderer.
-Choose Vulkan and Apply, then Restart now to enable AMD FSR 2.2.
+Windows requires Vulkan. Display controls window mode, size, VSync, frame cap,
+FPS counter and AMD FSR 2.2. Update your graphics driver if Vulkan cannot start.
 Lighting and Shadows can be adjusted independently in Quality.
 Quality has four presets. High uses native pixels and 4x MSAA. Ultra renders at
 150% per axis. Contact shadows and ambient occlusion use visible surfaces.
 Use First person in Quality to compare Original, Fine detail, Normal maps and
 Parallax. The arrows move between four close-up views.
 The standalone recording studio and script are in docs/voice.
-Appearance sets ink, cel shading and rim light. These choices survive preset changes.
+Appearance sets ink and rim light. These choices survive preset changes.
 Reset applies to the current tab. Esc closes Options.
 Open Graphics in the creator or through Career settings at home.
 Back to title leaves setup. Confirm to discard unfinished edits or cancel to stay.

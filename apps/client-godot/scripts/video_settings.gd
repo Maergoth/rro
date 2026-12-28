@@ -15,7 +15,6 @@ const PRESETS := {
 	"Ultra RT":[150,4,4,3,3,3,2],
 }
 const VALUES := {
-	"renderer":["OpenGL","Vulkan","RTX"],
 	"scale":[75,100,125,150], "aa":[0,2,4], "surfaces":[0,1,2,3], "characters":[0,1,2],
 	"dlss":[0,1,2,3,4,5], "fsr":[0,1,2,3,4,5], "sharpness":[0,25,50,75,100], "frame_gen":[false,true],
 	"ink":[0,1,2,3], "rim":[0,1,2],
@@ -32,8 +31,6 @@ static var generation:=preload("res://scripts/frame_generation.gd").new()
 static var reflection_limit := 0
 static var hardware_rt := false
 static var _rt_failed := false
-static var renderers: Array[String] = []
-static var current_renderer := "OpenGL"
 
 # Use runtime probes so this script can also load in standard Godot.
 static func streamline_supports(feature: String) -> bool:
@@ -55,14 +52,6 @@ static func detect_features() -> void:
 	if fsr_available and ClassDB.class_has_integer_constant("Viewport","SCALING_3D_MODE_DLSS") and streamline_supports("DLSS"):
 		dlss_mode = ClassDB.class_get_integer_constant("Viewport","SCALING_3D_MODE_DLSS")
 	generation_available = dlss_mode>=0 and ClassDB.class_has_method("Viewport","set_frame_generation") and streamline_supports("DLSS_G") and streamline_supports("REFLEX") and streamline_supports("PCL")
-	renderers.clear()
-	var installed:=OS.get_environment("RRO_RENDERERS").replace("Vulkan + DLSS","RTX").split(",")
-	for i in installed.size():installed[i]=installed[i].strip_edges()
-	for method in VALUES.renderer:
-		if method in installed:renderers.append(method)
-	current_renderer="OpenGL"
-	if fsr_available:current_renderer="RTX" if Engine.has_singleton("Streamline") else "Vulkan"
-	if not renderers.is_empty() and current_renderer not in renderers:renderers.append(current_renderer)
 	# Probe the device independently of Streamline and the renderer label.
 	hardware_rt = _supports_ray_queries()
 	reflection_limit = 3 if hardware_rt else (2 if fsr_available else 0)
@@ -75,7 +64,6 @@ static func rt_mask() -> int:
 	return mask
 
 static func choices(key:String) -> Array:
-	if key=="renderer":return renderers
 	if key=="reflections":return VALUES[key].slice(0,reflection_limit+1)
 	if key in RT_LEVELS and not hardware_rt:return VALUES[key].slice(0,RT_LEVELS[key])
 	return VALUES[key]
@@ -193,7 +181,7 @@ static func sizes(window: Window) -> Array[Vector2i]:
 static func read_preferences(prefs: ConfigFile, window: Window) -> void:
 	UILayout.load_local()
 	detect_features()
-	values = {"fps":0,"show_fps":false,"mode":"Windowed","vsync":true,"renderer":current_renderer}
+	values = {"fps":0,"show_fps":false,"mode":"Windowed","vsync":true}
 	reset_upscaling()
 	if window.mode == Window.MODE_FULLSCREEN:values.mode = "Windowed fullscreen"
 	if window.mode == Window.MODE_EXCLUSIVE_FULLSCREEN:values.mode = "Fullscreen"
@@ -209,7 +197,6 @@ static func read_preferences(prefs: ConfigFile, window: Window) -> void:
 		# Restore both lamp maps and contact occlusion in old RT profiles.
 		if key=="shadows" and value is int and value==4:value=3
 		if (typeof(value)==typeof(values[key]) or (key=="show_fps" and value is String)) and value in VALUES[key]:values[key]=value
-	if values.renderer not in renderers:values.renderer=current_renderer
 	# A legacy FSR preference may predate the DLSS setting.
 	if dlss_mode<0 or (values.fsr>0 and not prefs.has_section_key("display","dlss")):values.dlss=0
 	if not fsr_available or dlss_enabled():values.fsr=0
@@ -283,14 +270,14 @@ static func save() -> Error:
 	var prefs := ConfigFile.new()
 	prefs.load(FILE)
 	if prefs.has_section_key("display","cel"):prefs.erase_section_key("display","cel")
+	if prefs.has_section_key("display","renderer"):prefs.erase_section_key("display","renderer")
 	for key in values:
-		if key=="renderer" and (renderers.is_empty() or (prefs.get_value("display",key,"")=="RTX" and "RTX" not in renderers and values.renderer==current_renderer)):continue
 		if key=="reflections" and not fsr_available:continue
 		# Opening a renderer without ray queries must not drop an RT choice
 		# when the player only changes an unrelated setting.
 		if key in RT_LEVELS and not hardware_rt and prefs.get_value("display",key,-1)==RT_LEVELS[key]:
 			if values[key]==(1 if key=="reflections" else 3):continue
-		# Launching the compatibility client must not erase Vulkan preferences.
+		# A headless session must not erase GPU-specific preferences.
 		if key in ["dlss","fsr","frame_gen","sharpness"] and not fsr_available:continue
 		if key=="frame_gen" and not generation_available:continue
 		if key=="dlss" and dlss_mode<0:continue

@@ -52,8 +52,7 @@ func panel(parent:Node3D,key:String,point:Vector3,yaw:float,sunlit:=false) -> No
 	return wall
 
 var keys:Array=[]
-var lights:Array[AABB]=[]
-var limit:=0
+var points:Array=[]
 var style:=0
 var parts:Array=[]
 var runs:Array=[]
@@ -64,37 +63,28 @@ func build(view) -> void:
 	advance(view,0)
 
 func advance(view,until:int) -> bool:
-	if not keys:
-		keys=styles.keys()
-		lights=Tiles.light_bounds(view)
-		limit=int(ProjectSettings.get_setting("rendering/limits/opengl/max_lights_per_object",8))
+	if not keys:keys=styles.keys()
 	while style<keys.size():
 		if not runs:
 			parts=Tiles.pieces(view,keys[style])
 			runs=styles[keys[style]].values()
 			if until and Time.get_ticks_usec()>=until:return false
-		while piece<parts.size():
-			while cursor<runs.size():
-				var run:Array=runs[cursor]
-				var first:Node3D=run[0]
-				# The full-height bounds contain the cut-down divider too.
-				# Test in wall space so the floor patcher can split a group
-				# before it would exceed GL's per-object light budget.
-				var pose:=first.transform
-				if first.has_meta("cut_height"):
-					pose.basis.y=Vector3.UP*float(first.get_meta("cut_height"))*(view.WALL_HEIGHT/.98)
-				var inverse:=pose.affine_inverse()
-				var local_lights:Array[AABB]=[]
-				if lights.size()>limit:
-					for box in lights:local_lights.append(inverse*box)
-				var points:=[]
+		while cursor<runs.size():
+			var run:Array=runs[cursor]
+			var first:Node3D=run[0]
+			# Panels share the first pivot's cutaway scale. Their offsets
+			# stay in its horizontal plane for every mesh in the style.
+			if not points:
+				var inverse:=first.transform.affine_inverse()
 				for panel_node:Node3D in run:points.append(inverse*panel_node.position)
-				Tiles._patch(first,parts[piece][0],parts[piece][1],points,local_lights,limit)
-				cursor+=1
+			while piece<parts.size():
+				Tiles._patch(first,parts[piece][0],parts[piece][1],points)
+				piece+=1
 				if until and Time.get_ticks_usec()>=until:return false
-			cursor=0
-			piece+=1
-		piece=0
+			points.clear()
+			piece=0
+			cursor+=1
+		cursor=0
 		runs=[]
 		style+=1
 	return true

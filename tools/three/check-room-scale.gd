@@ -71,6 +71,7 @@ func check_tiles(cells:Array) -> void:
 		var grouped:=node is MultiMeshInstance3D
 		var mesh:Mesh=node.multimesh.mesh if grouped else node.mesh
 		var count:int=node.multimesh.instance_count if grouped else 1
+		assert(count>=1 and count<=16)
 		total+=count
 		# The dummy renderer does not keep the per-instance transform buffer.
 		if not rendered:
@@ -92,17 +93,6 @@ func check_tiles(cells:Array) -> void:
 	view.library.relief.refresh(0)
 	for mesh in material_mesh.values():assert(mesh.surface_get_material(0) is StandardMaterial3D)
 	view.library.refresh_surfaces()
-	# An extreme cluster of lamps over a single cell must not compete for
-	# light slots with a neighbouring patch.
-	var crowd:Array[AABB]=[]
-	for i in 9:crowd.append(AABB(Vector3(.1,-.5,.1),Vector3(.2,1.,.2)))
-	var test:=Node3D.new()
-	var points:=[]
-	for i in 4:points.append(Vector3(.25+i*.5,0.,.25))
-	preload("res://scripts/floor_tiles.gd")._patch(test,material_mesh.values()[0],Transform3D.IDENTITY,points,crowd,8)
-	assert(test.get_child_count()==3 and test.get_child(0) is MeshInstance3D)
-	assert(test.get_child(0).position==points[0] and test.get_child(2).multimesh.instance_count==2)
-	test.free()
 	print("Verified ",cells.size()," cells in ",nodes.size()," floor batches")
 
 func run() -> void:

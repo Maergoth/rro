@@ -36,7 +36,7 @@ server.on("request",req=>{
 server.listen(0,"127.0.0.1");
 await once(server,"listening");
 try {
-  const mode=process.argv.includes("--capture")?["--rendering-method","gl_compatibility","--position","-32000,-32000","--resolution","1600x900"]:["--headless"];
+  const mode=process.argv.includes("--capture")?["--rendering-method","forward_plus","--rendering-driver","vulkan","--position","-32000,-32000","--resolution","1600x900"]:["--headless"];
   const child=spawn(process.env.GODOT??"godot",[...mode,...(process.argv.includes("--verbose")?["--verbose"]:[]),"--audio-driver","Dummy","--path","apps/client-godot",
     "--script",dining?"../../tools/three/check-parlor-visit.gd":"../../tools/three/check-parlor.gd"],{env:{...process.env,APPDATA:root,LOCALAPPDATA:root,XDG_DATA_HOME:root,
       RRO_TEST_SHIFT:exercise?.shiftId??"",

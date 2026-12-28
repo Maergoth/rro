@@ -34,7 +34,6 @@ func run() -> void:
 	check(Video.fsr_available or "--require-fsr" not in args,"FSR unavailable")
 	check(Video.generation_available or "--require-fg" not in args,"Frame generation unavailable")
 	var panel=preload("res://scripts/graphics_panel.gd").new()
-	check(panel.renderer_label("RTX")=="Vulkan + DLSS" and panel.renderer_label("Vulkan")=="Vulkan","Renderer labels")
 	root.add_child(panel)
 	panel.open(Video.fsr_available)
 	if Video.dlss_enabled():
@@ -56,40 +55,23 @@ func run() -> void:
 		for i in choices.size()-1-choices.find(initial):panel.change(key,-1)
 		check(Video.values[key]==initial,"Could not step back from "+key)
 	panel.switch("Display")
-	if Video.renderers.size()>1:
-		var active:=Video.current_renderer
-		var direction:=1 if Video.renderers.front()==active else -1
-		var restarts:Array[String]=[]
-		panel.restart_requested.connect(func():restarts.append(Video.values.renderer))
-		panel.change("renderer",direction)
-		check(panel.done.text=="Apply" and panel.pending_renderer!=active and Video.values.renderer==active,"Renderer must wait for Apply")
-		panel.done.pressed.emit()
-		check(is_instance_valid(panel.restart_prompt) and panel.restart_later.has_focus(),"Missing restart choice")
-		panel.close()
-		check(panel.visible and not is_instance_valid(panel.restart_prompt) and Video.values.renderer==active,"Cancel restart")
-		panel.done.pressed.emit()
-		panel.restart_later.pressed.emit()
-		var saved:=ConfigFile.new()
-		check(not panel.visible and saved.load(Video.FILE)==OK and saved.get_value("display","renderer")==Video.values.renderer and active!=Video.values.renderer,"Renderer preference")
-		panel.open(false)
-		panel.change("renderer",-direction)
-		panel.done.pressed.emit()
-		check(not panel.visible and Video.values.renderer==active,"Restoring current renderer should not prompt")
-		check(restarts.is_empty(),"Cancel, Later or restoring the current renderer requested a restart")
-		panel.open(false)
-		panel.change("renderer",direction)
-		var chosen:String=panel.pending_renderer
-		panel.done.pressed.emit()
-		panel.restart_now.pressed.emit()
-		check(restarts==[chosen] and saved.load(Video.FILE)==OK and saved.get_value("display","renderer")==chosen,"Restart now must save and signal once")
-		check(Video.current_renderer==active,"Restart request must not change the running renderer")
-		panel.close()
-		panel.open(false)
-		panel.change("renderer",-direction)
-		panel.done.pressed.emit()
-		panel.open(Video.fsr_available)
-	elif DisplayServer.get_name()=="headless" and OS.get_environment("RRO_RENDERERS").contains(","):
-		check(false,"Headless test expected multiple renderer options")
+	check(not panel.rows.has("renderer"),"Display must not offer a renderer picker")
+	for option in ["fallback_to_d3d12","fallback_to_opengl3"]:
+		check(ProjectSettings.get_setting_with_override("rendering/rendering_device/"+option)==false,"Unexpected graphics fallback "+option)
+	check(ProjectSettings.get_setting_with_override("rendering/renderer/rendering_method")=="forward_plus","Desktop uses Forward+")
+	if DisplayServer.get_name()!="headless":
+		check(RenderingServer.get_current_rendering_driver_name()=="vulkan" and Video.fsr_available,"Wrong graphics driver")
+	var original:=Video.values.duplicate()
+	for old in ["OpenGL","Vulkan","RTX"]:
+		var legacy:=ConfigFile.new()
+		legacy.set_value("display","renderer",old)
+		legacy.set_value("display","fps",120)
+		check(legacy.save(Video.FILE)==OK,"Prepare a legacy profile")
+		Video.read_preferences(legacy,root)
+		check(not Video.values.has("renderer") and Video.values.fps==120,"Ignore old renderer but keep the cap")
+		var migrated:=ConfigFile.new()
+		check(Video.save()==OK and migrated.load(Video.FILE)==OK and not migrated.has_section_key("display","renderer") and migrated.get_value("display","fps")==120,"Retire old renderer preferences")
+	Video.values=original
 	for key in ["dlss","fsr","frame_gen"]:
 		var supported:bool={"fsr":Video.fsr_available,"dlss":Video.dlss_mode>=0,"frame_gen":Video.generation_available}[key]
 		check(panel.rows.has(key)==supported,"Incorrect availability "+key)
@@ -104,7 +86,7 @@ func run() -> void:
 		Video.values.fps=120
 		Video.save()
 		unsupported.load(Video.FILE)
-		check(unsupported.get_value("display","renderer")=="RTX" and unsupported.get_value("display","dlss")==2 and unsupported.get_value("display","frame_gen"),"Fallback erased NVIDIA settings")
+		check(unsupported.get_value("display","dlss")==2 and unsupported.get_value("display","frame_gen"),"Fallback erased NVIDIA settings")
 		var prefs:=ConfigFile.new()
 		for key in ["dlss","fsr"]:prefs.set_value("display",key,2)
 		prefs.set_value("display","frame_gen",true)

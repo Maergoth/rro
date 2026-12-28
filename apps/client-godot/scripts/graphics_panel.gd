@@ -1,6 +1,5 @@
 extends Control
 signal dismissed
-signal restart_requested
 const UI = preload("res://scripts/atlas_ui.gd")
 const Video = preload("res://scripts/video_settings.gd")
 const INK := Color("0a3036")
@@ -9,12 +8,11 @@ const DIM := Color("a2cdcb")
 const GOLD := Color("ffcc79")
 const CENTER := HORIZONTAL_ALIGNMENT_CENTER
 const GROUPS := {
-	"Display":["mode","size","vsync","fps","show_fps","renderer","dlss","fsr","frame_gen","sharpness"],
+	"Display":["mode","size","vsync","fps","show_fps","dlss","fsr","frame_gen","sharpness"],
 	"Quality":Video.QUALITY,
 	"Appearance":Video.APPEARANCE
 }
 const INFO := {
-	"renderer":["Renderer",Video.VALUES.renderer,"Both Vulkan builds use Forward+. Vulkan + DLSS adds NVIDIA upscaling and hardware ray tracing on supported GPUs. Each effect is optional."],
 	"mode":["Display mode",Video.VALUES.mode,"Fullscreen uses the whole display. Windowed fullscreen lets you switch apps more easily."],
 	"size":["Resolution",[],"Choose a window size that fits your desktop."],
 	"fps":["Frame cap",[],"A lower cap saves power. VSync can also limit the frame rate."],
@@ -62,11 +60,6 @@ var scene
 var monitor_time := 0.0
 var shade := ColorRect.new()
 var display_pitch:=76
-var pending_renderer := ""
-var restart_detail := ""
-var restart_prompt: Control
-var restart_now: Button
-var restart_later: Button
 
 func _ready() -> void:
 	hide()
@@ -102,12 +95,11 @@ func _ready() -> void:
 		tabs[name_key] = UI.button(card,Rect2(44+i*216,108,208,52),name_key,switch.bind(name_key),20)
 	for preset in Video.PRESETS:
 		presets[preset] = UI.button(card,Rect2(43,182,154,48),preset,set_preset.bind(preset),18)
-	var display_rows:=5 + int(Video.renderers.size()>1) + int(Video.dlss_mode>=0) + (2 if Video.fsr_available else 0)
+	var display_rows:=5 + int(Video.dlss_mode>=0) + (2 if Video.fsr_available else 0)
 	display_pitch=mini(76,floori(450.0/display_rows))
 	for group_name in GROUPS:
 		for i in GROUPS[group_name].size():
 			var key: String = GROUPS[group_name][i]
-			if key=="renderer" and Video.renderers.size()<2:continue
 			if key=="dlss" and Video.dlss_mode<0:continue
 			if key=="frame_gen" and not Video.generation_available:continue
 			if key in ["fsr","sharpness"] and not Video.fsr_available:continue
@@ -117,7 +109,7 @@ func _ready() -> void:
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	reset = UI.button(card,Rect2(44,719,255,59),"Reset display",restore,19)
 	UI.skin(reset,INK,Color("548185"),Color("24555d"),30)
-	done = UI.button(card,Rect2(315,719,369,59),"Done",apply_and_close,22)
+	done = UI.button(card,Rect2(315,719,369,59),"Done",close,22)
 	UI.primary(done)
 	get_window().size_changed.connect(window_changed)
 
@@ -180,7 +172,6 @@ func arrow(row: Control,key: String,signum: int,x: int,h: int) -> Button:
 	return b
 
 func open(preview := true) -> void:
-	pending_renderer = Video.values.renderer
 	show()
 	shade.visible = preview
 	shade.color = Color("04191eef")
@@ -236,66 +227,12 @@ func close_mixer() -> void:
 	mixer=null
 	audio_button.grab_focus()
 
-func apply_and_close() -> void:
-	if is_instance_valid(restart_prompt):return
-	if pending_renderer == Video.values.renderer:
-		close()
-		return
-	if pending_renderer == Video.current_renderer:
-		if save_renderer():close()
-		return
-	restart_prompt = Control.new()
-	UI.place(card,restart_prompt,Rect2(Vector2.ZERO,card.size))
-	UI.block(restart_prompt,Rect2(Vector2.ZERO,card.size),Color("03141ccd"))
-	var dialog := Panel.new()
-	UI.place(restart_prompt,dialog,Rect2(30,244,670,328))
-	dialog.add_theme_stylebox_override("panel",UI.box(Color("0b3038"),Color("508782"),32,2))
-	UI.text(dialog,Rect2(40,23,590,64),"Restart to use %s?"%renderer_label(pending_renderer),32,CREAM,750,CENTER,true)
-	var details := "You’re using %s. Choose Later to switch the next time you launch the game."%renderer_label(Video.current_renderer)
-	if restart_detail != "":details += "\n" + restart_detail
-	var copy := UI.text(dialog,Rect2(36,91,598,122),details,20,DIM,530,CENTER)
-	copy.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	restart_later = UI.button(dialog,Rect2(40,233,249,58),"Later",answer_restart.bind(false),21)
-	UI.skin(restart_later,INK,Color("548185"),Color("24555d"),29)
-	restart_now = UI.button(dialog,Rect2(305,233,325,58),"Restart now",answer_restart.bind(true),21)
-	UI.primary(restart_now)
-	for btn in [restart_later,restart_now]:
-		var other: Button = restart_now if btn == restart_later else restart_later
-		btn.focus_next = btn.get_path_to(other)
-		btn.focus_previous = btn.focus_next
-		for side in [SIDE_TOP,SIDE_BOTTOM,SIDE_LEFT,SIDE_RIGHT]:btn.set_focus_neighbor(side,btn.focus_next)
-	restart_later.grab_focus()
-
-func save_renderer() -> bool:
-	var previous: String = Video.values.renderer
-	Video.values.renderer = pending_renderer
-	if Video.save() == OK:return true
-	Video.values.renderer = previous
-	hint.text = "Couldn’t save your renderer choice. Check your disk space and try again."
-	return false
-
-func dismiss_prompt() -> void:
-	restart_prompt.hide()
-	restart_prompt.queue_free()
-	restart_prompt = null
-	done.grab_focus()
-
-func answer_restart(now: bool) -> void:
-	if not is_instance_valid(restart_prompt):return
-	dismiss_prompt()
-	if not save_renderer():return
-	if now:restart_requested.emit()
-	else:close()
-
 func close() -> void:
 	if is_instance_valid(controls):
 		controls.back()
 		return
 	if is_instance_valid(ui_editor):
 		ui_editor.queue_free()
-		return
-	if is_instance_valid(restart_prompt):
-		dismiss_prompt()
 		return
 	if is_instance_valid(mixer):
 		close_mixer()
@@ -327,21 +264,13 @@ func _process(delta: float) -> void:
 		if Engine.get_frames_per_second() > 1.0:samples.text += "    ·    %d FPS"%roundi(Engine.get_frames_per_second())
 		monitor_time = .35
 
-# Keep the stored launcher ID compatible with existing display.cfg files.
-static func renderer_label(id:String) -> String:
-	return "Vulkan + DLSS" if id=="RTX" else id
-
 func explain(key: String) -> void:
 	if section=="Quality" and is_instance_valid(scene) and scene.appearance!=(key=="characters"):
 		scene.show_section("Characters" if key=="characters" else section)
 	if key=="reflections" and Video.reflection_limit==0:
-		hint.text="Choose Vulkan to enable reflections."
+		hint.text="Reflections are unavailable on this device."
 	elif key in Video.RT_LEVELS and Video.values[key]==Video.RT_LEVELS[key]:
 		hint.text=RT_HINTS[key]
-	elif key=="renderer" and pending_renderer!=Video.current_renderer:
-		hint.text="Restart to switch from %s to %s. You can keep playing until then."%[renderer_label(Video.current_renderer),renderer_label(pending_renderer)]
-	elif key=="renderer" and "RTX" not in Video.renderers:
-		hint.text="Choose Vulkan for AMD FSR or OpenGL for compatibility. Switching requires a restart."
 	elif key in ["aa","scale"] and Video.temporal():
 		hint.text = "Change %s under Display to control resolution and antialiasing."%("DLSS" if Video.dlss_enabled() else "FSR")
 	elif key=="frame_gen" and Video.generation.paused and Video.values.frame_gen:
@@ -372,12 +301,10 @@ func switch(tab: String) -> void:
 		"Quality":hint.text = "Use the arrows to inspect different surfaces." if is_instance_valid(scene) else "Choose a preset or adjust individual settings. Changes appear immediately."
 		"Appearance":hint.text = "Choose your style. These settings stay the same across all quality presets."
 		_:
-			if rows.has("renderer") and (not Video.fsr_available or pending_renderer!=Video.current_renderer):explain("renderer")
-			elif Video.fsr_available:hint.text="Choose an upscaler for the 3D view. Menus stay at display resolution."
+			if Video.fsr_available:hint.text="Choose an upscaler for the 3D view. Menus stay at display resolution."
 			else:explain("mode")
 
 func refresh() -> void:
-	done.text = "Apply" if pending_renderer!=Video.values.renderer else "Done"
 	var active := Video.current_preset()
 	badge.text = active+" quality"
 	var x:=43
@@ -422,7 +349,6 @@ func refresh() -> void:
 			continue
 		match key:
 			"frame_gen":row.value.text="Paused" if Video.generation.paused and Video.values.frame_gen else INFO[key][1][int(Video.values.frame_gen)]
-			"renderer":row.value.text = renderer_label(pending_renderer)+("  ·  Restart" if pending_renderer!=Video.current_renderer else "")
 			"size":
 				var dims := DisplayServer.screen_get_size(get_window().current_screen) if locked else get_window().size
 				row.value.text = "%d × %d"%[dims.x,dims.y]+("  ·  Native" if locked else "")
@@ -442,19 +368,14 @@ func next_value(key: String,direction: int) -> Variant:
 		var index := size_choices.bsearch(current,direction<0) - int(direction<0)
 		return size_choices[index] if index>=0 and index<size_choices.size() else null
 	var choices:=Video.choices(key)
-	var index := choices.find(pending_renderer if key=="renderer" else Video.values[key]) + direction
+	var index := choices.find(Video.values[key]) + direction
 	if key=="show_fps":return choices[posmod(index,choices.size())]
 	return choices[index] if index>=0 and index<choices.size() else null
 
 func change(key: String,direction: int) -> void:
-	if is_instance_valid(restart_prompt) or not rows.has(key) or (key not in Video.APPEARANCE and rows[key].value.disabled):return
+	if not rows.has(key) or (key not in Video.APPEARANCE and rows[key].value.disabled):return
 	var value: Variant = next_value(key,direction)
 	if value == null:return
-	if key == "renderer":
-		pending_renderer = value
-		explain(key)
-		refresh()
-		return
 	if key == "size":
 		if Video.values.mode != "Windowed":return
 		Video.window_size = value
@@ -480,7 +401,6 @@ func restore() -> void:
 			apply(false)
 		"Display":
 			Video.reset_upscaling()
-			pending_renderer=Video.current_renderer
 			Video.values.vsync = true
 			Video.values.fps = 0
 			Video.values.show_fps = false

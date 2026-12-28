@@ -32,8 +32,7 @@ test("Windows client launch, settings, full scan and retry", {skip: process.plat
 test("Windows updater waits after install and graphics prep, once per launch", {skip: process.platform !== "win32"}, t => {
   const root = mkdtempSync(join(tmpdir(), "rro ready "));
   t.after(() => rmSync(root, {recursive: true, force: true, maxRetries: 3}));
-  // Use the native shell's actual PowerShell mode and redirected pipes. An
-  // empty child process simulates graphics startup failing over to OpenGL.
+  // Use the native shell's actual PowerShell mode and redirected pipes.
   const command = String.raw`
     $ErrorActionPreference='Stop'
     $env:PSModulePath=Join-Path $PSHOME 'Modules'
@@ -52,7 +51,8 @@ test("Windows updater waits after install and graphics prep, once per launch", {
       return 'Vulkan'
     }
     function New-ClientStartInfo($exe,$game,$method,$driver,$log) {
-      $info=[Diagnostics.ProcessStartInfo]::new($env:ComSpec,'/d /c exit '+[int]($driver -eq 'vulkan'))
+      if ($method -ne 'forward_plus' -or $driver -ne 'vulkan') { throw 'Expected Vulkan' }
+      $info=[Diagnostics.ProcessStartInfo]::new($env:ComSpec,'/d /c exit 0')
       $info.UseShellExecute=$false
       $info.CreateNoWindow=$true
       return $info
@@ -79,10 +79,73 @@ test("Windows updater waits after install and graphics prep, once per launch", {
   const play = run("PLAY\r\n");
   assert.equal(play.match(/RRO_CLIENT_READY/g)?.length, 1);
   assert.equal(play.match(/Checking GitHub/g)?.length, 1);
-  assert.match(play, /RRO_CLIENT_READY[\s\S]*Launching graphics renderer: Vulkan[\s\S]*Launching graphics renderer: OpenGL/);
+  assert.match(play, /RRO_CLIENT_READY[\s\S]*Launching graphics renderer: Vulkan/);
+  assert.equal(play.match(/Launching graphics renderer:/g)?.length,1);
   const manual = run("", "");
   assert.doesNotMatch(manual, /RRO_CLIENT_READY/);
   assert.match(manual, /Launching graphics renderer: Vulkan/);
+});
+
+test("Windows requires Vulkan, ignores old renderer choices and reports graphics startup errors", {skip: process.platform !== "win32"}, t => {
+  const root = mkdtempSync(join(tmpdir(), "rro driver "));
+  t.after(() => rmSync(root, {recursive:true,force:true,maxRetries:3}));
+  const command = String.raw`
+    $ErrorActionPreference='Stop'
+    $env:PSModulePath=Join-Path $PSHOME 'Modules'
+    . $env:TEST_UPDATER
+    $cfg=Join-Path $env:APPDATA 'Godot\app_userdata\Rush & Revenue Online\display.cfg'
+    [void][IO.Directory]::CreateDirectory((Split-Path $cfg -Parent))
+    [void][IO.Directory]::CreateDirectory("$root\rtx-engine")
+    [IO.File]::WriteAllText($cfg,'[display]' + [Environment]::NewLine + 'renderer="' + $env:CHOICE + '"')
+    function Test-RTXRuntime { return $env:HAS_RTX -eq '1' }
+    function Get-CimInstance($class) { return [PSCustomObject]@{Name=$env:GPU} }
+    function Initialize-RTXProject($build) { return "$build\rtx-game" }
+    function Confirm-Install { $script:booted=$true }
+    $original=(Get-Command New-ClientStartInfo).ScriptBlock
+    function New-ClientStartInfo($exe,$game,$method,$driver,$log) {
+      $info=& $original $exe $game $method $driver $log
+      $project=Split-Path $game -Leaf
+      if ($project -eq 'game' -and $info.FileName -ne "$root\godot.exe") { throw 'Expected stock engine' }
+      if ($project -eq 'rtx-game' -and $info.FileName -ne "$root\rtx-engine\godot.windows.editor.x86_64.exe") { throw 'Expected NVIDIA engine' }
+      if ($info.Arguments -ne ('--path "' + $game + '" --rendering-method forward_plus --rendering-driver vulkan --log-file "' + $log + '"')) { throw 'Unexpected arguments' }
+      if ($env:RRO_RENDERERS) { throw 'Renderer picker still enabled' }
+      Write-Host "Fixture started $project"
+      if ($env:MARKER) { [IO.File]::WriteAllText($log,$env:MARKER) }
+      $info.FileName=$env:ComSpec
+      $info.Arguments='/d /c "echo %DIAGNOSTIC% 1>&2 & exit ' + $env:EXIT_CODE + '"'
+      return $info
+    }
+    exit (Start-Client $root)
+  `;
+  function launch(gpu,installed,choice,project,{marker="",diagnostic="VK_ERROR_INCOMPATIBLE_DRIVER",exit=9,driver=false}={}){
+    const result=spawnSync("powershell.exe",["-NoProfile","-NonInteractive","-OutputFormat","Text",
+      "-EncodedCommand",Buffer.from(command,"utf16le").toString("base64")],{
+      cwd:root,windowsHide:true,timeout:10000,encoding:"utf8",
+      env:{...process.env,APPDATA:root,LOCALAPPDATA:root,TEST_UPDATER:resolve("tools/three/share-update.ps1"),
+        RRO_CLIENT_ROOT:root,RRO_KIND:"Client",RRO_INITIAL_TAG:"initial",RRO_INITIAL_DIGEST:"",
+        RRO_GUI_LAUNCHER:"1",RRO_RUN_LOCAL:"1",RRO_UPDATE_LIBRARY:"1",RRO_WAIT_FOR_PLAY:"",
+        GPU:gpu,HAS_RTX:String(installed),CHOICE:choice,MARKER:marker,EXIT_CODE:String(exit),DIAGNOSTIC:diagnostic,RRO_RENDERERS:"OpenGL,Vulkan,RTX"}
+    });
+    assert.ifError(result.error);
+    assert.equal(result.status,exit,result.stdout+result.stderr);
+    assert.deepEqual(result.stdout.match(/Fixture started .+/g),["Fixture started "+project]);
+    // ClientLauncher.ErrorMessage uses the first error line and ignores Write-Host metadata.
+    const first=result.stderr.split(/\r?\n/).map(line=>{
+      if(line.startsWith("<Objs "))return line.match(/<S S="Error">([^<]+)<\/S>/)?.[1];
+      return line.trim()==="#< CLIXML"?"":line.trim();
+    }).find(Boolean);
+    assert.equal(first,driver?"Vulkan required. Update your graphics driver.":"See client-launch.log for details.");
+    assert.match(readFileSync(join(root,"Godot","app_userdata","Rush & Revenue Online","display.cfg"),"utf8"),new RegExp('renderer="'+choice+'"'));
+  }
+  launch("NVIDIA",1,"OpenGL","rtx-game",{driver:true});
+  launch("AMD",1,"RTX","game",{driver:true,marker:"Failed to initialize Vulkan",diagnostic:"engine diagnostic"});
+  launch("NVIDIA",0,"RTX","game",{marker:"Title menu ready"});
+  launch("NVIDIA",1,"Vulkan","rtx-game",{marker:"Client v42.1 started"});
+  launch("NVIDIA",1,"Vulkan","rtx-game",{exit:75});
+  launch("AMD",0,"Vulkan","game",{marker:"Vulkan 1.4.357 - Forward+ - Using Device #0: AMD"});
+  launch("NVIDIA",1,"RTX","rtx-game",{marker:"Vulkan 1.4.357 - Forward+ - Streamline - Using Device #0: NVIDIA"});
+  launch("AMD",0,"Vulkan","game",{marker:"Could not load project.pck"});
+  launch("AMD",0,"Vulkan","game",{diagnostic:"Unknown initialization failure"});
 });
 
 const harness = String.raw`

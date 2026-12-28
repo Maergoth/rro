@@ -30,8 +30,7 @@ export async function profilePair(live,db,shift,token,clock,stats){
   serverTiming.enable(join(folder,"server-hitches.jsonl"));
   server.listen(0,"127.0.0.1");
   await once(server,"listening");
-  const renderer=process.argv.includes("--gl")?["--rendering-method","gl_compatibility","--rendering-driver","opengl3"]:
-    ["--rendering-method","forward_plus","--rendering-driver","vulkan"];
+  const renderer=["--rendering-method","forward_plus","--rendering-driver","vulkan"];
   const client=spawn(process.env.GODOT||"godot",["--path",process.env.RRO_PROFILE_PROJECT||"apps/client-godot","--resolution","1280x720",
     ...(process.argv.includes("--verbose")?["--verbose"]:[]),
     "--position","20000,20000",...renderer,...(preferences?[]:["--disable-vsync"]),
