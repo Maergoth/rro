@@ -798,6 +798,9 @@ test("a runner can serve another guest's exact meal while both orders, waits and
   const tickets=[],now=Date.now(),heat=[];
   for(const [i,p] of parties.entries()){
     play("host-busser-arrival-dialogue",p);
+    // Keep both parties willing to accept the older batch after the second
+    // walk. Guest standards tests exercise the separate send-back decision.
+    db.prepare("UPDATE guest_standards SET standards=50 WHERE party_id=?").run(p);
     db.prepare(`UPDATE party_orders SET guest_voice=json_set(json_remove(guest_voice,'$.npcChoice','$.trays'),
       '$.side',?,'$.secondSide',?) WHERE party_id=?`).run(i?"salad":"fries",i?"fries":"salad",p);
     const order={menuId:"house",part:"main",course:1,quantity:2,orderedAt:now-60000-i*1000,targetSeconds:600};
