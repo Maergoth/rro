@@ -5,15 +5,18 @@ const Venue=preload("res://scripts/city_venue.gd")
 var city:District
 var camera:Camera3D
 var errors:Array[String]=[]
-var api=self
-var bootstrap:={"character":{"id":"yard-builder"}}
+
+# The editor expects a game host. Its city property is a play session,
+# while the district under test here is just the neighbourhood geometry.
+class BuilderHost:
+	var bootstrap:={"character":{"id":"yard-builder"}}
 
 func build_check(state:Dictionary) -> void:
 	var b:=preload("res://scripts/home_builder.gd").new()
 	root.add_child(b)
 	b.from_ground=true
 	b.build_at=Vector2(498.,2.)
-	b.setup(self,state,true)
+	b.setup(BuilderHost.new(),state,true)
 	await process_frame
 	var draft=b.draft
 	check(b.view.zoom<.1 and b.view.pan.x>240.,"Editor opened away from builder")

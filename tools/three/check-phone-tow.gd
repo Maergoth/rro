@@ -1,6 +1,5 @@
 extends "check-local-directory.gd"
 ## Run node tools/three/check-shared-ride.mjs --tow against a disposable host.
-var start_data:Dictionary={}
 
 func service_button(app,key:String) -> bool:
 	if not app.buttons.has(key):
@@ -22,34 +21,21 @@ func run() -> void:
 	game=Local.new()
 	root.add_child(game)
 	game.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	game.api.get_json("/v1/bootstrap",func(ok,data,_status):
-		if ok:game.bootstrap=data)
-	if not await until(func():return not game.bootstrap.is_empty(),"initial session"):
+	var city=await arrive_at("driver")
+	if not city:
 		quit(1)
 		return
-	const REGION:="us-mid-atlantic"
-	game.api.post_json("/v1/commute",{"action":"start","regionId":REGION},func(ok,data,_status):
-		if ok:start_data=data)
-	if not await until(func():return not start_data.is_empty(),"commute start"):
-		quit(1)
-		return
-	var trip:=Trip.new()
-	game.add_child(trip)
-	game.travel=trip
-	trip.game=game
-	trip.region=REGION
-	trip.size=Vector2(1600,900)
-	var b:=Offline.new()
-	trip.add_child(b)
-	b.setup(start_data)
-	b.set_process(false)
-	trip.attach(b)
+	var b=city.stops
 	check(b.energy.empty() and b.energy.electric,"Load depleted car from server")
-	var original:=b.position_2d
+	var original:Vector2=city.player
+	var parked:Vector2=city.car.center
 	var funds:=int(game.bootstrap.character.cashCents)
-	trip.read_directory("phone")
+	city.release()
+	game.read_local("phone",city.capture,{},city.camera)
+	if not await until(func():return game.directory_view and not game.directory_view.busy and game.directory_view.phone.lift==1.,"raise phone"):
+		quit(1)
+		return
 	var panel=game.directory_view
-	await until(func():return panel.phone.lift==1.,"raise phone")
 	await tile("Utilities")
 	await tile("Tow")
 	var app=panel.launcher.body
@@ -64,10 +50,12 @@ func run() -> void:
 	await dock("Back")
 	check(panel.tab=="tow" and not app.selected and b.energy.empty(),"Back cancels without purchase")
 	await press_control(app.buttons.maps,"Maps from Tow")
-	check(panel.tab=="maps","Maps opens from service")
+	check(panel.tab=="maps" and panel.launcher.body.city==city,"Maps opens from service")
 	await press_control(panel.launcher.body.tow,"Maps roadside shortcut")
 	app=panel.launcher.body
-	await until(func():return not app.pending,"quote from Maps")
+	if not await until(func():return panel.tab=="tow" and not app.pending,"quote from Maps"):
+		quit(1)
+		return
 	check(panel.tab=="tow" and app.buttons.has("rescue"),"Tow opens from Maps")
 	app.state.rescueCents+=1
 	await service_button(app,"rescue")
@@ -83,32 +71,38 @@ func run() -> void:
 	await rotate_grip()
 	await service_button(app,"tow")
 	await service_button(app,"cancel")
-	check(b.position_2d==original and b.parking.x==170.,"Cancel leaves player and car in place")
+	check(city.player==original and city.car.center==parked,"Cancel leaves player and car in place")
 	await service_button(app,"tow")
 	price=int(app.state.towCents)
 	await service_button(app,"confirm")
 	funds-=price
-	check(game.bootstrap.character.cashCents==funds and b.position_2d==original,"Tow moves only the car and charges once")
-	check(b.car.position==Vector3(b.parking.x,0.,b.parking.z) and b.parking.x!=170.,"Authoritative parking reaches the street")
-	check(not app.buttons.has("tow"),"Cannot tow again from home")
+	check(game.bootstrap.character.cashCents==funds and city.player==original,"Tow moves only the car and charges once")
+	var relay:Vector2=city.car.center
+	check(parked!=relay and city.destination.get("id")=="car" and "Relay" in app.notice,"Authoritative parking reaches the street")
 	panel.close()
-	await process_frame
-	# Go inside to charge at the actual residence, keeping the saved car.
-	trip.players.depart()
-	game.travel=null
-	trip.free()
-	game.api.post_json("/v1/housing/visits",{"action":"enter","ownerId":game.bootstrap.character.id},func(ok,data,_status):
-		if ok:visit=data)
-	if not await until(func():return not visit.is_empty(),"home visit"):
+	city=await arrive_at("resume")
+	if not city:
 		quit(1)
 		return
-	await open("phone")
+	check(city.car.center.distance_to(relay)<.01 and city.player.distance_to(original)<.01,"Rejoin preserves tow and player location")
+	# Start a second leg with the saved EV parked at the actual home outlet.
+	city=await arrive_at("outlet")
+	if not city:
+		quit(1)
+		return
+	# The server enables home charging only after the walker reports a position on this deed.
+	if not city.reporting:city.report()
+	await city.received
+	city.release()
+	game.read_local("phone",city.capture,{},city.camera)
+	if not await until(func():return game.directory_view and not game.directory_view.busy and game.directory_view.phone.lift==1.,"phone beside car"):
+		quit(1)
+		return
 	panel=game.directory_view
-	await until(func():return panel.phone.lift==1.,"phone indoors")
 	panel.launcher.open_app("tow")
 	app=panel.launcher.body
 	await until(func():return not app.pending,"home quote")
-	check(app.buttons.has("charge") and not app.buttons.has("tow"),"Home outlet available only after towing home")
+	check(app.buttons.has("charge") and city.car.near_door(city.player),"Home outlet available beside the parked car")
 	await service_button(app,"charge")
 	price=int(app.state.homeCents)
 	await service_button(app,"confirm")

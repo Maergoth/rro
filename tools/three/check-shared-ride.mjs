@@ -1,4 +1,4 @@
-// GODOT=/path/to/godot node tools/three/check-shared-ride.mjs [--directory] [image-output-dir]
+// GODOT=/path/to/godot node tools/three/check-shared-ride.mjs [--directory|--tow|--services] [image-output-dir]
 // Uses two real session tokens in a throwaway world. Does not open the live save.
 import {spawn} from "node:child_process";
 import {resolve} from "node:path";
@@ -11,7 +11,6 @@ import {createHttpServer} from "../../dist/server/http-server.js";
 import {attachRealtime} from "../../dist/server/realtime.js";
 import {LiveService} from "../../dist/server/live-service.js";
 import {signup} from "../../dist/server/auth.js";
-import {commute} from "../../dist/server/commute.js";
 import {train} from "../../dist/server/training.js";
 import {buyStartingCar} from "../../dist/server/starting-car.js";
 import {garage} from "../../dist/server/supplier.js";
@@ -55,7 +54,29 @@ if(services){
 }else if(tow){
   const id=people[1].account.characterId,vehicle="comet-electric-fastback-00";
   db.prepare("INSERT INTO personal_vehicles (character_id,sku,selected) VALUES(?,?,1)").run(id,vehicle);
-  commute(db,id,{action:"park",regionId:pickupRegion,kind:"street",vehicle,x:170,z:162.8,yaw:-Math.PI/2,revision:0,meters:18000});
+  db.prepare("INSERT INTO vehicle_energy(character_id,sku,revision,meters) VALUES(?,?,0,18000)").run(id,vehicle);
+  const {getCity,cityLot}=await import("../../dist/server/city-world.js");
+  const {ensureCityPresence,saveReturn,saveCar}=await import("../../dist/server/city-presence-store.js");
+  const {leaveCity}=await import("../../dist/server/city-presence.js");
+  const {ensureResidence}=await import("../../dist/server/housing.js");
+  const {cityCourt}=await import("../../dist/server/city-guest-parking.js");
+  ensureCityPresence(db);
+  ensureResidence(db,id,Date.now());
+  const city=getCity(pickupRegion),bay=cityCourt(city.trip)[4];
+  const {lot}=db.prepare("SELECT lot FROM residential_sites WHERE character_id=?").get(id);
+  const site=cityLot(pickupRegion,lot);
+  server.on("request",req=>{
+    if(req.url==="/v1/bootstrap?directoryFixture=driver"){
+      leaveCity(db,id);
+      saveCar(db).run(id,vehicle,pickupRegion,city.revision,bay.x,bay.z,bay.yaw);
+      saveReturn(db).run(id,pickupRegion,city.revision,bay.x+1.75*Math.cos(bay.yaw),city.trip.access.padCm*.01,bay.z-1.75*Math.sin(bay.yaw),bay.yaw);
+    }else if(req.url==="/v1/bootstrap?directoryFixture=outlet"){
+      leaveCity(db,id);
+      const [x,front]=site.sign,z=front-site.facing*3;
+      saveCar(db).run(id,vehicle,pickupRegion,city.revision,x+2,z,0);
+      saveReturn(db).run(id,pickupRegion,city.revision,x,site.padCm*.01,z,0);
+    }
+  });
 }else if(directory){
   foundRestaurant(db,registry,account,{name:"Lantern Cafe",regionId:pickupRegion,finance:true});
   const {getCity}=await import("../../dist/server/city-world.js");
@@ -102,7 +123,7 @@ try{
   const script=services?"road-services":tow?"phone-tow":directory?"local-directory":"shared-ride";
   const args=["--path","apps/client-godot","--script","../../tools/three/check-"+script+".gd",
     ...(images?["--position","-32000,-32000","--resolution","1280x720"]:["--headless",...(process.env.RRO_VERBOSE?["--verbose"]:[])]),
-    "--max-fps","60","--audio-driver","Dummy","--quit-after",directory?"4200":services?"3000":"1200","--",...(images?[images]:[])];
+    "--max-fps","60","--audio-driver","Dummy","--quit-after",directory?"4200":(services||tow)?"3000":"1200","--",...(images?[images]:[])];
   const env={...process.env,APPDATA:profile,LOCALAPPDATA:profile,XDG_DATA_HOME:profile,RIDE_PORT:String(server.address().port),
     RIDE_PAINT:String(paintSeed),RIDE_A:people[0].sessionToken,RIDE_B:people[1].sessionToken};
   const child=spawn(process.env.GODOT||"godot",args,{env,windowsHide:true,timeout:directory?105000:60000});
