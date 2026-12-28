@@ -303,8 +303,24 @@ export class CrewPaths{
     let state=this.shifts.get(shift);
     if(!state || state.mask!==mask || state.walls!==walls || state.key!==key){
       const {graph,start}=aisles(map,layout.entrance??{},layout.dumpster);
-      const cells=new Map(state?.cells);
-      for(const [id,i] of cells)if(!graph.has(i))cells.delete(id);
+      // The first lot edit widens a legacy building's grid. Old row
+      // indices can still exist but now represent a different aisle.
+      const cells=new Map<string,number>();
+      const area=map.width*map.height;
+      if(state)for(const [id,i] of state.cells){
+        const at=state.graph.get(i);
+        if(!at)continue;
+        const tile=Math.floor(at.y)*map.width+Math.floor(at.x);
+        // The two service-pad nodes live beyond the last row. Compare
+        // positions too, since a moved door can reuse both node IDs.
+        for(const j of [tile,area+1,area+2]){
+          const next=graph.get(j);
+          if(next?.x===at.x&&next.y===at.y){
+            cells.set(id,j);
+            break;
+          }
+        }
+      }
       state={key,...(mask?{mask,walls}:{}),graph,entry:start,cells,stops:new Map(),lastStep:now,approaches:new Map()};
       this.shifts.set(shift,state);
     }

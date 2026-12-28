@@ -200,6 +200,9 @@ func open_restaurant() -> void:
 	dining=Room.new()
 	dining.playable=true
 	dining.street_room=true
+	# The district owns the sky. Replacing a private sky before its first
+	# draw leaks the pending radiance textures in the GL renderer.
+	dining.weather.own_sky=false
 	dining.process_mode=PROCESS_MODE_DISABLED
 	dining.hide()
 	add_child(dining)
@@ -247,6 +250,7 @@ func tick(p:Vector2,dt:float,camera:Camera3D) -> void:
 	for tour:Tour in tours.values():
 		if p.distance_squared_to(tour.door)<6400.:tour.tick(p,gallery,dt,camera)
 	if not dining:return
+	_room_light(p,camera,dt)
 	var close:=p.distance_to(service_door)
 	if shop:
 		if close<1.55:dining.lobby.hold=.42
@@ -254,6 +258,36 @@ func tick(p:Vector2,dt:float,camera:Camera3D) -> void:
 	if observer:
 		observer.animate_room(dt)
 	elif close<96.:dining.diners.animate(dining,dt,camera,false)
+
+# The street camera draws the actual dining room, but the room's own
+# viewport is suspended. Carry its bounce and fixture shadows into the
+# active viewport. Outside surfaces have their own sun and sky shader.
+func _room_light(p:Vector2,camera:Camera3D,dt:float) -> void:
+	var bounds:Rect2=plan.restaurant_bounds
+	var gap:=p.distance_to(p.clamp(bounds.position,bounds.end))
+	# Keep one exposure throughout the deed, at windows and across the
+	# street. Blend back to skylight well beyond the entrance.
+	var sky:=smoothstep(32.,72.,gap)
+	var env:=dining.lens.environment
+	var energy:=lerpf(env.ambient_light_energy,1.,sky)
+	var source:=Environment.AMBIENT_SOURCE_COLOR if sky<=0. else Environment.AMBIENT_SOURCE_SKY
+	if exterior.ambient_light_source!=source:exterior.ambient_light_source=source
+	if not exterior.ambient_light_color.is_equal_approx(env.ambient_light_color):
+		exterior.ambient_light_color=env.ambient_light_color
+	if exterior.ambient_light_energy!=energy and (sky<=0. or sky>=1. or not is_equal_approx(exterior.ambient_light_energy,energy)):
+		exterior.ambient_light_energy=energy
+	# Weight the two energy contributions linearly through the transition.
+	var contribution:=sky/maxf(energy,.001)
+	if not is_equal_approx(exterior.ambient_light_sky_contribution,contribution):
+		exterior.ambient_light_sky_contribution=contribution
+	if not camera or not dining.shadow_owner:return
+	if gap>20.:
+		if dining.fixture_shadows.active:dining.fixture_shadows.clear()
+		return
+	var stage:=camera.get_viewport() as SubViewport
+	if stage and (stage.positional_shadow_atlas_size!=dining.viewport_3d.positional_shadow_atlas_size or not stage.positional_shadow_atlas_16_bits):
+		dining.Raster.configure(stage,dining.viewport_3d.positional_shadow_atlas_size)
+	dining.fixture_shadows.update(dining,camera,dt)
 
 func cell(p:Vector2) -> Vector2:
 	return flat(dining.room.transform.affine_inverse()*world(p,street_level))*2.

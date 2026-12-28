@@ -322,6 +322,8 @@ func prepare_room(layout:Dictionary,venue:Dictionary,brightness:int) -> void:
 	staged=Room.new()
 	staged.playable=true
 	staged.street_room=true
+	# reveal() binds the street sky after furnishing has finished.
+	staged.weather.own_sky=false
 	staged.process_mode=PROCESS_MODE_DISABLED
 	staged.hide()
 	add_child(staged)

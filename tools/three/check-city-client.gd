@@ -381,10 +381,18 @@ func check_host(city) -> void:
 		assert(await cross_street(city,door+street.front*2.))
 	assert(await cross_street(city,door+street.front*.86))
 	await create_timer(.45).timeout
+	var lights:Environment=room.lens.environment
+	var sky:Sky=city.camera.environment.sky
+	assert(sky and lights.sky==sky)
+	assert(city.camera.environment.ambient_light_source==Environment.AMBIENT_SOURCE_COLOR)
+	assert(city.camera.environment.ambient_light_color.is_equal_approx(lights.ambient_light_color))
+	assert(is_equal_approx(city.camera.environment.ambient_light_energy,lights.ambient_light_energy))
 	assert(await cross_street(city,door-street.front*.42))
 	city.aim=-Vector2.UP.angle_to(street.host.origin-city.player)
 	city.tilt=-.08
 	city.update_camera()
+	assert(sky==city.camera.environment.sky)
+	assert(is_equal_approx(city.camera.environment.ambient_light_energy,lights.ambient_light_energy))
 	assert(street.at_host(city.player,city.aim,city.tilt))
 	if city.reporting:await city.received
 	city.report()

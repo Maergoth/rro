@@ -134,9 +134,12 @@ func run() -> void:
 	var view:=Room.new()
 	view.playable=true
 	view.street_room=true
+	view.weather.own_sky=false
 	view.size=root.get_visible_rect().size if directory else Vector2(1280,720)
 	root.add_child(view)
+	check(not view.lens.environment.sky,"Street restaurant allocated a private sky")
 	var terrain:=district_view(view)
+	check(view.lens.environment.sky==terrain.get_parent().exterior.sky,"Street restaurant did not share district sky")
 	view.eye_level(true)
 	view.load_supplies()
 	var venue:={"name":NAME,"id":"property","frontage":{"display":"vintage-station-wagon-00"}}

@@ -15,6 +15,18 @@ function house(){
   return {entrance:{x:.5,y:5.5},collision:{cells,width,height,speed:2,boxes:[site(0,0),site(7,0),site(1,2)]},
     objects:[{id:"bar",definitionId:"service-station",x:0,y:0},{id:"meal",definitionId:"table-two",x:7,y:0}]};
 }
+test("resizing a room preserves both aisle positions and the exterior service pad",()=>{
+  const paths=new CrewPaths(),crew=[makeSlot("wipe"),makeSlot("trash")];
+  crew[0].npc={stop:"wipe",workSpot:{x:6.5,y:3.5,reach:.1}};
+  crew[1].npc={returnTo:"trash-exit"};
+  const layout=width=>({entrance:{x:.5,y:.5},collision:{width,height:6,cells:Array(width*6).fill(0),speed:2,boxes:[]},
+    dumpster:{door:{x:.5,y:2.5},target:{dx:-1,dy:0}}});
+  const initial=paths.update(shift,layout(9),crew,[],20);
+  assert.equal(initial[0].y,3.5);
+  assert.ok(initial[1].x<0);
+  for(const width of [15,8,9])assert.deepEqual(paths.update(shift,layout(width),crew,[],20),initial);
+});
+
 test("new staff can reach centres on fractional edges, occupied alternatives and the outside service pad",()=>{
   const layout={entrance:{x:.5,y:.5},collision:{width:9,height:5,speed:2,cells:Array(45).fill(0),
     boxes:[[1.5,1.5,4.5,3.5],[-1,-1,.5,5.5],[7.4,2.5,12,4.5]]}};

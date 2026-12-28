@@ -169,6 +169,22 @@ test("server rejects unsupported floors, unsafe stairs, trespassing plans, stale
   assert.deepEqual(read(),before);
 });
 
+test("first save to the whole deed keeps the active crew in their original aisles",t=>{
+  const {db,id,read,save,account}=setup(t);
+  const original=new LiveService(db,reg,1,1);
+  const shift=original.openShift(id,account,2,1).id;
+  original.stop();
+  const live=LiveService.career(db,reg);
+  t.after(()=>live.stop());
+  const crew=()=>live.snapshot(shift).layout.crewPositions.map(({id,x,y})=>({id,x,y})).sort((a,b)=>a.id.localeCompare(b.id));
+  const base=read(),before=crew();
+  assert.ok(before.length>1&&before.some(p=>p.y>1));
+  const {layout,costCents}=save(parcel(base),base);
+  assert.ok(layout.width>base.width);
+  assert.equal(costCents,0);
+  assert.deepEqual(crew(),before);
+});
+
 test("a live NPC table and a worker on an upper landing survive a patio edit and prevent unsafe construction",t=>{
   const {db,id,read,save,account}=setup(t);
   const live=new LiveService(db,reg,1,1);
